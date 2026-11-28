@@ -2,6 +2,7 @@ import type { Messages } from "../en";
 
 export const motionValues: Messages["motionValues"] = {
   mv: "VM",
+  hits: "Golpes",
   move: "Ataque",
   demonMode: "Modo demonio",
   mode: "Modo",

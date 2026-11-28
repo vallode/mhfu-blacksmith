@@ -8,6 +8,7 @@ import {
   NO_BUFFS,
   rolledAffinity,
   weaponAttributes,
+  weaponEffectiveRaw,
   type Buffs,
 } from "../src/lib/damage-buffs";
 import { readData } from "game-data";
@@ -16,6 +17,7 @@ import {
   affinityMotion,
   effectiveRaw,
   elementHitDamage,
+  hitRuns,
   moveDamage,
   type MotionMove,
   type StruckZone,
@@ -77,6 +79,41 @@ test("affinity rolls only above red sharpness, with blue's and white's bonus", (
   assert.equal(rolledAffinity(-20, NO_BUFFS, 5), -20);
   // 300 in white (× 1.3) at 40%: 300 × 1.3 × 1.1 = 429
   assert.equal(Math.round(effectiveRaw(300, 1.3, rolledAffinity(20, expert, 5))), 429);
+});
+
+test("a combo's hits list in order, a run of one value counted once", () => {
+  const move = (hits: MotionMove["hits"]): MotionMove => ({
+    move: "m",
+    hitzone_weights: { cut: 100, impact: 0 },
+    hits,
+  });
+  assert.deepEqual(hitRuns(move([{ row: 1, motion_value: 18 }])), [{ value: 18, count: 1 }]);
+  assert.deepEqual(
+    hitRuns(
+      move([
+        { row: 1, motion_value: 25, demon_mode: 33 },
+        { row: 2, motion_value: 6, demon_mode: 8, count: 8 },
+        { row: 3, motion_value: 6, demon_mode: 6 },
+        { row: 4, motion_value: 15 },
+      ]),
+      true,
+    ),
+    [
+      { value: 33, count: 1 },
+      { value: 8, count: 8 },
+      { value: 6, count: 1 },
+      { value: 15, count: 1 },
+    ],
+  );
+  assert.deepEqual(
+    hitRuns(
+      move([
+        { row: 1, motion_value: 7, count: 2 },
+        { row: 2, motion_value: 7 },
+      ]),
+    ),
+    [{ value: 7, count: 3 }],
+  );
 });
 
 test("element is a tenth of the shown value, scaled by skills and Dual Blades", () => {
@@ -186,4 +223,28 @@ test("the data's Dual Blades combos strike with one blade, then the other", () =
     bundle.weapons["dual-blades"]!.find((m) => m.move === move)!.hits.map((h) => h.blade);
   assert.deepEqual(blades("combo-2"), [1, 2]);
   assert.deepEqual(blades("combo-3"), [1, 2, 1]);
+});
+
+test("weaponEffectiveRaw: the best sharpness, Sharpness +1's when it reaches further", () => {
+  const w = { name: "x", slug: "x", type: "dual-blades", raw_attack: 260, affinity: "35%" };
+  // White (×1.3, +10 affinity), then purple (×1.5): 260 × 1.3 × 1.1125, 260 × 1.5 × 1.1125.
+  assert.deepEqual(
+    weaponEffectiveRaw({
+      ...w,
+      sharpness: [5, 5, 5, 5, 5, 5],
+      sharpness_plus: [5, 5, 5, 5, 5, 5, 5],
+    }),
+    { normal: 376, plus: 434 },
+  );
+  // Sharpness +1 lengthens the last colour only: no second value (yellow, ×1, 260 × 1.0875).
+  assert.deepEqual(weaponEffectiveRaw({ ...w, sharpness: [5, 5, 5], sharpness_plus: [5, 5, 9] }), {
+    normal: 283,
+    plus: null,
+  });
+  // Negative affinity takes no sharpness bonus.
+  assert.equal(
+    weaponEffectiveRaw({ ...w, affinity: "-20%", sharpness: [5, 5, 5, 5, 5] })?.normal,
+    Math.round(260 * 1.25 * 0.95),
+  );
+  assert.equal(weaponEffectiveRaw({ ...w, sharpness: undefined }), null);
 });

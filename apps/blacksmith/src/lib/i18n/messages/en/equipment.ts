@@ -131,6 +131,8 @@ export const equipment = {
     recoil: "Recoil:",
     reload: "Reload:",
     affinity: "Affinity:",
+    /** Options' Effective raw: at the best sharpness, then with Sharpness +1. */
+    effectiveRaw: "Effective raw:",
     /** Gunlance shelling type beside the attack: "[Long Type]". */
     shellingType: (type: string) => `[${type} Type]`,
     shellingLevel: (level: number | string) => `Shelling Lv${level}`,

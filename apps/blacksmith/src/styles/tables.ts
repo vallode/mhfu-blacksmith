@@ -116,6 +116,10 @@ export const motionValueTable = [
   "[&[data-inputs=under]_.input]:hidden [&[data-inputs=under]_.name]:pl-0 [&[data-inputs=under]_.under]:block",
   // There the names may wrap too, at any width.
   "[&[data-inputs=under]_td.name]:whitespace-normal",
+  // A combo's hits: their column hugs the motion value's, or, where the
+  // table is too wide for it, they go under the name.
+  "[&_:is(th,td).combo]:pl-[0.8rem] [&_td.combo]:text-left",
+  "[&_.combo-under]:hidden [&[data-combos=under]_.combo]:hidden [&[data-combos=under]_.combo-under]:block",
   // The row's first cell, the name or the input before it, starts at the edge.
   "[&_:is(th,td):first-child]:pl-0",
   // Six columns (total, critical, raw and element) fit a phone with narrower gaps.
@@ -127,6 +131,12 @@ export const motionName = "name";
 
 /** The input column's cells in `motionValueTable`, before the name: left-aligned, the names lined up after it. */
 export const motionInput = "input";
+
+/** A combo's hits' column, after the motion value's, in `motionValueTable`; hidden with `data-combos="under"`. */
+export const motionCombo = "combo";
+
+/** A combo's hits under its name in `motionValueTable`, shown with `data-combos="under"`. */
+export const underCombo = "combo-under";
 
 /** A move's input under its name in `motionValueTable`, shown with `data-inputs="under"`. */
 export const underInput = "under";

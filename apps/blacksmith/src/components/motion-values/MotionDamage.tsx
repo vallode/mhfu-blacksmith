@@ -1,5 +1,6 @@
 "use client";
 
+import { Fragment } from "react";
 import ButtonInput from "./ButtonInput";
 import { useInputColumn } from "./use-input-column";
 import Choice from "./Choice";
@@ -15,6 +16,7 @@ import {
   GUNNER_MELEE_SHARPNESS,
   hasDemonMode,
   hasSpiritGlow,
+  hitRuns,
   moveDamage,
   moveTotal,
   movesIn,
@@ -33,7 +35,15 @@ import {
 } from "@/lib/damage-buffs";
 import { moveInput } from "@/lib/move-inputs";
 import type { Weapon } from "@/lib/types";
-import { motionInput, motionName, motionValueTable, underInput } from "@/styles/tables";
+import { cn } from "@/lib/cn";
+import {
+  motionCombo,
+  motionInput,
+  motionName,
+  motionValueTable,
+  underCombo,
+  underInput,
+} from "@/styles/tables";
 
 /** The sharpness colours the weapon reaches (Sharpness +1 included). */
 function sharpnessLevels(w: Weapon): number[] {
@@ -230,7 +240,9 @@ export function AttackSummary({
  * its own. The Lance's charge has a row as it starts and one at full
  * speed, where it weighs the hitzone more. Each move's input with the
  * default controls comes before its name, or under it where the table's
- * card is too narrow for the column (`useInputColumn`).
+ * card is too narrow for the column (`useInputColumn`). A move of more than
+ * one hit lists them in brackets in a column after its motion value,
+ * "[15+10+6]", or under its name where the table can't fit that column.
  */
 export default function MotionDamage({
   type,
@@ -270,6 +282,15 @@ export default function MotionDamage({
   const elementTypes = [...new Set(attributes.flatMap((a) => (a.type ? [a.type] : [])))];
   const elemental = elementTypes.length > 0;
   const dualBlades = type === "dual-blades";
+  // A move of more than one hit: its hits, "[18+20]", a run of one value
+  // with its count, "[7×6]". Under the name they may wrap after each "+".
+  const combo = (move: MotionMove) => {
+    const runs = hitRuns(move, s.demon);
+    if (runs.reduce((n, r) => n + r.count, 0) < 2) return null;
+    return runs.map(({ value, count }) =>
+      count > 1 ? `${formatNumber(value)}×${formatNumber(count)}` : formatNumber(value),
+    );
+  };
   const damage = (move: MotionMove, hit: HitKind, fullSpeed: boolean) =>
     moveDamage(move, {
       attack: s.attack,
@@ -286,7 +307,12 @@ export default function MotionDamage({
 
   return (
     <div ref={inputs.box} className="w-full">
-      <table ref={inputs.table} data-inputs={inputs.place} className={motionValueTable}>
+      <table
+        ref={inputs.table}
+        data-inputs={inputs.place}
+        data-combos={inputs.combos}
+        className={motionValueTable}
+      >
         <thead>
           <tr>
             {/* The icons say what they are; the heading is for screen readers. */}
@@ -295,6 +321,9 @@ export default function MotionDamage({
             </th>
             <th className={motionName}>{tm.move}</th>
             <th>{tm.mv}</th>
+            <th className={motionCombo}>
+              <span className="sr-only">{tm.hits}</span>
+            </th>
             <th>{elemental ? tm.total : tm.damage}</th>
             {s.critColumn && (
               <th>
@@ -338,16 +367,34 @@ export default function MotionDamage({
               // A critical that doesn't land here (red sharpness): a dash.
               const c = s.crit === s.critColumn && s.crit && damage(move, s.crit, fullSpeed);
               const input = moveInput(type, move.move);
+              const hits = combo(move);
               return (
                 <tr key={key}>
                   <td className={motionInput}>{input && <ButtonInput input={input} />}</td>
                   <td className={motionName}>
                     {name}
                     {input && <ButtonInput input={input} className={underInput} />}
+                    {hits && (
+                      <span className={cn(underCombo, comboHits)}>
+                        [
+                        {hits.map((h, i) => (
+                          <Fragment key={i}>
+                            {i > 0 && (
+                              <>
+                                +<wbr />
+                              </>
+                            )}
+                            {h}
+                          </Fragment>
+                        ))}
+                        ]
+                      </span>
+                    )}
                   </td>
                   <td>
                     <span className={muted}>{formatNumber(moveTotal(move, s.demon))}</span>
                   </td>
+                  <td className={cn(motionCombo, comboHits)}>{hits && `[${hits.join("+")}]`}</td>
                   <td>{formatNumber(d.raw + d.element)}</td>
                   {s.critColumn && (
                     <td>
@@ -375,6 +422,9 @@ export default function MotionDamage({
 
 /** The figures read past the total: the motion value, and the total's raw part. */
 const muted = "text-muted";
+
+/** A combo's hits beside its motion value or under its name, read past it in turn. */
+const comboHits = "text-muted/60";
 
 /** "fire" → "Fire", the key of `common.elements`. */
 export const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1);

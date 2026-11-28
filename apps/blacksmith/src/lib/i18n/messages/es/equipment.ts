@@ -100,6 +100,8 @@ export const equipment: Messages["equipment"] = {
     recoil: "Retroceso:",
     reload: "Recarga:",
     affinity: "Afinidad:",
+    /** Options' Effective raw: at the best sharpness, then with Sharpness +1. */
+    effectiveRaw: "Ataque efectivo:",
     shellingType: (type: string) => `[Tipo ${type}]`,
     shellingLevel: (level: number | string) => `Bombardeo Nv${level}`,
     notesOpen: "[Notas:",
