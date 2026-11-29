@@ -26,13 +26,14 @@ import {
 import { bootReport, patchBoot } from "./patches/boot.js";
 import { addButtonIcons } from "./patches/button-icons.js";
 import {
-  FOV_SCALES,
+  aspectFactor,
   cameraObjects,
   cameraOn,
   cameraReport,
-  patchFov,
+  patchProjection,
   prepareCamera,
 } from "./patches/camera.js";
+import { findRatioSites, ratioObjects, type RatioSites } from "./patches/ratio.js";
 import { addCodeLoader } from "./patches/code-loader.js";
 import { type Combine, combineObjects, combineReport, prepareCombine } from "./patches/combine.js";
 import { damageObjects, findDamageExterns } from "./patches/damage.js";
@@ -301,6 +302,10 @@ export function applyMods(
     const cameraWanted = cameraOn(settings);
     let camera = false;
     let cameraLinked = false;
+    // The HUD's shape on another screen ratio: hooks and blob code that go with the camera's.
+    let ratio: RatioSites | null = null;
+    let ratioWhy: string | null = null;
+    const ratioWanted = cameraWanted && aspectFactor(settings["camera.aspect"]) !== 1;
     const cameraFound = !game.eboot
       ? "the EBOOT wasn't loaded"
       : cameraWanted || typeof sites !== "string"
@@ -312,6 +317,13 @@ export function applyMods(
       (cameraWanted ? objects : optional).push(...cameraObjects());
       Object.assign(externs, cameraFound);
       camera = true;
+      const found = findRatioSites(game.eboot!);
+      if (typeof found === "string") ratioWhy = found;
+      else {
+        ratio = found;
+        Object.assign(externs, found.externs);
+        (ratioWanted ? objects : optional).push(...ratioObjects());
+      }
     }
     // Photo mode: blob code on the pad and quest frame hooks, and the pause's dimming patched.
     const photoOn = settings["camera.photoMode"];
@@ -635,6 +647,7 @@ export function applyMods(
             ...(keys && {
               questCard: { call: keys.call, card: keys.card, lobbyTask: game.lobbyTask },
             }),
+            ...(ratio && (!lean || ratioWanted) && { entryHooks: ratio.hooks }),
             // The hit hook is damage numbers' alone.
             ...(hit && !(lean && numbers === "off") && { hit }),
             ...(menus &&
@@ -665,6 +678,7 @@ export function applyMods(
         }
       }
       reports.push(loader);
+      if (ratio && loader.applied && (!wentLean || ratioWanted)) ratio.patch(edits.eboot());
       if (aggressionIdle && loader.applied) pausesWhy = null;
       // A lean loader leaves out the camera's code when its options are off.
       cameraLinked = loader.applied && camera && (cameraWanted || !wentLean);
@@ -753,11 +767,18 @@ export function applyMods(
       }
     }
     if (cameraFound && typeof cameraFound !== "string" && (cameraWanted || cameraLinked)) {
-      const patched = patchFov(edits.eboot(), FOV_SCALES[settings["camera.fov"]]);
+      const patched = patchProjection(
+        edits.eboot(),
+        settings["camera.fov"],
+        settings["camera.aspect"],
+      );
       if (typeof patched === "string") {
         if (cameraWanted) reports.push(notApplied("Camera", patched));
       } else {
-        if (cameraWanted) reports.push(cameraReport(settings, cameraLinked));
+        if (cameraWanted) {
+          const hud = cameraLinked ? ratioWhy : "it's blob code, which isn't on this disc";
+          reports.push(cameraReport(settings, cameraLinked, hud));
+        }
         if (targetPatch) {
           targetPatch.patch(edits.eboot());
           if (targetOn) reports.push(targetCameraReport(settings));

@@ -1,14 +1,15 @@
 /*
- * The camera's field of view, distance and tilt (the camera.fov,
- * camera.distance and camera.tilt options, and three settings in Whetstone's
- * START menu entry). See src/patches/camera.ts, which patches the EBOOT and finds the
+ * The camera's screen ratio, field of view, distance and tilt (the
+ * camera.aspect, camera.fov, camera.distance and camera.tilt options, and four
+ * settings in Whetstone's START menu entry). See src/patches/camera.ts, which patches the EBOOT and finds the
  * addresses below on each disc.
  *
- * Field of view: the EBOOT's projection update is patched (on every disc
- * this blob is on) to multiply the angle by a float kept in its own last
- * word, rf_fov_scale, which the disc sets to its option's scale. This sets
- * it to the save's choice, and has the projection rebuilt. The code itself
- * never changes at run time.
+ * Screen ratio and field of view: the EBOOT's projection update is patched
+ * (on every disc this blob is on) to multiply the angle by a float kept in
+ * its own last word, rf_fov_scale, and the aspect by the one before it,
+ * rf_aspect_factor, which the disc sets for its options. This sets them to
+ * the save's choices, and has the projection rebuilt. The code itself never
+ * changes at run time. ratio.c keeps what's drawn flat in shape.
  *
  * Distance: the camera follows the hunter with presets from a block the
  * stage brings (or the EBOOT's own), which the renderer points to. Once a
@@ -45,7 +46,9 @@
 /* Found per disc (src/patches/camera.ts). */
 extern u8 *const rf_camera[]; /* the global holding the renderer */
 extern u32 rf_fov_scale[];    /* the patched projection update's scale: a float */
+extern u32 rf_aspect_factor[]; /* and its factor on the aspect */
 /* Constants, not addresses: the disc's choices + 1 (an extern's address is never 0). */
+extern const u8 rf_camera_aspect[];
 extern const u8 rf_camera_fov[];
 extern const u8 rf_camera_distance[];
 extern const u8 rf_camera_tilt[];
@@ -55,7 +58,19 @@ extern u8 *const rf_pad[]; /* the global holding the game's pad object */
 u32 sceKernelGetSystemTimeLow(void);
 
 #define CHOICES 4
-static const float fov_scales[CHOICES] = {1.0f, 1.15f, 1.25f, 1.4f};
+#define RATIOS 6 /* 16:9, 16:10, 3:2, 4:3, 21:9, 32:9 */
+/* Each ratio's factor on the game's aspect, 480 / 272. */
+static const float aspect_factors[RATIOS] = {1.0f,      0.906667f, 0.85f,
+                                             0.755556f, 1.353704f, 2.014815f};
+/* The angle's scale: by ratio, then field of view (fovScale in src/patches/camera.ts). */
+static const float fov_scales[RATIOS][CHOICES] = {
+    {1.0f, 1.15f, 1.25f, 1.4f},
+    {1.088688f, 1.247116f, 1.351746f, 1.507139f},
+    {1.149962f, 1.313583f, 1.420921f, 1.579232f},
+    {1.267269f, 1.439356f, 1.55077f, 1.712907f},
+    {1.0f, 1.15f, 1.25f, 1.4f},
+    {1.0f, 1.15f, 1.25f, 1.4f},
+};
 static const float distance_scales[CHOICES] = {1.0f, 1.15f, 1.3f, 1.5f};
 /* The tilt: the game's steps, or smooth at this many radians a microsecond. */
 #define DEGREES_A_SECOND(d) ((d) * 3.14159265f / 180.0f / 1000000.0f)
@@ -104,8 +119,13 @@ static const float game_presets[WORDS] = {
 #define DOWN 0x40
 #define PAD_LOCK 0x17 /* the pad object's: 1 while shops and dialogues have the buttons */
 
-static u32 choice(u8 chosen, const u8 *disc) {
-  return chosen && chosen <= CHOICES ? chosen - 1u : (u32)disc - 1u;
+static u32 choice_of(u8 chosen, const u8 *disc, u32 choices) {
+  return chosen && chosen <= choices ? chosen - 1u : (u32)disc - 1u;
+}
+static u32 choice(u8 chosen, const u8 *disc) { return choice_of(chosen, disc, CHOICES); }
+static u32 aspect(void) {
+  const struct rf_save_data *d = rf_save_data();
+  return choice_of(d ? d->camera_aspect : 0, rf_camera_aspect, RATIOS);
 }
 static u32 fov(void) {
   const struct rf_save_data *d = rf_save_data();
@@ -138,12 +158,19 @@ static u8 *renderer(void) {
   return in_ram(r) ? r : 0;
 }
 
-static void apply_fov(void) {
+static void write_float(u32 *at, float f) {
   union {
     float f;
     u32 u;
-  } scale = {fov_scales[fov()]};
-  *(volatile u32 *)rf_fov_scale = scale.u;
+  } word = {f};
+  *(volatile u32 *)at = word.u;
+}
+
+static void apply_projection(void) {
+  const u32 ratio = aspect();
+  write_float(rf_aspect_factor, aspect_factors[ratio]);
+  if (rf_ratio_set) rf_ratio_set(aspect_factors[ratio]);
+  write_float(rf_fov_scale, fov_scales[ratio][fov()]);
   u8 *r = renderer();
   if (r) *(volatile u32 *)(r + BUILT_FOV) = 0; /* differs from the angle: rebuilt next frame */
 }
@@ -352,14 +379,21 @@ static void follow(u8 *ctrl) {
 
 __attribute__((weak)) void rf_add_setting(const struct rf_setting *setting);
 
+static const char *const aspect_names[RATIOS] = {"16:9", "16:10", "3:2",
+                                                 "4:3",  "21:9",  "32:9"};
 static const char *const fov_names[CHOICES] = {"NORMAL", "WIDE", "WIDER", "WIDEST"};
 static const char *const distance_names[CHOICES] = {"NORMAL", "FAR", "FARTHER", "FARTHEST"};
 static const char *const tilt_names[CHOICES] = {"STEPS", "SLOW", "SMOOTH", "FAST"};
 
+static void set_aspect(u32 c) {
+  struct rf_save_data *d = rf_save_data();
+  if (d && c < RATIOS) d->camera_aspect = (u8)(c + 1);
+  apply_projection();
+}
 static void set_fov(u32 c) {
   struct rf_save_data *d = rf_save_data();
   if (d && c < CHOICES) d->camera_fov = (u8)(c + 1);
-  apply_fov();
+  apply_projection();
 }
 static void set_distance(u32 c) {
   struct rf_save_data *d = rf_save_data();
@@ -370,6 +404,14 @@ static void set_tilt(u32 c) {
   if (d && c < CHOICES) d->camera_tilt = (u8)(c + 1);
 }
 
+static const struct rf_setting aspect_setting = {
+    "Screen ratio",
+    "The screen the game is\ndrawn for. Set your\nemulator to stretch the\npicture to fill it.",
+    aspect_names,
+    RATIOS,
+    aspect,
+    set_aspect,
+};
 static const struct rf_setting fov_setting = {
     "Field of view",
     "How wide the camera sees.\nWIDE, WIDER and WIDEST are\n1.15, 1.25 and 1.4 times\nthe game's own.",
@@ -406,9 +448,10 @@ void rf_camera_init(u32 reason, u8 *save) {
   pitch_saved = 2.0f; /* none */
   holding = held1 = held2 = 0;
   last_time = sceKernelGetSystemTimeLow() - FRAME;
-  apply_fov();
+  apply_projection();
   rf_on(RF_HOOK_PAD, follow);
   if (rf_add_setting) {
+    rf_add_setting(&aspect_setting);
     rf_add_setting(&fov_setting);
     rf_add_setting(&distance_setting);
     if (tilt_known()) rf_add_setting(&tilt_setting);

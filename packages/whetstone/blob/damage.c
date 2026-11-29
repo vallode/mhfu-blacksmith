@@ -232,7 +232,10 @@ static void frame(u8 *q) {
 static int project(const u32 *at, s32 *x, s32 *y) {
   u8 *camera = *rf_camera;
   if (!camera) return 0;
+  /* Where it shows on the stretched scene, whatever the screen ratio. */
+  if (rf_ratio_hold) rf_ratio_hold();
   ((void (*)(u8 *, u32 *, const u32 *))rf_project)(camera, screen, at);
+  if (rf_ratio_done) rf_ratio_done();
   if (!positive(screen[3]) || (screen[2] >> 31)) return 0;
   *x = ftoi(screen[0]);
   *y = ftoi(screen[1]);
@@ -289,7 +292,10 @@ static void draw_pop(u8 *printer, const pop_t *p) {
   u32 n = digits(p->value), v = p->value;
   text[n] = 0;
   for (u32 k = n; k--; v /= 10) text[k] = (char)('0' + v % 10);
+  /* On another screen ratio it keeps its shape about the point it's at. */
+  if (rf_ratio_about) rf_ratio_about(x, y);
   print(printer, x + p->dx + sx, y + p->dy + sy - 12 - (s32)age, size, colour, text, n);
+  if (rf_ratio_done) rf_ratio_done();
 }
 
 static void draw(u8 *q) {

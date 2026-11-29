@@ -44,6 +44,8 @@ import {
   writeMenuCalls,
   writeHookCalls,
   writePickHook,
+  writeEntryHook,
+  type EntryHook,
   writeQuestLoadCalls,
   type HitSite,
   type HookCall,
@@ -329,6 +331,8 @@ export interface CodeLoaderOptions {
     menus?: readonly MenuSites[];
     /** Other calls through hook 8's stub, as its sites from 8 on (`CALL_SITE`). */
     calls?: readonly HookCall[];
+    /** Hooks on code that isn't a call, through the gate (`ratio.ts`). */
+    entryHooks?: readonly EntryHook[];
   };
   /** The blob's externs that are found per disc. */
   externs?: Readonly<Record<string, number>>;
@@ -407,11 +411,12 @@ export function addCodeLoader(
   const questLoader = hooks?.questLoad?.sites.loader;
   const hit = hooks?.hit?.target;
   const hookArgs = [calls, questLoader, hit, hooks?.menus, hooks?.calls, hooks?.pick] as const;
+  const entryHooks = hooks?.entryHooks ?? [];
   // The hook code goes in the blob, its entries by site after it; the cave
   // keeps only the gate to it.
   let hookTable = 0;
   const hookCodeTable = (at: number) => {
-    const { code, sites } = assembleHooks(at, blobAddress, ...hookArgs);
+    const { code, sites } = assembleHooks(at, blobAddress, ...hookArgs, entryHooks);
     hookTable = at + code.length * 4;
     const words = [...code, ...sites];
     const out = Buffer.alloc(words.length * 4);
@@ -438,7 +443,9 @@ export function addCodeLoader(
     imports: imports as Imports,
   };
   const words = assembleLoader(0, addresses).code.length;
-  const hookWords = hooks ? assembleHookGate(0, blobAddress, 0, ...hookArgs).code.length : 0;
+  const hookWords = hooks
+    ? assembleHookGate(0, blobAddress, 0, ...hookArgs, entryHooks).code.length
+    : 0;
   const caveWords = words + hookWords;
   const caveFree = space.freeCaveWords;
   if (caveWords > space.freeCaveWords) {
@@ -460,8 +467,11 @@ export function addCodeLoader(
   let hooksAt = "";
   if (hooks) {
     const hookAt = space.allocateCave(hookWords);
-    const hookStubs = assembleHookGate(hookAt, blobAddress, hookTable, ...hookArgs);
+    const hookStubs = assembleHookGate(hookAt, blobAddress, hookTable, ...hookArgs, entryHooks);
     space.writeCave(hookAt, hookStubs.code);
+    for (const [k, entry] of entryHooks.entries()) {
+      writeEntryHook(out, segment, entry, hookStubs.entryHooks[k]!);
+    }
     const gameTask = hooks.gameTask ? edits.overlay(hooks.gameTask) : null;
     writeHookCalls(out, gameTask, hooks.sites, hookStubs.stubs);
     if (hooks.questCard) {
