@@ -74,8 +74,14 @@ export default function KitchenClient() {
   // The chef count picked, or the hunter's own (5 without a save).
   const [chosen, setChosen] = useState<number | null>(null);
   const chefs = chosen ?? (hunterChefs.length || 5);
-  // The ingredients picked, by their place in this tier's menu: at most two.
-  const [picked, setPicked] = useState<number[]>([]);
+  // The ingredients picked, by their place in the menu of the chef count they
+  // were picked for: at most two. A new count (a save loading, the selector)
+  // is a new menu, so the picks lapse.
+  const [picks, setPicks] = useState<{ chefs: number; picked: number[] }>({
+    chefs,
+    picked: [],
+  });
+  const picked = picks.chefs === chefs ? picks.picked : [];
 
   if (error)
     return (
@@ -102,13 +108,16 @@ export default function KitchenClient() {
     game.kitchen("ingredient", i.id, i.name);
   const pair = (m: Meal) => tk.mealTitle(category(m.categories[0]), category(m.categories[1]));
   const percent = (n: number) => tk.percent(formatNumber(Math.round(n * 10) / 10));
+  const price = t.common.zenny(formatNumber(tier.price));
+  // The hunter's chefs on shift: the first `chefs` of them, in the kitchen's order.
+  const onShift = hunterChefs.slice(0, chefs);
 
   const toggle = (i: number) =>
-    setPicked((p) => (p.includes(i) ? p.filter((x) => x !== i) : [...p, i].slice(-2)));
-  const step = (by: 1 | -1) => {
-    setChosen(((chefs - 1 + by + count) % count) + 1);
-    setPicked([]);
-  };
+    setPicks({
+      chefs,
+      picked: picked.includes(i) ? picked.filter((x) => x !== i) : [...picked, i].slice(-2),
+    });
+  const step = (by: 1 | -1) => setChosen(((chefs - 1 + by + count) % count) + 1);
 
   return (
     <>
@@ -167,13 +176,13 @@ export default function KitchenClient() {
             <div className="flex-none" style={{ height: SELECTOR_BAR_HEIGHT }} aria-hidden="true" />
           </Card>
           <SelectorBar
-            label={tk.chefs(chefs)}
+            label={tk.chefs(formatNumber(chefs))}
             groupLabel={tk.chefGroup}
             previousLabel={tk.previousChefs}
             nextLabel={tk.nextChefs}
             onStep={step}
-            count={`${chefs}/${count}`}
-            countLabel={tk.chefsOf(chefs, count)}
+            count={`${formatNumber(chefs)}/${formatNumber(count)}`}
+            countLabel={tk.chefsOf(formatNumber(chefs), formatNumber(count))}
           />
         </CardBox>
 
@@ -182,7 +191,7 @@ export default function KitchenClient() {
             {a && b ? (
               <DetailName>{tk.mealTitle(ingredientName(a), ingredientName(b))}</DetailName>
             ) : (
-              <DetailName>{tk.allMeals(tk.chefs(chefs))}</DetailName>
+              <DetailName>{tk.allMeals(tk.chefs(formatNumber(chefs)))}</DetailName>
             )}
           </DetailHeader>
           <DetailBody>
@@ -197,12 +206,12 @@ export default function KitchenClient() {
                   </StatValue>
                 </Stat>
                 <Stat label={tk.price}>
-                  <StatValue>{formatNumber(tier.price)}z</StatValue>
+                  <StatValue>{price}</StatValue>
                 </Stat>
-                {hunterChefs.length > 0 && (
+                {onShift.length > 0 && (
                   <Stat label={tk.chefOdds}>
                     <StatValue>
-                      {hunterChefs
+                      {onShift
                         .map((c) =>
                           tk.chefChance(
                             game.kitchen("chef_name", c.name, kitchen.chefNames[c.name] ?? ""),
@@ -219,7 +228,7 @@ export default function KitchenClient() {
                 <p className={note}>{picked.length === 1 ? tk.pickOneMore : tk.pickTwo}</p>
                 <StatList>
                   <Stat label={tk.price}>
-                    <StatValue>{formatNumber(tier.price)}z</StatValue>
+                    <StatValue>{price}</StatValue>
                   </Stat>
                 </StatList>
               </>

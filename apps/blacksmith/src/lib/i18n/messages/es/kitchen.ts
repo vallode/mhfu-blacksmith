@@ -7,7 +7,7 @@ export const kitchen: Messages["kitchen"] = {
   loadError: "No se pudo cargar la Cocina Felyne.",
   loading: "Cargando la cocina…",
   chefGroup: "Chefs de turno",
-  chefs: (n) => (n === 1 ? "1 chef" : `${n} chefs`),
+  chefs: (n) => (n === "1" ? "1 chef" : `${n} chefs`),
   previousChefs: "Menos chefs",
   nextChefs: "Más chefs",
   chefsOf: (n, total) => `${n} de ${total} chefs`,

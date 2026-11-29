@@ -10,10 +10,10 @@ export const kitchen = {
   loading: "Loading the kitchen…",
   /** The chef count selector under the ingredient list. */
   chefGroup: "Chefs on shift",
-  chefs: (n: number) => (n === 1 ? "1 Chef" : `${n} Chefs`),
+  chefs: (n: string) => (n === "1" ? "1 Chef" : `${n} Chefs`),
   previousChefs: "Fewer chefs",
   nextChefs: "More chefs",
-  chefsOf: (n: number, total: number) => `${n} of ${total} chefs`,
+  chefsOf: (n: string, total: string) => `${n} of ${total} chefs`,
   /** The meal card. */
   mealTitle: (a: string, b: string) => `${a} + ${b}`,
   allMeals: (chefs: string) => `Meals with ${chefs}`,
@@ -47,7 +47,7 @@ export const kitchen = {
     "When a chef's skill triggers, one of their three skills is picked, with odds that change at levels 4 and 7.",
   affinity: "Affinity",
   /** The odds table's header for the level columns' row. */
-  chefLevel: (level: number) => `Lv${level}`,
+  chefLevel: (level: string) => `Lv${level}`,
   /** A percentage, e.g. "12.5%". */
   percent: (n: string) => `${n}%`,
   /** The hunter's chefs, from a loaded save: the skill page's list and the chef card. */
@@ -55,15 +55,15 @@ export const kitchen = {
   level: "Level:",
   likes: "Likes:",
   /** A category the chef likes and its affinity, e.g. "Meat +3". */
-  like: (category: string, affinity: number) => `${category} +${affinity}`,
+  like: (category: string, affinity: string) => `${category} +${affinity}`,
   likesNothing: "Nothing",
   chefSkills: "Skills:",
   /** One of the chef's skills and the odds it's picked, e.g. "Felyne Heroics 40%". */
   skillOdds: (skill: string, chance: string) => `${skill} ${chance}`,
-  chefSkillsNote: (level: number) =>
+  chefSkillsNote: (level: string) =>
     `The odds of each skill when this chef triggers, at level ${level}.`,
   bestMeals: "Best meals:",
-  bestMealsNote: (affinity: number, chance: string) =>
+  bestMealsNote: (affinity: string, chance: string) =>
     `Affinity ${affinity}: a ${chance} chance to trigger a skill.`,
   /** The skill card. */
   noDescription: "The Felyne article book doesn't describe this skill.",

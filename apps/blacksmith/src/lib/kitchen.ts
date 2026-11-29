@@ -119,8 +119,7 @@ export function encodeKitchen(file: KitchenFile): KitchenBundle {
     skills: ["", ...file.skills.map((s) => s.name)],
     skillDescriptions: [null, ...file.skills.map((s) => s.description ?? null)],
     chefNames: byId(file.chef_names, (c) => c.name),
-    // The rows' eighth byte is the chef's BBQ, which the page doesn't show.
-    chefTypes: file.chef_types.map((t) => t.affinity.slice(0, file.categories.length)),
+    chefTypes: file.chef_types.map((t) => t.affinity),
     skillPatterns: file.skill_patterns.map((p) => p.chances),
   };
 }

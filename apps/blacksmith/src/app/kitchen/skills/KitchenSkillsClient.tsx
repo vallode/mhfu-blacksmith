@@ -47,7 +47,12 @@ const oddsTable = [
   "[&_tr[aria-current]_td]:text-gold",
 ].join(" ");
 
-/** What the card shows: a chef of the hunter's (by place), a skill (by number), or neither. */
+/**
+ * What the card shows: a chef of the hunter's, by name (the game keeps its
+ * chefs' names unique), a skill (by number), or neither. A name, not a place
+ * in the list, so a new save never turns the pick into another chef: the
+ * pick lapses unless the save has a chef of that name.
+ */
 type Pick = { chef: number } | { skill: number } | null;
 
 /** A chance in percent, to one decimal: "12.5%". */
@@ -90,6 +95,7 @@ function ChefStats({ kitchen, chef }: { kitchen: KitchenBundle; chef: KitchenChe
   const tk = t.kitchen;
   const game = useGameText();
   const percent = usePercent();
+  const { formatNumber } = useLocale();
   const category = (c: number) => game.kitchen("category", c, kitchen.categories[c]!);
   const likes = (kitchen.chefTypes[chef.type] ?? [])
     .map((affinity, c) => ({ affinity, c }))
@@ -100,13 +106,13 @@ function ChefStats({ kitchen, chef }: { kitchen: KitchenBundle; chef: KitchenChe
     <>
       <StatList>
         <Stat label={tk.level}>
-          <StatValue>{chef.level}</StatValue>
+          <StatValue>{formatNumber(chef.level)}</StatValue>
         </Stat>
         <Stat label={tk.likes}>
           <StatValue>
             {likes.length === 0
               ? tk.likesNothing
-              : likes.map((l) => tk.like(category(l.c), l.affinity)).join(", ")}
+              : likes.map((l) => tk.like(category(l.c), formatNumber(l.affinity))).join(", ")}
           </StatValue>
         </Stat>
       </StatList>
@@ -121,7 +127,7 @@ function ChefStats({ kitchen, chef }: { kitchen: KitchenBundle; chef: KitchenChe
           </li>
         ))}
       </ul>
-      <p className={note}>{tk.chefSkillsNote(chef.level)}</p>
+      <p className={note}>{tk.chefSkillsNote(formatNumber(chef.level))}</p>
       {best.affinity > 0 && (
         <>
           <h3 className="m-0 font-normal">{tk.bestMeals}</h3>
@@ -132,7 +138,7 @@ function ChefStats({ kitchen, chef }: { kitchen: KitchenBundle; chef: KitchenChe
           </ul>
           <p className={note}>
             {tk.bestMealsNote(
-              best.affinity,
+              formatNumber(best.affinity),
               percent(triggerChance(kitchen, best.affinity, chef.level)),
             )}
           </p>
@@ -173,9 +179,16 @@ export default function KitchenSkillsClient() {
   const skillName = (id: number) => game.kitchen("skill", id, kitchen.skills[id] ?? "");
   const affinities = kitchen.affinityChances.map((_, a) => a).slice(1);
   const toggle = (next: NonNullable<Pick>) =>
-    setPick((p) => (JSON.stringify(p) === JSON.stringify(next) ? null : next));
+    setPick((p) =>
+      p &&
+      ("chef" in p
+        ? "chef" in next && p.chef === next.chef
+        : "skill" in next && p.skill === next.skill)
+        ? null
+        : next,
+    );
 
-  const chef = pick && "chef" in pick ? chefs[pick.chef] : undefined;
+  const chef = pick && "chef" in pick ? chefs.find((c) => c.name === pick.chef) : undefined;
   const skill = pick && "skill" in pick ? pick.skill : undefined;
   const english = skill === undefined ? null : kitchen.skillDescriptions[skill];
   const description =
@@ -193,11 +206,15 @@ export default function KitchenSkillsClient() {
                 <section>
                   <h2 className={listHeader}>{tk.yourChefs}</h2>
                   <ul aria-label={tk.yourChefs} className="m-0 flex list-none flex-col p-0">
-                    {chefs.map((c, i) => (
-                      <Row key={i} active={chef === c} onClick={() => toggle({ chef: i })}>
+                    {chefs.map((c) => (
+                      <Row
+                        key={c.name}
+                        active={chef === c}
+                        onClick={() => toggle({ chef: c.name })}
+                      >
                         <p className="min-w-0 flex-1 truncate">{chefName(c)}</p>
                         <p className="flex-none pr-3 text-fine text-muted">
-                          {tk.chefLevel(c.level)}
+                          {tk.chefLevel(formatNumber(c.level))}
                         </p>
                       </Row>
                     ))}
@@ -244,7 +261,7 @@ export default function KitchenSkillsClient() {
                 )}
               </>
             )}
-            {pick && <DetailRule />}
+            {(chef || skill !== undefined) && <DetailRule />}
             <p className={note}>{tk.oddsNote}</p>
             <table className={oddsTable}>
               <thead>
@@ -258,7 +275,7 @@ export default function KitchenSkillsClient() {
               <tbody>
                 {kitchen.levels.map((l) => (
                   <tr key={l.level} aria-current={chef?.level === l.level || undefined}>
-                    <td>{tk.chefLevel(l.level)}</td>
+                    <td>{tk.chefLevel(formatNumber(l.level))}</td>
                     {affinities.map((a) => (
                       <td key={a}>{percent(triggerChance(kitchen, a, l.level))}</td>
                     ))}
