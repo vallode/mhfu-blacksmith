@@ -41,33 +41,33 @@ import type { JointPositions } from "./hitboxes.js";
 import { Cpu, Memory, StepLimitError, bitsToFloat, floatToBits } from "./mips.js";
 
 /** The spawn switch's jump table in game_task: one case per emID, which makes the monster's class. */
-const SPAWN_SWITCH = 0x09c0ccf8;
-const SPAWN_SWITCH_CASES = 90;
+export const SPAWN_SWITCH = 0x09c0ccf8;
+export const SPAWN_SWITCH_CASES = 90;
 /** The pool allocator (pool, size, align) and the global holding the attack-object pool. */
 const ALLOC = 0x08859b44;
-const ATTACK_POOL_GLOBAL = 0x09c18fd0;
+export const ATTACK_POOL_GLOBAL = 0x09c18fd0;
 /** Global holding the monster manager; +0x1220 is its first monster. */
-const MANAGER_GLOBAL = 0x09c121b0;
+export const MANAGER_GLOBAL = 0x09c121b0;
 /** FRAME_AT(anim, part, f12 = frame): true once the motion's frame passes `frame`. */
 const FRAME_AT = 0x08864348;
 /** Where the attack-object factories sit in game_task. */
-const FACTORIES = [0x09b62e00, 0x09b6b000] as const;
+export const FACTORIES = [0x09b62e00, 0x09b6b000] as const;
 /** Load range of the per-monster overlays (emNN.ovl). */
 const EM_OVERLAY_RANGE = [0x09d1a180, 0x09e00000] as const;
 
 /** Made-up memory past the game's (PSP user memory stops at 0x0A000000). */
 const SCRATCH = 0x0c000000;
 const SCRATCH_SIZE = 0x800000;
-const MONSTER = 0x0c014000;
-const POOL = 0x0c124000;
-const MANAGER = 0x0c184000;
+export const MONSTER = 0x0c014000;
+export const POOL = 0x0c124000;
+export const MANAGER = 0x0c184000;
 const HEAP = 0x0c214000;
 const STACK_TOP = 0x0c7f0000;
 /** Return address no code uses: a call is done when it gets here. */
 const RETURN = 0x0c7ff000;
 
 /** Motion slots tried; no monster has more. */
-const SLOTS = 150;
+export const MOTION_SLOTS = 150;
 /** Frames past this are not followed (the longest motions are ~500 frames). */
 const MAX_FRAME = 600;
 const STEP_LIMIT = 300_000;
@@ -195,7 +195,7 @@ export function overlayForVtable(
 }
 
 /** The game's memory with a made-up monster in it, and a CPU to run the class's code. */
-class Sandbox {
+export class Sandbox {
   readonly memory = new Memory();
   private heap = HEAP;
   /** Allocations this run: address, size and the caller's return address. */
@@ -339,7 +339,7 @@ export function sweepMonsterAttacks(
   if (!isUserAddress(spawner)) return { error: "no spawner in the class vtable" };
 
   const spawns: AttackSpawn[] = [];
-  for (let slot = 0; slot < SLOTS; slot++) {
+  for (let slot = 0; slot < MOTION_SLOTS; slot++) {
     const done = new Set<number>();
     const todo = [0];
     while (todo.length) {

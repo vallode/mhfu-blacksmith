@@ -37,7 +37,18 @@ import {
 } from "../emit/melody-raw.js";
 import { MHP2G_EMIT_TABLES, MHP2G_PROFILE } from "../games/mhp2g.js";
 import { parseOvl } from "../container/ovl.js";
-import { loadMonsterOverlays, OVERLAY_DIR } from "../monsters/overlays.js";
+import { isElf } from "../container/eboot.js";
+import { MONSTER_OVERLAY } from "../overlay/monsters.js";
+import { isPac, readPac } from "../models/pac.js";
+import { bodyMotionSlots } from "../models/rig.js";
+import { ebootImage, ovlImage } from "../monsters/attacks.js";
+import { findEffectsForMonsters, type SiteEffects } from "../monsters/effects.js";
+import {
+  loadEmOverlays,
+  loadMonsterOverlays,
+  OVERLAY_DIR,
+  type MonsterOverlays,
+} from "../monsters/overlays.js";
 import { multiplierRow } from "../monsters/multipliers.js";
 import { readMonsterTables } from "../monsters/read.js";
 import { readSizeTables, type SizeTables } from "../monsters/sizes.js";
@@ -307,6 +318,73 @@ function loadBestiary(
   }
 }
 
+/** The motion slots each monster's own motion bank (emmodel/emNN.pac) has, by emID. */
+async function loadMotionSlots(
+  unpacked: string,
+  ids: readonly number[],
+): Promise<Map<number, Set<number>>> {
+  const out = new Map<number, Set<number>>();
+  for (const id of ids) {
+    const file = path.join(unpacked, "data-bin", "emmodel", `em${String(id).padStart(2, "0")}.pac`);
+    let buf: Buffer;
+    try {
+      buf = await readFile(file);
+    } catch {
+      continue;
+    }
+    if (!isPac(buf)) continue;
+    try {
+      const slots = bodyMotionSlots(readPac(buf));
+      if (slots) out.set(id, new Set(slots));
+    } catch {
+      // A bank that doesn't parse: its spawns aren't checked against it.
+    }
+  }
+  return out;
+}
+
+/**
+ * Each monster's roars, wind and tremors (`monsters/effects.ts`), found by
+ * running its code: EU only, as the addresses are the EU disc's.
+ */
+async function loadMonsterEffects(
+  unpacked: string,
+  region: Region,
+  eboot: Buffer,
+  overlays: MonsterOverlays,
+): Promise<Map<number, SiteEffects> | null> {
+  if (region !== "eu") {
+    console.warn(`Warning: region "${region}" has no roar, wind or tremor data.`);
+    return null;
+  }
+  if (!isElf(eboot)) {
+    console.warn("Warning: eboot.bin isn't decrypted, so monsters get no roar, wind or tremor.");
+    return null;
+  }
+  const image = [...ebootImage(eboot), ovlImage(overlays.gameTask), ovlImage(overlays.gameSub)];
+  const emOverlays = new Map(
+    [...(await loadEmOverlays(unpacked))].map(([id, ovl]) => [id, ovlImage(ovl)]),
+  );
+  const ids = MONSTER_OVERLAY.map((m) => m.id);
+  // The same note (a shared helper not followed) comes up for most monsters: once each.
+  const notes = new Map<string, number[]>();
+  const effects = findEffectsForMonsters(
+    image,
+    emOverlays,
+    ids,
+    await loadMotionSlots(unpacked, ids),
+    (id, reason) => console.warn(`Warning: no roar, wind or tremor for emID ${id}: ${reason}`),
+    (id, note) => notes.set(note, [...(notes.get(note) ?? []), id]),
+  );
+  for (const [note, of] of notes)
+    console.warn(
+      `Warning: roar, wind or tremor may be incomplete for ${of.length > 8 ? `${of.length} monsters` : `emID ${of.join(", ")}`}: ${note}`,
+    );
+  const count = [...effects.values()].filter((e) => Object.keys(e).length).length;
+  console.log(`Roars, wind and tremors: ${count} of ${ids.length} monsters have some.`);
+  return effects;
+}
+
 export async function runExtract(options: ExtractOptions): Promise<ExtractionManifest> {
   const manifestPath = path.join(options.unpacked, "manifest.json");
   const manifest: UnpackManifest = JSON.parse(await readFile(manifestPath, "utf-8"));
@@ -464,6 +542,12 @@ export async function runExtract(options: ExtractOptions): Promise<ExtractionMan
     console.warn(`Warning: region "${manifest.region}" has no size tables, so no sizes or crowns.`);
   }
   monsters.sizes = sizes;
+  monsters.effects = await loadMonsterEffects(
+    options.unpacked,
+    manifest.region,
+    ebootBuf,
+    overlays,
+  );
   // Only the EU disc's monster list and English descriptions are known.
   monsters.bestiary = messages ? loadBestiary(messages, reader) : null;
   if (monsterNames)

@@ -51,7 +51,7 @@ const PLAY_MOTION = 0x09ac5228;
 const PLAY_RECORD = 0x09ac8ee0;
 const PLAYERS = new Set([PLAY_MOTION, PLAY_RECORD]);
 /** Each emID's motion record table. */
-const RECORD_TABLES = 0x09bd3780;
+export const RECORD_TABLES = 0x09bd3780;
 /** Record indices above this aren't taken as real. */
 const MAX_RECORDS = 0x200;
 /** The shared record table byte 3 points into, and its length (row 11 on is other data). */
@@ -69,24 +69,42 @@ const MAX_VALUES = 48;
 const MAX_VISITS = 40_000;
 /** Rounds a join point may change before what still changes is widened to anything. */
 const WIDEN_AFTER = 3;
+/**
+ * How far back from a method load its object's vtable load is looked for:
+ * further when following one species, whose walk counts a call it can't
+ * place as code not followed rather than ignoring it.
+ */
+const VTABLE_LOOKBACK = 4;
+const SPECIES_VTABLE_LOOKBACK = 8;
+/** Functions walked inside one another to find what a call returns (Walker.returnOf). */
+const MAX_RETURN_DEPTH = 6;
 /** Call depth from a vtable method; a function past it may play anything. */
 const MAX_DEPTH = 24;
-const DEEP = -1;
 
 /**
  * One value a register can hold:
- * - `c`: a constant
+ * - `c`: a constant. When following one species (WalkerOptions.emId),
+ *   `src` says where it came from: `sp`, worked out from the monster's
+ *   species byte, the only constants branches are decided on; `mem`, read
+ *   from the image (game state, whose value there means nothing)
  * - `a`: the function's argument register `n` (ARG_REGS) plus `off`
  * - `l`: what that argument plus `off` points at, `size` bytes, `signed`
  * - `s`: the stack pointer at entry plus `off`
  * - `r`: what a call returned (a new object, or one looked up), or a pointer into it
+ * - `m`: the method at `off` in argument `n`'s vtable (only when following one species)
  */
 type Value =
   | { k: "r" }
-  | { k: "c"; v: number }
+  | { k: "c"; v: number; src?: Src }
   | { k: "a"; n: number; off: number }
   | { k: "l"; n: number; off: number; size: number; signed: boolean }
-  | { k: "s"; off: number };
+  | { k: "s"; off: number }
+  | { k: "m"; n: number; off: number };
+
+type Src = "sp" | "mem";
+/** What a constant worked out from two others came from: memory over the species over neither. */
+const mix = (a: Src | undefined, b: Src | undefined): Src | undefined =>
+  a === "mem" || b === "mem" ? "mem" : (a ?? b);
 
 /** A register's possible values, or null for anything. */
 type Values = ReadonlyMap<string, Value> | null;
@@ -95,18 +113,24 @@ const keyOf = (v: Value): string =>
   v.k === "r"
     ? "r"
     : v.k === "c"
-      ? `c${v.v >>> 0}`
+      ? `${v.src === "sp" ? "e" : v.src === "mem" ? "m" : "c"}${v.v >>> 0}`
       : v.k === "a"
         ? `a${v.n}:${v.off}`
         : v.k === "l"
           ? `l${v.n}:${v.off}:${v.size}${v.signed ? "s" : "u"}`
-          : `s${v.off}`;
+          : v.k === "s"
+            ? `s${v.off}`
+            : `m${v.n}:${v.off}`;
+
+/** A constant, and where it came from. */
+const cv = (v: number, src?: Src): Value =>
+  src ? { k: "c", v: v >>> 0, src } : { k: "c", v: v >>> 0 };
 
 function values(list: Value[]): Values {
   if (list.length > MAX_VALUES) return null;
   const out = new Map<string, Value>();
   for (const value of list) {
-    const v: Value = value.k === "c" ? { k: "c", v: value.v >>> 0 } : value;
+    const v: Value = value.k === "c" ? cv(value.v, value.src) : value;
     out.set(keyOf(v), v);
   }
   return out.size > MAX_VALUES ? null : out;
@@ -155,7 +179,7 @@ function constPairs(a: Values, b: Values, f: (x: number, y: number) => number): 
   for (const x of a.values())
     for (const y of b.values()) {
       if (x.k !== "c" || y.k !== "c") return null;
-      out.push({ k: "c", v: f(x.v, y.v) });
+      out.push(cv(f(x.v, y.v), mix(x.src, y.src)));
     }
   return values(out);
 }
@@ -170,23 +194,84 @@ interface State {
   regs: Values[];
   /** Stack slots by offset from the stack pointer at entry. */
   stack: Map<number, Values>;
+  /**
+   * The monster's fields the function wrote since its last call, by
+   * `offset:size` (only when following one species).
+   */
+  fields: Map<string, Values>;
 }
 
-const cloneState = (s: State): State => ({ regs: s.regs.slice(), stack: new Map(s.stack) });
+const cloneState = (s: State): State => ({
+  regs: s.regs.slice(),
+  stack: new Map(s.stack),
+  fields: new Map(s.fields),
+});
+
+function joinMaps<K>(a: Map<K, Values>, b: Map<K, Values>): Map<K, Values> {
+  const out = new Map<K, Values>();
+  for (const [k, v] of a) if (b.has(k)) out.set(k, join(v, b.get(k)!));
+  return out;
+}
+
+function sameMaps<K>(a: Map<K, Values>, b: Map<K, Values>): boolean {
+  if (a.size !== b.size) return false;
+  for (const [k, v] of a) if (!b.has(k) || !sameValues(v, b.get(k)!)) return false;
+  return true;
+}
+
+/** Fields written on only one side may hold anything after the join: not what wasn't written. */
+function joinFields(a: Map<string, Values>, b: Map<string, Values>): Map<string, Values> {
+  const out = joinMaps(a, b);
+  for (const [k] of a) if (!b.has(k)) out.set(k, null);
+  for (const [k] of b) if (!a.has(k)) out.set(k, null);
+  return out;
+}
+
+/** Sets the field at `at` (`size` bytes) to `v`, forgetting every field it overlaps. */
+function writeField(fields: Map<string, Values>, at: number, size: number, v: Values) {
+  for (const k of [...fields.keys()]) {
+    const [off, n] = k.split(":").map(Number) as [number, number];
+    if (off < at + size && at < off + n) fields.delete(k);
+  }
+  fields.set(`${at}:${size}`, v);
+}
+
+/**
+ * Registers instruction `w` may write (over-counted: an instruction only
+ * some of whose forms write a register counts as writing it).
+ */
+function writes(w: number): number[] {
+  const op = w >>> 26;
+  const rt = (w >>> 16) & 31;
+  const rd = (w >>> 11) & 31;
+  if (op === 0x00) {
+    const fn = w & 0x3f;
+    // jr, syscall, break, sync, mthi, mtlo, mult, div, madd, msub
+    if (
+      [0x08, 0x0c, 0x0d, 0x0f, 0x11, 0x13, 0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x2e, 0x2f].includes(
+        fn,
+      )
+    )
+      return [];
+    return [rd];
+  }
+  if (op === 0x1c || op === 0x1f) return [rd, rt];
+  if (op === 0x03) return [31];
+  if (op === 0x01 && (rt & 0x10) !== 0) return [31]; // bltzal, bgezal
+  if ((op >= 0x08 && op <= 0x0f) || (op >= 0x20 && op <= 0x27) || op === 0x30 || op === 0x38)
+    return [rt];
+  if ((op === 0x11 || op === 0x12) && ((w >>> 21) & 31) <= 3) return [rt]; // mfc1, cfc1, mfv, mfvc
+  return [];
+}
 
 function joinState(a: State, b: State): State {
   const regs = a.regs.map((v, i) => join(v, b.regs[i]!));
-  const stack = new Map<number, Values>();
-  for (const [k, v] of a.stack) if (b.stack.has(k)) stack.set(k, join(v, b.stack.get(k)!));
-  return { regs, stack };
+  return { regs, stack: joinMaps(a.stack, b.stack), fields: joinFields(a.fields, b.fields) };
 }
 
 function sameState(a: State, b: State): boolean {
   for (let i = 0; i < 32; i++) if (!sameValues(a.regs[i]!, b.regs[i]!)) return false;
-  if (a.stack.size !== b.stack.size) return false;
-  for (const [k, v] of a.stack)
-    if (!b.stack.has(k) || !sameValues(v, b.stack.get(k)!)) return false;
-  return true;
+  return sameMaps(a.stack, b.stack) && sameMaps(a.fields, b.fields);
 }
 
 /** Argument registers: a0-a3, then t0-t3 (the PSP's calling convention). */
@@ -200,6 +285,8 @@ interface CallSite {
   targets: number[];
   /** The argument registers at the call (ARG_REGS). */
   args: Values[];
+  /** Its target can't be told and it isn't one of the monster's own methods. */
+  unknown?: true;
 }
 
 /** One function's calls, found by following its code. */
@@ -207,39 +294,164 @@ interface Walked {
   calls: CallSite[];
   /** True if the walk hit its limit or code it couldn't follow. */
   partial: boolean;
+  /** What it returns in v0, or null for anything. */
+  returns: Values;
 }
 
 /**
- * A motion a function plays: on which object (null: can't tell), and which
- * record (null: can't tell, at call site `at`), in terms of its arguments.
+ * A call a function makes, directly or through what it calls, to one of the
+ * functions watched (the motion players, by default): which one (null: code
+ * not followed, which may call anything, at `at`), and what each argument
+ * register held (null: can't tell), in terms of the function's own arguments.
  */
-interface Play {
-  on: Value[] | null;
-  index: Value[] | null;
+export interface Play {
+  target: number | null;
+  args: (Value[] | null)[];
+  /** The watched call's site, or the code not followed. */
   at: number;
+  /**
+   * Per argument, where the walk lost track of it: the call that handed
+   * it something the walk couldn't follow (an argument holding a stack
+   * pointer was never followed, and stays at `at`).
+   */
+  lostAt: number[];
 }
 
+/** A value an argument of a watched call held. */
+export type PlayValue = Value;
+
 const playKey = (p: Play) =>
-  `${p.on ? p.on.map(keyOf).join(",") : "?"}|${p.index ? p.index.map(keyOf).join(",") : `?${p.at}`}`;
+  `${p.target ?? `?${p.at}`}|${p.args.map((a, i) => (a ? a.map(keyOf).join(",") : `?${p.lostAt[i]}`)).join("|")}`;
+
+const unknownPlay = (at: number): Play => ({
+  target: null,
+  args: ARG_REGS.map(() => null),
+  at,
+  lostAt: ARG_REGS.map(() => at),
+});
+
+/** What the walker looks for. */
+export interface WalkerOptions {
+  /** Calls to record rather than follow; the motion players by default. */
+  watched?: (target: number) => boolean;
+  /**
+   * The species, for a class several species share: a byte load at +0x1E8
+   * from the monster (the method's `this`, or an argument a callee was
+   * handed it in) reads it. A branch or switch on what's worked out from it
+   * takes only the side this species would, so code for another species
+   * isn't followed; branches on anything else (game state read from the
+   * image, whose values there mean nothing) are followed both ways.
+   */
+  emId?: number;
+  /** Count a call whose target can't be told (but a method of the monster's own) as code not followed. */
+  unknownCalls?: boolean;
+  /**
+   * With `emId`: the monster's class vtable, so a call through one of its
+   * methods (`this->vtable[off]`) goes to that method and what it returns
+   * is known (a species test such as "is a Blango or a Conga").
+   */
+  vtable?: number;
+  /**
+   * With `emId`: the motion slot the monster plays, for its spawner (which
+   * switches on it), so only that motion's code is followed.
+   */
+  motion?: number;
+}
+
+/** The monster's species byte, which family classes branch on. */
+const SPECIES_OFFSET = 0x1e8;
+/** Halfwords holding the motion the monster plays, 1000 + its slot (attacks.ts's setUpMonster). */
+const MOTION_OFFSETS = [0x324, 0x792];
 
 const s16 = (v: number) => (v << 16) >> 16;
 const sorted = (s: Set<number>) => [...s].sort((a, b) => a - b);
+const lessThan = (signed: boolean) => (x: number, y: number) =>
+  (signed ? (x | 0) < (y | 0) : x >>> 0 < y >>> 0) ? 1 : 0;
 
-class Walker {
-  private readonly walked = new Map<number, Walked>();
-  private readonly summaries = new Map<number, Play[]>();
-  private readonly busy = new Set<number>();
+/** Bit i: argument register ARG_REGS[i] holds the monster (at offset 0). */
+type SelfMask = number;
+const THIS: SelfMask = 1;
+const DEEP_KEY = "deep";
+
+export class Walker {
+  /** Keyed by entry and SelfMask: what's the monster changes what the species fold sees. */
+  private readonly walked = new Map<string, Walked>();
+  private readonly summaries = new Map<string, Play[]>();
+  private readonly busy = new Set<string>();
   /**
    * Where the summary being worked out was cut short: functions it reached
-   * again while still working them out (recursion), or DEEP past MAX_DEPTH.
+   * again while still working them out (recursion), or DEEP_KEY past MAX_DEPTH.
    * A summary is cached only once nothing it depends on was cut, so one
    * found partway through a cycle isn't reused from elsewhere.
    */
-  private cuts = new Set<number>();
-  /** Calls to the motion players followed. */
+  private cuts = new Set<string>();
+  /** Calls to the watched functions followed. */
   readonly playerSites = new Set<number>();
+  private readonly watched: (target: number) => boolean;
+  private readonly emId: number | undefined;
+  private readonly motion: number | undefined;
+  private readonly unknownCalls: boolean;
+  /** The SelfMask of the function being walked. */
+  private self: SelfMask = 0;
+  /** Functions being walked, by entry and SelfMask: returnOf walks callees from inside a walk. */
+  private readonly walking = new Set<string>();
+  private readonly vtable: number | undefined;
+  /**
+   * Where returnOf gave up for the walk being worked out: functions being
+   * walked already (recursion), or DEEP_KEY past MAX_RETURN_DEPTH. As with
+   * `cuts`, a walk is cached only once nothing it depends on was cut, so a
+   * species test lost deep in one walk doesn't stay lost from elsewhere.
+   */
+  private returnCuts = new Set<string>();
+  /**
+   * Walks cut only by MAX_RETURN_DEPTH, with the depth (functions being
+   * walked) they were walked at: good wherever that many or more are.
+   */
+  private readonly shallow = new Map<string, { depth: number; walked: Walked }>();
 
-  constructor(private readonly memory: Memory) {}
+  constructor(
+    private readonly memory: Memory,
+    options: WalkerOptions = {},
+  ) {
+    this.watched = options.watched ?? ((t) => PLAYERS.has(t));
+    this.emId = options.emId;
+    this.motion = options.motion;
+    this.unknownCalls = options.unknownCalls ?? false;
+    this.vtable = options.emId === undefined ? undefined : options.vtable;
+  }
+
+  /** Follows callees for mayPlay: one species, any motion, the motion players watched. */
+  private players: Walker | undefined;
+
+  /**
+   * Whether a call to `targets` handed `args` may play a motion, so the one
+   * WalkerOptions.motion says is playing is no longer known: a call that
+   * can't be told, a motion player, or one whose code reaches either.
+   */
+  private mayPlay(targets: number[], args: Values[]): boolean {
+    if (this.motion === undefined) return false;
+    if (targets.length === 0) return true;
+    this.players ??= new Walker(this.memory, { emId: this.emId, vtable: this.vtable });
+    const self = this.selfOf(args, this.self);
+    return targets.some(
+      (t) => PLAYERS.has(t) || (this.isCode(t) && this.players!.summary(t, 0, self).length > 0),
+    );
+  }
+
+  /** The monster's methods a call through `v` goes to, when it's one of them and its vtable is known. */
+  private ownMethods(v: Values): number[] {
+    if (this.vtable === undefined || v === null) return [];
+    const out: number[] = [];
+    for (const x of v.values()) {
+      if (x.k !== "m" || !((this.self >> (x.n - 4)) & 1)) return [];
+      const at = this.vtable + x.off;
+      if (!isUserAddress(at) || this.memory.code(at & ~3) === null) return [];
+      const target = this.memory.u32(at);
+      if (!this.isCode(target)) return [];
+      out.push(target);
+    }
+    return out;
+  }
 
   private isCode(address: number): boolean {
     return (
@@ -277,25 +489,58 @@ class Walker {
   }
 
   /**
-   * True if `jr reg` / `jalr reg` at `at` calls a method through an object's
-   * vtable: `lw reg, off(t)` after `lw t, 0(obj)`. A monster's own methods
-   * are all walked from its vtable anyway.
+   * The object register if `jr reg` / `jalr reg` at `at` calls a method
+   * through an object's vtable (`lw reg, off(t)` after `lw t, 0(obj)`), or
+   * null. A monster's own methods are all walked from its vtable anyway.
    */
-  private isVirtualCall(at: number, reg: number): boolean {
+  private virtualObject(at: number, reg: number): number | null {
+    const lookback = this.emId === undefined ? VTABLE_LOOKBACK : SPECIES_VTABLE_LOOKBACK;
+    // Whether an instruction between `from` and `to` words back writes `r`.
+    const written = (r: number, from: number, to: number) => {
+      for (let i = from; i < to; i++) {
+        const w = this.memory.code(at - 4 * i);
+        if (w === null || writes(w).includes(r)) return true;
+      }
+      return false;
+    };
     for (let k = 1; k <= 4; k++) {
       const w = this.memory.code(at - 4 * k);
-      if (w === null) return false;
+      if (w === null) return null;
       if (w >>> 26 === 0x23 && ((w >>> 16) & 31) === reg) {
+        if (written(reg, 1, k)) return null;
         const base = (w >>> 21) & 31;
-        for (let j = k + 1; j <= k + 4; j++) {
+        for (let j = k + 1; j <= k + lookback; j++) {
           const v = this.memory.code(at - 4 * j);
-          if (v === null) return false;
-          if (v >>> 26 === 0x23 && ((v >>> 16) & 31) === base) return (v & 0xffff) === 0;
+          if (v === null) return null;
+          if (writes(v).includes(base)) {
+            if (v >>> 26 !== 0x23 || (v & 0xffff) !== 0) return null;
+            const obj = (v >>> 21) & 31;
+            // The object must still be in its register at the call.
+            return written(obj, 1, j) ? null : obj;
+          }
         }
-        return false;
+        return null;
       }
     }
-    return false;
+    return null;
+  }
+
+  /**
+   * Whether a call at `at` through `reg`, whose target can't be told, may
+   * go to code not followed: anything but a method of the monster itself.
+   */
+  private unknownCall(at: number, reg: number, before: State): boolean {
+    const target = before.regs[reg]!;
+    if (target !== null && [...target.values()].every((x) => x.k === "m"))
+      return ![...target.values()].every(
+        (x) => x.k === "m" && (x.n === 4 || (this.self >> (x.n - 4)) & 1),
+      );
+    const obj = this.virtualObject(at, reg);
+    if (obj === null) return true;
+    const v = before.regs[obj]!;
+    if (v === null || v.size !== 1) return true;
+    const [x] = v.values();
+    return !(x!.k === "a" && x!.off === 0 && (x!.n === 4 || (this.self >> (x!.n - 4)) & 1));
   }
 
   /**
@@ -339,11 +584,27 @@ class Walker {
     return null;
   }
 
-  /** Follows the function at `entry`, collecting its calls. */
-  walk(entry: number): Walked {
-    const cached = this.walked.get(entry);
+  /** Follows the function at `entry`, collecting its calls; `self` says which arguments are the monster. */
+  walk(entry: number, self: SelfMask = THIS): Walked {
+    if (this.emId === undefined) self = 0;
+    const cacheKey = `${entry}/${self}`;
+    const cached = this.walked.get(cacheKey);
     if (cached) return cached;
-    const start: State = { regs: new Array<Values>(32).fill(null), stack: new Map() };
+    const depth = this.walking.size;
+    const shallow = this.shallow.get(cacheKey);
+    if (shallow && shallow.depth <= depth) {
+      this.returnCuts.add(DEEP_KEY);
+      return shallow.walked;
+    }
+    this.self = self;
+    this.walking.add(cacheKey);
+    const outerCuts = this.returnCuts;
+    this.returnCuts = new Set();
+    const start: State = {
+      regs: new Array<Values>(32).fill(null),
+      stack: new Map(),
+      fields: new Map(),
+    };
     start.regs[0] = constant(0);
     for (const n of ARG_REGS) start.regs[n] = values([{ k: "a", n, off: 0 }]);
     start.regs[29] = values([{ k: "s", off: 0 }]);
@@ -353,6 +614,9 @@ class Walker {
     const calls = new Map<number, CallSite>();
     const todo: number[] = [];
     let partial = false;
+    /** v0 at each return; `opaque` once a tail call leaves it to another function. */
+    let returns: Values | undefined;
+    let opaque = false;
     const enqueue = (pc: number, state: State) => {
       if (!this.isCode(pc)) {
         partial = true;
@@ -370,20 +634,23 @@ class Walker {
           if (!sameValues(old.regs[i]!, next.regs[i]!)) next.regs[i] = null;
         for (const [k, v] of next.stack)
           if (!sameValues(old.stack.get(k) ?? null, v)) next.stack.set(k, null);
+        for (const [k, v] of next.fields)
+          if (!sameValues(old.fields.get(k) ?? null, v)) next.fields.set(k, null);
       }
       states.set(pc, next);
       todo.push(pc);
     };
-    const call = (at: number, targets: number[], state: State) => {
+    const call = (at: number, targets: number[], state: State, unknown = false) => {
       const args = ARG_REGS.map((r) => state.regs[r]!);
       const old = calls.get(at);
       calls.set(at, {
         at,
         targets: [...new Set([...(old?.targets ?? []), ...targets])],
         args: old ? old.args.map((v, i) => join(v, args[i]!)) : args,
+        ...(unknown || old?.unknown ? { unknown: true as const } : {}),
       });
     };
-    const afterCall = (state: State) => {
+    const afterCall = (state: State, targets: number[]) => {
       const s = cloneState(state);
       // A call handed a pointer into the stack may write anything from there up.
       let escaped = Infinity;
@@ -392,7 +659,26 @@ class Walker {
           if (v.k === "s") escaped = Math.min(escaped, v.off);
       for (const k of s.stack.keys()) if (k >= escaped) s.stack.delete(k);
       for (const r of CALLER_SAVED) s.regs[r] = null;
-      s.regs[2] = values([{ k: "r" }]);
+      // It may write the monster's fields too, and play another motion.
+      s.fields.clear();
+      if (
+        this.mayPlay(
+          targets,
+          ARG_REGS.map((r) => state.regs[r]!),
+        )
+      )
+        for (const off of MOTION_OFFSETS) s.fields.set(`${off}:2`, null);
+      const returned =
+        targets.length === 1
+          ? this.returnOf(
+              targets[0]!,
+              this.selfOf(
+                ARG_REGS.map((r) => state.regs[r]!),
+                this.self,
+              ),
+            )
+          : null;
+      s.regs[2] = returned ?? values([{ k: "r" }]);
       return s;
     };
     const constTargets = (v: Values) =>
@@ -432,46 +718,204 @@ class Walker {
       const slot = this.memory.code(pc + 4);
       if (slot !== null && this.flow(slot, pc + 4) === null) this.exec(slot, state);
       switch (flow.kind) {
-        case "branch":
-          enqueue(flow.target, state);
-          enqueue(pc + 8, flow.likely ? before : state);
+        case "branch": {
+          const taken = this.emId === undefined ? null : this.decided(w, before);
+          const op = w >>> 26;
+          const equalWhenTaken = op === 0x04 || op === 0x14;
+          const equalWhenNot = op === 0x05 || op === 0x15;
+          const next = flow.likely ? before : state;
+          if (taken !== false)
+            enqueue(flow.target, equalWhenTaken ? this.equal(w, before, state) : state);
+          if (taken !== true) enqueue(pc + 8, equalWhenNot ? this.equal(w, before, next) : next);
           break;
+        }
         case "jump":
           // A tail call to a player is a play like any other; one out of
           // game code is a tail call into the library. A `b` that leaves the
           // image is code not followed.
-          if (PLAYERS.has(flow.target)) call(pc, [flow.target], state);
-          else if (this.isCode(flow.target)) enqueue(flow.target, state);
-          else if (w >>> 26 === 0x02) call(pc, [], state);
-          else partial = true;
+          if (this.watched(flow.target)) {
+            call(pc, [flow.target], state);
+            opaque = true;
+          } else if (this.isCode(flow.target)) enqueue(flow.target, state);
+          else if (w >>> 26 === 0x02) {
+            call(pc, [], state);
+            opaque = true;
+          } else partial = true;
           break;
-        case "call":
-          call(
-            pc,
-            flow.target === null ? constTargets(before.regs[flow.reg]!) : [flow.target],
-            state,
-          );
-          enqueue(pc + 8, afterCall(state));
+        case "call": {
+          const targets =
+            flow.target === null
+              ? [
+                  ...constTargets(before.regs[flow.reg]!),
+                  ...this.ownMethods(before.regs[flow.reg]!),
+                ]
+              : [flow.target];
+          call(pc, targets, state, targets.length === 0 && this.unknownCall(pc, flow.reg, before));
+          enqueue(pc + 8, afterCall(state, targets));
           break;
+        }
         case "return":
+          returns = returns === undefined ? state.regs[2]! : join(returns, state.regs[2]!);
           break;
         case "jr": {
+          // A switch on the species goes one way.
+          const species = this.speciesConstant(before.regs[flow.reg]!);
+          if (species !== null && this.isCode(species)) {
+            enqueue(species, state);
+            break;
+          }
           const table = this.jumpTable(pc);
           if (table) for (const t of table) enqueue(t, state);
           else {
             // A tail call through a register, or a switch not understood.
-            const targets = constTargets(before.regs[flow.reg]!);
+            const targets = [
+              ...constTargets(before.regs[flow.reg]!),
+              ...this.ownMethods(before.regs[flow.reg]!),
+            ];
+            opaque = true;
             if (targets.length) call(pc, targets, state);
-            else if (this.isVirtualCall(pc, flow.reg)) call(pc, [], state);
+            else if (
+              this.virtualObject(pc, flow.reg) !== null ||
+              [...(before.regs[flow.reg]?.values() ?? [])].some((x) => x.k === "m")
+            )
+              call(pc, [], state, this.unknownCall(pc, flow.reg, before));
             else partial = true;
           }
           break;
         }
       }
     }
-    const result = { calls: [...calls.values()], partial };
-    this.walked.set(entry, result);
+    const result: Walked = {
+      calls: [...calls.values()],
+      partial,
+      returns: partial || opaque || returns === undefined ? null : returns,
+    };
+    this.walking.delete(cacheKey);
+    const cuts = this.returnCuts;
+    cuts.delete(cacheKey);
+    // A walk from the top always meets the same depth limit.
+    if (this.walking.size === 0) cuts.delete(DEEP_KEY);
+    if (cuts.size === 0) this.walked.set(cacheKey, result);
+    else if (cuts.size === 1 && cuts.has(DEEP_KEY))
+      this.shallow.set(cacheKey, { depth, walked: result });
+    for (const cut of cuts) outerCuts.add(cut);
+    this.returnCuts = outerCuts;
     return result;
+  }
+
+  /**
+   * `f` of constants (`slt`, `xor`, …) where every result was worked out
+   * from the species, when following one species; null otherwise.
+   */
+  private fold(a: Values, b: Values, f: (x: number, y: number) => number): Values {
+    if (this.emId === undefined) return null;
+    const out = constPairs(a, b, f);
+    return out && [...out.values()].every((v) => v.k === "c" && v.src === "sp") ? out : null;
+  }
+
+  /**
+   * What a load of `size` bytes at `off` from argument `x` reads, when `x`
+   * is the monster and that's known: a field the function wrote, its
+   * species byte, or the motion it plays (WalkerOptions.motion). Undefined
+   * when not known.
+   */
+  private field(s: State, x: Value & { k: "a" }, off: number, size: number): Values | undefined {
+    if (this.emId === undefined || !((this.self >> (x.n - 4)) & 1)) return undefined;
+    const written = s.fields.get(`${off}:${size}`);
+    if (written !== undefined) return written;
+    // Part of a wider write, or under a narrower one: not followed.
+    for (const k of s.fields.keys()) {
+      const [at, n] = k.split(":").map(Number) as [number, number];
+      if (at < off + size && off < at + n) return null;
+    }
+    if (off === SPECIES_OFFSET && size === 1) return values([cv(this.emId, "sp")]);
+    if (this.motion !== undefined && size === 2 && MOTION_OFFSETS.includes(off))
+      return values([cv(1000 + this.motion, "sp")]);
+    return undefined;
+  }
+
+  /** Where a value read at a constant address from `src` came from. */
+  private loadedSrc(src: Src | undefined): Src | undefined {
+    if (this.emId === undefined) return undefined;
+    return src === "sp" ? "sp" : "mem";
+  }
+
+  /**
+   * What the function at `entry` returns, when following one species and
+   * it's constants not read from memory (a test of the species, such as
+   * `isCongalala(monster)`): those, counted as worked out from the species.
+   * Null otherwise.
+   */
+  private returnOf(entry: number, self: SelfMask): Values {
+    if (this.emId === undefined || !this.isCode(entry) || this.watched(entry)) return null;
+    const key = `${entry}/${self}`;
+    if (this.walking.has(key)) {
+      this.returnCuts.add(key);
+      return null;
+    }
+    if (this.walking.size >= MAX_RETURN_DEPTH) {
+      this.returnCuts.add(DEEP_KEY);
+      return null;
+    }
+    const outer = this.self;
+    const { returns } = this.walk(entry, self);
+    this.self = outer;
+    if (returns === null || ![...returns.values()].every((v) => v.k === "c" && v.src !== "mem"))
+      return null;
+    return mapValues(returns, (v) => (v.k === "c" ? cv(v.v, "sp") : null));
+  }
+
+  /**
+   * `state` on the side of `beq`/`bne` `w` where its registers are equal:
+   * where one held a known constant (`sp`) and the other a field of the
+   * monster, the field holds it too (a spawner keeping its own copy of the
+   * motion: `if (copy != motion) copy = motion`).
+   */
+  private equal(w: number, before: State, state: State): State {
+    if (this.emId === undefined) return state;
+    const rs = (w >>> 21) & 31;
+    const rt = (w >>> 16) & 31;
+    const one = (v: Values) => (v !== null && v.size === 1 ? [...v.values()][0]! : null);
+    for (const [k, other] of [
+      [rs, rt],
+      [rt, rs],
+    ] as const) {
+      const c = one(before.regs[k]!);
+      const field = one(before.regs[other]!);
+      if (c?.k !== "c" || c.src !== "sp" || field?.k !== "l") continue;
+      if (!((this.self >> (field.n - 4)) & 1)) continue;
+      const out = cloneState(state);
+      writeField(out.fields, field.off, field.size, values([c]));
+      if (state.regs[other] === before.regs[other]) out.regs[other] = values([c]);
+      return out;
+    }
+    return state;
+  }
+
+  /** The one constant `v` holds if it was worked out from the species; null otherwise. */
+  private speciesConstant(v: Values): number | null {
+    if (this.emId === undefined || v === null || v.size !== 1) return null;
+    const [x] = v.values();
+    return x!.k === "c" && x!.src === "sp" ? x!.v >>> 0 : null;
+  }
+
+  /**
+   * Whether `beq`/`bne` (likely or not) `w` is taken when both registers
+   * hold one constant each and one was worked out from the species; null
+   * when that can't be told.
+   */
+  private decided(w: number, s: State): boolean | null {
+    const op = w >>> 26;
+    if (op !== 0x04 && op !== 0x05 && op !== 0x14 && op !== 0x15) return null;
+    const one = (v: Values) => {
+      if (v === null || v.size !== 1) return null;
+      const [x] = v.values();
+      return x!.k === "c" ? x! : null;
+    };
+    const a = one(s.regs[(w >>> 21) & 31]!);
+    const b = one(s.regs[(w >>> 16) & 31]!);
+    if (a === null || b === null || mix(a.src, b.src) !== "sp") return null;
+    return (a.v >>> 0 === b.v >>> 0) === (op === 0x04 || op === 0x14);
   }
 
   /** What `w` at `pc` does to control flow; null for a plain instruction. */
@@ -536,7 +980,7 @@ class Walker {
     const add = (v: Values, n: number) =>
       mapValues(v, (x) =>
         x.k === "c"
-          ? { k: "c", v: (x.v + n) >>> 0 }
+          ? cv(x.v + n, x.src)
           : x.k === "a"
             ? { ...x, off: x.off + n }
             : x.k === "s"
@@ -548,7 +992,7 @@ class Walker {
                   : null,
       );
     const consts = (v: Values, f: (n: number) => number) =>
-      mapValues(v, (x) => (x.k === "c" ? { k: "c", v: f(x.v) >>> 0 } : null));
+      mapValues(v, (x) => (x.k === "c" ? cv(f(x.v), x.src) : null));
 
     switch (op) {
       case 0x00: {
@@ -607,7 +1051,13 @@ class Walker {
             return;
           case 0x2a:
           case 0x2b:
-            set(rd, BOOL);
+            set(rd, this.fold(a, b, lessThan(fn === 0x2a)) ?? BOOL);
+            return;
+          case 0x26: // xor
+            set(
+              rd,
+              this.fold(a, b, (x, y) => x ^ y),
+            );
             return;
           case 0x08:
           case 0x09:
@@ -636,7 +1086,7 @@ class Walker {
         return;
       case 0x0a:
       case 0x0b:
-        set(rt, BOOL);
+        set(rt, this.fold(r[rs]!, constant(simm >>> 0), lessThan(op === 0x0a)) ?? BOOL);
         return;
       case 0x0c: {
         // andi: masking an index to a byte or half keeps it
@@ -645,7 +1095,7 @@ class Walker {
           rt,
           mapValues(v, (x) =>
             x.k === "c"
-              ? { k: "c", v: x.v & imm }
+              ? cv(x.v & imm, x.src)
               : (imm === 0xff || imm === 0xffff) && x.k !== "s"
                 ? x
                 : null,
@@ -672,7 +1122,7 @@ class Walker {
           const bits = sa === 0x10 ? 24 : 16;
           set(
             rd,
-            mapValues(r[rt]!, (x) => (x.k === "c" ? { k: "c", v: (x.v << bits) >> bits } : x)),
+            mapValues(r[rt]!, (x) => (x.k === "c" ? cv((x.v << bits) >> bits, x.src) : x)),
           );
         } else if (fn === 0x00)
           set(
@@ -694,10 +1144,18 @@ class Walker {
           rt,
           mapValues(r[rs]!, (x) => {
             if (x.k === "c") {
+              // A table read at an index worked out from the species is too.
               const v = this.load((x.v + simm) >>> 0, size, signed);
-              return v === null ? null : { k: "c", v };
+              return v === null ? null : cv(v, this.loadedSrc(x.src));
             }
-            if (x.k === "a") return { k: "l", n: x.n, off: x.off + simm, size, signed };
+            if (x.k === "a") {
+              const known = this.field(s, x, x.off + simm, size);
+              if (known !== undefined) return known === null ? null : [...known.values()];
+              return { k: "l", n: x.n, off: x.off + simm, size, signed };
+            }
+            // A method looked up in an argument's vtable.
+            if (x.k === "l" && x.off === 0 && x.size === 4 && size === 4 && this.emId !== undefined)
+              return { k: "m", n: x.n, off: simm };
             if (x.k === "s") {
               const slot = s.stack.get(x.off + simm);
               if (slot === undefined || slot === null) return null;
@@ -713,18 +1171,39 @@ class Walker {
       case 0x30:
         set(rt, null);
         return;
-      case 0x28:
-      case 0x29:
-      case 0x2b:
-      case 0x2a:
-      case 0x2e:
-      case 0x38: {
+      case 0x28: // sb
+      case 0x29: // sh
+      case 0x2b: // sw
+      case 0x2a: // swl
+      case 0x2e: // swr
+      case 0x38: // sc
+      case 0x39: // swc1
+      case 0x3a: // sv.s
+      case 0x3d: // svl.q, svr.q
+      case 0x3e: {
+        // sv.q
         const base = r[rs]!;
-        if (base === null) return;
-        const slots = [...base.values()].flatMap((x) => (x.k === "s" ? [x.off + simm] : []));
-        if (slots.length === 1 && base.size === 1 && op === 0x2b) s.stack.set(slots[0]!, r[rt]!);
-        else for (const slot of slots) s.stack.delete(slot);
         if (op === 0x38) set(rt, BOOL);
+        if (base === null) return;
+        // Bytes written: the word swl/swr write part of, the quadword of a VFPU store.
+        const width = op === 0x28 ? 1 : op === 0x29 ? 2 : op === 0x3d || op === 0x3e ? 16 : 4;
+        const offset = op >= 0x3a ? simm & ~3 : simm;
+        const align = (at: number) =>
+          op === 0x2a || op === 0x2e ? at & ~3 : width === 16 ? at & ~15 : at;
+        // Only sb, sh and sw through one known register store a value the walk can follow.
+        const exact = base.size === 1 && (op === 0x28 || op === 0x29 || op === 0x2b);
+        if (this.emId !== undefined)
+          for (const x of base.values())
+            if (x.k === "a" && (this.self >> (x.n - 4)) & 1)
+              writeField(s.fields, align(x.off + offset), width, exact ? r[rt]! : null);
+        const slots = [...base.values()].flatMap((x) =>
+          x.k === "s" ? [align(x.off + offset)] : [],
+        );
+        if (slots.length === 1 && exact && op === 0x2b) s.stack.set(slots[0]!, r[rt]!);
+        else
+          for (const slot of slots)
+            for (const k of [...s.stack.keys()])
+              if (k < slot + width && slot < k + 4) s.stack.delete(k);
         return;
       }
       case 0x11: {
@@ -740,60 +1219,81 @@ class Walker {
     }
   }
 
-  /** What the function at `entry` plays, in terms of its arguments. */
-  summary(entry: number, depth = 0): Play[] {
-    const cached = this.summaries.get(entry);
+  /**
+   * What the function at `entry` plays, in terms of its arguments; `self`
+   * says which of them are the monster (a method's `this`, by default).
+   */
+  summary(entry: number, depth = 0, self: SelfMask = THIS): Play[] {
+    if (this.emId === undefined) self = 0;
+    const key = `${entry}/${self}`;
+    const cached = this.summaries.get(key);
     if (cached) return cached;
-    if (this.busy.has(entry)) {
+    if (this.busy.has(key)) {
       // Its plays are counted where it's being worked out.
-      this.cuts.add(entry);
+      this.cuts.add(key);
       return [];
     }
     if (depth > MAX_DEPTH) {
-      this.cuts.add(DEEP);
-      return [{ on: null, index: null, at: entry }];
+      this.cuts.add(DEEP_KEY);
+      return [unknownPlay(entry)];
     }
-    this.busy.add(entry);
+    this.busy.add(key);
     const outer = this.cuts;
     this.cuts = new Set();
-    const { calls, partial } = this.walk(entry);
+    const { calls, partial } = this.walk(entry, self);
     const plays = new Map<string, Play>();
     const add = (p: Play) => plays.set(playKey(p), p);
     // Code the walk couldn't follow may play anything.
-    if (partial) add({ on: null, index: null, at: entry });
+    if (partial) add(unknownPlay(entry));
     const list = (v: Values) => (v === null ? null : [...v.values()]);
 
     for (const site of calls) {
+      if (site.unknown && this.unknownCalls) add(unknownPlay(site.at));
       for (const target of site.targets) {
-        if (PLAYERS.has(target)) {
+        if (this.watched(target)) {
           this.playerSites.add(site.at);
-          const index = list(site.args[1]!);
-          const known = index && index.every((v) => v.k !== "s" && v.k !== "r");
-          add({ on: list(site.args[0]!), index: known ? index : null, at: site.at });
+          add({
+            target,
+            args: site.args.map(list),
+            at: site.at,
+            lostAt: site.args.map(() => site.at),
+          });
           continue;
         }
         // game_task calls into the overlay slot are meant for whichever
         // family's overlay is loaded: one landing mid-function isn't this one's.
         if (!this.isCode(target)) continue;
         if (site.at < EM_OVERLAY_START && !this.isFunctionStart(target)) continue;
-        for (const play of this.summary(target, depth + 1)) {
-          const index = play.index && this.substitute(play.index, site.args);
-          add({
-            on: play.on && this.substitute(play.on, site.args),
-            index,
-            at: play.index && !index ? site.at : play.at,
+        for (const play of this.summary(target, depth + 1, this.selfOf(site.args, self))) {
+          const lostAt = play.lostAt.slice();
+          const args = play.args.map((a, i) => {
+            const put = a && this.substitute(a, site.args);
+            if (a && !put && !a.some((v) => v.k === "s")) lostAt[i] = site.at;
+            return put;
           });
+          add({ target: play.target, args, at: play.at, lostAt });
         }
       }
     }
-    this.busy.delete(entry);
+    this.busy.delete(key);
     const result = [...plays.values()];
     const cuts = this.cuts;
-    cuts.delete(entry);
-    if (cuts.size === 0) this.summaries.set(entry, result);
+    cuts.delete(key);
+    if (cuts.size === 0) this.summaries.set(key, result);
     for (const cut of cuts) outer.add(cut);
     this.cuts = outer;
     return result;
+  }
+
+  /** Which of a call's arguments `args` are the monster, given the caller's `self`. */
+  private selfOf(args: Values[], self: SelfMask): SelfMask {
+    let out = 0;
+    args.forEach((v, i) => {
+      if (v === null || v.size !== 1) return;
+      const [x] = v.values();
+      if (x!.k === "a" && x!.off === 0 && (self >> (x!.n - 4)) & 1) out |= 1 << i;
+    });
+    return out;
   }
 
   /** Callee values in the caller's terms, given its arguments; null if lost. */
@@ -809,13 +1309,13 @@ class Walker {
 
   private substituteOne(v: Value, args: Values[]): Value[] | null {
     if (v.k === "c" || v.k === "r") return [v];
-    if (v.k === "s") return null;
+    if (v.k === "s" || v.k === "m") return null;
     const arg = args[v.n - 4]!;
     if (arg === null) return null;
     const out: Value[] = [];
     for (const x of arg.values()) {
       if (v.k === "a") {
-        if (x.k === "c") out.push({ k: "c", v: (x.v + v.off) >>> 0 });
+        if (x.k === "c") out.push(cv(x.v + v.off, x.src));
         else if (x.k === "a") out.push({ ...x, off: x.off + v.off });
         else if (x.k === "r") out.push(x);
         else if (x.k === "l" && v.off === 0) out.push(x);
@@ -824,7 +1324,7 @@ class Walker {
         if (x.k === "c") {
           const loaded = this.load((x.v + v.off) >>> 0, v.size, v.signed);
           if (loaded === null) return null;
-          out.push({ k: "c", v: loaded >>> 0 });
+          out.push(cv(loaded, this.loadedSrc(x.src)));
         } else if (x.k === "a") out.push({ ...v, n: x.n, off: x.off + v.off });
         else return null;
       }
@@ -853,13 +1353,23 @@ export interface PlayedRecords {
 }
 
 /** The motion records the methods at `methods` (a class's vtable) may play on the monster. */
-export function playedRecords(memory: Memory, methods: readonly number[]): PlayedRecords {
-  const walker = new Walker(memory);
+export function playedRecords(
+  memory: Memory,
+  methods: readonly number[],
+  options: Pick<WalkerOptions, "emId" | "vtable"> = {},
+): PlayedRecords {
+  const walker = new Walker(memory, options);
   const records = new Set<number>();
   const unresolved = new Set<number>();
   for (const method of methods) {
     if (method < CODE_RANGE[0] || method >= CODE_RANGE[1]) continue;
-    for (const play of walker.summary(method)) {
+    for (const { args, lostAt } of walker.summary(method)) {
+      const index = args[1] ?? null;
+      const play = {
+        on: args[0] ?? null,
+        index: index && index.every((v) => v.k !== "s" && v.k !== "r") ? index : null,
+        at: lostAt[1]!,
+      };
       // A play on another object (an effect, an attack object, or one a
       // call looked up) may still be on the monster: its constant records
       // count as used, which can only hide an unused motion, but an index it
