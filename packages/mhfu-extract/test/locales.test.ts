@@ -291,6 +291,31 @@ describe("locale files", () => {
     );
   });
 
+  test("merge replaces the kitchen's sections whole, and the check catches bad ones", async () => {
+    const existing: LocaleFile = {
+      kitchen: { skill: { "1": "old", "7": "gone" }, taste: { "0": "t" } },
+    };
+    const merged = mergeLocale(
+      "fr",
+      existing,
+      { names: {}, kitchen: { skill: { "10": "b", "1": "a" } } },
+      "x",
+    );
+    // A run's kitchen text is whole: what it no longer produces goes.
+    assert.deepEqual(merged.kitchen, { skill: { "1": "a", "10": "b" } });
+    assert.deepEqual(Object.keys(merged.kitchen!.skill!), ["1", "10"]);
+    // A run without kitchen text (it didn't read) keeps the file's.
+    assert.deepEqual(mergeLocale("fr", existing, { names: {} }, "x").kitchen, existing.kitchen);
+    const schema = await loadLocaleSchema(DATA);
+    assert.deepEqual(
+      validateLocale({ kitchen: { skill: null, nope: {} } } as unknown as LocaleFile, schema),
+      ["kitchen.skill: not an object", "kitchen.nope: unknown section"],
+    );
+    assert.deepEqual(validateLocale({ kitchen: "x" } as unknown as LocaleFile, schema), [
+      "kitchen: not an object",
+    ]);
+  });
+
   test("a new file gets the committed comment's wording", () => {
     const merged = mergeLocale("de", null, { names: {} }, "x");
     assert.match(

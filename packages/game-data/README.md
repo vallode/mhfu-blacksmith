@@ -27,15 +27,15 @@ by every game (`schemasDir`).
 is each game's config: the facts about the game the site and the
 extractor share.
 
-| field               | MHFU                                                                                                                 |
-| ------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `weaponClasses`     | the 11 weapon types in menu order, each with its table, class multiplier and motion file                             |
-| `armorSlots`        | helmet, plate, gauntlets, waist, leggings                                                                            |
-| `ranks`             | low, high and G rank                                                                                                 |
-| `monsterCategories` | the 9 categories, in the site's order                                                                                |
-| `questHubs`         | Village, the three Guild ranks, Training School, Treasure Hunting, then the downloaded Event and Challenge boards    |
-| `sections`          | which parts of the site the game has: decorations, maps, Veggie Elder, Pokke Farm, damage, the hunter save import, … |
-| `save`              | the save file (`MHP2NDG.BIN`) and which parser reads it                                                              |
+| field               | MHFU                                                                                                                              |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `weaponClasses`     | the 11 weapon types in menu order, each with its table, class multiplier and motion file                                          |
+| `armorSlots`        | helmet, plate, gauntlets, waist, leggings                                                                                         |
+| `ranks`             | low, high and G rank                                                                                                              |
+| `monsterCategories` | the 9 categories, in the site's order                                                                                             |
+| `questHubs`         | Village, the three Guild ranks, Training School, Treasure Hunting, then the downloaded Event and Challenge boards                 |
+| `sections`          | which parts of the site the game has: decorations, maps, Veggie Elder, Pokke Farm, damage, the Kitchen, the hunter save import, … |
+| `save`              | the save file (`MHP2NDG.BIN`) and which parser reads it                                                                           |
 
 A game lists only what it has, and turns off the sections it lacks (MHF1,
 for one, is expected to have no G rank and no decorations). Labels, icons
@@ -47,20 +47,21 @@ data, `DATA_GAMES` their codes, and `GAME_CODES` every code a URL can name.
 **Records carry game IDs and refer to each other by ID.** Names live in
 per-language string tables.
 
-| kind                          | ID                                              | records                    |
-| ----------------------------- | ----------------------------------------------- | -------------------------- |
-| items                         | item ID (u16, as in a save's item box)          | `items.json`               |
-| decorations                   | their item ID                                   | `decorations.json`         |
-| blademaster weapons           | index into the game's melee table (`WepBMID`)   | `weapons/*.json`           |
-| bows and bowguns              | index into the game's ranged table (`WepGunID`) | `weapons/*.json`           |
-| armor                         | the slot's armor ID (`HeadArmorID`, ...)        | `armor/<slot>.json`        |
-| skill trees                   | `SkillID`                                       | `skills.json`              |
-| skills (a tree's activations) | `<SkillID>:<points>`                            | `skills.json`              |
-| monsters                      | `emID`                                          | `monsters/*.json`          |
-| maps                          | the quest header's map ID                       | named by quests, gathering |
-| quests                        | quest ID                                        | `quests/*.json`            |
-| Pokke Farm points             | the point's index in the game's farm table      | `farm.json`, in that order |
-| Guild Card awards             | the award's index (its bit in the save's flags) | `awards.json`              |
+| kind                          | ID                                                 | records                    |
+| ----------------------------- | -------------------------------------------------- | -------------------------- |
+| items                         | item ID (u16, as in a save's item box)             | `items.json`               |
+| decorations                   | their item ID                                      | `decorations.json`         |
+| blademaster weapons           | index into the game's melee table (`WepBMID`)      | `weapons/*.json`           |
+| bows and bowguns              | index into the game's ranged table (`WepGunID`)    | `weapons/*.json`           |
+| armor                         | the slot's armor ID (`HeadArmorID`, ...)           | `armor/<slot>.json`        |
+| skill trees                   | `SkillID`                                          | `skills.json`              |
+| skills (a tree's activations) | `<SkillID>:<points>`                               | `skills.json`              |
+| monsters                      | `emID`                                             | `monsters/*.json`          |
+| maps                          | the quest header's map ID                          | named by quests, gathering |
+| quests                        | quest ID                                           | `quests/*.json`            |
+| Pokke Farm points             | the point's index in the game's farm table         | `farm.json`, in that order |
+| Guild Card awards             | the award's index (its bit in the save's flags)    | `awards.json`              |
+| Felyne Kitchen                | skill number, ingredient/category/taste/name index | `kitchen.json`             |
 
 The weapon and armor IDs are the ones a save's equipment box and the set
 builder's share codes use. They used to be listed in
@@ -94,6 +95,12 @@ References:
   `farm`, by its index.
 - **Awards:** a record is only its `id`; the award's name and the game's
   description of it are under `award` and `award_description`.
+- **Felyne Kitchen:** categories, ingredients, taste lines, skills and chef
+  names are records of an `id` (and numbers); their text is under
+  `kitchen_category`, `kitchen_ingredient`, `kitchen_taste`, `kitchen_skill`
+  (with `kitchen_skill_description`, the Felyne article book's paragraph,
+  where there is one) and `kitchen_chef_name`. A meal refers to its
+  categories and taste line by ID; a chef's save record, to its name by ID.
 
 **Names are in `data/<game>/strings/<lang>.json`** (MHFU's in
 `data/mhfu/strings/`), by kind and ID:

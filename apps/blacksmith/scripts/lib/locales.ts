@@ -1,6 +1,6 @@
 /**
  * Builds public/data/locale-<code>.json from data/<game>/locales/<code>.json: the
- * game's names, quest text and award text in other languages (see
+ * game's names, quest text, award text and kitchen text in other languages (see
  * src/lib/i18n/game-text.ts). Entries whose English key the site doesn't have
  * are dropped with a warning, since nothing would ever look them up (a
  * renamed weapon, a typo, a name the extractor spells differently).
@@ -176,6 +176,13 @@ export function buildLocaleBundles(dataDir: string, game: string): LocaleBundle[
       }
       if (Object.keys(kept).length > 0) out.award = kept;
       entries += Object.keys(kept).length;
+    }
+
+    // The kitchen's text, by id: data/mhfu/kitchen.json's lists are fixed by the
+    // game, so every id is one the site looks up.
+    if (source.kitchen) {
+      out.kitchen = source.kitchen;
+      for (const section of Object.values(source.kitchen)) entries += Object.keys(section).length;
     }
 
     return { code, json: JSON.stringify(out), entries, warnings };

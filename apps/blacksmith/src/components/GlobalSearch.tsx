@@ -31,6 +31,7 @@ interface SearchEntry {
 /** Pages in the index that aren't one thing's page, by slug: their name in `site.nav`. */
 const PAGE_NAMES: Record<string, keyof Messages["site"]["nav"]> = {
   "veggie-elder": "veggieElder",
+  kitchen: "kitchen",
   damage: "damage",
 };
 

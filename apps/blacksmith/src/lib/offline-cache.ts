@@ -55,6 +55,8 @@ export function collectStaticPageUrls(): string[] {
     "/items/",
     "/maps/",
     "/veggie-elder/",
+    "/kitchen/",
+    "/kitchen/skills/",
     "/wishlist/",
     "/damage/",
     "/hunter/",

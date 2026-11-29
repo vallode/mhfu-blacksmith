@@ -33,6 +33,7 @@ function dataFiles(): string[] {
     "farm.json",
     "awards.json",
     "motion-values.json",
+    "kitchen.json",
   );
   const dirs = ["weapons", "armor", "monsters", "quests"].flatMap((dir) =>
     readdirSync(path.join(GAME_DIR, dir))

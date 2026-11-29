@@ -67,6 +67,8 @@ export interface GameSections {
   wishlist: boolean;
   /** The damage calculator, from the game's motion values. */
   damage: boolean;
+  /** The Felyne Kitchen's chefs and their skills. */
+  kitchen: boolean;
   /** Loading a hunter's save file. */
   hunterImport: boolean;
 }
@@ -171,6 +173,7 @@ const MHFU = {
     setBuilder: true,
     wishlist: true,
     damage: true,
+    kitchen: true,
     hunterImport: true,
   },
   save: { fileName: "MHP2NDG.BIN", format: "mhp2g" },

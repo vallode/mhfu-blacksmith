@@ -46,6 +46,18 @@ export const STRING_KINDS = {
   award: "award index",
   /** The game's description of an award: the award's index. */
   award_description: "award index",
+  /** Felyne Kitchen skills: the skill's number in the game's active skill list, 1-49 (`data/mhfu/kitchen.json`). */
+  kitchen_skill: "kitchen skill number",
+  /** A kitchen skill's paragraph in the Felyne article book; Mega Lucky Cat has none. */
+  kitchen_skill_description: "kitchen skill number",
+  /** Felyne Kitchen ingredients: the ingredient's index, 16 per chef count (`data/mhfu/kitchen.json`). */
+  kitchen_ingredient: "ingredient index",
+  /** Felyne Kitchen ingredient categories ("Meat"): the category's index, 0-6. */
+  kitchen_category: "category index",
+  /** The line the game shows after a Felyne Kitchen meal: the meal's `taste`. */
+  kitchen_taste: "taste index",
+  /** A Felyne Chef's name: the name byte of the chef's save record, 0-191. */
+  kitchen_chef_name: "chef name number",
   /** Quest text, from the disc: the quest ID. */
   quest: "quest ID",
   quest_goal: "quest ID",

@@ -256,6 +256,30 @@ function popcount(word) {
   return n;
 }
 
+/**
+ * The hunter's Felyne Chefs, hired slots only, in the kitchen's order (the
+ * first one's level sets the menu's size). The same 0x70 Felyne record as
+ * the Comrades' (game_sub 0x09C1DBA0 and 0x09C1DE50 read it): +1 the name's
+ * number, +3 level (1-9), +6 type (its row of the kitchen's
+ * affinity table), +7..9 its three kitchen skills (1-49, 0 for none) and
+ * +10..12 the odds pattern that picks one of them at levels 1-3, 4-6 and 7-9.
+ */
+function parseKitchenChefs(view, base) {
+  const chefs = [];
+  for (let i = 0; i < FELYNE_CHEF_COUNT; i++) {
+    const at = base + OFFSETS.FELYNE_CHEFS + i * FELYNE_SIZE;
+    if (view.getInt8(at) === 0) continue;
+    chefs.push({
+      name: view.getUint8(at + 1),
+      level: view.getUint8(at + 3),
+      type: view.getUint8(at + 6),
+      skills: bytes(view, at + 7, 3),
+      patterns: bytes(view, at + 10, 3),
+    });
+  }
+  return chefs;
+}
+
 /** What the award conditions read from the save, besides the quests and monster records. */
 function parseAwardRecords(view, base) {
   const u32 = (offset) => view.getUint32(base + offset, true);
@@ -344,7 +368,8 @@ function parseCharacter(view, base) {
 
   return {
     name, sex, look, zenny, playTime, hunterRank, equipBox, equipmentSets: parseEquipmentSets(view, base),
-    itemChest, itemPouch, clearedQuests, monsters, awards, ...parseAwardRecords(view, base),
+    itemChest, itemPouch, clearedQuests, monsters, awards, kitchenChefs: parseKitchenChefs(view, base),
+    ...parseAwardRecords(view, base),
   };
 }
 

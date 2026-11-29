@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Game text in one language",
-  "description": "data/locales/<code>.json: the game's names and quest text in one language, keyed by English name (or quest ID, or award id). See src/lib/i18n/game-text.ts.",
+  "description": "data/locales/<code>.json: the game's names and quest text in one language, keyed by English name (or quest ID; award and kitchen text by id). See src/lib/i18n/game-text.ts.",
   "type": "object",
   "additionalProperties": false,
   "properties": {
@@ -44,11 +44,29 @@
           "description": { "type": "string", "minLength": 1 }
         }
       }
+    },
+    "kitchen": {
+      "type": "object",
+      "description": "The Felyne Kitchen's text (data/kitchen.json), each section keyed by the record's id: skills and their article-book descriptions, ingredients, categories, the taste lines and chef names.",
+      "additionalProperties": false,
+      "properties": {
+        "skill": { "$ref": "#/definitions/byId" },
+        "skill_description": { "$ref": "#/definitions/byId" },
+        "ingredient": { "$ref": "#/definitions/byId" },
+        "category": { "$ref": "#/definitions/byId" },
+        "taste": { "$ref": "#/definitions/byId" },
+        "chef_name": { "$ref": "#/definitions/byId" }
+      }
     }
   },
   "definitions": {
     "names": {
       "type": "object",
+      "additionalProperties": { "type": "string", "minLength": 1 }
+    },
+    "byId": {
+      "type": "object",
+      "propertyNames": { "pattern": "^[0-9]+$" },
       "additionalProperties": { "type": "string", "minLength": 1 }
     }
   }

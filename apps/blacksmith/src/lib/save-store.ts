@@ -56,6 +56,20 @@ export interface Comrade {
   own: boolean;
 }
 
+/** One of the hunter's Felyne Chefs, as its save record holds it (src/lib/kitchen.ts reads it). */
+export interface KitchenChef {
+  /** Its name, by number (data/mhfu/kitchen.json's `chef_names`). */
+  name: number;
+  /** 1-9. */
+  level: number;
+  /** Its row of the kitchen's chef types: its affinity for each category. */
+  type: number;
+  /** Its three kitchen skills, 1-49, or 0 for an empty slot. */
+  skills: number[];
+  /** The skill-pick pattern it uses at levels 1-3, 4-6 and 7-9. */
+  patterns: number[];
+}
+
 /**
  * What the Guild Card award conditions read from a hunter's block, besides
  * the cleared quests and monster records (src/lib/awards.ts uses them;
@@ -144,6 +158,8 @@ export interface SaveData extends AwardRecords {
    * they were read.
    */
   awards?: number[];
+  /** The hunter's Felyne Chefs, in the kitchen's order. Missing on saves stored before they were read. */
+  kitchenChefs?: KitchenChef[];
   savedAt: number;
 }
 
@@ -162,6 +178,7 @@ export function saveFromCharacter(
     clearedQuests?: number[];
     monsters?: MonsterRecord[];
     awards?: number[];
+    kitchenChefs?: KitchenChef[];
   },
   region: string,
   slot?: number,
@@ -184,6 +201,7 @@ export function saveFromCharacter(
     clearedQuests: character.clearedQuests,
     monsters: character.monsters,
     awards: character.awards,
+    kitchenChefs: character.kitchenChefs,
   };
 }
 

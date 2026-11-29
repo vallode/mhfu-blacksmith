@@ -16,6 +16,7 @@ export const site = {
     items: "Items",
     maps: "Maps",
     veggieElder: "Veggie Elder",
+    kitchen: "Kitchen",
     sets: "Sets",
     wishlist: "Wishlist",
     damage: "Damage",

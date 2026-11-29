@@ -135,6 +135,7 @@ section("Validating IDs and strings…");
     "combinations.json",
     "farm.json",
     "awards.json",
+    "kitchen.json",
     ...weaponTypes.map((t) => `weapons/${t}.json`),
     ...ARMOR_SLOTS.map((s) => `armor/${s}.json`),
     ...monsterFiles.map((f) => `monsters/${f}`),
@@ -188,6 +189,25 @@ section("Validating IDs and strings…");
     for (const id of awardIds)
       if (!en[kind]?.[id])
         error(`awards.json: award ${id} has no ${kind} in data/mhfu/strings/en.json`);
+  }
+  // The kitchen's text, by its records' ids. Every record has a name (a skill
+  // may have no description: Mega Lucky Cat's isn't in the article book).
+  const kitchen = readRawData<Record<string, { id: number }[]>>(dataDir, GAME, "kitchen.json");
+  const kitchenIds = (records: string) => new Set(kitchen[records]!.map((r) => String(r.id)));
+  for (const [kind, records, required] of [
+    ["kitchen_category", "categories", true],
+    ["kitchen_ingredient", "ingredients", true],
+    ["kitchen_taste", "tastes", true],
+    ["kitchen_skill", "skills", true],
+    ["kitchen_skill_description", "skills", false],
+    ["kitchen_chef_name", "chef_names", true],
+  ] as const) {
+    const ids = kitchenIds(records);
+    stale("en", en, kind, ids);
+    if (required)
+      for (const id of ids)
+        if (!en[kind]?.[id])
+          error(`kitchen.json: ${records} ${id} has no ${kind} in data/mhfu/strings/en.json`);
   }
 
   console.log(

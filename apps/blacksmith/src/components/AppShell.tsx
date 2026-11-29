@@ -95,6 +95,7 @@ const ALL_NAV_GROUPS: NavItem[][] = [
       needs: "items",
     },
     { label: "maps", icon: "item-29", match: "/maps/", href: "/maps/", needs: "maps" },
+    { label: "kitchen", icon: "meat", match: "/kitchen/", href: "/kitchen/", needs: "kitchen" },
   ],
   [
     {
