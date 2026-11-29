@@ -21,6 +21,24 @@ export const monsters = {
     /** "1,234–1,890" */
     sizeRange: (min: string, max: string) => `${min}–${max}`,
     baseHp: "Base HP:",
+    /** Its roar, wind pressure and tremors (lib/monster-effects), each a label, its level and the skill that stops it. */
+    effects: {
+      roar: "Roar:",
+      wind: "Wind:",
+      tremor: "Tremor:",
+      levels: {
+        small: "Small",
+        large: "Large",
+        weak: "Weak",
+        strong: "Strong",
+        dragon: "Dragon",
+        yes: "Yes",
+      },
+      /** The skill that stops it: "(High Grade Earplug)". */
+      stoppedBy: (skill: string) => `(${skill})`,
+      /** The same as a sentence: the bracket's tooltip, and what screen readers read in its place. */
+      stoppedByTitle: (skill: string) => `Stopped by ${skill}`,
+    },
     /** The heading over the loaded save's records of this monster. */
     guildCard: (hunter: string) => `${hunter}'s Guild Card`,
     /** The loaded hunter's Guild Card counts. */

@@ -710,6 +710,43 @@ part's counter (`+0x580 + part * 8`) from the record (EU `0x09AD3B10`),
 in some cases multiplied by the fourth float of the quest's stat
 multiplier row (EU `0x09AD3B88`, `multipliers.ts`: 1.0 to 2.5).
 
+### Monster roars, wind and tremors
+
+Each monster's `roar` (`small`, `large`), `wind` (`weak`, `strong`,
+`dragon`) and `tremor` (`data/monsters/*.json`) are the strongest of each
+it makes, read from the EU disc by `monsters/effects.ts`. They are attack
+objects with no power, and the hunter's hit code (`game_task` EU
+`0x09A6B030`) switches on the row's reaction byte:
+
+| Reaction      | Effect      | Stopped by                                                |
+| ------------- | ----------- | --------------------------------------------------------- |
+| 6             | weak wind   | Low Wind Res (activation 130) and up                      |
+| 5             | strong wind | High Wind Res (131) and up                                |
+| 7             | dragon wind | Dragon Wind Breaker (132) only                            |
+| `0x13`-`0x14` | tremor      | Quake Resistance (181)                                    |
+| `0x16`-`0x19` | small roar  | Earplug (90) and up                                       |
+| `0x1A`-`0x1E` | large roar  | High Grade Earplug (91) only (`game_sub` EU `0x09C450E0`) |
+
+The rows come from the motion sweep (`sweepMonsterAttacks`) and from the
+class's code: `motion-use.ts`'s walker follows it to every call into an
+attack factory, and each call is run in the attack sandbox with the
+arguments the code gives it. The spawner (vtable `+0x80`) switches on the
+motion playing, so it is walked once per motion, knowing which.
+
+Species share classes (Blangonga, Congalala, Rajang, Blango and Conga are
+one; so are the Hermitaurs), so the walk follows one species at a time: a
+branch or switch on what is worked out from the species byte (`+0x1E8`),
+directly or through a function that tests it (one of the class's own
+methods among them: its `+0x54` is "is a Blango or a Conga", which skips
+the adults' tremor), takes only that species' side, while branches on
+anything else are followed both ways. Only rows with no power count, from
+either source. A motion counts only if the species' own motion bank
+(`emmodel/emNN.pac`) has it: a Hermitaur's has no slot 11, where a Daimyo
+Hermitaur roars. What the walk can't follow is reported as a warning, not
+taken as "none". With no roar, wind or tremor the fields are `null` in the
+extractor's output, and `build-data` removes a committed value.
+Kushala Daora's wind aura is code with no row and isn't counted.
+
 ### Combinations
 
 The Combination List is in `EBOOT.BIN` too, as four tables that

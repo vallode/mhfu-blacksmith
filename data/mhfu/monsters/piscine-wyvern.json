@@ -1617,7 +1617,8 @@
         "mini": 85,
         "silver": 110,
         "gold": 116
-      }
+      },
+      "tremor": true
     }
   ]
 }

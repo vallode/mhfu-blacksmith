@@ -56,6 +56,18 @@
         "small": {
           "description": "The game's small monsters (the emChunk's quest multiplier set is 0). Absent for large monsters.",
           "type": "boolean"
+        },
+        "roar": {
+          "description": "Its strongest roar (EU disc): 'small' is stopped by Earplug, 'large' only by High Grade Earplug. Absent if it has none.",
+          "enum": ["small", "large"]
+        },
+        "wind": {
+          "description": "Its strongest wind pressure (EU disc), named by the Wind Pressure skill that stops it: 'weak' Low Wind Res, 'strong' High Wind Res, 'dragon' Dragon Wind Breaker. Absent if it has none.",
+          "enum": ["weak", "strong", "dragon"]
+        },
+        "tremor": {
+          "description": "It can make tremors (EU disc), which Quake Resistance stops. Absent if it makes none.",
+          "const": true
         }
       }
     },

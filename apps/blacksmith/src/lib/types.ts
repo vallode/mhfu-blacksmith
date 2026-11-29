@@ -241,7 +241,16 @@ export interface Monster {
   hitzone_flinch?: Record<string, string>;
   /** Status tolerances from the disc; null where the monster is immune. */
   tolerances?: MonsterTolerances;
+  /** Its strongest roar, from the disc: small (Earplug stops it) or large (High Grade Earplug); absent if none. */
+  roar?: MonsterRoar;
+  /** Its strongest wind pressure, from the disc, by the Wind Pressure skill that stops it; absent if none. */
+  wind?: MonsterWind;
+  /** True if it makes tremors (Quake Resistance stops them), from the disc. */
+  tremor?: boolean;
 }
+
+export type MonsterRoar = "small" | "large";
+export type MonsterWind = "weak" | "strong" | "dragon";
 
 /**
  * A status's buildup: it takes `initial` to trigger, `increase` more each

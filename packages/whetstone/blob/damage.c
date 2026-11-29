@@ -232,11 +232,17 @@ static void frame(u8 *q) {
 static int project(const u32 *at, s32 *x, s32 *y) {
   u8 *camera = *rf_camera;
   if (!camera) return 0;
+  /* Where it shows on the stretched scene, whatever the screen ratio. */
+  if (rf_ratio_hold) rf_ratio_hold();
   ((void (*)(u8 *, u32 *, const u32 *))rf_project)(camera, screen, at);
+  if (rf_ratio_done) rf_ratio_done();
   if (!positive(screen[3]) || (screen[2] >> 31)) return 0;
   *x = ftoi(screen[0]);
   *y = ftoi(screen[1]);
-  return *x > -32 && *x < SCREEN_W + 32 && *y > -32 && *y < SCREEN_H + 32;
+  if (*x <= -32 || *x >= SCREEN_W + 32 || *y <= -32 || *y >= SCREEN_H + 32) return 0;
+  /* Its text is drawn with the frame's, squashed towards the middle. */
+  if (rf_ratio_out) rf_ratio_out(x, y);
+  return 1;
 }
 
 static char line[16];

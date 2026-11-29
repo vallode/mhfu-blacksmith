@@ -48,6 +48,11 @@ export type FieldKind =
 export interface FieldSpec {
   field: string;
   kind: FieldKind;
+  /**
+   * A field items may lack: the disc's null means this one has none, and
+   * build-data removes a committed value (rather than keeping it).
+   */
+  optional?: true;
 }
 
 /** Everything a field rule needs to know about where a value came from. */
