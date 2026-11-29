@@ -201,13 +201,14 @@ export const motionValues = {
       again: "Elemental Attack Up again",
     },
   },
-  /** Bowguns: each shot the weapon loads instead of moves. */
   /** The Bow's charge shots (its arrows) and how they're loosed. */
   arrows: {
     /** The first column: the charge level held. */
     charge: "Charge",
     /** A charge level: "Lv2". */
     chargeLevel: (level: string) => `Lv${level}`,
+    /** Under a charge level the hunter reaches only with a skill: "With Capacity Up". */
+    needsSkill: (skill: string) => `With ${skill}`,
     /** The shot it fires, after the charge level: "Rapd Lv3". */
     shot: (type: string, level: string) => `${type} Lv${level}`,
     /** The arrows one shot fires, by motion value: "12 + 4 + 3". */
@@ -224,6 +225,7 @@ export const motionValues = {
     noCoating: "None",
     loadError: "Couldn't load the arrows.",
   },
+  /** Bowguns: each shot the weapon loads instead of moves. */
   shots: {
     ammo: "Ammo",
     /** An ammo's level, after its name: "Lv2". */

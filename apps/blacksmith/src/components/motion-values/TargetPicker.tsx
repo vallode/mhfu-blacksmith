@@ -49,14 +49,16 @@ export function useTarget(type: WeaponType | null, weapon: Weapon | null): Targe
     const elemental = loaded.some((s) => s.element || s.explosion?.element);
     return { valueOf: (p) => p.shot, elements: elemental ? [...SHOT_ELEMENTS] : [], shared: true };
   }
+  const elements = [
+    ...new Set(weaponAttributes(weapon.elements).flatMap((a) => (a.type ? [a.type] : []))),
+  ];
+  // Arrows strike the shot column, like a bowgun's shots, with the bow's own element.
+  if (type === "bow") return { valueOf: (p) => p.shot, elements, shared: false };
   // The weights most of the type's moves use, to show a part's value. A move
   // with its own (Great Sword charges, the Lance's charge at full speed)
   // takes the part's columns with those, so no one value matches every move.
   const weights = moves?.[0]?.hitzone_weights;
   if (!weights) return null;
-  const elements = [
-    ...new Set(weaponAttributes(weapon.elements).flatMap((a) => (a.type ? [a.type] : []))),
-  ];
   return { valueOf: (p) => spotValue(p, weights), elements, shared: false };
 }
 

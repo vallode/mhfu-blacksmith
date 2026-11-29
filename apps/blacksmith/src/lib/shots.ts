@@ -54,7 +54,8 @@ export interface ShotExplosion {
 export interface ShotsFile {
   bowgun_shot_multiplier: number;
   shots: ShotValue[];
-  arrows: BowArrowsFile;
+  /** Missing when the disc's arrow tables weren't found. */
+  arrows?: BowArrowsFile;
 }
 
 /** A monster part's shot and element hitzones. */

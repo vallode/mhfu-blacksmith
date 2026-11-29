@@ -603,30 +603,36 @@ export async function runExtract(options: ExtractOptions): Promise<ExtractionMan
   }
 
   // A disc whose code doesn't match skips the file; a bad overlay row fails the run.
-  let motionTables:
-    [MotionTable, HitzoneWeightTables, ShotTables, ShellTables, ArrowTables] | null = null;
+  let motionTables: [MotionTable, HitzoneWeightTables, ShotTables, ShellTables] | null = null;
   try {
     motionTables = [
       readMotionTable(overlays.gameTask),
       readHitzoneWeights(overlays.gameTask),
       readShots(overlays.gameTask),
       readShells(overlays.gameTask),
-      readArrows(overlays.gameTask),
     ];
   } catch (error) {
     if (!(error instanceof MotionTableError)) throw error;
     console.warn(`Warning: ${error.message}; skipping motion-values.json.`);
   }
   if (motionTables) {
-    const [motions, weights, shots, shells, arrows] = motionTables;
+    const [motions, weights, shots, shells] = motionTables;
     if (shots.explosionError)
       console.warn(`Warning: ${shots.explosionError}; leaving out Crag and Clust S's shots.`);
+    // The arrows' code not matching leaves out only the Bow's arrows.
+    let arrows: ArrowTables | null = null;
+    try {
+      arrows = readArrows(overlays.gameTask);
+    } catch (error) {
+      if (!(error instanceof MotionTableError)) throw error;
+      console.warn(`Warning: ${error.message}; leaving out the Bow's arrows.`);
+    }
     console.log(`Motion values at 0x${motions.offset.toString(16)}: ${motions.rows.length} rows.`);
     output["motion-values.json"] = {
       ...emitMotionValues(motions, weaponMoves(), weights),
       ...emitShots(shots.shots),
       ...emitGunlanceShells(shells),
-      ...emitBowArrows(arrows),
+      ...(arrows ? emitBowArrows(arrows) : {}),
     };
   }
 

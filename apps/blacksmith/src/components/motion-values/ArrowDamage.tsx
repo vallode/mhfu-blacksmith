@@ -4,7 +4,7 @@ import Loading from "@/components/Loading";
 import Choice from "./Choice";
 import type { HitzoneState } from "./hitzone-state";
 import type { WeaponSettings } from "./weapon-settings";
-import { useLocale, useT } from "@/context/LanguageContext";
+import { useGameText, useLocale, useT } from "@/context/LanguageContext";
 import {
   BOW_COATINGS,
   bowCharges,
@@ -27,6 +27,10 @@ const COATING_NAMES: Record<(typeof BOW_COATINGS)[number], string> = {
   sleep: "Sleep Coating",
   paint: "Paint Coating",
 };
+
+/** The charge levels from this one on (Lv4) need Capacity Up (Load Up) to reach. */
+const LOAD_UP_CHARGE = 3;
+const LOAD_UP = "Capacity Up";
 
 /** The page's buffs on the arrows: the S Up skills, Felyne Temper and Felyne Aim. */
 const arrowMods = (b: Buffs): ArrowMods => ({
@@ -56,7 +60,7 @@ export function BowSettings({ weapon, settings }: { weapon: Weapon; settings: We
   const coating = coatings.includes(settings.coating) ? settings.coating : "none";
   return (
     <div className="flex flex-col gap-[0.4rem]">
-      {file && (
+      {file?.arrows && (
         <Choice
           label={ta.distance}
           options={file.arrows.distance_multipliers.map((m, i) =>
@@ -110,12 +114,16 @@ export default function ArrowDamage({
   const tm = t.motionValues;
   const ta = tm.arrows;
   const { formatNumber } = useLocale();
+  const game = useGameText();
   const { shots: file, error } = useShots();
   const { zone, elementZones, spot } = hitzone;
 
   if (error) return <p className="text-negative">{ta.loadError}</p>;
   if (!file) return <Loading>{t.common.loading}</Loading>;
-  const charges = bowCharges(file.arrows, weapon);
+  // A disc whose arrow tables weren't found has none.
+  const arrows = file.arrows;
+  if (!arrows) return null;
+  const charges = bowCharges(arrows, weapon);
   if (charges.length === 0) return null;
 
   const trueAttack = buffedAttack(weapon.raw_attack ?? 0, buffs);
@@ -157,6 +165,11 @@ export default function ArrowDamage({
                 <span className="text-muted">
                   {ta.shot(shotTypes[shot.type] ?? shot.type, formatNumber(shot.level))}
                 </span>
+                {charge >= LOAD_UP_CHARGE && (
+                  <span className="block text-fine text-muted">
+                    {ta.needsSkill(game.name("skill", LOAD_UP))}
+                  </span>
+                )}
               </td>
               <td>
                 <span className="text-muted">
@@ -171,7 +184,7 @@ export default function ArrowDamage({
               </td>
               <td>
                 {formatNumber(
-                  chargeDamage(file.arrows, {
+                  chargeDamage(arrows, {
                     trueAttack,
                     charge,
                     shot,

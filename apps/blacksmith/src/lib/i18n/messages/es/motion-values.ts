@@ -171,6 +171,7 @@ export const motionValues: Messages["motionValues"] = {
   arrows: {
     charge: "Carga",
     chargeLevel: (level: string) => `Nv${level}`,
+    needsSkill: (skill: string) => `Con ${skill}`,
     shot: (type: string, level: string) => `${type} Nv${level}`,
     arrows: (values: string[]) => values.join(" + "),
     mvHint:

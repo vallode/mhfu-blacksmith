@@ -44,7 +44,8 @@ export interface MotionMove {
  * its Gunlance shells.
  */
 export interface MotionValuesFile extends Omit<ShotsFile, "arrows"> {
-  bow_arrows: BowArrowsFile;
+  /** Missing when the disc's arrow tables weren't found. */
+  bow_arrows?: BowArrowsFile;
   demon_mode_multiplier: number;
   gunlance_shells: GunlanceShellsFile;
   /** The Bowguns have none: their calculator shows their shots (`./shots`). */

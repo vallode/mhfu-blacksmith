@@ -14,7 +14,8 @@ import type { MotionValuesFile } from "../src/lib/motion-values";
 import { DATA_DIR } from "../src/lib/paths";
 import type { Weapon } from "../src/lib/types";
 
-const FILE = readData<MotionValuesFile>(DATA_DIR, "motion-values.json").bow_arrows;
+// The checked-in data is the EU disc's, which has them.
+const FILE = readData<MotionValuesFile>(DATA_DIR, "motion-values.json").bow_arrows!;
 const shot = (type: string, level: number) =>
   FILE.shots.find((s) => s.type === type && s.level === level)!;
 const ZONE = { shot: 45, fire: 20, water: 10, thunder: 25, ice: 0, dragon: 5 };

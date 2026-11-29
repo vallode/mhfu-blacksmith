@@ -8,8 +8,7 @@
     "weapons",
     "bowgun_shot_multiplier",
     "shots",
-    "gunlance_shells",
-    "bow_arrows"
+    "gunlance_shells"
   ],
   "additionalProperties": false,
   "properties": {
