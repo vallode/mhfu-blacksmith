@@ -145,6 +145,20 @@ export const motionValues: Messages["motionValues"] = {
       again: "Ataque elemental + otra vez",
     },
   },
+  arrows: {
+    charge: "Carga",
+    chargeLevel: (level: string) => `Nv${level}`,
+    shot: (type: string, level: string) => `${type} Nv${level}`,
+    arrows: (values: string[]) => values.join(" + "),
+    mvHint:
+      "El valor de movimiento de cada flecha; el de una flecha perforante, por los golpes que puede dar. El nivel de carga, la distancia y el vial los multiplican.",
+    distance: "Alcance",
+    stages: ["A quemarropa", "Crítica", "Media", "Lejos", "Muy lejos"],
+    stageAt: (stage: string, multiplier: string) => `×${multiplier} ${stage}`,
+    coating: "Vial",
+    noCoating: "Ninguno",
+    loadError: "No se pudieron cargar las flechas.",
+  },
   shots: {
     ammo: "Munición",
     level: (level: string) => `Nv${level}`,

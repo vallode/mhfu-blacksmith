@@ -1,0 +1,192 @@
+"use client";
+
+import Loading from "@/components/Loading";
+import Choice from "./Choice";
+import type { HitzoneState } from "./hitzone-state";
+import type { WeaponSettings } from "./weapon-settings";
+import { useLocale, useT } from "@/context/LanguageContext";
+import {
+  BOW_COATINGS,
+  bowCharges,
+  chargeDamage,
+  type ArrowMods,
+  type BowCoating,
+} from "@/lib/arrows";
+import { useShots } from "@/lib/client-data";
+import { buffedAttack, hitElementValue, weaponAttributes, type Buffs } from "@/lib/damage-buffs";
+import { SHOT_ELEMENTS, type ShotHitzones } from "@/lib/shots";
+import type { Weapon } from "@/lib/types";
+import { motionName, motionValueTable } from "@/styles/tables";
+
+/** The weapons' coating names, keyed by the equipment text's coating names. */
+const COATING_NAMES: Record<(typeof BOW_COATINGS)[number], string> = {
+  power: "Power Coating",
+  closerng: "CloseRngCoating",
+  poison: "Poison Coating",
+  paralysis: "ParalysisCoating",
+  sleep: "Sleep Coating",
+  paint: "Paint Coating",
+};
+
+/**
+ * The skills on the arrows. The damage page's buffs don't have the S Up
+ * skills, Felyne Temper or Kitchen skill 18 yet; when they do, they map
+ * from `Buffs` here (normalUp, pierceUp, pelletUp, felyneTemper → temper,
+ * felyneAim → aim).
+ */
+const ARROW_MODS: ArrowMods = {};
+
+/** The coatings the bow loads, in the game's order, after "none". */
+const coatingsOf = (w: Weapon): BowCoating[] => [
+  "none",
+  ...BOW_COATINGS.filter((c) => w.coatings?.includes(c)),
+];
+
+/**
+ * A bow's settings on the damage page: the distance stage its arrows hit
+ * in, and the coating loaded.
+ */
+export function BowSettings({ weapon, settings }: { weapon: Weapon; settings: WeaponSettings }) {
+  const t = useT();
+  const ta = t.motionValues.arrows;
+  const { formatNumber } = useLocale();
+  const { shots: file } = useShots();
+  const coatings = coatingsOf(weapon);
+  const coating = coatings.includes(settings.coating) ? settings.coating : "none";
+  return (
+    <div className="flex flex-col gap-[0.4rem]">
+      {file && (
+        <Choice
+          label={ta.distance}
+          options={file.arrows.distance_multipliers.map((m, i) =>
+            ta.stageAt(ta.stages[i] ?? String(i), formatNumber(m)),
+          )}
+          index={settings.stage}
+          hideCount
+          onChange={settings.setStage}
+        />
+      )}
+      {coatings.length > 1 && (
+        <Choice
+          label={ta.coating}
+          options={coatings.map((c) =>
+            c === "none"
+              ? ta.noCoating
+              : (t.equipment.weapon.coatings[COATING_NAMES[c]] ?? COATING_NAMES[c]),
+          )}
+          index={coatings.indexOf(coating)}
+          hideCount
+          onChange={(i) => settings.setCoating(coatings[i]!)}
+        />
+      )}
+    </div>
+  );
+}
+
+/**
+ * A bow's damage table: each charge level, the shot it fires, its arrows'
+ * motion values and the damage they deal on the page's target, in the
+ * distance stage and with the coating picked, with the hunter's `buffs` on
+ * the true attack and the element. The damage page's calculator for the
+ * Bow, above its melee rows.
+ */
+export default function ArrowDamage({
+  weapon,
+  buffs,
+  settings,
+  hitzone,
+  defense = 1,
+}: {
+  weapon: Weapon;
+  buffs: Buffs;
+  settings: WeaponSettings;
+  /** The hitzone struck, the page's, so it stays when the weapon changes. */
+  hitzone: HitzoneState;
+  /** The quest's defense multiplier for the monster struck. */
+  defense?: number;
+}) {
+  const t = useT();
+  const tm = t.motionValues;
+  const ta = tm.arrows;
+  const { formatNumber } = useLocale();
+  const { shots: file, error } = useShots();
+  const { zone, elementZones, spot } = hitzone;
+
+  if (error) return <p className="text-negative">{ta.loadError}</p>;
+  if (!file) return <Loading>{t.common.loading}</Loading>;
+  const charges = bowCharges(file.arrows, weapon);
+  if (charges.length === 0) return null;
+
+  const trueAttack = buffedAttack(weapon.raw_attack ?? 0, buffs);
+  const attribute = weaponAttributes(weapon.elements).find((a) => a.type);
+  const element = attribute?.type
+    ? { type: attribute.type, value: hitElementValue(attribute.shown, buffs) }
+    : null;
+  const coating = coatingsOf(weapon).includes(settings.coating) ? settings.coating : "none";
+  // A picked part has every column; values set by hand stand for the shot
+  // column and for each element's.
+  const struck: ShotHitzones = spot ?? {
+    shot: zone,
+    ...(Object.fromEntries(SHOT_ELEMENTS.map((e) => [e, elementZones[e]])) as Record<
+      (typeof SHOT_ELEMENTS)[number],
+      number
+    >),
+  };
+  const shotTypes = t.equipment.weapon.shotTypes;
+
+  return (
+    <table className={motionValueTable}>
+      <thead>
+        <tr>
+          <th className={motionName}>{ta.charge}</th>
+          <th>
+            <abbr className="no-underline" title={ta.mvHint}>
+              {tm.mv}
+            </abbr>
+          </th>
+          <th>{tm.damage}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {charges.map((shot, charge) =>
+          shot ? (
+            <tr key={charge}>
+              <td className={motionName}>
+                {ta.chargeLevel(formatNumber(charge + 1))}{" "}
+                <span className="text-muted">
+                  {ta.shot(shotTypes[shot.type] ?? shot.type, formatNumber(shot.level))}
+                </span>
+              </td>
+              <td>
+                <span className="text-muted">
+                  {ta.arrows(
+                    shot.arrows.map((a) =>
+                      a.hits
+                        ? tm.shots.hits(formatNumber(a.motion_value), formatNumber(a.hits))
+                        : formatNumber(a.motion_value),
+                    ),
+                  )}
+                </span>
+              </td>
+              <td>
+                {formatNumber(
+                  chargeDamage(file.arrows, {
+                    trueAttack,
+                    charge,
+                    shot,
+                    element,
+                    zone: struck,
+                    stage: settings.stage,
+                    mods: ARROW_MODS,
+                    coating,
+                    defense,
+                  }),
+                )}
+              </td>
+            </tr>
+          ) : null,
+        )}
+      </tbody>
+    </table>
+  );
+}

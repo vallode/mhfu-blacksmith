@@ -179,6 +179,28 @@ export const motionValues = {
     },
   },
   /** Bowguns: each shot the weapon loads instead of moves. */
+  /** The Bow's charge shots (its arrows) and how they're loosed. */
+  arrows: {
+    /** The first column: the charge level held. */
+    charge: "Charge",
+    /** A charge level: "Lv2". */
+    chargeLevel: (level: string) => `Lv${level}`,
+    /** The shot it fires, after the charge level: "Rapd Lv3". */
+    shot: (type: string, level: string) => `${type} Lv${level}`,
+    /** The arrows one shot fires, by motion value: "12 + 4 + 3". */
+    arrows: (values: string[]) => values.join(" + "),
+    /** The hint on the motion value column. */
+    mvHint:
+      "Each arrow's motion value; a piercing arrow's times the hits it can land. The charge level, distance and coating multiply them.",
+    /** How far the arrows fly before they hit: the game's distance stages. */
+    distance: "Range",
+    stages: ["Point blank", "Critical", "Mid", "Far", "Farthest"],
+    /** A stage and its multiplier on the arrows' power, the number first: "×1.5 Critical". */
+    stageAt: (stage: string, multiplier: string) => `×${multiplier} ${stage}`,
+    coating: "Coating",
+    noCoating: "None",
+    loadError: "Couldn't load the arrows.",
+  },
   shots: {
     ammo: "Ammo",
     /** An ammo's level, after its name: "Lv2". */

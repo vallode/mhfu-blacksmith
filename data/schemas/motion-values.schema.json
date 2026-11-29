@@ -1,14 +1,15 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Motion values file",
-  "description": "Each weapon type's attacks and their hits' motion values: the percentage of the weapon's raw attack a hit deals before sharpness and hitzones. The values are game_task's Blademaster attack table (packages/mhfu-extract/src/tables/motion-values.ts); which rows make up which move is hand-made (src/overlay/weapon-moves.json). The bowgun shots are game_task's shot tables (src/tables/shots.ts).",
+  "description": "Each weapon type's attacks and their hits' motion values: the percentage of the weapon's raw attack a hit deals before sharpness and hitzones. The values are game_task's Blademaster attack table (packages/mhfu-extract/src/tables/motion-values.ts); which rows make up which move is hand-made (src/overlay/weapon-moves.json). The bowgun shots are game_task's shot tables (src/tables/shots.ts). The Bow's arrows are game_task's arrow tables (src/tables/arrows.ts).",
   "type": "object",
   "required": [
     "demon_mode_multiplier",
     "weapons",
     "bowgun_shot_multiplier",
     "shots",
-    "gunlance_shells"
+    "gunlance_shells",
+    "bow_arrows"
   ],
   "additionalProperties": false,
   "properties": {
@@ -74,6 +75,168 @@
               "power": { "$ref": "#/definitions/shellPower" },
               "fire": { "$ref": "#/definitions/shellFire" },
               "hits": { "$ref": "#/definitions/shellHits" }
+            }
+          }
+        }
+      }
+    },
+    "bow_arrows": {
+      "type": "object",
+      "description": "What each bow charge shot fires and the multipliers on an arrow's power and element: game_task's arrow tables (packages/mhfu-extract/src/tables/arrows.ts). An arrow's power is trunc(motion value × true attack / 100 × the multipliers that apply), held to 1–255, then × the distance stage's multiplier, truncated; a hit deals trunc(power × the shot hitzone / 100) plus trunc(element × the element hitzone / 100).",
+      "required": [
+        "charge_multipliers",
+        "felyne_charge_multiplier",
+        "element_multipliers",
+        "distance_multipliers",
+        "multipliers",
+        "shots"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "charge_multipliers": {
+          "type": "array",
+          "description": "× an arrow's power by charge level, Lv1 first",
+          "items": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "minItems": 4,
+          "maxItems": 4
+        },
+        "felyne_charge_multiplier": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Lv1's charge multiplier with Kitchen skill 18"
+        },
+        "element_multipliers": {
+          "type": "array",
+          "description": "× an arrow's element by charge level, Lv1 first, truncated and held to 1–255",
+          "items": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "minItems": 4,
+          "maxItems": 4
+        },
+        "distance_multipliers": {
+          "type": "array",
+          "description": "× an arrow's power by distance stage as it flies, truncated and held to 1–255; stage 1 is the critical distance, where a Close Range Coating starts the arrow",
+          "items": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "minItems": 5,
+          "maxItems": 5
+        },
+        "multipliers": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "felyne_temper",
+            "power_coating",
+            "critical",
+            "negative_critical",
+            "normal_up",
+            "pierce_up",
+            "pellet_up"
+          ],
+          "properties": {
+            "felyne_temper": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "Felyne Temper (Kitchen skill 36), on every arrow"
+            },
+            "power_coating": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "A Power Coating loaded"
+            },
+            "critical": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "A critical hit (one roll per shot)"
+            },
+            "negative_critical": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "A negative critical"
+            },
+            "normal_up": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "Normal S Up, on rapid arrows"
+            },
+            "pierce_up": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "Pierce S Up, on piercing arrows"
+            },
+            "pellet_up": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "Pellet S Up, on scatter arrows"
+            }
+          }
+        },
+        "shots": {
+          "type": "array",
+          "description": "By the game's charge ID: the weapons' shot types and levels",
+          "items": {
+            "type": "object",
+            "required": [
+              "type",
+              "level",
+              "kind",
+              "arrows"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "type": {
+                "enum": [
+                  "Rapd",
+                  "Sctr",
+                  "Prce"
+                ],
+                "description": "As the weapons' shots name it"
+              },
+              "level": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 5
+              },
+              "kind": {
+                "enum": [
+                  "rapid",
+                  "scatter",
+                  "pierce"
+                ],
+                "description": "The arrows' kind, which the S Up skills go by"
+              },
+              "arrows": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 5,
+                "description": "The arrows the shot fires at once",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "motion_value"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "motion_value": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 255
+                    },
+                    "hits": {
+                      "type": "integer",
+                      "minimum": 2,
+                      "description": "How many times a piercing arrow can hit"
+                    }
+                  }
+                }
+              }
             }
           }
         }

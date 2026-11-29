@@ -5,6 +5,7 @@
  * leaves out skills other than Gunnery, rapid fire and the monster's state.
  */
 import { defended } from "./motion-values";
+import type { BowArrowsFile } from "./arrows";
 import type { Weapon } from "./types";
 
 /** The element columns of a monster part's hitzones. */
@@ -39,10 +40,11 @@ export interface ShotExplosion {
   element?: { type: ShotElement; value: number };
 }
 
-/** public/data/shots.json: data/motion-values.json's shots. */
+/** public/data/shots.json: data/motion-values.json's shots, and the Bow's arrows (`bow_arrows`). */
 export interface ShotsFile {
   bowgun_shot_multiplier: number;
   shots: ShotValue[];
+  arrows: BowArrowsFile;
 }
 
 /** A monster part's shot and element hitzones. */

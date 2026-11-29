@@ -1466,5 +1466,268 @@
         "hits": 4
       }
     ]
+  },
+  "bow_arrows": {
+    "charge_multipliers": [
+      0.4,
+      1,
+      1.5,
+      1.7
+    ],
+    "felyne_charge_multiplier": 0.5,
+    "element_multipliers": [
+      0.7,
+      0.85,
+      1,
+      1.125
+    ],
+    "distance_multipliers": [
+      1,
+      1.5,
+      1,
+      0.8,
+      0.5
+    ],
+    "multipliers": {
+      "felyne_temper": 1.05,
+      "power_coating": 1.5,
+      "critical": 1.25,
+      "negative_critical": 0.75,
+      "normal_up": 1.1,
+      "pierce_up": 1.1,
+      "pellet_up": 1.3
+    },
+    "shots": [
+      {
+        "type": "Rapd",
+        "level": 1,
+        "kind": "rapid",
+        "arrows": [
+          {
+            "motion_value": 12
+          }
+        ]
+      },
+      {
+        "type": "Rapd",
+        "level": 2,
+        "kind": "rapid",
+        "arrows": [
+          {
+            "motion_value": 12
+          },
+          {
+            "motion_value": 4
+          }
+        ]
+      },
+      {
+        "type": "Rapd",
+        "level": 3,
+        "kind": "rapid",
+        "arrows": [
+          {
+            "motion_value": 12
+          },
+          {
+            "motion_value": 4
+          },
+          {
+            "motion_value": 3
+          }
+        ]
+      },
+      {
+        "type": "Rapd",
+        "level": 4,
+        "kind": "rapid",
+        "arrows": [
+          {
+            "motion_value": 12
+          },
+          {
+            "motion_value": 4
+          },
+          {
+            "motion_value": 3
+          },
+          {
+            "motion_value": 2
+          }
+        ]
+      },
+      {
+        "type": "Rapd",
+        "level": 5,
+        "kind": "rapid",
+        "arrows": [
+          {
+            "motion_value": 12
+          },
+          {
+            "motion_value": 4
+          },
+          {
+            "motion_value": 3
+          },
+          {
+            "motion_value": 3
+          }
+        ]
+      },
+      {
+        "type": "Sctr",
+        "level": 1,
+        "kind": "scatter",
+        "arrows": [
+          {
+            "motion_value": 5
+          },
+          {
+            "motion_value": 4
+          },
+          {
+            "motion_value": 4
+          }
+        ]
+      },
+      {
+        "type": "Sctr",
+        "level": 2,
+        "kind": "scatter",
+        "arrows": [
+          {
+            "motion_value": 6
+          },
+          {
+            "motion_value": 5
+          },
+          {
+            "motion_value": 5
+          }
+        ]
+      },
+      {
+        "type": "Sctr",
+        "level": 3,
+        "kind": "scatter",
+        "arrows": [
+          {
+            "motion_value": 5
+          },
+          {
+            "motion_value": 5
+          },
+          {
+            "motion_value": 5
+          },
+          {
+            "motion_value": 4
+          },
+          {
+            "motion_value": 4
+          }
+        ]
+      },
+      {
+        "type": "Sctr",
+        "level": 4,
+        "kind": "scatter",
+        "arrows": [
+          {
+            "motion_value": 6
+          },
+          {
+            "motion_value": 5
+          },
+          {
+            "motion_value": 5
+          },
+          {
+            "motion_value": 4
+          },
+          {
+            "motion_value": 4
+          }
+        ]
+      },
+      {
+        "type": "Sctr",
+        "level": 5,
+        "kind": "scatter",
+        "arrows": [
+          {
+            "motion_value": 6
+          },
+          {
+            "motion_value": 5
+          },
+          {
+            "motion_value": 5
+          },
+          {
+            "motion_value": 5
+          },
+          {
+            "motion_value": 5
+          }
+        ]
+      },
+      {
+        "type": "Prce",
+        "level": 1,
+        "kind": "pierce",
+        "arrows": [
+          {
+            "motion_value": 6,
+            "hits": 3
+          }
+        ]
+      },
+      {
+        "type": "Prce",
+        "level": 2,
+        "kind": "pierce",
+        "arrows": [
+          {
+            "motion_value": 6,
+            "hits": 4
+          }
+        ]
+      },
+      {
+        "type": "Prce",
+        "level": 3,
+        "kind": "pierce",
+        "arrows": [
+          {
+            "motion_value": 6,
+            "hits": 5
+          }
+        ]
+      },
+      {
+        "type": "Prce",
+        "level": 4,
+        "kind": "pierce",
+        "arrows": [
+          {
+            "motion_value": 6,
+            "hits": 5
+          }
+        ]
+      },
+      {
+        "type": "Prce",
+        "level": 5,
+        "kind": "pierce",
+        "arrows": [
+          {
+            "motion_value": 6,
+            "hits": 5
+          }
+        ]
+      }
+    ]
   }
 }
