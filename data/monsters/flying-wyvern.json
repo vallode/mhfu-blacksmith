@@ -7426,8 +7426,7 @@
         "gold": 123
       },
       "roar": "large",
-      "wind": "strong",
-      "tremor": true
+      "wind": "strong"
     },
     {
       "id": 81,
@@ -7891,8 +7890,7 @@
         "gold": 123
       },
       "roar": "large",
-      "wind": "strong",
-      "tremor": true
+      "wind": "strong"
     },
     {
       "id": 76,

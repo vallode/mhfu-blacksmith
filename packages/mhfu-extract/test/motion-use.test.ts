@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Memory } from "../src/monsters/mips.js";
-import { playedRecords, recordSlots } from "../src/monsters/motion-use.js";
+import { Walker, playedRecords, recordSlots, type Play } from "../src/monsters/motion-use.js";
 
 // A few MIPS encoders, enough to hand-assemble test code.
 const R = {
@@ -13,6 +13,7 @@ const R = {
   a2: 6,
   a3: 7,
   t0: 8,
+  t9: 25,
   s0: 16,
   s1: 17,
   sp: 29,
@@ -25,12 +26,14 @@ const sltiu = (rt: number, rs: number, v: number) => imm(0x0b, rs, rt, v);
 const lui = (rt: number, v: number) => imm(0x0f, 0, rt, v);
 const lw = (rt: number, offset: number, base: number) => imm(0x23, base, rt, offset);
 const lbu = (rt: number, offset: number, base: number) => imm(0x24, base, rt, offset);
+const lhu = (rt: number, offset: number, base: number) => imm(0x25, base, rt, offset);
 const sw = (rt: number, offset: number, base: number) => imm(0x2b, base, rt, offset);
 const beq = (rs: number, rt: number, skip: number) => imm(0x04, rs, rt, skip);
 const jal = (target: number) => ((3 << 26) | ((target >>> 2) & 0x3ffffff)) >>> 0;
 const j = (target: number) => ((2 << 26) | ((target >>> 2) & 0x3ffffff)) >>> 0;
 const jr = (rs: number) => ((rs << 21) | 8) >>> 0;
 const jrRa = jr(R.ra);
+const jalr = (rs: number) => ((rs << 21) | (R.ra << 11) | 9) >>> 0;
 const move = (rd: number, rs: number) => ((rs << 21) | (rd << 11) | 0x21) >>> 0;
 const sll = (rd: number, rt: number, sa: number) => ((rt << 16) | (rd << 11) | (sa << 6)) >>> 0;
 const addu = (rd: number, rs: number, rt: number) =>
@@ -418,4 +421,143 @@ test("an index from the monster's state is reported at the play, whatever else a
     [helper]: [jal(PLAY_MOTION), nop, jrRa, nop],
   });
   assert.deepEqual(playedRecords(memory, [method]).unresolved, [helper]);
+});
+
+/** `if (v0 == n) play(2) else play(1)`. */
+const onValue = (n: number) => [addiu(R.v1, R.zero, n), ...onFive().slice(1)];
+
+/** return species == 5 */
+const isFiveCode = [
+  lbu(R.v1, 0x1e8, R.a0),
+  addiu(R.v0, R.zero, 5),
+  beq(R.v1, R.v0, 2),
+  addiu(R.v0, R.zero, 1),
+  addiu(R.v0, R.zero, 0),
+  jrRa,
+  nop,
+];
+
+/** Records played by `plays`, sorted. */
+const records = (plays: Play[]) =>
+  [
+    ...new Set(plays.flatMap((p) => (p.args[1] ?? []).flatMap((v) => (v.k === "c" ? [v.v] : [])))),
+  ].sort((a, b) => a - b);
+
+test("a species test among the monster's own methods decides a branch, given its vtable", () => {
+  const method = CODE;
+  const isFive = CODE + 0x100;
+  const vtable = CODE + 0x800;
+  const memory = memoryWith({
+    [method]: [
+      addiu(R.sp, R.sp, -0x10),
+      sw(R.ra, 0xc, R.sp),
+      lw(R.t9, 0, R.a0),
+      lw(R.t9, 0x54, R.t9),
+      jalr(R.t9), // this->isFive()
+      nop,
+      beq(R.v0, R.zero, 3),
+      nop,
+      jal(PLAY_MOTION), // isFive
+      addiu(R.a1, R.zero, 2),
+      jal(PLAY_MOTION), // both
+      addiu(R.a1, R.zero, 1),
+      lw(R.ra, 0xc, R.sp),
+      jrRa,
+      addiu(R.sp, R.sp, 0x10),
+    ],
+    [isFive]: isFiveCode,
+    [vtable + 0x54]: [isFive],
+  });
+  assert.deepEqual(playedRecords(memory, [method], { emId: 6 }).records, [1, 2]);
+  assert.deepEqual(playedRecords(memory, [method], { emId: 6, vtable }).records, [1]);
+  assert.deepEqual(playedRecords(memory, [method], { emId: 5, vtable }).records, [1, 2]);
+});
+
+test("a species test lost past the depth limit isn't lost when the code is reached directly", () => {
+  // f0 -> f1 -> ... -> f5, which branches on isFive(this).
+  const fns = [0, 1, 2, 3, 4, 5].map((i) => CODE + 0x100 * i);
+  const isFive = CODE + 0x800;
+  const code: Record<number, number[]> = { [isFive]: isFiveCode };
+  fns.forEach((at, i) => {
+    code[at] =
+      i < 5
+        ? [
+            addiu(R.sp, R.sp, -0x10),
+            sw(R.ra, 0xc, R.sp),
+            jal(fns[i + 1]!),
+            nop,
+            lw(R.ra, 0xc, R.sp),
+            jrRa,
+            addiu(R.sp, R.sp, 0x10),
+          ]
+        : [
+            addiu(R.sp, R.sp, -0x10),
+            sw(R.ra, 0xc, R.sp),
+            move(R.s0, R.a0),
+            jal(isFive),
+            nop,
+            move(R.a0, R.s0),
+            beq(R.v0, R.zero, 3),
+            nop,
+            jal(PLAY_MOTION), // isFive
+            addiu(R.a1, R.zero, 2),
+            jal(PLAY_MOTION), // both
+            addiu(R.a1, R.zero, 1),
+            lw(R.ra, 0xc, R.sp),
+            jrRa,
+            addiu(R.sp, R.sp, 0x10),
+          ];
+  });
+  const memory = memoryWith(code);
+  assert.deepEqual(playedRecords(memory, [fns[0]!], { emId: 6 }).records, [1]);
+});
+
+test("the motion a spawner plays decides a branch, until something may change it", () => {
+  const method = CODE;
+  const other = CODE + 0x100;
+  const quiet = CODE + 0x200;
+  const plays = [
+    addiu(R.sp, R.sp, -0x10),
+    sw(R.ra, 0xc, R.sp),
+    jal(PLAY_MOTION),
+    addiu(R.a1, R.zero, 9),
+    lw(R.ra, 0xc, R.sp),
+    jrRa,
+    addiu(R.sp, R.sp, 0x10),
+  ];
+  const walk = (code: number[]) =>
+    records(
+      new Walker(memoryWith({ [method]: code, [other]: plays, [quiet]: [jrRa, nop] }), {
+        emId: 5,
+        motion: 3,
+      }).summary(method),
+    );
+  assert.deepEqual(walk([lhu(R.v0, 0x324, R.a0), ...onValue(1003)]), [2]);
+  // A word written over the motion and the halfword after it.
+  assert.deepEqual(walk([sw(R.a2, 0x324, R.a0), lhu(R.v0, 0x324, R.a0), ...onValue(1003)]), [1, 2]);
+  // A call that plays another motion, and one that plays none.
+  const after = (callee: number) => [
+    move(R.s0, R.a0),
+    jal(callee),
+    nop,
+    lhu(R.v0, 0x324, R.s0),
+    move(R.a0, R.s0),
+    ...onValue(1003),
+  ];
+  assert.deepEqual(walk(after(other)), [1, 2, 9]);
+  assert.deepEqual(walk(after(quiet)), [2]);
+});
+
+test("a method load is a virtual call only if its vtable register still holds the vtable", () => {
+  const method = CODE;
+  const memory = memoryWith({
+    [method]: [
+      lw(R.t0, 0, R.a1), // a vtable, but…
+      lui(R.t0, 0x0900), // …replaced
+      lw(R.t9, 0x10, R.t0),
+      jr(R.t9),
+      nop,
+    ],
+  });
+  assert.deepEqual(playedRecords(memory, [method], { emId: 5 }).unresolved, [method]);
 });

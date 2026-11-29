@@ -490,7 +490,6 @@
         }
       },
       "small": true,
-      "roar": "small",
       "tremor": true
     },
     {
@@ -1436,8 +1435,7 @@
         }
       },
       "small": true,
-      "roar": "small",
-      "tremor": true
+      "roar": "small"
     },
     {
       "id": 51,

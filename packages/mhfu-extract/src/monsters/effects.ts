@@ -28,11 +28,14 @@
  *
  * Species sharing a class (Rathian and its variants, Blangonga and
  * Blango) branch on the monster's species byte, often through small tests
- * of it; the walk follows one species at a time, taking only the side of
- * such a branch or switch its species would. They can also share code
+ * of it, some of them the class's own methods; the walk follows one species
+ * at a time, taking only the side of such a branch or switch its species
+ * would. They can also share code
  * their AI never runs: a spawn counts only in a motion the species' own
  * motion bank has (a Hermitaur's has none of the roar a Daimyo Hermitaur's
- * slot 11 makes).
+ * slot 11 makes), and a call in the action code only in a function playing
+ * a motion the bank has, or none (Conga have neither of the motions of
+ * Congalala's roar).
  *
  * What can't be followed is reported, not taken as "none" (`notes`):
  * factory calls whose row couldn't be told and code the walk couldn't
@@ -89,8 +92,11 @@ export interface EffectRow {
   rowTable: number;
   rowIndex: number;
   reaction: number;
-  /** The motion slot whose spawner makes it, or the factory call site in the action code. */
-  from: { slot: number } | { call: number };
+  /**
+   * The motion slot whose spawn the sweep saw, or the factory call site the
+   * walk found (with the motion, for one in the spawner).
+   */
+  from: { slot: number } | { call: number; slot?: number };
 }
 
 export interface MonsterEffects {
@@ -139,7 +145,9 @@ function combinations(args: Play["args"]): (number | null)[][] | null {
 /**
  * The rows the factory call `play` (in a method's terms, so `a0` is the
  * monster, playing motion `slot`) makes objects with, or null if they
- * depend on an argument the walk couldn't follow.
+ * depend on an argument the walk couldn't follow. Only rows with no power
+ * count, as for the sweep's spawns: a row that hurts is an attack, whatever
+ * its reaction byte.
  */
 function rowsOfCall(
   sandbox: Sandbox,
@@ -162,7 +170,7 @@ function rowsOfCall(
       if (!sandbox.call(play.target!, ...args)) return null;
       const rows = sandbox
         .attackObjects()
-        .filter((o) => isUserAddress(o.rowTable))
+        .filter((o) => isUserAddress(o.rowTable) && o.row[2] === 0)
         .map((o) => ({ rowTable: o.rowTable, rowIndex: o.rowIndex, reaction: o.row[3]! }));
       seen.push(JSON.stringify(rows));
       if (k === 0) for (const r of rows) out.set(`${r.rowTable}:${r.rowIndex}`, r);
@@ -174,6 +182,16 @@ function rowsOfCall(
 }
 
 const hex = (v: number) => `0x${v.toString(16)}`;
+
+/** The function the code at `at` is in: back to its frame's `addiu $sp, $sp, -n`. */
+function functionOf(memory: Memory, at: number): number | null {
+  for (let a = at; a > at - 0x4000; a -= 4) {
+    const w = memory.code(a);
+    if (w === null) return null;
+    if (w >>> 16 === 0x27bd && (w & 0x8000) !== 0) return a;
+  }
+  return null;
+}
 
 /**
  * Monster `emId`'s roars, wind and tremors. `spawns` are its motions'
@@ -211,7 +229,7 @@ export function findMonsterEffects(
 
   // A class several species share has motions only some of them play: a
   // spawn in a motion this species' code never plays isn't its own.
-  const played = playedRecords(memory, methods, { emId });
+  const played = playedRecords(memory, methods, { emId, vtable });
   const table = memory.u32(RECORD_TABLES + emId * 4);
   const notes: string[] = [];
   const used =
@@ -238,6 +256,28 @@ export function findMonsterEffects(
   memory.w32(ATTACK_POOL_GLOBAL, POOL);
   memory.w32(MANAGER_GLOBAL, MANAGER);
   const sandbox = new Sandbox(segments);
+  // An action playing only motions this species' bank lacks is another
+  // species' (Congalala's roar, in the class Conga share).
+  const players = new Walker(memory, { emId, vtable });
+  const inAction = new Map<number, boolean>();
+  const mayRun = (at: number) => {
+    if (!slots || !isUserAddress(table)) return true;
+    const fn = functionOf(memory, at);
+    if (fn === null) return true;
+    let out = inAction.get(fn);
+    if (out === undefined) {
+      // Its own motions: a helper it calls may play a shared one (going back to idle).
+      const direct = new Set(players.walk(fn).calls.map((c) => c.at));
+      const records = players
+        .summary(fn)
+        .filter((p) => direct.has(p.at))
+        .flatMap((p) => (p.args[1] ?? []).flatMap((v) => (v.k === "c" ? [v.v | 0] : [])));
+      const motions = recordSlots(memory, table, records).used;
+      out = motions.length === 0 || motions.some((m) => slots.has(m));
+      inAction.set(fn, out);
+    }
+    return out;
+  };
   const unresolved = new Set<number>();
   const tried = new Set<string>();
   const follow = (plays: Play[], slot?: number) => {
@@ -248,19 +288,28 @@ export function findMonsterEffects(
         continue;
       }
       if (!isFactory(play.target)) continue;
+      if (slot === undefined && !mayRun(play.at)) continue;
       const key = `${slot}|${JSON.stringify(play)}`;
       if (tried.has(key)) continue;
       tried.add(key);
       const made = rowsOfCall(sandbox, vtable, emId, play, slot);
       if (made === null) unresolved.add(play.at);
-      else for (const r of made) add({ ...r, from: { call: play.at } });
+      else
+        for (const r of made)
+          add({ ...r, from: slot === undefined ? { call: play.at } : { call: play.at, slot } });
     }
   };
   // The spawner switches on the motion playing: it's followed once per
   // motion this species plays, knowing which, as the sweep runs it. Its
   // other motions' code is for the species sharing the class.
   const spawner = memory.u32(vtable + 0x80);
-  const walker = new Walker(memory, { watched: isFactory, emId, unknownCalls: true });
+  // Other methods call the spawner too (through the vtable): it's left to its own walks.
+  const walker = new Walker(memory, {
+    watched: (t) => isFactory(t) || t === spawner,
+    emId,
+    vtable,
+    unknownCalls: true,
+  });
   for (const method of methods)
     if (method >= 0x09a00000 && method < 0x09e00000 && method !== spawner)
       follow(walker.summary(method));
@@ -271,6 +320,7 @@ export function findMonsterEffects(
           new Walker(memory, {
             watched: isFactory,
             emId,
+            vtable,
             motion: slot,
             unknownCalls: true,
           }).summary(spawner),

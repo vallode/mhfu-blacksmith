@@ -729,11 +729,14 @@ attack factory, and each call is run in the attack sandbox with the
 arguments the code gives it. The spawner (vtable `+0x80`) switches on the
 motion playing, so it is walked once per motion, knowing which.
 
-Species share classes (Blangonga and Blango, the Hermitaurs), so the walk
-follows one species at a time: a branch or switch on what is worked out
-from the species byte (`+0x1E8`), directly or through a helper that tests
-it, takes only that species' side, while branches on anything else are
-followed both ways. A motion counts only if the species' own motion bank
+Species share classes (Blangonga, Congalala, Rajang, Blango and Conga are
+one; so are the Hermitaurs), so the walk follows one species at a time: a
+branch or switch on what is worked out from the species byte (`+0x1E8`),
+directly or through a function that tests it (one of the class's own
+methods among them: its `+0x54` is "is a Blango or a Conga", which skips
+the adults' tremor), takes only that species' side, while branches on
+anything else are followed both ways. Only rows with no power count, from
+either source. A motion counts only if the species' own motion bank
 (`emmodel/emNN.pac`) has it: a Hermitaur's has no slot 11, where a Daimyo
 Hermitaur roars. What the walk can't follow is reported as a warning, not
 taken as "none". With no roar, wind or tremor the fields are `null` in the

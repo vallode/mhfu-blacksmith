@@ -282,10 +282,6 @@ function loadBestiary(
   }
 }
 
-/**
- * Each monster's roars, wind and tremors (`monsters/effects.ts`), found by
- * running its code: EU only, as the addresses are the EU disc's.
- */
 /** The motion slots each monster's own motion bank (emmodel/emNN.pac) has, by emID. */
 async function loadMotionSlots(
   unpacked: string,
@@ -311,6 +307,10 @@ async function loadMotionSlots(
   return out;
 }
 
+/**
+ * Each monster's roars, wind and tremors (`monsters/effects.ts`), found by
+ * running its code: EU only, as the addresses are the EU disc's.
+ */
 async function loadMonsterEffects(
   unpacked: string,
   region: Region,
