@@ -272,6 +272,17 @@ entries.push({
   skills: "trade trades swap exchange",
 });
 entries.push({
+  name: "Felyne Kitchen",
+  slug: "kitchen",
+  url: "/kitchen/",
+  category: "page",
+  type: "meat",
+  rank: null,
+  rarity: 0,
+  elements: "",
+  skills: "felyne kitchen chef chefs meal meals food ingredients kitchen skills cat",
+});
+entries.push({
   name: "Damage Calculator",
   slug: "damage",
   url: "/damage/",

@@ -718,6 +718,24 @@ test("award records: training, farm, Felynes, treasures, map counters and forgin
   });
 });
 
+test("the save's Felyne Chefs, as the kitchen reads them", async () => {
+  const [gideon, mearo] = ok(await parse("us")).characters as CharacterResult[];
+  // Gideon's five chefs, in the kitchen's order: name byte, level, type
+  // (its affinity row), three skills, and the pick pattern for each level band.
+  assert.deepEqual(gideon.kitchenChefs, [
+    { name: 189, level: 9, type: 3, skills: [13, 43, 22], patterns: [11, 12, 13] },
+    { name: 184, level: 9, type: 3, skills: [41, 28, 22], patterns: [11, 12, 13] },
+    { name: 177, level: 3, type: 29, skills: [47, 31, 13], patterns: [11, 12, 13] },
+    { name: 37, level: 3, type: 19, skills: [34, 23, 13], patterns: [3, 4, 5] },
+    { name: 163, level: 2, type: 17, skills: [1, 16, 22], patterns: [1, 7, 10] },
+  ]);
+  assert.deepEqual(
+    mearo.kitchenChefs.map((c) => c.level),
+    mearo.felyneChefs,
+  );
+  assert.deepEqual(saveFromCharacter(gideon, "us", 0).kitchenChefs, gideon.kitchenChefs);
+});
+
 test("stored saves keep the award records", async () => {
   const [gideon] = ok(await parse("us")).characters as CharacterResult[];
   const stored = saveFromCharacter(gideon, "us", 0);

@@ -30,17 +30,10 @@ import { cn } from "@/lib/cn";
 import { useItems, useVeggieTrades, type ItemLookup } from "@/lib/client-data";
 import { itemHref } from "@/lib/item-sources";
 import { tradeMapsLabel } from "@/lib/veggie-trades";
+import { listHeader } from "@/styles/list";
 import { groundName } from "../items/source-labels";
 
 const note = "whitespace-normal text-white leading-[1.25]";
-
-// Sticks to the top of the card while its section scrolls by. Opaque, and
-// run out to the card's edges (TreeScroll indents the list by 13px). Above
-// z-10, which the card's paragraphs sit at, so rows scroll under it.
-const header = cn(
-  "sticky top-0 z-20 -ml-[13px] flex h-[34px] w-[calc(100%+13px)] items-center border-b-2 border-black/40 px-5 text-sub tracking-[0.12em] text-parchment uppercase",
-  "[background:linear-gradient(var(--color-selector),var(--color-selector)),var(--color-sheet)]",
-);
 
 /** One reward, laid out like a recipe material: icon, name and its chance. */
 function RewardRow({
@@ -146,7 +139,7 @@ export default function VeggieElderClient() {
               <div ref={listRef} className="flex flex-col">
                 {sections.map((section) => (
                   <section key={section.key}>
-                    <h2 className={header}>{section.label}</h2>
+                    <h2 className={listHeader}>{section.label}</h2>
                     {section.rows.map(([row, give]) => {
                       const item = items.get(give);
                       const active = give === picked;

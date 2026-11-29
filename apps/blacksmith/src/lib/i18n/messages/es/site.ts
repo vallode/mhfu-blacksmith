@@ -12,6 +12,7 @@ export const site: Messages["site"] = {
     items: "Objetos",
     maps: "Mapas",
     veggieElder: "Anciano Vegetal",
+    kitchen: "Cocina",
     sets: "Conjuntos",
     wishlist: "Lista de deseos",
     damage: "Daño",

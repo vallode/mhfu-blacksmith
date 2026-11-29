@@ -1,0 +1,299 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Felyne Kitchen file",
+  "description": "The Felyne Kitchen, read from game_sub.ovl and the message files (EU disc): its ingredients, the meal each pair of categories makes for each number of chefs, and the odds of a chef's kitchen skill. Text (names, taste lines, skill descriptions) is in data/strings under kitchen_category, kitchen_ingredient, kitchen_taste, kitchen_skill, kitchen_skill_description and kitchen_chef_name, by each record's id.",
+  "type": "object",
+  "required": [
+    "categories",
+    "ingredients",
+    "tiers",
+    "tastes",
+    "levels",
+    "affinity_chances",
+    "chef_types",
+    "skill_patterns",
+    "skills",
+    "chef_names"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "categories": {
+      "type": "array",
+      "description": "The seven ingredient categories, by id 0-6 (Meat, Vegetable, Fish, Bran, Fruit, Milk, Drink)",
+      "minItems": 7,
+      "maxItems": 7,
+      "items": {
+        "$ref": "#/definitions/named"
+      }
+    },
+    "ingredients": {
+      "type": "array",
+      "description": "16 per chef count, in the game's order. Each visit the menu shuffles the 16 for the chefs on shift and offers the first few (levels[].menu_size, by the level of the first chef in the order)",
+      "minItems": 80,
+      "maxItems": 80,
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "chefs",
+          "category"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "chefs": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5,
+            "description": "The number of chefs on shift whose menu has it"
+          },
+          "category": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 6
+          }
+        }
+      }
+    },
+    "tiers": {
+      "type": "array",
+      "description": "One per number of chefs on shift, 1-5",
+      "minItems": 5,
+      "maxItems": 5,
+      "items": {
+        "type": "object",
+        "required": [
+          "chefs",
+          "price",
+          "meals"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "chefs": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5
+          },
+          "price": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Zenny a meal costs"
+          },
+          "meals": {
+            "type": "array",
+            "description": "One per pair of categories (the same one twice included), in the game's order: [0,0], [0,1] ... [0,6], [1,1] ... [6,6]",
+            "minItems": 28,
+            "maxItems": 28,
+            "items": {
+              "$ref": "#/definitions/meal"
+            }
+          }
+        }
+      }
+    },
+    "tastes": {
+      "type": "array",
+      "description": "The lines the game shows after a meal, by a meal's taste",
+      "items": {
+        "$ref": "#/definitions/named"
+      }
+    },
+    "levels": {
+      "type": "array",
+      "description": "A chef's levels, 1-9",
+      "minItems": 9,
+      "maxItems": 9,
+      "items": {
+        "type": "object",
+        "required": [
+          "level",
+          "xp",
+          "menu_size",
+          "chance_multiplier"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "level": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9
+          },
+          "xp": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The least experience at this level"
+          },
+          "menu_size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 16,
+            "description": "How many ingredients the menu offers when the first chef in the order is at this level"
+          },
+          "chance_multiplier": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Multiplies affinity_chances for a chef at this level: the skill triggers on rand() % 10000 < chance * multiplier"
+          }
+        }
+      }
+    },
+    "affinity_chances": {
+      "type": "array",
+      "description": "By a meal's affinity with a chef, 0-6: the chef's chef_types affinity for the first ingredient's category plus, if the second's category differs, for that one. Times levels[].chance_multiplier, out of 10000",
+      "minItems": 7,
+      "maxItems": 7,
+      "items": {
+        "type": "integer",
+        "minimum": 0
+      }
+    },
+    "chef_types": {
+      "type": "array",
+      "description": "A chef's type (byte 6 of its save record): its affinity for each category",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "affinity"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "affinity": {
+            "type": "array",
+            "description": "By category id",
+            "minItems": 7,
+            "maxItems": 7,
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 3
+            }
+          }
+        }
+      }
+    },
+    "skill_patterns": {
+      "type": "array",
+      "description": "When a chef's skill triggers, one of its three skills is picked by one of these. A chef carries three patterns, for levels 1-3, 4-6 and 7-9 (save record bytes 10-12; its skills are bytes 7-9)",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "chances"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "chances": {
+            "type": "array",
+            "description": "In percent, for the chef's first, second and third skill; they add up to 100",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            }
+          }
+        }
+      }
+    },
+    "skills": {
+      "type": "array",
+      "description": "The kitchen skills, by their number in the game's active skill list (1-49; 0 is none)",
+      "items": {
+        "$ref": "#/definitions/named"
+      }
+    },
+    "chef_names": {
+      "type": "array",
+      "description": "The names a Felyne Chef can have, by the name byte of its save record: the game rolls one of these 192 for each candidate.",
+      "items": {
+        "$ref": "#/definitions/named"
+      }
+    }
+  },
+  "definitions": {
+    "named": {
+      "type": "object",
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "meal": {
+      "type": "object",
+      "required": [
+        "categories",
+        "effects",
+        "taste"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "categories": {
+          "type": "array",
+          "description": "The two ingredients' categories, smaller first",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 6
+          }
+        },
+        "effects": {
+          "type": "array",
+          "maxItems": 2,
+          "items": {
+            "type": "object",
+            "required": [
+              "stat",
+              "value"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "stat": {
+                "enum": [
+                  "attack",
+                  "defense",
+                  "health",
+                  "stamina",
+                  "fire_res",
+                  "water_res",
+                  "thunder_res",
+                  "dragon_res",
+                  "ice_res"
+                ]
+              },
+              "value": {
+                "type": "integer",
+                "description": "Added for the quest; negative for a bad meal"
+              }
+            }
+          }
+        },
+        "taste": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The taste line's id (tastes)"
+        }
+      }
+    }
+  }
+}

@@ -188,6 +188,66 @@
         "type": "string"
       }
     },
+    "kitchen_skill": {
+      "type": "object",
+      "description": "Felyne Kitchen skills, by their number in data/kitchen.json (the game's active skill list, 1-49)",
+      "propertyNames": {
+        "pattern": "^[0-9]+$"
+      },
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "kitchen_skill_description": {
+      "type": "object",
+      "description": "A Felyne Kitchen skill's paragraph in the Felyne article book, by its number in data/kitchen.json; Mega Lucky Cat has none",
+      "propertyNames": {
+        "pattern": "^[0-9]+$"
+      },
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "kitchen_ingredient": {
+      "type": "object",
+      "description": "Felyne Kitchen ingredients, by their id in data/kitchen.json",
+      "propertyNames": {
+        "pattern": "^[0-9]+$"
+      },
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "kitchen_category": {
+      "type": "object",
+      "description": "Felyne Kitchen ingredient categories, by their id in data/kitchen.json",
+      "propertyNames": {
+        "pattern": "^[0-9]+$"
+      },
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "kitchen_taste": {
+      "type": "object",
+      "description": "The line the game shows after a Felyne Kitchen meal, by the meal's taste in data/kitchen.json",
+      "propertyNames": {
+        "pattern": "^[0-9]+$"
+      },
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "kitchen_chef_name": {
+      "type": "object",
+      "description": "Felyne Chef names, by the name byte of a chef's save record (0-191), the order of data/kitchen.json's chef_names",
+      "propertyNames": {
+        "pattern": "^[0-9]+$"
+      },
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
     "quest": {
       "type": "object",
       "description": "Quest titles, by quest ID",
