@@ -31,9 +31,10 @@ interface MapTableAddresses {
   origins: number;
 }
 
-/** The tables by region. JP's were found by searching its files for the EU tables' contents. */
+/** The tables by region. JP's and US's were found by searching their files for the EU tables' contents. */
 const MAP_TABLES: Partial<Record<Region, MapTableAddresses>> = {
   eu: { sizes: 0x0893887c, zooms: 0x08938a7c, stages: 0x09ce4708, origins: 0x09cdef40 },
+  us: { sizes: 0x0893899c, zooms: 0x08938b9c, stages: 0x09ce4808, origins: 0x09cdf040 },
   jp: { sizes: 0x08935dc4, zooms: 0x08935fc4, stages: 0x09cdf678, origins: 0x09cd9eb0 },
 };
 const STAGE_ORIGIN_SIZE = 32;
@@ -108,16 +109,17 @@ export function readMapGeometry(
     for (let map = 1; map < MAP_COUNT; map++) {
       const count = sub.u32(lists + map * 8);
       if (count === 0) continue;
-      const stages = gameSub.vaddrToOffset(sub.u32(lists + map * 8 + 4));
+      const stageList = gameSub.vaddrToOffset(sub.u32(lists + map * 8 + 4));
+      const stages = Array.from({ length: count }, (_, i) => sub.u16(stageList + i * 2));
       out.set(map, {
         width: eboot.f32(sizes + map * 8),
         depth: eboot.f32(sizes + map * 8 + 4),
         zoom: eboot.f32(zooms + map * 4),
-        stages: Array.from({ length: count }, (_, i) => sub.u16(stages + i * 2)),
-        origins: Array.from({ length: count }, (_, i) => {
-          const at = origins + sub.u16(stages + i * 2) * STAGE_ORIGIN_SIZE;
+        origins: stages.map((stage) => {
+          const at = origins + stage * STAGE_ORIGIN_SIZE;
           return [sub.f32(at), sub.f32(at + 4)] as [number, number];
         }),
+        stages,
       });
     }
   } catch (error) {

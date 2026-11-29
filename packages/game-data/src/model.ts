@@ -58,6 +58,8 @@ export type FileKind =
   | { kind: "combinations" }
   | { kind: "farm" }
   | { kind: "awards" }
+  | { kind: "motion-values" }
+  | { kind: "kitchen" }
   /** Not a file: built from the weapon and armor records (`equipmentIds`). */
   | { kind: "equipment-ids" };
 
@@ -81,6 +83,8 @@ export function fileKind(rel: string): FileKind | null {
     "combinations.json": { kind: "combinations" },
     "farm.json": { kind: "farm" },
     "awards.json": { kind: "awards" },
+    "motion-values.json": { kind: "motion-values" },
+    "kitchen.json": { kind: "kitchen" },
     "equipment-ids.json": { kind: "equipment-ids" },
   };
   return top[p] ?? null;
@@ -359,6 +363,31 @@ export function hydrate(kind: FileKind, raw: Doc, s: HydrateStrings): Doc {
           description: en.name("award_description", a.id),
         })),
       };
+    case "kitchen": {
+      // Each list's records are an `id` (and numbers); the name goes right after it.
+      const named = (kind: StringKind, field: string) => (x: Obj) => ({
+        id: x.id,
+        [field]: en.name(kind, x.id),
+        ...omit(x, ["id"]),
+      });
+      return {
+        ...raw,
+        categories: raw.categories.map(named("kitchen_category", "name")),
+        ingredients: raw.ingredients.map(named("kitchen_ingredient", "name")),
+        tastes: raw.tastes.map(named("kitchen_taste", "text")),
+        skills: raw.skills.map((x: Obj) => {
+          const description = en.find("kitchen_skill_description", x.id);
+          return {
+            ...named("kitchen_skill", "name")(x),
+            ...(description === undefined ? {} : { description }),
+          };
+        }),
+        chef_names: raw.chef_names.map(named("kitchen_chef_name", "name")),
+      };
+    }
+    // Rows and numbers, and moves the site names itself: nothing to name.
+    case "motion-values":
+      return raw;
     case "equipment-ids":
       throw new Error("equipment-ids.json is built from the records; use equipmentIds()");
   }
@@ -771,6 +800,30 @@ export function dehydrate(
         },
         strings,
       };
+    case "kitchen": {
+      const unnamed = (list: Obj[], kind: StringKind, field: string) =>
+        list.map((x) => {
+          setString(en, kind, x.id, x[field]);
+          return omit(x, [field]);
+        });
+      return {
+        raw: {
+          ...named,
+          categories: unnamed(named.categories, "kitchen_category", "name"),
+          ingredients: unnamed(named.ingredients, "kitchen_ingredient", "name"),
+          tastes: unnamed(named.tastes, "kitchen_taste", "text"),
+          skills: unnamed(named.skills, "kitchen_skill", "name").map((x: Obj) => {
+            if (x.description !== undefined)
+              setString(en, "kitchen_skill_description", x.id, x.description);
+            return omit(x, ["description"]);
+          }),
+          chef_names: unnamed(named.chef_names, "kitchen_chef_name", "name"),
+        },
+        strings,
+      };
+    }
+    case "motion-values":
+      return { raw: named, strings };
     case "equipment-ids":
       throw new Error("equipment-ids.json is built from the records; it can't be written");
   }

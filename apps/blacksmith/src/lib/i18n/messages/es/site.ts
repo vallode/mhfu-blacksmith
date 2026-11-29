@@ -12,8 +12,10 @@ export const site: Messages["site"] = {
     items: "Objetos",
     maps: "Mapas",
     veggieElder: "Anciano Vegetal",
+    kitchen: "Cocina",
     sets: "Conjuntos",
     wishlist: "Lista de deseos",
+    damage: "Daño",
     hunter: "Cazador",
     options: "Opciones",
     home: "Inicio",
@@ -25,6 +27,7 @@ export const site: Messages["site"] = {
     menu: "Menú",
     loadHunter: "Cargar cazador",
   },
+  discord: "Discord",
   language: {
     heading: "Idioma",
     label: "Idioma",
@@ -41,6 +44,10 @@ export const site: Messages["site"] = {
     showRawValues: {
       label: "Valores reales",
       note: "Muestra entre corchetes los valores reales de ataque y elemento junto a los del juego.",
+    },
+    showEffectiveRaw: {
+      label: "Ataque efectivo",
+      note: "Muestra el ataque efectivo del arma en su página: ataque real × el multiplicador del filo × (1 + 0,25 × afinidad), con su mejor filo y con Filo +1.",
     },
     animateHighlights: {
       label: "Resaltado animado",
@@ -280,8 +287,7 @@ export const site: Messages["site"] = {
       note: "Las tallas mayor y menor de cada entrada de monstruo de tu Tarjeta del Gremio.",
       largest: "Mayor",
       smallest: "Menor",
-      hunted: (count: string) => `Cazados ${count}`,
-      notHunted: "Sin cazar",
+      hunted: "Cazados",
       missing: "Falta",
       complete: "Completo",
       missingGold: "Falta la corona de oro",

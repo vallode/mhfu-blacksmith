@@ -41,12 +41,22 @@ import { decodeItemPlaces, type ItemPlaces, type ItemPlacesBundle } from "./item
 import { buildItemSources, type ItemSources } from "./item-sources";
 import { decodeCombinations, type CombinationIndex, type CombinationsBundle } from "./combinations";
 import { indexVeggieTrades, type ItemTrades, type VeggieTradesBundle } from "./veggie-trades";
+import type { KitchenBundle } from "./kitchen";
 import { normalizeItemName } from "./items";
 import { slugify } from "./slug";
 import { decodeQuests, type Quest, type QuestsBundle } from "./quests";
 import type { SearchData, SkillTreeData } from "./set-search";
 import { setSearchDataFromBundles } from "./set-data";
 import type { AwardText } from "./i18n/game-text";
+import type { WeaponType } from "./constants";
+import type { MotionMove, MotionValuesFile } from "./motion-values";
+import {
+  unpackHitzoneMonster,
+  type HitzoneMonster,
+  type PackedHitzoneMonster,
+} from "./hitzone-pick";
+import type { ShotsFile } from "./shots";
+import type { GunlanceShellsFile } from "./gunlance-shells";
 
 export type { MonsterListItem };
 
@@ -172,6 +182,38 @@ export function useWeapon(type: string, slug: string): DetailState<Weapon> {
       tree: decodeTree(b.tree, b.type),
     };
   });
+}
+
+/**
+ * `useWeapon` for a caller that may not have a weapon (a save set with an
+ * empty weapon slot): no fetch and `loading: false` when either is null.
+ */
+export function useWeaponOrNull(type: string | null, slug: string | null): DetailState<Weapon> {
+  const file = type && slug ? `weapon-${type}` : null;
+  const [, forceUpdate] = useState(0);
+
+  useEffect(() => {
+    if (!file || (bundleCache.has(file) && dictionariesCache)) return;
+    let cancelled = false;
+    Promise.all([getBundle(file), getDictionaries()]).then(() => {
+      if (!cancelled) forceUpdate((n) => n + 1);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [file]);
+
+  if (!file || !slug) return { item: null, tree: null, loading: false };
+  return (
+    resolveFromCache<Weapon>(file, (bundle, dict) => {
+      const b = bundle as WeaponBundle;
+      const cw = b.items.find((w) => w.s === slug);
+      return {
+        item: cw ? decodeWeapon(dict, cw, b.type) : null,
+        tree: decodeTree(b.tree, b.type),
+      };
+    }) ?? { item: null, tree: null, loading: true }
+  );
 }
 
 /** A weapon bundle's weapons, decoded once per bundle. */
@@ -716,6 +758,42 @@ export function useCombinations(): { combinations: CombinationIndex | null; erro
 }
 
 // ---------------------------------------------------------------------------
+// The Felyne Kitchen
+// ---------------------------------------------------------------------------
+let kitchenPromise: Promise<KitchenBundle> | null = null;
+let kitchenCache: KitchenBundle | null = null;
+
+/** The Felyne Kitchen's menus, meals and skill odds, from kitchen.json. */
+export function getKitchen(): Promise<KitchenBundle> {
+  if (kitchenCache) return Promise.resolve(kitchenCache);
+  kitchenPromise ??= fetchJson<KitchenBundle>("/data/kitchen.json")
+    .then((bundle) => (kitchenCache = bundle))
+    .catch((e) => {
+      kitchenPromise = null; // allow a retry on the next call
+      throw e;
+    });
+  return kitchenPromise;
+}
+
+/** `getKitchen` as a hook: null while loading or on error (`error` set). */
+export function useKitchen(): { kitchen: KitchenBundle | null; error: boolean } {
+  const [kitchen, setKitchen] = useState(kitchenCache);
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    if (kitchenCache) return;
+    let cancelled = false;
+    getKitchen().then(
+      (k) => !cancelled && setKitchen(k),
+      () => !cancelled && setError(true),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  return { kitchen, error };
+}
+
+// ---------------------------------------------------------------------------
 // Veggie Elder trades, by item ID
 // ---------------------------------------------------------------------------
 let tradeBundlePromise: Promise<VeggieTradesBundle> | null = null;
@@ -890,4 +968,158 @@ export function useItemUses(): { uses: Map<number, ItemUse[]> | null; error: boo
     };
   }, []);
   return { uses, error };
+}
+
+// ---------------------------------------------------------------------------
+// Motion values: each weapon type's moves (see src/lib/motion-values.ts)
+// ---------------------------------------------------------------------------
+type MotionValuesBundle = MotionValuesFile["weapons"];
+let motionValuesCache: MotionValuesBundle | null = null;
+let motionValuesPromise: Promise<MotionValuesBundle> | null = null;
+
+/** Every weapon type's moves and motion values, from motion-values.json. */
+export function getMotionValues(): Promise<MotionValuesBundle> {
+  if (motionValuesCache) return Promise.resolve(motionValuesCache);
+  motionValuesPromise ??= fetchJson<MotionValuesBundle>("/data/motion-values.json")
+    .then((b) => (motionValuesCache = b))
+    .catch((e) => {
+      motionValuesPromise = null; // allow a retry on the next call
+      throw e;
+    });
+  return motionValuesPromise;
+}
+
+/** A weapon type's moves: null without a type, while loading or on error (`error` set). */
+export function useMotionValues(type: WeaponType | null): {
+  moves: MotionMove[] | null;
+  error: boolean;
+} {
+  const [bundle, setBundle] = useState(motionValuesCache);
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    if (motionValuesCache) return;
+    let cancelled = false;
+    getMotionValues().then(
+      (b) => !cancelled && setBundle(b),
+      () => !cancelled && setError(true),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  return { moves: bundle && type ? (bundle[type] ?? []) : null, error };
+}
+
+// ---------------------------------------------------------------------------
+// Bowgun shots: each ammo's values (see src/lib/shots.ts)
+// ---------------------------------------------------------------------------
+let shotsCache: ShotsFile | null = null;
+let shotsPromise: Promise<ShotsFile> | null = null;
+
+/** The bowgun shots' values, from shots.json. */
+export function getShots(): Promise<ShotsFile> {
+  if (shotsCache) return Promise.resolve(shotsCache);
+  shotsPromise ??= fetchJson<ShotsFile>("/data/shots.json")
+    .then((b) => (shotsCache = b))
+    .catch((e) => {
+      shotsPromise = null; // allow a retry on the next call
+      throw e;
+    });
+  return shotsPromise;
+}
+
+/** The bowgun shots' values: null while loading or on error (`error` set). */
+export function useShots(): { shots: ShotsFile | null; error: boolean } {
+  const [shots, setShots] = useState(shotsCache);
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    if (shotsCache) return;
+    let cancelled = false;
+    getShots().then(
+      (b) => !cancelled && setShots(b),
+      () => !cancelled && setError(true),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  return { shots, error };
+}
+
+// ---------------------------------------------------------------------------
+// Gunlance shells: Fire's and Wyvern's Fire's values (see src/lib/gunlance-shells.ts)
+// ---------------------------------------------------------------------------
+let shellsCache: GunlanceShellsFile | null = null;
+let shellsPromise: Promise<GunlanceShellsFile> | null = null;
+
+/** The Gunlance's shells' values, from gunlance-shells.json. */
+export function getGunlanceShells(): Promise<GunlanceShellsFile> {
+  if (shellsCache) return Promise.resolve(shellsCache);
+  shellsPromise ??= fetchJson<GunlanceShellsFile>("/data/gunlance-shells.json")
+    .then((b) => (shellsCache = b))
+    .catch((e) => {
+      shellsPromise = null; // allow a retry on the next call
+      throw e;
+    });
+  return shellsPromise;
+}
+
+/**
+ * The Gunlance's shells' values, fetched only when `enabled` (a Gunlance's
+ * table): null while loading, on error (`error` set) or when not enabled.
+ */
+export function useGunlanceShells(enabled: boolean): {
+  shells: GunlanceShellsFile | null;
+  error: boolean;
+} {
+  const [shells, setShells] = useState(shellsCache);
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    if (!enabled || shellsCache) return;
+    let cancelled = false;
+    getGunlanceShells().then(
+      (b) => !cancelled && setShells(b),
+      () => !cancelled && setError(true),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [enabled]);
+  return { shells: enabled ? shells : null, error: enabled && error };
+}
+
+// ---------------------------------------------------------------------------
+// Hitzones: every monster's hitzone parts (the damage calculator's picker)
+// ---------------------------------------------------------------------------
+let hitzoneMonstersCache: HitzoneMonster[] | null = null;
+let hitzoneMonstersPromise: Promise<HitzoneMonster[]> | null = null;
+
+/** Every monster with hitzones, by type then the monster files' order (hitzones.json). */
+function getHitzoneMonsters(): Promise<HitzoneMonster[]> {
+  if (hitzoneMonstersCache) return Promise.resolve(hitzoneMonstersCache);
+  hitzoneMonstersPromise ??= fetchJson<PackedHitzoneMonster[]>("/data/hitzones.json")
+    .then((m) => (hitzoneMonstersCache = m.map(unpackHitzoneMonster)))
+    .catch((e) => {
+      hitzoneMonstersPromise = null; // allow a retry on the next call
+      throw e;
+    });
+  return hitzoneMonstersPromise;
+}
+
+/** Every monster with hitzones: null while loading or on error (`error` set). */
+export function useHitzoneMonsters(): { monsters: HitzoneMonster[] | null; error: boolean } {
+  const [monsters, setMonsters] = useState(hitzoneMonstersCache);
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    if (hitzoneMonstersCache) return;
+    let cancelled = false;
+    getHitzoneMonsters().then(
+      (m) => !cancelled && setMonsters(m),
+      () => !cancelled && setError(true),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  return { monsters, error };
 }

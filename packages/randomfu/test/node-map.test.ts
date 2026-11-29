@@ -10,17 +10,17 @@ import {
   projectToMap,
   type MapGeometry,
 } from "mhfu-extract/src/tables/map-layout.js";
-import { loadGame, type GameData } from "../src/game/load.js";
-import { questTier } from "../src/game/tiers.js";
+import { loadGame, type GameData } from "whetstone/src/game/load.js";
+import { questTier } from "whetstone/src/game/tiers.js";
 import {
   addNodeMap,
   collectNodePoints,
   drawNodes,
   MARKER_COLORS,
-} from "../src/patches/node-map.js";
-import { Edits } from "../src/edits.js";
+} from "whetstone/src/patches/node-map.js";
+import { Edits } from "whetstone/src/edits.js";
 import { randomize } from "../src/randomize.js";
-import { buildFixtureDisc, tempDir } from "./fixtures.js";
+import { buildFixtureDisc, tempDir } from "whetstone/test/fixtures.js";
 import { settingsWith } from "./settings-helper.js";
 
 async function withFixture(run: (game: GameData) => void): Promise<void> {
@@ -118,15 +118,13 @@ test("randomize leaves a disc's maps alone when its map tables don't check out",
   });
 });
 
-test("a disc with no known map tables is left alone and says why", async () => {
+test("a disc whose map tables aren't at its region's addresses is left alone and says why", async () => {
   await withFixture((game) => {
+    // The JP fixture read as a US disc: every region has map tables, these don't check out.
     const us: GameData = { ...game, region: "us" };
     const edits = new Edits(us);
     const report = addNodeMap(us, edits);
-    assert.match(
-      report.notes[0]!,
-      /Not written: the map tables are only known on the EU and JP discs/,
-    );
+    assert.match(report.notes[0]!, /Not written: the map tables aren't at their US addresses/);
     assert.equal(edits.files.size, 0);
   });
 });

@@ -6,9 +6,9 @@
 import { buildClips, type ClipOptions } from "./animation.js";
 import { attachDetachedParts, skeletonFor, skinDetachedParts } from "./attach.js";
 import type { Rig } from "./gltf.js";
-import { isMotionBank, readMotionBank } from "./motion.js";
+import { isMotionBank, partMotions, readMotionBank } from "./motion.js";
 import type { PacEntry } from "./pac.js";
-import { readPmo, type Pmo } from "./pmo.js";
+import { isPmo, readPmo, type Pmo } from "./pmo.js";
 
 export interface PackageModel {
   pmo: Pmo;
@@ -41,4 +41,17 @@ export function packageModel(
     clips = [];
   }
   return { pmo: skinDetachedParts(pmo, bones), rig: { bones, clips } };
+}
+
+/**
+ * The motion slots a monster package's motion bank (the first after its
+ * PMO) has a whole-body motion in: those it can play. Null without a bank.
+ */
+export function bodyMotionSlots(entries: PacEntry[]): number[] | null {
+  const pmoIndex = entries.findIndex((entry) => isPmo(entry.data));
+  const bank = entries.slice(pmoIndex + 1).find((entry) => isMotionBank(entry.data));
+  if (!bank) return null;
+  return partMotions(readMotionBank(bank.data), 0).flatMap((motion, slot) =>
+    motion ? [slot] : [],
+  );
 }

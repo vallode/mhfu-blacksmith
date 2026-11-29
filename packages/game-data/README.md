@@ -20,20 +20,21 @@ mhfu-extract's `--data`).
 **Records carry game IDs and refer to each other by ID.** Names live in
 per-language string tables.
 
-| kind                          | ID                                              | records                    |
-| ----------------------------- | ----------------------------------------------- | -------------------------- |
-| items                         | item ID (u16, as in a save's item box)          | `items.json`               |
-| decorations                   | their item ID                                   | `decorations.json`         |
-| blademaster weapons           | index into the game's melee table (`WepBMID`)   | `weapons/*.json`           |
-| bows and bowguns              | index into the game's ranged table (`WepGunID`) | `weapons/*.json`           |
-| armor                         | the slot's armor ID (`HeadArmorID`, ...)        | `armor/<slot>.json`        |
-| skill trees                   | `SkillID`                                       | `skills.json`              |
-| skills (a tree's activations) | `<SkillID>:<points>`                            | `skills.json`              |
-| monsters                      | `emID`                                          | `monsters/*.json`          |
-| maps                          | the quest header's map ID                       | named by quests, gathering |
-| quests                        | quest ID                                        | `quests/*.json`            |
-| Pokke Farm points             | the point's index in the game's farm table      | `farm.json`, in that order |
-| Guild Card awards             | the award's index (its bit in the save's flags) | `awards.json`              |
+| kind                          | ID                                                 | records                    |
+| ----------------------------- | -------------------------------------------------- | -------------------------- |
+| items                         | item ID (u16, as in a save's item box)             | `items.json`               |
+| decorations                   | their item ID                                      | `decorations.json`         |
+| blademaster weapons           | index into the game's melee table (`WepBMID`)      | `weapons/*.json`           |
+| bows and bowguns              | index into the game's ranged table (`WepGunID`)    | `weapons/*.json`           |
+| armor                         | the slot's armor ID (`HeadArmorID`, ...)           | `armor/<slot>.json`        |
+| skill trees                   | `SkillID`                                          | `skills.json`              |
+| skills (a tree's activations) | `<SkillID>:<points>`                               | `skills.json`              |
+| monsters                      | `emID`                                             | `monsters/*.json`          |
+| maps                          | the quest header's map ID                          | named by quests, gathering |
+| quests                        | quest ID                                           | `quests/*.json`            |
+| Pokke Farm points             | the point's index in the game's farm table         | `farm.json`, in that order |
+| Guild Card awards             | the award's index (its bit in the save's flags)    | `awards.json`              |
+| Felyne Kitchen                | skill number, ingredient/category/taste/name index | `kitchen.json`             |
 
 The weapon and armor IDs are the ones a save's equipment box and the set
 builder's share codes use. They used to be listed in
@@ -67,6 +68,12 @@ References:
   `farm`, by its index.
 - **Awards:** a record is only its `id`; the award's name and the game's
   description of it are under `award` and `award_description`.
+- **Felyne Kitchen:** categories, ingredients, taste lines, skills and chef
+  names are records of an `id` (and numbers); their text is under
+  `kitchen_category`, `kitchen_ingredient`, `kitchen_taste`, `kitchen_skill`
+  (with `kitchen_skill_description`, the Felyne article book's paragraph,
+  where there is one) and `kitchen_chef_name`. A meal refers to its
+  categories and taste line by ID; a chef's save record, to its name by ID.
 
 **Names are in `data/strings/<lang>.json`**, by kind and ID:
 

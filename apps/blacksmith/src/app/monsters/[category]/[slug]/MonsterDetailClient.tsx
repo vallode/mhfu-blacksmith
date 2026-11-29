@@ -27,6 +27,7 @@ import {
   smallMonsterStages,
 } from "@/lib/quests";
 import { crownCutoff, crownFor, cardSize, type Crown } from "@/lib/crowns";
+import { monsterEffects } from "@/lib/monster-effects";
 import CrownIcon from "@/components/CrownIcon";
 import CrownCutoffs from "@/components/CrownCutoffs";
 import { usePreferences } from "@/context/PreferencesContext";
@@ -105,15 +106,52 @@ function SizeRecord({
   const { t, formatNumber } = useLocale();
   const crown = monster.crowns ? crownFor(size, monster.crowns) : null;
   return (
-    <p className="flex items-center gap-[0.6rem] whitespace-nowrap">
-      <span>
-        {t.monsters.detail[kind]}{" "}
-        <span className="text-white tabular-nums">
-          {formatNumber(Math.round(cardSize(size, monster.base_size ?? 0)))}
-        </span>
-      </span>
-      {crown && <CrownIcon crown={crown} />}
-    </p>
+    <StatRow
+      label={t.monsters.detail[kind]}
+      value={formatNumber(Math.round(cardSize(size, monster.base_size ?? 0)))}
+      crown={crown && <CrownIcon crown={crown} className="max-w-none" />}
+    />
+  );
+}
+
+/**
+ * A row of the stats table beside the portrait: label, value, then a crown
+ * in a column of its own, so crowns line up. A `note` (the skill that stops
+ * a roar) follows the value instead and runs on over the crown column, the
+ * one cell that wraps. Rows are at least a crown high, so a row with one
+ * sits in step. `spaced` sets the row a gap below the one before.
+ */
+function StatRow({
+  label,
+  value,
+  crown,
+  note,
+  spaced,
+}: {
+  label: React.ReactNode;
+  value: React.ReactNode;
+  crown?: React.ReactNode;
+  note?: React.ReactNode;
+  spaced?: boolean;
+}) {
+  // m-0 clears the dd default margin first, so `spaced` can set the top one.
+  const cell = cn("m-0 flex min-h-crown items-center", spaced && "mt-[0.6rem]");
+  const valueCell = cn(cell, "text-white");
+  return (
+    <div className="contents">
+      <dt className={cn(cell, "whitespace-nowrap text-stat")}>{label}</dt>
+      {note ? (
+        <dd className={cn(valueCell, "col-span-2 flex-wrap gap-x-(--cell) whitespace-normal")}>
+          <span>{value}</span>
+          {note}
+        </dd>
+      ) : (
+        <>
+          <dd className={cn(valueCell, "whitespace-nowrap tabular-nums")}>{value}</dd>
+          <dd className={valueCell}>{crown}</dd>
+        </>
+      )}
+    </div>
   );
 }
 
@@ -382,6 +420,7 @@ export default function MonsterDetailClient({ category, slug }: Props) {
   // The loaded hunter's Guild Card counts. Captures only for monsters the
   // game gives capture rewards for.
   const record = showHuntRecords ? monsterRecordFor(save?.monsters, monster.name) : null;
+  const effects = monsterEffects(monster);
   const tabs: MonsterTab[] = [
     ...hitzoneTab,
     ...statusTab,
@@ -413,45 +452,75 @@ export default function MonsterDetailClient({ category, slug }: Props) {
                 {monster.description}
               </p>
             )}
-            {sizeRange && (
-              <p className="text-small text-stat">
-                {t.monsters.detail.size}{" "}
-                <span className="text-white tabular-nums">
-                  {t.monsters.detail.sizeRange(
-                    formatSize(sizeRange.min),
-                    formatSize(sizeRange.max),
-                  )}
-                </span>
-              </p>
-            )}
-            {monster.base_hp !== undefined && (
-              <p className="text-small text-stat">
-                {t.monsters.detail.baseHp}{" "}
-                <span className="text-white tabular-nums">{formatNumber(monster.base_hp)}</span>
-              </p>
-            )}
-            {record && save && (
-              // The loaded save's records, under the hunter's name so they
-              // read as theirs and not the monster's.
-              <div className="mt-2 flex flex-col gap-[0.2rem] text-small text-stat">
-                <p className="text-gold">{t.monsters.detail.guildCard(save.name)}</p>
-                <p>
-                  {t.monsters.detail.hunted}{" "}
-                  <span className="text-white tabular-nums">{formatNumber(record.kills)}</span>
-                </p>
-                {canCapture(monster) && (
-                  <p>
-                    {t.monsters.detail.captured}{" "}
-                    <span className="text-white tabular-nums">{formatNumber(record.captures)}</span>
-                  </p>
+            {(sizeRange || monster.base_hp !== undefined || effects.length > 0 || record) && (
+              // One table for the monster's stats and the loaded hunter's
+              // records of it, so labels, values and crowns line up.
+              <dl className="m-0 grid grid-cols-[auto_auto_minmax(0,1fr)] items-start gap-x-[1.2rem] gap-y-[0.2rem] text-small">
+                {sizeRange && (
+                  <StatRow
+                    label={t.monsters.detail.size}
+                    value={t.monsters.detail.sizeRange(
+                      formatSize(sizeRange.min),
+                      formatSize(sizeRange.max),
+                    )}
+                  />
                 )}
-                {monster.base_size !== undefined && record.largest > 0 && (
-                  <SizeRecord size={record.largest} monster={monster} kind="largest" />
+                {monster.base_hp !== undefined && (
+                  <StatRow label={t.monsters.detail.baseHp} value={formatNumber(monster.base_hp)} />
                 )}
-                {monster.base_size !== undefined && record.smallest > 0 && (
-                  <SizeRecord size={record.smallest} monster={monster} kind="smallest" />
+                {effects.map(({ effect, level, skill }) => (
+                  <StatRow
+                    key={effect}
+                    label={t.monsters.detail.effects[effect]}
+                    value={t.monsters.detail.effects.levels[level]}
+                    note={
+                      <>
+                        <span
+                          aria-hidden
+                          title={t.monsters.detail.effects.stoppedByTitle(
+                            game.name("skill", skill),
+                          )}
+                        >
+                          {t.monsters.detail.effects.stoppedBy(game.name("skill", skill))}
+                        </span>
+                        <span className="sr-only">
+                          {t.monsters.detail.effects.stoppedByTitle(game.name("skill", skill))}
+                        </span>
+                      </>
+                    }
+                  />
+                ))}
+                {record && save && (
+                  <>
+                    {/* The loaded save's records, a gap below the monster's
+                        own stats; screen readers hear whose they are. */}
+                    <StatRow
+                      spaced
+                      label={
+                        <>
+                          <span className="sr-only">
+                            {t.monsters.detail.guildCard(save.name)}:{" "}
+                          </span>
+                          {t.monsters.detail.hunted}
+                        </>
+                      }
+                      value={formatNumber(record.kills)}
+                    />
+                    {canCapture(monster) && (
+                      <StatRow
+                        label={t.monsters.detail.captured}
+                        value={formatNumber(record.captures)}
+                      />
+                    )}
+                    {monster.base_size !== undefined && record.largest > 0 && (
+                      <SizeRecord size={record.largest} monster={monster} kind="largest" />
+                    )}
+                    {monster.base_size !== undefined && record.smallest > 0 && (
+                      <SizeRecord size={record.smallest} monster={monster} kind="smallest" />
+                    )}
+                  </>
                 )}
-              </div>
+              </dl>
             )}
           </div>
           <div className="flex shrink-0 flex-col items-center gap-[0.8rem] mobile:mx-auto">

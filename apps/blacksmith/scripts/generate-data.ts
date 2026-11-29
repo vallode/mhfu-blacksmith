@@ -15,8 +15,13 @@
  *   - area-maps.json             (each quest's gathering points on the map, see src/lib/area-maps.ts)
  *   - combinations.json          (the Combination List, see src/lib/combinations.ts)
  *   - veggie-trades.json         (the Veggie Elder's trades, see src/lib/veggie-trades.ts)
+ *   - kitchen.json               (the Felyne Kitchen's meals and skill odds, see src/lib/kitchen.ts)
  *   - item-uses.json             (the gear whose recipes take each item, see src/lib/item-uses.ts)
  *   - awards.json                (the Guild Card awards' names and descriptions, by index)
+ *   - motion-values.json         (each weapon type's moves and motion values, see src/lib/motion-values.ts)
+ *   - shots.json                 (the bowgun shots' values, see src/lib/shots.ts)
+ *   - gunlance-shells.json       (the Gunlance's shells' values, see src/lib/gunlance-shells.ts)
+ *   - hitzones.json              (every monster's cut, impact, shot and element hitzones, for the damage calculator's picker)
  *   - data-manifest.json         ({ files, version })
  *   - locale-<code>.json         (game text in other languages, from data/locales;
  *                                 fetched only in that language, so outside the
@@ -25,12 +30,12 @@
  * Reuses the transform logic from src/lib (slugify, raw_attack
  * multipliers, horn-melody join) via the same constants/helpers.
  *
- * Budget: asserts total public/data raw size < 2.25 MB and logs a gzip
+ * Budget: asserts total public/data raw size < 2.3 MB and logs a gzip
  * estimate (raised from 1.5 MB for quests.json, ~190 KB, from 1.6 MB for
  * item-places.json, ~80 KB, from 1.7 MB for area-maps.json, from 1.8 MB
  * for veggie-trades.json, ~10 KB, from 1.85 MB for item-uses.json,
- * ~245 KB, and from 2.1 MB for the monsters' spawn markers on the area
- * map, ~110 KB in quests.json).
+ * ~245 KB, from 2.1 MB for the monsters' spawn markers on the area
+ * map, ~110 KB in quests.json, and from 2.25 MB for kitchen.json, ~31 KB with its skill descriptions).
  */
 import fs from "fs";
 import path from "path";
@@ -82,9 +87,11 @@ import { buildLocaleBundles } from "./lib/locales";
 import type { AwardText } from "../src/lib/i18n/game-text";
 import { encodeCombinations, type CombinationsFile } from "../src/lib/combinations";
 import { encodeItemUses } from "../src/lib/item-uses";
+import { encodeEffects } from "../src/lib/monster-effects";
 import { encodeTolerances } from "../src/lib/monster-status";
 import { itemUsesFromData } from "./lib/item-uses-data";
 import { encodeVeggieTrades, type VeggieTradesFile } from "../src/lib/veggie-trades";
+import { encodeKitchen, type KitchenFile } from "../src/lib/kitchen";
 import {
   buildItemPlaces,
   encodeItemPlaces,
@@ -94,6 +101,9 @@ import {
 } from "../src/lib/item-places";
 import { buildArmorTree, buildDecorationTree, buildWeaponTree } from "../src/lib/trees";
 import { buildAreaMaps } from "../src/lib/area-maps";
+import type { MotionValuesFile } from "../src/lib/motion-values";
+import type { ShotsFile } from "../src/lib/shots";
+import { packHitzoneMonster, partHitzones, type HitzoneMonster } from "../src/lib/hitzone-pick";
 import { flinchThreshold } from "../src/lib/monster-breaks";
 import { canCapture } from "../src/lib/monster-drops";
 import type { HitboxCapsule } from "../src/lib/models";
@@ -106,7 +116,7 @@ const outDir = path.join(root, "public", "data");
 const RANKS = ["low-rank", "high-rank", "g-rank"];
 const minRanks = loadMinRanks(dataDir);
 
-const BUDGET_BYTES = 2.25 * 1024 * 1024;
+const BUDGET_BYTES = 2.3 * 1024 * 1024;
 
 function readJson<T>(p: string): T {
   return JSON.parse(fs.readFileSync(p, "utf-8")) as T;
@@ -373,6 +383,8 @@ function encodeMonster(
   const flinch = out.hz && hitzoneFlinch(m);
   if (flinch) out.hf = flinch.map((v) => (v === null ? null : intern(stringIndex, v)));
   if (m.tolerances) out.tl = encodeTolerances(m.tolerances);
+  const effects = encodeEffects(m);
+  if (effects) out.ef = effects;
   if (canCapture(m)) out.ca = 1;
   if (m.drops && Object.keys(m.drops).length > 0) {
     out.dr = Object.entries(m.drops).map(([rankName, sources]) => [
@@ -538,7 +550,9 @@ const quests = fs
   .flatMap((f) => readData<{ quests: QuestRecord[] }>(dataDir, "quests", f).quests);
 const sizeRanges = monsterSizeRanges(quests);
 
-// Monsters
+// Monsters, and their hitzones on their own for the damage
+// calculator (so it needn't load and decode every monster bundle).
+const hitzoneMonsters: HitzoneMonster[] = [];
 for (const category of MONSTER_CATEGORIES) {
   const p = path.join(dataDir, "monsters", `${category}.json`);
   if (!fs.existsSync(p)) continue;
@@ -548,7 +562,16 @@ for (const category of MONSTER_CATEGORIES) {
   );
   totalItems += items.length;
   push(`monster-${category}.json`, { kind: "monster", category, items });
+  for (const m of data.monsters) {
+    const parts = Object.entries(m.hitzones ?? {}).map(([part, v]) => ({
+      part,
+      ...partHitzones(v as Record<string, string>),
+    }));
+    if (parts.length)
+      hitzoneMonsters.push({ category, slug: slugify(m.name), name: m.name, parts });
+  }
 }
+push("hitzones.json", hitzoneMonsters.map(packHitzoneMonster));
 
 // Quests: one bundle for every hub. Items are in-game IDs (names and icons
 // come from items.json), monsters link to their pages and get their HP in
@@ -606,11 +629,23 @@ for (const category of MONSTER_CATEGORIES) {
   }
   push("veggie-trades.json", trades.bundle);
 
+  // The Felyne Kitchen: its menus, meals and skill odds.
+  push("kitchen.json", encodeKitchen(readData<KitchenFile>(dataDir, "kitchen.json")));
+
   // The Guild Card awards' text, by index (src/lib/awards.ts has their rules).
   const awards = readData<{ awards: ({ id: number } & AwardText)[] }>(dataDir, "awards.json");
   const awardText: AwardText[] = [];
   for (const a of awards.awards) awardText[a.id] = { name: a.name, description: a.description };
   push("awards.json", awardText);
+
+  // Each weapon type's moves and their motion values, the bowgun shots' and the Gunlance's shells'.
+  const motionValues = readData<MotionValuesFile>(dataDir, "motion-values.json");
+  push("motion-values.json", motionValues.weapons);
+  push("shots.json", {
+    bowgun_shot_multiplier: motionValues.bowgun_shot_multiplier,
+    shots: motionValues.shots,
+  } satisfies ShotsFile);
+  push("gunlance-shells.json", motionValues.gunlance_shells);
 }
 
 // Decorations

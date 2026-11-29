@@ -8,6 +8,12 @@ export const monsters = {
     title: (category: string) => `${category} monsters`,
     /** The type tabs' accessible name. */
     types: "Monster types",
+    /** The monster type bar over the list card on phones (TypeBar). */
+    type: "Monster type",
+    previousType: "Previous monster type",
+    nextType: "Next monster type",
+    /** The bar's name button, which opens the grid of every type. */
+    chooseType: (type: string) => `Monster type: ${type}. Choose another`,
   },
   detail: {
     notFound: "Not found.",
@@ -15,6 +21,24 @@ export const monsters = {
     /** "1,234–1,890" */
     sizeRange: (min: string, max: string) => `${min}–${max}`,
     baseHp: "Base HP:",
+    /** Its roar, wind pressure and tremors (lib/monster-effects), each a label, its level and the skill that stops it. */
+    effects: {
+      roar: "Roar:",
+      wind: "Wind:",
+      tremor: "Tremor:",
+      levels: {
+        small: "Small",
+        large: "Large",
+        weak: "Weak",
+        strong: "Strong",
+        dragon: "Dragon",
+        yes: "Yes",
+      },
+      /** The skill that stops it: "(High Grade Earplug)". */
+      stoppedBy: (skill: string) => `(${skill})`,
+      /** The same as a sentence: the bracket's tooltip, and what screen readers read in its place. */
+      stoppedByTitle: (skill: string) => `Stopped by ${skill}`,
+    },
     /** The heading over the loaded save's records of this monster. */
     guildCard: (hunter: string) => `${hunter}'s Guild Card`,
     /** The loaded hunter's Guild Card counts. */
@@ -181,6 +205,8 @@ export const monsters = {
       "chest-broken": "Chest-Broken",
       "wing-membrane": "Wing-Membrane",
       "head-rage": "Head-Rage",
+      "neck-back": "Neck-Back",
+      "blade-tailtip": "Blade-Tailtip",
       fin: "Fin",
       other: "Other",
     } as Record<string, string>,

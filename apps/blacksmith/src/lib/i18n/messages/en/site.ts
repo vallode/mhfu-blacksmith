@@ -16,8 +16,10 @@ export const site = {
     items: "Items",
     maps: "Maps",
     veggieElder: "Veggie Elder",
+    kitchen: "Kitchen",
     sets: "Sets",
     wishlist: "Wishlist",
+    damage: "Damage",
     hunter: "Hunter",
     options: "Options",
     home: "Home",
@@ -29,6 +31,8 @@ export const site = {
     menu: "Menu",
     loadHunter: "Load hunter",
   },
+  /** The sidebar's link to the community Discord server. */
+  discord: "Discord",
   language: {
     heading: "Language",
     label: "Language",
@@ -45,6 +49,10 @@ export const site = {
     showRawValues: {
       label: "True values",
       note: "Show the raw attack and element values in brackets next to the in-game numbers.",
+    },
+    showEffectiveRaw: {
+      label: "Effective raw",
+      note: "Show a weapon's effective raw on its page: true attack × the sharpness multiplier × (1 + 0.25 × affinity), at its best sharpness and with Sharpness +1.",
     },
     animateHighlights: {
       label: "Pulsing highlights",
@@ -285,8 +293,7 @@ export const site = {
       note: "Your Guild Card's largest and smallest sizes for each monster entry.",
       largest: "Largest",
       smallest: "Smallest",
-      hunted: (count: string) => `Hunted ${count}`,
-      notHunted: "Not hunted",
+      hunted: "Hunted",
       missing: "Missing",
       complete: "Complete",
       missingGold: "Gold crown missing",

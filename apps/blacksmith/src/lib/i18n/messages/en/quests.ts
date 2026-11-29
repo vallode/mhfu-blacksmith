@@ -34,6 +34,12 @@ export const quests = {
     /** A star level tab, read out: "3 stars", "G 1 star". */
     starLevel: (stars: number, g: boolean) =>
       `${g ? "G " : ""}${stars} ${stars === 1 ? "star" : "stars"}`,
+    /** The star level bar over the quest list on phones (TypeBar). */
+    starLevelGroup: "Star level",
+    previousStarLevel: "Previous star level",
+    nextStarLevel: "Next star level",
+    /** The bar's name button, which opens the grid of every level. */
+    chooseStarLevel: (level: string) => `Star level: ${level}. Choose another`,
     /** The filter at the bottom of the list, showing every quest. */
     allQuests: "All quests",
     filter: "Quest filter",
@@ -123,6 +129,10 @@ export const quests = {
     layout: "Layout",
     previousLayout: "Previous layout",
     nextLayout: "Next layout",
+    /** The Maps page: which quest's points and monster spawns to show. */
+    quest: "Quest",
+    previousQuest: "Previous quest",
+    nextQuest: "Next quest",
     /** Read for a selector's "2/3" count. */
     position: (n: number, total: number) => `${n} of ${total}`,
     /** A map entry for quests with their own points: "Pokke Farm Tour +2". */
@@ -139,6 +149,7 @@ export const quests = {
       gather: "Gathering",
       mine: "Mining",
       bug: "Bug catching",
+      fish: "Fishing",
     },
     /** Monster spawns on the map, aggregated by area. */
     monsters: "Monsters",

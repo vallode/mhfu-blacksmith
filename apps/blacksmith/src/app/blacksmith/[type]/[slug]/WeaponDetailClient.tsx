@@ -7,6 +7,7 @@ import AmmoName from "@/components/AmmoName";
 import {
   DetailBody,
   DetailCard,
+  DetailActions,
   DetailHeader,
   DetailName,
   DetailRule,
@@ -31,13 +32,15 @@ import {
 } from "@/styles/tables";
 import type { WeaponType } from "@/lib/constants";
 import { useWeapon, useMelodies } from "@/lib/client-data";
-import ModelViewer from "@/components/ModelViewer";
+import WeaponModelViewer from "@/components/WeaponModelViewer";
 import ModelPopover, { ModelButton } from "@/components/ModelPopover";
 import { useWeaponModel } from "@/lib/models";
 import { usePreferences } from "@/context/PreferencesContext";
-import { useGameText, useT } from "@/context/LanguageContext";
+import { useGameText, useLocale, useT } from "@/context/LanguageContext";
+import { weaponEffectiveRaw } from "@/lib/damage-buffs";
 import Loading from "@/components/Loading";
 import WishlistButton from "@/components/WishlistButton";
+import DamageButton from "@/components/DamageButton";
 
 interface Props {
   type: WeaponType;
@@ -89,7 +92,8 @@ export default function WeaponDetailClient({ type, slug }: Props) {
   const { item: weapon, loading } = useWeapon(type, slug);
   const melodies = useMelodies(weapon?.notes);
   const modelUrl = useWeaponModel(type, weapon?.name);
-  const { showRawValues } = usePreferences().prefs;
+  const { showRawValues, showEffectiveRaw } = usePreferences().prefs;
+  const { formatNumber } = useLocale();
   // Open state is tied to the model, so navigating to another weapon closes it.
   const [openModel, setOpenModel] = useState<string | null>(null);
   const modelOpen = modelUrl !== null && openModel === modelUrl;
@@ -115,38 +119,40 @@ export default function WeaponDetailClient({ type, slug }: Props) {
   }
 
   const name = game.name("weapon", weapon.name);
+  const effective = weaponEffectiveRaw(weapon);
 
   return (
     <>
       <DetailCard>
-        {/* Header: icon + name + sharpness */}
+        {/* Wider screens: one row that wraps (the rows are contents). Phones:
+            the icon and name on one row, so a 20-character name fits, clear
+            of the sheet's × above it; then the sharpness bars (if any) with
+            the model and wishlist buttons. */}
         <DetailHeader>
-          <Icon
-            type={weapon.type}
-            size="large"
-            rarity={weapon.rarity}
-            color={weapon.color}
-            alt={name}
-          />
-
-          <DetailName id="weapon_name">{name}</DetailName>
-
-          {modelUrl && (
-            <ModelButton
-              open={modelOpen}
-              onClick={() => setOpenModel(modelOpen ? null : modelUrl)}
-              className="ml-[0.4rem]"
+          <div className="contents mobile:flex mobile:w-full mobile:items-center">
+            <Icon
+              type={weapon.type}
+              size="large"
+              rarity={weapon.rarity}
+              color={weapon.color}
+              alt={name}
             />
-          )}
-
-          <WishlistButton
-            gear={{ kind: "weapon", type, slug }}
-            name={name}
-            className={modelUrl ? undefined : "ml-[0.4rem]"}
-          />
-
+            <DetailName id="weapon_name" className="mobile:flex-1">
+              {name}
+            </DetailName>
+            <DetailActions>
+              {modelUrl && (
+                <ModelButton
+                  open={modelOpen}
+                  onClick={() => setOpenModel(modelOpen ? null : modelUrl)}
+                />
+              )}
+              <DamageButton weapon={{ type, slug }} />
+              <WishlistButton gear={{ kind: "weapon", type, slug }} name={name} />
+            </DetailActions>
+          </div>
           {(weapon.sharpness || weapon.sharpness_plus) && (
-            <div className="relative ml-auto flex flex-col gap-[0.5rem] mobile:mt-[1rem] mobile:mr-auto mobile:ml-0">
+            <div className="relative ml-auto flex flex-col gap-[0.5rem] mobile:mt-[0.6rem] mobile:ml-0 mobile:gap-[0.4rem]">
               {weapon.sharpness && <SharpnessBar values={weapon.sharpness} />}
               {weapon.sharpness_plus && <SharpnessBar values={weapon.sharpness_plus} plus />}
             </div>
@@ -193,6 +199,17 @@ export default function WeaponDetailClient({ type, slug }: Props) {
             {weapon.affinity && (
               <Stat label={tw.affinity}>
                 <StatValue className={affinityClass(weapon.affinity)}>{weapon.affinity}</StatValue>
+              </Stat>
+            )}
+
+            {showEffectiveRaw && effective && (
+              <Stat label={tw.effectiveRaw}>
+                <StatValue>{formatNumber(effective.normal)}</StatValue>
+                {effective.plus !== null && (
+                  <StatValue className="ml-(--cell)">
+                    / <span title={td.sharpnessPlus}>{formatNumber(effective.plus)}</span>
+                  </StatValue>
+                )}
               </Stat>
             )}
 
@@ -536,7 +553,12 @@ export default function WeaponDetailClient({ type, slug }: Props) {
       </DetailCard>
       {modelOpen && (
         <ModelPopover title={name} onClose={() => setOpenModel(null)}>
-          <ModelViewer src={modelUrl} label={name} hunter={type} pair={type === "dual-blades"} />
+          <WeaponModelViewer
+            src={modelUrl}
+            label={name}
+            type={type}
+            pair={type === "dual-blades"}
+          />
         </ModelPopover>
       )}
     </>

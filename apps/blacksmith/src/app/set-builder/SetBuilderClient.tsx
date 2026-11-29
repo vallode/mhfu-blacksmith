@@ -49,6 +49,12 @@ import {
   type DecodeError,
   type DroppedRef,
 } from "@/lib/set-codec";
+import {
+  hasArmorWord,
+  hasSearchLinkParams,
+  parseSearchLink,
+  withoutSearchLink,
+} from "@/lib/search-link";
 import { codeFromPath, sharePath } from "@/lib/set-link";
 import {
   cantWear,
@@ -271,6 +277,52 @@ export default function SetBuilderClient() {
       }),
   };
 
+  // Whether the address's search link has been read, and whether it ran a
+  // search (which the draft then doesn't take the page from).
+  const linkRead = useRef(false);
+  const linkSearched = useRef(false);
+  // A search link (lib/search-link.ts, from the Discord bot) fills in the
+  // search it asks for over the restored form and runs it, once the data is
+  // in. Its parameters then leave the address, so a reload keeps the
+  // visitor's edits.
+  useEffect(() => {
+    if (linkRead.current || !restored || !data) return;
+    linkRead.current = true;
+    const search = window.location.search;
+    if (!hasSearchLinkParams(search)) return;
+    const url = new URL(window.location.href);
+    url.search = withoutSearchLink(search);
+    window.history.replaceState(window.history.state, "", url);
+    const link = parseSearchLink(search);
+    if (!link) return;
+    const hunter = { hunterType: link.hunterType ?? form.hunterType, sex: form.sex };
+    // Pieces named by a word, only those the hunter could wear: the rest
+    // would only crowd the never-used list.
+    const named = data.pieces
+      .filter((p) => !cantWear(p, hunter) && hasArmorWord(p.name, link.never))
+      .map((p) => p.href);
+    const next: Form = {
+      ...form,
+      ...hunter,
+      skills: link.skills,
+      rank: link.rank ?? form.rank,
+      weaponSlots: link.weaponSlots ?? 0,
+      // A link can lock a piece per sex; only the one this hunter wears stays.
+      locked: link.lock.filter((h) => {
+        const p = byHref.get(h);
+        return p !== undefined && !cantWear(p, hunter);
+      }),
+      excluded: [...new Set([...link.exclude.filter((h) => byHref.has(h)), ...named])].filter(
+        (h) => !link.lock.includes(h),
+      ),
+    };
+    linkSearched.current = true;
+    setForm(next);
+    runSearch(next);
+    // Only once, with the form as restored.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [restored, data]);
+
   const sets = result?.sets ?? [];
   const set = sets[Math.min(index, sets.length - 1)] ?? null;
   const step = (by: 1 | -1) => setIndex((index + by + sets.length) % sets.length);
@@ -393,12 +445,16 @@ export default function SetBuilderClient() {
     const draft = readDraft();
     const r = draft ? decodeSet(draft.code, tables) : null;
     if (draft && r?.ok) {
+      // A search link's hunter stays in the form: its search ran with it.
+      const linked = linkSearched.current || hasSearchLinkParams(window.location.search);
       setBuild(r.set);
-      setForm((f) => ({ ...f, hunterType: r.set.hunterType, sex: r.set.sex }));
+      if (!linked) setForm((f) => ({ ...f, hunterType: r.set.hunterType, sex: r.set.sex }));
       setSavedId(draft.savedId ?? null);
       setOrigin(draft.origin ?? "new");
       setLinkName(typeof draft.name === "string" ? draft.name : null);
-      if (r.set.pieces.some(Boolean) || r.set.decorations.length > 0) setView("editor");
+      if (!linked && (r.set.pieces.some(Boolean) || r.set.decorations.length > 0)) {
+        setView("editor");
+      }
     }
   }, [tables, idsError, restored, openCode]);
 
@@ -647,7 +703,7 @@ export default function SetBuilderClient() {
     <>
       {/* One column on phones; from 900px up the skills and options sit
           beside the results, which get the room. */}
-      <div className="mx-auto flex w-full max-w-[64rem] flex-col gap-[1.3rem] pb-[1.6rem] min-[900px]:grid min-[900px]:max-w-[120rem] min-[900px]:grid-cols-[34rem_minmax(0,1fr)] min-[900px]:grid-rows-[auto_auto_1fr] min-[900px]:items-start min-[900px]:pt-[1.6rem] wide:grid-cols-[40rem_minmax(0,1fr)]">
+      <div className="flex w-full flex-col gap-[1.3rem] pb-[1.6rem] min-[900px]:grid min-[900px]:grid-cols-[34rem_minmax(0,1fr)] min-[900px]:grid-rows-[auto_auto_1fr] min-[900px]:items-start wide:grid-cols-[40rem_minmax(0,1fr)]">
         <CardBox className="flex-none min-[900px]:col-start-1 min-[900px]:row-start-1">
           <Card className="text-small" bodyClassName="card-py-7 gap-[1.2rem]">
             <div className="flex items-baseline justify-between">
@@ -775,7 +831,7 @@ export default function SetBuilderClient() {
                         action={
                           <button
                             type="button"
-                            className={cn(secondaryButton, "gap-[0.8rem]")}
+                            className={cn(secondaryButton, "grow gap-[0.8rem]")}
                             aria-label={r.editThis}
                             title={r.editThis}
                             onClick={() =>
@@ -830,7 +886,11 @@ export default function SetBuilderClient() {
                   content: (
                     <MySets
                       sets={savedSets}
+                      saveSets={save?.equipmentSets}
+                      saveSex={save?.sex === "Female" ? "Female" : "Male"}
+                      saveStale={!!save && save.equipmentSets === undefined}
                       data={data}
+                      ids={ids}
                       tables={tables}
                       openId={savedId}
                       onOpen={(saved) => openCode(saved.code, { savedId: saved.id })}

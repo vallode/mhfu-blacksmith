@@ -21,6 +21,8 @@ interface NavItem {
   icon: string;
   /** Pages under this path light the entry up. */
   match: string;
+  /** Another path that lights it up: a page the section's own tabs reach. */
+  alsoMatch?: string;
   /** Plain link; entries with a `section` open the page last viewed there. */
   href?: string;
   section?: MenuSection;
@@ -62,13 +64,21 @@ const NAV_GROUPS: NavItem[][] = [
       mini: true,
     },
     { label: "quests", icon: "ticket", match: "/quests/", section: "quests", tab: true },
-    { label: "items", icon: "fluid", match: "/items/", href: "/items/" },
+    // Items also covers the Veggie Elder's trades (ItemNav's tabs).
+    {
+      label: "items",
+      icon: "fluid",
+      match: "/items/",
+      alsoMatch: "/veggie-elder/",
+      href: "/items/",
+    },
     { label: "maps", icon: "item-29", match: "/maps/", href: "/maps/" },
-    { label: "veggieElder", icon: "mushroom", match: "/veggie-elder/", href: "/veggie-elder/" },
+    { label: "kitchen", icon: "meat", match: "/kitchen/", href: "/kitchen/" },
   ],
   [
     { label: "sets", icon: "plate", match: "/set-builder/", href: "/set-builder/", mini: true },
     { label: "wishlist", icon: "sac", match: "/wishlist/", href: "/wishlist/" },
+    { label: "damage", icon: "ko", match: "/damage/", href: "/damage/" },
   ],
 ];
 const OPTIONS_NAV: NavItem = {
@@ -78,9 +88,16 @@ const OPTIONS_NAV: NavItem = {
   href: "/options/",
 };
 const NAV = NAV_GROUPS.flat();
+
+/** Whether the page is in the entry's section. */
+const isActive = (item: NavItem, pathname: string) =>
+  pathname.startsWith(item.match) || (!!item.alsoMatch && pathname.startsWith(item.alsoMatch));
 const HUNTER_MATCH = "/hunter/";
 
 const COLLAPSED_KEY = "sidebar-collapsed";
+
+/** The community Discord server, opened in a new tab from the sidebar. */
+const DISCORD_URL = "https://discord.gg/jqZZsDK4mz";
 
 /** The `compact` variant's width (globals.css), where the sidebar is a rail that opens over the page. */
 const COMPACT = "(min-width: 900px) and (max-width: 1199px)";
@@ -114,7 +131,7 @@ function useNavHrefs(pathname: string): (item: NavItem) => string {
 // A sidebar entry, like a row in the trees and lists: plain white text with
 // the green glow on hover. The current page's entry holds the glow still.
 const sidebarRow = cn(
-  "group relative flex h-[4.4rem] flex-none cursor-pointer items-center gap-4 border-none bg-transparent px-6 text-left whitespace-nowrap text-white",
+  "group relative flex h-[4.4rem] flex-none cursor-pointer items-center gap-4 border-none bg-transparent px-6 text-left whitespace-nowrap text-white short:h-[3.6rem]",
   "hover:hover-glow focus-visible:hover-glow focus-visible:outline-none",
 );
 const sidebarRowActive = "bg-(image:--gradient-hover-glow)";
@@ -146,7 +163,7 @@ function HunterRow({
       href={HUNTER_MATCH}
       title={railLabel ? [label, rank].filter(Boolean).join(" · ") : undefined}
       aria-current={active ? "page" : undefined}
-      className={cn(sidebarRow, "h-[5.2rem]", active && sidebarRowActive)}
+      className={cn(sidebarRow, "h-[5.2rem] short:h-[4.4rem]", active && sidebarRowActive)}
     >
       {/* Lit green while a hunter is loaded, like the chosen slot on the hunter page. */}
       <Icon type="coin" nav active={active || !!save} className={rowIcon} />
@@ -199,7 +216,10 @@ function SidebarContents({
       <AfterLoadLink
         href={hrefFor(WEAPONS_NAV)}
         aria-label={t.nav.home}
-        className={cn("mx-6 mt-2 mb-4 block flex-none", rail("wide:hidden", "compact:hidden"))}
+        className={cn(
+          "mx-6 mt-2 mb-4 block flex-none short:hidden",
+          rail("wide:hidden", "compact:hidden"),
+        )}
       >
         <img className="h-auto w-full" src="/images/blacksmith.png" alt={t.logoAlt} />
       </AfterLoadLink>
@@ -207,9 +227,9 @@ function SidebarContents({
       <nav className="flex flex-col" aria-label={t.nav.main}>
         {NAV_GROUPS.map((group, i) => (
           <Fragment key={i}>
-            {i > 0 && <hr className="mx-6 my-[1rem] h-[3px] w-auto" />}
+            {i > 0 && <hr className="mx-6 my-[1rem] h-[3px] w-auto short:my-[0.6rem]" />}
             {group.map((item) => {
-              const active = pathname.startsWith(item.match);
+              const active = isActive(item, pathname);
               return (
                 <AfterLoadLink
                   key={item.match}
@@ -268,6 +288,27 @@ function SidebarContents({
           <span className={cn(rail("wide:sr-only", "compact:sr-only"))}>{t.nav.options}</span>
         </AfterLoadLink>
 
+        {/* The community server, in its own tab: the logo is drawn inline,
+            in the nav icons' grey, since there is no game sprite for it. */}
+        <a
+          href={DISCORD_URL}
+          target="_blank"
+          rel="noreferrer"
+          title={railLabel ? t.discord : undefined}
+          className={sidebarRow}
+        >
+          <span className="flex h-[32px] w-[32px] flex-[0_0_3.2rem] items-center justify-center">
+            <svg
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+              className="size-[26px] fill-[#bdbdbd] group-hover:fill-white"
+            >
+              <path d="M20.317 4.37a19.79 19.79 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.865-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.058a.082.082 0 0 0 .031.056 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994a.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128c.126-.094.252-.192.372-.291a.074.074 0 0 1 .078-.011c3.928 1.793 8.18 1.793 12.061 0a.074.074 0 0 1 .079.01c.12.099.246.198.373.292a.077.077 0 0 1-.007.128 12.3 12.3 0 0 1-1.873.891.077.077 0 0 0-.04.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03zM8.02 15.331c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.211 0 2.176 1.095 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.095 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z" />
+            </svg>
+          </span>
+          <span className={cn(rail("wide:sr-only", "compact:sr-only"))}>{t.discord}</span>
+        </a>
+
         <HunterRow pathname={pathname} railLabel={railLabel} rail={rail} />
 
         {onToggle && (
@@ -317,7 +358,7 @@ function TabBar({
   // "Monsters" fits a fifth of a phone's width.
   const label = "text-fine leading-none tracking-normal";
   const tabs = NAV.filter((item) => item.tab);
-  const inTab = tabs.some((item) => pathname.startsWith(item.match));
+  const inTab = tabs.some((item) => isActive(item, pathname));
 
   return (
     // Dips 1.8rem (the frame's band) under the bottom of the screen, like the
@@ -336,7 +377,7 @@ function TabBar({
         bodyClassName="flex-row items-stretch card-p-[2.4rem] [&>*]:mb-[env(safe-area-inset-bottom)]"
       >
         {tabs.map((item) => {
-          const active = !menuOpen && pathname.startsWith(item.match);
+          const active = !menuOpen && isActive(item, pathname);
           return (
             <AfterLoadLink
               key={item.match}

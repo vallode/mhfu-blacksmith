@@ -207,8 +207,7 @@ signatureOffset }` map, it searches the target buffer for each table's
   knowledge — a declarative `tables: TableDescriptor[]` list (entry
   size/count, where known) plus `resolverForRegion(region) ->
 TableAddressResolver | null`. `null` means "no support at all for this
-  region yet" (e.g. MHP2G + `us`, since no US disc is available to derive
-  anything from); a non-null resolver that throws per-table (like
+  region yet"; a non-null resolver that throws per-table (like
   `SignatureResolver` does for anything outside `EU_ALL_SIGNATURES`) means
   "partial support — some tables work, ask for one you haven't validated
   and you'll get a clear error, not a wrong answer."
@@ -251,9 +250,12 @@ in `test/game-profile.test.ts`.
 
 Open:
 
-- **US**: `resolverForRegion("us")` is `null` — no US disc to derive
-  signatures from ([#37](https://github.com/vallode/mhfu-blacksmith/issues/37), which also covers other games such as
-  MH1/MHF1).
+- **US**: `resolverForRegion("us")` is EU's signature resolver: every
+  signature resolves once on the US EBOOT, each table 0x120 bytes after
+  EU's. The US DATA.BIN's table of contents is EU's, entry for entry, so
+  `loadFileList("us")` is EU's; only the code overlays' contents differ
+  (game_sub loads 0x100 higher). `extract` itself is still only run on JP
+  and EU.
 - **EU quests**: all 551 parse
   ([#36](https://github.com/vallode/mhfu-blacksmith/issues/36)). An earlier run
   skipped 32 because its unpack named EU files with JP indices: EU quest
@@ -270,7 +272,7 @@ Open:
 
 `EBOOT.BIN` on the disc is KIRK-encrypted. `unpack` tries, in order
 (`src/cli/eboot.ts`; steps 2 and 3 are the shared `decryptEboot` in
-`src/container/eboot.ts`, which randomfu uses too):
+`src/container/eboot.ts`, which Whetstone and randomfu use too):
 
 1. A `--eboot <path>` flag pointing at a pre-decrypted dump (e.g. from
    PPSSPP's `Debug → Dump Decrypted EBOOT.BIN`).
@@ -500,6 +502,18 @@ Kelbi (EU disc) by drawing them over the models: the wing capsules trace
 the membranes, the legs the legs, and the rows match the parts
 `overlay/monsters.json` maps them to.
 
+The part names came from the site's old data, matched to rows by value, so
+a name can sit on a row whose capsules are somewhere else. Every monster's
+rows were drawn this way and checked against their names. Six monsters
+(three families) were renamed to where their capsules are: Nargacuga's
+"back" row is the wing blades and tail tip (`blade-tailtip`) and its "neck"
+row runs on along the back (`neck-back`); the Fatalis trio's "face", "head"
+and "neck" rows are the head, the neck and the chest, and the row the site
+called "chest" has no capsules, so it is left out; and on the two Lao-Shan
+Lungs the "shoulder" row
+is the tail and the shoulders share the back's row, where the back and
+shoulder breaks are (the two rows' values are the same).
+
 - **Collision table** (`src/monsters/collision.ts`): the chunk's
   `CollisionPTR` (`+0x50`) points into `game_task.ovl` (Kelbi) or the
   monster's own `overlay/emNN.ovl` (Rathian). Monsters without an overlay
@@ -535,8 +549,12 @@ Open questions:
   and 0x300, on joint 1 or 2) around the body's centre, on a row that
   doesn't fit the place (Rathian's on her head's row). They are probably
   body collision, so `hitboxes.ts` skips records with bit 0x4 or 0x200, and
-  logs each skip; no other record seen has either bit. The other flag bits
-  (0x1, 0x2, 0x100, 0x20000, 0x40000, 0x8000000, ...) appear on whole bodies.
+  logs each skip; no other record seen has either bit. Bit 0x20000 marks
+  what are probably attack areas, also on row 0 and skipped: a sphere of
+  radius 350 around Kushala Daora's and Teostra's (and their variants')
+  bodies, their wind and fire aura, and four at Congalala's hips, likely
+  its fart. The other flag bits (0x1, 0x2, 0x100, 0x40000, 0x8000000, ...)
+  appear on whole bodies.
 - The second u16 (0 or 1) and the rest of the flags are unknown.
 - The `.ahi` rotation format, which capsules on rotated chains would need,
   and whether the game scales a capsule's radius with its joint.
@@ -576,7 +594,7 @@ the extracted output.
 
 A monster's attacks are objects its class's per-frame spawner makes while
 a motion plays, each with a row (timing, power, reaction, stun) and a list
-of shapes in the hitbox records' layout (`packages/randomfu/docs/monster-ai.md`,
+of shapes in the hitbox records' layout (`packages/whetstone/docs/monster-ai.md`,
 "Attack objects", has the format). The spawners branch every which way, and
 some change the row after making the object, so `src/monsters/attacks.ts`
 runs them rather than reading them, on a small Allegrex interpreter
@@ -607,8 +625,9 @@ reads 0):
 - **Stun**: the row's stun byte is the hunter's dizzy build-up, not the
   monster's KO value. The hunter dizzies when the gauge reaches 50; the
   150-tick value is the delay before the gauge drains, and the Faint skill
-  modifies it (`docs/dizzy.md`). Roars are `power: 0` rows in the same
-  files; most have stun 0, but the Blos roar and Rajang's motion 52 carry 10.
+  works on the gauge (`docs/dizzy.md`). Roars are `power: 0` rows in the
+  same files; most have stun 0, but the Blos roar and Rajang's motion 52
+  carry 10.
 
 Gaps, logged by `export-site`: shapes on joints 0x7D-0x7F are placed by code
 (a sweep between two frames, or the object's own position) and are skipped;
@@ -694,6 +713,43 @@ it takes before the monster flinches. On a flinch the game refills the
 part's counter (`+0x580 + part * 8`) from the record (EU `0x09AD3B10`),
 in some cases multiplied by the fourth float of the quest's stat
 multiplier row (EU `0x09AD3B88`, `multipliers.ts`: 1.0 to 2.5).
+
+### Monster roars, wind and tremors
+
+Each monster's `roar` (`small`, `large`), `wind` (`weak`, `strong`,
+`dragon`) and `tremor` (`data/monsters/*.json`) are the strongest of each
+it makes, read from the EU disc by `monsters/effects.ts`. They are attack
+objects with no power, and the hunter's hit code (`game_task` EU
+`0x09A6B030`) switches on the row's reaction byte:
+
+| Reaction      | Effect      | Stopped by                                                |
+| ------------- | ----------- | --------------------------------------------------------- |
+| 6             | weak wind   | Low Wind Res (activation 130) and up                      |
+| 5             | strong wind | High Wind Res (131) and up                                |
+| 7             | dragon wind | Dragon Wind Breaker (132) only                            |
+| `0x13`-`0x14` | tremor      | Quake Resistance (181)                                    |
+| `0x16`-`0x19` | small roar  | Earplug (90) and up                                       |
+| `0x1A`-`0x1E` | large roar  | High Grade Earplug (91) only (`game_sub` EU `0x09C450E0`) |
+
+The rows come from the motion sweep (`sweepMonsterAttacks`) and from the
+class's code: `motion-use.ts`'s walker follows it to every call into an
+attack factory, and each call is run in the attack sandbox with the
+arguments the code gives it. The spawner (vtable `+0x80`) switches on the
+motion playing, so it is walked once per motion, knowing which.
+
+Species share classes (Blangonga, Congalala, Rajang, Blango and Conga are
+one; so are the Hermitaurs), so the walk follows one species at a time: a
+branch or switch on what is worked out from the species byte (`+0x1E8`),
+directly or through a function that tests it (one of the class's own
+methods among them: its `+0x54` is "is a Blango or a Conga", which skips
+the adults' tremor), takes only that species' side, while branches on
+anything else are followed both ways. Only rows with no power count, from
+either source. A motion counts only if the species' own motion bank
+(`emmodel/emNN.pac`) has it: a Hermitaur's has no slot 11, where a Daimyo
+Hermitaur roars. What the walk can't follow is reported as a warning, not
+taken as "none". With no roar, wind or tremor the fields are `null` in the
+extractor's output, and `build-data` removes a committed value.
+Kushala Daora's wind aura is code with no row and isn't counted.
 
 ### Combinations
 
@@ -1325,9 +1381,10 @@ picks from (see "Arena sets" below). `QuestScript` isn't emitted (see
 ### Gathering points
 
 `src/quests/gathering.ts` reads a quest's mining, gathering and bug
-catching points, and `src/emit/gathering.ts` writes them to
-`data/gathering.json` (schema: `data/schemas/gathering.schema.json`).
-randomfu's `gathering` shuffle edits the same tables.
+catching points, and `src/emit/gathering.ts` writes them, with the
+fishing points below, to `data/gathering.json` (schema:
+`data/schemas/gathering.schema.json`). randomfu's `gathering` shuffle edits
+the same tables.
 
 - **Layout** (`quest.hexpat`): the header's `GatheringLocTblPTR` (`+28`)
   points at one u32 per area of the map (the count depends on the map,
@@ -1356,6 +1413,34 @@ u16 table, u16 most gathers, u16 type, u16 fewest gathers`), ending at
   quest there and a few gathering quests' own (Great Ore Discovery, A
   Mushroom Goldrush!, Mountain Herb Picking). Within an area, identical
   points are one entry with a `count`.
+
+### Fishing points
+
+`src/quests/fishing.ts` reads each stage's fishing tables from its
+`overlay/stageNNN.ovl`, and `emit/gathering.ts` adds them as `fish` nodes
+under the area whose stage the map's stage list names.
+
+- **Layout**: six tables of `{ s8 weight, u8 fish }` pairs end at weight
+  -1, and the stage's pointer list points at each in `MissionRankId` order:
+  EASY, LOW, HIGH, TREASURE, TRAINING, G. Fish weights add up to 100, so
+  they're the chance per catch. `FishId` maps to the item IDs in
+  `data/items.json`; fish 0 (nothing) isn't written.
+- **Finding it**: the pointer list moves between stages, so it's found by
+  shape: six pointers into the overlay, then a zero word, each to a table
+  whose weights add up to 100. A stage with no fishing has no such list.
+- **Areas**: the stage ID list `readMapGeometry` reads is the map's area
+  order, so the same fishing spot is listed on every quest on that map and
+  rank, as part of their shared points. Fishing points are always unlimited
+  (`gathers` and `most_gathers` null).
+- **Maps**: fishing interactables' positions aren't decoded, so fish nodes
+  have no `positions` and don't draw on the area maps. Their item pages
+  still list the map, area, rank and chance.
+- **Pokke Farm**: the farm stage (`stage046.ovl`) has the same six-table
+  pointer list, but its first three are the Fishing Pier's levels. The
+  Casting Machine is a 19-row `{ u16 item, u8 chance, u8 amount }` table
+  in `game_sub.ovl`, found by its shape and 100 total. `emit/farm.ts`
+  writes both to `data/farm.json` as `fishing` points; their per-restock
+  counts aren't known, so those are null.
 
 ### Area maps
 
@@ -1390,7 +1475,7 @@ pixel = (local + stageOrigin) * zoom / size * 150 + (1 - zoom) * 76
   its `positions`.
 - **Regions**: the JP addresses were found by searching the FUC disc's
   files for the EU tables' contents (`readMapGeometry` takes the region;
-  randomfu's node map uses both). `extract` still only places points for EU. On an EU disc it stops if the tables aren't where they
+  Whetstone's node map uses both). `extract` still only places points for EU. On an EU disc it stops if the tables aren't where they
   should be or a texture can't be read, rather than write data without
   positions.
 
@@ -1657,7 +1742,7 @@ Other sources checked:
     `LangPTRs`. Then come the record's strings, `StringPTRs` blocks and
     `LangPTRs`, laid out as in a quest file, with offsets from the start of
     the board file.
-  - randomfu reads them in `src/game/board.ts`.
+  - Whetstone reads them in `packages/whetstone/src/game/board.ts`.
 - **EU message files** (`quest-text-scan`, quest 10109).
   - None of the quest's whole strings is stored anywhere else as UTF-8.
   - The likely message files come in groups of five, one per language, with
@@ -1890,7 +1975,11 @@ The site shows game text in other languages from `data/locales/<code>.json`
 kind (`weapon`, `armor`, `item`, `monster`, `skill`, `decoration`, `map`),
 quest board text (`title`, `goal`, `fail`, `details`, `client`) keyed by
 quest ID, and the Guild Card awards' `name` and `description` keyed by award
-index (EU disc only; `docs/awards.md`). `pnpm generate-data` drops entries
+index (EU disc only; `docs/awards.md`), and the Felyne Kitchen's text under
+`kitchen` (`skill`, `skill_description`, `ingredient`, `category`, `taste`,
+`chef_name`), keyed by the record's id in `data/kitchen.json` (EU disc only;
+`src/strings/kitchen.ts`). Only text that differs from English is written.
+`pnpm generate-data` drops entries
 whose English key isn't in `data/`. The EU disc (ULES01213) has German, French, Spanish and Italian
 besides English; the JP disc (ULJM05500) has Japanese.
 
@@ -2238,8 +2327,8 @@ Monsters were added later (#35). `compare` counts them per monster: of
 83, hitzones agreed on 73 and drops on 30 of the 75 with mapped drops.
 Per part, 389 of 400 mapped hitzone parts agreed. The 11 that didn't (10
 monsters, 18 values) are one-to-one row matches 1–4 values off, e.g.
-Fatalis chest cut 30 vs 10; the site's Bullfango row is the disc's
-Bulldrome row. Per group, 601 of 695 mapped drop groups agreed. Of the 94
+Fatalis chest cut 30 vs 10 (a row with no capsules, since left out, see
+"Monster hitboxes"); the site's Bullfango row is the disc's Bulldrome row. Per group, 601 of 695 mapped drop groups agreed. Of the 94
 that didn't, 7 differ only in an amount, 24 only in chances and 63 in
 items. On the disc every mapped list sums to 100; 26 of the 94 site lists
 don't, others miss an entry (Hypnocatrice's high-rank capture lacks its 6%

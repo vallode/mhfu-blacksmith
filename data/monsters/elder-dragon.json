@@ -289,7 +289,9 @@
         "mini": 91,
         "silver": 110,
         "gold": 120
-      }
+      },
+      "roar": "small",
+      "wind": "dragon"
     },
     {
       "id": 60,
@@ -425,7 +427,9 @@
         "mini": 91,
         "silver": 110,
         "gold": 120
-      }
+      },
+      "roar": "small",
+      "wind": "dragon"
     },
     {
       "id": 59,
@@ -801,7 +805,8 @@
         "mini": 96,
         "silver": 120,
         "gold": 141
-      }
+      },
+      "wind": "dragon"
     },
     {
       "id": 64,
@@ -1136,7 +1141,9 @@
         "mini": 91,
         "silver": 115,
         "gold": 121
-      }
+      },
+      "roar": "small",
+      "wind": "dragon"
     },
     {
       "id": 65,
@@ -1593,7 +1600,9 @@
         "mini": 88,
         "silver": 110,
         "gold": 125
-      }
+      },
+      "roar": "small",
+      "wind": "dragon"
     },
     {
       "id": 7,
@@ -1873,7 +1882,9 @@
         "sleep": null,
         "ko": null,
         "poison": null
-      }
+      },
+      "roar": "large",
+      "wind": "strong"
     },
     {
       "id": 50,
@@ -1987,7 +1998,9 @@
         "sleep": null,
         "ko": null,
         "poison": null
-      }
+      },
+      "roar": "large",
+      "wind": "strong"
     },
     {
       "id": 58,
@@ -2187,7 +2200,8 @@
         "sleep": null,
         "ko": null,
         "poison": null
-      }
+      },
+      "wind": "strong"
     },
     {
       "id": 2,
@@ -2326,7 +2340,7 @@
         }
       },
       "hitzones": {
-        "face": {
+        "head": {
           "cut": "80",
           "bash": "75",
           "shot": "45",
@@ -2337,7 +2351,7 @@
           "drg": "80",
           "ko": "100"
         },
-        "head": {
+        "neck": {
           "cut": "50",
           "bash": "55",
           "shot": "30",
@@ -2359,7 +2373,7 @@
           "drg": "10",
           "ko": "0"
         },
-        "neck": {
+        "chest": {
           "cut": "30",
           "bash": "25",
           "shot": "25",
@@ -2368,17 +2382,6 @@
           "thn": "5",
           "ice": "10",
           "drg": "30",
-          "ko": "0"
-        },
-        "chest": {
-          "cut": "10",
-          "bash": "15",
-          "shot": "20",
-          "fir": "15",
-          "wtr": "5",
-          "thn": "5",
-          "ice": "10",
-          "drg": "10",
           "ko": "0"
         },
         "wings": {
@@ -2478,7 +2481,8 @@
           "damage_interval": 150,
           "total_time": 900
         }
-      }
+      },
+      "roar": "large"
     },
     {
       "id": 36,
@@ -2638,7 +2642,7 @@
         }
       },
       "hitzones": {
-        "face": {
+        "head": {
           "cut": "50",
           "bash": "45",
           "shot": "45",
@@ -2649,7 +2653,7 @@
           "drg": "80",
           "ko": "100"
         },
-        "head": {
+        "neck": {
           "cut": "30",
           "bash": "25",
           "shot": "30",
@@ -2671,7 +2675,7 @@
           "drg": "10",
           "ko": "0"
         },
-        "neck": {
+        "chest": {
           "cut": "30",
           "bash": "25",
           "shot": "25",
@@ -2680,17 +2684,6 @@
           "thn": "5",
           "ice": "5",
           "drg": "30",
-          "ko": "0"
-        },
-        "chest": {
-          "cut": "10",
-          "bash": "15",
-          "shot": "20",
-          "fir": "15",
-          "wtr": "5",
-          "thn": "5",
-          "ice": "5",
-          "drg": "10",
           "ko": "0"
         },
         "wings": {
@@ -2790,7 +2783,8 @@
           "damage_interval": 150,
           "total_time": 900
         }
-      }
+      },
+      "roar": "large"
     },
     {
       "id": 71,
@@ -2950,7 +2944,7 @@
         }
       },
       "hitzones": {
-        "face": {
+        "head": {
           "cut": "80",
           "bash": "75",
           "shot": "45",
@@ -2961,7 +2955,7 @@
           "drg": "80",
           "ko": "100"
         },
-        "head": {
+        "neck": {
           "cut": "50",
           "bash": "55",
           "shot": "30",
@@ -2983,7 +2977,7 @@
           "drg": "10",
           "ko": "0"
         },
-        "neck": {
+        "chest": {
           "cut": "30",
           "bash": "25",
           "shot": "25",
@@ -2992,17 +2986,6 @@
           "thn": "5",
           "ice": "10",
           "drg": "30",
-          "ko": "0"
-        },
-        "chest": {
-          "cut": "10",
-          "bash": "15",
-          "shot": "20",
-          "fir": "15",
-          "wtr": "5",
-          "thn": "5",
-          "ice": "10",
-          "drg": "10",
           "ko": "0"
         },
         "wings": {
@@ -3102,7 +3085,8 @@
           "damage_interval": 150,
           "total_time": 900
         }
-      }
+      },
+      "roar": "large"
     }
   ]
 }

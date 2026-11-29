@@ -117,7 +117,7 @@ import { readMonsterCollision } from "../monsters/collision.js";
 import { familyOverlayId } from "../monsters/families.js";
 import { buildSiteHitboxes, jointPositions } from "../monsters/hitboxes.js";
 import { locateMonsterChunks } from "../monsters/hitzones.js";
-import { OVERLAY_DIR } from "../monsters/overlays.js";
+import { loadEmOverlays, OVERLAY_DIR } from "../monsters/overlays.js";
 import { MONSTER_OVERLAY } from "../overlay/monsters.js";
 import { armorModelPath, readArmorModelIds, type SiteArmorSlot } from "../tables/armor-models.js";
 import {
@@ -710,16 +710,9 @@ async function loadCollisionSource(unpacked: string): Promise<CollisionSource | 
     console.log("game_task.ovl: monster chunk array not found, skipping monster hitboxes.");
     return null;
   }
-  const emOvls = new Map<number, OvlFile>();
-  for (const name of await readdir(overlayDir)) {
-    const match = /^em(\d+)\.ovl$/.exec(name);
-    if (!match) continue;
-    try {
-      emOvls.set(Number(match[1]), parseOvl(await readFile(path.join(overlayDir, name))));
-    } catch (err) {
-      console.log(`skip overlay/${name}: ${err instanceof Error ? err.message : String(err)}`);
-    }
-  }
+  const emOvls = await loadEmOverlays(unpacked, (name, reason) =>
+    console.log(`skip overlay/${name}: ${reason}`),
+  );
   return { gameTask, chunksOffset: chunks.offset, emOvls };
 }
 

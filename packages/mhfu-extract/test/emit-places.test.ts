@@ -6,6 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { emitGathering } from "../src/emit/gathering.js";
 import { emitShops } from "../src/emit/shops.js";
+import type { FishTables, FishingTables } from "../src/quests/fishing.js";
 import type { ParsedQuest } from "../src/quests/parser.js";
 import type { ShopData } from "../src/shops/shops.js";
 import { BinaryReader } from "../src/binary/reader.js";
@@ -86,7 +87,7 @@ function payload(tables: [number, number][][], areas: Record<number, Node[]>): B
 
 /** Only the fields the gathering emit reads. */
 function quest(questId: number, title = "A quest"): ParsedQuest {
-  return { header: { questId, map: TOWN }, strings: { title } } as unknown as ParsedQuest;
+  return { header: { questId, map: TOWN, rank: 0 }, strings: { title } } as unknown as ParsedQuest;
 }
 
 test("emitGathering writes each set of points once, with the quests that use it", () => {
@@ -175,6 +176,41 @@ test("emitGathering writes each set of points once, with the quests that use it"
   ]);
 });
 
+test("emitGathering adds the rank's fish table as the area's fishing point", () => {
+  const fishTables: FishTables = [
+    [{ itemId: 240, chance: 25 }],
+    [],
+    [],
+    [],
+    [],
+    [{ itemId: 242, chance: 5 }],
+  ];
+  const fishing: FishingTables = new Map([[TOWN, new Map([[1, fishTables]])]]);
+  const points = payload([[[100, POTION]]], { 1: [{ type: 0, table: 0 }] });
+  const { layouts, problems } = emitGathering(
+    [{ parsed: quest(1001), payload: points }],
+    undefined,
+    fishing,
+  );
+  assert.deepEqual(problems, []);
+  assert.deepEqual(layouts[0]!.areas[0]!.nodes, [
+    {
+      kind: "gather",
+      count: 1,
+      gathers: 3,
+      most_gathers: 6,
+      items: [{ item: "Potion", chance: 100 }],
+    },
+    {
+      kind: "fish",
+      count: 1,
+      gathers: null,
+      most_gathers: null,
+      items: [{ item: "Small Goldenfish", chance: 25 }],
+    },
+  ]);
+});
+
 test("projectToMap adds the stage's origin and scales by the map's size and zoom", () => {
   const map = {
     width: 1500,
@@ -198,6 +234,13 @@ const TABLES = {
     base: 0x09c19000,
     lists: 0x09ce4708,
     origins: 0x09cdef40,
+  },
+  us: {
+    sizes: 0x0893899c,
+    zooms: 0x08938b9c,
+    base: 0x09c19100,
+    lists: 0x09ce4808,
+    origins: 0x09cdf040,
   },
   jp: {
     sizes: 0x08935dc4,
@@ -254,7 +297,13 @@ test("readMapGeometry reads the JP disc's tables at their own addresses", () => 
   assert.equal(readMapGeometry(jp.eboot, jp.gameSub, "jp").get(2)!.origins[0]![1], 37000);
   // Read at EU addresses, the JP tables are out of place (or out of the file).
   assert.throws(() => readMapGeometry(jp.eboot, jp.gameSub, "eu"), /EU addresses/);
-  assert.throws(() => readMapGeometry(jp.eboot, jp.gameSub, "us"), /aren't known on the US disc/);
+  assert.throws(() => readMapGeometry(jp.eboot, jp.gameSub, "us"), /US addresses/);
+});
+
+test("readMapGeometry reads the US disc's tables at their own addresses", () => {
+  const us = mapTables({ region: "us" });
+  assert.equal(readMapGeometry(us.eboot, us.gameSub, "us").get(2)!.origins[0]![1], 37000);
+  assert.throws(() => readMapGeometry(us.eboot, us.gameSub, "eu"), /EU addresses/);
 });
 
 test("loadMapLayouts stops on a bad texture, or when there are none", async () => {

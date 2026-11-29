@@ -2447,7 +2447,8 @@
         "mini": 91,
         "silver": 113,
         "gold": 121
-      }
+      },
+      "roar": "small"
     },
     {
       "id": 40,
@@ -2575,7 +2576,8 @@
         "mini": 91,
         "silver": 113,
         "gold": 121
-      }
+      },
+      "roar": "small"
     },
     {
       "id": 20,
@@ -3051,7 +3053,8 @@
         "mini": 93,
         "silver": 118,
         "gold": 125
-      }
+      },
+      "wind": "strong"
     },
     {
       "id": 39,
@@ -3470,7 +3473,8 @@
         "mini": 93,
         "silver": 118,
         "gold": 125
-      }
+      },
+      "wind": "strong"
     },
     {
       "id": 82,

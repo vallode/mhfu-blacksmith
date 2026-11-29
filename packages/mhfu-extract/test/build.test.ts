@@ -324,6 +324,48 @@ test("mergeCategory keeps a file's keepFields as committed", async () => {
   }
 });
 
+test("mergeCategory drops a committed optional field the disc says the item has none of", async () => {
+  const { root, data, extracted } = await fixture();
+  try {
+    const disc = structuredClone(extractedHelmets);
+    (disc.armor[1] as Record<string, unknown>).skills = null;
+    await writeFile(path.join(extracted, "armor", "helmet.json"), JSON.stringify(disc));
+    const inputs = await loadInputs(extracted, data, ["armor"]);
+    const category = {
+      ...CATEGORIES.armor,
+      fields: CATEGORIES.armor.fields.map((f) =>
+        f.field === "skills" ? { ...f, optional: true as const } : f,
+      ),
+    };
+    const result = mergeCategory(
+      category,
+      inputs.extracted.get("armor")!,
+      inputs.committed.get("armor")!,
+      inputs.site,
+      inputs.spellings,
+      [],
+    );
+    const [chain, leather] = result.files.get("armor/helmet.json")!;
+    assert.equal("skills" in chain!, false);
+    // Leather Helm's committed null is a value like any other: removed too.
+    assert.equal("skills" in leather!, false);
+    assert.deepEqual(
+      result.changes.filter((c) => c.field === "skills").map((c) => [c.name, c.after]),
+      [
+        ["Chain Helm (site name)", null],
+        ["Leather Helm", null],
+      ],
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("roar, wind and tremor are optional: a re-extract can clear them", () => {
+  for (const field of ["roar", "wind", "tremor"])
+    assert.equal(CATEGORIES.monsters.fields.find((f) => f.field === field)?.optional, true);
+});
+
 test("every weapon file takes elements", () => {
   assert.ok(CATEGORIES.weapons.take.includes("elements"));
   assert.ok(CATEGORIES.weapons.files.every((f) => !f.keepFields?.includes("elements")));

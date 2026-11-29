@@ -17,6 +17,23 @@ export interface EquipSlot {
 }
 
 /**
+ * One of the equipment sets registered at the smithy's Equipment Box, as a
+ * save file holds it. The game numbers them 1-20; deleted registrations leave
+ * gaps, so the numbers aren't consecutive.
+ */
+export interface SaveEquipmentSet {
+  /** The in-game registration number, 1-20. */
+  number: number;
+  /** The registered weapon, or null if its slot is empty. */
+  weapon: EquipSlot | null;
+  /**
+   * The five armor pieces, in ARMOR_SLOTS order (helmet, plate, gauntlets,
+   * waist, leggings), or null where the set has none.
+   */
+  armor: (EquipSlot | null)[];
+}
+
+/**
  * One monster's records from the hunter's Guild Card tables, by the game's
  * monster ID (src/lib/monster-ids.ts). `largest`/`smallest` are the size
  * records, in percent of the monster's base size (src/lib/crowns.ts).
@@ -37,6 +54,20 @@ export interface Comrade {
   skills: number;
   /** Raised by this hunter: its owner is the hunter's Guild Card name. */
   own: boolean;
+}
+
+/** One of the hunter's Felyne Chefs, as its save record holds it (src/lib/kitchen.ts reads it). */
+export interface KitchenChef {
+  /** Its name, by number (data/kitchen.json's `chef_names`). */
+  name: number;
+  /** 1-9. */
+  level: number;
+  /** Its row of the kitchen's chef types: its affinity for each category. */
+  type: number;
+  /** Its three kitchen skills, 1-49, or 0 for an empty slot. */
+  skills: number[];
+  /** The skill-pick pattern it uses at levels 1-3, 4-6 and 7-9. */
+  patterns: number[];
 }
 
 /**
@@ -99,6 +130,8 @@ export interface SaveData extends AwardRecords {
   zenny?: number;
   /** Missing on saves stored before the equipment box was read. */
   equipment?: EquipSlot[];
+  /** Missing on saves stored before the registered equipment sets were read. */
+  equipmentSets?: SaveEquipmentSet[];
   /** Missing on saves stored before these were kept. */
   sex?: string;
   /** The look picked at character creation. Missing on saves stored before it was read. */
@@ -125,6 +158,8 @@ export interface SaveData extends AwardRecords {
    * they were read.
    */
   awards?: number[];
+  /** The hunter's Felyne Chefs, in the kitchen's order. Missing on saves stored before they were read. */
+  kitchenChefs?: KitchenChef[];
   savedAt: number;
 }
 
@@ -139,9 +174,11 @@ export function saveFromCharacter(
     itemChest: ItemSlot[];
     itemPouch: ItemSlot[];
     equipBox: EquipSlot[];
+    equipmentSets?: SaveEquipmentSet[];
     clearedQuests?: number[];
     monsters?: MonsterRecord[];
     awards?: number[];
+    kitchenChefs?: KitchenChef[];
   },
   region: string,
   slot?: number,
@@ -156,6 +193,7 @@ export function saveFromCharacter(
     items: [...character.itemChest, ...character.itemPouch],
     zenny: character.zenny,
     equipment: character.equipBox,
+    equipmentSets: character.equipmentSets,
     sex: character.sex,
     look: character.look,
     playTime: character.playTime,
@@ -163,6 +201,7 @@ export function saveFromCharacter(
     clearedQuests: character.clearedQuests,
     monsters: character.monsters,
     awards: character.awards,
+    kitchenChefs: character.kitchenChefs,
   };
 }
 

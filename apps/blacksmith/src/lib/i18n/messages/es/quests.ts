@@ -27,6 +27,10 @@ export const quests: Messages["quests"] = {
     starLevels: "Niveles de estrellas",
     starLevel: (stars: number, g: boolean) =>
       `${g ? "G " : ""}${stars} ${stars === 1 ? "estrella" : "estrellas"}`,
+    starLevelGroup: "Nivel de estrellas",
+    previousStarLevel: "Nivel de estrellas anterior",
+    nextStarLevel: "Siguiente nivel de estrellas",
+    chooseStarLevel: (level: string) => `Nivel de estrellas: ${level}. Elegir otro`,
     // Short, for the selector bar at the foot of the list at phone width.
     allQuests: "Todas",
     filter: "Filtro de misiones",
@@ -100,6 +104,9 @@ export const quests: Messages["quests"] = {
     layout: "Disposición",
     previousLayout: "Disposición anterior",
     nextLayout: "Disposición siguiente",
+    quest: "Misión",
+    previousQuest: "Misión anterior",
+    nextQuest: "Misión siguiente",
     position: (n: number, total: number) => `${n} de ${total}`,
     andMore: (first: string, more: number) => `${first} +${more}`,
     onlyIn: (map: string, quests: ReactNode): ReactNode =>
@@ -110,6 +117,7 @@ export const quests: Messages["quests"] = {
       gather: "Recolección",
       mine: "Minería",
       bug: "Insectos",
+      fish: "Pesca",
     },
     monsters: "Monstruos",
     area: (area: number) => (area === 0 ? "Campamento base" : `Zona ${area}`),

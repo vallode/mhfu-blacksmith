@@ -61,6 +61,10 @@
      where every pixel of width counts. */
   --spacing-gutter: 1.4rem;
 
+  /* The Guild Card's big crown sprite is 22px tall (CrownIcon): h-crown, and
+     min-h-crown for rows a crown sits in, so rows with and without one match. */
+  --spacing-crown: 22px;
+
   /* UI palette */
   --color-accent: #037703;
   --color-hr: #6e905f;
@@ -250,6 +254,9 @@
 @custom-variant mobile (@media screen and (max-width: 899px));
 @custom-variant compact (@media screen and (min-width: 900px) and (max-width: 1199px));
 @custom-variant wide (@media screen and (min-width: 1200px));
+/* Windows too short for the sidebar at full size (from 900px wide, where it shows):
+   tighter rows and no logo, so every entry fits without scrolling. */
+@custom-variant short (@media screen and (min-width: 900px) and (max-height: 839px));
 
 /* ─── Custom utilities ─────────────────────────────────────────────────────────
    Effects that are awkward as utility class strings. They work with variants
@@ -727,8 +734,7 @@ img {
 
   @media screen and (max-width: 899px) {
     flex-direction: column;
-    /* Fill the screen under the page bar even when the list is short, so an
-       item's sheet (SplitPage) has the screen's height to open into. */
+    /* Fill the screen under the page bar even when the list is short. */
     flex: 1 1 auto;
     min-height: 0;
   }

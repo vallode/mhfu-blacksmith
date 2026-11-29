@@ -13,9 +13,20 @@ export const equipment = {
     /** The weapon type tabs, and the page heading: "Great Sword weapons". */
     weaponTypes: "Weapon types",
     weaponsTitle: (type: string) => `${type} weapons`,
+    /** The weapon type bar over the tree card on phones (TypeBar). */
+    weaponType: "Weapon type",
+    previousWeaponType: "Previous weapon type",
+    nextWeaponType: "Next weapon type",
+    /** The bar's name button, which opens the grid of every type. */
+    chooseWeaponType: (type: string) => `Weapon type: ${type}. Choose another`,
     /** The armor slot tabs, and the page heading: "Head armor". */
     armorSlots: "Armor slots",
     armorTitle: (slot: string) => `${slot} armor`,
+    /** The armor slot bar over the tree card on phones (TypeBar). */
+    armorSlot: "Armor slot",
+    previousArmorSlot: "Previous armor slot",
+    nextArmorSlot: "Next armor slot",
+    chooseArmorSlot: (slot: string) => `Armor slot: ${slot}. Choose another`,
   },
   /** The tree sidebars. */
   tree: {
@@ -120,6 +131,8 @@ export const equipment = {
     recoil: "Recoil:",
     reload: "Reload:",
     affinity: "Affinity:",
+    /** Options' Effective raw: at the best sharpness, then with Sharpness +1. */
+    effectiveRaw: "Effective raw:",
     /** Gunlance shelling type beside the attack: "[Long Type]". */
     shellingType: (type: string) => `[${type} Type]`,
     shellingLevel: (level: number | string) => `Shelling Lv${level}`,
