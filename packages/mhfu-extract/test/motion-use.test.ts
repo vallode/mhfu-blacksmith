@@ -289,3 +289,133 @@ test("records map to slots; a table that can switch leaves the shared slots unde
     undecided: [20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30],
   });
 });
+
+// Following one species (`emId`): branches on its species byte (+0x1E8)
+// take one side, branches on anything else both.
+
+/** `if (v0 == 5) play(2) else play(1)`. */
+const onFive = () => [
+  addiu(R.v1, R.zero, 5),
+  beq(R.v0, R.v1, 5),
+  nop,
+  jal(PLAY_MOTION), // not 5
+  addiu(R.a1, R.zero, 1),
+  jrRa,
+  nop,
+  nop,
+  jal(PLAY_MOTION), // 5
+  addiu(R.a1, R.zero, 2),
+  jrRa,
+  nop,
+];
+
+test("a branch on the monster's species takes only its species' side", () => {
+  const method = CODE;
+  const memory = memoryWith({ [method]: [lbu(R.v0, 0x1e8, R.a0), ...onFive()] });
+  assert.deepEqual(playedRecords(memory, [method]).records, [1, 2]);
+  assert.deepEqual(playedRecords(memory, [method], { emId: 5 }).records, [2]);
+  assert.deepEqual(playedRecords(memory, [method], { emId: 6 }).records, [1]);
+});
+
+test("a branch on game state read from the image is followed both ways", () => {
+  const method = CODE;
+  const flag = CODE + 0x800; // holds 0 in the image; anything in game
+  const memory = memoryWith({
+    [method]: [lui(R.v0, flag >>> 16), lw(R.v0, flag & 0xffff, R.v0), ...onFive()],
+  });
+  assert.deepEqual(playedRecords(memory, [method], { emId: 5 }).records, [1, 2]);
+});
+
+test("a helper testing the species decides a branch on what it returns", () => {
+  const method = CODE;
+  const isFive = CODE + 0x100;
+  const memory = memoryWith({
+    [method]: [
+      addiu(R.sp, R.sp, -0x10),
+      sw(R.ra, 0xc, R.sp),
+      move(R.s0, R.a0),
+      jal(isFive),
+      nop,
+      move(R.a0, R.s0),
+      beq(R.v0, R.zero, 3),
+      nop,
+      jal(PLAY_MOTION), // isFive
+      addiu(R.a1, R.zero, 2),
+      jal(PLAY_MOTION), // both
+      addiu(R.a1, R.zero, 1),
+      lw(R.ra, 0xc, R.sp),
+      jrRa,
+      addiu(R.sp, R.sp, 0x10),
+    ],
+    // return species == 5
+    [isFive]: [
+      lbu(R.v1, 0x1e8, R.a0),
+      addiu(R.v0, R.zero, 5),
+      beq(R.v1, R.v0, 2),
+      addiu(R.v0, R.zero, 1), // delay slot: both paths
+      addiu(R.v0, R.zero, 0),
+      jrRa,
+      nop,
+    ],
+  });
+  assert.deepEqual(playedRecords(memory, [method], { emId: 5 }).records, [1, 2]);
+  assert.deepEqual(playedRecords(memory, [method], { emId: 6 }).records, [1]);
+});
+
+test("the species byte is read only from the monster, not another argument", () => {
+  const method = CODE;
+  const other = CODE + 0x100;
+  const own = CODE + 0x200;
+  const helper = (reg: number) => [lbu(R.v0, 0x1e8, reg), ...onFive()];
+  const memory = memoryWith({
+    // f(something else, this)
+    [method]: [
+      addiu(R.sp, R.sp, -0x10),
+      sw(R.ra, 0xc, R.sp),
+      move(R.a1, R.a0),
+      jal(other),
+      lw(R.a0, 0x10, R.a0),
+      lw(R.ra, 0xc, R.sp),
+      jrRa,
+      addiu(R.sp, R.sp, 0x10),
+    ],
+    [other]: helper(R.a0),
+    [own]: helper(R.a1),
+  });
+  // The plays are on a0, which isn't the monster here, but count as used.
+  assert.deepEqual(playedRecords(memory, [method], { emId: 5 }).records, [1, 2]);
+  const ownMemory = memoryWith({
+    [method]: [
+      addiu(R.sp, R.sp, -0x10),
+      sw(R.ra, 0xc, R.sp),
+      move(R.a1, R.a0),
+      jal(own),
+      lw(R.a0, 0x10, R.a0),
+      lw(R.ra, 0xc, R.sp),
+      jrRa,
+      addiu(R.sp, R.sp, 0x10),
+    ],
+    [own]: helper(R.a1),
+  });
+  assert.deepEqual(playedRecords(ownMemory, [method], { emId: 5 }).records, [2]);
+});
+
+test("an index from the monster's state is reported at the play, whatever else a caller loses", () => {
+  const method = CODE;
+  const helper = CODE + 0x100;
+  const memory = memoryWith({
+    [method]: [
+      addiu(R.sp, R.sp, -0x10),
+      sw(R.ra, 0xc, R.sp),
+      lw(R.a1, 0x20, R.a0), // the index: the monster's state
+      jal(helper),
+      addiu(R.a2, R.sp, 4), // a stack pointer in a2, which the walk loses
+      lw(R.ra, 0xc, R.sp),
+      jrRa,
+      addiu(R.sp, R.sp, 0x10),
+    ],
+    // PLAY_MOTION(monster, index, a2)
+    [helper]: [jal(PLAY_MOTION), nop, jrRa, nop],
+  });
+  assert.deepEqual(playedRecords(memory, [method]).unresolved, [helper]);
+});

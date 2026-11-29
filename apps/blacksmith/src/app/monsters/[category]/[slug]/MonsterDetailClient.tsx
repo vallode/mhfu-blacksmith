@@ -26,6 +26,7 @@ import {
   smallMonsterStages,
 } from "@/lib/quests";
 import { crownCutoff, crownFor, cardSize, type Crown } from "@/lib/crowns";
+import { monsterEffects } from "@/lib/monster-effects";
 import CrownIcon from "@/components/CrownIcon";
 import CrownCutoffs from "@/components/CrownCutoffs";
 import { usePreferences } from "@/context/PreferencesContext";
@@ -413,6 +414,21 @@ export default function MonsterDetailClient({ category, slug }: Props) {
                 <span className="text-white tabular-nums">{formatNumber(monster.base_hp)}</span>
               </p>
             )}
+            {monsterEffects(monster).map(({ effect, level, skill }) => (
+              <p key={effect} className="text-small whitespace-normal text-stat">
+                {t.monsters.detail.effects[effect]}{" "}
+                <span className="text-white">{t.monsters.detail.effects.levels[level]}</span>{" "}
+                <span
+                  aria-hidden
+                  title={t.monsters.detail.effects.stoppedByTitle(game.name("skill", skill))}
+                >
+                  {t.monsters.detail.effects.stoppedBy(game.name("skill", skill))}
+                </span>
+                <span className="sr-only">
+                  {t.monsters.detail.effects.stoppedByTitle(game.name("skill", skill))}
+                </span>
+              </p>
+            ))}
             {record && save && (
               // The loaded save's records, under the hunter's name so they
               // read as theirs and not the monster's.

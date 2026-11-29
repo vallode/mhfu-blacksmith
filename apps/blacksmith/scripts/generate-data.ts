@@ -85,6 +85,7 @@ import { buildLocaleBundles } from "./lib/locales";
 import type { AwardText } from "../src/lib/i18n/game-text";
 import { encodeCombinations, type CombinationsFile } from "../src/lib/combinations";
 import { encodeItemUses } from "../src/lib/item-uses";
+import { encodeEffects } from "../src/lib/monster-effects";
 import { encodeTolerances } from "../src/lib/monster-status";
 import { itemUsesFromData } from "./lib/item-uses-data";
 import { encodeVeggieTrades, type VeggieTradesFile } from "../src/lib/veggie-trades";
@@ -379,6 +380,8 @@ function encodeMonster(
   const flinch = out.hz && hitzoneFlinch(m);
   if (flinch) out.hf = flinch.map((v) => (v === null ? null : intern(stringIndex, v)));
   if (m.tolerances) out.tl = encodeTolerances(m.tolerances);
+  const effects = encodeEffects(m);
+  if (effects) out.ef = effects;
   if (canCapture(m)) out.ca = 1;
   if (m.drops && Object.keys(m.drops).length > 0) {
     out.dr = Object.entries(m.drops).map(([rankName, sources]) => [
