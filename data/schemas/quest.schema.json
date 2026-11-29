@@ -95,7 +95,7 @@
           "type": "object",
           "required": ["hp", "attack", "defense", "status"],
           "additionalProperties": false,
-          "$comment": "The quest's stat multipliers for this monster, picked by the monster's multiplier set, the quest's stat table and 'power'; see mhfu-extract's src/monsters/multipliers.ts. HP is the monster's base_hp times 'hp', rounded down. 'defense' scales damage taken (lower: tougher). 'status' scales the parts' flinch thresholds. Furious Rajang's attack and defense are scaled again at run time.",
+          "$comment": "The quest's stat multipliers for this monster, picked by the monster's multiplier set, the quest's stat table and 'power'; see mhfu-extract's src/monsters/multipliers.ts. HP is the monster's base_hp times 'hp', rounded down. 'defense' scales damage taken (lower: tougher). 'status' scales the parts' flinch thresholds, but only in quests with scales_flinch. Furious Rajang's attack and defense are scaled again at run time.",
           "properties": {
             "hp":      { "type": "number", "exclusiveMinimum": 0 },
             "attack":  { "type": "number", "exclusiveMinimum": 0 },
@@ -243,6 +243,10 @@
         "urgent": {
           "type": "boolean",
           "$comment": "An Urgent Quest, which unlocks the next star level. Not decoded from the disc: hand-entered in mhfu-extract's src/tables/urgent-quests.ts."
+        },
+        "scales_flinch": {
+          "type": "boolean",
+          "$comment": "The game scales the large monsters' flinch thresholds by their multipliers.status in this quest: a flag in the header's quest type, set on the Guild's G-rank quests and some others. Without it only a few species' own parts are scaled. See mhfu-extract's src/emit/quests.ts FLINCH_SCALING_FLAG."
         }
       }
     }

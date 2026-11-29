@@ -121,6 +121,8 @@ export const monsters = {
     },
     /** The flinch threshold column ("Fln", like the game's short headers). */
     flinch: "Fln",
+    /** Under the table when every part shares one flinch counter. */
+    flinchShared: "Fln is one counter for the whole body: damage to any part counts toward it.",
     /** Hitzone part names, by the data's part id. Unlisted ids show as they are. */
     parts: {
       all: "All",

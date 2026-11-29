@@ -103,7 +103,7 @@ import { buildAreaMaps } from "../src/lib/area-maps";
 import type { MotionValuesFile } from "../src/lib/motion-values";
 import type { ShotsFile } from "../src/lib/shots";
 import { packHitzoneMonster, partHitzones, type HitzoneMonster } from "../src/lib/hitzone-pick";
-import { flinchThreshold } from "../src/lib/monster-breaks";
+import { flinchThreshold, wholeBodyFlinch } from "../src/lib/monster-breaks";
 import { canCapture } from "../src/lib/monster-drops";
 import type { HitboxCapsule } from "../src/lib/models";
 import { readData } from "game-data";
@@ -381,6 +381,7 @@ function encodeMonster(
   if (Array.isArray(m.breaks) && m.breaks.length > 0) out.bk = m.breaks;
   const flinch = out.hz && hitzoneFlinch(m);
   if (flinch) out.hf = flinch.map((v) => (v === null ? null : intern(stringIndex, v)));
+  if (flinch && m.flinch_thresholds && wholeBodyFlinch(m.flinch_thresholds)) out.hs = 1;
   if (m.tolerances) out.tl = encodeTolerances(m.tolerances);
   if (canCapture(m)) out.ca = 1;
   if (m.drops && Object.keys(m.drops).length > 0) {

@@ -224,6 +224,17 @@ describe("encodeQuestBundle / decodeQuests", () => {
     );
   });
 
+  test("gives stagger only to quests that scale flinches", () => {
+    const multipliers = { hp: 1.75, attack: 3.5, defense: 0.7, status: 2.3 };
+    const { bundle } = encode([
+      quest({ scales_flinch: true, large_monsters: [{ monster: "Rathian", multipliers }] }),
+      quest({ id: 2, large_monsters: [{ monster: "Rathian", multipliers }] }),
+    ]);
+    const [scaled, unscaled] = decodeQuests(bundle);
+    assert.equal(scaled!.monsterStats[0]!.stagger, 2.3);
+    assert.equal(unscaled!.monsterStats[0]!.stagger, 1);
+  });
+
   test("gives each distinct large monster spawn its HP and multipliers", () => {
     const row = { hp: 0.6, attack: 1.15, defense: 1, status: 1 };
     const { bundle } = encode([
@@ -243,8 +254,9 @@ describe("encodeQuestBundle / decodeQuests", () => {
       a!.monsterStats.map((s) => [s.monster.name, s.hp, s.attack, s.defense, s.stagger]),
       [
         ["Giadrome", 720, 1.15, 1, 1],
-        // No base HP: no HP, but the multipliers still show.
-        ["Rathian", null, 3.5, 0.7, 2.3],
+        // No base HP: no HP, but the multipliers still show. The quest
+        // doesn't scale flinches, so stagger is 1 whatever its row says.
+        ["Rathian", null, 3.5, 0.7, 1],
       ],
     );
     assert.deepEqual(b!.monsterStats, []);
