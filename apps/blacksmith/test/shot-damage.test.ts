@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { packHitzoneMonster, partHitzones, unpackHitzoneMonster } from "../src/lib/hitzone-pick";
 import {
   explosionHitDamage,
+  fixedExplosionPower,
   loadsShot,
   shotDamage,
   shotHitDamage,
@@ -79,6 +80,7 @@ test("Gunnery raises Crag S's explosion, power and fire, but not Clust S's bombl
   // King: 40, fire trunc(60 × 0.10) = 6.
   assert.equal(explosionHitDamage(230, CRAG_1.explosion!, ZONE, 2), 46);
   assert.equal(explosionHitDamage(230, CLUST_1.explosion!, ZONE, 2), 73);
+  assert.equal(fixedExplosionPower(CRAG_1.explosion!, 2), 40);
   const base = shotDamage(230, CRAG_1, ZONE, 1.15);
   assert.equal(shotDamage(230, CRAG_1, ZONE, 1.15, 1, 2) - base, 46 - 23);
 });

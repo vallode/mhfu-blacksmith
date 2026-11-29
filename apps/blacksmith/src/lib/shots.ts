@@ -102,6 +102,11 @@ const gunneryScaled = (value: number, by: number) =>
  * Master's × 1.5 or King's × 2) raises a fixed explosion's (Crag S's) power
  * and element; the bomblets are bullets, which it doesn't touch.
  */
+/** A fixed explosion's (Crag S's) power, raised by Gunnery's `gunnery`. */
+export function fixedExplosionPower(e: ShotExplosion, gunnery = 1) {
+  return gunneryScaled(e.power, gunnery);
+}
+
 export function explosionHitDamage(
   trueAttack: number,
   e: ShotExplosion,
@@ -109,7 +114,7 @@ export function explosionHitDamage(
   gunnery = 1,
 ) {
   const by = e.attack_scaled ? 1 : gunnery;
-  const power = e.attack_scaled ? shotPower(trueAttack, e.power) : gunneryScaled(e.power, by);
+  const power = e.attack_scaled ? shotPower(trueAttack, e.power) : fixedExplosionPower(e, by);
   return (
     power +
     (e.element ? elementDamage(gunneryScaled(e.element.value, by), zone[e.element.type]) : 0)

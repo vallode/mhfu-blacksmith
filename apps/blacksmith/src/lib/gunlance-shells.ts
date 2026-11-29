@@ -38,6 +38,16 @@ export function weaponShells(file: GunlanceShellsFile, shelling: ShellingInfo) {
 }
 
 const f = Math.fround;
+const times = (n: number, by: number) => (by === 1 ? n : Math.trunc(f(n * f(by))));
+
+/**
+ * A shell's power per hit as the game deals it: × `gunnery` (Gunnery
+ * Master's or King's), then × the low-sharpness multiplier where `low`,
+ * each truncated.
+ */
+export function shellPower(shell: ShellValue, { low = 1, gunnery = 1 } = {}): number {
+  return times(times(shell.power, gunnery), low);
+}
 
 /**
  * A shell's damage on a part: per hit, its power (× `gunnery`, Gunnery
@@ -55,10 +65,8 @@ export function shellDamage(
     defense = 1,
   }: { fireHitzone: number; low?: number; gunnery?: number; defense?: number },
 ): { raw: number; element: number } {
-  const times = (n: number, by: number) => (by === 1 ? n : Math.trunc(f(n * f(by))));
-  const scale = (n: number) => times(n, low);
-  const power = scale(times(shell.power, gunnery));
-  const fire = elementHitDamage(scale(shell.fire), fireHitzone, 1);
+  const power = shellPower(shell, { low, gunnery });
+  const fire = elementHitDamage(times(shell.fire, low), fireHitzone, 1);
   const total = defended(power + fire, defense);
   const rawPart = Math.min(defended(power, defense), total);
   const hits = shell.hits ?? 1;

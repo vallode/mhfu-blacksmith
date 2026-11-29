@@ -8,7 +8,7 @@ import type { HitzoneState } from "./hitzone-state";
 import type { WeaponSettings } from "./weapon-settings";
 import { useLocale, useT } from "@/context/LanguageContext";
 import { useGunlanceShells, useMotionValues } from "@/lib/client-data";
-import { shellDamage, weaponShells, type ShellValue } from "@/lib/gunlance-shells";
+import { shellDamage, shellPower, weaponShells, type ShellValue } from "@/lib/gunlance-shells";
 import type { WeaponType } from "@/lib/constants";
 import {
   effectiveRaw,
@@ -400,15 +400,11 @@ export default function MotionDamage({
               );
             })}
           {shellRows.map(({ key, name, shell, low }) => {
-            const d = shellDamage(shell, {
-              fireHitzone: struck.fire,
-              low,
-              gunnery: GUNNERY[buffs.gunnery].shell,
-              defense,
-            });
+            const gunnery = GUNNERY[buffs.gunnery].shell;
+            const d = shellDamage(shell, { fireHitzone: struck.fire, low, gunnery, defense });
             const input = moveInput(type, key);
-            // Its power, its hits summed as the moves' motion values are.
-            const power = formatNumber(shell.power * (shell.hits ?? 1));
+            // The power it deals, with Gunnery and the low-sharpness cut, its hits summed as the moves' motion values are.
+            const power = formatNumber(shellPower(shell, { low, gunnery }) * (shell.hits ?? 1));
             return (
               <tr key={key}>
                 <td className={motionInput}>{input && <ButtonInput input={input} />}</td>

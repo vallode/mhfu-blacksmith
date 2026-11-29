@@ -6,7 +6,13 @@ import type { HitzoneState } from "./hitzone-state";
 import { useLocale, useT } from "@/context/LanguageContext";
 import { useShots } from "@/lib/client-data";
 import { buffedAttack, GUNNERY, type Buffs } from "@/lib/damage-buffs";
-import { loadsShot, shotDamage, SHOT_ELEMENTS, type ShotHitzones } from "@/lib/shots";
+import {
+  fixedExplosionPower,
+  loadsShot,
+  shotDamage,
+  SHOT_ELEMENTS,
+  type ShotHitzones,
+} from "@/lib/shots";
 import type { Weapon } from "@/lib/types";
 import { motionName, motionValueTable } from "@/styles/tables";
 
@@ -91,7 +97,10 @@ export default function ShotDamage({
                       )
                     : ts.fixedExplosion(
                         mvText(s.motion_value, s.hits),
-                        mvText(s.explosion.power, s.explosion.hits),
+                        mvText(
+                          fixedExplosionPower(s.explosion, GUNNERY[buffs.gunnery].explosion),
+                          s.explosion.hits,
+                        ),
                       )}
               </span>
             </td>

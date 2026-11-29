@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { shellDamage, weaponShells, type GunlanceShellsFile } from "../src/lib/gunlance-shells";
+import {
+  shellDamage,
+  shellPower,
+  weaponShells,
+  type GunlanceShellsFile,
+} from "../src/lib/gunlance-shells";
 
 const FILE: GunlanceShellsFile = {
   low_sharpness_multiplier: 0.75,
@@ -55,4 +60,11 @@ test("Gunnery raises a shell's power, before the low-sharpness cut, and not its 
     raw: 144,
     element: 0,
   });
+});
+
+test("a shell's power per hit, as the MV column shows it, takes Gunnery then the low-sharpness cut", () => {
+  const normal1 = { power: 12, fire: 4 };
+  assert.equal(shellPower(normal1), 12);
+  assert.equal(shellPower(normal1, { gunnery: 1.1 }), 13);
+  assert.equal(shellPower(normal1, { gunnery: 1.1, low: 0.75 }), 9);
 });
