@@ -82,10 +82,6 @@ export const motionValues = {
     title: "Damage Calculator",
     weapon: "Weapon",
     pickWeapon: "Pick a weapon",
-    /** The weapon picker's search field. */
-    searchWeapons: "Search weapons",
-    searchPlaceholder: "Name",
-    noWeapons: "No weapon matches.",
     /** Before a weapon is picked. */
     empty: "Pick a weapon to see what each of its moves deals.",
     loadError: "Couldn't load the weapons.",

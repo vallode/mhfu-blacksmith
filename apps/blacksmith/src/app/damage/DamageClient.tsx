@@ -14,6 +14,7 @@ import Card from "@/components/Card";
 import CardBox from "@/components/CardBox";
 import Icon from "@/components/Icon";
 import Loading from "@/components/Loading";
+import WeaponPicker from "@/components/WeaponPicker";
 import MotionDamage, {
   AttackSummary,
   MotionSettings,
@@ -33,7 +34,9 @@ import { weakestPart } from "@/components/motion-values/HitzonePicker";
 import { getQuests, useHitzoneMonsters, useWeaponOrNull } from "@/lib/client-data";
 import type { Quest } from "@/lib/quests";
 import { cn } from "@/lib/cn";
+import { WEAPON_TYPES, type WeaponType } from "@/lib/constants";
 import { NO_BUFFS, type Buffs } from "@/lib/damage-buffs";
+import { strongestWeapons } from "@/lib/weapon-suggest";
 import {
   parseWeaponKey,
   readDamageState,
@@ -47,7 +50,6 @@ import { PanelTitle } from "../set-builder/ArmorSetView";
 import Sheet from "../set-builder/Sheet";
 import { BuffOptions, buffNames } from "./BuffOptions";
 import QuestPicker, { questMonsters } from "./QuestPicker";
-import WeaponPicker from "./WeaponPicker";
 
 type SheetName = "weapon" | "buffs" | "quest" | "target" | null;
 
@@ -79,6 +81,9 @@ export default function DamageClient() {
   const game = useGameText();
   const { formatNumber } = useLocale();
   const [weaponRef, setWeaponRef] = useState<WeaponRef | null>(null);
+  // The class the weapon picker shows: the weapon's, until another is chosen.
+  const [pickerType, setPickerType] = useState<WeaponType | null>(null);
+  const shownType = pickerType ?? weaponRef?.type ?? "great-sword";
   const [buffs, setBuffs] = useState<Buffs>(NO_BUFFS);
   const [questId, setQuestId] = useState<number | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -310,9 +315,15 @@ export default function DamageClient() {
 
       <Sheet open={sheet === "weapon"} onClose={closeSheet} title={text.weapon} tall>
         <WeaponPicker
-          current={weaponRef}
+          types={WEAPON_TYPES}
+          type={shownType}
+          onType={setPickerType}
+          list={(weapons, matches) =>
+            strongestWeapons(weapons, matches).map((weapon) => ({ weapon }))
+          }
+          current={weaponRef?.type === shownType ? weaponRef.slug : null}
           onPick={(w) => {
-            setWeaponRef(w);
+            setWeaponRef({ type: shownType, slug: w.slug });
             setSheet(null);
           }}
         />

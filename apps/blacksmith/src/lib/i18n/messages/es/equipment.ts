@@ -3,6 +3,16 @@ import { tierStars } from "../../../min-rank";
 import { common } from "./common";
 
 export const equipment: Messages["equipment"] = {
+  weaponPicker: {
+    search: "Buscar entre todas las armas de este tipo",
+    searchPlaceholder: "Buscar armas",
+    loading: "Cargando armas…",
+    attack: (attack: string) => `ATQ ${attack}`,
+    matches: (n: number) => (n === 1 ? "1 arma coincide." : `${n} armas coinciden.`),
+    noMatch: "Ninguna arma de este tipo coincide.",
+    fewerSlots: (n: number) => (n === 1 ? "Solo 1 ranura" : `Solo ${n} ranuras`),
+    needs: (tier: string) => `Requiere ${tier}`,
+  },
   nav: {
     search: "Buscar",
     weaponTypes: "Tipos de arma",

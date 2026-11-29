@@ -259,15 +259,7 @@ export const setBuilder: Messages["setBuilder"] = {
   weapons: {
     note: (slots: number, rank: string, progress: string | null) =>
       `Los más fuertes primero${slots > 0 ? `, con ${slots === 1 ? "una ranura" : `${slots} ranuras`} o más para los adornos` : ""}, hasta ${rank}${progress ? ` y tu progreso de misiones (${progress})` : ""}.`,
-    loading: "Cargando armas…",
     none: "Ninguna encaja. Prueba con otro tipo de arma o con menos ranuras.",
-    attack: (attack: string) => `ATQ ${attack}`,
-    search: "Buscar entre todas las armas de este tipo",
-    searchPlaceholder: "Buscar armas",
-    matches: (n: number) => (n === 1 ? "1 arma coincide." : `${n} armas coinciden.`),
-    noMatch: "Ninguna arma de este tipo coincide.",
-    fewerSlots: (n: number) => (n === 1 ? "Solo 1 ranura" : `Solo ${n} ranuras`),
-    needs: (tier: string) => `Requiere ${tier}`,
   },
 
   status: {

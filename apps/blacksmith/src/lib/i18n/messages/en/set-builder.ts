@@ -295,23 +295,12 @@ export const setBuilder = {
     otherPieceNote: "Pick one to use it in every set: the search runs again with it.",
   },
 
-  /** Weapons for a result's slots (WeaponSuggestions). */
+  /** Weapons for a result's slots (WeaponSuggestions; the picker's own text is equipment.weaponPicker). */
   weapons: {
     /** `rank` and `progress` are translated ("High Rank", "G Rank ★2"). */
     note: (slots: number, rank: string, progress: string | null) =>
       `Strongest first${slots > 0 ? `, with ${slots === 1 ? "a slot" : `${slots} slots`} or more for the jewels` : ""}, up to ${rank}${progress ? ` and your quest progress (${progress})` : ""}.`,
-    loading: "Loading weapons…",
     none: "None of these fit. Try another class, or fewer weapon slots.",
-    /** `attack` is formatted, or "-". */
-    attack: (attack: string) => `ATK ${attack}`,
-    search: "Search every weapon of this class",
-    searchPlaceholder: "Search weapons",
-    matches: (n: number) => (n === 1 ? "1 weapon matches." : `${n} weapons match.`),
-    noMatch: "No weapon of this class matches.",
-    /** Why a weapon found by name isn't suggested. */
-    fewerSlots: (n: number) => (n === 1 ? "Only 1 slot" : `Only ${n} slots`),
-    /** `tier` is translated ("G Rank ★2"). */
-    needs: (tier: string) => `Needs ${tier}`,
   },
 
   /** The Status panel. */
