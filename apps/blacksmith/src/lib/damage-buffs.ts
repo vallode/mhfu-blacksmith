@@ -18,7 +18,8 @@
  *   truncated; the swing builder (game_task 0x09B6834C) then gives Dual
  *   Blades × 0.7, and their rows 101 to 108 × 0.7 again.
  */
-import type { HitElement } from "./motion-values";
+import { effectiveRaw, SHARPNESS_MULTIPLIERS, type HitElement } from "./motion-values";
+import type { Weapon } from "./types";
 
 /** Single-precision, as the game's floats. */
 const f = Math.fround;
@@ -205,4 +206,28 @@ export function hitElement(
   const a = attributes.length > 1 ? attributes[(hit.blade ?? 1) - 1] : attributes[0];
   if (!a?.type) return null;
   return { type: a.type, value: hitElementValue(a.shown, b, { dualBlades, row: hit.row }) };
+}
+
+/** The last sharpness colour a bar reaches, or -1 for an empty or missing one. */
+const barTop = (bar: Weapon["sharpness"]) => (bar ?? []).findLastIndex((n) => Number(n) > 0);
+
+/**
+ * A weapon's effective raw with no skills or items: at the last colour of
+ * its sharpness bar, and of Sharpness +1's (`plus`, null when the skill
+ * doesn't reach a new colour). Null for a weapon without a bar (gunners).
+ */
+export function weaponEffectiveRaw(w: Weapon): { normal: number; plus: number | null } | null {
+  const top = barTop(w.sharpness);
+  if (top < 0 || w.raw_attack === undefined) return null;
+  const affinity = Number.parseInt(w.affinity ?? "0", 10) || 0;
+  const at = (level: number) =>
+    Math.round(
+      effectiveRaw(
+        w.raw_attack!,
+        SHARPNESS_MULTIPLIERS[level]!,
+        rolledAffinity(affinity, NO_BUFFS, level),
+      ),
+    );
+  const plusTop = barTop(w.sharpness_plus);
+  return { normal: at(top), plus: plusTop > top ? at(plusTop) : null };
 }

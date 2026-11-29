@@ -64,6 +64,21 @@ export function hitValues(move: MotionMove, demon = false): number[] {
 export const moveTotal = (move: MotionMove, demon = false) =>
   hitValues(move, demon).reduce((a, b) => a + b, 0);
 
+/**
+ * A move's hits as the damage table lists them in brackets: each hit's
+ * value in order, a run of the same value as one entry with its count
+ * (Lunging Slash's six 7s: `{ value: 7, count: 6 }`).
+ */
+export function hitRuns(move: MotionMove, demon = false): { value: number; count: number }[] {
+  const runs: { value: number; count: number }[] = [];
+  for (const value of hitValues(move, demon)) {
+    const last = runs.at(-1);
+    if (last?.value === value) last.count++;
+    else runs.push({ value, count: 1 });
+  }
+  return runs;
+}
+
 /** Whether any move has Demon Mode values (Dual Blades). */
 export const hasDemonMode = (moves: MotionMove[]) =>
   moves.some((m) => m.hits.some((h) => h.demon_mode !== undefined));

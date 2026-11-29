@@ -2,6 +2,8 @@
 export const motionValues = {
   /** The motion value column: a move's hits summed. */
   mv: "MV",
+  /** The column after it, for screen readers: a combo's hits, "[15+10+6]". */
+  hits: "Hits",
   move: "Move",
   /** Dual Blades: the values in Demon Mode. */
   demonMode: "Demon Mode",
