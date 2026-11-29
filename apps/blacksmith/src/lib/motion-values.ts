@@ -1,4 +1,5 @@
 import type { WeaponType } from "./constants";
+import type { GunlanceShellsFile } from "./gunlance-shells";
 import type { ShotsFile } from "./shots";
 
 /** One hit of a move: its motion value, and Dual Blades' value in Demon Mode. */
@@ -35,11 +36,13 @@ export interface MotionMove {
 }
 
 /**
- * data/mhfu/motion-values.json; public/data/motion-values.json is its `weapons`
- * and public/data/shots.json its bowgun shots.
+ * data/mhfu/motion-values.json; public/data/motion-values.json is its `weapons`,
+ * public/data/shots.json its bowgun shots and public/data/gunlance-shells.json
+ * its Gunlance shells.
  */
 export interface MotionValuesFile extends ShotsFile {
   demon_mode_multiplier: number;
+  gunlance_shells: GunlanceShellsFile;
   /** The Bowguns have none: their calculator shows their shots (`./shots`). */
   weapons: Partial<Record<WeaponType, MotionMove[]>>;
 }
@@ -63,6 +66,21 @@ export function hitValues(move: MotionMove, demon = false): number[] {
 /** The sum of a move's hits. */
 export const moveTotal = (move: MotionMove, demon = false) =>
   hitValues(move, demon).reduce((a, b) => a + b, 0);
+
+/**
+ * A move's hits as the damage table lists them in brackets: each hit's
+ * value in order, a run of the same value as one entry with its count
+ * (Lunging Slash's six 7s: `{ value: 7, count: 6 }`).
+ */
+export function hitRuns(move: MotionMove, demon = false): { value: number; count: number }[] {
+  const runs: { value: number; count: number }[] = [];
+  for (const value of hitValues(move, demon)) {
+    const last = runs.at(-1);
+    if (last?.value === value) last.count++;
+    else runs.push({ value, count: 1 });
+  }
+  return runs;
+}
 
 /** Whether any move has Demon Mode values (Dual Blades). */
 export const hasDemonMode = (moves: MotionMove[]) =>
@@ -145,6 +163,16 @@ export function affinityMotion(mv: number, kind: HitKind): number {
   if (kind === "normal") return mv;
   return Math.min(255, Math.trunc(f(mv * f(kind === "critical" ? 1.25 : 0.75))));
 }
+
+/**
+ * Effective raw: the true attack a hit would carry on average, for comparing
+ * weapons and buffs, not a figure the game works out. True attack × the
+ * raw sharpness multiplier × (1 + 0.25 × affinity), affinity capped at
+ * ±100%: a critical adds a quarter, a negative one takes a quarter. Pass 0
+ * affinity where it doesn't roll (red sharpness).
+ */
+export const effectiveRaw = (attack: number, sharpness: number, affinity: number) =>
+  attack * sharpness * (1 + (0.25 * Math.max(-100, Math.min(100, affinity))) / 100);
 
 /** A weapon's element as a hit carries it: the type and a tenth of the shown value, after skills. */
 export interface HitElement {

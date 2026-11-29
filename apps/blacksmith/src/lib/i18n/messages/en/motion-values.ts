@@ -2,9 +2,11 @@
 export const motionValues = {
   /** The motion value column: a move's hits summed. */
   mv: "MV",
+  /** The column after it, for screen readers: a combo's hits, "[15+10+6]". */
+  hits: "Hits",
   move: "Move",
-  /** Dual Blades: the values in Demon Mode. */
-  demonMode: "Demon Mode",
+  /** Dual Blades: the values in Demonization (the manual's name for Demon Mode). */
+  demonMode: "Demonization",
   /** Dual Blades: show the values in or out of Demon Mode. */
   mode: "Mode",
   normal: "Normal",
@@ -15,6 +17,11 @@ export const motionValues = {
   chargeAt: (move: string, speed: string) => `${move} (${speed})`,
   runUp: "run-up",
   fullSpeed: "full speed",
+  /** Gunlance: Fire's row, with the weapon's shelling type and level: "Fire (Normal Lv3)". */
+  shellAt: (move: string, type: string, level: string) => `${move} (${type} Lv${level})`,
+  /** The hint on a shell's motion value column, which holds its power (hits summed). */
+  fixedPowerHint:
+    "Fixed damage (hits summed) plus fire, in the element column: attack, the raw hitzone, sharpness and affinity don't change it. In red or orange sharpness, Fire deals a quarter less.",
   /** Selector arrows. */
   previous: "Previous",
   next: "Next",
@@ -88,8 +95,11 @@ export const motionValues = {
     /** The summary line's attack and affinity with buffs. */
     attack: "Attack",
     affinity: "Affinity",
-    /** Under the buffs: the weapon's true attack, then with them. */
+    /** At the foot of the calculator card: the weapon's true attack, then with buffs. */
     trueAttack: "True attack",
+    /** Beside it, for blademasters: true attack × sharpness × affinity, in the sharpness picked. */
+    effectiveRaw: "Effective raw",
+    effectiveRawHint: "True attack × the sharpness multiplier × (1 + 0.25 × affinity)",
     /** The target row and its sheet: a monster's part, or a hitzone set by hand. */
     target: "Target",
     targetLabel: "Change the target",
@@ -142,6 +152,10 @@ export const motionValues = {
     lowHealthNote:
       "Adrenaline+2 and Worry work at 40% health or less, Felyne Heroics at 10 health or less.",
     elementAttack: "Element Attack Up",
+    gunnery: "Gunnery",
+    gunneries: { none: "None", master: "Gunnery Master", king: "Gunnery King" },
+    gunneryNote:
+      "Gunlance shells: power ×1.1 or ×1.2. Crag S's explosion: power and fire ×1.5 or ×2.",
     sharpnessPlus: "Sharpness +1",
     /** The item rows; the items' own names come from the game text. */
     demondrug: "Demondrug",
@@ -189,87 +203,93 @@ export const motionValues = {
   },
   /**
    * Move names, by weapon type and the move's key in data/mhfu/motion-values.json.
-   * The disc names none of them; these follow the community's names.
+   * The disc names none of them; these follow the EU English manual's names
+   * ("Using Weapons"), and the community's for the few it leaves out (draw
+   * attacks, the Dual Blades' Demon Dance).
    */
   moves: {
     "great-sword": {
-      "vertical-slash": "Vertical Slash",
-      "side-slash": "Side Slash",
-      upswing: "Upswing",
-      "charge-1": "Charge Lv1",
-      "charge-2": "Charge Lv2",
-      "charge-3": "Charge Lv3",
+      "vertical-slash": "Vertical Slice",
+      "side-slash": "Side-slice",
+      upswing: "Slice Up",
+      "charge-1": "Charge Slice Lv1",
+      "charge-2": "Charge Slice Lv2",
+      "charge-3": "Charge Slice Lv3",
       kick: "Kick",
     },
     "long-sword": {
-      "step-slash": "Step Slash",
-      "vertical-slash": "Vertical Slash",
+      "step-slash": "Forward Slice",
+      "vertical-slash": "Vertical Slice",
       thrust: "Thrust",
-      "rising-slash": "Rising Slash",
-      "fade-slash": "Fade Slash",
-      "spirit-slash-1": "Spirit Slash 1",
-      "spirit-slash-2": "Spirit Slash 2",
-      "spirit-slash-3": "Spirit Slash 3",
-      "spirit-slash-empty": "Spirit Slash (empty gauge)",
+      "rising-slash": "Slice Up",
+      "fade-slash": "Sweeping Slice",
+      "spirit-slash-1": "Spirit Blade 1",
+      "spirit-slash-2": "Spirit Blade 2",
+      "spirit-slash-3": "Spirit Blade 3",
+      "spirit-slash-empty": "Spirit Blade (empty gauge)",
     },
     "sword-and-shield": {
-      "jumping-slash": "Jumping Slash",
-      slash: "Slash",
-      "horizontal-slash": "Horizontal Slash",
-      "shield-bash-combo": "Shield Bash, Slash",
-      roundslash: "Roundslash",
-      "rising-slash": "Rising Slash",
-      "guard-slash": "Guard Slash",
-      "guard-rising-slash": "Guard Rising Slash",
+      "jumping-slash": "Jumping Attack",
+      slash: "Slice Down",
+      "horizontal-slash": "Side-slice",
+      "shield-bash-combo": "Sword and Shield Combo",
+      roundslash: "Spin-slice",
+      "rising-slash": "Slice Up",
+      "guard-slash": "Guard Attack",
+      "guard-rising-slash": "Slice Up (guarding)",
     },
     "dual-blades": {
-      "combo-1": "Combo 1",
-      "combo-2": "Combo 2",
-      "combo-3": "Combo 3",
-      roundslash: "Roundslash",
-      "lunging-slash": "Lunging Slash",
-      "rising-slash": "Rising Slash",
-      "demon-roundslash": "Demon Roundslash",
+      "combo-1": "Slice Down 1",
+      "combo-2": "Slice Down 2",
+      "combo-3": "Slice Down 3",
+      roundslash: "Right Spin-slice",
+      "lunging-slash": "Thrust Attack",
+      "rising-slash": "Slice Up",
+      "demon-roundslash": "Right Spin-slice (Demonization)",
       "demon-dance": "Demon Dance",
     },
     hammer: {
       "draw-attack": "Draw Attack",
-      "overhead-smash-1": "Overhead Smash 1",
-      "overhead-smash-2": "Overhead Smash 2",
-      upswing: "Upswing",
-      "side-smash": "Side Smash",
-      "charge-1": "Charge Lv1",
-      "charge-2": "Charge Lv2",
-      superpound: "Superpound",
-      "spinning-bludgeon": "Spinning Bludgeon",
+      "overhead-smash-1": "Smash Down 1",
+      "overhead-smash-2": "Smash Down 2",
+      upswing: "Smash Down 3",
+      "side-smash": "Side-smash",
+      "charge-1": "Charge Attack Lv1",
+      "charge-2": "Charge Attack Lv2",
+      superpound: "Super Pound",
+      "spinning-bludgeon": "Whirlwind Attack",
+      "two-level-attack": "Two-Level Attack",
+      "spin-punch": "Spin Punch",
     },
     "hunting-horn": {
-      swing: "Swing",
-      jab: "Jab",
+      swing: "Right Swing",
+      jab: "Poke",
       "overhead-smash": "Overhead Smash",
-      "recital-start": "Recital",
+      "recital-start": "Begin Recital",
       "recital-note-1": "Recital Note 1",
       "recital-note-2": "Recital Note 2",
       "recital-note-3": "Recital Note 3",
-      "recital-end": "Recital Finish",
+      "recital-end": "End Recital",
     },
     lance: {
       "draw-attack": "Draw Attack",
-      "forward-thrust": "Forward Thrust",
-      "forward-thrust-3": "Forward Thrust 3",
-      "upward-thrust": "Upward Thrust",
-      "upward-thrust-3": "Upward Thrust 3",
-      "guard-thrust": "Guard Thrust",
+      "forward-thrust": "Medium Thrust",
+      "forward-thrust-3": "Medium Thrust 3",
+      "upward-thrust": "Upper Thrust",
+      "upward-thrust-3": "Upper Thrust 3",
+      "guard-thrust": "Guard Attack",
       charge: "Charge",
-      "charge-finisher": "Charge Finisher",
+      "charge-finisher": "Finishing Move",
     },
     gunlance: {
       "draw-attack": "Draw Attack",
       "forward-thrust": "Forward Thrust",
       "forward-thrust-3": "Forward Thrust 3",
-      "upward-thrust": "Upward Thrust",
-      "guard-thrust": "Guard Thrust",
-      "rushing-thrust": "Rushing Thrust",
+      "upward-thrust": "Upward Swing",
+      "guard-thrust": "Guard Attack",
+      "rushing-thrust": "Rushing Upward Thrust",
+      fire: "Fire",
+      "wyvern-fire": "Wyvern's Fire",
     },
     bow: {
       "melee-1": "Melee Attack 1",

@@ -98,6 +98,8 @@ export const MOVE_INPUTS: Partial<Record<WeaponType, Record<string, string>>> = 
     "charge-2": "hold R",
     superpound: "hold R",
     "spinning-bludgeon": "hold R+↑",
+    "two-level-attack": "hold R+↑ › △",
+    "spin-punch": "hold R+↑ › △",
   },
   "hunting-horn": {
     swing: "△",
@@ -126,6 +128,8 @@ export const MOVE_INPUTS: Partial<Record<WeaponType, Record<string, string>>> = 
     "upward-thrust": "△+○",
     "guard-thrust": "R+△",
     "rushing-thrust": "↑+△",
+    fire: "○",
+    "wyvern-fire": "R+△+○",
   },
   bow: {
     "melee-1": "○",

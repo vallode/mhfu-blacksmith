@@ -18,10 +18,13 @@ test("inputs read as steps of buttons pressed together", () => {
   assert.throws(() => parseInput("△ + ○"));
 });
 
+/** Rows that aren't moves of data/mhfu/motion-values.json `weapons`: the Gunlance's shells. */
+const SHELL_ROWS: Record<string, string[]> = { gunlance: ["fire", "wyvern-fire"] };
+
 test("every move has an input, and every input a move", () => {
   for (const [type, moves] of Object.entries(file.weapons)) {
     const inputs = MOVE_INPUTS[type as keyof typeof MOVE_INPUTS] ?? {};
-    const keys = moves.map((m) => m.move);
+    const keys = [...moves.map((m) => m.move), ...(SHELL_ROWS[type] ?? [])];
     assert.deepEqual(Object.keys(inputs).sort(), [...keys].sort(), type);
     for (const text of Object.values(inputs)) parseInput(text);
   }

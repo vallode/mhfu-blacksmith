@@ -36,7 +36,8 @@ import WeaponModelViewer from "@/components/WeaponModelViewer";
 import ModelPopover, { ModelButton } from "@/components/ModelPopover";
 import { useWeaponModel } from "@/lib/models";
 import { usePreferences } from "@/context/PreferencesContext";
-import { useGameText, useT } from "@/context/LanguageContext";
+import { useGameText, useLocale, useT } from "@/context/LanguageContext";
+import { weaponEffectiveRaw } from "@/lib/damage-buffs";
 import Loading from "@/components/Loading";
 import WishlistButton from "@/components/WishlistButton";
 import DamageButton from "@/components/DamageButton";
@@ -91,7 +92,8 @@ export default function WeaponDetailClient({ type, slug }: Props) {
   const { item: weapon, loading } = useWeapon(type, slug);
   const melodies = useMelodies(weapon?.notes);
   const modelUrl = useWeaponModel(type, weapon?.name);
-  const { showRawValues } = usePreferences().prefs;
+  const { showRawValues, showEffectiveRaw } = usePreferences().prefs;
+  const { formatNumber } = useLocale();
   // Open state is tied to the model, so navigating to another weapon closes it.
   const [openModel, setOpenModel] = useState<string | null>(null);
   const modelOpen = modelUrl !== null && openModel === modelUrl;
@@ -117,6 +119,7 @@ export default function WeaponDetailClient({ type, slug }: Props) {
   }
 
   const name = game.name("weapon", weapon.name);
+  const effective = weaponEffectiveRaw(weapon);
 
   return (
     <>
@@ -196,6 +199,17 @@ export default function WeaponDetailClient({ type, slug }: Props) {
             {weapon.affinity && (
               <Stat label={tw.affinity}>
                 <StatValue className={affinityClass(weapon.affinity)}>{weapon.affinity}</StatValue>
+              </Stat>
+            )}
+
+            {showEffectiveRaw && effective && (
+              <Stat label={tw.effectiveRaw}>
+                <StatValue>{formatNumber(effective.normal)}</StatValue>
+                {effective.plus !== null && (
+                  <StatValue className="ml-(--cell)">
+                    / <span title={td.sharpnessPlus}>{formatNumber(effective.plus)}</span>
+                  </StatValue>
+                )}
               </Stat>
             )}
 

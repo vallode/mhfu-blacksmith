@@ -13,12 +13,17 @@
  * - Affinity: the getter 0x088DA398 (kind 8): the weapon's, plus one
  *   Expert or Critical Eye skill; then, when it's above 0 and the weapon a
  *   melee one, +5 in blue sharpness and +10 in white or purple.
+ * - Gunnery Master and King (skills 184 and 185, game_task's
+ *   `0x088D6A1C` checks): the Gunlance's shells' power × 1.1 or × 1.2
+ *   (0x09B9C25C), and an explosion's power and element × 1.5 or × 2
+ *   (Crag S's, 0x09B81970), each truncated.
  * - Element: the getter's 0x088DA740, a tenth of what the game shows ×
  *   Element Attack Up, then × the Horn's Elemental Attack Up, each
  *   truncated; the swing builder (game_task 0x09B6834C) then gives Dual
  *   Blades × 0.7, and their rows 101 to 108 × 0.7 again.
  */
-import type { HitElement } from "./motion-values";
+import { effectiveRaw, SHARPNESS_MULTIPLIERS, type HitElement } from "./motion-values";
+import type { Weapon } from "./types";
 
 /** Single-precision, as the game's floats. */
 const f = Math.fround;
@@ -77,6 +82,17 @@ export type AffinitySkill = keyof typeof AFFINITY_SKILLS;
 export const HORN_ELEMENT = { none: 1, once: 1.15, again: 1.2 } as const;
 export type HornElement = keyof typeof HORN_ELEMENT;
 
+/**
+ * Gunnery Master and King (the Gunnery tree at +10 and +15): what they
+ * multiply a Gunlance shell's power by, and an explosion's power and element.
+ */
+export const GUNNERY = {
+  none: { shell: 1, explosion: 1 },
+  master: { shell: 1.1, explosion: 1.5 },
+  king: { shell: 1.2, explosion: 2 },
+} as const;
+export type Gunnery = keyof typeof GUNNERY;
+
 /** Element Attack Up (skill 68). */
 export const ELEMENT_ATTACK_UP = 1.2;
 
@@ -90,6 +106,7 @@ export interface Buffs {
   lowHealth: LowHealth;
   affinitySkill: AffinitySkill;
   elementAttack: boolean;
+  gunnery: Gunnery;
   hornElement: HornElement;
   /** Sharpness +1: the calculator starts on that bar. */
   sharpnessPlus: boolean;
@@ -105,6 +122,7 @@ export const NO_BUFFS: Buffs = {
   lowHealth: "none",
   affinitySkill: "none",
   elementAttack: false,
+  gunnery: "none",
   hornElement: "none",
   sharpnessPlus: false,
 };
@@ -136,6 +154,14 @@ export function buffedAffinity(weapon: number, b: Buffs, sharpness: number | nul
   if (a <= 0 || sharpness === null) return a;
   return a + (sharpness === 4 ? 5 : sharpness >= 5 ? 10 : 0);
 }
+
+/**
+ * The affinity a hit rolls: none (0) in red sharpness, as the game rolls it
+ * only above red (+0x5F2 above 0), or for a gunner's melee hit (`sharpness`
+ * null, at the gunners' level 0).
+ */
+export const rolledAffinity = (weapon: number, b: Buffs, sharpness: number | null): number =>
+  sharpness === null || sharpness === 0 ? 0 : buffedAffinity(weapon, b, sharpness);
 
 /** Dual Blades' element: × 0.7 on every hit, and again on rows 101 to 108 (Lunging Slash, Demon Dance's last two). */
 export const DUAL_BLADES_ELEMENT = 0.7;
@@ -197,4 +223,28 @@ export function hitElement(
   const a = attributes.length > 1 ? attributes[(hit.blade ?? 1) - 1] : attributes[0];
   if (!a?.type) return null;
   return { type: a.type, value: hitElementValue(a.shown, b, { dualBlades, row: hit.row }) };
+}
+
+/** The last sharpness colour a bar reaches, or -1 for an empty or missing one. */
+const barTop = (bar: Weapon["sharpness"]) => (bar ?? []).findLastIndex((n) => Number(n) > 0);
+
+/**
+ * A weapon's effective raw with no skills or items: at the last colour of
+ * its sharpness bar, and of Sharpness +1's (`plus`, null when the skill
+ * doesn't reach a new colour). Null for a weapon without a bar (gunners).
+ */
+export function weaponEffectiveRaw(w: Weapon): { normal: number; plus: number | null } | null {
+  const top = barTop(w.sharpness);
+  if (top < 0 || w.raw_attack === undefined) return null;
+  const affinity = Number.parseInt(w.affinity ?? "0", 10) || 0;
+  const at = (level: number) =>
+    Math.round(
+      effectiveRaw(
+        w.raw_attack!,
+        SHARPNESS_MULTIPLIERS[level]!,
+        rolledAffinity(affinity, NO_BUFFS, level),
+      ),
+    );
+  const plusTop = barTop(w.sharpness_plus);
+  return { normal: at(top), plus: plusTop > top ? at(plusTop) : null };
 }
