@@ -66,12 +66,16 @@ export const GAME_ASPECT = 480 / 272;
 /**
  * Each screen ratio, width over height, as `blob/camera.c` has them. "16:9"
  * is the game's own frame; 21:9 screens are nearer 43:18 (3440 × 1440).
+ * Their order is the in-game menu's and the save's (its choice + 1).
  */
 export const SCREEN_RATIOS = {
   "16:9": GAME_ASPECT,
   "16:10": 16 / 10,
   "3:2": 3 / 2,
   "4:3": 4 / 3,
+  "18:9": 18 / 9,
+  "19.5:9": 19.5 / 9,
+  "20:9": 20 / 9,
   "21:9": 43 / 18,
   "32:9": 32 / 9,
 } as const;

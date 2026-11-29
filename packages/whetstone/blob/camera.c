@@ -58,16 +58,19 @@ extern u8 *const rf_pad[]; /* the global holding the game's pad object */
 u32 sceKernelGetSystemTimeLow(void);
 
 #define CHOICES 4
-#define RATIOS 6 /* 16:9, 16:10, 3:2, 4:3, 21:9, 32:9 */
+#define RATIOS 9 /* 16:9, 16:10, 3:2, 4:3, 18:9, 19.5:9, 20:9, 21:9, 32:9 */
 /* Each ratio's factor on the game's aspect, 480 / 272. */
-static const float aspect_factors[RATIOS] = {1.0f,      0.906667f, 0.85f,
-                                             0.755556f, 1.353704f, 2.014815f};
+static const float aspect_factors[RATIOS] = {1.0f,      0.906667f, 0.85f,     0.755556f, 1.133333f,
+                                             1.227778f, 1.259259f, 1.353704f, 2.014815f};
 /* The angle's scale: by ratio, then field of view (fovScale in src/patches/camera.ts). */
 static const float fov_scales[RATIOS][CHOICES] = {
     {1.0f, 1.15f, 1.25f, 1.4f},
     {1.088688f, 1.247116f, 1.351746f, 1.507139f},
     {1.149962f, 1.313583f, 1.420921f, 1.579232f},
     {1.267269f, 1.439356f, 1.55077f, 1.712907f},
+    {1.0f, 1.15f, 1.25f, 1.4f},
+    {1.0f, 1.15f, 1.25f, 1.4f},
+    {1.0f, 1.15f, 1.25f, 1.4f},
     {1.0f, 1.15f, 1.25f, 1.4f},
     {1.0f, 1.15f, 1.25f, 1.4f},
 };
@@ -379,8 +382,8 @@ static void follow(u8 *ctrl) {
 
 __attribute__((weak)) void rf_add_setting(const struct rf_setting *setting);
 
-static const char *const aspect_names[RATIOS] = {"16:9", "16:10", "3:2",
-                                                 "4:3",  "21:9",  "32:9"};
+static const char *const aspect_names[RATIOS] = {"16:9", "16:10", "3:2",  "4:3", "18:9",
+                                                 "19.5:9", "20:9", "21:9", "32:9"};
 static const char *const fov_names[CHOICES] = {"NORMAL", "WIDE", "WIDER", "WIDEST"};
 static const char *const distance_names[CHOICES] = {"NORMAL", "FAR", "FARTHER", "FARTHEST"};
 static const char *const tilt_names[CHOICES] = {"STEPS", "SLOW", "SMOOTH", "FAST"};
