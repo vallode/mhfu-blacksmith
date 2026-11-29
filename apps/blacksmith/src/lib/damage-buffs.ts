@@ -18,7 +18,12 @@
  *   truncated; the swing builder (game_task 0x09B6834C) then gives Dual
  *   Blades × 0.7, and their rows 101 to 108 × 0.7 again.
  */
-import { effectiveRaw, SHARPNESS_MULTIPLIERS, type HitElement } from "./motion-values";
+import {
+  effectiveRaw,
+  ELEMENT_SHARPNESS_MULTIPLIERS,
+  SHARPNESS_MULTIPLIERS,
+  type HitElement,
+} from "./motion-values";
 import type { Weapon } from "./types";
 
 /** Single-precision, as the game's floats. */
@@ -209,7 +214,9 @@ export function hitElement(
 }
 
 /** The last sharpness colour a bar reaches, or -1 for an empty or missing one. */
-const barTop = (bar: Weapon["sharpness"]) => (bar ?? []).findLastIndex((n) => Number(n) > 0);
+/** The highest sharpness level a bar reaches (0 red … 6 purple), or -1 for no bar. */
+export const topSharpness = (bar: Weapon["sharpness"]) =>
+  (bar ?? []).findLastIndex((n) => Number(n) > 0);
 
 /**
  * A weapon's effective raw with no skills or items: at the last colour of
@@ -217,7 +224,7 @@ const barTop = (bar: Weapon["sharpness"]) => (bar ?? []).findLastIndex((n) => Nu
  * doesn't reach a new colour). Null for a weapon without a bar (gunners).
  */
 export function weaponEffectiveRaw(w: Weapon): { normal: number; plus: number | null } | null {
-  const top = barTop(w.sharpness);
+  const top = topSharpness(w.sharpness);
   if (top < 0 || w.raw_attack === undefined) return null;
   const affinity = Number.parseInt(w.affinity ?? "0", 10) || 0;
   const at = (level: number) =>
@@ -228,6 +235,27 @@ export function weaponEffectiveRaw(w: Weapon): { normal: number; plus: number | 
         rolledAffinity(affinity, NO_BUFFS, level),
       ),
     );
-  const plusTop = barTop(w.sharpness_plus);
+  const plusTop = topSharpness(w.sharpness_plus);
   return { normal: at(top), plus: plusTop > top ? at(plusTop) : null };
+}
+
+/**
+ * A weapon's element per hit with no skills: a tenth of each shown value
+ * (truncated, as the game takes it) × the element sharpness multiplier, at
+ * the last colour of its bar and of Sharpness +1's (`plus`, null when the
+ * skill doesn't reach a new colour). Statuses, and weapons without a bar,
+ * have none; Dual Blades' × 0.7 is a per-hit scale and isn't applied.
+ */
+export function weaponEffectiveElement(
+  w: Weapon,
+): { name: string; normal: number; plus: number | null }[] {
+  const top = topSharpness(w.sharpness);
+  if (top < 0) return [];
+  const plusTop = topSharpness(w.sharpness_plus);
+  return (w.elements ?? []).flatMap((e) => {
+    if (!ELEMENT_TYPES[e.name] || typeof e.attack !== "number") return [];
+    const hit = Math.trunc(e.attack / 10);
+    const at = (level: number) => Math.round(hit * ELEMENT_SHARPNESS_MULTIPLIERS[level]!);
+    return [{ name: e.name, normal: at(top), plus: plusTop > top ? at(plusTop) : null }];
+  });
 }

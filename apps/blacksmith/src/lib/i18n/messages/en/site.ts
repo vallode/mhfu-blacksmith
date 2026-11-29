@@ -49,10 +49,6 @@ export const site = {
       label: "True values",
       note: "Show the raw attack and element values in brackets next to the in-game numbers.",
     },
-    showEffectiveRaw: {
-      label: "Effective raw",
-      note: "Show a weapon's effective raw on its page: true attack × the sharpness multiplier × (1 + 0.25 × affinity), at its best sharpness and with Sharpness +1.",
-    },
     animateHighlights: {
       label: "Pulsing highlights",
       note: "Pulse the green highlight on hovered and selected rows. Off keeps it steady.",
