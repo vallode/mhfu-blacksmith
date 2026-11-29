@@ -713,7 +713,7 @@ multiplier row (EU `0x09AD3B88`, `multipliers.ts`: 1.0 to 2.5).
 ### Monster roars, wind and tremors
 
 Each monster's `roar` (`small`, `large`), `wind` (`weak`, `strong`,
-`dragon`) and `tremor` (`data/monsters/*.json`) are the strongest of each
+`dragon`) and `tremor` (`data/mhfu/monsters/*.json`) are the strongest of each
 it makes, read from the EU disc by `monsters/effects.ts`. They are attack
 objects with no power, and the hunter's hit code (`game_task` EU
 `0x09A6B030`) switches on the row's reaction byte:
