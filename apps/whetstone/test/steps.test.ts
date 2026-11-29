@@ -41,8 +41,11 @@ test("Recommended turns on the quality-of-life mods, and Defaults is the library
   const defaults = presetSettings(PRESETS.find((p) => p.name === "Defaults")!);
   assert.deepEqual(defaults, defaultWhetstoneSettings());
   // The Defaults preset's points name the mods that are on by default.
+  // `camera.hudEdges` is one too, and changes nothing on the default 16:9.
   assert.deepEqual(
-    WHETSTONE_OPTIONS.filter((o) => o.default === true).map((o) => o.key),
+    WHETSTONE_OPTIONS.filter((o) => o.default === true && o.key !== "camera.hudEdges").map(
+      (o) => o.key,
+    ),
     [
       "poogie.enabled",
       "rewards.sendAll",

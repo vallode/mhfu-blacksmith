@@ -90,6 +90,9 @@ import {
 import { notApplied, type Report } from "./report.js";
 import type { WhetstoneSettings } from "./settings.js";
 
+/** A call site no call has, for a feature whose call didn't go in. */
+const NO_SITE = 0xffff;
+
 /** Relocatable blob objects, as `decodeObjects` gives them. */
 export type BlobObject = { name: string; data: Buffer };
 
@@ -317,11 +320,13 @@ export function applyMods(
       (cameraWanted ? objects : optional).push(...cameraObjects());
       Object.assign(externs, cameraFound);
       camera = true;
-      const found = findRatioSites(game.eboot!);
+      const found = findRatioSites(game.eboot!, sites);
       if (typeof found === "string") ratioWhy = found;
       else {
         ratio = found;
         Object.assign(externs, found.externs);
+        // The disc's choice + 1: an extern's address is never 0 (`blob/ratio.c`).
+        externs.rf_ratio_edges = settings["camera.hudEdges"] ? 2 : 1;
         (ratioWanted ? objects : optional).push(...ratioObjects());
       }
     }
@@ -635,6 +640,10 @@ export function applyMods(
       }
       const install = (lean: boolean) => {
         const all = lean ? objects : [...objects, ...optional];
+        const withRatio = ratio !== null && (!lean || ratioWanted);
+        // The START menus' calls, then the HUD's that the screen ratio pins it by.
+        const menuCalls = menus && !lean ? calls : [];
+        const allCalls = [...menuCalls, ...(withRatio ? ratio!.calls : [])];
         return addCodeLoader(game.eboot, game.gameSub, edits, {
           // Elites and the pact both bring the shared monster boosts: link them once.
           objects: all.filter((o, k) => all.findIndex((x) => x.name === o.name) === k),
@@ -647,16 +656,18 @@ export function applyMods(
             ...(keys && {
               questCard: { call: keys.call, card: keys.card, lobbyTask: game.lobbyTask },
             }),
-            ...(ratio && (!lean || ratioWanted) && { entryHooks: ratio.hooks }),
+            ...(withRatio && { entryHooks: ratio!.hooks }),
             // The hit hook is damage numbers' alone.
             ...(hit && !(lean && numbers === "off") && { hit }),
-            ...(menus &&
-              !lean && {
-                menus,
-                calls,
-              }),
+            ...(menus && !lean && { menus }),
+            ...(allCalls.length > 0 && { calls: allCalls }),
           },
-          externs,
+          externs: {
+            ...externs,
+            ...(withRatio && { rf_ratio_pins: FIRST_CALL_SITE + menuCalls.length }),
+            // The HUD's calls take their sites in a lean loader: none for harvest.c's.
+            ...(lean && harvest && { rf_harvest_site: NO_SITE }),
+          },
           data,
         });
       };

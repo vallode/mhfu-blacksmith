@@ -239,7 +239,10 @@ static int project(const u32 *at, s32 *x, s32 *y) {
   if (!positive(screen[3]) || (screen[2] >> 31)) return 0;
   *x = ftoi(screen[0]);
   *y = ftoi(screen[1]);
-  return *x > -32 && *x < SCREEN_W + 32 && *y > -32 && *y < SCREEN_H + 32;
+  if (*x <= -32 || *x >= SCREEN_W + 32 || *y <= -32 || *y >= SCREEN_H + 32) return 0;
+  /* Its text is drawn with the frame's, squashed towards the middle. */
+  if (rf_ratio_out) rf_ratio_out(x, y);
+  return 1;
 }
 
 static char line[16];
@@ -292,10 +295,7 @@ static void draw_pop(u8 *printer, const pop_t *p) {
   u32 n = digits(p->value), v = p->value;
   text[n] = 0;
   for (u32 k = n; k--; v /= 10) text[k] = (char)('0' + v % 10);
-  /* On another screen ratio it keeps its shape about the point it's at. */
-  if (rf_ratio_about) rf_ratio_about(x, y);
   print(printer, x + p->dx + sx, y + p->dy + sy - 12 - (s32)age, size, colour, text, n);
-  if (rf_ratio_done) rf_ratio_done();
 }
 
 static void draw(u8 *q) {

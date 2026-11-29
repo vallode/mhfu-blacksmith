@@ -252,6 +252,9 @@ export function cameraReport(
         ? "The HUD and menus keep their shape from the village on; the title screens stretch."
         : `The HUD and menus stretch with the picture: ${hud}.`,
     );
+    if (hud === null && settings["camera.hudEdges"] && aspectFactor(ratio) < 1) {
+      notes.push("In a quest, the HUD sits at the top and bottom of the screen.");
+    }
   }
   if (fov !== 1) notes.push(`Field of view ×${fov}: ${high.toFixed(1)}° high.`);
   const blob = (what: string) =>

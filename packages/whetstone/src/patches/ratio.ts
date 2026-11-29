@@ -1,6 +1,8 @@
 /**
  * Keeps the HUD, menus and text in shape on another screen ratio
- * (`camera.aspect`): two hooks for `blob/ratio.c`, found here on each disc.
+ * (`camera.aspect`) and pins the quest HUD to a narrower screen's top and
+ * bottom (`camera.hudEdges`): two hooks and five calls for `blob/ratio.c`,
+ * found here on each disc.
  *
  * What the game does (EU addresses; the code is the same on every disc):
  *
@@ -20,12 +22,23 @@
  * The routine's first two words and the projection's `jr $ra` jump to the
  * hooks' gate (`game-hooks.ts`), which runs `rf_hook9` or `rf_hook10` once
  * the blob is loaded: from the village on. The title screens stretch.
+ *
+ * The quest HUD's update draws it a layer's routine at a time. The blob takes
+ * the call to the hunter's panel (EU 0x0883F84C), both to the minimap and the
+ * one to the item bar, and, from inside the panel's, those that draw away
+ * from the top: the names over the world (0x0883FA80), a bowgun's scope
+ * (0x0883FA44) and the loaded shots (0x0883FABC and, from the sharpness
+ * gauge's routine, 0x08841190), which are mid-screen while the HUD object's
+ * +0x57B is 0. Text is queued on the printer (strings and button icons, a
+ * list a layer) and drawn at the end of the frame, so the blob moves what
+ * each call queued.
  */
 import { decodeObjects } from "../blob/link.js";
 import { RATIO_OBJECTS } from "../blob/ratio-object.js";
 import { PROJECT_SIGNATURE } from "./damage.js";
-import { HOOK, type EntryHook } from "./game-hooks.js";
-import { codeSegment, findUnique, maskWord } from "./mips.js";
+import { HOOK, type EntryHook, type HookCall, type HookSites } from "./game-hooks.js";
+import { findPrinter } from "./hud-text.js";
+import { codeSegment, findUnique, jumpTarget, maskWord, type Segment } from "./mips.js";
 
 /** The linking routine, whole: exact words. */
 export const LINK_SIGNATURE = [
@@ -87,15 +100,85 @@ export const SOUND_SIGNATURE = [
   0x3c0343f0, 0x44830800, 0x4601003f, 0x00000000,
 ];
 
+/** The hunter's panel's routine, from its start to its `jal gauges`, and its first words. */
+const PANEL_GAUGES = 0x70;
+export const PANEL_PROLOGUE = [0x27bdfff0, 0xafbf000c, 0xafb00008];
+/** From `jal gauges` to the call that draws the names over the world. */
+const GAUGES_NAMES = 0x18;
+const MOVE_A0_S0 = 0x02002021;
+/** Calls in the panel's routine, from its start: the scope's overlay and the shots with the HUD off. */
+const PANEL_SCOPE = 0x4c;
+const PANEL_SHOTS = 0xc4;
+/** From `jal gauges` to the sharpness gauge's call, and in its routine to its call for the shots. */
+const GAUGES_SHARPNESS = 0x08;
+const SHARPNESS_SHOTS = 0x90;
+const MOVE_A0_S1 = 0x02202021;
+/** The menu layer's last two calls, the minimap and the item bar (EU 0x0883FD0C), masked. */
+export const MAP_SIGNATURE = [
+  0x92020554, 0x14400005, 0x00000000, 0x0c000000, 0x02002021, 0x0c000000, 0x02002021,
+];
+
+/**
+ * The calls `blob/ratio.c` pins the HUD by, in its order: the panel, the
+ * minimap's two, the item bar, the names, the scope and the shots' two.
+ */
+function findPins(eboot: Buffer, segment: Segment, gauges: number): HookCall[] | string {
+  const at = (vaddr: number) => eboot.readUInt32LE(segment.offset + (vaddr - segment.vaddr));
+  const isCall = (word: number) => word >>> 26 === 0x03;
+  const callsTo = (target: number) => {
+    const calls: HookCall[] = [];
+    const jal = (0x0c000000 | ((target >>> 2) & 0x03ffffff)) >>> 0;
+    for (let k = segment.vaddr; k < segment.vaddr + segment.size; k += 4) {
+      if (at(k) === jal) calls.push({ call: k, target });
+    }
+    return calls;
+  };
+  const panel = gauges - PANEL_GAUGES;
+  const names = gauges + GAUGES_NAMES;
+  const call = (vaddr: number): HookCall => ({
+    call: vaddr,
+    target: jumpTarget(at(vaddr), vaddr),
+  });
+  const scope = panel + PANEL_SCOPE;
+  const hidden = panel + PANEL_SHOTS;
+  const sharpness = gauges + GAUGES_SHARPNESS;
+  if (![names, scope, hidden, sharpness].every((vaddr) => isCall(at(vaddr)))) {
+    return "this EBOOT's HUD code doesn't match";
+  }
+  const shots = call(sharpness).target + SHARPNESS_SHOTS;
+  const panelCalls = callsTo(panel);
+  const [map] = findUnique(eboot, segment, [MAP_SIGNATURE]);
+  if (
+    PANEL_PROLOGUE.some((w, k) => at(panel + k * 4) !== w) ||
+    panelCalls.length !== 1 ||
+    at(names + 4) !== MOVE_A0_S0 ||
+    at(scope + 4) !== MOVE_A0_S0 ||
+    at(shots - 4) !== MOVE_A0_S1 ||
+    at(shots) !== at(hidden) ||
+    map == null
+  ) {
+    return "this EBOOT's HUD code doesn't match";
+  }
+  const maps = callsTo(jumpTarget(at(map + 12), map + 12));
+  const items = callsTo(jumpTarget(at(map + 20), map + 20));
+  if (maps.length !== 2 || items.length !== 1) return "this EBOOT's HUD code doesn't match";
+  return [panelCalls[0]!, ...maps, items[0]!, ...[names, scope, hidden, shots].map(call)];
+}
+
 export interface RatioSites {
   hooks: EntryHook[];
+  /** The HUD's calls, which go through hook 8 from the site `rf_ratio_pins` says. */
+  calls: HookCall[];
   externs: Record<string, number>;
   /** Widens the on-screen checks; goes in with the hooks. */
   patch: (eboot: Buffer) => void;
 }
 
 /** The hooks' sites and the rest in the vanilla EBOOT, or why not. */
-export function findRatioSites(vanillaEboot: Buffer): RatioSites | string {
+export function findRatioSites(
+  vanillaEboot: Buffer,
+  hud: Pick<HookSites, "hud" | "pad">,
+): RatioSites | string {
   const segment = codeSegment(vanillaEboot);
   if (!segment) return "the EBOOT isn't an ELF";
   const [link, project] = findUnique(vanillaEboot, segment, [
@@ -117,6 +200,10 @@ export function findRatioSites(vanillaEboot: Buffer): RatioSites | string {
   );
   if (sound == null) return "this EBOOT's sound code doesn't match";
   if (checks.some((c) => c == null)) return "this EBOOT's on-screen checks don't match";
+  const calls = findPins(vanillaEboot, segment, segment.vaddr + (hud.hud - segment.offset));
+  if (typeof calls === "string") return calls;
+  const printer = findPrinter(vanillaEboot, { segment, pad: hud.pad });
+  if (printer == null) return "this EBOOT's main loop doesn't match";
   const j = (target: number) => ((0x02 << 26) | ((target >>> 2) & 0x03ffffff)) >>> 0;
   return {
     hooks: [
@@ -125,7 +212,8 @@ export function findRatioSites(vanillaEboot: Buffer): RatioSites | string {
       // Its delay slot stays; the stub returns for it.
       { hook: HOOK.project, site: end, words: 1, resume: [JR_RA, 0], caller: true },
     ],
-    externs: { rf_ratio_sound: sound },
+    calls,
+    externs: { rf_ratio_sound: sound, rf_printer: printer },
     patch: (eboot) => {
       BOUNDS_CHECKS.forEach(({ words }, k) => {
         for (const [n, word] of words) eboot.writeUInt32LE(word, offsetOf(checks[k]! + n * 4));

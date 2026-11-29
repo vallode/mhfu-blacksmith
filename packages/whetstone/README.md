@@ -81,6 +81,7 @@ Guild Cards at 3 (see "Code loader"); the table says which.
 | `paint.stays`               | off      | A painted monster stays on the area map until the quest ends                                           |
 | `mods.buttonIcons`          | `psp`    | `xbox`, `nintendo`, `playstation` or `keyboard` draws that set's icons                                 |
 | `camera.aspect`             | `16:9`   | Draws the world for a `16:10`, `3:2`, `4:3`, `21:9` or `32:9` screen, the picture stretched to fill it |
+| `camera.hudEdges`           | `true`   | On a narrower screen, keeps the quest HUD at the top and bottom of it                                  |
 | `camera.fov`                | `normal` | How wide the camera sees: `wide`, `wider` or `widest`, ×1.15 to ×1.4 (caps Guild Cards)                |
 | `camera.distance`           | `normal` | How far back the camera sits: `far`, `farther` or `farthest`, ×1.15 to ×1.5 (caps Guild Cards)         |
 | `camera.tilt`               | `steps`  | D-pad up/down tilt the camera smoothly while held: `slow`, `smooth` or `fast`                          |
@@ -469,10 +470,25 @@ How Whetstone does it (`src/patches/camera.ts`, `blob/camera.c`):
   through its projection (EU 0x08814674), whose end the blob also takes,
   moving the point out by as much, and three of the game's checks that a
   point is on screen get wider bounds to match. The sound's panning, which
-  projects too (EU 0x08884F6C), gets the point as it is. Damage numbers and
-  the target camera's mark are squashed about their own points, and attack
-  hitboxes aren't squashed, as they lie on the scene. It's blob code, so the title screens, drawn before a save
-  loads, stretch.
+  projects too (EU 0x08884F6C), gets the point as it is. The target
+  camera's mark is squashed about its own point, damage numbers are printed
+  moved out to where the squash brings them back, and attack hitboxes aren't
+  squashed, as they lie on the scene. It's blob code, so the title screens,
+  drawn before a save loads, stretch.
+- **HUD at the edges** (`camera.hudEdges`, on by default; "HUD at edges" in
+  the START menu): on a narrower screen, the quest HUD sits at its top and
+  bottom instead of in a 16:9 area in the middle. The HUD's update draws it a
+  routine at a time, and the blob takes some of those calls: the hunter's
+  panel (EU 0x0883F84C) and the minimap (0x0883FBB4, 0x0883FD18) go to the
+  top, the item bar (0x0883FD20) to the bottom. What the panel's routine
+  draws elsewhere is taken too and stays in the middle: the names over the
+  world (0x0883FA80), a bowgun's scope (0x0883FA44) and the shots drawn in
+  it (0x0883FABC, 0x08841190), as does randomfu's pact window. While a call
+  runs, flat draws are squashed towards its edge. Text is only queued then
+  (the printer's strings and button icons, a list a layer) and drawn at the
+  end of the frame, so what the call queued is moved to land by the edge too.
+  Menus, messages and the village's prompts stay in the middle. Wider screens
+  keep the HUD within 16:9.
 - **Distance:** once a frame, on the pad hook (the village too), the blob
   checks the block the camera uses. A block it hasn't scaled, or one the
   game loaded again, is copied, then written back with each preset's

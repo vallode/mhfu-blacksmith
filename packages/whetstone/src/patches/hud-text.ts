@@ -73,6 +73,21 @@ export const EQUIPMENT_ICON_SIGNATURE = [
 
 const word = (buf: Buffer, at: number) => buf.readUInt32LE(at);
 
+/**
+ * The global holding the text printer, from the main loop: after `jal
+ * padRead`, `lui v0, hi; jal reset; lw a0, lo(printer)(v0)`.
+ */
+export function findPrinter(
+  vanillaEboot: Buffer,
+  { segment, pad }: Pick<HookSites, "segment" | "pad">,
+): number | null {
+  const at = (vaddr: number) => word(vanillaEboot, segment.offset + (vaddr - segment.vaddr));
+  const lui = at(pad + 8);
+  const lw = at(pad + 16);
+  if (lui >>> 26 !== 0x0f || lw >>> 26 !== 0x23 || at(pad + 12) >>> 26 !== 0x03) return null;
+  return hiLo(lui, lw);
+}
+
 /** The text externs, or why they can't be found. */
 export function findTextExterns(
   vanillaEboot: Buffer,
@@ -96,14 +111,10 @@ export function findTextExterns(
   if (equipmentIcon == null) return "this EBOOT's equipment icon code doesn't match";
   const printCall = at(window + WINDOW_PRINT_CALL);
   if (printCall >>> 26 !== 0x03) return "this EBOOT's window code doesn't match";
-  // After `jal padRead`: `lui v0, hi; jal reset; lw a0, lo(printer)(v0)`.
-  const lui = at(sites.pad + 8);
-  const lw = at(sites.pad + 16);
-  if (lui >>> 26 !== 0x0f || lw >>> 26 !== 0x23 || at(sites.pad + 12) >>> 26 !== 0x03) {
-    return "this EBOOT's main loop doesn't match";
-  }
+  const printer = findPrinter(vanillaEboot, sites);
+  if (printer == null) return "this EBOOT's main loop doesn't match";
   return {
-    rf_printer: hiLo(lui, lw),
+    rf_printer: printer,
     rf_print: jumpTarget(printCall, window + WINDOW_PRINT_CALL),
     rf_window: window,
     rf_fill: fill,

@@ -30,6 +30,7 @@ export interface WhetstoneSettings {
   "paint.stays": boolean;
   "mods.buttonIcons": "psp" | "xbox" | "nintendo" | "playstation" | "keyboard";
   "camera.aspect": "16:9" | "16:10" | "3:2" | "4:3" | "21:9" | "32:9";
+  "camera.hudEdges": boolean;
   "camera.fov": "normal" | "wide" | "wider" | "widest";
   "camera.distance": "normal" | "far" | "farther" | "farthest";
   "camera.tilt": "steps" | "slow" | "smooth" | "fast";
@@ -192,6 +193,19 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
       ],
     },
     default: "16:9",
+  },
+  {
+    key: "camera.hudEdges",
+    section: "Camera",
+    label: "HUD at the edges",
+    help: "On a screen narrower than 16:9, keeps the quest HUD at the top and bottom of the screen. Off, the whole HUD stays in a 16:9 area in the middle, as it does on wider screens.",
+    points: [
+      "The hunter's panel and the minimap go to the top, the item bar to the bottom",
+      "Menus and messages stay in the middle",
+    ],
+    inGame: true,
+    type: { kind: "boolean" },
+    default: true,
   },
   {
     key: "camera.fov",
