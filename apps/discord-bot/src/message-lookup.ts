@@ -1,10 +1,10 @@
 /**
  * "Look up in Blacksmith": a message's right-click command. It finds the
- * monsters, items and weapons a message names, however loosely ("rath
- * plates", "bone g"), and answers the one who asked with a row for each,
- * only them. A row's button posts that entry's usual /monster, /item or
- * /weapon reply (lookupReply) in the channel for everyone, pointing back
- * at the message; another posts them all.
+ * monsters, items, weapons and quests a message names, however loosely
+ * ("rath plates", "bone g"), and answers the one who asked with a row for
+ * each, only them. A row's button posts that entry's usual /monster, /item
+ * or /weapon reply, or a quest's (lookupReply), in the channel for
+ * everyone, pointing back at the message; another posts them all.
  *
  * Discord sends the target message's text with the command, so the bot
  * needs no message content intent.
@@ -28,7 +28,7 @@ import {
 } from "./discord.js";
 import { EMBED_COLOR, entryLink, lookupReply, type LookupKind } from "./lookup.js";
 import { normalize } from "./match.js";
-import type { BotIndex, ItemEntry, MonsterEntry, WeaponEntry } from "./types.js";
+import type { BotIndex, ItemEntry, MonsterEntry, QuestEntry, WeaponEntry } from "./types.js";
 
 /** The command's name, as Discord's Apps menu shows it. */
 export const MESSAGE_LOOKUP = "Look up in Blacksmith";
@@ -64,18 +64,25 @@ const COMMON_WORDS = new Set([
 export type Found =
   | { kind: "monster"; entry: MonsterEntry }
   | { kind: "item"; entry: ItemEntry }
-  | { kind: "weapon"; entry: WeaponEntry };
+  | { kind: "weapon"; entry: WeaponEntry }
+  | { kind: "quest"; entry: QuestEntry };
 
 interface Spelling {
   found: Found;
   tokens: string[];
   /** The tokens run together, for "kut ku" against "kutku". */
   compact: string;
-  /** Monsters first, then items, then weapons, when a phrase names several. */
+  /** Monsters first, then items, then weapons, then quests, when a phrase names several. */
   rank: number;
   /** The entry's own name's length: the closest completion wins ("rath plate"). */
   length: number;
   order: number;
+  /**
+   * A quest title of everyday words, naming no monster ("Monster Hunter",
+   * "Two Queens"): it counts only in a message that says "quest", or that
+   * is nothing but the title.
+   */
+  plain?: boolean;
 }
 
 /** Spellings by their first two letters, built once per index. */
@@ -85,19 +92,26 @@ function table(index: BotIndex): Map<string, Spelling[]> {
   let t = tables.get(index);
   if (t) return t;
   t = new Map();
+  const monsterWords = new Set(
+    index.monsters.flatMap((m) => [m.name, ...m.aliases].flatMap((n) => normalize(n).split(" "))),
+  );
   const add = (found: Found, names: readonly string[], rank: number) => {
     for (const name of new Set(names.map(normalize))) {
       const compact = name.replace(/ /g, "");
       if (compact.length < 3) continue;
       const key = compact.slice(0, 2);
       const list = t!.get(key) ?? [];
+      const tokens = name.split(" ");
       list.push({
         found,
-        tokens: name.split(" "),
+        tokens,
         compact,
         rank: rank + (found.kind === "monster" && found.entry.small ? 0.5 : 0),
         length: found.entry.name.length,
         order: list.length,
+        ...(found.kind === "quest" &&
+          tokens.length <= 2 &&
+          !tokens.some((w) => monsterWords.has(w)) && { plain: true }),
       });
       t!.set(key, list);
     }
@@ -106,6 +120,7 @@ function table(index: BotIndex): Map<string, Spelling[]> {
     add({ kind: "monster", entry }, [entry.name, ...entry.aliases], 0);
   for (const entry of index.items) add({ kind: "item", entry }, [entry.name, ...entry.aliases], 1);
   for (const entry of index.weapons) add({ kind: "weapon", entry }, [entry.name], 2);
+  for (const entry of index.quests) add({ kind: "quest", entry }, [entry.name], 3);
   tables.set(index, t);
   return t;
 }
@@ -135,7 +150,9 @@ interface Candidate {
 /**
  * Whether `s` is named starting at word `i`: word by word, the last word
  * plural or not, any word but one typed short (three letters at least) in
- * a name of more than one word; or the name's letters run together.
+ * a name of more than one word; or the name's letters run together. A
+ * quest's title is everyday words ("Absolute Power"), so it takes every
+ * word in full.
  */
 function matchAt(
   words: string[],
@@ -151,7 +168,12 @@ function matchAt(
       const typed = words[i + j]!;
       const name = s.tokens[j]!;
       if (sameWord(typed, name)) exact++;
-      else if (s.tokens.length > 1 && typed.length >= 3 && name.startsWith(typed)) {
+      else if (
+        s.found.kind !== "quest" &&
+        s.tokens.length > 1 &&
+        typed.length >= 3 &&
+        name.startsWith(typed)
+      ) {
         loose += name.length - typed.length;
       } else ok = false;
     }
@@ -171,10 +193,12 @@ function matchAt(
 const keyOf = (f: Found) => `${f.kind}:${entryLink(f.kind, f.entry, "").key}`;
 
 /**
- * The monsters, items and weapons `text` names, in the order it names
- * them, at most `limit` (the first named). Where names overlap the one
- * covering more words wins (pick); no words count twice, and no entry
- * comes up twice.
+ * The monsters, items, weapons and quests `text` names, in the order it
+ * names them, at most `limit` (the first named). Where names overlap the
+ * one covering more words wins (pick); no words count twice, and no entry
+ * comes up twice. Quests are picked on their own, so a title keeps the
+ * monster in it: "Slay the Great Kut-Ku!" finds the quest and Yian Kut-Ku;
+ * past the limit, such monsters go first, since the quest's row has them.
  */
 export function findInText(index: BotIndex, text: string, limit = MAX_MATCHES): Found[] {
   const words = normalize(text).split(" ").filter(Boolean);
@@ -190,11 +214,28 @@ export function findInText(index: BotIndex, text: string, limit = MAX_MATCHES): 
   }
   const common = (c: Candidate) =>
     c.end - c.start === 1 && c.spelling.tokens.length === 1 && COMMON_WORDS.has(c.spelling.compact);
-  const named = pick(
-    candidates.filter((c) => !common(c)),
+  const isQuest = (c: Candidate) => c.found.kind === "quest";
+  const saysQuest = words.some((w) => w === "quest" || w === "quests");
+  const counts = (c: Candidate) =>
+    !c.spelling.plain || saysQuest || (c.start === 0 && c.end === words.length);
+  const questsNamed = pick(
+    candidates.filter((c) => isQuest(c) && counts(c)),
     words.length,
   );
-  const chosen = named.length ? named : pick(candidates.filter(common), words.length);
+  const others = candidates.filter((c) => !isQuest(c));
+  const named = pick(
+    others.filter((c) => !common(c)),
+    words.length,
+  );
+  const chosen = [
+    ...questsNamed,
+    ...(named.length || questsNamed.length ? named : pick(others.filter(common), words.length)),
+  ].sort((a, b) => a.start - b.start || Number(isQuest(b)) - Number(isQuest(a)));
+  const inQuest = (c: Candidate) =>
+    !isQuest(c) && questsNamed.some((q) => q.start <= c.start && c.end <= q.end);
+  for (let k = chosen.length - 1; k >= 0 && chosen.length > limit; k--) {
+    if (inQuest(chosen[k]!)) chosen.splice(k, 1);
+  }
   return chosen.slice(0, limit).map((c) => c.found);
 }
 
@@ -272,6 +313,16 @@ export function facts(f: Found): string {
         .filter(Boolean)
         .join(" · ");
     }
+    case "quest": {
+      const [first, ...others] = f.entry.posts;
+      // Another board's quest can ask for more ("Slay 15 Congas").
+      const also = others.map((p) =>
+        p.goal && p.goal !== first?.goal ? `${p.where} (${p.goal})` : p.where,
+      );
+      return [first?.where, first?.goal, also.length && `Also on ${also.join(", ")}`]
+        .filter(Boolean)
+        .join(" · ");
+    }
     case "monster": {
       const m = f.entry;
       return [
@@ -310,7 +361,7 @@ export function lookupRows(
     return {
       type: ResponseType.ChannelMessage,
       data: {
-        content: "I couldn't find a monster, item or weapon in that message.",
+        content: "I couldn't find a monster, item, weapon or quest in that message.",
         flags: EPHEMERAL,
       },
     };
@@ -341,7 +392,7 @@ export function lookupRows(
   };
 }
 
-const KINDS: readonly LookupKind[] = ["monster", "item", "weapon"];
+const KINDS: readonly LookupKind[] = ["monster", "item", "weapon", "quest"];
 
 /** A Post button's message and entry, from its custom_id. */
 function parsePost(id: string): { message: string; kind: LookupKind; key: string } | null {
@@ -355,6 +406,7 @@ const ENTRIES = {
   monster: (i: BotIndex) => i.monsters,
   item: (i: BotIndex) => i.items,
   weapon: (i: BotIndex) => i.weapons,
+  quest: (i: BotIndex) => i.quests,
 } as const;
 
 function known(index: BotIndex, kind: LookupKind, key: string): boolean {

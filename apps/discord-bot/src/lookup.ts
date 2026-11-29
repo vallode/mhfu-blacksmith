@@ -1,6 +1,7 @@
 /**
  * /monster, /item and /weapon: autocomplete on names, and an embed with the
- * site's card for it as its image, linking to its page. Monsters get tabs:
+ * site's card for it as its image, linking to its page. Quests have a reply
+ * too, for Look up in Blacksmith: their facts as fields. Monsters get tabs:
  * buttons that swap the card for the monster's drops (at a rank the menu
  * picks) or the quests it's hunted in, editing the same message.
  *
@@ -18,9 +19,9 @@ import {
   type Embed,
 } from "./discord.js";
 import { bestMatches } from "./match.js";
-import type { BotIndex, ItemEntry, MonsterEntry, WeaponEntry } from "./types.js";
+import type { BotIndex, ItemEntry, MonsterEntry, QuestEntry, WeaponEntry } from "./types.js";
 
-export type LookupKind = "monster" | "item" | "weapon";
+export type LookupKind = "monster" | "item" | "weapon" | "quest";
 
 /** The site's gold, for embeds. */
 export const EMBED_COLOR = 0xd9b863;
@@ -335,7 +336,70 @@ const weapon: Kind<WeaponEntry> = {
   },
 };
 
-const KINDS = { monster, item, weapon } as const;
+// ——— Quests ———
+
+/** A quest's reply: its first post's facts, and the boards it's also on with theirs. */
+function questReply(q: QuestEntry, urls: Urls): LookupReply {
+  const [first, ...others] = q.posts as [QuestEntry["posts"][number], ...QuestEntry["posts"]];
+  const url = `${urls.site}${first.path}`;
+  const zenny = (n: number) => `${n.toLocaleString("en-US")}z`;
+  const fields: Embed["fields"] = [];
+  if (first.map) fields.push({ name: "Map", value: first.map, inline: true });
+  if (first.reward !== undefined) {
+    fields.push({ name: "Reward", value: zenny(first.reward), inline: true });
+  }
+  if (first.fee !== undefined) {
+    fields.push({ name: "Fee", value: first.fee ? zenny(first.fee) : "Free", inline: true });
+  }
+  if (first.minutes !== undefined) {
+    fields.push({ name: "Time limit", value: `${first.minutes} min`, inline: true });
+  }
+  if (first.monsters.length) {
+    fields.push({ name: "Monsters", value: clip(first.monsters.join(", "), LIMITS.fieldValue) });
+  }
+  if (others.length) {
+    // A line each: the same title on another board can be another quest
+    // ("Slay 15 Congas"), with its own reward.
+    const lines: string[] = [];
+    let length = 0;
+    for (const p of others) {
+      const facts = [p.goal, p.reward !== undefined && zenny(p.reward)].filter(Boolean);
+      const line = [`[${p.where}](${urls.site}${p.path})`, ...facts].join(" · ");
+      if (length + line.length + 1 > LIMITS.fieldValue) break;
+      lines.push(line);
+      length += line.length + 1;
+    }
+    fields.push({ name: "Also posted on", value: lines.join("\n") });
+  }
+  return {
+    embeds: [
+      {
+        author: {
+          name: `Quest · ${first.where}`,
+          ...(first.icon && { icon_url: `${urls.assets}${first.icon}` }),
+        },
+        title: q.name,
+        url,
+        ...(first.goal && { description: first.goal }),
+        color: EMBED_COLOR,
+        fields,
+      },
+    ],
+    components: linkRow(linkButton("Page", url)),
+  };
+}
+
+const quest: Kind<QuestEntry> = {
+  entries: (i) => i.quests,
+  key: (q) => `q:${q.slug}`,
+  spellings: (q) => [q.name],
+  icon: (q) => q.posts[0]?.icon,
+  label: (q) => `${q.name} (${q.posts[0]?.where ?? "Quest"})`,
+  path: (q) => q.posts[0]!.path,
+  reply: questReply,
+};
+
+const KINDS = { monster, item, weapon, quest } as const;
 
 /** Autocomplete choices for what's been typed so far. */
 export function autocomplete(

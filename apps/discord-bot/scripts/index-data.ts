@@ -35,6 +35,7 @@ import type {
   ItemEntry,
   MonsterEntry,
   MonsterQuest,
+  QuestEntry,
   SkillEntry,
   WeaponEntry,
 } from "../src/types.js";
@@ -111,10 +112,10 @@ export function weakElements(hitzones: MonsterRecord["hitzones"]): string[] {
     .map((e) => e.element);
 }
 
-function monsters(strings: Strings): MonsterEntry[] {
+function monsters(strings: Strings, listed: ListedQuest[]): MonsterEntry[] {
   const aliases = strings.aliases.monster ?? {};
   const drops = buildDetailCardData().drops;
-  const quests = questsByMonster();
+  const quests = questsByMonster(listed);
   return MONSTER_CATEGORIES.flatMap((category) => {
     const named = readData<{ monsters: MonsterRecord[] }>(
       DATA_DIR,
@@ -167,44 +168,94 @@ const QUEST_FILES = [
   "challenge",
 ];
 
-/** Every quest a monster is a large monster or the target in, by name: board order, then stars. */
-function questsByMonster(): Map<string, MonsterQuest[]> {
-  const out = new Map<string, { quest: MonsterQuest; hub: number; stars: number; id: number }[]>();
+interface QuestRecord extends QuestAppearance {
+  title?: string;
+  map?: string | null;
+  fee?: number;
+  reward?: number;
+  time_limit_minutes?: number;
+}
+
+interface ListedQuest {
+  q: QuestRecord & { title: string };
+  /** "Guild LR ★5", "Village ★3" */
+  where: string;
+  path: string;
+  hub: number;
+}
+
+/** The quests the site lists, as the site's questsWithMonster orders them: by board, then stars, then ID. */
+function listedQuests(): ListedQuest[] {
+  const out: ListedQuest[] = [];
   for (const file of QUEST_FILES) {
-    const { quests } = readData<{
-      quests: (QuestAppearance & { title?: string })[];
-    }>(DATA_DIR, "quests", `${file}.json`);
+    const { quests } = readData<{ quests: QuestRecord[] }>(DATA_DIR, "quests", `${file}.json`);
     for (const q of quests) {
       const hub = questHubSlug(q.hub, q.rank);
-      if (!hub || isHiddenQuest(q.id) || !q.title) continue;
-      const where = questWhere(q.hub, q.rank, q.stars);
-      const star = where.lastIndexOf(" ");
-      const names = new Set(q.large_monsters.map((m) => m.monster));
-      if (q.target) names.add(q.target.monster);
-      for (const name of names) {
-        const list = out.get(name) ?? [];
-        list.push({
-          quest: {
-            board: where.slice(0, star),
-            stars: where.slice(star + 1),
-            title: q.title,
-            path: questHref({ hub, id: q.id }),
-          },
-          hub: QUEST_HUB_SLUGS.indexOf(hub),
-          stars: q.stars,
-          id: q.id,
-        });
-        out.set(name, list);
-      }
+      const title = q.title?.trim();
+      if (!hub || isHiddenQuest(q.id) || !title) continue;
+      out.push({
+        q: { ...q, title },
+        where: questWhere(q.hub, q.rank, q.stars),
+        path: questHref({ hub, id: q.id }),
+        hub: QUEST_HUB_SLUGS.indexOf(hub),
+      });
     }
   }
-  // As the site's questsWithMonster: by board, then stars, then ID.
-  return new Map(
-    [...out].map(([name, list]) => [
-      name,
-      list.sort((a, b) => a.hub - b.hub || a.stars - b.stars || a.id - b.id).map((e) => e.quest),
-    ]),
-  );
+  return out.sort((a, b) => a.hub - b.hub || a.q.stars - b.q.stars || a.q.id - b.q.id);
+}
+
+/** The names of a quest's large monsters and its target. */
+function questMonsters(q: QuestRecord): string[] {
+  const names = new Set(q.large_monsters.map((m) => m.monster));
+  if (q.target) names.add(q.target.monster);
+  return [...names];
+}
+
+/** Every quest a monster is a large monster or the target in, by name: board order, then stars. */
+function questsByMonster(listed: ListedQuest[]): Map<string, MonsterQuest[]> {
+  const out = new Map<string, MonsterQuest[]>();
+  for (const { q, where, path } of listed) {
+    const star = where.lastIndexOf(" ");
+    for (const name of questMonsters(q)) {
+      const list = out.get(name) ?? [];
+      list.push({
+        board: where.slice(0, star),
+        stars: where.slice(star + 1),
+        title: q.title,
+        path,
+      });
+      out.set(name, list);
+    }
+  }
+  return out;
+}
+
+/**
+ * Quests by title: one entry for a title posted on several boards, its
+ * posts in board order. Its icon is its first monster's portrait.
+ */
+function quests(listed: ListedQuest[], monsters: MonsterEntry[]): QuestEntry[] {
+  const portraits = new Map(monsters.map((m) => [m.name, m.icon]));
+  const out = new Map<string, QuestEntry>();
+  for (const { q, where, path } of listed) {
+    const slug = slugify(q.title);
+    const entry = out.get(slug) ?? { name: q.title, slug, posts: [] };
+    const names = questMonsters(q);
+    const icon = names.map((n) => portraits.get(n)).find(Boolean);
+    entry.posts.push({
+      where,
+      path,
+      ...(q.goal && { goal: q.goal.replace(/\s+/g, " ").trim() }),
+      ...(q.map && { map: q.map }),
+      ...(q.fee !== undefined && { fee: q.fee }),
+      ...(q.reward !== undefined && { reward: q.reward }),
+      ...(q.time_limit_minutes !== undefined && { minutes: q.time_limit_minutes }),
+      monsters: names,
+      ...(icon && { icon }),
+    });
+    out.set(slug, entry);
+  }
+  return [...out.values()];
 }
 
 function items(strings: Strings): ItemEntry[] {
@@ -322,11 +373,14 @@ function armor(): ArmorEntry[] {
 
 export function buildIndex(): BotIndex {
   const strings = readData<Strings>(DATA_DIR, "strings", "en.json");
+  const listed = listedQuests();
+  const monsterEntries = monsters(strings, listed);
   return {
-    monsters: monsters(strings),
+    monsters: monsterEntries,
     items: items(strings),
     weapons: weapons(),
     skills: skills(),
     armor: armor(),
+    quests: quests(listed, monsterEntries),
   };
 }

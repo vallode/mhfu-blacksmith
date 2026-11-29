@@ -12,7 +12,7 @@ the response as the reply, so there's no gateway process to keep running.
 | `/weapon name:`       | The weapon's card: stats, sharpness, upgrades and materials; links to its page and tree |
 | `/settings string:`   | A RandomFU settings string's seed, preset and every option it changes                   |
 | `/sets request:`      | A plain-English request as a set builder search: a link that opens with it filled in    |
-| Look up in Blacksmith | On any message (right-click › Apps): the monsters, items and weapons it names           |
+| Look up in Blacksmith | On any message (right-click › Apps): the monsters, items, weapons and quests it names   |
 
 Each reply is an embed with the site's card as its image, the game icon in
 its author line and the bar in the rarity's colour. A monster's buttons swap
@@ -25,11 +25,20 @@ It finds up to five names in the message, loosely spelled ("where do i farm
 rath plates?? still running bone g" finds Rathian Plate and Bone G):
 nicknames, plurals, words typed short and names run together count, the
 longer of two overlapping names wins, and everyday words that are also items
-("map", "stone") count only when nothing else is named. Only you see the answer: a row for
-each, linked to its page, with an item's best source, a weapon's type,
-attack and rarity, or a monster's type and weakness. Its buttons post that
-entry's usual `/monster`, `/item` or `/weapon` reply in the channel, under a
-link to the message it answers, or all of them in one. Discord sends the
+("map", "stone") count only when nothing else is named. Quest titles are
+everyday words ("Absolute Power"), so they take every word in full, and
+don't use up the words they share with a monster: "slay the great kut-ku"
+finds the quest and Yian Kut-Ku (past five names, such monsters go first).
+A short title naming no monster ("Monster Hunter", "Two Queens") counts
+only in a message that says "quest", or that is nothing but the title. A
+title on several boards is one entry, which says where another board's
+quest asks for something else.
+Only you see the answer: a row for each, linked to its page, with an item's
+best source, a weapon's type, attack and rarity, a monster's type and
+weakness, or a quest's board, goal and other boards. Its buttons post that
+entry's usual `/monster`, `/item` or `/weapon` reply in the channel (a
+quest's: its map, reward, fee, time limit and monsters), under a link to the
+message it answers, or all of them in one. Discord sends the
 message's text with the command, so the bot needs no message content intent.
 It's `src/message-lookup.ts`.
 

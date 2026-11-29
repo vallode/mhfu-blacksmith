@@ -138,6 +138,34 @@ export interface ArmorEntry {
   sex: "Male" | "Female" | "Both";
 }
 
+/** Quests by title: a title posted on several boards is one entry. */
+export interface QuestEntry {
+  /** The quest's title. */
+  name: string;
+  slug: string;
+  /** Each quest with this title, in board order, then stars. */
+  posts: QuestPost[];
+}
+
+export interface QuestPost {
+  /** "Guild LR ★5", "Village ★3", "Guild G★2" */
+  where: string;
+  /** Its page, a path on the site. */
+  path: string;
+  /** "Hunt a Yian Kut-Ku", on one line. */
+  goal?: string;
+  map?: string;
+  /** Zenny, when the data has it. */
+  fee?: number;
+  reward?: number;
+  /** Its time limit, in minutes. */
+  minutes?: number;
+  /** Its large monsters and target, by name. */
+  monsters: string[];
+  /** Its first monster's portrait, a path on the site. */
+  icon?: string;
+}
+
 export interface BotIndex {
   monsters: MonsterEntry[];
   items: ItemEntry[];
@@ -145,4 +173,6 @@ export interface BotIndex {
   /** Every positive activation the set builder takes, in skills.json's order. */
   skills: SkillEntry[];
   armor: ArmorEntry[];
+  /** Every quest the site lists, by title. */
+  quests: QuestEntry[];
 }
