@@ -8,6 +8,7 @@ import {
   AFFINITY_SKILLS,
   ATTACK_SKILLS,
   DEMONDRUGS,
+  GUNNERY,
   HORN_ATTACK,
   HORN_ELEMENT,
   LOW_HEALTH,
@@ -54,6 +55,7 @@ const CHOICES: { [K in keyof Buffs]: Buffs[K] extends boolean ? "boolean" : obje
   lowHealth: LOW_HEALTH,
   affinitySkill: AFFINITY_SKILLS,
   elementAttack: "boolean",
+  gunnery: GUNNERY,
   hornElement: HORN_ELEMENT,
   sharpnessPlus: "boolean",
 };

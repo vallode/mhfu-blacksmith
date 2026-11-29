@@ -3,7 +3,13 @@
   "title": "Motion values file",
   "description": "Each weapon type's attacks and their hits' motion values: the percentage of the weapon's raw attack a hit deals before sharpness and hitzones. The values are game_task's Blademaster attack table (packages/mhfu-extract/src/tables/motion-values.ts); which rows make up which move is hand-made (src/overlay/weapon-moves.json). The bowgun shots are game_task's shot tables (src/tables/shots.ts).",
   "type": "object",
-  "required": ["demon_mode_multiplier", "weapons", "bowgun_shot_multiplier", "shots"],
+  "required": [
+    "demon_mode_multiplier",
+    "weapons",
+    "bowgun_shot_multiplier",
+    "shots",
+    "gunlance_shells"
+  ],
   "additionalProperties": false,
   "properties": {
     "demon_mode_multiplier": {
@@ -26,9 +32,70 @@
       "type": "array",
       "description": "The bowgun ammo that deals damage through the shot hitzone, by shot ID, with what Crag and Clust S burst into",
       "items": { "$ref": "#/definitions/shot" }
+    },
+    "gunlance_shells": {
+      "type": "object",
+      "description": "The Gunlance's shots (Fire) by shelling type and level, and Wyvern's Fire by level: game_task's shell power tables (packages/mhfu-extract/src/tables/shells.ts). Gunnery Master and King raise the power by ×1.1 and ×1.2, not the fire.",
+      "required": ["low_sharpness_multiplier", "low_sharpness_below", "shots", "wyvern_fire"],
+      "additionalProperties": false,
+      "properties": {
+        "low_sharpness_multiplier": {
+          "type": "number",
+          "description": "A shot fired in a sharpness colour below low_sharpness_below deals this times its power and fire, each truncated; Wyvern's Fire doesn't"
+        },
+        "low_sharpness_below": {
+          "type": "integer",
+          "description": "The sharpness colour (0 red) from which shots deal their full power"
+        },
+        "shots": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["type", "level", "power", "fire"],
+            "additionalProperties": false,
+            "properties": {
+              "type": { "enum": ["Normal", "Spread", "Long"] },
+              "level": { "type": "integer", "minimum": 1, "maximum": 5 },
+              "power": { "$ref": "#/definitions/shellPower" },
+              "fire": { "$ref": "#/definitions/shellFire" },
+              "hits": { "$ref": "#/definitions/shellHits" }
+            }
+          }
+        },
+        "wyvern_fire": {
+          "type": "array",
+          "description": "The same for every shelling type",
+          "items": {
+            "type": "object",
+            "required": ["level", "power", "fire"],
+            "additionalProperties": false,
+            "properties": {
+              "level": { "type": "integer", "minimum": 1, "maximum": 5 },
+              "power": { "$ref": "#/definitions/shellPower" },
+              "fire": { "$ref": "#/definitions/shellFire" },
+              "hits": { "$ref": "#/definitions/shellHits" }
+            }
+          }
+        }
+      }
     }
   },
   "definitions": {
+    "shellPower": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Damage dealt as it is: attack, the raw hitzone, sharpness and affinity don't change it"
+    },
+    "shellFire": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Fire, dealt as trunc(fire × the part's fire hitzone / 100)"
+    },
+    "shellHits": {
+      "type": "integer",
+      "minimum": 2,
+      "description": "How many times it hits, when more than once"
+    },
     "shot": {
       "type": "object",
       "required": ["shot", "ammo", "level", "motion_value"],
