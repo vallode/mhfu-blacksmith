@@ -31,6 +31,7 @@ import {
   buffedAffinity,
   buffedAttack,
   drawCritical,
+  affinityKind,
   rolledAffinity,
   hitElement,
   weaponAttributes,
@@ -92,18 +93,16 @@ function motionSetup(
   const melee = gunnerSharpness === undefined;
   const weaponAffinity = Number.parseInt(weapon.affinity ?? "0", 10) || 0;
   const affinityAt = (l: number) => buffedAffinity(weaponAffinity, buffs, l);
-  const kindOf = (a: number): Exclude<HitKind, "normal"> | null =>
-    a > 0 ? "critical" : a < 0 ? "weak" : null;
   // Affinity isn't rolled in red sharpness, nor for the Bow's melee hits.
   const affinity = rolledAffinity(weaponAffinity, buffs, melee ? level : null);
-  const crit = kindOf(affinity);
+  const crit = affinityKind(affinity);
   // The critical's column stays at every sharpness the weapon reaches, so
   // the table keeps its layout: its kind is the first colour's that lands one.
   const critColumn = melee
     ? (crit ??
       levels
         .filter((l) => l > 0)
-        .map((l) => kindOf(affinityAt(l)))
+        .map((l) => affinityKind(affinityAt(l)))
         .find(Boolean) ??
       null)
     : null;

@@ -4,16 +4,26 @@ import Loading from "@/components/Loading";
 import Choice from "./Choice";
 import type { HitzoneState } from "./hitzone-state";
 import type { WeaponSettings } from "./weapon-settings";
+import HitsDamage from "./HitsDamage";
 import { useGameText, useLocale, useT } from "@/context/LanguageContext";
 import {
   BOW_COATINGS,
   bowCharges,
-  chargeDamage,
+  chargeHits,
   type ArrowMods,
   type BowCoating,
+  type BowShotArrows,
 } from "@/lib/arrows";
 import { useShots } from "@/lib/client-data";
-import { buffedAttack, hitElementValue, weaponAttributes, type Buffs } from "@/lib/damage-buffs";
+import {
+  affinityKind,
+  buffedAttack,
+  hitElementValue,
+  shotAffinity,
+  weaponAttributes,
+  type Buffs,
+} from "@/lib/damage-buffs";
+import type { HitKind } from "@/lib/motion-values";
 import { SHOT_ELEMENTS, type ShotHitzones } from "@/lib/shots";
 import type { Weapon } from "@/lib/types";
 import { motionName, motionValueTable } from "@/styles/tables";
@@ -92,8 +102,10 @@ export function BowSettings({ weapon, settings }: { weapon: Weapon; settings: We
  * A bow's damage table: each charge level, the shot it fires, its arrows'
  * motion values and the damage they deal on the page's target, in the
  * distance stage and with the coating picked, with the hunter's `buffs` on
- * the true attack and the element. The damage page's calculator for the
- * Bow, above its melee rows.
+ * the true attack and the element, and on a critical when the affinity
+ * lands one. A shot's damage counts every arrow and hit on the part, each
+ * arrow's under it. The damage page's calculator for the Bow, above its
+ * melee rows.
  */
 export default function ArrowDamage({
   weapon,
@@ -142,6 +154,21 @@ export default function ArrowDamage({
     >),
   };
   const shotTypes = t.equipment.weapon.shotTypes;
+  const crit = affinityKind(shotAffinity(weapon, buffs));
+  const dealt = (shot: BowShotArrows, charge: number, hit: HitKind) => {
+    const hits = chargeHits(arrows, {
+      trueAttack,
+      charge,
+      shot,
+      element,
+      zone: struck,
+      stage: settings.stage,
+      mods: { ...arrowMods(buffs), hit },
+      coating,
+      defense,
+    });
+    return <HitsDamage total={hits.reduce((sum, a) => sum + a.damage * a.hits, 0)} hits={hits} />;
+  };
 
   return (
     <table className={motionValueTable}>
@@ -153,7 +180,18 @@ export default function ArrowDamage({
               {tm.mv}
             </abbr>
           </th>
-          <th>{tm.damage}</th>
+          <th>
+            <abbr className="no-underline" title={ta.damageHint}>
+              {tm.damage}
+            </abbr>
+          </th>
+          {crit && (
+            <th>
+              <abbr className="no-underline" title={tm.critHint[crit]}>
+                {tm.crit[crit]}
+              </abbr>
+            </th>
+          )}
         </tr>
       </thead>
       <tbody>
@@ -182,21 +220,8 @@ export default function ArrowDamage({
                   )}
                 </span>
               </td>
-              <td>
-                {formatNumber(
-                  chargeDamage(arrows, {
-                    trueAttack,
-                    charge,
-                    shot,
-                    element,
-                    zone: struck,
-                    stage: settings.stage,
-                    mods: arrowMods(buffs),
-                    coating,
-                    defense,
-                  }),
-                )}
-              </td>
+              {dealt(shot, charge, "normal")}
+              {crit && dealt(shot, charge, crit)}
             </tr>
           ) : null,
         )}

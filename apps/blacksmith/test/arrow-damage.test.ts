@@ -8,6 +8,7 @@ import {
   arrowPower,
   bowCharges,
   chargeDamage,
+  chargeHits,
   type BowShotArrows,
 } from "../src/lib/arrows";
 import type { MotionValuesFile } from "../src/lib/motion-values";
@@ -60,6 +61,9 @@ test("the factor takes the charge level, Temper, the Power Coating and the kind'
   assert.equal(arrowFactor(FILE, 100, 1, "scatter", { normalUp: true, pierceUp: true }), 1);
   assert.equal(arrowFactor(FILE, 100, 1, "scatter", { pelletUp: true }), f(1.3));
   assert.equal(arrowFactor(FILE, 100, 1, "pierce", { pierceUp: true }), f(1.1));
+  // A critical or negative one, after the charge level.
+  assert.equal(arrowFactor(FILE, 200, 2, "rapid", { hit: "critical" }), f(f(3) * f(1.25)));
+  assert.equal(arrowFactor(FILE, 200, 2, "rapid", { hit: "weak" }), f(f(3) * f(0.75)));
 });
 
 test("power is truncated and held to 1–255, then scaled by the distance stage", () => {
@@ -98,6 +102,7 @@ test("a charge shot sums its arrows, a piercing arrow over its hits, each defend
   assert.equal(chargeDamage(FILE, { ...base, shot: rapid3, defense: 0.5 }), 12 + 4 + 2);
   // Pierce Lv1: 6 × 3 = 18 → 27 power, 12 a hit, three hits.
   assert.equal(chargeDamage(FILE, { ...base, shot: shot("Prce", 1) }), 36);
+  assert.deepEqual(chargeHits(FILE, { ...base, shot: shot("Prce", 1) }), [{ damage: 12, hits: 3 }]);
   // Every arrow carries the element.
   const fire = { ...base, shot: rapid3, element: { type: "fire" as const, value: 30 } };
   // Lv3 × 1: 30 fire on 20, 6 an arrow.

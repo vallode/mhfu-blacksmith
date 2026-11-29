@@ -219,6 +219,9 @@ export const motionValues = {
     stageAt: (stage: string, multiplier: string) => `×${multiplier} ${stage}`,
     coating: "Coating",
     noCoating: "None",
+    /** The damage column's hint: every arrow on the part struck. */
+    damageHint:
+      "Every arrow and hit on the same part. Under it, each arrow's damage, a piercing arrow's × its hits.",
     loadError: "Couldn't load the arrows.",
   },
   /** Bowguns: each shot the weapon loads instead of moves. */
@@ -242,6 +245,8 @@ export const motionValues = {
     fixedExplosionHint: "The explosion deals fixed damage, whatever the attack or shot hitzone.",
     /** The hitzone for the shots' elements, when no monster part is picked. */
     elementHitzone: "Element hitzone",
+    /** The damage column's hint: a shot's hits all on the part struck. */
+    damageHint: "Every hit on the same part. Under it, one hit's damage × how many times it hits.",
     loadError: "Couldn't load the shots.",
   },
   /**

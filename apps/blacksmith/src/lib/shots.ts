@@ -2,7 +2,7 @@
  * Bowgun shot damage: the damage calculator's Shots table. Pure, for client
  * components. How the game works it out is a static read of the EU disc's
  * code (packages/mhfu-extract `tables/shots.ts`), not checked in game, and
- * leaves out rapid fire, affinity and the monster's state.
+ * leaves out rapid fire and the monster's state.
  *
  * Skills and Felyne Kitchen skills (`ShotMods`) scale a bullet's attack as it
  * is fired (EU game_task 0x09B70484 and on, the flags set at 0x09B70130): its
@@ -13,8 +13,16 @@
  * factor, truncated. Flame, Water, Thunder and Freeze S's element takes the
  * factor with Felyne Temper alone, and those four and Dragon S's then × 1.2
  * for Element Attack Up and × the Horn's Elemental Attack Up, each truncated.
+ *
+ * Affinity: each bullet rolls once as it is made (EU 0x09B6F830, the
+ * hunter's affinity with skills and no sharpness bonus), and a critical
+ * (bullet +0x128 = 1) or negative one (2) multiplies the attack factor by
+ * 1.25 or 0.75 after the S Up skills (0x09B70A08), so the power changes and
+ * the element doesn't. A pierce shot re-arms after each hit without rolling
+ * again (0x09B71D88), so all its hits share the roll; whether Pellet S's
+ * pellets roll apart is untraced. Clust S's bomblets skip the roll.
  */
-import { defended } from "./motion-values";
+import { defended, type HitKind } from "./motion-values";
 import type { BowArrowsFile } from "./arrows";
 import type { Weapon } from "./types";
 
@@ -100,7 +108,12 @@ export interface ShotMods {
   elementAttack?: boolean;
   /** The Horn's Elemental Attack Up on the elemental shots: × 1.15, or × 1.2 played again. */
   hornElement?: number;
+  /** The bullet's affinity roll: a critical × 1.25, a negative one × 0.75 on its power. */
+  hit?: HitKind;
 }
+
+/** A critical's and a negative critical's multiplier on a bullet's attack factor (EU 0x09B70A18, 0x09B70A3C). */
+export const SHOT_CRITICAL: Record<HitKind, number> = { normal: 1, critical: 1.25, weak: 0.75 };
 
 /** Shot IDs: Normal S, Pierce S and Pellet S Lv1–3; Flame to Freeze S; Dragon S. */
 const NORMAL = [0, 2];
@@ -127,6 +140,7 @@ export function shotFactor(trueAttack: number, shot: number, mods: ShotMods = {}
     if (mods.aim) factor = times(factor, 1.1);
   } else if (within(shot, PIERCE) && mods.pierceUp) factor = times(factor, 1.1);
   else if (within(shot, PELLET) && mods.pelletUp) factor = times(factor, 1.3);
+  if (mods.hit && mods.hit !== "normal") factor = times(factor, SHOT_CRITICAL[mods.hit]);
   return factor;
 }
 
@@ -207,7 +221,17 @@ export function explosionHitDamage(
   );
 }
 
-/** A shot's damage over all its hits, and every explosion's after them. */
+/** One hit of a shot, with the quest's `defense` multiplier on it. */
+export const shotHit = (
+  trueAttack: number,
+  s: ShotValue,
+  zone: ShotHitzones,
+  multiplier: number,
+  defense = 1,
+  mods: ShotMods = {},
+) => defended(shotHitDamage(trueAttack, s, zone, multiplier, mods), defense);
+
+/** A shot's damage over all its hits, on the one part, and every explosion's after them. */
 export const shotDamage = (
   trueAttack: number,
   s: ShotValue,
@@ -219,7 +243,7 @@ export const shotDamage = (
   gunnery = 1,
   mods: ShotMods = {},
 ) =>
-  defended(shotHitDamage(trueAttack, s, zone, multiplier, mods), defense) * (s.hits ?? 1) +
+  shotHit(trueAttack, s, zone, multiplier, defense, mods) * (s.hits ?? 1) +
   (s.explosion
     ? // A fixed explosion (Crag S's) is left unscaled, as it ignores attack
       // and hitzone; whether the game applies the defense to it is unchecked.

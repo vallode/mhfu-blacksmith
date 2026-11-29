@@ -8,12 +8,14 @@ import {
   shotDamage,
   shotElement,
   shotFactor,
+  shotHit,
   shotHitDamage,
   shotPower,
   type ShotValue,
 } from "../src/lib/shots";
 import type { Weapon } from "../src/lib/types";
 
+const f = Math.fround;
 const ZONE = { shot: 45, fire: 10, water: 30, thunder: 0, ice: 20, dragon: 35 };
 const NORMAL_2: ShotValue = { shot: 1, ammo: "Normal S", level: 2, motion_value: 12 };
 const PIERCE_1: ShotValue = { shot: 3, ammo: "Pierce S", level: 1, motion_value: 10, hits: 3 };
@@ -51,6 +53,19 @@ test("a hit is its power × the shot hitzone × the bowgun multiplier, plus its 
 
 test("a shot's damage is every hit's", () => {
   assert.equal(shotDamage(230, PIERCE_1, ZONE, 1.15), 3 * shotHitDamage(230, PIERCE_1, ZONE, 1.15));
+  assert.equal(
+    shotDamage(230, PIERCE_1, ZONE, 1.15, 0.5),
+    3 * shotHit(230, PIERCE_1, ZONE, 1.15, 0.5),
+  );
+});
+
+test("a critical scales the attack factor after the S Ups, and leaves the element", () => {
+  assert.equal(shotFactor(200, 1, { hit: "critical" }), 2.5);
+  assert.equal(shotFactor(200, 1, { hit: "weak" }), 1.5);
+  assert.equal(shotFactor(100, 0, { normalUp: true, hit: "critical" }), f(f(1.1) * 1.25));
+  // Normal S Lv2 at 230: trunc(12 × 2.875) = 34, trunc(34 × 0.45 × 1.15) = 17.
+  assert.equal(shotHitDamage(230, NORMAL_2, ZONE, 1.15, { hit: "critical" }), 17);
+  assert.equal(shotElement(230, FLAME, { hit: "critical" }), shotElement(230, FLAME));
 });
 
 const CRAG_1: ShotValue = {

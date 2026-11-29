@@ -9,10 +9,11 @@
  * arrow's kind); then × the distance stage's multiplier, truncated and held
  * to 1–255. A hit deals trunc(power × shot hitzone / 100) (a bow takes no
  * bowgun multiplier) plus trunc(element × element hitzone / 100), the
- * element × the charge level's element multiplier. Affinity isn't rolled
- * here, as in the bowgun table.
+ * element × the charge level's element multiplier. A volley's arrows share
+ * one affinity roll (EU 0x09B8C4EC), whose critical (× 1.25) or negative one
+ * (× 0.75) is in the factor; the element doesn't take it.
  */
-import { defended } from "./motion-values";
+import { defended, type HitKind } from "./motion-values";
 import type { ShotElement, ShotHitzones } from "./shots";
 import type { Weapon } from "./types";
 
@@ -65,6 +66,8 @@ export interface ArrowMods {
   pelletUp?: boolean;
   temper?: boolean;
   aim?: boolean;
+  /** The volley's affinity roll. */
+  hit?: HitKind;
 }
 
 /** A bow's coatings, as the weapons' `coatings` name them; "none" loads none. */
@@ -95,8 +98,8 @@ export function bowCharges(file: BowArrowsFile, w: Weapon): (BowShotArrows | nul
 /**
  * The factor on an arrow's motion value: true attack / 100, × Felyne Temper,
  * × a Power Coating, × the charge level's multiplier (Lv1's raised by
- * `aim`), × the arrow kind's S Up, each a float32 multiply (EU game_task
- * 0x09B8E44C on).
+ * `aim`), × a critical's or negative critical's, × the arrow kind's S Up,
+ * each a float32 multiply (EU game_task 0x09B8E44C on).
  */
 export function arrowFactor(
   file: BowArrowsFile,
@@ -113,6 +116,8 @@ export function arrowFactor(
   const level =
     charge === 0 && mods.aim ? file.felyne_charge_multiplier : file.charge_multipliers[charge];
   x = f(x * f(level ?? 1));
+  if (mods.hit === "critical") x = f(x * f(m.critical));
+  if (mods.hit === "weak") x = f(x * f(m.negative_critical));
   if (kind === "rapid" && mods.normalUp) x = f(x * f(m.normal_up));
   if (kind === "pierce" && mods.pierceUp) x = f(x * f(m.pierce_up));
   if (kind === "scatter" && mods.pelletUp) x = f(x * f(m.pellet_up));
@@ -178,16 +183,23 @@ export interface ChargeDamageInput {
   defense?: number;
 }
 
-/** A charge shot's damage: every arrow's, a piercing arrow's over all its hits. */
-export function chargeDamage(file: BowArrowsFile, c: ChargeDamageInput): number {
+/** Each arrow of a charge shot: one hit's damage, and how many times a piercing arrow hits. */
+export function chargeHits(file: BowArrowsFile, c: ChargeDamageInput) {
   const coating = c.coating ?? "none";
   const factor = arrowFactor(file, c.trueAttack, c.charge, c.shot.kind, c.mods, coating);
   const element = c.element && {
     type: c.element.type,
     value: arrowElement(file, c.element.value, c.charge, coating),
   };
-  return c.shot.arrows.reduce((sum, a) => {
-    const power = arrowPower(file, a.motion_value, factor, c.stage, coating);
-    return sum + defended(arrowHitDamage(power, element, c.zone), c.defense ?? 1) * (a.hits ?? 1);
-  }, 0);
+  return c.shot.arrows.map((a) => ({
+    damage: defended(
+      arrowHitDamage(arrowPower(file, a.motion_value, factor, c.stage, coating), element, c.zone),
+      c.defense ?? 1,
+    ),
+    hits: a.hits ?? 1,
+  }));
 }
+
+/** A charge shot's damage: every arrow's on the one part, a piercing arrow's over all its hits. */
+export const chargeDamage = (file: BowArrowsFile, c: ChargeDamageInput): number =>
+  chargeHits(file, c).reduce((sum, a) => sum + a.damage * a.hits, 0);

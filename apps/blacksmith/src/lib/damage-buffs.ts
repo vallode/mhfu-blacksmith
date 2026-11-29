@@ -217,6 +217,17 @@ export function buffedAffinity(weapon: number, b: Buffs, sharpness: number | nul
 export const rolledAffinity = (weapon: number, b: Buffs, sharpness: number | null): number =>
   sharpness === null || sharpness === 0 ? 0 : buffedAffinity(weapon, b, sharpness);
 
+/**
+ * The affinity a bowgun's bullets and a bow's arrows roll: the weapon's with
+ * skills, and no sharpness bonus (EU game_task 0x09B6F830, 0x09B8C4EC).
+ */
+export const shotAffinity = (w: Weapon, b: Buffs): number =>
+  buffedAffinity(Number.parseInt(w.affinity ?? "0", 10) || 0, b, null);
+
+/** What an affinity lands: a critical above 0, a negative one below, none at 0. */
+export const affinityKind = (a: number): "critical" | "weak" | null =>
+  a > 0 ? "critical" : a < 0 ? "weak" : null;
+
 /** Dual Blades' element: × 0.7 on every hit, and again on rows 101 to 108 (Lunging Slash, Demon Dance's last two). */
 export const DUAL_BLADES_ELEMENT = 0.7;
 const TWICE_SCALED_ROWS = [101, 108] as const;

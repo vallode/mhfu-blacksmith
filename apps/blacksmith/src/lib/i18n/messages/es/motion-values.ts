@@ -178,6 +178,9 @@ export const motionValues: Messages["motionValues"] = {
     stageAt: (stage: string, multiplier: string) => `×${multiplier} ${stage}`,
     coating: "Vial",
     noCoating: "Ninguno",
+    /** The damage column's hint: every arrow on the part struck. */
+    damageHint:
+      "Todas las flechas e impactos en la misma parte. Debajo, el daño de cada flecha; el de una flecha perforante × sus impactos.",
     loadError: "No se pudieron cargar las flechas.",
   },
   shots: {
@@ -189,6 +192,9 @@ export const motionValues: Messages["motionValues"] = {
     fixedExplosionHint:
       "La explosión causa daño fijo, sea cual sea el ataque o el punto débil de disparo.",
     elementHitzone: "Punto débil elemental",
+    /** The damage column's hint: a shot's hits all on the part struck. */
+    damageHint:
+      "Todos los impactos en la misma parte. Debajo, el daño de un impacto × cuántas veces impacta.",
     loadError: "No se pudieron cargar los disparos.",
   },
   moves: {
