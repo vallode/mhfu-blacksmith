@@ -131,8 +131,12 @@ export const equipment = {
     recoil: "Recoil:",
     reload: "Reload:",
     affinity: "Affinity:",
-    /** Options' Effective raw: at the best sharpness, then with Sharpness +1. */
-    effectiveRaw: "Effective raw:",
+    /** The Damage tab: effective raw and element at the best sharpness, then with Sharpness +1. */
+    damage: {
+      effective: "Effective",
+      raw: "Raw",
+      plus: (color: string) => `+1 ${color}`,
+    },
     /** Gunlance shelling type beside the attack: "[Long Type]". */
     shellingType: (type: string) => `[${type} Type]`,
     shellingLevel: (level: number | string) => `Shelling Lv${level}`,
@@ -151,6 +155,7 @@ export const equipment = {
       specialAmmo: "Special Ammo",
       coatings: "Coatings",
       melodies: "Melodies",
+      damage: "Damage",
     },
     /** Bow charge levels. */
     chargeAttack: "[Charge Attack]",

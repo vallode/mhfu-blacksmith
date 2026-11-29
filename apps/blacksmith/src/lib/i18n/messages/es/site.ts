@@ -45,10 +45,6 @@ export const site: Messages["site"] = {
       label: "Valores reales",
       note: "Muestra entre corchetes los valores reales de ataque y elemento junto a los del juego.",
     },
-    showEffectiveRaw: {
-      label: "Ataque efectivo",
-      note: "Muestra el ataque efectivo del arma en su página: ataque real × el multiplicador del filo × (1 + 0,25 × afinidad), con su mejor filo y con Filo +1.",
-    },
     animateHighlights: {
       label: "Resaltado animado",
       note: "Hace parpadear el resaltado verde de las filas señaladas y seleccionadas. Con No, se queda fijo.",
