@@ -55,7 +55,13 @@ const CHOICES: { [K in keyof Buffs]: Buffs[K] extends boolean ? "boolean" : obje
   lowHealth: LOW_HEALTH,
   affinitySkill: AFFINITY_SKILLS,
   elementAttack: "boolean",
+  artOfUnsheathing: "boolean",
   gunnery: GUNNERY,
+  normalUp: "boolean",
+  pierceUp: "boolean",
+  pelletUp: "boolean",
+  felyneTemper: "boolean",
+  felyneAim: "boolean",
   hornElement: HORN_ELEMENT,
   sharpnessPlus: "boolean",
 };

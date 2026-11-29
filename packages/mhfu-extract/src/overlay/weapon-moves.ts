@@ -20,6 +20,8 @@ export interface WeaponMove {
   move: string;
   /** A Dual Blades move done only in Demon Mode. */
   demon?: boolean;
+  /** A draw attack: Art of Unsheathing makes its hits critical (see the JSON's `_comment`). */
+  draw?: boolean;
   /** The cut hitzone weight the move sets in place of its weapon's (Great Sword charges). */
   cutWeight?: number;
   /** The Lance's charge, whose hits weigh hitzones differently once it runs at full speed. */

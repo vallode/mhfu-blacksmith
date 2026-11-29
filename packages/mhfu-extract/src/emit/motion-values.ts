@@ -38,6 +38,8 @@ export interface EmittedHit {
 export interface EmittedMove {
   move: string;
   demon?: true;
+  /** A draw attack, which Art of Unsheathing makes critical. */
+  draw?: true;
   /** The percentages its hits weigh a part's cut and impact hitzones by; the larger counts. */
   hitzone_weights: HitzoneWeights;
   /** Long Sword: the weights while its spirit gauge glows. */
@@ -75,6 +77,7 @@ export function emitMotionValues(
     const charge = { cut, impact };
     weapons[type] = list.map((m) => ({
       move: m.move,
+      ...(m.draw ? { draw: true as const } : {}),
       ...(m.demon ? { demon: true as const } : {}),
       hitzone_weights: m.cutWeight === undefined ? { ...own } : { ...own, cut: m.cutWeight },
       ...(glows ? { glow_hitzone_weights: { ...own, cut: weights.spiritGlow.cut } } : {}),

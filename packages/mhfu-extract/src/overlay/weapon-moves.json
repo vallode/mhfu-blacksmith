@@ -5,30 +5,31 @@
     "The Hammer's Whirlwind Attack (action 5, EU game_task 0x09BA50F8) deals row 12 as it starts, rows 13 and 14 at frames 26 and 52 of every spin, and row 15 when the spins run out. △ during it changes action: after one or two spins to action 17, the Lv2 charge's code (0x09BA54F0, variant 3), which deals rows 8 and 9 (the manual's Two-Level Attack, on the 2nd or 3rd spin); after three or more to action 9 (0x09BA5DA8, variant 0), which deals row 32 at once (the Spin Punch, on the 4th or 5th spin). The △ combo's third smash is action 19, the same code's variant 1, which deals row 32 after its wind-up.",
     "A hit's count is how many times the move deals it. A demon move is one Dual Blades only do in Demon Mode.",
     "cutWeight replaces the weapon's cut hitzone weight for the move (tables/motion-values.ts, readHitzoneWeights): the Great Sword's charge code sets 110, 120 and 130 for its three levels (EU game_task 0x09BA3100). fullSpeed marks the Lance's charge, whose hits take the charge's own weights once it speeds up.",
+    "draw marks a draw attack: a move the hunter can start straight from sheathed, which Art of Unsheathing (activation 189) makes always critical. Each weapon class's draw action sets the hunter's +0x111c bit 0x800 before it starts (EU game_task, e.g. the Great Sword's 0x09BA30B0, to action 20), and the swing builder (0x09B68290) then sets the attack's +0x89, which crits whatever the affinity or sharpness. The rows are those the flagged action deals: the Great Sword's draw goes on to its Vertical Slice or a charge (actions 26 to 29), the Long Sword's to row 57 or the Spirit Blade (rows 69 and 79, actions 30 and 31), the Sword and Shield's row 22, the Dual Blades' rows 101 to 106, the Hammer's row 34, the Gunlance's rows 70 and 109 (action 20; its 'draw-attack', row 65, is dealt by the thrust combo's action 0 instead). The Lance's row 20 clears the bit as it spawns (0x09BA6BD0). The Hunting Horn's draw swing is row 99, left out below; the Hammer's action 3 also takes the bit, but its rows weren't traced.",
     "Spawned rows left out: 109 (Gunlance, 30, an alternative to the Rushing Thrust), 99 (Hunting Horn, 27, the draw attack's swing), 75 and 71 (Long Sword, the Thrust and Rising Slash again), 84 and 82 and 89 (Hunting Horn, the Jab, Swing and first recital note again), 5 and 96/97 (common motions), 29 (the Bowguns' melee bash: their calculator shows their shots, tables/shots.ts). No code spawns rows 19, 43, 55, 56, 62, 68, 78 or 98."
   ],
   "great-sword": [
-    { "move": "vertical-slash", "hits": [{ "row": 3 }] },
+    { "move": "vertical-slash", "draw": true, "hits": [{ "row": 3 }] },
     { "move": "side-slash", "hits": [{ "row": 2 }] },
     { "move": "upswing", "hits": [{ "row": 1 }] },
-    { "move": "charge-1", "cutWeight": 110, "hits": [{ "row": 91 }] },
-    { "move": "charge-2", "cutWeight": 120, "hits": [{ "row": 92 }] },
-    { "move": "charge-3", "cutWeight": 130, "hits": [{ "row": 93 }] },
+    { "move": "charge-1", "draw": true, "cutWeight": 110, "hits": [{ "row": 91 }] },
+    { "move": "charge-2", "draw": true, "cutWeight": 120, "hits": [{ "row": 92 }] },
+    { "move": "charge-3", "draw": true, "cutWeight": 130, "hits": [{ "row": 93 }] },
     { "move": "kick", "hits": [{ "row": 4 }] }
   ],
   "long-sword": [
-    { "move": "step-slash", "hits": [{ "row": 57 }] },
+    { "move": "step-slash", "draw": true, "hits": [{ "row": 57 }] },
     { "move": "vertical-slash", "hits": [{ "row": 58 }] },
     { "move": "thrust", "hits": [{ "row": 74 }] },
     { "move": "rising-slash", "hits": [{ "row": 72 }] },
     { "move": "fade-slash", "hits": [{ "row": 59 }] },
-    { "move": "spirit-slash-1", "hits": [{ "row": 69 }] },
+    { "move": "spirit-slash-1", "draw": true, "hits": [{ "row": 69 }] },
     { "move": "spirit-slash-2", "hits": [{ "row": 73 }] },
     { "move": "spirit-slash-3", "hits": [{ "row": 76 }, { "row": 77 }, { "row": 80 }] },
-    { "move": "spirit-slash-empty", "hits": [{ "row": 79 }] }
+    { "move": "spirit-slash-empty", "draw": true, "hits": [{ "row": 79 }] }
   ],
   "sword-and-shield": [
-    { "move": "jumping-slash", "hits": [{ "row": 22 }] },
+    { "move": "jumping-slash", "draw": true, "hits": [{ "row": 22 }] },
     { "move": "slash", "hits": [{ "row": 21 }] },
     { "move": "horizontal-slash", "hits": [{ "row": 25 }] },
     { "move": "shield-bash-combo", "hits": [{ "row": 26 }, { "row": 27 }] },
@@ -44,6 +45,7 @@
     { "move": "roundslash", "hits": [{ "row": 45 }, { "row": 46 }, { "row": 47 }] },
     {
       "move": "lunging-slash",
+      "draw": true,
       "hits": [
         { "row": 101 },
         { "row": 102 },
@@ -73,7 +75,7 @@
     }
   ],
   "hammer": [
-    { "move": "draw-attack", "hits": [{ "row": 34 }] },
+    { "move": "draw-attack", "draw": true, "hits": [{ "row": 34 }] },
     { "move": "overhead-smash-1", "hits": [{ "row": 7 }] },
     { "move": "overhead-smash-2", "hits": [{ "row": 33 }] },
     { "move": "upswing", "hits": [{ "row": 32 }] },
@@ -99,7 +101,7 @@
     { "move": "recital-end", "hits": [{ "row": 95 }] }
   ],
   "lance": [
-    { "move": "draw-attack", "hits": [{ "row": 20 }] },
+    { "move": "draw-attack", "draw": true, "hits": [{ "row": 20 }] },
     { "move": "forward-thrust", "hits": [{ "row": 16 }] },
     { "move": "forward-thrust-3", "hits": [{ "row": 36 }] },
     { "move": "upward-thrust", "hits": [{ "row": 28 }] },
@@ -114,7 +116,7 @@
     { "move": "forward-thrust-3", "hits": [{ "row": 66 }] },
     { "move": "upward-thrust", "hits": [{ "row": 64 }] },
     { "move": "guard-thrust", "hits": [{ "row": 67 }] },
-    { "move": "rushing-thrust", "hits": [{ "row": 70 }] }
+    { "move": "rushing-thrust", "draw": true, "hits": [{ "row": 70 }] }
   ],
   "bow": [
     { "move": "melee-1", "hits": [{ "row": 60 }] },

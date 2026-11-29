@@ -11,6 +11,8 @@ export const motionValues: Messages["motionValues"] = {
   glowing: "Brillando",
   chargeAt: (move: string, speed: string) => `${move} (${speed})`,
   runUp: "arranque",
+  drawAt: (move: string) => `${move} (desenvainando)`,
+  drawHint: "Se hace desde el arma envainada: con Arte del desenvaine, cada golpe es crítico.",
   fullSpeed: "a toda velocidad",
   shellAt: (move: string, type: string, level: string) => `${move} (${type} Nv${level})`,
   fixedPowerHint:
@@ -124,8 +126,28 @@ export const motionValues: Messages["motionValues"] = {
     gunneryNote:
       "Proyectiles de la lanza pistola: potencia ×1,1 o ×1,2. Explosión del disparo explosivo: potencia y fuego ×1,5 o ×2.",
     elementAttack: "Ataque elemental +",
+    elementAttackNote: "También los disparos de fuego, agua, trueno, hielo y dragón.",
+    artOfUnsheathing: "Arte del desenvaine",
+    artOfUnsheathingNote:
+      "Los ataques al desenvainar siempre son críticos, sea cual sea el filo. Cada uno tiene su fila en la tabla.",
+    gunner: "Ballesta",
+    normalUp: "Subir disp. normal",
+    normalUpNote: "Disparo normal ×1,1.",
+    pierceUp: "Subir disp. perforante",
+    pierceUpNote: "Disparo perforante ×1,1.",
+    pelletUp: "Subir disp. perdigón",
+    pelletUpNote: "Disparo de perdigones ×1,3.",
+    kitchen: "Cocina Felyne",
+    felyneTemperNote: "Cada disparo ×1,05, y el elemento de los disparos elementales.",
+    felyneAimNote: "Disparo normal ×1,1, además de Subir disp. normal.",
     sharpnessPlus: "Filo +1",
     demondrug: "Droga demoníaca",
+    kitchenAttack: {
+      "kitchen-s": "Ataque + (P) de la cocina",
+      "kitchen-l": "Ataque + (G) de la cocina",
+    },
+    demondrugNote:
+      "El disparo demonio y el Ataque + de la comida comparten el bono de la droga demoníaca: solo cuenta el mayor.",
     seed: "Semilla",
     none: "Ninguna",
     seedNote: "Solo cuenta la última usada.",

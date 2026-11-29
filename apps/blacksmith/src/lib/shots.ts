@@ -2,7 +2,17 @@
  * Bowgun shot damage: the damage calculator's Shots table. Pure, for client
  * components. How the game works it out is a static read of the EU disc's
  * code (packages/mhfu-extract `tables/shots.ts`), not checked in game, and
- * leaves out skills other than Gunnery, rapid fire and the monster's state.
+ * leaves out rapid fire, affinity and the monster's state.
+ *
+ * Skills and Felyne Kitchen skills (`ShotMods`) scale a bullet's attack as it
+ * is fired (EU game_task 0x09B70484 and on, the flags set at 0x09B70130): its
+ * attack factor, true attack / 100, × 1.05 for Felyne Temper on every bullet,
+ * then by its shot ID × 1.1 for Normal S Up (and × 1.1 again for Felyne Aim)
+ * on Normal S, × 1.1 for Pierce S Up on Pierce S and × 1.3 for Pellet S Up
+ * on Pellet S, each multiply in floats; its power is its motion value × the
+ * factor, truncated. Flame, Water, Thunder and Freeze S's element takes the
+ * factor with Felyne Temper alone, and those four and Dragon S's then × 1.2
+ * for Element Attack Up and × the Horn's Elemental Attack Up, each truncated.
  */
 import { defended } from "./motion-values";
 import type { Weapon } from "./types";
@@ -60,13 +70,83 @@ export const loadsShot = (w: Weapon, s: ShotValue) =>
 /** Single-precision, as the game's floats. */
 const f = Math.fround;
 
+/** Truncated and held to 1–255, as a bullet's byte values are. */
+const byte = (n: number) => Math.min(255, Math.max(1, Math.trunc(n)));
+
 /**
- * A value scaled by true attack / 100 (hunter +0x380), truncated and held to
- * 1–255, as a bullet's power and attack-scaled element are (EU game_task
- * 0x09B703C8).
+ * A value scaled by an attack factor (true attack / 100, the hunter's
+ * +0x380, with any skills on it), truncated and held to 1–255, as a
+ * bullet's power and attack-scaled element are (EU game_task 0x09B703C8).
  */
-export const shotPower = (trueAttack: number, value: number) =>
-  Math.min(255, Math.max(1, Math.trunc(f(value * f(trueAttack / 100)))));
+export const shotPower = (trueAttack: number, value: number, factor = f(trueAttack / 100)) =>
+  byte(f(value * factor));
+
+/** The skills and Felyne Kitchen skills that change a bowgun's shots. */
+export interface ShotMods {
+  /** Felyne Temper (Kitchen): every bullet × 1.05. */
+  temper?: boolean;
+  /** Normal S Up: Normal S × 1.1. */
+  normalUp?: boolean;
+  /** Felyne Aim (Kitchen): Normal S × 1.1, on top of Normal S Up. */
+  aim?: boolean;
+  /** Pierce S Up: Pierce S × 1.1. */
+  pierceUp?: boolean;
+  /** Pellet S Up: Pellet S × 1.3. */
+  pelletUp?: boolean;
+  /** Element Attack Up: the elemental shots' element × 1.2. */
+  elementAttack?: boolean;
+  /** The Horn's Elemental Attack Up on the elemental shots: × 1.15, or × 1.2 played again. */
+  hornElement?: number;
+}
+
+/** Shot IDs: Normal S, Pierce S and Pellet S Lv1–3; Flame to Freeze S; Dragon S. */
+const NORMAL = [0, 2];
+const PIERCE = [3, 5];
+const PELLET = [6, 8];
+const ELEMENTAL = [15, 18];
+const DRAGON = 19;
+const within = (id: number, [lo, hi]: number[]) => id >= lo! && id <= hi!;
+
+/** × `by` in floats, as the game multiplies a bullet's attack factor. */
+const times = (n: number, by: number) => f(n * f(by));
+
+/** A bullet's attack factor once Felyne Temper is on it: what an elemental shot's element is scaled by. */
+const temperedFactor = (trueAttack: number, mods: ShotMods) => {
+  const factor = f(trueAttack / 100);
+  return mods.temper ? times(factor, 1.05) : factor;
+};
+
+/** A shot's attack factor with the skills on it, for its power (EU game_task 0x09B704E8 to 0x09B7056C). */
+export function shotFactor(trueAttack: number, shot: number, mods: ShotMods = {}): number {
+  let factor = temperedFactor(trueAttack, mods);
+  if (within(shot, NORMAL)) {
+    if (mods.normalUp) factor = times(factor, 1.1);
+    if (mods.aim) factor = times(factor, 1.1);
+  } else if (within(shot, PIERCE) && mods.pierceUp) factor = times(factor, 1.1);
+  else if (within(shot, PELLET) && mods.pelletUp) factor = times(factor, 1.3);
+  return factor;
+}
+
+/**
+ * A shot's element as it hits: an attack-scaled one × the attack factor
+ * (with Felyne Temper only for Flame to Freeze S, EU 0x09B70570; by true
+ * attack alone otherwise, 0x09B7096C), then Element Attack Up and the Horn
+ * on the elemental shots and Dragon S (0x09B70770 on), each truncated.
+ */
+export function shotElement(trueAttack: number, s: ShotValue, mods: ShotMods = {}): number {
+  const e = s.element!;
+  const elemental = within(s.shot, ELEMENTAL);
+  let v = !e.attack_scaled
+    ? e.value
+    : elemental
+      ? shotPower(trueAttack, e.value, temperedFactor(trueAttack, mods))
+      : shotPower(trueAttack, e.value);
+  if (elemental || s.shot === DRAGON) {
+    if (mods.elementAttack) v = byte(times(v, 1.2));
+    if (mods.hornElement && mods.hornElement !== 1) v = byte(times(v, mods.hornElement));
+  }
+  return v;
+}
 
 /**
  * One hit of a shot on a part: its power × the shot hitzone × the bowgun
@@ -78,14 +158,13 @@ export function shotHitDamage(
   s: ShotValue,
   zone: ShotHitzones,
   multiplier: number,
+  mods: ShotMods = {},
 ): number {
-  const raw = Math.trunc(
-    f(f(multiplier) * f(shotPower(trueAttack, s.motion_value) * f(zone.shot / 100))),
-  );
+  const power = shotPower(trueAttack, s.motion_value, shotFactor(trueAttack, s.shot, mods));
+  const raw = Math.trunc(f(f(multiplier) * f(power * f(zone.shot / 100))));
   const e = s.element;
   if (!e) return raw;
-  const element = e.attack_scaled ? shotPower(trueAttack, e.value) : e.value;
-  return raw + elementDamage(element, zone[e.type]);
+  return raw + elementDamage(shotElement(trueAttack, s, mods), zone[e.type]);
 }
 
 /** An element value's damage on its hitzone, truncated. */
@@ -112,9 +191,13 @@ export function explosionHitDamage(
   e: ShotExplosion,
   zone: ShotHitzones,
   gunnery = 1,
+  mods: ShotMods = {},
 ) {
   const by = e.attack_scaled ? 1 : gunnery;
-  const power = e.attack_scaled ? shotPower(trueAttack, e.power) : fixedExplosionPower(e, by);
+  // The bomblets are bullets (shot ID 32), so Felyne Temper scales them too.
+  const power = e.attack_scaled
+    ? shotPower(trueAttack, e.power, temperedFactor(trueAttack, mods))
+    : fixedExplosionPower(e, by);
   return (
     power +
     (e.element ? elementDamage(gunneryScaled(e.element.value, by), zone[e.element.type]) : 0)
@@ -131,12 +214,13 @@ export const shotDamage = (
   defense = 1,
   /** Gunnery Master's or King's multiplier on Crag S's explosion. */
   gunnery = 1,
+  mods: ShotMods = {},
 ) =>
-  defended(shotHitDamage(trueAttack, s, zone, multiplier), defense) * (s.hits ?? 1) +
+  defended(shotHitDamage(trueAttack, s, zone, multiplier, mods), defense) * (s.hits ?? 1) +
   (s.explosion
     ? // A fixed explosion (Crag S's) is left unscaled, as it ignores attack
       // and hitzone; whether the game applies the defense to it is unchecked.
       (s.explosion.attack_scaled
-        ? defended(explosionHitDamage(trueAttack, s.explosion, zone), defense)
+        ? defended(explosionHitDamage(trueAttack, s.explosion, zone, 1, mods), defense)
         : explosionHitDamage(trueAttack, s.explosion, zone, gunnery)) * (s.explosion.hits ?? 1)
     : 0);

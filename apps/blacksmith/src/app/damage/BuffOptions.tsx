@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * The damage calculator's buffs: skills, items and Hunting Horn songs, in
+ * The damage calculator's buffs: skills, Felyne Kitchen skills, items and Hunting Horn songs, in
  * the set builder's settings rows (BuffOptions, shown in a sheet), and the
  * ones that are on as one line (buffNames).
  */
@@ -17,6 +17,7 @@ import {
   LOW_HEALTH,
   SEEDS,
   type Buffs,
+  type Demondrug,
 } from "@/lib/damage-buffs";
 import type { GameText } from "@/lib/i18n/game-text";
 import type { Messages } from "@/lib/i18n/messages";
@@ -33,6 +34,16 @@ const itemName =
   (text: Text, game: GameText) =>
   <K extends string>(k: K) =>
     k === "none" ? text.none : game.name("item", k);
+
+/** The Demondrug row's choices: items by their game names, the Kitchen meal's by the page's. */
+const demondrugName = (text: Text, game: GameText) => (k: Demondrug) =>
+  k === "kitchen-s" || k === "kitchen-l" ? text.kitchenAttack[k] : itemName(text, game)(k);
+
+/** Felyne Kitchen skills by their IDs in data/kitchen.json, named by the game text. */
+const FELYNE_AIM = { id: 18, name: "Felyne Aim" };
+const FELYNE_TEMPER = { id: 36, name: "Felyne Temper" };
+const kitchenName = (game: GameText, k: { id: number; name: string }) =>
+  game.kitchen("skill", k.id, k.name);
 
 export function BuffOptions({
   buffs,
@@ -69,8 +80,15 @@ export function BuffOptions({
       />
       <ToggleRow
         label={text.elementAttack}
+        note={text.elementAttackNote}
         value={buffs.elementAttack}
         onChange={(v) => update("elementAttack", v)}
+      />
+      <ToggleRow
+        label={text.artOfUnsheathing}
+        note={text.artOfUnsheathingNote}
+        value={buffs.artOfUnsheathing}
+        onChange={(v) => update("artOfUnsheathing", v)}
       />
       <SelectorRow
         label={text.gunnery}
@@ -83,6 +101,40 @@ export function BuffOptions({
         label={text.sharpnessPlus}
         value={buffs.sharpnessPlus}
         onChange={(v) => update("sharpnessPlus", v)}
+      />
+
+      <h3 className={ui.subheading}>{text.gunner}</h3>
+      <ToggleRow
+        label={text.normalUp}
+        note={text.normalUpNote}
+        value={buffs.normalUp}
+        onChange={(v) => update("normalUp", v)}
+      />
+      <ToggleRow
+        label={text.pierceUp}
+        note={text.pierceUpNote}
+        value={buffs.pierceUp}
+        onChange={(v) => update("pierceUp", v)}
+      />
+      <ToggleRow
+        label={text.pelletUp}
+        note={text.pelletUpNote}
+        value={buffs.pelletUp}
+        onChange={(v) => update("pelletUp", v)}
+      />
+
+      <h3 className={ui.subheading}>{text.kitchen}</h3>
+      <ToggleRow
+        label={kitchenName(game, FELYNE_TEMPER)}
+        note={text.felyneTemperNote}
+        value={buffs.felyneTemper}
+        onChange={(v) => update("felyneTemper", v)}
+      />
+      <ToggleRow
+        label={kitchenName(game, FELYNE_AIM)}
+        note={text.felyneAimNote}
+        value={buffs.felyneAim}
+        onChange={(v) => update("felyneAim", v)}
       />
 
       <h3 className={ui.subheading}>{text.items}</h3>
@@ -98,7 +150,8 @@ export function BuffOptions({
       />
       <SelectorRow
         label={text.demondrug}
-        choices={choicesOf(DEMONDRUGS, item)}
+        note={text.demondrugNote}
+        choices={choicesOf(DEMONDRUGS, demondrugName(text, game))}
         value={buffs.demondrug}
         onChange={(v) => update("demondrug", v)}
       />
@@ -136,11 +189,17 @@ export function buffNames(buffs: Buffs, text: Text, game: GameText): string[] {
     buffs.affinitySkill !== "none" && text.affinitySkills[buffs.affinitySkill],
     buffs.lowHealth !== "none" && text.lowHealths[buffs.lowHealth],
     buffs.elementAttack && text.elementAttack,
+    buffs.artOfUnsheathing && text.artOfUnsheathing,
     buffs.gunnery !== "none" && text.gunneries[buffs.gunnery],
     buffs.sharpnessPlus && text.sharpnessPlus,
+    buffs.normalUp && text.normalUp,
+    buffs.pierceUp && text.pierceUp,
+    buffs.pelletUp && text.pelletUp,
+    buffs.felyneTemper && kitchenName(game, FELYNE_TEMPER),
+    buffs.felyneAim && kitchenName(game, FELYNE_AIM),
     buffs.powercharm && game.name("item", "Powercharm"),
     buffs.powertalon && game.name("item", "Powertalon"),
-    buffs.demondrug !== "none" && item(buffs.demondrug),
+    buffs.demondrug !== "none" && demondrugName(text, game)(buffs.demondrug),
     buffs.seed !== "none" && item(buffs.seed),
     buffs.hornAttack !== "none" && text.hornAttacks[buffs.hornAttack],
     buffs.hornElement !== "none" && text.hornElements[buffs.hornElement],

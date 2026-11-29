@@ -5,7 +5,7 @@ import Loading from "@/components/Loading";
 import type { HitzoneState } from "./hitzone-state";
 import { useLocale, useT } from "@/context/LanguageContext";
 import { useShots } from "@/lib/client-data";
-import { buffedAttack, GUNNERY, type Buffs } from "@/lib/damage-buffs";
+import { buffedAttack, GUNNERY, shotMods, type Buffs } from "@/lib/damage-buffs";
 import {
   fixedExplosionPower,
   loadsShot,
@@ -20,7 +20,7 @@ import { motionName, motionValueTable } from "@/styles/tables";
  * A bowgun's damage table: each shot the weapon loads, its motion value (and
  * hits) and the damage it deals on the page's target, with Crag and Clust
  * S's explosions after their own hit, with the hunter's `buffs` (the
- * damage page's options) on the true attack. The damage page's calculator
+ * damage page's options) on the true attack and the shots (`shotMods`). The damage page's calculator
  * for Light and Heavy Bowguns.
  */
 export default function ShotDamage({
@@ -51,6 +51,7 @@ export default function ShotDamage({
   if (shots.length === 0) return null;
 
   const raw = buffedAttack(weapon.raw_attack ?? 0, buffs);
+  const mods = shotMods(buffs);
   const mvText = (mv: number, hits?: number) =>
     hits ? ts.hits(formatNumber(mv), formatNumber(hits)) : formatNumber(mv);
   // A picked part has every column; values set by hand stand for the shot
@@ -113,6 +114,7 @@ export default function ShotDamage({
                   file.bowgun_shot_multiplier,
                   defense,
                   GUNNERY[buffs.gunnery].explosion,
+                  mods,
                 ),
               )}
             </td>

@@ -17,6 +17,10 @@ export const motionValues = {
   chargeAt: (move: string, speed: string) => `${move} (${speed})`,
   runUp: "run-up",
   fullSpeed: "full speed",
+  /** With Art of Unsheathing, a draw attack's second row, always critical: "Vertical Slice (draw)". */
+  drawAt: (move: string) => `${move} (draw)`,
+  /** The hint on a draw row's name. */
+  drawHint: "Done straight from sheathed: with Art of Unsheathing, every hit is a critical.",
   /** Gunlance: Fire's row, with the weapon's shelling type and level: "Fire (Normal Lv3)". */
   shellAt: (move: string, type: string, level: string) => `${move} (${type} Lv${level})`,
   /** The hint on a shell's motion value column, which holds its power (hits summed). */
@@ -152,6 +156,20 @@ export const motionValues = {
     lowHealthNote:
       "Adrenaline+2 and Worry work at 40% health or less, Felyne Heroics at 10 health or less.",
     elementAttack: "Element Attack Up",
+    elementAttackNote: "Also Flame, Water, Thunder, Freeze and Dragon S.",
+    artOfUnsheathing: "Art of Unsheathing",
+    artOfUnsheathingNote:
+      "Draw attacks always land a critical hit, whatever the sharpness. Each gets a draw row in the table.",
+    gunner: "Bowgun",
+    normalUp: "Normal S Up",
+    normalUpNote: "Normal S ×1.1.",
+    pierceUp: "Pierce S Up",
+    pierceUpNote: "Pierce S ×1.1.",
+    pelletUp: "Pellet S Up",
+    pelletUpNote: "Pellet S ×1.3.",
+    kitchen: "Felyne Kitchen",
+    felyneTemperNote: "Every shot ×1.05, and Flame to Freeze S's element.",
+    felyneAimNote: "Normal S ×1.1, on top of Normal S Up.",
     gunnery: "Gunnery",
     gunneries: { none: "None", master: "Gunnery Master", king: "Gunnery King" },
     gunneryNote:
@@ -159,6 +177,10 @@ export const motionValues = {
     sharpnessPlus: "Sharpness +1",
     /** The item rows; the items' own names come from the game text. */
     demondrug: "Demondrug",
+    /** The Demondrug row's choices that aren't items: the Felyne Kitchen meal's Attack Up. */
+    kitchenAttack: { "kitchen-s": "Kitchen Attack Up (S)", "kitchen-l": "Kitchen Attack Up (L)" },
+    demondrugNote:
+      "Demon S and the Kitchen meal's Attack Up share Demondrug's bonus: only the highest counts.",
     seed: "Seed",
     none: "None",
     seedNote: "Only the last one used counts.",

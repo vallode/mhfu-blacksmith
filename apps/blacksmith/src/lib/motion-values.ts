@@ -27,6 +27,8 @@ export interface MotionMove {
   move: string;
   /** Dual Blades: a move done only in Demon Mode. */
   demon?: true;
+  /** A draw attack, which Art of Unsheathing makes always critical. */
+  draw?: true;
   hitzone_weights: HitzoneWeights;
   /** Long Sword: the weights while the spirit gauge glows. */
   glow_hitzone_weights?: HitzoneWeights;

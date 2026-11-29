@@ -6,8 +6,9 @@
  *
  * - True attack: EBOOT 0x088D8ED4 (stored to the hunter's +0x380 at
  *   0x088D92E0). The weapon's true raw, plus Powercharm and Powertalon, the
- *   Demondrug slot and the seed slot (one value each, the last item used
- *   wins), the Long Sword's spirit glow, then one Attack Up or Down skill;
+ *   Demondrug slot (the highest of its sources) and the seed slot (the last
+ *   item used wins), the Long Sword's spirit glow, then one Attack Up or
+ *   Down skill;
  *   then × the Horn's Attack Up and × a low-health skill, each multiply in
  *   floats and truncated.
  * - Affinity: the getter 0x088DA398 (kind 8): the weapon's, plus one
@@ -23,6 +24,7 @@
  *   Blades × 0.7, and their rows 101 to 108 × 0.7 again.
  */
 import { effectiveRaw, SHARPNESS_MULTIPLIERS, type HitElement } from "./motion-values";
+import type { ShotMods } from "./shots";
 import type { Weapon } from "./types";
 
 /** Single-precision, as the game's floats. */
@@ -40,8 +42,22 @@ export const ATTACK_SKILLS = {
 } as const;
 export type AttackSkill = keyof typeof ATTACK_SKILLS;
 
-/** Demondrug and Mega Demondrug, by their English names: one value, the higher one used (the hunter's +0x38A). */
-export const DEMONDRUGS = { none: 0, Demondrug: 3, "Mega Demondrug": 5 } as const;
+/**
+ * What adds to the hunter's +0x38A, one value that each source only raises:
+ * the Felyne Kitchen meal's Attack Up, set as the quest starts (EU game_task
+ * 0x09A655F0, from the meal's saved result), Demondrug (3) and Mega
+ * Demondrug (5) (0x09AAB5FC), and a hit of Demon S (its attack's reaction
+ * 14: 3, 0x09A8301C). Items by their English names; `kitchen-s` and
+ * `kitchen-l` the meal's (S) and (L), whose 3 and 5 are the community's.
+ */
+export const DEMONDRUGS = {
+  none: 0,
+  Demondrug: 3,
+  "Mega Demondrug": 5,
+  "Demon S": 3,
+  "kitchen-s": 3,
+  "kitchen-l": 5,
+} as const;
 export type Demondrug = keyof typeof DEMONDRUGS;
 
 /**
@@ -96,6 +112,13 @@ export type Gunnery = keyof typeof GUNNERY;
 /** Element Attack Up (skill 68). */
 export const ELEMENT_ATTACK_UP = 1.2;
 
+/**
+ * Art of Unsheathing (activation 189): a draw attack's hits are always
+ * critical (EU game_task 0x09B68290 marks the attack, and the swing builder
+ * at 0x09B687D0 skips the affinity roll and the sharpness check for it).
+ */
+export const drawCritical = (b: Buffs) => b.artOfUnsheathing;
+
 export interface Buffs {
   attackSkill: AttackSkill;
   powercharm: boolean;
@@ -106,7 +129,16 @@ export interface Buffs {
   lowHealth: LowHealth;
   affinitySkill: AffinitySkill;
   elementAttack: boolean;
+  /** Art of Unsheathing: draw attacks always critical. */
+  artOfUnsheathing: boolean;
   gunnery: Gunnery;
+  /** Normal S Up, Pierce S Up and Pellet S Up (`ShotMods` in ./shots). */
+  normalUp: boolean;
+  pierceUp: boolean;
+  pelletUp: boolean;
+  /** Felyne Kitchen skills: Felyne Temper (every shot), Felyne Aim (Normal S). */
+  felyneTemper: boolean;
+  felyneAim: boolean;
   hornElement: HornElement;
   /** Sharpness +1: the calculator starts on that bar. */
   sharpnessPlus: boolean;
@@ -122,10 +154,27 @@ export const NO_BUFFS: Buffs = {
   lowHealth: "none",
   affinitySkill: "none",
   elementAttack: false,
+  artOfUnsheathing: false,
   gunnery: "none",
+  normalUp: false,
+  pierceUp: false,
+  pelletUp: false,
+  felyneTemper: false,
+  felyneAim: false,
   hornElement: "none",
   sharpnessPlus: false,
 };
+
+/** What the buffs do to a bowgun's shots. */
+export const shotMods = (b: Buffs): ShotMods => ({
+  temper: b.felyneTemper,
+  normalUp: b.normalUp,
+  aim: b.felyneAim,
+  pierceUp: b.pierceUp,
+  pelletUp: b.pelletUp,
+  elementAttack: b.elementAttack,
+  hornElement: HORN_ELEMENT[b.hornElement],
+});
 
 /** A multiply in floats, truncated, as the game does each one. */
 const scale = (n: number, by: number) => Math.trunc(f(f(n) * f(by)));

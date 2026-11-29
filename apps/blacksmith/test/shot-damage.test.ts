@@ -6,6 +6,8 @@ import {
   fixedExplosionPower,
   loadsShot,
   shotDamage,
+  shotElement,
+  shotFactor,
   shotHitDamage,
   shotPower,
   type ShotValue,
@@ -139,4 +141,49 @@ test("hitzones.json's packed parts unpack to the same monster", () => {
     ],
   };
   assert.deepEqual(unpackHitzoneMonster(packHitzoneMonster(monster)), monster);
+});
+
+const PELLET_1: ShotValue = { shot: 6, ammo: "Pellet S", level: 1, motion_value: 5, hits: 3 };
+
+test("S Up skills, Felyne Temper and Felyne Aim scale a shot's attack factor in floats", () => {
+  assert.equal(shotFactor(230, 1), Math.fround(2.3));
+  // 12 × 2.3 × 1.1: Normal S Up alone.
+  assert.equal(shotPower(230, 12, shotFactor(230, 1, { normalUp: true })), 30);
+  // × 1.05 × 1.1 × 1.1: Temper, Normal S Up and Aim stack.
+  assert.equal(
+    shotPower(230, 12, shotFactor(230, 1, { temper: true, normalUp: true, aim: true })),
+    35,
+  );
+  // Each skill only its own shots.
+  assert.equal(shotFactor(230, 1, { pierceUp: true, pelletUp: true }), Math.fround(2.3));
+  assert.equal(shotPower(230, 10, shotFactor(230, 3, { pierceUp: true })), 25);
+  assert.equal(shotPower(230, 5, shotFactor(230, 6, { pelletUp: true })), 14);
+  assert.equal(shotFactor(230, 6, { normalUp: true, aim: true }), Math.fround(2.3));
+});
+
+test("the elemental shots' element takes Temper, then Element Attack Up and the Horn", () => {
+  assert.equal(shotElement(230, FLAME), 103);
+  assert.equal(shotElement(230, FLAME, { temper: true }), 108);
+  // S Up skills leave it.
+  assert.equal(shotElement(230, FLAME, { normalUp: true, pelletUp: true }), 103);
+  assert.equal(
+    shotElement(230, FLAME, { temper: true, elementAttack: true, hornElement: 1.2 }),
+    154,
+  );
+  // Dragon S is fixed, but the skill and the Horn still raise it.
+  assert.equal(shotElement(230, DRAGON, { temper: true }), 64);
+  assert.equal(shotElement(230, DRAGON, { elementAttack: true, hornElement: 1.15 }), 87);
+  // Pellet S's water is the attack's alone.
+  const wet: ShotValue = { ...PELLET_1, element: { type: "water", value: 5, attack_scaled: true } };
+  assert.equal(shotElement(230, wet, { temper: true, elementAttack: true }), 11);
+});
+
+test("the mods reach a shot's damage over its hits", () => {
+  const plain = shotDamage(230, PELLET_1, ZONE, 1.15);
+  const up = shotDamage(230, PELLET_1, ZONE, 1.15, 1, 1, { pelletUp: true });
+  assert.ok(up > plain);
+  assert.equal(
+    up,
+    3 * Math.trunc(Math.fround(Math.fround(1.15) * Math.fround(14 * Math.fround(0.45)))),
+  );
 });

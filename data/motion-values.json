@@ -4,6 +4,7 @@
     "great-sword": [
       {
         "move": "vertical-slash",
+        "draw": true,
         "hitzone_weights": {
           "cut": 100,
           "impact": 0
@@ -43,6 +44,7 @@
       },
       {
         "move": "charge-1",
+        "draw": true,
         "hitzone_weights": {
           "cut": 110,
           "impact": 0
@@ -56,6 +58,7 @@
       },
       {
         "move": "charge-2",
+        "draw": true,
         "hitzone_weights": {
           "cut": 120,
           "impact": 0
@@ -69,6 +72,7 @@
       },
       {
         "move": "charge-3",
+        "draw": true,
         "hitzone_weights": {
           "cut": 130,
           "impact": 0
@@ -97,6 +101,7 @@
     "long-sword": [
       {
         "move": "step-slash",
+        "draw": true,
         "hitzone_weights": {
           "cut": 100,
           "impact": 0
@@ -182,6 +187,7 @@
       },
       {
         "move": "spirit-slash-1",
+        "draw": true,
         "hitzone_weights": {
           "cut": 100,
           "impact": 0
@@ -241,6 +247,7 @@
       },
       {
         "move": "spirit-slash-empty",
+        "draw": true,
         "hitzone_weights": {
           "cut": 100,
           "impact": 0
@@ -260,6 +267,7 @@
     "sword-and-shield": [
       {
         "move": "jumping-slash",
+        "draw": true,
         "hitzone_weights": {
           "cut": 112,
           "impact": 0
@@ -460,6 +468,7 @@
       },
       {
         "move": "lunging-slash",
+        "draw": true,
         "hitzone_weights": {
           "cut": 100,
           "impact": 0
@@ -603,6 +612,7 @@
     "hammer": [
       {
         "move": "draw-attack",
+        "draw": true,
         "hitzone_weights": {
           "cut": 0,
           "impact": 100
@@ -882,6 +892,7 @@
     "lance": [
       {
         "move": "draw-attack",
+        "draw": true,
         "hitzone_weights": {
           "cut": 100,
           "impact": 72
@@ -1057,6 +1068,7 @@
       },
       {
         "move": "rushing-thrust",
+        "draw": true,
         "hitzone_weights": {
           "cut": 97,
           "impact": 0
