@@ -420,14 +420,6 @@ export function readStringLayout(reader: BinaryReader, header: QuestHeader): Que
   return { table, blocks, strings };
 }
 
-/** The first populated language slot's strings, or null if none are set. */
-export function readPrimaryQuestStrings(
-  reader: BinaryReader,
-  header: QuestHeader,
-): QuestStrings | null {
-  return primaryQuestStrings(readQuestStrings(reader, header));
-}
-
 /** An arena set's equipment slot, by the entry's type byte (0-6). */
 export const ARENA_SLOTS = [
   "leggings",

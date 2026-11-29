@@ -119,10 +119,6 @@ export interface WeaponTreeNode {
   children?: WeaponTreeNode[];
 }
 
-export interface WeaponTree {
-  map: WeaponTreeNode[];
-}
-
 export interface ArmorSkill {
   name: string;
   amount: string | number;

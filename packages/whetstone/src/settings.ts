@@ -29,7 +29,7 @@ export interface WhetstoneSettings {
   "mods.nodeMap": boolean;
   "paint.stays": boolean;
   "mods.buttonIcons": "psp" | "xbox" | "nintendo" | "playstation" | "keyboard";
-  "camera.aspect": "16:9" | "16:10" | "3:2" | "4:3" | "21:9" | "32:9";
+  "camera.aspect": "16:9" | "16:10" | "3:2" | "4:3" | "18:9" | "19.5:9" | "20:9" | "21:9" | "32:9";
   "camera.hudEdges": boolean;
   "camera.fov": "normal" | "wide" | "wider" | "widest";
   "camera.distance": "normal" | "far" | "farther" | "farthest";
@@ -179,6 +179,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     points: [
       "Narrower screens see more up and down, wider ones more to the sides",
       "The HUD and menus keep their shape; the title screens stretch",
+      "On a phone held sideways, pick its screen's ratio; if the emulator keeps clear of the camera cut-out, one step narrower: 20:9 to 19.5:9, 19.5:9 to 18:9, 18:9 to 16:9",
     ],
     inGame: true,
     type: {
@@ -188,6 +189,9 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
         { value: "16:10", label: "16:10", help: "Steam Deck and many laptops." },
         { value: "3:2", label: "3:2", help: "Many handhelds and tablets." },
         { value: "4:3", label: "4:3", help: "Older screens, and many retro handhelds." },
+        { value: "18:9", label: "18:9", help: "Phones from around 2018 (2160 × 1080)." },
+        { value: "19.5:9", label: "19.5:9", help: "iPhones since the iPhone X (2532 × 1170)." },
+        { value: "20:9", label: "20:9", help: "Most Android phones since 2020 (2400 × 1080)." },
         { value: "21:9", label: "21:9", help: "Ultrawide monitors (3440 × 1440)." },
         { value: "32:9", label: "32:9", help: "Super ultrawide monitors." },
       ],

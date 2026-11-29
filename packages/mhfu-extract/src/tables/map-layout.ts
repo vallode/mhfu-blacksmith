@@ -39,9 +39,6 @@ const MAP_TABLES: Partial<Record<Region, MapTableAddresses>> = {
 };
 const STAGE_ORIGIN_SIZE = 32;
 
-/** Whether the map tables' addresses are known for a region's disc. */
-export const hasMapTables = (region: Region): boolean => region in MAP_TABLES;
-
 const MAP_COUNT = 32;
 /** Night maps with no texture of their own use the day map's. */
 const SHARED_TEXTURE: Readonly<Record<number, number>> = { 16: 2, 18: 4, 21: 11, 31: 30 };

@@ -56,7 +56,6 @@ export const REWARD_RANKS = [
 ] as const;
 export type RewardRank = (typeof REWARD_RANKS)[number];
 export const CARVE_KINDS = ["body", "tail", "shiny"] as const;
-export type CarveKind = (typeof CARVE_KINDS)[number];
 
 const NONE = 0xffff;
 const MAX_LIST_LENGTH = 32;

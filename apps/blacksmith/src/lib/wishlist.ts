@@ -207,13 +207,6 @@ export function hasAll(entries: readonly WishlistEntry[], wants: readonly Wishli
 // Recipes
 // ---------------------------------------------------------------------------
 
-/** In English; the site's pages take theirs from the messages (`items.wishlist.recipes`). */
-export const RECIPE_LABELS: Record<Recipe, string> = {
-  create: "Create",
-  alt: "Alt. recipe",
-  improve: "Upgrade",
-};
-
 const has = (mats: Material[] | null | undefined): mats is Material[] => !!mats?.length;
 
 /**

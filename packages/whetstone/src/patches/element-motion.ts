@@ -79,7 +79,9 @@ import {
   REGIMM,
   SB,
   SLL,
+  SLT,
   SLTIU,
+  SUBU,
 } from "./mips.js";
 
 /** The attack's `+0x28` flags for fire, water, thunder, ice and dragon; 1, 2 and 4 are statuses. */
@@ -109,17 +111,11 @@ const GETTER_CALL = 7;
 /** The first three words stay: `0x9B687C8` is a branch target (`beqzl s0`, when no getter ran). */
 const KEPT = 3;
 
-/** Motion value thresholds the setting allows. */
-export const MIN_THRESHOLD = 10;
-export const MAX_THRESHOLD = 40;
-
 const MULT = 0x18;
 const DIV = 0x1a;
 const DIVU = 0x1b;
 const MFHI = 0x10;
 const MFLO = 0x12;
-const SLT = 0x2a;
-const SUBU = 0x23;
 const SRL = 0x02;
 const BGTZ = 0x07;
 const BGEZL = 0x03;

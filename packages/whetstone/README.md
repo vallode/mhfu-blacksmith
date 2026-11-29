@@ -71,36 +71,36 @@ online play isn't an option: every disc gets it (see "No online play").
 Several mods run as blob code on the code loader, which caps received
 Guild Cards at 3 (see "Code loader"); the table says which.
 
-| Setting                     | Default  | What it does                                                                                           |
-| --------------------------- | -------- | ------------------------------------------------------------------------------------------------------ |
-| `weapons.elementMotion`     | off      | A Blademaster hit's element grows on a curve with its motion value, status in step, past a threshold   |
-| `weapons.elementMotionFrom` | 26       | The motion value they start growing from (10 to 40; lower is stronger)                                 |
-| `monsterAi.aggression`      | `off`    | `off`, `more` (attacks ×2, idle ≤ 1 s, recoveries 50% faster) or `relentless` (×4, ⅓ s, recoveries ×2) |
-| `monsterAi.reach`           | `off`    | `off`, `less` (takeoffs and burrows ÷3, area and lost-hunter times ×2) or `rarely` (÷8, ×4)            |
-| `mods.nodeMap`              | off      | Mark gathering, mining and bug nodes on the area map pictures                                          |
-| `paint.stays`               | off      | A painted monster stays on the area map until the quest ends                                           |
-| `mods.buttonIcons`          | `psp`    | `xbox`, `nintendo`, `playstation` or `keyboard` draws that set's icons                                 |
-| `camera.aspect`             | `16:9`   | Draws the world for a `16:10`, `3:2`, `4:3`, `21:9` or `32:9` screen, the picture stretched to fill it |
-| `camera.hudEdges`           | `true`   | On a narrower screen, keeps the quest HUD at the top and bottom of it                                  |
-| `camera.fov`                | `normal` | How wide the camera sees: `wide`, `wider` or `widest`, ×1.15 to ×1.4 (caps Guild Cards)                |
-| `camera.distance`           | `normal` | How far back the camera sits: `far`, `farther` or `farthest`, ×1.15 to ×1.5 (caps Guild Cards)         |
-| `camera.tilt`               | `steps`  | D-pad up/down tilt the camera smoothly while held: `slow`, `smooth` or `fast`                          |
-| `camera.photoMode`          | off      | L+R+START in a quest stops the game and hides the HUD; the camera flies free (caps Guild Cards)        |
-| `camera.target`             | off      | L turns the camera to a large monster: `tap` (once) or `follow` (keeps it in view)                     |
-| `quest.endWait`             | `normal` | The wait after a quest: `short` (20 s for every quest) or `instant` (straight to the rewards)          |
-| `hud.monsterHp`             | off      | Large monsters' health under your name plate: `painted` or `always` (caps Guild Cards)                 |
-| `hud.damageNumbers`         | off      | Numbers at the part each of your hits strikes: `total` or `split` element (caps Guild Cards)           |
-| `hud.attackHitboxes`        | off      | Shade every monster attack that can hit right now, over the scene (caps Guild Cards)                   |
-| `poogie.enabled`            | on       | A happy pet before a hunt makes its rewards rarer, more so as affection grows (caps Guild Cards)       |
-| `elites.enabled`            | off      | Some large monsters are stronger elites, and their quests pay more (caps Guild Cards)                  |
-| `elites.chance`             | 12       | Each large monster's chance of being an elite, in percent                                              |
-| `quests.keyLabel`           | off      | A yellow ★ in the quest counter's card's top right corner when it shows a key quest (caps Guild Cards) |
-| `rewards.sendAll`           | on       | A Send All to Item Box row in the reward screen's menu (caps Guild Cards)                              |
-| `smithy.improvePips`        | on       | A pip on each weapon the smithy's Improve can improve now (caps Guild Cards)                           |
-| `farm.harvestAll`           | on       | △ at the farm's Item Box sends everything the farm holds to the Item Box (caps Guild Cards)            |
-| `pouch.bulkCombine`         | on       | The pouch's Combine asks how many at "Combine?" and makes them all at once (caps Guild Cards)          |
-| `monsterList.slainCaptured` | off      | The Monster List's card shows slain and captured counts, from the save, in place of one hunted count   |
-| `boot.skip`                 | `normal` | A faster start: `title` (no notice, logos or intro movie) or `village` (straight into the last hunter) |
+| Setting                     | Default  | What it does                                                                                                                     |
+| --------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `weapons.elementMotion`     | off      | A Blademaster hit's element grows on a curve with its motion value, status in step, past a threshold                             |
+| `weapons.elementMotionFrom` | 26       | The motion value they start growing from (10 to 40; lower is stronger)                                                           |
+| `monsterAi.aggression`      | `off`    | `off`, `more` (attacks ×2, idle ≤ 1 s, recoveries 50% faster) or `relentless` (×4, ⅓ s, recoveries ×2)                           |
+| `monsterAi.reach`           | `off`    | `off`, `less` (takeoffs and burrows ÷3, area and lost-hunter times ×2) or `rarely` (÷8, ×4)                                      |
+| `mods.nodeMap`              | off      | Mark gathering, mining and bug nodes on the area map pictures                                                                    |
+| `paint.stays`               | off      | A painted monster stays on the area map until the quest ends                                                                     |
+| `mods.buttonIcons`          | `psp`    | `xbox`, `nintendo`, `playstation` or `keyboard` draws that set's icons                                                           |
+| `camera.aspect`             | `16:9`   | Draws the world for a `16:10`, `3:2`, `4:3`, `18:9`, `19.5:9`, `20:9`, `21:9` or `32:9` screen, the picture stretched to fill it |
+| `camera.hudEdges`           | `true`   | On a narrower screen, keeps the quest HUD at the top and bottom of it                                                            |
+| `camera.fov`                | `normal` | How wide the camera sees: `wide`, `wider` or `widest`, ×1.15 to ×1.4 (caps Guild Cards)                                          |
+| `camera.distance`           | `normal` | How far back the camera sits: `far`, `farther` or `farthest`, ×1.15 to ×1.5 (caps Guild Cards)                                   |
+| `camera.tilt`               | `steps`  | D-pad up/down tilt the camera smoothly while held: `slow`, `smooth` or `fast`                                                    |
+| `camera.photoMode`          | off      | L+R+START in a quest stops the game and hides the HUD; the camera flies free (caps Guild Cards)                                  |
+| `camera.target`             | off      | L turns the camera to a large monster: `tap` (once) or `follow` (keeps it in view)                                               |
+| `quest.endWait`             | `normal` | The wait after a quest: `short` (20 s for every quest) or `instant` (straight to the rewards)                                    |
+| `hud.monsterHp`             | off      | Large monsters' health under your name plate: `painted` or `always` (caps Guild Cards)                                           |
+| `hud.damageNumbers`         | off      | Numbers at the part each of your hits strikes: `total` or `split` element (caps Guild Cards)                                     |
+| `hud.attackHitboxes`        | off      | Shade every monster attack that can hit right now, over the scene (caps Guild Cards)                                             |
+| `poogie.enabled`            | on       | A happy pet before a hunt makes its rewards rarer, more so as affection grows (caps Guild Cards)                                 |
+| `elites.enabled`            | off      | Some large monsters are stronger elites, and their quests pay more (caps Guild Cards)                                            |
+| `elites.chance`             | 12       | Each large monster's chance of being an elite, in percent                                                                        |
+| `quests.keyLabel`           | off      | A yellow ★ in the quest counter's card's top right corner when it shows a key quest (caps Guild Cards)                           |
+| `rewards.sendAll`           | on       | A Send All to Item Box row in the reward screen's menu (caps Guild Cards)                                                        |
+| `smithy.improvePips`        | on       | A pip on each weapon the smithy's Improve can improve now (caps Guild Cards)                                                     |
+| `farm.harvestAll`           | on       | △ at the farm's Item Box sends everything the farm holds to the Item Box (caps Guild Cards)                                      |
+| `pouch.bulkCombine`         | on       | The pouch's Combine asks how many at "Combine?" and makes them all at once (caps Guild Cards)                                    |
+| `monsterList.slainCaptured` | off      | The Monster List's card shows slain and captured counts, from the save, in place of one hunted count                             |
+| `boot.skip`                 | `normal` | A faster start: `title` (no notice, logos or intro movie) or `village` (straight into the last hunter)                           |
 
 ## Element by motion value
 
@@ -452,8 +452,10 @@ How Whetstone does it (`src/patches/camera.ts`, `blob/camera.c`):
   out in proportion once stretched. On a narrower screen the angle's factor
   also grows it to the one that sees as far across as the field of view does
   on 16:9, exactly at the usual 50°: 54.4° high at 16:10, 57.5° at 3:2,
-  63.4° at 4:3. On a wider screen the height stays, and 96° is seen across
-  at 21:9 (43:18, as 3440 × 1440), 118° at 32:9. The frustum comes from the
+  63.4° at 4:3. On a wider screen the height stays, and 86° is seen across
+  at 18:9, 90.6° at 19.5:9, 92° at 20:9, 96° at 21:9 (43:18, as 3440 × 1440),
+  118° at 32:9. The save keeps a ratio's place in `SCREEN_RATIOS`, so new
+  ones go at the end; the START menu lists them narrow to wide. The frustum comes from the
   projection's inverse, so culling follows.
 - **The HUD's shape** (`src/patches/ratio.ts`, `blob/ratio.c`): what's drawn
   flat is "through" vertices in screen pixels, in blocks of GE commands that
@@ -791,7 +793,7 @@ entry (on its second page, where the game keeps a greyed `--------`
 placeholder) is now **Whetstone**: a window of settings that can be changed
 in game, drawn like the game's Options with the setting's help to its left:
 monster health (Off, On map, Always), damage numbers (Off, Total, Split),
-attack hitboxes (Off, On), screen ratio (16:9, 16:10, 3:2, 4:3, 21:9, 32:9),
+attack hitboxes (Off, On), screen ratio (16:9, 16:10, 3:2, 4:3, 18:9, 19.5:9, 20:9, 21:9, 32:9),
 field of view (Normal, Wide, Wider, Widest), camera distance (Normal, Far,
 Farther, Farthest), camera tilt (Steps, Slow, Smooth, Fast), the target
 camera (Off, Tap, Follow), its mark (Off, On), the wait after a quest

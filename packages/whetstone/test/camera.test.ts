@@ -363,6 +363,10 @@ test("the field of view follows the save's choice, and the projection is rebuilt
   assert.equal(g.cpu.u32(RENDERER + 0x10), 0);
 });
 
+test("the save's ratios keep their places: new ones only go at the end", () => {
+  assert.deepEqual(RATIOS.slice(0, 6), ["16:9", "16:10", "3:2", "4:3", "21:9", "32:9"]);
+});
+
 test("the screen ratio follows the save's choice, with the field of view", () => {
   const g = game(2, 0, FOV, 0, 0x14 + 1, 1);
   const factors = () => [float(g.cpu.u32(ASPECT)), float(g.cpu.u32(SCALE))];

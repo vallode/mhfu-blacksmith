@@ -176,23 +176,6 @@ export const site = {
     finish: "Finish downloading",
     download: "Download for offline",
     clear: "Clear offline data",
-    toast: {
-      title: "Download for offline",
-      partial: (cached: number, total: number) =>
-        `Partially cached (${cached}/${total}). Finish downloading so the smithy works without a connection.`,
-      prompt:
-        "Save weapon, armor, and monster data so search and browsing work without a connection.",
-      download: "Download",
-      notNow: "Not now",
-      progress: (cached: number, total: number, percent: number) =>
-        `Downloading… ${cached}/${total} (${percent}%)`,
-      readyTitle: "Ready offline",
-      ready: (cached: number, total: number) =>
-        `${cached} of ${total} files cached — the smithy works without a connection.`,
-      failedTitle: "Download failed",
-      failed: "Check your connection and try again.",
-      retry: "Retry",
-    },
     fallback: {
       notSaved: "This page hasn't been saved for offline use.",
       reconnect: "Reconnect and open it once, and it'll be available offline from then on.",

@@ -298,10 +298,6 @@ export function shelfRoom(
   return { room };
 }
 
-/** The bytes a run of articles has for new text (`shelfRoom` for one run). */
-export const bookRoom = (game: GameData, edits: Edits, articles: readonly Article[]) =>
-  shelfRoom(game, edits, [articles]);
-
 /** The bytes `texts` take as strings. */
 export const textBytes = (texts: readonly string[]) =>
   texts.reduce((n, t) => n + Buffer.byteLength(t, "utf8") + 1, 0);
@@ -349,11 +345,3 @@ export function writeShelf(game: GameData, edits: Edits, books: readonly Book[])
   }
   return null;
 }
-
-/** Writes one book (`writeShelf`). */
-export const writeBook = (
-  game: GameData,
-  edits: Edits,
-  articles: readonly Article[],
-  texts: readonly string[],
-) => writeShelf(game, edits, [{ articles, texts }]);

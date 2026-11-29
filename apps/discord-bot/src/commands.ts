@@ -68,5 +68,3 @@ export const COMMANDS = [
     description: "",
   },
 ] as const;
-
-export type CommandName = (typeof COMMANDS)[number]["name"];
