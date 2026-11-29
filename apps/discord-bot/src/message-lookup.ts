@@ -355,6 +355,7 @@ const ENTRIES = {
   monster: (i: BotIndex) => i.monsters,
   item: (i: BotIndex) => i.items,
   weapon: (i: BotIndex) => i.weapons,
+  quest: (i: BotIndex) => i.quests,
 } as const;
 
 function known(index: BotIndex, kind: LookupKind, key: string): boolean {

@@ -18,9 +18,12 @@ import { monsterCardUrl } from "blacksmith/src/lib/monster-card.js";
 import { getMonsters } from "blacksmith/src/lib/monsters.js";
 import {
   isHiddenQuest,
+  GUILD_POINT_HUBS,
   QUEST_HUB_SLUGS,
+  questHp,
   questHref,
   questHubSlug,
+  questType,
   type QuestAppearance,
 } from "blacksmith/src/lib/quests.js";
 import { getHuntStars } from "blacksmith/src/lib/quests-data.js";
@@ -35,10 +38,12 @@ import type {
   ItemEntry,
   MonsterEntry,
   MonsterQuest,
+  QuestEntry,
+  QuestMonsterEntry,
   SkillEntry,
   WeaponEntry,
 } from "../src/types.js";
-import { ITEM_SOURCES } from "../src/types.js";
+import { ITEM_SOURCES, QUEST_REWARDS } from "../src/types.js";
 
 export const DATA_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../data");
 
@@ -207,6 +212,97 @@ function questsByMonster(): Map<string, MonsterQuest[]> {
   );
 }
 
+interface QuestRecord extends QuestAppearance {
+  title?: string;
+  map?: string | null;
+  fee: number;
+  reward: number;
+  clear_points?: number;
+  time_limit_minutes: number;
+  details?: string | null;
+  client?: string | null;
+  requires?: number | null;
+  urgent?: boolean;
+  large_monsters: { monster: string; quantity?: number; multipliers?: { hp: number } }[];
+  reward_tables: {
+    kind: string;
+    items: { chance: number; item: string; amount: number }[];
+  }[];
+}
+
+/** A quest's text as one paragraph: the game breaks its lines to fit the board. */
+const paragraph = (s: string | null | undefined) =>
+  s?.replace(/\s*\n\s*/g, " ").trim() || undefined;
+
+/** Every quest the site has a page for, as /quest shows it: by board, then stars, then ID. */
+function quests(monsters: readonly MonsterEntry[]): QuestEntry[] {
+  const byName = new Map(monsters.map((m) => [m.name, m]));
+  const records = QUEST_FILES.flatMap(
+    (file) => readData<{ quests: QuestRecord[] }>(DATA_DIR, "quests", `${file}.json`).quests,
+  );
+  const titles = new Map(records.map((q) => [q.id, q.title]));
+  const out: { entry: QuestEntry; hub: number; stars: number }[] = [];
+  for (const q of records) {
+    const hub = questHubSlug(q.hub, q.rank);
+    if (!hub || isHiddenQuest(q.id) || !q.title) continue;
+    const large = new Map<string, QuestMonsterEntry>();
+    for (const lm of q.large_monsters) {
+      const seen = large.get(lm.monster);
+      if (seen) {
+        seen.quantity = (seen.quantity ?? 1) + (lm.quantity ?? 1);
+        continue;
+      }
+      const m = byName.get(lm.monster);
+      large.set(lm.monster, {
+        name: lm.monster,
+        ...((lm.quantity ?? 1) > 1 && { quantity: lm.quantity }),
+        ...(m?.hp !== undefined && lm.multipliers && { hp: questHp(m.hp, lm.multipliers.hp) }),
+        ...(m && { path: `/monsters/${m.category}/${m.slug}/`, icon: m.icon }),
+      });
+    }
+    const main = (q.reward_tables.find((t) => t.kind === "main")?.items ?? [])
+      .map((r) => ({ item: r.item, chance: r.chance, ...(r.amount > 1 && { amount: r.amount }) }))
+      .sort((a, b) => b.chance - a.chance);
+    const requires = q.requires == null ? undefined : titles.get(q.requires);
+    const type = questType(q.hub, q.goal);
+    out.push({
+      entry: {
+        hub,
+        id: q.id,
+        title: q.title,
+        where: questWhere(q.hub, q.rank, q.stars),
+        stars: q.stars,
+        type: type[0]!.toUpperCase() + type.slice(1),
+        urgent: q.urgent === true,
+        ...(q.goal && { goal: paragraph(q.goal) }),
+        ...(paragraph(q.details) && { details: paragraph(q.details) }),
+        ...(q.client && { client: q.client }),
+        ...(q.map && { map: q.map }),
+        minutes: q.time_limit_minutes,
+        fee: q.fee,
+        reward: q.reward,
+        ...(GUILD_POINT_HUBS.has(q.hub) && q.clear_points && { points: q.clear_points }),
+        monsters: [...large.values()],
+        rewards: main.slice(0, QUEST_REWARDS),
+        rewardCount: main.length,
+        ...(requires && { requires }),
+      },
+      hub: QUEST_HUB_SLUGS.indexOf(hub),
+      stars: q.stars,
+    });
+  }
+  // Autocomplete tells apart quests of one title and star level by map.
+  const same = (q: QuestEntry) => `${q.title}|${q.where}`;
+  const counts = new Map<string, number>();
+  for (const { entry } of out) counts.set(same(entry), (counts.get(same(entry)) ?? 0) + 1);
+  for (const { entry } of out) {
+    if (counts.get(same(entry))! > 1 && entry.map) entry.variant = entry.map;
+  }
+  return out
+    .sort((a, b) => a.hub - b.hub || a.stars - b.stars || a.entry.id - b.entry.id)
+    .map((e) => e.entry);
+}
+
 function items(strings: Strings): ItemEntry[] {
   const aliases = strings.aliases.item ?? {};
   const sources = itemBestSources();
@@ -322,10 +418,12 @@ function armor(): ArmorEntry[] {
 
 export function buildIndex(): BotIndex {
   const strings = readData<Strings>(DATA_DIR, "strings", "en.json");
+  const allMonsters = monsters(strings);
   return {
-    monsters: monsters(strings),
+    monsters: allMonsters,
     items: items(strings),
     weapons: weapons(),
+    quests: quests(allMonsters),
     skills: skills(),
     armor: armor(),
   };

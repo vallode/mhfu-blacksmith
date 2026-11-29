@@ -1,6 +1,7 @@
 /**
- * /monster, /item and /weapon: autocomplete on names, and an embed with the
- * site's card for it as its image, linking to its page. Monsters get tabs:
+ * /monster, /item, /weapon and /quest: autocomplete on names, and an embed
+ * with the site's card for it as its image (a quest's facts as fields, since
+ * the site draws no quest card), linking to its page. Monsters get tabs:
  * buttons that swap the card for the monster's drops (at a rank the menu
  * picks) or the quests it's hunted in, editing the same message.
  *
@@ -8,6 +9,7 @@
  * weapon, item and drops cards its Worker draws (blacksmith's
  * src/lib/detail-card.ts). Their paths, with versions, are in the index.
  */
+import { QUEST_HUB_SLUGS, questHubLabel, type QuestHubSlug } from "blacksmith/src/lib/quests.js";
 import {
   ButtonStyle,
   clip,
@@ -18,9 +20,9 @@ import {
   type Embed,
 } from "./discord.js";
 import { bestMatches } from "./match.js";
-import type { BotIndex, ItemEntry, MonsterEntry, WeaponEntry } from "./types.js";
+import type { BotIndex, ItemEntry, MonsterEntry, QuestEntry, WeaponEntry } from "./types.js";
 
-export type LookupKind = "monster" | "item" | "weapon";
+export type LookupKind = "monster" | "item" | "weapon" | "quest";
 
 /** The site's gold, for embeds. */
 export const EMBED_COLOR = 0xd9b863;
@@ -58,6 +60,8 @@ interface Kind<T> {
   label: (e: T) => string;
   /** Lower comes first among equally good matches (large monsters before small ones). */
   group?: (e: T) => number;
+  /** How much a match of the nth spelling counts (bestMatches' `weight`). */
+  weight?: (n: number) => number;
   path: (e: T) => string;
   reply: (e: T, urls: Urls) => LookupReply;
 }
@@ -335,7 +339,79 @@ const weapon: Kind<WeaponEntry> = {
   },
 };
 
-const KINDS = { monster, item, weapon } as const;
+// ——— Quests ———
+
+const questPath = (q: QuestEntry) => `/quests/${q.hub}/${q.id}/`;
+
+const zenny = (n: number) => `${n.toLocaleString("en-US")}z`;
+
+/** A quest's facts and monsters, rewards and unlock as fields. */
+function questFactFields(q: QuestEntry, urls: Urls): Embed["fields"] {
+  const fields: Embed["fields"] = [];
+  if (q.map) fields.push({ name: "Map", value: q.map, inline: true });
+  fields.push({ name: "Time", value: `${q.minutes} min`, inline: true });
+  const pay = [`Fee ${zenny(q.fee)}`, `Reward ${zenny(q.reward)}`];
+  if (q.points) pay.push(`${q.points.toLocaleString("en-US")} GP`);
+  fields.push({ name: "Zenny", value: pay.join(" · "), inline: true });
+  if (q.monsters.length) {
+    const lines = q.monsters.map((m) => {
+      const name = m.path ? `[${m.name}](${urls.site}${m.path})` : m.name;
+      const count = m.quantity ? ` ×${m.quantity}` : "";
+      const hp = m.hp !== undefined ? ` · ${m.hp.toLocaleString("en-US")} HP` : "";
+      return `${name}${count}${hp}`;
+    });
+    fields.push({ name: "Monsters", value: clip(lines.join("\n"), LIMITS.fieldValue) });
+  }
+  if (q.rewards.length) {
+    const lines = q.rewards.map((r) => `${r.item}${r.amount ? ` ×${r.amount}` : ""} ${r.chance}%`);
+    if (q.rewardCount > q.rewards.length) {
+      lines.push(`[…and ${q.rewardCount - q.rewards.length} more](${urls.site}${questPath(q)})`);
+    }
+    fields.push({ name: "Main rewards", value: clip(lines.join("\n"), LIMITS.fieldValue) });
+  }
+  if (q.requires) fields.push({ name: "Unlocked by", value: q.requires });
+  return fields;
+}
+
+const quest: Kind<QuestEntry> = {
+  entries: (i) => i.quests,
+  key: (q) => `q:${q.hub}:${q.id}`,
+  // Its large monsters too, so /quest name:Rajang lists Rajang's quests,
+  // after any quest named for it, as good as a title's word "Rajang".
+  spellings: (q) => [q.title, ...q.monsters.map((m) => m.name)],
+  weight: (n) => (n === 0 ? 1 : 0.6),
+  // Equally good matches in the index's order: board, then stars.
+  group: (q) => QUEST_HUB_SLUGS.indexOf(q.hub as QuestHubSlug) * 100 + q.stars,
+  icon: (q) => q.monsters[0]?.icon,
+  label: (q) => `${q.title} (${q.where}${q.variant ? `, ${q.variant}` : ""})`,
+  path: questPath,
+  reply: (q, urls) => {
+    const url = `${urls.site}${questPath(q)}`;
+    const icon = q.monsters[0]?.icon;
+    const lines = [q.goal && `**${q.goal}**`, q.details && clip(q.details, 300)];
+    if (q.details && q.client) lines.push(`— ${q.client}`);
+    const embed: Embed = {
+      author: {
+        name: [q.where, `${q.type} quest`, q.urgent && "Urgent"].filter(Boolean).join(" · "),
+      },
+      title: q.title,
+      url,
+      color: EMBED_COLOR,
+      ...(lines.some(Boolean) && { description: lines.filter(Boolean).join("\n") }),
+      fields: questFactFields(q, urls),
+      ...(icon && { thumbnail: { url: `${urls.assets}${icon}` } }),
+    };
+    return {
+      embeds: [embed],
+      components: linkRow(
+        linkButton("Page", url),
+        linkButton(`${questHubLabel(q.hub)} quests`, `${urls.site}/quests/${q.hub}/`),
+      ),
+    };
+  },
+};
+
+const KINDS = { monster, item, weapon, quest } as const;
 
 /** Autocomplete choices for what's been typed so far. */
 export function autocomplete(
@@ -344,7 +420,15 @@ export function autocomplete(
   typed: string,
 ): { name: string; value: string }[] {
   const k = KINDS[kind] as Kind<unknown>;
-  return bestMatches(k.entries(index), typed, k.spellings, LIMITS.choices, k.group).map((e) => ({
+  const matches = bestMatches(
+    k.entries(index),
+    typed,
+    k.spellings,
+    LIMITS.choices,
+    k.group,
+    k.weight,
+  );
+  return matches.map((e) => ({
     name: clip(k.label(e), LIMITS.choiceName),
     value: k.key(e),
   }));
@@ -359,7 +443,7 @@ export function find(index: BotIndex, kind: LookupKind, value: string): unknown 
   const entries = k.entries(index);
   return (
     entries.find((e) => k.key(e) === value) ??
-    bestMatches(entries, value, k.spellings, 1, k.group)[0]
+    bestMatches(entries, value, k.spellings, 1, k.group, k.weight)[0]
   );
 }
 

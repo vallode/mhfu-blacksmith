@@ -13,10 +13,12 @@ import {
 import { createBot } from "../src/bot.js";
 import {
   InteractionType,
+  LIMITS,
   ResponseType,
   type InteractionResponse,
   type MessageData,
 } from "../src/discord.js";
+import { lookupReply } from "../src/lookup.js";
 import { call, context, index, interaction, publicKey, signed } from "./helpers.js";
 
 const command = (name: string, option: string, value: string) =>
@@ -174,6 +176,73 @@ describe("/monster, /item, /weapon", () => {
   it("tells only the asker when nothing matches", async () => {
     const m = messageOf(await call(command("monster", "name", "zzzzqqq")));
     assert.equal(m.flags, 1 << 6);
+  });
+});
+
+describe("/quest", () => {
+  it("lists its goal, monsters with their HP, and its main rewards", async () => {
+    const m = messageOf(await call(command("quest", "name", "q:g-rank:3219")));
+    const embed = m.embeds?.[0];
+    assert.equal(embed?.title, "Diamond Dust");
+    assert.equal(embed?.url, "https://mhfu.vallode.com/quests/g-rank/3219/");
+    assert.equal(embed?.author?.name, "Guild G★3 · Hunting quest");
+    assert.match(embed?.description ?? "", /^\*\*Hunt all of the Large Monsters\*\*\n/);
+    const field = (name: string) => embed?.fields?.find((f) => f.name === name)?.value;
+    assert.equal(field("Zenny"), "Fee 2,500z · Reward 30,000z · 2,300 GP");
+    assert.equal(
+      field("Monsters"),
+      "[Tigrex](https://mhfu.vallode.com/monsters/flying-wyvern/tigrex/) · 4,000 HP\n" +
+        "[Rajang](https://mhfu.vallode.com/monsters/pelagus/rajang/) · 3,600 HP",
+    );
+    assert.match(field("Main rewards") ?? "", /^Hvy Rajang Fang 16%\n/);
+    assert.match(
+      field("Main rewards") ?? "",
+      /\[…and \d+ more\]\(https:\/\/mhfu\.vallode\.com\/quests\/g-rank\/3219\/\)$/,
+    );
+    const links = m.components?.[0]?.components.map((b) => b.type === 2 && [b.label, b.url]);
+    assert.deepEqual(links, [
+      ["Page", "https://mhfu.vallode.com/quests/g-rank/3219/"],
+      ["Guild G Rank quests", "https://mhfu.vallode.com/quests/g-rank/"],
+    ]);
+  });
+
+  it("finds quests by title first, then by the monsters in them", async () => {
+    const r = await call(
+      interaction(InteractionType.Autocomplete, "quest", [
+        { name: "name", type: 3, value: "rajang", focused: true },
+      ]),
+    );
+    const names = (r as { data: { choices: { name: string }[] } }).data.choices.map((c) => c.name);
+    assert.ok(
+      names.slice(0, 5).every((n) => /Rajang/.test(n)),
+      names.join(", "),
+    );
+    assert.ok(names.includes("Diamond Dust (Guild G★3)"));
+    // Two Training School quests share a title and star level: their maps tell them apart.
+    assert.ok(names.includes("Rajang Training (Training School ★5, Old Volcano)"));
+  });
+
+  it("says which quest unlocks it", async () => {
+    const q = index.quests.find((e) => e.requires)!;
+    const m = messageOf(await call(command("quest", "name", `q:${q.hub}:${q.id}`)));
+    assert.equal(m.embeds?.[0]?.fields?.find((f) => f.name === "Unlocked by")?.value, q.requires);
+  });
+
+  it("fits every quest inside Discord's embed limits", () => {
+    for (const q of index.quests) {
+      const reply = lookupReply(index, "quest", `q:${q.hub}:${q.id}`, "https://mhfu.vallode.com");
+      const e = reply!.embeds[0]!;
+      const total =
+        (e.title?.length ?? 0) +
+        (e.description?.length ?? 0) +
+        (e.author?.name.length ?? 0) +
+        (e.fields ?? []).reduce((n, f) => n + f.name.length + f.value.length, 0);
+      assert.ok(total <= LIMITS.embedTotal, q.title);
+      assert.ok(
+        (e.fields ?? []).every((f) => f.value.length <= LIMITS.fieldValue),
+        q.title,
+      );
+    }
   });
 });
 
