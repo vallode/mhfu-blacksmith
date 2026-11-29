@@ -7,7 +7,8 @@ import Loading from "@/components/Loading";
 import type { HitzoneState } from "./hitzone-state";
 import type { WeaponSettings } from "./weapon-settings";
 import { useLocale, useT } from "@/context/LanguageContext";
-import { useMotionValues } from "@/lib/client-data";
+import { useGunlanceShells, useMotionValues } from "@/lib/client-data";
+import { shellDamage, weaponShells, type ShellValue } from "@/lib/gunlance-shells";
 import type { WeaponType } from "@/lib/constants";
 import {
   effectiveRaw,
@@ -24,6 +25,7 @@ import {
   type StruckZone,
 } from "@/lib/motion-values";
 import {
+  GUNNERY,
   buffedAffinity,
   buffedAttack,
   rolledAffinity,
@@ -228,7 +230,10 @@ export function AttackSummary({
  * affinity) when the weapon's affinity lands one, then a weapon with an
  * element splits the total into raw and element, each hit's truncated on
  * its own. The Lance's charge has a row as it starts and one at full
- * speed, where it weighs the hitzone more. Each move's input with the
+ * speed, where it weighs the hitzone more. A Gunlance's shells, Fire
+ * (its shelling's) and Wyvern's Fire, follow its moves: fixed power plus
+ * fire, the fire in the element column (in its own tint when the weapon's
+ * element isn't fire). Each move's input with the
  * default controls comes before its name, or under it where the table's
  * card is too narrow for the column (`useInputColumn`).
  */
@@ -255,6 +260,7 @@ export default function MotionDamage({
   const names: Record<string, string> =
     (tm.moves as Partial<Record<WeaponType, Record<string, string>>>)[type] ?? {};
   const { moves: allMoves, error } = useMotionValues(type);
+  const { shells } = useGunlanceShells(type === "gunlance" && !!weapon.shelling);
   const inputs = useInputColumn(!!allMoves?.length);
 
   if (error) return <p className="text-negative">{tm.loadError}</p>;
@@ -283,6 +289,32 @@ export default function MotionDamage({
       hit,
       defense,
     });
+  // The Gunlance's shells, by its shelling; Fire alone takes the low-sharpness cut.
+  const own = shells && weapon.shelling ? weaponShells(shells, weapon.shelling) : null;
+  const low = shells && s.level < shells.low_sharpness_below ? shells.low_sharpness_multiplier : 1;
+  const shellRows: { key: string; name: string; shell: ShellValue; low: number }[] = [];
+  if (own?.shot && weapon.shelling)
+    shellRows.push({
+      key: "fire",
+      name: tm.shellAt(
+        names.fire ?? "fire",
+        t.equipment.weapon.shellingTypes[weapon.shelling.type] ?? weapon.shelling.type,
+        String(weapon.shelling.level),
+      ),
+      shell: own.shot,
+      low,
+    });
+  if (own?.wyvernFire)
+    shellRows.push({
+      key: "wyvern-fire",
+      name: names["wyvern-fire"] ?? "wyvern-fire",
+      shell: own.wyvernFire,
+      low: 1,
+    });
+  // The shells' fire shows in the element column, set apart where the weapon's own element isn't fire.
+  const fireName = t.common.elements.Fire ?? "Fire";
+  const fireTint =
+    elementTypes.length === 1 && elementTypes[0] === "fire" ? "text-element/70" : "text-warm";
 
   return (
     <div ref={inputs.box} className="w-full">
@@ -367,6 +399,52 @@ export default function MotionDamage({
                 </tr>
               );
             })}
+          {shellRows.map(({ key, name, shell, low }) => {
+            const d = shellDamage(shell, {
+              fireHitzone: struck.fire,
+              low,
+              gunnery: GUNNERY[buffs.gunnery].shell,
+              defense,
+            });
+            const input = moveInput(type, key);
+            // Its power, its hits summed as the moves' motion values are.
+            const power = formatNumber(shell.power * (shell.hits ?? 1));
+            return (
+              <tr key={key}>
+                <td className={motionInput}>{input && <ButtonInput input={input} />}</td>
+                <td className={motionName}>
+                  {name}
+                  {input && <ButtonInput input={input} className={underInput} />}
+                </td>
+                <td>
+                  <abbr
+                    className={`${muted} underline decoration-dotted underline-offset-4`}
+                    title={tm.fixedPowerHint}
+                  >
+                    {power}
+                  </abbr>
+                </td>
+                <td>{formatNumber(d.raw + d.element)}</td>
+                {s.critColumn && (
+                  <td>
+                    <span className={muted}>–</span>
+                  </td>
+                )}
+                {elemental && (
+                  <>
+                    <td>
+                      <span className={muted}>{formatNumber(d.raw)}</span>
+                    </td>
+                    <td>
+                      <span className={fireTint} title={fireName}>
+                        {formatNumber(d.element)}
+                      </span>
+                    </td>
+                  </>
+                )}
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>

@@ -55,6 +55,7 @@ import {
   type PackedHitzoneMonster,
 } from "./hitzone-pick";
 import type { ShotsFile } from "./shots";
+import type { GunlanceShellsFile } from "./gunlance-shells";
 
 export type { MonsterListItem };
 
@@ -1006,6 +1007,48 @@ export function useShots(): { shots: ShotsFile | null; error: boolean } {
     };
   }, []);
   return { shots, error };
+}
+
+// ---------------------------------------------------------------------------
+// Gunlance shells: Fire's and Wyvern's Fire's values (see src/lib/gunlance-shells.ts)
+// ---------------------------------------------------------------------------
+let shellsCache: GunlanceShellsFile | null = null;
+let shellsPromise: Promise<GunlanceShellsFile> | null = null;
+
+/** The Gunlance's shells' values, from gunlance-shells.json. */
+export function getGunlanceShells(): Promise<GunlanceShellsFile> {
+  if (shellsCache) return Promise.resolve(shellsCache);
+  shellsPromise ??= fetchJson<GunlanceShellsFile>("/data/gunlance-shells.json")
+    .then((b) => (shellsCache = b))
+    .catch((e) => {
+      shellsPromise = null; // allow a retry on the next call
+      throw e;
+    });
+  return shellsPromise;
+}
+
+/**
+ * The Gunlance's shells' values, fetched only when `enabled` (a Gunlance's
+ * table): null while loading, on error (`error` set) or when not enabled.
+ */
+export function useGunlanceShells(enabled: boolean): {
+  shells: GunlanceShellsFile | null;
+  error: boolean;
+} {
+  const [shells, setShells] = useState(shellsCache);
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    if (!enabled || shellsCache) return;
+    let cancelled = false;
+    getGunlanceShells().then(
+      (b) => !cancelled && setShells(b),
+      () => !cancelled && setError(true),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [enabled]);
+  return { shells: enabled ? shells : null, error: enabled && error };
 }
 
 // ---------------------------------------------------------------------------

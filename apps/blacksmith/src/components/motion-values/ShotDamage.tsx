@@ -5,7 +5,7 @@ import Loading from "@/components/Loading";
 import type { HitzoneState } from "./hitzone-state";
 import { useLocale, useT } from "@/context/LanguageContext";
 import { useShots } from "@/lib/client-data";
-import { buffedAttack, type Buffs } from "@/lib/damage-buffs";
+import { buffedAttack, GUNNERY, type Buffs } from "@/lib/damage-buffs";
 import { loadsShot, shotDamage, SHOT_ELEMENTS, type ShotHitzones } from "@/lib/shots";
 import type { Weapon } from "@/lib/types";
 import { motionName, motionValueTable } from "@/styles/tables";
@@ -96,7 +96,16 @@ export default function ShotDamage({
               </span>
             </td>
             <td>
-              {formatNumber(shotDamage(raw, s, struck, file.bowgun_shot_multiplier, defense))}
+              {formatNumber(
+                shotDamage(
+                  raw,
+                  s,
+                  struck,
+                  file.bowgun_shot_multiplier,
+                  defense,
+                  GUNNERY[buffs.gunnery].explosion,
+                ),
+              )}
             </td>
           </tr>
         ))}

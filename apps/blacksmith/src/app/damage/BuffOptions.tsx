@@ -11,6 +11,7 @@ import {
   AFFINITY_SKILLS,
   ATTACK_SKILLS,
   DEMONDRUGS,
+  GUNNERY,
   HORN_ATTACK,
   HORN_ELEMENT,
   LOW_HEALTH,
@@ -71,6 +72,13 @@ export function BuffOptions({
         value={buffs.elementAttack}
         onChange={(v) => update("elementAttack", v)}
       />
+      <SelectorRow
+        label={text.gunnery}
+        note={text.gunneryNote}
+        choices={choicesOf(GUNNERY, (k) => text.gunneries[k])}
+        value={buffs.gunnery}
+        onChange={(v) => update("gunnery", v)}
+      />
       <ToggleRow
         label={text.sharpnessPlus}
         value={buffs.sharpnessPlus}
@@ -128,6 +136,7 @@ export function buffNames(buffs: Buffs, text: Text, game: GameText): string[] {
     buffs.affinitySkill !== "none" && text.affinitySkills[buffs.affinitySkill],
     buffs.lowHealth !== "none" && text.lowHealths[buffs.lowHealth],
     buffs.elementAttack && text.elementAttack,
+    buffs.gunnery !== "none" && text.gunneries[buffs.gunnery],
     buffs.sharpnessPlus && text.sharpnessPlus,
     buffs.powercharm && game.name("item", "Powercharm"),
     buffs.powertalon && game.name("item", "Powertalon"),

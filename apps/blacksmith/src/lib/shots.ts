@@ -2,7 +2,7 @@
  * Bowgun shot damage: the damage calculator's Shots table. Pure, for client
  * components. How the game works it out is a static read of the EU disc's
  * code (packages/mhfu-extract `tables/shots.ts`), not checked in game, and
- * leaves out skills, rapid fire, the monster's state and the quest's defense.
+ * leaves out skills other than Gunnery, rapid fire and the monster's state.
  */
 import { defended } from "./motion-values";
 import type { Weapon } from "./types";
@@ -91,14 +91,29 @@ export function shotHitDamage(
 /** An element value's damage on its hitzone, truncated. */
 const elementDamage = (value: number, zone: number) => Math.trunc(f(value * f(zone / 100)));
 
+/** × `by` in floats, truncated and held to 1–255, as Gunnery raises an explosion's values (EU game_task 0x09B81970). */
+const gunneryScaled = (value: number, by: number) =>
+  by === 1 ? value : Math.min(255, Math.max(1, Math.trunc(f(f(value) * f(by)))));
+
 /**
  * One of a shot's explosions: its power as it is, or scaled by true attack
  * like a shot's (Clust S's bomblets), plus its element (EU game_sub: an
- * attack off the shot path multiplies its power by 1).
+ * attack off the shot path multiplies its power by 1). Gunnery (`gunnery`,
+ * Master's × 1.5 or King's × 2) raises a fixed explosion's (Crag S's) power
+ * and element; the bomblets are bullets, which it doesn't touch.
  */
-export function explosionHitDamage(trueAttack: number, e: ShotExplosion, zone: ShotHitzones) {
-  const power = e.attack_scaled ? shotPower(trueAttack, e.power) : e.power;
-  return power + (e.element ? elementDamage(e.element.value, zone[e.element.type]) : 0);
+export function explosionHitDamage(
+  trueAttack: number,
+  e: ShotExplosion,
+  zone: ShotHitzones,
+  gunnery = 1,
+) {
+  const by = e.attack_scaled ? 1 : gunnery;
+  const power = e.attack_scaled ? shotPower(trueAttack, e.power) : gunneryScaled(e.power, by);
+  return (
+    power +
+    (e.element ? elementDamage(gunneryScaled(e.element.value, by), zone[e.element.type]) : 0)
+  );
 }
 
 /** A shot's damage over all its hits, and every explosion's after them. */
@@ -109,6 +124,8 @@ export const shotDamage = (
   multiplier: number,
   /** The quest's defense multiplier for the monster, on each hit. */
   defense = 1,
+  /** Gunnery Master's or King's multiplier on Crag S's explosion. */
+  gunnery = 1,
 ) =>
   defended(shotHitDamage(trueAttack, s, zone, multiplier), defense) * (s.hits ?? 1) +
   (s.explosion
@@ -116,5 +133,5 @@ export const shotDamage = (
       // and hitzone; whether the game applies the defense to it is unchecked.
       (s.explosion.attack_scaled
         ? defended(explosionHitDamage(trueAttack, s.explosion, zone), defense)
-        : explosionHitDamage(trueAttack, s.explosion, zone)) * (s.explosion.hits ?? 1)
+        : explosionHitDamage(trueAttack, s.explosion, zone, gunnery)) * (s.explosion.hits ?? 1)
     : 0);

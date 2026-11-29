@@ -13,6 +13,10 @@
  * - Affinity: the getter 0x088DA398 (kind 8): the weapon's, plus one
  *   Expert or Critical Eye skill; then, when it's above 0 and the weapon a
  *   melee one, +5 in blue sharpness and +10 in white or purple.
+ * - Gunnery Master and King (skills 184 and 185, game_task's
+ *   `0x088D6A1C` checks): the Gunlance's shells' power × 1.1 or × 1.2
+ *   (0x09B9C25C), and an explosion's power and element × 1.5 or × 2
+ *   (Crag S's, 0x09B81970), each truncated.
  * - Element: the getter's 0x088DA740, a tenth of what the game shows ×
  *   Element Attack Up, then × the Horn's Elemental Attack Up, each
  *   truncated; the swing builder (game_task 0x09B6834C) then gives Dual
@@ -77,6 +81,17 @@ export type AffinitySkill = keyof typeof AFFINITY_SKILLS;
 export const HORN_ELEMENT = { none: 1, once: 1.15, again: 1.2 } as const;
 export type HornElement = keyof typeof HORN_ELEMENT;
 
+/**
+ * Gunnery Master and King (the Gunnery tree at +10 and +15): what they
+ * multiply a Gunlance shell's power by, and an explosion's power and element.
+ */
+export const GUNNERY = {
+  none: { shell: 1, explosion: 1 },
+  master: { shell: 1.1, explosion: 1.5 },
+  king: { shell: 1.2, explosion: 2 },
+} as const;
+export type Gunnery = keyof typeof GUNNERY;
+
 /** Element Attack Up (skill 68). */
 export const ELEMENT_ATTACK_UP = 1.2;
 
@@ -90,6 +105,7 @@ export interface Buffs {
   lowHealth: LowHealth;
   affinitySkill: AffinitySkill;
   elementAttack: boolean;
+  gunnery: Gunnery;
   hornElement: HornElement;
   /** Sharpness +1: the calculator starts on that bar. */
   sharpnessPlus: boolean;
@@ -105,6 +121,7 @@ export const NO_BUFFS: Buffs = {
   lowHealth: "none",
   affinitySkill: "none",
   elementAttack: false,
+  gunnery: "none",
   hornElement: "none",
   sharpnessPlus: false,
 };

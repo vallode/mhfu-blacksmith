@@ -737,6 +737,36 @@
             "motion_value": 40
           }
         ]
+      },
+      {
+        "move": "two-level-attack",
+        "hitzone_weights": {
+          "cut": 0,
+          "impact": 100
+        },
+        "hits": [
+          {
+            "row": 8,
+            "motion_value": 45
+          },
+          {
+            "row": 9,
+            "motion_value": 35
+          }
+        ]
+      },
+      {
+        "move": "spin-punch",
+        "hitzone_weights": {
+          "cut": 0,
+          "impact": 100
+        },
+        "hits": [
+          {
+            "row": 32,
+            "motion_value": 100
+          }
+        ]
       }
     ],
     "hunting-horn": [
@@ -1308,5 +1338,133 @@
       "level": 2,
       "motion_value": 15
     }
-  ]
+  ],
+  "gunlance_shells": {
+    "low_sharpness_multiplier": 0.75,
+    "low_sharpness_below": 2,
+    "shots": [
+      {
+        "type": "Normal",
+        "level": 1,
+        "power": 12,
+        "fire": 4
+      },
+      {
+        "type": "Spread",
+        "level": 1,
+        "power": 24,
+        "fire": 6
+      },
+      {
+        "type": "Long",
+        "level": 1,
+        "power": 18,
+        "fire": 9
+      },
+      {
+        "type": "Normal",
+        "level": 2,
+        "power": 15,
+        "fire": 5
+      },
+      {
+        "type": "Spread",
+        "level": 2,
+        "power": 32,
+        "fire": 8
+      },
+      {
+        "type": "Long",
+        "level": 2,
+        "power": 22,
+        "fire": 11
+      },
+      {
+        "type": "Normal",
+        "level": 3,
+        "power": 18,
+        "fire": 6
+      },
+      {
+        "type": "Spread",
+        "level": 3,
+        "power": 40,
+        "fire": 10
+      },
+      {
+        "type": "Long",
+        "level": 3,
+        "power": 28,
+        "fire": 14
+      },
+      {
+        "type": "Normal",
+        "level": 4,
+        "power": 21,
+        "fire": 7
+      },
+      {
+        "type": "Spread",
+        "level": 4,
+        "power": 44,
+        "fire": 11
+      },
+      {
+        "type": "Long",
+        "level": 4,
+        "power": 32,
+        "fire": 16
+      },
+      {
+        "type": "Normal",
+        "level": 5,
+        "power": 24,
+        "fire": 8
+      },
+      {
+        "type": "Spread",
+        "level": 5,
+        "power": 48,
+        "fire": 12
+      },
+      {
+        "type": "Long",
+        "level": 5,
+        "power": 36,
+        "fire": 18
+      }
+    ],
+    "wyvern_fire": [
+      {
+        "level": 1,
+        "power": 30,
+        "fire": 10,
+        "hits": 4
+      },
+      {
+        "level": 2,
+        "power": 36,
+        "fire": 12,
+        "hits": 4
+      },
+      {
+        "level": 3,
+        "power": 42,
+        "fire": 14,
+        "hits": 4
+      },
+      {
+        "level": 4,
+        "power": 45,
+        "fire": 15,
+        "hits": 4
+      },
+      {
+        "level": 5,
+        "power": 48,
+        "fire": 16,
+        "hits": 4
+      }
+    ]
+  }
 }
