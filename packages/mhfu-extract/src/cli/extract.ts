@@ -21,6 +21,7 @@ import { emitMotionValues } from "../emit/motion-values.js";
 import { emitShots } from "../emit/shots.js";
 import { weaponMoves } from "../overlay/weapon-moves.js";
 import { emitFarm } from "../emit/farm.js";
+import { emitKitchen } from "../emit/kitchen.js";
 import { dumpQuestRaw, type QuestRawEntry } from "../emit/quests-raw.js";
 import { dumpGunnerRaw } from "../emit/gunner-raw.js";
 import { dumpSharpnessRaw } from "../emit/sharpness-raw.js";
@@ -82,6 +83,14 @@ import {
 } from "../tables/motion-values.js";
 import { readShots, type ShotTables } from "../tables/shots.js";
 import { FARM_STAGE_ID, readFarmTables, readFishCaster } from "../tables/farm.js";
+import { readKitchenTables } from "../tables/kitchen.js";
+import {
+  KITCHEN_TEXT_FILES,
+  KitchenTextError,
+  readKitchenText,
+  type KitchenLanguage,
+  type KitchenText,
+} from "../strings/kitchen.js";
 import {
   verifyResolverCoverage,
   type ResolverCoverageResult,
@@ -230,6 +239,31 @@ export async function loadAwardText(
     if (!(error instanceof AwardTextError)) throw error;
     console.warn(
       `Warning: no ${language} award text in ${names.rel} and ${descriptions.rel}. ${error.message}`,
+    );
+    return null;
+  }
+}
+
+/**
+ * The Felyne Kitchen's text in one EU language (`strings/kitchen.ts`), or
+ * null with a warning if its files don't hold it. Languages other than
+ * English take English's `descriptionEntries`.
+ */
+export async function loadKitchenText(
+  unpacked: string,
+  region: Region,
+  language: KitchenLanguage,
+  descriptionEntries?: (number | null)[],
+): Promise<KitchenText | null> {
+  const files = KITCHEN_TEXT_FILES[language];
+  const skills = await loadMessageFile(unpacked, region, files.skills);
+  const text = await loadMessageFile(unpacked, region, files.text);
+  try {
+    return readKitchenText(skills.tables, text.tables, language, descriptionEntries);
+  } catch (error) {
+    if (!(error instanceof KitchenTextError)) throw error;
+    console.warn(
+      `Warning: no ${language} kitchen text in ${skills.rel} and ${text.rel}. ${error.message}`,
     );
     return null;
   }
@@ -543,6 +577,23 @@ export async function runExtract(options: ExtractOptions): Promise<ExtractionMan
   } else if (awards) {
     console.log(`Guild Card awards: ${awards.length} names and descriptions.`);
     output["awards.json"] = { awards };
+  }
+
+  // The Felyne Kitchen: tables from game_sub.ovl, text from the EU message files.
+  if (manifest.region !== "eu") {
+    console.warn(`Warning: region "${manifest.region}" has no kitchen text, so no kitchen.json.`);
+  } else {
+    const kitchen = readKitchenTables(overlays.gameSub.reader);
+    const text = await loadKitchenText(options.unpacked, manifest.region, "en");
+    if (!kitchen) console.warn("Warning: the Felyne Kitchen's tables weren't found.");
+    if (kitchen && text) {
+      console.log(
+        `Felyne Kitchen tables at 0x${kitchen.offset.toString(16)}: ${kitchen.categories.length} ingredients, ${text.skills.length} skills.`,
+      );
+      output["kitchen.json"] = emitKitchen(kitchen, text);
+    } else {
+      console.warn("Warning: skipping kitchen.json.");
+    }
   }
 
   if (options.raw) {

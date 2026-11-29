@@ -41,6 +41,7 @@ import { decodeItemPlaces, type ItemPlaces, type ItemPlacesBundle } from "./item
 import { buildItemSources, type ItemSources } from "./item-sources";
 import { decodeCombinations, type CombinationIndex, type CombinationsBundle } from "./combinations";
 import { indexVeggieTrades, type ItemTrades, type VeggieTradesBundle } from "./veggie-trades";
+import type { KitchenBundle } from "./kitchen";
 import { normalizeItemName } from "./items";
 import { slugify } from "./slug";
 import { decodeQuests, type Quest, type QuestsBundle } from "./quests";
@@ -753,6 +754,42 @@ export function useCombinations(): { combinations: CombinationIndex | null; erro
     };
   }, []);
   return { combinations, error };
+}
+
+// ---------------------------------------------------------------------------
+// The Felyne Kitchen
+// ---------------------------------------------------------------------------
+let kitchenPromise: Promise<KitchenBundle> | null = null;
+let kitchenCache: KitchenBundle | null = null;
+
+/** The Felyne Kitchen's menus, meals and skill odds, from kitchen.json. */
+export function getKitchen(): Promise<KitchenBundle> {
+  if (kitchenCache) return Promise.resolve(kitchenCache);
+  kitchenPromise ??= fetchJson<KitchenBundle>("/data/kitchen.json")
+    .then((bundle) => (kitchenCache = bundle))
+    .catch((e) => {
+      kitchenPromise = null; // allow a retry on the next call
+      throw e;
+    });
+  return kitchenPromise;
+}
+
+/** `getKitchen` as a hook: null while loading or on error (`error` set). */
+export function useKitchen(): { kitchen: KitchenBundle | null; error: boolean } {
+  const [kitchen, setKitchen] = useState(kitchenCache);
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    if (kitchenCache) return;
+    let cancelled = false;
+    getKitchen().then(
+      (k) => !cancelled && setKitchen(k),
+      () => !cancelled && setError(true),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  return { kitchen, error };
 }
 
 // ---------------------------------------------------------------------------

@@ -34,6 +34,18 @@ export type QuestText = Record<(typeof QUEST_TEXT_FIELDS)[number], string>;
 export const AWARD_TEXT_FIELDS = ["name", "description"] as const;
 export type AwardText = Record<(typeof AWARD_TEXT_FIELDS)[number], string>;
 
+/** The Felyne Kitchen's text sections (`data/kitchen.json`), each keyed by the record's id. */
+export const KITCHEN_TEXT_KINDS = [
+  "skill",
+  "skill_description",
+  "ingredient",
+  "category",
+  "taste",
+  "chef_name",
+] as const;
+export type KitchenTextKind = (typeof KITCHEN_TEXT_KINDS)[number];
+export type KitchenLocale = Partial<Record<KitchenTextKind, Record<string, string>>>;
+
 export interface LocaleFile {
   $comment?: string;
   source?: string | null;
@@ -46,6 +58,7 @@ export interface LocaleFile {
   map?: Record<string, string>;
   quest?: Record<string, Partial<QuestText>>;
   award?: Record<string, Partial<AwardText>>;
+  kitchen?: KitchenLocale;
 }
 
 /** What one run produced for one language. A section left out is kept from the existing file. */
@@ -53,6 +66,7 @@ export interface ProducedLocale {
   names: Partial<Record<NameKind, Record<string, string>>>;
   quest?: Record<string, Partial<QuestText>>;
   award?: Record<string, Partial<AwardText>>;
+  kitchen?: KitchenLocale;
 }
 
 const LANGUAGE_LABELS: Record<LocaleCode, string> = {
@@ -67,7 +81,7 @@ const LANGUAGE_LABELS: Record<LocaleCode, string> = {
 export function defaultComment(code: LocaleCode): string {
   const disc = code === "ja" ? "JP" : "EU";
   return (
-    `${LANGUAGE_LABELS[code]} game text: names keyed by their English name, quest board text keyed by quest ID, award text by award index. ` +
+    `${LANGUAGE_LABELS[code]} game text: names keyed by their English name, quest board text keyed by quest ID, award and kitchen text by id. ` +
     `Missing entries fall back to English. Generated from the ${disc} disc by \`pnpm --filter mhfu-extract locales\` ` +
     `(see packages/mhfu-extract/README.md, "Localized text"); don't hand-translate official names.`
   );
@@ -104,7 +118,7 @@ function sortedById<F extends string>(
  * `existing` (or a new file) with `produced`'s sections replacing the same
  * sections, every other section kept, and `source` set. Key order is fixed:
  * `$comment`, `source`, the name kinds in schema order, `quest`, then
- * `award` (left out while there is none).
+ * `award` and `kitchen` (each left out while there is none).
  */
 export function mergeLocale(
   code: LocaleCode,
@@ -125,6 +139,16 @@ export function mergeLocale(
   out.quest = sortedById({ ...base.quest, ...produced.quest }, QUEST_TEXT_FIELDS);
   const award = sortedById({ ...base.award, ...produced.award }, AWARD_TEXT_FIELDS);
   if (Object.keys(award).length > 0) out.award = award;
+  const kitchen: KitchenLocale = {};
+  for (const kind of KITCHEN_TEXT_KINDS) {
+    const section = Object.fromEntries(
+      Object.entries({ ...base.kitchen?.[kind], ...produced.kitchen?.[kind] }).sort(
+        ([a], [b]) => Number(a) - Number(b),
+      ),
+    );
+    if (Object.keys(section).length > 0) kitchen[kind] = section;
+  }
+  if (Object.keys(kitchen).length > 0) out.kitchen = kitchen;
   return out;
 }
 
@@ -179,6 +203,20 @@ export function validateLocale(file: LocaleFile, schema: LocaleSchema): string[]
         for (const [field, v] of Object.entries(text)) {
           if (!fields.includes(field)) errors.push(`${key}["${id}"].${field}: unknown field`);
           else if (typeof v !== "string") errors.push(`${key}["${id}"].${field}: not a string`);
+        }
+      }
+    } else if (key === "kitchen") {
+      for (const [kind, section] of Object.entries(
+        value as Record<string, Record<string, unknown>>,
+      )) {
+        if (!(KITCHEN_TEXT_KINDS as readonly string[]).includes(kind)) {
+          errors.push(`kitchen.${kind}: unknown section`);
+          continue;
+        }
+        for (const [id, text] of Object.entries(section)) {
+          if (!/^[0-9]+$/.test(id)) errors.push(`kitchen.${kind}["${id}"]: ID isn't a number`);
+          if (typeof text !== "string" || text.length === 0)
+            errors.push(`kitchen.${kind}["${id}"]: not a non-empty string`);
         }
       }
     }

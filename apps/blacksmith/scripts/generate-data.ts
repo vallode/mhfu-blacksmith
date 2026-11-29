@@ -15,6 +15,7 @@
  *   - area-maps.json             (each quest's gathering points on the map, see src/lib/area-maps.ts)
  *   - combinations.json          (the Combination List, see src/lib/combinations.ts)
  *   - veggie-trades.json         (the Veggie Elder's trades, see src/lib/veggie-trades.ts)
+ *   - kitchen.json               (the Felyne Kitchen's meals and skill odds, see src/lib/kitchen.ts)
  *   - item-uses.json             (the gear whose recipes take each item, see src/lib/item-uses.ts)
  *   - awards.json                (the Guild Card awards' names and descriptions, by index)
  *   - motion-values.json         (each weapon type's moves and motion values, see src/lib/motion-values.ts)
@@ -28,12 +29,12 @@
  * Reuses the transform logic from src/lib (slugify, raw_attack
  * multipliers, horn-melody join) via the same constants/helpers.
  *
- * Budget: asserts total public/data raw size < 2.25 MB and logs a gzip
+ * Budget: asserts total public/data raw size < 2.3 MB and logs a gzip
  * estimate (raised from 1.5 MB for quests.json, ~190 KB, from 1.6 MB for
  * item-places.json, ~80 KB, from 1.7 MB for area-maps.json, from 1.8 MB
  * for veggie-trades.json, ~10 KB, from 1.85 MB for item-uses.json,
- * ~245 KB, and from 2.1 MB for the monsters' spawn markers on the area
- * map, ~110 KB in quests.json).
+ * ~245 KB, from 2.1 MB for the monsters' spawn markers on the area
+ * map, ~110 KB in quests.json, and from 2.25 MB for kitchen.json, ~31 KB with its skill descriptions).
  */
 import fs from "fs";
 import path from "path";
@@ -88,6 +89,7 @@ import { encodeItemUses } from "../src/lib/item-uses";
 import { encodeTolerances } from "../src/lib/monster-status";
 import { itemUsesFromData } from "./lib/item-uses-data";
 import { encodeVeggieTrades, type VeggieTradesFile } from "../src/lib/veggie-trades";
+import { encodeKitchen, type KitchenFile } from "../src/lib/kitchen";
 import {
   buildItemPlaces,
   encodeItemPlaces,
@@ -112,7 +114,7 @@ const outDir = path.join(root, "public", "data");
 const RANKS = ["low-rank", "high-rank", "g-rank"];
 const minRanks = loadMinRanks(dataDir);
 
-const BUDGET_BYTES = 2.25 * 1024 * 1024;
+const BUDGET_BYTES = 2.3 * 1024 * 1024;
 
 function readJson<T>(p: string): T {
   return JSON.parse(fs.readFileSync(p, "utf-8")) as T;
@@ -622,6 +624,9 @@ push("hitzones.json", hitzoneMonsters.map(packHitzoneMonster));
     console.warn(`generate-data: trade items not in items.json: ${trades.unresolved.join(", ")}`);
   }
   push("veggie-trades.json", trades.bundle);
+
+  // The Felyne Kitchen: its menus, meals and skill odds.
+  push("kitchen.json", encodeKitchen(readData<KitchenFile>(dataDir, "kitchen.json")));
 
   // The Guild Card awards' text, by index (src/lib/awards.ts has their rules).
   const awards = readData<{ awards: ({ id: number } & AwardText)[] }>(dataDir, "awards.json");
