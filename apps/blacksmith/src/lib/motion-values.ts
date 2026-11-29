@@ -1,4 +1,5 @@
 import type { WeaponType } from "./constants";
+import type { BowArrowsFile } from "./arrows";
 import type { GunlanceShellsFile } from "./gunlance-shells";
 import type { ShotsFile } from "./shots";
 
@@ -42,7 +43,8 @@ export interface MotionMove {
  * public/data/shots.json its bowgun shots and public/data/gunlance-shells.json
  * its Gunlance shells.
  */
-export interface MotionValuesFile extends ShotsFile {
+export interface MotionValuesFile extends Omit<ShotsFile, "arrows"> {
+  bow_arrows: BowArrowsFile;
   demon_mode_multiplier: number;
   gunlance_shells: GunlanceShellsFile;
   /** The Bowguns have none: their calculator shows their shots (`./shots`). */

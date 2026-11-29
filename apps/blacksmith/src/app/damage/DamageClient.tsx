@@ -2,8 +2,8 @@
 
 /**
  * The damage calculator (/damage/): a weapon, the hunter's buffs, and what
- * each of the weapon's moves (a bowgun's shots) deals on a hitzone or a
- * monster's part. Laid out as the set builder: the weapon, the buffs and the
+ * each of the weapon's moves (a bowgun's shots, a bow's charge shots as
+ * well as its melee) deals on a hitzone or a monster's part. Laid out as the set builder: the weapon, the buffs and the
  * target in a card on the left (on phones, above), each opening a sheet,
  * with how the weapon is used (sharpness, modes) under them; the damage
  * table beside them. The weapon is in the URL (`?weapon=<type>/<slug>`), so the
@@ -18,6 +18,7 @@ import MotionDamage, {
   AttackSummary,
   MotionSettings,
 } from "@/components/motion-values/MotionDamage";
+import ArrowDamage, { BowSettings } from "@/components/motion-values/ArrowDamage";
 import ShotDamage from "@/components/motion-values/ShotDamage";
 import { useGameText, useLocale, useT } from "@/context/LanguageContext";
 import { useHitzoneState } from "@/components/motion-values/hitzone-state";
@@ -144,6 +145,7 @@ export default function DamageClient() {
   };
   const on = buffNames(buffs, t.motionValues.buffs, game);
   const shots = weaponRef?.type === "light-bowgun" || weaponRef?.type === "heavy-bowgun";
+  const bow = weaponRef?.type === "bow";
 
   return (
     <>
@@ -258,6 +260,7 @@ export default function DamageClient() {
                 settings={settings}
               />
             )}
+            {weapon && bow && <BowSettings weapon={weapon} settings={settings} />}
             {weapon && weaponRef && (
               <AttackSummary
                 type={weaponRef.type}
@@ -276,6 +279,15 @@ export default function DamageClient() {
             ) : weapon && weaponRef ? (
               <>
                 {target && <HitzoneBar target={target} hitzone={hitzone} />}
+                {bow && (
+                  <ArrowDamage
+                    weapon={weapon}
+                    buffs={buffs}
+                    settings={settings}
+                    hitzone={hitzone}
+                    defense={defense}
+                  />
+                )}
                 {shots ? (
                   <ShotDamage weapon={weapon} buffs={buffs} hitzone={hitzone} defense={defense} />
                 ) : (

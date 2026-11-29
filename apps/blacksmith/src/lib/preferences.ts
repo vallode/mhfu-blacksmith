@@ -13,8 +13,6 @@ export interface Preferences {
   language: Locale | "auto";
   /** Show the true (raw) attack and element values in brackets next to the displayed ones. */
   showRawValues: boolean;
-  /** An Effective raw row on weapon pages: true attack × sharpness × affinity. */
-  showEffectiveRaw: boolean;
   /** Pulse the green hover and selection highlights (off: a steady highlight). */
   animateHighlights: boolean;
   /** Gold names for equipment in the loaded hunter's equipment box. */
@@ -38,7 +36,6 @@ export interface Preferences {
 export const DEFAULT_PREFERENCES: Preferences = {
   language: "auto",
   showRawValues: true,
-  showEffectiveRaw: false,
   animateHighlights: true,
   markOwned: true,
   showCraftProgress: true,
