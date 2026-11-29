@@ -10,6 +10,7 @@ the response as the reply, so there's no gateway process to keep running.
 | `/monster name:`      | The monster page's card, with Hitzones, Drops and Quests buttons and the page link      |
 | `/item name:`         | The item's card: the best monster drops and quest rewards with their chances            |
 | `/weapon name:`       | The weapon's card: stats, sharpness, upgrades and materials; links to its page and tree |
+| `/quest name:`        | The quest's goal, map, time, zenny, monsters with their HP there, main rewards, unlock  |
 | `/settings string:`   | A RandomFU settings string's seed, preset and every option it changes                   |
 | `/sets request:`      | A plain-English request as a set builder search: a link that opens with it filled in    |
 | Look up in Blacksmith | On any message (right-click › Apps): the monsters, items and weapons it names           |
@@ -35,14 +36,16 @@ It's `src/message-lookup.ts`.
 
 `name` autocompletes: by name, the data's other spellings and the community's
 nicknames (`src/nicknames.ts`: "Raja", "Kush", "Fatty"). Large monsters come
-before small ones that match as well.
+before small ones that match as well. `/quest` also matches the
+large monsters in a quest, after the quests whose titles match: "rajang"
+lists the quests named for it, then the rest it's in, by board and stars.
 
 ## How it works
 
 - `scripts/index-data.ts` builds the search index from `data/` with
   game-data's `readData`, and the site's own slug functions, so every link is
   a page's address. It's generated (`pnpm index`) and bundled into the
-  Worker; the whole script is about 290 KB gzipped.
+  Worker; the whole script is about 375 KB gzipped.
 - The cards are the site's. Monster cards are drawn at build time
   (`generate-embeds`); weapon, item and drops cards are drawn on request by
   the site's Worker from data the build writes (`src/lib/detail-card.ts` in

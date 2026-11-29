@@ -3,7 +3,7 @@
  * checked against the application's public key, then answered:
  *
  * - autocomplete keystrokes with the best matching names;
- * - /monster, /item, /weapon and /settings at once, from the bundled index
+ * - /monster, /item, /weapon, /quest and /settings at once, from the bundled index
  *   and randomfu's settings module;
  * - "Look up in Blacksmith" on a message, and its Post buttons
  *   (message-lookup.ts);
@@ -86,7 +86,7 @@ const MAX_AGE_S = 5 * 60;
 const siteUrlOf = (env: Env) => env.SITE_URL ?? SITE_URL;
 const assetUrlOf = (env: Env) => env.ASSET_URL ?? siteUrlOf(env);
 
-const LOOKUPS: readonly LookupKind[] = ["monster", "item", "weapon"];
+const LOOKUPS: readonly LookupKind[] = ["monster", "item", "weapon", "quest"];
 
 const RANK_LABEL = {
   "low-rank": "Low Rank",
