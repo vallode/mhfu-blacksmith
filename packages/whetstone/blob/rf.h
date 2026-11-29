@@ -70,6 +70,10 @@ struct rf_save_data {
   /* The target camera (target-camera.c): its mode chosen in game + 1 */
   u8 camera_target;
   u8 camera_mark; /* and its mark on screen: the same */
+  /* The screen ratio (camera.c): its choice + 1 */
+  u8 camera_aspect;
+  /* The HUD's place on a narrower screen (ratio.c): off 0 or on 1, + 1 */
+  u8 hud_edges;
 };
 
 /* The save's Whetstone data, set up by rf_init before any feature's init. */
@@ -194,6 +198,35 @@ struct rf_load {
  */
 #define RF_HOOK_MENU 8
 #define RF_HOOKS 9
+/*
+ * Entry hooks, not rf_on's: ratio.c's rf_hook9 and rf_hook10, which the
+ * loader's stubs call with the game routine's own arguments (RF_HOOKS stays
+ * the rf_on hooks' count).
+ */
+#define RF_HOOK_DRAW 9
+#define RF_HOOK_PROJECT 10
+
+/*
+ * ratio.c, on a disc that has it (weak: 0 otherwise). On a screen ratio other
+ * than the PSP's, what's drawn flat is squashed towards the screen's middle.
+ * A feature drawing over the world says where: rf_ratio_about(x, y) squashes
+ * towards that point instead, so it stays on it, and rf_ratio_hold() leaves
+ * what's drawn as it is, to match the stretched scene; the game's projection
+ * (rf_project) gives its point as it is while held, too. rf_ratio_done() ends
+ * either. A window of our own drawn from the HUD hook wraps itself in
+ * rf_ratio_middle and rf_ratio_middle_done, which keep it in the middle of a
+ * screen whose HUD sits at the edges. About and hold act on what's drawn at once (sprites and fills). Text is only
+ * queued, and drawn at the end of the frame: rf_ratio_out moves a point out
+ * so that text printed at it lands on it. rf_ratio_set takes camera.c's
+ * factor on the aspect.
+ */
+__attribute__((weak)) void rf_ratio_set(float factor);
+__attribute__((weak)) void rf_ratio_about(s32 x, s32 y);
+__attribute__((weak)) void rf_ratio_hold(void);
+__attribute__((weak)) void rf_ratio_done(void);
+__attribute__((weak)) void rf_ratio_out(s32 *x, s32 *y);
+__attribute__((weak)) void rf_ratio_middle(void);
+__attribute__((weak)) void rf_ratio_middle_done(void);
 
 #define RF_MENU_LABEL 0
 #define RF_MENU_SELECT 1

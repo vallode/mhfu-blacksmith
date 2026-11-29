@@ -19,7 +19,7 @@ const SAVE = 0x09999c60;
 const PAD_READ = 0x0890e120;
 /** EU's ease and the game's read in the projection update's spare words. */
 const EASE = 0x08887614;
-const READ = 0x0881536c;
+const READ = 0x08815374;
 const RENDERER = 0x09998d30;
 const FOLLOW = RENDERER + 0x150;
 const HUNTER = 0x090b3440;

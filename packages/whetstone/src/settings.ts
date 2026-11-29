@@ -29,6 +29,8 @@ export interface WhetstoneSettings {
   "mods.nodeMap": boolean;
   "paint.stays": boolean;
   "mods.buttonIcons": "psp" | "xbox" | "nintendo" | "playstation" | "keyboard";
+  "camera.aspect": "16:9" | "16:10" | "3:2" | "4:3" | "21:9" | "32:9";
+  "camera.hudEdges": boolean;
   "camera.fov": "normal" | "wide" | "wider" | "widest";
   "camera.distance": "normal" | "far" | "farther" | "farthest";
   "camera.tilt": "steps" | "slow" | "smooth" | "fast";
@@ -168,6 +170,42 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
       ],
     },
     default: "psp",
+  },
+  {
+    key: "camera.aspect",
+    section: "Camera",
+    label: "Screen ratio",
+    help: "Draws the game for a screen that isn't 16:9, for emulators and handhelds. Set the emulator to stretch the picture to fill the screen.",
+    points: [
+      "Narrower screens see more up and down, wider ones more to the sides",
+      "The HUD and menus keep their shape; the title screens stretch",
+    ],
+    inGame: true,
+    type: {
+      kind: "choice",
+      choices: [
+        { value: "16:9", label: "16:9", help: "The game's own, as on a PSP." },
+        { value: "16:10", label: "16:10", help: "Steam Deck and many laptops." },
+        { value: "3:2", label: "3:2", help: "Many handhelds and tablets." },
+        { value: "4:3", label: "4:3", help: "Older screens, and many retro handhelds." },
+        { value: "21:9", label: "21:9", help: "Ultrawide monitors (3440 × 1440)." },
+        { value: "32:9", label: "32:9", help: "Super ultrawide monitors." },
+      ],
+    },
+    default: "16:9",
+  },
+  {
+    key: "camera.hudEdges",
+    section: "Camera",
+    label: "HUD at the edges",
+    help: "On a screen narrower than 16:9, keeps the quest HUD at the top and bottom of the screen. Off, the whole HUD stays in a 16:9 area in the middle, as it does on wider screens.",
+    points: [
+      "The hunter's panel and the minimap go to the top, the item bar to the bottom",
+      "Menus and messages stay in the middle",
+    ],
+    inGame: true,
+    type: { kind: "boolean" },
+    default: true,
   },
   {
     key: "camera.fov",

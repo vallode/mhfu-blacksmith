@@ -80,6 +80,8 @@ Guild Cards at 3 (see "Code loader"); the table says which.
 | `mods.nodeMap`              | off      | Mark gathering, mining and bug nodes on the area map pictures                                          |
 | `paint.stays`               | off      | A painted monster stays on the area map until the quest ends                                           |
 | `mods.buttonIcons`          | `psp`    | `xbox`, `nintendo`, `playstation` or `keyboard` draws that set's icons                                 |
+| `camera.aspect`             | `16:9`   | Draws the world for a `16:10`, `3:2`, `4:3`, `21:9` or `32:9` screen, the picture stretched to fill it |
+| `camera.hudEdges`           | `true`   | On a narrower screen, keeps the quest HUD at the top and bottom of it                                  |
 | `camera.fov`                | `normal` | How wide the camera sees: `wide`, `wider` or `widest`, ×1.15 to ×1.4 (caps Guild Cards)                |
 | `camera.distance`           | `normal` | How far back the camera sits: `far`, `farther` or `farthest`, ×1.15 to ×1.5 (caps Guild Cards)         |
 | `camera.tilt`               | `steps`  | D-pad up/down tilt the camera smoothly while held: `slow`, `smooth` or `fast`                          |
@@ -387,17 +389,18 @@ monsters in one area.
 
 ## Camera
 
-`camera.fov`, `camera.distance`, `camera.tilt` and `camera.target`
-(Modifications → Camera in randomfu's web app), and the Field of view, Camera
-distance, Camera tilt and Target camera settings in Whetstone's START menu entry (The START menu entry, below). The option picks what a disc starts with;
-the menu changes it in game, and the save keeps it. Like the HUD options,
-the code goes on every disc, so every disc caps received Guild Cards at 3.
-Played on EU at `wider` and `farther` (PPSSPP, 2026-11-21): wider and
-further back in the village and in quests, through area changes and a save
-reload, with no popping at the screen's edges, and both settings changed
-from the START menu. Smooth tilt was played on EU (PPSSPP, 2026-11-21), with
-`wider` and `farther`: smooth while held, as the game's left and right
-turns are.
+`camera.aspect`, `camera.fov`, `camera.distance`, `camera.tilt` and
+`camera.target` (Modifications → Camera in randomfu's web app), and the
+Screen ratio, Field of view, Camera distance, Camera tilt and Target camera
+settings in Whetstone's START menu entry (The START menu entry, below). The
+option picks what a disc starts with; the menu changes it in game, and the
+save keeps it. Like the HUD options, the code goes on every disc, so every
+disc caps received Guild Cards at 3. Played on EU at `wider` and `farther`
+(PPSSPP, 2026-11-21): wider and further back in the village and in quests,
+through area changes and a save reload, with no popping at the screen's
+edges, and both settings changed from the START menu. Smooth tilt was played
+on EU (PPSSPP, 2026-11-21), with `wider` and `farther`: smooth while held,
+as the game's left and right turns are.
 
 What the game does:
 
@@ -435,14 +438,57 @@ What the game does:
 
 How Whetstone does it (`src/patches/camera.ts`, `blob/camera.c`):
 
-- **Field of view:** the projection update's first nine words record the
+- **Field of view:** the projection update's first eleven words record the
   angle in +0x10 as the game has it (so it still rebuilds only on a
-  change), multiply it by a float kept in the function's last word, and
-  tail-call the perspective builder. Every view the game builds that way
-  widens the same. The disc sets the float to its option's scale, so it
-  works without the blob too; the blob sets it to the save's choice and
-  zeroes +0x10 to have the projection rebuilt. The code never changes at
-  run time.
+  change), multiply it by a float kept in the function's last word and the
+  aspect by one kept in the word before, and tail-call the perspective
+  builder. Every view the game builds that way widens the same. The disc
+  sets the floats for its options, so they work without the blob too; the
+  blob sets them to the save's choices and zeroes +0x10 to have the
+  projection rebuilt. The code never changes at run time.
+- **Screen ratio:** the PSP's frame stays 480 × 272, so another ratio is a
+  frame to be stretched to a screen of that shape (an emulator's display
+  setting). The aspect factor is the ratio over 480/272, so the scene comes
+  out in proportion once stretched. On a narrower screen the angle's factor
+  also grows it to the one that sees as far across as the field of view does
+  on 16:9, exactly at the usual 50°: 54.4° high at 16:10, 57.5° at 3:2,
+  63.4° at 4:3. On a wider screen the height stays, and 96° is seen across
+  at 21:9 (43:18, as 3440 × 1440), 118° at 32:9. The frustum comes from the
+  projection's inverse, so culling follows.
+- **The HUD's shape** (`src/patches/ratio.ts`, `blob/ratio.c`): what's drawn
+  flat is "through" vertices in screen pixels, in blocks of GE commands that
+  one routine, `link(lists, commands, words, layer)` (EU 0x088596C8),
+  chains into the frame's display list: the HUD, the menus, text, in the
+  EBOOT and the overlays. Its first two words jump through the hooks' gate
+  to the blob, which squashes each block's vertices and scissor towards the
+  screen's middle by the aspect factor (down on a narrower screen, across on
+  a wider one), so the stretch restores them: the HUD sits in from the
+  stretched edges by half the difference (5% at 16:10). A block whose
+  vertices span the whole screen (backgrounds, fades) still stretches, as
+  does one that sets another frame buffer, and only vertices in the frame's
+  own list buffer are written. What the game draws over the world goes
+  through its projection (EU 0x08814674), whose end the blob also takes,
+  moving the point out by as much, and three of the game's checks that a
+  point is on screen get wider bounds to match. The sound's panning, which
+  projects too (EU 0x08884F6C), gets the point as it is. The target
+  camera's mark is squashed about its own point, damage numbers are printed
+  moved out to where the squash brings them back, and attack hitboxes aren't
+  squashed, as they lie on the scene. It's blob code, so the title screens,
+  drawn before a save loads, stretch.
+- **HUD at the edges** (`camera.hudEdges`, on by default; "HUD at edges" in
+  the START menu): on a narrower screen, the quest HUD sits at its top and
+  bottom instead of in a 16:9 area in the middle. The HUD's update draws it a
+  routine at a time, and the blob takes some of those calls: the hunter's
+  panel (EU 0x0883F84C) and the minimap (0x0883FBB4, 0x0883FD18) go to the
+  top, the item bar (0x0883FD20) to the bottom. What the panel's routine
+  draws elsewhere is taken too and stays in the middle: the names over the
+  world (0x0883FA80), a bowgun's scope (0x0883FA44) and the shots drawn in
+  it (0x0883FABC, 0x08841190), as does randomfu's pact window. While a call
+  runs, flat draws are squashed towards its edge. Text is only queued then
+  (the printer's strings and button icons, a list a layer) and drawn at the
+  end of the frame, so what the call queued is moved to land by the edge too.
+  Menus, messages and the village's prompts stay in the middle. Wider screens
+  keep the HUD within 16:9.
 - **Distance:** once a frame, on the pad hook (the village too), the blob
   checks the block the camera uses. A block it hasn't scaled, or one the
   game loaded again, is copied, then written back with each preset's
@@ -740,23 +786,23 @@ black shadow (`~C01`, unused on the HUD by the game) look, the clock's rate
 
 ## The START menu entry
 
-START opens the game's menu,
-in a quest or in the village, and its last entry (on its second page, where
-the game keeps a greyed `--------` placeholder) is now **Whetstone**: a window of settings
-that can be changed in game, drawn like the game's Options with the
-setting's help to its left: monster health (Off, On map, Always), damage
-numbers (Off, Total, Split), attack hitboxes (Off, On), field of view
-(Normal, Wide, Wider, Widest), camera distance (Normal, Far, Farther,
-Farthest), camera tilt (Steps, Slow, Smooth, Fast), the target camera (Off,
-Tap, Follow), its mark (Off, On), the wait after a quest (Normal, Short,
-Instant) and photo mode (Off, On).
+START opens the game's menu, in a quest or in the village, and its last
+entry (on its second page, where the game keeps a greyed `--------`
+placeholder) is now **Whetstone**: a window of settings that can be changed
+in game, drawn like the game's Options with the setting's help to its left:
+monster health (Off, On map, Always), damage numbers (Off, Total, Split),
+attack hitboxes (Off, On), screen ratio (16:9, 16:10, 3:2, 4:3, 21:9, 32:9),
+field of view (Normal, Wide, Wider, Widest), camera distance (Normal, Far,
+Farther, Farthest), camera tilt (Steps, Slow, Smooth, Fast), the target
+camera (Off, Tap, Follow), its mark (Off, On), the wait after a quest
+(Normal, Short, Instant) and photo mode (Off, On).
 Up and down pick a setting; left, right and × change it; ○ goes back to the
 menu and START closes it. The choice is kept in Whetstone's save data, so it
-lasts across saves and holds over the disc's mode, on discs from other
-seeds too (`monster_hp`, `damage_numbers`, `hitboxes`, `camera_fov`,
-`camera_distance`, `quest_end`, `camera_tilt`, `camera_target`,
-`camera_mark` and `photo_mode` in `struct rf_save_data`). Other
-Modifications can add their settings to the same window
+lasts across saves and holds over the disc's mode, on discs from other seeds
+too (`monster_hp`, `damage_numbers`, `hitboxes`, `camera_aspect`,
+`camera_fov`, `camera_distance`, `quest_end`, `camera_tilt`,
+`camera_target`, `camera_mark` and `photo_mode` in `struct rf_save_data`).
+Other Modifications can add their settings to the same window
 (`rf_add_setting`, `blob/menu.c`).
 
 What it found (EU, and the same code on JP; `src/patches/menu.ts` and

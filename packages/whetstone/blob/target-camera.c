@@ -343,6 +343,8 @@ static float body_height(const u8 *m, u32 now) {
   return lift;
 }
 
+static s32 reticle_x, reticle_y; /* its middle */
+
 /* Corner brackets, the same size whatever the distance, at the monster's body. */
 static int reticle(const u8 *renderer, const u8 *m, u32 now) {
   const float *at = (const float *)(m + POSITION);
@@ -356,6 +358,8 @@ static int reticle(const u8 *renderer, const u8 *m, u32 now) {
   rect(r - ARM, t, ARM, BAR), rect(r - BAR, t + BAR, BAR, ARM - BAR);
   rect(l, b - BAR, ARM, BAR), rect(l, b - ARM, BAR, ARM - BAR);
   rect(r - ARM, b - BAR, ARM, BAR), rect(r - BAR, b - ARM, BAR, ARM - BAR);
+  reticle_x = x;
+  reticle_y = y;
   return 1;
 }
 
@@ -371,10 +375,13 @@ static void draw(u8 *hud) {
   if (!m || m != targeted || !reticle(renderer, m, now)) return;
   /* Full while the camera has it, then fading. */
   const u32 alpha = state != MODE_OFF ? 0xc0 : (u32)(0xc0 * (u32)left / LINGER);
+  /* On another screen ratio, its shape is kept about its own middle: it stays on the body. */
+  if (rf_ratio_about) rf_ratio_about(reticle_x, reticle_y);
   for (u32 k = 0; k < rect_count; k++) {
     rf_call9(rf_fill, (u32)hud, (u32)rects[k].x, (u32)rects[k].y, (u32)rects[k].w,
              (u32)rects[k].h, 0xff, 0xb0, 0x20, alpha);
   }
+  if (rf_ratio_done) rf_ratio_done();
 }
 
 /* --- The settings, in Whetstone's START menu entry (menu.c), when the disc has it. --- */

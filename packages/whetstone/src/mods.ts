@@ -26,13 +26,14 @@ import {
 import { bootReport, patchBoot } from "./patches/boot.js";
 import { addButtonIcons } from "./patches/button-icons.js";
 import {
-  FOV_SCALES,
+  aspectFactor,
   cameraObjects,
   cameraOn,
   cameraReport,
-  patchFov,
+  patchProjection,
   prepareCamera,
 } from "./patches/camera.js";
+import { findRatioSites, ratioObjects, type RatioSites } from "./patches/ratio.js";
 import { addCodeLoader } from "./patches/code-loader.js";
 import { type Combine, combineObjects, combineReport, prepareCombine } from "./patches/combine.js";
 import { damageObjects, findDamageExterns } from "./patches/damage.js";
@@ -88,6 +89,9 @@ import {
 } from "./patches/target-camera.js";
 import { notApplied, type Report } from "./report.js";
 import type { WhetstoneSettings } from "./settings.js";
+
+/** A call site no call has, for a feature whose call didn't go in. */
+const NO_SITE = 0xffff;
 
 /** Relocatable blob objects, as `decodeObjects` gives them. */
 export type BlobObject = { name: string; data: Buffer };
@@ -301,6 +305,10 @@ export function applyMods(
     const cameraWanted = cameraOn(settings);
     let camera = false;
     let cameraLinked = false;
+    // The HUD's shape on another screen ratio: hooks and blob code that go with the camera's.
+    let ratio: RatioSites | null = null;
+    let ratioWhy: string | null = null;
+    const ratioWanted = cameraWanted && aspectFactor(settings["camera.aspect"]) !== 1;
     const cameraFound = !game.eboot
       ? "the EBOOT wasn't loaded"
       : cameraWanted || typeof sites !== "string"
@@ -312,6 +320,15 @@ export function applyMods(
       (cameraWanted ? objects : optional).push(...cameraObjects());
       Object.assign(externs, cameraFound);
       camera = true;
+      const found = findRatioSites(game.eboot!, sites);
+      if (typeof found === "string") ratioWhy = found;
+      else {
+        ratio = found;
+        Object.assign(externs, found.externs);
+        // The disc's choice + 1: an extern's address is never 0 (`blob/ratio.c`).
+        externs.rf_ratio_edges = settings["camera.hudEdges"] ? 2 : 1;
+        (ratioWanted ? objects : optional).push(...ratioObjects());
+      }
     }
     // Photo mode: blob code on the pad and quest frame hooks, and the pause's dimming patched.
     const photoOn = settings["camera.photoMode"];
@@ -623,6 +640,10 @@ export function applyMods(
       }
       const install = (lean: boolean) => {
         const all = lean ? objects : [...objects, ...optional];
+        const withRatio = ratio !== null && (!lean || ratioWanted);
+        // The START menus' calls, then the HUD's that the screen ratio pins it by.
+        const menuCalls = menus && !lean ? calls : [];
+        const allCalls = [...menuCalls, ...(withRatio ? ratio!.calls : [])];
         return addCodeLoader(game.eboot, game.gameSub, edits, {
           // Elites and the pact both bring the shared monster boosts: link them once.
           objects: all.filter((o, k) => all.findIndex((x) => x.name === o.name) === k),
@@ -635,15 +656,18 @@ export function applyMods(
             ...(keys && {
               questCard: { call: keys.call, card: keys.card, lobbyTask: game.lobbyTask },
             }),
+            ...(withRatio && { entryHooks: ratio!.hooks }),
             // The hit hook is damage numbers' alone.
             ...(hit && !(lean && numbers === "off") && { hit }),
-            ...(menus &&
-              !lean && {
-                menus,
-                calls,
-              }),
+            ...(menus && !lean && { menus }),
+            ...(allCalls.length > 0 && { calls: allCalls }),
           },
-          externs,
+          externs: {
+            ...externs,
+            ...(withRatio && { rf_ratio_pins: FIRST_CALL_SITE + menuCalls.length }),
+            // The HUD's calls take their sites in a lean loader: none for harvest.c's.
+            ...(lean && harvest && { rf_harvest_site: NO_SITE }),
+          },
           data,
         });
       };
@@ -665,6 +689,7 @@ export function applyMods(
         }
       }
       reports.push(loader);
+      if (ratio && loader.applied && (!wentLean || ratioWanted)) ratio.patch(edits.eboot());
       if (aggressionIdle && loader.applied) pausesWhy = null;
       // A lean loader leaves out the camera's code when its options are off.
       cameraLinked = loader.applied && camera && (cameraWanted || !wentLean);
@@ -753,11 +778,18 @@ export function applyMods(
       }
     }
     if (cameraFound && typeof cameraFound !== "string" && (cameraWanted || cameraLinked)) {
-      const patched = patchFov(edits.eboot(), FOV_SCALES[settings["camera.fov"]]);
+      const patched = patchProjection(
+        edits.eboot(),
+        settings["camera.fov"],
+        settings["camera.aspect"],
+      );
       if (typeof patched === "string") {
         if (cameraWanted) reports.push(notApplied("Camera", patched));
       } else {
-        if (cameraWanted) reports.push(cameraReport(settings, cameraLinked));
+        if (cameraWanted) {
+          const hud = cameraLinked ? ratioWhy : "it's blob code, which isn't on this disc";
+          reports.push(cameraReport(settings, cameraLinked, hud));
+        }
         if (targetPatch) {
           targetPatch.patch(edits.eboot());
           if (targetOn) reports.push(targetCameraReport(settings));

@@ -154,7 +154,7 @@ a table in the blob; without it, to the game's function from the gate's own
 table, as if the game had called it. So the cave holds 18 words of gate and
 3 a call (`test/code-loader.test.ts` keeps every hook with the START menus
 well inside it), and a stub can be any size. With every option on, the
-loader and the gate take 162 of the cave's 276 words; the code loader's
+loader and the gate take 173 of the cave's 276 words; the code loader's
 build log line says how many a disc used (`cave n of m words`). The gate keeps the call's
 arguments and `$ra`, using only `$t4`-`$t7` (the game is EABI, which passes
 a 5th to 8th argument in `$t0`-`$t3`).
@@ -217,6 +217,19 @@ blob checks the header entry like `dispatch`, then calls `rf_hook5` with
 the picker's `$a0` and `$a1` in a 32-byte frame and returns its `$v0` to
 the picker's caller; without `rf_hook5`, it runs the same three words. The
 picker only calls the RNG, so the temporaries the stub uses are free. One feature defines `rf_hook5` (`blob/poogie.c`).
+
+Hooks 9 and 10 (`blob/ratio.c`) are entry hooks (`EntryHook`), which go
+through the gate as hook 5 does: the routine's words become a jump to its
+gate entry, whose fallback is those words again after the gate's table (3
+words for hook 9, 2 for hook 10), so the two cost the cave 11 words. With
+the blob, a stub in it keeps `$a0`-`$a3`, `$v0` and `$ra`, calls the blob's
+`rf_hookN` (a header entry of its own, not an `rf_on` list) with the
+routine's arguments, then runs the words and goes on. Hook 9 takes the
+first two words of the routine that links flat draws (EU 0x088596C8, about
+300 calls a frame), hook 10 the `jr $ra` of the world-to-screen projection
+(EU 0x088147C0), whose stub passes the game's `$ra` in `$a3` (`caller`) so
+the sound's panning can be left alone. With them go the wider on-screen
+checks (`src/patches/ratio.ts`, `BOUNDS_CHECKS`).
 
 In the blob, `blob/runtime.c` defines `rf_init` and `rf_hook0`…, and
 features register callbacks with `rf_on(RF_HOOK_*, fn)` from their init
