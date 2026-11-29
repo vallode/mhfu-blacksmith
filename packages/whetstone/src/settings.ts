@@ -179,7 +179,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     points: [
       "Narrower screens see more up and down, wider ones more to the sides",
       "The HUD and menus keep their shape; the title screens stretch",
-      "On a phone held sideways, pick its screen's ratio; if the emulator keeps clear of the camera cut-out, the next narrower one",
+      "On a phone held sideways, pick its screen's ratio; if the emulator keeps clear of the camera cut-out, one step narrower: 20:9 to 19.5:9, 19.5:9 to 18:9, 18:9 to 16:9",
     ],
     inGame: true,
     type: {

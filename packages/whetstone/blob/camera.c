@@ -58,10 +58,14 @@ extern u8 *const rf_pad[]; /* the global holding the game's pad object */
 u32 sceKernelGetSystemTimeLow(void);
 
 #define CHOICES 4
-#define RATIOS 9 /* 16:9, 16:10, 3:2, 4:3, 18:9, 19.5:9, 20:9, 21:9, 32:9 */
+/*
+ * 16:9, 16:10, 3:2, 4:3, 21:9, 32:9, 18:9, 19.5:9, 20:9: the save keeps a
+ * ratio's place here + 1, so new ones go at the end (the menu's order is menu_order).
+ */
+#define RATIOS 9
 /* Each ratio's factor on the game's aspect, 480 / 272. */
-static const float aspect_factors[RATIOS] = {1.0f,      0.906667f, 0.85f,     0.755556f, 1.133333f,
-                                             1.227778f, 1.259259f, 1.353704f, 2.014815f};
+static const float aspect_factors[RATIOS] = {1.0f,      0.906667f, 0.85f,     0.755556f, 1.353704f,
+                                             2.014815f, 1.133333f, 1.227778f, 1.259259f};
 /* The angle's scale: by ratio, then field of view (fovScale in src/patches/camera.ts). */
 static const float fov_scales[RATIOS][CHOICES] = {
     {1.0f, 1.15f, 1.25f, 1.4f},
@@ -382,15 +386,23 @@ static void follow(u8 *ctrl) {
 
 __attribute__((weak)) void rf_add_setting(const struct rf_setting *setting);
 
+/* The menu's order of the ratios, narrow to wide past 4:3, and their names in it. */
+static const u8 menu_order[RATIOS] = {0, 1, 2, 3, 6, 7, 8, 4, 5};
 static const char *const aspect_names[RATIOS] = {"16:9", "16:10", "3:2",  "4:3", "18:9",
                                                  "19.5:9", "20:9", "21:9", "32:9"};
 static const char *const fov_names[CHOICES] = {"NORMAL", "WIDE", "WIDER", "WIDEST"};
 static const char *const distance_names[CHOICES] = {"NORMAL", "FAR", "FARTHER", "FARTHEST"};
 static const char *const tilt_names[CHOICES] = {"STEPS", "SLOW", "SMOOTH", "FAST"};
 
+static u32 aspect_in_menu(void) {
+  const u32 r = aspect();
+  for (u32 k = 0; k < RATIOS; k++)
+    if (menu_order[k] == r) return k;
+  return 0;
+}
 static void set_aspect(u32 c) {
   struct rf_save_data *d = rf_save_data();
-  if (d && c < RATIOS) d->camera_aspect = (u8)(c + 1);
+  if (d && c < RATIOS) d->camera_aspect = (u8)(menu_order[c] + 1);
   apply_projection();
 }
 static void set_fov(u32 c) {
@@ -412,7 +424,7 @@ static const struct rf_setting aspect_setting = {
     "The screen the game is\ndrawn for. Set your\nemulator to stretch the\npicture to fill it.",
     aspect_names,
     RATIOS,
-    aspect,
+    aspect_in_menu,
     set_aspect,
 };
 static const struct rf_setting fov_setting = {

@@ -452,8 +452,10 @@ How Whetstone does it (`src/patches/camera.ts`, `blob/camera.c`):
   out in proportion once stretched. On a narrower screen the angle's factor
   also grows it to the one that sees as far across as the field of view does
   on 16:9, exactly at the usual 50°: 54.4° high at 16:10, 57.5° at 3:2,
-  63.4° at 4:3. On a wider screen the height stays, and 96° is seen across
-  at 21:9 (43:18, as 3440 × 1440), 118° at 32:9. The frustum comes from the
+  63.4° at 4:3. On a wider screen the height stays, and 86° is seen across
+  at 18:9, 90.6° at 19.5:9, 92° at 20:9, 96° at 21:9 (43:18, as 3440 × 1440),
+  118° at 32:9. The save keeps a ratio's place in `SCREEN_RATIOS`, so new
+  ones go at the end; the START menu lists them narrow to wide. The frustum comes from the
   projection's inverse, so culling follows.
 - **The HUD's shape** (`src/patches/ratio.ts`, `blob/ratio.c`): what's drawn
   flat is "through" vertices in screen pixels, in blocks of GE commands that
