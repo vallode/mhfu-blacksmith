@@ -223,9 +223,35 @@ describe("/quest", () => {
   });
 
   it("says which quest unlocks it", async () => {
-    const q = index.quests.find((e) => e.requires)!;
+    const q = index.quests.find((e) => e.requires?.path)!;
     const m = messageOf(await call(command("quest", "name", `q:${q.hub}:${q.id}`)));
-    assert.equal(m.embeds?.[0]?.fields?.find((f) => f.name === "Unlocked by")?.value, q.requires);
+    const { title, where, path } = q.requires!;
+    assert.equal(
+      m.embeds?.[0]?.fields?.find((f) => f.name === "Unlocked by")?.value,
+      `[${title}](https://mhfu.vallode.com${path}) (${where})`,
+    );
+  });
+
+  it("gives each spawn of a monster its own HP", async () => {
+    const m = messageOf(await call(command("quest", "name", "q:g-rank:3213")));
+    const monsters = m.embeds?.[0]?.fields?.find((f) => f.name === "Monsters")?.value;
+    assert.match(monsters ?? "", /^\[Rajang\]\([^)]+\) ×2 · [\d,]+ \/ [\d,]+ HP$/);
+  });
+
+  it("keeps the game's asterisks out of markdown", async () => {
+    const q = index.quests.find((e) => e.title === "The Poison Gas")!;
+    const m = messageOf(await call(command("quest", "name", `q:${q.hub}:${q.id}`)));
+    assert.match(m.embeds?.[0]?.description ?? "", /\\\*cough\\\* While/);
+  });
+
+  it("finds a monster's quests by its nickname", async () => {
+    const r = await call(
+      interaction(InteractionType.Autocomplete, "quest", [
+        { name: "name", type: 3, value: "fatty", focused: true },
+      ]),
+    );
+    const names = (r as { data: { choices: { name: string }[] } }).data.choices.map((c) => c.name);
+    assert.ok(names.includes("Legendary Black Dragon (Guild HR ★8)"), names.join(", "));
   });
 
   it("fits every quest inside Discord's embed limits", () => {

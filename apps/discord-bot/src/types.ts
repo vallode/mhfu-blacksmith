@@ -151,16 +151,18 @@ export interface QuestEntry {
   rewards: { item: string; chance: number; amount?: number }[];
   /** How many items the main table has in all. */
   rewardCount: number;
-  /** The quest that must be cleared before this one shows, by title. */
-  requires?: string;
+  /** The quest that must be cleared before this one shows. */
+  requires?: { title: string; where: string; path?: string };
 }
 
 export interface QuestMonsterEntry {
   name: string;
   /** How many of it the quest has, when more than one. */
   quantity?: number;
-  /** Its HP in this quest (base HP times the quest's multiplier), when known. */
-  hp?: number;
+  /** Its HP in this quest (base HP times the quest's multiplier), each spawn's that differs, when known. */
+  hp?: number[];
+  /** Its other spellings and nicknames (MonsterEntry's), for /quest's matching. */
+  aliases?: string[];
   /** Its page, a path on the site, when it has one. */
   path?: string;
   /** Its portrait, a path on the site. */

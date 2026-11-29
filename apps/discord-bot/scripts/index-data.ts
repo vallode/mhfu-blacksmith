@@ -240,30 +240,42 @@ function quests(monsters: readonly MonsterEntry[]): QuestEntry[] {
   const records = QUEST_FILES.flatMap(
     (file) => readData<{ quests: QuestRecord[] }>(DATA_DIR, "quests", `${file}.json`).quests,
   );
-  const titles = new Map(records.map((q) => [q.id, q.title]));
+  const byId = new Map(records.map((q) => [q.id, q]));
   const out: { entry: QuestEntry; hub: number; stars: number }[] = [];
   for (const q of records) {
     const hub = questHubSlug(q.hub, q.rank);
     if (!hub || isHiddenQuest(q.id) || !q.title) continue;
     const large = new Map<string, QuestMonsterEntry>();
     for (const lm of q.large_monsters) {
+      const m = byName.get(lm.monster);
+      const hp =
+        m?.hp !== undefined && lm.multipliers ? questHp(m.hp, lm.multipliers.hp) : undefined;
       const seen = large.get(lm.monster);
       if (seen) {
+        // Another spawn of it: counted, and its HP kept when it differs.
         seen.quantity = (seen.quantity ?? 1) + (lm.quantity ?? 1);
+        if (hp !== undefined && !seen.hp?.includes(hp)) seen.hp = [...(seen.hp ?? []), hp];
         continue;
       }
-      const m = byName.get(lm.monster);
       large.set(lm.monster, {
         name: lm.monster,
         ...((lm.quantity ?? 1) > 1 && { quantity: lm.quantity }),
-        ...(m?.hp !== undefined && lm.multipliers && { hp: questHp(m.hp, lm.multipliers.hp) }),
+        ...(hp !== undefined && { hp: [hp] }),
         ...(m && { path: `/monsters/${m.category}/${m.slug}/`, icon: m.icon }),
+        ...(m?.aliases.length && { aliases: m.aliases }),
       });
     }
     const main = (q.reward_tables.find((t) => t.kind === "main")?.items ?? [])
       .map((r) => ({ item: r.item, chance: r.chance, ...(r.amount > 1 && { amount: r.amount }) }))
       .sort((a, b) => b.chance - a.chance);
-    const requires = q.requires == null ? undefined : titles.get(q.requires);
+    const before = q.requires == null ? undefined : byId.get(q.requires);
+    const beforeHub = before && questHubSlug(before.hub, before.rank);
+    const requires = before?.title && {
+      title: before.title,
+      where: questWhere(before.hub, before.rank, before.stars),
+      ...(beforeHub &&
+        !isHiddenQuest(before.id) && { path: questHref({ hub: beforeHub, id: before.id }) }),
+    };
     const type = questType(q.hub, q.goal);
     out.push({
       entry: {

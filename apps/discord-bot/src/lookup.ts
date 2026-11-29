@@ -345,6 +345,9 @@ const questPath = (q: QuestEntry) => `/quests/${q.hub}/${q.id}/`;
 
 const zenny = (n: number) => `${n.toLocaleString("en-US")}z`;
 
+/** Game text as Discord shows it, not as markdown: "*cough*" keeps its asterisks. */
+const plain = (s: string) => s.replace(/[\\*_~`|]/g, "\\$&");
+
 /** A quest's facts and monsters, rewards and unlock as fields. */
 function questFactFields(q: QuestEntry, urls: Urls): Embed["fields"] {
   const fields: Embed["fields"] = [];
@@ -357,7 +360,9 @@ function questFactFields(q: QuestEntry, urls: Urls): Embed["fields"] {
     const lines = q.monsters.map((m) => {
       const name = m.path ? `[${m.name}](${urls.site}${m.path})` : m.name;
       const count = m.quantity ? ` ×${m.quantity}` : "";
-      const hp = m.hp !== undefined ? ` · ${m.hp.toLocaleString("en-US")} HP` : "";
+      const hp = m.hp?.length
+        ? ` · ${m.hp.map((n) => n.toLocaleString("en-US")).join(" / ")} HP`
+        : "";
       return `${name}${count}${hp}`;
     });
     fields.push({ name: "Monsters", value: clip(lines.join("\n"), LIMITS.fieldValue) });
@@ -369,7 +374,11 @@ function questFactFields(q: QuestEntry, urls: Urls): Embed["fields"] {
     }
     fields.push({ name: "Main rewards", value: clip(lines.join("\n"), LIMITS.fieldValue) });
   }
-  if (q.requires) fields.push({ name: "Unlocked by", value: q.requires });
+  if (q.requires) {
+    const { title, where, path } = q.requires;
+    const name = path ? `[${title}](${urls.site}${path})` : title;
+    fields.push({ name: "Unlocked by", value: `${name} (${where})` });
+  }
   return fields;
 }
 
@@ -378,7 +387,7 @@ const quest: Kind<QuestEntry> = {
   key: (q) => `q:${q.hub}:${q.id}`,
   // Its large monsters too, so /quest name:Rajang lists Rajang's quests,
   // after any quest named for it, as good as a title's word "Rajang".
-  spellings: (q) => [q.title, ...q.monsters.map((m) => m.name)],
+  spellings: (q) => [q.title, ...q.monsters.flatMap((m) => [m.name, ...(m.aliases ?? [])])],
   weight: (n) => (n === 0 ? 1 : 0.6),
   // Equally good matches in the index's order: board, then stars.
   group: (q) => QUEST_HUB_SLUGS.indexOf(q.hub as QuestHubSlug) * 100 + q.stars,
@@ -388,8 +397,8 @@ const quest: Kind<QuestEntry> = {
   reply: (q, urls) => {
     const url = `${urls.site}${questPath(q)}`;
     const icon = q.monsters[0]?.icon;
-    const lines = [q.goal && `**${q.goal}**`, q.details && clip(q.details, 300)];
-    if (q.details && q.client) lines.push(`— ${q.client}`);
+    const lines = [q.goal && `**${plain(q.goal)}**`, q.details && plain(clip(q.details, 300))];
+    if (q.details && q.client) lines.push(`— ${plain(q.client)}`);
     const embed: Embed = {
       author: {
         name: [q.where, `${q.type} quest`, q.urgent && "Urgent"].filter(Boolean).join(" · "),
