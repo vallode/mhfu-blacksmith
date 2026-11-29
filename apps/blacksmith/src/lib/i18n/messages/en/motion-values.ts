@@ -1,3 +1,4 @@
+import { createElement, Fragment, type ReactNode } from "react";
 /** Motion values: the damage calculator in each weapon page's Motion Values tab. */
 export const motionValues = {
   /** The motion value column: a move's hits summed. */
@@ -201,8 +202,9 @@ export const motionValues = {
   arrows: {
     /** The first column: the charge level held. */
     charge: "Charge",
-    /** A charge level: "Lv2". */
-    chargeLevel: (level: string) => `Lv${level}`,
+    /** A charge level and the shot it fires (`shot`, below): "Lv2 Rapd Lv3". */
+    chargeShot: (level: string, shot: ReactNode): ReactNode =>
+      createElement(Fragment, null, `Lv${level} `, shot),
     /** Under a charge level the hunter reaches only with a skill: "With Capacity Up". */
     needsSkill: (skill: string) => `With ${skill}`,
     /** The shot it fires, after the charge level: "Rapd Lv3". */

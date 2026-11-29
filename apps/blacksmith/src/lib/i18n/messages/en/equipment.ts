@@ -15,6 +15,8 @@ export const equipment = {
     /** `attack` is formatted, or "-". */
     attack: (attack: string) => `ATK ${attack}`,
     matches: (n: number) => (n === 1 ? "1 weapon matches." : `${n} weapons match.`),
+    /** Under the rows when there are more than shown: shown, then all. */
+    more: (shown: number, all: number) => `The first ${shown} of ${all}. Search to find the rest.`,
     noMatch: "No weapon of this class matches.",
     /** Why a weapon found by name isn't suggested. */
     fewerSlots: (n: number) => (n === 1 ? "Only 1 slot" : `Only ${n} slots`),

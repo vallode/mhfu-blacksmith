@@ -8,7 +8,7 @@
  * weapon (`onPick`), or open its page. The search starts empty each time the
  * picker mounts (a Sheet mounts its content as it opens).
  */
-import { useState } from "react";
+import { useDeferredValue, useState } from "react";
 import Link from "next/link";
 import Icon from "@/components/Icon";
 import Loading from "@/components/Loading";
@@ -24,6 +24,9 @@ import type { Weapon } from "@/lib/types";
 import type { WeaponMisfit } from "@/lib/weapon-suggest";
 import { pressable, resultRow } from "@/styles/set-builder";
 import * as ui from "@/styles/settings";
+
+/** Rows shown at once; a search finds the rest. */
+const MAX_ROWS = 100;
 
 /** A row: the weapon, and why it doesn't fit, for one a search found anyway. */
 export interface ListedWeapon {
@@ -59,6 +62,8 @@ export default function WeaponPicker({
   const t = useT();
   const text = t.equipment.weaponPicker;
   const [query, setQuery] = useState("");
+  // The rows follow the search a beat behind, so typing stays quick.
+  const deferredQuery = useDeferredValue(query);
   return (
     <>
       <div className="-mx-[0.4rem] flex-none overflow-x-auto px-[0.4rem] pb-[0.4rem]">
@@ -87,7 +92,7 @@ export default function WeaponPicker({
       <WeaponRows
         type={type}
         list={list}
-        query={query}
+        query={deferredQuery}
         empty={empty}
         current={current}
         onPick={onPick}
@@ -130,7 +135,7 @@ function WeaponRows({
     <>
       {q && <p className={ui.note}>{text.matches(found.length)}</p>}
       <ul className="m-0 flex list-none flex-col p-0">
-        {found.map(({ weapon: w, misfit }) => {
+        {found.slice(0, MAX_ROWS).map(({ weapon: w, misfit }) => {
           const href = weaponHref(type, w.slug);
           const owned = hunter.active && hunter.isOwned(href);
           const picked = current === w.slug;
@@ -175,6 +180,7 @@ function WeaponRows({
           );
         })}
       </ul>
+      {found.length > MAX_ROWS && <p className={ui.note}>{text.more(MAX_ROWS, found.length)}</p>}
     </>
   );
 }
@@ -192,7 +198,10 @@ function MisfitNote({ misfit }: { misfit: WeaponMisfit }) {
   );
 }
 
-/** "ATK 1296  [Dragon] 520  10%": attack, elements and affinity on one line. */
+/**
+ * "ATK 1296  [Dragon] 520  10%": attack, elements and affinity on one line.
+ * A bow's coating bonuses are left out, as they carry no value.
+ */
 function WeaponStats({ weapon: w }: { weapon: Weapon }) {
   const t = useT();
   const { formatNumber } = useLocale();
@@ -202,16 +211,19 @@ function WeaponStats({ weapon: w }: { weapon: Weapon }) {
       <span>
         {t.equipment.weaponPicker.attack(w.attack == null ? "-" : formatNumber(w.attack))}
       </span>
-      {w.elements?.map((e) => (
-        <span key={e.name} className="flex items-center gap-[0.2rem]">
-          <img
-            src={`/images/${e.name.toLowerCase()}.png`}
-            alt={t.common.elements[e.name] ?? e.name}
-            className="size-[1.4rem] pixelated"
-          />
-          {formatNumber(e.attack)}
-        </span>
-      ))}
+      {w.elements
+        // The bundle keeps a coating bonus's "Add" as null (NaN through JSON).
+        ?.filter((e) => e.attack != null && Number.isFinite(e.attack))
+        .map((e) => (
+          <span key={e.name} className="flex items-center gap-[0.2rem]">
+            <img
+              src={`/images/${e.name.toLowerCase()}.png`}
+              alt={t.common.elements[e.name] ?? e.name}
+              className="size-[1.4rem] pixelated"
+            />
+            {formatNumber(e.attack)}
+          </span>
+        ))}
       {affinity && (
         <span className={affinity.startsWith("-") ? "text-negative" : "text-positive"}>
           {affinity}

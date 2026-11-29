@@ -186,8 +186,8 @@ export function MotionSettings({
  * At the foot of the damage page's card, under the sharpness picked: the
  * weapon's true attack (the weapon's, then with buffs and the spirit glow,
  * when they change it) and, for a blademaster weapon, its effective raw in
- * the sharpness picked. The Bow and the Bowguns take no sharpness or roll no
- * affinity in the calculator, so they show only the true attack.
+ * the sharpness picked. The Bow and the Bowguns take no sharpness, so they
+ * show only the true attack; their tables give the critical as a column.
  */
 export function AttackSummary({
   type,

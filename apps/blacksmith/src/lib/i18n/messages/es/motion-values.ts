@@ -1,3 +1,4 @@
+import { createElement, Fragment, type ReactNode } from "react";
 import type { Messages } from "../en";
 
 export const motionValues: Messages["motionValues"] = {
@@ -167,7 +168,8 @@ export const motionValues: Messages["motionValues"] = {
   },
   arrows: {
     charge: "Carga",
-    chargeLevel: (level: string) => `Nv${level}`,
+    chargeShot: (level: string, shot: ReactNode): ReactNode =>
+      createElement(Fragment, null, `Nv${level} `, shot),
     needsSkill: (skill: string) => `Con ${skill}`,
     shot: (type: string, level: string) => `${type} Nv${level}`,
     arrows: (values: string[]) => values.join(" + "),
