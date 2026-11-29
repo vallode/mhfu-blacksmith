@@ -6,6 +6,9 @@
  *   French, Spanish and Italian on the EU disc, Japanese on the JP disc.
  * - Award names and descriptions from the EU disc's message files
  *   (strings/awards.ts), where they differ from English.
+ * - The Felyne Kitchen's text from the same files (strings/kitchen.ts):
+ *   skills, their article-book descriptions, ingredients, categories, taste
+ *   lines and chef names, where they differ from English.
  * - Names from the name table search (strings/name-search.ts), only for
  *   tables and languages that pass its confidence checks; `find-names`
  *   shows the rest.
@@ -22,6 +25,7 @@ import {
   sourceLabel,
   validateLocale,
   type LocaleCode,
+  type KitchenLocale,
   type LocaleFile,
   type ProducedLocale,
 } from "../locales/file.js";
@@ -36,7 +40,8 @@ import {
 import { LANGUAGE_NAMES } from "../strings/language.js";
 import { translatedNames, type NameTableResult } from "../strings/name-search.js";
 import type { NameTable } from "../strings/names.js";
-import { loadAwardText, readQuestsFromUnpackedDir } from "./extract.js";
+import { loadAwardText, loadKitchenText, readQuestsFromUnpackedDir } from "./extract.js";
+import { KITCHEN_TEXT_FILES, type KitchenLanguage, type KitchenText } from "../strings/kitchen.js";
 import { AWARD_TEXT_FILES, type AwardLanguage } from "../strings/awards.js";
 import {
   loadScanFiles,
@@ -69,7 +74,10 @@ export interface LocalesOptions {
 
 export interface LocalesResult {
   written: Partial<
-    Record<LocaleCode, { quests: number; awards: number; names: Record<string, number> }>
+    Record<
+      LocaleCode,
+      { quests: number; awards: number; kitchen: number; names: Record<string, number> }
+    >
   >;
   slots: QuestSlotReport[];
 }
@@ -97,6 +105,25 @@ function printSlots(slots: QuestSlotReport[]): void {
       );
     }
   }
+}
+
+/** A language's kitchen text, where it differs from English, keyed as `data/kitchen.json`'s ids. */
+function kitchenSection(english: KitchenText, text: KitchenText): KitchenLocale {
+  const differing = (en: (string | null)[], other: (string | null)[], first = 0) => {
+    const out: Record<string, string> = {};
+    other.forEach((t, i) => {
+      if (t && t !== en[i]) out[String(i + first)] = t;
+    });
+    return out;
+  };
+  return {
+    skill: differing(english.skills, text.skills, 1),
+    skill_description: differing(english.descriptions, text.descriptions, 1),
+    ingredient: differing(english.ingredients, text.ingredients),
+    category: differing(english.categories, text.categories),
+    taste: differing(english.tastes, text.tastes),
+    chef_name: differing(english.chefNames, text.chefNames),
+  };
 }
 
 export async function runLocales(options: LocalesOptions): Promise<LocalesResult> {
@@ -143,6 +170,18 @@ export async function runLocales(options: LocalesOptions): Promise<LocalesResult
       }
       (produced[language] ??= { names: {} }).award = section;
     }
+
+    const kitchen = await loadKitchenText(options.unpacked, manifest.region, "en");
+    for (const language of Object.keys(KITCHEN_TEXT_FILES) as KitchenLanguage[]) {
+      if (language === "en" || !kitchen) continue;
+      const text = await loadKitchenText(
+        options.unpacked,
+        manifest.region,
+        language,
+        kitchen.descriptionEntries,
+      );
+      if (text) (produced[language] ??= { names: {} }).kitchen = kitchenSection(kitchen, text);
+    }
   }
 
   let nameResults: NameTableResult[] = [];
@@ -174,7 +213,7 @@ export async function runLocales(options: LocalesOptions): Promise<LocalesResult
   console.log("");
   for (const code of LOCALE_CODES) {
     const p = produced[code];
-    if (!p || (!p.quest && !p.award && Object.keys(p.names).length === 0)) continue;
+    if (!p || (!p.quest && !p.award && !p.kitchen && Object.keys(p.names).length === 0)) continue;
     const file = path.join(outDir, `${code}.json`);
     let existing: LocaleFile | null = null;
     try {
@@ -193,10 +232,12 @@ export async function runLocales(options: LocalesOptions): Promise<LocalesResult
       Object.entries(p.names).map(([k, v]) => [k, Object.keys(v).length]),
     );
     const awards = Object.keys(p.award ?? {}).length;
-    written[code] = { quests: Object.keys(p.quest ?? {}).length, awards, names };
+    const kitchen = Object.values(p.kitchen ?? {}).reduce((n, s) => n + Object.keys(s).length, 0);
+    written[code] = { quests: Object.keys(p.quest ?? {}).length, awards, kitchen, names };
     const what = [
       p.quest ? `${Object.keys(p.quest).length} quests` : null,
       p.award ? `${awards} awards` : null,
+      p.kitchen ? `${kitchen} kitchen texts` : null,
       ...Object.entries(names).map(([k, n]) => `${n} ${k} names`),
     ]
       .filter(Boolean)

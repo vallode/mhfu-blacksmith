@@ -1930,7 +1930,11 @@ The site shows game text in other languages from `data/locales/<code>.json`
 kind (`weapon`, `armor`, `item`, `monster`, `skill`, `decoration`, `map`),
 quest board text (`title`, `goal`, `fail`, `details`, `client`) keyed by
 quest ID, and the Guild Card awards' `name` and `description` keyed by award
-index (EU disc only; `docs/awards.md`). `pnpm generate-data` drops entries
+index (EU disc only; `docs/awards.md`), and the Felyne Kitchen's text under
+`kitchen` (`skill`, `skill_description`, `ingredient`, `category`, `taste`,
+`chef_name`), keyed by the record's id in `data/kitchen.json` (EU disc only;
+`src/strings/kitchen.ts`). Only text that differs from English is written.
+`pnpm generate-data` drops entries
 whose English key isn't in `data/`. The EU disc (ULES01213) has German, French, Spanish and Italian
 besides English; the JP disc (ULJM05500) has Japanese.
 
