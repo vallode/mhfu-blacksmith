@@ -66,7 +66,6 @@ import {
   HUNTER_ARMOR,
   type ArmorSlot,
   MISSING_TEXTURE,
-  PLAYER_BONE_COUNT,
   readHunterPiece,
   type HunterModel,
   type HunterSlot,

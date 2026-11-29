@@ -202,9 +202,3 @@ export function detectLanguage(texts: string[]): LanguageGuess {
     evidence: enough ? evidence : [],
   };
 }
-
-/** True if `guess` names `expected` (or is too weak to say otherwise, when `allowUnsure`). */
-export function guessAgrees(guess: LanguageGuess, expected: Language, allowUnsure = true): boolean {
-  if (guess.language === null) return allowUnsure;
-  return guess.language === expected;
-}

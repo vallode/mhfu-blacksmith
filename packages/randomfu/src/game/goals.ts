@@ -34,7 +34,6 @@ import { QUEST_TYPE } from "whetstone/src/game/quest-fields.js";
 export const GOALS_NEEDED = 0x6a;
 /** The two goal slots, `{ u32 flags, u16 id, u16 count }`; the first's id is `TargetID`. */
 export const GOAL_OFFSETS = [0x6c, 0x74] as const;
-export const GOAL_SIZE = 8;
 
 /** The goal names a monster by emID (kills and captures count it down). */
 export const GOAL_MONSTER = 0x1;
@@ -78,13 +77,6 @@ export function writeGoal(payload: Buffer, slot: number, goal: Goal, base = 0): 
   payload.writeUInt32LE(goal.flags >>> 0, at);
   payload.writeUInt16LE(goal.id, at + 4);
   payload.writeUInt16LE(goal.count, at + 6);
-}
-
-/** The emIDs the quest's monster goals name. */
-export function goalMonsters(payload: Buffer, base = 0): number[] {
-  return setGoals(payload, base)
-    .filter((g) => (g.flags & GOAL_MONSTER) !== 0)
-    .map((g) => g.id);
 }
 
 /** Sets the quest type's low byte (its kind), keeping its flags. */
