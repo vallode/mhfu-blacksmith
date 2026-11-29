@@ -19,6 +19,7 @@ import {
   questStarLevels,
   questsWithMonster,
   smallMonsterStages,
+  flinchRate,
   questType,
   questTypeLabel,
   questTypesIn,
@@ -449,6 +450,13 @@ describe("quest lookups", () => {
 
   test("questHref uses the hub and quest ID", () => {
     assert.equal(questHref({ hub: "low-rank", id: 1101 }), "/quests/low-rank/1101/");
+  });
+});
+
+describe("flinchRate", () => {
+  test("is defense over stagger", () => {
+    assert.equal(flinchRate({ defense: 1, stagger: 1 }), 1);
+    assert.ok(Math.abs(flinchRate({ defense: 0.75, stagger: 2.3 }) - 0.326) < 0.001);
   });
 });
 
