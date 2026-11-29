@@ -15,11 +15,17 @@ import {
   type MessageData,
 } from "../src/discord.js";
 import { lookupReply } from "../src/lookup.js";
-import { findInText, MAX_MATCHES, MESSAGE_LOOKUP, messageText } from "../src/message-lookup.js";
+import {
+  findInText,
+  MAX_MATCHES,
+  MESSAGE_LOOKUP,
+  messageText,
+  nameOf,
+} from "../src/message-lookup.js";
 import { call, index } from "./helpers.js";
 
 const SITE = "https://mhfu.vallode.com";
-const names = (text: string) => findInText(index, text).map((f) => f.entry.name);
+const names = (text: string) => findInText(index, text).map(nameOf);
 
 describe("finding names in a message", () => {
   it("takes loose spellings, nicknames and plurals", () => {
@@ -56,6 +62,37 @@ describe("finding names in a message", () => {
     assert.deepEqual(found, ["Rathalos", "Nargacuga", "Kushala Daora", "Teostra", "Rajang"]);
     // A longer name later on doesn't push out one named earlier.
     assert.deepEqual(names("rath, narga, kush, teo, raja, then rathian plate").at(-1), "Rajang");
+  });
+
+  it("finds quests by their full title, keeping the monsters in them", () => {
+    assert.deepEqual(names("anyone up for slay the great kut-ku?"), [
+      "Slay the Great Kut-Ku!",
+      "Yian Kut-Ku",
+    ]);
+    assert.deepEqual(names("stuck on the land shark"), ["The Land Shark"]);
+    // Titles are everyday words: every one has to be there in full.
+    assert.deepEqual(names("the hunt was hard"), []);
+    assert.deepEqual(names("the land"), []);
+  });
+
+  it("takes a title of everyday words only when the message is about a quest", () => {
+    assert.deepEqual(names("anyone else still playing monster hunter on psp?"), []);
+    assert.deepEqual(names("help with the monster hunter quest"), ["Monster Hunter"]);
+    assert.deepEqual(names("Monster Hunter"), ["Monster Hunter"]);
+  });
+
+  it("names a quest over an everyday word in its title", () => {
+    assert.deepEqual(names("more coal please"), ["More Coal Please"]);
+  });
+
+  it("drops the monster in a quest's title first when there are too many", () => {
+    assert.deepEqual(names("hunt the gendrome, then rath, narga, kush and teo"), [
+      "Hunt the Gendrome!",
+      "Rathalos",
+      "Nargacuga",
+      "Kushala Daora",
+      "Teostra",
+    ]);
   });
 
   it("reads a forwarded message, or embeds, when there's no text", () => {
@@ -145,10 +182,48 @@ describe("the message command", () => {
     );
   });
 
+  it("shows a quest's board and goal, and the other boards it's on", async () => {
+    const m = messageOf(await call(lookUp("stuck on the land shark")));
+    const [quest] = m.embeds ?? [];
+    assert.equal(quest?.title, "The Land Shark");
+    assert.equal(quest?.url, `${SITE}/quests/village/10116/`);
+    assert.equal(
+      quest?.description,
+      "Village ★2 · Hunt the Cephadrome · Also on Guild LR ★1, Guild LR ★3",
+    );
+    assert.match(quest?.thumbnail?.url ?? "", /monster-cephadrome\.png$/);
+  });
+
+  it("says when another board's quest of the same title asks for more", async () => {
+    const m = messageOf(await call(lookUp("hunt the rare forest congas")));
+    assert.equal(
+      m.embeds?.[0]?.description,
+      "Village ★2 · Slay 10 Congas · Also on Guild LR ★1 (Slay 15 Congas)",
+    );
+  });
+
+  it("posts a quest's usual /quest reply", async () => {
+    const answer = messageOf(await call(lookUp("stuck on the land shark")));
+    const post = messageOf(await call(press(answer, buttons(answer)[0]!.custom_id)));
+    const usual = lookupReply(index, "quest", "q:village:10116", SITE)!;
+    assert.equal(post.content, JUMP);
+    assert.deepEqual(post.embeds, usual.embeds);
+    assert.deepEqual(post.components, usual.components);
+  });
+
+  it("posts a quest with the rest in one reply", async () => {
+    const answer = messageOf(await call(lookUp("slay the great kut-ku")));
+    const post = messageOf(await call(press(answer, buttons(answer).at(-1)!.custom_id)));
+    assert.deepEqual(
+      post.embeds?.map((e) => e.title),
+      ["Slay the Great Kut-Ku!", "Yian Kut-Ku"],
+    );
+  });
+
   it("says so when the message names nothing", async () => {
     const m = messageOf(await call(lookUp("gg")));
     assert.equal(m.flags, EPHEMERAL);
-    assert.equal(m.content, "I couldn't find a monster, item or weapon in that message.");
+    assert.equal(m.content, "I couldn't find a monster, item, weapon or quest in that message.");
     assert.equal(m.embeds, undefined);
   });
 
