@@ -324,7 +324,6 @@ for (const file of fs
   .sort()
   .filter((e) => e.endsWith(".json"))) {
   const slot = file.replace(/\.json$/, "");
-  const craftingFile = path.join(armorDataDir, file);
 
   const data = readData(dataDir, "armor", file) as {
     armor: Record<string, unknown>[];
@@ -464,7 +463,6 @@ for (const file of fs
   .sort()
   .filter((e) => e.endsWith(".json"))) {
   const category = file.replace(/\.json$/, "");
-  const jsonFile = path.join(monsterDataDir, file);
 
   const data = readData(dataDir, "monsters", file) as {
     monsters: Record<string, unknown>[];

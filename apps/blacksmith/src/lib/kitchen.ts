@@ -133,9 +133,6 @@ export function mealFor(bundle: KitchenBundle, chefs: number, a: number, b: numb
   );
 }
 
-/** A meal is bad when it lowers anything. */
-export const isBadMeal = (meal: Meal) => meal.effects.some((e) => e.value < 0);
-
 /**
  * A meal's affinity with a chef type: the type's affinity for the first
  * category, plus its affinity for the second when that's another category.

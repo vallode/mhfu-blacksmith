@@ -44,13 +44,7 @@
  * Each is classified with strings/language.ts and strings/encoding.ts.
  */
 import { isPac } from "../models/pac.js";
-import {
-  decodeText,
-  detectEncoding,
-  isDecodable,
-  type EncodingReport,
-  type TextEncoding,
-} from "./encoding.js";
+import { decodeText, detectEncoding, isDecodable, type EncodingReport } from "./encoding.js";
 import { isPlaceholderName, loadEnums } from "./enums.js";
 import { detectLanguage, type Language, type LanguageGuess } from "./language.js";
 import type { NameTable } from "./names.js";
@@ -1010,9 +1004,4 @@ export function translatedNames(
     if (!name || !t || isPlaceholderName(t) || t === english.texts[i]?.trim()) return null;
     return t;
   });
-}
-
-/** Encodings seen across a result's language tables, for the summary line. */
-export function encodingsOf(result: NameTableResult): TextEncoding[] {
-  return [...new Set(result.languages.map((l) => l.encoding.encoding))];
 }

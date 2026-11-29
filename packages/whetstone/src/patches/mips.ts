@@ -196,7 +196,6 @@ export const ADDIU = 0x09;
 export const SLTIU = 0x0b;
 export const ANDI = 0x0c;
 export const ORI = 0x0d;
-export const XORI = 0x0e;
 export const LUI = 0x0f;
 export const LW = 0x23;
 export const SW = 0x2b;

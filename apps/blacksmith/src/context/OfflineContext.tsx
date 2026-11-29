@@ -43,11 +43,10 @@ const OfflineContext = createContext<OfflineContextValue>({
 });
 
 /**
- * Single source of truth for the site's offline-caching status, shared by
- * both the dismissible "Download for offline" toast (OfflineDownload) and
- * the persistent, non-dismissable control on the options page
- * (OfflineSettings) — a context (rather than a plain hook) so a download
- * kicked off from either surface is instantly reflected in the other.
+ * Single source of truth for the site's offline-caching status, read by the
+ * control on the options page (OfflineSettings). A context in the layout
+ * (rather than a plain hook) so a download keeps going, and its progress
+ * stays known, when the user leaves the options page.
  */
 export function OfflineProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<OfflineState>(DEFAULT_STATE);

@@ -30,8 +30,6 @@ export interface QuestText {
   client: string;
 }
 
-export const QUEST_TEXT_FIELDS = ["title", "goal", "fail", "details", "client"] as const;
-
 /** A Guild Card award's text, as `data/awards.json` has it in English. */
 export interface AwardText {
   name: string;
