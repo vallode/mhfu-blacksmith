@@ -278,13 +278,10 @@ export default function CompareTable({
                     className={cn(cell, i === baseIndex && "bg-white/5")}
                   >
                     {!f || !w ? null : row === "sharpness" && v !== null ? (
-                      // The bars set the column's narrowest width; arrows wrap under them.
-                      <span className="flex flex-wrap items-center gap-[0.4rem]">
-                        <span className="flex flex-col items-start gap-[0.4rem]">
-                          {w.sharpness && <SharpnessBar values={w.sharpness} />}
-                          {w.sharpness_plus && <SharpnessBar values={w.sharpness_plus} plus />}
-                        </span>
-                        {diff(row, i)}
+                      // The bars show the difference themselves: no arrows beside their sprite.
+                      <span className="flex flex-col items-start gap-[0.4rem]">
+                        {w.sharpness && <SharpnessBar values={w.sharpness} />}
+                        {w.sharpness_plus && <SharpnessBar values={w.sharpness_plus} plus />}
                       </span>
                     ) : (
                       <span className="flex flex-wrap items-center gap-x-[0.8rem]">
