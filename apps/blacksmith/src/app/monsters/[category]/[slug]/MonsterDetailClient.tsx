@@ -6,7 +6,7 @@ import { cn } from "@/lib/cn";
 import { hitzoneBest, hitzoneTable, hitzoneZero } from "@/styles/tables";
 import type { MonsterCategory } from "@/lib/constants";
 import { useMonster, useQuests } from "@/lib/client-data";
-import ModelViewer, { type ModelAttack, type ModelCapsule } from "@/components/ModelViewer";
+import ModelViewer, { type ModelCapsule } from "@/components/ModelViewer";
 import HitzoneControls, { type HitzonePart } from "@/components/HitzoneControls";
 import MonsterBreaks from "@/components/MonsterBreaks";
 import ModelPopover, { ModelButton } from "@/components/ModelPopover";
@@ -168,8 +168,8 @@ export default function MonsterDetailClient({ category, slug }: Props) {
   const [showHitzones, setShowHitzones] = useState(false);
   const attacks = useMonsterAttacks(modelUrl);
   const unusedMotions = useMonsterUnusedMotions(modelUrl);
-  const [showAttacks, setShowAttacks] = useState(false);
-  const shownAttacks: ModelAttack[] | undefined = (showAttacks && attacks) || undefined;
+  /** Whether the attack hitboxes show while an attack can hit (the motion lists split either way). */
+  const [showAttacks, setShowAttacks] = useState(true);
   /** The hunter beside the model, to scale. */
   const [showHunter, setShowHunter] = useState(true);
   // A part or break hovered in the hitzone tab or the legend, and one picked
@@ -534,7 +534,9 @@ export default function MonsterDetailClient({ category, slug }: Props) {
               src={modelUrl}
               label={name}
               capsules={capsules}
-              attacks={shownAttacks}
+              attacks={attacks ?? undefined}
+              showAttacks={showAttacks}
+              awaitAttacks={attacks === undefined}
               unusedMotions={unusedMotions ?? undefined}
               sizeHunter={monster.base_scale}
               showSizeHunter={showHunter}

@@ -340,6 +340,15 @@ export const equipment = {
     motion: "Motion",
     previousMotion: "Previous motion",
     nextMotion: "Next motion",
+    /** A monster's motions in two lists: those that attack, and the rest. */
+    moves: "Moves",
+    attacks: "Attacks",
+    previousMove: "Previous move",
+    nextMove: "Next move",
+    previousAttack: "Previous attack",
+    nextAttack: "Next attack",
+    /** Read out when the motion shown changes: "Attacks 3 of 20". */
+    listPosition: (list: string, n: number, count: number) => `${list} ${n} of ${count}`,
     /** Read after the motion number of a motion with attack hitboxes. */
     attackMotion: "attacks",
     /** Read after the motion number of a motion nothing in the game plays. */
