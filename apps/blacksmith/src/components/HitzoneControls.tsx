@@ -37,6 +37,7 @@ interface Props {
   onPin: (part: string | null) => void;
   /** A part hovered or focused in the legend; null when it leaves. */
   onHover: (part: string | null) => void;
+  /** The switch for the attack hitboxes. */
   attacks?: ModelSwitch;
   /** The switch for the hunter standing beside the monster for its size. */
   hunter?: ModelSwitch;
@@ -72,7 +73,7 @@ export default function HitzoneControls({
         )}
         {attacks && (
           <Switch on={attacks.show} onChange={attacks.onShowChange}>
-            {t.attacks}
+            {t.attackBoxes}
           </Switch>
         )}
         {hunter && (

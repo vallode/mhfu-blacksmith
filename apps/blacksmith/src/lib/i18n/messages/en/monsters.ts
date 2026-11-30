@@ -184,7 +184,7 @@ export const monsters = {
     /** The switch over the 3D model, and its legend of parts. */
     show: "Hitzones",
     /** Shows the attack hitboxes while the motion playing can hit. */
-    attacks: "Attacks",
+    attackBoxes: "Attack boxes",
     /** Shows a hunter beside the monster, to scale. */
     hunter: "Hunter",
     legend: "Hitzone parts",

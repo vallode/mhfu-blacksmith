@@ -2,8 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import Loading from "@/components/Loading";
+import MotionControls, { type MotionList } from "@/components/MotionControls";
 import { capsuleBone } from "@/lib/capsule-bone";
-import { cn } from "@/lib/cn";
 import {
   fetchHunterClips,
   fetchHunterIdle,
@@ -40,7 +40,6 @@ import {
 } from "@/lib/hunter-look";
 import { armorModelFile, armorModelSlot, armorSlotModelUrl } from "@/lib/models";
 import { fetchMotions, inPlace, MOTION_FPS, underneath, type MotionClip } from "@/lib/motions";
-import { modelPanel, modelPanelButton } from "@/styles/model";
 import { useT } from "@/context/LanguageContext";
 import type { Messages } from "@/lib/i18n/messages";
 
@@ -80,8 +79,21 @@ interface Props {
   pair?: boolean;
   /** Translucent capsules over the model, e.g. a monster's hitboxes. */
   capsules?: ModelCapsule[];
-  /** A monster's attacks, drawn while the motion playing can hit with them. */
+  /**
+   * A monster's attacks, drawn while the motion playing can hit with them.
+   * With them, the motion controls list the motions that attack apart from
+   * the rest (its moves), each stepped through on its own.
+   */
   attacks?: ModelAttack[];
+  /** Whether `attacks` are drawn (default true); the motion lists split either way. */
+  showAttacks?: boolean;
+  /**
+   * The attacks are still loading: the motion controls wait for them, so
+   * they don't show one list and then split it in two.
+   */
+  awaitAttacks?: boolean;
+  /** How `capsules` and `attacks` are drawn (default `glow`). */
+  capsuleStyle?: CapsuleStyle;
   /** Slots of a monster's motions that nothing in the game plays. */
   unusedMotions?: number[];
   /**
@@ -131,46 +143,145 @@ function effectBlend(THREE: typeof import("three"), material: import("three").Ma
 }
 
 /**
- * A translucent capsule (a sphere of `radius` swept from `start` to `end`),
- * drawn after the model and not hidden by it, so capsules inside the body
- * still show; not writing depth keeps overlaps visible.
+ * How capsules over a model are drawn (see `capsuleShape`). Only `glow` is
+ * used for now; the others are kept to switch back to.
  */
-function capsuleMesh(
+export type CapsuleStyle = "fill" | "wire" | "glow" | "xray";
+
+/** Rim-lit shell: faint face-on, bright where the surface turns away from the camera. */
+const GLOW_VERTEX = `
+varying vec3 vNormal;
+varying vec3 vView;
+void main() {
+  vec4 mv = modelViewMatrix * vec4(position, 1.0);
+  vNormal = normalize(normalMatrix * normal);
+  vView = normalize(-mv.xyz);
+  gl_Position = projectionMatrix * mv;
+}`;
+const GLOW_FRAGMENT = `
+uniform vec3 color;
+uniform float opacity;
+varying vec3 vNormal;
+varying vec3 vView;
+void main() {
+  float rim = 1.0 - abs(dot(normalize(vNormal), normalize(vView)));
+  float alpha = opacity * (0.12 + 1.8 * pow(rim, 2.5));
+  gl_FragColor = vec4(color * (0.7 + 0.6 * rim), clamp(alpha, 0.0, 1.0));
+  #include <colorspace_fragment>
+}`;
+
+/**
+ * A capsule (a sphere of `radius` swept from `start` to `end`) over the
+ * model, drawn after it, in one of the `CapsuleStyle`s:
+ * - `fill`: flat and translucent, not hidden by the model, so capsules inside
+ *   the body still show.
+ * - `wire`: a latitude/longitude cage with a faint fill.
+ * - `glow`: a rim-lit shell, added to what's behind it.
+ * - `xray`: solid where it stands in front of the model, a ghost where the
+ *   body hides it.
+ * None writes depth, so overlaps stay visible. `opacity` scales each style.
+ */
+function capsuleShape(
   THREE: Three,
   { start, end, radius }: Pick<ModelCapsule, "start" | "end" | "radius">,
   color: string,
   opacity: number,
-): import("three").Mesh {
+  style: CapsuleStyle = "glow",
+): import("three").Object3D {
   const from = new THREE.Vector3(...start);
   const to = new THREE.Vector3(...end);
   const length = from.distanceTo(to);
-  const mesh = new THREE.Mesh(
-    new THREE.CapsuleGeometry(radius, length, 8, 24),
+  const tint = new THREE.Color(color);
+  const group = new THREE.Group();
+  const basic = (alpha: number, depthTest: boolean) =>
     new THREE.MeshBasicMaterial({
-      color: new THREE.Color(color),
+      color: tint,
       transparent: true,
-      opacity,
-      depthTest: false,
+      opacity: Math.min(1, alpha),
+      depthTest,
       depthWrite: false,
-    }),
-  );
-  mesh.position.copy(from).lerp(to, 0.5);
+    });
+  const add = (object: import("three").Object3D, order: number) => {
+    object.renderOrder = order;
+    object.userData.overlay = true;
+    group.add(object);
+  };
+  switch (style) {
+    case "fill":
+      add(
+        new THREE.Mesh(new THREE.CapsuleGeometry(radius, length, 8, 24), basic(opacity, false)),
+        1,
+      );
+      break;
+    case "wire": {
+      const geometry = new THREE.CapsuleGeometry(radius, length, 3, 12);
+      add(new THREE.Mesh(geometry, basic(opacity * 0.25, false)), 1);
+      // Each quad of the capsule is flat, so only the grid's lines are edges.
+      add(
+        new THREE.LineSegments(
+          new THREE.EdgesGeometry(geometry, 1),
+          new THREE.LineBasicMaterial({
+            color: tint,
+            transparent: true,
+            opacity: Math.min(1, opacity * 2),
+            depthTest: false,
+            depthWrite: false,
+          }),
+        ),
+        2,
+      );
+      break;
+    }
+    case "glow":
+      add(
+        new THREE.Mesh(
+          new THREE.CapsuleGeometry(radius, length, 8, 24),
+          new THREE.ShaderMaterial({
+            uniforms: { color: { value: tint }, opacity: { value: opacity } },
+            vertexShader: GLOW_VERTEX,
+            fragmentShader: GLOW_FRAGMENT,
+            transparent: true,
+            blending: THREE.AdditiveBlending,
+            depthTest: false,
+            depthWrite: false,
+          }),
+        ),
+        1,
+      );
+      break;
+    case "xray": {
+      const geometry = new THREE.CapsuleGeometry(radius, length, 8, 24);
+      add(new THREE.Mesh(geometry, basic(opacity * 0.3, false)), 1);
+      add(new THREE.Mesh(geometry, basic(opacity * 1.6, true)), 2);
+      break;
+    }
+  }
+  group.position.copy(from).lerp(to, 0.5);
   if (length > 0)
-    mesh.quaternion.setFromUnitVectors(
+    group.quaternion.setFromUnitVectors(
       new THREE.Vector3(0, 1, 0),
       to.clone().sub(from).normalize(),
     );
-  mesh.renderOrder = 1;
-  mesh.userData.overlay = true;
-  return mesh;
+  group.userData.overlay = true;
+  return group;
 }
 
-/** Puts `mesh` (placed in the bind pose) on its bone, at the same place while the bone holds that pose. */
-function mountMesh(mesh: import("three").Mesh, mounted: CapsuleMount): void {
-  mesh.updateMatrix();
-  mesh.matrix.premultiply(mounted.inverse);
-  mesh.matrixAutoUpdate = false;
-  mounted.parent.add(mesh);
+/** Frees what `capsuleShape` made, and takes it out of the scene. */
+function disposeShape(shape: import("three").Object3D): void {
+  shape.removeFromParent();
+  shape.traverse((child) => {
+    const { geometry, material } = child as import("three").Mesh;
+    geometry?.dispose();
+    (material as import("three").Material | undefined)?.dispose();
+  });
+}
+
+/** Puts `shape` (placed in the bind pose) on its bone, at the same place while the bone holds that pose. */
+function mountShape(shape: import("three").Object3D, mounted: CapsuleMount): void {
+  shape.updateMatrix();
+  shape.matrix.premultiply(mounted.inverse);
+  shape.matrixAutoUpdate = false;
+  mounted.parent.add(shape);
 }
 
 /** Opacity of an attack's capsules while it can hit. */
@@ -292,17 +403,20 @@ interface MotionState {
   /** The game's slot of the motion shown. */
   slot: number;
   playing: boolean;
+  /** The game's slot of each clip, in order. */
+  slots: number[];
   /** What each clip is, when the clips are the hunter's (named by `motionLabel`). */
   motions?: HunterMotion[];
 }
+
+/** A monster's motions split in two: those that attack, and the rest (its moves). */
+type MotionGroup = "moves" | "attacks";
 
 /** Drives the loaded motions from React; set while a model with motions shows. */
 interface MotionPlayer {
   select: (index: number) => void;
   setPlaying: (playing: boolean) => void;
 }
-
-const panelButton = cn(modelPanelButton, "text-parchment");
 
 /** A hunter motion's name in the site's language ("Sheathed idle", "Move 3", "Attack 12"). */
 function motionLabel(t: Messages, motion: HunterMotion): string {
@@ -331,6 +445,9 @@ export default function ModelViewer({
   pair = false,
   capsules,
   attacks,
+  showAttacks = true,
+  awaitAttacks = false,
+  capsuleStyle = "glow",
   unusedMotions,
   hunter,
   parts,
@@ -345,6 +462,8 @@ export default function ModelViewer({
   const sceneRef = useRef<SceneHandle | null>(null);
   const [motion, setMotion] = useState<MotionState | null>(null);
   const playerRef = useRef<MotionPlayer | null>(null);
+  /** The motion last shown in each group, to come back to it. */
+  const [lastInGroup, setLastInGroup] = useState<Partial<Record<MotionGroup, number>>>({});
   // The effect below re-runs on the list's contents, not its identity.
   const partsKey = parts?.join("\n") ?? "";
   const look = wear?.look;
@@ -368,6 +487,7 @@ export default function ModelViewer({
     let cleanup = () => {};
     setStatus("loading");
     setMotion(null);
+    setLastInGroup({});
 
     (async () => {
       const THREE = await import("three");
@@ -1032,6 +1152,7 @@ export default function ModelViewer({
               index: state.index,
               slot: sources[state.index]!.slot,
               playing: state.playing,
+              slots: sources.map((clip) => clip.slot),
               motions: sources.some((clip) => (clip as HunterClip).motion)
                 ? sources.map((clip) => (clip as HunterClip).motion)
                 : undefined,
@@ -1135,163 +1256,129 @@ export default function ModelViewer({
     const container = containerRef.current;
     if (status !== "ready" || !target || !container || !capsules?.length) return;
     const { THREE, scene, mount } = target;
-    const meshes: import("three").Mesh[] = [];
+    const shapes: import("three").Object3D[] = [];
     for (const capsule of capsules) {
       if (capsule.opacity <= 0) continue;
-      const mesh = capsuleMesh(
+      const shape = capsuleShape(
         THREE,
         capsule,
         resolveColor(container, capsule.color),
         capsule.opacity,
+        capsuleStyle,
       );
       const mounted = mount(capsule.start, capsule.end, capsule.radius);
-      if (mounted) mountMesh(mesh, mounted);
-      else scene.add(mesh);
-      meshes.push(mesh);
+      if (mounted) mountShape(shape, mounted);
+      else scene.add(shape);
+      shapes.push(shape);
     }
     return () => {
-      for (const mesh of meshes) {
-        mesh.removeFromParent();
-        mesh.geometry.dispose();
-        (mesh.material as import("three").Material).dispose();
-      }
+      for (const shape of shapes) disposeShape(shape);
     };
-  }, [capsules, status]);
+  }, [capsules, capsuleStyle, status]);
 
   // Attack capsules are all built up front, hidden, and shown each frame
   // while the motion playing is within an attack's frames.
   useEffect(() => {
     const target = sceneRef.current;
     const container = containerRef.current;
-    if (status !== "ready" || !target || !container || !attacks?.length) return;
+    if (status !== "ready" || !target || !container || !showAttacks || !attacks?.length) return;
     const { THREE, jointMount, frameHooks, now } = target;
     const color = resolveColor(container, "var(--color-attack)");
     const shown = attacks.map((attack) => ({
       attack,
-      meshes: attack.capsules.flatMap((capsule) => {
+      shapes: attack.capsules.flatMap((capsule) => {
         const mounted = jointMount(capsule.joint);
         if (!mounted) return [];
-        const mesh = capsuleMesh(THREE, capsule, color, ATTACK_OPACITY);
-        mesh.visible = false;
-        mountMesh(mesh, mounted);
-        return [mesh];
+        const shape = capsuleShape(THREE, capsule, color, ATTACK_OPACITY, capsuleStyle);
+        shape.visible = false;
+        mountShape(shape, mounted);
+        return [shape];
       }),
     }));
     const update = () => {
       const at = now();
-      for (const { attack, meshes } of shown) {
+      for (const { attack, shapes } of shown) {
         const active =
           at !== null && at.slot === attack.slot && at.frame >= attack.from && at.frame < attack.to;
-        for (const mesh of meshes) mesh.visible = active;
+        for (const shape of shapes) shape.visible = active;
       }
     };
     frameHooks.add(update);
     return () => {
       frameHooks.delete(update);
-      for (const { meshes } of shown)
-        for (const mesh of meshes) {
-          mesh.removeFromParent();
-          mesh.geometry.dispose();
-          (mesh.material as import("three").Material).dispose();
-        }
+      for (const { shapes } of shown) for (const shape of shapes) disposeShape(shape);
     };
-  }, [attacks, status]);
+  }, [attacks, showAttacks, capsuleStyle, status]);
 
   const attackSlots = new Set(attacks?.map((attack) => attack.slot));
   const unused = motion !== null && (unusedMotions?.includes(motion.slot) ?? false);
+  // With attacks, the motions that attack and the rest are two lists, each
+  // stepped through on its own (only when both have motions in them).
+  const split =
+    motion && !motion.motions
+      ? {
+          moves: motion.slots.flatMap((slot, i) => (attackSlots.has(slot) ? [] : [i])),
+          attacks: motion.slots.flatMap((slot, i) => (attackSlots.has(slot) ? [i] : [])),
+        }
+      : null;
+  const groups = split && split.moves.length > 0 && split.attacks.length > 0 ? split : null;
+  const group: MotionGroup | null =
+    groups && motion ? (attackSlots.has(motion.slot) ? "attacks" : "moves") : null;
+  /** Where list `kind` stands: at the motion shown, or the one it last showed. */
+  const positionIn = (kind: MotionGroup) => {
+    const list = groups![kind];
+    const at = list.indexOf(kind === group ? motion!.index : (lastInGroup[kind] ?? -1));
+    return Math.max(0, at);
+  };
+  const lists: MotionList[] = !motion
+    ? []
+    : groups
+      ? (["moves", "attacks"] as const).map((kind) => ({
+          kind,
+          position: positionIn(kind),
+          count: groups[kind].length,
+        }))
+      : [{ kind: "all", position: motion.index, count: motion.count }];
+  const go = (kind: MotionList["kind"], position: number) => {
+    if (!motion) return;
+    if (kind === "all" || !groups) {
+      playerRef.current?.select(position);
+      return;
+    }
+    const list = groups[kind];
+    if (group && kind !== group) setLastInGroup((last) => ({ ...last, [group]: motion.index }));
+    playerRef.current?.select(list[(position + list.length) % list.length]!);
+  };
 
-  const playWidth = Math.max(t.equipment.model.play.length, t.equipment.model.pause.length);
+  const m = t.equipment.model;
 
   return (
     <div className="relative h-full min-h-48 w-full">
-      <div
-        ref={containerRef}
-        className="absolute inset-0"
-        role="img"
-        aria-label={t.equipment.model.label(label)}
-      />
+      <div ref={containerRef} className="absolute inset-0" role="img" aria-label={m.label(label)} />
       {status === "loading" && (
-        <Loading className="absolute inset-0 justify-center opacity-70">
-          {t.equipment.model.loading}
-        </Loading>
+        <Loading className="absolute inset-0 justify-center opacity-70">{m.loading}</Loading>
       )}
-      {motion && (
-        <div
-          role="group"
-          aria-label={t.equipment.model.motions}
-          className={cn(
-            modelPanel,
-            "absolute right-2 bottom-2 z-10 flex items-center gap-[0.8rem]",
-          )}
-        >
-          <button
-            type="button"
-            className={panelButton}
-            aria-label={t.equipment.model.previousMotion}
-            onClick={() => playerRef.current?.select(motion.index - 1)}
-          >
-            ‹
-          </button>
-          {motion.motions ? (
-            <select
-              aria-label={t.equipment.model.motion}
-              className="cursor-pointer bg-transparent tracking-game"
-              value={motion.index}
-              onChange={(event) => playerRef.current?.select(Number(event.target.value))}
-            >
-              {motion.motions.map((m, index) => (
-                <option key={index} value={index} className="bg-black">
-                  {motionLabel(t, m)}
-                </option>
-              ))}
-            </select>
-          ) : (
-            <span
-              className="tabular-nums"
-              aria-live="polite"
-              title={unused ? t.equipment.model.unusedMotionHint : undefined}
-            >
-              {t.equipment.model.motion}{" "}
-              {/* As wide as the largest number, so the panel keeps its size. */}
-              <span
-                className={cn(
-                  "inline-block text-right",
-                  // An unused motion greys out, whether or not it would hit.
-                  unused ? "text-unavailable" : attackSlots.has(motion.slot) && "text-negative",
-                )}
-                style={{ width: `calc(var(--cell) * ${String(motion.count).length})` }}
-              >
-                {motion.index + 1}
-              </span>
-              /{motion.count}
-              {attackSlots.has(motion.slot) && (
-                <span className="sr-only"> {t.equipment.model.attackMotion}</span>
-              )}
-              {unused && <span className="sr-only"> {t.equipment.model.unusedMotion}</span>}
-            </span>
-          )}
-          <button
-            type="button"
-            className={panelButton}
-            aria-label={t.equipment.model.nextMotion}
-            onClick={() => playerRef.current?.select(motion.index + 1)}
-          >
-            ›
-          </button>
-          <button
-            type="button"
-            className={cn(panelButton, "text-left")}
-            // As wide as the longer word, so the panel keeps its size.
-            style={{ width: `calc(var(--cell) * ${playWidth})` }}
-            onClick={() => playerRef.current?.setPlaying(!motion.playing)}
-          >
-            {motion.playing ? t.equipment.model.pause : t.equipment.model.play}
-          </button>
-        </div>
+      {motion && !awaitAttacks && (
+        <MotionControls
+          lists={lists}
+          active={group ?? "all"}
+          onGo={go}
+          playing={motion.playing}
+          onPlayingChange={(playing) => playerRef.current?.setPlaying(playing)}
+          unused={unused}
+          attacking={attackSlots.has(motion.slot)}
+          named={
+            motion.motions && {
+              labels: motion.motions.map((hunterMotion) => motionLabel(t, hunterMotion)),
+              index: motion.index,
+              onSelect: (index) => playerRef.current?.select(index),
+            }
+          }
+        />
       )}
       {status === "error" && (
         <p className="absolute inset-0 flex items-center justify-center text-center opacity-70">
-          {t.equipment.model.unavailable}
+          {m.unavailable}
         </p>
       )}
     </div>
