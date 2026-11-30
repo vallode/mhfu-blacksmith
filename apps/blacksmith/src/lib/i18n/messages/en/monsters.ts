@@ -185,6 +185,10 @@ export const monsters = {
     show: "Hitzones",
     /** Shows the attack hitboxes while the motion playing can hit. */
     attackBoxes: "Attack boxes",
+    /** The legend of the attack hitboxes' colours, by the damage each deals. */
+    attackLegend: "Attack damage types",
+    /** An attack that no elemental resistance reduces. */
+    physical: "Physical",
     /** Shows a hunter beside the monster, to scale. */
     hunter: "Hunter",
     legend: "Hitzone parts",

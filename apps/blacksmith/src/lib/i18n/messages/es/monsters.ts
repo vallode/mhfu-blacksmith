@@ -147,6 +147,8 @@ export const monsters: Messages["monsters"] = {
     },
     show: "Zonas débiles",
     attackBoxes: "Áreas de ataque",
+    attackLegend: "Tipos de daño de los ataques",
+    physical: "Físico",
     hunter: "Cazador",
     legend: "Partes del monstruo",
   },

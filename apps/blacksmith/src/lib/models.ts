@@ -220,6 +220,15 @@ export interface HitboxCapsule {
   end: [number, number, number];
 }
 
+/** An attack's element, in the order the game's damage code tries them. */
+export const ATTACK_ELEMENTS = ["fire", "water", "thunder", "dragon", "ice"] as const;
+export type AttackElement = (typeof ATTACK_ELEMENTS)[number];
+
+/** The colour an attack's hitboxes take: `var(--color-attack)`, or its element's. */
+export function attackColor(element: AttackElement | undefined): string {
+  return element ? `var(--color-attack-${element})` : "var(--color-attack)";
+}
+
 /** One attack a monster's motion makes (see packages/mhfu-extract `monsters/attacks.ts`). */
 export interface MonsterAttack {
   /** The motion's slot (`MotionClip.slot`). */
@@ -231,6 +240,11 @@ export interface MonsterAttack {
   reaction: number;
   /** The hunter's dizzy (faint) build-up; the gauge dizzies at 50. */
   stun: number;
+  /**
+   * The resistance that cuts its damage, from the game's damage code; absent
+   * for a physical hit. Dragon is also on many hits that look physical.
+   */
+  element?: AttackElement;
   /** Its shapes, each on a joint (the model's `bone_<joint>`), placed in the bind pose. */
   capsules: {
     joint: number;
