@@ -20,13 +20,10 @@
  * Nerve perks are here: while owned, their monster's roars, wind pressure
  * and tremors don't stop the hunter (its subspecies and rare species too),
  * by answering the reaction handlers' has_skill(hunter, skill) calls with 1
- * for it. In too: the Bestiary's Sighting, Tracks, Captor and Trophy; the
- * Chart Room, area Charts, Natives and Master Surveyor; Tactician,
- * Demolitionist, Provoker, Hold the Line and Long Roll; the Bare Isle; the
- * Field Pouch's stacks, paint and sturdy tools; the Forager's gathers and
- * luck; the Comrade's Bell and Kitchen; the Fortune perks and the four
- * elders' Hoards; and the gates' counts (perks-gates.c). The rest are
- * `soon`.
+ * for it. Every other perk is in too, in its group's file, but the
+ * Bestiary's own (a monster's name when first seen), which shows "Not in
+ * yet"; the whole Bestiary leads from it, so its perks can be bought only on
+ * the design board until it's built. The gates' counts are perks-gates.c's.
  *
  * Hooks: the menu hook's calls (rf_perks_site): the town's chat NPC talk,
  * which runs the tree instead of the Felyne's talk from the frame after it

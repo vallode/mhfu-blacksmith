@@ -2,8 +2,9 @@
  * Guild perks (`guild.perks`): Guild Points, which the game otherwise only
  * counts towards an award, buy perks that last, on a tree the Guild Hall
  * Felyne keeps in place of her chat. The blob code is `blob/perks.c`, on its
- * calls of hook 8 (the Felyne's talk, the map's check and the reaction
- * handlers' has_skill calls) and the pad hook; this finds them and the game's
+ * calls of hook 8 (the Felyne's talk, the map's check, the reaction
+ * handlers' has_skill calls, then each group's) and the pad, HUD, quest
+ * frame, quest load, hit and rewards hooks; this finds them and the game's
  * addresses per disc. Each group of perks finds its own (`perks-<group>.ts`):
  * a group whose code isn't on the disc is left out and says why in the
  * report, and the rest go in.
@@ -590,7 +591,7 @@ export const perksObjects = () => decodeObjects(PERKS_OBJECTS);
 export const perksReport = (notes: readonly string[] = []): Report => ({
   title: "Guild perks",
   notes: [
-    "The Guild Hall Felyne shows the tree of perks Guild Points buy for good, in place of her chat, opened by hunting each monster, questing in each area and more. Most are in: the Bestiary's Sighting, Tracks, Captor, Nerve and Trophy, the Chart Room's Charts, Natives and Master Surveyor, the Tactician's bombs and moves, the Bare Isle, the Field Pouch's stacks, paint and sturdy tools, the Forager's gathers, the Comrade's Bell and the Kitchen; the rest show as not in yet.",
+    "The Guild Hall Felyne shows the tree of perks Guild Points buy for good, in place of her chat, opened by hunting each monster, questing in each area and more. All are in but the Bestiary's own (a monster's name when first seen), which shows as not in yet; the rest of the Bestiary leads from it, so it can be bought only on the design board for now.",
     ...notes,
   ],
   lines: [],

@@ -1224,7 +1224,10 @@ a stat:
   three steps up to always triggering.
 
 Notables are larger seals, keystones larger still. A perk that isn't in
-yet shows "Not in yet" and can't be bought. These are in:
+yet shows "Not in yet" and can't be bought. One isn't: the Bestiary itself
+(a large monster's name when it's first seen), so on a normal disc the
+Bestiary's 173 perks, which all lead from it, can be bought only on the
+design board for now. Everything else is in:
 
 The Bestiary: a monster's Sighting puts its icon on the map for the quest's
 first 10 seconds, as Psychoserum would, and Tracks for the whole quest. Its
@@ -1233,25 +1236,51 @@ Guru would. Its Nerve keeps its roars, wind pressure and tremors from
 stopping the hunter, exactly as the skills that block them would (HG
 Earplugs, the wind skills including dragon wind, Quake Res). Its Trophy
 gives it one more carve, body and tail, before Carving Celebrity and Felyne
-Dismantle add theirs. Each covers the monster's subspecies and rare species
-too. Vitals, Fortune, Hoard, Lore and the field guides aren't in yet.
+Dismantle add theirs. Its Vitals draw its health as a short gauge under the
+hunter's name plate, in the health gauge's own frame, end caps and red fill,
+up to two at once, while it's alive in the hunter's area; the gauge goes
+when it's slain or captured (with `hud.monsterHp` on too, both gauges
+draw). Its Fortune makes its rarest rewards twice as likely in its body and
+tail carves and its capture and break rewards, not the quest's main rewards.
+An elder's Hoard adds one more main quest reward when it was slain or
+captured in that quest, and its Lore speeds carving it as High Speed
+Gathering speeds a gather (animation rate 2.6, the item timer to match). A
+Field Guide speeds carving the monsters on its row half as much (2.3): 1
+Star Bulldrome, Cephadrome, Daimyo Hermitaur and Congalala; 2 Stars Yian
+Kut-Ku, Gypceros, Khezu, Plesioth, Blangonga, Rathian and Rathalos; 3 to 5
+Stars Basarios, Tigrex, Diablos and Gravios; High Rank Hypnoc, Rajang,
+Nargacuga and Akantor; G Rank Lavasioth and Ukanlos. The faster of a Lore
+and a guide wins, and a faster rate the game set is never lowered. Each
+covers the monster's subspecies and rare species too.
 
 The Chart Room: the Chart Room and the seven area Charts draw the quest's
 minimap with no Map skill or Map in the pouch, an area Chart on its map (day
 or night) and the Chart Room in every Base Camp. The Natives take the heat or
 cold off their map (Desert and Volcano day and night, Snowy Mountains day,
 night and the peak), so no drink is needed. Master Surveyor puts a gathering
-point back once each quest when it runs out. The Surveys and Acclimations
-aren't in yet, so Master Surveyor, whose gate is every Survey, can only be
-bought on the design board.
+point back once each quest when it runs out. The seven Surveys mark their
+map's gathering points on the minimap while it shows (a Chart or a Map
+makes it show): hand gathers green, mining orange and bugs yellow, 3×3 like
+"Nodes on the map", dim once a point has no gathers left. Day and night
+share a Survey and the peak counts as the Snowy Mountains; the minimap's
+alternate style isn't marked. The Acclimations double a drink's time on
+their map: the Desert's Hot and Cool Drinks (day and night), the Volcano's
+Cool Drink, the Snowy Mountains' Hot Drink (its peak too).
 
 The Tactician: Tactician makes Flash Bombs and Sonic Bombs always combine.
 Demolitionist makes barrel bombs hit 1.5 times as hard, as Bombardier does,
 and doesn't stack with it. Provoker has every large monster in the hunter's
 area go for them, and after five seconds of it asks the game for a rage.
 Hold the Line takes 30% off a hit while a large monster in the area is after
-the hunter. Long Roll is Evade Distance Up. Weighted Knives, Remote
-Detonation, Quick Trapper, Sprinter and Quick Sheathe aren't in yet.
+the hunter. Long Roll is Evade Distance Up. Weighted Knives makes a thrown
+knife (Throwing, Poison, Sleep, Paralyze or Tranq) hit 1.5 times as hard to
+the part, and a Poison, Sleep or Paralyze knife build 1.5 times the status.
+Quick Trapper sets Pitfall and Shock Traps (the supply ones too) as fast as
+Trap Master does. Remote Detonation sets off every Small or Large Barrel-Bomb
+(and the + ones) the hunter has placed when SELECT is pressed; SELECT is the
+kick too, so a kick sets them off. Sprinter runs 25% faster (the run's step
+5.0 to 6.25 a frame, its animation 2.5 to 3.125), and Quick Sheathe plays
+the sheathe at 2.6 rather than 2.0, so it ends sooner.
 
 Bare Isle: while the hunter wears no armor (a weapon is fine), Light Feet
 gives Runner, Nothing to Lose Adrenaline +1, Bare Instinct Evade +2 and Skin
@@ -1262,13 +1291,17 @@ Potions, Antidotes and Whetstones 5 more, Knife Belt throwing knives 10 more,
 Powder Kegs barrel bombs 2 more, Trapper's Pouch 2 of each trap, Tool Belt
 pickaxes and bug nets to 10, Chart Table Hot and Cool Drinks 5 more. Fresh
 Paint makes paint last twice as long and Lasting Paint all quest. Sturdy
-Picks and Sturdy Nets break half as often. The gathering kits aren't in yet.
+Picks and Sturdy Nets break half as often. The Pickaxe Kit and Bugnet Kit
+let the gather button mine or net with no tool in the pouch, as an Iron
+pickaxe or bug net would (a break takes nothing from the pouch); the Mega
+kits mine and net as a Mega tool and never break.
 
 The Forager: Bone Picker, Honey Hands and Green Thumb give one more hand
 gather from a bone pile, a honey or berry point, or any hand point, once a
 point each quest. Keen Eye makes rare herbs and mushrooms twice as common,
-and Forager's Luck every rare find. Forager itself (quicker gathering) isn't
-in yet.
+and Forager's Luck every rare find. Forager makes a hand gather ask High
+Speed Gathering's own check, so it runs at that skill's speed; picks and
+nets aren't changed.
 
 The Comrade's Bell: the Bell gets a fainted comrade up at once. Comrade
 Attack Up and Defense Up give it the +40 attack and +60 defense of the
@@ -1281,9 +1314,10 @@ the Village Elder's key quests by star, a monster's hunts (the save's
 lifetime captures and kills, its subspecies and rare species together),
 monsters captured, and a deposit from the real Item Box, which its slip pays
 from. Quests cleared in each charted area, with no armor, and key quests
-count a disc's clears from when it's first played. Pickaxes and bug nets
-broken and points gathered don't count yet, so the perks they gate can only
-be bought on the design board.
+count a disc's clears from when it's first played, as do pickaxes and bug
+nets broken (every real break; the Mega kits' never break) and points
+gathered (every completed gather, by hand or with a tool); an old save
+starts those at zero.
 
 A test build (`perksBoard` in `runWhetstone`'s options, `?perks-board` on the
 web app) opens a design board at the Felyne instead: the seals, keystone,
@@ -1296,7 +1330,7 @@ counts how many fills the HUD draws in a frame, △ adding 250 at a time.
 
 It's blob code (`blob/perks.c`, each group's perks in a `blob/perks-<group>.c`
 it includes) on its calls of the START menu's hook, and the pad, HUD, quest
-frame and rewards hooks, so it goes in with the START menu entry and caps
+frame, quest load, hit and rewards hooks, so it goes in with the START menu entry and caps
 Guild Cards.
 
 What it found (EU and JP (FUC), the same code at other addresses;
@@ -1385,6 +1419,65 @@ progress, kind, flag)` (EU 0x0883095C): 22 columns a line, `~C` colours
   `has_skill(owner, 0xC0)` for +40 and `0xC1` for +60 (EU 0x09A86AB0 and
   0x09A86CD8), and its faint ends (EU 0x09A87118) once an animation check
   (the call at EU 0x09A87154) answers non-zero.
+- A monster's Vitals reuse what `hud.monsterHp` finds and draw on the HUD
+  hook just after the hunter's own gauges (the call EU 0x0883FA68), on the
+  panel's left edge at y=92, two rows 14 pixels apart: the HUD's layout
+  table (EU 0x0893B57C) puts the hunter's bars at y=12 and 21.
+- The weighted picker (EU 0x0887265C) rolls every carve, capture and break
+  from a per-monster list. A carve's comes from the EBOOT's carve function
+  (EU 0x0886CFA0), called from one `game_task` `jal` (EU 0x09AAA7C8); the
+  capture and break filler calls the picker itself (EU 0x088725F4). Fortune
+  doubles the list's rarest chances (the least and any within 1.25 times it,
+  while the least is 20% or less) for the game's roll, then puts them back.
+  The quest's main rewards are Poogie's picker's, so Fortune leaves them.
+  The quest object's reward tables are at `*(quest + 0x5C)` (kind 0x8000 the
+  main table) and its slain and captured counts are u16 per emID at `+0x29C`
+  and `+0x350`; the reward box is 32 slots at the save's `+0x390`, 16 quest
+  then 16 capture and break, and Hoard rolls the main table once more into
+  the first free quest slot (none when all 16 are full).
+- The hunter's action is a byte at `+0x299` (71 hand gather, 74 and 124
+  carving, 31 running, 5 sheathing). `game_task`'s action update (EU
+  0x09AA0D08) sets the item timer `+0x414` to 60 and starts the carve
+  motions at two calls; the hunter is released when the timer has run out
+  and the motion ended, so a Lore changes the timer and the animator's rates
+  (`+0x94`, `+0xD4`) together. The run (EU 0x09A9E188) sets its rates to 2.5
+  and steps a constant 5.0 along the hunter's facing, built by two `lui`
+  words (EU 0x09A9E374 and 0x09A9E3B4) that Sprinter rewrites while owned,
+  dropping the caches after. The sheathe (EU 0x09A9C060) waits on the
+  animator's running bit (`+0xBC` bit 0). A hand gather asks High Speed
+  Gathering (`has_skill` 0x8B, EU 0x09AA0DE4).
+- The minimap's HUD dispatch (EU 0x08842EE8) calls the normal view (EU
+  0x08842F70) with the map at (0x13C, 0x20), scale 1.0. It places a
+  monster's icon from its stage-local `+0x260`/`+0x268` as
+  `x0 + local × 150 × zoom / size`, the zoom per map from the EBOOT's table
+  (EU 0x08938A7C); a gathering point's x and z are the same coordinates.
+  The save's `+0x6AF10` is the quest's map, and
+  `get_area_nodes(quest, hunter + 0x29A)` the area's points. The alternate style (HUD `+0x576`) has a windowed transform the
+  savestates didn't prove.
+- `game_task`'s item use calls the duration helper (EU 0x09AACCF8) with
+  18,000 frames for a Cool Drink (item 0x15, EU 0x09AAB960) and a Hot Drink
+  (0x16, EU 0x09AAB8DC) and stores the answer in the hunter's `+0x624` and
+  `+0x626` (u16 frames, counted down each frame). Acclimation doubles it.
+- A thrown item keeps its item ID at its attack's `+0x18` (0 for a melee
+  attack). The status buildup (`game_sub` EU 0x09C44F08) is the hit hook's
+  call: Weighted Knives adds half the hit to the part damage (`+0x3B8`) and
+  half the attack's `+0x2A` to the counter the game just used (`+0x38C`
+  sleep, `+0x390` poison, `+0x392` paralysis; poison's special state at
+  `+0x1118`). Trap Master is `has_skill(hunter, 0xC2)` in the trap tool's
+  code (EU 0x09AAD290); Quick Trapper answers yes for traps 78, 79, 868
+  and 871. Placed bombs are objects in the manager's list at `+0x502C` (the
+  manager's global EU 0x09C18FD0): kind `+0x0C` 0x0A, owner `+0x10`, item
+  `+0x18`, grounded `+0x3C`, hit flag `+0x76`, fuse `+0xC2`. The attack
+  code's trigger (EU 0x09B66D50) sets `+0x76` on a bomb near a hit, and the
+  bomb's update (EU 0x09B85F60) then runs its fuse and blast; Remote
+  Detonation sets the same flag.
+- The gather button's use-at-spot function (EU 0x09AA6D70) reads the chosen
+  pouch slot with `pouch_slot` (EU 0x08856884) from four calls and tests for
+  a pickaxe or bug net; a kit answers those calls with an Iron or Mega
+  tool's slot, and a Mega kit the break roll's RNG with a success. A break
+  takes the tool at EU 0x09AA1218, which counts the picks and nets broken,
+  and every gather ends in the item roll (EU 0x09AAAB28), which counts the
+  points gathered.
 - `quest_cleared(save, id)` (EU 0x0884FE80) tests a quest's cleared bit in
   the save's 64 bytes at `+0x4428`; the Hunter Rank is that test on eight
   urgent quests. The save keeps a monster's lifetime captures at `+0x44CC`
@@ -1398,9 +1491,11 @@ game's talk sets up, it shows the greeting and the tree in place of her
 chat and keeps the game's input locked (the pad object's `+0x17`) until the
 buttons are up after she's done. Each other perk takes the game's calls
 the same way: for an owned perk it answers the game's question (a skill, the
-map, a capture) or changes what the call is given or gives back, and
-otherwise makes the game's call. The stacks, the Natives, Provoker and the
-gates' counts run on the pad, HUD, quest frame and rewards hooks.
+map, a capture, a pouch slot) or changes what the call is given or gives
+back, and otherwise makes the game's call. The stacks, the Natives,
+Provoker, Vitals, Hoard, Weighted Knives, Remote Detonation, the carve,
+run and sheathe rates and the gates' counts run on the pad, HUD, quest
+frame, hit and rewards hooks.
 
 ## Paint
 
