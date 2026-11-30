@@ -31,7 +31,7 @@
 /* Found per disc (src/patches/perks.ts). */
 extern const u8 rf_perks_carves_rewards[];      /* 1 when this track's hooks are in, else 0 */
 extern const u8 rf_perks_carves_rewards_site[]; /* the first register_spot call's site */
-extern const u8 rf_perks_carves_species[];      /* the pointer number's species (1088) */
+extern const u8 rf_perks_carves_species[] __attribute__((weak)); /* the pointer number's species (1088); none when not found */
 #define CARVES_REWARDS_CALLS 5                  /* game_task's four, game_sub's one */
 
 /* A spot record (the game's), and its kind for a monster body or tail carve. */

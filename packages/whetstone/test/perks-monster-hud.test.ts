@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
 import { decodeObjects, linkBlob } from "../src/blob/link.js";
+import { PERKS_OFF } from "./perks-externs.js";
 import { FIRST_CALL_SITE, assembleHooks } from "../src/patches/game-hooks.js";
 import { perksObjects } from "../src/patches/perks.js";
 import { Cpu } from "./mips-cpu.js";
@@ -34,6 +35,7 @@ const at = (name: string) => {
 /** A quest: the map's three views and the capture icon's check through the blob's hook 8 calls. */
 function quest({ found = true } = {}) {
   const blob = linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...perksObjects()], BLOB, {
+    ...PERKS_OFF,
     // The monster HUD track's calls come first; the tree's own calls aren't exercised here.
     rf_perks_site: FIRST_CALL_SITE + 40,
     rf_perks_monster_hud_site: FIRST_CALL_SITE,

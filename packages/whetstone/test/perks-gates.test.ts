@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
 import { decodeObjects, linkBlob } from "../src/blob/link.js";
+import { PERKS_OFF } from "./perks-externs.js";
 import { FIRST_CALL_SITE, HOOK, assembleHooks } from "../src/patches/game-hooks.js";
 import { PERKS_NPC, perksObjects } from "../src/patches/perks.js";
 import { prepareGates } from "../src/patches/perks-gates.js";
@@ -24,6 +25,7 @@ const QUEST = 0x09b20000;
 const HEADER = 0x09b21000;
 /** EU's addresses (src/patches/perks.ts on the EU disc). */
 const EXTERNS = {
+  ...PERKS_OFF,
   rf_perks_site: FIRST_CALL_SITE,
   rf_chat_talk: 0x09a95b70,
   rf_town_hud: 0x089cbbec,

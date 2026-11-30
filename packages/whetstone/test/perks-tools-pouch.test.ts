@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
 import { decodeObjects, linkBlob } from "../src/blob/link.js";
+import { PERKS_OFF } from "./perks-externs.js";
 import { FIRST_CALL_SITE } from "../src/patches/game-hooks.js";
 import { perksObjects } from "../src/patches/perks.js";
 import { Cpu } from "./mips-cpu.js";
@@ -19,6 +20,7 @@ const RNG_OBJECT = 0x09d21000;
 const SITE = FIRST_CALL_SITE;
 /** EU's addresses (src/patches/perks.ts on the EU disc); unused by these perks. */
 const EXTERNS = {
+  ...PERKS_OFF,
   rf_perks_site: 0xffffffff,
   rf_perks_tools_pouch_site: SITE,
   rf_perks_tools_pouch: 1,

@@ -364,7 +364,9 @@ export function preparePerks(
   const gathering = prepareGathering(vanillaEboot, gameTask, segment);
   const gatheringCalls = typeof gathering === "string" ? [] : gathering.calls;
   if (typeof gathering === "string") {
-    notes.push(`The gathering perks (Master Surveyor and the Forager tree) are left out: ${gathering}.`);
+    notes.push(
+      `The gathering perks (Master Surveyor and the Forager tree) are left out: ${gathering}.`,
+    );
     externs.rf_perks_gathering = 0;
   } else {
     externs.rf_perks_gathering = 1;
@@ -384,7 +386,9 @@ export function preparePerks(
 
   // The climate Natives: no heat or cold on their map.
   if (typeof climate === "string") {
-    notes.push(`The climate perks (Desert, Volcano and Snowy Mountains Native) aren't in: ${climate}.`);
+    notes.push(
+      `The climate perks (Desert, Volcano and Snowy Mountains Native) aren't in: ${climate}.`,
+    );
     externs.rf_stage = 0;
     externs.rf_perks_climate = 0;
   } else {
@@ -450,7 +454,7 @@ export function preparePerks(
     tacticianMoves,
     bareIsle,
     felyne,
-    
+
     notes,
   };
 }

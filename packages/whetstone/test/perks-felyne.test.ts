@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
 import { decodeObjects, linkBlob } from "../src/blob/link.js";
+import { PERKS_OFF } from "./perks-externs.js";
 import { FIRST_CALL_SITE, assembleHooks } from "../src/patches/game-hooks.js";
 import { perksObjects } from "../src/patches/perks.js";
 import { Cpu } from "./mips-cpu.js";
@@ -42,6 +43,7 @@ const at = (name: string) => {
  */
 function felyne({ found = true } = {}) {
   const blob = linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...perksObjects()], BLOB, {
+    ...PERKS_OFF,
     rf_perks_site: 0xffff,
     rf_perks_felyne_site: FIRST_CALL_SITE,
     rf_perks_felyne: found ? 1 : 0,
