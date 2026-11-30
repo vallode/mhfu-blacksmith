@@ -1,9 +1,10 @@
 /**
  * Guild perks (`guild.perks`): Guild Points, which the game otherwise only
  * counts towards an award, buy perks that last, on a tree the Guild Hall
- * Felyne keeps in place of her chat. The blob code is `blob/perks.c`, on two
- * calls of hook 8 (the Felyne's talk and the map's check) and the pad hook;
- * this finds them and the game's addresses per disc.
+ * Felyne keeps in place of her chat. The blob code is `blob/perks.c`, on its
+ * calls of hook 8 (the Felyne's talk, the map's check and the reaction
+ * handlers' has_skill calls) and the pad hook; this finds them and the game's
+ * addresses per disc.
  *
  * What the game does (EU, from live RAM in PPSSPP; the JP (FUC) disc's code
  * matches the signatures below, with the same offsets):
@@ -23,6 +24,13 @@
  * - The quest's minimap asks `has_map(_, hunter)` (EBOOT, EU 0x08844654)
  *   from one place (EU 0x08843260) whether to draw: the Map skill (skill
  *   value 0x33 at 0x85) or a Map (item 0x35F) in the pouch.
+ * - The reaction handlers ask `has_skill(hunter, skill)` (EBOOT, EU
+ *   0x088D6A1C) once per effect: HG Earplug (0x5B), Earplug (0x5A), Windproof
+ *   Low (0x82), High (0x83), Dragon (0x84, twice) and Quake Res (0xB5). A
+ *   non-zero answer takes the handler's blocked exit. The attacking monster
+ *   is at the hunter's `+0x2F4`; its species (emID) is the monster's
+ *   `+0x1E8`. The wind handler's 0xD5 check isn't explained, so it's left
+ *   alone. An owned Nerve perk answers 1 for its monster and its variants.
  *
  * A test build (`perksBoard`, extern `rf_perks_board` 2) opens a design
  * board at the Felyne instead: the seals in their states, the gates' marks,
@@ -81,6 +89,69 @@ const HAS_MAP_WORDS = [
   [0x34, 0x2405035f],
 ] as const;
 
+/**
+ * The reaction handlers' `jal has_skill(hunter, skill)` calls, four words
+ * before each's `jal` to thirteen after, every immediate masked. The skill
+ * each asks is checked separately, the window being unique without it. Its
+ * answer is 1 if the hunter has the skill that blocks the effect:
+ *
+ * - HG Earplug (0x5B) and Earplug (0x5A), in the roars' handler (0x16-0x1E).
+ * - Wind Low (0x82), Wind High (0x83) and Wind Dragon (0x84, twice), in the
+ *   wind handler (reactions 5-7).
+ * - Quake Res (0xB5), in the tremor handler (0x13-0x14).
+ *
+ * The wind handler asks 0xD5 too, after the dragon skill; what it is isn't
+ * known, so it's left alone.
+ */
+export const NERVE_SIGNATURES: readonly (readonly number[])[] = [
+  // HG Earplug: the answer branches straight to the handler's blocked exit.
+  [
+    0x0320f809, 0x24070000, 0x10000000, 0x00000000, 0x0c000000, 0x24050000, 0x30440000, 0x24030000,
+    0x50830000, 0x24100000, 0x02202021, 0x0c000000, 0x24050000, 0x30440000, 0x24030000, 0x54830000,
+    0x02202021, 0x92230000,
+  ],
+  // Earplug: the answer goes on to the roar's size check, which blocks the roar.
+  [
+    0x24100000, 0x10000000, 0x00000000, 0x02202021, 0x0c000000, 0x24050000, 0x30430000, 0x24020000,
+    0x50620000, 0x32840000, 0x02202021, 0x0c000000, 0x24050000, 0x30430000, 0x24020000, 0x54620000,
+    0x96220000, 0x32840000,
+  ],
+  // Wind Low: the answer blocks wind reaction 6.
+  [
+    0x02202021, 0x24100000, 0x10000000, 0x00000000, 0x0c000000, 0x24050000, 0x30440000, 0x24030000,
+    0x50830000, 0x24030000, 0x5a800000, 0x92240000, 0x24030000, 0x16430000, 0x00000000, 0x10000000,
+    0x24100000, 0x0c000000,
+  ],
+  // Wind High: the answer branches to the blocked exit.
+  [
+    0x24020000, 0x52420000, 0x02202021, 0x02202021, 0x0c000000, 0x24050000, 0x30440000, 0x24030000,
+    0x50830000, 0x24100000, 0x02202021, 0x0c000000, 0x24050000, 0x30440000, 0x24030000, 0x10830000,
+    0x00000000, 0x02202021,
+  ],
+  // Wind Dragon, the wind handler's first check: the answer branches to the blocked exit.
+  [
+    0x24030000, 0x50830000, 0x24100000, 0x02202021, 0x0c000000, 0x24050000, 0x30440000, 0x24030000,
+    0x10830000, 0x00000000, 0x02202021, 0x0c000000, 0x24050000, 0x30440000, 0x24030000, 0x10830000,
+    0x00000000, 0x32940000,
+  ],
+  // Wind Dragon, the wind handler's second check: the answer branches to the blocked exit.
+  [
+    0x16430000, 0x00000000, 0x10000000, 0x24100000, 0x0c000000, 0x24050000, 0x30440000, 0x24030000,
+    0x50830000, 0x24100000, 0x02202021, 0x0c000000, 0x24050000, 0x30440000, 0x24030000, 0x10830000,
+    0x00000000, 0x32830000,
+  ],
+  // Quake Res: the answer branches straight to the blocked exit.
+  [
+    0x0320f809, 0x24070000, 0x10000000, 0x00000000, 0x0c000000, 0x24050000, 0x30440000, 0x24030000,
+    0x50830000, 0x24100000, 0x02202021, 0x0c000000, 0x24050000, 0x30440000, 0x24030000, 0x54830000,
+    0x02202021, 0x24100000,
+  ],
+];
+/** The skill each `NERVE_SIGNATURES` window's call asks. */
+export const NERVE_SKILLS = [0x5b, 0x5a, 0x82, 0x83, 0x84, 0x84, 0xb5] as const;
+/** Where the window's `jal has_skill` is, in words. */
+const NERVE_CALL = 4;
+
 /** How far before a `jal show_message` its `$a0`'s `lw` and `lui` may be. */
 const HUD_WINDOW = 8;
 
@@ -113,7 +184,10 @@ function callsTo(buf: Buffer, base: number, target: number, from = 0, size = buf
 
 export interface Perks {
   externs: Record<string, number>;
-  /** Its calls of hook 8, in order: the chat talk's in `lobby_task`, then the map draw's `has_map`. */
+  /**
+   * Its calls of hook 8, in order: the chat talk's in `lobby_task`, the map
+   * draw's `has_map`, then the reaction handlers' `has_skill` calls.
+   */
   calls: HookCall[];
 }
 
@@ -121,6 +195,7 @@ export interface Perks {
 export function preparePerks(
   vanillaEboot: Buffer,
   lobbyTask: LoadedOverlay,
+  gameTask: LoadedOverlay,
   sites: HookSites,
 ): Perks | string {
   const mismatch = "this game's town talk code doesn't match";
@@ -164,6 +239,30 @@ export function preparePerks(
   const mapCalls = callsTo(vanillaEboot, segment.vaddr, hasMap, segment.offset, segment.size);
   if (mapCalls.length !== 1) return "this EBOOT's map check doesn't match";
 
+  const game = gameTask.ovl.reader.buf;
+  const gameBase = gameTask.ovl.loadBase;
+  const nerve = findUnique(
+    game,
+    { offset: 0, vaddr: gameBase, size: game.length },
+    NERVE_SIGNATURES,
+    maskImmediates,
+  );
+  const nerveMismatch = "this game's roar, wind and tremor code doesn't match";
+  if (nerve.some((site) => site == null)) return nerveMismatch;
+  const hasSkill = jumpTarget(
+    word(game, nerve[0]! - gameBase + NERVE_CALL * 4),
+    nerve[0]! + NERVE_CALL * 4,
+  );
+  const nerveCalls: HookCall[] = [];
+  for (const [k, site] of nerve.entries()) {
+    const call = site! + NERVE_CALL * 4;
+    const at = call - gameBase;
+    if (word(game, at) >>> 26 !== 0x03) return nerveMismatch;
+    if (jumpTarget(word(game, at), call) !== hasSkill) return nerveMismatch;
+    if (word(game, at + 4) !== ((0x09 << 26) | (5 << 16) | NERVE_SKILLS[k]!)) return nerveMismatch;
+    nerveCalls.push({ call, target: hasSkill, overlay: gameTask });
+  }
+
   const text = findTextExterns(vanillaEboot, sites);
   if (typeof text === "string") return text;
   const sound = findSoundExterns(vanillaEboot, segment);
@@ -190,6 +289,7 @@ export function preparePerks(
     calls: [
       { call: base + talkCalls[0]!, target: talk, overlay: lobbyTask },
       { call: segment.vaddr + (mapCalls[0]! - segment.offset), target: hasMap },
+      ...nerveCalls,
     ],
   };
 }
@@ -199,7 +299,7 @@ export const perksObjects = () => decodeObjects(PERKS_OBJECTS);
 export const perksReport = (): Report => ({
   title: "Guild perks",
   notes: [
-    "A preview: the Guild Hall Felyne shows the tree of perks Guild Points will buy for good, in place of her chat, opened by hunting each monster, questing in each area and more. Its perks can't be bought yet.",
+    "The Nerve perks are in: while owned, a monster's roars, wind pressure and tremors don't stop you, its subspecies and rare species too. The rest are a preview: the Guild Hall Felyne shows the tree of perks Guild Points will buy for good, in place of her chat, opened by hunting each monster, questing in each area and more.",
   ],
   lines: [],
   summary: "Guild perks: the tree of perks Guild Points will buy",

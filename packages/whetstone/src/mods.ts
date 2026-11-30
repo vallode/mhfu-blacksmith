@@ -590,10 +590,10 @@ export function applyMods(
         combine = found;
       }
     }
-    // Guild perks: two calls of the menu's hook, so they go in (and out) with them.
+    // Guild perks: calls of the menu's hook, so they go in (and out) with them.
     let perks: Perks | null = null;
     if (menus && perksOn && typeof sites !== "string") {
-      const found = preparePerks(game.eboot!, game.lobbyTask, sites);
+      const found = preparePerks(game.eboot!, game.lobbyTask, game.gameTask, sites);
       if (typeof found === "string") reports.push(notApplied("Guild perks", found));
       else {
         optional.push(...perksObjects());

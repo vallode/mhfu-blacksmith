@@ -1223,8 +1223,12 @@ a stat:
 - The Comrade's Bell (west): the Felyne comrade, and the Kitchen's skills in
   three steps up to always triggering.
 
-Notables are larger seals, keystones larger still. None is in yet: they
-show "Not in yet" and can't be bought.
+Notables are larger seals, keystones larger still. Only the Nerve perks
+are in yet: while one is owned, that monster's roars, wind pressure and
+tremors don't stop the hunter, exactly as if the hunter had the skills that
+block them (HG Earplugs, the wind skills including dragon wind, Quake Res);
+its subspecies and rare species are covered too. The rest show "Not in yet"
+and can't be bought.
 
 A test build (`perksBoard` in `runWhetstone`'s options, `?perks-board` on the
 web app) opens a design board at the Felyne instead: the seals, keystone,
@@ -1235,7 +1239,7 @@ Its second page shows each kind of gate's mark on an open and a locked
 seal, and its third
 counts how many fills the HUD draws in a frame, △ adding 250 at a time.
 
-It's blob code (`blob/perks.c`) on two calls of the START menu's hook and
+It's blob code (`blob/perks.c`) on its calls of the START menu's hook and
 the pad hook, so it goes in with the START menu entry and caps Guild Cards.
 
 What it found (EU and JP (FUC), the same code at other addresses;
@@ -1256,12 +1260,21 @@ progress, kind, flag)` (EU 0x0883095C): 22 columns a line, `~C` colours
 - The quest's minimap asks `has_map(_, hunter)` (EU 0x08844654), from one
   place (EU 0x08843260), whether to draw: the Map skill (skill value 0x33 at
   0x85) or a Map (item 0x35F) in the pouch.
+- The reaction handlers ask `has_skill(hunter, skill)` (EU 0x088D6A1C) once
+  per effect: HG Earplug (0x5B, EU 0x09A6C1FC), Earplug (0x5A, 0x09A6C250),
+  Windproof Low (0x82, 0x09A6BF30), High (0x83, 0x09A6BEC4) and Dragon (0x84,
+  0x09A6BEE0 and 0x09A6BF64) and Quake Res (0xB5, 0x09A6C3D0). A non-zero
+  answer takes the handler's blocked exit. The attacking monster is at the
+  hunter's `+0x2F4` and its species (emID) at the monster's `+0x1E8`. The
+  wind handler's 0xD5 check is left alone.
 
 The blob takes the talk's call: for the Felyne, from the frame after the
 game's talk sets up, it shows the greeting and the tree in place of her
 chat and keeps the game's input locked (the pad object's `+0x17`) until the
 buttons are up after she's done. It takes `has_map`'s call too, for the area Charts once
-the quest's map can be read; for now it makes the game's call.
+the quest's map can be read; for now it makes the game's call. It takes the
+reaction handlers' calls: for an owned Nerve perk's monster, its subspecies
+or rare species, it answers 1, and otherwise makes the game's `has_skill`.
 
 ## Paint
 

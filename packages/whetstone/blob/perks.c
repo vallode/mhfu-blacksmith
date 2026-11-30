@@ -15,15 +15,20 @@
  * - Owned perks are bits in the save's Whetstone data, so they carry over to
  *   a disc of another seed.
  *
- * The perks: the tree holds every perk planned; none is in yet (all are
- * `soon`). The area Charts will answer the quest's map draw, which asks
+ * The perks: the tree holds every perk planned. The Nerve perks are in:
+ * while owned, their monster's roars, wind pressure and tremors don't stop
+ * the hunter (its subspecies and rare species too), by answering the
+ * reaction handlers' has_skill(hunter, skill) calls with 1 for it. The rest
+ * are `soon`. The area Charts will answer the quest's map draw, which asks
  * has_map(_, hunter), the Map skill or a Map in the pouch, from one place
  * (src/patches/perks.ts); for now the game's own check runs.
  *
  * Hooks: the menu hook's calls (rf_perks_site): the town's chat NPC talk,
  * which runs the tree instead of the Felyne's talk from the frame after it
- * sets up, and the map draw's has_map. The pad hook reads the buttons and
- * keeps them from the game with its input lock while she talks.
+ * sets up, the map draw's has_map, and the reaction handlers' has_skill
+ * calls (the monster is at the hunter's +0x2F4, its species byte at the
+ * monster's +0x1E8). The pad hook reads the buttons and keeps them from the
+ * game with its input lock while she talks.
  *
  * The design board (a test build only, rf_perks_board): her "See the perks"
  * opens a sheet of the seals in their states instead, to see in game, and a
@@ -55,6 +60,11 @@ extern const u8 rf_perks_board[];   /* 2 on the design board's disc, else 1 */
 #define TALK_END 0
 /* The Guild Hall Felyne's talk ID. */
 #define FELYNE 0x14
+/* The attacking monster (the hunter's +0x2F4) and its species (the monster's +0x1E8). */
+#define HUNTER_MONSTER 0x2f4
+#define MONSTER_SPECIES 0x1e8
+/* The reaction handlers' has_skill calls after the map draw's (src/patches/perks.ts). */
+#define NERVE_CALLS 7
 
 /* Input: the raw SceCtrlData, and the pad object's input lock. */
 #define CTRL_BUTTONS 4
@@ -121,6 +131,40 @@ typedef struct {
 } design_t;
 #include "perks-chart.h"
 
+/*
+ * The monsters each hunt counter counts, from data/ (names in
+ * data/strings/en.json): a monster and its subspecies and rare species. The
+ * game puts a monster's emID in its species byte (monster + 0x1E8).
+ */
+#define HUNT_SPECIES 3
+static const u8 hunt_species[COUNTERS][HUNT_SPECIES] = {
+    [CT_HUNT_BULLDROME] = {68},
+    [CT_HUNT_CEPHADROME] = {8},
+    [CT_HUNT_DAIMYO_HERMITAUR] = {48, 86},
+    [CT_HUNT_CONGALALA] = {52, 85},
+    [CT_HUNT_YIAN_KUT_KU] = {6, 38},
+    [CT_HUNT_GYPCEROS] = {20, 39},
+    [CT_HUNT_KHEZU] = {15, 45},
+    [CT_HUNT_PLESIOTH] = {21, 46},
+    [CT_HUNT_BLANGONGA] = {51, 84},
+    [CT_HUNT_RATHIAN] = {1, 37, 42},
+    [CT_HUNT_RATHALOS] = {11, 41, 49},
+    [CT_HUNT_BASARIOS] = {22},
+    [CT_HUNT_TIGREX] = {75},
+    [CT_HUNT_DIABLOS] = {14, 43},
+    [CT_HUNT_GRAVIOS] = {17, 47},
+    [CT_HUNT_KIRIN] = {33},
+    [CT_HUNT_TEOSTRA] = {65},
+    [CT_HUNT_CHAMELEOS] = {59},
+    [CT_HUNT_HYPNOCATRICE] = {82},
+    [CT_HUNT_RAJANG] = {53, 89},
+    [CT_HUNT_NARGACUGA] = {81},
+    [CT_HUNT_KUSHALA_DAORA] = {54, 60},
+    [CT_HUNT_AKANTOR] = {76},
+    [CT_HUNT_LAVASIOTH] = {83},
+    [CT_HUNT_UKANLOS] = {88},
+};
+
 static u8 *save;
 static struct rf_save_data *data;
 static u32 now;  /* frames, counted by the pad hook */
@@ -143,9 +187,37 @@ static void set_owned(u32 p, int on) {
   if (on) data->perks[p >> 5] |= 1u << (p & 31);
   else data->perks[p >> 5] &= ~(1u << (p & 31));
 }
+static int ends_with(const char *s, const char *tail) {
+  u32 n = 0, m = 0;
+  while (s[n]) n++;
+  while (tail[m]) m++;
+  if (m > n) return 0;
+  for (u32 k = 0; k < m; k++) {
+    if (s[n - m + k] != tail[k]) return 0;
+  }
+  return 1;
+}
+/* A Nerve perk: its monster's hunt counter, its name; built now. */
+static int nerve(u32 p) {
+  const gate_t *g = &perks[p].gate[0];
+  return p != ROOT && g->kind == G_MILESTONE && g->what >= CT_HUNT_BULLDROME &&
+         g->what <= CT_HUNT_UKANLOS && ends_with(perks[p].name, " Nerve");
+}
+static int built(u32 p) { return nerve(p); }
+/* Whether an owned Nerve perk covers `species`. */
+static int nerve_covers(u32 species) {
+  for (u32 p = 1; p < PERKS; p++) {
+    if (!nerve(p) || !owned(p)) continue;
+    const u8 *row = hunt_species[perks[p].gate[0].what];
+    for (u32 k = 0; k < HUNT_SPECIES; k++) {
+      if (row[k] == species) return 1;
+    }
+  }
+  return 0;
+}
 /* The design board's disc (a test build: src/patches/perks.ts): 2, else 1. */
 static int board_disc(void) { return (u32)rf_perks_board == 2; }
-static int for_sale(u32 p) { return !perks[p].soon || board_disc(); }
+static int for_sale(u32 p) { return built(p) || board_disc(); }
 static u32 owned_count(void) {
   u32 n = 0;
   for (u32 p = 1; p < PERKS; p++) n += owned(p);
@@ -1102,14 +1174,26 @@ static s32 step(void) {
   return TALK_ON;
 }
 
-/* The menu hook's calls: the Felyne's talk, and the map draw's has_map. */
+/* The menu hook's calls: the Felyne's talk, the map draw's has_map, and the reaction handlers'
+ * has_skill calls. */
 static void call(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
   if (m->handled || !save) return;
-  if (m->site == (u32)rf_perks_site + 1) {
+  const u32 site = (u32)rf_perks_site;
+  if (m->site == site + 1) {
     return; /* the area Charts will answer here, once the quest's map is known: the game's check */
   }
-  if (m->site != (u32)rf_perks_site || m->game != rf_chat_talk) return;
+  if (m->site >= site + 2 && m->site < site + 2 + NERVE_CALLS) {
+    /* An owned Nerve perk answers for its monster: 1 is the skill that blocks the effect. */
+    u8 *hunter = (u8 *)m->args[0];
+    u8 *monster = hunter ? *(u8 **)(hunter + HUNTER_MONSTER) : 0;
+    if (monster && nerve_covers(monster[MONSTER_SPECIES])) {
+      m->result = 1;
+      m->handled = 1;
+    }
+    return;
+  }
+  if (m->site != site || m->game != rf_chat_talk) return;
   u8 *t = (u8 *)m->args[0];
   if (open && t[TALK_NPC] == FELYNE && t[TALK_STEP] == 1) {
     m->result = step();

@@ -39,6 +39,12 @@ const EXTERNS = {
 const TALK_CALL = 0x09a7af38;
 const MAP_CALL = 0x08843260;
 const HAS_MAP = 0x08844654;
+/** The reaction handlers' `has_skill` (EU) and the calls `src/patches/perks.ts` finds there. */
+const HAS_SKILL = 0x088d6a1c;
+const NERVE_CALLS = [
+  0x09a6c1fc, 0x09a6c250, 0x09a6bf30, 0x09a6bec4, 0x09a6bee0, 0x09a6bf64, 0x09a6c3d0,
+];
+const MONSTER = 0x09b40000;
 const GUILD_POINTS = SAVE + 0x696ec;
 /** `struct rf_save_data`'s perks (`blob/rf.h`): a bit per perk owned. */
 const PERKS = SAVE + 0x666e0 + 0xc4;
@@ -90,6 +96,7 @@ function hall({ points = 5000, board = false } = {}) {
     [
       { call: TALK_CALL, target: EXTERNS.rf_chat_talk },
       { call: MAP_CALL, target: HAS_MAP },
+      ...NERVE_CALLS.map((call) => ({ call, target: HAS_SKILL })),
     ],
   );
   cpu.load(HOOKS, hooks.code);
@@ -114,6 +121,13 @@ function hall({ points = 5000, board = false } = {}) {
     mapChecks++;
     assert.equal(arg(5), HUNTER);
     return carriesMap;
+  });
+  let carriesSkill = 0;
+  let skillChecks = 0;
+  cpu.native.set(HAS_SKILL, () => {
+    skillChecks++;
+    assert.equal(arg(4), HUNTER);
+    return carriesSkill;
   });
   const messages: string[] = [];
   cpu.native.set(EXTERNS.rf_show_message, () => {
@@ -164,6 +178,7 @@ function hall({ points = 5000, board = false } = {}) {
   cpu.setU8(HUD + 0x534, 11);
   cpu.setU8(PRINTER + 0x12c, 12);
   cpu.setU32(GUILD_POINTS, points);
+  cpu.setU32(HUNTER + 0x2f4, 0);
   cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
   const own = (...names: string[]) => {
     for (const n of names) {
@@ -224,6 +239,20 @@ function hall({ points = 5000, board = false } = {}) {
       return cpu.call(hooks.calls[1]!, [0, HUNTER]) >>> 0;
     },
     mapChecks: () => mapChecks,
+    /** A reaction handler's check: what it answered for a monster of `species`, or no attacker. */
+    nerve: (species: number | null, site = 0) => {
+      if (species == null) cpu.setU32(HUNTER + 0x2f4, 0);
+      else {
+        cpu.setU8(MONSTER + 0x1e8, species);
+        cpu.setU32(HUNTER + 0x2f4, MONSTER);
+      }
+      return cpu.call(hooks.calls[2 + site]!, [HUNTER, 0]) >>> 0;
+    },
+    /** What the game's has_skill answers, and how many times it ran. */
+    skill: (answer: number) => {
+      carriesSkill = answer;
+    },
+    skillChecks: () => skillChecks,
     points: () => cpu.u32(GUILD_POINTS),
     perks: () => NAMES.filter((n, k) => k > 0 && owns(n)),
     own,
@@ -384,6 +413,33 @@ test("no perk is in yet: the map draw is the game's own check", () => {
   assert.equal(h.map(0), 0);
   assert.equal(h.map(1), 1);
   assert.equal(h.mapChecks(), 2);
+});
+
+test("an owned Nerve answers for its monster and its variants; others run the game's check", () => {
+  const h = hall();
+  h.own("Rathalos Nerve");
+  h.skill(0);
+  // Every reaction handler: roars (HG Earplug, Earplug), wind and tremor.
+  for (let site = 0; site < NERVE_CALLS.length; site++) {
+    assert.equal(h.nerve(11, site), 1, `Rathalos at site ${site}`);
+    assert.equal(h.nerve(49, site), 1, `Azure Rathalos at site ${site}`);
+    assert.equal(h.nerve(41, site), 1, `Silver Rathalos at site ${site}`);
+  }
+  assert.equal(h.skillChecks(), 0, "the game's own check didn't run");
+
+  // Another monster's attack, and no attacker: the game's check.
+  assert.equal(h.nerve(1), 0, "Rathian");
+  assert.equal(h.skillChecks(), 1);
+  h.skill(1);
+  assert.equal(h.nerve(1), 1, "the game's answer");
+  assert.equal(h.nerve(null), 1, "no attacker: the game's answer");
+  assert.equal(h.skillChecks(), 3);
+
+  // A Nerve perk in the tree, not owned: the game's check.
+  const g = hall();
+  g.skill(0);
+  assert.equal(g.nerve(11), 0, "Rathalos Nerve isn't owned");
+  assert.equal(g.skillChecks(), 1);
 });
 
 test("Master Surveyor wants every survey; bought, a refund gives its price back", () => {
