@@ -1,5 +1,6 @@
 "use client";
 
+import { GearAvailability } from "@/components/AvailableFrom";
 import { useState } from "react";
 import Icon from "@/components/Icon";
 import {
@@ -171,6 +172,11 @@ export default function ArmorDetailClient({ slot, rank, slug }: Props) {
                       </RequirementsPage>
                     ),
                   },
+                piece.availability && {
+                  id: "unlock",
+                  label: t.equipment.availability.tab,
+                  content: <GearAvailability availability={piece.availability} name={name} />,
+                },
                 piece.alternative_create_mats &&
                   piece.alternative_create_mats.length > 0 && {
                     id: "alt-recipe",

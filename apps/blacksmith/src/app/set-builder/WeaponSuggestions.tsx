@@ -189,7 +189,9 @@ function MisfitNote({ misfit }: { misfit: WeaponMisfit }) {
     <span className="text-fine text-negative">
       {misfit.kind === "slots"
         ? text.fewerSlots(misfit.slots)
-        : text.needs(t.equipment.tierLabel(misfit.needs))}
+        : misfit.kind === "noRoute"
+          ? text.noRoute
+          : text.needs(t.equipment.tierLabel(misfit.needs))}
     </span>
   );
 }

@@ -31,6 +31,8 @@ export interface Preferences {
   defaultTreeFilter: TreeFilterId;
   /** The highest guild quest the hunter can take (one of `STAGES`), or null to show all gear. */
   questProgress: Tier | null;
+  /** Leave gear past `questProgress` out of the trees (off: fade it in place). */
+  hideOutOfReach: boolean;
 }
 
 export const DEFAULT_PREFERENCES: Preferences = {
@@ -45,6 +47,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   showHuntRecords: true,
   defaultTreeFilter: "all",
   questProgress: null,
+  hideOutOfReach: false,
 };
 
 export const PREFERENCES_KEY = "mhfu_prefs";

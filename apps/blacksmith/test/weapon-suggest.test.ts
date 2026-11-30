@@ -4,7 +4,12 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { decodeWeapon, type Dictionaries, type WeaponBundle } from "../src/lib/schema";
 import type { Weapon } from "../src/lib/types";
-import { findWeapons, suggestWeapons, weaponTypesFor } from "../src/lib/weapon-suggest";
+import {
+  findWeapons,
+  suggestWeapons,
+  weaponMisfit,
+  weaponTypesFor,
+} from "../src/lib/weapon-suggest";
 import { loadShippedSetData } from "./helpers/set-data";
 
 const weapon = (name: string, attack: number, extra: Partial<Weapon> = {}): Weapon => ({
@@ -13,6 +18,7 @@ const weapon = (name: string, attack: number, extra: Partial<Weapon> = {}): Weap
   type: "great-sword",
   attack,
   slots: 0,
+  min_rank: { rank: "low-rank", stars: 1 },
   ...extra,
 });
 
@@ -85,6 +91,15 @@ describe("suggestWeapons", () => {
       ),
       ["Two Slots", "Three Slots"],
     );
+  });
+
+  it("leaves out weapons with no known route once a quest progress is set", () => {
+    const ws = [weapon("Black Belt", 2000, { min_rank: undefined }), weapon("Plain", 500)];
+    const query = { slots: 0, rank: "g-rank" } as const;
+    assert.deepEqual(names(suggestWeapons(ws, query)), ["Black Belt", "Plain"]);
+    const progress = { rank: "low-rank", stars: 1 } as const;
+    assert.deepEqual(names(suggestWeapons(ws, { ...query, progress })), ["Plain"]);
+    assert.deepEqual(weaponMisfit(ws[0], { ...query, progress }), { kind: "noRoute" });
   });
 
   it("counts sharpness: white 1248 beats green 1296", () => {

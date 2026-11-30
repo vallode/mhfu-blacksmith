@@ -268,6 +268,7 @@ export const setBuilder: Messages["setBuilder"] = {
     noMatch: "Ninguna arma de este tipo coincide.",
     fewerSlots: (n: number) => (n === 1 ? "Solo 1 ranura" : `Solo ${n} ranuras`),
     needs: (tier: string) => `Requiere ${tier}`,
+    noRoute: "Sin forma conocida de fabricarla",
   },
 
   status: {

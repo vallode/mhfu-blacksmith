@@ -1,3 +1,4 @@
+import { createElement, Fragment, type ReactNode } from "react";
 import { tierLabel, type Tier } from "../../../min-rank";
 import type { DecorationFilterId } from "../../../decoration-filter";
 
@@ -55,6 +56,8 @@ export const equipment = {
     /** Armor rows: the max defence on the right. */
     maxDefence: "Max defence",
     maxDefenceTitle: (value: number) => `Max defence ${value}`,
+    /** Screen-reader note on a row faded by the Quest progress preference. */
+    outOfReachNote: " (past your quest progress)",
     /** The material squares on a weapon row. */
     materialsOwned: (have: number, total: number) => `${have} of ${total} materials owned`,
     /** The weapon tree's sort bar (TreeSortBar) and its menu. */
@@ -63,6 +66,11 @@ export const equipment = {
     sortView: "View",
     sortElement: "Element",
     sortHunter: "Hunter",
+    /** The star rank filter: weapons that can be made by one star rank (lib/tree-filter `STAR_FILTERS`). */
+    sortStars: "Star rank",
+    starFilters: {
+      all: "All star ranks",
+    },
     /** The bar's read-out: the view, then any filters. */
     sortSummary: (parts: string[]) => parts.join(" · "),
     rarityGroup: (rarity: number) => `Rarity ${rarity}`,
@@ -112,6 +120,44 @@ export const equipment = {
   /** A star level read out (`StarMarks`): "3 stars", "G 1 star". */
   stars: (count: number, g: boolean) =>
     `${g ? "G " : ""}${count} ${count === 1 ? "star" : "stars"}`,
+  /**
+   * "Available from" on gear and item pages: when gear can first be made, or
+   * an item first had, on the Village's quests and on the Guild's
+   * (lib/availability).
+   */
+  availability: {
+    /** The tab on gear pages: when it can first be made. */
+    tab: "Unlock",
+    /** The tab on item pages: where it's first had. */
+    itemTab: "Earliest",
+    tableLabel: (name: string) => `When ${name} is first available`,
+    /** A board's star level, as the quest lists show it: "5★", "G2★". */
+    stars: (stars: number, g: boolean) => `${g ? "G" : ""}${stars}★`,
+    tracks: {
+      village: "Village",
+      guild: "Guild",
+      /** Gear that takes a Village material and a Guild one. */
+      both: "Village + Guild",
+      /** With the downloaded Event Quests: gear made from their rewards. */
+      dlc: "DLC",
+    },
+    /** What decides it, for gear: its last material, or the weapon it's upgraded from. */
+    upgrade: (weapon: ReactNode): ReactNode => createElement(Fragment, null, "from ", weapon),
+    /** Materials no quest, monster, map or shop in the data gives (tickets, coins). */
+    also: (materials: ReactNode): ReactNode =>
+      createElement(Fragment, null, "also needs ", materials),
+    /** Where an item is first had. */
+    reward: (quest: ReactNode | null): ReactNode =>
+      quest ? createElement(Fragment, null, "reward, ", quest) : "reward",
+    monster: (monster: ReactNode, quest: ReactNode | null): ReactNode =>
+      quest ? createElement(Fragment, null, monster, ", ", quest) : monster,
+    gather: (map: ReactNode, quest: ReactNode | null): ReactNode =>
+      quest ? createElement(Fragment, null, map, ", ", quest) : map,
+    combine: (ingredients: ReactNode): ReactNode =>
+      createElement(Fragment, null, "combine ", ingredients),
+    trade: (item: ReactNode): ReactNode =>
+      createElement(Fragment, null, "Veggie Elder, for ", item),
+  },
   /** The right-hand card. */
   detail: {
     notFound: "Not found.",

@@ -7,6 +7,9 @@ import {
   ELEMENT_FILTERS,
   isExternalRow,
   matchesElementFilter,
+  matchesStarFilter,
+  STAR_FILTERS,
+  type StarFilterId,
   nodeElements,
   treeRowHref,
   WEAPON_ELEMENTS,
@@ -52,6 +55,16 @@ export function elementFilterCounts(weapons: TreeWeapon[]): Record<ElementFilter
     for (const f of ELEMENT_FILTERS) if (matchesElementFilter(f, elements)) counts[f]++;
   }
   return counts;
+}
+
+/** How many of the weapons each star rank filter matches: those made by then. */
+export function starFilterCounts(weapons: TreeWeapon[]): Map<StarFilterId, number> {
+  return new Map(
+    STAR_FILTERS.map((f) => [
+      f,
+      weapons.filter(({ node }) => matchesStarFilter(f, node.min_rank)).length,
+    ]),
+  );
 }
 
 export interface TreeGroup {
