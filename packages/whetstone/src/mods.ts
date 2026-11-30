@@ -687,6 +687,8 @@ export function applyMods(
         calls.push(...perks.bareIsle);
         externs.rf_perks_tactician_site = next(perks.tacticianMoves);
         calls.push(...perks.tacticianMoves);
+        externs.rf_perks_vitals_site = next(perks.vitals);
+        calls.push(...perks.vitals);
         const items = FIRST_CALL_SITE + calls.length;
         for (const { name, index } of perks.tacticianItems.sites) externs[name] = items + index;
         calls.push(...perks.tacticianItems.calls);
@@ -730,6 +732,7 @@ export function applyMods(
                 rf_perks_felyne_site: NO_SITE,
                 rf_perks_bare_isle_site: NO_SITE,
                 rf_perks_tactician_site: NO_SITE,
+                rf_perks_vitals_site: NO_SITE,
                 rf_perks_tactician_items_site: NO_SITE,
                 rf_perks_tactician_items_tactician_site: NO_SITE,
                 rf_perks_tactician_items_bombs_site: NO_SITE,

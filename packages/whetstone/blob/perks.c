@@ -210,6 +210,7 @@ static int nerve(u32 p) {
 }
 static int charts_built(u32 p);
 static int monster_hud_built(u32 p); /* blob/perks-monster-hud.c */
+static int vitals_built(u32 p); /* blob/perks-vitals.c */
 static int carves_rewards_built(u32 p);
 static int gathering_built(u32 p);
 int tools_pouch_built(u32 p);
@@ -220,7 +221,7 @@ static int bare_isle_built(u32 p);
 static int felyne_built(u32 p);
 static int gates_built(u32 p);
 static int built(u32 p) {
-  return nerve(p) || charts_built(p) || monster_hud_built(p) || carves_rewards_built(p) ||
+  return nerve(p) || charts_built(p) || monster_hud_built(p) || vitals_built(p) || carves_rewards_built(p) ||
          gathering_built(p) || tools_pouch_built(p) || climate_built(p) || tactician_items_built(p) || tactician_moves_built(p) || bare_isle_built(p) || felyne_built(p) || gates_built(p);
 }
 /* Whether an owned Nerve perk covers `species`. */
@@ -245,6 +246,7 @@ static int nerve_covers(u32 species) {
 #include "perks-bare-isle.c"
 #include "perks-felyne.c"
 #include "perks-gates.c"
+#include "perks-vitals.c"
 /* The design board's disc (a test build: src/patches/perks.ts): 2, else 1. */
 static int board_disc(void) { return (u32)rf_perks_board == 2; }
 static int for_sale(u32 p) { return built(p) || board_disc(); }
@@ -1281,6 +1283,7 @@ void rf_perks_init(u32 reason, u8 *s) {
   tools_pouch_init(reason, s);
   open = 0;
   monster_hud_init();
+  vitals_init();
   rf_on(RF_HOOK_MENU, call);
   rf_on(RF_HOOK_PAD, pad);
   gathering_init();

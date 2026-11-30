@@ -54,6 +54,7 @@ import { prepareMonsterHud } from "./perks-monster-hud.js";
 import { prepareToolsPouch } from "./perks-tools-pouch.js";
 import { prepareTacticianItems } from "./perks-tactician-items.js";
 import { prepareTacticianMoves } from "./perks-tactician-moves.js";
+import { prepareVitals, VITALS_OFF } from "./perks-vitals.js";
 import { BARE_ISLE_OFF, prepareBareIsle } from "./perks-bare-isle.js";
 import { prepareFelyne } from "./perks-felyne.js";
 import { prepareGates } from "./perks-gates.js";
@@ -205,6 +206,8 @@ export interface Perks {
   calls: HookCall[];
   /** The monster HUD track's calls, which come after `calls` (`rf_perks_monster_hud_site`). */
   monsterHudCalls: HookCall[];
+  /** The Vitals gauges' calls: none, as they draw on the HUD hook (`rf_perks_vitals_site`). */
+  vitals: HookCall[];
   /** The gathering track's call, pushed after `calls` (so its site is known in `mods.ts`). */
   gathering?: { calls: HookCall[] };
   /** The Field Pouch's calls, after `calls` (the monster update's paint countdown, then the break). */
@@ -348,6 +351,22 @@ export function preparePerks(
     Object.assign(externs, monsterHud.externs);
   }
 
+  // The Vitals gauges: drawn on the HUD hook, so no calls.
+  const vitals = prepareVitals(
+    vanillaEboot,
+    segment,
+    sites.gauges,
+    gameTask.ovl.reader.buf,
+    gameTask.ovl,
+  );
+  const vitalsCalls = typeof vitals === "string" ? [] : vitals.calls;
+  if (typeof vitals === "string") {
+    notes.push(`The Vitals gauges aren't in: ${vitals}.`);
+    Object.assign(externs, VITALS_OFF);
+  } else {
+    Object.assign(externs, vitals.externs);
+  }
+
   // The Trophy perks: one more carve, added before the game registers the spot.
   const carves = prepareCarvesRewards(vanillaEboot, segment, gameTask, gameSub);
   let carvesRewards: number | undefined;
@@ -448,6 +467,7 @@ export function preparePerks(
     externs,
     calls,
     monsterHudCalls,
+    vitals: vitalsCalls,
     ...(gatheringCalls.length > 0 && { gathering: { calls: gatheringCalls } }),
     toolsPouch,
     carvesRewards,
