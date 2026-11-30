@@ -43,6 +43,7 @@ import type { LoadedOverlay } from "../game/load.js";
 import type { Report } from "../report.js";
 import type { HookCall, HookSites } from "./game-hooks.js";
 import { findTextExterns } from "./hud-text.js";
+import { prepareClimate } from "./perks-climate.js";
 import { findUnique, hiLo, jumpTarget, maskImmediates } from "./mips.js";
 import { findSoundExterns } from "./send-all.js";
 
@@ -263,6 +264,12 @@ export function preparePerks(
     nerveCalls.push({ call, target: hasSkill, overlay: gameTask });
   }
 
+  const climate = prepareClimate(vanillaEboot);
+  climateNote =
+    typeof climate === "string"
+      ? `The climate perks (Desert, Volcano and Snowy Mountains Native) aren't in: ${climate}.`
+      : null;
+
   const text = findTextExterns(vanillaEboot, sites);
   if (typeof text === "string") return text;
   const sound = findSoundExterns(vanillaEboot, segment);
@@ -282,6 +289,7 @@ export function preparePerks(
     externs: {
       ...text,
       ...sound,
+      ...(typeof climate === "string" ? { rf_stage: 0, rf_perks_climate: 0 } : climate.externs),
       rf_chat_talk: talk,
       rf_show_message: showMessage,
       rf_town_hud: hud,
@@ -296,10 +304,14 @@ export function preparePerks(
 
 export const perksObjects = () => decodeObjects(PERKS_OBJECTS);
 
+/** Why the climate perks are left out, if they are. */
+let climateNote: string | null = null;
+
 export const perksReport = (): Report => ({
   title: "Guild perks",
   notes: [
-    "The Nerve perks are in: while owned, a monster's roars, wind pressure and tremors don't stop you, its subspecies and rare species too. The rest are a preview: the Guild Hall Felyne shows the tree of perks Guild Points will buy for good, in place of her chat, opened by hunting each monster, questing in each area and more.",
+    "The Nerve perks are in: while owned, a monster's roars, wind pressure and tremors don't stop you, its subspecies and rare species too. The climate Natives are in: in Desert, Volcano or Snowy Mountains, an owned Native leaves no heat or cold, so no drink is needed. The rest are a preview: the Guild Hall Felyne shows the tree of perks Guild Points will buy for good, in place of her chat, opened by hunting each monster, questing in each area and more.",
+    ...(climateNote ? [climateNote] : []),
   ],
   lines: [],
   summary: "Guild perks: the tree of perks Guild Points will buy",

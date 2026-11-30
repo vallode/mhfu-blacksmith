@@ -18,10 +18,13 @@
  * The perks: the tree holds every perk planned. The Nerve perks are in:
  * while owned, their monster's roars, wind pressure and tremors don't stop
  * the hunter (its subspecies and rare species too), by answering the
- * reaction handlers' has_skill(hunter, skill) calls with 1 for it. The rest
- * are `soon`. The area Charts will answer the quest's map draw, which asks
- * has_map(_, hunter), the Map skill or a Map in the pouch, from one place
- * (src/patches/perks.ts); for now the game's own check runs.
+ * reaction handlers' has_skill(hunter, skill) calls with 1 for it. The
+ * Native climate perks (Desert, Volcano, Snowy Mountains) are in: each HUD
+ * frame puts the area's climate class and strengths back to 0, so it has no
+ * heat or cold (blob/perks-climate.c). The rest are `soon`. The area Charts
+ * will answer the quest's map draw, which asks has_map(_, hunter), the Map
+ * skill or a Map in the pouch, from one place (src/patches/perks.ts); for
+ * now the game's own check runs.
  *
  * Hooks: the menu hook's calls (rf_perks_site): the town's chat NPC talk,
  * which runs the tree instead of the Felyne's talk from the frame after it
@@ -203,7 +206,10 @@ static int nerve(u32 p) {
   return p != ROOT && g->kind == G_MILESTONE && g->what >= CT_HUNT_BULLDROME &&
          g->what <= CT_HUNT_UKANLOS && ends_with(perks[p].name, " Nerve");
 }
-static int built(u32 p) { return nerve(p); }
+#include "perks-climate.c"
+
+static int built(u32 p) { return nerve(p) || climate_built(p); }
+
 /* Whether an owned Nerve perk covers `species`. */
 static int nerve_covers(u32 species) {
   for (u32 p = 1; p < PERKS; p++) {
@@ -1235,4 +1241,5 @@ void rf_perks_init(u32 reason, u8 *s) {
   open = 0;
   rf_on(RF_HOOK_MENU, call);
   rf_on(RF_HOOK_PAD, pad);
+  climate_init();
 }
