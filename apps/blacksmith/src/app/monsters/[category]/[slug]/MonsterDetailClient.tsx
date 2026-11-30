@@ -36,6 +36,7 @@ import {
   ATTACK_KINDS,
   attackColor,
   attackKind,
+  useMonsterAttackMotions,
   useMonsterAttacks,
   useMonsterHitboxes,
   useMonsterModel,
@@ -171,6 +172,7 @@ export default function MonsterDetailClient({ category, slug }: Props) {
   const hitboxes = useMonsterHitboxes(modelUrl);
   const [showHitzones, setShowHitzones] = useState(false);
   const attacks = useMonsterAttacks(modelUrl);
+  const attackMotions = useMonsterAttackMotions(modelUrl);
   const unusedMotions = useMonsterUnusedMotions(modelUrl);
   /** Whether the attack hitboxes show while an attack can hit (the motion lists split either way). */
   const [showAttacks, setShowAttacks] = useState(true);
@@ -367,7 +369,7 @@ export default function MonsterDetailClient({ category, slug }: Props) {
         {
           id: "attacks",
           label: t.monsters.detail.tabs.attacks,
-          content: <MonsterAttacks attacks={attacks} />,
+          content: <MonsterAttacks attacks={attacks} motions={attackMotions} />,
         },
       ]
     : [];

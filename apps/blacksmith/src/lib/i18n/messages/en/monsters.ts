@@ -62,9 +62,9 @@ export const monsters = {
   },
   /** The Attacks tab: each motion's hits, from the game's attack code. */
   attacks: {
-    note: "Each motion's hits, numbered as in the 3D model's motion list. Damage is before the quest's attack multiplier.",
+    note: "Each attack's hits, numbered as in the 3D model's Attacks list. Damage is before the quest's attack multiplier.",
     columns: {
-      motion: "Motion",
+      attack: "Attack",
       hits: "Hits",
       damage: "Damage",
       stun: "Stun",
@@ -76,6 +76,8 @@ export const monsters = {
       hits: "Hits in the motion with these numbers",
       stun: "Stun (dizziness) buildup on the hunter",
       guard: "Guard knockback",
+      /** An attack whose motion the 3D model doesn't have, so its list can't show it. */
+      notInModel: "Not in the 3D model's Attacks list",
     },
     /** How many of the motion's hits have these numbers: "×3". */
     hits: (n: string) => `×${n}`,

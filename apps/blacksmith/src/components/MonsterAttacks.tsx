@@ -28,13 +28,21 @@ function Effect({ name, label, className }: { name: string; label: string; class
 }
 
 /**
- * A monster's attacks, one row per motion and set of numbers (lib/monster-attacks).
- * Guard and effects columns show only when the attack file has them.
+ * A monster's attacks, one row per motion and set of numbers (lib/monster-attacks),
+ * numbered as the 3D viewer's Attacks list numbers them (`motions`, the
+ * model's motion slots). Guard and effects columns show only when the
+ * attack file has them.
  */
-export default function MonsterAttacks({ attacks }: { attacks: readonly MonsterAttack[] }) {
+export default function MonsterAttacks({
+  attacks,
+  motions,
+}: {
+  attacks: readonly MonsterAttack[];
+  motions?: readonly number[] | null;
+}) {
   const { t, formatNumber } = useLocale();
   const a = t.monsters.attacks;
-  const rows = attackRows(attacks);
+  const rows = attackRows(attacks, motions);
   const hasGuard = rows.some((r) => r.guard !== undefined);
   const hasEffects = rows.some((r) => r.element || r.statuses);
   const effectLabel = (name: string) =>
@@ -47,7 +55,7 @@ export default function MonsterAttacks({ attacks }: { attacks: readonly MonsterA
         <table className={attackTable}>
           <thead>
             <tr>
-              <th>{a.columns.motion}</th>
+              <th>{a.columns.attack}</th>
               <th title={a.titles.hits}>{a.columns.hits}</th>
               <th>{a.columns.damage}</th>
               <th title={a.titles.stun}>{a.columns.stun}</th>
@@ -58,7 +66,17 @@ export default function MonsterAttacks({ attacks }: { attacks: readonly MonsterA
           <tbody>
             {rows.map((r, i) => (
               <tr key={i}>
-                <td>{rows[i - 1]?.slot === r.slot ? "" : r.slot}</td>
+                <td>
+                  {rows[i - 1]?.slot === r.slot ? (
+                    ""
+                  ) : r.attack === undefined ? (
+                    <span className="text-unavailable" title={a.titles.notInModel}>
+                      —
+                    </span>
+                  ) : (
+                    formatNumber(r.attack)
+                  )}
+                </td>
                 <td className={cn(r.hits === 1 && "text-unavailable")}>
                   {a.hits(formatNumber(r.hits))}
                 </td>
