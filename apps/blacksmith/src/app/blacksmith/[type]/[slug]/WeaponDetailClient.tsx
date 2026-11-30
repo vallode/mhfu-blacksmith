@@ -1,5 +1,6 @@
 "use client";
 
+import { GearAvailability } from "@/components/AvailableFrom";
 import { useState } from "react";
 import SharpnessBar from "@/components/SharpnessBar";
 import Icon from "@/components/Icon";
@@ -282,6 +283,11 @@ export default function WeaponDetailClient({ type, slug }: Props) {
                       )}
                     </RequirementsPage>
                   ),
+                },
+                weapon.availability && {
+                  id: "unlock",
+                  label: t.equipment.availability.tab,
+                  content: <GearAvailability availability={weapon.availability} name={name} />,
                 },
                 effective && {
                   id: "damage",

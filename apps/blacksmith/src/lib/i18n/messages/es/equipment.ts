@@ -1,3 +1,4 @@
+import { createElement, Fragment, type ReactNode } from "react";
 import type { Messages } from "../en";
 import { tierStars } from "../../../min-rank";
 import { common } from "./common";
@@ -38,6 +39,7 @@ export const equipment: Messages["equipment"] = {
     aliasTitle: "Mejoras listadas arriba",
     maxDefence: "Defensa máx.",
     maxDefenceTitle: (value: number) => `Defensa máx. ${value}`,
+    outOfReachNote: " (más allá de tu progreso de misiones)",
     materialsOwned: (have: number, total: number) => `${have} de ${total} materiales conseguidos`,
     sortMenu: "Ordenar y filtrar",
     sortBarLabel: (summary: string, count: string) => `Ordenar y filtrar: ${summary}, ${count}`,
@@ -83,6 +85,30 @@ export const equipment: Messages["equipment"] = {
   tierLabel: (tier) => `${common.ranks[tier.rank]} ★${tierStars(tier)}`,
   stars: (count: number, g: boolean) =>
     `${g ? "G " : ""}${count} ${count === 1 ? "estrella" : "estrellas"}`,
+  availability: {
+    tab: "Desbloqueo",
+    itemTab: "Más pronto",
+    tableLabel: (name: string) => `Cuándo está disponible ${name}`,
+    stars: (stars: number, g: boolean) => `${g ? "G" : ""}${stars}★`,
+    tracks: {
+      village: "Aldea",
+      guild: "Gremio",
+      both: "Aldea + Gremio",
+    },
+    upgrade: (weapon: ReactNode): ReactNode => createElement(Fragment, null, "desde ", weapon),
+    also: (materials: ReactNode): ReactNode =>
+      createElement(Fragment, null, "también necesita ", materials),
+    reward: (quest: ReactNode | null): ReactNode =>
+      quest ? createElement(Fragment, null, "recompensa, ", quest) : "recompensa",
+    monster: (monster: ReactNode, quest: ReactNode | null): ReactNode =>
+      quest ? createElement(Fragment, null, monster, ", ", quest) : monster,
+    gather: (map: ReactNode, quest: ReactNode | null): ReactNode =>
+      quest ? createElement(Fragment, null, map, ", ", quest) : map,
+    combine: (ingredients: ReactNode): ReactNode =>
+      createElement(Fragment, null, "combinar ", ingredients),
+    trade: (item: ReactNode): ReactNode =>
+      createElement(Fragment, null, "Anciano Vegetal, por ", item),
+  },
   detail: {
     notFound: "No encontrado.",
     noData: "Sin datos",

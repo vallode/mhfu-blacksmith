@@ -2,6 +2,7 @@
 
 import { useMemo } from "react";
 import { ItemAreaMap } from "@/components/AreaMap";
+import { ItemAvailability } from "@/components/AvailableFrom";
 import {
   DetailBody,
   DetailCard,
@@ -23,6 +24,7 @@ import { usePreferences } from "@/context/PreferencesContext";
 import { useSave } from "@/context/SaveContext";
 import {
   useCombinations,
+  useItemAvailability,
   useItemPlaces,
   useItems,
   useItemSources,
@@ -73,6 +75,11 @@ export default function ItemDetailClient({ slug }: Props) {
   const { trades, error: tradesError } = useItemTrades();
   const { uses, error: usesError } = useItemUses();
   const { quests } = useQuests();
+  const questsById = useMemo(
+    () => (quests ? new Map(quests.map((q) => [q.id, q])) : null),
+    [quests],
+  );
+  const { availability, error: availabilityError } = useItemAvailability();
   const { save } = useSave();
   const t = useT();
   const game = useGameText();
@@ -176,6 +183,21 @@ export default function ItemDetailClient({ slug }: Props) {
       ),
     });
   }
+  const earliest = availability?.get(item.id);
+  if (earliest) {
+    tabs.push({
+      id: "earliest",
+      label: t.equipment.availability.itemTab,
+      content: (
+        <ItemAvailability
+          availability={earliest}
+          name={game.name("item", item.name)}
+          quests={questsById}
+          monsterHref={(name) => found?.monsters.find((m) => m.monster.name === name)?.monster.href}
+        />
+      ),
+    });
+  }
   const used = uses?.get(item.id);
   if (used?.length) {
     tabs.push({
@@ -191,8 +213,15 @@ export default function ItemDetailClient({ slug }: Props) {
     (places || placesError) &&
     (combinations || combinationsError) &&
     (trades || tradesError) &&
-    (uses || usesError);
-  const failed = sourcesError || placesError || combinationsError || tradesError || usesError;
+    (uses || usesError) &&
+    (availability || availabilityError);
+  const failed =
+    sourcesError ||
+    placesError ||
+    combinationsError ||
+    tradesError ||
+    usesError ||
+    availabilityError;
 
   return (
     <DetailCard>

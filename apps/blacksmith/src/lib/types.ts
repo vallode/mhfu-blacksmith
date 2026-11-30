@@ -1,3 +1,4 @@
+import type { Availability, GearVia } from "./availability";
 import type { Tier } from "./min-rank";
 import type { Crowns } from "./crowns";
 
@@ -79,6 +80,8 @@ export interface Weapon {
   color?: string | null;
   /** Derived from quest drops and recipes; absent when no route is known. */
   min_rank?: MinRank;
+  /** Earliest progress on each track and what decides it (lib/availability); absent with no route. */
+  availability?: Availability<GearVia>;
 }
 
 export interface WeaponTreeNode {
@@ -133,6 +136,8 @@ export interface ArmorPiece {
   rank: string;
   /** Derived from quest drops and recipes; absent when no route is known. */
   min_rank?: MinRank;
+  /** Earliest progress on each track and what decides it (lib/availability); absent with no route. */
+  availability?: Availability<GearVia>;
   defence?: string | number;
   /** Defence at the highest upgrade level, after Ukanlos opens the last True Armor Sphere levels. */
   max_defence?: number;
@@ -295,4 +300,6 @@ export interface Decoration {
   alternative_create_mats?: Material[] | null;
   /** Earliest quest progress it can be made at (generated, see min-rank.ts). */
   min_rank?: MinRank;
+  /** Earliest progress on each track and what decides it (lib/availability); absent with no route. */
+  availability?: Availability<GearVia>;
 }

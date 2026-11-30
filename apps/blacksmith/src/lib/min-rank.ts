@@ -19,15 +19,17 @@
  * A recipe needs the *latest* of its materials, and a weapon upgraded from a
  * tree parent also needs the parent. A weapon with several routes (create,
  * upgrade, alternative create) is available at the earliest. Each answer keeps
- * what decided it: the material or parent that comes last.
+ * what decided it: the material or parent that comes last. Materials nothing
+ * gives (tickets, coins, farm-only bugs) gate nothing, but the answer lists
+ * them (`also`), and a route without any wins over one with them: Buster
+ * Sword+ is an upgrade from Low Rank ★1, not a download ticket's recipe.
  *
  * There are two tracks, the Village's quests and the Guild's, and gear can be
  * worked out on either alone (`Scope`) or on both together ("any"), where
  * village and guild quests share one ladder (rank, then stars) and a guild
  * quest that requires a village quest comes no earlier than it. Event,
- * Treasure and Training School quests gate nothing. Materials nothing above
- * gives (tickets, coins, event rewards) don't gate anything either, but are
- * reported as `unsourced` so the output can be audited.
+ * Treasure and Training School quests give nothing here. Materials nothing
+ * above gives are also reported as `unsourced`, so the output can be audited.
  */
 
 import { G_RANK_STAR_OFFSET, isHiddenQuest, questType } from "./quests";
@@ -137,6 +139,35 @@ export type Bottleneck =
 export interface Need {
   tier: Tier;
   via: Bottleneck;
+  /** Materials it also takes that nothing gives, so they don't gate it (Pokke Ticket). */
+  also?: string[];
+}
+
+/** Gear needing both: the later point decides, and it takes what either also takes. */
+function needBoth(a: Need | null, b: Need | null): Need | null {
+  const out = later(a, b);
+  if (!out || !a || !b) return out;
+  const also = [...new Set([...(a.also ?? []), ...(b.also ?? [])])];
+  return also.length ? { ...out, also } : { tier: out.tier, via: out.via };
+}
+
+/** Gear made either way: a route that takes nothing unsourced, then the earlier. */
+export function needEither(a: Need | null, b: Need | null): Need | null {
+  if (!a || !b) return a ?? b;
+  const aClean = !a.also?.length;
+  if (aClean !== !b.also?.length) return aClean ? a : b;
+  return earlier(a, b);
+}
+
+/** Where a recipe's materials can and can't come from. */
+export interface RecipeOptions {
+  /** Collects the materials nothing gives. */
+  unsourced?: Set<string>;
+  /**
+   * On one track, every item's sources on both: a material only the other
+   * track gives makes the recipe no route here, rather than one nothing gives.
+   */
+  elsewhere?: ReadonlyMap<string, Sourced>;
 }
 
 export type ItemKey = (name: string) => string | undefined;
@@ -212,7 +243,7 @@ export function either(a: Progress, b: Progress): Progress {
   return compareTiers(a, b) <= 0 ? a : b;
 }
 
-/** `both` for anything with a tier: the later one, which decides. */
+/** `both` for anything with a tier: the later one, which decides; the first on a tie. */
 function later<T extends { tier: Tier }>(a: T | null, b: T | null): T | null {
   if (!a || !b) return null;
   return compareTiers(b.tier, a.tier) > 0 ? b : a;
@@ -377,35 +408,27 @@ export function earliestSources(
 }
 
 /**
- * Where a recipe's materials come from. On one track, `elsewhere` holds every
- * item's sources on both: a material only the other track gives makes the
- * recipe unreachable there, while one nothing gives at all gates nothing.
- */
-export interface SourceSet {
-  sources: ReadonlyMap<string, Sourced>;
-  elsewhere?: ReadonlyMap<string, Sourced>;
-}
-
-/**
- * What a recipe needs: its last material, null if a material can't be had
- * here. `unsourced` collects materials nothing gives.
+ * What a recipe needs: its last material, null if a material only the other
+ * track gives. Materials nothing gives are listed in `also`.
  */
 export function recipeNeed(
   mats: RecipeLike[] | null | undefined,
-  { sources, elsewhere }: SourceSet,
+  sources: ReadonlyMap<string, Sourced>,
   key: ItemKey,
-  unsourced?: Set<string>,
+  { unsourced, elsewhere }: RecipeOptions = {},
 ): Need | null {
   let acc: Need | null = { tier: START, via: null };
   for (const m of mats ?? []) {
     const k = key(m.name);
     const src = k === undefined ? undefined : sources.get(k);
-    if (!src) {
-      if (k !== undefined && elsewhere?.has(k)) return null;
+    if (src) {
+      acc = needBoth(acc, { tier: src.tier, via: { kind: "material", name: m.name } });
+    } else if (k !== undefined && elsewhere?.has(k)) {
+      return null;
+    } else {
       unsourced?.add(m.name);
-      continue;
+      acc = needBoth(acc, { tier: START, via: null, also: [m.name] });
     }
-    acc = later(acc, { tier: src.tier, via: { kind: "material", name: m.name } });
   }
   return acc;
 }
@@ -422,9 +445,9 @@ export const weaponKey = (type: string, name: string) => `${type}/${name}`;
  */
 export function weaponNeeds(
   weapons: (WeaponLike & { type: string })[],
-  sources: SourceSet,
+  sources: ReadonlyMap<string, Sourced>,
   key: ItemKey,
-  unsourced?: Set<string>,
+  options: RecipeOptions = {},
 ): Map<string, Need | null> {
   const byKey = new Map(weapons.map((w) => [weaponKey(w.type, w.name), w]));
   const byName = new Map<string, string[]>();
@@ -452,21 +475,21 @@ export function weaponNeeds(
     let best: Need | null = null;
     const hasCreate = !!w.create_mats?.length;
     const hasAlt = !!w.alternative_create_mats?.length;
-    if (hasCreate) best = earlier(best, recipeNeed(w.create_mats, sources, key, unsourced));
+    if (hasCreate) best = needEither(best, recipeNeed(w.create_mats, sources, key, options));
     if (hasAlt)
-      best = earlier(best, recipeNeed(w.alternative_create_mats, sources, key, unsourced));
+      best = needEither(best, recipeNeed(w.alternative_create_mats, sources, key, options));
 
     const parents = [w.improve_from ?? []].flat();
     if (parents.length) {
-      const mats = recipeNeed(w.improve_mats, sources, key, unsourced);
+      const mats = recipeNeed(w.improve_mats, sources, key, options);
       for (const name of parents) {
         const parentId = findParent(w.type, name);
         const parent = parentId ? solve(parentId) : null;
-        const from = parent && {
-          tier: parent.tier,
-          via: { kind: "upgrade", type: byKey.get(parentId!)!.type, name } as const,
+        const from: Need | null = parent && {
+          ...parent,
+          via: { kind: "upgrade", type: byKey.get(parentId!)!.type, name },
         };
-        best = earlier(best, later(from, mats));
+        best = needEither(best, needBoth(from, mats));
       }
     }
     // A root with no recorded recipe is available from the start.

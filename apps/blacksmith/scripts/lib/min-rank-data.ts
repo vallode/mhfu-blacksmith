@@ -8,8 +8,8 @@ import fs from "fs";
 import path from "path";
 import { buildItemNameIndex, normalizeItemName, type ItemRecord } from "../../src/lib/items";
 import {
-  compareTiers,
   earliestSources,
+  needEither,
   recipeNeed,
   SCOPES,
   weaponKey,
@@ -42,6 +42,8 @@ export interface MinRanks {
   decoration(deco: Recipes, scope?: Scope): Need | null;
   /** Where an item is first had, by name. */
   item(name: string, scope?: Scope): Sourced | undefined;
+  /** Where every item with a source is first had, by item ID. */
+  items(scope?: Scope): ReadonlyMap<number, Sourced>;
   /** Materials nothing gives on both tracks together; they gate nothing. */
   unsourced: ReadonlySet<string>;
   /** Number of items with a known source on both tracks together. */
@@ -82,23 +84,22 @@ export function loadMinRanks(dataDir: string): MinRanks {
   const solved = new Map(
     SCOPES.map((scope) => {
       const sources = scope === "any" ? everywhere : earliestSources(world, key, scope);
-      const set = { sources, elsewhere: everywhere };
       // Only the combined ladder reports unsourced materials: one track alone
       // lacks the other's on purpose.
-      const missing = scope === "any" ? unsourced : undefined;
-      const weapons = weaponNeeds(weaponList, set, key, missing);
+      const options = scope === "any" ? { unsourced } : { elsewhere: everywhere };
+      const weapons = weaponNeeds(weaponList, sources, key, options);
       // Armor and decorations: the earlier of their create recipes.
       const created = (item: Recipes): Need | null => {
-        const main = recipeNeed(item.create_mats, set, key, missing);
+        const main = recipeNeed(item.create_mats, sources, key, options);
         if (!item.alternative_create_mats?.length) return main;
-        const alt = recipeNeed(item.alternative_create_mats, set, key, missing);
-        if (!alt || !main) return alt ?? main;
-        return compareTiers(alt.tier, main.tier) < 0 ? alt : main;
+        const alt = recipeNeed(item.alternative_create_mats, sources, key, options);
+        return needEither(main, alt);
       };
       return [scope, { sources, weapons, created }] as const;
     }),
   );
   const at = (scope: Scope = "any") => solved.get(scope)!;
+  const byId = new Map<Scope, Map<number, Sourced>>();
 
   return {
     weapon: (type, name, scope) => at(scope).weapons.get(weaponKey(type, name)) ?? null,
@@ -107,6 +108,14 @@ export function loadMinRanks(dataDir: string): MinRanks {
     item: (name, scope) => {
       const k = key(name);
       return k === undefined ? undefined : at(scope).sources.get(k);
+    },
+    items: (scope = "any") => {
+      let items = byId.get(scope);
+      if (!items) {
+        items = new Map([...at(scope).sources].map(([k, s]) => [Number(k), s] as const));
+        byId.set(scope, items);
+      }
+      return items;
     },
     unsourced,
     sourceCount: at().sources.size,

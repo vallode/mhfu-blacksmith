@@ -235,43 +235,41 @@ describe("recipeNeed", () => {
   const mats = (...names: string[]) => names.map((name) => ({ name }));
 
   it("needs the last material, and names it", () => {
-    assert.deepEqual(recipeNeed(mats("Village Gem", "Ore"), { sources: everywhere }, key), {
+    assert.deepEqual(recipeNeed(mats("Village Gem", "Ore"), everywhere, key), {
       tier: { rank: "low-rank", stars: 3 },
       via: { kind: "material", name: "Ore" },
     });
   });
 
-  it("is unreachable on a track missing a material the other gives", () => {
-    const set = { sources: village, elsewhere: everywhere };
-    assert.equal(recipeNeed(mats("Village Gem", "Guild Gem"), set, key), null);
-    assert.deepEqual(recipeNeed(mats("Village Gem"), set, key)?.tier, {
+  it("is no route on a track missing a material the other gives", () => {
+    const elsewhere = { elsewhere: everywhere };
+    assert.equal(recipeNeed(mats("Village Gem", "Guild Gem"), village, key, elsewhere), null);
+    assert.deepEqual(recipeNeed(mats("Village Gem"), village, key, elsewhere)?.tier, {
       rank: "low-rank",
       stars: 2,
     });
   });
 
-  it("lets materials nothing gives through, and reports them", () => {
+  it("lists materials nothing gives without gating on them, and reports them", () => {
     const unsourced = new Set<string>();
-    const set = { sources: village, elsewhere: everywhere };
-    assert.deepEqual(recipeNeed(mats("Village Gem", "Ticket"), set, key, unsourced)?.tier, {
-      rank: "low-rank",
-      stars: 2,
+    assert.deepEqual(recipeNeed(mats("Ticket", "Ore"), everywhere, key, { unsourced }), {
+      tier: { rank: "low-rank", stars: 3 },
+      via: { kind: "material", name: "Ore" },
+      also: ["Ticket"],
     });
     assert.deepEqual([...unsourced], ["Ticket"]);
   });
 });
 
 describe("weaponNeeds", () => {
-  const sources = {
-    sources: earliestSources(
-      world([
-        quest("guild", "low-rank", 2, ["a"]),
-        quest("guild", "high-rank", 7, ["b"]),
-        quest("guild", "g-rank", 10, ["c"]),
-      ]),
-      key,
-    ),
-  };
+  const sources = earliestSources(
+    world([
+      quest("guild", "low-rank", 2, ["a"]),
+      quest("guild", "high-rank", 7, ["b"]),
+      quest("guild", "g-rank", 10, ["c"]),
+    ]),
+    key,
+  );
   const mats = (...names: string[]) => names.map((name) => ({ name }));
 
   it("needs the latest material and the parent, and takes the earliest route", () => {
@@ -319,6 +317,44 @@ describe("weaponNeeds", () => {
     assert.deepEqual(p.get(weaponKey("y", "Dual")), {
       tier: { rank: "g-rank", stars: 10 },
       via: { kind: "upgrade", type: "x", name: "Sns" },
+    });
+  });
+
+  it("prefers a route that takes nothing unsourced, even a later one", () => {
+    // Buster Sword+: a download ticket's recipe, or an upgrade.
+    const p = weaponNeeds(
+      [
+        { type: "t", name: "Root", create_mats: mats("a") },
+        {
+          type: "t",
+          name: "Plus",
+          create_mats: mats("Ticket"),
+          improve_from: "Root",
+          improve_mats: mats("a"),
+        },
+      ],
+      sources,
+      key,
+    );
+    assert.deepEqual(p.get(weaponKey("t", "Plus")), {
+      tier: { rank: "low-rank", stars: 2 },
+      via: { kind: "upgrade", type: "t", name: "Root" },
+    });
+  });
+
+  it("carries what a parent also takes up its upgrades", () => {
+    const p = weaponNeeds(
+      [
+        { type: "t", name: "Root", create_mats: mats("Ticket") },
+        { type: "t", name: "Child", improve_from: "Root", improve_mats: mats("b") },
+      ],
+      sources,
+      key,
+    );
+    assert.deepEqual(p.get(weaponKey("t", "Child")), {
+      tier: { rank: "high-rank", stars: 7 },
+      via: { kind: "material", name: "b" },
+      also: ["Ticket"],
     });
   });
 

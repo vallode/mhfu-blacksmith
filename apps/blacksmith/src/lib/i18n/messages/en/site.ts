@@ -57,8 +57,12 @@ export const site = {
     progress: "Progress",
     questProgress: {
       label: "Quest progress",
-      note: "The highest guild quest you can take. Weapons and armor that need materials from later quests are hidden. Village quests count as Low Rank.",
+      note: "The highest guild quest you can take. Weapons and armor that need materials from later quests are faded in the trees. Village quests count as Low Rank.",
       all: "Show all",
+    },
+    hideOutOfReach: {
+      label: "Hide out of reach",
+      note: "Leave the weapons and armor past your quest progress out of the trees, rather than fading them.",
     },
     hunter: "Hunter",
     hunterNote: (link: ReactNode): ReactNode => [

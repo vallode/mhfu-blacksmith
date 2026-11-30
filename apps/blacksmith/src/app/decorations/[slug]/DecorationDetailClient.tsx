@@ -1,5 +1,6 @@
 "use client";
 
+import { GearAvailability } from "@/components/AvailableFrom";
 import { useMemo } from "react";
 import Icon from "@/components/Icon";
 import {
@@ -108,23 +109,30 @@ export default function DecorationDetailClient({ slug }: Props) {
           <RequirementTabs
             key={slug}
             label={tdeco.recipesLabel(name)}
-            tabs={[deco.create_mats, deco.alternative_create_mats].map(
-              (materials, i) =>
-                materials &&
-                materials.length > 0 && {
-                  id: i === 0 ? "create" : "alt-recipe",
-                  label: i === 0 ? td.createCost : td.altRecipe,
-                  content: (
-                    <RequirementsPage>
-                      <MaterialList
-                        label={td.createCost}
-                        cost={deco.create_cost}
-                        materials={materials}
-                      />
-                    </RequirementsPage>
-                  ),
-                },
-            )}
+            tabs={[
+              ...[deco.create_mats, deco.alternative_create_mats].map(
+                (materials, i) =>
+                  materials &&
+                  materials.length > 0 && {
+                    id: i === 0 ? "create" : "alt-recipe",
+                    label: i === 0 ? td.createCost : td.altRecipe,
+                    content: (
+                      <RequirementsPage>
+                        <MaterialList
+                          label={td.createCost}
+                          cost={deco.create_cost}
+                          materials={materials}
+                        />
+                      </RequirementsPage>
+                    ),
+                  },
+              ),
+              deco.availability && {
+                id: "unlock",
+                label: t.equipment.availability.tab,
+                content: <GearAvailability availability={deco.availability} name={name} />,
+              },
+            ]}
           />
         </Requirements>
       </DetailBody>
