@@ -76,6 +76,10 @@ struct rf_save_data {
   u8 hud_edges;
   /* Guild perks (perks.c): a bit per perk owned, by its place in the tree */
   u32 perks[8];
+  /* Guild perks' gates (perks-gates.c): quest clears counted from now on */
+  u16 gate_area[7];  /* by charted area, day and night together */
+  u16 gate_naked;    /* quests cleared with no armor on */
+  u16 gate_keyquest; /* key quests cleared */
 };
 
 /* The save's Guild Points (u32). */

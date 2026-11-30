@@ -63,6 +63,8 @@ const EXTERNS = {
   // The Felyne track isn't hooked here (its own test): no sites, not found.
   rf_perks_felyne_site: 0xffff,
   rf_perks_felyne: 0,
+  rf_gates_cleared: 0x0884fe80,
+  rf_perks_gates: 1,
 };
 /** The chat talk's call in lobby_task, and the map draw's has_map (EU). */
 const TALK_CALL = 0x09a7af38;
@@ -134,6 +136,7 @@ function hall({ points = 5000, board = false, felyne = false } = {}) {
   cpu.load(HOOKS, hooks.code);
   const arg = (k: number) => cpu.reg[k]! >>> 0;
   cpu.native.set(PAD_READ, () => 1);
+  cpu.native.set(EXTERNS.rf_gates_cleared, () => 0);
 
   let npc = PERKS_NPC;
   let gameTalks = 0;

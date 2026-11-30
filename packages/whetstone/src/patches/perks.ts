@@ -54,6 +54,7 @@ import { prepareTacticianItems } from "./perks-tactician-items.js";
 import { prepareTacticianMoves } from "./perks-tactician-moves.js";
 import { BARE_ISLE_OFF, prepareBareIsle } from "./perks-bare-isle.js";
 import { prepareFelyne } from "./perks-felyne.js";
+import { prepareGates } from "./perks-gates.js";
 import { findSoundExterns } from "./send-all.js";
 
 /** The Guild Hall Felyne's talk ID (`blob/perks.c`'s `FELYNE`). */
@@ -427,6 +428,16 @@ export function preparePerks(
     Object.assign(externs, comrade.externs, { rf_perks_felyne: 1 });
   }
 
+  // The gates' progress: the game's cleared-quest test; without it the gates stay at zero
+  // off the design board.
+  const gates = prepareGates(vanillaEboot);
+  if (typeof gates === "string") {
+    notes.push(`The gates' progress isn't counted: ${gates}.`);
+    Object.assign(externs, { rf_perks_gates: 0, rf_gates_cleared: 0 });
+  } else {
+    Object.assign(externs, gates.externs, { rf_perks_gates: 1 });
+  }
+
   return {
     externs,
     calls,
@@ -439,6 +450,7 @@ export function preparePerks(
     tacticianMoves,
     bareIsle,
     felyne,
+    
     notes,
   };
 }
