@@ -50,6 +50,7 @@ import { prepareCharts } from "./perks-charts.js";
 import { prepareGathering } from "./perks-gathering.js";
 import { prepareMonsterHud } from "./perks-monster-hud.js";
 import { prepareToolsPouch } from "./perks-tools-pouch.js";
+import { prepareTacticianItems } from "./perks-tactician-items.js";
 import { findSoundExterns } from "./send-all.js";
 
 /** The Guild Hall Felyne's talk ID (`blob/perks.c`'s `FELYNE`). */
@@ -202,6 +203,8 @@ export interface Perks {
   gathering?: { calls: HookCall[] };
   /** The Field Pouch's calls, after `calls` (the monster update's paint countdown, then the break). */
   toolsPouch: HookCall[];
+  /** The Tactician's and Demolitionist's calls, and each one's site extern by its index. */
+  tacticianItems: { calls: HookCall[]; sites: { name: string; index: number }[] };
   /** Tables the blob needs per disc (the carves-rewards pointer table). */
   data?: Record<string, Buffer>;
   /** Where in `calls` the carves-rewards track's calls start, when they went in. */
@@ -378,6 +381,11 @@ export function preparePerks(
     Object.assign(externs, climate.externs);
   }
 
+  // The Tactician's combines and Demolitionist's barrel bombs: each goes in when found.
+  const items = prepareTacticianItems(vanillaEboot, gameTask, sites);
+  Object.assign(externs, items.externs);
+  notes.push(...items.notes);
+
   return {
     externs,
     calls,
@@ -386,6 +394,7 @@ export function preparePerks(
     toolsPouch,
     carvesRewards,
     data: carvesData,
+    tacticianItems: { calls: items.calls, sites: items.sites },
     notes,
   };
 }

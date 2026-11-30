@@ -81,14 +81,14 @@ typedef struct {
 static track_t tracking[MAX_NODES];
 static u32 tracked;
 
-static int same(const char *a, const char *b) {
+static int gathering_same(const char *a, const char *b) {
   while (*a && *a == *b) a++, b++;
   return *a == *b;
 }
 /* Whether a perk in the chart, by name, is owned. */
 static int gathering_owned(const char *name) {
   for (u32 p = 1; p < PERKS; p++) {
-    if (same(perks[p].name, name)) return owned(p);
+    if (gathering_same(perks[p].name, name)) return owned(p);
   }
   return 0;
 }
@@ -217,9 +217,9 @@ int gathering_call(u8 *arg) {
 static int gathering_built(u32 p) {
   if (!(u32)rf_perks_gathering) return 0;
   const char *name = perks[p].name;
-  return same(name, "Master Surveyor") || same(name, "Keen Eye") || same(name, "Bone Picker") ||
-         same(name, "Honey Hands") || same(name, "Green Thumb") ||
-         same(name, "Forager's Luck");
+  return gathering_same(name, "Master Surveyor") || gathering_same(name, "Keen Eye") || gathering_same(name, "Bone Picker") ||
+         gathering_same(name, "Honey Hands") || gathering_same(name, "Green Thumb") ||
+         gathering_same(name, "Forager's Luck");
 }
 
 static void gathering_init(void) {

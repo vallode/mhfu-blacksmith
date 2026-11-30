@@ -47,6 +47,13 @@ const EXTERNS = {
   rf_perks_tools_pouch: 0,
   rf_perks_tools_pouch_site: 0xffffffff,
   rf_item_table: 0,
+  rf_perks_tactician_items: 0,
+  rf_perks_tactician_items_tactician: 0,
+  rf_perks_tactician_items_bombs: 0,
+  rf_perks_tactician_items_site: 0xffff,
+  rf_perks_tactician_items_tactician_site: 0xffff,
+  rf_perks_tactician_items_bombs_site: 0xffff,
+  rf_perks_tactician_items_bombs_flag_site: 0xffff,
 };
 /** The chat talk's call in lobby_task, and the map draw's has_map (EU). */
 const TALK_CALL = 0x09a7af38;

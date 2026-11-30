@@ -668,7 +668,10 @@ export function applyMods(
             ? FIRST_CALL_SITE + calls.length + perks.carvesRewards
             : NO_SITE;
         calls.push(...perks.calls);
-        externs.rf_perks_monster_hud_site = FIRST_CALL_SITE + calls.length;
+        // Each track's calls follow; a track with none has no site.
+        const next = (track: readonly unknown[]) =>
+          track.length > 0 ? FIRST_CALL_SITE + calls.length : NO_SITE;
+        externs.rf_perks_monster_hud_site = next(perks.monsterHudCalls);
         calls.push(...perks.monsterHudCalls);
         if (perks.gathering) {
           externs.rf_perks_gathering_site = FIRST_CALL_SITE + calls.length;
@@ -676,8 +679,11 @@ export function applyMods(
         } else {
           externs.rf_perks_gathering_site = NO_SITE;
         }
-        externs.rf_perks_tools_pouch_site = FIRST_CALL_SITE + calls.length;
+        externs.rf_perks_tools_pouch_site = next(perks.toolsPouch);
         calls.push(...perks.toolsPouch);
+        const items = FIRST_CALL_SITE + calls.length;
+        for (const { name, index } of perks.tacticianItems.sites) externs[name] = items + index;
+        calls.push(...perks.tacticianItems.calls);
       }
       const install = (lean: boolean) => {
         const all = lean ? objects : [...objects, ...optional];
@@ -715,6 +721,10 @@ export function applyMods(
                 rf_perks_carves_rewards_site: NO_SITE,
                 rf_perks_gathering_site: NO_SITE,
                 rf_perks_tools_pouch_site: NO_SITE,
+                rf_perks_tactician_items_site: NO_SITE,
+                rf_perks_tactician_items_tactician_site: NO_SITE,
+                rf_perks_tactician_items_bombs_site: NO_SITE,
+                rf_perks_tactician_items_bombs_flag_site: NO_SITE,
               }),
           },
           data,
