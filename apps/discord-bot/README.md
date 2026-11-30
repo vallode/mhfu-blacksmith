@@ -120,6 +120,14 @@ After that, Deploy to Cloudflare deploys the bot from main and registers its
 commands: on its own (`discord-bot`), or after the site with `all`, which
 keeps the bot's card links on the cards the site has.
 
+Cloudflare's Workers Builds also deploys the bot on each push to main that
+touches it, set up in the dashboard (the Worker's Settings > Build): root
+directory `/`, no build command, deploy command
+`npx wrangler deploy --cwd apps/discord-bot`, preview builds off, and watch
+paths for the bot, `apps/blacksmith/src/lib`, `data`, `packages/game-data`,
+`packages/randomfu/src`, `packages/whetstone/src` and `pnpm-lock.yaml`. It
+doesn't register commands, so run the workflow when they change.
+
 `pnpm --filter discord-bot register --dry-run` prints the commands without
 sending them, and `pnpm --filter discord-bot bundle-size` bundles the Worker
 and prints its gzipped size.
