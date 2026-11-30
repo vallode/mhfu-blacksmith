@@ -593,11 +593,12 @@ export function applyMods(
     // Guild perks: calls of the menu's hook, so they go in (and out) with them.
     let perks: Perks | null = null;
     if (menus && perksOn && typeof sites !== "string") {
-      const found = preparePerks(game.eboot!, game.lobbyTask, game.gameTask, sites);
+      const found = preparePerks(game.eboot!, game.lobbyTask, game.gameTask, game.gameSub, sites);
       if (typeof found === "string") reports.push(notApplied("Guild perks", found));
       else {
         optional.push(...perksObjects());
         Object.assign(externs, found.externs, { rf_perks_board: options.perksBoard ? 2 : 1 });
+        Object.assign(data, found.data ?? {});
         perks = found;
       }
     }
@@ -662,6 +663,10 @@ export function applyMods(
       }
       if (perks) {
         externs.rf_perks_site = FIRST_CALL_SITE + calls.length;
+        externs.rf_perks_carves_rewards_site =
+          perks.carvesRewards !== undefined
+            ? FIRST_CALL_SITE + calls.length + perks.carvesRewards
+            : NO_SITE;
         calls.push(...perks.calls);
         externs.rf_perks_monster_hud_site = FIRST_CALL_SITE + calls.length;
         calls.push(...perks.monsterHudCalls);
@@ -695,8 +700,12 @@ export function applyMods(
             ...(withRatio && { rf_ratio_pins: FIRST_CALL_SITE + menuCalls.length }),
             // The HUD's calls take their sites in a lean loader: none for harvest.c's.
             ...(lean && harvest && { rf_harvest_site: NO_SITE }),
-            ...(lean && perks && { rf_perks_site: NO_SITE }),
-            ...(lean && perks && { rf_perks_monster_hud_site: NO_SITE }),
+            ...(lean &&
+              perks && {
+                rf_perks_site: NO_SITE,
+                rf_perks_monster_hud_site: NO_SITE,
+                rf_perks_carves_rewards_site: NO_SITE,
+              }),
           },
           data,
         });

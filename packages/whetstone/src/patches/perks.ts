@@ -47,6 +47,7 @@ import { findUnique, hiLo, jumpTarget, maskImmediates } from "./mips.js";
 import { prepareCharts } from "./perks-charts.js";
 import { prepareMonsterHud } from "./perks-monster-hud.js";
 import { findSoundExterns } from "./send-all.js";
+import { prepareCarvesRewards } from "./perks-carves-rewards.js";
 
 /** The Guild Hall Felyne's talk ID (`blob/perks.c`'s `FELYNE`). */
 export const PERKS_NPC = 0x14;
@@ -188,11 +189,16 @@ export interface Perks {
   externs: Record<string, number>;
   /**
    * Its calls of hook 8, in order: the chat talk's in `lobby_task`, the map
-   * draw's `has_map`, then the reaction handlers' `has_skill` calls.
+   * draw's `has_map`, the reaction handlers' `has_skill` calls, then the
+   * carves-rewards track's `register_spot` calls when they went in.
    */
   calls: HookCall[];
   /** The monster HUD track's calls, which come after `calls` (`rf_perks_monster_hud_site`). */
   monsterHudCalls: HookCall[];
+  /** Tables the blob needs per disc (the carves-rewards pointer table). */
+  data?: Record<string, Buffer>;
+  /** Where in `calls` the carves-rewards track's calls start, when they went in. */
+  carvesRewards?: number;
   /** Why a track's code wasn't found on this disc, for the report. */
   notes: string[];
 }
@@ -202,6 +208,7 @@ export function preparePerks(
   vanillaEboot: Buffer,
   lobbyTask: LoadedOverlay,
   gameTask: LoadedOverlay,
+  gameSub: LoadedOverlay,
   sites: HookSites,
 ): Perks | string {
   const mismatch = "this game's town talk code doesn't match";
@@ -284,37 +291,59 @@ export function preparePerks(
   const [[hud, uses] = [0, 0]] = [...huds].sort((a, b) => b[1] - a[1]);
   if (uses < 2) return mismatch;
 
+  const externs: Record<string, number> = {
+    ...text,
+    ...sound,
+    rf_chat_talk: talk,
+    rf_show_message: showMessage,
+    rf_town_hud: hud,
+  };
+  const calls: HookCall[] = [
+    { call: base + talkCalls[0]!, target: talk, overlay: lobbyTask },
+    { call: segment.vaddr + (mapCalls[0]! - segment.offset), target: hasMap },
+    ...nerveCalls,
+  ];
   const notes: string[] = [];
 
   // The area Charts answer the map's call above; without them the game's check still runs.
   const charts = prepareCharts(vanillaEboot, sites);
-  if (typeof charts === "string") notes.push(`The area Charts and the Chart Room aren't in: ${charts}.`);
-  const chartsExterns = typeof charts === "string" ? { rf_perks_charts: 0 } : charts.externs;
+  if (typeof charts === "string") {
+    notes.push(`The area Charts and the Chart Room aren't in: ${charts}.`);
+    externs.rf_perks_charts = 0;
+  } else {
+    Object.assign(externs, charts.externs);
+  }
 
   // The Bestiary's Sighting, Tracks and Captor: extra code, so a disc without it keeps the tree.
   const monsterHud = prepareMonsterHud(vanillaEboot, segment);
   const monsterHudCalls = typeof monsterHud === "string" ? [] : monsterHud.calls;
   if (typeof monsterHud === "string") {
     notes.push(`The Bestiary's Sighting, Tracks and Captor aren't in: ${monsterHud}.`);
+    externs.rf_perks_monster_hud = 0;
+  } else {
+    Object.assign(externs, monsterHud.externs);
+  }
+
+  // The Trophy perks: one more carve, added before the game registers the spot.
+  const carves = prepareCarvesRewards(vanillaEboot, segment, gameTask, gameSub);
+  let carvesRewards: number | undefined;
+  let carvesData: Record<string, Buffer> | undefined;
+  if (typeof carves === "string") {
+    notes.push(`The Trophy perks aren't in: ${carves}.`);
+    externs.rf_perks_carves_rewards = 0;
+  } else {
+    carvesRewards = calls.length;
+    Object.assign(externs, carves.externs, { rf_perks_carves_rewards: 1 });
+    calls.push(...carves.calls);
+    carvesData = carves.data;
   }
 
   return {
-    externs: {
-      ...text,
-      ...sound,
-      ...chartsExterns,
-      ...(typeof monsterHud === "string" ? { rf_perks_monster_hud: 0 } : monsterHud.externs),
-      rf_chat_talk: talk,
-      rf_show_message: showMessage,
-      rf_town_hud: hud,
-    },
-    calls: [
-      { call: base + talkCalls[0]!, target: talk, overlay: lobbyTask },
-      { call: segment.vaddr + (mapCalls[0]! - segment.offset), target: hasMap },
-      ...nerveCalls,
-      ...(typeof charts === "string" ? [] : charts.calls),
-    ],
+    externs,
+    calls,
     monsterHudCalls,
+    carvesRewards,
+    data: carvesData,
     notes,
   };
 }
