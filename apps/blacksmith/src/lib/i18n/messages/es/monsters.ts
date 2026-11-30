@@ -146,7 +146,7 @@ export const monsters: Messages["monsters"] = {
       other: "Otro",
     },
     show: "Zonas débiles",
-    attacks: "Ataques",
+    attackBoxes: "Áreas de ataque",
     hunter: "Cazador",
     legend: "Partes del monstruo",
   },

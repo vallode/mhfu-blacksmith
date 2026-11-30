@@ -273,8 +273,9 @@ describe("item places", () => {
         { kind: "mine", areas: [2, 5] },
         { kind: "gather", areas: [0, 3] },
         { kind: "bug", areas: [0] },
+        { kind: "fish", areas: [-1, 4] },
       ]),
-      "Mining: areas 2, 5 · Gathering: Base Camp, area 3 · Bugs: Base Camp",
+      "Mining: areas 2, 5 · Gathering: Base Camp, area 3 · Bugs: Base Camp · Fishing: area 4, Secret Area",
     );
     const shop = (stages: number[]): ShopPlace => ({
       shop: "s",
