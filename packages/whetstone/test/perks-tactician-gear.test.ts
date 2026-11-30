@@ -29,7 +29,7 @@ const CTRL = 0x09b82000;
 const BOMB1 = 0x09b83000;
 const BOMB2 = 0x09b83100;
 /** `struct rf_save_data`'s perks (`blob/rf.h`): a bit per perk owned. */
-const PERKS = SAVE + 0x666e0 + 0xc4;
+const PERKS = SAVE + 0x666e0 + 0x7c4;
 const PART = 2;
 
 const NAMES = [

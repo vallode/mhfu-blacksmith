@@ -19,7 +19,7 @@ const BOMB_FLAG_CALL = 0x09b00010;
 const HUNTER = 0x09b30000;
 const INPUT = 0x09b40000;
 /** `struct rf_save_data`'s perks (`blob/rf.h`): a bit per perk owned. */
-const PERKS = SAVE + 0x666e0 + 0xc4;
+const PERKS = SAVE + 0x666e0 + 0x7c4;
 
 /** The track's sites: they follow the calls the test assembles. */
 const SITES = {

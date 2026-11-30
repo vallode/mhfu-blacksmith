@@ -83,6 +83,7 @@ export default function PreferencesSettings() {
         value={prefs.questProgress}
         onChange={(value) => set("questProgress", value)}
       />
+      {toggle("hideOutOfReach")}
 
       <hr className="my-[0.4rem] h-[3px]" />
 

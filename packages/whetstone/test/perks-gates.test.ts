@@ -52,8 +52,8 @@ const NERVE_CALLS = [
 ];
 const GUILD_POINTS = SAVE + 0x696ec;
 /** `struct rf_save_data` (`blob/rf.h`): the perks, then the gates' counters. */
-const PERKS = SAVE + 0x666e0 + 0xc4;
-const GATE_AREA = SAVE + 0x666e0 + 0xe4;
+const PERKS = SAVE + 0x666e0 + 0x7c4;
+const GATE_AREA = SAVE + 0x666e0 + 0x7e4;
 const GATE_NAKED = GATE_AREA + 7 * 2;
 const GATE_KEYQUEST = GATE_NAKED + 2;
 const CAPTURED = SAVE + 0x44cc;

@@ -36,7 +36,9 @@
  * its motions make, with the frames they can hit in, found by running the
  * game's spawner code. Other discs' addresses aren't known, so they get none.
  * Likewise `monsters/emNN.unused-motions.json` (`monsters/motion-use.ts`):
- * the motions in its bank that none of its code plays.
+ * the motions in its bank that none of its code plays, and
+ * `monsters/emNN.turns.json` (`monsters/turns.ts`): how far the monster
+ * turns while each motion plays, which its motions alone don't show.
  *
  * `public/models/hunter/` holds the hunter shown holding a weapon or wearing
  * armor: `hunter.glb` (the default armor set and face on the player's
@@ -112,6 +114,7 @@ import {
   type ImageSegment,
 } from "../monsters/attacks.js";
 import { findMotionUse } from "../monsters/motion-use.js";
+import { buildSiteTurns, sweepMonsterTurns, type MotionTiming } from "../monsters/turns.js";
 import { readMonsterCollision } from "../monsters/collision.js";
 import { familyOverlayId } from "../monsters/families.js";
 import { buildSiteHitboxes, jointPositions } from "../monsters/hitboxes.js";
@@ -187,7 +190,12 @@ async function packageToGlb(
   motionsFile: (motions: Buffer) => string,
   pose?: WeaponPoses,
   skin: readonly TmhImage[] = [],
-): Promise<{ glb: Buffer; motions?: Buffer; slots?: number[]; missing: number[] } | null> {
+): Promise<{
+  glb: Buffer;
+  motions?: Buffer;
+  timings?: MotionTiming[];
+  missing: number[];
+} | null> {
   if (!isPac(buf)) return null;
   const entries = readPac(buf);
   const pmoEntry = entries.find((entry) => isPmo(entry.data));
@@ -243,7 +251,12 @@ async function packageToGlb(
   return {
     glb,
     motions,
-    slots: rig?.clips?.map((clip) => clip.slot),
+    timings: rig?.clips?.map((clip) => ({
+      slot: clip.slot,
+      frames: Math.round(clip.duration * 60),
+      loop: clip.loop,
+      loopStart: Math.round(clip.loopStart * 60),
+    })),
     missing: missingTextures(pmo, textures),
   };
 }
@@ -584,8 +597,8 @@ class Converter {
   private readonly done = new Map<string, string | null>();
   /** Motion files written, by content: monsters with the same motions share the first's. */
   private readonly motionFiles = new Map<string, string>();
-  /** The motion slots of each converted model, by its output path. */
-  readonly motionSlots = new Map<string, number[]>();
+  /** The motions (slot, length, loop) of each converted model, by its output path. */
+  readonly motionTimings = new Map<string, MotionTiming[]>();
   /** Packages referenced by the game data but absent from the unpacked directory (e.g. a partial dump). */
   missing = 0;
   /** Converted packages with materials no texture was found for, and those texture indices. */
@@ -664,7 +677,7 @@ class Converter {
           if (motionsKey) this.motionFiles.set(motionsKey, ownMotions);
         } else await rm(motionsPath, { force: true });
         if (unfit) console.log(`${source}: ${unfit}, kept in its own pose`);
-        if (converted.slots) this.motionSlots.set(relativeOut, converted.slots);
+        if (converted.timings) this.motionTimings.set(relativeOut, converted.timings);
         result = relativeOut;
       } else {
         console.log(`skip ${source}: no mesh`);
@@ -806,12 +819,15 @@ async function loadAttackSource(
 
 /**
  * Writes `monsters/emNN.attacks.json` for one exported monster, or removes
- * a stale one and logs why there is none.
+ * a stale one and logs why there is none. `slots` are its model's motions,
+ * in the order the site's 3D viewer lists them, which the Attacks tab
+ * numbers its rows by.
  */
 async function exportAttacks(
   source: AttackSource,
   pacPath: string,
   emId: number,
+  slots: readonly number[] | undefined,
   siteName: string,
   out: string,
 ): Promise<boolean> {
@@ -826,7 +842,7 @@ async function exportAttacks(
     if (bones.length === 0) return await fail("no skeleton in the model package");
     const sweep = sweepMonsterAttacks(source.image, source.overlays, emId, familyOverlayId(emId));
     if ("error" in sweep) return await fail(sweep.error);
-    const { attacks, skipped } = buildSiteAttacks(sweep.spawns, jointPositions(bones));
+    const { attacks, skipped } = buildSiteAttacks(sweep.spawns, jointPositions(bones), slots);
     for (const reason of skipped) console.log(`${siteName} attacks: skipped ${reason}`);
     if (attacks.attacks.length === 0)
       return await fail(
@@ -879,6 +895,45 @@ async function exportUnusedMotions(
   }
 }
 
+/**
+ * Writes `monsters/emNN.turns.json` (`monsters/turns.ts`, `SiteTurns`): how
+ * far the monster turns while each of its motions plays. A monster whose
+ * code can't be run, or that turns in none, gets no file (an old one is
+ * removed); the reason is logged.
+ */
+async function exportTurns(
+  source: AttackSource | null,
+  emId: number,
+  timings: readonly MotionTiming[] | undefined,
+  siteName: string,
+  out: string,
+): Promise<boolean> {
+  const file = path.join(out, "monsters", `em${String(emId).padStart(2, "0")}.turns.json`);
+  const none = async (reason?: string) => {
+    if (reason) console.log(`no turns for ${siteName}: ${reason}`);
+    await rm(file, { force: true });
+    return false;
+  };
+  // As for unused motions: another disc's addresses aren't known.
+  if (!source) return none();
+  if (!timings?.length) return none("its model has no motions");
+  try {
+    const sweep = sweepMonsterTurns(
+      source.image,
+      source.overlays,
+      emId,
+      timings,
+      familyOverlayId(emId),
+    );
+    if ("error" in sweep) return await none(sweep.error);
+    if (sweep.turns.size === 0) return await none("none of its motions turns it");
+    await writeFile(file, `${JSON.stringify(buildSiteTurns(sweep.turns))}\n`);
+    return true;
+  } catch (err) {
+    return none(err instanceof Error ? err.message : String(err));
+  }
+}
+
 async function exportMonsters(
   options: ExportSiteOptions,
   converter: Converter,
@@ -894,6 +949,7 @@ async function exportMonsters(
   let hitboxCount = 0;
   let attackCount = 0;
   let unusedCount = 0;
+  let turnCount = 0;
   for (const file of files) {
     const id = Number.parseInt(file.slice(2), 10);
     const siteName = siteNames.get(id);
@@ -912,16 +968,18 @@ async function exportMonsters(
       (await exportHitboxes(collision, path.join(emDir, file), id, siteName, options.out))
     )
       hitboxCount++;
+    const timings = converter.motionTimings.get(relative);
+    const slots = timings?.map((timing) => timing.slot);
     if (
       attackSource &&
-      (await exportAttacks(attackSource, path.join(emDir, file), id, siteName, options.out))
+      (await exportAttacks(attackSource, path.join(emDir, file), id, slots, siteName, options.out))
     )
       attackCount++;
-    const slots = converter.motionSlots.get(relative);
     if (await exportUnusedMotions(attackSource, id, slots, siteName, options.out)) unusedCount++;
+    if (await exportTurns(attackSource, id, timings, siteName, options.out)) turnCount++;
   }
   console.log(
-    `monsters: ${Object.keys(monsters).length}, with hitboxes: ${hitboxCount}, with attacks: ${attackCount}, with unused motions: ${unusedCount}`,
+    `monsters: ${Object.keys(monsters).length}, with hitboxes: ${hitboxCount}, with attacks: ${attackCount}, with unused motions: ${unusedCount}, with turns: ${turnCount}`,
   );
   return monsters;
 }

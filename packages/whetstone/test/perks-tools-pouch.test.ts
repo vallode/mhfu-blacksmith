@@ -39,7 +39,7 @@ const EXTERNS = {
   rf_reward_confirm: 0x4000,
   rf_perks_board: 1,
 };
-const PERKS = SAVE + 0x666e0 + 0xc4;
+const PERKS = SAVE + 0x666e0 + 0x7c4;
 const NAMES = [
   ...readFileSync(new URL("../blob/perks-chart.h", import.meta.url), "utf8").matchAll(
     /^ {4}\{"([^"]+)"/gm,

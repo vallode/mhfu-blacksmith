@@ -92,7 +92,7 @@ extern const u8 rf_photo_mode[];
 #define CROSS 0x4000
 #define SQUARE 0x8000
 
-/* Speeds, a frame (the game runs at 30 a second), at full stick. */
+/* Speeds, a frame (the game runs at 30 a second), at full stick or a D-pad button. */
 #define TURN 0.055f   /* radians */
 #define MOVE 0.02f    /* of the distance, plus: */
 #define MOVE_MIN 3.0f /* units (a hunter is about 170 tall) */
@@ -295,14 +295,15 @@ static void fly(u8 *ctrl, u32 buttons) {
     fov = start_fov;
   }
 
-  /* The stick turns the camera round what it looks at: across, then up and down. */
-  const float sx = axis(ctrl[CTRL_X]), sy = axis(ctrl[CTRL_Y]);
-  if (sx != 0.0f) turn(&offset[0], &offset[2], sx * TURN);
+  /* The D-pad turns the camera round what it looks at: across, then up and down. */
+  const float tx = (b & RIGHT ? 1.0f : 0.0f) - (b & LEFT ? 1.0f : 0.0f);
+  const float ty = (b & DOWN ? 1.0f : 0.0f) - (b & UP ? 1.0f : 0.0f);
+  if (tx != 0.0f) turn(&offset[0], &offset[2], tx * TURN);
   float d = length(offset);
   float h = root(offset[0] * offset[0] + offset[2] * offset[2]);
-  if (sy != 0.0f && h > 0.001f) {
+  if (ty != 0.0f && h > 0.001f) {
     float nh = h, ny = offset[1];
-    turn(&nh, &ny, sy * TURN);
+    turn(&nh, &ny, ty * TURN);
     if (nh > 0.0f && ny <= d * MAX_UP && ny >= -d * MAX_UP) {
       offset[0] *= nh / h;
       offset[2] *= nh / h;
@@ -321,15 +322,11 @@ static void fly(u8 *ctrl, u32 buttons) {
   d *= scale;
   h *= scale;
 
-  /* The D-pad moves it along the ground as it faces, △ and × up and down. */
+  /* The stick moves it along the ground as it faces, as far as it's pushed; △ and × up and down. */
   const float step = MOVE_MIN + d * MOVE;
   if (h > 0.001f) {
     const float fx = -offset[0] / h, fz = -offset[2] / h;
-    float ahead = 0.0f, across = 0.0f;
-    if (b & UP) ahead += step;
-    if (b & DOWN) ahead -= step;
-    if (b & RIGHT) across += step;
-    if (b & LEFT) across -= step;
+    const float ahead = -axis(ctrl[CTRL_Y]) * step, across = axis(ctrl[CTRL_X]) * step;
     focus[0] += fx * ahead - fz * across;
     focus[2] += fz * ahead + fx * across;
   }
@@ -407,8 +404,8 @@ static void set(u32 c) {
 
 static const struct rf_setting photo_setting = {
     "Photo mode",
-    "Hold L+R, press START in a\nquest: time stops and the\ncamera flies. Stick turns,\nD-pad "
-    "moves, ~B02~B01 height,\n~B03~B00 distance, L R zoom,\nSELECT resets, START ends.",
+    "Hold L+R, press START in a\nquest: time stops and the\ncamera flies. Stick moves,\nD-pad "
+    "turns, ~B02~B01 height,\n~B03~B00 distance, L R zoom,\nSELECT resets, START ends.",
     names,
     CHOICES,
     setting,

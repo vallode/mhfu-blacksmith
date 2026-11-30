@@ -65,6 +65,8 @@ export interface QuestRecord {
   client: string | null;
   requires?: number | null;
   urgent?: boolean;
+  /** The game scales flinch thresholds by `multipliers.status` (data/schemas/quest.schema.json). */
+  scales_flinch?: boolean;
 }
 
 export interface QuestBundleInputs {
@@ -207,10 +209,14 @@ export function encodeQuestBundle({
     return i;
   };
 
-  /** Each spawn with multipliers, once per distinct row. */
-  const monsterStats = (list: QuestRecord["large_monsters"]): CompactMonsterStats[] => {
+  /**
+   * Each spawn with multipliers, once per distinct row. Stagger is the one
+   * the game applies: `status` in quests that scale flinch thresholds, 1
+   * elsewhere (where a few species still scale some of their own parts).
+   */
+  const monsterStats = (q: QuestRecord): CompactMonsterStats[] => {
     const rows = new Map<string, CompactMonsterStats>();
-    for (const { monster: name, multipliers: m } of list) {
+    for (const { monster: name, multipliers: m } of q.large_monsters) {
       if (!m) continue;
       const i = monster(name);
       const base = baseHp(monsters[i]![0]);
@@ -219,7 +225,7 @@ export function encodeQuestBundle({
         base === undefined ? null : questHp(base, m.hp),
         m.attack,
         m.defense,
-        m.status,
+        q.scales_flinch ? m.status : 1,
       ];
       rows.set(JSON.stringify(row), row);
     }
@@ -360,7 +366,7 @@ export function encodeQuestBundle({
       str(q.client),
       q.requires ?? null,
       q.urgent ? 1 : 0,
-      monsterStats(q.large_monsters),
+      monsterStats(q),
       hasAreaMap(q.id) ? 1 : 0,
       small.counts,
       monsterSize(q),

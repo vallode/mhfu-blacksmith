@@ -1,3 +1,4 @@
+import { createElement, Fragment, type ReactNode } from "react";
 import type { Messages } from "../en";
 import { tierStars } from "../../../min-rank";
 import { common } from "./common";
@@ -38,12 +39,17 @@ export const equipment: Messages["equipment"] = {
     aliasTitle: "Mejoras listadas arriba",
     maxDefence: "Defensa máx.",
     maxDefenceTitle: (value: number) => `Defensa máx. ${value}`,
+    outOfReachNote: " (más allá de tu progreso de misiones)",
     materialsOwned: (have: number, total: number) => `${have} de ${total} materiales conseguidos`,
     sortMenu: "Ordenar y filtrar",
     sortBarLabel: (summary: string, count: string) => `Ordenar y filtrar: ${summary}, ${count}`,
     sortView: "Vista",
     sortElement: "Elemento",
     sortHunter: "Cazador",
+    sortStars: "Estrellas",
+    starFilters: {
+      all: "Todas las estrellas",
+    },
     sortSummary: (parts: string[]) => parts.join(" · "),
     rarityGroup: (rarity: number) => `Rareza ${rarity}`,
     previousFilter: "Filtro anterior",
@@ -83,6 +89,31 @@ export const equipment: Messages["equipment"] = {
   tierLabel: (tier) => `${common.ranks[tier.rank]} ★${tierStars(tier)}`,
   stars: (count: number, g: boolean) =>
     `${g ? "G " : ""}${count} ${count === 1 ? "estrella" : "estrellas"}`,
+  availability: {
+    tab: "Desbloqueo",
+    itemTab: "Más pronto",
+    tableLabel: (name: string) => `Cuándo está disponible ${name}`,
+    stars: (stars: number, g: boolean) => `${g ? "G" : ""}${stars}★`,
+    tracks: {
+      village: "Aldea",
+      guild: "Gremio",
+      both: "Aldea + Gremio",
+      dlc: "DLC",
+    },
+    upgrade: (weapon: ReactNode): ReactNode => createElement(Fragment, null, "desde ", weapon),
+    also: (materials: ReactNode): ReactNode =>
+      createElement(Fragment, null, "también necesita ", materials),
+    reward: (quest: ReactNode | null): ReactNode =>
+      quest ? createElement(Fragment, null, "recompensa, ", quest) : "recompensa",
+    monster: (monster: ReactNode, quest: ReactNode | null): ReactNode =>
+      quest ? createElement(Fragment, null, monster, ", ", quest) : monster,
+    gather: (map: ReactNode, quest: ReactNode | null): ReactNode =>
+      quest ? createElement(Fragment, null, map, ", ", quest) : map,
+    combine: (ingredients: ReactNode): ReactNode =>
+      createElement(Fragment, null, "combinar ", ingredients),
+    trade: (item: ReactNode): ReactNode =>
+      createElement(Fragment, null, "Anciano Vegetal, por ", item),
+  },
   detail: {
     notFound: "No encontrado.",
     noData: "Sin datos",
@@ -106,6 +137,16 @@ export const equipment: Messages["equipment"] = {
       raw: "Ataque",
       plus: (color: string) => `+1 ${color}`,
     },
+    sharpness: {
+      hits: "Golpes",
+      hitsTitle:
+        "Cada golpe gasta 1 y un rebote 2. Con Sharp Sword (Afilado) un color dura casi el doble; con Blunt, la mitad.",
+      /** Under the table, in small print. */
+      bounceNote: "(Un rebote gasta 2 golpes.)",
+      base: "Base",
+      plus: "+1",
+      colorHits: (color: string, hits: string) => `${color}: ${hits} golpes`,
+    },
     shellingType: (type: string) => `[Tipo ${type}]`,
     shellingLevel: (level: number | string) => `Bombardeo Nv${level}`,
     notesOpen: "[Notas:",
@@ -121,6 +162,7 @@ export const equipment: Messages["equipment"] = {
       coatings: "Viales",
       melodies: "Melodías",
       damage: "Daño",
+      sharpness: "Filo",
     },
     chargeAttack: "[Ataque cargado]",
     chargeLevel: "Nv",
@@ -278,11 +320,24 @@ export const equipment: Messages["equipment"] = {
     motion: "Movimiento",
     previousMotion: "Movimiento anterior",
     nextMotion: "Movimiento siguiente",
+    moves: "Movimientos",
+    attacks: "Ataques",
+    previousMove: "Movimiento anterior",
+    nextMove: "Movimiento siguiente",
+    previousAttack: "Ataque anterior",
+    nextAttack: "Ataque siguiente",
+    listPosition: (list: string, n: number, count: number) => `${list}: ${n} de ${count}`,
     attackMotion: "ataca",
     unusedMotion: "sin usar",
     unusedMotionHint: "Sin usar: nada en el juego reproduce este movimiento",
     play: "Reanudar",
     pause: "Pausa",
+    frame: "Fotograma",
+    previousFrame: "Fotograma anterior",
+    nextFrame: "Fotograma siguiente",
+    frameValue: (frame: string, last: string) => `${frame}/${last}`,
+    frameNamed: (frame: string, last: string) => `Fotograma ${frame}/${last}`,
+    framePosition: (frame: string, last: string) => `Fotograma ${frame} de ${last}`,
     sheathedIdle: "Arma enfundada",
     drawnIdle: "Arma desenfundada",
     idle: "En reposo",

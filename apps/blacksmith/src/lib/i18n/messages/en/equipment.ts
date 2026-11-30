@@ -1,3 +1,4 @@
+import { createElement, Fragment, type ReactNode } from "react";
 import { tierLabel, type Tier } from "../../../min-rank";
 import type { DecorationFilterId } from "../../../decoration-filter";
 
@@ -55,6 +56,8 @@ export const equipment = {
     /** Armor rows: the max defence on the right. */
     maxDefence: "Max defence",
     maxDefenceTitle: (value: number) => `Max defence ${value}`,
+    /** Screen-reader note on a row faded by the Quest progress preference. */
+    outOfReachNote: " (past your quest progress)",
     /** The material squares on a weapon row. */
     materialsOwned: (have: number, total: number) => `${have} of ${total} materials owned`,
     /** The weapon tree's sort bar (TreeSortBar) and its menu. */
@@ -63,6 +66,11 @@ export const equipment = {
     sortView: "View",
     sortElement: "Element",
     sortHunter: "Hunter",
+    /** The star rank filter: weapons that can be made by one star rank (lib/tree-filter `STAR_FILTERS`). */
+    sortStars: "Star rank",
+    starFilters: {
+      all: "All star ranks",
+    },
     /** The bar's read-out: the view, then any filters. */
     sortSummary: (parts: string[]) => parts.join(" · "),
     rarityGroup: (rarity: number) => `Rarity ${rarity}`,
@@ -112,6 +120,44 @@ export const equipment = {
   /** A star level read out (`StarMarks`): "3 stars", "G 1 star". */
   stars: (count: number, g: boolean) =>
     `${g ? "G " : ""}${count} ${count === 1 ? "star" : "stars"}`,
+  /**
+   * "Available from" on gear and item pages: when gear can first be made, or
+   * an item first had, on the Village's quests and on the Guild's
+   * (lib/availability).
+   */
+  availability: {
+    /** The tab on gear pages: when it can first be made. */
+    tab: "Unlock",
+    /** The tab on item pages: where it's first had. */
+    itemTab: "Earliest",
+    tableLabel: (name: string) => `When ${name} is first available`,
+    /** A board's star level, as the quest lists show it: "5★", "G2★". */
+    stars: (stars: number, g: boolean) => `${g ? "G" : ""}${stars}★`,
+    tracks: {
+      village: "Village",
+      guild: "Guild",
+      /** Gear that takes a Village material and a Guild one. */
+      both: "Village + Guild",
+      /** With the downloaded Event Quests: gear made from their rewards. */
+      dlc: "DLC",
+    },
+    /** What decides it, for gear: its last material, or the weapon it's upgraded from. */
+    upgrade: (weapon: ReactNode): ReactNode => createElement(Fragment, null, "from ", weapon),
+    /** Materials no quest, monster, map or shop in the data gives (tickets, coins). */
+    also: (materials: ReactNode): ReactNode =>
+      createElement(Fragment, null, "also needs ", materials),
+    /** Where an item is first had. */
+    reward: (quest: ReactNode | null): ReactNode =>
+      quest ? createElement(Fragment, null, "reward, ", quest) : "reward",
+    monster: (monster: ReactNode, quest: ReactNode | null): ReactNode =>
+      quest ? createElement(Fragment, null, monster, ", ", quest) : monster,
+    gather: (map: ReactNode, quest: ReactNode | null): ReactNode =>
+      quest ? createElement(Fragment, null, map, ", ", quest) : map,
+    combine: (ingredients: ReactNode): ReactNode =>
+      createElement(Fragment, null, "combine ", ingredients),
+    trade: (item: ReactNode): ReactNode =>
+      createElement(Fragment, null, "Veggie Elder, for ", item),
+  },
   /** The right-hand card. */
   detail: {
     notFound: "Not found.",
@@ -137,6 +183,17 @@ export const equipment = {
       raw: "Raw",
       plus: (color: string) => `+1 ${color}`,
     },
+    /** The Sharpness tab, and a sharpness bar's colours: how many hits each colour lasts. */
+    sharpness: {
+      hits: "Hits",
+      hitsTitle:
+        "Each hit takes 1, a bounce 2. Sharp Sword makes a colour last about twice as long, Blunt half as long.",
+      /** Under the table, in small print. */
+      bounceNote: "(A bounce costs 2 hits.)",
+      base: "Base",
+      plus: "+1",
+      colorHits: (color: string, hits: string) => `${color}: ${hits} hits`,
+    },
     /** Gunlance shelling type beside the attack: "[Long Type]". */
     shellingType: (type: string) => `[${type} Type]`,
     shellingLevel: (level: number | string) => `Shelling Lv${level}`,
@@ -156,6 +213,7 @@ export const equipment = {
       coatings: "Coatings",
       melodies: "Melodies",
       damage: "Damage",
+      sharpness: "Sharpness",
     },
     /** Bow charge levels. */
     chargeAttack: "[Charge Attack]",
@@ -340,6 +398,15 @@ export const equipment = {
     motion: "Motion",
     previousMotion: "Previous motion",
     nextMotion: "Next motion",
+    /** A monster's motions in two lists: those that attack, and the rest. */
+    moves: "Moves",
+    attacks: "Attacks",
+    previousMove: "Previous move",
+    nextMove: "Next move",
+    previousAttack: "Previous attack",
+    nextAttack: "Next attack",
+    /** Read out when the motion shown changes: "Attacks 3 of 20". */
+    listPosition: (list: string, n: number, count: number) => `${list} ${n} of ${count}`,
     /** Read after the motion number of a motion with attack hitboxes. */
     attackMotion: "attacks",
     /** Read after the motion number of a motion nothing in the game plays. */
@@ -348,6 +415,16 @@ export const equipment = {
     unusedMotionHint: "Unused: nothing in the game plays this motion",
     play: "Play",
     pause: "Pause",
+    /** Steps the motion shown one frame (of 60 a second) at a time, pausing it. */
+    frame: "Frame",
+    previousFrame: "Previous frame",
+    nextFrame: "Next frame",
+    /** The frame shown, from 0, and the motion's last: "12/90". */
+    frameValue: (frame: string, last: string) => `${frame}/${last}`,
+    /** The same with its name, where nothing beside it names it: "Frame 12/90". */
+    frameNamed: (frame: string, last: string) => `Frame ${frame}/${last}`,
+    /** Read out as a frame is stepped to: "Frame 12 of 90". */
+    framePosition: (frame: string, last: string) => `Frame ${frame} of ${last}`,
     /** The hunter's motions (lib/hunter names them in English). */
     sheathedIdle: "Sheathed idle",
     drawnIdle: "Drawn idle",

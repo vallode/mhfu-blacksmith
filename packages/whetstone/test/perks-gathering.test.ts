@@ -32,7 +32,7 @@ const HAS_SKILL = 0x088d6a1c;
 const NERVE_CALLS = [
   0x09a6c1fc, 0x09a6c250, 0x09a6bf30, 0x09a6bec4, 0x09a6bee0, 0x09a6bf64, 0x09a6c3d0,
 ];
-const PERKS = SAVE + 0x666e0 + 0xc4;
+const PERKS = SAVE + 0x666e0 + 0x7c4;
 const GATHER_SITE = FIRST_CALL_SITE + 2 + NERVE_CALLS.length;
 const AREA = 36;
 const KIND_HAND = 0;

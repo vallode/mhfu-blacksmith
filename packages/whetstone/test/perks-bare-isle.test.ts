@@ -45,7 +45,7 @@ const EXTERNS = {
   rf_roll: ROLL,
 };
 /** `struct rf_save_data`'s perks (`blob/rf.h`): a bit per perk owned. */
-const PERKS = SAVE + 0x666e0 + 0xc4;
+const PERKS = SAVE + 0x666e0 + 0x7c4;
 /** The tree's perks by name (`blob/perks-chart.h`). */
 const NAMES = [
   ...readFileSync(new URL("../blob/perks-chart.h", import.meta.url), "utf8").matchAll(

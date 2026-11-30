@@ -54,10 +54,41 @@ export const monsters = {
       quests: "Quests",
       /** A small monster's tab: the quests with the most of it. */
       spawns: "Most plentiful",
+      attacks: "Attacks",
       status: "Status",
       /** The heading the rank drop tables group under. */
       drops: "Drops",
     },
+  },
+  /** The Attacks tab: each motion's hits, from the game's attack code. */
+  attacks: {
+    note: "Each attack's hits, numbered as in the 3D model's Attacks list. Damage is before the quest's attack multiplier.",
+    columns: {
+      attack: "Attack",
+      hits: "Hits",
+      damage: "Damage",
+      stun: "Stun",
+      guard: "Guard",
+      effects: "Effects",
+    },
+    /** Column headers' hover text. */
+    titles: {
+      hits: "Hits in the motion with these numbers",
+      stun: "Stun (dizziness) buildup on the hunter",
+      guard: "Guard knockback",
+      /** An attack whose motion the 3D model doesn't have, so its list can't show it. */
+      notInModel: "Not in the 3D model's Attacks list",
+    },
+    /** How many of the motion's hits have these numbers: "×3". */
+    hits: (n: string) => `×${n}`,
+    /** A status and its buildup: "Poison 25". */
+    status: (status: string, value: string) => `${status} ${value}`,
+    /** Statuses `common.elements` doesn't have. */
+    statuses: {
+      snowman: "Snowman",
+      soiled: "Soiled",
+      "defense down": "Defense down",
+    } as Record<string, string>,
   },
   /** The Status tab: each status's tolerance (lib/monster-status). */
   status: {
@@ -139,6 +170,8 @@ export const monsters = {
     },
     /** The flinch threshold column ("Fln", like the game's short headers). */
     flinch: "Fln",
+    /** Under the table when every part shares one flinch counter. */
+    flinchShared: "Fln is one counter for the whole body: damage to any part counts toward it.",
     /** Hitzone part names, by the data's part id. Unlisted ids show as they are. */
     parts: {
       all: "All",
@@ -184,7 +217,19 @@ export const monsters = {
     /** The switch over the 3D model, and its legend of parts. */
     show: "Hitzones",
     /** Shows the attack hitboxes while the motion playing can hit. */
-    attacks: "Attacks",
+    attackBoxes: "Attack boxes",
+    /** The legend of the attack hitboxes' colours, by the damage each deals. */
+    attackLegend: "Attack damage types",
+    /** The legend's entries: the damage an attack deals, or none (roars, wind). */
+    attackKinds: {
+      physical: "Physical",
+      fire: "Fire",
+      water: "Water",
+      thunder: "Thunder",
+      dragon: "Dragon",
+      ice: "Ice",
+      harmless: "No damage",
+    },
     /** Shows a hunter beside the monster, to scale. */
     hunter: "Hunter",
     legend: "Hitzone parts",

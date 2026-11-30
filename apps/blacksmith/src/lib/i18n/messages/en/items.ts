@@ -79,6 +79,8 @@ export const items = {
     /** Gathering point kinds, by lib/item-places GatherKind. */
     kinds: { gather: "Gathering", mine: "Mining", bug: "Bugs", fish: "Fishing" },
     baseCamp: "Base Camp",
+    /** The map's one area its art doesn't number (lib/area-numbers SECRET_AREA). */
+    secretArea: "Secret Area",
     /** A map's numbered areas: "area 3", "areas 2, 5". */
     areas: (areas: number[]) =>
       areas.length === 1 ? `area ${areas[0]}` : `areas ${areas.join(", ")}`,

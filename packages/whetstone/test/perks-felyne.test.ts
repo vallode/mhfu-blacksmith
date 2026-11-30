@@ -11,7 +11,7 @@ import { Cpu } from "./mips-cpu.js";
 const BLOB = 0x099a1820;
 const HOOKS = 0x08901d38;
 const SAVE = 0x09999c60;
-const PERKS = SAVE + 0x666e0 + 0xc4;
+const PERKS = SAVE + 0x666e0 + 0x7c4;
 /** The calls' game functions (EU): rand, has_skill, the faint's motion check. */
 const RAND = 0x089a0000;
 const HAS_SKILL = 0x088d6a1c;

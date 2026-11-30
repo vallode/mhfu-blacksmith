@@ -1232,16 +1232,31 @@ played in game.
 
 `pact.enabled` (Modifications → Hunter's Pact in the web app) offers pacts at the
 start of every quest, as Hades' Pact of Punishment does: penalties taken
-for rewards. In base camp the screen darkens and a window, in the frame of
-the game's "item received" card and above the rest of the HUD, lists three
-pacts drawn at random, each a penalty and, below it, the reward it pays (an
-item or piece of equipment with its icon, as the pouch and equipment box
-show it, the rest with a ★), and a way out. Up
-and down (or the stick) move a highlight, Circle (or Cross) takes a pact,
-and on the last row seals them. While the window is open the
-clock stands still and the hunter doesn't move: the pact holds the game's
-input lock, as shops and dialogues do. The window waits about half a
-second into the quest, until the quest file is loaded. Penalties last the
+for rewards. In base camp the screen darkens and three cards open above the
+rest of the HUD, under the hunter's gauges, each in the frame of the game's
+"item received" card, between a strip with the title and what the quest
+pays and a strip to seal. A card is a pact drawn at random: its reward's
+icon large in a slot (an item or piece of equipment with its own, as the
+pouch and equipment box show it at twice the size; zenny the game's coin
+icon, Tigrex Coin's in gold, and more quest rewards its "?", item 883's in
+white; item IDs are the same on every disc), the reward's name, a
+rule, and the penalty in soft red. Text too long for a card breaks into two
+lines where its phrase does: after a colon or comma, else before a value
+("Monsters' attack" over "+60%"). Left and right (or the stick) go along
+the cards, round from one end to the other, and from the bottom strip to
+the end they face; up and down go through the cards and the strip in turn.
+The cursor is a pulsing yellow frame that lifts its card; the disc's confirm button (Cross on EU, Circle on JP) takes
+a pact, which warms its card to red, ticks its box and turns its reward
+yellow, or puts it back. The bottom strip seals them ("Hunt without a
+pact" with none taken). The menu's sounds play as the cursor moves and a
+pact is taken or put back. Sealing lets the cards not taken fall away,
+lifts the taken ones and sends a gleam across each in turn, a chime each;
+the text goes, the frames fade, and the window closes about a second
+later (any button closes it at once); "Hunt without a pact" closes it
+straight away. While the window is open the clock stands still and the
+hunter doesn't move: the pact holds the game's input lock, as shops and
+dialogues do. The window waits about half a second into the quest, until
+the quest file is loaded. Penalties last the
 quest; the next one draws again. Once sealed, the pacts taken (each
 penalty, then its reward after a ★, as the window showed them; text can't
 show the item icons) take the place of the quest's description, in every language, so the quest's info (Start, View
@@ -1294,8 +1309,9 @@ window pay zenny or quest rewards alike (the jackpot below aside, which pays
 zenny on top of its item), or give the same item or piece.
 
 About one window in 10, on a quest with a large monster, the last pact is
-a jackpot, its penalty in the game's highlight colour, drawn from those that
-fit the quest:
+a jackpot, its card edged in gold with a gleam crossing it and its penalty
+in bright yellow, drawn from those that fit
+the quest:
 
 | Jackpot                        | What it does                                                                                                      | Zenny (×, floor) | Rare item | Leaves out      |
 | ------------------------------ | ----------------------------------------------------------------------------------------------------------------- | ---------------- | --------- | --------------- |
@@ -1314,9 +1330,8 @@ any disc quest shows; another zenny pact taken with it stays within that
 too); only zenny where the rank's pool has no such item. No other pact in
 the window gives its item.
 
-Every jackpot also asks for no faints, and pays for speed (the window says
-so below the controls with the cursor on it, and the quest's details list
-it):
+Every jackpot also asks for no faints, and pays for speed (neither the
+window nor the quest's details spell this out):
 
 - A faint while the quest is under way loses it whatever one cart does: the
   item isn't paid and its zenny comes off the reward and the faint's
@@ -1432,8 +1447,11 @@ recipe needs (they only sell) have no such limit.
 Sealing with nothing taken ("Hunt without a pact") changes nothing at
 all. It runs as blob code on Whetstone's code loader (its README, "Code
 loader"), so it caps Guild Cards at 3, and it works alongside Whetstone's
-monster health. The shade, window, text and item
-icons are drawn with the game's own routines.
+monster health. The shade, windows, cards, text and item icons are drawn
+with the game's own routines (at most about 200 fills a frame, far below
+the HUD's limit), and its sounds are the reward screen's menu sounds
+(Whetstone's `findSoundExterns`, which also says which button chooses on the
+disc for the controls' icon).
 
 What it found (EU and JP; `src/patches/pact.ts` and Whetstone's
 `packages/whetstone/docs/code-loader.md` have the details):

@@ -1,14 +1,21 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { Stat, StatList } from "@/components/DetailPanel";
 import Icon from "@/components/Icon";
 import Loading from "@/components/Loading";
 import MapIcon from "@/components/MapIcon";
 import StepSelector from "@/components/StepSelector";
 import { useLocale, useT } from "@/context/LanguageContext";
-import { AREA_MAP_SIZE, areaMapSrc, nextSelection, type AreaMap as Data } from "@/lib/area-maps";
+import {
+  AREA_MAP_SIZE,
+  areaMapSrc,
+  nextSelection,
+  type AreaMap as Data,
+  type SecretPoint,
+} from "@/lib/area-maps";
+import { areaNumber, SECRET_AREA } from "@/lib/area-numbers";
 import { useAreaMap, useItems } from "@/lib/client-data";
 import { cn } from "@/lib/cn";
 import type { GatherKind, GatherPlace } from "@/lib/item-places";
@@ -18,6 +25,7 @@ import type { Messages } from "@/lib/i18n/messages";
 import { groupBy, itemHref } from "@/lib/item-sources";
 import { type Quest, type QuestSpawn, questHref } from "@/lib/quests";
 import { spawnAreas, type SpawnArea } from "@/lib/quest-spawns";
+import { button as buttonClass } from "@/styles/settings";
 
 /** The mining and bug nodes' tools; other points show their likeliest item's icon. */
 const NODE_SPRITES: Partial<Record<GatherKind, string>> = {
@@ -220,7 +228,8 @@ function AreaMap({
   const { t: messages, game, formatNumber } = useLocale();
   const t = messages.quests.areaMap;
   const { items } = useItems();
-  const [selected, setSelected] = useState<number | null>(null);
+  /** A marker's index, or the secret area's button under the map. */
+  const [selected, setSelected] = useState<number | "secret" | null>(null);
   const markers: Marker[] = [
     ...map.points.map((point, i) => ({
       key: `point-${i}`,
@@ -231,7 +240,8 @@ function AreaMap({
     })),
     ...spawnAreas(spawns ?? []).map((area, i) => ({
       key: `monsters-${i}`,
-      area: area.area,
+      // Spawns carry the stage index, as gathering.json does; the points are already numbered.
+      area: areaNumber(map.texture, area.area),
       x: area.x,
       y: area.y,
       monsterArea: area,
@@ -246,9 +256,11 @@ function AreaMap({
   /** A gathering point shows its likeliest item. */
   const nodeItem = (p: Data["points"][number]) =>
     p.items.reduce((best, it) => (it.chance > best.chance ? it : best), p.items[0]!).item;
-  const lit = (m: Marker) =>
-    !m.point || !gives || m.point.items.some(({ item, chance }) => chance > 0 && gives(item));
-  const marker = selected === null ? undefined : markers[selected];
+  const givesItem = (p: SecretPoint) =>
+    !gives || p.items.some(({ item, chance }) => chance > 0 && gives(item));
+  const lit = (m: Marker) => !m.point || givesItem(m.point);
+  const secretLit = map.secret.some(givesItem);
+  const marker = typeof selected === "number" ? markers[selected] : undefined;
   const shown = marker;
   const label = (kind: GatherKind) => t.kinds[kind];
   const markerLabel = (m: Marker) =>
@@ -261,6 +273,54 @@ function AreaMap({
       ? formatNumber(fewest)
       : t.gatherRange(formatNumber(fewest), formatNumber(most));
   };
+
+  /** A gathering point's area, kind, gathers and items, lighting the item whose page this is. */
+  const pointDetails = (area: number, point: SecretPoint) => (
+    <>
+      <StatList>
+        <Stat label={t.areaHeading(t.area(area))}>
+          <span className="whitespace-normal text-white">{label(point.kind)}</span>
+        </Stat>
+        {/* Fishing is per area, not a node with a gather count. */}
+        {point.kind !== "fish" && (
+          <Stat label={t.gathers}>
+            <span className="text-white tabular-nums">
+              {gatherCount(point.gathers, point.mostGathers)}
+            </span>
+          </Stat>
+        )}
+      </StatList>
+      <div className="flex flex-col gap-y-[13px]">
+        {point.items.map(({ item, chance }) => {
+          // The item whose page this is, in the item list's selected green.
+          const own = gives?.(item);
+          const icon = iconOf(item);
+          return (
+            <div key={item} className="flex items-center">
+              <Icon {...icon} />
+              <Link
+                href={itemHref(item)}
+                className={cn(
+                  "w-cells-16 min-w-0 wrap-anywhere whitespace-normal underline-offset-4 hover:underline mobile:leading-[1.25]",
+                  own ? "text-positive" : "text-white",
+                )}
+              >
+                {game.name("item", item)}
+              </Link>
+              <span
+                className={cn(
+                  "flex-none whitespace-pre text-white tabular-nums",
+                  own && "text-positive",
+                )}
+              >
+                {`:${t.chance(formatNumber(chance)).padStart(5, " ")}`}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </>
+  );
 
   const pick = (event: React.MouseEvent<HTMLButtonElement>, i: number) => {
     // A key press (detail 0) has no position, and means its own marker.
@@ -278,7 +338,7 @@ function AreaMap({
         (event.clientX - art.left) * scale,
         (event.clientY - art.top) * scale,
         (button.width / 2) * scale,
-        selected,
+        typeof selected === "number" ? selected : null,
       ),
     );
   };
@@ -327,6 +387,22 @@ function AreaMap({
           </button>
         ))}
       </div>
+      {/* Most secret areas aren't drawn on the game's map, so they get a button of their own. */}
+      {map.secret.length > 0 && (
+        <button
+          type="button"
+          aria-pressed={selected === "secret"}
+          onClick={() => setSelected(selected === "secret" ? null : "secret")}
+          className={cn(
+            buttonClass,
+            "mx-auto",
+            !secretLit && "opacity-35",
+            selected === "secret" && "text-white opacity-100 outline-2 outline-white",
+          )}
+        >
+          {t.area(SECRET_AREA)}
+        </button>
+      )}
 
       {shown?.monsterArea ? (
         <StatList>
@@ -360,51 +436,15 @@ function AreaMap({
           ))}
         </StatList>
       ) : shown?.point ? (
+        pointDetails(shown.area, shown.point)
+      ) : selected === "secret" ? (
         <>
-          <StatList>
-            <Stat label={t.areaHeading(t.area(shown.area))}>
-              <span className="whitespace-normal text-white">{label(shown.point.kind)}</span>
-            </Stat>
-            {/* Fishing is per area, not a node with a gather count. */}
-            {shown.point.kind !== "fish" && (
-              <Stat label={t.gathers}>
-                <span className="text-white tabular-nums">
-                  {gatherCount(shown.point.gathers, shown.point.mostGathers)}
-                </span>
-              </Stat>
-            )}
-          </StatList>
-          <div className="flex flex-col gap-y-[13px]">
-            {shown.point.items.map(({ item, chance }) => {
-              // The item whose page this is, in the item list's selected green.
-              const own = gives?.(item);
-              const icon = iconOf(item);
-              return (
-                <div key={item} className="flex items-center">
-                  <Icon {...icon} />
-                  <Link
-                    href={itemHref(item)}
-                    className={cn(
-                      "w-cells-16 min-w-0 wrap-anywhere whitespace-normal underline-offset-4 hover:underline mobile:leading-[1.25]",
-                      own ? "text-positive" : "text-white",
-                    )}
-                  >
-                    {game.name("item", item)}
-                  </Link>
-                  <span
-                    className={cn(
-                      "flex-none whitespace-pre text-white tabular-nums",
-                      own && "text-positive",
-                    )}
-                  >
-                    {`:${t.chance(formatNumber(chance)).padStart(5, " ")}`}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
+          <p className="m-0 text-fine whitespace-normal text-white/60">{t.secretOffMap}</p>
+          {map.secret.map((point, i) => (
+            <Fragment key={i}>{pointDetails(SECRET_AREA, point)}</Fragment>
+          ))}
         </>
-      ) : markers.length === 0 ? (
+      ) : markers.length === 0 && map.secret.length === 0 ? (
         <p className="text-center text-fine whitespace-normal text-white/60">{t.empty}</p>
       ) : (
         <p className="text-center text-fine whitespace-normal text-white/60">

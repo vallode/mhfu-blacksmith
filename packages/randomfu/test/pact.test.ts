@@ -59,7 +59,11 @@ const EXTERNS = {
   rf_pad: 0x08a62c64,
   rf_printer: 0x08a631a8,
   rf_print: 0x088920a8,
+  rf_sound: 0x08872c40,
+  rf_sound_object: 0x08a63300,
+  rf_reward_confirm: 0x4000,
 };
+const SOUND_OBJECT = 0x09b00000;
 const FREE_SLOT_FN = 0x088506a4;
 /** The EBOOT's box size, pages × 100, which `freeSlot` calls. */
 const BOX_SLOTS_FN = 0x08850ec4;
@@ -75,7 +79,15 @@ const LEVEL_FN = 0x088dab94;
 const CURVE = [50, 100, 150, 200, 250, 400, 400];
 const SETTLE = 20;
 
-const B = { start: 0x8, up: 0x10, down: 0x40, circle: 0x2000, cross: 0x4000 } as const;
+const B = {
+  start: 0x8,
+  up: 0x10,
+  right: 0x20,
+  down: 0x40,
+  left: 0x80,
+  circle: 0x2000,
+  cross: 0x4000,
+} as const;
 
 /** Low Rank has one of each kind; High Rank only equipment; G Rank nothing. */
 const POOL: PactPool = [
@@ -100,6 +112,10 @@ const runtime = () =>
 /** The blob, the hooks and a quest in a CPU; the printer records the lines drawn. */
 /** Every rarity at every rank and star level: the pool's test pieces have none. */
 const ANY_LEVEL = Buffer.alloc(3 * 16, 0xf0);
+
+type Printed = { x: number; y: number; raw: string; text: string };
+/** What each frame printed, where, with its codes: by the lines `frame` returned. */
+const PRINTED = new WeakMap<string[], Printed[]>();
 
 function quest(
   pool: PactPool = POOL,
@@ -133,12 +149,15 @@ function quest(
   const arg = (k: number) => cpu.reg[4 + k]! >>> 0;
 
   let lines: string[] = [];
+  let printed: Printed[] = [];
   let windows: number[][] = [];
   let fills: number[][] = [];
   let icons: number[][] = [];
   let pieces: number[][] = [];
+  let sounds: number[] = [];
   let buttons = 0;
   let stickY = 0x80;
+  let stickX = 0x80;
   const layers = () => [cpu.u8(HUD + 0x534), cpu.u8(PRINTER + 0x12f)];
   cpu.native.set(HUD_UPDATE, () => 0);
   cpu.native.set(GAUGES, () => 0);
@@ -154,7 +173,7 @@ function quest(
   // The system's controller read, into a SceCtrlData: buttons at +4, the stick at +8.
   cpu.native.set(CTRL_READ, () => {
     cpu.setU32(arg(0) + 4, buttons);
-    cpu.setU8(arg(0) + 8, 0x80);
+    cpu.setU8(arg(0) + 8, stickX);
     cpu.setU8(arg(0) + 9, stickY);
     return 1;
   });
@@ -194,23 +213,30 @@ function quest(
     pieces.push([...[1, 2, 3, 4, 5, 6, 7].map(arg), cpu.u32(cpu.reg[29]! >>> 0)]);
     return 0;
   });
+  // sound(object, 0, id, 0, 0, 0, 0, 0, [sp] 0)
+  cpu.native.set(EXTERNS.rf_sound, () => {
+    assert.equal(arg(0), SOUND_OBJECT);
+    sounds.push(arg(2));
+    return 0;
+  });
   cpu.native.set(EXTERNS.rf_print, () => {
     assert.equal(arg(0), PRINTER);
     assert.equal(cpu.string(arg(3)), "%s");
     assert.deepEqual(layers(), [14, 5]);
+    const raw = Buffer.from(cpu.bytes(cpu.reg[8]! >>> 0, 96))
+      .toString("utf8")
+      .split("\0")[0]!;
     // Without the colour (~Cnn) and button icon (~Bnn) codes.
-    lines.push(
-      Buffer.from(cpu.bytes(cpu.reg[8]! >>> 0, 80))
-        .toString("utf8")
-        .split("\0")[0]!
-        .replace(/~[CB]\d\d/g, ""),
-    );
+    const text = raw.replace(/~[CB]\d\d/g, "");
+    lines.push(text);
+    printed.push({ x: arg(1) | 0, y: arg(2) | 0, raw, text });
     return 0;
   });
 
   cpu.write(EXTERNS.rf_game_task + 0x20, Buffer.from("game_task\0"));
   cpu.setU32(EXTERNS.rf_printer, PRINTER);
   cpu.setU32(EXTERNS.rf_pad, PAD);
+  cpu.setU32(EXTERNS.rf_sound_object, SOUND_OBJECT);
   cpu.setU32(EXTERNS.rf_monsters, MANAGER);
   cpu.setU8(EXTERNS.rf_em_chunks + LARGE * 0x1d0 + 0x14f, 1);
   cpu.setU32(HUD + 0x530, HUNTER);
@@ -288,17 +314,21 @@ function quest(
   };
 
   /** A frame: the pad, then game_task's HUD update and the gauges inside it. */
-  const frame = (pressed = 0, hud = true, stick = 0x80) => {
+  const frame = (pressed = 0, hud = true, stick = 0x80, stickAcross = 0x80) => {
     lines = [];
+    printed = [];
     windows = [];
     fills = [];
     icons = [];
     pieces = [];
+    sounds = [];
     buttons = pressed;
     stickY = stick;
+    stickX = stickAcross;
     cpu.call(hooks.stubs[2]!, [CTRL]);
     cpu.call(hooks.stubs[0]!, [HUD]);
     if (hud) cpu.call(hooks.stubs[1]!, [HUD]);
+    PRINTED.set(lines, printed);
     return lines;
   };
   /** Presses a button for a frame, then lets go. */
@@ -324,6 +354,7 @@ function quest(
     fills: () => fills,
     icons: () => icons,
     pieces: () => pieces,
+    sounds: () => sounds,
     layers,
     /** The quest is completed: the game rolls its rewards. */
     complete: () => cpu.call(hooks.stubs[3]!, [0x09a10000]),
@@ -334,18 +365,31 @@ function quest(
 
 type Quest = ReturnType<typeof quest>;
 
+/** The cards' layout, as pact.c draws them. */
+const CARD = { x: 12, y: 68, w: 148, gap: 6, h: 128, penaltyFrom: 80 } as const;
+const FOOT_Y = CARD.y + CARD.h + 6;
 /**
- * The window's offers: each a box (□ or ■), its penalty, then its reward,
- * after a star unless it's an item or piece, which gets its icon instead.
+ * The window's offers, a card each: its reward's name (in yellow once it's
+ * taken), then its penalty, each on one line or two.
  */
 function offers(lines: string[]) {
-  const out: { penalty: string; reward: string; star: boolean }[] = [];
-  lines.forEach((line, k) => {
-    if (line !== "□" && line !== "■") return;
-    const star = lines[k + 2] === "★";
-    out.push({ penalty: lines[k + 1]!, reward: lines[k + (star ? 3 : 2)]!, star });
-  });
-  return out;
+  const cards = [0, 1, 2].map(() => ({
+    reward: [] as string[],
+    penalty: [] as string[],
+    taken: false,
+  }));
+  for (const { x, y, raw, text } of PRINTED.get(lines) ?? []) {
+    if (y < CARD.y - 10 || y >= FOOT_Y) continue;
+    const card = cards[Math.floor((x - CARD.x) / (CARD.w + CARD.gap))]!;
+    if (y >= CARD.y + CARD.penaltyFrom) card.penalty.push(text);
+    else {
+      card.reward.push(text);
+      card.taken ||= raw.startsWith("~C05");
+    }
+  }
+  return cards
+    .filter((c) => c.reward.length)
+    .map((c) => ({ penalty: c.penalty.join(" "), reward: c.reward.join(" "), taken: c.taken }));
 }
 
 test("a quest opens the window: three pacts, each a penalty and its reward, and a way out", () => {
@@ -362,8 +406,11 @@ test("a quest opens the window: three pacts, each a penalty and its reward, and 
     );
   }
   assert.ok(lines.includes("Hunt without a pact"));
-  assert.equal(lines[1], "□", "no subtitle: the offers come next");
-  assert.equal(lines.filter((l) => l === "□").length, 3, "three empty boxes");
+  assert.equal(lines[1], "Quest pays 900z", "what the quest pays, then the offers");
+  assert.ok(
+    o.every((x) => !x.taken),
+    "none taken",
+  );
 });
 
 test("while it's open the game gets no buttons, no stick, and the clock stands still", () => {
@@ -378,7 +425,7 @@ test("while it's open the game gets no buttons, no stick, and the clock stands s
 /** Moves from row `from` to the last row ("Seal the pact" / "Hunt without a pact") and presses it. */
 function seal(q: Quest, from: number) {
   q.press(from === 0 ? B.up : B.down);
-  q.press(B.circle);
+  q.press(B.cross);
 }
 
 test("taking no penalty changes nothing", () => {
@@ -416,8 +463,17 @@ function take(q: Quest, wanted: (o: { penalty: string; reward: string }) => bool
     if (wanted(o)) q.press(B.cross);
   });
   seal(q, 2);
-  q.frame();
+  closeWindow(q);
   return list;
+}
+
+/** Frames until the sealing is shown and the window (its frames the last to fade) closes. */
+function closeWindow(q: Quest) {
+  for (let k = 0; k < 100; k++) {
+    q.frame();
+    if (!q.windows().length) return;
+  }
+  throw new Error("the window stayed open");
 }
 
 type Kind = "hunt" | "delivery" | "gathering";
@@ -456,10 +512,13 @@ const reward = (re: RegExp) => (o: { reward: string }) => re.test(o.reward);
 test("taking a pact shows it, and the last row seals", () => {
   const q = quest();
   q.frame();
-  const lines = q.press(B.circle);
-  assert.equal(lines.filter((l) => l === "■").length, 1);
+  const lines = q.press(B.cross);
+  assert.deepEqual(
+    offers(lines).map((o) => o.taken),
+    [true, false, false],
+  );
   assert.ok(lines.includes("Seal the pact"));
-  const off = q.press(B.circle);
+  const off = q.press(B.cross);
   assert.ok(off.includes("Hunt without a pact"));
 });
 
@@ -724,23 +783,30 @@ test("capture or nothing only where every large monster can be captured", () => 
   }
 });
 
-test("a jackpot shows its item's icon and the rule; zenny alone where the rank has no rare item", () => {
+test("a jackpot shows its item's icon and no more words; zenny alone where the rank has no rare item", () => {
   const { q } = questOffering(glass);
-  const lines = q.frame();
+  q.frame();
   assert.ok(
     q.icons().some(([id]) => id === 204),
     "Dragonite Ore's icon",
   );
   q.press(B.down);
   const on = q.press(B.down); // the cursor on the jackpot, the last pact
-  assert.ok(!lines.some((line) => line.includes("No faints")), "only on the jackpot");
-  assert.ok(on.at(-2)!.includes("Choose"), "the controls stay");
-  assert.match(on.at(-1)!, /No faints; faster pays more$/);
+  assert.ok(!on.some((line) => /faster/i.test(line)), "no rule");
+  assert.equal(
+    on.filter((line) => /faint/.test(line)).length,
+    offers(on).filter((o) => /faint/.test(o.penalty)).length,
+    "faints only in penalties",
+  );
+  assert.ok(on.at(-1)!.includes("Choose"), "the controls, last");
   // High Rank's pool has no items: 100000z, as 900z ten times is less.
   const high = questOffering(glass, 2).q;
   const list = offers(high.frame());
   assert.equal(list.find(glass)!.reward, "Zenny +100000z");
-  assert.equal(list.find(glass)!.star, true);
+  assert.ok(
+    high.icons().some(([id]) => id === COIN_ITEM),
+    "the game's coin",
+  );
 });
 
 test("Glass holds health at 1, one cart, and pays its jackpot for a completed quest", () => {
@@ -1131,9 +1197,9 @@ test("rewards come from the quest's rank", () => {
 test("the next quest starts afresh, and a hidden HUD lets go of the pad", () => {
   const q = quest();
   q.frame();
-  q.press(B.circle);
+  q.press(B.cross);
   seal(q, 0);
-  q.frame();
+  closeWindow(q);
   q.setUpQuest(90000);
   // The new quest's clock is full again.
   q.cpu.setU32(QUEST + 0x10, 80000);
@@ -1141,7 +1207,7 @@ test("the next quest starts afresh, and a hidden HUD lets go of the pad", () => 
   q.setUpQuest(90000);
   q.settle();
   const lines = q.frame();
-  assert.equal(lines.filter((l) => l === "□").length, 3);
+  assert.ok(offers(lines).every((o) => !o.taken));
   for (let k = 0; k < 4; k++) q.frame(0, false);
   q.frame(B.circle, false);
   assert.equal(q.pad()[0], B.circle);
@@ -1211,35 +1277,233 @@ test("a quest after the village starts afresh even with less time on its clock",
   assert.equal(q.cpu.u32(QUEST + 0x10), 30000);
 });
 
-test("the window is the item card's frame over a shaded screen, above the HUD", () => {
+test("the window is three cards between two strips, the game's windows over a shaded screen, above the HUD", () => {
   const q = quest();
   const lines = q.frame();
-  const [[x, y, w, h, glyph, style]] = q.windows() as [number[]];
-  assert.equal(glyph, 14);
-  assert.equal(style, 0, "the card's frame");
-  assert.ok(x! + w! <= 480 && y! + h! <= 272, "on screen");
-  const [shade, bar] = q.fills();
-  assert.deepEqual(shade, [0, 0, 480, 272, 0, 0, 0, 0x90], "the screen, darkened");
-  assert.ok(bar![0]! > x! && bar![1]! > y! && bar![7]! < 0x90, "the cursor's bar");
+  const windows = q.windows();
+  assert.equal(windows.length, 5, "the header, three cards, the foot");
+  for (const [x, y, w, h, glyph, style] of windows) {
+    assert.equal(glyph, 14);
+    assert.equal(style, 0, "the card's frame");
+    assert.ok(
+      x! >= 0 && y! >= 34 && x! + w! <= 480 && y! + h! <= 272,
+      "on screen, under the gauges",
+    );
+  }
+  const cards = windows.slice(1, 4);
+  assert.deepEqual(
+    cards.map(([x, y, w, h]) => [x, y, w, h]),
+    [
+      [12, 65, 148, 128], // under the cursor: lifted
+      [166, 68, 148, 128],
+      [320, 68, 148, 128],
+    ],
+  );
+  const fills = q.fills();
+  assert.deepEqual(fills[0], [0, 0, 480, 272, 0, 0, 0, 0x70], "the screen, darkened");
+  for (const [fx, fy, fw, fh] of fills) {
+    assert.ok(fx! >= 0 && fy! >= 0 && fx! + fw! <= 480 && fy! + fh! <= 272, "on screen");
+  }
+  assert.ok(fills.length < 2500, "within the HUD's fill budget");
+  // The cursor: a yellow frame round the first card.
+  const marks = fills.filter(([, , , , r, g, b]) => r === 0xf0 && g === 0xd0 && b === 0x40);
+  assert.equal(marks.length, 4);
+  assert.ok(
+    marks.every(([mx, , mw]) => mx! >= 10 && mx! + mw! <= 162),
+    "round the first card",
+  );
   assert.ok(lines.at(-1)!.includes("Choose"), "the controls");
   assert.deepEqual(q.layers(), [9, 1], "the HUD's own layers back after");
 });
 
-test("item and equipment rewards show their own icons; the others a star", () => {
+test("a card's text breaks where its phrase does: after a colon or comma, before a value", () => {
+  const { q } = questOffering(penalty(/^Monsters' (attack|health) \+\d+%$/));
+  const lines = q.frame();
+  const o = offers(lines).find(penalty(/^Monsters'/))!;
+  assert.ok(lines.includes(o.penalty.replace(/ \+\d+%$/, "")), "Monsters' attack, then");
+  assert.ok(lines.includes(o.penalty.match(/\+\d+%$/)![0]), "+60%");
+  const glassQuest = questOffering(glass).q;
+  const g = glassQuest.frame();
+  assert.ok(g.includes("Glass: 1 health,") && g.includes("a faint fails"));
+});
+
+/** The red of a taken card's tick box. */
+const ticks = (q: Quest) =>
+  q.fills().filter(([, , , , r, g, b]) => r === 0xb8 && g === 0x28 && b === 0x1c);
+/** The light that crosses a card as it's sealed. */
+const shine = (q: Quest) =>
+  q.fills().filter(([, , , , r, g, b]) => r === 0xff && g === 0xf4 && b === 0xc0);
+
+test("sounds: the cursor ticks, a pact is taken and put back, and each card chimes as it's sealed", () => {
+  const q = quest();
+  q.frame();
+  q.frame(B.down);
+  assert.deepEqual(q.sounds(), [9]);
+  q.frame();
+  q.frame(B.cross);
+  assert.deepEqual(q.sounds(), [0x13], "taken");
+  q.frame();
+  q.frame(B.cross);
+  assert.deepEqual(q.sounds(), [0x14], "put back");
+  q.frame();
+  q.frame(B.cross);
+  q.frame();
+  q.frame(B.up);
+  q.frame();
+  q.frame(B.up); // to the seal row, past the third
+  q.frame();
+  q.frame(B.cross); // sealed this frame: the first card's chime with it
+  let chimes = q.sounds().filter((s) => s === 25).length;
+  for (let k = 0; k < 80; k++) {
+    q.frame();
+    chimes += q.sounds().filter((s) => s === 25).length;
+  }
+  assert.equal(chimes, 1, "one card");
+  // Hunting without a pact closes at once, with the choose sound.
+  const none = quest();
+  none.frame();
+  none.frame(B.up);
+  none.frame();
+  none.frame(B.cross);
+  assert.deepEqual(none.sounds(), [0x13]);
+  assert.deepEqual(none.frame(), []);
+  assert.equal(none.windows().length, 0);
+});
+
+test("only the disc's confirm button takes a pact and seals; the other does nothing", () => {
+  const q = quest(); // EU: Cross confirms
+  q.frame();
+  q.press(B.circle);
+  assert.ok(
+    offers(q.frame()).every((o) => !o.taken),
+    "Circle takes nothing",
+  );
+  q.press(B.cross);
+  assert.deepEqual(
+    offers(q.frame()).map((o) => o.taken),
+    [true, false, false],
+  );
+  q.press(B.up);
+  q.press(B.circle);
+  assert.ok(q.frame().includes("Seal the pact"), "Circle doesn't seal");
+  assert.deepEqual(q.sounds(), []);
+});
+
+test("left and right go along the cards, round the ends; from the foot, to the end they face", () => {
+  const q = quest();
+  q.frame();
+  const lifted = () =>
+    q
+      .windows()
+      .slice(1, 4)
+      .findIndex(([, y]) => y === 65);
+  assert.equal(lifted(), 0);
+  q.press(B.right);
+  assert.equal(lifted(), 1);
+  q.press(B.right);
+  q.press(B.right);
+  assert.equal(lifted(), 0, "round from the last to the first");
+  q.press(B.left);
+  assert.equal(lifted(), 2, "and back");
+  q.frame(0, true, 0x80, 0x10); // the stick, left
+  q.frame();
+  assert.equal(lifted(), 1);
+  q.press(B.down);
+  q.press(B.down);
+  assert.equal(lifted(), -1, "on the foot");
+  q.press(B.right);
+  assert.equal(lifted(), 0);
+  q.press(B.up);
+  q.press(B.left);
+  assert.equal(lifted(), 2);
+});
+
+test("sealing: the rest fall away, a gleam crosses each taken card in turn, the clock held, then it fades", () => {
+  const q = quest();
+  q.frame();
+  q.press(B.cross);
+  q.press(B.down);
+  q.press(B.down);
+  q.press(B.cross); // the first and third
+  assert.equal(ticks(q).length, 2, "two ticked");
+  q.press(B.down);
+  q.frame(B.cross);
+  const time = q.cpu.u32(QUEST + 0x10);
+  let lines = q.frame();
+  assert.ok(lines.includes("Pact sealed"));
+  assert.ok(!lines.some((l) => l.includes("Choose")), "no controls while it's sealed");
+  const gleams: number[] = [];
+  let frames = 0;
+  let faded = false;
+  while (q.windows().length && frames < 100) {
+    gleams.push(Math.min(...shine(q).map(([x]) => x!)));
+    q.cpu.setU32(QUEST + 0x10, 1); // the game ticks the clock
+    lines = q.frame();
+    if (q.windows().length) assert.equal(q.cpu.u32(QUEST + 0x10), time, "the clock waits");
+    faded ||= q.windows().length > 0 && !lines.length;
+    frames++;
+  }
+  assert.ok(frames > 20 && frames < 60, `about a second: ${frames} frames`);
+  assert.ok(gleams[0]! < 160, "the first card's gleam first");
+  assert.ok(
+    gleams.some((x) => x >= 320 && x < 480),
+    "then the third's",
+  );
+  assert.ok(faded, "the frames fade after the text");
+  q.frame();
+  assert.equal(q.cpu.u8(PAD + 0x17), 0, "the hunter can move");
+
+  const skip = quest();
+  skip.frame();
+  skip.press(B.cross);
+  skip.press(B.up);
+  skip.frame(B.cross);
+  skip.frame();
+  assert.deepEqual(skip.frame(B.cross), [], "closed by the press");
+  assert.equal(skip.windows().length, 0);
+  assert.equal(skip.cpu.u8(PAD + 0x17), 1, "held until the button is up");
+  skip.frame();
+  assert.equal(skip.cpu.u8(PAD + 0x17), 0);
+});
+
+/** The game's coin (Tigrex Coin's icon, gold) for zenny, and its "?" (Khezu Whelp Ice Cream's, white) for more rewards. */
+const COIN_ITEM = 890;
+const UNKNOWN_ITEM = 883;
+
+test("item and equipment rewards show their own icons; zenny the game's coin and more rewards its ?", () => {
   const item = reward(/ x\d+$/);
   const piece = reward(/^Bone Kris$/);
   const { q } = questOffering((o) => item(o));
   const list = offers(q.frame());
-  const icons = q.icons();
+  const all = q.icons();
+  assert.equal(all.length + q.pieces().length, 3, "an icon on every card");
+  assert.equal(q.pieces().length, list.filter(piece).length);
+  const ids0: Record<string, number> = {
+    "Iron Ore": 202,
+    "Machalite Ore": 203,
+    "Dragonite Ore": 204,
+  };
+  assert.deepEqual(
+    all.map(([id]) => id),
+    list
+      .filter((o) => !piece(o))
+      .map((o) =>
+        /^Zenny/.test(o.reward)
+          ? COIN_ITEM
+          : /^Quest rewards/.test(o.reward)
+            ? UNKNOWN_ITEM
+            : ids0[o.reward.replace(/ x\d+( \+\d+z)?$/, "")],
+      ),
+    "in card order",
+  );
+  const icons = all.filter(([id]) => id !== COIN_ITEM && id !== UNKNOWN_ITEM);
   const items = list.filter(item);
-  assert.equal(icons.length, items.length, "an icon for each item, none for the rest");
-  for (const o of list) assert.equal(o.star, !item(o) && !piece(o), o.reward);
 
   // Bone Kris: a melee weapon (type 5), ID 40, by the game's routine in its rarity's colour.
   const kris = questOffering(piece).q;
   offers(kris.frame());
   const [[type, id, x, y, w, h, alpha, dim]] = kris.pieces() as [number[]];
-  assert.deepEqual([type, id, w, h, alpha, dim], [5, 40, 16, 16, 0xff, 0]);
+  assert.deepEqual([type, id, w, h, alpha, dim], [5, 40, 32, 32, 0xff, 0]);
   assert.ok(x! > 0 && y! > 0 && x! + w! <= 480 && y! + h! <= 272, "on screen");
   const ids: Record<string, number> = {
     "Iron Ore": 202,
@@ -1249,7 +1513,11 @@ test("item and equipment rewards show their own icons; the others a star", () =>
   items.forEach((o, k) => {
     const [id, x, y, w, h, marks, alpha] = icons[k]!;
     assert.equal(id, ids[o.reward.replace(/ x\d+$/, "")]);
-    assert.deepEqual([w, h, marks, alpha], [16, 16, 0, 0xff], "the small icon, without overlays");
+    assert.deepEqual(
+      [w, h, marks, alpha],
+      [32, 32, 0, 0xff],
+      "twice the pouch's icon, without overlays",
+    );
     assert.ok(x! > 0 && y! > 0 && x! + w! <= 480 && y! + h! <= 272, "on screen");
   });
 });
@@ -1258,13 +1526,13 @@ test("the game's input lock holds while the window is open, and is handed back a
   const q = quest();
   q.frame();
   assert.equal(q.cpu.u8(PAD + 0x17), 1);
-  // The stick moves the cursor too: down to the last row, then Circle.
+  // The stick moves the cursor too: down to the last row, then Cross (the disc's confirm).
   for (let k = 0; k < 3; k++) {
     q.frame(0, true, 0xff);
     q.frame();
   }
-  q.frame(B.circle);
-  assert.equal(q.cpu.u8(PAD + 0x17), 1, "held while Circle is down");
+  q.frame(B.cross);
+  assert.equal(q.cpu.u8(PAD + 0x17), 1, "held while Cross is down");
   assert.deepEqual(q.frame(), [], "the window is closed");
   assert.equal(q.cpu.u8(PAD + 0x17), 0);
 });
@@ -1279,7 +1547,7 @@ test("a lock the game holds itself is left alone", () => {
   q.settle();
   q.frame();
   q.frame(B.up);
-  q.frame(B.circle);
+  q.frame(B.cross);
   q.frame();
   assert.equal(q.cpu.u8(PAD + 0x17), 1);
   q.cpu.setU8(PAD + 0x17, 0); // the dialogue closes

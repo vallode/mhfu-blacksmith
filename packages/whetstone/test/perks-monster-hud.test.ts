@@ -16,7 +16,7 @@ const HUNTER = 0x09b30000;
 const MONSTER = 0x09b40000;
 const GUILD_POINTS = SAVE + 0x696ec;
 /** `struct rf_save_data`'s perks (`blob/rf.h`): a bit per perk owned. */
-const PERKS = SAVE + 0x666e0 + 0xc4;
+const PERKS = SAVE + 0x666e0 + 0x7c4;
 /** The map's test (EU) and the Capture Guru skill getter (EU) the game would call. */
 const MAP_SHOWS = 0x08844578;
 const HAS_SKILL = 0x088d6ac8;

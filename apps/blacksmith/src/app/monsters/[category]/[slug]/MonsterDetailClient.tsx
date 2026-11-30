@@ -7,9 +7,10 @@ import { hitzoneBest, hitzoneTable, hitzoneZero } from "@/styles/tables";
 import type { MonsterCategory } from "@/lib/constants";
 import { useMonster, useQuests } from "@/lib/client-data";
 import ModelViewer, { type ModelAttack, type ModelCapsule } from "@/components/ModelViewer";
-import HitzoneControls, { type HitzonePart } from "@/components/HitzoneControls";
+import { HitzoneLegend, type HitzonePart, HitzoneSwitches } from "@/components/HitzoneControls";
 import MonsterBreaks from "@/components/MonsterBreaks";
 import ModelPopover, { ModelButton } from "@/components/ModelPopover";
+import MonsterAttacks from "@/components/MonsterAttacks";
 import MonsterDrops from "@/components/MonsterDrops";
 import MonsterQuests from "@/components/MonsterQuests";
 import MonsterStatus from "@/components/MonsterStatus";
@@ -32,6 +33,10 @@ import CrownCutoffs from "@/components/CrownCutoffs";
 import { usePreferences } from "@/context/PreferencesContext";
 import { useSave } from "@/context/SaveContext";
 import {
+  ATTACK_KINDS,
+  attackColor,
+  attackKind,
+  useMonsterAttackMotions,
   useMonsterAttacks,
   useMonsterHitboxes,
   useMonsterModel,
@@ -167,9 +172,26 @@ export default function MonsterDetailClient({ category, slug }: Props) {
   const hitboxes = useMonsterHitboxes(modelUrl);
   const [showHitzones, setShowHitzones] = useState(false);
   const attacks = useMonsterAttacks(modelUrl);
+  const attackMotions = useMonsterAttackMotions(modelUrl);
   const unusedMotions = useMonsterUnusedMotions(modelUrl);
-  const [showAttacks, setShowAttacks] = useState(false);
-  const shownAttacks: ModelAttack[] | undefined = (showAttacks && attacks) || undefined;
+  /** Whether the attack hitboxes show while an attack can hit (the motion lists split either way). */
+  const [showAttacks, setShowAttacks] = useState(true);
+  // Each attack in its element's colour (`attacks` stays undefined while loading, null if none).
+  const coloredAttacks = useMemo(
+    () => attacks && attacks.map((a): ModelAttack => ({ ...a, color: attackColor(attackKind(a)) })),
+    [attacks],
+  );
+  // The attack colours this monster uses, in the legend's order. Built from
+  // the whole file: an attack whose joints are all missing from the model
+  // would list a colour no box draws.
+  const attackKinds = useMemo(() => {
+    if (!attacks) return [];
+    const present = new Set(attacks.map(attackKind));
+    return ATTACK_KINDS.filter((kind) => present.has(kind)).map((kind) => ({
+      color: attackColor(kind),
+      label: t.monsters.hitzones.attackKinds[kind],
+    }));
+  }, [attacks, t]);
   /** The hunter beside the model, to scale. */
   const [showHunter, setShowHunter] = useState(true);
   // A part or break hovered in the hitzone tab or the legend, and one picked
@@ -324,6 +346,11 @@ export default function MonsterDetailClient({ category, slug }: Props) {
                     ))}
                   </tbody>
                 </table>
+                {monster.flinch_shared && hitzoneEntries.length > 1 && (
+                  <p className="text-fine leading-[1.4] whitespace-normal text-white/60">
+                    {t.monsters.hitzones.flinchShared}
+                  </p>
+                )}
                 {breaks.length > 0 && (
                   <MonsterBreaks
                     breaks={breaks}
@@ -337,6 +364,15 @@ export default function MonsterDetailClient({ category, slug }: Props) {
           },
         ]
       : [];
+  const attackTab: Tab[] = attacks?.length
+    ? [
+        {
+          id: "attacks",
+          label: t.monsters.detail.tabs.attacks,
+          content: <MonsterAttacks attacks={attacks} motions={attackMotions} />,
+        },
+      ]
+    : [];
   const statusTab: Tab[] = monster.tolerances
     ? [
         {
@@ -411,7 +447,14 @@ export default function MonsterDetailClient({ category, slug }: Props) {
   // game gives capture rewards for.
   const record = showHuntRecords ? monsterRecordFor(save?.monsters, monster.name) : null;
   const effects = monsterEffects(monster);
-  const tabs: MonsterTab[] = [...hitzoneTab, ...statusTab, ...dropTabs, ...questTab, ...spawnTab];
+  const tabs: MonsterTab[] = [
+    ...hitzoneTab,
+    ...statusTab,
+    ...attackTab,
+    ...dropTabs,
+    ...questTab,
+    ...spawnTab,
+  ];
 
   return (
     <>
@@ -534,28 +577,42 @@ export default function MonsterDetailClient({ category, slug }: Props) {
               src={modelUrl}
               label={name}
               capsules={capsules}
-              attacks={shownAttacks}
+              attacks={coloredAttacks ?? undefined}
+              showAttacks={showAttacks}
+              awaitAttacks={attacks === undefined}
               unusedMotions={unusedMotions ?? undefined}
               sizeHunter={monster.base_scale}
               showSizeHunter={showHunter}
+              controls={
+                hitboxParts.length > 0 || attacks || monster.base_scale ? (
+                  <HitzoneSwitches
+                    parts={hitboxParts}
+                    show={showHitzones}
+                    onShowChange={setShowHitzones}
+                    attacks={
+                      attacks
+                        ? { show: showAttacks, onShowChange: setShowAttacks, kinds: attackKinds }
+                        : undefined
+                    }
+                    hunter={
+                      monster.base_scale
+                        ? { show: showHunter, onShowChange: setShowHunter }
+                        : undefined
+                    }
+                  />
+                ) : undefined
+              }
             />
-            {(hitboxParts.length > 0 || attacks || monster.base_scale) && (
-              <HitzoneControls
-                parts={hitboxParts}
-                breaks={breaks
-                  .map((b, i) => ({ key: breakKey(i), name: breakLabel(t, b.name) }))
-                  .filter((_, i) => (breakHitzones[i]?.length ?? 0) > 0)}
-                show={showHitzones}
-                onShowChange={setShowHitzones}
-                pinned={pinnedPart}
-                onPin={setPinnedPart}
-                onHover={setHoveredPart}
-                attacks={attacks ? { show: showAttacks, onShowChange: setShowAttacks } : undefined}
-                hunter={
-                  monster.base_scale ? { show: showHunter, onShowChange: setShowHunter } : undefined
-                }
-              />
-            )}
+            <HitzoneLegend
+              parts={hitboxParts}
+              breaks={breaks
+                .map((b, i) => ({ key: breakKey(i), name: breakLabel(t, b.name) }))
+                .filter((_, i) => (breakHitzones[i]?.length ?? 0) > 0)}
+              show={showHitzones}
+              pinned={pinnedPart}
+              onPin={setPinnedPart}
+              onHover={setHoveredPart}
+            />
           </div>
         </ModelPopover>
       )}

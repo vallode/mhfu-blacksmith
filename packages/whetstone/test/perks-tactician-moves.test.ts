@@ -24,7 +24,7 @@ const CAMERA = 0x09b70000;
 const CAMERA_GLOBAL = 0x08a631b0;
 const EM_CHUNKS = 0x09b80000;
 /** `struct rf_save_data`'s perks (`blob/rf.h`): a bit per perk owned. */
-const PERKS = SAVE + 0x666e0 + 0xc4;
+const PERKS = SAVE + 0x666e0 + 0x7c4;
 /** The calls before the tactician track: the talk, the map and the seven Nerve checks. */
 const BEFORE = 9;
 const TACTICIAN_SITE = FIRST_CALL_SITE + BEFORE;

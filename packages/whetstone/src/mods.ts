@@ -36,6 +36,12 @@ import {
 import { findRatioSites, ratioObjects, type RatioSites } from "./patches/ratio.js";
 import { addCodeLoader } from "./patches/code-loader.js";
 import { type Combine, combineObjects, combineReport, prepareCombine } from "./patches/combine.js";
+import {
+  type ItemSets,
+  itemSetsObjects,
+  itemSetsReport,
+  prepareItemSets,
+} from "./patches/item-sets.js";
 import { damageObjects, findDamageExterns } from "./patches/damage.js";
 import { patchElementMotion } from "./patches/element-motion.js";
 import { eliteObjects, findEliteExterns } from "./patches/elite.js";
@@ -500,12 +506,14 @@ export function applyMods(
     const pipsOn = settings["smithy.improvePips"];
     const harvestOn = settings["farm.harvestAll"];
     const combineOn = settings["pouch.bulkCombine"];
+    const itemSetsOn = settings["pouch.itemSets"];
     const perksOn = settings["guild.perks"];
     if (sendAllOn && typeof sites === "string")
       reports.push(notApplied("Send All to Item Box", sites));
     if (pipsOn && typeof sites === "string") reports.push(notApplied("Improve pips", sites));
     if (harvestOn && typeof sites === "string") reports.push(notApplied("Harvest all", sites));
     if (combineOn && typeof sites === "string") reports.push(notApplied("Bulk combine", sites));
+    if (itemSetsOn && typeof sites === "string") reports.push(notApplied("Item sets", sites));
     if (perksOn && typeof sites === "string") reports.push(notApplied("Guild perks", sites));
     if (
       (hit ||
@@ -518,6 +526,7 @@ export function applyMods(
         pipsOn ||
         harvestOn ||
         combineOn ||
+        itemSetsOn ||
         perksOn) &&
       typeof sites !== "string"
     ) {
@@ -533,6 +542,7 @@ export function applyMods(
         if (pipsOn) reports.push(notApplied("Improve pips", found));
         if (harvestOn) reports.push(notApplied("Harvest all", found));
         if (combineOn) reports.push(notApplied("Bulk combine", found));
+        if (itemSetsOn) reports.push(notApplied("Item sets", found));
         if (perksOn) reports.push(notApplied("Guild perks", found));
       } else {
         optional.push(...menuObjects());
@@ -590,6 +600,17 @@ export function applyMods(
         combine = found;
       }
     }
+    // Item sets: three calls of the menu's hook and the Item Box menu's new row, so they go in (and out) with them.
+    let itemSets: ItemSets | null = null;
+    if (menus && itemSetsOn) {
+      const found = prepareItemSets(game.eboot!, game.lobbyTask, externs.rf_box!);
+      if (typeof found === "string") reports.push(notApplied("Item sets", found));
+      else {
+        optional.push(...itemSetsObjects());
+        Object.assign(externs, found.externs);
+        itemSets = found;
+      }
+    }
     // Guild perks: calls of the menu's hook, so they go in (and out) with them.
     let perks: Perks | null = null;
     if (menus && perksOn && typeof sites !== "string") {
@@ -645,6 +666,7 @@ export function applyMods(
         improvePips ||
         harvest ||
         combine ||
+        itemSets ||
         perks)
     ) {
       // Hook 8's other calls; harvest.c, combine.c and perks.c know theirs by its site.
@@ -660,6 +682,12 @@ export function applyMods(
       if (combine) {
         externs.rf_combine_site = FIRST_CALL_SITE + calls.length;
         calls.push(...combine.calls);
+      }
+      if (itemSets) {
+        externs.rf_item_sets_label_site = FIRST_CALL_SITE + calls.length;
+        externs.rf_item_sets_run_site = FIRST_CALL_SITE + calls.length + 1;
+        externs.rf_item_sets_draw_site = FIRST_CALL_SITE + calls.length + 2;
+        calls.push(...itemSets.calls);
       }
       if (perks) {
         externs.rf_perks_site = FIRST_CALL_SITE + calls.length;
@@ -836,6 +864,21 @@ export function applyMods(
                   : "the code loader isn't on this disc",
               ),
         );
+      }
+      if (itemSets) {
+        if (loader.applied && !wentLean) {
+          itemSets.patch(edits.overlay(game.lobbyTask));
+          reports.push(itemSetsReport());
+        } else {
+          reports.push(
+            notApplied(
+              "Item sets",
+              loader.applied
+                ? "it goes in with the START menu entry, which didn't fit"
+                : "the code loader isn't on this disc",
+            ),
+          );
+        }
       }
       if (perks && loader.applied && !wentLean && options.perksBoard) {
         testing.push(

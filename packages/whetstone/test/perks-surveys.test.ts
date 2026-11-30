@@ -26,7 +26,7 @@ const SAVE_MAP = 0x6af10;
 const AREA = 36;
 const GUILD_POINTS = SAVE + 0x696ec;
 /** `struct rf_save_data`'s perks (`blob/rf.h`): a bit per perk owned. */
-const PERKS = SAVE + 0x666e0 + 0xc4;
+const PERKS = SAVE + 0x666e0 + 0x7c4;
 
 /** The tree's perks by name, in their order (`blob/perks-chart.h`). */
 const NAMES = [

@@ -105,7 +105,7 @@ export interface MonsterChunk {
   /** Hitzone tables, or null if the pointer doesn't lead to well-formed ones. */
   hitzones: HitzoneRow[][] | null;
   tolerances: Tolerances;
-  /** Each body part's flinch threshold, or null if the pointer doesn't lead to a record. */
+  /** Each body part's flinch threshold, as many as the record's mode, or null if the pointer doesn't lead to a record. */
   flinchThresholds: (number | null)[] | null;
 }
 
@@ -117,14 +117,23 @@ const NO_PART = 0xffff;
 /**
  * The record `PartDurabilityPTR` points to: nine u16 values, one per body
  * part as the hitbox capsules number them (0xFFFF: no such part), then a u16
- * count of parts and a zero u32. Each is the damage a part takes before the
- * monster flinches: on a flinch, `game_task` (EU `0x09AD3B10`) refills the
- * part's counter (monster `+0x580 + part * 8`) from it, and the damage
- * routine (EU `0x09AC7B04`) subtracts each hit's damage to the part from
- * that counter and flinches the monster when it runs out. In some cases
- * (EU `0x09AD3B88`) the refill multiplies it by the fourth float of the
- * quest's stat multiplier row (`multipliers.ts`): 1.0 up to 2.5 in G rank.
- * Part 8, where present, has no hitbox capsules (the severed tail?).
+ * flinch mode and a zero u32. Each value is the damage a part takes before
+ * the monster flinches: each frame the monster's update (EU `0x09AC79F0`)
+ * takes the part's damage times the monster's defense multiplier, the same
+ * as its HP loses, off the part's counter (monster `+0x580 + part * 8`), and
+ * flinches the monster when it runs out; `game_task` (EU `0x09AD3B10`) then
+ * refills it from the record. Nothing else drains or refills it, so the
+ * damage doesn't decay. The refill and the spawn multiply the value by the
+ * fourth float of the quest's stat multiplier row (EU `0x09AD3B88`,
+ * `multipliers.ts`: 1.0 up to 2.5 in G rank) only in quests with
+ * `scales_flinch` (`emit/quests.ts` `FLINCH_SCALING_FLAG`), or for parts
+ * the species' own code marks.
+ *
+ * The mode (monster `+0x4C2`) is how many values the result has: 1 is one
+ * counter for the whole body, which every part's damage goes into; 8 is
+ * one counter per part 0-7; 9 adds part 8, which has no hitbox capsules
+ * and, run out, calls the species' own code instead of flinching (likely
+ * the tail cut).
  */
 export function readFlinchThresholds(ovl: OvlFile, pointer: number): (number | null)[] | null {
   if (!ovl.isOwnVaddr(pointer)) return null;

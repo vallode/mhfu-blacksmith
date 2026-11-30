@@ -39,6 +39,9 @@ typedef signed char s8;
 #define RF_SAVE_DATA 0x666E0
 #define RF_SAVE_DATA_BYTES 4216
 #define RF_SAVE_DATA_MAGIC 0x31534652 /* "RFS1" */
+#define RF_ITEM_SETS 16
+#define RF_POUCH_SLOTS 24
+#define RF_ITEM_SET_NAME 40 /* a set's name: UTF-8, up to 12 characters (3 bytes each), then 0 */
 struct rf_save_data {
   u32 empty; /* always 0: an empty Guild Card slot to the game */
   u32 magic;
@@ -74,6 +77,11 @@ struct rf_save_data {
   u8 camera_aspect;
   /* The HUD's place on a narrower screen (ratio.c): off 0 or on 1, + 1 */
   u8 hud_edges;
+  /* Item sets (item-sets.c): pouch snapshots, each slot's item (0 none) and amount */
+  u16 item_set_items[RF_ITEM_SETS][RF_POUCH_SLOTS];
+  u8 item_set_amounts[RF_ITEM_SETS][RF_POUCH_SLOTS];
+  /* and each set's name, empty for "Set 1" and so on */
+  char item_set_names[RF_ITEM_SETS][RF_ITEM_SET_NAME];
   /* Guild perks (perks.c): a bit per perk owned, by its place in the tree */
   u32 perks[8];
   /* Guild perks' gates (perks-gates.c): quest clears counted from now on */
@@ -85,6 +93,7 @@ struct rf_save_data {
   u16 gate_nets;     /* bug nets broken */
   u16 gate_gathered; /* points gathered */
 };
+_Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 
 /* The save's Guild Points (u32). */
 #define RF_SAVE_GUILD_POINTS 0x696EC

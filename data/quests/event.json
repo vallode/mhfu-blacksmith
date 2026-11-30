@@ -196,7 +196,8 @@
       },
       "small_monsters": [],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": true
     },
     {
       "id": 60011,
@@ -409,7 +410,8 @@
       },
       "small_monsters": [],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": true
     },
     {
       "id": 60012,
@@ -669,7 +671,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": true
     },
     {
       "id": 60013,
@@ -985,7 +988,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": true
     },
     {
       "id": 60014,
@@ -1245,7 +1249,8 @@
       },
       "small_monsters": [],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": true
     },
     {
       "id": 60015,
@@ -1479,7 +1484,8 @@
       },
       "small_monsters": [],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": true
     },
     {
       "id": 60016,
@@ -1750,7 +1756,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": true
     },
     {
       "id": 60017,
@@ -2080,7 +2087,8 @@
       },
       "small_monsters": [],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": true
     },
     {
       "id": 60018,
@@ -2656,7 +2664,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": true
     },
     {
       "id": 60019,
@@ -3077,7 +3086,8 @@
       },
       "small_monsters": [],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": true
     },
     {
       "id": 60020,
@@ -3309,7 +3319,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": true
     },
     {
       "id": 60021,
@@ -3513,7 +3524,8 @@
       },
       "small_monsters": [],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": true
     },
     {
       "id": 60022,
@@ -3874,7 +3886,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": true
     },
     {
       "id": 60023,
@@ -4119,7 +4132,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": false
     },
     {
       "id": 60024,
@@ -4655,7 +4669,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": false
     },
     {
       "id": 60025,
@@ -4961,7 +4976,8 @@
       },
       "small_monsters": [],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": false
     },
     {
       "id": 60026,
@@ -5451,7 +5467,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": false
     },
     {
       "id": 60027,
@@ -5961,7 +5978,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": false
     },
     {
       "id": 60028,
@@ -6308,7 +6326,8 @@
       },
       "small_monsters": [],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": false
     },
     {
       "id": 60029,
@@ -6522,7 +6541,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": false
     },
     {
       "id": 60030,
@@ -6742,7 +6762,8 @@
       },
       "small_monsters": [],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": true
     },
     {
       "id": 60031,
@@ -6856,7 +6877,8 @@
       },
       "small_monsters": [],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": true
     },
     {
       "id": 60032,
@@ -7070,7 +7092,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": true
     },
     {
       "id": 60033,
@@ -7299,7 +7322,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": false
     },
     {
       "id": 60034,
@@ -7423,7 +7447,8 @@
       },
       "small_monsters": [],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": true
     },
     {
       "id": 60035,
@@ -7744,7 +7769,8 @@
       },
       "small_monsters": [],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": true
     },
     {
       "id": 60037,
@@ -8195,7 +8221,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": true
     },
     {
       "id": 60038,
@@ -8419,7 +8446,8 @@
       },
       "small_monsters": [],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": true
     }
   ]
 }

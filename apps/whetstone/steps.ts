@@ -124,6 +124,7 @@ const recommended: Partial<WhetstoneSettings> = {
   "smithy.improvePips": true,
   "farm.harvestAll": true,
   "pouch.bulkCombine": true,
+  "pouch.itemSets": true,
 };
 
 export const PRESETS: readonly Preset[] = [
@@ -131,7 +132,7 @@ export const PRESETS: readonly Preset[] = [
     name: "Recommended",
     points: [
       "Photo mode, key quest marks and gathering nodes on the area map",
-      "Send All to Item Box, improve pips, harvest all and bulk combine",
+      "Send All to Item Box, improve pips, harvest all, bulk combine and item sets",
       "The camera, HUD and monsters as the game has them",
     ],
     changes: recommended,
@@ -171,7 +172,7 @@ export const PRESETS: readonly Preset[] = [
   {
     name: "Defaults",
     points: [
-      "Send All to Item Box, improve pips, harvest all, bulk combine and Poogie's luck",
+      "Send All to Item Box, improve pips, harvest all, bulk combine, item sets and Poogie's luck",
       "Everything else as the game has it",
     ],
     changes: {},

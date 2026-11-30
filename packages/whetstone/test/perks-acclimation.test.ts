@@ -90,7 +90,7 @@ function world({ map = 3, frames = FRAMES, flag = 1 } = {}) {
   const own = (...names: string[]) => {
     for (const name of names) {
       const k = at(name);
-      const word = SAVE + 0x666e0 + 0xc4 + (k >> 5) * 4;
+      const word = SAVE + 0x666e0 + 0x7c4 + (k >> 5) * 4;
       cpu.setU32(word, cpu.u32(word) | (1 << (k & 31)));
     }
   };

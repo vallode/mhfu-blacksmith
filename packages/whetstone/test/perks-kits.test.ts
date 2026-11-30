@@ -22,10 +22,10 @@ const GATHER_SITE = FIRST_CALL_SITE + 0x3000;
 /** The pouch's offset in the save (EU and FUC), from pouch_slot's own constants. */
 const POUCH = 0x6aea6;
 /** `struct rf_save_data`'s kit counters (`blob/rf.h`), from its start. */
-const GATE_PICKS = SAVE + 0x666e0 + 0xf6;
-const GATE_NETS = SAVE + 0x666e0 + 0xf8;
-const GATE_GATHERED = SAVE + 0x666e0 + 0xfa;
-const PERKS = SAVE + 0x666e0 + 0xc4;
+const GATE_PICKS = SAVE + 0x666e0 + 0x7f6;
+const GATE_NETS = SAVE + 0x666e0 + 0x7f8;
+const GATE_GATHERED = SAVE + 0x666e0 + 0x7fa;
+const PERKS = SAVE + 0x666e0 + 0x7c4;
 
 const NAMES = [
   ...readFileSync(new URL("../blob/perks-chart.h", import.meta.url), "utf8").matchAll(

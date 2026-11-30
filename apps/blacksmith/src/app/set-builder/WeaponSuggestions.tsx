@@ -189,7 +189,9 @@ function MisfitNote({ misfit }: { misfit: WeaponMisfit }) {
     <span className="text-fine text-negative">
       {misfit.kind === "slots"
         ? text.fewerSlots(misfit.slots)
-        : text.needs(t.equipment.tierLabel(misfit.needs))}
+        : misfit.kind === "noRoute"
+          ? text.noRoute
+          : text.needs(t.equipment.tierLabel(misfit.needs))}
     </span>
   );
 }
@@ -207,7 +209,7 @@ function WeaponStats({ weapon: w }: { weapon: Weapon }) {
           <img
             src={`/images/${e.name.toLowerCase()}.png`}
             alt={t.common.elements[e.name] ?? e.name}
-            className="size-[1.4rem] pixelated"
+            className="size-[1.6rem] pixelated"
           />
           {formatNumber(e.attack)}
         </span>

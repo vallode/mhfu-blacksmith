@@ -661,8 +661,9 @@ test("the cave holds the loader with every hook and the START menus", () => {
       o.load ? 0x08870aec : undefined,
       o.hit ? 0x09c44f08 : undefined,
       o.menus ? menus : [],
-      // Send All to Item Box's label call and the target camera's.
-      o.menus ? [call(0x08810100), call(0x08810200)] : [],
+      // Hook 8's other calls: Send All to Item Box's label, the target camera's,
+      // improve pips', harvest all's, bulk combine's and item sets' three.
+      o.menus ? Array.from({ length: 8 }, (_, k) => call(0x08810100 + k * 0x100)) : [],
       o.pick ? pick : undefined,
     ).code.length;
   const all = loader + gate({ card: true, load: true, hit: true, menus: true, pick: true });

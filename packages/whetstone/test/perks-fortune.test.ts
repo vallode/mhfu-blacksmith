@@ -73,7 +73,7 @@ const EXTERNS = {
 };
 
 /** `struct rf_save_data`'s perks (`blob/rf.h`): a bit per perk owned. */
-const PERKS = SAVE + 0x666e0 + 0xc4;
+const PERKS = SAVE + 0x666e0 + 0x7c4;
 /** The reward box: 32 slots of item and amount, 4 bytes each. */
 const BOX = SAVE + 0x390;
 

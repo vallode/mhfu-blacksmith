@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { breakConditions, breakIndex, breakKey, flinchThreshold } from "../src/lib/monster-breaks";
+import {
+  breakConditions,
+  breakIndex,
+  breakKey,
+  flinchThreshold,
+  wholeBodyFlinch,
+} from "../src/lib/monster-breaks";
 
 test("breakConditions phrases the flinch count, HP and damage", () => {
   assert.deepEqual(breakConditions({ name: "wing", parts: [1, 2], flinches: 1 }), ["1st flinch"]);
@@ -40,4 +46,16 @@ test("flinchThreshold gives one value or the range of a row's parts", () => {
   // Missing parts (null, or past the record) don't count.
   assert.equal(flinchThreshold([130, null], [1, 4]), null);
   assert.equal(flinchThreshold([130, null], [0, 1]), "130");
+});
+
+test("wholeBodyFlinch is the one-threshold record", () => {
+  assert.equal(wholeBodyFlinch([200]), true);
+  assert.equal(wholeBodyFlinch([130, 100, 100, 100, 100, 100, 80, 80]), false);
+});
+
+test("flinchThreshold gives a whole-body counter to every row", () => {
+  // Hermitaur: one counter, and its hitboxes aren't part 0.
+  assert.equal(flinchThreshold([100], [3]), "100");
+  assert.equal(flinchThreshold([100], []), "100");
+  assert.equal(flinchThreshold([null], [0]), null);
 });
