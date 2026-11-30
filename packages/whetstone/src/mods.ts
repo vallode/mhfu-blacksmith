@@ -782,7 +782,7 @@ export function applyMods(
       if (perks) {
         reports.push(
           loader.applied && !wentLean
-            ? perksReport()
+            ? perksReport(perks.notes)
             : notApplied(
                 "Guild perks",
                 loader.applied

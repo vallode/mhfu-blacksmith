@@ -34,6 +34,8 @@ const EXTERNS = {
   rf_sound_object: 0x08a62d8c,
   rf_reward_confirm: 0x4000,
   rf_perks_board: 1,
+  rf_gates_cleared: 0x0884fe80,
+  rf_perks_gates: 1,
 };
 /** The chat talk's call in lobby_task, and the map draw's has_map (EU). */
 const TALK_CALL = 0x09a7af38;
@@ -102,6 +104,7 @@ function hall({ points = 5000, board = false } = {}) {
   cpu.load(HOOKS, hooks.code);
   const arg = (k: number) => cpu.reg[k]! >>> 0;
   cpu.native.set(PAD_READ, () => 1);
+  cpu.native.set(EXTERNS.rf_gates_cleared, () => 0);
 
   let npc = PERKS_NPC;
   let gameTalks = 0;

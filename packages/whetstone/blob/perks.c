@@ -203,7 +203,8 @@ static int nerve(u32 p) {
   return p != ROOT && g->kind == G_MILESTONE && g->what >= CT_HUNT_BULLDROME &&
          g->what <= CT_HUNT_UKANLOS && ends_with(perks[p].name, " Nerve");
 }
-static int built(u32 p) { return nerve(p); }
+static int gates_built(u32 p);
+static int built(u32 p) { return nerve(p) || gates_built(p); }
 /* Whether an owned Nerve perk covers `species`. */
 static int nerve_covers(u32 species) {
   for (u32 p = 1; p < PERKS; p++) {
@@ -215,6 +216,7 @@ static int nerve_covers(u32 species) {
   }
   return 0;
 }
+#include "perks-gates.c"
 /* The design board's disc (a test build: src/patches/perks.ts): 2, else 1. */
 static int board_disc(void) { return (u32)rf_perks_board == 2; }
 static int for_sale(u32 p) { return built(p) || board_disc(); }
@@ -235,8 +237,8 @@ static int at_edge(u32 p) {
 }
 
 /*
- * Gates' progress. The trackers aren't built: the design board's disc makes it up
- * (perks-chart.h), and otherwise nothing counts yet.
+ * Gates' progress: perks-gates.c counts it on a normal disc, and the design
+ * board's disc makes it up (perks-chart.h).
  */
 static u16 *box_slot(u32 item) {
   for (u32 k = 0; k < sizeof board_box / sizeof board_box[0]; k++) {
@@ -250,10 +252,16 @@ static u32 progress(const gate_t *g) {
     for (u32 k = 0; k < AREA_SURVEYS; k++) n += owned(area_surveys[k]);
     return n;
   }
-  if (!board_disc()) return 0;
+  if (g->kind == G_DEPOSIT) {
+    if (board_disc()) return box_slot(g->what) ? *box_slot(g->what) : 0;
+    return deposit_count(g->what);
+  }
+  if (!board_disc()) {
+    u32 n;
+    return gates_progress(g, &n) ? n : 0;
+  }
   if (g->kind == G_HR) return BOARD_HR;
   if (g->kind == G_VILLAGE) return BOARD_VILLAGE;
-  if (g->kind == G_DEPOSIT) return box_slot(g->what) ? *box_slot(g->what) : 0;
   return board_counters[g->what];
 }
 /* An area survey, while an owned perk's gate counts the surveys owned (Master Surveyor). */
@@ -1112,8 +1120,12 @@ static void tree_input(u32 p) {
     /* The deposit slip: × pays the items (from the Item Box) and buys; back closes it. */
     if (p & confirm_button()) {
       const gate_t *g = deposit_of(cursor);
-      u16 *have = box_slot(g->what);
-      if (have) *have = (u16)(*have - g->n);
+      if (board_disc()) {
+        u16 *have = box_slot(g->what);
+        if (have) *have = (u16)(*have - g->n);
+      } else {
+        deposit_pay(g->what, g->n);
+      }
       buy();
       slip = 0;
     } else if (p & back_button()) {
@@ -1235,4 +1247,5 @@ void rf_perks_init(u32 reason, u8 *s) {
   open = 0;
   rf_on(RF_HOOK_MENU, call);
   rf_on(RF_HOOK_PAD, pad);
+  rf_on(RF_HOOK_REWARDS, gates_rewards);
 }

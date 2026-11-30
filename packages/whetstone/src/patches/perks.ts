@@ -44,6 +44,7 @@ import type { Report } from "../report.js";
 import type { HookCall, HookSites } from "./game-hooks.js";
 import { findTextExterns } from "./hud-text.js";
 import { findUnique, hiLo, jumpTarget, maskImmediates } from "./mips.js";
+import { prepareGates } from "./perks-gates.js";
 import { findSoundExterns } from "./send-all.js";
 
 /** The Guild Hall Felyne's talk ID (`blob/perks.c`'s `FELYNE`). */
@@ -189,6 +190,8 @@ export interface Perks {
    * draw's `has_map`, then the reaction handlers' `has_skill` calls.
    */
   calls: HookCall[];
+  /** What the report should add (the gates' progress, when it can't be built). */
+  notes?: string[];
 }
 
 /** The perks' calls and externs, or why they can't be found. */
@@ -278,6 +281,12 @@ export function preparePerks(
   const [[hud, uses] = [0, 0]] = [...huds].sort((a, b) => b[1] - a[1]);
   if (uses < 2) return mismatch;
 
+  // The gates' progress: the game's cleared-quest test; without it the tree
+  // goes in as it is and its gates stay at zero off the design board.
+  const gates = prepareGates(vanillaEboot);
+  const notes =
+    typeof gates === "string" ? [`The gates' progress isn't counted: ${gates}.`] : undefined;
+
   return {
     externs: {
       ...text,
@@ -285,21 +294,25 @@ export function preparePerks(
       rf_chat_talk: talk,
       rf_show_message: showMessage,
       rf_town_hud: hud,
+      rf_perks_gates: typeof gates === "string" ? 0 : 1,
+      ...(typeof gates === "string" ? {} : gates.externs),
     },
     calls: [
       { call: base + talkCalls[0]!, target: talk, overlay: lobbyTask },
       { call: segment.vaddr + (mapCalls[0]! - segment.offset), target: hasMap },
       ...nerveCalls,
     ],
+    ...(notes && { notes }),
   };
 }
 
 export const perksObjects = () => decodeObjects(PERKS_OBJECTS);
 
-export const perksReport = (): Report => ({
+export const perksReport = (notes: readonly string[] = []): Report => ({
   title: "Guild perks",
   notes: [
     "The Nerve perks are in: while owned, a monster's roars, wind pressure and tremors don't stop you, its subspecies and rare species too. The rest are a preview: the Guild Hall Felyne shows the tree of perks Guild Points will buy for good, in place of her chat, opened by hunting each monster, questing in each area and more.",
+    ...notes,
   ],
   lines: [],
   summary: "Guild perks: the tree of perks Guild Points will buy",
