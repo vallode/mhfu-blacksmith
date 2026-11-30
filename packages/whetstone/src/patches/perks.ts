@@ -52,6 +52,7 @@ import { prepareMonsterHud } from "./perks-monster-hud.js";
 import { prepareToolsPouch } from "./perks-tools-pouch.js";
 import { prepareTacticianItems } from "./perks-tactician-items.js";
 import { prepareTacticianMoves } from "./perks-tactician-moves.js";
+import { BARE_ISLE_OFF, prepareBareIsle } from "./perks-bare-isle.js";
 import { findSoundExterns } from "./send-all.js";
 
 /** The Guild Hall Felyne's talk ID (`blob/perks.c`'s `FELYNE`). */
@@ -208,6 +209,8 @@ export interface Perks {
   tacticianItems: { calls: HookCall[]; sites: { name: string; index: number }[] };
   /** Provoker's, Hold the Line's and Long Roll's calls (`rf_perks_tactician_site`). */
   tacticianMoves: HookCall[];
+  /** The Bare Isle's calls (`rf_perks_bare_isle_site`). */
+  bareIsle: HookCall[];
   /** Tables the blob needs per disc (the carves-rewards pointer table). */
   data?: Record<string, Buffer>;
   /** Where in `calls` the carves-rewards track's calls start, when they went in. */
@@ -405,6 +408,12 @@ export function preparePerks(
     Object.assign(externs, moves.externs, { rf_perks_tactician_calls: moves.calls.length });
   }
 
+  // The Bare Isle: skills with no armor on.
+  const bare = prepareBareIsle(vanillaEboot, gameTask, sites);
+  const bareIsle = typeof bare === "string" ? [] : bare.calls;
+  if (typeof bare === "string") notes.push(`The Bare Isle perks aren't in: ${bare}.`);
+  Object.assign(externs, typeof bare === "string" ? BARE_ISLE_OFF : bare.externs);
+
   return {
     externs,
     calls,
@@ -415,6 +424,7 @@ export function preparePerks(
     data: carvesData,
     tacticianItems: { calls: items.calls, sites: items.sites },
     tacticianMoves,
+    bareIsle,
     notes,
   };
 }
