@@ -369,6 +369,16 @@ export const equipment = {
     unusedMotionHint: "Unused: nothing in the game plays this motion",
     play: "Play",
     pause: "Pause",
+    /** Steps the motion shown one frame (of 60 a second) at a time, pausing it. */
+    frame: "Frame",
+    previousFrame: "Previous frame",
+    nextFrame: "Next frame",
+    /** The frame shown, from 0, and the motion's last: "12/90". */
+    frameValue: (frame: string, last: string) => `${frame}/${last}`,
+    /** The same with its name, where nothing beside it names it: "Frame 12/90". */
+    frameNamed: (frame: string, last: string) => `Frame ${frame}/${last}`,
+    /** Read out as a frame is stepped to: "Frame 12 of 90". */
+    framePosition: (frame: string, last: string) => `Frame ${frame} of ${last}`,
     /** The hunter's motions (lib/hunter names them in English). */
     sheathedIdle: "Sheathed idle",
     drawnIdle: "Drawn idle",
