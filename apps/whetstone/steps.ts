@@ -51,6 +51,7 @@ const optionSteps: Step[] = [
     sections: [
       "Reward screen",
       "Pokke Farm",
+      "Guild Hall",
       "Item pouch",
       "Improve pips",
       "Key quests",
@@ -92,6 +93,7 @@ export const OPTION_STEPS: readonly Step[] = optionSteps;
 export const SECTION_ICONS: Record<string, Sprite> = {
   "Reward screen": { icon: "sac", tint: "var(--color-gem-orange)" },
   "Pokke Farm": { icon: "ore", tint: "var(--color-gem-blue)" },
+  "Guild Hall": { icon: "coin", tint: "var(--color-gem-yellow)" },
   "Item pouch": { icon: "fluid", tint: "var(--color-gem-green)" },
   "Improve pips": { icon: "great-sword", tint: "var(--color-gem-orange)" },
   "Key quests": { icon: "star", tint: "var(--color-gem-yellow)" },

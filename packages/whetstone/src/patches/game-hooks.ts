@@ -120,6 +120,7 @@ import type { LoadedOverlay } from "../game/load.js";
 import { QUEST_REWARD_SIGNATURE } from "./poogie-luck.js";
 import {
   ADDIU,
+  ANDI,
   Assembler,
   BEQ,
   BNE,
@@ -133,6 +134,7 @@ import {
   S,
   SLL,
   SP,
+  SRL,
   SW,
   codeSegment,
   findUnique,
@@ -655,6 +657,8 @@ function hookEntries(
   calls: readonly HookCall[],
   pick: PickSite | undefined,
   entryHooks: readonly unknown[],
+  /** `calls`' indices with no entry here (the gate's direct ones): 0. */
+  direct: ReadonlySet<number> = new Set(),
 ): HookEntries {
   return {
     stubs: originals.map((_, k) => addressOf(`stub${k}`)),
@@ -668,7 +672,7 @@ function hookEntries(
       run: addressOf(`menu${k}run`),
       draw: addressOf(`menu${k}draw`),
     })),
-    calls: calls.map((_, k) => addressOf(`call${k}`)),
+    calls: calls.map((_, k) => (direct.has(k) ? 0 : addressOf(`call${k}`))),
     ...(pick !== undefined && { pick: addressOf("pick") }),
     entryHooks: entryHooks.map((_, k) => addressOf(`entry${k}`)),
   };
@@ -914,12 +918,18 @@ export function assembleHooks(
 
 /**
  * The hooks' gate at `at`, the only hook code in the cave: an entry per call
- * the hooks take (`b gate; li $t4, site`) and the game's functions by site.
- * With the blob's magic there it jumps to the hook code's entry for the site,
- * from the blob's `table` (`assembleHooks`' `sites`); otherwise to the game's
+ * the hooks take (`b gate; li $t4, site + (game << 7)`) and the game's
+ * functions, each once (`game` its index). With the blob's magic there it
+ * jumps to the hook code's entry for the site, from the blob's `table`
+ * (`assembleHooks`' `sites`), with `$t4` the site; otherwise to the game's
  * function, as if the game had called it. Either way the call's arguments
  * and `$ra` are as the game left them: it uses only `$t4`-`$t7`, which the
  * game's EABI doesn't pass arguments in (`$t0`-`$t3` are its 5th to 8th).
+ *
+ * `direct` are `calls`' indices the gate has no entry for: the code loader
+ * points them at their entry in the blob (`assembleHooks`' `calls`), which is
+ * safe only for a call the game can't make before the blob is loaded (one in
+ * `game_task`, which only runs in a quest).
  */
 export function assembleHookGate(
   at: number,
@@ -933,32 +943,48 @@ export function assembleHookGate(
   pick?: PickSite,
   /** `assembleHooks`' entry hooks, whose `resume` runs here without a blob. */
   entryHooks: readonly Pick<EntryHook, "resume">[] = [],
+  direct: ReadonlySet<number> = new Set(),
 ): HookEntries & { code: number[] } {
   const a = new Assembler();
   const { zero, t4, t5, t6, t7 } = R;
   const nop = () => a.emit(0);
   const sites = hookSiteList(originals, questLoader, hit, menus, calls, pick, entryHooks);
-  for (const [k, { label }] of sites.entries()) {
-    a.label(label);
+  const firstCall = sites.findIndex(({ label }) => label === "call0");
+  // The game's functions, each once: a target by its address, a fallback by its label.
+  const games: (typeof sites)[number][] = [];
+  const gameOf = new Map<string, number>();
+  for (const [k, site] of sites.entries()) {
+    if (firstCall >= 0 && direct.has(k - firstCall) && k >= firstCall) continue;
+    const key = "fallback" in site ? site.fallback : `0x${site.target.toString(16)}`;
+    if (!gameOf.has(key)) {
+      gameOf.set(key, games.length);
+      games.push(site);
+    }
+    if (k >= 1 << 7 || games.length > 1 << 8)
+      throw new Error("the gate takes 128 sites and 256 game functions");
+    a.label(site.label);
     a.branch(BEQ, zero, zero, "gate");
-    a.i(ADDIU, zero, t4, k);
+    a.i(ADDIU, zero, t4, k + (gameOf.get(key)! << 7));
   }
   a.label("gate");
   emitBlobCheck(a, blob, "game", [t5, t6, t7]);
-  a.r(zero, t4, t5, 2, SLL);
-  a.i(LUI, zero, t6, hi16(table));
-  a.r(t6, t5, t6, 0, 0x21);
-  a.i(LW, t6, t6, table & 0xffff);
-  a.r(t6, zero, zero, 0, JR);
+  a.r(zero, t4, t5, 7, SRL);
+  a.i(ANDI, t4, t4, 0x7f);
+  a.r(zero, t4, t6, 2, SLL);
+  a.i(LUI, zero, t7, hi16(table));
+  a.r(t7, t6, t7, 0, 0x21);
+  a.i(LW, t7, t7, table & 0xffff);
+  a.r(t7, zero, zero, 0, JR);
   nop();
   a.label("game");
+  a.r(zero, t5, t5, 2, SLL);
   a.addressOf(t6, "targets");
   a.r(t6, t5, t6, 0, 0x21);
   a.i(LW, t6, t6, 0);
   a.r(t6, zero, zero, 0, JR);
   nop();
   a.label("targets");
-  for (const site of sites) {
+  for (const site of games) {
     if ("fallback" in site) a.wordOf(site.fallback);
     else a.emit(site.target);
   }
@@ -973,7 +999,7 @@ export function assembleHookGate(
   const addressOf = (label: string) => at + a.offsetOf(label) * 4;
   return {
     code: a.link(at),
-    ...hookEntries(addressOf, originals, questLoader, hit, menus, calls, pick, entryHooks),
+    ...hookEntries(addressOf, originals, questLoader, hit, menus, calls, pick, entryHooks, direct),
   };
 }
 

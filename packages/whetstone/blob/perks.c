@@ -1,0 +1,1327 @@
+/*
+ * Guild perks (setting guild.perks): Guild Points, which the game otherwise
+ * only counts towards an award, buy perks that last, on a tree. The Guild Hall
+ * Felyne keeps it: talking to her opens it, in place of her chat.
+ *
+ * - She greets the hunter in her dialogue box, then opens the tree: a sea
+ *   chart with the perks as seals (the game's item icons) on islands, routes
+ *   linking them from the Guild Hall's pennant at its root, the islands marked with hills,
+ *   trees and huts. The D-pad moves between them; the panel below says what the chosen one does
+ *   and costs.
+ * - A perk can be bought once one it links from is owned and its gates are
+ *   met. Its price is a small fee next to its gates, scaled to what a quest
+ *   of its rank pays. One at the tree's edge (no owned perk links from it)
+ *   can be refunded for its price (a deposit stays paid).
+ * - Owned perks are bits in the save's Whetstone data, so they carry over to
+ *   a disc of another seed.
+ *
+ * The perks: the tree holds every perk planned; each group's are in a file
+ * included below (perks-<group>.c), and built() says which are in. The
+ * Nerve perks are here: while owned, their monster's roars, wind pressure
+ * and tremors don't stop the hunter (its subspecies and rare species too),
+ * by answering the reaction handlers' has_skill(hunter, skill) calls with 1
+ * for it. Every other perk is in too, in its group's file. The Bestiary's
+ * keystone is a gateway: its planned effect (a monster's name when first
+ * seen) isn't built, so it only opens the Bestiary, and its panel says so.
+ * The gates' counts are perks-gates.c's.
+ *
+ * Hooks: the menu hook's calls (rf_perks_site): the town's chat NPC talk,
+ * which runs the tree instead of the Felyne's talk from the frame after it
+ * sets up, the map draw's has_map, the reaction handlers' has_skill calls
+ * (the monster is at the hunter's +0x2F4, its species byte at the monster's
+ * +0x1E8). Each group's calls follow, on their own site extern
+ * (rf_perks_<group>_site). The pad hook reads the buttons and keeps them
+ * from the game with its input lock while she talks.
+ *
+ * The design board (a test build only, rf_perks_board): her "See the perks"
+ * opens a sheet of the seals in their states instead, to see in game, and a
+ * page of fills to find how many the HUD takes; × goes on to the tree.
+ */
+#include "rf.h"
+
+/* Found per disc (src/patches/perks.ts). */
+extern const u8 rf_perks_site[];  /* the talk's call's site; the map's is the next */
+extern const u8 rf_chat_talk[];   /* talk(talk object): 2 to go on, 0 or 3 to end */
+extern u8 *const rf_town_hud[];   /* the global holding the HUD the town's message box draws with */
+extern const u8 rf_show_message[]; /* show_message(hud, text, progress, kind, flag) */
+extern u8 *const rf_pad[];        /* the global holding the game's pad object */
+extern u8 *const rf_printer[];    /* the global holding the text printer */
+extern const u8 rf_print[];       /* print(printer, x, y, format, ...): reads ~C and ~B codes */
+extern const u8 rf_window[];      /* window(hud, rect, text, alpha) */
+extern const u8 rf_fill[];        /* fill(hud, x, y, w, h, r, g, b, [sp] alpha) */
+/* item_icon(hud, item, x, y, w, h, marks, alpha): 16 pixels below a width of 21, else 24 */
+extern const u8 rf_item_icon[];
+extern const u8 rf_sound[];       /* sound(object, 0, id, 0, 0, 0, 0, 0, [sp] 0) */
+extern u8 *const rf_sound_object[];
+extern const u8 rf_reward_confirm[]; /* the button that chooses on this disc (× or ○) */
+extern const u8 rf_perks_board[];   /* 2 on the design board's disc, else 1 */
+
+/* The talk object (src/patches/perks.ts). */
+#define TALK_STEP 0x39 /* 0: setting up; 1: talking */
+#define TALK_NPC 0x3b  /* the NPC's talk ID */
+#define TALK_ON 2
+#define TALK_END 0
+/* The Guild Hall Felyne's talk ID. */
+#define FELYNE 0x14
+/* The attacking monster (the hunter's +0x2F4) and its species (the monster's +0x1E8). */
+#define HUNTER_MONSTER 0x2f4
+#define MONSTER_SPECIES 0x1e8
+/* The reaction handlers' has_skill calls after the map draw's (src/patches/perks.ts). */
+#define NERVE_CALLS 7
+
+/* Input: the raw SceCtrlData, and the pad object's input lock. */
+#define CTRL_BUTTONS 4
+#define PAD_LOCK 0x17
+#define B_TRIANGLE 0x1000
+
+#define SOUND_BOUGHT 25
+#define SOUND_REFUSED 21
+#define SOUND_REFUNDED 19
+
+/*
+ * The tree. A perk's place is in pixels from the Guild Hall on the chart (the islands below are
+ * drawn round them); `from` is the one it links from. `soon`: not built yet,
+ * shown on the tree but not for sale (but on the design board's disc, to see the seals).
+ */
+#define ROOT 0
+enum { SMALL, NOTABLE, KEYSTONE };
+/*
+ * A perk's gates, on top of its price: the Guild's Hunter Rank, the Village Elder's key quests (by
+ * stars), a deposit from the Item Box (paid on buying and not refunded), or a milestone (one of
+ * COUNTERS, counted from play). A secret perk shows as ??? until its gates are met.
+ */
+enum { G_NONE, G_HR, G_VILLAGE, G_DEPOSIT, G_MILESTONE };
+typedef struct {
+  u8 kind;
+  u16 n;             /* the rank, the stars, the count to deposit or to reach */
+  u16 what;          /* the deposit's item, or the milestone's counter */
+  const char *label; /* the item's name, or what the milestone counts */
+} gate_t;
+typedef struct {
+  const char *name;
+  const char *effect;
+  u16 icon; /* an item's icon; 0 for the Guild Hall's pennant */
+  s16 x, y;
+  s16 from;
+  u8 kind;
+  u8 soon;
+  u32 cost; /* in Guild Points */
+  gate_t gate[2];
+  u8 secret;
+} perk_t;
+/* The chart's other pieces: land, the marks on it and at sea (sprites of fills), and the keystones'
+ * designs, whose pieces' colours are roles coloured by the seal's state. */
+typedef struct {
+  s16 x, y;
+  u8 w, h;
+} blob_t;
+typedef struct {
+  s8 x, y;
+  u8 w, h, c;
+} piece_t;
+typedef struct {
+  u16 first;
+  u8 count, r; /* r: half its size */
+} sprite_t;
+typedef struct {
+  s16 x, y;
+  u8 sprite;
+} mark_t;
+typedef struct {
+  const char *name;
+  u16 first, count;
+  u8 size; /* across, for the cursor and the routes */
+} design_t;
+#include "perks-chart.h"
+
+/*
+ * The monsters each hunt counter counts, from data/ (names in
+ * data/strings/en.json): a monster and its subspecies and rare species. The
+ * game puts a monster's emID in its species byte (monster + 0x1E8).
+ */
+#define HUNT_SPECIES 3
+static const u8 hunt_species[COUNTERS][HUNT_SPECIES] = {
+    [CT_HUNT_BULLDROME] = {68},
+    [CT_HUNT_CEPHADROME] = {8},
+    [CT_HUNT_DAIMYO_HERMITAUR] = {48, 86},
+    [CT_HUNT_CONGALALA] = {52, 85},
+    [CT_HUNT_YIAN_KUT_KU] = {6, 38},
+    [CT_HUNT_GYPCEROS] = {20, 39},
+    [CT_HUNT_KHEZU] = {15, 45},
+    [CT_HUNT_PLESIOTH] = {21, 46},
+    [CT_HUNT_BLANGONGA] = {51, 84},
+    [CT_HUNT_RATHIAN] = {1, 37, 42},
+    [CT_HUNT_RATHALOS] = {11, 41, 49},
+    [CT_HUNT_BASARIOS] = {22},
+    [CT_HUNT_TIGREX] = {75},
+    [CT_HUNT_DIABLOS] = {14, 43},
+    [CT_HUNT_GRAVIOS] = {17, 47},
+    [CT_HUNT_KIRIN] = {33},
+    [CT_HUNT_TEOSTRA] = {65},
+    [CT_HUNT_CHAMELEOS] = {59},
+    [CT_HUNT_HYPNOCATRICE] = {82},
+    [CT_HUNT_RAJANG] = {53, 89},
+    [CT_HUNT_NARGACUGA] = {81},
+    [CT_HUNT_KUSHALA_DAORA] = {54, 60},
+    [CT_HUNT_AKANTOR] = {76},
+    [CT_HUNT_LAVASIOTH] = {83},
+    [CT_HUNT_UKANLOS] = {88},
+};
+
+static u8 *save;
+static struct rf_save_data *data;
+static u32 now;  /* frames, counted by the pad hook */
+static u32 seen; /* the frame the talk last ran */
+static u8 open;
+static u8 view;
+static u8 cursor;
+static u16 held;
+static u16 pressed;
+static u8 swallow;
+static u8 locked;
+enum { GREET, TREE, BOARD };
+
+static u32 *guild_points(void) { return (u32 *)(save + RF_SAVE_GUILD_POINTS); }
+static u32 confirm_button(void) { return (u32)rf_reward_confirm; }
+static u32 back_button(void) { return confirm_button() == RF_BUTTON_CROSS ? RF_BUTTON_CIRCLE : RF_BUTTON_CROSS; }
+
+static int owned(u32 p) { return p == ROOT || (data->perks[p >> 5] >> (p & 31)) & 1; }
+static void set_owned(u32 p, int on) {
+  if (on) data->perks[p >> 5] |= 1u << (p & 31);
+  else data->perks[p >> 5] &= ~(1u << (p & 31));
+}
+static int ends_with(const char *s, const char *tail) {
+  u32 n = 0, m = 0;
+  while (s[n]) n++;
+  while (tail[m]) m++;
+  if (m > n) return 0;
+  for (u32 k = 0; k < m; k++) {
+    if (s[n - m + k] != tail[k]) return 0;
+  }
+  return 1;
+}
+/* A Nerve perk: its monster's hunt counter, its name; built now. */
+static int nerve(u32 p) {
+  const gate_t *g = &perks[p].gate[0];
+  return p != ROOT && g->kind == G_MILESTONE && g->what >= CT_HUNT_BULLDROME &&
+         g->what <= CT_HUNT_UKANLOS && ends_with(perks[p].name, " Nerve");
+}
+/* The Bestiary's keystone, a gateway: it opens the Bestiary and does nothing
+ * itself (its planned effect, a monster's name when first seen, isn't built). */
+static const char GATEWAY_NAME[] = "Bestiary";
+static const char GATEWAY_EFFECT[] = "Opens the Bestiary: every monster's perks lead from here.";
+static int gateway(u32 p) {
+  const char *a = perks[p].name, *b = GATEWAY_NAME;
+  while (*a && *a == *b) a++, b++;
+  return *a == *b;
+}
+static int charts_built(u32 p);
+static int monster_hud_built(u32 p); /* blob/perks-monster-hud.c */
+static int vitals_built(u32 p); /* blob/perks-vitals.c */
+static int carves_rewards_built(u32 p);
+static int gathering_built(u32 p);
+static int surveys_built(u32 p); /* blob/perks-surveys.c */
+int tools_pouch_built(u32 p);
+static int climate_built(u32 p);
+static int tactician_items_built(u32 p);
+static int tactician_moves_built(u32 p);
+static int fortune_built(u32 p);
+static int tactician_gear_built(u32 p);
+static int bare_isle_built(u32 p);
+static int felyne_built(u32 p);
+static int gates_built(u32 p);
+int kits_built(u32 p);
+static int acclimation_built(u32 p);
+static int motion_built(u32 p);
+static int built(u32 p) {
+  return gateway(p) || nerve(p) || charts_built(p) || monster_hud_built(p) || vitals_built(p) ||
+         carves_rewards_built(p) || gathering_built(p) || tools_pouch_built(p) ||
+         climate_built(p) || tactician_items_built(p) || tactician_moves_built(p) ||
+         bare_isle_built(p) || felyne_built(p) || gates_built(p) || kits_built(p) ||
+         fortune_built(p) || surveys_built(p) || acclimation_built(p) || tactician_gear_built(p) || motion_built(p);
+}
+/* Whether an owned Nerve perk covers `species`. */
+static int nerve_covers(u32 species) {
+  for (u32 p = 1; p < PERKS; p++) {
+    if (!nerve(p) || !owned(p)) continue;
+    const u8 *row = hunt_species[perks[p].gate[0].what];
+    for (u32 k = 0; k < HUNT_SPECIES; k++) {
+      if (row[k] == species) return 1;
+    }
+  }
+  return 0;
+}
+#include "perks-charts.c"
+#include "perks-monster-hud.c"
+#include "perks-carves-rewards.c"
+#include "perks-gathering.c"
+#include "perks-tools-pouch.c"
+#include "perks-climate.c"
+#include "perks-tactician-items.c"
+#include "perks-tactician-moves.c"
+#include "perks-bare-isle.c"
+#include "perks-felyne.c"
+#include "perks-gates.c"
+#include "perks-vitals.c"
+#include "perks-kits.c"
+#include "perks-fortune.c"
+#include "perks-surveys.c"
+#include "perks-acclimation.c"
+#include "perks-tactician-gear.c"
+#include "perks-motion.c"
+/* The design board's disc (a test build: src/patches/perks.ts): 2, else 1. */
+static int board_disc(void) { return (u32)rf_perks_board == 2; }
+static int for_sale(u32 p) { return built(p) || board_disc(); }
+static u32 owned_count(void) {
+  u32 n = 0;
+  for (u32 p = 1; p < PERKS; p++) n += owned(p);
+  return n;
+}
+static int open_to_buy(u32 p) { return !owned(p) && owned((u32)perks[p].from); }
+/* At the tree's edge: owned, and no owned perk links from it. */
+static int surveys_kept(u32 p);
+static int at_edge(u32 p) {
+  if (p == ROOT || !owned(p) || surveys_kept(p)) return 0;
+  for (u32 q = 1; q < PERKS; q++) {
+    if (perks[q].from == (s16)p && owned(q)) return 0;
+  }
+  return 1;
+}
+
+/*
+ * Gates' progress: perks-gates.c counts it on a normal disc, and the design
+ * board's disc makes it up (perks-chart.h).
+ */
+static u16 *box_slot(u32 item) {
+  for (u32 k = 0; k < sizeof board_box / sizeof board_box[0]; k++) {
+    if (board_box[k][0] == item) return &board_box[k][1];
+  }
+  return 0;
+}
+static u32 progress(const gate_t *g) {
+  if (g->kind == G_MILESTONE && g->what == CT_SURVEYS) { /* the area surveys owned */
+    u32 n = 0;
+    for (u32 k = 0; k < AREA_SURVEYS; k++) n += owned(area_surveys[k]);
+    return n;
+  }
+  if (g->kind == G_DEPOSIT) {
+    if (board_disc()) return box_slot(g->what) ? *box_slot(g->what) : 0;
+    return deposit_count(g->what);
+  }
+  if (!board_disc()) {
+    u32 n;
+    return gates_progress(g, &n) ? n : 0;
+  }
+  if (g->kind == G_HR) return BOARD_HR;
+  if (g->kind == G_VILLAGE) return BOARD_VILLAGE;
+  return board_counters[g->what];
+}
+/* An area survey, while an owned perk's gate counts the surveys owned (Master Surveyor). */
+static int surveys_kept(u32 p) {
+  u32 survey = 0;
+  for (u32 k = 0; k < AREA_SURVEYS; k++) survey |= area_surveys[k] == p;
+  if (!survey) return 0;
+  for (u32 q = 1; q < PERKS; q++) {
+    for (u32 k = 0; k < 2; k++) {
+      const gate_t *g = &perks[q].gate[k];
+      if (owned(q) && g->kind == G_MILESTONE && g->what == CT_SURVEYS) return 1;
+    }
+  }
+  return 0;
+}
+static int gate_met(const gate_t *g) { return g->kind == G_NONE || progress(g) >= g->n; }
+static int gates_met(u32 p) { return gate_met(&perks[p].gate[0]) && gate_met(&perks[p].gate[1]); }
+static const gate_t *first_unmet(u32 p) {
+  for (u32 k = 0; k < 2; k++) {
+    if (!gate_met(&perks[p].gate[k])) return &perks[p].gate[k];
+  }
+  return 0;
+}
+static const gate_t *deposit_of(u32 p) {
+  for (u32 k = 0; k < 2; k++) {
+    if (perks[p].gate[k].kind == G_DEPOSIT) return &perks[p].gate[k];
+  }
+  return 0;
+}
+static u32 gate_count(u32 p) { return (perks[p].gate[0].kind != G_NONE) + (perks[p].gate[1].kind != G_NONE); }
+/* A secret perk, its gates not met: ??? on the tree. */
+static int hidden(u32 p) { return perks[p].secret && !owned(p) && !gates_met(p); }
+
+static void sound(u32 id) {
+  if (*rf_sound_object) rf_call9(rf_sound, (u32)*rf_sound_object, 0, id, 0, 0, 0, 0, 0, 0);
+}
+
+/* The game's input lock, as shops and dialogues use it; left alone if the game holds it. */
+static void lock(int on) {
+  u8 *p = *rf_pad;
+  if (!p) return;
+  if (on && !locked && !p[PAD_LOCK]) {
+    p[PAD_LOCK] = 1;
+    locked = 1;
+  } else if (!on && locked) {
+    p[PAD_LOCK] = 0;
+    locked = 0;
+  }
+}
+
+/* Appends `n` to `buf` (holding *len of cap bytes), its thousands separated: 6,420. */
+static void append_number(char *buf, u32 *len, u32 cap, u32 n) {
+  char digits[16];
+  int k = 0, d = 0;
+  do {
+    if (d && d % 3 == 0) digits[k++] = ',';
+    digits[k++] = (char)('0' + n % 10);
+    d++;
+  } while ((n /= 10) && k < 15);
+  while (k && *len < cap - 1) buf[(*len)++] = digits[--k];
+  buf[*len] = 0;
+}
+
+/* Colours (packages/randomfu/src/hints/style.ts) and button icons. */
+#define C_WHITE "~C00"
+#define C_TITLE "~C05"
+static const char *confirm_icon(void) { return confirm_button() == RF_BUTTON_CROSS ? "~B01" : "~B00"; }
+static const char *back_icon(void) { return confirm_button() == RF_BUTTON_CROSS ? "~B00" : "~B01"; }
+#define I_TRIANGLE "~B02"
+
+/* Her greeting, in her dialogue box (22 columns a line). */
+static char text[192];
+static void greeting(void) {
+  u32 at = 0;
+  const char *parts[] = {C_TITLE "Guild Perks\n" C_WHITE "Meow! Spend your Guild\nPoints on perks that\nlast, hunter.\n\n",
+                         confirm_icon(), " See the perks\n", back_icon(), " Leave"};
+  for (u32 k = 0; k < sizeof parts / sizeof parts[0]; k++) {
+    for (const char *s = parts[k]; *s && at < sizeof text - 1; s++) text[at++] = *s;
+  }
+  text[at] = 0;
+}
+
+/* What window() sets on the printer, put back after. */
+#define PRINTER_GLYPH_W 0x12c
+#define PRINTER_GLYPH_H 0x12d
+#define PRINTER_COLOUR 0x12e
+#define PRINTER_LAYER 0x12f
+#define PRINTER_LINE_H 0x15f
+/* The HUD's layers: shapes go to the HUD's +0x534 (9 to 14, drawn in order), text to 9 plus the
+ * printer's +0x12F. The window goes in the last, its text with it. */
+#define HUD_LAYER 0x534
+#define TOP_LAYER 14
+#define TOP_TEXT_LAYER 5
+
+/* The rect window() reads. */
+typedef struct {
+  u16 x, y, w, h;
+  u8 glyph_w, glyph_h;
+  u8 colour;
+  u8 style; /* 0: the zenny box's frame */
+  s16 text_x, text_y;
+  u8 line_height, pad[3];
+} rf_rect;
+
+#define GLYPH 14
+#define COLUMN 7 /* pixels a column at GLYPH */
+#define ROW 16
+
+/* A line printed in the window. */
+static char line[128];
+static u32 used;
+static const char percent_s[] = "%s";
+/* Whether a coloured run is open: a colour code closes it with ~C00 before the next opens. */
+static u8 coloured;
+static void line_put(const char *s) {
+  while (*s && used < sizeof line - 5) {
+    if (s[0] == '~' && s[1] == 'C' && s[2] && s[3]) {
+      const int white = s[2] == '0' && s[3] == '0';
+      if (coloured && !white) {
+        for (const char *e = C_WHITE; *e;) line[used++] = *e++;
+      }
+      coloured = !white;
+      for (u32 k = 0; k < 4; k++) line[used++] = *s++;
+      continue;
+    }
+    line[used++] = *s++;
+  }
+  line[used] = 0;
+}
+static void line_number(u32 n) { append_number(line, &used, sizeof line, n); }
+/* Its width in columns: the codes take none, a button icon and a symbol (UTF-8) two. */
+static u32 line_columns(void) {
+  u32 n = 0;
+  for (u32 k = 0; k < used; k++) {
+    const u8 c = (u8)line[k];
+    if (c == '~' && k + 3 < used) {
+      n += line[k + 1] == 'B' ? 2 : 0;
+      k += 3;
+    } else if (c >= 0x80) {
+      n += (c & 0xc0) == 0xc0 ? 2 : 0;
+    } else {
+      n++;
+    }
+  }
+  return n;
+}
+static void line_print(s32 x, s32 y) {
+  if (coloured) line_put(C_WHITE); /* the run's end */
+  coloured = 0;
+  rf_call8(rf_print, (u32)*rf_printer, (u32)x, (u32)y, (u32)percent_s, (u32)line, 0, 0, 0);
+  used = 0;
+  line[0] = 0;
+}
+static void line_print_right(s32 right, s32 y) { line_print(right - (s32)(line_columns() * COLUMN), y); }
+
+/*
+ * Fills this frame. The HUD's draw list takes about 3,600 a frame (the design board's fill page,
+ * EU in PPSSPP: 3,588 drew, 3,838 crashed the game), text and the game's own HUD sharing it, so
+ * past FILL_BUDGET the tree draws no more (the fill page excepted).
+ */
+#define FILL_BUDGET 2500
+static u32 drawn;
+static void fill(u8 *hud, s32 x, s32 y, u32 w, u32 h, u32 r, u32 g, u32 b, u32 alpha) {
+  if (++drawn > FILL_BUDGET && view != BOARD) return;
+  rf_call9(rf_fill, (u32)hud, (u32)x, (u32)y, w, h, r, g, b, alpha);
+}
+/* A frame `t` pixels thick inside the box. */
+static void frame(u8 *hud, s32 x, s32 y, u32 w, u32 h, u32 t, u32 r, u32 g, u32 b) {
+  fill(hud, x, y, w, t, r, g, b, 0xff);
+  fill(hud, x, y + (s32)(h - t), w, t, r, g, b, 0xff);
+  fill(hud, x, y + (s32)t, t, h - 2 * t, r, g, b, 0xff);
+  fill(hud, x + (s32)(w - t), y + (s32)t, t, h - 2 * t, r, g, b, 0xff);
+}
+
+static void window(u8 *hud, u32 x, u32 y, u32 w, u32 h) {
+  rf_rect r;
+  r.x = (u16)x, r.y = (u16)y, r.w = (u16)w, r.h = (u16)h;
+  r.glyph_w = r.glyph_h = GLYPH;
+  r.colour = 0, r.style = 0;
+  r.text_x = r.text_y = 0;
+  r.line_height = ROW;
+  ((void (*)(u8 *, rf_rect *, const char *, u32))rf_window)(hud, &r, 0, 0xff);
+}
+
+/* The printer as the window found it, and the layers. */
+static u8 saved[6];
+static void top(u8 *hud, u8 *printer) {
+  saved[0] = printer[PRINTER_GLYPH_W], saved[1] = printer[PRINTER_GLYPH_H];
+  saved[2] = printer[PRINTER_COLOUR], saved[3] = printer[PRINTER_LINE_H];
+  saved[4] = hud[HUD_LAYER], saved[5] = printer[PRINTER_LAYER];
+  hud[HUD_LAYER] = TOP_LAYER;
+  printer[PRINTER_LAYER] = TOP_TEXT_LAYER;
+}
+static void restore(u8 *hud, u8 *printer) {
+  printer[PRINTER_GLYPH_W] = saved[0], printer[PRINTER_GLYPH_H] = saved[1];
+  printer[PRINTER_COLOUR] = saved[2], printer[PRINTER_LINE_H] = saved[3];
+  hud[HUD_LAYER] = saved[4], printer[PRINTER_LAYER] = saved[5];
+}
+
+/*
+ * The tree, drawn as a sea chart: a parchment sheet in a stitched leather
+ * frame, ruled like the area map, with a compass in its corner. The perks are
+ * seals (the game's item icons, 16 pixels) on islands, one island to a
+ * branch: red wax once owned, an inked ring when one can be bought, a faint
+ * one otherwise, joined by dotted routes, across the sea between islands.
+ * Keystones are scalloped wax, the other perks cushions, and the islands carry marks
+ * (hills, trees, huts), the sea waves and ships. The Guild Hall is the
+ * Guild's pennant, furled until the first perk is bought, when it unfurls.
+ * The view glides after the cursor and clips the chart at its edge (seals
+ * slide in, their icons fading in), so the whole archipelago can be explored.
+ * The chosen perk's panel sits at the bottom. The tables are in perks-chart.h.
+ */
+#define BX 6
+#define BY 4
+#define BW 468
+#define BH 264
+#define PAD 14
+#define RIGHT (BX + BW - PAD)
+#define RULE 24 /* pixels between the chart's ruled lines */
+#define ICON 16
+#define DOT 7   /* a route's dots, apart */
+#define FADE 12 /* pixels over which an icon fades in at the chart's edge */
+/* The view: between the header and the panel, where the cursor is kept. */
+#define AX (BX + 7)
+#define AY (BY + 30)
+#define AW (BW - 14)
+#define AH 156
+#define PANEL_Y (BY + 190)
+/* The chart shows on the whole sheet inside the frame's trim, under the header and the panel. */
+#define CX0 (BX + 5)
+#define CY0 (BY + 5)
+#define CX1 (BX + BW - 5)
+#define CY1 (BY + BH - 5)
+/* Ink on parchment (packages/randomfu/src/hints/style.ts; seen on the design board). */
+#define C_INK "~C01"
+#define C_HEAD "~C13" /* crimson */
+#define C_FADED "~C12" /* taupe */
+#define C_RED "~C19"
+/* Colours. */
+#define PARCHMENT 0xd8, 0xc4, 0x9a
+#define RULED 0xc4, 0xac, 0x80
+#define LEATHER 0x5a, 0x3a, 0x18
+#define TRIM 0x8a, 0x6a, 0x40
+#define PAPER 0xef, 0xe0, 0xbc
+#define LAND 0xe6, 0xd6, 0xac
+#define COAST 0x9c, 0x80, 0x58
+#define WAX 0xa0, 0x28, 0x1c
+#define WAX_RIM 0x6a, 0x18, 0x10
+#define WAX_SHINE 0xd0, 0x58, 0x48
+#define INK 0x5a, 0x3a, 0x18
+#define ROUTE 0x7a, 0x5a, 0x38
+#define FAINT 0xb8, 0xa0, 0x7a
+#define CURSOR 0x2a, 0x6a, 0xb0
+
+/* The view: the chart point at the tree area's middle, in pixels from the Guild Hall. */
+static s32 view_x, view_y;
+/* The pennant: 0 furled to UNFURL flying, a step a frame towards what owning a perk says. */
+#define UNFURL 16
+static u8 unfurl;
+
+#define MID_X (AX + AW / 2)
+#define MID_Y (AY + AH / 2)
+static s32 px(u32 p) { return MID_X + perks[p].x - view_x; }
+static s32 py(u32 p) { return MID_Y + perks[p].y - view_y; }
+/*
+ * The seals' designs (perks-chart.h): the keystones' scalloped wax, then the small and notable
+ * perks' cushions, sized so the icon sits on the face with a pixel to spare.
+ */
+static u32 design_of(u32 p) { return perks[p].kind == KEYSTONE ? 0 : perks[p].kind == SMALL ? 1 : 2; }
+/* A seal's size: the pennant 36 tall, the others their design's. */
+static s32 seal_size(u32 p) { return p == ROOT ? 36 : designs[design_of(p)].size; }
+
+/* A fill clipped to the sheet. */
+static u8 unclipped; /* drawing the panel, a note or a slip: the whole sheet */
+static void clipped(u8 *hud, s32 x, s32 y, s32 w, s32 h, u32 r, u32 g, u32 b) {
+  if (unclipped) {
+    if (w > 0 && h > 0) fill(hud, x, y, (u32)w, (u32)h, r, g, b, 0xff);
+    return;
+  }
+  if (x < CX0) w -= CX0 - x, x = CX0;
+  if (y < CY0) h -= CY0 - y, y = CY0;
+  if (x + w > CX1) w = CX1 - x;
+  if (y + h > CY1) h = CY1 - y;
+  if (w > 0 && h > 0) fill(hud, x, y, (u32)w, (u32)h, r, g, b, 0xff);
+}
+/* Does the box (centre, half sizes) reach the sheet? */
+static int near(s32 x, s32 y, s32 hw, s32 hh) {
+  return x + hw > CX0 && x - hw < CX1 && y + hh > CY0 && y - hh < CY1;
+}
+
+/* A diamond, `r` rows each way, of 2-pixel rows (unclipped: the sheet's compass). */
+static void diamond(u8 *hud, s32 x, s32 y, s32 r, u32 cr, u32 cg, u32 cb) {
+  for (s32 k = -r; k <= r; k += 2) {
+    const s32 w = (r - (k < 0 ? -k : k)) * 2 + 2;
+    fill(hud, x - w / 2, y + k - 1, (u32)w, 2, cr, cg, cb, 0xff);
+  }
+}
+
+/* A blob `w` by `h` with stepped corners, `e` pixels wider all round: a seal or a piece of land. */
+static void blob(u8 *hud, s32 x, s32 y, s32 w, s32 h, s32 e, u32 r, u32 g, u32 b) {
+  const s32 c = (w < h ? w : h) / 4;
+  x -= w / 2 + e, y -= h / 2 + e, w += 2 * e, h += 2 * e;
+  clipped(hud, x + c, y, w - 2 * c, h, r, g, b);
+  clipped(hud, x, y + c, w, h - 2 * c, r, g, b);
+  clipped(hud, x + c / 2, y + c / 2, w - c, h - c, r, g, b);
+}
+static void octagon(u8 *hud, s32 x, s32 y, s32 s, u32 r, u32 g, u32 b) { blob(hud, x, y, s, s, 0, r, g, b); }
+
+/* The islands: blobs of land in a shore ring (the sea's ripple), a coastline, and an inland tone. */
+#define BLOBS (sizeof blobs / sizeof blobs[0])
+#define INLAND 7 /* how far in from the coast the inland tone starts */
+static void land(u8 *hud) {
+  static const s8 rings[4][4] = {{5, 0xc4, 0xac, 0x80}, {1, 0x9c, 0x80, 0x58}, {0, 0xe6, 0xd6, 0xac},
+                                 {-INLAND, 0xdc, 0xca, 0x9a}};
+  for (u32 r = 0; r < 4; r++) {
+    for (u32 k = 0; k < BLOBS; k++) {
+      const s32 x = MID_X + blobs[k].x - view_x, y = MID_Y + blobs[k].y - view_y;
+      if (!near(x, y, blobs[k].w / 2 + 6, blobs[k].h / 2 + 6)) continue;
+      if (r == 3 && (blobs[k].w < 3 * INLAND || blobs[k].h < 3 * INLAND)) continue;
+      blob(hud, x, y, blobs[k].w, blobs[k].h, rings[r][0], (u8)rings[r][1], (u8)rings[r][2], (u8)rings[r][3]);
+    }
+  }
+}
+/* The marks: hills, trees, huts at home and waves at sea, each a sprite of fills. */
+#define MARKS (sizeof marks / sizeof marks[0])
+static void sprite(u8 *hud, s32 x, s32 y, u32 k) {
+  const sprite_t *sp = &sprites[k];
+  for (u32 i = 0; i < sp->count; i++) {
+    const piece_t *q = &pieces[sp->first + i];
+    const u8 *c = mark_colours[q->c];
+    clipped(hud, x + q->x, y + q->y, q->w, q->h, c[0], c[1], c[2]);
+  }
+}
+/* A sprite all in one ink (the font's glyphs). */
+static void sprite_ink(u8 *hud, s32 x, s32 y, u32 k, u32 r, u32 g, u32 b) {
+  const sprite_t *sp = &sprites[k];
+  for (u32 i = 0; i < sp->count; i++) {
+    const piece_t *q = &pieces[sp->first + i];
+    clipped(hud, x + q->x, y + q->y, q->w, q->h, r, g, b);
+  }
+}
+/* Pixel text (font_chars: digits, H, R, x, / and ?), 4 pixels a glyph, its top left at (x, y). */
+#define GLYPH_W 4
+static void glyphs(u8 *hud, s32 x, s32 y, const char *t, u32 r, u32 g, u32 b) {
+  for (; *t; t++, x += GLYPH_W) {
+    for (u32 k = 0; font_chars[k]; k++) {
+      if (font_chars[k] == *t) sprite_ink(hud, x + 1, y + 2, M_FONT + k, r, g, b);
+    }
+  }
+}
+static u32 glyphs_w(const char *t) {
+  u32 n = 0;
+  while (*t++) n += GLYPH_W;
+  return n - 1;
+}
+/* `n` as decimal digits into buf (8 bytes). */
+static char *digits(char *buf, u32 n) {
+  char *e = buf + 7;
+  *e = 0;
+  do *--e = (char)('0' + n % 10);
+  while ((n /= 10) && e > buf);
+  return e;
+}
+
+static void land_marks(u8 *hud) {
+  for (u32 k = 0; k < MARKS; k++) {
+    const s32 x = MID_X + marks[k].x - view_x, y = MID_Y + marks[k].y - view_y, r = sprites[marks[k].sprite].r;
+    if (near(x, y, r, r)) sprite(hud, x, y, marks[k].sprite);
+  }
+}
+
+static u32 isqrt(u32 n) {
+  u32 r = 0;
+  for (u32 bit = 1u << 30; bit; bit >>= 2) {
+    if (n >= r + bit) n -= r + bit, r = (r >> 1) + bit;
+    else r >>= 1;
+  }
+  return r;
+}
+
+/* A dotted route from a seal at (x0, y0), `s0` across, to one at (x1, y1). */
+static void dots(u8 *hud, s32 x0, s32 y0, s32 s0, s32 x1, s32 y1, s32 s1, u32 r, u32 g, u32 b) {
+  const s32 dx = x1 - x0, dy = y1 - y0;
+  const s32 lx = x0 < x1 ? x0 : x1, ly = y0 < y1 ? y0 : y1;
+  if (!near(lx + (dx < 0 ? -dx : dx) / 2, ly + (dy < 0 ? -dy : dy) / 2, (dx < 0 ? -dx : dx) / 2 + 2,
+            (dy < 0 ? -dy : dy) / 2 + 2))
+    return;
+  const s32 len = (s32)isqrt((u32)(dx * dx + dy * dy));
+  for (s32 d = s0 / 2 + 4; d < len - s1 / 2 - 2; d += DOT) {
+    clipped(hud, x0 + dx * d / len - 1, y0 + dy * d / len - 1, 2, 2, r, g, b);
+  }
+}
+static void route(u8 *hud, u32 p) {
+  const u32 f = (u32)perks[p].from;
+  const int both = owned(p) && owned(f), open = open_to_buy(p);
+  dots(hud, px(f), py(f), seal_size(f), px(p), py(p), seal_size(p), both ? 0xa0 : open ? 0x7a : 0xb8,
+       both ? 0x28 : open ? 0x5a : 0xa0, both ? 0x1c : open ? 0x38 : 0x7a);
+}
+
+/* Blue ink corner marks `ox` and `oy` out from (x, y): the cursor. */
+static void marks_at(u8 *hud, s32 x, s32 y, s32 ox, s32 oy) {
+  const s32 l = 6;
+  clipped(hud, x - ox, y - oy, l, 2, CURSOR);
+  clipped(hud, x - ox, y - oy, 2, l, CURSOR);
+  clipped(hud, x + ox - l, y - oy, l, 2, CURSOR);
+  clipped(hud, x + ox - 2, y - oy, 2, l, CURSOR);
+  clipped(hud, x - ox, y + oy - 2, l, 2, CURSOR);
+  clipped(hud, x - ox, y + oy - l, 2, l, CURSOR);
+  clipped(hud, x + ox - l, y + oy - 2, l, 2, CURSOR);
+  clipped(hud, x + ox - 2, y + oy - l, 2, l, CURSOR);
+}
+/* Around a seal `s` across. */
+static void corners(u8 *hud, s32 x, s32 y, s32 s) { marks_at(hud, x, y, s / 2 + 4, s / 2 + 4); }
+
+/* An item's icon, faded in over its last FADE pixels into the tree area (an icon can't be cut). */
+static void item_icon(u8 *hud, s32 x, s32 y, u32 item, u32 alpha) {
+  s32 in = x - ICON / 2 - CX0;
+  if (CX1 - (x + ICON / 2) < in) in = CX1 - (x + ICON / 2);
+  if (y - ICON / 2 - CY0 < in) in = y - ICON / 2 - CY0;
+  if (CY1 - (y + ICON / 2) < in) in = CY1 - (y + ICON / 2);
+  if (in < 0) return;
+  if (in < FADE) alpha = alpha * (u32)(in + 1) / (FADE + 1);
+  rf_call8(rf_item_icon, (u32)hud, item, (u32)(x - ICON / 2), (u32)(y - ICON / 2), ICON, ICON, 0, alpha);
+}
+
+/* A seal in design `d`: red wax when owned, inked when open to buy, faint when locked; its
+ * pieces' roles coloured for the state. */
+enum { SEALED, OPEN, LOCKED };
+static void design_at(u8 *hud, s32 x, s32 y, u32 d, u32 state, u32 icon) {
+  for (u32 i = 0; i < designs[d].count; i++) {
+    const piece_t *q = &pieces[designs[d].first + i];
+    const u8 *c = design_colours[state][q->c - 1];
+    clipped(hud, x + q->x, y + q->y, q->w, q->h, c[0], c[1], c[2]);
+  }
+  if (icon) item_icon(hud, x, y, icon, state == LOCKED ? 0x60 : 0xff);
+}
+
+/* The Guild's pennant, `s` tall, `stage` 0 (furled round its pole) to UNFURL (flying). */
+static void pennant(u8 *hud, s32 x, s32 y, s32 s, u32 stage) {
+  const s32 top = y - s / 2;
+  /* Planted in a dab of wax. */
+  octagon(hud, x, y + s / 2 - 5, 12, WAX_RIM);
+  octagon(hud, x, y + s / 2 - 5, 8, WAX);
+  clipped(hud, x - 1, top, 2, s - 4, INK);
+  clipped(hud, x - 2, top - 2, 4, 3, ROUTE); /* the finial */
+  /* The cloth: rows narrowing to its tip, wider as it unfurls; flying, it flutters. */
+  const s32 full = 20, wide = 3 + (full - 3) * (s32)stage / UNFURL;
+  const int flutter = stage == UNFURL && (now >> 3) & 1;
+  for (s32 k = 0; k < 7; k++) {
+    s32 w = wide * (7 - k) / 7 + 1;
+    if (flutter && (k == 2 || k == 4)) w += k == 2 ? 1 : -1;
+    clipped(hud, x + 1, top + 1 + k * 2, w, 2, WAX);
+  }
+  if (stage < UNFURL / 4) clipped(hud, x + 1, top + 7, 3, 1, WAX_RIM); /* its tie */
+  else clipped(hud, x + 1, top + 1, wide * 6 / 7, 1, WAX_SHINE);
+}
+
+/* A gate's mark at a seal's foot, `s` across: the rank's number in red, else a padlock. */
+static void gate_mark(u8 *hud, s32 x, s32 y, s32 s, const gate_t *g) {
+  const s32 my = y + s / 2 - 2;
+  if (g->kind == G_HR) {
+    char num[8];
+    const char *t = digits(num, g->n);
+    sprite(hud, x, my, M_BADGE);
+    glyphs(hud, x - (s32)glyphs_w(t) / 2, my - 2, t, WAX);
+  } else {
+    sprite(hud, x, my, M_LOCK);
+  }
+}
+
+static void seal(u8 *hud, u32 p) {
+  const s32 s = seal_size(p), x = px(p), y = py(p);
+  if (!near(x, y, s / 2 + 6, s / 2 + 6)) return;
+  if (p == cursor) corners(hud, x, y, s);
+  const u32 state = owned(p) ? SEALED : open_to_buy(p) ? OPEN : LOCKED;
+  if (p == ROOT) {
+    pennant(hud, x, y, s, unfurl);
+    return;
+  }
+  design_at(hud, x, y, design_of(p), state, hidden(p) ? 0 : perks[p].icon);
+  if (hidden(p)) {
+    if (state == LOCKED) sprite_ink(hud, x, y, M_QMARK, FAINT);
+    else sprite_ink(hud, x, y, M_QMARK, INK);
+  }
+  if (!owned(p) && first_unmet(p)) gate_mark(hud, x, y, s, first_unmet(p));
+}
+
+/* The sheet: parchment, its ruled lines (which move with the view) and the frame. */
+static void sheet(u8 *hud) {
+  fill(hud, BX, BY, BW, BH, PARCHMENT, 0xff);
+  const s32 ox = ((-view_x % RULE) + RULE) % RULE, oy = ((-view_y % RULE) + RULE) % RULE;
+  for (s32 x = BX + ox; x < BX + BW; x += RULE) fill(hud, x, BY, 1, BH, RULED, 0xff);
+  for (s32 y = BY + oy; y < BY + BH; y += RULE) fill(hud, BX, y, BW, 1, RULED, 0xff);
+  frame(hud, BX, BY, BW, BH, 3, LEATHER);
+  frame(hud, BX + 4, BY + 4, BW - 8, BH - 8, 1, TRIM);
+  /* Stitching: parchment dots in the leather. */
+  for (s32 x = BX + 14; x < BX + BW - 8; x += 30) {
+    fill(hud, x, BY + 1, 2, 1, PARCHMENT, 0xff);
+    fill(hud, x, BY + BH - 2, 2, 1, PARCHMENT, 0xff);
+  }
+  for (s32 y = BY + 14; y < BY + BH - 8; y += 30) {
+    fill(hud, BX + 1, y, 1, 2, PARCHMENT, 0xff);
+    fill(hud, BX + BW - 2, y, 1, 2, PARCHMENT, 0xff);
+  }
+}
+
+/* The compass, top right, under the points: over the sea's marks (a monster may swim by). */
+static void compass(u8 *hud) {
+  const s32 cx = RIGHT - 12, cy = BY + 44, r = 9;
+  diamond(hud, cx, cy, r, ROUTE);
+  diamond(hud, cx, cy, r - 4, PARCHMENT);
+  fill(hud, cx - 1, cy - r - 4, 2, 2 * r + 8, INK, 0xff);
+  fill(hud, cx - r - 4, cy - 1, 2 * r + 8, 2, INK, 0xff);
+  fill(hud, cx - 2, cy - r - 6, 4, 3, WAX, 0xff); /* north */
+}
+
+/*
+ * The view glides on a spring (critically damped: it speeds up and slows down, and doesn't
+ * overshoot), in 1/256 pixels, towards its goal. The goal moves only when the cursor leaves the
+ * box round it, an axis at a time, and then centres on the cursor, kept to the chart's extent.
+ */
+#define SUB 8
+static s32 goal_x, goal_y, at_x, at_y, speed_x, speed_y;
+static void spring(s32 *at, s32 *speed, s32 goal) {
+  const s32 g = goal << SUB;
+  *speed += ((g - *at) >> 3) - ((*speed * 150) >> 8);
+  *at += *speed;
+  if (g - *at < 1 << SUB && *at - g < 1 << SUB && *speed < 64 && *speed > -64) *at = g, *speed = 0;
+}
+static s32 clamp(s32 v, s32 lo, s32 hi, s32 margin) {
+  if (hi - lo < 2 * margin) return (lo + hi) / 2; /* a small tree stays put */
+  return v < lo + margin ? lo + margin : v > hi - margin ? hi - margin : v;
+}
+/* The view each frame (or `snap`ped to the cursor); the pennant a step towards its state. */
+static void follow(int snap) {
+  s32 lo_x = 0, hi_x = 0, lo_y = 0, hi_y = 0;
+  for (u32 p = 0; p < PERKS; p++) {
+    if (perks[p].x < lo_x) lo_x = perks[p].x;
+    if (perks[p].x > hi_x) hi_x = perks[p].x;
+    if (perks[p].y < lo_y) lo_y = perks[p].y;
+    if (perks[p].y > hi_y) hi_y = perks[p].y;
+  }
+  /* Only as far as keeps the chart's edge at the sheet's. */
+  const s32 tx = clamp(perks[cursor].x, lo_x, hi_x, AW / 2 - 48), ty = clamp(perks[cursor].y, lo_y, hi_y, AH / 2 - 36);
+  const s32 cx = perks[cursor].x - goal_x, cy = perks[cursor].y - goal_y;
+  if (snap || cx > AW / 2 - 64 || cx < -(AW / 2 - 64)) goal_x = tx;
+  if (snap || cy > AH / 2 - 34 || cy < -(AH / 2 - 34)) goal_y = ty;
+  const u32 flag = owned_count() ? UNFURL : 0;
+  if (snap) {
+    at_x = goal_x << SUB, at_y = goal_y << SUB, speed_x = speed_y = 0;
+    unfurl = (u8)flag;
+  }
+  spring(&at_x, &speed_x, goal_x);
+  spring(&at_y, &speed_y, goal_y);
+  view_x = (at_x + (1 << (SUB - 1))) >> SUB;
+  view_y = (at_y + (1 << (SUB - 1))) >> SUB;
+  if (unfurl < flag) unfurl++;
+  else if (unfurl > flag) unfurl--;
+}
+
+/* An item's icon, its top left at (x, y), anywhere on the sheet. */
+static void icon_at(u8 *hud, s32 x, s32 y, u32 item) {
+  rf_call8(rf_item_icon, (u32)hud, item, (u32)x, (u32)y, ICON, ICON, 0, 0xff);
+}
+/* The perk's state. */
+static void status(u32 p) {
+  const u32 cost = perks[p].cost;
+  if (owned(p)) {
+    line_put(C_FADED "Owned");
+  } else if (open_to_buy(p) && !for_sale(p)) {
+    line_put(C_FADED "Not in yet");
+  } else {
+    /* Faded until one it links from is owned: the routes say which. */
+    line_put(!open_to_buy(p) ? C_FADED : *guild_points() >= cost ? C_INK : C_RED);
+    line_number(cost);
+    line_put(" GP");
+  }
+}
+
+/* Each gate's progress on the status line, then the state; a star, the
+ * deposit's item or a tally drawn in gaps left for them. */
+static void chips(u8 *hud, u32 p, s32 y) {
+  u8 gap[2];
+  const gate_t *gs[2];
+  u32 gaps = 0;
+  for (u32 k = 0; k < 2; k++) {
+    const gate_t *g = &perks[p].gate[k];
+    if (g->kind == G_NONE) continue;
+    line_put(gate_met(g) ? C_INK : C_RED);
+    if (g->kind == G_HR) {
+      line_put("HR ");
+      line_number(g->n);
+    } else {
+      if (g->kind == G_MILESTONE) {
+        line_put(g->label);
+        line_put(" ");
+      } else {
+        gap[gaps] = (u8)line_columns();
+        gs[gaps++] = g;
+        line_put(g->kind == G_DEPOSIT ? "   " : "  ");
+      }
+      if (g->kind == G_VILLAGE) {
+        line_number(g->n);
+      } else {
+        line_number(progress(g));
+        line_put("/");
+        line_number(g->n);
+      }
+    }
+    line_put("  ");
+  }
+  status(p);
+  const s32 x0 = RIGHT - (s32)(line_columns() * COLUMN);
+  line_print_right(RIGHT, y);
+  for (u32 k = 0; k < gaps; k++) {
+    const s32 x = x0 + gap[k] * COLUMN;
+    if (gs[k]->kind == G_DEPOSIT) icon_at(hud, x + 2, y - 1, gs[k]->what);
+    else sprite(hud, x + 6, y + 7, M_STAR);
+  }
+}
+
+/* The deposit slip: over the tree, before a perk with a deposit is bought. */
+static u8 slip;
+static void deposit_slip(u8 *hud, u32 p) {
+  const gate_t *g = deposit_of(p);
+  const s32 w = 300, h = 106, sx = BX + (BW - w) / 2, sy = BY + 60;
+  const u32 have = progress(g);
+  fill(hud, sx + 3, sy + 3, (u32)w, (u32)h, RULED, 0xff);
+  fill(hud, sx, sy, (u32)w, (u32)h, PAPER, 0xff);
+  frame(hud, sx, sy, (u32)w, (u32)h, 2, LEATHER);
+  octagon(hud, sx + w / 2, sy + 1, 10, WAX_RIM);
+  octagon(hud, sx + w / 2, sy + 1, 8, WAX);
+  line_put(C_HEAD "Deposit");
+  line_print(sx + 12, sy + 10);
+  icon_at(hud, sx + 12, sy + 29, g->what);
+  line_put(C_INK);
+  line_number(g->n);
+  line_put(" ");
+  line_put(g->label);
+  line_put(C_FADED " and " C_INK);
+  line_number(perks[p].cost);
+  line_put(" GP");
+  line_print(sx + 34, sy + 30);
+  line_put(C_FADED "Item Box " C_INK);
+  line_number(have);
+  line_put(C_FADED ", leaving " C_INK);
+  line_number(have - g->n);
+  line_print(sx + 12, sy + 48);
+  line_put(C_FADED "A refund doesn't give it back.");
+  line_print(sx + 12, sy + 64);
+  line_put(confirm_icon());
+  line_put(C_INK " Deposit and buy  ");
+  line_put(back_icon());
+  line_put(C_INK " Back");
+  line_print_right(sx + w - 12, sy + 84);
+}
+
+static void tree(u8 *hud, int opened) {
+  u8 *printer = *rf_printer;
+  if (!printer) return;
+  top(hud, printer);
+  /* The game's window first, for its printer set-up; the sheet covers it. */
+  window(hud, BX, BY, BW, BH);
+  drawn = 0;
+  follow(opened);
+  sheet(hud);
+  const s32 x = BX + PAD;
+  land(hud);
+  land_marks(hud);
+  compass(hud);
+  for (u32 p = 1; p < PERKS; p++) route(hud, p);
+  for (u32 p = 0; p < PERKS; p++) seal(hud, p);
+
+  const u32 p = cursor;
+  const int gated = p != ROOT && !owned(p) && gate_count(p);
+  unclipped = 1;
+  /* The header and the panel on paler paper, the chart showing through. */
+  fill(hud, CX0, CY0, CX1 - CX0, AY - 5 - CY0, PAPER, 0xc0);
+  fill(hud, CX0, AY - 5, CX1 - CX0, 1, ROUTE, 0xff);
+  line_put(C_HEAD "Guild Perks");
+  line_print(x, BY + 9);
+  line_put(C_FADED "Guild Points " C_INK);
+  line_number(*guild_points());
+  line_print_right(RIGHT, BY + 9);
+
+  /* The panel: the chosen perk, what it does, and what it costs; none on the Guild Hall. */
+  if (p == ROOT) {
+    unclipped = 0;
+    restore(hud, printer);
+    return;
+  }
+  fill(hud, CX0, PANEL_Y, CX1 - CX0, CY1 - PANEL_Y, PAPER, 0xc0);
+  fill(hud, CX0, PANEL_Y, CX1 - CX0, 1, ROUTE, 0xff);
+  line_put(C_HEAD);
+  line_put(hidden(p) ? "???" : perks[p].name);
+  line_print(x, PANEL_Y + 6);
+  if (gated) {
+    chips(hud, p, PANEL_Y + 6);
+  } else {
+    status(p);
+    line_print_right(RIGHT, PANEL_Y + 6);
+  }
+  line_put(C_INK);
+  line_put(hidden(p)    ? "Kept secret until its conditions are met."
+           : gateway(p) ? GATEWAY_EFFECT
+                        : perks[p].effect);
+  line_print(x, PANEL_Y + 24);
+  if (open_to_buy(p) && for_sale(p)) {
+    line_put(confirm_icon());
+    line_put(C_INK " Buy  ");
+  }
+  if (at_edge(p)) {
+    line_put(I_TRIANGLE C_INK " Refund ");
+    line_number(perks[p].cost);
+    line_put(deposit_of(p) ? " GP, not the deposit  " : " GP  ");
+  }
+  line_put(back_icon());
+  line_put(C_INK " Leave");
+  line_print_right(RIGHT, BY + BH - 26);
+  if (slip) deposit_slip(hud, p);
+  unclipped = 0;
+  restore(hud, printer);
+}
+
+/*
+ * The design board: the seals, keystone, notable and small, owned (red wax), open (inked) and
+ * locked (faint), to see in game; × goes on to the chart. Right of it, a page of fills to find
+ * how many the HUD takes a frame: each △ adds FILL_STEP, in a new colour.
+ */
+#define FILL_STEP 250
+#define MAX_FILLS 3500 /* the most that drew (and the sheet's): 3,750 crashed */
+enum { SEALS_PAGE, GATES_PAGE, FILL_PAGE };
+static u8 page;
+static u16 test_fills = 500;
+static u32 board_fills; /* the sheet's own, counted for the fill page */
+static void board(u8 *hud) {
+  u8 *printer = *rf_printer;
+  if (!printer) return;
+  top(hud, printer);
+  window(hud, BX, BY, BW, BH);
+  view_x = view_y = 0;
+  drawn = 0;
+  sheet(hud);
+  const s32 x0 = BX + PAD;
+  line_put(C_HEAD "Seals");
+  line_print(x0, BY + 9);
+  line_put(C_FADED "Left and right turn the page  ");
+  line_number(page + 1u);
+  line_put(" of 3");
+  line_print_right(RIGHT, BY + 9);
+  if (page == GATES_PAGE) {
+    /* The gates' marks on a notable seal, open and locked, a kind a column; the secret perk's
+     * ???; and the symbols the font may have. */
+    static const gate_t samples[4] = {
+        {G_HR, 5, 0, 0}, {G_VILLAGE, 5, 0, 0}, {G_DEPOSIT, 99, 204, 0}, {G_MILESTONE, 50, CT_NAKED, 0}};
+    static const char *const kinds[] = {"Rank", "Village", "Deposit", "Milestone", "Secret"};
+    static const char *const states[] = {"Open", "Locked"};
+    for (u32 k = 0; k < 5; k++) {
+      const s32 x = BX + 130 + (s32)k * 72;
+      line_put(C_FADED);
+      line_put(kinds[k]);
+      line_print(x - (s32)(line_columns() * COLUMN) / 2, BY + 26);
+      for (u32 st = 0; st < 2; st++) {
+        const s32 y = BY + 62 + (s32)st * 48;
+        design_at(hud, x, y, 2, k == 4 || st ? LOCKED : OPEN, k == 4 ? 0 : 863);
+        if (k == 4) sprite_ink(hud, x, y, M_QMARK, FAINT);
+        gate_mark(hud, x, y, 30, &samples[k == 4 ? 3 : k]);
+      }
+    }
+    for (u32 st = 0; st < 2; st++) {
+      line_put(C_FADED);
+      line_put(states[st]);
+      line_print(x0, BY + 55 + (s32)st * 48);
+    }
+    line_put(C_FADED "Font: " C_INK "\xe2\x98\x85 \xe2\x98\x86 \xe2\x9c\x93 \xe2\x9c\x97 \xe2\x86\x92 \xe2\x97\x8f \xe2\x97\x86 \xe2\x99\xaa \xc3\x97 \xe2\x80\xa6");
+    line_print(x0, PANEL_Y + 6);
+    line_put(confirm_icon());
+    line_put(C_INK " The chart  ");
+  } else if (page == SEALS_PAGE) {
+    static const char *const kinds[] = {"Keystone", "Small", "Notable"};
+    static const char *const states[] = {"Owned", "Open", "Locked"};
+    static const u8 rows[] = {62, 156, 112}; /* by design: keystone, small, notable */
+    for (u32 st = 0; st < 3; st++) {
+      const s32 x = BX + 190 + (s32)st * 90;
+      line_put(C_FADED);
+      line_put(states[st]);
+      line_print(x - (s32)(line_columns() * COLUMN) / 2, BY + 26);
+      for (u32 d = 0; d < DESIGNS; d++) design_at(hud, x, BY + rows[d], d, st, 863);
+    }
+    for (u32 d = 0; d < DESIGNS; d++) {
+      line_put(C_FADED);
+      line_put(kinds[d]);
+      line_put(" " C_INK);
+      line_number(designs[d].count);
+      line_put(C_FADED " fills");
+      line_print(x0, BY + rows[d] - 7);
+    }
+    line_put(confirm_icon());
+    line_put(C_INK " The chart  ");
+  } else {
+    /* The fill page: 2-pixel squares, 144 a row, each FILL_STEP a colour. */
+    board_fills = drawn;
+    static const u8 inks[4][3] = {{0x5a, 0x3a, 0x18}, {0xa0, 0x28, 0x1c}, {0x2a, 0x6a, 0xb0}, {0x64, 0x74, 0x3a}};
+    for (u32 k = 0; k < test_fills; k++) {
+      const u8 *c = inks[k / FILL_STEP % 4];
+      fill(hud, BX + 18 + (s32)(k % 144) * 3, BY + 30 + (s32)(k / 144) * 3, 2, 2, c[0], c[1], c[2], 0xff);
+    }
+    line_put(C_HEAD);
+    line_number(test_fills);
+    line_put(" fills" C_FADED " and the sheet's ");
+    line_number(board_fills);
+    line_print(x0, PANEL_Y + 6);
+    line_put(I_TRIANGLE C_INK " ");
+    line_number(FILL_STEP);
+    line_put(" more  ");
+  }
+  line_put(back_icon());
+  line_put(C_INK " Leave");
+  line_print_right(RIGHT, BY + BH - 26);
+  restore(hud, printer);
+}
+
+static int board_input(u32 p) {
+  if (p & RF_BUTTON_RIGHT && page < FILL_PAGE) page++;
+  if (p & RF_BUTTON_LEFT && page > 0) page--;
+  if (p & B_TRIANGLE && page == FILL_PAGE && test_fills < MAX_FILLS) test_fills += FILL_STEP;
+  return p & confirm_button() && page != FILL_PAGE;
+}
+
+/* The D-pad: the nearest perk that way (within a cone either side), along it before across. */
+static void move(u32 p) {
+  s32 dx = p & RF_BUTTON_RIGHT ? 1 : p & RF_BUTTON_LEFT ? -1 : 0;
+  s32 dy = p & RF_BUTTON_DOWN ? 1 : p & RF_BUTTON_UP ? -1 : 0;
+  if (!dx && !dy) return;
+  s32 best = -1, best_cost = 0;
+  for (u32 q = 0; q < PERKS; q++) {
+    if (q == cursor) continue;
+    const s32 ax = perks[q].x - perks[cursor].x, ay = perks[q].y - perks[cursor].y;
+    const s32 along = ax * dx + ay * dy;
+    if (along <= 0) continue;
+    const s32 across = dx ? (ay < 0 ? -ay : ay) : (ax < 0 ? -ax : ax);
+    if (across > along * 2) continue;
+    s32 c = along + across * 2;
+    if (perks[q].from == (s16)cursor || perks[cursor].from == (s16)q) c /= 2; /* along a route first */
+    if (best < 0 || c < best_cost) best = (s32)q, best_cost = c;
+  }
+  if (best >= 0) cursor = (u8)best;
+}
+
+static void buy(void) {
+  *guild_points() -= perks[cursor].cost;
+  set_owned(cursor, 1);
+  sound(SOUND_BOUGHT);
+}
+
+static void tree_input(u32 p) {
+  if (slip) {
+    /* The deposit slip: × pays the items (from the Item Box) and buys; back closes it. */
+    if (p & confirm_button()) {
+      const gate_t *g = deposit_of(cursor);
+      if (board_disc()) {
+        u16 *have = box_slot(g->what);
+        if (have) *have = (u16)(*have - g->n);
+      } else {
+        deposit_pay(g->what, g->n);
+      }
+      buy();
+      slip = 0;
+    } else if (p & back_button()) {
+      slip = 0;
+    }
+    return;
+  }
+  move(p);
+  if (p & confirm_button()) {
+    const u32 cost = perks[cursor].cost;
+    if (!open_to_buy(cursor) || !for_sale(cursor) || *guild_points() < cost || !gates_met(cursor)) {
+      sound(SOUND_REFUSED);
+      return;
+    }
+    if (deposit_of(cursor)) {
+      slip = 1; /* its deposit asked first */
+      return;
+    }
+    buy();
+  } else if (p & B_TRIANGLE) {
+    if (!at_edge(cursor)) {
+      sound(SOUND_REFUSED);
+      return;
+    }
+    set_owned(cursor, 0);
+    *guild_points() += perks[cursor].cost; /* what it cost; a deposit stays paid */
+    sound(SOUND_REFUNDED);
+  }
+}
+
+/* Each frame she talks, in place of her talk: what the talk returns. */
+static s32 step(void) {
+  seen = now;
+  const u32 p = pressed;
+  pressed = 0;
+  u8 *hud = *rf_town_hud;
+  if (p & back_button() && !(view == TREE && slip)) return TALK_END;
+  int opened = 0;
+  if (view == GREET && p & confirm_button()) {
+    view = board_disc() ? BOARD : TREE;
+    opened = 1;
+  } else if (view == BOARD && board_input(p)) {
+    view = TREE;
+    opened = 1;
+  } else if (view == TREE) {
+    tree_input(p);
+  }
+  if (!hud) return TALK_ON;
+  if (view == TREE) {
+    tree(hud, opened);
+  } else if (view == BOARD) {
+    board(hud);
+  } else {
+    greeting();
+    /* Progress -1: the whole text at once, not typed out. */
+    rf_call8(rf_show_message, (u32)hud, (u32)text, (u32)-1, 0, 0, 0, 0, 0);
+  }
+  return TALK_ON;
+}
+
+/* The menu hook's calls: the Felyne's talk, the map draw's has_map, and the reaction handlers'
+ * has_skill calls. */
+static void call(u8 *arg) {
+  struct rf_menu *m = (struct rf_menu *)arg;
+  if (m->handled || !save) return;
+  if (gathering_call(arg)) return;
+  if (surveys_call(m)) return;
+  tools_pouch_call(m);
+  if (kits_call(m)) return;
+  const u32 site = (u32)rf_perks_site;
+  if (charts_call(m, site)) return;
+  if (monster_hud_call(m)) return;
+  if (m->site >= site + 2 && m->site < site + 2 + NERVE_CALLS) {
+    /* An owned Nerve perk answers for its monster: 1 is the skill that blocks the effect. */
+    u8 *hunter = (u8 *)m->args[0];
+    u8 *monster = hunter ? *(u8 **)(hunter + HUNTER_MONSTER) : 0;
+    if (monster && nerve_covers(monster[MONSTER_SPECIES])) {
+      m->result = 1;
+      m->handled = 1;
+    }
+    return;
+  }
+  if (carves_rewards_call(m)) return;
+  if (fortune_call(m)) return;
+  if (tactician_items_call(m)) return;
+  if (tactician_moves_call(m)) return;
+  if (tactician_gear_call(m)) return;
+  if (motion_call(m)) return;
+  if (bare_isle_call(m)) return;
+  felyne_call(m);
+  if (acclimation_call(m)) return;
+  if (m->site != site || m->game != rf_chat_talk) return;
+  u8 *t = (u8 *)m->args[0];
+  if (open && t[TALK_NPC] == FELYNE && t[TALK_STEP] == 1) {
+    m->result = step();
+    m->handled = 1;
+    if (m->result != TALK_ON) open = 0;
+    return;
+  }
+  const u32 *a = m->args;
+  m->result = (s32)rf_call8(rf_chat_talk, a[0], a[1], a[2], a[3], 0, 0, 0, 0);
+  m->handled = 1;
+  if (t[TALK_NPC] != FELYNE || t[TALK_STEP] != 1 || m->result != TALK_ON) return;
+  open = 1;
+  seen = now;
+  pressed = 0;
+  view = GREET;
+  slip = 0;
+  swallow = 1;
+}
+
+static void pad(u8 *ctrl) {
+  now++;
+  /* The talk went without her ending it (a load, say): let go. */
+  if (open && now - seen > 2) open = 0;
+  const u16 buttons = (u16) * (u32 *)(ctrl + CTRL_BUTTONS);
+  if (open) {
+    pressed |= buttons & ~held;
+    swallow = 1;
+  }
+  held = buttons;
+  /* Held until every button is up, so the one that ended the talk doesn't reach the hunter. */
+  if (swallow && !buttons && !open) swallow = 0;
+  lock(swallow);
+}
+
+void rf_perks_init(u32 reason, u8 *s) {
+  (void)reason;
+  save = s;
+  data = rf_save_data();
+  tools_pouch_init(reason, s);
+  open = 0;
+  monster_hud_init();
+  vitals_init();
+  rf_on(RF_HOOK_MENU, call);
+  rf_on(RF_HOOK_PAD, pad);
+  gathering_init();
+  climate_init();
+  tactician_moves_init();
+  fortune_init();
+  tactician_gear_init();
+  motion_init();
+  rf_on(RF_HOOK_REWARDS, gates_rewards);
+  kits_init(reason, s);
+}

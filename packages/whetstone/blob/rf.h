@@ -82,8 +82,21 @@ struct rf_save_data {
   u8 item_set_amounts[RF_ITEM_SETS][RF_POUCH_SLOTS];
   /* and each set's name, empty for "Set 1" and so on */
   char item_set_names[RF_ITEM_SETS][RF_ITEM_SET_NAME];
+  /* Guild perks (perks.c): a bit per perk owned, by its place in the tree */
+  u32 perks[8];
+  /* Guild perks' gates (perks-gates.c): quest clears counted from now on */
+  u16 gate_area[7];  /* by charted area, day and night together */
+  u16 gate_naked;    /* quests cleared with no armor on */
+  u16 gate_keyquest; /* key quests cleared */
+  /* Guild perks' kit counters (perks-kits.c): tools broken and gathers done */
+  u16 gate_picks;    /* pickaxes broken */
+  u16 gate_nets;     /* bug nets broken */
+  u16 gate_gathered; /* points gathered */
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
+
+/* The save's Guild Points (u32). */
+#define RF_SAVE_GUILD_POINTS 0x696EC
 
 /* The save's Whetstone data, set up by rf_init before any feature's init. */
 struct rf_save_data *rf_save_data(void);

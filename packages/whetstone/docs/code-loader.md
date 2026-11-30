@@ -148,12 +148,19 @@ the end, where a save that has the magic already has zeros.
 `src/patches/game-hooks.ts` points game calls at the hooks' gate in the
 cave (`assembleHookGate`), and the stubs it goes to are in the blob
 (`assembleHooks`, linked as the per-disc table `rf_hook_code`). Each call
-goes to two gate words that set `$t4` to its site and branch to the gate.
-With the blob's magic word there, the gate jumps to the site's stub through
-a table in the blob; without it, to the game's function from the gate's own
-table, as if the game had called it. So the cave holds 18 words of gate and
-3 a call (`test/code-loader.test.ts` keeps every hook with the START menus
-well inside it), and a stub can be any size. With every option on, the
+goes to two gate words that set `$t4` to its site (and, from bit 7, its
+game function's place in the gate's table) and branch to the gate. With the
+blob's magic word there, the gate jumps to the site's stub through a table in
+the blob; without it, to the game's function from the gate's own table, as
+if the game had called it. That table holds each game function once. So the
+cave holds 21 words of gate and 3 a call, 2 for a call to a function another
+call makes too (`test/code-loader.test.ts` keeps every hook with the START
+menus well inside it), and a stub can be any size.
+
+Hook 8's calls in `game_task` skip the gate: their `jal` goes straight to
+their entry in the blob. `game_task` only runs in a quest, after a save load
+has loaded the blob, so they need no fallback, and cost the cave nothing.
+Guild perks takes about 30 of them, which wouldn't fit through the gate. With every option on, the
 loader and the gate take 173 of the cave's 276 words; the code loader's
 build log line says how many a disc used (`cave n of m words`). The gate keeps the call's
 arguments and `$ra`, using only `$t4`-`$t7` (the game is EABI, which passes
@@ -714,7 +721,8 @@ The blob decides the rest:
 - Draw: `menu.c` makes the game's call, then draws its window.
 
 Other calls can share the stub (`calls` in `assembleHooks`, sites 8 on:
-`RF_CALL_*` in `blob/rf.h`), at 3 cave words each, the gate's. Send
+`RF_CALL_*` in `blob/rf.h`), at 3 cave words each, the gate's (none in
+`game_task`). Send
 All to Item Box (`blob/send-all.c`) takes `box()`'s call to the label
 getter (EU 0x0882F8A8, `CALL_SITE.rewardLabel`), and its quest draw callback
 runs before `menu.c`'s, making the game's call itself (`menu.c` then

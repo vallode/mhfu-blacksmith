@@ -412,12 +412,22 @@ export function addCodeLoader(
   const hit = hooks?.hit?.target;
   const hookArgs = [calls, questLoader, hit, hooks?.menus, hooks?.calls, hooks?.pick] as const;
   const entryHooks = hooks?.entryHooks ?? [];
+  // Calls in game_task go straight to their entry in the blob, without the
+  // cave's gate: game_task only runs in a quest, after a save load has loaded
+  // the blob, so they save the cave three words each.
+  const direct = new Set(
+    (hooks?.calls ?? []).flatMap((call, k) =>
+      call.overlay !== undefined && call.overlay === hooks?.gameTask ? [k] : [],
+    ),
+  );
+  let blobCalls: number[] = [];
   // The hook code goes in the blob, its entries by site after it; the cave
   // keeps only the gate to it.
   let hookTable = 0;
   const hookCodeTable = (at: number) => {
-    const { code, sites } = assembleHooks(at, blobAddress, ...hookArgs, entryHooks);
+    const { code, sites, calls: entries } = assembleHooks(at, blobAddress, ...hookArgs, entryHooks);
     hookTable = at + code.length * 4;
+    blobCalls = entries;
     const words = [...code, ...sites];
     const out = Buffer.alloc(words.length * 4);
     words.forEach((w, k) => out.writeUInt32LE(w, k * 4));
@@ -444,7 +454,7 @@ export function addCodeLoader(
   };
   const words = assembleLoader(0, addresses).code.length;
   const hookWords = hooks
-    ? assembleHookGate(0, blobAddress, 0, ...hookArgs, entryHooks).code.length
+    ? assembleHookGate(0, blobAddress, 0, ...hookArgs, entryHooks, direct).code.length
     : 0;
   const caveWords = words + hookWords;
   const caveFree = space.freeCaveWords;
@@ -467,7 +477,14 @@ export function addCodeLoader(
   let hooksAt = "";
   if (hooks) {
     const hookAt = space.allocateCave(hookWords);
-    const hookStubs = assembleHookGate(hookAt, blobAddress, hookTable, ...hookArgs, entryHooks);
+    const hookStubs = assembleHookGate(
+      hookAt,
+      blobAddress,
+      hookTable,
+      ...hookArgs,
+      entryHooks,
+      direct,
+    );
     space.writeCave(hookAt, hookStubs.code);
     for (const [k, entry] of entryHooks.entries()) {
       writeEntryHook(out, segment, entry, hookStubs.entryHooks[k]!);
@@ -490,11 +507,12 @@ export function addCodeLoader(
       writeMenuCalls(out, segment, menu, hookStubs.menus[k]!);
     }
     for (const [k, call] of (hooks.calls ?? []).entries()) {
+      const entry = direct.has(k) ? blobCalls[k]! : hookStubs.calls[k]!;
       if (call.overlay) {
         const file = edits.overlay(call.overlay);
-        file.writeUInt32LE(jal(hookStubs.calls[k]!), call.call - call.overlay.ovl.loadBase);
+        file.writeUInt32LE(jal(entry), call.call - call.overlay.ovl.loadBase);
       } else {
-        out.writeUInt32LE(jal(hookStubs.calls[k]!), segment.offset + (call.call - segment.vaddr));
+        out.writeUInt32LE(jal(entry), segment.offset + (call.call - segment.vaddr));
       }
     }
     hooksAt = `, hooks ${hex(hookAt)}`;
