@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readData } from "game-data";
-import { DATA_DIR } from "../src/lib/paths";
+import { DATA_DIR, GAME } from "../src/lib/paths";
 import { sharpnessHits } from "../src/lib/sharpness-hits";
 
 test("hits per colour are the bar's widths × 10", () => {
@@ -24,7 +24,7 @@ test("a bar is a multiple of 50 points, 450 at most, as in the game", () => {
   for (const type of BLADEMASTER) {
     const { weapons } = readData<{
       weapons: { id: number; sharpness?: number[]; sharpness_plus?: number[] }[];
-    }>(DATA_DIR, "weapons", `${type}.json`);
+    }>(DATA_DIR, GAME, "weapons", `${type}.json`);
     for (const w of weapons) {
       for (const bar of [w.sharpness, w.sharpness_plus]) {
         if (!bar) continue;
