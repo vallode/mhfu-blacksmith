@@ -437,6 +437,8 @@ interface MotionState {
   index: number;
   /** The game's slot of the motion shown. */
   slot: number;
+  /** Its last frame (60 fps): its frames run from 0 to this. */
+  frames: number;
   playing: boolean;
   /** The game's slot of each clip, in order. */
   slots: number[];
@@ -447,10 +449,21 @@ interface MotionState {
 /** A monster's motions split in two: those that attack, and the rest (its moves). */
 type MotionGroup = "moves" | "attacks";
 
+/**
+ * Where `time` (seconds) is in a motion, in frames (60 fps), rounded off so
+ * a frame stepped to (frame / 60 seconds) reads as that frame, not a hair
+ * before it.
+ */
+function frameAt(time: number): number {
+  return Math.round(time * MOTION_FPS * 1e4) / 1e4;
+}
+
 /** Drives the loaded motions from React; set while a model with motions shows. */
 interface MotionPlayer {
   select: (index: number) => void;
   setPlaying: (playing: boolean) => void;
+  /** Pauses the motion shown and moves it `by` frames, staying within it. */
+  step: (by: number) => void;
 }
 
 /** A hunter motion's name in the site's language ("Sheathed idle", "Move 3", "Attack 12"). */
@@ -497,6 +510,8 @@ export default function ModelViewer({
   const sceneRef = useRef<SceneHandle | null>(null);
   const [motion, setMotion] = useState<MotionState | null>(null);
   const playerRef = useRef<MotionPlayer | null>(null);
+  /** Shows a frame on the motion controls' counter, each frame rather than through React. */
+  const showFrameRef = useRef<((frame: number) => void) | null>(null);
   /** The motion last shown in each group, to come back to it. */
   const [lastInGroup, setLastInGroup] = useState<Partial<Record<MotionGroup, number>>>({});
   // The effect below re-runs on the list's contents, not its identity.
@@ -1183,7 +1198,7 @@ export default function ModelViewer({
           now = () => {
             const clip = sources[state.index];
             const action = actions[state.index];
-            return clip && action ? { slot: clip.slot, frame: action.time * MOTION_FPS } : null;
+            return clip && action ? { slot: clip.slot, frame: frameAt(action.time) } : null;
           };
           // A looping motion goes on from its loop start, as in the game, so
           // its lead-in plays once; any other replays from the start.
@@ -1205,6 +1220,8 @@ export default function ModelViewer({
               count: actions.length,
               index: state.index,
               slot: sources[state.index]!.slot,
+              // The last frame a playing motion reaches, as the counter shows it.
+              frames: Math.floor(frameAt(sources[state.index]!.duration)),
               playing: state.playing,
               slots: sources.map((clip) => clip.slot),
               motions: sources.some((clip) => (clip as HunterClip).motion)
@@ -1250,6 +1267,25 @@ export default function ModelViewer({
             setPlaying: (playing) => {
               state.playing = playing;
               apply();
+            },
+            step: (by) => {
+              const action = actions[state.index]!;
+              const layer = under[state.index];
+              const duration = action.getClip().duration;
+              // From the frame the counter shows, which it rounds down.
+              const last = Math.floor(frameAt(duration));
+              const from = Math.min(Math.floor(frameAt(action.time)), last);
+              const to = Math.min(Math.max(from + by, 0), last);
+              state.playing = false;
+              apply();
+              action.time = to / MOTION_FPS;
+              // The body's own motion under a head or tail one steps with it.
+              if (layer) {
+                const span = layer.getClip().duration;
+                layer.time = (((layer.time + (to - from) / MOTION_FPS) % span) + span) % span;
+              }
+              mixer!.update(0);
+              pose?.update();
             },
           };
           apply();
@@ -1403,6 +1439,21 @@ export default function ModelViewer({
     };
   }, [attacks, showAttacks, capsuleStyle, status]);
 
+  // The frame counter follows the motion every frame, outside React.
+  useEffect(() => {
+    const target = sceneRef.current;
+    if (status !== "ready" || !target) return;
+    const { frameHooks, now } = target;
+    const update = () => {
+      const at = now();
+      if (at) showFrameRef.current?.(Math.floor(at.frame));
+    };
+    frameHooks.add(update);
+    return () => {
+      frameHooks.delete(update);
+    };
+  }, [status]);
+
   const attackSlots = new Set(attacks?.map((attack) => attack.slot));
   const unused = motion !== null && (unusedMotions?.includes(motion.slot) ?? false);
   // With attacks, the motions that attack and the rest are two lists, each
@@ -1458,6 +1509,9 @@ export default function ModelViewer({
           onGo={go}
           playing={motion.playing}
           onPlayingChange={(playing) => playerRef.current?.setPlaying(playing)}
+          frames={motion.frames}
+          showFrameRef={showFrameRef}
+          onStep={(by) => playerRef.current?.step(by)}
           unused={unused}
           attacking={attackSlots.has(motion.slot)}
           named={
