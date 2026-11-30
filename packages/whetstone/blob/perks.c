@@ -24,8 +24,9 @@
  * Chart Room, area Charts, Natives and Master Surveyor; Tactician,
  * Demolitionist, Provoker, Hold the Line and Long Roll; the Bare Isle; the
  * Field Pouch's stacks, paint and sturdy tools; the Forager's gathers and
- * luck; the Comrade's Bell and Kitchen; and the gates' counts (perks-gates.c).
- * The rest are `soon`.
+ * luck; the Comrade's Bell and Kitchen; the Fortune perks and the four
+ * elders' Hoards; and the gates' counts (perks-gates.c). The rest are
+ * `soon`.
  *
  * Hooks: the menu hook's calls (rf_perks_site): the town's chat NPC talk,
  * which runs the tree instead of the Felyne's talk from the frame after it
@@ -217,6 +218,7 @@ int tools_pouch_built(u32 p);
 static int climate_built(u32 p);
 static int tactician_items_built(u32 p);
 static int tactician_moves_built(u32 p);
+static int fortune_built(u32 p);
 static int bare_isle_built(u32 p);
 static int felyne_built(u32 p);
 static int gates_built(u32 p);
@@ -225,7 +227,8 @@ static int built(u32 p) {
   return nerve(p) || charts_built(p) || monster_hud_built(p) || vitals_built(p) ||
          carves_rewards_built(p) || gathering_built(p) || tools_pouch_built(p) ||
          climate_built(p) || tactician_items_built(p) || tactician_moves_built(p) ||
-         bare_isle_built(p) || felyne_built(p) || gates_built(p) || kits_built(p);
+         bare_isle_built(p) || felyne_built(p) || gates_built(p) || kits_built(p) ||
+         fortune_built(p);
 }
 /* Whether an owned Nerve perk covers `species`. */
 static int nerve_covers(u32 species) {
@@ -251,6 +254,7 @@ static int nerve_covers(u32 species) {
 #include "perks-gates.c"
 #include "perks-vitals.c"
 #include "perks-kits.c"
+#include "perks-fortune.c"
 /* The design board's disc (a test build: src/patches/perks.ts): 2, else 1. */
 static int board_disc(void) { return (u32)rf_perks_board == 2; }
 static int for_sale(u32 p) { return built(p) || board_disc(); }
@@ -1242,6 +1246,7 @@ static void call(u8 *arg) {
     return;
   }
   if (carves_rewards_call(m)) return;
+  if (fortune_call(m)) return;
   if (tactician_items_call(m)) return;
   if (tactician_moves_call(m)) return;
   if (bare_isle_call(m)) return;
@@ -1294,6 +1299,7 @@ void rf_perks_init(u32 reason, u8 *s) {
   gathering_init();
   climate_init();
   tactician_moves_init();
+  fortune_init();
   rf_on(RF_HOOK_REWARDS, gates_rewards);
   kits_init(reason, s);
 }

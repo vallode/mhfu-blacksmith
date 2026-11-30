@@ -49,6 +49,7 @@ import { prepareClimate } from "./perks-climate.js";
 import { findUnique, hiLo, jumpTarget, maskImmediates } from "./mips.js";
 import { prepareCarvesRewards } from "./perks-carves-rewards.js";
 import { prepareCharts } from "./perks-charts.js";
+import { FORTUNE_OFF, prepareFortune } from "./perks-fortune.js";
 import { prepareGathering } from "./perks-gathering.js";
 import { prepareMonsterHud } from "./perks-monster-hud.js";
 import { prepareToolsPouch } from "./perks-tools-pouch.js";
@@ -223,6 +224,8 @@ export interface Perks {
   felyne: HookCall[];
   /** The kits' use-at-spot slots and the break consume (`rf_perks_kits_site`). */
   kits: HookCall[];
+  /** The Fortune and Hoard calls (`rf_perks_fortune_site`). */
+  fortune: HookCall[];
   /** Tables the blob needs per disc (the carves-rewards pointer table). */
   data?: Record<string, Buffer>;
   /** Where in `calls` the carves-rewards track's calls start, when they went in. */
@@ -384,6 +387,18 @@ export function preparePerks(
     carvesData = carves.data;
   }
 
+  // The Fortune perks and the four Hoards.
+  const fortune = prepareFortune(vanillaEboot, segment, gameTask, gameSub);
+  const fortuneCalls = typeof fortune === "string" ? [] : fortune.calls;
+  let fortuneData: Record<string, Buffer> | undefined;
+  if (typeof fortune === "string") {
+    notes.push(`The Fortune perks and the elders' Hoards aren't in: ${fortune}.`);
+    Object.assign(externs, FORTUNE_OFF);
+  } else {
+    Object.assign(externs, fortune.externs, { rf_perks_fortune: 1 });
+    fortuneData = fortune.data;
+  }
+
   // Master Surveyor and the Forager tree: gathering points refill, hand gathers improve.
   const gathering = prepareGathering(vanillaEboot, gameTask, segment);
   const gatheringCalls = typeof gathering === "string" ? [] : gathering.calls;
@@ -484,12 +499,13 @@ export function preparePerks(
     ...(gatheringCalls.length > 0 && { gathering: { calls: gatheringCalls } }),
     toolsPouch,
     carvesRewards,
-    data: carvesData,
+    data: { ...carvesData, ...fortuneData },
     tacticianItems: { calls: items.calls, sites: items.sites },
     tacticianMoves,
     bareIsle,
     felyne,
     kits: kitsCalls,
+    fortune: fortuneCalls,
 
     notes,
   };

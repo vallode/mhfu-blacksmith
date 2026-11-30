@@ -694,6 +694,9 @@ export function applyMods(
         calls.push(...perks.tacticianItems.calls);
         externs.rf_perks_kits_site = next(perks.kits);
         calls.push(...perks.kits);
+        // The Fortune perks' carve and capture/break calls, and the Hoards'.
+        externs.rf_perks_fortune_site = next(perks.fortune);
+        calls.push(...perks.fortune);
       }
       const install = (lean: boolean) => {
         const all = lean ? objects : [...objects, ...optional];
@@ -740,6 +743,7 @@ export function applyMods(
                 rf_perks_tactician_items_bombs_site: NO_SITE,
                 rf_perks_tactician_items_bombs_flag_site: NO_SITE,
                 rf_perks_kits_site: NO_SITE,
+                rf_perks_fortune_site: NO_SITE,
               }),
           },
           data,
