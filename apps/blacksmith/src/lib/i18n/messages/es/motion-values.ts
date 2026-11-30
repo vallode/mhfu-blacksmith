@@ -1,3 +1,4 @@
+import { createElement, Fragment, type ReactNode } from "react";
 import type { Messages } from "../en";
 
 export const motionValues: Messages["motionValues"] = {
@@ -11,6 +12,8 @@ export const motionValues: Messages["motionValues"] = {
   glowing: "Brillando",
   chargeAt: (move: string, speed: string) => `${move} (${speed})`,
   runUp: "arranque",
+  drawAt: (move: string) => `${move} (desenvainando)`,
+  drawHint: "Se hace desde el arma envainada: con Arte del desenvaine, cada golpe es crítico.",
   fullSpeed: "a toda velocidad",
   shellAt: (move: string, type: string, level: string) => `${move} (${type} Nv${level})`,
   fixedPowerHint:
@@ -21,6 +24,7 @@ export const motionValues: Messages["motionValues"] = {
   sharpness: "Filo",
   sharpnessColors: ["Rojo", "Naranja", "Amarillo", "Verde", "Azul", "Blanco", "Morado"],
   hitzone: "Punto débil",
+  shotHitzone: "Punto débil (disparo)",
   elementHitzone: (element: string) => `Punto débil (${element.toLowerCase()})`,
   damage: "Daño",
   raw: "Bruto",
@@ -56,9 +60,6 @@ export const motionValues: Messages["motionValues"] = {
     title: "Calculadora de daño",
     weapon: "Arma",
     pickWeapon: "Elige un arma",
-    searchWeapons: "Buscar armas",
-    searchPlaceholder: "Nombre",
-    noWeapons: "Ningún arma coincide.",
     empty: "Elige un arma para ver el daño de cada uno de sus ataques.",
     loadError: "No se pudieron cargar las armas.",
     open: "Calculadora de daño",
@@ -124,8 +125,29 @@ export const motionValues: Messages["motionValues"] = {
     gunneryNote:
       "Proyectiles de la lanza pistola: potencia ×1,1 o ×1,2. Explosión del disparo explosivo: potencia y fuego ×1,5 o ×2.",
     elementAttack: "Ataque elemental +",
+    elementAttackNote: "También los disparos de fuego, agua, trueno, hielo y dragón.",
+    artOfUnsheathing: "Arte del desenvaine",
+    artOfUnsheathingNote:
+      "Los ataques al desenvainar siempre son críticos, sea cual sea el filo. Cada uno tiene su fila en la tabla.",
+    gunner: "Tirador",
+    normalUp: "Subir disp. normal",
+    normalUpNote: "Disparo normal y flechas rápidas ×1,1.",
+    pierceUp: "Subir disp. perforante",
+    pierceUpNote: "Disparo perforante y flechas perforantes ×1,1.",
+    pelletUp: "Subir disp. perdigón",
+    pelletUpNote: "Disparo de perdigones y flechas dispersas ×1,3.",
+    kitchen: "Cocina Felyne",
+    felyneTemperNote: "Cada disparo y flecha ×1,05, y el elemento de los disparos elementales.",
+    felyneAimNote:
+      "Disparo normal ×1,1, además de Subir disp. normal. Carga Nv1 del arco: ×0,5 en vez de ×0,4.",
     sharpnessPlus: "Filo +1",
     demondrug: "Droga demoníaca",
+    kitchenAttack: {
+      "kitchen-s": "Ataque + (P) de la cocina",
+      "kitchen-l": "Ataque + (G) de la cocina",
+    },
+    demondrugNote:
+      "El disparo demonio y el Ataque + de la comida comparten el bono de la droga demoníaca: solo cuenta el mayor.",
     seed: "Semilla",
     none: "Ninguna",
     seedNote: "Solo cuenta la última usada.",
@@ -145,6 +167,25 @@ export const motionValues: Messages["motionValues"] = {
       again: "Ataque elemental + otra vez",
     },
   },
+  arrows: {
+    charge: "Carga",
+    chargeShot: (level: string, shot: ReactNode): ReactNode =>
+      createElement(Fragment, null, `Nv${level} `, shot),
+    needsSkill: (tree: string, points: string) => `Con ${tree} +${points}`,
+    shot: (type: string, level: string) => `${type} Nv${level}`,
+    arrows: (values: string[]) => values.join(" + "),
+    mvHint:
+      "El valor de movimiento de cada flecha; el de una flecha perforante, por los golpes que puede dar. El nivel de carga, la distancia y el vial los multiplican.",
+    distance: "Alcance",
+    stages: ["A quemarropa", "Crítica", "Media", "Lejos", "Muy lejos"],
+    stageAt: (stage: string, multiplier: string) => `×${multiplier} ${stage}`,
+    coating: "Vial",
+    noCoating: "Ninguno",
+    /** The damage column's hint: every arrow on the part struck. */
+    damageHint:
+      "Todas las flechas e impactos en la misma parte. Debajo, el daño de cada flecha; el de una flecha perforante × sus impactos.",
+    loadError: "No se pudieron cargar las flechas.",
+  },
   shots: {
     ammo: "Munición",
     level: (level: string) => `Nv${level}`,
@@ -154,6 +195,9 @@ export const motionValues: Messages["motionValues"] = {
     fixedExplosionHint:
       "La explosión causa daño fijo, sea cual sea el ataque o el punto débil de disparo.",
     elementHitzone: "Punto débil elemental",
+    /** The damage column's hint: a shot's hits all on the part struck. */
+    damageHint:
+      "Todos los impactos en la misma parte. Debajo, el daño de un impacto × cuántas veces impacta.",
     loadError: "No se pudieron cargar los disparos.",
   },
   moves: {

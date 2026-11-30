@@ -43,6 +43,8 @@ export interface AmmoCapacity {
 export interface BowShot {
   name: string;
   level: string;
+  /** The charge level reached only with Load Up (Capacity Up): the one after RecoilCharge's. */
+  load_up?: true;
 }
 
 /** Ammo groups in `ShotCoat` bit order: [field, [name, levels][]]. */
@@ -168,10 +170,16 @@ export function emitBowShots(row: number[] | undefined, recoilCharge: number): B
   if (!row) return null;
   const count = Math.min(recoilCharge + 1, MAX_BOW_CHARGES);
   const shots: BowShot[] = [];
-  for (const id of row.slice(0, count)) {
+  for (const [i, id] of row.slice(0, count).entries()) {
     const kind = CHARGE_KINDS[Math.floor(id / 5)];
     if (!kind) return null;
-    shots.push({ name: kind, level: String((id % 5) + 1) });
+    // RecoilCharge levels are the bow's own; Load Up adds one more, unless
+    // the four the game lists are all its own already.
+    shots.push({
+      name: kind,
+      level: String((id % 5) + 1),
+      ...(i === recoilCharge ? { load_up: true as const } : {}),
+    });
   }
   return shots.length > 0 ? shots : null;
 }

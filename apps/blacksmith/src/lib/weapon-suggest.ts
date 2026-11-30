@@ -70,6 +70,14 @@ const strongestFirst = (a: Weapon, b: Weapon) =>
   (b.rarity ?? 0) - (a.rarity ?? 0) ||
   a.name.localeCompare(b.name);
 
+/** One class's weapons that `matches` keeps (all, without), strongest first. */
+export function strongestWeapons(
+  weapons: Weapon[],
+  matches: ((w: Weapon) => boolean) | null,
+): Weapon[] {
+  return weapons.filter((w) => !isDummy(w) && (!matches || matches(w))).sort(strongestFirst);
+}
+
 /** Why a weapon isn't suggested: too few slots, or made later than the search allows. */
 export type WeaponMisfit = { kind: "slots"; slots: number } | { kind: "later"; needs: Tier };
 

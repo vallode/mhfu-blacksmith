@@ -7,6 +7,22 @@ import type { DecorationFilterId } from "../../../decoration-filter";
  * values (`ammo`, `recoil`, …) fall back to that value when a key is missing.
  */
 export const equipment = {
+  /** The weapon picker (components/WeaponPicker): the set builder's weapon sheet and the damage calculator's. */
+  weaponPicker: {
+    search: "Search every weapon of this class",
+    searchPlaceholder: "Search weapons",
+    loading: "Loading weapons…",
+    /** `attack` is formatted, or "-". */
+    attack: (attack: string) => `ATK ${attack}`,
+    matches: (n: number) => (n === 1 ? "1 weapon matches." : `${n} weapons match.`),
+    /** Under the rows when there are more than shown: shown, then all. */
+    more: (shown: number, all: number) => `The first ${shown} of ${all}. Search to find the rest.`,
+    noMatch: "No weapon of this class matches.",
+    /** Why a weapon found by name isn't suggested. */
+    fewerSlots: (n: number) => (n === 1 ? "Only 1 slot" : `Only ${n} slots`),
+    /** `tier` is translated ("G Rank ★2"). */
+    needs: (tier: string) => `Needs ${tier}`,
+  },
   /** The top bar of each section. */
   nav: {
     search: "Search",

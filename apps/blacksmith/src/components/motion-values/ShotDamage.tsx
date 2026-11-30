@@ -5,13 +5,24 @@ import Loading from "@/components/Loading";
 import type { HitzoneState } from "./hitzone-state";
 import { useLocale, useT } from "@/context/LanguageContext";
 import { useShots } from "@/lib/client-data";
-import { buffedAttack, GUNNERY, type Buffs } from "@/lib/damage-buffs";
+import HitsDamage from "./HitsDamage";
+import {
+  affinityKind,
+  buffedAttack,
+  GUNNERY,
+  shotAffinity,
+  shotMods,
+  type Buffs,
+} from "@/lib/damage-buffs";
+import type { HitKind } from "@/lib/motion-values";
 import {
   fixedExplosionPower,
   loadsShot,
   shotDamage,
+  shotHit,
   SHOT_ELEMENTS,
   type ShotHitzones,
+  type ShotValue,
 } from "@/lib/shots";
 import type { Weapon } from "@/lib/types";
 import { motionName, motionValueTable } from "@/styles/tables";
@@ -20,8 +31,10 @@ import { motionName, motionValueTable } from "@/styles/tables";
  * A bowgun's damage table: each shot the weapon loads, its motion value (and
  * hits) and the damage it deals on the page's target, with Crag and Clust
  * S's explosions after their own hit, with the hunter's `buffs` (the
- * damage page's options) on the true attack. The damage page's calculator
- * for Light and Heavy Bowguns.
+ * damage page's options) on the true attack and the shots (`shotMods`), and
+ * on a critical when the affinity lands one. A shot that hits more than once
+ * (Pierce S, Pellet S) counts every hit on the part, each hit's damage
+ * under it. The damage page's calculator for Light and Heavy Bowguns.
  */
 export default function ShotDamage({
   weapon,
@@ -51,6 +64,8 @@ export default function ShotDamage({
   if (shots.length === 0) return null;
 
   const raw = buffedAttack(weapon.raw_attack ?? 0, buffs);
+  const mods = shotMods(buffs);
+  const crit = affinityKind(shotAffinity(weapon, buffs));
   const mvText = (mv: number, hits?: number) =>
     hits ? ts.hits(formatNumber(mv), formatNumber(hits)) : formatNumber(mv);
   // A picked part has every column; values set by hand stand for the shot
@@ -63,13 +78,45 @@ export default function ShotDamage({
     >),
   };
 
+  const gunnery = GUNNERY[buffs.gunnery].explosion;
+  const dealt = (s: ShotValue, hit: HitKind) => {
+    const m = { ...mods, hit };
+    return (
+      <HitsDamage
+        total={shotDamage(raw, s, struck, file.bowgun_shot_multiplier, defense, gunnery, m)}
+        // A shot that bursts shows its total alone.
+        hits={
+          s.explosion
+            ? undefined
+            : [
+                {
+                  damage: shotHit(raw, s, struck, file.bowgun_shot_multiplier, defense, m),
+                  hits: s.hits ?? 1,
+                },
+              ]
+        }
+      />
+    );
+  };
+
   return (
     <table className={motionValueTable}>
       <thead>
         <tr>
           <th className={motionName}>{ts.ammo}</th>
           <th>{tm.mv}</th>
-          <th>{tm.damage}</th>
+          <th>
+            <abbr className="no-underline" title={ts.damageHint}>
+              {tm.damage}
+            </abbr>
+          </th>
+          {crit && (
+            <th>
+              <abbr className="no-underline" title={tm.critHint[crit]}>
+                {tm.crit[crit]}
+              </abbr>
+            </th>
+          )}
         </tr>
       </thead>
       <tbody>
@@ -97,25 +144,12 @@ export default function ShotDamage({
                       )
                     : ts.fixedExplosion(
                         mvText(s.motion_value, s.hits),
-                        mvText(
-                          fixedExplosionPower(s.explosion, GUNNERY[buffs.gunnery].explosion),
-                          s.explosion.hits,
-                        ),
+                        mvText(fixedExplosionPower(s.explosion, gunnery), s.explosion.hits),
                       )}
               </span>
             </td>
-            <td>
-              {formatNumber(
-                shotDamage(
-                  raw,
-                  s,
-                  struck,
-                  file.bowgun_shot_multiplier,
-                  defense,
-                  GUNNERY[buffs.gunnery].explosion,
-                ),
-              )}
-            </td>
+            {dealt(s, "normal")}
+            {crit && dealt(s, crit)}
           </tr>
         ))}
       </tbody>

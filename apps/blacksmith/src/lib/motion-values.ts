@@ -1,4 +1,5 @@
 import type { WeaponType } from "./constants";
+import type { BowArrowsFile } from "./arrows";
 import type { GunlanceShellsFile } from "./gunlance-shells";
 import type { ShotsFile } from "./shots";
 
@@ -27,6 +28,8 @@ export interface MotionMove {
   move: string;
   /** Dual Blades: a move done only in Demon Mode. */
   demon?: true;
+  /** A draw attack, which Art of Unsheathing makes always critical. */
+  draw?: true;
   hitzone_weights: HitzoneWeights;
   /** Long Sword: the weights while the spirit gauge glows. */
   glow_hitzone_weights?: HitzoneWeights;
@@ -40,7 +43,9 @@ export interface MotionMove {
  * public/data/shots.json its bowgun shots and public/data/gunlance-shells.json
  * its Gunlance shells.
  */
-export interface MotionValuesFile extends ShotsFile {
+export interface MotionValuesFile extends Omit<ShotsFile, "arrows"> {
+  /** Missing when the disc's arrow tables weren't found. */
+  bow_arrows?: BowArrowsFile;
   demon_mode_multiplier: number;
   gunlance_shells: GunlanceShellsFile;
   /** The Bowguns have none: their calculator shows their shots (`./shots`). */

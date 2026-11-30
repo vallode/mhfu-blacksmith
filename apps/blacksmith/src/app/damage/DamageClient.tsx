@@ -2,8 +2,8 @@
 
 /**
  * The damage calculator (/damage/): a weapon, the hunter's buffs, and what
- * each of the weapon's moves (a bowgun's shots) deals on a hitzone or a
- * monster's part. Laid out as the set builder: the weapon, the buffs and the
+ * each of the weapon's moves (a bowgun's shots, a bow's charge shots as
+ * well as its melee) deals on a hitzone or a monster's part. Laid out as the set builder: the weapon, the buffs and the
  * target in a card on the left (on phones, above), each opening a sheet,
  * with how the weapon is used (sharpness, modes) under them; the damage
  * table beside them. The weapon is in the URL (`?weapon=<type>/<slug>`), so the
@@ -14,10 +14,12 @@ import Card from "@/components/Card";
 import CardBox from "@/components/CardBox";
 import Icon from "@/components/Icon";
 import Loading from "@/components/Loading";
+import WeaponPicker, { type WeaponList } from "@/components/WeaponPicker";
 import MotionDamage, {
   AttackSummary,
   MotionSettings,
 } from "@/components/motion-values/MotionDamage";
+import ArrowDamage, { BowSettings } from "@/components/motion-values/ArrowDamage";
 import ShotDamage from "@/components/motion-values/ShotDamage";
 import { useGameText, useLocale, useT } from "@/context/LanguageContext";
 import { useHitzoneState } from "@/components/motion-values/hitzone-state";
@@ -32,7 +34,9 @@ import { weakestPart } from "@/components/motion-values/HitzonePicker";
 import { getQuests, useHitzoneMonsters, useWeaponOrNull } from "@/lib/client-data";
 import type { Quest } from "@/lib/quests";
 import { cn } from "@/lib/cn";
+import { WEAPON_TYPES, type WeaponType } from "@/lib/constants";
 import { NO_BUFFS, type Buffs } from "@/lib/damage-buffs";
+import { strongestWeapons } from "@/lib/weapon-suggest";
 import {
   parseWeaponKey,
   readDamageState,
@@ -46,7 +50,6 @@ import { PanelTitle } from "../set-builder/ArmorSetView";
 import Sheet from "../set-builder/Sheet";
 import { BuffOptions, buffNames } from "./BuffOptions";
 import QuestPicker, { questMonsters } from "./QuestPicker";
-import WeaponPicker from "./WeaponPicker";
 
 type SheetName = "weapon" | "buffs" | "quest" | "target" | null;
 
@@ -72,17 +75,28 @@ function useStoredQuest(id: number | null): { quest: Quest | null; missing: bool
   return { quest, missing: id !== null && !quest && (failed || !!quests) };
 }
 
+/** The picker's rows: the class's weapons, strongest first (a stable function, so the rows aren't sorted again each render). */
+const strongestList: WeaponList = (weapons, matches) =>
+  strongestWeapons(weapons, matches).map((weapon) => ({ weapon }));
+
 export default function DamageClient() {
   const t = useT();
   const text = t.motionValues.page;
   const game = useGameText();
   const { formatNumber } = useLocale();
   const [weaponRef, setWeaponRef] = useState<WeaponRef | null>(null);
+  // The class the weapon picker shows: the weapon's, until another is chosen.
+  const [pickerType, setPickerType] = useState<WeaponType | null>(null);
+  const shownType = pickerType ?? weaponRef?.type ?? "great-sword";
   const [buffs, setBuffs] = useState<Buffs>(NO_BUFFS);
   const [questId, setQuestId] = useState<number | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [sheet, setSheet] = useState<SheetName>(null);
-  const closeSheet = useCallback(() => setSheet(null), []);
+  // The picker's class starts at the weapon's each time the sheet opens.
+  const closeSheet = useCallback(() => {
+    setSheet(null);
+    setPickerType(null);
+  }, []);
   // The hitzone, the bestiary's monster and how the weapon is used stay
   // when the weapon changes.
   const hitzone = useHitzoneState();
@@ -144,6 +158,7 @@ export default function DamageClient() {
   };
   const on = buffNames(buffs, t.motionValues.buffs, game);
   const shots = weaponRef?.type === "light-bowgun" || weaponRef?.type === "heavy-bowgun";
+  const bow = weaponRef?.type === "bow";
 
   return (
     <>
@@ -258,6 +273,7 @@ export default function DamageClient() {
                 settings={settings}
               />
             )}
+            {weapon && bow && <BowSettings weapon={weapon} settings={settings} />}
             {weapon && weaponRef && (
               <AttackSummary
                 type={weaponRef.type}
@@ -276,6 +292,15 @@ export default function DamageClient() {
             ) : weapon && weaponRef ? (
               <>
                 {target && <HitzoneBar target={target} hitzone={hitzone} />}
+                {bow && (
+                  <ArrowDamage
+                    weapon={weapon}
+                    buffs={buffs}
+                    settings={settings}
+                    hitzone={hitzone}
+                    defense={defense}
+                  />
+                )}
                 {shots ? (
                   <ShotDamage weapon={weapon} buffs={buffs} hitzone={hitzone} defense={defense} />
                 ) : (
@@ -298,10 +323,14 @@ export default function DamageClient() {
 
       <Sheet open={sheet === "weapon"} onClose={closeSheet} title={text.weapon} tall>
         <WeaponPicker
-          current={weaponRef}
+          types={WEAPON_TYPES}
+          type={shownType}
+          onType={setPickerType}
+          list={strongestList}
+          current={weaponRef?.type === shownType ? weaponRef.slug : null}
           onPick={(w) => {
-            setWeaponRef(w);
-            setSheet(null);
+            setWeaponRef({ type: shownType, slug: w.slug });
+            closeSheet();
           }}
         />
       </Sheet>

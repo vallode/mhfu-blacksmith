@@ -6,12 +6,16 @@ import {
   fixedExplosionPower,
   loadsShot,
   shotDamage,
+  shotElement,
+  shotFactor,
+  shotHit,
   shotHitDamage,
   shotPower,
   type ShotValue,
 } from "../src/lib/shots";
 import type { Weapon } from "../src/lib/types";
 
+const f = Math.fround;
 const ZONE = { shot: 45, fire: 10, water: 30, thunder: 0, ice: 20, dragon: 35 };
 const NORMAL_2: ShotValue = { shot: 1, ammo: "Normal S", level: 2, motion_value: 12 };
 const PIERCE_1: ShotValue = { shot: 3, ammo: "Pierce S", level: 1, motion_value: 10, hits: 3 };
@@ -49,6 +53,19 @@ test("a hit is its power × the shot hitzone × the bowgun multiplier, plus its 
 
 test("a shot's damage is every hit's", () => {
   assert.equal(shotDamage(230, PIERCE_1, ZONE, 1.15), 3 * shotHitDamage(230, PIERCE_1, ZONE, 1.15));
+  assert.equal(
+    shotDamage(230, PIERCE_1, ZONE, 1.15, 0.5),
+    3 * shotHit(230, PIERCE_1, ZONE, 1.15, 0.5),
+  );
+});
+
+test("a critical scales the attack factor after the S Ups, and leaves the element", () => {
+  assert.equal(shotFactor(200, 1, { hit: "critical" }), 2.5);
+  assert.equal(shotFactor(200, 1, { hit: "weak" }), 1.5);
+  assert.equal(shotFactor(100, 0, { normalUp: true, hit: "critical" }), f(f(1.1) * 1.25));
+  // Normal S Lv2 at 230: trunc(12 × 2.875) = 34, trunc(34 × 0.45 × 1.15) = 17.
+  assert.equal(shotHitDamage(230, NORMAL_2, ZONE, 1.15, { hit: "critical" }), 17);
+  assert.equal(shotElement(230, FLAME, { hit: "critical" }), shotElement(230, FLAME));
 });
 
 const CRAG_1: ShotValue = {
@@ -139,4 +156,49 @@ test("hitzones.json's packed parts unpack to the same monster", () => {
     ],
   };
   assert.deepEqual(unpackHitzoneMonster(packHitzoneMonster(monster)), monster);
+});
+
+const PELLET_1: ShotValue = { shot: 6, ammo: "Pellet S", level: 1, motion_value: 5, hits: 3 };
+
+test("S Up skills, Felyne Temper and Felyne Aim scale a shot's attack factor in floats", () => {
+  assert.equal(shotFactor(230, 1), Math.fround(2.3));
+  // 12 × 2.3 × 1.1: Normal S Up alone.
+  assert.equal(shotPower(230, 12, shotFactor(230, 1, { normalUp: true })), 30);
+  // × 1.05 × 1.1 × 1.1: Temper, Normal S Up and Aim stack.
+  assert.equal(
+    shotPower(230, 12, shotFactor(230, 1, { temper: true, normalUp: true, aim: true })),
+    35,
+  );
+  // Each skill only its own shots.
+  assert.equal(shotFactor(230, 1, { pierceUp: true, pelletUp: true }), Math.fround(2.3));
+  assert.equal(shotPower(230, 10, shotFactor(230, 3, { pierceUp: true })), 25);
+  assert.equal(shotPower(230, 5, shotFactor(230, 6, { pelletUp: true })), 14);
+  assert.equal(shotFactor(230, 6, { normalUp: true, aim: true }), Math.fround(2.3));
+});
+
+test("the elemental shots' element takes Temper, then Element Attack Up and the Horn", () => {
+  assert.equal(shotElement(230, FLAME), 103);
+  assert.equal(shotElement(230, FLAME, { temper: true }), 108);
+  // S Up skills leave it.
+  assert.equal(shotElement(230, FLAME, { normalUp: true, pelletUp: true }), 103);
+  assert.equal(
+    shotElement(230, FLAME, { temper: true, elementAttack: true, hornElement: 1.2 }),
+    154,
+  );
+  // Dragon S is fixed, but the skill and the Horn still raise it.
+  assert.equal(shotElement(230, DRAGON, { temper: true }), 64);
+  assert.equal(shotElement(230, DRAGON, { elementAttack: true, hornElement: 1.15 }), 87);
+  // Pellet S's water is the attack's alone.
+  const wet: ShotValue = { ...PELLET_1, element: { type: "water", value: 5, attack_scaled: true } };
+  assert.equal(shotElement(230, wet, { temper: true, elementAttack: true }), 11);
+});
+
+test("the mods reach a shot's damage over its hits", () => {
+  const plain = shotDamage(230, PELLET_1, ZONE, 1.15);
+  const up = shotDamage(230, PELLET_1, ZONE, 1.15, 1, 1, { pelletUp: true });
+  assert.ok(up > plain);
+  assert.equal(
+    up,
+    3 * Math.trunc(Math.fround(Math.fround(1.15) * Math.fround(14 * Math.fround(0.45)))),
+  );
 });

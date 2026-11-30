@@ -30,6 +30,8 @@ import {
   GUNNERY,
   buffedAffinity,
   buffedAttack,
+  drawCritical,
+  affinityKind,
   rolledAffinity,
   hitElement,
   weaponAttributes,
@@ -91,18 +93,16 @@ function motionSetup(
   const melee = gunnerSharpness === undefined;
   const weaponAffinity = Number.parseInt(weapon.affinity ?? "0", 10) || 0;
   const affinityAt = (l: number) => buffedAffinity(weaponAffinity, buffs, l);
-  const kindOf = (a: number): Exclude<HitKind, "normal"> | null =>
-    a > 0 ? "critical" : a < 0 ? "weak" : null;
   // Affinity isn't rolled in red sharpness, nor for the Bow's melee hits.
   const affinity = rolledAffinity(weaponAffinity, buffs, melee ? level : null);
-  const crit = kindOf(affinity);
+  const crit = affinityKind(affinity);
   // The critical's column stays at every sharpness the weapon reaches, so
   // the table keeps its layout: its kind is the first colour's that lands one.
   const critColumn = melee
     ? (crit ??
       levels
         .filter((l) => l > 0)
-        .map((l) => kindOf(affinityAt(l)))
+        .map((l) => affinityKind(affinityAt(l)))
         .find(Boolean) ??
       null)
     : null;
@@ -186,8 +186,8 @@ export function MotionSettings({
  * At the foot of the damage page's card, under the sharpness picked: the
  * weapon's true attack (the weapon's, then with buffs and the spirit glow,
  * when they change it) and, for a blademaster weapon, its effective raw in
- * the sharpness picked. The Bow and the Bowguns take no sharpness or roll no
- * affinity in the calculator, so they show only the true attack.
+ * the sharpness picked. The Bow and the Bowguns take no sharpness, so they
+ * show only the true attack; their tables give the critical as a column.
  */
 export function AttackSummary({
   type,
@@ -240,7 +240,9 @@ export function AttackSummary({
  * affinity) when the weapon's affinity lands one, then a weapon with an
  * element splits the total into raw and element, each hit's truncated on
  * its own. The Lance's charge has a row as it starts and one at full
- * speed, where it weighs the hitzone more. A Gunlance's shells, Fire
+ * speed, where it weighs the hitzone more. With Art of Unsheathing, a
+ * draw attack has a second row after its own, done from sheathed, where
+ * every hit is a critical. A Gunlance's shells, Fire
  * (its shelling's) and Wyvern's Fire, follow its moves: fixed power plus
  * fire, the fire in the element column (in its own tint when the weapon's
  * element isn't fire). Each move's input with the
@@ -382,7 +384,7 @@ export default function MotionDamage({
           {moves
             .flatMap((move) => {
               const name = names[move.move] ?? move.move;
-              return move.charge_hitzone_weights
+              const rows = move.charge_hitzone_weights
                 ? [
                     { move, key: move.move, name: tm.chargeAt(name, tm.runUp), fullSpeed: false },
                     {
@@ -393,18 +395,33 @@ export default function MotionDamage({
                     },
                   ]
                 : [{ move, key: move.move, name, fullSpeed: false }];
+              // Art of Unsheathing: a draw attack done from sheathed, always critical.
+              return drawCritical(buffs) && move.draw
+                ? [
+                    ...rows.map((r) => ({ ...r, draw: false })),
+                    {
+                      move,
+                      key: `${move.move}-draw`,
+                      name: tm.drawAt(name),
+                      fullSpeed: false,
+                      draw: true,
+                    },
+                  ]
+                : rows.map((r) => ({ ...r, draw: false }));
             })
-            .map(({ move, key, name, fullSpeed }) => {
-              const d = damage(move, "normal", fullSpeed);
-              // A critical that doesn't land here (red sharpness): a dash.
-              const c = s.crit === s.critColumn && s.crit && damage(move, s.crit, fullSpeed);
+            .map(({ move, key, name, fullSpeed, draw }) => {
+              const d = damage(move, draw ? "critical" : "normal", fullSpeed);
+              // A critical that doesn't land here (red sharpness), or a draw
+              // row's, which is already one: a dash.
+              const c =
+                !draw && s.crit === s.critColumn && s.crit && damage(move, s.crit, fullSpeed);
               const input = moveInput(type, move.move);
               const hits = combo(move);
               return (
                 <tr key={key}>
                   <td className={motionInput}>{input && <ButtonInput input={input} />}</td>
                   <td className={motionName}>
-                    {name}
+                    {draw ? <span title={tm.drawHint}>{name}</span> : name}
                     {input && <ButtonInput input={input} className={underInput} />}
                     {hits && (
                       <span className={cn(underCombo, comboHits)}>

@@ -115,7 +115,7 @@ export interface CompactWeapon {
   ea?: [number, number[]][]; // element_ammo
   mia?: [number, number[]][]; // misc_ammo
   co?: number[]; // coatings stringIdx[]
-  so?: [number, number][]; // shots [nameStringIdx, level]
+  so?: ([number, number] | [number, number, 1])[]; // shots [nameStringIdx, level, loadUp?]
 }
 
 export interface CompactArmor {
@@ -351,7 +351,13 @@ export function decodeWeapon(d: Dictionaries, w: CompactWeapon, type: string): W
     element_ammo: w.ea ? w.ea.map(([ni, cap]) => ({ name: str(d, ni), capacity: cap })) : null,
     misc_ammo: w.mia ? w.mia.map(([ni, cap]) => ({ name: str(d, ni), capacity: cap })) : null,
     coatings: w.co ? w.co.map((ci) => str(d, ci)) : null,
-    shots: w.so ? w.so.map(([ni, lv]) => ({ name: str(d, ni), level: lv })) : null,
+    shots: w.so
+      ? w.so.map(([ni, lv, up]) => ({
+          name: str(d, ni),
+          level: lv,
+          ...(up ? { load_up: true } : {}),
+        }))
+      : null,
     skills: null,
     color: w.c ?? null,
     min_rank: decodeMinRank(w.mr),

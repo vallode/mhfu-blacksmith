@@ -3,10 +3,12 @@ import { test } from "node:test";
 import {
   buffedAffinity,
   buffedAttack,
+  drawCritical,
   hitElement,
   hitElementValue,
   NO_BUFFS,
   rolledAffinity,
+  shotMods,
   weaponAttributes,
   weaponEffectiveElement,
   weaponEffectiveRaw,
@@ -248,6 +250,44 @@ test("weaponEffectiveRaw: the best sharpness, Sharpness +1's when it reaches fur
     Math.round(260 * 1.25 * 0.95),
   );
   assert.equal(weaponEffectiveRaw({ ...w, sharpness: undefined }), null);
+});
+
+test("the Kitchen meal's Attack Up and Demon S take Demondrug's place, one value", () => {
+  assert.equal(buffedAttack(200, buffs({ demondrug: "kitchen-l" })), 205);
+  assert.equal(buffedAttack(200, buffs({ demondrug: "kitchen-s" })), 203);
+  assert.equal(buffedAttack(200, buffs({ demondrug: "Demon S" })), 203);
+  assert.deepEqual(parseBuffs({ demondrug: "kitchen-l", felyneTemper: true, normalUp: "yes" }), {
+    ...NO_BUFFS,
+    demondrug: "kitchen-l",
+    felyneTemper: true,
+  });
+});
+
+test("the shot skills, Element Attack Up and the Horn's song reach the shots", () => {
+  assert.deepEqual(
+    shotMods(buffs({ normalUp: true, felyneAim: true, elementAttack: true, hornElement: "again" })),
+    {
+      temper: false,
+      normalUp: true,
+      aim: true,
+      pierceUp: false,
+      pelletUp: false,
+      elementAttack: true,
+      hornElement: 1.2,
+    },
+  );
+});
+
+test("Art of Unsheathing's draw attacks are the data's draw moves", () => {
+  const bundle = readData<{ weapons: Record<string, MotionMove[]> }>(
+    DATA_DIR,
+    "motion-values.json",
+  );
+  const draws = (type: string) => bundle.weapons[type]!.filter((m) => m.draw).map((m) => m.move);
+  assert.deepEqual(draws("great-sword"), ["vertical-slash", "charge-1", "charge-2", "charge-3"]);
+  assert.deepEqual(draws("hammer"), ["draw-attack"]);
+  assert.deepEqual(draws("bow"), []);
+  assert.equal(drawCritical(buffs({ artOfUnsheathing: true })), true);
 });
 
 test("weaponEffectiveElement: a tenth of each element × its sharpness multiplier", () => {

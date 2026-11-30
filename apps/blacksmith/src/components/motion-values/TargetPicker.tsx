@@ -36,6 +36,11 @@ export interface Target {
   elements: ShotElement[];
   /** A bowgun's: one element hitzone set by hand for every shot's element. */
   shared: boolean;
+  /**
+   * A gunner's: the value is the shot column, so it's labelled as such. A
+   * bow's melee rows take a hand-set value for their own columns too.
+   */
+  shot: boolean;
 }
 
 /** How `weapon` reads a target, once its moves (or shots) are loaded. */
@@ -47,17 +52,24 @@ export function useTarget(type: WeaponType | null, weapon: Weapon | null): Targe
     if (!shots) return null;
     const loaded = shots.shots.filter((s) => loadsShot(weapon, s));
     const elemental = loaded.some((s) => s.element || s.explosion?.element);
-    return { valueOf: (p) => p.shot, elements: elemental ? [...SHOT_ELEMENTS] : [], shared: true };
+    return {
+      valueOf: (p) => p.shot,
+      elements: elemental ? [...SHOT_ELEMENTS] : [],
+      shared: true,
+      shot: true,
+    };
   }
+  const elements = [
+    ...new Set(weaponAttributes(weapon.elements).flatMap((a) => (a.type ? [a.type] : []))),
+  ];
+  // Arrows strike the shot column, like a bowgun's shots, with the bow's own element.
+  if (type === "bow") return { valueOf: (p) => p.shot, elements, shared: false, shot: true };
   // The weights most of the type's moves use, to show a part's value. A move
   // with its own (Great Sword charges, the Lance's charge at full speed)
   // takes the part's columns with those, so no one value matches every move.
   const weights = moves?.[0]?.hitzone_weights;
   if (!weights) return null;
-  const elements = [
-    ...new Set(weaponAttributes(weapon.elements).flatMap((a) => (a.type ? [a.type] : []))),
-  ];
-  return { valueOf: (p) => spotValue(p, weights), elements, shared: false };
+  return { valueOf: (p) => spotValue(p, weights), elements, shared: false, shot: false };
 }
 
 /** The target's row on the damage page: the part picked, then its values. */
@@ -84,7 +96,7 @@ export function TargetSummary({ target, hitzone }: { target: Target; hitzone: Hi
       </span>
       <span className="flex flex-wrap gap-x-[1.2rem] text-fine text-parchment">
         <span>
-          {tm.hitzone}{" "}
+          {target.shot ? tm.shotHitzone : tm.hitzone}{" "}
           <span className="text-white">{formatNumber(spot ? target.valueOf(spot) : zone)}</span>
         </span>
         {elements.map((e) => (
@@ -122,7 +134,7 @@ export function HitzoneBar({ target, hitzone }: { target: Target; hitzone: Hitzo
   return (
     <div className="flex flex-col gap-[0.4rem]">
       <Choice
-        label={tm.hitzone}
+        label={target.shot ? tm.shotHitzone : tm.hitzone}
         options={zones.map((z) => formatNumber(z))}
         index={zones.indexOf(zone)}
         hideCount

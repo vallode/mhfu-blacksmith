@@ -19,7 +19,7 @@
  *   - item-uses.json             (the gear whose recipes take each item, see src/lib/item-uses.ts)
  *   - awards.json                (the Guild Card awards' names and descriptions, by index)
  *   - motion-values.json         (each weapon type's moves and motion values, see src/lib/motion-values.ts)
- *   - shots.json                 (the bowgun shots' values, see src/lib/shots.ts)
+ *   - shots.json                 (the bowgun shots' and bow arrows' values, see src/lib/shots.ts and src/lib/arrows.ts)
  *   - gunlance-shells.json       (the Gunlance's shells' values, see src/lib/gunlance-shells.ts)
  *   - hitzones.json              (every monster's cut, impact, shot and element hitzones, for the damage calculator's picker)
  *   - data-manifest.json         ({ files, version })
@@ -275,7 +275,11 @@ function encodeWeapon(w: Weapon, minRank: Progress): CompactWeapon {
     out.co = w.coatings.map((c) => intern(stringIndex, c));
   }
   if (Array.isArray(w.shots) && w.shots.length > 0) {
-    out.so = w.shots.map((s) => [intern(stringIndex, s.name), Number(s.level)]);
+    out.so = w.shots.map((s) =>
+      s.load_up
+        ? [intern(stringIndex, s.name), Number(s.level), 1]
+        : [intern(stringIndex, s.name), Number(s.level)],
+    );
   }
   return out;
 }
@@ -639,12 +643,13 @@ push("hitzones.json", hitzoneMonsters.map(packHitzoneMonster));
   for (const a of awards.awards) awardText[a.id] = { name: a.name, description: a.description };
   push("awards.json", awardText);
 
-  // Each weapon type's moves and their motion values, the bowgun shots' and the Gunlance's shells'.
+  // Each weapon type's moves and their motion values, the bowgun shots', the Bow's arrows and the Gunlance's shells'.
   const motionValues = readData<MotionValuesFile>(dataDir, "motion-values.json");
   push("motion-values.json", motionValues.weapons);
   push("shots.json", {
     bowgun_shot_multiplier: motionValues.bowgun_shot_multiplier,
     shots: motionValues.shots,
+    arrows: motionValues.bow_arrows,
   } satisfies ShotsFile);
   push("gunlance-shells.json", motionValues.gunlance_shells);
 }

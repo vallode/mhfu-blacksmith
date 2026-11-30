@@ -165,7 +165,7 @@ test("Demon Mode is the game's single-precision 1.35, truncated", () => {
   );
 });
 
-test("moves take their hits' values from the table, and Dual Blades their Demon Mode values", () => {
+test("moves take their hits' values from the table, Dual Blades their Demon Mode values, and draw attacks their mark", () => {
   const table = readMotionTable(gameTask([46, 18, 6], { shapes: [0, 0, 1] }));
   assert.deepEqual(
     table.rows.map((r) => r.joint),
@@ -176,7 +176,7 @@ test("moves take their hits' values from the table, and Dual Blades their Demon 
     {
       "great-sword": [
         { move: "upswing", hits: [{ row: 1 }] },
-        { move: "charge-3", cutWeight: 130, hits: [{ row: 1 }] },
+        { move: "charge-3", draw: true, cutWeight: 130, hits: [{ row: 1 }] },
       ],
       "dual-blades": [{ move: "dance", demon: true, hits: [{ row: 2 }, { row: 3, count: 8 }] }],
       "long-sword": [{ move: "thrust", hits: [{ row: 1 }] }],
@@ -217,6 +217,7 @@ test("moves take their hits' values from the table, and Dual Blades their Demon 
     },
     {
       move: "charge-3",
+      draw: true,
       hitzone_weights: { cut: 130, impact: 0 },
       hits: [{ row: 1, motion_value: 46 }],
     },
