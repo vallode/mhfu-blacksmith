@@ -106,6 +106,16 @@ export const equipment: Messages["equipment"] = {
       raw: "Ataque",
       plus: (color: string) => `+1 ${color}`,
     },
+    sharpness: {
+      hits: "Golpes",
+      hitsTitle:
+        "Cada golpe gasta 1 y un rebote 2. Con Sharp Sword (Afilado) un color dura casi el doble; con Blunt, la mitad.",
+      /** Under the table, in small print. */
+      bounceNote: "(Un rebote gasta 2 golpes.)",
+      base: "Base",
+      plus: "+1",
+      colorHits: (color: string, hits: string) => `${color}: ${hits} golpes`,
+    },
     shellingType: (type: string) => `[Tipo ${type}]`,
     shellingLevel: (level: number | string) => `Bombardeo Nv${level}`,
     notesOpen: "[Notas:",
@@ -121,6 +131,7 @@ export const equipment: Messages["equipment"] = {
       coatings: "Viales",
       melodies: "Melodías",
       damage: "Daño",
+      sharpness: "Filo",
     },
     chargeAttack: "[Ataque cargado]",
     chargeLevel: "Nv",

@@ -137,6 +137,17 @@ export const equipment = {
       raw: "Raw",
       plus: (color: string) => `+1 ${color}`,
     },
+    /** The Sharpness tab, and a sharpness bar's colours: how many hits each colour lasts. */
+    sharpness: {
+      hits: "Hits",
+      hitsTitle:
+        "Each hit takes 1, a bounce 2. Sharp Sword makes a colour last about twice as long, Blunt half as long.",
+      /** Under the table, in small print. */
+      bounceNote: "(A bounce costs 2 hits.)",
+      base: "Base",
+      plus: "+1",
+      colorHits: (color: string, hits: string) => `${color}: ${hits} hits`,
+    },
     /** Gunlance shelling type beside the attack: "[Long Type]". */
     shellingType: (type: string) => `[${type} Type]`,
     shellingLevel: (level: number | string) => `Shelling Lv${level}`,
@@ -156,6 +167,7 @@ export const equipment = {
       coatings: "Coatings",
       melodies: "Melodies",
       damage: "Damage",
+      sharpness: "Sharpness",
     },
     /** Bow charge levels. */
     chargeAttack: "[Charge Attack]",
