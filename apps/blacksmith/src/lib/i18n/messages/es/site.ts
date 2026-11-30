@@ -16,6 +16,7 @@ export const site: Messages["site"] = {
     sets: "Conjuntos",
     wishlist: "Lista de deseos",
     damage: "Daño",
+    compare: "Comparar",
     hunter: "Cazador",
     options: "Opciones",
     home: "Inicio",

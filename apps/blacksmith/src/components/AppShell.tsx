@@ -79,6 +79,7 @@ const NAV_GROUPS: NavItem[][] = [
     { label: "sets", icon: "plate", match: "/set-builder/", href: "/set-builder/", mini: true },
     { label: "wishlist", icon: "sac", match: "/wishlist/", href: "/wishlist/" },
     { label: "damage", icon: "ko", match: "/damage/", href: "/damage/" },
+    { label: "compare", icon: "swap", match: "/compare/", href: "/compare/" },
   ],
 ];
 const OPTIONS_NAV: NavItem = {
