@@ -1,0 +1,705 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
+import { decodeObjects, linkBlob } from "../src/blob/link.js";
+import {
+  FIRST_CALL_SITE,
+  MENU,
+  MENU_ENTRIES,
+  assembleHooks,
+  type MenuSites,
+} from "../src/patches/game-hooks.js";
+import { itemSetsObjects } from "../src/patches/item-sets.js";
+import { Cpu } from "./mips-cpu.js";
+
+const BLOB = 0x099a1820;
+const HOOKS = 0x08901d38;
+const SAVE = 0x09999c60;
+const BOX = SAVE + 0x3428;
+const POUCH = SAVE + 0x43c8;
+const MENU_OBJECT = 0x09b0ac78;
+const HUD = 0x09a04ba0;
+const PRINTER = 0x08b10000;
+const NAMES = 0x08b20000;
+const LIMITS = 0x0899d19b;
+/** EU's addresses (src/patches/item-sets.ts on the EU disc). */
+const EXTERNS = {
+  rf_item_sets_label_site: FIRST_CALL_SITE,
+  rf_item_sets_run_site: FIRST_CALL_SITE + 1,
+  rf_item_sets_draw_site: FIRST_CALL_SITE + 2,
+  rf_item_sets_names: 0x09b05058,
+  rf_item_sets_farm_names: 0x09b05068,
+  rf_box_confirm: 0x4000,
+  rf_box_back: 0x2000,
+  rf_box_exit: 0x2000,
+  rf_town_hud: 0x089cbbec,
+  rf_item_name: 0x08851528,
+  rf_item_limits: LIMITS,
+  rf_item_sprite: 0x088303b8,
+  rf_item_colours: 0x0893aa5c,
+  rf_sprite_draw: 0x0882be60,
+  rf_item_bar_hunter: 0x088dcebc,
+  rf_item_bar_object: 0x09a4f0c4,
+  rf_item_bar: 0x088d893c,
+  rf_add_to_box: 0x08853abc,
+  rf_can_store: 0x0885c498,
+  rf_can_store_object: 0x08a62c50,
+  rf_sound: 0x08883988,
+  rf_sound_object: 0x08a62d8c,
+  rf_window: 0x0882fc50,
+  rf_box: 0x0882f580,
+  rf_printer: 0x08a631a8,
+  rf_print: 0x088920a8,
+  rf_keyboard: 0x08868c04,
+  rf_keyboard_object: 0x08a62c60,
+  rf_keyboard_busy: 0x74,
+};
+const KEYBOARD = 0x09a10000;
+const KEYBOARD_DATA = KEYBOARD + 0x40;
+const SITES: MenuSites[] = [
+  {
+    menu: MENU.quest,
+    entry: MENU_ENTRIES.quest - 1,
+    label: { call: 0x08818f14, target: 0x09a63198 },
+    placeholder: 0x78,
+    select: { call: 0x08848f58, target: 0x08849120 },
+    run: { call: 0x08849024, target: 0x08849214 },
+    draw: { call: 0x0883f854, target: 0x0883fad4 },
+  },
+];
+const CALLS = [
+  { call: 0x0882f880, target: 0x09a7b790 },
+  { call: 0x09adcef8, target: 0x09ae2ff0 },
+  { call: 0x09ae3998, target: 0x09ae6458 },
+];
+const B = {
+  up: 0x10,
+  right: 0x20,
+  down: 0x40,
+  left: 0x80,
+  triangle: 0x1000,
+  back: 0x2000,
+  confirm: 0x4000,
+  square: 0x8000,
+  select: 0x0001,
+};
+const POTION = 7;
+const MEGA_POTION = 8;
+const WHETSTONE = 153;
+const HERB = 13;
+const ITEM_NAMES: Record<number, string> = {
+  [POTION]: "Potion",
+  [MEGA_POTION]: "Mega Potion",
+  [WHETSTONE]: "Whetstone",
+  [HERB]: "Herb",
+};
+const LIMIT: Record<number, number> = {
+  [POTION]: 10,
+  [MEGA_POTION]: 10,
+  [WHETSTONE]: 20,
+  [HERB]: 10,
+};
+
+function itemBox(
+  o: { boxSlots?: number; externs?: Partial<typeof EXTERNS>; refused?: number[] } = {},
+) {
+  const externs = { ...EXTERNS, ...o.externs };
+  const blob = linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...itemSetsObjects()], BLOB, externs);
+  const cpu = new Cpu();
+  cpu.write(BLOB, blob.image);
+  const hooks = assembleHooks(HOOKS, BLOB, [], undefined, undefined, SITES, CALLS);
+  cpu.load(HOOKS, hooks.code);
+  const arg = (k: number) => cpu.reg[4 + k]! >>> 0;
+  cpu.setU32(EXTERNS.rf_town_hud, HUD);
+  cpu.setU32(EXTERNS.rf_printer, PRINTER);
+  cpu.setU32(EXTERNS.rf_item_bar_object, 0x09a50000);
+  cpu.setU8(SAVE + 0x28, 1);
+  for (const [item, limit] of Object.entries(LIMIT)) cpu.setU8(LIMITS + Number(item) * 24, limit);
+  let at = NAMES;
+  const names = new Map<number, number>();
+  for (const [item, name] of Object.entries(ITEM_NAMES)) {
+    cpu.write(at, Buffer.from(`${name}\0`, "latin1"));
+    names.set(Number(item), at);
+    at += 0x20;
+  }
+
+  const boxSlots = o.boxSlots ?? 1000;
+  cpu.native.set(EXTERNS.rf_can_store, () => (o.refused?.includes(arg(1)) ? 0 : 1));
+  // The game's add_to_box: stacks of 99 in the first `boxSlots` slots; what didn't fit.
+  cpu.native.set(EXTERNS.rf_add_to_box, () => {
+    assert.equal(arg(0), SAVE);
+    const item = arg(1);
+    let left = arg(2);
+    for (let k = 0; k < boxSlots && left; k++) {
+      const slot = BOX + k * 4;
+      const have = cpu.u16(slot);
+      if (have && have !== item) continue;
+      const n = Math.min(left, 99 - (have ? cpu.u16(slot + 2) : 0));
+      if (!n) continue;
+      cpu.setU16(slot, item);
+      cpu.setU16(slot + 2, (have ? cpu.u16(slot + 2) : 0) + n);
+      left -= n;
+    }
+    return left;
+  });
+  cpu.native.set(EXTERNS.rf_item_name, () => names.get(arg(1)) ?? 0);
+  const bars: number[] = [];
+  cpu.native.set(EXTERNS.rf_item_bar_hunter, () => {
+    assert.deepEqual([arg(0), arg(1)], [0x09a50000, 1]);
+    return 0x09a60000;
+  });
+  cpu.native.set(EXTERNS.rf_item_bar, () => (bars.push(arg(0)), 0));
+  const sounds: number[] = [];
+  cpu.native.set(EXTERNS.rf_sound, () => (sounds.push(arg(2)), 0));
+  const drawn: string[] = [];
+  const prints: { x: number; text: string }[] = [];
+  cpu.native.set(EXTERNS.rf_window, () => (drawn.push(cpu.string(arg(2))), 0));
+  cpu.native.set(EXTERNS.rf_box, () => {
+    const list = arg(1);
+    const rows = cpu.u16(list + 0x12);
+    const names = cpu.u32(list + 0x14);
+    const row = arg(3);
+    drawn.push(
+      `${cpu.string(arg(2))}: ${Array.from({ length: rows }, (_, k) => (k === row ? ">" : "") + cpu.string(cpu.u32(names + k * 4))).join(", ")}`,
+    );
+    return 0;
+  });
+  cpu.native.set(EXTERNS.rf_print, () => {
+    const format = cpu.string(arg(3));
+    const text = format === "%s" ? cpu.string(cpu.reg[8]! >>> 0) : format;
+    drawn.push(text);
+    prints.push({ x: arg(1), text });
+    return 0;
+  });
+  // The game's keyboard: busy until the test finishes it.
+  cpu.setU32(EXTERNS.rf_keyboard_object, KEYBOARD);
+  cpu.setU32(KEYBOARD + 0x34, KEYBOARD_DATA);
+  const ucs2 = (at: number) => {
+    let s = "";
+    for (let c; (c = cpu.u16(at)); at += 2) s += String.fromCharCode(c);
+    return s;
+  };
+  const keyboards: { kind: number; title: string; text: string; chars: number; lines: number }[] =
+    [];
+  let keyboardOut = 0;
+  cpu.native.set(EXTERNS.rf_keyboard, () => {
+    assert.equal(arg(0), KEYBOARD);
+    keyboardOut = cpu.reg[8]! >>> 0;
+    keyboards.push({
+      kind: arg(1),
+      title: ucs2(arg(2)),
+      text: ucs2(arg(3)),
+      chars: cpu.reg[9]! >>> 0,
+      lines: cpu.reg[10]! >>> 0,
+    });
+    cpu.setU32(KEYBOARD_DATA + 0x2c, 0);
+    cpu.setU8(KEYBOARD + 0x74, 1);
+    return 0;
+  });
+  /** The keyboard closes: with `text` typed (OK), or cancelled. */
+  const finishKeyboard = (text: string | null) => {
+    if (text != null) {
+      for (let k = 0; k < text.length; k++) cpu.setU16(keyboardOut + k * 2, text.charCodeAt(k));
+      cpu.setU16(keyboardOut + text.length * 2, 0);
+    }
+    cpu.setU32(KEYBOARD_DATA + 0x2c, text == null ? 1 : 2);
+    cpu.setU8(KEYBOARD + 0x74, 0);
+  };
+  // Each item's icon: its shape and colour in the item table, the shape's sprite, the palette.
+  const SHAPE: Record<number, number> = {
+    [POTION]: 24,
+    [MEGA_POTION]: 24,
+    [WHETSTONE]: 40,
+    [HERB]: 7,
+  };
+  const COLOUR: Record<number, number> = {
+    [POTION]: 3,
+    [MEGA_POTION]: 7,
+    [WHETSTONE]: 4,
+    [HERB]: 2,
+  };
+  for (const item of Object.keys(LIMIT).map(Number)) {
+    cpu.setU8(LIMITS + item * 24 + 2, SHAPE[item]!);
+    cpu.setU8(LIMITS + item * 24 + 3, COLOUR[item]!);
+  }
+  for (let c = 0; c < 11; c++)
+    cpu.setU32(EXTERNS.rf_item_colours + c * 4, 0x01000000 | (c * 0x10101));
+  cpu.native.set(EXTERNS.rf_item_sprite, () => {
+    assert.deepEqual([arg(0), arg(2)], [HUD, 1], "the small icons");
+    return 0x1000 + arg(1);
+  });
+  const icons: number[][] = [];
+  cpu.native.set(EXTERNS.rf_sprite_draw, () => {
+    assert.equal(arg(0), HUD);
+    const [x, y, w] = [arg(1), arg(2), arg(3)];
+    const [h, r, g, b] = [8, 9, 10, 11].map((k) => cpu.reg[k]! >>> 0) as [
+      number,
+      number,
+      number,
+      number,
+    ];
+    assert.deepEqual([w, h, g, b], [16, 16, r, r]);
+    icons.push([cpu.u32(cpu.reg[29]! >>> 0) - 0x1000, x, y, r]);
+    return 0;
+  });
+  const sells: string[] = [];
+  cpu.native.set(CALLS[1]!.target, () => (sells.push("run"), 0));
+  cpu.native.set(CALLS[2]!.target, () => (sells.push("draw"), 0));
+  cpu.native.set(CALLS[0]!.target, () => 0x08c00000);
+  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+
+  const pouch = () =>
+    Array.from({ length: 24 }, (_, k) => [
+      cpu.u16(POUCH + k * 4),
+      cpu.u16(POUCH + k * 4 + 2),
+    ]).filter(([item]) => item);
+  const slot = (k: number) => [cpu.u16(POUCH + k * 4), cpu.u16(POUCH + k * 4 + 2)];
+  const boxed = (item: number) => {
+    let n = 0;
+    for (let k = 0; k < 1000; k++) if (cpu.u16(BOX + k * 4) === item) n += cpu.u16(BOX + k * 4 + 2);
+    return n;
+  };
+  return {
+    cpu,
+    sounds,
+    drawn,
+    prints,
+    sells,
+    bars,
+    keyboards,
+    finishKeyboard,
+    icons,
+    pouch,
+    slot,
+    boxed,
+    put: (k: number, item: number, n: number) => {
+      cpu.setU16(POUCH + k * 4, item);
+      cpu.setU16(POUCH + k * 4 + 2, n);
+    },
+    store: (k: number, item: number, n: number) => {
+      cpu.setU16(BOX + k * 4, item);
+      cpu.setU16(BOX + k * 4 + 2, n);
+    },
+    /** Opens a box menu row (the game clears its step). */
+    open: (row = 6) => {
+      cpu.setU8(MENU_OBJECT + 0x36, row);
+      cpu.setU8(MENU_OBJECT + 0x38, 1);
+      cpu.setU8(MENU_OBJECT + 0x39, 0);
+    },
+    /** A frame: the row's run with `buttons`, then its draw; the run's result. */
+    frame: (buttons = 0) => {
+      drawn.length = 0;
+      prints.length = 0;
+      icons.length = 0;
+      const result = cpu.call(hooks.calls[1]!, [MENU_OBJECT, buttons]);
+      cpu.call(hooks.calls[2]!, [MENU_OBJECT]);
+      return result >>> 0;
+    },
+    label: (names: number, row: number) => {
+      cpu.reg[18] = row;
+      return cpu.call(hooks.calls[0]!, [0x09b22d70, 0x12b, names, 0]) >>> 0;
+    },
+  };
+}
+
+test("the box menu's new row is named Item Sets, on the house's and the farm's lists only", () => {
+  const b = itemBox();
+  for (const names of [EXTERNS.rf_item_sets_names, EXTERNS.rf_item_sets_farm_names]) {
+    assert.equal(b.cpu.string(b.label(names, 6)), "Item Sets");
+    assert.equal(b.label(names, 5), 0x08c00000, "Sell Item stays the game's");
+  }
+  assert.equal(b.label(0x09b05100, 6), 0x08c00000, "another list's row 6");
+});
+
+test("Sell Item's run and draw stay the game's", () => {
+  const b = itemBox();
+  b.open(5);
+  b.frame(B.confirm);
+  assert.deepEqual(b.sells, ["run", "draw"]);
+  b.open(6);
+  b.frame();
+  assert.deepEqual(b.sells, ["run", "draw"], "the new row isn't Sell's");
+});
+
+test("register a pouch, then load it after the pouch changed: the rest goes to the box", () => {
+  const b = itemBox();
+  b.put(0, POTION, 10);
+  b.put(1, MEGA_POTION, 5);
+  b.put(5, WHETSTONE, 20);
+  b.open();
+  b.frame();
+  assert.ok(b.drawn.some((d) => d.startsWith("~C05Item Sets 1/2~C00: >Set 1, Set 2")));
+  b.frame(B.triangle); // an empty set: registered at once
+  assert.deepEqual(b.sounds.slice(-1), [0x88]);
+  assert.ok(b.drawn.includes("Potion") && b.drawn.includes("Whetstone"));
+  assert.deepEqual(
+    b.icons,
+    [
+      [24, 188, 32, 3],
+      [24, 188, 48, 7],
+      [40, 188, 64, 4],
+    ],
+    "each item's 16×16 icon (shape, x, y, colour), left of its name",
+  );
+  assert.ok(b.drawn.some((d) => d.endsWith("Set 1\nRegistered.")));
+
+  // Out on a hunt: potions used, herbs picked.
+  b.put(0, POTION, 2);
+  b.put(1, 0, 0);
+  b.put(2, HERB, 7);
+  b.put(5, WHETSTONE, 12);
+  b.store(0, POTION, 30);
+  b.store(1, MEGA_POTION, 1);
+  b.store(2, WHETSTONE, 40);
+  b.frame(B.confirm);
+  assert.deepEqual(b.slot(0), [POTION, 10]);
+  assert.deepEqual(b.slot(1), [MEGA_POTION, 1], "the box had one");
+  assert.deepEqual(b.slot(2), [0, 0]);
+  assert.deepEqual(b.slot(5), [WHETSTONE, 20]);
+  assert.equal(b.boxed(HERB), 7);
+  assert.equal(b.boxed(POTION), 22);
+  assert.equal(b.boxed(MEGA_POTION), 0);
+  assert.equal(b.boxed(WHETSTONE), 32);
+  assert.deepEqual(b.bars, [0x09a60000], "the item bar is refreshed");
+  assert.ok(b.drawn.some((d) => d.endsWith("Set 1\nLoaded, 1 short.")));
+  assert.ok(b.drawn.includes("~C025~C00"), "the short one in red");
+});
+
+test("a full box keeps what it can't take, and that slot stays out of the set", () => {
+  const b = itemBox({ boxSlots: 1 });
+  b.put(0, POTION, 4);
+  b.open();
+  b.frame(B.triangle);
+  b.put(0, HERB, 5);
+  b.store(0, MEGA_POTION, 99); // the box's only slot, full
+  b.frame(B.confirm);
+  assert.deepEqual(b.slot(0), [HERB, 5]);
+  assert.ok(b.drawn.some((d) => d.endsWith("Set 1\nSome items stay.")));
+});
+
+test("registering over a set and deleting one ask first; back cancels", () => {
+  const b = itemBox();
+  b.put(0, POTION, 3);
+  b.open();
+  b.frame(B.triangle);
+  b.put(0, HERB, 9);
+  b.frame(B.triangle);
+  assert.ok(b.drawn.some((d) => d.startsWith("Replace this set")));
+  b.frame(B.back);
+  assert.ok(
+    b.drawn.some((d) => d.startsWith("~B01Load  ~B02Register")),
+    "back to the list",
+  );
+  b.frame(B.triangle);
+  b.frame(B.confirm);
+  b.put(0, 0, 0);
+  b.frame(B.confirm);
+  assert.deepEqual(b.slot(0), [0, 0], "the box has no herbs");
+  b.frame(B.square);
+  assert.ok(b.drawn.some((d) => d.startsWith("Delete this set?")));
+  b.frame(B.confirm);
+  assert.ok(b.drawn.some((d) => d.endsWith("Set 1\nDeleted.")));
+  assert.ok(b.drawn.includes("~C10Empty~C00"));
+  b.frame(B.square);
+  assert.deepEqual(b.sounds.slice(-1), [0x15], "nothing to delete");
+});
+
+test("up and down move in a page of 8, left and right change page; back goes to the list", () => {
+  const b = itemBox();
+  b.open();
+  b.frame(B.up);
+  assert.ok(b.drawn.some((d) => d.endsWith(">Set 8")));
+  b.frame(B.right);
+  assert.ok(b.drawn.some((d) => d.startsWith("~C05Item Sets 2/2~C00") && d.endsWith(">Set 16")));
+  b.frame(B.down);
+  assert.ok(b.drawn.some((d) => d.includes(">Set 9")));
+  assert.equal(b.frame(B.confirm), 0, "an empty pouch and set: refused");
+  assert.deepEqual(b.sounds.slice(-1), [0x15]);
+  assert.equal(b.frame(B.back), 0x2000);
+});
+
+test("SELECT names a set with the game's keyboard; cancel keeps the name, delete clears it", () => {
+  const b = itemBox();
+  b.put(0, POTION, 3);
+  b.open();
+  b.frame(B.triangle);
+  b.frame(B.select);
+  assert.deepEqual(b.keyboards, [{ kind: 2, title: "Name Set 1", text: "", chars: 13, lines: 1 }]);
+  b.frame(B.confirm);
+  b.frame(B.square);
+  assert.deepEqual(b.slot(0), [POTION, 3], "buttons wait while the keyboard is up");
+  assert.ok(b.drawn.every((d) => !d.startsWith("Delete")));
+  b.finishKeyboard("  Hunt kit  ");
+  b.frame();
+  assert.ok(b.drawn.some((d) => d.includes(">Hunt kit, Set 2")));
+  assert.ok(b.drawn.includes("~C05Hunt kit~C00"), "the items window's title");
+  assert.ok(b.drawn.some((d) => d.endsWith("Hunt kit\nNamed.")));
+
+  b.frame(B.select);
+  assert.deepEqual(b.keyboards[1], {
+    kind: 2,
+    title: "Rename Hunt kit",
+    text: "Hunt kit",
+    chars: 13,
+    lines: 1,
+  });
+  b.finishKeyboard(null);
+  b.frame();
+  assert.ok(
+    b.drawn.some((d) => d.includes(">Hunt kit,")),
+    "cancelled: the name stays",
+  );
+
+  b.frame(B.select);
+  b.finishKeyboard("   ");
+  b.frame();
+  assert.ok(
+    b.drawn.some((d) => d.includes(">Set 1,")),
+    "an empty name: Set 1 again",
+  );
+
+  b.frame(B.select);
+  b.finishKeyboard("Café run");
+  b.frame();
+  assert.ok(
+    b.drawn.some((d) => d.includes(`>${Buffer.from("Café run").toString("latin1")},`)),
+    "UTF-8 for the game's text",
+  );
+  b.frame(B.square);
+  b.frame(B.confirm);
+  b.frame();
+  assert.ok(
+    b.drawn.some((d) => d.includes(">Set 1,")),
+    "deleted with its set",
+  );
+});
+
+test("on a disc whose confirm is ○, the help's icons swap", () => {
+  const b = itemBox({ externs: { rf_box_confirm: 0x2000, rf_box_back: 0x4000 } });
+  b.open();
+  b.frame();
+  assert.ok(b.drawn.includes("~B00Load  ~B02Register\n~B03Delete  ~B07Name"));
+});
+
+test("a set the pouch and the box can't fill is red, and so are the amounts they lack", () => {
+  const b = itemBox();
+  b.put(0, POTION, 5);
+  b.put(1, POTION, 5);
+  b.put(2, HERB, 4);
+  b.open();
+  b.frame(B.triangle);
+  assert.ok(
+    b.drawn.some((d) => d.includes(">Set 1, Set 2")),
+    "the pouch fills it",
+  );
+
+  // The pouch emptied into the box elsewhere in the menu, two potions used.
+  for (const k of [0, 1, 2]) b.put(k, 0, 0);
+  b.store(0, POTION, 7);
+  b.store(1, HERB, 4);
+  b.open();
+  b.frame();
+  assert.ok(b.drawn.some((d) => d.includes(">~C02Set 1~C00, Set 2")));
+  assert.deepEqual(
+    b.drawn.filter((d) => /^(~C02)?\d+(~C00)?$/.test(d)),
+    ["5", "~C025~C00", "4"],
+    "the first slot of potions takes five, the second is short",
+  );
+
+  b.store(2, POTION, 3);
+  b.open();
+  b.frame();
+  assert.ok(
+    b.drawn.some((d) => d.includes(">Set 1, Set 2")),
+    "enough again",
+  );
+  b.frame(B.confirm);
+  assert.deepEqual(
+    [b.slot(0), b.slot(1)],
+    [
+      [POTION, 5],
+      [POTION, 5],
+    ],
+  );
+  assert.ok(
+    b.drawn.some((d) => d.endsWith("Set 1\nLoaded.")),
+    "both potion slots fill",
+  );
+});
+
+test("a pouch stack the box can't take blocks its slot, in red before the load", () => {
+  const WHETSTONE_SLOT = 1;
+  const b = itemBox({ refused: [HERB] });
+  b.put(0, POTION, 5);
+  b.put(WHETSTONE_SLOT, WHETSTONE, 10);
+  b.open();
+  b.frame(B.triangle);
+  b.put(WHETSTONE_SLOT, HERB, 3); // can't go in the box
+  b.store(0, WHETSTONE, 50);
+  b.open();
+  b.frame();
+  assert.ok(
+    b.drawn.some((d) => d.includes(">~C02Set 1~C00")),
+    "red: the herbs stay",
+  );
+  assert.ok(b.drawn.includes("~C0210~C00"));
+  b.frame(B.confirm);
+  assert.deepEqual(b.slot(WHETSTONE_SLOT), [HERB, 3]);
+  assert.ok(b.drawn.some((d) => d.endsWith("Set 1\nSome items stay.")));
+
+  // A full box with no stack of the item to top up: the same, though the box has the potions.
+  const full = itemBox();
+  full.put(0, POTION, 5);
+  full.open();
+  full.frame(B.triangle);
+  full.put(0, HERB, 3);
+  full.store(0, POTION, 10);
+  for (let k = 1; k < 1000; k++) full.store(k, MEGA_POTION, 99);
+  full.open();
+  full.frame();
+  assert.ok(full.drawn.some((d) => d.includes(">~C02Set 1~C00")));
+  full.frame(B.confirm);
+  assert.deepEqual(full.slot(0), [HERB, 3], "the herbs had nowhere to go");
+});
+
+test("the items window's second column stays inside its frame", () => {
+  const b = itemBox();
+  for (let k = 0; k < 24; k++) b.put(k, 100 + k, 99);
+  b.open();
+  b.frame(B.triangle);
+  b.frame();
+  const ITEMS_RIGHT = 180 + 292 - 8;
+  assert.deepEqual([...new Set(b.icons.map(([, x]) => x))], [188, 330], "two columns of icons");
+  assert.equal(b.icons.length, 24);
+  const amounts = b.prints.filter((p) => /^\d+$/.test(p.text));
+  assert.equal(amounts.length, 24);
+  for (const { x, text } of amounts) assert.ok(x + text.length * 7 <= ITEMS_RIGHT, `${x} ${text}`);
+});
+
+test("the red marking plays out the load's sends: a slot that holds enough stays white", () => {
+  const b = itemBox();
+  b.put(0, POTION, 5);
+  b.put(1, HERB, 4);
+  b.open();
+  b.frame(B.triangle);
+  b.put(4, POTION, 3); // more potions, with nowhere to go in a full box
+  for (let k = 0; k < 1000; k++) b.store(k, MEGA_POTION, 99);
+  b.open();
+  b.frame();
+  assert.ok(
+    b.drawn.some((d) => d.includes(">Set 1, Set 2")),
+    "slot 0 already has its 5",
+  );
+  b.frame(B.confirm);
+  assert.deepEqual(
+    [b.slot(0), b.slot(4)],
+    [
+      [POTION, 5],
+      [POTION, 3],
+    ],
+  );
+});
+
+test("the box's last free slot goes to the first stack the load sends", () => {
+  const HONEY = 9;
+  const b = itemBox();
+  b.put(3, POTION, 5);
+  b.put(4, WHETSTONE, 10);
+  b.open();
+  b.frame(B.triangle);
+  b.put(3, HERB, 3);
+  b.put(4, HONEY, 2);
+  b.store(0, POTION, 20);
+  b.store(1, WHETSTONE, 40);
+  for (let k = 2; k < 999; k++) b.store(k, MEGA_POTION, 99); // one free slot, 999
+  b.open();
+  b.frame();
+  assert.ok(
+    b.drawn.some((d) => d.includes(">~C02Set 1~C00")),
+    "the honey will stay",
+  );
+  assert.ok(b.drawn.includes("5") && b.drawn.includes("~C0210~C00"), "only the whetstones short");
+  b.frame(B.confirm);
+  assert.deepEqual(
+    [b.slot(3), b.slot(4)],
+    [
+      [POTION, 5],
+      [HONEY, 2],
+    ],
+  );
+});
+
+test("what a slot's own item can't send isn't there for the set's other slots that want it", () => {
+  const b = itemBox();
+  b.put(0, POTION, 5);
+  b.put(1, POTION, 5);
+  b.open();
+  b.frame(B.triangle);
+  b.put(0, POTION, 10);
+  b.put(1, 0, 0);
+  for (let k = 0; k < 1000; k++) b.store(k, MEGA_POTION, 99);
+  b.open();
+  b.frame();
+  assert.ok(b.drawn.some((d) => d.includes(">~C02Set 1~C00")));
+  assert.ok(b.drawn.includes("5") && b.drawn.includes("~C025~C00"), "slot 1 short");
+  b.frame(B.confirm);
+  assert.deepEqual(
+    [b.slot(0), b.slot(1)],
+    [
+      [POTION, 10],
+      [0, 0],
+    ],
+  );
+});
+
+test("pouch stacks of one item share the room in the box's stacks of it", () => {
+  const b = itemBox();
+  b.put(0, WHETSTONE, 10);
+  b.put(1, HERB, 4);
+  b.open();
+  b.frame(B.triangle);
+  b.put(0, POTION, 3);
+  b.put(1, POTION, 3);
+  b.store(0, POTION, 95); // room for 4
+  b.store(1, WHETSTONE, 50);
+  b.store(2, HERB, 50);
+  for (let k = 3; k < 1000; k++) b.store(k, MEGA_POTION, 99);
+  b.open();
+  b.frame();
+  assert.ok(
+    b.drawn.some((d) => d.includes(">~C02Set 1~C00")),
+    "2 potions will stay",
+  );
+  assert.ok(b.drawn.includes("10") && b.drawn.includes("~C024~C00"), "only the herbs short");
+  b.frame(B.confirm);
+  assert.deepEqual(
+    [b.slot(0), b.slot(1)],
+    [
+      [WHETSTONE, 10],
+      [POTION, 2],
+    ],
+  );
+});
+
+test("an item stuck in another slot still comes out of the box for its own slot", () => {
+  const b = itemBox();
+  b.put(0, POTION, 5);
+  b.put(1, HERB, 4);
+  b.open();
+  b.frame(B.triangle);
+  b.put(0, 0, 0);
+  b.put(1, POTION, 3);
+  b.store(0, POTION, 99);
+  for (let k = 1; k < 1000; k++) b.store(k, MEGA_POTION, 99);
+  b.open();
+  b.frame();
+  assert.ok(b.drawn.includes("5") && b.drawn.includes("~C024~C00"), "only the herbs short");
+  b.frame(B.confirm);
+  assert.deepEqual(
+    [b.slot(0), b.slot(1)],
+    [
+      [POTION, 5],
+      [POTION, 3],
+    ],
+  );
+});

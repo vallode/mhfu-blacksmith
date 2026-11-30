@@ -211,7 +211,7 @@ export const photoObjects = () => decodeObjects(PHOTO_OBJECTS);
 export function photoReport(linked: boolean, inMenu = true): Report {
   const notes = linked
     ? [
-        "In a quest, hold L and R and press START: the game stops, the HUD goes and the camera is yours. The stick turns it round what it looks at, the D-pad moves it, △ and × raise and lower it, □ and ○ bring it nearer and further, L and R zoom, SELECT puts it back where it started; START again ends it.",
+        "In a quest, hold L and R and press START: the game stops, the HUD goes and the camera is yours. The stick moves it along the ground, the D-pad turns it round what it looks at, △ and × raise and lower it, □ and ○ bring it nearer and further, L and R zoom, SELECT puts it back where it started; START again ends it.",
         inMenu
           ? "It can be turned off and on in game, from the START menu's Whetstone entry."
           : "It starts as this disc's setting, unless the save holds a choice from another disc's START menu: this disc has no START menu entry to change it.",

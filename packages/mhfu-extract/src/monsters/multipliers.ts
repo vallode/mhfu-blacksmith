@@ -52,7 +52,7 @@ export interface MultiplierRow {
   hp: number;
   attack: number;
   defense: number;
-  /** 1.0 in low rank, 2.3-2.5 in G rank; scales flinch thresholds (and maybe more). */
+  /** 1.0 in low rank, 2.3-2.5 in G rank; scales flinch thresholds in quests with `scales_flinch` (and maybe more). */
   status: number;
 }
 

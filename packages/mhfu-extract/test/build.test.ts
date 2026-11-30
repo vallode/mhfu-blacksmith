@@ -84,6 +84,7 @@ const extractedQuest = {
   client: "Pokke Village Chief",
   requires: null,
   urgent: false,
+  scales_flinch: false,
 };
 
 const committedHelmets = {

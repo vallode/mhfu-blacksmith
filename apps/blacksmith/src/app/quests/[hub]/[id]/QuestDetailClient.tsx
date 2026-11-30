@@ -10,6 +10,7 @@ import { useSave } from "@/context/SaveContext";
 import { useQuests } from "@/lib/client-data";
 import {
   clearedQuestIds,
+  flinchRate,
   questHref,
   questsOnHub,
   questStarLevel,
@@ -111,6 +112,11 @@ function MonsterStats({
             </Stat>
             <Stat label={m.stagger}>
               <span className="text-white tabular-nums">{times(s.stagger)}</span>
+            </Stat>
+            <Stat label={m.flinchRate}>
+              <span className="text-white tabular-nums">
+                {m.percent(formatNumber(Math.round(flinchRate(s) * 100)))}
+              </span>
             </Stat>
             {size && <MonsterSizeStats size={size} monster={s.monster.name} />}
           </StatList>

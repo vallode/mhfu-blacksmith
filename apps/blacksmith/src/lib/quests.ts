@@ -294,6 +294,14 @@ export interface QuestMonsterStats {
   stagger: number;
 }
 
+/**
+ * How far each hit goes toward a flinch, against the same hit on the
+ * monster at ×1 defense and ×1 stagger: the flinch counter takes the damage
+ * after defense, and stagger scales the counter (0.75 / 2.3 ≈ 0.33).
+ */
+export const flinchRate = (s: Pick<QuestMonsterStats, "defense" | "stagger">): number =>
+  s.defense / s.stagger;
+
 /** A crowned large monster's chance (0-1) of each crown size in a quest. */
 export interface QuestCrownChances {
   monster: QuestMonster;

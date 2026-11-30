@@ -39,11 +39,20 @@ export function breakIndex(key: string): number | null {
 }
 
 /**
+ * Whether a monster's `flinch_thresholds` are one counter for its whole
+ * body: the game's flinch mode 1, where every part's damage goes into part
+ * 0's counter (mhfu-extract `hitzones.ts` `readFlinchThresholds`).
+ */
+export const wholeBodyFlinch = (thresholds: (number | null)[]): boolean => thresholds.length === 1;
+
+/**
  * A hitzone row's flinch threshold from its body parts' (`Monster.flinch_thresholds`
  * by capsule `part`): one value, or "min–max" when the row covers parts with
- * different ones. Null when none of the parts has one.
+ * different ones. Null when none of the parts has one. With one counter for
+ * the whole body (`wholeBodyFlinch`), every row has its value.
  */
 export function flinchThreshold(thresholds: (number | null)[], parts: number[]): string | null {
+  if (wholeBodyFlinch(thresholds)) return thresholds[0] == null ? null : String(thresholds[0]);
   const values = parts
     .map((part) => thresholds[part])
     .filter((v): v is number => typeof v === "number");

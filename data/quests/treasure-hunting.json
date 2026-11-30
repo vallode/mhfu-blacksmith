@@ -564,7 +564,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": false
     },
     {
       "id": 4002,
@@ -1220,7 +1221,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": false
     },
     {
       "id": 4003,
@@ -1818,7 +1820,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": false
     },
     {
       "id": 4004,
@@ -2425,7 +2428,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": false
     },
     {
       "id": 4005,
@@ -3004,7 +3008,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": false
     },
     {
       "id": 4006,
@@ -3585,7 +3590,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": false
     },
     {
       "id": 4007,
@@ -4178,7 +4184,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": false
     }
   ]
 }

@@ -36,6 +36,12 @@ import {
 import { findRatioSites, ratioObjects, type RatioSites } from "./patches/ratio.js";
 import { addCodeLoader } from "./patches/code-loader.js";
 import { type Combine, combineObjects, combineReport, prepareCombine } from "./patches/combine.js";
+import {
+  type ItemSets,
+  itemSetsObjects,
+  itemSetsReport,
+  prepareItemSets,
+} from "./patches/item-sets.js";
 import { damageObjects, findDamageExterns } from "./patches/damage.js";
 import { patchElementMotion } from "./patches/element-motion.js";
 import { eliteObjects, findEliteExterns } from "./patches/elite.js";
@@ -494,11 +500,13 @@ export function applyMods(
     const pipsOn = settings["smithy.improvePips"];
     const harvestOn = settings["farm.harvestAll"];
     const combineOn = settings["pouch.bulkCombine"];
+    const itemSetsOn = settings["pouch.itemSets"];
     if (sendAllOn && typeof sites === "string")
       reports.push(notApplied("Send All to Item Box", sites));
     if (pipsOn && typeof sites === "string") reports.push(notApplied("Improve pips", sites));
     if (harvestOn && typeof sites === "string") reports.push(notApplied("Harvest all", sites));
     if (combineOn && typeof sites === "string") reports.push(notApplied("Bulk combine", sites));
+    if (itemSetsOn && typeof sites === "string") reports.push(notApplied("Item sets", sites));
     if (
       (hit ||
         monsterHp ||
@@ -509,7 +517,8 @@ export function applyMods(
         sendAllOn ||
         pipsOn ||
         harvestOn ||
-        combineOn) &&
+        combineOn ||
+        itemSetsOn) &&
       typeof sites !== "string"
     ) {
       const found = prepareMenu(game.eboot!, sites);
@@ -524,6 +533,7 @@ export function applyMods(
         if (pipsOn) reports.push(notApplied("Improve pips", found));
         if (harvestOn) reports.push(notApplied("Harvest all", found));
         if (combineOn) reports.push(notApplied("Bulk combine", found));
+        if (itemSetsOn) reports.push(notApplied("Item sets", found));
       } else {
         optional.push(...menuObjects());
         Object.assign(externs, found.externs);
@@ -580,6 +590,17 @@ export function applyMods(
         combine = found;
       }
     }
+    // Item sets: three calls of the menu's hook and the Item Box menu's new row, so they go in (and out) with them.
+    let itemSets: ItemSets | null = null;
+    if (menus && itemSetsOn) {
+      const found = prepareItemSets(game.eboot!, game.lobbyTask, externs.rf_box!);
+      if (typeof found === "string") reports.push(notApplied("Item sets", found));
+      else {
+        optional.push(...itemSetsObjects());
+        Object.assign(externs, found.externs);
+        itemSets = found;
+      }
+    }
     // The target camera: a call of the menu's hook, so it goes in (and out) with
     // them, and the read the game makes without the blob, in the camera's patch.
     let targetCamera: TargetCamera | null = null;
@@ -622,7 +643,8 @@ export function applyMods(
         sendAll ||
         improvePips ||
         harvest ||
-        combine)
+        combine ||
+        itemSets)
     ) {
       // Hook 8's other calls; harvest.c and combine.c know theirs by its site.
       const calls = [
@@ -637,6 +659,12 @@ export function applyMods(
       if (combine) {
         externs.rf_combine_site = FIRST_CALL_SITE + calls.length;
         calls.push(...combine.calls);
+      }
+      if (itemSets) {
+        externs.rf_item_sets_label_site = FIRST_CALL_SITE + calls.length;
+        externs.rf_item_sets_run_site = FIRST_CALL_SITE + calls.length + 1;
+        externs.rf_item_sets_draw_site = FIRST_CALL_SITE + calls.length + 2;
+        calls.push(...itemSets.calls);
       }
       const install = (lean: boolean) => {
         const all = lean ? objects : [...objects, ...optional];
@@ -746,6 +774,21 @@ export function applyMods(
                   : "the code loader isn't on this disc",
               ),
         );
+      }
+      if (itemSets) {
+        if (loader.applied && !wentLean) {
+          itemSets.patch(edits.overlay(game.lobbyTask));
+          reports.push(itemSetsReport());
+        } else {
+          reports.push(
+            notApplied(
+              "Item sets",
+              loader.applied
+                ? "it goes in with the START menu entry, which didn't fit"
+                : "the code loader isn't on this disc",
+            ),
+          );
+        }
       }
       // A lean loader leaves photo mode's code out when it's off.
       const photoLinked = loader.applied && photo !== null && (photoOn || !wentLean);

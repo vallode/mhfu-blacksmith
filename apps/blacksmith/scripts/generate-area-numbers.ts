@@ -1,11 +1,16 @@
 /**
  * Works out the number the game's map art prints for each of a map's areas.
- * data/gathering.json numbers areas by their place in the map's stage list,
- * which isn't the number on the art (the Jungle's 6th stage is its area 9),
- * so this reads the numerals off each texture (white glyphs in
- * public/images/area-maps/) and pairs every area with its nearest numeral,
- * minimising the total distance. Writes src/lib/area-numbers.json:
- * texture -> number by stage index (0, the Base Camp, has none).
+ * data/gathering.json and the quests' monster spawns number areas by their
+ * place in the map's stage list, which isn't the number on the art (the
+ * Jungle's 6th stage is its area 9), and the game keeps no table of them: the
+ * numerals are only drawn into the map art. So this reads the numerals off
+ * each texture (white glyphs in public/images/area-maps/) and pairs every area
+ * (the middle of its gathering points and spawns) with its nearest numeral,
+ * minimising the total distance. An area the art gives no numeral is the
+ * map's secret area (`SECRET_AREA`), whether it's drawn (the Swamp's) or off
+ * the art with no points at all (the Snowy Mountains'). Writes
+ * src/lib/area-numbers.json: texture -> number by stage index (0, the Base
+ * Camp, has none).
  * Run after `generate-data`: pnpm tsx scripts/generate-area-numbers.ts
  */
 import fs from "fs";
@@ -13,12 +18,29 @@ import path from "path";
 import sharp from "sharp";
 import { readData } from "game-data";
 import { DATA_DIR } from "../src/lib/paths";
+import { mapTextures } from "../src/lib/area-maps";
+import { SECRET_AREA } from "../src/lib/area-numbers";
 import type { GatheringFile } from "../src/lib/item-places";
+
+interface QuestSpawns {
+  map: string | null;
+  large_monsters: { spawns?: { area: number; x: number; y: number }[] }[];
+  small_monsters: { spawns?: { area: number; x: number; y: number }[] }[];
+}
 
 /** Pixels: what an area with no numeral of its own costs, against its nearest one. */
 const UNNUMBERED = 45;
 
 const MAPS = path.join(__dirname, "..", "public", "images", "area-maps");
+
+/**
+ * Numbers the matching gets wrong, by texture and stage index. The Swamp's
+ * art prints its 2 between area 2 and the secret area (which has no
+ * numeral), nearer the secret area, so the nearest-numeral pairing swaps them.
+ */
+const FIXED: Record<string, Record<number, number>> = {
+  map4: { 2: 2, 10: SECRET_AREA },
+};
 
 /** The glyphs' pixels, 10 rows by their width, as the textures draw them. */
 const GLYPHS: Record<string, string[]> = {
@@ -265,24 +287,42 @@ function assign(cost: number[][]): number[] {
 }
 
 async function main() {
-  const { layouts } = readData<GatheringFile>(DATA_DIR, "gathering.json");
+  const gathering = readData<GatheringFile>(DATA_DIR, "gathering.json");
   const out: Record<string, number[]> = {};
   const centroids = new Map<string, Map<number, [number, number][]>>();
-  for (const layout of layouts) {
+  const add = (texture: string, area: number, p?: [number, number]) => {
+    const areas = centroids.get(texture) ?? new Map<number, [number, number][]>();
+    centroids.set(texture, areas);
+    const list = areas.get(area) ?? [];
+    areas.set(area, list);
+    if (p) list.push(p);
+  };
+  for (const layout of gathering.layouts) {
     if (!layout.texture) continue;
-    const areas = centroids.get(layout.texture) ?? new Map<number, [number, number][]>();
-    centroids.set(layout.texture, areas);
-    for (const { area, nodes } of layout.areas)
+    // An area whose points are all off the art still needs a number.
+    for (const { area, nodes } of layout.areas) {
+      add(layout.texture, area);
       for (const node of nodes)
-        for (const p of node.positions ?? []) {
-          const list = areas.get(area) ?? [];
-          areas.set(area, list);
-          list.push(p as [number, number]);
-        }
+        for (const p of node.positions ?? []) add(layout.texture, area, p as [number, number]);
+    }
+  }
+  // Monsters spawn in areas without gathering points too (the Arena's, the
+  // Snowy Mountains' summit), so their places count as well.
+  const textures = mapTextures(gathering);
+  for (const file of fs.readdirSync(path.join(DATA_DIR, "quests")).sort()) {
+    const { quests } = readData<{ quests: QuestSpawns[] }>(DATA_DIR, "quests", file);
+    for (const quest of quests) {
+      const texture = quest.map ? textures.get(quest.map) : undefined;
+      if (!texture) continue;
+      for (const monster of [...quest.large_monsters, ...quest.small_monsters])
+        for (const { area, x, y } of monster.spawns ?? []) add(texture, area, [x, y]);
+    }
   }
   for (const [texture, areas] of centroids) {
     const labels = await readLabels(texture);
-    const indices = [...areas.keys()].filter((a) => a > 0).sort((a, b) => a - b);
+    const all = [...areas.keys()].filter((a) => a > 0).sort((a, b) => a - b);
+    // Only areas with points on the art can be paired with a numeral.
+    const indices = all.filter((a) => areas.get(a)!.length > 0);
     const center = (a: number) => {
       const pts = areas.get(a)!;
       return [
@@ -310,16 +350,12 @@ async function main() {
       const label = labels[picks[i]!];
       if (label) numbers[a] = label.number;
     });
-    // Areas without a numeral take the numbers the art doesn't print.
-    for (const a of indices) {
-      if (numbers[a] !== undefined) continue;
-      let n = 1;
-      while (numbers.includes(n)) n++;
-      numbers[a] = n;
-    }
-    out[texture] = Array.from(numbers, (n) => n ?? 0);
-    const note = labels.length > indices.length ? ` (${labels.length} numbers)` : "";
-    console.log(`${texture}: ${indices.map((a, i) => `${a}→${numbers[a]}`).join(" ")}${note}`);
+    for (const a of all) numbers[a] ??= SECRET_AREA;
+    for (const [a, n] of Object.entries(FIXED[texture] ?? {})) numbers[Number(a)] = n;
+    // A gap (a stage with no points or spawns) keeps its index, as `areaNumber` does for a map without an entry.
+    out[texture] = Array.from(numbers, (n, i) => n ?? i);
+    const note = labels.length > all.length ? ` (${labels.length} numbers)` : "";
+    console.log(`${texture}: ${all.map((a) => `${a}→${numbers[a]}`).join(" ")}${note}`);
   }
   fs.writeFileSync(
     path.join(__dirname, "..", "src", "lib", "area-numbers.json"),
