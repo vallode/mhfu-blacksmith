@@ -12,21 +12,17 @@ export interface ToastInput {
   message: string;
   /** Auto-dismiss after this many ms. `null` keeps it until dismissed. Default 5000. */
   duration?: number | null;
-  /** 0–100; renders a progress bar when set. */
-  progress?: number;
   actions?: ToastAction[];
   onDismiss?: () => void;
 }
 
 interface ToastContextValue {
   toast: (input: ToastInput) => string;
-  update: (id: string, patch: Partial<ToastInput>) => void;
   dismiss: (id: string) => void;
 }
 
 const ToastContext = createContext<ToastContextValue>({
   toast: () => "",
-  update: () => {},
   dismiss: () => {},
 });
 
@@ -81,7 +77,6 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
           id,
           title: input.title,
           message: input.message,
-          progress: input.progress,
           actions: input.actions,
         };
         const idx = prev.findIndex((t) => t.id === id);
@@ -98,28 +93,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     [schedule],
   );
 
-  const update = useCallback(
-    (id: string, patch: Partial<ToastInput>) => {
-      if (patch.onDismiss) onDismiss.current.set(id, patch.onDismiss);
-      setToasts((prev) =>
-        prev.map((t) =>
-          t.id === id
-            ? {
-                ...t,
-                title: patch.title ?? t.title,
-                message: patch.message ?? t.message,
-                progress: "progress" in patch ? patch.progress : t.progress,
-                actions: "actions" in patch ? patch.actions : t.actions,
-              }
-            : t,
-        ),
-      );
-      if ("duration" in patch) schedule(id, patch.duration);
-    },
-    [schedule],
-  );
-
-  const value = useMemo(() => ({ toast, update, dismiss }), [toast, update, dismiss]);
+  const value = useMemo(() => ({ toast, dismiss }), [toast, dismiss]);
 
   return (
     <ToastContext.Provider value={value}>

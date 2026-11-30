@@ -1,7 +1,6 @@
 "use client";
 
 import { useT } from "@/context/LanguageContext";
-import { progressBar } from "@/styles/progress";
 
 export interface ToastAction {
   label: string;
@@ -12,7 +11,6 @@ export interface ToastItem {
   id: string;
   title?: string;
   message: string;
-  progress?: number;
   actions?: ToastAction[];
 }
 
@@ -58,7 +56,6 @@ export default function ToastViewport({ toasts, onDismiss }: ToastViewportProps)
             </p>
           )}
           <p className="m-0 text-small leading-[1.35] text-inherit">{t.message}</p>
-          {t.progress != null && <progress className={progressBar} value={t.progress} max={100} />}
           {t.actions && t.actions.length > 0 && (
             <div className="mt-[0.2rem] flex flex-wrap gap-[0.6rem]">
               {t.actions.map((a) => (

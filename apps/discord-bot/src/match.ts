@@ -46,6 +46,8 @@ export function score(query: string, spelling: string): number {
 /**
  * The entries that match `query` best, best first: by their best spelling,
  * then `group` (lower first), then the shorter name, then the order given.
+ * `weight` scales the score of an entry's nth spelling (1 by default), so a
+ * lesser spelling can match without outranking a good match of a name.
  * An empty query lists them by group, then in order.
  */
 export function bestMatches<T>(
@@ -54,11 +56,12 @@ export function bestMatches<T>(
   spellings: (entry: T) => readonly string[],
   limit: number,
   group: (entry: T) => number = () => 0,
+  weight: (n: number) => number = () => 1,
 ): T[] {
   const scored: { entry: T; score: number; group: number; length: number; order: number }[] = [];
   entries.forEach((entry, order) => {
     const names = spellings(entry);
-    const best = Math.max(0, ...names.map((n) => score(query, n)));
+    const best = Math.max(0, ...names.map((n, i) => score(query, n) * weight(i)));
     if (best > 0) {
       scored.push({
         entry,

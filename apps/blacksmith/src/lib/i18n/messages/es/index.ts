@@ -8,6 +8,7 @@ import { quests } from "./quests";
 import { setBuilder } from "./set-builder";
 import { items } from "./items";
 import { motionValues } from "./motion-values";
+import { kitchen } from "./kitchen";
 
 export const es: Messages = {
   common,
@@ -18,4 +19,5 @@ export const es: Messages = {
   setBuilder,
   items,
   motionValues,
+  kitchen,
 };

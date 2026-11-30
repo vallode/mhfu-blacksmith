@@ -1251,6 +1251,8 @@ static void draw(u8 *q) {
   }
   if (state != OPEN) return;
   drawn = now;
+  /* In the middle, whichever edge the HUD's routine around this is drawn to. */
+  if (rf_ratio_middle) rf_ratio_middle();
   /* Above the rest of the HUD: its last layer, for the shapes and the text. */
   const u8 hud_layer = q[HUD_LAYER], text_layer = printer[PRINTER_LAYER];
   q[HUD_LAYER] = TOP_LAYER;
@@ -1308,6 +1310,7 @@ static void draw(u8 *q) {
 
   q[HUD_LAYER] = hud_layer;
   printer[PRINTER_LAYER] = text_layer;
+  if (rf_ratio_middle_done) rf_ratio_middle_done();
 }
 
 /* The stick, as the d-pad's up and down. */

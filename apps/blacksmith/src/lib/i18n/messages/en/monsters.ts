@@ -21,6 +21,24 @@ export const monsters = {
     /** "1,234–1,890" */
     sizeRange: (min: string, max: string) => `${min}–${max}`,
     baseHp: "Base HP:",
+    /** Its roar, wind pressure and tremors (lib/monster-effects), each a label, its level and the skill that stops it. */
+    effects: {
+      roar: "Roar:",
+      wind: "Wind:",
+      tremor: "Tremor:",
+      levels: {
+        small: "Small",
+        large: "Large",
+        weak: "Weak",
+        strong: "Strong",
+        dragon: "Dragon",
+        yes: "Yes",
+      },
+      /** The skill that stops it: "(High Grade Earplug)". */
+      stoppedBy: (skill: string) => `(${skill})`,
+      /** The same as a sentence: the bracket's tooltip, and what screen readers read in its place. */
+      stoppedByTitle: (skill: string) => `Stopped by ${skill}`,
+    },
     /** The heading over the loaded save's records of this monster. */
     guildCard: (hunter: string) => `${hunter}'s Guild Card`,
     /** The loaded hunter's Guild Card counts. */
@@ -121,6 +139,8 @@ export const monsters = {
     },
     /** The flinch threshold column ("Fln", like the game's short headers). */
     flinch: "Fln",
+    /** Under the table when every part shares one flinch counter. */
+    flinchShared: "Fln is one counter for the whole body: damage to any part counts toward it.",
     /** Hitzone part names, by the data's part id. Unlisted ids show as they are. */
     parts: {
       all: "All",
@@ -166,7 +186,19 @@ export const monsters = {
     /** The switch over the 3D model, and its legend of parts. */
     show: "Hitzones",
     /** Shows the attack hitboxes while the motion playing can hit. */
-    attacks: "Attacks",
+    attackBoxes: "Attack boxes",
+    /** The legend of the attack hitboxes' colours, by the damage each deals. */
+    attackLegend: "Attack damage types",
+    /** The legend's entries: the damage an attack deals, or none (roars, wind). */
+    attackKinds: {
+      physical: "Physical",
+      fire: "Fire",
+      water: "Water",
+      thunder: "Thunder",
+      dragon: "Dragon",
+      ice: "Ice",
+      harmless: "No damage",
+    },
     /** Shows a hunter beside the monster, to scale. */
     hunter: "Hunter",
     legend: "Hitzone parts",

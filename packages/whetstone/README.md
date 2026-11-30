@@ -71,34 +71,37 @@ online play isn't an option: every disc gets it (see "No online play").
 Several mods run as blob code on the code loader, which caps received
 Guild Cards at 3 (see "Code loader"); the table says which.
 
-| Setting                     | Default  | What it does                                                                                           |
-| --------------------------- | -------- | ------------------------------------------------------------------------------------------------------ |
-| `weapons.elementMotion`     | off      | A Blademaster hit's element grows on a curve with its motion value, status in step, past a threshold   |
-| `weapons.elementMotionFrom` | 26       | The motion value they start growing from (10 to 40; lower is stronger)                                 |
-| `monsterAi.aggression`      | `off`    | `off`, `more` (attacks ×2, idle ≤ 1 s, recoveries 50% faster) or `relentless` (×4, ⅓ s, recoveries ×2) |
-| `monsterAi.reach`           | `off`    | `off`, `less` (takeoffs and burrows ÷3, area and lost-hunter times ×2) or `rarely` (÷8, ×4)            |
-| `mods.nodeMap`              | off      | Mark gathering, mining and bug nodes on the area map pictures                                          |
-| `paint.stays`               | off      | A painted monster stays on the area map until the quest ends                                           |
-| `mods.buttonIcons`          | `psp`    | `xbox`, `nintendo`, `playstation` or `keyboard` draws that set's icons                                 |
-| `camera.fov`                | `normal` | How wide the camera sees: `wide`, `wider` or `widest`, ×1.15 to ×1.4 (caps Guild Cards)                |
-| `camera.distance`           | `normal` | How far back the camera sits: `far`, `farther` or `farthest`, ×1.15 to ×1.5 (caps Guild Cards)         |
-| `camera.tilt`               | `steps`  | D-pad up/down tilt the camera smoothly while held: `slow`, `smooth` or `fast`                          |
-| `camera.photoMode`          | off      | L+R+START in a quest stops the game and hides the HUD; the camera flies free (caps Guild Cards)        |
-| `camera.target`             | off      | L turns the camera to a large monster: `tap` (once) or `follow` (keeps it in view)                     |
-| `quest.endWait`             | `normal` | The wait after a quest: `short` (20 s for every quest) or `instant` (straight to the rewards)          |
-| `hud.monsterHp`             | off      | Large monsters' health under your name plate: `painted` or `always` (caps Guild Cards)                 |
-| `hud.damageNumbers`         | off      | Numbers at the part each of your hits strikes: `total` or `split` element (caps Guild Cards)           |
-| `hud.attackHitboxes`        | off      | Shade every monster attack that can hit right now, over the scene (caps Guild Cards)                   |
-| `poogie.enabled`            | on       | A happy pet before a hunt makes its rewards rarer, more so as affection grows (caps Guild Cards)       |
-| `elites.enabled`            | off      | Some large monsters are stronger elites, and their quests pay more (caps Guild Cards)                  |
-| `elites.chance`             | 12       | Each large monster's chance of being an elite, in percent                                              |
-| `quests.keyLabel`           | off      | A yellow ★ in the quest counter's card's top right corner when it shows a key quest (caps Guild Cards) |
-| `rewards.sendAll`           | on       | A Send All to Item Box row in the reward screen's menu (caps Guild Cards)                              |
-| `smithy.improvePips`        | on       | A pip on each weapon the smithy's Improve can improve now (caps Guild Cards)                           |
-| `farm.harvestAll`           | on       | △ at the farm's Item Box sends everything the farm holds to the Item Box (caps Guild Cards)            |
-| `pouch.bulkCombine`         | on       | The pouch's Combine asks how many at "Combine?" and makes them all at once (caps Guild Cards)          |
-| `monsterList.slainCaptured` | off      | The Monster List's card shows slain and captured counts, from the save, in place of one hunted count   |
-| `boot.skip`                 | `normal` | A faster start: `title` (no notice, logos or intro movie) or `village` (straight into the last hunter) |
+| Setting                     | Default  | What it does                                                                                                                     |
+| --------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `weapons.elementMotion`     | off      | A Blademaster hit's element grows on a curve with its motion value, status in step, past a threshold                             |
+| `weapons.elementMotionFrom` | 26       | The motion value they start growing from (10 to 40; lower is stronger)                                                           |
+| `monsterAi.aggression`      | `off`    | `off`, `more` (attacks ×2, idle ≤ 1 s, recoveries 50% faster) or `relentless` (×4, ⅓ s, recoveries ×2)                           |
+| `monsterAi.reach`           | `off`    | `off`, `less` (takeoffs and burrows ÷3, area and lost-hunter times ×2) or `rarely` (÷8, ×4)                                      |
+| `mods.nodeMap`              | off      | Mark gathering, mining and bug nodes on the area map pictures                                                                    |
+| `paint.stays`               | off      | A painted monster stays on the area map until the quest ends                                                                     |
+| `mods.buttonIcons`          | `psp`    | `xbox`, `nintendo`, `playstation` or `keyboard` draws that set's icons                                                           |
+| `camera.aspect`             | `16:9`   | Draws the world for a `16:10`, `3:2`, `4:3`, `18:9`, `19.5:9`, `20:9`, `21:9` or `32:9` screen, the picture stretched to fill it |
+| `camera.hudEdges`           | `true`   | On a narrower screen, keeps the quest HUD at the top and bottom of it                                                            |
+| `camera.fov`                | `normal` | How wide the camera sees: `wide`, `wider` or `widest`, ×1.15 to ×1.4 (caps Guild Cards)                                          |
+| `camera.distance`           | `normal` | How far back the camera sits: `far`, `farther` or `farthest`, ×1.15 to ×1.5 (caps Guild Cards)                                   |
+| `camera.tilt`               | `steps`  | D-pad up/down tilt the camera smoothly while held: `slow`, `smooth` or `fast`                                                    |
+| `camera.photoMode`          | off      | L+R+START in a quest stops the game and hides the HUD; the camera flies free (caps Guild Cards)                                  |
+| `camera.target`             | off      | L turns the camera to a large monster: `tap` (once) or `follow` (keeps it in view)                                               |
+| `quest.endWait`             | `normal` | The wait after a quest: `short` (20 s for every quest) or `instant` (straight to the rewards)                                    |
+| `hud.monsterHp`             | off      | Large monsters' health under your name plate: `painted` or `always` (caps Guild Cards)                                           |
+| `hud.damageNumbers`         | off      | Numbers at the part each of your hits strikes: `total` or `split` element (caps Guild Cards)                                     |
+| `hud.attackHitboxes`        | off      | Shade every monster attack that can hit right now, over the scene (caps Guild Cards)                                             |
+| `poogie.enabled`            | on       | A happy pet before a hunt makes its rewards rarer, more so as affection grows (caps Guild Cards)                                 |
+| `elites.enabled`            | off      | Some large monsters are stronger elites, and their quests pay more (caps Guild Cards)                                            |
+| `elites.chance`             | 12       | Each large monster's chance of being an elite, in percent                                                                        |
+| `quests.keyLabel`           | off      | A yellow ★ in the quest counter's card's top right corner when it shows a key quest (caps Guild Cards)                           |
+| `rewards.sendAll`           | on       | A Send All to Item Box row in the reward screen's menu (caps Guild Cards)                                                        |
+| `smithy.improvePips`        | on       | A pip on each weapon the smithy's Improve can improve now (caps Guild Cards)                                                     |
+| `farm.harvestAll`           | on       | △ at the farm's Item Box sends everything the farm holds to the Item Box (caps Guild Cards)                                      |
+| `pouch.bulkCombine`         | on       | The pouch's Combine asks how many at "Combine?" and makes them all at once (caps Guild Cards)                                    |
+| `pouch.itemSets`            | on       | An Item Sets row in the Item Box's menu: 16 pouch loadouts to register and load in one press (caps Guild Cards)                  |
+| `monsterList.slainCaptured` | off      | The Monster List's card shows slain and captured counts, from the save, in place of one hunted count                             |
+| `boot.skip`                 | `normal` | A faster start: `title` (no notice, logos or intro movie) or `village` (straight into the last hunter)                           |
 
 ## Element by motion value
 
@@ -387,17 +390,18 @@ monsters in one area.
 
 ## Camera
 
-`camera.fov`, `camera.distance`, `camera.tilt` and `camera.target`
-(Modifications → Camera in randomfu's web app), and the Field of view, Camera
-distance, Camera tilt and Target camera settings in Whetstone's START menu entry (The START menu entry, below). The option picks what a disc starts with;
-the menu changes it in game, and the save keeps it. Like the HUD options,
-the code goes on every disc, so every disc caps received Guild Cards at 3.
-Played on EU at `wider` and `farther` (PPSSPP, 2026-11-21): wider and
-further back in the village and in quests, through area changes and a save
-reload, with no popping at the screen's edges, and both settings changed
-from the START menu. Smooth tilt was played on EU (PPSSPP, 2026-11-21), with
-`wider` and `farther`: smooth while held, as the game's left and right
-turns are.
+`camera.aspect`, `camera.fov`, `camera.distance`, `camera.tilt` and
+`camera.target` (Modifications → Camera in randomfu's web app), and the
+Screen ratio, Field of view, Camera distance, Camera tilt and Target camera
+settings in Whetstone's START menu entry (The START menu entry, below). The
+option picks what a disc starts with; the menu changes it in game, and the
+save keeps it. Like the HUD options, the code goes on every disc, so every
+disc caps received Guild Cards at 3. Played on EU at `wider` and `farther`
+(PPSSPP, 2026-11-21): wider and further back in the village and in quests,
+through area changes and a save reload, with no popping at the screen's
+edges, and both settings changed from the START menu. Smooth tilt was played
+on EU (PPSSPP, 2026-11-21), with `wider` and `farther`: smooth while held,
+as the game's left and right turns are.
 
 What the game does:
 
@@ -435,14 +439,59 @@ What the game does:
 
 How Whetstone does it (`src/patches/camera.ts`, `blob/camera.c`):
 
-- **Field of view:** the projection update's first nine words record the
+- **Field of view:** the projection update's first eleven words record the
   angle in +0x10 as the game has it (so it still rebuilds only on a
-  change), multiply it by a float kept in the function's last word, and
-  tail-call the perspective builder. Every view the game builds that way
-  widens the same. The disc sets the float to its option's scale, so it
-  works without the blob too; the blob sets it to the save's choice and
-  zeroes +0x10 to have the projection rebuilt. The code never changes at
-  run time.
+  change), multiply it by a float kept in the function's last word and the
+  aspect by one kept in the word before, and tail-call the perspective
+  builder. Every view the game builds that way widens the same. The disc
+  sets the floats for its options, so they work without the blob too; the
+  blob sets them to the save's choices and zeroes +0x10 to have the
+  projection rebuilt. The code never changes at run time.
+- **Screen ratio:** the PSP's frame stays 480 × 272, so another ratio is a
+  frame to be stretched to a screen of that shape (an emulator's display
+  setting). The aspect factor is the ratio over 480/272, so the scene comes
+  out in proportion once stretched. On a narrower screen the angle's factor
+  also grows it to the one that sees as far across as the field of view does
+  on 16:9, exactly at the usual 50°: 54.4° high at 16:10, 57.5° at 3:2,
+  63.4° at 4:3. On a wider screen the height stays, and 86° is seen across
+  at 18:9, 90.6° at 19.5:9, 92° at 20:9, 96° at 21:9 (43:18, as 3440 × 1440),
+  118° at 32:9. The save keeps a ratio's place in `SCREEN_RATIOS`, so new
+  ones go at the end; the START menu lists them narrow to wide. The frustum comes from the
+  projection's inverse, so culling follows.
+- **The HUD's shape** (`src/patches/ratio.ts`, `blob/ratio.c`): what's drawn
+  flat is "through" vertices in screen pixels, in blocks of GE commands that
+  one routine, `link(lists, commands, words, layer)` (EU 0x088596C8),
+  chains into the frame's display list: the HUD, the menus, text, in the
+  EBOOT and the overlays. Its first two words jump through the hooks' gate
+  to the blob, which squashes each block's vertices and scissor towards the
+  screen's middle by the aspect factor (down on a narrower screen, across on
+  a wider one), so the stretch restores them: the HUD sits in from the
+  stretched edges by half the difference (5% at 16:10). A block whose
+  vertices span the whole screen (backgrounds, fades) still stretches, as
+  does one that sets another frame buffer, and only vertices in the frame's
+  own list buffer are written. What the game draws over the world goes
+  through its projection (EU 0x08814674), whose end the blob also takes,
+  moving the point out by as much, and three of the game's checks that a
+  point is on screen get wider bounds to match. The sound's panning, which
+  projects too (EU 0x08884F6C), gets the point as it is. The target
+  camera's mark is squashed about its own point, damage numbers are printed
+  moved out to where the squash brings them back, and attack hitboxes aren't
+  squashed, as they lie on the scene. It's blob code, so the title screens,
+  drawn before a save loads, stretch.
+- **HUD at the edges** (`camera.hudEdges`, on by default; "HUD at edges" in
+  the START menu): on a narrower screen, the quest HUD sits at its top and
+  bottom instead of in a 16:9 area in the middle. The HUD's update draws it a
+  routine at a time, and the blob takes some of those calls: the hunter's
+  panel (EU 0x0883F84C) and the minimap (0x0883FBB4, 0x0883FD18) go to the
+  top, the item bar (0x0883FD20) to the bottom. What the panel's routine
+  draws elsewhere is taken too and stays in the middle: the names over the
+  world (0x0883FA80), a bowgun's scope (0x0883FA44) and the shots drawn in
+  it (0x0883FABC, 0x08841190), as does randomfu's pact window. While a call
+  runs, flat draws are squashed towards its edge. Text is only queued then
+  (the printer's strings and button icons, a list a layer) and drawn at the
+  end of the frame, so what the call queued is moved to land by the edge too.
+  Menus, messages and the village's prompts stay in the middle. Wider screens
+  keep the HUD within 16:9.
 - **Distance:** once a frame, on the pad hook (the village too), the blob
   checks the block the camera uses. A block it hasn't scaled, or one the
   game loaded again, is copied, then written back with each preset's
@@ -554,9 +603,9 @@ always goes in with the camera's EBOOT patch.
 mode setting in Whetstone's START menu entry (The START menu entry, below). In a
 quest, hold L and R and press START: the game stops as it does for its own
 pause, but with no dimming and no PAUSE box, the HUD and Whetstone's HUD
-drawing go, and the camera is the player's. The stick turns it round what
-it looks at (left and right orbit, up and down pitch), the D-pad moves it
-along the ground, △ and × raise and lower it, □ and ○ bring it nearer and
+drawing go, and the camera is the player's. The stick moves it along the
+ground as it faces, as fast as it's pushed; the D-pad turns it round what
+it looks at (left and right orbit, up and down pitch); △ and × raise and lower it, □ and ○ bring it nearer and
 further, L and R narrow and widen the field of view, and SELECT puts it
 back where it started. START again ends it: the camera, its field of view
 and the game go back exactly as they were, and the buttons stay cleared
@@ -740,23 +789,23 @@ black shadow (`~C01`, unused on the HUD by the game) look, the clock's rate
 
 ## The START menu entry
 
-START opens the game's menu,
-in a quest or in the village, and its last entry (on its second page, where
-the game keeps a greyed `--------` placeholder) is now **Whetstone**: a window of settings
-that can be changed in game, drawn like the game's Options with the
-setting's help to its left: monster health (Off, On map, Always), damage
-numbers (Off, Total, Split), attack hitboxes (Off, On), field of view
-(Normal, Wide, Wider, Widest), camera distance (Normal, Far, Farther,
-Farthest), camera tilt (Steps, Slow, Smooth, Fast), the target camera (Off,
-Tap, Follow), its mark (Off, On), the wait after a quest (Normal, Short,
-Instant) and photo mode (Off, On).
+START opens the game's menu, in a quest or in the village, and its last
+entry (on its second page, where the game keeps a greyed `--------`
+placeholder) is now **Whetstone**: a window of settings that can be changed
+in game, drawn like the game's Options with the setting's help to its left:
+monster health (Off, On map, Always), damage numbers (Off, Total, Split),
+attack hitboxes (Off, On), screen ratio (16:9, 16:10, 3:2, 4:3, 18:9, 19.5:9, 20:9, 21:9, 32:9),
+field of view (Normal, Wide, Wider, Widest), camera distance (Normal, Far,
+Farther, Farthest), camera tilt (Steps, Slow, Smooth, Fast), the target
+camera (Off, Tap, Follow), its mark (Off, On), the wait after a quest
+(Normal, Short, Instant) and photo mode (Off, On).
 Up and down pick a setting; left, right and × change it; ○ goes back to the
 menu and START closes it. The choice is kept in Whetstone's save data, so it
-lasts across saves and holds over the disc's mode, on discs from other
-seeds too (`monster_hp`, `damage_numbers`, `hitboxes`, `camera_fov`,
-`camera_distance`, `quest_end`, `camera_tilt`, `camera_target`,
-`camera_mark` and `photo_mode` in `struct rf_save_data`). Other
-Modifications can add their settings to the same window
+lasts across saves and holds over the disc's mode, on discs from other seeds
+too (`monster_hp`, `damage_numbers`, `hitboxes`, `camera_aspect`,
+`camera_fov`, `camera_distance`, `quest_end`, `camera_tilt`,
+`camera_target`, `camera_mark` and `photo_mode` in `struct rf_save_data`).
+Other Modifications can add their settings to the same window
 (`rf_add_setting`, `blob/menu.c`).
 
 What it found (EU, and the same code on JP; `src/patches/menu.ts` and
@@ -1093,6 +1142,71 @@ The blob takes the menus' run and draw calls while Combine runs, and the
 combine call: that makes the game's call the count's times and answers with
 the last result and the amounts summed. Not yet seen in game; the finder
 matches the EU and FUC discs.
+
+## Item sets
+
+`pouch.itemSets`: the Item Box's menu (the house's and the farm's) gets an
+Item Sets row after Sell Item. It opens a list of 16 sets, 8 a page (left
+and right turn the page), with the highlighted set's items beside it. Each
+set is a snapshot of the item pouch: every slot's item and amount, in
+order, so the item bar's order comes back too, and its items show with
+the game's own icons, as the pouch shows them. The confirm button loads
+the set: what the pouch holds that the set doesn't (and anything over the
+set's amount) goes to the Item Box, then each slot takes its item out of
+the box, up to the set's amount and the item's stack limit. A set the
+pouch and the box together can't fill is red in the list, and so is each
+amount they lack (worked out as a load would fill the slots, when the row
+opens and after each change); after a load, the help says how many were
+short; what the box has no room for stays in the pouch, and the set's item
+for that slot stays in the box. △ registers the pouch as the set and □
+deletes it, each asking first when it would replace or lose a set; × on an
+empty set asks to register it. SELECT names the set with the game's own
+keyboard, the one the town names things with: up to 12 characters, shown
+in the list and over the set's items (an empty name goes back to "Set 1"
+and so on, and deleting a set clears its name). The help shows the
+disc's own confirm and back buttons. The menu's list moves up a row's
+height (16 px) so its seventh row stays clear of the control help under
+it. The sets are in Whetstone's save data, so
+they're saved with the game. It's blob code (`blob/item-sets.c`) on the
+START menu's hook, so it goes in with the START menu entry and caps Guild
+Cards.
+
+What it found (`lobby_task.ovl`, EU, US and JP (FUC), the same code at
+other addresses; `src/patches/item-sets.ts` has the details):
+
+- The menu's update moves its row with `nav(hud, &row, buttons, 6)` and
+  runs the open row from a jump table of six (Put In, Take Out, Combine,
+  Change Equipment, Arrange, Sell); its draw has a table of six too. A
+  row's run returning the exit bit (0x2000 on EU, 0x4000 on JP, its back
+  button) goes back to the list.
+- The list is `box()` from a template of 6 rows whose names are lobby
+  message IDs (box()'s names 1, through a text getter call in the EBOOT);
+  the house's and the farm's lists each have room for two more IDs.
+- The box is at the save's `+0x3428` (1000 slots of item and amount) and
+  the pouch at `+0x43C8`: Put In and Take Out write both slots themselves.
+  After the pouch changes, Put In refreshes the item bar.
+- Item names are the game's text group 1 by item ID, and the stack limit
+  is byte 3 of the item's 24-byte row in the item table. Bytes 5 and 6 are
+  its icon's shape and colour. The EBOOT's
+  `icon(hud, item, x, y, w, h, 0)` (EU 0x0882E0D0) greys an item that can't be used with a check that
+  calls quest code, so in town it jumps into the middle of `lobby_task`
+  and crashes; the blob draws the icon from its parts as the town's own
+  code does: the shape's 16×16 sprite, the colour from the palette and
+  the sprite draw, on the town HUD.
+- The town edits names (EU 0x09A89218) with an EBOOT function that opens
+  the system keyboard on a game object, `keyboard(object, kind, title,
+text, out, out_chars, lines)` with UCS-2 text (kind 2: Latin letters).
+  The game's frame updates and shuts the keyboard down; the object's busy
+  byte (`+0x74`) stays set until then, and the keyboard's result (2 when
+  the text changed) is in its SceUtilityOskData, which the object's
+  SceUtilityOskParams point to.
+
+In `lobby_task`, the template's rows and `nav`'s become 7, its top goes
+from 24 to 8, each list's seventh ID is Sell's, and both tables'
+out-of-range branches go to Sell's case. Hook 8 takes Sell's run and draw calls (the blob runs the sets when
+row 7 is open and calls Sell's otherwise) and box()'s message lookup (the
+new row's name). Without the blob the row is a second Sell Item. The finder
+matches the EU, US and FUC discs.
 
 ## Paint
 

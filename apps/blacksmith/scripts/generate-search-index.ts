@@ -39,7 +39,6 @@ const entries: SearchEntry[] = [];
 const weaponDir = path.join(dataDir, "weapons");
 for (const file of fs.readdirSync(weaponDir)) {
   const type = file.replace(/\.json$/, "");
-  const craftingFile = path.join(weaponDir, file);
 
   const data = readData(dataDir, "weapons", file) as {
     weapons: Record<string, unknown>[];
@@ -77,7 +76,6 @@ for (const file of fs.readdirSync(weaponDir)) {
 const armorDir = path.join(dataDir, "armor");
 for (const file of fs.readdirSync(armorDir)) {
   const slot = file.replace(/\.json$/, "");
-  const craftingFile = path.join(armorDir, file);
 
   const data = readData(dataDir, "armor", file) as {
     armor: Record<string, unknown>[];
@@ -150,7 +148,6 @@ if (fs.existsSync(decoFile)) {
 const monsterDir = path.join(dataDir, "monsters");
 for (const file of fs.readdirSync(monsterDir)) {
   const category = file.replace(/\.json$/, "");
-  const jsonFile = path.join(monsterDir, file);
 
   const data = readData(dataDir, "monsters", file) as {
     monsters: Record<string, unknown>[];
@@ -270,6 +267,17 @@ entries.push({
   rarity: 0,
   elements: "",
   skills: "trade trades swap exchange",
+});
+entries.push({
+  name: "Felyne Kitchen",
+  slug: "kitchen",
+  url: "/kitchen/",
+  category: "page",
+  type: "meat",
+  rank: null,
+  rarity: 0,
+  elements: "",
+  skills: "felyne kitchen chef chefs meal meals food ingredients kitchen skills cat",
 });
 entries.push({
   name: "Damage Calculator",

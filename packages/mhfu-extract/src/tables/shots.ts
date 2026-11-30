@@ -156,7 +156,9 @@ const CRAG_ID_WORD = 5;
  * a1,zero,FLAGS; lbu v0,0xd(s0); lw a1,0x10(s0); lui a3,HI; move a0,s0;
  * addiu a2,v0,1; jal <copier>; addiu a3,a3,LO` (row ID + 1 of the
  * explosions' table, through its pointer), then `lw a0,0x10(s0); jal
- * <skill>; addiu a1,zero,0xb8`: with that skill, ×1.5 power and element.
+ * <skill>; addiu a1,zero,0xb8`: with that skill (Gunnery Master), ×1.5
+ * power and element, else with 0xb9 (Gunnery King) ×2, each truncated and
+ * held to 1–255 (the site applies them, `GUNNERY` in its lib/damage-buffs.ts).
  */
 export const EXPLOSION_ATTACK_CODE: readonly { word: number; mask: number }[] = [
   { word: 0x02002021, mask: 0xffffffff },

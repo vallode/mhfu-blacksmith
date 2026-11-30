@@ -301,6 +301,15 @@ test("emitQuest puts quests 1-10 and 101-109 on Guild Low Rank (★1 and ★2)",
   assert.deepEqual([rathian?.hub, rathian?.rank], ["guild", "low-rank"]);
 });
 
+test("emitQuest reads flinch scaling from the header's questType flag", () => {
+  assert.equal(emitQuest(VILLAGE_GIADROME)?.scales_flinch, false);
+  const gRank = {
+    ...VILLAGE_GIADROME,
+    header: { ...VILLAGE_GIADROME.header, questType: 0x60000004 },
+  };
+  assert.equal(emitQuest(gRank)?.scales_flinch, true);
+});
+
 test("emitQuest keeps the header's clear points on every board", () => {
   // Quest 1's header has 120; which boards call them Guild Points is the site's call.
   assert.equal(emitQuest(GIADROME_HUNT)?.clear_points, 120);

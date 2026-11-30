@@ -207,7 +207,7 @@ function WeaponStats({ weapon: w }: { weapon: Weapon }) {
           <img
             src={`/images/${e.name.toLowerCase()}.png`}
             alt={t.common.elements[e.name] ?? e.name}
-            className="size-[1.4rem] pixelated"
+            className="size-[1.6rem] pixelated"
           />
           {formatNumber(e.attack)}
         </span>

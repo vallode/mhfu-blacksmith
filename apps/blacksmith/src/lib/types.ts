@@ -119,10 +119,6 @@ export interface WeaponTreeNode {
   children?: WeaponTreeNode[];
 }
 
-export interface WeaponTree {
-  map: WeaponTreeNode[];
-}
-
 export interface ArmorSkill {
   name: string;
   amount: string | number;
@@ -228,7 +224,8 @@ export interface Monster {
   breaks?: MonsterBreak[];
   /**
    * Damage each body part (hitbox capsule `part`) takes before the monster
-   * flinches, before quest scaling; null where there's no such part. Only in
+   * flinches, before quest scaling; null where there's no such part. One
+   * value is one counter for the whole body (`wholeBodyFlinch`). Only in
    * `data/`: the site's bundles carry `hitzone_flinch` instead.
    */
   flinch_thresholds?: (number | null)[];
@@ -239,9 +236,20 @@ export interface Monster {
    * are absent; the field is absent without hitboxes or thresholds.
    */
   hitzone_flinch?: Record<string, string>;
+  /** `hitzone_flinch` is one counter for the whole body: damage to any part counts toward it. */
+  flinch_shared?: boolean;
   /** Status tolerances from the disc; null where the monster is immune. */
   tolerances?: MonsterTolerances;
+  /** Its strongest roar, from the disc: small (Earplug stops it) or large (High Grade Earplug); absent if none. */
+  roar?: MonsterRoar;
+  /** Its strongest wind pressure, from the disc, by the Wind Pressure skill that stops it; absent if none. */
+  wind?: MonsterWind;
+  /** True if it makes tremors (Quake Resistance stops them), from the disc. */
+  tremor?: boolean;
 }
+
+export type MonsterRoar = "small" | "large";
+export type MonsterWind = "weak" | "strong" | "dragon";
 
 /**
  * A status's buildup: it takes `initial` to trigger, `increase` more each

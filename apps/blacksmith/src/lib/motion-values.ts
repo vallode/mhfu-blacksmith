@@ -1,4 +1,5 @@
 import type { WeaponType } from "./constants";
+import type { GunlanceShellsFile } from "./gunlance-shells";
 import type { ShotsFile } from "./shots";
 
 /** One hit of a move: its motion value, and Dual Blades' value in Demon Mode. */
@@ -35,11 +36,13 @@ export interface MotionMove {
 }
 
 /**
- * data/motion-values.json; public/data/motion-values.json is its `weapons`
- * and public/data/shots.json its bowgun shots.
+ * data/motion-values.json; public/data/motion-values.json is its `weapons`,
+ * public/data/shots.json its bowgun shots and public/data/gunlance-shells.json
+ * its Gunlance shells.
  */
 export interface MotionValuesFile extends ShotsFile {
   demon_mode_multiplier: number;
+  gunlance_shells: GunlanceShellsFile;
   /** The Bowguns have none: their calculator shows their shots (`./shots`). */
   weapons: Partial<Record<WeaponType, MotionMove[]>>;
 }

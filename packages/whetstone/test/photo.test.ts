@@ -158,6 +158,7 @@ const SELECT = 0x1;
 const L = 0x100;
 const R = 0x200;
 const UP = 0x10;
+const RIGHT = 0x20;
 const CIRCLE = 0x2000;
 const FOV = 0.87266463;
 const EYE = [100, 300, 590];
@@ -301,25 +302,25 @@ test("L+R+START pauses the quest and hands over the camera; START puts it back",
   near(g.looks.at(-1)!.eye, EYE, "held buttons");
   assert.ok(Math.abs(g.looks.at(-1)!.fov - FOV) < 1e-6);
 
-  // The stick turns it round what it looks at, at the same distance.
-  for (let k = 0; k < 10; k++) g.frame(0, 255, 128);
+  // The D-pad turns it round what it looks at, at the same distance.
+  for (let k = 0; k < 10; k++) g.frame(RIGHT);
   let { eye, target } = g.looks.at(-1)!;
-  near(target, TARGET, "the stick keeps what it looks at");
+  near(target, TARGET, "turning keeps what it looks at");
   assert.ok(g.ambient.frames >= 10, "the rain goes to the camera each frame");
   near(g.vec(RAIN + 0x50), eye, "the rain follows the camera");
   assert.equal(g.cpu.u32(RAIN + 0x8c), 0, "the rain doesn't fall");
   assert.ok(Math.abs(distance(eye, target) - distance(EYE, TARGET)) < 0.5);
   assert.ok(eye[0]! < EYE[0]!, "right turns it to the left of the target");
   assert.ok(Math.abs(eye[1]! - EYE[1]!) < 0.01, "at the same height");
-  // Up on the stick looks up: the camera goes lower.
-  for (let k = 0; k < 5; k++) g.frame(0, 128, 0);
+  // Up on the D-pad looks up: the camera goes lower.
+  for (let k = 0; k < 5; k++) g.frame(UP);
   ({ eye, target } = g.looks.at(-1)!);
   assert.ok(eye[1]! < EYE[1]!);
   assert.ok(Math.abs(distance(eye, target) - distance(EYE, TARGET)) < 0.5);
 
-  // The D-pad moves both forwards, along the ground; ○ takes it further; L narrows the view.
+  // The stick moves both forwards, along the ground; ○ takes it further; L narrows the view.
   const before = g.looks.at(-1)!;
-  g.frame(UP);
+  g.frame(0, 128, 0);
   const moved = g.looks.at(-1)!;
   const ahead = [before.target[0]! - before.eye[0]!, before.target[2]! - before.eye[2]!];
   const step = [moved.target[0]! - before.target[0]!, moved.target[2]! - before.target[2]!];

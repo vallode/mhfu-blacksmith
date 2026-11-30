@@ -100,8 +100,22 @@ export const equipment: Messages["equipment"] = {
     recoil: "Retroceso:",
     reload: "Recarga:",
     affinity: "Afinidad:",
-    /** Options' Effective raw: at the best sharpness, then with Sharpness +1. */
-    effectiveRaw: "Ataque efectivo:",
+    /** The Damage tab: effective raw and element at the best sharpness, then with Sharpness +1. */
+    damage: {
+      effective: "Efectivo",
+      raw: "Ataque",
+      plus: (color: string) => `+1 ${color}`,
+    },
+    sharpness: {
+      hits: "Golpes",
+      hitsTitle:
+        "Cada golpe gasta 1 y un rebote 2. Con Sharp Sword (Afilado) un color dura casi el doble; con Blunt, la mitad.",
+      /** Under the table, in small print. */
+      bounceNote: "(Un rebote gasta 2 golpes.)",
+      base: "Base",
+      plus: "+1",
+      colorHits: (color: string, hits: string) => `${color}: ${hits} golpes`,
+    },
     shellingType: (type: string) => `[Tipo ${type}]`,
     shellingLevel: (level: number | string) => `Bombardeo Nv${level}`,
     notesOpen: "[Notas:",
@@ -116,6 +130,8 @@ export const equipment: Messages["equipment"] = {
       specialAmmo: "Mun. especial",
       coatings: "Viales",
       melodies: "Melodías",
+      damage: "Daño",
+      sharpness: "Filo",
     },
     chargeAttack: "[Ataque cargado]",
     chargeLevel: "Nv",
@@ -273,6 +289,13 @@ export const equipment: Messages["equipment"] = {
     motion: "Movimiento",
     previousMotion: "Movimiento anterior",
     nextMotion: "Movimiento siguiente",
+    moves: "Movimientos",
+    attacks: "Ataques",
+    previousMove: "Movimiento anterior",
+    nextMove: "Movimiento siguiente",
+    previousAttack: "Ataque anterior",
+    nextAttack: "Ataque siguiente",
+    listPosition: (list: string, n: number, count: number) => `${list}: ${n} de ${count}`,
     attackMotion: "ataca",
     unusedMotion: "sin usar",
     unusedMotionHint: "Sin usar: nada en el juego reproduce este movimiento",

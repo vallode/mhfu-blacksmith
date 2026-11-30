@@ -611,9 +611,17 @@ reads 0):
 - **Site file**: `export-site` writes `public/models/monsters/emNN.attacks.json`:
   per attack, its motion slot, the frames (60 fps) it can hit in
   (`frame + 2·delay` up to `frame + 2·(delay + duration)`, delay and duration
-  being 30 Hz ticks), power, reaction, stun and capsules on their joints in
-  the bind pose. The 3D viewer shows them while the motion playing is in
-  that window.
+  being 30 Hz ticks), power, reaction, stun, element and capsules on their
+  joints in the bind pose. The 3D viewer shows them while the motion playing
+  is in that window.
+- **Element**: row byte 9 (object +0x25) holds element bits: 0x04 fire,
+  0x10 water, 0x40 thunder, 0x20 dragon, 0x80 ice. The hunter damage
+  function (EU game_sub 0x09C42F00) takes the first of them set, in that
+  order, and scales the damage by `(100 − resistance) / 100`; no bit set is a
+  physical hit, and the file leaves `element` out. Bit 0x01, on nearly every
+  row, isn't tested there. Dragon is also on hits that look physical
+  (Tigrex's charges, the Rath family's bites, the elder dragons), and the
+  code cuts those by dragon resistance too.
 - **Stun**: the row's stun byte is the hunter's dizzy build-up, not the
   monster's KO value. The hunter dizzies when the gauge reaches 50; the
   150-tick value is the delay before the gauge drains, and the Faint skill
@@ -701,10 +709,67 @@ type)`).
 
 Each monster's `flinch_thresholds` are the part durability records
 themselves (`hitzones.ts` `readFlinchThresholds`): per body part, the damage
-it takes before the monster flinches. On a flinch the game refills the
-part's counter (`+0x580 + part * 8`) from the record (EU `0x09AD3B10`),
-in some cases multiplied by the fourth float of the quest's stat
-multiplier row (EU `0x09AD3B88`, `multipliers.ts`: 1.0 to 2.5).
+it takes before the monster flinches. Read from the EU disc's `game_task`
+and checked against savestates:
+
+- **Damage, not a separate value.** Each frame the monster's update
+  (EU `0x09AC79F0`) takes each part's damage for the frame (`+0x3B8`, an
+  s16 per part, raw plus element) times its defense multiplier (`+0x384`)
+  off that part's counter (`+0x580 + part * 8`), at least 1 for a hit that
+  did any damage: the same number its HP loses. At 0 or below the monster
+  flinches, the part's flinch count (`+0x582`, at most 15) goes up and the
+  counter is refilled from the record (EU `0x09AD3B10`).
+- **No decay.** Nothing else writes the counter but the spawn (EU
+  `0x09AC90C0`) and the multiplayer sync (EU `0x09ACE0D8`/`0x09ACE1E8`),
+  so damage carries over however long it is since the last flinch.
+- **The record's last u16 is a mode** (`+0x4C2`), which is how many values
+  `flinch_thresholds` has: 1 is one counter for the whole body, which every
+  part's damage goes into; 8 is one per part; 9 adds part 8, which has no
+  hitboxes and, run out, calls the species' own code instead of flinching
+  (likely the tail cut).
+- **Quest scaling.** The refill and the spawn multiply the record by the
+  quest's fourth stat multiplier (EU `0x09AD3B88`, `multipliers.ts`: 1.0 to
+  2.5) only in quests with `scales_flinch` (`emit/quests.ts`
+  `FLINCH_SCALING_FLAG`), or for the parts a species' own code marks in the
+  monster's `+0x572` (EU `0x09AD3108`; Blangonga's parts 0-2, Congalala's
+  2-3, others not mapped).
+
+### Monster roars, wind and tremors
+
+Each monster's `roar` (`small`, `large`), `wind` (`weak`, `strong`,
+`dragon`) and `tremor` (`data/monsters/*.json`) are the strongest of each
+it makes, read from the EU disc by `monsters/effects.ts`. They are attack
+objects with no power, and the hunter's hit code (`game_task` EU
+`0x09A6B030`) switches on the row's reaction byte:
+
+| Reaction      | Effect      | Stopped by                                                |
+| ------------- | ----------- | --------------------------------------------------------- |
+| 6             | weak wind   | Low Wind Res (activation 130) and up                      |
+| 5             | strong wind | High Wind Res (131) and up                                |
+| 7             | dragon wind | Dragon Wind Breaker (132) only                            |
+| `0x13`-`0x14` | tremor      | Quake Resistance (181)                                    |
+| `0x16`-`0x19` | small roar  | Earplug (90) and up                                       |
+| `0x1A`-`0x1E` | large roar  | High Grade Earplug (91) only (`game_sub` EU `0x09C450E0`) |
+
+The rows come from the motion sweep (`sweepMonsterAttacks`) and from the
+class's code: `motion-use.ts`'s walker follows it to every call into an
+attack factory, and each call is run in the attack sandbox with the
+arguments the code gives it. The spawner (vtable `+0x80`) switches on the
+motion playing, so it is walked once per motion, knowing which.
+
+Species share classes (Blangonga, Congalala, Rajang, Blango and Conga are
+one; so are the Hermitaurs), so the walk follows one species at a time: a
+branch or switch on what is worked out from the species byte (`+0x1E8`),
+directly or through a function that tests it (one of the class's own
+methods among them: its `+0x54` is "is a Blango or a Conga", which skips
+the adults' tremor), takes only that species' side, while branches on
+anything else are followed both ways. Only rows with no power count, from
+either source. A motion counts only if the species' own motion bank
+(`emmodel/emNN.pac`) has it: a Hermitaur's has no slot 11, where a Daimyo
+Hermitaur roars. What the walk can't follow is reported as a warning, not
+taken as "none". With no roar, wind or tremor the fields are `null` in the
+extractor's output, and `build-data` removes a committed value.
+Kushala Daora's wind aura is code with no row and isn't counted.
 
 ### Combinations
 
@@ -1199,6 +1264,11 @@ Jungle (Day), after `10203` "Shadow in the Snow"). The disc doesn't say
 what unlocks a quest, so the prerequisites we know are hand-entered in
 `src/tables/quest-prerequisites.ts` and emitted as `requires` (the quest ID
 to clear first, else null).
+
+**`scales_flinch`** is the header quest type's `0x20000000` flag: with it
+the game scales flinch thresholds by the large monsters' `multipliers.status`
+(see "Monster breaks"). It is on the Guild's G-rank quests and some of the
+Village's and Training School's, not on the Guild's high-rank quests.
 
 **`urgent`** marks the 22 Urgent Quests, which unlock the next star level.
 Their flag on the disc isn't decoded, so they are hand-entered in
@@ -1930,7 +2000,11 @@ The site shows game text in other languages from `data/locales/<code>.json`
 kind (`weapon`, `armor`, `item`, `monster`, `skill`, `decoration`, `map`),
 quest board text (`title`, `goal`, `fail`, `details`, `client`) keyed by
 quest ID, and the Guild Card awards' `name` and `description` keyed by award
-index (EU disc only; `docs/awards.md`). `pnpm generate-data` drops entries
+index (EU disc only; `docs/awards.md`), and the Felyne Kitchen's text under
+`kitchen` (`skill`, `skill_description`, `ingredient`, `category`, `taste`,
+`chef_name`), keyed by the record's id in `data/kitchen.json` (EU disc only;
+`src/strings/kitchen.ts`). Only text that differs from English is written.
+`pnpm generate-data` drops entries
 whose English key isn't in `data/`. The EU disc (ULES01213) has German, French, Spanish and Italian
 besides English; the JP disc (ULJM05500) has Japanese.
 

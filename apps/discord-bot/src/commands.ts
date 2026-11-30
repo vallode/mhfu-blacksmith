@@ -32,6 +32,11 @@ export const COMMANDS = [
     options: [nameOption("Weapon name")],
   },
   {
+    name: "quest",
+    description: "A quest's goal, monsters, rewards and unlock, with its page on the Blacksmith",
+    options: [nameOption("Quest name, or a monster hunted in it")],
+  },
+  {
     name: "settings",
     description: "What a RandomFU settings string turns on: its seed and options",
     options: [
@@ -63,5 +68,3 @@ export const COMMANDS = [
     description: "",
   },
 ] as const;
-
-export type CommandName = (typeof COMMANDS)[number]["name"];

@@ -12,6 +12,9 @@ export const motionValues: Messages["motionValues"] = {
   chargeAt: (move: string, speed: string) => `${move} (${speed})`,
   runUp: "arranque",
   fullSpeed: "a toda velocidad",
+  shellAt: (move: string, type: string, level: string) => `${move} (${type} Nv${level})`,
+  fixedPowerHint:
+    "Daño fijo (golpes sumados) más fuego, en la columna de elemento: ni el ataque, ni el punto débil físico, ni el filo, ni la afinidad lo cambian. Con filo rojo o naranja, Disparar inflige una cuarta parte menos.",
   previous: "Anterior",
   next: "Siguiente",
   of: (index: string, count: string) => `${index} de ${count}`,
@@ -116,6 +119,10 @@ export const motionValues: Messages["motionValues"] = {
     },
     lowHealthNote:
       "Adrenalina +2 y Preocupación actúan con un 40% de salud o menos; Heroísmo felyne, con 10 de salud o menos.",
+    gunnery: "Artillería",
+    gunneries: { none: "Ninguna", master: "Maestro artillero", king: "Rey artillero" },
+    gunneryNote:
+      "Proyectiles de la lanza pistola: potencia ×1,1 o ×1,2. Explosión del disparo explosivo: potencia y fuego ×1,5 o ×2.",
     elementAttack: "Ataque elemental +",
     sharpnessPlus: "Filo +1",
     demondrug: "Droga demoníaca",
@@ -199,7 +206,9 @@ export const motionValues: Messages["motionValues"] = {
       "charge-1": "Carga Nv1",
       "charge-2": "Carga Nv2",
       superpound: "Supergolpe",
-      "spinning-bludgeon": "Golpe giratorio",
+      "spinning-bludgeon": "Torbellino",
+      "two-level-attack": "Ataque en dos niveles",
+      "spin-punch": "Golpe giratorio",
     },
     "hunting-horn": {
       swing: "Golpe",
@@ -228,6 +237,8 @@ export const motionValues: Messages["motionValues"] = {
       "upward-thrust": "Estocada alta",
       "guard-thrust": "Estocada en guardia",
       "rushing-thrust": "Estocada en carrera",
+      fire: "Disparar",
+      "wyvern-fire": "Fuego del Wyvern",
     },
     bow: {
       "melee-1": "Ataque cuerpo a cuerpo 1",

@@ -41,6 +41,7 @@ import { decodeItemPlaces, type ItemPlaces, type ItemPlacesBundle } from "./item
 import { buildItemSources, type ItemSources } from "./item-sources";
 import { decodeCombinations, type CombinationIndex, type CombinationsBundle } from "./combinations";
 import { indexVeggieTrades, type ItemTrades, type VeggieTradesBundle } from "./veggie-trades";
+import type { KitchenBundle } from "./kitchen";
 import { normalizeItemName } from "./items";
 import { slugify } from "./slug";
 import { decodeQuests, type Quest, type QuestsBundle } from "./quests";
@@ -55,6 +56,7 @@ import {
   type PackedHitzoneMonster,
 } from "./hitzone-pick";
 import type { ShotsFile } from "./shots";
+import type { GunlanceShellsFile } from "./gunlance-shells";
 
 export type { MonsterListItem };
 
@@ -756,6 +758,42 @@ export function useCombinations(): { combinations: CombinationIndex | null; erro
 }
 
 // ---------------------------------------------------------------------------
+// The Felyne Kitchen
+// ---------------------------------------------------------------------------
+let kitchenPromise: Promise<KitchenBundle> | null = null;
+let kitchenCache: KitchenBundle | null = null;
+
+/** The Felyne Kitchen's menus, meals and skill odds, from kitchen.json. */
+export function getKitchen(): Promise<KitchenBundle> {
+  if (kitchenCache) return Promise.resolve(kitchenCache);
+  kitchenPromise ??= fetchJson<KitchenBundle>("/data/kitchen.json")
+    .then((bundle) => (kitchenCache = bundle))
+    .catch((e) => {
+      kitchenPromise = null; // allow a retry on the next call
+      throw e;
+    });
+  return kitchenPromise;
+}
+
+/** `getKitchen` as a hook: null while loading or on error (`error` set). */
+export function useKitchen(): { kitchen: KitchenBundle | null; error: boolean } {
+  const [kitchen, setKitchen] = useState(kitchenCache);
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    if (kitchenCache) return;
+    let cancelled = false;
+    getKitchen().then(
+      (k) => !cancelled && setKitchen(k),
+      () => !cancelled && setError(true),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  return { kitchen, error };
+}
+
+// ---------------------------------------------------------------------------
 // Veggie Elder trades, by item ID
 // ---------------------------------------------------------------------------
 let tradeBundlePromise: Promise<VeggieTradesBundle> | null = null;
@@ -1006,6 +1044,48 @@ export function useShots(): { shots: ShotsFile | null; error: boolean } {
     };
   }, []);
   return { shots, error };
+}
+
+// ---------------------------------------------------------------------------
+// Gunlance shells: Fire's and Wyvern's Fire's values (see src/lib/gunlance-shells.ts)
+// ---------------------------------------------------------------------------
+let shellsCache: GunlanceShellsFile | null = null;
+let shellsPromise: Promise<GunlanceShellsFile> | null = null;
+
+/** The Gunlance's shells' values, from gunlance-shells.json. */
+export function getGunlanceShells(): Promise<GunlanceShellsFile> {
+  if (shellsCache) return Promise.resolve(shellsCache);
+  shellsPromise ??= fetchJson<GunlanceShellsFile>("/data/gunlance-shells.json")
+    .then((b) => (shellsCache = b))
+    .catch((e) => {
+      shellsPromise = null; // allow a retry on the next call
+      throw e;
+    });
+  return shellsPromise;
+}
+
+/**
+ * The Gunlance's shells' values, fetched only when `enabled` (a Gunlance's
+ * table): null while loading, on error (`error` set) or when not enabled.
+ */
+export function useGunlanceShells(enabled: boolean): {
+  shells: GunlanceShellsFile | null;
+  error: boolean;
+} {
+  const [shells, setShells] = useState(shellsCache);
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    if (!enabled || shellsCache) return;
+    let cancelled = false;
+    getGunlanceShells().then(
+      (b) => !cancelled && setShells(b),
+      () => !cancelled && setError(true),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [enabled]);
+  return { shells: enabled ? shells : null, error: enabled && error };
 }
 
 // ---------------------------------------------------------------------------

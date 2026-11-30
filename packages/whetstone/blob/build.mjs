@@ -49,9 +49,11 @@ const BLOBS = {
   improvePips: [["improve-pips.c"], "src/blob"],
   harvest: [["harvest.c"], "src/blob"],
   combine: [["combine.c"], "src/blob"],
+  itemSets: [["item-sets.c"], "src/blob"],
   // Projects 3D shapes: Allegrex's FPU, single precision only.
   hitboxes: [["hitboxes.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
   camera: [["camera.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
+  ratio: [["ratio.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
   targetCamera: [["target-camera.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
   questEnd: [["quest-end.c"], "src/blob"],
   photo: [["photo.c"], "src/blob", ["-mhard-float", "-msingle-float"]],

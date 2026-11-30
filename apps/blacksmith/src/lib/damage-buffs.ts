@@ -13,12 +13,21 @@
  * - Affinity: the getter 0x088DA398 (kind 8): the weapon's, plus one
  *   Expert or Critical Eye skill; then, when it's above 0 and the weapon a
  *   melee one, +5 in blue sharpness and +10 in white or purple.
+ * - Gunnery Master and King (skills 184 and 185, game_task's
+ *   `0x088D6A1C` checks): the Gunlance's shells' power × 1.1 or × 1.2
+ *   (0x09B9C25C), and an explosion's power and element × 1.5 or × 2
+ *   (Crag S's, 0x09B81970), each truncated.
  * - Element: the getter's 0x088DA740, a tenth of what the game shows ×
  *   Element Attack Up, then × the Horn's Elemental Attack Up, each
  *   truncated; the swing builder (game_task 0x09B6834C) then gives Dual
  *   Blades × 0.7, and their rows 101 to 108 × 0.7 again.
  */
-import { effectiveRaw, SHARPNESS_MULTIPLIERS, type HitElement } from "./motion-values";
+import {
+  effectiveRaw,
+  ELEMENT_SHARPNESS_MULTIPLIERS,
+  SHARPNESS_MULTIPLIERS,
+  type HitElement,
+} from "./motion-values";
 import type { Weapon } from "./types";
 
 /** Single-precision, as the game's floats. */
@@ -78,6 +87,17 @@ export type AffinitySkill = keyof typeof AFFINITY_SKILLS;
 export const HORN_ELEMENT = { none: 1, once: 1.15, again: 1.2 } as const;
 export type HornElement = keyof typeof HORN_ELEMENT;
 
+/**
+ * Gunnery Master and King (the Gunnery tree at +10 and +15): what they
+ * multiply a Gunlance shell's power by, and an explosion's power and element.
+ */
+export const GUNNERY = {
+  none: { shell: 1, explosion: 1 },
+  master: { shell: 1.1, explosion: 1.5 },
+  king: { shell: 1.2, explosion: 2 },
+} as const;
+export type Gunnery = keyof typeof GUNNERY;
+
 /** Element Attack Up (skill 68). */
 export const ELEMENT_ATTACK_UP = 1.2;
 
@@ -91,6 +111,7 @@ export interface Buffs {
   lowHealth: LowHealth;
   affinitySkill: AffinitySkill;
   elementAttack: boolean;
+  gunnery: Gunnery;
   hornElement: HornElement;
   /** Sharpness +1: the calculator starts on that bar. */
   sharpnessPlus: boolean;
@@ -106,6 +127,7 @@ export const NO_BUFFS: Buffs = {
   lowHealth: "none",
   affinitySkill: "none",
   elementAttack: false,
+  gunnery: "none",
   hornElement: "none",
   sharpnessPlus: false,
 };
@@ -209,7 +231,9 @@ export function hitElement(
 }
 
 /** The last sharpness colour a bar reaches, or -1 for an empty or missing one. */
-const barTop = (bar: Weapon["sharpness"]) => (bar ?? []).findLastIndex((n) => Number(n) > 0);
+/** The highest sharpness level a bar reaches (0 red … 6 purple), or -1 for no bar. */
+export const topSharpness = (bar: Weapon["sharpness"]) =>
+  (bar ?? []).findLastIndex((n) => Number(n) > 0);
 
 /**
  * A weapon's effective raw with no skills or items: at the last colour of
@@ -217,7 +241,7 @@ const barTop = (bar: Weapon["sharpness"]) => (bar ?? []).findLastIndex((n) => Nu
  * doesn't reach a new colour). Null for a weapon without a bar (gunners).
  */
 export function weaponEffectiveRaw(w: Weapon): { normal: number; plus: number | null } | null {
-  const top = barTop(w.sharpness);
+  const top = topSharpness(w.sharpness);
   if (top < 0 || w.raw_attack === undefined) return null;
   const affinity = Number.parseInt(w.affinity ?? "0", 10) || 0;
   const at = (level: number) =>
@@ -228,6 +252,27 @@ export function weaponEffectiveRaw(w: Weapon): { normal: number; plus: number | 
         rolledAffinity(affinity, NO_BUFFS, level),
       ),
     );
-  const plusTop = barTop(w.sharpness_plus);
+  const plusTop = topSharpness(w.sharpness_plus);
   return { normal: at(top), plus: plusTop > top ? at(plusTop) : null };
+}
+
+/**
+ * A weapon's element per hit with no skills: a tenth of each shown value
+ * (truncated, as the game takes it) × the element sharpness multiplier, at
+ * the last colour of its bar and of Sharpness +1's (`plus`, null when the
+ * skill doesn't reach a new colour). Statuses, and weapons without a bar,
+ * have none; Dual Blades' × 0.7 is a per-hit scale and isn't applied.
+ */
+export function weaponEffectiveElement(
+  w: Weapon,
+): { name: string; normal: number; plus: number | null }[] {
+  const top = topSharpness(w.sharpness);
+  if (top < 0) return [];
+  const plusTop = topSharpness(w.sharpness_plus);
+  return (w.elements ?? []).flatMap((e) => {
+    if (!ELEMENT_TYPES[e.name] || typeof e.attack !== "number") return [];
+    const hit = Math.trunc(e.attack / 10);
+    const at = (level: number) => Math.round(hit * ELEMENT_SHARPNESS_MULTIPLIERS[level]!);
+    return [{ name: e.name, normal: at(top), plus: plusTop > top ? at(plusTop) : null }];
+  });
 }

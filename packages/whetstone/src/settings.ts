@@ -29,6 +29,8 @@ export interface WhetstoneSettings {
   "mods.nodeMap": boolean;
   "paint.stays": boolean;
   "mods.buttonIcons": "psp" | "xbox" | "nintendo" | "playstation" | "keyboard";
+  "camera.aspect": "16:9" | "16:10" | "3:2" | "4:3" | "18:9" | "19.5:9" | "20:9" | "21:9" | "32:9";
+  "camera.hudEdges": boolean;
   "camera.fov": "normal" | "wide" | "wider" | "widest";
   "camera.distance": "normal" | "far" | "farther" | "farthest";
   "camera.tilt": "steps" | "slow" | "smooth" | "fast";
@@ -46,6 +48,7 @@ export interface WhetstoneSettings {
   "smithy.improvePips": boolean;
   "farm.harvestAll": boolean;
   "pouch.bulkCombine": boolean;
+  "pouch.itemSets": boolean;
   "monsterList.slainCaptured": boolean;
   "boot.skip": "normal" | "title" | "village";
 }
@@ -170,6 +173,46 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     default: "psp",
   },
   {
+    key: "camera.aspect",
+    section: "Camera",
+    label: "Screen ratio",
+    help: "Draws the game for a screen that isn't 16:9, for emulators and handhelds. Set the emulator to stretch the picture to fill the screen.",
+    points: [
+      "Narrower screens see more up and down, wider ones more to the sides",
+      "The HUD and menus keep their shape; the title screens stretch",
+      "On a phone held sideways, pick its screen's ratio; if the emulator keeps clear of the camera cut-out, one step narrower: 20:9 to 19.5:9, 19.5:9 to 18:9, 18:9 to 16:9",
+    ],
+    inGame: true,
+    type: {
+      kind: "choice",
+      choices: [
+        { value: "16:9", label: "16:9", help: "The game's own, as on a PSP." },
+        { value: "16:10", label: "16:10", help: "Steam Deck and many laptops." },
+        { value: "3:2", label: "3:2", help: "Many handhelds and tablets." },
+        { value: "4:3", label: "4:3", help: "Older screens, and many retro handhelds." },
+        { value: "18:9", label: "18:9", help: "Phones from around 2018 (2160 × 1080)." },
+        { value: "19.5:9", label: "19.5:9", help: "iPhones since the iPhone X (2532 × 1170)." },
+        { value: "20:9", label: "20:9", help: "Most Android phones since 2020 (2400 × 1080)." },
+        { value: "21:9", label: "21:9", help: "Ultrawide monitors (3440 × 1440)." },
+        { value: "32:9", label: "32:9", help: "Super ultrawide monitors." },
+      ],
+    },
+    default: "16:9",
+  },
+  {
+    key: "camera.hudEdges",
+    section: "Camera",
+    label: "HUD at the edges",
+    help: "On a screen narrower than 16:9, keeps the quest HUD at the top and bottom of the screen. Off, the whole HUD stays in a 16:9 area in the middle, as it does on wider screens.",
+    points: [
+      "The hunter's panel and the minimap go to the top, the item bar to the bottom",
+      "Menus and messages stay in the middle",
+    ],
+    inGame: true,
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "camera.fov",
     section: "Camera",
     label: "Field of view",
@@ -230,7 +273,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     label: "Photo mode",
     help: "In a quest, hold L and R and press START: the game freezes, the HUD goes and the camera is yours. START again to play on.",
     points: [
-      "Stick turns it, D-pad moves it, L and R zoom",
+      "Stick moves it, D-pad turns it, L and R zoom",
       "△ × up and down, □ ○ nearer and further",
       "SELECT puts it back where it started",
     ],
@@ -406,6 +449,14 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     section: "Item pouch",
     label: "Bulk combine",
     help: 'The item pouch\'s Combine asks how many at "Combine?": left and right pick up to what the ingredients and the pouch allow, and × on Yes combines them all at once.',
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "pouch.itemSets",
+    section: "Item pouch",
+    label: "Item sets",
+    help: "The Item Box gets an Item Sets row: 16 pouch loadouts. Register the pouch as a set, name it, then load it in one press: the pouch goes to the box and the set's items come back out.",
     type: { kind: "boolean" },
     default: true,
   },

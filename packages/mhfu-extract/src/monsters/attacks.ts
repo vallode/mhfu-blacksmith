@@ -14,6 +14,7 @@
  *   row 0x00 u8 delay, 0x01 u8 duration: 60 fps frames on the disc, halved
  *               by the loader into the game's 30 Hz ticks in the object
  *   row 0x02 u8 power, 0x03 u8 the hunter's reaction, 0x14 u8 stun
+ *   row 0x09 u8 element bits (object +0x25; see ATTACK_ELEMENT_BITS)
  *   row 0x0A u8 shape list, into the class's table of them (object +0x34)
  *
  * The object is harmless for `delay` ticks, can hit for `duration` ticks,
@@ -41,33 +42,33 @@ import type { JointPositions } from "./hitboxes.js";
 import { Cpu, Memory, StepLimitError, bitsToFloat, floatToBits } from "./mips.js";
 
 /** The spawn switch's jump table in game_task: one case per emID, which makes the monster's class. */
-const SPAWN_SWITCH = 0x09c0ccf8;
-const SPAWN_SWITCH_CASES = 90;
+export const SPAWN_SWITCH = 0x09c0ccf8;
+export const SPAWN_SWITCH_CASES = 90;
 /** The pool allocator (pool, size, align) and the global holding the attack-object pool. */
-const ALLOC = 0x08859b44;
-const ATTACK_POOL_GLOBAL = 0x09c18fd0;
+export const ALLOC = 0x08859b44;
+export const ATTACK_POOL_GLOBAL = 0x09c18fd0;
 /** Global holding the monster manager; +0x1220 is its first monster. */
-const MANAGER_GLOBAL = 0x09c121b0;
+export const MANAGER_GLOBAL = 0x09c121b0;
 /** FRAME_AT(anim, part, f12 = frame): true once the motion's frame passes `frame`. */
 const FRAME_AT = 0x08864348;
 /** Where the attack-object factories sit in game_task. */
-const FACTORIES = [0x09b62e00, 0x09b6b000] as const;
+export const FACTORIES = [0x09b62e00, 0x09b6b000] as const;
 /** Load range of the per-monster overlays (emNN.ovl). */
 const EM_OVERLAY_RANGE = [0x09d1a180, 0x09e00000] as const;
 
 /** Made-up memory past the game's (PSP user memory stops at 0x0A000000). */
 const SCRATCH = 0x0c000000;
 const SCRATCH_SIZE = 0x800000;
-const MONSTER = 0x0c014000;
-const POOL = 0x0c124000;
-const MANAGER = 0x0c184000;
+export const MONSTER = 0x0c014000;
+export const POOL = 0x0c124000;
+export const MANAGER = 0x0c184000;
 const HEAP = 0x0c214000;
 const STACK_TOP = 0x0c7f0000;
 /** Return address no code uses: a call is done when it gets here. */
 const RETURN = 0x0c7ff000;
 
 /** Motion slots tried; no monster has more. */
-const SLOTS = 150;
+export const MOTION_SLOTS = 150;
 /** Frames past this are not followed (the longest motions are ~500 frames). */
 const MAX_FRAME = 600;
 const STEP_LIMIT = 300_000;
@@ -195,7 +196,7 @@ export function overlayForVtable(
 }
 
 /** The game's memory with a made-up monster in it, and a CPU to run the class's code. */
-class Sandbox {
+export class Sandbox {
   readonly memory = new Memory();
   private heap = HEAP;
   /** Allocations this run: address, size and the caller's return address. */
@@ -339,7 +340,7 @@ export function sweepMonsterAttacks(
   if (!isUserAddress(spawner)) return { error: "no spawner in the class vtable" };
 
   const spawns: AttackSpawn[] = [];
-  for (let slot = 0; slot < SLOTS; slot++) {
+  for (let slot = 0; slot < MOTION_SLOTS; slot++) {
     const done = new Set<number>();
     const todo = [0];
     while (todo.length) {
@@ -376,6 +377,32 @@ export interface SiteAttackCapsule {
   end: Vec3;
 }
 
+export type AttackElement = "fire" | "water" | "thunder" | "dragon" | "ice";
+
+/**
+ * Row byte 9's element bits, in the order the hunter damage function
+ * (EU game_sub 0x09C42F00, the test at 0x09C431D8) tries them: only the
+ * first bit set counts, and it cuts the damage by that resistance. No bit
+ * set is a physical hit. Bit 0x01, on nearly every row, isn't tested there.
+ *
+ * Dragon (0x20) is also on many hits that look physical (Tigrex's charges,
+ * the Rathian's bites), and the code cuts them by dragon resistance all the
+ * same.
+ */
+export const ATTACK_ELEMENT_BITS: readonly [number, AttackElement][] = [
+  [0x04, "fire"],
+  [0x10, "water"],
+  [0x40, "thunder"],
+  [0x20, "dragon"],
+  [0x80, "ice"],
+];
+
+/** The element an attack row deals, or null for a physical hit. */
+export function attackElement(row: Uint8Array): AttackElement | null {
+  const bits = row[9]!;
+  return ATTACK_ELEMENT_BITS.find(([bit]) => bits & bit)?.[1] ?? null;
+}
+
 export interface SiteAttack {
   /** The motion's slot (the site's clip slot). */
   slot: number;
@@ -387,6 +414,8 @@ export interface SiteAttack {
   reaction: number;
   /** The hunter's dizzy (faint) build-up (row byte 0x14); the gauge dizzies at 50. */
   stun: number;
+  /** The resistance that cuts its damage (`attackElement`); absent for a physical hit. */
+  element?: AttackElement;
   capsules: SiteAttackCapsule[];
 }
 
@@ -438,6 +467,7 @@ export function buildSiteAttacks(
       });
     }
     if (capsules.length === 0 || duration === 0) continue;
+    const element = attackElement(spawn.row);
     const attack: SiteAttack = {
       slot: spawn.slot,
       from: Math.round(spawn.frame + 2 * delay),
@@ -445,6 +475,7 @@ export function buildSiteAttacks(
       power: spawn.row[2]!,
       reaction: spawn.row[3]!,
       stun: spawn.row[0x14]!,
+      ...(element && { element }),
       capsules,
     };
     const key = JSON.stringify(attack);

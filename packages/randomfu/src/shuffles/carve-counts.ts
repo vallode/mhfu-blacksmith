@@ -34,8 +34,6 @@ export function collectCarveCounts(ovl: OvlFile): CarveCounts[] {
   return readCarveCounts(ovl, location.carves);
 }
 
-export const MAX_CARVE_COUNT = 9;
-
 export function changeCarveCounts(
   counts: readonly CarveCounts[],
   options: { mode: "shuffle" | "randomize"; max: number },

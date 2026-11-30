@@ -17,6 +17,15 @@ describe("the index", () => {
     assert.ok(index.weapons.length > 1000);
     assert.ok(index.skills.length > 100);
     assert.ok(index.armor.length > 1500);
+    assert.ok(index.quests.length > 400);
+  });
+
+  it("gives each quest its own page and a name autocomplete can tell apart", () => {
+    const pages = index.quests.map((q) => `${q.hub}/${q.id}`);
+    assert.equal(new Set(pages).size, pages.length);
+    const labels = index.quests.map((q) => `${q.title}|${q.where}|${q.variant ?? ""}`);
+    assert.equal(new Set(labels).size, labels.length);
+    assert.ok(!index.quests.some((q) => q.title === "Gathering - Snowy Mountains" && q.id > 30000));
   });
 
   it("gives each armor piece its own page", () => {

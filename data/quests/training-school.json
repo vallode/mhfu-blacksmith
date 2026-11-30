@@ -207,7 +207,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": false
     },
     {
       "id": 20002,
@@ -420,7 +421,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": false
     },
     {
       "id": 20003,
@@ -690,7 +692,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": false
     },
     {
       "id": 20004,
@@ -955,7 +958,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": false
     },
     {
       "id": 20005,
@@ -1225,7 +1229,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": false
     },
     {
       "id": 20006,
@@ -1493,7 +1498,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": false
     },
     {
       "id": 20007,
@@ -1828,7 +1834,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": false
     },
     {
       "id": 20008,
@@ -2076,7 +2083,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": false
     },
     {
       "id": 20009,
@@ -2324,7 +2332,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": false
     },
     {
       "id": 20010,
@@ -2572,7 +2581,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": false
     },
     {
       "id": 20011,
@@ -2820,7 +2830,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": false
     },
     {
       "id": 20012,
@@ -3068,7 +3079,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": false
     },
     {
       "id": 20013,
@@ -3316,7 +3328,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": false
     },
     {
       "id": 20014,
@@ -3564,7 +3577,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": false
     },
     {
       "id": 20015,
@@ -3812,7 +3826,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": false
     },
     {
       "id": 20016,
@@ -4072,7 +4087,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": false
     },
     {
       "id": 20017,
@@ -4332,7 +4348,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": false
     },
     {
       "id": 20018,
@@ -4580,7 +4597,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": false
     },
     {
       "id": 21001,
@@ -4939,7 +4957,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": false
     },
     {
       "id": 21002,
@@ -5331,7 +5350,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": false
     },
     {
       "id": 21003,
@@ -5708,7 +5728,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": false
     },
     {
       "id": 21004,
@@ -6075,7 +6096,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": false
     },
     {
       "id": 21005,
@@ -6488,7 +6510,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": false
     },
     {
       "id": 21006,
@@ -6887,7 +6910,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": false
     },
     {
       "id": 21007,
@@ -7307,7 +7331,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": false
     },
     {
       "id": 21008,
@@ -7754,7 +7779,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": false
     },
     {
       "id": 21009,
@@ -8173,7 +8199,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": false
     },
     {
       "id": 21010,
@@ -8602,7 +8629,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": false
     },
     {
       "id": 21011,
@@ -9157,7 +9185,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": false
     },
     {
       "id": 21012,
@@ -9792,7 +9821,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": false
     },
     {
       "id": 21013,
@@ -10471,7 +10501,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": false
     },
     {
       "id": 21014,
@@ -11156,7 +11187,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": false
     },
     {
       "id": 21015,
@@ -11733,7 +11765,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": false
     },
     {
       "id": 21016,
@@ -12256,7 +12289,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": true
     },
     {
       "id": 21017,
@@ -12832,7 +12866,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": true
     },
     {
       "id": 21018,
@@ -13465,7 +13500,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": true
     },
     {
       "id": 21019,
@@ -14039,7 +14075,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": true
     },
     {
       "id": 21020,
@@ -14670,7 +14707,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": true
     },
     {
       "id": 21021,
@@ -15254,7 +15292,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": true
     },
     {
       "id": 21022,
@@ -15893,7 +15932,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": true
     },
     {
       "id": 21023,
@@ -16441,7 +16481,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": true
     },
     {
       "id": 22001,
@@ -16897,7 +16938,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": false
     },
     {
       "id": 22002,
@@ -17568,7 +17610,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": false
     },
     {
       "id": 22003,
@@ -18263,7 +18306,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": false
     },
     {
       "id": 22004,
@@ -18727,7 +18771,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": false
     },
     {
       "id": 22005,
@@ -19258,7 +19303,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": false
     },
     {
       "id": 22006,
@@ -19859,7 +19905,8 @@
         }
       ],
       "requires": null,
-      "urgent": false
+      "urgent": false,
+      "scales_flinch": true
     }
   ]
 }

@@ -1,7 +1,8 @@
 "use client";
 
 import { cn } from "@/lib/cn";
-import { useT } from "@/context/LanguageContext";
+import { useLocale, useT } from "@/context/LanguageContext";
+import { HITS_PER_WIDTH } from "@/lib/sharpness-hits";
 
 interface SharpnessBarProps {
   values: (string | number)[];
@@ -10,6 +11,8 @@ interface SharpnessBarProps {
 
 export default function SharpnessBar({ values, plus }: SharpnessBarProps) {
   const t = useT();
+  const { formatNumber } = useLocale();
+  const colors = t.motionValues.sharpnessColors;
   const title = plus ? t.equipment.detail.sharpnessPlus : t.equipment.detail.sharpness;
 
   return (
@@ -29,6 +32,10 @@ export default function SharpnessBar({ values, plus }: SharpnessBarProps) {
         <span
           key={i}
           className="z-1 inline-block h-full"
+          title={t.equipment.weapon.sharpness.colorHits(
+            colors[i] ?? "",
+            formatNumber(Number(v) * HITS_PER_WIDTH),
+          )}
           style={{
             backgroundColor: `var(--color-sharpness-${i + 1})`,
             width: `${Number(v) * 4}px`,

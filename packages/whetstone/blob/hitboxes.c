@@ -259,10 +259,13 @@ static void draw(u8 *hud) {
       shape(renderer, attack, m, s);
     }
   }
+  /* They lie on the scene, which is drawn to be stretched: so are they. */
+  if (rf_ratio_hold) rf_ratio_hold();
   for (u32 k = 0; k < strip_count; k++) {
     rf_call9(rf_fill, (u32)hud, (u32)strips[k].x, (u32)strips[k].y, (u32)strips[k].w,
              (u32)strips[k].h, FILL_R, FILL_G, FILL_B, FILL_ALPHA);
   }
+  if (rf_ratio_done) rf_ratio_done();
 }
 
 /* --- The setting, in Whetstone's START menu entry (menu.c), when the disc has it. --- */

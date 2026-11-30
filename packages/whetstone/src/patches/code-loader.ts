@@ -53,6 +53,8 @@ import {
   writeMenuCalls,
   writeHookCalls,
   writePickHook,
+  writeEntryHook,
+  type EntryHook,
   writeQuestLoadCalls,
   type HitSite,
   type HookCall,
@@ -431,6 +433,8 @@ export interface CodeLoaderOptions {
     menus?: readonly MenuSites[];
     /** Other calls through hook 8's stub, as its sites from 8 on (`CALL_SITE`). */
     calls?: readonly HookCall[];
+    /** Hooks on code that isn't a call, through the gate (`ratio.ts`). */
+    entryHooks?: readonly EntryHook[];
   };
   /** The blob's externs that are found per disc. */
   externs?: Readonly<Record<string, number>>;
@@ -527,11 +531,12 @@ export function addCodeLoader(
   const questLoader = hooks?.questLoad?.sites.loader;
   const hit = hooks?.hit?.target;
   const hookArgs = [calls, questLoader, hit, hooks?.menus, hooks?.calls, hooks?.pick] as const;
+  const entryHooks = hooks?.entryHooks ?? [];
   // The hook code goes in the blob, its entries by site after it; the cave
   // keeps only the gate to it.
   let hookTable = 0;
   const hookCodeTable = (at: number) => {
-    const { code, sites } = assembleHooks(at, blobAddress, ...hookArgs);
+    const { code, sites } = assembleHooks(at, blobAddress, ...hookArgs, entryHooks);
     hookTable = at + code.length * 4;
     const words = [...code, ...sites];
     const out = Buffer.alloc(words.length * 4);
@@ -565,7 +570,7 @@ export function addCodeLoader(
   // reboot clears, not at the blob's address, which it doesn't.
   const gateMagic = (status: number) => (memory ? status + MEMORY_STATUS.loaded : undefined);
   const hookWords = hooks
-    ? assembleHookGate(0, blobAddress, 0, ...hookArgs, gateMagic(0)).code.length
+    ? assembleHookGate(0, blobAddress, 0, ...hookArgs, entryHooks, gateMagic(0)).code.length
     : 0;
   const caveWords = words + hookWords;
   const caveFree = space.freeCaveWords;
@@ -593,9 +598,13 @@ export function addCodeLoader(
       blobAddress,
       hookTable,
       ...hookArgs,
+      entryHooks,
       gateMagic(loader.status),
     );
     space.writeCave(hookAt, hookStubs.code);
+    for (const [k, entry] of entryHooks.entries()) {
+      writeEntryHook(out, segment, entry, hookStubs.entryHooks[k]!);
+    }
     const gameTask = hooks.gameTask ? edits.overlay(hooks.gameTask) : null;
     writeHookCalls(out, gameTask, hooks.sites, hookStubs.stubs);
     if (hooks.questCard) {

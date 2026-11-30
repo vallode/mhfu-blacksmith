@@ -37,8 +37,9 @@ import ModelPopover, { ModelButton } from "@/components/ModelPopover";
 import { useWeaponModel } from "@/lib/models";
 import { usePreferences } from "@/context/PreferencesContext";
 import { useGameText, useLocale, useT } from "@/context/LanguageContext";
-import { weaponEffectiveRaw } from "@/lib/damage-buffs";
+import { topSharpness, weaponEffectiveElement, weaponEffectiveRaw } from "@/lib/damage-buffs";
 import Loading from "@/components/Loading";
+import { sharpnessHits } from "@/lib/sharpness-hits";
 import WishlistButton from "@/components/WishlistButton";
 import DamageButton from "@/components/DamageButton";
 
@@ -92,7 +93,7 @@ export default function WeaponDetailClient({ type, slug }: Props) {
   const { item: weapon, loading } = useWeapon(type, slug);
   const melodies = useMelodies(weapon?.notes);
   const modelUrl = useWeaponModel(type, weapon?.name);
-  const { showRawValues, showEffectiveRaw } = usePreferences().prefs;
+  const { showRawValues } = usePreferences().prefs;
   const { formatNumber } = useLocale();
   // Open state is tied to the model, so navigating to another weapon closes it.
   const [openModel, setOpenModel] = useState<string | null>(null);
@@ -120,6 +121,13 @@ export default function WeaponDetailClient({ type, slug }: Props) {
 
   const name = game.name("weapon", weapon.name);
   const effective = weaponEffectiveRaw(weapon);
+  const effectiveElements = weaponEffectiveElement(weapon);
+  const sharpnessColors = t.motionValues.sharpnessColors;
+  const hits = sharpnessHits(weapon.sharpness);
+  const hitsPlus = sharpnessHits(weapon.sharpness_plus);
+  const hitColors = sharpnessColors
+    .map((_, i) => i)
+    .filter((i) => (hits[i] ?? 0) > 0 || (hitsPlus[i] ?? 0) > 0);
 
   return (
     <>
@@ -202,17 +210,6 @@ export default function WeaponDetailClient({ type, slug }: Props) {
               </Stat>
             )}
 
-            {showEffectiveRaw && effective && (
-              <Stat label={tw.effectiveRaw}>
-                <StatValue>{formatNumber(effective.normal)}</StatValue>
-                {effective.plus !== null && (
-                  <StatValue className="ml-(--cell)">
-                    / <span title={td.sharpnessPlus}>{formatNumber(effective.plus)}</span>
-                  </StatValue>
-                )}
-              </Stat>
-            )}
-
             <Stat label={td.slots}>
               <Slots count={weapon.slots} />
             </Stat>
@@ -289,6 +286,92 @@ export default function WeaponDetailClient({ type, slug }: Props) {
                           materials={weapon.create_mats}
                         />
                       )}
+                    </RequirementsPage>
+                  ),
+                },
+                effective && {
+                  id: "damage",
+                  label: tw.tabs.damage,
+                  content: (
+                    <RequirementsPage>
+                      <table className={statTable}>
+                        <thead>
+                          <tr>
+                            <th>{tw.damage.effective}</th>
+                            <th></th>
+                            <th>{sharpnessColors[topSharpness(weapon.sharpness)]}</th>
+                            {effective.plus !== null && (
+                              <th title={td.sharpnessPlus}>
+                                {tw.damage.plus(
+                                  sharpnessColors[topSharpness(weapon.sharpness_plus)] ?? "",
+                                )}
+                              </th>
+                            )}
+                            <th></th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <tr>
+                            <td className="text-stat">{tw.damage.raw}</td>
+                            <td>:</td>
+                            <td>{formatNumber(effective.normal)}</td>
+                            {effective.plus !== null && <td>{formatNumber(effective.plus)}</td>}
+                          </tr>
+                          {effectiveElements.map((e) => (
+                            <tr key={e.name}>
+                              <td className="text-element">
+                                {t.common.elements[e.name] ?? e.name}
+                              </td>
+                              <td>:</td>
+                              <td>{formatNumber(e.normal)}</td>
+                              {e.plus !== null && <td>{formatNumber(e.plus)}</td>}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </RequirementsPage>
+                  ),
+                },
+                weapon.sharpness && {
+                  id: "sharpness",
+                  label: tw.tabs.sharpness,
+                  content: (
+                    <RequirementsPage>
+                      <table className={statTable}>
+                        <caption className="caption-bottom pt-[0.6rem] text-left text-fine text-muted">
+                          {tw.sharpness.bounceNote}
+                        </caption>
+                        <thead>
+                          <tr>
+                            <th title={tw.sharpness.hitsTitle}>{tw.sharpness.hits}</th>
+                            <th></th>
+                            <th title={td.sharpness}>{tw.sharpness.base}</th>
+                            {weapon.sharpness_plus && (
+                              <th title={td.sharpnessPlus}>{tw.sharpness.plus}</th>
+                            )}
+                            <th></th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {hitColors.map((i) => (
+                            <tr key={i}>
+                              <td>
+                                <span
+                                  aria-hidden
+                                  className="mr-(--cell) inline-block size-[0.8em] align-[-0.05em]"
+                                  style={{ backgroundColor: `var(--color-sharpness-${i + 1})` }}
+                                />
+                                {sharpnessColors[i]}
+                              </td>
+                              <td>:</td>
+                              <SharpnessHitsCell hits={hits[i] ?? 0} format={formatNumber} />
+                              {weapon.sharpness_plus && (
+                                <SharpnessHitsCell hits={hitsPlus[i] ?? 0} format={formatNumber} />
+                              )}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
                     </RequirementsPage>
                   ),
                 },
@@ -563,4 +646,9 @@ export default function WeaponDetailClient({ type, slug }: Props) {
       )}
     </>
   );
+}
+
+/** A colour's hits in the Sharpness tab: greyed out where the bar doesn't reach it. */
+function SharpnessHitsCell({ hits, format }: { hits: number; format: (n: number) => string }) {
+  return <td className={hits === 0 ? "text-unavailable" : undefined}>{format(hits)}</td>;
 }

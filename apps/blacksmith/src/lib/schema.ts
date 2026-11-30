@@ -25,6 +25,7 @@ import type {
 } from "./types";
 import type { Crowns } from "./crowns";
 import { splitDropQuantity } from "./monster-drops";
+import { decodeEffects, type CompactEffects } from "./monster-effects";
 import { decodeTolerances, type CompactTolerances } from "./monster-status";
 
 // ---------------------------------------------------------------------------
@@ -158,8 +159,12 @@ export interface CompactMonster {
   bk?: MonsterBreak[];
   /** hitzone_flinch: a flinch stringIdx (or null) per `hz` row, in its order */
   hf?: (number | null)[];
+  /** 1 when `hf` is one counter for the whole body (`flinch_shared`) */
+  hs?: 1;
   /** tolerances (lib/monster-status `CompactTolerances`) */
   tl?: CompactTolerances;
+  /** roar, wind and tremor (lib/monster-effects `CompactEffects`) */
+  ef?: CompactEffects;
   /** 1 when the monster can be captured (lib/monster-drops' canCapture), for the list's filter */
   ca?: 1;
 }
@@ -467,7 +472,9 @@ export function decodeMonster(d: Dictionaries, m: CompactMonster, category: stri
     size_range: m.sz ? { min: m.sz[0], max: m.sz[1] } : undefined,
     breaks: m.bk,
     hitzone_flinch: hitzoneFlinch,
+    flinch_shared: hitzoneFlinch && m.hs === 1 ? true : undefined,
     tolerances: m.tl ? decodeTolerances(m.tl) : undefined,
+    ...(m.ef ? decodeEffects(m.ef) : {}),
   };
 }
 

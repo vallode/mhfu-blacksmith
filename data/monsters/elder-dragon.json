@@ -289,7 +289,9 @@
         "mini": 91,
         "silver": 110,
         "gold": 120
-      }
+      },
+      "roar": "small",
+      "wind": "dragon"
     },
     {
       "id": 60,
@@ -425,7 +427,9 @@
         "mini": 91,
         "silver": 110,
         "gold": 120
-      }
+      },
+      "roar": "small",
+      "wind": "dragon"
     },
     {
       "id": 59,
@@ -801,7 +805,8 @@
         "mini": 96,
         "silver": 120,
         "gold": 141
-      }
+      },
+      "wind": "dragon"
     },
     {
       "id": 64,
@@ -1136,7 +1141,9 @@
         "mini": 91,
         "silver": 115,
         "gold": 121
-      }
+      },
+      "roar": "small",
+      "wind": "dragon"
     },
     {
       "id": 65,
@@ -1593,7 +1600,9 @@
         "mini": 88,
         "silver": 110,
         "gold": 125
-      }
+      },
+      "roar": "small",
+      "wind": "dragon"
     },
     {
       "id": 7,
@@ -1873,7 +1882,9 @@
         "sleep": null,
         "ko": null,
         "poison": null
-      }
+      },
+      "roar": "large",
+      "wind": "strong"
     },
     {
       "id": 50,
@@ -1987,7 +1998,9 @@
         "sleep": null,
         "ko": null,
         "poison": null
-      }
+      },
+      "roar": "large",
+      "wind": "strong"
     },
     {
       "id": 58,
@@ -2187,7 +2200,8 @@
         "sleep": null,
         "ko": null,
         "poison": null
-      }
+      },
+      "wind": "strong"
     },
     {
       "id": 2,
@@ -2467,7 +2481,8 @@
           "damage_interval": 150,
           "total_time": 900
         }
-      }
+      },
+      "roar": "large"
     },
     {
       "id": 36,
@@ -2768,7 +2783,8 @@
           "damage_interval": 150,
           "total_time": 900
         }
-      }
+      },
+      "roar": "large"
     },
     {
       "id": 71,
@@ -3069,7 +3085,8 @@
           "damage_interval": 150,
           "total_time": 900
         }
-      }
+      },
+      "roar": "large"
     }
   ]
 }

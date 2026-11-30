@@ -755,7 +755,9 @@
         "mini": 93,
         "silver": 118,
         "gold": 129
-      }
+      },
+      "roar": "small",
+      "wind": "strong"
     },
     {
       "id": 37,
@@ -1293,7 +1295,9 @@
         "mini": 93,
         "silver": 118,
         "gold": 129
-      }
+      },
+      "roar": "small",
+      "wind": "strong"
     },
     {
       "id": 42,
@@ -1708,7 +1712,9 @@
         "mini": 93,
         "silver": 118,
         "gold": 129
-      }
+      },
+      "roar": "large",
+      "wind": "strong"
     },
     {
       "id": 11,
@@ -2332,7 +2338,9 @@
         "mini": 90,
         "silver": 114,
         "gold": 127
-      }
+      },
+      "roar": "small",
+      "wind": "strong"
     },
     {
       "id": 49,
@@ -2868,7 +2876,9 @@
         "mini": 90,
         "silver": 114,
         "gold": 127
-      }
+      },
+      "roar": "small",
+      "wind": "strong"
     },
     {
       "id": 41,
@@ -3280,7 +3290,9 @@
         "mini": 90,
         "silver": 114,
         "gold": 127
-      }
+      },
+      "roar": "large",
+      "wind": "strong"
     },
     {
       "id": 15,
@@ -3727,7 +3739,9 @@
         "mini": 93,
         "silver": 118,
         "gold": 135
-      }
+      },
+      "roar": "large",
+      "wind": "strong"
     },
     {
       "id": 45,
@@ -4116,7 +4130,9 @@
         "mini": 93,
         "silver": 118,
         "gold": 135
-      }
+      },
+      "roar": "large",
+      "wind": "strong"
     },
     {
       "id": 22,
@@ -4553,7 +4569,9 @@
         "mini": 93,
         "silver": 118,
         "gold": 129
-      }
+      },
+      "roar": "large",
+      "wind": "strong"
     },
     {
       "id": 17,
@@ -4995,7 +5013,10 @@
         "mini": 97,
         "silver": 123,
         "gold": 135
-      }
+      },
+      "roar": "large",
+      "wind": "strong",
+      "tremor": true
     },
     {
       "id": 47,
@@ -5438,7 +5459,10 @@
         "mini": 97,
         "silver": 123,
         "gold": 135
-      }
+      },
+      "roar": "large",
+      "wind": "strong",
+      "tremor": true
     },
     {
       "id": 26,
@@ -5727,7 +5751,10 @@
         "mini": 94,
         "silver": 116,
         "gold": 127
-      }
+      },
+      "roar": "large",
+      "wind": "strong",
+      "tremor": true
     },
     {
       "id": 44,
@@ -6017,7 +6044,10 @@
         "mini": 94,
         "silver": 116,
         "gold": 127
-      }
+      },
+      "roar": "large",
+      "wind": "strong",
+      "tremor": true
     },
     {
       "id": 14,
@@ -6414,7 +6444,10 @@
         "mini": 97,
         "silver": 123,
         "gold": 139
-      }
+      },
+      "roar": "large",
+      "wind": "strong",
+      "tremor": true
     },
     {
       "id": 43,
@@ -6831,7 +6864,10 @@
         "mini": 97,
         "silver": 123,
         "gold": 139
-      }
+      },
+      "roar": "large",
+      "wind": "strong",
+      "tremor": true
     },
     {
       "id": 75,
@@ -7388,7 +7424,9 @@
         "mini": 90,
         "silver": 119,
         "gold": 123
-      }
+      },
+      "roar": "large",
+      "wind": "strong"
     },
     {
       "id": 81,
@@ -7850,7 +7888,9 @@
         "mini": 90,
         "silver": 119,
         "gold": 123
-      }
+      },
+      "roar": "large",
+      "wind": "strong"
     },
     {
       "id": 76,
@@ -8117,7 +8157,9 @@
           "total_time": 1800
         }
       },
-      "base_size": 3049.97
+      "base_size": 3049.97,
+      "roar": "large",
+      "tremor": true
     },
     {
       "id": 88,
@@ -8382,7 +8424,9 @@
           "total_time": 1800
         }
       },
-      "base_size": 3049.97
+      "base_size": 3049.97,
+      "roar": "large",
+      "tremor": true
     }
   ]
 }

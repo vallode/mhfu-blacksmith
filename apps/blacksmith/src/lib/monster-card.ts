@@ -1,6 +1,6 @@
 /**
  * The image in a monster page's link embed: its portrait on the scroll with
- * its HP, gold and mini crown sizes and breakable parts under it, and beside them its name,
+ * its HP, gold and mini crown sizes, roar, wind and tremor, and breakable parts under it, and beside them its name,
  * its type with the buildup each status first takes (or "Immune"), and its hitzone table,
  * given most of the room, the best part in each column in green as on the page, and under
  * the table the star levels it's hunted at on the Village board and each Guild rank.
@@ -15,12 +15,13 @@
 import { CARD, cardShell, COLOR, h, text, type CardNode } from "./card-tree";
 import { crownCutoff, type Crown } from "./crowns";
 import { titleCase } from "./embed-format";
+import { monsterEffects, type EffectLine } from "./monster-effects";
 import { STATUS_ORDER, type MonsterStatus } from "./monster-status";
 import { questStarLevel, type HuntStars } from "./quests";
 import type { Monster } from "./types";
 
 /** Bump when the card's look changes, so link previews pick up the new image. */
-export const MONSTER_CARD_VERSION = 4;
+export const MONSTER_CARD_VERSION = 5;
 
 /** Where the build writes a monster's card, under public/. */
 export const monsterCardPath = (slug: string) => `/embed/cards/monsters/${slug}.png`;
@@ -33,6 +34,7 @@ export const monsterCardPath = (slug: string) => `/embed/cards/monsters/${slug}.
 export function monsterCardUrl(monster: Monster, hunts: HuntStars): string {
   const { name, type, hitzones, base_hp, base_size, crowns, breaks } = monster;
   const status = statusThresholds(monster);
+  const effects = monsterEffects(monster);
   const shown = JSON.stringify({
     name,
     type,
@@ -43,6 +45,7 @@ export function monsterCardUrl(monster: Monster, hunts: HuntStars): string {
     breaks,
     hunts,
     status,
+    effects,
   });
   // FNV-1a, 32-bit.
   let hash = 0x811c9dc5;
@@ -122,6 +125,14 @@ const breakLabel = (name: string) => partLabel(name.split(" - ")[0]);
 const breakLabels = (monster: Monster) => [
   ...new Set((monster.breaks ?? []).map((b) => breakLabel(b.name))),
 ];
+
+const EFFECT_NAMES: Record<EffectLine["effect"], string> = {
+  roar: "Roar",
+  wind: "Wind",
+  tremor: "Tremor",
+};
+/** The level as the card shows it: "Large", "Dragon"; a tremor's "Yes". */
+const effectLevel = (line: EffectLine) => titleCase(line.level);
 
 /** Each status's first threshold, null where the monster is immune; absent without tolerances. */
 function statusThresholds(monster: Monster): [MonsterStatus, number | null][] | undefined {
@@ -474,6 +485,7 @@ export function monsterCardTree(
   sprites: MonsterCardSprites,
 ): CardNode {
   const breaks = breakLabels(monster);
+  const effects = monsterEffects(monster);
   const { crowns, base_size } = monster;
   // The crown cutoffs, laid out like the monster page's (CrownCutoffs).
   const crownLine = (crown: CardCrown) =>
@@ -524,6 +536,13 @@ export function monsterCardTree(
             "div",
             { style: { display: "flex", flexDirection: "column", gap: 4 } },
             ...CARD_CROWNS.map(crownLine),
+          )
+        : null,
+      effects.length > 0
+        ? h(
+            "div",
+            { style: { display: "flex", flexDirection: "column", gap: 4 } },
+            ...effects.map((e) => statLine(EFFECT_NAMES[e.effect], effectLevel(e))),
           )
         : null,
       breaks.length > 0 &&
@@ -580,12 +599,22 @@ export function monsterCardAlt(monster: Monster, hunts: HuntStars): string {
     .filter(Boolean);
   const boards = huntBoards(hunts);
   const status = statusThresholds(monster);
+  const effects = monsterEffects(monster);
   return [
     `${monster.name}, ${titleCase(monster.type)}.`,
     boards.length
       ? `Hunted in ${boards.map((b) => `${b.name} ${b.stars.join(", ")}★`).join("; ")}.`
       : "",
     monster.base_hp ? `Base HP ${monster.base_hp}.` : "",
+    effects.length
+      ? `${effects
+          .map((e) =>
+            e.effect === "tremor"
+              ? `Tremors (stopped by ${e.skill})`
+              : `${EFFECT_NAMES[e.effect]} ${e.level} (stopped by ${e.skill})`,
+          )
+          .join(", ")}.`
+      : "",
     status
       ? `Status buildup: ${status
           .map(([s, n]) => `${STATUS_NAMES[s]} ${n === null ? "immune" : n}`)
@@ -641,6 +670,7 @@ export function monsterCardOverflow(monster: Monster, hunts: HuntStars): string[
     monster.crowns && monster.base_size
       ? CARD_CROWNS.length * line(22) + (CARD_CROWNS.length - 1) * 4
       : 0,
+    monsterEffects(monster).length * (line(22) + 4) - 4,
     breaks.length ? line(22) + breaks.length * (line(BREAK_TEXT) + 4) : 0,
   ].filter((g) => g > 0);
   const left = SCROLL.height + 14 + groups.reduce((a, b) => a + b, 0) + 10 * (groups.length - 1);

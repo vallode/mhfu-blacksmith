@@ -118,9 +118,6 @@ export function tradeMapsLabel(
   return [...new Set(maps.map(ground))].join(" / ");
 }
 
-/** One row of an Elder's list in the bundle: [row, give, common, rare]. */
-export type TradeRow = VeggieTradesBundle["elders"][number]["rows"][number];
-
 /** Identical trades on several hunting grounds, as one. */
 export interface TradeGroup {
   /** Item ID on the other side */

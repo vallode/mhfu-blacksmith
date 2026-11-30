@@ -61,6 +61,10 @@
      where every pixel of width counts. */
   --spacing-gutter: 1.4rem;
 
+  /* The Guild Card's big crown sprite is 22px tall (CrownIcon): h-crown, and
+     min-h-crown for rows a crown sits in, so rows with and without one match. */
+  --spacing-crown: 22px;
+
   /* UI palette */
   --color-accent: #037703;
   --color-hr: #6e905f;
@@ -140,8 +144,15 @@
   --color-hitbox-6: #7d86ff;
   --color-hitbox-7: #d36cff;
   --color-hitbox-8: #ff7ac8;
-  /* A monster's attack hitboxes, while they can hit. */
+  /* A monster's attack hitboxes, while they can hit: a physical hit, each
+     element (by the resistance that cuts it), then no damage (roars, wind). */
   --color-attack: #ff2f2f;
+  --color-attack-fire: #ff8c1a;
+  --color-attack-water: #2f7dff;
+  --color-attack-thunder: #ffe83d;
+  --color-attack-dragon: #b04cff;
+  --color-attack-ice: #9ef3ff;
+  --color-attack-harmless: #d8d8d8;
 
   /* Pulsing green highlight behind hovered rows, cards and search results.
      The pulse animates only --glow-alpha (the strength of the background),
