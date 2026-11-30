@@ -44,6 +44,7 @@ import type { Report } from "../report.js";
 import type { HookCall, HookSites } from "./game-hooks.js";
 import { findTextExterns } from "./hud-text.js";
 import { findUnique, hiLo, jumpTarget, maskImmediates } from "./mips.js";
+import { BARE_ISLE_OFF, type BareIsle, prepareBareIsle } from "./perks-bare-isle.js";
 import { findSoundExterns } from "./send-all.js";
 
 /** The Guild Hall Felyne's talk ID (`blob/perks.c`'s `FELYNE`). */
@@ -189,6 +190,10 @@ export interface Perks {
    * draw's `has_map`, then the reaction handlers' `has_skill` calls.
    */
   calls: HookCall[];
+  /** The Bare Isle perks' calls and externs (none, and `rf_perks_bare_isle` 0, if not found). */
+  bareIsle: BareIsle;
+  /** Why the Bare Isle perks aren't in, when they aren't. */
+  bareIsleWhy?: string;
 }
 
 /** The perks' calls and externs, or why they can't be found. */
@@ -278,6 +283,7 @@ export function preparePerks(
   const [[hud, uses] = [0, 0]] = [...huds].sort((a, b) => b[1] - a[1]);
   if (uses < 2) return mismatch;
 
+  const bare = prepareBareIsle(vanillaEboot, gameTask, sites);
   return {
     externs: {
       ...text,
@@ -291,15 +297,20 @@ export function preparePerks(
       { call: segment.vaddr + (mapCalls[0]! - segment.offset), target: hasMap },
       ...nerveCalls,
     ],
+    bareIsle: typeof bare === "string" ? { calls: [], externs: { ...BARE_ISLE_OFF } } : bare,
+    ...(typeof bare === "string" && { bareIsleWhy: bare }),
   };
 }
 
 export const perksObjects = () => decodeObjects(PERKS_OBJECTS);
 
-export const perksReport = (): Report => ({
+export const perksReport = (bareIsleWhy?: string): Report => ({
   title: "Guild perks",
   notes: [
     "The Nerve perks are in: while owned, a monster's roars, wind pressure and tremors don't stop you, its subspecies and rare species too. The rest are a preview: the Guild Hall Felyne shows the tree of perks Guild Points will buy for good, in place of her chat, opened by hunting each monster, questing in each area and more.",
+    bareIsleWhy
+      ? `The Bare Isle perks aren't in: ${bareIsleWhy}.`
+      : "The Bare Isle perks are in: with no armor on, Light Feet and Nothing to Lose give Runner and Adrenaline +1, Bare Instinct gives Evade +2 and Skin and Bone a true Evade +3, two frames more than Evade +2.",
   ],
   lines: [],
   summary: "Guild perks: the tree of perks Guild Points will buy",

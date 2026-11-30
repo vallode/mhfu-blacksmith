@@ -203,7 +203,8 @@ static int nerve(u32 p) {
   return p != ROOT && g->kind == G_MILESTONE && g->what >= CT_HUNT_BULLDROME &&
          g->what <= CT_HUNT_UKANLOS && ends_with(perks[p].name, " Nerve");
 }
-static int built(u32 p) { return nerve(p); }
+static int bare_isle_built(u32 p);
+static int built(u32 p) { return nerve(p) || bare_isle_built(p); }
 /* Whether an owned Nerve perk covers `species`. */
 static int nerve_covers(u32 species) {
   for (u32 p = 1; p < PERKS; p++) {
@@ -215,6 +216,7 @@ static int nerve_covers(u32 species) {
   }
   return 0;
 }
+#include "perks-bare-isle.c"
 /* The design board's disc (a test build: src/patches/perks.ts): 2, else 1. */
 static int board_disc(void) { return (u32)rf_perks_board == 2; }
 static int for_sale(u32 p) { return built(p) || board_disc(); }
@@ -1179,6 +1181,7 @@ static s32 step(void) {
 static void call(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
   if (m->handled || !save) return;
+  if (bare_isle_call(m)) return;
   const u32 site = (u32)rf_perks_site;
   if (m->site == site + 1) {
     return; /* the area Charts will answer here, once the quest's map is known: the game's check */

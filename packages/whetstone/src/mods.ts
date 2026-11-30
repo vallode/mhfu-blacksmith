@@ -663,6 +663,9 @@ export function applyMods(
       if (perks) {
         externs.rf_perks_site = FIRST_CALL_SITE + calls.length;
         calls.push(...perks.calls);
+        externs.rf_perks_bare_isle_site = FIRST_CALL_SITE + calls.length;
+        Object.assign(externs, perks.bareIsle.externs);
+        calls.push(...perks.bareIsle.calls);
       }
       const install = (lean: boolean) => {
         const all = lean ? objects : [...objects, ...optional];
@@ -694,6 +697,7 @@ export function applyMods(
             // The HUD's calls take their sites in a lean loader: none for harvest.c's.
             ...(lean && harvest && { rf_harvest_site: NO_SITE }),
             ...(lean && perks && { rf_perks_site: NO_SITE }),
+            ...(lean && perks && { rf_perks_bare_isle_site: NO_SITE }),
           },
           data,
         });
@@ -782,7 +786,7 @@ export function applyMods(
       if (perks) {
         reports.push(
           loader.applied && !wentLean
-            ? perksReport()
+            ? perksReport(perks.bareIsleWhy)
             : notApplied(
                 "Guild perks",
                 loader.applied
