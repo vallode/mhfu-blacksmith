@@ -20,12 +20,12 @@ describe("attackRows", () => {
     const rows = attackRows([
       hit(7, 10),
       hit(3, 20, { stun: 5, guard: 30 }),
-      hit(3, 40, { guard: 30, elements: ["fire"] }),
+      hit(3, 40, { guard: 30, element: "fire" }),
       hit(3, 20, { stun: 5, guard: 30, from: 40, to: 50 }),
       hit(3, 20, { guard: 30, statuses: ["poison"], statusValue: 25 }),
     ]);
     assert.deepEqual(rows, [
-      { slot: 3, hits: 1, damage: 40, stun: 0, guard: 30, elements: ["fire"] },
+      { slot: 3, hits: 1, damage: 40, stun: 0, guard: 30, element: "fire" },
       { slot: 3, hits: 2, damage: 20, stun: 5, guard: 30 },
       { slot: 3, hits: 1, damage: 20, stun: 0, guard: 30, statuses: ["poison"], statusValue: 25 },
       { slot: 7, hits: 1, damage: 10, stun: 0 },

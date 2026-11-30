@@ -36,8 +36,6 @@ export const KITCHEN_TEXT_FILES = {
 } as const;
 export type KitchenLanguage = keyof typeof KITCHEN_TEXT_FILES;
 
-export const KITCHEN_SKILL_FILE = KITCHEN_TEXT_FILES.en.skills;
-export const KITCHEN_TEXT_FILE = KITCHEN_TEXT_FILES.en.text;
 /** Entry of "No Kitchen Skills": skill 0. */
 export const KITCHEN_SKILL_ENTRY = 1124;
 /** Skills 1-49. */

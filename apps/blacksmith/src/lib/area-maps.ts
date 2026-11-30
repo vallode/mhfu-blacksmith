@@ -4,7 +4,7 @@
  * so scripts/generate-data.ts writes it into public/data/area-maps.json and
  * the tests build it from data/.
  */
-import { areaNumber } from "./area-numbers";
+import { areaNumber, SECRET_AREA } from "./area-numbers";
 import type { GatherKind, GatheringFile } from "./item-places";
 
 /** The textures' width and height, in the pixels `x` and `y` count. */
@@ -45,10 +45,15 @@ export interface AreaMapPoint {
   items: { item: string; chance: number }[];
 }
 
+/** A point in a secret area the map art doesn't draw, so it has no place on the map. */
+export type SecretPoint = Omit<AreaMapPoint, "area" | "x" | "y">;
+
 export interface AreaMap {
   /** `/images/area-maps/<texture>.png` */
   texture: string;
   points: AreaMapPoint[];
+  /** The secret area's points when the art leaves it out (the Snowy Mountains'), else none. */
+  secret: SecretPoint[];
 }
 
 type EncodedItems = [name: number, chance: number][];
@@ -61,12 +66,18 @@ type EncodedPoint = [
   mostGathers: number | null,
   items: number,
 ];
+type EncodedSecretPoint = [
+  kind: number,
+  gathers: number | null,
+  mostGathers: number | null,
+  items: number,
+];
 
 /** Points as tuples, sharing item names and lists, as most repeat across quests. */
 export interface AreaMapsBundle {
   names: string[];
   lists: EncodedItems[];
-  maps: [texture: string, points: EncodedPoint[]][];
+  maps: [texture: string, points: EncodedPoint[], secret?: EncodedSecretPoint[]][];
   /** Quest ID -> index in `maps`. */
   quests: Record<string, number>;
 }
@@ -100,7 +111,22 @@ export function buildAreaMaps(
     const texture = layout.texture;
     if (!texture) continue;
     const points: EncodedPoint[] = [];
+    const secret: EncodedSecretPoint[] = [];
     for (const { area, nodes } of layout.areas) {
+      // A secret area off the art: its points, fishing too, go under the map instead.
+      if (
+        areaNumber(texture, area) === SECRET_AREA &&
+        nodes.every((node) => !node.positions?.length)
+      ) {
+        for (const node of nodes)
+          secret.push([
+            KINDS.indexOf(node.kind),
+            node.gathers ?? null,
+            node.most_gathers ?? null,
+            list(node.items),
+          ]);
+        continue;
+      }
       const areaPoints = nodes.flatMap((node) =>
         (node.positions ?? []).map(([x, y]): EncodedPoint => [
           areaNumber(texture, area),
@@ -128,8 +154,9 @@ export function buildAreaMaps(
         list(fish.items),
       ]);
     }
-    if (points.length === 0) continue;
-    const index = bundle.maps.push([texture, points]) - 1;
+    if (points.length === 0 && secret.length === 0) continue;
+    const index =
+      bundle.maps.push(secret.length > 0 ? [texture, points, secret] : [texture, points]) - 1;
     for (const quest of layout.quests) bundle.quests[quest] = index;
   }
 
@@ -154,20 +181,25 @@ export function buildAreaMaps(
 export function decodeAreaMap(bundle: AreaMapsBundle, questId: number): AreaMap | null {
   const index = bundle.quests[questId];
   if (index === undefined) return null;
-  const [texture, points] = bundle.maps[index]!;
+  const [texture, points, secret = []] = bundle.maps[index]!;
+  const items = (list: number) =>
+    bundle.lists[list]!.map(([item, chance]) => ({ item: bundle.names[item]!, chance }));
   return {
     texture,
-    points: points.map(([area, kind, x, y, gathers, mostGathers, items]) => ({
+    secret: secret.map(([kind, gathers, mostGathers, list]) => ({
+      kind: KINDS[kind]!,
+      gathers,
+      mostGathers,
+      items: items(list),
+    })),
+    points: points.map(([area, kind, x, y, gathers, mostGathers, list]) => ({
       area,
       kind: KINDS[kind]!,
       x,
       y,
       gathers,
       mostGathers,
-      items: bundle.lists[items]!.map(([item, chance]) => ({
-        item: bundle.names[item]!,
-        chance,
-      })),
+      items: items(list),
     })),
   };
 }
@@ -195,4 +227,5 @@ export function nextSelection(
 
 export const areaMapSrc = (texture: string) => `/images/area-maps/${texture}.png`;
 
-export const areaLabel = (area: number) => (area === 0 ? "Base Camp" : `Area ${area}`);
+export const areaLabel = (area: number) =>
+  area === 0 ? "Base Camp" : area < 0 ? "Secret Area" : `Area ${area}`;

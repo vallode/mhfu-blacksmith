@@ -153,8 +153,8 @@ export const quests = {
     },
     /** Monster spawns on the map, aggregated by area. */
     monsters: "Monsters",
-    /** 0 is the Base Camp, then the map's numbered areas. */
-    area: (area: number) => (area === 0 ? "Base Camp" : `Area ${area}`),
+    /** 0 is the Base Camp, then the map's numbered areas; below 0, its secret area (lib/area-numbers SECRET_AREA). */
+    area: (area: number) => (area === 0 ? "Base Camp" : area < 0 ? "Secret Area" : `Area ${area}`),
     /** A point's marker, read out: "Area 3, Mining". */
     pointLabel: (area: string, kind: string) => `${area}, ${kind}`,
     /** A monster area's marker, read out: "Area 3, 2 species". */
@@ -173,6 +173,8 @@ export const quests = {
     hint: "Select a point or an area's monsters to see its details.",
     /** A map with no gathering points and no monster spawns. */
     empty: "This map has no gathering points or monsters.",
+    /** Above the secret area's points, from the button under a map that leaves it out. */
+    secretOffMap: "The game's map doesn't show the secret area.",
   },
   rewards: {
     /** Reward table headings, by kind (lib/quests REWARD_KINDS). */

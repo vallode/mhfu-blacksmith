@@ -5,7 +5,7 @@
  * scripts/generate-data.ts writes it into public/data/item-places.json and
  * the tests build it from data/.
  */
-import { areaNumber } from "./area-numbers";
+import { areaNumber, SECRET_AREA } from "./area-numbers";
 import { formatRank } from "./monster-drops";
 import { DOWNLOADED_QUEST_HUBS, isHiddenQuest, questHubLabel, questHubSlug } from "./quests";
 
@@ -153,7 +153,8 @@ function pointsIn(layout: Layout, itemId: (name: string) => number | undefined) 
         const areas = e.kinds.get(node.kind) ?? new Set<number>();
         e.kinds.set(node.kind, areas.add(area));
         e.chance = Math.max(e.chance, chance);
-        e.drawn ||= !!layout.texture && (node.positions?.length ?? 0) > 0;
+        // A secret area off the art is listed under the map, so it counts too.
+        e.drawn ||= !!layout.texture && ((node.positions?.length ?? 0) > 0 || area === SECRET_AREA);
       }
     }
   }
@@ -318,6 +319,7 @@ export function gatherPointsLabel(points: GatherPlace["points"]): string {
         ...(numbered.length > 0
           ? [`area${numbered.length > 1 ? "s" : ""} ${numbered.join(", ")}`]
           : []),
+        ...(areas.some((a) => a < 0) ? ["Secret Area"] : []),
       ];
       return `${KIND_LABELS[kind]}: ${parts.join(", ")}`;
     })

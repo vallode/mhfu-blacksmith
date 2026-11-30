@@ -120,7 +120,6 @@ import type { LoadedOverlay } from "../game/load.js";
 import { QUEST_REWARD_SIGNATURE } from "./poogie-luck.js";
 import {
   ADDIU,
-  ANDI,
   Assembler,
   BEQ,
   BNE,
@@ -132,7 +131,6 @@ import {
   R,
   RA,
   S,
-  SB,
   SLL,
   SP,
   SW,
@@ -697,7 +695,7 @@ export function assembleHooks(
   entryHooks: readonly EntryHook[] = [],
 ): HookEntries & { code: number[]; sites: number[] } {
   const a = new Assembler();
-  const { zero, v0, a0, a1, a2, t0, t1, t2, t3, t4, t9 } = R;
+  const { zero, v0, a0, a1, a2, t0, t3, t4, t9 } = R;
   const nop = () => a.emit(0);
 
   for (const [k, { hook, target }] of originals.entries()) {

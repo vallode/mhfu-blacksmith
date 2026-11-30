@@ -120,7 +120,8 @@ export const quests: Messages["quests"] = {
       fish: "Pesca",
     },
     monsters: "Monstruos",
-    area: (area: number) => (area === 0 ? "Campamento base" : `Zona ${area}`),
+    area: (area: number) =>
+      area === 0 ? "Campamento base" : area < 0 ? "Zona secreta" : `Zona ${area}`,
     pointLabel: (area: string, kind: string) => `${area}, ${kind}`,
     monsterAreaLabel: (area: string, species: string) => `${area}, ${species}`,
     areaHeading: (area: string) => `${area}:`,
@@ -132,6 +133,7 @@ export const quests: Messages["quests"] = {
     chance: (percent: string) => `${percent}%`,
     hint: "Elige un punto o los monstruos de una zona para ver sus datos.",
     empty: "Este mapa no tiene puntos de recolección ni monstruos.",
+    secretOffMap: "El mapa del juego no muestra la zona secreta.",
   },
   rewards: {
     kinds: {

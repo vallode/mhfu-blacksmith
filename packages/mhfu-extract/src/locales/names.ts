@@ -19,7 +19,6 @@
  * tables/quest-maps.ts), so it is never produced.
  */
 import { readData } from "game-data";
-import path from "node:path";
 import { loadSiteIndex, type EquipmentSlot } from "../build/ids.js";
 import { MONSTER_OVERLAY } from "../overlay/monsters.js";
 import { canonicalSkillName, skillNameAliases } from "../overlay/skill-name-aliases.js";

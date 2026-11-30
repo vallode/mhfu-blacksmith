@@ -25,18 +25,18 @@ pnpm --filter mhfu-extract export-site --unpacked .cache/mhfu
 Each attack object copies a 24-byte row out of the species' attack table.
 It has the layout of the player's `PlayerMotVal`:
 
-| Offset         | `PlayerMotVal`    | Meaning                                                                                         |
-| -------------- | ----------------- | ----------------------------------------------------------------------------------------------- |
-| `0x00`, `0x01` |                   | delay, duration (60 fps on the disc, halved into 30 Hz ticks in the object)                     |
-| `0x02`         | MotionValue       | damage (power)                                                                                  |
-| `0x03`         | KnockbackStrength | the hunter's reaction (1 or 2 in most rows; values not mapped)                                  |
-| `0x07`         |                   | `0xE0` in nearly every row                                                                      |
-| `0x08`         |                   | guard knockback                                                                                 |
-| `0x09`         | DamageType        | element bits: `0x04` fire, `0x10` water, `0x20` dragon, `0x40` thunder, `0x80` ice              |
-| `0x0A`         |                   | shape list index                                                                                |
-| `0x0C`, `0x0D` | EffectonHit1, 2   | status bits: `0x0C` 1 sleep, 2 poison, 4 paralysis; `0x0D` 2 snowman, 4 soiled, 16 defense down |
-| `0x0E`         | StatusDuration    | the status's buildup (Rathian's Backflip: poison 25)                                            |
-| `0x14`         | KO                | stun: the hunter's dizzy buildup (`dizzy.md`)                                                   |
+| Offset         | `PlayerMotVal`    | Meaning                                                                                                                                                                        |
+| -------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `0x00`, `0x01` |                   | delay, duration (60 fps on the disc, halved into 30 Hz ticks in the object)                                                                                                    |
+| `0x02`         | MotionValue       | damage (power)                                                                                                                                                                 |
+| `0x03`         | KnockbackStrength | the hunter's reaction (1 or 2 in most rows; values not mapped)                                                                                                                 |
+| `0x07`         |                   | `0xE0` in nearly every row                                                                                                                                                     |
+| `0x08`         |                   | guard knockback                                                                                                                                                                |
+| `0x09`         | DamageType        | element bits: `0x04` fire, `0x10` water, `0x20` dragon, `0x40` thunder, `0x80` ice; the damage code takes the first set of fire, water, thunder, dragon, ice (`attackElement`) |
+| `0x0A`         |                   | shape list index                                                                                                                                                               |
+| `0x0C`, `0x0D` | EffectonHit1, 2   | status bits: `0x0C` 1 sleep, 2 poison, 4 paralysis; `0x0D` 2 snowman, 4 soiled, 16 defense down                                                                                |
+| `0x0E`         | StatusDuration    | the status's buildup (Rathian's Backflip: poison 25)                                                                                                                           |
+| `0x14`         | KO                | stun: the hunter's dizzy buildup (`dizzy.md`)                                                                                                                                  |
 
 The guard, element and status meanings were found by searching the EU disc
 for the Monster Hunter Wiki's MHFU numbers per attack (damage, stun, guard

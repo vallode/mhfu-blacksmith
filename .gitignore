@@ -55,3 +55,6 @@ apps/whetstone/dist/
 
 # Eval runs (apps/discord-bot/eval)
 .claude/hillclimb/
+
+# Dev server and tool logs
+*.log

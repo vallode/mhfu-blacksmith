@@ -8,6 +8,7 @@ import {
   NO_BUFFS,
   rolledAffinity,
   weaponAttributes,
+  weaponEffectiveElement,
   weaponEffectiveRaw,
   type Buffs,
 } from "../src/lib/damage-buffs";
@@ -247,4 +248,38 @@ test("weaponEffectiveRaw: the best sharpness, Sharpness +1's when it reaches fur
     Math.round(260 * 1.25 * 0.95),
   );
   assert.equal(weaponEffectiveRaw({ ...w, sharpness: undefined }), null);
+});
+
+test("weaponEffectiveElement: a tenth of each element × its sharpness multiplier", () => {
+  const w = { name: "x", slug: "x", type: "dual-blades", raw_attack: 260 };
+  // 355 → 35 per hit (truncated); white ×1.125, purple ×1.2.
+  assert.deepEqual(
+    weaponEffectiveElement({
+      ...w,
+      elements: [
+        { name: "Fire", attack: 355 },
+        { name: "Poison", attack: 200 },
+      ],
+      sharpness: [5, 5, 5, 5, 5, 5],
+      sharpness_plus: [5, 5, 5, 5, 5, 5, 5],
+    }),
+    [{ name: "Fire", normal: 39, plus: 42 }],
+  );
+  // Both of a dual-element weapon's, and no second value when +1 reaches no new colour.
+  assert.deepEqual(
+    weaponEffectiveElement({
+      ...w,
+      elements: [
+        { name: "Fire", attack: 200 },
+        { name: "Ice", attack: 100 },
+      ],
+      sharpness: [5, 5, 5, 5],
+      sharpness_plus: [5, 5, 5, 9],
+    }),
+    [
+      { name: "Fire", normal: 20, plus: null },
+      { name: "Ice", normal: 10, plus: null },
+    ],
+  );
+  assert.deepEqual(weaponEffectiveElement({ ...w, elements: [{ name: "Fire", attack: 300 }] }), []);
 });

@@ -15,7 +15,7 @@ export interface AttackRow {
   damage: number;
   stun: number;
   guard?: number;
-  elements?: string[];
+  element?: string;
   statuses?: string[];
   statusValue?: number;
 }
@@ -26,7 +26,7 @@ const key = (a: MonsterAttack) =>
     a.power,
     a.stun,
     a.guard ?? null,
-    a.elements ?? [],
+    a.element ?? null,
     a.statuses ?? [],
     a.statusValue ?? 0,
   ]);
@@ -43,7 +43,7 @@ export function attackRows(attacks: readonly MonsterAttack[]): AttackRow[] {
     }
     const next: AttackRow = { slot: a.slot, hits: 1, damage: a.power, stun: a.stun };
     if (a.guard !== undefined) next.guard = a.guard;
-    if (a.elements?.length) next.elements = a.elements;
+    if (a.element) next.element = a.element;
     if (a.statuses?.length) {
       next.statuses = a.statuses;
       next.statusValue = a.statusValue ?? 0;

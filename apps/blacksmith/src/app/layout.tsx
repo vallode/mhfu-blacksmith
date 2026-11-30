@@ -6,7 +6,6 @@ import { DEFAULT_IMAGE, SITE_DESCRIPTION, SITE_NAME, SITE_URL, THEME_COLOR } fro
 import AppShell from "@/components/AppShell";
 import GlobalSearch from "@/components/GlobalSearch";
 import PreloadIcons from "@/components/PreloadIcons";
-// import OfflineDownload from "@/components/OfflineDownload"; // banner hidden for now
 import OfflineNavGuard from "@/components/OfflineNavGuard";
 import SaveSyncReconnect from "@/components/SaveSyncReconnect";
 import { SaveProvider } from "@/context/SaveContext";
@@ -67,8 +66,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                           <OfflineNavGuard>{children}</OfflineNavGuard>
                         </AppShell>
                         <GlobalSearch />
-                        {/* Offline download banner hidden for now.
-                    <OfflineDownload /> */}
                         <SaveSyncReconnect />
                       </FileSyncProvider>
                     </PpssppLinkProvider>

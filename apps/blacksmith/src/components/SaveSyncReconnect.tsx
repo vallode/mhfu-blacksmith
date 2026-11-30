@@ -11,9 +11,8 @@ const TOAST_ID = "save-sync-reconnect";
  * Prompts (once per session) to re-grant read access to a previously
  * connected save file, via a toast rather than requiring a trip back to the
  * hunter page. One click satisfies the user-gesture requirement for
- * `requestPermission()` — no file picker, no re-uploading. Mirrors
- * OfflineDownload's toast pattern; the equivalent persistent control lives
- * on the options page (SaveSyncSettings).
+ * `requestPermission()` — no file picker, no re-uploading. The equivalent
+ * persistent control lives on the options page (SaveSyncSettings).
  */
 export default function SaveSyncReconnect() {
   const { toast, dismiss } = useToast();

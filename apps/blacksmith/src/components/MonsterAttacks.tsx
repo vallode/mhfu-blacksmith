@@ -36,7 +36,7 @@ export default function MonsterAttacks({ attacks }: { attacks: readonly MonsterA
   const a = t.monsters.attacks;
   const rows = attackRows(attacks);
   const hasGuard = rows.some((r) => r.guard !== undefined);
-  const hasEffects = rows.some((r) => r.elements || r.statuses);
+  const hasEffects = rows.some((r) => r.element || r.statuses);
   const effectLabel = (name: string) =>
     t.common.elements[name.charAt(0).toUpperCase() + name.slice(1)] ?? a.statuses[name] ?? name;
 
@@ -70,14 +70,13 @@ export default function MonsterAttacks({ attacks }: { attacks: readonly MonsterA
                 {hasEffects && (
                   <td>
                     <div className="flex flex-wrap gap-x-[1.2rem]">
-                      {r.elements?.map((el) => (
+                      {r.element && (
                         <Effect
-                          key={el}
-                          name={el}
-                          label={effectLabel(el)}
+                          name={r.element}
+                          label={effectLabel(r.element)}
                           className="text-element"
                         />
-                      ))}
+                      )}
                       {r.statuses?.map((s) => (
                         <Effect
                           key={s}
@@ -86,7 +85,7 @@ export default function MonsterAttacks({ attacks }: { attacks: readonly MonsterA
                           className="text-warm"
                         />
                       ))}
-                      {!r.elements && !r.statuses && <span className="text-unavailable">—</span>}
+                      {!r.element && !r.statuses && <span className="text-unavailable">—</span>}
                     </div>
                   </td>
                 )}

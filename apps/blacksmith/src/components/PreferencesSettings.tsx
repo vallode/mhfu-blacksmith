@@ -71,7 +71,6 @@ export default function PreferencesSettings() {
 
       <h3 className={ui.subheading}>{text.display}</h3>
       {toggle("showRawValues")}
-      {toggle("showEffectiveRaw")}
       {toggle("animateHighlights")}
 
       <hr className="my-[0.4rem] h-[3px]" />
