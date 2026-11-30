@@ -223,6 +223,11 @@ test("buildSiteAttacks places shapes and turns ticks into motion frames", () => 
   const row = new Uint8Array(0x18);
   row.set([3, 4, 25, 1]);
   row[0x14] = 6;
+  row[0x08] = 30;
+  // Only the always-set bit 0 of the element bits (a physical hit); poison 25.
+  row[0x09] = 0x01;
+  row[0x0c] = 0x02;
+  row[0x0e] = 25;
   const fiery = row.slice();
   fiery[9] = 0x25; // fire and dragon: fire is tried first
   const spawn = (shapes: AttackSpawn["shapes"], spawnRow = row): AttackSpawn => ({
@@ -259,6 +264,9 @@ test("buildSiteAttacks places shapes and turns ticks into motion frames", () => 
       power: 25,
       reaction: 1,
       stun: 6,
+      guard: 30,
+      statuses: ["poison"],
+      statusValue: 25,
       capsules: [
         { joint: 1, radius: 8, start: [10, 0, 0], end: [10, 10, 0] },
         { joint: 1, radius: 4, start: [11, 2, 1], end: [11, 2, 1] },
@@ -271,6 +279,9 @@ test("buildSiteAttacks places shapes and turns ticks into motion frames", () => 
       power: 25,
       reaction: 1,
       stun: 6,
+      guard: 30,
+      statuses: ["poison"],
+      statusValue: 25,
       capsules: [{ joint: 1, radius: 8, start: [10, 0, 0], end: [10, 10, 0] }],
     },
     {
@@ -280,7 +291,10 @@ test("buildSiteAttacks places shapes and turns ticks into motion frames", () => 
       power: 25,
       reaction: 1,
       stun: 6,
+      guard: 30,
       element: "fire",
+      statuses: ["poison"],
+      statusValue: 25,
       capsules: [{ joint: 1, radius: 8, start: [10, 0, 0], end: [10, 10, 0] }],
     },
   ]);

@@ -253,11 +253,16 @@ export interface MonsterAttack {
   reaction: number;
   /** The hunter's dizzy (faint) build-up; the gauge dizzies at 50. */
   stun: number;
+  /** Guard knockback (absent in files exported before it was added). */
+  guard?: number;
   /**
    * The resistance that cuts its damage, from the game's damage code; absent
    * for a physical hit. Dragon is also on many hits that look physical.
    */
   element?: AttackElement;
+  /** Statuses it inflicts ("poison", …), with their buildup. */
+  statuses?: string[];
+  statusValue?: number;
   /** Its shapes, each on a joint (the model's `bone_<joint>`), placed in the bind pose. */
   capsules: {
     joint: number;
