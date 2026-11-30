@@ -16,6 +16,7 @@
  *   - combinations.json          (the Combination List, see src/lib/combinations.ts)
  *   - veggie-trades.json         (the Veggie Elder's trades, see src/lib/veggie-trades.ts)
  *   - kitchen.json               (the Felyne Kitchen's meals and skill odds, see src/lib/kitchen.ts)
+ *   - comrades.json              (the Felyne Comrades' skills, levels and training, see src/lib/comrades.ts)
  *   - item-uses.json             (the gear whose recipes take each item, see src/lib/item-uses.ts)
  *   - awards.json                (the Guild Card awards' names and descriptions, by index)
  *   - motion-values.json         (each weapon type's moves and motion values, see src/lib/motion-values.ts)
@@ -91,6 +92,7 @@ import { encodeEffects } from "../src/lib/monster-effects";
 import { encodeTolerances } from "../src/lib/monster-status";
 import { itemUsesFromData } from "./lib/item-uses-data";
 import { encodeVeggieTrades, type VeggieTradesFile } from "../src/lib/veggie-trades";
+import { encodeComrades, type ComradesFile } from "../src/lib/comrades";
 import { encodeKitchen, type KitchenFile } from "../src/lib/kitchen";
 import {
   buildItemPlaces,
@@ -107,7 +109,7 @@ import { packHitzoneMonster, partHitzones, type HitzoneMonster } from "../src/li
 import { flinchThreshold } from "../src/lib/monster-breaks";
 import { canCapture } from "../src/lib/monster-drops";
 import type { HitboxCapsule } from "../src/lib/models";
-import { readData } from "game-data";
+import { readData, readRawData } from "game-data";
 
 const root = process.cwd();
 const dataDir = DATA_DIR;
@@ -579,12 +581,23 @@ push("hitzones.json", hitzoneMonsters.map(packHitzoneMonster));
 {
   const monsterPages = new Map<string, { category: string; slug: string }>();
   const baseHp = new Map<string, number>();
+  const monsterById = new Map<number, { name: string; href: string }>();
   for (const category of MONSTER_CATEGORIES) {
     const p = path.join(dataDir, "monsters", `${category}.json`);
     if (!fs.existsSync(p)) continue;
-    for (const m of readData<{ monsters: Monster[] }>(dataDir, "monsters", `${category}.json`)
-      .monsters) {
+    // The raw file has each record's ID, in the same order.
+    const ids = readRawData<{ monsters: { id: number }[] }>(
+      dataDir,
+      "monsters",
+      `${category}.json`,
+    ).monsters.map((m) => m.id);
+    for (const [i, m] of readData<{ monsters: Monster[] }>(
+      dataDir,
+      "monsters",
+      `${category}.json`,
+    ).monsters.entries()) {
       monsterPages.set(m.name, { category, slug: slugify(m.name) });
+      monsterById.set(ids[i]!, { name: m.name, href: `/monsters/${category}/${slugify(m.name)}/` });
       if (typeof m.base_hp === "number") baseHp.set(m.name, m.base_hp);
     }
   }
@@ -631,6 +644,17 @@ push("hitzones.json", hitzoneMonsters.map(packHitzoneMonster));
 
   // The Felyne Kitchen: its menus, meals and skill odds.
   push("kitchen.json", encodeKitchen(readData<KitchenFile>(dataDir, "kitchen.json")));
+
+  // The Felyne Comrades: their skills, levels, training and temperaments.
+  const comrades = encodeComrades(readData<ComradesFile>(dataDir, "comrades.json"), (id) =>
+    monsterById.get(id),
+  );
+  if (comrades.unresolved.length > 0) {
+    console.warn(
+      `generate-data: Comrade monsters not in data/monsters: ${comrades.unresolved.join(", ")}`,
+    );
+  }
+  push("comrades.json", comrades.bundle);
 
   // The Guild Card awards' text, by index (src/lib/awards.ts has their rules).
   const awards = readData<{ awards: ({ id: number } & AwardText)[] }>(dataDir, "awards.json");

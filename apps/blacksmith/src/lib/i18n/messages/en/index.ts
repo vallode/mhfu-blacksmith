@@ -12,6 +12,7 @@ import { setBuilder } from "./set-builder";
 import { items } from "./items";
 import { motionValues } from "./motion-values";
 import { kitchen } from "./kitchen";
+import { comrades } from "./comrades";
 
 export const en = {
   common,
@@ -23,6 +24,7 @@ export const en = {
   items,
   motionValues,
   kitchen,
+  comrades,
 };
 
 export type Messages = typeof en;

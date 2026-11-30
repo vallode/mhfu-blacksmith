@@ -35,6 +35,7 @@ per-language string tables.
 | Pokke Farm points             | the point's index in the game's farm table         | `farm.json`, in that order |
 | Guild Card awards             | the award's index (its bit in the save's flags)    | `awards.json`              |
 | Felyne Kitchen                | skill number, ingredient/category/taste/name index | `kitchen.json`             |
+| Felyne Comrades               | skill bit, regimen, temperament, attack preference | `comrades.json`            |
 
 The weapon and armor IDs are the ones a save's equipment box and the set
 builder's share codes use. They used to be listed in
@@ -74,6 +75,12 @@ References:
   (with `kitchen_skill_description`, the Felyne article book's paragraph,
   where there is one) and `kitchen_chef_name`. A meal refers to its
   categories and taste line by ID; a chef's save record, to its name by ID.
+- **Felyne Comrades:** skills, training regimens, temperaments and attack
+  preferences are records of an `id` (and numbers); their text is under
+  `comrade_skill` and `comrade_skill_description` (the Comrade Board's
+  line), `comrade_training` and `comrade_training_description`,
+  `comrade_temperament` and `comrade_attack_pref`. A skill unlocked by
+  hunting lists the monsters by `emID`.
 
 **Names are in `data/strings/<lang>.json`**, by kind and ID:
 

@@ -9,6 +9,9 @@
  * - The Felyne Kitchen's text from the same files (strings/kitchen.ts):
  *   skills, their article-book descriptions, ingredients, categories, taste
  *   lines and chef names, where they differ from English.
+ * - The Felyne Comrades' text from the same files (strings/comrades.ts):
+ *   skills, their lines, training regimens, temperaments and attack
+ *   preferences, where they differ from English.
  * - Names from the name table search (strings/name-search.ts), only for
  *   tables and languages that pass its confidence checks; `find-names`
  *   shows the rest.
@@ -25,6 +28,7 @@ import {
   sourceLabel,
   validateLocale,
   type LocaleCode,
+  type ComradeLocale,
   type KitchenLocale,
   type LocaleFile,
   type ProducedLocale,
@@ -40,7 +44,13 @@ import {
 import { LANGUAGE_NAMES } from "../strings/language.js";
 import { translatedNames, type NameTableResult } from "../strings/name-search.js";
 import type { NameTable } from "../strings/names.js";
-import { loadAwardText, loadKitchenText, readQuestsFromUnpackedDir } from "./extract.js";
+import {
+  loadAwardText,
+  loadComradeText,
+  loadKitchenText,
+  readQuestsFromUnpackedDir,
+} from "./extract.js";
+import type { ComradeText } from "../strings/comrades.js";
 import { KITCHEN_TEXT_FILES, type KitchenLanguage, type KitchenText } from "../strings/kitchen.js";
 import { AWARD_TEXT_FILES, type AwardLanguage } from "../strings/awards.js";
 import {
@@ -105,6 +115,25 @@ function printSlots(slots: QuestSlotReport[]): void {
       );
     }
   }
+}
+
+/** A language's Comrade text, where it differs from English, keyed as `data/comrades.json`'s ids. */
+function comradeSection(english: ComradeText, text: ComradeText): ComradeLocale {
+  const differing = (en: string[], other: string[]) => {
+    const out: Record<string, string> = {};
+    other.forEach((t, i) => {
+      if (t && t !== en[i]) out[String(i)] = t;
+    });
+    return out;
+  };
+  return {
+    skill: differing(english.skills, text.skills),
+    skill_description: differing(english.skillDescriptions, text.skillDescriptions),
+    training: differing(english.trainings, text.trainings),
+    training_description: differing(english.trainingDescriptions, text.trainingDescriptions),
+    temperament: differing(english.temperaments, text.temperaments),
+    attack_pref: differing(english.attackPrefs, text.attackPrefs),
+  };
 }
 
 /** A language's kitchen text, where it differs from English, keyed as `data/kitchen.json`'s ids. */
@@ -182,6 +211,13 @@ export async function runLocales(options: LocalesOptions): Promise<LocalesResult
       );
       if (text) (produced[language] ??= { names: {} }).kitchen = kitchenSection(kitchen, text);
     }
+
+    const comrades = await loadComradeText(options.unpacked, manifest.region, "en");
+    for (const language of Object.keys(KITCHEN_TEXT_FILES) as KitchenLanguage[]) {
+      if (language === "en" || !comrades) continue;
+      const text = await loadComradeText(options.unpacked, manifest.region, language, comrades);
+      if (text) (produced[language] ??= { names: {} }).comrade = comradeSection(comrades, text);
+    }
   }
 
   let nameResults: NameTableResult[] = [];
@@ -213,7 +249,11 @@ export async function runLocales(options: LocalesOptions): Promise<LocalesResult
   console.log("");
   for (const code of LOCALE_CODES) {
     const p = produced[code];
-    if (!p || (!p.quest && !p.award && !p.kitchen && Object.keys(p.names).length === 0)) continue;
+    if (
+      !p ||
+      (!p.quest && !p.award && !p.kitchen && !p.comrade && Object.keys(p.names).length === 0)
+    )
+      continue;
     const file = path.join(outDir, `${code}.json`);
     let existing: LocaleFile | null = null;
     try {
@@ -238,6 +278,9 @@ export async function runLocales(options: LocalesOptions): Promise<LocalesResult
       p.quest ? `${Object.keys(p.quest).length} quests` : null,
       p.award ? `${awards} awards` : null,
       p.kitchen ? `${kitchen} kitchen texts` : null,
+      p.comrade
+        ? `${Object.values(p.comrade).reduce((n, s) => n + Object.keys(s).length, 0)} Comrade texts`
+        : null,
       ...Object.entries(names).map(([k, n]) => `${n} ${k} names`),
     ]
       .filter(Boolean)

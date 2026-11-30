@@ -41,6 +41,7 @@ import { decodeItemPlaces, type ItemPlaces, type ItemPlacesBundle } from "./item
 import { buildItemSources, type ItemSources } from "./item-sources";
 import { decodeCombinations, type CombinationIndex, type CombinationsBundle } from "./combinations";
 import { indexVeggieTrades, type ItemTrades, type VeggieTradesBundle } from "./veggie-trades";
+import type { ComradesBundle } from "./comrades";
 import type { KitchenBundle } from "./kitchen";
 import { normalizeItemName } from "./items";
 import { slugify } from "./slug";
@@ -791,6 +792,42 @@ export function useKitchen(): { kitchen: KitchenBundle | null; error: boolean } 
     };
   }, []);
   return { kitchen, error };
+}
+
+// ---------------------------------------------------------------------------
+// The Felyne Comrades
+// ---------------------------------------------------------------------------
+let comradesPromise: Promise<ComradesBundle> | null = null;
+let comradesCache: ComradesBundle | null = null;
+
+/** The Felyne Comrades' skills, levels, training and temperaments, from comrades.json. */
+export function getComrades(): Promise<ComradesBundle> {
+  if (comradesCache) return Promise.resolve(comradesCache);
+  comradesPromise ??= fetchJson<ComradesBundle>("/data/comrades.json")
+    .then((bundle) => (comradesCache = bundle))
+    .catch((e) => {
+      comradesPromise = null; // allow a retry on the next call
+      throw e;
+    });
+  return comradesPromise;
+}
+
+/** `getComrades` as a hook: null while loading or on error (`error` set). */
+export function useComrades(): { comrades: ComradesBundle | null; error: boolean } {
+  const [comrades, setComrades] = useState(comradesCache);
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    if (comradesCache) return;
+    let cancelled = false;
+    getComrades().then(
+      (c) => !cancelled && setComrades(c),
+      () => !cancelled && setError(true),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  return { comrades, error };
 }
 
 // ---------------------------------------------------------------------------

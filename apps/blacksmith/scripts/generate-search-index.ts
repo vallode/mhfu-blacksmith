@@ -280,6 +280,17 @@ entries.push({
   skills: "felyne kitchen chef chefs meal meals food ingredients kitchen skills cat",
 });
 entries.push({
+  name: "Felyne Comrades",
+  slug: "comrades",
+  url: "/kitchen/comrades/",
+  category: "page",
+  type: "claw",
+  rank: null,
+  rarity: 0,
+  elements: "",
+  skills: "felyne comrade comrades palico palicos otomo cat partner skills training temperament",
+});
+entries.push({
   name: "Damage Calculator",
   slug: "damage",
   url: "/damage/",
