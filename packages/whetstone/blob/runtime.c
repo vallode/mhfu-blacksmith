@@ -54,6 +54,7 @@ __attribute__((weak)) void rf_target_camera_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_improve_pips_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_harvest_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_combine_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_item_sets_init(u32 reason, u8 *save);
 
 static struct rf_save_data *save_data;
 
@@ -90,4 +91,5 @@ void rf_init(u32 reason, u8 *save, u8 *blob) {
   if (rf_harvest_init) rf_harvest_init(reason, save);
   /* After send-all and the menu, which make the menus' draw call first. */
   if (rf_combine_init) rf_combine_init(reason, save);
+  if (rf_item_sets_init) rf_item_sets_init(reason, save);
 }

@@ -99,6 +99,7 @@ Guild Cards at 3 (see "Code loader"); the table says which.
 | `smithy.improvePips`        | on       | A pip on each weapon the smithy's Improve can improve now (caps Guild Cards)                                                     |
 | `farm.harvestAll`           | on       | △ at the farm's Item Box sends everything the farm holds to the Item Box (caps Guild Cards)                                      |
 | `pouch.bulkCombine`         | on       | The pouch's Combine asks how many at "Combine?" and makes them all at once (caps Guild Cards)                                    |
+| `pouch.itemSets`            | on       | An Item Sets row in the Item Box's menu: 16 pouch loadouts to register and load in one press (caps Guild Cards)                  |
 | `monsterList.slainCaptured` | off      | The Monster List's card shows slain and captured counts, from the save, in place of one hunted count                             |
 | `boot.skip`                 | `normal` | A faster start: `title` (no notice, logos or intro movie) or `village` (straight into the last hunter)                           |
 
@@ -1141,6 +1142,71 @@ The blob takes the menus' run and draw calls while Combine runs, and the
 combine call: that makes the game's call the count's times and answers with
 the last result and the amounts summed. Not yet seen in game; the finder
 matches the EU and FUC discs.
+
+## Item sets
+
+`pouch.itemSets`: the Item Box's menu (the house's and the farm's) gets an
+Item Sets row after Sell Item. It opens a list of 16 sets, 8 a page (left
+and right turn the page), with the highlighted set's items beside it. Each
+set is a snapshot of the item pouch: every slot's item and amount, in
+order, so the item bar's order comes back too, and its items show with
+the game's own icons, as the pouch shows them. The confirm button loads
+the set: what the pouch holds that the set doesn't (and anything over the
+set's amount) goes to the Item Box, then each slot takes its item out of
+the box, up to the set's amount and the item's stack limit. A set the
+pouch and the box together can't fill is red in the list, and so is each
+amount they lack (worked out as a load would fill the slots, when the row
+opens and after each change); after a load, the help says how many were
+short; what the box has no room for stays in the pouch, and the set's item
+for that slot stays in the box. △ registers the pouch as the set and □
+deletes it, each asking first when it would replace or lose a set; × on an
+empty set asks to register it. SELECT names the set with the game's own
+keyboard, the one the town names things with: up to 12 characters, shown
+in the list and over the set's items (an empty name goes back to "Set 1"
+and so on, and deleting a set clears its name). The help shows the
+disc's own confirm and back buttons. The menu's list moves up a row's
+height (16 px) so its seventh row stays clear of the control help under
+it. The sets are in Whetstone's save data, so
+they're saved with the game. It's blob code (`blob/item-sets.c`) on the
+START menu's hook, so it goes in with the START menu entry and caps Guild
+Cards.
+
+What it found (`lobby_task.ovl`, EU, US and JP (FUC), the same code at
+other addresses; `src/patches/item-sets.ts` has the details):
+
+- The menu's update moves its row with `nav(hud, &row, buttons, 6)` and
+  runs the open row from a jump table of six (Put In, Take Out, Combine,
+  Change Equipment, Arrange, Sell); its draw has a table of six too. A
+  row's run returning the exit bit (0x2000 on EU, 0x4000 on JP, its back
+  button) goes back to the list.
+- The list is `box()` from a template of 6 rows whose names are lobby
+  message IDs (box()'s names 1, through a text getter call in the EBOOT);
+  the house's and the farm's lists each have room for two more IDs.
+- The box is at the save's `+0x3428` (1000 slots of item and amount) and
+  the pouch at `+0x43C8`: Put In and Take Out write both slots themselves.
+  After the pouch changes, Put In refreshes the item bar.
+- Item names are the game's text group 1 by item ID, and the stack limit
+  is byte 3 of the item's 24-byte row in the item table. Bytes 5 and 6 are
+  its icon's shape and colour. The EBOOT's
+  `icon(hud, item, x, y, w, h, 0)` (EU 0x0882E0D0) greys an item that can't be used with a check that
+  calls quest code, so in town it jumps into the middle of `lobby_task`
+  and crashes; the blob draws the icon from its parts as the town's own
+  code does: the shape's 16×16 sprite, the colour from the palette and
+  the sprite draw, on the town HUD.
+- The town edits names (EU 0x09A89218) with an EBOOT function that opens
+  the system keyboard on a game object, `keyboard(object, kind, title,
+text, out, out_chars, lines)` with UCS-2 text (kind 2: Latin letters).
+  The game's frame updates and shuts the keyboard down; the object's busy
+  byte (`+0x74`) stays set until then, and the keyboard's result (2 when
+  the text changed) is in its SceUtilityOskData, which the object's
+  SceUtilityOskParams point to.
+
+In `lobby_task`, the template's rows and `nav`'s become 7, its top goes
+from 24 to 8, each list's seventh ID is Sell's, and both tables'
+out-of-range branches go to Sell's case. Hook 8 takes Sell's run and draw calls (the blob runs the sets when
+row 7 is open and calls Sell's otherwise) and box()'s message lookup (the
+new row's name). Without the blob the row is a second Sell Item. The finder
+matches the EU, US and FUC discs.
 
 ## Paint
 

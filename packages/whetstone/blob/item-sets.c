@@ -1,0 +1,749 @@
+/*
+ * Item sets: the Item Box's menu gets an "Item Sets" row, after Sell Item,
+ * with 16 sets of the item pouch, kept in Whetstone's save data. Each set is
+ * a snapshot of the pouch: every slot's item and amount, in order. In the
+ * list, the confirm button loads the highlighted set: everything in the
+ * pouch the set doesn't have goes to the Item Box, and the set's items come
+ * out of the box into their slots. △ registers the pouch as the set, □
+ * deletes it (each asks first when it would lose a set) and SELECT names it
+ * with the game's keyboard, the one it names things with in town. A set the
+ * pouch and the box together can't fill is red in the list, and so are the
+ * amounts it can't fill. See
+ * src/patches/item-sets.ts, which finds the game's addresses below on each
+ * disc and adds the row to the menu.
+ *
+ * Hooks: three calls of the menu hook. The list window's label call (box()
+ * with message IDs, rf_item_sets_label_site) gives the new row its name.
+ * The menu's update and draw take a row past Sell Item to Sell's case, whose
+ * calls (rf_item_sets_run_site and rf_item_sets_draw_site) run and draw the
+ * sets while the row is open, and go on to Sell's otherwise.
+ */
+#include "rf.h"
+
+/* Found per disc (src/patches/item-sets.ts). */
+extern const u8 rf_item_sets_label_site[];
+extern const u8 rf_item_sets_run_site[];
+extern const u8 rf_item_sets_draw_site[];
+extern const u8 rf_item_sets_names[];      /* the house box's list of row IDs */
+extern const u8 rf_item_sets_farm_names[]; /* the farm box's */
+extern const u8 rf_box_confirm[];          /* the menu's confirm and back buttons */
+extern const u8 rf_box_back[];
+extern const u8 rf_box_exit[];       /* what a row's run returns to go back to the list */
+extern u8 *const rf_town_hud[];      /* the HUD object the box draws with */
+extern const u8 rf_item_name[];      /* name(save, item): its name, in the game's text */
+extern const u8 rf_item_limits[];    /* item 0's stack limit, then every ITEM_ROW bytes */
+/*
+ * An item's icon, as the game's icon(hud, item, x, y, w, h, 0) draws it
+ * but without its check of whether the item can be used, which reads quest
+ * code (it jumps into the town's code at the same address): its sprite
+ * (sprite(hud, shape, small)), the item's colour from the palette (R, G, B
+ * and 1 a colour) and sprite_draw(hud, x, y, w, h, r, g, b, [sp] sprite).
+ */
+extern const u8 rf_item_sprite[];
+extern const u8 rf_item_colours[];
+extern const u8 rf_sprite_draw[];
+extern const u8 rf_item_bar_hunter[]; /* hunter(object, index) */
+extern u8 *const rf_item_bar_object[];
+extern const u8 rf_item_bar[]; /* bar(hunter): the item bar, after the pouch changed */
+extern const u8 rf_add_to_box[]; /* add_to_box(save, item, amount, slot): what doesn't fit */
+extern const u8 rf_can_store[];  /* can_store(object, item): 0 for an item the box can't take */
+extern u8 *const rf_can_store_object[];
+extern const u8 rf_sound[]; /* sound(object, 0, id, 0, 0, 0, 0, 0, [sp] 0) */
+extern u8 *const rf_sound_object[];
+extern const u8 rf_window[]; /* window(hud, rect, text, alpha) */
+extern const u8 rf_box[];    /* box(hud, list, title, cursor, alpha, names) */
+extern u8 *const rf_printer[];
+extern const u8 rf_print[]; /* print(printer, x, y, format, ...) */
+/* keyboard(object, kind, title, text, out, out_chars, lines): the game's keyboard */
+extern const u8 rf_keyboard[];
+extern u8 *const rf_keyboard_object[];
+extern const u8 rf_keyboard_busy[]; /* the object's byte, 1 while the keyboard is up */
+
+/* The Item Box menu's object: its cursor, state (1 a row open) and the row's step. */
+#define CURSOR 0x36
+#define STATE 0x38
+#define STEP 0x39 /* 0 when the row opens: the game clears it */
+#define ROW 6     /* the new row's: after Sell Item */
+/* The HUD's help bar under the box (bit 2), which the game shows for an open row. */
+#define HELP 0x5e8
+#define HELP_BAR 4
+
+/* The save: the Item Box (1000 slots) and the pouch, each slot a u16 item and s16 amount. */
+#define BOX 0x3428
+#define BOX_SLOTS 1000
+#define POUCH 0x43c8
+#define SAVE_HUNTER 0x28 /* u8: the hunter's index, for the item bar */
+#define ITEM_ROW 24
+/* From the stack limit in an item's row: its icon's shape and colour. */
+#define ITEM_SHAPE 2
+#define ITEM_COLOUR 3
+#define NO_ICON 0xff
+#define BOX_STACK 99
+
+#define BUTTON_SELECT 0x0001
+#define BUTTON_TRIANGLE 0x1000
+#define BUTTON_SQUARE 0x8000
+
+/* The keyboard: Latin letters (the kind the town's names use), one line. */
+#define KEYBOARD_LATIN 2
+#define KEYBOARD_PARAMS_DATA 0x34 /* SceUtilityOskParams: its SceUtilityOskData */
+#define KEYBOARD_DATA_RESULT 0x2c /* SceUtilityOskData: 2 when the text changed */
+#define KEYBOARD_CHANGED 2
+#define NAME_CHARS 12
+
+/* The game's sounds, as the Item Box's: a cursor move, a choice, back, refused, items moved. */
+#define SOUND_MOVE 9
+#define SOUND_CHOOSE 0x13
+#define SOUND_BACK 0x14
+#define SOUND_REFUSED 0x15
+#define SOUND_MOVED 0x88
+
+#define SETS RF_ITEM_SETS
+#define SLOTS RF_POUCH_SLOTS
+#define PAGE 8
+
+typedef struct {
+  u16 item;
+  s16 amount;
+} slot_t;
+
+enum { LIST, ASK_REGISTER, ASK_DELETE, NAMING };
+
+static u8 *save;
+static u32 view;
+static u32 cursor; /* the set, 0 to 15 */
+static u32 shown;  /* the set `short_by` is about, + 1 */
+static u8 short_by[SLOTS]; /* after a load: the slots it filled short */
+/* What the pouch and the box can't fill: each set's slots, and whether a set has any. */
+static u8 lacking[SETS][SLOTS];
+static u8 lacks[SETS];
+static u32 stale; /* the box, the pouch or a set changed since `lacking` */
+static const char *message;
+static char message_line[64];
+static u16 keyboard_title[24]; /* UCS-2, as the keyboard reads and writes */
+static u16 keyboard_text[NAME_CHARS + 1];
+static u16 keyboard_out[NAME_CHARS + 1];
+
+static slot_t *box_slots(void) { return (slot_t *)(save + BOX); }
+static slot_t *pouch(void) { return (slot_t *)(save + POUCH); }
+static u16 *set_items(u32 set) { return rf_save_data()->item_set_items[set]; }
+static u8 *set_amounts(u32 set) { return rf_save_data()->item_set_amounts[set]; }
+static char *set_name(u32 set) { return rf_save_data()->item_set_names[set]; }
+
+static void sound(u32 id) {
+  rf_call9(rf_sound, (u32)*rf_sound_object, 0, id, 0, 0, 0, 0, 0, 0);
+}
+
+static u32 limit(u32 item) { return rf_item_limits[item * ITEM_ROW]; }
+
+static u32 count(u32 set) {
+  u32 n = 0;
+  for (u32 k = 0; k < SLOTS; k++) n += set_items(set)[k] && set_amounts(set)[k];
+  return n;
+}
+
+static char *number(char *p, u32 n) {
+  char digits[10];
+  u32 k = 0;
+  do digits[k++] = '0' + n % 10;
+  while (n /= 10);
+  while (k) *p++ = digits[--k];
+  return p;
+}
+
+static char *copy(char *p, const char *s) {
+  while (*s) *p++ = *s++;
+  return p;
+}
+
+/* A set's name: its own, or "Set 3". */
+static char *name_of(char *p, u32 set) {
+  if (set_name(set)[0]) return copy(p, set_name(set));
+  return number(copy(p, "Set "), set + 1);
+}
+
+/* The set's name, then `text` on the next line, into the message line. */
+static void say(u32 set, const char *text) {
+  char *p = name_of(message_line, set);
+  *p++ = '\n';
+  *copy(p, text) = 0;
+  message = message_line;
+}
+
+/* Takes up to `amount` of `item` out of the box; how many it took. */
+static u32 take(u32 item, u32 amount) {
+  slot_t *b = box_slots();
+  u32 took = 0;
+  for (u32 k = 0; k < BOX_SLOTS && took < amount; k++) {
+    if (b[k].item != item || b[k].amount <= 0) continue;
+    u32 n = (u32)b[k].amount;
+    if (n > amount - took) n = amount - took;
+    took += n;
+    b[k].amount -= (s16)n;
+    if (!b[k].amount) b[k].item = 0;
+  }
+  return took;
+}
+
+static u32 can_store(u32 item) {
+  return ((u32(*)(u8 *, u32))rf_can_store)(*rf_can_store_object, item);
+}
+
+/* Sends `amount` of a pouch slot's item to the box; what didn't fit (or can't go in) stays. */
+static void put(slot_t *p, u32 amount) {
+  if (!can_store(p->item)) return;
+  const u32 over =
+      ((u32(*)(u8 *, u32, u32, u32))rf_add_to_box)(save, p->item, amount, 0xffff) & 0xffff;
+  p->amount -= (s16)(amount - over);
+  if (p->amount <= 0) p->item = 0, p->amount = 0;
+}
+
+static void item_bar(void) {
+  if (!*rf_item_bar_object) return;
+  const u32 hunter =
+      ((u32(*)(u8 *, u32))rf_item_bar_hunter)(*rf_item_bar_object, save[SAVE_HUNTER]);
+  if (hunter) ((void (*)(u32))rf_item_bar)(hunter);
+}
+
+/*
+ * The set into the pouch: first what the set doesn't want goes to the box
+ * (a slot keeps the set's item, up to its amount), then each slot takes the
+ * rest of its item out of the box. What the box has no room for stays in
+ * the pouch, and its slot can't take the set's item.
+ */
+static void load(u32 set) {
+  slot_t *p = pouch();
+  const u16 *items = set_items(set);
+  const u8 *amounts = set_amounts(set);
+  u32 kept = 0, missing = 0;
+  for (u32 k = 0; k < SLOTS; k++) {
+    if (!p[k].item || p[k].amount <= 0) {
+      p[k].item = 0, p[k].amount = 0;
+      continue;
+    }
+    const u32 keep = p[k].item == items[k] ? amounts[k] : 0;
+    if ((u32)p[k].amount > keep) put(&p[k], (u32)p[k].amount - keep);
+    if (p[k].item && p[k].item != items[k]) kept++;
+  }
+  for (u32 k = 0; k < SLOTS; k++) {
+    short_by[k] = 0;
+    const u32 item = items[k];
+    if (!item || !amounts[k]) continue;
+    u32 want = amounts[k];
+    if (want > limit(item)) want = limit(item);
+    if (p[k].item && p[k].item != item) {
+      short_by[k] = 1;
+      missing++;
+      continue;
+    }
+    /* The item stuck elsewhere in the pouch (the box couldn't take it): it stays there. */
+    u32 elsewhere = 0;
+    for (u32 j = 0; j < SLOTS; j++) elsewhere |= j != k && p[j].item == item && items[j] != item;
+    const u32 have = p[k].item == item ? (u32)p[k].amount : 0;
+    const u32 got = have < want && !elsewhere ? take(item, want - have) : 0;
+    if (have + got) p[k].item = (u16)item, p[k].amount = (s16)(have + got);
+    if (have + got < want) {
+      short_by[k] = 1;
+      missing++;
+    }
+  }
+  item_bar();
+  shown = set + 1;
+  stale = 1;
+  if (kept) {
+    say(set, "Some items stay.");
+  } else if (missing) {
+    char line[24];
+    *copy(number(copy(line, "Loaded, "), missing), " short.") = 0;
+    say(set, line);
+  } else {
+    say(set, "Loaded.");
+  }
+  sound(SOUND_MOVED);
+}
+
+static void save_pouch(u32 set) {
+  const slot_t *p = pouch();
+  for (u32 k = 0; k < SLOTS; k++) {
+    const int has = p[k].item && p[k].amount > 0;
+    set_items(set)[k] = has ? p[k].item : 0;
+    set_amounts(set)[k] = has ? (u8)(p[k].amount > 0xff ? 0xff : p[k].amount) : 0;
+  }
+  shown = 0;
+  stale = 1;
+  say(set, "Registered.");
+  sound(SOUND_MOVED);
+}
+
+static void delete_set(u32 set) {
+  for (u32 k = 0; k < SLOTS; k++) set_items(set)[k] = 0, set_amounts(set)[k] = 0;
+  shown = 0;
+  stale = 1;
+  say(set, "Deleted.");
+  set_name(set)[0] = 0;
+  sound(SOUND_MOVED);
+}
+
+static int pouch_empty(void) {
+  const slot_t *p = pouch();
+  for (u32 k = 0; k < SLOTS; k++) {
+    if (p[k].item && p[k].amount > 0) return 0;
+  }
+  return 1;
+}
+
+/* UTF-8 into UCS-2, up to `chars` characters, then 0. */
+static void to_ucs2(u16 *out, const char *s, u32 chars) {
+  u32 n = 0;
+  while (*s && n < chars) {
+    const u8 c = (u8)*s++;
+    u32 u = c;
+    if (c >= 0xe0 && s[0] && s[1]) u = (c & 0xf) << 12 | (s[0] & 0x3f) << 6 | (s[1] & 0x3f), s += 2;
+    else if (c >= 0xc0 && s[0]) u = (c & 0x1f) << 6 | (s[0] & 0x3f), s += 1;
+    out[n++] = (u16)u;
+  }
+  out[n] = 0;
+}
+
+/* The keyboard's text as the set's name: UTF-8, without spaces at either end. */
+static void take_name(u32 set, const u16 *text) {
+  u32 first = 0, end = 0;
+  while (first < NAME_CHARS && text[first] == ' ') first++;
+  for (u32 k = first; k < NAME_CHARS && text[k]; k++) {
+    if (text[k] != ' ') end = k + 1;
+  }
+  char *p = set_name(set), *const last = p + RF_ITEM_SET_NAME - 1;
+  for (u32 k = first; k < end; k++) {
+    const u32 u = text[k];
+    const u32 bytes = u < 0x80 ? 1 : u < 0x800 ? 2 : 3;
+    if (u < 0x20 || p + bytes > last) break;
+    if (bytes == 1) *p++ = (char)u;
+    else if (bytes == 2) *p++ = (char)(0xc0 | u >> 6), *p++ = (char)(0x80 | (u & 0x3f));
+    else
+      *p++ = (char)(0xe0 | u >> 12), *p++ = (char)(0x80 | (u >> 6 & 0x3f)),
+      *p++ = (char)(0x80 | (u & 0x3f));
+  }
+  *p = 0;
+}
+
+/* Opens the keyboard on the set's name; 0 if the game's keyboard is busy or missing. */
+static int start_naming(u32 set) {
+  u8 *keyboard = *rf_keyboard_object;
+  if (!keyboard || keyboard[(u32)rf_keyboard_busy]) return 0;
+  char heading[32];
+  *name_of(copy(heading, set_name(set)[0] ? "Rename " : "Name "), set) = 0;
+  to_ucs2(keyboard_title, heading, sizeof keyboard_title / 2 - 1);
+  to_ucs2(keyboard_text, set_name(set), NAME_CHARS);
+  for (u32 k = 0; k <= NAME_CHARS; k++) keyboard_out[k] = 0;
+  rf_call8(rf_keyboard, (u32)keyboard, KEYBOARD_LATIN, (u32)keyboard_title, (u32)keyboard_text,
+           (u32)keyboard_out, NAME_CHARS + 1, 1, 0);
+  return 1;
+}
+
+/* While the keyboard is up: when it's done, the name it gave, if it changed. */
+static void naming(void) {
+  u8 *keyboard = *rf_keyboard_object;
+  if (keyboard && keyboard[(u32)rf_keyboard_busy]) return;
+  view = LIST;
+  const u8 *data = keyboard ? *(u8 **)(keyboard + KEYBOARD_PARAMS_DATA) : 0;
+  if (!data || *(const s32 *)(data + KEYBOARD_DATA_RESULT) != KEYBOARD_CHANGED) return;
+  take_name(cursor, keyboard_out);
+  say(cursor, "Named.");
+  sound(SOUND_MOVED);
+}
+
+/*
+ * Which slots of each set the pouch and the box together can't fill, as a
+ * load would fill them (in slot order, each up to its stack limit). Run
+ * when the row opens and after each change: only the sets change the box
+ * and the pouch while it's open. The box and the pouch are counted once,
+ * by item. A load's sends to the box are played out in slot order, using
+ * up the room in the box's stacks of each item and then its free slots: a
+ * pouch stack the box can't take (can_store refuses it, or the room ran
+ * out) stays where it is, so it blocks its slot, and the slots that want
+ * its item get only what they already hold.
+ */
+#define ITEM_IDS 1280 /* the item table's 1261 IDs, rounded up */
+static u32 totals[ITEM_IDS];
+
+static void check(void) {
+  const slot_t *b = box_slots(), *p = pouch();
+  for (u32 k = 0; k < ITEM_IDS; k++) totals[k] = 0;
+  u32 free_slots = 0;
+  for (u32 k = 0; k < BOX_SLOTS + SLOTS; k++) {
+    const slot_t *s = k < BOX_SLOTS ? &b[k] : &p[k - BOX_SLOTS];
+    if (!s->item || s->amount <= 0) {
+      free_slots += k < BOX_SLOTS;
+      continue;
+    }
+    if (s->item < ITEM_IDS) totals[s->item] += (u32)s->amount;
+  }
+  /* Each pouch stack: whether the box takes its item, and the room in the box's stacks of it. */
+  u8 storable[SLOTS];
+  u32 stack_room[SLOTS];
+  for (u32 j = 0; j < SLOTS; j++) {
+    const u32 item = p[j].item;
+    storable[j] = 0;
+    stack_room[j] = 0;
+    if (!item || p[j].amount <= 0) continue;
+    storable[j] = can_store(item) != 0;
+    for (u32 k = 0; k < BOX_SLOTS; k++) {
+      if (b[k].item == item && b[k].amount > 0 && b[k].amount < BOX_STACK) {
+        stack_room[j] += BOX_STACK - (u32)b[k].amount;
+      }
+    }
+  }
+  for (u32 set = 0; set < SETS; set++) {
+    const u16 *items = set_items(set);
+    const u8 *amounts = set_amounts(set);
+    u32 have[SLOTS]; /* what's left of each slot's item, at the set's first slot with it */
+    u8 first[SLOTS];
+    u8 blocked[SLOTS];
+    for (u32 j = 0; j < SLOTS; j++) {
+      first[j] = (u8)j;
+      for (u32 i = 0; i < j; i++) {
+        if (items[i] == items[j]) {
+          first[j] = (u8)i;
+          break;
+        }
+      }
+      have[j] = first[j] == j && items[j] < ITEM_IDS ? totals[items[j]] : 0;
+      blocked[j] = 0;
+    }
+    /*
+     * The load's sends, in slot order: what the set doesn't want there (all
+     * of another item, or the excess of its own). A stack that doesn't all go
+     * in blocks its slot (1) unless it's the slot's item, and the slots that
+     * want its item keep only what they hold (2).
+     */
+    u32 free = free_slots;
+    for (u32 j = 0; j < SLOTS; j++) {
+      if (!p[j].item || p[j].amount <= 0) continue;
+      const u32 keep = p[j].item == items[j] ? amounts[j] : 0;
+      if ((u32)p[j].amount <= keep) continue;
+      u32 sent = (u32)p[j].amount - keep;
+      if (storable[j]) {
+        const u32 topped = sent < stack_room[j] ? sent : stack_room[j];
+        sent -= topped;
+        if (sent && free) free--, sent = 0;
+      }
+      if (!sent || p[j].item == items[j]) continue;
+      blocked[j] = 1;
+      for (u32 k = 0; k < SLOTS; k++) {
+        if (items[k] == p[j].item && blocked[k] != 1) blocked[k] = 2;
+      }
+    }
+    lacks[set] = 0;
+    for (u32 j = 0; j < SLOTS; j++) {
+      lacking[set][j] = 0;
+      if (!items[j] || !amounts[j]) continue;
+      u32 want = amounts[j];
+      if (want > limit(items[j])) want = limit(items[j]);
+      u32 *left = &have[first[j]];
+      const u32 held = p[j].item == items[j] ? (u32)p[j].amount : 0;
+      const u32 can = blocked[j] == 1 ? 0 : blocked[j] == 2 && held < *left ? held : *left;
+      const u32 got = can < want ? can : want;
+      *left -= got;
+      if (got < want) lacking[set][j] = 1, lacks[set] = 1;
+    }
+  }
+  stale = 0;
+}
+
+/* A frame of the open row: the buttons pressed; what the menu gets back. */
+static u32 run(u8 *q, u32 b) {
+  u8 *hud = *rf_town_hud;
+  if (hud) *(u32 *)(hud + HELP) &= ~(u32)HELP_BAR; /* the help is ours */
+  if (!q[STEP]) {
+    q[STEP] = 1;
+    view = LIST;
+    message = 0;
+    shown = 0;
+    stale = 1;
+  }
+  const u32 confirm = (u32)rf_box_confirm, back = (u32)rf_box_back;
+  if (view == NAMING) {
+    naming();
+    return 0;
+  }
+  if (view != LIST) {
+    if (b & confirm) {
+      if (view == ASK_DELETE) delete_set(cursor);
+      else save_pouch(cursor);
+      view = LIST;
+    } else if (b & back) {
+      sound(SOUND_BACK);
+      message = 0;
+      view = LIST;
+    }
+    return 0;
+  }
+  if (b & back) {
+    view = LIST;
+    return (u32)rf_box_exit;
+  }
+  const u32 page = cursor / PAGE * PAGE, row = cursor % PAGE;
+  u32 to = cursor;
+  if (b & RF_BUTTON_UP) to = page + (row + PAGE - 1) % PAGE;
+  else if (b & RF_BUTTON_DOWN) to = page + (row + 1) % PAGE;
+  else if (b & (RF_BUTTON_LEFT | RF_BUTTON_RIGHT)) to = (cursor + PAGE) % SETS;
+  if (to != cursor) {
+    cursor = to;
+    message = 0;
+    sound(SOUND_MOVE);
+    return 0;
+  }
+  const int has = count(cursor) > 0;
+  if (b & confirm) {
+    if (has) {
+      load(cursor);
+    } else if (pouch_empty()) {
+      message = "The pouch is empty.";
+      sound(SOUND_REFUSED);
+    } else {
+      view = ASK_REGISTER;
+      message = 0;
+      sound(SOUND_CHOOSE);
+    }
+  } else if (b & BUTTON_TRIANGLE) {
+    if (pouch_empty()) {
+      message = "The pouch is empty.";
+      sound(SOUND_REFUSED);
+    } else if (has) {
+      view = ASK_REGISTER;
+      message = 0;
+      sound(SOUND_CHOOSE);
+    } else {
+      save_pouch(cursor);
+    }
+  } else if (b & BUTTON_SQUARE) {
+    if (has) {
+      view = ASK_DELETE;
+      message = 0;
+      sound(SOUND_CHOOSE);
+    } else {
+      sound(SOUND_REFUSED);
+    }
+  } else if (b & BUTTON_SELECT) {
+    message = 0;
+    if (start_naming(cursor)) {
+      view = NAMING;
+      sound(SOUND_CHOOSE);
+    } else {
+      sound(SOUND_REFUSED);
+    }
+  }
+  return 0;
+}
+
+/* --- Drawing: the list of sets, the highlighted one's items, and the help. --- */
+
+/* The rect window() reads (menu.c's). */
+typedef struct {
+  u16 x, y, w, h;
+  u8 glyph_w, glyph_h, colour, style;
+  s16 text_x, text_y;
+  u8 line_height, pad[3];
+} rf_rect;
+
+/* The list window box() reads (menu.c's). */
+typedef struct {
+  u16 x, y, w, h;
+  u8 glyph_w, glyph_h, colour, style;
+  s16 text_x, text_y;
+  u16 line_height, rows;
+  const char *const *names;
+  u32 flags;
+  u16 bar_x, bar_y, bar_w, bar_h;
+  u16 title_x, title_y;
+} rf_list;
+
+#define GLYPH 14
+#define ADVANCE 7 /* a column: half the glyph, as the game centres text */
+#define LINE 16
+#define ALPHA 0xff
+#define NAMES_STRINGS 3
+#define LIST_X 16
+#define LIST_Y 8 /* the Item Box's list, moved up for its seventh row (item-sets.ts) */
+#define LIST_W 160
+#define HELP_Y (LIST_Y + LINE * (PAGE + 1) + 0x10 + 4)
+#define ITEMS_X 180
+#define ITEMS_W 292 /* to 8 px from the screen's right edge */
+#define ITEMS_H (LINE * (SLOTS / 2 + 1) + 0x10)
+#define COLUMN_W ((ITEMS_W - 16 - 8) / 2) /* two, 8 px apart, inside the frame's 8 px */
+#define ICON 16 /* the game's small item icons, as the pouch's */
+#define NAME_X (ICON + 2)
+#define NAME_COLUMNS 13 /* then a gap and three digits */
+
+static const rf_rect help_rect = {LIST_X, HELP_Y, LIST_W, LINE * 4 + 0x10, GLYPH, GLYPH, 0,
+                                  0, LIST_X + 8, HELP_Y + 9, LINE, {0}};
+static const rf_rect items_rect = {ITEMS_X, LIST_Y, ITEMS_W, ITEMS_H, GLYPH, GLYPH, 0, 0,
+                                   ITEMS_X + 8, LIST_Y + 9, LINE, {0}};
+
+static char shown_names[SETS][RF_ITEM_SET_NAME + 8] __attribute__((aligned(4)));
+static const char *page_names[PAGE];
+static char title[24];
+static char items_title[RF_ITEM_SET_NAME + 8];
+static char name[NAME_COLUMNS * 3 + 1];
+static char amount[12];
+static char help[96];
+
+/*
+ * The help, with the confirm and back buttons' icons as the disc has them
+ * (× and ○, or ○ and × on Japanese discs), filled in by rf_item_sets_init.
+ * ~B00 is ○, ~B01 ×, ~B02 △, ~B03 □ and ~B07 SELECT.
+ */
+#define CONFIRM_ICON '1'
+#define BACK_ICON '0'
+static char hints[] = "~B01Load  ~B02Register\n~B03Delete  ~B07Name";
+static char ask_register[] = "Register the pouch\nas this set?\n\n~B01Yes  ~B00No";
+static char ask_replace[] = "Replace this set\nwith the pouch?\n\n~B01Yes  ~B00No";
+static char ask_delete[] = "Delete this set?\n\n\n~B01Yes  ~B00No";
+
+/* Swaps the confirm and back icons in `s`, for a disc whose confirm is ○. */
+static void swap_icons(char *s) {
+  for (; *s; s++) {
+    if (s[0] != '~' || s[1] != 'B' || s[2] != '0') continue;
+    if (s[3] == CONFIRM_ICON) s[3] = BACK_ICON;
+    else if (s[3] == BACK_ICON) s[3] = CONFIRM_ICON;
+  }
+}
+static const char empty_set[] = "~C10Empty~C00";
+static const char text_format[] = "%s";
+
+/* `s`, cut to `columns` (a UTF-8 character a column), into `name`. */
+static const char *cut(const char *s, u32 columns) {
+  u32 n = 0, used = 0;
+  while (s[n] && n < sizeof name - 1) {
+    const u8 c = (u8)s[n];
+    if ((c & 0xc0) != 0x80 && used++ == columns) break;
+    name[n] = s[n];
+    n++;
+  }
+  name[n] = 0;
+  return name;
+}
+
+static void icon(u8 *hud, u32 item, u32 x, u32 y) {
+  const u8 *row = &rf_item_limits[item * ITEM_ROW];
+  if (row[ITEM_SHAPE] == NO_ICON) return;
+  const u32 sprite = ((u32(*)(u8 *, u32, u32))rf_item_sprite)(hud, row[ITEM_SHAPE], 1) & 0xffff;
+  const u8 *c = &rf_item_colours[row[ITEM_COLOUR] * 4];
+  rf_call9(rf_sprite_draw, (u32)hud, x, y, ICON, ICON, c[0], c[1], c[2], sprite);
+}
+
+static void print(u8 *printer, u32 x, u32 y, const char *format, const char *text) {
+  rf_call8(rf_print, (u32)printer, x, y, (u32)format, (u32)text, 0, 0, 0);
+}
+
+static void draw(u8 *q) {
+  (void)q;
+  u8 *hud = *rf_town_hud, *printer = *rf_printer;
+  if (!hud || !printer) return;
+  if (stale) check();
+  const u32 page = cursor / PAGE;
+
+  char *p = copy(title, "~C05Item Sets ");
+  p = number(p, page + 1);
+  *copy(p, "/2~C00") = 0;
+  for (u32 k = 0; k < PAGE; k++) {
+    const u32 set = page * PAGE + k;
+    /* A set the pouch and the box can't fill is red. */
+    char *n = shown_names[set];
+    if (lacks[set]) *copy(name_of(copy(n, "~C02"), set), "~C00") = 0;
+    else *name_of(n, set) = 0;
+    page_names[k] = shown_names[set];
+  }
+  rf_list l;
+  l.x = LIST_X, l.y = LIST_Y, l.w = LIST_W;
+  l.h = LINE * (PAGE + 1) + 0x10;
+  l.glyph_w = l.glyph_h = GLYPH;
+  l.colour = 5, l.style = 3;
+  l.text_x = LIST_X + 8, l.text_y = LIST_Y + 0x19;
+  l.line_height = LINE, l.rows = PAGE;
+  l.names = page_names;
+  l.flags = 0x8000c040;
+  l.bar_x = LIST_X + 6, l.bar_y = (u16)(l.text_y - 2), l.bar_w = LIST_W - 12;
+  l.bar_h = LINE + 1;
+  l.title_x = LIST_X + 8, l.title_y = LIST_Y + 7;
+  rf_call8(rf_box, (u32)hud, (u32)&l, (u32)title, cursor % PAGE, ALPHA, NAMES_STRINGS, 0, 0);
+  for (u32 k = 0; k < PAGE; k++) {
+    if (count(page * PAGE + k)) continue;
+    print(printer, LIST_X + LIST_W - 8 - 5 * ADVANCE, (u32)(l.text_y + k * LINE), empty_set, 0);
+  }
+
+  /* The highlighted set's items, in two columns, short ones (after a load) in red. */
+  *copy(name_of(copy(items_title, "~C05"), cursor), "~C00") = 0;
+  ((void (*)(u8 *, const rf_rect *, const char *, u32))rf_window)(hud, &items_rect, items_title,
+                                                                  ALPHA);
+  const u16 *items = set_items(cursor);
+  const u8 *amounts = set_amounts(cursor);
+  u32 n = 0;
+  for (u32 k = 0; k < SLOTS; k++) {
+    if (!items[k] || !amounts[k]) continue;
+    const u32 x = ITEMS_X + 8 + (n / (SLOTS / 2)) * (COLUMN_W + 8);
+    const u32 y = LIST_Y + 9 + LINE * (1 + n % (SLOTS / 2));
+    n++;
+    const char *text = ((const char *(*)(u8 *, u32))rf_item_name)(save, items[k]);
+    icon(hud, items[k], x, y - 1);
+    if (text) print(printer, x + NAME_X, y, text_format, cut(text, NAME_COLUMNS));
+    const int red = lacking[cursor][k] || (shown == cursor + 1 && short_by[k]);
+    char *a = copy(amount, red ? "~C02" : "");
+    a = number(a, amounts[k]);
+    *copy(a, red ? "~C00" : "") = 0;
+    const u32 digits = amounts[k] >= 100 ? 3 : amounts[k] >= 10 ? 2 : 1;
+    print(printer, x + COLUMN_W - digits * ADVANCE, y, text_format, amount);
+  }
+
+  const char *text = hints;
+  if (view == ASK_DELETE) text = ask_delete;
+  else if (view == ASK_REGISTER) text = count(cursor) ? ask_replace : ask_register;
+  else if (message) {
+    p = copy(help, hints);
+    *p++ = '\n';
+    *copy(p, message) = 0;
+    text = help;
+  }
+  ((void (*)(u8 *, const rf_rect *, const char *, u32))rf_window)(hud, &help_rect, text, ALPHA);
+}
+
+static const char label[] = "Item Sets";
+
+static void menu(u8 *arg) {
+  struct rf_menu *m = (struct rf_menu *)arg;
+  if (m->handled) return;
+  if (m->site == (u32)rf_item_sets_label_site) {
+    const u32 names = m->args[2];
+    if ((names != (u32)rf_item_sets_names && names != (u32)rf_item_sets_farm_names) ||
+        m->s2 != ROW) {
+      return;
+    }
+    m->result = (s32)label;
+    m->handled = 1;
+    return;
+  }
+  if (m->site != (u32)rf_item_sets_run_site && m->site != (u32)rf_item_sets_draw_site) return;
+  u8 *q = (u8 *)m->args[0];
+  if (q[STATE] != 1 || q[CURSOR] != ROW) return; /* Sell's */
+  if (m->site == (u32)rf_item_sets_run_site) {
+    m->result = (s32)run(q, m->args[1] & 0xffff);
+  } else {
+    draw(q);
+    m->result = 0;
+  }
+  m->handled = 1;
+}
+
+void rf_item_sets_init(u32 reason, u8 *s) {
+  (void)reason;
+  save = s;
+  view = LIST;
+  cursor = 0;
+  shown = 0;
+  stale = 1;
+  message = 0;
+  if ((u32)rf_box_confirm == RF_BUTTON_CIRCLE && hints[3] == CONFIRM_ICON) {
+    swap_icons(hints), swap_icons(ask_register), swap_icons(ask_replace), swap_icons(ask_delete);
+  }
+  rf_on(RF_HOOK_MENU, menu);
+}

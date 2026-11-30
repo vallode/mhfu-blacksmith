@@ -48,6 +48,7 @@ export interface WhetstoneSettings {
   "smithy.improvePips": boolean;
   "farm.harvestAll": boolean;
   "pouch.bulkCombine": boolean;
+  "pouch.itemSets": boolean;
   "monsterList.slainCaptured": boolean;
   "boot.skip": "normal" | "title" | "village";
 }
@@ -448,6 +449,14 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     section: "Item pouch",
     label: "Bulk combine",
     help: 'The item pouch\'s Combine asks how many at "Combine?": left and right pick up to what the ingredients and the pouch allow, and × on Yes combines them all at once.',
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "pouch.itemSets",
+    section: "Item pouch",
+    label: "Item sets",
+    help: "The Item Box gets an Item Sets row: 16 pouch loadouts. Register the pouch as a set, name it, then load it in one press: the pouch goes to the box and the set's items come back out.",
     type: { kind: "boolean" },
     default: true,
   },
