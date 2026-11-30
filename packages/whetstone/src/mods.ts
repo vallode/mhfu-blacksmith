@@ -676,6 +676,8 @@ export function applyMods(
         } else {
           externs.rf_perks_gathering_site = NO_SITE;
         }
+        externs.rf_perks_tools_pouch_site = FIRST_CALL_SITE + calls.length;
+        calls.push(...perks.toolsPouch);
       }
       const install = (lean: boolean) => {
         const all = lean ? objects : [...objects, ...optional];
@@ -712,6 +714,7 @@ export function applyMods(
                 rf_perks_monster_hud_site: NO_SITE,
                 rf_perks_carves_rewards_site: NO_SITE,
                 rf_perks_gathering_site: NO_SITE,
+                rf_perks_tools_pouch_site: NO_SITE,
               }),
           },
           data,

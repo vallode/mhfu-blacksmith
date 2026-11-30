@@ -209,9 +209,10 @@ static int charts_built(u32 p);
 static int monster_hud_built(u32 p); /* blob/perks-monster-hud.c */
 static int carves_rewards_built(u32 p);
 static int gathering_built(u32 p);
+int tools_pouch_built(u32 p);
 static int built(u32 p) {
   return nerve(p) || charts_built(p) || monster_hud_built(p) || carves_rewards_built(p) ||
-         gathering_built(p);
+         gathering_built(p) || tools_pouch_built(p);
 }
 /* Whether an owned Nerve perk covers `species`. */
 static int nerve_covers(u32 species) {
@@ -228,6 +229,7 @@ static int nerve_covers(u32 species) {
 #include "perks-monster-hud.c"
 #include "perks-carves-rewards.c"
 #include "perks-gathering.c"
+#include "perks-tools-pouch.c"
 /* The design board's disc (a test build: src/patches/perks.ts): 2, else 1. */
 static int board_disc(void) { return (u32)rf_perks_board == 2; }
 static int for_sale(u32 p) { return built(p) || board_disc(); }
@@ -1193,6 +1195,7 @@ static void call(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
   if (m->handled || !save) return;
   if (gathering_call(arg)) return;
+  tools_pouch_call(m);
   const u32 site = (u32)rf_perks_site;
   if (charts_call(m, site)) return;
   if (monster_hud_call(m)) return;
@@ -1246,6 +1249,7 @@ void rf_perks_init(u32 reason, u8 *s) {
   (void)reason;
   save = s;
   data = rf_save_data();
+  tools_pouch_init(reason, s);
   open = 0;
   monster_hud_init();
   rf_on(RF_HOOK_MENU, call);

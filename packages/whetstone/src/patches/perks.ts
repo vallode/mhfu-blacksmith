@@ -48,6 +48,7 @@ import { prepareCarvesRewards } from "./perks-carves-rewards.js";
 import { prepareCharts } from "./perks-charts.js";
 import { prepareGathering } from "./perks-gathering.js";
 import { prepareMonsterHud } from "./perks-monster-hud.js";
+import { prepareToolsPouch } from "./perks-tools-pouch.js";
 import { findSoundExterns } from "./send-all.js";
 
 /** The Guild Hall Felyne's talk ID (`blob/perks.c`'s `FELYNE`). */
@@ -198,12 +199,15 @@ export interface Perks {
   monsterHudCalls: HookCall[];
   /** The gathering track's call, pushed after `calls` (so its site is known in `mods.ts`). */
   gathering?: { calls: HookCall[] };
+  /** The Field Pouch's calls, after `calls` (the monster update's paint countdown, then the break). */
+  toolsPouch: HookCall[];
   /** Tables the blob needs per disc (the carves-rewards pointer table). */
   data?: Record<string, Buffer>;
   /** Where in `calls` the carves-rewards track's calls start, when they went in. */
   carvesRewards?: number;
   /** Why a track's code wasn't found on this disc, for the report. */
   notes: string[];
+}
 }
 
 /** The perks' calls and externs, or why they can't be found. */
@@ -352,11 +356,23 @@ export function preparePerks(
     Object.assign(externs, gathering.externs);
   }
 
+  // The Field Pouch's stacks, paint and sturdier tools.
+  const tools = prepareToolsPouch(vanillaEboot, gameTask);
+  const toolsPouch: HookCall[] = [];
+  if (typeof tools === "string") {
+    notes.push(`The Field Pouch's stacks and paint aren't in on this image: ${tools}.`);
+    externs.rf_perks_tools_pouch = 0;
+  } else {
+    Object.assign(externs, tools.externs);
+    toolsPouch.push(...tools.calls);
+  }
+
   return {
     externs,
     calls,
     monsterHudCalls,
     ...(gatheringCalls.length > 0 && { gathering: { calls: gatheringCalls } }),
+    toolsPouch,
     carvesRewards,
     data: carvesData,
     notes,
@@ -370,6 +386,7 @@ export const perksReport = (notes: readonly string[] = []): Report => ({
   notes: [
     "The Nerve perks are in: while owned, a monster's roars, wind pressure and tremors don't stop you, its subspecies and rare species too. The rest are a preview: the Guild Hall Felyne shows the tree of perks Guild Points will buy for good, in place of her chat, opened by hunting each monster, questing in each area and more.",
     ...notes,
+  ],
   ],
   lines: [],
   summary: "Guild perks: the tree of perks Guild Points will buy",

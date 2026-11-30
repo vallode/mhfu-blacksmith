@@ -44,6 +44,9 @@ const EXTERNS = {
   rf_gathering_nodes: 0,
   rf_gathering_table: 0,
   rf_gathering_quest: 0,
+  rf_perks_tools_pouch: 0,
+  rf_perks_tools_pouch_site: 0xffffffff,
+  rf_item_table: 0,
 };
 /** The chat talk's call in lobby_task, and the map draw's has_map (EU). */
 const TALK_CALL = 0x09a7af38;
