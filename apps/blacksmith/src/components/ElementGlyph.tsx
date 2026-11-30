@@ -10,14 +10,17 @@ const GROUPS: Partial<Record<ElementFilterId, string[]>> = {
  * An element filter's badge, from the game's element sprites: the element's
  * own, a 2×2 of them for Any element and Any status, a dash for no element,
  * and an empty square of the same size for All, so labels line up.
+ *
+ * The sprites are 16 pixels, so `size` is 16 or 32: twice their size, as the
+ * other game icons are drawn, with the 2×2 at their own size.
  */
 export default function ElementGlyph({
   filter,
-  size = 20,
+  size = 32,
   className,
 }: {
   filter: ElementFilterId;
-  size?: number;
+  size?: 16 | 32;
   className?: string;
 }) {
   const box = { width: size, height: size };
