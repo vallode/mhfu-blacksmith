@@ -4,7 +4,9 @@
  * Felyne keeps in place of her chat. The blob code is `blob/perks.c`, on its
  * calls of hook 8 (the Felyne's talk, the map's check and the reaction
  * handlers' has_skill calls) and the pad hook; this finds them and the game's
- * addresses per disc.
+ * addresses per disc. Each group of perks finds its own (`perks-<group>.ts`):
+ * a group whose code isn't on the disc is left out and says why in the
+ * report, and the rest go in.
  *
  * What the game does (EU, from live RAM in PPSSPP; the JP (FUC) disc's code
  * matches the signatures below, with the same offsets):
@@ -464,7 +466,7 @@ export const perksObjects = () => decodeObjects(PERKS_OBJECTS);
 export const perksReport = (notes: readonly string[] = []): Report => ({
   title: "Guild perks",
   notes: [
-    "The Nerve perks are in: while owned, a monster's roars, wind pressure and tremors don't stop you, its subspecies and rare species too. The rest are a preview: the Guild Hall Felyne shows the tree of perks Guild Points will buy for good, in place of her chat, opened by hunting each monster, questing in each area and more.",
+    "The Guild Hall Felyne shows the tree of perks Guild Points buy for good, in place of her chat, opened by hunting each monster, questing in each area and more. Most are in: the Bestiary's Sighting, Tracks, Captor, Nerve and Trophy, the Chart Room's Charts, Natives and Master Surveyor, the Tactician's bombs and moves, the Bare Isle, the Field Pouch's stacks, paint and sturdy tools, the Forager's gathers, the Comrade's Bell and the Kitchen; the rest show as not in yet.",
     ...notes,
   ],
   lines: [],

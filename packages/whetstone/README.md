@@ -1198,7 +1198,7 @@ a stat:
   Rank from HR 4, G Rank from HR 7), each with a row of islands, one a
   monster, no two the same shape. A monster's perks open as that monster is
   hunted: Sighting (Psychoserum on it for the first 10 seconds) at 15,
-  Captor (the HUD says when it can be captured) at 30, Tracks (Psychoserum
+  Captor (its map icon pulses when it can be captured) at 30, Tracks (Psychoserum
   all quest) and Nerve (its roars, wind and tremors don't stop you) at 50,
   Fortune (its rare rewards more common) at 75 and its Trophy (one more
   carve) at 100; rarer monsters sooner. Vitals (its health under the name
@@ -1223,12 +1223,67 @@ a stat:
 - The Comrade's Bell (west): the Felyne comrade, and the Kitchen's skills in
   three steps up to always triggering.
 
-Notables are larger seals, keystones larger still. Only the Nerve perks
-are in yet: while one is owned, that monster's roars, wind pressure and
-tremors don't stop the hunter, exactly as if the hunter had the skills that
-block them (HG Earplugs, the wind skills including dragon wind, Quake Res);
-its subspecies and rare species are covered too. The rest show "Not in yet"
-and can't be bought.
+Notables are larger seals, keystones larger still. A perk that isn't in
+yet shows "Not in yet" and can't be bought. These are in:
+
+The Bestiary: a monster's Sighting puts its icon on the map for the quest's
+first 10 seconds, as Psychoserum would, and Tracks for the whole quest. Its
+Captor pulses its map icon when it can be captured, exactly when Capture
+Guru would. Its Nerve keeps its roars, wind pressure and tremors from
+stopping the hunter, exactly as the skills that block them would (HG
+Earplugs, the wind skills including dragon wind, Quake Res). Its Trophy
+gives it one more carve, body and tail, before Carving Celebrity and Felyne
+Dismantle add theirs. Each covers the monster's subspecies and rare species
+too. Vitals, Fortune, Hoard, Lore and the field guides aren't in yet.
+
+The Chart Room: the Chart Room and the seven area Charts draw the quest's
+minimap with no Map skill or Map in the pouch, an area Chart on its map (day
+or night) and the Chart Room in every Base Camp. The Natives take the heat or
+cold off their map (Desert and Volcano day and night, Snowy Mountains day,
+night and the peak), so no drink is needed. Master Surveyor puts a gathering
+point back once each quest when it runs out. The Surveys and Acclimations
+aren't in yet, so Master Surveyor, whose gate is every Survey, can only be
+bought on the design board.
+
+The Tactician: Tactician makes Flash Bombs and Sonic Bombs always combine.
+Demolitionist makes barrel bombs hit 1.5 times as hard, as Bombardier does,
+and doesn't stack with it. Provoker has every large monster in the hunter's
+area go for them, and after five seconds of it asks the game for a rage.
+Hold the Line takes 30% off a hit while a large monster in the area is after
+the hunter. Long Roll is Evade Distance Up. Weighted Knives, Remote
+Detonation, Quick Trapper, Sprinter and Quick Sheathe aren't in yet.
+
+Bare Isle: while the hunter wears no armor (a weapon is fine), Light Feet
+gives Runner, Nothing to Lose Adrenaline +1, Bare Instinct Evade +2 and Skin
+and Bone a true Evade +3, two frames more than Evade +2.
+
+The Field Pouch: its stack perks carry more: Field Pouch Potions, Mega
+Potions, Antidotes and Whetstones 5 more, Knife Belt throwing knives 10 more,
+Powder Kegs barrel bombs 2 more, Trapper's Pouch 2 of each trap, Tool Belt
+pickaxes and bug nets to 10, Chart Table Hot and Cool Drinks 5 more. Fresh
+Paint makes paint last twice as long and Lasting Paint all quest. Sturdy
+Picks and Sturdy Nets break half as often. The gathering kits aren't in yet.
+
+The Forager: Bone Picker, Honey Hands and Green Thumb give one more hand
+gather from a bone pile, a honey or berry point, or any hand point, once a
+point each quest. Keen Eye makes rare herbs and mushrooms twice as common,
+and Forager's Luck every rare find. Forager itself (quicker gathering) isn't
+in yet.
+
+The Comrade's Bell: the Bell gets a fainted comrade up at once. Comrade
+Attack Up and Defense Up give it the +40 attack and +60 defense of the
+game's own comrade skills. Kitchen Hand, Sous Chef and Head Chef make a
+meal's skills trigger 1.5 times as often, twice as often and always, in town
+and in a quest.
+
+The gates count on a normal disc: the Guild Hunter Rank (the game's own),
+the Village Elder's key quests by star, a monster's hunts (the save's
+lifetime captures and kills, its subspecies and rare species together),
+monsters captured, and a deposit from the real Item Box, which its slip pays
+from. Quests cleared in each charted area, with no armor, and key quests
+count a disc's clears from when it's first played. Pickaxes and bug nets
+broken and points gathered don't count yet, so the perks they gate can only
+be bought on the design board.
 
 A test build (`perksBoard` in `runWhetstone`'s options, `?perks-board` on the
 web app) opens a design board at the Felyne instead: the seals, keystone,
@@ -1239,11 +1294,13 @@ Its second page shows each kind of gate's mark on an open and a locked
 seal, and its third
 counts how many fills the HUD draws in a frame, △ adding 250 at a time.
 
-It's blob code (`blob/perks.c`) on its calls of the START menu's hook and
-the pad hook, so it goes in with the START menu entry and caps Guild Cards.
+It's blob code (`blob/perks.c`, each group's perks in a `blob/perks-<group>.c`
+it includes) on its calls of the START menu's hook, and the pad, HUD, quest
+frame and rewards hooks, so it goes in with the START menu entry and caps
+Guild Cards.
 
 What it found (EU and JP (FUC), the same code at other addresses;
-`src/patches/perks.ts` has the details):
+`src/patches/perks.ts` and each group's `perks-<group>.ts` have the details):
 
 - The town's chat NPCs (those who only talk) talk through one routine in
   `lobby_task` (EU 0x09A95B70), called once a frame from one place with the
@@ -1267,14 +1324,83 @@ progress, kind, flag)` (EU 0x0883095C): 22 columns a line, `~C` colours
   answer takes the handler's blocked exit. The attacking monster is at the
   hunter's `+0x2F4` and its species (emID) at the monster's `+0x1E8`. The
   wind handler's 0xD5 check is left alone.
+- The map draws each monster through one test, `(hud, monster)` (EU
+  0x08844578), from each of three map views (EU 0x08843100, 0x088437E4 and
+  0x08843F28): whether it's active and in the hunter's area, then whether
+  the map always shows it or Psychoserum, Detect or Autotracker reveals it.
+  The icon's colour routine (EU 0x08844A78) asks the game's capture test,
+  and only if it can be captured asks for Capture Guru (the call at EU
+  0x08844B90); a yes builds the pulsing colour.
+- A carve spot is a 0x20-byte record: its reward list's pointer number at
+  `+0x10`, carves left at `+0x12` and its kind at `+0x14` (2 a body or
+  tail). `register_spot(quest, spot, position)` (EU 0x0886CC24) copies it
+  into the quest's 20 spots and adds Carving Celebrity's and Felyne
+  Dismantle's carves; the body's calls are in `game_task` (EU 0x09AC951C and
+  0x09AC9534), the tail's in `game_sub` (EU 0x09C69094). Every carve pointer
+  belongs to one species, so a 1,088-byte table names a spot's monster.
+- The quest's map is the stage manager's u32 at `+0x284` (the global at EU
+  0x09A4F060), and a map's Base Camp the first of its stages in `game_sub`'s
+  stage lists (EU 0x09CE470C); the hunter's stage is at its `+0x29A`. The
+  areas' maps, day and night: Forest and Hills 2/16, Desert 3/17, Swamp
+  4/18, Volcano 5/19, Jungle 6/20, Snowy Mountains 11/21 (its peak 23) and
+  Great Forest 30/31.
+- The hunter's `+0x55C` is the area's climate class, `+0x67C` its strength
+  now and `+0x67D` the strength a drink gave it. The climate handlers act
+  only while the strength differs from the target, so with all three at 0
+  the area is neutral.
+- A hand gather completes in one `game_task` function (EU 0x09AAAA40): it
+  finds the area's nearest gathering point, rolls its item and counts it
+  down. A point is 24 bytes: position and radius, its item table at `+0x10`,
+  gathers left at `+0x12` (0xFF endless) and its kind at `+0x14` (0 hand, 3
+  mining, 4 bugs). Its table is `{u16 chance, u16 item}` pairs, and the
+  picker (EU 0x0887265C) takes the RNG modulo the chances' sum, so doubling
+  a chance raises its odds.
+- `combine` (EU 0x0885B82C) asks its rate function (the call at EU
+  0x0885B8A0) for the recipe's chance and rolls under it; Flash Bomb is items
+  63 and 252, Sonic Bomb 35 and 266. A barrel bomb's spawner asks for
+  Bombardier (`has_skill` 0x45, EU 0x09B82504) and scales the bomb's power
+  (`+0x1E`) by 1.5, and asks again (EU 0x09B82684) to set its flag.
+- Evade Distance Up is `has_skill(hunter, 0xBC)` in the evade code (EU
+  0x09A9DCBC, 0x09A9F914 and 0x09AA43A4). A hit on the hunter is added up at
+  its `+0x3B8` in `game_sub` (EU 0x09C42F00), with the store in the delay
+  slot of a `has_skill` call (EU 0x09C43268). A monster's target hunter is
+  its `+0x511`, its engagement a bit per hunter at `+0x503`, its aggro an
+  s16 per hunter at `+0x554`, and bit 0x400 of `+0x638` asks its AI for a
+  rage.
+- The game asks `has_skill` for Runner (0xA8) in the stamina code (EU
+  0x09A6A2B8, 0x09A6A3DC, 0x09A99248 and 0x09AA9BB8), Adrenaline +1 (0xA3)
+  in the potential code (EU 0x088D94BC) and Evade +2 (0xA2) in the roll's
+  (EU 0x09A8B630). The roll's invincibility (EU 0x09A8B618, called from five
+  places) sets the hunter's `+0x35E` to its base plus 6 with Evade +2; a
+  true Evade +3 is base + 8. The hunter's armor is five 12-byte records at
+  its `+0x4F4`, each piece's ID the u16 at `+2` (0 none).
+- An item's carry limit is the byte at `+3` of its 24-byte record in the
+  EBOOT's table (EU 0x0899D198), which about forty places read. The monster
+  update (called from EU 0x09AC5A1C) counts the paint timer (`+0x3D2`)
+  down; 0xFF stops it. A mine or net's break roll takes the RNG from EU
+  0x09AA1108.
+- A meal rolls each chef in `game_sub` (EU 0x09C1DBA0): the skill triggers
+  when its chance is at least `rand() % 10000` (the call at EU 0x09C1DCD8),
+  so a smaller roll scales the chance. A comrade's attack and defense ask
+  `has_skill(owner, 0xC0)` for +40 and `0xC1` for +60 (EU 0x09A86AB0 and
+  0x09A86CD8), and its faint ends (EU 0x09A87118) once an animation check
+  (the call at EU 0x09A87154) answers non-zero.
+- `quest_cleared(save, id)` (EU 0x0884FE80) tests a quest's cleared bit in
+  the save's 64 bytes at `+0x4428`; the Hunter Rank is that test on eight
+  urgent quests. The save keeps a monster's lifetime captures at `+0x44CC`
+  and kills at `+0x46E8`, a u16 per emID, and the Item Box is 1,000
+  four-byte slots at `+0x3428`. A cleared quest's rewards run
+  `RF_HOOK_REWARDS` with the quest object, whose `+0x68` leads to its type
+  (bit 26 a key quest), ID and map.
 
 The blob takes the talk's call: for the Felyne, from the frame after the
 game's talk sets up, it shows the greeting and the tree in place of her
 chat and keeps the game's input locked (the pad object's `+0x17`) until the
-buttons are up after she's done. It takes `has_map`'s call too, for the area Charts once
-the quest's map can be read; for now it makes the game's call. It takes the
-reaction handlers' calls: for an owned Nerve perk's monster, its subspecies
-or rare species, it answers 1, and otherwise makes the game's `has_skill`.
+buttons are up after she's done. Each other perk takes the game's calls
+the same way: for an owned perk it answers the game's question (a skill, the
+map, a capture) or changes what the call is given or gives back, and
+otherwise makes the game's call. The stacks, the Natives, Provoker and the
+gates' counts run on the pad, HUD, quest frame and rewards hooks.
 
 ## Paint
 

@@ -15,23 +15,25 @@
  * - Owned perks are bits in the save's Whetstone data, so they carry over to
  *   a disc of another seed.
  *
- * The perks: the tree holds every perk planned. The Nerve perks are in:
- * while owned, their monster's roars, wind pressure and tremors don't stop
- * the hunter (its subspecies and rare species too), by answering the
- * reaction handlers' has_skill(hunter, skill) calls with 1 for it. The area
- * Charts and Chart Room, the Bestiary's Sighting, Tracks and Captor, the
- * Trophy perks, Master Surveyor with the Forager tree, and the climate
- * Natives are in too (perks-charts.c, perks-monster-hud.c,
- * perks-carves-rewards.c, perks-gathering.c, perks-climate.c). The rest are
- * `soon`.
+ * The perks: the tree holds every perk planned; each group's are in a file
+ * included below (perks-<group>.c), and built() says which are in. The
+ * Nerve perks are here: while owned, their monster's roars, wind pressure
+ * and tremors don't stop the hunter (its subspecies and rare species too),
+ * by answering the reaction handlers' has_skill(hunter, skill) calls with 1
+ * for it. In too: the Bestiary's Sighting, Tracks, Captor and Trophy; the
+ * Chart Room, area Charts, Natives and Master Surveyor; Tactician,
+ * Demolitionist, Provoker, Hold the Line and Long Roll; the Bare Isle; the
+ * Field Pouch's stacks, paint and sturdy tools; the Forager's gathers and
+ * luck; the Comrade's Bell and Kitchen; and the gates' counts (perks-gates.c).
+ * The rest are `soon`.
  *
  * Hooks: the menu hook's calls (rf_perks_site): the town's chat NPC talk,
  * which runs the tree instead of the Felyne's talk from the frame after it
  * sets up, the map draw's has_map, the reaction handlers' has_skill calls
  * (the monster is at the hunter's +0x2F4, its species byte at the monster's
- * +0x1E8), and the game's calls that register a carve spot. The pad hook
- * reads the buttons and keeps them from the game with its input lock while
- * she talks.
+ * +0x1E8). Each group's calls follow, on their own site extern
+ * (rf_perks_<group>_site). The pad hook reads the buttons and keeps them
+ * from the game with its input lock while she talks.
  *
  * The design board (a test build only, rf_perks_board): her "See the perks"
  * opens a sheet of the seals in their states instead, to see in game, and a
