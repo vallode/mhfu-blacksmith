@@ -462,6 +462,9 @@ const round = (v: number) => Math.round(v * 10) / 10;
 /**
  * The site's attack file: each spawn's window and shapes, placed with the
  * skeleton's bind pose, and the model's motion slots (`SiteAttacks.motions`).
+ * Spawns in motions not among those are left out: a family shares its
+ * spawner and attack table, so a Gold Rathian's sweep also makes the
+ * attacks of Rathalos motions it never plays.
  */
 export function buildSiteAttacks(
   spawns: AttackSpawn[],
@@ -471,7 +474,12 @@ export function buildSiteAttacks(
   const attacks: SiteAttack[] = [];
   const skipped = new Set<string>();
   const seen = new Set<string>();
+  const own = motions && new Set(motions);
   for (const spawn of spawns) {
+    if (own && !own.has(spawn.slot)) {
+      skipped.add(`motion ${spawn.slot} isn't in its motion bank`);
+      continue;
+    }
     const delay = spawn.row[0]!;
     const duration = spawn.row[1]!;
     const capsules: SiteAttackCapsule[] = [];

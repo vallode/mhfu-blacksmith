@@ -637,6 +637,12 @@ reads 0):
 
 Gaps, logged by `export-site`: shapes on joints 0x7D-0x7F are placed by code
 (a sweep between two frames, or the object's own position) and are skipped;
+attacks in motions the monster's own bank doesn't have are left out (a family
+shares its spawner and attack table, so a Gold Rathian's sweep also makes
+the attacks of Rathalos motions, and Basarios's makes Gravios's beam). The
+raptors (Velociprey, Genprey, Ioprey, Giaprey and their dromes) and Conga
+keep no attacks this way: their sweep's only shaped attacks are in motions
+their banks don't have;
 Bulldrome's attacks come from its action code, not its spawner, so it has
 none; and Mosswine, Bullfango, Felynes, Melynxes, Great Thunderbugs and
 Remobras make none this way either.
