@@ -44,6 +44,7 @@ import type { Report } from "../report.js";
 import type { HookCall, HookSites } from "./game-hooks.js";
 import { findTextExterns } from "./hud-text.js";
 import { findUnique, hiLo, jumpTarget, maskImmediates } from "./mips.js";
+import { prepareToolsPouch } from "./perks-tools-pouch.js";
 import { findSoundExterns } from "./send-all.js";
 
 /** The Guild Hall Felyne's talk ID (`blob/perks.c`'s `FELYNE`). */
@@ -189,6 +190,10 @@ export interface Perks {
    * draw's `has_map`, then the reaction handlers' `has_skill` calls.
    */
   calls: HookCall[];
+  /** The Field Pouch's call, if its code was found: the monster update's paint countdown. */
+  toolsPouch: HookCall[];
+  /** Why a group of perks isn't in, for the report. */
+  notes: string[];
 }
 
 /** The perks' calls and externs, or why they can't be found. */
@@ -278,10 +283,22 @@ export function preparePerks(
   const [[hud, uses] = [0, 0]] = [...huds].sort((a, b) => b[1] - a[1]);
   if (uses < 2) return mismatch;
 
+  const tools = prepareToolsPouch(vanillaEboot, gameTask);
+  const notes: string[] = [];
+  const toolsPouch: HookCall[] = [];
+  let toolsExterns: Record<string, number> = { rf_perks_tools_pouch: 0 };
+  if (typeof tools === "string") {
+    notes.push(`The Field Pouch's stacks and paint aren't in on this image: ${tools}.`);
+  } else {
+    toolsExterns = tools.externs;
+    toolsPouch.push(...tools.calls);
+  }
+
   return {
     externs: {
       ...text,
       ...sound,
+      ...toolsExterns,
       rf_chat_talk: talk,
       rf_show_message: showMessage,
       rf_town_hud: hud,
@@ -291,15 +308,18 @@ export function preparePerks(
       { call: segment.vaddr + (mapCalls[0]! - segment.offset), target: hasMap },
       ...nerveCalls,
     ],
+    toolsPouch,
+    notes,
   };
 }
 
 export const perksObjects = () => decodeObjects(PERKS_OBJECTS);
 
-export const perksReport = (): Report => ({
+export const perksReport = (notes: readonly string[] = []): Report => ({
   title: "Guild perks",
   notes: [
-    "The Nerve perks are in: while owned, a monster's roars, wind pressure and tremors don't stop you, its subspecies and rare species too. The rest are a preview: the Guild Hall Felyne shows the tree of perks Guild Points will buy for good, in place of her chat, opened by hunting each monster, questing in each area and more.",
+    "The Nerve perks are in: while owned, a monster's roars, wind pressure and tremors don't stop you, its subspecies and rare species too. The Field Pouch's stack perks and paint are in too: an owned stack perk carries more of its items, and Fresh Paint doubles a painted monster's time, Lasting Paint keeps it all quest. The rest are a preview: the Guild Hall Felyne shows the tree of perks Guild Points will buy for good, in place of her chat, opened by hunting each monster, questing in each area and more.",
+    ...notes,
   ],
   lines: [],
   summary: "Guild perks: the tree of perks Guild Points will buy",

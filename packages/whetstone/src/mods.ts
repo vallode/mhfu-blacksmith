@@ -663,6 +663,8 @@ export function applyMods(
       if (perks) {
         externs.rf_perks_site = FIRST_CALL_SITE + calls.length;
         calls.push(...perks.calls);
+        externs.rf_perks_tools_pouch_site = FIRST_CALL_SITE + calls.length;
+        calls.push(...perks.toolsPouch);
       }
       const install = (lean: boolean) => {
         const all = lean ? objects : [...objects, ...optional];
@@ -693,7 +695,7 @@ export function applyMods(
             ...(withRatio && { rf_ratio_pins: FIRST_CALL_SITE + menuCalls.length }),
             // The HUD's calls take their sites in a lean loader: none for harvest.c's.
             ...(lean && harvest && { rf_harvest_site: NO_SITE }),
-            ...(lean && perks && { rf_perks_site: NO_SITE }),
+            ...(lean && perks && { rf_perks_site: NO_SITE, rf_perks_tools_pouch_site: NO_SITE }),
           },
           data,
         });
@@ -782,7 +784,7 @@ export function applyMods(
       if (perks) {
         reports.push(
           loader.applied && !wentLean
-            ? perksReport()
+            ? perksReport(perks.notes)
             : notApplied(
                 "Guild perks",
                 loader.applied

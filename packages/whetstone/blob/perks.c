@@ -203,7 +203,6 @@ static int nerve(u32 p) {
   return p != ROOT && g->kind == G_MILESTONE && g->what >= CT_HUNT_BULLDROME &&
          g->what <= CT_HUNT_UKANLOS && ends_with(perks[p].name, " Nerve");
 }
-static int built(u32 p) { return nerve(p); }
 /* Whether an owned Nerve perk covers `species`. */
 static int nerve_covers(u32 species) {
   for (u32 p = 1; p < PERKS; p++) {
@@ -215,6 +214,8 @@ static int nerve_covers(u32 species) {
   }
   return 0;
 }
+#include "perks-tools-pouch.c"
+static int built(u32 p) { return nerve(p) || tools_pouch_built(p); }
 /* The design board's disc (a test build: src/patches/perks.ts): 2, else 1. */
 static int board_disc(void) { return (u32)rf_perks_board == 2; }
 static int for_sale(u32 p) { return built(p) || board_disc(); }
@@ -1179,6 +1180,7 @@ static s32 step(void) {
 static void call(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
   if (m->handled || !save) return;
+  tools_pouch_call(m);
   const u32 site = (u32)rf_perks_site;
   if (m->site == site + 1) {
     return; /* the area Charts will answer here, once the quest's map is known: the game's check */
@@ -1232,6 +1234,7 @@ void rf_perks_init(u32 reason, u8 *s) {
   (void)reason;
   save = s;
   data = rf_save_data();
+  tools_pouch_init(reason, s);
   open = 0;
   rf_on(RF_HOOK_MENU, call);
   rf_on(RF_HOOK_PAD, pad);
