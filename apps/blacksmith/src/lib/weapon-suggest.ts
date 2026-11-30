@@ -31,8 +31,8 @@ export interface WeaponSuggestQuery {
 /** Unused debug entries in the weapon data ("dummy (Pirate J Cannon)"). */
 const isDummy = (w: Weapon) => w.name.toLowerCase().startsWith("dummy");
 
-const withinRank = (needs: Tier | undefined, rank: ArmorRank) =>
-  !needs || GUILD_RANKS.indexOf(needs.rank) <= GUILD_RANKS.indexOf(rank);
+const withinRank = (needs: Tier, rank: ArmorRank) =>
+  GUILD_RANKS.indexOf(needs.rank) <= GUILD_RANKS.indexOf(rank);
 
 /**
  * The raw damage multiplier of the weapon's starting sharpness. A weapon's
@@ -70,15 +70,18 @@ const strongestFirst = (a: Weapon, b: Weapon) =>
   (b.rarity ?? 0) - (a.rarity ?? 0) ||
   a.name.localeCompare(b.name);
 
-/** Why a weapon isn't suggested: too few slots, or made later than the search allows. */
-export type WeaponMisfit = { kind: "slots"; slots: number } | { kind: "later"; needs: Tier };
+/**
+ * Why a weapon isn't suggested: too few slots, made later than the search
+ * allows, or no known way to make it (Training School gear).
+ */
+export type WeaponMisfit =
+  { kind: "slots"; slots: number } | { kind: "later"; needs: Tier } | { kind: "noRoute" };
 
 export function weaponMisfit(w: Weapon, query: WeaponSuggestQuery): WeaponMisfit | null {
   if ((w.slots ?? 0) < query.slots) return { kind: "slots", slots: w.slots ?? 0 };
-  if (
-    w.min_rank &&
-    (!withinRank(w.min_rank, query.rank) || !isAvailable(w.min_rank, query.progress ?? null))
-  ) {
+  // No progress means no filter, as for armor (`isAvailable`).
+  if (!w.min_rank) return query.progress ? { kind: "noRoute" } : null;
+  if (!withinRank(w.min_rank, query.rank) || !isAvailable(w.min_rank, query.progress ?? null)) {
     return { kind: "later", needs: w.min_rank };
   }
   return null;

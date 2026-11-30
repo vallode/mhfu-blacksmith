@@ -220,15 +220,19 @@ export function isStage(value: unknown): value is Tier {
 /**
  * Can a hunter who has reached `progress` make gear needing `needs`? No
  * progress (null) means no filter: everything is available. Gear with no known
- * route (undefined) is never hidden, since we can't say it's out of reach.
+ * route (undefined: Training School gear) is out of reach at any progress.
  */
 export function isAvailable(needs: Tier | undefined, progress: Tier | null): boolean {
-  if (!progress || !needs) return true;
+  if (!progress) return true;
+  if (!needs) return false;
   return compareTiers(needs, progress) <= 0;
 }
 
-/** Nothing is needed: the starting point. */
-export const START: Tier = { rank: "low-rank", stars: 0 };
+/**
+ * Nothing is needed: the starting point. A new hunter starts with the
+ * Village's 1★ quests, so it's the same point as those.
+ */
+export const START: Tier = { rank: "low-rank", stars: 1 };
 
 /** Everything must be done: the latest point, null if either is unreachable. */
 export function both(a: Progress, b: Progress): Progress {
@@ -409,19 +413,25 @@ export function earliestSources(
 
 /**
  * What a recipe needs: its last material, null if a material only the other
- * track gives. Materials nothing gives are listed in `also`.
+ * track gives. Materials nothing gives are listed in `also`; a recipe of
+ * nothing but those (Training School coins and tickets) has no known route,
+ * null, rather than being had from the start. An upgrade's recipe (`upgrade`)
+ * is the exception: the weapon it's upgraded from gates it.
  */
 export function recipeNeed(
   mats: RecipeLike[] | null | undefined,
   sources: ReadonlyMap<string, Sourced>,
   key: ItemKey,
   { unsourced, elsewhere }: RecipeOptions = {},
+  upgrade = false,
 ): Need | null {
   let acc: Need | null = { tier: START, via: null };
+  let sourced = upgrade || (mats ?? []).length === 0;
   for (const m of mats ?? []) {
     const k = key(m.name);
     const src = k === undefined ? undefined : sources.get(k);
     if (src) {
+      sourced = true;
       acc = needBoth(acc, { tier: src.tier, via: { kind: "material", name: m.name } });
     } else if (k !== undefined && elsewhere?.has(k)) {
       return null;
@@ -430,7 +440,7 @@ export function recipeNeed(
       acc = needBoth(acc, { tier: START, via: null, also: [m.name] });
     }
   }
-  return acc;
+  return sourced ? acc : null;
 }
 
 /** Key for a weapon in the maps below: names are only unique within a type. */
@@ -481,7 +491,7 @@ export function weaponNeeds(
 
     const parents = [w.improve_from ?? []].flat();
     if (parents.length) {
-      const mats = recipeNeed(w.improve_mats, sources, key, options);
+      const mats = recipeNeed(w.improve_mats, sources, key, options, true);
       for (const name of parents) {
         const parentId = findParent(w.type, name);
         const parent = parentId ? solve(parentId) : null;

@@ -66,6 +66,11 @@ export const equipment = {
     sortView: "View",
     sortElement: "Element",
     sortHunter: "Hunter",
+    /** The star rank filter: weapons that can be made by one star rank (lib/tree-filter `STAR_FILTERS`). */
+    sortStars: "Star rank",
+    starFilters: {
+      all: "All star ranks",
+    },
     /** The bar's read-out: the view, then any filters. */
     sortSummary: (parts: string[]) => parts.join(" · "),
     rarityGroup: (rarity: number) => `Rarity ${rarity}`,

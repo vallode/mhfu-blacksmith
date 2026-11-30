@@ -218,7 +218,7 @@ describe("earliestSources", () => {
     });
     const s = earliestSources(w, key);
     assert.deepEqual(s.get("potion"), {
-      tier: { rank: "low-rank", stars: 0 },
+      tier: { rank: "low-rank", stars: 1 },
       via: { kind: "shop", shop: "Store" },
     });
     assert.equal(s.has("mega potion"), false);
@@ -258,6 +258,12 @@ describe("recipeNeed", () => {
       also: ["Ticket"],
     });
     assert.deepEqual([...unsourced], ["Ticket"]);
+  });
+
+  it("is no route when nothing gives any of its materials", () => {
+    const unsourced = new Set<string>();
+    assert.equal(recipeNeed(mats("Ticket", "Coin"), everywhere, key, { unsourced }), null);
+    assert.deepEqual([...unsourced], ["Ticket", "Coin"]);
   });
 });
 
@@ -345,7 +351,7 @@ describe("weaponNeeds", () => {
   it("carries what a parent also takes up its upgrades", () => {
     const p = weaponNeeds(
       [
-        { type: "t", name: "Root", create_mats: mats("Ticket") },
+        { type: "t", name: "Root", create_mats: mats("a", "Ticket") },
         { type: "t", name: "Child", improve_from: "Root", improve_mats: mats("b") },
       ],
       sources,
@@ -354,6 +360,22 @@ describe("weaponNeeds", () => {
     assert.deepEqual(p.get(weaponKey("t", "Child")), {
       tier: { rank: "high-rank", stars: 7 },
       via: { kind: "material", name: "b" },
+      also: ["Ticket"],
+    });
+  });
+
+  it("keeps an upgrade whose materials nothing gives: the parent gates it", () => {
+    const p = weaponNeeds(
+      [
+        { type: "t", name: "Root", create_mats: mats("a") },
+        { type: "t", name: "Child", improve_from: "Root", improve_mats: mats("Ticket") },
+      ],
+      sources,
+      key,
+    );
+    assert.deepEqual(p.get(weaponKey("t", "Child")), {
+      tier: p.get(weaponKey("t", "Root"))!.tier,
+      via: { kind: "upgrade", type: "t", name: "Root" },
       also: ["Ticket"],
     });
   });
@@ -369,7 +391,7 @@ describe("weaponNeeds", () => {
     );
     assert.equal(p.get(weaponKey("t", "Orphan")), null);
     assert.deepEqual(p.get(weaponKey("t", "Free")), {
-      tier: { rank: "low-rank", stars: 0 },
+      tier: { rank: "low-rank", stars: 1 },
       via: null,
     });
   });
@@ -388,10 +410,11 @@ describe("stages and availability", () => {
     assert.equal(tierLabel({ rank: "g-rank", stars: 9 }), "G-Rank ★1");
   });
 
-  it("hides gear that needs a later tier and never hides unknowns", () => {
+  it("hides gear that needs a later tier, and gear with no known route", () => {
     const high7 = { rank: "high-rank", stars: 7 } as const;
     assert.equal(isAvailable(high7, null), true);
-    assert.equal(isAvailable(undefined, STAGES[0]), true);
+    assert.equal(isAvailable(undefined, null), true);
+    assert.equal(isAvailable(undefined, STAGES[0]), false);
     assert.equal(isAvailable(high7, { rank: "low-rank", stars: 6 }), false);
     assert.equal(isAvailable(high7, { rank: "high-rank", stars: 6 }), false);
     assert.equal(isAvailable(high7, high7), true);

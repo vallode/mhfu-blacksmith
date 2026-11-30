@@ -46,6 +46,10 @@ export const equipment: Messages["equipment"] = {
     sortView: "Vista",
     sortElement: "Elemento",
     sortHunter: "Cazador",
+    sortStars: "Estrellas",
+    starFilters: {
+      all: "Todas las estrellas",
+    },
     sortSummary: (parts: string[]) => parts.join(" · "),
     rarityGroup: (rarity: number) => `Rareza ${rarity}`,
     previousFilter: "Filtro anterior",

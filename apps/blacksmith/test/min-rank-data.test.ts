@@ -15,26 +15,53 @@ const readList = (dir: string, file: string, field: string) =>
     name: string;
   } & Recipes)[];
 
+/**
+ * Gear made of nothing but materials nothing in the data gives (Training
+ * School coins and tickets), which has no known route.
+ */
+const unsourcedOnly = (r: Recipes) =>
+  [r.create_mats, r.improve_mats, r.alternative_create_mats].every(
+    (mats) => !mats?.length || mats.every((m) => ranks.unsourced.has(m.name)),
+  );
+
+/** A weapon whose every route is so: its own recipes, and any weapon it's upgraded from. */
+const weaponFromNowhere = (type: string, w: Recipes & { improve_from?: unknown }) => {
+  const parents = [w.improve_from].flat().filter((p): p is string => typeof p === "string");
+  const own = unsourcedOnly({
+    create_mats: w.create_mats,
+    alternative_create_mats: w.alternative_create_mats,
+  });
+  return parents.length === 0
+    ? unsourcedOnly(w)
+    : own && parents.every((p) => !ranks.weapon(type, p));
+};
+
 describe("min rank over the real data", () => {
   it("finds a route for every weapon and armor piece", () => {
     for (const file of fs.readdirSync(path.join(dataDir, "weapons")))
       for (const w of readList("weapons", file, "weapons"))
-        assert.ok(ranks.weapon(file.replace(/\.json$/, ""), w.name), `${file}: ${w.name}`);
+        assert.ok(
+          ranks.weapon(file.replace(/\.json$/, ""), w.name) ||
+            weaponFromNowhere(file.replace(/\.json$/, ""), w),
+          `${file}: ${w.name}`,
+        );
     for (const file of fs.readdirSync(path.join(dataDir, "armor")))
       for (const p of readList("armor", file, "armor"))
-        assert.ok(ranks.armor(p), `${file}: ${p.name}`);
+        assert.ok(ranks.armor(p) || unsourcedOnly(p), `${file}: ${p.name}`);
   });
 
   it("never needs more than the last stage the selector offers", () => {
     const last = STAGES.at(-1)!;
     for (const file of fs.readdirSync(path.join(dataDir, "weapons")))
       for (const w of readList("weapons", file, "weapons")) {
-        const needs = ranks.weapon(file.replace(/\.json$/, ""), w.name)!;
-        assert.ok(compareTiers(needs.tier, last) <= 0, `${file}: ${w.name}`);
+        const needs = ranks.weapon(file.replace(/\.json$/, ""), w.name);
+        if (needs) assert.ok(compareTiers(needs.tier, last) <= 0, `${file}: ${w.name}`);
       }
     for (const file of fs.readdirSync(path.join(dataDir, "armor")))
-      for (const p of readList("armor", file, "armor"))
-        assert.ok(compareTiers(ranks.armor(p)!.tier, last) <= 0, `${file}: ${p.name}`);
+      for (const p of readList("armor", file, "armor")) {
+        const needs = ranks.armor(p);
+        if (needs) assert.ok(compareTiers(needs.tier, last) <= 0, `${file}: ${p.name}`);
+      }
   });
 
   it("finds a route for every decoration, within the last stage", () => {
