@@ -2,32 +2,45 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   dropRank,
-  GATHER_TIERS,
+  earliestSources,
   isAvailable,
   isStage,
+  recipeNeed,
   STAGES,
   tierLabel,
-  earliestSources,
   weaponKey,
-  weaponProgress,
+  weaponNeeds,
   type MonsterLike,
   type QuestLike,
+  type World,
 } from "../src/lib/min-rank";
 
 const key = (n: string) => n.toLowerCase();
+let nextId = 1;
 const quest = (
   hub: string,
   rank: string | null,
   stars: number,
   items: string[],
   monsters: string[] = [],
+  extra: Partial<QuestLike> = {},
 ): QuestLike => ({
+  id: nextId++,
   hub,
   rank,
   stars,
+  goal: "Hunt a monster",
   large_monsters: monsters.map((monster) => ({ monster })),
   reward_tables: [{ items: items.map((item) => ({ item })) }],
+  ...extra,
 });
+const world = (quests: QuestLike[], rest: Partial<World> = {}): World => ({
+  quests,
+  monsters: [],
+  ...rest,
+});
+const tierOf = (w: World, item: string, scope?: "any" | "village" | "guild") =>
+  earliestSources(w, key, scope).get(item)?.tier;
 
 describe("dropRank", () => {
   it("normalises the rank headings in the monster data", () => {
@@ -40,30 +53,71 @@ describe("dropRank", () => {
 });
 
 describe("earliestSources", () => {
-  const monsters: MonsterLike[] = [
+  const tigrex: MonsterLike[] = [
     { name: "Tigrex", drops: { "high rank": { carve: [{ name: "Tigrex Fang x1" }] } } },
   ];
+  const stripCount = (n: string) => n.toLowerCase().replace(/ x\d+$/, "");
 
   it("takes the earliest quest and counts village as low rank", () => {
-    const s = earliestSources(
-      [quest("guild", "high-rank", 7, ["Gem"]), quest("village", null, 3, ["Gem"])],
-      [],
-      key,
-    );
-    assert.deepEqual(s.get("gem"), { rank: "low-rank", stars: 3 });
+    const w = world([quest("guild", "high-rank", 7, ["Gem"]), quest("village", null, 3, ["Gem"])]);
+    assert.deepEqual(tierOf(w, "gem"), { rank: "low-rank", stars: 3 });
+  });
+
+  it("keeps each track to its own hub's quests", () => {
+    const w = world([
+      quest("guild", "low-rank", 2, ["Gem"]),
+      quest("village", "low-rank", 4, ["Gem"]),
+      quest("event", "low-rank", 1, ["Gem"]),
+    ]);
+    assert.deepEqual(tierOf(w, "gem", "village"), { rank: "low-rank", stars: 4 });
+    assert.deepEqual(tierOf(w, "gem", "guild"), { rank: "low-rank", stars: 2 });
+    assert.deepEqual(tierOf(w, "gem"), { rank: "low-rank", stars: 2 });
   });
 
   it("sources monster drops from the first quest that has the monster at that rank", () => {
-    const s = earliestSources(
+    const w = world(
       [
         quest("guild", "high-rank", 8, [], ["Tigrex"]),
-        quest("guild", "high-rank", 6, [], ["Tigrex"]),
+        quest("guild", "high-rank", 6, [], ["Tigrex"], { id: 500 }),
         quest("guild", "low-rank", 2, [], ["Tigrex"]),
       ],
-      monsters,
-      (n) => n.toLowerCase().replace(/ x\d+$/, ""),
+      { monsters: tigrex },
     );
-    assert.deepEqual(s.get("tigrex fang"), { rank: "high-rank", stars: 6 });
+    assert.deepEqual(earliestSources(w, stripCount).get("tigrex fang"), {
+      tier: { rank: "high-rank", stars: 6 },
+      via: { kind: "monster", monster: "Tigrex", quest: 500 },
+    });
+  });
+
+  it("counts small monsters as they appear in quests", () => {
+    const kelbi: MonsterLike[] = [
+      { name: "Kelbi", drops: { "high-rank": { carve: [{ name: "High Qualty Pelt" }] } } },
+    ];
+    const w = world(
+      [quest("guild", "high-rank", 6, [], [], { small_monsters: [{ monster: "Kelbi" }] })],
+      { monsters: kelbi },
+    );
+    assert.deepEqual(tierOf(w, "high qualty pelt"), { rank: "high-rank", stars: 6 });
+  });
+
+  it("counts a monster in a delivery only where no hunt at that rank has it", () => {
+    // Village ★1 "Sinking Feeling" has a Tigrex, but its job is Popo Tongues.
+    const w = world(
+      [
+        quest("village", "high-rank", 6, [], ["Tigrex"], { goal: "Deliver 3 Popo Tongues" }),
+        quest("guild", "high-rank", 8, [], ["Tigrex"]),
+      ],
+      { monsters: tigrex },
+    );
+    assert.deepEqual(earliestSources(w, stripCount).get("tigrex fang")?.tier, {
+      rank: "high-rank",
+      stars: 8,
+    });
+    // On the Village alone, the delivery is the only place to meet it.
+    assert.deepEqual(earliestSources(w, stripCount, "village").get("tigrex fang")?.tier, {
+      rank: "high-rank",
+      stars: 6,
+    });
   });
 
   it("counts a quest no earlier than the quest it requires", () => {
@@ -71,63 +125,157 @@ describe("earliestSources", () => {
     const rathian: MonsterLike[] = [
       { name: "Rathian", drops: { "low rank": { carve: [{ name: "Rathian Scale" }] } } },
     ];
-    const s = earliestSources(
+    const w = world(
       [
-        { ...quest("guild", "low-rank", 2, ["Gem"], ["Rathian"]), id: 109, requires: 10203 },
-        { ...quest("village", "low-rank", 3, []), id: 10203 },
+        quest("guild", "low-rank", 2, ["Gem"], ["Rathian"], { id: 109, requires: 10203 }),
+        quest("village", "low-rank", 3, [], [], { id: 10203 }),
       ],
-      rathian,
-      key,
+      { monsters: rathian },
     );
-    assert.deepEqual(s.get("gem"), { rank: "low-rank", stars: 3 });
-    assert.deepEqual(s.get("rathian scale"), { rank: "low-rank", stars: 3 });
+    assert.deepEqual(tierOf(w, "gem"), { rank: "low-rank", stars: 3 });
+    assert.deepEqual(tierOf(w, "rathian scale"), { rank: "low-rank", stars: 3 });
+    // The Guild alone never reaches it.
+    assert.equal(tierOf(w, "gem", "guild"), undefined);
   });
 
-  it("ignores gathered items", () => {
-    const s = earliestSources(
-      [quest("guild", "low-rank", 2, ["Iron Ore"])],
-      [],
-      key,
-      new Set(["iron ore"]),
-      {},
+  it("leaves out the quests the site hides", () => {
+    const w = world([quest("guild", "low-rank", 3, ["Gem"], [], { id: 30001 })]);
+    assert.equal(tierOf(w, "gem"), undefined);
+  });
+
+  it("sources gathering from the first quest whose layout has the item", () => {
+    const w = world(
+      [
+        quest("guild", "g-rank", 10, [], [], { id: 3010 }),
+        quest("guild", "g-rank", 9, [], [], { id: 3009 }),
+      ],
+      {
+        gathering: [
+          {
+            map: "Volcano",
+            quests: [3010, 3009],
+            areas: [{ nodes: [{ items: [{ item: "Eltalite Ore" }] }] }],
+          },
+        ],
+      },
     );
-    assert.equal(s.has("iron ore"), false);
+    assert.deepEqual(earliestSources(w, key).get("eltalite ore"), {
+      tier: { rank: "g-rank", stars: 9 },
+      via: { kind: "gather", map: "Volcano", quest: 3009 },
+    });
+  });
+
+  it("combines once every ingredient is had, through chains of combinations", () => {
+    const w = world(
+      [quest("guild", "low-rank", 1, ["Herb"]), quest("guild", "low-rank", 4, ["Honey"])],
+      {
+        combinations: [
+          // Listed before its ingredient's own combination: needs a second pass.
+          { result: { name: "Mega Potion" }, ingredients: [{ name: "Potion" }, { name: "Honey" }] },
+          { result: { name: "Potion" }, ingredients: [{ name: "Herb" }] },
+          { result: { name: "Nothing" }, ingredients: [{ name: "Unknown" }] },
+        ],
+      },
+    );
+    const s = earliestSources(w, key);
+    assert.deepEqual(s.get("potion")?.tier, { rank: "low-rank", stars: 1 });
+    assert.deepEqual(s.get("mega potion"), {
+      tier: { rank: "low-rank", stars: 4 },
+      via: { kind: "combine", ingredients: ["Potion", "Honey"] },
+    });
+    assert.equal(s.has("nothing"), false);
+  });
+
+  it("trades with the Veggie Elder once his map and the item he takes are had", () => {
+    const w = world(
+      [
+        quest("guild", "low-rank", 2, [], [], { map: "Forest" }),
+        quest("guild", "low-rank", 3, ["Wyvern Egg"]),
+      ],
+      {
+        veggieElders: [
+          { maps: ["Forest"], trades: [{ give: "Wyvern Egg", common: "Potion", rare: "Gem" }] },
+        ],
+      },
+    );
+    assert.deepEqual(earliestSources(w, key).get("gem"), {
+      tier: { rank: "low-rank", stars: 3 },
+      via: { kind: "trade", give: "Wyvern Egg", map: "Forest" },
+    });
+  });
+
+  it("stocks a shop's first stage from the start, and nothing later", () => {
+    const w = world([], {
+      shops: [
+        {
+          name: "Store",
+          items: [
+            { item: "Potion", stages: [1, 2, 3] },
+            { item: "Mega Potion", stages: [3] },
+          ],
+        },
+      ],
+    });
+    const s = earliestSources(w, key);
+    assert.deepEqual(s.get("potion"), {
+      tier: { rank: "low-rank", stars: 0 },
+      via: { kind: "shop", shop: "Store" },
+    });
+    assert.equal(s.has("mega potion"), false);
   });
 });
 
-describe("gather tiers", () => {
-  it("gate ore by where it can be mined, not by quest rewards", () => {
-    const s = earliestSources(
-      [quest("guild", "low-rank", 2, ["Carbalite Ore"])],
-      [],
-      key,
-      new Set(["carbalite ore"]),
-      { "Carbalite Ore": { rank: "high-rank", stars: 0 } },
-    );
-    assert.deepEqual(s.get("carbalite ore"), { rank: "high-rank", stars: 0 });
+describe("recipeNeed", () => {
+  const w = world([
+    quest("village", "low-rank", 2, ["Village Gem"]),
+    quest("guild", "low-rank", 3, ["Guild Gem", "Ore"]),
+  ]);
+  const everywhere = earliestSources(w, key);
+  const village = earliestSources(w, key, "village");
+  const mats = (...names: string[]) => names.map((name) => ({ name }));
+
+  it("needs the last material, and names it", () => {
+    assert.deepEqual(recipeNeed(mats("Village Gem", "Ore"), { sources: everywhere }, key), {
+      tier: { rank: "low-rank", stars: 3 },
+      via: { kind: "material", name: "Ore" },
+    });
   });
 
-  it("covers the ores with a known tier", () => {
-    assert.equal(GATHER_TIERS["Iron Ore"].rank, "low-rank");
-    assert.equal(GATHER_TIERS["Union Ore"].rank, "high-rank");
-    assert.equal(GATHER_TIERS["Pure Crystal"].rank, "g-rank");
+  it("is unreachable on a track missing a material the other gives", () => {
+    const set = { sources: village, elsewhere: everywhere };
+    assert.equal(recipeNeed(mats("Village Gem", "Guild Gem"), set, key), null);
+    assert.deepEqual(recipeNeed(mats("Village Gem"), set, key)?.tier, {
+      rank: "low-rank",
+      stars: 2,
+    });
+  });
+
+  it("lets materials nothing gives through, and reports them", () => {
+    const unsourced = new Set<string>();
+    const set = { sources: village, elsewhere: everywhere };
+    assert.deepEqual(recipeNeed(mats("Village Gem", "Ticket"), set, key, unsourced)?.tier, {
+      rank: "low-rank",
+      stars: 2,
+    });
+    assert.deepEqual([...unsourced], ["Ticket"]);
   });
 });
 
-describe("weaponProgress", () => {
-  const sources = earliestSources(
-    [
-      quest("guild", "low-rank", 2, ["a"]),
-      quest("guild", "high-rank", 7, ["b"]),
-      quest("guild", "g-rank", 10, ["c"]),
-    ],
-    [],
-    key,
-  );
+describe("weaponNeeds", () => {
+  const sources = {
+    sources: earliestSources(
+      world([
+        quest("guild", "low-rank", 2, ["a"]),
+        quest("guild", "high-rank", 7, ["b"]),
+        quest("guild", "g-rank", 10, ["c"]),
+      ]),
+      key,
+    ),
+  };
   const mats = (...names: string[]) => names.map((name) => ({ name }));
 
   it("needs the latest material and the parent, and takes the earliest route", () => {
-    const p = weaponProgress(
+    const p = weaponNeeds(
       [
         { type: "t", name: "Root", create_mats: mats("a") },
         { type: "t", name: "Child", improve_from: "Root", improve_mats: mats("b") },
@@ -143,14 +291,24 @@ describe("weaponProgress", () => {
       sources,
       key,
     );
-    assert.deepEqual(p.get(weaponKey("t", "Root")), { rank: "low-rank", stars: 2 });
-    assert.deepEqual(p.get(weaponKey("t", "Child")), { rank: "high-rank", stars: 7 });
-    assert.deepEqual(p.get(weaponKey("t", "Grand")), { rank: "high-rank", stars: 7 });
-    assert.deepEqual(p.get(weaponKey("t", "Alt")), { rank: "low-rank", stars: 2 });
+    assert.deepEqual(p.get(weaponKey("t", "Root")), {
+      tier: { rank: "low-rank", stars: 2 },
+      via: { kind: "material", name: "a" },
+    });
+    assert.deepEqual(p.get(weaponKey("t", "Child")), {
+      tier: { rank: "high-rank", stars: 7 },
+      via: { kind: "material", name: "b" },
+    });
+    // The parent comes last, not the material.
+    assert.deepEqual(p.get(weaponKey("t", "Grand")), {
+      tier: { rank: "high-rank", stars: 7 },
+      via: { kind: "upgrade", type: "t", name: "Child" },
+    });
+    assert.deepEqual(p.get(weaponKey("t", "Alt"))?.tier, { rank: "low-rank", stars: 2 });
   });
 
   it("finds a parent in another weapon type", () => {
-    const p = weaponProgress(
+    const p = weaponNeeds(
       [
         { type: "x", name: "Sns", create_mats: mats("c") },
         { type: "y", name: "Dual", improve_from: "Sns", improve_mats: mats("a") },
@@ -158,11 +316,14 @@ describe("weaponProgress", () => {
       sources,
       key,
     );
-    assert.deepEqual(p.get(weaponKey("y", "Dual")), { rank: "g-rank", stars: 10 });
+    assert.deepEqual(p.get(weaponKey("y", "Dual")), {
+      tier: { rank: "g-rank", stars: 10 },
+      via: { kind: "upgrade", type: "x", name: "Sns" },
+    });
   });
 
   it("is null when the parent is missing and starts roots with no recipe at the start", () => {
-    const p = weaponProgress(
+    const p = weaponNeeds(
       [
         { type: "t", name: "Orphan", improve_from: "Ghost", improve_mats: mats("a") },
         { type: "t", name: "Free" },
@@ -171,7 +332,10 @@ describe("weaponProgress", () => {
       key,
     );
     assert.equal(p.get(weaponKey("t", "Orphan")), null);
-    assert.deepEqual(p.get(weaponKey("t", "Free")), { rank: "low-rank", stars: 0 });
+    assert.deepEqual(p.get(weaponKey("t", "Free")), {
+      tier: { rank: "low-rank", stars: 0 },
+      via: null,
+    });
   });
 });
 

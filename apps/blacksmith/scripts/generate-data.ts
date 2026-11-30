@@ -467,7 +467,10 @@ const weaponMinRanks = new Map<string, MinRankTuple | undefined>();
 for (const type of WEAPON_TYPES) {
   const { weapons } = readData<{ weapons: Weapon[] }>(dataDir, "weapons", `${type}.json`);
   for (const w of weapons)
-    weaponMinRanks.set(`${type}|${slugify(w.name)}`, encodeMinRank(minRanks.weapon(type, w.name)));
+    weaponMinRanks.set(
+      `${type}|${slugify(w.name)}`,
+      encodeMinRank(minRanks.weapon(type, w.name)?.tier ?? null),
+    );
 }
 const weaponMinRank: MinRankLookup = (type, slug) => weaponMinRanks.get(`${type}|${slug}`);
 
@@ -475,7 +478,7 @@ for (const type of WEAPON_TYPES) {
   const crafting = readData<{ weapons: Weapon[] }>(dataDir, "weapons", `${type}.json`);
   const tree = buildWeaponTree(type);
   const items = crafting.weapons.map((w) =>
-    encodeWeapon({ ...w, slug: slugify(w.name) }, minRanks.weapon(type, w.name)),
+    encodeWeapon({ ...w, slug: slugify(w.name) }, minRanks.weapon(type, w.name)?.tier ?? null),
   );
   for (const w of items) {
     weaponRefs.set(`${type}|${w.n}`, [WEAPON_TYPES.indexOf(type), w.n, w.r ?? null]);
@@ -504,7 +507,7 @@ for (const slot of ARMOR_SLOTS) {
     const tree = buildArmorTree(slot, rank);
     const slugs = armorSlugs(pieces);
     const items = pieces.map((p, i) =>
-      encodeArmor({ ...p, slug: slugs[i], rank }, minRanks.armor(p)),
+      encodeArmor({ ...p, slug: slugs[i], rank }, minRanks.armor(p)?.tier ?? null),
     );
     pieces.forEach((p, i) => {
       const ref: EquipRef = [ARMOR_RANKS.indexOf(rank), p.name, items[i].r ?? null];
@@ -671,7 +674,7 @@ push("hitzones.json", hitzoneMonsters.map(packHitzoneMonster));
   const items = crafting.decorations.map((d) =>
     encodeDecoration(
       { ...d, slug: slugify(d.name) },
-      minRanks.decoration(d),
+      minRanks.decoration(d)?.tier ?? null,
       decorationItemId(d.name, itemIndex),
     ),
   );
