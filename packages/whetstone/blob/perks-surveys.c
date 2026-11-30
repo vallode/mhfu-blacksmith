@@ -30,8 +30,17 @@
  * - The save's +0x6AF10 is the quest's map ID; the HUD's hunter is at
  *   +0x530 and the map draw asks `has_map(_, hunter)` (EU 0x08844654).
  *
- * The second view (HUD +0x576 set, the minimap's other style) is not
- * marked: its windowed transform could not be proven on the savestates.
+ * - The zoomed view (EU 0x08843A7C, HUD +0x576 set; □ toggles it, "Map Zoom
+ *   In/Out") places a point at the same map-frame position
+ *   `P = 150 * (0.5 * (1 - zoom) + local * scale)`, then shows a window of
+ *   30.4 of those round the hunter's: its corner `w` is the hunter's P less
+ *   15.2, clamped to 0 and 150 - 30.4, and kept whole (even across, when
+ *   HUD +0x578 is set). It draws the window 5 times as large at
+ *   `arg - trunc(5 * (w_float - w))` and a point that falls in it at
+ *   `that + 152 * (5 * (P - w)) / 150`. Checked against two savestates of
+ *   the same spot, one in each view: the hunter's arrow lands where the
+ *   formulas put it.
+ *
  * Marks appear only while the minimap does, so a Survey without a Chart or
  * a Map changes nothing.
  */
@@ -80,6 +89,16 @@ static const u8 surveys_maps[SURVEY_AREAS][3] = {
 #define F32_ONE 0x3f800000u
 #define F32_75 0x42960000u
 #define F32_150 0x43160000u
+#define F32_HALF 0x3f000000u
+#define F32_5 0x40a00000u
+#define F32_152 0x43180000u
+#define F32_HALF_WINDOW 0x41733333u /* 15.2 */
+#define F32_WINDOW 0x41f33333u      /* 30.4 */
+/* The zoomed view's: the hunter, whose position picks the window, and the
+ * HUD's flag that keeps the window's corner even across. */
+#define HUNTER_X 0x260
+#define HUNTER_Z 0x268
+#define HUD_EVEN 0x578
 #define MARK_ALPHA 0xff
 #define DIM_ALPHA 0x60
 
@@ -105,6 +124,51 @@ static u32 surveys_sub(u32 a, u32 b) {
                    : "r"(r8), "r"(r9)
                    : "memory");
   return r2;
+}
+static u32 surveys_add(u32 a, u32 b) {
+  register u32 r8 __asm__("$8") = a;
+  register u32 r9 __asm__("$9") = b;
+  register u32 r2 __asm__("$2");
+  __asm__ volatile(".set push\n.set hardfloat\n.set noreorder\nmtc1 $8,$f0\nmtc1 $9,$f1\n"
+                   "add.s $f0,$f0,$f1\nmfc1 $2,$f0\n.set pop"
+                   : "=r"(r2)
+                   : "r"(r8), "r"(r9)
+                   : "memory");
+  return r2;
+}
+static u32 surveys_div(u32 a, u32 b) {
+  register u32 r8 __asm__("$8") = a;
+  register u32 r9 __asm__("$9") = b;
+  register u32 r2 __asm__("$2");
+  __asm__ volatile(".set push\n.set hardfloat\n.set noreorder\nmtc1 $8,$f0\nmtc1 $9,$f1\n"
+                   "div.s $f0,$f0,$f1\nmfc1 $2,$f0\n.set pop"
+                   : "=r"(r2)
+                   : "r"(r8), "r"(r9)
+                   : "memory");
+  return r2;
+}
+/* A whole number as a float. */
+static u32 surveys_float(s32 a) {
+  register s32 r8 __asm__("$8") = a;
+  register u32 r2 __asm__("$2");
+  __asm__ volatile(".set push\n.set hardfloat\n.set noreorder\nmtc1 $8,$f0\n"
+                   "cvt.s.w $f0,$f0\nmfc1 $2,$f0\n.set pop"
+                   : "=r"(r2)
+                   : "r"(r8)
+                   : "memory");
+  return r2;
+}
+/* a < b, as the FPU compares. */
+static int surveys_lt(u32 a, u32 b) {
+  register u32 r8 __asm__("$8") = a;
+  register u32 r9 __asm__("$9") = b;
+  register u32 r2 __asm__("$2");
+  __asm__ volatile(".set push\n.set hardfloat\n.set noreorder\nmtc1 $8,$f0\nmtc1 $9,$f1\n"
+                   "li $2,0\nc.lt.s $f0,$f1\nnop\nbc1t 1f\nnop\nb 2f\nnop\n1: li $2,1\n2:\n.set pop"
+                   : "=r"(r2)
+                   : "r"(r8), "r"(r9)
+                   : "memory");
+  return (int)r2;
 }
 static s32 surveys_int(u32 a) {
   register u32 r8 __asm__("$8") = a;
@@ -163,11 +227,30 @@ static void surveys_mark(u8 *hud, s32 x, s32 y, u32 kind, u32 dim) {
            dim ? DIM_ALPHA : MARK_ALPHA);
 }
 
+/* A local coordinate's place on the 150-pixel map frame, as the zoomed view works it out. */
+static u32 surveys_frame(u32 local, u32 scale, u32 half) {
+  return surveys_mul(F32_150, surveys_add(half, surveys_mul(local, scale)));
+}
+/* The zoomed view's window corner on one axis, from the hunter's place. */
+static u32 surveys_window(u32 hunter) {
+  if (surveys_lt(hunter, F32_HALF_WINDOW)) return 0;
+  if (surveys_lt(hunter, surveys_sub(F32_150, F32_HALF_WINDOW)))
+    return surveys_sub(hunter, F32_HALF_WINDOW);
+  return surveys_sub(F32_150, F32_WINDOW);
+}
+/* Where a map-frame place `p` lands in the zoomed view, or -1 outside its window. */
+static s32 surveys_zoomed(u32 p, s32 corner, s32 origin) {
+  const u32 d = surveys_sub(p, surveys_float(corner));
+  if (surveys_lt(d, 0) || surveys_lt(F32_WINDOW, d)) return -1;
+  return origin + surveys_int(surveys_div(surveys_mul(F32_152, surveys_mul(F32_5, d)), F32_150));
+}
+
 /*
- * The normal minimap view has drawn: mark the current area's points with the
- * transform it used for the monsters (x0 + local * 150 * zoom / size).
+ * The minimap view has drawn: mark the current area's points with the
+ * transform it used for the monsters. The normal view:
+ * x0 + local * 150 * scale; the zoomed one: its window round the hunter.
  */
-static void surveys_draw(u8 *hud, u32 ax, u32 ay) {
+static void surveys_draw(u8 *hud, u32 ax, u32 ay, int zoomed) {
   if (!(u32)rf_perks_surveys_save || !(u32)rf_perks_surveys_zooms) return;
   u8 *save = *rf_perks_surveys_save;
   u8 *quest = (u32)rf_perks_surveys_quest ? *rf_perks_surveys_quest : 0;
@@ -180,6 +263,24 @@ static void surveys_draw(u8 *hud, u32 ax, u32 ay) {
   u8 *node = ((u8 * (*)(u8 *, u32)) rf_perks_surveys_nodes)(quest, *(u16 *)(hunter + HUNTER_STAGE));
   if (!node) return;
   const u32 zoom = ((const u32 *)rf_perks_surveys_zooms)[map];
+  if (zoomed) {
+    const u32 half = surveys_mul(F32_HALF, surveys_sub(F32_ONE, zoom));
+    const u32 scale_x = *(u32 *)(hud + HUD_SCALE_X), scale_z = *(u32 *)(hud + HUD_SCALE_Z);
+    const u32 wx = surveys_window(surveys_frame(*(u32 *)(hunter + HUNTER_X), scale_x, half));
+    const u32 wz = surveys_window(surveys_frame(*(u32 *)(hunter + HUNTER_Z), scale_z, half));
+    s32 cx = (s16)surveys_int(wx);
+    const s32 cz = (s16)surveys_int(wz);
+    if (hud[HUD_EVEN]) cx &= ~1;
+    const s32 ox = (s32)ax - (s16)surveys_int(surveys_mul(F32_5, surveys_sub(wx, surveys_float(cx))));
+    const s32 oy = (s32)ay - (s16)surveys_int(surveys_mul(F32_5, surveys_sub(wz, surveys_float(cz))));
+    for (; *(u32 *)node != NODE_END; node += NODE_STRIDE) {
+      const s32 px = surveys_zoomed(surveys_frame(*(u32 *)(node + NODE_X), scale_x, half), cx, ox);
+      const s32 py = surveys_zoomed(surveys_frame(*(u32 *)(node + NODE_Z), scale_z, half), cz, oy);
+      if (px < 0 || py < 0) continue;
+      surveys_mark(hud, px, py, *(u16 *)(node + NODE_KIND), *(u16 *)(node + NODE_COUNT) == 0);
+    }
+    return;
+  }
   const s32 off = surveys_int(surveys_mul(F32_75, surveys_sub(F32_ONE, zoom)));
   const s32 ox = (s32)((ax + (u32)off) & 0xffff);
   const s32 oy = (s32)((ay + (u32)off) & 0xffff);
@@ -211,14 +312,16 @@ static void surveys_view(u32 fn, u32 a0, u32 a1, u32 a2, u32 a3) {
                      "$31", "hi", "lo", "memory");
 }
 
-/* The minimap view's call: run the view, then draw the marks over its map. */
+/* The minimap views' calls (the normal one, then the zoomed one): run the
+ * view, then draw the marks over its map. */
+#define SURVEYS_CALLS 2
 static int surveys_call(struct rf_menu *m) {
   if ((u32)rf_perks_surveys != 1) return 0;
   const u32 site = (u32)rf_perks_surveys_site;
-  if (site == 0xffff || m->site != site) return 0;
+  if (site == 0xffff || m->site < site || m->site - site >= SURVEYS_CALLS) return 0;
   u8 *hud = (u8 *)m->args[0];
   surveys_view((u32)m->game, (u32)hud, m->args[1], m->args[2], m->args[3]);
-  if (hud) surveys_draw(hud, m->args[1], m->args[2]);
+  if (hud) surveys_draw(hud, m->args[1], m->args[2], m->site != site);
   m->handled = 1;
   m->result = 0;
   return 1;

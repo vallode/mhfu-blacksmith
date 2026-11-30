@@ -21,6 +21,7 @@ const ZOOMS = 0x09b70000;
 const NODES_FN = 0x0890f000;
 const HAS_MAP = 0x0890f100;
 const VIEW = 0x0890f200;
+const ZOOMED_VIEW = 0x0890f300;
 const SAVE_MAP = 0x6af10;
 const AREA = 36;
 const GUILD_POINTS = SAVE + 0x696ec;
@@ -81,13 +82,21 @@ function surveys({ found = true, owned = [] as string[] } = {}) {
     undefined,
     undefined,
     [],
-    [{ call: 0x08910000, target: VIEW }],
+    [
+      { call: 0x08910000, target: VIEW },
+      { call: 0x08910010, target: ZOOMED_VIEW },
+    ],
   );
   cpu.load(HOOKS, hooks.code);
 
   const views: { args: number[]; f12: number }[] = [];
   cpu.native.set(VIEW, () => {
     views.push({ args: [cpu.reg[4]!, cpu.reg[5]!, cpu.reg[6]!, cpu.reg[7]!], f12: cpu.fbits[12]! });
+    return 0;
+  });
+  const zoomedViews: number[] = [];
+  cpu.native.set(ZOOMED_VIEW, () => {
+    zoomedViews.push(cpu.fbits[12]!);
     return 0;
   });
   let mapKnown = 1;
@@ -141,10 +150,18 @@ function surveys({ found = true, owned = [] as string[] } = {}) {
 
   /** The minimap's call: the HUD, its screen corner and the unused $a3. */
   const draw = () => cpu.call(hooks.calls[0]!, [HUD, 0x13c, 0x20, 0]) >>> 0;
+  /** The zoomed minimap's call, the hunter at local (x, z). */
+  const drawZoomed = (x: number, z: number) => {
+    cpu.setU32(HUNTER + 0x260, bits(x));
+    cpu.setU32(HUNTER + 0x268, bits(z));
+    return cpu.call(hooks.calls[1]!, [HUD, 0x13c, 0x20, 0]) >>> 0;
+  };
   return {
     cpu,
     own,
     draw,
+    drawZoomed,
+    zoomedViews,
     fills,
     views,
     checks: () => ({ mapChecks, nodeChecks }),
@@ -199,4 +216,33 @@ test("a disc without the map code draws nothing", () => {
   const s = surveys({ found: false, owned: ["Forest and Hills Survey"] });
   s.draw();
   assert.equal(s.fills.length, 0);
+});
+
+test("the zoomed minimap marks the points in its window round the hunter", () => {
+  const s = surveys({ owned: ["Forest and Hills Survey"] });
+  // Zoom 1 on map 2, scale 0.00002: a point's place on the 150 frame is local * 0.003.
+  // The hunter at (5000, 5000) is at 15 on both axes: the window starts at 0.
+  s.drawZoomed(5000, 5000);
+  assert.deepEqual(s.zoomedViews, [0x3f800000], "the game's zoomed view ran, with its 1.0");
+  assert.equal(s.views.length, 0, "and not the normal one");
+  // Hand at frame (3, 6), mine (6, 3), bugs (1.5, 1.5): 152 * 5 * p / 150 from the corner.
+  assert.deepEqual(
+    s.fills.map((f) => f.slice(0, 2)),
+    [
+      [0x13c + 15 - 1, 0x20 + 30 - 1],
+      [0x13c + 30 - 1, 0x20 + 15 - 1],
+      [0x13c + 7 - 1, 0x20 + 7 - 1],
+    ],
+  );
+});
+
+test("the zoomed minimap's window follows the hunter and drops points outside it", () => {
+  const s = surveys({ owned: ["Forest and Hills Survey"] });
+  // The hunter at frame (30, 30): the window's corner is 14.8, kept whole as 14,
+  // and the view is drawn 5 * 0.8 = 4 pixels up and left.
+  s.drawZoomed(10000, 10000);
+  assert.equal(s.fills.length, 0, "all three points are left of or above 14");
+  s.fills.length = 0;
+  s.drawZoomed(2000, 4000); // frame (6, 12): window at 0
+  assert.equal(s.fills.length, 3);
 });

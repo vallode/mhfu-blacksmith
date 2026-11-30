@@ -5,9 +5,9 @@
  * (FUC) discs:
  *
  * - The minimap's dispatch (EU 0x08842EE8), which calls the normal view
- *   (EU 0x08842F70) with the map and its screen corner, and the alternate
- *   view (EU 0x08843A7C) when HUD +0x576 is set. The blob hooks the normal
- *   view's call: the call's `jal` replaces the view, so the blob makes it
+ *   (EU 0x08842F70) with the map and its screen corner, and the zoomed view
+ *   (EU 0x08843A7C) when HUD +0x576 is set (□ toggles it). The blob hooks
+ *   both calls: the call's `jal` replaces the view, so the blob makes it
  *   itself (with its 1.0 float scale, which the hook stub's integer-only
  *   save would otherwise lose) and draws the marks after it.
  * - The normal view's prologue, whose `lui`/`lw` gives the save global and
@@ -17,8 +17,10 @@
  *   and the quest global (EU 0x08A62C7C); it is the gathering track's
  *   signature, reused here so the Surveys work with or without it.
  *
- * The alternate view isn't marked: its windowed transform wasn't proven on
- * the savestates.
+ * The zoomed view shows a 30.4-pixel window of the 150-pixel map frame round
+ * the hunter, 5 times as large; `blob/perks-surveys.c` has its formulas,
+ * which put the hunter's arrow where two savestates (one in each view)
+ * show it.
  */
 import type { LoadedOverlay } from "../game/load.js";
 import type { HookCall } from "./game-hooks.js";
@@ -30,7 +32,7 @@ const NO_SITE = 0xffff;
 /**
  * The minimap's dispatch (EU 0x08842EE8), every immediate masked: the HUD
  * hide flags, `hud +0x576` picking the view, and the two `jal`s. The
- * normal view's call is at +0x50, the alternate's at +0x70.
+ * normal view's call is at +0x50, the zoomed one's at +0x70.
  */
 export const SURVEYS_MINIMAP_SIGNATURE = [
   0x27bdfff0, 0xafbf000c, 0xafb00008, 0x8c831194, 0x30630004, 0x14600018, 0x00808021, 0x920305dd,
@@ -39,8 +41,10 @@ export const SURVEYS_MINIMAP_SIGNATURE = [
   0x10000005, 0x00000000, 0x44826000, 0x2405013c, 0x0e10be9f, 0x24060020, 0x8fbf000c, 0x8fb00008,
   0x03e00008, 0x27bd0010,
 ].map(maskImmediates);
-/** Where the normal view's `jal` is, in words from the dispatch's start. */
+/** Where the normal view's `jal` is, in bytes from the dispatch's start. */
 const VIEW_CALL = 0x50;
+/** Where the zoomed view's `jal` is (HUD `+0x576` set). */
+const ZOOMED_CALL = 0x70;
 
 /** The normal view's prologue (EU 0x08842F70): the save global and the zoom table. */
 const SAVE_LUI = 0x44;
@@ -86,6 +90,9 @@ export function prepareSurveys(
   const call = dispatch + VIEW_CALL;
   if (wordAt(call) >>> 26 !== 0x03) return mismatch;
   const view = jumpTarget(wordAt(call), call);
+  const zoomedCall = dispatch + ZOOMED_CALL;
+  if (wordAt(zoomedCall) >>> 26 !== 0x03) return mismatch;
+  const zoomed = jumpTarget(wordAt(zoomedCall), zoomedCall);
 
   // The view's save global and zoom table, with their registers kept exact.
   const saveLui = wordAt(view + SAVE_LUI);
@@ -129,7 +136,10 @@ export function prepareSurveys(
   const nodes = jumpTarget(nodesCall, hand + NODES_CALL);
 
   return {
-    calls: [{ call, target: view }],
+    calls: [
+      { call, target: view },
+      { call: zoomedCall, target: zoomed },
+    ],
     externs: {
       rf_perks_surveys: 1,
       rf_perks_surveys_save: save,

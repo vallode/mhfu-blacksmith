@@ -1263,8 +1263,9 @@ point back once each quest when it runs out. The seven Surveys mark their
 map's gathering points on the minimap while it shows (a Chart or a Map
 makes it show): hand gathers green, mining orange and bugs yellow, 3×3 like
 "Nodes on the map", dim once a point has no gathers left. Day and night
-share a Survey and the peak counts as the Snowy Mountains; the minimap's
-alternate style isn't marked. The Acclimations double a drink's time on
+share a Survey and the peak counts as the Snowy Mountains, and the marks
+show in the minimap's zoomed view (□) too. The Acclimations double a
+drink's time on
 their map: the Desert's Hot and Cool Drinks (day and night), the Volcano's
 Cool Drink, the Snowy Mountains' Hot Drink (its peak too).
 
@@ -1458,8 +1459,10 @@ progress, kind, flag)` (EU 0x0883095C): 22 columns a line, `~C` colours
   `x0 + local × 150 × zoom / size`, the zoom per map from the EBOOT's table
   (EU 0x08938A7C); a gathering point's x and z are the same coordinates.
   The save's `+0x6AF10` is the quest's map, and
-  `get_area_nodes(quest, hunter + 0x29A)` the area's points. The alternate style (HUD `+0x576`) has a windowed transform the
-  savestates didn't prove.
+  `get_area_nodes(quest, hunter + 0x29A)` the area's points. The zoomed
+  view (EU 0x08843A7C, HUD `+0x576`, which □ toggles: "Map Zoom In") shows a 30.4-wide window of that 150-pixel frame round the hunter,
+  its corner the hunter's place less 15.2 (clamped to the frame), 5 times
+  as large: a point lands at `152 × 5 × (P − corner) / 150` from it.
 - `game_task`'s item use calls the duration helper (EU 0x09AACCF8) with
   18,000 frames for a Cool Drink (item 0x15, EU 0x09AAB960) and a Hot Drink
   (0x16, EU 0x09AAB8DC) and stores the answer in the hunter's `+0x624` and
