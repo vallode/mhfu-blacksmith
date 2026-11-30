@@ -6,7 +6,7 @@ import { cn } from "@/lib/cn";
 import { hitzoneBest, hitzoneTable, hitzoneZero } from "@/styles/tables";
 import type { MonsterCategory } from "@/lib/constants";
 import { useMonster, useQuests } from "@/lib/client-data";
-import ModelViewer, { type ModelCapsule } from "@/components/ModelViewer";
+import ModelViewer, { type ModelAttack, type ModelCapsule } from "@/components/ModelViewer";
 import HitzoneControls, { type HitzonePart } from "@/components/HitzoneControls";
 import MonsterBreaks from "@/components/MonsterBreaks";
 import ModelPopover, { ModelButton } from "@/components/ModelPopover";
@@ -32,6 +32,9 @@ import CrownCutoffs from "@/components/CrownCutoffs";
 import { usePreferences } from "@/context/PreferencesContext";
 import { useSave } from "@/context/SaveContext";
 import {
+  ATTACK_KINDS,
+  attackColor,
+  attackKind,
   useMonsterAttacks,
   useMonsterHitboxes,
   useMonsterModel,
@@ -170,6 +173,22 @@ export default function MonsterDetailClient({ category, slug }: Props) {
   const unusedMotions = useMonsterUnusedMotions(modelUrl);
   /** Whether the attack hitboxes show while an attack can hit (the motion lists split either way). */
   const [showAttacks, setShowAttacks] = useState(true);
+  // Each attack in its element's colour (`attacks` stays undefined while loading, null if none).
+  const coloredAttacks = useMemo(
+    () => attacks && attacks.map((a): ModelAttack => ({ ...a, color: attackColor(attackKind(a)) })),
+    [attacks],
+  );
+  // The attack colours this monster uses, in the legend's order. Built from
+  // the whole file: an attack whose joints are all missing from the model
+  // would list a colour no box draws.
+  const attackKinds = useMemo(() => {
+    if (!attacks) return [];
+    const present = new Set(attacks.map(attackKind));
+    return ATTACK_KINDS.filter((kind) => present.has(kind)).map((kind) => ({
+      color: attackColor(kind),
+      label: t.monsters.hitzones.attackKinds[kind],
+    }));
+  }, [attacks, t]);
   /** The hunter beside the model, to scale. */
   const [showHunter, setShowHunter] = useState(true);
   // A part or break hovered in the hitzone tab or the legend, and one picked
@@ -534,7 +553,7 @@ export default function MonsterDetailClient({ category, slug }: Props) {
               src={modelUrl}
               label={name}
               capsules={capsules}
-              attacks={attacks ?? undefined}
+              attacks={coloredAttacks ?? undefined}
               showAttacks={showAttacks}
               awaitAttacks={attacks === undefined}
               unusedMotions={unusedMotions ?? undefined}
@@ -552,7 +571,11 @@ export default function MonsterDetailClient({ category, slug }: Props) {
                 pinned={pinnedPart}
                 onPin={setPinnedPart}
                 onHover={setHoveredPart}
-                attacks={attacks ? { show: showAttacks, onShowChange: setShowAttacks } : undefined}
+                attacks={
+                  attacks
+                    ? { show: showAttacks, onShowChange: setShowAttacks, kinds: attackKinds }
+                    : undefined
+                }
                 hunter={
                   monster.base_scale ? { show: showHunter, onShowChange: setShowHunter } : undefined
                 }

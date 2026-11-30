@@ -611,9 +611,17 @@ reads 0):
 - **Site file**: `export-site` writes `public/models/monsters/emNN.attacks.json`:
   per attack, its motion slot, the frames (60 fps) it can hit in
   (`frame + 2·delay` up to `frame + 2·(delay + duration)`, delay and duration
-  being 30 Hz ticks), power, reaction, stun and capsules on their joints in
-  the bind pose. The 3D viewer shows them while the motion playing is in
-  that window.
+  being 30 Hz ticks), power, reaction, stun, element and capsules on their
+  joints in the bind pose. The 3D viewer shows them while the motion playing
+  is in that window.
+- **Element**: row byte 9 (object +0x25) holds element bits: 0x04 fire,
+  0x10 water, 0x40 thunder, 0x20 dragon, 0x80 ice. The hunter damage
+  function (EU game_sub 0x09C42F00) takes the first of them set, in that
+  order, and scales the damage by `(100 − resistance) / 100`; no bit set is a
+  physical hit, and the file leaves `element` out. Bit 0x01, on nearly every
+  row, isn't tested there. Dragon is also on hits that look physical
+  (Tigrex's charges, the Rath family's bites, the elder dragons), and the
+  code cuts those by dragon resistance too.
 - **Stun**: the row's stun byte is the hunter's dizzy build-up, not the
   monster's KO value. The hunter dizzies when the gauge reaches 50; the
   150-tick value is the delay before the gauge drains, and the Faint skill

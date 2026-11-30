@@ -73,6 +73,8 @@ export interface ModelAttack {
   slot: number;
   from: number;
   to: number;
+  /** Its capsules' colour, a CSS colour or `var(…)`; `var(--color-attack)` if unset. */
+  color?: string;
   /** Each on the model's `bone_<joint>`, placed in the bind pose like `ModelCapsule`. */
   capsules: (Pick<ModelCapsule, "start" | "end" | "radius"> & { joint: number })[];
 }
@@ -1363,13 +1365,24 @@ export default function ModelViewer({
     const container = containerRef.current;
     if (status !== "ready" || !target || !container || !showAttacks || !attacks?.length) return;
     const { THREE, jointMount, frameHooks, now } = target;
-    const color = resolveColor(container, "var(--color-attack)");
+    const colors = new Map<string, string>();
+    const colorOf = (css: string) => {
+      let color = colors.get(css);
+      if (color === undefined) colors.set(css, (color = resolveColor(container, css)));
+      return color;
+    };
     const shown = attacks.map((attack) => ({
       attack,
       shapes: attack.capsules.flatMap((capsule) => {
         const mounted = jointMount(capsule.joint);
         if (!mounted) return [];
-        const shape = capsuleShape(THREE, capsule, color, ATTACK_OPACITY, capsuleStyle);
+        const shape = capsuleShape(
+          THREE,
+          capsule,
+          colorOf(attack.color ?? "var(--color-attack)"),
+          ATTACK_OPACITY,
+          capsuleStyle,
+        );
         shape.visible = false;
         mountShape(shape, mounted);
         return [shape];
