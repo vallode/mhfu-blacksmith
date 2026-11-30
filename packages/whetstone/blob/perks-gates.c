@@ -216,7 +216,18 @@ static int gates_progress(const gate_t *g, u32 *out) {
     *out = data->gate_keyquest;
     return 1;
   }
-  /* Picks, nets and gathered are another pass's. */
+  if (g->what == CT_PICKS) {
+    *out = data->gate_picks;
+    return 1;
+  }
+  if (g->what == CT_NETS) {
+    *out = data->gate_nets;
+    return 1;
+  }
+  if (g->what == CT_GATHERED) {
+    *out = data->gate_gathered;
+    return 1;
+  }
   return 0;
 }
 

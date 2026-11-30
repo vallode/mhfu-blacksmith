@@ -692,6 +692,8 @@ export function applyMods(
         const items = FIRST_CALL_SITE + calls.length;
         for (const { name, index } of perks.tacticianItems.sites) externs[name] = items + index;
         calls.push(...perks.tacticianItems.calls);
+        externs.rf_perks_kits_site = next(perks.kits);
+        calls.push(...perks.kits);
       }
       const install = (lean: boolean) => {
         const all = lean ? objects : [...objects, ...optional];
@@ -737,6 +739,7 @@ export function applyMods(
                 rf_perks_tactician_items_tactician_site: NO_SITE,
                 rf_perks_tactician_items_bombs_site: NO_SITE,
                 rf_perks_tactician_items_bombs_flag_site: NO_SITE,
+                rf_perks_kits_site: NO_SITE,
               }),
           },
           data,

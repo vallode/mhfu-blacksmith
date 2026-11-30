@@ -47,6 +47,7 @@ extern const u8 rf_perks_gathering[];      /* 1 when found, else 0 */
 extern const u8 rf_gathering_nodes[];      /* get_area_nodes(quest, stage) */
 extern const u8 rf_gathering_table[];      /* weight table(quest, index) */
 extern u8 *const rf_gathering_quest[];     /* the global holding the quest object */
+void kits_gathered(void);                 /* perks-kits.c: the gates' gather count */
 
 #define HUD_HUNTER 0x530
 #define HUNTER_AREA 0x29a
@@ -183,6 +184,7 @@ int gathering_call(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
   if (!(u32)rf_perks_gathering) return 0;
   if ((u32)rf_perks_gathering_site == 0xffff || m->site != (u32)rf_perks_gathering_site) return 0;
+  kits_gathered();
   const int luck = gathering_owned("Forager's Luck");
   const int keen = gathering_owned("Keen Eye");
   if (!luck && !keen) return 0;

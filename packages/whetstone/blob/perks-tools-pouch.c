@@ -35,6 +35,7 @@
 extern const u8 rf_perks_tools_pouch[];      /* 1 when the item table, paint and break code were found */
 extern const u8 rf_perks_tools_pouch_site[]; /* the paint update call's site; the break is +1 */
 extern u8 rf_item_table[];                   /* the item records, 24 bytes each */
+int kits_roll(struct rf_menu *m);            /* perks-kits.c: a Mega kit never breaks */
 
 /* The monster's paint flag and timer (a Paintball hit sets them). */
 #define PAINT_FLAG 0x3d0
@@ -181,6 +182,7 @@ static void painted(struct rf_menu *m) {
 
 /* The break roll's RNG: every other frame, a remainder no tool's break roll breaks on. */
 static void sturdier(struct rf_menu *m) {
+  if (kits_roll(m)) return;
   u8 *hunter = (u8 *)m->s2;
   if (!hunter || !paint_skip) return;
   const u32 tool = *(u16 *)(hunter + HUNTER_TOOL);

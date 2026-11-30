@@ -58,6 +58,7 @@ import { prepareVitals, VITALS_OFF } from "./perks-vitals.js";
 import { BARE_ISLE_OFF, prepareBareIsle } from "./perks-bare-isle.js";
 import { prepareFelyne } from "./perks-felyne.js";
 import { prepareGates } from "./perks-gates.js";
+import { prepareKits } from "./perks-kits.js";
 import { findSoundExterns } from "./send-all.js";
 
 /** The Guild Hall Felyne's talk ID (`blob/perks.c`'s `FELYNE`). */
@@ -220,6 +221,8 @@ export interface Perks {
   bareIsle: HookCall[];
   /** The Comrade's Bell's and Kitchen's calls (`rf_perks_felyne_site`). */
   felyne: HookCall[];
+  /** The kits' use-at-spot slots and the break consume (`rf_perks_kits_site`). */
+  kits: HookCall[];
   /** Tables the blob needs per disc (the carves-rewards pointer table). */
   data?: Record<string, Buffer>;
   /** Where in `calls` the carves-rewards track's calls start, when they went in. */
@@ -453,6 +456,16 @@ export function preparePerks(
     Object.assign(externs, comrade.externs, { rf_perks_felyne: 1 });
   }
 
+  // The kits: the gather button at a mining or bug point, and the gates' tool/gather counts.
+  const kits = prepareKits(vanillaEboot, gameTask);
+  const kitsCalls = typeof kits === "string" ? [] : kits.calls;
+  if (typeof kits === "string") {
+    notes.push(`The gathering kits aren't in: ${kits}.`);
+    Object.assign(externs, { rf_perks_kits: 0, rf_perks_kits_pouch: 0 });
+  } else {
+    Object.assign(externs, kits.externs);
+  }
+
   // The gates' progress: the game's cleared-quest test; without it the gates stay at zero
   // off the design board.
   const gates = prepareGates(vanillaEboot);
@@ -476,6 +489,7 @@ export function preparePerks(
     tacticianMoves,
     bareIsle,
     felyne,
+    kits: kitsCalls,
 
     notes,
   };

@@ -80,6 +80,10 @@ struct rf_save_data {
   u16 gate_area[7];  /* by charted area, day and night together */
   u16 gate_naked;    /* quests cleared with no armor on */
   u16 gate_keyquest; /* key quests cleared */
+  /* Guild perks' kit counters (perks-kits.c): tools broken and gathers done */
+  u16 gate_picks;    /* pickaxes broken */
+  u16 gate_nets;     /* bug nets broken */
+  u16 gate_gathered; /* points gathered */
 };
 
 /* The save's Guild Points (u32). */

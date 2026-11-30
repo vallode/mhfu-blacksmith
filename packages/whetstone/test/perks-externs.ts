@@ -50,4 +50,7 @@ export const PERKS_OFF: Record<string, number> = {
   rf_perks_vitals_spawn_record: 0,
   rf_perks_gates: 0,
   rf_gates_cleared: 0,
+  rf_perks_kits: 0,
+  rf_perks_kits_site: NO_SITE,
+  rf_perks_kits_pouch: 0,
 };
