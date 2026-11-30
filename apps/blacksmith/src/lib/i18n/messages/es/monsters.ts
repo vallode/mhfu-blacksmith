@@ -45,9 +45,9 @@ export const monsters: Messages["monsters"] = {
     },
   },
   attacks: {
-    note: "Los golpes de cada movimiento, numerados como en la lista de movimientos del modelo 3D. El daño es antes del multiplicador de ataque de la misión.",
+    note: "Los golpes de cada ataque, numerados como en la lista de ataques del modelo 3D. El daño es antes del multiplicador de ataque de la misión.",
     columns: {
-      motion: "Mov.",
+      attack: "Ataque",
       hits: "Golpes",
       damage: "Daño",
       stun: "Aturd.",
@@ -58,6 +58,7 @@ export const monsters: Messages["monsters"] = {
       hits: "Golpes del movimiento con estos valores",
       stun: "Acumulación de aturdimiento del cazador",
       guard: "Retroceso al bloquear",
+      notInModel: "No está en la lista de ataques del modelo 3D",
     },
     hits: (n: string) => `×${n}`,
     status: (status: string, value: string) => `${status} ${value}`,

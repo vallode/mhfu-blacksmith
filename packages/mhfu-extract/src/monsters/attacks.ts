@@ -448,14 +448,25 @@ export interface SiteAttack {
 
 export interface SiteAttacks {
   attacks: SiteAttack[];
+  /**
+   * The slots of the model's motions, in the order its motions file holds
+   * them and the site's 3D viewer lists them. The viewer numbers attacks by
+   * their place among the motions here that have one, and so does the
+   * site's Attacks tab; an attack whose slot isn't here has no motion to show.
+   */
+  motions?: number[];
 }
 
 const round = (v: number) => Math.round(v * 10) / 10;
 
-/** The site's attack file: each spawn's window and shapes, placed with the skeleton's bind pose. */
+/**
+ * The site's attack file: each spawn's window and shapes, placed with the
+ * skeleton's bind pose, and the model's motion slots (`SiteAttacks.motions`).
+ */
 export function buildSiteAttacks(
   spawns: AttackSpawn[],
   joints: JointPositions,
+  motions?: readonly number[],
 ): { attacks: SiteAttacks; skipped: string[] } {
   const attacks: SiteAttack[] = [];
   const skipped = new Set<string>();
@@ -513,5 +524,8 @@ export function buildSiteAttacks(
     seen.add(key);
     attacks.push(attack);
   }
-  return { attacks: { attacks }, skipped: [...skipped] };
+  return {
+    attacks: { attacks, ...(motions && { motions: [...motions] }) },
+    skipped: [...skipped],
+  };
 }

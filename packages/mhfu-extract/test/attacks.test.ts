@@ -255,7 +255,9 @@ test("buildSiteAttacks places shapes and turns ticks into motion frames", () => 
       spawn([{ ...capsule, start: [...capsule.start], end: [...capsule.end] }], fiery),
     ],
     joints,
+    [0, 5, 9],
   );
+  assert.deepEqual(attacks.motions, [0, 5, 9]);
   assert.deepEqual(attacks.attacks, [
     {
       slot: 5,

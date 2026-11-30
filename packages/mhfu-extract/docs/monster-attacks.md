@@ -12,7 +12,10 @@ every frame the spawner asks about, and reads back each attack object it
 makes (vallode/mhfu-blacksmith#300). `export-site` writes the result to
 `apps/blacksmith/public/models/monsters/emNN.attacks.json`, one file per
 monster. The 3D viewer draws the capsules, and the monster page's Attacks
-tab lists each motion's hits. EU disc only.
+tab lists each motion's hits. The file also lists the model's motion slots
+(`motions`, in the order of its motions file): the viewer numbers attacks
+by their place among the motions that attack, and the tab numbers its
+rows the same way. EU disc only.
 
 To refresh the files after changing what they hold (from the repo root):
 
