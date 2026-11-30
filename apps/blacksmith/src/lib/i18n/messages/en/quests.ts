@@ -173,6 +173,8 @@ export const quests = {
     hint: "Select a point or an area's monsters to see its details.",
     /** A map with no gathering points and no monster spawns. */
     empty: "This map has no gathering points or monsters.",
+    /** Above the secret area's points, from the button under a map that leaves it out. */
+    secretOffMap: "The game's map doesn't show the secret area.",
   },
   rewards: {
     /** Reward table headings, by kind (lib/quests REWARD_KINDS). */
