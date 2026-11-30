@@ -45,6 +45,7 @@ import type { LoadedOverlay } from "../game/load.js";
 import type { Report } from "../report.js";
 import type { HookCall, HookSites } from "./game-hooks.js";
 import { findTextExterns } from "./hud-text.js";
+import { prepareAcclimation } from "./perks-acclimation.js";
 import { prepareClimate } from "./perks-climate.js";
 import { findUnique, hiLo, jumpTarget, maskImmediates } from "./mips.js";
 import { prepareCarvesRewards } from "./perks-carves-rewards.js";
@@ -221,6 +222,8 @@ export interface Perks {
   tacticianItems: { calls: HookCall[]; sites: { name: string; index: number }[] };
   /** Provoker's, Hold the Line's and Long Roll's calls (`rf_perks_tactician_site`). */
   tacticianMoves: HookCall[];
+  /** The Acclimation perks' calls (`rf_perks_acclimation_site`). */
+  acclimation: HookCall[];
   /** The Bare Isle's calls (`rf_perks_bare_isle_site`). */
   bareIsle: HookCall[];
   /** The Comrade's Bell's and Kitchen's calls (`rf_perks_felyne_site`). */
@@ -466,6 +469,16 @@ export function preparePerks(
     Object.assign(externs, moves.externs, { rf_perks_tactician_calls: moves.calls.length });
   }
 
+  // Desert, Volcano and Snowy Mountains Acclimation: their drinks last twice as long.
+  const acclimation = prepareAcclimation(vanillaEboot, gameTask);
+  const acclimationCalls = typeof acclimation === "string" ? [] : acclimation.calls;
+  if (typeof acclimation === "string") {
+    notes.push(`The Acclimation perks aren't in: ${acclimation}.`);
+    Object.assign(externs, { rf_perks_acclimation: 0, rf_perks_acclimation_stage: 0 });
+  } else {
+    Object.assign(externs, acclimation.externs);
+  }
+
   // The Bare Isle: skills with no armor on.
   const bare = prepareBareIsle(vanillaEboot, gameTask, sites);
   const bareIsle = typeof bare === "string" ? [] : bare.calls;
@@ -514,6 +527,7 @@ export function preparePerks(
     data: { ...carvesData, ...fortuneData },
     tacticianItems: { calls: items.calls, sites: items.sites },
     tacticianMoves,
+    acclimation: acclimationCalls,
     bareIsle,
     felyne,
     kits: kitsCalls,

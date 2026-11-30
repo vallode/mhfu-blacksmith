@@ -699,6 +699,8 @@ export function applyMods(
         calls.push(...perks.fortune);
         externs.rf_perks_surveys_site = next(perks.surveys);
         calls.push(...perks.surveys);
+        externs.rf_perks_acclimation_site = next(perks.acclimation);
+        calls.push(...perks.acclimation);
       }
       const install = (lean: boolean) => {
         const all = lean ? objects : [...objects, ...optional];
@@ -747,6 +749,7 @@ export function applyMods(
                 rf_perks_tactician_items_bombs_flag_site: NO_SITE,
                 rf_perks_kits_site: NO_SITE,
                 rf_perks_fortune_site: NO_SITE,
+                rf_perks_acclimation_site: NO_SITE,
               }),
           },
           data,
