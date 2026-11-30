@@ -45,6 +45,7 @@ import type { HookCall, HookSites } from "./game-hooks.js";
 import { findTextExterns } from "./hud-text.js";
 import { findUnique, hiLo, jumpTarget, maskImmediates } from "./mips.js";
 import { findSoundExterns } from "./send-all.js";
+import { prepareCarvesRewards } from "./perks-carves-rewards.js";
 
 /** The Guild Hall Felyne's talk ID (`blob/perks.c`'s `FELYNE`). */
 export const PERKS_NPC = 0x14;
@@ -186,9 +187,16 @@ export interface Perks {
   externs: Record<string, number>;
   /**
    * Its calls of hook 8, in order: the chat talk's in `lobby_task`, the map
-   * draw's `has_map`, then the reaction handlers' `has_skill` calls.
+   * draw's `has_map`, the reaction handlers' `has_skill` calls, then the
+   * carves-rewards track's `register_spot` calls when they went in.
    */
   calls: HookCall[];
+  /** Tables the blob needs per disc (the carves-rewards pointer table). */
+  data?: Record<string, Buffer>;
+  /** Where in `calls` the carves-rewards track's calls start, when they went in. */
+  carvesRewards?: number;
+  /** Why the carves-rewards perks didn't go in, for the report. */
+  carvesRewardsNote?: string;
 }
 
 /** The perks' calls and externs, or why they can't be found. */
@@ -196,6 +204,7 @@ export function preparePerks(
   vanillaEboot: Buffer,
   lobbyTask: LoadedOverlay,
   gameTask: LoadedOverlay,
+  gameSub: LoadedOverlay,
   sites: HookSites,
 ): Perks | string {
   const mismatch = "this game's town talk code doesn't match";
@@ -278,28 +287,36 @@ export function preparePerks(
   const [[hud, uses] = [0, 0]] = [...huds].sort((a, b) => b[1] - a[1]);
   if (uses < 2) return mismatch;
 
-  return {
-    externs: {
-      ...text,
-      ...sound,
-      rf_chat_talk: talk,
-      rf_show_message: showMessage,
-      rf_town_hud: hud,
-    },
-    calls: [
-      { call: base + talkCalls[0]!, target: talk, overlay: lobbyTask },
-      { call: segment.vaddr + (mapCalls[0]! - segment.offset), target: hasMap },
-      ...nerveCalls,
-    ],
+  const externs: Record<string, number> = {
+    ...text,
+    ...sound,
+    rf_chat_talk: talk,
+    rf_show_message: showMessage,
+    rf_town_hud: hud,
   };
+  const calls: HookCall[] = [
+    { call: base + talkCalls[0]!, target: talk, overlay: lobbyTask },
+    { call: segment.vaddr + (mapCalls[0]! - segment.offset), target: hasMap },
+    ...nerveCalls,
+  ];
+  const carves = prepareCarvesRewards(vanillaEboot, segment, gameTask, gameSub);
+  if (typeof carves === "string") {
+    externs.rf_perks_carves_rewards = 0;
+    return { externs, calls, carvesRewardsNote: carves };
+  }
+  const carvesRewards = calls.length;
+  Object.assign(externs, carves.externs, { rf_perks_carves_rewards: 1 });
+  calls.push(...carves.calls);
+  return { externs, calls, data: carves.data, carvesRewards };
 }
 
 export const perksObjects = () => decodeObjects(PERKS_OBJECTS);
 
-export const perksReport = (): Report => ({
+export const perksReport = (carvesRewardsNote?: string): Report => ({
   title: "Guild perks",
   notes: [
-    "The Nerve perks are in: while owned, a monster's roars, wind pressure and tremors don't stop you, its subspecies and rare species too. The rest are a preview: the Guild Hall Felyne shows the tree of perks Guild Points will buy for good, in place of her chat, opened by hunting each monster, questing in each area and more.",
+    "The Nerve perks and the Trophy perks are in: while owned, a monster's roars, wind pressure and tremors don't stop you, and it gives one more carve, its subspecies and rare species too. The rest are a preview: the Guild Hall Felyne shows the tree of perks Guild Points will buy for good, in place of her chat, opened by hunting each monster, questing in each area and more.",
+    ...(carvesRewardsNote ? [`The Trophy perks aren't in: ${carvesRewardsNote}.`] : []),
   ],
   lines: [],
   summary: "Guild perks: the tree of perks Guild Points will buy",

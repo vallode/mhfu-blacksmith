@@ -34,6 +34,8 @@ const EXTERNS = {
   rf_sound_object: 0x08a62d8c,
   rf_reward_confirm: 0x4000,
   rf_perks_board: 1,
+  rf_perks_carves_rewards: 0,
+  rf_perks_carves_rewards_site: 0xffff,
 };
 /** The chat talk's call in lobby_task, and the map draw's has_map (EU). */
 const TALK_CALL = 0x09a7af38;
@@ -80,10 +82,13 @@ const DOWN = 0x40;
 
 /** The Guild Hall: the Felyne's talk and the map's check through hook 8, and the pad. */
 function hall({ points = 5000, board = false } = {}) {
-  const blob = linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...perksObjects()], BLOB, {
-    ...EXTERNS,
-    rf_perks_board: board ? 2 : 1,
-  });
+  const blob = linkBlob(
+    [...decodeObjects(RUNTIME_OBJECTS), ...perksObjects()],
+    BLOB,
+    { ...EXTERNS, rf_perks_board: board ? 2 : 1 },
+    Infinity,
+    { rf_perks_carves_species: Buffer.alloc(1088) },
+  );
   const cpu = new Cpu();
   cpu.write(BLOB, blob.image);
   const hooks = assembleHooks(
