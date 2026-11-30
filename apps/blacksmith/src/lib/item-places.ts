@@ -318,6 +318,7 @@ export function gatherPointsLabel(points: GatherPlace["points"]): string {
         ...(numbered.length > 0
           ? [`area${numbered.length > 1 ? "s" : ""} ${numbered.join(", ")}`]
           : []),
+        ...(areas.some((a) => a < 0) ? ["Secret Area"] : []),
       ];
       return `${KIND_LABELS[kind]}: ${parts.join(", ")}`;
     })

@@ -38,6 +38,7 @@ import {
   type ItemCombinations,
 } from "@/lib/combinations";
 import { ownedItemCounts } from "@/lib/hunter-progress";
+import { gatherPointsLabel } from "@/lib/i18n/place-labels";
 import type { Messages } from "@/lib/i18n/messages";
 import { itemCategory } from "@/lib/item-categories";
 import type { FarmPlace, GatherPlace, ShopPlace } from "@/lib/item-places";
@@ -391,20 +392,6 @@ function GatherPlaces({
       </p>
     </div>
   );
-}
-
-/** "Mining: areas 2, 5 · Gathering: Base Camp, area 3", in the site's language. */
-function gatherPointsLabel(t: Messages["items"]["gathering"], points: GatherPlace["points"]) {
-  return points
-    .map(({ kind, areas }) => {
-      const numbered = areas.filter((a) => a > 0);
-      const places = [
-        ...(areas.includes(0) ? [t.baseCamp] : []),
-        ...(numbered.length > 0 ? [t.areas(numbered)] : []),
-      ];
-      return t.points(t.kinds[kind], places.join(", "));
-    })
-    .join(" · ");
 }
 
 /** Which stages of a shop's stock have the item: "From the start", "Stages 1, 3 and 5 of 5". */

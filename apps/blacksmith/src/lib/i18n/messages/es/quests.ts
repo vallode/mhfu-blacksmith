@@ -120,7 +120,8 @@ export const quests: Messages["quests"] = {
       fish: "Pesca",
     },
     monsters: "Monstruos",
-    area: (area: number) => (area === 0 ? "Campamento base" : `Zona ${area}`),
+    area: (area: number) =>
+      area === 0 ? "Campamento base" : area < 0 ? "Zona secreta" : `Zona ${area}`,
     pointLabel: (area: string, kind: string) => `${area}, ${kind}`,
     monsterAreaLabel: (area: string, species: string) => `${area}, ${species}`,
     areaHeading: (area: string) => `${area}:`,

@@ -9,6 +9,7 @@ import MapIcon from "@/components/MapIcon";
 import StepSelector from "@/components/StepSelector";
 import { useLocale, useT } from "@/context/LanguageContext";
 import { AREA_MAP_SIZE, areaMapSrc, nextSelection, type AreaMap as Data } from "@/lib/area-maps";
+import { areaNumber } from "@/lib/area-numbers";
 import { useAreaMap, useItems } from "@/lib/client-data";
 import { cn } from "@/lib/cn";
 import type { GatherKind, GatherPlace } from "@/lib/item-places";
@@ -231,7 +232,8 @@ function AreaMap({
     })),
     ...spawnAreas(spawns ?? []).map((area, i) => ({
       key: `monsters-${i}`,
-      area: area.area,
+      // Spawns carry the stage index, as gathering.json does; the points are already numbered.
+      area: areaNumber(map.texture, area.area),
       x: area.x,
       y: area.y,
       monsterArea: area,

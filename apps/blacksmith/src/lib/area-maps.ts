@@ -195,4 +195,5 @@ export function nextSelection(
 
 export const areaMapSrc = (texture: string) => `/images/area-maps/${texture}.png`;
 
-export const areaLabel = (area: number) => (area === 0 ? "Base Camp" : `Area ${area}`);
+export const areaLabel = (area: number) =>
+  area === 0 ? "Base Camp" : area < 0 ? "Secret Area" : `Area ${area}`;

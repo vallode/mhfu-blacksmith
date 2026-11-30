@@ -153,8 +153,8 @@ export const quests = {
     },
     /** Monster spawns on the map, aggregated by area. */
     monsters: "Monsters",
-    /** 0 is the Base Camp, then the map's numbered areas. */
-    area: (area: number) => (area === 0 ? "Base Camp" : `Area ${area}`),
+    /** 0 is the Base Camp, then the map's numbered areas; below 0, its secret area (lib/area-numbers SECRET_AREA). */
+    area: (area: number) => (area === 0 ? "Base Camp" : area < 0 ? "Secret Area" : `Area ${area}`),
     /** A point's marker, read out: "Area 3, Mining". */
     pointLabel: (area: string, kind: string) => `${area}, ${kind}`,
     /** A monster area's marker, read out: "Area 3, 2 species". */
