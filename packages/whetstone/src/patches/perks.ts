@@ -53,6 +53,7 @@ import { prepareToolsPouch } from "./perks-tools-pouch.js";
 import { prepareTacticianItems } from "./perks-tactician-items.js";
 import { prepareTacticianMoves } from "./perks-tactician-moves.js";
 import { BARE_ISLE_OFF, prepareBareIsle } from "./perks-bare-isle.js";
+import { prepareFelyne } from "./perks-felyne.js";
 import { findSoundExterns } from "./send-all.js";
 
 /** The Guild Hall Felyne's talk ID (`blob/perks.c`'s `FELYNE`). */
@@ -211,6 +212,8 @@ export interface Perks {
   tacticianMoves: HookCall[];
   /** The Bare Isle's calls (`rf_perks_bare_isle_site`). */
   bareIsle: HookCall[];
+  /** The Comrade's Bell's and Kitchen's calls (`rf_perks_felyne_site`). */
+  felyne: HookCall[];
   /** Tables the blob needs per disc (the carves-rewards pointer table). */
   data?: Record<string, Buffer>;
   /** Where in `calls` the carves-rewards track's calls start, when they went in. */
@@ -414,6 +417,16 @@ export function preparePerks(
   if (typeof bare === "string") notes.push(`The Bare Isle perks aren't in: ${bare}.`);
   Object.assign(externs, typeof bare === "string" ? BARE_ISLE_OFF : bare.externs);
 
+  // The Comrade's Bell: the comrade's faint, attack and defense, and the Kitchen's roll.
+  const comrade = prepareFelyne(gameTask, gameSub, hasSkill);
+  const felyne = typeof comrade === "string" ? [] : comrade.calls;
+  if (typeof comrade === "string") {
+    notes.push(`The Felyne perks aren't in: ${comrade}.`);
+    externs.rf_perks_felyne = 0;
+  } else {
+    Object.assign(externs, comrade.externs, { rf_perks_felyne: 1 });
+  }
+
   return {
     externs,
     calls,
@@ -425,6 +438,7 @@ export function preparePerks(
     tacticianItems: { calls: items.calls, sites: items.sites },
     tacticianMoves,
     bareIsle,
+    felyne,
     notes,
   };
 }

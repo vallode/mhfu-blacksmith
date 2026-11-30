@@ -681,6 +681,8 @@ export function applyMods(
         }
         externs.rf_perks_tools_pouch_site = next(perks.toolsPouch);
         calls.push(...perks.toolsPouch);
+        externs.rf_perks_felyne_site = next(perks.felyne);
+        calls.push(...perks.felyne);
         externs.rf_perks_bare_isle_site = next(perks.bareIsle);
         calls.push(...perks.bareIsle);
         externs.rf_perks_tactician_site = next(perks.tacticianMoves);
@@ -725,6 +727,7 @@ export function applyMods(
                 rf_perks_carves_rewards_site: NO_SITE,
                 rf_perks_gathering_site: NO_SITE,
                 rf_perks_tools_pouch_site: NO_SITE,
+                rf_perks_felyne_site: NO_SITE,
                 rf_perks_bare_isle_site: NO_SITE,
                 rf_perks_tactician_site: NO_SITE,
                 rf_perks_tactician_items_site: NO_SITE,

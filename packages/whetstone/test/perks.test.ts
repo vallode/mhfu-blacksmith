@@ -60,6 +60,9 @@ const EXTERNS = {
   rf_perks_monsters: 0x08a62c80,
   rf_perks_em_chunks: 0x09bb89b0,
   rf_perks_camera: 0x08a631b0,
+  // The Felyne track isn't hooked here (its own test): no sites, not found.
+  rf_perks_felyne_site: 0xffff,
+  rf_perks_felyne: 0,
 };
 /** The chat talk's call in lobby_task, and the map draw's has_map (EU). */
 const TALK_CALL = 0x09a7af38;
@@ -105,11 +108,11 @@ const LEFT = 0x80;
 const DOWN = 0x40;
 
 /** The Guild Hall: the Felyne's talk and the map's check through hook 8, and the pad. */
-function hall({ points = 5000, board = false } = {}) {
+function hall({ points = 5000, board = false, felyne = false } = {}) {
   const blob = linkBlob(
     [...decodeObjects(RUNTIME_OBJECTS), ...perksObjects()],
     BLOB,
-    { ...EXTERNS, rf_perks_board: board ? 2 : 1 },
+    { ...EXTERNS, rf_perks_board: board ? 2 : 1, rf_perks_felyne: felyne ? 1 : 0 },
     Infinity,
     { rf_perks_carves_species: Buffer.alloc(1088) },
   );
@@ -442,6 +445,15 @@ test("no perk is in yet: the map draw is the game's own check", () => {
   assert.equal(h.map(0), 0);
   assert.equal(h.map(1), 1);
   assert.equal(h.mapChecks(), 2);
+});
+
+test("the Felyne perks are for sale once their code is found", () => {
+  const h = hall({ felyne: true });
+  h.open();
+  h.press(CROSS);
+  for (const button of [UP, DOWN, LEFT, DOWN]) h.press(button);
+  assert.equal(h.chosen(), "Comrade's Bell");
+  assert.deepEqual(h.shown().slice(-4, -2), ["Comrade's Bell", "20,000 GP"]);
 });
 
 test("an owned Nerve answers for its monster and its variants; others run the game's check", () => {
