@@ -482,6 +482,8 @@ export function preparePerks(
     Object.assign(externs, { rf_perks_acclimation: 0, rf_perks_acclimation_stage: 0 });
   } else {
     Object.assign(externs, acclimation.externs);
+  }
+
   // Weighted Knives and Quick Trapper: the hit hook and the trap tool's check.
   const gear = prepareTacticianGear(gameTask, gameSub, hasSkill);
   const tacticianGear = typeof gear === "string" ? [] : gear.calls;
