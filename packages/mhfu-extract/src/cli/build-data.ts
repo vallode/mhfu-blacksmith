@@ -45,7 +45,8 @@ export type CopiedTarget =
   | "farm"
   | "awards"
   | "motion-values"
-  | "kitchen";
+  | "kitchen"
+  | "comrades";
 const COPIED_TARGETS: CopiedTarget[] = [
   "quests",
   "gathering",
@@ -56,6 +57,7 @@ const COPIED_TARGETS: CopiedTarget[] = [
   "awards",
   "motion-values",
   "kitchen",
+  "comrades",
 ];
 /**
  * Copied targets `extract` skips with a warning when it can't find them: a
@@ -68,6 +70,7 @@ const OPTIONAL_TARGETS: CopiedTarget[] = [
   "awards",
   "motion-values",
   "kitchen",
+  "comrades",
 ];
 export type BuildTarget = CategoryName | "items" | CopiedTarget;
 export const BUILD_TARGETS: BuildTarget[] = [...CATEGORY_NAMES, "items", ...COPIED_TARGETS];
@@ -299,6 +302,8 @@ async function copiedFiles(
     return { files: ["motion-values.json"], name: (content) => content };
   // The kitchen refers only to itself: its text goes into data/strings as it is.
   if (target === "kitchen") return { files: ["kitchen.json"], name: (content) => content };
+  // The Comrades refer to monsters by ID: their text goes into data/strings as it is.
+  if (target === "comrades") return { files: ["comrades.json"], name: (content) => content };
   if (target === "combinations")
     return { files: ["combinations.json"], name: nameCombinationItems };
   const from = path.join(extractedDir, "quests");

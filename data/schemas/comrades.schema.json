@@ -1,0 +1,187 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Felyne Comrades file",
+  "description": "The Felyne Comrades, read from game_sub.ovl, the EBOOT and the message files (EU disc): their Comrade Skills with each one's cost and unlock, their levels, the Comrade Board's training and each temperament's attack preference. Text is in data/strings under comrade_skill, comrade_skill_description, comrade_training, comrade_training_description, comrade_temperament and comrade_attack_pref, by each record's id.",
+  "type": "object",
+  "required": ["skills", "levels", "training", "temperaments", "attack_prefs"],
+  "additionalProperties": false,
+  "properties": {
+    "skills": {
+      "type": "array",
+      "description": "The 36 Comrade Skills, by id: the skill's bit in a Comrade's learned and unlocked masks",
+      "minItems": 36,
+      "maxItems": 36,
+      "items": {
+        "type": "object",
+        "required": ["id", "cost", "menu", "unlock"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "integer", "minimum": 0, "maximum": 35 },
+          "cost": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Comrade Points to learn it; unlearning gives half back"
+          },
+          "menu": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 35,
+            "description": "Its place on the Comrade Board's skill list"
+          },
+          "unlock": {
+            "type": "array",
+            "description": "The ways it unlocks: any one does",
+            "minItems": 1,
+            "items": { "$ref": "#/definitions/unlock" }
+          }
+        }
+      }
+    },
+    "levels": {
+      "type": "array",
+      "description": "Comrade levels 1-20 and each level's stats (before training and bonuses)",
+      "minItems": 20,
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "required": ["level", "next_xp", "attack", "defense", "health"],
+        "additionalProperties": false,
+        "properties": {
+          "level": { "type": "integer", "minimum": 1, "maximum": 20 },
+          "next_xp": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The Comrade's total experience that takes it to the next level; 0 at level 20"
+          },
+          "attack": { "type": "integer", "minimum": 0 },
+          "defense": { "type": "integer", "minimum": 0 },
+          "health": { "type": "integer", "minimum": 0 }
+        }
+      }
+    },
+    "training": {
+      "type": "array",
+      "description": "The Comrade Board's six regimens, by the save's regimen number (0 Rest, 1 Hand-to-Hand, 2 Dumbbells, 3 Sit-Ups, 4 Forms, 5 Meditation). Each Active Comrade rolls one outcome of its regimen after a quest",
+      "minItems": 6,
+      "maxItems": 6,
+      "items": {
+        "type": "object",
+        "required": ["id", "outcomes"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "integer", "minimum": 0, "maximum": 5 },
+          "outcomes": { "$ref": "#/definitions/outcomes" },
+          "capped_outcomes": {
+            "$ref": "#/definitions/outcomes",
+            "description": "Forms only: what it rolls once training has added 200 attack and defence between them"
+          }
+        }
+      }
+    },
+    "temperaments": {
+      "type": "array",
+      "description": "The 16 temperaments, by a Comrade record's temperament byte",
+      "minItems": 16,
+      "maxItems": 16,
+      "items": {
+        "type": "object",
+        "required": ["id", "attack_pref"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "integer", "minimum": 0, "maximum": 15 },
+          "attack_pref": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 5,
+            "description": "The attack preference the status screen shows for it (attack_prefs)"
+          }
+        }
+      }
+    },
+    "attack_prefs": {
+      "type": "array",
+      "description": "Attack preferences, from Bombs Only (0) to Doesn't Atk (5)",
+      "minItems": 6,
+      "maxItems": 6,
+      "items": {
+        "type": "object",
+        "required": ["id"],
+        "additionalProperties": false,
+        "properties": { "id": { "type": "integer", "minimum": 0, "maximum": 5 } }
+      }
+    }
+  },
+  "definitions": {
+    "unlock": {
+      "oneOf": [
+        {
+          "type": "object",
+          "description": "Every Comrade has it",
+          "required": ["kind"],
+          "additionalProperties": false,
+          "properties": { "kind": { "const": "start" } }
+        },
+        {
+          "type": "object",
+          "description": "At this Comrade level",
+          "required": ["kind", "level"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "level" },
+            "level": { "type": "integer", "minimum": 2, "maximum": 20 }
+          }
+        },
+        {
+          "type": "object",
+          "description": "At this much Fondness",
+          "required": ["kind", "fondness"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "fondness" },
+            "fondness": { "type": "integer", "minimum": 1, "maximum": 7000 }
+          }
+        },
+        {
+          "type": "object",
+          "description": "With a downloadable gift's flag",
+          "required": ["kind"],
+          "additionalProperties": false,
+          "properties": { "kind": { "const": "gift" } }
+        },
+        {
+          "type": "object",
+          "description": "Slaying or capturing one of these monsters on a quest with the Comrade along",
+          "required": ["kind", "monsters"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "monster" },
+            "monsters": {
+              "type": "array",
+              "minItems": 1,
+              "items": { "type": "integer", "minimum": 0 },
+              "description": "Monster IDs (emID)"
+            }
+          }
+        }
+      ]
+    },
+    "outcomes": {
+      "type": "array",
+      "description": "One is rolled; the chances make 100. The experience, Fondness and points are multiplied by 1, 2, 2.5 or 3 for 0-3 Active Comrades at full Fondness",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["chance", "attack", "defense", "xp", "fondness", "points"],
+        "additionalProperties": false,
+        "properties": {
+          "chance": { "type": "integer", "minimum": 1, "maximum": 100 },
+          "attack": { "type": "integer" },
+          "defense": { "type": "integer" },
+          "xp": { "type": "integer", "minimum": 0 },
+          "fondness": { "type": "integer", "minimum": 0 },
+          "points": { "type": "integer", "minimum": 0 }
+        }
+      }
+    }
+  }
+}

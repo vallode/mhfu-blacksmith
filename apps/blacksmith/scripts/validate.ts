@@ -131,6 +131,7 @@ section("Validating IDs and strings…");
     "farm.json",
     "awards.json",
     "kitchen.json",
+    "comrades.json",
     ...weaponTypes.map((t) => `weapons/${t}.json`),
     ...ARMOR_SLOTS.map((s) => `armor/${s}.json`),
     ...monsterFiles.map((f) => `monsters/${f}`),
@@ -199,6 +200,23 @@ section("Validating IDs and strings…");
       for (const id of ids)
         if (!en[kind]?.[id])
           error(`kitchen.json: ${records} ${id} has no ${kind} in data/strings/en.json`);
+  }
+
+  // The Comrades' text, by their records' ids: every record has it all.
+  const comrades = readRawData<Record<string, { id: number }[]>>(dataDir, "comrades.json");
+  for (const [kind, records] of [
+    ["comrade_skill", "skills"],
+    ["comrade_skill_description", "skills"],
+    ["comrade_training", "training"],
+    ["comrade_training_description", "training"],
+    ["comrade_temperament", "temperaments"],
+    ["comrade_attack_pref", "attack_prefs"],
+  ] as const) {
+    const ids = new Set(comrades[records]!.map((r) => String(r.id)));
+    stale("en", en, kind, ids);
+    for (const id of ids)
+      if (!en[kind]?.[id])
+        error(`comrades.json: ${records} ${id} has no ${kind} in data/strings/en.json`);
   }
 
   console.log(

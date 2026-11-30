@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Game text in one language",
-  "description": "data/locales/<code>.json: the game's names and quest text in one language, keyed by English name (or quest ID; award and kitchen text by id). See src/lib/i18n/game-text.ts.",
+  "description": "data/locales/<code>.json: the game's names and quest text in one language, keyed by English name (or quest ID; award, kitchen and Comrade text by id). See src/lib/i18n/game-text.ts.",
   "type": "object",
   "additionalProperties": false,
   "properties": {
@@ -56,6 +56,19 @@
         "category": { "$ref": "#/definitions/byId" },
         "taste": { "$ref": "#/definitions/byId" },
         "chef_name": { "$ref": "#/definitions/byId" }
+      }
+    },
+    "comrade": {
+      "type": "object",
+      "description": "The Felyne Comrades' text (data/comrades.json), each section keyed by the record's id: skills and their Comrade Board lines, training regimens and their lines, temperaments and attack preferences.",
+      "additionalProperties": false,
+      "properties": {
+        "skill": { "$ref": "#/definitions/byId" },
+        "skill_description": { "$ref": "#/definitions/byId" },
+        "training": { "$ref": "#/definitions/byId" },
+        "training_description": { "$ref": "#/definitions/byId" },
+        "temperament": { "$ref": "#/definitions/byId" },
+        "attack_pref": { "$ref": "#/definitions/byId" }
       }
     }
   },

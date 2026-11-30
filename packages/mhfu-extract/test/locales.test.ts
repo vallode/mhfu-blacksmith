@@ -316,6 +316,28 @@ describe("locale files", () => {
     ]);
   });
 
+  test("merge replaces the Comrades' sections whole, and the check catches bad ones", async () => {
+    const existing: LocaleFile = {
+      kitchen: { skill: { "1": "k" } },
+      comrade: { skill: { "0": "old", "35": "gone" }, temperament: { "9": "t" } },
+    };
+    const merged = mergeLocale(
+      "es",
+      existing,
+      { names: {}, comrade: { skill: { "10": "b", "0": "a" } } },
+      "x",
+    );
+    assert.deepEqual(merged.comrade, { skill: { "0": "a", "10": "b" } });
+    // The kitchen's sections aren't touched by a run with only Comrade text.
+    assert.deepEqual(merged.kitchen, existing.kitchen);
+    assert.deepEqual(mergeLocale("es", existing, { names: {} }, "x").comrade, existing.comrade);
+    const schema = await loadLocaleSchema(DATA);
+    assert.deepEqual(
+      validateLocale({ comrade: { skill: { x: "a" }, chef_name: {} } } as LocaleFile, schema),
+      [`comrade.skill["x"]: ID isn't a number`, "comrade.chef_name: unknown section"],
+    );
+  });
+
   test("a new file gets the committed comment's wording", () => {
     const merged = mergeLocale("de", null, { names: {} }, "x");
     assert.match(

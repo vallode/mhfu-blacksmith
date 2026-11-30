@@ -33,6 +33,7 @@ const checks: [label: string, schema: string, files: string[]][] = [
   ["Pokke Farm", "farm", ["farm.json"]],
   ["Guild Card awards", "award", ["awards.json"]],
   ["Felyne Kitchen", "kitchen", ["kitchen.json"]],
+  ["Felyne Comrades", "comrades", ["comrades.json"]],
   ["skills", "skill", ["skills.json"]],
   ["motion values", "motion-values", ["motion-values.json"]],
   ["string tables", "strings", jsonFiles("strings")],

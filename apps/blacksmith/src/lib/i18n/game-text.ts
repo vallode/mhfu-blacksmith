@@ -48,6 +48,18 @@ export const KITCHEN_TEXT_KINDS = [
 
 export type KitchenTextKind = (typeof KITCHEN_TEXT_KINDS)[number];
 
+/** The Felyne Comrades' text sections, each keyed by its record's id in data/comrades.json. */
+export const COMRADE_TEXT_KINDS = [
+  "skill",
+  "skill_description",
+  "training",
+  "training_description",
+  "temperament",
+  "attack_pref",
+] as const;
+
+export type ComradeTextKind = (typeof COMRADE_TEXT_KINDS)[number];
+
 /** One language's game text. Every section is optional. */
 export type GameLocale = Partial<Record<GameTextKind, Record<string, string>>> & {
   /** Where the text came from, e.g. "EU disc ULES01213, extracted 2026-11-09". */
@@ -55,6 +67,7 @@ export type GameLocale = Partial<Record<GameTextKind, Record<string, string>>> &
   quest?: Record<string, Partial<QuestText>>;
   award?: Record<string, Partial<AwardText>>;
   kitchen?: Partial<Record<KitchenTextKind, Record<string, string>>>;
+  comrade?: Partial<Record<ComradeTextKind, Record<string, string>>>;
 };
 
 export interface GameText {
@@ -66,6 +79,8 @@ export interface GameText {
   award(id: number, field: keyof AwardText, english: string): string;
   /** The kitchen's `kind` text for record `id` in this language, or `english`. */
   kitchen(kind: KitchenTextKind, id: number, english: string): string;
+  /** The Comrades' `kind` text for record `id` in this language, or `english`. */
+  comrade(kind: ComradeTextKind, id: number, english: string): string;
 }
 
 export function gameText(locale: GameLocale | null): GameText {
@@ -75,6 +90,7 @@ export function gameText(locale: GameLocale | null): GameText {
     quest: (id, field, english) => locale.quest?.[String(id)]?.[field] || english,
     award: (id, field, english) => locale.award?.[String(id)]?.[field] || english,
     kitchen: (kind, id, english) => locale.kitchen?.[kind]?.[String(id)] || english,
+    comrade: (kind, id, english) => locale.comrade?.[kind]?.[String(id)] || english,
   };
 }
 
@@ -84,4 +100,5 @@ export const ENGLISH: GameText = {
   quest: (_id, _field, english) => english,
   award: (_id, _field, english) => english,
   kitchen: (_kind, _id, english) => english,
+  comrade: (_kind, _id, english) => english,
 };

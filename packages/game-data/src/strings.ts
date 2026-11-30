@@ -58,6 +58,18 @@ export const STRING_KINDS = {
   kitchen_taste: "taste index",
   /** A Felyne Chef's name: the name byte of the chef's save record, 0-191. */
   kitchen_chef_name: "chef name number",
+  /** Felyne Comrade Skills: the skill's bit in a Comrade's save record, 0-35 (`data/comrades.json`). */
+  comrade_skill: "Comrade Skill number",
+  /** A Comrade Skill's line on the Comrade Board. */
+  comrade_skill_description: "Comrade Skill number",
+  /** Comrade Board training: the regimen's number in the save, 0 Rest to 5 Meditation. */
+  comrade_training: "regimen number",
+  /** A training regimen's line on the Comrade Board. */
+  comrade_training_description: "regimen number",
+  /** A Felyne Comrade's temperament ("Bomb-lover"): its save record's temperament byte, 0-15. */
+  comrade_temperament: "temperament number",
+  /** A Comrade's attack preference ("Mainly Bombs"), 0-5, as a temperament gives it. */
+  comrade_attack_pref: "attack preference number",
   /** Quest text, from the disc: the quest ID. */
   quest: "quest ID",
   quest_goal: "quest ID",

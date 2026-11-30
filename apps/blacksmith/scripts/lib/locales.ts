@@ -1,6 +1,6 @@
 /**
  * Builds public/data/locale-<code>.json from data/locales/<code>.json: the
- * game's names, quest text, award text and kitchen text in other languages (see
+ * game's names, quest text, award text, kitchen text and Comrade text in other languages (see
  * src/lib/i18n/game-text.ts). Entries whose English key the site doesn't have
  * are dropped with a warning, since nothing would ever look them up (a
  * renamed weapon, a typo, a name the extractor spells differently).
@@ -173,6 +173,11 @@ export function buildLocaleBundles(dataDir: string): LocaleBundle[] {
     if (source.kitchen) {
       out.kitchen = source.kitchen;
       for (const section of Object.values(source.kitchen)) entries += Object.keys(section).length;
+    }
+    // The Comrades' text, by id, likewise.
+    if (source.comrade) {
+      out.comrade = source.comrade;
+      for (const section of Object.values(source.comrade)) entries += Object.keys(section).length;
     }
 
     return { code, json: JSON.stringify(out), entries, warnings };

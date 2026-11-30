@@ -60,6 +60,7 @@ export type FileKind =
   | { kind: "awards" }
   | { kind: "motion-values" }
   | { kind: "kitchen" }
+  | { kind: "comrades" }
   /** Not a file: built from the weapon and armor records (`equipmentIds`). */
   | { kind: "equipment-ids" };
 
@@ -85,6 +86,7 @@ export function fileKind(rel: string): FileKind | null {
     "awards.json": { kind: "awards" },
     "motion-values.json": { kind: "motion-values" },
     "kitchen.json": { kind: "kitchen" },
+    "comrades.json": { kind: "comrades" },
     "equipment-ids.json": { kind: "equipment-ids" },
   };
   return top[p] ?? null;
@@ -383,6 +385,21 @@ export function hydrate(kind: FileKind, raw: Doc, s: HydrateStrings): Doc {
           };
         }),
         chef_names: raw.chef_names.map(named("kitchen_chef_name", "name")),
+      };
+    }
+    case "comrades": {
+      const named = (kind: StringKind, extra?: StringKind) => (x: Obj) => ({
+        id: x.id,
+        name: en.name(kind, x.id),
+        ...(extra ? { description: en.name(extra, x.id) } : {}),
+        ...omit(x, ["id"]),
+      });
+      return {
+        ...raw,
+        skills: raw.skills.map(named("comrade_skill", "comrade_skill_description")),
+        training: raw.training.map(named("comrade_training", "comrade_training_description")),
+        temperaments: raw.temperaments.map(named("comrade_temperament")),
+        attack_prefs: raw.attack_prefs.map(named("comrade_attack_pref")),
       };
     }
     // Rows and numbers, and moves the site names itself: nothing to name.
@@ -818,6 +835,24 @@ export function dehydrate(
             return omit(x, ["description"]);
           }),
           chef_names: unnamed(named.chef_names, "kitchen_chef_name", "name"),
+        },
+        strings,
+      };
+    }
+    case "comrades": {
+      const unnamed = (list: Obj[], kind: StringKind, extra?: StringKind) =>
+        list.map((x) => {
+          setString(en, kind, x.id, x.name);
+          if (extra) setString(en, extra, x.id, x.description);
+          return omit(x, ["name", "description"]);
+        });
+      return {
+        raw: {
+          ...named,
+          skills: unnamed(named.skills, "comrade_skill", "comrade_skill_description"),
+          training: unnamed(named.training, "comrade_training", "comrade_training_description"),
+          temperaments: unnamed(named.temperaments, "comrade_temperament"),
+          attack_prefs: unnamed(named.attack_prefs, "comrade_attack_pref"),
         },
         strings,
       };

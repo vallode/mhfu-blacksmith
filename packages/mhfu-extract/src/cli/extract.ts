@@ -22,6 +22,7 @@ import { emitGunlanceShells } from "../emit/shells.js";
 import { emitShots } from "../emit/shots.js";
 import { weaponMoves } from "../overlay/weapon-moves.js";
 import { emitFarm } from "../emit/farm.js";
+import { emitComrades } from "../emit/comrades.js";
 import { emitKitchen } from "../emit/kitchen.js";
 import { dumpQuestRaw, type QuestRawEntry } from "../emit/quests-raw.js";
 import { dumpGunnerRaw } from "../emit/gunner-raw.js";
@@ -96,6 +97,7 @@ import {
 import { readShots, type ShotTables } from "../tables/shots.js";
 import { readShells, type ShellTables } from "../tables/shells.js";
 import { FARM_STAGE_ID, readFarmTables, readFishCaster } from "../tables/farm.js";
+import { readComradeTables } from "../tables/comrades.js";
 import { readKitchenTables } from "../tables/kitchen.js";
 import {
   KITCHEN_TEXT_FILES,
@@ -104,6 +106,7 @@ import {
   type KitchenLanguage,
   type KitchenText,
 } from "../strings/kitchen.js";
+import { ComradeTextError, readComradeText, type ComradeText } from "../strings/comrades.js";
 import {
   verifyResolverCoverage,
   type ResolverCoverageResult,
@@ -277,6 +280,31 @@ export async function loadKitchenText(
     if (!(error instanceof KitchenTextError)) throw error;
     console.warn(
       `Warning: no ${language} kitchen text in ${skills.rel} and ${text.rel}. ${error.message}`,
+    );
+    return null;
+  }
+}
+
+/**
+ * The Felyne Comrades' text in one EU language (`strings/comrades.ts`), or
+ * null with a warning if its files don't hold it. Languages other than
+ * English are checked against `english`.
+ */
+export async function loadComradeText(
+  unpacked: string,
+  region: Region,
+  language: KitchenLanguage,
+  english?: ComradeText,
+): Promise<ComradeText | null> {
+  const files = KITCHEN_TEXT_FILES[language];
+  const skills = await loadMessageFile(unpacked, region, files.skills);
+  const text = await loadMessageFile(unpacked, region, files.text);
+  try {
+    return readComradeText(skills.tables, text.tables, language, english);
+  } catch (error) {
+    if (!(error instanceof ComradeTextError)) throw error;
+    console.warn(
+      `Warning: no ${language} Comrade text in ${skills.rel} and ${text.rel}. ${error.message}`,
     );
     return null;
   }
@@ -681,6 +709,24 @@ export async function runExtract(options: ExtractOptions): Promise<ExtractionMan
       output["kitchen.json"] = emitKitchen(kitchen, text);
     } else {
       console.warn("Warning: skipping kitchen.json.");
+    }
+  }
+
+  // The Felyne Comrades: tables from game_sub.ovl and the EBOOT, text from
+  // the kitchen's message files.
+  if (manifest.region !== "eu") {
+    console.warn(`Warning: region "${manifest.region}" has no Comrade text, so no comrades.json.`);
+  } else {
+    const comrades = readComradeTables(overlays.gameSub.reader, reader);
+    const comradeText = await loadComradeText(options.unpacked, manifest.region, "en");
+    if (!comrades) console.warn("Warning: the Felyne Comrades' tables weren't found.");
+    if (comrades && comradeText) {
+      console.log(
+        `Felyne Comrades: ${comradeText.skills.length} skills, ${comrades.levels.length} levels.`,
+      );
+      output["comrades.json"] = emitComrades(comrades, comradeText);
+    } else {
+      console.warn("Warning: skipping comrades.json.");
     }
   }
 

@@ -3,13 +3,14 @@
 import { useT } from "@/context/LanguageContext";
 import PageBar, { PageTab, PageTabs } from "./PageBar";
 
-/** The Felyne Kitchen's PageBar: its meals and its kitchen skills. */
-export default function KitchenNav({ active }: { active: "meals" | "skills" }) {
+/** The Felyne pages' PageBar: the Kitchen's meals and skills, and the Comrades. */
+export default function KitchenNav({ active }: { active: "meals" | "skills" | "comrades" }) {
   const t = useT();
   const tk = t.kitchen;
+  const title = { meals: tk.meals, skills: tk.skills, comrades: t.comrades.pages.overview }[active];
   return (
     <PageBar
-      title={active === "meals" ? tk.meals : tk.skills}
+      title={title}
       tabs={
         <PageTabs label={tk.pages}>
           <PageTab href="/kitchen/" label={tk.meals} icon="meat" active={active === "meals"} />
@@ -18,6 +19,13 @@ export default function KitchenNav({ active }: { active: "meals" | "skills" }) {
             label={tk.skills}
             icon="note"
             active={active === "skills"}
+          />
+          <PageTab
+            href="/kitchen/comrades/"
+            label={t.comrades.tab}
+            icon="felyne"
+            monster
+            active={active === "comrades"}
           />
         </PageTabs>
       }

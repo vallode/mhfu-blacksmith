@@ -1970,7 +1970,12 @@ quest ID, and the Guild Card awards' `name` and `description` keyed by award
 index (EU disc only; `docs/awards.md`), and the Felyne Kitchen's text under
 `kitchen` (`skill`, `skill_description`, `ingredient`, `category`, `taste`,
 `chef_name`), keyed by the record's id in `data/kitchen.json` (EU disc only;
-`src/strings/kitchen.ts`). Only text that differs from English is written.
+`src/strings/kitchen.ts`), and the Felyne Comrades' text under `comrade`
+(`skill`, `skill_description`, `training`, `training_description`,
+`temperament`, `attack_pref`), keyed by the record's id in
+`data/comrades.json` (EU disc only; `src/strings/comrades.ts`, which checks
+each language's entries repeat where English's do). Only text that differs
+from English is written.
 `pnpm generate-data` drops entries
 whose English key isn't in `data/`. The EU disc (ULES01213) has German, French, Spanish and Italian
 besides English; the JP disc (ULJM05500) has Japanese.

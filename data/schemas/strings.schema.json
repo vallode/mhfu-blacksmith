@@ -248,6 +248,66 @@
         "type": "string"
       }
     },
+    "comrade_skill": {
+      "type": "object",
+      "description": "Felyne Comrade Skill names, by skill number (data/comrades.json's skills)",
+      "propertyNames": {
+        "pattern": "^[0-9]+$"
+      },
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "comrade_skill_description": {
+      "type": "object",
+      "description": "Each Comrade Skill's line on the Comrade Board, by skill number",
+      "propertyNames": {
+        "pattern": "^[0-9]+$"
+      },
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "comrade_training": {
+      "type": "object",
+      "description": "The Comrade Board's training regimens, by the save's regimen number (0 Rest \u2026 5 Meditation)",
+      "propertyNames": {
+        "pattern": "^[0-9]+$"
+      },
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "comrade_training_description": {
+      "type": "object",
+      "description": "Each training regimen's line on the Comrade Board, by regimen number",
+      "propertyNames": {
+        "pattern": "^[0-9]+$"
+      },
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "comrade_temperament": {
+      "type": "object",
+      "description": "Comrade temperaments, by a Comrade record's temperament byte (0-15)",
+      "propertyNames": {
+        "pattern": "^[0-9]+$"
+      },
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "comrade_attack_pref": {
+      "type": "object",
+      "description": "Comrade attack preferences, by number (0 Bombs Only \u2026 5 Doesn't Atk)",
+      "propertyNames": {
+        "pattern": "^[0-9]+$"
+      },
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
     "quest": {
       "type": "object",
       "description": "Quest titles, by quest ID",
