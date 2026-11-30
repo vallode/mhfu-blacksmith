@@ -8,8 +8,9 @@
  * weapon of the class by name, with why the ones that don't fit weren't
  * suggested.
  */
+import { useCallback } from "react";
 import Icon from "@/components/Icon";
-import WeaponPicker from "@/components/WeaponPicker";
+import WeaponPicker, { type WeaponList } from "@/components/WeaponPicker";
 import { useT } from "@/context/LanguageContext";
 import type { ArmorRank, WeaponType } from "@/lib/constants";
 import type { Tier } from "@/lib/min-rank";
@@ -38,7 +39,16 @@ export default function WeaponSuggestions({
   progress: Tier | null;
 }) {
   const t = useT();
-  const fit = { slots, rank, progress };
+  // Kept stable, so the picker sorts its rows again only when these change.
+  const list = useCallback<WeaponList>(
+    (weapons, matches) => {
+      const fit = { slots, rank, progress };
+      return matches
+        ? findWeapons(weapons, fit, matches)
+        : suggestWeapons(weapons, fit).map((weapon) => ({ weapon }));
+    },
+    [slots, rank, progress],
+  );
   return (
     <Sheet
       open={open}
@@ -55,11 +65,7 @@ export default function WeaponSuggestions({
         types={weaponTypesFor(hunterType)}
         type={type}
         onType={onType}
-        list={(weapons, matches) =>
-          matches
-            ? findWeapons(weapons, fit, matches)
-            : suggestWeapons(weapons, fit).map((weapon) => ({ weapon }))
-        }
+        list={list}
         note={t.setBuilder.weapons.note(
           slots,
           t.common.ranks[rank],

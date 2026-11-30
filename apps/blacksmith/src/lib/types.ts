@@ -26,6 +26,8 @@ export interface AmmoEntry {
 export interface ShotEntry {
   name: string;
   level: number;
+  /** A bow's charge level reached only with Load Up (Capacity Up). */
+  load_up?: boolean;
 }
 
 export interface Melody {

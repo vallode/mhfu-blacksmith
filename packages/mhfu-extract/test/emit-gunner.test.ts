@@ -114,21 +114,24 @@ test("emitGunnerDetails maps reload, recoil, max attack and rapid fire for a lig
   assert.equal(heavy.rapid_fire, null);
 });
 
-test("emitBowShots takes RecoilCharge + 1 charge levels, at most four", () => {
+test("emitBowShots takes RecoilCharge + 1 charge levels, at most four, the last by Load Up", () => {
   // Queen Blaster I: BowChargeTable row 29, RecoilCharge 3.
   assert.deepEqual(emitBowShots([6, 6, 7, 2], 3), [
     { name: "Sctr", level: "2" },
     { name: "Sctr", level: "2" },
     { name: "Sctr", level: "3" },
-    { name: "Rapd", level: "3" },
+    { name: "Rapd", level: "3", load_up: true },
   ]);
   // Akantor Bow: RecoilCharge 2 shows three.
   assert.deepEqual(emitBowShots([7, 12, 3, 13], 2), [
     { name: "Sctr", level: "3" },
     { name: "Prce", level: "3" },
-    { name: "Rapd", level: "4" },
+    { name: "Rapd", level: "4", load_up: true },
   ]);
-  assert.equal(emitBowShots([1, 11, 12, 12], 4)!.length, 4);
+  // RecoilCharge 4 (Blue Blade Bow): four levels of its own, none by Load Up.
+  const own = emitBowShots([1, 11, 12, 12], 4)!;
+  assert.equal(own.length, 4);
+  assert.ok(own.every((s) => !s.load_up));
 });
 
 test("bow coating bonuses come from ShotCoatings bits 7-9", () => {

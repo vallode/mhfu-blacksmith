@@ -275,7 +275,11 @@ function encodeWeapon(w: Weapon, minRank: Progress): CompactWeapon {
     out.co = w.coatings.map((c) => intern(stringIndex, c));
   }
   if (Array.isArray(w.shots) && w.shots.length > 0) {
-    out.so = w.shots.map((s) => [intern(stringIndex, s.name), Number(s.level)]);
+    out.so = w.shots.map((s) =>
+      s.load_up
+        ? [intern(stringIndex, s.name), Number(s.level), 1]
+        : [intern(stringIndex, s.name), Number(s.level)],
+    );
   }
   return out;
 }

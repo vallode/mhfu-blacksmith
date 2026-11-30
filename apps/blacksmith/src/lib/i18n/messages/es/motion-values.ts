@@ -24,6 +24,7 @@ export const motionValues: Messages["motionValues"] = {
   sharpness: "Filo",
   sharpnessColors: ["Rojo", "Naranja", "Amarillo", "Verde", "Azul", "Blanco", "Morado"],
   hitzone: "Punto débil",
+  shotHitzone: "Punto débil (disparo)",
   elementHitzone: (element: string) => `Punto débil (${element.toLowerCase()})`,
   damage: "Daño",
   raw: "Bruto",
@@ -170,7 +171,7 @@ export const motionValues: Messages["motionValues"] = {
     charge: "Carga",
     chargeShot: (level: string, shot: ReactNode): ReactNode =>
       createElement(Fragment, null, `Nv${level} `, shot),
-    needsSkill: (skill: string) => `Con ${skill}`,
+    needsSkill: (tree: string, points: string) => `Con ${tree} +${points}`,
     shot: (type: string, level: string) => `${type} Nv${level}`,
     arrows: (values: string[]) => values.join(" + "),
     mvHint:

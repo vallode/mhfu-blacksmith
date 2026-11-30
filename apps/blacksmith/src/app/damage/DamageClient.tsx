@@ -14,7 +14,7 @@ import Card from "@/components/Card";
 import CardBox from "@/components/CardBox";
 import Icon from "@/components/Icon";
 import Loading from "@/components/Loading";
-import WeaponPicker from "@/components/WeaponPicker";
+import WeaponPicker, { type WeaponList } from "@/components/WeaponPicker";
 import MotionDamage, {
   AttackSummary,
   MotionSettings,
@@ -75,6 +75,10 @@ function useStoredQuest(id: number | null): { quest: Quest | null; missing: bool
   return { quest, missing: id !== null && !quest && (failed || !!quests) };
 }
 
+/** The picker's rows: the class's weapons, strongest first (a stable function, so the rows aren't sorted again each render). */
+const strongestList: WeaponList = (weapons, matches) =>
+  strongestWeapons(weapons, matches).map((weapon) => ({ weapon }));
+
 export default function DamageClient() {
   const t = useT();
   const text = t.motionValues.page;
@@ -88,7 +92,11 @@ export default function DamageClient() {
   const [questId, setQuestId] = useState<number | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [sheet, setSheet] = useState<SheetName>(null);
-  const closeSheet = useCallback(() => setSheet(null), []);
+  // The picker's class starts at the weapon's each time the sheet opens.
+  const closeSheet = useCallback(() => {
+    setSheet(null);
+    setPickerType(null);
+  }, []);
   // The hitzone, the bestiary's monster and how the weapon is used stay
   // when the weapon changes.
   const hitzone = useHitzoneState();
@@ -318,13 +326,11 @@ export default function DamageClient() {
           types={WEAPON_TYPES}
           type={shownType}
           onType={setPickerType}
-          list={(weapons, matches) =>
-            strongestWeapons(weapons, matches).map((weapon) => ({ weapon }))
-          }
+          list={strongestList}
           current={weaponRef?.type === shownType ? weaponRef.slug : null}
           onPick={(w) => {
             setWeaponRef({ type: shownType, slug: w.slug });
-            setSheet(null);
+            closeSheet();
           }}
         />
       </Sheet>

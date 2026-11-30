@@ -36,6 +36,8 @@ export const motionValues = {
   sharpness: "Sharpness",
   sharpnessColors: ["Red", "Orange", "Yellow", "Green", "Blue", "White", "Purple"],
   hitzone: "Hitzone",
+  /** A gunner's hitzone: the part's shot column. */
+  shotHitzone: "Shot hitzone",
   /** The hitzone for the weapon's element, when no monster part is picked: "Fire hitzone". */
   elementHitzone: (element: string) => `${element} hitzone`,
   damage: "Damage",
@@ -205,8 +207,8 @@ export const motionValues = {
     /** A charge level and the shot it fires (`shot`, below): "Lv2 Rapd Lv3". */
     chargeShot: (level: string, shot: ReactNode): ReactNode =>
       createElement(Fragment, null, `Lv${level} `, shot),
-    /** Under a charge level the hunter reaches only with a skill: "With Capacity Up". */
-    needsSkill: (skill: string) => `With ${skill}`,
+    /** Under a charge level the hunter reaches only with a skill, by its tree and points: "With Capacity +10". */
+    needsSkill: (tree: string, points: string) => `With ${tree} +${points}`,
     /** The shot it fires, after the charge level: "Rapd Lv3". */
     shot: (type: string, level: string) => `${type} Lv${level}`,
     /** The arrows one shot fires, by motion value: "12 + 4 + 3". */

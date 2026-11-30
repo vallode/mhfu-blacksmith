@@ -38,8 +38,9 @@ const COATING_NAMES: Record<(typeof BOW_COATINGS)[number], string> = {
   paint: "Paint Coating",
 };
 
-/** A bow's last charge level needs Capacity Up (Load Up) to reach (its `shots` list RecoilCharge + 1 levels). */
-const LOAD_UP = "Capacity Up";
+/** The skill a bow's `load_up` charge level needs: Capacity Up (Load Up), the Capacity tree at +10. */
+const LOAD_UP_TREE = "Capacity";
+const LOAD_UP_POINTS = 10;
 
 /** The page's buffs on the arrows: the S Up skills, Felyne Temper and Felyne Aim. */
 const arrowMods = (b: Buffs): ArrowMods => ({
@@ -204,9 +205,9 @@ export default function ArrowDamage({
                     {ta.shot(shotTypes[shot.type] ?? shot.type, formatNumber(shot.level))}
                   </span>,
                 )}
-                {charge === charges.length - 1 && (
+                {weapon.shots?.[charge]?.load_up && (
                   <span className="block text-fine text-muted">
-                    {ta.needsSkill(game.name("skill", LOAD_UP))}
+                    {ta.needsSkill(game.name("skill", LOAD_UP_TREE), formatNumber(LOAD_UP_POINTS))}
                   </span>
                 )}
               </td>

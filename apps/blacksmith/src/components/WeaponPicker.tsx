@@ -8,7 +8,7 @@
  * weapon (`onPick`), or open its page. The search starts empty each time the
  * picker mounts (a Sheet mounts its content as it opens).
  */
-import { useDeferredValue, useState } from "react";
+import { memo, useDeferredValue, useMemo, useState } from "react";
 import Link from "next/link";
 import Icon from "@/components/Icon";
 import Loading from "@/components/Loading";
@@ -34,6 +34,16 @@ export interface ListedWeapon {
   misfit?: WeaponMisfit | null;
 }
 
+/**
+ * The rows: from the class's weapons and, while searching, the name test.
+ * Keep it stable (module-level or `useCallback`), as the rows are worked out
+ * again when it changes.
+ */
+export type WeaponList = (
+  weapons: Weapon[],
+  matches: ((w: Weapon) => boolean) | null,
+) => ListedWeapon[];
+
 export default function WeaponPicker({
   types,
   type,
@@ -48,8 +58,7 @@ export default function WeaponPicker({
   types: readonly WeaponType[];
   type: WeaponType;
   onType: (type: WeaponType) => void;
-  /** The rows: from the class's weapons and, while searching, the name test. */
-  list: (weapons: Weapon[], matches: ((w: Weapon) => boolean) | null) => ListedWeapon[];
+  list: WeaponList;
   /** Over the rows before a search. */
   note?: React.ReactNode;
   /** When no row shows before a search. */
@@ -88,7 +97,7 @@ export default function WeaponPicker({
         spellCheck={false}
         onChange={(e) => setQuery(e.target.value)}
       />
-      {note && !query.trim() && <p className={ui.note}>{note}</p>}
+      {note && !deferredQuery.trim() && <p className={ui.note}>{note}</p>}
       <WeaponRows
         type={type}
         list={list}
@@ -101,7 +110,8 @@ export default function WeaponPicker({
   );
 }
 
-function WeaponRows({
+/** Memoised, so a keystroke renders the rows once, when the deferred search catches up. */
+const WeaponRows = memo(function WeaponRows({
   type,
   list,
   query,
@@ -110,7 +120,7 @@ function WeaponRows({
   onPick,
 }: {
   type: WeaponType;
-  list: (weapons: Weapon[], matches: ((w: Weapon) => boolean) | null) => ListedWeapon[];
+  list: WeaponList;
   query: string;
   empty?: string;
   current?: string | null;
@@ -121,15 +131,22 @@ function WeaponRows({
   const game = useGameText();
   const { item: weapons, loading } = useWeaponList(type);
   const hunter = useHunterProgress();
-  if (loading || !weapons) return <Loading>{text.loading}</Loading>;
   const q = query.trim().toLowerCase();
-  const found = list(
-    weapons,
-    q
-      ? (w) =>
-          w.name.toLowerCase().includes(q) || game.name("weapon", w.name).toLowerCase().includes(q)
-      : null,
+  const found = useMemo(
+    () =>
+      weapons
+        ? list(
+            weapons,
+            q
+              ? (w) =>
+                  w.name.toLowerCase().includes(q) ||
+                  game.name("weapon", w.name).toLowerCase().includes(q)
+              : null,
+          )
+        : [],
+    [weapons, list, q, game],
   );
+  if (loading || !weapons) return <Loading>{text.loading}</Loading>;
   if (found.length === 0) return <p className={ui.note}>{q ? text.noMatch : empty}</p>;
   return (
     <>
@@ -183,7 +200,7 @@ function WeaponRows({
       {found.length > MAX_ROWS && <p className={ui.note}>{text.more(MAX_ROWS, found.length)}</p>}
     </>
   );
-}
+});
 
 /** Why a weapon found by name isn't among the suggestions. */
 function MisfitNote({ misfit }: { misfit: WeaponMisfit }) {
