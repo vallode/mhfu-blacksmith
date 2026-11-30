@@ -161,7 +161,7 @@ Hook 8's calls in `game_task` skip the gate: their `jal` goes straight to
 their entry in the blob. `game_task` only runs in a quest, after a save load
 has loaded the blob, so they need no fallback, and cost the cave nothing.
 Guild perks takes about 30 of them, which wouldn't fit through the gate. With every option on, the
-loader and the gate take 173 of the cave's 276 words; the code loader's
+loader and the gate take 243 of the cave's 276 words; the code loader's
 build log line says how many a disc used (`cave n of m words`). The gate keeps the call's
 arguments and `$ra`, using only `$t4`-`$t7` (the game is EABI, which passes
 a 5th to 8th argument in `$t0`-`$t3`).
@@ -611,8 +611,53 @@ from an open file) and `sceKernelStartModule`, plus
   and reading the same blob there would avoid capping Guild Cards. The
   linker would then need a load address known at link time (allocate at a
   fixed address with `PSP_SMEM_Addr`) or relocations applied in game.
+  Built as a prototype with a fixed address: see "Memory (prototype)".
 - **Signing.** An unsigned PRX needs CFW or PPSSPP. So does Whetstone's
   decrypted EBOOT already.
+
+## Memory (prototype)
+
+`addCodeLoader`'s `memory` option (`?loader-memory` in the web app,
+`loaderMemory` in `applyMods` and `runWhetstone`; not with the loader demo,
+whose blob has no runtime) puts the blob in user memory the loader
+allocates, not in freed Guild Card slots:
+
+- **Cards.** The compaction is still rewritten, for its cave, but the card
+  loops are bounded at 95, not 3: only slot 95, Whetstone's save data,
+  stays out of the game's hands. The freed slots aren't used.
+- **The block.** The EBOOT imports `sceKernelAllocPartitionMemory` (NID
+  0x237DBD4F) and `sceKernelGetBlockHeadAddr` (0x9D9A5BA1) on EU and JP.
+  The first time the loader runs, it asks for a block of the blob's size
+  (rounded to 256 bytes) in the user partition (2) with `PSP_SMEM_Addr`
+  at `BLOB_MEMORY_ADDRESS`, 0x09E00000, named `WHTSTN`. That's inside the
+  one large free block seen in game (0x09DB2A00–0x09FE1C00 on EU), away
+  from both its ends, so the blob is still linked to one address. The
+  block is kept for the rest of the boot; every save load and new game
+  reads the blob into it again, as before.
+- **Status.** Three more status words (`MEMORY_STATUS`): `block` (0 before
+  the first try, the UID once taken, the kernel's error, or −1 when the
+  head address isn't the one asked for), `head`, and `loaded`. A refused
+  block is asked for again at the next load; one put elsewhere is never
+  used. Until a block is had, nothing is read into or written at that
+  address.
+- **The gate.** Memory outside the game's image isn't cleared when a game
+  starts, so a blob from an earlier boot (of this disc or another) can
+  still sit at 0x09E00000 with its magic before this boot has loaded
+  anything. The hooks' gate therefore looks for the magic in `loaded`, in
+  the cave, which every boot starts at 0: the loader sets it once a load
+  checks out and clears it when one doesn't.
+  Hook 8's calls in `game_task` skip the gate, so they don't check
+  `loaded`: they rely on the block having been read before a quest.
+- **Old blobs.** A save played with the blob in the cards holds its bytes
+  in slots 3–94, which the game would now list as cards. With the blob in
+  the cards, `rf_init` marks the save data slot's last word (`RFC1`); with
+  the blob in memory, it clears slots 3–94 with their summaries and table
+  entries when it finds that mark, or `RFU1` at slot 3 (from discs before
+  the mark), then clears the mark. The other way, a save with more than 3
+  cards loaded on a disc with the blob in the cards loses cards 4 on.
+- **Cost.** 242 of the cave's 276 words with every feature on (36 more
+  than in the cards: the block's name, three status words, the call and
+  the gate's check of `loaded`).
 
 ## Damage numbers
 
