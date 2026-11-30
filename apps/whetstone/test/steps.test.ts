@@ -35,6 +35,7 @@ test("Recommended turns on the quality-of-life mods, and Defaults is the library
     "smithy.improvePips",
     "farm.harvestAll",
     "pouch.bulkCombine",
+    "pouch.itemSets",
   ] as const) {
     assert.equal(recommended[key], true, key);
   }
@@ -51,6 +52,7 @@ test("Recommended turns on the quality-of-life mods, and Defaults is the library
       "rewards.sendAll",
       "farm.harvestAll",
       "pouch.bulkCombine",
+      "pouch.itemSets",
       "smithy.improvePips",
     ],
   );
