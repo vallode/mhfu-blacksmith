@@ -18,6 +18,15 @@ const FIND_SPOT = 0x0886cea8;
 const HUD = 0x09a04ba0;
 const HUNTER = 0x09b30000;
 const SPOT = 0x09b60000;
+const CAMERA_GLOBAL = 0x08a631b0;
+const CAMERA = 0x09b70000;
+const RUN_A = 0x09b71000;
+const RUN_B = 0x09b71004;
+const DCACHE = 0x0890e070;
+const ICACHE = 0x0890e080;
+/** The run's two original 5.0 `lui` words, and the 6.25 Sprinter writes. */
+const RUN_STEP_OFF = 0x3c0340a0;
+const RUN_STEP_ON = 0x3c0340c8;
 /** Our three calls, at the start of the calls array: the two motion starts, then the skill check. */
 const MOTION_SITE = FIRST_CALL_SITE;
 const TAIL = 0;
@@ -44,6 +53,12 @@ const EXTERNS = {
   rf_perks_motion: 1,
   rf_perks_motion_site: MOTION_SITE,
   rf_perks_motion_find_spot: FIND_SPOT,
+  rf_perks_motion_run_a: RUN_A,
+  rf_perks_motion_run_b: RUN_B,
+  rf_perks_motion_camera: CAMERA_GLOBAL,
+  rf_perks_motion_hunter: 0xa84,
+  sceKernelDcacheWritebackAll: DCACHE,
+  sceKernelIcacheInvalidateAll: ICACHE,
 };
 
 const NAMES = [
@@ -112,7 +127,17 @@ function world() {
   });
   let found = false;
   cpu.native.set(FIND_SPOT, () => (found ? SPOT : 0));
+  let invalidations = 0;
+  cpu.native.set(DCACHE, () => 0);
+  cpu.native.set(ICACHE, () => {
+    invalidations++;
+    return 0;
+  });
 
+  cpu.setU32(CAMERA_GLOBAL, CAMERA);
+  cpu.setU32(CAMERA + 0xa84, HUNTER);
+  cpu.setU32(RUN_A, RUN_STEP_OFF);
+  cpu.setU32(RUN_B, RUN_STEP_OFF);
   cpu.setU32(HUNTER + 0x94, f32(2.0));
   cpu.setU32(HUNTER + 0xd4, f32(2.0));
   cpu.setU32(HUNTER + 0x414, 60);
@@ -124,6 +149,12 @@ function world() {
       cpu.setU32(PERKS + (k >> 5) * 4, cpu.u32(PERKS + (k >> 5) * 4) | (1 << (k & 31)));
     }
   };
+  const disown = (...names: string[]) => {
+    for (const name of names) {
+      const k = at(name);
+      cpu.setU32(PERKS + (k >> 5) * 4, cpu.u32(PERKS + (k >> 5) * 4) & ~(1 << (k & 31)));
+    }
+  };
   /** The spot find_spot returns: its pointer number, and whether it's a carve. */
   const spot = ({ pointer = 100, kind = 2 } = {}) => {
     found = true;
@@ -131,7 +162,7 @@ function world() {
     cpu.setU16(SPOT + 0x12, 2);
     cpu.setU16(SPOT + 0x14, kind);
   };
-  const action = (id: number) => cpu.setU8(HUNTER + 0x1d4, id);
+  const action = (id: number) => cpu.setU8(HUNTER + 0x299, id);
   const timer = () => cpu.u32(HUNTER + 0x414);
   const rateA = () => readF32(cpu, HUNTER + 0x94);
   const rateB = () => readF32(cpu, HUNTER + 0xd4);
@@ -145,6 +176,7 @@ function world() {
     cpu,
     blob,
     own,
+    disown,
     spot,
     noSpot: () => {
       found = false;
@@ -158,6 +190,9 @@ function world() {
     frame,
     motions: () => motions,
     skills: () => skills,
+    invalidations: () => invalidations,
+    runA: () => cpu.u32(RUN_A),
+    runB: () => cpu.u32(RUN_B),
   };
 }
 
@@ -299,4 +334,64 @@ test("a quest load forgets the carve being played", () => {
   w.cpu.call(w.blob.symbols.get("rf_hook3")!, [0]);
   w.frame();
   assert.equal(w.rateA(), 2.0);
+});
+
+test("Quick Sheathe raises the sheathe's rates, never lowering a faster one", () => {
+  const w = world();
+  w.action(5);
+  w.frame();
+  assert.equal(w.rateA(), 2.0, "not owned");
+
+  w.own("Quick Sheathe");
+  w.frame();
+  assert.ok(Math.abs(w.rateA() - 2.6) < 1e-6);
+  assert.ok(Math.abs(w.rateB() - 2.6) < 1e-6);
+
+  w.cpu.setU32(HUNTER + 0x94, f32(2.8));
+  w.cpu.setU32(HUNTER + 0xd4, f32(2.8));
+  w.frame();
+  assert.ok(Math.abs(w.rateA() - 2.8) < 1e-6);
+});
+
+test("Sprinter rewrites the run's step and raises its rates only when owned", () => {
+  const w = world();
+  w.action(31);
+  w.frame();
+  assert.equal(w.runA(), RUN_STEP_OFF);
+  assert.equal(w.runB(), RUN_STEP_OFF);
+  assert.equal(w.invalidations(), 0, "nothing written");
+  assert.equal(w.rateA(), 2.0);
+
+  w.own("Sprinter");
+  w.frame();
+  assert.equal(w.runA(), RUN_STEP_ON);
+  assert.equal(w.runB(), RUN_STEP_ON);
+  assert.equal(w.invalidations(), 1, "the I-cache is dropped once");
+  assert.ok(Math.abs(w.rateA() - 3.125) < 1e-6);
+  assert.ok(Math.abs(w.rateB() - 3.125) < 1e-6);
+
+  w.frame();
+  assert.equal(w.invalidations(), 1, "already 6.25: no write");
+
+  w.disown("Sprinter");
+  w.frame();
+  assert.equal(w.runA(), RUN_STEP_OFF);
+  assert.equal(w.runB(), RUN_STEP_OFF);
+  assert.equal(w.invalidations(), 2);
+});
+
+test("Sprinter puts its step back after the run code loads again", () => {
+  const w = world();
+  w.action(31);
+  w.own("Sprinter");
+  w.frame();
+  assert.equal(w.runA(), RUN_STEP_ON);
+
+  // A reloaded game_task has the game's 5.0 words again.
+  w.cpu.setU32(RUN_A, RUN_STEP_OFF);
+  w.cpu.setU32(RUN_B, RUN_STEP_OFF);
+  w.frame();
+  assert.equal(w.runA(), RUN_STEP_ON);
+  assert.equal(w.runB(), RUN_STEP_ON);
+  assert.equal(w.invalidations(), 2);
 });

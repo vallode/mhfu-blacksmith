@@ -507,9 +507,17 @@ export function preparePerks(
   const motionCalls = typeof motion === "string" ? [] : motion.calls;
   if (typeof motion === "string") {
     notes.push(`The Lores, the Field Guides and Forager aren't in: ${motion}.`);
-    Object.assign(externs, { rf_perks_motion: 0, rf_perks_motion_find_spot: 0 });
+    Object.assign(externs, {
+      rf_perks_motion: 0,
+      rf_perks_motion_find_spot: 0,
+      rf_perks_motion_run_a: 0,
+      rf_perks_motion_run_b: 0,
+      rf_perks_motion_camera: 0,
+      rf_perks_motion_hunter: 0,
+    });
   } else {
     Object.assign(externs, motion.externs);
+    notes.push(...motion.notes);
   }
 
   // The Bare Isle: skills with no armor on.

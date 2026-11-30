@@ -18,18 +18,29 @@
  *   40-frame timer for a pick or bug net); a carve otherwise keeps 2.0 and
  *   60. The EBOOT's animator step (EU 0x088D5C7C) clamps those rates to at
  *   least 2.0 for the carve motions and keeps a higher one.
- * - The hunter's action id is the byte at `+0x1D4`: 71 is a hand gather, 74
- *   and 124 are carves (body and tail).
+ * - The hunter's action id is the byte at `+0x299`: 71 is a hand gather, 74
+ *   and 124 are carves (body and tail), 31 is running and 5 is putting the
+ *   weapon away (the savestates in `.pilot/ram` read it there; `+0x1D4` is 0
+ *   during these actions).
  * - `find_spot(quest, hunter)` (EU 0x0886CEA8) scans the 20-spot array
  *   behind the global at EU 0x09A4F060 (spots at +4, 0x20 bytes each) for
  *   the hunter's area (`+0x29A`), height band and distance. A carve spot's
  *   kind is 2 (`+0x14`) and its reward pointer number (`+0x10`) names its
  *   monster through the same tables the Trophy perks read.
+ * - The run action (EU 0x09A9E188, action 31) sets its rates to 2.5 and
+ *   moves the hunter by a constant 5.0 a frame along the hunter's matrix, not
+ *   by animation root motion: two `lui $v1, 0x40A0` instructions build the
+ *   vector (EU 0x09A9E374 and 0x09A9E3B4). Raising the rates alone would only
+ *   spin the legs; Sprinter rewrites those two constants to 6.25 when it's
+ *   owned. The sheathe action (EU 0x09A9C060, action 5) plays motions 0x3EA
+ *   and 0x3EB at the rates and, on the next frame, starts the next action
+ *   once the animator's running bit (`hunter + 0xBC` bit 0) clears, so a
+ *   higher rate ends it sooner.
  *
  * The three hooks are calls in `game_task`, so they cost no code cave. The
  * blob sets the timer at the carve's motion start, answers High Speed
  * Gathering's check for Forager, and each quest frame raises the rates while
- * the carve runs.
+ * the carve, sheathe or run runs.
  */
 import {
   CARVE_INDEX_COUNT,
@@ -43,6 +54,7 @@ import {
 import type { OvlFile } from "mhfu-extract/src/container/ovl.js";
 import type { LoadedOverlay } from "../game/load.js";
 import type { HookCall } from "./game-hooks.js";
+import { findRendererGlobal } from "./hitboxes.js";
 import { findUnique, jumpTarget, maskWord, type Segment } from "./mips.js";
 
 const word = (buf: Buffer, at: number) => buf.readUInt32LE(at);
@@ -80,12 +92,29 @@ const SKILL_CHECK_DELAY = 0x2405008b;
 /** The motion starts' delay slot: `move $7, $zero`. */
 const MOTION_DELAY = 0x00003821;
 
+/**
+ * The run action's start (EU 0x09A9E188), masked: its prologue and the
+ * state/flag words that set the run's motion and 2.5 rates.
+ */
+export const RUN_ACTION_SIGNATURE = [
+  0x27bdffd0, 0xafbf000c, 0xafb10008, 0xafb00004, 0x8c830614, 0x24020001, 0x00a08021, 0x34630004,
+  0xac830614, 0x908301d5, 0x1062002b, 0x00808821,
+].map(maskWord);
+/** The two `lui $v1, 0x40A0` sites that build the run's 5.0-a-frame step. */
+const RUN_SPEED_A = 0x1ec;
+const RUN_SPEED_B = 0x22c;
+const RUN_SPEED_WORD = 0x3c0340a0;
+/** The renderer's followed hunter (`+0xA84`), as the tactician track reads it. */
+const RENDERER_HUNTER = 0xa84;
+
 export interface Motion {
   /** Hook 8's calls: the two motion starts, then High Speed Gathering's check. */
   calls: HookCall[];
   externs: Record<string, number>;
   /** The pointer-number to species table (`blob/perks-motion.c`). */
   data: Record<string, Buffer>;
+  /** A perk the disc's code didn't allow, for the report. */
+  notes: string[];
 }
 
 /**
@@ -160,6 +189,31 @@ export function prepareMotion(
   const table = speciesTable(gameSub.ovl);
   if (typeof table === "string") return table;
 
+  // Sprinter and Quick Sheathe read the hunter from the renderer each frame.
+  const notes: string[] = [];
+  let runA = 0;
+  let runB = 0;
+  const [run] = findUnique(
+    task,
+    { offset: 0, vaddr: base, size: task.length },
+    [RUN_ACTION_SIGNATURE],
+    maskWord,
+  );
+  if (
+    run != null &&
+    at(run + RUN_SPEED_A) === RUN_SPEED_WORD &&
+    at(run + RUN_SPEED_B) === RUN_SPEED_WORD
+  ) {
+    runA = run + RUN_SPEED_A;
+    runB = run + RUN_SPEED_B;
+  } else {
+    notes.push("Sprinter isn't in: this game's run code doesn't match.");
+  }
+  const renderer = findRendererGlobal(vanillaEboot, segment);
+  if (typeof renderer === "string") {
+    notes.push(`Sprinter and Quick Sheathe aren't in: ${renderer}.`);
+  }
+
   return {
     calls: [
       { call: tail.call, target: tail.target, overlay: gameTask },
@@ -169,7 +223,12 @@ export function prepareMotion(
     externs: {
       rf_perks_motion: 1,
       rf_perks_motion_find_spot: spot,
+      rf_perks_motion_run_a: runA,
+      rf_perks_motion_run_b: runB,
+      rf_perks_motion_camera: typeof renderer === "string" ? 0 : renderer,
+      rf_perks_motion_hunter: RENDERER_HUNTER,
     },
     data: { rf_perks_motion_species: table },
+    notes,
   };
 }
