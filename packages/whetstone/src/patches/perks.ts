@@ -45,6 +45,7 @@ import type { HookCall, HookSites } from "./game-hooks.js";
 import { findTextExterns } from "./hud-text.js";
 import { findUnique, hiLo, jumpTarget, maskImmediates } from "./mips.js";
 import { prepareCharts } from "./perks-charts.js";
+import { prepareMonsterHud } from "./perks-monster-hud.js";
 import { findSoundExterns } from "./send-all.js";
 
 /** The Guild Hall Felyne's talk ID (`blob/perks.c`'s `FELYNE`). */
@@ -190,10 +191,11 @@ export interface Perks {
    * draw's `has_map`, then the reaction handlers' `has_skill` calls.
    */
   calls: HookCall[];
+  /** The monster HUD track's calls, which come after `calls` (`rf_perks_monster_hud_site`). */
+  monsterHudCalls: HookCall[];
+  /** Why a track's code wasn't found on this disc, for the report. */
+  notes: string[];
 }
-
-/** The area Charts' note for the report: built, or why they aren't. */
-let chartsNote: string | null = null;
 
 /** The perks' calls and externs, or why they can't be found. */
 export function preparePerks(
@@ -282,19 +284,26 @@ export function preparePerks(
   const [[hud, uses] = [0, 0]] = [...huds].sort((a, b) => b[1] - a[1]);
   if (uses < 2) return mismatch;
 
+  const notes: string[] = [];
+
   // The area Charts answer the map's call above; without them the game's check still runs.
   const charts = prepareCharts(vanillaEboot, sites);
-  chartsNote =
-    typeof charts === "string"
-      ? `The area Charts aren't in: ${charts}.`
-      : "The area Charts and the Chart Room are in: an owned area Chart draws the minimap on its map, day or night, and the Chart Room in every Base Camp, with no Map needed.";
+  if (typeof charts === "string") notes.push(`The area Charts and the Chart Room aren't in: ${charts}.`);
   const chartsExterns = typeof charts === "string" ? { rf_perks_charts: 0 } : charts.externs;
+
+  // The Bestiary's Sighting, Tracks and Captor: extra code, so a disc without it keeps the tree.
+  const monsterHud = prepareMonsterHud(vanillaEboot, segment);
+  const monsterHudCalls = typeof monsterHud === "string" ? [] : monsterHud.calls;
+  if (typeof monsterHud === "string") {
+    notes.push(`The Bestiary's Sighting, Tracks and Captor aren't in: ${monsterHud}.`);
+  }
 
   return {
     externs: {
       ...text,
       ...sound,
       ...chartsExterns,
+      ...(typeof monsterHud === "string" ? { rf_perks_monster_hud: 0 } : monsterHud.externs),
       rf_chat_talk: talk,
       rf_show_message: showMessage,
       rf_town_hud: hud,
@@ -305,16 +314,18 @@ export function preparePerks(
       ...nerveCalls,
       ...(typeof charts === "string" ? [] : charts.calls),
     ],
+    monsterHudCalls,
+    notes,
   };
 }
 
 export const perksObjects = () => decodeObjects(PERKS_OBJECTS);
 
-export const perksReport = (): Report => ({
+export const perksReport = (notes: readonly string[] = []): Report => ({
   title: "Guild perks",
   notes: [
     "The Nerve perks are in: while owned, a monster's roars, wind pressure and tremors don't stop you, its subspecies and rare species too. The rest are a preview: the Guild Hall Felyne shows the tree of perks Guild Points will buy for good, in place of her chat, opened by hunting each monster, questing in each area and more.",
-    ...(chartsNote ? [chartsNote] : []),
+    ...notes,
   ],
   lines: [],
   summary: "Guild perks: the tree of perks Guild Points will buy",
