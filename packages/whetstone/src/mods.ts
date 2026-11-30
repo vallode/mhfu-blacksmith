@@ -593,7 +593,7 @@ export function applyMods(
     // Guild perks: calls of the menu's hook, so they go in (and out) with them.
     let perks: Perks | null = null;
     if (menus && perksOn && typeof sites !== "string") {
-      const found = preparePerks(game.eboot!, game.lobbyTask, game.gameTask, sites);
+      const found = preparePerks(game.eboot!, game.lobbyTask, game.gameTask, game.gameSub, sites);
       if (typeof found === "string") reports.push(notApplied("Guild perks", found));
       else {
         optional.push(...perksObjects());
@@ -662,6 +662,7 @@ export function applyMods(
       }
       if (perks) {
         externs.rf_perks_site = FIRST_CALL_SITE + calls.length;
+        externs.rf_perks_tactician_site = FIRST_CALL_SITE + calls.length + perks.tacticianFirst;
         calls.push(...perks.calls);
       }
       const install = (lean: boolean) => {
@@ -694,6 +695,7 @@ export function applyMods(
             // The HUD's calls take their sites in a lean loader: none for harvest.c's.
             ...(lean && harvest && { rf_harvest_site: NO_SITE }),
             ...(lean && perks && { rf_perks_site: NO_SITE }),
+            ...(lean && perks && { rf_perks_tactician_site: NO_SITE }),
           },
           data,
         });

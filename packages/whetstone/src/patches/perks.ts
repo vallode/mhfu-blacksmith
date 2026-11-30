@@ -44,6 +44,7 @@ import type { Report } from "../report.js";
 import type { HookCall, HookSites } from "./game-hooks.js";
 import { findTextExterns } from "./hud-text.js";
 import { findUnique, hiLo, jumpTarget, maskImmediates } from "./mips.js";
+import { prepareTacticianMoves } from "./perks-tactician-moves.js";
 import { findSoundExterns } from "./send-all.js";
 
 /** The Guild Hall Felyne's talk ID (`blob/perks.c`'s `FELYNE`). */
@@ -189,13 +190,19 @@ export interface Perks {
    * draw's `has_map`, then the reaction handlers' `has_skill` calls.
    */
   calls: HookCall[];
+  /** Where in `calls` the tactician perks' first call is (`rf_perks_tactician_site`). */
+  tacticianFirst: number;
 }
+
+/** Why the tactician perks aren't in, for the report; null when they are. */
+let tacticianProblem: string | null = null;
 
 /** The perks' calls and externs, or why they can't be found. */
 export function preparePerks(
   vanillaEboot: Buffer,
   lobbyTask: LoadedOverlay,
   gameTask: LoadedOverlay,
+  gameSub: LoadedOverlay,
   sites: HookSites,
 ): Perks | string {
   const mismatch = "this game's town talk code doesn't match";
@@ -263,6 +270,12 @@ export function preparePerks(
     nerveCalls.push({ call, target: hasSkill, overlay: gameTask });
   }
 
+  // The tactician perks: Long Roll's evade checks, Hold the Line's damage
+  // check and Provoker's monster state. Without them Guild perks still go in.
+  const tacticianFirst = 2 + nerveCalls.length;
+  const tactician = prepareTacticianMoves(vanillaEboot, gameTask, gameSub, hasSkill);
+  tacticianProblem = typeof tactician === "string" ? tactician : null;
+
   const text = findTextExterns(vanillaEboot, sites);
   if (typeof text === "string") return text;
   const sound = findSoundExterns(vanillaEboot, segment);
@@ -285,12 +298,17 @@ export function preparePerks(
       rf_chat_talk: talk,
       rf_show_message: showMessage,
       rf_town_hud: hud,
+      ...(typeof tactician === "string"
+        ? { rf_perks_tactician: 0, rf_monsters: 0, rf_em_chunks: 0, rf_camera: 0 }
+        : tactician.externs),
     },
     calls: [
       { call: base + talkCalls[0]!, target: talk, overlay: lobbyTask },
       { call: segment.vaddr + (mapCalls[0]! - segment.offset), target: hasMap },
       ...nerveCalls,
+      ...(typeof tactician === "string" ? [] : tactician.calls),
     ],
+    tacticianFirst,
   };
 }
 
@@ -300,6 +318,11 @@ export const perksReport = (): Report => ({
   title: "Guild perks",
   notes: [
     "The Nerve perks are in: while owned, a monster's roars, wind pressure and tremors don't stop you, its subspecies and rare species too. The rest are a preview: the Guild Hall Felyne shows the tree of perks Guild Points will buy for good, in place of her chat, opened by hunting each monster, questing in each area and more.",
+    ...(tacticianProblem
+      ? [`The tactician perks aren't in: ${tacticianProblem}.`]
+      : [
+          "The tactician perks are in: monsters go for you and enrage sooner, their hits land softer while they do, and rolls go farther.",
+        ]),
   ],
   lines: [],
   summary: "Guild perks: the tree of perks Guild Points will buy",
