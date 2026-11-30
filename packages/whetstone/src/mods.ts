@@ -50,6 +50,7 @@ import {
   type QuestLoadSites,
 } from "./patches/game-hooks.js";
 import { type Harvest, harvestObjects, harvestReport, prepareHarvest } from "./patches/harvest.js";
+import { type Perks, perksObjects, perksReport, preparePerks } from "./patches/perks.js";
 import { findHitboxExterns, hitboxObjects } from "./patches/hitboxes.js";
 import {
   type ImprovePips,
@@ -123,6 +124,11 @@ export interface LoaderFeature {
 export interface ModsOptions {
   /** For testing in game: a happy Poogie always gives the rarest reward. */
   poogieTest?: boolean;
+  /**
+   * For testing in game: the Guild Hall Felyne's "See the perks" opens the
+   * Guild perks' design board, where every perk is for sale and the gates' progress is made up.
+   */
+  perksBoard?: boolean;
   /** Prototype: the code loader with its demo blob (see `docs/code-loader.md`). */
   loaderDemo?: boolean;
   /** The AI scripts as a randomizer left them (`readScripts`); read from the disc otherwise. */
@@ -494,11 +500,13 @@ export function applyMods(
     const pipsOn = settings["smithy.improvePips"];
     const harvestOn = settings["farm.harvestAll"];
     const combineOn = settings["pouch.bulkCombine"];
+    const perksOn = settings["guild.perks"];
     if (sendAllOn && typeof sites === "string")
       reports.push(notApplied("Send All to Item Box", sites));
     if (pipsOn && typeof sites === "string") reports.push(notApplied("Improve pips", sites));
     if (harvestOn && typeof sites === "string") reports.push(notApplied("Harvest all", sites));
     if (combineOn && typeof sites === "string") reports.push(notApplied("Bulk combine", sites));
+    if (perksOn && typeof sites === "string") reports.push(notApplied("Guild perks", sites));
     if (
       (hit ||
         monsterHp ||
@@ -509,7 +517,8 @@ export function applyMods(
         sendAllOn ||
         pipsOn ||
         harvestOn ||
-        combineOn) &&
+        combineOn ||
+        perksOn) &&
       typeof sites !== "string"
     ) {
       const found = prepareMenu(game.eboot!, sites);
@@ -524,6 +533,7 @@ export function applyMods(
         if (pipsOn) reports.push(notApplied("Improve pips", found));
         if (harvestOn) reports.push(notApplied("Harvest all", found));
         if (combineOn) reports.push(notApplied("Bulk combine", found));
+        if (perksOn) reports.push(notApplied("Guild perks", found));
       } else {
         optional.push(...menuObjects());
         Object.assign(externs, found.externs);
@@ -580,6 +590,17 @@ export function applyMods(
         combine = found;
       }
     }
+    // Guild perks: two calls of the menu's hook, so they go in (and out) with them.
+    let perks: Perks | null = null;
+    if (menus && perksOn && typeof sites !== "string") {
+      const found = preparePerks(game.eboot!, game.lobbyTask, sites);
+      if (typeof found === "string") reports.push(notApplied("Guild perks", found));
+      else {
+        optional.push(...perksObjects());
+        Object.assign(externs, found.externs, { rf_perks_board: options.perksBoard ? 2 : 1 });
+        perks = found;
+      }
+    }
     // The target camera: a call of the menu's hook, so it goes in (and out) with
     // them, and the read the game makes without the blob, in the camera's patch.
     let targetCamera: TargetCamera | null = null;
@@ -622,9 +643,10 @@ export function applyMods(
         sendAll ||
         improvePips ||
         harvest ||
-        combine)
+        combine ||
+        perks)
     ) {
-      // Hook 8's other calls; harvest.c and combine.c know theirs by its site.
+      // Hook 8's other calls; harvest.c, combine.c and perks.c know theirs by its site.
       const calls = [
         ...(sendAll?.calls ?? []),
         ...(targetCamera?.calls ?? []),
@@ -637,6 +659,10 @@ export function applyMods(
       if (combine) {
         externs.rf_combine_site = FIRST_CALL_SITE + calls.length;
         calls.push(...combine.calls);
+      }
+      if (perks) {
+        externs.rf_perks_site = FIRST_CALL_SITE + calls.length;
+        calls.push(...perks.calls);
       }
       const install = (lean: boolean) => {
         const all = lean ? objects : [...objects, ...optional];
@@ -667,6 +693,7 @@ export function applyMods(
             ...(withRatio && { rf_ratio_pins: FIRST_CALL_SITE + menuCalls.length }),
             // The HUD's calls take their sites in a lean loader: none for harvest.c's.
             ...(lean && harvest && { rf_harvest_site: NO_SITE }),
+            ...(lean && perks && { rf_perks_site: NO_SITE }),
           },
           data,
         });
@@ -741,6 +768,23 @@ export function applyMods(
             ? combineReport()
             : notApplied(
                 "Bulk combine",
+                loader.applied
+                  ? "it goes in with the START menu entry, which didn't fit"
+                  : "the code loader isn't on this disc",
+              ),
+        );
+      }
+      if (perks && loader.applied && !wentLean && options.perksBoard) {
+        testing.push(
+          "Perks design board: the Guild Hall Felyne opens the design board, every perk is for sale and the gates are met in part. This disc is not for play.",
+        );
+      }
+      if (perks) {
+        reports.push(
+          loader.applied && !wentLean
+            ? perksReport()
+            : notApplied(
+                "Guild perks",
                 loader.applied
                   ? "it goes in with the START menu entry, which didn't fit"
                   : "the code loader isn't on this disc",

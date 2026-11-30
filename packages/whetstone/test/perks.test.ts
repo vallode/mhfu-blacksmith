@@ -1,0 +1,585 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
+import { decodeObjects, linkBlob } from "../src/blob/link.js";
+import { FIRST_CALL_SITE, HOOK, assembleHooks } from "../src/patches/game-hooks.js";
+import { PERKS_NPC, perksObjects } from "../src/patches/perks.js";
+import { Cpu } from "./mips-cpu.js";
+
+const BLOB = 0x099a1820;
+const HOOKS = 0x08901d38;
+const SAVE = 0x09999c60;
+const PAD_READ = 0x0890e120;
+const CTRL = 0x09fff000;
+const HUD = 0x09a04ba0;
+const PRINTER = 0x09b00000;
+const PAD = 0x09b01000;
+const SOUNDS = 0x09b02000;
+const TALK = 0x09b0ffc0;
+const HUNTER = 0x09b30000;
+/** EU's addresses (src/patches/perks.ts on the EU disc). */
+const EXTERNS = {
+  rf_perks_site: FIRST_CALL_SITE,
+  rf_chat_talk: 0x09a95b70,
+  rf_town_hud: 0x089cbbec,
+  rf_show_message: 0x0883095c,
+  rf_pad: 0x08a62c64,
+  rf_printer: 0x08a631a8,
+  rf_print: 0x088920a8,
+  rf_window: 0x0882fc50,
+  rf_fill: 0x0882d8dc,
+  rf_item_icon: 0x0882e2c0,
+  rf_sound: 0x08883988,
+  rf_sound_object: 0x08a62d8c,
+  rf_reward_confirm: 0x4000,
+  rf_perks_board: 1,
+};
+/** The chat talk's call in lobby_task, and the map draw's has_map (EU). */
+const TALK_CALL = 0x09a7af38;
+const MAP_CALL = 0x08843260;
+const HAS_MAP = 0x08844654;
+const GUILD_POINTS = SAVE + 0x696ec;
+/** `struct rf_save_data`'s perks (`blob/rf.h`): a bit per perk owned. */
+const PERKS = SAVE + 0x666e0 + 0xc4;
+/** The tree's perks by name, in their order (`blob/perks-chart.h`). */
+const NAMES = [
+  ...readFileSync(new URL("../blob/perks-chart.h", import.meta.url), "utf8").matchAll(
+    /^ {4}\{"([^"]+)"/gm,
+  ),
+].map((m) => m[1]!);
+const at = (name: string) => {
+  const k = NAMES.indexOf(name);
+  assert.ok(k > 0, name);
+  return k;
+};
+/** The area surveys, which Master Surveyor wants all of. */
+const SURVEYS = [
+  "Forest and Hills",
+  "Desert",
+  "Swamp",
+  "Volcano",
+  "Jungle",
+  "Snowy Mountains",
+  "Great Forest",
+].map((a) => `${a} Survey`);
+
+const CROSS = 0x4000;
+const CIRCLE = 0x2000;
+const TRIANGLE = 0x1000;
+const UP = 0x10;
+const RIGHT = 0x20;
+const LEFT = 0x80;
+const DOWN = 0x40;
+
+/** The Guild Hall: the Felyne's talk and the map's check through hook 8, and the pad. */
+function hall({ points = 5000, board = false } = {}) {
+  const blob = linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...perksObjects()], BLOB, {
+    ...EXTERNS,
+    rf_perks_board: board ? 2 : 1,
+  });
+  const cpu = new Cpu();
+  cpu.write(BLOB, blob.image);
+  const hooks = assembleHooks(
+    HOOKS,
+    BLOB,
+    [{ hook: HOOK.pad, target: PAD_READ }],
+    undefined,
+    undefined,
+    [],
+    [
+      { call: TALK_CALL, target: EXTERNS.rf_chat_talk },
+      { call: MAP_CALL, target: HAS_MAP },
+    ],
+  );
+  cpu.load(HOOKS, hooks.code);
+  const arg = (k: number) => cpu.reg[k]! >>> 0;
+  cpu.native.set(PAD_READ, () => 1);
+
+  let npc = PERKS_NPC;
+  let gameTalks = 0;
+  // The game's talk: sets up on its first frame, then talks on.
+  cpu.native.set(EXTERNS.rf_chat_talk, () => {
+    gameTalks++;
+    assert.equal(arg(4), TALK);
+    if (cpu.u8(TALK + 0x39) === 0) {
+      cpu.setU8(TALK + 0x39, 1);
+      cpu.setU8(TALK + 0x3b, npc);
+    }
+    return 2;
+  });
+  let carriesMap = 0;
+  let mapChecks = 0;
+  cpu.native.set(HAS_MAP, () => {
+    mapChecks++;
+    assert.equal(arg(5), HUNTER);
+    return carriesMap;
+  });
+  const messages: string[] = [];
+  cpu.native.set(EXTERNS.rf_show_message, () => {
+    assert.equal(arg(4), HUD);
+    assert.equal(arg(6), 0xffffffff, "the whole text at once");
+    messages.push(cpu.string(arg(5)));
+    return 0;
+  });
+  const layers = () => [cpu.u8(HUD + 0x534), cpu.u8(PRINTER + 0x12f)];
+  const windows: number[][] = [];
+  cpu.native.set(EXTERNS.rf_window, () => {
+    assert.equal(arg(4), HUD);
+    assert.deepEqual(layers(), [14, 5]);
+    const r = arg(5);
+    windows.push([cpu.u16(r), cpu.u16(r + 2), cpu.u16(r + 4), cpu.u16(r + 6)]);
+    return 0;
+  });
+  const fills: number[][] = [];
+  cpu.native.set(EXTERNS.rf_fill, () => {
+    assert.deepEqual(layers(), [14, 5]);
+    fills.push([...[5, 6, 7, 8, 9, 10, 11].map(arg), cpu.u32(cpu.reg[29]! >>> 0)]);
+    return 0;
+  });
+  const icons: number[][] = [];
+  cpu.native.set(EXTERNS.rf_item_icon, () => {
+    assert.deepEqual(layers(), [14, 5]);
+    icons.push([5, 6, 7, 8, 11].map(arg));
+    return 0;
+  });
+  const lines: string[] = [];
+  cpu.native.set(EXTERNS.rf_print, () => {
+    assert.equal(arg(4), PRINTER);
+    assert.equal(cpu.string(arg(7)), "%s");
+    assert.deepEqual(layers(), [14, 5]);
+    lines.push(cpu.string(arg(8)));
+    return 0;
+  });
+  const sounds: number[] = [];
+  cpu.native.set(EXTERNS.rf_sound, () => {
+    assert.equal(arg(4), SOUNDS);
+    sounds.push(arg(6));
+    return 0;
+  });
+  cpu.setU32(EXTERNS.rf_town_hud, HUD);
+  cpu.setU32(EXTERNS.rf_printer, PRINTER);
+  cpu.setU32(EXTERNS.rf_pad, PAD);
+  cpu.setU32(EXTERNS.rf_sound_object, SOUNDS);
+  cpu.setU8(HUD + 0x534, 11);
+  cpu.setU8(PRINTER + 0x12c, 12);
+  cpu.setU32(GUILD_POINTS, points);
+  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  const own = (...names: string[]) => {
+    for (const n of names) {
+      const k = at(n);
+      cpu.setU32(PERKS + (k >> 5) * 4, cpu.u32(PERKS + (k >> 5) * 4) | (1 << (k & 31)));
+    }
+  };
+  const owns = (name: string) =>
+    ((cpu.u32(PERKS + (at(name) >> 5) * 4) >>> (at(name) & 31)) & 1) === 1;
+
+  /** A frame: the pad, then the talk (if one runs), and what it returned. */
+  const frame = (buttons = 0, talking = true) => {
+    cpu.setU32(CTRL + 4, buttons);
+    cpu.call(hooks.stubs[0]!, [CTRL]);
+    if (!talking) return null;
+    messages.length = 0;
+    windows.length = 0;
+    fills.length = 0;
+    icons.length = 0;
+    lines.length = 0;
+    const v0 = cpu.call(hooks.calls[0]!, [TALK]) >>> 0;
+    assert.deepEqual(layers(), [11, 0], "the layers as they were");
+    assert.equal(cpu.u8(PRINTER + 0x12c), 12, "the printer as it was");
+    return v0;
+  };
+  /** Talks to the NPC: the game's talk sets up, then the next frame shows what it shows. */
+  const open = (who = PERKS_NPC) => {
+    npc = who;
+    cpu.setU8(TALK + 0x39, 0);
+    assert.equal(frame(), 2);
+    return frame();
+  };
+  /** A press, its frame; then let go. */
+  const press = (buttons: number) => {
+    const v0 = frame(buttons);
+    if (v0 === 2) frame();
+    return v0;
+  };
+  const text = () => messages.at(-1)?.replace(/~[CB]\d\d/g, "") ?? "";
+  const shown = () =>
+    lines.map((l) => Buffer.from(l.replace(/~[CB]\d\d/g, ""), "latin1").toString("utf8"));
+  return {
+    cpu,
+    frame,
+    open,
+    press,
+    text,
+    shown,
+    raw: () => [...lines],
+    windows,
+    fills,
+    icons,
+    sounds,
+    gameTalks: () => gameTalks,
+    /** The map draw's check: what has_map gave. */
+    map: (carries = 0) => {
+      carriesMap = carries;
+      return cpu.call(hooks.calls[1]!, [0, HUNTER]) >>> 0;
+    },
+    mapChecks: () => mapChecks,
+    points: () => cpu.u32(GUILD_POINTS),
+    perks: () => NAMES.filter((n, k) => k > 0 && owns(n)),
+    own,
+    /** The chosen perk's name on the panel. */
+    chosen: () => shown().at(-4),
+  };
+}
+
+test("the Felyne greets the hunter in her box, and other NPCs talk as they do", () => {
+  const h = hall();
+  h.open(0x13);
+  assert.equal(h.text(), "", "the rival hunter's own talk");
+  assert.equal(h.gameTalks(), 2);
+  h.open();
+  assert.match(h.text(), /^Guild Perks\nMeow! Spend your Guild\nPoints on perks that\n/);
+  assert.match(h.text(), /\n\n See the perks\n Leave$/, "a line each: the box is 22 columns");
+  assert.ok(
+    h
+      .text()
+      .split("\n")
+      .every((l) => l.length <= 22),
+  );
+  assert.equal(h.windows.length, 0, "no window yet");
+  assert.equal(h.gameTalks(), 3, "her own talk only set up");
+  assert.equal(h.cpu.u8(PAD + 0x17), 1, "the game's input locked");
+  assert.equal(h.press(CIRCLE), 0, "back leaves");
+  h.frame(0, false);
+  assert.equal(h.cpu.u8(PAD + 0x17), 0, "and lets go once the buttons are up");
+});
+
+/** Every coloured run ends with ~C00 before the next colour (packages/whetstone/CLAUDE.md). */
+const runsClosed = (lines: string[]) =>
+  lines.every((l) => {
+    const codes = [...l.matchAll(/~C(\d\d)/g)].map((m) => m[1]);
+    const opened = codes.every((c, k) => c === "00" || k === 0 || codes[k - 1] === "00");
+    return opened && (codes.length === 0 || codes.at(-1) === "00");
+  });
+
+/** Presses `button` until the panel shows `name`. */
+const walk = (h: ReturnType<typeof hall>, button: number, name: string) => {
+  for (let k = 0; k < 40 && h.chosen() !== name; k++) h.press(button);
+  assert.equal(h.chosen(), name);
+};
+
+/** An icon's distance inside the sheet, where the chart shows (x 11 to 469, y 9 to 263). */
+const inside = ([, x, y]: number[]) => Math.min(x! - 11, 469 - x! - 16, y! - 9, 263 - y! - 16);
+/** The pennant's top row of cloth, right of its pole (2 by 32, in ink): how wide. */
+const cloth = (fills: number[][]) => {
+  const pole = fills.find(
+    ([, , w, hh, r, g, b]) => w === 2 && hh === 32 && r === 0x5a && g === 0x3a && b === 0x18,
+  );
+  if (!pole) return undefined;
+  return fills
+    .filter(
+      ([x, y, , hh, r, g, b]) =>
+        x === pole[0]! + 2 &&
+        y === pole[1]! + 1 &&
+        hh === 2 &&
+        r === 0xa0 &&
+        g === 0x28 &&
+        b === 0x1c,
+    )
+    .map((f) => f[2])[0];
+};
+
+test("the chart: islands round the Guild Hall, and the chosen perk's panel", () => {
+  const h = hall();
+  h.open();
+  h.press(CROSS);
+  assert.deepEqual(h.windows, [[6, 4, 468, 264]], "the game's window, under the chart");
+  const s = h.shown();
+  assert.equal(s[0], "Guild Perks");
+  assert.equal(s[1], "Guild Points 5,000");
+  assert.equal(s.length, 2, "on the Guild Hall: no panel, only the header");
+  assert.ok(
+    h.icons.some(([item]) => item === 940),
+    "the Bestiary's seal beside it",
+  );
+  assert.ok(
+    h.fills.some(([, , , , r, g, b]) => r === 0xe6 && g === 0xd6 && b === 0xac),
+    "land",
+  );
+  assert.ok(
+    h.fills.some(([, , , , r, g, b]) => r === 0x9c && g === 0x80 && b === 0x58),
+    "coast",
+  );
+  assert.equal(cloth(h.fills), 4, "the pennant furled: no perk yet");
+  assert.equal(h.cpu.u8(PAD + 0x17), 1);
+
+  // A perk planned but not in: shown, not for sale.
+  h.press(UP);
+  assert.deepEqual(h.shown().slice(-4, -2), ["Bestiary", "Not in yet"]);
+  assert.ok(
+    h.fills.some(([, y, , hh]) => y === 194 && hh === 1),
+    "the panel's rule",
+  );
+  assert.match(h.shown().at(-2)!, /name shows when you first see it/);
+  assert.equal(h.shown().at(-1), " Leave");
+  h.press(CROSS);
+  assert.deepEqual(h.sounds, [21]);
+  h.press(UP);
+  assert.deepEqual(
+    h.shown().slice(-4, -2),
+    ["Field Guide: 1 Star", "15,000 GP"],
+    "one it links from not owned: its price faded",
+  );
+  assert.equal(h.raw().at(-3), "~C1215,000 GP~C00");
+
+  // Exploring: seals slide in at the chart's edge, their icons fading in, and nothing is drawn
+  // past it.
+  const walk = [UP, UP, LEFT, LEFT, DOWN, DOWN, DOWN, DOWN, RIGHT, RIGHT, RIGHT, RIGHT, UP, UP];
+  let faded = 0;
+  for (const button of walk) {
+    for (const buttons of [button, 0, 0, 0]) {
+      h.frame(buttons);
+      // The chart runs on under the header and the panel; the panel's icons (a deposit's item)
+      // are over it.
+      for (const icon of h.icons.filter(([, , y]) => y! < 190 || y! > 200)) {
+        assert.ok(inside(icon) >= 0, "an icon is drawn only wholly inside");
+        if (inside(icon) >= 12) assert.ok([0xff, 0x60].includes(icon[4]!), "full well inside");
+        else (assert.ok(icon[4]! < 0xff, "faded at the edge"), faded++);
+      }
+      assert.ok(
+        h.fills.every(([x, y, w, hh]) => x! >= 6 && y! >= 4 && x! + w! <= 474 && y! + hh! <= 268),
+      );
+      assert.ok(runsClosed(h.raw()), `runs closed: ${h.raw().join(" | ")}`);
+    }
+  }
+  assert.ok(faded > 0, "some icons came in at the edge");
+});
+
+test("the pennant unfurls once the first perk is bought, and furls when it's refunded", () => {
+  const h = hall({ board: true, points: 30000 });
+  h.open();
+  h.press(CROSS);
+  h.press(CROSS);
+  h.press(UP);
+  h.press(CROSS);
+  const widths: number[] = [];
+  for (let k = 0; k < 20; k++) widths.push((h.frame(), cloth(h.fills)!));
+  assert.ok(widths[0]! < widths[10]!, `unfurling: ${widths.join()}`);
+  assert.ok(
+    widths.slice(-3).every((w) => w >= 20),
+    "flying",
+  );
+  assert.equal(h.chosen(), "Bestiary");
+  h.press(DOWN);
+  assert.equal(h.shown().length, 2, "the Guild Hall: no panel");
+  h.press(UP);
+  h.press(TRIANGLE);
+  for (let k = 0; k < 20; k++) h.frame();
+  assert.equal(cloth(h.fills), 4, "furled again");
+});
+
+test("no perk is in yet: the map draw is the game's own check", () => {
+  const h = hall();
+  h.own(...SURVEYS);
+  assert.equal(h.map(0), 0);
+  assert.equal(h.map(1), 1);
+  assert.equal(h.mapChecks(), 2);
+});
+
+test("Master Surveyor wants every survey; bought, a refund gives its price back", () => {
+  const h = hall({ board: true, points: 250000 });
+  h.own("Chart Room", "Chart Table", ...SURVEYS.slice(1));
+  h.open();
+  h.press(CROSS);
+  h.press(CROSS);
+  walk(h, LEFT, "Master Surveyor");
+  assert.deepEqual(
+    h.shown().slice(-4, -2),
+    ["Master Surveyor", "Surveys 6/7  200,000 GP"],
+    "a survey short",
+  );
+  h.press(CROSS);
+  assert.equal(h.points(), 250000);
+  assert.deepEqual(h.sounds, [21]);
+
+  h.own(SURVEYS[0]!);
+  h.press(0);
+  assert.deepEqual(h.shown().slice(-4, -2), ["Master Surveyor", "Surveys 7/7  200,000 GP"]);
+  assert.equal(h.raw().at(-3), "~C01Surveys 7/7  ~C00~C01200,000 GP~C00", "each run closed");
+  assert.equal(h.shown().at(-1), " Buy   Leave");
+  h.press(CROSS);
+  assert.equal(h.points(), 50000);
+  assert.ok(h.perks().includes("Master Surveyor"));
+  assert.deepEqual(h.sounds, [21, 25]);
+  const s = h.shown();
+  assert.equal(s[1], "Guild Points 50,000");
+  assert.deepEqual(s.slice(-4, -2), ["Master Surveyor", "Owned"]);
+  assert.equal(s.at(-1), " Refund 200,000 GP   Leave");
+  h.press(CROSS);
+  assert.equal(h.points(), 50000, "owned: not bought again");
+  assert.deepEqual(h.sounds, [21, 25, 21]);
+
+  // A survey with no route to it stays while Master Surveyor counts it: no refund.
+  walk(h, RIGHT, "Volcano Survey");
+  for (let k = 0; k < 12 && (!/Survey$/.test(h.chosen()!) || h.chosen() === "Volcano Survey"); k++)
+    h.press(k % 4 < 2 ? UP : RIGHT);
+  assert.match(h.chosen()!, /Survey$/);
+  assert.notEqual(h.chosen(), "Volcano Survey");
+  assert.equal(h.shown().at(-1), " Leave", "no refund offered");
+  h.press(TRIANGLE);
+  assert.equal(h.points(), 50000);
+  assert.deepEqual(h.sounds.slice(-1), [21]);
+  walk(h, LEFT, "Master Surveyor");
+
+  // Buying and refunding, however fast, gives back what it took.
+  for (let k = 0; k < 5; k++) {
+    h.frame(TRIANGLE);
+    h.frame(CROSS);
+  }
+  assert.equal(h.points(), 50000);
+  h.press(TRIANGLE);
+  assert.equal(h.points(), 250000, "the full price back");
+  assert.ok(!h.perks().includes("Master Surveyor"));
+  walk(h, RIGHT, "Volcano Survey");
+  h.press(TRIANGLE);
+  assert.equal(h.points(), 262000, "at the tree's edge again: its own price back");
+  assert.equal(h.press(CIRCLE), 0);
+});
+
+test("too few points: refused, the cost in red", () => {
+  const h = hall({ board: true, points: 19999 });
+  h.open();
+  h.press(CROSS);
+  h.press(CROSS);
+  h.press(UP);
+  assert.equal(h.raw().at(-3), "~C1920,000 GP~C00", "the cost in red");
+  h.press(CROSS);
+  assert.equal(h.points(), 19999);
+  assert.deepEqual(h.perks(), []);
+  assert.deepEqual(h.sounds, [21]);
+  assert.equal(h.shown().at(-1), " Buy   Leave");
+});
+
+test("a talk that ends without her (a load) lets go of the input", () => {
+  const h = hall();
+  h.open();
+  assert.equal(h.cpu.u8(PAD + 0x17), 1);
+  for (let k = 0; k < 4; k++) h.frame(0, false);
+  assert.equal(h.cpu.u8(PAD + 0x17), 0);
+  // The next talk to her greets again.
+  h.open();
+  assert.match(h.text(), /^Guild Perks/);
+});
+
+test("the camera glides: it speeds up, slows down, and settles without overshooting", () => {
+  const h = hall();
+  h.open();
+  h.press(CROSS);
+  h.press(UP);
+  for (let k = 0; k < 60; k++) h.frame();
+  const bestiary = () => h.icons.find(([item]) => item === 940)?.[2];
+  const start = bestiary()!;
+  // Up, out of the view's box: the view glides north, so the Bestiary's icon slides south.
+  h.frame(UP);
+  assert.equal(h.chosen(), "Field Guide: 1 Star");
+  const xs = [start, bestiary()!];
+  for (let k = 0; k < 40; k++) (h.frame(), xs.push(bestiary() ?? -999));
+  const steps = xs
+    .slice(1)
+    .map((x, k) => x - xs[k]!)
+    .filter((d, k) => xs[k + 1] !== -999 && d !== 0);
+  assert.ok(steps.length > 6, `glides over frames: ${steps.join()}`);
+  assert.ok(
+    steps.every((d) => d > 0),
+    `one way, no overshoot: ${steps.join()}`,
+  );
+  assert.ok(steps[0]! < Math.max(...steps), `speeds up: ${steps.join()}`);
+  assert.ok(steps.at(-1)! < Math.max(...steps), `slows down: ${steps.join()}`);
+  assert.ok(Math.max(...steps) < 40, `no jump: ${steps.join()}`);
+});
+
+test("the design board: the seals, the gates' marks, and a page of fills; × goes on to the chart", () => {
+  const h = hall({ board: true, points: 100000 });
+  h.open();
+  h.press(CROSS);
+  assert.deepEqual(h.windows, [[6, 4, 468, 264]]);
+  const s = h.shown();
+  assert.equal(s[0], "Seals");
+  assert.equal(s[1], "Left and right turn the page  1 of 3");
+  assert.deepEqual(s.slice(2, 5), ["Owned", "Open", "Locked"]);
+  assert.ok(s.some((l) => /^Keystone \d+ fills$/.test(l)));
+  assert.equal(s.at(-1), " The chart   Leave");
+  assert.deepEqual(
+    h.icons.map(([item, , , , alpha]) => [item, alpha]),
+    [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x60, 0x60, 0x60].map((a) => [863, a]),
+    "three seals a state, the Map's icon faint on the locked",
+  );
+  const within = () =>
+    h.fills.every(([x, y, w, hh]) => x! >= 6 && y! >= 4 && x! + w! <= 474 && y! + hh! <= 268);
+  assert.ok(within());
+
+  // The gates' marks, a kind a column (the secret's without an icon), on open and locked seals.
+  h.press(RIGHT);
+  assert.equal(h.shown()[1], "Left and right turn the page  2 of 3");
+  assert.deepEqual(h.shown().slice(2, 7), ["Rank", "Village", "Deposit", "Milestone", "Secret"]);
+  assert.deepEqual(h.shown().slice(7, 9), ["Open", "Locked"]);
+  assert.equal(h.icons.length, 8);
+  assert.ok(within());
+
+  // The fill page, △ adding fills.
+  h.press(RIGHT);
+  assert.equal(h.shown()[1], "Left and right turn the page  3 of 3");
+  assert.match(h.shown().at(-2)!, /^500 fills and the sheet's \d+$/);
+  const small = () => h.fills.filter(([, , w, hh]) => w === 2 && hh === 2).length;
+  assert.equal(small(), 500);
+  h.press(TRIANGLE);
+  assert.equal(small(), 750);
+  for (let k = 0; k < 20; k++) h.press(TRIANGLE);
+  assert.equal(small(), 3500, "no further: 3,750 crashed the game");
+  assert.ok(within());
+  h.press(CROSS);
+  assert.equal(h.shown()[0], "Seals", "no chart from the fill page");
+
+  h.press(LEFT);
+  h.press(LEFT);
+  h.press(CROSS);
+  assert.equal(h.shown()[0], "Guild Perks");
+  // On the board's disc every perk is for sale, those not in yet too, to see the wax, and the
+  // gates' progress is made up: HR 4, 120 Paintballs in the box.
+  h.press(RIGHT);
+  assert.deepEqual(
+    h.shown().slice(-4, -2),
+    ["Field Pouch", "HR 1  20,000 GP"],
+    "chips: its gate, met",
+  );
+  h.press(CROSS);
+  assert.deepEqual(h.perks(), ["Field Pouch"]);
+  walk(h, DOWN, "Fresh Paint");
+  h.press(CROSS);
+  assert.deepEqual(h.perks(), ["Field Pouch", "Fresh Paint"]);
+  assert.equal(h.points(), 72500);
+
+  // Lasting Paint wants 99 Paintballs: the deposit slip first; back closes it, × pays.
+  walk(h, DOWN, "Lasting Paint");
+  assert.equal(h.shown().at(-3), "HR 4     120/99  39,000 GP", "the item's icon in the gap");
+  assert.ok(h.icons.some(([item]) => item === 64));
+  h.press(CROSS);
+  assert.ok(h.shown().includes("Deposit"));
+  assert.ok(h.shown().includes("99 Paintball and 39,000 GP"));
+  assert.ok(h.shown().includes("Item Box 120, leaving 21"));
+  assert.ok(runsClosed(h.raw()), h.raw().join(" | "));
+  assert.equal(h.perks().length, 2, "not yet");
+  assert.equal(h.press(CIRCLE), 2, "back closes the slip, not the talk");
+  assert.ok(!h.shown().includes("Deposit"));
+  h.press(CROSS);
+  h.press(CROSS);
+  assert.deepEqual(h.perks(), ["Field Pouch", "Fresh Paint", "Lasting Paint"]);
+  assert.equal(h.points(), 33500);
+  assert.equal(h.shown().at(-1), " Refund 39,000 GP, not the deposit   Leave");
+  // Refunded: its price back, not the deposit; the next deposit wants more than is left.
+  h.press(TRIANGLE);
+  assert.equal(h.points(), 72500);
+  h.press(CROSS);
+  assert.equal(h.perks().length, 2, "21 left: refused");
+  assert.deepEqual(h.sounds.slice(-1), [21]);
+});

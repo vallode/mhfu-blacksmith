@@ -48,6 +48,7 @@ export interface WhetstoneSettings {
   "smithy.improvePips": boolean;
   "farm.harvestAll": boolean;
   "pouch.bulkCombine": boolean;
+  "guild.perks": boolean;
   "monsterList.slainCaptured": boolean;
   "boot.skip": "normal" | "title" | "village";
 }
@@ -450,6 +451,14 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     help: 'The item pouch\'s Combine asks how many at "Combine?": left and right pick up to what the ingredients and the pouch allow, and × on Yes combines them all at once.',
     type: { kind: "boolean" },
     default: true,
+  },
+  {
+    key: "guild.perks",
+    section: "Guild Hall",
+    label: "Guild perks",
+    help: "A preview: the Guild Hall Felyne shows the tree of perks Guild Points will buy for good, opened by hunting each monster, questing in each area and more. Its perks can't be bought yet.",
+    type: { kind: "boolean" },
+    default: false,
   },
   {
     key: "smithy.improvePips",

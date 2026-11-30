@@ -74,7 +74,12 @@ struct rf_save_data {
   u8 camera_aspect;
   /* The HUD's place on a narrower screen (ratio.c): off 0 or on 1, + 1 */
   u8 hud_edges;
+  /* Guild perks (perks.c): a bit per perk owned, by its place in the tree */
+  u32 perks[8];
 };
+
+/* The save's Guild Points (u32). */
+#define RF_SAVE_GUILD_POINTS 0x696EC
 
 /* The save's Whetstone data, set up by rf_init before any feature's init. */
 struct rf_save_data *rf_save_data(void);

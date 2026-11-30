@@ -99,6 +99,7 @@ Guild Cards at 3 (see "Code loader"); the table says which.
 | `smithy.improvePips`        | on       | A pip on each weapon the smithy's Improve can improve now (caps Guild Cards)                                                     |
 | `farm.harvestAll`           | on       | △ at the farm's Item Box sends everything the farm holds to the Item Box (caps Guild Cards)                                      |
 | `pouch.bulkCombine`         | on       | The pouch's Combine asks how many at "Combine?" and makes them all at once (caps Guild Cards)                                    |
+| `guild.perks`               | off      | The Guild Hall Felyne keeps a tree of perks that Guild Points will buy for good (caps Guild Cards)                               |
 | `monsterList.slainCaptured` | off      | The Monster List's card shows slain and captured counts, from the save, in place of one hunted count                             |
 | `boot.skip`                 | `normal` | A faster start: `title` (no notice, logos or intro movie) or `village` (straight into the last hunter)                           |
 
@@ -1141,6 +1142,126 @@ The blob takes the menus' run and draw calls while Combine runs, and the
 combine call: that makes the game's call the count's times and answers with
 the last result and the amounts summed. Not yet seen in game; the finder
 matches the EU and FUC discs.
+
+## Guild perks
+
+`guild.perks`: Guild Points, which the game otherwise only counts towards
+an award, buy perks that last. The Guild Hall Felyne keeps them: talking to
+her, she greets the hunter in her dialogue box ("× See the perks", "○
+Leave"; ○ and × swap on JP), then opens the tree, drawn as a sea chart: a
+parchment sheet in a stitched leather frame, ruled like the area map, with a
+compass in its corner. Each branch is an island, with a keystone often on an
+islet of its own; inland the islands carry hills, trees and rocks to suit
+their branch (huts on the Guild Hall's, a volcano on the bombs' islet), and
+waves and ships mark the sea, and the game's monster icons hide in it, faint
+off-beige. Perks are seals on them with the game's 16-pixel item icons, joined by
+dotted routes across the sea: red wax when owned, an inked ring when one can
+be bought (one it links from is owned), a faint ring otherwise. The Guild
+Hall at the root is the Guild's pennant, furled until the first perk is
+bought, when it unfurls. Keystones are scalloped wax and the other perks
+cushions, sized so the icon sits on the face. The D-pad moves to the nearest perk that way,
+one a route joins first. The chart glides on a spring once
+the cursor leaves the box round the middle (it speeds up and slows down,
+without overshooting), seals sliding in at the sheet's edge and their icons
+fading in. The chart runs on under the header and the panel, which are on
+paler paper it shows through; the panel names the chosen one, what it does and what it costs. × buys it, △ refunds one at the tree's
+edge (owned, and no owned perk links from it) for its price; ○ leaves. A
+perk's price is about half the Guild Points the quests its conditions take
+would pay (Low Rank quests pay about 140 to 960, High Rank 900 to 1,640, G
+Rank 1,600 to 2,100): a monster's perks by its hunts at the rank it comes
+in, an area's by its quests there, the rest 15, 30 or 60 quests (small,
+notable, keystone) at the rank its gates ask. A road's first perk does
+something small and has no conditions, so its price is its gate: 15,000 to
+200,000. The whole tree costs about 6.5 million, a monster's island 70,000
+to 490,000, so Guild Points run out long before the tree does. On the Guild Hall the panel is
+gone and the chart fills the sheet. Owned perks are
+bits in the save's Whetstone data (`struct rf_save_data`'s `perks`), so they carry over
+to another disc made with it.
+
+Some perks have conditions on top of their price, up to two each, shown on
+the seal until they're met (the rank's number in red, else a padlock) and
+in the panel: a Guild Hunter
+Rank, the Village Elder's key quests of a star, a deposit of items from the
+Item Box, or a milestone (a monster hunted, quests in an area, area charts
+owned, monsters captured, pickaxes or bug nets broken, quests done with no
+armor), whose count shows beside it in the panel ("Hunted 12/15"). × on a perk with a deposit opens a slip saying
+what it takes and what's left in the box; × there pays and buys. A refund
+gives back the Guild Points, not the deposit. A secret perk shows as a
+locked seal with a question mark, its name and effect hidden until its
+conditions are met.
+
+The tree holds 236 perks. Perks change how a hunt goes rather than add to
+a stat:
+
+- The Bestiary (north): five field guides up a spine, in the order the
+  Guild's quests bring the monsters (1 star, 2 stars, 3 to 5 stars, High
+  Rank from HR 4, G Rank from HR 7), each with a row of islands, one a
+  monster, no two the same shape. A monster's perks open as that monster is
+  hunted: Sighting (Psychoserum on it for the first 10 seconds) at 15,
+  Captor (the HUD says when it can be captured) at 30, Tracks (Psychoserum
+  all quest) and Nerve (its roars, wind and tremors don't stop you) at 50,
+  Fortune (its rare rewards more common) at 75 and its Trophy (one more
+  carve) at 100; rarer monsters sooner. Vitals (its health under the name
+  plate) wants Tracks and a large fee instead of more hunts. Elder dragons
+  get no Psychoserum: Lore (quicker carves), Nerve, Fortune, Trophy and
+  Hoard (one more quest reward) at 10 to 80 hunts.
+- The Chart Room (west): an island per area. Its Chart (the map there, no
+  Map needed) opens after 10 quests there, its Survey (gathering points on
+  the map) after 25; in a hot or cold area, Acclimation (the drink lasts
+  twice as long there) after 30, then Native (no drink needed) after 50.
+  Master Surveyor, past them, wants every Survey: gathering points refill
+  once each quest.
+- The Tactician (south): throwing knives, barrel bombs up to remote
+  detonation, traps and aggro (Provoker: monsters enrage sooner and go for
+  you), and footwork (rolls, running, sheathing). Bare Isle: perks for
+  hunting with no armor (a weapon is fine), gated by quests done that way;
+  its keystone, a true Evade +3, is secret.
+- The Field Pouch (east): stacks, paint (twice as long, then all quest),
+  tool belts, sturdier picks and nets and the gathering kits, gated by tools
+  broken and deposits. The Forager, past them: gathering by hand, gated by
+  points gathered that way (quicker, rarer finds, more gathers).
+- The Comrade's Bell (west): the Felyne comrade, and the Kitchen's skills in
+  three steps up to always triggering.
+
+Notables are larger seals, keystones larger still. None is in yet: they
+show "Not in yet" and can't be bought.
+
+A test build (`perksBoard` in `runWhetstone`'s options, `?perks-board` on the
+web app) opens a design board at the Felyne instead: the seals, keystone,
+notable and small, owned, open and locked; × goes on to the tree, where every
+perk is for sale (at its price) and the gates' progress is made up (HR 4,
+a filled Item Box, some monsters hunted and quests done).
+Its second page shows each kind of gate's mark on an open and a locked
+seal, and its third
+counts how many fills the HUD draws in a frame, △ adding 250 at a time.
+
+It's blob code (`blob/perks.c`) on two calls of the START menu's hook and
+the pad hook, so it goes in with the START menu entry and caps Guild Cards.
+
+What it found (EU and JP (FUC), the same code at other addresses;
+`src/patches/perks.ts` has the details):
+
+- The town's chat NPCs (those who only talk) talk through one routine in
+  `lobby_task` (EU 0x09A95B70), called once a frame from one place with the
+  talk object. It returns 2 to go on and 0 or 3 to end. Its first frame sets
+  the NPC's talk ID at `+0x3B` (the Guild Hall Felyne 0x14) and its step at
+  `+0x39` to 1. Its pages go through the EBOOT's `show_message(hud, text,
+progress, kind, flag)` (EU 0x0883095C): 22 columns a line, `~C` colours
+  and `~B` button icons, `progress` -1 for the whole text at once.
+- Guild Points are the save's u32 at `+0x696EC`.
+- The HUD draws about 3,600 fills a frame (`fill`, EU 0x0882D8DC): 3,588
+  drew on the design board's fill page and 3,838 crashed the game. Text and
+  the game's own HUD share the list, so the tree stops at 2,500; its busiest
+  frame draws about 1,460.
+- The quest's minimap asks `has_map(_, hunter)` (EU 0x08844654), from one
+  place (EU 0x08843260), whether to draw: the Map skill (skill value 0x33 at
+  0x85) or a Map (item 0x35F) in the pouch.
+
+The blob takes the talk's call: for the Felyne, from the frame after the
+game's talk sets up, it shows the greeting and the tree in place of her
+chat and keeps the game's input locked (the pad object's `+0x17`) until the
+buttons are up after she's done. It takes `has_map`'s call too, for the area Charts once
+the quest's map can be read; for now it makes the game's call.
 
 ## Paint
 
