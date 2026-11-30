@@ -12,7 +12,8 @@ const GROUPS: Partial<Record<ElementFilterId, string[]>> = {
  * and an empty square of the same size for All, so labels line up.
  *
  * The sprites are 16 pixels, so `size` is 16 or 32: twice their size, as the
- * other game icons are drawn, with the 2×2 at their own size.
+ * other game icons are drawn. The 2×2 needs 32, to draw its four at their
+ * own size.
  */
 export default function ElementGlyph({
   filter,

@@ -178,7 +178,7 @@ export function iconStyle(opts: IconStyleOptions): { className: string; style: C
       mask && !nav && "before:[background:var(--icon-tint)]",
       mask && nav && "before:bg-[var(--icon-tint,#bdbdbd)] hover:before:bg-white",
       badge && "after:icon-badge",
-      badge === "element" && "after:[background-position:bottom_-1px_right_-1px]",
+      badge === "element" && "after:[background-position:bottom_0px_right_-1px]",
       badge === "rank" &&
         "after:[background-size:37.5px_39px] after:[background-position:bottom_0px_right_0px]",
     ),
