@@ -44,7 +44,7 @@ import { Cpu, Memory, StepLimitError, bitsToFloat, floatToBits } from "./mips.js
 export const SPAWN_SWITCH = 0x09c0ccf8;
 export const SPAWN_SWITCH_CASES = 90;
 /** The pool allocator (pool, size, align) and the global holding the attack-object pool. */
-const ALLOC = 0x08859b44;
+export const ALLOC = 0x08859b44;
 export const ATTACK_POOL_GLOBAL = 0x09c18fd0;
 /** Global holding the monster manager; +0x1220 is its first monster. */
 export const MANAGER_GLOBAL = 0x09c121b0;
