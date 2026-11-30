@@ -18,10 +18,12 @@
  * The perks: the tree holds every perk planned. The Nerve perks are in:
  * while owned, their monster's roars, wind pressure and tremors don't stop
  * the hunter (its subspecies and rare species too), by answering the
- * reaction handlers' has_skill(hunter, skill) calls with 1 for it. The rest
- * are `soon`. The area Charts will answer the quest's map draw, which asks
- * has_map(_, hunter), the Map skill or a Map in the pouch, from one place
- * (src/patches/perks.ts); for now the game's own check runs.
+ * reaction handlers' has_skill(hunter, skill) calls with 1 for it. Master
+ * Surveyor and the Forager tree are in too (perks-gathering.c): gathering
+ * points refill once a quest, and gathering by hand gives more and rarer
+ * finds. The rest are `soon`. The area Charts will answer the quest's map
+ * draw, which asks has_map(_, hunter), the Map skill or a Map in the pouch,
+ * from one place (src/patches/perks.ts); for now the game's own check runs.
  *
  * Hooks: the menu hook's calls (rf_perks_site): the town's chat NPC talk,
  * which runs the tree instead of the Felyne's talk from the frame after it
@@ -203,7 +205,8 @@ static int nerve(u32 p) {
   return p != ROOT && g->kind == G_MILESTONE && g->what >= CT_HUNT_BULLDROME &&
          g->what <= CT_HUNT_UKANLOS && ends_with(perks[p].name, " Nerve");
 }
-static int built(u32 p) { return nerve(p); }
+static int gathering_built(u32 p);
+static int built(u32 p) { return nerve(p) || gathering_built(p); }
 /* Whether an owned Nerve perk covers `species`. */
 static int nerve_covers(u32 species) {
   for (u32 p = 1; p < PERKS; p++) {
@@ -215,6 +218,7 @@ static int nerve_covers(u32 species) {
   }
   return 0;
 }
+#include "perks-gathering.c"
 /* The design board's disc (a test build: src/patches/perks.ts): 2, else 1. */
 static int board_disc(void) { return (u32)rf_perks_board == 2; }
 static int for_sale(u32 p) { return built(p) || board_disc(); }
@@ -1179,6 +1183,7 @@ static s32 step(void) {
 static void call(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
   if (m->handled || !save) return;
+  if (gathering_call(arg)) return;
   const u32 site = (u32)rf_perks_site;
   if (m->site == site + 1) {
     return; /* the area Charts will answer here, once the quest's map is known: the game's check */
@@ -1235,4 +1240,5 @@ void rf_perks_init(u32 reason, u8 *s) {
   open = 0;
   rf_on(RF_HOOK_MENU, call);
   rf_on(RF_HOOK_PAD, pad);
+  gathering_init();
 }

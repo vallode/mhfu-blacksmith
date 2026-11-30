@@ -44,6 +44,7 @@ import type { Report } from "../report.js";
 import type { HookCall, HookSites } from "./game-hooks.js";
 import { findTextExterns } from "./hud-text.js";
 import { findUnique, hiLo, jumpTarget, maskImmediates } from "./mips.js";
+import { prepareGathering } from "./perks-gathering.js";
 import { findSoundExterns } from "./send-all.js";
 
 /** The Guild Hall Felyne's talk ID (`blob/perks.c`'s `FELYNE`). */
@@ -189,6 +190,10 @@ export interface Perks {
    * draw's `has_map`, then the reaction handlers' `has_skill` calls.
    */
   calls: HookCall[];
+  /** The gathering track's call, pushed after `calls` (so its site is known in `mods.ts`). */
+  gathering?: { calls: HookCall[] };
+  /** What the report should say about a track that isn't on this disc. */
+  notes: string[];
 }
 
 /** The perks' calls and externs, or why they can't be found. */
@@ -278,6 +283,15 @@ export function preparePerks(
   const [[hud, uses] = [0, 0]] = [...huds].sort((a, b) => b[1] - a[1]);
   if (uses < 2) return mismatch;
 
+  const notes: string[] = [];
+  const gathering = prepareGathering(vanillaEboot, gameTask, segment);
+  const gatheringCalls = typeof gathering === "string" ? [] : gathering.calls;
+  if (typeof gathering === "string") {
+    notes.push(
+      `The gathering perks (Master Surveyor and the Forager tree) are left out: ${gathering}.`,
+    );
+  }
+
   return {
     externs: {
       ...text,
@@ -285,21 +299,26 @@ export function preparePerks(
       rf_chat_talk: talk,
       rf_show_message: showMessage,
       rf_town_hud: hud,
+      rf_perks_gathering: typeof gathering === "string" ? 0 : 1,
+      ...(typeof gathering === "string" ? {} : gathering.externs),
     },
     calls: [
       { call: base + talkCalls[0]!, target: talk, overlay: lobbyTask },
       { call: segment.vaddr + (mapCalls[0]! - segment.offset), target: hasMap },
       ...nerveCalls,
     ],
+    ...(gatheringCalls.length > 0 && { gathering: { calls: gatheringCalls } }),
+    notes,
   };
 }
 
 export const perksObjects = () => decodeObjects(PERKS_OBJECTS);
 
-export const perksReport = (): Report => ({
+export const perksReport = (notes: readonly string[] = []): Report => ({
   title: "Guild perks",
   notes: [
-    "The Nerve perks are in: while owned, a monster's roars, wind pressure and tremors don't stop you, its subspecies and rare species too. The rest are a preview: the Guild Hall Felyne shows the tree of perks Guild Points will buy for good, in place of her chat, opened by hunting each monster, questing in each area and more.",
+    "The Nerve perks are in: while owned, a monster's roars, wind pressure and tremors don't stop you, its subspecies and rare species too. Master Surveyor and the Forager tree are in: gathering points refill, and gathering by hand gives more and rarer finds. The rest are a preview: the Guild Hall Felyne shows the tree of perks Guild Points will buy for good, in place of her chat, opened by hunting each monster, questing in each area and more.",
+    ...notes,
   ],
   lines: [],
   summary: "Guild perks: the tree of perks Guild Points will buy",
