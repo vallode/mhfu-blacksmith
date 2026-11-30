@@ -343,6 +343,11 @@ export default function MonsterDetailClient({ category, slug }: Props) {
                     ))}
                   </tbody>
                 </table>
+                {monster.flinch_shared && hitzoneEntries.length > 1 && (
+                  <p className="text-fine leading-[1.4] whitespace-normal text-white/60">
+                    {t.monsters.hitzones.flinchShared}
+                  </p>
+                )}
                 {breaks.length > 0 && (
                   <MonsterBreaks
                     breaks={breaks}

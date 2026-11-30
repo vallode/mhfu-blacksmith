@@ -95,9 +95,13 @@ export const quests = {
     attack: "Attack:",
     defense: "Defense:",
     stagger: "Stagger:",
+    /** Defense over stagger, as a percentage: how fast hits build toward a flinch. */
+    flinchRate: "Flinch rate:",
     /** A multiplier: "×1.2". */
     times: (n: string) => `×${n}`,
-    note: "Attack and defense multiply the damage the monster deals and takes, so a lower defense means it takes less. Stagger multiplies how much damage a part takes before it flinches.",
+    /** A percentage: "33%". */
+    percent: (n: string) => `${n}%`,
+    note: "Attack and defense multiply the damage the monster deals and takes, so a lower defense means it takes less. Stagger multiplies how much damage a part takes before it flinches. Flinch rate is how far each hit goes toward a flinch, against the same hit at ×1 defense and stagger: defense divided by stagger.",
     /** Added to the note for Furious Rajang. */
     changesDuringHunt: (monster: string) =>
       `${monster}'s attack and defense change again during the hunt.`,

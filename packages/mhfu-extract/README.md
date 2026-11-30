@@ -709,10 +709,30 @@ type)`).
 
 Each monster's `flinch_thresholds` are the part durability records
 themselves (`hitzones.ts` `readFlinchThresholds`): per body part, the damage
-it takes before the monster flinches. On a flinch the game refills the
-part's counter (`+0x580 + part * 8`) from the record (EU `0x09AD3B10`),
-in some cases multiplied by the fourth float of the quest's stat
-multiplier row (EU `0x09AD3B88`, `multipliers.ts`: 1.0 to 2.5).
+it takes before the monster flinches. Read from the EU disc's `game_task`
+and checked against savestates:
+
+- **Damage, not a separate value.** Each frame the monster's update
+  (EU `0x09AC79F0`) takes each part's damage for the frame (`+0x3B8`, an
+  s16 per part, raw plus element) times its defense multiplier (`+0x384`)
+  off that part's counter (`+0x580 + part * 8`), at least 1 for a hit that
+  did any damage: the same number its HP loses. At 0 or below the monster
+  flinches, the part's flinch count (`+0x582`, at most 15) goes up and the
+  counter is refilled from the record (EU `0x09AD3B10`).
+- **No decay.** Nothing else writes the counter but the spawn (EU
+  `0x09AC90C0`) and the multiplayer sync (EU `0x09ACE0D8`/`0x09ACE1E8`),
+  so damage carries over however long it is since the last flinch.
+- **The record's last u16 is a mode** (`+0x4C2`), which is how many values
+  `flinch_thresholds` has: 1 is one counter for the whole body, which every
+  part's damage goes into; 8 is one per part; 9 adds part 8, which has no
+  hitboxes and, run out, calls the species' own code instead of flinching
+  (likely the tail cut).
+- **Quest scaling.** The refill and the spawn multiply the record by the
+  quest's fourth stat multiplier (EU `0x09AD3B88`, `multipliers.ts`: 1.0 to
+  2.5) only in quests with `scales_flinch` (`emit/quests.ts`
+  `FLINCH_SCALING_FLAG`), or for the parts a species' own code marks in the
+  monster's `+0x572` (EU `0x09AD3108`; Blangonga's parts 0-2, Congalala's
+  2-3, others not mapped).
 
 ### Monster roars, wind and tremors
 
@@ -1244,6 +1264,11 @@ Jungle (Day), after `10203` "Shadow in the Snow"). The disc doesn't say
 what unlocks a quest, so the prerequisites we know are hand-entered in
 `src/tables/quest-prerequisites.ts` and emitted as `requires` (the quest ID
 to clear first, else null).
+
+**`scales_flinch`** is the header quest type's `0x20000000` flag: with it
+the game scales flinch thresholds by the large monsters' `multipliers.status`
+(see "Monster breaks"). It is on the Guild's G-rank quests and some of the
+Village's and Training School's, not on the Guild's high-rank quests.
 
 **`urgent`** marks the 22 Urgent Quests, which unlock the next star level.
 Their flag on the disc isn't decoded, so they are hand-entered in
