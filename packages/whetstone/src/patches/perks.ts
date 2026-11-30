@@ -51,6 +51,7 @@ import { prepareGathering } from "./perks-gathering.js";
 import { prepareMonsterHud } from "./perks-monster-hud.js";
 import { prepareToolsPouch } from "./perks-tools-pouch.js";
 import { prepareTacticianItems } from "./perks-tactician-items.js";
+import { prepareTacticianMoves } from "./perks-tactician-moves.js";
 import { findSoundExterns } from "./send-all.js";
 
 /** The Guild Hall Felyne's talk ID (`blob/perks.c`'s `FELYNE`). */
@@ -205,6 +206,8 @@ export interface Perks {
   toolsPouch: HookCall[];
   /** The Tactician's and Demolitionist's calls, and each one's site extern by its index. */
   tacticianItems: { calls: HookCall[]; sites: { name: string; index: number }[] };
+  /** Provoker's, Hold the Line's and Long Roll's calls (`rf_perks_tactician_site`). */
+  tacticianMoves: HookCall[];
   /** Tables the blob needs per disc (the carves-rewards pointer table). */
   data?: Record<string, Buffer>;
   /** Where in `calls` the carves-rewards track's calls start, when they went in. */
@@ -386,6 +389,22 @@ export function preparePerks(
   Object.assign(externs, items.externs);
   notes.push(...items.notes);
 
+  // Provoker, Hold the Line and Long Roll.
+  const moves = prepareTacticianMoves(vanillaEboot, gameTask, gameSub, hasSkill);
+  const tacticianMoves = typeof moves === "string" ? [] : moves.calls;
+  if (typeof moves === "string") {
+    notes.push(`Provoker, Hold the Line and Long Roll aren't in: ${moves}.`);
+    Object.assign(externs, {
+      rf_perks_tactician: 0,
+      rf_perks_tactician_calls: 0,
+      rf_perks_monsters: 0,
+      rf_perks_em_chunks: 0,
+      rf_perks_camera: 0,
+    });
+  } else {
+    Object.assign(externs, moves.externs, { rf_perks_tactician_calls: moves.calls.length });
+  }
+
   return {
     externs,
     calls,
@@ -395,6 +414,7 @@ export function preparePerks(
     carvesRewards,
     data: carvesData,
     tacticianItems: { calls: items.calls, sites: items.sites },
+    tacticianMoves,
     notes,
   };
 }
