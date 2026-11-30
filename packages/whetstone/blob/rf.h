@@ -41,7 +41,7 @@ typedef signed char s8;
 #define RF_SAVE_DATA_MAGIC 0x31534652 /* "RFS1" */
 #define RF_ITEM_SETS 16
 #define RF_POUCH_SLOTS 24
-#define RF_ITEM_SET_NAME 24 /* a set's name: UTF-8, up to 12 characters, then 0 */
+#define RF_ITEM_SET_NAME 40 /* a set's name: UTF-8, up to 12 characters (3 bytes each), then 0 */
 struct rf_save_data {
   u32 empty; /* always 0: an empty Guild Card slot to the game */
   u32 magic;

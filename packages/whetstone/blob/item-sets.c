@@ -119,7 +119,7 @@ static u8 lacking[SETS][SLOTS];
 static u8 lacks[SETS];
 static u32 stale; /* the box, the pouch or a set changed since `lacking` */
 static const char *message;
-static char message_line[64];
+static char message_line[RF_ITEM_SET_NAME + 32];
 static u16 keyboard_title[24]; /* UCS-2, as the keyboard reads and writes */
 static u16 keyboard_text[NAME_CHARS + 1];
 static u16 keyboard_out[NAME_CHARS + 1];
@@ -209,7 +209,8 @@ static void item_bar(void) {
  * The set into the pouch: first what the set doesn't want goes to the box
  * (a slot keeps the set's item, up to its amount), then each slot takes the
  * rest of its item out of the box. What the box has no room for stays in
- * the pouch, and its slot can't take the set's item.
+ * the pouch, and its slot can't take the set's item (other slots still
+ * take that item from the box).
  */
 static void load(u32 set) {
   slot_t *p = pouch();
@@ -236,11 +237,9 @@ static void load(u32 set) {
       missing++;
       continue;
     }
-    /* The item stuck elsewhere in the pouch (the box couldn't take it): it stays there. */
-    u32 elsewhere = 0;
-    for (u32 j = 0; j < SLOTS; j++) elsewhere |= j != k && p[j].item == item && items[j] != item;
+    /* What's stuck elsewhere in the pouch (the box couldn't take it) stays there; the box's stock still comes out. */
     const u32 have = p[k].item == item ? (u32)p[k].amount : 0;
-    const u32 got = have < want && !elsewhere ? take(item, want - have) : 0;
+    const u32 got = have < want ? take(item, want - have) : 0;
     if (have + got) p[k].item = (u16)item, p[k].amount = (s16)(have + got);
     if (have + got < want) {
       short_by[k] = 1;
@@ -330,7 +329,7 @@ static void take_name(u32 set, const u16 *text) {
 static int start_naming(u32 set) {
   u8 *keyboard = *rf_keyboard_object;
   if (!keyboard || keyboard[(u32)rf_keyboard_busy]) return 0;
-  char heading[32];
+  char heading[RF_ITEM_SET_NAME + 8];
   *name_of(copy(heading, set_name(set)[0] ? "Rename " : "Name "), set) = 0;
   to_ucs2(keyboard_title, heading, sizeof keyboard_title / 2 - 1);
   to_ucs2(keyboard_text, set_name(set), NAME_CHARS);
@@ -360,8 +359,8 @@ static void naming(void) {
  * by item. A load's sends to the box are played out in slot order, using
  * up the room in the box's stacks of each item and then its free slots: a
  * pouch stack the box can't take (can_store refuses it, or the room ran
- * out) stays where it is, so it blocks its slot, and the slots that want
- * its item get only what they already hold.
+ * out) stays where it is, so it blocks its slot unless it's the slot's
+ * item, and what stays isn't there for the set's other slots.
  */
 #define ITEM_IDS 1280 /* the item table's 1261 IDs, rounded up */
 static u32 totals[ITEM_IDS];
@@ -399,6 +398,7 @@ static void check(void) {
     u32 have[SLOTS]; /* what's left of each slot's item, at the set's first slot with it */
     u8 first[SLOTS];
     u8 blocked[SLOTS];
+    u32 room[SLOTS]; /* each pouch stack's room in the box's stacks of its item, as the sends use it */
     for (u32 j = 0; j < SLOTS; j++) {
       first[j] = (u8)j;
       for (u32 i = 0; i < j; i++) {
@@ -409,12 +409,15 @@ static void check(void) {
       }
       have[j] = first[j] == j && items[j] < ITEM_IDS ? totals[items[j]] : 0;
       blocked[j] = 0;
+      room[j] = stack_room[j];
     }
     /*
      * The load's sends, in slot order: what the set doesn't want there (all
-     * of another item, or the excess of its own). A stack that doesn't all go
-     * in blocks its slot (1) unless it's the slot's item, and the slots that
-     * want its item keep only what they hold (2).
+     * of another item, or the excess of its own). Each send uses up the room
+     * the later stacks of its item would have, and a new stack in a free
+     * slot adds room. What doesn't go in stays in the pouch: it blocks its
+     * slot unless it's the slot's item, and it isn't there for the slots
+     * that want its item.
      */
     u32 free = free_slots;
     for (u32 j = 0; j < SLOTS; j++) {
@@ -423,14 +426,20 @@ static void check(void) {
       if ((u32)p[j].amount <= keep) continue;
       u32 sent = (u32)p[j].amount - keep;
       if (storable[j]) {
-        const u32 topped = sent < stack_room[j] ? sent : stack_room[j];
+        const u32 topped = sent < room[j] ? sent : room[j];
         sent -= topped;
-        if (sent && free) free--, sent = 0;
+        s32 more = -(s32)topped;
+        if (sent && free) free--, more += BOX_STACK - (s32)sent, sent = 0;
+        for (u32 i = j + 1; i < SLOTS; i++) {
+          if (p[i].item == p[j].item) room[i] = (u32)((s32)room[i] + more);
+        }
       }
-      if (!sent || p[j].item == items[j]) continue;
-      blocked[j] = 1;
+      if (!sent) continue;
+      if (p[j].item != items[j]) blocked[j] = 1;
       for (u32 k = 0; k < SLOTS; k++) {
-        if (items[k] == p[j].item && blocked[k] != 1) blocked[k] = 2;
+        if (items[k] != p[j].item || first[k] != k) continue;
+        have[k] -= sent < have[k] ? sent : have[k];
+        break;
       }
     }
     lacks[set] = 0;
@@ -440,8 +449,7 @@ static void check(void) {
       u32 want = amounts[j];
       if (want > limit(items[j])) want = limit(items[j]);
       u32 *left = &have[first[j]];
-      const u32 held = p[j].item == items[j] ? (u32)p[j].amount : 0;
-      const u32 can = blocked[j] == 1 ? 0 : blocked[j] == 2 && held < *left ? held : *left;
+      const u32 can = blocked[j] ? 0 : *left;
       const u32 got = can < want ? can : want;
       *left -= got;
       if (got < want) lacking[set][j] = 1, lacks[set] = 1;
@@ -586,7 +594,7 @@ static char title[24];
 static char items_title[RF_ITEM_SET_NAME + 8];
 static char name[NAME_COLUMNS * 3 + 1];
 static char amount[12];
-static char help[96];
+static char help[128];
 
 /*
  * The help, with the confirm and back buttons' icons as the disc has them

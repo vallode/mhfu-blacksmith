@@ -628,3 +628,78 @@ test("the box's last free slot goes to the first stack the load sends", () => {
     ],
   );
 });
+
+test("what a slot's own item can't send isn't there for the set's other slots that want it", () => {
+  const b = itemBox();
+  b.put(0, POTION, 5);
+  b.put(1, POTION, 5);
+  b.open();
+  b.frame(B.triangle);
+  b.put(0, POTION, 10);
+  b.put(1, 0, 0);
+  for (let k = 0; k < 1000; k++) b.store(k, MEGA_POTION, 99);
+  b.open();
+  b.frame();
+  assert.ok(b.drawn.some((d) => d.includes(">~C02Set 1~C00")));
+  assert.ok(b.drawn.includes("5") && b.drawn.includes("~C025~C00"), "slot 1 short");
+  b.frame(B.confirm);
+  assert.deepEqual(
+    [b.slot(0), b.slot(1)],
+    [
+      [POTION, 10],
+      [0, 0],
+    ],
+  );
+});
+
+test("pouch stacks of one item share the room in the box's stacks of it", () => {
+  const b = itemBox();
+  b.put(0, WHETSTONE, 10);
+  b.put(1, HERB, 4);
+  b.open();
+  b.frame(B.triangle);
+  b.put(0, POTION, 3);
+  b.put(1, POTION, 3);
+  b.store(0, POTION, 95); // room for 4
+  b.store(1, WHETSTONE, 50);
+  b.store(2, HERB, 50);
+  for (let k = 3; k < 1000; k++) b.store(k, MEGA_POTION, 99);
+  b.open();
+  b.frame();
+  assert.ok(
+    b.drawn.some((d) => d.includes(">~C02Set 1~C00")),
+    "2 potions will stay",
+  );
+  assert.ok(b.drawn.includes("10") && b.drawn.includes("~C024~C00"), "only the herbs short");
+  b.frame(B.confirm);
+  assert.deepEqual(
+    [b.slot(0), b.slot(1)],
+    [
+      [WHETSTONE, 10],
+      [POTION, 2],
+    ],
+  );
+});
+
+test("an item stuck in another slot still comes out of the box for its own slot", () => {
+  const b = itemBox();
+  b.put(0, POTION, 5);
+  b.put(1, HERB, 4);
+  b.open();
+  b.frame(B.triangle);
+  b.put(0, 0, 0);
+  b.put(1, POTION, 3);
+  b.store(0, POTION, 99);
+  for (let k = 1; k < 1000; k++) b.store(k, MEGA_POTION, 99);
+  b.open();
+  b.frame();
+  assert.ok(b.drawn.includes("5") && b.drawn.includes("~C024~C00"), "only the herbs short");
+  b.frame(B.confirm);
+  assert.deepEqual(
+    [b.slot(0), b.slot(1)],
+    [
+      [POTION, 5],
+      [POTION, 3],
+    ],
+  );
+});
