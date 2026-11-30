@@ -697,6 +697,8 @@ export function applyMods(
         // The Fortune perks' carve and capture/break calls, and the Hoards'.
         externs.rf_perks_fortune_site = next(perks.fortune);
         calls.push(...perks.fortune);
+        externs.rf_perks_surveys_site = next(perks.surveys);
+        calls.push(...perks.surveys);
       }
       const install = (lean: boolean) => {
         const all = lean ? objects : [...objects, ...optional];
@@ -738,6 +740,7 @@ export function applyMods(
                 rf_perks_bare_isle_site: NO_SITE,
                 rf_perks_tactician_site: NO_SITE,
                 rf_perks_vitals_site: NO_SITE,
+                rf_perks_surveys_site: NO_SITE,
                 rf_perks_tactician_items_site: NO_SITE,
                 rf_perks_tactician_items_tactician_site: NO_SITE,
                 rf_perks_tactician_items_bombs_site: NO_SITE,

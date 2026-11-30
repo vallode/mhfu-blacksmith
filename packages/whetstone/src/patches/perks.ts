@@ -51,6 +51,7 @@ import { prepareCarvesRewards } from "./perks-carves-rewards.js";
 import { prepareCharts } from "./perks-charts.js";
 import { FORTUNE_OFF, prepareFortune } from "./perks-fortune.js";
 import { prepareGathering } from "./perks-gathering.js";
+import { SURVEYS_OFF, prepareSurveys } from "./perks-surveys.js";
 import { prepareMonsterHud } from "./perks-monster-hud.js";
 import { prepareToolsPouch } from "./perks-tools-pouch.js";
 import { prepareTacticianItems } from "./perks-tactician-items.js";
@@ -212,6 +213,8 @@ export interface Perks {
   vitals: HookCall[];
   /** The gathering track's call, pushed after `calls` (so its site is known in `mods.ts`). */
   gathering?: { calls: HookCall[] };
+  /** The area Surveys' call, after `calls`. */
+  surveys: HookCall[];
   /** The Field Pouch's calls, after `calls` (the monster update's paint countdown, then the break). */
   toolsPouch: HookCall[];
   /** The Tactician's and Demolitionist's calls, and each one's site extern by its index. */
@@ -371,6 +374,14 @@ export function preparePerks(
     Object.assign(externs, VITALS_OFF);
   } else {
     Object.assign(externs, vitals.externs);
+  // The area Surveys: marks on the minimap of an owned Survey's map.
+  const surveys = prepareSurveys(vanillaEboot, gameTask, segment, hasMap);
+  const surveysCalls = typeof surveys === "string" ? [] : surveys.calls;
+  if (typeof surveys === "string") {
+    notes.push(`The area Surveys aren't in: ${surveys}.`);
+    Object.assign(externs, SURVEYS_OFF);
+  } else {
+    Object.assign(externs, surveys.externs);
   }
 
   // The Trophy perks: one more carve, added before the game registers the spot.
@@ -497,6 +508,7 @@ export function preparePerks(
     monsterHudCalls,
     vitals: vitalsCalls,
     ...(gatheringCalls.length > 0 && { gathering: { calls: gatheringCalls } }),
+    surveys: surveysCalls,
     toolsPouch,
     carvesRewards,
     data: { ...carvesData, ...fortuneData },

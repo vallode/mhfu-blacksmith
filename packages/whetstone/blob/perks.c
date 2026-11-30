@@ -214,6 +214,7 @@ static int monster_hud_built(u32 p); /* blob/perks-monster-hud.c */
 static int vitals_built(u32 p); /* blob/perks-vitals.c */
 static int carves_rewards_built(u32 p);
 static int gathering_built(u32 p);
+static int surveys_built(u32 p); /* blob/perks-surveys.c */
 int tools_pouch_built(u32 p);
 static int climate_built(u32 p);
 static int tactician_items_built(u32 p);
@@ -228,7 +229,8 @@ static int built(u32 p) {
          carves_rewards_built(p) || gathering_built(p) || tools_pouch_built(p) ||
          climate_built(p) || tactician_items_built(p) || tactician_moves_built(p) ||
          bare_isle_built(p) || felyne_built(p) || gates_built(p) || kits_built(p) ||
-         fortune_built(p);
+         fortune_built(p) ||
+         surveys_built(p);
 }
 /* Whether an owned Nerve perk covers `species`. */
 static int nerve_covers(u32 species) {
@@ -255,6 +257,7 @@ static int nerve_covers(u32 species) {
 #include "perks-vitals.c"
 #include "perks-kits.c"
 #include "perks-fortune.c"
+#include "perks-surveys.c"
 /* The design board's disc (a test build: src/patches/perks.ts): 2, else 1. */
 static int board_disc(void) { return (u32)rf_perks_board == 2; }
 static int for_sale(u32 p) { return built(p) || board_disc(); }
@@ -1230,6 +1233,7 @@ static void call(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
   if (m->handled || !save) return;
   if (gathering_call(arg)) return;
+  if (surveys_call(m)) return;
   tools_pouch_call(m);
   if (kits_call(m)) return;
   const u32 site = (u32)rf_perks_site;

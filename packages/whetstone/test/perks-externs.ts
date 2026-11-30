@@ -62,4 +62,11 @@ export const PERKS_OFF: Record<string, number> = {
   rf_perks_kits: 0,
   rf_perks_kits_site: NO_SITE,
   rf_perks_kits_pouch: 0,
+  rf_perks_surveys: 0,
+  rf_perks_surveys_site: NO_SITE,
+  rf_perks_surveys_save: 0,
+  rf_perks_surveys_zooms: 0,
+  rf_perks_surveys_has_map: 0,
+  rf_perks_surveys_nodes: 0,
+  rf_perks_surveys_quest: 0,
 };
