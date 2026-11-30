@@ -9,9 +9,10 @@
  *
  * Hooks: the pad hook reads the buttons and, while the window is open,
  * keeps them from the game with its input lock (as shops and dialogues do);
- * the HUD hook opens and draws the window, in the frame of the game's
- * "item received" card, above the rest of the HUD; the quest frame hook
- * notices a new quest, holds the clock while the window is open and keeps
+ * the HUD hook opens and draws the window, three cards in the frames of the
+ * game's "item received" card, above the rest of the HUD, and shows the
+ * sealing on them; the quest frame hook notices a new
+ * quest, holds the clock while the window is open and keeps
  * the pact's penalties in force; the rewards hook adds the pact's items to
  * the reward box and its equipment to the equipment box. Sealing lists the
  * pacts taken in the quest's details, for its info screen.
@@ -29,6 +30,9 @@ extern const u8 rf_equipment_icon[];
 extern u8 *const rf_pad[];      /* the global holding the game's pad object */
 extern u8 *const rf_printer[];  /* the global holding the text printer */
 extern const u8 rf_print[];     /* print(printer, x, y, format, ...): reads ~C and ~B codes */
+extern const u8 rf_sound[];     /* sound(object, 0, id, 0, 0, 0, 0, 0, [sp] 0): the menus' sounds */
+extern u8 *const rf_sound_object[];
+extern const u8 rf_reward_confirm[]; /* the button that chooses on this disc (× EU, ○ JP) */
 /* Made per seed (src/patches/pact.ts, pactPool). */
 extern const u8 rf_pact_pool[];
 /* Made per disc (src/patches/pact.ts, encodeCapturable): bit n, emID n can be captured. */
@@ -134,16 +138,17 @@ extern const u8 rf_pact_levels[];
 
 /*
  * Input: the pad hook gets the system's SceCtrlData (buttons a u32 at +4,
- * the stick's y byte at +9). The game ignores input while its pad object's
+ * the stick's x and y bytes at +8 and +9). The game ignores input while its pad object's
  * +0x17 is 1.
  */
 #define CTRL_BUTTONS 4
+#define CTRL_STICK_X 8
 #define CTRL_STICK_Y 9
 #define PAD_LOCK 0x17
 #define B_UP 0x0010
+#define B_RIGHT 0x0020
 #define B_DOWN 0x0040
-#define B_CIRCLE 0x2000
-#define B_CROSS 0x4000
+#define B_LEFT 0x0080
 
 /* The penalties. Weight (1 to 3) is how hard each is, and picks its reward. */
 enum {
@@ -311,6 +316,9 @@ static u32 now;       /* frames, counted by the pad hook */
 static u32 drawn;     /* the frame the window was last drawn on */
 static s32 time_seen; /* the clock when the quest frame hook last ran */
 static s32 held_time; /* the clock while the window is open */
+static s32 pays;      /* the quest's reward zenny when the window opened, before any pact */
+static u8 closing;    /* the pact was sealed: its cards show it, then the window closes */
+static u32 since;     /* frames since it was sealed */
 static u32 seed;
 static u8 *save;
 
@@ -503,8 +511,9 @@ static void tie_quest(u8 *header) {
 
 /* The zenny an offer adds: a percent of the quest's, at least the rank's floor. */
 static u32 bonus(u8 *q, const rf_offer *o) {
+  (void)q; /* its reward as the window opened (`pays`): sealing adds to it, and the window stays a moment */
   const u32 weight = penalty[o->penalty].weight;
-  const u32 base = (u32) * (s32 *)(q + Q_REWARD);
+  const u32 base = pays > 0 ? (u32)pays : 0;
   const int big = o->reward == R_JACKPOT;
   const u32 percent = big ? jackpots[o->penalty - FIRST_JACKPOT].percent : bonus_percent[weight];
   const u32 floor = big ? zenny_floor[band][3] * percent / 1000 : zenny_floor[band][weight - 1];
@@ -649,6 +658,7 @@ static rf_offer pick(u32 k, u32 p, u32 *used) {
 /* What the last quest's pact did ends with it. */
 static void forget(void) {
   sealing = 0;
+  closing = 0;
   taken = 0;
   paying = 0;
   cursor = 0;
@@ -756,7 +766,7 @@ static void deliver_more(u8 *header, u32 percent) {
  * (~Cnn colours, ~Bnn button icons); `listed` is the sealed pact, for the
  * quest's text.
  */
-static char line[80];
+static char line[96];
 static u32 at;
 static void put(const char *s) {
   while (*s && at < sizeof line - 1) line[at++] = *s++;
@@ -815,9 +825,6 @@ static void put_reward(u8 *q, const rf_offer *o) {
   }
 }
 
-/* What every jackpot asks besides its penalty, and pays for. */
-#define JACKPOT_RULE "No faints; faster pays more"
-
 /* A symbol the game's font has (src/hints/style.ts). */
 #define STAR "\xe2\x98\x85" /* ★ */
 
@@ -832,7 +839,7 @@ static void list_line(void) {
 
 /*
  * The offer, as lines of `listed`: its penalty, then its reward after a
- * star (the window draws an item's or piece's icon there; text can't).
+ * star (the window draws its icon there; text can't).
  * Before seal() pays it: bonus() reads what the quest pays.
  */
 static void list_offer(u8 *q, const rf_offer *o) {
@@ -841,10 +848,6 @@ static void list_offer(u8 *q, const rf_offer *o) {
   put(STAR " ");
   put_reward(q, o);
   list_line();
-  if (o->reward == R_JACKPOT) {
-    put(JACKPOT_RULE);
-    list_line();
-  }
 }
 
 /*
@@ -1169,11 +1172,16 @@ static void quest_frame(u8 *q) {
     if (header) new_quest(q, header);
     else settle = SETTLE_FRAMES; /* not loaded yet: try again next frame */
   }
-  if (state == OPEN) *(s32 *)(q + Q_TIME) = t = held_time;
+  if (state == OPEN || closing) *(s32 *)(q + Q_TIME) = t = held_time;
   if (state == OPEN && sealing) {
     sealing = 0;
     seal(q);
-    t = *(s32 *)(q + Q_TIME);
+    t = held_time = *(s32 *)(q + Q_TIME);
+    /* The pacts taken show they're sealed before the window closes; the clock waits. */
+    if (taken) {
+      closing = 1;
+      since = 0;
+    }
   }
   if (state == SEALED && taken) keep(q);
   time_seen = t;
@@ -1181,13 +1189,187 @@ static void quest_frame(u8 *q) {
 
 static const char percent_s[] = "%s";
 
-static void text(u32 x, u32 y) {
-  rf_call8(rf_print, (u32)*rf_printer, x, y, (u32)percent_s, (u32)line, 0, 0, 0);
-  at = 0;
+/*
+ * The window: three cards, each a game window of its own, between a header
+ * strip (the title, what the quest pays) and a foot strip (seal, or hunt
+ * without a pact, and the controls). A card shows its reward's icon large
+ * in a slot (the game's coin for zenny, its "?" for more rewards), the
+ * reward's name, a rule, and the penalty in soft red. A taken card warms to
+ * red with a tick in its corner; the cursor lifts its card in a pulsing
+ * yellow frame. A jackpot's card has a gold edge with a gleam crossing it.
+ * Sealing: the cards not taken fall away, the taken ones rise and a gleam
+ * crosses each in turn, then the windows fade.
+ */
+#define SCREEN_W 480
+#define SCREEN_H 272
+#define GLYPH 14
+#define COLUMN 7 /* pixels a column at GLYPH */
+#define ROW 16
+#define LINE 14 /* between a card's two lines */
+#define PX 12   /* the pact's left edge */
+#define PW 456
+#define HEAD_Y 38 /* under the hunter's gauges */
+#define HEAD_H 24
+#define CARD_Y (HEAD_Y + HEAD_H + 6)
+#define CARD_W 148
+#define CARD_H 128
+#define CARD_GAP 6
+#define CARD_COLUMNS ((CARD_W - 10) / COLUMN)
+#define SLOT 40 /* the icon's slot */
+#define ICON 32 /* the item's icon, drawn twice the pouch's size */
+#define NAME_Y 56 /* the reward's name: two lines' room */
+#define RULE_Y 88
+#define PENALTY_Y 95 /* the penalty: two lines' room */
+#define LIFT 3       /* the card under the cursor */
+#define FOOT_Y (CARD_Y + CARD_H + 6)
+#define FOOT_H 28
+#define TEXT_PAD 5 /* a strip's text, centred in it */
+
+/* The HUD's colours (src/hints/style.ts). */
+#define C_WHITE "~C00"
+#define C_SOFT_RED "~C02"
+#define C_YELLOW "~C05"
+#define C_PEACH "~C06"
+#define C_GREY "~C10"
+#define C_BRIGHT "~C18"
+#define I_DPAD "~B09"
+#define SHADE 0x70
+#define WARM 0x4a1a10 /* a taken card */
+#define BRONZE 0xc27c32
+#define SLOT_EDGE 0x8a6a40
+#define BOX_EDGE 0x8a7a5a
+#define TICK_RED 0xb8281c
+#define TICK_EDGE 0xf0a090
+#define CURSOR 0xf0d040
+#define GOLD_EDGE 0xf0c040
+#define GOLD_OUTER 0x8a6010
+#define GLEAM 0xffe9a0
+#define SHINE 0xfff4c0
+
+/* The menus' sounds (as the item sets and the perks use them). */
+#define SOUND_MOVE 9
+#define SOUND_CHOOSE 0x13
+#define SOUND_BACK 0x14
+#define SOUND_SEAL 25
+
+/*
+ * Sealing, in frames: a gleam crosses a taken card every STAGGER, each taking
+ * SWEEP; the rest fall away over DROP. HOLD after the last, then FADE.
+ */
+#define STAGGER 8
+#define SWEEP 16
+#define DROP 10
+#define RISE 6
+#define HOLD 12
+#define FADE 8
+
+static void sound(u32 id) {
+  u8 *o = *rf_sound_object;
+  if (valid(o)) rf_call9(rf_sound, (u32)o, 0, id, 0, 0, 0, 0, 0, 0);
 }
 
-static void fill(u8 *hud, u32 x, u32 y, u32 w, u32 h, u32 rgb, u32 alpha) {
-  rf_call9(rf_fill, (u32)hud, x, y, w, h, rgb >> 16, (rgb >> 8) & 0xff, rgb & 0xff, alpha);
+static const char *confirm_icon(void) {
+  return (u32)rf_reward_confirm == RF_BUTTON_CROSS ? "~B01" : "~B00";
+}
+
+/* Text's width in columns: codes take none, a button icon and a symbol (UTF-8) two. */
+static u32 columns_of(const char *s, u32 n) {
+  u32 w = 0;
+  for (u32 k = 0; k < n; k++) {
+    const u8 c = (u8)s[k];
+    if (c == '~' && k + 3 < n) {
+      w += s[k + 1] == 'B' ? 2 : 0;
+      k += 3;
+    } else if (c >= 0x80) {
+      w += (c & 0xc0) == 0xc0 ? 2 : 0;
+    } else {
+      w++;
+    }
+  }
+  return w;
+}
+static u32 columns(void) { return columns_of(line, at); }
+
+static void text(s32 x, s32 y) {
+  put(C_WHITE); /* the coloured run's end */
+  rf_call8(rf_print, (u32)*rf_printer, (u32)x, (u32)y, (u32)percent_s, (u32)line, 0, 0, 0);
+  at = 0;
+  line[0] = 0;
+}
+static void text_right(s32 right, s32 y) { text(right - (s32)(columns() * COLUMN), y); }
+static void text_centre(s32 cx, s32 y) { text(cx - (s32)(columns() * COLUMN) / 2, y); }
+
+/*
+ * Where a card's text breaks into two lines: after a comma or colon, else
+ * before a value (+60%, x5, 30), else as late as fits. `n` if it fits on one.
+ */
+static u32 split(const char *s, u32 n, u32 most) {
+  if (columns_of(s, n) <= most) return n;
+  u32 best = n, best_score = 3, late = n;
+  for (u32 k = 1; k + 1 < n; k++) {
+    if (s[k] != ' ' || columns_of(s, k) > most) continue;
+    late = k;
+    if (columns_of(s + k + 1, n - k - 1) > most) continue;
+    const char a = s[k - 1], b = s[k + 1];
+    const u32 score = a == ',' || a == ':' ? 0 : b == '+' || b == 'x' || (b >= '0' && b <= '9') ? 1 : 2;
+    if (score <= best_score) {
+      best_score = score;
+      best = k;
+    }
+  }
+  return best < n ? best : late; /* no break fits both: the first line as full as it goes */
+}
+
+/* The text built in `line`, centred on cx in two lines' room from `top`, in `colour`. */
+static char src[sizeof line];
+static void block(s32 cx, s32 top, const char *colour) {
+  const u32 n = at;
+  for (u32 k = 0; k <= n; k++) src[k] = line[k];
+  const u32 cut = split(src, n, CARD_COLUMNS);
+  at = 0;
+  for (u32 part = 0, from = 0; from < n; part++) {
+    const u32 to = part ? n : cut;
+    put(colour);
+    while (from < to && at < sizeof line - 1) line[at++] = src[from++];
+    line[at] = 0;
+    text_centre(cx, top + (cut < n ? (s32)part * LINE : LINE / 2));
+    from = to + 1;
+  }
+}
+
+/* Fills this frame: the HUD takes about 3,600 (whetstone's README, "Guild perks"), its own included. */
+#define FILL_BUDGET 2500
+static u32 fills;
+static void fill(u8 *hud, s32 x, s32 y, s32 w, s32 h, u32 rgb, u32 alpha) {
+  if (w <= 0 || h <= 0 || ++fills > FILL_BUDGET) return;
+  rf_call9(rf_fill, (u32)hud, (u32)x, (u32)y, (u32)w, (u32)h, rgb >> 16, (rgb >> 8) & 0xff, rgb & 0xff,
+           alpha);
+}
+/* A frame `t` pixels thick inside the box. */
+static void frame(u8 *hud, s32 x, s32 y, s32 w, s32 h, s32 t, u32 rgb, u32 alpha) {
+  fill(hud, x, y, w, t, rgb, alpha);
+  fill(hud, x, y + h - t, w, t, rgb, alpha);
+  fill(hud, x, y + t, t, h - 2 * t, rgb, alpha);
+  fill(hud, x + w - t, y + t, t, h - 2 * t, rgb, alpha);
+}
+/*
+ * An offer's reward as a picture: the item's or piece's own icon; zenny the
+ * game's coin icon (Tigrex Coin's, in its gold), more quest rewards its "?"
+ * (Khezu Whelp Ice Cream's, in white). The item IDs are the same on every disc.
+ */
+#define COIN_ITEM 890
+#define UNKNOWN_ITEM 883
+static void reward_icon(u8 *q, const rf_offer *o, s32 x, s32 y, s32 s) {
+  u32 item = o->reward == R_DRAWS ? UNKNOWN_ITEM : COIN_ITEM;
+  if (gives_entry(o)) {
+    const rf_entry *e = entry(o->value);
+    if (e->type != ITEM) {
+      rf_call9(rf_equipment_icon, (u32)q, e->type, e->id, (u32)x, (u32)y, (u32)s, (u32)s, 0xff, 0);
+      return;
+    }
+    item = e->id;
+  }
+  rf_call8(rf_item_icon, (u32)q, item, (u32)x, (u32)y, (u32)s, (u32)s, 0, 0xff);
 }
 
 /* The rect window() reads, as the card fills it in. */
@@ -1195,36 +1377,21 @@ typedef struct {
   u16 x, y, w, h;
   u8 glyph_w, glyph_h; /* the printer's glyph size: 14 x 14 */
   u8 colour;           /* the printer's colour */
-  u8 style;            /* the frame: 0 is the card's */
+  u8 style;            /* the frame: 0 is the item card's */
   s16 text_x, text_y;  /* where window() prints its text (none here) */
   u8 line_height, pad[3];
 } rf_rect;
 
-/* Colours (src/hints/style.ts) and symbols the game's font has. */
-#define C_WHITE "~C00"
-#define C_TAKEN "~C02" /* the card's item colour */
-#define C_REWARD "~C04"
-#define C_TITLE "~C05" /* the game's own highlight */
-#define C_DIM "~C10"
-#define BOX_ON "\xe2\x96\xa0"  /* ■ */
-#define BOX_OFF "\xe2\x96\xa1" /* □ */
-
-#define SCREEN_W 480
-#define SCREEN_H 272
-#define ROW 16
-#define OFFER_H (2 * ROW + 4)
-#define WW 368
-#define WH (10 + 22 + OFFERS * OFFER_H + 2 + 22 + 2 * ROW + 8)
-#define WX ((SCREEN_W - WW) / 2)
-#define WY ((SCREEN_H - WH) / 2)
-#define LEFT (WX + 14)
-#define BOX (LEFT + 20)
-#define ICON 16                 /* an item's icon, the pouch's small one */
-#define REWARD (BOX + ICON + 4) /* a reward's words, after its icon or star */
-#define TOP (WY + 10)
-#define OFFERS_Y (TOP + 22)
-#define SEAL_Y (OFFERS_Y + OFFERS * OFFER_H + 2)
-#define HINT_Y (SEAL_Y + 22)
+/* The game's window, style 0: a dark pane in the stitched frame. */
+static void window(u8 *q, s32 x, s32 y, s32 w, s32 h, u32 alpha) {
+  rf_rect r;
+  r.x = (u16)x, r.y = (u16)y, r.w = (u16)w, r.h = (u16)h;
+  r.glyph_w = r.glyph_h = GLYPH;
+  r.colour = 0, r.style = 0;
+  r.text_x = r.text_y = 0;
+  r.line_height = ROW;
+  ((void (*)(u8 *, rf_rect *, const char *, u32))rf_window)(q, &r, 0, alpha);
+}
 
 /* The game's input lock, as shops and dialogues use it; left alone if the game holds it. */
 static void lock(int on) {
@@ -1239,6 +1406,86 @@ static void lock(int on) {
   }
 }
 
+/* The pacts taken before offer[k]: its place in the sealing. */
+static u32 taken_before(u32 k) {
+  u32 n = 0;
+  for (u32 j = 0; j < k; j++) n += (taken >> j) & 1;
+  return n;
+}
+static u32 close_frames(void) { return (taken_before(OFFERS) - 1) * STAGGER + SWEEP + HOLD + FADE; }
+
+/* The cursor: a yellow frame round the box, pulsing. */
+static void cursor_frame(u8 *q, s32 x, s32 y, s32 w, s32 h) {
+  const u32 p = now & 15, tri = p < 8 ? p : 15 - p;
+  frame(q, x - 2, y - 2, w + 4, h + 4, 2, CURSOR, 0x96 + tri * 0x0d);
+}
+
+/* A tick box: an empty frame, or red with a white tick; `flash` whitens it as it's sealed. */
+static void tick(u8 *q, s32 x, s32 y, u32 on, u32 flash) {
+  fill(q, x, y, 11, 11, 0x000000, 0xa0);
+  frame(q, x, y, 11, 11, 1, on ? TICK_EDGE : BOX_EDGE, 0xff);
+  if (!on) return;
+  fill(q, x + 1, y + 1, 9, 9, TICK_RED, 0xff);
+  static const s8 marks[][4] = {{2, 5, 2, 2}, {3, 6, 2, 2}, {4, 7, 2, 1}, {5, 5, 2, 2},
+                                {6, 4, 2, 2}, {7, 3, 2, 2}, {8, 2, 1, 2}};
+  for (u32 k = 0; k < sizeof marks / sizeof *marks; k++) {
+    fill(q, x + marks[k][0], y + marks[k][1], marks[k][2], marks[k][3], 0xffffff, 0xff);
+  }
+  if (flash) fill(q, x - 2, y - 2, 15, 15, 0xffffff, flash);
+}
+
+/* A band of light, 24 pixels wide, its left edge at `gx`, kept inside the box. */
+static void gleam(u8 *q, s32 gx, s32 x, s32 y, s32 w, s32 h, u32 rgb, u32 strength) {
+  for (s32 j = 0; j < 6; j++) {
+    const s32 xx = gx + j * 4;
+    if (xx > x && xx < x + w - 4) fill(q, xx, y, 4, h, rgb, 10 + (u32)(j < 3 ? j : 5 - j) * strength);
+  }
+}
+
+static void card(u8 *q, u32 k, u32 fading, u32 alpha) {
+  const rf_offer *o = &offer[k];
+  const u32 on = (taken >> k) & 1, jack = o->reward == R_JACKPOT;
+  const s32 x = PX + (s32)k * (CARD_W + CARD_GAP), cx = x + CARD_W / 2;
+  s32 y = CARD_Y;
+  if (!closing) {
+    if (cursor == k) y -= LIFT;
+  } else if (on) {
+    y -= since < RISE ? (s32)since : RISE;
+  } else {
+    /* Falling away: its frame only, as print can't fade. */
+    if (since >= DROP) return;
+    window(q, x, CARD_Y + (s32)since * 3, CARD_W, CARD_H, 0xff - since * 0xff / DROP);
+    return;
+  }
+  window(q, x, y, CARD_W, CARD_H, alpha);
+  if (fading) return;
+  if (on) fill(q, x + 3, y + 3, CARD_W - 6, CARD_H - 6, WARM, 0xa0);
+  if (jack) {
+    frame(q, x + 3, y + 3, CARD_W - 6, CARD_H - 6, 1, GOLD_OUTER, 0xff);
+    frame(q, x + 4, y + 4, CARD_W - 8, CARD_H - 8, 1, GOLD_EDGE, 0xff);
+    gleam(q, (s32)((now * 5) % (CARD_W + 160)) - 80 + x, x + 4, y + 5, CARD_W - 8, CARD_H - 10, GLEAM, 10);
+  }
+  /* While sealing, its turn: the tick flashes and a gleam crosses it. */
+  const s32 turn = closing ? (s32)since - (s32)(taken_before(k) * STAGGER) : -1;
+  tick(q, x + CARD_W - 18, y + 7, on, turn >= 0 && turn < 6 ? 200 - (u32)turn * 30 : 0);
+  fill(q, cx - SLOT / 2, y + 10, SLOT, SLOT, 0x000000, 0x90);
+  frame(q, cx - SLOT / 2, y + 10, SLOT, SLOT, 1, jack ? GOLD_EDGE : SLOT_EDGE, 0xff);
+  reward_icon(q, o, cx - ICON / 2, y + 10 + (SLOT - ICON) / 2, ICON);
+  put_reward(q, o);
+  block(cx, y + NAME_Y, on ? C_YELLOW : C_WHITE);
+  fill(q, x + 14, y + RULE_Y, CARD_W - 28, 1, BRONZE, 0x70);
+  put(penalty[o->penalty].name);
+  block(cx, y + PENALTY_Y, jack ? C_BRIGHT : C_SOFT_RED);
+  if (closing && on) {
+    frame(q, x + 2, y + 2, CARD_W - 4, CARD_H - 4, 1, GOLD_EDGE, 0xff);
+    if (turn == 0) sound(SOUND_SEAL);
+    if (turn >= 0 && turn <= SWEEP) {
+      gleam(q, x - 24 + (CARD_W + 24) * turn / SWEEP, x, y + 2, CARD_W, CARD_H - 4, SHINE, 25);
+    }
+  }
+  if (cursor == k && !closing) cursor_frame(q, x, y, CARD_W, CARD_H);
+}
+
 static void draw(u8 *q) {
   if (!game_task_loaded()) return;
   u8 *printer = *rf_printer;
@@ -1246,11 +1493,13 @@ static void draw(u8 *q) {
   if (state == PENDING) {
     state = OPEN;
     held_time = *(s32 *)(q + Q_TIME);
+    pays = *(s32 *)(q + Q_REWARD);
     swallow = 1;
     lock(1); /* from the next pad read on */
   }
-  if (state != OPEN) return;
+  if (state != OPEN && !closing) return;
   drawn = now;
+  fills = 0;
   /* In the middle, whichever edge the HUD's routine around this is drawn to. */
   if (rf_ratio_middle) rf_ratio_middle();
   /* Above the rest of the HUD: its last layer, for the shapes and the text. */
@@ -1258,65 +1507,49 @@ static void draw(u8 *q) {
   q[HUD_LAYER] = TOP_LAYER;
   printer[PRINTER_LAYER] = TOP_TEXT_LAYER;
 
-  fill(q, 0, 0, SCREEN_W, SCREEN_H, 0x000000, 0x90);
-  rf_rect r;
-  r.x = WX, r.y = WY, r.w = WW, r.h = WH;
-  r.glyph_w = r.glyph_h = 14;
-  r.colour = 0, r.style = 0;
-  r.text_x = r.text_y = 0;
-  r.line_height = ROW;
-  ((void (*)(u8 *, rf_rect *, const char *, u32))rf_window)(q, &r, 0, 0xff);
-  const u32 bar_y = cursor < OFFERS ? OFFERS_Y + cursor * OFFER_H - 2 : SEAL_Y - 2;
-  fill(q, LEFT - 6, bar_y, WW - 2 * (LEFT - 6 - WX), cursor < OFFERS ? 2 * ROW + 2 : ROW + 2,
-       0xffd060, 0x48);
+  /* The last frames of the sealing fade the windows; print can't fade, so the text goes first. */
+  const u32 end = closing ? close_frames() : 0, fading = closing && since + FADE >= end;
+  const u32 alpha = fading ? 0xff * (end - since) / FADE : 0xff;
+  fill(q, 0, 0, SCREEN_W, SCREEN_H, 0x000000, SHADE * alpha / 0xff);
 
-  put(C_TITLE "Hunter's Pact");
-  text(LEFT, TOP);
-  for (u32 k = 0; k < OFFERS; k++) {
-    const u32 on = taken & (1u << k);
-    const u32 y = OFFERS_Y + k * OFFER_H;
-    put(on ? C_TAKEN BOX_ON : C_WHITE BOX_OFF);
-    text(LEFT, y);
-    /* The jackpot stands out in the game's highlight until it's taken. */
-    put(on ? C_TAKEN : offer[k].reward == R_JACKPOT ? C_TITLE : C_WHITE);
-    put(penalty[offer[k].penalty].name);
-    text(BOX, y);
-    /* Items and pieces show their own icons, centred on the line's 14-pixel glyphs; the rest a star. */
-    if (gives_entry(&offer[k])) {
-      const rf_entry *e = entry(offer[k].value);
-      if (e->type == ITEM) {
-        rf_call8(rf_item_icon, (u32)q, e->id, BOX, y + ROW - 1, ICON, ICON, 0, 0xff);
-      } else {
-        rf_call9(rf_equipment_icon, (u32)q, e->type, e->id, BOX, y + ROW - 1, ICON, ICON, 0xff, 0);
-      }
-    } else {
-      put(C_TITLE STAR);
-      text(BOX, y + ROW);
-    }
-    put(C_REWARD);
-    put_reward(q, &offer[k]);
-    text(REWARD, y + ROW);
+  window(q, PX, HEAD_Y, PW, HEAD_H, alpha);
+  if (!fading) {
+    put(C_YELLOW "Hunter's Pact");
+    text(PX + 12, HEAD_Y + TEXT_PAD);
+    put(C_PEACH "Quest pays " C_WHITE);
+    put_number(pays > 0 ? (u32)pays : 0);
+    put("z");
+    text_right(PX + PW - 12, HEAD_Y + TEXT_PAD);
   }
-  put(taken ? C_TITLE "Seal the pact" : C_WHITE "Hunt without a pact");
-  text(BOX, SEAL_Y);
-  put(C_DIM "~B09 Choose   ~B00 ");
-  put(cursor < OFFERS ? "Take" : taken ? "Seal" : "Hunt");
-  text(LEFT, HINT_Y);
-  /* On a jackpot: what it asks besides its penalty, below the controls. */
-  if (cursor < OFFERS && offer[cursor].reward == R_JACKPOT) {
-    put(C_DIM JACKPOT_RULE);
-    text(LEFT, HINT_Y + ROW);
+
+  for (u32 k = 0; k < OFFERS; k++) card(q, k, fading, alpha);
+
+  window(q, PX, FOOT_Y, PW, FOOT_H, alpha);
+  if (!fading) {
+    put(closing || taken ? C_YELLOW : C_WHITE);
+    put(closing ? "Pact sealed" : taken ? "Seal the pact" : "Hunt without a pact");
+    const s32 w = (s32)(columns() * COLUMN);
+    text(PX + 16, FOOT_Y + 7);
+    if (cursor == OFFERS && !closing) cursor_frame(q, PX + 8, FOOT_Y + TEXT_PAD, w + 16, 18);
+  }
+  if (!closing) {
+    put(I_DPAD C_GREY " Choose  ");
+    put(confirm_icon());
+    put(C_WHITE);
+    put(cursor < OFFERS ? ((taken >> cursor) & 1 ? " Undo" : " Take") : taken ? " Seal" : " Hunt");
+    text_right(PX + PW - 12, FOOT_Y + 7);
   }
 
   q[HUD_LAYER] = hud_layer;
   printer[PRINTER_LAYER] = text_layer;
   if (rf_ratio_middle_done) rf_ratio_middle_done();
+  if (closing && ++since >= end) closing = 0;
 }
 
-/* The stick, as the d-pad's up and down. */
+/* The stick, as the d-pad. */
 static u32 stick(const u8 *ctrl) {
-  const u8 y = ctrl[CTRL_STICK_Y];
-  return y < 0x30 ? B_UP : y > 0xd0 ? B_DOWN : 0;
+  const u8 x = ctrl[CTRL_STICK_X], y = ctrl[CTRL_STICK_Y];
+  return (y < 0x30 ? B_UP : y > 0xd0 ? B_DOWN : 0) | (x < 0x30 ? B_LEFT : x > 0xd0 ? B_RIGHT : 0);
 }
 
 static void pad(u8 *ctrl) {
@@ -1325,22 +1558,50 @@ static void pad(u8 *ctrl) {
   if (state != IDLE && !game_task_loaded()) {
     state = IDLE;
     swallow = 0;
+    closing = 0;
   }
   const u16 buttons = (u16)(*(u32 *)(ctrl + CTRL_BUTTONS) | stick(ctrl));
-  if (state == OPEN && now - drawn > 2) state = PENDING; /* the HUD went: let go */
+  if (now - drawn > 2) { /* the HUD went: let go */
+    if (state == OPEN) state = PENDING;
+    closing = 0;
+  }
+  const u16 pressed = buttons & ~held;
   if (state == OPEN) {
-    u16 pressed = buttons & ~held;
-    if (pressed & B_UP) cursor = cursor ? cursor - 1 : ROWS - 1;
-    if (pressed & B_DOWN) cursor = cursor == ROWS - 1 ? 0 : cursor + 1;
-    if (pressed & (B_CIRCLE | B_CROSS)) {
-      if (cursor < OFFERS) taken ^= 1u << cursor;
-      else sealing = 1;
+    if (pressed & B_UP) {
+      cursor = cursor ? cursor - 1 : ROWS - 1;
+      sound(SOUND_MOVE);
     }
+    if (pressed & B_DOWN) {
+      cursor = cursor == ROWS - 1 ? 0 : cursor + 1;
+      sound(SOUND_MOVE);
+    }
+    /* Left and right go along the cards, round from one end to the other; from the foot, to the end they face. */
+    if (pressed & B_LEFT) {
+      cursor = cursor && cursor < OFFERS ? cursor - 1 : OFFERS - 1;
+      sound(SOUND_MOVE);
+    }
+    if (pressed & B_RIGHT) {
+      cursor = cursor < OFFERS - 1 ? cursor + 1 : 0;
+      sound(SOUND_MOVE);
+    }
+    /* Only the disc's confirm button (× EU, ○ JP) takes, puts back and seals; the other does nothing here. */
+    if (pressed & (u32)rf_reward_confirm) {
+      if (cursor < OFFERS) {
+        taken ^= 1u << cursor;
+        sound((taken >> cursor) & 1 ? SOUND_CHOOSE : SOUND_BACK);
+      } else {
+        sealing = 1;
+        if (!taken) sound(SOUND_CHOOSE); /* a pact's cards make their own as they're sealed */
+      }
+    }
+    swallow = 1;
+  } else if (closing) {
+    if (pressed) closing = 0; /* a press skips the rest of the sealing */
     swallow = 1;
   }
   held = buttons;
   /* Held until every button is up, so the one that sealed doesn't reach the hunter. */
-  if (swallow && !buttons && state != OPEN) swallow = 0;
+  if (swallow && !buttons && state != OPEN && !closing) swallow = 0;
   lock(swallow);
 }
 
