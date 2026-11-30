@@ -44,6 +44,7 @@ import type { Report } from "../report.js";
 import type { HookCall, HookSites } from "./game-hooks.js";
 import { findTextExterns } from "./hud-text.js";
 import { findUnique, hiLo, jumpTarget, maskImmediates } from "./mips.js";
+import { prepareFelyne } from "./perks-felyne.js";
 import { findSoundExterns } from "./send-all.js";
 
 /** The Guild Hall Felyne's talk ID (`blob/perks.c`'s `FELYNE`). */
@@ -189,13 +190,19 @@ export interface Perks {
    * draw's `has_map`, then the reaction handlers' `has_skill` calls.
    */
   calls: HookCall[];
+  /** The Felyne track's calls, after `calls` (`perks-felyne.ts`). */
+  felyneCalls: HookCall[];
 }
+
+/** Why the Felyne track is out, or what it adds, for the report. */
+let felyneNote: string | null = null;
 
 /** The perks' calls and externs, or why they can't be found. */
 export function preparePerks(
   vanillaEboot: Buffer,
   lobbyTask: LoadedOverlay,
   gameTask: LoadedOverlay,
+  gameSub: LoadedOverlay,
   sites: HookSites,
 ): Perks | string {
   const mismatch = "this game's town talk code doesn't match";
@@ -263,6 +270,19 @@ export function preparePerks(
     nerveCalls.push({ call, target: hasSkill, overlay: gameTask });
   }
 
+  // The Felyne track: the Kitchen roll and the comrade's stats and faint.
+  let felyneCalls: HookCall[] = [];
+  let felyneExterns: Record<string, number> = { rf_perks_felyne: 0 };
+  const felyne = prepareFelyne(gameTask, gameSub, hasSkill);
+  if (typeof felyne === "string") {
+    felyneNote = `The Felyne perks aren't in: ${felyne}.`;
+  } else {
+    felyneCalls = felyne.calls;
+    felyneExterns = { ...felyne.externs, rf_perks_felyne: 1 };
+    felyneNote =
+      "The Felyne perks are in: your comrade gets up from a faint at once instead of after its downed motion, hits with +40 attack and takes hits with +60 defense, and a meal's Kitchen skills trigger x1.5 (Kitchen Hand), x2 (Sous Chef) or always (Head Chef).";
+  }
+
   const text = findTextExterns(vanillaEboot, sites);
   if (typeof text === "string") return text;
   const sound = findSoundExterns(vanillaEboot, segment);
@@ -282,6 +302,7 @@ export function preparePerks(
     externs: {
       ...text,
       ...sound,
+      ...felyneExterns,
       rf_chat_talk: talk,
       rf_show_message: showMessage,
       rf_town_hud: hud,
@@ -291,6 +312,7 @@ export function preparePerks(
       { call: segment.vaddr + (mapCalls[0]! - segment.offset), target: hasMap },
       ...nerveCalls,
     ],
+    felyneCalls,
   };
 }
 
@@ -300,6 +322,7 @@ export const perksReport = (): Report => ({
   title: "Guild perks",
   notes: [
     "The Nerve perks are in: while owned, a monster's roars, wind pressure and tremors don't stop you, its subspecies and rare species too. The rest are a preview: the Guild Hall Felyne shows the tree of perks Guild Points will buy for good, in place of her chat, opened by hunting each monster, questing in each area and more.",
+    ...(felyneNote ? [felyneNote] : []),
   ],
   lines: [],
   summary: "Guild perks: the tree of perks Guild Points will buy",
