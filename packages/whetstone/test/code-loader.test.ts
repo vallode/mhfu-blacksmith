@@ -538,9 +538,14 @@ test("the gate takes every kind of hook call to its stub in the blob, or to the 
       ...{ select: call(fn(4)), run: call(fn(5)), draw: call(fn(6)) },
     },
   ];
-  const args = [[{ hook: HOOK.pad, target: fn(0) }], fn(1), fn(2), menus, [call(fn(7))]] as const;
+  // The second call shares the menu's select function; the third goes straight to the blob.
+  const calls = [call(fn(7)), call(fn(4)), call(fn(7))];
+  const args = [[{ hook: HOOK.pad, target: fn(0) }], fn(1), fn(2), menus, calls] as const;
   const hooks = assembleHooks(code, blob, ...args);
-  const gate = assembleHookGate(LOADER, blob, code + hooks.code.length * 4, ...args);
+  const direct = new Set([2]);
+  const table = code + hooks.code.length * 4;
+  const gate = assembleHookGate(LOADER, blob, table, ...args, undefined, [], direct);
+  assert.equal(gate.calls[2], 0, "a direct call has no entry in the gate");
   const cpu = new Cpu();
   cpu.load(code, [...hooks.code, ...hooks.sites]);
   cpu.load(LOADER, gate.code);
@@ -568,10 +573,13 @@ test("the gate takes every kind of hook call to its stub in the blob, or to the 
     [gate.menus[0]!.run, 5, [HOOK.menu]],
     [gate.menus[0]!.draw, 6, [HOOK.menu]],
     [gate.calls[0]!, 7, [HOOK.menu]],
+    [gate.calls[1]!, 4, [HOOK.menu]],
   ] as const;
   for (const loaded of [true, false]) {
     cpu.setU32(blob + HEADER.magic, loaded ? BLOB_MAGIC : 0);
-    for (const [entry, game, hooksRun] of entries) {
+    // A direct call is only made with the blob loaded.
+    const all = loaded ? [...entries, [hooks.calls[2]!, 7, [HOOK.menu]] as const] : entries;
+    for (const [entry, game, hooksRun] of all) {
       const why = `game function ${game}, ${loaded ? "with" : "without"} the blob`;
       ran.length = 0;
       reached.length = 0;
@@ -635,7 +643,8 @@ test("the cave holds the loader with every hook and the START menus", () => {
     hook,
     target: 0x08840000 + hook * 0x100,
   }));
-  // The hook code is in the blob; the cave has its gate, three words a call.
+  // The hook code is in the blob; the cave has its gate, three words a call
+  // (two for a call to a game function another call makes too).
   const pick = { picker: 0x08872654, prologue: [0x27bdffe0, 0xafbf001c] } as const;
   const gate = (o: {
     card?: boolean;
@@ -659,7 +668,7 @@ test("the cave holds the loader with every hook and the START menus", () => {
   const all = loader + gate({ card: true, load: true, hit: true, menus: true, pick: true });
   // Room to spare for more hooks: randomize leaves the menus out when they don't fit.
   assert.ok(all + 40 <= free, `every option on: ${all} of ${free} words`);
-  assert.equal(gate({}), 18 + 3 * base.length, "the gate, and three words a call");
+  assert.equal(gate({}), 21 + 3 * base.length, "the gate, and three words a call");
   assert.equal(
     gate({ pick: true }) - gate({}),
     6,
