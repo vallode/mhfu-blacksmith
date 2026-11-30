@@ -103,6 +103,8 @@ static int acclimation_call(struct rf_menu *m) {
   s32 frames =
       (s32)rf_call8(m->game, m->args[0], m->args[1], m->args[2], m->args[3], 0, 0, 0, 0);
   if (acclimation_doubles((int)at)) frames *= 2;
+  /* The timers are u16 (read with lhu): a longer drink stops at the most they hold. */
+  if (frames > 0xffff) frames = 0xffff;
   m->result = frames;
   m->handled = 1;
   return 1;

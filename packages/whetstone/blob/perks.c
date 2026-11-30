@@ -224,14 +224,13 @@ static int bare_isle_built(u32 p);
 static int felyne_built(u32 p);
 static int gates_built(u32 p);
 int kits_built(u32 p);
+static int acclimation_built(u32 p);
 static int built(u32 p) {
   return nerve(p) || charts_built(p) || monster_hud_built(p) || vitals_built(p) ||
          carves_rewards_built(p) || gathering_built(p) || tools_pouch_built(p) ||
          climate_built(p) || tactician_items_built(p) || tactician_moves_built(p) ||
          bare_isle_built(p) || felyne_built(p) || gates_built(p) || kits_built(p) ||
-         fortune_built(p) ||
-         surveys_built(p) ||
-         acclimation_built(p);
+         fortune_built(p) || surveys_built(p) || acclimation_built(p);
 }
 /* Whether an owned Nerve perk covers `species`. */
 static int nerve_covers(u32 species) {

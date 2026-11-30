@@ -377,6 +377,8 @@ export function preparePerks(
     Object.assign(externs, VITALS_OFF);
   } else {
     Object.assign(externs, vitals.externs);
+  }
+
   // The area Surveys: marks on the minimap of an owned Survey's map.
   const surveys = prepareSurveys(vanillaEboot, gameTask, segment, hasMap);
   const surveysCalls = typeof surveys === "string" ? [] : surveys.calls;

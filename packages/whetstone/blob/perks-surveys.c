@@ -202,11 +202,13 @@ static void surveys_view(u32 fn, u32 a0, u32 a1, u32 a2, u32 a3) {
   register u32 r7 __asm__("$7") = a3;
   register u32 r8 __asm__("$8") = F32_ONE;
   register u32 r25 __asm__("$25") = fn;
+  /* As rf_call8 (blob/rf.h), with the scale in $f12: the callee may change every caller-saved register. */
   __asm__ volatile(".set push\n.set hardfloat\n.set noreorder\nmtc1 $8,$f12\njalr $25\nnop\n"
                    ".set pop"
+                   : "+r"(r4), "+r"(r5), "+r"(r6), "+r"(r7), "+r"(r8), "+r"(r25)
                    :
-                   : "r"(r4), "r"(r5), "r"(r6), "r"(r7), "r"(r8), "r"(r25)
-                   : "$1", "$2", "$3", "$24", "$31", "hi", "lo", "memory");
+                   : "$1", "$2", "$3", "$9", "$10", "$11", "$12", "$13", "$14", "$15", "$24",
+                     "$31", "hi", "lo", "memory");
 }
 
 /* The minimap view's call: run the view, then draw the marks over its map. */
