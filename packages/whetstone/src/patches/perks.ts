@@ -59,6 +59,7 @@ import { prepareTacticianItems } from "./perks-tactician-items.js";
 import { prepareTacticianMoves } from "./perks-tactician-moves.js";
 import { prepareVitals, VITALS_OFF } from "./perks-vitals.js";
 import { prepareTacticianGear } from "./perks-tactician-gear.js";
+import { prepareMotion } from "./perks-motion.js";
 import { BARE_ISLE_OFF, prepareBareIsle } from "./perks-bare-isle.js";
 import { prepareFelyne } from "./perks-felyne.js";
 import { prepareGates } from "./perks-gates.js";
@@ -227,6 +228,8 @@ export interface Perks {
   acclimation: HookCall[];
   /** Quick Trapper's call (the trap tool's has_skill, `rf_perks_tactician_gear_site`). */
   tacticianGear: HookCall[];
+  /** The Lores', the guides' and Forager's calls (`rf_perks_motion_site`). */
+  motion: HookCall[];
   /** The Bare Isle's calls (`rf_perks_bare_isle_site`). */
   bareIsle: HookCall[];
   /** The Comrade's Bell's and Kitchen's calls (`rf_perks_felyne_site`). */
@@ -499,6 +502,16 @@ export function preparePerks(
     Object.assign(externs, gear.externs);
   }
 
+  // The Lores, the Field Guides and Forager: quicker carving and hand gathers.
+  const motion = prepareMotion(vanillaEboot, segment, gameTask, gameSub, hasSkill);
+  const motionCalls = typeof motion === "string" ? [] : motion.calls;
+  if (typeof motion === "string") {
+    notes.push(`The Lores, the Field Guides and Forager aren't in: ${motion}.`);
+    Object.assign(externs, { rf_perks_motion: 0, rf_perks_motion_find_spot: 0 });
+  } else {
+    Object.assign(externs, motion.externs);
+  }
+
   // The Bare Isle: skills with no armor on.
   const bare = prepareBareIsle(vanillaEboot, gameTask, sites);
   const bareIsle = typeof bare === "string" ? [] : bare.calls;
@@ -544,11 +557,12 @@ export function preparePerks(
     surveys: surveysCalls,
     toolsPouch,
     carvesRewards,
-    data: { ...carvesData, ...fortuneData },
+    data: { ...carvesData, ...fortuneData, ...(typeof motion === "string" ? {} : motion.data) },
     tacticianItems: { calls: items.calls, sites: items.sites },
     tacticianMoves,
     acclimation: acclimationCalls,
     tacticianGear,
+    motion: motionCalls,
     bareIsle,
     felyne,
     kits: kitsCalls,
