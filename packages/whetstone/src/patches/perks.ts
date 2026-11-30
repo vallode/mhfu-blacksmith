@@ -58,6 +58,7 @@ import { prepareToolsPouch } from "./perks-tools-pouch.js";
 import { prepareTacticianItems } from "./perks-tactician-items.js";
 import { prepareTacticianMoves } from "./perks-tactician-moves.js";
 import { prepareVitals, VITALS_OFF } from "./perks-vitals.js";
+import { prepareTacticianGear } from "./perks-tactician-gear.js";
 import { BARE_ISLE_OFF, prepareBareIsle } from "./perks-bare-isle.js";
 import { prepareFelyne } from "./perks-felyne.js";
 import { prepareGates } from "./perks-gates.js";
@@ -224,6 +225,8 @@ export interface Perks {
   tacticianMoves: HookCall[];
   /** The Acclimation perks' calls (`rf_perks_acclimation_site`). */
   acclimation: HookCall[];
+  /** Quick Trapper's call (the trap tool's has_skill, `rf_perks_tactician_gear_site`). */
+  tacticianGear: HookCall[];
   /** The Bare Isle's calls (`rf_perks_bare_isle_site`). */
   bareIsle: HookCall[];
   /** The Comrade's Bell's and Kitchen's calls (`rf_perks_felyne_site`). */
@@ -479,6 +482,19 @@ export function preparePerks(
     Object.assign(externs, { rf_perks_acclimation: 0, rf_perks_acclimation_stage: 0 });
   } else {
     Object.assign(externs, acclimation.externs);
+  // Weighted Knives and Quick Trapper: the hit hook and the trap tool's check.
+  const gear = prepareTacticianGear(gameTask, gameSub, hasSkill);
+  const tacticianGear = typeof gear === "string" ? [] : gear.calls;
+  if (typeof gear === "string") {
+    notes.push(`Weighted Knives and Quick Trapper aren't in: ${gear}.`);
+    Object.assign(externs, {
+      rf_perks_tactician_gear: 0,
+      rf_perks_tactician_gear_quick: 0,
+      rf_perks_tactician_gear_knives: 0,
+      rf_perks_tactician_gear_calls: 0,
+    });
+  } else {
+    Object.assign(externs, gear.externs);
   }
 
   // The Bare Isle: skills with no armor on.
@@ -530,6 +546,7 @@ export function preparePerks(
     tacticianItems: { calls: items.calls, sites: items.sites },
     tacticianMoves,
     acclimation: acclimationCalls,
+    tacticianGear,
     bareIsle,
     felyne,
     kits: kitsCalls,

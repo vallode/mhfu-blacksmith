@@ -1,0 +1,187 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
+import { decodeObjects, linkBlob } from "../src/blob/link.js";
+import { PERKS_OFF } from "./perks-externs.js";
+import { FIRST_CALL_SITE, assembleHooks } from "../src/patches/game-hooks.js";
+import { perksObjects } from "../src/patches/perks.js";
+import { Cpu } from "./mips-cpu.js";
+
+const BLOB = 0x099a1820;
+const HOOKS = 0x08901d38;
+const SAVE = 0x09999c60;
+const HAS_SKILL = 0x088d6a1c;
+const STATUS_BUILDUP = 0x09c44f08;
+const QUICK_CALL = 0x08910000;
+const HUNTER = 0x09b30000;
+const MONSTER = 0x09b40000;
+const ATTACK = 0x09b50000;
+const HITBOX = 0x09b60000;
+const ZONE = 0x09b70000;
+/** `struct rf_save_data`'s perks (`blob/rf.h`): a bit per perk owned. */
+const PERKS = SAVE + 0x666e0 + 0xc4;
+const PART = 2;
+
+const NAMES = [
+  ...readFileSync(new URL("../blob/perks-chart.h", import.meta.url), "utf8").matchAll(
+    /^ {4}\{"([^"]+)"/gm,
+  ),
+].map((m) => m[1]!);
+const at = (name: string) => {
+  const k = NAMES.indexOf(name);
+  assert.ok(k > 0, name);
+  return k;
+};
+
+const EXTERNS = {
+  ...PERKS_OFF,
+  rf_perks_site: FIRST_CALL_SITE + 50,
+  rf_chat_talk: 0x09a95b70,
+  rf_town_hud: 0x089cbbec,
+  rf_show_message: 0x0883095c,
+  rf_pad: 0x08a62c64,
+  rf_printer: 0x08a631a8,
+  rf_print: 0x088920a8,
+  rf_window: 0x0882fc50,
+  rf_fill: 0x0882d8dc,
+  rf_item_icon: 0x0882e2c0,
+  rf_sound: 0x08883988,
+  rf_sound_object: 0x08a62d8c,
+  rf_reward_confirm: 0x4000,
+  rf_perks_board: 1,
+  rf_perks_tactician_gear: 1,
+  rf_perks_tactician_gear_quick: 1,
+  rf_perks_tactician_gear_knives: 1,
+  rf_perks_tactician_gear_site: FIRST_CALL_SITE,
+  rf_perks_tactician_gear_calls: 1,
+};
+
+/** The blob on a MIPS CPU, with the trap tool's check and the hit hook. */
+function world() {
+  const blob = linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...perksObjects()], BLOB, EXTERNS);
+  const cpu = new Cpu();
+  cpu.write(BLOB, blob.image);
+  const hooks = assembleHooks(
+    HOOKS,
+    BLOB,
+    [],
+    undefined,
+    STATUS_BUILDUP,
+    [],
+    [{ call: QUICK_CALL, target: HAS_SKILL }],
+  );
+  cpu.load(HOOKS, hooks.code);
+
+  let skillChecks = 0;
+  cpu.native.set(HAS_SKILL, () => {
+    skillChecks++;
+    assert.equal(cpu.reg[4]! >>> 0, HUNTER, "the hunter");
+    assert.equal(cpu.reg[5]! >>> 0, 0xc2, "Trap Master");
+    return 0;
+  });
+  // The game's own status buildup: the attack's value to the counter its flag
+  // names.
+  cpu.native.set(STATUS_BUILDUP, () => {
+    const m = cpu.reg[4]! >>> 0;
+    const attack = cpu.reg[5]! >>> 0;
+    const flags = cpu.u16(attack + 0x28);
+    const value = cpu.u8(attack + 0x2a);
+    const add = (off: number) => cpu.setU16(m + off, (cpu.u16(m + off) + value) & 0xffff);
+    if (flags & 0x01) add(0x38c);
+    if (flags & 0x02) add(0x390);
+    if (flags & 0x04) add(0x392);
+    return 1;
+  });
+
+  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  const own = (name: string) => {
+    const k = at(name);
+    cpu.setU32(PERKS + (k >> 5) * 4, cpu.u32(PERKS + (k >> 5) * 4) | (1 << (k & 31)));
+  };
+  const quick = (tool: number) => {
+    cpu.setU16(HUNTER + 0x694, tool);
+    return cpu.call(hooks.calls[0]!, [HUNTER, 0xc2]) >>> 0;
+  };
+  /**
+   * A knife hit as the game's hit function makes it: the damage already on
+   * the part, then the status buildup's call.
+   */
+  const hit = (
+    item: number,
+    o: { damage?: number; flags?: number; value?: number; part?: number } = {},
+  ) => {
+    const damage = o.damage ?? 40;
+    const part = o.part ?? PART;
+    cpu.setU16(MONSTER + 0x3b8 + part * 2, damage);
+    cpu.setU16(ATTACK + 0x18, item);
+    cpu.setU16(ATTACK + 0x28, o.flags ?? 0);
+    cpu.setU8(ATTACK + 0x2a, o.value ?? 0);
+    cpu.setU8(ATTACK + 0x2d, 0);
+    cpu.setU16(HITBOX + 6, part);
+    const regs: [number, number][] = [
+      [16, ZONE],
+      [17, damage],
+      [18, HITBOX],
+      [19, MONSTER],
+      [20, HUNTER],
+      [21, ATTACK],
+    ];
+    for (const [r, v] of regs) cpu.reg[r] = v;
+    cpu.call(hooks.hit!, [MONSTER, ATTACK]);
+  };
+  const partDamage = (part = PART) => cpu.u16(MONSTER + 0x3b8 + part * 2);
+  const counter = (off: number) => cpu.u16(MONSTER + off);
+  return { cpu, own, quick, hit, partDamage, counter, skillChecks: () => skillChecks };
+}
+
+test("Quick Trapper answers Trap Master only for traps", () => {
+  const w = world();
+  assert.equal(w.quick(78), 0, "unowned: the game's check");
+  assert.equal(w.skillChecks(), 1);
+
+  w.own("Quick Trapper");
+  for (const trap of [78, 79, 868, 871]) {
+    assert.equal(w.quick(trap), 1, `trap ${trap}`);
+  }
+  assert.equal(w.skillChecks(), 1, "the game's check didn't run for a trap");
+
+  for (const tool of [77, 84, 88, 58]) {
+    assert.equal(w.quick(tool), 0, `tool ${tool}`);
+  }
+  assert.equal(w.skillChecks(), 5, "the game's check ran for everything else");
+});
+
+test("Weighted Knives makes a knife's hit 1.5 times the damage", () => {
+  const w = world();
+  w.hit(59, { damage: 40 });
+  assert.equal(w.partDamage(), 40, "unowned: as the game had it");
+
+  w.own("Weighted Knives");
+  w.hit(59, { damage: 40 });
+  assert.equal(w.partDamage(), 60);
+  w.hit(61, { damage: 11 });
+  assert.equal(w.partDamage(), 17, "11 and half of it, rounded");
+});
+
+test("Weighted Knives builds 1.5 times the status", () => {
+  const w = world();
+  w.own("Weighted Knives");
+  w.hit(59, { damage: 10, flags: 0x02, value: 20 });
+  assert.equal(w.counter(0x390), 30, "poison: the game's 20 and half again");
+  w.hit(60, { damage: 10, flags: 0x01, value: 10 });
+  assert.equal(w.counter(0x38c), 15, "sleep");
+  w.hit(61, { damage: 10, flags: 0x04, value: 12 });
+  assert.equal(w.counter(0x392), 18, "paralysis");
+});
+
+test("Weighted Knives leaves other hits alone", () => {
+  const w = world();
+  w.own("Weighted Knives");
+  w.hit(0, { damage: 40, flags: 0x02, value: 20 });
+  assert.equal(w.partDamage(), 40, "a melee attack keeps +0x18 0");
+  assert.equal(w.counter(0x390), 20, "and the game's status only");
+  w.hit(84, { damage: 40, flags: 0x02, value: 20 });
+  assert.equal(w.partDamage(), 40, "a barrel bomb isn't a knife");
+  assert.equal(w.counter(0x390), 40);
+});

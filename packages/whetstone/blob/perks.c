@@ -220,6 +220,7 @@ static int climate_built(u32 p);
 static int tactician_items_built(u32 p);
 static int tactician_moves_built(u32 p);
 static int fortune_built(u32 p);
+static int tactician_gear_built(u32 p);
 static int bare_isle_built(u32 p);
 static int felyne_built(u32 p);
 static int gates_built(u32 p);
@@ -230,7 +231,7 @@ static int built(u32 p) {
          carves_rewards_built(p) || gathering_built(p) || tools_pouch_built(p) ||
          climate_built(p) || tactician_items_built(p) || tactician_moves_built(p) ||
          bare_isle_built(p) || felyne_built(p) || gates_built(p) || kits_built(p) ||
-         fortune_built(p) || surveys_built(p) || acclimation_built(p);
+         fortune_built(p) || surveys_built(p) || acclimation_built(p) || tactician_gear_built(p);
 }
 /* Whether an owned Nerve perk covers `species`. */
 static int nerve_covers(u32 species) {
@@ -259,6 +260,7 @@ static int nerve_covers(u32 species) {
 #include "perks-fortune.c"
 #include "perks-surveys.c"
 #include "perks-acclimation.c"
+#include "perks-tactician-gear.c"
 /* The design board's disc (a test build: src/patches/perks.ts): 2, else 1. */
 static int board_disc(void) { return (u32)rf_perks_board == 2; }
 static int for_sale(u32 p) { return built(p) || board_disc(); }
@@ -1254,6 +1256,7 @@ static void call(u8 *arg) {
   if (fortune_call(m)) return;
   if (tactician_items_call(m)) return;
   if (tactician_moves_call(m)) return;
+  if (tactician_gear_call(m)) return;
   if (bare_isle_call(m)) return;
   felyne_call(m);
   if (acclimation_call(m)) return;
@@ -1306,6 +1309,7 @@ void rf_perks_init(u32 reason, u8 *s) {
   climate_init();
   tactician_moves_init();
   fortune_init();
+  tactician_gear_init();
   rf_on(RF_HOOK_REWARDS, gates_rewards);
   kits_init(reason, s);
 }

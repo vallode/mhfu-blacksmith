@@ -701,6 +701,8 @@ export function applyMods(
         calls.push(...perks.surveys);
         externs.rf_perks_acclimation_site = next(perks.acclimation);
         calls.push(...perks.acclimation);
+        externs.rf_perks_tactician_gear_site = next(perks.tacticianGear);
+        calls.push(...perks.tacticianGear);
       }
       const install = (lean: boolean) => {
         const all = lean ? objects : [...objects, ...optional];
@@ -750,6 +752,7 @@ export function applyMods(
                 rf_perks_kits_site: NO_SITE,
                 rf_perks_fortune_site: NO_SITE,
                 rf_perks_acclimation_site: NO_SITE,
+                rf_perks_tactician_gear_site: NO_SITE,
               }),
           },
           data,
