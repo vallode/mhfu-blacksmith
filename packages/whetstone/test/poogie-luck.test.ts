@@ -472,7 +472,9 @@ test("Whetstone's save data is cleared on first use and kept after", () => {
   assert.equal(m.cpu.u16(DATA), 0, "an empty Guild Card slot to the game");
   assert.equal(m.cpu.u32(DATA + 4), MAGIC);
   assert.equal(m.cpu.u32(DATA), 0);
-  assert.ok(m.cpu.bytes(DATA + 8, 4208).every((b) => b === 0));
+  assert.ok(m.cpu.bytes(DATA + 8, 4204).every((b) => b === 0));
+  // The blob is in the cards here, which the slot's last word marks (runtime.c).
+  assert.equal(m.cpu.u32(DATA + 4212), 0x31434652);
   assert.equal(m.cpu.u32(DATA + 4216), 0x12345678);
   m.setHappy(12);
   m.init(1);

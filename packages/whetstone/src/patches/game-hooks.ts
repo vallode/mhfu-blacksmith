@@ -579,19 +579,24 @@ export function findHookSites(
 
 /**
  * Sets `base` (`$t0`) to the blob and branches to `miss` unless its magic is
- * there (it uses `$t1` and `$t2`, or the two registers given). The next word
- * the caller emits is the delay slot.
+ * there (it uses `$t1` and `$t2`, or the two registers given), or at
+ * `magicAt` when given. The next word the caller emits is the delay slot.
  */
 function emitBlobCheck(
   a: Assembler,
   blob: number,
   miss: string,
   [t0, t1, t2]: readonly [number, number, number] = [R.t0, R.t1, R.t2],
+  magicAt?: number,
 ): void {
   const { zero } = R;
+  if (magicAt !== undefined) {
+    a.i(LUI, zero, t1, hi16(magicAt));
+    a.i(LW, t1, t1, magicAt & 0xffff);
+  }
   a.i(LUI, zero, t0, hi16(blob));
   a.i(ADDIU, t0, t0, blob & 0xffff);
-  a.i(LW, t0, t1, HEADER.magic);
+  if (magicAt === undefined) a.i(LW, t0, t1, HEADER.magic);
   a.i(LUI, zero, t2, BLOB_MAGIC >>> 16);
   a.i(ORI, t2, t2, BLOB_MAGIC & 0xffff);
   a.branch(BNE, t1, t2, miss);
@@ -920,6 +925,9 @@ export function assembleHooks(
  * function, as if the game had called it. Either way the call's arguments
  * and `$ra` are as the game left them: it uses only `$t4`-`$t7`, which the
  * game's EABI doesn't pass arguments in (`$t0`-`$t3` are its 5th to 8th).
+ * With `magicAt`, the magic is looked for there instead of in the blob: a
+ * word the loader sets once it has loaded the blob (`MEMORY_STATUS.loaded`),
+ * for a blob in memory whose old bytes a reboot doesn't clear.
  */
 export function assembleHookGate(
   at: number,
@@ -933,6 +941,7 @@ export function assembleHookGate(
   pick?: PickSite,
   /** `assembleHooks`' entry hooks, whose `resume` runs here without a blob. */
   entryHooks: readonly Pick<EntryHook, "resume">[] = [],
+  magicAt?: number,
 ): HookEntries & { code: number[] } {
   const a = new Assembler();
   const { zero, t4, t5, t6, t7 } = R;
@@ -944,7 +953,7 @@ export function assembleHookGate(
     a.i(ADDIU, zero, t4, k);
   }
   a.label("gate");
-  emitBlobCheck(a, blob, "game", [t5, t6, t7]);
+  emitBlobCheck(a, blob, "game", [t5, t6, t7], magicAt);
   a.r(zero, t4, t5, 2, SLL);
   a.i(LUI, zero, t6, hi16(table));
   a.r(t6, t5, t6, 0, 0x21);

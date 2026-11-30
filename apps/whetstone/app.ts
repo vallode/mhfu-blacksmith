@@ -673,13 +673,15 @@ function droppable(): void {
 
 /**
  * For testing in game, from the address: `?poogie-test` makes a happy Poogie
- * always give the rarest reward and `?loader-demo` adds the code loader's
- * demo. Neither is for play.
+ * always give the rarest reward, `?loader-demo` adds the code loader's
+ * demo, and `?loader-memory` puts the loader's blob in memory it allocates
+ * instead of Guild Card slots. None is for play.
  */
 const params = new URLSearchParams(location.search);
 const testing = {
   poogieTest: params.has("poogie-test"),
   loaderDemo: params.has("loader-demo"),
+  loaderMemory: params.has("loader-memory"),
 };
 
 function outputName(file: File): string {
