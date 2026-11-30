@@ -14,7 +14,9 @@
  *   row 0x00 u8 delay, 0x01 u8 duration: 60 fps frames on the disc, halved
  *               by the loader into the game's 30 Hz ticks in the object
  *   row 0x02 u8 power, 0x03 u8 the hunter's reaction, 0x14 u8 stun
+ *   row 0x08 u8 guard knockback
  *   row 0x09 u8 element bits (object +0x25; see ATTACK_ELEMENT_BITS)
+ *   row 0x0C, 0x0D u8 status bits (STATUS_BITS), 0x0E u8 the status's buildup
  *   row 0x0A u8 shape list, into the class's table of them (object +0x34)
  *
  * The object is harmless for `delay` ticks, can hit for `duration` ticks,
@@ -75,6 +77,26 @@ const STEP_LIMIT = 300_000;
 const MAX_SHAPES = 32;
 /** Joints from here on are placed by code, not by the skeleton. */
 export const FIRST_SPECIAL_JOINT = 0x7d;
+
+/**
+ * Row bytes 0x0C and 0x0D's status bits, as `0x0C | 0x0D << 8`, named from
+ * the rows whose numbers match one of the Monster Hunter Wiki's attacks
+ * (vallode/mhfu-blacksmith#122, `docs/monster-attacks.md`).
+ */
+export const STATUS_BITS: Record<number, string> = {
+  0x0001: "sleep",
+  0x0002: "poison",
+  0x0004: "paralysis",
+  0x0200: "snowman",
+  0x0400: "soiled",
+  0x1000: "defense down",
+};
+
+/** The named bits set in `value`, in bit order; unnamed bits are left out. */
+const bitNames = (value: number, names: Record<number, string>) =>
+  Object.entries(names)
+    .filter(([bit]) => value & Number(bit))
+    .map(([, name]) => name);
 
 const isUserAddress = (v: number) => v >= 0x08800000 && v < 0x0a000000;
 
@@ -414,21 +436,37 @@ export interface SiteAttack {
   reaction: number;
   /** The hunter's dizzy (faint) build-up (row byte 0x14); the gauge dizzies at 50. */
   stun: number;
+  /** Guard knockback. */
+  guard: number;
   /** The resistance that cuts its damage (`attackElement`); absent for a physical hit. */
   element?: AttackElement;
+  /** Statuses it inflicts (`STATUS_BITS`), with their buildup; absent for none. */
+  statuses?: string[];
+  statusValue?: number;
   capsules: SiteAttackCapsule[];
 }
 
 export interface SiteAttacks {
   attacks: SiteAttack[];
+  /**
+   * The slots of the model's motions, in the order its motions file holds
+   * them and the site's 3D viewer lists them. The viewer numbers attacks by
+   * their place among the motions here that have one, and so does the
+   * site's Attacks tab; an attack whose slot isn't here has no motion to show.
+   */
+  motions?: number[];
 }
 
 const round = (v: number) => Math.round(v * 10) / 10;
 
-/** The site's attack file: each spawn's window and shapes, placed with the skeleton's bind pose. */
+/**
+ * The site's attack file: each spawn's window and shapes, placed with the
+ * skeleton's bind pose, and the model's motion slots (`SiteAttacks.motions`).
+ */
 export function buildSiteAttacks(
   spawns: AttackSpawn[],
   joints: JointPositions,
+  motions?: readonly number[],
 ): { attacks: SiteAttacks; skipped: string[] } {
   const attacks: SiteAttack[] = [];
   const skipped = new Set<string>();
@@ -468,6 +506,7 @@ export function buildSiteAttacks(
     }
     if (capsules.length === 0 || duration === 0) continue;
     const element = attackElement(spawn.row);
+    const statuses = bitNames(spawn.row[0x0c]! | (spawn.row[0x0d]! << 8), STATUS_BITS);
     const attack: SiteAttack = {
       slot: spawn.slot,
       from: Math.round(spawn.frame + 2 * delay),
@@ -475,7 +514,9 @@ export function buildSiteAttacks(
       power: spawn.row[2]!,
       reaction: spawn.row[3]!,
       stun: spawn.row[0x14]!,
+      guard: spawn.row[8]!,
       ...(element && { element }),
+      ...(statuses.length ? { statuses, statusValue: spawn.row[0x0e]! } : {}),
       capsules,
     };
     const key = JSON.stringify(attack);
@@ -483,5 +524,8 @@ export function buildSiteAttacks(
     seen.add(key);
     attacks.push(attack);
   }
-  return { attacks: { attacks }, skipped: [...skipped] };
+  return {
+    attacks: { attacks, ...(motions && { motions: [...motions] }) },
+    skipped: [...skipped],
+  };
 }

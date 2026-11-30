@@ -1,6 +1,8 @@
 "use client";
 
-import { useT } from "@/context/LanguageContext";
+import { type RefObject, useEffect, useRef } from "react";
+
+import { useLocale } from "@/context/LanguageContext";
 import { cn } from "@/lib/cn";
 import { modelPanel, modelPanelButton } from "@/styles/model";
 
@@ -27,6 +29,15 @@ interface Props {
   attacking: boolean;
   /** The hunter's motions, named: picked from a list instead of counted. */
   named?: { labels: string[]; index: number; onSelect: (index: number) => void };
+  /** The motion shown's last frame (60 fps). */
+  frames: number;
+  /**
+   * Set here to show a frame on the counter: the viewer calls it each frame,
+   * as the motion plays, rather than rendering it.
+   */
+  showFrameRef: RefObject<((frame: number) => void) | null>;
+  /** Pauses the motion and moves it `by` frames. */
+  onStep: (by: -1 | 1) => void;
 }
 
 const panelButton = cn(modelPanelButton, "text-parchment");
@@ -35,7 +46,9 @@ const panelButton = cn(modelPanelButton, "text-parchment");
  * The motion controls over an animated model: previous, the motion shown,
  * next, and play/pause. A monster with attacks has two lists, its moves and
  * its attacks, each with its own stepper, one above the other: the one not
- * shown dims, and stepping it shows it.
+ * shown dims, and stepping it shows it. Under them, a frame stepper pauses
+ * the motion and moves it a frame (of 60 a second) at a time, the frames an
+ * attack's hitboxes are given in.
  */
 export default function MotionControls({
   lists,
@@ -46,8 +59,12 @@ export default function MotionControls({
   unused,
   attacking,
   named,
+  frames,
+  showFrameRef,
+  onStep,
 }: Props) {
-  const m = useT().equipment.model;
+  const { t, formatNumber } = useLocale();
+  const m = t.equipment.model;
   const playWidth = Math.max(m.play.length, m.pause.length);
   const shown = lists.find((list) => list.kind === active) ?? lists[0]!;
   const split = lists.length > 1;
@@ -145,30 +162,106 @@ export default function MotionControls({
     </button>
   );
 
-  const corner = "absolute right-2 bottom-2 z-10";
+  /** "‹ Frame 12/90 ›": the frame shown, from 0, of the motion's last. */
+  /** "12/90", or "Frame 12/90" where nothing beside it names it. */
+  const frameText = (frame: number) =>
+    (split ? m.frameValue : m.frameNamed)(formatNumber(frame), formatNumber(frames));
+  const counterRef = useRef<HTMLSpanElement>(null);
+  const announceRef = useRef<HTMLSpanElement>(null);
+  /** Set by a step, so the frame it lands on is read out once it shows. */
+  const stepped = useRef(false);
+  // The counter and the announcement are written here, not rendered, since
+  // the counter changes 60 times a second as the motion plays.
+  useEffect(() => {
+    showFrameRef.current = (frame) => {
+      const counter = counterRef.current;
+      const text = frameText(frame);
+      if (counter && counter.textContent !== text) counter.textContent = text;
+      if (stepped.current && announceRef.current) {
+        stepped.current = false;
+        announceRef.current.textContent = m.framePosition(
+          formatNumber(frame),
+          formatNumber(frames),
+        );
+      }
+    };
+    return () => {
+      showFrameRef.current = null;
+    };
+  });
+  const step = (by: -1 | 1) => {
+    stepped.current = true;
+    onStep(by);
+  };
+
+  /** "‹ Frame 12/90 ›": the frame shown, from 0, of the motion's last. */
+  const frameStepper = () => (
+    <>
+      <button
+        type="button"
+        className={panelButton}
+        aria-label={m.previousFrame}
+        onClick={() => step(-1)}
+      >
+        ‹
+      </button>
+      <span
+        ref={counterRef}
+        // As wide as at the last frame, so the panel keeps its size.
+        className="inline-block text-right tabular-nums"
+        style={{ minWidth: `calc(var(--cell) * ${frameText(frames).length})` }}
+      />
+      <button
+        type="button"
+        className={panelButton}
+        aria-label={m.nextFrame}
+        onClick={() => step(1)}
+      >
+        ›
+      </button>
+      {/* Always there, so a step is read out, though not the frames played. */}
+      <span ref={announceRef} className="sr-only" aria-live="polite" />
+    </>
+  );
+
+  /** The frame stepper's row; Play/Pause ends it. */
+  const frameRow = (span: string) => (
+    <div
+      role="group"
+      aria-label={m.frame}
+      className={cn(span, "grid grid-cols-subgrid items-center")}
+    >
+      {split && <span>{m.frame}</span>}
+      {frameStepper()}
+    </div>
+  );
 
   if (!split)
     return (
       <div
         role="group"
         aria-label={m.motions}
-        className={cn(modelPanel, corner, "flex items-center gap-[0.8rem]")}
+        className={cn(
+          modelPanel,
+          "grid grid-cols-[auto_auto_auto_auto] items-center gap-x-[0.8rem]",
+        )}
       >
         {stepper(shown, m.motion)}
+        {frameRow("col-span-3 col-start-1")}
         {play}
       </div>
     );
 
-  // On phones, Pause goes under the steppers, so the panel fits beside the
-  // switches on the left.
+  // In a narrow viewer (phones, and the compact layout's detail pane), Pause
+  // goes on a row of its own, so the panel fits beside the switches on the
+  // left.
   return (
     <div
       role="group"
       aria-label={m.motions}
       className={cn(
         modelPanel,
-        corner,
-        "flex items-center gap-[1.2rem] mobile:flex-col mobile:items-end mobile:gap-0",
+        "grid grid-cols-[auto_auto_auto_auto_auto] items-center gap-x-[0.8rem] mobile:grid-cols-[auto_auto_auto_auto] compact:grid-cols-[auto_auto_auto_auto]",
       )}
     >
       {/* Always there, so a switch between the lists is read out too. */}
@@ -176,34 +269,35 @@ export default function MotionControls({
         {m.listPosition(name(shown.kind), shown.position + 1, shown.count)}
         {unused && ` ${m.unusedMotion}`}
       </span>
-      <div className="grid grid-cols-[auto_auto_auto_auto] items-center gap-x-[0.8rem]">
-        {lists.map((list) => (
-          <div
-            key={list.kind}
-            role="group"
-            aria-label={name(list.kind)}
+      {lists.map((list) => (
+        <div
+          key={list.kind}
+          role="group"
+          aria-label={name(list.kind)}
+          className={cn(
+            "col-span-4 col-start-1 grid grid-cols-subgrid items-center",
+            list.kind !== active && "opacity-55",
+          )}
+        >
+          <button
+            type="button"
+            aria-pressed={list.kind === active}
+            onClick={() => onGo(list.kind, list.position)}
             className={cn(
-              "col-span-4 grid grid-cols-subgrid items-center",
-              list.kind !== active && "opacity-55",
+              modelPanelButton,
+              "text-left",
+              list.kind === active ? "text-stat" : "text-parchment",
             )}
           >
-            <button
-              type="button"
-              aria-pressed={list.kind === active}
-              onClick={() => onGo(list.kind, list.position)}
-              className={cn(
-                modelPanelButton,
-                "text-left",
-                list.kind === active ? "text-stat" : "text-parchment",
-              )}
-            >
-              {name(list.kind)}
-            </button>
-            {stepper(list)}
-          </div>
-        ))}
+            {name(list.kind)}
+          </button>
+          {stepper(list)}
+        </div>
+      ))}
+      {frameRow("col-span-4 col-start-1")}
+      <div className="mobile:col-span-4 mobile:justify-self-end compact:col-span-4 compact:justify-self-end">
+        {play}
       </div>
-      {play}
     </div>
   );
 }

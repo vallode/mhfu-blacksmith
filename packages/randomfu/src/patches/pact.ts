@@ -80,6 +80,7 @@ import type { HookSites } from "whetstone/src/patches/game-hooks.js";
 import { findUnique, maskImmediates, maskWord, type Segment } from "whetstone/src/patches/mips.js";
 import { findTextExterns } from "whetstone/src/patches/hud-text.js";
 import { findMonsterExterns } from "whetstone/src/patches/monster-hp.js";
+import { findSoundExterns } from "whetstone/src/patches/send-all.js";
 import { isNeverDrawn } from "whetstone/src/game/quest-fields.js";
 import type { Band, Tier } from "whetstone/src/game/tiers.js";
 import { itemName } from "whetstone/src/names.js";
@@ -162,7 +163,10 @@ export function findPactExterns(
   if (typeof text === "string") return text;
   const monsters = findMonsterExterns(gameTask, ovl);
   if (typeof monsters === "string") return monsters;
-  return { ...text, ...monsters };
+  // The menus' sounds and the button that chooses, as the reward screen has them.
+  const sound = findSoundExterns(vanillaEboot, sites.segment);
+  if (typeof sound === "string") return sound;
+  return { ...text, ...monsters, ...sound };
 }
 
 /** The pact's objects, with the monster boosts (`blob/monsters.c`) it registers with. */

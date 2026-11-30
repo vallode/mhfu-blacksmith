@@ -247,6 +247,32 @@ export function findBoxCalls(
   };
 }
 
+/**
+ * The reward screen's menu sound and confirm button, for blob code with a
+ * menu of its own: externs `rf_sound`, `rf_sound_object` and
+ * `rf_reward_confirm` (× on EU, ○ on JP). Or why they can't be found.
+ */
+export function findSoundExterns(
+  vanillaEboot: Buffer,
+  segment: HookSites["segment"],
+): Record<string, number> | string {
+  const [update] = findUnique(vanillaEboot, segment, [REWARD_UPDATE_SIGNATURE], maskImmediates);
+  if (update == null) return "this EBOOT's reward screen doesn't match";
+  const at = (vaddr: number) => vanillaEboot.readUInt32LE(segment.offset + (vaddr - segment.vaddr));
+  if (!UPDATE_WORDS.every(([offset, w]) => maskImmediates(at(update + offset)) === w)) {
+    return "this EBOOT's reward screen doesn't match";
+  }
+  const confirm = at(update + UPDATE.confirm) & 0xffff;
+  if (confirm !== 0x4000 && confirm !== 0x2000) {
+    return "this EBOOT's reward menu buttons aren't the ones Whetstone expects";
+  }
+  return {
+    rf_sound: jumpTarget(at(update + UPDATE.sound), update + UPDATE.sound),
+    rf_sound_object: luiLwAddress(at(update + UPDATE.soundLui), at(update + UPDATE.soundLw)),
+    rf_reward_confirm: confirm,
+  };
+}
+
 export interface SendAll {
   externs: Record<string, number>;
   /** The call it adds to hook 8: the first of `calls`, `CALL_SITE.rewardLabel`. */

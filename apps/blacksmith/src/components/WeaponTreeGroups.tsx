@@ -75,7 +75,7 @@ export default function WeaponTreeGroups({ groups, sectionType, basePath, treeKe
           onClick={() => toggle(group.key)}
         >
           {element ? (
-            <ElementGlyph filter={element} />
+            <ElementGlyph filter={element} size={16} />
           ) : (
             <span
               className="size-[14px] flex-none"

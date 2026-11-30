@@ -162,7 +162,15 @@ const tiny: SkillTreeData[] = [
 ];
 
 function piece(slot: ArmorSlot, name: string, extra: Partial<ArmorInput> = {}): ArmorInput {
-  return { slot, rank: "low-rank", name, slug: slugify(name), defence: 1, ...extra };
+  return {
+    slot,
+    rank: "low-rank",
+    name,
+    slug: slugify(name),
+    defence: 1,
+    minRank: { rank: "low-rank", stars: 1 },
+    ...extra,
+  };
 }
 
 const filler = (slots = 0): ArmorInput[] =>

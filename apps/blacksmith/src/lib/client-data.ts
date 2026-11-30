@@ -37,7 +37,13 @@ import {
 } from "./constants";
 import { decodeItemUses, type ItemUse, type ItemUsesBundle } from "./item-uses";
 import { decodeAreaMap, type AreaMap, type AreaMapsBundle } from "./area-maps";
+import {
+  decodeItemAvailability,
+  type Availability,
+  type ItemAvailabilityBundle,
+} from "./availability";
 import { decodeItemPlaces, type ItemPlaces, type ItemPlacesBundle } from "./item-places";
+import type { ItemSource } from "./min-rank";
 import { buildItemSources, type ItemSources } from "./item-sources";
 import { decodeCombinations, type CombinationIndex, type CombinationsBundle } from "./combinations";
 import { indexVeggieTrades, type ItemTrades, type VeggieTradesBundle } from "./veggie-trades";
@@ -673,6 +679,50 @@ export function useAreaMap(questId: number): { map: AreaMap | null; loading: boo
   }, []);
   const map = useMemo(() => (bundle ? decodeAreaMap(bundle, questId) : null), [bundle, questId]);
   return { map, loading: !bundle && !failed };
+}
+
+// ---------------------------------------------------------------------------
+// Item availability: where each item is first had on each track, by item ID
+// ---------------------------------------------------------------------------
+let availabilityPromise: Promise<Map<number, Availability<ItemSource>>> | null = null;
+let availabilityCache: Map<number, Availability<ItemSource>> | null = null;
+
+/** Where every item is first had, from item-availability.json. */
+export function getItemAvailability(): Promise<Map<number, Availability<ItemSource>>> {
+  if (availabilityCache) return Promise.resolve(availabilityCache);
+  if (!availabilityPromise) {
+    availabilityPromise = fetchJson<ItemAvailabilityBundle>("/data/item-availability.json")
+      .then((bundle) => {
+        availabilityCache = decodeItemAvailability(bundle);
+        return availabilityCache;
+      })
+      .catch((e) => {
+        availabilityPromise = null; // allow a retry on the next call
+        throw e;
+      });
+  }
+  return availabilityPromise;
+}
+
+/** `getItemAvailability` as a hook: null while loading or on error. */
+export function useItemAvailability(): {
+  availability: Map<number, Availability<ItemSource>> | null;
+  error: boolean;
+} {
+  const [availability, setAvailability] = useState(availabilityCache);
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    if (availabilityCache) return;
+    let cancelled = false;
+    getItemAvailability().then(
+      (a) => !cancelled && setAvailability(a),
+      () => !cancelled && setError(true),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  return { availability, error };
 }
 
 // ---------------------------------------------------------------------------

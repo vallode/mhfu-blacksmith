@@ -253,11 +253,16 @@ export interface MonsterAttack {
   reaction: number;
   /** The hunter's dizzy (faint) build-up; the gauge dizzies at 50. */
   stun: number;
+  /** Guard knockback (absent in files exported before it was added). */
+  guard?: number;
   /**
    * The resistance that cuts its damage, from the game's damage code; absent
    * for a physical hit. Dragon is also on many hits that look physical.
    */
   element?: AttackElement;
+  /** Statuses it inflicts ("poison", …), with their buildup. */
+  statuses?: string[];
+  statusValue?: number;
   /** Its shapes, each on a joint (the model's `bone_<joint>`), placed in the bind pose. */
   capsules: {
     joint: number;
@@ -267,7 +272,7 @@ export interface MonsterAttack {
   }[];
 }
 
-const sideFiles = new Map<string, Promise<unknown[] | null>>();
+const sideFiles = new Map<string, Promise<Record<string, unknown[]> | null>>();
 
 /**
  * A list from a file next to a monster's model (`emNN.<kind>.json`, read
@@ -288,12 +293,11 @@ function useModelFile<T>(
     if (!promise) {
       promise = fetch(url)
         .then((res) => (res.ok ? (res.json() as Promise<Record<string, unknown[]>>) : null))
-        .then((file) => (file?.[key]?.length ? file[key] : null))
         .catch(() => null);
       sideFiles.set(url, promise);
     }
-    promise.then((found) => {
-      if (!cancelled) setItems(found as T[] | null);
+    promise.then((file) => {
+      if (!cancelled) setItems(file?.[key]?.length ? (file[key] as T[]) : null);
     });
     return () => {
       cancelled = true;
@@ -326,4 +330,14 @@ export function useMonsterUnusedMotions(modelUrl: string | null): number[] | nul
  */
 export function useMonsterAttacks(modelUrl: string | null): MonsterAttack[] | null | undefined {
   return useModelFile<MonsterAttack>(modelUrl, "attacks", "attacks");
+}
+
+/**
+ * The slots of a monster model's motions, in the order the 3D viewer lists
+ * them, from its attack file (`motions`); the Attacks tab numbers attacks
+ * by them as the viewer does. Undefined while loading, null if the file
+ * has none (one exported before it was added).
+ */
+export function useMonsterAttackMotions(modelUrl: string | null): number[] | null | undefined {
+  return useModelFile<number>(modelUrl, "attacks", "motions");
 }

@@ -825,12 +825,15 @@ async function loadAttackSource(
 
 /**
  * Writes `monsters/emNN.attacks.json` for one exported monster, or removes
- * a stale one and logs why there is none.
+ * a stale one and logs why there is none. `slots` are its model's motions,
+ * in the order the site's 3D viewer lists them, which the Attacks tab
+ * numbers its rows by.
  */
 async function exportAttacks(
   source: AttackSource,
   pacPath: string,
   emId: number,
+  slots: readonly number[] | undefined,
   siteName: string,
   out: string,
 ): Promise<boolean> {
@@ -845,7 +848,7 @@ async function exportAttacks(
     if (bones.length === 0) return await fail("no skeleton in the model package");
     const sweep = sweepMonsterAttacks(source.image, source.overlays, emId, familyOverlayId(emId));
     if ("error" in sweep) return await fail(sweep.error);
-    const { attacks, skipped } = buildSiteAttacks(sweep.spawns, jointPositions(bones));
+    const { attacks, skipped } = buildSiteAttacks(sweep.spawns, jointPositions(bones), slots);
     for (const reason of skipped) console.log(`${siteName} attacks: skipped ${reason}`);
     if (attacks.attacks.length === 0)
       return await fail(
@@ -971,13 +974,13 @@ async function exportMonsters(
       (await exportHitboxes(collision, path.join(emDir, file), id, siteName, options.out))
     )
       hitboxCount++;
-    if (
-      attackSource &&
-      (await exportAttacks(attackSource, path.join(emDir, file), id, siteName, options.out))
-    )
-      attackCount++;
     const timings = converter.motionTimings.get(relative);
     const slots = timings?.map((timing) => timing.slot);
+    if (
+      attackSource &&
+      (await exportAttacks(attackSource, path.join(emDir, file), id, slots, siteName, options.out))
+    )
+      attackCount++;
     if (await exportUnusedMotions(attackSource, id, slots, siteName, options.out)) unusedCount++;
     if (await exportTurns(attackSource, id, timings, siteName, options.out)) turnCount++;
   }

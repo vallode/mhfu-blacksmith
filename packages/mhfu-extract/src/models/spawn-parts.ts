@@ -17,6 +17,12 @@ export type MeshMaterial = [mesh: number, material: number];
 
 let table: Record<string, MeshMaterial[]> | undefined;
 
+/**
+ * Packages that are byte-for-byte copies of another, which the table lists
+ * under the original only: Furious Rajang's em89 is Rajang's em53.
+ */
+const COPY_OF: Record<string, string> = { em89: "em53" };
+
 /** The (mesh, material) pairs package `emNN` hides at spawn; empty when it hides none. */
 export function spawnHidden(pac: string): MeshMaterial[] {
   table ??= JSON.parse(
@@ -25,7 +31,7 @@ export function spawnHidden(pac: string): MeshMaterial[] {
       "utf-8",
     ),
   ) as Record<string, MeshMaterial[]>;
-  return table[pac] ?? [];
+  return table[pac] ?? table[COPY_OF[pac] ?? ""] ?? [];
 }
 
 /**
