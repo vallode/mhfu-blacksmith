@@ -185,8 +185,20 @@ static u32 *guild_points(void) { return (u32 *)(save + RF_SAVE_GUILD_POINTS); }
 static u32 confirm_button(void) { return (u32)rf_reward_confirm; }
 static u32 back_button(void) { return confirm_button() == RF_BUTTON_CROSS ? RF_BUTTON_CIRCLE : RF_BUTTON_CROSS; }
 
-static int owned(u32 p) { return p == ROOT || (data->perks[p >> 5] >> (p & 31)) & 1; }
+/* Poogie's Pen's perks are owned by their bit in poogie_perks (perks-poogie.c). */
+static s32 poogie_perk(u32 p);
+static int owned(u32 p) {
+  const s32 k = poogie_perk(p);
+  if (k >= 0) return (data->poogie_perks >> k) & 1;
+  return p == ROOT || (data->perks[p >> 5] >> (p & 31)) & 1;
+}
 static void set_owned(u32 p, int on) {
+  const s32 k = poogie_perk(p);
+  if (k >= 0) {
+    if (on) data->poogie_perks |= (u8)(1u << k);
+    else data->poogie_perks &= (u8)~(1u << k);
+    return;
+  }
   if (on) data->perks[p >> 5] |= 1u << (p & 31);
   else data->perks[p >> 5] &= ~(1u << (p & 31));
 }
@@ -233,12 +245,14 @@ static int gates_built(u32 p);
 int kits_built(u32 p);
 static int acclimation_built(u32 p);
 static int motion_built(u32 p);
+static int poogie_built(u32 p); /* blob/perks-poogie.c */
 static int built(u32 p) {
   return gateway(p) || nerve(p) || charts_built(p) || monster_hud_built(p) || vitals_built(p) ||
          carves_rewards_built(p) || gathering_built(p) || tools_pouch_built(p) ||
          climate_built(p) || tactician_items_built(p) || tactician_moves_built(p) ||
          bare_isle_built(p) || felyne_built(p) || gates_built(p) || kits_built(p) ||
-         fortune_built(p) || surveys_built(p) || acclimation_built(p) || tactician_gear_built(p) || motion_built(p);
+         fortune_built(p) || surveys_built(p) || acclimation_built(p) || tactician_gear_built(p) || motion_built(p) ||
+         poogie_built(p);
 }
 /* Whether an owned Nerve perk covers `species`. */
 static int nerve_covers(u32 species) {
@@ -269,6 +283,7 @@ static int nerve_covers(u32 species) {
 #include "perks-acclimation.c"
 #include "perks-tactician-gear.c"
 #include "perks-motion.c"
+#include "perks-poogie.c"
 /* The design board's disc (a test build: src/patches/perks.ts): 2, else 1. */
 static int board_disc(void) { return (u32)rf_perks_board == 2; }
 static int for_sale(u32 p) { return built(p) || board_disc(); }
@@ -298,6 +313,7 @@ static u16 *box_slot(u32 item) {
   }
   return 0;
 }
+static int poogie_progress(const gate_t *g, u32 *out); /* blob/perks-poogie.c */
 static u32 progress(const gate_t *g) {
   if (g->kind == G_MILESTONE && g->what == CT_SURVEYS) { /* the area surveys owned */
     u32 n = 0;
@@ -310,6 +326,7 @@ static u32 progress(const gate_t *g) {
   }
   if (!board_disc()) {
     u32 n;
+    if (poogie_progress(g, &n)) return n;
     return gates_progress(g, &n) ? n : 0;
   }
   if (g->kind == G_HR) return BOARD_HR;

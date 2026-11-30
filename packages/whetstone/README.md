@@ -895,6 +895,67 @@ The luck was confirmed in game on carves and quest rewards when it was
 patched EBOOT code. Not yet tried in game since it moved into the blob,
 nor the counting.
 
+### Poogie's Pen
+
+With `guild.perks` on too, the Guild perks chart has an island for Poogie,
+south-east of the Guild Hall: eight perks that make the luck stronger and
+more frequent, each opened by **Bonded**, the hunts cleared after a happy
+pet. Bonded counts at the rewards, once a cleared quest, so an abandoned,
+failed or timed-out quest adds nothing; a save that already counted happy
+hunts starts Bonded from that count, once. At four hunts an hour the island
+opens after about 40 hours of petting before every hunt, and its keystone
+after about 250.
+
+| Perk              | Bonded | Guild Points | What it does                                                                  |
+| ----------------- | -----: | -----------: | ----------------------------------------------------------------------------- |
+| Poogie's Pen      |    150 |       22,500 | A lucky pick rolls once more                                                  |
+| Belly Rub         |    200 |       30,000 | A tumble brings luck too, a roll less than a happy pet                        |
+| Rare Scent        |    250 |       37,500 | On a lucky pick, the list's rare entries (as Fortune names them) weigh double |
+| Lingering Luck    |    300 |       45,000 | A happy hunt's luck carries to the next cleared hunt                          |
+| Faithful Friend   |    350 |       52,500 | A hunt cleared after a happy pet counts twice for Bonded                      |
+| Gentle Hands      |    400 |       60,000 | The pet's happy moment lasts three times as long: let go from 8 to 10 seconds |
+| Truffle Hunter    |    600 |       90,000 | A lucky pick rolls once more again                                            |
+| Poogie's Devotion |  1,000 |      150,000 | Every hunt is lucky, petted or not                                            |
+
+So a lucky pick rolls up to six times. A 3% entry comes up 3% of the time
+without Poogie, 11.5% with four rolls, 16.7% with six and about 30% with
+Rare Scent as well. A monster's Fortune perk stacks with it.
+
+What the game does (EU):
+
+- A pet is a timing game, not a roll. The hunter's pet action (`lobby_task`,
+  hunter action 0x1F, the action byte at `+0x299`, its step at `+0x1D5`)
+  counts frames at `+0x698` and ends when the hunter lets go (×) or the
+  count reaches 300: under 260 nothing happens, 260 to 279 Poogie lies down
+  happily, 280 or more it knocks the hunter over. At 30 frames a second
+  that's a 0.7-second window at 8.7 seconds.
+- After a happy pet or a tumble the house won't let the hunter pet Poogie
+  again until the flags clear, so there's one outcome a hunt.
+- The only place the flags clear is `game_task`'s return to the village,
+  which a cleared, failed, timed-out or abandoned quest all pass through.
+- The local hunter is `hunter(*hunters, save[0x28])`, an EBOOT lookup.
+
+How Whetstone does it:
+
+- The perks are bits in Whetstone's save data, at their places in the
+  chart (`RF_POOGIE_PERKS`, `blob/rf.h`); `blob/poogie.c` reads them, and
+  `blob/perks-poogie.c` sells them and asks `poogie.c` which it can do.
+  Bonded and Lingering Luck's carry are new fields at the end of the save
+  data. Bonded counts on the rewards hook, which runs only for a cleared
+  quest.
+- Gentle Hands: each frame, before the action runs, the pad hook rewrites
+  the hunter's count so that the frames from 240 to 299 pass through the
+  happy 260 to 279 at a third of the speed, and later frames 20 behind. It
+  acts only while `lobby_task` is loaded (a word of the pet action reads as
+  it should) and the local hunter is in the pet action's counting step.
+  The pet action is found by its code and its place in the hunter's action
+  dispatch, the lookup by its calls in the EBOOT; if they don't match,
+  Gentle Hands shows "Not in yet" and the rest go in.
+- `poogieBonded` in `runWhetstone`'s options builds a test disc where Bonded
+  starts at least that high, to try the island without the hunts.
+
+Not yet tried in game.
+
 ## Elite monsters
 
 `elites.enabled` makes some large monsters elites, in the spirit of
@@ -1256,7 +1317,7 @@ gives back the Guild Points, not the deposit. A secret perk shows as a
 locked seal with a question mark, its name and effect hidden until its
 conditions are met.
 
-The tree holds 236 perks. Perks change how a hunt goes rather than add to
+The tree holds 244 perks. Perks change how a hunt goes rather than add to
 a stat:
 
 - The Bestiary (north): five field guides up a spine, in the order the
@@ -1288,6 +1349,9 @@ a stat:
   points gathered that way (quicker, rarer finds, more gathers).
 - The Comrade's Bell (west): the Felyne comrade, and the Kitchen's skills in
   three steps up to always triggering.
+- Poogie's Pen (south-east): Poogie's luck (`poogie.enabled`), stronger and
+  more often, gated by Bonded: hunts cleared after a happy pet, from 150 to
+  1,000. See "Poogie's Pen" under Poogie's luck.
 
 Notables are larger seals, keystones larger still. A perk that isn't in
 yet shows "Not in yet" and can't be bought; every perk is in now. The Bestiary's keystone is
@@ -1377,6 +1441,10 @@ Attack Up and Defense Up give it the +40 attack and +60 defense of the
 game's own comrade skills. Kitchen Hand, Sous Chef and Head Chef make a
 meal's skills trigger 1.5 times as often, twice as often and always, in town
 and in a quest.
+
+Poogie's Pen: its eight perks make Poogie's luck stronger and more frequent;
+they're Poogie's luck's own (see "Poogie's Pen" under Poogie's luck), so
+without `poogie.enabled` they show "Not in yet".
 
 The gates count on a normal disc: the Guild Hunter Rank (the game's own),
 the Village Elder's key quests by star, a monster's hunts (the save's
