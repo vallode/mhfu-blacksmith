@@ -43,6 +43,7 @@ import type { LoadedOverlay } from "../game/load.js";
 import type { Report } from "../report.js";
 import type { HookCall, HookSites } from "./game-hooks.js";
 import { findTextExterns } from "./hud-text.js";
+import { prepareClimate } from "./perks-climate.js";
 import { findUnique, hiLo, jumpTarget, maskImmediates } from "./mips.js";
 import { prepareCarvesRewards } from "./perks-carves-rewards.js";
 import { prepareCharts } from "./perks-charts.js";
@@ -208,7 +209,6 @@ export interface Perks {
   /** Why a track's code wasn't found on this disc, for the report. */
   notes: string[];
 }
-}
 
 /** The perks' calls and externs, or why they can't be found. */
 export function preparePerks(
@@ -282,6 +282,8 @@ export function preparePerks(
     if (word(game, at + 4) !== ((0x09 << 26) | (5 << 16) | NERVE_SKILLS[k]!)) return nerveMismatch;
     nerveCalls.push({ call, target: hasSkill, overlay: gameTask });
   }
+
+  const climate = prepareClimate(vanillaEboot);
 
   const text = findTextExterns(vanillaEboot, sites);
   if (typeof text === "string") return text;
@@ -367,6 +369,15 @@ export function preparePerks(
     toolsPouch.push(...tools.calls);
   }
 
+  // The climate Natives: no heat or cold on their map.
+  if (typeof climate === "string") {
+    notes.push(`The climate perks (Desert, Volcano and Snowy Mountains Native) aren't in: ${climate}.`);
+    externs.rf_stage = 0;
+    externs.rf_perks_climate = 0;
+  } else {
+    Object.assign(externs, climate.externs);
+  }
+
   return {
     externs,
     calls,
@@ -386,7 +397,6 @@ export const perksReport = (notes: readonly string[] = []): Report => ({
   notes: [
     "The Nerve perks are in: while owned, a monster's roars, wind pressure and tremors don't stop you, its subspecies and rare species too. The rest are a preview: the Guild Hall Felyne shows the tree of perks Guild Points will buy for good, in place of her chat, opened by hunting each monster, questing in each area and more.",
     ...notes,
-  ],
   ],
   lines: [],
   summary: "Guild perks: the tree of perks Guild Points will buy",

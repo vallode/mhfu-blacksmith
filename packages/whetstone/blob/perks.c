@@ -20,9 +20,10 @@
  * the hunter (its subspecies and rare species too), by answering the
  * reaction handlers' has_skill(hunter, skill) calls with 1 for it. The area
  * Charts and Chart Room, the Bestiary's Sighting, Tracks and Captor, the
- * Trophy perks, and Master Surveyor with the Forager tree are in too
- * (perks-charts.c, perks-monster-hud.c, perks-carves-rewards.c,
- * perks-gathering.c). The rest are `soon`.
+ * Trophy perks, Master Surveyor with the Forager tree, and the climate
+ * Natives are in too (perks-charts.c, perks-monster-hud.c,
+ * perks-carves-rewards.c, perks-gathering.c, perks-climate.c). The rest are
+ * `soon`.
  *
  * Hooks: the menu hook's calls (rf_perks_site): the town's chat NPC talk,
  * which runs the tree instead of the Felyne's talk from the frame after it
@@ -210,9 +211,10 @@ static int monster_hud_built(u32 p); /* blob/perks-monster-hud.c */
 static int carves_rewards_built(u32 p);
 static int gathering_built(u32 p);
 int tools_pouch_built(u32 p);
+static int climate_built(u32 p);
 static int built(u32 p) {
   return nerve(p) || charts_built(p) || monster_hud_built(p) || carves_rewards_built(p) ||
-         gathering_built(p) || tools_pouch_built(p);
+         gathering_built(p) || tools_pouch_built(p) || climate_built(p);
 }
 /* Whether an owned Nerve perk covers `species`. */
 static int nerve_covers(u32 species) {
@@ -230,6 +232,7 @@ static int nerve_covers(u32 species) {
 #include "perks-carves-rewards.c"
 #include "perks-gathering.c"
 #include "perks-tools-pouch.c"
+#include "perks-climate.c"
 /* The design board's disc (a test build: src/patches/perks.ts): 2, else 1. */
 static int board_disc(void) { return (u32)rf_perks_board == 2; }
 static int for_sale(u32 p) { return built(p) || board_disc(); }
@@ -1255,4 +1258,5 @@ void rf_perks_init(u32 reason, u8 *s) {
   rf_on(RF_HOOK_MENU, call);
   rf_on(RF_HOOK_PAD, pad);
   gathering_init();
+  climate_init();
 }
