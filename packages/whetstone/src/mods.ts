@@ -662,6 +662,9 @@ export function applyMods(
       }
       if (perks) {
         externs.rf_perks_site = FIRST_CALL_SITE + calls.length;
+        for (const site of perks.sites ?? []) {
+          externs[site.name] = FIRST_CALL_SITE + calls.length + site.index;
+        }
         calls.push(...perks.calls);
       }
       const install = (lean: boolean) => {
@@ -782,7 +785,7 @@ export function applyMods(
       if (perks) {
         reports.push(
           loader.applied && !wentLean
-            ? perksReport()
+            ? perksReport(perks.notes)
             : notApplied(
                 "Guild perks",
                 loader.applied

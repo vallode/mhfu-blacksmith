@@ -44,6 +44,7 @@ import type { Report } from "../report.js";
 import type { HookCall, HookSites } from "./game-hooks.js";
 import { findTextExterns } from "./hud-text.js";
 import { findUnique, hiLo, jumpTarget, maskImmediates } from "./mips.js";
+import { prepareTacticianItems } from "./perks-tactician-items.js";
 import { findSoundExterns } from "./send-all.js";
 
 /** The Guild Hall Felyne's talk ID (`blob/perks.c`'s `FELYNE`). */
@@ -186,9 +187,14 @@ export interface Perks {
   externs: Record<string, number>;
   /**
    * Its calls of hook 8, in order: the chat talk's in `lobby_task`, the map
-   * draw's `has_map`, then the reaction handlers' `has_skill` calls.
+   * draw's `has_map`, the reaction handlers' `has_skill` calls, then the
+   * tactician-items track's.
    */
   calls: HookCall[];
+  /** Site externs for the track calls, by index in `calls` (`mods.ts` adds the base). */
+  sites?: { name: string; index: number }[];
+  /** What the report should say is missing, if anything. */
+  notes?: string[];
 }
 
 /** The perks' calls and externs, or why they can't be found. */
@@ -278,28 +284,38 @@ export function preparePerks(
   const [[hud, uses] = [0, 0]] = [...huds].sort((a, b) => b[1] - a[1]);
   if (uses < 2) return mismatch;
 
+  const track = prepareTacticianItems(vanillaEboot, gameTask, sites);
+  const calls: HookCall[] = [
+    { call: base + talkCalls[0]!, target: talk, overlay: lobbyTask },
+    { call: segment.vaddr + (mapCalls[0]! - segment.offset), target: hasMap },
+    ...nerveCalls,
+  ];
+  const trackBase = calls.length;
+  calls.push(...track.calls);
+
   return {
     externs: {
       ...text,
       ...sound,
+      ...track.externs,
       rf_chat_talk: talk,
       rf_show_message: showMessage,
       rf_town_hud: hud,
     },
-    calls: [
-      { call: base + talkCalls[0]!, target: talk, overlay: lobbyTask },
-      { call: segment.vaddr + (mapCalls[0]! - segment.offset), target: hasMap },
-      ...nerveCalls,
-    ],
+    calls,
+    sites: track.sites.map(({ name, index }) => ({ name, index: trackBase + index })),
+    notes: track.notes,
   };
 }
 
 export const perksObjects = () => decodeObjects(PERKS_OBJECTS);
 
-export const perksReport = (): Report => ({
+export const perksReport = (notes: string[] = []): Report => ({
   title: "Guild perks",
   notes: [
     "The Nerve perks are in: while owned, a monster's roars, wind pressure and tremors don't stop you, its subspecies and rare species too. The rest are a preview: the Guild Hall Felyne shows the tree of perks Guild Points will buy for good, in place of her chat, opened by hunting each monster, questing in each area and more.",
+    "The Tactician's Flash Bombs and Sonic Bombs always combine, and an owned Demolitionist makes barrel bombs hit for 1.5x (as Bombardier, without the armor skill). Weighted Knives, Remote Detonation and Quick Trapper aren't in yet.",
+    ...notes,
   ],
   lines: [],
   summary: "Guild perks: the tree of perks Guild Points will buy",

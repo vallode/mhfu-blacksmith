@@ -203,7 +203,9 @@ static int nerve(u32 p) {
   return p != ROOT && g->kind == G_MILESTONE && g->what >= CT_HUNT_BULLDROME &&
          g->what <= CT_HUNT_UKANLOS && ends_with(perks[p].name, " Nerve");
 }
-static int built(u32 p) { return nerve(p); }
+static int tactician_items_built(u32 p);
+static int tactician_items_call(struct rf_menu *m);
+static int built(u32 p) { return nerve(p) || tactician_items_built(p); }
 /* Whether an owned Nerve perk covers `species`. */
 static int nerve_covers(u32 species) {
   for (u32 p = 1; p < PERKS; p++) {
@@ -215,6 +217,8 @@ static int nerve_covers(u32 species) {
   }
   return 0;
 }
+#include "perks-tactician-items.c"
+
 /* The design board's disc (a test build: src/patches/perks.ts): 2, else 1. */
 static int board_disc(void) { return (u32)rf_perks_board == 2; }
 static int for_sale(u32 p) { return built(p) || board_disc(); }
@@ -1193,6 +1197,7 @@ static void call(u8 *arg) {
     }
     return;
   }
+  if (tactician_items_call(m)) return;
   if (m->site != site || m->game != rf_chat_talk) return;
   u8 *t = (u8 *)m->args[0];
   if (open && t[TALK_NPC] == FELYNE && t[TALK_STEP] == 1) {
