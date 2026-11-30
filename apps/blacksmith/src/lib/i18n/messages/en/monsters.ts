@@ -78,6 +78,64 @@ export const monsters = {
     /** The buildup that wears off: "−5 / 10 s". */
     recovery: (amount: string, seconds: string) => `−${amount} / ${seconds} s`,
     note: "Hits build up a status until it reaches Initial; each time after, it takes Increase more. Recovery is how fast the buildup wears off.",
+    /** The hunting items table (components/MonsterStatus ItemEffects). */
+    items: {
+      item: "Item",
+      /** Under the table, for Diablos, Monoblos and Ukanlos; the item's name in the game's words. */
+      exceptBurrowed: (flashBomb: string) =>
+        `A ${flashBomb} doesn't reach it while it's under ground.`,
+      /** The Duration cell of an item that affects it with no set time (a Sonic Bomb). */
+      affected: "Affected",
+      /** The Pitfall Trap's Duration cell where it only trips the monster (Kushala Daora, Teostra, Lunastra). */
+      trips: "Trips",
+      /** Under the table, where a Sonic Bomb only affects it in one state; the item's name in the game's words. */
+      sonicOnly: {
+        burrowed: (sonicBomb: string) =>
+          `A ${sonicBomb} only affects it while it's under ground, and drives it out.`,
+        swimming: (sonicBomb: string) =>
+          `A ${sonicBomb} only affects it while it's in the water, and drives it out.`,
+        invisible: (sonicBomb: string) => `A ${sonicBomb} only affects it while it's invisible.`,
+        flying: (sonicBomb: string) =>
+          `A ${sonicBomb} only affects it while it's flying, and knocks it down.`,
+        some_moves: (sonicBomb: string) =>
+          `A ${sonicBomb} only affects it for a moment during some of its moves.`,
+      },
+      /**
+       * Under the table, where a Pitfall Trap holds it longer if it falls in
+       * before noticing a hunter, or shorter while enraged; the item's name in
+       * the game's words, the times ("28 s").
+       */
+      pitfallTimes: (pitfall: string, unnoticed?: string, enraged?: string) =>
+        unnoticed && enraged
+          ? `A ${pitfall} holds it ${unnoticed} if it falls in before noticing a hunter, and ${enraged} while it's enraged.`
+          : unnoticed
+            ? `A ${pitfall} holds it ${unnoticed} if it falls in before noticing a hunter.`
+            : `A ${pitfall} holds it ${enraged} while it's enraged.`,
+      /** Under the table, where it gets straight out of a Pitfall Trap in one state. */
+      pitfallEscapes: {
+        enraged: (pitfall: string) =>
+          `While it's enraged it gets straight out of a ${pitfall}, unless a status ailment has hold of it.`,
+        calm: (pitfall: string) =>
+          `It gets straight out of a ${pitfall} unless it's enraged or a status ailment has hold of it.`,
+      },
+      /** Under the table, for Kushala Daora, Teostra and Lunastra. */
+      pitfallStumbles: (pitfall: string) =>
+        `A ${pitfall} only trips it, and it flies straight out.`,
+      /** The meat table's heading and its second column. */
+      meat: "Meat",
+      buildup: "Buildup",
+      /** A meat's cell: "+200 Poison". */
+      meatBuildup: (amount: string, status: string) => `+${amount} ${status}`,
+      /** Under the meat table. */
+      eatsMeat:
+        "It eats meat it finds once its stamina is down to 60%, but only until it notices a hunter.",
+      eatsMeatInCombat:
+        "It eats meat it finds once its stamina is down to 60%, even while fighting.",
+      /** Under the greyed-out meat table. */
+      noMeat: "It doesn't eat meat.",
+      /** A greyed-out meat's Buildup cell. */
+      notEaten: "Not eaten",
+    },
   },
   /** A monster type's list down the left. */
   list: {

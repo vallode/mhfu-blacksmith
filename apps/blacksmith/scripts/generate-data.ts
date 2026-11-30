@@ -88,6 +88,7 @@ import type { AwardText } from "../src/lib/i18n/game-text";
 import { encodeCombinations, type CombinationsFile } from "../src/lib/combinations";
 import { encodeItemUses } from "../src/lib/item-uses";
 import { encodeEffects } from "../src/lib/monster-effects";
+import { encodeItemEffects } from "../src/lib/monster-item-effects";
 import { encodeTolerances } from "../src/lib/monster-status";
 import { itemUsesFromData } from "./lib/item-uses-data";
 import { encodeVeggieTrades, type VeggieTradesFile } from "../src/lib/veggie-trades";
@@ -385,6 +386,7 @@ function encodeMonster(
   if (m.tolerances) out.tl = encodeTolerances(m.tolerances);
   const effects = encodeEffects(m);
   if (effects) out.ef = effects;
+  if (m.item_effects) out.ie = encodeItemEffects(m.item_effects);
   if (canCapture(m)) out.ca = 1;
   if (m.drops && Object.keys(m.drops).length > 0) {
     out.dr = Object.entries(m.drops).map(([rankName, sources]) => [
