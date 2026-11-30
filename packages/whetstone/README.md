@@ -1224,10 +1224,10 @@ a stat:
   three steps up to always triggering.
 
 Notables are larger seals, keystones larger still. A perk that isn't in
-yet shows "Not in yet" and can't be bought. One isn't: the Bestiary itself
-(a large monster's name when it's first seen), so on a normal disc the
-Bestiary's 173 perks, which all lead from it, can be bought only on the
-design board for now. Everything else is in:
+yet shows "Not in yet" and can't be bought; every perk is in now. The Bestiary's keystone is
+a gateway: its planned effect (a large monster's name when it's first seen)
+isn't built, so its panel says it opens the Bestiary, which all 173 of the
+Bestiary's perks lead from, and it does nothing else. The rest:
 
 The Bestiary: a monster's Sighting puts its icon on the map for the quest's
 first 10 seconds, as Psychoserum would, and Tracks for the whole quest. Its

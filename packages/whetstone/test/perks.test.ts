@@ -379,17 +379,17 @@ test("the chart: islands round the Guild Hall, and the chosen perk's panel", () 
   assert.equal(cloth(h.fills), 4, "the pennant furled: no perk yet");
   assert.equal(h.cpu.u8(PAD + 0x17), 1);
 
-  // A perk planned but not in: shown, not for sale.
+  // The Bestiary's keystone: a gateway, for sale, its panel saying what it opens.
   h.press(UP);
-  assert.deepEqual(h.shown().slice(-4, -2), ["Bestiary", "Not in yet"]);
+  assert.equal(h.shown().at(-4), "Bestiary");
   assert.ok(
     h.fills.some(([, y, , hh]) => y === 194 && hh === 1),
     "the panel's rule",
   );
-  assert.match(h.shown().at(-2)!, /name shows when you first see it/);
-  assert.equal(h.shown().at(-1), " Leave");
+  assert.match(h.shown().at(-2)!, /Opens the Bestiary/);
+  assert.equal(h.shown().at(-1), " Buy   Leave");
   h.press(CROSS);
-  assert.deepEqual(h.sounds, [21]);
+  assert.deepEqual(h.sounds, [21], "5,000 GP: too dear");
   h.press(UP);
   assert.deepEqual(
     h.shown().slice(-4, -2),

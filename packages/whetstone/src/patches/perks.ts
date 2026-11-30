@@ -591,7 +591,7 @@ export const perksObjects = () => decodeObjects(PERKS_OBJECTS);
 export const perksReport = (notes: readonly string[] = []): Report => ({
   title: "Guild perks",
   notes: [
-    "The Guild Hall Felyne shows the tree of perks Guild Points buy for good, in place of her chat, opened by hunting each monster, questing in each area and more. All are in but the Bestiary's own (a monster's name when first seen), which shows as not in yet; the rest of the Bestiary leads from it, so it can be bought only on the design board for now.",
+    "The Guild Hall Felyne shows the tree of perks Guild Points buy for good, in place of her chat, opened by hunting each monster, questing in each area and more. All are in; the Bestiary's keystone only opens the Bestiary.",
     ...notes,
   ],
   lines: [],

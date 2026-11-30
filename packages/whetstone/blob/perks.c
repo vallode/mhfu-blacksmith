@@ -20,10 +20,10 @@
  * Nerve perks are here: while owned, their monster's roars, wind pressure
  * and tremors don't stop the hunter (its subspecies and rare species too),
  * by answering the reaction handlers' has_skill(hunter, skill) calls with 1
- * for it. Every other perk is in too, in its group's file, but the
- * Bestiary's own (a monster's name when first seen), which shows "Not in
- * yet"; the whole Bestiary leads from it, so its perks can be bought only on
- * the design board until it's built. The gates' counts are perks-gates.c's.
+ * for it. Every other perk is in too, in its group's file. The Bestiary's
+ * keystone is a gateway: its planned effect (a monster's name when first
+ * seen) isn't built, so it only opens the Bestiary, and its panel says so.
+ * The gates' counts are perks-gates.c's.
  *
  * Hooks: the menu hook's calls (rf_perks_site): the town's chat NPC talk,
  * which runs the tree instead of the Felyne's talk from the frame after it
@@ -206,6 +206,15 @@ static int nerve(u32 p) {
   return p != ROOT && g->kind == G_MILESTONE && g->what >= CT_HUNT_BULLDROME &&
          g->what <= CT_HUNT_UKANLOS && ends_with(perks[p].name, " Nerve");
 }
+/* The Bestiary's keystone, a gateway: it opens the Bestiary and does nothing
+ * itself (its planned effect, a monster's name when first seen, isn't built). */
+static const char GATEWAY_NAME[] = "Bestiary";
+static const char GATEWAY_EFFECT[] = "Opens the Bestiary: every monster's perks lead from here.";
+static int gateway(u32 p) {
+  const char *a = perks[p].name, *b = GATEWAY_NAME;
+  while (*a && *a == *b) a++, b++;
+  return *a == *b;
+}
 static int charts_built(u32 p);
 static int monster_hud_built(u32 p); /* blob/perks-monster-hud.c */
 static int vitals_built(u32 p); /* blob/perks-vitals.c */
@@ -225,7 +234,7 @@ int kits_built(u32 p);
 static int acclimation_built(u32 p);
 static int motion_built(u32 p);
 static int built(u32 p) {
-  return nerve(p) || charts_built(p) || monster_hud_built(p) || vitals_built(p) ||
+  return gateway(p) || nerve(p) || charts_built(p) || monster_hud_built(p) || vitals_built(p) ||
          carves_rewards_built(p) || gathering_built(p) || tools_pouch_built(p) ||
          climate_built(p) || tactician_items_built(p) || tactician_moves_built(p) ||
          bare_isle_built(p) || felyne_built(p) || gates_built(p) || kits_built(p) ||
@@ -1008,7 +1017,9 @@ static void tree(u8 *hud, int opened) {
     line_print_right(RIGHT, PANEL_Y + 6);
   }
   line_put(C_INK);
-  line_put(hidden(p) ? "Kept secret until its conditions are met." : perks[p].effect);
+  line_put(hidden(p)    ? "Kept secret until its conditions are met."
+           : gateway(p) ? GATEWAY_EFFECT
+                        : perks[p].effect);
   line_print(x, PANEL_Y + 24);
   if (open_to_buy(p) && for_sale(p)) {
     line_put(confirm_icon());
