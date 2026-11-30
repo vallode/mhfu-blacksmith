@@ -215,14 +215,25 @@ test("nextSelection steps through overlapping points, nearest first, then to non
 test("areaLabel names the Base Camp", () => {
   assert.equal(areaLabel(0), "Base Camp");
   assert.equal(areaLabel(4), "Area 4");
+  assert.equal(areaLabel(-1), "Secret Area");
 });
 
 test("areaNumber gives the number the map art prints, not the stage index", async () => {
-  const { areaNumber } = await import("../src/lib/area-numbers");
+  const { areaNumber, SECRET_AREA } = await import("../src/lib/area-numbers");
   // The Jungle's 7th stage is drawn as its area 8, and its Base Camp has none.
   assert.equal(areaNumber("map6", 7), 8);
   assert.equal(areaNumber("map6", 6), 9);
   assert.equal(areaNumber("map6", 0), 0);
+  // The Swamp's 2 sits nearer its secret area, which the art doesn't number.
+  assert.equal(areaNumber("map4", 2), 2);
+  assert.equal(areaNumber("map4", 10), SECRET_AREA);
+  // The Snowy Mountains' secret area is off the art altogether.
+  assert.equal(areaNumber("map11", 9), SECRET_AREA);
+  // Monster-only maps: the Town's three areas.
+  assert.deepEqual(
+    [1, 2, 3].map((i) => areaNumber("map12", i)),
+    [3, 1, 2],
+  );
   // A map the table doesn't have keeps its index.
   assert.equal(areaNumber("map999", 3), 3);
   assert.equal(areaNumber(undefined, 3), 3);

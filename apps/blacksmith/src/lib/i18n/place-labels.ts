@@ -19,7 +19,7 @@ export function groupLabel(t: Messages, group: string): string {
   return t.monsters.drops.ranks[id] ?? group;
 }
 
-/** "Mining: areas 2, 5 · Gathering: Base Camp, area 3", in the site's language. */
+/** "Mining: areas 2, 5, Secret Area · Gathering: Base Camp, area 3", in the site's language. */
 export function gatherPointsLabel(
   t: Messages["items"]["gathering"],
   points: GatherPlace["points"],
@@ -30,6 +30,7 @@ export function gatherPointsLabel(
       const places = [
         ...(areas.includes(0) ? [t.baseCamp] : []),
         ...(numbered.length > 0 ? [t.areas(numbered)] : []),
+        ...(areas.some((a) => a < 0) ? [t.secretArea] : []),
       ];
       return t.points(t.kinds[kind], places.join(", "));
     })
