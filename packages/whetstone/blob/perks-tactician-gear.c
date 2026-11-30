@@ -17,22 +17,29 @@
  *   with 1 only while the tool is a trap (Pitfall 78, Shock 79, and the supply
  *   Portable Shock 868 and Supply Pitfall 871), so the game's own speed-up
  *   runs for traps and nothing else changes.
- *
- * Remote Detonation isn't built: the placed bombs' fuse/state that sets one
- * off wasn't proven.
+ * - Remote Detonation: the bombs live in the manager's list at
+ *   `manager + 0x502C`; each has kind +0x0C 0x0A, item +0x18, owner +0x10,
+ *   active +0x140, grounded +0x3C and the hit flag +0x76. The attack code's
+ *   trigger for a bomb near a hit sets +0x76 and +0x3C to 1. SELECT (the
+ *   kick's button too, so a kick sets them off) sets +0x76 on every grounded
+ *   Small or Large Barrel-Bomb (84 to 87) the hunter owns.
  *
  * Hooks: hook 8's calls (perks.c hands them over as `tactician_gear_call`):
  * the trap tool's has_skill call, found per disc in
- * src/patches/perks-tactician-gear.ts. The hit hook is RF_HOOK_HIT (free).
+ * src/patches/perks-tactician-gear.ts. The hit hook is RF_HOOK_HIT (free);
+ * Remote Detonation uses the pad hook (free).
  */
 #include "rf.h"
 
 /* Found per disc (src/patches/perks-tactician-gear.ts). */
-extern const u8 rf_perks_tactician_gear[];       /* 1 when either perk's code was found */
+extern const u8 rf_perks_tactician_gear[];       /* 1 when any of its code was found */
 extern const u8 rf_perks_tactician_gear_quick[]; /* 1 when the has_skill call was found */
 extern const u8 rf_perks_tactician_gear_knives[]; /* 1 when the hit hook's code was found */
+extern const u8 rf_perks_tactician_gear_bombs[]; /* 1 when the bomb list was found */
 extern const u8 rf_perks_tactician_gear_site[];  /* the has_skill call's site */
 extern const u8 rf_perks_tactician_gear_calls[]; /* its call count */
+extern u8 *const rf_perks_tactician_gear_bomb_manager[]; /* the global holding the bomb manager */
+extern u8 *const rf_perks_tactician_gear_camera[];       /* the renderer, whose subject is the hunter */
 
 /* The hunter's tool in use. */
 #define HUNTER_TOOL 0x694
@@ -60,6 +67,29 @@ extern const u8 rf_perks_tactician_gear_calls[]; /* its call count */
 #define PARALYSIS_COUNTER 0x392
 #define SPECIAL_SLEEP_COUNTER 0x1118
 #define MONSTER_FIELD 0x1e9
+/* The bomb manager's list and a bomb object's fields. */
+#define BOMB_LIST 0x502c
+#define BOMB_NEXT 0x4
+#define BOMB_KIND 0x0c
+#define BOMB_OWNER 0x10
+#define BOMB_ITEM 0x18
+#define BOMB_GROUNDED 0x3c
+#define BOMB_HIT 0x76
+#define BOMB_ACTIVE 0x140
+#define BOMB_KIND_ATTACK 0x0a
+/* The barrel bombs the perk sets off. */
+#define BARREL_FIRST 84
+#define BARREL_LAST 87
+/* The renderer's followed entity: the hunter. */
+#define CAMERA_HUNTER 0xa84
+/* The raw SceCtrlData's buttons, and SELECT. */
+#define CTRL_BUTTONS 4
+#define B_SELECT 0x0001
+
+static int tactician_gear_ram(const void *p) {
+  const u32 a = (u32)p;
+  return a >= 0x08800000 && a < 0x0a000000 && !(a & 3);
+}
 
 static int tactician_gear_named(u32 p, const char *name) {
   const char *s = perks[p].name;
@@ -78,6 +108,7 @@ static int tactician_gear_built(u32 p) {
   if ((u32)rf_perks_tactician_gear != 1) return 0;
   if (tactician_gear_named(p, "Weighted Knives")) return (u32)rf_perks_tactician_gear_knives != 0;
   if (tactician_gear_named(p, "Quick Trapper")) return (u32)rf_perks_tactician_gear_quick != 0;
+  if (tactician_gear_named(p, "Remote Detonation")) return (u32)rf_perks_tactician_gear_bombs != 0;
   return 0;
 }
 
@@ -135,4 +166,35 @@ static void tactician_gear_hit(u8 *arg) {
   tactician_gear_status(m, attack, attack[ATTACK_VALUE]);
 }
 
-static void tactician_gear_init(void) { rf_on(RF_HOOK_HIT, tactician_gear_hit); }
+/* The buttons held last frame: a press is the rising edge. */
+static u16 tactician_gear_held;
+
+/* RF_HOOK_PAD: SELECT sets off the hunter's grounded barrel bombs. */
+static void tactician_gear_pad(u8 *ctrl) {
+  const u16 buttons = *(const u16 *)(ctrl + CTRL_BUTTONS);
+  const u16 pressed = buttons & ~tactician_gear_held;
+  tactician_gear_held = buttons;
+  if ((u32)rf_perks_tactician_gear_bombs != 1 || !(pressed & B_SELECT)) return;
+  if (!tactician_gear_owned("Remote Detonation")) return;
+  u8 *camera = *rf_perks_tactician_gear_camera;
+  u8 *manager = *rf_perks_tactician_gear_bomb_manager;
+  if (!tactician_gear_ram(camera) || !tactician_gear_ram(manager)) return;
+  u8 *hunter = *(u8 **)(camera + CAMERA_HUNTER);
+  if (!tactician_gear_ram(hunter)) return;
+  u8 *obj = *(u8 **)(manager + BOMB_LIST);
+  for (u32 n = 0; obj && n < 64 && tactician_gear_ram(obj); n++) {
+    u8 *next = *(u8 **)(obj + BOMB_NEXT);
+    if (obj[BOMB_KIND] == BOMB_KIND_ATTACK && obj[BOMB_ACTIVE] && obj[BOMB_GROUNDED] &&
+        *(u8 **)(obj + BOMB_OWNER) == hunter) {
+      /* The flag the hit trigger (found per disc) sets. */
+      const u16 item = *(const u16 *)(obj + BOMB_ITEM);
+      if (item >= BARREL_FIRST && item <= BARREL_LAST) obj[BOMB_HIT] = 1;
+    }
+    obj = next;
+  }
+}
+
+static void tactician_gear_init(void) {
+  rf_on(RF_HOOK_HIT, tactician_gear_hit);
+  rf_on(RF_HOOK_PAD, tactician_gear_pad);
+}

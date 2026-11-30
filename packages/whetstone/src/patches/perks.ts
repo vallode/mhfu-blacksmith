@@ -487,15 +487,20 @@ export function preparePerks(
     Object.assign(externs, acclimation.externs);
   }
 
-  // Weighted Knives and Quick Trapper: the hit hook and the trap tool's check.
-  const gear = prepareTacticianGear(gameTask, gameSub, hasSkill);
+  // Weighted Knives, Remote Detonation and Quick Trapper.
+  const gear = prepareTacticianGear(vanillaEboot, gameTask, gameSub, hasSkill, segment);
   const tacticianGear = typeof gear === "string" ? [] : gear.calls;
   if (typeof gear === "string") {
-    notes.push(`Weighted Knives and Quick Trapper aren't in: ${gear}.`);
+    notes.push(
+      `The tactician's gear (Weighted Knives, Remote Detonation and Quick Trapper) isn't in: ${gear}.`,
+    );
     Object.assign(externs, {
       rf_perks_tactician_gear: 0,
       rf_perks_tactician_gear_quick: 0,
       rf_perks_tactician_gear_knives: 0,
+      rf_perks_tactician_gear_bombs: 0,
+      rf_perks_tactician_gear_bomb_manager: 0,
+      rf_perks_tactician_gear_camera: 0,
       rf_perks_tactician_gear_calls: 0,
     });
   } else {

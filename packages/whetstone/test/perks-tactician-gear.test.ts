@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
 import { decodeObjects, linkBlob } from "../src/blob/link.js";
 import { PERKS_OFF } from "./perks-externs.js";
-import { FIRST_CALL_SITE, assembleHooks } from "../src/patches/game-hooks.js";
+import { FIRST_CALL_SITE, HOOK, assembleHooks } from "../src/patches/game-hooks.js";
 import { perksObjects } from "../src/patches/perks.js";
 import { Cpu } from "./mips-cpu.js";
 
@@ -14,11 +14,20 @@ const SAVE = 0x09999c60;
 const HAS_SKILL = 0x088d6a1c;
 const STATUS_BUILDUP = 0x09c44f08;
 const QUICK_CALL = 0x08910000;
+const PAD_READ = 0x0890e124;
 const HUNTER = 0x09b30000;
+const OTHER_HUNTER = 0x09b30004;
 const MONSTER = 0x09b40000;
 const ATTACK = 0x09b50000;
 const HITBOX = 0x09b60000;
 const ZONE = 0x09b70000;
+const BOMB_MANAGER_GLOBAL = 0x08a62d00;
+const BOMB_MANAGER = 0x09b80000;
+const CAMERA_GLOBAL = 0x08a62d04;
+const CAMERA = 0x09b81000;
+const CTRL = 0x09b82000;
+const BOMB1 = 0x09b83000;
+const BOMB2 = 0x09b83100;
 /** `struct rf_save_data`'s perks (`blob/rf.h`): a bit per perk owned. */
 const PERKS = SAVE + 0x666e0 + 0xc4;
 const PART = 2;
@@ -53,6 +62,9 @@ const EXTERNS = {
   rf_perks_tactician_gear: 1,
   rf_perks_tactician_gear_quick: 1,
   rf_perks_tactician_gear_knives: 1,
+  rf_perks_tactician_gear_bombs: 1,
+  rf_perks_tactician_gear_bomb_manager: BOMB_MANAGER_GLOBAL,
+  rf_perks_tactician_gear_camera: CAMERA_GLOBAL,
   rf_perks_tactician_gear_site: FIRST_CALL_SITE,
   rf_perks_tactician_gear_calls: 1,
 };
@@ -65,13 +77,14 @@ function world() {
   const hooks = assembleHooks(
     HOOKS,
     BLOB,
-    [],
+    [{ hook: HOOK.pad, target: PAD_READ }],
     undefined,
     STATUS_BUILDUP,
     [],
     [{ call: QUICK_CALL, target: HAS_SKILL }],
   );
   cpu.load(HOOKS, hooks.code);
+  cpu.native.set(PAD_READ, () => 0);
 
   let skillChecks = 0;
   cpu.native.set(HAS_SKILL, () => {
@@ -93,6 +106,11 @@ function world() {
     if (flags & 0x04) add(0x392);
     return 1;
   });
+
+  cpu.setU32(BOMB_MANAGER_GLOBAL, BOMB_MANAGER);
+  cpu.setU32(CAMERA_GLOBAL, CAMERA);
+  cpu.setU32(CAMERA + 0xa84, HUNTER);
+  cpu.setU32(BOMB_MANAGER + 0x502c, 0);
 
   cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
   const own = (name: string) => {
@@ -132,7 +150,46 @@ function world() {
   };
   const partDamage = (part = PART) => cpu.u16(MONSTER + 0x3b8 + part * 2);
   const counter = (off: number) => cpu.u16(MONSTER + off);
-  return { cpu, own, quick, hit, partDamage, counter, skillChecks: () => skillChecks };
+  /** A bomb in the manager's list: its fields, then what links it. */
+  const bomb = (
+    at: number,
+    o: {
+      item?: number;
+      owner?: number;
+      grounded?: number;
+      active?: number;
+      kind?: number;
+      hit?: number;
+      state?: number;
+      next?: number;
+    } = {},
+  ) => {
+    cpu.setU8(at + 0x0c, o.kind ?? 0x0a);
+    cpu.setU8(at + 0x140, o.active ?? 1);
+    cpu.setU8(at + 0x3c, o.grounded ?? 1);
+    cpu.setU16(at + 0x18, o.item ?? 84);
+    cpu.setU32(at + 0x10, o.owner ?? HUNTER);
+    cpu.setU8(at + 0x76, o.hit ?? 0);
+    cpu.setU8(at + 0x14, o.state ?? 9);
+    cpu.setU32(at + 0x4, o.next ?? 0);
+  };
+  const link = (head: number) => cpu.setU32(BOMB_MANAGER + 0x502c, head);
+  const pad = (buttons: number) => {
+    cpu.setU32(CTRL + 4, buttons);
+    cpu.call(hooks.stubs[0]!, [CTRL]);
+  };
+  return {
+    cpu,
+    own,
+    quick,
+    hit,
+    partDamage,
+    counter,
+    bomb,
+    link,
+    pad,
+    skillChecks: () => skillChecks,
+  };
 }
 
 test("Quick Trapper answers Trap Master only for traps", () => {
@@ -184,4 +241,64 @@ test("Weighted Knives leaves other hits alone", () => {
   w.hit(84, { damage: 40, flags: 0x02, value: 20 });
   assert.equal(w.partDamage(), 40, "a barrel bomb isn't a knife");
   assert.equal(w.counter(0x390), 40);
+});
+
+test("Remote Detonation sets off the hunter's grounded barrel bombs on SELECT", () => {
+  const w = world();
+  w.bomb(BOMB1);
+  w.link(BOMB1);
+  w.pad(0x0001);
+  assert.equal(w.cpu.u8(BOMB1 + 0x76), 0, "unowned: untouched");
+  w.pad(0);
+
+  w.own("Remote Detonation");
+  w.pad(0x0001);
+  assert.equal(w.cpu.u8(BOMB1 + 0x76), 1, "the hit flag");
+  assert.equal(w.cpu.u8(BOMB1 + 0x3c), 1, "still grounded");
+  assert.equal(w.cpu.u8(BOMB1 + 0x14), 9, "its own state is left alone");
+});
+
+test("Remote Detonation leaves other bombs, items and hunters alone", () => {
+  const w = world();
+  w.own("Remote Detonation");
+  w.bomb(BOMB1, { next: BOMB2 });
+  w.bomb(BOMB2, { owner: OTHER_HUNTER, item: 86 });
+  w.link(BOMB1);
+  w.pad(0x0001);
+  assert.equal(w.cpu.u8(BOMB1 + 0x76), 1, "the hunter's Small Barrel-Bomb");
+  assert.equal(w.cpu.u8(BOMB2 + 0x76), 0, "another hunter's");
+
+  for (const o of [{ item: 88 }, { grounded: 0 }, { active: 0 }, { kind: 0x09 }]) {
+    w.bomb(BOMB1, o);
+    w.link(BOMB1);
+    w.pad(0);
+    w.pad(0x0001);
+    assert.equal(w.cpu.u8(BOMB1 + 0x76), 0, JSON.stringify(o));
+  }
+});
+
+test("Remote Detonation is a press, not a held button", () => {
+  const w = world();
+  w.own("Remote Detonation");
+  w.bomb(BOMB1);
+  w.link(BOMB1);
+  w.pad(0x0001);
+  assert.equal(w.cpu.u8(BOMB1 + 0x76), 1);
+  w.cpu.setU8(BOMB1 + 0x76, 0);
+  w.pad(0x0001);
+  assert.equal(w.cpu.u8(BOMB1 + 0x76), 0, "still held");
+  w.pad(0);
+  w.pad(0x0001);
+  assert.equal(w.cpu.u8(BOMB1 + 0x76), 1, "let go, then pressed");
+});
+
+test("Remote Detonation sets every grounded barrel bomb", () => {
+  const w = world();
+  w.own("Remote Detonation");
+  w.bomb(BOMB1, { next: BOMB2 });
+  w.bomb(BOMB2, { item: 87 });
+  w.link(BOMB1);
+  w.pad(0x0001);
+  assert.equal(w.cpu.u8(BOMB1 + 0x76), 1);
+  assert.equal(w.cpu.u8(BOMB2 + 0x76), 1);
 });

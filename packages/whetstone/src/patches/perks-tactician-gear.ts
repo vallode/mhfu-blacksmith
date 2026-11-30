@@ -1,7 +1,7 @@
 /**
- * The tactician's gear (`guild.perks`): Weighted Knives and Quick Trapper.
- * The blob code is `blob/perks-tactician-gear.c`; this finds the game's calls
- * and state per disc.
+ * The tactician's gear (`guild.perks`): Weighted Knives, Remote Detonation and
+ * Quick Trapper. The blob code is `blob/perks-tactician-gear.c`; this finds
+ * the game's calls and state per disc.
  *
  * What the game does (EU addresses; found by signature on the JP (FUC) disc
  * too):
@@ -17,17 +17,71 @@
  *   is the status buildup call in `game_sub` (`findHitSite`), so Weighted
  *   Knives needs no call of its own; this checks only that the hit code is
  *   there.
+ * - The bombs live in the manager's list at `manager + 0x502C` (the manager
+ *   is the EBOOT global EU 0x09C18FD0, FUC 0x09C14250): each is an object
+ *   with kind `+0x0C` 0x0A, item `+0x18`, owner `+0x10`, active `+0x140` and
+ *   grounded `+0x3C`. The attack code's trigger for a bomb near a hit (EU
+ *   0x09B66D50) sets the nearest matching bomb's `+0x76` and `+0x3C` to 1,
+ *   which is the state a hit leaves it in; its `+0xC2` is the fuse the
+ *   update counts. Remote Detonation writes those fields for every grounded
+ *   barrel bomb the hunter owns.
  */
 import type { LoadedOverlay } from "../game/load.js";
 import type { HookCall } from "./game-hooks.js";
 import { findHitSite } from "./game-hooks.js";
-import { jumpTarget } from "./mips.js";
+import { findRendererGlobal } from "./hitboxes.js";
+import { jumpTarget, type Segment } from "./mips.js";
 
 /** Trap Master's activation value. */
 export const TRAP_MASTER = 0xc2;
 /** The barrel bombs the game excludes from Trap Master's speed-up. */
 const BOMBS = [84, 85, 88, 89];
 const word = (buf: Buffer, at: number) => buf.readUInt32LE(at);
+const stores = (w: number, off: number) => w >>> 26 === 0x28 && (w & 0xffff) === off;
+
+/**
+ * The EBOOT global holding the bomb manager: the base of a `lw` of the list
+ * head at `+0x502C`, traced back through its own `lw` and `lui`. The bomb
+ * code reads it in many places, so the commonest answer wins.
+ */
+function findBombManager(task: Buffer, base: number): number | null {
+  const counts = new Map<number, number>();
+  for (let at = 0; at + 4 <= task.length; at += 4) {
+    const load = word(task, at);
+    if (load >>> 26 !== 0x23 || (load & 0xffff) !== 0x502c) continue;
+    const manager = (load >>> 21) & 31;
+    for (let k = 1; k <= 32 && at - k * 4 >= 0; k++) {
+      const inner = word(task, at - k * 4);
+      if (inner >>> 26 !== 0x23 || ((inner >>> 16) & 31) !== manager) continue;
+      const global = (inner >>> 21) & 31;
+      const lo = ((inner & 0xffff) << 16) >> 16;
+      let hi: number | null = null;
+      for (let m = 1; m <= 16 && at - (k + m) * 4 >= 0; m++) {
+        const lui = word(task, at - (k + m) * 4);
+        if (lui >>> 26 === 0x0f && ((lui >>> 16) & 31) === global) {
+          hi = (lui & 0xffff) << 16;
+          break;
+        }
+      }
+      if (hi != null) {
+        const value = (hi + lo) >>> 0;
+        counts.set(value, (counts.get(value) ?? 0) + 1);
+      }
+      break;
+    }
+  }
+  const best = [...counts].sort((a, b) => b[1] - a[1])[0];
+  if (!best || best[0] < base || best[0] >= 0x0a000000) return null;
+  return best[0];
+}
+
+/** Whether the bomb hit trigger's `+0x76` then `+0x3C` store is on the disc. */
+function hasBombHitTrigger(task: Buffer): boolean {
+  for (let at = 0; at + 8 <= task.length; at += 4) {
+    if (stores(word(task, at), 0x76) && stores(word(task, at + 4), 0x3c)) return true;
+  }
+  return false;
+}
 
 export interface TacticianGear {
   /** Hook 8's calls: the trap tool's has_skill check. */
@@ -37,9 +91,11 @@ export interface TacticianGear {
 
 /** The track's calls and externs, or why they can't be found. */
 export function prepareTacticianGear(
+  vanillaEboot: Buffer,
   gameTask: LoadedOverlay,
   gameSub: LoadedOverlay,
   hasSkill: number,
+  segment: Segment,
 ): TacticianGear | string {
   const task = gameTask.ovl.reader.buf;
   const base = gameTask.ovl.loadBase;
@@ -65,7 +121,15 @@ export function prepareTacticianGear(
   const hit = findHitSite(gameSub.ovl.reader.buf, gameSub.ovl.loadBase);
   const knives = typeof hit !== "string";
 
-  if (quick.length === 0 && !knives) return "this game's trap tool code doesn't match";
+  // The bomb manager, the hit trigger and the renderer's hunter.
+  const manager = findBombManager(task, base);
+  const trigger = hasBombHitTrigger(task);
+  const renderer = findRendererGlobal(vanillaEboot, segment);
+  const bombs = manager != null && trigger && typeof renderer !== "string";
+
+  if (quick.length === 0 && !knives && !bombs) {
+    return "this game's trap tool, hit or bomb code doesn't match";
+  }
 
   const calls: HookCall[] =
     quick.length === 0 ? [] : [{ call: quick[0]!, target: hasSkill, overlay: gameTask }];
@@ -75,6 +139,9 @@ export function prepareTacticianGear(
       rf_perks_tactician_gear: 1,
       rf_perks_tactician_gear_quick: quick.length > 0 ? 1 : 0,
       rf_perks_tactician_gear_knives: knives ? 1 : 0,
+      rf_perks_tactician_gear_bombs: bombs ? 1 : 0,
+      rf_perks_tactician_gear_bomb_manager: bombs ? manager! : 0,
+      rf_perks_tactician_gear_camera: bombs ? (renderer as number) : 0,
       rf_perks_tactician_gear_calls: calls.length,
     },
   };
