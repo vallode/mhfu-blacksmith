@@ -145,10 +145,10 @@ test("buildAreaMaps gives every quest a map, even without gathering points", () 
     ],
   );
   assert.deepEqual(Object.keys(bundle.quests).sort(), ["1", "2", "3", "5", "6"]);
-  assert.deepEqual(decodeAreaMap(bundle, 1), { texture: "map14", points: [] });
-  assert.deepEqual(decodeAreaMap(bundle, 2), { texture: "map10", points: [] });
-  assert.deepEqual(decodeAreaMap(bundle, 3), { texture: "map15", points: [] });
-  assert.deepEqual(decodeAreaMap(bundle, 6), { texture: "map2", points: [] });
+  assert.deepEqual(decodeAreaMap(bundle, 1), { texture: "map14", points: [], secret: [] });
+  assert.deepEqual(decodeAreaMap(bundle, 2), { texture: "map10", points: [], secret: [] });
+  assert.deepEqual(decodeAreaMap(bundle, 3), { texture: "map15", points: [], secret: [] });
+  assert.deepEqual(decodeAreaMap(bundle, 6), { texture: "map2", points: [], secret: [] });
   assert.equal(decodeAreaMap(bundle, 5)!.points.length, 1);
   assert.equal(decodeAreaMap(bundle, 4), null);
 });
@@ -212,6 +212,47 @@ test("nextSelection steps through overlapping points, nearest first, then to non
   assert.equal(nextSelection(tied, 10, 10, 5, null), 1);
   assert.equal(nextSelection(tied, 10, 10, 5, 1), 0);
   assert.equal(nextSelection(tied, 10, 10, 5, 0), null);
+});
+
+test("buildAreaMaps lists a secret area the art leaves out under the map", () => {
+  const bundle = buildAreaMaps({
+    layouts: [
+      {
+        map: "Snowy Mountains (Day)",
+        texture: "map11",
+        quests: [1],
+        areas: [
+          { area: 1, nodes: [{ kind: "gather", count: 1, items, positions: [[50, 60]] }] },
+          // Stage 9 is the secret area, drawn nowhere on the art.
+          {
+            area: 9,
+            nodes: [
+              { kind: "bug", count: 2, gathers: 2, most_gathers: 4, items },
+              { kind: "fish", count: 1, items },
+            ],
+          },
+        ],
+      },
+      {
+        map: "Snowy Mountains (Day)",
+        texture: "map11",
+        quests: [2],
+        areas: [{ area: 9, nodes: [{ kind: "mine", count: 1, items }] }],
+      },
+    ],
+  });
+  const map = decodeAreaMap(bundle, 1)!;
+  assert.deepEqual(
+    map.points.map((p) => p.area),
+    [4],
+  );
+  assert.deepEqual(map.secret, [
+    { kind: "bug", gathers: 2, mostGathers: 4, items },
+    { kind: "fish", gathers: null, mostGathers: null, items },
+  ]);
+  // A layout with only secret points still gets its map.
+  assert.deepEqual(decodeAreaMap(bundle, 2)!.points, []);
+  assert.equal(decodeAreaMap(bundle, 2)!.secret.length, 1);
 });
 
 test("areaLabel names the Base Camp", () => {

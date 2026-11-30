@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { inPlace, parseMotions, underneath, type MotionClip } from "../src/lib/motions";
+import { inPlace, parseMotions, rootPath, underneath, type MotionClip } from "../src/lib/motions";
 
 /** A motions file (before gzip) as mhfu-extract's motion-pack.ts writes it. */
 function motionsFile(): Uint8Array {
@@ -99,4 +99,43 @@ test("underneath plays the base motion on the bones a part motion doesn't cover"
     [1],
   );
   assert.equal(underneath(base, base), null, "a whole-body motion");
+});
+
+/** A one-second monster motion whose root bone (bone 1) walks 600 units forward. */
+const walk: MotionClip = {
+  slot: 3,
+  duration: 1,
+  loop: false,
+  loopStart: 0,
+  tracks: [
+    {
+      bone: 1,
+      path: "translation",
+      times: new Float32Array([0, 1]),
+      values: new Float32Array([0, 50, 0, 0, 50, 600]),
+    },
+  ],
+};
+
+test("rootPath moves the model where the root bone walks, and pins the bone across the ground", () => {
+  const { clip, path } = rootPath(walk, [5, 0, 7]);
+  assert.deepEqual([...clip.tracks[0]!.values], [5, 50, 7, 5, 50, 7]);
+  const last = path.times.length - 1;
+  assert.equal(path.times[last], 1);
+  assert.deepEqual([path.positions[0], path.positions[2]], [-5, -7]);
+  assert.ok(Math.abs(path.positions[last * 3 + 2]! - 593) < 1e-3);
+  assert.equal(path.yaw[last], 0);
+});
+
+test("rootPath turns the walk as the game turns the monster", () => {
+  // Facing a quarter turn left (+X) from the start: the walk goes along +X.
+  const turned = rootPath(walk, [0, 0, 0], { slot: 3, yaw: [90, 90] }).path;
+  const last = turned.times.length - 1;
+  assert.ok(Math.abs(turned.positions[last * 3]! - 600) < 1e-3);
+  assert.ok(Math.abs(turned.positions[last * 3 + 2]!) < 1e-3);
+  assert.ok(Math.abs(turned.yaw[last]! - Math.PI / 2) < 1e-6);
+  // A turn with no travel: the yaw keeps its last value past the end of `yaw`.
+  const spin = rootPath({ ...walk, tracks: [] }, [0, 0, 0], { slot: 3, yaw: [0, -10, -20] }).path;
+  assert.ok(Math.abs(spin.yaw[spin.yaw.length - 1]! + (20 * Math.PI) / 180) < 1e-6);
+  assert.equal(spin.positions[spin.positions.length - 1], 0);
 });

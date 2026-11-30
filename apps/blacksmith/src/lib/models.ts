@@ -220,6 +220,28 @@ export interface HitboxCapsule {
   end: [number, number, number];
 }
 
+/** An attack's element, in the order the game's damage code tries them. */
+export const ATTACK_ELEMENTS = ["fire", "water", "thunder", "dragon", "ice"] as const;
+export type AttackElement = (typeof ATTACK_ELEMENTS)[number];
+
+/**
+ * What an attack's hitboxes show it deals: an element, a physical hit, or
+ * no damage (power 0: roars, wind and tremors, which only make the hunter react).
+ */
+export type AttackKind = AttackElement | "physical" | "harmless";
+
+export function attackKind(attack: Pick<MonsterAttack, "power" | "element">): AttackKind {
+  return attack.power > 0 ? (attack.element ?? "physical") : "harmless";
+}
+
+/** The legend's order: physical, the elements, then no damage. */
+export const ATTACK_KINDS: readonly AttackKind[] = ["physical", ...ATTACK_ELEMENTS, "harmless"];
+
+/** The colour a kind of attack's hitboxes take. */
+export function attackColor(kind: AttackKind): string {
+  return kind === "physical" ? "var(--color-attack)" : `var(--color-attack-${kind})`;
+}
+
 /** One attack a monster's motion makes (see packages/mhfu-extract `monsters/attacks.ts`). */
 export interface MonsterAttack {
   /** The motion's slot (`MotionClip.slot`). */
@@ -231,6 +253,11 @@ export interface MonsterAttack {
   reaction: number;
   /** The hunter's dizzy (faint) build-up; the gauge dizzies at 50. */
   stun: number;
+  /**
+   * The resistance that cuts its damage, from the game's damage code; absent
+   * for a physical hit. Dragon is also on many hits that look physical.
+   */
+  element?: AttackElement;
   /** Its shapes, each on a joint (the model's `bone_<joint>`), placed in the bind pose. */
   capsules: {
     joint: number;

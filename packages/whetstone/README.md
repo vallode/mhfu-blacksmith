@@ -603,9 +603,9 @@ always goes in with the camera's EBOOT patch.
 mode setting in Whetstone's START menu entry (The START menu entry, below). In a
 quest, hold L and R and press START: the game stops as it does for its own
 pause, but with no dimming and no PAUSE box, the HUD and Whetstone's HUD
-drawing go, and the camera is the player's. The stick turns it round what
-it looks at (left and right orbit, up and down pitch), the D-pad moves it
-along the ground, △ and × raise and lower it, □ and ○ bring it nearer and
+drawing go, and the camera is the player's. The stick moves it along the
+ground as it faces, as fast as it's pushed; the D-pad turns it round what
+it looks at (left and right orbit, up and down pitch); △ and × raise and lower it, □ and ○ bring it nearer and
 further, L and R narrow and widen the field of view, and SELECT puts it
 back where it started. START again ends it: the camera, its field of view
 and the game go back exactly as they were, and the buttons stay cleared

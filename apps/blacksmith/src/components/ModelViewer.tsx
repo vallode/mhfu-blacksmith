@@ -39,7 +39,18 @@ import {
   type HunterLook,
 } from "@/lib/hunter-look";
 import { armorModelFile, armorModelSlot, armorSlotModelUrl } from "@/lib/models";
-import { fetchMotions, inPlace, MOTION_FPS, underneath, type MotionClip } from "@/lib/motions";
+import {
+  fetchMotions,
+  fetchTurns,
+  inPlace,
+  MOTION_FPS,
+  ROOT_BONE,
+  rootPath,
+  underneath,
+  type MotionClip,
+  type MotionTurn,
+  type RootPath,
+} from "@/lib/motions";
 import { useT } from "@/context/LanguageContext";
 import type { Messages } from "@/lib/i18n/messages";
 
@@ -62,6 +73,8 @@ export interface ModelAttack {
   slot: number;
   from: number;
   to: number;
+  /** Its capsules' colour, a CSS colour or `var(…)`; `var(--color-attack)` if unset. */
+  color?: string;
   /** Each on the model's `bone_<joint>`, placed in the bind pose like `ModelCapsule`. */
   capsules: (Pick<ModelCapsule, "start" | "end" | "radius"> & { joint: number })[];
 }
@@ -323,14 +336,18 @@ interface SceneHandle {
 
 /**
  * Motions made playable on a model whose bones are named `bone_<joint>`:
- * each clip in place (see `inPlace`) and as a three.js clip, a mixer for
- * them, and the game's bone scaling where a motion needs it.
+ * each clip as a three.js clip, a mixer for them, and the game's bone
+ * scaling where a motion needs it. Clips play in place (see `inPlace`),
+ * except a monster's (`turns` given): its walks, charges and steps, and
+ * the turns the game makes in code, move the whole model (`rootPath`), so
+ * they read against the hunter and the ground.
  */
 function animate3d(
   THREE: Three,
   boneScaling: typeof import("@/lib/bone-scaling"),
   root: import("three").Object3D,
   loaded: MotionClip[],
+  turns?: ReadonlyMap<number, MotionTurn>,
 ): {
   sources: MotionClip[];
   clips: import("three").AnimationClip[];
@@ -346,19 +363,35 @@ function animate3d(
   };
   const bind = (bone: number) =>
     (node(bone)?.position.toArray() ?? [0, 0, 0]) as [number, number, number];
-  const sources = loaded.map((source) => inPlace(source, parentOf, bind));
-  const toClip = (clip: MotionClip, name: string) =>
-    new THREE.AnimationClip(
-      name,
-      clip.duration,
-      clip.tracks.map((track) => {
-        const bone = `bone_${track.bone}`;
-        if (track.path === "rotation")
-          return new THREE.QuaternionKeyframeTrack(`${bone}.quaternion`, track.times, track.values);
-        const property = track.path === "translation" ? "position" : "scale";
-        return new THREE.VectorKeyframeTrack(`${bone}.${property}`, track.times, track.values);
-      }),
-    );
+  const sources: (MotionClip & { root?: RootPath })[] = turns
+    ? loaded.map((source) => {
+        const { clip, path } = rootPath(source, bind(ROOT_BONE), turns.get(source.slot));
+        return { ...clip, root: path };
+      })
+    : loaded.map((source) => inPlace(source, parentOf, bind));
+  const toClip = (clip: MotionClip & { root?: RootPath }, name: string) => {
+    const tracks: import("three").KeyframeTrack[] = clip.tracks.map((track) => {
+      const bone = `bone_${track.bone}`;
+      if (track.path === "rotation")
+        return new THREE.QuaternionKeyframeTrack(`${bone}.quaternion`, track.times, track.values);
+      const property = track.path === "translation" ? "position" : "scale";
+      return new THREE.VectorKeyframeTrack(`${bone}.${property}`, track.times, track.values);
+    });
+    // The whole model's place and facing (a track with no node name moves the mixer's root).
+    if (clip.root) {
+      const { times, positions, yaw } = clip.root;
+      const quaternions = new Float32Array(yaw.length * 4);
+      yaw.forEach((angle, i) => {
+        quaternions[i * 4 + 1] = Math.sin(angle / 2);
+        quaternions[i * 4 + 3] = Math.cos(angle / 2);
+      });
+      tracks.push(
+        new THREE.VectorKeyframeTrack(".position", times, positions),
+        new THREE.QuaternionKeyframeTrack(".quaternion", times, quaternions),
+      );
+    }
+    return new THREE.AnimationClip(name, clip.duration, tracks);
+  };
   const clips = sources.map((clip) => toClip(clip, `Motion ${clip.slot}`));
   // Only a motion that scales a bone with bones under it poses differently
   // the game's way; the rest keep three.js's own.
@@ -393,6 +426,8 @@ const SIZE_HUNTER_GAP = 60;
 
 /** Poses of the first motion sampled for the ground's height. */
 const GROUND_SAMPLES = 8;
+/** Poses of a motion sampled to frame the path it travels. */
+const PATH_SAMPLES = 24;
 /** The ground shadow's width, against the model's widest side. */
 const GROUND_SCALE = 1.4;
 
@@ -965,8 +1000,10 @@ export default function ModelViewer({
           standIn.position.z += ownCenter.z - hunterCenter.z;
         };
         placeStandIn();
-        const measure = () => {
-          bounds(box, framed);
+        /** Measures what the camera frames, as posed or as `swept` (a motion's whole path). */
+        const measure = (swept?: import("three").Box3) => {
+          if (swept) box.copy(swept);
+          else bounds(box, framed);
           box.getCenter(center);
           radius = box.getSize(new THREE.Vector3()).length() / 2;
           corners = [0, 1, 2, 3, 4, 5, 6, 7].map(
@@ -1073,13 +1110,25 @@ export default function ModelViewer({
         const idle = standIn
           ? fetchHunterIdle("idle", abort.signal).catch(() => [])
           : Promise.resolve([]);
+        // A monster's turns, which its motions don't hold (emNN.turns.json).
+        const monster = !holding && !wearing && typeof motionsFile === "string" && !pair;
+        const turns = monster
+          ? fetchTurns(
+              new URL(src.replace(/\.glb$/, ".turns.json"), location.href).href,
+              abort.signal,
+            ).catch(() => new Map<number, MotionTurn>())
+          : Promise.resolve(undefined);
         const early = await Promise.race([
           motions,
           new Promise<null>((resolve) => setTimeout(() => resolve(null), MOTIONS_WAIT_MS)),
         ]);
         if (disposed) return;
         if (early === null) show();
-        const [loaded, standInIdle] = await Promise.all([early ?? motions, idle]);
+        const [loaded, standInIdle, monsterTurns] = await Promise.all([
+          early ?? motions,
+          idle,
+          turns,
+        ]);
         if (disposed) return;
         if (standIn && standInIdle.length > 0) {
           const animated = animate3d(THREE, boneScaling, standIn, standInIdle);
@@ -1092,7 +1141,8 @@ export default function ModelViewer({
 
         if (loaded.length > 0) {
           const root = model;
-          const animated = animate3d(THREE, boneScaling, root, loaded);
+          // A monster's motions travel and turn; the hunter's (holding or wearing) stay put.
+          const animated = animate3d(THREE, boneScaling, root, loaded, monsterTurns);
           const { sources, clips, toClip } = animated;
           mixer = animated.mixer;
           pose = animated.pose;
@@ -1107,7 +1157,11 @@ export default function ModelViewer({
           const base = sources.find((clip) => !clip.bones);
           const under = sources.map((clip) => {
             const rest = base && underneath(clip, base);
-            return rest ? mixer!.clipAction(toClip(rest, `Motion ${clip.slot} under`)) : null;
+            // Only the motion shown moves the model: two actions on the root
+            // would be averaged, halving its turn and travel.
+            if (!rest) return null;
+            const body: MotionClip & { root?: RootPath } = { ...rest, root: undefined };
+            return mixer!.clipAction(toClip(body, `Motion ${clip.slot} under`));
           });
 
           // The ground: the lowest the first motion (standing, for most
@@ -1158,12 +1212,40 @@ export default function ModelViewer({
                 : undefined,
             });
           };
+          /**
+           * Frames the whole path of the motion shown, sampled from start to
+           * end, so a charge or step stays in view as it travels; then
+           * starts it over. Only for a monster, whose motions travel, and
+           * only before the visitor moves the camera.
+           */
+          const frameMotion = () => {
+            if (!monsterTurns || interacted || !fit) return;
+            const action = actions[state.index]!;
+            const layer = under[state.index];
+            const swept = new THREE.Box3();
+            const sample = new THREE.Box3();
+            for (let i = 0; i <= PATH_SAMPLES; i++) {
+              action.time = (i / PATH_SAMPLES) * action.getClip().duration;
+              // The body's own motion loops under a head or tail one.
+              if (layer) layer.time = action.time % layer.getClip().duration;
+              mixer!.update(0);
+              pose?.update();
+              swept.union(bounds(sample, framed));
+            }
+            action.time = 0;
+            if (layer) layer.time = 0;
+            mixer!.update(0);
+            pose?.update();
+            measure(swept);
+            fit();
+          };
           playerRef.current = {
             select: (index) => {
               actions[state.index]!.stop();
               under[state.index]?.stop();
               state.index = (index + actions.length) % actions.length;
               apply();
+              frameMotion();
             },
             setPlaying: (playing) => {
               state.playing = playing;
@@ -1283,13 +1365,24 @@ export default function ModelViewer({
     const container = containerRef.current;
     if (status !== "ready" || !target || !container || !showAttacks || !attacks?.length) return;
     const { THREE, jointMount, frameHooks, now } = target;
-    const color = resolveColor(container, "var(--color-attack)");
+    const colors = new Map<string, string>();
+    const colorOf = (css: string) => {
+      let color = colors.get(css);
+      if (color === undefined) colors.set(css, (color = resolveColor(container, css)));
+      return color;
+    };
     const shown = attacks.map((attack) => ({
       attack,
       shapes: attack.capsules.flatMap((capsule) => {
         const mounted = jointMount(capsule.joint);
         if (!mounted) return [];
-        const shape = capsuleShape(THREE, capsule, color, ATTACK_OPACITY, capsuleStyle);
+        const shape = capsuleShape(
+          THREE,
+          capsule,
+          colorOf(attack.color ?? "var(--color-attack)"),
+          ATTACK_OPACITY,
+          capsuleStyle,
+        );
         shape.visible = false;
         mountShape(shape, mounted);
         return [shape];

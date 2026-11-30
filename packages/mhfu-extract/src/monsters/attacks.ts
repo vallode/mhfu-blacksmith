@@ -14,6 +14,7 @@
  *   row 0x00 u8 delay, 0x01 u8 duration: 60 fps frames on the disc, halved
  *               by the loader into the game's 30 Hz ticks in the object
  *   row 0x02 u8 power, 0x03 u8 the hunter's reaction, 0x14 u8 stun
+ *   row 0x09 u8 element bits (object +0x25; see ATTACK_ELEMENT_BITS)
  *   row 0x0A u8 shape list, into the class's table of them (object +0x34)
  *
  * The object is harmless for `delay` ticks, can hit for `duration` ticks,
@@ -44,7 +45,7 @@ import { Cpu, Memory, StepLimitError, bitsToFloat, floatToBits } from "./mips.js
 export const SPAWN_SWITCH = 0x09c0ccf8;
 export const SPAWN_SWITCH_CASES = 90;
 /** The pool allocator (pool, size, align) and the global holding the attack-object pool. */
-const ALLOC = 0x08859b44;
+export const ALLOC = 0x08859b44;
 export const ATTACK_POOL_GLOBAL = 0x09c18fd0;
 /** Global holding the monster manager; +0x1220 is its first monster. */
 export const MANAGER_GLOBAL = 0x09c121b0;
@@ -376,6 +377,32 @@ export interface SiteAttackCapsule {
   end: Vec3;
 }
 
+export type AttackElement = "fire" | "water" | "thunder" | "dragon" | "ice";
+
+/**
+ * Row byte 9's element bits, in the order the hunter damage function
+ * (EU game_sub 0x09C42F00, the test at 0x09C431D8) tries them: only the
+ * first bit set counts, and it cuts the damage by that resistance. No bit
+ * set is a physical hit. Bit 0x01, on nearly every row, isn't tested there.
+ *
+ * Dragon (0x20) is also on many hits that look physical (Tigrex's charges,
+ * the Rathian's bites), and the code cuts them by dragon resistance all the
+ * same.
+ */
+export const ATTACK_ELEMENT_BITS: readonly [number, AttackElement][] = [
+  [0x04, "fire"],
+  [0x10, "water"],
+  [0x40, "thunder"],
+  [0x20, "dragon"],
+  [0x80, "ice"],
+];
+
+/** The element an attack row deals, or null for a physical hit. */
+export function attackElement(row: Uint8Array): AttackElement | null {
+  const bits = row[9]!;
+  return ATTACK_ELEMENT_BITS.find(([bit]) => bits & bit)?.[1] ?? null;
+}
+
 export interface SiteAttack {
   /** The motion's slot (the site's clip slot). */
   slot: number;
@@ -387,6 +414,8 @@ export interface SiteAttack {
   reaction: number;
   /** The hunter's dizzy (faint) build-up (row byte 0x14); the gauge dizzies at 50. */
   stun: number;
+  /** The resistance that cuts its damage (`attackElement`); absent for a physical hit. */
+  element?: AttackElement;
   capsules: SiteAttackCapsule[];
 }
 
@@ -438,6 +467,7 @@ export function buildSiteAttacks(
       });
     }
     if (capsules.length === 0 || duration === 0) continue;
+    const element = attackElement(spawn.row);
     const attack: SiteAttack = {
       slot: spawn.slot,
       from: Math.round(spawn.frame + 2 * delay),
@@ -445,6 +475,7 @@ export function buildSiteAttacks(
       power: spawn.row[2]!,
       reaction: spawn.row[3]!,
       stun: spawn.row[0x14]!,
+      ...(element && { element }),
       capsules,
     };
     const key = JSON.stringify(attack);

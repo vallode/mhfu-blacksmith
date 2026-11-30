@@ -103,6 +103,7 @@ export const monsters: Messages["monsters"] = {
       ko: "KO",
     },
     flinch: "Ret",
+    flinchShared: "Ret es un solo contador para todo el cuerpo: cuenta el daño a cualquier parte.",
     // At most 14 characters: the part column fits that much on one line.
     parts: {
       all: "Todo",
@@ -147,6 +148,16 @@ export const monsters: Messages["monsters"] = {
     },
     show: "Zonas débiles",
     attackBoxes: "Áreas de ataque",
+    attackLegend: "Tipos de daño de los ataques",
+    attackKinds: {
+      physical: "Físico",
+      fire: "Fuego",
+      water: "Agua",
+      thunder: "Trueno",
+      dragon: "Dragón",
+      ice: "Hielo",
+      harmless: "Sin daño",
+    },
     hunter: "Cazador",
     legend: "Partes del monstruo",
   },

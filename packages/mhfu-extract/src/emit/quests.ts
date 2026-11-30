@@ -250,7 +250,23 @@ export interface EmittedQuest {
   requires: number | null;
   /** An Urgent Quest: the one that unlocks the next star level. Hand-entered, not on the disc. */
   urgent: boolean;
+  /** The quest scales flinch thresholds by its monsters' `multipliers.status` (`FLINCH_SCALING_FLAG`). */
+  scales_flinch: boolean;
 }
+
+/**
+ * The header's `questType` flag (u32 @ 0x4C) that makes the game scale
+ * flinch thresholds by the quest's fourth stat multiplier. The quest
+ * manager (EU `*0x08A62C7C`) keeps the word at `+0x28`, and the threshold
+ * refill (EU `game_task` `0x09AD3B88`, `hitzones.ts` `readFlinchThresholds`)
+ * scales a part only with this bit set, or with the part's bit in the
+ * monster's `+0x572` mask, which a few species' own code sets (Blangonga's
+ * parts 0-2, Congalala's 2-3, and others). On the EU disc it is on the
+ * Guild's G-rank quests and some of the Village's and Training School's,
+ * and off on the Guild's high-rank quests, whose multiplier is 1.3-1.5.
+ * Read from EU savestates: the manager's word matched quest 10004's header.
+ */
+export const FLINCH_SCALING_FLAG = 0x20000000;
 
 /**
  * The quest's monster size, in percent of each monster's base size (see
@@ -564,6 +580,7 @@ export function emitQuest(
     client: parsed.strings?.client ?? null,
     requires: QUEST_PREREQUISITES[header.questId] ?? null,
     urgent: URGENT_QUESTS.has(header.questId),
+    scales_flinch: (header.questType & FLINCH_SCALING_FLAG) !== 0,
   };
 }
 

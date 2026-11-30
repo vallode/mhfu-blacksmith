@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  attackElement,
   buildSiteAttacks,
   sweepMonsterAttacks,
   vtableOfCase,
@@ -205,6 +206,15 @@ test("sweepMonsterAttacks follows the frames a spawner asks about and reads its 
   });
 });
 
+test("attackElement takes the first element bit the damage code tests", () => {
+  const row = (bits: number) => Object.assign(new Uint8Array(0x18), { 9: bits });
+  assert.equal(attackElement(row(0x01)), null);
+  assert.equal(attackElement(row(0x21)), "dragon");
+  assert.equal(attackElement(row(0x61)), "thunder");
+  assert.equal(attackElement(row(0x91)), "water");
+  assert.equal(attackElement(row(0x80)), "ice");
+});
+
 test("buildSiteAttacks places shapes and turns ticks into motion frames", () => {
   const joints: JointPositions = {
     frames: new Map([[1, { origin: [10, 0, 0], scale: [1, 2, 1] }]]),
@@ -213,10 +223,12 @@ test("buildSiteAttacks places shapes and turns ticks into motion frames", () => 
   const row = new Uint8Array(0x18);
   row.set([3, 4, 25, 1]);
   row[0x14] = 6;
-  const spawn = (shapes: AttackSpawn["shapes"]): AttackSpawn => ({
+  const fiery = row.slice();
+  fiery[9] = 0x25; // fire and dragon: fire is tried first
+  const spawn = (shapes: AttackSpawn["shapes"], spawnRow = row): AttackSpawn => ({
     slot: 5,
     frame: 20,
-    row,
+    row: spawnRow,
     rowTable: 0,
     rowIndex: 0,
     shapeList: 0,
@@ -235,6 +247,7 @@ test("buildSiteAttacks places shapes and turns ticks into motion frames", () => 
       // The same attack again (two objects alike) shows once.
       spawn([{ ...capsule, start: [...capsule.start], end: [...capsule.end] }]),
       spawn([{ ...capsule, start: [...capsule.start], end: [...capsule.end] }]),
+      spawn([{ ...capsule, start: [...capsule.start], end: [...capsule.end] }], fiery),
     ],
     joints,
   );
@@ -258,6 +271,16 @@ test("buildSiteAttacks places shapes and turns ticks into motion frames", () => 
       power: 25,
       reaction: 1,
       stun: 6,
+      capsules: [{ joint: 1, radius: 8, start: [10, 0, 0], end: [10, 10, 0] }],
+    },
+    {
+      slot: 5,
+      from: 26,
+      to: 34,
+      power: 25,
+      reaction: 1,
+      stun: 6,
+      element: "fire",
       capsules: [{ joint: 1, radius: 8, start: [10, 0, 0], end: [10, 10, 0] }],
     },
   ]);
