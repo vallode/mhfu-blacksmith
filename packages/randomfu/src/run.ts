@@ -22,6 +22,8 @@ export interface RunOptions {
   dryRun?: boolean;
   /** For testing in game: a happy Poogie always gives the rarest reward. */
   poogieTest?: boolean;
+  /** For testing in game: the pact's milestones and Guild Points start high. */
+  pactTest?: boolean;
   /** Prototype: the code loader with its demo blob (see `docs/code-loader.md`). */
   loaderDemo?: boolean;
   /** Adds research detail to the spoiler log. */
@@ -61,6 +63,7 @@ export async function runRandomizer(
 
   const result = randomize(game, settings, {
     poogieTest: options.poogieTest,
+    pactTest: options.pactTest,
     loaderDemo: options.loaderDemo,
     debug: options.debug,
   });

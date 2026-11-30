@@ -233,12 +233,14 @@ static int gates_built(u32 p);
 int kits_built(u32 p);
 static int acclimation_built(u32 p);
 static int motion_built(u32 p);
+static int pact_built(u32 p); /* blob/perks-pact.c */
 static int built(u32 p) {
   return gateway(p) || nerve(p) || charts_built(p) || monster_hud_built(p) || vitals_built(p) ||
          carves_rewards_built(p) || gathering_built(p) || tools_pouch_built(p) ||
          climate_built(p) || tactician_items_built(p) || tactician_moves_built(p) ||
          bare_isle_built(p) || felyne_built(p) || gates_built(p) || kits_built(p) ||
-         fortune_built(p) || surveys_built(p) || acclimation_built(p) || tactician_gear_built(p) || motion_built(p);
+         fortune_built(p) || surveys_built(p) || acclimation_built(p) || tactician_gear_built(p) || motion_built(p) ||
+         pact_built(p);
 }
 /* Whether an owned Nerve perk covers `species`. */
 static int nerve_covers(u32 species) {
@@ -269,6 +271,7 @@ static int nerve_covers(u32 species) {
 #include "perks-acclimation.c"
 #include "perks-tactician-gear.c"
 #include "perks-motion.c"
+#include "perks-pact.c"
 /* The design board's disc (a test build: src/patches/perks.ts): 2, else 1. */
 static int board_disc(void) { return (u32)rf_perks_board == 2; }
 static int for_sale(u32 p) { return built(p) || board_disc(); }
@@ -299,6 +302,8 @@ static u16 *box_slot(u32 item) {
   return 0;
 }
 static u32 progress(const gate_t *g) {
+  u32 pact;
+  if (!board_disc() && pact_progress(g, &pact)) return pact;
   if (g->kind == G_MILESTONE && g->what == CT_SURVEYS) { /* the area surveys owned */
     u32 n = 0;
     for (u32 k = 0; k < AREA_SURVEYS; k++) n += owned(area_surveys[k]);
@@ -630,6 +635,7 @@ static void land(u8 *hud) {
                                  {-INLAND, 0xdc, 0xca, 0x9a}};
   for (u32 r = 0; r < 4; r++) {
     for (u32 k = 0; k < BLOBS; k++) {
+      if (k >= PACT_BLOBS_FIRST && !pact_on()) break;
       const s32 x = MID_X + blobs[k].x - view_x, y = MID_Y + blobs[k].y - view_y;
       if (!near(x, y, blobs[k].w / 2 + 6, blobs[k].h / 2 + 6)) continue;
       if (r == 3 && (blobs[k].w < 3 * INLAND || blobs[k].h < 3 * INLAND)) continue;
@@ -680,6 +686,7 @@ static char *digits(char *buf, u32 n) {
 
 static void land_marks(u8 *hud) {
   for (u32 k = 0; k < MARKS; k++) {
+    if (k >= PACT_MARKS_FIRST && !pact_on()) break;
     const s32 x = MID_X + marks[k].x - view_x, y = MID_Y + marks[k].y - view_y, r = sprites[marks[k].sprite].r;
     if (near(x, y, r, r)) sprite(hud, x, y, marks[k].sprite);
   }
@@ -851,6 +858,7 @@ static s32 clamp(s32 v, s32 lo, s32 hi, s32 margin) {
 static void follow(int snap) {
   s32 lo_x = 0, hi_x = 0, lo_y = 0, hi_y = 0;
   for (u32 p = 0; p < PERKS; p++) {
+    if (!shown(p)) continue;
     if (perks[p].x < lo_x) lo_x = perks[p].x;
     if (perks[p].x > hi_x) hi_x = perks[p].x;
     if (perks[p].y < lo_y) lo_y = perks[p].y;
@@ -984,8 +992,12 @@ static void tree(u8 *hud, int opened) {
   land(hud);
   land_marks(hud);
   compass(hud);
-  for (u32 p = 1; p < PERKS; p++) route(hud, p);
-  for (u32 p = 0; p < PERKS; p++) seal(hud, p);
+  for (u32 p = 1; p < PERKS; p++) {
+    if (shown(p)) route(hud, p);
+  }
+  for (u32 p = 0; p < PERKS; p++) {
+    if (shown(p)) seal(hud, p);
+  }
 
   const u32 p = cursor;
   const int gated = p != ROOT && !owned(p) && gate_count(p);
@@ -1150,7 +1162,7 @@ static void move(u32 p) {
   if (!dx && !dy) return;
   s32 best = -1, best_cost = 0;
   for (u32 q = 0; q < PERKS; q++) {
-    if (q == cursor) continue;
+    if (q == cursor || !shown(q)) continue;
     const s32 ax = perks[q].x - perks[cursor].x, ay = perks[q].y - perks[cursor].y;
     const s32 along = ax * dx + ay * dy;
     if (along <= 0) continue;

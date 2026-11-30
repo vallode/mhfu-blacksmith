@@ -92,11 +92,38 @@ struct rf_save_data {
   u16 gate_picks;    /* pickaxes broken */
   u16 gate_nets;     /* bug nets broken */
   u16 gate_gathered; /* points gathered */
+  /* Hunter's Pact's milestones (randomfu's pact.c), for its Guild perks (perks-pact.c) */
+  u16 pact_marks;    /* pacts kept, by weight: easy 1, medium 2, hard 3, a jackpot 6 */
+  u16 pact_jackpots; /* jackpots kept */
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 
 /* The save's Guild Points (u32). */
 #define RF_SAVE_GUILD_POINTS 0x696EC
+
+/*
+ * Hunter's Pact's Guild perks, the island's perks in order (perks-pact.c):
+ * rf_pact_perks() has bit k set for perk k owned. randomfu's pact.c reads
+ * it; without the Guild perks it isn't linked (weak: 0).
+ */
+enum {
+  RF_PACT_HEAD,      /* Hunter's Pact: zenny a quarter higher */
+  RF_PACT_LUCKY,     /* Lucky Star: jackpots one window in 8 */
+  RF_PACT_GOLDEN,    /* Golden Hour: the speed bonus twice */
+  RF_PACT_CLOVER,    /* Four-Leaf: jackpots one window in 6 */
+  RF_PACT_WIND,      /* Second Wind: a jackpot outlasts a faint */
+  RF_PACT_FATE,      /* Fate's Favour: a jackpot in every window */
+  RF_PACT_HAUL,      /* Heavy Haul: items one more */
+  RF_PACT_POCKETS,   /* Deep Pockets: quest rewards one more draw */
+  RF_PACT_ARMORY,    /* Armory: medium pacts pay pieces */
+  RF_PACT_DUE,       /* Master's Due: a grade up, hard pacts twice */
+  RF_PACT_LOOK,      /* Second Look: a redraw a quest */
+  RF_PACT_LOOK2,     /* Third Look: two */
+  RF_PACT_GAMBLER,   /* Gambler's Eye: a redraw can be a jackpot */
+  RF_PACT_TERMS,     /* Your Terms: R changes a card's reward */
+  RF_PACT_PERKS_ALL
+};
+__attribute__((weak)) u32 rf_pact_perks(void);
 
 /* The save's Whetstone data, set up by rf_init before any feature's init. */
 struct rf_save_data *rf_save_data(void);

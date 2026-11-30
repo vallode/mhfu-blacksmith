@@ -62,6 +62,7 @@ const EXTERNS = {
   rf_sound: 0x08872c40,
   rf_sound_object: 0x08a63300,
   rf_reward_confirm: 0x4000,
+  rf_pact_test: 1,
 };
 const SOUND_OBJECT = 0x09b00000;
 const FREE_SLOT_FN = 0x088506a4;
