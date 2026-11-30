@@ -1241,7 +1241,8 @@ hunter's name plate, in the health gauge's own frame, end caps and red fill,
 up to two at once, while it's alive in the hunter's area; the gauge goes
 when it's slain or captured (with `hud.monsterHp` on too, both gauges
 draw). Its Fortune makes its rarest rewards twice as likely in its body and
-tail carves and its capture and break rewards, not the quest's main rewards.
+tail carves, its capture and break rewards, and the quest's rewards once
+it's been slain or captured there (with Poogie's luck too, both apply).
 An elder's Hoard adds one more main quest reward when it was slain or
 captured in that quest, and its Lore speeds carving it as High Speed
 Gathering speeds a gather (animation rate 2.6, the item timer to match). A
@@ -1277,8 +1278,9 @@ knife (Throwing, Poison, Sleep, Paralyze or Tranq) hit 1.5 times as hard to
 the part, and a Poison, Sleep or Paralyze knife build 1.5 times the status.
 Quick Trapper sets Pitfall and Shock Traps (the supply ones too) as fast as
 Trap Master does. Remote Detonation sets off every Small or Large Barrel-Bomb
-(and the + ones) the hunter has placed when SELECT is pressed; SELECT is the
-kick too, so a kick sets them off. Sprinter runs 25% faster (the run's step
+(and the + ones) the hunter has placed when SELECT is pressed twice. SELECT
+is the kick too: while a bomb is down, two quick presses set them off with
+no kick, and a single press still kicks, a moment late. Sprinter runs 25% faster (the run's step
 5.0 to 6.25 a frame, its animation 2.5 to 3.125), and Quick Sheathe plays
 the sheathe at 2.6 rather than 2.0, so it ends sooner.
 
@@ -1429,7 +1431,11 @@ progress, kind, flag)` (EU 0x0883095C): 22 columns a line, `~C` colours
   capture and break filler calls the picker itself (EU 0x088725F4). Fortune
   doubles the list's rarest chances (the least and any within 1.25 times it,
   while the least is 20% or less) for the game's roll, then puts them back.
-  The quest's main rewards are Poogie's picker's, so Fortune leaves them.
+  For the quest's rewards, the quest frame doubles them in each of the
+  quest's reward lists once a covered monster is slain or captured, so the
+  game's roll (or Poogie's picker) sees them, and the rewards hook puts them
+  back; the quest object is the global the carve call loads (EU
+  0x08A62C7C).
   The quest object's reward tables are at `*(quest + 0x5C)` (kind 0x8000 the
   main table) and its slain and captured counts are u16 per emID at `+0x29C`
   and `+0x350`; the reward box is 32 slots at the save's `+0x390`, 16 quest
@@ -1470,7 +1476,8 @@ progress, kind, flag)` (EU 0x0883095C): 22 columns a line, `~C` colours
   `+0x18`, grounded `+0x3C`, hit flag `+0x76`, fuse `+0xC2`. The attack
   code's trigger (EU 0x09B66D50) sets `+0x76` on a bomb near a hit, and the
   bomb's update (EU 0x09B85F60) then runs its fuse and blast; Remote
-  Detonation sets the same flag.
+  Detonation sets the same flag. The kick is SELECT; the pad hook keeps it
+  from the game while a bomb is down and gives a lone press back after.
 - The gather button's use-at-spot function (EU 0x09AA6D70) reads the chosen
   pouch slot with `pouch_slot` (EU 0x08856884) from four calls and tests for
   a pickaxe or bug net; a kit answers those calls with an Iron or Mega

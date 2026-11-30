@@ -26,6 +26,8 @@ const QUEST = 0x09be0000;
 const QUEST_FILE = 0x09bf0000;
 const QUEST_TABLES = 0x09c00000;
 const CAP_QUANTITY = 0x09c10000;
+const QUEST_GLOBAL = 0x08a62c7c;
+const HUD_UPDATE = 0x08910400;
 /** Two fortune calls: the carve roll (game_task), then the capture/break picker. */
 const CALLS = [0x09aaa7c8, 0x088725f4];
 const FORTUNE_SITE = FIRST_CALL_SITE;
@@ -67,6 +69,7 @@ const EXTERNS = {
   rf_perks_fortune_cap_pointers: CAP_POINTERS,
   rf_perks_fortune_cap_index: CAP_INDEX,
   rf_perks_fortune_picker: PICKER,
+  rf_perks_fortune_quest: QUEST_GLOBAL,
 };
 
 /** `struct rf_save_data`'s perks (`blob/rf.h`): a bit per perk owned. */
@@ -113,7 +116,10 @@ function fortune({ found = 1, hoardItem = 101 } = {}) {
   const hooks = assembleHooks(
     HOOKS,
     BLOB,
-    [{ hook: HOOK.rewards, target: REWARD_ROLL }],
+    [
+      { hook: HOOK.rewards, target: REWARD_ROLL },
+      { hook: HOOK.questFrame, target: HUD_UPDATE },
+    ],
     undefined,
     undefined,
     [],
@@ -146,6 +152,8 @@ function fortune({ found = 1, hoardItem = 101 } = {}) {
     return hoardItem;
   });
   cpu.native.set(REWARD_ROLL, () => 0);
+  cpu.native.set(HUD_UPDATE, () => 0);
+  cpu.setU32(QUEST_GLOBAL, QUEST);
 
   // The carve spot: pointer 100, four carves left, kind 2. Its list.
   cpu.setU16(SPOT + 0x10, 100);
@@ -195,12 +203,16 @@ function fortune({ found = 1, hoardItem = 101 } = {}) {
   const carve = () => cpu.call(hooks.calls[CARVE]!, [QUEST, HUNTER]);
   const cap = () => cpu.call(hooks.calls[CAP]!, [CAP_LIST, CAP_QUANTITY]);
   const rewards = () => cpu.call(hooks.stubs[0]!, [QUEST]);
+  const frame = () => cpu.call(hooks.stubs[1]!, [0x09a04ba0]);
+  const main = () => [0, 1, 2].map((k) => cpu.u16(QUEST_FILE + 0x100 + k * 6));
   return {
     cpu,
     own,
     carve,
     cap,
     rewards,
+    frame,
+    main,
     hooks,
     carveSeen: () => carveSeen,
     pickerSeen: () => pickerSeen,
@@ -319,4 +331,47 @@ test("Hoard fills the next free quest slot", () => {
   f.cpu.setU16(BOX + 4, 701);
   f.rewards();
   assert.deepEqual(f.box(2), { item: 101, amount: 1 });
+});
+
+test("Fortune doubles the quest's rare rewards once its monster is hunted, then puts them back", () => {
+  const f = fortune();
+  f.own("Rathalos Fortune");
+  f.frame();
+  assert.deepEqual(f.main(), [16, 2, 40], "nothing hunted yet");
+  f.cpu.setU16(QUEST + 0x29c + 11 * 2, 1); // Rathalos slain
+  f.frame();
+  f.frame();
+  assert.deepEqual(f.main(), [16, 4, 40], "the 2% reward doubled, once");
+  f.rewards();
+  assert.deepEqual(f.main(), [16, 2, 40], "put back after the rewards");
+});
+
+test("Fortune's quest rewards: another monster, unowned, and a list read again", () => {
+  const other = fortune();
+  other.own("Rathian Fortune");
+  other.cpu.setU16(QUEST + 0x29c + 11 * 2, 1);
+  other.frame();
+  assert.deepEqual(other.main(), [16, 2, 40]);
+
+  const f = fortune();
+  f.own("Rathalos Fortune");
+  f.cpu.setU16(QUEST + 0x350 + 11 * 2, 1); // captured
+  f.frame();
+  assert.deepEqual(f.main(), [16, 4, 40]);
+  // The quest ends unrewarded; the next quest's file is read over it.
+  f.cpu.setU16(QUEST + 0x350 + 11 * 2, 0);
+  f.cpu.setU16(QUEST_FILE + 0x100 + 6, 4);
+  f.cpu.setU16(QUEST_FILE + 0x100 + 8, 555);
+  f.frame();
+  assert.deepEqual(f.main(), [16, 4, 40], "another item there: left alone");
+});
+
+test("Hoard rolls the main table with Fortune's bias", () => {
+  const f = fortune();
+  f.own("Kirin Hoard", "Kirin Fortune");
+  f.cpu.setU16(QUEST + 0x29c + 33 * 2, 1);
+  f.frame();
+  f.rewards();
+  assert.deepEqual(f.pickerSeen().slice(0, 9), [16, 100, 1, 4, 101, 1, 40, 102, 1]);
+  assert.deepEqual(f.main(), [16, 2, 40]);
 });

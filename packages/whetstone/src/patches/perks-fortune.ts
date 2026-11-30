@@ -30,10 +30,11 @@
  * needs no call: `RF_HOOK_REWARDS` rolls the quest's main table once more
  * into the first free quest slot.
  *
- * Fortune on the quest's main rewards is left out: Poogie's luck replaces
- * that EBOOT walk with a picker call written after the hooks are installed,
- * so there is no free `jal` to take without replacing the picker, which is
- * Poogie's (`blob/poogie.c`).
+ * The quest's own rewards need no call either: once a covered monster is
+ * slain or captured, the quest frame doubles the rare entries of the quest's
+ * reward lists in place (through the quest object's global, which the carve
+ * call loads its first argument from), so the game's walk or Poogie's
+ * picker rolls them, and the rewards hook puts them back.
  */
 import {
   CARVE_INDEX_COUNT,
@@ -48,7 +49,14 @@ import type { OvlFile } from "mhfu-extract/src/container/ovl.js";
 import type { LoadedOverlay } from "../game/load.js";
 import type { HookCall } from "./game-hooks.js";
 import { PICKER_SIGNATURE } from "./poogie-luck.js";
-import { findUnique, hiLo, jumpTarget, maskImmediates, type Segment } from "./mips.js";
+import {
+  findUnique,
+  hiLo,
+  jumpTarget,
+  luiLwAddress,
+  maskImmediates,
+  type Segment,
+} from "./mips.js";
 
 const masked = (words: readonly number[]) => words.map(maskImmediates);
 const word = (buf: Buffer, at: number) => buf.readUInt32LE(at);
@@ -76,6 +84,7 @@ export const FORTUNE_OFF: Record<string, number> = {
   rf_perks_fortune_cap_pointers: 0,
   rf_perks_fortune_cap_index: 0,
   rf_perks_fortune_picker: 0,
+  rf_perks_fortune_quest: 0,
 };
 
 export interface Fortune {
@@ -172,6 +181,20 @@ function findCarve(
   return "this game's carve roll doesn't match";
 }
 
+/**
+ * The global holding the quest object: the carve call's `$a0`, loaded by the
+ * `lui $v0, hi` and `lw $a0, lo($v0)` just before the `jal` (EU 0x08A62C7C).
+ */
+function questGlobal(gameTask: LoadedOverlay, call: number): number | null {
+  const at = call - gameTask.ovl.loadBase;
+  if (at < 8) return null;
+  const lui = gameTask.ovl.reader.buf.readUInt32LE(at - 8);
+  const lw = gameTask.ovl.reader.buf.readUInt32LE(at - 4);
+  if (lui >>> 26 !== 0x0f || lw >>> 26 !== 0x23) return null;
+  if (((lw >>> 16) & 31) !== 4 || ((lw >>> 21) & 31) !== ((lui >>> 16) & 31)) return null;
+  return luiLwAddress(lui, lw);
+}
+
 /** The capture/break picker call's vaddr, or null. */
 function findCapCall(vanillaEboot: Buffer, segment: Segment, picker: number): number | null {
   for (let at = segment.offset; at + 8 <= segment.offset + segment.size; at += 4) {
@@ -206,6 +229,8 @@ export function prepareFortune(
 
   const carve = findCarve(vanillaEboot, segment, gameTask, findSpot, carvePointers);
   if (typeof carve === "string") return carve;
+  const quest = questGlobal(gameTask, carve.call);
+  if (quest == null) return "this game's quest object doesn't match";
   const capCall = findCapCall(vanillaEboot, segment, picker);
   if (capCall == null) return "this game's capture and break rewards don't match";
 
@@ -226,6 +251,7 @@ export function prepareFortune(
       rf_perks_fortune_cap_pointers: capPointers,
       rf_perks_fortune_cap_index: capIndex,
       rf_perks_fortune_picker: picker,
+      rf_perks_fortune_quest: quest,
     },
     data: { rf_perks_fortune_carve_species: species },
   };

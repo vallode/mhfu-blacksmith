@@ -174,9 +174,11 @@ function world() {
     cpu.setU32(at + 0x4, o.next ?? 0);
   };
   const link = (head: number) => cpu.setU32(BOMB_MANAGER + 0x502c, head);
+  /** One frame's pad read: the buttons the game is then left with. */
   const pad = (buttons: number) => {
     cpu.setU32(CTRL + 4, buttons);
     cpu.call(hooks.stubs[0]!, [CTRL]);
+    return cpu.u32(CTRL + 4);
   };
   return {
     cpu,
@@ -243,19 +245,52 @@ test("Weighted Knives leaves other hits alone", () => {
   assert.equal(w.counter(0x390), 40);
 });
 
-test("Remote Detonation sets off the hunter's grounded barrel bombs on SELECT", () => {
+/** SELECT pressed twice, a frame apart: what the game saw each frame. */
+const SELECT = 0x0001;
+function double(w: ReturnType<typeof world>) {
+  return [w.pad(SELECT), w.pad(0), w.pad(SELECT), w.pad(0)];
+}
+
+test("Remote Detonation sets off the hunter's grounded barrel bombs on SELECT twice", () => {
   const w = world();
   w.bomb(BOMB1);
   w.link(BOMB1);
-  w.pad(0x0001);
+  assert.deepEqual(double(w), [SELECT, 0, SELECT, 0], "unowned: the game's kick");
   assert.equal(w.cpu.u8(BOMB1 + 0x76), 0, "unowned: untouched");
-  w.pad(0);
 
   w.own("Remote Detonation");
-  w.pad(0x0001);
+  assert.equal(w.pad(SELECT), 0, "the first press is held back");
+  assert.equal(w.cpu.u8(BOMB1 + 0x76), 0, "one press isn't enough");
+  w.pad(0);
+  assert.equal(w.pad(SELECT), 0, "nor the second: no kick");
   assert.equal(w.cpu.u8(BOMB1 + 0x76), 1, "the hit flag");
   assert.equal(w.cpu.u8(BOMB1 + 0x3c), 1, "still grounded");
   assert.equal(w.cpu.u8(BOMB1 + 0x14), 9, "its own state is left alone");
+});
+
+test("Remote Detonation gives a single SELECT back as the kick", () => {
+  const w = world();
+  w.own("Remote Detonation");
+  w.bomb(BOMB1);
+  w.link(BOMB1);
+  const seen = [w.pad(SELECT)];
+  for (let k = 0; k < 14; k++) seen.push(w.pad(0));
+  assert.deepEqual(
+    seen.map((b) => b & SELECT),
+    [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, SELECT, SELECT],
+    "after the window, two frames of SELECT",
+  );
+  assert.equal(w.cpu.u8(BOMB1 + 0x76), 0, "and no blast");
+  assert.equal(w.pad(SELECT), 0, "a new press is held back again");
+});
+
+test("Remote Detonation leaves SELECT alone with no bomb down", () => {
+  const w = world();
+  w.own("Remote Detonation");
+  assert.deepEqual(double(w), [SELECT, 0, SELECT, 0]);
+  w.bomb(BOMB1, { owner: OTHER_HUNTER });
+  w.link(BOMB1);
+  assert.deepEqual(double(w), [SELECT, 0, SELECT, 0], "another hunter's bomb");
 });
 
 test("Remote Detonation leaves other bombs, items and hunters alone", () => {
@@ -264,32 +299,30 @@ test("Remote Detonation leaves other bombs, items and hunters alone", () => {
   w.bomb(BOMB1, { next: BOMB2 });
   w.bomb(BOMB2, { owner: OTHER_HUNTER, item: 86 });
   w.link(BOMB1);
-  w.pad(0x0001);
+  double(w);
   assert.equal(w.cpu.u8(BOMB1 + 0x76), 1, "the hunter's Small Barrel-Bomb");
   assert.equal(w.cpu.u8(BOMB2 + 0x76), 0, "another hunter's");
 
   for (const o of [{ item: 88 }, { grounded: 0 }, { active: 0 }, { kind: 0x09 }]) {
     w.bomb(BOMB1, o);
     w.link(BOMB1);
-    w.pad(0);
-    w.pad(0x0001);
+    double(w);
     assert.equal(w.cpu.u8(BOMB1 + 0x76), 0, JSON.stringify(o));
   }
 });
 
-test("Remote Detonation is a press, not a held button", () => {
+test("Remote Detonation wants two presses, not a held button", () => {
   const w = world();
   w.own("Remote Detonation");
   w.bomb(BOMB1);
   w.link(BOMB1);
-  w.pad(0x0001);
-  assert.equal(w.cpu.u8(BOMB1 + 0x76), 1);
-  w.cpu.setU8(BOMB1 + 0x76, 0);
-  w.pad(0x0001);
-  assert.equal(w.cpu.u8(BOMB1 + 0x76), 0, "still held");
+  w.pad(SELECT);
+  w.pad(SELECT);
+  w.pad(SELECT);
+  assert.equal(w.cpu.u8(BOMB1 + 0x76), 0, "held");
   w.pad(0);
-  w.pad(0x0001);
-  assert.equal(w.cpu.u8(BOMB1 + 0x76), 1, "let go, then pressed");
+  w.pad(SELECT);
+  assert.equal(w.cpu.u8(BOMB1 + 0x76), 1, "let go, then pressed again");
 });
 
 test("Remote Detonation sets every grounded barrel bomb", () => {
@@ -298,7 +331,7 @@ test("Remote Detonation sets every grounded barrel bomb", () => {
   w.bomb(BOMB1, { next: BOMB2 });
   w.bomb(BOMB2, { item: 87 });
   w.link(BOMB1);
-  w.pad(0x0001);
+  double(w);
   assert.equal(w.cpu.u8(BOMB1 + 0x76), 1);
   assert.equal(w.cpu.u8(BOMB2 + 0x76), 1);
 });

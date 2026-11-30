@@ -34,11 +34,16 @@
  *   A one-entry list, or one whose cheapest reward is commoner, is left
  *   alone.
  *
- * Not built: Fortune on the quest's main rewards. The quest reward walk is
- * EBOOT code that Poogie's luck already replaces with a picker call, and
- * that call is written after the hooks; there is no free `jal` to take
- * without replacing the picker, which is Poogie's. So Fortune covers
- * carves (body and tail) and capture/break rewards, not main rewards.
+ * - The quest's rewards: once a monster an owned Fortune covers has been
+ *   slain or captured in the quest, the quest frame doubles the rare
+ *   entries of every one of the quest's reward lists in place, so whichever
+ *   roll the game makes (its own walk, or Poogie's picker when Poogie's
+ *   luck is on: they stack) sees them, Hoard's extra roll too. The rewards
+ *   hook puts them back after; so does the first quest frame of a quest
+ *   with no such monster, only where the list still holds the doubled
+ *   chance and its item (the quest file may have been read again). The
+ *   quest object is the `game_task` global the carve call loads (EU
+ *   0x08A62C7C); its reward roll is EU 0x0886F894.
  */
 #include "rf.h"
 
@@ -52,6 +57,7 @@ extern const u8 rf_perks_fortune_carve_species[] __attribute__((weak)); /* u8[10
 extern const u8 rf_perks_fortune_cap_pointers[];    /* u32[924]: a cap/break list's address */
 extern const u8 rf_perks_fortune_cap_index[];       /* the cap/break index entries (14 bytes) */
 extern const u8 rf_perks_fortune_picker[];          /* the game's weighted picker */
+extern u8 *const rf_perks_fortune_quest[];          /* the global holding the quest object */
 
 /* A list entry's chance at or below this can be rare; the rare ones are within 1.25x of the least. */
 #define FORTUNE_RARE_MAX 20
@@ -205,9 +211,84 @@ static int fortune_free_slot(void) {
   return -1;
 }
 
-/* The quest's rewards are built: one more main reward per owned Hoard whose elder was hunted. */
+/* The quest's reward lists Fortune doubled, and what to put back. */
+#define FORTUNE_QUEST_LISTS 4
+#define FORTUNE_QUEST_STRIDE 3
+static u16 *fortune_quest_list[FORTUNE_QUEST_LISTS];
+static fortune_bias_t fortune_quest_bias[FORTUNE_QUEST_LISTS];
+static u16 fortune_quest_item[FORTUNE_QUEST_LISTS][FORTUNE_MAX_LIST];
+static u32 fortune_quest_lists;
+static u8 fortune_quest_on;
+
+static int fortune_in_ram(const void *p) {
+  const u32 a = (u32)p;
+  return a >= 0x08800000 && a < 0x0a000000;
+}
+/* Whether a monster an owned Fortune covers was slain or captured in the quest. */
+static int fortune_quest_hunted(u8 *quest) {
+  for (u32 p = 1; p < PERKS; p++) {
+    if (fortune_is_fortune(p) && owned(p) &&
+        fortune_was_hunted(quest, hunt_species[perks[p].gate[0].what]))
+      return 1;
+  }
+  return 0;
+}
+/* Put the quest's doubled chances back, where the list still holds them. */
+static void fortune_quest_restore(void) {
+  for (u32 k = 0; k < fortune_quest_lists; k++) {
+    u16 *list = fortune_quest_list[k];
+    const fortune_bias_t *b = &fortune_quest_bias[k];
+    for (u32 i = 0; i < b->n; i++) {
+      u16 *entry = list + b->at[i] * FORTUNE_QUEST_STRIDE;
+      if (entry[0] == (u16)(b->was[i] * FORTUNE_RARE_GAIN) &&
+          entry[1] == fortune_quest_item[k][b->at[i]])
+        entry[0] = b->was[i];
+    }
+  }
+  fortune_quest_lists = 0;
+  fortune_quest_on = 0;
+}
+/* Double the rare entries of each of the quest's reward lists. */
+static void fortune_quest_bias_all(u8 *quest) {
+  u8 *file = *(u8 **)(quest + FORTUNE_QUEST_FILE);
+  u8 *tables = *(u8 **)(quest + FORTUNE_QUEST_TABLES);
+  fortune_quest_on = 1;
+  if (!fortune_in_ram(file) || !fortune_in_ram(tables)) return;
+  for (u32 e = 0; e < FORTUNE_TABLE_MAX && fortune_quest_lists < FORTUNE_QUEST_LISTS; e++) {
+    const u8 *entry = tables + e * FORTUNE_TABLE_ENTRY;
+    if (*(const u16 *)entry == FORTUNE_TABLE_END) break;
+    u16 *list = (u16 *)(file + *(const u32 *)(entry + 4));
+    if (!fortune_in_ram(list)) continue;
+    const u32 k = fortune_quest_lists;
+    fortune_bias(list, FORTUNE_QUEST_STRIDE, &fortune_quest_bias[k]);
+    if (!fortune_quest_bias[k].n) continue;
+    for (u32 i = 0; i < FORTUNE_MAX_LIST && list[i * FORTUNE_QUEST_STRIDE] != FORTUNE_LIST_END; i++)
+      fortune_quest_item[k][i] = list[i * FORTUNE_QUEST_STRIDE + 1];
+    fortune_quest_list[k] = list;
+    fortune_quest_lists++;
+  }
+}
+/* Each quest frame: bias the quest's rewards once a covered monster is hunted. */
+static void fortune_quest_frame(u8 *hud) {
+  (void)hud;
+  if ((u32)rf_perks_fortune != 1 || !(u32)rf_perks_fortune_quest) return;
+  u8 *quest = *rf_perks_fortune_quest;
+  if (!fortune_in_ram(quest)) return;
+  const int hunted = fortune_quest_hunted(quest);
+  if (hunted && !fortune_quest_on) fortune_quest_bias_all(quest);
+  else if (!hunted && fortune_quest_on) fortune_quest_restore();
+}
+
+static void fortune_hoard(u8 *arg);
+/* The quest's rewards are built: one more main reward per owned Hoard whose
+ * elder was hunted (from the biased list, if Fortune biased it), then the
+ * quest's lists put back. */
 static void fortune_rewards(u8 *arg) {
   if ((u32)rf_perks_fortune != 1 || !arg) return;
+  fortune_hoard(arg);
+  fortune_quest_restore();
+}
+static void fortune_hoard(u8 *arg) {
   u16 *list = fortune_main_list(arg);
   if (!list) return;
   for (u32 p = 1; p < PERKS; p++) {
@@ -286,4 +367,5 @@ static int fortune_built(u32 p) {
 static void fortune_init(void) {
   if ((u32)rf_perks_fortune != 1) return;
   rf_on(RF_HOOK_REWARDS, fortune_rewards);
+  rf_on(RF_HOOK_QUEST_FRAME, fortune_quest_frame);
 }

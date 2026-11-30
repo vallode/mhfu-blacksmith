@@ -20,9 +20,11 @@
  * - Remote Detonation: the bombs live in the manager's list at
  *   `manager + 0x502C`; each has kind +0x0C 0x0A, item +0x18, owner +0x10,
  *   active +0x140, grounded +0x3C and the hit flag +0x76. The attack code's
- *   trigger for a bomb near a hit sets +0x76 and +0x3C to 1. SELECT (the
- *   kick's button too, so a kick sets them off) sets +0x76 on every grounded
- *   Small or Large Barrel-Bomb (84 to 87) the hunter owns.
+ *   trigger for a bomb near a hit sets +0x76 and +0x3C to 1. SELECT pressed
+ *   twice sets +0x76 on every grounded Small or Large Barrel-Bomb (84 to 87)
+ *   the hunter owns. SELECT is the kick too: while any are down, the blob
+ *   keeps it from the game and gives a single press back once the double
+ *   press's window has passed.
  *
  * Hooks: hook 8's calls (perks.c hands them over as `tactician_gear_call`):
  * the trap tool's has_skill call, found per disc in
@@ -166,32 +168,80 @@ static void tactician_gear_hit(u8 *arg) {
   tactician_gear_status(m, attack, attack[ATTACK_VALUE]);
 }
 
-/* The buttons held last frame: a press is the rising edge. */
-static u16 tactician_gear_held;
+/* SELECT's two presses within this many frames set the bombs off. */
+#define TACTICIAN_GEAR_DOUBLE 12
+/* A held-back press, given back to the game as this many frames of SELECT. */
+#define TACTICIAN_GEAR_REPLAY 2
+/* The buttons held last frame (a press is the rising edge), the frame count,
+ * the frame of a held-back first press (0 none) and the replay left. */
+static u32 tactician_gear_held;
+static u32 tactician_gear_frame;
+static u32 tactician_gear_first;
+static u32 tactician_gear_replay;
 
-/* RF_HOOK_PAD: SELECT sets off the hunter's grounded barrel bombs. */
-static void tactician_gear_pad(u8 *ctrl) {
-  const u16 buttons = *(const u16 *)(ctrl + CTRL_BUTTONS);
-  const u16 pressed = buttons & ~tactician_gear_held;
-  tactician_gear_held = buttons;
-  if ((u32)rf_perks_tactician_gear_bombs != 1 || !(pressed & B_SELECT)) return;
-  if (!tactician_gear_owned("Remote Detonation")) return;
+/* The hunter's grounded barrel bombs: how many, and set off with `fire`. */
+static u32 tactician_gear_bombs(int fire) {
   u8 *camera = *rf_perks_tactician_gear_camera;
   u8 *manager = *rf_perks_tactician_gear_bomb_manager;
-  if (!tactician_gear_ram(camera) || !tactician_gear_ram(manager)) return;
+  if (!tactician_gear_ram(camera) || !tactician_gear_ram(manager)) return 0;
   u8 *hunter = *(u8 **)(camera + CAMERA_HUNTER);
-  if (!tactician_gear_ram(hunter)) return;
+  if (!tactician_gear_ram(hunter)) return 0;
+  u32 count = 0;
   u8 *obj = *(u8 **)(manager + BOMB_LIST);
   for (u32 n = 0; obj && n < 64 && tactician_gear_ram(obj); n++) {
     u8 *next = *(u8 **)(obj + BOMB_NEXT);
     if (obj[BOMB_KIND] == BOMB_KIND_ATTACK && obj[BOMB_ACTIVE] && obj[BOMB_GROUNDED] &&
         *(u8 **)(obj + BOMB_OWNER) == hunter) {
-      /* The flag the hit trigger (found per disc) sets. */
       const u16 item = *(const u16 *)(obj + BOMB_ITEM);
-      if (item >= BARREL_FIRST && item <= BARREL_LAST) obj[BOMB_HIT] = 1;
+      if (item >= BARREL_FIRST && item <= BARREL_LAST) {
+        count++;
+        /* The flag the hit trigger (found per disc) sets. */
+        if (fire) obj[BOMB_HIT] = 1;
+      }
     }
     obj = next;
   }
+  return count;
+}
+
+/*
+ * RF_HOOK_PAD: SELECT twice sets off the hunter's grounded barrel bombs.
+ * SELECT is the kick too, so while any are down the blob keeps SELECT from
+ * the game: two presses within TACTICIAN_GEAR_DOUBLE frames set them off
+ * with no kick, and a single press is given back to the game as a press
+ * once that window has passed, so the kick still comes, a little late.
+ */
+static void tactician_gear_pad(u8 *ctrl) {
+  u32 *buttons = (u32 *)(ctrl + CTRL_BUTTONS);
+  const u32 now = *buttons;
+  const u32 pressed = now & ~tactician_gear_held;
+  tactician_gear_held = now;
+  tactician_gear_frame++;
+  if (tactician_gear_replay) {
+    tactician_gear_replay--;
+    *buttons = now | B_SELECT;
+    return;
+  }
+  const int on = (u32)rf_perks_tactician_gear_bombs == 1 && tactician_gear_owned("Remote Detonation");
+  const u32 since = tactician_gear_frame - tactician_gear_first;
+  if (tactician_gear_first && (since > TACTICIAN_GEAR_DOUBLE || !on || !tactician_gear_bombs(0))) {
+    /* The window passed, or the bombs went: the press was a kick. */
+    tactician_gear_first = 0;
+    tactician_gear_replay = TACTICIAN_GEAR_REPLAY - 1;
+    *buttons = now | B_SELECT;
+    return;
+  }
+  if (!on) return;
+  if (!tactician_gear_first && !tactician_gear_bombs(0)) return;
+  if (pressed & B_SELECT) {
+    if (tactician_gear_first) {
+      tactician_gear_bombs(1);
+      tactician_gear_first = 0;
+    } else {
+      tactician_gear_first = tactician_gear_frame;
+    }
+  }
+  *buttons = now & ~B_SELECT;
 }
 
 static void tactician_gear_init(void) {

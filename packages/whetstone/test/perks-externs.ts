@@ -77,6 +77,7 @@ export const PERKS_OFF: Record<string, number> = {
   rf_perks_fortune_cap_pointers: 0,
   rf_perks_fortune_cap_index: 0,
   rf_perks_fortune_picker: 0,
+  rf_perks_fortune_quest: 0,
   rf_perks_gates: 0,
   rf_gates_cleared: 0,
   rf_perks_kits: 0,
