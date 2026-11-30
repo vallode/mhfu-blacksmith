@@ -203,7 +203,8 @@ static int nerve(u32 p) {
   return p != ROOT && g->kind == G_MILESTONE && g->what >= CT_HUNT_BULLDROME &&
          g->what <= CT_HUNT_UKANLOS && ends_with(perks[p].name, " Nerve");
 }
-static int built(u32 p) { return nerve(p); }
+static int monster_hud_built(u32 p); /* blob/perks-monster-hud.c */
+static int built(u32 p) { return nerve(p) || monster_hud_built(p); }
 /* Whether an owned Nerve perk covers `species`. */
 static int nerve_covers(u32 species) {
   for (u32 p = 1; p < PERKS; p++) {
@@ -215,6 +216,7 @@ static int nerve_covers(u32 species) {
   }
   return 0;
 }
+#include "perks-monster-hud.c"
 /* The design board's disc (a test build: src/patches/perks.ts): 2, else 1. */
 static int board_disc(void) { return (u32)rf_perks_board == 2; }
 static int for_sale(u32 p) { return built(p) || board_disc(); }
@@ -1183,6 +1185,7 @@ static void call(u8 *arg) {
   if (m->site == site + 1) {
     return; /* the area Charts will answer here, once the quest's map is known: the game's check */
   }
+  if (monster_hud_call(m)) return;
   if (m->site >= site + 2 && m->site < site + 2 + NERVE_CALLS) {
     /* An owned Nerve perk answers for its monster: 1 is the skill that blocks the effect. */
     u8 *hunter = (u8 *)m->args[0];
@@ -1233,6 +1236,7 @@ void rf_perks_init(u32 reason, u8 *s) {
   save = s;
   data = rf_save_data();
   open = 0;
+  monster_hud_init();
   rf_on(RF_HOOK_MENU, call);
   rf_on(RF_HOOK_PAD, pad);
 }
