@@ -85,8 +85,9 @@ export function loadMinRanks(dataDir: string): MinRanks {
     SCOPES.map((scope) => {
       const sources = scope === "any" ? everywhere : earliestSources(world, key, scope);
       // Only the combined ladder reports unsourced materials: one track alone
-      // lacks the other's on purpose.
-      const options = scope === "any" ? { unsourced } : { elsewhere: everywhere };
+      // lacks the other's on purpose, and the Event Quests only add to it.
+      const options =
+        scope === "any" ? { unsourced } : scope === "dlc" ? {} : { elsewhere: everywhere };
       const weapons = weaponNeeds(weaponList, sources, key, options);
       // Armor and decorations: the earlier of their create recipes.
       const created = (item: Recipes): Need | null => {

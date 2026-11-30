@@ -12,6 +12,7 @@ import {
   weaponNeeds,
   type MonsterLike,
   type QuestLike,
+  type Scope,
   type World,
 } from "../src/lib/min-rank";
 
@@ -39,7 +40,7 @@ const world = (quests: QuestLike[], rest: Partial<World> = {}): World => ({
   monsters: [],
   ...rest,
 });
-const tierOf = (w: World, item: string, scope?: "any" | "village" | "guild") =>
+const tierOf = (w: World, item: string, scope?: Scope) =>
   earliestSources(w, key, scope).get(item)?.tier;
 
 describe("dropRank", () => {
@@ -72,6 +73,45 @@ describe("earliestSources", () => {
     assert.deepEqual(tierOf(w, "gem", "village"), { rank: "low-rank", stars: 4 });
     assert.deepEqual(tierOf(w, "gem", "guild"), { rank: "low-rank", stars: 2 });
     assert.deepEqual(tierOf(w, "gem"), { rank: "low-rank", stars: 2 });
+  });
+
+  it("counts Event Quests only with the DLC, at their Guild rank and stars", () => {
+    const w = world([
+      quest("guild", "high-rank", 7, ["Gem"]),
+      quest("event", "high-rank", 6, ["Gem", "Ticket"]),
+    ]);
+    assert.deepEqual(tierOf(w, "gem"), { rank: "high-rank", stars: 7 });
+    assert.equal(tierOf(w, "ticket"), undefined);
+    assert.deepEqual(tierOf(w, "gem", "dlc"), { rank: "high-rank", stars: 6 });
+    assert.deepEqual(tierOf(w, "ticket", "dlc"), { rank: "high-rank", stars: 6 });
+  });
+
+  it("opens a Training School quest once its monster is hunted, and a Special one after two more", () => {
+    const training = (id: number, monster: string, items: string[]) =>
+      quest("training-school", null, 1, items, [monster], { id });
+    const w = world([
+      quest("village", null, 2, [], ["Yian Kut-Ku"]),
+      quest("guild", "low-rank", 3, [], ["Congalala"]),
+      quest("guild", "low-rank", 1, [], ["Cephadrome"]),
+      quest("village", null, 1, [], ["Congalala"], { goal: "Deliver 10 Mushrooms" }),
+      training(21001, "Yian Kut-Ku", ["Kut-Ku Coin", "Blackbelt Ticket"]),
+      training(21002, "Congalala", ["Congalala Coin", "Blackbelt Ticket"]),
+      training(21011, "Cephadrome", ["Cephadrome Coin"]),
+      training(21016, "Hypnocatrice", ["BlackBeltCoinG"]),
+    ]);
+    const low = (stars: number) => ({ rank: "low-rank", stars });
+    assert.deepEqual(earliestSources(w, key).get("kut-ku coin"), {
+      tier: low(2),
+      via: { kind: "reward", quest: 21001 },
+    });
+    assert.deepEqual(tierOf(w, "blackbelt ticket"), low(2));
+    // Delivering with a Congalala about isn't hunting it.
+    assert.deepEqual(tierOf(w, "congalala coin"), low(3));
+    assert.deepEqual(tierOf(w, "cephadrome coin"), low(3));
+    assert.deepEqual(tierOf(w, "kut-ku coin", "village"), low(2));
+    assert.equal(tierOf(w, "congalala coin", "village"), undefined);
+    // G Rank training needs a G Rank hunt.
+    assert.equal(tierOf(w, "blackbeltcoing"), undefined);
   });
 
   it("sources monster drops from the first quest that has the monster at that rank", () => {

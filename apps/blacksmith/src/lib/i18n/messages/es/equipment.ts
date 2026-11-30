@@ -98,6 +98,7 @@ export const equipment: Messages["equipment"] = {
       village: "Aldea",
       guild: "Gremio",
       both: "Aldea + Gremio",
+      dlc: "DLC",
     },
     upgrade: (weapon: ReactNode): ReactNode => createElement(Fragment, null, "desde ", weapon),
     also: (materials: ReactNode): ReactNode =>

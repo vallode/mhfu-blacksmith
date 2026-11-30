@@ -648,8 +648,9 @@ push("hitzones.json", hitzoneMonsters.map(packHitzoneMonster));
   );
   push("item-places.json", encodeItemPlaces(places));
   // Where each item is first had, on each track (src/lib/availability.ts).
+  // "dlc" has every item "any" has, and those only Event Quests give.
   const firstHad = new Map(
-    [...minRanks.items("any").keys()].map((id) => [
+    [...minRanks.items("dlc").keys()].map((id) => [
       id,
       itemAvailability((scope) => minRanks.items(scope).get(id))!,
     ]),

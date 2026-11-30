@@ -2,7 +2,7 @@
 
 /**
  * When gear can first be made, or an item first had: a table of the Village's
- * quests, the Guild's and both together (lib/availability), each with its
+ * quests, the Guild's, both together and with the Event Quests (DLC) (lib/availability), each with its
  * star level and what decides it. Shown as a tab of the detail card.
  */
 import Link from "next/link";

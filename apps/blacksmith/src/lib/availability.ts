@@ -35,6 +35,11 @@ export interface Availability<V> {
    * that takes a Village material and a Guild one).
    */
   both?: At<V>;
+  /**
+   * With the downloaded Event Quests too, only when that's earlier than
+   * every row above (gear made from Event Quest rewards).
+   */
+  dlc?: At<V>;
 }
 
 /** What decides when gear can be made. A weapon upgraded from is named by type and English name. */
@@ -42,7 +47,7 @@ export type GearVia =
   { kind: "material"; name: string } | { kind: "upgrade"; type: string; name: string };
 
 export type AvailabilityTrack = keyof Availability<unknown>;
-export const TRACKS: readonly AvailabilityTrack[] = ["village", "guild", "both"];
+export const TRACKS: readonly AvailabilityTrack[] = ["village", "guild", "both", "dlc"];
 
 /**
  * The answers on each scope, as `Availability`: both together only when it's
@@ -61,23 +66,39 @@ export function availabilityOf<T extends { tier: Tier; also?: string[] }, V>(
     any && [village, guild].every((t) => !t || compareTiers(any.tier, t.tier) < 0)
       ? any
       : undefined;
-  if (!village && !guild && !both) return undefined;
-  return { ...(village && { village }), ...(guild && { guild }), ...(both && { both }) };
+  const base = [village, guild, both];
+  const withDlc = one(at("dlc"));
+  const dlc =
+    withDlc && base.every((t) => !t || compareTiers(withDlc.tier, t.tier) < 0)
+      ? withDlc
+      : undefined;
+  if (!village && !guild && !both && !dlc) return undefined;
+  return {
+    ...(village && { village }),
+    ...(guild && { guild }),
+    ...(both && { both }),
+    ...(dlc && { dlc }),
+  };
 }
 
-/** The earliest point on any track: what the Quest progress filter compares. */
+/**
+ * The earliest point on any track: what the Quest progress filter compares.
+ * The DLC row counts only for gear the game alone can't make, so downloads
+ * don't make anything else look earlier.
+ */
 export function earliest<V>(a: Availability<V> | undefined): Tier | undefined {
   let best: Tier | undefined;
   for (const track of TRACKS) {
+    if (track === "dlc") continue;
     const t = a?.[track]?.tier;
     if (t && (!best || compareTiers(t, best) < 0)) best = t;
   }
-  return best;
+  return best ?? a?.dlc?.tier;
 }
 
 /**
  * The stars a track's tier shows as the game's boards do: the Village's ★1-★9
- * as they are, the Guild's G Rank as G★1-G★3, and both together on the Guild's.
+ * as they are, the Guild's G Rank as G★1-G★3, and both together and DLC on the Guild's.
  */
 export function trackStars(track: AvailabilityTrack, tier: Tier): { g: boolean; stars: number } {
   const g = track !== "village" && tier.rank === "g-rank";
@@ -96,9 +117,9 @@ const decodeTier = ([rank, stars]: readonly unknown[]): Tier => ({
   stars: stars as number,
 });
 
-/** Per track: `v` the Village, `g` the Guild, `b` both together. */
-export type CompactAvailability<T> = Partial<Record<"v" | "g" | "b", T>>;
-const KEYS = { village: "v", guild: "g", both: "b" } as const;
+/** Per track: `v` the Village, `g` the Guild, `b` both together, `d` with the Event Quests. */
+export type CompactAvailability<T> = Partial<Record<"v" | "g" | "b" | "d", T>>;
+const KEYS = { village: "v", guild: "g", both: "b", dlc: "d" } as const;
 
 function encode<V, T>(
   a: Availability<V> | undefined,

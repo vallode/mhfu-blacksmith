@@ -27,9 +27,12 @@
  * There are two tracks, the Village's quests and the Guild's, and gear can be
  * worked out on either alone (`Scope`) or on both together ("any"), where
  * village and guild quests share one ladder (rank, then stars) and a guild
- * quest that requires a village quest comes no earlier than it. Event,
- * Treasure and Training School quests give nothing here. Materials nothing
- * above gives are also reported as `unsourced`, so the output can be audited.
+ * quest that requires a village quest comes no earlier than it. Training
+ * School quests count once open (`TRAINING_UNLOCKS`). Downloaded Event
+ * Quests count only in "dlc", which is "any" with them added at their Guild
+ * rank and stars. Challenge and Treasure quests give nothing here. Materials
+ * nothing above gives are also reported as `unsourced`, so the output can be
+ * audited.
  */
 
 import { G_RANK_STAR_OFFSET, isHiddenQuest, questType } from "./quests";
@@ -46,10 +49,10 @@ export interface Tier {
 /** A tier, or null when no route exists. */
 export type Progress = Tier | null;
 
-/** Which quests count: one hub's alone, or both on one ladder. */
+/** Which quests count: one hub's alone, both on one ladder, or both and the Event Quests. */
 export type Track = "village" | "guild";
-export type Scope = Track | "any";
-export const SCOPES: readonly Scope[] = ["any", "village", "guild"];
+export type Scope = Track | "any" | "dlc";
+export const SCOPES: readonly Scope[] = ["any", "village", "guild", "dlc"];
 
 export interface QuestLike {
   id: number;
@@ -267,12 +270,18 @@ function earlier<T extends { tier: Tier }>(a: T | null, b: T | null): T | null {
  */
 function questTier(q: QuestLike, scope: Scope): Tier | null {
   if (isHiddenQuest(q.id)) return null;
+  if (q.hub === "event" && scope === "dlc") return ranked(q);
   if (q.hub !== "village" && q.hub !== "guild") return null;
-  if (scope !== "any" && q.hub !== scope) return null;
-  const ranked = GUILD_RANKS.includes(q.rank as GuildRank);
-  if (q.hub === "village")
-    return { rank: ranked ? (q.rank as GuildRank) : "low-rank", stars: q.stars };
-  return ranked ? { rank: q.rank as GuildRank, stars: q.stars } : null;
+  if ((scope === "village" || scope === "guild") && q.hub !== scope) return null;
+  if (q.hub === "village") return ranked(q) ?? { rank: "low-rank", stars: q.stars };
+  return ranked(q);
+}
+
+/** A quest at its own rank and stars, if it has a rank. */
+function ranked(q: QuestLike): Tier | null {
+  return GUILD_RANKS.includes(q.rank as GuildRank)
+    ? { rank: q.rank as GuildRank, stars: q.stars }
+    : null;
 }
 
 /**
@@ -302,6 +311,52 @@ export function dropRank(heading: string): GuildRank | null {
   if (h.startsWith("g rank")) return "g-rank";
   return null;
 }
+
+/** Hunting the training quest's own monster: at any rank or one, on either hub or one. */
+type TrainingHunt = { hunt: GuildRank | "any"; hub?: Track };
+/** Something a Training School quest needs before it opens. */
+type TrainingNeed = TrainingHunt | { quest: number };
+
+const HUNT: TrainingNeed = { hunt: "any" };
+const G_HUNT: TrainingNeed = { hunt: "g-rank" };
+
+/**
+ * What opens each Training School quest that gives anything, from the
+ * Monster Hunter Wiki's unlock guide (monsterhunter.wikidot.com/unlock-guide),
+ * not the disc. Subjugation Training opens on hunting its monster (at G Rank
+ * for the G Rank ones); the Special ones also need two earlier ones. Group
+ * Training: Cephadrome is hunted in the Guild Hall, Rathian ten times (counted
+ * here from the first), and Shogun Ceanataur needs Guild ★7 "The Shogun's
+ * Encampment". Quests left out (unknown) give nothing here.
+ */
+export const TRAINING_UNLOCKS: Readonly<Record<number, readonly TrainingNeed[]>> = {
+  21001: [HUNT], // Yian Kut-Ku
+  21002: [HUNT], // Congalala
+  21003: [HUNT], // Khezu
+  21004: [HUNT], // Daimyo Hermitaur
+  21005: [HUNT], // Blangonga
+  21006: [HUNT], // Yian Garuga
+  21007: [HUNT], // Tigrex
+  21008: [HUNT], // Diablos
+  21009: [HUNT], // Gravios
+  21010: [HUNT], // Kirin
+  21011: [HUNT, { quest: 21001 }, { quest: 21002 }], // Cephadrome
+  21012: [HUNT, { quest: 21003 }, { quest: 21004 }], // Plesioth
+  21013: [HUNT, { quest: 21005 }, { quest: 21006 }], // Shogun Ceanataur
+  21014: [HUNT, { quest: 21007 }, { quest: 21008 }], // Rathalos
+  21015: [HUNT, { quest: 21009 }, { quest: 21010 }], // Rajang
+  21016: [G_HUNT], // Hypnocatrice
+  21017: [G_HUNT], // Emerald Congalala
+  21018: [G_HUNT], // Plum D.Hermitaur
+  21019: [G_HUNT], // Nargacuga
+  21020: [G_HUNT], // Copper Blangonga
+  21021: [G_HUNT], // Lavasioth
+  21022: [G_HUNT], // Terra S.Ceanataur
+  21023: [G_HUNT], // Furious Rajang
+  22002: [{ hunt: "any", hub: "guild" }], // Cephadrome Exercises
+  22003: [HUNT], // Rathian Exercises
+  22005: [{ quest: 2117 }], // Shogun Ceanataur Exercises
+};
 
 /** The first stock of a shop: the lowest stage any of its items is sold in. */
 function firstStage(shop: ShopLike): number {
@@ -365,6 +420,45 @@ export function earliestSources(
         for (const d of drops)
           add(d.name, seen.tier, { kind: "monster", monster: m.name, quest: seen.quest });
     }
+
+  // The Training School's quests, once open (`TRAINING_UNLOCKS`).
+  const firstHunt = (monster: string, need: TrainingHunt): Tier | null => {
+    for (const [id, tier] of ordered) {
+      const q = byId.get(id)!;
+      if (need.hunt !== "any" && tier.rank !== need.hunt) continue;
+      if (need.hub && q.hub !== need.hub) continue;
+      if (questType(q.hub, q.goal ?? null) === "gathering") continue;
+      if (q.large_monsters.some((m) => m.monster === monster)) return tier;
+    }
+    return null;
+  };
+  const trainingTier = new Map<number, Progress>();
+  const opens = (id: number, seen = new Set<number>()): Progress => {
+    if (tierOf.has(id)) return tierOf.get(id)!;
+    if (trainingTier.has(id)) return trainingTier.get(id)!;
+    const q = byId.get(id);
+    const needs = TRAINING_UNLOCKS[id];
+    if (!q || !needs || seen.has(id)) return null;
+    seen.add(id);
+    let tier: Progress = START;
+    for (const need of needs) {
+      const monster = q.large_monsters[0]?.monster;
+      const at =
+        "quest" in need ? opens(need.quest, seen) : monster ? firstHunt(monster, need) : null;
+      tier = both(tier, at);
+    }
+    trainingTier.set(id, tier);
+    return tier;
+  };
+  for (const id of Object.keys(TRAINING_UNLOCKS)
+    .map(Number)
+    .sort((a, b) => a - b)) {
+    const tier = opens(id);
+    const q = byId.get(id);
+    if (!tier || !q) continue;
+    for (const table of q.reward_tables)
+      for (const { item } of table.items) add(item, tier, { kind: "reward", quest: id });
+  }
 
   for (const layout of world.gathering ?? []) {
     const first = layout.quests

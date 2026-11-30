@@ -46,6 +46,21 @@ describe("availabilityOf", () => {
     );
   });
 
+  it("adds DLC only when the Event Quests make it earlier, and counts it only when nothing else does", () => {
+    const low3 = tier("low-rank", 3);
+    const high6 = tier("high-rank", 6);
+    assert.equal(
+      availabilityOf(at({ any: low3, village: low3, dlc: low3 }), () => null)?.dlc,
+      undefined,
+    );
+    const earlier = availabilityOf(at({ any: high6, guild: high6, dlc: low3 }), () => null)!;
+    assert.deepEqual(earlier.dlc, { tier: low3, via: null });
+    assert.deepEqual(earliest(earlier), high6);
+    const onlyDlc = availabilityOf(at({ dlc: tier("g-rank", 11) }), () => null)!;
+    assert.deepEqual(onlyDlc, { dlc: { tier: tier("g-rank", 11), via: null } });
+    assert.deepEqual(earliest(onlyDlc), tier("g-rank", 11));
+  });
+
   it("finds the earliest point on any track", () => {
     assert.deepEqual(
       earliest({

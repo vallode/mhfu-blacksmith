@@ -138,6 +138,8 @@ export const equipment = {
       guild: "Guild",
       /** Gear that takes a Village material and a Guild one. */
       both: "Village + Guild",
+      /** With the downloaded Event Quests: gear made from their rewards. */
+      dlc: "DLC",
     },
     /** What decides it, for gear: its last material, or the weapon it's upgraded from. */
     upgrade: (weapon: ReactNode): ReactNode => createElement(Fragment, null, "from ", weapon),
