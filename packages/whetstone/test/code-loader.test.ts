@@ -7,6 +7,11 @@ import type { GameData, LoadedOverlay } from "../src/game/load.js";
 import {
   BLOB_DEVICE_PATH,
   BLOB_ISO_PATH,
+  BLOB_MEMORY_ADDRESS,
+  BLOCK_NAME,
+  MEMORY_KEPT_CARDS,
+  MEMORY_NIDS,
+  MEMORY_STATUS,
   NIDS,
   REASON,
   STATUS,
@@ -15,6 +20,7 @@ import {
   findImports,
   findSites,
   type Imports,
+  type MemoryImports,
 } from "../src/patches/code-loader.js";
 import {
   CARD_BYTES,
@@ -57,17 +63,34 @@ const IMPORTS: Imports = {
 const demoObjects = () => decodeObjects(DEMO_OBJECTS);
 const demo = () => linkBlob(demoObjects(), BLOB, {}, ROOM);
 
-/** The loader in a CPU whose disc holds `file` (null: no file) and whose memcpy and memset work. */
-function machine(file: Buffer | null, build = demo().build) {
+const MEMORY_IMPORTS: MemoryImports = {
+  sceKernelAllocPartitionMemory: 0x0890df18,
+  sceKernelGetBlockHeadAddr: 0x0890df28,
+};
+const MEMORY_ROOM = 0x400;
+
+/**
+ * The loader in a CPU whose disc holds `file` (null: no file) and whose memcpy
+ * and memset work. With `memory`, the blob goes in a block the kernel gives
+ * at `memory.head` (or refuses with `memory.error`).
+ */
+function machine(
+  file: Buffer | null,
+  build = demo().build,
+  memory?: { head?: number; error?: number },
+) {
   const cpu = new Cpu();
+  const blob = memory ? BLOB_MEMORY_ADDRESS : BLOB;
+  const room = memory ? MEMORY_ROOM : ROOM;
   const loader = assembleLoader(LOADER, {
     saveStruct: SAVE,
-    blob: BLOB,
-    room: ROOM,
+    blob,
+    room,
     build,
     memcpy: MEMCPY,
     memset: MEMSET,
     imports: IMPORTS,
+    ...(memory && { memory: MEMORY_IMPORTS }),
   });
   cpu.load(LOADER, loader.code);
   const arg = (k: number) => cpu.reg[4 + k]! >>> 0;
@@ -93,7 +116,19 @@ function machine(file: Buffer | null, build = demo().build) {
   cpu.native.set(IMPORTS.sceIoClose, () => 0);
   cpu.native.set(IMPORTS.sceKernelDcacheWritebackAll, () => 0);
   cpu.native.set(IMPORTS.sceKernelIcacheInvalidateAll, () => 0);
-  return { cpu, loader, opened };
+  const blocks: { name: string; type: number; size: number; address: number }[] = [];
+  if (memory) {
+    cpu.native.set(MEMORY_IMPORTS.sceKernelAllocPartitionMemory, (c) => {
+      assert.equal(arg(0), 2, "the user partition");
+      blocks.push({ name: c.string(arg(1)), type: arg(2), size: arg(3), address: arg(4) });
+      return memory.error ?? 0x1234;
+    });
+    cpu.native.set(MEMORY_IMPORTS.sceKernelGetBlockHeadAddr, () => {
+      assert.equal(arg(0), 0x1234);
+      return memory.head ?? blob;
+    });
+  }
+  return { cpu, loader, opened, blocks };
 }
 
 /** A save's character data with `zenny`, and the old Guild Card bytes in the blob's room. */
@@ -254,7 +289,7 @@ test("imports are found by NID through the module info", () => {
  * with the free count), the two save loads, the new character's clear, and
  * the imports. `arenas` gives each caller of the save setup its arena.
  */
-function syntheticGame(arenas: number[] = [0x08a8c500], s0Between = false) {
+function syntheticGame(arenas: number[] = [0x08a8c500], s0Between = false, memoryImports = true) {
   const VADDR = 0x08804000;
   const OFFSET = 0x100;
   const elf = Buffer.alloc(OFFSET + 0x1000);
@@ -273,16 +308,17 @@ function syntheticGame(arenas: number[] = [0x08a8c500], s0Between = false) {
   const memcpy = vaddr(0x0);
   const memset = vaddr(0x10);
 
-  // Imports: one library with the loader's five NIDs.
-  const nids = Object.values(NIDS);
+  // Imports: one library with the loader's five NIDs, and the two for its memory.
+  const names = [...Object.keys(NIDS), ...(memoryImports ? Object.keys(MEMORY_NIDS) : [])];
+  const nids = [...Object.values(NIDS), ...(memoryImports ? Object.values(MEMORY_NIDS) : [])];
   put(0x100 + 0x2c, [vaddr(0x140), vaddr(0x154)]);
   elf[OFFSET + 0x140 + 8] = 5;
   elf.writeUInt16LE(nids.length, OFFSET + 0x140 + 10);
   put(0x140 + 12, [vaddr(0x160), vaddr(0x180)]);
   put(0x160, nids);
   const stubs = Object.fromEntries(
-    Object.keys(NIDS).map((name, k) => [name, vaddr(0x180 + k * 8)]),
-  ) as Imports;
+    names.map((name, k) => [name, vaddr(0x180 + k * 8)]),
+  ) as Imports & MemoryImports;
 
   // The save setup stores its argument in the save pointer global.
   const savePointer = 0x089cc438;
@@ -665,4 +701,216 @@ test("the cave holds the loader with every hook and the START menus", () => {
     6,
     "the picker: an entry, a target, its two words and a jump",
   );
+});
+
+const memoryCalls = (cpu: Cpu) =>
+  cpu.calls.map(
+    (c) =>
+      Object.entries({ ...IMPORTS, ...MEMORY_IMPORTS, MEMCPY, MEMSET }).find(
+        ([, a]) => a === c.address,
+      )?.[0],
+  );
+
+test("in memory, the first load takes a block at the blob's address, and every load reads into it", () => {
+  const blob = linkBlob(demoObjects(), BLOB_MEMORY_ADDRESS, {}, MEMORY_ROOM);
+  const { cpu, loader, blocks } = machine(blob.image, blob.build, {});
+  const buffer = saveFile(cpu, 8526);
+  const v0 = cpu.call(loader.afterLoad, [SAVE + 0x4a0, buffer, 0x6a938]);
+  assert.equal(v0, SAVE + 0x4a0, "memcpy's result is passed through");
+  assert.equal(cpu.u32(SAVE + ZENNY), 8526 + 1000, "the demo ran from memory");
+  assert.deepEqual(cpu.bytes(BLOB_MEMORY_ADDRESS, blob.image.length), blob.image);
+  // PSP_SMEM_Addr (2) at the blob's address, as big as the room.
+  assert.deepEqual(blocks, [
+    { name: BLOCK_NAME, type: 2, size: MEMORY_ROOM, address: BLOB_MEMORY_ADDRESS },
+  ]);
+  assert.deepEqual(memoryCalls(cpu), [
+    "MEMCPY",
+    "sceKernelAllocPartitionMemory",
+    "sceKernelGetBlockHeadAddr",
+    "sceIoOpen",
+    "sceIoRead",
+    "sceIoClose",
+    "sceKernelDcacheWritebackAll",
+    "sceKernelIcacheInvalidateAll",
+  ]);
+  assert.deepEqual(cpu.calls[4]!.args, [3, BLOB_MEMORY_ADDRESS, MEMORY_ROOM]);
+  const status = (k: number) => cpu.u32(loader.status + k);
+  assert.equal(status(MEMORY_STATUS.block), 0x1234);
+  assert.equal(status(MEMORY_STATUS.head), BLOB_MEMORY_ADDRESS);
+  assert.equal(status(MEMORY_STATUS.loaded), BLOB_MAGIC, "the hooks' gate may go in");
+  assert.equal(cpu.u32(SAVE + CARDS + 3 * CARD_BYTES), 0x5a5a5a5a, "the cards are left alone");
+
+  // The block is kept: later loads read the blob again without asking for it.
+  cpu.calls.length = 0;
+  cpu.call(loader.afterLoad, [SAVE + 0x4a0, buffer, 0x6a938]);
+  assert.equal(cpu.u32(SAVE + ZENNY), 8526 + 1000);
+  assert.deepEqual(memoryCalls(cpu).slice(0, 2), ["MEMCPY", "sceIoOpen"]);
+  assert.equal(blocks.length, 1);
+  cpu.calls.length = 0;
+  cpu.call(loader.afterNewGame, [SAVE + CARDS, 0, GAME_CARDS * CARD_BYTES]);
+  assert.equal(cpu.u32(BLOB_MEMORY_ADDRESS + HEADER.magic), BLOB_MAGIC);
+  assert.equal(blocks.length, 1);
+
+  // A load whose file doesn't match closes the gate again.
+  const stale = Buffer.from(blob.image);
+  stale.writeUInt32LE((blob.build ^ 1) >>> 0, HEADER.build);
+  stale.copy(blob.image);
+  cpu.call(loader.afterLoad, [SAVE + 0x4a0, buffer, 0x6a938]);
+  assert.equal(status(MEMORY_STATUS.loaded), 0);
+});
+
+test("in memory, a block the kernel refuses is asked for again, one put elsewhere never, and neither is read into", () => {
+  const blob = linkBlob(demoObjects(), BLOB_MEMORY_ADDRESS, {}, MEMORY_ROOM);
+  for (const [why, memory, block, asked] of [
+    ["refused", { error: 0x800200d9 | 0 }, 0x800200d9, 2],
+    ["elsewhere", { head: BLOB_MEMORY_ADDRESS + 0x100 }, 0xffffffff, 1],
+  ] as const) {
+    const { cpu, loader, blocks } = machine(blob.image, blob.build, memory);
+    const buffer = saveFile(cpu, 100);
+    cpu.fill(BLOB_MEMORY_ADDRESS, 0x40, 0x77); // someone else's memory
+    for (let k = 0; k < 2; k++) {
+      const v0 = cpu.call(loader.afterLoad, [SAVE + 0x4a0, buffer, 0x6a938]);
+      assert.equal(v0, SAVE + 0x4a0, `${why}: memcpy's result is passed through`);
+    }
+    assert.equal(blocks.length, asked, `${why}: asked for ${asked}`);
+    assert.equal(cpu.u32(loader.status + MEMORY_STATUS.block), block, why);
+    assert.equal(cpu.u32(loader.status + MEMORY_STATUS.loaded), 0, `${why}: the gate stays shut`);
+    assert.equal(cpu.u32(loader.status + STATUS.runs), 2, why);
+    assert.equal(cpu.u32(loader.status + STATUS.open), 0, `${why}: the file isn't opened`);
+    assert.equal(cpu.u32(BLOB_MEMORY_ADDRESS), 0x77777777, `${why}: nothing is written there`);
+    assert.equal(cpu.u32(SAVE + ZENNY), 100, `${why}: no blob ran`);
+  }
+});
+
+test("addCodeLoader in memory keeps 95 Guild Cards and links the blob at the block's address", () => {
+  const g = syntheticGame();
+  const report = addCodeLoader(g.elf, g.sub, g.edits, { objects: demoObjects(), memory: true });
+  assert.equal(report.applied, true, report.summary);
+  assert.equal(report.kept, MEMORY_KEPT_CARDS);
+  assert.match(report.summary ?? "", / at 0x9e00000 in memory/);
+  const eboot = g.edits.eboot();
+  for (let k = 0; k < 7; k++) {
+    assert.equal(eboot.readUInt32LE(g.OFFSET + 0x300 + k * 0x20) & 0xffff, MEMORY_KEPT_CARDS);
+  }
+  assert.equal(g.edits.files.get(7)!.readUInt32LE(0x10) & 0xffff, MEMORY_KEPT_CARDS);
+  const file = g.edits.discFiles.get(BLOB_ISO_PATH)!;
+  assert.equal(file.readUInt32LE(HEADER.init) >>> 20, BLOB_MEMORY_ADDRESS >>> 20, "linked there");
+
+  const cpu = new Cpu();
+  cpu.write(g.VADDR, eboot.subarray(g.OFFSET, g.OFFSET + 0x1000));
+  const arg = (k: number) => cpu.reg[4 + k]! >>> 0;
+  cpu.native.set(g.memcpy, (c) => (c.write(arg(0), c.bytes(arg(1), arg(2))), arg(0)));
+  cpu.native.set(g.stubs.sceIoOpen, (c) => (c.string(arg(0)) === BLOB_DEVICE_PATH ? 3 : -1));
+  cpu.native.set(g.stubs.sceIoRead, (c) => {
+    assert.equal(arg(2), Math.ceil(file.length / 0x100) * 0x100, "the block is the blob's size");
+    c.write(arg(1), file);
+    return file.length;
+  });
+  for (const name of [
+    "sceIoClose",
+    "sceKernelDcacheWritebackAll",
+    "sceKernelIcacheInvalidateAll",
+  ]) {
+    cpu.native.set(g.stubs[name as keyof Imports], () => 0);
+  }
+  cpu.native.set(g.stubs.sceKernelAllocPartitionMemory, () => 0x55);
+  cpu.native.set(g.stubs.sceKernelGetBlockHeadAddr, () => BLOB_MEMORY_ADDRESS);
+  const buffer = 0x08b00000;
+  cpu.fill(buffer, 0x100, 0);
+  cpu.setU32(buffer + 0x1000 + ZENNY - 0x4a0, 500);
+  cpu.reg[2] = buffer;
+  cpu.call(g.loadSites[0]!, [SAVE + 0x4a0]);
+  assert.equal(cpu.u32(SAVE + ZENNY), 1500);
+  assert.equal(cpu.u32(BLOB_MEMORY_ADDRESS + HEADER.magic), BLOB_MAGIC);
+});
+
+test("in memory, the gate goes into the blob on the loader's word, not on old bytes at its address", () => {
+  const blob = BLOB_MEMORY_ADDRESS;
+  const code = blob + 0x1000;
+  const loaded = 0x08901c00;
+  const args = [[{ hook: HOOK.pad, target: 0x08840000 }]] as const;
+  const hooks = assembleHooks(code, blob, ...args);
+  const table = code + hooks.code.length * 4;
+  const gate = assembleHookGate(
+    LOADER,
+    blob,
+    table,
+    ...args,
+    undefined,
+    undefined,
+    [],
+    [],
+    undefined,
+    loaded,
+  );
+  const cpu = new Cpu();
+  cpu.load(code, [...hooks.code, ...hooks.sites]);
+  cpu.load(LOADER, gate.code);
+  // An old blob's bytes from before a reboot: its magic and its hook.
+  cpu.setU32(blob + HEADER.magic, BLOB_MAGIC);
+  cpu.setU32(blob + HEADER.hooks + HOOK.pad * 4, 0x08850000);
+  const ran: string[] = [];
+  cpu.native.set(0x08850000, () => (ran.push("hook"), 0));
+  cpu.native.set(0x08840000, () => (ran.push("game"), 0));
+  cpu.call(gate.stubs[0]!, [0]);
+  assert.deepEqual(ran, ["game"], "nothing loaded this boot: the game's call alone");
+  cpu.setU32(loaded, BLOB_MAGIC);
+  ran.length = 0;
+  cpu.call(gate.stubs[0]!, [0]);
+  assert.ok(ran.includes("hook"), "loaded: the blob's hook runs");
+});
+
+test("addCodeLoader in memory patches nothing when the EBOOT doesn't import the memory calls", () => {
+  const g = syntheticGame([0x08a8c500], false, false);
+  const report = addCodeLoader(g.elf, g.sub, g.edits, { objects: demoObjects(), memory: true });
+  assert.equal(report.applied, false);
+  assert.match(report.summary ?? "", /memory calls/);
+  assert.ok(g.edits.eboot().equals(g.elf));
+});
+
+test("rf_init with the blob in memory clears an old blob's Guild Card slots, and only then", () => {
+  const SUMMARIES = 0x687d0;
+  const TABLE = 0x6a384;
+  const MARK = 0x666e0 + CARD_BYTES - 4;
+  const RFC1 = 0x31434652;
+  for (const [why, inMemory, oldBlob, marked] of [
+    ["an old blob, blob in memory", true, true, false],
+    ["a mark, no old blob's header (its load failed)", true, false, true],
+    ["no old blob", true, false, false],
+    ["blob in the cards", false, true, false],
+  ] as const) {
+    const at = inMemory ? BLOB_MEMORY_ADDRESS : BLOB;
+    const blob = linkBlob(decodeObjects(RUNTIME_OBJECTS), at, {}, ROOM);
+    const cpu = new Cpu();
+    cpu.reg[29] = 0x09fff000;
+    cpu.fill(SAVE, 0x6af40, 0x5a);
+    cpu.write(at, blob.image);
+    if (oldBlob && inMemory) cpu.setU32(SAVE + CARDS + 3 * CARD_BYTES, BLOB_MAGIC);
+    if (marked) {
+      cpu.setU32(SAVE + 0x666e0 + 4, 0x31534652);
+      cpu.setU32(SAVE + MARK, RFC1);
+    }
+    cpu.call(blob.image.readUInt32LE(HEADER.init), [REASON.saveLoaded, SAVE, at]);
+    const cleared = inMemory && (oldBlob || marked);
+    // Cleared with the cards, or with a save data slot that had no magic.
+    assert.equal(cpu.u32(SAVE + MARK), inMemory ? 0 : RFC1, `${why}: mark`);
+    const slot = (k: number) => cpu.u32(SAVE + CARDS + k * CARD_BYTES);
+    assert.equal(slot(2), 0x5a5a5a5a, `${why}: kept cards stay`);
+    for (const k of [3, 50, 94]) {
+      assert.equal(
+        slot(k),
+        cleared ? 0 : at === BLOB && k === 3 ? BLOB_MAGIC : 0x5a5a5a5a,
+        `${why}: slot ${k}`,
+      );
+    }
+    assert.equal(cpu.u32(SAVE + CARDS + 95 * CARD_BYTES - 4), cleared ? 0 : 0x5a5a5a5a, why);
+    assert.equal(cpu.u32(SAVE + SUMMARIES + 2 * 40 + 36), 0x5a5a5a5a, why);
+    assert.equal(cpu.u32(SAVE + SUMMARIES + 3 * 40), cleared ? 0 : 0x5a5a5a5a, why);
+    assert.equal(cpu.u32(SAVE + SUMMARIES + 95 * 40 - 4), cleared ? 0 : 0x5a5a5a5a, why);
+    assert.equal(cpu.u32(SAVE + SUMMARIES + 95 * 40), 0x5a5a5a5a, `${why}: slot 95's summary`);
+    assert.equal(cpu.u32(SAVE + TABLE + 2 * 4), 0x5a5a5a5a, why);
+    assert.equal(cpu.u32(SAVE + TABLE + 3 * 4), cleared ? 0 : 0x5a5a5a5a, why);
+    assert.equal(cpu.u32(SAVE + TABLE + 95 * 4), 0x5a5a5a5a, `${why}: slot 95's entry`);
+    assert.equal(cpu.u32(SAVE + 0x666e0 + 4), 0x31534652, `${why}: Whetstone's save data`);
+  }
 });
