@@ -7,7 +7,7 @@ import { hitzoneBest, hitzoneTable, hitzoneZero } from "@/styles/tables";
 import type { MonsterCategory } from "@/lib/constants";
 import { useMonster, useQuests } from "@/lib/client-data";
 import ModelViewer, { type ModelAttack, type ModelCapsule } from "@/components/ModelViewer";
-import HitzoneControls, { type HitzonePart } from "@/components/HitzoneControls";
+import { HitzoneLegend, type HitzonePart, HitzoneSwitches } from "@/components/HitzoneControls";
 import MonsterBreaks from "@/components/MonsterBreaks";
 import ModelPopover, { ModelButton } from "@/components/ModelPopover";
 import MonsterDrops from "@/components/MonsterDrops";
@@ -564,28 +564,36 @@ export default function MonsterDetailClient({ category, slug }: Props) {
               unusedMotions={unusedMotions ?? undefined}
               sizeHunter={monster.base_scale}
               showSizeHunter={showHunter}
+              controls={
+                hitboxParts.length > 0 || attacks || monster.base_scale ? (
+                  <HitzoneSwitches
+                    parts={hitboxParts}
+                    show={showHitzones}
+                    onShowChange={setShowHitzones}
+                    attacks={
+                      attacks
+                        ? { show: showAttacks, onShowChange: setShowAttacks, kinds: attackKinds }
+                        : undefined
+                    }
+                    hunter={
+                      monster.base_scale
+                        ? { show: showHunter, onShowChange: setShowHunter }
+                        : undefined
+                    }
+                  />
+                ) : undefined
+              }
             />
-            {(hitboxParts.length > 0 || attacks || monster.base_scale) && (
-              <HitzoneControls
-                parts={hitboxParts}
-                breaks={breaks
-                  .map((b, i) => ({ key: breakKey(i), name: breakLabel(t, b.name) }))
-                  .filter((_, i) => (breakHitzones[i]?.length ?? 0) > 0)}
-                show={showHitzones}
-                onShowChange={setShowHitzones}
-                pinned={pinnedPart}
-                onPin={setPinnedPart}
-                onHover={setHoveredPart}
-                attacks={
-                  attacks
-                    ? { show: showAttacks, onShowChange: setShowAttacks, kinds: attackKinds }
-                    : undefined
-                }
-                hunter={
-                  monster.base_scale ? { show: showHunter, onShowChange: setShowHunter } : undefined
-                }
-              />
-            )}
+            <HitzoneLegend
+              parts={hitboxParts}
+              breaks={breaks
+                .map((b, i) => ({ key: breakKey(i), name: breakLabel(t, b.name) }))
+                .filter((_, i) => (breakHitzones[i]?.length ?? 0) > 0)}
+              show={showHitzones}
+              pinned={pinnedPart}
+              onPin={setPinnedPart}
+              onHover={setHoveredPart}
+            />
           </div>
         </ModelPopover>
       )}

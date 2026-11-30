@@ -35,20 +35,20 @@ export default function WeaponModelViewer({ src, label, type, pair }: Props) {
         label={name}
         hunter={onHunter ? type : undefined}
         pair={!onHunter && pair}
+        controls={
+          <button
+            type="button"
+            onClick={() => {
+              lastOnHunter = !onHunter;
+              setOnHunter(!onHunter);
+            }}
+            aria-pressed={onHunter}
+            className={cn(modelPanel, modelPanelButton, onHunter ? "text-stat" : "text-parchment")}
+          >
+            {tm.onHunter}
+          </button>
+        }
       />
-      <div className="absolute bottom-2 left-2 z-10">
-        <button
-          type="button"
-          onClick={() => {
-            lastOnHunter = !onHunter;
-            setOnHunter(!onHunter);
-          }}
-          aria-pressed={onHunter}
-          className={cn(modelPanel, modelPanelButton, onHunter ? "text-stat" : "text-parchment")}
-        >
-          {tm.onHunter}
-        </button>
-      </div>
     </div>
   );
 }

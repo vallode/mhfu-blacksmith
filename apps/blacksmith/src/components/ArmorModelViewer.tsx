@@ -242,6 +242,110 @@ export default function ArmorModelViewer({
       </p>
     );
 
+  /** The hunter switch, and the look panel while it's worn. */
+  const corner =
+    canWear === true && wearSlot ? (
+      <div className="flex flex-col items-start gap-2">
+        {worn && lookOpen && lookOptions && (
+          <div
+            className={cn(modelPanel, "flex flex-col gap-[0.4rem]")}
+            role="group"
+            aria-label={tm.look}
+          >
+            <Stepper
+              label={tm.face}
+              value={Math.min(look.face, lookOptions.faces - 1)}
+              count={lookOptions.faces}
+              onChange={(value) => change("face", value)}
+            />
+            <Stepper
+              label={tm.hairstyle}
+              value={Math.min(look.hair, lookOptions.hairstyles - 1)}
+              count={lookOptions.hairstyles}
+              onChange={(value) => change("hair", value)}
+            />
+            <label className="flex items-center gap-[0.8rem]">
+              <span className="w-cells-12">{tm.hairColor}</span>
+              <input
+                type="color"
+                value={hexColor(look.hairColor)}
+                onChange={(event) => change("hairColor", parseInt(event.target.value.slice(1), 16))}
+                className="h-[2rem] w-[4.8rem] cursor-pointer border-0 bg-transparent p-0"
+              />
+            </label>
+            <Stepper
+              label={tm.clothing}
+              value={Math.min(look.clothing, CLOTHING_COUNT - 1)}
+              count={CLOTHING_COUNT}
+              onChange={(value) => change("clothing", value)}
+            />
+            <div className="flex flex-wrap gap-x-[1.6rem]">
+              {canShowSaveLook && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSex(saveSex);
+                    pick(saveSex, undefined);
+                  }}
+                  aria-pressed={shownSex === saveSex && sameLook(look, saveLook)}
+                  className={cn(
+                    modelPanelButton,
+                    shownSex === saveSex && sameLook(look, saveLook)
+                      ? "text-stat"
+                      : "text-parchment",
+                  )}
+                >
+                  {tm.myHunter(save!.name)}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => pick(shownSex, DEFAULT_LOOK)}
+                aria-pressed={sameLook(look, DEFAULT_LOOK)}
+                className={cn(
+                  modelPanelButton,
+                  sameLook(look, DEFAULT_LOOK) ? "text-stat" : "text-parchment",
+                )}
+              >
+                {tm.defaultLook}
+              </button>
+            </div>
+          </div>
+        )}
+        {/* On phones the motion controls share the bottom row: Look goes above. */}
+        <div className="flex gap-2 mobile:flex-col-reverse mobile:items-start">
+          <button
+            type="button"
+            onClick={() => {
+              lastOnHunter = !onHunter;
+              setOnHunter(!onHunter);
+            }}
+            aria-pressed={onHunter}
+            className={cn(modelPanel, modelPanelButton, onHunter ? "text-stat" : "text-parchment")}
+          >
+            {tm.onHunter}
+          </button>
+          {worn && lookOptions && (
+            <button
+              type="button"
+              onClick={() => {
+                lastLookOpen = !lookOpen;
+                setLookOpen(!lookOpen);
+              }}
+              aria-expanded={lookOpen}
+              className={cn(
+                modelPanel,
+                modelPanelButton,
+                lookOpen ? "text-stat" : "text-parchment",
+              )}
+            >
+              {tm.look}
+            </button>
+          )}
+        </div>
+      </div>
+    ) : undefined;
+
   return (
     <div className="relative h-full w-full">
       {/* Shown once it's known whether it can be worn, so it loads once. */}
@@ -252,6 +356,7 @@ export default function ArmorModelViewer({
           parts={urls.length > 1 ? urls.slice(1) : undefined}
           label={worn ? tm.wornModel(model) : model}
           wear={worn && wearSlot ? { slot: wearSlot, sex: shownSex, look } : undefined}
+          controls={corner}
         />
       )}
       {showSwitches && (
@@ -283,113 +388,6 @@ export default function ArmorModelViewer({
               onChange={setSex}
             />
           )}
-        </div>
-      )}
-      {canWear === true && wearSlot && (
-        <div className="absolute bottom-2 left-2 z-10 flex flex-col items-start gap-2">
-          {worn && lookOpen && lookOptions && (
-            <div
-              className={cn(modelPanel, "flex flex-col gap-[0.4rem]")}
-              role="group"
-              aria-label={tm.look}
-            >
-              <Stepper
-                label={tm.face}
-                value={Math.min(look.face, lookOptions.faces - 1)}
-                count={lookOptions.faces}
-                onChange={(value) => change("face", value)}
-              />
-              <Stepper
-                label={tm.hairstyle}
-                value={Math.min(look.hair, lookOptions.hairstyles - 1)}
-                count={lookOptions.hairstyles}
-                onChange={(value) => change("hair", value)}
-              />
-              <label className="flex items-center gap-[0.8rem]">
-                <span className="w-cells-12">{tm.hairColor}</span>
-                <input
-                  type="color"
-                  value={hexColor(look.hairColor)}
-                  onChange={(event) =>
-                    change("hairColor", parseInt(event.target.value.slice(1), 16))
-                  }
-                  className="h-[2rem] w-[4.8rem] cursor-pointer border-0 bg-transparent p-0"
-                />
-              </label>
-              <Stepper
-                label={tm.clothing}
-                value={Math.min(look.clothing, CLOTHING_COUNT - 1)}
-                count={CLOTHING_COUNT}
-                onChange={(value) => change("clothing", value)}
-              />
-              <div className="flex flex-wrap gap-x-[1.6rem]">
-                {canShowSaveLook && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSex(saveSex);
-                      pick(saveSex, undefined);
-                    }}
-                    aria-pressed={shownSex === saveSex && sameLook(look, saveLook)}
-                    className={cn(
-                      modelPanelButton,
-                      shownSex === saveSex && sameLook(look, saveLook)
-                        ? "text-stat"
-                        : "text-parchment",
-                    )}
-                  >
-                    {tm.myHunter(save!.name)}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => pick(shownSex, DEFAULT_LOOK)}
-                  aria-pressed={sameLook(look, DEFAULT_LOOK)}
-                  className={cn(
-                    modelPanelButton,
-                    sameLook(look, DEFAULT_LOOK) ? "text-stat" : "text-parchment",
-                  )}
-                >
-                  {tm.defaultLook}
-                </button>
-              </div>
-            </div>
-          )}
-          {/* On phones the motion controls share the bottom row: Look goes above. */}
-          <div className="flex gap-2 mobile:flex-col-reverse mobile:items-start">
-            <button
-              type="button"
-              onClick={() => {
-                lastOnHunter = !onHunter;
-                setOnHunter(!onHunter);
-              }}
-              aria-pressed={onHunter}
-              className={cn(
-                modelPanel,
-                modelPanelButton,
-                onHunter ? "text-stat" : "text-parchment",
-              )}
-            >
-              {tm.onHunter}
-            </button>
-            {worn && lookOptions && (
-              <button
-                type="button"
-                onClick={() => {
-                  lastLookOpen = !lookOpen;
-                  setLookOpen(!lookOpen);
-                }}
-                aria-expanded={lookOpen}
-                className={cn(
-                  modelPanel,
-                  modelPanelButton,
-                  lookOpen ? "text-stat" : "text-parchment",
-                )}
-              >
-                {tm.look}
-              </button>
-            )}
-          </div>
         </div>
       )}
     </div>

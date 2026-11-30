@@ -224,8 +224,6 @@ export default function MotionControls({
     </>
   );
 
-  const corner = "absolute right-2 bottom-2 z-10";
-
   /** The frame stepper's row; Play/Pause ends it. */
   const frameRow = (span: string) => (
     <div
@@ -245,7 +243,6 @@ export default function MotionControls({
         aria-label={m.motions}
         className={cn(
           modelPanel,
-          corner,
           "grid grid-cols-[auto_auto_auto_auto] items-center gap-x-[0.8rem]",
         )}
       >
@@ -264,7 +261,6 @@ export default function MotionControls({
       aria-label={m.motions}
       className={cn(
         modelPanel,
-        corner,
         "grid grid-cols-[auto_auto_auto_auto_auto] items-center gap-x-[0.8rem] mobile:grid-cols-[auto_auto_auto_auto] compact:grid-cols-[auto_auto_auto_auto]",
       )}
     >

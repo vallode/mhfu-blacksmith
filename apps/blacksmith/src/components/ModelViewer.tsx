@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import Loading from "@/components/Loading";
 import MotionControls, { type MotionList } from "@/components/MotionControls";
 import { capsuleBone } from "@/lib/capsule-bone";
@@ -105,6 +105,12 @@ interface Props {
    * they don't show one list and then split it in two.
    */
   awaitAttacks?: boolean;
+  /**
+   * Switches and the like for its bottom-left corner. They share the bottom
+   * edge with the motion controls while both fit, and stack above them in a
+   * viewer too narrow for that.
+   */
+  controls?: ReactNode;
   /** How `capsules` and `attacks` are drawn (default `glow`). */
   capsuleStyle?: CapsuleStyle;
   /** Slots of a monster's motions that nothing in the game plays. */
@@ -502,6 +508,7 @@ export default function ModelViewer({
   wear,
   sizeHunter,
   showSizeHunter = true,
+  controls,
 }: Props) {
   const t = useT();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -1502,27 +1509,36 @@ export default function ModelViewer({
       {status === "loading" && (
         <Loading className="absolute inset-0 justify-center opacity-70">{m.loading}</Loading>
       )}
-      {motion && !awaitAttacks && (
-        <MotionControls
-          lists={lists}
-          active={group ?? "all"}
-          onGo={go}
-          playing={motion.playing}
-          onPlayingChange={(playing) => playerRef.current?.setPlaying(playing)}
-          frames={motion.frames}
-          showFrameRef={showFrameRef}
-          onStep={(by) => playerRef.current?.step(by)}
-          unused={unused}
-          attacking={attackSlots.has(motion.slot)}
-          named={
-            motion.motions && {
-              labels: motion.motions.map((hunterMotion) => motionLabel(t, hunterMotion)),
-              index: motion.index,
-              onSelect: (index) => playerRef.current?.select(index),
+      {/*
+        The motion controls in the bottom-right corner, and `controls` in the
+        bottom-left. Laid right to left, so where both don't fit on one line,
+        `controls` wraps onto a line above, still at the left. Wrapped in
+        reverse, a line's start is its bottom (so `items-start`).
+      */}
+      <div className="pointer-events-none absolute inset-x-2 bottom-2 z-10 flex flex-row-reverse flex-wrap-reverse items-start gap-2 *:pointer-events-auto">
+        {motion && !awaitAttacks && (
+          <MotionControls
+            lists={lists}
+            active={group ?? "all"}
+            onGo={go}
+            playing={motion.playing}
+            onPlayingChange={(playing) => playerRef.current?.setPlaying(playing)}
+            frames={motion.frames}
+            showFrameRef={showFrameRef}
+            onStep={(by) => playerRef.current?.step(by)}
+            unused={unused}
+            attacking={attackSlots.has(motion.slot)}
+            named={
+              motion.motions && {
+                labels: motion.motions.map((hunterMotion) => motionLabel(t, hunterMotion)),
+                index: motion.index,
+                onSelect: (index) => playerRef.current?.select(index),
+              }
             }
-          }
-        />
-      )}
+          />
+        )}
+        {controls && <div className="mr-auto">{controls}</div>}
+      </div>
       {status === "error" && (
         <p className="absolute inset-0 flex items-center justify-center text-center opacity-70">
           {m.unavailable}
