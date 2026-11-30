@@ -187,8 +187,16 @@ export const monsters = {
     attackBoxes: "Attack boxes",
     /** The legend of the attack hitboxes' colours, by the damage each deals. */
     attackLegend: "Attack damage types",
-    /** An attack that no elemental resistance reduces. */
-    physical: "Physical",
+    /** The legend's entries: the damage an attack deals, or none (roars, wind). */
+    attackKinds: {
+      physical: "Physical",
+      fire: "Fire",
+      water: "Water",
+      thunder: "Thunder",
+      dragon: "Dragon",
+      ice: "Ice",
+      harmless: "No damage",
+    },
     /** Shows a hunter beside the monster, to scale. */
     hunter: "Hunter",
     legend: "Hitzone parts",

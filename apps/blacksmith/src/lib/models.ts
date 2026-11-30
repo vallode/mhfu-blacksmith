@@ -224,9 +224,22 @@ export interface HitboxCapsule {
 export const ATTACK_ELEMENTS = ["fire", "water", "thunder", "dragon", "ice"] as const;
 export type AttackElement = (typeof ATTACK_ELEMENTS)[number];
 
-/** The colour an attack's hitboxes take: `var(--color-attack)`, or its element's. */
-export function attackColor(element: AttackElement | undefined): string {
-  return element ? `var(--color-attack-${element})` : "var(--color-attack)";
+/**
+ * What an attack's hitboxes show it deals: an element, a physical hit, or
+ * no damage (power 0: roars, wind and tremors, which only make the hunter react).
+ */
+export type AttackKind = AttackElement | "physical" | "harmless";
+
+export function attackKind(attack: Pick<MonsterAttack, "power" | "element">): AttackKind {
+  return attack.power > 0 ? (attack.element ?? "physical") : "harmless";
+}
+
+/** The legend's order: physical, the elements, then no damage. */
+export const ATTACK_KINDS: readonly AttackKind[] = ["physical", ...ATTACK_ELEMENTS, "harmless"];
+
+/** The colour a kind of attack's hitboxes take. */
+export function attackColor(kind: AttackKind): string {
+  return kind === "physical" ? "var(--color-attack)" : `var(--color-attack-${kind})`;
 }
 
 /** One attack a monster's motion makes (see packages/mhfu-extract `monsters/attacks.ts`). */

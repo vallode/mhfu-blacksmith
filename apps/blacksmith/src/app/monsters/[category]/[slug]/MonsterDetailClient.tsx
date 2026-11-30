@@ -32,8 +32,9 @@ import CrownCutoffs from "@/components/CrownCutoffs";
 import { usePreferences } from "@/context/PreferencesContext";
 import { useSave } from "@/context/SaveContext";
 import {
-  ATTACK_ELEMENTS,
+  ATTACK_KINDS,
   attackColor,
+  attackKind,
   useMonsterAttacks,
   useMonsterHitboxes,
   useMonsterModel,
@@ -174,21 +175,19 @@ export default function MonsterDetailClient({ category, slug }: Props) {
   const [showAttacks, setShowAttacks] = useState(true);
   // Each attack in its element's colour (`attacks` stays undefined while loading, null if none).
   const coloredAttacks = useMemo(
-    () => attacks && attacks.map((a): ModelAttack => ({ ...a, color: attackColor(a.element) })),
+    () => attacks && attacks.map((a): ModelAttack => ({ ...a, color: attackColor(attackKind(a)) })),
     [attacks],
   );
-  // The attack colours this monster uses: physical first, then its elements.
+  // The attack colours this monster uses, in the legend's order. Built from
+  // the whole file: an attack whose joints are all missing from the model
+  // would list a colour no box draws.
   const attackKinds = useMemo(() => {
     if (!attacks) return [];
-    const present = new Set(attacks.map((a) => a.element));
-    return [undefined, ...ATTACK_ELEMENTS]
-      .filter((element) => present.has(element))
-      .map((element) => ({
-        color: attackColor(element),
-        label: element
-          ? (t.common.elements[element[0]!.toUpperCase() + element.slice(1)] ?? element)
-          : t.monsters.hitzones.physical,
-      }));
+    const present = new Set(attacks.map(attackKind));
+    return ATTACK_KINDS.filter((kind) => present.has(kind)).map((kind) => ({
+      color: attackColor(kind),
+      label: t.monsters.hitzones.attackKinds[kind],
+    }));
   }, [attacks, t]);
   /** The hunter beside the model, to scale. */
   const [showHunter, setShowHunter] = useState(true);

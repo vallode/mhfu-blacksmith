@@ -144,14 +144,15 @@
   --color-hitbox-6: #7d86ff;
   --color-hitbox-7: #d36cff;
   --color-hitbox-8: #ff7ac8;
-  /* A monster's attack hitboxes, while they can hit: a physical hit, then
-     each element (by the resistance that cuts it). */
+  /* A monster's attack hitboxes, while they can hit: a physical hit, each
+     element (by the resistance that cuts it), then no damage (roars, wind). */
   --color-attack: #ff2f2f;
   --color-attack-fire: #ff8c1a;
   --color-attack-water: #2f7dff;
   --color-attack-thunder: #ffe83d;
   --color-attack-dragon: #b04cff;
   --color-attack-ice: #9ef3ff;
+  --color-attack-harmless: #d8d8d8;
 
   /* Pulsing green highlight behind hovered rows, cards and search results.
      The pulse animates only --glow-alpha (the strength of the background),

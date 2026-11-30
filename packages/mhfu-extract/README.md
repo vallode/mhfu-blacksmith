@@ -620,9 +620,8 @@ reads 0):
   order, and scales the damage by `(100 − resistance) / 100`; no bit set is a
   physical hit, and the file leaves `element` out. Bit 0x01, on nearly every
   row, isn't tested there. Dragon is also on hits that look physical
-  (Tigrex's charges, the Rath family's bites, the elder dragons), so by the
-  code dragon resistance cuts those too; that is read from the code, not
-  measured in game.
+  (Tigrex's charges, the Rath family's bites, the elder dragons), and the
+  code cuts those by dragon resistance too.
 - **Stun**: the row's stun byte is the hunter's dizzy build-up, not the
   monster's KO value. The hunter dizzies when the gauge reaches 50; the
   150-tick value is the delay before the gauge drains, and the Faint skill

@@ -387,7 +387,7 @@ export type AttackElement = "fire" | "water" | "thunder" | "dragon" | "ice";
  *
  * Dragon (0x20) is also on many hits that look physical (Tigrex's charges,
  * the Rathian's bites), and the code cuts them by dragon resistance all the
- * same; that is read from the code, not checked in game.
+ * same.
  */
 export const ATTACK_ELEMENT_BITS: readonly [number, AttackElement][] = [
   [0x04, "fire"],

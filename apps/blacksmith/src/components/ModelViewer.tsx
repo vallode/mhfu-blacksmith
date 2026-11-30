@@ -1365,6 +1365,12 @@ export default function ModelViewer({
     const container = containerRef.current;
     if (status !== "ready" || !target || !container || !showAttacks || !attacks?.length) return;
     const { THREE, jointMount, frameHooks, now } = target;
+    const colors = new Map<string, string>();
+    const colorOf = (css: string) => {
+      let color = colors.get(css);
+      if (color === undefined) colors.set(css, (color = resolveColor(container, css)));
+      return color;
+    };
     const shown = attacks.map((attack) => ({
       attack,
       shapes: attack.capsules.flatMap((capsule) => {
@@ -1373,7 +1379,7 @@ export default function ModelViewer({
         const shape = capsuleShape(
           THREE,
           capsule,
-          resolveColor(container, attack.color ?? "var(--color-attack)"),
+          colorOf(attack.color ?? "var(--color-attack)"),
           ATTACK_OPACITY,
           capsuleStyle,
         );
