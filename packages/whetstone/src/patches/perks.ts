@@ -44,6 +44,7 @@ import type { Report } from "../report.js";
 import type { HookCall, HookSites } from "./game-hooks.js";
 import { findTextExterns } from "./hud-text.js";
 import { findUnique, hiLo, jumpTarget, maskImmediates } from "./mips.js";
+import { prepareCharts } from "./perks-charts.js";
 import { findSoundExterns } from "./send-all.js";
 
 /** The Guild Hall Felyne's talk ID (`blob/perks.c`'s `FELYNE`). */
@@ -191,6 +192,9 @@ export interface Perks {
   calls: HookCall[];
 }
 
+/** The area Charts' note for the report: built, or why they aren't. */
+let chartsNote: string | null = null;
+
 /** The perks' calls and externs, or why they can't be found. */
 export function preparePerks(
   vanillaEboot: Buffer,
@@ -278,10 +282,19 @@ export function preparePerks(
   const [[hud, uses] = [0, 0]] = [...huds].sort((a, b) => b[1] - a[1]);
   if (uses < 2) return mismatch;
 
+  // The area Charts answer the map's call above; without them the game's check still runs.
+  const charts = prepareCharts(vanillaEboot, sites);
+  chartsNote =
+    typeof charts === "string"
+      ? `The area Charts aren't in: ${charts}.`
+      : "The area Charts and the Chart Room are in: an owned area Chart draws the minimap on its map, day or night, and the Chart Room in every Base Camp, with no Map needed.";
+  const chartsExterns = typeof charts === "string" ? { rf_perks_charts: 0 } : charts.externs;
+
   return {
     externs: {
       ...text,
       ...sound,
+      ...chartsExterns,
       rf_chat_talk: talk,
       rf_show_message: showMessage,
       rf_town_hud: hud,
@@ -290,6 +303,7 @@ export function preparePerks(
       { call: base + talkCalls[0]!, target: talk, overlay: lobbyTask },
       { call: segment.vaddr + (mapCalls[0]! - segment.offset), target: hasMap },
       ...nerveCalls,
+      ...(typeof charts === "string" ? [] : charts.calls),
     ],
   };
 }
@@ -300,6 +314,7 @@ export const perksReport = (): Report => ({
   title: "Guild perks",
   notes: [
     "The Nerve perks are in: while owned, a monster's roars, wind pressure and tremors don't stop you, its subspecies and rare species too. The rest are a preview: the Guild Hall Felyne shows the tree of perks Guild Points will buy for good, in place of her chat, opened by hunting each monster, questing in each area and more.",
+    ...(chartsNote ? [chartsNote] : []),
   ],
   lines: [],
   summary: "Guild perks: the tree of perks Guild Points will buy",
