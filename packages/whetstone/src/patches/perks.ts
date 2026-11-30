@@ -44,10 +44,11 @@ import type { Report } from "../report.js";
 import type { HookCall, HookSites } from "./game-hooks.js";
 import { findTextExterns } from "./hud-text.js";
 import { findUnique, hiLo, jumpTarget, maskImmediates } from "./mips.js";
+import { prepareCarvesRewards } from "./perks-carves-rewards.js";
 import { prepareCharts } from "./perks-charts.js";
+import { prepareGathering } from "./perks-gathering.js";
 import { prepareMonsterHud } from "./perks-monster-hud.js";
 import { findSoundExterns } from "./send-all.js";
-import { prepareCarvesRewards } from "./perks-carves-rewards.js";
 
 /** The Guild Hall Felyne's talk ID (`blob/perks.c`'s `FELYNE`). */
 export const PERKS_NPC = 0x14;
@@ -195,6 +196,8 @@ export interface Perks {
   calls: HookCall[];
   /** The monster HUD track's calls, which come after `calls` (`rf_perks_monster_hud_site`). */
   monsterHudCalls: HookCall[];
+  /** The gathering track's call, pushed after `calls` (so its site is known in `mods.ts`). */
+  gathering?: { calls: HookCall[] };
   /** Tables the blob needs per disc (the carves-rewards pointer table). */
   data?: Record<string, Buffer>;
   /** Where in `calls` the carves-rewards track's calls start, when they went in. */
@@ -338,10 +341,22 @@ export function preparePerks(
     carvesData = carves.data;
   }
 
+  // Master Surveyor and the Forager tree: gathering points refill, hand gathers improve.
+  const gathering = prepareGathering(vanillaEboot, gameTask, segment);
+  const gatheringCalls = typeof gathering === "string" ? [] : gathering.calls;
+  if (typeof gathering === "string") {
+    notes.push(`The gathering perks (Master Surveyor and the Forager tree) are left out: ${gathering}.`);
+    externs.rf_perks_gathering = 0;
+  } else {
+    externs.rf_perks_gathering = 1;
+    Object.assign(externs, gathering.externs);
+  }
+
   return {
     externs,
     calls,
     monsterHudCalls,
+    ...(gatheringCalls.length > 0 && { gathering: { calls: gatheringCalls } }),
     carvesRewards,
     data: carvesData,
     notes,

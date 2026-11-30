@@ -19,9 +19,10 @@
  * while owned, their monster's roars, wind pressure and tremors don't stop
  * the hunter (its subspecies and rare species too), by answering the
  * reaction handlers' has_skill(hunter, skill) calls with 1 for it. The area
- * Charts and Chart Room, the Bestiary's Sighting, Tracks and Captor, and the
- * Trophy perks are in too (perks-charts.c, perks-monster-hud.c,
- * perks-carves-rewards.c). The rest are `soon`.
+ * Charts and Chart Room, the Bestiary's Sighting, Tracks and Captor, the
+ * Trophy perks, and Master Surveyor with the Forager tree are in too
+ * (perks-charts.c, perks-monster-hud.c, perks-carves-rewards.c,
+ * perks-gathering.c). The rest are `soon`.
  *
  * Hooks: the menu hook's calls (rf_perks_site): the town's chat NPC talk,
  * which runs the tree instead of the Felyne's talk from the frame after it
@@ -207,8 +208,10 @@ static int nerve(u32 p) {
 static int charts_built(u32 p);
 static int monster_hud_built(u32 p); /* blob/perks-monster-hud.c */
 static int carves_rewards_built(u32 p);
+static int gathering_built(u32 p);
 static int built(u32 p) {
-  return nerve(p) || charts_built(p) || monster_hud_built(p) || carves_rewards_built(p);
+  return nerve(p) || charts_built(p) || monster_hud_built(p) || carves_rewards_built(p) ||
+         gathering_built(p);
 }
 /* Whether an owned Nerve perk covers `species`. */
 static int nerve_covers(u32 species) {
@@ -224,6 +227,7 @@ static int nerve_covers(u32 species) {
 #include "perks-charts.c"
 #include "perks-monster-hud.c"
 #include "perks-carves-rewards.c"
+#include "perks-gathering.c"
 /* The design board's disc (a test build: src/patches/perks.ts): 2, else 1. */
 static int board_disc(void) { return (u32)rf_perks_board == 2; }
 static int for_sale(u32 p) { return built(p) || board_disc(); }
@@ -1188,6 +1192,7 @@ static s32 step(void) {
 static void call(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
   if (m->handled || !save) return;
+  if (gathering_call(arg)) return;
   const u32 site = (u32)rf_perks_site;
   if (charts_call(m, site)) return;
   if (monster_hud_call(m)) return;
@@ -1245,4 +1250,5 @@ void rf_perks_init(u32 reason, u8 *s) {
   monster_hud_init();
   rf_on(RF_HOOK_MENU, call);
   rf_on(RF_HOOK_PAD, pad);
+  gathering_init();
 }

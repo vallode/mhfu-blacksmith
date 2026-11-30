@@ -39,6 +39,11 @@ const EXTERNS = {
   rf_perks_charts: 1,
   rf_perks_carves_rewards: 0,
   rf_perks_carves_rewards_site: 0xffff,
+  rf_perks_gathering: 0,
+  rf_perks_gathering_site: 0xffff,
+  rf_gathering_nodes: 0,
+  rf_gathering_table: 0,
+  rf_gathering_quest: 0,
 };
 /** The chat talk's call in lobby_task, and the map draw's has_map (EU). */
 const TALK_CALL = 0x09a7af38;

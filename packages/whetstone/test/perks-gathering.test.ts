@@ -1,0 +1,303 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
+import { decodeObjects, linkBlob } from "../src/blob/link.js";
+import { FIRST_CALL_SITE, HOOK, assembleHooks } from "../src/patches/game-hooks.js";
+import { perksObjects } from "../src/patches/perks.js";
+import { Cpu } from "./mips-cpu.js";
+
+const BLOB = 0x099a1820;
+const HOOKS = 0x08901d38;
+const SAVE = 0x09999c60;
+const HUD = 0x09a04ba0;
+const HUNTER = 0x09b30000;
+const QUEST_GLOBAL = 0x09b90000;
+const QUEST = 0x09b91000;
+const NODES = 0x09b50000;
+const TABLES = 0x09b60000;
+const NODES_FN = 0x0890f000;
+const TABLE_FN = 0x0890f100;
+const ROLL = 0x0890f200;
+const FRAME_FN = 0x0890e000;
+const HUD_FN = 0x0890e100;
+const PAD_FN = 0x0890e120;
+const REWARDS_FN = 0x0890e200;
+const GATHER_CALL = 0x09a6d100;
+const TALK_CALL = 0x09a7af38;
+const MAP_CALL = 0x08843260;
+const HAS_MAP = 0x08844654;
+const HAS_SKILL = 0x088d6a1c;
+const NERVE_CALLS = [
+  0x09a6c1fc, 0x09a6c250, 0x09a6bf30, 0x09a6bec4, 0x09a6bee0, 0x09a6bf64, 0x09a6c3d0,
+];
+const PERKS = SAVE + 0x666e0 + 0xc4;
+const GATHER_SITE = FIRST_CALL_SITE + 2 + NERVE_CALLS.length;
+const AREA = 36;
+const KIND_HAND = 0;
+const KIND_MINE = 3;
+
+/** The EU addresses `src/patches/perks.ts` and `perks-gathering.ts` find. */
+const EXTERNS = {
+  rf_perks_site: FIRST_CALL_SITE,
+  rf_chat_talk: 0x09a95b70,
+  rf_town_hud: 0x089cbbec,
+  rf_show_message: 0x0883095c,
+  rf_pad: 0x08a62c64,
+  rf_printer: 0x08a631a8,
+  rf_print: 0x088920a8,
+  rf_window: 0x0882fc50,
+  rf_fill: 0x0882d8dc,
+  rf_item_icon: 0x0882e2c0,
+  rf_sound: 0x08883988,
+  rf_sound_object: 0x08a62d8c,
+  rf_reward_confirm: 0x4000,
+  rf_perks_board: 1,
+  rf_perks_gathering: 1,
+  rf_perks_gathering_site: GATHER_SITE,
+  rf_gathering_nodes: NODES_FN,
+  rf_gathering_table: TABLE_FN,
+  rf_gathering_quest: QUEST_GLOBAL,
+};
+
+/** The tree's perks by name, in their order (`blob/perks-chart.h`). */
+const NAMES = [
+  ...readFileSync(new URL("../blob/perks-chart.h", import.meta.url), "utf8").matchAll(
+    /^ {4}\{"([^"]+)"/gm,
+  ),
+].map((m) => m[1]!);
+const at = (name: string) => {
+  const k = NAMES.indexOf(name);
+  assert.ok(k > 0, name);
+  return k;
+};
+
+type Entry = [chance: number, item: number];
+
+/** The gathering hooks on a small MIPS CPU: the quest frame, the hand roll and rewards. */
+function gathering({ found = true, owned = [] as string[] } = {}) {
+  const blob = linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...perksObjects()], BLOB, {
+    ...EXTERNS,
+    rf_perks_gathering: found ? 1 : 0,
+    rf_perks_gathering_site: found ? GATHER_SITE : 0xffff,
+  });
+  const cpu = new Cpu();
+  cpu.write(BLOB, blob.image);
+  const hooks = assembleHooks(
+    HOOKS,
+    BLOB,
+    [
+      { hook: HOOK.questFrame, target: FRAME_FN },
+      { hook: HOOK.hud, target: HUD_FN },
+      { hook: HOOK.pad, target: PAD_FN },
+      { hook: HOOK.rewards, target: REWARDS_FN },
+    ],
+    undefined,
+    undefined,
+    [],
+    [
+      { call: TALK_CALL, target: EXTERNS.rf_chat_talk },
+      { call: MAP_CALL, target: HAS_MAP },
+      ...NERVE_CALLS.map((call) => ({ call, target: HAS_SKILL })),
+      { call: GATHER_CALL, target: ROLL },
+    ],
+  );
+  cpu.load(HOOKS, hooks.code);
+  for (const target of [FRAME_FN, HUD_FN, PAD_FN, REWARDS_FN]) {
+    cpu.native.set(target, () => 0);
+  }
+  const arg = (k: number) => cpu.reg[k]! >>> 0;
+
+  cpu.native.set(NODES_FN, () => {
+    assert.equal(arg(4), QUEST);
+    assert.equal(arg(5), AREA);
+    return NODES;
+  });
+  cpu.native.set(TABLE_FN, () => TABLES + (arg(5) & 0xff) * 0x100);
+  let seen: number[] = [];
+  cpu.native.set(ROLL, () => {
+    const table = TABLES + (arg(5) & 0xff) * 0x100;
+    seen = [];
+    for (let e = 0; cpu.u16(table + e * 4) !== 0xffff && e < 24; e++) {
+      seen.push(cpu.u16(table + e * 4));
+    }
+    return 100;
+  });
+
+  cpu.setU32(QUEST_GLOBAL, QUEST);
+  cpu.setU32(HUD + 0x530, HUNTER);
+  cpu.setU16(HUNTER + 0x29a, AREA);
+  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+
+  const own = (...names: string[]) => {
+    for (const n of names) {
+      const k = at(n);
+      cpu.setU32(PERKS + (k >> 5) * 4, cpu.u32(PERKS + (k >> 5) * 4) | (1 << (k & 31)));
+    }
+  };
+  own(...owned);
+
+  /** A node list of `n` nodes; each gets 24 bytes, then the x == -1 end. */
+  const setNodes = (nodes: { count: number; kind: number; index: number }[]) => {
+    nodes.forEach((node, k) => {
+      const base = NODES + k * 24;
+      cpu.fill(base, 24, 0);
+      cpu.setU32(base, 0x41200000); // x
+      cpu.setU16(base + 0x10, node.index);
+      cpu.setU16(base + 0x12, node.count);
+      cpu.setU16(base + 0x14, node.kind);
+      cpu.setU16(base + 0x16, 1);
+    });
+    cpu.setU32(NODES + nodes.length * 24, 0xbf800000); // x == -1.0
+  };
+  const count = (k = 0) => cpu.u16(NODES + k * 24 + 0x12);
+  const setCount = (value: number, k = 0) => cpu.setU16(NODES + k * 24 + 0x12, value);
+
+  const setTable = (index: number, entries: Entry[]) => {
+    const base = TABLES + index * 0x100;
+    entries.forEach(([chance, item], k) => {
+      cpu.setU16(base + k * 4, chance);
+      cpu.setU16(base + k * 4 + 2, item);
+    });
+    cpu.setU16(base + entries.length * 4, 0xffff);
+  };
+  const chances = (index: number, n: number) =>
+    Array.from({ length: n }, (_, k) => cpu.u16(TABLES + index * 0x100 + k * 4));
+
+  return {
+    cpu,
+    own,
+    setNodes,
+    count,
+    setCount,
+    setTable,
+    chances,
+    seen: () => seen,
+    frame: () => cpu.call(hooks.stubs[0]!, [HUD]),
+    rewards: () => cpu.call(hooks.stubs[3]!, [0]),
+    roll: (index = 0) => cpu.call(hooks.calls[9]!, [QUEST, index]) >>> 0,
+    /** A grab: the node drops to 0, then the next frame. */
+    gather: (k = 0) => {
+      setCount(0, k);
+      return cpu.call(hooks.stubs[0]!, [HUD]);
+    },
+  };
+}
+
+test("Master Surveyor refills a point once a quest, mining included", () => {
+  const g = gathering({ owned: ["Master Surveyor"] });
+  g.setNodes([
+    { count: 3, kind: KIND_HAND, index: 0 },
+    { count: 2, kind: KIND_MINE, index: 1 },
+  ]);
+  g.frame();
+  g.gather(0);
+  assert.equal(g.count(0), 3, "the hand point is back");
+  g.gather(0);
+  assert.equal(g.count(0), 0, "once only");
+  g.gather(1);
+  assert.equal(g.count(1), 2, "the mining point is back too");
+  g.gather(1);
+  assert.equal(g.count(1), 0, "once only");
+
+  // The next quest's counts are fresh: the refill is available again.
+  g.rewards();
+  g.setCount(3, 0);
+  g.frame();
+  g.gather(0);
+  assert.equal(g.count(0), 3);
+});
+
+test("Green Thumb gives one more hand gather, once a point; not mining", () => {
+  const g = gathering({ owned: ["Green Thumb"] });
+  g.setNodes([
+    { count: 1, kind: KIND_HAND, index: 0 },
+    { count: 1, kind: KIND_MINE, index: 1 },
+  ]);
+  g.frame();
+  g.gather(0);
+  assert.equal(g.count(0), 1, "the extra gather");
+  g.gather(0);
+  assert.equal(g.count(0), 0, "only one more");
+  g.gather(1);
+  assert.equal(g.count(1), 0, "mining is not hand gathering");
+});
+
+test("Bone Picker and Honey Hands read the point's table, and only theirs", () => {
+  const g = gathering({ owned: ["Bone Picker"] });
+  g.setNodes([
+    { count: 1, kind: KIND_HAND, index: 0 },
+    { count: 1, kind: KIND_HAND, index: 1 },
+  ]);
+  g.setTable(0, [
+    [60, 94], // Sm Bone Husk
+    [40, 292], // Bone
+  ]);
+  g.setTable(1, [
+    [60, 163], // Herb
+    [40, 161], // Honey
+  ]);
+  g.frame();
+  g.gather(0);
+  assert.equal(g.count(0), 1, "a bone pile gives one more");
+  g.gather(1);
+  assert.equal(g.count(1), 0, "a herb point doesn't");
+
+  const h = gathering({ owned: ["Honey Hands"] });
+  h.setNodes([
+    { count: 1, kind: KIND_HAND, index: 0 },
+    { count: 1, kind: KIND_HAND, index: 1 },
+  ]);
+  h.setTable(0, [[60, 161]]); // Honey
+  h.setTable(1, [[60, 290]]); // Unknown Skull
+  h.frame();
+  h.gather(0);
+  assert.equal(h.count(0), 1, "a honey point gives one more");
+  h.gather(1);
+  assert.equal(h.count(1), 0, "a bone point doesn't");
+});
+
+test("Keen Eye doubles rare herbs and mushrooms only, and puts the table back", () => {
+  const g = gathering({ owned: ["Keen Eye"] });
+  g.setNodes([{ count: 3, kind: KIND_HAND, index: 0 }]);
+  g.setTable(0, [
+    [10, 167], // Sleep Herb (rare)
+    [5, 382], // Kut-Ku Scale (rare, not a herb)
+    [45, 163], // Herb (not rare)
+    [40, 292], // Bone
+  ]);
+  assert.equal(g.roll(), 100);
+  assert.deepEqual(g.seen(), [20, 5, 45, 40], "only the rare herb doubled");
+  assert.deepEqual(g.chances(0, 4), [10, 5, 45, 40], "the table is as it was");
+
+  const plain = gathering();
+  plain.setNodes([{ count: 3, kind: KIND_HAND, index: 0 }]);
+  plain.setTable(0, [[10, 167]]);
+  assert.equal(plain.roll(), 100);
+  assert.deepEqual(plain.seen(), [10], "not owned: the game's own roll");
+});
+
+test("Forager's Luck doubles every rare find, and puts the table back", () => {
+  const g = gathering({ owned: ["Forager's Luck"] });
+  g.setNodes([{ count: 3, kind: KIND_HAND, index: 0 }]);
+  g.setTable(0, [
+    [5, 382], // Kut-Ku Scale
+    [10, 94], // Sm Bone Husk
+    [25, 163], // Herb
+    [60, 161], // Honey
+  ]);
+  assert.equal(g.roll(), 100);
+  assert.deepEqual(g.seen(), [10, 20, 25, 60]);
+  assert.deepEqual(g.chances(0, 4), [5, 10, 25, 60]);
+});
+
+test("without the disc's code the gathering perks do nothing", () => {
+  const g = gathering({ found: false });
+  g.setNodes([{ count: 1, kind: KIND_HAND, index: 0 }]);
+  g.setTable(0, [[5, 382]]);
+  g.frame();
+  g.gather(0);
+  assert.equal(g.count(0), 0, "no refill");
+  assert.equal(g.roll(), 100);
+  assert.deepEqual(g.seen(), [5], "the game's own roll");
+});
