@@ -81,6 +81,10 @@ const MONSTER = 0x09b40000;
 const GUILD_POINTS = SAVE + 0x696ec;
 /** `struct rf_save_data`'s perks (`blob/rf.h`): a bit per perk owned. */
 const PERKS = SAVE + 0x666e0 + 0x7c4;
+/** Its pact milestones, after the gates' counters. */
+const PACT_MARKS = SAVE + 0x666e0 + 0x7fc;
+const PACT_JACKPOTS = PACT_MARKS + 2;
+const PACT_INIT = 0x09b50000;
 /** The tree's perks by name, in their order (`blob/perks-chart.h`). */
 const NAMES = [
   ...readFileSync(new URL("../blob/perks-chart.h", import.meta.url), "utf8").matchAll(
@@ -112,11 +116,17 @@ const LEFT = 0x80;
 const DOWN = 0x40;
 
 /** The Guild Hall: the Felyne's talk and the map's check through hook 8, and the pad. */
-function hall({ points = 5000, board = false, felyne = false } = {}) {
+function hall({ points = 5000, board = false, felyne = false, pact = false } = {}) {
   const blob = linkBlob(
     [...decodeObjects(RUNTIME_OBJECTS), ...perksObjects()],
     BLOB,
-    { ...EXTERNS, rf_perks_board: board ? 2 : 1, rf_perks_felyne: felyne ? 1 : 0 },
+    {
+      ...EXTERNS,
+      rf_perks_board: board ? 2 : 1,
+      rf_perks_felyne: felyne ? 1 : 0,
+      // randomfu's Hunter's Pact, linked: its init (a stub here) shows the Pact island.
+      rf_pact_init: pact ? PACT_INIT : 0,
+    },
     Infinity,
     { rf_perks_carves_species: Buffer.alloc(1088) },
   );
@@ -139,6 +149,7 @@ function hall({ points = 5000, board = false, felyne = false } = {}) {
   const arg = (k: number) => cpu.reg[k]! >>> 0;
   cpu.native.set(PAD_READ, () => 1);
   cpu.native.set(EXTERNS.rf_gates_cleared, () => 0);
+  cpu.native.set(PACT_INIT, () => 0);
 
   let npc = PERKS_NPC;
   let gameTalks = 0;
@@ -295,6 +306,8 @@ function hall({ points = 5000, board = false, felyne = false } = {}) {
     own,
     /** The chosen perk's name on the panel. */
     chosen: () => shown().at(-4),
+    /** What randomfu's pact.c reads: bit k for the Pact island's perk k owned. */
+    pactPerks: () => cpu.call(blob.symbols.get("rf_pact_perks")!, []) >>> 0,
   };
 }
 
@@ -684,4 +697,101 @@ test("the design board: the seals, the gates' marks, and a page of fills; × goe
   h.press(CROSS);
   assert.equal(h.perks().length, 2, "21 left: refused");
   assert.deepEqual(h.sounds.slice(-1), [21]);
+});
+
+/** Each perk's place and the one it links from (`blob/perks-chart.h`), in order. */
+const PLACES = [
+  ...readFileSync(new URL("../blob/perks-chart.h", import.meta.url), "utf8").matchAll(
+    /^ {4}\{"[^"]+", "(?:[^"\\]|\\.)*", \d+, (-?\d+), (-?\d+), (-?\d+),/gm,
+  ),
+].map((m) => ({ x: Number(m[1]), y: Number(m[2]), from: Number(m[3]) }));
+const PACT_FIRST = NAMES.indexOf("Hunter's Pact");
+
+/** The buttons (a direction or two) that take the cursor from the Guild Hall to `to`, as move() goes. */
+const route = (to: number, pact: boolean) => {
+  const shown = (q: number) => pact || q < PACT_FIRST;
+  const step = (from: number, dx: number, dy: number) => {
+    let best = -1;
+    let bestCost = 0;
+    PLACES.forEach((p, q) => {
+      if (q === from || !shown(q)) return;
+      const ax = p.x - PLACES[from]!.x;
+      const ay = p.y - PLACES[from]!.y;
+      const along = ax * dx + ay * dy;
+      if (along <= 0) return;
+      const across = dx ? Math.abs(ay) : Math.abs(ax);
+      if (across > along * 2) return;
+      let c = along + across * 2;
+      if (p.from === from || PLACES[from]!.from === q) c = Math.trunc(c / 2);
+      if (best < 0 || c < bestCost) [best, bestCost] = [q, c];
+    });
+    return best;
+  };
+  const ways = [
+    [UP, 0, -1],
+    [DOWN, 0, 1],
+    [LEFT, -1, 0],
+    [RIGHT, 1, 0],
+  ] as const;
+  const back = new Map<number, [number, number]>([[0, [-1, 0]]]);
+  const queue = [0];
+  while (queue.length) {
+    const at = queue.shift()!;
+    if (at === to) break;
+    for (const [button, dx, dy] of ways) {
+      const q = step(at, dx, dy);
+      if (q >= 0 && !back.has(q)) (back.set(q, [at, button]), queue.push(q));
+    }
+  }
+  const path: number[] = [];
+  for (let k = to; back.get(k)?.[0] !== -1; k = back.get(k)![0]) {
+    if (!back.has(k)) return null;
+    path.unshift(back.get(k)![1]);
+  }
+  return path;
+};
+
+test("the Pact island: there only with Hunter's Pact, its perks gated by pact marks and jackpots", () => {
+  const terms = NAMES.indexOf("Your Terms");
+  assert.equal(route(terms, false), null, "no way there without it");
+  const hidden = hall({ points: 1000000 });
+  hidden.open();
+  hidden.press(CROSS);
+  for (const button of route(terms, true)!) {
+    hidden.press(button);
+    assert.ok(NAMES.indexOf(hidden.chosen() ?? "Guild Hall") < PACT_FIRST, hidden.chosen());
+    assert.ok(!hidden.icons.some(([item]) => item === 902), "Hunter's Pact's seal");
+  }
+  assert.equal(hidden.pactPerks(), 0);
+
+  const h = hall({ points: 1000000, pact: true });
+  h.open();
+  h.press(CROSS);
+  for (const button of route(at("Hunter's Pact"), true)!) h.press(button);
+  assert.equal(h.chosen(), "Hunter's Pact");
+  assert.equal(h.shown().at(-3), "20,000 GP", "no gate");
+  h.press(CROSS);
+  assert.equal(h.pactPerks(), 1);
+  // Lucky Star: 40 marks.
+  h.press(RIGHT);
+  assert.equal(h.chosen(), "Lucky Star");
+  assert.match(h.shown().at(-3)!, /^Pact marks 0\/40  /);
+  h.press(CROSS);
+  assert.deepEqual(h.sounds.at(-1), 21, "not yet");
+  h.cpu.setU16(PACT_MARKS, 40);
+  h.press(CROSS);
+  assert.ok(h.perks().includes("Lucky Star"));
+  assert.equal(h.pactPerks(), 0b11);
+  // Four-Leaf: marks and jackpots kept.
+  h.own("Golden Hour");
+  walk(h, RIGHT, "Four-Leaf");
+  h.cpu.setU16(PACT_MARKS, 200);
+  h.press(0);
+  assert.match(h.shown().join(" | "), /Jackpots kept 0\/3/);
+  h.press(CROSS);
+  assert.ok(!h.perks().includes("Four-Leaf"));
+  h.cpu.setU16(PACT_JACKPOTS, 3);
+  h.press(CROSS);
+  assert.ok(h.perks().includes("Four-Leaf"));
+  assert.equal(h.pactPerks(), 0b1111);
 });

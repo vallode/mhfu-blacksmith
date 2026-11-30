@@ -878,7 +878,8 @@ static int terms(u32 k) {
   const u32 used = others(k, &groups, &leaves_out, &jack);
   for (u32 i = 1; i <= R_JACKPOT; i++) {
     const rf_offer o = pay_as(k, offer[k].penalty, (offer[k].reward + i) % R_JACKPOT, used);
-    if (o.reward != REWARDS) {
+    /* Its own kind last: another item or piece of it, if there is one. */
+    if (o.reward != REWARDS && (o.reward != offer[k].reward || o.value != offer[k].value)) {
       offer[k] = o;
       return 1;
     }
