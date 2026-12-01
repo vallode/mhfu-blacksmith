@@ -95,8 +95,34 @@ struct rf_save_data {
   /* Hunter's Pact's milestones (randomfu's pact.c), for its Guild perks (perks-pact.c) */
   u16 pact_marks;    /* pacts kept, by weight: easy 1, medium 2, hard 3, a jackpot 6 */
   u16 pact_jackpots; /* jackpots kept */
+  /* Poogie's Pen (poogie.c): hunts cleared after a happy pet, the Bonded milestone */
+  u16 poogie_bonded;
+  u8 poogie_carry; /* Lingering Luck: 1 while a happy pet's luck covers the next cleared hunt */
+  u8 poogie_seeded; /* 1 once poogie_bonded started from poogie_happy */
+  u8 poogie_perks;  /* Poogie's Pen: a bit per RF_POOGIE_* perk owned (not in `perks`) */
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
+
+/*
+ * Poogie's Pen, the Guild perks chart's Poogie island: its eight perks are
+ * found in the chart by name (perks-poogie.c), and owned by their bit in
+ * `poogie_perks`, not `perks`, so their place in the chart can move. poogie.c
+ * reads the bits for the effects; perks.c (perks-poogie.c) sells them, and
+ * asks poogie.c which it can do.
+ */
+enum {
+  RF_POOGIE_PEN,       /* one more roll */
+  RF_POOGIE_RARE,      /* Rare Scent: rare entries count double on a lucky pick */
+  RF_POOGIE_TRUFFLE,   /* Truffle Hunter: one more roll */
+  RF_POOGIE_BELLY,     /* Belly Rub: a tumble brings luck, one roll less */
+  RF_POOGIE_GENTLE,    /* Gentle Hands: the happy timing window three times as long */
+  RF_POOGIE_LINGERING, /* Lingering Luck: a happy pet's luck covers the next cleared hunt */
+  RF_POOGIE_FAITHFUL,  /* Faithful Friend: a happy hunt counts twice for Bonded */
+  RF_POOGIE_DEVOTION,  /* Poogie's Devotion: luck every hunt */
+  RF_POOGIE_PERK_COUNT
+};
+/* poogie.c, when it's in the blob (weak: 0 otherwise): a bit per Poogie perk it can do. */
+__attribute__((weak)) u32 rf_poogie_can(void);
 
 /* The save's Guild Points (u32). */
 #define RF_SAVE_GUILD_POINTS 0x696EC

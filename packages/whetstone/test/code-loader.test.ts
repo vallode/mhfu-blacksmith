@@ -468,7 +468,17 @@ test("addCodeLoader with only the pad hook and the picker: Poogie's luck needs n
   const report = addCodeLoader(g.elf, g.sub, g.edits, {
     objects: [...decodeObjects(RUNTIME_OBJECTS), ...poogieObjects()],
     hooks: { sites: pads, pick: { picker, prologue: [0x27bdffe0, 0xafbf001c] } },
-    externs: { rf_pick_rand: 0x088900c4, rf_pick_rng: 0x08a631a0, rf_poogie_test_rolls: 1 },
+    externs: {
+      rf_pick_rand: 0x088900c4,
+      rf_pick_rng: 0x08a631a0,
+      rf_poogie_test_rolls: 1,
+      rf_poogie_perks: 0,
+      rf_poogie_test_bonded: 0,
+      rf_poogie_pet_site: 0,
+      rf_poogie_pet_word: 0,
+      rf_poogie_hunter: 0,
+      rf_poogie_hunters: 0,
+    },
   });
   assert.equal(report.applied, true, report.summary);
   const pickAt = Number(/picker (0x[0-9a-f]+)/.exec(report.summary ?? "")?.[1]);

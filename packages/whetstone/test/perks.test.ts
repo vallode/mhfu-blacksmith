@@ -6,6 +6,7 @@ import { decodeObjects, linkBlob } from "../src/blob/link.js";
 import { PERKS_OFF } from "./perks-externs.js";
 import { FIRST_CALL_SITE, HOOK, assembleHooks } from "../src/patches/game-hooks.js";
 import { PERKS_NPC, perksObjects } from "../src/patches/perks.js";
+import { poogieObjects } from "../src/patches/poogie-luck.js";
 import { Cpu } from "./mips-cpu.js";
 
 const BLOB = 0x099a1820;
@@ -79,12 +80,38 @@ const NERVE_CALLS = [
 ];
 const MONSTER = 0x09b40000;
 const GUILD_POINTS = SAVE + 0x696ec;
+/** Poogie's luck, linked with the chart for Poogie's Pen (its Gentle Hands found). */
+const POOGIE_EXTERNS = {
+  rf_pick_rand: 0x088900c4,
+  rf_pick_rng: 0x08a631a0,
+  rf_poogie_test_rolls: 1,
+  rf_poogie_perks: 1,
+  rf_poogie_test_bonded: 0,
+  rf_poogie_pet_site: 0x09aacff4,
+  rf_poogie_pet_word: 0x86240698,
+  rf_poogie_hunter: 0x088dcebc,
+  rf_poogie_hunters: 0x09a4f0c4,
+};
+/** Bonded, Poogie's Pen's milestone, in Whetstone's save data (blob/rf.h). */
+const BONDED = SAVE + 0x666e0 + 2048;
 /** `struct rf_save_data`'s perks (`blob/rf.h`): a bit per perk owned. */
 const PERKS = SAVE + 0x666e0 + 0x7c4;
 /** Its pact milestones, after the gates' counters. */
 const PACT_MARKS = SAVE + 0x666e0 + 0x7fc;
 const PACT_JACKPOTS = PACT_MARKS + 2;
 const PACT_INIT = 0x09b50000;
+/** Poogie's Pen's perks, in their bits' order in poogie_perks (blob/rf.h, RF_POOGIE_*). */
+const POOGIE_PERK_NAMES = [
+  "Poogie's Pen",
+  "Rare Scent",
+  "Truffle Hunter",
+  "Belly Rub",
+  "Gentle Hands",
+  "Lingering Luck",
+  "Faithful Friend",
+  "Poogie's Devotion",
+];
+const POOGIE_OWNED = BONDED + 4;
 /** The tree's perks by name, in their order (`blob/perks-chart.h`). */
 const NAMES = [
   ...readFileSync(new URL("../blob/perks-chart.h", import.meta.url), "utf8").matchAll(
@@ -116,14 +143,15 @@ const LEFT = 0x80;
 const DOWN = 0x40;
 
 /** The Guild Hall: the Felyne's talk and the map's check through hook 8, and the pad. */
-function hall({ points = 5000, board = false, felyne = false, pact = false } = {}) {
+function hall({ points = 5000, board = false, felyne = false, poogie = false, pact = false } = {}) {
   const blob = linkBlob(
-    [...decodeObjects(RUNTIME_OBJECTS), ...perksObjects()],
+    [...decodeObjects(RUNTIME_OBJECTS), ...perksObjects(), ...(poogie ? poogieObjects() : [])],
     BLOB,
     {
       ...EXTERNS,
       rf_perks_board: board ? 2 : 1,
       rf_perks_felyne: felyne ? 1 : 0,
+      ...(poogie ? POOGIE_EXTERNS : {}),
       // randomfu's Hunter's Pact, linked: its init (a stub here) shows the Pact island.
       rf_pact_init: pact ? PACT_INIT : 0,
     },
@@ -228,14 +256,23 @@ function hall({ points = 5000, board = false, felyne = false, pact = false } = {
   cpu.setU32(GUILD_POINTS, points);
   cpu.setU32(HUNTER + 0x2f4, 0);
   cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  // Poogie's Pen's perks are owned by their bit in poogie_perks, not `perks` (blob/rf.h).
   const own = (...names: string[]) => {
     for (const n of names) {
+      const pen = POOGIE_PERK_NAMES.indexOf(n);
+      if (pen >= 0) {
+        cpu.setU8(POOGIE_OWNED, cpu.u8(POOGIE_OWNED) | (1 << pen));
+        continue;
+      }
       const k = at(n);
       cpu.setU32(PERKS + (k >> 5) * 4, cpu.u32(PERKS + (k >> 5) * 4) | (1 << (k & 31)));
     }
   };
-  const owns = (name: string) =>
-    ((cpu.u32(PERKS + (at(name) >> 5) * 4) >>> (at(name) & 31)) & 1) === 1;
+  const owns = (name: string) => {
+    const pen = POOGIE_PERK_NAMES.indexOf(name);
+    if (pen >= 0) return ((cpu.u8(POOGIE_OWNED) >> pen) & 1) === 1;
+    return ((cpu.u32(PERKS + (at(name) >> 5) * 4) >>> (at(name) & 31)) & 1) === 1;
+  };
 
   /** A frame: the pad, then the talk (if one runs), and what it returned. */
   const frame = (buttons = 0, talking = true) => {
@@ -697,6 +734,33 @@ test("the design board: the seals, the gates' marks, and a page of fills; × goe
   h.press(CROSS);
   assert.equal(h.perks().length, 2, "21 left: refused");
   assert.deepEqual(h.sounds.slice(-1), [21]);
+});
+
+test("Poogie's Pen: its perks open by Bonded, and need Poogie's luck", () => {
+  const toPen = (h: ReturnType<typeof hall>) => {
+    h.open();
+    h.press(CROSS);
+    for (const b of [DOWN, RIGHT, DOWN, RIGHT, DOWN, LEFT]) h.press(b);
+    assert.equal(h.chosen(), "Poogie's Pen");
+  };
+  const h = hall({ poogie: true, points: 1000000 });
+  toPen(h);
+  assert.deepEqual(h.shown().slice(2, 5), [
+    "Poogie's Pen",
+    "Bonded 0/150  22,500 GP",
+    "Poogie's lucky draws roll one more time.",
+  ]);
+  h.cpu.setU16(BONDED, 149);
+  h.press(CROSS);
+  assert.ok(!h.perks().includes("Poogie's Pen"), "149 isn't enough");
+  h.cpu.setU16(BONDED, 150);
+  h.press(CROSS);
+  assert.ok(h.perks().includes("Poogie's Pen"));
+  assert.deepEqual(h.shown().slice(1, 4), ["Guild Points 977,500", "Poogie's Pen", "Owned"]);
+
+  const without = hall({ points: 1000000 });
+  toPen(without);
+  assert.deepEqual(without.shown().slice(2, 4), ["Poogie's Pen", "Bonded 0/150  Not in yet"]);
 });
 
 /** Each perk's place and the one it links from (`blob/perks-chart.h`), in order. */

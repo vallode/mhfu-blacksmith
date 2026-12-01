@@ -131,6 +131,11 @@ export interface ModsOptions {
   /** For testing in game: a happy Poogie always gives the rarest reward. */
   poogieTest?: boolean;
   /**
+   * For testing in game: Poogie's Pen's Bonded (hunts cleared after a happy
+   * pet) starts at least this high.
+   */
+  poogieBonded?: number;
+  /**
    * For testing in game: the Guild Hall Felyne's "See the perks" opens the
    * Guild perks' design board, where every perk is for sale and the gates' progress is made up.
    */
@@ -466,7 +471,12 @@ export function applyMods(
       ? null
       : typeof hookSites === "string"
         ? hookSites
-        : preparePoogieLuck(game.eboot!, edits, { guaranteed: options.poogieTest });
+        : preparePoogieLuck(game.eboot!, edits, {
+            guaranteed: options.poogieTest,
+            perks: settings["guild.perks"],
+            bonded: options.poogieBonded,
+            lobby: { buf: game.lobbyTask.ovl.reader.buf, base: game.lobbyTask.ovl.loadBase },
+          });
     if (typeof poogie === "string") reports.push(notApplied("Poogie", poogie));
     else if (poogie) {
       objects.push(...poogieObjects());
