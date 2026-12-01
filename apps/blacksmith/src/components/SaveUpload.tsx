@@ -160,13 +160,13 @@ export default function SaveUpload() {
   const { save, load, clear } = useSave();
   const fileSync = useFileSync();
   const [isDragOver, setIsDragOver] = useState(false);
-  // Whether the parsed result came from the file picker (i.e. the stored
-  // handle). Dropped or uploaded files must not overwrite the handle's slot.
-  const fromPickerRef = useRef(false);
+  // Whether the parsed result is the stored handle's file (picked, and
+  // remembered). Dropped or uploaded files must not overwrite the handle's slot.
+  const rememberedRef = useRef<Promise<boolean>>(Promise.resolve(false));
 
   const processFile = useCallback(
-    async (file: File, fromPicker: boolean) => {
-      fromPickerRef.current = fromPicker;
+    async (file: File, remembered: Promise<boolean>) => {
+      rememberedRef.current = remembered;
       const buffer = await file.arrayBuffer();
       // The worker detects the region from the keys that decrypt the file.
       parse(buffer, "us");
@@ -176,12 +176,13 @@ export default function SaveUpload() {
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) processFile(file, false);
+    if (file) processFile(file, Promise.resolve(false));
   };
 
   const handlePick = useCallback(async () => {
     const picked = await fileSync.pickFile("us");
-    if (picked) processFile(picked.file, true);
+    // Only a stored handle gets the hunter's slot (confirmSelection).
+    if (picked) processFile(picked.file, picked.remembered);
   }, [fileSync, processFile]);
 
   const handleDragOver = (e: React.DragEvent) => {
@@ -195,7 +196,7 @@ export default function SaveUpload() {
     e.preventDefault();
     setIsDragOver(false);
     const file = e.dataTransfer.files[0];
-    if (file) processFile(file, false);
+    if (file) processFile(file, Promise.resolve(false));
   };
 
   const selectCharacter = useCallback(
@@ -205,7 +206,12 @@ export default function SaveUpload() {
       load(saveFromCharacter(character, result.region, index));
       // Only remember the slot against the stored handle when this result is
       // that handle's file; a dropped/uploaded file may be a different save.
-      if (fromPickerRef.current) fileSync.confirmSelection(index, result.region);
+      const region = result.region;
+      rememberedRef.current
+        .then((remembered) => {
+          if (remembered) return fileSync.confirmSelection(index, region);
+        })
+        .catch((err) => console.warn("Could not remember the hunter for syncing", err));
     },
     [result, load, fileSync],
   );
@@ -260,6 +266,11 @@ export default function SaveUpload() {
 
         {loading && <Loading className={cn(notice, "justify-center")}>{text.reading}</Loading>}
         {error && <div className={cn(notice, "text-negative")}>{error}</div>}
+        {fileSync.error?.code === "openFailed" && (
+          <div className={cn(notice, "text-negative")}>
+            {fileSync.error.message ?? t.saveSync.errors.openFailed}
+          </div>
+        )}
 
         {(result || (save && !live)) && (
           <>

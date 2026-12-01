@@ -217,18 +217,21 @@ export function getSave(): SaveData | null {
   try {
     const raw = localStorage.getItem(KEY);
     if (!raw) return null;
-    const save = JSON.parse(raw) as SaveData;
-    // HR comes from the cleared quests, never from storage: saves stored
-    // before this hold a quest count in `hunterRank`.
-    return {
-      ...save,
-      hunterRank: Array.isArray(save.clearedQuests)
-        ? hunterRankFrom(save.clearedQuests)
-        : undefined,
-    };
+    return withHunterRank(JSON.parse(raw) as SaveData);
   } catch {
     return null;
   }
+}
+
+/**
+ * `save` with its HR worked out. HR comes from the cleared quests, never from
+ * storage: saves stored before this hold a quest count in `hunterRank`.
+ */
+export function withHunterRank(save: SaveData): SaveData {
+  return {
+    ...save,
+    hunterRank: Array.isArray(save.clearedQuests) ? hunterRankFrom(save.clearedQuests) : undefined,
+  };
 }
 
 export function clearSave(): void {

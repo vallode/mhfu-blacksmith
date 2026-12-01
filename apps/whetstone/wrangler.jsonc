@@ -4,12 +4,12 @@
 // after `pnpm build` has written dist/. Response headers are in _headers,
 // which build.mjs copies into dist/.
 {
-  "name": "whetstone",
+  "name": "mhfu-whetstone",
   "compatibility_date": "2026-10-22",
   "assets": {
     "directory": "./dist",
   },
-  // Production at whetstone.<account>.workers.dev until a custom domain is
+  // Production at mhfu-whetstone.<account>.workers.dev until a custom domain is
   // added to the Worker, and a preview URL per branch (see the workflow).
   "workers_dev": true,
   "preview_urls": true,
