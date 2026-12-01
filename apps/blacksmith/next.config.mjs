@@ -28,7 +28,7 @@ import { createHash } from "crypto";
 // React upgrade, or a change to the root layout or to shared client state.
 // Bumping it re-uploads every page once.
 // ---------------------------------------------------------------------------
-const BUILD_ID = "2026-11-12";
+const BUILD_ID = "2026-11-30";
 
 /** @type {import("next").NextConfig} */
 const dev = process.env.NODE_ENV === "development";
@@ -183,16 +183,20 @@ export default withPWA({
         },
       },
       {
+        // The precache serves every data file it lists, so this only sees the
+        // ones it doesn't. NetworkFirst, not CacheFirst: this cache is never
+        // cleared, and a cached file from an old deploy would be served for
+        // good, against a newer dictionaries.json (src/lib/data-version.ts).
         urlPattern: /\/data\/.+\.json$/,
-        handler: "CacheFirst",
+        handler: "NetworkFirst",
         options: {
           cacheName: "mhfu-offline-v1",
         },
       },
       {
-        // Search index
+        // Search index, likewise.
         urlPattern: /\/search-data\.json$/,
-        handler: "CacheFirst",
+        handler: "NetworkFirst",
         options: {
           cacheName: "mhfu-offline-v1",
         },

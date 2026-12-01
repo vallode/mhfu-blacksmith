@@ -62,6 +62,7 @@ import {
   type QuestLoadSites,
 } from "./patches/game-hooks.js";
 import { type Harvest, harvestObjects, harvestReport, prepareHarvest } from "./patches/harvest.js";
+import { type Perks, perksObjects, perksReport, preparePerks } from "./patches/perks.js";
 import { findHitboxExterns, hitboxObjects } from "./patches/hitboxes.js";
 import {
   type ImprovePips,
@@ -100,7 +101,7 @@ import {
   targetCameraReport,
 } from "./patches/target-camera.js";
 import { notApplied, type Report } from "./report.js";
-import type { WhetstoneSettings } from "./settings.js";
+import type { ExtraModSettings, WhetstoneSettings } from "./settings.js";
 
 /** A call site no call has, for a feature whose call didn't go in. */
 const NO_SITE = 0xffff;
@@ -135,6 +136,16 @@ export interface LoaderFeature {
 export interface ModsOptions {
   /** For testing in game: a happy Poogie always gives the rarest reward. */
   poogieTest?: boolean;
+  /**
+   * For testing in game: Poogie's Pen's Bonded (hunts cleared after a happy
+   * pet) starts at least this high.
+   */
+  poogieBonded?: number;
+  /**
+   * For testing in game: the Guild Hall Felyne's "See the perks" opens the
+   * Guild perks' design board, where every perk is for sale and the gates' progress is made up.
+   */
+  perksBoard?: boolean;
   /** Prototype: the code loader with its demo blob (see `docs/code-loader.md`). */
   loaderDemo?: boolean;
   /**
@@ -161,10 +172,12 @@ export interface ModsResult {
 export function applyMods(
   game: GameData,
   edits: Edits,
-  settings: WhetstoneSettings,
+  settings: WhetstoneSettings & Partial<ExtraModSettings>,
   options: ModsOptions = {},
 ): ModsResult {
   const reports: Report[] = [];
+  // Whetstone's own settings leave out the extras: Poogie's luck is in, nodes and paint are perks.
+  const poogieOn = settings["poogie.enabled"] ?? true;
   const monsterName = monsterNames(game);
 
   const aggression = settings["monsterAi.aggression"];
@@ -229,7 +242,7 @@ export function applyMods(
         `Code loader demo: Guild Cards are capped at ${loader.kept} and every save load adds 1000z. This disc is not for play.`,
       );
     }
-    if (settings["poogie.enabled"]) {
+    if (poogieOn) {
       const why = "the loader demo's blob replaces its code";
       reports.push({
         title: "Poogie",
@@ -462,11 +475,16 @@ export function applyMods(
     // Poogie only needs the pad hook, so it doesn't wait on the HUD and reward code matching.
     const hookSites =
       typeof sites !== "string" ? sites : game.eboot ? findPadSites(game.eboot) : sites;
-    const poogie = !settings["poogie.enabled"]
+    const poogie = !poogieOn
       ? null
       : typeof hookSites === "string"
         ? hookSites
-        : preparePoogieLuck(game.eboot!, edits, { guaranteed: options.poogieTest });
+        : preparePoogieLuck(game.eboot!, edits, {
+            guaranteed: options.poogieTest,
+            perks: settings["guild.perks"],
+            bonded: options.poogieBonded,
+            lobby: { buf: game.lobbyTask.ovl.reader.buf, base: game.lobbyTask.ovl.loadBase },
+          });
     if (typeof poogie === "string") reports.push(notApplied("Poogie", poogie));
     else if (poogie) {
       objects.push(...poogieObjects());
@@ -513,6 +531,7 @@ export function applyMods(
     const combineOn = settings["pouch.bulkCombine"];
     const itemSetsOn = settings["pouch.itemSets"];
     const lookOn = settings["house.look"];
+    const perksOn = settings["guild.perks"];
     if (sendAllOn && typeof sites === "string")
       reports.push(notApplied("Send All to Item Box", sites));
     if (pipsOn && typeof sites === "string") reports.push(notApplied("Improve pips", sites));
@@ -521,6 +540,7 @@ export function applyMods(
     if (itemSetsOn && typeof sites === "string") reports.push(notApplied("Item sets", sites));
     if (lookOn && typeof sites === "string")
       reports.push(notApplied("Face, gender and voice", sites));
+    if (perksOn && typeof sites === "string") reports.push(notApplied("Guild perks", sites));
     if (
       (hit ||
         monsterHp ||
@@ -533,7 +553,8 @@ export function applyMods(
         harvestOn ||
         combineOn ||
         itemSetsOn ||
-        lookOn) &&
+        lookOn ||
+        perksOn) &&
       typeof sites !== "string"
     ) {
       const found = prepareMenu(game.eboot!, sites);
@@ -550,6 +571,7 @@ export function applyMods(
         if (combineOn) reports.push(notApplied("Bulk combine", found));
         if (itemSetsOn) reports.push(notApplied("Item sets", found));
         if (lookOn) reports.push(notApplied("Face, gender and voice", found));
+        if (perksOn) reports.push(notApplied("Guild perks", found));
       } else {
         optional.push(...menuObjects());
         Object.assign(externs, found.externs);
@@ -628,6 +650,18 @@ export function applyMods(
         faceGender = found;
       }
     }
+    // Guild perks: calls of the menu's hook, so they go in (and out) with them.
+    let perks: Perks | null = null;
+    if (menus && perksOn && typeof sites !== "string") {
+      const found = preparePerks(game.eboot!, game.lobbyTask, game.gameTask, game.gameSub, sites);
+      if (typeof found === "string") reports.push(notApplied("Guild perks", found));
+      else {
+        optional.push(...perksObjects());
+        Object.assign(externs, found.externs, { rf_perks_board: options.perksBoard ? 2 : 1 });
+        Object.assign(data, found.data ?? {});
+        perks = found;
+      }
+    }
     // The target camera: a call of the menu's hook, so it goes in (and out) with
     // them, and the read the game makes without the blob, in the camera's patch.
     let targetCamera: TargetCamera | null = null;
@@ -672,9 +706,10 @@ export function applyMods(
         harvest ||
         combine ||
         itemSets ||
-        faceGender)
+        faceGender ||
+        perks)
     ) {
-      // Hook 8's other calls; harvest.c and combine.c know theirs by its site.
+      // Hook 8's other calls; harvest.c, combine.c and perks.c know theirs by its site.
       const calls = [
         ...(sendAll?.calls ?? []),
         ...(targetCamera?.calls ?? []),
@@ -700,6 +735,51 @@ export function applyMods(
         externs.rf_look_run_site = FIRST_CALL_SITE + calls.length + 2;
         externs.rf_look_draw_site = FIRST_CALL_SITE + calls.length + 3;
         calls.push(...faceGender.calls);
+      }
+      if (perks) {
+        externs.rf_perks_site = FIRST_CALL_SITE + calls.length;
+        externs.rf_perks_carves_rewards_site =
+          perks.carvesRewards !== undefined
+            ? FIRST_CALL_SITE + calls.length + perks.carvesRewards
+            : NO_SITE;
+        calls.push(...perks.calls);
+        // Each track's calls follow; a track with none has no site.
+        const next = (track: readonly unknown[]) =>
+          track.length > 0 ? FIRST_CALL_SITE + calls.length : NO_SITE;
+        externs.rf_perks_monster_hud_site = next(perks.monsterHudCalls);
+        calls.push(...perks.monsterHudCalls);
+        if (perks.gathering) {
+          externs.rf_perks_gathering_site = FIRST_CALL_SITE + calls.length;
+          calls.push(...perks.gathering.calls);
+        } else {
+          externs.rf_perks_gathering_site = NO_SITE;
+        }
+        externs.rf_perks_tools_pouch_site = next(perks.toolsPouch);
+        calls.push(...perks.toolsPouch);
+        externs.rf_perks_felyne_site = next(perks.felyne);
+        calls.push(...perks.felyne);
+        externs.rf_perks_bare_isle_site = next(perks.bareIsle);
+        calls.push(...perks.bareIsle);
+        externs.rf_perks_tactician_site = next(perks.tacticianMoves);
+        calls.push(...perks.tacticianMoves);
+        externs.rf_perks_vitals_site = next(perks.vitals);
+        calls.push(...perks.vitals);
+        const items = FIRST_CALL_SITE + calls.length;
+        for (const { name, index } of perks.tacticianItems.sites) externs[name] = items + index;
+        calls.push(...perks.tacticianItems.calls);
+        externs.rf_perks_kits_site = next(perks.kits);
+        calls.push(...perks.kits);
+        // The Fortune perks' carve and capture/break calls, and the Hoards'.
+        externs.rf_perks_fortune_site = next(perks.fortune);
+        calls.push(...perks.fortune);
+        externs.rf_perks_surveys_site = next(perks.surveys);
+        calls.push(...perks.surveys);
+        externs.rf_perks_acclimation_site = next(perks.acclimation);
+        calls.push(...perks.acclimation);
+        externs.rf_perks_tactician_gear_site = next(perks.tacticianGear);
+        calls.push(...perks.tacticianGear);
+        externs.rf_perks_motion_site = next(perks.motion);
+        calls.push(...perks.motion);
       }
       const install = (lean: boolean) => {
         const all = lean ? objects : [...objects, ...optional];
@@ -731,6 +811,28 @@ export function applyMods(
             ...(withRatio && { rf_ratio_pins: FIRST_CALL_SITE + menuCalls.length }),
             // The HUD's calls take their sites in a lean loader: none for harvest.c's.
             ...(lean && harvest && { rf_harvest_site: NO_SITE }),
+            ...(lean &&
+              perks && {
+                rf_perks_site: NO_SITE,
+                rf_perks_monster_hud_site: NO_SITE,
+                rf_perks_carves_rewards_site: NO_SITE,
+                rf_perks_gathering_site: NO_SITE,
+                rf_perks_tools_pouch_site: NO_SITE,
+                rf_perks_felyne_site: NO_SITE,
+                rf_perks_bare_isle_site: NO_SITE,
+                rf_perks_tactician_site: NO_SITE,
+                rf_perks_vitals_site: NO_SITE,
+                rf_perks_surveys_site: NO_SITE,
+                rf_perks_motion_site: NO_SITE,
+                rf_perks_tactician_items_site: NO_SITE,
+                rf_perks_tactician_items_tactician_site: NO_SITE,
+                rf_perks_tactician_items_bombs_site: NO_SITE,
+                rf_perks_tactician_items_bombs_flag_site: NO_SITE,
+                rf_perks_kits_site: NO_SITE,
+                rf_perks_fortune_site: NO_SITE,
+                rf_perks_acclimation_site: NO_SITE,
+                rf_perks_tactician_gear_site: NO_SITE,
+              }),
           },
           data,
         });
@@ -840,6 +942,23 @@ export function applyMods(
             ),
           );
         }
+      }
+      if (perks && loader.applied && !wentLean && options.perksBoard) {
+        testing.push(
+          "Perks design board: the Guild Hall Felyne opens the design board, every perk is for sale and the gates are met in part. This disc is not for play.",
+        );
+      }
+      if (perks) {
+        reports.push(
+          loader.applied && !wentLean
+            ? perksReport(perks.notes)
+            : notApplied(
+                "Guild perks",
+                loader.applied
+                  ? "it goes in with the START menu entry, which didn't fit"
+                  : "the code loader isn't on this disc",
+              ),
+        );
       }
       // A lean loader leaves photo mode's code out when it's off.
       const photoLinked = loader.applied && photo !== null && (photoOn || !wentLean);

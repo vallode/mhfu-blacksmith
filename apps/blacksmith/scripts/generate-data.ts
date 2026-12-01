@@ -851,20 +851,30 @@ import { DATA_DIR } from "../src/lib/paths";
 
 fs.mkdirSync(outDir, { recursive: true });
 const hash = createHash("sha256");
+for (const f of files) hash.update(f.json);
+const version = hash.digest("hex").slice(0, 16);
+
 let totalRaw = 0;
 let totalGzip = 0;
 const manifestFiles: string[] = [];
 
 for (const f of files) {
-  const buf = Buffer.from(f.json, "utf-8");
+  // Each object-shaped file carries the version as `v`, so the site can tell
+  // a file from another deploy from one of its own (src/lib/data-version.ts):
+  // the bundles index into dictionaries.json, and the indices move with the data.
+  const stamp = `{"v":${JSON.stringify(version)}`;
+  const json = !f.json.startsWith("{")
+    ? f.json
+    : f.json === "{}"
+      ? `${stamp}}`
+      : `${stamp},${f.json.slice(1)}`;
+  const buf = Buffer.from(json, "utf-8");
   fs.writeFileSync(path.join(outDir, f.name), buf);
-  hash.update(buf);
   totalRaw += buf.length;
   totalGzip += zlib.gzipSync(buf).length;
   manifestFiles.push(f.name);
 }
 
-const version = hash.digest("hex").slice(0, 16);
 const manifest = { version, files: manifestFiles };
 fs.writeFileSync(path.join(outDir, "data-manifest.json"), JSON.stringify(manifest));
 

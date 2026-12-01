@@ -13,7 +13,6 @@ test("runWhetstone leaves the disc alone, returns the finished image and logs wh
   const disc = buildFixtureDisc();
   const original = Buffer.from(disc);
   const settings = applyWhetstoneSettings(defaultWhetstoneSettings(), {
-    "mods.nodeMap": true,
     "camera.fov": "wide",
   });
   const lines: string[] = [];
@@ -41,4 +40,13 @@ test("a Whetstone settings string keeps only what isn't a default, and reads bac
   assert.equal(typeof version, "number");
   assert.ok(encodeWhetstoneSettings(defaults).length < encodeWhetstoneSettings(changed).length);
   assert.throws(() => decodeWhetstoneSettings("RFabc"), /starts with WS/);
+});
+
+test("older settings with the options Whetstone no longer offers still load, without them", () => {
+  const older = Buffer.from(
+    JSON.stringify({ v: 3, "mods.nodeMap": true, "paint.stays": true, "poogie.enabled": false }),
+  ).toString("base64url");
+  const { settings } = decodeWhetstoneSettings(`WS${older}`);
+  assert.deepEqual(settings, defaultWhetstoneSettings());
+  assert.ok(!("mods.nodeMap" in settings) && !("poogie.enabled" in settings));
 });

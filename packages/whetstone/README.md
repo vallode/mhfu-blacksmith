@@ -77,8 +77,6 @@ Guild Cards at 3 (see "Code loader"); the table says which.
 | `weapons.elementMotionFrom` | 26       | The motion value they start growing from (10 to 40; lower is stronger)                                                           |
 | `monsterAi.aggression`      | `off`    | `off`, `more` (attacks ×2, idle ≤ 1 s, recoveries 50% faster) or `relentless` (×4, ⅓ s, recoveries ×2)                           |
 | `monsterAi.reach`           | `off`    | `off`, `less` (takeoffs and burrows ÷3, area and lost-hunter times ×2) or `rarely` (÷8, ×4)                                      |
-| `mods.nodeMap`              | off      | Mark gathering, mining and bug nodes on the area map pictures                                                                    |
-| `paint.stays`               | off      | A painted monster stays on the area map until the quest ends                                                                     |
 | `mods.buttonIcons`          | `psp`    | `xbox`, `nintendo`, `playstation` or `keyboard` draws that set's icons                                                           |
 | `camera.aspect`             | `16:9`   | Draws the world for a `16:10`, `3:2`, `4:3`, `18:9`, `19.5:9`, `20:9`, `21:9` or `32:9` screen, the picture stretched to fill it |
 | `camera.hudEdges`           | `true`   | On a narrower screen, keeps the quest HUD at the top and bottom of it                                                            |
@@ -86,12 +84,11 @@ Guild Cards at 3 (see "Code loader"); the table says which.
 | `camera.distance`           | `normal` | How far back the camera sits: `far`, `farther` or `farthest`, ×1.15 to ×1.5 (caps Guild Cards)                                   |
 | `camera.tilt`               | `steps`  | D-pad up/down tilt the camera smoothly while held: `slow`, `smooth` or `fast`                                                    |
 | `camera.photoMode`          | off      | L+R+START in a quest stops the game and hides the HUD; the camera flies free (caps Guild Cards)                                  |
-| `camera.target`             | off      | L turns the camera to a large monster: `tap` (once) or `follow` (keeps it in view)                                               |
+| `camera.target`             | `tap`    | L turns the camera to a large monster: `tap` (once) or `follow` (keeps it in view); `off` in randomfu                            |
 | `quest.endWait`             | `normal` | The wait after a quest: `short` (20 s for every quest) or `instant` (straight to the rewards)                                    |
 | `hud.monsterHp`             | off      | Large monsters' health under your name plate: `painted` or `always` (caps Guild Cards)                                           |
 | `hud.damageNumbers`         | off      | Numbers at the part each of your hits strikes: `total` or `split` element (caps Guild Cards)                                     |
 | `hud.attackHitboxes`        | off      | Shade every monster attack that can hit right now, over the scene (caps Guild Cards)                                             |
-| `poogie.enabled`            | on       | A happy pet before a hunt makes its rewards rarer, more so as affection grows (caps Guild Cards)                                 |
 | `elites.enabled`            | off      | Some large monsters are stronger elites, and their quests pay more (caps Guild Cards)                                            |
 | `elites.chance`             | 12       | Each large monster's chance of being an elite, in percent                                                                        |
 | `quests.keyLabel`           | off      | A yellow ★ in the quest counter's card's top right corner when it shows a key quest (caps Guild Cards)                           |
@@ -101,8 +98,28 @@ Guild Cards at 3 (see "Code loader"); the table says which.
 | `pouch.bulkCombine`         | on       | The pouch's Combine asks how many at "Combine?" and makes them all at once (caps Guild Cards)                                    |
 | `pouch.itemSets`            | on       | An Item Sets row in the Item Box's menu: 16 pouch loadouts to register and load in one press (caps Guild Cards)                  |
 | `house.look`                | on       | Change Face, Gender and Voice rows in the house's Hair & Clothes (caps Guild Cards)                                              |
+| `guild.perks`               | on       | The Guild Hall Felyne keeps a tree of perks that Guild Points will buy for good (caps Guild Cards); off in randomfu              |
 | `monsterList.slainCaptured` | off      | The Monster List's card shows slain and captured counts, from the save, in place of one hunted count                             |
 | `boot.skip`                 | `normal` | A faster start: `title` (no notice, logos or intro movie) or `village` (straight into the last hunter)                           |
+
+The web app's builder leaves out the Camera and HUD sections: they're
+switched in game (START → Whetstone), so a disc starts at their defaults.
+randomfu keeps its own `camera.target` and `guild.perks` defaults (off), so
+its settings strings make the discs they made before.
+
+Three mods aren't Whetstone options: Whetstone's discs always have Poogie's
+luck, and get gathering nodes on the map and paint that stays from Guild
+perks (Surveys, the Field Pouch). randomfu still offers all three
+(`EXTRA_MOD_OPTIONS`, which `applyMods` reads as `ExtraModSettings`):
+
+| Setting          | Default | What it does                                                                                     |
+| ---------------- | ------- | ------------------------------------------------------------------------------------------------ |
+| `mods.nodeMap`   | off     | Mark gathering, mining and bug nodes on the area map pictures                                    |
+| `paint.stays`    | off     | A painted monster stays on the area map until the quest ends                                     |
+| `poogie.enabled` | on      | A happy pet before a hunt makes its rewards rarer, more so as affection grows (caps Guild Cards) |
+
+Older Whetstone settings strings and files that carry them still load; the
+keys are dropped.
 
 ## Element by motion value
 
@@ -276,7 +293,7 @@ frames }` pairs, then `{ -1, default }`), plus 0 to 3 minutes the game
 
 ## Nodes on the map
 
-**Nodes on the map** (`mods.nodeMap`, `src/patches/node-map.ts`) draws a
+**Nodes on the map** (`mods.nodeMap`, randomfu only, `src/patches/node-map.ts`) draws a
 3x3 marker for every gathering (green), mining (orange) and bug catching
 (yellow) node onto the map screen's textures (`cockpit/map<N>.tmh`, 160x160,
 8-bit swizzled, RGBA8888 palette). Positions come from the quests' node
@@ -857,7 +874,8 @@ shading hasn't been played yet, nor JP.
 
 ## Poogie's luck
 
-`poogie.enabled` (Modifications → Poogie in randomfu's web app, on by default).
+`poogie.enabled` (Modifications → Poogie in randomfu's web app, on by default;
+always in on Whetstone's discs).
 Pet Poogie at home before a hunt: if it lies down happily, every carve,
 capture, break and quest reward in that hunt rolls twice and keeps the
 rarer entry. Poogie remembers how often it's been happy: after 50 happy
@@ -894,6 +912,69 @@ How Whetstone does it (`src/patches/poogie-luck.ts`, `blob/poogie.c`):
 The luck was confirmed in game on carves and quest rewards when it was
 patched EBOOT code. Not yet tried in game since it moved into the blob,
 nor the counting.
+
+### Poogie's Pen
+
+With `guild.perks` on too, the Guild perks chart has an island for Poogie,
+south-east of the Guild Hall: eight perks that make the luck stronger and
+more frequent, each opened by **Bonded**, the hunts cleared after a happy
+pet. Bonded counts at the rewards, once a cleared quest, so an abandoned,
+failed or timed-out quest adds nothing; a save that already counted happy
+hunts starts Bonded from that count, once. At four hunts an hour the island
+opens after about 40 hours of petting before every hunt, and its keystone
+after about 250.
+
+| Perk              | Bonded | Guild Points | What it does                                                                  |
+| ----------------- | -----: | -----------: | ----------------------------------------------------------------------------- |
+| Poogie's Pen      |    150 |       22,500 | A lucky pick rolls once more                                                  |
+| Belly Rub         |    200 |       30,000 | A tumble brings luck too, a roll less than a happy pet                        |
+| Rare Scent        |    250 |       37,500 | On a lucky pick, the list's rare entries (as Fortune names them) weigh double |
+| Lingering Luck    |    300 |       45,000 | A happy hunt's luck carries to the next cleared hunt                          |
+| Faithful Friend   |    350 |       52,500 | A hunt cleared after a happy pet counts twice for Bonded                      |
+| Gentle Hands      |    400 |       60,000 | The pet's happy moment lasts three times as long: let go from 8 to 10 seconds |
+| Truffle Hunter    |    600 |       90,000 | A lucky pick rolls once more again                                            |
+| Poogie's Devotion |  1,000 |      150,000 | Every hunt is lucky, petted or not                                            |
+
+So a lucky pick rolls up to six times. A 3% entry comes up 3% of the time
+without Poogie, 11.5% with four rolls, 16.7% with six and about 30% with
+Rare Scent as well. A monster's Fortune perk stacks with it.
+
+What the game does (EU):
+
+- A pet is a timing game, not a roll. The hunter's pet action (`lobby_task`,
+  hunter action 0x1F, the action byte at `+0x299`, its step at `+0x1D5`)
+  counts frames at `+0x698` and ends when the hunter lets go (×) or the
+  count reaches 300: under 260 nothing happens, 260 to 279 Poogie lies down
+  happily, 280 or more it knocks the hunter over. At 30 frames a second
+  that's a 0.7-second window at 8.7 seconds.
+- After a happy pet or a tumble the house won't let the hunter pet Poogie
+  again until the flags clear, so there's one outcome a hunt.
+- The only place the flags clear is `game_task`'s return to the village,
+  which a cleared, failed, timed-out or abandoned quest all pass through.
+- The local hunter is `hunter(*hunters, save[0x28])`, an EBOOT lookup.
+
+How Whetstone does it:
+
+- The perks are found in the chart by name and owned by a bit each in
+  their own byte of Whetstone's save data (`poogie_perks`, `blob/rf.h`),
+  not the chart's perk bits, so they don't count against its 256 perks and
+  can move in the chart; `blob/poogie.c` reads them, and
+  `blob/perks-poogie.c` sells them and asks `poogie.c` which it can do.
+  Bonded and Lingering Luck's carry are new fields at the end of the save
+  data. Bonded counts on the rewards hook, which runs only for a cleared
+  quest.
+- Gentle Hands: each frame, before the action runs, the pad hook rewrites
+  the hunter's count so that the frames from 240 to 299 pass through the
+  happy 260 to 279 at a third of the speed, and later frames 20 behind. It
+  acts only while `lobby_task` is loaded (a word of the pet action reads as
+  it should) and the local hunter is in the pet action's counting step.
+  The pet action is found by its code and its place in the hunter's action
+  dispatch, the lookup by its calls in the EBOOT; if they don't match,
+  Gentle Hands shows "Not in yet" and the rest go in.
+- `poogieBonded` in `runWhetstone`'s options builds a test disc where Bonded
+  starts at least that high, to try the island without the hunts.
+
+Not yet tried in game.
 
 ## Elite monsters
 
@@ -1270,9 +1351,408 @@ names), the caption's lookup (their help), and Change Clothing's run and
 draw calls (the blob runs the new rows when they're open and calls the
 game's otherwise). The finder matches the EU, US and FUC discs.
 
+## Guild perks
+
+`guild.perks`: Guild Points, which the game otherwise only counts towards
+an award, buy perks that last. The Guild Hall Felyne keeps them: talking to
+her, she greets the hunter in her dialogue box ("× See the perks", "○
+Leave"; ○ and × swap on JP), then opens the tree, drawn as a sea chart: a
+parchment sheet in a stitched leather frame, ruled like the area map, with a
+compass in its corner. Each branch is an island, with a keystone often on an
+islet of its own; inland the islands carry hills, trees and rocks to suit
+their branch (huts on the Guild Hall's, a volcano on the bombs' islet), and
+waves and ships mark the sea, and the game's monster icons hide in it, faint
+off-beige. Perks are seals on them with the game's 16-pixel item icons, joined by
+dotted routes across the sea: red wax when owned, an inked ring when one can
+be bought (one it links from is owned), a faint ring otherwise. The Guild
+Hall at the root is the Guild's pennant, furled until the first perk is
+bought, when it unfurls. Keystones are scalloped wax and the other perks
+cushions, sized so the icon sits on the face. The D-pad moves to the nearest perk that way,
+one a route joins first. The chart glides on a spring once
+the cursor leaves the box round the middle (it speeds up and slows down,
+without overshooting), seals sliding in at the sheet's edge and their icons
+fading in. The chart runs on under the header and the panel, which are on
+paler paper it shows through; the panel names the chosen one, what it does and what it costs. × buys it, △ refunds one at the tree's
+edge (owned, and no owned perk links from it) for its price; ○ leaves. A
+perk's price is about half the Guild Points the quests its conditions take
+would pay (Low Rank quests pay about 140 to 960, High Rank 900 to 1,640, G
+Rank 1,600 to 2,100): a monster's perks by its hunts at the rank it comes
+in, an area's by its quests there, the rest 15, 30 or 60 quests (small,
+notable, keystone) at the rank its gates ask. A road's first perk does
+something small and has no conditions, so its price is its gate: 15,000 to
+200,000. The whole tree costs about 6.5 million, a monster's island 70,000
+to 490,000, so Guild Points run out long before the tree does. On the Guild Hall the panel is
+gone and the chart fills the sheet. Owned perks are
+bits in the save's Whetstone data (`struct rf_save_data`'s `perks`), so they carry over
+to another disc made with it.
+
+Some perks have conditions on top of their price, up to two each, shown on
+the seal until they're met (the rank's number in red, else a padlock) and
+in the panel: a Guild Hunter
+Rank, the Village Elder's key quests of a star, a deposit of items from the
+Item Box, or a milestone (a monster hunted, quests in an area, area charts
+owned, monsters captured, pickaxes or bug nets broken, quests done with no
+armor), whose count shows beside it in the panel ("Hunted 12/15"). × on a perk with a deposit opens a slip saying
+what it takes and what's left in the box; × there pays and buys. A refund
+gives back the Guild Points, not the deposit. A secret perk shows as a
+locked seal with a question mark, its name and effect hidden until its
+conditions are met.
+
+The tree holds 244 perks, 256 with randomfu's Hunter's Pact. Perks change how a hunt goes rather than add to
+a stat:
+
+- The Bestiary (north): five field guides up a spine, in the order the
+  Guild's quests bring the monsters (1 star, 2 stars, 3 to 5 stars, High
+  Rank from HR 4, G Rank from HR 7), each with a row of islands, one a
+  monster, no two the same shape. A monster's perks open as that monster is
+  hunted: Sighting (Psychoserum on it for the first 10 seconds) at 15,
+  Captor (its map icon pulses when it can be captured) at 30, Tracks (Psychoserum
+  all quest) and Nerve (its roars, wind and tremors don't stop you) at 50,
+  Fortune (its rare rewards more common) at 75 and its Trophy (one more
+  carve) at 100; rarer monsters sooner. Vitals (its health under the name
+  plate) wants Tracks and a large fee instead of more hunts. Elder dragons
+  get no Psychoserum: Lore (quicker carves), Nerve, Fortune, Trophy and
+  Hoard (one more quest reward) at 10 to 80 hunts.
+- The Chart Room (west): an island per area. Its Chart (the map there, no
+  Map needed) opens after 10 quests there, its Survey (gathering points on
+  the map) after 25; in a hot or cold area, Acclimation (the drink lasts
+  twice as long there) after 30, then Native (no drink needed) after 50.
+  Master Surveyor, past them, wants every Survey: gathering points refill
+  once each quest.
+- The Tactician (south): throwing knives, barrel bombs up to remote
+  detonation, traps and aggro (Provoker: monsters enrage sooner and go for
+  you), and footwork (rolls, running, sheathing). Bare Isle: perks for
+  hunting with no armor (a weapon is fine), gated by quests done that way;
+  its keystone, a true Evade +3, is secret.
+- The Field Pouch (east): stacks, paint (twice as long, then all quest),
+  tool belts, sturdier picks and nets and the gathering kits, gated by tools
+  broken and deposits. The Forager, past them: gathering by hand, gated by
+  points gathered that way (quicker, rarer finds, more gathers).
+- The Comrade's Bell (west): the Felyne comrade, and the Kitchen's skills in
+  three steps up to always triggering.
+- Poogie's Pen (south-east): Poogie's luck (`poogie.enabled`), stronger and
+  more often, gated by Bonded: hunts cleared after a happy pet, from 150 to
+  1,000. See "Poogie's Pen" under Poogie's luck.
+- The Pact island (south, below Poogie's Pen), only on a randomfu disc with Hunter's
+  Pact on: the pact's rewards, gated by pact marks and jackpots kept.
+
+Notables are larger seals, keystones larger still. A perk that isn't in
+yet shows "Not in yet" and can't be bought; every perk is in now. The Bestiary's keystone is
+a gateway: its planned effect (a large monster's name when it's first seen)
+isn't built, so its panel says it opens the Bestiary, which all 173 of the
+Bestiary's perks lead from, and it does nothing else. The rest:
+
+The Bestiary: a monster's Sighting puts its icon on the map for the quest's
+first 10 seconds, as Psychoserum would, and Tracks for the whole quest. Its
+Captor pulses its map icon when it can be captured, exactly when Capture
+Guru would. Its Nerve keeps its roars, wind pressure and tremors from
+stopping the hunter, exactly as the skills that block them would (HG
+Earplugs, the wind skills including dragon wind, Quake Res). Its Trophy
+gives it one more carve, body and tail, before Carving Celebrity and Felyne
+Dismantle add theirs. Its Vitals draw its health as a short gauge under the
+hunter's name plate, in the health gauge's own frame, end caps and red fill,
+up to two at once, while it's alive in the hunter's area; the gauge goes
+when it's slain or captured (with `hud.monsterHp` on too, both gauges
+draw). Its Fortune makes its rarest rewards twice as likely in its body and
+tail carves, its capture and break rewards, and the quest's rewards once
+it's been slain or captured there (with Poogie's luck too, both apply).
+An elder's Hoard adds one more main quest reward when it was slain or
+captured in that quest, and its Lore speeds carving it as High Speed
+Gathering speeds a gather (animation rate 2.6, the item timer to match). A
+Field Guide speeds carving the monsters on its row half as much (2.3): 1
+Star Bulldrome, Cephadrome, Daimyo Hermitaur and Congalala; 2 Stars Yian
+Kut-Ku, Gypceros, Khezu, Plesioth, Blangonga, Rathian and Rathalos; 3 to 5
+Stars Basarios, Tigrex, Diablos and Gravios; High Rank Hypnoc, Rajang,
+Nargacuga and Akantor; G Rank Lavasioth and Ukanlos. The faster of a Lore
+and a guide wins, and a faster rate the game set is never lowered. Each
+covers the monster's subspecies and rare species too.
+
+The Chart Room: the Chart Room and the seven area Charts draw the quest's
+minimap with no Map skill or Map in the pouch, an area Chart on its map (day
+or night) and the Chart Room in every Base Camp. The Natives take the heat or
+cold off their map (Desert and Volcano day and night, Snowy Mountains day,
+night and the peak), so no drink is needed. Master Surveyor puts a gathering
+point back once each quest when it runs out. The seven Surveys mark their
+map's gathering points on the minimap while it shows (a Chart or a Map
+makes it show): hand gathers green, mining orange and bugs yellow, 3×3 like
+"Nodes on the map", dim once a point has no gathers left. Day and night
+share a Survey and the peak counts as the Snowy Mountains, and the marks
+show in the minimap's zoomed view (□) too. The Acclimations double a
+drink's time on
+their map: the Desert's Hot and Cool Drinks (day and night), the Volcano's
+Cool Drink, the Snowy Mountains' Hot Drink (its peak too).
+
+The Tactician: Tactician makes Flash Bombs and Sonic Bombs always combine.
+Demolitionist makes barrel bombs hit 1.5 times as hard, as Bombardier does,
+and doesn't stack with it. Provoker has every large monster in the hunter's
+area go for them, and after five seconds of it asks the game for a rage.
+Hold the Line takes 30% off a hit while a large monster in the area is after
+the hunter. Long Roll is Evade Distance Up. Weighted Knives makes a thrown
+knife (Throwing, Poison, Sleep, Paralyze or Tranq) hit 1.5 times as hard to
+the part, and a Poison, Sleep or Paralyze knife build 1.5 times the status.
+Quick Trapper sets Pitfall and Shock Traps (the supply ones too) as fast as
+Trap Master does. Remote Detonation sets off every Small or Large Barrel-Bomb
+(and the + ones) the hunter has placed when SELECT is pressed twice. SELECT
+is the kick too: while a bomb is down, two quick presses set them off with
+no kick, and a single press still kicks, a moment late. Sprinter runs 25% faster (the run's step
+5.0 to 6.25 a frame, its animation 2.5 to 3.125), and Quick Sheathe plays
+the sheathe at 2.6 rather than 2.0, so it ends sooner.
+
+Bare Isle: while the hunter wears no armor (a weapon is fine), Light Feet
+gives Runner, Nothing to Lose Adrenaline +1, Bare Instinct Evade +2 and Skin
+and Bone a true Evade +3, two frames more than Evade +2.
+
+The Field Pouch: its stack perks carry more: Field Pouch Potions, Mega
+Potions, Antidotes and Whetstones 5 more, Knife Belt throwing knives 10 more,
+Powder Kegs barrel bombs 2 more, Trapper's Pouch 2 of each trap, Tool Belt
+pickaxes and bug nets to 10, Chart Table Hot and Cool Drinks 5 more. Fresh
+Paint makes paint last twice as long and Lasting Paint all quest. Sturdy
+Picks and Sturdy Nets break half as often. The Pickaxe Kit and Bugnet Kit
+let the gather button mine or net with no tool in the pouch, as an Iron
+pickaxe or bug net would (a break takes nothing from the pouch); the Mega
+kits mine and net as a Mega tool and never break.
+
+The Forager: Bone Picker, Honey Hands and Green Thumb give one more hand
+gather from a bone pile, a honey or berry point, or any hand point, once a
+point each quest. Keen Eye makes rare herbs and mushrooms twice as common,
+and Forager's Luck every rare find. Forager makes a hand gather ask High
+Speed Gathering's own check, so it runs at that skill's speed; picks and
+nets aren't changed.
+
+The Comrade's Bell: the Bell gets a fainted comrade up at once. Comrade
+Attack Up and Defense Up give it the +40 attack and +60 defense of the
+game's own comrade skills. Kitchen Hand, Sous Chef and Head Chef make a
+meal's skills trigger 1.5 times as often, twice as often and always, in town
+and in a quest.
+
+Poogie's Pen: its eight perks make Poogie's luck stronger and more frequent;
+they're Poogie's luck's own (see "Poogie's Pen" under Poogie's luck), so
+without `poogie.enabled` they show "Not in yet".
+
+The Pact island: perks for randomfu's Hunter's Pact, which its `pact.c`
+reads at each pact window through `rf_pact_perks()` (`blob/perks-pact.c`:
+bit k for the island's perk k). Its seals, land and routes are drawn only
+where the pact's blob code is linked (its weak `rf_pact_init`), so a disc
+without the pact has no way to them. Its head, Hunter's Pact, has no gate;
+the rest want pact marks, kept pacts by their weight (easy 1, medium 2,
+hard 3, a jackpot 6), and some jackpots kept too:
+
+| Perk          | Gate                   | Effect                                                   |
+| ------------- | ---------------------- | -------------------------------------------------------- |
+| Hunter's Pact |                        | zenny a pact pays a quarter higher                       |
+| Lucky Star    | 40 marks               | jackpots one window in 8, not 10                         |
+| Four-Leaf     | 200 marks, 3 jackpots  | jackpots one window in 6                                 |
+| Second Wind   | 350 marks, 5 jackpots  | a jackpot outlasts the first faint; its speed bonus goes |
+| Fate's Favour | 600 marks, 10 jackpots | a jackpot in every window with a large monster           |
+| Heavy Haul    | 40 marks               | an item pact or jackpot gives one more                   |
+| Deep Pockets  | 100 marks              | more quest rewards draw one more                         |
+| Armory        | 200 marks              | medium pacts can pay a weapon or armor piece             |
+| Master's Due  | 600 marks              | every pact pays a grade up, a hard one twice over        |
+| Second Look   | 40 marks               | □ draws the chosen card again, once a quest              |
+| Gambler's Eye | 200 marks, 1 jackpot   | a card drawn again can be a jackpot                      |
+| Your Terms    | 500 marks              | R turns a card's reward to another it could pay          |
+
+The gates count on a normal disc: the Guild Hunter Rank (the game's own),
+the Village Elder's key quests by star, a monster's hunts (the save's
+lifetime captures and kills, its subspecies and rare species together),
+monsters captured, and a deposit from the real Item Box, which its slip pays
+from. Quests cleared in each charted area, with no armor, and key quests
+count a disc's clears from when it's first played, as do pickaxes and bug
+nets broken (every real break; the Mega kits' never break) and points
+gathered (every completed gather, by hand or with a tool); an old save
+starts those at zero. Pact marks and jackpots kept (`pact_marks`,
+`pact_jackpots`) count from the same start: randomfu's pact adds them as a
+quest with a pact sealed is completed, a lost jackpot adding nothing.
+
+A test build (`perksBoard` in `runWhetstone`'s options, `?perks-board` on the
+web app) opens a design board at the Felyne instead: the seals, keystone,
+notable and small, owned, open and locked; × goes on to the tree, where every
+perk is for sale (at its price) and the gates' progress is made up (HR 4,
+a filled Item Box, some monsters hunted and quests done).
+Its second page shows each kind of gate's mark on an open and a locked
+seal, and its third
+counts how many fills the HUD draws in a frame, △ adding 250 at a time.
+
+It's blob code (`blob/perks.c`, each group's perks in a `blob/perks-<group>.c`
+it includes) on its calls of the START menu's hook, and the pad, HUD, quest
+frame, quest load, hit and rewards hooks, so it goes in with the START menu entry and caps
+Guild Cards.
+
+What it found (EU and JP (FUC), the same code at other addresses;
+`src/patches/perks.ts` and each group's `perks-<group>.ts` have the details):
+
+- The town's chat NPCs (those who only talk) talk through one routine in
+  `lobby_task` (EU 0x09A95B70), called once a frame from one place with the
+  talk object. It returns 2 to go on and 0 or 3 to end. Its first frame sets
+  the NPC's talk ID at `+0x3B` (the Guild Hall Felyne 0x14) and its step at
+  `+0x39` to 1. Its pages go through the EBOOT's `show_message(hud, text,
+progress, kind, flag)` (EU 0x0883095C): 22 columns a line, `~C` colours
+  and `~B` button icons, `progress` -1 for the whole text at once.
+- Guild Points are the save's u32 at `+0x696EC`.
+- The HUD draws about 3,600 fills a frame (`fill`, EU 0x0882D8DC): 3,588
+  drew on the design board's fill page and 3,838 crashed the game. Text and
+  the game's own HUD share the list, so the tree stops at 2,500; its busiest
+  frame draws about 1,460.
+- The quest's minimap asks `has_map(_, hunter)` (EU 0x08844654), from one
+  place (EU 0x08843260), whether to draw: the Map skill (skill value 0x33 at
+  0x85) or a Map (item 0x35F) in the pouch.
+- The reaction handlers ask `has_skill(hunter, skill)` (EU 0x088D6A1C) once
+  per effect: HG Earplug (0x5B, EU 0x09A6C1FC), Earplug (0x5A, 0x09A6C250),
+  Windproof Low (0x82, 0x09A6BF30), High (0x83, 0x09A6BEC4) and Dragon (0x84,
+  0x09A6BEE0 and 0x09A6BF64) and Quake Res (0xB5, 0x09A6C3D0). A non-zero
+  answer takes the handler's blocked exit. The attacking monster is at the
+  hunter's `+0x2F4` and its species (emID) at the monster's `+0x1E8`. The
+  wind handler's 0xD5 check is left alone.
+- The map draws each monster through one test, `(hud, monster)` (EU
+  0x08844578), from each of three map views (EU 0x08843100, 0x088437E4 and
+  0x08843F28): whether it's active and in the hunter's area, then whether
+  the map always shows it or Psychoserum, Detect or Autotracker reveals it.
+  The icon's colour routine (EU 0x08844A78) asks the game's capture test,
+  and only if it can be captured asks for Capture Guru (the call at EU
+  0x08844B90); a yes builds the pulsing colour.
+- A carve spot is a 0x20-byte record: its reward list's pointer number at
+  `+0x10`, carves left at `+0x12` and its kind at `+0x14` (2 a body or
+  tail). `register_spot(quest, spot, position)` (EU 0x0886CC24) copies it
+  into the quest's 20 spots and adds Carving Celebrity's and Felyne
+  Dismantle's carves; the body's calls are in `game_task` (EU 0x09AC951C and
+  0x09AC9534), the tail's in `game_sub` (EU 0x09C69094). Every carve pointer
+  belongs to one species, so a 1,088-byte table names a spot's monster.
+- The quest's map is the stage manager's u32 at `+0x284` (the global at EU
+  0x09A4F060), and a map's Base Camp the first of its stages in `game_sub`'s
+  stage lists (EU 0x09CE470C); the hunter's stage is at its `+0x29A`. The
+  areas' maps, day and night: Forest and Hills 2/16, Desert 3/17, Swamp
+  4/18, Volcano 5/19, Jungle 6/20, Snowy Mountains 11/21 (its peak 23) and
+  Great Forest 30/31.
+- The hunter's `+0x55C` is the area's climate class, `+0x67C` its strength
+  now and `+0x67D` the strength a drink gave it. The climate handlers act
+  only while the strength differs from the target, so with all three at 0
+  the area is neutral.
+- A hand gather completes in one `game_task` function (EU 0x09AAAA40): it
+  finds the area's nearest gathering point, rolls its item and counts it
+  down. A point is 24 bytes: position and radius, its item table at `+0x10`,
+  gathers left at `+0x12` (0xFF endless) and its kind at `+0x14` (0 hand, 3
+  mining, 4 bugs). Its table is `{u16 chance, u16 item}` pairs, and the
+  picker (EU 0x0887265C) takes the RNG modulo the chances' sum, so doubling
+  a chance raises its odds.
+- `combine` (EU 0x0885B82C) asks its rate function (the call at EU
+  0x0885B8A0) for the recipe's chance and rolls under it; Flash Bomb is items
+  63 and 252, Sonic Bomb 35 and 266. A barrel bomb's spawner asks for
+  Bombardier (`has_skill` 0x45, EU 0x09B82504) and scales the bomb's power
+  (`+0x1E`) by 1.5, and asks again (EU 0x09B82684) to set its flag.
+- Evade Distance Up is `has_skill(hunter, 0xBC)` in the evade code (EU
+  0x09A9DCBC, 0x09A9F914 and 0x09AA43A4). A hit on the hunter is added up at
+  its `+0x3B8` in `game_sub` (EU 0x09C42F00), with the store in the delay
+  slot of a `has_skill` call (EU 0x09C43268). A monster's target hunter is
+  its `+0x511`, its engagement a bit per hunter at `+0x503`, its aggro an
+  s16 per hunter at `+0x554`, and bit 0x400 of `+0x638` asks its AI for a
+  rage.
+- The game asks `has_skill` for Runner (0xA8) in the stamina code (EU
+  0x09A6A2B8, 0x09A6A3DC, 0x09A99248 and 0x09AA9BB8), Adrenaline +1 (0xA3)
+  in the potential code (EU 0x088D94BC) and Evade +2 (0xA2) in the roll's
+  (EU 0x09A8B630). The roll's invincibility (EU 0x09A8B618, called from five
+  places) sets the hunter's `+0x35E` to its base plus 6 with Evade +2; a
+  true Evade +3 is base + 8. The hunter's armor is five 12-byte records at
+  its `+0x4F4`, each piece's ID the u16 at `+2` (0 none).
+- An item's carry limit is the byte at `+3` of its 24-byte record in the
+  EBOOT's table (EU 0x0899D198), which about forty places read. The monster
+  update (called from EU 0x09AC5A1C) counts the paint timer (`+0x3D2`)
+  down; 0xFF stops it. A mine or net's break roll takes the RNG from EU
+  0x09AA1108.
+- A meal rolls each chef in `game_sub` (EU 0x09C1DBA0): the skill triggers
+  when its chance is at least `rand() % 10000` (the call at EU 0x09C1DCD8),
+  so a smaller roll scales the chance. A comrade's attack and defense ask
+  `has_skill(owner, 0xC0)` for +40 and `0xC1` for +60 (EU 0x09A86AB0 and
+  0x09A86CD8), and its faint ends (EU 0x09A87118) once an animation check
+  (the call at EU 0x09A87154) answers non-zero.
+- A monster's Vitals reuse what `hud.monsterHp` finds and draw on the HUD
+  hook just after the hunter's own gauges (the call EU 0x0883FA68), on the
+  panel's left edge at y=92, two rows 14 pixels apart: the HUD's layout
+  table (EU 0x0893B57C) puts the hunter's bars at y=12 and 21.
+- The weighted picker (EU 0x0887265C) rolls every carve, capture and break
+  from a per-monster list. A carve's comes from the EBOOT's carve function
+  (EU 0x0886CFA0), called from one `game_task` `jal` (EU 0x09AAA7C8); the
+  capture and break filler calls the picker itself (EU 0x088725F4). Fortune
+  doubles the list's rarest chances (the least and any within 1.25 times it,
+  while the least is 20% or less) for the game's roll, then puts them back.
+  For the quest's rewards, the quest frame doubles them in each of the
+  quest's reward lists once a covered monster is slain or captured, so the
+  game's roll (or Poogie's picker) sees them, and the rewards hook puts them
+  back; the quest object is the global the carve call loads (EU
+  0x08A62C7C).
+  The quest object's reward tables are at `*(quest + 0x5C)` (kind 0x8000 the
+  main table) and its slain and captured counts are u16 per emID at `+0x29C`
+  and `+0x350`; the reward box is 32 slots at the save's `+0x390`, 16 quest
+  then 16 capture and break, and Hoard rolls the main table once more into
+  the first free quest slot (none when all 16 are full).
+- The hunter's action is a byte at `+0x299` (71 hand gather, 74 and 124
+  carving, 31 running, 5 sheathing). `game_task`'s action update (EU
+  0x09AA0D08) sets the item timer `+0x414` to 60 and starts the carve
+  motions at two calls; the hunter is released when the timer has run out
+  and the motion ended, so a Lore changes the timer and the animator's rates
+  (`+0x94`, `+0xD4`) together. The run (EU 0x09A9E188) sets its rates to 2.5
+  and steps a constant 5.0 along the hunter's facing, built by two `lui`
+  words (EU 0x09A9E374 and 0x09A9E3B4) that Sprinter rewrites while owned,
+  dropping the caches after. The sheathe (EU 0x09A9C060) waits on the
+  animator's running bit (`+0xBC` bit 0). A hand gather asks High Speed
+  Gathering (`has_skill` 0x8B, EU 0x09AA0DE4).
+- The minimap's HUD dispatch (EU 0x08842EE8) calls the normal view (EU
+  0x08842F70) with the map at (0x13C, 0x20), scale 1.0. It places a
+  monster's icon from its stage-local `+0x260`/`+0x268` as
+  `x0 + local × 150 × zoom / size`, the zoom per map from the EBOOT's table
+  (EU 0x08938A7C); a gathering point's x and z are the same coordinates.
+  The save's `+0x6AF10` is the quest's map, and
+  `get_area_nodes(quest, hunter + 0x29A)` the area's points. The zoomed
+  view (EU 0x08843A7C, HUD `+0x576`, which □ toggles: "Map Zoom In") shows a 30.4-wide window of that 150-pixel frame round the hunter,
+  its corner the hunter's place less 15.2 (clamped to the frame), 5 times
+  as large: a point lands at `152 × 5 × (P − corner) / 150` from it.
+- `game_task`'s item use calls the duration helper (EU 0x09AACCF8) with
+  18,000 frames for a Cool Drink (item 0x15, EU 0x09AAB960) and a Hot Drink
+  (0x16, EU 0x09AAB8DC) and stores the answer in the hunter's `+0x624` and
+  `+0x626` (u16 frames, counted down each frame). Acclimation doubles it.
+- A thrown item keeps its item ID at its attack's `+0x18` (0 for a melee
+  attack). The status buildup (`game_sub` EU 0x09C44F08) is the hit hook's
+  call: Weighted Knives adds half the hit to the part damage (`+0x3B8`) and
+  half the attack's `+0x2A` to the counter the game just used (`+0x38C`
+  sleep, `+0x390` poison, `+0x392` paralysis; poison's special state at
+  `+0x1118`). Trap Master is `has_skill(hunter, 0xC2)` in the trap tool's
+  code (EU 0x09AAD290); Quick Trapper answers yes for traps 78, 79, 868
+  and 871. Placed bombs are objects in the manager's list at `+0x502C` (the
+  manager's global EU 0x09C18FD0): kind `+0x0C` 0x0A, owner `+0x10`, item
+  `+0x18`, grounded `+0x3C`, hit flag `+0x76`, fuse `+0xC2`. The attack
+  code's trigger (EU 0x09B66D50) sets `+0x76` on a bomb near a hit, and the
+  bomb's update (EU 0x09B85F60) then runs its fuse and blast; Remote
+  Detonation sets the same flag. The kick is SELECT; the pad hook keeps it
+  from the game while a bomb is down and gives a lone press back after.
+- The gather button's use-at-spot function (EU 0x09AA6D70) reads the chosen
+  pouch slot with `pouch_slot` (EU 0x08856884) from four calls and tests for
+  a pickaxe or bug net; a kit answers those calls with an Iron or Mega
+  tool's slot, and a Mega kit the break roll's RNG with a success. A break
+  takes the tool at EU 0x09AA1218, which counts the picks and nets broken,
+  and every gather ends in the item roll (EU 0x09AAAB28), which counts the
+  points gathered.
+- `quest_cleared(save, id)` (EU 0x0884FE80) tests a quest's cleared bit in
+  the save's 64 bytes at `+0x4428`; the Hunter Rank is that test on eight
+  urgent quests. The save keeps a monster's lifetime captures at `+0x44CC`
+  and kills at `+0x46E8`, a u16 per emID, and the Item Box is 1,000
+  four-byte slots at `+0x3428`. A cleared quest's rewards run
+  `RF_HOOK_REWARDS` with the quest object, whose `+0x68` leads to its type
+  (bit 26 a key quest), ID and map.
+
+The blob takes the talk's call: for the Felyne, from the frame after the
+game's talk sets up, it shows the greeting and the tree in place of her
+chat and keeps the game's input locked (the pad object's `+0x17`) until the
+buttons are up after she's done. Each other perk takes the game's calls
+the same way: for an owned perk it answers the game's question (a skill, the
+map, a capture, a pouch slot) or changes what the call is given or gives
+back, and otherwise makes the game's call. The stacks, the Natives,
+Provoker, Vitals, Hoard, Weighted Knives, Remote Detonation, the carve,
+run and sheathe rates and the gates' counts run on the pad, HUD, quest
+frame, hit and rewards hooks.
+
 ## Paint
 
-`paint.stays` keeps a Paintball's mark for the rest of the quest: the
+`paint.stays` (randomfu only; Whetstone's discs have it as a Guild perk) keeps a
+Paintball's mark for the rest of the quest: the
 painted monster stays on the area map, where the game drops it after ten
 minutes. It's a one-word patch of `game_task` (`src/patches/paint.ts`), no
 blob, so it doesn't cap Guild Cards.

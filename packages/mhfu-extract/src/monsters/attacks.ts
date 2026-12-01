@@ -41,7 +41,7 @@ import { elfLoadSegments } from "../container/elf.js";
 import type { OvlFile } from "../container/ovl.js";
 import type { Vec3 } from "./collision.js";
 import type { JointPositions } from "./hitboxes.js";
-import { Cpu, Memory, StepLimitError, bitsToFloat, floatToBits } from "./mips.js";
+import { Cpu, Memory, StepLimitError, bitsToFloat, floatToBits, type Hook } from "./mips.js";
 
 /** The spawn switch's jump table in game_task: one case per emID, which makes the monster's class. */
 export const SPAWN_SWITCH = 0x09c0ccf8;
@@ -225,6 +225,8 @@ export class Sandbox {
   allocations: { address: number; size: number; caller: number }[] = [];
   /** Frames the spawner asked FRAME_AT about this run. */
   frames = new Set<number>();
+  /** Extra hooks for each run's CPU, by address (FRAME_AT's and the allocator's always apply). */
+  readonly hooks = new Map<number, Hook>();
 
   constructor(image: ImageSegment[]) {
     // Copies, since runs write to them (rolled back after each).
@@ -246,6 +248,7 @@ export class Sandbox {
   /** Calls `fn(...args)`; false if it ran away. */
   call(fn: number, ...args: number[]): boolean {
     const cpu = new Cpu(this.memory);
+    for (const [at, hook] of this.hooks) cpu.hooks.set(at, hook);
     cpu.hooks.set(ALLOC, (c) => {
       const size = c.r[5]!;
       this.allocations.push({ address: this.heap, size, caller: c.r[31]! });
@@ -462,6 +465,9 @@ const round = (v: number) => Math.round(v * 10) / 10;
 /**
  * The site's attack file: each spawn's window and shapes, placed with the
  * skeleton's bind pose, and the model's motion slots (`SiteAttacks.motions`).
+ * Spawns in motions not among those are left out: a family shares its
+ * spawner and attack table, so a Gold Rathian's sweep also makes the
+ * attacks of Rathalos motions it never plays.
  */
 export function buildSiteAttacks(
   spawns: AttackSpawn[],
@@ -471,7 +477,12 @@ export function buildSiteAttacks(
   const attacks: SiteAttack[] = [];
   const skipped = new Set<string>();
   const seen = new Set<string>();
+  const own = motions && new Set(motions);
   for (const spawn of spawns) {
+    if (own && !own.has(spawn.slot)) {
+      skipped.add(`motion ${spawn.slot} isn't in its motion bank`);
+      continue;
+    }
     const delay = spawn.row[0]!;
     const duration = spawn.row[1]!;
     const capsules: SiteAttackCapsule[] = [];

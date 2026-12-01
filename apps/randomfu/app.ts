@@ -927,13 +927,15 @@ function droppable(): void {
 
 /**
  * For testing in game, from the address: `?poogie-test` makes a happy Poogie
- * always give the rarest reward and `?loader-demo` adds the code loader's
- * demo (neither for play), and `?debug` adds research detail to the spoiler
+ * always give the rarest reward, `?pact-test` starts the Hunter's Pact's
+ * milestones and Guild Points high and `?loader-demo` adds the code
+ * loader's demo (none for play), and `?debug` adds research detail to the spoiler
  * log.
  */
 const params = new URLSearchParams(location.search);
 const testing = {
   poogieTest: params.has("poogie-test"),
+  pactTest: params.has("pact-test"),
   loaderDemo: params.has("loader-demo"),
   debug: params.has("debug"),
 };

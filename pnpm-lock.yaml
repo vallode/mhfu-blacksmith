@@ -170,9 +170,6 @@ importers:
 
   apps/whetstone:
     dependencies:
-      game-data:
-        specifier: workspace:*
-        version: link:../../packages/game-data
       mhfu-extract:
         specifier: workspace:*
         version: link:../../packages/mhfu-extract

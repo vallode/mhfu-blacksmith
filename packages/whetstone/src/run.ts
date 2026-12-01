@@ -27,6 +27,10 @@ export interface RunOptions {
   dryRun?: boolean;
   /** For testing in game: a happy Poogie always gives the rarest reward. */
   poogieTest?: boolean;
+  /** For testing in game: Poogie's Pen's Bonded starts at least this high. */
+  poogieBonded?: number;
+  /** For testing in game: the Guild perks' design board (`src/patches/perks.ts`). */
+  perksBoard?: boolean;
   /** Prototype: the code loader with its demo blob (see `docs/code-loader.md`). */
   loaderDemo?: boolean;
   /** Prototype: the blob in memory the loader allocates (`docs/code-loader.md`, "Memory"). */
@@ -91,6 +95,8 @@ export async function runWhetstone(
   const edits = new Edits(game);
   const result = applyMods(game, edits, settings, {
     poogieTest: options.poogieTest,
+    poogieBonded: options.poogieBonded,
+    perksBoard: options.perksBoard,
     loaderDemo: options.loaderDemo,
     loaderMemory: options.loaderMemory,
   });

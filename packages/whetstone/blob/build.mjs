@@ -48,6 +48,7 @@ const BLOBS = {
   sendAll: [["send-all.c"], "src/blob"],
   improvePips: [["improve-pips.c"], "src/blob"],
   harvest: [["harvest.c"], "src/blob"],
+  perks: [["perks.c"], "src/blob"],
   combine: [["combine.c"], "src/blob"],
   itemSets: [["item-sets.c"], "src/blob"],
   faceGender: [["face-gender.c"], "src/blob"],

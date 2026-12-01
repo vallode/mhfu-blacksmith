@@ -113,6 +113,7 @@ import {
   sweepMonsterAttacks,
   type ImageSegment,
 } from "../monsters/attacks.js";
+import { sweepActionAttacks } from "../monsters/action-attacks.js";
 import { findMotionUse } from "../monsters/motion-use.js";
 import { buildSiteTurns, sweepMonsterTurns, type MotionTiming } from "../monsters/turns.js";
 import { readMonsterCollision } from "../monsters/collision.js";
@@ -819,7 +820,7 @@ async function loadAttackSource(
 
 /**
  * Writes `monsters/emNN.attacks.json` for one exported monster, or removes
- * a stale one and logs why there is none. `slots` are its model's motions,
+ * a stale one and logs why there is none. `timings` are its model's motions,
  * in the order the site's 3D viewer lists them, which the Attacks tab
  * numbers its rows by.
  */
@@ -827,7 +828,7 @@ async function exportAttacks(
   source: AttackSource,
   pacPath: string,
   emId: number,
-  slots: readonly number[] | undefined,
+  timings: readonly MotionTiming[] | undefined,
   siteName: string,
   out: string,
 ): Promise<boolean> {
@@ -842,13 +843,22 @@ async function exportAttacks(
     if (bones.length === 0) return await fail("no skeleton in the model package");
     const sweep = sweepMonsterAttacks(source.image, source.overlays, emId, familyOverlayId(emId));
     if ("error" in sweep) return await fail(sweep.error);
-    const { attacks, skipped } = buildSiteAttacks(sweep.spawns, jointPositions(bones), slots);
+    const frames = timings && new Map(timings.map((t) => [t.slot, t.frames]));
+    const actions = frames?.size
+      ? sweepActionAttacks(source.image, source.overlays, emId, frames, familyOverlayId(emId))
+      : { error: "no motions" };
+    if ("error" in actions)
+      console.log(`${siteName} attacks: action code not run (${actions.error})`);
+    const spawns = "error" in actions ? sweep.spawns : [...sweep.spawns, ...actions.spawns];
+    const { attacks, skipped } = buildSiteAttacks(
+      spawns,
+      jointPositions(bones),
+      timings?.map((t) => t.slot),
+    );
     for (const reason of skipped) console.log(`${siteName} attacks: skipped ${reason}`);
     if (attacks.attacks.length === 0)
       return await fail(
-        sweep.spawns.length
-          ? "no attack shape could be placed"
-          : "its spawner makes no attack objects",
+        spawns.length ? "no attack shape could be placed" : "its spawner makes no attack objects",
       );
     await writeFile(file, `${JSON.stringify(attacks)}\n`);
     return true;
@@ -972,7 +982,14 @@ async function exportMonsters(
     const slots = timings?.map((timing) => timing.slot);
     if (
       attackSource &&
-      (await exportAttacks(attackSource, path.join(emDir, file), id, slots, siteName, options.out))
+      (await exportAttacks(
+        attackSource,
+        path.join(emDir, file),
+        id,
+        timings,
+        siteName,
+        options.out,
+      ))
     )
       attackCount++;
     if (await exportUnusedMotions(attackSource, id, slots, siteName, options.out)) unusedCount++;
