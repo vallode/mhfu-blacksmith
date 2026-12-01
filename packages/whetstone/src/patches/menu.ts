@@ -64,6 +64,7 @@ export function prepareMenu(
       rf_arrows: arrows,
       rf_printer: text.rf_printer!,
       rf_print: text.rf_print!,
+      rf_item_icon: text.rf_item_icon!,
       rf_quest_menu_id: menu[MENU.quest]!.placeholder,
       rf_village_menu_id: menu[MENU.village]!.placeholder,
     },

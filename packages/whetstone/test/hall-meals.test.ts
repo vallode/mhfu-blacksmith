@@ -45,12 +45,27 @@ const EXTERNS = {
   rf_hall_save: 0x089cc438,
   rf_hall_hud: 0x089cbbec,
   rf_hall_box_open: 0x10f8,
+  rf_kitchen_counts: 0x09ccfa1f,
+  rf_kitchen_level: 0x696ff,
+  rf_kitchen_categories: 0x09ccf9d0,
+  rf_kitchen_box: 0x0882f580,
+  rf_kitchen_list: 0x09ccff38,
+  rf_kitchen_list_x: 0x13a,
+  rf_kitchen_window: 0x0882fc50,
+  rf_kitchen_first: 0x09ccff60,
+  rf_kitchen_second: 0x09ccff74,
+  rf_kitchen_pick_x: 0x98,
+  rf_item_icon: 0x0882e000,
 };
 /** The actions' switch's calls of seated() and the drink, and one of the town HUD's of its name plates. */
 const SIT_DOWN_CALL = 0x09aaa9bc;
 const SEATED_CALL = 0x09aaa9d0;
 const DRINK_CALL = 0x09aaa9f0;
 const NAMES_CALL = 0x0883525c;
+/** run()'s draws of the list and the picks' windows. */
+const LIST_CALL = 0x09c1d160;
+const FIRST_CALL = 0x09c1d294;
+const SECOND_CALL = 0x09c1d380;
 const PRICES = [0, 50, 100, 200, 400];
 const CROSS = 0x4000;
 const START = 0x0008;
@@ -72,6 +87,9 @@ function hall({ chefs = 2, zenny = 1000 } = {}) {
       { call: SEATED_CALL, target: EXTERNS.rf_hall_seated },
       { call: DRINK_CALL, target: EXTERNS.rf_hall_drink },
       { call: NAMES_CALL, target: EXTERNS.rf_hall_names },
+      { call: LIST_CALL, target: EXTERNS.rf_kitchen_box },
+      { call: FIRST_CALL, target: EXTERNS.rf_kitchen_window },
+      { call: SECOND_CALL, target: EXTERNS.rf_kitchen_window },
     ],
   );
   cpu.load(HOOKS, hooks.code);
@@ -169,6 +187,8 @@ function hall({ chefs = 2, zenny = 1000 } = {}) {
       cpu.setU8(HUNTER + EXTERNS.rf_hall_action, sub);
     },
     box: (open: boolean) => cpu.setU8(HUD + EXTERNS.rf_hall_box_open, open ? 1 : 0),
+    hooks,
+    reg,
   };
 }
 
@@ -307,4 +327,79 @@ test("another hunter at the table is the game's", () => {
   assert.equal(h.frame(16), true);
   assert.equal(h.drink(1, false), true);
   assert.deepEqual(h.calls, []);
+});
+
+test("the kitchen's menu draws each ingredient's category icon left of its name", () => {
+  const { cpu, hooks, reg } = hall();
+  const { rf_kitchen_list: list, rf_kitchen_first: first, rf_kitchen_second: second } = EXTERNS;
+  // EU's rects: the list's rows from (0x13A, 0x40) 16 apart, the picks' at (0x98, 0x31).
+  const rect = (at: number, x: number, y: number) => {
+    cpu.setU16(at + 0xc, x);
+    cpu.setU16(at + 0xe, y);
+    cpu.setU16(at + 0x10, 16);
+  };
+  rect(list, 0x13a, 0x40);
+  rect(first, 0x98, 0x31);
+  rect(second, 0x98, 0x31);
+  // Two chefs (tier 1), the first at level 1: five ingredients on offer, the second page empty.
+  cpu.setU32(KITCHEN + 0x80, 1);
+  cpu.setU32(KITCHEN + 0x7c, 0);
+  cpu.setU8(SAVE + EXTERNS.rf_kitchen_level, 1);
+  cpu.setU8(EXTERNS.rf_kitchen_counts + 1, 5);
+  const order = [4, 0, 9, 15, 6];
+  order.forEach((ingredient, k) => cpu.setU32(KITCHEN + 0x8c + k * 4, ingredient));
+  for (let i = 0; i < 16; i++)
+    cpu.setU8(EXTERNS.rf_kitchen_categories + 16 + i, [0, 1, 2, 3, 4, 5, 6][i % 7]!);
+  cpu.setU32(KITCHEN + 0x74, 9);
+  cpu.setU32(KITCHEN + 0x78, -1 >>> 0);
+
+  const icons: number[][] = [];
+  cpu.native.set(EXTERNS.rf_item_icon, () => {
+    assert.equal(reg(4), HUD);
+    assert.deepEqual([reg(8), reg(9), reg(10), reg(11)], [16, 16, 0, 0xff]);
+    icons.push([reg(5), reg(6), reg(7)]);
+    return 0;
+  });
+  const drawn: string[] = [];
+  cpu.native.set(EXTERNS.rf_kitchen_box, () => {
+    assert.deepEqual(
+      [reg(4), reg(5), reg(6), reg(7), reg(8), reg(9)],
+      [HUD, list, 0x1234, 3, 0xff, 1],
+    );
+    assert.equal(cpu.u16(list + 0xc), 0x13a, "the box sees the game's own text x");
+    drawn.push("box");
+    return 0;
+  });
+  cpu.native.set(EXTERNS.rf_kitchen_window, () => {
+    assert.equal(cpu.u16(reg(5) + 0xc), 0x98, "the window's title where the game has it");
+    drawn.push(reg(5) === first ? "first" : "second");
+    return 0;
+  });
+
+  // Twice, as a frame and the next: the names stay where they moved to.
+  const items = [43, 163, 239, 196, 187, 21, 18];
+  for (let frame = 0; frame < 2; frame++) {
+    icons.length = 0;
+    cpu.call(hooks.calls[4]!, [HUD, list, 0x1234, 3]);
+    assert.deepEqual(
+      icons,
+      order.map((ingredient, row) => [items[ingredient % 7]!, 0x13a, 0x40 + row * 16 - 1]),
+    );
+    assert.equal(cpu.u16(list + 0xc), 0x13a + 18, "the rows' names moved right");
+
+    icons.length = 0;
+    cpu.call(hooks.calls[5]!, [HUD, first, 0x5678, 0xff]);
+    assert.deepEqual(icons, [[items[9 % 7]!, 0x98, 0x31 + 16 - 1]]);
+    assert.equal(cpu.u16(first + 0xc), 0x98 + 18);
+    cpu.call(hooks.calls[6]!, [HUD, second, 0x5678, 0xff]);
+    assert.deepEqual(icons.length, 1, "no pick, no icon");
+    assert.equal(cpu.u16(second + 0xc), 0x98, "and its dashes where the game has them");
+  }
+  assert.deepEqual(drawn, ["box", "first", "second", "box", "first", "second"]);
+
+  // The second page: none on offer, no icons.
+  cpu.setU32(KITCHEN + 0x7c, 1);
+  icons.length = 0;
+  cpu.call(hooks.calls[4]!, [HUD, list, 0x1234, 3]);
+  assert.deepEqual(icons, []);
 });

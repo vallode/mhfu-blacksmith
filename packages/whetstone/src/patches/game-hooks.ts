@@ -442,6 +442,12 @@ export interface HookCall {
   target: number;
   /** The overlay the call is in, when it isn't the EBOOT's (its `call` an address in it). */
   overlay?: LoadedOverlay;
+  /**
+   * The game makes this call only once a save is loaded (or a new game started), when the
+   * blob is always there: it goes straight to its entry in the blob, as `game_task`'s calls
+   * do, and saves the cave its gate entry (`assembleHookGate`'s `direct`).
+   */
+  afterSave?: boolean;
 }
 
 /** One START menu's calls for hook 8. */
@@ -934,7 +940,7 @@ export function assembleHooks(
  * `direct` are `calls`' indices the gate has no entry for: the code loader
  * points them at their entry in the blob (`assembleHooks`' `calls`), which is
  * safe only for a call the game can't make before the blob is loaded (one in
- * `game_task`, which only runs in a quest).
+ * `game_task`, which only runs in a quest, or one marked `afterSave`).
  *
  * With `magicAt`, the magic is looked for there instead of in the blob: a
  * word the loader sets once it has loaded the blob (`MEMORY_STATUS.loaded`),
