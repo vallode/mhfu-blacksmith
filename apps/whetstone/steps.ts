@@ -59,7 +59,15 @@ const optionSteps: Step[] = [
     title: "Village & hall",
     icon: "sac",
     tint: "var(--color-gem-orange)",
-    sections: ["Guild Hall", "Item pouch", "Pokke Farm", "Improve pips", "Hair & Clothes"],
+    sections: [
+      "Pokke Village",
+      "House",
+      "Guild Hall",
+      "Item pouch",
+      "Pokke Farm",
+      "Improve pips",
+      "Hair & Clothes",
+    ],
     intro: "Fewer trips home and fewer menus between hunts.",
   },
   {
@@ -101,9 +109,11 @@ export const OPTION_STEPS: readonly Step[] = optionSteps;
 /** The sprite beside each option section's heading, in steps of more than one section. */
 export const SECTION_ICONS: Record<string, Sprite> = {
   "Reward screen": { icon: "sac", tint: "var(--color-gem-orange)" },
+  "Pokke Village": { icon: "sac", tint: "var(--color-gem-yellow)" },
   "Pokke Farm": { icon: "ore", tint: "var(--color-gem-blue)" },
   "Guild Hall": { icon: "coin", tint: "var(--color-gem-yellow)" },
   "Item pouch": { icon: "fluid", tint: "var(--color-gem-green)" },
+  House: { icon: "sac", tint: "var(--color-gem-yellow)" },
   "Hair & Clothes": { icon: "helmet", tint: "var(--color-gem-pink)" },
   "Improve pips": { icon: "great-sword", tint: "var(--color-gem-orange)" },
   "Key quests": { icon: "star", tint: "var(--color-gem-yellow)" },
@@ -153,7 +163,7 @@ export const PRESETS: readonly Preset[] = [
   {
     name: "Defaults",
     points: [
-      "Guild perks, hall meals, Change Equipment in the hall, Send All to Item Box, improve pips, harvest all, bulk combine, item sets and look changes",
+      "Guild perks, hall meals, Change Equipment in the hall, enter house on a quest, Pokke Village Item Box, Send All to Item Box, improve pips, harvest all, bulk combine, item sets and look changes",
       "Everything else as the game has it",
     ],
     changes: {},
