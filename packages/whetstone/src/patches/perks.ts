@@ -62,7 +62,13 @@ import { prepareVitals, VITALS_OFF } from "./perks-vitals.js";
 import { prepareTacticianGear } from "./perks-tactician-gear.js";
 import { prepareMotion } from "./perks-motion.js";
 import { BARE_ISLE_OFF, prepareBareIsle } from "./perks-bare-isle.js";
-import { prepareFelyne } from "./perks-felyne.js";
+import {
+  FELYNE_COMRADE_OFF,
+  FELYNE_KITCHEN_OFF,
+  prepareFelyne,
+  prepareFelyneComrade,
+  prepareFelyneKitchen,
+} from "./perks-felyne.js";
 import { prepareGates } from "./perks-gates.js";
 import { prepareKits } from "./perks-kits.js";
 import { findSoundExterns } from "./send-all.js";
@@ -532,14 +538,35 @@ export function preparePerks(
   if (typeof bare === "string") notes.push(`The Bare Isle perks aren't in: ${bare}.`);
   Object.assign(externs, typeof bare === "string" ? BARE_ISLE_OFF : bare.externs);
 
-  // The Comrade's Bell: the comrade's faint, attack and defense, and the Kitchen's roll.
-  const comrade = prepareFelyne(gameTask, gameSub, hasSkill);
-  const felyne = typeof comrade === "string" ? [] : comrade.calls;
-  if (typeof comrade === "string") {
-    notes.push(`The Felyne perks aren't in: ${comrade}.`);
+  // The Felyne island: the first part's four calls, then the comrade's three and the Kitchen's
+  // two, each part only when its code was found (the blob counts its sites in that order).
+  const felyne: HookCall[] = [];
+  const felyneData: Record<string, Buffer> = {};
+  const first = prepareFelyne(gameTask, gameSub, hasSkill);
+  if (typeof first === "string") {
+    notes.push(`The Felyne perks aren't in: ${first}.`);
     externs.rf_perks_felyne = 0;
   } else {
-    Object.assign(externs, comrade.externs, { rf_perks_felyne: 1 });
+    Object.assign(externs, first.externs, { rf_perks_felyne: 1 });
+    felyne.push(...first.calls);
+  }
+  const felyneComrade = prepareFelyneComrade(vanillaEboot, gameTask, gameSub);
+  if (typeof felyneComrade === "string") {
+    notes.push(`The Felyne comrade perks aren't in: ${felyneComrade}.`);
+    Object.assign(externs, FELYNE_COMRADE_OFF);
+  } else {
+    Object.assign(externs, felyneComrade.externs);
+    felyne.push(...felyneComrade.calls);
+    Object.assign(felyneData, felyneComrade.data);
+  }
+  const kitchen = prepareFelyneKitchen(gameTask, gameSub);
+  if (typeof kitchen === "string") {
+    notes.push(`The Felyne Kitchen perks aren't in: ${kitchen}.`);
+    Object.assign(externs, FELYNE_KITCHEN_OFF);
+  } else {
+    Object.assign(externs, kitchen.externs);
+    felyne.push(...kitchen.calls);
+    Object.assign(felyneData, kitchen.data);
   }
 
   // The kits: the gather button at a mining or bug point, and the gates' tool/gather counts.
@@ -571,7 +598,12 @@ export function preparePerks(
     surveys: surveysCalls,
     toolsPouch,
     carvesRewards,
-    data: { ...carvesData, ...fortuneData, ...(typeof motion === "string" ? {} : motion.data) },
+    data: {
+      ...carvesData,
+      ...fortuneData,
+      ...(typeof motion === "string" ? {} : motion.data),
+      ...felyneData,
+    },
     tacticianItems: { calls: items.calls, sites: items.sites },
     tacticianMoves,
     acclimation: acclimationCalls,

@@ -1403,7 +1403,7 @@ gives back the Guild Points, not the deposit. A secret perk shows as a
 locked seal with a question mark, its name and effect hidden until its
 conditions are met.
 
-The tree holds 244 perks, 256 with randomfu's Hunter's Pact. Perks change how a hunt goes rather than add to
+The tree holds 262 perks, 274 with randomfu's Hunter's Pact. Perks change how a hunt goes rather than add to
 a stat:
 
 - The Bestiary (north): five field guides up a spine, in the order the
@@ -1433,8 +1433,8 @@ a stat:
   tool belts, sturdier picks and nets and the gathering kits, gated by tools
   broken and deposits. The Forager, past them: gathering by hand, gated by
   points gathered that way (quicker, rarer finds, more gathers).
-- The Comrade's Bell (west): the Felyne comrade, and the Kitchen's skills in
-  three steps up to always triggering.
+- The Felyne island (west): Kitchen Hand is its hub, off the Guild Hall;
+  the chef route runs west of it and the comrade route south-west.
 - Poogie's Pen (south-east): Poogie's luck (`poogie.enabled`), stronger and
   more often, gated by Bonded: hunts cleared after a happy pet, from 150 to
   1,000. See "Poogie's Pen" under Poogie's luck.
@@ -1524,11 +1524,86 @@ and Forager's Luck every rare find. Forager makes a hand gather ask High
 Speed Gathering's own check, so it runs at that skill's speed; picks and
 nets aren't changed.
 
-The Comrade's Bell: the Bell gets a fainted comrade up at once. Comrade
-Attack Up and Defense Up give it the +40 attack and +60 defense of the
-game's own comrade skills. Kitchen Hand, Sous Chef and Head Chef make a
-meal's skills trigger 1.5 times as often, twice as often and always, in town
-and in a quest.
+The Felyne island: Kitchen Hand is its hub, off the Guild Hall. The chef
+route runs west of it: Sous Chef, Fast Learners, Better BBQ, Head Chef,
+Leftovers, and the keystones Full Pantry and Banquet. The comrade route runs
+south-west: the Comrade's Bell, Drill Sergeant, Comrade Attack Up, Sharp
+Claws, Elemental Claws, Element Attack Up, Status Claws, Abnormal Status Up,
+Partner in Arms (its keystone), Comrade Defense Up, Thick Fur, Hyperdrive,
+Sticky Paws, Cat Burglar, Blast Paws and Big Barrel.
+
+| Perk               | Gate                              | Guild Points | What it does                                                     |
+| ------------------ | --------------------------------- | -----------: | ---------------------------------------------------------------- |
+| Kitchen Hand       |                                   |       20,000 | A meal's Felyne skills trigger 1.5 times as often                |
+| Sous Chef          | 10 meals, HR 2                    |        7,500 | A meal's Felyne skills trigger twice as often                    |
+| Fast Learners      | 25 meals, HR 3                    |        7,500 | A chef earns twice the experience from a meal                    |
+| Better BBQ         | 50 meals, HR 4                    |       20,000 | The chefs' gifts come from two rows better                       |
+| Head Chef          | 75 meals, HR 5                    |       39,000 | A meal's Felyne skills always trigger                            |
+| Leftovers          | 100 meals, HR 6                   |       39,000 | A meal's boosts and skills last one more quest                   |
+| Full Pantry        | 3 max-level chefs, HR 6           |       78,000 | Every ingredient is on offer, whatever the chefs' levels         |
+| Banquet            | 5 max-level chefs, 200 meals      |      120,000 | A meal's boosts are the best its tier can cook                   |
+| Comrade's Bell     | Village 2 stars                   |        7,500 | A fainted comrade gets up at once                                |
+| Drill Sergeant     | Comrade level 5, Village 3 stars  |       20,000 | At-home comrades earn twice the training's XP and Comrade Points |
+| Comrade Attack Up  | Village 4 stars                   |        7,500 | The comrade has +40 attack                                       |
+| Sharp Claws        | Comrade level 8                   |        7,500 | The comrade lands critical hits more often                       |
+| Elemental Claws    | Comrade level 12, Village 6 stars |       39,000 | The comrade hits with its target's weakest element               |
+| Element Attack Up  | Comrade level 15                  |       20,000 | The comrade's element is 1.125 times as strong                   |
+| Status Claws       | Comrade level 12, Village 6 stars |       39,000 | The comrade inflicts the status its target resists least         |
+| Abnormal Status Up | Comrade level 15                  |       20,000 | The comrade's status buildup is 1.125 times as strong            |
+| Partner in Arms    | Comrade level 20, Village 9 stars |       78,000 | The comrade hits with the hunter's weapon element or status      |
+| Comrade Defense Up | Village 4 stars                   |        7,500 | The comrade has +60 defense                                      |
+| Thick Fur          | Comrade level 8                   |        7,500 | The comrade has 1.2 times the health                             |
+| Hyperdrive         | Comrade level 10                  |       20,000 | The comrade moves 1.25 times as fast and gathers faster          |
+| Sticky Paws        | Comrade level 10                  |       20,000 | The comrade sometimes steals from a monster it hits              |
+| Cat Burglar        | Comrade level 16, HR 4            |       39,000 | The comrade steals, its chance doubled, up to 90%                |
+| Blast Paws         | Comrade level 10                  |        7,500 | The comrade's bombs hit harder                                   |
+| Big Barrel         | Comrade level 12                  |       20,000 | The comrade's small bombs sometimes come out large               |
+
+The chef route changes the Kitchen. The game rolls each working chef once
+for a meal skill, its chance set by the chef's type and level, and triggers
+the skill when the chance is at least `rand() % 10000`; Kitchen Hand, Sous
+Chef and Head Chef answer that roll with one under 6,666, one under 5,000
+and 0, so the strongest of the three owned applies. Fast Learners doubles
+the 10 experience each working chef earns from a meal; the first working
+chef's meal also counts a meal eaten, and meals eaten are counted from now
+on (an old save starts at 0). Full Pantry writes 16 into each of the nine
+ingredient counts the menu offers by the first chef's level, so every
+ingredient is on offer. Banquet makes each meal's two effects the best each
+stat reaches in its tier, its negative effects too. Better BBQ moves each of
+the 12 gift rows two rows better; a gift is picked from its row by the
+chef's BBQ skill and level, though whether the game calls exactly that gift
+"BBQ" isn't confirmed. Leftovers skips the quest-end clear once per meal, so
+the meal's boosts and skills last a second quest; with it, the Kitchen stays
+closed for the second quest. After a faint without the Felyne Bonus Skills
+kitchen skill the game zeroes the meal's element resistances, so those don't
+carry.
+
+The comrade route works through the comrade's own skills. Its init copies
+them from the save record's bitset, and Whetstone gives it a copy with the
+perks' skills set in its bits: Thick Fur the Health Up skill, Sharp Claws
+Affinity Attack, Hyperdrive, Blast Paws Bomb Strength Up, Big Barrel Large
+Barrel-Bomb, Element Attack Up, Abnormal Status Up, and Sticky Paws and Cat
+Burglar Rob 'em Blind. Comrade Attack Up and Defense Up answer the game's
+`has_skill(owner, 0xC0)` and `has_skill(owner, 0xC1)`, so the game adds +40
+attack and +60 defense as for the armor skills. Comrade's Bell answers the
+check that ends a faint, so the comrade gets up at once. Drill Sergeant
+notes each at-home comrade's XP and Comrade Points, makes the game's
+post-quest training call, adds the gain again, and runs the game's level-ups
+and unlocks again so the extra experience counts now. Elemental Claws asks
+the attack for only the element the target's hit part is weakest to; Status
+Claws for the status the target is furthest from resisting; with both, the
+comrade's hits take turns.
+Partner in Arms gives the hit the hunter's weapon's element, else its
+status. Sticky Paws and Cat Burglar use Rob 'em Blind, whose steal is rolled
+at the quest's end against two tables of chances by Fondness tier; Cat
+Burglar doubles them, up to 90%.
+
+The island's perks are found in the chart by name and owned by their own
+bits in Whetstone's save data (`felyne_perks`), not the chart's perk bits, so
+they don't count against its 256 perk bits, and the tree can grow past 256.
+The six old Felyne perks (the Bell, the comrade's Attack and Defense, Kitchen
+Hand, Sous Chef and Head Chef) move from `perks` to `felyne_perks` once;
+owning any of them owns Kitchen Hand.
 
 Poogie's Pen: its eight perks make Poogie's luck stronger and more frequent;
 they're Poogie's luck's own (see "Poogie's Pen" under Poogie's luck), so
@@ -1663,12 +1738,29 @@ progress, kind, flag)` (EU 0x0883095C): 22 columns a line, `~C` colours
   update (called from EU 0x09AC5A1C) counts the paint timer (`+0x3D2`)
   down; 0xFF stops it. A mine or net's break roll takes the RNG from EU
   0x09AA1108.
-- A meal rolls each chef in `game_sub` (EU 0x09C1DBA0): the skill triggers
-  when its chance is at least `rand() % 10000` (the call at EU 0x09C1DCD8),
-  so a smaller roll scales the chance. A comrade's attack and defense ask
-  `has_skill(owner, 0xC0)` for +40 and `0xC1` for +60 (EU 0x09A86AB0 and
-  0x09A86CD8), and its faint ends (EU 0x09A87118) once an animation check
-  (the call at EU 0x09A87154) answers non-zero.
+- The Felyne island's Kitchen, found on the EU disc: a meal rolls each chef
+  in `game_sub` (EU 0x09C1DBA0) and triggers when its chance is at least
+  `rand() % 10000` (the call at EU 0x09C1DCD8). A working chef's meal
+  experience is the game's XP call (EU 0x09C1E4B8 → 0x09C1C6D0) with 10, and
+  the quest-end clear (EU 0x09A62080 → 0x09C1AE30) zeroes the meal. The
+  Kitchen's tables in `game_sub` are the ingredients by the first chef's
+  level (EU 0x09CCFA20), the 12 gift rows (EU 0x09CCF558) and the 5 tiers of
+  28 meals (EU 0x09CCFA30).
+- The island's comrade, found on the EU disc: its record comes from
+  `game_task`'s init (EU 0x09A741BC → 0x08857C38), and its skills are the
+  bits at record +0x34 and +0x38, copied to the comrade's +0x11E0 and
+  +0x11E4. Its attack's element is asked at EU 0x09B9D1D8 → 0x09A87C78; the
+  post-quest update is EU 0x09A61C54 → 0x09C1F6B8, with training
+  0x09C25EE8, level-ups 0x09C26390 and unlocks 0x09C271A8. Comrade Attack Up
+  and Defense Up answer `has_skill(owner, 0xC0)` and `0xC1` (EU 0x09A86AB0
+  and 0x09A86CD8), and Comrade's Bell the faint's downed-motion check (EU
+  0x09A87118, its call at 0x09A87154). Rob 'em Blind's chances are six u32
+  by Fondness tier at EU 0x0893162C and 0x08931644, rolled at the quest's
+  end (EU 0x08873CC0). Partner in Arms asks the EBOOT weapon getter (EU
+  0x088DA398). Elemental and Status Claws find the target through the monster
+  manager (EU `*0x09C121B0`, its 20 slots at +0x1220) and read its hitzones
+  from the species' chunks (EU 0x09BB89B0) and its status thresholds on the
+  monster (+0x444, +0x450 and +0x456).
 - A monster's Vitals reuse what `hud.monsterHp` finds and draw on the HUD
   hook just after the hunter's own gauges (the call EU 0x0883FA68), on the
   panel's left edge at y=92, two rows 14 pixels apart: the HUD's layout

@@ -506,9 +506,9 @@ test("the Felyne perks are for sale once their code is found", () => {
   const h = hall({ felyne: true });
   h.open();
   h.press(CROSS);
-  for (const button of [UP, DOWN, LEFT, DOWN]) h.press(button);
+  for (const button of [LEFT, DOWN, DOWN]) h.press(button);
   assert.equal(h.chosen(), "Comrade's Bell");
-  assert.deepEqual(h.shown().slice(-4, -2), ["Comrade's Bell", "20,000 GP"]);
+  assert.deepEqual(h.shown().slice(-4, -2), ["Comrade's Bell", "  2  7,500 GP"]);
 });
 
 test("an owned Nerve answers for its monster and its variants; others run the game's check", () => {

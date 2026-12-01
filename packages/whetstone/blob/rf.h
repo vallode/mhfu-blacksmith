@@ -100,6 +100,12 @@ struct rf_save_data {
   u8 poogie_carry; /* Lingering Luck: 1 while a happy pet's luck covers the next cleared hunt */
   u8 poogie_seeded; /* 1 once poogie_bonded started from poogie_happy */
   u8 poogie_perks;  /* Poogie's Pen: a bit per RF_POOGIE_* perk owned (not in `perks`) */
+  /* The Felyne island (perks-felyne.c): its perks are owned by their bit in felyne_perks, by
+   * name in perks-felyne.c's list (append-only), not by their place in `perks` */
+  u8 felyne_moved;   /* 1 once the island's first six perks' old bits in `perks` moved here */
+  u8 felyne_carried; /* Leftovers: 1 while the meal eaten has been kept through one quest's end */
+  u16 gate_meals;    /* meals eaten at the Felyne Kitchen, counted from now on */
+  u32 felyne_perks;
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 
