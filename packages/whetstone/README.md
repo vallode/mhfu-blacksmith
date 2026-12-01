@@ -1179,19 +1179,23 @@ What it found (EU and JP (FUC), the same code at other addresses;
   over whatever was left. A Mining Point or Insect Thicket holds 4 items, a
   tree 8 and a hive 6 (one list per level); a field plot 12 items with
   amounts.
-- The prompt at an interaction point switches on the point's type (7 the
-  farm's Item Box, 6 the house's): each prints its button's " :" message and
-  its text, then a shared tail draws the banner and the button's sprite. An
-  NPC with a second choice gets a second banner a line (16) lower. The
-  village's interaction code takes □ for every type, and other buttons only
-  for NPCs, so △ at the box is free.
+- The prompt at an interaction point switches on the point's type (6 the
+  house's Item Box, 7 one without Change Equipment: the farm's, and the
+  Gathering Hall's too): each prints its button's " :" message and its text,
+  then a shared tail draws the banner and the button's sprite. An NPC with a
+  second choice gets a second banner a line (16) lower. The village's
+  interaction code takes □ for every type, and other buttons only for NPCs,
+  so △ at the box is free.
+- The hunter's stage, its u16 `+0x29A`, tells the two boxes apart: 0x2E
+  Pokke Farm, 0x55 the Gathering Hall. The prompt gets the hunter before its
+  switch, `hunter(*players, save[0x28])`, which the finder takes from there.
 
-The blob takes the farm box case's last message lookup (its text again, for
-the banner's width): it makes the game's call, draws its own line under the
-game's as an NPC's second choice is drawn, and on △ (the buttons the Item
-Box's menu reads, nothing while input is locked) sends it all with the
-reward screen's box calls. Not yet seen in game; the finder matches the EU
-and FUC discs.
+The blob takes the type 7 case's last message lookup (its text again, for
+the banner's width): it makes the game's call and, when the hunter's stage
+is the farm's, draws its own line under the game's as an NPC's second choice
+is drawn, and on △ (the buttons the Item Box's menu reads, nothing while
+input is locked) sends it all with the reward screen's box calls. The finder
+matches the EU, US, JP and FUC discs.
 
 ## Bulk combine
 

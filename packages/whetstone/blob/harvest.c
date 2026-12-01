@@ -7,9 +7,11 @@
  *
  * Hook: the menu hook's prompt call (rf_harvest_site), the farm box
  * prompt's last message lookup (its text, for the banner's width), which
- * only that prompt makes. This makes the game's call, then draws the second
- * banner below the game's as an NPC's second choice is drawn, and reads the
- * buttons: on △ it harvests. What doesn't fit in the box stays on the farm.
+ * only that prompt makes. The Gathering Hall's Item Box is the same type of
+ * point, so this goes by the hunter's stage. This makes the game's call,
+ * then, at the farm, draws the second banner below the game's as an NPC's
+ * second choice is drawn, and reads the buttons: on △ it harvests. What
+ * doesn't fit in the box stays on the farm.
  */
 #include "rf.h"
 
@@ -33,6 +35,8 @@ extern const u8 rf_log_text[]; /* log_text(hud, text): a line of text (kept, not
 extern u8 *const rf_log_object[];
 extern const u8 rf_item_sound[]; /* item_sound(object, item): the jingle for its rarity */
 extern u8 *const rf_item_sound_object[];
+extern const u8 rf_harvest_hunter[]; /* hunter(players, index): the hunter the prompt is for */
+extern u8 *const rf_harvest_players[];
 
 /* The farm, from rf_farm: what's there, then each spot's stock (harvest.ts). */
 #define FIELD_LEVEL 0
@@ -55,6 +59,11 @@ extern u8 *const rf_item_sound_object[];
 #define PLOT_AMOUNTS 0x1c /* and their amounts, u8 */
 #define PLOT_SLOTS 12
 #define PLOTS 3
+
+/* Where the hunter is: the save's player index (u8), the hunter's stage (u16). */
+#define SAVE_PLAYER 0x28
+#define HUNTER_STAGE 0x29a
+#define FARM_STAGE 0x2e /* Pokke Farm; the Gathering Hall's is 0x55 */
 
 /* The prompt, as the game draws an NPC's second choice under the first. */
 #define BUTTON_TRIANGLE 0x1000
@@ -209,12 +218,17 @@ static void harvest(void) {
   else ((void (*)(u8 *, const char *))rf_log_text)(*rf_log_object, nothing);
 }
 
+static u32 at_farm(void) {
+  u8 *hunter = ((u8 * (*)(u8 *, u32)) rf_harvest_hunter)(*rf_harvest_players, save[SAVE_PLAYER]);
+  return hunter && *(u16 *)(hunter + HUNTER_STAGE) == FARM_STAGE;
+}
+
 static void menu(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
   if (m->handled || m->site != (u32)rf_harvest_site) return;
   m->result = (s32)rf_call8(m->game, m->args[0], m->args[1], m->args[2], m->args[3], 0, 0, 0, 0);
   m->handled = 1;
-  if (!each(0, 0)) return;
+  if (!at_farm() || !each(0, 0)) return;
   u8 *hud = *rf_log_object, *printer = *rf_printer;
   if (!hud || !printer) return;
   /* The game's " :" after the button, from the same messages. */
