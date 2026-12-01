@@ -542,6 +542,21 @@ How Whetstone does it (`src/patches/camera.ts`, `blob/camera.c`):
   sets the floats for its options, so they work without the blob too; the
   blob sets them to the save's choices and zeroes +0x10 to have the
   projection rebuilt. The code never changes at run time.
+- **The Hunter's House** (stage 0x42) keeps the game's field of view. It's
+  built like a stage set, in the village's own map pack (`st066.pac` is
+  `st139.pac`, byte for byte): its walls stop where the game's camera
+  doesn't look, with the village's sky behind them, which a wider view
+  showed past the wall by the bed (FUC, Wider, 2026-12-01). Once a frame,
+  on the pad hook, the blob reads the stage of the hunter the camera
+  follows (the renderer's +0xA84, its u16 +0x29A; the same on EU, US and
+  JP, seen in EU and JP savestates in the Gathering Hall, the Felyne
+  Kitchen, the farm and the village). In the House it sets the angle's
+  float to the game's own field of view (still grown for a narrower screen
+  ratio), and to the save's choice outside, zeroing +0x10 on each change
+  to have the projection rebuilt. A field of view chosen in the House
+  shows on the way out. The Felyne Kitchen (0x0D) and the Gathering Hall
+  (0x55) have their own map packs and keep the wider view. A disc without
+  the code loader keeps its field of view in the House too.
 - **Screen ratio:** the PSP's frame stays 480 × 272, so another ratio is a
   frame to be stretched to a screen of that shape (an emulator's display
   setting). The aspect factor is the ratio over 480/272, so the scene comes
