@@ -13,6 +13,10 @@
  * - cards/monsters/<slug>.png: each monster page's large preview card, its
  *   portrait, status thresholds, hitzone table and quest star levels in the site's card frame. See
  *   src/lib/monster-card.ts.
+ * - cards/hitzones/<slug>.png: each monster's 3×3 hitzone grid, one
+ *   heat-coloured silhouette per damage type, which the Discord bot shows
+ *   under the monster card. See src/lib/hitzone-card.ts and
+ *   scripts/lib/hitzone-render.ts.
  * - oembed/<route>.json: each detail page's oEmbed file, which gives Discord
  *   the line above the title ("Rarity 10 Long Sword"). See oembedJson().
  * - set-data.json: every armor piece and decoration a set share code can
@@ -63,6 +67,16 @@ import {
   monsterCardTree,
   type MonsterCardSprites,
 } from "../src/lib/monster-card";
+import {
+  HITZONE_CARD_SPRITES,
+  hitzoneCardPath,
+  hitzoneCardTree,
+  viewFor,
+  type DamageType,
+  type HitzoneCardSprites,
+} from "../src/lib/hitzone-card";
+import { monsterGameId } from "../src/lib/monster-ids";
+import { hitzoneImages } from "./lib/hitzone-render";
 import { initWasm, Resvg } from "@resvg/resvg-wasm";
 import satori from "satori";
 import type { ReactNode } from "react";
@@ -81,6 +95,11 @@ import { readSetSearchData } from "./lib/set-data";
 
 const publicDir = path.join(process.cwd(), "public");
 const outDir = path.join(publicDir, "embed");
+
+let wasm: Promise<void> | null = null;
+/** resvg's wasm can only be initialized once, and both card writers need it. */
+const ensureWasm = () =>
+  (wasm ??= initWasm(fs.readFileSync(require.resolve("@resvg/resvg-wasm/index_bg.wasm"))));
 
 const SIZE = 180;
 /** Room inside the frame for the sprite, in pixels. */
@@ -385,7 +404,7 @@ const dataUri = (png: Buffer) => `data:image/png;base64,${png.toString("base64")
 
 /** Each monster's link-preview card (src/lib/monster-card.ts), drawn as the Worker draws set cards. */
 async function writeMonsterCards() {
-  await initWasm(fs.readFileSync(require.resolve("@resvg/resvg-wasm/index_bg.wasm")));
+  await ensureWasm();
   const fonts = [
     {
       name: CARD_FONT,
@@ -438,6 +457,56 @@ async function writeMonsterCards() {
   return count;
 }
 
+/** Each monster's 3×3 hitzone grid, drawn like the monster card. */
+async function writeHitzoneCards() {
+  await ensureWasm();
+  const fonts = [
+    {
+      name: CARD_FONT,
+      data: fs.readFileSync(path.join(publicDir, CARD_FONT_PATH)),
+      weight: 400 as const,
+      style: "normal" as const,
+    },
+  ];
+  const frame = dataUri(await drawFrame(CARD.width, CARD.height));
+  const sprites = {} as HitzoneCardSprites;
+  for (const name of HITZONE_CARD_SPRITES) {
+    const file = sharp(path.join(publicDir, "images", `${name}.png`));
+    const { width = 0, height = 0 } = await file.metadata();
+    sprites[name] = dataUri(
+      await file
+        .resize(width * 2, height * 2, { kernel: "nearest" })
+        .png()
+        .toBuffer(),
+    );
+  }
+  let count = 0;
+  for (const category of getMonsterCategories()) {
+    for (const m of getMonsters(category)) {
+      if (!m.hitzones) continue;
+      const id = monsterGameId(m.name);
+      if (id === undefined) continue;
+      const view = viewFor(m.name);
+      const buffers = await hitzoneImages(id, m.hitzones, view);
+      const images = Object.fromEntries(
+        Object.entries(buffers).map(([type, png]) => [type, dataUri(png)]),
+      ) as Record<DamageType, string>;
+      const tree = hitzoneCardTree(m, view, images, frame, sprites);
+      const svg = await satori(tree as unknown as ReactNode, {
+        width: CARD.width,
+        height: CARD.height,
+        fonts,
+      });
+      const file = path.join(publicDir, hitzoneCardPath(m.slug));
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      const png = new Resvg(svg).render().asPng();
+      await sharp(png).png({ palette: true }).toFile(file);
+      count++;
+    }
+  }
+  return count;
+}
+
 /**
  * What the Worker draws weapon, item and drops cards from (src/lib/detail-card.ts):
  * each kind's contents, and the frame and sprites the cards name.
@@ -481,9 +550,10 @@ async function main() {
   const setEntries = writeSetData();
   const cardSprites = await writeSetCard();
   const monsterCards = await writeMonsterCards();
+  const hitzoneCards = await writeHitzoneCards();
   const detailCards = await writeDetailCards();
   console.log(
-    `Wrote ${icons} embed icons, ${oembeds} oEmbed files, set data for ${setEntries} pieces and decorations, the set card with ${cardSprites} sprites, ${monsterCards} monster cards and data for ${detailCards} weapon, item and drops cards to public/embed/`,
+    `Wrote ${icons} embed icons, ${oembeds} oEmbed files, set data for ${setEntries} pieces and decorations, the set card with ${cardSprites} sprites, ${monsterCards} monster cards, ${hitzoneCards} hitzone cards and data for ${detailCards} weapon, item and drops cards to public/embed/`,
   );
 }
 

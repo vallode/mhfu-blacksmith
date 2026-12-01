@@ -15,6 +15,7 @@ import {
 import { embedIcon, itemEmbedIcon, tintFor } from "blacksmith/src/lib/embed-format.js";
 import { itemBestSources, questWhere } from "blacksmith/src/lib/item-best-sources.js";
 import { monsterCardUrl } from "blacksmith/src/lib/monster-card.js";
+import { hitzoneCardUrl } from "blacksmith/src/lib/hitzone-card.js";
 import { getMonsters } from "blacksmith/src/lib/monsters.js";
 import {
   isHiddenQuest,
@@ -149,6 +150,7 @@ function monsters(strings: Strings): MonsterEntry[] {
         ...(m.description && { description: m.description }),
         ...(m.crowns && { crowns: m.crowns }),
         ...(page && { card: monsterCardUrl(page, getHuntStars(m.name)) }),
+        ...(page?.hitzones && { hitzoneCard: hitzoneCardUrl(page) }),
         icon: monsterPortrait(category, slug),
         dropRanks: DROP_RANKS.flatMap((rank) => {
           const card = drops[`${slug}/${rank}`];

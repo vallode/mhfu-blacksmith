@@ -211,7 +211,11 @@ export function monsterView(
       ],
     });
   }
-  return { embeds: [embed], components };
+  const embeds: Embed[] = [embed];
+  if (tab === "card" && m.hitzoneCard) {
+    embeds.push({ color: EMBED_COLOR, image: { url: `${urls.assets}${m.hitzoneCard}` } });
+  }
+  return { embeds, components };
 }
 
 const monster: Kind<MonsterEntry> = {
