@@ -63,6 +63,12 @@ import {
 } from "./patches/game-hooks.js";
 import { type Harvest, harvestObjects, harvestReport, prepareHarvest } from "./patches/harvest.js";
 import { type Perks, perksObjects, perksReport, preparePerks } from "./patches/perks.js";
+import {
+  type HallMeals,
+  hallMealsObjects,
+  hallMealsReport,
+  prepareHallMeals,
+} from "./patches/hall-meals.js";
 import { findHitboxExterns, hitboxObjects } from "./patches/hitboxes.js";
 import {
   type ImprovePips,
@@ -532,6 +538,7 @@ export function applyMods(
     const itemSetsOn = settings["pouch.itemSets"];
     const lookOn = settings["house.look"];
     const perksOn = settings["guild.perks"];
+    const hallMealsOn = settings["hall.meals"];
     if (sendAllOn && typeof sites === "string")
       reports.push(notApplied("Send All to Item Box", sites));
     if (pipsOn && typeof sites === "string") reports.push(notApplied("Improve pips", sites));
@@ -541,6 +548,7 @@ export function applyMods(
     if (lookOn && typeof sites === "string")
       reports.push(notApplied("Face, gender and voice", sites));
     if (perksOn && typeof sites === "string") reports.push(notApplied("Guild perks", sites));
+    if (hallMealsOn && typeof sites === "string") reports.push(notApplied("Hall meals", sites));
     if (
       (hit ||
         monsterHp ||
@@ -554,7 +562,8 @@ export function applyMods(
         combineOn ||
         itemSetsOn ||
         lookOn ||
-        perksOn) &&
+        perksOn ||
+        hallMealsOn) &&
       typeof sites !== "string"
     ) {
       const found = prepareMenu(game.eboot!, sites);
@@ -572,6 +581,7 @@ export function applyMods(
         if (itemSetsOn) reports.push(notApplied("Item sets", found));
         if (lookOn) reports.push(notApplied("Face, gender and voice", found));
         if (perksOn) reports.push(notApplied("Guild perks", found));
+        if (hallMealsOn) reports.push(notApplied("Hall meals", found));
       } else {
         optional.push(...menuObjects());
         Object.assign(externs, found.externs);
@@ -662,6 +672,18 @@ export function applyMods(
         perks = found;
       }
     }
+    // Hall meals: calls of the menu's hook (the table, the drink and the town HUD's name plates),
+    // so they go in (and out) with them.
+    let hallMeals: HallMeals | null = null;
+    if (menus && hallMealsOn) {
+      const found = prepareHallMeals(game.eboot!, game.lobbyTask, game.gameSub);
+      if (typeof found === "string") reports.push(notApplied("Hall meals", found));
+      else {
+        optional.push(...hallMealsObjects());
+        Object.assign(externs, found.externs);
+        hallMeals = found;
+      }
+    }
     // The target camera: a call of the menu's hook, so it goes in (and out) with
     // them, and the read the game makes without the blob, in the camera's patch.
     let targetCamera: TargetCamera | null = null;
@@ -707,7 +729,8 @@ export function applyMods(
         combine ||
         itemSets ||
         faceGender ||
-        perks)
+        perks ||
+        hallMeals)
     ) {
       // Hook 8's other calls; harvest.c, combine.c and perks.c know theirs by its site.
       const calls = [
@@ -715,6 +738,8 @@ export function applyMods(
         ...(targetCamera?.calls ?? []),
         ...(improvePips?.calls ?? []),
       ];
+      // hall-meals.c knows its calls by their target.
+      if (hallMeals) calls.push(...hallMeals.calls);
       if (harvest) {
         externs.rf_harvest_site = FIRST_CALL_SITE + calls.length;
         calls.push(...harvest.calls);
@@ -942,6 +967,18 @@ export function applyMods(
             ),
           );
         }
+      }
+      if (hallMeals) {
+        reports.push(
+          loader.applied && !wentLean
+            ? hallMealsReport()
+            : notApplied(
+                "Hall meals",
+                loader.applied
+                  ? "it goes in with the START menu entry, which didn't fit"
+                  : "the code loader isn't on this disc",
+              ),
+        );
       }
       if (perks && loader.applied && !wentLean && options.perksBoard) {
         testing.push(

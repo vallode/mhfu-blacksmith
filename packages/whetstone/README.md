@@ -99,6 +99,7 @@ Guild Cards at 3 (see "Code loader"); the table says which.
 | `pouch.itemSets`            | on       | An Item Sets row in the Item Box's menu: 16 pouch loadouts to register and load in one press (caps Guild Cards)                  |
 | `house.look`                | on       | Change Face, Gender and Voice rows in the house's Hair & Clothes (caps Guild Cards)                                              |
 | `guild.perks`               | on       | The Guild Hall Felyne keeps a tree of perks that Guild Points will buy for good (caps Guild Cards); off in randomfu              |
+| `hall.meals`                | on       | Sitting at the Gathering Hall's big table opens the Felyne Kitchen's meal menu, by the chefs hired (caps Guild Cards)            |
 | `monsterList.slainCaptured` | off      | The Monster List's card shows slain and captured counts, from the save, in place of one hunted count                             |
 | `boot.skip`                 | `normal` | A faster start: `title` (no notice, logos or intro movie) or `village` (straight into the last hunter)                           |
 
@@ -1748,6 +1749,63 @@ back, and otherwise makes the game's call. The stacks, the Natives,
 Provoker, Vitals, Hoard, Weighted Knives, Remote Detonation, the carve,
 run and sheathe rates and the gates' counts run on the pad, HUD, quest
 frame, hit and rewards hooks.
+
+## Hall meals
+
+`hall.meals`: sitting down at the Gathering Hall's big table opens the
+Felyne Kitchen's meal menu, the kitchen's own: the same ingredients (their
+tier by the chefs hired, how many by the first chef's level) and the same
+price, so the chefs are still worth hiring. It opens only when there's a
+chef, the hunter hasn't eaten since the last quest and has the zenny; ×
+leaves it and the hunter stays seated. Once a meal's chosen and paid for,
+the hunter takes the table's drink (as ○ does there), and the kitchen's
+messages show as it's drunk: the stats, a kitchen skill, the chefs' XP. The
+hunter keeps drinking until the last one is closed; then the table's
+actions work as usual. The name plates are hidden from the menu until then,
+so they don't cover it, and START, SELECT, △ and □ are held back while the
+menu is up. It's blob code
+(`blob/hall-meals.c`) on the START menu's hook, so it goes in with the
+START menu entry and caps Guild Cards.
+
+What it found (EU, US and JP (FUC), the same code at other addresses;
+`src/patches/hall-meals.ts` has the details):
+
+- The kitchen is an object in `game_sub.ovl` (EU `*0x09CFB898`), there in
+  every town area, the hall too. lobby_task's kitchen calls `open(k)` (EU
+  0x09C1CAF0), which starts the menu with the tier at `k+0x80` (chefs less
+  one), then `run(k)` (EU 0x09C1CB38) every frame: it reads the buttons,
+  draws the menu and pays, and gives 1 once a meal's chosen, -1 when the
+  menu is left. Before it, `chefs(k)` and `price(k, chefs)` against the save's zenny.
+- After the choice: `server(k)` picks the chef who serves, `rolls(k)` and
+  `mark(k)` roll and mark the chefs' kitchen skills, `meal(k, player)`
+  finds the meal the ingredients make (`k+0xD0`); `finish(k)` shows the
+  messages, adds the meal's stats to the save (`+0x69938`, which the next
+  quest takes) and its kitchen skill, and gives the chefs XP; `eaten(k)`
+  sets the save's eaten flag (`+0x69936`, cleared by a quest); `unmark(k)`
+  clears the marks.
+- At the table the hunter's town action (category `+0x298`, sub-action
+  `+0x299`, step `+0x1D5`) is 0/15 sitting down and 0/16 seated; the
+  actions' switch in `lobby_task` calls `seated(hunter, sub)` (EU
+  0x09AABFA8) for both, and at step 2 it reads the buttons: ○ drinks
+  (`set(hunter, 0, 18)`), 0x8000 stands up, the rest are gestures. The
+  message box's open byte is the HUD's (`*0x089CBBEC`) `+0x10F8`.
+- The drink (EU 0x09AAC358, the switch's case for 18) plays motion 611 with
+  `play(hunter, 611, 6, 0)` (EU 0x088D5C74) and, once the hunter's motion
+  flags (`+0xBC`) have bit 0 clear, plays the seated motion and sets 16.
+- The town HUD (EU 0x088351F0) draws every hunter's name plate (the name
+  and its shadow, through the HUD's printer) with `names(hud, 0)` (EU
+  0x08835470), from one call for each of its modes. Found by tracing the
+  printer's calls in PPSSPP while the name showed.
+
+Hook 8 takes the switch's calls to `seated` and the drink, and the HUD's
+four calls of the name plates. The blob runs the menu in place of step 2's
+buttons and starts the drink; at its first frame of step 1 it finishes the
+meal, and while a message is up it plays motion 611 again each time it
+ends, in place of the drink's return to the seat. The name plates are
+skipped from the menu until the table's buttons are back. The drink waits
+20 frames after each message closes, for the next one. If the hunter's
+action leaves the table (0/15 to 0/18) some other way, the blob lets go: a
+meal already paid for still takes hold, and the name plates come back.
 
 ## Paint
 
