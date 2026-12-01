@@ -2,6 +2,12 @@ import type { Availability, GearVia } from "./availability";
 import type { Tier } from "./min-rank";
 import type { Crowns } from "./crowns";
 
+/** One rapid fire ammo; `level` only for ammo with several levels. */
+export interface RapidFireAmmo {
+  name: string;
+  level?: number;
+}
+
 export interface Material {
   name: string;
   amount: string | number;
@@ -59,7 +65,8 @@ export interface Weapon {
   /** Hunting horn songs its notes can play. */
   melodies?: Melody[];
   shelling?: ShellingInfo | null;
-  rapid_fire?: string | null;
+  /** Light bowguns: the ammo it rapid fires, named as its ammo lists name it. */
+  rapid_fire?: RapidFireAmmo[] | null;
   recoil?: string | null;
   reload?: string | null;
   create_cost?: number | null;

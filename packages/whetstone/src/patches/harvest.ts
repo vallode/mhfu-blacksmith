@@ -23,9 +23,14 @@
  *   "obtained" line and logs "nothing" when it's empty, which is where the
  *   log's calls are found.
  * - The hunter's interaction point is its `+0x554` (a record, `+2` its
- *   type): 6 the house's Item Box, 7 the farm's (which opens the box without
- *   Change Equipment). The village's interaction code (`lobby_task`) takes
- *   □ for every type, and a second button only for NPCs.
+ *   type): 6 the house's Item Box, 7 an Item Box without Change Equipment,
+ *   the farm's and the Gathering Hall's. The village's interaction code
+ *   (`lobby_task`) takes □ for every type, and a second button only for NPCs.
+ * - The hunter's stage is its u16 `+0x29A`: 0x2E Pokke Farm, 0x55 the
+ *   Gathering Hall (EU, seen in PPSSPP at each box). The prompt gets the
+ *   hunter itself before its switch, `hunter(*players, save[0x28])` (EU
+ *   0x08835FB4: `lui $v0; lbu $a1, 0x28($v1); jal hunter; lw $a0,
+ *   players($v0)`).
  * - The prompt (EBOOT, EU 0x08836124) switches on the type; the farm box's
  *   case prints "%s%s" (the message " :" after the button's sprite, then
  *   "Open Item Box") at (0x24, 0x12) and looks the text up again (EU
@@ -36,8 +41,9 @@
  *   0x0884FB6C, its update's first call), are this frame's presses, 0 while
  *   input is locked.
  *
- * Hook 8 takes the farm box case's last lookup: the blob makes it, then
- * draws its line under the game's (with △, sprite 52) and harvests on △.
+ * Hook 8 takes the type 7 case's last lookup: the blob makes it, then, on
+ * the farm's stage, draws its line under the game's (with △, sprite 52) and
+ * harvests on △.
  */
 import { decodeObjects } from "../blob/link.js";
 import { HARVEST_OBJECTS } from "../blob/harvest-object.js";
@@ -83,8 +89,11 @@ const GIVE_WORDS = 0x80;
 const CURSOR_WORDS = [0x26450036, null, 0x24070006] as const;
 /** The prompt's switch: `lw $s0, 0x554($s3); lhu $v1, 2($s0)`, the point and its type. */
 const PROMPT_WORDS = [0x8e700554, 0x96030002] as const;
-/** The farm's Item Box's type (the house's is 6). */
+/** The farm's Item Box's type (the house's is 6), which the Gathering Hall's shares. */
 const FARM_BOX = 7;
+/** Before the switch, the hunter's lookup: `lbu $a1, 0x28($v1); jal hunter; lw $a0, players($v0)`. */
+const HUNTER_INDEX = 0x90650028;
+const HUNTER_WORDS = 0x100;
 
 export interface Harvest {
   externs: Record<string, number>;
@@ -230,6 +239,19 @@ export function prepareHarvest(vanillaEboot: Buffer, lobbyTask: LoadedOverlay): 
     if (ebootAt(pc) === PROMPT_WORDS[0] && ebootAt(pc + 4) === PROMPT_WORDS[1]) prompt = pc;
   }
   if (!prompt) return "this game's interaction prompt doesn't match";
+  // The hunter it prompts, for its stage.
+  let hunter = 0;
+  let players = 0;
+  for (let pc = prompt - 4; pc > prompt - HUNTER_WORDS * 4 && !hunter; pc -= 4) {
+    const slot = ebootAt(pc + 4);
+    if (op(ebootAt(pc)) !== 3 || ebootAt(pc - 4) !== HUNTER_INDEX) continue;
+    if (op(slot) !== 0x23 || rt(slot) !== 4) continue;
+    const hi = ebootAt(pc - 8);
+    if (op(hi) !== 0x0f || rt(hi) !== rs(slot)) continue;
+    hunter = jumpTarget(ebootAt(pc), pc);
+    players = luiLwAddress(hi, slot);
+  }
+  if (!hunter) return "this game's interaction prompt doesn't match";
   let farmCase = 0;
   for (let pc = prompt + 8; pc < prompt + 0x20 && !farmCase; pc += 4) {
     const hi = ebootAt(pc);
@@ -289,6 +311,8 @@ export function prepareHarvest(vanillaEboot: Buffer, lobbyTask: LoadedOverlay): 
       rf_prompt_width: width,
       rf_prompt_banner: banner,
       rf_prompt_icon: icon,
+      rf_harvest_hunter: hunter,
+      rf_harvest_players: players,
       rf_log_item: logItem,
       rf_log_text: logText,
       rf_log_object: logObject,

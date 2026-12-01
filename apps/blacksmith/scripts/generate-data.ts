@@ -272,8 +272,9 @@ function encodeWeapon(w: Weapon, need: NeedOf): CompactWeapon {
     out.nt = w.notes.map((n) => intern(noteIndex, n));
   }
   if (w.shelling) out.sg = [intern(stringIndex, w.shelling.type), Number(w.shelling.level)];
-  const rf = internString(w.rapid_fire);
-  if (rf !== undefined) out.rf = rf;
+  if (Array.isArray(w.rapid_fire) && w.rapid_fire.length > 0) {
+    out.rf = w.rapid_fire.map((a) => [intern(stringIndex, a.name), a.level ?? 0]);
+  }
   const re = internString(w.recoil);
   if (re !== undefined) out.re = re;
   const rl = internString(w.reload);

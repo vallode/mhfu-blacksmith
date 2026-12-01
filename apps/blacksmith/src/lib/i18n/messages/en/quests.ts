@@ -179,6 +179,8 @@ export const quests = {
     empty: "This map has no gathering points or monsters.",
     /** Above the secret area's points, from the button under a map that leaves it out. */
     secretOffMap: "The game's map doesn't show the secret area.",
+    /** After `hint`: the map zooms with a pinch (Ctrl and the wheel on a computer) or a double-tap. */
+    zoomHint: "Pinch or double-tap the map to zoom.",
   },
   rewards: {
     /** Reward table headings, by kind (lib/quests REWARD_KINDS). */

@@ -97,7 +97,9 @@ Guild Cards at 3 (see "Code loader"); the table says which.
 | `farm.harvestAll`           | on       | △ at the farm's Item Box sends everything the farm holds to the Item Box (caps Guild Cards)                                      |
 | `pouch.bulkCombine`         | on       | The pouch's Combine asks how many at "Combine?" and makes them all at once (caps Guild Cards)                                    |
 | `pouch.itemSets`            | on       | An Item Sets row in the Item Box's menu: 16 pouch loadouts to register and load in one press (caps Guild Cards)                  |
+| `house.look`                | on       | Change Face, Gender and Voice rows in the house's Hair & Clothes (caps Guild Cards)                                              |
 | `guild.perks`               | on       | The Guild Hall Felyne keeps a tree of perks that Guild Points will buy for good (caps Guild Cards); off in randomfu              |
+| `hall.meals`                | on       | Sitting at the Gathering Hall's big table opens the Felyne Kitchen's meal menu, by the chefs hired (caps Guild Cards)            |
 | `monsterList.slainCaptured` | off      | The Monster List's card shows slain and captured counts, from the save, in place of one hunted count                             |
 | `boot.skip`                 | `normal` | A faster start: `title` (no notice, logos or intro movie) or `village` (straight into the last hunter)                           |
 
@@ -1177,19 +1179,23 @@ What it found (EU and JP (FUC), the same code at other addresses;
   over whatever was left. A Mining Point or Insect Thicket holds 4 items, a
   tree 8 and a hive 6 (one list per level); a field plot 12 items with
   amounts.
-- The prompt at an interaction point switches on the point's type (7 the
-  farm's Item Box, 6 the house's): each prints its button's " :" message and
-  its text, then a shared tail draws the banner and the button's sprite. An
-  NPC with a second choice gets a second banner a line (16) lower. The
-  village's interaction code takes □ for every type, and other buttons only
-  for NPCs, so △ at the box is free.
+- The prompt at an interaction point switches on the point's type (6 the
+  house's Item Box, 7 one without Change Equipment: the farm's, and the
+  Gathering Hall's too): each prints its button's " :" message and its text,
+  then a shared tail draws the banner and the button's sprite. An NPC with a
+  second choice gets a second banner a line (16) lower. The village's
+  interaction code takes □ for every type, and other buttons only for NPCs,
+  so △ at the box is free.
+- The hunter's stage, its u16 `+0x29A`, tells the two boxes apart: 0x2E
+  Pokke Farm, 0x55 the Gathering Hall. The prompt gets the hunter before its
+  switch, `hunter(*players, save[0x28])`, which the finder takes from there.
 
-The blob takes the farm box case's last message lookup (its text again, for
-the banner's width): it makes the game's call, draws its own line under the
-game's as an NPC's second choice is drawn, and on △ (the buttons the Item
-Box's menu reads, nothing while input is locked) sends it all with the
-reward screen's box calls. Not yet seen in game; the finder matches the EU
-and FUC discs.
+The blob takes the type 7 case's last message lookup (its text again, for
+the banner's width): it makes the game's call and, when the hunter's stage
+is the farm's, draws its own line under the game's as an NPC's second choice
+is drawn, and on △ (the buttons the Item Box's menu reads, nothing while
+input is locked) sends it all with the reward screen's box calls. The finder
+matches the EU, US, JP and FUC discs.
 
 ## Bulk combine
 
@@ -1288,6 +1294,67 @@ out-of-range branches go to Sell's case. Hook 8 takes Sell's run and draw calls 
 row 7 is open and calls Sell's otherwise) and box()'s message lookup (the
 new row's name). Without the blob the row is a second Sell Item. The finder
 matches the EU, US and FUC discs.
+
+## Face, gender and voice
+
+`house.look`: the house's Hair & Clothes menu gets Change Face,
+Change Gender and Change Voice rows after Change Hairstyle and Change
+Clothing, so the face, gender and voice picked when the hunter was made
+can be changed later. Change Face lists the creator's 32 faces and Change
+Voice its 17 voices, 8 a page (left and right turn the page); Change
+Gender lists Male and Female. Each list opens on the hunter's own choice,
+in `~C05`. The confirm button applies the highlighted one and the hunter
+is rebuilt in front of the mirror; picking the one the hunter has is
+refused. The rest of the look stays as it is. The save has no skin tone
+of its own (creation writes the sex, voice, clothing, face, hair and hair
+colour), and some of the creator's faces are darker. While
+the other gender is highlighted, the help says how many of the armor
+pieces taken off for the menu that gender can't wear; those stay in the
+Item Box when the menu closes, and the rest go back on. Change Voice
+doesn't play the voices, as the creator does. A change waits, with a
+refused sound, while the game's rebuild requests are all taken. It's blob
+code (`blob/face-gender.c`) on the START menu's hook, so it goes in with
+the START menu entry and caps Guild Cards.
+
+What it found (`lobby_task.ovl` and the EBOOT, EU, US and JP (FUC), the
+same code at other addresses; `src/patches/face-gender.ts` has the
+details):
+
+- The hunter's look is in the save's character block (`+0x4A0`): sex at
+  `+0x13` (0 male, 1 female), voice `+0x14`, clothing `+0x15`, face
+  `+0x16`, hair `+0x17`. The hunter object keeps copies, which the game
+  takes from the save when it rebuilds the hunter: `reload(queue)` (EU
+  0x09A7D290) queues that rebuild, as Change Clothing does after a pick,
+  and `busy(queue)` is nonzero until it's done. It takes the first free of
+  the queue's 8 requests (0x84 bytes each, 0 while free) and does nothing
+  when they're all taken, so the blob checks for one first.
+- The rebuild, a step a frame, picks the body's models by the hunter
+  object's copy of the sex (`+0x4E0`, the hunter from `hunter(*players,
+0)`, EU 0x088DCEBC), and copies the save's look into the object only
+  after them. So a change of gender alone kept the old body until the next
+  rebuild: the blob writes the object's copy as well as the save's.
+- Hair & Clothes is the house menu's page 1. Opening it sets its rows to 2,
+  takes the hunter's armor off (stashing the five pieces' box slots in the
+  menu object) and puts it back on as the menu closes, through an EBOOT
+  check that drops each piece whose armor row's HunterType byte (male 1,
+  female 2) doesn't have the hunter's gender, the one the hunter has by
+  then. So the blob leaves the stash alone and only counts those pieces
+  for the help: a change of gender and back keeps them all on.
+- The menu's list is `box()` from a template of 2 rows whose names are
+  lobby message IDs (box()'s names 5, a text getter call in the EBOOT);
+  the list has room for two more IDs after its own, and box() reads IDs
+  until the row count or an ID of 0xFFFF.
+- box() sets the text colour to the title's (`~C05`) and prints the title,
+  then the rows: a title that doesn't end with `~C00` leaves the rows in
+  the title's colour.
+
+In `lobby_task`, the page's rows and the template's become 5, the list's
+third and fourth IDs are Change Hairstyle's and Change Clothing's (its
+fifth is the next list's first), and the confirm sends rows 2 to 4 to
+Change Clothing's case. Hook 8 takes box()'s message lookup (the new rows'
+names), the caption's lookup (their help), and Change Clothing's run and
+draw calls (the blob runs the new rows when they're open and calls the
+game's otherwise). The finder matches the EU, US and FUC discs.
 
 ## Guild perks
 
@@ -1686,6 +1753,63 @@ back, and otherwise makes the game's call. The stacks, the Natives,
 Provoker, Vitals, Hoard, Weighted Knives, Remote Detonation, the carve,
 run and sheathe rates and the gates' counts run on the pad, HUD, quest
 frame, hit and rewards hooks.
+
+## Hall meals
+
+`hall.meals`: sitting down at the Gathering Hall's big table opens the
+Felyne Kitchen's meal menu, the kitchen's own: the same ingredients (their
+tier by the chefs hired, how many by the first chef's level) and the same
+price, so the chefs are still worth hiring. It opens only when there's a
+chef, the hunter hasn't eaten since the last quest and has the zenny; ×
+leaves it and the hunter stays seated. Once a meal's chosen and paid for,
+the hunter takes the table's drink (as ○ does there), and the kitchen's
+messages show as it's drunk: the stats, a kitchen skill, the chefs' XP. The
+hunter keeps drinking until the last one is closed; then the table's
+actions work as usual. The name plates are hidden from the menu until then,
+so they don't cover it, and START, SELECT, △ and □ are held back while the
+menu is up. It's blob code
+(`blob/hall-meals.c`) on the START menu's hook, so it goes in with the
+START menu entry and caps Guild Cards.
+
+What it found (EU, US and JP (FUC), the same code at other addresses;
+`src/patches/hall-meals.ts` has the details):
+
+- The kitchen is an object in `game_sub.ovl` (EU `*0x09CFB898`), there in
+  every town area, the hall too. lobby_task's kitchen calls `open(k)` (EU
+  0x09C1CAF0), which starts the menu with the tier at `k+0x80` (chefs less
+  one), then `run(k)` (EU 0x09C1CB38) every frame: it reads the buttons,
+  draws the menu and pays, and gives 1 once a meal's chosen, -1 when the
+  menu is left. Before it, `chefs(k)` and `price(k, chefs)` against the save's zenny.
+- After the choice: `server(k)` picks the chef who serves, `rolls(k)` and
+  `mark(k)` roll and mark the chefs' kitchen skills, `meal(k, player)`
+  finds the meal the ingredients make (`k+0xD0`); `finish(k)` shows the
+  messages, adds the meal's stats to the save (`+0x69938`, which the next
+  quest takes) and its kitchen skill, and gives the chefs XP; `eaten(k)`
+  sets the save's eaten flag (`+0x69936`, cleared by a quest); `unmark(k)`
+  clears the marks.
+- At the table the hunter's town action (category `+0x298`, sub-action
+  `+0x299`, step `+0x1D5`) is 0/15 sitting down and 0/16 seated; the
+  actions' switch in `lobby_task` calls `seated(hunter, sub)` (EU
+  0x09AABFA8) for both, and at step 2 it reads the buttons: ○ drinks
+  (`set(hunter, 0, 18)`), 0x8000 stands up, the rest are gestures. The
+  message box's open byte is the HUD's (`*0x089CBBEC`) `+0x10F8`.
+- The drink (EU 0x09AAC358, the switch's case for 18) plays motion 611 with
+  `play(hunter, 611, 6, 0)` (EU 0x088D5C74) and, once the hunter's motion
+  flags (`+0xBC`) have bit 0 clear, plays the seated motion and sets 16.
+- The town HUD (EU 0x088351F0) draws every hunter's name plate (the name
+  and its shadow, through the HUD's printer) with `names(hud, 0)` (EU
+  0x08835470), from one call for each of its modes. Found by tracing the
+  printer's calls in PPSSPP while the name showed.
+
+Hook 8 takes the switch's calls to `seated` and the drink, and the HUD's
+four calls of the name plates. The blob runs the menu in place of step 2's
+buttons and starts the drink; at its first frame of step 1 it finishes the
+meal, and while a message is up it plays motion 611 again each time it
+ends, in place of the drink's return to the seat. The name plates are
+skipped from the menu until the table's buttons are back. The drink waits
+20 frames after each message closes, for the next one. If the hunter's
+action leaves the table (0/15 to 0/18) some other way, the blob lets go: a
+meal already paid for still takes hold, and the name plates come back.
 
 ## Paint
 

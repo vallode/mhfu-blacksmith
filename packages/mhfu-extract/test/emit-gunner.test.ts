@@ -84,14 +84,23 @@ test("emitBowgunAmmo masks shot table capacities by the gun's ShotCoatings bits"
   ]);
 });
 
-test("emitRapidFire names each ammo once, in bit order", () => {
+test("emitRapidFire names each ammo once, in bit order, as the ammo lists do", () => {
   assert.equal(emitRapidFire(undefined), null);
-  assert.equal(emitRapidFire(0x1), "Normal S Lv1");
+  assert.deepEqual(emitRapidFire(0x1), [{ name: "Normal S", level: 1 }]);
   // Azure Sakura (0x12) and Felyne Ragdoll (0x8001).
-  assert.equal(emitRapidFire(0x12), "Normal S Lv2|Pierce S Lv1");
-  assert.equal(emitRapidFire(0x8001), "Normal S Lv1|Flaming S");
-  // Absolute Bow: bits 14 and 15 are both Flaming S.
-  assert.equal(emitRapidFire(0x74020), "Pierce S Lv1|Flaming S|Water S|Thunder S|Freeze S");
+  assert.deepEqual(emitRapidFire(0x12), [
+    { name: "Normal S", level: 2 },
+    { name: "Pierce S", level: 1 },
+  ]);
+  assert.deepEqual(emitRapidFire(0x8001), [{ name: "Normal S", level: 1 }, { name: "Flame S" }]);
+  // Absolute Bow: bits 14 and 15 are both Flame S.
+  assert.deepEqual(emitRapidFire(0x74020), [
+    { name: "Pierce S", level: 1 },
+    { name: "Flame S" },
+    { name: "Water S" },
+    { name: "ThunderS" },
+    { name: "Freeze S" },
+  ]);
 });
 
 test("emitGunnerDetails maps reload, recoil, max attack and rapid fire for a light bowgun", () => {
@@ -100,7 +109,7 @@ test("emitGunnerDetails maps reload, recoil, max attack and rapid fire for a lig
   assert.equal(details.recoil, "Moderate");
   // (90 + 50) * 1.2: the committed attack 108 plus 60.
   assert.equal(details.max_attack, 168);
-  assert.equal(details.rapid_fire, "Normal S Lv1");
+  assert.deepEqual(details.rapid_fire, [{ name: "Normal S", level: 1 }]);
   assert.ok(!("coatings" in details));
 
   const heavy = emitGunnerDetails(

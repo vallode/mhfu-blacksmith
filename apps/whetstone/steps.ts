@@ -56,6 +56,7 @@ const optionSteps: Step[] = [
       "Pokke Farm",
       "Guild Hall",
       "Item pouch",
+      "Hair & Clothes",
       "Improve pips",
       "Key quests",
       "Quest end",
@@ -95,6 +96,7 @@ export const SECTION_ICONS: Record<string, Sprite> = {
   "Pokke Farm": { icon: "ore", tint: "var(--color-gem-blue)" },
   "Guild Hall": { icon: "coin", tint: "var(--color-gem-yellow)" },
   "Item pouch": { icon: "fluid", tint: "var(--color-gem-green)" },
+  "Hair & Clothes": { icon: "helmet", tint: "var(--color-gem-pink)" },
   "Improve pips": { icon: "great-sword", tint: "var(--color-gem-orange)" },
   "Key quests": { icon: "star", tint: "var(--color-gem-yellow)" },
   "Quest end": { icon: "ticket", tint: "var(--color-gem-green)" },
@@ -142,7 +144,7 @@ export const PRESETS: readonly Preset[] = [
   {
     name: "Defaults",
     points: [
-      "Guild perks, Send All to Item Box, improve pips, harvest all, bulk combine and item sets",
+      "Guild perks, hall meals, Send All to Item Box, improve pips, harvest all, bulk combine, item sets and look changes",
       "Everything else as the game has it",
     ],
     changes: {},

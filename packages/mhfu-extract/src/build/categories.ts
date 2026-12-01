@@ -217,7 +217,7 @@ export const CATEGORIES: Record<CategoryName, Category> = {
       { field: "coatings", kind: "set" },
       { field: "shots", kind: "scalar" },
       { field: "max_attack", kind: "scalar" },
-      { field: "rapid_fire", kind: "joined-set" },
+      { field: "rapid_fire", kind: "set" },
       { field: "reload", kind: "scalar" },
       { field: "recoil", kind: "scalar" },
       { field: "ammo", kind: "ammo" },

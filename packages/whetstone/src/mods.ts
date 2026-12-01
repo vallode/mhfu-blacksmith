@@ -42,6 +42,12 @@ import {
   itemSetsReport,
   prepareItemSets,
 } from "./patches/item-sets.js";
+import {
+  type FaceGender,
+  faceGenderObjects,
+  faceGenderReport,
+  prepareFaceGender,
+} from "./patches/face-gender.js";
 import { damageObjects, findDamageExterns } from "./patches/damage.js";
 import { patchElementMotion } from "./patches/element-motion.js";
 import { eliteObjects, findEliteExterns } from "./patches/elite.js";
@@ -57,6 +63,12 @@ import {
 } from "./patches/game-hooks.js";
 import { type Harvest, harvestObjects, harvestReport, prepareHarvest } from "./patches/harvest.js";
 import { type Perks, perksObjects, perksReport, preparePerks } from "./patches/perks.js";
+import {
+  type HallMeals,
+  hallMealsObjects,
+  hallMealsReport,
+  prepareHallMeals,
+} from "./patches/hall-meals.js";
 import { findHitboxExterns, hitboxObjects } from "./patches/hitboxes.js";
 import {
   type ImprovePips,
@@ -524,14 +536,19 @@ export function applyMods(
     const harvestOn = settings["farm.harvestAll"];
     const combineOn = settings["pouch.bulkCombine"];
     const itemSetsOn = settings["pouch.itemSets"];
+    const lookOn = settings["house.look"];
     const perksOn = settings["guild.perks"];
+    const hallMealsOn = settings["hall.meals"];
     if (sendAllOn && typeof sites === "string")
       reports.push(notApplied("Send All to Item Box", sites));
     if (pipsOn && typeof sites === "string") reports.push(notApplied("Improve pips", sites));
     if (harvestOn && typeof sites === "string") reports.push(notApplied("Harvest all", sites));
     if (combineOn && typeof sites === "string") reports.push(notApplied("Bulk combine", sites));
     if (itemSetsOn && typeof sites === "string") reports.push(notApplied("Item sets", sites));
+    if (lookOn && typeof sites === "string")
+      reports.push(notApplied("Face, gender and voice", sites));
     if (perksOn && typeof sites === "string") reports.push(notApplied("Guild perks", sites));
+    if (hallMealsOn && typeof sites === "string") reports.push(notApplied("Hall meals", sites));
     if (
       (hit ||
         monsterHp ||
@@ -544,7 +561,9 @@ export function applyMods(
         harvestOn ||
         combineOn ||
         itemSetsOn ||
-        perksOn) &&
+        lookOn ||
+        perksOn ||
+        hallMealsOn) &&
       typeof sites !== "string"
     ) {
       const found = prepareMenu(game.eboot!, sites);
@@ -560,7 +579,9 @@ export function applyMods(
         if (harvestOn) reports.push(notApplied("Harvest all", found));
         if (combineOn) reports.push(notApplied("Bulk combine", found));
         if (itemSetsOn) reports.push(notApplied("Item sets", found));
+        if (lookOn) reports.push(notApplied("Face, gender and voice", found));
         if (perksOn) reports.push(notApplied("Guild perks", found));
+        if (hallMealsOn) reports.push(notApplied("Hall meals", found));
       } else {
         optional.push(...menuObjects());
         Object.assign(externs, found.externs);
@@ -628,6 +649,17 @@ export function applyMods(
         itemSets = found;
       }
     }
+    // Face, gender and voice: four calls of the menu's hook and Hair & Clothes' new rows, so they go in (and out) with them.
+    let faceGender: FaceGender | null = null;
+    if (menus && lookOn) {
+      const found = prepareFaceGender(game.eboot!, game.lobbyTask, externs.rf_box!);
+      if (typeof found === "string") reports.push(notApplied("Face, gender and voice", found));
+      else {
+        optional.push(...faceGenderObjects());
+        Object.assign(externs, found.externs);
+        faceGender = found;
+      }
+    }
     // Guild perks: calls of the menu's hook, so they go in (and out) with them.
     let perks: Perks | null = null;
     if (menus && perksOn && typeof sites !== "string") {
@@ -638,6 +670,18 @@ export function applyMods(
         Object.assign(externs, found.externs, { rf_perks_board: options.perksBoard ? 2 : 1 });
         Object.assign(data, found.data ?? {});
         perks = found;
+      }
+    }
+    // Hall meals: calls of the menu's hook (the table, the drink and the town HUD's name plates),
+    // so they go in (and out) with them.
+    let hallMeals: HallMeals | null = null;
+    if (menus && hallMealsOn) {
+      const found = prepareHallMeals(game.eboot!, game.lobbyTask, game.gameSub);
+      if (typeof found === "string") reports.push(notApplied("Hall meals", found));
+      else {
+        optional.push(...hallMealsObjects());
+        Object.assign(externs, found.externs);
+        hallMeals = found;
       }
     }
     // The target camera: a call of the menu's hook, so it goes in (and out) with
@@ -684,7 +728,9 @@ export function applyMods(
         harvest ||
         combine ||
         itemSets ||
-        perks)
+        faceGender ||
+        perks ||
+        hallMeals)
     ) {
       // Hook 8's other calls; harvest.c, combine.c and perks.c know theirs by its site.
       const calls = [
@@ -692,6 +738,8 @@ export function applyMods(
         ...(targetCamera?.calls ?? []),
         ...(improvePips?.calls ?? []),
       ];
+      // hall-meals.c knows its calls by their target.
+      if (hallMeals) calls.push(...hallMeals.calls);
       if (harvest) {
         externs.rf_harvest_site = FIRST_CALL_SITE + calls.length;
         calls.push(...harvest.calls);
@@ -705,6 +753,13 @@ export function applyMods(
         externs.rf_item_sets_run_site = FIRST_CALL_SITE + calls.length + 1;
         externs.rf_item_sets_draw_site = FIRST_CALL_SITE + calls.length + 2;
         calls.push(...itemSets.calls);
+      }
+      if (faceGender) {
+        externs.rf_look_label_site = FIRST_CALL_SITE + calls.length;
+        externs.rf_look_caption_site = FIRST_CALL_SITE + calls.length + 1;
+        externs.rf_look_run_site = FIRST_CALL_SITE + calls.length + 2;
+        externs.rf_look_draw_site = FIRST_CALL_SITE + calls.length + 3;
+        calls.push(...faceGender.calls);
       }
       if (perks) {
         externs.rf_perks_site = FIRST_CALL_SITE + calls.length;
@@ -897,6 +952,33 @@ export function applyMods(
             ),
           );
         }
+      }
+      if (faceGender) {
+        if (loader.applied && !wentLean) {
+          faceGender.patch(edits.overlay(game.lobbyTask));
+          reports.push(faceGenderReport());
+        } else {
+          reports.push(
+            notApplied(
+              "Face, gender and voice",
+              loader.applied
+                ? "it goes in with the START menu entry, which didn't fit"
+                : "the code loader isn't on this disc",
+            ),
+          );
+        }
+      }
+      if (hallMeals) {
+        reports.push(
+          loader.applied && !wentLean
+            ? hallMealsReport()
+            : notApplied(
+                "Hall meals",
+                loader.applied
+                  ? "it goes in with the START menu entry, which didn't fit"
+                  : "the code loader isn't on this disc",
+              ),
+        );
       }
       if (perks && loader.applied && !wentLean && options.perksBoard) {
         testing.push(
