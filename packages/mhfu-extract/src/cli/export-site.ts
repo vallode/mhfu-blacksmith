@@ -14,8 +14,8 @@
  * Values are model IDs (0 = none); the site rebuilds the file paths from
  * them (src/lib/models.ts). Keys are the site's own names.
  *
- * Monsters map by game ID: `emmodel/emNN.pac` is `emID[NN]` in the vendored
- * monster.enum, matched to `data/monsters/*.json` by name. Weapons and armor
+ * Monsters map by game ID: `emmodel/emNN.pac` is emID NN, named by the
+ * built-in table and matched to `data/monsters/*.json` by name. Weapons and armor
  * map through the EBOOT: each weapon/armor table entry (indexed by the game's
  * equipment ID, named in game-data's equipment-ids.json view) holds the model ID of its
  * `weapon/weNNN.pac` or `player/<m|f>/<folder>/...pac`. That needs a

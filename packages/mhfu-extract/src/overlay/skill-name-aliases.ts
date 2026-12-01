@@ -1,12 +1,10 @@
 /**
  * Legacy-spelling aliases for `SkillID` names, used only by `diff`.
  *
- * This table does **not** change what `extract` emits. The extracted output keeps the extractor's own skill
- * names (the `SkillID` table, currently bootstrapped from the vendored
- * mhp2g-patterns `.enum` file; see `strings/names.ts`). The goal is to
- * build all of `data/` from the disc eventually, so the extractor's
- * spelling is the canonical one and the committed site spelling is the
- * legacy one. `diff` rewrites committed skill names through this table
+ * This table does **not** change what `extract` emits. The extracted output
+ * keeps the game's own skill names (the `SkillID` table, `strings/names.ts`),
+ * so that spelling is the canonical one and the older site spellings are
+ * legacy ones. `diff` rewrites committed skill names through this table
  * before comparing, so a different spelling of the same skill tree is not
  * reported as a mismatch. A different skill or a different amount still
  * is.

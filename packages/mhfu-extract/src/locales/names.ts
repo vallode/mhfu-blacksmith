@@ -1,8 +1,7 @@
 /**
  * Turns the disc's translated name tables (strings/translations.ts), which
  * are indexed by game ID, into locale sections keyed by the **site's** English
- * name. The site's names differ from the enums' in places (MHFU renames,
- * spelling fixes), so IDs go through what the repo already maps:
+ * name. IDs go through what the repo already maps:
  *
  * - weapons and armor: game-data's equipment-ID view (slot -> ID -> site item),
  *   the same table `build-data` pairs equipment with;

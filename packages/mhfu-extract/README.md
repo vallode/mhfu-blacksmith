@@ -895,7 +895,7 @@ Bomber, flag `0x10` recipes (traps and drugged meats) with Trap Master.
 Flag `0x01` recipes need the Alchemy skill or the Alchemy Guide. The
 Bullet Limit skill makes every combine give the largest amount. Flags
 `0x04` and `0x08` are only read by the combine menu's drawing code. The
-skill numbers are the `Skills 2` list in `equip.enum`: 69 Bomber,
+skill numbers are activation IDs (see "Skills"): 69 Bomber,
 153-158 Combine Success, 159 Bullet Limit, 160 Alchemy, 194 Trap Master.
 
 `extract` writes `combinations.json` in list order, and `build-data`
@@ -2486,11 +2486,6 @@ not automated in CI) — see git history for the specific findings, notably:
 - `EquipmentCreateTable`/`EquipUpgradeTable`'s section counts (transcribed
   from `eboot.hexpat`) are correct: the computed end-of-table byte offset for
   each matches the real gap to the next declared table's address exactly.
-- The vendored `.enum` files' declared `str Name[N]` header counts are
-  unreliable (off from the actual parsed string count for _every_ table, not
-  just an isolated one-off) — `src/strings/enums.ts` trusts the parsed count,
-  which matches real stat-table lengths exactly, including `ChestArmorID`
-  (420 names, 420 stat entries) once you stop trusting its header's claimed 435.
 
 `test/translations.test.ts` reads synthetic message files by table and
 index, and `test/locales.test.ts` runs `locales` end to end on a synthetic

@@ -10,9 +10,11 @@ below.
 ## Vendored / ported material
 
 - **`vendor/mhp2g-patterns/`** — [IncognitoMan/mhp2g-patterns](https://github.com/IncognitoMan/mhp2g-patterns)
-  (MIT). ImHex binary pattern definitions and name enums for MHP2G/MHFU's
-  EBOOT.BIN, quest, and overlay formats. Vendored verbatim under
-  `vendor/mhp2g-patterns/LICENSE`. This is the primary source for every
+  (MIT). ImHex binary pattern definitions for MHP2G/MHFU's EBOOT.BIN, quest,
+  and overlay formats. Vendored verbatim under
+  `vendor/mhp2g-patterns/LICENSE`, without the project's name enums, which
+  the patterns `#include`: names come from the game disc
+  (`src/strings/names.ts`). This is the primary source for every
   struct layout and memory address used in `src/tables/`, `src/monsters/`,
   and `src/quests/`.
 - **`vendor/fuctool/filelist.csv`** — [FUComplete/FUCTool](https://github.com/FUComplete/FUCTool)

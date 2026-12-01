@@ -1,6 +1,6 @@
 /**
  * The game IDs `data/` didn't hold before records carried their own, from
- * the extractor's tables: skill trees (`SkillID`, through the site's
+ * the extractor's tables (`strings/names.ts`): skill trees (`SkillID`, through the site's
  * spelling aliases), monsters (`overlay/monsters.json`, then `emID`) and
  * maps (`MAP_NAMES`). game-data's `importLegacy` used them to move `data/`
  * to IDs; tests use them to write fixtures from named data.
@@ -17,7 +17,7 @@ import {
   type LegacyIdSources,
 } from "game-data";
 import { canonicalSkillName } from "../overlay/skill-name-aliases.js";
-import { loadEnums } from "../strings/enums.js";
+import { nameTables } from "../strings/names.js";
 import { MAP_NAMES } from "../tables/quest-maps.js";
 
 const OVERLAY_MONSTERS = path.join(
@@ -28,9 +28,7 @@ const OVERLAY_MONSTERS = path.join(
 );
 
 export function legacyIdSources(): LegacyIdSources {
-  const enums = loadEnums();
-  const skills = (enums.get("SkillID") ?? []).map((s) => s.trim());
-  const monsters = (enums.get("emID") ?? []).map((s) => s.trim());
+  const { SkillID: skills = [], emID: monsters = [] } = nameTables();
   const overlay = new Map(
     (
       JSON.parse(readFileSync(OVERLAY_MONSTERS, "utf-8")) as {

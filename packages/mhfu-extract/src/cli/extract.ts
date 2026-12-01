@@ -441,7 +441,7 @@ export async function runExtract(options: ExtractOptions): Promise<ExtractionMan
 
   // Only the EU disc's English text is known: its monster names and
   // descriptions. Names go in before anything is emitted, so every file
-  // names monsters alike; elsewhere they come from monster.enum.
+  // names monsters alike; elsewhere they are the built-in ones.
   const messages =
     manifest.region === "eu" ? await loadEnglishMessages(options.unpacked, manifest.region) : null;
   const monsterNames = messages ? loadMonsterNames(messages, reader) : null;
@@ -450,7 +450,7 @@ export async function runExtract(options: ExtractOptions): Promise<ExtractionMan
     console.log(
       `Monster names: ${monsterNames.filter((n) => n !== null).length - MONSTER_NAME_OVERLAY.length} from the disc, ${MONSTER_NAME_OVERLAY.length} from overlay/monster-names.json.`,
     );
-  else console.warn(`Warning: region "${manifest.region}" names monsters from monster.enum.`);
+  else console.warn(`Warning: region "${manifest.region}" takes the built-in monster names.`);
 
   // JP keeps its original, unchanged fast path: static addresses +
   // JP-specific structural self-checks (verifyOffsets(), offsets.ts).
