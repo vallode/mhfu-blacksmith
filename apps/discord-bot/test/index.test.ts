@@ -49,6 +49,13 @@ describe("the index", () => {
     assert.ok(
       index.monsters.every((m) => m.card?.startsWith(`/embed/cards/monsters/${m.slug}.png?v=`)),
     );
+    const rathalos = index.monsters.find((m) => m.name === "Rathalos")!;
+    assert.match(rathalos.hitzoneCard ?? "", /^\/embed\/cards\/hitzones\/rathalos\.png\?v=/);
+    assert.ok(
+      index.monsters.every(
+        (m) => !m.hitzoneCard || m.hitzoneCard.startsWith(`/embed/cards/hitzones/${m.slug}.png?v=`),
+      ),
+    );
   });
 
   it("names only monsters the data has in its nicknames", () => {

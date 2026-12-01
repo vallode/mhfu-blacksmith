@@ -5,15 +5,15 @@ Cloudflare Worker set as the application's **Interactions Endpoint URL**:
 Discord POSTs each slash command and autocomplete keystroke to it and takes
 the response as the reply, so there's no gateway process to keep running.
 
-| Command               | Reply                                                                                   |
-| --------------------- | --------------------------------------------------------------------------------------- |
-| `/monster name:`      | The monster page's card, with Hitzones, Drops and Quests buttons and the page link      |
-| `/item name:`         | The item's card: the best monster drops and quest rewards with their chances            |
-| `/weapon name:`       | The weapon's card: stats, sharpness, upgrades and materials; links to its page and tree |
-| `/quest name:`        | The quest's goal, map, time, zenny, monsters with their HP there, main rewards, unlock  |
-| `/settings string:`   | A RandomFU settings string's seed, preset and every option it changes                   |
-| `/sets request:`      | A plain-English request as a set builder search: a link that opens with it filled in    |
-| Look up in Blacksmith | On any message (right-click › Apps): the monsters, items, weapons and quests it names   |
+| Command               | Reply                                                                                                       |
+| --------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `/monster name:`      | The monster page's card and its 3×3 hitzone grid, with Hitzones, Drops and Quests buttons and the page link |
+| `/item name:`         | The item's card: the best monster drops and quest rewards with their chances                                |
+| `/weapon name:`       | The weapon's card: stats, sharpness, upgrades and materials; links to its page and tree                     |
+| `/quest name:`        | The quest's goal, map, time, zenny, monsters with their HP there, main rewards, unlock                      |
+| `/settings string:`   | A RandomFU settings string's seed, preset and every option it changes                                       |
+| `/sets request:`      | A plain-English request as a set builder search: a link that opens with it filled in                        |
+| Look up in Blacksmith | On any message (right-click › Apps): the monsters, items, weapons and quests it names                       |
 
 Each reply is an embed with the site's card as its image, the game icon in
 its author line and the bar in the rarity's colour. A monster's buttons swap
@@ -54,9 +54,10 @@ lists the quests named for it, then the rest it's in, by board and stars.
   game-data's `readData`, and the site's own slug functions, so every link is
   a page's address. It's generated (`pnpm index`) and bundled into the
   Worker; the whole script is about 375 KB gzipped.
-- The cards are the site's. Monster cards are drawn at build time
-  (`generate-embeds`); weapon, item and drops cards are drawn on request by
-  the site's Worker from data the build writes (`src/lib/detail-card.ts` in
+- The cards are the site's. Monster cards and their 3×3 hitzone grids are
+  drawn at build time (`generate-embeds`); weapon, item and drops cards are
+  drawn on request by the site's Worker from data the build writes
+  (`src/lib/detail-card.ts` in
   `apps/blacksmith`) and cached. The index stores each card's path with a
   version taken from what it shows, so Discord fetches it again only when it
   changes.
@@ -138,8 +139,8 @@ Run the Worker locally behind a tunnel and point a test application's
 Interactions Endpoint URL at the tunnel. Secrets go in `.dev.vars`
 (`DISCORD_PUBLIC_KEY=…`, `OPENCODE_API_KEY=…`). `pnpm --filter blacksmith
 generate-embeds` draws the embed images into the site's `public/`. The Worker
-serves them itself, so `ASSET_URL` takes icons and monster cards from the
-tunnel and links still go to the live site. The weapon, item and drops cards
+serves them itself, so `ASSET_URL` takes icons, monster cards and hitzone
+grids from the tunnel and links still go to the live site. The weapon, item and drops cards
 come from the site's Worker, not from `public/`, so they only show once the
 site is deployed with the same data (point `ASSET_URL` at the live site to
 see them):

@@ -28,6 +28,8 @@ export interface MonsterEntry {
   crowns?: { mini: number; silver: number; gold: number };
   /** Its page's large card (hitzones, status, crowns, quest stars), a path on the site. */
   card?: string;
+  /** Its 3×3 hitzone grid (one silhouette per damage type), a path on the site. */
+  hitzoneCard?: string;
   /** Its portrait on the scroll, a path on the site. */
   icon?: string;
   /** Its drops card at each rank it has a drop table for, in rank order. */

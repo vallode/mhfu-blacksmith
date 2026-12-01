@@ -214,10 +214,10 @@ describe("the message command", () => {
   it("posts a quest with the rest in one reply", async () => {
     const answer = messageOf(await call(lookUp("slay the great kut-ku")));
     const post = messageOf(await call(press(answer, buttons(answer).at(-1)!.custom_id)));
-    assert.deepEqual(
-      post.embeds?.map((e) => e.title),
-      ["Slay the Great Kut-Ku!", "Yian Kut-Ku"],
-    );
+    assert.equal(post.embeds?.[0]?.title, "Slay the Great Kut-Ku!");
+    assert.equal(post.embeds?.[1]?.title, "Yian Kut-Ku");
+    // The monster's reply also carries its hitzone grid as a second embed.
+    assert.match(post.embeds?.[2]?.image?.url ?? "", /\/embed\/cards\/hitzones\/yian-kut-ku\.png/);
   });
 
   it("says so when the message names nothing", async () => {

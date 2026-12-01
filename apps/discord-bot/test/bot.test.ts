@@ -111,6 +111,10 @@ describe("/monster, /item, /weapon", () => {
       embed?.image?.url ?? "",
       /^https:\/\/mhfu\.vallode\.com\/embed\/cards\/monsters\/rathalos\.png\?v=/,
     );
+    assert.match(
+      m.embeds?.[1]?.image?.url ?? "",
+      /^https:\/\/mhfu\.vallode\.com\/embed\/cards\/hitzones\/rathalos\.png\?v=/,
+    );
     assert.deepEqual(embed?.author, {
       name: "Flying Wyvern · Large monster",
       icon_url: "https://mhfu.vallode.com/embed/icons/monster-rathalos.png",
@@ -287,6 +291,7 @@ describe("a monster's tabs", () => {
 
   it("opens Drops at High Rank, with a menu of the other ranks", async () => {
     const m = updated(await call(press(`mt:${rathalos.id}:drops`)));
+    assert.equal(m.embeds?.length, 1);
     assert.equal(m.embeds?.[0]?.title, "Rathalos · High Rank drops");
     assert.match(
       m.embeds?.[0]?.image?.url ?? "",
@@ -320,6 +325,7 @@ describe("a monster's tabs", () => {
   it("goes back to the card", async () => {
     const m = updated(await call(press(`mt:${rathalos.id}:card`)));
     assert.match(m.embeds?.[0]?.image?.url ?? "", /\/embed\/cards\/monsters\/rathalos\.png/);
+    assert.match(m.embeds?.[1]?.image?.url ?? "", /\/embed\/cards\/hitzones\/rathalos\.png/);
   });
 
   it("gives anyone but the asker a copy of their own", async () => {
