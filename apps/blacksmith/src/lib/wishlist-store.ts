@@ -9,6 +9,7 @@
  * Reads never throw (blocked storage reads as an empty list); a write that
  * fails (storage full or blocked) returns false.
  */
+import { currentGearSlug } from "./renamed-gear";
 import { useCallback, useSyncExternalStore } from "react";
 import { ARMOR_RANKS, ARMOR_SLOTS, WEAPON_TYPES } from "./constants";
 import {
@@ -54,19 +55,33 @@ export function isCount(n: unknown): n is number {
   return Number.isInteger(n) && (n as number) >= 1 && (n as number) <= MAX_ENTRY_COUNT;
 }
 
+/** The entry under its gear's page now, for one saved before a rename. */
+function moved(entry: WishlistEntry): WishlistEntry {
+  if (entry.kind === "armor")
+    return { ...entry, slug: currentGearSlug(`armor/${entry.slot}/${entry.rank}`, entry.slug) };
+  if (entry.kind !== "weapon") return entry;
+  const now = (slug: string) => currentGearSlug(`weapon/${entry.type}`, slug);
+  const out = { ...entry, slug: now(entry.slug) };
+  if (typeof out.from === "string") out.from = now(out.from);
+  if (out.made !== undefined) out.made = now(out.made);
+  return out;
+}
+
 /** The stored list, without anything malformed or listed twice. */
 export function parseWishlist(raw: string | null): WishlistEntry[] {
   try {
     const parsed = JSON.parse(raw ?? "[]") as unknown;
     if (!Array.isArray(parsed)) return [];
     const seen = new Set<string>();
-    return parsed.filter((e): e is WishlistEntry => {
-      if (!isEntry(e)) return false;
-      const key = entryKey(e);
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
+    return parsed
+      .filter(isEntry)
+      .map(moved)
+      .filter((e) => {
+        const key = entryKey(e);
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
   } catch {
     return [];
   }

@@ -13,9 +13,10 @@
  * This is intentionally the *only* place in the pipeline that resolves a
  * numeric ID to a display name, so swapping the bootstrap source for a real
  * disc-extracted string table later is a one-function change — everything
- * else in tables/ works with raw IDs and calls into this module. Monster
- * names already come from the disc when `extract` reads an EU disc
- * (`useMonsterNames`, `monster-names.ts`).
+ * else in tables/ works with raw IDs and calls into this module. When
+ * `extract` reads an EU disc, monster names already come from it
+ * (`useMonsterNames`, `monster-names.ts`), as do the names in `items.json`
+ * and `skills.json` (`skill-item-names.ts`).
  *
  * Every enum table's *declared* `str Name[N]` header count disagrees with
  * its actual entry count (an authoring quirk in the vendored file, not a

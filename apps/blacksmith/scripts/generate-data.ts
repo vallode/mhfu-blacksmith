@@ -51,6 +51,7 @@ import {
 } from "../src/lib/constants";
 import { slugify, armorSlugs } from "../src/lib/slug";
 import { groupArmorVersions, type ArmorVersion } from "../src/lib/armor-versions";
+import { redirects, renamedGear } from "./lib/renamed-gear";
 import type {
   Weapon,
   ArmorPiece,
@@ -905,6 +906,15 @@ const walkImages = (dir: string) => {
 walkImages(imagesDir);
 imageUrls.sort();
 fs.writeFileSync(path.join(outDir, "image-manifest.json"), JSON.stringify(imageUrls));
+
+// Renamed gear's old pages (scripts/lib/renamed-gear.ts): redirects for
+// their addresses, and the list the site reads saved picks by.
+const moved = renamedGear(dataDir);
+fs.writeFileSync(
+  path.join(root, "src", "lib", "renamed-gear.json"),
+  `${JSON.stringify(moved, null, 2)}\n`,
+);
+fs.writeFileSync(path.join(root, "public", "_redirects"), redirects(moved));
 
 // Game text in other languages (scripts/lib/locales.ts).
 for (const locale of buildLocaleBundles(dataDir)) {

@@ -52,9 +52,11 @@ import {
 import {
   hasArmorWord,
   hasSearchLinkParams,
+  currentSkillName,
   parseSearchLink,
   withoutSearchLink,
 } from "@/lib/search-link";
+import { currentArmorHref } from "@/lib/renamed-gear";
 import { codeFromPath, sharePath } from "@/lib/set-link";
 import {
   cantWear,
@@ -133,6 +135,9 @@ function readForm(): Form {
       (Partial<Form> & { ownedOnly?: boolean }) | null;
     const { ownedOnly, ...rest } = saved ?? {};
     const form = { ...DEFAULT_FORM, ...rest };
+    form.skills = form.skills.map(currentSkillName);
+    form.locked = form.locked.map(currentArmorHref);
+    form.excluded = form.excluded.map(currentArmorHref);
     // The form used to have an "Owned armor only" switch.
     if (ownedOnly && !rest.ownedArmor) form.ownedArmor = "only";
     return form;
@@ -294,6 +299,10 @@ export default function SetBuilderClient() {
     url.search = withoutSearchLink(search);
     window.history.replaceState(window.history.state, "", url);
     const link = parseSearchLink(search);
+    if (link) {
+      link.lock = link.lock.map(currentArmorHref);
+      link.exclude = link.exclude.map(currentArmorHref);
+    }
     if (!link) return;
     const hunter = { hunterType: link.hunterType ?? form.hunterType, sex: form.sex };
     // Pieces named by a word, only those the hunter could wear: the rest

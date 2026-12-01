@@ -171,7 +171,7 @@ region-independent weapon-stat bytes at different real shifts per table:
 `weaponsGunner`/`decorationSkills`/`sharpnessTable`/`bowgunShotTable`/
 `bowChargeTable`/`dualAttributeWeapons`/`equipmentCreate`/
 `equipmentUpgrade`/`modelToWeaponType` vs. `0x2f60` for `itemTable`/
-`decorationValues`, all in the same EU EBOOT). English names are
+`decorationValues`, all in the same EU EBOOT). English equipment names are
 bootstrapped from the `mhp2g-patterns` enums (not disc strings), so table
 coverage for a region doesn't block English output either way.
 
@@ -263,8 +263,9 @@ Open:
   `m00001`-`m01013` and the last 32 real quests (`m30070` onwards) got
   non-quest names. A region-aware unpack (see "`DATA.BIN`") fixes it.
 - `diff` compares stats, not text: names come from the English
-  `mhp2g-patterns` enums for every region, except monster names on the EU
-  disc (see "Monster names"). Committed skill names are
+  `mhp2g-patterns` enums for every region, except monster, item and skill
+  names on the EU disc (see "Monster names", "Items" and "Skills"), so on a
+  disc-named `data/` it lists renamed equipment as unmatched. Committed skill names are
   rewritten to the extractor's spelling before comparing (see "Overlay
   data").
 
@@ -1606,11 +1607,18 @@ pixel = (local + stageOrigin) * zoom / size * 150 + (1 - zoom) * 76
 
 ### Items
 
-`src/emit/items.ts` writes each item's rarity, carry limit, price, icon and
-colour from the EBOOT's item table (`src/tables/items.ts`) to `items.json`,
-and `build-data` writes them into `data/items.json` by ID
-(`src/build/items.ts`), keeping the names, aliases and regions as committed.
+`src/emit/items.ts` writes each item's name, rarity, carry limit, price, icon
+and colour to `items.json`, and `build-data` writes them into
+`data/items.json` and `data/strings/en.json` by ID (`src/build/items.ts`),
+adding any item the files lack and keeping a renamed one's old name as an
+alias. The stats are from the EBOOT's item table (`src/tables/items.ts`).
 `item-icons` writes the icons themselves (see below).
+
+- **Names** (EU): table 1 of message file 19, indexed by ItemID
+  (`src/strings/skill-item-names.ts`). 15 IDs are `dummy` on the EU disc
+  (other releases' event tickets and items, 91–939): their committed names
+  stay, as do `regions`, aliases and the Japanese names. On other regions
+  `extract` names items from the `ItemID` enum, which `build-data` ignores.
 
 - **Layout**: 24 bytes per ItemID, the same layout as the decorations'
   table, which is entries 948–1116 of this one. The table runs on through
@@ -1649,6 +1657,43 @@ and `build-data` writes them into `data/items.json` by ID
   with the item's colour.
 - The three placeholder IDs (`placeholder` in `data/items.json`) get no
   stats.
+
+### Skills
+
+`src/emit/skills.ts` writes `skills.json` (EU only), and `build-data`'s
+`skills` target writes it into `data/skills.json` and the `skill` and
+`skill_activation` strings by `SkillID` (`src/build/skills.ts`).
+
+- **Names**: table 0 of message file 19. A tree's is at 806 + its `SkillID`,
+  an activation's at 906 + its ID.
+- **Activation table** (EU `0x089B7B60`, found by its first bytes): 7 bytes
+  per tree, Paralysis (2) to Auto-Reload (99), ending in `0xFF`: the tree,
+  then the activation at −20, −15, −10, +10, +15 and +20 points (0 for
+  none). Each activation is written once, at the fewest points that give it.
+- **Torso Up** (tree 1) has no row, as the code handles it; it is written
+  with one skill, its own name, at 10 points.
+- Trees keep the order of `data/skills.json`. Skills have no aliases, so
+  `apps/blacksmith`'s `currentSkillName` (`src/lib/search-link.ts`) reads
+  the spellings older links and saved forms used.
+
+### Equipment names
+
+`extract` writes `equipment-names.json` (EU only): every weapon's and armor
+piece's name by ID, from tables 3 (melee), 5 (ranged), 7, 9, 11, 13 and 15
+(helmet to leggings) of message file 19. The US disc's names are the same.
+`build-data`'s `equipment-names` target renames the strings in
+`data/strings/en.json` to them, keeping each old name as an alias
+(`src/build/equipment-names.ts`); slots the disc calls `dummy` keep their
+committed names. The other files `extract` writes still name equipment from
+the enums, which `build-data` only reads back as IDs.
+
+A rename moves the piece's page on the site: `generate-data` redirects the
+old address and the site reads saved picks under the new one
+(`apps/blacksmith/scripts/lib/renamed-gear.ts`; commit the
+`src/lib/renamed-gear.json` it rewrites). After a rename, also rerun
+`locales` (it keys translations by English name, and keeps the old keys
+until they're deleted) and check the model manifests
+(`apps/blacksmith/public/models/manifest/`), which are keyed by name too.
 
 ### Shops
 
@@ -2281,7 +2326,7 @@ by `str_tbl.pac`'s layout) once the EU layout is known.
 ## Building `data/` from the disc
 
 `data/armor/*.json`, `data/weapons/*.json`, `data/decorations.json`,
-the rarity, carry limit and price in `data/items.json`, `data/quests/*.json`, `data/gathering.json`, `data/shops.json`,
+`data/items.json`, `data/skills.json`, `data/quests/*.json`, `data/gathering.json`, `data/shops.json`,
 `data/combinations.json` and the hitzones and drops in `data/monsters/*.json`
 are generated from an EU (ULES01213) disc with `build-data`. The disc is the source of truth for every field it holds.
 Every field it doesn't hold is kept from the committed files.
