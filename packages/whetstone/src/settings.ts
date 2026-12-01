@@ -41,6 +41,7 @@ export interface WhetstoneSettings {
   "hud.attackHitboxes": boolean;
   "elites.enabled": boolean;
   "elites.chance": number;
+  "pact.enabled": boolean;
   "quests.keyLabel": boolean;
   "rewards.sendAll": boolean;
   "smithy.improvePips": boolean;
@@ -407,6 +408,18 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     enabledBy: "elites.enabled",
   },
   {
+    key: "pact.enabled",
+    section: "Hunter's Pact",
+    label: "Hunter's Pact",
+    help: "At the start of each quest, base camp offers three random pacts: a penalty for a reward. Take any, or none.",
+    points: [
+      "Penalties like tougher monsters, half the time, one cart or no supplies",
+      "Rewards you with more zenny, items or gear: harder penalties pay more and rarer rewards",
+    ],
+    type: { kind: "boolean" },
+    default: false,
+  },
+  {
     key: "quests.keyLabel",
     section: "Key quests",
     label: "Mark key quests",
@@ -456,7 +469,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
   },
   {
     key: "guild.perks",
-    section: "Guild Hall",
+    section: "Guild perks",
     label: "Guild perks",
     help: "The Guild Hall Felyne keeps a tree of perks Guild Points buy for good, opened by hunting each monster, questing in each area and more.",
     type: { kind: "boolean" },

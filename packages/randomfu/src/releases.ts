@@ -17,4 +17,7 @@ export interface Release {
   changes: readonly { option?: OptionKey; text: string }[];
 }
 
-export const RELEASES: readonly Release[] = [{ version: 25, whetstone: "2026.12.01", changes: [] }];
+export const RELEASES: readonly Release[] = [
+  { version: 26, whetstone: "2026.12.01.2", changes: [] },
+  { version: 25, whetstone: "2026.12.01", changes: [] },
+];

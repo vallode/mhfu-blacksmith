@@ -10,8 +10,8 @@
  *   a monster is capturable here if some Village or Guild quest on the
  *   disc hunts it (`capturableMonsters`).
  * - **Capture** one of them (0x101), if it's capturable: the game's kill
- *   check fails the quest when a goal with 0x100 is killed (`game/goals.ts`).
- *   No quest on the disc asks for one.
+ *   check fails the quest when a goal with 0x100 is killed (Whetstone's
+ *   `game/goals.ts`). No quest on the disc asks for one.
  * - **Slay N** of one of its small monsters (0x201), N about a third to a
  *   half of how many the quest has of it, as the disc's own slay goals ask
  *   (15 of 31 Blangos, 20 of 52 Genprey). Only a quest that asked for small
@@ -67,6 +67,7 @@ import {
 } from "whetstone/src/game/quest-text.js";
 import { readSpawns } from "../game/spawns.js";
 import { questTier } from "whetstone/src/game/tiers.js";
+import { capturableMonsters } from "whetstone/src/game/capturable.js";
 import type { Edits } from "whetstone/src/edits.js";
 import { questLabel, type MonsterNames } from "whetstone/src/names.js";
 import type { Rng } from "../rng.js";
@@ -116,24 +117,6 @@ export type GoalKind = "hunt" | "capture" | "slay";
 export function goalKind(goal: Goal): GoalKind {
   if (goal.flags & GOAL_CAPTURE) return "capture";
   return goal.flags & GOAL_SLAY ? "slay" : "hunt";
-}
-
-/**
- * Large monsters the disc's Village and Guild quests hunt with flag 1
- * alone: the ones that can be captured (`game/goals.ts`). From the quests
- * as they are on the disc.
- */
-export function capturableMonsters(quests: readonly LoadedQuest[]): Set<number> {
-  const out = new Set<number>();
-  for (const quest of quests) {
-    if (!questTier(quest.parsed)) continue;
-    const { payload } = quest.file;
-    const large = new Set(readSpawns(payload, quest.parsed.header).large.map((s) => s.monsterId));
-    for (const goal of setGoals(payload)) {
-      if (goal.flags === HUNT_FLAGS && large.has(goal.id)) out.add(goal.id);
-    }
-  }
-  return out;
 }
 
 /**

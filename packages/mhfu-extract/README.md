@@ -1986,7 +1986,7 @@ The goals live in the header instead:
   delivery (flag 2) counts the item. The disc gives flag 1 ("Hunt") only to
   large monsters that can be captured, 0x201 ("Slay") to small monsters and
   the rest, 0x18004 to elder dragons (cleared by a repel), 2 to deliveries.
-  randomfu's `src/game/goals.ts` has the details.
+  Whetstone's `src/game/goals.ts` has the details.
 - **Two objective slots** at `0x28` and `0x30`, each
   `{ u32 kind, u16 id, u8 count, u8 slot }`. These are the hexpat's
   unnamed `UnknPTR3`, `Unkn1`, `Unkn2` and `Unkn3`, worked out on the EU

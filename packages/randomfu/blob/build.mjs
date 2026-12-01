@@ -41,7 +41,6 @@ const FLAGS = [
 
 // name: sources; each object's TS goes in src/blob.
 const BLOBS = {
-  pact: ["pact.c"],
   unknownQuests: ["unknown-quests.c"],
 };
 

@@ -160,6 +160,8 @@ const assets = [
   "images/cycle.png",
   "images/heavenly.png",
   "images/crown-gold.png",
+  "images/coin.png",
+  "images/scale.png",
   "images/monsters/felyne.png",
   "images/monsters/rathalos.png",
   "images/monsters/flying-wyvern.png",

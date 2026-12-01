@@ -25,6 +25,16 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2026.12.01.2",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "pact.enabled",
+        text: "The Hunter's Pact, until now RandomFU's alone, is a Whetstone option: at the start of each quest, base camp offers three pacts, each a penalty for a reward. With Guild perks on, the Guild chart's Pact island comes with it.",
+      },
+    ],
+  },
+  {
     version: "2026.12.01",
     savesCarryOver: true,
     changes: [
