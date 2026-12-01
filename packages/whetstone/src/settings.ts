@@ -597,13 +597,19 @@ export function encodeWhetstoneSettings(settings: WhetstoneSettings): string {
   return encodePayload("WS", payload);
 }
 
-/** Decodes a settings string. `version` is the Whetstone version it was made with. */
+/**
+ * Decodes a settings string. `version` is the Whetstone version it was made
+ * with: a date, or a number for strings made before the dates
+ * (`formatWhetstoneVersion`).
+ */
 export function decodeWhetstoneSettings(value: string): {
   settings: WhetstoneSettings;
-  version: number;
+  version: string | number;
 } {
   const { v, ...options } = decodePayload("WS", value);
-  if (typeof v !== "number") throw new SettingsError("That settings string is damaged");
+  if (typeof v !== "number" && typeof v !== "string") {
+    throw new SettingsError("That settings string is damaged");
+  }
   return { settings: applyWhetstoneSettings(defaultWhetstoneSettings(), options), version: v };
 }
 

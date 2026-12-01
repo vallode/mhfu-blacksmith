@@ -55,7 +55,7 @@ export function formatReport(
     "",
     `Settings: ${encodeWhetstoneSettings(settings)}`,
     `Disc:     ${game.discId} (${game.region})`,
-    `Version:  v${WHETSTONE_VERSION}`,
+    `Version:  ${WHETSTONE_VERSION}`,
     "",
     ...describeWhetstoneSettings(settings).map((line) => `  ${line}`),
     "",

@@ -21,7 +21,7 @@ import {
   type WhetstoneKey,
   type WhetstoneSettings,
 } from "whetstone/src/settings.js";
-import { WHETSTONE_VERSION } from "whetstone/src/version.js";
+import { WHETSTONE_VERSION, formatWhetstoneVersion } from "whetstone/src/version.js";
 import type { Request, Response, Segment } from "./protocol.js";
 import {
   OPTION_STEPS,
@@ -750,7 +750,7 @@ function init(): void {
         $("share-status"),
         version === WHETSTONE_VERSION
           ? "Loaded the settings string."
-          : `Loaded. It was made with Whetstone v${version} and this is v${WHETSTONE_VERSION}: the options are the same, the patches may differ.`,
+          : `Loaded. It was made with Whetstone ${formatWhetstoneVersion(version)} and this is ${WHETSTONE_VERSION}: the options are the same, the patches may differ.`,
         "ok",
       );
     } catch (error) {

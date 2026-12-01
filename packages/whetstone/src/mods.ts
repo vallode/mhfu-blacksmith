@@ -628,6 +628,7 @@ export function applyMods(
       } else {
         optional.push(...menuObjects());
         Object.assign(externs, found.externs);
+        Object.assign(data, found.data);
         menus = found.sites;
       }
     }

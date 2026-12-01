@@ -9,7 +9,7 @@ import {
   assembleHooks,
   type HookSites,
 } from "../src/patches/game-hooks.js";
-import { menuObjects } from "../src/patches/menu.js";
+import { menuObjects, menuVersion } from "../src/patches/menu.js";
 import { BOX_SIGNATURE } from "../src/patches/menu.js";
 import { hi16, jalTo } from "../src/patches/mips.js";
 import {
@@ -66,6 +66,8 @@ function screen(o: { loaded?: boolean } = {}) {
     [...decodeObjects(RUNTIME_OBJECTS), ...menuObjects(), ...sendAllObjects()],
     BLOB,
     EXTERNS,
+    Infinity,
+    { rf_version: menuVersion() },
   );
   const cpu = new Cpu();
   if (o.loaded !== false) cpu.write(BLOB, blob.image);
