@@ -97,6 +97,7 @@ Guild Cards at 3 (see "Code loader"); the table says which.
 | `farm.harvestAll`           | on       | △ at the farm's Item Box sends everything the farm holds to the Item Box (caps Guild Cards)                                      |
 | `pouch.bulkCombine`         | on       | The pouch's Combine asks how many at "Combine?" and makes them all at once (caps Guild Cards)                                    |
 | `pouch.itemSets`            | on       | An Item Sets row in the Item Box's menu: 16 pouch loadouts to register and load in one press (caps Guild Cards)                  |
+| `house.look`                | on       | Change Face, Gender and Voice rows in the house's Hair & Clothes (caps Guild Cards)                                              |
 | `guild.perks`               | on       | The Guild Hall Felyne keeps a tree of perks that Guild Points will buy for good (caps Guild Cards); off in randomfu              |
 | `monsterList.slainCaptured` | off      | The Monster List's card shows slain and captured counts, from the save, in place of one hunted count                             |
 | `boot.skip`                 | `normal` | A faster start: `title` (no notice, logos or intro movie) or `village` (straight into the last hunter)                           |
@@ -1288,6 +1289,67 @@ out-of-range branches go to Sell's case. Hook 8 takes Sell's run and draw calls 
 row 7 is open and calls Sell's otherwise) and box()'s message lookup (the
 new row's name). Without the blob the row is a second Sell Item. The finder
 matches the EU, US and FUC discs.
+
+## Face, gender and voice
+
+`house.look`: the house's Hair & Clothes menu gets Change Face,
+Change Gender and Change Voice rows after Change Hairstyle and Change
+Clothing, so the face, gender and voice picked when the hunter was made
+can be changed later. Change Face lists the creator's 32 faces and Change
+Voice its 17 voices, 8 a page (left and right turn the page); Change
+Gender lists Male and Female. Each list opens on the hunter's own choice,
+in `~C05`. The confirm button applies the highlighted one and the hunter
+is rebuilt in front of the mirror; picking the one the hunter has is
+refused. The rest of the look stays as it is. The save has no skin tone
+of its own (creation writes the sex, voice, clothing, face, hair and hair
+colour), and some of the creator's faces are darker. While
+the other gender is highlighted, the help says how many of the armor
+pieces taken off for the menu that gender can't wear; those stay in the
+Item Box when the menu closes, and the rest go back on. Change Voice
+doesn't play the voices, as the creator does. A change waits, with a
+refused sound, while the game's rebuild requests are all taken. It's blob
+code (`blob/face-gender.c`) on the START menu's hook, so it goes in with
+the START menu entry and caps Guild Cards.
+
+What it found (`lobby_task.ovl` and the EBOOT, EU, US and JP (FUC), the
+same code at other addresses; `src/patches/face-gender.ts` has the
+details):
+
+- The hunter's look is in the save's character block (`+0x4A0`): sex at
+  `+0x13` (0 male, 1 female), voice `+0x14`, clothing `+0x15`, face
+  `+0x16`, hair `+0x17`. The hunter object keeps copies, which the game
+  takes from the save when it rebuilds the hunter: `reload(queue)` (EU
+  0x09A7D290) queues that rebuild, as Change Clothing does after a pick,
+  and `busy(queue)` is nonzero until it's done. It takes the first free of
+  the queue's 8 requests (0x84 bytes each, 0 while free) and does nothing
+  when they're all taken, so the blob checks for one first.
+- The rebuild, a step a frame, picks the body's models by the hunter
+  object's copy of the sex (`+0x4E0`, the hunter from `hunter(*players,
+0)`, EU 0x088DCEBC), and copies the save's look into the object only
+  after them. So a change of gender alone kept the old body until the next
+  rebuild: the blob writes the object's copy as well as the save's.
+- Hair & Clothes is the house menu's page 1. Opening it sets its rows to 2,
+  takes the hunter's armor off (stashing the five pieces' box slots in the
+  menu object) and puts it back on as the menu closes, through an EBOOT
+  check that drops each piece whose armor row's HunterType byte (male 1,
+  female 2) doesn't have the hunter's gender, the one the hunter has by
+  then. So the blob leaves the stash alone and only counts those pieces
+  for the help: a change of gender and back keeps them all on.
+- The menu's list is `box()` from a template of 2 rows whose names are
+  lobby message IDs (box()'s names 5, a text getter call in the EBOOT);
+  the list has room for two more IDs after its own, and box() reads IDs
+  until the row count or an ID of 0xFFFF.
+- box() sets the text colour to the title's (`~C05`) and prints the title,
+  then the rows: a title that doesn't end with `~C00` leaves the rows in
+  the title's colour.
+
+In `lobby_task`, the page's rows and the template's become 5, the list's
+third and fourth IDs are Change Hairstyle's and Change Clothing's (its
+fifth is the next list's first), and the confirm sends rows 2 to 4 to
+Change Clothing's case. Hook 8 takes box()'s message lookup (the new rows'
+names), the caption's lookup (their help), and Change Clothing's run and
+draw calls (the blob runs the new rows when they're open and calls the
+game's otherwise). The finder matches the EU, US and FUC discs.
 
 ## Guild perks
 

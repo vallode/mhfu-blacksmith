@@ -42,6 +42,12 @@ import {
   itemSetsReport,
   prepareItemSets,
 } from "./patches/item-sets.js";
+import {
+  type FaceGender,
+  faceGenderObjects,
+  faceGenderReport,
+  prepareFaceGender,
+} from "./patches/face-gender.js";
 import { damageObjects, findDamageExterns } from "./patches/damage.js";
 import { patchElementMotion } from "./patches/element-motion.js";
 import { eliteObjects, findEliteExterns } from "./patches/elite.js";
@@ -524,6 +530,7 @@ export function applyMods(
     const harvestOn = settings["farm.harvestAll"];
     const combineOn = settings["pouch.bulkCombine"];
     const itemSetsOn = settings["pouch.itemSets"];
+    const lookOn = settings["house.look"];
     const perksOn = settings["guild.perks"];
     if (sendAllOn && typeof sites === "string")
       reports.push(notApplied("Send All to Item Box", sites));
@@ -531,6 +538,8 @@ export function applyMods(
     if (harvestOn && typeof sites === "string") reports.push(notApplied("Harvest all", sites));
     if (combineOn && typeof sites === "string") reports.push(notApplied("Bulk combine", sites));
     if (itemSetsOn && typeof sites === "string") reports.push(notApplied("Item sets", sites));
+    if (lookOn && typeof sites === "string")
+      reports.push(notApplied("Face, gender and voice", sites));
     if (perksOn && typeof sites === "string") reports.push(notApplied("Guild perks", sites));
     if (
       (hit ||
@@ -544,6 +553,7 @@ export function applyMods(
         harvestOn ||
         combineOn ||
         itemSetsOn ||
+        lookOn ||
         perksOn) &&
       typeof sites !== "string"
     ) {
@@ -560,6 +570,7 @@ export function applyMods(
         if (harvestOn) reports.push(notApplied("Harvest all", found));
         if (combineOn) reports.push(notApplied("Bulk combine", found));
         if (itemSetsOn) reports.push(notApplied("Item sets", found));
+        if (lookOn) reports.push(notApplied("Face, gender and voice", found));
         if (perksOn) reports.push(notApplied("Guild perks", found));
       } else {
         optional.push(...menuObjects());
@@ -628,6 +639,17 @@ export function applyMods(
         itemSets = found;
       }
     }
+    // Face, gender and voice: four calls of the menu's hook and Hair & Clothes' new rows, so they go in (and out) with them.
+    let faceGender: FaceGender | null = null;
+    if (menus && lookOn) {
+      const found = prepareFaceGender(game.eboot!, game.lobbyTask, externs.rf_box!);
+      if (typeof found === "string") reports.push(notApplied("Face, gender and voice", found));
+      else {
+        optional.push(...faceGenderObjects());
+        Object.assign(externs, found.externs);
+        faceGender = found;
+      }
+    }
     // Guild perks: calls of the menu's hook, so they go in (and out) with them.
     let perks: Perks | null = null;
     if (menus && perksOn && typeof sites !== "string") {
@@ -684,6 +706,7 @@ export function applyMods(
         harvest ||
         combine ||
         itemSets ||
+        faceGender ||
         perks)
     ) {
       // Hook 8's other calls; harvest.c, combine.c and perks.c know theirs by its site.
@@ -705,6 +728,13 @@ export function applyMods(
         externs.rf_item_sets_run_site = FIRST_CALL_SITE + calls.length + 1;
         externs.rf_item_sets_draw_site = FIRST_CALL_SITE + calls.length + 2;
         calls.push(...itemSets.calls);
+      }
+      if (faceGender) {
+        externs.rf_look_label_site = FIRST_CALL_SITE + calls.length;
+        externs.rf_look_caption_site = FIRST_CALL_SITE + calls.length + 1;
+        externs.rf_look_run_site = FIRST_CALL_SITE + calls.length + 2;
+        externs.rf_look_draw_site = FIRST_CALL_SITE + calls.length + 3;
+        calls.push(...faceGender.calls);
       }
       if (perks) {
         externs.rf_perks_site = FIRST_CALL_SITE + calls.length;
@@ -891,6 +921,21 @@ export function applyMods(
           reports.push(
             notApplied(
               "Item sets",
+              loader.applied
+                ? "it goes in with the START menu entry, which didn't fit"
+                : "the code loader isn't on this disc",
+            ),
+          );
+        }
+      }
+      if (faceGender) {
+        if (loader.applied && !wentLean) {
+          faceGender.patch(edits.overlay(game.lobbyTask));
+          reports.push(faceGenderReport());
+        } else {
+          reports.push(
+            notApplied(
+              "Face, gender and voice",
               loader.applied
                 ? "it goes in with the START menu entry, which didn't fit"
                 : "the code loader isn't on this disc",

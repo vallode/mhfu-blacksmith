@@ -46,6 +46,7 @@ export interface WhetstoneSettings {
   "farm.harvestAll": boolean;
   "pouch.bulkCombine": boolean;
   "pouch.itemSets": boolean;
+  "house.look": boolean;
   "guild.perks": boolean;
   "monsterList.slainCaptured": boolean;
   "boot.skip": "normal" | "title" | "village";
@@ -431,6 +432,14 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     section: "Item pouch",
     label: "Item sets",
     help: "The Item Box gets an Item Sets row: 16 pouch loadouts. Register the pouch as a set, name it, then load it in one press: the pouch goes to the box and the set's items come back out.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "house.look",
+    section: "Hair & Clothes",
+    label: "Change face, gender and voice",
+    help: "The house's Hair & Clothes gets Change Face, Change Gender and Change Voice rows, so the face, gender and voice picked at the start can be changed later. Armor only the other gender can wear goes back to the Item Box.",
     type: { kind: "boolean" },
     default: true,
   },
