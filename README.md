@@ -32,7 +32,7 @@ Thank you to all the people below, and anyone I missed, for the invaluable help 
 - Yaas
 - Zack
 
-Weapon, armor and item names and stats, and skill trees with their activations, come from the game disc (`packages/mhfu-extract`). Other spellings of item names, other releases' items and the Japanese names were first imported from the MIT-licensed datamines [Daigo829/mhfu-save-viewer](https://github.com/Daigo829/mhfu-save-viewer) and [IncognitoMan/mhp2g-patterns](https://github.com/IncognitoMan/mhp2g-patterns), whose enums the extractor also still reads. The first skill table and some other skill spellings came from the MIT-licensed [Kolyn090/mhfu-db](https://github.com/Kolyn090/mhfu-db) (Kolyn090, Gustavo Augustini). The set builder is modelled on Athena's Armor Set Search.
+Weapon, armor and item names and stats, and skill trees with their activations, come from the game disc (`packages/mhfu-extract`). Other spellings of item names, other releases' items and the Japanese names were first imported from the MIT-licensed datamines [Daigo829/mhfu-save-viewer](https://github.com/Daigo829/mhfu-save-viewer) and [IncognitoMan/mhp2g-patterns](https://github.com/IncognitoMan/mhp2g-patterns), whose struct layouts the extractor also follows. The first skill table and some other skill spellings came from the MIT-licensed [Kolyn090/mhfu-db](https://github.com/Kolyn090/mhfu-db) (Kolyn090, Gustavo Augustini). The set builder is modelled on Athena's Armor Set Search.
 
 ## Repository layout
 

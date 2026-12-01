@@ -4,10 +4,10 @@
  * shipping disc bytes (vallode/mhfu-blacksmith#10, max defence; and the
  * `sex`/`hunter_type` recheck).
  *
- * Per piece: its slot, `index` (the `HeadArmorID`/... enum position), the
+ * Per piece: its slot, `index` (the `HeadArmorID`/... ID), the
  * resolved name, every byte of the 40-byte struct, and the decoded fields.
- * Names come from the enum tables already in this repo (`strings/enums.ts`),
- * not from the disc.
+ * Names come from the built-in table (`strings/names.ts`),
+ * not from the disc being read.
  *
  * Also dumped, as candidates for the defence-per-upgrade-level data:
  * - the seven armor sphere `EquipUpgrade` entries at the end of

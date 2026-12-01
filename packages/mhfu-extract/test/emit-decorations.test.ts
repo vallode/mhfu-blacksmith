@@ -83,9 +83,8 @@ test("emitDecorations reproduces the real Paralysis Jewel entry end-to-end", () 
 test("emitDecorations skips decoration slots with no resolvable name", () => {
   const reader = buildParalysisJewelFixture();
   const decorations = emitDecorations(reader);
-  // Every other slot in this fixture is all-zero bytes; readItemTable's
-  // enum bootstrap either resolves a real name (from the disc-independent
-  // .enum file) or the placeholder is skipped — either way nothing should
+  // Every other slot in this fixture is all-zero bytes; the built-in table
+  // either names a slot or the placeholder is skipped — either way nothing should
   // throw, and the one entry we hand-populated must be present exactly once.
   assert.equal(decorations.filter((d) => d.name === "Paralysis Jewel").length, 1);
 });
