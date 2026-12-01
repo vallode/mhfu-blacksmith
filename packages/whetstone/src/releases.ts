@@ -25,12 +25,22 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
-    version: "2026.12.01.11",
+    version: "2026.12.01.12",
     savesCarryOver: true,
     changes: [
       {
         option: "boot.skip",
         text: "Straight to Press START has the title's music and sounds again: skipping the notice and logos also skipped loading them, so the title menu was silent.",
+      },
+    ],
+  },
+  {
+    version: "2026.12.01.11",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "monsterList.bestiary",
+        text: "The Overview and Status pages no longer list the Damage button, which only changes the Hitzones page.",
       },
     ],
   },

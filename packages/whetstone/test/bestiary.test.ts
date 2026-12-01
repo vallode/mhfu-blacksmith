@@ -5,6 +5,7 @@ import { BESTIARY_ART, BESTIARY_ART_SIZE, BESTIARY_FAMILIES } from "../src/besti
 import { decodeObjects, linkBlob } from "../src/blob/link.js";
 import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
 import {
+  BESTIARY_BOOKS,
   DESCRIPTION_COLUMNS,
   ENTRY_SIZE,
   LIST_DRAW_CALL,
@@ -182,8 +183,12 @@ const EXTERNS = {
 };
 const B = { up: 0x10, right: 0x20, down: 0x40, left: 0x80, l: 0x100, r: 0x200, triangle: 0x1000 };
 
+/** The Info items, Lynian Info to Fatalis Info: the save's item flags say which are bought. */
+const ALL_INFO = Array.from({ length: 29 }, (_, i) => 831 + i);
+const ITEM_FLAGS = 0x6ac54;
+
 /** The blob with the Bestiary, its hooks, and the menu's calls to them, in a CPU. */
-function book(externs: Record<string, number> = {}) {
+function book(externs: Record<string, number> = {}, infoBooks: readonly number[] = ALL_INFO) {
   const bestiary = prepareBestiary(bestiaryGame()) as Bestiary;
   const blob = linkBlob(
     [...decodeObjects(RUNTIME_OBJECTS), ...bestiaryObjects()],
@@ -219,6 +224,10 @@ function book(externs: Record<string, number> = {}) {
   });
   for (const { target } of bestiary.calls) {
     cpu.native.set(target, () => assert.fail("the game's Monster List ran"));
+  }
+  for (const item of infoBooks) {
+    const at = SAVE + ITEM_FLAGS + (item >> 5) * 4;
+    cpu.setU32(at, (cpu.u32(at) | (1 << (item & 31))) >>> 0);
   }
   cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
   return {
@@ -282,6 +291,43 @@ test("the Monster List is the book: its pages, kinds of damage and families", ()
   f = g.frame(B.l);
   f = g.frame(B.l);
   assert.ok(f.prints.some((p) => p.includes("Poison")));
+});
+
+test("monsters stay ??? until their Info book is bought, and the cursor skips them", () => {
+  // Tigrex Info only: Rathian, the family's first, is locked; the cursor is on Tigrex.
+  const g = book({}, [841]);
+  let f = g.frame();
+  assert.ok(f.prints.includes("???"), "locked monsters read ???");
+  assert.ok(f.prints.includes("Tigrex"), "the bought one shows");
+  assert.ok(!f.prints.includes("Rathian") && !f.prints.includes("Pink Rathian"));
+  f = g.frame(B.down);
+  f = g.frame(B.up);
+  assert.ok(f.prints.includes("Tigrex"));
+  // Tigrex and Giadrome's Bird Wyvern Info: Down skips the locked, and right hops to the next known family.
+  const h = book({}, [841, 836]);
+  f = h.frame(B.right);
+  assert.ok(f.prints.includes("- Bird Wyverns"));
+  assert.ok(f.prints.includes("Giadrome"));
+  assert.ok(!f.prints.includes("Hypnocatrice"), "its own book is needed");
+  f = h.frame(B.right);
+  assert.ok(f.prints.includes("Tigrex"), "back to the first family with a known monster");
+  // Nothing bought: everything ???, and a note.
+  f = book({}, []).frame();
+  assert.ok(!f.prints.includes("Rathian"));
+  assert.ok(f.prints.some((p) => p.includes("to fill the Bestiary")));
+});
+
+test("each monster's books are Info items of its kind", () => {
+  for (const [emId, books] of Object.entries(BESTIARY_BOOKS)) {
+    assert.ok(
+      BESTIARY_ART.some((m) => m.id === Number(emId)),
+      `${emId} is in the Bestiary`,
+    );
+    for (const b of books) assert.ok(b >= 1 && b <= 29, `${emId}: ${b}`);
+  }
+  for (const { id } of BESTIARY_ART) {
+    assert.ok(BESTIARY_BOOKS[id], `${id} has a book`);
+  }
 });
 
 test("on a disc whose menus back out with ×, the help says ×", () => {

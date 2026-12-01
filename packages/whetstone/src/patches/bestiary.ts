@@ -63,6 +63,82 @@ import type { Report } from "../report.js";
 import type { HookCall } from "./game-hooks.js";
 import { codeSegment, findUnique, jumpTarget, maskImmediates } from "./mips.js";
 
+/**
+ * The Info books (items 831 Lynian Info to 859 Fatalis Info, bought in the
+ * Village, the Guild Hall and from the Peddler) that open each monster's
+ * pages, by emID: a book or two, as `item ID - 830`. The game marks one
+ * bought in the save's item flags. A monster not listed here is always open.
+ * The books are named for a species or a family, so a family's monsters
+ * share one unless the game has a book of their own (the Carapaceons' two
+ * books each open both).
+ */
+export const BESTIARY_BOOKS: Readonly<Record<number, readonly number[]>> = Object.fromEntries(
+  (
+    [
+      [2, [29]], // Fatalis (all three)
+      [36, [29]],
+      [71, [29]],
+      [7, [27]], // Lao-Shan Lung
+      [50, [27]],
+      [58, [28]], // Yama Tsukami
+      [33, [22]], // Kirin
+      [54, [23]], // Kushala Daora
+      [60, [23]],
+      [59, [24]], // Chameleos
+      [64, [25]], // Lunastra
+      [65, [26]], // Teostra
+      [1, [9]], // Flying Wyvern Info: Rathian, Rathalos, Khezu, Basarios, Gravios, Monoblos, Diablos
+      [37, [9]],
+      [42, [9]],
+      [11, [9]],
+      [49, [9]],
+      [41, [9]],
+      [15, [9]],
+      [45, [9]],
+      [22, [9]],
+      [17, [9]],
+      [47, [9]],
+      [26, [9]],
+      [44, [9]],
+      [14, [9]],
+      [43, [9]],
+      [75, [11]], // Tigrex
+      [81, [12]], // Nargacuga
+      [76, [13]], // Akantor
+      [88, [14]], // Ukanlos
+      [77, [6]], // Bird Wyvern Info
+      [27, [6]],
+      [28, [6]],
+      [31, [6]],
+      [6, [6]],
+      [38, [6]],
+      [20, [6]],
+      [39, [6]],
+      [82, [7]], // Hypnocatrice
+      [78, [8]], // Yian Garuga
+      [40, [8]],
+      [8, [15]], // Piscine Info: Cephadrome, Plesioth
+      [21, [15]],
+      [46, [15]],
+      [83, [16]], // Lavasioth
+      [68, [20]], // Pelagus Info: Bulldrome, Congalala, Blangonga
+      [52, [20]],
+      [85, [20]],
+      [51, [20]],
+      [84, [20]],
+      [53, [21]], // Rajang
+      [89, [21]],
+      [48, [17, 18]], // Carapaceon Info 1 and 2: Daimyo Hermitaur, Shogun Ceanataur
+      [86, [17, 18]],
+      [67, [17, 18]],
+      [87, [17, 18]],
+      [55, [19]], // Shen Gaoren
+      [80, [3]], // Neopteron Info: Vespoid Queen
+      [79, [2]], // Shakalaka Info: King Shakalaka
+    ] as const
+  ).map(([emId, books]) => [emId, books]),
+);
+
 /** `struct entry` in `blob/bestiary.c`: its size and fields' offsets. */
 export const ENTRY_SIZE = 244;
 export const MAX_PARTS = 8;
@@ -272,6 +348,8 @@ export function prepareBestiary(game: GameData): Bestiary | string {
     e.writeUInt8(parts.length, 14);
     e.writeUInt8(Math.min(tables[0]!.length, ZONE_ROWS), 15);
     e.writeUInt16LE(Math.min(m.chunk.baseHp, 0xffff), 16);
+    // 114: the Info books that open it (0 for none).
+    (BESTIARY_BOOKS[m.id] ?? []).forEach((book, j) => e.writeUInt8(book, 114 + j));
     // Tolerances: poison, paralysis, sleep, KO; each initial, increase, and duration (poison: damage).
     const t = m.chunk.tolerances;
     const status = [
