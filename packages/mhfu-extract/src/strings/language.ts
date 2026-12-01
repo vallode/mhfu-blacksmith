@@ -5,7 +5,6 @@
  * - The EU quest files' `LangPTRs` slots are named English, English,
  *   German, French, Spanish, Italian, English only by quest.hexpat's field
  *   names (see quests/parser.ts). Nothing else on the disc labels them.
- * - The EU name tables (strings/name-search.ts) carry no language at all.
  *
  * It scores each language from three kinds of evidence and normalizes by
  * the amount of text:
