@@ -6,6 +6,7 @@ import {
   createDataVersionCheck,
   dataVersionOf,
   DataVersionMismatch,
+  withDataVersion,
 } from "../src/lib/data-version";
 
 test("the first stamped file sets the version, a file from another one is refused", () => {
@@ -34,4 +35,19 @@ test("every object-shaped data file carries the same version as the manifest", (
     if (Array.isArray(body)) continue;
     assert.equal(dataVersionOf(body), manifest.version, file);
   }
+});
+
+test("a check made with its build's version refuses another version from the first file", () => {
+  const check = createDataVersionCheck("a");
+  assert.equal(check.version, "a");
+  assert.throws(
+    () => check.check("/data/dictionaries.json", { v: "old", strings: [] }),
+    (e) => e instanceof DataVersionMismatch && e.expected === "a" && e.got === "old",
+  );
+  check.check("/data/weapon-bow.json", { v: "a" });
+});
+
+test("withDataVersion adds the version as a query, so the precache doesn't match", () => {
+  assert.equal(withDataVersion("/data/weapon-bow.json", "a1"), "/data/weapon-bow.json?v=a1");
+  assert.equal(withDataVersion("/data/x.json?y=1", "a1"), "/data/x.json?y=1&v=a1");
 });

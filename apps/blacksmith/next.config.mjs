@@ -30,6 +30,25 @@ import { createHash } from "crypto";
 // ---------------------------------------------------------------------------
 const BUILD_ID = "2026-11-30";
 
+// The data version (the manifest's hash of public/data): the service worker's
+// cacheId, so data updates invalidate cleanly, and the page's own version
+// (NEXT_PUBLIC_DATA_VERSION, src/lib/data-version.ts).
+/** @type {string | undefined} */
+let dataVersion;
+let cacheId = "mhfu-blacksmith";
+try {
+  /** @type {{ version?: string }} */
+  const manifest = JSON.parse(
+    fs.readFileSync(path.join(process.cwd(), "public", "data", "data-manifest.json"), "utf-8"),
+  );
+  if (manifest.version) {
+    dataVersion = manifest.version;
+    cacheId = `mhfu-${manifest.version}`;
+  }
+} catch {
+  // manifest not generated yet (e.g. plain `next build` without the pipeline)
+}
+
 /** @type {import("next").NextConfig} */
 const dev = process.env.NODE_ENV === "development";
 
@@ -51,6 +70,10 @@ const nextConfig = {
   },
   experimental: { viewTransition: true },
   generateBuildId: () => BUILD_ID,
+  // The data this build was made with, so a page can tell its own build's
+  // /data files from another's (src/lib/data-version.ts). Not in `next dev`,
+  // where generate-data rewrites the files under a running server.
+  ...(!dev && dataVersion && { env: { NEXT_PUBLIC_DATA_VERSION: dataVersion } }),
   // Share links (/sets/<code>/<slug>/, SHARE_PATH in src/lib/set-link.ts) are
   // the set builder's page, served there by the Worker
   // (src/cloudflare/worker.ts). `next dev` has no Worker, so it does the same
@@ -136,18 +159,6 @@ const additionalManifestEntries = collectPrecacheEntries();
 // worker clears the page caches (worker/index.ts), so the fallback is never an
 // older build's page, whose chunks are gone.
 const PAGE_NETWORK_TIMEOUT = 4;
-// Version/cacheId from the data manifest hash so data updates invalidate cleanly.
-let cacheId = "mhfu-blacksmith";
-try {
-  /** @type {{ version?: string }} */
-  const manifest = JSON.parse(
-    fs.readFileSync(path.join(process.cwd(), "public", "data", "data-manifest.json"), "utf-8"),
-  );
-  if (manifest.version) cacheId = `mhfu-${manifest.version}`;
-} catch {
-  // manifest not generated yet (e.g. plain `next build` without the pipeline)
-}
-
 export default withPWA({
   dest: "public",
   cacheOnFrontEndNav: true,
