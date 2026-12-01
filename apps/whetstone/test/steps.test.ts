@@ -67,6 +67,7 @@ test("Recommended turns on the quality-of-life mods, and Defaults is the library
     "pouch.itemSets",
     "house.look",
     "hall.meals",
+    "hall.equipment",
   ] as const) {
     assert.equal(recommended[key], true, key);
   }
@@ -86,6 +87,7 @@ test("Recommended turns on the quality-of-life mods, and Defaults is the library
       "house.look",
       "guild.perks",
       "hall.meals",
+      "hall.equipment",
       "smithy.improvePips",
     ],
   );
