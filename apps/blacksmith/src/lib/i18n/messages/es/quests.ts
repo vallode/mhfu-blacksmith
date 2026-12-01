@@ -136,6 +136,7 @@ export const quests: Messages["quests"] = {
     hint: "Elige un punto o los monstruos de una zona para ver sus datos.",
     empty: "Este mapa no tiene puntos de recolección ni monstruos.",
     secretOffMap: "El mapa del juego no muestra la zona secreta.",
+    zoomHint: "Pellizca o toca dos veces el mapa para ampliarlo.",
   },
   rewards: {
     kinds: {

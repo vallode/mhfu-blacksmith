@@ -16,8 +16,10 @@ import {
   type SecretPoint,
 } from "@/lib/area-maps";
 import { areaNumber, SECRET_AREA } from "@/lib/area-numbers";
+import { useMapZoom } from "@/hooks/useMapZoom";
 import { useAreaMap, useItems } from "@/lib/client-data";
 import { cn } from "@/lib/cn";
+import { mapPoint } from "@/lib/map-zoom";
 import type { GatherKind, GatherPlace } from "@/lib/item-places";
 import { gatherPointsLabel, groupLabel } from "@/lib/i18n/place-labels";
 import type { GameText } from "@/lib/i18n/game-text";
@@ -36,7 +38,15 @@ const NODE_SPRITES: Partial<Record<GatherKind, string>> = {
 /** The monster-spawn marker: one claw for all of an area's monsters. */
 const SPAWN_SPRITE = "/images/claw.png";
 
-const percent = (pixels: number) => `${(pixels / AREA_MAP_SIZE) * 100}%`;
+/** A map point's place in its box, following the zoom (`useMapZoom`). */
+const zoomed = (pixels: number, offset: string) =>
+  `calc(var(${offset}, 0%) + ${(pixels / AREA_MAP_SIZE) * 100}% * var(--zoom, 1))`;
+
+/**
+ * Marker art: the 16px sprites at 20px, or at their own 16px on a map under
+ * 400px wide (phones), where 20px covers too much of it.
+ */
+const markerArt = "size-[2rem] @max-[40rem]:scale-80";
 
 /**
  * An area's monsters as one marker: the white claw. The selected marker's
@@ -49,7 +59,7 @@ function MonsterAreaMarker({ selected }: { selected: boolean }) {
         src={SPAWN_SPRITE}
         alt=""
         decoding="sync"
-        className={cn("size-[2rem] pixelated", selected && "outline-2 outline-white")}
+        className={cn(markerArt, "pixelated", selected && "outline-2 outline-white")}
       />
     </span>
   );
@@ -230,6 +240,7 @@ function AreaMap({
   const { items } = useItems();
   /** A marker's index, or the secret area's button under the map. */
   const [selected, setSelected] = useState<number | "secret" | null>(null);
+  const zoom = useMapZoom();
   const markers: Marker[] = [
     ...map.points.map((point, i) => ({
       key: `point-${i}`,
@@ -329,15 +340,20 @@ function AreaMap({
       return;
     }
     const button = event.currentTarget.getBoundingClientRect();
-    const art = event.currentTarget.parentElement!.getBoundingClientRect();
-    const scale = AREA_MAP_SIZE / art.width;
+    const box = event.currentTarget.parentElement!.getBoundingClientRect();
+    const view = zoom.view.current;
+    const [u, v] = mapPoint(
+      view,
+      (event.clientX - box.left) / box.width,
+      (event.clientY - box.top) / box.height,
+    );
     const visible = markers.map(({ x, y }, index) => ({ x, y, index }));
     setSelected(
       nextSelection(
         visible,
-        (event.clientX - art.left) * scale,
-        (event.clientY - art.top) * scale,
-        (button.width / 2) * scale,
+        u * AREA_MAP_SIZE,
+        v * AREA_MAP_SIZE,
+        (button.width / 2 / box.width / view.scale) * AREA_MAP_SIZE,
         typeof selected === "number" ? selected : null,
       ),
     );
@@ -345,8 +361,16 @@ function AreaMap({
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="relative mx-auto aspect-square w-full max-w-[48rem]">
-        <img src={areaMapSrc(map.texture)} alt="" className="size-full pixelated" />
+      <div
+        {...zoom.boxProps}
+        className="@container relative mx-auto aspect-square w-full max-w-[48rem] touch-pan-y select-none"
+      >
+        <img
+          src={areaMapSrc(map.texture)}
+          alt=""
+          draggable={false}
+          className="size-full origin-top-left [transform:translate(var(--zoom-x,0%),var(--zoom-y,0%))_scale(var(--zoom,1))] pixelated"
+        />
         {markers.map((m, i) => (
           <button
             key={m.key}
@@ -354,9 +378,9 @@ function AreaMap({
             aria-label={markerLabel(m)}
             aria-pressed={selected === i}
             onClick={(event) => pick(event, i)}
-            style={{ left: percent(m.x), top: percent(m.y) }}
+            style={{ left: zoomed(m.x, "--zoom-x"), top: zoomed(m.y, "--zoom-y") }}
             className={cn(
-              // 20px art in a 44px touch target on phones (32px elsewhere,
+              // 16–20px art in a 44px touch target on phones (32px elsewhere,
               // where overlapping points are easier to aim at).
               "absolute grid size-[3.2rem] -translate-1/2 cursor-pointer place-items-center border-0 bg-transparent p-0 mobile:size-[4.4rem]",
               m.point && gives && lit(m) && "z-1",
@@ -368,7 +392,8 @@ function AreaMap({
             ) : (
               <span
                 className={cn(
-                  "flex size-[2rem] items-center justify-center",
+                  markerArt,
+                  "flex items-center justify-center",
                   !lit(m) && "opacity-35",
                   selected === i && "opacity-100 outline-2 outline-white",
                 )}
@@ -449,7 +474,7 @@ function AreaMap({
       ) : (
         <p className="text-center text-fine whitespace-normal text-white/60">
           {gives && `${t.litHint} `}
-          {t.hint}
+          {t.hint} {t.zoomHint}
         </p>
       )}
     </div>
