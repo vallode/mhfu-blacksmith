@@ -25,6 +25,15 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2026.12.01.6",
+    savesCarryOver: true,
+    changes: [
+      {
+        text: "Whetstone's START menu entry and the options that go in with it (Send All to Item Box, Item sets, Hall meals, Guild perks, the Bestiary and more) fit on the disc again with Key quests or any other option that adds to the code loader on, where they were left out.",
+      },
+    ],
+  },
+  {
     version: "2026.12.01.5",
     savesCarryOver: true,
     changes: [

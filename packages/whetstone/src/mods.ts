@@ -894,6 +894,7 @@ export function applyMods(
             sites: hookSites,
             // Pad-only sites (Poogie alone) leave game_task as it is.
             ...(typeof sites !== "string" && { gameTask: game.gameTask }),
+            lobbyTask: game.lobbyTask,
             ...(questLoad && { questLoad: { sites: questLoad, lobbyTask: game.lobbyTask } }),
             ...(luck && { pick: luck.pick }),
             ...(keys && {
