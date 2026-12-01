@@ -25,6 +25,16 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2026.12.01.5",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "monsterList.bestiary",
+        text: "On a JP disc, FUComplete included, the Bestiary names monsters as the English game does, so a few change, such as Plum D.Hermitaur and Scarred Yian Garuga.",
+      },
+    ],
+  },
+  {
     version: "2026.12.01.4",
     savesCarryOver: true,
     changes: [

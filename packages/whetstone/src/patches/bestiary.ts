@@ -25,7 +25,7 @@
  *   memory during a quest, so the blob can't read them in the village.
  * - Part names from mhfu-extract's monster overlay (`overlay/monsters.json`,
  *   part -> [table, row], matched against the EU disc).
- * - Names as the disc names them (EU, US), else `monster.enum`'s, and the
+ * - Names as the disc names them (EU, US), else the built-in ones, and the
  *   game's descriptions from English message file 19 (EU and US; JP discs
  *   show none).
  * - The cutaways and families from `src/bestiary-art.ts`, drawn from the

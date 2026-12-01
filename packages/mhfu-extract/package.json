@@ -17,6 +17,7 @@
     "quest-flags": "tsx src/cli.ts quest-flags",
     "find-names": "tsx src/cli.ts find-names",
     "locales": "tsx src/cli.ts locales",
+    "names": "tsx src/cli.ts names",
     "quest-probe": "tsx src/cli.ts quest-probe",
     "quest-text-scan": "tsx src/cli.ts quest-text-scan",
     "messages": "tsx src/cli.ts messages",

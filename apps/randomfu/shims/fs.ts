@@ -1,19 +1,15 @@
 /**
- * `node:fs` for the browser build. The randomizer reads three kinds of
- * vendored files at run time (the DATA.BIN file list and the name tables);
+ * `node:fs` for the browser build. The randomizer reads two kinds of
+ * vendored files at run time (the DATA.BIN file list and the name table);
  * the build embeds them and this serves them by the end of their path.
  * Anything else isn't available in the browser.
  */
 import filelist from "mhfu-extract/vendor/fuctool/filelist.csv";
-import equipEnum from "mhfu-extract/vendor/mhp2g-patterns/includes/equip.enum";
-import itemsEnum from "mhfu-extract/vendor/mhp2g-patterns/includes/items.enum";
-import monsterEnum from "mhfu-extract/vendor/mhp2g-patterns/includes/monster.enum";
+import names from "mhfu-extract/src/strings/names-en.json" with { type: "json" };
 
 const FILES: Record<string, string> = {
   "fuctool/filelist.csv": filelist,
-  "includes/equip.enum": equipEnum,
-  "includes/items.enum": itemsEnum,
-  "includes/monster.enum": monsterEnum,
+  "names-en.json": JSON.stringify(names),
 };
 
 function embedded(path: string): string | undefined {
