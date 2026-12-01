@@ -90,6 +90,12 @@ interface Props {
    * the model shows alone, not held by the hunter.
    */
   pair?: boolean;
+  /**
+   * Lay a lance or gunlance out as the game's equipment view does, its
+   * shield (`part_1`) beside it rather than over its grip (`SHIELD_APART`).
+   * Only when the model shows alone, not held by the hunter.
+   */
+  shieldApart?: boolean;
   /** Translucent capsules over the model, e.g. a monster's hitboxes. */
   capsules?: ModelCapsule[];
   /**
@@ -412,6 +418,23 @@ function animate3d(
 /** Angle of each blade of a pair from the centre line. */
 const PAIR_OFFSET = (32 * Math.PI) / 180;
 
+type Vec3 = [number, number, number];
+
+/**
+ * A lance or gunlance shown alone, as the game's equipment view lays it out
+ * (by eye from a capture of a lance, Long Tusk): the weapon tilted 27 degrees
+ * tip up, square to the viewer's first view (`fit`'s (1, 0.35, 1)), and its
+ * shield (`part_1`) clear of the grip, under the shaft's front half, turned
+ * end to end with its points back toward the butt. `tilt` turns the whole weapon (Y-X-Z Euler);
+ * the shield's `position` and `rotation` are in the weapon's frame, its length
+ * along +Z.
+ */
+const SHIELD_APART: { position: Vec3; rotation: Vec3; tilt: Vec3 } = {
+  position: [0, -86, 77],
+  rotation: [0, Math.PI, 0],
+  tilt: [(-27 * Math.PI) / 180, (135 * Math.PI) / 180, 0],
+};
+
 type Status = "loading" | "ready" | "error";
 
 /** How long a model waits for its motions before showing still (see the effect). */
@@ -499,6 +522,7 @@ export default function ModelViewer({
   src,
   label,
   pair = false,
+  shieldApart = false,
   capsules,
   attacks,
   showAttacks = true,
@@ -891,6 +915,14 @@ export default function ModelViewer({
           second.rotation.set(0, -PAIR_OFFSET, Math.PI);
           copies.push(second);
           scene.add(model, second);
+        } else if (shieldApart) {
+          const shield = model.getObjectByName("part_1");
+          if (shield) {
+            shield.position.set(...SHIELD_APART.position);
+            shield.rotation.set(...SHIELD_APART.rotation);
+          }
+          model.rotation.set(...SHIELD_APART.tilt, "YXZ");
+          scene.add(model);
         } else {
           scene.add(model);
         }
@@ -1363,7 +1395,7 @@ export default function ModelViewer({
     };
     // `wear` is compared by its fields: callers pass a fresh object each render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [src, pair, hunter, partsKey, wear?.slot, wear?.sex, sizeHunter]);
+  }, [src, pair, shieldApart, hunter, partsKey, wear?.slot, wear?.sex, sizeHunter]);
 
   // The size hunter shows or hides where it stands.
   useEffect(() => {
