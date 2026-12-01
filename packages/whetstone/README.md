@@ -2604,6 +2604,34 @@ padding:
   menu's case and JP's ○, and traced in PPSSPP from the task slots, the
   select object, the fade and the options.
 
+## Save folder
+
+Every disc Whetstone writes saves in a folder of its own (not an option;
+`applyMods` always does it, randomfu's discs too): `SAVEDATA/WHSTONE_EU`,
+`WHSTONE_US`, `WHSTONE_JP` or `WHSTONE_FUC`, where the unmodified game uses
+`ULES01213`, `ULUS10391` or `ULJM05500`. A patched disc never reads or
+overwrites a vanilla save, and the four discs don't share one. To carry a
+hunter over, copy the files from the old folder into the new one.
+`src/patches/save-folder.ts` does it.
+
+The game saves `MHP2NDG.BIN` in a folder named by a copy of its disc ID in
+the EBOOT (EU 0x089B4DB8), which four places `strcpy` into
+`sceUtilitySavedata`'s parameter block (save, load, check, delete). The
+patch finds the string as the ID followed within 16 bytes by `MHP2NDG.BIN`,
+and writes the folder name over it; the slot is 12 bytes, so names are 11
+characters at most. The other copies of the ID (the data install's
+`...DAT`, a game ID the network code uses, Freedom's `ULES00851`) stay.
+FUComplete is told apart from JP, which shares `ULJM05500`, by the
+`disc0:/FUC/PRELOAD.BIN` in its EBOOT. Its `PRELOAD.BIN` (installed in
+`SAVEDATA/FUCDAT` on the memory stick) runs at boot and copies `ULUS10391`
+(or `ULES01213`) over the game's three copies of the ID, so a name written
+there is lost, and a FUC hunter shares the US save's folder. On FUC the
+name goes in three words of padding after a function's return (0x0880D7B4:
+nothing jumps, branches or points to it), and the four `lui`/`addiu` pairs
+that load the ID's string point there. The patch finds the padding and the
+pairs itself; the ID's string is left for `PRELOAD.BIN` to overwrite. Found
+on all four discs; not played.
+
 ## No online play
 
 Every disc Whetstone writes is offline, whatever the settings, and so is
@@ -2640,8 +2668,8 @@ the switch off, and that single player in them still works, are unchecked.
 
 This covers the disc, not the save. HunterVerse and similar services tunnel
 PPSSPP's ad hoc traffic, so a Whetstone or randomfu disc can't reach them, and the game
-can't tell them from any other network. A hunter saved on such a disc
-still loads on a vanilla disc and can go online from there. Saves are left
+can't tell them from any other network. A hunter copied from a Whetstone disc's save folder
+into a vanilla disc's loads there and can go online from there. Saves are left
 as they are on purpose: the save file is encrypted and never leaves the
 player's machine, so a hidden "made with randomfu" mark is something no
 server could check, and a visible one (on the Guild Card, say) or a separate

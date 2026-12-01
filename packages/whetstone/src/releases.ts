@@ -25,6 +25,15 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2026.12.01.10",
+    savesCarryOver: false,
+    changes: [
+      {
+        text: "Each disc saves in a folder of its own, SAVEDATA/WHSTONE_EU, WHSTONE_US, WHSTONE_JP or WHSTONE_FUC, not the folder the unmodified game uses, so a Whetstone disc never reads or overwrites a vanilla save. It starts with a new save; to carry a hunter over, copy the files in the old folder (ULES01213, ULUS10391 or ULJM05500) into the new one.",
+      },
+    ],
+  },
+  {
     version: "2026.12.01.9",
     savesCarryOver: true,
     changes: [
