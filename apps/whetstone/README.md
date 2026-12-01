@@ -17,6 +17,13 @@ page leaves them at their defaults, also in settings it loads. The presets only
 pick option values; the defaults stay in the library, since randomfu's
 settings strings depend on them.
 
+A settings string carries the Whetstone version it was made with: the day
+of its release (`2026.12.01`, see "Versions and release notes" in
+`packages/whetstone/README.md`). One from another release still loads,
+with a note that the options are the same but the patches may differ. The
+patched disc shows its version on the title bar of the START menu's
+Whetstone window.
+
 The pages are styled after the MHFU Blacksmith site: `build.mjs` reads the
 site's design tokens and in-game frames from
 `apps/blacksmith/src/app/globals.css` and copies its font and sprites from
