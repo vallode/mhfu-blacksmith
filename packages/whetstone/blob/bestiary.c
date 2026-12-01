@@ -55,7 +55,7 @@ struct entry {
   u16 hp;
   u16 status[4][3]; /* poison, paralysis, sleep, KO: initial, increase, duration (poison: damage) */
   u8 zone[ZONE_ROWS][COLUMNS];
-  u8 pad[2];
+  u8 book[2]; /* the Info books that unlock it: item ID - 830 (Lynian Info is 1), 0 for none; either opens it */
   struct part part[MAX_PARTS];
 };
 _Static_assert(sizeof(struct part) == 16, "part");
@@ -73,6 +73,14 @@ struct header {
 /* The save's hunt counts: a u16 per emID (README, "Monster List"). */
 #define SAVE_CAPTURED 0x44cc
 #define SAVE_SLAIN 0x46e8
+
+/*
+ * The save's item flags: a bit per item ID (u32s from here), set when the
+ * game's shops hand over an Info book (831 to 859), as the Info items' own
+ * bookshelf pages read it (lobby_task.ovl).
+ */
+#define SAVE_ITEM_FLAGS 0x6ac54
+#define BOOK_FIRST 830
 
 static u8 *save;
 static const struct header *table(void) { return (const struct header *)rf_bestiary; }
@@ -100,6 +108,18 @@ static const u8 kinds[] = {0, 1, 2, 3, 4, 6, 5, 7};
 static const char *const kind_names[] = {"Cut", "Impact", "Shot", "Fire", "Water", "Thunder", "Ice", "Dragon"};
 #define KINDS 8
 
+/* Whether the hunter has bought a book for entry `k`; a monster without one is always known. */
+static u32 known(u32 k) {
+  const struct entry *e = entry(k);
+  if (!e->book[0] && !e->book[1]) return 1;
+  for (u32 i = 0; i < 2; i++) {
+    const u32 id = e->book[i] + BOOK_FIRST;
+    if (e->book[i] && ((*(const u32 *)(save + SAVE_ITEM_FLAGS + (id >> 5) * 4) >> (id & 31)) & 1)) return 1;
+  }
+  return 0;
+}
+static u32 visible(u32 at) { return known(order[at]); }
+
 static void sort(void) {
   const struct header *h = table();
   const u32 count = h->count < MAX_MONSTERS ? h->count : MAX_MONSTERS;
@@ -118,18 +138,39 @@ static u32 family_of(u32 at) {
   return f;
 }
 
+/* The cursor moves to the nearest monster that's known, `dir` steps at a time (wrapping), or stays if none is. */
+static void step(s32 dir) {
+  u32 at = cursor;
+  for (u32 n = 0; n < total; n++) {
+    at = dir > 0 ? (at + 1 < total ? at + 1 : 0) : (at ? at - 1 : total - 1);
+    if (visible(at)) {
+      cursor = at;
+      return;
+    }
+  }
+}
+/* Keeps the cursor on a known monster (the save changes between visits). */
+static void settle(void) {
+  if (total && !visible(cursor)) step(1);
+}
+
 static void run(u32 b) {
   if (!total) return;
-  if (b & RF_BUTTON_UP) cursor = cursor ? cursor - 1 : total - 1;
-  if (b & RF_BUTTON_DOWN) cursor = cursor + 1 < total ? cursor + 1 : 0;
+  settle();
+  if (b & RF_BUTTON_UP) step(-1);
+  if (b & RF_BUTTON_DOWN) step(1);
   if (b & (RF_BUTTON_LEFT | RF_BUTTON_RIGHT)) {
-    /* The next (or previous) family with monsters, at its first. */
+    /* The next (or previous) family with a known monster, at its first. */
     u32 f = family_of(cursor);
     for (u32 n = 0; n < FAMILIES; n++) {
       f = (b & RF_BUTTON_RIGHT) ? (f + 1) % FAMILIES : (f + FAMILIES - 1) % FAMILIES;
-      if (family_start[f + 1] > family_start[f]) break;
+      u32 first = family_start[f];
+      while (first < family_start[f + 1] && !visible(first)) first++;
+      if (first < family_start[f + 1]) {
+        cursor = first;
+        break;
+      }
     }
-    cursor = family_start[f];
   }
   if (b & RF_BUTTON_L) page = (page + PAGES - 1) % PAGES;
   if (b & RF_BUTTON_R) page = (page + 1) % PAGES;
@@ -337,8 +378,13 @@ static void draw_list(void) {
         box(LIST_X + 6, y - 1, LIST_W - 18, LIST_ROW, BAR);
         box(LIST_X + 6, y - 1, 2, LIST_ROW, 0xe8b840);
       }
-      put(str(entry(order[k])->name));
-      print(LIST_X + 20, y, k == cursor ? YELLOW : WHITE);
+      if (visible(k)) {
+        put(str(entry(order[k])->name));
+        print(LIST_X + 20, y, k == cursor ? YELLOW : WHITE);
+      } else {
+        put("???");
+        print(LIST_X + 20, y, GREY);
+      }
     }
   }
   /* More above or below. */
@@ -621,7 +667,13 @@ static void draw(u8 *q) {
   draw_list();
   draw_stack();
   draw_tabs();
-  if (total) {
+  settle();
+  if (total && !visible(cursor)) {
+    put("Buy monster Info books in the village");
+    print(PAGE_IN, 40, GREY);
+    put("to fill the Bestiary.");
+    print(PAGE_IN, 54, GREY);
+  } else if (total) {
     const struct entry *e = entry(order[cursor]);
     if (page == PAGE_OVERVIEW) draw_overview(e);
     else if (page == PAGE_HITZONES) draw_hitzones(e);
