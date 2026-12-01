@@ -31,6 +31,8 @@ interface Props {
   named?: { labels: string[]; index: number; onSelect: (index: number) => void };
   /** The motion shown's last frame (60 fps). */
   frames: number;
+  /** The latest last frame of any motion: the frame counter's width. */
+  longestFrames: number;
   /**
    * Set here to show a frame on the counter: the viewer calls it each frame,
    * as the motion plays, rather than rendering it.
@@ -60,6 +62,7 @@ export default function MotionControls({
   attacking,
   named,
   frames,
+  longestFrames,
   showFrameRef,
   onStep,
 }: Props) {
@@ -164,8 +167,8 @@ export default function MotionControls({
 
   /** "‹ Frame 12/90 ›": the frame shown, from 0, of the motion's last. */
   /** "12/90", or "Frame 12/90" where nothing beside it names it. */
-  const frameText = (frame: number) =>
-    (split ? m.frameValue : m.frameNamed)(formatNumber(frame), formatNumber(frames));
+  const frameText = (frame: number, last = frames) =>
+    (split ? m.frameValue : m.frameNamed)(formatNumber(frame), formatNumber(last));
   const counterRef = useRef<HTMLSpanElement>(null);
   const announceRef = useRef<HTMLSpanElement>(null);
   /** Set by a step, so the frame it lands on is read out once it shows. */
@@ -207,9 +210,11 @@ export default function MotionControls({
       </button>
       <span
         ref={counterRef}
-        // As wide as at the last frame, so the panel keeps its size.
+        // As wide as the longest motion's, so the panel keeps its size.
         className="inline-block text-right tabular-nums"
-        style={{ minWidth: `calc(var(--cell) * ${frameText(frames).length})` }}
+        style={{
+          minWidth: `calc(var(--cell) * ${frameText(longestFrames, longestFrames).length})`,
+        }}
       />
       <button
         type="button"
