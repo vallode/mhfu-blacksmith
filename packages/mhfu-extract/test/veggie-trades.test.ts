@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { checked } from "./ids.js";
 import { test } from "node:test";
 import { OVL_HEADER_SIZE, parseOvl } from "../src/container/ovl.js";
 import { emitVeggieTrades } from "../src/emit/veggie-trades.js";
@@ -76,7 +77,7 @@ test("emitted with each Elder's maps and the rare trade's chance", () => {
       ["Old Swamp"],
     ],
   );
-  assert.deepEqual(out.elders[0]!.trades[0], {
+  assert.deepEqual(checked(out.elders[0]!.trades[0]), {
     give: "Wyvern Egg",
     common: "Potion",
     rare: "Mega Potion",

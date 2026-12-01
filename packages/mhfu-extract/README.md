@@ -264,8 +264,8 @@ Open:
   non-quest names. A region-aware unpack (see "`DATA.BIN`") fixes it.
 - `diff` compares stats, not text: names come from the English
   `mhp2g-patterns` enums for every region, except monster, item and skill
-  names on the EU disc (see "Monster names", "Items" and "Skills"), so on a
-  disc-named `data/` it lists renamed equipment as unmatched. Committed skill names are
+  names on the EU disc (see "Monster names", "Items" and "Skills"); `diff`
+  renames the extract by ID first ("Matching"). Committed skill names are
   rewritten to the extractor's spelling before comparing (see "Overlay
   data").
 
@@ -1685,7 +1685,7 @@ piece's name by ID, from tables 3 (melee), 5 (ranged), 7, 9, 11, 13 and 15
 `data/strings/en.json` to them, keeping each old name as an alias
 (`src/build/equipment-names.ts`); slots the disc calls `dummy` keep their
 committed names. The other files `extract` writes still name equipment from
-the enums, which `build-data` only reads back as IDs.
+the enums; `build-data` goes by their IDs.
 
 A rename moves the piece's page on the site: `generate-data` redirects the
 old address and the site reads saved picks under the new one
@@ -2347,12 +2347,15 @@ through `overlay/skill-name-aliases.json`, monsters from
 fixtures from named data with `writeNamedData`.
 
 **Matching (`src/build/ids.ts`).** Items are paired by game ID, not by
-name: an extracted item's ID is its position in the enum table its name
-came from, and a site item's ID is on its record (armor, weapons, listed
-per slot by game-data's `equipment-ids.json` view) or comes from
-`data/items.json` (decorations, materials). Renames
-like "Hornet Helm" vs "Hornetaur Helm" therefore still pair. On the EU
-disc every committed armor piece, weapon and decoration pairs.
+name. `extract` writes each record's `id`, and an ID beside every name it
+refers by (`itemId`, `monsterId`, `skillId`, `improveFromIds`, …).
+`src/build/name-extract.ts` renames the extract as `data/` names those IDs
+and drops them, so `compare`, `diff` and `build-data` never turn a disc name
+back into an ID: how `extract` spells a name doesn't matter to them. A site
+item's ID is on its record (armor, weapons, listed per slot by game-data's
+`equipment-ids.json` view) or comes from `data/items.json` (decorations,
+materials). On the EU disc every committed armor piece, weapon and
+decoration pairs.
 
 **Comparing (`src/build/fields.ts`).** Each field has a kind. Skills are
 compared as sets after `overlay/skill-name-aliases.json`; materials as
@@ -2377,15 +2380,14 @@ recipe on the disc. Quests, gathering points and shops are copied
 through (see "Material names").
 
 **Material names.** Materials, drops and quest supply and reward items are
-item IDs on disk, so they always show the game's own item name (`data/items.json` `name`, the same string as the
-`ItemID` enum), never the spelling the committed files used: "Fire Stone"
+item IDs on disk, so they always show the game's own item name (`data/items.json` `name`),
+never the spelling the committed files used: "Fire Stone"
 is written "Firestone", "Elder Drgn Bone" "Eldr Dragon Bone". The game
 caps item names at 16 characters, so many are abbreviated, and the site
 pads them to that width when it renders them. `build-data` renames every
 material in the files it writes, including fields it doesn't take (weapon
 `alternative_create_mats`) and items with no disc match. Quests, gathering
-points and shops are copied through with each item under its game name (the `ItemID` enum
-differs from `items.json` only on a few Japanese promo tickets), then
+points and shops are copied through with each item under that name (by the ID `extract` writes beside it), then
 written as item IDs. Old site spellings stay in `data/strings/en.json` as
 item `aliases`, so they still resolve to an item. This replaced an earlier table that respelled
 the disc's names to match the committed files, which spelled about 240

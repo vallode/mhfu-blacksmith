@@ -18,7 +18,8 @@ import path from "node:path";
 import { readData, writeData } from "game-data";
 import { CATEGORIES, CATEGORY_NAMES, type CategoryName } from "../build/categories.js";
 import { loadInputs, type Unpaired } from "../build/compare.js";
-import { discMaterialId, loadSiteIndex, type SiteIndex } from "../build/ids.js";
+import { loadSiteIndex, type SiteIndex } from "../build/ids.js";
+import { nameCombinations, nameExtract, siteNames } from "../build/name-extract.js";
 import {
   loadKeepSiteValues,
   mergeCategory,
@@ -163,172 +164,22 @@ async function readJsonOrNull(file: string): Promise<Record<string, unknown> | n
   }
 }
 
-interface QuestItem {
-  item: string;
-}
-
-/**
- * An item entry under its game name (`data/items.json`). `extract` names
- * items from the `ItemID` enum, which only differs from `items.json` on a
- * few Japanese promo tickets.
- */
-function itemRenamer(site: SiteIndex) {
-  return <T extends QuestItem>(entry: T): T => {
-    const id = discMaterialId(entry.item);
-    const name = id === null ? undefined : site.items.get(id)?.name;
-    return name && name !== entry.item ? { ...entry, item: name } : entry;
-  };
-}
-
-/** `itemRenamer` for a bare item name. */
-function itemNamer(site: SiteIndex) {
-  const rename = itemRenamer(site);
-  return (item: string) => rename({ item }).item;
-}
-
-interface ArenaSetDoc {
-  equipment: { decorations: string[] }[];
-  items: QuestItem[];
-}
-
-/** Writes each quest supply, reward and Training School loadout item under its game name. */
-export function nameQuestItems(content: unknown, site: SiteIndex): unknown {
-  const rename = itemRenamer(site);
-  const name = itemNamer(site);
-  const doc = content as { quests?: Record<string, unknown>[] };
-  if (!Array.isArray(doc?.quests)) return content;
-  return {
-    ...doc,
-    quests: doc.quests.map((quest) => {
-      const out = { ...quest };
-      if (Array.isArray(quest.supplies)) out.supplies = (quest.supplies as QuestItem[]).map(rename);
-      if (Array.isArray(quest.reward_tables))
-        out.reward_tables = (quest.reward_tables as { items?: QuestItem[] }[]).map((table) =>
-          Array.isArray(table.items) ? { ...table, items: table.items.map(rename) } : table,
-        );
-      if (Array.isArray(quest.arena_sets))
-        out.arena_sets = (quest.arena_sets as ArenaSetDoc[]).map((set) => ({
-          ...set,
-          equipment: set.equipment.map((e) => ({ ...e, decorations: e.decorations.map(name) })),
-          items: set.items.map(rename),
-        }));
-      return out;
-    }),
-  };
-}
-
-interface GatheringDoc {
-  layouts?: { areas: { nodes: { items: QuestItem[] }[] }[] }[];
-}
-
-/** Writes each gathering point's items under their game names. */
-export function nameGatheringItems(content: unknown, site: SiteIndex): unknown {
-  const rename = itemRenamer(site);
-  const doc = content as GatheringDoc;
-  if (!Array.isArray(doc?.layouts)) return content;
-  return {
-    ...doc,
-    layouts: doc.layouts.map((layout) => ({
-      ...layout,
-      areas: layout.areas.map((area) => ({
-        ...area,
-        nodes: area.nodes.map((node) => ({ ...node, items: node.items.map(rename) })),
-      })),
-    })),
-  };
-}
-
-/** Writes each shop item under its game name. */
-export function nameShopItems(content: unknown, site: SiteIndex): unknown {
-  const rename = itemRenamer(site);
-  const doc = content as { shops?: { items: QuestItem[] }[] };
-  if (!Array.isArray(doc?.shops)) return content;
-  return {
-    ...doc,
-    shops: doc.shops.map((shop) => ({ ...shop, items: shop.items.map(rename) })),
-  };
-}
-
-/** Writes each Veggie Elder trade's items under their game names. */
-export function nameVeggieTradeItems(content: unknown, site: SiteIndex): unknown {
-  const name = itemNamer(site);
-  const doc = content as { elders?: { trades: Record<"give" | "common" | "rare", string>[] }[] };
-  if (!Array.isArray(doc?.elders)) return content;
-  return {
-    ...doc,
-    elders: doc.elders.map((elder) => ({
-      ...elder,
-      trades: elder.trades.map((t) => ({
-        give: name(t.give),
-        common: name(t.common),
-        rare: name(t.rare),
-      })),
-    })),
-  };
-}
-
-/** Writes each Pokke Farm point's items under their game names. */
-export function nameFarmItems(content: unknown, site: SiteIndex): unknown {
-  const rename = itemRenamer(site);
-  const doc = content as { points?: { items: QuestItem[] }[] };
-  if (!Array.isArray(doc?.points)) return content;
-  return {
-    ...doc,
-    points: doc.points.map((point) => ({ ...point, items: point.items.map(rename) })),
-  };
-}
-
-interface ItemRef {
-  id: number;
-  name: string;
-}
-
-/**
- * Names every item in a `combinations.json` by its ID in
- * `data/items.json`; `extract` names them from the `ItemID` enum.
- */
-export function nameCombinationItems(content: unknown, site: SiteIndex): unknown {
-  const rename = (ref: ItemRef): ItemRef => {
-    const name = site.items.get(ref.id)?.name;
-    return name && name !== ref.name ? { ...ref, name } : ref;
-  };
-  const doc = content as { books?: ItemRef[]; combinations?: Record<string, unknown>[] };
-  if (!Array.isArray(doc?.combinations)) return content;
-  return {
-    ...doc,
-    books: (doc.books ?? []).map(rename),
-    combinations: doc.combinations.map((c) => ({
-      ...c,
-      result: rename(c.result as ItemRef),
-      ingredients: (c.ingredients as ItemRef[]).map(rename),
-    })),
-  };
-}
-
 /** Each copied target's files (relative to the extracted and `data/` directories) and renamer. */
-async function copiedFiles(
-  target: CopiedTarget,
-  extractedDir: string,
-): Promise<{ files: string[]; name: (content: unknown, site: SiteIndex) => unknown }> {
-  if (target === "gathering") return { files: ["gathering.json"], name: nameGatheringItems };
-  if (target === "shops") return { files: ["shops.json"], name: nameShopItems };
-  if (target === "veggie-trades")
-    return { files: ["veggie-trades.json"], name: nameVeggieTradeItems };
-  if (target === "farm") return { files: ["farm.json"], name: nameFarmItems };
-  // Awards refer to nothing: their text goes into data/strings as it is.
-  if (target === "awards") return { files: ["awards.json"], name: (content) => content };
-  // Motion values are rows and numbers: nothing to name.
-  if (target === "motion-values")
-    return { files: ["motion-values.json"], name: (content) => content };
-  // The kitchen refers only to itself: its text goes into data/strings as it is.
-  if (target === "kitchen") return { files: ["kitchen.json"], name: (content) => content };
-  if (target === "combinations")
-    return { files: ["combinations.json"], name: nameCombinationItems };
+async function copiedFiles(target: CopiedTarget, extractedDir: string): Promise<string[]> {
+  if (target !== "quests") return [`${target}.json`];
   const from = path.join(extractedDir, "quests");
   const files = (await readdir(from)).filter((f) => f.endsWith(".json")).sort();
   if (files.length === 0)
     throw new Error(`${from} has no quest files; rerun extract with DATA.BIN unpacked`);
-  return { files: files.map((f) => path.join("quests", f)), name: nameQuestItems };
+  return files.map((f) => path.join("quests", f));
+}
+
+/** A copied file's content, its names `data/`'s (`build/name-extract.ts`). */
+function nameCopied(target: CopiedTarget, content: unknown, site: SiteIndex): unknown {
+  const names = siteNames(site);
+  // Awards, motion values and the kitchen refer to nothing outside themselves.
+  if (target === "combinations") return nameCombinations(content, names);
+  return nameExtract(content, names);
 }
 
 /** Renames `data/strings` monsters to the names `extract` read from the disc. */
@@ -386,7 +237,7 @@ async function copyTarget(
   options: BuildDataOptions,
   skipped: string[],
 ): Promise<string[]> {
-  const { files, name } = await copiedFiles(target, options.extracted);
+  const files = await copiedFiles(target, options.extracted);
   const site = loadSiteIndex(options.data);
   const optional = OPTIONAL_TARGETS.includes(target) && !options.only?.includes(target);
   const written: string[] = [];
@@ -397,7 +248,7 @@ async function copyTarget(
       continue;
     }
     if (!source) throw new Error(`${rel} is missing from ${options.extracted}; rerun extract`);
-    writeData(options.data, rel, name(source, site), { dryRun: options.dryRun });
+    writeData(options.data, rel, nameCopied(target, source, site), { dryRun: options.dryRun });
     written.push(rel);
   }
   return written;

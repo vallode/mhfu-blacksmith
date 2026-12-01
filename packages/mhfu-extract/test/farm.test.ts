@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { checked } from "./ids.js";
 import { test } from "node:test";
 import { BinaryReader } from "../src/binary/reader.js";
 import { emitFarm } from "../src/emit/farm.js";
@@ -160,7 +161,7 @@ test("emitted with item names", () => {
   );
   const out = emitFarm(readFarmTables(eboot(tables, 0))!);
   assert.equal(out.points.length, 16);
-  assert.deepEqual(out.points[4], {
+  assert.deepEqual(checked(out.points[4]), {
     name: "Mining Point +4",
     spot: "mining",
     gathers: 3,
@@ -227,7 +228,7 @@ test("emitted with the Fishing Pier's levels and the Casting Machine", () => {
       ["Casting Machine", "fishing", null, null],
     ],
   );
-  assert.deepEqual(out.points.at(-1)!.items, [
+  assert.deepEqual(checked(out.points.at(-1)!.items), [
     { item: "Ancient Fish", chance: 60, amount: 2 },
     { item: "Tailed Frog", chance: 40 },
   ]);

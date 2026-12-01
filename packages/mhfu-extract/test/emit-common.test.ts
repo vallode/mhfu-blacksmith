@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { checked } from "./ids.js";
 import { test } from "node:test";
 import {
   displayRarity,
@@ -45,7 +46,12 @@ test("formatSignedAmount always shows a sign", () => {
 
 test("resolveMaterial resolves a craft slot to the data/ material shape", () => {
   const material = resolveMaterial({ itemId: 201, quantity: 1 }, fakeNames);
-  assert.deepEqual(material, { name: "Disk Stone", amount: 1, type: "ore", color: "gray" });
+  assert.deepEqual(checked(material), {
+    name: "Disk Stone",
+    amount: 1,
+    type: "ore",
+    color: "gray",
+  });
 });
 
 test("resolveMaterial returns null for an unused craft slot", () => {
@@ -80,7 +86,7 @@ test("resolveMaterials drops unused slots and resolves the rest", () => {
 
 test("materialsOrNull returns null for an empty list, the list otherwise", () => {
   assert.equal(materialsOrNull([]), null);
-  const list = [{ name: "Disk Stone", amount: 1, type: "ore", color: "gray" }];
+  const list = [{ itemId: 201, name: "Disk Stone", amount: 1, type: "ore", color: "gray" }];
   assert.equal(materialsOrNull(list), list);
 });
 

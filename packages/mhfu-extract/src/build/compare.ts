@@ -14,7 +14,8 @@ import {
   type FieldContext,
   type SpellingIndex,
 } from "./fields.js";
-import { assignDiscIds, loadSiteIndex, type SiteIndex } from "./ids.js";
+import { loadSiteIndex, type SiteIndex } from "./ids.js";
+import { nameRecord, siteNames } from "./name-extract.js";
 import type { MaterialContext } from "./categories.js";
 import { readData } from "game-data";
 
@@ -82,7 +83,7 @@ export interface Pairing {
 
 function idKey(category: Category, file: string, id: number): string {
   const spec = category.files.find((f) => f.file === file)!;
-  return `${spec.slot ?? spec.table}:${id}`;
+  return `${spec.slot ?? category.name}:${id}`;
 }
 
 export function pairCategory(
@@ -93,24 +94,17 @@ export function pairCategory(
 ): Pairing {
   const disc = new Map<string, { file: string; item: Item; id: number }>();
   const discOnly: Unpaired[] = [];
+  const names = siteNames(site);
+  const space = category.name === "monsters" ? ("monster" as const) : ("item" as const);
   for (const spec of category.files) {
-    const items = extracted.get(spec.file) ?? [];
-    // Monsters carry their emID; everything else is named by its enum.
-    const ids =
-      spec.table === "emID"
-        ? items.map((i) => (typeof i.id === "number" ? i.id : null))
-        : assignDiscIds(
-            items.map((i) => String(i.name)),
-            spec.table,
-          );
-    items.forEach((item, i) => {
-      const id = ids[i];
-      if (id === null || id === undefined) {
+    for (const record of extracted.get(spec.file) ?? []) {
+      const { id, item } = nameRecord(record, spec.slot ?? space, names);
+      if (id === null) {
         discOnly.push({ file: spec.file, name: String(item.name), id: null });
-        return;
+        continue;
       }
       disc.set(idKey(category, spec.file, id), { file: spec.file, item, id });
-    });
+    }
   }
 
   const pairs: Pair[] = [];
@@ -125,7 +119,7 @@ export function pairCategory(
             type: spec.weaponType,
             sex: item.sex as string | undefined,
           })
-        : spec.table === "emID"
+        : category.name === "monsters"
           ? site.monsterIdOf(name)
           : site.itemIdOf(name);
       const match = id === null ? undefined : disc.get(idKey(category, spec.file, id));
@@ -163,7 +157,6 @@ export function fieldContext(
     spellings,
     materialContext: category.materialContext,
     weaponSlot: spec.slot,
-    weaponTable: spec.table,
   };
 }
 

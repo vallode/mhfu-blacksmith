@@ -7,19 +7,13 @@ import { test } from "node:test";
 import { CATEGORIES } from "../src/build/categories.js";
 import { compareCategory, loadInputs } from "../src/build/compare.js";
 import { canonical, percentValue, toSite, type FieldContext } from "../src/build/fields.js";
-import { assignDiscIds, discMaterialId, loadSiteIndex } from "../src/build/ids.js";
+import { loadSiteIndex } from "../src/build/ids.js";
+import { nameExtract, nameRecord, type Names } from "../src/build/name-extract.js";
 import { writeNamedData } from "../src/build/legacy-data.js";
 import { mergeCategory } from "../src/build/merge.js";
-import {
-  nameGatheringItems,
-  nameQuestItems,
-  nameShopItems,
-  nameVeggieTradeItems,
-  copyTargets,
-  runBuildData,
-} from "../src/cli/build-data.js";
+import { copyTargets, runBuildData } from "../src/cli/build-data.js";
 
-// Real enum IDs from the vendored mhp2g-patterns tables.
+// Real game IDs.
 const LEATHER_HELM = 1;
 const CHAIN_HELM = 2;
 const IRON_ORE = 202;
@@ -119,10 +113,11 @@ const committedHelmets = {
   ],
 };
 
-/** Disc output for the same helmets, in extractor vocabulary and ID order. */
+/** Disc output for the same helmets, under other names, in ID order. */
 const extractedHelmets = {
   armor: [
     {
+      id: LEATHER_HELM,
       name: "Leather Helm",
       type: "helmet",
       rank: "low-rank",
@@ -133,6 +128,7 @@ const extractedHelmets = {
       create_mats: [{ name: "Kelbi Hide", amount: 1, type: "pelt", color: "blue" }],
     },
     {
+      id: CHAIN_HELM,
       name: "Chain Helm",
       type: "helmet",
       rank: "low-rank",
@@ -175,30 +171,6 @@ async function fixture(): Promise<{ root: string; data: string; extracted: strin
   );
   return { root, data, extracted };
 }
-
-test("assignDiscIds recovers IDs from enum names, pairing repeated names by order", () => {
-  assert.deepEqual(assignDiscIds(["Leather Helm", "Chain Helm", "Not An Armor"], "HeadArmorID"), [
-    LEATHER_HELM,
-    CHAIN_HELM,
-    null,
-  ]);
-  // Red Guild Guard Suit is ChestArmorID 172 and 174.
-  assert.deepEqual(
-    assignDiscIds(
-      ["Red Guild Guard Suit", "Red Guild Guard Suit", "Red Guild Guard Suit"],
-      "ChestArmorID",
-    ),
-    [172, 174, null],
-  );
-});
-
-test("discMaterialId looks up the game's own item name", () => {
-  assert.equal(discMaterialId("Iron Ore"), IRON_ORE);
-  assert.equal(discMaterialId("Eldr Dragon Bone"), 287);
-  // A site spelling is not a game name.
-  assert.equal(discMaterialId("Elder Drgn Bone"), null);
-  assert.equal(discMaterialId("Definitely Not An Item"), null);
-});
 
 test("site index resolves equipment through equipment-ids.json and items loosely", async () => {
   const { root, data } = await fixture();
@@ -638,68 +610,69 @@ test("runBuildData restyles material fields it doesn't take, by item ID", async 
   }
 });
 
-test("nameQuestItems writes quest supplies and rewards under their game names", () => {
-  const site = {
-    items: new Map([
-      [IRON_ORE, { id: IRON_ORE, name: "Iron Ore" }],
-      // ItemID[932] is "FamitsuCustomTkt" in the enum.
-      [932, { id: 932, name: "SpecFamitsuTckt" }],
-    ]),
-  } as unknown as Parameters<typeof nameQuestItems>[1];
+/** `data/` names for a few IDs; the rest have none. */
+const names: Names = {
+  item: (id) => ({ 932: "SpecFamitsuTckt", [IRON_ORE]: "Iron Ore" })[id],
+  monster: (id) => ({ 1: "Rathian" })[id],
+  skill: (id) => ({ 36: "Defense" })[id],
+  equipment: (_, id) => ({ 5: "Narga Blade", 6: "Narga Blade+" })[id],
+};
+
+test("nameExtract renames every reference by its ID and drops the ID", () => {
   const quest = {
     id: 1,
-    supplies: [{ item: "Iron Ore", amount: 1 }],
-    reward_tables: [
+    supplies: [{ itemId: 932, item: "FamitsuCustomTkt", amount: 1 }],
+    target: { monsterId: 1, monster: "Rathian (disc)", amount: 1 },
+    reward_tables: [{ items: [{ itemId: 5000, item: "Not In Data", chance: 50, amount: 1 }] }],
+    arena_sets: [{ equipment: [{ id: 5, decorations: ["Jwl"], decorationIds: [932] }] }],
+    trades: [{ giveId: IRON_ORE, give: "x", commonId: 932, common: "y", rareId: 1, rare: "z" }],
+  };
+  assert.deepEqual(nameExtract({ quests: [quest] }, names), {
+    quests: [
       {
-        kind: "main",
-        items: [
-          { chance: 50, item: "FamitsuCustomTkt", amount: 1 },
-          { chance: 50, item: "Not An Item", amount: 1 },
-        ],
+        id: 1,
+        supplies: [{ item: "SpecFamitsuTckt", amount: 1 }],
+        target: { monster: "Rathian", amount: 1 },
+        reward_tables: [{ items: [{ item: "Not In Data", chance: 50, amount: 1 }] }],
+        arena_sets: [{ equipment: [{ id: 5, decorations: ["SpecFamitsuTckt"] }] }],
+        trades: [{ give: "Iron Ore", common: "SpecFamitsuTckt", rare: "z" }],
       },
     ],
-  };
-  const out = nameQuestItems({ quests: [quest] }, site) as { quests: (typeof quest)[] };
-  assert.deepEqual(out.quests[0]!.supplies, quest.supplies);
-  assert.deepEqual(out.quests[0]!.reward_tables[0]!.items, [
-    { chance: 50, item: "SpecFamitsuTckt", amount: 1 },
-    { chance: 50, item: "Not An Item", amount: 1 },
-  ]);
+  });
 });
 
-test("nameGatheringItems and nameShopItems write items under their game names", () => {
-  const site = {
-    items: new Map([[932, { id: 932, name: "SpecFamitsuTckt" }]]),
-  } as unknown as Parameters<typeof nameGatheringItems>[1];
-  const node = { kind: "gather", items: [{ item: "FamitsuCustomTkt", chance: 5 }] };
-  const gathering = nameGatheringItems(
-    { layouts: [{ map: "Town", quests: [1], areas: [{ area: 1, nodes: [node] }] }] },
-    site,
-  ) as { layouts: { areas: { nodes: (typeof node)[] }[] }[] };
-  assert.deepEqual(gathering.layouts[0]!.areas[0]!.nodes[0]!.items, [
-    { item: "SpecFamitsuTckt", chance: 5 },
-  ]);
-  const shops = nameShopItems(
-    { shops: [{ name: "Shop", items: [{ item: "FamitsuCustomTkt", price: 1, stages: [1] }] }] },
-    site,
-  ) as { shops: { items: { item: string }[] }[] };
-  assert.equal(shops.shops[0]!.items[0]!.item, "SpecFamitsuTckt");
-  const trades = nameVeggieTradeItems(
-    {
-      rare_chance: 20,
-      elders: [
-        {
-          maps: ["Old Swamp"],
-          trades: [{ give: "FamitsuCustomTkt", common: "Potion", rare: "FamitsuCustomTkt" }],
-        },
-      ],
+test("nameRecord names a record, its recipe, skills and upgrade tree from data/", () => {
+  const weapon = {
+    id: 6,
+    name: "Naruga Blade+",
+    improve_from: "Naruga Blade",
+    improveFromIds: [5],
+    improve_to: ["Unlisted"],
+    improveToIds: [7],
+    create_mats: [{ itemId: IRON_ORE, name: "Iron", amount: 2 }],
+  };
+  assert.deepEqual(nameRecord(weapon, "melee", names), {
+    id: 6,
+    item: {
+      name: "Narga Blade+",
+      improve_from: "Narga Blade",
+      improve_to: ["Unlisted"],
+      create_mats: [{ name: "Iron Ore", amount: 2 }],
     },
-    site,
-  ) as { rare_chance: number; elders: { trades: Record<string, string>[] }[] };
-  assert.equal(trades.rare_chance, 20);
-  assert.deepEqual(trades.elders[0]!.trades, [
-    { give: "SpecFamitsuTckt", common: "Potion", rare: "SpecFamitsuTckt" },
-  ]);
+  });
+  const jewel = { id: IRON_ORE, name: "Jwl", skills: ["Defence +1"], skillIds: [36] };
+  assert.deepEqual(nameRecord(jewel, "item", names).item, {
+    name: "Iron Ore",
+    skills: ["Defense +1"],
+  });
+});
+
+test("nameRecord keeps a monster's ID and its drops' item IDs", () => {
+  const drop = { itemId: IRON_ORE, name: "Iron", chance: 100, amount: 1 };
+  assert.deepEqual(
+    nameRecord({ id: 1, name: "x", drops: { low: { carve: [drop] } } }, "monster", names).item,
+    { id: 1, name: "Rathian", drops: { low: { carve: [{ ...drop, name: "Iron Ore" }] } } },
+  );
 });
 
 test("mergeCategory writes a skill the committed list repeats once", async () => {
@@ -788,7 +761,7 @@ test("mergeCategory takes elements in bow and melee files alike", async () => {
     const extracted = path.join(root, "extracted");
     for (const dir of [data, extracted])
       await mkdir(path.join(dir, "weapons"), { recursive: true });
-    // Real enum IDs: WepBMID 1 "Carbalite Sword", WepGunID 1 "Shooter's Barrel".
+    // Real weapon IDs: melee 1 "Carbalite Sword", ranged 1 "Shooter's Barrel".
     writeNamedData(data, {
       "equipment-ids.json": {
         ...equipmentIds,
@@ -803,11 +776,13 @@ test("mergeCategory takes elements in bow and melee files alike", async () => {
       writeFile(path.join(dir, "weapons", file), JSON.stringify({ weapons: [item] }));
     const poisonAdd = [{ name: "Poison", attack: "Add" }];
     await write(extracted, "bow.json", {
+      id: 1,
       name: "Shooter's Barrel",
       type: "bow",
       elements: poisonAdd,
     });
     await write(extracted, "great-sword.json", {
+      id: 1,
       name: "Carbalite Sword",
       elements: [{ name: "Fire", attack: 100 }],
     });

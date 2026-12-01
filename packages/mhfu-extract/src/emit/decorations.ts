@@ -27,8 +27,12 @@ import {
 } from "./common.js";
 
 export interface EmittedDecoration {
+  /** The jewel's ItemID. */
+  id: number;
   name: string;
   skills: string[];
+  /** `skills`' skill tree IDs, in the same order. */
+  skillIds: number[];
   create_mats: ReturnType<typeof resolveMaterials> | null;
   color: string;
   slots: number;
@@ -76,20 +80,21 @@ export function emitDecorations(
     // decoration isn't a valid, useful entry (slots would be 0, impossible
     // for a real jewel), so skip it rather than emit a bogus one.
     if (!skillEntry) continue;
-    const skills = skillEntry.skills
-      .filter((s) => s.skill !== 0)
-      .map(
-        (s) =>
-          `${names.resolve("SkillID", s.skill) ?? `Skill${s.skill}`} ${formatSignedAmount(s.amount)}`,
-      );
+    const points = skillEntry.skills.filter((s) => s.skill !== 0);
+    const skills = points.map(
+      (s) =>
+        `${names.resolve("SkillID", s.skill) ?? `Skill${s.skill}`} ${formatSignedAmount(s.amount)}`,
+    );
 
     const [primaryRecipe, altRecipe] = createByEquipId.get(itemId) ?? [];
     const createMats = primaryRecipe ? resolveMaterials(primaryRecipe.craft, names) : [];
     const altMats = altRecipe ? resolveMaterials(altRecipe.craft, names) : [];
 
     out.push({
+      id: itemId,
       name,
       skills,
+      skillIds: points.map((s) => s.skill),
       create_mats: materialsOrNull(createMats),
       color: resolveMaterialStyle(name).color,
       slots: skillEntry.reqSlots,
