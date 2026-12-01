@@ -100,6 +100,7 @@ import {
   villageChestReport,
 } from "./patches/village-chest.js";
 import { disableOnline, offlineReport } from "./patches/no-online.js";
+import { patchSaveFolder, saveFolderReport } from "./patches/save-folder.js";
 import { addNodeMap } from "./patches/node-map.js";
 import { paintReport, patchPaintStays } from "./patches/paint.js";
 import {
@@ -1193,6 +1194,13 @@ export function applyMods(
       game.eboot
         ? disableOnline(game.eboot, game.region, game.dataBin.fileCount, edits)
         : "the EBOOT wasn't loaded",
+    ),
+  );
+
+  // Every disc saves in a folder of its own.
+  reports.push(
+    saveFolderReport(
+      game.eboot ? patchSaveFolder(game.eboot, game.discId, edits) : "the EBOOT wasn't loaded",
     ),
   );
 
