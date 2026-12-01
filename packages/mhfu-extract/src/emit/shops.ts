@@ -20,6 +20,7 @@ import type { TableAddressResolver } from "../tables/resolver.js";
 const PRICE_FIELD = 12;
 
 export interface EmittedShopItem {
+  itemId: number;
   item: string;
   /** Price in the shop's currency, or null where it isn't known. */
   price: number | null;
@@ -61,6 +62,7 @@ export function emitShops(
       currency,
       stage_count: table.lists.length,
       items: [...stages].map(([id, at]) => ({
+        itemId: id,
         item: names.resolve("ItemID", id) ?? `Item ${id}`,
         price: currency === "zenny" ? price(id) : null,
         stages: at,

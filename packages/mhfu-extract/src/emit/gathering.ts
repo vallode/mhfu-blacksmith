@@ -25,6 +25,7 @@ import { isPlaceholderQuest, questHub } from "./quests.js";
 /** A node gathered this many times never runs out. */
 
 export interface EmittedGatheringItem {
+  itemId: number;
   item: string;
   /** Percent; a table's chances can add up to less than 100 when a draw can give nothing. */
   chance: number;
@@ -100,7 +101,7 @@ export function emitGathering(
         const id = payload.readUInt16LE(at + 2);
         if (id === 0) return [];
         const item = names.resolve("ItemID", id) ?? `Item ${id}`;
-        return [{ item, chance: payload.readUInt16LE(at) }];
+        return [{ itemId: id, item, chance: payload.readUInt16LE(at) }];
       });
 
     const mapId = parsed.header.map;
@@ -139,6 +140,7 @@ export function emitGathering(
     // decoded, so they have none and stay off the area maps.
     for (const [areaIndex, tables] of fishing?.get(mapId) ?? []) {
       const items = (tables[parsed.header.rank] ?? []).map(({ itemId, chance }) => ({
+        itemId,
         item: names.resolve("ItemID", itemId) ?? `Item ${itemId}`,
         chance,
       }));
