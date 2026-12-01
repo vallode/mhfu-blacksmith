@@ -9,12 +9,14 @@ import {
   matchesElementFilter,
   nodeElements,
   type ProgressLookups,
+  type StarFilterId,
 } from "../src/lib/tree-filter";
 import {
   elementFilterCounts,
   groupByElement,
   groupByRarity,
   groupMatchesElementFilter,
+  starFilterCounts,
   treeWeapons,
 } from "../src/lib/tree-groups";
 import { decodeTreeNode } from "../src/lib/schema";
@@ -163,5 +165,44 @@ describe("tree groups", () => {
     assert.equal(counts.status, 1);
     assert.equal(counts.none, 1);
     assert.equal(counts.water, 0);
+  });
+});
+
+describe("the star rank filter", () => {
+  const low = (stars: number) => ({ rank: "low-rank" as const, stars });
+  const starTree: WeaponTreeNode[] = [
+    node("raw", 1, {
+      min_rank: low(1),
+      children: [
+        node("fire", 2, { min_rank: low(3), children: [node("frost-flame", 4)] }),
+        node("venom", 3, { min_rank: low(4) }),
+        node("shield", 3, { type: "sword-and-shield", min_rank: low(1) }),
+      ],
+    }),
+  ];
+  const matching = (stars: StarFilterId) =>
+    [
+      ...filterTree(starTree, "dual-blades", basePath, noHunter, {
+        hunter: "all",
+        element: "all",
+        stars,
+      }).rows,
+    ]
+      .filter(([, row]) => row.match)
+      .map(([key]) => key);
+
+  test("matches everything that can be made by that star rank; cross-type rows only under All", () => {
+    assert.deepEqual(matching("low-rank-1"), ["raw"]);
+    assert.deepEqual(matching("low-rank-3"), ["raw", "fire"]);
+    assert.deepEqual(matching("g-rank-11"), ["raw", "fire", "venom"]);
+    assert.equal(matching("all").length, 5);
+  });
+
+  test("counts the tree's own weapons made by each star rank", () => {
+    const counts = starFilterCounts(treeWeapons(starTree, "dual-blades", basePath));
+    assert.equal(counts.get("all"), 4);
+    assert.equal(counts.get("low-rank-1"), 1);
+    assert.equal(counts.get("low-rank-3"), 2);
+    assert.equal(counts.get("g-rank-11"), 3);
   });
 });

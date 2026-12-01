@@ -10,6 +10,8 @@ import {
   isElementFilterId,
   isTreeFilterId,
   isTreeViewId,
+  isStarFilterId,
+  type StarFilterId,
   type ElementFilterId,
   type TreeFilterId,
   type TreeViewId,
@@ -49,6 +51,14 @@ export function readElementFilter(): ElementFilterId {
 
 export function writeElementFilter(filter: ElementFilterId): void {
   write("tree-element-filter", filter);
+}
+
+export function readStarFilter(): StarFilterId {
+  return read("tree-star-filter", isStarFilterId, () => "all");
+}
+
+export function writeStarFilter(filter: StarFilterId): void {
+  write("tree-star-filter", filter);
 }
 
 export function readTreeView(): TreeViewId {

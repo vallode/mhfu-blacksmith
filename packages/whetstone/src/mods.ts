@@ -137,6 +137,11 @@ export interface ModsOptions {
   perksBoard?: boolean;
   /** Prototype: the code loader with its demo blob (see `docs/code-loader.md`). */
   loaderDemo?: boolean;
+  /**
+   * Prototype: the blob in memory the loader allocates, not in Guild Card slots (`docs/code-loader.md`, "Memory").
+   * Not with `loaderDemo`, whose blob has no runtime to clear an old blob from the cards.
+   */
+  loaderMemory?: boolean;
   /** The AI scripts as a randomizer left them (`readScripts`); read from the disc otherwise. */
   scripts?: ReturnType<typeof readScripts>;
   /** The quests as a randomizer left them, for whose large monsters reach leans; the disc's otherwise. */
@@ -741,6 +746,7 @@ export function applyMods(
         const menuCalls = menus && !lean ? calls : [];
         const allCalls = [...menuCalls, ...(withRatio ? ratio!.calls : [])];
         return addCodeLoader(game.eboot, game.gameSub, edits, {
+          memory: options.loaderMemory,
           // Elites and the pact both bring the shared monster boosts: link them once.
           objects: all.filter((o, k) => all.findIndex((x) => x.name === o.name) === k),
           hooks: {
