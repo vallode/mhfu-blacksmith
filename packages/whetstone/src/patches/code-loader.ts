@@ -435,6 +435,11 @@ export interface CodeLoaderOptions {
     sites: HookSites | PadSites;
     /** `game_task`, which every hook but the pad's (and the picker) patches. */
     gameTask?: LoadedOverlay;
+    /**
+     * `lobby_task`, the village's: it runs only once a save is loaded or a new
+     * game started, so its calls skip the cave's gate as `game_task`'s do.
+     */
+    lobbyTask?: LoadedOverlay;
     questLoad?: { sites: QuestLoadSites; lobbyTask: LoadedOverlay };
     /** The game's picker, for a blob that defines `rf_hook5` (hook 5). */
     pick?: PickSite;
@@ -546,13 +551,14 @@ export function addCodeLoader(
   const entryHooks = hooks?.entryHooks ?? [];
   // Calls in game_task go straight to their entry in the blob, without the
   // cave's gate: game_task only runs in a quest, after a save load has loaded
-  // the blob, so they save the cave three words each. So do calls marked
-  // `afterSave`, which the game makes only with a save loaded.
-  const direct = new Set(
-    (hooks?.calls ?? []).flatMap((call, k) =>
-      call.afterSave || (call.overlay !== undefined && call.overlay === hooks?.gameTask) ? [k] : [],
-    ),
-  );
+  // the blob, so they save the cave up to three words each. So do calls in the
+  // village's lobby_task, which runs only with a save loaded too, and calls
+  // marked `afterSave`, which the game makes only with a save loaded.
+  const afterSave = (call: HookCall) =>
+    call.afterSave ||
+    (call.overlay !== undefined &&
+      (call.overlay === hooks?.gameTask || call.overlay === hooks?.lobbyTask));
+  const direct = new Set((hooks?.calls ?? []).flatMap((call, k) => (afterSave(call) ? [k] : [])));
   let blobCalls: number[] = [];
   // The hook code goes in the blob, its entries by site after it; the cave
   // keeps only the gate to it.
