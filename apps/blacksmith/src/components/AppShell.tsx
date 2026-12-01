@@ -108,6 +108,8 @@ const ALL_NAV_GROUPS: NavItem[][] = [
     },
     { label: "wishlist", icon: "sac", match: "/wishlist/", href: "/wishlist/", needs: "wishlist" },
     { label: "damage", icon: "ko", match: "/damage/", href: "/damage/", needs: "damage" },
+    // Compares weapons, so it comes with them.
+    { label: "compare", icon: "swap", match: "/compare/", href: "/compare/", needs: "blacksmith" },
   ],
 ];
 /** The entries the game has sections for. */

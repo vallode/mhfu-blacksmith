@@ -292,6 +292,17 @@ entries.push({
   elements: "",
   skills: "damage calculator motion values hitzone buffs",
 });
+entries.push({
+  name: "Compare Weapons",
+  slug: "compare",
+  url: "/compare/",
+  category: "page",
+  type: "great-sword",
+  rank: null,
+  rarity: 0,
+  elements: "",
+  skills: "compare weapons side by side versus effective raw element affinity sharpness",
+});
 
 const outPath = path.join(root, "public", "search-data.json");
 fs.mkdirSync(path.dirname(outPath), { recursive: true });

@@ -801,8 +801,9 @@ from the EU disc:
   `unnoticed`, `enraged`). What a family does with result 4 is
   `PITFALL_REACTIONS` in `item-effects.ts`, checked against the records:
   `escapes` (Yian Garuga while enraged, Nargacuga and Rajang unless
-  enraged, Furious Rajang while enraged; each is held after all while one
-  of four timed states in `+0x521` is set, whose meaning isn't known), `stumbles` (Kushala Daora, Teostra and Lunastra trip and fly out),
+  enraged, Furious Rajang while enraged; each is held after all while it is
+  asleep, paralysed, knocked out or tranquilised: `+0x521` holds the
+  ailment, 2, 4, 5 or 1), `stumbles` (Kushala Daora, Teostra and Lunastra trip and fly out),
   or `null` (the Fatalis trio, both Lao-Shan Lungs and Shen Gaoren take
   the hit but ignore it). The countdown stops while the monster is
   paralysed or knocked out in the pit, and the fall and climb-out motions
