@@ -709,7 +709,7 @@ async function run(dryRun: boolean): Promise<void> {
   for (const url of urls.splice(0)) URL.revokeObjectURL(url);
   $("downloads").replaceChildren();
   $("log").textContent = "";
-  $<HTMLDetailsElement>("log-wrap").open = true;
+  $<HTMLDetailsElement>("log-wrap").open = false;
   $("report-wrap").hidden = true;
   go("run");
   say($("run-status"), dryRun ? "Reading the disc…" : "Patching… this takes a moment.", "busy");
@@ -749,10 +749,8 @@ async function run(dryRun: boolean): Promise<void> {
       "Download log",
     );
     logLink.className = "button";
-    logLink.prepend(icon({ icon: "scroll" }));
     links.push(logLink);
     $("downloads").replaceChildren(...links);
-    $<HTMLDetailsElement>("log-wrap").open = false;
     say(
       $("run-status"),
       dryRun ? "Preview ready. Happy with it?" : "Done! Download your ISO and good hunting.",
@@ -760,6 +758,7 @@ async function run(dryRun: boolean): Promise<void> {
     );
   } catch (error) {
     $("log").textContent += `\nError: ${(error as Error).message}\n`;
+    $<HTMLDetailsElement>("log-wrap").open = true;
     say($("run-status"), (error as Error).message, "err");
   } finally {
     busy = false;
