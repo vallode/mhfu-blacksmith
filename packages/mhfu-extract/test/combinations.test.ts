@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { SiteIndex } from "../src/build/ids.js";
-import { nameCombinationItems } from "../src/cli/build-data.js";
+import { nameCombinations, type Names } from "../src/build/name-extract.js";
 import { emitCombinations } from "../src/emit/combinations.js";
 import {
   RECIPE_SIZE,
@@ -202,14 +201,11 @@ test("emitCombinations numbers the list from 1 and flags alchemy, bomb and trap 
   ]);
 });
 
-test("nameCombinationItems renames items to data/mhfu/items.json's names by ID", () => {
-  const site = {
-    items: new Map([
-      [7, { id: 7, name: "Potion", name_jp: "回復薬" }],
-      [163, { id: 163, name: "Herb", name_jp: "薬草" }],
-    ]),
-  } as unknown as SiteIndex;
-  const named = nameCombinationItems(
+test("nameCombinations renames items to data/'s names by ID", () => {
+  const names = {
+    item: (id: number) => ({ 7: "Potion", 163: "Herb" })[id],
+  } as unknown as Names;
+  const named = nameCombinations(
     {
       books: [{ id: 7, name: "Potn" }],
       book_bonus: [0],
@@ -224,7 +220,7 @@ test("nameCombinationItems renames items to data/mhfu/items.json's names by ID",
         },
       ],
     },
-    site,
+    names,
   ) as ReturnType<typeof emitCombinations>;
   assert.equal(named.books[0]!.name, "Potion");
   assert.equal(named.combinations[0]!.result.name, "Potion");

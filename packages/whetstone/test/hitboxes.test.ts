@@ -137,15 +137,15 @@ test("a sphere on a joint is filled where the joint is, its radius times the mod
   const q = quest();
   q.shapes([{ joint: 3, type: 0, radius: 100, start: [0, 0, 0] }]);
   const strips = q.frame();
-  // (100, 0, -1000) is at 240 + 240 × 0.1, 136; 150 units at 1000 is 136 × 0.15 pixels.
-  covers(strips, 264 - 20.4, 136 - 20.4, 264 + 20.4, 136 + 20.4);
+  // (100, 0, -1000) is at 240 + 240 × 0.1, 136; P[0]=P[5]=1 gives rx = 240×0.15 = 36, ry = 136×0.15 = 20.4.
+  covers(strips, 264 - 36, 136 - 20.4, 264 + 36, 136 + 20.4);
   assert.ok(
     strips.slice(0, -1).every(([, , , h]) => h === 2),
     "2 pixels tall, the last maybe less",
   );
   // Round: narrow at the top and bottom, widest in the middle.
   const w = widths(strips);
-  assert.ok(w[0]! < 20 && w.at(-1)! < 20 && Math.max(...w) >= 40);
+  assert.ok(w[0]! < 35 && w.at(-1)! < 35 && Math.max(...w) >= 70);
 });
 
 test("a capsule fills both end circles and the band between them", () => {
@@ -153,7 +153,7 @@ test("a capsule fills both end circles and the band between them", () => {
   // Offsets in the joint's frame: 200 left and 200 right of it.
   q.shapes([{ joint: 3, type: 1, radius: 100, start: [-200, 0, 0], end: [200, 0, 0] }]);
   const strips = q.frame();
-  covers(strips, 216 - 20.4, 136 - 20.4, 312 + 20.4, 136 + 20.4);
+  covers(strips, 216 - 36, 136 - 20.4, 312 + 36, 136 + 20.4);
   // The band is as wide as the gap between the centres, even at its edge rows.
   assert.ok(widths(strips).every((w) => w >= 96));
 });
@@ -163,15 +163,15 @@ test("a projectile's capsule runs between the object's own two points, unscaled"
   q.floats(ATTACK + 0x40, [0, 0, -1000]);
   q.floats(ATTACK + 0x50, [0, 100, -1000]);
   q.shapes([{ joint: 0x7e, type: 1, radius: 100, start: [0, 0, 0], end: [0, 0, 0] }]);
-  covers(q.frame(), 240 - 13.6, 122.4 - 13.6, 240 + 13.6, 136 + 13.6);
+  covers(q.frame(), 240 - 24, 122.4 - 13.6, 240 + 24, 136 + 13.6);
 });
 
 test("a shape placed by the object adds its offsets to the object's point", () => {
   const q = quest();
   q.floats(ATTACK + 0x40, [-100, 0, -1000]);
   q.shapes([{ joint: 0x7f, type: 0, radius: 50, start: [0, 0, 500] }]);
-  // (-100, 0, -500): 48 left of the middle, 50 units at 500 is 13.6 pixels.
-  covers(q.frame(), 192 - 13.6, 136 - 13.6, 192 + 13.6, 136 + 13.6);
+  // (-100, 0, -500): 48 left of the middle; 50 units at 500 gives rx = 24, ry = 13.6.
+  covers(q.frame(), 192 - 24, 136 - 13.6, 192 + 24, 136 + 13.6);
 });
 
 test("nothing for attacks that can't hit, a hunter's, another area's, or behind the camera", () => {
@@ -235,4 +235,18 @@ test("off in the START menu's setting draws nothing, and on again draws", () => 
   assert.deepEqual(q.frame(), []);
   q.cpu.setU8(saved, 2);
   assert.ok(q.frame().length > 0);
+});
+
+test("a 16:9 projection draws a sphere as a circle, and a capsule crossing behind the camera still draws", () => {
+  const q = quest();
+  // Standard 16:9 projection: P[0] = P[5] / (480 / 272) = 136 / 240.
+  q.floats(RENDERER + 0xc00, [136 / 240, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1, -1, 0, 0, -60, 0]);
+  q.shapes([{ joint: 3, type: 0, radius: 100, start: [0, 0, 0] }]);
+  covers(q.frame(), 240 + 13.6 - 20.4, 136 - 20.4, 240 + 13.6 + 20.4, 136 + 20.4);
+
+  // Beam coming from behind the camera (z = +500) to in front (z = -1000) clips to the near plane.
+  q.floats(ATTACK + 0x40, [0, 0, 500]);
+  q.floats(ATTACK + 0x50, [0, 0, -1000]);
+  q.shapes([{ joint: 0x7e, type: 1, radius: 50, start: [0, 0, 0], end: [0, 0, 0] }]);
+  assert.ok(q.frame().length > 0, "clipped near-plane capsule is still visible");
 });

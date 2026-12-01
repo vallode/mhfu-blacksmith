@@ -106,6 +106,15 @@ function readRoot(ovl: OvlFile, rootVaddr: number): { root: number; starts: numb
   return { root, starts: [...starts] };
 }
 
+/** Finds two bytes `[0x80, second]` within `[from, Math.min(limit, from + MAX_ENTRY)]`. */
+function findMarker(buf: Buffer, second: number, from: number, limit: number): number {
+  const max = Math.min(limit - 1, from + MAX_ENTRY);
+  for (let i = from; i <= max; i++) {
+    if (buf[i] === 0x80 && buf[i + 1] === second) return i;
+  }
+  return -1;
+}
+
 /** The checked choice at `at`, or null. */
 function readChoice(buf: Buffer, at: number, limit: number): (Choice & { end: number }) | null {
   const n = buf[at + 2]!;
@@ -113,13 +122,13 @@ function readChoice(buf: Buffer, at: number, limit: number): (Choice & { end: nu
   const weightAt: number[] = [];
   let from = at + 3;
   for (let k = 1; k <= n; k++) {
-    const e = buf.indexOf(Buffer.from([0x80, k]), from);
-    if (e < 0 || e - from > MAX_ENTRY || e + 3 > limit) return null;
+    const e = findMarker(buf, k, from, limit - 1);
+    if (e < 0 || e + 3 > limit) return null;
     weightAt.push(e + 2);
     from = e + 3;
   }
-  const end = buf.indexOf(Buffer.from([0x80, 0xff]), from);
-  if (end < 0 || end - from > MAX_ENTRY || end > limit) return null;
+  const end = findMarker(buf, 0xff, from, limit);
+  if (end < 0 || end > limit) return null;
   const weights = weightAt.map((w) => buf[w]!);
   if (weights.reduce((s, w) => s + w, 0) !== CHOICE_TOTAL) return null;
   // A nested choice would hide its own entries among ours.
@@ -503,11 +512,14 @@ export const AREA_TIMES_OFFSET = 0x1c0;
 /** The most entries an area-time list is read for. */
 const AREA_TIMES_MAX = 64;
 
+/** Plesioth and Green Plesioth: keep vanilla 60 s disengage timer so frog fishing still works. */
+const FROG_FISH_SPECIES = new Set([21, 46]);
+
 /**
  * Each of `emIds`' engagement time (`ENGAGED_FRAMES_OFFSET`) times `factor`,
  * in `buf` (`game_task.ovl`'s edited copy, its monster table at `tableAt`),
  * at most 32767. Returns the species changed with their frames before and
- * after; ones without a time (0) are left alone.
+ * after; ones without a time (0) and Plesioth (frog fishing) are left alone.
  */
 export function lengthenEngagement(
   buf: Buffer,
@@ -517,7 +529,7 @@ export function lengthenEngagement(
 ): { emId: number; before: number; after: number }[] {
   const out: { emId: number; before: number; after: number }[] = [];
   for (const emId of [...new Set(emIds)].sort((a, b) => a - b)) {
-    if (emId <= 0 || emId >= MONSTER_CHUNK_COUNT) continue;
+    if (emId <= 0 || emId >= MONSTER_CHUNK_COUNT || FROG_FISH_SPECIES.has(emId)) continue;
     const at = tableAt + emId * MONSTER_CHUNK_SIZE + ENGAGED_FRAMES_OFFSET;
     const before = buf.readInt16LE(at);
     if (before <= 0) continue;
@@ -662,7 +674,9 @@ export function keepMonstersInReach(
   );
   const engaged = lengthenEngagement(edits.overlay(gameTask), tableAt, largeIds, timeFactor);
   const ownOverlay = new Map(
-    scripts.files.flatMap(({ file, emIds }) => emIds.map((emId) => [emId, file] as const)),
+    scripts.files
+      .filter(({ file }) => file !== gameTask)
+      .flatMap(({ file, emIds }) => emIds.map((emId) => [emId, file] as const)),
   );
   const areas = lengthenAreaTimes(edits, gameTask, ownOverlay, tableAt, largeIds, timeFactor);
   const seconds = (frames: number) => `${Math.round(frames / 30)} s`;

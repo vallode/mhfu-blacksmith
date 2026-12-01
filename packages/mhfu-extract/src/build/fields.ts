@@ -13,9 +13,8 @@
  */
 import { canonicalDecorationSkill, canonicalSkillName } from "../overlay/skill-name-aliases.js";
 import type { MaterialContext } from "./categories.js";
-import type { NameTable } from "../strings/names.js";
 import { formatSignedAmount } from "../emit/common.js";
-import { discMaterialId, enumIdOf, type EquipmentSlot, type SiteIndex } from "./ids.js";
+import type { EquipmentSlot, SiteIndex } from "./ids.js";
 
 export type FieldKind =
   /** Compared and taken as-is (numbers, strings, ordered arrays like sharpness). */
@@ -58,9 +57,8 @@ export interface FieldContext {
   site: SiteIndex;
   spellings: SpellingIndex;
   materialContext: MaterialContext;
-  /** For weapon refs: the ID space and its enum table. */
+  /** For weapon refs: the ID space. */
   weaponSlot?: EquipmentSlot;
-  weaponTable?: NameTable;
 }
 
 /**
@@ -184,26 +182,22 @@ function decorationSkillKeys(value: unknown): string[] {
     .sort();
 }
 
-function materialKey(m: Material, side: "site" | "disc", ctx: FieldContext): string {
-  const id = side === "site" ? ctx.site.itemIdOf(m.name) : discMaterialId(m.name);
-  return `${id ?? `?${m.name}`} x${m.amount}`;
+function materialKey(m: Material, ctx: FieldContext): string {
+  return `${ctx.site.itemIdOf(m.name) ?? `?${m.name}`} x${m.amount}`;
 }
 
-function materialKeys(value: unknown, side: "site" | "disc", ctx: FieldContext): string[] {
+function materialKeys(value: unknown, ctx: FieldContext): string[] {
   return list(value)
-    .map((m) => materialKey(m as Material, side, ctx))
+    .map((m) => materialKey(m as Material, ctx))
     .sort();
 }
 
-function weaponRefKeys(value: unknown, side: "site" | "disc", ctx: FieldContext): string[] {
+function weaponRefKeys(value: unknown, ctx: FieldContext): string[] {
   return list(value)
     .map((name) => String(name))
     .map((name) => {
-      const ids =
-        side === "site"
-          ? ctx.site.equipmentIdsByName(ctx.weaponSlot!, name)
-          : [enumIdOf(name, ctx.weaponTable!)];
-      return ids.length === 1 && ids[0] !== null ? String(ids[0]) : `?${name}`;
+      const ids = ctx.site.equipmentIdsByName(ctx.weaponSlot!, name);
+      return ids.length === 1 ? String(ids[0]) : `?${name}`;
     })
     .sort();
 }
@@ -255,9 +249,9 @@ export function canonical(
     case "decoration-skills":
       return JSON.stringify(decorationSkillKeys(value));
     case "materials":
-      return JSON.stringify(materialKeys(value, side, ctx));
+      return JSON.stringify(materialKeys(value, ctx));
     case "weapon-refs":
-      return JSON.stringify(weaponRefKeys(value, side, ctx));
+      return JSON.stringify(weaponRefKeys(value, ctx));
     case "set":
       return JSON.stringify(
         list(value)
@@ -420,7 +414,7 @@ function materialsToSite(
     }
   }
   return discMats.map((m) => {
-    const id = discMaterialId(m.name);
+    const id = ctx.site.itemIdOf(m.name);
     if (id === null) return m;
     // The game's own name, never an older site spelling of the same item.
     const name = ctx.site.items.get(id)?.name ?? m.name;
@@ -429,11 +423,8 @@ function materialsToSite(
   });
 }
 
-function weaponRefsToSite(disc: unknown, field: string, ctx: FieldContext): unknown {
-  const names = list(disc).map((name) => {
-    const id = enumIdOf(String(name), ctx.weaponTable!);
-    return (id !== null && ctx.site.equipment[ctx.weaponSlot!]?.[id]?.name) || String(name);
-  });
+function weaponRefsToSite(disc: unknown, field: string): unknown {
+  const names = list(disc).map(String);
   if (names.length === 0) return null;
   // Site convention: `improve_from` is a bare string for a single source.
   return field === "improve_from" && names.length === 1 ? names[0] : names;
@@ -471,7 +462,7 @@ export function toSite(
     case "materials":
       return materialsToSite(disc, spec.field, siteItem, ctx);
     case "weapon-refs":
-      return weaponRefsToSite(disc, spec.field, ctx);
+      return weaponRefsToSite(disc, spec.field);
     case "percent": {
       const n = percentValue(disc);
       return n === null ? disc : `${n}%`;

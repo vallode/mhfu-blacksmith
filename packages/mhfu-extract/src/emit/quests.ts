@@ -109,12 +109,14 @@ export function isPlaceholderQuest(parsed: ParsedQuest): boolean {
 }
 
 export interface EmittedSupply {
+  itemId: number;
   item: string;
   amount: number;
 }
 
 export interface EmittedRewardItem {
   chance: number;
+  itemId: number;
   item: string;
   amount: number;
 }
@@ -138,6 +140,8 @@ export interface EmittedRewardTable {
 }
 
 export interface EmittedMonsterSpawn {
+  /** emID. */
+  monsterId: number;
   monster: string;
   quantity: number;
   power: number;
@@ -181,6 +185,8 @@ export type MultiplierLookup = (
 ) => MultiplierRow | null;
 
 export interface EmittedSmallMonsterSpawn {
+  /** emID. */
+  monsterId: number;
   monster: string;
   /** The most of this species in any single zone. */
   max_quantity: number;
@@ -193,6 +199,8 @@ export interface EmittedSmallMonsterSpawn {
 }
 
 export interface EmittedQuestTarget {
+  /** emID. */
+  monsterId: number;
   monster: string;
   amount: number;
 }
@@ -208,6 +216,8 @@ export interface EmittedArenaEquipment {
   /** A bowgun's attachment bits, raw. */
   attachments?: number;
   decorations: string[];
+  /** `decorations`' ItemIDs, in the same order. */
+  decorationIds: number[];
 }
 
 /** One loadout of a Training School quest (src/quests/parser.ts `ArenaSet`). */
@@ -304,7 +314,7 @@ function resolveSupplies(supplies: SupplyItem[]): EmittedSupply[] {
   const out: EmittedSupply[] = [];
   for (const s of supplies) {
     const item = names.resolve("ItemID", s.itemId);
-    if (item) out.push({ item, amount: s.amount });
+    if (item) out.push({ itemId: s.itemId, item, amount: s.amount });
   }
   return out;
 }
@@ -345,7 +355,7 @@ function resolveRewardTables(tables: RewardTable[]): EmittedRewardTable[] {
     const items: EmittedRewardItem[] = [];
     for (const i of table.items) {
       const item = names.resolve("ItemID", i.itemId);
-      if (item) items.push({ chance: i.chance, item, amount: i.amount });
+      if (item) items.push({ chance: i.chance, itemId: i.itemId, item, amount: i.amount });
     }
     return { ...classifyRewardTable(table), items };
   });
@@ -399,6 +409,7 @@ function dedupeLargeMonsters(
       const crowns =
         sizes && crownChances(sizes, spawn.monsterId, header.monSizeModifier, header.sizeVariation);
       entry = {
+        monsterId: spawn.monsterId,
         monster,
         quantity: spawn.quantity,
         power: spawn.power,
@@ -436,18 +447,18 @@ function dedupeSmallMonsters(
 ): EmittedSmallMonsterSpawn[] {
   const names = getNameResolver();
   const seen = new Set<string>();
-  const stats = new Map<string, { max: number; total: number; endless: boolean }>();
+  const stats = new Map<string, { id: number; max: number; total: number; endless: boolean }>();
   // Kept apart from `stats` so adding positions leaves the species order as it was.
   const points = new Map<string, Map<string, EmittedSmallSpawnPoint>>();
   for (const table of tables) {
     const key = `${table.stageId}:${table.dataPtr}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    const inTable = new Map<string, { quantity: number; endless: boolean }>();
+    const inTable = new Map<string, { id: number; quantity: number; endless: boolean }>();
     for (const spawn of table.monsters) {
       const monster = names.resolve("emID", spawn.monsterId);
       if (!monster) continue;
-      const entry = inTable.get(monster) ?? { quantity: 0, endless: false };
+      const entry = inTable.get(monster) ?? { id: spawn.monsterId, quantity: 0, endless: false };
       if (spawn.quantity === ENDLESS_QUANTITY) entry.endless = true;
       else entry.quantity += spawn.quantity;
       inTable.set(monster, entry);
@@ -465,17 +476,18 @@ function dedupeSmallMonsters(
           ...(endless ? { endless: true as const } : {}),
         });
     }
-    for (const [monster, { quantity, endless }] of inTable) {
-      const row = stats.get(monster) ?? { max: 0, total: 0, endless: false };
+    for (const [monster, { id, quantity, endless }] of inTable) {
+      const row = stats.get(monster) ?? { id, max: 0, total: 0, endless: false };
       row.max = Math.max(row.max, quantity);
       row.total += quantity;
       row.endless ||= endless;
       stats.set(monster, row);
     }
   }
-  return [...stats.entries()].map(([monster, { max, total, endless }]) => {
+  return [...stats.entries()].map(([monster, { id, max, total, endless }]) => {
     const speciesPoints = points.get(monster);
     return {
+      monsterId: id,
       monster,
       max_quantity: max,
       total_quantity: total,
@@ -514,8 +526,13 @@ function emitArenaSets(questId: number, sets: ArenaSet[]): EmittedArenaSet[] {
       name: names.resolve(EQUIPMENT_NAME_TABLES[e.slot], e.id),
       ...arenaLevel(e),
       decorations: e.decorations.map((d) => arenaItemName(questId, d)),
+      decorationIds: [...e.decorations],
     })),
-    items: set.items.map((i) => ({ item: arenaItemName(questId, i.itemId), amount: i.amount })),
+    items: set.items.map((i) => ({
+      itemId: i.itemId,
+      item: arenaItemName(questId, i.itemId),
+      amount: i.amount,
+    })),
   }));
 }
 
@@ -529,7 +546,7 @@ function emitArenaSets(questId: number, sets: ArenaSet[]): EmittedArenaSet[] {
 function resolveTarget(targetId: number, targetNum: number): EmittedQuestTarget | null {
   if (targetNum <= 0) return null;
   const monster = getNameResolver().resolve("emID", targetId);
-  return monster ? { monster, amount: targetNum } : null;
+  return monster ? { monsterId: targetId, monster, amount: targetNum } : null;
 }
 
 /**

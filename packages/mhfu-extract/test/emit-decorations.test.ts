@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { checked } from "./ids.js";
 import { test } from "node:test";
 import { emitDecorations } from "../src/emit/decorations.js";
 import {
@@ -73,7 +74,7 @@ test("emitDecorations reproduces the real Paralysis Jewel entry end-to-end", () 
   assert.equal(jewel!.slots, 1);
   assert.deepEqual(jewel!.skills, ["Paralysis +1", "Poison -1"]);
   assert.equal(jewel!.type, "decoration");
-  assert.deepEqual(jewel!.create_mats, [
+  assert.deepEqual(checked(jewel!.create_mats), [
     { name: "Suiko Jewel", amount: 1, type: "deco", color: "cyan" },
   ]);
   assert.equal(jewel!.alternative_create_mats, null);

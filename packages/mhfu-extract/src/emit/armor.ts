@@ -127,11 +127,14 @@ export function defenceAtLevel(defense: number, maxLevel: number): number {
 }
 
 export interface EmittedSkill {
+  skillId: number;
   name: string;
   amount: number;
 }
 
 export interface EmittedArmor {
+  /** The slot's armor ID. */
+  id: number;
   name: string;
   type: "helmet" | "plate" | "gauntlets" | "waist" | "leggings";
   rank: Rank;
@@ -176,6 +179,7 @@ function emitSlot(
     const skills = armor.skills
       .filter((s) => s.skill !== 0)
       .map((s) => ({
+        skillId: s.skill,
         name: names.resolve("SkillID", s.skill) ?? `Skill${s.skill}`,
         amount: s.amount,
       }));
@@ -184,6 +188,7 @@ function emitSlot(
     const createMats = primaryRecipe ? resolveMaterials(primaryRecipe.craft, names) : [];
 
     out.push({
+      id: armor.index,
       name,
       type: SLOT_TO_ARMOR_TYPE[slot],
       rank: rankFromRarity(displayRarity(armor.rarity)),

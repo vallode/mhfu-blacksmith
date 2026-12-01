@@ -86,3 +86,9 @@ test("runDiff walks both directory trees and diffs shared files, reporting files
     await rm(dataDir, { recursive: true, force: true });
   }
 });
+
+test("diffFile compares a file's records, not a list of strings before them", () => {
+  const file = { colors: ["#ffffff"], items: [{ id: 1, name: "Potion" }] };
+  assert.deepEqual(diffFile("items.json", file, file).fieldMismatches, []);
+  assert.deepEqual(diffFile("items.json", file, file).itemsOnlyInExtracted, []);
+});

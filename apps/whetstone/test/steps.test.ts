@@ -55,42 +55,27 @@ test("the camera and HUD are left to the game: the page shows none, and settings
   assert.equal(defaults["guild.perks"], true);
 });
 
-test("Recommended turns on the quality-of-life mods, and Defaults is the library's defaults", () => {
+test("Recommended turns on every mod the page offers, and the harder monsters", () => {
   const recommended = presetSettings(PRESETS.find((p) => p.name === "Recommended")!);
-  for (const key of [
-    "guild.perks",
-    "quests.keyLabel",
-    "rewards.sendAll",
-    "smithy.improvePips",
-    "farm.harvestAll",
-    "pouch.bulkCombine",
-    "pouch.itemSets",
-    "house.look",
-    "hall.meals",
-    "hall.equipment",
-  ] as const) {
-    assert.equal(recommended[key], true, key);
+  for (const o of PAGE_OPTIONS.filter((o) => o.type.kind === "boolean")) {
+    assert.equal(recommended[o.key], true, o.key);
   }
-  const defaults = presetSettings(PRESETS.find((p) => p.name === "Defaults")!);
-  assert.deepEqual(defaults, defaultWhetstoneSettings());
-  // The Defaults preset's points name the mods that are on by default.
-  // `camera.hudEdges` is one too, and changes nothing on the default 16:9.
-  assert.deepEqual(
-    WHETSTONE_OPTIONS.filter((o) => o.default === true && o.key !== "camera.hudEdges").map(
-      (o) => o.key,
-    ),
-    [
-      "rewards.sendAll",
-      "farm.harvestAll",
-      "pouch.bulkCombine",
-      "pouch.itemSets",
-      "house.look",
-      "guild.perks",
-      "hall.meals",
-      "hall.equipment",
-      "smithy.improvePips",
-    ],
+  assert.equal(recommended["monsterAi.aggression"], "more");
+  assert.equal(recommended["monsterAi.reach"], "less");
+  assert.equal(recommended["boot.skip"], "title");
+  assert.equal(recommended["mods.buttonIcons"], "psp");
+  assert.equal(recommended["quest.endWait"], "normal");
+  assert.equal(
+    recommended["weapons.elementMotionFrom"],
+    defaultWhetstoneSettings()["weapons.elementMotionFrom"],
   );
+});
+
+test("a settings string that turned on the retired Slain and captured still loads", () => {
+  const settings = applyWhetstoneSettings(defaultWhetstoneSettings(), {
+    "monsterList.slainCaptured": true,
+  });
+  assert.deepEqual(settings, defaultWhetstoneSettings());
 });
 
 test("the presets are all different, so the page can tell which one the settings match", () => {

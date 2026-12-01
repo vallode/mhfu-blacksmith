@@ -11,7 +11,6 @@
  * the disc doesn't have at all (armor `hr`/`elder`), is kept from the
  * committed file.
  */
-import type { NameTable } from "../strings/names.js";
 import type { FieldSpec } from "./fields.js";
 import type { EquipmentSlot } from "./ids.js";
 
@@ -20,8 +19,6 @@ export type CategoryName = "armor" | "weapons" | "decorations" | "monsters";
 export interface CategoryFile {
   /** Path relative to `data/` (and to the extract output directory). */
   file: string;
-  /** The enum table the extracted names come from. */
-  table: NameTable;
   /** game-data's `equipment-ids.json` view slot; decorations have none and match through `data/mhfu/items.json`. */
   slot?: EquipmentSlot;
   /** Weapon type of every item in this file (weapons share one ID space across types). */
@@ -46,11 +43,11 @@ export interface Category {
 }
 
 const ARMOR_FILES: CategoryFile[] = [
-  { file: "armor/helmet.json", table: "HeadArmorID", slot: "helmet" },
-  { file: "armor/plate.json", table: "ChestArmorID", slot: "plate" },
-  { file: "armor/gauntlets.json", table: "ArmArmorID", slot: "gauntlets" },
-  { file: "armor/waist.json", table: "WaistArmorID", slot: "waist" },
-  { file: "armor/leggings.json", table: "LegArmorID", slot: "leggings" },
+  { file: "armor/helmet.json", slot: "helmet" },
+  { file: "armor/plate.json", slot: "plate" },
+  { file: "armor/gauntlets.json", slot: "gauntlets" },
+  { file: "armor/waist.json", slot: "waist" },
+  { file: "armor/leggings.json", slot: "leggings" },
 ];
 
 const MELEE_TYPES = [
@@ -68,13 +65,11 @@ const RANGED_TYPES = ["light-bowgun", "heavy-bowgun", "bow"];
 const WEAPON_FILES: CategoryFile[] = [
   ...MELEE_TYPES.map((t) => ({
     file: `weapons/${t}.json`,
-    table: "WepBMID" as const,
     slot: "melee" as const,
     weaponType: t,
   })),
   ...RANGED_TYPES.map((t) => ({
     file: `weapons/${t}.json`,
-    table: "WepGunID" as const,
     slot: "ranged" as const,
     weaponType: t,
   })),
@@ -102,7 +97,7 @@ const MONSTER_TYPES = [
 const MONSTERS: Category = {
   name: "monsters",
   arrayKey: "monsters",
-  files: MONSTER_TYPES.map((t) => ({ file: `monsters/${t}.json`, table: "emID" as const })),
+  files: MONSTER_TYPES.map((t) => ({ file: `monsters/${t}.json` })),
   // Monsters have no materials or skills; any context works.
   materialContext: "decoration",
   fields: [
@@ -291,7 +286,7 @@ export const CATEGORIES: Record<CategoryName, Category> = {
   decorations: {
     name: "decorations",
     arrayKey: "decorations",
-    files: [{ file: "decorations.json", table: "ItemID" }],
+    files: [{ file: "decorations.json" }],
     materialContext: "decoration",
     fields: [
       { field: "rarity", kind: "scalar" },

@@ -76,7 +76,14 @@ static inline void rf_boost_haste(rf_boost *b, u32 percent) {
 
 /* A monster whose species has a stat set: large, not small. */
 int rf_monster_is_large(const u8 *monster);
+/* Fortress siege monsters (Lao-Shan Lung, Ashen Lao-Shan Lung, Shen Gaoren). */
+static inline int rf_monster_is_siege(const u8 *monster) {
+  u32 em = monster[0x1e8];
+  return em == 7 || em == 50 || em == 55;
+}
 /* A positive float's bits times (100 + percent) / 100, without an FPU. */
 u32 rf_scale_float(u32 f, u32 percent);
+/* A positive float's bits times 100 / (100 + percent), without an FPU. */
+u32 rf_scale_float_inv(u32 f, u32 percent);
 
 #endif

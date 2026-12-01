@@ -1,4 +1,5 @@
 /** emit/gathering.ts and emit/shops.ts: data/mhfu/gathering.json and data/mhfu/shops.json. */
+import { checked } from "./ids.js";
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -117,7 +118,7 @@ test("emitGathering writes each set of points once, with the quests that use it"
     { parsed: quest(9999), payload: other }, // on no quest board: left out
   ]);
   assert.deepEqual(problems, []);
-  assert.deepEqual(layouts, [
+  assert.deepEqual(checked(layouts), [
     {
       map: "Town",
       quests: [1001, 1002],
@@ -193,7 +194,7 @@ test("emitGathering adds the rank's fish table as the area's fishing point", () 
     fishing,
   );
   assert.deepEqual(problems, []);
-  assert.deepEqual(layouts[0]!.areas[0]!.nodes, [
+  assert.deepEqual(checked(layouts[0]!.areas[0]!.nodes), [
     {
       kind: "gather",
       count: 1,
@@ -371,7 +372,7 @@ test("emitGathering reports nodes and quests it can't read", () => {
     { parsed: quest(1001), payload: unknownType },
     { parsed: quest(1002), payload: pastTables },
   ]);
-  assert.deepEqual(layouts, []);
+  assert.deepEqual(checked(layouts), []);
   assert.equal(problems.length, 2);
   assert.deepEqual(problems[0], { questId: 1001, problem: "unknown node type 7" });
   assert.equal(problems[1]!.questId, 1002);
@@ -399,7 +400,7 @@ test("emitShops lists each item's stages and its item table price", () => {
       [0x40, { offset: 0x40, items: [ARMOR_SPHERE] }],
     ]),
   };
-  assert.deepEqual(emitShops(shops, reader), [
+  assert.deepEqual(checked(emitShops(shops, reader)), [
     {
       name: "Village general store",
       currency: "zenny",

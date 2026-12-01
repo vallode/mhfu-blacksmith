@@ -74,6 +74,7 @@ extern const u8 rf_keyboard_busy[]; /* the object's byte, 1 while the keyboard i
 #define POUCH 0x43c8
 #define SAVE_HUNTER 0x28 /* u8: the hunter's index, for the item bar */
 #define ITEM_ROW 24
+#define ITEM_IDS 1280 /* the item table's 1261 IDs, rounded up */
 /* From the stack limit in an item's row: its icon's shape and colour. */
 #define ITEM_SHAPE 2
 #define ITEM_COLOUR 3
@@ -134,7 +135,7 @@ static void sound(u32 id) {
   rf_call9(rf_sound, (u32)*rf_sound_object, 0, id, 0, 0, 0, 0, 0, 0);
 }
 
-static u32 limit(u32 item) { return rf_item_limits[item * ITEM_ROW]; }
+static u32 limit(u32 item) { return item < ITEM_IDS ? rf_item_limits[item * ITEM_ROW] : 0; }
 
 static u32 count(u32 set) {
   u32 n = 0;
@@ -156,9 +157,14 @@ static char *copy(char *p, const char *s) {
   return p;
 }
 
-/* A set's name: its own, or "Set 3". */
+/* A set's name: its own (bounded to RF_ITEM_SET_NAME - 1), or "Set 3". */
 static char *name_of(char *p, u32 set) {
-  if (set_name(set)[0]) return copy(p, set_name(set));
+  const char *s = set_name(set);
+  if (s[0]) {
+    u32 n = 0;
+    while (s[n] && n < RF_ITEM_SET_NAME - 1) *p++ = s[n++];
+    return p;
+  }
   return number(copy(p, "Set "), set + 1);
 }
 
@@ -194,6 +200,7 @@ static void put(slot_t *p, u32 amount) {
   if (!can_store(p->item)) return;
   const u32 over =
       ((u32(*)(u8 *, u32, u32, u32))rf_add_to_box)(save, p->item, amount, 0xffff) & 0xffff;
+  if (over >= amount) return;
   p->amount -= (s16)(amount - over);
   if (p->amount <= 0) p->item = 0, p->amount = 0;
 }
@@ -206,17 +213,31 @@ static void item_bar(void) {
 }
 
 /*
- * The set into the pouch: first what the set doesn't want goes to the box
- * (a slot keeps the set's item, up to its amount), then each slot takes the
- * rest of its item out of the box. What the box has no room for stays in
- * the pouch, and its slot can't take the set's item (other slots still
- * take that item from the box).
+ * The set into the pouch: first relocate/merge items already in the pouch into
+ * their matching target slots (so reordering works even when the box is full),
+ * then send excess/unwanted items to the box, then take what's still missing
+ * from the box without exceeding the item's carry limit across the whole pouch.
  */
 static void load(u32 set) {
   slot_t *p = pouch();
   const u16 *items = set_items(set);
   const u8 *amounts = set_amounts(set);
   u32 kept = 0, missing = 0;
+  for (u32 k = 0; k < SLOTS; k++) {
+    if (!p[k].item || p[k].amount <= 0) p[k].item = 0, p[k].amount = 0;
+  }
+  /* Pass 0: move items already in the pouch to matching target slots before touching the box. */
+  for (u32 k = 0; k < SLOTS; k++) {
+    const u32 item = items[k];
+    if (!item || !amounts[k] || p[k].item == item) continue;
+    for (u32 j = 0; j < SLOTS; j++) {
+      if (j == k || p[j].item != item || p[j].item == items[j]) continue;
+      slot_t tmp = p[k];
+      p[k] = p[j];
+      p[j] = tmp;
+      break;
+    }
+  }
   for (u32 k = 0; k < SLOTS; k++) {
     if (!p[k].item || p[k].amount <= 0) {
       p[k].item = 0, p[k].amount = 0;
@@ -230,16 +251,23 @@ static void load(u32 set) {
     short_by[k] = 0;
     const u32 item = items[k];
     if (!item || !amounts[k]) continue;
+    u32 cap = limit(item);
     u32 want = amounts[k];
-    if (want > limit(item)) want = limit(item);
+    if (want > cap) want = cap;
     if (p[k].item && p[k].item != item) {
       short_by[k] = 1;
       missing++;
       continue;
     }
-    /* What's stuck elsewhere in the pouch (the box couldn't take it) stays there; the box's stock still comes out. */
+    /* Count what's stuck elsewhere in the pouch so we never exceed carry limit or duplicate stacks. */
+    u32 elsewhere = 0;
+    for (u32 j = 0; j < SLOTS; j++) {
+      if (j != k && p[j].item == item && p[j].amount > 0) elsewhere += (u32)p[j].amount;
+    }
     const u32 have = p[k].item == item ? (u32)p[k].amount : 0;
-    const u32 got = have < want ? take(item, want - have) : 0;
+    u32 max_here = cap > elsewhere ? cap - elsewhere : 0;
+    u32 target = want < max_here ? want : max_here;
+    const u32 got = have < target ? take(item, target - have) : 0;
     if (have + got) p[k].item = (u16)item, p[k].amount = (s16)(have + got);
     if (have + got < want) {
       short_by[k] = 1;
@@ -362,7 +390,6 @@ static void naming(void) {
  * out) stays where it is, so it blocks its slot unless it's the slot's
  * item, and what stays isn't there for the set's other slots.
  */
-#define ITEM_IDS 1280 /* the item table's 1261 IDs, rounded up */
 static u32 totals[ITEM_IDS];
 
 static void check(void) {
@@ -399,6 +426,8 @@ static void check(void) {
     u8 first[SLOTS];
     u8 blocked[SLOTS];
     u32 room[SLOTS]; /* each pouch stack's room in the box's stacks of its item, as the sends use it */
+    u8 sim_storable[SLOTS];
+    slot_t sim[SLOTS];
     for (u32 j = 0; j < SLOTS; j++) {
       first[j] = (u8)j;
       for (u32 i = 0; i < j; i++) {
@@ -410,6 +439,27 @@ static void check(void) {
       have[j] = first[j] == j && items[j] < ITEM_IDS ? totals[items[j]] : 0;
       blocked[j] = 0;
       room[j] = stack_room[j];
+      sim_storable[j] = storable[j];
+      sim[j] = p[j];
+      if (!sim[j].item || sim[j].amount <= 0) sim[j].item = 0, sim[j].amount = 0;
+    }
+    /* Pass 0 simulation: mirror load()'s in-pouch relocations before sending to the box. */
+    for (u32 k = 0; k < SLOTS; k++) {
+      const u32 item = items[k];
+      if (!item || !amounts[k] || sim[k].item == item) continue;
+      for (u32 j = 0; j < SLOTS; j++) {
+        if (j == k || sim[j].item != item || sim[j].item == items[j]) continue;
+        slot_t tmp = sim[k];
+        sim[k] = sim[j];
+        sim[j] = tmp;
+        u8 ts = sim_storable[k];
+        sim_storable[k] = sim_storable[j];
+        sim_storable[j] = ts;
+        u32 tr = room[k];
+        room[k] = room[j];
+        room[j] = tr;
+        break;
+      }
     }
     /*
      * The load's sends, in slot order: what the set doesn't want there (all
@@ -421,23 +471,23 @@ static void check(void) {
      */
     u32 free = free_slots;
     for (u32 j = 0; j < SLOTS; j++) {
-      if (!p[j].item || p[j].amount <= 0) continue;
-      const u32 keep = p[j].item == items[j] ? amounts[j] : 0;
-      if ((u32)p[j].amount <= keep) continue;
-      u32 sent = (u32)p[j].amount - keep;
-      if (storable[j]) {
+      if (!sim[j].item || sim[j].amount <= 0) continue;
+      const u32 keep = sim[j].item == items[j] ? amounts[j] : 0;
+      if ((u32)sim[j].amount <= keep) continue;
+      u32 sent = (u32)sim[j].amount - keep;
+      if (sim_storable[j]) {
         const u32 topped = sent < room[j] ? sent : room[j];
         sent -= topped;
         s32 more = -(s32)topped;
         if (sent && free) free--, more += BOX_STACK - (s32)sent, sent = 0;
         for (u32 i = j + 1; i < SLOTS; i++) {
-          if (p[i].item == p[j].item) room[i] = (u32)((s32)room[i] + more);
+          if (sim[i].item == sim[j].item) room[i] = (u32)((s32)room[i] + more);
         }
       }
       if (!sent) continue;
-      if (p[j].item != items[j]) blocked[j] = 1;
+      if (sim[j].item != items[j]) blocked[j] = 1;
       for (u32 k = 0; k < SLOTS; k++) {
-        if (items[k] != p[j].item || first[k] != k) continue;
+        if (items[k] != sim[j].item || first[k] != k) continue;
         have[k] -= sent < have[k] ? sent : have[k];
         break;
       }
@@ -633,6 +683,7 @@ static const char *cut(const char *s, u32 columns) {
 }
 
 static void icon(u8 *hud, u32 item, u32 x, u32 y) {
+  if (item >= ITEM_IDS) return;
   const u8 *row = &rf_item_limits[item * ITEM_ROW];
   if (row[ITEM_SHAPE] == NO_ICON) return;
   const u32 sprite = ((u32(*)(u8 *, u32, u32))rf_item_sprite)(hud, row[ITEM_SHAPE], 1) & 0xffff;
