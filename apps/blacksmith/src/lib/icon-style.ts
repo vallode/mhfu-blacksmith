@@ -52,6 +52,11 @@ const ITEM_MASKS = new Set([
   "gauntlets",
   "waist",
   "leggings",
+  // Drawn for the site in the coin's palette (Options).
+  "cog",
+  // Coloured sprites, masked only so the sidebar can grey them (nav icons).
+  "ko",
+  "swap",
 ]);
 
 /** Item icons from the disc: type `item-<icon>` (a sprite at /images/item-<icon>.png) and color `item-<index>`. */
@@ -177,7 +182,8 @@ export function iconStyle(opts: IconStyleOptions): { className: string; style: C
       mask && "isolate before:icon-mask",
       // Tint fill. Nav icons are grey until hovered, unless tinted (active).
       mask && !nav && "before:[background:var(--icon-tint)]",
-      mask && nav && "before:bg-[var(--icon-tint,#bdbdbd)] hover:before:bg-white",
+      // The sprite goes grey first, so a coloured one (ko, swap) tints like the rest.
+      mask && nav && "before:bg-[var(--icon-tint,#bdbdbd)] hover:before:bg-white [&>img]:grayscale",
       badge && "after:icon-badge",
       badge === "element" && "after:[background-position:bottom_0px_right_-1px]",
       badge === "rank" &&
