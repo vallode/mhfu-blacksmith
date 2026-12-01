@@ -2485,6 +2485,15 @@ behind askew. The front page is the chosen monster's, one of three:
   off, how much more it takes each time after, how long it lasts, and the
   monster's base HP.
 
+A monster's pages open once its Info book is bought (Lynian Info to
+Fatalis Info, items 831 to 859, sold in the Village, the Guild Hall and by
+the Peddler; the game sets the item's bit in the save's item flags, at save
++0x6AC54). Until then it reads ??? in grey, and up, down, left and right
+skip it. `BESTIARY_BOOKS` (`src/patches/bestiary.ts`) says which book opens
+which monster: the family's book, or one of its own (Tigrex, Rajang, the
+elder dragons and a few more); the Carapaceons' two books each open all
+four. The Carapaceon and Pelagus assignments are by name only.
+
 Up and down pick a monster, left and right jump a family, L and R turn the
 page, △ and □ change the kind of damage. ○ goes back to Reference and
 START closes the menu, as for the game's list.
