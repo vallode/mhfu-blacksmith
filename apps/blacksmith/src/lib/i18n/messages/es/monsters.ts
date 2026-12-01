@@ -82,6 +82,46 @@ export const monsters: Messages["monsters"] = {
     increase: (n: string) => `+${n}`,
     recovery: (amount: string, seconds: string) => `−${amount} / ${seconds} s`,
     note: "Los golpes acumulan el estado hasta llegar a Inicial; cada vez siguiente hace falta Aumento más. Recup. es lo rápido que se disipa la acumulación.",
+    items: {
+      item: "Objeto",
+      exceptBurrowed: (flashBomb: string) =>
+        `La ${flashBomb} no le afecta mientras está bajo tierra.`,
+      affected: "Le afecta",
+      trips: "Tropieza",
+      sonicOnly: {
+        burrowed: (sonicBomb: string) =>
+          `La ${sonicBomb} solo le afecta bajo tierra, y lo hace salir.`,
+        swimming: (sonicBomb: string) =>
+          `La ${sonicBomb} solo le afecta en el agua, y lo hace salir.`,
+        invisible: (sonicBomb: string) => `La ${sonicBomb} solo le afecta mientras es invisible.`,
+        flying: (sonicBomb: string) =>
+          `La ${sonicBomb} solo le afecta mientras vuela, y lo derriba.`,
+        some_moves: (sonicBomb: string) =>
+          `La ${sonicBomb} solo le afecta un instante durante algunos de sus movimientos.`,
+      },
+      pitfallTimes: (pitfall: string, unnoticed?: string, enraged?: string) =>
+        unnoticed && enraged
+          ? `La ${pitfall} lo retiene ${unnoticed} si cae antes de detectar a un cazador, y ${enraged} si está furioso.`
+          : unnoticed
+            ? `La ${pitfall} lo retiene ${unnoticed} si cae antes de detectar a un cazador.`
+            : `La ${pitfall} lo retiene ${enraged} si está furioso.`,
+      pitfallEscapes: {
+        enraged: (pitfall: string) =>
+          `Mientras está furioso suele salir enseguida de la ${pitfall}.`,
+        calm: (pitfall: string) => `Suele salir enseguida de la ${pitfall} salvo si está furioso.`,
+      },
+      pitfallStumbles: (pitfall: string) =>
+        `La ${pitfall} solo le hace tropezar, y sale volando enseguida.`,
+      meat: "Carne",
+      buildup: "Acumulación",
+      meatBuildup: (amount: string, status: string) => `+${amount} ${status}`,
+      eatsMeat:
+        "Come la carne que encuentra cuando su resistencia baja al 60%, pero solo hasta que detecta a un cazador.",
+      eatsMeatInCombat:
+        "Come la carne que encuentra cuando su resistencia baja al 60%, incluso en pleno combate.",
+      noMeat: "No come carne.",
+      notEaten: "No la come",
+    },
   },
   list: {
     count: (count: string) => `×${count}`,

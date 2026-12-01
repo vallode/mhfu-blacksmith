@@ -17,7 +17,8 @@
  * thresholds (`monsters/sizes.ts`). `small` marks the game's small monsters
  * (the chunk's quest multiplier set, `monsters/multipliers.ts`). `roar`,
  * `wind` and `tremor` are the strongest of each it can make
- * (`monsters/effects.ts`).
+ * (`monsters/effects.ts`), `item_effects` what traps, bombs and meat do
+ * to it (`monsters/item-effects.ts`), null where that couldn't be read.
  * `description` is the game's description of it or of the monster it's a
  * subspecies of (`monsters/bestiary.ts`).
  *
@@ -36,6 +37,7 @@ import type {
 import { codeBreaks, type BreakDamage } from "../overlay/breaks.js";
 import type { CapBreakTable, CarveTables, RewardEntry, RewardRank } from "../monsters/rewards.js";
 import type { Roar, SiteEffects, Wind } from "../monsters/effects.js";
+import type { ItemEffects } from "../monsters/item-effects.js";
 import { crownsFor, type Crowns, type SizeTables } from "../monsters/sizes.js";
 import { MONSTER_OVERLAY, parseDropSlot } from "../overlay/monsters.js";
 import { getNameResolver } from "../strings/names.js";
@@ -97,6 +99,11 @@ export interface EmittedMonster {
   wind?: Wind | null;
   /** It can make tremors (Quake Res stops them). */
   tremor?: true | null;
+  /**
+   * What traps, bombs and meat do to it (EU disc); null inside where it is
+   * immune, and null as a whole where the extractor couldn't read it.
+   */
+  item_effects?: ItemEffects | null;
 }
 
 /** A status tolerance (`hitzones.ts` `StatusTolerance`) in the site's keys. */
@@ -199,6 +206,8 @@ export interface MonsterTables {
   bestiary?: BestiaryEntry[] | null;
   /** Roars, wind and tremors by emID (EU only); absent, monsters get none. */
   effects?: Map<number, SiteEffects> | null;
+  /** Trap, bomb and meat effects by emID (EU only); absent, monsters get none. */
+  itemEffects?: Map<number, ItemEffects> | null;
 }
 
 const BREAK_LABEL = /^break\s+/i;
@@ -304,6 +313,8 @@ export function emitMonsters(tables: MonsterTables): EmitOutput {
       monster.wind = effects.wind ?? null;
       monster.tremor = effects.tremor ?? null;
     }
+    // A species left out of a read map gets null, so build-data drops its old value.
+    if (tables.itemEffects) monster.item_effects = tables.itemEffects.get(entry.id) ?? null;
 
     if (entry.hitzones && chunk.hitzones) {
       const hitzones: Record<string, Record<string, number>> = {};

@@ -43,6 +43,7 @@ import { isPac, readPac } from "../models/pac.js";
 import { bodyMotionSlots } from "../models/rig.js";
 import { ebootImage, ovlImage } from "../monsters/attacks.js";
 import { findEffectsForMonsters, type SiteEffects } from "../monsters/effects.js";
+import { findItemEffects, type ItemEffects } from "../monsters/item-effects.js";
 import {
   loadEmOverlays,
   loadMonsterOverlays,
@@ -385,6 +386,41 @@ async function loadMonsterEffects(
   return effects;
 }
 
+/**
+ * What Pitfall Traps, Shock Traps, Flash Bombs, Sonic Bombs and meat do to each monster
+ * (`monsters/item-effects.ts`): EU only, as the addresses are the EU disc's.
+ * `chunks` is the address of the monster chunk array.
+ */
+async function loadMonsterItemEffects(
+  unpacked: string,
+  region: Region,
+  eboot: Buffer,
+  overlays: MonsterOverlays,
+  chunks: number,
+): Promise<Map<number, ItemEffects> | null> {
+  if (region !== "eu") {
+    console.warn(`Warning: region "${region}" has no trap, bomb or meat data.`);
+    return null;
+  }
+  if (!isElf(eboot)) {
+    console.warn("Warning: eboot.bin isn't decrypted, so monsters get no trap, bomb or meat data.");
+    return null;
+  }
+  const image = [...ebootImage(eboot), ovlImage(overlays.gameTask), ovlImage(overlays.gameSub)];
+  const emOverlays = new Map(
+    [...(await loadEmOverlays(unpacked))].map(([id, ovl]) => [id, ovlImage(ovl)]),
+  );
+  const effects = findItemEffects(
+    image,
+    emOverlays,
+    chunks,
+    MONSTER_OVERLAY.map((m) => m.id),
+    (id, reason) => console.warn(`Warning: item effects of emID ${id}: ${reason}`),
+  );
+  console.log(`Traps, bombs and meat: read for ${effects.size} monsters.`);
+  return effects;
+}
+
 export async function runExtract(options: ExtractOptions): Promise<ExtractionManifest> {
   const manifestPath = path.join(options.unpacked, "manifest.json");
   const manifest: UnpackManifest = JSON.parse(await readFile(manifestPath, "utf-8"));
@@ -547,6 +583,13 @@ export async function runExtract(options: ExtractOptions): Promise<ExtractionMan
     manifest.region,
     ebootBuf,
     overlays,
+  );
+  monsters.itemEffects = await loadMonsterItemEffects(
+    options.unpacked,
+    manifest.region,
+    ebootBuf,
+    overlays,
+    overlays.gameTask.loadBase + monsters.locations.chunks.offset,
   );
   // Only the EU disc's monster list and English descriptions are known.
   monsters.bestiary = messages ? loadBestiary(messages, reader) : null;

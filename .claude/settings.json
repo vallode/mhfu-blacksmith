@@ -3,5 +3,19 @@
     "commit": "",
     "pr": "",
     "sessionUrl": false
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PROJECT_DIR:-.}/scripts/sync-main-hook.mjs\" --format=claude",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
   }
 }

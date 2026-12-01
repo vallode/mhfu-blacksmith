@@ -29,6 +29,8 @@ export interface RunOptions {
   poogieTest?: boolean;
   /** Prototype: the code loader with its demo blob (see `docs/code-loader.md`). */
   loaderDemo?: boolean;
+  /** Prototype: the blob in memory the loader allocates (`docs/code-loader.md`, "Memory"). */
+  loaderMemory?: boolean;
 }
 
 export interface RunResult {
@@ -90,6 +92,7 @@ export async function runWhetstone(
   const result = applyMods(game, edits, settings, {
     poogieTest: options.poogieTest,
     loaderDemo: options.loaderDemo,
+    loaderMemory: options.loaderMemory,
   });
   // Testing options that only show once applied (the loader can be skipped).
   for (const line of result.testing) log(line);
