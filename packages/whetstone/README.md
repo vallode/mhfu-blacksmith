@@ -77,6 +77,7 @@ Guild Cards at 3 (see "Code loader"); the table says which.
 | `weapons.elementMotionFrom` | 26       | The motion value they start growing from (10 to 40; lower is stronger)                                                           |
 | `monsterAi.aggression`      | `off`    | `off`, `more` (attacks ×2, idle ≤ 1 s, recoveries 50% faster) or `relentless` (×4, ⅓ s, recoveries ×2)                           |
 | `monsterAi.reach`           | `off`    | `off`, `less` (takeoffs and burrows ÷3, area and lost-hunter times ×2) or `rarely` (÷8, ×4)                                      |
+| `monsterAi.combos`          | off      | Tigrex chains its moves into combos, cuts the recovery between them and winds its big attacks up faster (caps Guild Cards)       |
 | `mods.buttonIcons`          | `psp`    | `xbox`, `nintendo`, `playstation` or `keyboard` draws that set's icons                                                           |
 | `camera.aspect`             | `16:9`   | Draws the world for a `16:10`, `3:2`, `4:3`, `18:9`, `19.5:9`, `20:9`, `21:9` or `32:9` screen, the picture stretched to fill it |
 | `camera.hudEdges`           | `true`   | On a narrower screen, keeps the quest HUD at the top and bottom of it                                                            |
@@ -291,6 +292,66 @@ frames }` pairs, then `{ -1, default }`), plus 0 to 3 minutes the game
 - A file's flights change only if its choices and their vanilla weights
   hash to what the data was made from; the EU and FUC discs both match. The
   area times and engagement time change on any disc where they read.
+
+## Monster combos
+
+**Monster combos** (`monsterAi.combos`, `src/patches/combos.ts` and
+`blob/combos.c`) gives Tigrex combos: chains of its own moves that punish
+what a hunter does after the first one. It's blob code, so it caps Guild
+Cards.
+
+| Combo                    | Moves                                                                               | Punishes                         |
+| ------------------------ | ----------------------------------------------------------------------------------- | -------------------------------- |
+| Brake spin               | charge, slide cut short, spin                                                       | chasing the end of a charge      |
+| Bite chain               | bite, bite, the lunging bite that steers                                            | staying at its head after a bite |
+| Landing spin             | pounce, spin                                                                        | running in when a pounce lands   |
+| Spin, then pounce        | spin, turn, pounce                                                                  | backing off after a spin         |
+| Rocks, then charge       | the big rocks, the fast charge, slide                                               | sidestepping the rocks           |
+| Roar, then charge        | roar, the fast charge, slide                                                        | a hunter held by the roar        |
+| Charge that reads you    | charge; then by distance: slide and spin, lunge and bites, or turn and charge again | every way out of a charge        |
+| Leap back, double charge | leap back, charge, U-turn, the fast charge, slide                                   | closing in as it leaps away      |
+
+What the game does (EU disc; `docs/monster-ai.md`, "Tigrex"):
+
+- Tigrex's fight is two combat scripts, enraged and not, that its root's
+  op `81` table lists (entries 3 and 4). Each switches on the hunter's
+  distance (op `83`: 450, 1000, 2700 and 5000 units) and in each of the
+  five bands makes one weighted choice of an attack sub-script (`82 3 n`),
+  in two sets picked by the quest's G-rank bit. An attack sub-script turns
+  to the hunter and runs one to six actions.
+- Op `05` starts an action and stops the AI until the action's code sets
+  `+0x4B5`; the AI then goes on from where it stopped, which the game keeps
+  at `+0x4CC` (or `+0x4D0`, `+0x4D4`, `+0x4D8` by the flags at `+0x4C1`).
+- The em overlays share one load address and `em75.ovl` has no room for
+  more script, so the new scripts are in the blob. On every quest frame a
+  Tigrex is out, the blob checks the root's `+4` table pointer and entries
+  3 and 4, and root `+0x50` (op `82` group 5, which Tigrex doesn't use):
+  where they're the disc's words it points them at copies of the combat
+  scripts and at a table of five pickers, one per band. The overlay is
+  read anew for each quest, so it's written again then. On another
+  overlay, or words that are neither the disc's nor its own, it writes
+  nothing. Without the blob, Tigrex is the game's own.
+- The copies are the disc's scripts, as a randomizer's reroll left them,
+  with each band's choice rebuilt: the moves it picks keep their
+  proportions (weight-0 ones are dropped, every other keeps at least 1) in
+  21 of the 32 (16 when enraged), and one more entry, `82 5 k`, takes the
+  rest: band k's picker, an even choice between that band's combos. A
+  choice can't list every combo itself: the game's instruction lengths know
+  entries up to 13, and some bands have 10 already.
+- In a combo, once a move's motion (`+0x324` - 1000) is past the frame
+  `TIGREX_CANCELS` gives (a few frames past its last hit, or halfway
+  through the slide), the blob sets `+0x4B5`, as the idle cap does, and the
+  combo's next move starts there. A combo is where the AI goes on from
+  being inside the pickers' bytes; once per move, and never in a reaction
+  (action group above 3).
+- Combo or not, Tigrex's bite, lunge, spin, rocks and pounce play 25%
+  faster up to their first hit (`TIGREX_WINDUPS`), through the speed bonus
+  `+0x769` the shared monster boosts keep (`haste` in `monsters.h`).
+
+Every new script decodes with the game's own instruction-length routine
+(EU `game_task` 0x09AB7758) and its choices add up to 32; that was checked
+on the EU disc, not in a test (the tests have no game data). On other
+discs the same reading of the scripts finds the words the blob checks.
 
 ## Nodes on the map
 
