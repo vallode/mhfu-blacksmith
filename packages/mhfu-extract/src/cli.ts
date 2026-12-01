@@ -9,13 +9,15 @@
  *   tsx src/cli.ts export-site [--unpacked <dir>] [--data <dir>] [--out <dir>] [--lossless]
  *   tsx src/cli.ts item-icons [--unpacked <dir>] [--out <dir>]
  *   tsx src/cli.ts area-maps [--unpacked <dir>] [--data <dir>] [--out <dir>]
- *   tsx src/cli.ts compare [--extracted <dir>] [--data <dir>] [--only <categories>] [--out <path>] [--markdown <path>]
+ *   tsx src/cli.ts names [--unpacked <dir>] [--data <dir>] [--out <path>]
+  tsx src/cli.ts compare [--extracted <dir>] [--data <dir>] [--only <categories>] [--out <path>] [--markdown <path>]
  *   tsx src/cli.ts build-data [--extracted <dir>] [--data <dir>] [--only <targets>] [--report <path>] [--markdown <path>] [--dry-run]
  *   tsx src/cli.ts quest-flags [--unpacked <dir>] [--out <path>]
  *   tsx src/cli.ts find-names [--unpacked <dir>] [--out <path>] [--tables <list>] [--all]
  *   tsx src/cli.ts locales [--unpacked <dir>] [--data <dir>] [--out <dir>] [--skip-names] [--all] [--slots <map>] [--report <path>] [--dry-run] [--dlc <cheat .ini or .mib dir>]
  */
 import { fileURLToPath } from "node:url";
+import { runNames } from "./cli/names.js";
 import { parseTargets, printBuildSummary, runBuildData } from "./cli/build-data.js";
 import { parseCategories, runCompare } from "./cli/compare.js";
 import { printDiffSummary, runDiff } from "./cli/diff.js";
@@ -83,6 +85,7 @@ const USAGE = `Usage:
   tsx src/cli.ts export-site [--unpacked <dir>] [--data <dir>] [--out <dir>] [--lossless]
   tsx src/cli.ts item-icons [--unpacked <dir>] [--out <dir>]
   tsx src/cli.ts area-maps [--unpacked <dir>] [--data <dir>] [--out <dir>]
+  tsx src/cli.ts names [--unpacked <dir>] [--data <dir>] [--out <path>]
   tsx src/cli.ts compare [--extracted <dir>] [--data <dir>] [--only armor,weapons,decorations,monsters] [--out <path>] [--markdown <path>]
   tsx src/cli.ts build-data [--extracted <dir>] [--data <dir>] [--only armor,weapons,decorations,monsters,items,skills,equipment-names,quests,gathering,shops,combinations,veggie-trades,farm,awards,motion-values,kitchen] [--report <path>] [--markdown <path>] [--dry-run]
   tsx src/cli.ts quest-flags [--unpacked <dir>] [--out <path>]
@@ -207,6 +210,16 @@ export async function main(argv: string[]): Promise<void> {
         out: flagOr(flags, "out", `${sitePublicDir()}/images`),
       });
       console.log(`Done. Wrote ${count} area maps.`);
+      return;
+    }
+    case "names": {
+      const names = await runNames({
+        unpacked: flagOr(flags, "unpacked", cache.unpacked),
+        data: flagOr(flags, "data", defaultDataDir()),
+        out: flags.out,
+      });
+      const count = Object.values(names).reduce((n, t) => n + t.filter(Boolean).length, 0);
+      console.log(`Done. Wrote ${count} names.`);
       return;
     }
     case "compare": {

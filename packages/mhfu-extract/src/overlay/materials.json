@@ -1,3694 +1,3590 @@
 {
-  "Akantor Claw": {
-    "type": "claw",
-    "color": "gray"
-  },
-  "Akantor Fang": {
-    "type": "claw",
-    "color": "gray"
-  },
-  "Akantor Scale": {
-    "type": "scale",
-    "color": "gray"
-  },
-  "Akantor Shell": {
-    "type": "part",
-    "color": "gray"
-  },
-  "Akantor Spike": {
-    "type": "claw",
-    "color": "gray"
-  },
-  "Akantor Tail": {
-    "type": "part",
-    "color": "gray"
-  },
-  "Akito Jewel": {
-    "type": "deco",
+  "1": {
+    "type": "ukwn",
     "color": "white"
   },
-  "Alarm Jewel": {
-    "type": "decoration",
-    "color": "gray"
+  "5": {
+    "type": "ukwn",
+    "color": "white"
   },
-  "Alluring Hide": {
-    "type": "pelt",
-    "color": "pink"
+  "9": {
+    "type": "fluid",
+    "color": "cyan"
   },
-  "Alluring Webbing": {
-    "type": "webbing",
-    "color": "pink"
+  "12": {
+    "type": "fluid",
+    "color": "yellow"
   },
-  "Amezari Shell": {
-    "type": "shell",
+  "13": {
+    "type": "fluid",
+    "color": "yellow"
+  },
+  "14": {
+    "type": "fluid",
+    "color": "yellow"
+  },
+  "15": {
+    "type": "fluid",
     "color": "red"
   },
-  "Ammo Box Jewel": {
-    "type": "decoration",
-    "color": "gray"
+  "16": {
+    "type": "fluid",
+    "color": "red"
   },
-  "Anchor Jewel": {
-    "type": "decoration",
-    "color": "slate"
-  },
-  "Ancient Fish": {
-    "type": "fish",
-    "color": "gray"
-  },
-  "Ancient Potion": {
+  "17": {
     "type": "sac",
     "color": "red"
   },
-  "Ancient Stone": {
-    "type": "ukwn",
-    "color": "gray"
-  },
-  "Ancient StoneRod": {
-    "type": "ukwn",
-    "color": "gray"
-  },
-  "AncientDrgnmoss": {
-    "type": "part",
-    "color": "green"
-  },
-  "AncientDrgnwood": {
-    "type": "part",
-    "color": "green"
-  },
-  "AncientFlatstone": {
-    "type": "ukwn",
-    "color": "gray"
-  },
-  "Anteka Antlers": {
-    "type": "claw",
-    "color": "orange"
-  },
-  "Anteka Pelt": {
-    "type": "pelt",
-    "color": "orange"
-  },
-  "Anti-Faint Jewel": {
-    "type": "decoration",
-    "color": "blue"
-  },
-  "Anti-Thaw Jewel": {
-    "type": "decoration",
-    "color": "pink"
-  },
-  "Antidote Herb": {
-    "type": "herb",
-    "color": "blue"
-  },
-  "Antidote Jewel": {
-    "type": "decoration",
-    "color": "slate"
-  },
-  "Antidote Jewel+": {
-    "type": "decoration",
-    "color": "slate"
-  },
-  "AntiParalyzJewel": {
-    "type": "decoration",
-    "color": "yellow"
-  },
-  "Antiseptic Stone": {
-    "type": "ore",
-    "color": "yellow"
-  },
-  "Antivenin Jewel": {
-    "type": "decoration",
-    "color": "slate"
-  },
-  "Antiviral Jewel": {
-    "type": "decoration",
-    "color": "green"
-  },
-  "Armor Pill": {
-    "type": "sac",
-    "color": "orange"
-  },
-  "Armorskin": {
+  "18": {
     "type": "fluid",
     "color": "orange"
   },
-  "Armory Jewel": {
-    "type": "decoration",
-    "color": "white"
-  },
-  "Artisan Jewel": {
-    "type": "decoration",
-    "color": "slate"
-  },
-  "Attack Jewel": {
-    "type": "decoration",
-    "color": "red"
-  },
-  "Azre Rthlos Scl+": {
-    "type": "scale",
-    "color": "blue"
-  },
-  "Azur Rthlos Tail": {
-    "type": "part",
-    "color": "blue"
-  },
-  "Azur Rthlos Wing": {
-    "type": "part",
-    "color": "blue"
-  },
-  "Azure LaoS Claw": {
-    "type": "claw",
-    "color": "blue"
-  },
-  "Azure LaoS Horn": {
-    "type": "claw",
-    "color": "blue"
-  },
-  "Azure LaoS Shell": {
-    "type": "part",
-    "color": "blue"
-  },
-  "Azure Rthlos Cpc": {
-    "type": "part",
-    "color": "blue"
-  },
-  "Azure Rthlos Scl": {
-    "type": "scale",
-    "color": "blue"
-  },
-  "Azure Rthlos Shl": {
-    "type": "part",
-    "color": "blue"
-  },
-  "Backpacker Jewel": {
-    "type": "decoration",
-    "color": "cyan"
-  },
-  "Barrage Jewel": {
-    "type": "decoration",
-    "color": "slate"
-  },
-  "Barrel Lid": {
-    "type": "ukwn",
-    "color": "white"
-  },
-  "Basarios Carapace": {
-    "type": "part",
-    "color": "gray"
-  },
-  "Basarios Carpace": {
-    "type": "part",
-    "color": "gray"
-  },
-  "Basarios Shell": {
-    "type": "part",
-    "color": "gray"
-  },
-  "Basarios Tears": {
-    "type": "ore",
-    "color": "pink"
-  },
-  "Basarios Wing": {
-    "type": "part",
-    "color": "gray"
-  },
-  "BattlefieldJewel": {
-    "type": "deco",
-    "color": "slate"
-  },
-  "BBQ Jewel": {
-    "type": "decoration",
+  "19": {
+    "type": "fluid",
     "color": "orange"
   },
-  "Beloved Jewel": {
-    "type": "decoration",
-    "color": "pink"
+  "20": {
+    "type": "sac",
+    "color": "orange"
   },
-  "Big Wyvern Stone": {
-    "type": "stone",
+  "21": {
+    "type": "fluid",
+    "color": "white"
+  },
+  "22": {
+    "type": "fluid",
+    "color": "red"
+  },
+  "24": {
+    "type": "fluid",
+    "color": "orange"
+  },
+  "25": {
+    "type": "fluid",
+    "color": "cyan"
+  },
+  "26": {
+    "type": "fluid",
     "color": "blue"
   },
-  "BigEDragonBone": {
-    "type": "bone",
-    "color": "slate"
-  },
-  "BigEDragonJewel": {
-    "type": "stone",
-    "color": "slate"
-  },
-  "Binoculars": {
-    "type": "ukwn",
-    "color": "white"
-  },
-  "Bitterbug": {
-    "type": "insect",
+  "27": {
+    "type": "fluid",
     "color": "blue"
   },
-  "Black Blos Cpc": {
-    "type": "part",
-    "color": "gray"
+  "28": {
+    "type": "fluid",
+    "color": "yellow"
   },
-  "Black Blos Shell": {
-    "type": "part",
-    "color": "gray"
+  "29": {
+    "type": "fluid",
+    "color": "yellow"
   },
-  "Black Blos Spine": {
-    "type": "part",
-    "color": "gray"
-  },
-  "Black Blos Tail": {
-    "type": "part",
-    "color": "gray"
-  },
-  "Black Narga Pelt": {
-    "type": "pelt",
-    "color": "gray"
-  },
-  "Black Pearl": {
-    "type": "scale",
-    "color": "gray"
-  },
-  "Blackbelt Ticket": {
-    "type": "ticket",
-    "color": "green"
-  },
-  "BlackBeltCoinG": {
-    "type": "coin",
-    "color": "gray"
-  },
-  "BlackNargaPelt+": {
-    "type": "pelt",
-    "color": "gray"
-  },
-  "Blango Pelt": {
-    "type": "pelt",
+  "30": {
+    "type": "sac",
     "color": "white"
   },
-  "Blango Pelt+": {
-    "type": "pelt",
-    "color": "white"
+  "31": {
+    "type": "fluid",
+    "color": "yellow"
   },
-  "Blangonga Coin": {
-    "type": "coin",
-    "color": "white"
-  },
-  "Blangonga Fang": {
-    "type": "claw",
-    "color": "white"
-  },
-  "Blangonga Fang+": {
-    "type": "claw",
-    "color": "white"
-  },
-  "Blangonga Pelt": {
-    "type": "pelt",
-    "color": "white"
-  },
-  "Blangonga Pelt+": {
-    "type": "pelt",
-    "color": "white"
-  },
-  "Blangonga Tail": {
-    "type": "part",
-    "color": "white"
-  },
-  "Blangonga Whiskr": {
-    "type": "part",
-    "color": "white"
-  },
-  "Blazing Fire Sac": {
+  "32": {
     "type": "sac",
     "color": "red"
   },
-  "Blessing Jewel": {
-    "type": "decoration",
-    "color": "pink"
-  },
-  "Blk Blos Thracic": {
-    "type": "part",
+  "33": {
+    "type": "sac",
     "color": "gray"
   },
-  "Blk Gravios Cpc": {
-    "type": "part",
-    "color": "gray"
-  },
-  "Blk Gravios Shl": {
-    "type": "part",
-    "color": "gray"
-  },
-  "Blk Gravios Skl": {
-    "type": "part",
-    "color": "gray"
-  },
-  "Blk Rajang Pelt": {
-    "type": "pelt",
-    "color": "gray"
-  },
-  "Blk Rajang Pelt+": {
-    "type": "pelt",
-    "color": "gray"
-  },
-  "Blood Red Horn": {
-    "type": "claw",
-    "color": "red"
-  },
-  "Blos Fang": {
-    "type": "claw",
+  "34": {
+    "type": "fluid",
     "color": "yellow"
   },
-  "Blue Kut-Ku Cpc": {
-    "type": "part",
-    "color": "blue"
-  },
-  "Blue Kut-Ku Scl": {
-    "type": "scale",
-    "color": "blue"
-  },
-  "Blue Kut-Ku Scl+": {
-    "type": "scale",
-    "color": "blue"
-  },
-  "Blue Kut-Ku Shl": {
-    "type": "part",
-    "color": "blue"
-  },
-  "Blue Mushroom": {
-    "type": "mushroom",
-    "color": "blue"
-  },
-  "Bomb Arrowana": {
-    "type": "fish",
+  "35": {
+    "type": "sac",
     "color": "red"
   },
-  "Bombardier Jewel": {
-    "type": "decoration",
-    "color": "red"
-  },
-  "Bone": {
-    "type": "bone",
+  "36": {
+    "type": "sac",
     "color": "white"
   },
-  "Book of Combos 1": {
-    "type": "ukwn",
+  "37": {
+    "type": "sac",
     "color": "white"
   },
-  "Book of Combos 5": {
-    "type": "ukwn",
-    "color": "white"
-  },
-  "Boomerang": {
-    "type": "ukwn",
-    "color": "white"
-  },
-  "Brute Bone": {
-    "type": "bone",
-    "color": "white"
-  },
-  "Bughopper": {
-    "type": "insect",
-    "color": "white"
-  },
-  "Bulldrome Hide": {
-    "type": "pelt",
-    "color": "white"
-  },
-  "Bulldrome Hide+": {
-    "type": "pelt",
-    "color": "white"
-  },
-  "Bulldrome Tusk": {
-    "type": "claw",
-    "color": "white"
-  },
-  "Bullfango Head": {
-    "type": "part",
+  "48": {
+    "type": "meat",
     "color": "orange"
   },
-  "Bullfango Pelt": {
-    "type": "pelt",
+  "49": {
+    "type": "meat",
     "color": "orange"
   },
-  "Burnt Meat": {
+  "50": {
     "type": "meat",
     "color": "gray"
   },
-  "Burst Arrowana": {
-    "type": "fish",
-    "color": "green"
+  "51": {
+    "type": "meat",
+    "color": "red"
   },
-  "C.BlangongaPelt+": {
-    "type": "pelt",
-    "color": "orange"
-  },
-  "Cactus Flower": {
-    "type": "herb",
-    "color": "pink"
-  },
-  "Carbalite Ore": {
-    "type": "ore",
-    "color": "slate"
-  },
-  "Carpenterbug": {
-    "type": "insect",
-    "color": "gray"
-  },
-  "Carving Jewel": {
-    "type": "decoration",
-    "color": "orange"
-  },
-  "Cat Attack Jewel": {
-    "type": "decoration",
-    "color": "blue"
-  },
-  "Cat Guide Jewel": {
-    "type": "decoration",
-    "color": "blue"
-  },
-  "Catalyst": {
-    "type": "sac",
-    "color": "gray"
-  },
-  "CatDefenseJewel": {
-    "type": "decoration",
-    "color": "blue"
-  },
-  "Ceanataur Carpce": {
-    "type": "shell",
-    "color": "blue"
-  },
-  "Ceanataur Claw": {
-    "type": "claw",
-    "color": "blue"
-  },
-  "Ceanataur Claw+": {
-    "type": "claw",
-    "color": "blue"
-  },
-  "Ceanataur Leg": {
-    "type": "shell",
-    "color": "blue"
-  },
-  "Ceanataur Pincer": {
-    "type": "shell",
-    "color": "blue"
-  },
-  "Ceanataur Shell": {
-    "type": "shell",
-    "color": "blue"
-  },
-  "Celebrity Jewel": {
-    "type": "decoration",
-    "color": "blue"
-  },
-  "Cephadrome Coin": {
-    "type": "coin",
-    "color": "cyan"
-  },
-  "Cephalos Fin": {
-    "type": "part",
-    "color": "cyan"
-  },
-  "Cephalos Fin+": {
-    "type": "part",
-    "color": "cyan"
-  },
-  "Cephalos Scale": {
-    "type": "scale",
-    "color": "cyan"
-  },
-  "Cephalos Scale+": {
-    "type": "scale",
-    "color": "cyan"
-  },
-  "Chameleos Claw": {
-    "type": "claw",
-    "color": "slate"
-  },
-  "Chameleos Hide": {
-    "type": "pelt",
-    "color": "slate"
-  },
-  "Chameleos Hide+": {
-    "type": "pelt",
-    "color": "slate"
-  },
-  "Chameleos Horn": {
-    "type": "claw",
-    "color": "slate"
-  },
-  "Chameleos Jewel": {
-    "type": "stone",
-    "color": "slate"
-  },
-  "Chameleos Spike": {
-    "type": "claw",
-    "color": "slate"
-  },
-  "Chameleos Tail": {
-    "type": "part",
-    "color": "slate"
-  },
-  "ChameleosWebbing": {
-    "type": "webbing",
-    "color": "slate"
-  },
-  "Chaos Mushroom": {
-    "type": "mushroom",
-    "color": "slate"
-  },
-  "CloseRngCoating": {
-    "type": "fluid",
-    "color": "white"
-  },
-  "Clust S Lv3": {
-    "type": "ukwn",
-    "color": "white"
-  },
-  "Cold Meat": {
+  "52": {
     "type": "meat",
     "color": "blue"
   },
-  "Cold Wind Jewel": {
-    "type": "decoration",
-    "color": "cyan"
-  },
-  "ColdBreezeJewel": {
-    "type": "decoration",
-    "color": "cyan"
-  },
-  "Coma Sac": {
-    "type": "sac",
-    "color": "blue"
-  },
-  "Combo Coat Jewel": {
-    "type": "decoration",
-    "color": "white"
-  },
-  "Commedation S": {
-    "type": "bone",
-    "color": "white"
-  },
-  "Commendation": {
-    "type": "ticket",
-    "color": "white"
-  },
-  "Commendation G": {
-    "type": "ticket",
-    "color": "white"
-  },
-  "Commendation S": {
-    "type": "ticket",
-    "color": "white"
-  },
-  "Comrade Ticket": {
-    "type": "ticket",
-    "color": "blue"
-  },
-  "Conga Pelt": {
-    "type": "pelt",
-    "color": "pink"
-  },
-  "Conga Pelt+": {
-    "type": "pelt",
-    "color": "pink"
-  },
-  "Congalala Claw": {
-    "type": "claw",
-    "color": "pink"
-  },
-  "Congalala Claw+": {
-    "type": "claw",
-    "color": "pink"
-  },
-  "Congalala Coin": {
-    "type": "coin",
-    "color": "pink"
-  },
-  "Congalala Fang": {
-    "type": "claw",
-    "color": "pink"
-  },
-  "Congalala Pelt": {
-    "type": "pelt",
-    "color": "pink"
-  },
-  "Congalala Pelt+": {
-    "type": "pelt",
-    "color": "pink"
-  },
-  "ConstitutnJewel": {
-    "type": "decoration",
-    "color": "white"
-  },
-  "Cont. Fire Jewel": {
-    "type": "decoration",
-    "color": "slate"
-  },
-  "Cool Drink": {
-    "type": "fluid",
-    "color": "white"
-  },
-  "CoolBreeze Jewel": {
-    "type": "decoration",
-    "color": "cyan"
-  },
-  "Coral Cphlos Fin": {
-    "type": "part",
-    "color": "pink"
-  },
-  "Coral Cphlos Scl": {
-    "type": "scale",
-    "color": "slate"
-  },
-  "Crag Bonus Jewel": {
-    "type": "decoration",
+  "54": {
+    "type": "fish",
     "color": "orange"
   },
-  "Crag S Lv3": {
+  "55": {
+    "type": "fish",
+    "color": "orange"
+  },
+  "57": {
     "type": "ukwn",
     "color": "white"
   },
-  "Cricket": {
+  "76": {
+    "type": "ukwn",
+    "color": "white"
+  },
+  "77": {
+    "type": "ukwn",
+    "color": "white"
+  },
+  "79": {
+    "type": "ukwn",
+    "color": "white"
+  },
+  "81": {
+    "type": "ukwn",
+    "color": "white"
+  },
+  "93": {
+    "type": "seed",
+    "color": "white"
+  },
+  "94": {
+    "type": "bone",
+    "color": "white"
+  },
+  "95": {
+    "type": "bone",
+    "color": "white"
+  },
+  "98": {
+    "type": "ukwn",
+    "color": "white"
+  },
+  "101": {
+    "type": "ukwn",
+    "color": "white"
+  },
+  "104": {
+    "type": "ukwn",
+    "color": "white"
+  },
+  "107": {
+    "type": "ukwn",
+    "color": "white"
+  },
+  "110": {
+    "type": "ukwn",
+    "color": "white"
+  },
+  "115": {
+    "type": "ukwn",
+    "color": "white"
+  },
+  "130": {
+    "type": "fluid",
+    "color": "red"
+  },
+  "131": {
+    "type": "fluid",
+    "color": "slate"
+  },
+  "132": {
+    "type": "fluid",
+    "color": "yellow"
+  },
+  "133": {
+    "type": "fluid",
+    "color": "cyan"
+  },
+  "134": {
+    "type": "fluid",
+    "color": "white"
+  },
+  "136": {
     "type": "bait",
     "color": "green"
   },
-  "Crimson Jewel": {
-    "type": "decoration",
-    "color": "red"
-  },
-  "Crisis Jewel": {
-    "type": "decoration",
-    "color": "red"
-  },
-  "Cure All Jewel": {
-    "type": "decoration",
-    "color": "green"
-  },
-  "Cure All Jewel+": {
-    "type": "decoration",
-    "color": "green"
-  },
-  "Curing Jewel": {
-    "type": "decoration",
-    "color": "green"
-  },
-  "Cutter Jewel": {
-    "type": "decoration",
-    "color": "gray"
-  },
-  "Daimyo Coin": {
-    "type": "coin",
-    "color": "red"
-  },
-  "Danger Jewel": {
-    "type": "decoration",
-    "color": "red"
-  },
-  "Daora Carapace": {
-    "type": "part",
-    "color": "gray"
-  },
-  "Daora Claw": {
-    "type": "claw",
-    "color": "gray"
-  },
-  "Daora Horn": {
-    "type": "claw",
-    "color": "gray"
-  },
-  "Daora Jewel": {
-    "type": "stone",
-    "color": "gray"
-  },
-  "Daora Sharp Claw": {
-    "type": "claw",
-    "color": "gray"
-  },
-  "Daora Shell": {
-    "type": "part",
-    "color": "gray"
-  },
-  "Daora Tail": {
-    "type": "part",
-    "color": "gray"
-  },
-  "Daora Webbing": {
-    "type": "webbing",
-    "color": "gray"
-  },
-  "DaoraDragonScal+": {
-    "type": "scale",
-    "color": "gray"
-  },
-  "DaoraDragonScale": {
-    "type": "scale",
-    "color": "gray"
-  },
-  "Dark Piece": {
-    "type": "scale",
-    "color": "gray"
-  },
-  "Dark Stone": {
-    "type": "egg",
-    "color": "gray"
-  },
-  "DeadlyPoisonSac": {
-    "type": "sac",
-    "color": "slate"
-  },
-  "Defense Jewel": {
-    "type": "decoration",
-    "color": "blue"
-  },
-  "Demondrug": {
-    "type": "fluid",
-    "color": "red"
-  },
-  "DemonKingTicket": {
-    "type": "ticket",
-    "color": "white"
-  },
-  "Dengeki Ticket": {
-    "type": "ticket",
-    "color": "yellow"
-  },
-  "Dengeki Ticket G": {
-    "type": "ticket",
-    "color": "yellow"
-  },
-  "Dengeki Ticket+": {
-    "type": "ticket",
-    "color": "yellow"
-  },
-  "Destiny Jewel": {
-    "type": "decoration",
-    "color": "red"
-  },
-  "Diablos Carapace": {
-    "type": "part",
-    "color": "yellow"
-  },
-  "Diablos Coin": {
-    "type": "coin",
-    "color": "yellow"
-  },
-  "Diablos Shell": {
-    "type": "part",
-    "color": "yellow"
-  },
-  "Diablos Spine": {
-    "type": "part",
-    "color": "yellow"
-  },
-  "Diablos Tail": {
-    "type": "part",
-    "color": "yellow"
-  },
-  "Diablos Thoracic": {
-    "type": "part",
-    "color": "yellow"
-  },
-  "Disk Stone": {
-    "type": "ore",
-    "color": "gray"
-  },
-  "DivineProtectJwl": {
-    "type": "decoration",
-    "color": "yellow"
-  },
-  "Dodge Jewel": {
-    "type": "decoration",
-    "color": "cyan"
-  },
-  "Dosbiscus": {
-    "type": "herb",
-    "color": "red"
-  },
-  "Dragon S": {
-    "type": "ukwn",
-    "color": "white"
-  },
-  "Dragon Seed": {
-    "type": "seed",
-    "color": "red"
-  },
-  "Dragon Toadstool": {
-    "type": "mushroom",
-    "color": "red"
-  },
-  "Dragonite Ore": {
-    "type": "ore",
-    "color": "green"
-  },
-  "Dragonmoss": {
-    "type": "part",
-    "color": "green"
-  },
-  "Dragonmoss+": {
-    "type": "part",
-    "color": "green"
-  },
-  "DragonslyrJewel": {
-    "type": "decoration",
-    "color": "slate"
-  },
-  "Dragonwood": {
-    "type": "part",
-    "color": "green"
-  },
-  "Dragonwood+": {
-    "type": "part",
-    "color": "green"
-  },
-  "E.CongalalaPelt+": {
-    "type": "pelt",
-    "color": "green"
-  },
-  "Early Bird Jewel": {
-    "type": "decoration",
-    "color": "cyan"
-  },
-  "Earplug Jewel": {
-    "type": "decoration",
-    "color": "gray"
-  },
-  "Earth Crystal": {
-    "type": "ore",
-    "color": "white"
-  },
-  "Elder Thank You": {
-    "type": "ticket",
-    "color": "yellow"
-  },
-  "Elder Thnk You+": {
-    "type": "ticket",
-    "color": "yellow"
-  },
-  "ElderDragonBlood": {
-    "type": "part",
-    "color": "red"
-  },
-  "Eldr Dragon Bone": {
-    "type": "bone",
-    "color": "slate"
-  },
-  "Electro Sac": {
-    "type": "sac",
-    "color": "yellow"
-  },
-  "Element Jewel": {
-    "type": "decoration",
-    "color": "pink"
-  },
-  "Element Jewel+": {
-    "type": "decoration",
-    "color": "pink"
-  },
-  "Eltalite Ore": {
-    "type": "ore",
-    "color": "red"
-  },
-  "Emperor Cricket": {
-    "type": "insect",
-    "color": "orange"
-  },
-  "Energy Drink": {
-    "type": "fluid",
-    "color": "yellow"
-  },
-  "Eternal Jewel": {
-    "type": "decoration",
-    "color": "blue"
-  },
-  "Evade Jewel": {
-    "type": "decoration",
-    "color": "cyan"
-  },
-  "Exciteshroom": {
-    "type": "mushroom",
-    "color": "slate"
-  },
-  "Expert Coin G": {
-    "type": "coin",
-    "color": "yellow"
-  },
-  "Expert Jewel": {
-    "type": "decoration",
-    "color": "blue"
-  },
-  "Expert Ticket": {
-    "type": "ticket",
-    "color": "green"
-  },
-  "Extinction Jewel": {
-    "type": "decoration",
-    "color": "slate"
-  },
-  "Famitsu PO": {
-    "type": "ticket",
-    "color": "red"
-  },
-  "Famitsu Ticket": {
-    "type": "ticket",
-    "color": "blue"
-  },
-  "Fast Food Jewel": {
-    "type": "decoration",
-    "color": "yellow"
-  },
-  "Fasting Jewel": {
-    "type": "decoration",
-    "color": "white"
-  },
-  "Fatalis CrmsnHrn": {
-    "type": "claw",
-    "color": "red"
-  },
-  "Fatalis CrmsnScl": {
-    "type": "scale",
-    "color": "red"
-  },
-  "Fatalis CrmsnShl": {
-    "type": "part",
-    "color": "red"
-  },
-  "Fatalis CrmsnWng": {
-    "type": "part",
-    "color": "red"
-  },
-  "Fatalis DevilEye": {
-    "type": "part",
-    "color": "red"
-  },
-  "Fatalis Evil Eye": {
-    "type": "part",
-    "color": "yellow"
-  },
-  "Fatalis Eye": {
-    "type": "part",
-    "color": "yellow"
-  },
-  "Fatalis Horn": {
-    "type": "claw",
-    "color": "gray"
-  },
-  "Fatalis Scale": {
-    "type": "scale",
-    "color": "gray"
-  },
-  "Fatalis Shell": {
-    "type": "part",
-    "color": "gray"
-  },
-  "Fatalis Webbing": {
-    "type": "webbing",
-    "color": "gray"
-  },
-  "Fate Jewel": {
-    "type": "decoration",
-    "color": "red"
-  },
-  "Fatso Jewel": {
-    "type": "decoration",
-    "color": "orange"
-  },
-  "Feel Good Jewel": {
-    "type": "decoration",
-    "color": "green"
-  },
-  "Felvine": {
-    "type": "herb",
-    "color": "yellow"
-  },
-  "Felyne Fur Ruby": {
-    "type": "stone",
-    "color": "gray"
-  },
-  "Fencer Jewel": {
-    "type": "decoration",
-    "color": "cyan"
-  },
-  "Fierce Jewel": {
-    "type": "decoration",
-    "color": "red"
-  },
-  "Fife Jewel": {
-    "type": "decoration",
-    "color": "pink"
-  },
-  "Fire Coin": {
-    "type": "coin",
-    "color": "red"
-  },
-  "Fire Dragon Claw": {
-    "type": "claw",
-    "color": "red"
-  },
-  "Fire Dragon Pwdr": {
-    "type": "sac",
-    "color": "red"
-  },
-  "Fire Dragon Scl": {
-    "type": "scale",
-    "color": "red"
-  },
-  "Fire Drgn Jwl": {
-    "type": "stone",
-    "color": "red"
-  },
-  "Fire Drgn Scl+": {
-    "type": "scale",
-    "color": "red"
-  },
-  "Fire Drgn Webbng": {
-    "type": "webbing",
-    "color": "red"
-  },
-  "Fire Herb": {
-    "type": "herb",
-    "color": "red"
-  },
-  "Fire Wyvern BrnStm": {
-    "type": "bone",
-    "color": "white"
-  },
-  "Fire Wyvern Claw": {
-    "type": "claw",
-    "color": "red"
-  },
-  "Firecell Stone": {
-    "type": "ore",
-    "color": "orange"
-  },
-  "Firestone": {
-    "type": "ore",
-    "color": "red"
-  },
-  "FireWyvern Fluid": {
-    "type": "part",
-    "color": "red"
-  },
-  "FireWyvrn BrnStm": {
-    "type": "part",
-    "color": "red"
-  },
-  "FireWyvrn Marrow": {
-    "type": "part",
-    "color": "red"
-  },
-  "Fisher Jewel": {
-    "type": "decoration",
-    "color": "cyan"
-  },
-  "Flabby Hide": {
-    "type": "hide",
-    "color": "white"
-  },
-  "Flame Sac": {
-    "type": "sac",
-    "color": "red"
-  },
-  "Flat Ruststone": {
-    "type": "ukwn",
-    "color": "gray"
-  },
-  "Flute": {
-    "type": "ukwn",
-    "color": "white"
-  },
-  "Flying Jewel": {
-    "type": "decoration",
-    "color": "blue"
-  },
-  "FlynMealPassPlus": {
-    "type": "ticket",
-    "color": "pink"
-  },
-  "FlynMealPassReg": {
-    "type": "ticket",
-    "color": "pink"
-  },
-  "Freeze Jewel": {
-    "type": "decoration",
-    "color": "blue"
-  },
-  "Friendship Jewel": {
-    "type": "decoration",
-    "color": "pink"
-  },
-  "Frog": {
+  "139": {
     "type": "bait",
     "color": "blue"
   },
-  "Frozen Berry": {
-    "type": "seed",
-    "color": "cyan"
-  },
-  "Gaoren Carapace": {
-    "type": "shell",
-    "color": "gray"
-  },
-  "Gaoren Claw": {
-    "type": "claw",
-    "color": "gray"
-  },
-  "Gaoren Pincer": {
-    "type": "shell",
-    "color": "gray"
-  },
-  "Gaoren Shell": {
-    "type": "shell",
-    "color": "gray"
-  },
-  "Gaoren Spine": {
-    "type": "shell",
-    "color": "gray"
-  },
-  "Gaoren Thoracic": {
-    "type": "shell",
-    "color": "gray"
-  },
-  "Garuga Carapace": {
-    "type": "part",
-    "color": "slate"
-  },
-  "Garuga Ear": {
-    "type": "part",
-    "color": "slate"
-  },
-  "Garuga Mane": {
-    "type": "part",
-    "color": "slate"
-  },
-  "Garuga Scale": {
-    "type": "scale",
-    "color": "slate"
-  },
-  "Garuga Scale+": {
-    "type": "scale",
-    "color": "slate"
-  },
-  "Garuga Shell": {
-    "type": "part",
-    "color": "slate"
-  },
-  "Garuga Tail": {
-    "type": "part",
-    "color": "slate"
-  },
-  "Garuga Wing": {
-    "type": "part",
-    "color": "slate"
-  },
-  "Gastronome Tuna": {
-    "type": "fish",
-    "color": "orange"
-  },
-  "Gathering Jewel": {
-    "type": "decoration",
-    "color": "green"
-  },
-  "Gendrome Hide": {
-    "type": "pelt",
-    "color": "green"
-  },
-  "Gendrome Skull": {
-    "type": "part",
-    "color": "green"
-  },
-  "Gendrome Tail": {
-    "type": "pelt",
-    "color": "green"
-  },
-  "Genprey Fang": {
-    "type": "claw",
-    "color": "green"
-  },
-  "Genprey Hide": {
-    "type": "pelt",
-    "color": "green"
-  },
-  "Genprey Hide+": {
-    "type": "pelt",
-    "color": "green"
-  },
-  "Genprey Scale": {
-    "type": "scale",
-    "color": "green"
-  },
-  "Genprey Scale+": {
-    "type": "scale",
-    "color": "green"
-  },
-  "Giadrome Claw": {
-    "type": "claw",
-    "color": "white"
-  },
-  "Giadrome Claw+": {
-    "type": "claw",
-    "color": "white"
-  },
-  "Giadrome Hide": {
-    "type": "pelt",
-    "color": "white"
-  },
-  "Giadrome Skull": {
-    "type": "part",
-    "color": "white"
-  },
-  "Giant Beak": {
-    "type": "bone",
-    "color": "pink"
-  },
-  "Giant Blk Pearl": {
-    "type": "scale",
-    "color": "gray"
-  },
-  "Giant Bone": {
-    "type": "bone",
-    "color": "white"
-  },
-  "Giant Corn": {
-    "type": "seed",
-    "color": "yellow"
-  },
-  "Giaprey Hide": {
-    "type": "pelt",
-    "color": "white"
-  },
-  "Giaprey Hide+": {
-    "type": "pelt",
-    "color": "white"
-  },
-  "Giaprey Scale": {
-    "type": "scale",
-    "color": "white"
-  },
-  "Giaprey Scale+": {
-    "type": "scale",
-    "color": "white"
-  },
-  "Glacier Jewel": {
-    "type": "decoration",
-    "color": "blue"
-  },
-  "Gld Rathian Cpc": {
-    "type": "part",
-    "color": "yellow"
-  },
-  "Gld Rathian Scl+": {
-    "type": "scale",
-    "color": "yellow"
-  },
-  "Glutton Tuna": {
-    "type": "fish",
-    "color": "orange"
-  },
-  "Godbug": {
-    "type": "insect",
-    "color": "white"
-  },
-  "Gold Rajang Pelt": {
-    "type": "pelt",
-    "color": "yellow"
-  },
-  "Golden Egg": {
-    "type": "egg",
-    "color": "yellow"
-  },
-  "GoldRajangPelt+": {
-    "type": "pelt",
-    "color": "yellow"
-  },
-  "GoldRathianThorn": {
-    "type": "part",
-    "color": "yellow"
-  },
-  "Good Luck Jewel": {
-    "type": "decoration",
-    "color": "pink"
-  },
-  "Gourmet Fish": {
-    "type": "fish",
-    "color": "orange"
-  },
-  "Gourmet Fish+": {
-    "type": "fish",
-    "color": "orange"
-  },
-  "Gourmet Steak": {
-    "type": "meat",
-    "color": "orange"
-  },
-  "Grab'n'DashJewel": {
-    "type": "decoration",
-    "color": "green"
-  },
-  "Gravios BrainStm": {
-    "type": "part",
-    "color": "red"
-  },
-  "Gravios Carapace": {
-    "type": "part",
-    "color": "white"
-  },
-  "Gravios Coin": {
-    "type": "coin",
-    "color": "white"
-  },
-  "Gravios Shell": {
-    "type": "part",
-    "color": "white"
-  },
-  "Gravios Skl Shl": {
-    "type": "part",
-    "color": "white"
-  },
-  "Great Hornfly": {
-    "type": "insect",
-    "color": "yellow"
-  },
-  "Great Ladybug": {
-    "type": "insect",
-    "color": "red"
-  },
-  "Great Stone": {
-    "type": "ore",
-    "color": "gray"
-  },
-  "Green Plesioth Scale+": {
-    "type": "bone",
-    "color": "white"
-  },
-  "Grinder Jewel": {
-    "type": "decoration",
-    "color": "yellow"
-  },
-  "Grn Plesioth Fin": {
-    "type": "part",
-    "color": "green"
-  },
-  "Grn Plesioth Fin+": {
-    "type": "part",
-    "color": "green"
-  },
-  "Grn Plesioth Scl": {
-    "type": "scale",
-    "color": "green"
-  },
-  "Grn Plsioth Fin+": {
-    "type": "part",
-    "color": "green"
-  },
-  "Grn Plsioth Scl+": {
-    "type": "scale",
-    "color": "green"
-  },
-  "Gt Amezari Shell": {
-    "type": "shell",
-    "color": "red"
-  },
-  "Gt Lobstershell": {
-    "type": "shell",
-    "color": "pink"
-  },
-  "Gunpowder": {
-    "type": "sac",
-    "color": "red"
-  },
-  "Guts Jewel": {
-    "type": "decoration",
-    "color": "pink"
-  },
-  "Gypceros Head": {
-    "type": "part",
-    "color": "blue"
-  },
-  "Hard Daora Horn": {
-    "type": "claw",
-    "color": "gray"
-  },
-  "Hard Gaoren Claw": {
-    "type": "claw",
-    "color": "gray"
-  },
-  "Hard Rajang Claw": {
-    "type": "claw",
-    "color": "gray"
-  },
-  "Hard Rajang Horn": {
-    "type": "claw",
-    "color": "yellow"
-  },
-  "Hard Ticket": {
-    "type": "ticket",
-    "color": "green"
-  },
-  "Hard Tigrex Claw": {
-    "type": "claw",
-    "color": "yellow"
-  },
-  "Hard Wall Jewel": {
-    "type": "decoration",
-    "color": "gray"
-  },
-  "Hardball Jewel": {
-    "type": "decoration",
-    "color": "red"
-  },
-  "HardFatalisHorn": {
-    "type": "claw",
-    "color": "gray"
-  },
-  "HardGypcerosHead": {
-    "type": "part",
-    "color": "blue"
-  },
-  "HardTeostraHorn": {
-    "type": "claw",
-    "color": "red"
-  },
-  "Health Flute": {
+  "144": {
     "type": "ukwn",
     "color": "white"
   },
-  "Health Jewel": {
-    "type": "decoration",
+  "146": {
+    "type": "ukwn",
     "color": "white"
   },
-  "HeavyMetal Jewel": {
-    "type": "decoration",
-    "color": "gray"
-  },
-  "Herbal Medicine": {
-    "type": "sac",
+  "150": {
+    "type": "ukwn",
     "color": "white"
   },
-  "Hercudrome": {
-    "type": "insect",
-    "color": "red"
-  },
-  "Hermit Jewel": {
-    "type": "decoration",
-    "color": "blue"
-  },
-  "Hermitaur Carpce": {
-    "type": "shell",
-    "color": "red"
-  },
-  "Hermitaur Claw": {
-    "type": "claw",
-    "color": "red"
-  },
-  "Hermitaur Claw+": {
-    "type": "claw",
-    "color": "red"
-  },
-  "Hermitaur Shell": {
-    "type": "shell",
-    "color": "red"
-  },
-  "Hero of JumboBio": {
-    "type": "ticket",
+  "153": {
+    "type": "stone",
     "color": "yellow"
   },
-  "Hero of Kkto Bio": {
-    "type": "ticket",
-    "color": "yellow"
-  },
-  "HideCutter Jewel": {
-    "type": "decoration",
-    "color": "orange"
-  },
-  "High Qualty Pelt": {
-    "type": "pelt",
+  "154": {
+    "type": "ukwn",
     "color": "white"
   },
-  "High Speed Jewel": {
-    "type": "decoration",
-    "color": "cyan"
-  },
-  "Honey": {
-    "type": "webbing",
-    "color": "orange"
-  },
-  "Hornet Razorwing": {
-    "type": "webbing",
-    "color": "gray"
-  },
-  "Hornetaur Crapce": {
-    "type": "insect",
-    "color": "gray"
-  },
-  "Hornetaur Head": {
-    "type": "insect",
-    "color": "gray"
-  },
-  "Hornetaur Shell": {
-    "type": "insect",
-    "color": "gray"
-  },
-  "Hornetaur Wing": {
-    "type": "webbing",
-    "color": "gray"
-  },
-  "HornetaurInnrWng": {
-    "type": "webbing",
-    "color": "gray"
-  },
-  "Hot Drink": {
-    "type": "fluid",
-    "color": "red"
-  },
-  "Hot Meat": {
-    "type": "meat",
-    "color": "red"
-  },
-  "Hot Wind Jewel": {
-    "type": "decoration",
-    "color": "orange"
-  },
-  "HotBreezeJewel": {
-    "type": "decoration",
-    "color": "orange"
-  },
-  "Howitzer Jewel": {
-    "type": "decoration",
-    "color": "gray"
-  },
-  "Hrd Monster Bone": {
-    "type": "bone",
-    "color": "red"
-  },
-  "Hrd Rathalos Scl": {
-    "type": "scale",
-    "color": "red"
-  },
-  "HrdBlangongaPlt+": {
-    "type": "pelt",
+  "156": {
+    "type": "ukwn",
     "color": "white"
   },
-  "HrdCeanataurClaw": {
-    "type": "claw",
-    "color": "blue"
+  "157": {
+    "type": "ukwn",
+    "color": "white"
   },
-  "HrdChameleosHorn": {
-    "type": "claw",
+  "161": {
+    "type": "webbing",
+    "color": "orange"
+  },
+  "162": {
+    "type": "herb",
     "color": "slate"
   },
-  "HrdCongalalaClw+": {
-    "type": "claw",
-    "color": "pink"
-  },
-  "HrdCongalalaPlt+": {
-    "type": "pelt",
-    "color": "pink"
-  },
-  "HrdE.CongaClaw": {
-    "type": "claw",
-    "color": "green"
-  },
-  "HrdFatlisCrmHorn": {
-    "type": "claw",
-    "color": "red"
-  },
-  "HrdFireDrgnClaw": {
-    "type": "claw",
-    "color": "red"
-  },
-  "HrdFireWyvernClw": {
-    "type": "claw",
-    "color": "red"
-  },
-  "HrdGypcerosHead": {
-    "type": "bone",
-    "color": "white"
-  },
-  "HrdHermitaurClaw": {
-    "type": "claw",
-    "color": "red"
-  },
-  "HrdPuGypcerosWng": {
-    "type": "part",
-    "color": "slate"
-  },
-  "HrdWhtFatlisHorn": {
-    "type": "claw",
-    "color": "white"
-  },
-  "Hunter Soul Tkt": {
-    "type": "ticket",
-    "color": "white"
-  },
-  "Hunter's Ticket": {
-    "type": "ticket",
-    "color": "white"
-  },
-  "Huskberry": {
-    "type": "seed",
-    "color": "white"
-  },
-  "HvnlyBlkGraviShl": {
-    "type": "heavenly",
-    "color": "gray"
-  },
-  "HvnlyGaorenShell": {
-    "type": "heavenly",
-    "color": "gray"
-  },
-  "HvnlyGraviosShl": {
-    "type": "heavenly",
-    "color": "white"
-  },
-  "HvnlyNargaScale": {
-    "type": "heavenly",
-    "color": "gray"
-  },
-  "HvnlyRathalosScl": {
-    "type": "heavenly",
-    "color": "red"
-  },
-  "HvnlyRathianScl": {
-    "type": "heavenly",
-    "color": "green"
-  },
-  "HvnlyShieldJewel": {
-    "type": "decoration",
-    "color": "white"
-  },
-  "HvnlyTigrexScale": {
-    "type": "heavenly",
-    "color": "yellow"
-  },
-  "Hvy Daora Shell": {
-    "type": "part",
-    "color": "gray"
-  },
-  "Hvy Fatalis Shl": {
-    "type": "part",
-    "color": "gray"
-  },
-  "Hvy Gaoren Spine": {
-    "type": "shell",
-    "color": "gray"
-  },
-  "Hvy Garuga Shell": {
-    "type": "part",
-    "color": "slate"
-  },
-  "Hvy Kut-Ku Shell": {
-    "type": "part",
-    "color": "pink"
-  },
-  "Hvy Monster Bone": {
-    "type": "bone",
-    "color": "gray"
-  },
-  "Hvy Rajang Fang": {
-    "type": "claw",
-    "color": "yellow"
-  },
-  "Hvy Tigrex Fang": {
-    "type": "claw",
-    "color": "yellow"
-  },
-  "Hvy Tigrex Shell": {
-    "type": "part",
-    "color": "yellow"
-  },
-  "Hvy Ukanlos Tail": {
-    "type": "part",
-    "color": "white"
-  },
-  "HvyAzurRthlsShl": {
-    "type": "part",
+  "164": {
+    "type": "herb",
     "color": "blue"
   },
-  "HvyBasariosShell": {
-    "type": "part",
-    "color": "gray"
-  },
-  "HvyBlangongaFang": {
-    "type": "claw",
-    "color": "white"
-  },
-  "HvyBlkBlosShell": {
-    "type": "part",
-    "color": "gray"
-  },
-  "HvyBlkBlosSpine": {
-    "type": "part",
-    "color": "gray"
-  },
-  "HvyBlkGraviosShl": {
-    "type": "part",
-    "color": "gray"
-  },
-  "HvyBlueKut-KuShl": {
-    "type": "part",
-    "color": "blue"
-  },
-  "HvyC.BlangoFang": {
-    "type": "claw",
-    "color": "orange"
-  },
-  "HvyCeanataurLeg": {
-    "type": "shell",
-    "color": "blue"
-  },
-  "HvyCeanataurShl": {
-    "type": "shell",
-    "color": "blue"
-  },
-  "HvyDiablosShell": {
-    "type": "part",
-    "color": "yellow"
-  },
-  "HvyDiablosSpine": {
-    "type": "part",
-    "color": "yellow"
-  },
-  "HvyFatalisCrmShl": {
-    "type": "part",
+  "165": {
+    "type": "herb",
     "color": "red"
   },
-  "HvyGaorenShell": {
-    "type": "shell",
-    "color": "gray"
-  },
-  "HvyGldRathianShl": {
-    "type": "part",
-    "color": "yellow"
-  },
-  "HvyGraviosShell": {
-    "type": "part",
-    "color": "white"
-  },
-  "HvyHermitaurShl": {
-    "type": "shell",
-    "color": "red"
-  },
-  "HvyLavasiothFang": {
-    "type": "claw",
-    "color": "gray"
-  },
-  "HvyLavasiothShl": {
-    "type": "part",
-    "color": "gray"
-  },
-  "HvyNargacugaFang": {
-    "type": "claw",
-    "color": "gray"
-  },
-  "HvyNargaTailSpik": {
-    "type": "part",
-    "color": "gray"
-  },
-  "HvyPiscineFang": {
-    "type": "claw",
-    "color": "yellow"
-  },
-  "HvyPnkRathianShl": {
-    "type": "part",
-    "color": "pink"
-  },
-  "HvyRathalosShl": {
-    "type": "part",
-    "color": "red"
-  },
-  "HvyRathianShell": {
-    "type": "part",
-    "color": "green"
-  },
-  "HvySlvrRthlsShl": {
-    "type": "part",
-    "color": "white"
-  },
-  "HvyTeostraShell": {
-    "type": "part",
-    "color": "red"
-  },
-  "HvyUkanlosShell": {
-    "type": "part",
-    "color": "white"
-  },
-  "HvyWhtFatalisShl": {
-    "type": "part",
-    "color": "white"
-  },
-  "Hypno Beak": {
-    "type": "bone",
-    "color": "orange"
-  },
-  "Hypno Bezoar": {
-    "type": "ore",
-    "color": "white"
-  },
-  "Hypno Bezoar+": {
-    "type": "ore",
-    "color": "white"
-  },
-  "Hypno Claw+": {
-    "type": "claw",
-    "color": "orange"
-  },
-  "Hypno Fang": {
-    "type": "bone",
-    "color": "orange"
-  },
-  "Hypno Ticket": {
-    "type": "ticket",
-    "color": "orange"
-  },
-  "Ice Crystal": {
-    "type": "ore",
-    "color": "cyan"
-  },
-  "Immunizer": {
-    "type": "fluid",
-    "color": "yellow"
-  },
-  "Impervious Jewel": {
-    "type": "decoration",
-    "color": "green"
-  },
-  "Inferno Jewel": {
-    "type": "decoration",
-    "color": "red"
-  },
-  "Inferno Sac": {
-    "type": "sac",
-    "color": "red"
-  },
-  "Iodrome Hide": {
-    "type": "pelt",
-    "color": "red"
-  },
-  "Iodrome Skull": {
-    "type": "part",
-    "color": "red"
-  },
-  "Ioprey Fang": {
-    "type": "claw",
-    "color": "red"
-  },
-  "Ioprey Hide": {
-    "type": "pelt",
-    "color": "red"
-  },
-  "Ioprey Hide+": {
-    "type": "pelt",
-    "color": "red"
-  },
-  "Ioprey Scale": {
-    "type": "scale",
-    "color": "red"
-  },
-  "Ioprey Scale+": {
-    "type": "scale",
-    "color": "red"
-  },
-  "Iron Ore": {
-    "type": "ore",
-    "color": "gray"
-  },
-  "IronCurtainJewel": {
-    "type": "decoration",
-    "color": "gray"
-  },
-  "Ivy": {
+  "166": {
     "type": "herb",
     "color": "green"
   },
-  "Jolt Jewel": {
-    "type": "decoration",
+  "167": {
+    "type": "herb",
     "color": "cyan"
   },
-  "Jumping Jewel": {
-    "type": "decoration",
-    "color": "blue"
-  },
-  "Kelbi Hide": {
-    "type": "pelt",
-    "color": "blue"
-  },
-  "Kelbi Horn": {
-    "type": "claw",
-    "color": "blue"
-  },
-  "Khezu Coin": {
-    "type": "coin",
+  "168": {
+    "type": "herb",
     "color": "white"
   },
-  "Khezu Hide - Tan": {
-    "type": "pelt",
-    "color": "white"
-  },
-  "KhezuHide-Cream": {
-    "type": "pelt",
-    "color": "white"
-  },
-  "KhezuSpecialCut": {
-    "type": "part",
-    "color": "white"
-  },
-  "Killer Beetle": {
-    "type": "insect",
-    "color": "green"
-  },
-  "King Scarab": {
-    "type": "insect",
-    "color": "slate"
-  },
-  "Kirin Azure Horn": {
-    "type": "claw",
-    "color": "blue"
-  },
-  "Kirin Coin": {
-    "type": "coin",
-    "color": "white"
-  },
-  "Kirin Hide": {
-    "type": "pelt",
-    "color": "white"
-  },
-  "Kirin Hide+": {
-    "type": "pelt",
-    "color": "white"
-  },
-  "Kirin Horn": {
-    "type": "claw",
-    "color": "white"
-  },
-  "Kirin Mane": {
-    "type": "part",
-    "color": "white"
-  },
-  "Kirin Thndr Tail": {
-    "type": "part",
-    "color": "white"
-  },
-  "Knife Mackarel": {
-    "type": "fish",
+  "169": {
+    "type": "herb",
     "color": "yellow"
   },
-  "Knife Mackerel": {
-    "type": "fish",
-    "color": "yellow"
-  },
-  "Knockout Jewel": {
-    "type": "decoration",
-    "color": "green"
-  },
-  "Kut-Ku Carapace": {
-    "type": "part",
+  "170": {
+    "type": "herb",
     "color": "pink"
   },
-  "Kut-Ku Coin": {
-    "type": "coin",
-    "color": "pink"
-  },
-  "Kut-Ku Ear": {
-    "type": "part",
-    "color": "pink"
-  },
-  "Kut-Ku Scale": {
-    "type": "scale",
-    "color": "pink"
-  },
-  "Kut-Ku Scale+": {
-    "type": "scale",
-    "color": "pink"
-  },
-  "Kut-Ku Shell": {
-    "type": "part",
-    "color": "pink"
-  },
-  "Kut-Ku Webbing": {
-    "type": "webbing",
-    "color": "pink"
-  },
-  "Lao-Shan Scale+": {
-    "type": "scale",
+  "172": {
+    "type": "herb",
     "color": "red"
   },
-  "Lao-Shan's Claw": {
-    "type": "claw",
-    "color": "red"
-  },
-  "Lao-Shan's Horn": {
-    "type": "claw",
-    "color": "red"
-  },
-  "Lao-Shan's Ruby": {
-    "type": "stone",
-    "color": "red"
-  },
-  "Lao-Shan's Scale": {
-    "type": "scale",
-    "color": "red"
-  },
-  "Lao-Shan's Scale+": {
-    "type": "scale",
-    "color": "red"
-  },
-  "Lao-Shan's Shell": {
-    "type": "part",
-    "color": "red"
-  },
-  "Lao-Shan's Thick Scale": {
-    "type": "scale",
-    "color": "red"
-  },
-  "Lao-Shan'sHvyShl": {
-    "type": "part",
-    "color": "red"
-  },
-  "Lao-Shan'sThkScl": {
-    "type": "scale",
-    "color": "red"
-  },
-  "Lao-ShanCarapace": {
-    "type": "part",
-    "color": "red"
-  },
-  "Lao-ShanHvnlyScl": {
-    "type": "heavenly",
-    "color": "red"
-  },
-  "LapisLazuliJewel": {
-    "type": "deco",
-    "color": "yellow"
-  },
-  "Large Ruststone": {
-    "type": "ukwn",
-    "color": "gray"
-  },
-  "Lavasioth Ticket": {
-    "type": "ticket",
-    "color": "red"
-  },
-  "LeatherNargaTail": {
-    "type": "part",
-    "color": "gray"
-  },
-  "LeathrBlangoTail": {
-    "type": "part",
-    "color": "white"
-  },
-  "LeathrTigrexTail": {
-    "type": "part",
-    "color": "yellow"
-  },
-  "Legend Coin G": {
-    "type": "coin",
-    "color": "red"
-  },
-  "LethrGarugaTail": {
-    "type": "part",
-    "color": "slate"
-  },
-  "Lg Ancient Stone": {
-    "type": "ukwn",
-    "color": "gray"
-  },
-  "Lg Bone Husk": {
-    "type": "bone",
-    "color": "white"
-  },
-  "Lg Lobstershell": {
-    "type": "shell",
-    "color": "pink"
-  },
-  "Lg Monster Bone": {
-    "type": "bone",
-    "color": "yellow"
-  },
-  "Lg Pelagus Fang": {
-    "type": "claw",
-    "color": "yellow"
-  },
-  "Lifecrystals": {
-    "type": "sac",
-    "color": "white"
-  },
-  "Lifepowder": {
-    "type": "sac",
-    "color": "white"
-  },
-  "Lightcrystal": {
-    "type": "ore",
-    "color": "gray"
-  },
-  "Lightning Jewel": {
-    "type": "decoration",
-    "color": "yellow"
-  },
-  "Lightning Sac": {
-    "type": "sac",
-    "color": "yellow"
-  },
-  "Long Garuga Ear": {
-    "type": "part",
-    "color": "slate"
-  },
-  "Long Kut-Ku Ear": {
-    "type": "part",
-    "color": "pink"
-  },
-  "Lost Umbrella": {
-    "type": "ukwn",
-    "color": "orange"
-  },
-  "Lthr Daora Tail": {
-    "type": "part",
-    "color": "gray"
-  },
-  "Lthr Pelagus Plt": {
-    "type": "part",
-    "color": "yellow"
-  },
-  "LthrAzrRthlsTail": {
-    "type": "part",
-    "color": "blue"
-  },
-  "LthrBlkBlosTail": {
-    "type": "part",
-    "color": "gray"
-  },
-  "LthrC.BlangoTail": {
-    "type": "part",
-    "color": "orange"
-  },
-  "LthrChameleoTail": {
-    "type": "part",
-    "color": "slate"
-  },
-  "LthrDiablosTail": {
-    "type": "part",
-    "color": "yellow"
-  },
-  "LthrKirinThndrTl": {
-    "type": "part",
-    "color": "white"
-  },
-  "LthrRathalosTail": {
-    "type": "part",
-    "color": "red"
-  },
-  "LthrSlvrRthlsTal": {
-    "type": "part",
-    "color": "white"
-  },
-  "LthrTeostraTail": {
-    "type": "part",
-    "color": "red"
-  },
-  "Lucky Kut-Ku Ear": {
-    "type": "part",
-    "color": "pink"
-  },
-  "Lunastra Horn": {
-    "type": "claw",
-    "color": "blue"
-  },
-  "Lunastra Mane": {
-    "type": "part",
-    "color": "blue"
-  },
-  "Lunastra Shell": {
-    "type": "part",
-    "color": "blue"
-  },
-  "Lunastra Spike": {
-    "type": "claw",
-    "color": "blue"
-  },
-  "Lunastra Tail": {
-    "type": "part",
-    "color": "blue"
-  },
-  "LunastraCarapace": {
-    "type": "part",
-    "color": "blue"
-  },
-  "Machalite Ore": {
-    "type": "ore",
-    "color": "blue"
-  },
-  "Magazine Jewel": {
-    "type": "decoration",
-    "color": "gray"
-  },
-  "Magazine Ticket": {
-    "type": "ticket",
-    "color": "orange"
-  },
-  "Majestic Horn": {
-    "type": "claw",
-    "color": "yellow"
-  },
-  "Map Jewel": {
-    "type": "decoration",
-    "color": "white"
-  },
-  "Marathon Jewel": {
-    "type": "decoration",
-    "color": "yellow"
-  },
-  "Massive Bone": {
-    "type": "bone",
-    "color": "white"
-  },
-  "Master Jewel": {
-    "type": "decoration",
-    "color": "slate"
-  },
-  "Master's Skull": {
-    "type": "bone",
-    "color": "white"
-  },
-  "Max Potion": {
-    "type": "fluid",
-    "color": "yellow"
-  },
-  "Med Monster Bone": {
-    "type": "bone",
-    "color": "yellow"
-  },
-  "Mega Armorskin": {
-    "type": "fluid",
-    "color": "orange"
-  },
-  "Mega Bugnet": {
-    "type": "ukwn",
-    "color": "white"
-  },
-  "Mega Demondrug": {
-    "type": "fluid",
-    "color": "red"
-  },
-  "Mega Juice": {
-    "type": "fluid",
-    "color": "yellow"
-  },
-  "Mega Pickaxe": {
-    "type": "ukwn",
-    "color": "white"
-  },
-  "Mellanje Ore": {
-    "type": "ore",
-    "color": "white"
-  },
-  "Melt-Proof Jewel": {
-    "type": "decoration",
-    "color": "pink"
-  },
-  "Monoblos Heart": {
-    "type": "part",
-    "color": "red"
-  },
-  "Monoblos Shell": {
-    "type": "part",
-    "color": "red"
-  },
-  "Monoblos Spine": {
-    "type": "part",
-    "color": "red"
-  },
-  "MonoblosCarapace": {
-    "type": "part",
-    "color": "red"
-  },
-  "MonoblosThoracic": {
-    "type": "part",
-    "color": "red"
-  },
-  "Monster Bone+": {
-    "type": "bone",
-    "color": "orange"
-  },
-  "Monster Broth": {
-    "type": "fluid",
-    "color": "blue"
-  },
-  "Monster Essence": {
-    "type": "fluid",
-    "color": "blue"
-  },
-  "Monster Fluid": {
-    "type": "fluid",
-    "color": "cyan"
-  },
-  "More Guts Jewel": {
-    "type": "decoration",
-    "color": "pink"
-  },
-  "Mosswine Hide": {
-    "type": "pelt",
-    "color": "pink"
-  },
-  "Mystery Bone": {
-    "type": "bone",
-    "color": "yellow"
-  },
-  "Narga Brain Stem": {
-    "type": "part",
-    "color": "red"
-  },
-  "Narga Scale+": {
-    "type": "scale",
-    "color": "gray"
-  },
-  "Narga Tail Spike": {
-    "type": "part",
-    "color": "gray"
-  },
-  "Nargacuga Fang+": {
-    "type": "claw",
-    "color": "gray"
-  },
-  "Nargacuga Tail": {
-    "type": "part",
-    "color": "gray"
-  },
-  "NargaCuttingWing": {
-    "type": "part",
-    "color": "gray"
-  },
-  "Needleberry": {
+  "174": {
     "type": "seed",
-    "color": "gray"
+    "color": "yellow"
   },
-  "Net": {
-    "type": "ukwn",
-    "color": "white"
+  "177": {
+    "type": "mushroom",
+    "color": "blue"
   },
-  "Ninja Jewel": {
-    "type": "decoration",
-    "color": "slate"
-  },
-  "Nitroshroom": {
+  "178": {
     "type": "mushroom",
     "color": "red"
   },
-  "No Food Jewel": {
-    "type": "decoration",
-    "color": "white"
-  },
-  "Normal S Lv3": {
-    "type": "ukwn",
-    "color": "white"
-  },
-  "Normal Ticket": {
-    "type": "ticket",
-    "color": "white"
-  },
-  "Novacrystal": {
-    "type": "ore",
-    "color": "white"
-  },
-  "Nutrients": {
-    "type": "fluid",
-    "color": "cyan"
-  },
-  "Old Pickaxe": {
-    "type": "ukwn",
-    "color": "white"
-  },
-  "Omnipotent Jewel": {
-    "type": "decoration",
-    "color": "green"
-  },
-  "OrangeHypnoPelt": {
-    "type": "part",
-    "color": "orange"
-  },
-  "OrangeHypnoPelt+": {
-    "type": "part",
-    "color": "orange"
-  },
-  "Pale Bone": {
-    "type": "part",
-    "color": "white"
-  },
-  "Pale Extract": {
-    "type": "fluid",
-    "color": "blue"
-  },
-  "Pale Khezu Steak": {
-    "type": "part",
-    "color": "white"
-  },
-  "PaperweightJewel": {
-    "type": "decoration",
-    "color": "gray"
-  },
-  "ParalysCoatJewel": {
-    "type": "decoration",
-    "color": "yellow"
-  },
-  "Paralysis Jewel": {
-    "type": "decoration",
-    "color": "yellow"
-  },
-  "Paralysis Jewel+": {
-    "type": "decoration",
-    "color": "yellow"
-  },
-  "Paralysis Sac": {
-    "type": "sac",
-    "color": "yellow"
-  },
-  "ParalysisCAddJwl": {
-    "type": "decoration",
-    "color": "yellow"
-  },
-  "ParalysisCoating": {
-    "type": "fluid",
-    "color": "yellow"
-  },
-  "Parashroom": {
+  "179": {
     "type": "mushroom",
     "color": "yellow"
   },
-  "ParaylsisCoating": {
-    "type": "bone",
-    "color": "white"
+  "180": {
+    "type": "mushroom",
+    "color": "slate"
   },
-  "Pawprint Stamp": {
-    "type": "ticket",
-    "color": "white"
+  "181": {
+    "type": "mushroom",
+    "color": "slate"
   },
-  "Pellet Jewel": {
-    "type": "decoration",
-    "color": "white"
-  },
-  "Pellet Jewel+": {
-    "type": "decoration",
-    "color": "white"
-  },
-  "Pellet S Lv3": {
-    "type": "ukwn",
-    "color": "white"
-  },
-  "PelletBonusJewel": {
-    "type": "decoration",
-    "color": "orange"
-  },
-  "Pep Jewel": {
-    "type": "decoration",
-    "color": "cyan"
-  },
-  "Perceive Jewel": {
-    "type": "decoration",
-    "color": "yellow"
-  },
-  "Permanence Jewel": {
-    "type": "decoration",
-    "color": "blue"
-  },
-  "PhantomButterfly": {
-    "type": "insect",
-    "color": "white"
-  },
-  "PickyEater Jewel": {
-    "type": "decoration",
-    "color": "white"
-  },
-  "Pierce Jewel": {
-    "type": "decoration",
-    "color": "white"
-  },
-  "Pierce Jewel+": {
-    "type": "decoration",
-    "color": "white"
-  },
-  "Pierce S Lv3": {
-    "type": "ukwn",
-    "color": "white"
-  },
-  "PierceBonusJewel": {
-    "type": "decoration",
-    "color": "orange"
-  },
-  "Piercing Claw": {
-    "type": "claw",
-    "color": "gray"
-  },
-  "Pin Tuna": {
-    "type": "fish",
-    "color": "gray"
-  },
-  "Pinch Jewel": {
-    "type": "decoration",
+  "182": {
+    "type": "mushroom",
     "color": "red"
   },
-  "Pirate Tckt J G": {
-    "type": "ticket",
+  "183": {
+    "type": "mushroom",
     "color": "red"
   },
-  "Pirate Ticket J": {
-    "type": "ticket",
-    "color": "white"
-  },
-  "Piscine Fang": {
-    "type": "claw",
-    "color": "yellow"
-  },
-  "Platinum Mane": {
-    "type": "part",
-    "color": "white"
-  },
-  "Plesioth Coin": {
-    "type": "coin",
-    "color": "blue"
-  },
-  "Plesioth Fin": {
-    "type": "part",
-    "color": "blue"
-  },
-  "Plesioth Fin+": {
-    "type": "part",
-    "color": "blue"
-  },
-  "Plesioth Scale": {
-    "type": "scale",
-    "color": "blue"
-  },
-  "Plesioth Scale+": {
-    "type": "scale",
-    "color": "blue"
-  },
-  "PlumD.HermitrClaw": {
-    "type": "claw",
+  "184": {
+    "type": "mushroom",
     "color": "slate"
   },
-  "PlumD.HermitrClw": {
-    "type": "claw",
-    "color": "slate"
-  },
-  "PlumD.HermitrShl": {
-    "type": "shell",
-    "color": "slate"
-  },
-  "Plus Class Tcket": {
-    "type": "ticket",
-    "color": "blue"
-  },
-  "Plus Class Ticket": {
-    "type": "ticket",
-    "color": "blue"
-  },
-  "Pnk Rathian Cpc": {
-    "type": "part",
-    "color": "pink"
-  },
-  "Pnk Rathian Scl": {
-    "type": "scale",
-    "color": "pink"
-  },
-  "Pnk Rathian Scl+": {
-    "type": "scale",
-    "color": "pink"
-  },
-  "Pnk Rathian Shl": {
-    "type": "part",
-    "color": "pink"
-  },
-  "Poison Coating": {
-    "type": "fluid",
-    "color": "slate"
-  },
-  "Poison Sac": {
-    "type": "sac",
-    "color": "slate"
-  },
-  "PoisonCoatJewel": {
-    "type": "decoration",
-    "color": "slate"
-  },
-  "Pokke Ticket": {
-    "type": "ticket",
-    "color": "cyan"
-  },
-  "Pokke Ticket+": {
-    "type": "ticket",
-    "color": "blue"
-  },
-  "Power Coat Jewel": {
-    "type": "decoration",
-    "color": "red"
-  },
-  "Power Coating": {
-    "type": "fluid",
-    "color": "red"
-  },
-  "Power Extract": {
-    "type": "fluid",
-    "color": "blue"
-  },
-  "Power Juice": {
-    "type": "fluid",
-    "color": "yellow"
-  },
-  "Power Pill": {
-    "type": "sac",
-    "color": "red"
-  },
-  "Power Seed": {
+  "186": {
     "type": "seed",
     "color": "red"
   },
-  "PowerCAddJewel": {
-    "type": "decoration",
+  "188": {
+    "type": "seed",
     "color": "red"
   },
-  "Professor Jewel": {
-    "type": "decoration",
-    "color": "slate"
+  "190": {
+    "type": "seed",
+    "color": "gray"
   },
-  "Protection Jewel": {
-    "type": "decoration",
-    "color": "yellow"
+  "193": {
+    "type": "seed",
+    "color": "cyan"
   },
-  "Psychic Jewel": {
-    "type": "decoration",
-    "color": "orange"
+  "198": {
+    "type": "scale",
+    "color": "gray"
   },
-  "Psychoserum": {
-    "type": "fluid",
-    "color": "orange"
+  "199": {
+    "type": "scale",
+    "color": "gray"
   },
-  "PtFamitsuTicket": {
-    "type": "ticket",
-    "color": "blue"
+  "201": {
+    "type": "ore",
+    "color": "gray"
   },
-  "Puppet Ticket": {
-    "type": "ticket",
+  "202": {
+    "type": "ore",
+    "color": "gray"
+  },
+  "203": {
+    "type": "ore",
     "color": "white"
   },
-  "Pur Gypceros Wng": {
-    "type": "part",
+  "204": {
+    "type": "ore",
+    "color": "blue"
+  },
+  "205": {
+    "type": "ore",
+    "color": "green"
+  },
+  "206": {
+    "type": "ore",
     "color": "slate"
   },
-  "Pur Rubbery Hide": {
-    "type": "pelt",
-    "color": "slate"
+  "207": {
+    "type": "ore",
+    "color": "red"
   },
-  "Purecrystal": {
+  "208": {
+    "type": "ore",
+    "color": "pink"
+  },
+  "209": {
+    "type": "ore",
+    "color": "white"
+  },
+  "210": {
+    "type": "ore",
+    "color": "red"
+  },
+  "211": {
+    "type": "ore",
+    "color": "orange"
+  },
+  "215": {
+    "type": "ore",
+    "color": "gray"
+  },
+  "216": {
+    "type": "ore",
+    "color": "white"
+  },
+  "217": {
     "type": "ore",
     "color": "cyan"
   },
-  "QuickEaterJewel": {
-    "type": "decoration",
+  "218": {
+    "type": "ore",
     "color": "yellow"
   },
-  "Rainbow Insect": {
-    "type": "insect",
-    "color": "pink"
+  "219": {
+    "type": "ore",
+    "color": "cyan"
   },
-  "Rainbow Ore": {
+  "220": {
     "type": "ore",
     "color": "pink"
   },
-  "RainbowTailFeath": {
-    "type": "scale",
-    "color": "orange"
-  },
-  "Rajang Claw": {
-    "type": "claw",
+  "221": {
+    "type": "ore",
     "color": "gray"
   },
-  "Rajang Coin": {
-    "type": "coin",
+  "229": {
+    "type": "fish",
     "color": "yellow"
   },
-  "Rajang Fang": {
-    "type": "claw",
-    "color": "yellow"
+  "231": {
+    "type": "fish",
+    "color": "cyan"
   },
-  "Rajang Horn": {
-    "type": "claw",
-    "color": "yellow"
+  "232": {
+    "type": "fish",
+    "color": "gray"
   },
-  "Rajang Tail": {
-    "type": "part",
-    "color": "yellow"
+  "233": {
+    "type": "fish",
+    "color": "gray"
   },
-  "RapidChargeJewel": {
-    "type": "decoration",
+  "235": {
+    "type": "fish",
+    "color": "green"
+  },
+  "236": {
+    "type": "fish",
+    "color": "red"
+  },
+  "237": {
+    "type": "fish",
     "color": "orange"
   },
-  "Rare Scarab": {
+  "238": {
+    "type": "fish",
+    "color": "orange"
+  },
+  "239": {
+    "type": "fish",
+    "color": "blue"
+  },
+  "240": {
+    "type": "fish",
+    "color": "yellow"
+  },
+  "243": {
+    "type": "fish",
+    "color": "gray"
+  },
+  "244": {
+    "type": "fish",
+    "color": "pink"
+  },
+  "245": {
+    "type": "pelt",
+    "color": "cyan"
+  },
+  "247": {
+    "type": "insect",
+    "color": "blue"
+  },
+  "248": {
+    "type": "insect",
+    "color": "white"
+  },
+  "250": {
+    "type": "insect",
+    "color": "white"
+  },
+  "251": {
+    "type": "insect",
+    "color": "blue"
+  },
+  "253": {
     "type": "insect",
     "color": "yellow"
   },
-  "Rathalos Carpace": {
-    "type": "part",
+  "254": {
+    "type": "insect",
+    "color": "gray"
+  },
+  "255": {
+    "type": "insect",
+    "color": "slate"
+  },
+  "256": {
+    "type": "insect",
+    "color": "orange"
+  },
+  "257": {
+    "type": "insect",
+    "color": "green"
+  },
+  "258": {
+    "type": "insect",
     "color": "red"
   },
-  "Rathalos Plate": {
-    "type": "scale",
+  "259": {
+    "type": "insect",
+    "color": "yellow"
+  },
+  "260": {
+    "type": "insect",
+    "color": "white"
+  },
+  "263": {
+    "type": "insect",
+    "color": "pink"
+  },
+  "264": {
+    "type": "insect",
+    "color": "yellow"
+  },
+  "265": {
+    "type": "insect",
     "color": "red"
   },
-  "Rathalos Ruby": {
+  "266": {
+    "type": "sac",
+    "color": "gray"
+  },
+  "267": {
+    "type": "sac",
+    "color": "slate"
+  },
+  "268": {
+    "type": "sac",
+    "color": "slate"
+  },
+  "269": {
+    "type": "sac",
+    "color": "slate"
+  },
+  "270": {
+    "type": "sac",
+    "color": "yellow"
+  },
+  "271": {
+    "type": "sac",
+    "color": "blue"
+  },
+  "272": {
+    "type": "sac",
+    "color": "blue"
+  },
+  "273": {
+    "type": "sac",
+    "color": "red"
+  },
+  "274": {
+    "type": "sac",
+    "color": "red"
+  },
+  "275": {
+    "type": "sac",
+    "color": "red"
+  },
+  "276": {
+    "type": "sac",
+    "color": "yellow"
+  },
+  "277": {
+    "type": "sac",
+    "color": "yellow"
+  },
+  "278": {
+    "type": "sac",
+    "color": "yellow"
+  },
+  "279": {
+    "type": "fluid",
+    "color": "blue"
+  },
+  "280": {
+    "type": "fluid",
+    "color": "blue"
+  },
+  "281": {
+    "type": "bone",
+    "color": "yellow"
+  },
+  "282": {
+    "type": "bone",
+    "color": "yellow"
+  },
+  "283": {
+    "type": "bone",
+    "color": "yellow"
+  },
+  "284": {
+    "type": "bone",
+    "color": "orange"
+  },
+  "285": {
+    "type": "bone",
+    "color": "red"
+  },
+  "286": {
+    "type": "bone",
+    "color": "gray"
+  },
+  "287": {
+    "type": "bone",
+    "color": "slate"
+  },
+  "288": {
+    "type": "bone",
+    "color": "slate"
+  },
+  "289": {
+    "type": "bone",
+    "color": "yellow"
+  },
+  "290": {
+    "type": "bone",
+    "color": "yellow"
+  },
+  "291": {
+    "type": "bone",
+    "color": "white"
+  },
+  "292": {
+    "type": "bone",
+    "color": "white"
+  },
+  "293": {
+    "type": "bone",
+    "color": "cyan"
+  },
+  "294": {
+    "type": "bone",
+    "color": "white"
+  },
+  "295": {
+    "type": "bone",
+    "color": "white"
+  },
+  "296": {
+    "type": "bone",
+    "color": "white"
+  },
+  "297": {
+    "type": "bone",
+    "color": "white"
+  },
+  "298": {
+    "type": "claw",
+    "color": "white"
+  },
+  "299": {
+    "type": "claw",
+    "color": "white"
+  },
+  "300": {
     "type": "stone",
+    "color": "cyan"
+  },
+  "301": {
+    "type": "stone",
+    "color": "blue"
+  },
+  "302": {
+    "type": "stone",
+    "color": "slate"
+  },
+  "319": {
+    "type": "stone",
+    "color": "gray"
+  },
+  "320": {
+    "type": "pelt",
+    "color": "pink"
+  },
+  "321": {
+    "type": "pelt",
+    "color": "orange"
+  },
+  "322": {
+    "type": "pelt",
+    "color": "orange"
+  },
+  "323": {
+    "type": "part",
+    "color": "orange"
+  },
+  "324": {
+    "type": "claw",
+    "color": "white"
+  },
+  "325": {
+    "type": "pelt",
+    "color": "white"
+  },
+  "326": {
+    "type": "pelt",
+    "color": "white"
+  },
+  "327": {
+    "type": "claw",
+    "color": "blue"
+  },
+  "328": {
+    "type": "pelt",
+    "color": "blue"
+  },
+  "329": {
+    "type": "claw",
+    "color": "orange"
+  },
+  "330": {
+    "type": "pelt",
+    "color": "orange"
+  },
+  "331": {
+    "type": "pelt",
+    "color": "white"
+  },
+  "332": {
+    "type": "pelt",
+    "color": "gray"
+  },
+  "333": {
+    "type": "pelt",
+    "color": "gray"
+  },
+  "334": {
+    "type": "pelt",
+    "color": "gray"
+  },
+  "335": {
+    "type": "pelt",
+    "color": "gray"
+  },
+  "336": {
+    "type": "part",
+    "color": "gray"
+  },
+  "337": {
+    "type": "sac",
+    "color": "orange"
+  },
+  "338": {
+    "type": "sac",
+    "color": "orange"
+  },
+  "339": {
+    "type": "sac",
+    "color": "orange"
+  },
+  "340": {
+    "type": "scale",
+    "color": "white"
+  },
+  "341": {
+    "type": "scale",
+    "color": "white"
+  },
+  "342": {
+    "type": "pelt",
+    "color": "white"
+  },
+  "343": {
+    "type": "pelt",
+    "color": "white"
+  },
+  "344": {
+    "type": "pelt",
+    "color": "white"
+  },
+  "345": {
+    "type": "claw",
+    "color": "white"
+  },
+  "346": {
+    "type": "claw",
+    "color": "white"
+  },
+  "347": {
+    "type": "part",
+    "color": "white"
+  },
+  "348": {
+    "type": "claw",
+    "color": "blue"
+  },
+  "349": {
+    "type": "scale",
+    "color": "blue"
+  },
+  "350": {
+    "type": "scale",
+    "color": "blue"
+  },
+  "351": {
+    "type": "pelt",
+    "color": "blue"
+  },
+  "352": {
+    "type": "pelt",
+    "color": "blue"
+  },
+  "353": {
+    "type": "pelt",
+    "color": "blue"
+  },
+  "354": {
+    "type": "claw",
+    "color": "blue"
+  },
+  "355": {
+    "type": "claw",
+    "color": "blue"
+  },
+  "356": {
+    "type": "part",
+    "color": "blue"
+  },
+  "357": {
+    "type": "claw",
+    "color": "green"
+  },
+  "358": {
+    "type": "scale",
+    "color": "green"
+  },
+  "359": {
+    "type": "scale",
+    "color": "green"
+  },
+  "360": {
+    "type": "pelt",
+    "color": "green"
+  },
+  "361": {
+    "type": "pelt",
+    "color": "green"
+  },
+  "362": {
+    "type": "pelt",
+    "color": "green"
+  },
+  "363": {
+    "type": "pelt",
+    "color": "green"
+  },
+  "364": {
+    "type": "part",
+    "color": "green"
+  },
+  "365": {
+    "type": "claw",
     "color": "red"
   },
-  "Rathalos Scale": {
+  "366": {
     "type": "scale",
     "color": "red"
   },
-  "Rathalos Scale+": {
+  "367": {
     "type": "scale",
     "color": "red"
   },
-  "Rathalos Shell": {
+  "368": {
+    "type": "pelt",
+    "color": "red"
+  },
+  "369": {
+    "type": "pelt",
+    "color": "red"
+  },
+  "370": {
+    "type": "pelt",
+    "color": "red"
+  },
+  "371": {
     "type": "part",
     "color": "red"
   },
-  "Rathalos Tail": {
+  "372": {
     "type": "part",
-    "color": "red"
+    "color": "orange"
   },
-  "Rathalos Webbing": {
+  "373": {
+    "type": "part",
+    "color": "orange"
+  },
+  "374": {
+    "type": "claw",
+    "color": "orange"
+  },
+  "375": {
+    "type": "claw",
+    "color": "orange"
+  },
+  "376": {
+    "type": "ore",
+    "color": "white"
+  },
+  "377": {
+    "type": "ore",
+    "color": "white"
+  },
+  "378": {
+    "type": "bone",
+    "color": "orange"
+  },
+  "379": {
+    "type": "bone",
+    "color": "orange"
+  },
+  "380": {
+    "type": "scale",
+    "color": "orange"
+  },
+  "381": {
+    "type": "ticket",
+    "color": "orange"
+  },
+  "382": {
+    "type": "scale",
+    "color": "pink"
+  },
+  "383": {
+    "type": "scale",
+    "color": "pink"
+  },
+  "384": {
+    "type": "scale",
+    "color": "pink"
+  },
+  "385": {
+    "type": "part",
+    "color": "pink"
+  },
+  "386": {
+    "type": "part",
+    "color": "pink"
+  },
+  "387": {
+    "type": "part",
+    "color": "pink"
+  },
+  "388": {
+    "type": "part",
+    "color": "pink"
+  },
+  "389": {
+    "type": "part",
+    "color": "pink"
+  },
+  "390": {
+    "type": "part",
+    "color": "pink"
+  },
+  "391": {
+    "type": "bone",
+    "color": "pink"
+  },
+  "392": {
+    "type": "bone",
+    "color": "pink"
+  },
+  "393": {
     "type": "webbing",
-    "color": "red"
+    "color": "pink"
   },
-  "Rathalos Wing": {
+  "394": {
     "type": "part",
-    "color": "red"
+    "color": "pink"
   },
-  "Rathian Carapace": {
-    "type": "part",
-    "color": "green"
-  },
-  "Rathian Plate": {
+  "395": {
     "type": "scale",
-    "color": "green"
+    "color": "blue"
   },
-  "Rathian Ruby": {
-    "type": "stone",
-    "color": "green"
-  },
-  "Rathian Scale": {
+  "396": {
     "type": "scale",
-    "color": "green"
+    "color": "blue"
   },
-  "Rathian Scale+": {
+  "397": {
     "type": "scale",
-    "color": "green"
+    "color": "blue"
   },
-  "Rathian Shell": {
+  "398": {
     "type": "part",
-    "color": "green"
+    "color": "blue"
   },
-  "Rathian Spike": {
+  "399": {
     "type": "part",
-    "color": "green"
+    "color": "blue"
   },
-  "Rathian Spike+": {
+  "400": {
     "type": "part",
-    "color": "green"
+    "color": "blue"
   },
-  "Rathian Thorn": {
-    "type": "part",
-    "color": "green"
-  },
-  "Razor Jewel": {
-    "type": "decoration",
-    "color": "gray"
-  },
-  "Recoilless Jewel": {
-    "type": "decoration",
-    "color": "gray"
-  },
-  "Rejuvenated Beak": {
-    "type": "bone",
-    "color": "slate"
-  },
-  "Remobra Skin": {
-    "type": "pelt",
-    "color": "gray"
-  },
-  "Remobra Skin+": {
-    "type": "pelt",
-    "color": "gray"
-  },
-  "Remobra Skull": {
-    "type": "part",
-    "color": "gray"
-  },
-  "Retroviral Jewel": {
-    "type": "decoration",
-    "color": "green"
-  },
-  "RobustWyvernBone": {
-    "type": "bone",
-    "color": "cyan"
-  },
-  "Rubbery Hide": {
+  "401": {
     "type": "hide",
     "color": "blue"
   },
-  "Rubbery Hide+": {
+  "402": {
     "type": "pelt",
     "color": "blue"
   },
-  "Rumblefish": {
-    "type": "fish",
-    "color": "gray"
+  "403": {
+    "type": "pelt",
+    "color": "blue"
   },
-  "Ruststone": {
-    "type": "ukwn",
-    "color": "gray"
+  "404": {
+    "type": "part",
+    "color": "blue"
   },
-  "Ruststone Rod": {
-    "type": "ukwn",
-    "color": "gray"
+  "405": {
+    "type": "part",
+    "color": "blue"
   },
-  "Sap Plant": {
-    "type": "herb",
-    "color": "white"
-  },
-  "Scarfing Jewel": {
-    "type": "decoration",
-    "color": "yellow"
-  },
-  "ScattrBonusJewel": {
-    "type": "decoration",
-    "color": "orange"
-  },
-  "Screamer": {
-    "type": "sac",
-    "color": "gray"
-  },
-  "SecretArts Jewel": {
-    "type": "decoration",
+  "406": {
+    "type": "pelt",
     "color": "slate"
   },
-  "ShakaInheritance": {
-    "type": "sac",
-    "color": "orange"
+  "407": {
+    "type": "part",
+    "color": "slate"
   },
-  "ShakalakaTreasr+": {
-    "type": "sac",
-    "color": "orange"
+  "408": {
+    "type": "part",
+    "color": "slate"
   },
-  "ShakalakaTreasre": {
-    "type": "sac",
-    "color": "orange"
+  "409": {
+    "type": "scale",
+    "color": "slate"
   },
-  "Sharp Claw": {
+  "410": {
+    "type": "scale",
+    "color": "slate"
+  },
+  "411": {
+    "type": "scale",
+    "color": "slate"
+  },
+  "412": {
+    "type": "part",
+    "color": "slate"
+  },
+  "413": {
+    "type": "part",
+    "color": "slate"
+  },
+  "414": {
+    "type": "part",
+    "color": "slate"
+  },
+  "415": {
+    "type": "part",
+    "color": "slate"
+  },
+  "416": {
+    "type": "part",
+    "color": "slate"
+  },
+  "417": {
+    "type": "bone",
+    "color": "slate"
+  },
+  "418": {
+    "type": "bone",
+    "color": "slate"
+  },
+  "419": {
+    "type": "part",
+    "color": "slate"
+  },
+  "420": {
+    "type": "part",
+    "color": "slate"
+  },
+  "421": {
+    "type": "part",
+    "color": "slate"
+  },
+  "422": {
+    "type": "part",
+    "color": "slate"
+  },
+  "423": {
+    "type": "part",
+    "color": "slate"
+  },
+  "424": {
+    "type": "part",
+    "color": "white"
+  },
+  "425": {
+    "type": "pelt",
+    "color": "white"
+  },
+  "426": {
+    "type": "pelt",
+    "color": "white"
+  },
+  "427": {
     "type": "claw",
     "color": "gray"
   },
-  "Sharpened Beak": {
-    "type": "bone",
-    "color": "slate"
-  },
-  "SharpshootrJewel": {
-    "type": "decoration",
-    "color": "white"
-  },
-  "Shock Trap": {
-    "type": "ukwn",
-    "color": "white"
-  },
-  "Shockless Jewel": {
-    "type": "decoration",
+  "428": {
+    "type": "claw",
     "color": "gray"
   },
-  "Shogun Coin": {
-    "type": "coin",
-    "color": "blue"
+  "429": {
+    "type": "claw",
+    "color": "white"
   },
-  "ShortChargeJewel": {
-    "type": "decoration",
+  "430": {
+    "type": "claw",
+    "color": "white"
+  },
+  "431": {
+    "type": "claw",
+    "color": "white"
+  },
+  "432": {
+    "type": "pelt",
+    "color": "white"
+  },
+  "433": {
+    "type": "pelt",
+    "color": "white"
+  },
+  "434": {
+    "type": "pelt",
+    "color": "white"
+  },
+  "435": {
+    "type": "part",
+    "color": "white"
+  },
+  "436": {
+    "type": "part",
+    "color": "yellow"
+  },
+  "437": {
+    "type": "part",
+    "color": "white"
+  },
+  "438": {
+    "type": "part",
+    "color": "white"
+  },
+  "439": {
+    "type": "pelt",
     "color": "orange"
   },
-  "Shot Bonus Jewel": {
-    "type": "decoration",
+  "440": {
+    "type": "claw",
     "color": "orange"
   },
-  "Silencer Jewel": {
-    "type": "decoration",
-    "color": "gray"
-  },
-  "SilverGarugaPelt": {
+  "441": {
     "type": "part",
-    "color": "white"
+    "color": "orange"
   },
-  "Sinister Cloth": {
-    "type": "ukwn",
-    "color": "gray"
-  },
-  "Slayer Jewel": {
-    "type": "decoration",
-    "color": "slate"
-  },
-  "Sleep Coat Jewel": {
-    "type": "decoration",
-    "color": "cyan"
-  },
-  "Sleep Coating": {
-    "type": "fluid",
-    "color": "cyan"
-  },
-  "Sleep Herb": {
-    "type": "herb",
-    "color": "cyan"
-  },
-  "Sleep Sac": {
-    "type": "sac",
-    "color": "blue"
-  },
-  "Sleepyfish": {
-    "type": "fish",
-    "color": "cyan"
-  },
-  "Slvr Rthlos Cpc": {
-    "type": "part",
-    "color": "white"
-  },
-  "Slvr Rthlos Scl+": {
-    "type": "scale",
-    "color": "white"
-  },
-  "Slvr Rthlos Tail": {
-    "type": "part",
-    "color": "white"
-  },
-  "Slvr Rthlos Wing": {
-    "type": "part",
-    "color": "white"
-  },
-  "SlvrRthlosHrdTail": {
-    "type": "bone",
-    "color": "white"
-  },
-  "Sm Ancient Stone": {
-    "type": "ukwn",
-    "color": "gray"
-  },
-  "Sm Bone Husk": {
-    "type": "bone",
-    "color": "white"
-  },
-  "Sm Ceanataur Shl": {
-    "type": "shell",
-    "color": "blue"
-  },
-  "Sm Hermitaur Shl": {
-    "type": "shell",
-    "color": "red"
-  },
-  "Sm Lobstershell": {
-    "type": "shell",
+  "442": {
+    "type": "pelt",
     "color": "pink"
   },
-  "Sm Monster Bone": {
-    "type": "bone",
+  "443": {
+    "type": "pelt",
+    "color": "pink"
+  },
+  "444": {
+    "type": "pelt",
+    "color": "pink"
+  },
+  "445": {
+    "type": "pelt",
+    "color": "pink"
+  },
+  "446": {
+    "type": "pelt",
+    "color": "pink"
+  },
+  "447": {
+    "type": "pelt",
     "color": "yellow"
   },
-  "Small Arms Jewel": {
-    "type": "decoration",
-    "color": "gray"
+  "448": {
+    "type": "claw",
+    "color": "pink"
   },
-  "Small Goldenfish": {
-    "type": "fish",
+  "449": {
+    "type": "claw",
+    "color": "pink"
+  },
+  "450": {
+    "type": "claw",
+    "color": "pink"
+  },
+  "451": {
+    "type": "claw",
+    "color": "pink"
+  },
+  "452": {
+    "type": "claw",
     "color": "yellow"
   },
-  "Small Ruststone": {
-    "type": "ukwn",
+  "453": {
+    "type": "pelt",
+    "color": "green"
+  },
+  "454": {
+    "type": "claw",
+    "color": "green"
+  },
+  "455": {
+    "type": "pelt",
+    "color": "orange"
+  },
+  "456": {
+    "type": "claw",
+    "color": "yellow"
+  },
+  "457": {
+    "type": "claw",
+    "color": "yellow"
+  },
+  "458": {
+    "type": "claw",
+    "color": "yellow"
+  },
+  "459": {
+    "type": "claw",
+    "color": "yellow"
+  },
+  "460": {
+    "type": "pelt",
     "color": "gray"
   },
-  "Sniper Jewel": {
-    "type": "decoration",
-    "color": "white"
-  },
-  "Snowblower Jewel": {
-    "type": "decoration",
-    "color": "white"
-  },
-  "SnowblowerJewel+": {
-    "type": "decoration",
-    "color": "white"
-  },
-  "Snowplow Jewel": {
-    "type": "decoration",
-    "color": "white"
-  },
-  "Solid Rock Jewel": {
-    "type": "decoration",
+  "461": {
+    "type": "pelt",
     "color": "gray"
   },
-  "Speartuna": {
-    "type": "fish",
+  "462": {
+    "type": "claw",
+    "color": "gray"
+  },
+  "463": {
+    "type": "claw",
+    "color": "gray"
+  },
+  "464": {
+    "type": "part",
+    "color": "yellow"
+  },
+  "466": {
+    "type": "pelt",
+    "color": "yellow"
+  },
+  "467": {
+    "type": "pelt",
+    "color": "yellow"
+  },
+  "468": {
+    "type": "claw",
+    "color": "yellow"
+  },
+  "469": {
+    "type": "claw",
+    "color": "yellow"
+  },
+  "470": {
+    "type": "scale",
     "color": "blue"
   },
-  "SpecChameleHide+": {
-    "type": "pelt",
+  "471": {
+    "type": "scale",
+    "color": "blue"
+  },
+  "472": {
+    "type": "scale",
+    "color": "blue"
+  },
+  "473": {
+    "type": "part",
+    "color": "blue"
+  },
+  "474": {
+    "type": "part",
+    "color": "blue"
+  },
+  "475": {
+    "type": "part",
+    "color": "blue"
+  },
+  "476": {
+    "type": "scale",
+    "color": "green"
+  },
+  "477": {
+    "type": "scale",
+    "color": "green"
+  },
+  "478": {
+    "type": "scale",
+    "color": "green"
+  },
+  "479": {
+    "type": "part",
+    "color": "green"
+  },
+  "480": {
+    "type": "part",
+    "color": "green"
+  },
+  "481": {
+    "type": "part",
+    "color": "green"
+  },
+  "482": {
+    "type": "scale",
+    "color": "cyan"
+  },
+  "483": {
+    "type": "scale",
+    "color": "cyan"
+  },
+  "484": {
+    "type": "part",
+    "color": "cyan"
+  },
+  "485": {
+    "type": "part",
+    "color": "cyan"
+  },
+  "486": {
+    "type": "scale",
     "color": "slate"
   },
-  "SpecFamitsuTckt": {
+  "487": {
+    "type": "part",
+    "color": "pink"
+  },
+  "488": {
+    "type": "scale",
+    "color": "gray"
+  },
+  "489": {
+    "type": "part",
+    "color": "gray"
+  },
+  "490": {
+    "type": "claw",
+    "color": "gray"
+  },
+  "491": {
+    "type": "part",
+    "color": "gray"
+  },
+  "492": {
     "type": "ticket",
-    "color": "cyan"
-  },
-  "SpecGrnPlesioFn+": {
-    "type": "part",
-    "color": "green"
-  },
-  "SpecialAtk Jewel": {
-    "type": "decoration",
-    "color": "pink"
-  },
-  "SpecialAtkJewel+": {
-    "type": "decoration",
-    "color": "pink"
-  },
-  "SpecialKirinHide": {
-    "type": "pelt",
-    "color": "white"
-  },
-  "SpecLavasioFin+": {
-    "type": "part",
-    "color": "gray"
-  },
-  "SpecPlesiothFin+": {
-    "type": "part",
-    "color": "blue"
-  },
-  "SpecPuppetTicket": {
-    "type": "ticket",
-    "color": "white"
-  },
-  "SpecRemobraSkin+": {
-    "type": "pelt",
-    "color": "gray"
-  },
-  "SpecRubberyHide+": {
-    "type": "pelt",
-    "color": "blue"
-  },
-  "SpeedyRecvrJewel": {
-    "type": "decoration",
-    "color": "green"
-  },
-  "Spicy Mushroom": {
-    "type": "mushroom",
     "color": "red"
   },
-  "Splendid Beak": {
-    "type": "bone",
-    "color": "pink"
-  },
-  "Springnight Carp": {
-    "type": "fish",
-    "color": "pink"
-  },
-  "Sprinter Jewel": {
-    "type": "decoration",
-    "color": "yellow"
-  },
-  "StayingPwr Jewel": {
-    "type": "decoration",
-    "color": "blue"
-  },
-  "Steadfast Jewel": {
-    "type": "decoration",
-    "color": "blue"
-  },
-  "Steadfast Jewel+": {
-    "type": "decoration",
-    "color": "blue"
-  },
-  "Steel Egg": {
-    "type": "egg",
+  "493": {
+    "type": "part",
     "color": "gray"
   },
-  "Stone Wall Jewel": {
-    "type": "decoration",
-    "color": "gray"
+  "494": {
+    "type": "shell",
+    "color": "red"
   },
-  "Stout Bone": {
-    "type": "bone",
-    "color": "white"
+  "495": {
+    "type": "shell",
+    "color": "red"
   },
-  "StoutBlkTwstdHrn": {
+  "496": {
+    "type": "shell",
+    "color": "red"
+  },
+  "497": {
+    "type": "shell",
+    "color": "red"
+  },
+  "498": {
     "type": "claw",
-    "color": "gray"
+    "color": "red"
   },
-  "StoutWarpedHorn": {
+  "499": {
     "type": "claw",
-    "color": "yellow"
+    "color": "red"
   },
-  "Str Daora Wing": {
-    "type": "part",
-    "color": "gray"
+  "500": {
+    "type": "claw",
+    "color": "red"
   },
-  "Str Fatalis Wng": {
-    "type": "part",
-    "color": "gray"
-  },
-  "Str Garuga Wing": {
-    "type": "part",
+  "501": {
+    "type": "shell",
     "color": "slate"
   },
-  "Str Kut-Ku Wing": {
-    "type": "part",
-    "color": "pink"
-  },
-  "StrAlluringWing": {
-    "type": "part",
-    "color": "pink"
-  },
-  "StrBasariosWing": {
-    "type": "part",
-    "color": "gray"
-  },
-  "StrChameleosWing": {
-    "type": "part",
+  "502": {
+    "type": "claw",
     "color": "slate"
   },
-  "Stream Jewel": {
-    "type": "decoration",
-    "color": "cyan"
+  "503": {
+    "type": "shell",
+    "color": "blue"
   },
-  "Strength Jewel": {
-    "type": "decoration",
-    "color": "red"
+  "504": {
+    "type": "shell",
+    "color": "blue"
   },
-  "StrFatlisCrmWing": {
-    "type": "part",
-    "color": "red"
+  "505": {
+    "type": "shell",
+    "color": "blue"
   },
-  "Striped Skin": {
-    "type": "pelt",
-    "color": "gray"
+  "506": {
+    "type": "shell",
+    "color": "blue"
   },
-  "StrNargaCttngWing": {
-    "type": "part",
-    "color": "gray"
+  "507": {
+    "type": "shell",
+    "color": "blue"
   },
-  "StrNargaCttngWng": {
-    "type": "part",
-    "color": "gray"
+  "508": {
+    "type": "shell",
+    "color": "blue"
   },
-  "Strongest Jewel": {
-    "type": "decoration",
-    "color": "red"
+  "509": {
+    "type": "shell",
+    "color": "blue"
   },
-  "StrongShot Jewel": {
-    "type": "decoration",
-    "color": "white"
-  },
-  "StrongShotJewel+": {
-    "type": "decoration",
-    "color": "white"
-  },
-  "StrongUkanlosFin": {
-    "type": "part",
-    "color": "white"
-  },
-  "StrongWall Jewel": {
-    "type": "decoration",
-    "color": "gray"
-  },
-  "StrRathalosWing": {
-    "type": "part",
-    "color": "red"
-  },
-  "StrWhtFatalisWng": {
-    "type": "part",
-    "color": "white"
-  },
-  "Suiko Jewel": {
-    "type": "deco",
-    "color": "cyan"
-  },
-  "Sunset Herb": {
-    "type": "herb",
-    "color": "slate"
-  },
-  "Sword Draw Jewel": {
-    "type": "decoration",
-    "color": "red"
-  },
-  "Swordsman Jewel": {
-    "type": "decoration",
-    "color": "cyan"
-  },
-  "Tailed Frog": {
-    "type": "pelt",
-    "color": "cyan"
-  },
-  "Tectonic Jewel": {
-    "type": "decoration",
-    "color": "slate"
-  },
-  "Tenderness Jewel": {
-    "type": "decoration",
-    "color": "pink"
-  },
-  "Teostra Carapace": {
-    "type": "part",
-    "color": "red"
-  },
-  "Teostra Horn": {
+  "510": {
     "type": "claw",
-    "color": "red"
+    "color": "blue"
   },
-  "Teostra Horn+": {
+  "511": {
     "type": "claw",
-    "color": "red"
+    "color": "blue"
   },
-  "Teostra Mane": {
-    "type": "part",
-    "color": "red"
-  },
-  "Teostra Shell": {
-    "type": "part",
-    "color": "red"
-  },
-  "Teostra Tail": {
-    "type": "part",
-    "color": "red"
-  },
-  "TerraCeanatrClaw": {
+  "512": {
     "type": "claw",
-    "color": "orange"
+    "color": "blue"
   },
-  "TerraCeanatrShl": {
+  "513": {
     "type": "shell",
     "color": "orange"
   },
-  "ThckAzurRthlsScl": {
-    "type": "scale",
-    "color": "blue"
-  },
-  "ThckDaoraDrgnScl": {
-    "type": "scale",
-    "color": "gray"
-  },
-  "ThckFatalisScale": {
-    "type": "scale",
-    "color": "gray"
-  },
-  "ThckFatlisCrmScl": {
-    "type": "scale",
-    "color": "red"
-  },
-  "ThckFireDrgnScl": {
-    "type": "scale",
-    "color": "red"
-  },
-  "ThckGldRathnScl": {
-    "type": "scale",
-    "color": "yellow"
-  },
-  "ThckGrnPlesioScl": {
-    "type": "scale",
-    "color": "green"
-  },
-  "ThckLavasiothScl": {
-    "type": "scale",
-    "color": "gray"
-  },
-  "ThckPlesiothScl": {
-    "type": "scale",
-    "color": "blue"
-  },
-  "ThckPnkRathnScl": {
-    "type": "scale",
-    "color": "pink"
-  },
-  "ThckRathianScl": {
-    "type": "scale",
-    "color": "green"
-  },
-  "ThckSlvrRthlsScl": {
-    "type": "scale",
-    "color": "white"
-  },
-  "ThckWhtFatlisScl": {
-    "type": "scale",
-    "color": "white"
-  },
-  "Thick Kut-Ku Scl": {
-    "type": "scale",
-    "color": "pink"
-  },
-  "ThickGarugaScale": {
-    "type": "scale",
-    "color": "slate"
-  },
-  "ThickNargaScale": {
-    "type": "scale",
-    "color": "gray"
-  },
-  "ThickTigrexScale": {
-    "type": "scale",
-    "color": "yellow"
-  },
-  "ThkBlueKut-KuScl": {
-    "type": "scale",
-    "color": "blue"
-  },
-  "ThkBullfangoPelt": {
-    "type": "pelt",
-    "color": "orange"
-  },
-  "Thunder Jewel": {
-    "type": "decoration",
-    "color": "yellow"
-  },
-  "Thunder Sac": {
-    "type": "sac",
-    "color": "yellow"
-  },
-  "Thunderbug": {
-    "type": "insect",
-    "color": "yellow"
-  },
-  "Thunderbug Jelly": {
-    "type": "fluid",
-    "color": "yellow"
-  },
-  "Thunderbug Juice": {
-    "type": "fluid",
-    "color": "yellow"
-  },
-  "Tigrex Carapace": {
-    "type": "part",
-    "color": "yellow"
-  },
-  "Tigrex Claw": {
-    "type": "claw",
-    "color": "yellow"
-  },
-  "Tigrex Claw+": {
-    "type": "claw",
-    "color": "yellow"
-  },
-  "Tigrex Coin": {
-    "type": "coin",
-    "color": "yellow"
-  },
-  "Tigrex Fang": {
-    "type": "claw",
-    "color": "yellow"
-  },
-  "Tigrex Fang+": {
-    "type": "claw",
-    "color": "yellow"
-  },
-  "Tigrex Scale": {
-    "type": "scale",
-    "color": "yellow"
-  },
-  "Tigrex Scale+": {
-    "type": "scale",
-    "color": "yellow"
-  },
-  "Tigrex Shell": {
-    "type": "part",
-    "color": "yellow"
-  },
-  "Tigrex Skull Shl": {
-    "type": "part",
-    "color": "yellow"
-  },
-  "Tigrex Tail": {
-    "type": "part",
-    "color": "yellow"
-  },
-  "Tip Toe Jewel": {
-    "type": "decoration",
-    "color": "slate"
-  },
-  "Tireless Jewel": {
-    "type": "decoration",
-    "color": "green"
-  },
-  "Toadstool": {
-    "type": "mushroom",
-    "color": "slate"
-  },
-  "Top-GrdHypnoClaw": {
+  "514": {
     "type": "claw",
     "color": "orange"
   },
-  "Top-GrdPlatHorn": {
-    "type": "claw",
-    "color": "white"
+  "515": {
+    "type": "shell",
+    "color": "pink"
   },
-  "Top-GrdRedHorn": {
-    "type": "claw",
+  "516": {
+    "type": "shell",
+    "color": "pink"
+  },
+  "517": {
+    "type": "shell",
+    "color": "pink"
+  },
+  "518": {
+    "type": "shell",
     "color": "red"
   },
-  "Torrent Jewel": {
-    "type": "decoration",
-    "color": "cyan"
-  },
-  "Toxin Sac": {
-    "type": "sac",
-    "color": "slate"
-  },
-  "Tranq Jewel": {
-    "type": "decoration",
+  "520": {
+    "type": "scale",
     "color": "green"
   },
-  "Trap Tool": {
-    "type": "ukwn",
-    "color": "white"
-  },
-  "TrapMasterJewel": {
-    "type": "decoration",
-    "color": "cyan"
-  },
-  "TrueResistJewel": {
-    "type": "decoration",
+  "521": {
+    "type": "scale",
     "color": "green"
   },
-  "Turtle Jewel": {
-    "type": "decoration",
-    "color": "blue"
+  "522": {
+    "type": "scale",
+    "color": "green"
   },
-  "Twisted Horn": {
-    "type": "claw",
-    "color": "yellow"
+  "523": {
+    "type": "scale",
+    "color": "green"
   },
-  "TwstBlkBlosHrn": {
-    "type": "claw",
-    "color": "gray"
+  "524": {
+    "type": "stone",
+    "color": "green"
   },
-  "Ukanlos Stone": {
+  "525": {
     "type": "heavenly",
-    "color": "white"
+    "color": "green"
   },
-  "UkanlosDiggngClw": {
-    "type": "claw",
-    "color": "white"
-  },
-  "UkanlosShovelJaw": {
+  "526": {
     "type": "part",
-    "color": "white"
+    "color": "green"
   },
-  "UkanlosUnderscl": {
+  "527": {
+    "type": "part",
+    "color": "green"
+  },
+  "528": {
+    "type": "part",
+    "color": "green"
+  },
+  "529": {
+    "type": "part",
+    "color": "green"
+  },
+  "530": {
+    "type": "part",
+    "color": "green"
+  },
+  "531": {
+    "type": "part",
+    "color": "green"
+  },
+  "532": {
+    "type": "scale",
+    "color": "pink"
+  },
+  "533": {
+    "type": "scale",
+    "color": "pink"
+  },
+  "534": {
+    "type": "scale",
+    "color": "pink"
+  },
+  "535": {
+    "type": "part",
+    "color": "pink"
+  },
+  "536": {
+    "type": "part",
+    "color": "pink"
+  },
+  "537": {
+    "type": "part",
+    "color": "pink"
+  },
+  "538": {
+    "type": "scale",
+    "color": "yellow"
+  },
+  "539": {
+    "type": "scale",
+    "color": "yellow"
+  },
+  "540": {
+    "type": "part",
+    "color": "yellow"
+  },
+  "541": {
+    "type": "part",
+    "color": "yellow"
+  },
+  "542": {
+    "type": "part",
+    "color": "yellow"
+  },
+  "543": {
+    "type": "claw",
+    "color": "red"
+  },
+  "544": {
+    "type": "claw",
+    "color": "red"
+  },
+  "545": {
+    "type": "part",
+    "color": "red"
+  },
+  "546": {
+    "type": "part",
+    "color": "red"
+  },
+  "547": {
+    "type": "part",
+    "color": "red"
+  },
+  "548": {
+    "type": "scale",
+    "color": "red"
+  },
+  "549": {
+    "type": "scale",
+    "color": "red"
+  },
+  "550": {
+    "type": "scale",
+    "color": "red"
+  },
+  "551": {
+    "type": "scale",
+    "color": "red"
+  },
+  "552": {
+    "type": "stone",
+    "color": "red"
+  },
+  "553": {
+    "type": "heavenly",
+    "color": "red"
+  },
+  "554": {
+    "type": "part",
+    "color": "red"
+  },
+  "555": {
+    "type": "part",
+    "color": "red"
+  },
+  "556": {
+    "type": "part",
+    "color": "red"
+  },
+  "557": {
+    "type": "part",
+    "color": "red"
+  },
+  "558": {
+    "type": "part",
+    "color": "red"
+  },
+  "559": {
+    "type": "webbing",
+    "color": "red"
+  },
+  "560": {
+    "type": "part",
+    "color": "red"
+  },
+  "561": {
+    "type": "part",
+    "color": "red"
+  },
+  "562": {
+    "type": "scale",
+    "color": "blue"
+  },
+  "563": {
+    "type": "scale",
+    "color": "blue"
+  },
+  "564": {
+    "type": "scale",
+    "color": "blue"
+  },
+  "565": {
+    "type": "part",
+    "color": "blue"
+  },
+  "566": {
+    "type": "part",
+    "color": "blue"
+  },
+  "567": {
+    "type": "part",
+    "color": "blue"
+  },
+  "568": {
+    "type": "part",
+    "color": "blue"
+  },
+  "569": {
+    "type": "part",
+    "color": "blue"
+  },
+  "570": {
+    "type": "part",
+    "color": "blue"
+  },
+  "571": {
     "type": "scale",
     "color": "white"
   },
-  "Union Ore": {
+  "572": {
+    "type": "scale",
+    "color": "white"
+  },
+  "573": {
+    "type": "part",
+    "color": "white"
+  },
+  "574": {
+    "type": "part",
+    "color": "white"
+  },
+  "575": {
+    "type": "part",
+    "color": "white"
+  },
+  "576": {
+    "type": "part",
+    "color": "white"
+  },
+  "577": {
+    "type": "part",
+    "color": "white"
+  },
+  "578": {
+    "type": "hide",
+    "color": "white"
+  },
+  "579": {
+    "type": "pelt",
+    "color": "white"
+  },
+  "580": {
+    "type": "pelt",
+    "color": "white"
+  },
+  "581": {
+    "type": "part",
+    "color": "white"
+  },
+  "582": {
+    "type": "part",
+    "color": "white"
+  },
+  "583": {
+    "type": "part",
+    "color": "white"
+  },
+  "584": {
+    "type": "pelt",
+    "color": "pink"
+  },
+  "585": {
+    "type": "webbing",
+    "color": "pink"
+  },
+  "586": {
+    "type": "part",
+    "color": "pink"
+  },
+  "587": {
+    "type": "part",
+    "color": "gray"
+  },
+  "588": {
+    "type": "part",
+    "color": "gray"
+  },
+  "589": {
+    "type": "part",
+    "color": "gray"
+  },
+  "590": {
+    "type": "part",
+    "color": "gray"
+  },
+  "591": {
+    "type": "part",
+    "color": "gray"
+  },
+  "592": {
     "type": "ore",
     "color": "pink"
   },
-  "Unknown Skull": {
-    "type": "bone",
+  "593": {
+    "type": "scale",
     "color": "yellow"
   },
-  "UnsheathingJewel": {
-    "type": "decoration",
+  "594": {
+    "type": "scale",
+    "color": "yellow"
+  },
+  "595": {
+    "type": "scale",
+    "color": "yellow"
+  },
+  "596": {
+    "type": "heavenly",
+    "color": "yellow"
+  },
+  "597": {
+    "type": "part",
+    "color": "yellow"
+  },
+  "598": {
+    "type": "part",
+    "color": "yellow"
+  },
+  "599": {
+    "type": "part",
+    "color": "yellow"
+  },
+  "600": {
+    "type": "part",
+    "color": "yellow"
+  },
+  "601": {
+    "type": "part",
+    "color": "yellow"
+  },
+  "602": {
+    "type": "claw",
+    "color": "yellow"
+  },
+  "603": {
+    "type": "claw",
+    "color": "yellow"
+  },
+  "604": {
+    "type": "claw",
+    "color": "yellow"
+  },
+  "605": {
+    "type": "claw",
+    "color": "yellow"
+  },
+  "606": {
+    "type": "claw",
+    "color": "yellow"
+  },
+  "607": {
+    "type": "claw",
+    "color": "yellow"
+  },
+  "608": {
+    "type": "part",
+    "color": "yellow"
+  },
+  "609": {
+    "type": "scale",
+    "color": "gray"
+  },
+  "610": {
+    "type": "scale",
+    "color": "gray"
+  },
+  "611": {
+    "type": "heavenly",
+    "color": "gray"
+  },
+  "612": {
+    "type": "pelt",
+    "color": "gray"
+  },
+  "613": {
+    "type": "pelt",
+    "color": "gray"
+  },
+  "614": {
+    "type": "part",
+    "color": "gray"
+  },
+  "615": {
+    "type": "part",
+    "color": "gray"
+  },
+  "616": {
+    "type": "part",
+    "color": "gray"
+  },
+  "617": {
+    "type": "part",
+    "color": "gray"
+  },
+  "618": {
+    "type": "part",
+    "color": "gray"
+  },
+  "619": {
+    "type": "part",
+    "color": "gray"
+  },
+  "620": {
+    "type": "claw",
+    "color": "gray"
+  },
+  "621": {
+    "type": "claw",
+    "color": "gray"
+  },
+  "622": {
+    "type": "part",
     "color": "red"
   },
-  "Velocidrome Claw": {
-    "type": "claw",
-    "color": "blue"
-  },
-  "Velocidrome Clw+": {
-    "type": "claw",
-    "color": "blue"
-  },
-  "Velocidrome Head": {
-    "type": "part",
-    "color": "blue"
-  },
-  "Velocidrome Hide": {
-    "type": "pelt",
-    "color": "blue"
-  },
-  "Velociprey Fang": {
-    "type": "claw",
-    "color": "blue"
-  },
-  "Velociprey Hide": {
-    "type": "pelt",
-    "color": "blue"
-  },
-  "Velociprey Hide+": {
-    "type": "pelt",
-    "color": "blue"
-  },
-  "Velociprey Scale": {
-    "type": "scale",
-    "color": "blue"
-  },
-  "Velociprey Scle+": {
-    "type": "scale",
-    "color": "blue"
-  },
-  "Vespoid Abdomen": {
-    "type": "insect",
-    "color": "yellow"
-  },
-  "Vespoid Carapace": {
-    "type": "insect",
-    "color": "yellow"
-  },
-  "Vespoid InnrWing": {
-    "type": "webbing",
-    "color": "yellow"
-  },
-  "Vespoid InnrWng": {
-    "type": "webbing",
-    "color": "yellow"
-  },
-  "Vespoid Razorwing": {
-    "type": "webbing",
-    "color": "yellow"
-  },
-  "Vespoid RazorWing": {
-    "type": "webbing",
-    "color": "yellow"
-  },
-  "Vespoid Shell": {
-    "type": "insect",
-    "color": "yellow"
-  },
-  "Vespoid Wing": {
-    "type": "webbing",
-    "color": "yellow"
-  },
-  "VespoidQn'sCrown": {
-    "type": "insect",
-    "color": "yellow"
-  },
-  "Vibrant Comb": {
-    "type": "pelt",
-    "color": "orange"
-  },
-  "Vibrant Pelt": {
-    "type": "pelt",
-    "color": "yellow"
-  },
-  "Vspoid Razorwing": {
-    "type": "webbing",
-    "color": "yellow"
-  },
-  "Wall Jewel": {
-    "type": "decoration",
-    "color": "gray"
-  },
-  "WarmBreeze Jewel": {
-    "type": "decoration",
-    "color": "orange"
-  },
-  "Warrior Coin G": {
-    "type": "coin",
-    "color": "cyan"
-  },
-  "Well-Done Steak": {
-    "type": "meat",
-    "color": "orange"
-  },
-  "Whetstone": {
-    "type": "stone",
-    "color": "yellow"
-  },
-  "Wht Fatalis Horn": {
-    "type": "claw",
-    "color": "white"
-  },
-  "Wht Fatalis Scl": {
-    "type": "scale",
-    "color": "white"
-  },
-  "Wht Fatalis Shl": {
+  "623": {
     "type": "part",
     "color": "white"
   },
-  "Wht Fatalis Wbng": {
-    "type": "webbing",
-    "color": "white"
-  },
-  "Wht Monoblos Cpc": {
+  "624": {
     "type": "part",
     "color": "white"
   },
-  "Wht Monoblos Hrn": {
-    "type": "claw",
-    "color": "white"
-  },
-  "Wht Monoblos Shl": {
+  "625": {
     "type": "part",
     "color": "white"
   },
-  "Wht Monoblos Spn": {
+  "626": {
+    "type": "heavenly",
+    "color": "white"
+  },
+  "627": {
     "type": "part",
     "color": "white"
   },
-  "WhtMonoblosThora": {
+  "628": {
     "type": "part",
-    "color": "white"
+    "color": "red"
   },
-  "Wyverian Harp": {
-    "type": "ukwn",
-    "color": "cyan"
-  },
-  "Wyvern Claw": {
-    "type": "claw",
-    "color": "white"
-  },
-  "Wyvern Fang": {
-    "type": "claw",
-    "color": "white"
-  },
-  "Wyvern Skull Shl": {
+  "629": {
     "type": "part",
     "color": "gray"
   },
-  "Wyvern Stone": {
-    "type": "stone",
-    "color": "cyan"
+  "630": {
+    "type": "part",
+    "color": "gray"
   },
-  "YamaTsukaFillet": {
+  "631": {
+    "type": "part",
+    "color": "gray"
+  },
+  "632": {
+    "type": "heavenly",
+    "color": "gray"
+  },
+  "633": {
+    "type": "part",
+    "color": "gray"
+  },
+  "634": {
+    "type": "claw",
+    "color": "yellow"
+  },
+  "635": {
+    "type": "claw",
+    "color": "yellow"
+  },
+  "636": {
+    "type": "claw",
+    "color": "yellow"
+  },
+  "637": {
+    "type": "part",
+    "color": "yellow"
+  },
+  "638": {
+    "type": "part",
+    "color": "yellow"
+  },
+  "639": {
+    "type": "part",
+    "color": "yellow"
+  },
+  "640": {
+    "type": "part",
+    "color": "yellow"
+  },
+  "641": {
+    "type": "part",
+    "color": "yellow"
+  },
+  "642": {
+    "type": "part",
+    "color": "yellow"
+  },
+  "643": {
+    "type": "part",
+    "color": "yellow"
+  },
+  "644": {
+    "type": "part",
+    "color": "yellow"
+  },
+  "645": {
+    "type": "claw",
+    "color": "yellow"
+  },
+  "646": {
+    "type": "claw",
+    "color": "gray"
+  },
+  "647": {
+    "type": "claw",
+    "color": "gray"
+  },
+  "648": {
+    "type": "part",
+    "color": "gray"
+  },
+  "649": {
+    "type": "part",
+    "color": "gray"
+  },
+  "650": {
+    "type": "part",
+    "color": "gray"
+  },
+  "651": {
+    "type": "part",
+    "color": "gray"
+  },
+  "652": {
+    "type": "part",
+    "color": "gray"
+  },
+  "653": {
+    "type": "part",
+    "color": "gray"
+  },
+  "654": {
+    "type": "part",
+    "color": "gray"
+  },
+  "655": {
+    "type": "part",
+    "color": "gray"
+  },
+  "656": {
+    "type": "insect",
+    "color": "yellow"
+  },
+  "657": {
+    "type": "insect",
+    "color": "yellow"
+  },
+  "658": {
+    "type": "insect",
+    "color": "yellow"
+  },
+  "659": {
+    "type": "insect",
+    "color": "yellow"
+  },
+  "660": {
+    "type": "webbing",
+    "color": "yellow"
+  },
+  "661": {
+    "type": "webbing",
+    "color": "yellow"
+  },
+  "662": {
+    "type": "webbing",
+    "color": "yellow"
+  },
+  "663": {
+    "type": "insect",
+    "color": "gray"
+  },
+  "664": {
+    "type": "insect",
+    "color": "gray"
+  },
+  "665": {
+    "type": "insect",
+    "color": "gray"
+  },
+  "666": {
+    "type": "webbing",
+    "color": "gray"
+  },
+  "667": {
+    "type": "webbing",
+    "color": "gray"
+  },
+  "668": {
+    "type": "webbing",
+    "color": "gray"
+  },
+  "669": {
+    "type": "claw",
+    "color": "red"
+  },
+  "670": {
+    "type": "claw",
+    "color": "red"
+  },
+  "671": {
+    "type": "part",
+    "color": "red"
+  },
+  "672": {
+    "type": "part",
+    "color": "red"
+  },
+  "673": {
+    "type": "part",
+    "color": "red"
+  },
+  "674": {
+    "type": "part",
+    "color": "red"
+  },
+  "675": {
+    "type": "part",
+    "color": "red"
+  },
+  "676": {
+    "type": "claw",
+    "color": "white"
+  },
+  "677": {
+    "type": "claw",
+    "color": "white"
+  },
+  "678": {
+    "type": "part",
+    "color": "white"
+  },
+  "679": {
+    "type": "part",
+    "color": "white"
+  },
+  "680": {
+    "type": "part",
+    "color": "white"
+  },
+  "681": {
+    "type": "part",
+    "color": "white"
+  },
+  "682": {
+    "type": "claw",
+    "color": "white"
+  },
+  "683": {
+    "type": "pelt",
+    "color": "white"
+  },
+  "684": {
+    "type": "pelt",
+    "color": "white"
+  },
+  "685": {
+    "type": "pelt",
+    "color": "white"
+  },
+  "686": {
+    "type": "part",
+    "color": "white"
+  },
+  "687": {
+    "type": "part",
+    "color": "white"
+  },
+  "688": {
+    "type": "part",
+    "color": "white"
+  },
+  "689": {
+    "type": "part",
+    "color": "white"
+  },
+  "690": {
+    "type": "claw",
+    "color": "blue"
+  },
+  "691": {
+    "type": "claw",
+    "color": "red"
+  },
+  "692": {
+    "type": "claw",
+    "color": "red"
+  },
+  "693": {
+    "type": "scale",
+    "color": "red"
+  },
+  "694": {
+    "type": "scale",
+    "color": "red"
+  },
+  "695": {
+    "type": "scale",
+    "color": "red"
+  },
+  "696": {
+    "type": "stone",
+    "color": "red"
+  },
+  "697": {
+    "type": "heavenly",
+    "color": "red"
+  },
+  "698": {
+    "type": "part",
+    "color": "red"
+  },
+  "699": {
+    "type": "part",
+    "color": "red"
+  },
+  "700": {
+    "type": "part",
+    "color": "red"
+  },
+  "701": {
+    "type": "claw",
+    "color": "blue"
+  },
+  "702": {
+    "type": "part",
+    "color": "blue"
+  },
+  "703": {
+    "type": "claw",
+    "color": "blue"
+  },
+  "704": {
+    "type": "shell",
+    "color": "gray"
+  },
+  "705": {
+    "type": "shell",
+    "color": "gray"
+  },
+  "706": {
+    "type": "shell",
+    "color": "gray"
+  },
+  "707": {
+    "type": "heavenly",
+    "color": "gray"
+  },
+  "708": {
+    "type": "shell",
+    "color": "gray"
+  },
+  "709": {
+    "type": "shell",
+    "color": "gray"
+  },
+  "710": {
+    "type": "shell",
+    "color": "gray"
+  },
+  "711": {
+    "type": "shell",
+    "color": "gray"
+  },
+  "712": {
+    "type": "claw",
+    "color": "gray"
+  },
+  "713": {
+    "type": "claw",
+    "color": "gray"
+  },
+  "714": {
+    "type": "part",
+    "color": "gray"
+  },
+  "715": {
+    "type": "part",
+    "color": "gray"
+  },
+  "716": {
+    "type": "part",
+    "color": "gray"
+  },
+  "717": {
+    "type": "scale",
+    "color": "gray"
+  },
+  "718": {
+    "type": "scale",
+    "color": "gray"
+  },
+  "719": {
+    "type": "scale",
+    "color": "gray"
+  },
+  "720": {
+    "type": "webbing",
+    "color": "gray"
+  },
+  "721": {
+    "type": "part",
+    "color": "gray"
+  },
+  "722": {
+    "type": "claw",
+    "color": "gray"
+  },
+  "723": {
+    "type": "claw",
+    "color": "gray"
+  },
+  "724": {
+    "type": "part",
+    "color": "gray"
+  },
+  "725": {
+    "type": "part",
+    "color": "gray"
+  },
+  "726": {
+    "type": "claw",
+    "color": "gray"
+  },
+  "727": {
+    "type": "claw",
+    "color": "gray"
+  },
+  "728": {
+    "type": "stone",
+    "color": "gray"
+  },
+  "729": {
+    "type": "pelt",
+    "color": "slate"
+  },
+  "730": {
+    "type": "pelt",
+    "color": "slate"
+  },
+  "731": {
+    "type": "pelt",
+    "color": "slate"
+  },
+  "732": {
+    "type": "claw",
+    "color": "slate"
+  },
+  "733": {
+    "type": "claw",
+    "color": "slate"
+  },
+  "734": {
+    "type": "claw",
+    "color": "slate"
+  },
+  "735": {
+    "type": "claw",
+    "color": "slate"
+  },
+  "736": {
+    "type": "webbing",
+    "color": "slate"
+  },
+  "737": {
+    "type": "part",
+    "color": "slate"
+  },
+  "738": {
+    "type": "part",
+    "color": "slate"
+  },
+  "739": {
+    "type": "part",
+    "color": "slate"
+  },
+  "740": {
+    "type": "stone",
+    "color": "slate"
+  },
+  "741": {
+    "type": "scale",
+    "color": "red"
+  },
+  "742": {
+    "type": "scale",
+    "color": "red"
+  },
+  "743": {
+    "type": "scale",
+    "color": "red"
+  },
+  "744": {
+    "type": "claw",
+    "color": "red"
+  },
+  "745": {
+    "type": "claw",
+    "color": "red"
+  },
+  "746": {
+    "type": "webbing",
+    "color": "red"
+  },
+  "747": {
+    "type": "sac",
+    "color": "red"
+  },
+  "748": {
+    "type": "stone",
+    "color": "red"
+  },
+  "749": {
+    "type": "part",
+    "color": "red"
+  },
+  "750": {
+    "type": "part",
+    "color": "blue"
+  },
+  "751": {
+    "type": "part",
+    "color": "blue"
+  },
+  "752": {
+    "type": "part",
+    "color": "blue"
+  },
+  "753": {
+    "type": "part",
+    "color": "blue"
+  },
+  "754": {
+    "type": "claw",
+    "color": "blue"
+  },
+  "755": {
+    "type": "claw",
+    "color": "blue"
+  },
+  "756": {
+    "type": "part",
+    "color": "red"
+  },
+  "757": {
+    "type": "part",
+    "color": "red"
+  },
+  "758": {
+    "type": "part",
+    "color": "red"
+  },
+  "759": {
+    "type": "part",
+    "color": "red"
+  },
+  "760": {
+    "type": "part",
+    "color": "red"
+  },
+  "761": {
+    "type": "part",
+    "color": "red"
+  },
+  "762": {
+    "type": "claw",
+    "color": "red"
+  },
+  "763": {
+    "type": "claw",
+    "color": "red"
+  },
+  "764": {
+    "type": "claw",
+    "color": "red"
+  },
+  "765": {
     "type": "part",
     "color": "green"
   },
-  "YamaTsukamiFluid": {
+  "766": {
+    "type": "part",
+    "color": "green"
+  },
+  "767": {
+    "type": "part",
+    "color": "green"
+  },
+  "768": {
+    "type": "part",
+    "color": "green"
+  },
+  "769": {
+    "type": "part",
+    "color": "green"
+  },
+  "770": {
+    "type": "part",
+    "color": "green"
+  },
+  "771": {
+    "type": "pelt",
+    "color": "green"
+  },
+  "772": {
+    "type": "part",
+    "color": "green"
+  },
+  "773": {
     "type": "fluid",
     "color": "green"
   },
-  "YamaTsukamiHide": {
-    "type": "pelt",
-    "color": "green"
+  "774": {
+    "type": "scale",
+    "color": "gray"
   },
-  "Yambug": {
-    "type": "insect",
+  "775": {
+    "type": "egg",
+    "color": "gray"
+  },
+  "776": {
+    "type": "claw",
+    "color": "gray"
+  },
+  "777": {
+    "type": "claw",
+    "color": "gray"
+  },
+  "778": {
+    "type": "scale",
+    "color": "gray"
+  },
+  "779": {
+    "type": "scale",
+    "color": "gray"
+  },
+  "780": {
+    "type": "part",
+    "color": "gray"
+  },
+  "781": {
+    "type": "part",
+    "color": "gray"
+  },
+  "782": {
+    "type": "part",
+    "color": "yellow"
+  },
+  "783": {
+    "type": "part",
+    "color": "yellow"
+  },
+  "784": {
+    "type": "webbing",
+    "color": "gray"
+  },
+  "785": {
+    "type": "part",
+    "color": "gray"
+  },
+  "786": {
+    "type": "claw",
+    "color": "red"
+  },
+  "787": {
+    "type": "claw",
+    "color": "red"
+  },
+  "788": {
+    "type": "scale",
+    "color": "red"
+  },
+  "789": {
+    "type": "scale",
+    "color": "red"
+  },
+  "790": {
+    "type": "part",
+    "color": "red"
+  },
+  "791": {
+    "type": "part",
+    "color": "red"
+  },
+  "792": {
+    "type": "part",
+    "color": "red"
+  },
+  "793": {
+    "type": "part",
+    "color": "red"
+  },
+  "794": {
+    "type": "part",
+    "color": "red"
+  },
+  "795": {
+    "type": "scale",
+    "color": "white"
+  },
+  "796": {
+    "type": "scale",
+    "color": "white"
+  },
+  "797": {
+    "type": "part",
+    "color": "white"
+  },
+  "798": {
+    "type": "part",
+    "color": "white"
+  },
+  "799": {
+    "type": "webbing",
+    "color": "white"
+  },
+  "800": {
+    "type": "part",
+    "color": "white"
+  },
+  "801": {
+    "type": "claw",
+    "color": "white"
+  },
+  "802": {
+    "type": "claw",
+    "color": "white"
+  },
+  "803": {
+    "type": "scale",
+    "color": "gray"
+  },
+  "804": {
+    "type": "part",
+    "color": "gray"
+  },
+  "805": {
+    "type": "part",
+    "color": "gray"
+  },
+  "806": {
+    "type": "claw",
+    "color": "gray"
+  },
+  "807": {
+    "type": "claw",
+    "color": "gray"
+  },
+  "808": {
+    "type": "claw",
+    "color": "gray"
+  },
+  "809": {
+    "type": "part",
+    "color": "white"
+  },
+  "810": {
+    "type": "scale",
+    "color": "white"
+  },
+  "811": {
+    "type": "part",
+    "color": "white"
+  },
+  "812": {
+    "type": "claw",
+    "color": "white"
+  },
+  "813": {
+    "type": "part",
+    "color": "white"
+  },
+  "814": {
+    "type": "part",
+    "color": "white"
+  },
+  "815": {
+    "type": "heavenly",
+    "color": "white"
+  },
+  "816": {
+    "type": "ukwn",
+    "color": "cyan"
+  },
+  "817": {
+    "type": "ukwn",
+    "color": "gray"
+  },
+  "818": {
+    "type": "ukwn",
+    "color": "orange"
+  },
+  "819": {
+    "type": "ukwn",
+    "color": "gray"
+  },
+  "820": {
+    "type": "ukwn",
+    "color": "gray"
+  },
+  "821": {
+    "type": "ukwn",
+    "color": "gray"
+  },
+  "822": {
+    "type": "ukwn",
+    "color": "gray"
+  },
+  "823": {
+    "type": "ukwn",
+    "color": "gray"
+  },
+  "824": {
+    "type": "ukwn",
+    "color": "gray"
+  },
+  "825": {
+    "type": "ukwn",
+    "color": "gray"
+  },
+  "826": {
+    "type": "ukwn",
+    "color": "gray"
+  },
+  "827": {
+    "type": "ukwn",
+    "color": "gray"
+  },
+  "828": {
+    "type": "ukwn",
+    "color": "gray"
+  },
+  "860": {
+    "type": "egg",
+    "color": "gray"
+  },
+  "862": {
+    "type": "egg",
+    "color": "yellow"
+  },
+  "884": {
+    "type": "coin",
+    "color": "pink"
+  },
+  "885": {
+    "type": "coin",
+    "color": "pink"
+  },
+  "886": {
+    "type": "coin",
+    "color": "white"
+  },
+  "887": {
+    "type": "coin",
+    "color": "red"
+  },
+  "888": {
+    "type": "coin",
+    "color": "white"
+  },
+  "889": {
+    "type": "coin",
+    "color": "slate"
+  },
+  "890": {
+    "type": "coin",
+    "color": "yellow"
+  },
+  "891": {
+    "type": "coin",
+    "color": "yellow"
+  },
+  "892": {
+    "type": "coin",
+    "color": "white"
+  },
+  "893": {
+    "type": "coin",
+    "color": "white"
+  },
+  "894": {
+    "type": "coin",
+    "color": "cyan"
+  },
+  "895": {
+    "type": "coin",
     "color": "blue"
   },
-  "Yian Garuga Coin": {
+  "896": {
     "type": "coin",
+    "color": "blue"
+  },
+  "897": {
+    "type": "coin",
+    "color": "red"
+  },
+  "898": {
+    "type": "coin",
+    "color": "yellow"
+  },
+  "899": {
+    "type": "coin",
+    "color": "gray"
+  },
+  "900": {
+    "type": "coin",
+    "color": "yellow"
+  },
+  "901": {
+    "type": "coin",
+    "color": "cyan"
+  },
+  "902": {
+    "type": "coin",
+    "color": "red"
+  },
+  "903": {
+    "type": "ticket",
+    "color": "white"
+  },
+  "904": {
+    "type": "ticket",
+    "color": "white"
+  },
+  "905": {
+    "type": "ticket",
+    "color": "white"
+  },
+  "906": {
+    "type": "ticket",
+    "color": "white"
+  },
+  "907": {
+    "type": "ticket",
+    "color": "cyan"
+  },
+  "908": {
+    "type": "ticket",
+    "color": "blue"
+  },
+  "909": {
+    "type": "ticket",
+    "color": "white"
+  },
+  "910": {
+    "type": "ticket",
+    "color": "green"
+  },
+  "911": {
+    "type": "ticket",
+    "color": "blue"
+  },
+  "912": {
+    "type": "ticket",
+    "color": "yellow"
+  },
+  "913": {
+    "type": "ticket",
+    "color": "yellow"
+  },
+  "914": {
+    "type": "ticket",
+    "color": "yellow"
+  },
+  "915": {
+    "type": "ticket",
+    "color": "yellow"
+  },
+  "916": {
+    "type": "ticket",
+    "color": "pink"
+  },
+  "917": {
+    "type": "ticket",
+    "color": "pink"
+  },
+  "918": {
+    "type": "ticket",
+    "color": "blue"
+  },
+  "925": {
+    "type": "ticket",
+    "color": "green"
+  },
+  "926": {
+    "type": "ticket",
+    "color": "green"
+  },
+  "929": {
+    "type": "ticket",
+    "color": "blue"
+  },
+  "933": {
+    "type": "ticket",
+    "color": "yellow"
+  },
+  "939": {
+    "type": "ticket",
+    "color": "orange"
+  },
+  "940": {
+    "type": "ticket",
+    "color": "white"
+  },
+  "941": {
+    "type": "ticket",
+    "color": "white"
+  },
+  "942": {
+    "type": "ticket",
+    "color": "white"
+  },
+  "943": {
+    "type": "ticket",
+    "color": "white"
+  },
+  "944": {
+    "type": "deco",
+    "color": "cyan"
+  },
+  "945": {
+    "type": "deco",
+    "color": "white"
+  },
+  "946": {
+    "type": "deco",
+    "color": "slate"
+  },
+  "947": {
+    "type": "deco",
+    "color": "yellow"
+  },
+  "948": {
+    "type": "decoration",
+    "color": "yellow"
+  },
+  "949": {
+    "type": "decoration",
+    "color": "yellow"
+  },
+  "950": {
+    "type": "decoration",
+    "color": "cyan"
+  },
+  "951": {
+    "type": "decoration",
+    "color": "cyan"
+  },
+  "952": {
+    "type": "decoration",
+    "color": "blue"
+  },
+  "953": {
+    "type": "decoration",
+    "color": "blue"
+  },
+  "954": {
+    "type": "decoration",
+    "color": "slate"
+  },
+  "955": {
+    "type": "decoration",
+    "color": "slate"
+  },
+  "956": {
+    "type": "decoration",
+    "color": "green"
+  },
+  "957": {
+    "type": "decoration",
+    "color": "green"
+  },
+  "958": {
+    "type": "decoration",
+    "color": "white"
+  },
+  "959": {
+    "type": "decoration",
+    "color": "white"
+  },
+  "960": {
+    "type": "decoration",
+    "color": "slate"
+  },
+  "961": {
+    "type": "decoration",
+    "color": "slate"
+  },
+  "962": {
+    "type": "decoration",
+    "color": "red"
+  },
+  "963": {
+    "type": "decoration",
+    "color": "green"
+  },
+  "964": {
+    "type": "decoration",
+    "color": "gray"
+  },
+  "965": {
+    "type": "decoration",
+    "color": "slate"
+  },
+  "966": {
+    "type": "decoration",
+    "color": "cyan"
+  },
+  "967": {
+    "type": "decoration",
+    "color": "blue"
+  },
+  "968": {
+    "type": "decoration",
+    "color": "yellow"
+  },
+  "969": {
+    "type": "decoration",
+    "color": "gray"
+  },
+  "970": {
+    "type": "decoration",
+    "color": "gray"
+  },
+  "971": {
+    "type": "decoration",
+    "color": "white"
+  },
+  "972": {
+    "type": "decoration",
+    "color": "red"
+  },
+  "973": {
+    "type": "decoration",
+    "color": "cyan"
+  },
+  "974": {
+    "type": "decoration",
+    "color": "gray"
+  },
+  "975": {
+    "type": "decoration",
+    "color": "white"
+  },
+  "976": {
+    "type": "decoration",
+    "color": "white"
+  },
+  "977": {
+    "type": "decoration",
+    "color": "white"
+  },
+  "978": {
+    "type": "decoration",
+    "color": "orange"
+  },
+  "979": {
+    "type": "decoration",
+    "color": "orange"
+  },
+  "980": {
+    "type": "decoration",
+    "color": "orange"
+  },
+  "981": {
+    "type": "decoration",
+    "color": "orange"
+  },
+  "982": {
+    "type": "decoration",
+    "color": "orange"
+  },
+  "983": {
+    "type": "decoration",
+    "color": "pink"
+  },
+  "984": {
+    "type": "decoration",
+    "color": "pink"
+  },
+  "985": {
+    "type": "decoration",
+    "color": "red"
+  },
+  "986": {
+    "type": "decoration",
+    "color": "white"
+  },
+  "987": {
+    "type": "decoration",
+    "color": "white"
+  },
+  "988": {
+    "type": "decoration",
+    "color": "orange"
+  },
+  "989": {
+    "type": "decoration",
+    "color": "red"
+  },
+  "990": {
+    "type": "decoration",
+    "color": "blue"
+  },
+  "991": {
+    "type": "decoration",
+    "color": "yellow"
+  },
+  "992": {
+    "type": "decoration",
+    "color": "yellow"
+  },
+  "993": {
+    "type": "decoration",
+    "color": "gray"
+  },
+  "994": {
+    "type": "decoration",
+    "color": "gray"
+  },
+  "995": {
+    "type": "decoration",
+    "color": "pink"
+  },
+  "996": {
+    "type": "decoration",
+    "color": "cyan"
+  },
+  "997": {
+    "type": "decoration",
+    "color": "green"
+  },
+  "998": {
+    "type": "decoration",
+    "color": "red"
+  },
+  "999": {
+    "type": "decoration",
+    "color": "red"
+  },
+  "1000": {
+    "type": "decoration",
+    "color": "cyan"
+  },
+  "1001": {
+    "type": "decoration",
+    "color": "cyan"
+  },
+  "1002": {
+    "type": "decoration",
+    "color": "blue"
+  },
+  "1003": {
+    "type": "decoration",
+    "color": "blue"
+  },
+  "1004": {
+    "type": "decoration",
+    "color": "yellow"
+  },
+  "1005": {
+    "type": "decoration",
+    "color": "yellow"
+  },
+  "1006": {
+    "type": "decoration",
+    "color": "slate"
+  },
+  "1007": {
+    "type": "decoration",
+    "color": "slate"
+  },
+  "1008": {
+    "type": "decoration",
+    "color": "cyan"
+  },
+  "1009": {
+    "type": "decoration",
+    "color": "cyan"
+  },
+  "1010": {
+    "type": "decoration",
+    "color": "orange"
+  },
+  "1011": {
+    "type": "decoration",
+    "color": "orange"
+  },
+  "1012": {
+    "type": "decoration",
+    "color": "gray"
+  },
+  "1013": {
+    "type": "decoration",
+    "color": "white"
+  },
+  "1014": {
+    "type": "decoration",
+    "color": "green"
+  },
+  "1015": {
+    "type": "decoration",
+    "color": "green"
+  },
+  "1016": {
+    "type": "decoration",
+    "color": "pink"
+  },
+  "1017": {
+    "type": "decoration",
+    "color": "pink"
+  },
+  "1018": {
+    "type": "decoration",
+    "color": "red"
+  },
+  "1019": {
+    "type": "decoration",
+    "color": "cyan"
+  },
+  "1020": {
+    "type": "decoration",
+    "color": "orange"
+  },
+  "1021": {
+    "type": "decoration",
+    "color": "green"
+  },
+  "1022": {
+    "type": "decoration",
+    "color": "slate"
+  },
+  "1023": {
+    "type": "decoration",
+    "color": "white"
+  },
+  "1024": {
+    "type": "decoration",
+    "color": "slate"
+  },
+  "1025": {
+    "type": "decoration",
+    "color": "cyan"
+  },
+  "1026": {
+    "type": "decoration",
+    "color": "red"
+  },
+  "1027": {
+    "type": "decoration",
+    "color": "blue"
+  },
+  "1028": {
+    "type": "decoration",
+    "color": "yellow"
+  },
+  "1029": {
+    "type": "decoration",
+    "color": "gray"
+  },
+  "1030": {
+    "type": "decoration",
+    "color": "white"
+  },
+  "1031": {
+    "type": "decoration",
+    "color": "white"
+  },
+  "1032": {
+    "type": "decoration",
+    "color": "yellow"
+  },
+  "1033": {
+    "type": "decoration",
+    "color": "orange"
+  },
+  "1034": {
+    "type": "decoration",
+    "color": "pink"
+  },
+  "1035": {
+    "type": "decoration",
+    "color": "slate"
+  },
+  "1036": {
+    "type": "decoration",
+    "color": "orange"
+  },
+  "1037": {
+    "type": "decoration",
+    "color": "gray"
+  },
+  "1038": {
+    "type": "decoration",
+    "color": "gray"
+  },
+  "1039": {
+    "type": "decoration",
+    "color": "pink"
+  },
+  "1040": {
+    "type": "decoration",
+    "color": "green"
+  },
+  "1041": {
+    "type": "decoration",
+    "color": "blue"
+  },
+  "1042": {
+    "type": "decoration",
+    "color": "red"
+  },
+  "1043": {
+    "type": "decoration",
+    "color": "blue"
+  },
+  "1044": {
+    "type": "decoration",
+    "color": "blue"
+  },
+  "1045": {
+    "type": "decoration",
+    "color": "blue"
+  },
+  "1046": {
+    "type": "decoration",
+    "color": "cyan"
+  },
+  "1047": {
+    "type": "decoration",
+    "color": "slate"
+  },
+  "1048": {
+    "type": "decoration",
+    "color": "yellow"
+  },
+  "1049": {
+    "type": "decoration",
+    "color": "cyan"
+  },
+  "1050": {
+    "type": "decoration",
+    "color": "red"
+  },
+  "1051": {
+    "type": "decoration",
+    "color": "white"
+  },
+  "1052": {
+    "type": "decoration",
+    "color": "pink"
+  },
+  "1053": {
+    "type": "decoration",
+    "color": "white"
+  },
+  "1054": {
+    "type": "decoration",
+    "color": "green"
+  },
+  "1055": {
+    "type": "decoration",
+    "color": "yellow"
+  },
+  "1056": {
+    "type": "decoration",
+    "color": "orange"
+  },
+  "1057": {
+    "type": "decoration",
+    "color": "slate"
+  },
+  "1058": {
+    "type": "decoration",
+    "color": "yellow"
+  },
+  "1059": {
+    "type": "decoration",
+    "color": "blue"
+  },
+  "1060": {
+    "type": "decoration",
+    "color": "slate"
+  },
+  "1061": {
+    "type": "decoration",
+    "color": "white"
+  },
+  "1062": {
+    "type": "decoration",
+    "color": "green"
+  },
+  "1063": {
+    "type": "decoration",
+    "color": "blue"
+  },
+  "1064": {
+    "type": "decoration",
+    "color": "gray"
+  },
+  "1065": {
+    "type": "decoration",
+    "color": "gray"
+  },
+  "1066": {
+    "type": "decoration",
+    "color": "cyan"
+  },
+  "1067": {
+    "type": "decoration",
+    "color": "pink"
+  },
+  "1068": {
+    "type": "decoration",
+    "color": "white"
+  },
+  "1069": {
+    "type": "decoration",
+    "color": "red"
+  },
+  "1070": {
+    "type": "decoration",
+    "color": "blue"
+  },
+  "1071": {
+    "type": "decoration",
+    "color": "pink"
+  },
+  "1072": {
+    "type": "decoration",
+    "color": "green"
+  },
+  "1073": {
+    "type": "decoration",
+    "color": "slate"
+  },
+  "1074": {
+    "type": "decoration",
+    "color": "cyan"
+  },
+  "1075": {
+    "type": "decoration",
+    "color": "orange"
+  },
+  "1076": {
+    "type": "decoration",
+    "color": "gray"
+  },
+  "1077": {
+    "type": "decoration",
+    "color": "red"
+  },
+  "1078": {
+    "type": "decoration",
+    "color": "green"
+  },
+  "1079": {
+    "type": "decoration",
+    "color": "green"
+  },
+  "1080": {
+    "type": "decoration",
+    "color": "cyan"
+  },
+  "1081": {
+    "type": "decoration",
+    "color": "red"
+  },
+  "1082": {
+    "type": "decoration",
+    "color": "blue"
+  },
+  "1083": {
+    "type": "decoration",
+    "color": "blue"
+  },
+  "1084": {
+    "type": "decoration",
+    "color": "yellow"
+  },
+  "1085": {
+    "type": "decoration",
+    "color": "pink"
+  },
+  "1086": {
+    "type": "decoration",
+    "color": "slate"
+  },
+  "1087": {
+    "type": "decoration",
+    "color": "red"
+  },
+  "1088": {
+    "type": "decoration",
+    "color": "yellow"
+  },
+  "1089": {
+    "type": "decoration",
+    "color": "red"
+  },
+  "1090": {
+    "type": "decoration",
+    "color": "pink"
+  },
+  "1091": {
+    "type": "decoration",
+    "color": "white"
+  },
+  "1092": {
+    "type": "decoration",
+    "color": "green"
+  },
+  "1093": {
+    "type": "decoration",
+    "color": "gray"
+  },
+  "1094": {
+    "type": "decoration",
+    "color": "slate"
+  },
+  "1095": {
+    "type": "decoration",
+    "color": "cyan"
+  },
+  "1096": {
+    "type": "decoration",
+    "color": "blue"
+  },
+  "1097": {
+    "type": "decoration",
+    "color": "gray"
+  },
+  "1098": {
+    "type": "decoration",
+    "color": "gray"
+  },
+  "1099": {
+    "type": "decoration",
+    "color": "white"
+  },
+  "1100": {
+    "type": "decoration",
+    "color": "white"
+  },
+  "1101": {
+    "type": "decoration",
+    "color": "white"
+  },
+  "1102": {
+    "type": "decoration",
+    "color": "pink"
+  },
+  "1103": {
+    "type": "decoration",
+    "color": "red"
+  },
+  "1104": {
+    "type": "decoration",
+    "color": "gray"
+  },
+  "1105": {
+    "type": "decoration",
+    "color": "pink"
+  },
+  "1106": {
+    "type": "decoration",
+    "color": "green"
+  },
+  "1107": {
+    "type": "decoration",
+    "color": "gray"
+  },
+  "1108": {
+    "type": "decoration",
+    "color": "red"
+  },
+  "1109": {
+    "type": "decoration",
+    "color": "yellow"
+  },
+  "1110": {
+    "type": "decoration",
+    "color": "gray"
+  },
+  "1111": {
+    "type": "decoration",
+    "color": "yellow"
+  },
+  "1112": {
+    "type": "decoration",
+    "color": "orange"
+  },
+  "1113": {
+    "type": "decoration",
+    "color": "blue"
+  },
+  "1114": {
+    "type": "decoration",
+    "color": "orange"
+  },
+  "1115": {
+    "type": "decoration",
     "color": "slate"
   }
 }

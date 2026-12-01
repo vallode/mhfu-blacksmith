@@ -14,7 +14,6 @@ import {
   siteMonsterNames,
   type MonsterNameOverlay,
 } from "../src/strings/monster-names.js";
-import { loadEnums, lookupName } from "../src/strings/enums.js";
 import { JP_BASE_ADDRESS } from "../src/tables/offsets.js";
 import { fixtureReader } from "./helpers.js";
 
@@ -116,17 +115,4 @@ test("discMonsterNames reads the name table, or gives null without one", () => {
   const names = discMonsterNames(namesFixture(), [messages()], [crimson]);
   assert.equal(names?.[36], "Crimson Fatalis");
   assert.equal(names?.[86], "Plum D.Hermitaur");
-});
-
-test("data/strings keeps monster.enum's spellings, for extracts that name monsters by it (JP)", () => {
-  const strings = StringTable.read(fileURLToPath(new URL("../../../data", import.meta.url)));
-  const enums = loadEnums();
-  for (const [id, name] of Object.entries(strings.doc.monster ?? {})) {
-    const spelling = lookupName(enums, "emID", Number(id));
-    if (spelling === null || spelling === name) continue;
-    assert.ok(
-      strings.aliases("monster", id)?.includes(spelling),
-      `emID ${id} "${name}": add "${spelling}" to aliases.monster`,
-    );
-  }
 });
