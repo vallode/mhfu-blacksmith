@@ -350,3 +350,25 @@ test("the mark holds still as the monster moves its joints, the same size far of
   c.cpu.setU8(SAVED_MARK, 1); // Off
   assert.deepEqual(c.hud(), []);
 });
+
+test("Target mark's shapes: brackets (a save's ON), ticks, a dot, a bracket at the feet", () => {
+  const c = camera(2);
+  const m = c.monster(0, 0, -1000);
+  // The joints' middle 100 up: the body on screen at 240, 122; the feet at 240, 136.
+  c.joints(m, [
+    [0, 0, -1000],
+    [0, 200, -1000],
+  ]);
+  c.frame({ game: 0, pressed: L });
+  const shape = (saved: number) => {
+    c.cpu.setU8(SAVED_MARK, saved);
+    const fills = c.hud();
+    return { count: fills.length, box: bounds(fills) };
+  };
+  assert.deepEqual(shape(2), { count: 8, box: [230, 112, 250, 132] }, "brackets");
+  assert.deepEqual(shape(3), { count: 4, box: [230, 112, 250, 132] }, "ticks");
+  assert.deepEqual(shape(4), { count: 1, box: [238, 120, 242, 124] }, "dot");
+  assert.deepEqual(shape(5), { count: 4, box: [227, 131, 253, 138] }, "at the feet");
+  assert.deepEqual(shape(0), shape(2), "never chosen: brackets");
+  assert.deepEqual(shape(6), shape(2), "a byte past the choices: brackets");
+});
