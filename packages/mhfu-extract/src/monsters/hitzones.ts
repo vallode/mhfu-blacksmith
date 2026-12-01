@@ -10,7 +10,8 @@
  *           Lung 26666); quests scale it by their `power` row
  *   +0x10C  u32 `HitzonePTR`: one pointer (not a list) to a `HitzoneTbl`
  *           list, u32 pointers ending at the first non-pointer
- *   +0x110  Tolerance: Paralysis, KO, Sleep, unknown (5 u16 each: initial,
+ *   +0x110  Tolerance: Paralysis, KO, Sleep, Tranquilizer (Tranq Bombs and
+ *           Tranq Throwing Knives add 80; 5 u16 each: initial,
  *           recovery time, recovery, duration, increase), then Poison (7
  *           u16: initial, recovery time, recovery, damage, total time,
  *           damage per second, increase)
