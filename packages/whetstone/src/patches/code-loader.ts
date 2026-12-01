@@ -64,7 +64,7 @@ import {
   type PickSite,
   type QuestLoadSites,
 } from "./game-hooks.js";
-import { GAME_CARDS, SAVE_DATA, guildCardSpace } from "./guild-card-space.js";
+import { GAME_CARDS, SAVE_DATA, prepareGuildCardSpace } from "./guild-card-space.js";
 import {
   ADDIU,
   ADDU,
@@ -284,7 +284,7 @@ export function assembleLoader(
   // The game's call with its arguments as they came, then the load. The frame
   // keeps the call's $v0 for the caller and leaves sp+0..15 free: blob code
   // is O32, whose callees may store their arguments in the caller's frame.
-  const frame = { v0: 16, s3: 20, s2: 24, s1: 28, s0: 32, ra: 36, size: 40 } as const;
+  const frame = { v0: 16, s3: 20, s2: 24, s1: 28, s0: 32, ra: 36, size: 48 } as const;
   const saved = [
     [RA, frame.ra],
     [s0, frame.s0],
@@ -337,6 +337,12 @@ export function assembleLoader(
     a.i(SW, s0, t1, MEMORY_STATUS.block);
     a.label("read");
   }
+  if (memory) {
+    // Disarm hook gates while reloading blob memory so other threads can't enter mid-read.
+    a.i(SW, s0, zero, MEMORY_STATUS.loaded);
+  } else {
+    a.i(SW, s1, zero, HEADER.magic);
+  }
   la(a0, at);
   a.i(ADDIU, zero, a1, PSP_O_RDONLY);
   a.jal(imports.sceIoOpen);
@@ -362,17 +368,23 @@ export function assembleLoader(
   a.i(ORI, t1, t1, addresses.build & 0xffff);
   a.branch(BNE, t0, t1, "missing");
   nop();
-  if (memory) {
-    // Loaded: the hooks' gate may go into the blob from now on.
-    a.i(LUI, zero, t1, BLOB_MAGIC >>> 16);
-    a.i(ORI, t1, t1, BLOB_MAGIC & 0xffff);
-    a.i(SW, s0, t1, MEMORY_STATUS.loaded);
+  if (!memory) {
+    // Keep magic cleared until caches are synced so hooks can't jump into stale I-cache.
+    a.i(SW, s1, zero, HEADER.magic);
   }
   // New code: write the data cache back, then drop stale instructions.
   a.jal(imports.sceKernelDcacheWritebackAll);
   nop();
   a.jal(imports.sceKernelIcacheInvalidateAll);
   nop();
+  // Publish magic only after both cache flushes complete.
+  a.i(LUI, zero, t1, BLOB_MAGIC >>> 16);
+  a.i(ORI, t1, t1, BLOB_MAGIC & 0xffff);
+  if (memory) {
+    a.i(SW, s0, t1, MEMORY_STATUS.loaded);
+  } else {
+    a.i(SW, s1, t1, HEADER.magic);
+  }
   a.i(LW, s1, t9, HEADER.init);
   move(a0, s2);
   la(a1, addresses.saveStruct);
@@ -512,7 +524,7 @@ export function addCodeLoader(
   }
 
   const kept = memory ? MEMORY_KEPT_CARDS : options.keptCards;
-  const space = guildCardSpace(vanillaEboot, gameSub, edits, kept);
+  const space = prepareGuildCardSpace(vanillaEboot, gameSub, edits, kept);
   if (typeof space === "string") return skipped(space);
   // Check that the loader and blob fit what other features left, before taking any.
   // The last slot is Whetstone's save data in every build, so the blob never covers it.
@@ -588,6 +600,7 @@ export function addCodeLoader(
   if (caveWords > space.freeCaveWords) {
     return skipped(`the loader needs ${caveWords} cave words, and ${space.freeCaveWords} are free`);
   }
+  space.commit();
   space.reserveSaveData();
   if (!memory) space.allocateSlots(null);
   const at = space.allocateCave(words);

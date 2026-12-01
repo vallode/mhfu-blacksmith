@@ -123,14 +123,17 @@ class Hash {
 }
 
 export function createHash(algorithm: string): Hash {
-  if (algorithm !== "sha1" && algorithm !== "sha256") {
+  const name = algorithm.toLowerCase();
+  if (name !== "sha1" && name !== "sha256") {
     throw new Error(`The browser build only has sha1 and sha256, not ${algorithm}`);
   }
-  return new Hash(algorithm);
+  return new Hash(name);
 }
 
 export function randomBytes(size: number): Buffer {
   const out = new Uint8Array(size);
-  globalThis.crypto.getRandomValues(out);
-  return Buffer.from(out);
+  for (let offset = 0; offset < size; offset += 65536) {
+    globalThis.crypto.getRandomValues(out.subarray(offset, Math.min(offset + 65536, size)));
+  }
+  return Buffer.from(out.buffer, out.byteOffset, out.byteLength);
 }

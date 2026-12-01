@@ -214,13 +214,14 @@ const alignUp = (n: number) => (n + 3) & ~3;
 export function rewriteGoal(
   payload: Buffer,
   text: string,
-  at: { table: number; floor: number; reserved: readonly Span[] } = {
+  at?: { table: number; floor: number; reserved: readonly Span[] },
+): boolean {
+  if (!at && payload.length < STRING_TABLE_PTR + 4) return false;
+  const { table, floor, reserved } = at ?? {
     table: payload.readUInt32LE(STRING_TABLE_PTR),
     floor: 0x80,
     reserved: [],
-  },
-): boolean {
-  const { table, floor, reserved } = at;
+  };
   const fits = (offset: number, size: number) => offset >= floor && offset + size <= payload.length;
   if (!fits(table, LANGUAGE_SLOTS * 4)) return false;
   const bytes = Buffer.from(text, "utf8");
@@ -257,8 +258,12 @@ export function rewriteGoal(
     let limit = Math.min(alignUp(end + 1), payload.length);
     for (const s of strings) if (s > goal && s < limit) limit = s;
     for (const [s] of reserved) if (s > end && s < limit) limit = s;
+    if (limit <= end) {
+      room.set(goal, -1); // suffix-shared with another string: never overwrite in place
+      continue;
+    }
     if (payload.subarray(end, limit).some((b) => b !== 0)) limit = end + 1;
-    room.set(goal, Math.max(limit, end + 1) - goal - 1);
+    room.set(goal, limit - goal - 1);
   }
   const holders = [...room].filter(([, size]) => size >= bytes.length).map(([goal]) => goal);
   if (blocks.length === 0 || holders.length === 0) return false;

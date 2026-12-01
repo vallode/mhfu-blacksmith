@@ -158,6 +158,12 @@ function findSteps(eboot: Buffer): { at: number; offset: number } | string {
   return { at, offset: segment.offset + (at - segment.vaddr) };
 }
 
+/** Finds the quest-end data word address without mutating `eboot`, or says why it can't. */
+export function findQuestEndWord(eboot: Buffer): number | string {
+  const found = findSteps(eboot);
+  return typeof found === "string" ? found : found.at + WORD;
+}
+
 /**
  * Patches the quest's end steps in `eboot` (a copy to edit) to take the
  * banner and wait from their data word, set to `choice`. Returns the word's

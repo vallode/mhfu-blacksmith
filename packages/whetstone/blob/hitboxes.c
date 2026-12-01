@@ -132,9 +132,7 @@ typedef struct {
   float x, y, w;
 } screen;
 
-static int project(const u8 *renderer, vec3 world, screen *out) {
-  const float *proj = (const float *)(renderer + PROJECTION);
-  vec3 v = transform((const float *)(renderer + VIEW), world);
+static int project_view(const float *proj, vec3 v, screen *out) {
   float cx = v.x * proj[0] + v.y * proj[4] + v.z * proj[8] + proj[12];
   float cy = v.x * proj[1] + v.y * proj[5] + v.z * proj[9] + proj[13];
   float w = v.x * proj[3] + v.y * proj[7] + v.z * proj[11] + proj[15];
@@ -145,12 +143,12 @@ static int project(const u8 *renderer, vec3 world, screen *out) {
   return 1;
 }
 
-/* Where a row `y` crosses a circle: widens [*lo, *hi]. */
-static void span_circle(float y, float cx, float cy, float r, float *lo, float *hi) {
+/* Where a row `y` crosses an ellipse (rx, ry): widens [*lo, *hi]. */
+static void span_ellipse(float y, float cx, float cy, float rx, float ry, float *lo, float *hi) {
   float dy = y - cy;
-  float d = r * r - dy * dy;
+  float d = ry * ry - dy * dy;
   if (d < 0.0f) return;
-  float half = sqrt_f(d);
+  float half = sqrt_f(d) * (rx / ry);
   if (cx - half < *lo) *lo = cx - half;
   if (cx + half > *hi) *hi = cx + half;
 }
@@ -165,27 +163,57 @@ static void span_edge(float y, float x0, float y0, float x1, float y1, float *lo
 
 /*
  * A sphere swept from `a` to `b` (a == b for a sphere), as seen: the two end
- * circles and the band between them, a convex shape, filled row by row.
- * Each row's span is the widest any of its parts reaches, clipped to the
- * screen.
+ * ellipses and the band between them, a convex shape, filled row by row.
+ * Clips segments against the near plane in view space so incoming beams and
+ * charges stay visible up close, and scales X/Y radii independently for
+ * non-16:9 aspect ratios.
  */
 static void capsule(const u8 *renderer, vec3 a, vec3 b, float radius) {
+  const float *view = (const float *)(renderer + VIEW);
+  const float *proj = (const float *)(renderer + PROJECTION);
+  vec3 va = transform(view, a), vb = transform(view, b);
+  float wa = va.x * proj[3] + va.y * proj[7] + va.z * proj[11] + proj[15];
+  float wb = vb.x * proj[3] + vb.y * proj[7] + vb.z * proj[11] + proj[15];
+  if (!(wa > NEAR) && !(wb > NEAR)) return;
+  if (!(wa > NEAR)) {
+    float t = (NEAR + 0.5f - wa) / (wb - wa);
+    va.x += (vb.x - va.x) * t;
+    va.y += (vb.y - va.y) * t;
+    va.z += (vb.z - va.z) * t;
+  } else if (!(wb > NEAR)) {
+    float t = (NEAR + 0.5f - wb) / (wa - wb);
+    vb.x += (va.x - vb.x) * t;
+    vb.y += (va.y - vb.y) * t;
+    vb.z += (va.z - vb.z) * t;
+  }
   screen sa, sb;
-  if (!project(renderer, a, &sa) || !project(renderer, b, &sb)) return;
-  /* A sphere's outline: its radius at its depth, in the projection's scale. */
-  float scale = ((const float *)(renderer + PROJECTION))[5] * HEIGHT * 0.5f;
-  float ra = radius * scale / sa.w, rb = radius * scale / sb.w;
-  if (ra < 1.0f) ra = 1.0f;
-  if (rb < 1.0f) rb = 1.0f;
-  float dx = sb.x - sa.x, dy = sb.y - sa.y;
+  if (!project_view(proj, va, &sa) || !project_view(proj, vb, &sb)) return;
+  /* A sphere's outline: its X and Y radii at depth, matching the screen's aspect ratio. */
+  float sx = proj[0] * WIDTH * 0.5f;
+  float sy = proj[5] * HEIGHT * 0.5f;
+  if (sx < 0.0f) sx = -sx;
+  if (sy < 0.0f) sy = -sy;
+  if (!(sx > 0.0f) || !(sy > 0.0f)) return;
+  float rxa = radius * sx / sa.w, rya = radius * sy / sa.w;
+  float rxb = radius * sx / sb.w, ryb = radius * sy / sb.w;
+  if (rxa < 1.0f) rxa = 1.0f;
+  if (rya < 1.0f) rya = 1.0f;
+  if (rxb < 1.0f) rxb = 1.0f;
+  if (ryb < 1.0f) ryb = 1.0f;
+  if ((sa.x + rxa < 0.0f && sb.x + rxb < 0.0f) ||
+      (sa.x - rxa > WIDTH && sb.x - rxb > WIDTH)) {
+    return;
+  }
+  float aspect = sx / sy;
+  float dx = (sb.x - sa.x) / aspect, dy = sb.y - sa.y;
   float length = sqrt_f(dx * dx + dy * dy);
   float nx = 0.0f, ny = 0.0f;
   if (length >= 1.0f) {
     nx = -dy / length;
     ny = dx / length;
   }
-  float top = sa.y - ra < sb.y - rb ? sa.y - ra : sb.y - rb;
-  float bottom = sa.y + ra > sb.y + rb ? sa.y + ra : sb.y + rb;
+  float top = sa.y - rya < sb.y - ryb ? sa.y - rya : sb.y - ryb;
+  float bottom = sa.y + rya > sb.y + ryb ? sa.y + rya : sb.y + ryb;
   if (top < 0.0f) top = 0.0f;
   if (bottom > HEIGHT) bottom = HEIGHT;
   if (!(bottom > top)) return;
@@ -193,15 +221,15 @@ static void capsule(const u8 *renderer, vec3 a, vec3 b, float radius) {
   s32 step = STRIP;
   while ((y1 - y0) / step > MAX_STRIPS_A_SHAPE) step++;
   /* The band's corners: each end's centre, out along the normal by its radius. */
-  float p0x = sa.x + nx * ra, p0y = sa.y + ny * ra, p1x = sb.x + nx * rb, p1y = sb.y + ny * rb;
-  float q0x = sa.x - nx * ra, q0y = sa.y - ny * ra, q1x = sb.x - nx * rb, q1y = sb.y - ny * rb;
+  float p0x = sa.x + nx * rxa, p0y = sa.y + ny * rya, p1x = sb.x + nx * rxb, p1y = sb.y + ny * ryb;
+  float q0x = sa.x - nx * rxa, q0y = sa.y - ny * rya, q1x = sb.x - nx * rxb, q1y = sb.y - ny * ryb;
   for (s32 y = y0; y < y1 && strip_count < MAX_STRIPS; y += step) {
     s32 h = y + step > y1 ? y1 - y : step;
     float row = (float)y + (float)h * 0.5f;
     float lo = WIDTH, hi = -1.0f;
-    span_circle(row, sa.x, sa.y, ra, &lo, &hi);
-    span_circle(row, sb.x, sb.y, rb, &lo, &hi);
+    span_ellipse(row, sa.x, sa.y, rxa, rya, &lo, &hi);
     if (length >= 1.0f) {
+      span_ellipse(row, sb.x, sb.y, rxb, ryb, &lo, &hi);
       span_edge(row, p0x, p0y, p1x, p1y, &lo, &hi);
       span_edge(row, q0x, q0y, q1x, q1y, &lo, &hi);
     }

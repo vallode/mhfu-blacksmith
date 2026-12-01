@@ -87,18 +87,21 @@ static void send_all(void) {
   u32 sent = 0, left = 0;
   for (u32 k = 0; k < slots; k++, slot += 2) {
     const u32 item = slot[0];
-    if (!item) continue;
+    if (!item || (s16)slot[1] <= 0) continue;
     if (!((can_store_fn)rf_can_store)(*rf_can_store_object, item)) {
       left++;
       continue;
     }
     const u32 over = ((add_fn)rf_add_to_box)(save, item, (u32)(s16)slot[1], 0xffff) & 0xffff;
-    ((seen_fn)rf_item_seen)(save, item);
     if (over) {
       left++;
-      if ((s16)slot[1] != (s16)over) sent++;
+      if ((s16)slot[1] != (s16)over) {
+        ((seen_fn)rf_item_seen)(save, item);
+        sent++;
+      }
       slot[1] = (u16)over;
     } else {
+      ((seen_fn)rf_item_seen)(save, item);
       sent++;
       slot[0] = slot[1] = 0;
     }

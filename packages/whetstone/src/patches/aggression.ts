@@ -123,6 +123,8 @@ export const aggressionExterns = (
 
 /** Species the blob's table has room for (`blob/monsters.c`'s SPECIES). */
 const SPECIES = 90;
+/** Fortress siege monsters (Lao-Shan Lung, Ashen Lao-Shan Lung, Shen Gaoren): never sped up. */
+const SIEGE_SPECIES = new Set([7, 50, 55]);
 
 /**
  * `MOTION_TAILS` as `blob/monsters.c` reads it (`rf_motion_tails`): u16 first
@@ -134,6 +136,7 @@ export function encodeMotionTails(tails: Readonly<Record<number, string>> = MOTI
   const index: number[] = [];
   for (let em = 0; em < SPECIES; em++) {
     index.push(entries.length);
+    if (SIEGE_SPECIES.has(em)) continue;
     const list = (tails[em] ?? "")
       .split(" ")
       .filter(Boolean)

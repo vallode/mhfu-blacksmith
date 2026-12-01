@@ -42,6 +42,7 @@ import {
   ADDIU,
   ADDU,
   Assembler,
+  BEQ,
   BEQL,
   BNE,
   LHU,
@@ -245,11 +246,20 @@ export function assembleQuestRewardWalk(addresses: { save: number; picker: numbe
   a.i(LHU, R.a0, R.v1, 0);
   a.branch(BEQL, R.v1, R.zero, "first");
   a.i(ADDIU, R.a0, R.a0, 6);
+  a.i(ORI, R.zero, R.v0, 0xffff);
+  a.branch(BEQ, R.v1, R.v0, "store"); // empty 0x8000 list: don't read past 0xFFFF
+  a.emit(0);
   a.i(LHU, R.a0, R.v0, 2);
   a.i(LHU, R.a0, R.v1, 4);
   a.i(SH, R.a2, R.v1, 2);
   a.label("store");
-  a.branch(BEQL, R.v0, R.zero, "item"); // no item: no amount either
+  // Empty list (0xFFFF from picker or 0x8000 walk) means no item, like 0.
+  a.i(ORI, R.zero, R.v1, 0xffff);
+  a.branch(BEQL, R.v0, R.v1, "empty");
+  a.i(ADDIU, R.zero, R.v0, 0);
+  a.branch(BNE, R.v0, R.zero, "item");
+  a.emit(0);
+  a.label("empty");
   a.i(SH, R.a2, R.zero, 2);
   a.label("item");
   a.i(SH, R.a2, R.v0, 0);
