@@ -154,7 +154,7 @@ function WeaponList({
           const owned = hunter.active && hunter.isOwned(href);
           return (
             <li key={w.slug}>
-              <Link href={href} className={cn(pressable, resultRow)}>
+              <Link href={href} prefetch={false} className={cn(pressable, resultRow)}>
                 <Icon type={type} size="mini" rarity={w.rarity} color={w.color} className="mr-0" />
                 <span className="flex min-w-0 flex-col gap-[0.2rem]">
                   <span

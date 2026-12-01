@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { matchOfflineRoute, renderOfflineRoute, type RouteMatch } from "@/lib/offline-routes";
+import { matchOfflineRoute, type RouteMatch } from "@/lib/offline-match";
+
+type RenderFn = (match: RouteMatch) => React.ReactNode;
 
 /**
  * Next.js's App Router client navigation needs the destination route's RSC
@@ -14,13 +16,13 @@ import { matchOfflineRoute, renderOfflineRoute, type RouteMatch } from "@/lib/of
  * To avoid that, this intercepts clicks on internal links *while offline*,
  * before Next's own <Link> handler runs, and renders the destination
  * in-place from the cached data bundles (client-data.ts) instead of asking
- * the router to navigate at all. `history.pushState` keeps the address bar
- * (and back/forward) in sync. Once back online, next-pwa's
- * `reloadOnOnline` reloads the page and everything reverts to normal
- * Next.js routing.
+ * the router to navigate at all. The renderer itself (offline-routes.tsx) is
+ * loaded lazily so online visitors never download every page's code up front;
+ * if its chunk isn't cached yet while offline, falling back to a hard
+ * navigation lets the service worker serve the precached /offline/ shell.
  */
 export default function OfflineNavGuard({ children }: { children: React.ReactNode }) {
-  const [override, setOverride] = useState<RouteMatch | null>(null);
+  const [override, setOverride] = useState<{ match: RouteMatch; render: RenderFn } | null>(null);
 
   useEffect(() => {
     function resolveHref(target: EventTarget | null): string | null {
@@ -29,6 +31,16 @@ export default function OfflineNavGuard({ children }: { children: React.ReactNod
       const anchor = el as HTMLAnchorElement | null;
       if (!anchor || !anchor.href) return null;
       return anchor.href;
+    }
+
+    function openOffline(match: RouteMatch, fallbackUrl?: string) {
+      void import("@/lib/offline-routes")
+        .then((mod) => {
+          setOverride({ match, render: mod.renderOfflineRoute });
+        })
+        .catch(() => {
+          if (fallbackUrl) window.location.assign(fallbackUrl);
+        });
     }
 
     function onClick(e: MouseEvent) {
@@ -54,7 +66,7 @@ export default function OfflineNavGuard({ children }: { children: React.ReactNod
       e.preventDefault();
       e.stopImmediatePropagation();
       window.history.pushState(null, "", url.pathname + url.search);
-      setOverride(match);
+      openOffline(match, url.href);
       window.scrollTo(0, 0);
     }
 
@@ -64,7 +76,8 @@ export default function OfflineNavGuard({ children }: { children: React.ReactNod
         return;
       }
       const match = matchOfflineRoute(window.location.pathname);
-      setOverride(match.kind === "unknown" ? null : match);
+      if (match.kind === "unknown") setOverride(null);
+      else openOffline(match, window.location.href);
     }
 
     document.addEventListener("click", onClick, true);
@@ -75,6 +88,6 @@ export default function OfflineNavGuard({ children }: { children: React.ReactNod
     };
   }, []);
 
-  if (override) return <>{renderOfflineRoute(override)}</>;
+  if (override) return <>{override.render(override.match)}</>;
   return <>{children}</>;
 }

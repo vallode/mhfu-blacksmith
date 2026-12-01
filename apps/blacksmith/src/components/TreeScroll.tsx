@@ -56,6 +56,32 @@ export default function TreeScroll({
     if (!el) return;
     const scroller = scrollContainer(el);
 
+    // Debounce scroll-position writes so scrolling doesn't do synchronous
+    // sessionStorage I/O on every frame, flushing on unmount or pagehide.
+    let scrollTimer: ReturnType<typeof setTimeout> | undefined;
+    const flushScroll = () => {
+      if (scrollTimer !== undefined) {
+        clearTimeout(scrollTimer);
+        scrollTimer = undefined;
+      }
+      try {
+        sessionStorage.setItem(`tree-scroll:${treeKey}`, String(scroller.scrollTop));
+      } catch {
+        // storage unavailable
+      }
+    };
+    const onScroll = () => {
+      if (scrollTimer !== undefined) clearTimeout(scrollTimer);
+      scrollTimer = setTimeout(() => {
+        scrollTimer = undefined;
+        try {
+          sessionStorage.setItem(`tree-scroll:${treeKey}`, String(scroller.scrollTop));
+        } catch {
+          // storage unavailable
+        }
+      }, 150);
+    };
+
     // Only hide if there's a position to restore or an active item to reveal;
     // a plain first visit with neither needs no work and stays visible.
     const needsRestore =
@@ -63,23 +89,21 @@ export default function TreeScroll({
       (sessionStorage.getItem(`tree-scroll:${treeKey}`) !== null || !!activeSlug);
     if (!needsRestore) {
       shownTree.current = treeKey;
-      // Still track scrolling so later visits restore correctly.
-      const onScrollPassive = () => {
-        sessionStorage.setItem(`tree-scroll:${treeKey}`, String(scroller.scrollTop));
+      scroller.addEventListener("scroll", onScroll, { passive: true });
+      window.addEventListener("pagehide", flushScroll);
+      return () => {
+        scroller.removeEventListener("scroll", onScroll);
+        window.removeEventListener("pagehide", flushScroll);
+        if (scrollTimer !== undefined) flushScroll();
       };
-      scroller.addEventListener("scroll", onScrollPassive, { passive: true });
-      return () => scroller.removeEventListener("scroll", onScrollPassive);
     }
 
     // Hide before paint; everything below either reveals in this same frame
     // (cached data, rows already in the DOM) or when rows arrive.
     el.style.visibility = "hidden";
 
-    // Save the scroll position continuously.
-    const onScroll = () => {
-      sessionStorage.setItem(`tree-scroll:${treeKey}`, String(scroller.scrollTop));
-    };
     scroller.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("pagehide", flushScroll);
 
     const reveal = () => {
       el.style.visibility = "";
@@ -136,6 +160,8 @@ export default function TreeScroll({
       observer?.disconnect();
       window.clearTimeout(failsafe);
       scroller.removeEventListener("scroll", onScroll);
+      window.removeEventListener("pagehide", flushScroll);
+      if (scrollTimer !== undefined) flushScroll();
       reveal();
     };
   }, [treeKey, activeSlug]);

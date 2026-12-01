@@ -203,7 +203,11 @@ function TodoLink({ todo }: { todo: AwardTodo }) {
     const { quest } = todo;
     const { stars, g } = questStarLevel(quest.hub, quest.stars);
     return (
-      <Link href={questHref(quest)} className="flex gap-[1.2rem] text-white hover:text-stat">
+      <Link
+        href={questHref(quest)}
+        prefetch={false}
+        className="flex gap-[1.2rem] text-white hover:text-stat"
+      >
         <span className="w-cells-4 flex-none text-stat">
           {g && "G"}
           {stars}★
@@ -220,6 +224,7 @@ function TodoLink({ todo }: { todo: AwardTodo }) {
   return "slug" in monster ? (
     <Link
       href={`/monsters/${monster.category}/${monster.slug}/`}
+      prefetch={false}
       className="text-white hover:text-stat"
     >
       {name}

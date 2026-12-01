@@ -15,7 +15,7 @@ import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { usePreferences } from "@/context/PreferencesContext";
 import { ENGLISH, gameText, type GameLocale, type GameText } from "@/lib/i18n/game-text";
 import { DEFAULT_LOCALE, LOCALE_TAGS, detectLocale, type Locale } from "@/lib/i18n/locales";
-import { MESSAGES, type Messages } from "@/lib/i18n/messages";
+import { en, type Messages } from "@/lib/i18n/messages/en";
 
 interface LanguageContextValue {
   locale: Locale;
@@ -27,7 +27,7 @@ interface LanguageContextValue {
   formatTenths: (n: number) => string;
 }
 
-function valueFor(locale: Locale, game: GameText): LanguageContextValue {
+function valueFor(locale: Locale, t: Messages, game: GameText): LanguageContextValue {
   const format = new Intl.NumberFormat(LOCALE_TAGS[locale]);
   const tenths = new Intl.NumberFormat(LOCALE_TAGS[locale], {
     minimumFractionDigits: 1,
@@ -35,14 +35,39 @@ function valueFor(locale: Locale, game: GameText): LanguageContextValue {
   });
   return {
     locale,
-    t: MESSAGES[locale],
+    t,
     game,
     formatNumber: (n) => format.format(n),
     formatTenths: (n) => tenths.format(n),
   };
 }
 
-const LanguageContext = createContext<LanguageContextValue>(valueFor(DEFAULT_LOCALE, ENGLISH));
+const LanguageContext = createContext<LanguageContextValue>(valueFor(DEFAULT_LOCALE, en, ENGLISH));
+
+/** Each non-English language's interface messages, loaded lazily on demand. */
+const loadedMessages = new Map<Locale, Messages>([[DEFAULT_LOCALE, en]]);
+const messagePromises = new Map<Locale, Promise<Messages>>();
+
+function loadMessages(locale: Locale): Promise<Messages> {
+  const cached = loadedMessages.get(locale);
+  if (cached) return Promise.resolve(cached);
+  let promise = messagePromises.get(locale);
+  if (!promise) {
+    promise = (
+      locale === "es" ? import("@/lib/i18n/messages/es").then((m) => m.es) : Promise.resolve(en)
+    )
+      .then((msgs) => {
+        loadedMessages.set(locale, msgs);
+        return msgs;
+      })
+      .catch(() => {
+        messagePromises.delete(locale);
+        return en;
+      });
+    messagePromises.set(locale, promise);
+  }
+  return promise;
+}
 
 /** Each language's game text, fetched once per page load. */
 const gameLocales = new Map<Locale, Promise<GameLocale | null>>();
@@ -66,6 +91,7 @@ function loadGameLocale(locale: Locale): Promise<GameLocale | null> {
 export function LanguageProvider({ children }: { children: React.ReactNode }) {
   const { prefs } = usePreferences();
   const [browserLocale, setBrowserLocale] = useState<Locale>(DEFAULT_LOCALE);
+  const [messages, setMessages] = useState<{ locale: Locale; t: Messages } | null>(null);
   const [game, setGame] = useState<{ locale: Locale; text: GameText } | null>(null);
 
   useEffect(() => {
@@ -79,6 +105,9 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
     document.documentElement.lang = LOCALE_TAGS[locale];
     if (locale === DEFAULT_LOCALE) return;
     let cancelled = false;
+    void loadMessages(locale).then((t) => {
+      if (!cancelled) setMessages({ locale, t });
+    });
     void loadGameLocale(locale).then((data) => {
       if (!cancelled) setGame({ locale, text: gameText(data) });
     });
@@ -87,8 +116,12 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
     };
   }, [locale]);
 
+  const tForLocale = messages?.locale === locale ? messages.t : (loadedMessages.get(locale) ?? en);
   const gameForLocale = game?.locale === locale ? game.text : ENGLISH;
-  const value = useMemo(() => valueFor(locale, gameForLocale), [locale, gameForLocale]);
+  const value = useMemo(
+    () => valueFor(locale, tForLocale, gameForLocale),
+    [locale, tForLocale, gameForLocale],
+  );
 
   return <LanguageContext.Provider value={value}>{children}</LanguageContext.Provider>;
 }

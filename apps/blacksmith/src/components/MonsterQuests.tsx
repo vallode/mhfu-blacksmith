@@ -53,6 +53,7 @@ export default function MonsterQuests({
                     </span>
                     <Link
                       href={questHref(q)}
+                      prefetch={false}
                       className="min-w-0 truncate text-white underline-offset-4 hover:underline mobile:whitespace-normal"
                     >
                       {game.quest(q.id, "title", q.title)}

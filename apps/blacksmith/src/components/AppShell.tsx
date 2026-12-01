@@ -398,7 +398,7 @@ function TabBar({
     >
       <Card
         frame="teal"
-        className="h-[calc(var(--spacing-tabbar)+1.8rem+env(safe-area-inset-bottom))] bg-black/60 backdrop-blur-sm"
+        className="h-[calc(var(--spacing-tabbar)+1.8rem+env(safe-area-inset-bottom))] bg-[#121610]/90"
         // 2.4rem from the card's edge is 0.6rem inside the frame's 1.8rem
         // bands on every side.
         bodyClassName="flex-row items-stretch card-p-[2.4rem] [&>*]:mb-[env(safe-area-inset-bottom)]"
@@ -565,26 +565,28 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         onMenu={() => setMenuOpen((open) => !open)}
       />
 
-      <div
-        id="app-menu-drawer"
-        className={cn("fixed inset-0 z-850 hidden", menuOpen && "mobile:flex")}
-        role="dialog"
-        aria-modal="true"
-        aria-label={t.nav.menu}
-      >
-        <div className="absolute inset-0 bg-black/60" onClick={closeMenu} />
-        {/* Dips under the screen's left edge, like the desktop sidebar. */}
-        <CardBox className="-ml-[1.5rem] h-full w-[29.5rem] max-w-[85vw] flex-none animate-drawer-in">
-          <Card
-            frame="teal"
-            className="bg-black/70 text-sub"
-            scroll
-            bodyClassName="card-py-[2.2rem] card-pr-0 card-pl-[1.5rem]"
-          >
-            <SidebarContents pathname={pathname} hrefFor={hrefFor} onSearch={closeMenu} />
-          </Card>
-        </CardBox>
-      </div>
+      {menuOpen && (
+        <div
+          id="app-menu-drawer"
+          className="fixed inset-0 z-850 hidden mobile:flex"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t.nav.menu}
+        >
+          <div className="absolute inset-0 bg-black/60" onClick={closeMenu} />
+          {/* Dips under the screen's left edge, like the desktop sidebar. */}
+          <CardBox className="-ml-[1.5rem] h-full w-[29.5rem] max-w-[85vw] flex-none animate-drawer-in">
+            <Card
+              frame="teal"
+              className="bg-black/70 text-sub"
+              scroll
+              bodyClassName="card-py-[2.2rem] card-pr-0 card-pl-[1.5rem]"
+            >
+              <SidebarContents pathname={pathname} hrefFor={hrefFor} onSearch={closeMenu} />
+            </Card>
+          </CardBox>
+        </div>
+      )}
     </div>
   );
 }

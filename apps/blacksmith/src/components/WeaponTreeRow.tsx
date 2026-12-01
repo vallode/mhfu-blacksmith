@@ -316,6 +316,7 @@ const WeaponTreeRow = memo(function WeaponTreeRow({
           className={rowClass}
           style={{ height: TREE_ROW_HEIGHT }}
           href={href}
+          prefetch={false}
           scroll={scroll}
           title={
             ready

@@ -18,7 +18,12 @@ export interface LinkedName {
 
 export function NameLink({ name, href }: LinkedName) {
   return href ? (
-    <Link href={href} title={name} className="text-white underline-offset-4 hover:underline">
+    <Link
+      href={href}
+      prefetch={false}
+      title={name}
+      className="text-white underline-offset-4 hover:underline"
+    >
       {name}
     </Link>
   ) : (
@@ -83,7 +88,12 @@ export function SourceList({ title, rows }: { title: string; rows: SourceRow[] }
                     ))}
                   </span>
                 ) : r.href ? (
-                  <Link href={r.href} title={r.name} className={cn(sourceName, "hover:underline")}>
+                  <Link
+                    href={r.href}
+                    prefetch={false}
+                    title={r.name}
+                    className={cn(sourceName, "hover:underline")}
+                  >
                     {r.name}
                   </Link>
                 ) : (

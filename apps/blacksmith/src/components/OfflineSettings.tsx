@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import SettingsCard from "@/components/SettingsCard";
 import { useOffline, type OfflineDownloadStatus } from "@/context/OfflineContext";
 import { useT } from "@/context/LanguageContext";
@@ -28,7 +29,15 @@ function primaryLabel(
 
 export default function OfflineSettings() {
   const offline = useOffline();
+  const { refresh } = offline;
   const text = useT().site.offline;
+
+  // Check cache status only when this panel is actually opened (unless a
+  // download is already in flight across navigations).
+  useEffect(() => {
+    if (offline.status !== "downloading") void refresh();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refresh]);
 
   if (offline.status === "unsupported") {
     return (

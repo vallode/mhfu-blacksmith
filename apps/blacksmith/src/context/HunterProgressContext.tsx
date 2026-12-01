@@ -26,7 +26,12 @@ import {
   ownedItemCounts,
   type CraftCheck,
 } from "@/lib/hunter-progress";
-import type { CompactDecoration, DecorationBundle, WeaponBundle } from "@/lib/schema";
+import type {
+  CompactDecoration,
+  CompactWeapon,
+  DecorationBundle,
+  WeaponBundle,
+} from "@/lib/schema";
 
 /** A decoration bundle's jewels by slug, built once per bundle. */
 const decorationsBySlug = new WeakMap<DecorationBundle, Map<string, CompactDecoration>>();
@@ -35,6 +40,17 @@ function decorationBySlug(bundle: DecorationBundle, slug: string): CompactDecora
   if (!bySlug) {
     bySlug = new Map(bundle.items.map((d) => [d.s, d]));
     decorationsBySlug.set(bundle, bySlug);
+  }
+  return bySlug.get(slug);
+}
+
+/** A weapon bundle's weapons by slug, built once per bundle (avoids O(N^2) scans across trees). */
+const weaponsBySlug = new WeakMap<WeaponBundle, Map<string, CompactWeapon>>();
+function weaponBySlug(bundle: WeaponBundle, slug: string): CompactWeapon | undefined {
+  let bySlug = weaponsBySlug.get(bundle);
+  if (!bySlug) {
+    bySlug = new Map(bundle.items.map((w) => [w.s, w]));
+    weaponsBySlug.set(bundle, bySlug);
   }
   return bySlug.get(slug);
 }
@@ -145,7 +161,7 @@ export function HunterProgressProvider({ children }: { children: React.ReactNode
       }
       const data = want(`weapon-${type}`);
       if (!data) return null;
-      const weapon = (data.bundle as WeaponBundle).items.find((w) => w.s === slug);
+      const weapon = weaponBySlug(data.bundle as WeaponBundle, slug);
       return weapon
         ? checkCraft(data.dict, items.materials, weapon, counts, zenny, parentOwned)
         : { status: "unknown" };

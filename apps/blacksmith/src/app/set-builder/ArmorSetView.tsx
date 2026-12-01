@@ -95,7 +95,7 @@ function Decorations({
       {decos.map(({ placed: d, index }) => (
         <li key={index} className="flex items-center">
           <Icon type="decoration" size="mini" color={d.deco.color} className="scale-75" />
-          <Link href={d.deco.href} className="text-white/80 hover:text-white">
+          <Link href={d.deco.href} prefetch={false} className="text-white/80 hover:text-white">
             {game.name("decoration", d.deco.name)}
           </Link>
           {edit && (
@@ -284,7 +284,7 @@ function PieceName({
   const name = piece ? game.name("armor", piece.name) : "";
   if (!edit) {
     return piece ? (
-      <Link href={piece.href} className="hover:text-gold">
+      <Link href={piece.href} prefetch={false} className="hover:text-gold">
         {name}
       </Link>
     ) : (
@@ -351,7 +351,7 @@ export default function ArmorSetView({
           }
           name={
             weapon ? (
-              <Link href={weapon.href} className="hover:text-gold">
+              <Link href={weapon.href} prefetch={false} className="hover:text-gold">
                 {game.name("weapon", weapon.name)}
               </Link>
             ) : (
@@ -455,7 +455,7 @@ export default function ArmorSetView({
                     {alts.map((a, j) => (
                       <span key={a.id}>
                         {j > 0 && ", "}
-                        <Link href={a.href} className="hover:text-white">
+                        <Link href={a.href} prefetch={false} className="hover:text-white">
                           {game.name("armor", a.name)}
                         </Link>
                       </span>

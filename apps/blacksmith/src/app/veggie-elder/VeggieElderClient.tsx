@@ -58,6 +58,7 @@ function RewardRow({
       {item.known ? (
         <Link
           href={itemHref(item.name)}
+          prefetch={false}
           className={cn(
             "w-cells-16 min-w-0 wrap-anywhere whitespace-normal underline-offset-4 hover:underline mobile:leading-[1.25]",
             rare && "text-warm",

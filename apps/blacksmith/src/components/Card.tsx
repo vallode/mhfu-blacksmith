@@ -84,7 +84,7 @@ export default function Card({
 
   if (href) {
     return (
-      <Link href={href} className={classes}>
+      <Link href={href} prefetch={false} className={classes}>
         {body}
       </Link>
     );

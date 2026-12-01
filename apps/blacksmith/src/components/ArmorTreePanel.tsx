@@ -40,7 +40,11 @@ export default function ArmorTreePanel({ slot, rank, slug, filter, children }: P
     const i = ARMOR_RANK_FILTERS.indexOf(filter);
     const next =
       ARMOR_RANK_FILTERS[(i + by + ARMOR_RANK_FILTERS.length) % ARMOR_RANK_FILTERS.length];
-    for (const r of ARMOR_RANKS) prefetchBundle(`armor-${slot}-${r}`);
+    if (next === "all") {
+      for (const r of ARMOR_RANKS) prefetchBundle(`armor-${slot}-${r}`);
+    } else {
+      prefetchBundle(`armor-${slot}-${next}`);
+    }
     writeArmorRankFilter(next);
     if (slug || next === "all" || next === rank) return;
     // The panel stays mounted (armorsmith layout); keep the page where it is
