@@ -783,7 +783,7 @@ Kushala Daora's wind aura is code with no row and isn't counted.
 
 ### Traps, bombs and meat
 
-Each monster's `item_effects` (`data/monsters/*.json`) says how long a
+Each monster's `item_effects` (`data/mhfu/monsters/*.json`) says how long a
 Pitfall Trap or a Shock Trap holds it and a Flash Bomb blinds it, in ticks (30 a second), or
 `null` where it is immune; whether a Sonic Bomb affects it; and whether it
 eats meat (`null` where it doesn't). `monsters/item-effects.ts` reads them
