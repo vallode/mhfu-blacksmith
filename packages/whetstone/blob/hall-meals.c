@@ -14,7 +14,7 @@
  * of the town HUD's name plates. At step 2 of seated the game reads the
  * buttons; this runs the menu there instead and starts the drink
  * (set(hunter, 0, 18), as the table's button does). Once the drink's motion
- * is playing it finishes the meal, and while the messages are up it plays the
+ * is playing it finishes the meal (see eat), and while the messages are up it plays the
  * motion again each time it ends, in place of the drink's return to the seat.
  *
  * The menu's icons: the kitchen's draw of the ingredient list (its box) and of
@@ -48,7 +48,10 @@ extern const u8 rf_hall_rolls[];        /* rolls(k): every chef's kitchen skill 
 extern const u8 rf_hall_mark[];         /* mark(k): marks the chefs whose skill took */
 extern const u8 rf_hall_unmark[];       /* unmark(k): clears the marks */
 extern const u8 rf_hall_meal[];         /* meal(k, player): finds the meal the ingredients make */
-extern const u8 rf_hall_finish[];       /* finish(k): messages, effects, kitchen skill, chefs' XP */
+extern const u8 rf_hall_effects[];      /* effects(k): the meal's stats into the save */
+extern const u8 rf_hall_skills[];       /* skills(k): the chefs' kitchen skills into the save */
+extern const u8 rf_hall_xp[];           /* xp(k, chef, xp): a chef's XP; 1 on a level up */
+extern const u8 rf_hall_show[];         /* show(hud, text): a message in the box, lines split by \n */
 extern const u8 rf_hall_eaten[];        /* eaten(k): the save's eaten flag, set */
 extern const u8 rf_hall_eaten_flag[];   /* that flag's offset in the save (u8) */
 extern u8 *const rf_hall_save[];        /* the global holding the save */
@@ -200,10 +203,130 @@ static u8 *local_hunter(struct rf_menu *call) {
   return hunter;
 }
 
-/* The meal takes hold: the kitchen's messages, its effects, the eaten flag. */
+/*
+ * The kitchen's own finish(k) writes its messages from the area's text, and the hall's isn't the
+ * village's: it reads strings that aren't there, and the message box jumps to garbage once it
+ * shows them. So the meal takes hold here as finish(k) does it, part by part, without its text
+ * (the stats and the kitchen skills as the game, the chefs' XP and mood as its last part), and a
+ * few lines of this blob's own say what happened.
+ */
+#define SAVE_CHEFS 0x696F4 /* five chefs, 112 bytes apart */
+#define CHEFS 5
+#define CHEF_SIZE 112
+#define CHEF_COOKED 8 /* s8, 3 for a chef who cooked the meal */
+#define CHEF_MOOD 50  /* s16, up to 5000 */
+#define XP_PER_MEAL 10
+#define MOOD_PER_MEAL 5
+#define MOOD_MAX 5000
+#define KITCHEN_COUNTS 4 /* s8 at the chefs' start + 4 ..+7: meals by how many chefs cooked, to 125 */
+#define COUNT_MAX 125
+#define SAVE_SKILLS 0x69942 /* the kitchen skills taken for the next quest, a byte a chef */
+#define LINES 4             /* a message's lines, at most (the game's has five) */
+
+/* The meal's stats in the save, in the order of the effects' kinds: attack, defense, health,
+ * stamina (a s16, three a point), the five resistances. */
+struct stat {
+  const char *name;
+  u32 at;
+  u8 wide;
+};
+static const struct stat stats[] = {
+    {"Attack", 0x6993A, 0},   {"Defense", 0x6993B, 0},   {"Health", 0x6993C, 0},
+    {"Stamina", 0x69938, 1},  {"Fire res", 0x6993D, 0},  {"Water res", 0x6993E, 0},
+    {"Thunder res", 0x6993F, 0}, {"Dragon res", 0x69940, 0}, {"Ice res", 0x69941, 0},
+};
+#define STATS (sizeof stats / sizeof stats[0])
+
+static char page[160];
+static u32 page_len;
+static u32 page_lines;
+
+static void flush(void) {
+  if (!page_lines) return;
+  page[page_len - 1] = 0; /* the last line's break */
+  ((k2_fn)rf_hall_show)(*rf_hall_hud, (s32)(u32)page);
+  page_len = 0;
+  page_lines = 0;
+}
+
+/* A line: the name, then the value (signed, unless `plain`), then the tail. */
+static void say(const char *name, s32 value, const char *tail, u32 plain) {
+  /* Room for the longest line: a name, a sign and digits, a tail, the break. */
+  if (page_lines == LINES || page_len > sizeof page - 48) flush();
+  for (const char *c = name; *c && page_len < sizeof page - 12; c++) page[page_len++] = *c;
+  if (value) {
+    page[page_len++] = ' ';
+    if (!plain || value < 0) page[page_len++] = value < 0 ? '-' : '+';
+    u32 n = value < 0 ? (u32)-value : (u32)value;
+    char digits[10];
+    u32 d = 0;
+    do digits[d++] = (char)('0' + n % 10);
+    while ((n /= 10) && d < sizeof digits);
+    while (d) page[page_len++] = digits[--d];
+  }
+  for (const char *c = tail; *c && page_len < sizeof page - 2; c++) page[page_len++] = *c;
+  page[page_len++] = '\n';
+  page_lines++;
+}
+
+static s32 stat_value(const u8 *save, const struct stat *st) {
+  return st->wide ? *(const s16 *)(save + st->at) / 3 : *(const s8 *)(save + st->at);
+}
+
+/* The meal takes hold: the stats, the kitchen skills, the chefs' XP and mood, the eaten flag. */
 static void eat(void) {
   u8 *k = kitchen();
-  ((k_fn)rf_hall_finish)(k);
+  u8 *save = *rf_hall_save;
+  s32 before[STATS];
+  for (u32 i = 0; i < STATS; i++) before[i] = stat_value(save, &stats[i]);
+  u8 skills_before[CHEFS];
+  for (u32 i = 0; i < CHEFS; i++) skills_before[i] = save[SAVE_SKILLS + i];
+  ((k_fn)rf_hall_effects)(k);
+  ((k_fn)rf_hall_skills)(k);
+
+  /* The chefs, as the game's last part: ten XP each who cooked, and their mood. */
+  u8 *chefs = save + SAVE_CHEFS;
+  s32 cooked = 0;
+  u32 level_ups = 0;
+  for (s32 i = 0; i < CHEFS; i++) {
+    u8 *chef = chefs + i * CHEF_SIZE;
+    if (*(s8 *)(chef + CHEF_COOKED) != 3) continue;
+    const u32 up = ((u32(*)(u8 *, s32, s32))rf_hall_xp)(k, i, XP_PER_MEAL) & 0xFF;
+    if (up == 1) level_ups |= 1u << i;
+    s16 *mood = (s16 *)(chef + CHEF_MOOD);
+    if (*mood < MOOD_MAX) {
+      *mood = (s16)(*mood + MOOD_PER_MEAL);
+      if (*mood > MOOD_MAX) *mood = MOOD_MAX;
+    }
+    cooked++;
+  }
+  if (cooked >= 2 && cooked <= 5) {
+    s8 *count = (s8 *)(chefs + KITCHEN_COUNTS + cooked - 2);
+    if (*count < COUNT_MAX) (*count)++;
+  }
+
+  /* What it did. */
+  page_len = 0;
+  page_lines = 0;
+  u32 changed = 0;
+  for (u32 i = 0; i < STATS; i++) {
+    const s32 now = stat_value(save, &stats[i]);
+    if (now == before[i]) continue;
+    say(stats[i].name, now - before[i], "", 0);
+    changed++;
+  }
+  if (!changed) say("The meal has no effect.", 0, "", 0);
+  for (u32 i = 0; i < CHEFS; i++)
+    if (save[SAVE_SKILLS + i] && save[SAVE_SKILLS + i] != skills_before[i]) {
+      say("A kitchen skill takes effect.", 0, "", 0);
+      break;
+    }
+  for (u32 i = 0; i < CHEFS; i++) {
+    if (!(level_ups >> i & 1)) continue;
+    say("Chef", (s32)i + 1, " reached a new level.", 1);
+  }
+  flush();
+
   ((k_fn)rf_hall_eaten)(k);
   ((k_fn)rf_hall_unmark)(k);
   hold = HOLD_FRAMES;

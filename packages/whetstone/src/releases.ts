@@ -25,6 +25,16 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2026.12.01.13",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "hall.meals",
+        text: "Eating at the Gathering Hall's table no longer crashes the game once the hunter puts the drink down. The hall can't show the kitchen's own messages, so the meal's stats, the kitchen skill and a chef's new level now show as short lines of Whetstone's own, in English.",
+      },
+    ],
+  },
+  {
     version: "2026.12.01.12",
     savesCarryOver: true,
     changes: [

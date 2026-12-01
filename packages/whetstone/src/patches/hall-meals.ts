@@ -28,11 +28,20 @@
  *   `mark(k)` (EU 0x09C1DDD0) marks the chefs whose skill took; `meal(k,
  *   player)` (EU 0x09C1D620) finds the meal the two ingredients make (its
  *   index at `k+0xD0`) and gives the sign of its first effect;
- *   `finish(k)` (EU 0x09C1E758) shows the meal's messages, adds its effects
- *   to the save (`+0x69938`: health, attack, defense, stamina and the five
- *   resistances, which the next quest takes), takes the kitchen skill and
- *   gives the chefs XP. `eaten(k)` (EU 0x09C1B8A0) sets the save's eaten
- *   flag (`+0x69936`) that the kitchen reads and a quest clears, and
+ *   `finish(k)` (EU 0x09C1E758) makes five calls: the meal's message,
+ *   `effects(k)` (the meal's stats into the save at `+0x69938`: stamina, then
+ *   attack, defense, health and the five resistances a byte each, which the
+ *   next quest takes), `skills(k)` (the kitchen skills, a byte a chef at
+ *   `+0x69942`), the skills' messages, and the chefs' part: ten XP for each
+ *   chef who cooked (`xp(k, chef, 10)`, 1 on a level up), their mood and the
+ *   meal counts, and the level-ups' messages. The messages are lines from
+ *   the area's text pack, and the Gathering Hall's isn't the village's: its
+ *   ids read strings that aren't there, and the message box jumps to
+ *   garbage once it shows them (a crash after the drink, found on the FUC
+ *   disc). So the blob does finish's parts but the messages itself, and
+ *   says its own lines through the message box's call (`show(hud, text)`).
+ *   `eaten(k)` (EU 0x09C1B8A0) sets the save's eaten flag (`+0x69936`) that
+ *   the kitchen reads and a quest clears, and
  *   `unmark(k)` (EU 0x09C1C1C0) clears the marks, as the kitchen does when
  *   the hunter leaves.
  * - The messages are the town's message box, on the HUD object (EU
@@ -58,8 +67,8 @@
  * HUD's calls of the name plates. The blob opens the menu at the first
  * seated frame after sitting down, when there's a chef, the hunter hasn't
  * eaten since the last quest and has the zenny, and runs it in place of the
- * seated buttons; then it starts the drink, finishes the meal at the drink's
- * first frame of step 1 and, while a message is up, plays the drink's motion
+ * seated buttons; then it starts the drink, finishes the meal (finish's
+ * parts, without the kitchen's text) at the drink's first frame of step 1 and, while a message is up, plays the drink's motion
  * again each time it ends instead of the game's return to the seat. The
  * name plates are skipped from the menu's opening until the table's buttons
  * are back. START, SELECT, △ and □ are held back while the menu is up.
@@ -106,6 +115,10 @@ const UNMARK_WORDS = [0xa080000c, 0xa0800018, 0xa0800024, 0xa0800030, 0x03e00008
 const FINISH_SLOTS = [0x00808021, 0x02002021, 0x02002021, 0x02002021, 0x02002021];
 /** In finish()'s first call (the meal's message): `lui $v1, hi; lw $a0, hud($v1); jal message; move $a1, $v0`. */
 const MESSAGE_SLOT = 0x00402821;
+/** The message box's call in finish()'s first part: `addiu $a1, $sp, 24`, its text on the stack. */
+const ADDIU_A1_SP = 0x27a50018;
+/** The XP's call: `li $a2, 10`, ten for each chef who cooked. */
+const LI_A2_XP = 0x2406000a;
 /** In lobby_task, the kitchen's wait for the box: `lw $v0, hud($v0); lb $v0, open($v0); bnez $v0`. */
 const OPEN_READ = 0x80420000;
 const BNEZ_V0 = 0x14400000;
@@ -354,6 +367,10 @@ export function prepareHallMeals(
   const finishes = [...new Set(calls.filter((c) => isFinish(c.target)).map((c) => c.target))];
   if (finishes.length !== 1) return kitchen;
   const finish = finishes[0]!;
+  // finish()'s five calls: the meal's text, the stats into the save, the kitchen skills, their
+  // text, and the chefs' XP and mood (with the level-ups' text).
+  const part = (k: number) => jumpTarget(sub.at(finish + 0xc + k * 8), finish + 0xc + k * 8);
+  const [effects, skills, , xpPart] = [1, 2, 3, 4].map(part) as [number, number, number, number];
   const isEaten = (f: number) =>
     EATEN_WORDS.every((w, k) =>
       k === 0 || k === 1 || k === 6
@@ -391,6 +408,23 @@ export function prepareHallMeals(
     }
   }
   if (!hud) return kitchen;
+  // The message box's own call: the text's last, `jal show; addiu $a1, $sp, 24` (a stack buffer).
+  let show = 0;
+  for (let pc = message; pc < message + 0x300 && !show; pc += 4) {
+    if (op(sub.at(pc)) === 3 && sub.at(pc + 4) === ADDIU_A1_SP) {
+      const target = jumpTarget(sub.at(pc), pc);
+      if (!sub.inside(target)) show = target;
+    }
+  }
+  // The XP: the first call in the chefs' part, `jal xp; li $a2, 10`, in game_sub.
+  let xp = 0;
+  for (let pc = xpPart; pc < xpPart + 0x80 && !xp; pc += 4) {
+    if (op(sub.at(pc)) === 3 && sub.at(pc + 4) === LI_A2_XP) {
+      const target = jumpTarget(sub.at(pc), pc);
+      if (sub.inside(target)) xp = target;
+    }
+  }
+  if (!show || !xp || ![effects, skills].every((f) => sub.inside(f))) return kitchen;
   // The box's open byte, as the kitchen waits for it: `lw $v0, hud($v0); lb $v0, open($v0); bnez`.
   const opens = new Set<number>();
   for (let pc = lobby.base; pc + 8 < lobby.base + lobby.code.length; pc += 4) {
@@ -476,7 +510,10 @@ export function prepareHallMeals(
       rf_hall_mark: mark,
       rf_hall_unmark: unmark,
       rf_hall_meal: meal,
-      rf_hall_finish: finish,
+      rf_hall_effects: effects,
+      rf_hall_skills: skills,
+      rf_hall_xp: xp,
+      rf_hall_show: show,
       rf_hall_eaten: eaten,
       rf_hall_eaten_flag: eatenFlag,
       rf_hall_save: saveObject,
