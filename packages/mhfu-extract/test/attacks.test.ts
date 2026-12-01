@@ -206,6 +206,30 @@ test("sweepMonsterAttacks follows the frames a spawner asks about and reads its 
   });
 });
 
+test("buildSiteAttacks leaves out motions the monster's bank doesn't have", () => {
+  const joints: JointPositions = {
+    frames: new Map([[1, { origin: [0, 0, 0], scale: [1, 1, 1] }]]),
+    rotated: new Set(),
+  };
+  const row = new Uint8Array(0x18);
+  row.set([0, 4, 25, 1]);
+  const spawn = (slot: number): AttackSpawn => ({
+    slot,
+    frame: 0,
+    row,
+    rowTable: 0,
+    rowIndex: 0,
+    shapeList: 0,
+    shapes: [{ joint: 1, type: 0, radius: 4, start: [0, 0, 0], end: [0, 0, 0] }],
+  });
+  const { attacks, skipped } = buildSiteAttacks([spawn(3), spawn(41)], joints, [3]);
+  assert.deepEqual(
+    attacks.attacks.map((a) => a.slot),
+    [3],
+  );
+  assert.deepEqual(skipped, ["motion 41 isn't in its motion bank"]);
+});
+
 test("attackElement takes the first element bit the damage code tests", () => {
   const row = (bits: number) => Object.assign(new Uint8Array(0x18), { 9: bits });
   assert.equal(attackElement(row(0x01)), null);

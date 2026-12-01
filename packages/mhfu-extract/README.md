@@ -635,11 +635,28 @@ reads 0):
   same files; most have stun 0, but the Blos roar and Rajang's motion 52
   carry 10.
 
+- **Action code** (`src/monsters/action-attacks.ts`): many attacks aren't
+  made by the spawner but by the action the monster is running, a function
+  it calls every tick with its progress in a step byte (+0x1D5): step 0
+  plays a motion, a later step waits on its frame (`FRAME_AT`, or
+  `FRAME_PAST` 0x08864408) and calls a factory. The raptors' bites and
+  pounces and most of Conga's and Congalala's attacks are made this way. The
+  functions calling a factory are found by walking the class's code (as
+  roars are, below), and each is run in the sandbox from step 0 with the
+  arguments its callers pass, the motion play calls hooked to start the
+  motion they ask for. After each tick the next goes on at every frame the
+  code asked about, or with the motion over, up to 16 ticks; the attacks
+  made join the spawner's.
+
 Gaps, logged by `export-site`: shapes on joints 0x7D-0x7F are placed by code
 (a sweep between two frames, or the object's own position) and are skipped;
-Bulldrome's attacks come from its action code, not its spawner, so it has
-none; and Mosswine, Bullfango, Felynes, Melynxes, Great Thunderbugs and
-Remobras make none this way either.
+attacks in motions the monster's own bank doesn't have are left out (a family
+shares its spawner and attack table, so a Gold Rathian's sweep also makes
+the attacks of Rathalos motions, and Basarios's makes Gravios's beam); an
+action branching on state from outside it (the hunter's place, a random
+draw) is followed only down the side the sandbox's state takes, so attacks
+on its other sides are missed; and Mosswine, Bullfango, Felynes, Melynxes,
+Great Thunderbugs and Remobras make none either way.
 
 ### Unused monster motions
 
