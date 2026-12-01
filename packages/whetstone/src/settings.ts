@@ -466,7 +466,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     key: "hall.meals",
     section: "Guild Hall",
     label: "Hall meals",
-    help: "Sitting down at the Gathering Hall's big table opens the Felyne Kitchen's meal menu: the kitchen's ingredients and price, by the chefs hired. The hunter drinks while the meal takes hold. One meal a quest, as in the kitchen.",
+    help: "Sitting down at the Gathering Hall's big table opens the Felyne Kitchen's meal menu: the kitchen's ingredients and price, by the chefs hired. The hunter drinks while the meal takes hold. One meal a quest, as in the kitchen. The menu (here and in the kitchen) shows each ingredient's type as an icon.",
     type: { kind: "boolean" },
     default: true,
   },

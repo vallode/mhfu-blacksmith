@@ -10,6 +10,14 @@ const SUB = 0x09c19000;
 const KITCHEN = 0x09cfb898;
 const SAVE = 0x089cc438;
 const HUD = 0x089cbbec;
+/** The menu's data in game_sub: the ingredients on offer (1-based), the categories, the rects. */
+const COUNTS = SUB + 0x7a1f;
+const CATEGORIES = SUB + 0x79d0;
+const LIST = SUB + 0x8000;
+const FIRST = SUB + 0x8028;
+const SECOND = SUB + 0x803c;
+const BOX = EBOOT + 0x4000;
+const WINDOW = EBOOT + 0x5000;
 const lo = (address: number) => address & 0xffff;
 
 /** A region of code at `base`: `put` writes a word at an address in it. */
@@ -84,6 +92,40 @@ function fixture() {
   lobby.words(at.boxWait, [0x8c420000 | lo(HUD), 0x804210f8, 0x14400004]);
   // run(): chefs(k), then price(k, chefs).
   sub.words(at.run + 0x10, [jalTo(at.chefs), 0, jalTo(at.price)]);
+  // Then the ingredients on offer by the first chef's level.
+  sub.words(at.run + 0x28, [
+    0x3c030000 | hi16(COUNTS),
+    0x24630000 | lo(COUNTS),
+    0x3c020007,
+    0x00a21021,
+    0x804296ff,
+    0x00621021,
+    0x80510000,
+  ]);
+  // The list's box, then the picks' windows (and the price's, its rect on the stack).
+  sub.words(at.run + 0x50, [
+    0x3c050000 | hi16(LIST),
+    0x02603821,
+    0x24a50000 | lo(LIST),
+    0x240800ff,
+    jalTo(BOX),
+    0x24090001,
+  ]);
+  const pickWindow = (pc: number, rect: number) =>
+    sub.words(pc, [0x3c050000 | hi16(rect), 0x24a50000 | lo(rect), jalTo(WINDOW), 0x240700ff]);
+  pickWindow(at.run + 0x80, FIRST);
+  pickWindow(at.run + 0xa0, SECOND);
+  sub.words(at.run + 0xc4, [0x27a5012c, jalTo(WINDOW), 0x240700ff]);
+  sub.buf.writeUInt16LE(0x13a, LIST + 0xc - SUB);
+  sub.buf.writeUInt16LE(0x98, FIRST + 0xc - SUB);
+  sub.buf.writeUInt16LE(0x98, SECOND + 0xc - SUB);
+  // meal(): the categories.
+  sub.words(at.meal, [
+    0x8c850080,
+    0x3c030000 | hi16(CATEGORIES),
+    0x8c820074,
+    0x24630000 | lo(CATEGORIES),
+  ]);
   // finish(): five calls on the kitchen, the first its message on the HUD.
   sub.words(at.finish + 0xc, [jalTo(at.message), 0x00808021]);
   for (let k = 1; k < 5; k++) sub.words(at.finish + 0xc + k * 8, [jalTo(at.meal), 0x02002021]);
@@ -165,6 +207,16 @@ test("prepareHallMeals finds the table's, the drink's, the kitchen's and the nam
     rf_hall_save: SAVE,
     rf_hall_hud: HUD,
     rf_hall_box_open: 0x10f8,
+    rf_kitchen_counts: COUNTS,
+    rf_kitchen_level: 0x696ff,
+    rf_kitchen_categories: CATEGORIES,
+    rf_kitchen_box: BOX,
+    rf_kitchen_list: LIST,
+    rf_kitchen_list_x: 0x13a,
+    rf_kitchen_window: WINDOW,
+    rf_kitchen_first: FIRST,
+    rf_kitchen_second: SECOND,
+    rf_kitchen_pick_x: 0x98,
   });
   assert.deepEqual(
     found.calls.map(({ call, target }) => [call, target]),
@@ -174,6 +226,9 @@ test("prepareHallMeals finds the table's, the drink's, the kitchen's and the nam
       [at.switchCase + 0x38, at.drink],
       [at.nameCalls, at.names],
       [at.nameCalls + 0x20, at.names],
+      [at.run + 0x60, BOX],
+      [at.run + 0x88, WINDOW],
+      [at.run + 0xa8, WINDOW],
     ],
   );
 });
@@ -205,6 +260,31 @@ test("prepareHallMeals says which part doesn't match", () => {
   assert.match(
     broken((f) => f.sub.put(f.at.unmark, 0)),
     /Felyne Kitchen/,
+  );
+  assert.match(
+    broken((f) => f.sub.put(f.at.run + 0x40, 0)),
+    /Felyne Kitchen menu/,
+    "no count of the ingredients",
+  );
+  assert.match(
+    broken((f) => f.sub.put(f.at.meal + 8, 0)),
+    /Felyne Kitchen menu/,
+    "no categories",
+  );
+  assert.match(
+    broken((f) => f.sub.put(f.at.run + 0x64, 0)),
+    /Felyne Kitchen menu/,
+    "no list box",
+  );
+  assert.match(
+    broken((f) => f.sub.put(f.at.run + 0xac, 0)),
+    /Felyne Kitchen menu/,
+    "one pick's window",
+  );
+  assert.match(
+    broken((f) => f.sub.buf.writeUInt16LE(0x99, SECOND + 0xc - SUB)),
+    /Felyne Kitchen menu/,
+    "the picks' text apart",
   );
 });
 

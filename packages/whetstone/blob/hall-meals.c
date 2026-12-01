@@ -16,6 +16,12 @@
  * (set(hunter, 0, 18), as the table's button does). Once the drink's motion
  * is playing it finishes the meal, and while the messages are up it plays the
  * motion again each time it ends, in place of the drink's return to the seat.
+ *
+ * The menu's icons: the kitchen's draw of the ingredient list (its box) and of
+ * the two picks' windows go through the hook too, at the kitchen and at the
+ * table alike. Each ingredient gets its category's icon left of its name (an
+ * item's, as the site's kitchen page has them), and the names move right to
+ * make room.
  */
 #include "rf.h"
 
@@ -48,6 +54,17 @@ extern const u8 rf_hall_eaten_flag[];   /* that flag's offset in the save (u8) *
 extern u8 *const rf_hall_save[];        /* the global holding the save */
 extern u8 *const rf_hall_hud[];         /* the global holding the HUD the message box draws with */
 extern const u8 rf_hall_box_open[];     /* its byte set while a message is up (s8) */
+extern const u8 rf_kitchen_counts[];     /* ingredients on offer by the first chef's level, 1-based (s8) */
+extern const u8 rf_kitchen_level[];      /* that level's offset in the save (u8) */
+extern const u8 rf_kitchen_categories[]; /* each ingredient's category, u8 by tier * 16 + ingredient */
+extern const u8 rf_kitchen_box[];        /* box(hud, list, title, cursor, 0xff, 1): the menu's list */
+extern u8 rf_kitchen_list[];             /* its rect */
+extern const u8 rf_kitchen_list_x[];     /* its rows' text x, as the game has it */
+extern const u8 rf_kitchen_window[];     /* window(hud, rect, title, 0xff): a pick's */
+extern u8 rf_kitchen_first[];            /* the first pick's window's rect */
+extern u8 rf_kitchen_second[];           /* and the second's */
+extern const u8 rf_kitchen_pick_x[];     /* their text x, as the game has it */
+extern const u8 rf_item_icon[];          /* item_icon(hud, item, x, y, w, h, marks, alpha) */
 
 #define SIT_DOWN 15
 #define SEATED 16
@@ -78,6 +95,87 @@ typedef s32 (*k2_fn)(u8 *, s32);
 typedef s32 (*play_fn)(u8 *, s32, s32, s32);
 
 static u8 *kitchen(void) { return *rf_hall_kitchen; }
+
+/* The kitchen's menu state: the picks (an ingredient, -1 for none), the page and the tier. */
+#define K_PICKS 0x74
+#define K_PAGE 0x7c
+#define K_TIER 0x80
+#define K_LIST 0x8c /* the ingredients on offer, s32[16] */
+#define TIERS 5
+#define INGREDIENTS 16
+#define PAGE_ROWS 8
+/* A rect's rows: text x (s16), y (s16), the line height (u16). */
+#define RECT_TEXT_X 0xc
+#define RECT_TEXT_Y 0xe
+#define RECT_LINE 0x10
+#define ICON 16
+#define NAME_X (ICON + 2)
+
+/*
+ * Each category's icon, an item's (Meat, Vegetable, Fish, Bran, Fruit, Milk, Drink): Raw Meat,
+ * Herb, Speartuna, Yellow Seed, Armor Seed, Cool Drink and Armorskin, as the site's kitchen page
+ * (apps/blacksmith/src/lib/kitchen.ts, CATEGORY_ICONS) draws them.
+ */
+static const u16 category_icons[] = {43, 163, 239, 196, 187, 21, 18};
+
+/* An ingredient's category's icon at (x, y), unless it's none. */
+static void ingredient_icon(u8 *hud, u8 *k, s32 ingredient, s32 x, s32 y) {
+  const s32 tier = *(s32 *)(k + K_TIER);
+  if (tier < 0 || tier >= TIERS || ingredient < 0 || ingredient >= INGREDIENTS) return;
+  const u8 category = rf_kitchen_categories[tier * INGREDIENTS + ingredient];
+  if (category >= sizeof category_icons / sizeof category_icons[0]) return;
+  rf_call8(rf_item_icon, (u32)hud, category_icons[category], (u32)x, (u32)y, ICON, ICON, 0, 0xff);
+}
+
+static s16 *text_x(u8 *rect) { return (s16 *)(rect + RECT_TEXT_X); }
+static s32 row_y(u8 *rect, s32 row) {
+  return *(s16 *)(rect + RECT_TEXT_Y) + row * *(u16 *)(rect + RECT_LINE) - 1;
+}
+
+/* The list: the game's box, then the rows' icons; the game prints the names after. */
+static void list(struct rf_menu *call, u8 *k) {
+  const s32 x = (s32)(u32)rf_kitchen_list_x;
+  *text_x(rf_kitchen_list) = (s16)x;
+  call->result = (s32)rf_call8(rf_kitchen_box, call->args[0], call->args[1], call->args[2],
+                               call->args[3], 0xff, 1, 0, 0);
+  call->handled = 1;
+  u8 *save = *rf_hall_save;
+  if (!save) return;
+  const s32 count = ((const s8 *)rf_kitchen_counts)[save[(u32)rf_kitchen_level]];
+  const s32 page = *(s32 *)(k + K_PAGE);
+  for (s32 row = 0; row < PAGE_ROWS; row++) {
+    const s32 i = page * PAGE_ROWS + row;
+    if (i < 0 || i >= count || i >= INGREDIENTS) break;
+    ingredient_icon((u8 *)call->args[0], k, ((s32 *)(k + K_LIST))[i], x,
+                    row_y(rf_kitchen_list, row));
+  }
+  *text_x(rf_kitchen_list) = (s16)(x + NAME_X);
+}
+
+/* A pick's window: the game's, with its title where the game has it, then the pick's icon. */
+static void pick(struct rf_menu *call, u8 *k, u8 *rect, s32 which) {
+  const s32 x = (s32)(u32)rf_kitchen_pick_x;
+  *text_x(rect) = (s16)x;
+  call->result = (s32)rf_call8(rf_kitchen_window, call->args[0], call->args[1], call->args[2],
+                               call->args[3], 0, 0, 0, 0);
+  call->handled = 1;
+  const s32 ingredient = ((s32 *)(k + K_PICKS))[which];
+  if (ingredient < 0) return;
+  ingredient_icon((u8 *)call->args[0], k, ingredient, x, row_y(rect, 1));
+  *text_x(rect) = (s16)(x + NAME_X);
+}
+
+/* The kitchen's menu draws, wherever it's open. */
+static int menu_draw(struct rf_menu *call) {
+  u8 *k = kitchen();
+  if (!k) return 0;
+  u8 *rect = (u8 *)call->args[1];
+  if (call->game == rf_kitchen_box && rect == rf_kitchen_list) list(call, k);
+  else if (call->game == rf_kitchen_window && rect == rf_kitchen_first) pick(call, k, rect, 0);
+  else if (call->game == rf_kitchen_window && rect == rf_kitchen_second) pick(call, k, rect, 1);
+  else return 0;
+  return 1;
+}
 
 /* Whether the kitchen would serve: a chef, nothing eaten since the last quest, and the zenny. */
 static int can_eat(u8 *save) {
@@ -194,7 +292,7 @@ static void seated(struct rf_menu *call) {
 
 static void hook(u8 *arg) {
   struct rf_menu *call = (struct rf_menu *)arg;
-  if (call->handled) return;
+  if (call->handled || menu_draw(call)) return;
   if (state != IDLE && left_table()) {
     /* A meal paid for still takes hold. */
     if (state == DRINKING) eat();

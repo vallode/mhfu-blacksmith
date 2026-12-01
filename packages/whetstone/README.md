@@ -1923,9 +1923,12 @@ messages show as it's drunk: the stats, a kitchen skill, the chefs' XP. The
 hunter keeps drinking until the last one is closed; then the table's
 actions work as usual. The name plates are hidden from the menu until then,
 so they don't cover it, and START, SELECT, △ and □ are held back while the
-menu is up. It's blob code
-(`blob/hall-meals.c`) on the START menu's hook, so it goes in with the
-START menu entry and caps Guild Cards.
+menu is up. The menu, here and in the kitchen, shows each ingredient's
+category as an item's icon left of its name, as the site's kitchen page
+does: Raw Meat (meat), Herb (vegetables), Speartuna (fish), Yellow Seed
+(bran), Armor Seed (fruit), Cool Drink (milk) and Armorskin (drinks). It's
+blob code (`blob/hall-meals.c`) on the START menu's hook, so it goes in
+with the START menu entry and caps Guild Cards.
 
 What it found (EU, US and JP (FUC), the same code at other addresses;
 `src/patches/hall-meals.ts` has the details):
@@ -1956,9 +1959,27 @@ What it found (EU, US and JP (FUC), the same code at other addresses;
   and its shadow, through the HUD's printer) with `names(hud, 0)` (EU
   0x08835470), from one call for each of its modes. Found by tracing the
   printer's calls in PPSSPP while the name showed.
+- `run(k)` draws the menu: the list with `box(hud, list, title, cursor,
+0xFF, 1)` (EU 0x0882F580; the list's rect EU 0x09CCFF38 has no names),
+  then each row's name with the HUD printer at the rect's text x (`+0xC`),
+  its text y (`+0xE`) plus the row times its line height (`+0x10`); then
+  the two picks' windows, `window(hud, rect, title, 0xFF)` (EU 0x0882FC50,
+  rects EU 0x09CCFF60 and 0x09CCFF74), each pick's name a line below the
+  title, at the same text x. The rows are the ingredients `k+0x8C` (s32 ×
+  16, eight a page, the page `k+0x7C`), as many as the first chef's level
+  offers (s8 by level, 1-based, EU 0x09CCFA1F; that level is the save's
+  `+0x696FF`); the picks `k+0x74` and `k+0x78` (-1 for none). An
+  ingredient's category is `categories[tier * 16 + ingredient]` (EU
+  0x09CCF9D0, the table `meal(k)` reads).
 
 Hook 8 takes the switch's calls to `seated` and the drink, and the HUD's
-four calls of the name plates. The blob runs the menu in place of step 2's
+four calls of the name plates, and `run(k)`'s calls of the list's box and the picks'
+windows (straight into the blob, without the cave's gate: the kitchen's
+menu only opens in town, once a save has loaded the blob). There the blob
+makes the game's call, draws the icons with `item_icon` and moves the
+rect's text x 18 pixels right for the names the game prints next (back
+first, for the box and the windows' titles); a window with no pick keeps
+its dashes where they were. The blob runs the menu in place of step 2's
 buttons and starts the drink; at its first frame of step 1 it finishes the
 meal, and while a message is up it plays motion 611 again each time it
 ends, in place of the drink's return to the seat. The name plates are

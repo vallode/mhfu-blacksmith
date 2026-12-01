@@ -160,6 +160,8 @@ menus well inside it), and a stub can be any size.
 Hook 8's calls in `game_task` skip the gate: their `jal` goes straight to
 their entry in the blob. `game_task` only runs in a quest, after a save load
 has loaded the blob, so they need no fallback, and cost the cave nothing.
+So do calls a feature marks `afterSave` (`HookCall`), which the game makes
+only with a save loaded: the Felyne Kitchen menu's draws (`hall-meals.ts`).
 Guild perks takes about 30 of them, which wouldn't fit through the gate. With every option on, the
 loader and the gate take 243 of the cave's 276 words; the code loader's
 build log line says how many a disc used (`cave n of m words`). The gate keeps the call's

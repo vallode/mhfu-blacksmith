@@ -69,7 +69,7 @@ import { HALL_MEALS_OBJECTS } from "../blob/hall-meals-object.js";
 import type { LoadedOverlay } from "../game/load.js";
 import type { Report } from "../report.js";
 import type { HookCall } from "./game-hooks.js";
-import { codeSegment, jumpTarget, luiLwAddress, maskImmediates, signed16 } from "./mips.js";
+import { codeSegment, hiLo, jumpTarget, luiLwAddress, maskImmediates, signed16 } from "./mips.js";
 
 const op = (w: number) => w >>> 26;
 const rt = (w: number) => (w >>> 16) & 31;
@@ -125,6 +125,27 @@ const NAMES_LAST = [0x2402000e, 0xa2820000] as const;
 /** The HUD's calls of it: `jal names; move $a1, $zero`. */
 const MOVE_A1_ZERO = 0x00002821;
 const JR_RA = 0x03e00008;
+/**
+ * run()'s start, after chefs() and price(): the ingredients on offer, `lui $v1, hi;
+ * addiu $v1, $v1, lo` (the table by the first chef's level, 1-based), `lui $v0, 7;
+ * addu $v0, $a1, $v0; lb $v0, level($v0)` (that level in the save), `addu $v0, $v1, $v0;
+ * lb $s1, 0($v0)`; at run+0x28.
+ */
+const COUNT_AT = 0x28;
+const COUNT_WORDS = [
+  0x3c030000, 0x24630000, 0x3c020007, 0x00a21021, 0x80420000, 0x00621021, 0x80510000,
+] as const;
+/** meal()'s start: `lw $a1, 0x80($a0); lui $v1, hi; lw $v0, 0x74($a0); addiu $v1, $v1, lo`, the categories. */
+const MEAL_WORDS = [0x8c850080, 0x3c030000, 0x8c820074, 0x24630000] as const;
+/** The list's box: `lui $a1, hi` … `addiu $a1, $a1, lo` … `li $t0, 0xff; jal box; li $t1, 1`. */
+const LUI_A1 = 0x3c050000;
+const ADDIU_A1 = 0x24a50000;
+const LI_T0_FF = 0x240800ff;
+const LI_T1_1 = 0x24090001;
+/** The two picks' windows: `lui $a1, hi; addiu $a1, $a1, lo; jal window; li $a3, 0xff`. */
+const LI_A3_FF = 0x240700ff;
+/** A list's or window's rows' text x (s16), in its rect. */
+const RECT_TEXT_X = 0xc;
 
 export interface HallMeals {
   externs: Record<string, number>;
@@ -382,6 +403,55 @@ export function prepareHallMeals(
   if (opens.size !== 1) return kitchen;
   const [boxOpen] = opens;
 
+  // The menu's icons: how many ingredients are on offer and their categories, and run()'s draw
+  // of the list and of the two picks' windows.
+  const menu = "this game's Felyne Kitchen menu doesn't match";
+  const counted = COUNT_WORDS.every((w, k) => {
+    const got = sub.at(run + COUNT_AT + k * 4);
+    return k === 0 || k === 1 || k === 4 ? maskImmediates(got) === w : got === w;
+  });
+  if (!counted) return menu;
+  const counts = hiLo(sub.at(run + COUNT_AT), sub.at(run + COUNT_AT + 4));
+  const level = 0x70000 + signed16(imm(sub.at(run + COUNT_AT + 16)));
+  const mealWord = (w: number, k: number) => (k % 2 ? maskImmediates(w) : w);
+  if (!MEAL_WORDS.every((w, k) => mealWord(sub.at(meal + k * 4), k) === w)) return menu;
+  const categories = hiLo(sub.at(meal + 4), sub.at(meal + 12));
+  if (!sub.inside(counts + 1) || !sub.inside(categories)) return menu;
+  // `lui $a1, hi` and `addiu $a1, $a1, lo` before a call: the rect it passes.
+  const rectBefore = (call: number, back: number) => {
+    let lo = 0;
+    for (let pc = call - 4; pc >= call - back; pc -= 4) {
+      const w = sub.at(pc);
+      if (!lo && maskImmediates(w) === ADDIU_A1) lo = w;
+      else if (lo && maskImmediates(w) === LUI_A1) return hiLo(w, lo);
+    }
+    return 0;
+  };
+  let listCall = 0;
+  const pickCalls: number[] = [];
+  for (let pc = run; pc < run + 0x1000 && sub.at(pc) !== JR_RA; pc += 4) {
+    if (op(sub.at(pc)) !== 3) continue;
+    if (!listCall && sub.at(pc - 4) === LI_T0_FF && sub.at(pc + 4) === LI_T1_1) listCall = pc;
+    else if (
+      listCall &&
+      pickCalls.length < 2 &&
+      sub.at(pc + 4) === LI_A3_FF &&
+      maskImmediates(sub.at(pc - 4)) === ADDIU_A1 &&
+      maskImmediates(sub.at(pc - 8)) === LUI_A1
+    )
+      pickCalls.push(pc);
+  }
+  if (!listCall || pickCalls.length !== 2) return menu;
+  const list = rectBefore(listCall, 0x40);
+  const [first, second] = pickCalls.map((pc) => rectBefore(pc, 8));
+  const box = jumpTarget(sub.at(listCall), listCall);
+  const window = jumpTarget(sub.at(pickCalls[0]!), pickCalls[0]!);
+  if (jumpTarget(sub.at(pickCalls[1]!), pickCalls[1]!) !== window) return menu;
+  if (![list, first!, second!].every((r) => sub.inside(r) && sub.inside(r + RECT_TEXT_X)))
+    return menu;
+  const textX = (rect: number) => signed16(sub.code.readUInt16LE(rect + RECT_TEXT_X - sub.base));
+  if (textX(first!) !== textX(second!)) return menu;
+
   return {
     externs: {
       rf_hall_seated: seated,
@@ -412,12 +482,25 @@ export function prepareHallMeals(
       rf_hall_save: saveObject,
       rf_hall_hud: hud,
       rf_hall_box_open: boxOpen!,
+      rf_kitchen_counts: counts,
+      rf_kitchen_level: level,
+      rf_kitchen_categories: categories,
+      rf_kitchen_box: box,
+      rf_kitchen_list: list,
+      rf_kitchen_list_x: textX(list),
+      rf_kitchen_window: window,
+      rf_kitchen_first: first!,
+      rf_kitchen_second: second!,
+      rf_kitchen_pick_x: textX(first!),
     },
     calls: [
       { call: sitDownCall, target: seated, overlay: lobbyTask },
       { call: seatedCall, target: seated, overlay: lobbyTask },
       { call: drinkCall, target: drink, overlay: lobbyTask },
       ...nameCalls.map((call) => ({ call, target: names! })),
+      // The kitchen's menu is only ever open in town, with a save loaded.
+      { call: listCall, target: box, overlay: gameSub, afterSave: true },
+      ...pickCalls.map((call) => ({ call, target: window, overlay: gameSub, afterSave: true })),
     ],
   };
 }
@@ -427,7 +510,7 @@ export const hallMealsObjects = () => decodeObjects(HALL_MEALS_OBJECTS);
 export const hallMealsReport = (): Report => ({
   title: "Hall meals",
   notes: [
-    "Sitting down at the Gathering Hall's big table opens the Felyne Kitchen's meal menu, with the same ingredients and price as the kitchen's (by the chefs hired and the first chef's level). After a meal the hunter drinks, and keeps drinking while the kitchen's messages show; then the hunter's seated, with the table's actions as usual. The name plates are hidden meanwhile. Once a meal's eaten, the table is a table again until the next quest, as the kitchen is.",
+    "Sitting down at the Gathering Hall's big table opens the Felyne Kitchen's meal menu, with the same ingredients and price as the kitchen's (by the chefs hired and the first chef's level). After a meal the hunter drinks, and keeps drinking while the kitchen's messages show; then the hunter's seated, with the table's actions as usual. The name plates are hidden meanwhile. Once a meal's eaten, the table is a table again until the next quest, as the kitchen is. The menu, at the table and in the kitchen, shows each ingredient's category as an item's icon left of its name: Raw Meat for meat, Herb for vegetables, a fish, seeds (yellow for bran, orange for fruit) and drinks (white for milk, orange for drinks).",
   ],
   lines: [],
   summary: "Hall meals: the kitchen's menu at the Gathering Hall's table",
