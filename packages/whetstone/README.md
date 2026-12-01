@@ -1811,7 +1811,7 @@ a stat:
 - Poogie's Pen (south-east): Poogie's luck (`poogie.enabled`), stronger and
   more often, gated by Bonded: hunts cleared after a happy pet, from 150 to
   1,000. See "Poogie's Pen" under Poogie's luck.
-- The Pact island (south, below Poogie's Pen), only on a randomfu disc with Hunter's
+- The Pact island (south, below Poogie's Pen), only on a disc with Hunter's
   Pact on: the pact's rewards, gated by pact marks and jackpots kept.
 
 Notables are larger seals, keystones larger still. A perk that isn't in
