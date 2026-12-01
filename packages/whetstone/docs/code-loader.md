@@ -655,9 +655,10 @@ allocates, not in freed Guild Card slots:
   entries when it finds that mark, or `RFU1` at slot 3 (from discs before
   the mark), then clears the mark. The other way, a save with more than 3
   cards loaded on a disc with the blob in the cards loses cards 4 on.
-- **Cost.** 242 of the cave's 276 words with every feature on (36 more
-  than in the cards: the block's name, three status words, the call and
-  the gate's check of `loaded`).
+- **Cost.** 36 words more than in the cards (the block's name, three
+  status words, the call and the gate's check of `loaded`). With every
+  feature on that's 279 of the cave's 276 words, so the START menu entry
+  and the options that go in with it are left out.
 
 ## Damage numbers
 
