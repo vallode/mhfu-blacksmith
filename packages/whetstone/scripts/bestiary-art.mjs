@@ -15,9 +15,7 @@ import { fileURLToPath } from "node:url";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "../../..");
 const models = path.join(root, "apps/blacksmith/public/models/monsters");
-const { MeshoptDecoder } = await import(
-  path.join(root, "apps/blacksmith/node_modules/three/examples/jsm/libs/meshopt_decoder.module.js")
-);
+const { MeshoptDecoder } = await import("three/examples/jsm/libs/meshopt_decoder.module.js");
 await MeshoptDecoder.ready;
 
 /** The cutaway's grid: W x H cells, each CELL pixels square in game. */

@@ -148,6 +148,21 @@ test("hook 8 takes the Monster List's run and draw, made only with a save loaded
   );
 });
 
+test("a disc whose Monster List code doesn't match gets no Bestiary, and says why", () => {
+  /** The fixture game with one EBOOT word at `vaddr` changed. */
+  const broken = (vaddr: number, word: number) => {
+    const game = bestiaryGame();
+    game.eboot.writeUInt32LE(word, 0x100 + vaddr - 0x08804000);
+    return prepareBestiary(game);
+  };
+  // Reference's run doesn't match: `sw $v1, 0x5E8($s1)` became a nop.
+  assert.equal(typeof broken(BESTIARY_LIST.reference + 0xc, 0), "string");
+  // Its draw's Monster List call isn't a `jal`.
+  assert.equal(typeof broken(BESTIARY_LIST.referenceDraw + LIST_DRAW_CALL, 0), "string");
+  // Nor the Combo List's before it.
+  assert.equal(typeof broken(BESTIARY_LIST.referenceDraw + 0xa0, 0), "string");
+});
+
 const BLOB = 0x099a1820;
 const HOOKS = 0x08901d38;
 const SAVE = 0x09999c60;
@@ -162,12 +177,12 @@ const EXTERNS = {
 const B = { up: 0x10, right: 0x20, down: 0x40, left: 0x80, l: 0x100, r: 0x200, triangle: 0x1000 };
 
 /** The blob with the Bestiary, its hooks, and the menu's calls to them, in a CPU. */
-function book() {
+function book(externs: Record<string, number> = {}) {
   const bestiary = prepareBestiary(bestiaryGame()) as Bestiary;
   const blob = linkBlob(
     [...decodeObjects(RUNTIME_OBJECTS), ...bestiaryObjects()],
     BLOB,
-    EXTERNS,
+    { ...EXTERNS, ...externs },
     Infinity,
     {
       rf_bestiary: bestiary.data,
@@ -225,6 +240,10 @@ test("the Monster List is the book: its pages, kinds of damage and families", ()
   assert.ok(f.prints.includes("- Flying Wyverns"), "the first family, open");
   assert.ok(f.prints.includes("Rathian"), "its first monster, chosen");
   assert.ok(f.prints.includes("Overview"));
+  assert.ok(
+    f.prints.some((p) => p.endsWith("~B00 Back")),
+    "○ goes back on EU and US",
+  );
   assert.ok(f.fills > 100 && f.fills < 2500, `${f.fills} fills`);
   const overview = f.fills;
 
@@ -257,4 +276,10 @@ test("the Monster List is the book: its pages, kinds of damage and families", ()
   f = g.frame(B.l);
   f = g.frame(B.l);
   assert.ok(f.prints.some((p) => p.includes("Poison")));
+});
+
+test("on a disc whose menus back out with ×, the help says ×", () => {
+  const f = book({ rf_menu_back: 0x4000 }).frame();
+  assert.ok(f.prints.some((p) => p.endsWith("~B01 Back")));
+  assert.ok(!f.prints.some((p) => p.includes("~B00")));
 });

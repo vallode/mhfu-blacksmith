@@ -934,7 +934,10 @@ export function applyMods(
                 rf_perks_tactician_gear_site: NO_SITE,
               }),
           },
-          data,
+          // The Bestiary's table goes out with its code.
+          data: lean
+            ? Object.fromEntries(Object.entries(data).filter(([name]) => name !== "rf_bestiary"))
+            : data,
         });
       };
       let loader = install(false);
@@ -1069,7 +1072,7 @@ export function applyMods(
             : notApplied(
                 "Bestiary",
                 loader.applied
-                  ? "it goes in with the START menu entry, which didn't fit"
+                  ? "it goes in with the START menu's hook calls, which didn't fit"
                   : "the code loader isn't on this disc",
               ),
         );

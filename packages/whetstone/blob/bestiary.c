@@ -33,6 +33,8 @@
 extern const u8 rf_fill[];     /* fill(hud, x, y, w, h, r, g, b, [sp] alpha) */
 extern u8 *const rf_printer[]; /* the global holding the text printer */
 extern const u8 rf_print[];    /* print(printer, x, y, format, ...): reads ~C and ~B codes */
+/* This disc's back button (weak: EU/US ○); JP discs back out with ×. */
+__attribute__((weak)) extern const u8 rf_menu_back[];
 /* Built per disc (src/patches/bestiary.ts). */
 extern const u8 rf_bestiary[];
 /* Hook 8's site for the list's run call; its draw call's follows. */
@@ -193,7 +195,8 @@ static void sheet(s32 cx, s32 cy, s32 hw, s32 hh, s32 s, s32 c, u32 rgb) {
  * {x, y, attr, text} each, counts at +0x134), a run for each line and each
  * colour code, and keeps the glyph size and colour with each run. So a line
  * starts in its colour by setting the printer's (a leading code would cost
- * an empty run), and changes colour mid-line only where it must.
+ * an empty run), changes colour mid-line only where it must, and ends a line
+ * that does with ~C00.
  */
 #define PRINTER_GLYPH_W 0x12c
 #define PRINTER_GLYPH_H 0x12d
@@ -225,6 +228,13 @@ static void number_in(u32 n, u32 width) {
 #define LARGE 14
 #define COL 6
 static void print_in(s32 x, s32 y, u32 colour, u32 size) {
+  /* A line that changes colour ends the coloured run with ~C00. */
+  for (u32 k = 0; k + 1 < used; k++) {
+    if (line[k] == '~' && line[k + 1] == 'C') {
+      put("~C00");
+      break;
+    }
+  }
   u8 *printer = *rf_printer;
   printer[PRINTER_GLYPH_W] = printer[PRINTER_GLYPH_H] = (u8)size;
   printer[PRINTER_COLOUR] = (u8)colour;
@@ -587,7 +597,9 @@ static void draw_status(const struct entry *e) {
 }
 
 static void draw_help(void) {
-  put("~B04~B05 Page   ~B02 Damage   ~B00 Back");
+  const u32 back = rf_menu_back ? (u32)rf_menu_back : RF_BUTTON_CIRCLE;
+  put(back == RF_BUTTON_CROSS ? "~B04~B05 Page   ~B02 Damage   ~B01 Back"
+                              : "~B04~B05 Page   ~B02 Damage   ~B00 Back");
   print(PAGE_X + 44, PAGE_Y + PAGE_H - 15, TAUPE);
 }
 
