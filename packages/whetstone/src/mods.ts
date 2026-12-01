@@ -99,7 +99,6 @@ import {
   patchVillageChest,
   villageChestReport,
 } from "./patches/village-chest.js";
-import { monsterListReport, patchMonsterList } from "./patches/monster-list.js";
 import { disableOnline, offlineReport } from "./patches/no-online.js";
 import { addNodeMap } from "./patches/node-map.js";
 import { paintReport, patchPaintStays } from "./patches/paint.js";
@@ -1215,9 +1214,6 @@ export function applyMods(
       patchVillageChest(edits, chest);
       reports.push(villageChestReport(chest));
     }
-  }
-  if (settings["monsterList.slainCaptured"]) {
-    reports.push(monsterListReport(patchMonsterList(game.eboot, edits)));
   }
   const buttonIcons = settings["mods.buttonIcons"];
   if (buttonIcons !== "psp") reports.push(addButtonIcons(game, edits, buttonIcons));

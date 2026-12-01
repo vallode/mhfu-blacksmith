@@ -116,7 +116,6 @@ Guild Cards at 3 (see "Code loader"); the table says which.
 | `guild.perks`               | on       | The Guild Hall Felyne keeps a tree of perks that Guild Points will buy for good (caps Guild Cards); off in randomfu              |
 | `hall.meals`                | on       | Sitting at the Gathering Hall's big table opens the Felyne Kitchen's meal menu, by the chefs hired (caps Guild Cards)            |
 | `hall.equipment`            | on       | The Gathering Hall's Item Box has the house's Change Equipment, so weapon and armor can be changed in the hall                   |
-| `monsterList.slainCaptured` | off      | The Monster List's card shows slain and captured counts, from the save, in place of one hunted count                             |
 | `monsterList.bestiary`      | on       | The Monster List becomes a Bestiary: descriptions, weaknesses, a hitzone cutaway and table, status tolerances (caps Guild Cards) |
 | `boot.skip`                 | `normal` | A faster start: `title` (no notice, logos or intro movie) or `village` (straight into the last hunter)                           |
 
@@ -2417,15 +2416,8 @@ played.
 
 ## Monster List
 
-`monsterList.slainCaptured` changes the card the Monster List (the menu
-with the Combo List and Comrade Info) shows for a monster: its "No. Hunted"
-line becomes "Slain: n Captured: n".
-Nothing in the save changes; the counts are the ones the game keeps on any
-disc, so hunts from before the patch count, and the save still loads on an
-unmodified disc. It's an EBOOT patch (`src/patches/monster-list.ts`), no
-blob, so it doesn't cap Guild Cards.
-
-What it found (the EBOOT, statically on EU and matched on JP):
+What the game keeps (the EBOOT, statically on EU and matched on JP), which
+the Bestiary reads:
 
 - The save keeps slain and captured apart: a u16 per emID of captures at
   `save + 0x44CC` and of kills at `+0x46E8`, each capped at 9999, beside the
@@ -2434,17 +2426,10 @@ What it found (the EBOOT, statically on EU and matched on JP):
   by the kill and capture code, see "Monster health") are added to them.
 - A Monster List entry is a crown group, a list of emIDs (variants
   together). Two functions sum a group's slain and captured counts, and a
-  third adds them, capped at 9999: that's what the card shows, as message
-  90 ("No. Hunted:%d"), and whether it shows the record sizes.
+  third adds them, capped at 9999: that's what the game's card shows, as
+  message 90 ("No. Hunted:%d"), and whether it shows the record sizes.
 - The Guild Card's Monster Log stores only the sum, in 14 bits of the card
-  that is traded with other hunters, so it's left as it is.
-
-The patch rewrites the two group sums as one function that returns both, a
-second that prints the line, and the sum in place. The card's line calls
-the new one and keeps the sum where the card reads it. The text is English
-on every disc, like Send All to Item Box's row: the game's message would
-need a second number. The card's window is 35 half-width columns; the line
-is at most 25 characters. Not yet seen in game.
+  that is traded with other hunters.
 
 ### Bestiary
 
@@ -2467,8 +2452,7 @@ behind askew. The front page is the chosen monster's, one of three:
 
 Up and down pick a monster, left and right jump a family, L and R turn the
 page, △ and □ change the kind of damage. ○ goes back to Reference and
-START closes the menu, as for the game's list. When it's on,
-`monsterList.slainCaptured` has nothing to show: the game's card is gone.
+START closes the menu, as for the game's list.
 
 Its table, `rf_bestiary` (`src/patches/bestiary.ts`), is built per disc:
 hitzones, base HP and tolerances from `game_task.ovl`'s monster table
