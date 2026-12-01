@@ -16,6 +16,7 @@
  */
 import {
   armorWords,
+  currentArmorWord,
   hasArmorWord,
   searchLinkPath,
   type SearchLink,
@@ -133,7 +134,7 @@ export function setRequestPrompt(index: BotIndex): string {
     "- rank: the highest rank to use armor from (Low Rank, High Rank, G Rank). null if not said.",
     "- hunterType: Blademaster for melee weapons, Gunner for bows and bowguns. null if not said and no weapon implies it.",
     "- weaponSlots: the weapon's decoration slots, if said.",
-    '- never: for "no X gear" or "without X", the words naming that armor (often the monster). The game cuts long names short, so give each spelling the list has ("White" and "Wht").',
+    '- never: for "no X gear" or "without X", the words naming that armor (often the monster). The game cuts long names short, so give each spelling the list has ("Rathalos" and "Rthlos").',
     "- always: a piece the player wants in every set, by slot and the word naming its armor.",
     "- monster: the monster the set is for, if named. It doesn't change the search; the reply links to it.",
     "- unmatched: any part of the request you couldn't map, as the player wrote it. Never guess a skill the player didn't ask for.",
@@ -233,7 +234,7 @@ export function resolveSetRequest(index: BotIndex, answer: SetRequest): Resolved
   // the reply counts the ones this search could have used.
   const never: string[] = [];
   const excluded = new Map<string, ArmorEntry>();
-  for (const word of new Set(req.never)) {
+  for (const word of new Set(req.never.map(currentArmorWord))) {
     const pieces = index.armor.filter((a) => hasWord(a, word));
     if (pieces.length === 0) {
       unmatched.push(word);
@@ -343,7 +344,7 @@ export function keywordTranslator(index: BotIndex): Translator {
     const skills = found.sort((a, b) => a.at - b.at).map((f) => f.name);
     const words = armorWordList(index);
     const never = [...text.matchAll(/\b(?:no|without|not|except|avoid)\s+([\p{L}\p{N}-]+)/gu)]
-      .map((m) => words.find((w) => normalize(w) === m[1]))
+      .map((m) => words.find((w) => normalize(w) === normalize(currentArmorWord(m[1]!))))
       .filter((w): w is string => w !== undefined);
     const slots = /\b([1-3])\s*(?:slot|slots)\b/.exec(text);
     const monster =

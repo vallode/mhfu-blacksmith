@@ -29,24 +29,23 @@ test("versions are grouped across ranks, low rank first", () => {
   assert.deepEqual(names("helmet", "Garuga Helm S"), [
     "Yian Garuga Helm",
     "Garuga Helm S",
-    "Yian Garuga Helm X",
+    "Garuga Helm X",
   ]);
 });
 
 test("abbreviated names find their versions", () => {
-  assert.deepEqual(names("leggings", "RthianHeartLeggingsZ"), [
+  assert.deepEqual(names("leggings", "RathHeartLeggingsZ"), [
     "RathianHeartLeggings",
     "RthianHeartLeggingsU",
-    "RthianHeartLeggingsZ",
+    "RathHeartLeggingsZ",
   ]);
-  assert.deepEqual(names("gauntlets", "Wht Fatalis Claw Z"), [
+  assert.deepEqual(names("gauntlets", "White Fatalis Claw Z"), [
     "White Fatalis Claw",
-    "Wht Fatalis Claw Z",
+    "White Fatalis Claw Z",
   ]);
-  assert.deepEqual(names("gauntlets", "Kushala Grasp X"), [
-    "Kushala Embrace",
-    "Kushala Embrace S",
-    "Kushala Grasp X",
+  assert.deepEqual(names("waist", "Golden Moon Coil Z"), [
+    "Golden Moon Tasset",
+    "Golden Moon Coil Z",
   ]);
 });
 

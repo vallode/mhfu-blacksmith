@@ -6,7 +6,7 @@
     "expect": {
       "rank": "g-rank",
       "hunterType": "Gunner",
-      "skills": ["Evade +2", "Auto Reload"],
+      "skills": ["Evade +2", "Auto-Reload"],
       "never": ["Fatalis"],
       "monster": "Rajang"
     }
@@ -15,7 +15,7 @@
     "id": "exact-names",
     "tags": ["exact"],
     "request": "G rank gunner set with Evade +2 and Auto Reload",
-    "expect": { "rank": "g-rank", "hunterType": "Gunner", "skills": ["Evade +2", "Auto Reload"] }
+    "expect": { "rank": "g-rank", "hunterType": "Gunner", "skills": ["Evade +2", "Auto-Reload"] }
   },
   {
     "id": "razor-crit-draw",
@@ -109,13 +109,13 @@
     "id": "jp-gunner",
     "tags": ["japanese"],
     "request": "G級 ガンナー 回避性能+2 自動装填",
-    "expect": { "rank": "g-rank", "hunterType": "Gunner", "skills": ["Evade +2", "Auto Reload"] }
+    "expect": { "rank": "g-rank", "hunterType": "Gunner", "skills": ["Evade +2", "Auto-Reload"] }
   },
   {
     "id": "jp-blade",
     "tags": ["japanese"],
     "request": "見切り+3と業物の剣士装備",
-    "expect": { "hunterType": "Blademaster", "skills": ["Reckless Abandon +3", "Sharp Sword"] }
+    "expect": { "hunterType": "Blademaster", "skills": ["Reckless Abandon+3", "Sharp Sword"] }
   },
   {
     "id": "narga",
@@ -174,14 +174,14 @@
       "rank": "g-rank",
       "hunterType": "Blademaster",
       "skills": ["Evade +2", "Sharpness +1"],
-      "never": ["Ucamulbas"]
+      "never": ["Ukanlos"]
     }
   },
   {
     "id": "never-narga-luna",
     "tags": ["never", "armor-name"],
     "request": "gunner, Auto Reload, without Nargacuga or Lunastra gear",
-    "expect": { "hunterType": "Gunner", "skills": ["Auto Reload"], "never": ["Naruga", "Empress"] }
+    "expect": { "hunterType": "Gunner", "skills": ["Auto-Reload"], "never": ["Narga", "Empress"] }
   },
   {
     "id": "never-white-fatalis",
@@ -190,7 +190,7 @@
     "expect": {
       "rank": "g-rank",
       "skills": ["Health +50", "Divine Protection"],
-      "never": ["White", "Wht"]
+      "never": ["White"]
     }
   },
   {
@@ -200,7 +200,7 @@
     "expect": {
       "rank": "g-rank",
       "hunterType": "Gunner",
-      "skills": ["Evade +2", "Auto Reload"],
+      "skills": ["Evade +2", "Auto-Reload"],
       "always": [{ "slot": "helmet", "word": "Kirin" }]
     }
   },
@@ -225,7 +225,7 @@
     "expect": {
       "hunterType": "Gunner",
       "skills": ["Evade +1"],
-      "always": [{ "slot": "waist", "word": "Hypnoc" }]
+      "always": [{ "slot": "waist", "word": "Hypno" }]
     }
   },
   {
@@ -308,7 +308,7 @@
     "id": "typos",
     "tags": ["typo"],
     "request": "evaison +2, autoreload, g rank bowgun",
-    "expect": { "rank": "g-rank", "hunterType": "Gunner", "skills": ["Evade +2", "Auto Reload"] }
+    "expect": { "rank": "g-rank", "hunterType": "Gunner", "skills": ["Evade +2", "Auto-Reload"] }
   },
   {
     "id": "utility",

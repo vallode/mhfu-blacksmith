@@ -35,6 +35,35 @@ export interface SearchLink {
 
 export const SEARCH_LINK_PATH = "/set-builder/";
 
+/**
+ * A skill's name as the game data has it now, for one written before the
+ * data took the disc's spellings: links already shared, and forms saved in
+ * the browser.
+ */
+export function currentSkillName(name: string): string {
+  if (name === "Snow Res") return "Snow Resistance";
+  if (name === "Auto Reload") return "Auto-Reload";
+  return name
+    .replace(/^(Reckless Abandon) ([+-]\d)$/, "$1$2")
+    .replace(/^(Pellet|Crag|Clust) S LV 1 Add$/, "$1 S LV1 Add")
+    .replace(/^(Heat Cancel|Cold Elimination) ?\((Lo|Hi)\)$/, (_, skill, level) =>
+      skill === "Heat Cancel" ? `${skill} [${level}]` : `${skill}[${level}]`,
+    );
+}
+
+/** Armor words (`armorWords`) the game spells otherwise than older links did. */
+const RENAMED_WORDS: Record<string, string> = {
+  naruga: "Narga",
+  hypnoc: "Hypno",
+  volganos: "Lava",
+  hornetaur: "Hornet",
+  ucamulbas: "Ukanlos",
+};
+
+export function currentArmorWord(word: string): string {
+  return RENAMED_WORDS[word.toLowerCase()] ?? word;
+}
+
 /** The address's parameters. A link is one when it has a `skill`. */
 const P = {
   skill: "skill",
@@ -82,7 +111,7 @@ export function parseSearchLink(search: string): SearchLink | null {
   const params = new URLSearchParams(search);
   const skills = params
     .getAll(P.skill)
-    .map((s) => s.trim())
+    .map((s) => currentSkillName(s.trim()))
     .filter(Boolean);
   if (skills.length === 0) return null;
   const link: SearchLink = { skills: [...new Set(skills)], lock: [], exclude: [], never: [] };
@@ -105,7 +134,7 @@ export function parseSearchLink(search: string): SearchLink | null {
     ...new Set(
       params
         .getAll(P.never)
-        .map((w) => w.trim())
+        .map((w) => currentArmorWord(w.trim()))
         .filter(Boolean),
     ),
   ];

@@ -39,7 +39,7 @@ describe("the schema", () => {
 
   it("lists the data's skills, armor words and large monsters", () => {
     const skills = schema.properties.skills!.items!.enum!;
-    assert.ok(skills.includes("Evade +2") && skills.includes("Auto Reload"));
+    assert.ok(skills.includes("Evade +2") && skills.includes("Auto-Reload"));
     assert.ok(!skills.includes("Attack Down (Small)"), "no negative skills");
     const words = schema.properties.never!.items!.enum!;
     assert.ok(words.includes("Fatalis") && words.includes("Kirin"));
