@@ -93,9 +93,21 @@ const POOGIE_EXTERNS = {
   rf_poogie_hunters: 0x09a4f0c4,
 };
 /** Bonded, Poogie's Pen's milestone, in Whetstone's save data (blob/rf.h). */
-const BONDED = SAVE + 0x666e0 + 256;
+const BONDED = SAVE + 0x666e0 + 2048;
 /** `struct rf_save_data`'s perks (`blob/rf.h`): a bit per perk owned. */
 const PERKS = SAVE + 0x666e0 + 0x7c4;
+/** Poogie's Pen's perks, in their bits' order in poogie_perks (blob/rf.h, RF_POOGIE_*). */
+const POOGIE_PERK_NAMES = [
+  "Poogie's Pen",
+  "Rare Scent",
+  "Truffle Hunter",
+  "Belly Rub",
+  "Gentle Hands",
+  "Lingering Luck",
+  "Faithful Friend",
+  "Poogie's Devotion",
+];
+const POOGIE_OWNED = BONDED + 4;
 /** The tree's perks by name, in their order (`blob/perks-chart.h`). */
 const NAMES = [
   ...readFileSync(new URL("../blob/perks-chart.h", import.meta.url), "utf8").matchAll(
@@ -237,14 +249,23 @@ function hall({ points = 5000, board = false, felyne = false, poogie = false } =
   cpu.setU32(GUILD_POINTS, points);
   cpu.setU32(HUNTER + 0x2f4, 0);
   cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  // Poogie's Pen's perks are owned by their bit in poogie_perks, not `perks` (blob/rf.h).
   const own = (...names: string[]) => {
     for (const n of names) {
+      const pen = POOGIE_PERK_NAMES.indexOf(n);
+      if (pen >= 0) {
+        cpu.setU8(POOGIE_OWNED, cpu.u8(POOGIE_OWNED) | (1 << pen));
+        continue;
+      }
       const k = at(n);
       cpu.setU32(PERKS + (k >> 5) * 4, cpu.u32(PERKS + (k >> 5) * 4) | (1 << (k & 31)));
     }
   };
-  const owns = (name: string) =>
-    ((cpu.u32(PERKS + (at(name) >> 5) * 4) >>> (at(name) & 31)) & 1) === 1;
+  const owns = (name: string) => {
+    const pen = POOGIE_PERK_NAMES.indexOf(name);
+    if (pen >= 0) return ((cpu.u8(POOGIE_OWNED) >> pen) & 1) === 1;
+    return ((cpu.u32(PERKS + (at(name) >> 5) * 4) >>> (at(name) & 31)) & 1) === 1;
+  };
 
   /** A frame: the pad, then the talk (if one runs), and what it returned. */
   const frame = (buttons = 0, talking = true) => {

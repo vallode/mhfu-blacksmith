@@ -937,8 +937,10 @@ What the game does (EU):
 
 How Whetstone does it:
 
-- The perks are bits in Whetstone's save data, at their places in the
-  chart (`RF_POOGIE_PERKS`, `blob/rf.h`); `blob/poogie.c` reads them, and
+- The perks are found in the chart by name and owned by a bit each in
+  their own byte of Whetstone's save data (`poogie_perks`, `blob/rf.h`),
+  not the chart's perk bits, so they don't count against its 256 perks and
+  can move in the chart; `blob/poogie.c` reads them, and
   `blob/perks-poogie.c` sells them and asks `poogie.c` which it can do.
   Bonded and Lingering Luck's carry are new fields at the end of the save
   data. Bonded counts on the rewards hook, which runs only for a cleared

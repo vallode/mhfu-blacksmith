@@ -52,8 +52,12 @@ export const site: Messages["site"] = {
     progress: "Progreso",
     questProgress: {
       label: "Progreso de misiones",
-      note: "La misión de gremio más alta que puedes aceptar. Se ocultan las armas y armaduras que necesitan materiales de misiones posteriores. Las misiones de la aldea cuentan como rango bajo.",
+      note: "La misión de gremio más alta que puedes aceptar. Las armas y armaduras que necesitan materiales de misiones posteriores se atenúan en los árboles. Las misiones de la aldea cuentan como rango bajo.",
       all: "Mostrar todo",
+    },
+    hideOutOfReach: {
+      label: "Ocultar lo inalcanzable",
+      note: "Quita de los árboles las armas y armaduras que superan tu progreso de misiones, en vez de atenuarlas.",
     },
     hunter: "Cazador",
     hunterNote: (link: ReactNode): ReactNode => [

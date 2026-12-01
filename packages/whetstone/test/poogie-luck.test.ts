@@ -188,10 +188,9 @@ const GAME_PICKER_CODE = [
   0x03e00008,
   0x27bd0020,
 ];
-/** Poogie's Pen's perks in `struct rf_save_data` (blob/rf.h): its `perks` bits from 236, and Bonded. */
-const POOGIE_PERKS = 236;
-const PERKS_OFFSET = 196;
-const BONDED_OFFSET = 256;
+/** Poogie's Pen in `struct rf_save_data` (blob/rf.h): Bonded, then carry, seeded and the perks' bits. */
+const BONDED_OFFSET = 2048;
+const POOGIE_OWNED_OFFSET = BONDED_OFFSET + 4;
 const PEN = 0;
 const RARE = 1;
 const TRUFFLE = 2;
@@ -278,12 +277,10 @@ function machine(
   const setHappy = (n: number) => cpu.setU16(DATA + 8, n);
   /** A cleared quest's rewards hook. */
   const rewards = () => cpu.call(blob.symbols.get(`rf_hook${HOOK.rewards}`)!, [0x09f00000]);
-  /** Owns Poogie's Pen perk `k` (its bit in the Guild perks' `perks`). */
+  /** Owns Poogie's Pen perk `k` (its bit in poogie_perks). */
   const own = (k: number, on = true) => {
-    const bit = POOGIE_PERKS + k;
-    const at = DATA + PERKS_OFFSET + (bit >> 5) * 4;
-    const mask = 1 << (bit & 31);
-    cpu.setU32(at, on ? (cpu.u32(at) | mask) >>> 0 : (cpu.u32(at) & ~mask) >>> 0);
+    const at = DATA + POOGIE_OWNED_OFFSET;
+    cpu.setU8(at, on ? cpu.u8(at) | (1 << k) : cpu.u8(at) & ~(1 << k));
   };
   const bonded = () => cpu.u16(DATA + BONDED_OFFSET);
   const setBonded = (n: number) => cpu.setU16(DATA + BONDED_OFFSET, n);
@@ -544,7 +541,9 @@ test("Whetstone's save data is cleared on first use and kept after", () => {
   assert.equal(m.cpu.u32(DATA), 0);
   // All zero, but Poogie's Pen's mark that Bonded has started from the happy hunts.
   const seeded = BONDED_OFFSET + 3;
-  assert.ok(m.cpu.bytes(DATA + 8, 4208).every((b, k) => b === (k + 8 === seeded ? 1 : 0)));
+  assert.ok(m.cpu.bytes(DATA + 8, 4204).every((b, k) => b === (k + 8 === seeded ? 1 : 0)));
+  // The blob is in the cards here, which the slot's last word marks (runtime.c).
+  assert.equal(m.cpu.u32(DATA + 4212), 0x31434652);
   assert.equal(m.cpu.u32(DATA + 4216), 0x12345678);
   m.setHappy(12);
   m.init(1);

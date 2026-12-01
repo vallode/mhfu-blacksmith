@@ -16,6 +16,7 @@ import { useLocale } from "@/context/LanguageContext";
 import type { MaterialCheck } from "@/lib/hunter-progress";
 import { rowStatus, treeRowKey } from "@/lib/tree-filter";
 import { rowsAbove } from "@/lib/tree-visibility";
+import { isAvailable } from "@/lib/min-rank";
 import type { WeaponTreeNode } from "@/lib/types";
 import type { GameTextKind } from "@/lib/i18n/game-text";
 
@@ -210,7 +211,7 @@ const WeaponTreeRow = memo(function WeaponTreeRow({
   const progress = useHunterProgress();
   const { t, game, formatNumber } = useLocale();
   const tt = t.equipment.tree;
-  const { markOwned, showCraftProgress } = usePreferences().prefs;
+  const { markOwned, showCraftProgress, questProgress, hideOutOfReach } = usePreferences().prefs;
   const from = node.parentHref ?? parentHref;
   const filtered = useTreeFilterResult()?.rows.get(treeRowKey(node, from));
   const status = filtered ?? rowStatus(node, sectionType, basePath, from, progress);
@@ -219,6 +220,9 @@ const WeaponTreeRow = memo(function WeaponTreeRow({
   const craft = showCraftProgress ? status.craft : null;
   // The page's own row stays bright, whatever the filter.
   const dimmed = filtered ? !filtered.match : !!node.dimmed && !isActive;
+  // Past the hunter's quest progress: faded in place, unless the Options
+  // page has those rows hidden instead (useVisibleTree).
+  const outOfReach = !hideOutOfReach && !isActive && !isAvailable(node.min_rank, questProgress);
   const showPips = craft != null && craft.status !== "unknown";
   const ready = craft?.status === "ready" ? craft : null;
   // Weapons are forged; jewels are made.
@@ -254,8 +258,8 @@ const WeaponTreeRow = memo(function WeaponTreeRow({
     isExternal && "text-muted",
     // The current page's row keeps a steady (non-pulsing) highlight.
     isActive && "before:animate-none before:[background:var(--gradient-hover-glow)]",
-    // Ruled out by the tree filter.
-    dimmed && filteredOut,
+    // Ruled out by the tree filter, or by the hunter's quest progress.
+    (dimmed || outOfReach) && filteredOut,
   );
 
   const inner = (
@@ -272,6 +276,7 @@ const WeaponTreeRow = memo(function WeaponTreeRow({
       {/* Owned pieces get gold names, as in the game's lists. */}
       <p className={cn("truncate", owned && "text-gold")}>{game.name(nameKind, node.name)}</p>
       {owned && <span className="sr-only">{tt.ownedNote}</span>}
+      {outOfReach && <span className="sr-only">{tt.outOfReachNote}</span>}
       {ready && (
         <span className="sr-only">
           {ready.via === "upgrade" ? tt.canUpgradeNote : jewel ? tt.canMakeNote : tt.canForgeNote}

@@ -96,7 +96,7 @@ jobs:
           persist-credentials: false
 
       # The pnpm version comes from packageManager in package.json.
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
 
       - uses: actions/setup-node@v5
         with:
@@ -107,7 +107,7 @@ jobs:
 
       # Next's webpack cache: without it every deploy compiles the site from
       # scratch. The newest cache for the same lockfile is the best start.
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: apps/blacksmith/.next/cache
           key: blacksmith-next-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('apps/blacksmith/src/**', 'apps/blacksmith/*.mjs', 'apps/blacksmith/*.json') }}
@@ -192,7 +192,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
 
       - uses: actions/setup-node@v5
         with:

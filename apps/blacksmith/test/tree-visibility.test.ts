@@ -53,9 +53,9 @@ describe("pruneTree", () => {
     assert.equal(pruned[0].parentHref, "/t/b/");
   });
 
-  it("keeps the row the page is on, and never hides a row of unknown rank", () => {
+  it("keeps the row the page is on, and hides a row with no known route", () => {
     const tree = [node("a", high(7)), node("b", undefined), node("c", high(9))];
-    assert.deepEqual(outline(pruneTree(tree, progress, { hrefOf, keepSlug: "c" })), ["b", "c"]);
+    assert.deepEqual(outline(pruneTree(tree, progress, { hrefOf, keepSlug: "c" })), ["c"]);
   });
 
   it("hides an alias row with its hidden parent, rather than moving it up", () => {

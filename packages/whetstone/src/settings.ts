@@ -465,7 +465,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     key: "guild.perks",
     section: "Guild Hall",
     label: "Guild perks",
-    help: "A preview: the Guild Hall Felyne shows the tree of perks Guild Points will buy for good, opened by hunting each monster, questing in each area and more. Its perks can't be bought yet.",
+    help: "The Guild Hall Felyne keeps a tree of perks Guild Points buy for good, opened by hunting each monster, questing in each area and more.",
     type: { kind: "boolean" },
     default: false,
   },
