@@ -132,7 +132,7 @@ export function StatList({ children, armor }: { children: React.ReactNode; armor
         "flex flex-col gap-y-[13px] mobile:gap-y-[0.9rem]",
         "[&>div]:flex [&>div]:gap-[0.5rem] [&>div]:leading-none",
         armor &&
-          "grid grid-cols-[repeat(auto-fill,minmax(calc(17*var(--cell)),1fr))] gap-x-[1.6rem]",
+          "@container grid grid-cols-[repeat(auto-fill,minmax(calc(17*var(--cell)),1fr))] gap-x-[1.6rem]",
       )}
     >
       {children}
@@ -165,12 +165,26 @@ export function Stat({
       <p
         className={cn(
           "flex min-w-0 flex-wrap gap-y-[0.6rem]",
-          armor ? "w-cells-4 justify-end text-white" : "grow basis-[min-content]",
+          armor ? "relative w-cells-4 justify-end text-white" : "grow basis-[min-content]",
         )}
       >
         {children}
       </p>
     </div>
+  );
+}
+
+/**
+ * An armor stat's second figure, under the first. With one column of stats
+ * (too narrow for two of 17 cells: each --cell is 1ch + 0.14em) there is
+ * room beside it, so it hangs off the value's right instead, leaving the
+ * first figure in line with the other rows.
+ */
+export function StatExtra({ children }: { children: React.ReactNode }) {
+  return (
+    <span className="ml-(--cell) text-white opacity-20 @max-[calc(34ch+4.76em+1.6rem)]:absolute @max-[calc(34ch+4.76em+1.6rem)]:left-full">
+      {children}
+    </span>
   );
 }
 
