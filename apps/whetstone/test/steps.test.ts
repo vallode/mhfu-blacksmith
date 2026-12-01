@@ -66,6 +66,8 @@ test("Recommended turns on the quality-of-life mods, and Defaults is the library
     "pouch.bulkCombine",
     "pouch.itemSets",
     "house.look",
+    "house.onQuest",
+    "village.chest",
     "hall.meals",
     "hall.equipment",
   ] as const) {
@@ -85,6 +87,8 @@ test("Recommended turns on the quality-of-life mods, and Defaults is the library
       "pouch.bulkCombine",
       "pouch.itemSets",
       "house.look",
+      "house.onQuest",
+      "village.chest",
       "guild.perks",
       "hall.meals",
       "hall.equipment",

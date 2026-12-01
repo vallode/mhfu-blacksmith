@@ -49,6 +49,8 @@ export interface WhetstoneSettings {
   "pouch.bulkCombine": boolean;
   "pouch.itemSets": boolean;
   "house.look": boolean;
+  "house.onQuest": boolean;
+  "village.chest": boolean;
   "guild.perks": boolean;
   "hall.meals": boolean;
   "hall.equipment": boolean;
@@ -464,6 +466,22 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     section: "Hair & Clothes",
     label: "Change face, gender and voice",
     help: "The house's Hair & Clothes gets Change Face, Change Gender and Change Voice rows, so the face, gender and voice picked at the start can be changed later. Armor only the other gender can wear goes back to the Item Box.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "house.onQuest",
+    section: "House",
+    label: "Enter house on a quest",
+    help: "After taking a village quest, the hunter can still walk into their house (and the Felyne Kitchen) and back out to Pokke Village, to change equipment, grab items or eat without cancelling the quest.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "village.chest",
+    section: "Pokke Village",
+    label: "Item Box in Pokke Village",
+    help: "Places a full Item Box in Pokke Village square opposite the Gathering Hall (between the Village Chief and Peddling Granny), so you can manage items and change equipment right after taking a quest without walking back to the house.",
     type: { kind: "boolean" },
     default: true,
   },

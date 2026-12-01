@@ -111,6 +111,8 @@ Guild Cards at 3 (see "Code loader"); the table says which.
 | `pouch.bulkCombine`         | on       | The pouch's Combine asks how many at "Combine?" and makes them all at once (caps Guild Cards)                                    |
 | `pouch.itemSets`            | on       | An Item Sets row in the Item Box's menu: 16 pouch loadouts to register and load in one press (caps Guild Cards)                  |
 | `house.look`                | on       | Change Face, Gender and Voice rows in the house's Hair & Clothes (caps Guild Cards)                                              |
+| `house.onQuest`             | on       | Enter the house (and Felyne Kitchen) and walk back out to Pokke Village while a village quest is contracted                      |
+| `village.chest`             | on       | Places a full Item Box (with Change Equipment) in Pokke Village square opposite the Gathering Hall                               |
 | `guild.perks`               | on       | The Guild Hall Felyne keeps a tree of perks that Guild Points will buy for good (caps Guild Cards); off in randomfu              |
 | `hall.meals`                | on       | Sitting at the Gathering Hall's big table opens the Felyne Kitchen's meal menu, by the chefs hired (caps Guild Cards)            |
 | `hall.equipment`            | on       | The Gathering Hall's Item Box has the house's Change Equipment, so weapon and armor can be changed in the hall                   |
@@ -2330,6 +2332,59 @@ the house case's tail with the state 0x19. Seen in PPSSPP on the EU disc,
 from a savestate in the hall: the box opened as the house's, Change
 Equipment swapped the weapon (the save and the hunter object both took the
 new one) and the menu closed back to the hall.
+
+## Enter house on a quest
+
+`house.onQuest`: after taking a village quest, the hunter can still walk
+into their House (and from there into the Felyne Kitchen) and back out to
+Pokke Village without cancelling the quest. It's a 12-word in-place patch
+of `lobby_task` (`src/patches/house-quest.ts`), with no blob code.
+
+What it found (`lobby_task.ovl`, EU, US, JP and FUC):
+
+- Interaction type 1 (area doors) looks up the destination entry (`+0` u16
+  destination stage, `+2` bit 0 Gathering Hall online/offline flag) right
+  before the main switch (EU 0x09AAD950).
+- Pressing □ on a non-online door (EU 0x09AAD888) calls `isQuestAccepted`
+  (EU 0x09A7BFA8) and shows "Quest under contract." (`showToast(town, 0)`)
+  when a quest is contracted.
+- Offline stage warps (EU 0x09A71338) only swap the stage overlay and map
+  pack and update the save's stage ID; `lobby_task` stays resident and the
+  contracted quest state remains intact.
+
+The patch rewrites those 12 words so doors entering or leaving the House
+(`stage == 0x42`: Village ↔ House and House ↔ Felyne Kitchen) bypass
+`isQuestAccepted` and go straight to `startWarp`, while Pokke Farm,
+Gathering Hall and Training School doors keep the existing check. Verified
+in PPSSPP on the EU disc.
+
+## Pokke Village Item Box
+
+`village.chest`: places a full Item Box (with Change Equipment, `farm = 0`)
+in Pokke Village square against the eastern wall opposite the Gathering
+Hall (`(10220, -704, 9100)`, facing west), between the Village Chief stairs
+and the Peddling Granny. No blob code and no `DATA.BIN` file size growth
+(`src/patches/village-chest.ts`, matched across EU, US, JP and FUC).
+
+- `stage/st139.pac` (Pokke Village) is a separate file from `stage/st066.pac`
+  (Hunter's House) that ships with identical contents, including the House
+  Item Box as `mesh[19]` group 1 (168 vertices, 105 triangles, texture
+  already in `st139.pac`'s `.TMH`) and 30 unused House wall triangles in
+  `entry[5]`'s `HITS` collision sub-file.
+- The patch narrows `mesh[19]` to draw only group 1, rotates and translates
+  its vertices to the village square, mirrors its wood-textured front/side
+  body panels plus a back lid closure into `mesh[19]` group 0's unused
+  display-list space (`193` vertices, `119` triangles) so every side is
+  solid, and repurposes 6 unused House wall triangles and 2 unused House
+  spatial-grid donor cells in `HITS` into a 3-sided solid collision box in
+  cells `(20, 17)` and `(20, 18)`.
+- `overlay/stage139.ovl` shifts its 4 emitters, dynamic PMO transforms and
+  5 dynamic render entries into the 96-byte zero slack before the static
+  constructor (`+0x7A0..+0x7FF`), leaving `.text`, `StageInfo` and
+  `RenderInfo` in place, to add a 7th interaction point (`type = 6` at
+  `(10120, -704, 9100)`, `radius = 100`, facing east `0x4000`) and a 16th
+  static mesh render entry for `mesh[19]` (`0x13800001`). Verified in
+  PPSSPP on the EU disc.
 
 ## Paint
 
