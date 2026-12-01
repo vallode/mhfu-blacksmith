@@ -128,7 +128,18 @@
         "reload":   { "type": ["string", "null"] },
         "recoil":   { "type": ["string", "null"] },
         "max_attack": { "type": ["integer", "null"] },
-        "rapid_fire":   { "type": ["string", "object", "array", "null"] },
+        "rapid_fire": {
+          "type": ["array", "null"],
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name"],
+            "properties": {
+              "name":  { "type": "string" },
+              "level": { "type": "integer", "minimum": 1 }
+            }
+          }
+        },
         "ammo":         { "type": ["object", "array", "null"] },
         "status_ammo":  { "type": ["object", "array", "null"] },
         "element_ammo": { "type": ["object", "array", "null"] },

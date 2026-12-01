@@ -761,21 +761,24 @@ test("ammo lists compare by ammo name and rapid fire as a trimmed set", () => {
     canonical(ammo, [{ name: "Normal S", capacity: [6, 6, 9] }, disc[0]], "disc", ctx),
   );
 
-  const rapid = { field: "rapid_fire", kind: "joined-set" as const };
+  const rapid = { field: "rapid_fire", kind: "set" as const };
+  const pellet = { name: "Pellet S", level: 1 };
+  const pierce = { name: "Pierce S", level: 2 };
   assert.equal(
-    canonical(rapid, "Pellet S Lv1|Pierce S Lv2 ", "site", ctx),
-    canonical(rapid, "Pierce S Lv2|Pellet S Lv1", "disc", ctx),
+    canonical(rapid, [pellet, pierce], "site", ctx),
+    canonical(rapid, [pierce, pellet], "disc", ctx),
   );
-  assert.equal(canonical(rapid, null, "site", ctx), canonical(rapid, "", "disc", ctx));
-  assert.equal(
-    toSite(rapid, "Normal S Lv1|Flaming S", { rapid_fire: "Normal S Lv1|Flaming" }, ctx),
-    "Normal S Lv1|Flaming S",
+  assert.equal(canonical(rapid, null, "site", ctx), canonical(rapid, [], "disc", ctx));
+  // The old joined string never agrees: build-data rewrites it as a list.
+  assert.notEqual(
+    canonical(rapid, "Pellet S Lv1|Pierce S Lv2", "site", ctx),
+    canonical(rapid, [pellet, pierce], "disc", ctx),
   );
-  // An agreeing list is still written in the disc's order and spelling.
-  assert.equal(
-    toSite(rapid, "Pierce S Lv2|Pellet S Lv1", { rapid_fire: "Pellet S Lv1|Pierce S Lv2 " }, ctx),
-    "Pierce S Lv2|Pellet S Lv1",
-  );
+  // An agreeing list is still written in the disc's order.
+  assert.deepEqual(toSite(rapid, [pierce, pellet], { rapid_fire: [pellet, pierce] }, ctx), [
+    pierce,
+    pellet,
+  ]);
 });
 
 test("mergeCategory takes elements in bow and melee files alike", async () => {

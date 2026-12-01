@@ -1285,7 +1285,10 @@ Known gaps and approximations, tracked in
     `{ u32 WepGunID, u32 flags }` pairs ending at 999, 0x40 bytes after
     `BGModTable`. Its 22 flag bits have their own layout
     (`RAPID_FIRE_BITS`). Four pairs of bits are variants of the same ammo
-    that the site doesn't distinguish.
+    that the site doesn't distinguish. `rapid_fire` is a list of
+    `{ name, level }`, named as the gun's ammo lists name the ammo
+    (`Flame S`, `ThunderS`, `RecovS`, `PoisnS`), with `level` only for ammo
+    that has several.
   - Bows: `BulletCharge` picks the `BowChargeTable` row and
     `RecoilCharge + 1` (at most 4) is the number of charges shown.
     `ShotCoatings` bits 1–6 are the coatings and bits 7–9 the poison,
