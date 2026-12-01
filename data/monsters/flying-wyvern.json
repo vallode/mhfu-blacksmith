@@ -128,7 +128,16 @@
           "total_time": 900
         }
       },
-      "small": true
+      "small": true,
+      "item_effects": {
+        "pitfall_trap": null,
+        "shock_trap": null,
+        "flash_bomb": null,
+        "sonic_bomb": {
+          "only": "flying"
+        },
+        "meat": null
+      }
     },
     {
       "id": 1,
@@ -755,6 +764,23 @@
         "mini": 93,
         "silver": 118,
         "gold": 129
+      },
+      "roar": "small",
+      "wind": "strong",
+      "item_effects": {
+        "pitfall_trap": {
+          "duration": 520,
+          "unnoticed": 832,
+          "enraged": 312
+        },
+        "shock_trap": 240,
+        "flash_bomb": {
+          "duration": 900
+        },
+        "sonic_bomb": null,
+        "meat": {
+          "buildup": 200
+        }
       }
     },
     {
@@ -1293,6 +1319,23 @@
         "mini": 93,
         "silver": 118,
         "gold": 129
+      },
+      "roar": "small",
+      "wind": "strong",
+      "item_effects": {
+        "pitfall_trap": {
+          "duration": 520,
+          "unnoticed": 832,
+          "enraged": 312
+        },
+        "shock_trap": 240,
+        "flash_bomb": {
+          "duration": 900
+        },
+        "sonic_bomb": null,
+        "meat": {
+          "buildup": 200
+        }
       }
     },
     {
@@ -1708,6 +1751,23 @@
         "mini": 93,
         "silver": 118,
         "gold": 129
+      },
+      "roar": "large",
+      "wind": "strong",
+      "item_effects": {
+        "pitfall_trap": {
+          "duration": 520,
+          "unnoticed": 832,
+          "enraged": 312
+        },
+        "shock_trap": 240,
+        "flash_bomb": {
+          "duration": 900
+        },
+        "sonic_bomb": null,
+        "meat": {
+          "buildup": 200
+        }
       }
     },
     {
@@ -2332,6 +2392,23 @@
         "mini": 90,
         "silver": 114,
         "gold": 127
+      },
+      "roar": "small",
+      "wind": "strong",
+      "item_effects": {
+        "pitfall_trap": {
+          "duration": 520,
+          "unnoticed": 832,
+          "enraged": 312
+        },
+        "shock_trap": 240,
+        "flash_bomb": {
+          "duration": 900
+        },
+        "sonic_bomb": null,
+        "meat": {
+          "buildup": 200
+        }
       }
     },
     {
@@ -2868,6 +2945,23 @@
         "mini": 90,
         "silver": 114,
         "gold": 127
+      },
+      "roar": "small",
+      "wind": "strong",
+      "item_effects": {
+        "pitfall_trap": {
+          "duration": 520,
+          "unnoticed": 832,
+          "enraged": 312
+        },
+        "shock_trap": 240,
+        "flash_bomb": {
+          "duration": 900
+        },
+        "sonic_bomb": null,
+        "meat": {
+          "buildup": 200
+        }
       }
     },
     {
@@ -3280,6 +3374,23 @@
         "mini": 90,
         "silver": 114,
         "gold": 127
+      },
+      "roar": "large",
+      "wind": "strong",
+      "item_effects": {
+        "pitfall_trap": {
+          "duration": 520,
+          "unnoticed": 832,
+          "enraged": 312
+        },
+        "shock_trap": 240,
+        "flash_bomb": {
+          "duration": 900
+        },
+        "sonic_bomb": null,
+        "meat": {
+          "buildup": 200
+        }
       }
     },
     {
@@ -3727,6 +3838,21 @@
         "mini": 93,
         "silver": 118,
         "gold": 135
+      },
+      "roar": "large",
+      "wind": "strong",
+      "item_effects": {
+        "pitfall_trap": {
+          "duration": 520,
+          "unnoticed": 832,
+          "enraged": 312
+        },
+        "shock_trap": 300,
+        "flash_bomb": null,
+        "sonic_bomb": null,
+        "meat": {
+          "buildup": 200
+        }
       }
     },
     {
@@ -4116,6 +4242,21 @@
         "mini": 93,
         "silver": 118,
         "gold": 135
+      },
+      "roar": "large",
+      "wind": "strong",
+      "item_effects": {
+        "pitfall_trap": {
+          "duration": 520,
+          "unnoticed": 832,
+          "enraged": 312
+        },
+        "shock_trap": 300,
+        "flash_bomb": null,
+        "sonic_bomb": null,
+        "meat": {
+          "buildup": 200
+        }
       }
     },
     {
@@ -4553,6 +4694,21 @@
         "mini": 93,
         "silver": 118,
         "gold": 129
+      },
+      "roar": "large",
+      "wind": "strong",
+      "item_effects": {
+        "pitfall_trap": {
+          "duration": 520,
+          "unnoticed": 832,
+          "enraged": 312
+        },
+        "shock_trap": 300,
+        "flash_bomb": {
+          "duration": 450
+        },
+        "sonic_bomb": null,
+        "meat": null
       }
     },
     {
@@ -4995,6 +5151,22 @@
         "mini": 97,
         "silver": 123,
         "gold": 135
+      },
+      "roar": "large",
+      "wind": "strong",
+      "tremor": true,
+      "item_effects": {
+        "pitfall_trap": {
+          "duration": 520,
+          "unnoticed": 832,
+          "enraged": 312
+        },
+        "shock_trap": 240,
+        "flash_bomb": {
+          "duration": 450
+        },
+        "sonic_bomb": null,
+        "meat": null
       }
     },
     {
@@ -5438,6 +5610,22 @@
         "mini": 97,
         "silver": 123,
         "gold": 135
+      },
+      "roar": "large",
+      "wind": "strong",
+      "tremor": true,
+      "item_effects": {
+        "pitfall_trap": {
+          "duration": 520,
+          "unnoticed": 832,
+          "enraged": 312
+        },
+        "shock_trap": 300,
+        "flash_bomb": {
+          "duration": 450
+        },
+        "sonic_bomb": null,
+        "meat": null
       }
     },
     {
@@ -5727,6 +5915,22 @@
         "mini": 94,
         "silver": 116,
         "gold": 127
+      },
+      "roar": "large",
+      "wind": "strong",
+      "tremor": true,
+      "item_effects": {
+        "pitfall_trap": null,
+        "shock_trap": 300,
+        "flash_bomb": {
+          "duration": 900,
+          "except_burrowed": true
+        },
+        "sonic_bomb": {
+          "only": "burrowed",
+          "duration": 208
+        },
+        "meat": null
       }
     },
     {
@@ -6017,6 +6221,22 @@
         "mini": 94,
         "silver": 116,
         "gold": 127
+      },
+      "roar": "large",
+      "wind": "strong",
+      "tremor": true,
+      "item_effects": {
+        "pitfall_trap": null,
+        "shock_trap": 300,
+        "flash_bomb": {
+          "duration": 900,
+          "except_burrowed": true
+        },
+        "sonic_bomb": {
+          "only": "burrowed",
+          "duration": 208
+        },
+        "meat": null
       }
     },
     {
@@ -6414,6 +6634,22 @@
         "mini": 97,
         "silver": 123,
         "gold": 139
+      },
+      "roar": "large",
+      "wind": "strong",
+      "tremor": true,
+      "item_effects": {
+        "pitfall_trap": null,
+        "shock_trap": 300,
+        "flash_bomb": {
+          "duration": 900,
+          "except_burrowed": true
+        },
+        "sonic_bomb": {
+          "only": "burrowed",
+          "duration": 208
+        },
+        "meat": null
       }
     },
     {
@@ -6831,6 +7067,22 @@
         "mini": 97,
         "silver": 123,
         "gold": 139
+      },
+      "roar": "large",
+      "wind": "strong",
+      "tremor": true,
+      "item_effects": {
+        "pitfall_trap": null,
+        "shock_trap": 300,
+        "flash_bomb": {
+          "duration": 900,
+          "except_burrowed": true
+        },
+        "sonic_bomb": {
+          "only": "burrowed",
+          "duration": 208
+        },
+        "meat": null
       }
     },
     {
@@ -7388,6 +7640,22 @@
         "mini": 90,
         "silver": 119,
         "gold": 123
+      },
+      "roar": "large",
+      "wind": "strong",
+      "item_effects": {
+        "pitfall_trap": {
+          "duration": 624
+        },
+        "shock_trap": 240,
+        "flash_bomb": {
+          "duration": 900
+        },
+        "sonic_bomb": null,
+        "meat": {
+          "buildup": 200,
+          "in_combat": true
+        }
       }
     },
     {
@@ -7709,7 +7977,7 @@
           "drg": "15",
           "ko": "100"
         },
-        "neck": {
+        "neck-back": {
           "cut": "30",
           "bash": "40",
           "shot": "30",
@@ -7731,7 +7999,7 @@
           "drg": "5",
           "ko": "0"
         },
-        "back": {
+        "blade-tailtip": {
           "cut": "20",
           "bash": "20",
           "shot": "20",
@@ -7850,6 +8118,23 @@
         "mini": 90,
         "silver": 119,
         "gold": 123
+      },
+      "roar": "large",
+      "wind": "strong",
+      "item_effects": {
+        "pitfall_trap": {
+          "duration": 624,
+          "escapes": "calm"
+        },
+        "shock_trap": 240,
+        "flash_bomb": {
+          "duration": 900
+        },
+        "sonic_bomb": {},
+        "meat": {
+          "buildup": 200,
+          "in_combat": true
+        }
       }
     },
     {
@@ -8117,7 +8402,20 @@
           "total_time": 1800
         }
       },
-      "base_size": 3049.97
+      "base_size": 3049.97,
+      "roar": "large",
+      "tremor": true,
+      "item_effects": {
+        "pitfall_trap": null,
+        "shock_trap": null,
+        "flash_bomb": {
+          "duration": 210
+        },
+        "sonic_bomb": {
+          "only": "burrowed"
+        },
+        "meat": null
+      }
     },
     {
       "id": 88,
@@ -8382,7 +8680,21 @@
           "total_time": 1800
         }
       },
-      "base_size": 3049.97
+      "base_size": 3049.97,
+      "roar": "large",
+      "tremor": true,
+      "item_effects": {
+        "pitfall_trap": null,
+        "shock_trap": null,
+        "flash_bomb": {
+          "duration": 210,
+          "except_burrowed": true
+        },
+        "sonic_bomb": {
+          "only": "burrowed"
+        },
+        "meat": null
+      }
     }
   ]
 }

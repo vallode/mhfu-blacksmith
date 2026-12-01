@@ -52,9 +52,11 @@ import {
 import {
   hasArmorWord,
   hasSearchLinkParams,
+  currentSkillName,
   parseSearchLink,
   withoutSearchLink,
 } from "@/lib/search-link";
+import { currentArmorHref } from "@/lib/renamed-gear";
 import { codeFromPath, sharePath } from "@/lib/set-link";
 import {
   cantWear,
@@ -133,6 +135,9 @@ function readForm(): Form {
       (Partial<Form> & { ownedOnly?: boolean }) | null;
     const { ownedOnly, ...rest } = saved ?? {};
     const form = { ...DEFAULT_FORM, ...rest };
+    form.skills = form.skills.map(currentSkillName);
+    form.locked = form.locked.map(currentArmorHref);
+    form.excluded = form.excluded.map(currentArmorHref);
     // The form used to have an "Owned armor only" switch.
     if (ownedOnly && !rest.ownedArmor) form.ownedArmor = "only";
     return form;
@@ -294,6 +299,10 @@ export default function SetBuilderClient() {
     url.search = withoutSearchLink(search);
     window.history.replaceState(window.history.state, "", url);
     const link = parseSearchLink(search);
+    if (link) {
+      link.lock = link.lock.map(currentArmorHref);
+      link.exclude = link.exclude.map(currentArmorHref);
+    }
     if (!link) return;
     const hunter = { hunterType: link.hunterType ?? form.hunterType, sex: form.sex };
     // Pieces named by a word, only those the hunter could wear: the rest
@@ -703,7 +712,7 @@ export default function SetBuilderClient() {
     <>
       {/* One column on phones; from 900px up the skills and options sit
           beside the results, which get the room. */}
-      <div className="mx-auto flex w-full max-w-[64rem] flex-col gap-[1.3rem] pb-[1.6rem] min-[900px]:grid min-[900px]:max-w-[120rem] min-[900px]:grid-cols-[34rem_minmax(0,1fr)] min-[900px]:grid-rows-[auto_auto_1fr] min-[900px]:items-start min-[900px]:pt-[1.6rem] wide:grid-cols-[40rem_minmax(0,1fr)]">
+      <div className="flex w-full flex-col gap-[1.3rem] pb-[1.6rem] min-[900px]:grid min-[900px]:grid-cols-[34rem_minmax(0,1fr)] min-[900px]:grid-rows-[auto_auto_1fr] min-[900px]:items-start wide:grid-cols-[40rem_minmax(0,1fr)]">
         <CardBox className="flex-none min-[900px]:col-start-1 min-[900px]:row-start-1">
           <Card className="text-small" bodyClassName="card-py-7 gap-[1.2rem]">
             <div className="flex items-baseline justify-between">

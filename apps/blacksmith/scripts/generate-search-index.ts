@@ -1,37 +1,15 @@
 import fs from "fs";
 import path from "path";
-import { armorSlugs } from "../src/lib/slug";
+import { armorSlugs, slugify } from "../src/lib/slug";
 import { questHubSlug, questStarLevel, type QuestHubSlug } from "../src/lib/quests";
 import { DATA_DIR } from "../src/lib/paths";
-import { slugify as itemSlug } from "../src/lib/slug";
 import { buildItemNameIndex, decorationItemId, type ItemRecord } from "../src/lib/items";
+import { encodeSearchBundle, type SearchEntry } from "../src/lib/search-index";
 import type { Dictionaries, ItemsBundle } from "../src/lib/schema";
 import { readData } from "game-data";
 
 const root = process.cwd();
 const dataDir = DATA_DIR;
-
-function slugify(name: string): string {
-  return name
-    .toLowerCase()
-    .replace(/[^a-z0-9\s-]/g, "")
-    .trim()
-    .replace(/\s+/g, "-");
-}
-
-interface SearchEntry {
-  name: string;
-  slug: string;
-  url: string;
-  category: "weapon" | "armor" | "decoration" | "monster" | "quest" | "item" | "page";
-  type: string;
-  /** An item's icon colour */
-  color?: string;
-  rank: string | null;
-  rarity: number;
-  elements: string;
-  skills: string;
-}
 
 const entries: SearchEntry[] = [];
 
@@ -39,7 +17,6 @@ const entries: SearchEntry[] = [];
 const weaponDir = path.join(dataDir, "weapons");
 for (const file of fs.readdirSync(weaponDir)) {
   const type = file.replace(/\.json$/, "");
-  const craftingFile = path.join(weaponDir, file);
 
   const data = readData(dataDir, "weapons", file) as {
     weapons: Record<string, unknown>[];
@@ -77,7 +54,6 @@ for (const file of fs.readdirSync(weaponDir)) {
 const armorDir = path.join(dataDir, "armor");
 for (const file of fs.readdirSync(armorDir)) {
   const slot = file.replace(/\.json$/, "");
-  const craftingFile = path.join(armorDir, file);
 
   const data = readData(dataDir, "armor", file) as {
     armor: Record<string, unknown>[];
@@ -150,7 +126,6 @@ if (fs.existsSync(decoFile)) {
 const monsterDir = path.join(dataDir, "monsters");
 for (const file of fs.readdirSync(monsterDir)) {
   const category = file.replace(/\.json$/, "");
-  const jsonFile = path.join(monsterDir, file);
 
   const data = readData(dataDir, "monsters", file) as {
     monsters: Record<string, unknown>[];
@@ -241,7 +216,7 @@ for (const file of fs.readdirSync(questDir).filter((f) => f.endsWith(".json"))) 
   for (const item of items) {
     if (item.placeholder || decorations.has(item.id)) continue;
     const compact = bundle?.items[item.id];
-    const slug = itemSlug(item.name);
+    const slug = slugify(item.name);
     const entry: SearchEntry = {
       name: item.name,
       slug,
@@ -271,8 +246,42 @@ entries.push({
   elements: "",
   skills: "trade trades swap exchange",
 });
+entries.push({
+  name: "Felyne Kitchen",
+  slug: "kitchen",
+  url: "/kitchen/",
+  category: "page",
+  type: "meat",
+  rank: null,
+  rarity: 0,
+  elements: "",
+  skills: "felyne kitchen chef chefs meal meals food ingredients kitchen skills cat",
+});
+entries.push({
+  name: "Damage Calculator",
+  slug: "damage",
+  url: "/damage/",
+  category: "page",
+  type: "ko",
+  rank: null,
+  rarity: 0,
+  elements: "",
+  skills: "damage calculator motion values hitzone buffs",
+});
+entries.push({
+  name: "Compare Weapons",
+  slug: "compare",
+  url: "/compare/",
+  category: "page",
+  type: "great-sword",
+  rank: null,
+  rarity: 0,
+  elements: "",
+  skills: "compare weapons side by side versus effective raw element affinity sharpness",
+});
 
 const outPath = path.join(root, "public", "search-data.json");
 fs.mkdirSync(path.dirname(outPath), { recursive: true });
-fs.writeFileSync(outPath, JSON.stringify(entries));
+const compact = encodeSearchBundle(entries);
+fs.writeFileSync(outPath, JSON.stringify(compact));
 console.log(`Generated ${entries.length} search entries → ${outPath}`);

@@ -162,8 +162,8 @@ describe("set codec golden code", () => {
     assert.deepEqual(
       r.set.pieces.map((p) => p?.name),
       [
-        "Ucamulbas Mask",
-        "Ucamulbas Aegis",
+        "Dark Ukanlos Mask",
+        "Dark Ukanlos Aegis",
         "Diablo Vambraces X",
         "Fatalis Spine Z",
         "Silver Sol Greaves Z",

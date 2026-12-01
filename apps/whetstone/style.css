@@ -76,7 +76,7 @@ body {
     position: fixed;
     inset: 0;
     z-index: -1;
-    background: center / cover no-repeat url("images/bg.png");
+    background: center / cover no-repeat url("images/bg.webp");
     image-rendering: pixelated;
   }
 }
@@ -916,16 +916,6 @@ textarea.text-input {
 .option-title {
   font-size: var(--text-sub);
   cursor: pointer;
-}
-
-/* An option's preview: the map screen's picture with the gathering nodes on it. */
-.node-map {
-  display: block;
-  width: 100%;
-  max-width: 32rem;
-  aspect-ratio: 1;
-  margin: 0 auto;
-  image-rendering: pixelated;
 }
 
 /* An On/Off option: the site's yellow box, outlined when off and filled when on. */

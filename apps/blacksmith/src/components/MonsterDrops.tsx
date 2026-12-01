@@ -113,7 +113,7 @@ function DropRow({ drop, showQuantity }: { drop: LinkedDrop; showQuantity: boole
     <li className="flex items-center gap-[0.8rem] leading-none text-white">
       <Icon type={drop.type || "ukwn"} color={drop.color} />
       {drop.href ? (
-        <Link href={drop.href} className={cn(dropName, itemLink)}>
+        <Link href={drop.href} prefetch={false} className={cn(dropName, itemLink)}>
           {drop.name}
         </Link>
       ) : (

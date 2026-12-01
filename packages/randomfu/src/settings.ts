@@ -22,13 +22,18 @@ import {
   type Action,
   type OptionDef as AnyOptionDef,
 } from "whetstone/src/options.js";
-import { WHETSTONE_OPTIONS, type WhetstoneSettings } from "whetstone/src/settings.js";
+import {
+  EXTRA_MOD_OPTIONS,
+  WHETSTONE_OPTIONS,
+  type ExtraModSettings,
+  type WhetstoneSettings,
+} from "whetstone/src/settings.js";
 import { LOGIC_VERSION } from "./version.js";
 
 export { SettingsError, type Action };
 export type { OptionType } from "whetstone/src/options.js";
 
-export interface Settings extends WhetstoneSettings {
+export interface Settings extends WhetstoneSettings, ExtraModSettings {
   seed: string;
   "questRewards.mode": Mode;
   "questRewards.scope": Scope;
@@ -136,7 +141,6 @@ export interface Settings extends WhetstoneSettings {
   "weaknesses.parts": boolean;
   "hints.bookshelf": boolean;
   "hints.almanac": boolean;
-  "pact.enabled": boolean;
   "quests.unknown": boolean;
 }
 
@@ -1705,18 +1709,6 @@ const RANDOMIZER_OPTIONS: readonly OptionDef[] = [
     enabledWhen: ["shuffle", "randomize"],
   },
   {
-    key: "pact.enabled",
-    section: "Hunter's Pact",
-    label: "Hunter's Pact",
-    help: "At the start of each quest, base camp offers three random pacts: a penalty for a reward. Take any, or none.",
-    points: [
-      "Penalties like tougher monsters, half the time, one cart or no supplies",
-      "Rewards you with more zenny, items or gear: harder penalties pay more and rarer rewards",
-    ],
-    type: { kind: "boolean" },
-    default: false,
-  },
-  {
     key: "quests.unknown",
     section: "Unknown Monster?! quests",
     label: "Unknown Monster?! quests",
@@ -1727,11 +1719,28 @@ const RANDOMIZER_OPTIONS: readonly OptionDef[] = [
 ];
 
 /**
- * Every option: randomfu's, then Whetstone's. The pages show them by section,
+ * Whetstone options whose default randomfu keeps from before Whetstone's
+ * changed: a settings string leaves defaults out, so changing one would
+ * change what the strings already shared make.
+ */
+const OWN_DEFAULTS: Partial<Record<keyof WhetstoneSettings, boolean | number | string>> = {
+  "camera.target": "off",
+  "guild.perks": false,
+};
+
+/**
+ * Every option: randomfu's, then Whetstone's, then the mods only randomfu
+ * offers as options (`EXTRA_MOD_OPTIONS`). The pages show them by section,
  * in this order within each (Whetstone's element-by-motion-value option after
  * the weapon randomizers, aggression and reach after the AI reroll).
  */
-export const OPTIONS: readonly OptionDef[] = [...RANDOMIZER_OPTIONS, ...WHETSTONE_OPTIONS];
+export const OPTIONS: readonly OptionDef[] = [
+  ...RANDOMIZER_OPTIONS,
+  ...WHETSTONE_OPTIONS.map((o) =>
+    o.key in OWN_DEFAULTS ? { ...o, default: OWN_DEFAULTS[o.key]! } : o,
+  ),
+  ...EXTRA_MOD_OPTIONS,
+];
 
 const BY_KEY: ReadonlyMap<string, AnyOptionDef> = new Map(OPTIONS.map((o) => [o.key, o]));
 

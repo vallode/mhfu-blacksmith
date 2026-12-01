@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { checked } from "./ids.js";
 import { test } from "node:test";
 import {
   attachHornMelodies,
@@ -82,7 +83,7 @@ test("emitBlademasterWeapons reproduces the real Carbalite Sword entry end-to-en
   assert.equal(sword!.affinity, "0%");
   assert.equal(sword!.elements, null);
   assert.equal(sword!.create_cost, 25000); // 50000 / 2
-  assert.deepEqual(sword!.create_mats, [
+  assert.deepEqual(checked(sword!.create_mats), [
     { name: "Carbalite Ore", amount: 5, type: "ore", color: "slate" },
   ]);
 });

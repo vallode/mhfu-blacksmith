@@ -26,6 +26,24 @@ export interface MonsterEntry {
   breaks: string[];
   description?: string;
   crowns?: { mini: number; silver: number; gold: number };
+  /** Its page's large card (hitzones, status, crowns, quest stars), a path on the site. */
+  card?: string;
+  /** Its portrait on the scroll, a path on the site. */
+  icon?: string;
+  /** Its drops card at each rank it has a drop table for, in rank order. */
+  dropRanks: { rank: string; label: string; card: string }[];
+  /** The quests it's hunted in, by board and star level. */
+  quests: MonsterQuest[];
+}
+
+export interface MonsterQuest {
+  /** "Village", "Guild LR", "Guild HR", "Guild G", "Training School" */
+  board: string;
+  /** "★5", "G★2" */
+  stars: string;
+  title: string;
+  /** Its page, a path on the site. */
+  path: string;
 }
 
 export interface ItemEntry {
@@ -47,6 +65,8 @@ export interface ItemEntry {
   rewards: ItemReward[];
   /** How many quest reward tables give it in all. */
   rewardCount: number;
+  /** Its card (sources at a glance), a path on the site. */
+  card?: string;
 }
 
 /** How many of an item's drops and rewards the index keeps. */
@@ -92,7 +112,65 @@ export interface WeaponEntry {
   rarity?: number;
   /** "Thunder 180", "Poison 200" */
   elements: string[];
+  /** Its card, a path on the site. */
+  card?: string;
+  /** Its framed icon in its rarity's colour, a path on the site. */
+  icon?: string;
+  /** The embed's colour: the site's rarity colour, from rarity 4. */
+  color?: number;
 }
+
+export interface QuestEntry {
+  /** Its board, a quest page's path segment ("g-rank", "village"). */
+  hub: string;
+  /** The game's quest ID. */
+  id: number;
+  title: string;
+  /** Its board and star level: "Guild G★1", "Village ★5". */
+  where: string;
+  /** Its star level as stored (G Rank's are 9-11), for sorting. */
+  stars: number;
+  /** Its map, when another quest has the same title at the same star level. */
+  variant?: string;
+  /** "Hunting", "Slaying", "Gathering", "Treasure" (blacksmith's questType). */
+  type: string;
+  urgent: boolean;
+  goal?: string;
+  /** The client's request, its line breaks gone. */
+  details?: string;
+  client?: string;
+  map?: string;
+  minutes: number;
+  fee: number;
+  reward: number;
+  /** Guild Points for a clear, on the boards that give them. */
+  points?: number;
+  /** Its large monsters, each once, in the quest's order. */
+  monsters: QuestMonsterEntry[];
+  /** Its main reward table, highest chance first (at most QUEST_REWARDS). */
+  rewards: { item: string; chance: number; amount?: number }[];
+  /** How many items the main table has in all. */
+  rewardCount: number;
+  /** The quest that must be cleared before this one shows. */
+  requires?: { title: string; where: string; path?: string };
+}
+
+export interface QuestMonsterEntry {
+  name: string;
+  /** How many of it the quest has, when more than one. */
+  quantity?: number;
+  /** Its HP in this quest (base HP times the quest's multiplier), each spawn's that differs, when known. */
+  hp?: number[];
+  /** Its other spellings and nicknames (MonsterEntry's), for /quest's matching. */
+  aliases?: string[];
+  /** Its page, a path on the site, when it has one. */
+  path?: string;
+  /** Its portrait, a path on the site. */
+  icon?: string;
+}
+
+/** How many of a quest's main rewards the index keeps. */
+export const QUEST_REWARDS = 8;
 
 export interface SkillEntry {
   /** The activation's name ("Evade +2"). */
@@ -116,6 +194,8 @@ export interface BotIndex {
   monsters: MonsterEntry[];
   items: ItemEntry[];
   weapons: WeaponEntry[];
+  /** Every quest the site has a page for, by board, then stars, then ID. */
+  quests: QuestEntry[];
   /** Every positive activation the set builder takes, in skills.json's order. */
   skills: SkillEntry[];
   armor: ArmorEntry[];

@@ -1,5 +1,6 @@
 "use client";
 
+import { GearAvailability } from "@/components/AvailableFrom";
 import { useState } from "react";
 import SharpnessBar from "@/components/SharpnessBar";
 import Icon from "@/components/Icon";
@@ -7,6 +8,7 @@ import AmmoName from "@/components/AmmoName";
 import {
   DetailBody,
   DetailCard,
+  DetailActions,
   DetailHeader,
   DetailName,
   DetailRule,
@@ -35,10 +37,13 @@ import WeaponModelViewer from "@/components/WeaponModelViewer";
 import ModelPopover, { ModelButton } from "@/components/ModelPopover";
 import { useWeaponModel } from "@/lib/models";
 import { usePreferences } from "@/context/PreferencesContext";
-import { useGameText, useT } from "@/context/LanguageContext";
+import { useGameText, useLocale, useT } from "@/context/LanguageContext";
+import { topSharpness, weaponEffectiveElement, weaponEffectiveRaw } from "@/lib/damage-buffs";
 import Loading from "@/components/Loading";
+import { sharpnessHits } from "@/lib/sharpness-hits";
 import WishlistButton from "@/components/WishlistButton";
-import MotionDamage from "@/components/motion-values/MotionDamage";
+import DamageButton from "@/components/DamageButton";
+import CompareButton from "@/components/CompareButton";
 
 interface Props {
   type: WeaponType;
@@ -91,6 +96,7 @@ export default function WeaponDetailClient({ type, slug }: Props) {
   const melodies = useMelodies(weapon?.notes);
   const modelUrl = useWeaponModel(type, weapon?.name);
   const { showRawValues } = usePreferences().prefs;
+  const { formatNumber } = useLocale();
   // Open state is tied to the model, so navigating to another weapon closes it.
   const [openModel, setOpenModel] = useState<string | null>(null);
   const modelOpen = modelUrl !== null && openModel === modelUrl;
@@ -100,6 +106,17 @@ export default function WeaponDetailClient({ type, slug }: Props) {
   const td = t.equipment.detail;
   /** A value from one of the data's closed sets, translated when the dictionary has it. */
   const lookup = (table: Record<string, string>, value: string) => table[value] ?? value;
+  /** Whether the gun rapid fires this ammo at this level (any level when the data names none). */
+  const rapidAt = (name: string, level: number) =>
+    weapon?.rapid_fire?.some((a) => a.name === name && (a.level ?? level) === level) ?? false;
+  /** An ammo table's capacity cell: grey when it can't load that level, green when it rapid fires it. */
+  const capacityClass = (name: string, cap: number, level: number) =>
+    cap === 0 ? "text-unavailable" : rapidAt(name, level) ? "text-positive" : "";
+  /** Whether any of these ammo lists has rapid fire ammo, to note what the green means. */
+  const rapidIn = (...lists: ({ name: string }[] | null | undefined)[]) =>
+    lists.some((list) =>
+      list?.some((ammo) => weapon?.rapid_fire?.some((a) => a.name === ammo.name)),
+    );
   const duration = (text: string) => {
     const parsed = parseDuration(text);
     return parsed ? tw.duration(...parsed) : text;
@@ -116,6 +133,14 @@ export default function WeaponDetailClient({ type, slug }: Props) {
   }
 
   const name = game.name("weapon", weapon.name);
+  const effective = weaponEffectiveRaw(weapon);
+  const effectiveElements = weaponEffectiveElement(weapon);
+  const sharpnessColors = t.motionValues.sharpnessColors;
+  const hits = sharpnessHits(weapon.sharpness);
+  const hitsPlus = sharpnessHits(weapon.sharpness_plus);
+  const hitColors = sharpnessColors
+    .map((_, i) => i)
+    .filter((i) => (hits[i] ?? 0) > 0 || (hitsPlus[i] ?? 0) > 0);
 
   return (
     <>
@@ -136,27 +161,24 @@ export default function WeaponDetailClient({ type, slug }: Props) {
             <DetailName id="weapon_name" className="mobile:flex-1">
               {name}
             </DetailName>
+            <DetailActions>
+              {modelUrl && (
+                <ModelButton
+                  open={modelOpen}
+                  onClick={() => setOpenModel(modelOpen ? null : modelUrl)}
+                />
+              )}
+              <DamageButton weapon={{ type, slug }} />
+              <CompareButton weapon={{ type, slug }} name={name} />
+              <WishlistButton gear={{ kind: "weapon", type, slug }} name={name} />
+            </DetailActions>
           </div>
-          <div className="contents mobile:mt-[0.6rem] mobile:flex mobile:w-full mobile:items-center">
-            {modelUrl && (
-              <ModelButton
-                open={modelOpen}
-                onClick={() => setOpenModel(modelOpen ? null : modelUrl)}
-                className="ml-[0.4rem] mobile:ml-auto"
-              />
-            )}
-            <WishlistButton
-              gear={{ kind: "weapon", type, slug }}
-              name={name}
-              className={modelUrl ? undefined : "ml-[0.4rem] mobile:ml-auto"}
-            />
-            {(weapon.sharpness || weapon.sharpness_plus) && (
-              <div className="relative ml-auto flex flex-col gap-[0.5rem] mobile:order-first mobile:mx-0 mobile:gap-[0.4rem]">
-                {weapon.sharpness && <SharpnessBar values={weapon.sharpness} />}
-                {weapon.sharpness_plus && <SharpnessBar values={weapon.sharpness_plus} plus />}
-              </div>
-            )}
-          </div>
+          {(weapon.sharpness || weapon.sharpness_plus) && (
+            <div className="relative ml-auto flex flex-col gap-[0.5rem] mobile:mt-[0.6rem] mobile:ml-0 mobile:gap-[0.4rem]">
+              {weapon.sharpness && <SharpnessBar values={weapon.sharpness} />}
+              {weapon.sharpness_plus && <SharpnessBar values={weapon.sharpness_plus} plus />}
+            </div>
+          )}
         </DetailHeader>
 
         {/* Stats + requirements */}
@@ -281,6 +303,97 @@ export default function WeaponDetailClient({ type, slug }: Props) {
                     </RequirementsPage>
                   ),
                 },
+                weapon.availability && {
+                  id: "unlock",
+                  label: t.equipment.availability.tab,
+                  content: <GearAvailability availability={weapon.availability} name={name} />,
+                },
+                effective && {
+                  id: "damage",
+                  label: tw.tabs.damage,
+                  content: (
+                    <RequirementsPage>
+                      <table className={statTable}>
+                        <thead>
+                          <tr>
+                            <th>{tw.damage.effective}</th>
+                            <th></th>
+                            <th>{sharpnessColors[topSharpness(weapon.sharpness)]}</th>
+                            {effective.plus !== null && (
+                              <th title={td.sharpnessPlus}>
+                                {tw.damage.plus(
+                                  sharpnessColors[topSharpness(weapon.sharpness_plus)] ?? "",
+                                )}
+                              </th>
+                            )}
+                            <th></th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <tr>
+                            <td className="text-stat">{tw.damage.raw}</td>
+                            <td>:</td>
+                            <td>{formatNumber(effective.normal)}</td>
+                            {effective.plus !== null && <td>{formatNumber(effective.plus)}</td>}
+                          </tr>
+                          {effectiveElements.map((e) => (
+                            <tr key={e.name}>
+                              <td className="text-element">
+                                {t.common.elements[e.name] ?? e.name}
+                              </td>
+                              <td>:</td>
+                              <td>{formatNumber(e.normal)}</td>
+                              {e.plus !== null && <td>{formatNumber(e.plus)}</td>}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </RequirementsPage>
+                  ),
+                },
+                weapon.sharpness && {
+                  id: "sharpness",
+                  label: tw.tabs.sharpness,
+                  content: (
+                    <RequirementsPage>
+                      <table className={statTable}>
+                        <caption className="caption-bottom pt-[0.6rem] text-left text-fine text-muted">
+                          {tw.sharpness.bounceNote}
+                        </caption>
+                        <thead>
+                          <tr>
+                            <th title={tw.sharpness.hitsTitle}>{tw.sharpness.hits}</th>
+                            <th></th>
+                            <th title={td.sharpness}>{tw.sharpness.base}</th>
+                            {weapon.sharpness_plus && (
+                              <th title={td.sharpnessPlus}>{tw.sharpness.plus}</th>
+                            )}
+                            <th></th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {hitColors.map((i) => (
+                            <tr key={i}>
+                              <td>
+                                <span
+                                  aria-hidden
+                                  className="mr-(--cell) inline-block size-[0.8em] align-[-0.05em]"
+                                  style={{ backgroundColor: `var(--color-sharpness-${i + 1})` }}
+                                />
+                                {sharpnessColors[i]}
+                              </td>
+                              <td>:</td>
+                              <SharpnessHitsCell hits={hits[i] ?? 0} format={formatNumber} />
+                              {weapon.sharpness_plus && (
+                                <SharpnessHitsCell hits={hitsPlus[i] ?? 0} format={formatNumber} />
+                              )}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </RequirementsPage>
+                  ),
+                },
                 weapon.alternative_create_mats && {
                   id: "alt-recipe",
                   label: td.altRecipe,
@@ -350,7 +463,7 @@ export default function WeaponDetailClient({ type, slug }: Props) {
                               <AmmoName name={ammo.name} />
                               <td>:</td>
                               {ammo.capacity.map((cap, j) => (
-                                <td key={j} className={cap === 0 ? "text-unavailable" : ""}>
+                                <td key={j} className={capacityClass(ammo.name, cap, j + 1)}>
                                   {cap}
                                   {j < ammo.capacity.length - 1 ? "/" : ""}
                                 </td>
@@ -382,7 +495,7 @@ export default function WeaponDetailClient({ type, slug }: Props) {
                                 <AmmoName name={ammo.name} />
                                 <td>:</td>
                                 {ammo.capacity.map((cap, j) => (
-                                  <td key={j} className={cap === 0 ? "text-unavailable" : ""}>
+                                  <td key={j} className={capacityClass(ammo.name, cap, j + 1)}>
                                     {cap}
                                     {j < ammo.capacity.length - 1 ? "/" : ""}
                                   </td>
@@ -391,6 +504,9 @@ export default function WeaponDetailClient({ type, slug }: Props) {
                             ))}
                           </tbody>
                         </table>
+                      )}
+                      {rapidIn(weapon.ammo, weapon.status_ammo) && (
+                        <p className="text-small text-positive">{tw.rapidFireLegend}</p>
                       )}
                     </RequirementsPage>
                   ),
@@ -417,7 +533,7 @@ export default function WeaponDetailClient({ type, slug }: Props) {
                               <AmmoName name={ammo.name} />
                               <td>:</td>
                               {ammo.capacity.map((cap, j) => (
-                                <td key={j} className={cap === 0 ? "text-unavailable" : ""}>
+                                <td key={j} className={capacityClass(ammo.name, cap, j + 1)}>
                                   {cap}
                                   {j < ammo.capacity.length - 1 ? "/" : ""}
                                 </td>
@@ -445,7 +561,7 @@ export default function WeaponDetailClient({ type, slug }: Props) {
                                 <AmmoName name={ammo.name} />
                                 <td>:</td>
                                 {ammo.capacity.map((cap, j) => (
-                                  <td key={j} className={cap === 0 ? "text-unavailable" : ""}>
+                                  <td key={j} className={capacityClass(ammo.name, cap, j + 1)}>
                                     {cap}
                                     {j < ammo.capacity.length - 1 ? "/" : ""}
                                   </td>
@@ -454,6 +570,9 @@ export default function WeaponDetailClient({ type, slug }: Props) {
                             ))}
                           </tbody>
                         </table>
+                      )}
+                      {rapidIn(weapon.element_ammo, weapon.misc_ammo) && (
+                        <p className="text-small text-positive">{tw.rapidFireLegend}</p>
                       )}
                     </RequirementsPage>
                   ),
@@ -535,11 +654,6 @@ export default function WeaponDetailClient({ type, slug }: Props) {
                     </RequirementsPage>
                   ),
                 },
-                {
-                  id: "motion-values",
-                  label: tw.tabs.motionValues,
-                  content: <MotionDamage type={type} weapon={weapon} />,
-                },
               ]}
             />
           </Requirements>
@@ -557,4 +671,9 @@ export default function WeaponDetailClient({ type, slug }: Props) {
       )}
     </>
   );
+}
+
+/** A colour's hits in the Sharpness tab: greyed out where the bar doesn't reach it. */
+function SharpnessHitsCell({ hits, format }: { hits: number; format: (n: number) => string }) {
+  return <td className={hits === 0 ? "text-unavailable" : undefined}>{format(hits)}</td>;
 }

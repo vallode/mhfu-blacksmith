@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { checked } from "./ids.js";
 import { test } from "node:test";
 import {
   classifyRewardTable,
@@ -124,8 +125,8 @@ test("emitQuest reproduces the real 'Hunt 1 Giadrome' quest end-to-end", () => {
   assert.equal(emitted.reward, 1200);
   assert.equal(emitted.penalty, 400);
   assert.equal(emitted.time_limit_minutes, 50);
-  assert.deepEqual(emitted.target, { monster: "Giadrome", amount: 1 });
-  assert.deepEqual(emitted.supplies, [
+  assert.deepEqual(checked(emitted.target), { monster: "Giadrome", amount: 1 });
+  assert.deepEqual(checked(emitted.supplies), [
     { item: "Map", amount: 1 },
     { item: "Mini Whetstone", amount: 2 },
     { item: "First-Aid Med", amount: 3 },
@@ -134,16 +135,18 @@ test("emitQuest reproduces the real 'Hunt 1 Giadrome' quest end-to-end", () => {
   assert.equal(emitted.reward_tables[0]!.kind, "main");
   assert.equal(emitted.reward_tables[0]!.draws, 5);
   assert.equal(emitted.reward_tables[0]!.condition, null);
-  assert.deepEqual(emitted.reward_tables[0]!.items, [
+  assert.deepEqual(checked(emitted.reward_tables[0]!.items), [
     { chance: 1, item: "Giadrome Claw", amount: 1 },
     { chance: 25, item: "Giaprey Hide", amount: 1 },
     { chance: 10, item: "Giadrome Hide", amount: 1 },
     { chance: 25, item: "Sm Monster Bone", amount: 1 },
     { chance: 4, item: "Armor Sphere", amount: 1 },
   ]);
-  assert.deepEqual(emitted.large_monsters, [{ monster: "Giadrome", quantity: 1, power: 4 }]);
+  assert.deepEqual(checked(emitted.large_monsters), [
+    { monster: "Giadrome", quantity: 1, power: 4 },
+  ]);
   // The repeat of the first table is dropped; per species: the most in one table, and the sum of the distinct tables.
-  assert.deepEqual(emitted.small_monsters, [
+  assert.deepEqual(checked(emitted.small_monsters), [
     { monster: "Giaprey", max_quantity: 5, total_quantity: 8 },
     { monster: "Vespoid", max_quantity: 3, total_quantity: 6, endless: true },
   ]);
@@ -238,7 +241,7 @@ test("emitQuest maps rank 4 (real Training School client '教官') to the traini
   assert.equal(emitted.hub, "training-school");
   assert.equal(emitted.rank, null);
   assert.equal(emitted.fee, 0);
-  assert.deepEqual(emitted.target, { monster: "Yian Kut-Ku", amount: 1 });
+  assert.deepEqual(checked(emitted.target), { monster: "Yian Kut-Ku", amount: 1 });
 });
 
 const withHeader = (questId: number, rank: number) =>
@@ -299,6 +302,15 @@ test("emitQuest puts quests 1-10 and 101-109 on Guild Low Rank (★1 and ★2)",
   assert.deepEqual([giadrome?.hub, giadrome?.rank], ["guild", "low-rank"]);
   assert.deepEqual([first?.hub, first?.rank], ["guild", "low-rank"]);
   assert.deepEqual([rathian?.hub, rathian?.rank], ["guild", "low-rank"]);
+});
+
+test("emitQuest reads flinch scaling from the header's questType flag", () => {
+  assert.equal(emitQuest(VILLAGE_GIADROME)?.scales_flinch, false);
+  const gRank = {
+    ...VILLAGE_GIADROME,
+    header: { ...VILLAGE_GIADROME.header, questType: 0x60000004 },
+  };
+  assert.equal(emitQuest(gRank)?.scales_flinch, true);
 });
 
 test("emitQuest keeps the header's clear points on every board", () => {
@@ -395,7 +407,7 @@ test("emitQuest labels every table of a multi-table quest in disc order", () => 
       ["conditional", null, 1],
     ],
   );
-  assert.deepEqual(emitted?.reward_tables[2]!.items, [
+  assert.deepEqual(checked(emitted?.reward_tables[2]!.items), [
     { chance: 100, item: "Giaprey Hide", amount: 3 },
   ]);
 });
@@ -449,11 +461,11 @@ test("emitQuest gives each large monster its stat multiplier row", () => {
     },
   )!;
   assert.deepEqual(calls, [[77, 1, 4]]);
-  assert.deepEqual(emitted.large_monsters, [
+  assert.deepEqual(checked(emitted.large_monsters), [
     { monster: "Giadrome", quantity: 1, power: 4, multipliers: row },
   ]);
   // No row: the field is left out rather than null.
-  assert.deepEqual(emitQuest(GIADROME_HUNT, () => null)!.large_monsters, [
+  assert.deepEqual(checked(emitQuest(GIADROME_HUNT, () => null)!.large_monsters), [
     { monster: "Giadrome", quantity: 1, power: 4 },
   ]);
 });
@@ -529,7 +541,7 @@ test("emitQuest writes a Training School quest's loadouts, by slot and ID", () =
   const [set] = emitted.arena_sets;
   assert.equal(set!.players, 1);
   assert.equal(set!.point_multiplier, 90);
-  assert.deepEqual(set!.equipment, [
+  assert.deepEqual(checked(set!.equipment), [
     { slot: "ranged", id: 8, name: "Sandfall", attachments: 36, decorations: [] },
     {
       slot: "leggings",
@@ -541,7 +553,7 @@ test("emitQuest writes a Training School quest's loadouts, by slot and ID", () =
     // Training-only gear has no record in data/, but the disc names it.
     { slot: "helmet", id: 241, name: "Piercing of Rage", level: 3, decorations: [] },
   ]);
-  assert.deepEqual(set!.items, [{ item: "Normal S Lv1", amount: 255 }]);
+  assert.deepEqual(checked(set!.items), [{ item: "Normal S Lv1", amount: 255 }]);
   // Quests without loadouts get no field at all.
   assert.equal("arena_sets" in emitQuest(VILLAGE_GIADROME)!, false);
 });

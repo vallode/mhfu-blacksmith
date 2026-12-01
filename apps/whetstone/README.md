@@ -4,15 +4,25 @@ Whetstone's front end: the overhaul (`packages/whetstone`) as a static web
 app that runs entirely in the browser. It has three pages: an about page
 (`index.html`), a FAQ (`faq.html`), and the builder (`build.html`). The
 builder goes step by step: pick your ISO, pick a preset (or load a shared
-settings string or file), go through the mods a group at a time (Camera,
-HUD, Quality of life, Monsters & Poogie, Boot & buttons) or skip them,
+settings string or file), go through the mods a group at a time (Quality of life, Monsters, Boot &
+buttons) or skip them,
 review, and download the patched ISO and its log. Nothing is uploaded.
 
 The option steps and presets are in `steps.ts`: each step lists
-`OptionDef.section`s of `WHETSTONE_OPTIONS`, and a section no step lists
-gets a step of its own, so new options always show up. The presets only
+`OptionDef.section`s of `PAGE_OPTIONS`, and a section no step lists
+gets a step of its own, so new options always show up. `PAGE_OPTIONS` is
+`WHETSTONE_OPTIONS` but the Camera and HUD sections (`IN_GAME_SECTIONS`):
+those are switched in game from the START menu's Whetstone entry, so the
+page leaves them at their defaults, also in settings it loads. The presets only
 pick option values; the defaults stay in the library, since randomfu's
 settings strings depend on them.
+
+A settings string carries the Whetstone version it was made with: the day
+of its release (`2026.12.01`, see "Versions and release notes" in
+`packages/whetstone/README.md`). One from another release still loads,
+with a note that the options are the same but the patches may differ. The
+patched disc shows its version on the title bar of the START menu's
+Whetstone window.
 
 The pages are styled after the MHFU Blacksmith site: `build.mjs` reads the
 site's design tokens and in-game frames from
@@ -25,7 +35,7 @@ and the links between the pages), which `build.mjs` puts in place of
 ```bash
 # from apps/whetstone, or `pnpm --filter whetstone-web <script>` from the root
 pnpm build          # builds dist/: the three pages, app.js, worker.js
-pnpm test           # unit tests (steps and presets, the browser shims, the node map preview)
+pnpm test           # unit tests (steps and presets, the browser shims)
 ```
 
 `.claude/launch.json`'s `whetstone` entry builds and serves `dist/` on
@@ -47,10 +57,11 @@ How it works:
 - The Node-only modules the shared code imports are swapped for browser
   versions at build time (`shims/`): SHA-1/SHA-256 (tested against Node's),
   the vendored file list and name tables (embedded), and `Buffer`.
-- For testing in game, two address options change a run: `?poogie-test`
-  makes a happy Poogie always give the rarest reward, and `?loader-demo`
-  adds the code loader with its demo blob (see
-  `packages/whetstone/docs/code-loader.md`). Neither is for play.
+- For testing in game, three address options change a run: `?poogie-test`
+  makes a happy Poogie always give the rarest reward, `?loader-demo`
+  adds the code loader with its demo blob, and `?loader-memory` puts the
+  loader's blob in memory it allocates instead of Guild Card slots (see
+  `packages/whetstone/docs/code-loader.md`). None is for play.
 
 It's licensed GPL-3.0-or-later like the rest of Whetstone; the build ships
 `LICENSE.txt`, and its source maps carry the full source.

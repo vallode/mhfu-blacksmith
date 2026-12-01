@@ -7,6 +7,7 @@
  * blob features to link in the same loader.
  */
 import type { Edits } from "./edits.js";
+import { parseOvl } from "mhfu-extract/src/container/ovl.js";
 import { loadEmOverlays, type GameData } from "./game/load.js";
 import { monsterNames } from "./names.js";
 import { DEMO_OBJECTS } from "./blob/demo-object.js";
@@ -24,17 +25,31 @@ import {
   tailSpeedProblem,
 } from "./patches/aggression.js";
 import { bootReport, patchBoot } from "./patches/boot.js";
+import { buildTigrexCombos, combosObjects, combosReport } from "./patches/combos.js";
 import { addButtonIcons } from "./patches/button-icons.js";
 import {
-  FOV_SCALES,
+  aspectFactor,
   cameraObjects,
   cameraOn,
   cameraReport,
-  patchFov,
+  patchProjection,
   prepareCamera,
 } from "./patches/camera.js";
+import { findRatioSites, ratioObjects, type RatioSites } from "./patches/ratio.js";
 import { addCodeLoader } from "./patches/code-loader.js";
 import { type Combine, combineObjects, combineReport, prepareCombine } from "./patches/combine.js";
+import {
+  type ItemSets,
+  itemSetsObjects,
+  itemSetsReport,
+  prepareItemSets,
+} from "./patches/item-sets.js";
+import {
+  type FaceGender,
+  faceGenderObjects,
+  faceGenderReport,
+  prepareFaceGender,
+} from "./patches/face-gender.js";
 import { damageObjects, findDamageExterns } from "./patches/damage.js";
 import { patchElementMotion } from "./patches/element-motion.js";
 import { eliteObjects, findEliteExterns } from "./patches/elite.js";
@@ -49,7 +64,20 @@ import {
   type QuestLoadSites,
 } from "./patches/game-hooks.js";
 import { type Harvest, harvestObjects, harvestReport, prepareHarvest } from "./patches/harvest.js";
+import { type Perks, perksObjects, perksReport, preparePerks } from "./patches/perks.js";
+import {
+  type HallMeals,
+  hallMealsObjects,
+  hallMealsReport,
+  prepareHallMeals,
+} from "./patches/hall-meals.js";
 import { findHitboxExterns, hitboxObjects } from "./patches/hitboxes.js";
+import {
+  type Bestiary,
+  bestiaryObjects,
+  bestiaryReport,
+  prepareBestiary,
+} from "./patches/bestiary.js";
 import {
   type ImprovePips,
   improvePipsObjects,
@@ -59,8 +87,18 @@ import {
 import { findKeyQuestSites, keyQuestsObjects, keyQuestsReport } from "./patches/key-quests.js";
 import { menuObjects, prepareMenu } from "./patches/menu.js";
 import { keepMonstersInReach, makeMonstersAggressive, readScripts } from "./patches/monster-ai.js";
-import { findMonsterHpExterns, monsterHpObjects } from "./patches/monster-hp.js";
-import { monsterListReport, patchMonsterList } from "./patches/monster-list.js";
+import { hallEquipmentReport, patchHallEquipment } from "./patches/hall-equipment.js";
+import { houseQuestReport, patchHouseQuest } from "./patches/house-quest.js";
+import {
+  findMonsterExterns,
+  findMonsterHpExterns,
+  monsterHpObjects,
+} from "./patches/monster-hp.js";
+import {
+  findVillageChest,
+  patchVillageChest,
+  villageChestReport,
+} from "./patches/village-chest.js";
 import { disableOnline, offlineReport } from "./patches/no-online.js";
 import { addNodeMap } from "./patches/node-map.js";
 import { paintReport, patchPaintStays } from "./patches/paint.js";
@@ -74,6 +112,7 @@ import {
 } from "./patches/photo.js";
 import { poogieObjects, preparePoogieLuck } from "./patches/poogie-luck.js";
 import {
+  findQuestEndWord,
   patchQuestEnd,
   questEndExterns,
   questEndObjects,
@@ -87,7 +126,12 @@ import {
   targetCameraReport,
 } from "./patches/target-camera.js";
 import { notApplied, type Report } from "./report.js";
-import type { WhetstoneSettings } from "./settings.js";
+import { pactFeature } from "./patches/pact.js";
+import type { Rng } from "./rng.js";
+import type { ExtraModSettings, WhetstoneSettings } from "./settings.js";
+
+/** A call site no call has, for a feature whose call didn't go in. */
+const NO_SITE = 0xffff;
 
 /** Relocatable blob objects, as `decodeObjects` gives them. */
 export type BlobObject = { name: string; data: Buffer };
@@ -106,7 +150,8 @@ export interface LoaderPart {
 
 /**
  * A randomizer's own blob feature, linked in Whetstone's code loader beside
- * the mods (randomfu's Hunter's Pact and Unknown Monster quests).
+ * the mods (randomfu's Unknown Monster quests). Whetstone's Hunter's Pact is
+ * one too (`pactFeature`).
  */
 export interface LoaderFeature {
   /**
@@ -119,14 +164,33 @@ export interface LoaderFeature {
 export interface ModsOptions {
   /** For testing in game: a happy Poogie always gives the rarest reward. */
   poogieTest?: boolean;
+  /**
+   * For testing in game: Poogie's Pen's Bonded (hunts cleared after a happy
+   * pet) starts at least this high.
+   */
+  poogieBonded?: number;
+  /**
+   * For testing in game: the Guild Hall Felyne's "See the perks" opens the
+   * Guild perks' design board, where every perk is for sale and the gates' progress is made up.
+   */
+  perksBoard?: boolean;
   /** Prototype: the code loader with its demo blob (see `docs/code-loader.md`). */
   loaderDemo?: boolean;
+  /**
+   * Prototype: the blob in memory the loader allocates, not in Guild Card slots (`docs/code-loader.md`, "Memory").
+   * Not with `loaderDemo`, whose blob has no runtime to clear an old blob from the cards.
+   */
+  loaderMemory?: boolean;
   /** The AI scripts as a randomizer left them (`readScripts`); read from the disc otherwise. */
   scripts?: ReturnType<typeof readScripts>;
   /** The quests as a randomizer left them, for whose large monsters reach leans; the disc's otherwise. */
   quests?: readonly { largeMonsters: readonly { monsterId: number }[] }[];
   /** A randomizer's blob features, linked with the mods'. */
   features?: readonly LoaderFeature[];
+  /** The Hunter's Pact's reward pool's draw: a randomizer's seed; one fixed draw otherwise. */
+  pactRng?: Rng;
+  /** For testing in game: the Hunter's Pact's milestones and Guild Points start high. */
+  pactTest?: boolean;
   /** A randomizer's own late patches (randomfu's guides), run before the area map, paint, Monster List and button icons. */
   late?: () => Report[];
 }
@@ -140,10 +204,12 @@ export interface ModsResult {
 export function applyMods(
   game: GameData,
   edits: Edits,
-  settings: WhetstoneSettings,
+  settings: WhetstoneSettings & Partial<ExtraModSettings>,
   options: ModsOptions = {},
 ): ModsResult {
   const reports: Report[] = [];
+  // Whetstone's own settings leave out the extras: Poogie's luck is in, nodes and paint are perks.
+  const poogieOn = settings["poogie.enabled"] ?? true;
   const monsterName = monsterNames(game);
 
   const aggression = settings["monsterAi.aggression"];
@@ -183,6 +249,8 @@ export function applyMods(
   }
 
   const testing: string[] = [];
+  // Whether the Hunter's Pact went in, for its test note.
+  let pactIn = false;
   // The wait after a quest: an EBOOT patch whose data word is the disc's
   // choice, so it works with no blob; the blob changes the word in game.
   // The EBOOT is patched before the blob is linked, so the blob only goes in
@@ -208,7 +276,7 @@ export function applyMods(
         `Code loader demo: Guild Cards are capped at ${loader.kept} and every save load adds 1000z. This disc is not for play.`,
       );
     }
-    if (settings["poogie.enabled"]) {
+    if (poogieOn) {
       const why = "the loader demo's blob replaces its code";
       reports.push({
         title: "Poogie",
@@ -301,10 +369,14 @@ export function applyMods(
     const cameraWanted = cameraOn(settings);
     let camera = false;
     let cameraLinked = false;
+    // The HUD's shape on another screen ratio: hooks and blob code that go with the camera's.
+    let ratio: RatioSites | null = null;
+    let ratioWhy: string | null = null;
+    const ratioWanted = cameraWanted && aspectFactor(settings["camera.aspect"]) !== 1;
     const cameraFound = !game.eboot
       ? "the EBOOT wasn't loaded"
       : cameraWanted || typeof sites !== "string"
-        ? prepareCamera(game.eboot, settings, game.region, sites)
+        ? prepareCamera(game.eboot, settings, sites)
         : null;
     if (typeof cameraFound === "string") {
       if (cameraWanted) reports.push(notApplied("Camera", cameraFound));
@@ -312,6 +384,15 @@ export function applyMods(
       (cameraWanted ? objects : optional).push(...cameraObjects());
       Object.assign(externs, cameraFound);
       camera = true;
+      const found = findRatioSites(game.eboot!, sites);
+      if (typeof found === "string") ratioWhy = found;
+      else {
+        ratio = found;
+        Object.assign(externs, found.externs);
+        // The disc's choice + 1: an extern's address is never 0 (`blob/ratio.c`).
+        externs.rf_ratio_edges = settings["camera.hudEdges"] ? 2 : 1;
+        (ratioWanted ? objects : optional).push(...ratioObjects());
+      }
     }
     // Photo mode: blob code on the pad and quest frame hooks, and the pause's dimming patched.
     const photoOn = settings["camera.photoMode"];
@@ -332,7 +413,8 @@ export function applyMods(
     }
     let questEnd = false;
     if (questEndOn || typeof sites !== "string") {
-      const word = patchQuestEndNow();
+      const word = !game.eboot ? "the EBOOT wasn't loaded" : findQuestEndWord(game.eboot);
+      questEndAt = word;
       if (typeof word !== "string" && typeof sites !== "string") {
         optional.push(...questEndObjects());
         Object.assign(externs, questEndExterns(word, settings));
@@ -341,43 +423,35 @@ export function applyMods(
     }
     // A randomizer's own blob features (`LoaderFeature`), linked with these.
     const parts: LoaderPart[] = [];
-    for (const feature of options.features ?? []) {
+    // The Hunter's Pact goes after a randomizer's own, as it always has.
+    const pact = settings["pact.enabled"]
+      ? pactFeature(game, edits, { rng: options.pactRng, test: options.pactTest })
+      : null;
+    for (const feature of [...(options.features ?? []), ...(pact ? [pact] : [])]) {
       const part = feature.prepare(sites, reports);
       if (part) {
+        if (feature === pact) pactIn = true;
         objects.push(...part.objects);
         Object.assign(externs, part.externs);
         parts.push(part);
       }
     }
     const questLoad = parts.find((p) => p.questLoad)?.questLoad;
-    // Elites share the monster list and species table monster health finds.
+    // Elites and aggression only need game_task's monster manager & species table, not HUD gauges.
+    const monsterBase =
+      settings["elites.enabled"] || aggression !== "off"
+        ? typeof sites === "string"
+          ? sites
+          : findMonsterExterns(ovl.reader.buf, ovl)
+        : null;
     let elites = false;
     // Where moves are past their last hit, for elites' and aggression's quicker recoveries.
     let motionTails = false;
     if (settings["elites.enabled"]) {
-      let found: Record<string, number> | string =
-        typeof sites === "string"
-          ? sites
-          : findMonsterHpExterns(
-              game.eboot!,
-              sites.segment,
-              sites.gauges,
-              ovl.reader.buf,
-              ovl,
-              mode === "off" ? "always" : mode,
-            );
+      let found: Record<string, number> | string = monsterBase!;
       if (typeof sites !== "string" && typeof found !== "string") {
-        const { rf_game_task, rf_monsters, rf_em_chunks } = found;
         const elite = findEliteExterns(game.eboot!, sites.segment, ovl, settings["elites.chance"]);
-        found =
-          typeof elite === "string"
-            ? elite
-            : {
-                rf_game_task: rf_game_task!,
-                rf_monsters: rf_monsters!,
-                rf_em_chunks: rf_em_chunks!,
-                ...elite,
-              };
+        found = typeof elite === "string" ? elite : { ...found, ...elite };
       }
       if (typeof found === "string") reports.push(notApplied("Elite monsters", found));
       else {
@@ -396,25 +470,12 @@ export function applyMods(
     pausesWhy = "the code loader didn't go in";
     if (aggression !== "off") {
       const found =
-        typeof sites === "string"
-          ? sites
-          : (idleCapProblem(ovl.reader.buf) ??
-            findMonsterHpExterns(
-              game.eboot!,
-              sites.segment,
-              sites.gauges,
-              ovl.reader.buf,
-              ovl,
-              mode === "off" ? "always" : mode,
-            ));
+        typeof sites === "string" ? sites : (idleCapProblem(ovl.reader.buf) ?? monsterBase!);
       if (typeof found === "string") pausesWhy = found;
       else {
-        const { rf_game_task, rf_monsters, rf_em_chunks } = found;
         objects.push(...aggressionObjects());
         Object.assign(externs, {
-          rf_game_task: rf_game_task!,
-          rf_monsters: rf_monsters!,
-          rf_em_chunks: rf_em_chunks!,
+          ...found,
           ...aggressionExterns(aggression),
         });
         aggressionIdle = true;
@@ -422,17 +483,62 @@ export function applyMods(
         motionTails ||= tailsWhy === null;
       }
     }
+    // Combos: Tigrex's new scripts, on the same monster list; cancels need the AI gate the idle cap uses.
+    let combos = false;
+    let combosData: Buffer | null = null;
+    if (settings["monsterAi.combos"]) {
+      // The scripts as the shuffles so far left them (a randomizer's reroll).
+      const emNow = new Map(
+        [...loadEmOverlays(game)].map(([id, f]) => [
+          id,
+          { index: f.index, ovl: parseOvl(edits.dataFileNow(f.index)) },
+        ]),
+      );
+      const built = buildTigrexCombos(game.gameTask, emNow);
+      const found =
+        typeof sites === "string"
+          ? sites
+          : typeof built === "string"
+            ? built
+            : (idleCapProblem(ovl.reader.buf) ??
+              findMonsterHpExterns(
+                game.eboot!,
+                sites.segment,
+                sites.gauges,
+                ovl.reader.buf,
+                ovl,
+                mode === "off" ? "always" : mode,
+              ));
+      if (typeof found === "string") reports.push(notApplied("Monster combos", found));
+      else if (typeof built !== "string") {
+        const { rf_game_task, rf_monsters, rf_em_chunks } = found;
+        objects.push(...combosObjects());
+        Object.assign(externs, {
+          rf_game_task: rf_game_task!,
+          rf_monsters: rf_monsters!,
+          rf_em_chunks: rf_em_chunks!,
+        });
+        combosData = built.data;
+        combos = true;
+      }
+    }
     const data: Record<string, Buffer> = {};
     for (const part of parts) Object.assign(data, part.data);
+    if (combosData) data.rf_combo_data = combosData;
     if (motionTails) data.rf_motion_tails = encodeMotionTails();
     // Poogie only needs the pad hook, so it doesn't wait on the HUD and reward code matching.
     const hookSites =
       typeof sites !== "string" ? sites : game.eboot ? findPadSites(game.eboot) : sites;
-    const poogie = !settings["poogie.enabled"]
+    const poogie = !poogieOn
       ? null
       : typeof hookSites === "string"
         ? hookSites
-        : preparePoogieLuck(game.eboot!, edits, { guaranteed: options.poogieTest });
+        : preparePoogieLuck(game.eboot!, edits, {
+            guaranteed: options.poogieTest,
+            perks: settings["guild.perks"],
+            bonded: options.poogieBonded,
+            lobby: { buf: game.lobbyTask.ovl.reader.buf, base: game.lobbyTask.ovl.loadBase },
+          });
     if (typeof poogie === "string") reports.push(notApplied("Poogie", poogie));
     else if (poogie) {
       objects.push(...poogieObjects());
@@ -477,11 +583,22 @@ export function applyMods(
     const pipsOn = settings["smithy.improvePips"];
     const harvestOn = settings["farm.harvestAll"];
     const combineOn = settings["pouch.bulkCombine"];
+    const itemSetsOn = settings["pouch.itemSets"];
+    const lookOn = settings["house.look"];
+    const perksOn = settings["guild.perks"];
+    const hallMealsOn = settings["hall.meals"];
+    const bestiaryOn = settings["monsterList.bestiary"];
     if (sendAllOn && typeof sites === "string")
       reports.push(notApplied("Send All to Item Box", sites));
     if (pipsOn && typeof sites === "string") reports.push(notApplied("Improve pips", sites));
     if (harvestOn && typeof sites === "string") reports.push(notApplied("Harvest all", sites));
     if (combineOn && typeof sites === "string") reports.push(notApplied("Bulk combine", sites));
+    if (itemSetsOn && typeof sites === "string") reports.push(notApplied("Item sets", sites));
+    if (lookOn && typeof sites === "string")
+      reports.push(notApplied("Face, gender and voice", sites));
+    if (perksOn && typeof sites === "string") reports.push(notApplied("Guild perks", sites));
+    if (hallMealsOn && typeof sites === "string") reports.push(notApplied("Hall meals", sites));
+    if (bestiaryOn && typeof sites === "string") reports.push(notApplied("Bestiary", sites));
     if (
       (hit ||
         monsterHp ||
@@ -492,7 +609,12 @@ export function applyMods(
         sendAllOn ||
         pipsOn ||
         harvestOn ||
-        combineOn) &&
+        combineOn ||
+        itemSetsOn ||
+        lookOn ||
+        perksOn ||
+        hallMealsOn ||
+        bestiaryOn) &&
       typeof sites !== "string"
     ) {
       const found = prepareMenu(game.eboot!, sites);
@@ -507,9 +629,15 @@ export function applyMods(
         if (pipsOn) reports.push(notApplied("Improve pips", found));
         if (harvestOn) reports.push(notApplied("Harvest all", found));
         if (combineOn) reports.push(notApplied("Bulk combine", found));
+        if (itemSetsOn) reports.push(notApplied("Item sets", found));
+        if (lookOn) reports.push(notApplied("Face, gender and voice", found));
+        if (perksOn) reports.push(notApplied("Guild perks", found));
+        if (hallMealsOn) reports.push(notApplied("Hall meals", found));
+        if (bestiaryOn) reports.push(notApplied("Bestiary", found));
       } else {
         optional.push(...menuObjects());
         Object.assign(externs, found.externs);
+        Object.assign(data, found.data);
         menus = found.sites;
       }
     }
@@ -563,6 +691,63 @@ export function applyMods(
         combine = found;
       }
     }
+    // Item sets: three calls of the menu's hook and the Item Box menu's new row, so they go in (and out) with them.
+    let itemSets: ItemSets | null = null;
+    if (menus && itemSetsOn) {
+      const found = prepareItemSets(game.eboot!, game.lobbyTask, externs.rf_box!);
+      if (typeof found === "string") reports.push(notApplied("Item sets", found));
+      else {
+        optional.push(...itemSetsObjects());
+        Object.assign(externs, found.externs);
+        itemSets = found;
+      }
+    }
+    // Face, gender and voice: four calls of the menu's hook and Hair & Clothes' new rows, so they go in (and out) with them.
+    let faceGender: FaceGender | null = null;
+    if (menus && lookOn) {
+      const found = prepareFaceGender(game.eboot!, game.lobbyTask, externs.rf_box!);
+      if (typeof found === "string") reports.push(notApplied("Face, gender and voice", found));
+      else {
+        optional.push(...faceGenderObjects());
+        Object.assign(externs, found.externs);
+        faceGender = found;
+      }
+    }
+    // Guild perks: calls of the menu's hook, so they go in (and out) with them.
+    let perks: Perks | null = null;
+    if (menus && perksOn && typeof sites !== "string") {
+      const found = preparePerks(game.eboot!, game.lobbyTask, game.gameTask, game.gameSub, sites);
+      if (typeof found === "string") reports.push(notApplied("Guild perks", found));
+      else {
+        optional.push(...perksObjects());
+        Object.assign(externs, found.externs, { rf_perks_board: options.perksBoard ? 2 : 1 });
+        Object.assign(data, found.data ?? {});
+        perks = found;
+      }
+    }
+    // Hall meals: calls of the menu's hook (the table, the drink and the town HUD's name plates),
+    // so they go in (and out) with them.
+    let hallMeals: HallMeals | null = null;
+    if (menus && hallMealsOn) {
+      const found = prepareHallMeals(game.eboot!, game.lobbyTask, game.gameSub);
+      if (typeof found === "string") reports.push(notApplied("Hall meals", found));
+      else {
+        optional.push(...hallMealsObjects());
+        Object.assign(externs, found.externs);
+        hallMeals = found;
+      }
+    }
+    // The Bestiary: calls of the menu's hook, so it goes in (and out) with it.
+    let bestiary: Bestiary | null = null;
+    if (menus && bestiaryOn) {
+      const found = prepareBestiary(game);
+      if (typeof found === "string") reports.push(notApplied("Bestiary", found));
+      else {
+        optional.push(...bestiaryObjects());
+        data.rf_bestiary = found.data;
+        bestiary = found;
+      }
+    }
     // The target camera: a call of the menu's hook, so it goes in (and out) with
     // them, and the read the game makes without the blob, in the camera's patch.
     let targetCamera: TargetCamera | null = null;
@@ -573,7 +758,8 @@ export function applyMods(
       if (typeof found === "string") {
         if (targetOn) reports.push(notApplied("Target camera", found));
       } else {
-        (targetOn ? objects : optional).push(...targetCameraObjects());
+        // Target camera goes in with the START menu hook, so it's dropped in lean mode.
+        optional.push(...targetCameraObjects());
         Object.assign(externs, found.externs);
         targetCamera = found;
       }
@@ -589,13 +775,17 @@ export function applyMods(
         ),
       );
     }
+    const hasMandatory = objects.length > RUNTIME_OBJECTS.length;
+    const hasInGame = menus !== null && optional.length > 0;
     if (
       typeof hookSites !== "string" &&
+      (hasMandatory || hasInGame) &&
       (monsterHp ||
         hitboxes ||
         parts.length > 0 ||
         elites ||
         aggressionIdle ||
+        combos ||
         luck ||
         keys ||
         hit ||
@@ -605,14 +795,21 @@ export function applyMods(
         sendAll ||
         improvePips ||
         harvest ||
-        combine)
+        combine ||
+        itemSets ||
+        faceGender ||
+        perks ||
+        hallMeals ||
+        bestiary)
     ) {
-      // Hook 8's other calls; harvest.c and combine.c know theirs by its site.
+      // Hook 8's other calls; harvest.c, combine.c and perks.c know theirs by its site.
       const calls = [
         ...(sendAll?.calls ?? []),
         ...(targetCamera?.calls ?? []),
         ...(improvePips?.calls ?? []),
       ];
+      // hall-meals.c knows its calls by their target.
+      if (hallMeals) calls.push(...hallMeals.calls);
       if (harvest) {
         externs.rf_harvest_site = FIRST_CALL_SITE + calls.length;
         calls.push(...harvest.calls);
@@ -621,9 +818,76 @@ export function applyMods(
         externs.rf_combine_site = FIRST_CALL_SITE + calls.length;
         calls.push(...combine.calls);
       }
+      if (itemSets) {
+        externs.rf_item_sets_label_site = FIRST_CALL_SITE + calls.length;
+        externs.rf_item_sets_run_site = FIRST_CALL_SITE + calls.length + 1;
+        externs.rf_item_sets_draw_site = FIRST_CALL_SITE + calls.length + 2;
+        calls.push(...itemSets.calls);
+      }
+      if (bestiary) {
+        externs.rf_bestiary_site = FIRST_CALL_SITE + calls.length;
+        calls.push(...bestiary.calls);
+      }
+      if (faceGender) {
+        externs.rf_look_label_site = FIRST_CALL_SITE + calls.length;
+        externs.rf_look_caption_site = FIRST_CALL_SITE + calls.length + 1;
+        externs.rf_look_run_site = FIRST_CALL_SITE + calls.length + 2;
+        externs.rf_look_draw_site = FIRST_CALL_SITE + calls.length + 3;
+        calls.push(...faceGender.calls);
+      }
+      if (perks) {
+        externs.rf_perks_site = FIRST_CALL_SITE + calls.length;
+        externs.rf_perks_carves_rewards_site =
+          perks.carvesRewards !== undefined
+            ? FIRST_CALL_SITE + calls.length + perks.carvesRewards
+            : NO_SITE;
+        calls.push(...perks.calls);
+        // Each track's calls follow; a track with none has no site.
+        const next = (track: readonly unknown[]) =>
+          track.length > 0 ? FIRST_CALL_SITE + calls.length : NO_SITE;
+        externs.rf_perks_monster_hud_site = next(perks.monsterHudCalls);
+        calls.push(...perks.monsterHudCalls);
+        if (perks.gathering) {
+          externs.rf_perks_gathering_site = FIRST_CALL_SITE + calls.length;
+          calls.push(...perks.gathering.calls);
+        } else {
+          externs.rf_perks_gathering_site = NO_SITE;
+        }
+        externs.rf_perks_tools_pouch_site = next(perks.toolsPouch);
+        calls.push(...perks.toolsPouch);
+        externs.rf_perks_felyne_site = next(perks.felyne);
+        calls.push(...perks.felyne);
+        externs.rf_perks_bare_isle_site = next(perks.bareIsle);
+        calls.push(...perks.bareIsle);
+        externs.rf_perks_tactician_site = next(perks.tacticianMoves);
+        calls.push(...perks.tacticianMoves);
+        externs.rf_perks_vitals_site = next(perks.vitals);
+        calls.push(...perks.vitals);
+        const items = FIRST_CALL_SITE + calls.length;
+        for (const { name, index } of perks.tacticianItems.sites) externs[name] = items + index;
+        calls.push(...perks.tacticianItems.calls);
+        externs.rf_perks_kits_site = next(perks.kits);
+        calls.push(...perks.kits);
+        // The Fortune perks' carve and capture/break calls, and the Hoards'.
+        externs.rf_perks_fortune_site = next(perks.fortune);
+        calls.push(...perks.fortune);
+        externs.rf_perks_surveys_site = next(perks.surveys);
+        calls.push(...perks.surveys);
+        externs.rf_perks_acclimation_site = next(perks.acclimation);
+        calls.push(...perks.acclimation);
+        externs.rf_perks_tactician_gear_site = next(perks.tacticianGear);
+        calls.push(...perks.tacticianGear);
+        externs.rf_perks_motion_site = next(perks.motion);
+        calls.push(...perks.motion);
+      }
       const install = (lean: boolean) => {
         const all = lean ? objects : [...objects, ...optional];
+        const withRatio = ratio !== null && (!lean || ratioWanted);
+        // The START menus' calls, then the HUD's that the screen ratio pins it by.
+        const menuCalls = menus && !lean ? calls : [];
+        const allCalls = [...menuCalls, ...(withRatio ? ratio!.calls : [])];
         return addCodeLoader(game.eboot, game.gameSub, edits, {
+          memory: options.loaderMemory,
           // Elites and the pact both bring the shared monster boosts: link them once.
           objects: all.filter((o, k) => all.findIndex((x) => x.name === o.name) === k),
           hooks: {
@@ -635,23 +899,51 @@ export function applyMods(
             ...(keys && {
               questCard: { call: keys.call, card: keys.card, lobbyTask: game.lobbyTask },
             }),
+            ...(withRatio && { entryHooks: ratio!.hooks }),
             // The hit hook is damage numbers' alone.
             ...(hit && !(lean && numbers === "off") && { hit }),
-            ...(menus &&
-              !lean && {
-                menus,
-                calls,
+            ...(menus && !lean && { menus }),
+            ...(allCalls.length > 0 && { calls: allCalls }),
+          },
+          externs: {
+            ...externs,
+            ...(withRatio && { rf_ratio_pins: FIRST_CALL_SITE + menuCalls.length }),
+            // The HUD's calls take their sites in a lean loader: none for harvest.c's.
+            ...(lean && harvest && { rf_harvest_site: NO_SITE }),
+            ...(lean &&
+              perks && {
+                rf_perks_site: NO_SITE,
+                rf_perks_monster_hud_site: NO_SITE,
+                rf_perks_carves_rewards_site: NO_SITE,
+                rf_perks_gathering_site: NO_SITE,
+                rf_perks_tools_pouch_site: NO_SITE,
+                rf_perks_felyne_site: NO_SITE,
+                rf_perks_bare_isle_site: NO_SITE,
+                rf_perks_tactician_site: NO_SITE,
+                rf_perks_vitals_site: NO_SITE,
+                rf_perks_surveys_site: NO_SITE,
+                rf_perks_motion_site: NO_SITE,
+                rf_perks_tactician_items_site: NO_SITE,
+                rf_perks_tactician_items_tactician_site: NO_SITE,
+                rf_perks_tactician_items_bombs_site: NO_SITE,
+                rf_perks_tactician_items_bombs_flag_site: NO_SITE,
+                rf_perks_kits_site: NO_SITE,
+                rf_perks_fortune_site: NO_SITE,
+                rf_perks_acclimation_site: NO_SITE,
+                rf_perks_tactician_gear_site: NO_SITE,
               }),
           },
-          externs,
-          data,
+          // The Bestiary's table goes out with its code.
+          data: lean
+            ? Object.fromEntries(Object.entries(data).filter(([name]) => name !== "rf_bestiary"))
+            : data,
         });
       };
       let loader = install(false);
       let wentLean = false;
       // A loader that doesn't fit with the in-game settings goes in without
       // them (it checks before it takes any room), keeping the options that are on.
-      if (!loader.applied && optional.length) {
+      if (!loader.applied && optional.length && hasMandatory) {
         const leanLoader = install(true);
         if (leanLoader.applied) {
           reports.push(
@@ -665,12 +957,20 @@ export function applyMods(
         }
       }
       reports.push(loader);
+      if (ratio && loader.applied && (!wentLean || ratioWanted)) ratio.patch(edits.eboot());
       if (aggressionIdle && loader.applied) pausesWhy = null;
+      if (combos)
+        reports.push(
+          loader.applied
+            ? combosReport()
+            : notApplied("Monster combos", "the code loader didn't go in"),
+        );
       // A lean loader leaves out the camera's code when its options are off.
       cameraLinked = loader.applied && camera && (cameraWanted || !wentLean);
       // Its code is always optional: the EBOOT patch alone carries the disc's
       // choice. It's a setting only when the START menu entry went in too.
       questEndInGame = loader.applied && questEnd && !wentLean && menus !== null;
+      if (questEndInGame && typeof questEndAt !== "string") patchQuestEndNow();
       if (sendAll) {
         if (loader.applied && !wentLean) {
           sendAll.patch(edits.eboot());
@@ -722,6 +1022,77 @@ export function applyMods(
               ),
         );
       }
+      if (itemSets) {
+        if (loader.applied && !wentLean) {
+          itemSets.patch(edits.overlay(game.lobbyTask));
+          reports.push(itemSetsReport());
+        } else {
+          reports.push(
+            notApplied(
+              "Item sets",
+              loader.applied
+                ? "it goes in with the START menu entry, which didn't fit"
+                : "the code loader isn't on this disc",
+            ),
+          );
+        }
+      }
+      if (faceGender) {
+        if (loader.applied && !wentLean) {
+          faceGender.patch(edits.overlay(game.lobbyTask));
+          reports.push(faceGenderReport());
+        } else {
+          reports.push(
+            notApplied(
+              "Face, gender and voice",
+              loader.applied
+                ? "it goes in with the START menu entry, which didn't fit"
+                : "the code loader isn't on this disc",
+            ),
+          );
+        }
+      }
+      if (hallMeals) {
+        reports.push(
+          loader.applied && !wentLean
+            ? hallMealsReport()
+            : notApplied(
+                "Hall meals",
+                loader.applied
+                  ? "it goes in with the START menu entry, which didn't fit"
+                  : "the code loader isn't on this disc",
+              ),
+        );
+      }
+      if (bestiary) {
+        reports.push(
+          loader.applied && !wentLean
+            ? bestiaryReport(bestiary)
+            : notApplied(
+                "Bestiary",
+                loader.applied
+                  ? "it goes in with the START menu's hook calls, which didn't fit"
+                  : "the code loader isn't on this disc",
+              ),
+        );
+      }
+      if (perks && loader.applied && !wentLean && options.perksBoard) {
+        testing.push(
+          "Perks design board: the Guild Hall Felyne opens the design board, every perk is for sale and the gates are met in part. This disc is not for play.",
+        );
+      }
+      if (perks) {
+        reports.push(
+          loader.applied && !wentLean
+            ? perksReport(perks.notes)
+            : notApplied(
+                "Guild perks",
+                loader.applied
+                  ? "it goes in with the START menu entry, which didn't fit"
+                  : "the code loader isn't on this disc",
+              ),
+        );
+      }
       // A lean loader leaves photo mode's code out when it's off.
       const photoLinked = loader.applied && photo !== null && (photoOn || !wentLean);
       if (photo && photoLinked) patchDim(edits.eboot(), photo);
@@ -753,11 +1124,18 @@ export function applyMods(
       }
     }
     if (cameraFound && typeof cameraFound !== "string" && (cameraWanted || cameraLinked)) {
-      const patched = patchFov(edits.eboot(), FOV_SCALES[settings["camera.fov"]]);
+      const patched = patchProjection(
+        edits.eboot(),
+        settings["camera.fov"],
+        settings["camera.aspect"],
+      );
       if (typeof patched === "string") {
         if (cameraWanted) reports.push(notApplied("Camera", patched));
       } else {
-        if (cameraWanted) reports.push(cameraReport(settings, cameraLinked, game.region));
+        if (cameraWanted) {
+          const hud = cameraLinked ? ratioWhy : "it's blob code, which isn't on this disc";
+          reports.push(cameraReport(settings, cameraLinked, hud));
+        }
         if (targetPatch) {
           targetPatch.patch(edits.eboot());
           if (targetOn) reports.push(targetCameraReport(settings));
@@ -786,7 +1164,7 @@ export function applyMods(
     if (pausesWhy === null) {
       aggressionReport.notes.push(
         tailsWhy === null
-          ? `Once a move is past its last hit, and all through a turn, a large monster moves ${speed}% faster${eliteSpeed}.`
+          ? `Once a move is past its last hit, a large monster recovers ${speed}% faster${eliteSpeed}, and turns ${Math.floor(speed / 2)}% faster.`
           : `Recoveries after a move aren't quicker: ${tailsWhy}.`,
       );
     }
@@ -794,6 +1172,7 @@ export function applyMods(
   }
 
   if (questEndOn) {
+    if (!questEndInGame) patchQuestEndNow();
     const why = typeof questEndAt === "string" ? questEndAt : null;
     reports.push(
       why === null
@@ -821,11 +1200,28 @@ export function applyMods(
 
   if (settings["mods.nodeMap"]) reports.push(addNodeMap(game, edits));
   if (settings["paint.stays"]) reports.push(paintReport(patchPaintStays(game.gameTask, edits)));
-  if (settings["monsterList.slainCaptured"]) {
-    reports.push(monsterListReport(patchMonsterList(game.eboot, edits)));
+  if (settings["hall.equipment"]) {
+    reports.push(hallEquipmentReport(patchHallEquipment(game.lobbyTask, edits)));
+  }
+  if (settings["house.onQuest"]) {
+    reports.push(houseQuestReport(patchHouseQuest(game.lobbyTask, edits)));
+  }
+  if (settings["village.chest"]) {
+    const chest = findVillageChest(game);
+    if (typeof chest === "string") {
+      reports.push(notApplied("Item Box in Pokke Village", chest));
+    } else {
+      patchVillageChest(edits, chest);
+      reports.push(villageChestReport(chest));
+    }
   }
   const buttonIcons = settings["mods.buttonIcons"];
   if (buttonIcons !== "psp") reports.push(addButtonIcons(game, edits, buttonIcons));
 
+  if (pactIn && options.pactTest) {
+    testing.push(
+      "Pact test: the Hunter's Pact's marks (600), kept jackpots (10) and Guild Points (1,000,000) start high. This disc is not for play.",
+    );
+  }
   return { reports, testing };
 }

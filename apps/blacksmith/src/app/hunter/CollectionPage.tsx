@@ -59,6 +59,7 @@ function MissingPieces({ group }: { group: CollectionAwardGroup }) {
             <li key={piece.key}>
               <Link
                 href={piece.href}
+                prefetch={false}
                 className="flex min-w-0 items-center gap-[0.6rem] text-white hover:text-stat"
               >
                 <Icon type={group.category} rarity={piece.rarity} size="mini" />

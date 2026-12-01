@@ -378,7 +378,8 @@
           {
             "row": 37,
             "motion_value": 18,
-            "demon_mode": 24
+            "demon_mode": 24,
+            "blade": 1
           }
         ]
       },
@@ -392,12 +393,14 @@
           {
             "row": 38,
             "motion_value": 10,
-            "demon_mode": 13
+            "demon_mode": 13,
+            "blade": 1
           },
           {
             "row": 39,
             "motion_value": 8,
-            "demon_mode": 10
+            "demon_mode": 10,
+            "blade": 2
           }
         ]
       },
@@ -411,17 +414,20 @@
           {
             "row": 40,
             "motion_value": 6,
-            "demon_mode": 8
+            "demon_mode": 8,
+            "blade": 1
           },
           {
             "row": 41,
             "motion_value": 12,
-            "demon_mode": 16
+            "demon_mode": 16,
+            "blade": 2
           },
           {
             "row": 42,
             "motion_value": 18,
-            "demon_mode": 24
+            "demon_mode": 24,
+            "blade": 1
           }
         ]
       },
@@ -435,17 +441,20 @@
           {
             "row": 45,
             "motion_value": 15,
-            "demon_mode": 20
+            "demon_mode": 20,
+            "blade": 1
           },
           {
             "row": 46,
             "motion_value": 10,
-            "demon_mode": 13
+            "demon_mode": 13,
+            "blade": 2
           },
           {
             "row": 47,
             "motion_value": 6,
-            "demon_mode": 8
+            "demon_mode": 8,
+            "blade": 1
           }
         ]
       },
@@ -459,32 +468,38 @@
           {
             "row": 101,
             "motion_value": 7,
-            "demon_mode": 9
+            "demon_mode": 9,
+            "blade": 1
           },
           {
             "row": 102,
             "motion_value": 7,
-            "demon_mode": 9
+            "demon_mode": 9,
+            "blade": 2
           },
           {
             "row": 103,
             "motion_value": 7,
-            "demon_mode": 9
+            "demon_mode": 9,
+            "blade": 1
           },
           {
             "row": 104,
             "motion_value": 7,
-            "demon_mode": 9
+            "demon_mode": 9,
+            "blade": 2
           },
           {
             "row": 105,
             "motion_value": 7,
-            "demon_mode": 9
+            "demon_mode": 9,
+            "blade": 1
           },
           {
             "row": 106,
             "motion_value": 7,
-            "demon_mode": 9
+            "demon_mode": 9,
+            "blade": 2
           }
         ]
       },
@@ -498,7 +513,8 @@
           {
             "row": 44,
             "motion_value": 19,
-            "demon_mode": 25
+            "demon_mode": 25,
+            "blade": 2
           }
         ]
       },
@@ -513,32 +529,38 @@
           {
             "row": 45,
             "motion_value": 15,
-            "demon_mode": 20
+            "demon_mode": 20,
+            "blade": 1
           },
           {
             "row": 46,
             "motion_value": 10,
-            "demon_mode": 13
+            "demon_mode": 13,
+            "blade": 2
           },
           {
             "row": 47,
             "motion_value": 6,
-            "demon_mode": 8
+            "demon_mode": 8,
+            "blade": 1
           },
           {
             "row": 52,
             "motion_value": 15,
-            "demon_mode": 20
+            "demon_mode": 20,
+            "blade": 1
           },
           {
             "row": 53,
             "motion_value": 10,
-            "demon_mode": 13
+            "demon_mode": 13,
+            "blade": 2
           },
           {
             "row": 54,
             "motion_value": 6,
-            "demon_mode": 8
+            "demon_mode": 8,
+            "blade": 1
           }
         ]
       },
@@ -553,23 +575,27 @@
           {
             "row": 48,
             "motion_value": 25,
-            "demon_mode": 33
+            "demon_mode": 33,
+            "blade": 2
           },
           {
             "row": 49,
             "motion_value": 6,
             "demon_mode": 8,
+            "blade": 2,
             "count": 8
           },
           {
             "row": 107,
             "motion_value": 15,
-            "demon_mode": 20
+            "demon_mode": 20,
+            "blade": 1
           },
           {
             "row": 108,
             "motion_value": 15,
-            "demon_mode": 20
+            "demon_mode": 20,
+            "blade": 2
           }
         ]
       }
@@ -709,6 +735,36 @@
           {
             "row": 15,
             "motion_value": 40
+          }
+        ]
+      },
+      {
+        "move": "two-level-attack",
+        "hitzone_weights": {
+          "cut": 0,
+          "impact": 100
+        },
+        "hits": [
+          {
+            "row": 8,
+            "motion_value": 45
+          },
+          {
+            "row": 9,
+            "motion_value": 35
+          }
+        ]
+      },
+      {
+        "move": "spin-punch",
+        "hitzone_weights": {
+          "cut": 0,
+          "impact": 100
+        },
+        "hits": [
+          {
+            "row": 32,
+            "motion_value": 100
           }
         ]
       }
@@ -1040,35 +1096,374 @@
           }
         ]
       }
-    ],
-    "light-bowgun": [
+    ]
+  },
+  "bowgun_shot_multiplier": 1.15,
+  "shots": [
+    {
+      "shot": 0,
+      "ammo": "Normal S",
+      "level": 1,
+      "motion_value": 6
+    },
+    {
+      "shot": 1,
+      "ammo": "Normal S",
+      "level": 2,
+      "motion_value": 12
+    },
+    {
+      "shot": 2,
+      "ammo": "Normal S",
+      "level": 3,
+      "motion_value": 10
+    },
+    {
+      "shot": 3,
+      "ammo": "Pierce S",
+      "level": 1,
+      "motion_value": 10,
+      "hits": 3
+    },
+    {
+      "shot": 4,
+      "ammo": "Pierce S",
+      "level": 2,
+      "motion_value": 9,
+      "hits": 4
+    },
+    {
+      "shot": 5,
+      "ammo": "Pierce S",
+      "level": 3,
+      "motion_value": 8,
+      "hits": 5
+    },
+    {
+      "shot": 6,
+      "ammo": "Pellet S",
+      "level": 1,
+      "motion_value": 5,
+      "hits": 3,
+      "element": {
+        "type": "water",
+        "value": 5
+      }
+    },
+    {
+      "shot": 7,
+      "ammo": "Pellet S",
+      "level": 2,
+      "motion_value": 5,
+      "hits": 4,
+      "element": {
+        "type": "water",
+        "value": 4
+      }
+    },
+    {
+      "shot": 8,
+      "ammo": "Pellet S",
+      "level": 3,
+      "motion_value": 5,
+      "hits": 5,
+      "element": {
+        "type": "water",
+        "value": 4
+      }
+    },
+    {
+      "shot": 9,
+      "ammo": "Crag S",
+      "level": 1,
+      "motion_value": 3,
+      "explosion": {
+        "power": 20,
+        "element": {
+          "type": "fire",
+          "value": 30
+        }
+      }
+    },
+    {
+      "shot": 10,
+      "ammo": "Crag S",
+      "level": 2,
+      "motion_value": 3,
+      "explosion": {
+        "power": 30,
+        "element": {
+          "type": "fire",
+          "value": 45
+        }
+      }
+    },
+    {
+      "shot": 11,
+      "ammo": "Crag S",
+      "level": 3,
+      "motion_value": 3,
+      "explosion": {
+        "power": 40,
+        "element": {
+          "type": "fire",
+          "value": 60
+        }
+      }
+    },
+    {
+      "shot": 12,
+      "ammo": "Clust S",
+      "level": 1,
+      "motion_value": 6,
+      "explosion": {
+        "power": 32,
+        "attack_scaled": true,
+        "hits": 3,
+        "element": {
+          "type": "fire",
+          "value": 2
+        }
+      }
+    },
+    {
+      "shot": 13,
+      "ammo": "Clust S",
+      "level": 2,
+      "motion_value": 6,
+      "explosion": {
+        "power": 32,
+        "attack_scaled": true,
+        "hits": 4,
+        "element": {
+          "type": "fire",
+          "value": 2
+        }
+      }
+    },
+    {
+      "shot": 14,
+      "ammo": "Clust S",
+      "level": 3,
+      "motion_value": 6,
+      "explosion": {
+        "power": 32,
+        "attack_scaled": true,
+        "hits": 5,
+        "element": {
+          "type": "fire",
+          "value": 2
+        }
+      }
+    },
+    {
+      "shot": 15,
+      "ammo": "Flame S",
+      "level": 1,
+      "motion_value": 7,
+      "element": {
+        "type": "fire",
+        "value": 45,
+        "attack_scaled": true
+      }
+    },
+    {
+      "shot": 16,
+      "ammo": "Water S",
+      "level": 1,
+      "motion_value": 5,
+      "hits": 3,
+      "element": {
+        "type": "water",
+        "value": 15,
+        "attack_scaled": true
+      }
+    },
+    {
+      "shot": 17,
+      "ammo": "ThunderS",
+      "level": 1,
+      "motion_value": 5,
+      "hits": 3,
+      "element": {
+        "type": "thunder",
+        "value": 15,
+        "attack_scaled": true
+      }
+    },
+    {
+      "shot": 18,
+      "ammo": "Freeze S",
+      "level": 1,
+      "motion_value": 5,
+      "hits": 3,
+      "element": {
+        "type": "ice",
+        "value": 15,
+        "attack_scaled": true
+      }
+    },
+    {
+      "shot": 19,
+      "ammo": "Dragon S",
+      "level": 1,
+      "motion_value": 1,
+      "hits": 5,
+      "element": {
+        "type": "dragon",
+        "value": 64
+      }
+    },
+    {
+      "shot": 22,
+      "ammo": "PoisnS",
+      "level": 1,
+      "motion_value": 10
+    },
+    {
+      "shot": 23,
+      "ammo": "PoisnS",
+      "level": 2,
+      "motion_value": 15
+    },
+    {
+      "shot": 24,
+      "ammo": "Para S",
+      "level": 1,
+      "motion_value": 10
+    },
+    {
+      "shot": 25,
+      "ammo": "Para S",
+      "level": 2,
+      "motion_value": 15
+    }
+  ],
+  "gunlance_shells": {
+    "low_sharpness_multiplier": 0.75,
+    "low_sharpness_below": 2,
+    "shots": [
       {
-        "move": "melee",
-        "hitzone_weights": {
-          "cut": 100,
-          "impact": 100
-        },
-        "hits": [
-          {
-            "row": 29,
-            "motion_value": 2
-          }
-        ]
+        "type": "Normal",
+        "level": 1,
+        "power": 12,
+        "fire": 4
+      },
+      {
+        "type": "Spread",
+        "level": 1,
+        "power": 24,
+        "fire": 6
+      },
+      {
+        "type": "Long",
+        "level": 1,
+        "power": 18,
+        "fire": 9
+      },
+      {
+        "type": "Normal",
+        "level": 2,
+        "power": 15,
+        "fire": 5
+      },
+      {
+        "type": "Spread",
+        "level": 2,
+        "power": 32,
+        "fire": 8
+      },
+      {
+        "type": "Long",
+        "level": 2,
+        "power": 22,
+        "fire": 11
+      },
+      {
+        "type": "Normal",
+        "level": 3,
+        "power": 18,
+        "fire": 6
+      },
+      {
+        "type": "Spread",
+        "level": 3,
+        "power": 40,
+        "fire": 10
+      },
+      {
+        "type": "Long",
+        "level": 3,
+        "power": 28,
+        "fire": 14
+      },
+      {
+        "type": "Normal",
+        "level": 4,
+        "power": 21,
+        "fire": 7
+      },
+      {
+        "type": "Spread",
+        "level": 4,
+        "power": 44,
+        "fire": 11
+      },
+      {
+        "type": "Long",
+        "level": 4,
+        "power": 32,
+        "fire": 16
+      },
+      {
+        "type": "Normal",
+        "level": 5,
+        "power": 24,
+        "fire": 8
+      },
+      {
+        "type": "Spread",
+        "level": 5,
+        "power": 48,
+        "fire": 12
+      },
+      {
+        "type": "Long",
+        "level": 5,
+        "power": 36,
+        "fire": 18
       }
     ],
-    "heavy-bowgun": [
+    "wyvern_fire": [
       {
-        "move": "melee",
-        "hitzone_weights": {
-          "cut": 100,
-          "impact": 100
-        },
-        "hits": [
-          {
-            "row": 29,
-            "motion_value": 2
-          }
-        ]
+        "level": 1,
+        "power": 30,
+        "fire": 10,
+        "hits": 4
+      },
+      {
+        "level": 2,
+        "power": 36,
+        "fire": 12,
+        "hits": 4
+      },
+      {
+        "level": 3,
+        "power": 42,
+        "fire": 14,
+        "hits": 4
+      },
+      {
+        "level": 4,
+        "power": 45,
+        "fire": 15,
+        "hits": 4
+      },
+      {
+        "level": 5,
+        "power": 48,
+        "fire": 16,
+        "hits": 4
       }
     ]
   }

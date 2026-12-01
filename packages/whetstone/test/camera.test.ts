@@ -4,13 +4,19 @@ import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
 import { linkBlob } from "../src/blob/link.js";
 import { HOOK, assembleHooks } from "../src/patches/game-hooks.js";
 import {
+  ASPECT_WORD,
   DISTANCE_SCALES,
   FOV_SCALES,
   SCALE_WORD,
+  SCREEN_RATIOS,
   TILT_RATES,
+  aspectFactor,
   cameraObjects,
-  patchFov,
+  fovScale,
+  patchProjection,
+  projectionWords,
 } from "../src/patches/camera.js";
+import { READ_WORD, READ_WORDS } from "../src/patches/target-camera.js";
 import { Cpu } from "./mips-cpu.js";
 
 const VADDR = 0x08804000;
@@ -22,6 +28,8 @@ const UPDATE_WORDS = [
   0x27bdfff0, 0xafbf000c, 0xafb00008, 0xc48c000c, 0xc48d0008, 0xc48e0000, 0xc48f0004, 0x0e205171,
   0x00808021, 0xc600000c, 0xe6000010, 0x8fbf000c, 0x8fb00008, 0x03e00008, 0x27bd0010,
 ];
+const RATIOS = Object.keys(SCREEN_RATIOS) as (keyof typeof SCREEN_RATIOS)[];
+const FOVS = Object.keys(FOV_SCALES) as (keyof typeof FOV_SCALES)[];
 const RENDERER = 0x09998d30;
 const FOV = 0.87266463;
 const f = Math.fround;
@@ -67,22 +75,65 @@ function projection(words: number[]) {
   return { cpu, update };
 }
 
-test("the patched projection update scales the angle by its last word", () => {
+test("the patched projection update scales the angle and the aspect by its last words", () => {
   const before = projection(UPDATE_WORDS).update();
   assert.deepEqual(before.args, [f(FOV), f(480 / 272), 30, 65000]);
 
-  for (const scale of Object.values(FOV_SCALES)) {
-    const elf = elfWith(UPDATE, UPDATE_WORDS);
-    assert.equal(patchFov(elf, scale), UPDATE + SCALE_WORD * 4, "the scale's address");
-    const { cpu, update } = projection(codeAt(elf, UPDATE, UPDATE_WORDS.length));
-    const after = update();
-    assert.equal(after.args[0], f(f(FOV) * f(scale)), `fov ×${scale}`);
-    assert.deepEqual(after.args.slice(1), before.args.slice(1));
-    // It records the angle as the game has it, so it still rebuilds only on a change.
-    assert.equal(after.builtWith, f(FOV));
-    // The blob changes the word, not the code.
-    cpu.setU32(UPDATE + SCALE_WORD * 4, bits(1.5));
-    assert.equal(update().args[0], f(f(FOV) * 1.5));
+  for (const ratio of RATIOS) {
+    for (const fov of FOVS) {
+      const elf = elfWith(UPDATE, UPDATE_WORDS);
+      assert.equal(patchProjection(elf, fov, ratio), UPDATE);
+      const { cpu, update } = projection(codeAt(elf, UPDATE, UPDATE_WORDS.length));
+      const after = update();
+      assert.equal(after.args[0], f(f(FOV) * f(fovScale(fov, ratio))), `${ratio} ${fov}: angle`);
+      assert.equal(after.args[1], f(f(480 / 272) * f(aspectFactor(ratio))), `${ratio}: aspect`);
+      assert.deepEqual(after.args.slice(2), before.args.slice(2));
+      // It records the angle as the game has it, so it still rebuilds only on a change.
+      assert.equal(after.builtWith, f(FOV));
+      // The blob changes the words, not the code.
+      cpu.setU32(UPDATE + SCALE_WORD * 4, bits(1.5));
+      cpu.setU32(UPDATE + ASPECT_WORD * 4, bits(0.5));
+      assert.deepEqual(update().args.slice(0, 2), [f(f(FOV) * 1.5), f(f(480 / 272) * 0.5)]);
+    }
+  }
+});
+
+test("the target camera's read fits between the new code and the factors", () => {
+  const elf = elfWith(UPDATE, UPDATE_WORDS);
+  patchProjection(elf, "wide", "4:3");
+  const words = codeAt(elf, UPDATE, UPDATE_WORDS.length);
+  // Its words go where the function never gets: past the jump's delay slot.
+  assert.equal(projectionWords(UPDATE, words[7]!).length, READ_WORD);
+  assert.ok(READ_WORD + READ_WORDS.length <= ASPECT_WORD);
+  words.splice(READ_WORD, READ_WORDS.length, ...READ_WORDS);
+  const { args } = projection(words).update();
+  assert.deepEqual(args.slice(0, 2), [
+    f(f(FOV) * f(fovScale("wide", "4:3"))),
+    f(f(480 / 272) * f(aspectFactor("4:3"))),
+  ]);
+});
+
+test("the game's own ratio leaves the aspect as it was, bit for bit", () => {
+  const elf = elfWith(UPDATE, UPDATE_WORDS);
+  patchProjection(elf, "normal", "16:9");
+  const { update } = projection(codeAt(elf, UPDATE, UPDATE_WORDS.length));
+  assert.deepEqual(update().args, [f(FOV), f(480 / 272), 30, 65000]);
+});
+
+test("a narrower screen sees as far across and more up and down, a wider one more across", () => {
+  const across = (high: number, aspect: number) => Math.tan(high / 2) * aspect;
+  for (const fov of FOVS) {
+    const own = FOV * FOV_SCALES[fov];
+    for (const ratio of RATIOS) {
+      const high = FOV * fovScale(fov, ratio);
+      if (SCREEN_RATIOS[ratio] <= SCREEN_RATIOS["16:9"]) {
+        const want = across(own, SCREEN_RATIOS["16:9"]);
+        assert.ok(Math.abs(across(high, SCREEN_RATIOS[ratio]) - want) < 1e-6, `${ratio} ${fov}`);
+        assert.ok(high >= own - 1e-9);
+      } else {
+        assert.equal(high, own, `${ratio} ${fov}: the same height`);
+      }
+    }
   }
 });
 
@@ -91,9 +142,10 @@ test("the projection update is found by its code, not its address", () => {
   const jp = [...UPDATE_WORDS];
   jp[7] = 0x0e2054e1;
   const elf = elfWith(0x08816108, jp);
-  assert.equal(patchFov(elf, 1.25), 0x08816108 + SCALE_WORD * 4);
-  assert.equal(codeAt(elf, 0x08816108, 8)[7], 0x0a2054e1, "j to JP's perspective builder");
-  assert.match(String(patchFov(elfWith(UPDATE, [0, 0, 0]), 1.25)), /doesn't match/);
+  assert.equal(patchProjection(elf, "wider", "16:10"), 0x08816108);
+  assert.equal(codeAt(elf, 0x08816108, 11)[9], 0x0a2054e1, "j to JP's perspective builder");
+  const unmatched = patchProjection(elfWith(UPDATE, [0, 0, 0]), "wider", "16:9");
+  assert.match(String(unmatched), /doesn't match/);
 });
 
 // --- The blob ---
@@ -105,6 +157,8 @@ const SAVE = 0x09999c60;
 /** `struct rf_save_data`'s camera_fov and camera_distance (`blob/rf.h`): the menu's choice + 1. */
 const SAVED_FOV = SAVE + 0x666e0 + 16;
 const SAVED_DISTANCE = SAVED_FOV + 1;
+/** camera_aspect, past the presets and the photo and target settings. */
+const SAVED_ASPECT = SAVE + 0x666e0 + 191;
 /** camera_tilt, camera_pitched and camera_pitch (sine × 32000, s16). */
 const SAVED_TILT = SAVED_FOV + 3;
 const SAVED_PITCHED = SAVED_FOV + 4;
@@ -121,6 +175,7 @@ const FRAME_US = 33333;
 const UP = 0x10;
 const DOWN = 0x40;
 const SCALE = UPDATE + SCALE_WORD * 4;
+const ASPECT = UPDATE + ASPECT_WORD * 4;
 const BLOCK = 0x0958b9d0;
 const PRESETS = [
   [0, 300, 160, 184, 80],
@@ -131,10 +186,19 @@ const PRESETS = [
 ];
 
 /** The blob linked, with a renderer whose camera uses a stage's block; the disc's choices given. */
-function game(fov: number, distance: number, blockFov = FOV, tilt = 0, level = 0x14 + 1) {
+function game(
+  fov: number,
+  distance: number,
+  blockFov = FOV,
+  tilt = 0,
+  level = 0x14 + 1,
+  ratio = 0,
+) {
   const externs = {
     rf_camera: 0x089cbbe4,
     rf_fov_scale: SCALE,
+    rf_aspect_factor: ASPECT,
+    rf_camera_aspect: ratio + 1,
     rf_camera_fov: fov + 1,
     rf_camera_distance: distance + 1,
     rf_camera_tilt: tilt + 1,
@@ -297,6 +361,32 @@ test("the field of view follows the save's choice, and the projection is rebuilt
   g.init();
   assert.equal(float(g.cpu.u32(SCALE)), f(1.4));
   assert.equal(g.cpu.u32(RENDERER + 0x10), 0);
+});
+
+test("the save's ratios keep their places: new ones only go at the end", () => {
+  assert.deepEqual(RATIOS.slice(0, 6), ["16:9", "16:10", "3:2", "4:3", "21:9", "32:9"]);
+});
+
+test("the screen ratio follows the save's choice, with the field of view", () => {
+  const g = game(2, 0, FOV, 0, 0x14 + 1, 1);
+  const factors = () => [float(g.cpu.u32(ASPECT)), float(g.cpu.u32(SCALE))];
+  const near2 = (ratio: number, fov: number) => {
+    const [aspect, scale] = factors();
+    assert.ok(Math.abs(aspect! - aspectFactor(RATIOS[ratio]!)) < 1e-5, `${ratio}: ${aspect}`);
+    const want = fovScale(FOVS[fov]!, RATIOS[ratio]!);
+    assert.ok(Math.abs(scale! - want) < 1e-5, `${ratio} ${fov}: ${scale} vs ${want}`);
+  };
+  near2(1, 2); // the disc's
+  RATIOS.forEach((_, ratio) => {
+    FOVS.forEach((_, fov) => {
+      g.cpu.setU8(SAVED_ASPECT, ratio + 1);
+      g.cpu.setU8(SAVED_FOV, fov + 1);
+      g.cpu.setU32(RENDERER + 0x10, bits(FOV));
+      g.init();
+      near2(ratio, fov);
+      assert.equal(g.cpu.u32(RENDERER + 0x10), 0, "rebuilt");
+    });
+  });
 });
 
 // --- Smooth tilt ---

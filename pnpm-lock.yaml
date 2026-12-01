@@ -170,9 +170,6 @@ importers:
 
   apps/whetstone:
     dependencies:
-      game-data:
-        specifier: workspace:*
-        version: link:../../packages/game-data
       mhfu-extract:
         specifier: workspace:*
         version: link:../../packages/mhfu-extract
@@ -262,6 +259,9 @@ importers:
       '@types/node':
         specifier: ^22
         version: 22.19.19
+      three:
+        specifier: ^0.169.0
+        version: 0.169.0
       tsx:
         specifier: ^4.22.4
         version: 4.22.4

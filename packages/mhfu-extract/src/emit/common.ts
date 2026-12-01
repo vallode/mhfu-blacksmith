@@ -48,6 +48,8 @@ export function halveCost(price: number): number {
 }
 
 export interface EmittedMaterial {
+  /** ItemID: `build-data` names the material by it. */
+  itemId: number;
   name: string;
   amount: number;
   type: string;
@@ -72,7 +74,13 @@ export function resolveMaterial(
   const name = names.resolve("ItemID", material.itemId);
   if (!name) return null;
   const style = resolveMaterialStyle(name);
-  return { name, amount: material.quantity, type: style.type, color: style.color };
+  return {
+    itemId: material.itemId,
+    name,
+    amount: material.quantity,
+    type: style.type,
+    color: style.color,
+  };
 }
 
 /** Resolves a fixed-size `CraftMaterial[]` (from readCraftItems), dropping unused slots. */

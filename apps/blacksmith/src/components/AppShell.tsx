@@ -21,6 +21,8 @@ interface NavItem {
   icon: string;
   /** Pages under this path light the entry up. */
   match: string;
+  /** Another path that lights it up: a page the section's own tabs reach. */
+  alsoMatch?: string;
   /** Plain link; entries with a `section` open the page last viewed there. */
   href?: string;
   section?: MenuSection;
@@ -62,22 +64,35 @@ const NAV_GROUPS: NavItem[][] = [
       mini: true,
     },
     { label: "quests", icon: "ticket", match: "/quests/", section: "quests", tab: true },
-    { label: "items", icon: "fluid", match: "/items/", href: "/items/" },
+    // Items also covers the Veggie Elder's trades (ItemNav's tabs).
+    {
+      label: "items",
+      icon: "fluid",
+      match: "/items/",
+      alsoMatch: "/veggie-elder/",
+      href: "/items/",
+    },
     { label: "maps", icon: "item-29", match: "/maps/", href: "/maps/" },
-    { label: "veggieElder", icon: "mushroom", match: "/veggie-elder/", href: "/veggie-elder/" },
+    { label: "kitchen", icon: "meat", match: "/kitchen/", href: "/kitchen/" },
   ],
   [
     { label: "sets", icon: "plate", match: "/set-builder/", href: "/set-builder/", mini: true },
     { label: "wishlist", icon: "sac", match: "/wishlist/", href: "/wishlist/" },
+    { label: "damage", icon: "ko", match: "/damage/", href: "/damage/" },
+    { label: "compare", icon: "swap", match: "/compare/", href: "/compare/" },
   ],
 ];
 const OPTIONS_NAV: NavItem = {
   label: "options",
-  icon: "part",
+  icon: "cog",
   match: "/options/",
   href: "/options/",
 };
 const NAV = NAV_GROUPS.flat();
+
+/** Whether the page is in the entry's section. */
+const isActive = (item: NavItem, pathname: string) =>
+  pathname.startsWith(item.match) || (!!item.alsoMatch && pathname.startsWith(item.alsoMatch));
 const HUNTER_MATCH = "/hunter/";
 
 const COLLAPSED_KEY = "sidebar-collapsed";
@@ -117,13 +132,27 @@ function useNavHrefs(pathname: string): (item: NavItem) => string {
 // A sidebar entry, like a row in the trees and lists: plain white text with
 // the green glow on hover. The current page's entry holds the glow still.
 const sidebarRow = cn(
-  "group relative flex h-[4.4rem] flex-none cursor-pointer items-center gap-4 border-none bg-transparent px-6 text-left whitespace-nowrap text-white",
+  "group relative flex h-[4.4rem] flex-none cursor-pointer items-center gap-4 border-none bg-transparent px-6 text-left whitespace-nowrap text-white short:h-[3.6rem]",
   "hover:hover-glow focus-visible:hover-glow focus-visible:outline-none",
 );
 const sidebarRowActive = "bg-(image:--gradient-hover-glow)";
 
 // Nav icons are grey until hovered; brighten them with their row too.
 const rowIcon = "mr-0 group-hover:before:bg-white";
+
+/**
+ * A button in the strip of tools at the sidebar's foot: a square around its
+ * icon, or in the rail a row like the entries above it.
+ */
+const toolButton = (rail: (wide: string, compact: string) => string | false | undefined) =>
+  cn(
+    "group flex size-[4.4rem] flex-none cursor-pointer items-center justify-center border-none bg-transparent p-0 short:size-[3.6rem]",
+    "hover:hover-glow focus-visible:hover-glow focus-visible:outline-none",
+    rail(
+      "wide:w-auto wide:justify-start wide:px-6",
+      "compact:w-auto compact:justify-start compact:px-6",
+    ),
+  );
 
 /**
  * The hunter's entry at the foot of the sidebar, like an account row: the
@@ -149,7 +178,7 @@ function HunterRow({
       href={HUNTER_MATCH}
       title={railLabel ? [label, rank].filter(Boolean).join(" · ") : undefined}
       aria-current={active ? "page" : undefined}
-      className={cn(sidebarRow, "h-[5.2rem]", active && sidebarRowActive)}
+      className={cn(sidebarRow, "h-[5.2rem] short:h-[4.4rem]", active && sidebarRowActive)}
     >
       {/* Lit green while a hunter is loaded, like the chosen slot on the hunter page. */}
       <Icon type="coin" nav active={active || !!save} className={rowIcon} />
@@ -202,7 +231,10 @@ function SidebarContents({
       <AfterLoadLink
         href={hrefFor(WEAPONS_NAV)}
         aria-label={t.nav.home}
-        className={cn("mx-6 mt-2 mb-4 block flex-none", rail("wide:hidden", "compact:hidden"))}
+        className={cn(
+          "mx-6 mt-2 mb-4 block flex-none short:hidden",
+          rail("wide:hidden", "compact:hidden"),
+        )}
       >
         <img className="h-auto w-full" src="/images/blacksmith.png" alt={t.logoAlt} />
       </AfterLoadLink>
@@ -210,9 +242,9 @@ function SidebarContents({
       <nav className="flex flex-col" aria-label={t.nav.main}>
         {NAV_GROUPS.map((group, i) => (
           <Fragment key={i}>
-            {i > 0 && <hr className="mx-6 my-[1rem] h-[3px] w-auto" />}
+            {i > 0 && <hr className="mx-6 my-[1rem] h-px w-auto opacity-40 short:my-[0.6rem]" />}
             {group.map((item) => {
-              const active = pathname.startsWith(item.match);
+              const active = isActive(item, pathname);
               return (
                 <AfterLoadLink
                   key={item.match}
@@ -239,83 +271,95 @@ function SidebarContents({
       </nav>
 
       <div className="mt-auto flex flex-col pt-4">
-        {/* GlobalSearch opens on any click inside a .search-trigger. */}
-        <button
-          type="button"
-          className={cn(sidebarRow, "search-trigger")}
-          title={railLabel ? t.nav.search : undefined}
-          onClick={onSearch}
+        <HunterRow pathname={pathname} railLabel={railLabel} rail={rail} />
+
+        {/* The site's own tools in one strip of icons along the foot; in the
+            rail, a column like the entries above. */}
+        <div
+          className={cn(
+            "flex items-center px-[1.8rem]",
+            rail(
+              "wide:flex-col wide:items-stretch wide:px-0",
+              "compact:flex-col compact:items-stretch compact:px-0",
+            ),
+          )}
         >
-          <span className="flex size-[32px] flex-none items-center justify-center">
+          {/* GlobalSearch opens on any click inside a .search-trigger. */}
+          <button
+            type="button"
+            className={cn(toolButton(rail), "search-trigger")}
+            aria-label={t.nav.search}
+            title={t.nav.search}
+            onClick={onSearch}
+          >
             <img
               className="size-[32px] opacity-75 pixelated group-hover:opacity-100"
               src="/images/binoculars-mini.png"
               alt=""
             />
-          </span>
-          <span className={cn(rail("wide:sr-only", "compact:sr-only"))}>{t.nav.search}</span>
-        </button>
+          </button>
 
-        <AfterLoadLink
-          href={hrefFor(OPTIONS_NAV)}
-          title={railLabel ? t.nav.options : undefined}
-          aria-current={pathname.startsWith(OPTIONS_NAV.match) ? "page" : undefined}
-          className={cn(sidebarRow, pathname.startsWith(OPTIONS_NAV.match) && sidebarRowActive)}
-        >
-          <Icon
-            type={OPTIONS_NAV.icon}
-            nav
-            active={pathname.startsWith(OPTIONS_NAV.match)}
-            className={rowIcon}
-          />
-          <span className={cn(rail("wide:sr-only", "compact:sr-only"))}>{t.nav.options}</span>
-        </AfterLoadLink>
+          <AfterLoadLink
+            href={hrefFor(OPTIONS_NAV)}
+            aria-label={t.nav.options}
+            title={t.nav.options}
+            aria-current={pathname.startsWith(OPTIONS_NAV.match) ? "page" : undefined}
+            className={cn(
+              toolButton(rail),
+              pathname.startsWith(OPTIONS_NAV.match) && sidebarRowActive,
+            )}
+          >
+            <Icon
+              type={OPTIONS_NAV.icon}
+              nav
+              active={pathname.startsWith(OPTIONS_NAV.match)}
+              className={rowIcon}
+            />
+          </AfterLoadLink>
 
-        {/* The community server, in its own tab: the logo is drawn inline,
-            in the nav icons' grey, since there is no game sprite for it. */}
-        <a
-          href={DISCORD_URL}
-          target="_blank"
-          rel="noreferrer"
-          title={railLabel ? t.discord : undefined}
-          className={sidebarRow}
-        >
-          <span className="flex h-[32px] w-[32px] flex-[0_0_3.2rem] items-center justify-center">
-            <svg
-              viewBox="0 0 24 24"
-              aria-hidden="true"
-              className="size-[26px] fill-[#bdbdbd] group-hover:fill-white"
-            >
-              <path d="M20.317 4.37a19.79 19.79 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.865-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.058a.082.082 0 0 0 .031.056 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994a.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128c.126-.094.252-.192.372-.291a.074.074 0 0 1 .078-.011c3.928 1.793 8.18 1.793 12.061 0a.074.074 0 0 1 .079.01c.12.099.246.198.373.292a.077.077 0 0 1-.007.128 12.3 12.3 0 0 1-1.873.891.077.077 0 0 0-.04.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03zM8.02 15.331c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.211 0 2.176 1.095 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.095 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z" />
-            </svg>
-          </span>
-          <span className={cn(rail("wide:sr-only", "compact:sr-only"))}>{t.discord}</span>
-        </a>
-
-        <HunterRow pathname={pathname} railLabel={railLabel} rail={rail} />
-
-        {onToggle && (
-          <button
-            type="button"
-            className={sidebarRow}
-            onClick={onToggle}
-            aria-label={railLabel ? t.nav.expandSidebar : t.nav.collapseSidebar}
-            aria-expanded={!railLabel}
-            title={railLabel ? t.nav.expandSidebar : undefined}
+          {/* The community server, in its own tab: the logo is drawn inline,
+              in the nav icons' grey, since there is no game sprite for it. */}
+          <a
+            href={DISCORD_URL}
+            target="_blank"
+            rel="noreferrer"
+            aria-label={t.discord}
+            title={t.discord}
+            className={toolButton(rail)}
           >
             <span className="flex size-[32px] flex-none items-center justify-center">
-              <img
-                className={cn(
-                  "h-[20px] w-[19px] pixelated",
-                  rail("wide:rotate-180", "compact:rotate-180"),
-                )}
-                src="/images/arrow.png"
-                alt=""
-              />
+              <svg
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+                className="size-[26px] fill-[#bdbdbd] group-hover:fill-white"
+              >
+                <path d="M20.317 4.37a19.79 19.79 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.865-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.058a.082.082 0 0 0 .031.056 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994a.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128c.126-.094.252-.192.372-.291a.074.074 0 0 1 .078-.011c3.928 1.793 8.18 1.793 12.061 0a.074.074 0 0 1 .079.01c.12.099.246.198.373.292a.077.077 0 0 1-.007.128 12.3 12.3 0 0 1-1.873.891.077.077 0 0 0-.04.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03zM8.02 15.331c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.211 0 2.176 1.095 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.095 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z" />
+              </svg>
             </span>
-            <span className={cn(rail("wide:sr-only", "compact:sr-only"))}>{t.nav.collapse}</span>
-          </button>
-        )}
+          </a>
+
+          {onToggle && (
+            <button
+              type="button"
+              className={cn(toolButton(rail), "ml-auto", rail("wide:ml-0", "compact:ml-0"))}
+              onClick={onToggle}
+              aria-label={railLabel ? t.nav.expandSidebar : t.nav.collapseSidebar}
+              aria-expanded={!railLabel}
+              title={railLabel ? t.nav.expandSidebar : t.nav.collapseSidebar}
+            >
+              <span className="flex size-[32px] flex-none items-center justify-center">
+                <img
+                  className={cn(
+                    "h-[20px] w-[19px] opacity-75 grayscale pixelated group-hover:opacity-100 group-hover:grayscale-0",
+                    rail("wide:rotate-180", "compact:rotate-180"),
+                  )}
+                  src="/images/arrow.png"
+                  alt=""
+                />
+              </span>
+            </button>
+          )}
+        </div>
       </div>
     </>
   );
@@ -341,7 +385,7 @@ function TabBar({
   // "Monsters" fits a fifth of a phone's width.
   const label = "text-fine leading-none tracking-normal";
   const tabs = NAV.filter((item) => item.tab);
-  const inTab = tabs.some((item) => pathname.startsWith(item.match));
+  const inTab = tabs.some((item) => isActive(item, pathname));
 
   return (
     // Dips 1.8rem (the frame's band) under the bottom of the screen, like the
@@ -354,13 +398,13 @@ function TabBar({
     >
       <Card
         frame="teal"
-        className="h-[calc(var(--spacing-tabbar)+1.8rem+env(safe-area-inset-bottom))] bg-black/60 backdrop-blur-sm"
+        className="h-[calc(var(--spacing-tabbar)+1.8rem+env(safe-area-inset-bottom))] bg-[#121610]/90"
         // 2.4rem from the card's edge is 0.6rem inside the frame's 1.8rem
         // bands on every side.
         bodyClassName="flex-row items-stretch card-p-[2.4rem] [&>*]:mb-[env(safe-area-inset-bottom)]"
       >
         {tabs.map((item) => {
-          const active = !menuOpen && pathname.startsWith(item.match);
+          const active = !menuOpen && isActive(item, pathname);
           return (
             <AfterLoadLink
               key={item.match}
@@ -521,26 +565,28 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         onMenu={() => setMenuOpen((open) => !open)}
       />
 
-      <div
-        id="app-menu-drawer"
-        className={cn("fixed inset-0 z-850 hidden", menuOpen && "mobile:flex")}
-        role="dialog"
-        aria-modal="true"
-        aria-label={t.nav.menu}
-      >
-        <div className="absolute inset-0 bg-black/60" onClick={closeMenu} />
-        {/* Dips under the screen's left edge, like the desktop sidebar. */}
-        <CardBox className="-ml-[1.5rem] h-full w-[29.5rem] max-w-[85vw] flex-none animate-drawer-in">
-          <Card
-            frame="teal"
-            className="bg-black/70 text-sub"
-            scroll
-            bodyClassName="card-py-[2.2rem] card-pr-0 card-pl-[1.5rem]"
-          >
-            <SidebarContents pathname={pathname} hrefFor={hrefFor} onSearch={closeMenu} />
-          </Card>
-        </CardBox>
-      </div>
+      {menuOpen && (
+        <div
+          id="app-menu-drawer"
+          className="fixed inset-0 z-850 hidden mobile:flex"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t.nav.menu}
+        >
+          <div className="absolute inset-0 bg-black/60" onClick={closeMenu} />
+          {/* Dips under the screen's left edge, like the desktop sidebar. */}
+          <CardBox className="-ml-[1.5rem] h-full w-[29.5rem] max-w-[85vw] flex-none animate-drawer-in">
+            <Card
+              frame="teal"
+              className="bg-black/70 text-sub"
+              scroll
+              bodyClassName="card-py-[2.2rem] card-pr-0 card-pl-[1.5rem]"
+            >
+              <SidebarContents pathname={pathname} hrefFor={hrefFor} onSearch={closeMenu} />
+            </Card>
+          </CardBox>
+        </div>
+      )}
     </div>
   );
 }

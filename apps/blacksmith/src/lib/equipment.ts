@@ -8,6 +8,7 @@
  */
 import { useEffect, useState } from "react";
 import type { EquipmentIds } from "./schema";
+import { fetchDataJson } from "./data-version";
 
 export { resolveEquip, type ResolvedEquip } from "./equipment-ref";
 
@@ -17,11 +18,7 @@ let idsCache: EquipmentIds | null = null;
 export function getEquipmentIds(): Promise<EquipmentIds> {
   if (idsCache) return Promise.resolve(idsCache);
   if (!idsPromise) {
-    idsPromise = fetch("/data/equipment-ids.json")
-      .then((res) => {
-        if (!res.ok) throw new Error(`Failed to fetch equipment IDs: ${res.status}`);
-        return res.json() as Promise<EquipmentIds>;
-      })
+    idsPromise = fetchDataJson<EquipmentIds>("/data/equipment-ids.json")
       .then((ids) => (idsCache = ids))
       .catch((err) => {
         idsPromise = null; // allow a retry, e.g. once back online

@@ -5,7 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { readData } from "game-data";
 import { writeNamedData } from "../src/build/legacy-data.js";
-import { mergeItemStats } from "../src/build/items.js";
+import { mergeItems } from "../src/build/items.js";
 import { runBuildData } from "../src/cli/build-data.js";
 
 const committed = {
@@ -26,8 +26,8 @@ const disc = [
   { id: 128, name: "No Coating", rarity: 1, carry: 255, price: 0, icon: 51, color: 10 },
 ];
 
-test("mergeItemStats writes the disc's stats by ID and keeps everything else", () => {
-  const { content, changes, missing } = mergeItemStats(committed, disc);
+test("mergeItems writes the disc's stats by ID and keeps everything else", () => {
+  const { content, changes, missing } = mergeItems(committed, disc);
   assert.equal(content.$comment, "test");
   assert.deepEqual(content.items, [
     {
@@ -85,12 +85,12 @@ test("mergeItemStats writes the disc's stats by ID and keeps everything else", (
   assert.deepEqual(missing, [{ id: 1300, name: "Not On Disc" }]);
 });
 
-test("mergeItemStats puts the disc's palette before the items, and keeps it when given none", () => {
+test("mergeItems puts the disc's palette before the items, and keeps it when given none", () => {
   const colors = ["#ffffff", "#ff5d5d"];
-  const { content } = mergeItemStats(committed, disc, colors);
+  const { content } = mergeItems(committed, disc, colors);
   assert.deepEqual(Object.keys(content), ["$comment", "colors", "items"]);
   assert.deepEqual(content.colors, colors);
-  assert.deepEqual(mergeItemStats(content, disc).content.colors, colors);
+  assert.deepEqual(mergeItems(content, disc).content.colors, colors);
 });
 
 test("runBuildData writes item stats into data/items.json, and a second run is a no-op", async () => {
@@ -118,4 +118,31 @@ test("runBuildData writes item stats into data/items.json, and a second run is a
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test("mergeItems takes the disc's names, keeping the old one as an alias, and adds new items", () => {
+  const named = [
+    { ...disc[1]!, name: "Potion+", discName: "Potion+" },
+    // The disc names nothing for another release's item: the committed name stays.
+    { ...disc[2]! },
+    { ...disc[0]!, id: 2, name: "Book of Combos 2", discName: "Book of Combos 2" },
+    { ...disc[0]!, id: 3, name: "Enum Only" },
+  ];
+  const { content, names } = mergeItems(committed, named);
+  assert.deepEqual(
+    content.items.map((i) => [i.id, i.name]),
+    [
+      [1, "Book of Combos 1"],
+      [2, "Book of Combos 2"],
+      [7, "Potion+"],
+      [92, "Promo Ticket"],
+      [128, "No Coating"],
+      [1300, "Not On Disc"],
+    ],
+  );
+  assert.deepEqual(content.items[2]!.aliases, ["potion", "Potion"]);
+  assert.deepEqual(names, [
+    { id: 7, before: "Potion", after: "Potion+" },
+    { id: 2, before: undefined, after: "Book of Combos 2" },
+  ]);
 });

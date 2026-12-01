@@ -1,33 +1,51 @@
 "use client";
 
-import { useState } from "react";
+import { Fragment } from "react";
+import ButtonInput from "./ButtonInput";
+import { useInputColumn } from "./use-input-column";
 import Choice from "./Choice";
 import Loading from "@/components/Loading";
-import HitzonePicker, { useMonsterName } from "./HitzonePicker";
+import type { HitzoneState } from "./hitzone-state";
+import type { WeaponSettings } from "./weapon-settings";
 import { useLocale, useT } from "@/context/LanguageContext";
-import { useHitzoneMonsters, useMotionValues } from "@/lib/client-data";
-import { spotValue, type HitzoneSpot } from "@/lib/hitzone-pick";
-import { partLabel } from "@/lib/i18n/monster-labels";
+import { useGunlanceShells, useMotionValues } from "@/lib/client-data";
+import { shellDamage, shellPower, weaponShells, type ShellValue } from "@/lib/gunlance-shells";
 import type { WeaponType } from "@/lib/constants";
 import {
+  effectiveRaw,
+  ELEMENT_SHARPNESS_MULTIPLIERS,
   GUNNER_MELEE_SHARPNESS,
   hasDemonMode,
-  hasFullSpeedCharge,
   hasSpiritGlow,
-  hitDamage,
-  hitValues,
+  hitRuns,
+  moveDamage,
   moveTotal,
-  moveWeights,
   movesIn,
   SHARPNESS_MULTIPLIERS,
-  weightedHitzone,
+  type HitKind,
+  type MotionMove,
+  type StruckZone,
 } from "@/lib/motion-values";
+import {
+  GUNNERY,
+  buffedAffinity,
+  buffedAttack,
+  rolledAffinity,
+  hitElement,
+  weaponAttributes,
+  type Buffs,
+} from "@/lib/damage-buffs";
+import { moveInput } from "@/lib/move-inputs";
 import type { Weapon } from "@/lib/types";
-import { motionValueTable } from "@/styles/tables";
-
-/** Hitzone values to step through, 5 to 160 in fives (monsters' raw hitzones run 10 to 160). */
-const HITZONES = Array.from({ length: 32 }, (_, i) => (i + 1) * 5);
-const DEFAULT_HITZONE = 45;
+import { cn } from "@/lib/cn";
+import {
+  motionCombo,
+  motionInput,
+  motionName,
+  motionValueTable,
+  underCombo,
+  underInput,
+} from "@/styles/tables";
 
 /** The sharpness colours the weapon reaches (Sharpness +1 included). */
 function sharpnessLevels(w: Weapon): number[] {
@@ -38,168 +56,449 @@ function sharpnessLevels(w: Weapon): number[] {
   return levels.length ? levels : [2];
 }
 
-/** The colour the weapon starts in without Sharpness +1: the last of its own bar. */
-const ownSharpness = (w: Weapon) => (w.sharpness ?? []).findLastIndex((n) => Number(n) > 0);
+/** The colour the weapon starts in: the last of its own bar, or of Sharpness +1's with the skill. */
+const startSharpness = (w: Weapon, plus: boolean) =>
+  ((plus && w.sharpness_plus) || w.sharpness || []).findLastIndex((n) => Number(n) > 0);
 
 /**
- * A weapon's damage calculator: pick its sharpness and the hitzone struck
- * (and Demon Mode, for Dual Blades), and each of its type's moves shows its
- * motion value (its hits summed) and the damage it deals, each hit rounded
- * down. The weapon page's Motion Values tab.
+ * What the weapon's settings come to: the modes its type has, the sharpness
+ * colour (the picked one if the weapon reaches it, else the one it starts
+ * in), its buffed attack, and the critical its affinity lands (a negative
+ * one below 0), if any.
  */
-export default function MotionDamage({ type, weapon }: { type: WeaponType; weapon: Weapon }) {
+function motionSetup(
+  allMoves: MotionMove[],
+  type: WeaponType,
+  weapon: Weapon,
+  buffs: Buffs,
+  settings: WeaponSettings,
+) {
+  const modes = {
+    demon: hasDemonMode(allMoves),
+    glow: hasSpiritGlow(allMoves),
+  };
+  const demon = modes.demon && settings.demon;
+  const glow = modes.glow && settings.glow;
+  const levels = sharpnessLevels(weapon);
+  const start = startSharpness(weapon, buffs.sharpnessPlus);
+  const level =
+    settings.sharpness !== undefined && levels.includes(settings.sharpness)
+      ? settings.sharpness
+      : levels.includes(start)
+        ? start
+        : levels.at(-1)!;
+  const gunnerSharpness = GUNNER_MELEE_SHARPNESS[type];
+  const melee = gunnerSharpness === undefined;
+  const weaponAffinity = Number.parseInt(weapon.affinity ?? "0", 10) || 0;
+  const affinityAt = (l: number) => buffedAffinity(weaponAffinity, buffs, l);
+  const kindOf = (a: number): Exclude<HitKind, "normal"> | null =>
+    a > 0 ? "critical" : a < 0 ? "weak" : null;
+  // Affinity isn't rolled in red sharpness, nor for the Bow's melee hits.
+  const affinity = rolledAffinity(weaponAffinity, buffs, melee ? level : null);
+  const crit = kindOf(affinity);
+  // The critical's column stays at every sharpness the weapon reaches, so
+  // the table keeps its layout: its kind is the first colour's that lands one.
+  const critColumn = melee
+    ? (crit ??
+      levels
+        .filter((l) => l > 0)
+        .map((l) => kindOf(affinityAt(l)))
+        .find(Boolean) ??
+      null)
+    : null;
+  return {
+    modes,
+    demon,
+    glow,
+    levels,
+    level,
+    melee,
+    affinity,
+    crit,
+    critColumn,
+    sharpness: gunnerSharpness ?? SHARPNESS_MULTIPLIERS[level]!,
+    elementSharpness: gunnerSharpness ?? ELEMENT_SHARPNESS_MULTIPLIERS[level]!,
+    attack: buffedAttack(weapon.raw_attack ?? 0, buffs, { spiritGlow: glow }),
+  };
+}
+
+/**
+ * How the weapon is used, beside it on the damage page: Demon Mode for Dual
+ * Blades, the spirit gauge for Long Swords and the sharpness colour. Each shows only where the weapon has it.
+ */
+export function MotionSettings({
+  type,
+  weapon,
+  buffs,
+  settings,
+}: {
+  type: WeaponType;
+  weapon: Weapon;
+  buffs: Buffs;
+  settings: WeaponSettings;
+}) {
+  const tm = useT().motionValues;
+  const { moves: allMoves } = useMotionValues(type);
+  if (!allMoves?.length) return null;
+  const s = motionSetup(allMoves, type, weapon, buffs, settings);
+
+  return (
+    <div className="flex flex-col gap-[0.4rem]">
+      {s.modes.demon && (
+        <Choice
+          label={tm.mode}
+          options={[tm.normal, tm.demonMode]}
+          index={s.demon ? 1 : 0}
+          onChange={(i) => settings.setDemon(i === 1)}
+        />
+      )}
+      {s.modes.glow && (
+        <Choice
+          label={tm.spiritGauge}
+          options={[tm.normal, tm.glowing]}
+          index={s.glow ? 1 : 0}
+          onChange={(i) => settings.setGlow(i === 1)}
+        />
+      )}
+      {s.melee && (
+        <Choice
+          label={tm.sharpness}
+          options={s.levels.map((l) => (
+            <span key={l} className="inline-flex items-center gap-[0.8rem]">
+              <span
+                className="inline-block size-[1.2rem] flex-none"
+                style={{ background: `var(--color-sharpness-${l + 1})` }}
+              />
+              {tm.sharpnessColors[l]}
+            </span>
+          ))}
+          index={s.levels.indexOf(s.level)}
+          // The colour's name needs the room in the page's narrow card.
+          hideCount
+          onChange={(i) => settings.setSharpness(s.levels[i])}
+        />
+      )}
+    </div>
+  );
+}
+
+/**
+ * At the foot of the damage page's card, under the sharpness picked: the
+ * weapon's true attack (the weapon's, then with buffs and the spirit glow,
+ * when they change it) and, for a blademaster weapon, its effective raw in
+ * the sharpness picked. The Bow and the Bowguns take no sharpness or roll no
+ * affinity in the calculator, so they show only the true attack.
+ */
+export function AttackSummary({
+  type,
+  weapon,
+  buffs,
+  settings,
+}: {
+  type: WeaponType;
+  weapon: Weapon;
+  buffs: Buffs;
+  settings: WeaponSettings;
+}) {
+  const t = useT();
+  const text = t.motionValues.page;
+  const { formatNumber } = useLocale();
+  const { moves } = useMotionValues(type);
+  const s = moves?.length ? motionSetup(moves, type, weapon, buffs, settings) : null;
+  const raw = weapon.raw_attack ?? 0;
+  // Until the motion values load (or if they don't), as the table: the
+  // Long Sword's spirit glow, when set.
+  const attack =
+    s?.attack ?? buffedAttack(raw, buffs, { spiritGlow: settings.glow && type === "long-sword" });
+  return (
+    <p className="m-0 flex flex-wrap gap-x-[1.2rem] border-t border-white/15 px-[0.4rem] pt-[0.8rem] text-fine text-parchment">
+      <span>
+        {text.trueAttack}{" "}
+        <span className="text-white">
+          {attack !== raw ? `${formatNumber(raw)} → ${formatNumber(attack)}` : formatNumber(raw)}
+        </span>
+      </span>
+      {s?.melee && (
+        <span>
+          <abbr className="no-underline" title={text.effectiveRawHint}>
+            {text.effectiveRaw}
+          </abbr>{" "}
+          <span className="text-white">
+            {formatNumber(Math.round(effectiveRaw(attack, s.sharpness, s.affinity)))}
+          </span>
+        </span>
+      )}
+    </p>
+  );
+}
+
+/**
+ * A weapon's damage table: each of its type's moves, its motion value (its
+ * hits summed) and the damage it deals on the page's target, with the
+ * page's settings, the hunter's `buffs` and the quest's `defense`: the
+ * total first, then the total on a critical (a negative one, below 0
+ * affinity) when the weapon's affinity lands one, then a weapon with an
+ * element splits the total into raw and element, each hit's truncated on
+ * its own. The Lance's charge has a row as it starts and one at full
+ * speed, where it weighs the hitzone more. A Gunlance's shells, Fire
+ * (its shelling's) and Wyvern's Fire, follow its moves: fixed power plus
+ * fire, the fire in the element column (in its own tint when the weapon's
+ * element isn't fire). Each move's input with the
+ * default controls comes before its name, or under it where the table's
+ * card is too narrow for the column (`useInputColumn`). A move of more than
+ * one hit lists them in brackets in a column after its motion value,
+ * "[15+10+6]", or under its name where the table can't fit that column.
+ */
+export default function MotionDamage({
+  type,
+  weapon,
+  buffs,
+  settings,
+  hitzone,
+  defense = 1,
+}: {
+  type: WeaponType;
+  weapon: Weapon;
+  buffs: Buffs;
+  settings: WeaponSettings;
+  /** The hitzone struck, the page's, so it stays when the weapon changes. */
+  hitzone: HitzoneState;
+  /** The quest's defense multiplier for the monster struck. */
+  defense?: number;
+}) {
   const t = useT();
   const tm = t.motionValues;
   const { formatNumber } = useLocale();
-  const names: Record<string, string> = tm.moves[type];
+  const names: Record<string, string> =
+    (tm.moves as Partial<Record<WeaponType, Record<string, string>>>)[type] ?? {};
   const { moves: allMoves, error } = useMotionValues(type);
-  const [sharpPick, setSharpPick] = useState<number>();
-  const [zone, setZone] = useState(DEFAULT_HITZONE);
-  const [spot, setSpot] = useState<HitzoneSpot | null>(null);
-  const [demon, setDemon] = useState(false);
-  const [glow, setGlow] = useState(false);
-  const [fullSpeed, setFullSpeed] = useState(false);
-  const { monsters, error: monstersError } = useHitzoneMonsters();
-  const monsterName = useMonsterName();
+  const { shells } = useGunlanceShells(type === "gunlance" && !!weapon.shelling);
+  const inputs = useInputColumn(!!allMoves?.length);
 
   if (error) return <p className="text-negative">{tm.loadError}</p>;
   if (!allMoves) return <Loading>{t.common.loading}</Loading>;
   if (allMoves.length === 0) return null;
-  const moves = movesIn(allMoves, demon);
-
-  const levels = sharpnessLevels(weapon);
-  const own = ownSharpness(weapon);
-  const level =
-    sharpPick !== undefined && levels.includes(sharpPick)
-      ? sharpPick
-      : levels.includes(own)
-        ? own
-        : levels.at(-1)!;
-  const multiplier = SHARPNESS_MULTIPLIERS[level]!;
-  // The weights most of the type's moves use, to show a part's value. A move
-  // with its own (Great Sword charges, the Lance's charge at full speed)
-  // takes the part's columns with those, so no one value matches every move.
-  const weights = allMoves[0]!.hitzone_weights;
-  // A picked part shows as the hand-set value that deals the same damage.
-  const shownZone = spot ? spotValue(spot, weights) : zone;
-  // The hand-set steps, with a picked value between them in its place.
-  const zones = HITZONES.includes(shownZone)
-    ? HITZONES
-    : [...HITZONES, shownZone].sort((a, b) => a - b);
-  const spotMonster = spot && monsters?.find((m) => m.slug === spot.slug);
-  const raw = weapon.raw_attack ?? 0;
-  const gunnerSharpness = GUNNER_MELEE_SHARPNESS[type];
-  const melee = gunnerSharpness === undefined;
-  const sharpness = gunnerSharpness ?? multiplier;
-  // A picked part has both columns; a value set by hand stands for either.
-  const struck = spot ?? { cut: zone, bash: zone };
+  const s = motionSetup(allMoves, type, weapon, buffs, settings);
+  const moves = movesIn(allMoves, s.demon);
+  const { zone, elementZones, spot } = hitzone;
+  // A picked part has every column; values set by hand stand for both
+  // physical columns, and each element's for that element.
+  const struck: StruckZone = spot ?? { cut: zone, bash: zone, ...elementZones };
+  const attributes = weaponAttributes(weapon.elements);
+  const elementTypes = [...new Set(attributes.flatMap((a) => (a.type ? [a.type] : [])))];
+  const elemental = elementTypes.length > 0;
+  const dualBlades = type === "dual-blades";
+  // A move of more than one hit: its hits, "[18+20]", a run of one value
+  // with its count, "[7×6]". Under the name they may wrap after each "+".
+  const combo = (move: MotionMove) => {
+    const runs = hitRuns(move, s.demon);
+    if (runs.reduce((n, r) => n + r.count, 0) < 2) return null;
+    return runs.map(({ value, count }) =>
+      count > 1 ? `${formatNumber(value)}×${formatNumber(count)}` : formatNumber(value),
+    );
+  };
+  const damage = (move: MotionMove, hit: HitKind, fullSpeed: boolean) =>
+    moveDamage(move, {
+      attack: s.attack,
+      sharpness: s.sharpness,
+      elementSharpness: s.elementSharpness,
+      elementOf: (h) => hitElement(attributes, buffs, h, dualBlades),
+      zone: struck,
+      demon: s.demon,
+      glow: s.glow,
+      fullSpeed,
+      hit,
+      defense,
+    });
+  // The Gunlance's shells, by its shelling; Fire alone takes the low-sharpness cut.
+  const own = shells && weapon.shelling ? weaponShells(shells, weapon.shelling) : null;
+  const low = shells && s.level < shells.low_sharpness_below ? shells.low_sharpness_multiplier : 1;
+  const shellRows: { key: string; name: string; shell: ShellValue; low: number }[] = [];
+  if (own?.shot && weapon.shelling)
+    shellRows.push({
+      key: "fire",
+      name: tm.shellAt(
+        names.fire ?? "fire",
+        t.equipment.weapon.shellingTypes[weapon.shelling.type] ?? weapon.shelling.type,
+        String(weapon.shelling.level),
+      ),
+      shell: own.shot,
+      low,
+    });
+  if (own?.wyvernFire)
+    shellRows.push({
+      key: "wyvern-fire",
+      name: names["wyvern-fire"] ?? "wyvern-fire",
+      shell: own.wyvernFire,
+      low: 1,
+    });
+  // The shells' fire shows in the element column, set apart where the weapon's own element isn't fire.
+  const fireName = t.common.elements.Fire ?? "Fire";
+  const fireTint =
+    elementTypes.length === 1 && elementTypes[0] === "fire" ? "text-element/70" : "text-warm";
 
   return (
-    <div className="flex flex-col gap-[1.2rem]">
-      <div className="flex flex-col gap-[0.4rem]">
-        {hasDemonMode(allMoves) && (
-          <Choice
-            label={tm.mode}
-            options={[tm.normal, tm.demonMode]}
-            index={demon ? 1 : 0}
-            onChange={(i) => setDemon(i === 1)}
-          />
-        )}
-        {hasSpiritGlow(allMoves) && (
-          <Choice
-            label={tm.spiritGauge}
-            options={[tm.normal, tm.glowing]}
-            index={glow ? 1 : 0}
-            onChange={(i) => setGlow(i === 1)}
-          />
-        )}
-        {hasFullSpeedCharge(allMoves) && (
-          <Choice
-            label={tm.charge}
-            options={[tm.runUp, tm.fullSpeed]}
-            index={fullSpeed ? 1 : 0}
-            onChange={(i) => setFullSpeed(i === 1)}
-          />
-        )}
-        {melee && (
-          <Choice
-            label={tm.sharpness}
-            options={levels.map((l) => (
-              <span key={l} className="inline-flex items-center gap-[0.8rem]">
-                <span
-                  className="inline-block size-[1.2rem] flex-none"
-                  style={{ background: `var(--color-sharpness-${l + 1})` }}
-                />
-                {tm.sharpnessColors[l]}
-              </span>
-            ))}
-            index={levels.indexOf(level)}
-            onChange={(i) => setSharpPick(levels[i])}
-          />
-        )}
-        <Choice
-          label={tm.hitzone}
-          options={zones.map((z) =>
-            z === shownZone && spotMonster ? (
-              <span key={z}>
-                {formatNumber(z)}{" "}
-                <span className="text-muted">
-                  {tm.bestiary.spot(monsterName(spotMonster), partLabel(t, spot!.part))}
-                </span>
-              </span>
-            ) : (
-              formatNumber(z)
-            ),
-          )}
-          index={zones.indexOf(shownZone)}
-          hideCount
-          onChange={(i) => {
-            setZone(zones[i]!);
-            setSpot(null);
-          }}
-        />
-      </div>
-      <div className="flex flex-col gap-[0.8rem] border-y border-hr py-[1.2rem]">
-        {monsters ? (
-          <HitzonePicker monsters={monsters} weights={weights} spot={spot} onPick={setSpot} />
-        ) : monstersError ? (
-          <p className="text-small text-negative">{tm.bestiary.loadError}</p>
-        ) : (
-          <Loading>{t.common.loading}</Loading>
-        )}
-      </div>
-      <table className={motionValueTable}>
+    <div ref={inputs.box} className="w-full">
+      <table
+        ref={inputs.table}
+        data-inputs={inputs.place}
+        data-combos={inputs.combos}
+        className={motionValueTable}
+      >
         <thead>
           <tr>
-            <th>{tm.move}</th>
+            {/* The icons say what they are; the heading is for screen readers. */}
+            <th className={motionInput}>
+              <span className="sr-only">{tm.input.label}</span>
+            </th>
+            <th className={motionName}>{tm.move}</th>
             <th>{tm.mv}</th>
-            <th>{tm.damage}</th>
+            <th className={motionCombo}>
+              <span className="sr-only">{tm.hits}</span>
+            </th>
+            <th>{elemental ? tm.total : tm.damage}</th>
+            {s.critColumn && (
+              <th>
+                <abbr className="no-underline" title={tm.critHint[s.critColumn]}>
+                  {tm.crit[s.critColumn]}
+                </abbr>
+              </th>
+            )}
+            {elemental && (
+              <>
+                <th>{tm.raw}</th>
+                <th>
+                  <span className="text-element">
+                    {elementTypes.length === 1
+                      ? (t.common.elements[cap(elementTypes[0]!)] ?? elementTypes[0])
+                      : tm.element}
+                  </span>
+                </th>
+              </>
+            )}
           </tr>
         </thead>
         <tbody>
-          {moves.map((move) => (
-            <tr key={move.move}>
-              <td>{names[move.move] ?? move.move}</td>
-              <td>{formatNumber(moveTotal(move, demon))}</td>
-              <td>
-                {formatNumber(
-                  hitValues(move, demon).reduce(
-                    (n, mv) =>
-                      n +
-                      hitDamage(
-                        raw,
-                        mv,
-                        sharpness,
-                        weightedHitzone(struck, moveWeights(move, { glow, fullSpeed })),
-                      ),
-                    0,
-                  ),
+          {moves
+            .flatMap((move) => {
+              const name = names[move.move] ?? move.move;
+              return move.charge_hitzone_weights
+                ? [
+                    { move, key: move.move, name: tm.chargeAt(name, tm.runUp), fullSpeed: false },
+                    {
+                      move,
+                      key: `${move.move}-full-speed`,
+                      name: tm.chargeAt(name, tm.fullSpeed),
+                      fullSpeed: true,
+                    },
+                  ]
+                : [{ move, key: move.move, name, fullSpeed: false }];
+            })
+            .map(({ move, key, name, fullSpeed }) => {
+              const d = damage(move, "normal", fullSpeed);
+              // A critical that doesn't land here (red sharpness): a dash.
+              const c = s.crit === s.critColumn && s.crit && damage(move, s.crit, fullSpeed);
+              const input = moveInput(type, move.move);
+              const hits = combo(move);
+              return (
+                <tr key={key}>
+                  <td className={motionInput}>{input && <ButtonInput input={input} />}</td>
+                  <td className={motionName}>
+                    {name}
+                    {input && <ButtonInput input={input} className={underInput} />}
+                    {hits && (
+                      <span className={cn(underCombo, comboHits)}>
+                        [
+                        {hits.map((h, i) => (
+                          <Fragment key={i}>
+                            {i > 0 && (
+                              <>
+                                +<wbr />
+                              </>
+                            )}
+                            {h}
+                          </Fragment>
+                        ))}
+                        ]
+                      </span>
+                    )}
+                  </td>
+                  <td>
+                    <span className={muted}>{formatNumber(moveTotal(move, s.demon))}</span>
+                  </td>
+                  <td className={cn(motionCombo, comboHits)}>{hits && `[${hits.join("+")}]`}</td>
+                  <td>{formatNumber(d.raw + d.element)}</td>
+                  {s.critColumn && (
+                    <td>
+                      {c ? formatNumber(c.raw + c.element) : <span className={muted}>–</span>}
+                    </td>
+                  )}
+                  {elemental && (
+                    <>
+                      <td>
+                        <span className={muted}>{formatNumber(d.raw)}</span>
+                      </td>
+                      <td>
+                        <span className="text-element/70">{formatNumber(d.element)}</span>
+                      </td>
+                    </>
+                  )}
+                </tr>
+              );
+            })}
+          {shellRows.map(({ key, name, shell, low }) => {
+            const gunnery = GUNNERY[buffs.gunnery].shell;
+            const d = shellDamage(shell, { fireHitzone: struck.fire, low, gunnery, defense });
+            const input = moveInput(type, key);
+            // The power it deals, with Gunnery and the low-sharpness cut, its hits summed as the moves' motion values are.
+            const power = formatNumber(shellPower(shell, { low, gunnery }) * (shell.hits ?? 1));
+            return (
+              <tr key={key}>
+                <td className={motionInput}>{input && <ButtonInput input={input} />}</td>
+                <td className={motionName}>
+                  {name}
+                  {input && <ButtonInput input={input} className={underInput} />}
+                </td>
+                <td>
+                  <abbr
+                    className={`${muted} underline decoration-dotted underline-offset-4`}
+                    title={tm.fixedPowerHint}
+                  >
+                    {power}
+                  </abbr>
+                </td>
+                <td>{formatNumber(d.raw + d.element)}</td>
+                {s.critColumn && (
+                  <td>
+                    <span className={muted}>–</span>
+                  </td>
                 )}
-              </td>
-            </tr>
-          ))}
+                {elemental && (
+                  <>
+                    <td>
+                      <span className={muted}>{formatNumber(d.raw)}</span>
+                    </td>
+                    <td>
+                      <span className={fireTint} title={fireName}>
+                        {formatNumber(d.element)}
+                      </span>
+                    </td>
+                  </>
+                )}
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>
   );
 }
+
+/** The figures read past the total: the motion value, and the total's raw part. */
+const muted = "text-muted";
+
+/** A combo's hits beside its motion value or under its name, read past it in turn. */
+const comboHits = "text-muted/60";
+
+/** "fire" → "Fire", the key of `common.elements`. */
+export const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1);

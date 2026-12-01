@@ -21,6 +21,7 @@ import {
   StatValue,
 } from "@/components/DetailPanel";
 import Icon from "@/components/Icon";
+import ItemNav from "@/components/ItemNav";
 import Loading from "@/components/Loading";
 import SelectorBar, { SELECTOR_BAR_HEIGHT } from "@/components/SelectorBar";
 import TreeScroll from "@/components/TreeScroll";
@@ -29,17 +30,10 @@ import { cn } from "@/lib/cn";
 import { useItems, useVeggieTrades, type ItemLookup } from "@/lib/client-data";
 import { itemHref } from "@/lib/item-sources";
 import { tradeMapsLabel } from "@/lib/veggie-trades";
+import { listHeader } from "@/styles/list";
 import { groundName } from "../items/source-labels";
 
 const note = "whitespace-normal text-white leading-[1.25]";
-
-// Sticks to the top of the card while its section scrolls by. Opaque, and
-// run out to the card's edges (TreeScroll indents the list by 13px). Above
-// z-10, which the card's paragraphs sit at, so rows scroll under it.
-const header = cn(
-  "sticky top-0 z-20 -ml-[13px] flex h-[34px] w-[calc(100%+13px)] items-center border-b-2 border-black/40 px-5 text-sub tracking-[0.12em] text-parchment uppercase",
-  "[background:linear-gradient(var(--color-selector),var(--color-selector)),var(--color-sheet)]",
-);
 
 /** One reward, laid out like a recipe material: icon, name and its chance. */
 function RewardRow({
@@ -64,6 +58,7 @@ function RewardRow({
       {item.known ? (
         <Link
           href={itemHref(item.name)}
+          prefetch={false}
           className={cn(
             "w-cells-16 min-w-0 wrap-anywhere whitespace-normal underline-offset-4 hover:underline mobile:leading-[1.25]",
             rare && "text-warm",
@@ -92,8 +87,20 @@ export default function VeggieElderClient() {
   const [picked, setPicked] = useState<number | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
-  if (error) return <p className="text-negative">{tv.loadError}</p>;
-  if (!bundle || !items) return <Loading>{tv.loading}</Loading>;
+  if (error)
+    return (
+      <>
+        <ItemNav active="veggie-elder" />
+        <p className="text-negative">{tv.loadError}</p>
+      </>
+    );
+  if (!bundle || !items)
+    return (
+      <>
+        <ItemNav active="veggie-elder" />
+        <Loading>{tv.loading}</Loading>
+      </>
+    );
 
   const count = bundle.elders.length;
   const { maps, rows } = bundle.elders[elder]!;
@@ -124,88 +131,91 @@ export default function VeggieElderClient() {
   };
 
   return (
-    <div className="split-page">
-      <CardBox data-tree-panel className="mobile:h-[50vh] mobile:flex-none">
-        <Card variant="weapon-tree">
-          <TreeScroll treeKey={`veggie-elder-${elder}`}>
-            <div ref={listRef} className="flex flex-col">
-              {sections.map((section) => (
-                <section key={section.key}>
-                  <h2 className={header}>{section.label}</h2>
-                  {section.rows.map(([row, give]) => {
-                    const item = items.get(give);
-                    const active = give === picked;
-                    return (
-                      <button
-                        key={row}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => setPicked(give)}
-                        className={cn(
-                          "list-row w-full cursor-pointer border-0 text-left font-[inherit] text-white",
-                          active ? "bg-(image:--gradient-hover-glow)" : "bg-transparent",
-                        )}
-                      >
-                        <Icon type={item.type} color={item.color} />
-                        <p className="min-w-0 flex-1 truncate">{itemName(give)}</p>
-                        <p className="flex-none pr-3 text-fine text-muted">{row}</p>
-                      </button>
-                    );
-                  })}
-                </section>
-              ))}
-            </div>
-          </TreeScroll>
-          {/* Room to scroll the last rows clear of the ground selector. */}
-          <div className="flex-none" style={{ height: SELECTOR_BAR_HEIGHT }} aria-hidden="true" />
-        </Card>
-        <SelectorBar
-          label={tradeMapsLabel(maps, (m) => groundName(game, m))}
-          groupLabel={tv.groundGroup}
-          previousLabel={tv.previousGround}
-          nextLabel={tv.nextGround}
-          onStep={step}
-          count={`${elder + 1}/${count}`}
-          countLabel={tv.groundOf(elder + 1, count)}
-        />
-      </CardBox>
+    <>
+      <ItemNav active="veggie-elder" />
+      <div className="split-page">
+        <CardBox data-tree-panel className="mobile:h-[50vh] mobile:flex-none">
+          <Card variant="weapon-tree">
+            <TreeScroll treeKey={`veggie-elder-${elder}`}>
+              <div ref={listRef} className="flex flex-col">
+                {sections.map((section) => (
+                  <section key={section.key}>
+                    <h2 className={listHeader}>{section.label}</h2>
+                    {section.rows.map(([row, give]) => {
+                      const item = items.get(give);
+                      const active = give === picked;
+                      return (
+                        <button
+                          key={row}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => setPicked(give)}
+                          className={cn(
+                            "list-row w-full cursor-pointer border-0 text-left font-[inherit] text-white",
+                            active ? "bg-(image:--gradient-hover-glow)" : "bg-transparent",
+                          )}
+                        >
+                          <Icon type={item.type} color={item.color} />
+                          <p className="min-w-0 flex-1 truncate">{itemName(give)}</p>
+                          <p className="flex-none pr-3 text-fine text-muted">{row}</p>
+                        </button>
+                      );
+                    })}
+                  </section>
+                ))}
+              </div>
+            </TreeScroll>
+            {/* Room to scroll the last rows clear of the ground selector. */}
+            <div className="flex-none" style={{ height: SELECTOR_BAR_HEIGHT }} aria-hidden="true" />
+          </Card>
+          <SelectorBar
+            label={tradeMapsLabel(maps, (m) => groundName(game, m))}
+            groupLabel={tv.groundGroup}
+            previousLabel={tv.previousGround}
+            nextLabel={tv.nextGround}
+            onStep={step}
+            count={`${elder + 1}/${count}`}
+            countLabel={tv.groundOf(elder + 1, count)}
+          />
+        </CardBox>
 
-      {trade ? (
-        <DetailCard>
-          <DetailHeader>
-            <Icon
-              type={items.get(trade[1]).type}
-              color={items.get(trade[1]).color}
-              size="large"
-              alt=""
-            />
-            <DetailName>{itemName(trade[1])}</DetailName>
-          </DetailHeader>
-          <DetailBody>
-            <StatList>
-              <Stat label={tv.listNumber}>
-                <StatValue>{trade[0]}</StatValue>
-              </Stat>
-            </StatList>
-            <div className="flex flex-col gap-y-[13px] text-white">
-              <p className="whitespace-normal text-stat">{tv.heGives}</p>
-              {trade[2] === trade[3] ? (
-                <RewardRow id={trade[2]} items={items} chance={100} />
-              ) : (
-                <>
-                  <RewardRow id={trade[2]} items={items} chance={100 - bundle.rareChance} />
-                  <RewardRow id={trade[3]} items={items} chance={bundle.rareChance} rare />
-                </>
-              )}
-            </div>
-            <p className={note}>{tv.pageNote}</p>
-          </DetailBody>
-        </DetailCard>
-      ) : (
-        <NoDataCard>
-          <p className={note}>{tv.pickItem}</p>
-        </NoDataCard>
-      )}
-    </div>
+        {trade ? (
+          <DetailCard>
+            <DetailHeader>
+              <Icon
+                type={items.get(trade[1]).type}
+                color={items.get(trade[1]).color}
+                size="large"
+                alt=""
+              />
+              <DetailName>{itemName(trade[1])}</DetailName>
+            </DetailHeader>
+            <DetailBody>
+              <StatList>
+                <Stat label={tv.listNumber}>
+                  <StatValue>{trade[0]}</StatValue>
+                </Stat>
+              </StatList>
+              <div className="flex flex-col gap-y-[13px] text-white">
+                <p className="whitespace-normal text-stat">{tv.heGives}</p>
+                {trade[2] === trade[3] ? (
+                  <RewardRow id={trade[2]} items={items} chance={100} />
+                ) : (
+                  <>
+                    <RewardRow id={trade[2]} items={items} chance={100 - bundle.rareChance} />
+                    <RewardRow id={trade[3]} items={items} chance={bundle.rareChance} rare />
+                  </>
+                )}
+              </div>
+              <p className={note}>{tv.pageNote}</p>
+            </DetailBody>
+          </DetailCard>
+        ) : (
+          <NoDataCard>
+            <p className={note}>{tv.pickItem}</p>
+          </NoDataCard>
+        )}
+      </div>
+    </>
   );
 }

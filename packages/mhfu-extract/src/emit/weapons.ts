@@ -160,41 +160,51 @@ interface UpgradeGraph {
   inverted: Map<number, number[]>;
 }
 
+/** The IDs among `ids` that name a weapon, with their names. */
+function namedWeapons(
+  ids: readonly number[],
+  idTable: NameTable,
+  names: ReturnType<typeof getNameResolver>,
+): { id: number; name: string }[] {
+  return ids.flatMap((id) => {
+    const name = names.resolve(idTable, id);
+    return name === null ? [] : [{ id, name }];
+  });
+}
+
 /**
- * `data/`'s committed convention uses a bare string when a weapon has
- * exactly one upgrade source, and an array only for 2+ (confirmed directly,
- * e.g. `data/weapons/great-sword.json`'s `"Buster Sword+"` ->
+ * A weapon's upgrade-tree references, by name and by ID. `data/`'s committed
+ * convention uses a bare string when a weapon has exactly one upgrade source,
+ * and an array only for 2+ (confirmed directly, e.g.
+ * `data/weapons/great-sword.json`'s `"Buster Sword+"` ->
  * `improve_from: "Buster Sword"`); the schema's `oneOf` permits both
  * shapes. Matching this convention exactly eliminates format-only `diff`
  * noise without changing any actual data.
  */
-function resolveImproveFrom(
+function upgradeRefs(
   graph: UpgradeGraph,
   index: number,
   idTable: NameTable,
   names: ReturnType<typeof getNameResolver>,
-): string | string[] | null {
-  const sources = graph.inverted.get(index);
-  if (!sources || sources.length === 0) return null;
-  const resolved = sources
-    .map((i) => names.resolve(idTable, i))
-    .filter((n): n is string => n !== null);
-  if (resolved.length === 0) return null;
-  return resolved.length === 1 ? resolved[0]! : resolved;
-}
-
-function resolveImproveTo(
-  entry: EquipUpgradeEntry | undefined,
-  idTable: NameTable,
-  names: ReturnType<typeof getNameResolver>,
-): string[] | null {
-  if (!entry) return null;
-  const targets = entry.upgradeTargets.filter((t) => t !== 0).map((t) => names.resolve(idTable, t));
-  const resolved = targets.filter((n): n is string => n !== null);
-  return resolved.length > 0 ? resolved : null;
+): Pick<EmittedWeapon, "improve_from" | "improveFromIds" | "improve_to" | "improveToIds"> {
+  const from = namedWeapons(graph.inverted.get(index) ?? [], idTable, names);
+  const to = namedWeapons(
+    (graph.entries[index]?.upgradeTargets ?? []).filter((t) => t !== 0),
+    idTable,
+    names,
+  );
+  return {
+    improve_from:
+      from.length === 0 ? null : from.length === 1 ? from[0]!.name : from.map((w) => w.name),
+    improveFromIds: from.map((w) => w.id),
+    improve_to: to.length === 0 ? null : to.map((w) => w.name),
+    improveToIds: to.map((w) => w.id),
+  };
 }
 
 export interface EmittedWeapon {
+  /** The weapon's index in the melee or ranged table. */
+  id: number;
   name: string;
   attack: number;
   sharpness: number[] | undefined;
@@ -210,6 +220,9 @@ export interface EmittedWeapon {
   create_mats: ReturnType<typeof resolveMaterials> | null;
   improve_mats: ReturnType<typeof resolveMaterials> | null;
   improve_to: string[] | null;
+  /** `improve_from`'s and `improve_to`'s weapon IDs, in the same order. */
+  improveFromIds: number[];
+  improveToIds: number[];
   elements: EmittedElement[] | null;
   alternative_create_mats: ReturnType<typeof resolveMaterials> | null;
   /** Gunner-only fields from `emitGunnerDetails()` (emit/gunner.ts). */
@@ -338,7 +351,9 @@ export function emitBlademasterWeapons(
     const upgradeEntry = upgradeGraph.entries[w.index];
     const dual = dualAttributes.get(w.index);
 
+    const refs = upgradeRefs(upgradeGraph, w.index, "WepBMID", names);
     out.push({
+      id: w.index,
       name,
       attack: Math.round((w.attack * classMod) / 100),
       sharpness: sharp.sharpness,
@@ -353,7 +368,8 @@ export function emitBlademasterWeapons(
       create_cost: primaryRecipe ? halveCost(w.price) : null,
       improve_cost:
         upgradeEntry && upgradeEntry.craft.some((c) => c.itemId !== 0) ? halveCost(w.price) : null,
-      improve_from: resolveImproveFrom(upgradeGraph, w.index, "WepBMID", names),
+      improve_from: refs.improve_from,
+      improveFromIds: refs.improveFromIds,
       create_mats: primaryRecipe
         ? materialsOrNull(resolveMaterials(primaryRecipe.craft, names))
         : null,
@@ -361,7 +377,8 @@ export function emitBlademasterWeapons(
         upgradeEntry && upgradeEntry.craft.some((c) => c.itemId !== 0)
           ? materialsOrNull(resolveMaterials(upgradeEntry.craft, names))
           : null,
-      improve_to: resolveImproveTo(upgradeEntry, "WepBMID", names),
+      improve_to: refs.improve_to,
+      improveToIds: refs.improveToIds,
       elements: dual
         ? emitDualElements(dual)
         : emitElements(w.eleType, w.eleValue, w.statusType, w.statusValue),
@@ -416,7 +433,9 @@ export function emitGunnerWeapons(
       ...(type === "bow" ? emitBowCoatingBonuses(w.shotCoatings) : []),
     ];
 
+    const refs = upgradeRefs(upgradeGraph, w.index, "WepGunID", names);
     out.push({
+      id: w.index,
       name,
       attack: Math.round((w.attack * classMod) / 100),
       sharpness: undefined,
@@ -429,7 +448,8 @@ export function emitGunnerWeapons(
       create_cost: primaryRecipe ? halveCost(w.price) : null,
       improve_cost:
         upgradeEntry && upgradeEntry.craft.some((c) => c.itemId !== 0) ? halveCost(w.price) : null,
-      improve_from: resolveImproveFrom(upgradeGraph, w.index, "WepGunID", names),
+      improve_from: refs.improve_from,
+      improveFromIds: refs.improveFromIds,
       create_mats: primaryRecipe
         ? materialsOrNull(resolveMaterials(primaryRecipe.craft, names))
         : null,
@@ -437,7 +457,8 @@ export function emitGunnerWeapons(
         upgradeEntry && upgradeEntry.craft.some((c) => c.itemId !== 0)
           ? materialsOrNull(resolveMaterials(upgradeEntry.craft, names))
           : null,
-      improve_to: resolveImproveTo(upgradeEntry, "WepGunID", names),
+      improve_to: refs.improve_to,
+      improveToIds: refs.improveToIds,
       elements: elements.length > 0 ? elements : null,
       alternative_create_mats: altRecipe
         ? materialsOrNull(resolveMaterials(altRecipe.craft, names))

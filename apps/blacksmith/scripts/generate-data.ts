@@ -12,13 +12,17 @@
  *   - equipment-ids.json         (save-file equipment IDs -> item pages)
  *   - items.json                 (in-game item ID -> name, linked to materials)
  *   - item-places.json           (where each item is gathered, farmed or sold, see src/lib/item-places.ts)
+ *   - item-availability.json     (where each item is first had on each track, see src/lib/availability.ts)
  *   - area-maps.json             (each quest's gathering points on the map, see src/lib/area-maps.ts)
  *   - combinations.json          (the Combination List, see src/lib/combinations.ts)
  *   - veggie-trades.json         (the Veggie Elder's trades, see src/lib/veggie-trades.ts)
+ *   - kitchen.json               (the Felyne Kitchen's meals and skill odds, see src/lib/kitchen.ts)
  *   - item-uses.json             (the gear whose recipes take each item, see src/lib/item-uses.ts)
  *   - awards.json                (the Guild Card awards' names and descriptions, by index)
  *   - motion-values.json         (each weapon type's moves and motion values, see src/lib/motion-values.ts)
- *   - hitzones.json              (every monster's cut and impact hitzones, for the damage calculator's picker)
+ *   - shots.json                 (the bowgun shots' values, see src/lib/shots.ts)
+ *   - gunlance-shells.json       (the Gunlance's shells' values, see src/lib/gunlance-shells.ts)
+ *   - hitzones.json              (every monster's cut, impact, shot and element hitzones, for the damage calculator's picker)
  *   - data-manifest.json         ({ files, version })
  *   - locale-<code>.json         (game text in other languages, from data/locales;
  *                                 fetched only in that language, so outside the
@@ -27,12 +31,13 @@
  * Reuses the transform logic from src/lib (slugify, raw_attack
  * multipliers, horn-melody join) via the same constants/helpers.
  *
- * Budget: asserts total public/data raw size < 2.25 MB and logs a gzip
+ * Budget: asserts total public/data raw size < 2.45 MB and logs a gzip
  * estimate (raised from 1.5 MB for quests.json, ~190 KB, from 1.6 MB for
  * item-places.json, ~80 KB, from 1.7 MB for area-maps.json, from 1.8 MB
  * for veggie-trades.json, ~10 KB, from 1.85 MB for item-uses.json,
- * ~245 KB, and from 2.1 MB for the monsters' spawn markers on the area
- * map, ~110 KB in quests.json).
+ * ~245 KB, from 2.1 MB for the monsters' spawn markers on the area
+ * map, ~110 KB in quests.json, from 2.25 MB for kitchen.json, ~31 KB with its skill descriptions,
+ * and from 2.3 MB for where gear and items are first had on each track, ~120 KB).
  */
 import fs from "fs";
 import path from "path";
@@ -46,6 +51,7 @@ import {
 } from "../src/lib/constants";
 import { slugify, armorSlugs } from "../src/lib/slug";
 import { groupArmorVersions, type ArmorVersion } from "../src/lib/armor-versions";
+import { redirects, renamedGear } from "./lib/renamed-gear";
 import type {
   Weapon,
   ArmorPiece,
@@ -55,7 +61,15 @@ import type {
   Melody,
   WeaponTreeNode,
 } from "../src/lib/types";
-import { GUILD_RANKS, type Progress } from "../src/lib/min-rank";
+import { GUILD_RANKS, type Need, type Progress, type Scope } from "../src/lib/min-rank";
+import {
+  encodeGearAvailability,
+  encodeItemAvailability,
+  gearAvailability,
+  itemAvailability,
+  type GearAtTuple,
+  type CompactAvailability,
+} from "../src/lib/availability";
 import { loadMinRanks } from "./lib/min-rank-data";
 import type {
   Dictionaries,
@@ -84,9 +98,12 @@ import { buildLocaleBundles } from "./lib/locales";
 import type { AwardText } from "../src/lib/i18n/game-text";
 import { encodeCombinations, type CombinationsFile } from "../src/lib/combinations";
 import { encodeItemUses } from "../src/lib/item-uses";
+import { encodeEffects } from "../src/lib/monster-effects";
+import { encodeItemEffects } from "../src/lib/monster-item-effects";
 import { encodeTolerances } from "../src/lib/monster-status";
 import { itemUsesFromData } from "./lib/item-uses-data";
 import { encodeVeggieTrades, type VeggieTradesFile } from "../src/lib/veggie-trades";
+import { encodeKitchen, type KitchenFile } from "../src/lib/kitchen";
 import {
   buildItemPlaces,
   encodeItemPlaces,
@@ -97,8 +114,9 @@ import {
 import { buildArmorTree, buildDecorationTree, buildWeaponTree } from "../src/lib/trees";
 import { buildAreaMaps } from "../src/lib/area-maps";
 import type { MotionValuesFile } from "../src/lib/motion-values";
-import { partHitzones, type HitzoneMonster } from "../src/lib/hitzone-pick";
-import { flinchThreshold } from "../src/lib/monster-breaks";
+import type { ShotsFile } from "../src/lib/shots";
+import { packHitzoneMonster, partHitzones, type HitzoneMonster } from "../src/lib/hitzone-pick";
+import { flinchThreshold, wholeBodyFlinch } from "../src/lib/monster-breaks";
 import { canCapture } from "../src/lib/monster-drops";
 import type { HitboxCapsule } from "../src/lib/models";
 import { readData } from "game-data";
@@ -110,7 +128,7 @@ const outDir = path.join(root, "public", "data");
 const RANKS = ["low-rank", "high-rank", "g-rank"];
 const minRanks = loadMinRanks(dataDir);
 
-const BUDGET_BYTES = 2.25 * 1024 * 1024;
+const BUDGET_BYTES = 2.45 * 1024 * 1024;
 
 function readJson<T>(p: string): T {
   return JSON.parse(fs.readFileSync(p, "utf-8")) as T;
@@ -216,7 +234,24 @@ function encodeMinRank(p: Progress): MinRankTuple | undefined {
   return p ? [GUILD_RANKS.indexOf(p.rank), p.stars] : undefined;
 }
 
-function encodeWeapon(w: Weapon, minRank: Progress): CompactWeapon {
+/** What gear needs on each scope (min-rank-data). */
+type NeedOf = (scope: Scope) => Need | null;
+
+/**
+ * Gear's earliest point on each track, with what decides it (the page's
+ * Available from, and min_rank for the Quest progress filter, see
+ * schema.ts). Call after its recipes are interned: those materials are its.
+ */
+function encodeNeeds(need: NeedOf, weaponType?: string): { av?: CompactAvailability<GearAtTuple> } {
+  const av = encodeGearAvailability(
+    gearAvailability(need),
+    (name) => materialIndex.get(name)!,
+    weaponType,
+  );
+  return av ? { av } : {};
+}
+
+function encodeWeapon(w: Weapon, need: NeedOf): CompactWeapon {
   const out: CompactWeapon = { n: w.name, s: w.slug };
   const attack = toNum(w.attack);
   if (attack !== undefined) out.a = attack;
@@ -238,8 +273,9 @@ function encodeWeapon(w: Weapon, minRank: Progress): CompactWeapon {
     out.nt = w.notes.map((n) => intern(noteIndex, n));
   }
   if (w.shelling) out.sg = [intern(stringIndex, w.shelling.type), Number(w.shelling.level)];
-  const rf = internString(w.rapid_fire);
-  if (rf !== undefined) out.rf = rf;
+  if (Array.isArray(w.rapid_fire) && w.rapid_fire.length > 0) {
+    out.rf = w.rapid_fire.map((a) => [intern(stringIndex, a.name), a.level ?? 0]);
+  }
   const re = internString(w.recoil);
   if (re !== undefined) out.re = re;
   const rl = internString(w.reload);
@@ -248,8 +284,6 @@ function encodeWeapon(w: Weapon, minRank: Progress): CompactWeapon {
   if (cc !== undefined) out.cc = cc;
   const ic = toNum(w.improve_cost);
   if (ic !== undefined) out.ic = ic;
-  const mr = encodeMinRank(minRank);
-  if (mr) out.mr = mr;
   if (w.color) out.c = w.color;
   const cm = matTuples(w.create_mats);
   if (cm) out.cm = cm;
@@ -257,6 +291,7 @@ function encodeWeapon(w: Weapon, minRank: Progress): CompactWeapon {
   if (im) out.im = im;
   const am = matTuples(w.alternative_create_mats);
   if (am) out.am = am;
+  Object.assign(out, encodeNeeds(need, w.type));
   const ammo = encodeAmmo(w.ammo);
   if (ammo) out.amo = ammo;
   const sa = encodeAmmo(w.status_ammo);
@@ -281,7 +316,7 @@ function encodeAmmo(
   return arr.map((a) => [intern(stringIndex, a.name), a.capacity.map(Number)]);
 }
 
-function encodeArmor(a: ArmorPiece, minRank: Progress): CompactArmor {
+function encodeArmor(a: ArmorPiece, need: NeedOf): CompactArmor {
   const out: CompactArmor = { n: a.name, s: a.slug, rk: RANKS.indexOf(a.rank) };
   const d = toNum(a.defence);
   if (d !== undefined) out.d = d;
@@ -294,8 +329,6 @@ function encodeArmor(a: ArmorPiece, minRank: Progress): CompactArmor {
   if (a.slots !== undefined) out.sl = Number(a.slots);
   const rarity = toNum(a.rarity);
   if (rarity !== undefined) out.r = rarity;
-  const mr = encodeMinRank(minRank);
-  if (mr) out.mr = mr;
   const cc = toNum(a.create_cost);
   if (cc !== undefined) out.cc = cc;
   const sx = internString(a.sex);
@@ -309,6 +342,7 @@ function encodeArmor(a: ArmorPiece, minRank: Progress): CompactArmor {
   if (cm) out.cm = cm;
   const am = matTuples(a.alternative_create_mats);
   if (am) out.am = am;
+  Object.assign(out, encodeNeeds(need));
   return out;
 }
 
@@ -376,7 +410,11 @@ function encodeMonster(
   if (Array.isArray(m.breaks) && m.breaks.length > 0) out.bk = m.breaks;
   const flinch = out.hz && hitzoneFlinch(m);
   if (flinch) out.hf = flinch.map((v) => (v === null ? null : intern(stringIndex, v)));
+  if (flinch && m.flinch_thresholds && wholeBodyFlinch(m.flinch_thresholds)) out.hs = 1;
   if (m.tolerances) out.tl = encodeTolerances(m.tolerances);
+  const effects = encodeEffects(m);
+  if (effects) out.ef = effects;
+  if (m.item_effects) out.ie = encodeItemEffects(m.item_effects);
   if (canCapture(m)) out.ca = 1;
   if (m.drops && Object.keys(m.drops).length > 0) {
     out.dr = Object.entries(m.drops).map(([rankName, sources]) => [
@@ -395,7 +433,7 @@ function encodeMonster(
 
 function encodeDecoration(
   x: Decoration,
-  minRank: Progress,
+  need: NeedOf,
   itemId: number | undefined,
 ): CompactDecoration {
   const out: CompactDecoration = { n: x.name, s: x.slug };
@@ -413,8 +451,7 @@ function encodeDecoration(
   if (cm) out.cm = cm;
   const am = matTuples(x.alternative_create_mats);
   if (am) out.am = am;
-  const mr = encodeMinRank(minRank);
-  if (mr) out.mr = mr;
+  Object.assign(out, encodeNeeds(need));
   return out;
 }
 
@@ -459,7 +496,10 @@ const weaponMinRanks = new Map<string, MinRankTuple | undefined>();
 for (const type of WEAPON_TYPES) {
   const { weapons } = readData<{ weapons: Weapon[] }>(dataDir, "weapons", `${type}.json`);
   for (const w of weapons)
-    weaponMinRanks.set(`${type}|${slugify(w.name)}`, encodeMinRank(minRanks.weapon(type, w.name)));
+    weaponMinRanks.set(
+      `${type}|${slugify(w.name)}`,
+      encodeMinRank(minRanks.weapon(type, w.name)?.tier ?? null),
+    );
 }
 const weaponMinRank: MinRankLookup = (type, slug) => weaponMinRanks.get(`${type}|${slug}`);
 
@@ -467,7 +507,9 @@ for (const type of WEAPON_TYPES) {
   const crafting = readData<{ weapons: Weapon[] }>(dataDir, "weapons", `${type}.json`);
   const tree = buildWeaponTree(type);
   const items = crafting.weapons.map((w) =>
-    encodeWeapon({ ...w, slug: slugify(w.name) }, minRanks.weapon(type, w.name)),
+    encodeWeapon({ ...w, slug: slugify(w.name), type }, (scope) =>
+      minRanks.weapon(type, w.name, scope),
+    ),
   );
   for (const w of items) {
     weaponRefs.set(`${type}|${w.n}`, [WEAPON_TYPES.indexOf(type), w.n, w.r ?? null]);
@@ -496,7 +538,7 @@ for (const slot of ARMOR_SLOTS) {
     const tree = buildArmorTree(slot, rank);
     const slugs = armorSlugs(pieces);
     const items = pieces.map((p, i) =>
-      encodeArmor({ ...p, slug: slugs[i], rank }, minRanks.armor(p)),
+      encodeArmor({ ...p, slug: slugs[i], rank }, (scope) => minRanks.armor(p, scope)),
     );
     pieces.forEach((p, i) => {
       const ref: EquipRef = [ARMOR_RANKS.indexOf(rank), p.name, items[i].r ?? null];
@@ -504,7 +546,9 @@ for (const slot of ARMOR_SLOTS) {
       armorRefs.set(`${slot}|${p.name}|${p.sex ?? ""}`, ref);
       armorRefs.set(`${slot}|${p.name}`, ref);
     });
-    const minRankBySlug = new Map(items.map((i) => [i.s, i.mr]));
+    const minRankBySlug = new Map(
+      items.map((it, i) => [it.s, encodeMinRank(minRanks.armor(pieces[i]!)?.tier ?? null)]),
+    );
     const maxDefenceBySlug = new Map(items.map((i) => [i.s, i.md]));
     totalItems += items.length;
     const compact = compactTree(
@@ -542,7 +586,7 @@ const quests = fs
   .flatMap((f) => readData<{ quests: QuestRecord[] }>(dataDir, "quests", f).quests);
 const sizeRanges = monsterSizeRanges(quests);
 
-// Monsters, and their cut and impact hitzones on their own for the damage
+// Monsters, and their hitzones on their own for the damage
 // calculator (so it needn't load and decode every monster bundle).
 const hitzoneMonsters: HitzoneMonster[] = [];
 for (const category of MONSTER_CATEGORIES) {
@@ -563,7 +607,7 @@ for (const category of MONSTER_CATEGORIES) {
       hitzoneMonsters.push({ category, slug: slugify(m.name), name: m.name, parts });
   }
 }
-push("hitzones.json", hitzoneMonsters);
+push("hitzones.json", hitzoneMonsters.map(packHitzoneMonster));
 
 // Quests: one bundle for every hub. Items are in-game IDs (names and icons
 // come from items.json), monsters link to their pages and get their HP in
@@ -608,6 +652,15 @@ push("hitzones.json", hitzoneMonsters);
     (name) => index.get(normalizeItemName(name)),
   );
   push("item-places.json", encodeItemPlaces(places));
+  // Where each item is first had, on each track (src/lib/availability.ts).
+  // "dlc" has every item "any" has, and those only Event Quests give.
+  const firstHad = new Map(
+    [...minRanks.items("dlc").keys()].map((id) => [
+      id,
+      itemAvailability((scope) => minRanks.items(scope).get(id))!,
+    ]),
+  );
+  push("item-availability.json", encodeItemAvailability(firstHad));
   push(
     "combinations.json",
     encodeCombinations(readData<CombinationsFile>(dataDir, "combinations.json")),
@@ -621,14 +674,23 @@ push("hitzones.json", hitzoneMonsters);
   }
   push("veggie-trades.json", trades.bundle);
 
+  // The Felyne Kitchen: its menus, meals and skill odds.
+  push("kitchen.json", encodeKitchen(readData<KitchenFile>(dataDir, "kitchen.json")));
+
   // The Guild Card awards' text, by index (src/lib/awards.ts has their rules).
   const awards = readData<{ awards: ({ id: number } & AwardText)[] }>(dataDir, "awards.json");
   const awardText: AwardText[] = [];
   for (const a of awards.awards) awardText[a.id] = { name: a.name, description: a.description };
   push("awards.json", awardText);
 
-  // Each weapon type's moves and their motion values.
-  push("motion-values.json", readData<MotionValuesFile>(dataDir, "motion-values.json").weapons);
+  // Each weapon type's moves and their motion values, the bowgun shots' and the Gunlance's shells'.
+  const motionValues = readData<MotionValuesFile>(dataDir, "motion-values.json");
+  push("motion-values.json", motionValues.weapons);
+  push("shots.json", {
+    bowgun_shot_multiplier: motionValues.bowgun_shot_multiplier,
+    shots: motionValues.shots,
+  } satisfies ShotsFile);
+  push("gunlance-shells.json", motionValues.gunlance_shells);
 }
 
 // Decorations
@@ -654,7 +716,7 @@ push("hitzones.json", hitzoneMonsters);
   const items = crafting.decorations.map((d) =>
     encodeDecoration(
       { ...d, slug: slugify(d.name) },
-      minRanks.decoration(d),
+      (scope) => minRanks.decoration(d, scope),
       decorationItemId(d.name, itemIndex),
     ),
   );
@@ -791,20 +853,30 @@ import { DATA_DIR } from "../src/lib/paths";
 
 fs.mkdirSync(outDir, { recursive: true });
 const hash = createHash("sha256");
+for (const f of files) hash.update(f.json);
+const version = hash.digest("hex").slice(0, 16);
+
 let totalRaw = 0;
 let totalGzip = 0;
 const manifestFiles: string[] = [];
 
 for (const f of files) {
-  const buf = Buffer.from(f.json, "utf-8");
+  // Each object-shaped file carries the version as `v`, so the site can tell
+  // a file from another deploy from one of its own (src/lib/data-version.ts):
+  // the bundles index into dictionaries.json, and the indices move with the data.
+  const stamp = `{"v":${JSON.stringify(version)}`;
+  const json = !f.json.startsWith("{")
+    ? f.json
+    : f.json === "{}"
+      ? `${stamp}}`
+      : `${stamp},${f.json.slice(1)}`;
+  const buf = Buffer.from(json, "utf-8");
   fs.writeFileSync(path.join(outDir, f.name), buf);
-  hash.update(buf);
   totalRaw += buf.length;
   totalGzip += zlib.gzipSync(buf).length;
   manifestFiles.push(f.name);
 }
 
-const version = hash.digest("hex").slice(0, 16);
 const manifest = { version, files: manifestFiles };
 fs.writeFileSync(path.join(outDir, "data-manifest.json"), JSON.stringify(manifest));
 
@@ -834,6 +906,15 @@ const walkImages = (dir: string) => {
 walkImages(imagesDir);
 imageUrls.sort();
 fs.writeFileSync(path.join(outDir, "image-manifest.json"), JSON.stringify(imageUrls));
+
+// Renamed gear's old pages (scripts/lib/renamed-gear.ts): redirects for
+// their addresses, and the list the site reads saved picks by.
+const moved = renamedGear(dataDir);
+fs.writeFileSync(
+  path.join(root, "src", "lib", "renamed-gear.json"),
+  `${JSON.stringify(moved, null, 2)}\n`,
+);
+fs.writeFileSync(path.join(root, "public", "_redirects"), redirects(moved));
 
 // Game text in other languages (scripts/lib/locales.ts).
 for (const locale of buildLocaleBundles(dataDir)) {

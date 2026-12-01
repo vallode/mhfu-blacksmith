@@ -154,6 +154,13 @@
         "mini": 97,
         "silver": 130,
         "gold": 177
+      },
+      "item_effects": {
+        "pitfall_trap": null,
+        "shock_trap": null,
+        "flash_bomb": null,
+        "sonic_bomb": null,
+        "meat": null
       }
     },
     {
@@ -289,6 +296,19 @@
         "mini": 91,
         "silver": 110,
         "gold": 120
+      },
+      "roar": "small",
+      "wind": "dragon",
+      "item_effects": {
+        "pitfall_trap": {
+          "stumbles": true
+        },
+        "shock_trap": null,
+        "flash_bomb": {
+          "duration": 450
+        },
+        "sonic_bomb": null,
+        "meat": null
       }
     },
     {
@@ -425,6 +445,19 @@
         "mini": 91,
         "silver": 110,
         "gold": 120
+      },
+      "roar": "small",
+      "wind": "dragon",
+      "item_effects": {
+        "pitfall_trap": {
+          "stumbles": true
+        },
+        "shock_trap": null,
+        "flash_bomb": {
+          "duration": 450
+        },
+        "sonic_bomb": null,
+        "meat": null
       }
     },
     {
@@ -801,6 +834,18 @@
         "mini": 96,
         "silver": 120,
         "gold": 141
+      },
+      "wind": "dragon",
+      "item_effects": {
+        "pitfall_trap": null,
+        "shock_trap": null,
+        "flash_bomb": {
+          "duration": 900
+        },
+        "sonic_bomb": {
+          "only": "invisible"
+        },
+        "meat": null
       }
     },
     {
@@ -1136,6 +1181,19 @@
         "mini": 91,
         "silver": 115,
         "gold": 121
+      },
+      "roar": "small",
+      "wind": "dragon",
+      "item_effects": {
+        "pitfall_trap": {
+          "stumbles": true
+        },
+        "shock_trap": null,
+        "flash_bomb": {
+          "duration": 900
+        },
+        "sonic_bomb": null,
+        "meat": null
       }
     },
     {
@@ -1593,6 +1651,19 @@
         "mini": 88,
         "silver": 110,
         "gold": 125
+      },
+      "roar": "small",
+      "wind": "dragon",
+      "item_effects": {
+        "pitfall_trap": {
+          "stumbles": true
+        },
+        "shock_trap": null,
+        "flash_bomb": {
+          "duration": 900
+        },
+        "sonic_bomb": null,
+        "meat": null
       }
     },
     {
@@ -1873,6 +1944,15 @@
         "sleep": null,
         "ko": null,
         "poison": null
+      },
+      "roar": "large",
+      "wind": "strong",
+      "item_effects": {
+        "pitfall_trap": null,
+        "shock_trap": null,
+        "flash_bomb": null,
+        "sonic_bomb": null,
+        "meat": null
       }
     },
     {
@@ -1987,6 +2067,15 @@
         "sleep": null,
         "ko": null,
         "poison": null
+      },
+      "roar": "large",
+      "wind": "strong",
+      "item_effects": {
+        "pitfall_trap": null,
+        "shock_trap": null,
+        "flash_bomb": null,
+        "sonic_bomb": null,
+        "meat": null
       }
     },
     {
@@ -2187,6 +2276,14 @@
         "sleep": null,
         "ko": null,
         "poison": null
+      },
+      "wind": "strong",
+      "item_effects": {
+        "pitfall_trap": null,
+        "shock_trap": null,
+        "flash_bomb": null,
+        "sonic_bomb": null,
+        "meat": null
       }
     },
     {
@@ -2326,7 +2423,7 @@
         }
       },
       "hitzones": {
-        "face": {
+        "head": {
           "cut": "80",
           "bash": "75",
           "shot": "45",
@@ -2337,7 +2434,7 @@
           "drg": "80",
           "ko": "100"
         },
-        "head": {
+        "neck": {
           "cut": "50",
           "bash": "55",
           "shot": "30",
@@ -2359,7 +2456,7 @@
           "drg": "10",
           "ko": "0"
         },
-        "neck": {
+        "chest": {
           "cut": "30",
           "bash": "25",
           "shot": "25",
@@ -2368,17 +2465,6 @@
           "thn": "5",
           "ice": "10",
           "drg": "30",
-          "ko": "0"
-        },
-        "chest": {
-          "cut": "10",
-          "bash": "15",
-          "shot": "20",
-          "fir": "15",
-          "wtr": "5",
-          "thn": "5",
-          "ice": "10",
-          "drg": "10",
           "ko": "0"
         },
         "wings": {
@@ -2478,6 +2564,14 @@
           "damage_interval": 150,
           "total_time": 900
         }
+      },
+      "roar": "large",
+      "item_effects": {
+        "pitfall_trap": null,
+        "shock_trap": null,
+        "flash_bomb": null,
+        "sonic_bomb": null,
+        "meat": null
       }
     },
     {
@@ -2638,7 +2732,7 @@
         }
       },
       "hitzones": {
-        "face": {
+        "head": {
           "cut": "50",
           "bash": "45",
           "shot": "45",
@@ -2649,7 +2743,7 @@
           "drg": "80",
           "ko": "100"
         },
-        "head": {
+        "neck": {
           "cut": "30",
           "bash": "25",
           "shot": "30",
@@ -2671,7 +2765,7 @@
           "drg": "10",
           "ko": "0"
         },
-        "neck": {
+        "chest": {
           "cut": "30",
           "bash": "25",
           "shot": "25",
@@ -2680,17 +2774,6 @@
           "thn": "5",
           "ice": "5",
           "drg": "30",
-          "ko": "0"
-        },
-        "chest": {
-          "cut": "10",
-          "bash": "15",
-          "shot": "20",
-          "fir": "15",
-          "wtr": "5",
-          "thn": "5",
-          "ice": "5",
-          "drg": "10",
           "ko": "0"
         },
         "wings": {
@@ -2790,6 +2873,14 @@
           "damage_interval": 150,
           "total_time": 900
         }
+      },
+      "roar": "large",
+      "item_effects": {
+        "pitfall_trap": null,
+        "shock_trap": null,
+        "flash_bomb": null,
+        "sonic_bomb": null,
+        "meat": null
       }
     },
     {
@@ -2950,7 +3041,7 @@
         }
       },
       "hitzones": {
-        "face": {
+        "head": {
           "cut": "80",
           "bash": "75",
           "shot": "45",
@@ -2961,7 +3052,7 @@
           "drg": "80",
           "ko": "100"
         },
-        "head": {
+        "neck": {
           "cut": "50",
           "bash": "55",
           "shot": "30",
@@ -2983,7 +3074,7 @@
           "drg": "10",
           "ko": "0"
         },
-        "neck": {
+        "chest": {
           "cut": "30",
           "bash": "25",
           "shot": "25",
@@ -2992,17 +3083,6 @@
           "thn": "5",
           "ice": "10",
           "drg": "30",
-          "ko": "0"
-        },
-        "chest": {
-          "cut": "10",
-          "bash": "15",
-          "shot": "20",
-          "fir": "15",
-          "wtr": "5",
-          "thn": "5",
-          "ice": "10",
-          "drg": "10",
           "ko": "0"
         },
         "wings": {
@@ -3102,6 +3182,14 @@
           "damage_interval": 150,
           "total_time": 900
         }
+      },
+      "roar": "large",
+      "item_effects": {
+        "pitfall_trap": null,
+        "shock_trap": null,
+        "flash_bomb": null,
+        "sonic_bomb": null,
+        "meat": null
       }
     }
   ]

@@ -16,6 +16,7 @@ import { decodeObjects } from "../blob/link.js";
 import { MENU, findMenuSites, type HookSites, type MenuSites } from "./game-hooks.js";
 import { findUnique, maskImmediates } from "./mips.js";
 import { findTextExterns } from "./hud-text.js";
+import { WHETSTONE_VERSION } from "../version.js";
 
 /**
  * The HUD's list window, `box(hud, list, title, cursor, alpha, names)`
@@ -44,7 +45,7 @@ export const ARROWS_SIGNATURE = [
 export function prepareMenu(
   vanillaEboot: Buffer,
   sites: HookSites,
-): { sites: MenuSites[]; externs: Record<string, number> } | string {
+): { sites: MenuSites[]; externs: Record<string, number>; data: Record<string, Buffer> } | string {
   const menu = findMenuSites(vanillaEboot, sites.segment);
   if (typeof menu === "string") return menu;
   const text = findTextExterns(vanillaEboot, sites);
@@ -56,6 +57,8 @@ export function prepareMenu(
     maskImmediates,
   );
   if (box == null || arrows == null) return "this EBOOT's list window code doesn't match";
+  const confirm = menu[MENU.quest]!.confirm ?? 0x4000;
+  const back = confirm === 0x2000 ? 0x4000 : 0x2000;
   return {
     sites: menu,
     externs: {
@@ -64,10 +67,18 @@ export function prepareMenu(
       rf_arrows: arrows,
       rf_printer: text.rf_printer!,
       rf_print: text.rf_print!,
+      rf_item_icon: text.rf_item_icon!,
+      rf_fill: text.rf_fill!,
       rf_quest_menu_id: menu[MENU.quest]!.placeholder,
       rf_village_menu_id: menu[MENU.village]!.placeholder,
+      rf_menu_confirm: confirm,
+      rf_menu_back: back,
     },
+    data: { rf_version: menuVersion() },
   };
 }
+
+/** The window's version, `rf_version`: Whetstone's, as a C string. */
+export const menuVersion = () => Buffer.from(`${WHETSTONE_VERSION}\0`, "latin1");
 
 export const menuObjects = () => decodeObjects(MENU_OBJECTS);

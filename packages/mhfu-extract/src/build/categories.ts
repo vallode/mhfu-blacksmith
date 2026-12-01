@@ -11,7 +11,6 @@
  * the disc doesn't have at all (armor `hr`/`elder`), is kept from the
  * committed file.
  */
-import type { NameTable } from "../strings/names.js";
 import type { FieldSpec } from "./fields.js";
 import type { EquipmentSlot } from "./ids.js";
 
@@ -20,8 +19,6 @@ export type CategoryName = "armor" | "weapons" | "decorations" | "monsters";
 export interface CategoryFile {
   /** Path relative to `data/` (and to the extract output directory). */
   file: string;
-  /** The enum table the extracted names come from. */
-  table: NameTable;
   /** game-data's `equipment-ids.json` view slot; decorations have none and match through `data/items.json`. */
   slot?: EquipmentSlot;
   /** Weapon type of every item in this file (weapons share one ID space across types). */
@@ -46,11 +43,11 @@ export interface Category {
 }
 
 const ARMOR_FILES: CategoryFile[] = [
-  { file: "armor/helmet.json", table: "HeadArmorID", slot: "helmet" },
-  { file: "armor/plate.json", table: "ChestArmorID", slot: "plate" },
-  { file: "armor/gauntlets.json", table: "ArmArmorID", slot: "gauntlets" },
-  { file: "armor/waist.json", table: "WaistArmorID", slot: "waist" },
-  { file: "armor/leggings.json", table: "LegArmorID", slot: "leggings" },
+  { file: "armor/helmet.json", slot: "helmet" },
+  { file: "armor/plate.json", slot: "plate" },
+  { file: "armor/gauntlets.json", slot: "gauntlets" },
+  { file: "armor/waist.json", slot: "waist" },
+  { file: "armor/leggings.json", slot: "leggings" },
 ];
 
 const MELEE_TYPES = [
@@ -68,13 +65,11 @@ const RANGED_TYPES = ["light-bowgun", "heavy-bowgun", "bow"];
 const WEAPON_FILES: CategoryFile[] = [
   ...MELEE_TYPES.map((t) => ({
     file: `weapons/${t}.json`,
-    table: "WepBMID" as const,
     slot: "melee" as const,
     weaponType: t,
   })),
   ...RANGED_TYPES.map((t) => ({
     file: `weapons/${t}.json`,
-    table: "WepGunID" as const,
     slot: "ranged" as const,
     weaponType: t,
   })),
@@ -102,7 +97,7 @@ const MONSTER_TYPES = [
 const MONSTERS: Category = {
   name: "monsters",
   arrayKey: "monsters",
-  files: MONSTER_TYPES.map((t) => ({ file: `monsters/${t}.json`, table: "emID" as const })),
+  files: MONSTER_TYPES.map((t) => ({ file: `monsters/${t}.json` })),
   // Monsters have no materials or skills; any context works.
   materialContext: "decoration",
   fields: [
@@ -117,6 +112,10 @@ const MONSTERS: Category = {
     { field: "base_size", kind: "scalar" },
     { field: "crowns", kind: "scalar" },
     { field: "small", kind: "scalar" },
+    { field: "roar", kind: "scalar", optional: true },
+    { field: "wind", kind: "scalar", optional: true },
+    { field: "tremor", kind: "scalar", optional: true },
+    { field: "item_effects", kind: "scalar", optional: true },
   ],
   // Reviewed against the EU disc (README "Monster overlays"): of 400
   // mapped hitzone parts 389 agree and the 11 that don't are site errors;
@@ -132,7 +131,8 @@ const MONSTERS: Category = {
   // multiplier set, multipliers.ts) is the game's small-monster flag, which
   // the Guild Card uses to keep their hunts apart from large monsters'.
   // `description` replaces the site's hand-written text with the game's
-  // (monsters/bestiary.ts).
+  // (monsters/bestiary.ts). `roar`, `wind` and `tremor` (monsters/effects.ts)
+  // and `item_effects` (monsters/item-effects.ts) are new.
   take: [
     "description",
     "base_hp",
@@ -145,6 +145,10 @@ const MONSTERS: Category = {
     "base_size",
     "crowns",
     "small",
+    "roar",
+    "wind",
+    "tremor",
+    "item_effects",
   ],
 };
 
@@ -208,7 +212,7 @@ export const CATEGORIES: Record<CategoryName, Category> = {
       { field: "coatings", kind: "set" },
       { field: "shots", kind: "scalar" },
       { field: "max_attack", kind: "scalar" },
-      { field: "rapid_fire", kind: "joined-set" },
+      { field: "rapid_fire", kind: "set" },
       { field: "reload", kind: "scalar" },
       { field: "recoil", kind: "scalar" },
       { field: "ammo", kind: "ammo" },
@@ -282,7 +286,7 @@ export const CATEGORIES: Record<CategoryName, Category> = {
   decorations: {
     name: "decorations",
     arrayKey: "decorations",
-    files: [{ file: "decorations.json", table: "ItemID" }],
+    files: [{ file: "decorations.json" }],
     materialContext: "decoration",
     fields: [
       { field: "rarity", kind: "scalar" },

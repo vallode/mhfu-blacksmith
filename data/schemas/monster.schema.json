@@ -56,6 +56,78 @@
         "small": {
           "description": "The game's small monsters (the emChunk's quest multiplier set is 0). Absent for large monsters.",
           "type": "boolean"
+        },
+        "roar": {
+          "description": "Its strongest roar (EU disc): 'small' is stopped by Earplug, 'large' only by High Grade Earplug. Absent if it has none.",
+          "enum": ["small", "large"]
+        },
+        "wind": {
+          "description": "Its strongest wind pressure (EU disc), named by the Wind Pressure skill that stops it: 'weak' Low Wind Res, 'strong' High Wind Res, 'dragon' Dragon Wind Breaker. Absent if it has none.",
+          "enum": ["weak", "strong", "dragon"]
+        },
+        "tremor": {
+          "description": "It can make tremors (EU disc), which Quake Resistance stops. Absent if it makes none.",
+          "const": true
+        },
+        "item_effects": { "$ref": "#/definitions/item_effects" }
+      }
+    },
+    "item_effects": {
+      "description": "What hunting items do to it (EU disc); null where it is immune or, for meat, doesn't eat it. Times are in game ticks.",
+      "type": "object",
+      "required": ["pitfall_trap", "shock_trap", "flash_bomb", "sonic_bomb", "meat"],
+      "additionalProperties": false,
+      "properties": {
+        "pitfall_trap": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "properties": {
+            "duration": { "description": "Ticks it is held; absent where it only trips and flies out.", "type": "integer", "minimum": 1 },
+            "unnoticed": { "description": "Ticks it is held if it hadn't noticed a hunter when it fell in, where that's different.", "type": "integer", "minimum": 1 },
+            "enraged": { "description": "Ticks it is held while enraged, where that's different.", "type": "integer", "minimum": 1 },
+            "escapes": { "description": "It gets out at once in this state (most of the time: an unnamed timed state, monster +0x521, keeps it in).", "enum": ["enraged", "calm"] },
+            "stumbles": { "description": "It trips and flies straight out.", "const": true }
+          }
+        },
+        "shock_trap": {
+          "description": "Ticks a Shock Trap holds it.",
+          "type": ["integer", "null"],
+          "minimum": 1
+        },
+        "flash_bomb": {
+          "type": ["object", "null"],
+          "required": ["duration"],
+          "additionalProperties": false,
+          "properties": {
+            "duration": { "description": "Ticks it stays blinded.", "type": "integer", "minimum": 1 },
+            "except_burrowed": { "description": "A flash doesn't reach it while it is under ground.", "const": true }
+          }
+        },
+        "sonic_bomb": {
+          "description": "A Sonic Bomb's blast makes it react (knocked out of the ground or water, knocked down or stunned).",
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "properties": {
+            "only": {
+              "description": "It is only affected in this state; some_moves: during a short window of some of its moves.",
+              "enum": ["burrowed", "swimming", "invisible", "flying", "some_moves"]
+            },
+            "duration": { "description": "Ticks it stays stuck once forced out.", "type": "integer", "minimum": 1 }
+          }
+        },
+        "meat": {
+          "description": "It eats meat it finds once its stamina is down to 60%.",
+          "type": ["object", "null"],
+          "required": ["buildup"],
+          "additionalProperties": false,
+          "properties": {
+            "buildup": {
+              "description": "Buildup a Poisoned, Drugged or Tainted Meat adds to its poison, sleep or paralysis.",
+              "type": "integer",
+              "minimum": 1
+            },
+            "in_combat": { "description": "It still looks for meat after it has noticed a hunter.", "const": true }
+          }
         }
       }
     },

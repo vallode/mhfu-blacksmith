@@ -22,7 +22,7 @@
  * The ease's first word becomes a `jal` to hook 8's stub, its delay slot
  * `move $a0, $s4`, and the rest the same ease (the second `seh` is a no-op
  * after `sra` and goes). The game's own call, used without the blob, is
- * two words in the projection update that `patchFov` leaves unreached
+ * two words in the projection update that `patchProjection` leaves unreached
  * (`camera.ts`), `jr $ra; lh $v0, 0x80($a0)`, so the camera's EBOOT patch
  * always goes in with it.
  */
@@ -31,7 +31,7 @@ import { TARGET_CAMERA_OBJECTS } from "../blob/target-camera-object.js";
 import type { WhetstoneSettings } from "../settings.js";
 import type { Report } from "../report.js";
 import type { OvlFile } from "mhfu-extract/src/container/ovl.js";
-import { findProjectionUpdate, SCALE_WORD } from "./camera.js";
+import { ASPECT_WORD, findProjectionUpdate } from "./camera.js";
 import { findImports } from "./code-loader.js";
 import type { HookCall } from "./game-hooks.js";
 import { findRendererGlobal } from "./hitboxes.js";
@@ -58,8 +58,8 @@ export const EASE_WORD = 11;
 export const EASE_WORDS = [
   0x02802021, 0x86830082, 0x00431023, 0x7c021620, 0x00021083, 0x00621021, 0xa6820082,
 ];
-/** The game's read, `jr $ra; lh $v0, 0x80($a0)`, at the projection update's word 9 (unreached after `patchFov`). */
-export const READ_WORD = 9;
+/** The game's read, `jr $ra; lh $v0, 0x80($a0)`, at the projection update's word 11 (unreached after `patchProjection`). */
+export const READ_WORD = 11;
 export const READ_WORDS = [0x03e00008, 0x84820080];
 
 export interface TargetCamera {
@@ -97,7 +97,7 @@ export function prepareTargetCamera(
   if (typeof ease === "string") return ease;
   const projection = findProjectionUpdate(vanillaEboot);
   if (typeof projection === "string") return projection;
-  if (READ_WORD + READ_WORDS.length > SCALE_WORD) throw new Error("The read overlaps the scale");
+  if (READ_WORD + READ_WORDS.length > ASPECT_WORD) throw new Error("The read overlaps the factors");
   const renderer = findRendererGlobal(vanillaEboot, segment);
   if (typeof renderer === "string") return renderer;
   const monsters = findMonsterExterns(gameTask, ovl);

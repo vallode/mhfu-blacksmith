@@ -9,6 +9,7 @@ export const items: Messages["items"] = {
     noMatch: "Ningún objeto coincide.",
     // "Todas las categorías" doesn't fit the selector bar at phone width.
     allCategories: "Todos los objetos",
+    pages: "Páginas de objetos",
     categoryGroup: "Categoría de objeto",
     previousCategory: "Categoría anterior",
     nextCategory: "Categoría siguiente",
@@ -66,6 +67,7 @@ export const items: Messages["items"] = {
   gathering: {
     kinds: { gather: "Recolección", mine: "Minería", bug: "Bichos", fish: "Pesca" },
     baseCamp: "Campamento base",
+    secretArea: "Zona secreta",
     areas: (areas: number[]) =>
       areas.length === 1 ? `zona ${areas[0]}` : `zonas ${areas.join(", ")}`,
     points: (kind: string, places: string) => `${kind}: ${places}`,

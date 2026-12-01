@@ -6,6 +6,10 @@
 import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { withDiscItemNames, type EmittedItem } from "../emit/items.js";
+import { emitSkills } from "../emit/skills.js";
+import { equipmentNames, ITEM_NAME_TABLE, SKILL_NAME_TABLE } from "../strings/skill-item-names.js";
+import { readSkillTable, SkillTableError } from "../tables/skills.js";
 import { BinaryReader } from "../binary/reader.js";
 import type { Region } from "../container/sfo.js";
 import { emitAll, writeEmitOutput, type EmitOutput } from "../emit/index.js";
@@ -18,8 +22,11 @@ import { loadFishingTables, readFishTables, type FishTables } from "../quests/fi
 import { emitShops } from "../emit/shops.js";
 import { emitVeggieTrades } from "../emit/veggie-trades.js";
 import { emitMotionValues } from "../emit/motion-values.js";
+import { emitGunlanceShells } from "../emit/shells.js";
+import { emitShots } from "../emit/shots.js";
 import { weaponMoves } from "../overlay/weapon-moves.js";
 import { emitFarm } from "../emit/farm.js";
+import { emitKitchen } from "../emit/kitchen.js";
 import { dumpQuestRaw, type QuestRawEntry } from "../emit/quests-raw.js";
 import { dumpGunnerRaw } from "../emit/gunner-raw.js";
 import { dumpSharpnessRaw } from "../emit/sharpness-raw.js";
@@ -34,7 +41,19 @@ import {
 } from "../emit/melody-raw.js";
 import { MHP2G_EMIT_TABLES, MHP2G_PROFILE } from "../games/mhp2g.js";
 import { parseOvl } from "../container/ovl.js";
-import { loadMonsterOverlays, OVERLAY_DIR } from "../monsters/overlays.js";
+import { isElf } from "../container/eboot.js";
+import { MONSTER_OVERLAY } from "../overlay/monsters.js";
+import { isPac, readPac } from "../models/pac.js";
+import { bodyMotionSlots } from "../models/rig.js";
+import { ebootImage, ovlImage } from "../monsters/attacks.js";
+import { findEffectsForMonsters, type SiteEffects } from "../monsters/effects.js";
+import { findItemEffects, type ItemEffects } from "../monsters/item-effects.js";
+import {
+  loadEmOverlays,
+  loadMonsterOverlays,
+  OVERLAY_DIR,
+  type MonsterOverlays,
+} from "../monsters/overlays.js";
 import { multiplierRow } from "../monsters/multipliers.js";
 import { readMonsterTables } from "../monsters/read.js";
 import { readSizeTables, type SizeTables } from "../monsters/sizes.js";
@@ -79,7 +98,17 @@ import {
   type HitzoneWeightTables,
   type MotionTable,
 } from "../tables/motion-values.js";
+import { readShots, type ShotTables } from "../tables/shots.js";
+import { readShells, type ShellTables } from "../tables/shells.js";
 import { FARM_STAGE_ID, readFarmTables, readFishCaster } from "../tables/farm.js";
+import { readKitchenTables } from "../tables/kitchen.js";
+import {
+  KITCHEN_TEXT_FILES,
+  KitchenTextError,
+  readKitchenText,
+  type KitchenLanguage,
+  type KitchenText,
+} from "../strings/kitchen.js";
 import {
   verifyResolverCoverage,
   type ResolverCoverageResult,
@@ -234,6 +263,31 @@ export async function loadAwardText(
 }
 
 /**
+ * The Felyne Kitchen's text in one EU language (`strings/kitchen.ts`), or
+ * null with a warning if its files don't hold it. Languages other than
+ * English take English's `descriptionEntries`.
+ */
+export async function loadKitchenText(
+  unpacked: string,
+  region: Region,
+  language: KitchenLanguage,
+  descriptionEntries?: (number | null)[],
+): Promise<KitchenText | null> {
+  const files = KITCHEN_TEXT_FILES[language];
+  const skills = await loadMessageFile(unpacked, region, files.skills);
+  const text = await loadMessageFile(unpacked, region, files.text);
+  try {
+    return readKitchenText(skills.tables, text.tables, language, descriptionEntries);
+  } catch (error) {
+    if (!(error instanceof KitchenTextError)) throw error;
+    console.warn(
+      `Warning: no ${language} kitchen text in ${skills.rel} and ${text.rel}. ${error.message}`,
+    );
+    return null;
+  }
+}
+
+/**
  * Monster names from the disc (`strings/monster-names.ts`), or null with a
  * warning if the message file or its name table isn't there. A disc whose
  * EBOOT table doesn't read, or an overlay entry that no longer fits it,
@@ -267,6 +321,108 @@ function loadBestiary(
     console.warn(`Warning: no monster descriptions. ${error.message}`);
     return null;
   }
+}
+
+/** The motion slots each monster's own motion bank (emmodel/emNN.pac) has, by emID. */
+async function loadMotionSlots(
+  unpacked: string,
+  ids: readonly number[],
+): Promise<Map<number, Set<number>>> {
+  const out = new Map<number, Set<number>>();
+  for (const id of ids) {
+    const file = path.join(unpacked, "data-bin", "emmodel", `em${String(id).padStart(2, "0")}.pac`);
+    let buf: Buffer;
+    try {
+      buf = await readFile(file);
+    } catch {
+      continue;
+    }
+    if (!isPac(buf)) continue;
+    try {
+      const slots = bodyMotionSlots(readPac(buf));
+      if (slots) out.set(id, new Set(slots));
+    } catch {
+      // A bank that doesn't parse: its spawns aren't checked against it.
+    }
+  }
+  return out;
+}
+
+/**
+ * Each monster's roars, wind and tremors (`monsters/effects.ts`), found by
+ * running its code: EU only, as the addresses are the EU disc's.
+ */
+async function loadMonsterEffects(
+  unpacked: string,
+  region: Region,
+  eboot: Buffer,
+  overlays: MonsterOverlays,
+): Promise<Map<number, SiteEffects> | null> {
+  if (region !== "eu") {
+    console.warn(`Warning: region "${region}" has no roar, wind or tremor data.`);
+    return null;
+  }
+  if (!isElf(eboot)) {
+    console.warn("Warning: eboot.bin isn't decrypted, so monsters get no roar, wind or tremor.");
+    return null;
+  }
+  const image = [...ebootImage(eboot), ovlImage(overlays.gameTask), ovlImage(overlays.gameSub)];
+  const emOverlays = new Map(
+    [...(await loadEmOverlays(unpacked))].map(([id, ovl]) => [id, ovlImage(ovl)]),
+  );
+  const ids = MONSTER_OVERLAY.map((m) => m.id);
+  // The same note (a shared helper not followed) comes up for most monsters: once each.
+  const notes = new Map<string, number[]>();
+  const effects = findEffectsForMonsters(
+    image,
+    emOverlays,
+    ids,
+    await loadMotionSlots(unpacked, ids),
+    (id, reason) => console.warn(`Warning: no roar, wind or tremor for emID ${id}: ${reason}`),
+    (id, note) => notes.set(note, [...(notes.get(note) ?? []), id]),
+  );
+  for (const [note, of] of notes)
+    console.warn(
+      `Warning: roar, wind or tremor may be incomplete for ${of.length > 8 ? `${of.length} monsters` : `emID ${of.join(", ")}`}: ${note}`,
+    );
+  const count = [...effects.values()].filter((e) => Object.keys(e).length).length;
+  console.log(`Roars, wind and tremors: ${count} of ${ids.length} monsters have some.`);
+  return effects;
+}
+
+/**
+ * What Pitfall Traps, Shock Traps, Flash Bombs, Sonic Bombs and meat do to each monster
+ * (`monsters/item-effects.ts`): EU only, as the addresses are the EU disc's.
+ * `chunks` is the address of the monster chunk array.
+ */
+async function loadMonsterItemEffects(
+  unpacked: string,
+  region: Region,
+  eboot: Buffer,
+  overlays: MonsterOverlays,
+  chunks: number,
+): Promise<Map<number, ItemEffects> | null> {
+  if (region !== "eu") {
+    console.warn(`Warning: region "${region}" has no trap, bomb or meat data.`);
+    return null;
+  }
+  if (!isElf(eboot)) {
+    console.warn("Warning: eboot.bin isn't decrypted, so monsters get no trap, bomb or meat data.");
+    return null;
+  }
+  const image = [...ebootImage(eboot), ovlImage(overlays.gameTask), ovlImage(overlays.gameSub)];
+  const emOverlays = new Map(
+    [...(await loadEmOverlays(unpacked))].map(([id, ovl]) => [id, ovlImage(ovl)]),
+  );
+  const effects = findItemEffects(
+    image,
+    emOverlays,
+    chunks,
+    MONSTER_OVERLAY.map((m) => m.id),
+    (id, reason) => console.warn(`Warning: item effects of emID ${id}: ${reason}`),
+  );
+  console.log(`Traps, bombs and meat: read for ${effects.size} monsters.`);
+  return effects;
 }
 
 export async function runExtract(options: ExtractOptions): Promise<ExtractionManifest> {
@@ -323,6 +479,10 @@ export async function runExtract(options: ExtractOptions): Promise<ExtractionMan
     if (options.raw) await writeRawDumps(options.out, reader);
     output = emitAll(reader, undefined, overlays.gameTask.reader);
   } else {
+    // The US disc's tables resolve, but its text, farm, size and award tables
+    // aren't read: refuse it rather than write a partial data/.
+    if (manifest.region === "us")
+      throw new Error(`extract doesn't support the US disc yet: only JP and EU are extracted.`);
     resolver = MHP2G_PROFILE.resolverForRegion(manifest.region) ?? undefined;
     if (!resolver) {
       throw new Error(
@@ -343,6 +503,29 @@ export async function runExtract(options: ExtractOptions): Promise<ExtractionMan
     );
     if (options.raw) await writeRawDumps(options.out, reader, resolver);
     output = emitAll(reader, resolver, overlays.gameTask.reader);
+  }
+
+  // Item and skill names, and the skill table, from the same message file.
+  if (messages) {
+    const items = messages.tables?.[ITEM_NAME_TABLE];
+    const skills = messages.tables?.[SKILL_NAME_TABLE];
+    if (items && skills) {
+      const file = output["items.json"] as { items: EmittedItem[] };
+      output["items.json"] = { ...file, items: withDiscItemNames(file.items, items) };
+      try {
+        output["skills.json"] = { skills: emitSkills(readSkillTable(ebootBuf), skills) };
+      } catch (error) {
+        if (!(error instanceof SkillTableError)) throw error;
+        console.warn(`Warning: skipping skills.json. ${error.message}`);
+      }
+    } else console.warn(`Warning: ${messages.rel} has no item or skill names.`);
+    try {
+      output["equipment-names.json"] = equipmentNames(messages.tables ?? []);
+    } catch (error) {
+      console.warn(
+        `Warning: skipping equipment-names.json. ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
 
   // Found by shape, not address, so this is the same for every region. A
@@ -422,6 +605,19 @@ export async function runExtract(options: ExtractOptions): Promise<ExtractionMan
     console.warn(`Warning: region "${manifest.region}" has no size tables, so no sizes or crowns.`);
   }
   monsters.sizes = sizes;
+  monsters.effects = await loadMonsterEffects(
+    options.unpacked,
+    manifest.region,
+    ebootBuf,
+    overlays,
+  );
+  monsters.itemEffects = await loadMonsterItemEffects(
+    options.unpacked,
+    manifest.region,
+    ebootBuf,
+    overlays,
+    overlays.gameTask.loadBase + monsters.locations.chunks.offset,
+  );
   // Only the EU disc's monster list and English descriptions are known.
   monsters.bestiary = messages ? loadBestiary(messages, reader) : null;
   if (monsterNames)
@@ -475,17 +671,28 @@ export async function runExtract(options: ExtractOptions): Promise<ExtractionMan
   }
 
   // A disc whose code doesn't match skips the file; a bad overlay row fails the run.
-  let motionTables: [MotionTable, HitzoneWeightTables] | null = null;
+  let motionTables: [MotionTable, HitzoneWeightTables, ShotTables, ShellTables] | null = null;
   try {
-    motionTables = [readMotionTable(overlays.gameTask), readHitzoneWeights(overlays.gameTask)];
+    motionTables = [
+      readMotionTable(overlays.gameTask),
+      readHitzoneWeights(overlays.gameTask),
+      readShots(overlays.gameTask),
+      readShells(overlays.gameTask),
+    ];
   } catch (error) {
     if (!(error instanceof MotionTableError)) throw error;
     console.warn(`Warning: ${error.message}; skipping motion-values.json.`);
   }
   if (motionTables) {
-    const [motions, weights] = motionTables;
+    const [motions, weights, shots, shells] = motionTables;
+    if (shots.explosionError)
+      console.warn(`Warning: ${shots.explosionError}; leaving out Crag and Clust S's shots.`);
     console.log(`Motion values at 0x${motions.offset.toString(16)}: ${motions.rows.length} rows.`);
-    output["motion-values.json"] = emitMotionValues(motions, weaponMoves(), weights);
+    output["motion-values.json"] = {
+      ...emitMotionValues(motions, weaponMoves(), weights),
+      ...emitShots(shots.shots),
+      ...emitGunlanceShells(shells),
+    };
   }
 
   // Only the EU disc's farm tables are known; elsewhere there's no farm.json.
@@ -528,6 +735,23 @@ export async function runExtract(options: ExtractOptions): Promise<ExtractionMan
   } else if (awards) {
     console.log(`Guild Card awards: ${awards.length} names and descriptions.`);
     output["awards.json"] = { awards };
+  }
+
+  // The Felyne Kitchen: tables from game_sub.ovl, text from the EU message files.
+  if (manifest.region !== "eu") {
+    console.warn(`Warning: region "${manifest.region}" has no kitchen text, so no kitchen.json.`);
+  } else {
+    const kitchen = readKitchenTables(overlays.gameSub.reader);
+    const text = await loadKitchenText(options.unpacked, manifest.region, "en");
+    if (!kitchen) console.warn("Warning: the Felyne Kitchen's tables weren't found.");
+    if (kitchen && text) {
+      console.log(
+        `Felyne Kitchen tables at 0x${kitchen.offset.toString(16)}: ${kitchen.categories.length} ingredients, ${text.skills.length} skills.`,
+      );
+      output["kitchen.json"] = emitKitchen(kitchen, text);
+    } else {
+      console.warn("Warning: skipping kitchen.json.");
+    }
   }
 
   if (options.raw) {

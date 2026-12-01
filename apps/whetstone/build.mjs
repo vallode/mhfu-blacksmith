@@ -13,13 +13,9 @@
  * src/app/globals.css, and its sprites and font are copied from its public/,
  * so the two stay in step.
  *
- * The Quality of life step's preview of the gathering-node map takes its
- * nodes from data/gathering.json and the marker look from Whetstone's patch
- * (node-map-preview.ts), and its map picture from the site's public/.
- *
  *   pnpm build
  *
- * It imports TypeScript (game-data, whetstone), so it runs under tsx:
+ * It imports TypeScript (whetstone), so it runs under tsx:
  * `node --import tsx build.mjs`.
  */
 import { build } from "esbuild";
@@ -27,31 +23,11 @@ import postcss from "postcss";
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { readData } from "game-data";
-import {
-  MAP_SIZE,
-  MARKER_COLORS,
-  MARKER_SIZE,
-  ON_ART_ALPHA,
-} from "whetstone/src/patches/node-map.js";
-import { nodeMapPoints } from "./node-map-preview.ts";
 
 const web = path.dirname(fileURLToPath(import.meta.url));
 const site = path.resolve(web, "..", "blacksmith");
 const dist = path.join(web, "dist");
 const shim = (name) => path.join(web, "shims", name);
-const dataDir = path.resolve(web, "..", "..", "data");
-
-// The Quality of life step's gathering-node map preview (NODE_MAP_PREVIEW in app.ts): the Great Forest.
-const previewTexture = "map30";
-const nodeMapPreview = {
-  texture: previewTexture,
-  size: MAP_SIZE,
-  marker: MARKER_SIZE,
-  onArtAlpha: ON_ART_ALPHA,
-  colors: MARKER_COLORS,
-  points: nodeMapPoints(readData(dataDir, "gathering.json"), previewTexture),
-};
 
 mkdirSync(dist, { recursive: true });
 await build({
@@ -70,7 +46,6 @@ await build({
   // since the fs shim serves them by name.
   define: {
     "import.meta.url": JSON.stringify("file:///whetstone/bundle.js"),
-    NODE_MAP_PREVIEW: JSON.stringify(nodeMapPreview),
   },
   alias: {
     "node:crypto": shim("crypto.ts"),
@@ -161,7 +136,7 @@ for (const [page, href] of Object.entries(pages)) {
 const assets = [
   "fonts/biz-udgothic-latin-400-normal.woff2",
   "fonts/biz-udgothic-OFL.txt",
-  "images/bg.png",
+  "images/bg.webp",
   "images/arrow.png",
   "images/loading.gif",
   // The steps, the option sections' headings (steps.ts) and the about page's features.
@@ -177,20 +152,20 @@ const assets = [
   "images/ore.png",
   "images/herb.png",
   "images/great-sword.png",
+  "images/helmet.png",
   "images/scroll.png",
   "images/ko.png",
   "images/fire.png",
-  "images/meat.png",
   "images/egg.png",
   "images/cycle.png",
   "images/heavenly.png",
   "images/crown-gold.png",
+  "images/coin.png",
+  "images/scale.png",
   "images/monsters/felyne.png",
   "images/monsters/rathalos.png",
   "images/monsters/flying-wyvern.png",
   "images/monsters/elder-dragon.png",
-  // The gathering-node map preview's picture.
-  `images/area-maps/${previewTexture}.png`,
 ];
 for (const asset of assets) {
   mkdirSync(path.join(dist, path.dirname(asset)), { recursive: true });

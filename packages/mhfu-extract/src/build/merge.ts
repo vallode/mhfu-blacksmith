@@ -109,6 +109,23 @@ export function mergeCategory(
       if (!(spec.field in pair.disc)) continue;
       const discValue = pair.disc[spec.field];
       if (!(spec.field in pair.site) && (discValue === null || discValue === undefined)) continue;
+      // The disc says this one has none: a committed value goes.
+      if (
+        spec.optional &&
+        discValue === null &&
+        !keepByKey.has(keepKey(pair.file, pair.id, spec.field))
+      ) {
+        delete merged[spec.field];
+        changes.push({
+          file: pair.file,
+          name,
+          id: pair.id,
+          field: spec.field,
+          before: pair.site[spec.field],
+          after: null,
+        });
+        continue;
+      }
 
       const agrees =
         spec.field in pair.site && fieldsAgree(spec, pair.site[spec.field], discValue, ctx);

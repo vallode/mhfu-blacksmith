@@ -3,8 +3,13 @@
  * checked against the application's public key, then answered:
  *
  * - autocomplete keystrokes with the best matching names;
- * - /monster, /item, /weapon and /settings at once, from the bundled index
+ * - /monster, /item, /weapon, /quest and /settings at once, from the bundled index
  *   and randomfu's settings module;
+ * - "Look up in Blacksmith" on a message, and its Post buttons
+ *   (message-lookup.ts);
+ * - a press of a monster reply's tab buttons, or a pick from its rank menu,
+ *   by editing that reply (or, for someone other than who asked, with a
+ *   copy only they see);
  * - /sets with a deferred reply ("thinking…"), since the model can take
  *   longer than the 3 seconds Discord waits, edited into the answer once
  *   the request is translated. Each user gets a few per minute (SET_LIMITER).
@@ -27,7 +32,15 @@ import {
   type InteractionResponse,
   type MessageData,
 } from "./discord.js";
-import { autocomplete, EMBED_COLOR, lookupReply, type LookupKind } from "./lookup.js";
+import {
+  autocomplete,
+  EMBED_COLOR,
+  lookupReply,
+  monsterView,
+  parseMonsterComponent,
+  type LookupKind,
+} from "./lookup.js";
+import { messageLookup } from "./message-lookup.js";
 import {
   keywordTranslator,
   resolveSetRequest,
@@ -70,7 +83,10 @@ const RANDOMFU_URL = "https://randomfu.vallode.com";
 /** How far a request's signed timestamp may be from now, in seconds. */
 const MAX_AGE_S = 5 * 60;
 
-const LOOKUPS: readonly LookupKind[] = ["monster", "item", "weapon"];
+const siteUrlOf = (env: Env) => env.SITE_URL ?? SITE_URL;
+const assetUrlOf = (env: Env) => env.ASSET_URL ?? siteUrlOf(env);
+
+const LOOKUPS: readonly LookupKind[] = ["monster", "item", "weapon", "quest"];
 
 const RANK_LABEL = {
   "low-rank": "Low Rank",
@@ -196,6 +212,29 @@ export function createBot(index: BotIndex, options: BotOptions = {}) {
       return {
         type: ResponseType.AutocompleteResult,
         data: { choices: kind ? autocomplete(index, kind, typed) : [] },
+      };
+    }
+
+    const looked = messageLookup(index, interaction, siteUrlOf(env), assetUrlOf(env));
+    if (looked) return looked;
+
+    if (interaction.type === InteractionType.MessageComponent) {
+      const asked = parseMonsterComponent(
+        interaction.data?.custom_id ?? "",
+        interaction.data?.values,
+      );
+      const m = asked && index.monsters.find((e) => e.id === asked.id);
+      if (!asked || !m) return onlyYou("That button is from an older reply. Ask again.");
+      const view = monsterView(m, asked.tab, asked.rank, {
+        site: siteUrlOf(env),
+        assets: assetUrlOf(env),
+      });
+      // The reply is the asker's: anyone else gets the tab to themselves.
+      const owner = interaction.message?.interaction_metadata?.user.id;
+      if (owner && owner !== userOf(interaction)?.id) return message({ ...view, flags: EPHEMERAL });
+      return {
+        type: ResponseType.UpdateMessage,
+        data: { allowed_mentions: { parse: [] }, ...view },
       };
     }
 

@@ -8,6 +8,12 @@ export const monsters = {
     title: (category: string) => `${category} monsters`,
     /** The type tabs' accessible name. */
     types: "Monster types",
+    /** The monster type bar over the list card on phones (TypeBar). */
+    type: "Monster type",
+    previousType: "Previous monster type",
+    nextType: "Next monster type",
+    /** The bar's name button, which opens the grid of every type. */
+    chooseType: (type: string) => `Monster type: ${type}. Choose another`,
   },
   detail: {
     notFound: "Not found.",
@@ -15,6 +21,24 @@ export const monsters = {
     /** "1,234–1,890" */
     sizeRange: (min: string, max: string) => `${min}–${max}`,
     baseHp: "Base HP:",
+    /** Its roar, wind pressure and tremors (lib/monster-effects), each a label, its level and the skill that stops it. */
+    effects: {
+      roar: "Roar:",
+      wind: "Wind:",
+      tremor: "Tremor:",
+      levels: {
+        small: "Small",
+        large: "Large",
+        weak: "Weak",
+        strong: "Strong",
+        dragon: "Dragon",
+        yes: "Yes",
+      },
+      /** The skill that stops it: "(High Grade Earplug)". */
+      stoppedBy: (skill: string) => `(${skill})`,
+      /** The same as a sentence: the bracket's tooltip, and what screen readers read in its place. */
+      stoppedByTitle: (skill: string) => `Stopped by ${skill}`,
+    },
     /** The heading over the loaded save's records of this monster. */
     guildCard: (hunter: string) => `${hunter}'s Guild Card`,
     /** The loaded hunter's Guild Card counts. */
@@ -30,10 +54,41 @@ export const monsters = {
       quests: "Quests",
       /** A small monster's tab: the quests with the most of it. */
       spawns: "Most plentiful",
+      attacks: "Attacks",
       status: "Status",
       /** The heading the rank drop tables group under. */
       drops: "Drops",
     },
+  },
+  /** The Attacks tab: each motion's hits, from the game's attack code. */
+  attacks: {
+    note: "Each attack's hits, numbered as in the 3D model's Attacks list. Damage is before the quest's attack multiplier.",
+    columns: {
+      attack: "Attack",
+      hits: "Hits",
+      damage: "Damage",
+      stun: "Stun",
+      guard: "Guard",
+      effects: "Effects",
+    },
+    /** Column headers' hover text. */
+    titles: {
+      hits: "Hits in the motion with these numbers",
+      stun: "Stun (dizziness) buildup on the hunter",
+      guard: "Guard knockback",
+      /** An attack whose motion the 3D model doesn't have, so its list can't show it. */
+      notInModel: "Not in the 3D model's Attacks list",
+    },
+    /** How many of the motion's hits have these numbers: "×3". */
+    hits: (n: string) => `×${n}`,
+    /** A status and its buildup: "Poison 25". */
+    status: (status: string, value: string) => `${status} ${value}`,
+    /** Statuses `common.elements` doesn't have. */
+    statuses: {
+      snowman: "Snowman",
+      soiled: "Soiled",
+      "defense down": "Defense down",
+    } as Record<string, string>,
   },
   /** The Status tab: each status's tolerance (lib/monster-status). */
   status: {
@@ -54,6 +109,64 @@ export const monsters = {
     /** The buildup that wears off: "−5 / 10 s". */
     recovery: (amount: string, seconds: string) => `−${amount} / ${seconds} s`,
     note: "Hits build up a status until it reaches Initial; each time after, it takes Increase more. Recovery is how fast the buildup wears off.",
+    /** The hunting items table (components/MonsterStatus ItemEffects). */
+    items: {
+      item: "Item",
+      /** Under the table, for Diablos, Monoblos and Ukanlos; the item's name in the game's words. */
+      exceptBurrowed: (flashBomb: string) =>
+        `A ${flashBomb} doesn't reach it while it's under ground.`,
+      /** The Duration cell of an item that affects it with no set time (a Sonic Bomb). */
+      affected: "Affected",
+      /** The Pitfall Trap's Duration cell where it only trips the monster (Kushala Daora, Teostra, Lunastra). */
+      trips: "Trips",
+      /** Under the table, where a Sonic Bomb only affects it in one state; the item's name in the game's words. */
+      sonicOnly: {
+        burrowed: (sonicBomb: string) =>
+          `A ${sonicBomb} only affects it while it's under ground, and drives it out.`,
+        swimming: (sonicBomb: string) =>
+          `A ${sonicBomb} only affects it while it's in the water, and drives it out.`,
+        invisible: (sonicBomb: string) => `A ${sonicBomb} only affects it while it's invisible.`,
+        flying: (sonicBomb: string) =>
+          `A ${sonicBomb} only affects it while it's flying, and knocks it down.`,
+        some_moves: (sonicBomb: string) =>
+          `A ${sonicBomb} only affects it for a moment during some of its moves.`,
+      },
+      /**
+       * Under the table, where a Pitfall Trap holds it longer if it falls in
+       * before noticing a hunter, or shorter while enraged; the item's name in
+       * the game's words, the times ("28 s").
+       */
+      pitfallTimes: (pitfall: string, unnoticed?: string, enraged?: string) =>
+        unnoticed && enraged
+          ? `A ${pitfall} holds it ${unnoticed} if it falls in before noticing a hunter, and ${enraged} while it's enraged.`
+          : unnoticed
+            ? `A ${pitfall} holds it ${unnoticed} if it falls in before noticing a hunter.`
+            : `A ${pitfall} holds it ${enraged} while it's enraged.`,
+      /** Under the table, where it gets straight out of a Pitfall Trap in one state. */
+      pitfallEscapes: {
+        enraged: (pitfall: string) =>
+          `While it's enraged it gets straight out of a ${pitfall}, unless it's asleep, paralyzed or knocked out.`,
+        calm: (pitfall: string) =>
+          `It gets straight out of a ${pitfall} unless it's enraged, asleep, paralyzed or knocked out.`,
+      },
+      /** Under the table, for Kushala Daora, Teostra and Lunastra. */
+      pitfallStumbles: (pitfall: string) =>
+        `A ${pitfall} only trips it, and it flies straight out.`,
+      /** The meat table's heading and its second column. */
+      meat: "Meat",
+      buildup: "Buildup",
+      /** A meat's cell: "+200 Poison". */
+      meatBuildup: (amount: string, status: string) => `+${amount} ${status}`,
+      /** Under the meat table. */
+      eatsMeat:
+        "It eats meat it finds once its stamina is down to 60%, but only until it notices a hunter.",
+      eatsMeatInCombat:
+        "It eats meat it finds once its stamina is down to 60%, even while fighting.",
+      /** Under the greyed-out meat table. */
+      noMeat: "It doesn't eat meat.",
+      /** A greyed-out meat's Buildup cell. */
+      notEaten: "Not eaten",
+    },
   },
   /** A monster type's list down the left. */
   list: {
@@ -115,6 +228,8 @@ export const monsters = {
     },
     /** The flinch threshold column ("Fln", like the game's short headers). */
     flinch: "Fln",
+    /** Under the table when every part shares one flinch counter. */
+    flinchShared: "Fln is one counter for the whole body: damage to any part counts toward it.",
     /** Hitzone part names, by the data's part id. Unlisted ids show as they are. */
     parts: {
       all: "All",
@@ -152,13 +267,27 @@ export const monsters = {
       "chest-broken": "Chest-Broken",
       "wing-membrane": "Wing-Membrane",
       "head-rage": "Head-Rage",
+      "neck-back": "Neck-Back",
+      "blade-tailtip": "Blade-Tailtip",
       fin: "Fin",
       other: "Other",
     } as Record<string, string>,
     /** The switch over the 3D model, and its legend of parts. */
     show: "Hitzones",
     /** Shows the attack hitboxes while the motion playing can hit. */
-    attacks: "Attacks",
+    attackBoxes: "Attack boxes",
+    /** The legend of the attack hitboxes' colours, by the damage each deals. */
+    attackLegend: "Attack damage types",
+    /** The legend's entries: the damage an attack deals, or none (roars, wind). */
+    attackKinds: {
+      physical: "Physical",
+      fire: "Fire",
+      water: "Water",
+      thunder: "Thunder",
+      dragon: "Dragon",
+      ice: "Ice",
+      harmless: "No damage",
+    },
     /** Shows a hunter beside the monster, to scale. */
     hunter: "Hunter",
     legend: "Hitzone parts",

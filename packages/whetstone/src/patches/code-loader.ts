@@ -19,13 +19,23 @@
  *   `sceKernelDcacheWritebackAll` and `sceKernelIcacheInvalidateAll`. Their
  *   stubs are found by NID through the module info.
  *
- * The patch adds `WHTSTN.BIN` to `/PSP_GAME/USRDIR` and puts a loader in
+ * The patch adds `WHTSTN.BIN` to the disc's root and puts a loader in
  * the Guild Card cave. Each of the three sites above calls the loader instead
  * of `memcpy`/`memset`; the loader makes the game's call, then reads the file
- * over the freed slots, checks its header (magic, size, and the build id the
- * patch baked in), syncs the caches and calls the blob's `rf_init(reason,
+ * over the freed slots, checks its header (its size, and the build id the
+ * patch baked in, which hashes the rest of the image, magic included), syncs
+ * the caches and calls the blob's `rf_init(reason,
  * save, blob)`. A file that's missing or doesn't match leaves the header's
  * magic zeroed, so game hooks into the blob can tell it isn't there.
+ *
+ * In memory (`memory`, a prototype), the blob goes in user memory the
+ * loader allocates instead (see `docs/code-loader.md`, "Memory"): the game's
+ * arenas are static and leave the kernel's user partition mostly free, and
+ * the EBOOT imports `sceKernelAllocPartitionMemory` and
+ * `sceKernelGetBlockHeadAddr`. The loader takes a block at a fixed address
+ * (`BLOB_MEMORY_ADDRESS`) the first time it runs, so blob code is still
+ * linked to one address. Guild Cards keep 95 of their 96 slots, the last
+ * being Whetstone's save data.
  *
  * Everything is found by code signatures, which match the EU and JP (FUC)
  * EBOOTs, and nothing is patched if one doesn't match.
@@ -38,12 +48,13 @@ import {
   HOOK,
   assembleHookGate,
   assembleHooks,
-  assemblePickHook,
   hookCode,
   writeHitCall,
   writeMenuCalls,
   writeHookCalls,
   writePickHook,
+  writeEntryHook,
+  type EntryHook,
   writeQuestLoadCalls,
   type HitSite,
   type HookCall,
@@ -53,7 +64,7 @@ import {
   type PickSite,
   type QuestLoadSites,
 } from "./game-hooks.js";
-import { SAVE_DATA, guildCardSpace } from "./guild-card-space.js";
+import { GAME_CARDS, SAVE_DATA, prepareGuildCardSpace } from "./guild-card-space.js";
 import {
   ADDIU,
   ADDU,
@@ -79,8 +90,8 @@ import {
 } from "./mips.js";
 
 /** The blob's file on the disc, and the path the loader opens. */
-export const BLOB_ISO_PATH = "/PSP_GAME/USRDIR/WHTSTN.BIN";
-export const BLOB_DEVICE_PATH = "disc0:/PSP_GAME/USRDIR/WHTSTN.BIN";
+export const BLOB_ISO_PATH = "/WHTSTN.BIN";
+export const BLOB_DEVICE_PATH = "disc0:/WHTSTN.BIN";
 
 /** `rf_init`'s first argument. */
 export const REASON = { saveLoaded: 0, newGame: 1 } as const;
@@ -95,6 +106,32 @@ export const NIDS = {
 } as const;
 export type Imports = Record<keyof typeof NIDS, number>;
 
+/** Import NIDs the loader needs for its memory, in memory alone. */
+export const MEMORY_NIDS = {
+  sceKernelAllocPartitionMemory: 0x237dbd4f,
+  sceKernelGetBlockHeadAddr: 0x9d9a5ba1,
+} as const;
+export type MemoryImports = Record<keyof typeof MEMORY_NIDS, number>;
+
+/**
+ * Where the blob goes in memory: inside the one large free block of the user
+ * partition, which the EBOOT's image (to 0x09D65480 EU, 0x09D60400 JP) and
+ * the kernel's allocations from the top (thread stacks, `sceFont`, the
+ * network and audio modules) leave between them (0x09DB2A00–0x09FE1C00 in
+ * game on EU), away from both ends, where later allocations come from.
+ */
+export const BLOB_MEMORY_ADDRESS = 0x09e00000;
+/** The most the blob may take there. */
+export const BLOB_MEMORY_ROOM = 0x80000;
+/** The block's name, as the kernel lists it. */
+export const BLOCK_NAME = "WHTSTN";
+/** Guild Cards kept with the blob in memory: all but the last, Whetstone's save data. */
+export const MEMORY_KEPT_CARDS = GAME_CARDS - 1;
+const PSP_USER_PARTITION = 2;
+const PSP_SMEM_ADDR = 2;
+/** Blocks are handed out in 256-byte units. */
+const BLOCK_ALIGN = 0x100;
+
 const PSP_O_RDONLY = 1;
 
 /**
@@ -104,6 +141,15 @@ const PSP_O_RDONLY = 1;
  */
 export const STATUS = { runs: 0, reason: 4, open: 8, read: 12 } as const;
 const STATUS_WORDS = 4;
+/**
+ * With the blob in memory alone, three more: the block's UID once it's taken
+ * (0 before it's asked for; negative when it couldn't be: the kernel's
+ * error, asked again at the next load, or −1 for good when it's somewhere
+ * else), its address, and the blob's magic once a load has checked it (0 at
+ * boot and after a failed load), which the hooks' gate looks for.
+ */
+export const MEMORY_STATUS = { block: 16, head: 20, loaded: 24 } as const;
+const MEMORY_STATUS_WORDS = 3;
 const word = (buf: Buffer, at: number) => buf.readUInt32LE(at);
 
 /** `sceKernelGetSystemTimeLow`'s NID: the microsecond clock blob code seeds and times with. */
@@ -181,25 +227,28 @@ export interface LoaderAddresses {
   memcpy: number;
   memset: number;
   imports: Imports;
+  /** In memory: the stubs to take the blob's block with (`blob` is its address). */
+  memory?: MemoryImports;
 }
 
 /**
- * The loader at `at`: the path string, then `load(reason)` and the two entry
+ * The loader at `at`: the path string, the status words, then the two entry
  * points the game's call sites jump to instead of `memcpy` and `memset`.
+ * Each makes the game's call, then loads in the same frame: it reads the file
+ * over the blob's room, checks it, and runs `rf_init`. In memory, the first
+ * run takes the room as a block at the blob's address first; a refused block
+ * is asked for again at the next run, and until one is had nothing reads the
+ * file or writes where the blob would be.
  */
 export function assembleLoader(
   at: number,
   addresses: LoaderAddresses,
 ): { code: number[]; afterLoad: number; afterNewGame: number; status: number } {
   const a = new Assembler();
-  const { zero, v0, a0, a1, a2, t0, t1, t9 } = R;
+  const { zero, v0, a0, a1, a2, a3, t0, t1, t2, t8, t9 } = R;
   const [s0, s1, s2, s3] = S;
   const move = (rd: number, rs: number) => a.r(rs, zero, rd, 0, ADDU);
   const nop = () => a.emit(0);
-  const li = (reg: number, value: number) => {
-    a.i(LUI, zero, reg, value >>> 16);
-    a.i(ORI, reg, reg, value & 0xffff);
-  };
   const la = (reg: number, address: number) => {
     a.i(LUI, zero, reg, hi16(address));
     a.i(ADDIU, reg, reg, address & 0xffff);
@@ -210,33 +259,32 @@ export function assembleLoader(
   const path = Buffer.alloc(Math.ceil((BLOB_DEVICE_PATH.length + 1) / 4) * 4);
   path.write(BLOB_DEVICE_PATH, "latin1");
   for (let k = 0; k < path.length; k += 4) a.emit(path.readUInt32LE(k));
+  const { memory } = addresses;
+  if (memory) {
+    a.label("name");
+    const name = Buffer.alloc(Math.ceil((BLOCK_NAME.length + 1) / 4) * 4);
+    name.write(BLOCK_NAME, "latin1");
+    for (let k = 0; k < name.length; k += 4) a.emit(name.readUInt32LE(k));
+  }
   a.label("status");
-  for (let k = 0; k < STATUS_WORDS; k++) a.emit(0);
+  for (let k = 0; k < STATUS_WORDS + (memory ? MEMORY_STATUS_WORDS : 0); k++) a.emit(0);
   const status = at + a.offsetOf("status") * 4;
 
-  // Entry points: make the game's call, then load. `$v0` is kept for the caller.
+  // Entry points: the game's function in $t9 and the reason in $t8.
   for (const [label, original, reason] of [
     ["afterLoad", addresses.memcpy, REASON.saveLoaded],
     ["afterNewGame", addresses.memset, REASON.newGame],
   ] as const) {
     a.label(label);
-    a.i(ADDIU, SP, SP, -16);
-    a.i(SW, SP, RA, 12);
-    a.jal(original);
-    nop();
-    a.i(SW, SP, v0, 8);
-    a.jalLabel("load");
-    a.i(ADDIU, zero, a0, reason);
-    a.i(LW, SP, v0, 8);
-    a.i(LW, SP, RA, 12);
-    a.r(RA, zero, zero, 0, JR);
-    a.i(ADDIU, SP, SP, 16);
+    la(t9, original);
+    a.branch(BEQ, zero, zero, "load");
+    a.i(ADDIU, zero, t8, reason);
   }
 
-  // load(reason): read the file over the blob's room, check it, run rf_init.
-  // Its frame leaves sp+0..15 free: blob code is O32, whose callees may store
-  // their arguments in the caller's frame there.
-  const frame = { read: 16, s3: 20, s2: 24, s1: 28, s0: 32, ra: 36, size: 40 } as const;
+  // The game's call with its arguments as they came, then the load. The frame
+  // keeps the call's $v0 for the caller and leaves sp+0..15 free: blob code
+  // is O32, whose callees may store their arguments in the caller's frame.
+  const frame = { v0: 16, s3: 20, s2: 24, s1: 28, s0: 32, ra: 36, size: 48 } as const;
   const saved = [
     [RA, frame.ra],
     [s0, frame.s0],
@@ -247,59 +295,110 @@ export function assembleLoader(
   a.label("load");
   a.i(ADDIU, SP, SP, -frame.size);
   for (const [reg, offset] of saved) a.i(SW, SP, reg, offset);
-  move(s2, a0);
-  la(t0, status);
-  a.i(LW, t0, t1, STATUS.runs);
+  a.r(t9, zero, RA, 0, JALR);
+  move(s2, t8);
+  a.i(SW, SP, v0, frame.v0);
+  la(s0, status);
+  a.i(LW, s0, t1, STATUS.runs);
   a.i(ADDIU, t1, t1, 1);
-  a.i(SW, t0, t1, STATUS.runs);
-  a.i(SW, t0, a0, STATUS.reason);
+  a.i(SW, s0, t1, STATUS.runs);
+  a.i(SW, s0, s2, STATUS.reason);
   a.i(ADDIU, zero, t1, -1);
-  a.i(SW, t0, t1, STATUS.read);
-  la(s0, addresses.saveStruct);
+  a.i(SW, s0, t1, STATUS.read);
   la(s1, addresses.blob);
+  if (memory) {
+    // The block: taken at the blob's address, asked for again after the
+    // kernel refused it, and never read into when it was put elsewhere (−1).
+    a.i(LW, s0, t1, MEMORY_STATUS.block);
+    a.i(ADDIU, t1, t2, 1);
+    a.branch(BEQ, t2, zero, "noBlock");
+    nop();
+    a.branch(REGIMM, t1, BLTZ, "alloc");
+    nop();
+    a.branch(BNE, t1, zero, "read");
+    nop();
+    a.label("alloc");
+    a.i(ADDIU, zero, a0, PSP_USER_PARTITION);
+    la(a1, at + a.offsetOf("name") * 4);
+    a.i(ADDIU, zero, a2, PSP_SMEM_ADDR);
+    a.i(LUI, zero, a3, addresses.room >>> 16);
+    a.i(ORI, a3, a3, addresses.room & 0xffff);
+    a.jal(memory.sceKernelAllocPartitionMemory);
+    move(t0, s1); // EABI's fifth argument: the address
+    a.i(SW, s0, v0, MEMORY_STATUS.block);
+    a.branch(REGIMM, v0, BLTZ, "noBlock");
+    move(a0, v0);
+    a.jal(memory.sceKernelGetBlockHeadAddr);
+    nop();
+    a.i(SW, s0, v0, MEMORY_STATUS.head);
+    a.branch(BEQ, v0, s1, "read");
+    a.i(ADDIU, zero, t1, -1);
+    a.branch(BEQ, zero, zero, "noBlock");
+    a.i(SW, s0, t1, MEMORY_STATUS.block);
+    a.label("read");
+  }
+  if (memory) {
+    // Disarm hook gates while reloading blob memory so other threads can't enter mid-read.
+    a.i(SW, s0, zero, MEMORY_STATUS.loaded);
+  } else {
+    a.i(SW, s1, zero, HEADER.magic);
+  }
   la(a0, at);
   a.i(ADDIU, zero, a1, PSP_O_RDONLY);
   a.jal(imports.sceIoOpen);
   move(a2, zero);
-  la(t0, status);
-  a.i(SW, t0, v0, STATUS.open);
+  a.i(SW, s0, v0, STATUS.open);
   a.branch(REGIMM, v0, BLTZ, "missing");
   move(s3, v0);
   move(a0, s3);
   move(a1, s1);
-  li(a2, addresses.room);
+  a.i(LUI, zero, a2, addresses.room >>> 16);
   a.jal(imports.sceIoRead);
-  nop();
-  la(t0, status);
-  a.i(SW, t0, v0, STATUS.read);
-  a.i(SW, SP, v0, frame.read);
-  a.jal(imports.sceIoClose);
+  a.i(ORI, a2, a2, addresses.room & 0xffff);
+  a.i(SW, s0, v0, STATUS.read);
   move(a0, s3);
-  // The whole file, and a header that matches: magic, size and build.
-  a.i(LW, SP, t0, frame.read);
-  a.i(LW, s1, t1, HEADER.size);
-  a.branch(BNE, t0, t1, "missing");
-  a.i(LW, s1, t0, HEADER.magic);
-  li(t1, BLOB_MAGIC);
-  a.branch(BNE, t0, t1, "missing");
+  a.jal(imports.sceIoClose);
+  move(s3, v0);
+  // The whole file, from this build: the build id hashes the rest of the
+  // image, magic included, so a file whose id matches carries the magic.
+  a.i(LW, s1, t0, HEADER.size);
+  a.branch(BNE, s3, t0, "missing");
   a.i(LW, s1, t0, HEADER.build);
-  li(t1, addresses.build);
+  a.i(LUI, zero, t1, addresses.build >>> 16);
+  a.i(ORI, t1, t1, addresses.build & 0xffff);
   a.branch(BNE, t0, t1, "missing");
   nop();
+  if (!memory) {
+    // Keep magic cleared until caches are synced so hooks can't jump into stale I-cache.
+    a.i(SW, s1, zero, HEADER.magic);
+  }
   // New code: write the data cache back, then drop stale instructions.
   a.jal(imports.sceKernelDcacheWritebackAll);
   nop();
   a.jal(imports.sceKernelIcacheInvalidateAll);
   nop();
+  // Publish magic only after both cache flushes complete.
+  a.i(LUI, zero, t1, BLOB_MAGIC >>> 16);
+  a.i(ORI, t1, t1, BLOB_MAGIC & 0xffff);
+  if (memory) {
+    a.i(SW, s0, t1, MEMORY_STATUS.loaded);
+  } else {
+    a.i(SW, s1, t1, HEADER.magic);
+  }
   a.i(LW, s1, t9, HEADER.init);
   move(a0, s2);
-  move(a1, s0);
+  la(a1, addresses.saveStruct);
   a.r(t9, zero, RA, 0, JALR);
   move(a2, s1);
   a.branch(BEQ, zero, zero, "done");
-  nop();
+  a.i(LW, SP, v0, frame.v0);
   a.label("missing");
   a.i(SW, s1, zero, HEADER.magic);
+  if (memory) {
+    a.i(SW, s0, zero, MEMORY_STATUS.loaded);
+    a.label("noBlock");
+  }
+  a.i(LW, SP, v0, frame.v0);
   a.label("done");
   for (const [reg, offset] of saved) a.i(LW, SP, reg, offset);
   a.r(RA, zero, zero, 0, JR);
@@ -318,8 +417,13 @@ const TITLE = "Code loader";
 export interface CodeLoaderOptions {
   /** The blob's relocatable objects (see `src/blob/`). */
   objects: readonly { name: string; data: Buffer }[];
-  /** Guild Cards to keep. */
+  /** Guild Cards to keep (with the blob in memory, `MEMORY_KEPT_CARDS` alone). */
   keptCards?: number;
+  /**
+   * Prototype: the blob in user memory the loader allocates, not in freed
+   * Guild Card slots, so 95 cards are kept.
+   */
+  memory?: boolean;
   /**
    * The game hooks (`game-hooks.ts`) the blob's `rf_hookN` run on, found in
    * `game_task` by the caller; `questLoad` also hooks the quest loader's calls
@@ -341,6 +445,8 @@ export interface CodeLoaderOptions {
     menus?: readonly MenuSites[];
     /** Other calls through hook 8's stub, as its sites from 8 on (`CALL_SITE`). */
     calls?: readonly HookCall[];
+    /** Hooks on code that isn't a call, through the gate (`ratio.ts`). */
+    entryHooks?: readonly EntryHook[];
   };
   /** The blob's externs that are found per disc. */
   externs?: Readonly<Record<string, number>>;
@@ -403,28 +509,58 @@ export function addCodeLoader(
   }
 
   const { hooks } = options;
+  let memory: MemoryImports | undefined;
+  if (options.memory) {
+    if (options.keptCards !== undefined && options.keptCards !== MEMORY_KEPT_CARDS) {
+      throw new Error(`With the blob in memory, ${MEMORY_KEPT_CARDS} Guild Cards are kept`);
+    }
+    const found = Object.fromEntries(
+      Object.entries(MEMORY_NIDS).map(([name, nid]) => [name, stubs.get(nid)]),
+    ) as Partial<MemoryImports>;
+    if (Object.values(found).some((stub) => stub === undefined)) {
+      return skipped("this EBOOT doesn't import the memory calls");
+    }
+    memory = found as MemoryImports;
+  }
 
-  const space = guildCardSpace(vanillaEboot, gameSub, edits, options.keptCards);
+  const kept = memory ? MEMORY_KEPT_CARDS : options.keptCards;
+  const space = prepareGuildCardSpace(vanillaEboot, gameSub, edits, kept);
   if (typeof space === "string") return skipped(space);
   // Check that the loader and blob fit what other features left, before taking any.
   // The last slot is Whetstone's save data in every build, so the blob never covers it.
   const free = space.freeSlots;
-  const room = free ? Math.min(free.end, SAVE_DATA) - free.start : 0;
-  if (!free || room <= 0) return skipped("other features took every freed Guild Card slot");
-  const blobAddress = space.saveStruct + free.start;
+  let room = BLOB_MEMORY_ROOM;
+  let blobAddress = BLOB_MEMORY_ADDRESS;
+  if (!memory) {
+    room = free ? Math.min(free.end, SAVE_DATA) - free.start : 0;
+    if (!free || room <= 0) return skipped("other features took every freed Guild Card slot");
+    blobAddress = space.saveStruct + free.start;
+  }
   const calls: { hook: number; target: number }[] = [
     ...(hooks ? hookCode(hooks.sites) : []),
     ...(hooks?.questCard ? [{ hook: HOOK.questCard, target: hooks.questCard.card }] : []),
   ];
   const questLoader = hooks?.questLoad?.sites.loader;
   const hit = hooks?.hit?.target;
-  const hookArgs = [calls, questLoader, hit, hooks?.menus, hooks?.calls] as const;
+  const hookArgs = [calls, questLoader, hit, hooks?.menus, hooks?.calls, hooks?.pick] as const;
+  const entryHooks = hooks?.entryHooks ?? [];
+  // Calls in game_task go straight to their entry in the blob, without the
+  // cave's gate: game_task only runs in a quest, after a save load has loaded
+  // the blob, so they save the cave three words each. So do calls marked
+  // `afterSave`, which the game makes only with a save loaded.
+  const direct = new Set(
+    (hooks?.calls ?? []).flatMap((call, k) =>
+      call.afterSave || (call.overlay !== undefined && call.overlay === hooks?.gameTask) ? [k] : [],
+    ),
+  );
+  let blobCalls: number[] = [];
   // The hook code goes in the blob, its entries by site after it; the cave
   // keeps only the gate to it.
   let hookTable = 0;
   const hookCodeTable = (at: number) => {
-    const { code, sites } = assembleHooks(at, blobAddress, ...hookArgs);
+    const { code, sites, calls: entries } = assembleHooks(at, blobAddress, ...hookArgs, entryHooks);
     hookTable = at + code.length * 4;
+    blobCalls = entries;
     const words = [...code, ...sites];
     const out = Buffer.alloc(words.length * 4);
     words.forEach((w, k) => out.writeUInt32LE(w, k * 4));
@@ -440,6 +576,8 @@ export function addCodeLoader(
   if (blob.image.length > room) {
     return skipped(`the blob is ${blob.image.length} bytes, and ${room} are free`);
   }
+  // In memory, the block is as big as the blob.
+  if (memory) room = Math.ceil(blob.image.length / BLOCK_ALIGN) * BLOCK_ALIGN;
   const addresses: LoaderAddresses = {
     saveStruct: space.saveStruct,
     blob: blobAddress,
@@ -448,16 +586,23 @@ export function addCodeLoader(
     memcpy,
     memset,
     imports: imports as Imports,
+    ...(memory && { memory }),
   };
   const words = assembleLoader(0, addresses).code.length;
-  const hookWords = hooks ? assembleHookGate(0, blobAddress, 0, ...hookArgs).code.length : 0;
-  const pickWords = hooks?.pick ? assemblePickHook(0, blobAddress, hooks.pick).length : 0;
-  const caveWords = words + hookWords + pickWords;
+  // In memory, the gate looks for the magic in the loader's status, which a
+  // reboot clears, not at the blob's address, which it doesn't.
+  const gateMagic = (status: number) => (memory ? status + MEMORY_STATUS.loaded : undefined);
+  const hookWords = hooks
+    ? assembleHookGate(0, blobAddress, 0, ...hookArgs, entryHooks, direct, gateMagic(0)).code.length
+    : 0;
+  const caveWords = words + hookWords;
+  const caveFree = space.freeCaveWords;
   if (caveWords > space.freeCaveWords) {
     return skipped(`the loader needs ${caveWords} cave words, and ${space.freeCaveWords} are free`);
   }
+  space.commit();
   space.reserveSaveData();
-  space.allocateSlots(null);
+  if (!memory) space.allocateSlots(null);
   const at = space.allocateCave(words);
   const loader = assembleLoader(at, addresses);
   space.writeCave(at, loader.code);
@@ -472,8 +617,19 @@ export function addCodeLoader(
   let hooksAt = "";
   if (hooks) {
     const hookAt = space.allocateCave(hookWords);
-    const hookStubs = assembleHookGate(hookAt, blobAddress, hookTable, ...hookArgs);
+    const hookStubs = assembleHookGate(
+      hookAt,
+      blobAddress,
+      hookTable,
+      ...hookArgs,
+      entryHooks,
+      direct,
+      gateMagic(loader.status),
+    );
     space.writeCave(hookAt, hookStubs.code);
+    for (const [k, entry] of entryHooks.entries()) {
+      writeEntryHook(out, segment, entry, hookStubs.entryHooks[k]!);
+    }
     const gameTask = hooks.gameTask ? edits.overlay(hooks.gameTask) : null;
     writeHookCalls(out, gameTask, hooks.sites, hookStubs.stubs);
     if (hooks.questCard) {
@@ -492,19 +648,18 @@ export function addCodeLoader(
       writeMenuCalls(out, segment, menu, hookStubs.menus[k]!);
     }
     for (const [k, call] of (hooks.calls ?? []).entries()) {
+      const entry = direct.has(k) ? blobCalls[k]! : hookStubs.calls[k]!;
       if (call.overlay) {
         const file = edits.overlay(call.overlay);
-        file.writeUInt32LE(jal(hookStubs.calls[k]!), call.call - call.overlay.ovl.loadBase);
+        file.writeUInt32LE(jal(entry), call.call - call.overlay.ovl.loadBase);
       } else {
-        out.writeUInt32LE(jal(hookStubs.calls[k]!), segment.offset + (call.call - segment.vaddr));
+        out.writeUInt32LE(jal(entry), segment.offset + (call.call - segment.vaddr));
       }
     }
     hooksAt = `, hooks ${hex(hookAt)}`;
-    if (hooks.pick) {
-      const pickAt = space.allocateCave(pickWords);
-      space.writeCave(pickAt, assemblePickHook(pickAt, blobAddress, hooks.pick));
-      writePickHook(out, segment, hooks.pick, pickAt);
-      hooksAt += `, picker ${hex(pickAt)}`;
+    if (hooks.pick && hookStubs.pick !== undefined) {
+      writePickHook(out, segment, hooks.pick, hookStubs.pick);
+      hooksAt += `, picker ${hex(hookStubs.pick)}`;
     }
   }
   return {
@@ -512,9 +667,11 @@ export function addCodeLoader(
     kept: space.kept,
     title: TITLE,
     notes: [
-      `Guild Cards are capped at ${space.kept}. A ${blob.image.length}-byte blob from ${BLOB_ISO_PATH} is loaded at ${hex(blobAddress)} after every save load and new game.`,
+      memory
+        ? `Guild Cards are capped at ${space.kept}. A ${blob.image.length}-byte blob from ${BLOB_ISO_PATH} is loaded after every save load and new game, into a block of memory the loader takes at ${hex(blobAddress)} the first time.`
+        : `Guild Cards are capped at ${space.kept}. A ${blob.image.length}-byte blob from ${BLOB_ISO_PATH} is loaded at ${hex(blobAddress)} after every save load and new game.`,
     ],
     lines: [],
-    summary: `${TITLE}: on (blob ${blob.image.length} of ${room} bytes at ${hex(blobAddress)}, loader ${hex(at)}${hooksAt}, status ${hex(loader.status)}, build ${hex(blob.build)})`,
+    summary: `${TITLE}: on (blob ${blob.image.length} of ${room} bytes at ${hex(blobAddress)}${memory ? " in memory" : ""}, loader ${hex(at)}${hooksAt}, status ${hex(loader.status)}, build ${hex(blob.build)}, cave ${caveWords} of ${caveFree} words)`,
   };
 }

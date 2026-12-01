@@ -10,9 +10,9 @@
  *      and EU EBOOTs, see README — for a module prx.ts can't open.
  */
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { access, constants, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { assertElf, decryptEboot, EbootDecryptionError } from "../container/eboot.js";
 
@@ -44,25 +44,84 @@ export async function unpackEboot(raw: Buffer, options: UnpackEbootOptions = {})
   return decryptViaPspdecrypt(raw, options.pspdecryptBin ?? "pspdecrypt");
 }
 
+function isBareCommandName(bin: string): boolean {
+  if (bin.includes("/")) return false;
+  if (process.platform === "win32" && (bin.includes("\\") || bin.includes(":"))) return false;
+  return true;
+}
+
+/**
+ * Resolve a bare command name across PATH on POSIX before spawning.
+ *
+ * `posix_spawnp` / `execvp` returns EPERM (e.g. macOS Seatbelt sandbox) or
+ * EACCES instead of ENOENT when any PATH directory is unreadable — and on
+ * macOS Seatbelt aborts the PATH scan on EPERM before checking later entries.
+ * Probing each PATH directory directly skips unreadable directories while still
+ * preserving existing non-executable matches so they fail with EACCES instead
+ * of being misreported as missing.
+ */
+async function resolveExecutable(
+  bin: string,
+  envPath: string | undefined = process.env.PATH,
+): Promise<string | null> {
+  if (!bin) return null;
+  if (!isBareCommandName(bin) || process.platform === "win32" || envPath === undefined) {
+    return bin;
+  }
+  let firstNonExecutable: string | null = null;
+  for (const dir of envPath.split(delimiter)) {
+    const candidate = resolve(dir || ".", bin);
+    let info;
+    try {
+      info = await stat(candidate);
+    } catch {
+      continue;
+    }
+    if (!info.isFile()) continue;
+    if ((info.mode & 0o111) !== 0) {
+      try {
+        await access(candidate, constants.X_OK);
+        return candidate;
+      } catch {
+        // Exists as a file, but isn't executable by the current user.
+      }
+    }
+    firstNonExecutable ??= candidate;
+  }
+  return firstNonExecutable;
+}
+
+function notFoundError(bin: string): EbootDecryptionError {
+  return new EbootDecryptionError(
+    `EBOOT.BIN is KIRK-encrypted and no decryption path succeeded: "${bin}" was not found on PATH.\n` +
+      `Either build pspdecrypt (GPL-3.0, https://github.com/John-K/pspdecrypt) and put it on PATH, or pass ` +
+      `--eboot <path> pointing at a pre-decrypted dump (e.g. via PPSSPP's Debug -> Dump Decrypted EBOOT.BIN). See README.`,
+  );
+}
+
 async function decryptViaPspdecrypt(raw: Buffer, bin: string): Promise<Buffer> {
+  const executable = await resolveExecutable(bin);
+  if (executable === null) {
+    throw notFoundError(bin);
+  }
   const dir = await mkdtemp(join(tmpdir(), "mhfu-extract-eboot-"));
   const inPath = join(dir, "EBOOT.BIN");
   const outPath = join(dir, "EBOOT.dec");
   try {
     await writeFile(inPath, raw);
-    await execFileAsync(bin, ["-o", outPath, inPath]);
+    try {
+      await execFileAsync(executable, ["-o", outPath, inPath]);
+    } catch (err) {
+      if (isErrnoException(err) && err.code === "ENOENT") {
+        throw notFoundError(bin);
+      }
+      throw err;
+    }
     const decrypted = await readFile(outPath);
     assertElf(decrypted, `${bin} output`);
     return decrypted;
   } catch (err) {
     if (err instanceof EbootDecryptionError) throw err;
-    if (isErrnoException(err) && err.code === "ENOENT") {
-      throw new EbootDecryptionError(
-        `EBOOT.BIN is KIRK-encrypted and no decryption path succeeded: "${bin}" was not found on PATH.\n` +
-          `Either build pspdecrypt (GPL-3.0, https://github.com/John-K/pspdecrypt) and put it on PATH, or pass ` +
-          `--eboot <path> pointing at a pre-decrypted dump (e.g. via PPSSPP's Debug -> Dump Decrypted EBOOT.BIN). See README.`,
-      );
-    }
     throw new EbootDecryptionError(
       `"${bin}" failed to decrypt EBOOT.BIN: ${err instanceof Error ? err.message : err}`,
     );

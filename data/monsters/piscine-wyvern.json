@@ -196,7 +196,16 @@
           "total_time": 900
         }
       },
-      "small": true
+      "small": true,
+      "item_effects": {
+        "pitfall_trap": null,
+        "shock_trap": null,
+        "flash_bomb": null,
+        "sonic_bomb": {
+          "only": "burrowed"
+        },
+        "meat": null
+      }
     },
     {
       "id": 8,
@@ -534,6 +543,17 @@
         "mini": 93,
         "silver": 118,
         "gold": 122
+      },
+      "item_effects": {
+        "pitfall_trap": null,
+        "shock_trap": 450,
+        "flash_bomb": null,
+        "sonic_bomb": {
+          "only": "burrowed"
+        },
+        "meat": {
+          "buildup": 200
+        }
       }
     },
     {
@@ -978,6 +998,19 @@
         "mini": 97,
         "silver": 123,
         "gold": 134
+      },
+      "item_effects": {
+        "pitfall_trap": {
+          "duration": 520,
+          "unnoticed": 832,
+          "enraged": 312
+        },
+        "shock_trap": 450,
+        "flash_bomb": null,
+        "sonic_bomb": {
+          "only": "swimming"
+        },
+        "meat": null
       }
     },
     {
@@ -1369,6 +1402,19 @@
         "mini": 97,
         "silver": 123,
         "gold": 134
+      },
+      "item_effects": {
+        "pitfall_trap": {
+          "duration": 520,
+          "unnoticed": 832,
+          "enraged": 312
+        },
+        "shock_trap": 450,
+        "flash_bomb": null,
+        "sonic_bomb": {
+          "only": "swimming"
+        },
+        "meat": null
       }
     },
     {
@@ -1617,6 +1663,18 @@
         "mini": 85,
         "silver": 110,
         "gold": 116
+      },
+      "tremor": true,
+      "item_effects": {
+        "pitfall_trap": {
+          "duration": 520,
+          "unnoticed": 832,
+          "enraged": 312
+        },
+        "shock_trap": 450,
+        "flash_bomb": null,
+        "sonic_bomb": null,
+        "meat": null
       }
     }
   ]

@@ -12,8 +12,11 @@ export const site: Messages["site"] = {
     items: "Objetos",
     maps: "Mapas",
     veggieElder: "Anciano Vegetal",
+    kitchen: "Cocina",
     sets: "Conjuntos",
     wishlist: "Lista de deseos",
+    damage: "Daño",
+    compare: "Comparar",
     hunter: "Cazador",
     options: "Opciones",
     home: "Inicio",
@@ -50,8 +53,12 @@ export const site: Messages["site"] = {
     progress: "Progreso",
     questProgress: {
       label: "Progreso de misiones",
-      note: "La misión de gremio más alta que puedes aceptar. Se ocultan las armas y armaduras que necesitan materiales de misiones posteriores. Las misiones de la aldea cuentan como rango bajo.",
+      note: "La misión de gremio más alta que puedes aceptar. Las armas y armaduras que necesitan materiales de misiones posteriores se atenúan en los árboles. Las misiones de la aldea cuentan como rango bajo.",
       all: "Mostrar todo",
+    },
+    hideOutOfReach: {
+      label: "Ocultar lo inalcanzable",
+      note: "Quita de los árboles las armas y armaduras que superan tu progreso de misiones, en vez de atenuarlas.",
     },
     hunter: "Cazador",
     hunterNote: (link: ReactNode): ReactNode => [
@@ -165,23 +172,6 @@ export const site: Messages["site"] = {
     finish: "Terminar descarga",
     download: "Descargar datos",
     clear: "Borrar datos sin conexión",
-    toast: {
-      title: "Descargar para usar sin conexión",
-      partial: (cached: number, total: number) =>
-        `Descarga a medias (${cached}/${total}). Termínala para que la herrería funcione sin conexión.`,
-      prompt:
-        "Guarda los datos de armas, armaduras y monstruos para buscar y navegar sin conexión.",
-      download: "Descargar",
-      notNow: "Ahora no",
-      progress: (cached: number, total: number, percent: number) =>
-        `Descargando… ${cached}/${total} (${percent}%)`,
-      readyTitle: "Listo sin conexión",
-      ready: (cached: number, total: number) =>
-        `${cached} de ${total} archivos guardados: la herrería funciona sin conexión.`,
-      failedTitle: "Error en la descarga",
-      failed: "Comprueba tu conexión y vuelve a intentarlo.",
-      retry: "Reintentar",
-    },
     fallback: {
       notSaved: "Esta página no se ha guardado para usarla sin conexión.",
       reconnect: "Ábrela una vez con conexión y desde entonces estará disponible sin ella.",

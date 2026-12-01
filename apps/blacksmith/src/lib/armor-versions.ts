@@ -2,7 +2,7 @@
  * Armor versions: the same piece made again at a later rank (Rathalos Helm,
  * Rathalos Helm S, Rathalos Helm X). The game has no link between them, so
  * they are grouped by name: a version is its base name plus a rank suffix
- * (S, U, X, Z, D, Haku, Ten, Kyoku) or prefix (Supreme, Ultimate, True).
+ * (S, U, X, Z, D, Haku, Ten, Goku, Shin) or prefix (Supreme, Ultimate).
  *
  * The game cuts names to 20 characters, dropping spaces and letters as it
  * likes ("SprmExtrvagantCamise", "RthianHeartLeggingsU", "Wht Fatalis Claw
@@ -12,14 +12,20 @@
 import { ARMOR_RANKS, type ArmorRank } from "./constants";
 
 /** Words after the base name that mark a later (or alternative) version. */
-const SUFFIX = /(?:\s+|(?<=[a-z]))(?:S|U|X|Z|D|Haku|Ten|Kyoku)$/;
+const SUFFIX = /(?:\s+|(?<=[a-z]))(?:S|U|X|Z|D|Haku|Ten|Goku|Shin)$/;
 /** Words before the base name that mark a later version, as squashed. */
-const PREFIX = /^(?:supreme|suprem|suprme|suprm|sprm|ultimate|true|tru)(?=.{4})/;
+const PREFIX = /^(?:supreme|suprem|suprme|suprm|sprm|ultimate)(?=.{4})/;
 
 /** Versions renamed past what abbreviation matching can follow, by key. */
 const RENAMED: Record<string, string> = {
   kushalagrasp: "kushalaembrace", // Kushala Grasp X
-  guardnsprtbraces: "guardiansprtvambrces", // TrueGuardnSprtBraces
+  guardsprtvmbrces: "guardiansprtvambrces", // GuardSprtVmbrcesShin
+  rathianhrtvambraces: "rathianheartbraces", // RathianHrtVambracesZ
+  rathsoulvambraces: "rathalossoulbraces", // RathSoulVambracesZ
+  empresscoil: "empresstasset", // Empress Coil X
+  goldenmooncoil: "goldenmoontasset", // Golden Moon Coil Z
+  silversolcoil: "silversoltasset", // Silver Sol Coil Z
+  makluvacoil: "makluvacoat", // Makluva Coil Z
 };
 
 const squash = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");

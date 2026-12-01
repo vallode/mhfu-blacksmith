@@ -2,9 +2,11 @@
 
 import { useMemo } from "react";
 import { ItemAreaMap } from "@/components/AreaMap";
+import { ItemAvailability } from "@/components/AvailableFrom";
 import {
   DetailBody,
   DetailCard,
+  DetailActions,
   DetailHeader,
   DetailName,
   DetailRule,
@@ -22,6 +24,7 @@ import { usePreferences } from "@/context/PreferencesContext";
 import { useSave } from "@/context/SaveContext";
 import {
   useCombinations,
+  useItemAvailability,
   useItemPlaces,
   useItems,
   useItemSources,
@@ -37,6 +40,7 @@ import {
   type ItemCombinations,
 } from "@/lib/combinations";
 import { ownedItemCounts } from "@/lib/hunter-progress";
+import { gatherPointsLabel } from "@/lib/i18n/place-labels";
 import type { Messages } from "@/lib/i18n/messages";
 import { itemCategory } from "@/lib/item-categories";
 import type { FarmPlace, GatherPlace, ShopPlace } from "@/lib/item-places";
@@ -71,6 +75,11 @@ export default function ItemDetailClient({ slug }: Props) {
   const { trades, error: tradesError } = useItemTrades();
   const { uses, error: usesError } = useItemUses();
   const { quests } = useQuests();
+  const questsById = useMemo(
+    () => (quests ? new Map(quests.map((q) => [q.id, q])) : null),
+    [quests],
+  );
+  const { availability, error: availabilityError } = useItemAvailability();
   const { save } = useSave();
   const t = useT();
   const game = useGameText();
@@ -174,6 +183,21 @@ export default function ItemDetailClient({ slug }: Props) {
       ),
     });
   }
+  const earliest = availability?.get(item.id);
+  if (earliest) {
+    tabs.push({
+      id: "earliest",
+      label: t.equipment.availability.itemTab,
+      content: (
+        <ItemAvailability
+          availability={earliest}
+          name={game.name("item", item.name)}
+          quests={questsById}
+          monsterHref={(name) => found?.monsters.find((m) => m.monster.name === name)?.monster.href}
+        />
+      ),
+    });
+  }
   const used = uses?.get(item.id);
   if (used?.length) {
     tabs.push({
@@ -189,19 +213,24 @@ export default function ItemDetailClient({ slug }: Props) {
     (places || placesError) &&
     (combinations || combinationsError) &&
     (trades || tradesError) &&
-    (uses || usesError);
-  const failed = sourcesError || placesError || combinationsError || tradesError || usesError;
+    (uses || usesError) &&
+    (availability || availabilityError);
+  const failed =
+    sourcesError ||
+    placesError ||
+    combinationsError ||
+    tradesError ||
+    usesError ||
+    availabilityError;
 
   return (
     <DetailCard>
       <DetailHeader>
         <Icon type={item.type} color={item.color} size="large" alt="" />
         <DetailName className="mobile:flex-1">{game.name("item", item.name)}</DetailName>
-        <WishlistButton
-          gear={{ kind: "item", slug }}
-          name={game.name("item", item.name)}
-          className="ml-[0.4rem]"
-        />
+        <DetailActions>
+          <WishlistButton gear={{ kind: "item", slug }} name={game.name("item", item.name)} />
+        </DetailActions>
       </DetailHeader>
 
       <DetailBody>
@@ -392,20 +421,6 @@ function GatherPlaces({
       </p>
     </div>
   );
-}
-
-/** "Mining: areas 2, 5 · Gathering: Base Camp, area 3", in the site's language. */
-function gatherPointsLabel(t: Messages["items"]["gathering"], points: GatherPlace["points"]) {
-  return points
-    .map(({ kind, areas }) => {
-      const numbered = areas.filter((a) => a > 0);
-      const places = [
-        ...(areas.includes(0) ? [t.baseCamp] : []),
-        ...(numbered.length > 0 ? [t.areas(numbered)] : []),
-      ];
-      return t.points(t.kinds[kind], places.join(", "));
-    })
-    .join(" · ");
 }
 
 /** Which stages of a shop's stock have the item: "From the start", "Stages 1, 3 and 5 of 5". */

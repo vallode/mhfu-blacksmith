@@ -1,10 +1,12 @@
 "use client";
 
+import { GearAvailability } from "@/components/AvailableFrom";
 import { useState } from "react";
 import Icon from "@/components/Icon";
 import {
   DetailBody,
   DetailCard,
+  DetailActions,
   DetailHeader,
   DetailName,
   DetailRule,
@@ -16,6 +18,7 @@ import {
   Slots,
   Stat,
   StatList,
+  StatExtra,
   StatValue,
 } from "@/components/DetailPanel";
 import type { ArmorSlot, ArmorRank } from "@/lib/constants";
@@ -70,18 +73,15 @@ export default function ArmorDetailClient({ slot, rank, slug }: Props) {
           <div className="contents mobile:flex mobile:w-full mobile:items-center">
             <Icon type={slot} size="large" alt={name} />
             <DetailName className="mobile:flex-1">{name}</DetailName>
-            {modelKey && (
-              <ModelButton
-                open={modelOpen}
-                onClick={() => setOpenModel(modelOpen ? null : modelKey)}
-                className="ml-[0.4rem]"
-              />
-            )}
-            <WishlistButton
-              gear={{ kind: "armor", slot, rank, slug }}
-              name={name}
-              className={modelKey ? undefined : "ml-[0.4rem]"}
-            />
+            <DetailActions>
+              {modelKey && (
+                <ModelButton
+                  open={modelOpen}
+                  onClick={() => setOpenModel(modelOpen ? null : modelKey)}
+                />
+              )}
+              <WishlistButton gear={{ kind: "armor", slot, rank, slug }} name={name} />
+            </DetailActions>
           </div>
           {(piece.sex || piece.hunter_type) && (
             <div className="ml-[1.6rem] flex flex-wrap gap-x-[1.6rem] mobile:ml-0">
@@ -104,7 +104,7 @@ export default function ArmorDetailClient({ slot, rank, slug }: Props) {
                 piece.max_defence_pre_ukanlos !== piece.max_defence ? (
                   <>
                     <StatValue>{piece.max_defence_pre_ukanlos}</StatValue>
-                    <StatValue className="ml-(--cell) opacity-20">[{piece.max_defence}]</StatValue>
+                    <StatExtra>[{piece.max_defence}]</StatExtra>
                   </>
                 ) : (
                   <StatValue>{piece.max_defence}</StatValue>
@@ -173,6 +173,11 @@ export default function ArmorDetailClient({ slot, rank, slug }: Props) {
                       </RequirementsPage>
                     ),
                   },
+                piece.availability && {
+                  id: "unlock",
+                  label: t.equipment.availability.tab,
+                  content: <GearAvailability availability={piece.availability} name={name} />,
+                },
                 piece.alternative_create_mats &&
                   piece.alternative_create_mats.length > 0 && {
                     id: "alt-recipe",

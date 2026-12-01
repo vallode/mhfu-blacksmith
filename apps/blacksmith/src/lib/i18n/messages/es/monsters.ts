@@ -4,12 +4,31 @@ export const monsters: Messages["monsters"] = {
   nav: {
     title: (category: string) => `Monstruos: ${category}`,
     types: "Tipos de monstruo",
+    type: "Tipo de monstruo",
+    previousType: "Tipo de monstruo anterior",
+    nextType: "Siguiente tipo de monstruo",
+    chooseType: (type: string) => `Tipo de monstruo: ${type}. Elegir otro`,
   },
   detail: {
     notFound: "No encontrado.",
     size: "Tamaño:",
     sizeRange: (min: string, max: string) => `${min}–${max}`,
     baseHp: "Vida base:",
+    effects: {
+      roar: "Rugido:",
+      wind: "Viento:",
+      tremor: "Temblor:",
+      levels: {
+        small: "Pequeño",
+        large: "Grande",
+        weak: "Débil",
+        strong: "Fuerte",
+        dragon: "Dragón",
+        yes: "Sí",
+      },
+      stoppedBy: (skill: string) => `(${skill})`,
+      stoppedByTitle: (skill: string) => `Lo evita ${skill}`,
+    },
     guildCard: (hunter: string) => `Tarjeta del Gremio de ${hunter}`,
     hunted: "Cazados:",
     captured: "Capturados:",
@@ -20,8 +39,33 @@ export const monsters: Messages["monsters"] = {
       hitzones: "Zonas débiles",
       quests: "Misiones",
       spawns: "Dónde abunda",
+      attacks: "Ataques",
       status: "Estados",
       drops: "Materiales",
+    },
+  },
+  attacks: {
+    note: "Los golpes de cada ataque, numerados como en la lista de ataques del modelo 3D. El daño es antes del multiplicador de ataque de la misión.",
+    columns: {
+      attack: "Ataque",
+      hits: "Golpes",
+      damage: "Daño",
+      stun: "Aturd.",
+      guard: "Bloqueo",
+      effects: "Efectos",
+    },
+    titles: {
+      hits: "Golpes del movimiento con estos valores",
+      stun: "Acumulación de aturdimiento del cazador",
+      guard: "Retroceso al bloquear",
+      notInModel: "No está en la lista de ataques del modelo 3D",
+    },
+    hits: (n: string) => `×${n}`,
+    status: (status: string, value: string) => `${status} ${value}`,
+    statuses: {
+      snowman: "Muñeco de nieve",
+      soiled: "Sucio",
+      "defense down": "Defensa reducida",
     },
   },
   status: {
@@ -38,6 +82,47 @@ export const monsters: Messages["monsters"] = {
     increase: (n: string) => `+${n}`,
     recovery: (amount: string, seconds: string) => `−${amount} / ${seconds} s`,
     note: "Los golpes acumulan el estado hasta llegar a Inicial; cada vez siguiente hace falta Aumento más. Recup. es lo rápido que se disipa la acumulación.",
+    items: {
+      item: "Objeto",
+      exceptBurrowed: (flashBomb: string) =>
+        `La ${flashBomb} no le afecta mientras está bajo tierra.`,
+      affected: "Le afecta",
+      trips: "Tropieza",
+      sonicOnly: {
+        burrowed: (sonicBomb: string) =>
+          `La ${sonicBomb} solo le afecta bajo tierra, y lo hace salir.`,
+        swimming: (sonicBomb: string) =>
+          `La ${sonicBomb} solo le afecta en el agua, y lo hace salir.`,
+        invisible: (sonicBomb: string) => `La ${sonicBomb} solo le afecta mientras es invisible.`,
+        flying: (sonicBomb: string) =>
+          `La ${sonicBomb} solo le afecta mientras vuela, y lo derriba.`,
+        some_moves: (sonicBomb: string) =>
+          `La ${sonicBomb} solo le afecta un instante durante algunos de sus movimientos.`,
+      },
+      pitfallTimes: (pitfall: string, unnoticed?: string, enraged?: string) =>
+        unnoticed && enraged
+          ? `La ${pitfall} lo retiene ${unnoticed} si cae antes de detectar a un cazador, y ${enraged} si está furioso.`
+          : unnoticed
+            ? `La ${pitfall} lo retiene ${unnoticed} si cae antes de detectar a un cazador.`
+            : `La ${pitfall} lo retiene ${enraged} si está furioso.`,
+      pitfallEscapes: {
+        enraged: (pitfall: string) =>
+          `Mientras está furioso sale enseguida de la ${pitfall}, salvo si está dormido, paralizado o KO.`,
+        calm: (pitfall: string) =>
+          `Sale enseguida de la ${pitfall} salvo si está furioso, dormido, paralizado o KO.`,
+      },
+      pitfallStumbles: (pitfall: string) =>
+        `La ${pitfall} solo le hace tropezar, y sale volando enseguida.`,
+      meat: "Carne",
+      buildup: "Acumulación",
+      meatBuildup: (amount: string, status: string) => `+${amount} ${status}`,
+      eatsMeat:
+        "Come la carne que encuentra cuando su resistencia baja al 60%, pero solo hasta que detecta a un cazador.",
+      eatsMeatInCombat:
+        "Come la carne que encuentra cuando su resistencia baja al 60%, incluso en pleno combate.",
+      noMeat: "No come carne.",
+      notEaten: "No la come",
+    },
   },
   list: {
     count: (count: string) => `×${count}`,
@@ -84,6 +169,7 @@ export const monsters: Messages["monsters"] = {
       ko: "KO",
     },
     flinch: "Ret",
+    flinchShared: "Ret es un solo contador para todo el cuerpo: cuenta el daño a cualquier parte.",
     // At most 14 characters: the part column fits that much on one line.
     parts: {
       all: "Todo",
@@ -121,11 +207,23 @@ export const monsters: Messages["monsters"] = {
       "chest-broken": "Pecho roto",
       "wing-membrane": "Membrana alar",
       "head-rage": "Cabeza furiosa",
+      "neck-back": "Cuello/lomo",
+      "blade-tailtip": "Cuchillas/cola",
       fin: "Aleta",
       other: "Otro",
     },
     show: "Zonas débiles",
-    attacks: "Ataques",
+    attackBoxes: "Áreas de ataque",
+    attackLegend: "Tipos de daño de los ataques",
+    attackKinds: {
+      physical: "Físico",
+      fire: "Fuego",
+      water: "Agua",
+      thunder: "Trueno",
+      dragon: "Dragón",
+      ice: "Hielo",
+      harmless: "Sin daño",
+    },
     hunter: "Cazador",
     legend: "Partes del monstruo",
   },

@@ -117,7 +117,16 @@
           "total_time": 2700
         }
       },
-      "small": true
+      "small": true,
+      "item_effects": {
+        "pitfall_trap": null,
+        "shock_trap": null,
+        "flash_bomb": {
+          "duration": 1800
+        },
+        "sonic_bomb": null,
+        "meat": null
+      }
     },
     {
       "id": 70,
@@ -224,7 +233,16 @@
           "total_time": 2700
         }
       },
-      "small": true
+      "small": true,
+      "item_effects": {
+        "pitfall_trap": null,
+        "shock_trap": null,
+        "flash_bomb": {
+          "duration": 900
+        },
+        "sonic_bomb": null,
+        "meat": null
+      }
     },
     {
       "id": 3,
@@ -343,7 +361,16 @@
           "total_time": 2700
         }
       },
-      "small": true
+      "small": true,
+      "item_effects": {
+        "pitfall_trap": null,
+        "shock_trap": null,
+        "flash_bomb": {
+          "duration": 1800
+        },
+        "sonic_bomb": null,
+        "meat": null
+      }
     },
     {
       "id": 4,
@@ -462,7 +489,16 @@
           "total_time": 1800
         }
       },
-      "small": true
+      "small": true,
+      "item_effects": {
+        "pitfall_trap": null,
+        "shock_trap": null,
+        "flash_bomb": {
+          "duration": 900
+        },
+        "sonic_bomb": null,
+        "meat": null
+      }
     },
     {
       "id": 12,
@@ -549,7 +585,16 @@
           "total_time": 2700
         }
       },
-      "small": true
+      "small": true,
+      "item_effects": {
+        "pitfall_trap": null,
+        "shock_trap": null,
+        "flash_bomb": {
+          "duration": 900
+        },
+        "sonic_bomb": null,
+        "meat": null
+      }
     },
     {
       "id": 25,
@@ -667,7 +712,16 @@
           "total_time": 900
         }
       },
-      "small": true
+      "small": true,
+      "item_effects": {
+        "pitfall_trap": null,
+        "shock_trap": null,
+        "flash_bomb": {
+          "duration": 900
+        },
+        "sonic_bomb": null,
+        "meat": null
+      }
     }
   ]
 }

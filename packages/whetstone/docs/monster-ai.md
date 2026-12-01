@@ -324,6 +324,56 @@ but its turns and the end of some attacks were still slow.
 Played against Tigrex on the EU disc at `relentless` (2026-11-22): its
 turns felt much better.
 
+## Tigrex
+
+Mapped on the EU disc (2026-12-01) by running Tigrex's action runner (em75
+0x09D36A08) tick by tick with mhfu-extract's turn-sweep harness, and by
+decoding its scripts with the game's instruction-length routine (game_task
+0x09AB7758). `em75.ovl`'s class code is shared with Akantor, Nargacuga and
+Ukanlos (spawn case 0x09AB2794), so many action ids are theirs: an action
+whose motions aren't in Tigrex's bank isn't Tigrex's. Monster combos
+(`monsterAi.combos`) is built on this.
+
+**Actions** (slots are motion records, `+0x324` - 1000):
+
+| Action    | Slots   | What                                                               |
+| --------- | ------- | ------------------------------------------------------------------ |
+| 0.1       | 1       | Idle; ends on `+0x4B5`                                             |
+| 0.5       | 46      | Roar, with body damage (power 40)                                  |
+| 1.2       | 5, 6    | Turn to the hunter, about 85° a motion until it's in front         |
+| 1.4, 1.5  | 17      | Charge; sets `+0x769` to 20 or 30; homes at most 64/65536 a tick   |
+| 1.7       | 9       | The slide to a stop after a charge (1545 units)                    |
+| 1.8       | 12, 13  | U-turn mid-charge, aimed                                           |
+| 3.0       | 43      | Spin (power 40, frames 114–186)                                    |
+| 3.3       | 40      | Bite (power 30)                                                    |
+| 3.4, 3.11 | 41      | Lunging double bite (70, 45); 3.11 steers in frames 10–30          |
+| 3.5       | 42 > 41 | Lunge, then the double bite                                        |
+| 3.6       | 47 > 48 | Pounce (power 65, wind on take-off, 1927 units)                    |
+| 3.27      | 52 > 57 | Leap back (−1889 units, no hit)                                    |
+| 3.34–3.39 | 45      | Rocks: three at 0° and ±10° (power 65); 3.37–3.39 bigger or faster |
+
+The charge's length is a budget the group-1 starter (0x09D3CB18) sets
+through 0x09AD9860: about the distance to the hunter plus 700 × size %, by
+the code; the harness doesn't model it.
+
+**Scripts.** One root (0x09D56448) for every map. State 3 is the fight:
+`35 00` (enraged) `81 03`, else `81 04`. Both combat scripts (0x09D55060,
+0x09D55450) are: land if airborne; then, by `43` (bit 29 of the quest's
+type, G rank), one of two sets of the same shape: a stage-specific choice
+for a few stages, then `83 00 04 83 01 … 83 02 … 83 05 … 83 ff`, a switch on
+the distance to the target position `+0x5D0` (bands up to 450, 1000, 2700,
+5000 and beyond, from `emChunk` `+0xA0`), each band one weighted choice of
+`82 3 n`. The 20 attack sub-scripts (table 0x09D559A8) each start with the
+1.2 turn and end with `ff 02`; rage adds the triple charge (n 10), the
+double pounce (16) and the big rocks (18, 19) and drops the plain pounce
+(7). Op `82 a n` reads root `+0x3C + 4a`; Tigrex uses groups 0–4 and 7–10,
+not 5 or 6. When `+0x520` is 1 it keeps the place to return to at `+0x4F4`
+and sets it to 2, so a call from inside a sub-script doesn't come back to
+it. The choice op's entries are found by their `80 k` markers, which the
+instruction-length routine knows only up to 13.
+
+There's no room in the script area (1 to 7 bytes between scripts).
+
 ## Out of reach
 
 `monsterAi.reach` (Whetstone's README, "Monster reach") is two findings: which choice

@@ -1,4 +1,5 @@
 /** emit/gathering.ts and emit/shops.ts: data/gathering.json and data/shops.json. */
+import { checked } from "./ids.js";
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -117,7 +118,7 @@ test("emitGathering writes each set of points once, with the quests that use it"
     { parsed: quest(9999), payload: other }, // on no quest board: left out
   ]);
   assert.deepEqual(problems, []);
-  assert.deepEqual(layouts, [
+  assert.deepEqual(checked(layouts), [
     {
       map: "Town",
       quests: [1001, 1002],
@@ -193,7 +194,7 @@ test("emitGathering adds the rank's fish table as the area's fishing point", () 
     fishing,
   );
   assert.deepEqual(problems, []);
-  assert.deepEqual(layouts[0]!.areas[0]!.nodes, [
+  assert.deepEqual(checked(layouts[0]!.areas[0]!.nodes), [
     {
       kind: "gather",
       count: 1,
@@ -234,6 +235,13 @@ const TABLES = {
     base: 0x09c19000,
     lists: 0x09ce4708,
     origins: 0x09cdef40,
+  },
+  us: {
+    sizes: 0x0893899c,
+    zooms: 0x08938b9c,
+    base: 0x09c19100,
+    lists: 0x09ce4808,
+    origins: 0x09cdf040,
   },
   jp: {
     sizes: 0x08935dc4,
@@ -290,7 +298,13 @@ test("readMapGeometry reads the JP disc's tables at their own addresses", () => 
   assert.equal(readMapGeometry(jp.eboot, jp.gameSub, "jp").get(2)!.origins[0]![1], 37000);
   // Read at EU addresses, the JP tables are out of place (or out of the file).
   assert.throws(() => readMapGeometry(jp.eboot, jp.gameSub, "eu"), /EU addresses/);
-  assert.throws(() => readMapGeometry(jp.eboot, jp.gameSub, "us"), /aren't known on the US disc/);
+  assert.throws(() => readMapGeometry(jp.eboot, jp.gameSub, "us"), /US addresses/);
+});
+
+test("readMapGeometry reads the US disc's tables at their own addresses", () => {
+  const us = mapTables({ region: "us" });
+  assert.equal(readMapGeometry(us.eboot, us.gameSub, "us").get(2)!.origins[0]![1], 37000);
+  assert.throws(() => readMapGeometry(us.eboot, us.gameSub, "eu"), /EU addresses/);
 });
 
 test("loadMapLayouts stops on a bad texture, or when there are none", async () => {
@@ -358,7 +372,7 @@ test("emitGathering reports nodes and quests it can't read", () => {
     { parsed: quest(1001), payload: unknownType },
     { parsed: quest(1002), payload: pastTables },
   ]);
-  assert.deepEqual(layouts, []);
+  assert.deepEqual(checked(layouts), []);
   assert.equal(problems.length, 2);
   assert.deepEqual(problems[0], { questId: 1001, problem: "unknown node type 7" });
   assert.equal(problems[1]!.questId, 1002);
@@ -386,7 +400,7 @@ test("emitShops lists each item's stages and its item table price", () => {
       [0x40, { offset: 0x40, items: [ARMOR_SPHERE] }],
     ]),
   };
-  assert.deepEqual(emitShops(shops, reader), [
+  assert.deepEqual(checked(emitShops(shops, reader)), [
     {
       name: "Village general store",
       currency: "zenny",

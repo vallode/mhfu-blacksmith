@@ -1,25 +1,16 @@
 /**
  * Game-ID identity for `compare` and `build-data`.
  *
- * `extract` names every item from the vendored MHP2G enums, while the site
- * uses MHFU names. Matching the two sides by name misses every rename
- * ("Hornet Helm" vs "Hornetaur Helm"), so both commands match on the game's
- * own IDs instead:
+ * Both sides are matched on the game's own IDs, never by name:
  *
- * - **Disc side.** An extracted item's name is `enum[id]` for its slot's
- *   table (`strings/names.ts`), so the ID is recovered by looking the name
- *   back up. Every weapon, item and skill name in the enums is unique. The
- *   only duplicates are the Red/Blue Guild Guard armor pieces, which appear
- *   twice per slot; `extract` emits in ascending ID order, so the k-th
- *   occurrence of a name in its output is the k-th ID with that name.
+ * - **Disc side.** `extract` writes each record's ID, and one beside every
+ *   name it refers by (`build/name-extract.ts` renames them as `data/` does).
  * - **Site side.** Each weapon and armor record carries its game ID;
  *   game-data's `"equipment-ids.json"` view (`readData`) lists them per
  *   slot, ID -> site item. Decorations and materials resolve through
  *   `data/items.json`'s `name`/`aliases`, with the same normalization as
  *   the site's own `src/lib/items.ts`.
  */
-import { isPlaceholderName, loadEnums } from "../strings/enums.js";
-import type { NameTable } from "../strings/names.js";
 import { readData, readStringsDoc } from "game-data";
 
 /** Keys of game-data's `equipment-ids.json` view. */
@@ -30,56 +21,6 @@ export interface EquipmentIdEntry {
   name: string;
   type?: string;
   sex?: string;
-}
-
-/** Real (non-placeholder) enum entries of `table`, name -> ascending IDs. */
-function idsByName(table: NameTable): Map<string, number[]> {
-  const entries = loadEnums().get(table);
-  if (!entries) throw new Error(`ids: unknown enum table "${table}"`);
-  const out = new Map<string, number[]>();
-  entries.forEach((raw, id) => {
-    if (isPlaceholderName(raw)) return;
-    const name = raw.trim();
-    out.set(name, [...(out.get(name) ?? []), id]);
-  });
-  return out;
-}
-
-/**
- * Recovers each extracted item's game ID from its enum name, in output
- * order. Returns `null` for a name that isn't in `table` (which would mean
- * the extract output came from a different enum version) or a duplicate
- * seen more often than the enum has it.
- */
-export function assignDiscIds(names: string[], table: NameTable): (number | null)[] {
-  const byName = idsByName(table);
-  const seen = new Map<string, number>();
-  return names.map((name) => {
-    const ids = byName.get(name);
-    if (!ids) return null;
-    const nth = seen.get(name) ?? 0;
-    seen.set(name, nth + 1);
-    return ids[nth] ?? null;
-  });
-}
-
-/** Game ID of a single, unique enum name (weapon upgrade-tree references). */
-export function enumIdOf(name: string, table: NameTable): number | null {
-  const ids = idsByName(table).get(name);
-  return ids && ids.length === 1 ? ids[0]! : null;
-}
-
-let materialIds: Map<string, number[]> | null = null;
-
-/**
- * `ItemID` of an extracted material name: `extract` emits `ItemID[id]` as
- * is, so this is the reverse lookup. A name two IDs share maps to `null`
- * (ambiguous) rather than guessing.
- */
-export function discMaterialId(name: string): number | null {
-  materialIds ??= idsByName("ItemID");
-  const ids = materialIds.get(name);
-  return ids && ids.length === 1 ? ids[0]! : null;
 }
 
 /** Same normalization as the site's `src/lib/items.ts` `normalizeItemName`. */
@@ -108,6 +49,9 @@ export interface SiteIndex {
   equipment: Record<EquipmentSlot, (EquipmentIdEntry | null)[]>;
   /** `data/items.json` by ID. */
   items: Map<number, ItemRecord>;
+  /** Monster names by emID, and skill tree names by `SkillID` (`data/strings`). */
+  monsterNames: Map<number, string>;
+  skillNames: Map<number, string>;
   /** Item ID of a site material/decoration name (`name` or alias), or null if unknown/ambiguous. */
   itemIdOf(name: string): number | null;
   /** Game ID of a site armor/weapon, or null if game-data's `equipment-ids.json` view doesn't list it. */
@@ -131,11 +75,12 @@ export function loadSiteIndex(dataDir: string): SiteIndex {
   const itemsFile = readData<{ items: ItemRecord[] }>(dataDir, "items.json");
 
   const items = new Map(itemsFile.items.map((i) => [i.id, i]));
-  const monsterIds = new Map(
-    Object.entries((readStringsDoc(dataDir).monster ?? {}) as Record<string, string>).map(
-      ([id, name]) => [name, Number(id)],
-    ),
-  );
+  const strings = readStringsDoc(dataDir);
+  const byId = (table: Record<string, string> = {}) =>
+    new Map(Object.entries(table).map(([id, name]) => [Number(id), name]));
+  const monsterNames = byId(strings.monster);
+  const skillNames = byId(strings.skill);
+  const monsterIds = new Map([...monsterNames].map(([id, name]) => [name, id]));
   const owners = new Map<string, Set<number>>();
   const looseOwners = new Map<string, Set<number>>();
   for (const item of itemsFile.items) {
@@ -165,6 +110,8 @@ export function loadSiteIndex(dataDir: string): SiteIndex {
   return {
     equipment,
     items,
+    monsterNames,
+    skillNames,
     itemIdOf(name) {
       // Exact (site normalization) first, then ignoring spaces and
       // punctuation ("Constitutn Jewel" = "ConstitutnJewel").

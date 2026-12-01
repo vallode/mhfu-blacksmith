@@ -220,6 +220,28 @@ export interface HitboxCapsule {
   end: [number, number, number];
 }
 
+/** An attack's element, in the order the game's damage code tries them. */
+export const ATTACK_ELEMENTS = ["fire", "water", "thunder", "dragon", "ice"] as const;
+export type AttackElement = (typeof ATTACK_ELEMENTS)[number];
+
+/**
+ * What an attack's hitboxes show it deals: an element, a physical hit, or
+ * no damage (power 0: roars, wind and tremors, which only make the hunter react).
+ */
+export type AttackKind = AttackElement | "physical" | "harmless";
+
+export function attackKind(attack: Pick<MonsterAttack, "power" | "element">): AttackKind {
+  return attack.power > 0 ? (attack.element ?? "physical") : "harmless";
+}
+
+/** The legend's order: physical, the elements, then no damage. */
+export const ATTACK_KINDS: readonly AttackKind[] = ["physical", ...ATTACK_ELEMENTS, "harmless"];
+
+/** The colour a kind of attack's hitboxes take. */
+export function attackColor(kind: AttackKind): string {
+  return kind === "physical" ? "var(--color-attack)" : `var(--color-attack-${kind})`;
+}
+
 /** One attack a monster's motion makes (see packages/mhfu-extract `monsters/attacks.ts`). */
 export interface MonsterAttack {
   /** The motion's slot (`MotionClip.slot`). */
@@ -231,6 +253,16 @@ export interface MonsterAttack {
   reaction: number;
   /** The hunter's dizzy (faint) build-up; the gauge dizzies at 50. */
   stun: number;
+  /** Guard knockback (absent in files exported before it was added). */
+  guard?: number;
+  /**
+   * The resistance that cuts its damage, from the game's damage code; absent
+   * for a physical hit. Dragon is also on many hits that look physical.
+   */
+  element?: AttackElement;
+  /** Statuses it inflicts ("poison", …), with their buildup. */
+  statuses?: string[];
+  statusValue?: number;
   /** Its shapes, each on a joint (the model's `bone_<joint>`), placed in the bind pose. */
   capsules: {
     joint: number;
@@ -240,29 +272,32 @@ export interface MonsterAttack {
   }[];
 }
 
-const sideFiles = new Map<string, Promise<unknown[] | null>>();
+const sideFiles = new Map<string, Promise<Record<string, unknown[]> | null>>();
 
 /**
  * A list from a file next to a monster's model (`emNN.<kind>.json`, read
- * as `{ [key]: [...] }`); null while loading, or if it has none.
+ * as `{ [key]: [...] }`); undefined while loading, null if it has none.
  */
-function useModelFile<T>(modelUrl: string | null, kind: string, key: string): T[] | null {
-  const [items, setItems] = useState<T[] | null>(null);
+function useModelFile<T>(
+  modelUrl: string | null,
+  kind: string,
+  key: string,
+): T[] | null | undefined {
+  const [items, setItems] = useState<T[] | null | undefined>(modelUrl ? undefined : null);
   useEffect(() => {
     let cancelled = false;
-    setItems(null);
+    setItems(modelUrl ? undefined : null);
     if (!modelUrl) return;
     const url = modelUrl.replace(/\.glb$/, `.${kind}.json`);
     let promise = sideFiles.get(url);
     if (!promise) {
       promise = fetch(url)
         .then((res) => (res.ok ? (res.json() as Promise<Record<string, unknown[]>>) : null))
-        .then((file) => (file?.[key]?.length ? file[key] : null))
         .catch(() => null);
       sideFiles.set(url, promise);
     }
-    promise.then((found) => {
-      if (!cancelled) setItems(found as T[] | null);
+    promise.then((file) => {
+      if (!cancelled) setItems(file?.[key]?.length ? (file[key] as T[]) : null);
     });
     return () => {
       cancelled = true;
@@ -273,26 +308,36 @@ function useModelFile<T>(modelUrl: string | null, kind: string, key: string): T[
 
 /**
  * A monster's hitboxes, from the file next to its model
- * (`/models/monsters/emNN.hitboxes.json`); null while loading or if it has none.
+ * (`/models/monsters/emNN.hitboxes.json`); undefined while loading, null if it has none.
  */
-export function useMonsterHitboxes(modelUrl: string | null): HitboxCapsule[] | null {
+export function useMonsterHitboxes(modelUrl: string | null): HitboxCapsule[] | null | undefined {
   return useModelFile<HitboxCapsule>(modelUrl, "hitboxes", "capsules");
 }
 
 /**
  * Slots of a monster's motions that nothing in the game plays, from the
  * file next to its model (`/models/monsters/emNN.unused-motions.json`, see
- * packages/mhfu-extract `monsters/motion-use.ts`); null while loading, or
- * if it has none or they couldn't be told.
+ * packages/mhfu-extract `monsters/motion-use.ts`); undefined while loading,
+ * null if it has none or they couldn't be told.
  */
-export function useMonsterUnusedMotions(modelUrl: string | null): number[] | null {
+export function useMonsterUnusedMotions(modelUrl: string | null): number[] | null | undefined {
   return useModelFile<number>(modelUrl, "unused-motions", "unused");
 }
 
 /**
  * A monster's attacks, from the file next to its model
- * (`/models/monsters/emNN.attacks.json`); null while loading or if it has none.
+ * (`/models/monsters/emNN.attacks.json`); undefined while loading, null if it has none.
  */
-export function useMonsterAttacks(modelUrl: string | null): MonsterAttack[] | null {
+export function useMonsterAttacks(modelUrl: string | null): MonsterAttack[] | null | undefined {
   return useModelFile<MonsterAttack>(modelUrl, "attacks", "attacks");
+}
+
+/**
+ * The slots of a monster model's motions, in the order the 3D viewer lists
+ * them, from its attack file (`motions`); the Attacks tab numbers attacks
+ * by them as the viewer does. Undefined while loading, null if the file
+ * has none (one exported before it was added).
+ */
+export function useMonsterAttackMotions(modelUrl: string | null): number[] | null | undefined {
+  return useModelFile<number>(modelUrl, "attacks", "motions");
 }

@@ -154,7 +154,7 @@ function WeaponList({
           const owned = hunter.active && hunter.isOwned(href);
           return (
             <li key={w.slug}>
-              <Link href={href} className={cn(pressable, resultRow)}>
+              <Link href={href} prefetch={false} className={cn(pressable, resultRow)}>
                 <Icon type={type} size="mini" rarity={w.rarity} color={w.color} className="mr-0" />
                 <span className="flex min-w-0 flex-col gap-[0.2rem]">
                   <span
@@ -189,7 +189,9 @@ function MisfitNote({ misfit }: { misfit: WeaponMisfit }) {
     <span className="text-fine text-negative">
       {misfit.kind === "slots"
         ? text.fewerSlots(misfit.slots)
-        : text.needs(t.equipment.tierLabel(misfit.needs))}
+        : misfit.kind === "noRoute"
+          ? text.noRoute
+          : text.needs(t.equipment.tierLabel(misfit.needs))}
     </span>
   );
 }
@@ -207,7 +209,7 @@ function WeaponStats({ weapon: w }: { weapon: Weapon }) {
           <img
             src={`/images/${e.name.toLowerCase()}.png`}
             alt={t.common.elements[e.name] ?? e.name}
-            className="size-[1.4rem] pixelated"
+            className="size-[1.6rem] pixelated"
           />
           {formatNumber(e.attack)}
         </span>

@@ -26,7 +26,6 @@ test("unpackDataBin walks a synthetic TOC and decrypts each file", () => {
   // slots is overkill for 4 entries, but keeps this simple/aligned).
   const tocSectors = 1;
   const fileSectors = 3;
-  const totalSectors = tocSectors + fileSectors;
 
   // toc[0] does double duty as both "TOC size in sectors" AND file 0's start
   // LBA (file 0 always starts immediately after the TOC) — confirmed against
@@ -35,7 +34,7 @@ test("unpackDataBin walks a synthetic TOC and decrypts each file", () => {
   toc[0] = tocSectors; // == file 0 start
   toc[1] = tocSectors + 1; // file 0 end / file 1 start
   toc[2] = tocSectors + 2; // file 1 end / file 2 start
-  toc[3] = tocSectors + 3; // file 2 end == sentinel (totalSectors)
+  toc[3] = tocSectors + fileSectors; // file 2 end == sentinel
 
   const tocBuf = Buffer.alloc(SECTOR);
   for (let i = 0; i < toc.length; i++) tocBuf.writeUInt32LE(toc[i]!, i * 4);

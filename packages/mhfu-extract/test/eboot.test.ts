@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import { unpackEboot } from "../src/cli/eboot.js";
 import { decryptEboot, EbootDecryptionError } from "../src/container/eboot.js";
@@ -72,3 +72,107 @@ test("decryptEboot says why it couldn't decrypt", async () => {
     /Couldn't decrypt EBOOT.BIN: Unknown EBOOT tag 0x12345678/,
   );
 });
+
+async function withPath<T>(pathValue: string, fn: () => Promise<T>): Promise<T> {
+  const previous = process.env.PATH;
+  process.env.PATH = pathValue;
+  try {
+    return await fn();
+  } finally {
+    if (previous === undefined) {
+      delete process.env.PATH;
+    } else {
+      process.env.PATH = previous;
+    }
+  }
+}
+
+test(
+  "unpackEboot reports not found on PATH even when a PATH directory is unreadable",
+  { skip: process.platform === "win32" },
+  async () => {
+    const root = await mkdtemp(join(tmpdir(), "mhfu-extract-path-"));
+    const unreadable = join(root, "unreadable");
+    await mkdir(unreadable);
+    await chmod(unreadable, 0o000);
+    try {
+      await withPath([unreadable, root].join(delimiter), () =>
+        assert.rejects(
+          () => unpackEboot(PSP_HEADER, { pspdecryptBin: "definitely-not-a-real-binary-xyz" }),
+          (err: unknown) => {
+            assert.ok(err instanceof EbootDecryptionError);
+            assert.match(err.message, /not found on PATH/);
+            return true;
+          },
+        ),
+      );
+    } finally {
+      await chmod(unreadable, 0o755);
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+);
+
+test(
+  "unpackEboot reports an execution error when pspdecrypt exists without execute permission",
+  { skip: process.platform === "win32" },
+  async () => {
+    const dir = await mkdtemp(join(tmpdir(), "mhfu-extract-noexec-"));
+    const binPath = join(dir, "fake-pspdecrypt");
+    await writeFile(binPath, "#!/bin/sh\nexit 0\n", { mode: 0o644 });
+    try {
+      await withPath(dir, () =>
+        assert.rejects(
+          () => unpackEboot(PSP_HEADER, { pspdecryptBin: "fake-pspdecrypt" }),
+          (err: unknown) => {
+            assert.ok(err instanceof EbootDecryptionError);
+            assert.doesNotMatch(err.message, /not found on PATH/);
+            assert.match(err.message, /failed to decrypt EBOOT\.BIN:.*EACCES/);
+            return true;
+          },
+        ),
+      );
+      await assert.rejects(
+        () => unpackEboot(PSP_HEADER, { pspdecryptBin: binPath }),
+        (err: unknown) => {
+          assert.ok(err instanceof EbootDecryptionError);
+          assert.doesNotMatch(err.message, /not found on PATH/);
+          assert.match(err.message, /failed to decrypt EBOOT\.BIN:.*EACCES/);
+          return true;
+        },
+      );
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  },
+);
+
+test(
+  "unpackEboot finds an executable pspdecrypt on PATH after unreadable or non-executable entries",
+  { skip: process.platform === "win32" },
+  async () => {
+    const root = await mkdtemp(join(tmpdir(), "mhfu-extract-resolve-"));
+    const unreadable = join(root, "unreadable");
+    const nonexec = join(root, "nonexec");
+    const valid = join(root, "valid");
+    await mkdir(unreadable);
+    await mkdir(nonexec);
+    await mkdir(valid);
+    await writeFile(join(nonexec, "fake-pspdecrypt"), "#!/bin/sh\nexit 1\n", { mode: 0o644 });
+    await writeFile(
+      join(valid, "fake-pspdecrypt"),
+      "#!/bin/sh\nprintf '\\177ELF\\000\\000\\000\\000' > \"$2\"\n",
+      { mode: 0o755 },
+    );
+    await chmod(unreadable, 0o000);
+    try {
+      const result = await withPath([unreadable, nonexec, valid].join(delimiter), () =>
+        unpackEboot(PSP_HEADER, { pspdecryptBin: "fake-pspdecrypt" }),
+      );
+      assert.deepEqual(result, ELF_HEADER);
+    } finally {
+      await chmod(unreadable, 0o755);
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+);

@@ -2,7 +2,8 @@
 
 /**
  * The weapon tree sidebar card, with the sort bar (TreeSortBar) over its
- * bottom. The bar's menu picks the view (the upgrade tree, or the weapons
+ * bottom and, on phones, the weapon type bar (TypeBar) over its top. The
+ * bar's menu picks the view (the upgrade tree, or the weapons
  * listed by element or by rarity) and the filters: element, and with a
  * hunter loaded the hunter filter. Rows that don't match the filters are
  * dimmed in place, so the tree's lines and indentation never move.
@@ -15,6 +16,7 @@ import TreeScroll, { shownRows, TreeBranch } from "./TreeScroll";
 import TreeSortBar, { type SortSection } from "./TreeSortBar";
 import WeaponTreeGroups from "./WeaponTreeGroups";
 import WeaponTreeRow from "./WeaponTreeRow";
+import TypeBar, { TypeBarSpace, typeBarScrollPadding } from "./TypeBar";
 import { SELECTOR_BAR_HEIGHT } from "./SelectorBar";
 import { useVisibleTree } from "@/hooks/useVisibleTree";
 import { useHunterProgress } from "@/context/HunterProgressContext";
@@ -22,6 +24,9 @@ import { TreeFilterContext, WeaponTreeContext } from "@/context/TreeFilterContex
 import {
   ELEMENT_FILTERS,
   filterTree,
+  STAR_FILTERS,
+  starFilterTier,
+  type StarFilterId,
   TREE_FILTERS,
   TREE_VIEWS,
   type ElementFilterId,
@@ -33,21 +38,25 @@ import {
   groupByElement,
   groupByRarity,
   groupMatchesElementFilter,
+  starFilterCounts,
   treeWeapons,
 } from "@/lib/tree-groups";
 import {
   readElementFilter,
+  readStarFilter,
   readTreeFilter,
   readTreeView,
   writeElementFilter,
+  writeStarFilter,
   writeTreeFilter,
   writeTreeView,
 } from "@/lib/tree-filter-store";
 import type { WeaponTreeNode } from "@/lib/types";
+import { WEAPON_TYPES, type WeaponType } from "@/lib/constants";
 import { useT } from "@/context/LanguageContext";
 
 interface Props {
-  type: string;
+  type: WeaponType;
   /** Null/undefined while the tree loads. */
   tree: WeaponTreeNode[] | null | undefined;
   activeSlug?: string;
@@ -58,12 +67,17 @@ export default function WeaponTreePanel({ type, tree, activeSlug }: Props) {
   const t = useT();
   const tt = t.equipment.tree;
   const basePath = `/blacksmith/${type}/`;
+  const starLabel = (f: StarFilterId) => {
+    const tier = starFilterTier(f);
+    return tier ? t.equipment.tierLabel(tier) : tt.starFilters.all;
+  };
   const treeKey = `weapon-${type}`;
   // Read on mount: nothing renders from them until the tree's bundle has
   // loaded, which is never the case on the first (hydrating) render.
   const [view, setView] = useState<TreeViewId>(readTreeView);
   const [element, setElement] = useState<ElementFilterId>(readElementFilter);
   const [hunterFilter, setHunterFilter] = useState<TreeFilterId>(readTreeFilter);
+  const [stars, setStars] = useState<StarFilterId>(readStarFilter);
   // The hunter filter waits, unused, while no hunter is loaded.
   const hunter = progress.active ? hunterFilter : "all";
 
@@ -74,14 +88,17 @@ export default function WeaponTreePanel({ type, tree, activeSlug }: Props) {
     [visibleTree, type, basePath],
   );
   const counts = useMemo(() => elementFilterCounts(weapons), [weapons]);
+  const starCounts = useMemo(() => starFilterCounts(weapons), [weapons]);
 
   // craftCheck answers null until a bundle has loaded; the provider hands us
   // a new `progress` when it arrives, which works this out again. Kept
   // otherwise, so opening a weapon leaves the rows (memoised) alone.
   const result = useMemo(
     () =>
-      visibleTree ? filterTree(visibleTree, type, basePath, progress, { hunter, element }) : null,
-    [visibleTree, type, basePath, progress, hunter, element],
+      visibleTree
+        ? filterTree(visibleTree, type, basePath, progress, { hunter, element, stars })
+        : null,
+    [visibleTree, type, basePath, progress, hunter, element, stars],
   );
 
   const groups = useMemo(
@@ -128,6 +145,20 @@ export default function WeaponTreePanel({ type, tree, activeSlug }: Props) {
         }),
       ),
     },
+    {
+      title: tt.sortStars,
+      // Star ranks before any weapon here can be made are left out, unless chosen in another tree.
+      options: STAR_FILTERS.filter((f) => f === stars || starCounts.get(f)).map((f) => ({
+        key: f,
+        label: starLabel(f),
+        count: starCounts.get(f) ?? 0,
+        selected: f === stars,
+        choose: () => {
+          writeStarFilter(f);
+          choose(() => setStars(f));
+        },
+      })),
+    },
   ];
   if (progress.active) {
     sections.push({
@@ -148,6 +179,7 @@ export default function WeaponTreePanel({ type, tree, activeSlug }: Props) {
     [
       t.equipment.treeViews[view],
       element !== "all" && t.equipment.treeElementFilters[element],
+      stars !== "all" && starLabel(stars),
       hunter !== "all" && t.equipment.treeFilters[hunter],
     ].filter((part): part is string => !!part),
   );
@@ -155,7 +187,9 @@ export default function WeaponTreePanel({ type, tree, activeSlug }: Props) {
   return (
     // Takes the tree card's place in .split-page.
     <CardBox data-tree-panel>
-      <Card variant="weapon-tree">
+      {/* On phones the rows start, and scroll into view, below the type bar. */}
+      <Card variant="weapon-tree" bodyClassName={typeBarScrollPadding}>
+        <TypeBarSpace />
         {/* Each view keeps its own scroll position. */}
         <TreeScroll
           key={view}
@@ -189,6 +223,20 @@ export default function WeaponTreePanel({ type, tree, activeSlug }: Props) {
           {result && <div style={{ height: SELECTOR_BAR_HEIGHT }} aria-hidden="true" />}
         </TreeScroll>
       </Card>
+
+      <TypeBar
+        types={WEAPON_TYPES}
+        current={type}
+        href={(option) => `/blacksmith/${option}/`}
+        name={(option) => t.common.weaponTypes[option]}
+        labels={{
+          group: t.equipment.nav.weaponType,
+          previous: t.equipment.nav.previousWeaponType,
+          next: t.equipment.nav.nextWeaponType,
+          choose: t.equipment.nav.chooseWeaponType,
+          grid: t.equipment.nav.weaponTypes,
+        }}
+      />
 
       {result && (
         <TreeSortBar

@@ -10,6 +10,8 @@ export const items = {
     noMatch: "No items match.",
     /** The selector bar's label while the filter searches every category. */
     allCategories: "All categories",
+    /** The section's tabs: the item list and the Veggie Elder (ItemNav). */
+    pages: "Item pages",
     categoryGroup: "Item category",
     previousCategory: "Previous category",
     nextCategory: "Next category",
@@ -77,6 +79,8 @@ export const items = {
     /** Gathering point kinds, by lib/item-places GatherKind. */
     kinds: { gather: "Gathering", mine: "Mining", bug: "Bugs", fish: "Fishing" },
     baseCamp: "Base Camp",
+    /** The map's one area its art doesn't number (lib/area-numbers SECRET_AREA). */
+    secretArea: "Secret Area",
     /** A map's numbered areas: "area 3", "areas 2, 5". */
     areas: (areas: number[]) =>
       areas.length === 1 ? `area ${areas[0]}` : `areas ${areas.join(", ")}`,

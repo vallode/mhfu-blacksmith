@@ -29,8 +29,9 @@ export function useKeepingActive<T extends WeaponTreeNode[] | null | undefined>(
 
 /**
  * A weapon or armor tree without the rows the hunter's quest progress (a
- * preference) rules out. Null while the tree loads; the same tree when the
- * preference shows everything.
+ * preference) rules out, when they're to be hidden. Null while the tree
+ * loads; the same tree when the preference shows everything, or fades those
+ * rows instead (WeaponTreeRow).
  */
 export function useVisibleTree(
   tree: WeaponTreeNode[] | null | undefined,
@@ -38,16 +39,17 @@ export function useVisibleTree(
   basePath: string,
   activeSlug?: string,
 ): WeaponTreeNode[] | null {
-  const { questProgress } = usePreferences().prefs;
+  const { questProgress, hideOutOfReach } = usePreferences().prefs;
+  const hidden = hideOutOfReach ? questProgress : null;
   return useKeepingActive(
     (keepSlug) =>
       tree
-        ? pruneTree(tree, questProgress, {
+        ? pruneTree(tree, hidden, {
             keepSlug,
             hrefOf: (node) => treeRowHref(node, sectionType, basePath),
           })
         : null,
-    [tree, questProgress, sectionType, basePath],
+    [tree, hidden, sectionType, basePath],
     activeSlug,
   );
 }

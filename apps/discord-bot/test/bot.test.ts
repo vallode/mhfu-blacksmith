@@ -13,10 +13,12 @@ import {
 import { createBot } from "../src/bot.js";
 import {
   InteractionType,
+  LIMITS,
   ResponseType,
   type InteractionResponse,
   type MessageData,
 } from "../src/discord.js";
+import { lookupReply } from "../src/lookup.js";
 import { call, context, index, interaction, publicKey, signed } from "./helpers.js";
 
 const command = (name: string, option: string, value: string) =>
@@ -99,38 +101,53 @@ describe("autocomplete", () => {
 });
 
 describe("/monster, /item, /weapon", () => {
-  it("links the monster's page, which unfurls, with a short embed", async () => {
+  it("puts the monster's card in its embed, with its tabs", async () => {
     const m = messageOf(await call(command("monster", "name", "rath")));
-    assert.equal(m.content, "https://mhfu.vallode.com/monsters/flying-wyvern/rathalos/");
+    assert.equal(m.content, undefined);
     const embed = m.embeds?.[0];
     assert.equal(embed?.title, "Rathalos");
-    assert.ok(embed?.fields?.some((f) => f.name === "Weak to" && f.value.includes("Ice")));
+    assert.equal(embed?.url, "https://mhfu.vallode.com/monsters/flying-wyvern/rathalos/");
+    assert.match(
+      embed?.image?.url ?? "",
+      /^https:\/\/mhfu\.vallode\.com\/embed\/cards\/monsters\/rathalos\.png\?v=/,
+    );
+    assert.deepEqual(embed?.author, {
+      name: "Flying Wyvern · Large monster",
+      icon_url: "https://mhfu.vallode.com/embed/icons/monster-rathalos.png",
+    });
+    // The card says what the fields used to.
+    assert.equal(embed?.fields, undefined);
+    const buttons = m.components?.[0]?.components ?? [];
+    assert.deepEqual(
+      buttons.map((b) => [b.type === 2 && b.label, b.type === 2 && !!b.disabled]),
+      [
+        ["Hitzones", true],
+        ["Drops", false],
+        ["Quests", false],
+        ["Page", false],
+      ],
+    );
   });
 
-  it("leads an item's embed with where it drops and the chances", async () => {
+  it("leads an item's embed with its card, its rarity and price above the title", async () => {
     const m = messageOf(await call(command("item", "name", "Rathalos Scale")));
-    const fields = m.embeds?.[0]?.fields ?? [];
-    assert.equal(fields[0]?.name, "Monster drops");
-    // One line per monster and ranks, its ways in it; carve counts left out.
-    const [lr, early] = (fields[0]?.value ?? "").split("\n");
-    assert.match(lr ?? "", /^\*\*Rathalos\*\* LR: break head \d+%, tail carves /);
-    assert.match(early ?? "", /^\*\*Rathalos\*\* LR ★1-2: /);
-    assert.doesNotMatch(fields[0]?.value ?? "", /×3/);
-    assert.match(fields[1]?.value ?? "", /^\*\*[^*]+\*\* (Guild LR|Village) ★\d: \d+%/);
-    assert.ok(fields.every((f) => f.name !== "Japanese" && f.name !== "Rarity"));
-    // Rarity and price under the title, the stripe in the rarity's colour.
-    assert.equal(m.embeds?.[0]?.description, "-# Rarity 4 · Sells for 4,900z");
-    assert.equal(m.embeds?.[0]?.color, 0x52f152);
-    assert.equal(
-      m.embeds?.[0]?.thumbnail?.url,
-      "https://mhfu.vallode.com/embed/icons/item-23-1.png",
+    const embed = m.embeds?.[0];
+    assert.deepEqual(embed?.author, {
+      name: "Rarity 4 · Sells for 4,900z",
+      icon_url: "https://mhfu.vallode.com/embed/icons/item-23-1.png",
+    });
+    assert.equal(embed?.color, 0x52f152);
+    assert.match(
+      embed?.image?.url ?? "",
+      /^https:\/\/mhfu\.vallode\.com\/embed\/cards\/items\/rathalos-scale\.png\?v=\d+\.\w+$/,
     );
   });
 
   it("takes the images from ASSET_URL, the links still from the site", async () => {
     const env = { ASSET_URL: "https://test.example" };
     const embed = messageOf(await call(command("item", "name", "Rathalos Scale"), env)).embeds?.[0];
-    assert.equal(embed?.thumbnail?.url, "https://test.example/embed/icons/item-23-1.png");
+    assert.match(embed?.image?.url ?? "", /^https:\/\/test\.example\/embed\/cards\/items\//);
+    assert.equal(embed?.author?.icon_url, "https://test.example/embed/icons/item-23-1.png");
     assert.match(embed?.url ?? "", /^https:\/\/mhfu\.vallode\.com\//);
   });
 
@@ -139,19 +156,180 @@ describe("/monster, /item, /weapon", () => {
     assert.equal(it.embeds?.[0]?.url, "https://mhfu.vallode.com/items/book-of-combos-1/");
   });
 
-  it("links weapons under their type", async () => {
+  it("links weapons under their type, the stripe in their rarity's colour", async () => {
     const w = messageOf(await call(command("weapon", "name", "Demon Halberd")));
-    assert.equal(
-      w.embeds?.[0]?.url,
+    const embed = w.embeds?.[0];
+    assert.equal(embed?.url, "https://mhfu.vallode.com/blacksmith/long-sword/demon-halberd/");
+    assert.equal(embed?.author?.name, "Rarity 7 · Long Sword");
+    assert.equal(embed?.color, 0xff9661);
+    assert.match(
+      embed?.image?.url ?? "",
+      /\/embed\/cards\/weapons\/long-sword\/demon-halberd\.png\?v=/,
+    );
+    const links = w.components?.[0]?.components.map((b) => b.type === 2 && b.url);
+    assert.deepEqual(links, [
       "https://mhfu.vallode.com/blacksmith/long-sword/demon-halberd/",
-    );
-    assert.ok(
-      w.embeds?.[0]?.fields?.some((f) => f.name === "Element" && f.value === "Thunder 180"),
-    );
+      "https://mhfu.vallode.com/blacksmith/long-sword/",
+    ]);
   });
 
   it("tells only the asker when nothing matches", async () => {
     const m = messageOf(await call(command("monster", "name", "zzzzqqq")));
+    assert.equal(m.flags, 1 << 6);
+  });
+});
+
+describe("/quest", () => {
+  it("lists its goal, monsters with their HP, and its main rewards", async () => {
+    const m = messageOf(await call(command("quest", "name", "q:g-rank:3219")));
+    const embed = m.embeds?.[0];
+    assert.equal(embed?.title, "Diamond Dust");
+    assert.equal(embed?.url, "https://mhfu.vallode.com/quests/g-rank/3219/");
+    assert.equal(embed?.author?.name, "Guild G★3 · Hunting quest");
+    assert.match(embed?.description ?? "", /^\*\*Hunt all of the Large Monsters\*\*\n/);
+    const field = (name: string) => embed?.fields?.find((f) => f.name === name)?.value;
+    assert.equal(field("Zenny"), "Fee 2,500z · Reward 30,000z · 2,300 GP");
+    assert.equal(
+      field("Monsters"),
+      "[Tigrex](https://mhfu.vallode.com/monsters/flying-wyvern/tigrex/) · 4,000 HP\n" +
+        "[Rajang](https://mhfu.vallode.com/monsters/pelagus/rajang/) · 3,600 HP",
+    );
+    assert.match(field("Main rewards") ?? "", /^Hvy Rajang Fang 16%\n/);
+    assert.match(
+      field("Main rewards") ?? "",
+      /\[…and \d+ more\]\(https:\/\/mhfu\.vallode\.com\/quests\/g-rank\/3219\/\)$/,
+    );
+    const links = m.components?.[0]?.components.map((b) => b.type === 2 && [b.label, b.url]);
+    assert.deepEqual(links, [
+      ["Page", "https://mhfu.vallode.com/quests/g-rank/3219/"],
+      ["Guild G Rank quests", "https://mhfu.vallode.com/quests/g-rank/"],
+    ]);
+  });
+
+  it("finds quests by title first, then by the monsters in them", async () => {
+    const r = await call(
+      interaction(InteractionType.Autocomplete, "quest", [
+        { name: "name", type: 3, value: "rajang", focused: true },
+      ]),
+    );
+    const names = (r as { data: { choices: { name: string }[] } }).data.choices.map((c) => c.name);
+    assert.ok(
+      names.slice(0, 5).every((n) => /Rajang/.test(n)),
+      names.join(", "),
+    );
+    assert.ok(names.includes("Diamond Dust (Guild G★3)"));
+    // Two Training School quests share a title and star level: their maps tell them apart.
+    assert.ok(names.includes("Rajang Training (Training School ★5, Old Volcano)"));
+  });
+
+  it("says which quest unlocks it", async () => {
+    const q = index.quests.find((e) => e.requires?.path)!;
+    const m = messageOf(await call(command("quest", "name", `q:${q.hub}:${q.id}`)));
+    const { title, where, path } = q.requires!;
+    assert.equal(
+      m.embeds?.[0]?.fields?.find((f) => f.name === "Unlocked by")?.value,
+      `[${title}](https://mhfu.vallode.com${path}) (${where})`,
+    );
+  });
+
+  it("gives each spawn of a monster its own HP", async () => {
+    const m = messageOf(await call(command("quest", "name", "q:g-rank:3213")));
+    const monsters = m.embeds?.[0]?.fields?.find((f) => f.name === "Monsters")?.value;
+    assert.match(monsters ?? "", /^\[Rajang\]\([^)]+\) ×2 · [\d,]+ \/ [\d,]+ HP$/);
+  });
+
+  it("keeps the game's asterisks out of markdown", async () => {
+    const q = index.quests.find((e) => e.title === "The Poison Gas")!;
+    const m = messageOf(await call(command("quest", "name", `q:${q.hub}:${q.id}`)));
+    assert.match(m.embeds?.[0]?.description ?? "", /\\\*cough\\\* While/);
+  });
+
+  it("finds a monster's quests by its nickname", async () => {
+    const r = await call(
+      interaction(InteractionType.Autocomplete, "quest", [
+        { name: "name", type: 3, value: "fatty", focused: true },
+      ]),
+    );
+    const names = (r as { data: { choices: { name: string }[] } }).data.choices.map((c) => c.name);
+    assert.ok(names.includes("Legendary Black Dragon (Guild HR ★8)"), names.join(", "));
+  });
+
+  it("fits every quest inside Discord's embed limits", () => {
+    for (const q of index.quests) {
+      const reply = lookupReply(index, "quest", `q:${q.hub}:${q.id}`, "https://mhfu.vallode.com");
+      const e = reply!.embeds[0]!;
+      const total =
+        (e.title?.length ?? 0) +
+        (e.description?.length ?? 0) +
+        (e.author?.name.length ?? 0) +
+        (e.fields ?? []).reduce((n, f) => n + f.name.length + f.value.length, 0);
+      assert.ok(total <= LIMITS.embedTotal, q.title);
+      assert.ok(
+        (e.fields ?? []).every((f) => f.value.length <= LIMITS.fieldValue),
+        q.title,
+      );
+    }
+  });
+});
+
+describe("a monster's tabs", () => {
+  const rathalos = index.monsters.find((m) => m.name === "Rathalos")!;
+  const press = (customId: string, by = "42", values?: string[]) => ({
+    ...interaction(InteractionType.MessageComponent, ""),
+    data: { custom_id: customId, component_type: values ? 3 : 2, ...(values && { values }) },
+    member: { user: { id: by, username: "hunter" } },
+    message: { id: "9", interaction_metadata: { user: { id: "42", username: "hunter" } } },
+  });
+  const updated = (r: InteractionResponse): MessageData => {
+    assert.equal(r.type, ResponseType.UpdateMessage);
+    return (r as { data: MessageData }).data;
+  };
+
+  it("opens Drops at High Rank, with a menu of the other ranks", async () => {
+    const m = updated(await call(press(`mt:${rathalos.id}:drops`)));
+    assert.equal(m.embeds?.[0]?.title, "Rathalos · High Rank drops");
+    assert.match(
+      m.embeds?.[0]?.image?.url ?? "",
+      /\/embed\/cards\/drops\/rathalos\/high-rank\.png\?v=/,
+    );
+    const menu = m.components?.[1]?.components[0];
+    assert.equal(menu?.type, 3);
+    assert.deepEqual(
+      menu?.type === 3 && menu.options.map((o) => [o.value, !!o.default]),
+      rathalos.dropRanks.map((r) => [r.rank, r.rank === "high-rank"]),
+    );
+  });
+
+  it("shows the rank the menu picks", async () => {
+    const m = updated(await call(press(`mr:${rathalos.id}`, "42", ["g-rank"])));
+    assert.equal(m.embeds?.[0]?.title, "Rathalos · G Rank drops");
+    assert.match(m.embeds?.[0]?.image?.url ?? "", /\/drops\/rathalos\/g-rank\.png/);
+  });
+
+  it("lists the quests it's hunted in, by board, linked", async () => {
+    const m = updated(await call(press(`mt:${rathalos.id}:quests`)));
+    const fields = m.embeds?.[0]?.fields ?? [];
+    assert.equal(fields[0]?.name, "Village");
+    assert.match(
+      fields[0]?.value ?? "",
+      /^★\d \[[^\]]+\]\(https:\/\/mhfu\.vallode\.com\/quests\/village\/\d+\/\)/,
+    );
+    assert.ok(fields.every((f) => f.value.length <= 1024));
+  });
+
+  it("goes back to the card", async () => {
+    const m = updated(await call(press(`mt:${rathalos.id}:card`)));
+    assert.match(m.embeds?.[0]?.image?.url ?? "", /\/embed\/cards\/monsters\/rathalos\.png/);
+  });
+
+  it("gives anyone but the asker a copy of their own", async () => {
+    const m = messageOf(await call(press(`mt:${rathalos.id}:drops`, "7")));
+    assert.equal(m.flags, 1 << 6);
+    assert.equal(m.embeds?.[0]?.title, "Rathalos · High Rank drops");
+  });
+
+  it("answers a button it doesn't know", async () => {
+    const m = messageOf(await call(press("zz:1")));
     assert.equal(m.flags, 1 << 6);
   });
 });
@@ -218,7 +396,7 @@ describe("/sets", () => {
     const embed = edits[0]?.embeds?.[0];
     const url = new URL(embed?.url ?? "");
     assert.equal(url.pathname, "/set-builder/");
-    assert.deepEqual(url.searchParams.getAll("skill"), ["Evade +2", "Auto Reload"]);
+    assert.deepEqual(url.searchParams.getAll("skill"), ["Evade +2", "Auto-Reload"]);
     assert.equal(url.searchParams.get("type"), "gunner");
     assert.equal(url.searchParams.get("rank"), "g-rank");
     assert.deepEqual(url.searchParams.getAll("never"), ["Fatalis"]);

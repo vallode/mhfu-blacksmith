@@ -5,6 +5,14 @@ The mods, the disc code and the code loader that randomfu builds on.
 read the section for the option you're changing. `docs/code-loader.md` has
 the loader's design.
 
+## Releases
+
+A PR that makes the same settings give a different disc adds a release at
+the top of `src/releases.ts`, versioned by the day, and one at the top of
+randomfu's `src/releases.ts` naming it (README, "Versions and release
+notes"). The notes are for players: what they'll notice, under the option
+it's about, and whether their save carries over.
+
 ## HUD text in the blob
 
 The blob (`blob/*.c`: damage numbers, the START menu's window, photo mode's
@@ -26,5 +34,4 @@ its own `~C` colour codes. These aren't the bookshelf rules in
   `~B` button icons; the plain one doesn't.
 - Text the blob writes is English on every disc.
 - Keep the blob's `rf_` names and `rf.h`: they're from before the split.
-  The disc file is `WHTSTN.BIN`, Whetstone shortened the way the game
-  shortens names ("Wht Fatalis", "DetachedStnTail") to fit ISO 9660's 8.3.
+  The disc file is `WHTSTN.BIN`.

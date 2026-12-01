@@ -130,6 +130,7 @@ section("Validating IDs and strings…");
     "combinations.json",
     "farm.json",
     "awards.json",
+    "kitchen.json",
     ...weaponTypes.map((t) => `weapons/${t}.json`),
     ...ARMOR_SLOTS.map((s) => `armor/${s}.json`),
     ...monsterFiles.map((f) => `monsters/${f}`),
@@ -179,6 +180,25 @@ section("Validating IDs and strings…");
     stale("en", en, kind, new Set(awardIds));
     for (const id of awardIds)
       if (!en[kind]?.[id]) error(`awards.json: award ${id} has no ${kind} in data/strings/en.json`);
+  }
+  // The kitchen's text, by its records' ids. Every record has a name (a skill
+  // may have no description: Mega Lucky Cat's isn't in the article book).
+  const kitchen = readRawData<Record<string, { id: number }[]>>(dataDir, "kitchen.json");
+  const kitchenIds = (records: string) => new Set(kitchen[records]!.map((r) => String(r.id)));
+  for (const [kind, records, required] of [
+    ["kitchen_category", "categories", true],
+    ["kitchen_ingredient", "ingredients", true],
+    ["kitchen_taste", "tastes", true],
+    ["kitchen_skill", "skills", true],
+    ["kitchen_skill_description", "skills", false],
+    ["kitchen_chef_name", "chef_names", true],
+  ] as const) {
+    const ids = kitchenIds(records);
+    stale("en", en, kind, ids);
+    if (required)
+      for (const id of ids)
+        if (!en[kind]?.[id])
+          error(`kitchen.json: ${records} ${id} has no ${kind} in data/strings/en.json`);
   }
 
   console.log(
@@ -304,7 +324,6 @@ for (const file of fs
   .sort()
   .filter((e) => e.endsWith(".json"))) {
   const slot = file.replace(/\.json$/, "");
-  const craftingFile = path.join(armorDataDir, file);
 
   const data = readData(dataDir, "armor", file) as {
     armor: Record<string, unknown>[];
@@ -444,7 +463,6 @@ for (const file of fs
   .sort()
   .filter((e) => e.endsWith(".json"))) {
   const category = file.replace(/\.json$/, "");
-  const jsonFile = path.join(monsterDataDir, file);
 
   const data = readData(dataDir, "monsters", file) as {
     monsters: Record<string, unknown>[];

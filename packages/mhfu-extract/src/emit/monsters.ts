@@ -15,7 +15,10 @@
  * part's flinch threshold (`hitzones.ts` `readFlinchThresholds`).
  * `base_size` and `crowns` are its size at 100 percent and its crown
  * thresholds (`monsters/sizes.ts`). `small` marks the game's small monsters
- * (the chunk's quest multiplier set, `monsters/multipliers.ts`).
+ * (the chunk's quest multiplier set, `monsters/multipliers.ts`). `roar`,
+ * `wind` and `tremor` are the strongest of each it can make
+ * (`monsters/effects.ts`), `item_effects` what traps, bombs and meat do
+ * to it (`monsters/item-effects.ts`), null where that couldn't be read.
  * `description` is the game's description of it or of the monster it's a
  * subspecies of (`monsters/bestiary.ts`).
  *
@@ -33,6 +36,8 @@ import type {
 } from "../monsters/hitzones.js";
 import { codeBreaks, type BreakDamage } from "../overlay/breaks.js";
 import type { CapBreakTable, CarveTables, RewardEntry, RewardRank } from "../monsters/rewards.js";
+import type { Roar, SiteEffects, Wind } from "../monsters/effects.js";
+import type { ItemEffects } from "../monsters/item-effects.js";
 import { crownsFor, type Crowns, type SizeTables } from "../monsters/sizes.js";
 import { MONSTER_OVERLAY, parseDropSlot } from "../overlay/monsters.js";
 import { getNameResolver } from "../strings/names.js";
@@ -84,6 +89,21 @@ export interface EmittedMonster {
   crowns?: Crowns;
   /** The game's small monsters: the chunk's quest multiplier set is 0 (`multipliers.ts`). */
   small?: boolean;
+  /**
+   * Its strongest roar: small (Earplug stops it) or large (only HG
+   * Earplug). These three are null for none where they were read (an EU
+   * disc), so build-data drops a committed value; absent where they weren't.
+   */
+  roar?: Roar | null;
+  /** Its strongest wind pressure, by the Wind Pressure skill that stops it. */
+  wind?: Wind | null;
+  /** It can make tremors (Quake Res stops them). */
+  tremor?: true | null;
+  /**
+   * What traps, bombs and meat do to it (EU disc); null inside where it is
+   * immune, and null as a whole where the extractor couldn't read it.
+   */
+  item_effects?: ItemEffects | null;
 }
 
 /** A status tolerance (`hitzones.ts` `StatusTolerance`) in the site's keys. */
@@ -184,6 +204,10 @@ export interface MonsterTables {
   sizes?: SizeTables | null;
   /** The game's monster list and descriptions (EU only); absent, monsters get no description. */
   bestiary?: BestiaryEntry[] | null;
+  /** Roars, wind and tremors by emID (EU only); absent, monsters get none. */
+  effects?: Map<number, SiteEffects> | null;
+  /** Trap, bomb and meat effects by emID (EU only); absent, monsters get none. */
+  itemEffects?: Map<number, ItemEffects> | null;
 }
 
 const BREAK_LABEL = /^break\s+/i;
@@ -283,6 +307,14 @@ export function emitMonsters(tables: MonsterTables): EmitOutput {
       const crowns = crownsFor(tables.sizes, entry.id);
       if (crowns) monster.crowns = { mini: crowns.mini, silver: crowns.silver, gold: crowns.gold };
     }
+    const effects = tables.effects?.get(entry.id);
+    if (effects) {
+      monster.roar = effects.roar ?? null;
+      monster.wind = effects.wind ?? null;
+      monster.tremor = effects.tremor ?? null;
+    }
+    // A species left out of a read map gets null, so build-data drops its old value.
+    if (tables.itemEffects) monster.item_effects = tables.itemEffects.get(entry.id) ?? null;
 
     if (entry.hitzones && chunk.hitzones) {
       const hitzones: Record<string, Record<string, number>> = {};

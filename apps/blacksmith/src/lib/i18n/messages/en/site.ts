@@ -16,8 +16,11 @@ export const site = {
     items: "Items",
     maps: "Maps",
     veggieElder: "Veggie Elder",
+    kitchen: "Kitchen",
     sets: "Sets",
     wishlist: "Wishlist",
+    damage: "Damage",
+    compare: "Compare",
     hunter: "Hunter",
     options: "Options",
     home: "Home",
@@ -55,8 +58,12 @@ export const site = {
     progress: "Progress",
     questProgress: {
       label: "Quest progress",
-      note: "The highest guild quest you can take. Weapons and armor that need materials from later quests are hidden. Village quests count as Low Rank.",
+      note: "The highest guild quest you can take. Weapons and armor that need materials from later quests are faded in the trees. Village quests count as Low Rank.",
       all: "Show all",
+    },
+    hideOutOfReach: {
+      label: "Hide out of reach",
+      note: "Leave the weapons and armor past your quest progress out of the trees, rather than fading them.",
     },
     hunter: "Hunter",
     hunterNote: (link: ReactNode): ReactNode => [
@@ -170,23 +177,6 @@ export const site = {
     finish: "Finish downloading",
     download: "Download for offline",
     clear: "Clear offline data",
-    toast: {
-      title: "Download for offline",
-      partial: (cached: number, total: number) =>
-        `Partially cached (${cached}/${total}). Finish downloading so the smithy works without a connection.`,
-      prompt:
-        "Save weapon, armor, and monster data so search and browsing work without a connection.",
-      download: "Download",
-      notNow: "Not now",
-      progress: (cached: number, total: number, percent: number) =>
-        `Downloading… ${cached}/${total} (${percent}%)`,
-      readyTitle: "Ready offline",
-      ready: (cached: number, total: number) =>
-        `${cached} of ${total} files cached — the smithy works without a connection.`,
-      failedTitle: "Download failed",
-      failed: "Check your connection and try again.",
-      retry: "Retry",
-    },
     fallback: {
       notSaved: "This page hasn't been saved for offline use.",
       reconnect: "Reconnect and open it once, and it'll be available offline from then on.",

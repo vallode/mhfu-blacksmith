@@ -1,6 +1,6 @@
 /**
  * The Whetstone web app's builder page: a step-by-step walk over
- * `WHETSTONE_OPTIONS`. The steps are the disc, a preset, one step per group
+ * `PAGE_OPTIONS`, Whetstone's options but the ones switched in game. The steps are the disc, a preset, one step per group
  * of option sections (steps.ts), a review, and the run.
  *
  * Runs happen in a worker. The finished ISO is assembled as a Blob from
@@ -21,12 +21,14 @@ import {
   type WhetstoneKey,
   type WhetstoneSettings,
 } from "whetstone/src/settings.js";
-import { WHETSTONE_VERSION } from "whetstone/src/version.js";
+import { WHETSTONE_VERSION, formatWhetstoneVersion } from "whetstone/src/version.js";
 import type { Request, Response, Segment } from "./protocol.js";
 import {
   OPTION_STEPS,
+  PAGE_OPTIONS,
   PRESETS,
   SECTION_ICONS,
+  pageSettings,
   presetSettings,
   type Preset,
   type Sprite,
@@ -68,15 +70,38 @@ const discOk = () => disc?.supported === true;
 
 // ---------------------------------------------------------------- the worker
 
-const worker = new Worker("worker.js");
+let worker: Worker | null = null;
 let pending: ((response: Response) => void) | null = null;
 let onLog: (line: string) => void = () => {};
-worker.onmessage = (event: MessageEvent<Response>) => {
-  if (event.data.type === "log") return onLog(event.data.line);
+
+function failPending(message: string): void {
   const resolve = pending;
   pending = null;
-  resolve?.(event.data);
-};
+  if (worker) {
+    worker.terminate();
+    worker = null;
+  }
+  resolve?.({ type: "error", message });
+}
+
+function getWorker(): Worker {
+  if (!worker) {
+    worker = new Worker("worker.js");
+    worker.onmessage = (event: MessageEvent<Response>) => {
+      if (event.data.type === "log") return onLog(event.data.line);
+      const resolve = pending;
+      pending = null;
+      resolve?.(event.data);
+    };
+    worker.onerror = (event: ErrorEvent) => {
+      failPending(event.message || "The background worker crashed.");
+    };
+    worker.onmessageerror = () => {
+      failPending("Could not read a message from the background worker.");
+    };
+  }
+  return worker;
+}
 
 /** One request at a time: the worker answers in order, so each answer goes to its own request. */
 let queue: Promise<unknown> = Promise.resolve();
@@ -85,12 +110,21 @@ function ask(request: Request): Promise<Response> {
     () =>
       new Promise<Response>((resolve) => {
         pending = resolve;
-        worker.postMessage(request);
+        try {
+          getWorker().postMessage(request);
+        } catch (error) {
+          failPending(error instanceof Error ? error.message : String(error));
+        }
       }),
   );
   queue = next.catch(() => {});
   return next;
 }
+
+window.addEventListener("pagehide", () => {
+  for (const url of urls) URL.revokeObjectURL(url);
+  urls.length = 0;
+});
 
 // ---------------------------------------------------------------- small helpers
 
@@ -151,7 +185,7 @@ function restore(): void {
     // An option missing from them is newer, so it keeps its default; one no longer here is dropped.
     const known = new Set<string>(WHETSTONE_OPTIONS.map((o) => o.key));
     const kept = Object.fromEntries(Object.entries(stored.settings).filter(([k]) => known.has(k)));
-    settings = applyWhetstoneSettings(defaultWhetstoneSettings(), kept);
+    settings = pageSettings(applyWhetstoneSettings(defaultWhetstoneSettings(), kept));
   } catch {
     // Missing or damaged: keep the defaults.
   }
@@ -275,45 +309,7 @@ function renderOption(option: OptionDef<WhetstoneKey>): HTMLElement {
     }
     wrap.append(optionText(option, null), group);
   }
-  if (option.key === "mods.nodeMap") wrap.append(nodeMapPreview());
   return wrap;
-}
-
-/**
- * The map screen's picture as "Gathering nodes on the area map" leaves it,
- * for the Great Forest: the site's copy of its texture, at its 160x160
- * pixels, with a marker on each node as Whetstone's patch draws them.
- */
-function nodeMapPreview(): HTMLElement {
-  const { texture, size, marker, onArtAlpha, colors, points } = NODE_MAP_PREVIEW;
-  const canvas = el("canvas", {
-    class: "node-map",
-    width: String(size),
-    height: String(size),
-    role: "img",
-    "aria-label": "The Great Forest's map with its gathering nodes marked",
-  });
-  const context = canvas.getContext("2d", { willReadFrequently: true })!;
-  const picture = new Image();
-  picture.src = `images/area-maps/${texture}.png`;
-  picture
-    .decode()
-    .then(() => {
-      context.drawImage(picture, 0, 0, size, size);
-      // As the patch does: a node off the art (where the game draws nothing) gets no marker.
-      const art = context.getImageData(0, 0, size, size).data;
-      const half = (marker - 1) / 2;
-      for (const [kind, x, y] of points) {
-        if (x < 0 || y < 0 || x >= size || y >= size) continue;
-        if (art[(y * size + x) * 4 + 3]! <= onArtAlpha) continue;
-        context.fillStyle = `rgb(${colors[kind].join(" ")})`;
-        context.fillRect(x - half, y - half, marker, marker);
-      }
-    })
-    .catch(() => {
-      // The picture didn't load: the preview stays empty.
-    });
-  return canvas;
 }
 
 function buildOptionPanels(): void {
@@ -321,7 +317,7 @@ function buildOptionPanels(): void {
     const panel = el("section", { class: "panel", "data-step": step.id, hidden: "" });
     if (step.intro) panel.append(el("p", { class: "intro" }, step.intro));
     for (const section of step.sections ?? []) {
-      const options = WHETSTONE_OPTIONS.filter((o) => o.section === section);
+      const options = PAGE_OPTIONS.filter((o) => o.section === section);
       if (options.length === 0) continue;
       const block = el("div", { class: "option-section" });
       // A step of one section already has its name as the title.
@@ -375,7 +371,7 @@ function buildPresets(): void {
 
 /** Brings the page in line with `settings`, the files and the current step. */
 function render(): void {
-  for (const option of WHETSTONE_OPTIONS) {
+  for (const option of PAGE_OPTIONS) {
     const wrap = document.querySelector<HTMLElement>(`[data-key="${option.key}"]`)!;
     const value = settings[option.key];
     const active = isWhetstoneActive(settings, option);
@@ -501,7 +497,7 @@ function renderSummary(preset: Preset | undefined): void {
   group(byId("start"), [{ text: `Preset: ${preset ? preset.name : "none (custom settings)"}` }]);
   for (const step of OPTION_STEPS) {
     const lines: { text: string; off?: boolean }[] = [];
-    for (const option of WHETSTONE_OPTIONS.filter((o) => step.sections?.includes(o.section))) {
+    for (const option of PAGE_OPTIONS.filter((o) => step.sections?.includes(o.section))) {
       if (!isWhetstoneActive(settings, option)) continue;
       const value = settings[option.key];
       lines.push(
@@ -523,7 +519,7 @@ function blocker(step: string): string | null {
     if (!iso) return "Choose your disc image first.";
     if (checking) return "Still checking your disc…";
     if (checkError) return checkError;
-    if (!discOk()) return "That disc isn't supported: use the EU, JP or FUC disc.";
+    if (!discOk()) return "That disc isn't supported: use the EU, US, JP or FUC disc.";
   }
   return null;
 }
@@ -643,7 +639,7 @@ async function checkFiles(): Promise<void> {
   checked(
     r.supported
       ? `${r.discId}${region} is supported. Ready when you are!`
-      : `${r.discId ?? "This disc"}${region} isn't supported (the EU, JP and FUC discs are).`,
+      : `${r.discId ?? "This disc"}${region} isn't supported (the EU, US, JP and FUC discs are).`,
     r.supported ? "ok" : "err",
   );
   render();
@@ -673,13 +669,19 @@ function droppable(): void {
 
 /**
  * For testing in game, from the address: `?poogie-test` makes a happy Poogie
- * always give the rarest reward and `?loader-demo` adds the code loader's
- * demo. Neither is for play.
+ * always give the rarest reward, `?perks-board` opens the Guild perks' design
+ * board at the Guild Hall Felyne, `?pact-test` starts the Hunter's Pact's
+ * milestones and Guild Points high, `?loader-demo` adds the code loader's demo,
+ * and `?loader-memory` puts the loader's blob in memory it allocates instead
+ * of Guild Card slots. None is for play.
  */
 const params = new URLSearchParams(location.search);
 const testing = {
   poogieTest: params.has("poogie-test"),
+  perksBoard: params.has("perks-board"),
+  pactTest: params.has("pact-test"),
   loaderDemo: params.has("loader-demo"),
+  loaderMemory: params.has("loader-memory"),
 };
 
 function outputName(file: File): string {
@@ -776,13 +778,13 @@ function init(): void {
       const { settings: decoded, version } = decodeWhetstoneSettings(
         $<HTMLInputElement>("paste").value,
       );
-      settings = decoded;
+      settings = pageSettings(decoded);
       render();
       say(
         $("share-status"),
         version === WHETSTONE_VERSION
           ? "Loaded the settings string."
-          : `Loaded. It was made with Whetstone v${version} and this is v${WHETSTONE_VERSION}: the options are the same, the patches may differ.`,
+          : `Loaded. It was made with Whetstone ${formatWhetstoneVersion(version)} and this is ${WHETSTONE_VERSION}: the options are the same, the patches may differ.`,
         "ok",
       );
     } catch (error) {
@@ -795,7 +797,10 @@ function init(): void {
     const file = input.files?.[0];
     if (!file) return;
     try {
-      settings = whetstoneSettingsFromJson(await file.text());
+      if (file.size > 256 * 1024) {
+        throw new SettingsError("That file is too large to be a Whetstone settings JSON file.");
+      }
+      settings = pageSettings(whetstoneSettingsFromJson(await file.text()));
       render();
       say($("share-status"), `Loaded ${file.name}.`, "ok");
     } catch (error) {

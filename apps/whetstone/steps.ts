@@ -1,7 +1,8 @@
 /**
  * What the builder (app.ts) is made of, as plain data so tests can check it:
- * the option steps, each a group of `OptionDef.section`s from
- * `WHETSTONE_OPTIONS`, the sprites beside them, and the presets.
+ * the options it shows (`PAGE_OPTIONS`: not the camera and HUD, which are
+ * switched in game), the option steps, each a group of their
+ * `OptionDef.section`s, the sprites beside them, and the presets.
  */
 import {
   WHETSTONE_OPTIONS,
@@ -24,48 +25,67 @@ export interface Step extends Sprite {
   intro?: string;
 }
 
+/**
+ * Option sections the page leaves out. Each of their options is switched in
+ * game from the START menu's Whetstone entry, so a disc starts with the
+ * defaults and the save keeps the player's choice.
+ */
+export const IN_GAME_SECTIONS: readonly string[] = ["Camera", "HUD"];
+
+/** The options the page shows: all but those in `IN_GAME_SECTIONS`. */
+export const PAGE_OPTIONS = WHETSTONE_OPTIONS.filter((o) => !IN_GAME_SECTIONS.includes(o.section));
+
+/** `settings` with every option the page leaves out at its default. */
+export function pageSettings(settings: WhetstoneSettings): WhetstoneSettings {
+  const defaults = defaultWhetstoneSettings();
+  const out = { ...settings } as Record<string, unknown>;
+  for (const o of WHETSTONE_OPTIONS) {
+    if (IN_GAME_SECTIONS.includes(o.section)) out[o.key] = defaults[o.key];
+  }
+  return out as unknown as WhetstoneSettings;
+}
+
 const optionSteps: Step[] = [
   {
-    id: "camera",
-    title: "Camera",
-    icon: "binoculars",
-    tint: "var(--color-gem-cyan)",
-    sections: ["Camera"],
-    intro:
-      "How the camera sees the hunt. Those marked In game can be switched any time from the START menu's Whetstone entry.",
-  },
-  {
-    id: "hud",
-    title: "HUD",
-    icon: "fluid",
-    tint: "var(--color-gem-red)",
-    sections: ["HUD"],
-    intro:
-      "What the game knows but doesn't show: monster health, damage dealt, attacks about to land.",
-  },
-  {
-    id: "comfort",
-    title: "Quality of life",
+    id: "quests",
+    title: "Quests",
     icon: "ticket",
     tint: "var(--color-gem-green)",
+    sections: ["Reward screen", "Quest end", "Key quests", "Monster List"],
+    intro: "Less waiting after a hunt, and more on the quest board and Monster List.",
+  },
+  {
+    id: "village",
+    title: "Village & hall",
+    icon: "sac",
+    tint: "var(--color-gem-orange)",
     sections: [
-      "Reward screen",
-      "Pokke Farm",
+      "Pokke Village",
+      "House",
+      "Guild Hall",
       "Item pouch",
+      "Pokke Farm",
       "Improve pips",
-      "Key quests",
-      "Quest end",
-      "Area map",
-      "Monster List",
+      "Hair & Clothes",
     ],
-    intro: "Less waiting, fewer menus, and more on the game's own screens.",
+    intro: "Fewer trips home and fewer menus between hunts.",
+  },
+  {
+    id: "perks",
+    title: "Guild perks",
+    icon: "coin",
+    tint: "var(--color-gem-yellow)",
+    sections: ["Guild perks"],
+    intro:
+      "A sea chart of perks at the Guild Hall Felyne, bought for good with Guild Points and opened by what you hunt and where you quest.",
   },
   {
     id: "monsters",
-    title: "Monsters & Poogie",
+    title: "Monsters",
     icon: "dragon",
-    sections: ["Monster stats", "Elite monsters", "Weapons", "Poogie"],
-    intro: "How monsters fight, the odd elite, element on heavy hits, and Poogie's luck.",
+    sections: ["Monster stats", "Elite monsters", "Hunter's Pact", "Weapons"],
+    intro:
+      "How monsters fight, the odd elite, pacts for bigger rewards, and element on heavy hits.",
   },
   {
     id: "boot",
@@ -79,9 +99,7 @@ const optionSteps: Step[] = [
 
 // A section no step claims still gets a step, so a new option always shows up.
 const claimed = new Set(optionSteps.flatMap((s) => s.sections ?? []));
-const unclaimed = [...new Set(WHETSTONE_OPTIONS.map((o) => o.section))].filter(
-  (s) => !claimed.has(s),
-);
+const unclaimed = [...new Set(PAGE_OPTIONS.map((o) => o.section))].filter((s) => !claimed.has(s));
 if (unclaimed.length > 0) {
   optionSteps.push({ id: "more", title: "More", icon: "deco", sections: unclaimed });
 }
@@ -91,17 +109,20 @@ export const OPTION_STEPS: readonly Step[] = optionSteps;
 /** The sprite beside each option section's heading, in steps of more than one section. */
 export const SECTION_ICONS: Record<string, Sprite> = {
   "Reward screen": { icon: "sac", tint: "var(--color-gem-orange)" },
+  "Pokke Village": { icon: "sac", tint: "var(--color-gem-yellow)" },
   "Pokke Farm": { icon: "ore", tint: "var(--color-gem-blue)" },
+  "Guild Hall": { icon: "coin", tint: "var(--color-gem-yellow)" },
   "Item pouch": { icon: "fluid", tint: "var(--color-gem-green)" },
+  House: { icon: "sac", tint: "var(--color-gem-yellow)" },
+  "Hair & Clothes": { icon: "helmet", tint: "var(--color-gem-pink)" },
   "Improve pips": { icon: "great-sword", tint: "var(--color-gem-orange)" },
   "Key quests": { icon: "star", tint: "var(--color-gem-yellow)" },
   "Quest end": { icon: "ticket", tint: "var(--color-gem-green)" },
-  "Area map": { icon: "binoculars" },
   "Monster List": { icon: "scroll", tint: "var(--color-gem-orange)" },
   "Monster stats": { icon: "ko" },
   "Elite monsters": { icon: "monsters/elder-dragon", tint: "var(--color-gem-slate)" },
+  "Hunter's Pact": { icon: "scale", tint: "var(--color-gem-slate)" },
   Weapons: { icon: "fire" },
-  Poogie: { icon: "meat", tint: "var(--color-gem-pink)" },
   Boot: { icon: "note", tint: "var(--color-gem-slate)" },
   Buttons: { icon: "ticket", tint: "var(--color-gem-yellow)" },
 };
@@ -114,65 +135,25 @@ export interface Preset {
   changes: Partial<WhetstoneSettings>;
 }
 
-const recommended: Partial<WhetstoneSettings> = {
-  "camera.photoMode": true,
-  "quests.keyLabel": true,
-  "mods.nodeMap": true,
-  "rewards.sendAll": true,
-  "smithy.improvePips": true,
-  "farm.harvestAll": true,
-  "pouch.bulkCombine": true,
-};
-
 export const PRESETS: readonly Preset[] = [
   {
     name: "Recommended",
     points: [
-      "Photo mode, key quest marks and gathering nodes on the area map",
-      "Send All to Item Box, improve pips, harvest all and bulk combine",
-      "The camera, HUD and monsters as the game has them",
-    ],
-    changes: recommended,
-  },
-  {
-    name: "Recommended + HUD",
-    points: [
-      "Everything in Recommended",
-      "Monster health, damage numbers and attack hitboxes",
-      "A wider camera further back, and a target camera on L",
-    ],
-    changes: {
-      ...recommended,
-      "hud.monsterHp": "always",
-      "hud.damageNumbers": "total",
-      "hud.attackHitboxes": true,
-      "camera.fov": "wide",
-      "camera.distance": "far",
-      "camera.target": "tap",
-    },
-  },
-  {
-    name: "Challenge",
-    points: [
-      "Everything in Recommended",
-      "Elite monsters, and monsters that attack more and stay in reach",
+      "Every mod Whetstone has, from Guild perks and hall meals to the Bestiary, and a ★ on the key quests",
+      "More aggressive monsters that spend less time out of reach, with combos, elites and the Hunter's Pact",
       "Heavy hits carry more element",
+      "Straight to the title screen",
     ],
     changes: {
-      ...recommended,
-      "elites.enabled": true,
+      "quests.keyLabel": true,
       "monsterAi.aggression": "more",
       "monsterAi.reach": "less",
+      "monsterAi.combos": true,
+      "elites.enabled": true,
+      "pact.enabled": true,
       "weapons.elementMotion": true,
+      "boot.skip": "title",
     },
-  },
-  {
-    name: "Defaults",
-    points: [
-      "Send All to Item Box, improve pips, harvest all, bulk combine and Poogie's luck",
-      "Everything else as the game has it",
-    ],
-    changes: {},
   },
 ];
 

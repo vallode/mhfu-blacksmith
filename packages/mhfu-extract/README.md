@@ -174,7 +174,7 @@ region-independent weapon-stat bytes at different real shifts per table:
 `weaponsGunner`/`decorationSkills`/`sharpnessTable`/`bowgunShotTable`/
 `bowChargeTable`/`dualAttributeWeapons`/`equipmentCreate`/
 `equipmentUpgrade`/`modelToWeaponType` vs. `0x2f60` for `itemTable`/
-`decorationValues`, all in the same EU EBOOT). English names are
+`decorationValues`, all in the same EU EBOOT). English equipment names are
 bootstrapped from the `mhp2g-patterns` enums (not disc strings), so table
 coverage for a region doesn't block English output either way.
 
@@ -210,8 +210,7 @@ signatureOffset }` map, it searches the target buffer for each table's
   knowledge — a declarative `tables: TableDescriptor[]` list (entry
   size/count, where known) plus `resolverForRegion(region) ->
 TableAddressResolver | null`. `null` means "no support at all for this
-  region yet" (e.g. MHP2G + `us`, since no US disc is available to derive
-  anything from); a non-null resolver that throws per-table (like
+  region yet"; a non-null resolver that throws per-table (like
   `SignatureResolver` does for anything outside `EU_ALL_SIGNATURES`) means
   "partial support — some tables work, ask for one you haven't validated
   and you'll get a clear error, not a wrong answer."
@@ -254,9 +253,12 @@ in `test/game-profile.test.ts`.
 
 Open:
 
-- **US**: `resolverForRegion("us")` is `null` — no US disc to derive
-  signatures from ([#37](https://github.com/vallode/mhfu-blacksmith/issues/37), which also covers other games such as
-  MH1/MHF1).
+- **US**: `resolverForRegion("us")` is EU's signature resolver: every
+  signature resolves once on the US EBOOT, each table 0x120 bytes after
+  EU's. The US DATA.BIN's table of contents is EU's, entry for entry, so
+  `loadFileList("us")` is EU's; only the code overlays' contents differ
+  (game_sub loads 0x100 higher). `extract` itself is still only run on JP
+  and EU.
 - **EU quests**: all 551 parse
   ([#36](https://github.com/vallode/mhfu-blacksmith/issues/36)). An earlier run
   skipped 32 because its unpack named EU files with JP indices: EU quest
@@ -264,8 +266,9 @@ Open:
   `m00001`-`m01013` and the last 32 real quests (`m30070` onwards) got
   non-quest names. A region-aware unpack (see "`DATA.BIN`") fixes it.
 - `diff` compares stats, not text: names come from the English
-  `mhp2g-patterns` enums for every region, except monster names on the EU
-  disc (see "Monster names"). Committed skill names are
+  `mhp2g-patterns` enums for every region, except monster, item and skill
+  names on the EU disc (see "Monster names", "Items" and "Skills"); `diff`
+  renames the extract by ID first ("Matching"). Committed skill names are
   rewritten to the extractor's spelling before comparing (see "Overlay
   data").
 
@@ -604,6 +607,18 @@ Kelbi (EU disc) by drawing them over the models: the wing capsules trace
 the membranes, the legs the legs, and the rows match the parts
 `overlay/monsters.json` maps them to.
 
+The part names came from the site's old data, matched to rows by value, so
+a name can sit on a row whose capsules are somewhere else. Every monster's
+rows were drawn this way and checked against their names. Six monsters
+(three families) were renamed to where their capsules are: Nargacuga's
+"back" row is the wing blades and tail tip (`blade-tailtip`) and its "neck"
+row runs on along the back (`neck-back`); the Fatalis trio's "face", "head"
+and "neck" rows are the head, the neck and the chest, and the row the site
+called "chest" has no capsules, so it is left out; and on the two Lao-Shan
+Lungs the "shoulder" row
+is the tail and the shoulders share the back's row, where the back and
+shoulder breaks are (the two rows' values are the same).
+
 - **Collision table** (`src/monsters/collision.ts`): the chunk's
   `CollisionPTR` (`+0x50`) points into `game_task.ovl` (Kelbi) or the
   monster's own `overlay/emNN.ovl` (Rathian). Monsters without an overlay
@@ -639,8 +654,12 @@ Open questions:
   and 0x300, on joint 1 or 2) around the body's centre, on a row that
   doesn't fit the place (Rathian's on her head's row). They are probably
   body collision, so `hitboxes.ts` skips records with bit 0x4 or 0x200, and
-  logs each skip; no other record seen has either bit. The other flag bits
-  (0x1, 0x2, 0x100, 0x20000, 0x40000, 0x8000000, ...) appear on whole bodies.
+  logs each skip; no other record seen has either bit. Bit 0x20000 marks
+  what are probably attack areas, also on row 0 and skipped: a sphere of
+  radius 350 around Kushala Daora's and Teostra's (and their variants')
+  bodies, their wind and fire aura, and four at Congalala's hips, likely
+  its fart. The other flag bits (0x1, 0x2, 0x100, 0x40000, 0x8000000, ...)
+  appear on whole bodies.
 - The second u16 (0 or 1) and the rest of the flags are unknown.
 - The `.ahi` rotation format, which capsules on rotated chains would need,
   and whether the game scales a capsule's radius with its joint.
@@ -697,9 +716,23 @@ reads 0):
 - **Site file**: `export-site` writes `public/models/monsters/emNN.attacks.json`:
   per attack, its motion slot, the frames (60 fps) it can hit in
   (`frame + 2·delay` up to `frame + 2·(delay + duration)`, delay and duration
-  being 30 Hz ticks), power, reaction, stun and capsules on their joints in
-  the bind pose. The 3D viewer shows them while the motion playing is in
-  that window.
+  being 30 Hz ticks), power, reaction, stun, guard knockback, element, statuses with their
+  buildup and capsules on their joints in the bind pose. The 3D viewer shows
+  them while the motion playing is in that window, and the monster page's
+  Attacks tab lists each motion's hits.
+- **Element**: row byte 9 (object +0x25) holds element bits: 0x04 fire,
+  0x10 water, 0x40 thunder, 0x20 dragon, 0x80 ice. The hunter damage
+  function (EU game_sub 0x09C42F00) takes the first of them set, in that
+  order, and scales the damage by `(100 − resistance) / 100`; no bit set is a
+  physical hit, and the file leaves `element` out. Bit 0x01, on nearly every
+  row, isn't tested there. Dragon is also on hits that look physical
+  (Tigrex's charges, the Rath family's bites, the elder dragons), and the
+  code cuts those by dragon resistance too.
+- **Guard and statuses** (`docs/monster-attacks.md`): row byte 0x08 is the
+  guard knockback; 0x0C and 0x0D hold status bits (`STATUS_BITS`: 0x0C 1
+  sleep, 2 poison, 4 paralysis; 0x0D 2 snowman, 4 soiled, 0x10 defense down)
+  with the buildup in 0x0E. They were named by matching the rows' numbers to
+  the Monster Hunter Wiki's per-attack figures (vallode/mhfu-blacksmith#122).
 - **Stun**: the row's stun byte is the hunter's dizzy build-up, not the
   monster's KO value. The hunter dizzies when the gauge reaches 50; the
   150-tick value is the delay before the gauge drains, and the Faint skill
@@ -707,11 +740,28 @@ reads 0):
   same files; most have stun 0, but the Blos roar and Rajang's motion 52
   carry 10.
 
+- **Action code** (`src/monsters/action-attacks.ts`): many attacks aren't
+  made by the spawner but by the action the monster is running, a function
+  it calls every tick with its progress in a step byte (+0x1D5): step 0
+  plays a motion, a later step waits on its frame (`FRAME_AT`, or
+  `FRAME_PAST` 0x08864408) and calls a factory. The raptors' bites and
+  pounces and most of Conga's and Congalala's attacks are made this way. The
+  functions calling a factory are found by walking the class's code (as
+  roars are, below), and each is run in the sandbox from step 0 with the
+  arguments its callers pass, the motion play calls hooked to start the
+  motion they ask for. After each tick the next goes on at every frame the
+  code asked about, or with the motion over, up to 16 ticks; the attacks
+  made join the spawner's.
+
 Gaps, logged by `export-site`: shapes on joints 0x7D-0x7F are placed by code
 (a sweep between two frames, or the object's own position) and are skipped;
-Bulldrome's attacks come from its action code, not its spawner, so it has
-none; and Mosswine, Bullfango, Felynes, Melynxes, Great Thunderbugs and
-Remobras make none this way either.
+attacks in motions the monster's own bank doesn't have are left out (a family
+shares its spawner and attack table, so a Gold Rathian's sweep also makes
+the attacks of Rathalos motions, and Basarios's makes Gravios's beam); an
+action branching on state from outside it (the hunter's place, a random
+draw) is followed only down the side the sandbox's state takes, so attacks
+on its other sides are missed; and Mosswine, Bullfango, Felynes, Melynxes,
+Great Thunderbugs and Remobras make none either way.
 
 ### Unused monster motions
 
@@ -787,10 +837,141 @@ type)`).
 
 Each monster's `flinch_thresholds` are the part durability records
 themselves (`hitzones.ts` `readFlinchThresholds`): per body part, the damage
-it takes before the monster flinches. On a flinch the game refills the
-part's counter (`+0x580 + part * 8`) from the record (EU `0x09AD3B10`),
-in some cases multiplied by the fourth float of the quest's stat
-multiplier row (EU `0x09AD3B88`, `multipliers.ts`: 1.0 to 2.5).
+it takes before the monster flinches. Read from the EU disc's `game_task`
+and checked against savestates:
+
+- **Damage, not a separate value.** Each frame the monster's update
+  (EU `0x09AC79F0`) takes each part's damage for the frame (`+0x3B8`, an
+  s16 per part, raw plus element) times its defense multiplier (`+0x384`)
+  off that part's counter (`+0x580 + part * 8`), at least 1 for a hit that
+  did any damage: the same number its HP loses. At 0 or below the monster
+  flinches, the part's flinch count (`+0x582`, at most 15) goes up and the
+  counter is refilled from the record (EU `0x09AD3B10`).
+- **No decay.** Nothing else writes the counter but the spawn (EU
+  `0x09AC90C0`) and the multiplayer sync (EU `0x09ACE0D8`/`0x09ACE1E8`),
+  so damage carries over however long it is since the last flinch.
+- **The record's last u16 is a mode** (`+0x4C2`), which is how many values
+  `flinch_thresholds` has: 1 is one counter for the whole body, which every
+  part's damage goes into; 8 is one per part; 9 adds part 8, which has no
+  hitboxes and, run out, calls the species' own code instead of flinching
+  (likely the tail cut).
+- **Quest scaling.** The refill and the spawn multiply the record by the
+  quest's fourth stat multiplier (EU `0x09AD3B88`, `multipliers.ts`: 1.0 to
+  2.5) only in quests with `scales_flinch` (`emit/quests.ts`
+  `FLINCH_SCALING_FLAG`), or for the parts a species' own code marks in the
+  monster's `+0x572` (EU `0x09AD3108`; Blangonga's parts 0-2, Congalala's
+  2-3, others not mapped).
+
+### Monster roars, wind and tremors
+
+Each monster's `roar` (`small`, `large`), `wind` (`weak`, `strong`,
+`dragon`) and `tremor` (`data/monsters/*.json`) are the strongest of each
+it makes, read from the EU disc by `monsters/effects.ts`. They are attack
+objects with no power, and the hunter's hit code (`game_task` EU
+`0x09A6B030`) switches on the row's reaction byte:
+
+| Reaction      | Effect      | Stopped by                                                |
+| ------------- | ----------- | --------------------------------------------------------- |
+| 6             | weak wind   | Low Wind Res (activation 130) and up                      |
+| 5             | strong wind | High Wind Res (131) and up                                |
+| 7             | dragon wind | Dragon Wind Breaker (132) only                            |
+| `0x13`-`0x14` | tremor      | Quake Resistance (181)                                    |
+| `0x16`-`0x19` | small roar  | Earplug (90) and up                                       |
+| `0x1A`-`0x1E` | large roar  | High Grade Earplug (91) only (`game_sub` EU `0x09C450E0`) |
+
+The rows come from the motion sweep (`sweepMonsterAttacks`) and from the
+class's code: `motion-use.ts`'s walker follows it to every call into an
+attack factory, and each call is run in the attack sandbox with the
+arguments the code gives it. The spawner (vtable `+0x80`) switches on the
+motion playing, so it is walked once per motion, knowing which.
+
+Species share classes (Blangonga, Congalala, Rajang, Blango and Conga are
+one; so are the Hermitaurs), so the walk follows one species at a time: a
+branch or switch on what is worked out from the species byte (`+0x1E8`),
+directly or through a function that tests it (one of the class's own
+methods among them: its `+0x54` is "is a Blango or a Conga", which skips
+the adults' tremor), takes only that species' side, while branches on
+anything else are followed both ways. Only rows with no power count, from
+either source. A motion counts only if the species' own motion bank
+(`emmodel/emNN.pac`) has it: a Hermitaur's has no slot 11, where a Daimyo
+Hermitaur roars. What the walk can't follow is reported as a warning, not
+taken as "none". With no roar, wind or tremor the fields are `null` in the
+extractor's output, and `build-data` removes a committed value.
+Kushala Daora's wind aura is code with no row and isn't counted.
+
+### Traps, bombs and meat
+
+Each monster's `item_effects` (`data/monsters/*.json`) says how long a
+Pitfall Trap or a Shock Trap holds it and a Flash Bomb blinds it, in ticks (30 a second), or
+`null` where it is immune; whether a Sonic Bomb affects it; and whether it
+eats meat (`null` where it doesn't). `monsters/item-effects.ts` reads them
+from the EU disc:
+
+- **Pitfall Trap.** The trap's hit (EU attack row `0x09C03830`) does no
+  damage and carries reaction 8, which only lands on hurtbox records whose
+  byte `+8` has bit 1 (`game_sub` EU `0x09C429B0`). The classifier makes it
+  result 4 unless the monster is in a trap already (`+0x5F0`), and each
+  family's code for that calls `game_task` EU `0x09AD85A8` for the hold time
+  (`+0x77A`): Tigrex and Nargacuga 624, Rajang 520 and Furious Rajang 312,
+  every other species 520, or 832 if it hadn't noticed a hunter (`+0x4B9`
+  before the hit) and 312 if enraged (`+0x638` bit `0x20`). That function
+  runs in the MIPS sandbox for each species in each state (`duration`,
+  `unnoticed`, `enraged`). What a family does with result 4 is
+  `PITFALL_REACTIONS` in `item-effects.ts`, checked against the records:
+  `escapes` (Yian Garuga while enraged, Nargacuga and Rajang unless
+  enraged, Furious Rajang while enraged; each is held after all while it is
+  asleep, paralysed, knocked out or tranquilised: `+0x521` holds the
+  ailment, 2, 4, 5 or 1), `stumbles` (Kushala Daora, Teostra and Lunastra trip and fly out),
+  or `null` (the Fatalis trio, both Lao-Shan Lungs and Shen Gaoren take
+  the hit but ignore it). The countdown stops while the monster is
+  paralysed or knocked out in the pit, and the fall and climb-out motions
+  come on top.
+- **Shock Trap.** The `emChunk` byte `+0x14C` (s8) picks one of four hold
+  times from a `game_task` table (EU `0x09BCF168`: 240, 300, 450, 600);
+  `-1` is immune. The trap's hit carries reaction 9, which the monster's
+  reaction classifier (EU `0x09AC7908`) turns into the shocked state only
+  where the byte isn't `-1`.
+- **Flash Bomb.** Each frame `game_task` EU `0x09AD3DF8` flags the monster
+  as flashed (`+0x638` bit `0x1000`) when it is in the flash's area, in
+  range and facing it, unless its species is on a list there (the Fatalis
+  trio, Lao-Shan Lung, Khezu, Gypceros, Plesioth, Kirin, the Hermitaurs,
+  Lavasioth, among others) or it is Diablos, Monoblos or Ukanlos under
+  ground (mode `+0x280` 4: `except_burrowed`). The classifier then calls the
+  class's flash method (vtable `+0xE4`), which blinds it for the `emChunk`
+  `+0x154` (s16) ticks; some classes' method is an empty `jr $ra`
+  (Bulldrome, Remobra, Great Thunderbug), so they are never blinded. The
+  check runs in the MIPS sandbox once per species, on the ground and under
+  it, with the flash placed so that range and facing always pass.
+- **Sonic Bomb.** The item (66) is thrown as kind 9 (EU pair table
+  `0x09BB7788`); 16 frames on it bursts into blast `0xD`, whose attack row
+  (EU `0x09C026E0` row `0x0E`) does no damage and carries reaction `0x1E`.
+  A hit with reaction `0x16`–`0x1E` only lands on the species' hurtbox
+  records (`emChunk` `+0x50`, `0x28` bytes each) whose byte `+8` has bit 2
+  (`game_sub` EU `0x09C42A80`), so most species are never touched. The
+  classifier makes it result `0x0F`, and each family's state machine
+  decides what that does in its own code; `SONIC_REACTIONS` in
+  `item-effects.ts` writes those cases down (`only`: burrowed, swimming,
+  invisible, flying, or during a short window of some Daimyo moves), and the
+  extractor checks it against the records on the disc. Shogun Ceanataur's
+  hurtboxes take the hit, but its family's code ignores it. `duration` is
+  the Diablos family's stuck time once forced out (em14 EU `0x09D24040`:
+  208 ticks).
+- **Meat.** A placed meat joins the monster manager's list (`+0x88`) with
+  its kind. Only the species on a list of emID compares in the monster's
+  think step (EU `0x09AC5D34`) look for it, and once a monster has noticed a
+  hunter (`+0x4B9`) only those on a second list (EU `0x09AC5E70`: Tigrex,
+  Nargacuga and both Congalala; `in_combat`) still do. The search also
+  waits until the monster's stamina is down to its `emChunk` `+0x14D` row's
+  threshold (60% of its most, for every species that eats). Eating adds a
+  buildup from a `game_sub` table (EU `0x09CE9D30`: 200 for each of
+  Poisoned, Drugged and Tainted Meat; `buildup`) to poison, sleep or
+  paralysis.
+
+Pitfall Traps, Shock Traps, Flash Bombs and Sonic Bombs match the item effect tables on mhp2g.com's monster pages, but for a
+few flash times there (Ukanlos and Vespoid Queen 5 s, where the disc has 7
+and 8), and its pitfall time of 20 s for most species, where the disc's hold
+is 17 s before the fall and climb-out motions. Its meat column leaves out four species the disc lets eat:
+Nargacuga, Blangonga, Gypceros and Cephadrome.
 
 ### Combinations
 
@@ -1209,7 +1390,10 @@ Known gaps and approximations, tracked in
     `{ u32 WepGunID, u32 flags }` pairs ending at 999, 0x40 bytes after
     `BGModTable`. Its 22 flag bits have their own layout
     (`RAPID_FIRE_BITS`). Four pairs of bits are variants of the same ammo
-    that the site doesn't distinguish.
+    that the site doesn't distinguish. `rapid_fire` is a list of
+    `{ name, level }`, named as the gun's ammo lists name the ammo
+    (`Flame S`, `ThunderS`, `RecovS`, `PoisnS`), with `level` only for ammo
+    that has several.
   - Bows: `BulletCharge` picks the `BowChargeTable` row and
     `RecoilCharge + 1` (at most 4) is the number of charges shown.
     `ShotCoatings` bits 1–6 are the coatings and bits 7–9 the poison,
@@ -1285,6 +1469,11 @@ Jungle (Day), after `10203` "Shadow in the Snow"). The disc doesn't say
 what unlocks a quest, so the prerequisites we know are hand-entered in
 `src/tables/quest-prerequisites.ts` and emitted as `requires` (the quest ID
 to clear first, else null).
+
+**`scales_flinch`** is the header quest type's `0x20000000` flag: with it
+the game scales flinch thresholds by the large monsters' `multipliers.status`
+(see "Monster breaks"). It is on the Guild's G-rank quests and some of the
+Village's and Training School's, not on the Guild's high-rank quests.
 
 **`urgent`** marks the 22 Urgent Quests, which unlock the next star level.
 Their flag on the disc isn't decoded, so they are hand-entered in
@@ -1522,11 +1711,18 @@ pixel = (local + stageOrigin) * zoom / size * 150 + (1 - zoom) * 76
 
 ### Items
 
-`src/emit/items.ts` writes each item's rarity, carry limit, price, icon and
-colour from the EBOOT's item table (`src/tables/items.ts`) to `items.json`,
-and `build-data` writes them into `data/items.json` by ID
-(`src/build/items.ts`), keeping the names, aliases and regions as committed.
+`src/emit/items.ts` writes each item's name, rarity, carry limit, price, icon
+and colour to `items.json`, and `build-data` writes them into
+`data/items.json` and `data/strings/en.json` by ID (`src/build/items.ts`),
+adding any item the files lack and keeping a renamed one's old name as an
+alias. The stats are from the EBOOT's item table (`src/tables/items.ts`).
 `item-icons` writes the icons themselves (see below).
+
+- **Names** (EU): table 1 of message file 19, indexed by ItemID
+  (`src/strings/skill-item-names.ts`). 15 IDs are `dummy` on the EU disc
+  (other releases' event tickets and items, 91–939): their committed names
+  stay, as do `regions`, aliases and the Japanese names. On other regions
+  `extract` names items from the `ItemID` enum, which `build-data` ignores.
 
 - **Layout**: 24 bytes per ItemID, the same layout as the decorations'
   table, which is entries 948–1116 of this one. The table runs on through
@@ -1565,6 +1761,43 @@ and `build-data` writes them into `data/items.json` by ID
   with the item's colour.
 - The three placeholder IDs (`placeholder` in `data/items.json`) get no
   stats.
+
+### Skills
+
+`src/emit/skills.ts` writes `skills.json` (EU only), and `build-data`'s
+`skills` target writes it into `data/skills.json` and the `skill` and
+`skill_activation` strings by `SkillID` (`src/build/skills.ts`).
+
+- **Names**: table 0 of message file 19. A tree's is at 806 + its `SkillID`,
+  an activation's at 906 + its ID.
+- **Activation table** (EU `0x089B7B60`, found by its first bytes): 7 bytes
+  per tree, Paralysis (2) to Auto-Reload (99), ending in `0xFF`: the tree,
+  then the activation at −20, −15, −10, +10, +15 and +20 points (0 for
+  none). Each activation is written once, at the fewest points that give it.
+- **Torso Up** (tree 1) has no row, as the code handles it; it is written
+  with one skill, its own name, at 10 points.
+- Trees keep the order of `data/skills.json`. Skills have no aliases, so
+  `apps/blacksmith`'s `currentSkillName` (`src/lib/search-link.ts`) reads
+  the spellings older links and saved forms used.
+
+### Equipment names
+
+`extract` writes `equipment-names.json` (EU only): every weapon's and armor
+piece's name by ID, from tables 3 (melee), 5 (ranged), 7, 9, 11, 13 and 15
+(helmet to leggings) of message file 19. The US disc's names are the same.
+`build-data`'s `equipment-names` target renames the strings in
+`data/strings/en.json` to them, keeping each old name as an alias
+(`src/build/equipment-names.ts`); slots the disc calls `dummy` keep their
+committed names. The other files `extract` writes still name equipment from
+the enums; `build-data` goes by their IDs.
+
+A rename moves the piece's page on the site: `generate-data` redirects the
+old address and the site reads saved picks under the new one
+(`apps/blacksmith/scripts/lib/renamed-gear.ts`; commit the
+`src/lib/renamed-gear.json` it rewrites). After a rename, also rerun
+`locales` (it keys translations by English name, and keeps the old keys
+until they're deleted) and check the model manifests
+(`apps/blacksmith/public/models/manifest/`), which are keyed by name too.
 
 ### Shops
 
@@ -1902,7 +2135,7 @@ The goals live in the header instead:
   delivery (flag 2) counts the item. The disc gives flag 1 ("Hunt") only to
   large monsters that can be captured, 0x201 ("Slay") to small monsters and
   the rest, 0x18004 to elder dragons (cleared by a repel), 2 to deliveries.
-  randomfu's `src/game/goals.ts` has the details.
+  Whetstone's `src/game/goals.ts` has the details.
 - **Two objective slots** at `0x28` and `0x30`, each
   `{ u32 kind, u16 id, u8 count, u8 slot }`. These are the hexpat's
   unnamed `UnknPTR3`, `Unkn1`, `Unkn2` and `Unkn3`, worked out on the EU
@@ -2016,7 +2249,11 @@ The site shows game text in other languages from `data/locales/<code>.json`
 kind (`weapon`, `armor`, `item`, `monster`, `skill`, `decoration`, `map`),
 quest board text (`title`, `goal`, `fail`, `details`, `client`) keyed by
 quest ID, and the Guild Card awards' `name` and `description` keyed by award
-index (EU disc only; `docs/awards.md`). `pnpm generate-data` drops entries
+index (EU disc only; `docs/awards.md`), and the Felyne Kitchen's text under
+`kitchen` (`skill`, `skill_description`, `ingredient`, `category`, `taste`,
+`chef_name`), keyed by the record's id in `data/kitchen.json` (EU disc only;
+`src/strings/kitchen.ts`). Only text that differs from English is written.
+`pnpm generate-data` drops entries
 whose English key isn't in `data/`. The EU disc (ULES01213) has German, French, Spanish and Italian
 besides English; the JP disc (ULJM05500) has Japanese.
 
@@ -2193,7 +2430,7 @@ by `str_tbl.pac`'s layout) once the EU layout is known.
 ## Building `data/` from the disc
 
 `data/armor/*.json`, `data/weapons/*.json`, `data/decorations.json`,
-the rarity, carry limit and price in `data/items.json`, `data/quests/*.json`, `data/gathering.json`, `data/shops.json`,
+`data/items.json`, `data/skills.json`, `data/quests/*.json`, `data/gathering.json`, `data/shops.json`,
 `data/combinations.json` and the hitzones and drops in `data/monsters/*.json`
 are generated from an EU (ULES01213) disc with `build-data`. The disc is the source of truth for every field it holds.
 Every field it doesn't hold is kept from the committed files.
@@ -2214,12 +2451,15 @@ through `overlay/skill-name-aliases.json`, monsters from
 fixtures from named data with `writeNamedData`.
 
 **Matching (`src/build/ids.ts`).** Items are paired by game ID, not by
-name: an extracted item's ID is its position in the enum table its name
-came from, and a site item's ID is on its record (armor, weapons, listed
-per slot by game-data's `equipment-ids.json` view) or comes from
-`data/items.json` (decorations, materials). Renames
-like "Hornet Helm" vs "Hornetaur Helm" therefore still pair. On the EU
-disc every committed armor piece, weapon and decoration pairs.
+name. `extract` writes each record's `id`, and an ID beside every name it
+refers by (`itemId`, `monsterId`, `skillId`, `improveFromIds`, …).
+`src/build/name-extract.ts` renames the extract as `data/` names those IDs
+and drops them, so `compare`, `diff` and `build-data` never turn a disc name
+back into an ID: how `extract` spells a name doesn't matter to them. A site
+item's ID is on its record (armor, weapons, listed per slot by game-data's
+`equipment-ids.json` view) or comes from `data/items.json` (decorations,
+materials). On the EU disc every committed armor piece, weapon and
+decoration pairs.
 
 **Comparing (`src/build/fields.ts`).** Each field has a kind. Skills are
 compared as sets after `overlay/skill-name-aliases.json`; materials as
@@ -2244,15 +2484,14 @@ recipe on the disc. Quests, gathering points and shops are copied
 through (see "Material names").
 
 **Material names.** Materials, drops and quest supply and reward items are
-item IDs on disk, so they always show the game's own item name (`data/items.json` `name`, the same string as the
-`ItemID` enum), never the spelling the committed files used: "Fire Stone"
+item IDs on disk, so they always show the game's own item name (`data/items.json` `name`),
+never the spelling the committed files used: "Fire Stone"
 is written "Firestone", "Elder Drgn Bone" "Eldr Dragon Bone". The game
 caps item names at 16 characters, so many are abbreviated, and the site
 pads them to that width when it renders them. `build-data` renames every
 material in the files it writes, including fields it doesn't take (weapon
 `alternative_create_mats`) and items with no disc match. Quests, gathering
-points and shops are copied through with each item under its game name (the `ItemID` enum
-differs from `items.json` only on a few Japanese promo tickets), then
+points and shops are copied through with each item under that name (by the ID `extract` writes beside it), then
 written as item IDs. Old site spellings stay in `data/strings/en.json` as
 item `aliases`, so they still resolve to an item. This replaced an earlier table that respelled
 the disc's names to match the committed files, which spelled about 240
@@ -2364,8 +2603,8 @@ Monsters were added later (#35). `compare` counts them per monster: of
 83, hitzones agreed on 73 and drops on 30 of the 75 with mapped drops.
 Per part, 389 of 400 mapped hitzone parts agreed. The 11 that didn't (10
 monsters, 18 values) are one-to-one row matches 1–4 values off, e.g.
-Fatalis chest cut 30 vs 10; the site's Bullfango row is the disc's
-Bulldrome row. Per group, 601 of 695 mapped drop groups agreed. Of the 94
+Fatalis chest cut 30 vs 10 (a row with no capsules, since left out, see
+"Monster hitboxes"); the site's Bullfango row is the disc's Bulldrome row. Per group, 601 of 695 mapped drop groups agreed. Of the 94
 that didn't, 7 differ only in an amount, 24 only in chances and 63 in
 items. On the disc every mapped list sums to 100; 26 of the 94 site lists
 don't, others miss an entry (Hypnocatrice's high-rank capture lacks its 6%

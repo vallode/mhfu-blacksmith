@@ -12,17 +12,28 @@
  * sides actually populate, which is what's actually useful for catching a
  * wrong offset/derivation.
  *
- * Committed `skills` are rewritten to the extractor's skill spelling before
+ * The extracted files are first renamed as `data/` names things, by the IDs
+ * they carry (`build/name-extract.ts`). Committed `skills` are rewritten to the extractor's skill spelling before
  * comparing (`normalizeCommittedItem`, via `overlay/skill-name-aliases.ts`).
  * The extractor's names are canonical. The site's legacy spellings (e.g.
  * `"Defence"` for `"Defense"`) are not, and a spelling difference alone is
  * not a value disagreement.
  */
+import { existsSync } from "node:fs";
 import { assertMhfuExtraction } from "./extract-mhp2.js";
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { canonicalDecorationSkill, canonicalSkillName } from "../overlay/skill-name-aliases.js";
 import { readData } from "game-data";
+import { CATEGORIES } from "../build/categories.js";
+import { loadSiteIndex } from "../build/ids.js";
+import {
+  nameCombinations,
+  nameExtract,
+  nameRecord,
+  siteNames,
+  type Names,
+} from "../build/name-extract.js";
 
 export interface DiffOptions {
   extracted: string;
@@ -100,9 +111,10 @@ export function normalizeCommittedItem(item: Record<string, unknown>): Record<st
   return { ...item, skills };
 }
 
+/** The key of the file's records: its first array of objects (`items.json` lists colour strings first). */
 function findArrayKey(obj: Record<string, unknown>): string | null {
   for (const [key, value] of Object.entries(obj)) {
-    if (Array.isArray(value)) return key;
+    if (Array.isArray(value) && value.every((v) => typeof v === "object" && v !== null)) return key;
   }
   return null;
 }
@@ -168,6 +180,25 @@ export function diffFile(file: string, extracted: unknown, committed: unknown): 
   return result;
 }
 
+/** An extracted file's content under `data/`'s names. */
+function named(file: string, content: unknown, names: Names): unknown {
+  const rel = file.split(path.sep).join("/");
+  if (rel === "combinations.json") return nameCombinations(content, names);
+  for (const category of Object.values(CATEGORIES)) {
+    const spec = category.files.find((f) => f.file === rel);
+    if (!spec) continue;
+    const space = spec.slot ?? (category.name === "monsters" ? "monster" : "item");
+    const doc = content as Record<string, Record<string, unknown>[]>;
+    return {
+      ...doc,
+      [category.arrayKey]: (doc[category.arrayKey] ?? []).map(
+        (record) => nameRecord(record, space, names).item,
+      ),
+    };
+  }
+  return nameExtract(content, names);
+}
+
 export async function runDiff(options: DiffOptions): Promise<DiffReport> {
   await assertMhfuExtraction(options.extracted);
   const extractedFiles = await listJsonFiles(options.extracted);
@@ -185,12 +216,16 @@ export async function runDiff(options: DiffOptions): Promise<DiffReport> {
   );
   const filesOnlyInCommitted = committedFiles.filter((f) => !extractedSet.has(f));
 
+  // A directory without items.json isn't a whole data/ to name things from.
+  const names = existsSync(path.join(options.data, "items.json"))
+    ? siteNames(loadSiteIndex(options.data))
+    : null;
   const shared = extractedFiles.filter((f) => committedSet.has(f));
   const files: FileDiff[] = [];
   for (const file of shared) {
     const extracted = JSON.parse(await readFile(path.join(options.extracted, file), "utf-8"));
     const committed = readData(options.data, file);
-    files.push(diffFile(file, extracted, committed));
+    files.push(diffFile(file, names ? named(file, extracted, names) : extracted, committed));
   }
 
   const report: DiffReport = { filesOnlyInExtracted, filesOnlyInCommitted, files };

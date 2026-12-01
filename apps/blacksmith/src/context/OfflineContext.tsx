@@ -1,10 +1,18 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   cachesSupported,
   clearOffline,
-  collectOfflineUrls,
+  collectOfflineManifest,
   countCached,
   downloadOffline,
 } from "@/lib/offline-cache";
@@ -43,11 +51,10 @@ const OfflineContext = createContext<OfflineContextValue>({
 });
 
 /**
- * Single source of truth for the site's offline-caching status, shared by
- * both the dismissible "Download for offline" toast (OfflineDownload) and
- * the persistent, non-dismissable control on the options page
- * (OfflineSettings) — a context (rather than a plain hook) so a download
- * kicked off from either surface is instantly reflected in the other.
+ * Single source of truth for the site's offline-caching status, read by the
+ * control on the options page (OfflineSettings). A context in the layout
+ * (rather than a plain hook) so a download keeps going, and its progress
+ * stays known, when the user leaves the options page.
  */
 export function OfflineProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<OfflineState>(DEFAULT_STATE);
@@ -66,9 +73,9 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
     }
     setState((s) => ({ ...s, status: "checking" }));
     try {
-      const urls = await collectOfflineUrls();
-      const total = urls.length;
-      const cached = await countCached(urls);
+      const manifest = await collectOfflineManifest();
+      const total = manifest.dataUrls.length + manifest.imageUrls.length;
+      const cached = await countCached(manifest);
       if (!mounted.current) return;
       setState({ status: cached >= total ? "complete" : "idle", cached, total, progress: 0 });
     } catch {
@@ -80,9 +87,9 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
   const download = useCallback(async () => {
     setState((s) => ({ ...s, status: "downloading", progress: 0 }));
     try {
-      const urls = await collectOfflineUrls();
-      const total = urls.length;
-      const cached = await downloadOffline(urls, (done, jobTotal) => {
+      const manifest = await collectOfflineManifest();
+      const total = manifest.dataUrls.length + manifest.imageUrls.length;
+      const cached = await downloadOffline(manifest, (done, jobTotal) => {
         if (!mounted.current) return;
         setState((s) => ({
           ...s,
@@ -107,15 +114,15 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
     }
   }, [refresh]);
 
-  useEffect(() => {
-    refresh();
-  }, [refresh]);
+  // Don't fetch manifests or scan caches on every page load: OfflineSettings
+  // calls refresh() on mount when the visitor opens the Options page.
 
-  return (
-    <OfflineContext.Provider value={{ ...state, download, clear, refresh }}>
-      {children}
-    </OfflineContext.Provider>
+  const value = useMemo(
+    () => ({ ...state, download, clear, refresh }),
+    [state, download, clear, refresh],
   );
+
+  return <OfflineContext.Provider value={value}>{children}</OfflineContext.Provider>;
 }
 
 export function useOffline() {

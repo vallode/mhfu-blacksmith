@@ -1,7 +1,7 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { getSave, setSave, clearSave, type SaveData } from "@/lib/save-store";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { getSave, setSave, clearSave, withHunterRank, type SaveData } from "@/lib/save-store";
 
 interface SaveContextValue {
   save: SaveData | null;
@@ -23,8 +23,19 @@ export function SaveProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const load = useCallback((data: Omit<SaveData, "savedAt">) => {
-    setSave(data);
-    setSaveState(getSave());
+    try {
+      setSave(data);
+      setSaveState(getSave());
+    } catch (err) {
+      // localStorage refused it (full, or the profile's storage is broken):
+      // the hunter still shows for this visit, it just isn't kept.
+      console.error("Could not store the hunter", err);
+      // The previous hunter mustn't come back on the next page load.
+      try {
+        clearSave();
+      } catch {}
+      setSaveState(withHunterRank({ ...data, savedAt: Date.now() }));
+    }
     window.dispatchEvent(new CustomEvent("mhfu:save-loaded"));
   }, []);
 
@@ -34,7 +45,9 @@ export function SaveProvider({ children }: { children: React.ReactNode }) {
     window.dispatchEvent(new CustomEvent("mhfu:save-loaded"));
   }, []);
 
-  return <SaveContext.Provider value={{ save, load, clear }}>{children}</SaveContext.Provider>;
+  const value = useMemo(() => ({ save, load, clear }), [save, load, clear]);
+
+  return <SaveContext.Provider value={value}>{children}</SaveContext.Provider>;
 }
 
 export function useSave() {

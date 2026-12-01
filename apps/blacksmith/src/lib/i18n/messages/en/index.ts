@@ -11,7 +11,20 @@ import { quests } from "./quests";
 import { setBuilder } from "./set-builder";
 import { items } from "./items";
 import { motionValues } from "./motion-values";
+import { kitchen } from "./kitchen";
+import { compare } from "./compare";
 
-export const en = { common, site, equipment, monsters, quests, setBuilder, items, motionValues };
+export const en = {
+  common,
+  site,
+  equipment,
+  monsters,
+  quests,
+  setBuilder,
+  items,
+  motionValues,
+  kitchen,
+  compare,
+};
 
 export type Messages = typeof en;

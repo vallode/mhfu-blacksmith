@@ -14,7 +14,7 @@ import {
 } from "whetstone/src/game/tiers.js";
 import { Rng } from "./rng.js";
 import type { Settings } from "./settings.js";
-import { drawStarterArmor, pieceName, readArmorPieces, shuffleArmor } from "./shuffles/armor.js";
+import { drawStarterArmor, shuffleArmor } from "./shuffles/armor.js";
 import { randomizeArmorSkills } from "./shuffles/armor-skills.js";
 import { ARMOR_STATS, randomizeArmorStats } from "./shuffles/armor-stats.js";
 import { collectPriceSlots, randomizeCosts } from "./shuffles/costs.js";
@@ -26,7 +26,7 @@ import {
 } from "whetstone/src/game/quest-fields.js";
 import { changeCarveCounts, collectCarveCounts } from "./shuffles/carve-counts.js";
 import { collectDeliveries, shuffleDeliveries } from "./shuffles/deliveries.js";
-import { capturableMonsters, randomizeGoals } from "./shuffles/quest-goals.js";
+import { randomizeGoals } from "./shuffles/quest-goals.js";
 import {
   collectGatheringSlots,
   randomizeGathering,
@@ -52,12 +52,8 @@ import {
 import { checkRecipes, collectRecipeSlots, randomizeRecipes } from "./shuffles/recipes.js";
 import type { Report } from "whetstone/src/report.js";
 import { findShops } from "mhfu-extract/src/shops/shops.js";
-import {
-  itemsOnSale,
-  locateItemTable,
-  randomizeShopPrices,
-  randomizeShops,
-} from "./shuffles/shops.js";
+import { itemsOnSale, randomizeShopPrices, randomizeShops } from "./shuffles/shops.js";
+import { findItemTable, locateItemTable } from "whetstone/src/game/item-table.js";
 import { itemName, monsterNames, questLabel, tableName } from "whetstone/src/names.js";
 import { TABLE_COUNTS } from "mhfu-extract/src/tables/offsets.js";
 import { collectSupplyRuns, randomizeSupplies, shuffleSupplies } from "./shuffles/supplies.js";
@@ -103,25 +99,6 @@ import { applyMods, type LoaderFeature } from "whetstone/src/mods.js";
 import { notApplied } from "whetstone/src/report.js";
 import { randomizeMonsterAi } from "./shuffles/monster-ai.js";
 import { writeGuides } from "./hints/guides.js";
-import { readMonsterDrops } from "./hints/sources.js";
-import {
-  ARMOR_BOX_TYPE,
-  MELEE_BOX_TYPE,
-  RANGED_BOX_TYPE,
-  demandCaps,
-  encodeCapturable,
-  encodeDrops,
-  encodeOptionalFn,
-  encodePactPool,
-  findFreeSlot,
-  findPactExterns,
-  findSharpnessLevel,
-  pactObjects,
-  pactLevels,
-  pactPool,
-  readItemValues,
-  tiedItems,
-} from "./patches/pact.js";
 import { prepareUnknownQuests, unknownQuestsObjects } from "./patches/unknown-quests.js";
 import { LOGIC_VERSION } from "./version.js";
 
@@ -150,12 +127,7 @@ export interface RandomizeResult {
  * normally sold.
  */
 function shopItemTable(game: GameData, required: boolean) {
-  if (required) return locateItemTable(game.eboot, game.resolver);
-  try {
-    return locateItemTable(game.eboot, game.resolver);
-  } catch {
-    return null;
-  }
+  return required ? locateItemTable(game.eboot, game.resolver) : findItemTable(game);
 }
 
 /**
@@ -193,6 +165,11 @@ function observedAmounts(
 export interface RandomizeOptions {
   /** For testing in game: a happy Poogie always gives the rarest reward. */
   poogieTest?: boolean;
+  /**
+   * For testing in game: the Hunter's Pact's milestones (600 marks, 10
+   * jackpots) and Guild Points (1,000,000) start high, for every pact perk.
+   */
+  pactTest?: boolean;
   /** Prototype: the code loader with its demo blob (see `docs/code-loader.md`). */
   loaderDemo?: boolean;
   /** Adds research detail to the spoiler log. */
@@ -980,87 +957,11 @@ export function randomize(
       },
     });
   }
-  if (settings["pact.enabled"]) {
-    features.push({
-      prepare: (sites, reports) => {
-        const { ovl } = game.gameTask;
-        const found =
-          typeof sites === "string"
-            ? sites
-            : findPactExterns(game.eboot!, sites, ovl.reader.buf, ovl);
-        // What items are worth and how many fit, for grading the pact's item rewards.
-        const table = typeof found === "string" ? null : shopItemTable(game, false);
-        if (typeof found === "string") {
-          reports.push(notApplied("Hunter's Pact", found));
-          return null;
-        }
-        if (!table) {
-          reports.push(notApplied("Hunter's Pact", "this disc's item table couldn't be read"));
-          return null;
-        }
-        const data: Record<string, Buffer> = {};
-        {
-          // The pact's rewards, as the shuffles left items and equipment.
-          const out = edits.eboot();
-          const equipment = [
-            ...collectWeaponStats(out, game.resolver).map((w) => ({
-              type: w.family === "Blademaster" ? MELEE_BOX_TYPE : RANGED_BOX_TYPE,
-              id: w.index,
-              name: w.name,
-              rarity: w.rarity,
-            })),
-            ...readArmorPieces(out, game.resolver).map((p) => ({
-              type: ARMOR_BOX_TYPE[p.slot],
-              id: p.index,
-              name: pieceName(p),
-              rarity: p.rarity,
-              bits: p.bits,
-            })),
-          ];
-          // As the shops left prices and carry limits, so no reward pays past the limit.
-          const values = readItemValues(out, table);
-          // What every recipe needs, as the recipe shuffles left them: no reward gives a third of it.
-          const demand = demandCaps(collectRecipeSlots(out, game.resolver));
-          // What each quest is about, as the shuffles left it: its large monsters'
-          // drops at its rank and its own rewards. The blob ties its items to those.
-          const drops = readMonsterDrops(game, edits);
-          const questRewards = collectQuestRewardSlots(game.quests, (q) => edits.questNow(q)).map(
-            (s) => ({ band: s.tier.band, itemId: s.itemId }),
-          );
-          const tied = tiedItems([...drops, ...questRewards]);
-          data.rf_pact_pool = encodePactPool(
-            pactPool(values, equipment, rng.fork("pact-pool"), demand, tied),
-          );
-          data.rf_pact_drops = encodeDrops(drops);
-          // The blade pacts' colour lookup; without it they aren't offered.
-          const level =
-            typeof sites === "string" ? null : findSharpnessLevel(game.eboot!, sites.segment);
-          data.rf_pact_level_fn = encodeOptionalFn(level);
-          if (level === null) {
-            reports.push(
-              notApplied("Hunter's Pact blade pacts", "this EBOOT's sharpness code doesn't match"),
-            );
-          }
-          const freeSlot =
-            typeof sites === "string" ? null : findFreeSlot(game.eboot!, sites.segment);
-          data.rf_pact_free_slot_fn = encodeOptionalFn(freeSlot);
-          // Equipment that fits each quest's stars.
-          data.rf_pact_levels = pactLevels(
-            game.quests.flatMap((q) => {
-              const tier = questTier(q.parsed);
-              return tier ? [tier] : [];
-            }),
-          );
-          // Capture or nothing's monsters: those the disc's own quests hunt.
-          data.rf_pact_capturable = encodeCapturable(capturableMonsters(game.quests));
-        }
-        return { objects: pactObjects(), externs: found, data };
-      },
-    });
-  }
-
   const mods = applyMods(game, edits, settings, {
     poogieTest: options.poogieTest,
+    // The Hunter's Pact's reward pool, drawn from the seed.
+    pactRng: rng.fork("pact-pool"),
+    pactTest: options.pactTest,
     loaderDemo: options.loaderDemo,
     scripts,
     quests: questsAfter,

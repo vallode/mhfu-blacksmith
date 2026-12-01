@@ -123,7 +123,14 @@
           "total_time": 2700
         }
       },
-      "small": true
+      "small": true,
+      "item_effects": {
+        "pitfall_trap": null,
+        "shock_trap": null,
+        "flash_bomb": null,
+        "sonic_bomb": null,
+        "meat": null
+      }
     },
     {
       "id": 68,
@@ -358,6 +365,13 @@
         "mini": 98,
         "silver": 113,
         "gold": 130
+      },
+      "item_effects": {
+        "pitfall_trap": null,
+        "shock_trap": 450,
+        "flash_bomb": null,
+        "sonic_bomb": null,
+        "meat": null
       }
     },
     {
@@ -489,7 +503,17 @@
           "total_time": 900
         }
       },
-      "small": true
+      "small": true,
+      "tremor": true,
+      "item_effects": {
+        "pitfall_trap": null,
+        "shock_trap": null,
+        "flash_bomb": {
+          "duration": 900
+        },
+        "sonic_bomb": null,
+        "meat": null
+      }
     },
     {
       "id": 52,
@@ -1047,6 +1071,24 @@
         "mini": 97,
         "silver": 115,
         "gold": 125
+      },
+      "roar": "small",
+      "tremor": true,
+      "item_effects": {
+        "pitfall_trap": {
+          "duration": 520,
+          "unnoticed": 832,
+          "enraged": 312
+        },
+        "shock_trap": 300,
+        "flash_bomb": {
+          "duration": 900
+        },
+        "sonic_bomb": null,
+        "meat": {
+          "buildup": 200,
+          "in_combat": true
+        }
       }
     },
     {
@@ -1298,6 +1340,24 @@
         "mini": 97,
         "silver": 115,
         "gold": 125
+      },
+      "roar": "small",
+      "tremor": true,
+      "item_effects": {
+        "pitfall_trap": {
+          "duration": 520,
+          "unnoticed": 832,
+          "enraged": 312
+        },
+        "shock_trap": 300,
+        "flash_bomb": {
+          "duration": 900
+        },
+        "sonic_bomb": null,
+        "meat": {
+          "buildup": 200,
+          "in_combat": true
+        }
       }
     },
     {
@@ -1429,7 +1489,17 @@
           "total_time": 900
         }
       },
-      "small": true
+      "small": true,
+      "roar": "small",
+      "item_effects": {
+        "pitfall_trap": null,
+        "shock_trap": null,
+        "flash_bomb": {
+          "duration": 900
+        },
+        "sonic_bomb": null,
+        "meat": null
+      }
     },
     {
       "id": 51,
@@ -1892,6 +1962,23 @@
         "mini": 99,
         "silver": 125,
         "gold": 138
+      },
+      "roar": "small",
+      "tremor": true,
+      "item_effects": {
+        "pitfall_trap": {
+          "duration": 520,
+          "unnoticed": 832,
+          "enraged": 312
+        },
+        "shock_trap": 300,
+        "flash_bomb": {
+          "duration": 900
+        },
+        "sonic_bomb": null,
+        "meat": {
+          "buildup": 200
+        }
       }
     },
     {
@@ -2113,6 +2200,23 @@
         "mini": 99,
         "silver": 125,
         "gold": 138
+      },
+      "roar": "small",
+      "tremor": true,
+      "item_effects": {
+        "pitfall_trap": {
+          "duration": 520,
+          "unnoticed": 832,
+          "enraged": 312
+        },
+        "shock_trap": 300,
+        "flash_bomb": {
+          "duration": 900
+        },
+        "sonic_bomb": null,
+        "meat": {
+          "buildup": 200
+        }
       }
     },
     {
@@ -2459,6 +2563,20 @@
         "mini": 105,
         "silver": 125,
         "gold": 140
+      },
+      "roar": "small",
+      "tremor": true,
+      "item_effects": {
+        "pitfall_trap": {
+          "duration": 520,
+          "escapes": "calm"
+        },
+        "shock_trap": 240,
+        "flash_bomb": {
+          "duration": 900
+        },
+        "sonic_bomb": null,
+        "meat": null
       }
     },
     {
@@ -2573,6 +2691,20 @@
         "mini": 105,
         "silver": 125,
         "gold": 140
+      },
+      "roar": "small",
+      "tremor": true,
+      "item_effects": {
+        "pitfall_trap": {
+          "duration": 312,
+          "escapes": "enraged"
+        },
+        "shock_trap": 240,
+        "flash_bomb": {
+          "duration": 900
+        },
+        "sonic_bomb": null,
+        "meat": null
       }
     }
   ]

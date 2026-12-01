@@ -312,6 +312,7 @@ export const setBuilder = {
     fewerSlots: (n: number) => (n === 1 ? "Only 1 slot" : `Only ${n} slots`),
     /** `tier` is translated ("G Rank ★2"). */
     needs: (tier: string) => `Needs ${tier}`,
+    noRoute: "No known way to make it",
   },
 
   /** The Status panel. */

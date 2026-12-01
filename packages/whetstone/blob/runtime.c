@@ -6,7 +6,7 @@
 #include "rf.h"
 
 /* Callbacks a hook can take: test/blob-link.test.ts checks the features' rf_on calls fit. */
-#define PER_HOOK 8
+#define PER_HOOK 16
 
 /* Zeroed data comes zeroed from the file, so every load starts empty. */
 static rf_hook_fn hooks[RF_HOOKS][PER_HOOK];
@@ -39,11 +39,13 @@ __attribute__((weak)) void rf_pact_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_monsters_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_elite_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_aggression_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_combos_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_unknown_quests_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_poogie_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_key_quests_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_damage_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_menu_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_ratio_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_hitboxes_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_camera_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_send_all_init(u32 reason, u8 *save);
@@ -53,28 +55,91 @@ __attribute__((weak)) void rf_target_camera_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_improve_pips_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_harvest_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_combine_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_item_sets_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_face_gender_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_hall_meals_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_perks_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_bestiary_init(u32 reason, u8 *save);
 
 static struct rf_save_data *save_data;
 
 struct rf_save_data *rf_save_data(void) { return save_data; }
 
+/*
+ * Received Guild Cards: 96 slots at save +0x4A58, each with a summary and a
+ * table entry the compaction moves with it (src/patches/guild-card-space.ts).
+ */
+#define CARDS 0x4A58
+#define CARD_BYTES 4216
+#define CARD_SUMMARIES 0x687D0
+#define CARD_SUMMARY_BYTES 40
+#define CARD_TABLE 0x6A384
+#define SAVE_BYTES 0x6AF40
+/* A disc with the blob in Guild Card slots keeps 3 cards and loads it at slot 3. */
+#define OLD_KEPT 3
+#define OLD_SLOTS_END ((RF_SAVE_DATA - CARDS) / CARD_BYTES)
+#define BLOB_MAGIC 0x31554652 /* "RFU1" */
+/*
+ * The save data slot's last word: "RFC1" once a disc with the blob in the
+ * cards has loaded it, so a disc with the blob in memory knows to clear them.
+ */
+#define CARDS_LAYOUT (RF_SAVE_DATA + RF_SAVE_DATA_BYTES - 4)
+#define CARDS_LAYOUT_MAGIC 0x31434652 /* "RFC1" */
+_Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES - 4,
+               "the save data's last word is the cards layout mark");
+
+static void clear_words(u8 *from, u32 bytes) {
+  volatile u32 *word = (volatile u32 *)from;
+  for (u32 k = 0; k < bytes / 4; k++) word[k] = 0;
+}
+
+/*
+ * With the blob in memory (src/patches/code-loader.ts), the game keeps 95
+ * cards, so a save played on a disc that loaded the blob into slots 3 on
+ * would show the old blob's bytes as cards. The save data's mark says so
+ * (or, from discs before the mark, the blob's header at slot 3): those slots
+ * never held a card then, so they're cleared with their summaries and table
+ * entries. A load that failed there leaves the bytes without the header, so
+ * the mark is what finds them.
+ */
+static int in_save(u8 *save, u8 *blob) { return blob >= save && blob < save + SAVE_BYTES; }
+
+static void clear_old_blob(u8 *save, u8 *blob) {
+  if (in_save(save, blob)) return;
+  volatile u32 *mark = (volatile u32 *)(save + CARDS_LAYOUT);
+  const struct rf_save_data *data = (const struct rf_save_data *)(save + RF_SAVE_DATA);
+  int marked = data->magic == RF_SAVE_DATA_MAGIC && *mark == CARDS_LAYOUT_MAGIC;
+  if (!marked && *(volatile u32 *)(save + CARDS + OLD_KEPT * CARD_BYTES) != BLOB_MAGIC) return;
+  u32 slots = OLD_SLOTS_END - OLD_KEPT;
+  clear_words(save + CARDS + OLD_KEPT * CARD_BYTES, slots * CARD_BYTES);
+  clear_words(save + CARD_SUMMARIES + OLD_KEPT * CARD_SUMMARY_BYTES, slots * CARD_SUMMARY_BYTES);
+  clear_words(save + CARD_TABLE + OLD_KEPT * 4, slots * 4);
+  *mark = 0;
+}
+
 void rf_init(u32 reason, u8 *save, u8 *blob) {
-  (void)blob;
+  for (u32 h = 0; h < RF_HOOKS; h++) {
+    for (u32 k = 0; k < PER_HOOK; k++) hooks[h][k] = 0;
+  }
+  clear_old_blob(save, blob);
   save_data = (struct rf_save_data *)(save + RF_SAVE_DATA);
   if (save_data->magic != RF_SAVE_DATA_MAGIC) {
     volatile u32 *word = (volatile u32 *)save_data;
     for (u32 k = 0; k < RF_SAVE_DATA_BYTES / 4; k++) word[k] = 0;
     save_data->magic = RF_SAVE_DATA_MAGIC;
   }
+  if (in_save(save, blob)) *(volatile u32 *)(save + CARDS_LAYOUT) = CARDS_LAYOUT_MAGIC;
   /* Before the menu, whose draw it makes the game's call ahead of. */
   if (rf_send_all_init) rf_send_all_init(reason, save);
   /* Before the features, which add their settings to it. */
   if (rf_menu_init) rf_menu_init(reason, save);
+  if (rf_ratio_init) rf_ratio_init(reason, save);
   if (rf_monster_hp_init) rf_monster_hp_init(reason, save);
   if (rf_pact_init) rf_pact_init(reason, save);
   if (rf_monsters_init) rf_monsters_init(reason, save);
   if (rf_elite_init) rf_elite_init(reason, save);
   if (rf_aggression_init) rf_aggression_init(reason, save);
+  if (rf_combos_init) rf_combos_init(reason, save);
   if (rf_unknown_quests_init) rf_unknown_quests_init(reason, save);
   if (rf_poogie_init) rf_poogie_init(reason, save);
   if (rf_key_quests_init) rf_key_quests_init(reason, save);
@@ -86,6 +151,11 @@ void rf_init(u32 reason, u8 *save, u8 *blob) {
   if (rf_photo_init) rf_photo_init(reason, save);
   if (rf_improve_pips_init) rf_improve_pips_init(reason, save);
   if (rf_harvest_init) rf_harvest_init(reason, save);
+  if (rf_perks_init) rf_perks_init(reason, save);
   /* After send-all and the menu, which make the menus' draw call first. */
   if (rf_combine_init) rf_combine_init(reason, save);
+  if (rf_item_sets_init) rf_item_sets_init(reason, save);
+  if (rf_face_gender_init) rf_face_gender_init(reason, save);
+  if (rf_hall_meals_init) rf_hall_meals_init(reason, save);
+  if (rf_bestiary_init) rf_bestiary_init(reason, save);
 }

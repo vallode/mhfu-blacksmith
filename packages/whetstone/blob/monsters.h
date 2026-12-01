@@ -25,10 +25,12 @@
  * percent its animation goes faster once a move is past its last hit, and
  * through all of a move whose only hits are light contact, like a turn
  * (rf_boost_speed; the table is `rf_motion_tails`, which src/patches/
- * aggression.ts builds).
+ * aggression.ts builds). `haste` is the percent its animation goes faster
+ * right now, whatever the move (rf_boost_haste): a booster that knows the
+ * move (combos.c's wind-ups) says when.
  */
 typedef struct {
-  u16 hp, attack, defense, idle, speed;
+  u16 hp, attack, defense, idle, speed, haste;
 } rf_boost;
 
 /*
@@ -67,9 +69,21 @@ static inline void rf_boost_speed(rf_boost *b, u32 percent) {
   if (percent > b->speed) b->speed = (u16)percent;
 }
 
+/* Speeds up its animation by `percent` this frame, or more if another booster says so. */
+static inline void rf_boost_haste(rf_boost *b, u32 percent) {
+  if (percent > b->haste) b->haste = (u16)percent;
+}
+
 /* A monster whose species has a stat set: large, not small. */
 int rf_monster_is_large(const u8 *monster);
+/* Fortress siege monsters (Lao-Shan Lung, Ashen Lao-Shan Lung, Shen Gaoren). */
+static inline int rf_monster_is_siege(const u8 *monster) {
+  u32 em = monster[0x1e8];
+  return em == 7 || em == 50 || em == 55;
+}
 /* A positive float's bits times (100 + percent) / 100, without an FPU. */
 u32 rf_scale_float(u32 f, u32 percent);
+/* A positive float's bits times 100 / (100 + percent), without an FPU. */
+u32 rf_scale_float_inv(u32 f, u32 percent);
 
 #endif

@@ -105,8 +105,8 @@ broken answer becomes a short "try again" reply with the set builder's link.
 `apps/discord-bot/eval/` runs 36 requests through each model and grades what
 the set builder would get: skills, rank, hunter type, slots, the pieces left
 out and locked, and the monster. The requests cover other names for skills,
-Japanese, nicknames, armor named differently from its monster (Ukanlos's is
-Ucamulbas), cut-short names, locks and slots. One run of each, November
+Japanese, nicknames, armor named differently from its monster (Nargacuga's is
+Narga), cut-short names, locks and slots. One run of each, November
 2026:
 
 | Model                         | All correct | Cost per request | Median time |

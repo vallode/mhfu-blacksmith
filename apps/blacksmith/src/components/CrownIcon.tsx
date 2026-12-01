@@ -12,8 +12,8 @@ import { chancePercent, type Crown } from "@/lib/crowns";
  * at 1x.
  */
 const SPRITES: Record<Crown, { src: string; size: string }> = {
-  gold: { src: "/images/crown-gold.png", size: "h-[22px] w-[21px]" },
-  silver: { src: "/images/crown-silver.png", size: "h-[22px] w-[21px]" },
+  gold: { src: "/images/crown-gold.png", size: "h-crown w-[21px]" },
+  silver: { src: "/images/crown-silver.png", size: "h-crown w-[21px]" },
   mini: { src: "/images/crown-mini.png", size: "h-[13px] w-[13px]" },
 };
 

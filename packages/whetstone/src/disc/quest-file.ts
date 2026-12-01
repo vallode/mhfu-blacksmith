@@ -12,7 +12,7 @@
  * sectors leaves DATA.BIN as it is.
  */
 import {
-  decryptQuest,
+  QuestCipherError,
   decryptQuestBlock,
   encryptQuestBlock,
   questHash,
@@ -37,9 +37,27 @@ export interface QuestFile {
 }
 
 export function openQuestFile(entry: Buffer, region: Region): QuestFile {
-  const payload = decryptQuest(entry, region); // verifies the size and hash
-  const seeds = [0, 2, 4, 6].map((o) => entry.readUInt16LE(o)) as [number, number, number, number];
   const body = decryptQuestBlock(entry);
+  if (body.length < HEADER_SIZE) {
+    throw new QuestCipherError(
+      `decrypted quest block too short for its header (${body.length} bytes)`,
+    );
+  }
+  const size = body.readUInt32LE(0);
+  const hash = body.subarray(4, HEADER_SIZE);
+  const rest = body.subarray(HEADER_SIZE);
+  if (size > rest.length) {
+    throw new QuestCipherError(
+      `quest header declares size ${size}, but only ${rest.length} bytes follow — wrong region/offset or corrupt data`,
+    );
+  }
+  const payload = Buffer.from(rest.subarray(0, size));
+  if (!questHash(payload, region).equals(hash)) {
+    throw new QuestCipherError(
+      `quest SHA1 mismatch for region "${region}" — wrong region, or not QuestCipher-wrapped`,
+    );
+  }
+  const seeds = [0, 2, 4, 6].map((o) => entry.readUInt16LE(o)) as [number, number, number, number];
   const capacity = body.length - HEADER_SIZE;
   return {
     payload,

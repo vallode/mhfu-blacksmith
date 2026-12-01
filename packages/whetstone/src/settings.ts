@@ -26,9 +26,10 @@ export interface WhetstoneSettings {
   "weapons.elementMotionFrom": number;
   "monsterAi.aggression": "off" | "more" | "relentless";
   "monsterAi.reach": "off" | "less" | "rarely";
-  "mods.nodeMap": boolean;
-  "paint.stays": boolean;
+  "monsterAi.combos": boolean;
   "mods.buttonIcons": "psp" | "xbox" | "nintendo" | "playstation" | "keyboard";
+  "camera.aspect": "16:9" | "16:10" | "3:2" | "4:3" | "18:9" | "19.5:9" | "20:9" | "21:9" | "32:9";
+  "camera.hudEdges": boolean;
   "camera.fov": "normal" | "wide" | "wider" | "widest";
   "camera.distance": "normal" | "far" | "farther" | "farthest";
   "camera.tilt": "steps" | "slow" | "smooth" | "fast";
@@ -38,15 +39,22 @@ export interface WhetstoneSettings {
   "hud.monsterHp": "off" | "painted" | "always";
   "hud.damageNumbers": "off" | "total" | "split";
   "hud.attackHitboxes": boolean;
-  "poogie.enabled": boolean;
   "elites.enabled": boolean;
   "elites.chance": number;
+  "pact.enabled": boolean;
   "quests.keyLabel": boolean;
   "rewards.sendAll": boolean;
   "smithy.improvePips": boolean;
   "farm.harvestAll": boolean;
   "pouch.bulkCombine": boolean;
-  "monsterList.slainCaptured": boolean;
+  "pouch.itemSets": boolean;
+  "house.look": boolean;
+  "house.onQuest": boolean;
+  "village.chest": boolean;
+  "guild.perks": boolean;
+  "hall.meals": boolean;
+  "hall.equipment": boolean;
+  "monsterList.bestiary": boolean;
   "boot.skip": "normal" | "title" | "village";
 }
 
@@ -57,7 +65,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     key: "weapons.elementMotion",
     section: "Weapons",
     label: "Heavy hits carry more element",
-    help: "A Blademaster hit's element grows on a curve with how hard the move hits, so a slow weapon with the element its target is weak to pulls ahead of a raw one on every swing, and further the more it commits: at the default strength, a Great Sword's side slash carries 1.6 times its element, its draw slash 2.5 times, its level 3 charge 8.7 times, while quick hits (Dual Blades, Sword and Shield, light pokes) stay as they are. Status grows in step with the hit. Critical hits don't change either, as in the game. Weapon screens show the usual values.",
+    help: "A Blademaster hit's element grows on a curve with how hard the move hits, capped at 4×, so a slow weapon with the element its target is weak to pulls ahead of a raw one on every swing without turning top-end charges into elemental nukes: at the default strength, a Great Sword's side slash carries 1.6 times its element, its draw slash 2.5 times, and its heaviest charges 4 times, while quick hits (Dual Blades, Sword and Shield, light pokes) stay as they are. Status grows in step with the hit. Critical hits don't change either, as in the game. Weapon screens show the usual values.",
     type: { kind: "boolean" },
     default: false,
   },
@@ -74,7 +82,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     key: "monsterAi.aggression",
     section: "Monster stats",
     label: "Aggression",
-    help: "Wherever a monster's AI picks at random between attacking and something else (walking, turning, waiting, roaring), attacks get likelier, and a large monster stands idle between moves for less time and recovers and turns faster, so it spends less time between attacks. Which attacks it has and when it chooses don't change, and every move stays possible. The aura of Kushala Daora, Teostra and Lunastra counts as an attack; the light hit a large monster deals just by walking into you doesn't. Great Thunderbug is left alone, and Fatalis, the Vespoids and Bulldrome partly.",
+    help: "Wherever a large monster's AI picks at random between attacking and something else (walking, turning, waiting, roaring), attacks get likelier, and it stands idle between moves for less time and recovers and turns faster, so it spends less time between attacks. Which attacks it has and when it chooses don't change, and every move stays possible. Small monsters, siege monsters (Lao-Shan Lung and Shen Gaoren), Elder Dragon auras and the light hit a large monster deals just by walking into you are left alone.",
     type: {
       kind: "choice",
       choices: [
@@ -82,12 +90,12 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
         {
           value: "more",
           label: "More aggressive",
-          help: "Each attack is twice as likely as before against the other moves, and a monster stands idle at most a second between moves and recovers from its moves and turns 50% faster.",
+          help: "Each attack is twice as likely as before against the other moves, and a large monster stands idle at most a second between moves, recovers from its moves 50% faster and turns 25% faster.",
         },
         {
           value: "relentless",
           label: "Relentless",
-          help: "Each attack is four times as likely as before against the other moves, and a monster stands idle at most a third of a second between moves and recovers from its moves and turns twice as fast.",
+          help: "Each attack is four times as likely as before against the other moves, and a large monster stands idle at most a third of a second between moves, recovers from its moves twice as fast and turns 50% faster.",
         },
       ],
     },
@@ -121,19 +129,10 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     default: "off",
   },
   {
-    key: "mods.nodeMap",
-    section: "Area map",
-    label: "Gathering nodes on the area map",
-    help: "The map screen marks every gathering (green), mining (orange) and bug catching (yellow) point on the map.",
-    discs: "EU and JP",
-    type: { kind: "boolean" },
-    default: false,
-  },
-  {
-    key: "paint.stays",
-    section: "Area map",
-    label: "Paint never wears off",
-    help: "A monster hit by a Paintball stays on the area map for the rest of the quest, instead of for ten minutes. Each painted monster keeps its own mark.",
+    key: "monsterAi.combos",
+    section: "Monster stats",
+    label: "Combos",
+    help: "Tigrex chains its moves into combos that punish what you do after the first one: a charge that brakes into a spin, three bites in a row, a spin into a pounce, rocks or a roar into a charge, a charge that follows up by how far you got away, and more. A combo's moves follow each other without the usual recovery, about a third of its attacks are combos (half when it's enraged), and its bite, lunge, spin, rocks and pounce wind up a quarter faster. Its own moves all stay.",
     type: { kind: "boolean" },
     default: false,
   },
@@ -169,6 +168,46 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
       ],
     },
     default: "psp",
+  },
+  {
+    key: "camera.aspect",
+    section: "Camera",
+    label: "Screen ratio",
+    help: "Draws the game for a screen that isn't 16:9, for emulators and handhelds. Set the emulator to stretch the picture to fill the screen.",
+    points: [
+      "Narrower screens see more up and down, wider ones more to the sides",
+      "The HUD and menus keep their shape; the title screens stretch",
+      "On a phone held sideways, pick its screen's ratio; if the emulator keeps clear of the camera cut-out, one step narrower: 20:9 to 19.5:9, 19.5:9 to 18:9, 18:9 to 16:9",
+    ],
+    inGame: true,
+    type: {
+      kind: "choice",
+      choices: [
+        { value: "16:9", label: "16:9", help: "The game's own, as on a PSP." },
+        { value: "16:10", label: "16:10", help: "Steam Deck and many laptops." },
+        { value: "3:2", label: "3:2", help: "Many handhelds and tablets." },
+        { value: "4:3", label: "4:3", help: "Older screens, and many retro handhelds." },
+        { value: "18:9", label: "18:9", help: "Phones from around 2018 (2160 × 1080)." },
+        { value: "19.5:9", label: "19.5:9", help: "iPhones since the iPhone X (2532 × 1170)." },
+        { value: "20:9", label: "20:9", help: "Most Android phones since 2020 (2400 × 1080)." },
+        { value: "21:9", label: "21:9", help: "Ultrawide monitors (3440 × 1440)." },
+        { value: "32:9", label: "32:9", help: "Super ultrawide monitors." },
+      ],
+    },
+    default: "16:9",
+  },
+  {
+    key: "camera.hudEdges",
+    section: "Camera",
+    label: "HUD at the edges",
+    help: "On a screen narrower than 16:9, keeps the quest HUD at the top and bottom of the screen. Off, the whole HUD stays in a 16:9 area in the middle, as it does on wider screens.",
+    points: [
+      "The hunter's panel and the minimap go to the top, the item bar to the bottom",
+      "Menus and messages stay in the middle",
+    ],
+    inGame: true,
+    type: { kind: "boolean" },
+    default: true,
   },
   {
     key: "camera.fov",
@@ -214,7 +253,6 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     label: "Camera tilt",
     help: "How D-pad up and down tilt the camera: the game's five steps, or smoothly to any angle while you hold it.",
     inGame: true,
-    discs: "EU",
     type: {
       kind: "choice",
       choices: [
@@ -232,7 +270,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     label: "Photo mode",
     help: "In a quest, hold L and R and press START: the game freezes, the HUD goes and the camera is yours. START again to play on.",
     points: [
-      "Stick turns it, D-pad moves it, L and R zoom",
+      "Stick moves it, D-pad turns it, L and R zoom",
       "△ × up and down, □ ○ nearer and further",
       "SELECT puts it back where it started",
     ],
@@ -266,7 +304,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
         },
       ],
     },
-    default: "off",
+    default: "tap",
   },
   {
     key: "quest.endWait",
@@ -350,14 +388,6 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     default: false,
   },
   {
-    key: "poogie.enabled",
-    section: "Poogie",
-    label: "Poogie's luck",
-    help: "Pet Poogie before a hunt and luck might be in your favor!",
-    type: { kind: "boolean" },
-    default: true,
-  },
-  {
     key: "elites.enabled",
     section: "Elite monsters",
     label: "Elite monsters",
@@ -378,6 +408,18 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     type: { kind: "number", min: 1, max: 100, step: 1, chance: true },
     default: 12,
     enabledBy: "elites.enabled",
+  },
+  {
+    key: "pact.enabled",
+    section: "Hunter's Pact",
+    label: "Hunter's Pact",
+    help: "At the start of each quest, base camp offers three random pacts: a penalty for a reward. Take any, or none.",
+    points: [
+      "Penalties like tougher monsters, half the time, one cart or no supplies",
+      "Rewards you with more zenny, items or gear: harder penalties pay more and rarer rewards",
+    ],
+    type: { kind: "boolean" },
+    default: false,
   },
   {
     key: "quests.keyLabel",
@@ -412,6 +454,62 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     default: true,
   },
   {
+    key: "pouch.itemSets",
+    section: "Item pouch",
+    label: "Item sets",
+    help: "The Item Box gets an Item Sets row: 16 pouch loadouts. Register the pouch as a set, name it, then load it in one press: the pouch goes to the box and the set's items come back out.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "house.look",
+    section: "Hair & Clothes",
+    label: "Change face, gender and voice",
+    help: "The house's Hair & Clothes gets Change Face, Change Gender and Change Voice rows, so the face, gender and voice picked at the start can be changed later. Armor only the other gender can wear goes back to the Item Box.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "house.onQuest",
+    section: "House",
+    label: "Enter house on a quest",
+    help: "After taking a village quest, the hunter can still walk into their house (and the Felyne Kitchen) and back out to Pokke Village, to change equipment, grab items or eat without cancelling the quest.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "village.chest",
+    section: "Pokke Village",
+    label: "Item Box in Pokke Village",
+    help: "Places a full Item Box in Pokke Village square opposite the Gathering Hall (between the Village Chief and Peddling Granny), so you can manage items and change equipment right after taking a quest without walking back to the house.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "guild.perks",
+    section: "Guild perks",
+    label: "Guild perks",
+    help: "The Guild Hall Felyne keeps a tree of perks Guild Points buy for good, opened by hunting each monster, questing in each area and more.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "hall.meals",
+    section: "Guild Hall",
+    label: "Hall meals",
+    help: "Sitting down at the Gathering Hall's big table opens the Felyne Kitchen's meal menu: the kitchen's ingredients and price, by the chefs hired. The hunter drinks while the meal takes hold. One meal a quest, as in the kitchen. The menu (here and in the kitchen) shows each ingredient's type as an icon.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "hall.equipment",
+    section: "Guild Hall",
+    label: "Change Equipment in the hall",
+    help: "The Gathering Hall's Item Box gets the house's Change Equipment, so weapon and armor can be changed without going home.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "smithy.improvePips",
     section: "Improve pips",
     label: "Mark weapons you can improve",
@@ -420,12 +518,12 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     default: true,
   },
   {
-    key: "monsterList.slainCaptured",
+    key: "monsterList.bestiary",
     section: "Monster List",
-    label: "Slain and captured",
-    help: "The Monster List's card shows how many of each monster you slew and how many you captured, in place of one hunted count. The save already keeps both, so old hunts count too. In English on every disc.",
+    label: "Bestiary",
+    help: "The Monster List (START, Reference) becomes a Bestiary: a monster book with each monster's description, hunts and weaknesses, a cutaway of its body coloured by how well each kind of damage goes in, its hitzone table and its status tolerances. Opens in quests and in the village.",
     type: { kind: "boolean" },
-    default: false,
+    default: true,
   },
   {
     key: "boot.skip",
@@ -456,6 +554,55 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
   },
 ];
 
+/**
+ * Mods Whetstone's own discs don't offer as options: gathering nodes on the
+ * map and paint that stays are Guild perks there (`guild.perks`), and
+ * Poogie's luck is always in. randomfu still offers them, from these
+ * (`applyMods` reads them as `ExtraModSettings`).
+ */
+export interface ExtraModSettings {
+  "mods.nodeMap": boolean;
+  "paint.stays": boolean;
+  "poogie.enabled": boolean;
+}
+
+export const EXTRA_MOD_OPTIONS: readonly OptionDef<keyof ExtraModSettings>[] = [
+  {
+    key: "mods.nodeMap",
+    section: "Area map",
+    label: "Gathering nodes on the area map",
+    help: "The map screen marks every gathering (green), mining (orange) and bug catching (yellow) point on the map.",
+    type: { kind: "boolean" },
+    default: false,
+  },
+  {
+    key: "paint.stays",
+    section: "Area map",
+    label: "Paint never wears off",
+    help: "A monster hit by a Paintball stays on the area map for the rest of the quest, instead of for ten minutes. Each painted monster keeps its own mark.",
+    type: { kind: "boolean" },
+    default: false,
+  },
+  {
+    key: "poogie.enabled",
+    section: "Poogie",
+    label: "Poogie's luck",
+    help: "Pet Poogie before a hunt and luck might be in your favor!",
+    type: { kind: "boolean" },
+    default: true,
+  },
+];
+
+/**
+ * Keys older Whetstone settings strings and files carry, dropped: those of
+ * `EXTRA_MOD_OPTIONS`, and `monsterList.slainCaptured`, whose counts the
+ * Bestiary (`monsterList.bestiary`) shows.
+ */
+const RETIRED: ReadonlySet<string> = new Set([
+  ...EXTRA_MOD_OPTIONS.map((o) => o.key),
+  "monsterList.slainCaptured",
+]);
+
 const BY_KEY: ReadonlyMap<string, OptionDef> = new Map(WHETSTONE_OPTIONS.map((o) => [o.key, o]));
 
 export function defaultWhetstoneSettings(): WhetstoneSettings {
@@ -469,6 +616,7 @@ export function applyWhetstoneSettings(
 ): WhetstoneSettings {
   const out: Record<string, unknown> = { ...base };
   for (const [key, value] of Object.entries(changes)) {
+    if (RETIRED.has(key)) continue;
     out[key] = coerceOption(BY_KEY.get(key), key, value);
   }
   return out as unknown as WhetstoneSettings;
@@ -487,13 +635,19 @@ export function encodeWhetstoneSettings(settings: WhetstoneSettings): string {
   return encodePayload("WS", payload);
 }
 
-/** Decodes a settings string. `version` is the Whetstone version it was made with. */
+/**
+ * Decodes a settings string. `version` is the Whetstone version it was made
+ * with: a date, or a number for strings made before the dates
+ * (`formatWhetstoneVersion`).
+ */
 export function decodeWhetstoneSettings(value: string): {
   settings: WhetstoneSettings;
-  version: number;
+  version: string | number;
 } {
   const { v, ...options } = decodePayload("WS", value);
-  if (typeof v !== "number") throw new SettingsError("That settings string is damaged");
+  if (typeof v !== "number" && typeof v !== "string") {
+    throw new SettingsError("That settings string is damaged");
+  }
   return { settings: applyWhetstoneSettings(defaultWhetstoneSettings(), options), version: v };
 }
 

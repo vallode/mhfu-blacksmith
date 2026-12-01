@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { checked } from "./ids.js";
 import path from "node:path";
 import { test } from "node:test";
 import { readData } from "game-data";
@@ -95,7 +96,11 @@ function assertMatchesSite(armor: Record<ArmorSlot, EmittedArmor[]>, slot: Armor
   for (const res of ["fire_res", "water_res", "thunder_res", "dragon_res", "ice_res"] as const) {
     assert.equal(emitted![res], site[res], `${name} ${res}`);
   }
-  assert.deepEqual(sortedSkills(emitted!.skills), sortedSkills(site.skills), `${name} skills`);
+  assert.deepEqual(
+    checked(sortedSkills(emitted!.skills)),
+    sortedSkills(site.skills),
+    `${name} skills`,
+  );
 }
 
 /** Real "Leather Helm" recipe (equipId 1, the helmet's array index). */
@@ -145,7 +150,7 @@ test("emitArmor (EU signature path) gives every slot its own armor, matching the
   for (const slot of ARMOR_SLOTS) assertMatchesSite(armor, slot);
   const helm = armor.head.find((a) => a.name === "Leather Helm")!;
   assert.equal(helm.create_cost, 150);
-  assert.deepEqual(helm.create_mats, [
+  assert.deepEqual(checked(helm.create_mats), [
     { name: "Disk Stone", amount: 1, type: "ore", color: "gray" },
   ]);
 });
@@ -167,14 +172,14 @@ test("emitArmor reproduces the real Leather Helm entry end-to-end", () => {
   // Caps 6/11/14/14/19/19/28: level 19 before Ukanlos, 28 after.
   assert.equal(helm!.max_defence_pre_ukanlos, 2 + 2 * 18);
   assert.equal(helm!.max_defence, 2 + 2 * 27);
-  assert.deepEqual(helm!.skills, [
+  assert.deepEqual(checked(helm!.skills), [
     { name: "Gathering", amount: 2 },
     { name: "Throw", amount: 2 },
     { name: "Backpackng", amount: 1 },
     { name: "Shot Mix", amount: 2 },
     { name: "Cooking", amount: -2 },
   ]);
-  assert.deepEqual(helm!.create_mats, [
+  assert.deepEqual(checked(helm!.create_mats), [
     { name: "Disk Stone", amount: 1, type: "ore", color: "gray" },
   ]);
 });

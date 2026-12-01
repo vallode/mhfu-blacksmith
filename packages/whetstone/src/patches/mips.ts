@@ -112,6 +112,7 @@ export class Assembler {
   private readonly labels = new Map<string, number>();
 
   label(name: string): void {
+    if (this.labels.has(name)) throw new Error(`Duplicate label ${name}`);
     this.labels.set(name, this.items.length);
   }
   emit(word: number): void {
@@ -128,6 +129,9 @@ export class Assembler {
       const target = this.labels.get(label);
       if (target === undefined) throw new Error(`No label ${label}`);
       const offset = target - (pc + 1);
+      if (offset < -0x8000 || offset > 0x7fff) {
+        throw new Error(`Branch to ${label} out of range (${offset})`);
+      }
       return ((op << 26) | (rs << 21) | (rt << 16) | (offset & 0xffff)) >>> 0;
     });
   }
@@ -156,6 +160,14 @@ export class Assembler {
     this.items.push(
       (_pc, base) => ((0x09 << 26) | (reg << 21) | (reg << 16) | (address(base) & 0xffff)) >>> 0,
     );
+  }
+  /** A label's address as a data word; needs `link(base)`. */
+  wordOf(label: string): void {
+    this.items.push((_pc, base) => {
+      const target = this.labels.get(label);
+      if (target === undefined) throw new Error(`No label ${label}`);
+      return (base + target * 4) >>> 0;
+    });
   }
   /** How many words so far. */
   get length(): number {
@@ -188,10 +200,10 @@ export const ADDIU = 0x09;
 export const SLTIU = 0x0b;
 export const ANDI = 0x0c;
 export const ORI = 0x0d;
-export const XORI = 0x0e;
 export const LUI = 0x0f;
 export const LW = 0x23;
 export const SW = 0x2b;
+export const LH = 0x21;
 export const LHU = 0x25;
 export const SH = 0x29;
 export const BEQ = 0x04;
@@ -203,6 +215,7 @@ export const REGIMM = 0x01;
 export const BGEZ = 0x01;
 export const JALR = 0x09;
 export const SLL = 0x00;
+export const SRL = 0x02;
 export const LBU = 0x24;
 export const SB = 0x28;
 /** `bltz` is opcode REGIMM with rt = BLTZ. */

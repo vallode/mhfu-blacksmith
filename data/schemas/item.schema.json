@@ -23,7 +23,7 @@
       "type": "object",
       "required": ["id"],
       "additionalProperties": false,
-      "$comment": "Names are in data/strings, keyed by this ID: the NA (ULUS-10391) English name in en.json 'item', other English spellings (EU, MHP2G fan patch, FUComplete, datamine enum, and old spellings of this repo's recipe data) in en.json 'aliases.item', the JP (ULJM-05500) name in ja.json 'item'.",
+      "$comment": "Names are in data/strings, keyed by this ID: the disc's English name in en.json 'item', other English spellings (EU, MHP2G fan patch, FUComplete, datamine enum, and old spellings of this repo's recipe data) in en.json 'aliases.item', the JP (ULJM-05500) name in ja.json 'item'.",
       "properties": {
         "id":      { "type": "integer", "minimum": 1, "maximum": 65534, "description": "u16 item ID as stored in the save's item box / pouch" },
         "rarity":  { "type": "integer", "minimum": 1, "maximum": 10, "description": "From the disc's item table (mhfu-extract build-data). Omitted on placeholders" },

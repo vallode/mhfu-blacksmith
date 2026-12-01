@@ -15,7 +15,7 @@ export interface EmittedFarmPoint {
   /** Null where the game's count isn't known (the fishing points). */
   gathers: number | null;
   most_gathers: number | null;
-  items: { item: string; chance: number; amount?: number }[];
+  items: { itemId: number; item: string; chance: number; amount?: number }[];
 }
 
 /** The Fishing Pier's three upgrades and the Casting Machine's rewards. */
@@ -37,6 +37,7 @@ export function emitFarm(
     rows: readonly ({ item: number; chance: number; amount?: number } | FishEntry)[],
   ) =>
     rows.map((i) => ({
+      itemId: "itemId" in i ? i.itemId : i.item,
       item: item("itemId" in i ? i.itemId : i.item),
       chance: i.chance,
       ...("amount" in i && i.amount !== 1 && { amount: i.amount }),

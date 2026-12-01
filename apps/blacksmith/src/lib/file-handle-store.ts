@@ -15,7 +15,26 @@ export function fileHandleSupported(): boolean {
   return typeof window !== "undefined" && "showOpenFilePicker" in window && "indexedDB" in window;
 }
 
-function openDb(): Promise<IDBDatabase> {
+// The open still waiting for an answer, if any. A Chrome profile's IndexedDB
+// can break so that opening it never answers; without this, every tab focus
+// (a sync) left one more open request waiting for good.
+let waiting: Promise<void> | null = null;
+
+async function openDb(): Promise<IDBDatabase> {
+  while (waiting) await waiting;
+  const open = requestOpen();
+  waiting = open.then(
+    () => {
+      waiting = null;
+    },
+    () => {
+      waiting = null;
+    },
+  );
+  return open;
+}
+
+function requestOpen(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
     req.onupgradeneeded = () => {
@@ -25,6 +44,11 @@ function openDb(): Promise<IDBDatabase> {
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
+    req.onblocked = () => {
+      // A success after this still has to close the database it opened.
+      req.onsuccess = () => req.result.close();
+      reject(new Error("The browser's storage (IndexedDB) is blocked by another tab"));
+    };
   });
 }
 

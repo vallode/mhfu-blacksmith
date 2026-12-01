@@ -96,6 +96,14 @@
  *   `buttons & 0x2008`). For the last entry the stub dispatches
  *   `RF_MENU_RUN` and returns its result.
  *
+ * 9. Draw (with the camera, `ratio.ts`): not a call but the first two words
+ *    of the routine that links each flat draw into the display list. An
+ *    entry hook (`EntryHook`): the gate goes to a stub that calls the blob's
+ *    `rf_hook9` with the routine's arguments, then runs those words.
+ * 10. Project (with hook 9): the `jr $ra` of the world-to-screen
+ *    projection, the same way; `rf_hook10` gets the camera, the point and
+ *    (in $a3) where the projection returns to.
+ *
  * Other calls can go through the same stub (`calls`), as sites from 8 on
  * (`CALL_SITE`): the reward screen's label getter (`send-all.ts`), the
  * follow camera's yaw read (`target-camera.ts`) and, in `lobby_task`, the box
@@ -124,9 +132,9 @@ import {
   R,
   RA,
   S,
-  SB,
   SLL,
   SP,
+  SRL,
   SW,
   codeSegment,
   findUnique,
@@ -148,7 +156,24 @@ export const HOOK = {
   questCard: 6,
   hit: 7,
   menu: 8,
+  draw: 9,
+  project: 10,
 } as const;
+
+/**
+ * A hook on a place in the EBOOT that isn't a call: `words` of its code at
+ * `site` jump to the gate (then nops), and `resume` is the code that does
+ * what they did and goes on, run by the stub after the blob's
+ * `rf_hook<hook>` (with the game's $a0-$a3), or alone without a blob. With
+ * `caller`, the blob gets the game's $ra in place of $a3.
+ */
+export interface EntryHook {
+  hook: number;
+  site: number;
+  words: 1 | 2;
+  resume: readonly number[];
+  caller?: boolean;
+}
 
 /** `struct rf_menu`'s phase (`blob/rf.h`). */
 export const MENU_PHASE = { label: 0, select: 1, run: 2, draw: 3 } as const;
@@ -417,6 +442,12 @@ export interface HookCall {
   target: number;
   /** The overlay the call is in, when it isn't the EBOOT's (its `call` an address in it). */
   overlay?: LoadedOverlay;
+  /**
+   * The game makes this call only once a save is loaded (or a new game started), when the
+   * blob is always there: it goes straight to its entry in the blob, as `game_task`'s calls
+   * do, and saves the cave its gate entry (`assembleHookGate`'s `direct`).
+   */
+  afterSave?: boolean;
 }
 
 /** One START menu's calls for hook 8. */
@@ -435,6 +466,8 @@ export interface MenuSites {
   run: HookCall;
   /** The menu's layer draw, which draws nothing for the placeholder. */
   draw: HookCall;
+  /** Confirm button mask for this disc (0x4000 × on EU/US, 0x2000 ○ on JP). */
+  confirm?: number;
 }
 
 /** Both START menus' calls for hook 8, or why they can't be found. */
@@ -492,9 +525,16 @@ export function findMenuSites(vanillaEboot: Buffer, segment: Segment): MenuSites
   const id = vanillaEboot.readUInt16LE(segment.offset + (last - segment.vaddr));
   // The village's by where its ID is ($s2), in lobby_task's table.
   const villageIds = hiLo(at(vList! + 0x2c), at(vList! + 0x48));
+  // Village menu select checks `andi v0, v1, confirm` at vSelect + 8 (0x4000 EU/US, 0x2000 JP).
+  const confirm = at(vSelect! + 8) & 0xffff;
+  const confirmMask = confirm === 0x2000 || confirm === 0x4000 ? confirm : undefined;
   return [
-    { ...quest, placeholder: id },
-    { ...village, placeholder: villageIds + village.entry * 2 },
+    { ...quest, placeholder: id, ...(confirmMask !== undefined && { confirm: confirmMask }) },
+    {
+      ...village,
+      placeholder: villageIds + village.entry * 2,
+      ...(confirmMask !== undefined && { confirm: confirmMask }),
+    },
   ];
 }
 
@@ -556,19 +596,24 @@ export function findHookSites(
 
 /**
  * Sets `base` (`$t0`) to the blob and branches to `miss` unless its magic is
- * there (it uses `$t1` and `$t2`, or the two registers given). The next word
- * the caller emits is the delay slot.
+ * there (it uses `$t1` and `$t2`, or the two registers given), or at
+ * `magicAt` when given. The next word the caller emits is the delay slot.
  */
 function emitBlobCheck(
   a: Assembler,
   blob: number,
   miss: string,
   [t0, t1, t2]: readonly [number, number, number] = [R.t0, R.t1, R.t2],
+  magicAt?: number,
 ): void {
   const { zero } = R;
+  if (magicAt !== undefined) {
+    a.i(LUI, zero, t1, hi16(magicAt));
+    a.i(LW, t1, t1, magicAt & 0xffff);
+  }
   a.i(LUI, zero, t0, hi16(blob));
   a.i(ADDIU, t0, t0, blob & 0xffff);
-  a.i(LW, t0, t1, HEADER.magic);
+  if (magicAt === undefined) a.i(LW, t0, t1, HEADER.magic);
   a.i(LUI, zero, t2, BLOB_MAGIC >>> 16);
   a.i(ORI, t2, t2, BLOB_MAGIC & 0xffff);
   a.branch(BNE, t1, t2, miss);
@@ -583,6 +628,10 @@ export interface HookEntries {
   menus: MenuStubs[];
   /** Each of `calls`' entry. */
   calls: number[];
+  /** The picker's entry (hook 5), which its first word jumps to. */
+  pick?: number;
+  /** Each of `entryHooks`' entry. */
+  entryHooks: number[];
 }
 
 /**
@@ -595,7 +644,9 @@ function hookSiteList(
   hit: number | undefined,
   menus: readonly MenuSites[],
   calls: readonly HookCall[],
-): { label: string; target: number }[] {
+  pick: PickSite | undefined,
+  entryHooks: readonly unknown[] = [],
+): ({ label: string; target: number } | { label: string; fallback: string })[] {
   const phases = Object.keys(MENU_PHASE) as (keyof typeof MENU_PHASE)[];
   return [
     ...originals.map(({ target }, k) => ({ label: `stub${k}`, target })),
@@ -610,6 +661,10 @@ function hookSiteList(
       phases.map((phase) => ({ label: `menu${k}${phase}`, target: menu[phase].target })),
     ),
     ...calls.map(({ target }, k) => ({ label: `call${k}`, target })),
+    // The picker isn't called but jumped to: its fallback runs the two words
+    // its jump replaced (the gate's `pickGame`).
+    ...(pick === undefined ? [] : [{ label: "pick", fallback: "pickGame" as const }]),
+    ...entryHooks.map((_, k) => ({ label: `entry${k}`, fallback: `entry${k}game` })),
   ];
 }
 
@@ -620,6 +675,10 @@ function hookEntries(
   hit: number | undefined,
   menus: readonly MenuSites[],
   calls: readonly HookCall[],
+  pick: PickSite | undefined,
+  entryHooks: readonly unknown[],
+  /** `calls`' indices with no entry here (the gate's direct ones): 0. */
+  direct: ReadonlySet<number> = new Set(),
 ): HookEntries {
   return {
     stubs: originals.map((_, k) => addressOf(`stub${k}`)),
@@ -633,7 +692,9 @@ function hookEntries(
       run: addressOf(`menu${k}run`),
       draw: addressOf(`menu${k}draw`),
     })),
-    calls: calls.map((_, k) => addressOf(`call${k}`)),
+    calls: calls.map((_, k) => (direct.has(k) ? 0 : addressOf(`call${k}`))),
+    ...(pick !== undefined && { pick: addressOf("pick") }),
+    entryHooks: entryHooks.map((_, k) => addressOf(`entry${k}`)),
   };
 }
 
@@ -642,7 +703,7 @@ function hookEntries(
  * `rf_hookN` when the blob's magic is there and it defines one; then a stub
  * per hook that makes the game's call and dispatches. `questLoader` and
  * `hit` (the status buildup the hit site calls) add hooks 3 and 7, `menus`
- * and `calls` hook 8. The code loader links it into the blob, behind the
+ * and `calls` hook 8, and `entryHooks` their own. The code loader links it into the blob, behind the
  * cave's gate (`assembleHookGate`); `sites` are its entries in the gate's
  * order.
  */
@@ -654,9 +715,11 @@ export function assembleHooks(
   hit?: number,
   menus: readonly MenuSites[] = [],
   calls: readonly HookCall[] = [],
+  pick?: PickSite,
+  entryHooks: readonly EntryHook[] = [],
 ): HookEntries & { code: number[]; sites: number[] } {
   const a = new Assembler();
-  const { zero, v0, a0, a1, a2, t0, t1, t2, t3, t4, t9 } = R;
+  const { zero, v0, a0, a1, a2, t0, t3, t4, t9 } = R;
   const nop = () => a.emit(0);
 
   for (const [k, { hook, target }] of originals.entries()) {
@@ -802,6 +865,53 @@ export function assembleHooks(
     for (let k = 0; k < game.length; k++) a.emit(game[k] ?? 0);
   }
 
+  if (pick !== undefined) {
+    // Hook 5, the picker: its first two words jump here through the gate,
+    // which has checked the blob's magic. With `rf_hook5` defined it calls
+    // that in a 32-byte frame (the O32 code may use sp+0..15) with the
+    // picker's $a0 and $a1 and returns its $v0 to the picker's caller;
+    // otherwise it runs the two words and goes on at the picker's third. The
+    // picker is a leaf of the game's (it only calls the RNG), so the
+    // temporaries are free at its entry.
+    a.label("pick");
+    a.i(LUI, zero, t0, hi16(blob));
+    a.i(ADDIU, t0, t0, blob & 0xffff);
+    a.i(LW, t0, t9, HEADER.hooks + HOOK.pick * 4);
+    a.branch(BEQ, t9, zero, "pickGame");
+    nop();
+    a.i(ADDIU, SP, SP, -32);
+    a.i(SW, SP, RA, 24);
+    a.r(t9, zero, RA, 0, JALR);
+    nop();
+    a.i(LW, SP, RA, 24);
+    a.r(RA, zero, zero, 0, JR);
+    a.i(ADDIU, SP, SP, 32);
+    a.label("pickGame");
+    emitPickFallback(a, pick);
+  }
+
+  // An entry hook: the blob's own entry point with the game's arguments, then
+  // what the game's words did. The gate only comes here with the blob loaded.
+  for (const [k, { hook, resume, caller }] of entryHooks.entries()) {
+    const { a3 } = R;
+    const kept = [a0, a1, a2, a3, v0, RA];
+    a.label(`entry${k}`);
+    a.i(ADDIU, SP, SP, -48);
+    for (const [n, reg] of kept.entries()) a.i(SW, SP, reg, 16 + n * 4);
+    if (caller) a.r(RA, zero, a3, 0, 0x21);
+    a.i(LUI, zero, t0, hi16(blob));
+    a.i(ADDIU, t0, t0, blob & 0xffff);
+    a.i(LW, t0, t9, HEADER.hooks + hook * 4);
+    a.branch(BEQ, t9, zero, `entry${k}done`);
+    nop();
+    a.r(t9, zero, RA, 0, JALR);
+    nop();
+    a.label(`entry${k}done`);
+    for (const [n, reg] of kept.entries()) a.i(LW, SP, reg, 16 + n * 4);
+    a.i(ADDIU, SP, SP, 48);
+    for (const word of resume) a.emit(word);
+  }
+
   a.label("dispatch");
   emitBlobCheck(a, blob, "none");
   a.r(zero, a1, t3, 2, SLL);
@@ -819,21 +929,31 @@ export function assembleHooks(
   const addressOf = (label: string) => at + a.offsetOf(label) * 4;
   return {
     code,
-    ...hookEntries(addressOf, originals, questLoader, hit, menus, calls),
-    sites: hookSiteList(originals, questLoader, hit, menus, calls).map(({ label }) =>
-      addressOf(label),
+    ...hookEntries(addressOf, originals, questLoader, hit, menus, calls, pick, entryHooks),
+    sites: hookSiteList(originals, questLoader, hit, menus, calls, pick, entryHooks).map(
+      ({ label }) => addressOf(label),
     ),
   };
 }
 
 /**
  * The hooks' gate at `at`, the only hook code in the cave: an entry per call
- * the hooks take (`b gate; li $t4, site`) and the game's functions by site.
- * With the blob's magic there it jumps to the hook code's entry for the site,
- * from the blob's `table` (`assembleHooks`' `sites`); otherwise to the game's
+ * the hooks take (`b gate; li $t4, site + (game << 7)`) and the game's
+ * functions, each once (`game` its index). With the blob's magic there it
+ * jumps to the hook code's entry for the site, from the blob's `table`
+ * (`assembleHooks`' `sites`), with `$t4` the site; otherwise to the game's
  * function, as if the game had called it. Either way the call's arguments
  * and `$ra` are as the game left them: it uses only `$t4`-`$t7`, which the
  * game's EABI doesn't pass arguments in (`$t0`-`$t3` are its 5th to 8th).
+ *
+ * `direct` are `calls`' indices the gate has no entry for: the code loader
+ * points them at their entry in the blob (`assembleHooks`' `calls`), which is
+ * safe only for a call the game can't make before the blob is loaded (one in
+ * `game_task`, which only runs in a quest, or one marked `afterSave`).
+ *
+ * With `magicAt`, the magic is looked for there instead of in the blob: a
+ * word the loader sets once it has loaded the blob (`MEMORY_STATUS.loaded`),
+ * for a blob in memory whose old bytes a reboot doesn't clear.
  */
 export function assembleHookGate(
   at: number,
@@ -844,37 +964,75 @@ export function assembleHookGate(
   hit?: number,
   menus: readonly MenuSites[] = [],
   calls: readonly HookCall[] = [],
+  pick?: PickSite,
+  /** `assembleHooks`' entry hooks, whose `resume` runs here without a blob. */
+  entryHooks: readonly Pick<EntryHook, "resume">[] = [],
+  direct: ReadonlySet<number> = new Set(),
+  magicAt?: number,
 ): HookEntries & { code: number[] } {
   const a = new Assembler();
   const { zero, t4, t5, t6, t7 } = R;
   const nop = () => a.emit(0);
-  const sites = hookSiteList(originals, questLoader, hit, menus, calls);
-  for (const [k, { label }] of sites.entries()) {
-    a.label(label);
+  const sites = hookSiteList(originals, questLoader, hit, menus, calls, pick, entryHooks);
+  const firstCall = sites.findIndex(({ label }) => label === "call0");
+  // The game's functions, each once: a target by its address, a fallback by its label.
+  const games: (typeof sites)[number][] = [];
+  const gameOf = new Map<string, number>();
+  for (const [k, site] of sites.entries()) {
+    if (firstCall >= 0 && direct.has(k - firstCall) && k >= firstCall) continue;
+    const key = "fallback" in site ? site.fallback : `0x${site.target.toString(16)}`;
+    if (!gameOf.has(key)) {
+      gameOf.set(key, games.length);
+      games.push(site);
+    }
+    if (k >= 1 << 7 || games.length > 1 << 8)
+      throw new Error("the gate takes 128 sites and 256 game functions");
+    a.label(site.label);
     a.branch(BEQ, zero, zero, "gate");
-    a.i(ADDIU, zero, t4, k);
+    a.i(ADDIU, zero, t4, k + (gameOf.get(key)! << 7));
   }
   a.label("gate");
-  emitBlobCheck(a, blob, "game", [t5, t6, t7]);
-  a.r(zero, t4, t5, 2, SLL);
-  a.i(LUI, zero, t6, hi16(table));
-  a.r(t6, t5, t6, 0, 0x21);
-  a.i(LW, t6, t6, table & 0xffff);
-  a.r(t6, zero, zero, 0, JR);
+  emitBlobCheck(a, blob, "game", [t5, t6, t7], magicAt);
+  a.r(zero, t4, t5, 7, SRL);
+  a.i(ANDI, t4, t4, 0x7f);
+  a.r(zero, t4, t6, 2, SLL);
+  a.i(LUI, zero, t7, hi16(table));
+  a.r(t7, t6, t7, 0, 0x21);
+  a.i(LW, t7, t7, table & 0xffff);
+  a.r(t7, zero, zero, 0, JR);
   nop();
   a.label("game");
+  a.r(zero, t5, t5, 2, SLL);
   a.addressOf(t6, "targets");
   a.r(t6, t5, t6, 0, 0x21);
   a.i(LW, t6, t6, 0);
   a.r(t6, zero, zero, 0, JR);
   nop();
   a.label("targets");
-  for (const { target } of sites) a.emit(target);
+  for (const site of games) {
+    if ("fallback" in site) a.wordOf(site.fallback);
+    else a.emit(site.target);
+  }
+  if (pick !== undefined) {
+    a.label("pickGame");
+    emitPickFallback(a, pick);
+  }
+  for (const [k, { resume }] of entryHooks.entries()) {
+    a.label(`entry${k}game`);
+    for (const word of resume) a.emit(word);
+  }
   const addressOf = (label: string) => at + a.offsetOf(label) * 4;
   return {
     code: a.link(at),
-    ...hookEntries(addressOf, originals, questLoader, hit, menus, calls),
+    ...hookEntries(addressOf, originals, questLoader, hit, menus, calls, pick, entryHooks, direct),
   };
+}
+
+/** The picker's two words its jump replaced, then on at its third. */
+function emitPickFallback(a: Assembler, pick: PickSite): void {
+  a.emit(pick.prologue[0]);
+  a.j(pick.picker + 8);
+  a.emit(pick.prologue[1]);
 }
 
 /** A START menu's hook 8 stubs, by the call each takes. */
@@ -883,6 +1041,18 @@ export interface MenuStubs {
   select: number;
   run: number;
   draw: number;
+}
+
+/** Points an entry hook's site at its entry in the gate. */
+export function writeEntryHook(
+  eboot: Buffer,
+  segment: Segment,
+  hook: EntryHook,
+  entry: number,
+): void {
+  const offset = segment.offset + (hook.site - segment.vaddr);
+  eboot.writeUInt32LE(((0x02 << 26) | ((entry >>> 2) & 0x03ffffff)) >>> 0, offset);
+  if (hook.words === 2) eboot.writeUInt32LE(0, offset + 4);
 }
 
 /** Points a START menu's four calls at its hook 8 stubs. */
@@ -898,37 +1068,7 @@ export function writeMenuCalls(
   }
 }
 
-/**
- * Hook 5's stub at `at`: with the blob loaded and its `rf_hook5` defined, it
- * calls that in a 32-byte frame (the O32 code may use `sp+0..15`) with the
- * picker's `$a0` and `$a1` and returns its `$v0` to the picker's caller.
- * Otherwise it runs the picker's first two words and jumps to the third. The
- * picker is a leaf of the game's (it only calls the RNG), so the
- * temporaries are free at its entry.
- */
-export function assemblePickHook(at: number, blob: number, site: PickSite): number[] {
-  const a = new Assembler();
-  const { zero, t0, t9 } = R;
-  const nop = () => a.emit(0);
-  emitBlobCheck(a, blob, "game");
-  a.i(LW, t0, t9, HEADER.hooks + HOOK.pick * 4);
-  a.branch(BEQ, t9, zero, "game");
-  nop();
-  a.i(ADDIU, SP, SP, -32);
-  a.i(SW, SP, RA, 24);
-  a.r(t9, zero, RA, 0, JALR);
-  nop();
-  a.i(LW, SP, RA, 24);
-  a.r(RA, zero, zero, 0, JR);
-  a.i(ADDIU, SP, SP, 32);
-  a.label("game");
-  a.emit(site.prologue[0]);
-  a.j(site.picker + 8);
-  a.emit(site.prologue[1]);
-  return a.link(at);
-}
-
-/** Points the picker's first two words at hook 5's stub. */
+/** Points the picker's first two words at hook 5's entry in the gate. */
 export function writePickHook(eboot: Buffer, segment: Segment, site: PickSite, stub: number): void {
   const offset = segment.offset + (site.picker - segment.vaddr);
   eboot.writeUInt32LE(((0x02 << 26) | ((stub >>> 2) & 0x03ffffff)) >>> 0, offset);

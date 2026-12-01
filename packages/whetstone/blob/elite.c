@@ -37,7 +37,8 @@ extern const u8 rf_elite_idle[];
 #define EM_ID 0x1e8
 #define HP 0x2e4
 #define HP_MAX 0x41e
-#define SIZE 0x274        /* u16: size in percent of the base scale */
+#define BASE_SCALE 0x270  /* f32: model base scale (rf_apply_size multiplies by SIZE/100) */
+#define SIZE 0x274        /* u16: size in percent (read by kill/capture for Guild Card crowns) */
 #define RAGE_LEFT 0x56c   /* s16: frames of rage left */
 #define RAGE_NEEDED 0x570 /* s16: the rage meter's threshold */
 #define FLAGS 0x638       /* u32 */
@@ -63,6 +64,7 @@ static const u8 COLOURS[6] = {0, 1, 2, 4, 5, 6};
 /* The quest file's header. */
 #define FILE_POINTS 0x3c
 #define FILE_ZENNY 0x54
+#define FILE_QUEST_ID 0x64
 /* A reward table: u16 kind, u8, u8 draws, u32 items (from the file's start). */
 #define TABLE_BYTES 8
 #define TABLE_MAIN 0x8000
@@ -103,7 +105,10 @@ static const s16 TINT[3] = {40, -60, -45};
 static struct slot {
   u8 elite;
   u8 enraged;
-  u16 size;
+  u16 pad;
+  /* The model's base scale (+0x270) as the game set it, and as scaled for the elite. */
+  u32 base_scale;
+  u32 written_scale;
   /* Each material's colours as the game set them, and as the tint left them. */
   u8 base[MAX_MATERIALS][6];
   u8 tinted[MAX_MATERIALS][6];
@@ -114,16 +119,18 @@ static struct {
   u8 *file;
   u8 *main;
   u32 zenny, points;
-  u32 wrote_zenny;
+  u32 wrote_zenny, wrote_points;
+  u32 items_offset;
+  u16 id;
   u16 chances[MAX_ITEMS];
-  u8 draws;
+  u8 draws, wrote_draws;
   u8 items;
   u8 elites;
 } quest;
 
 static s32 time_left;
 static u8 quest_over;
-static u32 frames, checked;
+static u32 frames, checked = ~0u;
 static u32 seed = 0x2545f491;
 
 static int game_task_loaded(void) {
@@ -161,11 +168,36 @@ static u16 *item_chance(u32 k) {
   return (u16 *)(quest.file + *(u32 *)(quest.main + TABLE_ITEMS) + k * ITEM_BYTES);
 }
 
+static u32 percent_up(u32 value, u32 pct, u32 cap) {
+  u32 out = (value * pct + 50) / 100;
+  return out > cap ? cap : out;
+}
+
+static u8 *find_main_table(u8 *qs) {
+  u8 *table = *(u8 **)(qs + QUEST_REWARDS);
+  for (; table && *(u16 *)table != TABLE_END; table += TABLE_BYTES) {
+    if (*(u16 *)table == TABLE_MAIN) return table;
+  }
+  return 0;
+}
+
 /* A new quest: note its rewards before any elite adds to them. */
 static void new_quest(u8 *qs) {
   u8 *file = *(u8 **)(qs + QUEST_FILE);
-  /* The same file, still as this left it (not read again): put it back first. */
-  if (file == quest.file && quest.elites && *(u32 *)(file + FILE_ZENNY) == quest.wrote_zenny) {
+  u8 *main_now = file ? find_main_table(qs) : 0;
+  /*
+   * The same quest, still in the buffer as this left it (not reloaded from
+   * disc): put it back first. Checking quest ID, points, draws and the live
+   * main table pointer avoids colliding with another quest whose vanilla
+   * zenny happens to equal our boosted zenny.
+   */
+  if (file && file == quest.file && quest.elites &&
+      *(u16 *)(file + FILE_QUEST_ID) == quest.id &&
+      *(u32 *)(file + FILE_ZENNY) == quest.wrote_zenny &&
+      *(u32 *)(file + FILE_POINTS) == quest.wrote_points &&
+      (!quest.main || (main_now == quest.main &&
+                       *(u32 *)(main_now + TABLE_ITEMS) == quest.items_offset &&
+                       main_now[TABLE_DRAWS] == quest.wrote_draws))) {
     *(u32 *)(file + FILE_ZENNY) = quest.zenny;
     *(u32 *)(file + FILE_POINTS) = quest.points;
     if (quest.main) {
@@ -177,18 +209,15 @@ static void new_quest(u8 *qs) {
   quest.elites = 0;
   quest.main = 0;
   quest.items = 0;
+  quest.items_offset = 0;
   if (!file) return;
+  quest.id = *(u16 *)(file + FILE_QUEST_ID);
   quest.zenny = *(u32 *)(file + FILE_ZENNY);
   quest.points = *(u32 *)(file + FILE_POINTS);
-  u8 *table = *(u8 **)(qs + QUEST_REWARDS);
-  for (; table && *(u16 *)table != TABLE_END; table += TABLE_BYTES) {
-    if (*(u16 *)table == TABLE_MAIN) {
-      quest.main = table;
-      break;
-    }
-  }
+  quest.main = main_now;
   if (!quest.main) return;
   quest.draws = quest.main[TABLE_DRAWS];
+  quest.items_offset = *(u32 *)(quest.main + TABLE_ITEMS);
   while (quest.items < MAX_ITEMS && *item_chance(quest.items) != 0xffff) {
     quest.chances[quest.items] = *item_chance(quest.items);
     quest.items++;
@@ -206,17 +235,19 @@ static void reward(void) {
    */
   quest.wrote_zenny = *(u32 *)(file + FILE_ZENNY) + quest.zenny * ZENNY_PERCENT / 100;
   *(u32 *)(file + FILE_ZENNY) = quest.wrote_zenny;
-  *(u32 *)(file + FILE_POINTS) += quest.points * POINTS_PERCENT / 100;
+  quest.wrote_points = *(u32 *)(file + FILE_POINTS) + quest.points * POINTS_PERCENT / 100;
+  *(u32 *)(file + FILE_POINTS) = quest.wrote_points;
   if (!quest.main) return;
   /* Another draw on what's there, so others' draws (the Hunter's Pact's) stay. */
   u32 draws = quest.main[TABLE_DRAWS] + EXTRA_DRAWS;
-  quest.main[TABLE_DRAWS] = (u8)(draws > MAX_DRAWS ? MAX_DRAWS : draws);
+  quest.wrote_draws = (u8)(draws > MAX_DRAWS ? MAX_DRAWS : draws);
+  quest.main[TABLE_DRAWS] = quest.wrote_draws;
   if (n != 1 || !quest.items) return;
   u32 total = 0;
   for (u32 k = 0; k < quest.items; k++) total += quest.chances[k];
   for (u32 k = 0; k < quest.items; k++) {
     u32 c = quest.chances[k];
-    if (c * quest.items < total) *item_chance(k) = (u16)percent(c, RARE_PERCENT, 0xfffe);
+    if (c * quest.items < total) *item_chance(k) = (u16)percent_up(c, RARE_PERCENT, 0xfffe);
   }
 }
 
@@ -284,10 +315,23 @@ static void boost(u8 *m, struct slot *s) {
     s->enraged = enraged;
   }
 
+  /*
+   * Scale the model's base scale (+0x270) rather than SIZE (+0x274), because
+   * kill/capture record +0x274 directly into Guild Card crowns and monster-hp
+   * reads +0x274 for its crown icon. Cap the boost so effective size stays <= SIZE_CAP.
+   */
+  u32 now_scale = *(u32 *)(m + BASE_SCALE);
   u32 size = *(u16 *)(m + SIZE);
-  if (size != s->size && size != 0) {
-    s->size = (u16)percent(size, SIZE_PERCENT, SIZE_CAP);
-    *(u16 *)(m + SIZE) = s->size;
+  if (now_scale && size && now_scale != s->written_scale) {
+    s->base_scale = now_scale;
+    u32 boost_pct = SIZE_PERCENT - 100;
+    if (size >= SIZE_CAP) {
+      boost_pct = 0;
+    } else if (size * SIZE_PERCENT > SIZE_CAP * 100) {
+      boost_pct = SIZE_CAP * 100 / size - 100;
+    }
+    s->written_scale = rf_scale_float(s->base_scale, boost_pct);
+    *(u32 *)(m + BASE_SCALE) = s->written_scale;
     ((void (*)(u8 *))rf_apply_size)(m);
   }
 
@@ -304,13 +348,20 @@ static void booster(u8 *m, u32 slot, rf_boost *b) {
   if (rf_monster_is_new(slot)) {
     s->elite = 0;
     s->enraged = 0;
-    s->size = 0;
+    s->base_scale = 0;
+    s->written_scale = 0;
     /* Nothing written yet: whatever the materials hold is the base. */
     for (u32 k = 0; k < MAX_MATERIALS; k++) {
       for (u32 c = 0; c < 6; c++) s->tinted[k][c] = s->base[k][c] = 0;
     }
-    /* Rolled once it's set up and alive; one that isn't yet is new again when it is. */
-    if (*(s16 *)(m + HP_MAX) > 0 && *(s16 *)(m + HP) > 0) {
+    /*
+     * Rolled once it's set up and alive. Fortress siege monsters (Lao/Shen)
+     * and monsters spawning already damaged (repel-carryover Elder Dragons)
+     * never roll elite.
+     */
+    s16 max_hp = *(s16 *)(m + HP_MAX);
+    s16 cur_hp = *(s16 *)(m + HP);
+    if (max_hp > 0 && cur_hp > 0 && cur_hp >= max_hp && !rf_monster_is_siege(m)) {
       s->elite = random(m) % 100 < (u32)rf_elite_chance;
       if (s->elite) {
         quest.elites++;

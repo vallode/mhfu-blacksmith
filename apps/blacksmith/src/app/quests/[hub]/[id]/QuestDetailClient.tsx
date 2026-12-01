@@ -10,6 +10,7 @@ import { useSave } from "@/context/SaveContext";
 import { useQuests } from "@/lib/client-data";
 import {
   clearedQuestIds,
+  flinchRate,
   questHref,
   questsOnHub,
   questStarLevel,
@@ -40,7 +41,11 @@ function MonsterLinks({ monsters }: { monsters: QuestMonster[] }) {
         <span key={m.name}>
           {i > 0 && ", "}
           {m.href ? (
-            <Link href={m.href} className="text-white underline-offset-4 hover:underline">
+            <Link
+              href={m.href}
+              prefetch={false}
+              className="text-white underline-offset-4 hover:underline"
+            >
               {game.name("monster", m.name)}
             </Link>
           ) : (
@@ -90,7 +95,11 @@ function MonsterStats({
         <section key={i} className="flex flex-col gap-3">
           <h3 className="m-0 leading-none font-normal text-warm">
             {s.monster.href ? (
-              <Link href={s.monster.href} className="underline-offset-4 hover:underline">
+              <Link
+                href={s.monster.href}
+                prefetch={false}
+                className="underline-offset-4 hover:underline"
+              >
                 {game.name("monster", s.monster.name)}
               </Link>
             ) : (
@@ -111,6 +120,11 @@ function MonsterStats({
             </Stat>
             <Stat label={m.stagger}>
               <span className="text-white tabular-nums">{times(s.stagger)}</span>
+            </Stat>
+            <Stat label={m.flinchRate}>
+              <span className="text-white tabular-nums">
+                {m.percent(formatNumber(Math.round(flinchRate(s) * 100)))}
+              </span>
             </Stat>
             {size && <MonsterSizeStats size={size} monster={s.monster.name} />}
           </StatList>

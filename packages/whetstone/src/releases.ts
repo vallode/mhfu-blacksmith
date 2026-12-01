@@ -1,0 +1,66 @@
+/**
+ * Whetstone's releases, newest first: its release notes, written for
+ * players. The newest one's version is `WHETSTONE_VERSION` (`version.ts`).
+ *
+ * A change that makes the same settings give a different disc adds a
+ * release at the top, in the same PR: its version is the day it's written,
+ * and the notes say what changed and whether a save carries over.
+ */
+import type { WhetstoneKey } from "./settings.js";
+
+export interface Release {
+  /**
+   * The day it came out, as "2026.12.01". A second release the same day is
+   * "2026.12.01.2", a third ".3".
+   */
+  version: string;
+  /**
+   * Whether a save from the release before keeps working: false when
+   * Whetstone's save data moved, so the player should start a fresh one.
+   */
+  savesCarryOver: boolean;
+  /** What changed, each under the option it's about (none for the disc as a whole). */
+  changes: readonly { option?: WhetstoneKey; text: string }[];
+}
+
+export const RELEASES: readonly Release[] = [
+  {
+    version: "2026.12.01.4",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "monsterList.bestiary",
+        text: "Slain and captured, the option that put both counts on the Monster List's card, is gone: the Bestiary shows them. Settings strings that turned it on still load, without it.",
+      },
+    ],
+  },
+  {
+    version: "2026.12.01.3",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "monsterList.bestiary",
+        text: "The Monster List (START, Reference) is now a Bestiary: a monster book by family, with each monster's description, how many you've slain and captured, what it's weak to, a cutaway of its body coloured by how well each kind of damage goes in, its hitzone table and its status tolerances. L and R turn the pages, △ and □ change the kind of damage. On by default.",
+      },
+    ],
+  },
+  {
+    version: "2026.12.01.2",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "pact.enabled",
+        text: "The Hunter's Pact, until now RandomFU's alone, is a Whetstone option: at the start of each quest, base camp offers three pacts, each a penalty for a reward. With Guild perks on, the Guild chart's Pact island comes with it.",
+      },
+    ],
+  },
+  {
+    version: "2026.12.01",
+    savesCarryOver: true,
+    changes: [
+      {
+        text: "Versions are named by the day they came out. The Whetstone window in the START menu shows the disc's version on its title bar.",
+      },
+    ],
+  },
+];

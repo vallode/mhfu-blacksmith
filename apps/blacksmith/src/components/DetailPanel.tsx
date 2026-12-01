@@ -54,6 +54,21 @@ export function DetailHeader({ children }: { children: React.ReactNode }) {
   );
 }
 
+/**
+ * The header's buttons (3D model, wishlist), after the name. In a phone's
+ * sheet they float up beside the sheet's ×, in the room DetailHeader leaves
+ * above itself for it (bottom-full), centred on the × and just left of it
+ * (SplitPage's × reaches 3.7rem into the card's content), so the name keeps
+ * the whole row.
+ */
+export function DetailActions({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="ml-[0.4rem] flex flex-none items-center mobile:in-data-sheet:absolute mobile:in-data-sheet:right-[3.7rem] mobile:in-data-sheet:bottom-full mobile:in-data-sheet:mb-[0.4rem]">
+      {children}
+    </div>
+  );
+}
+
 /** The item's name in the header; wraps (mid-word if it must) when it doesn't fit on a phone. */
 export function DetailName({
   children,
@@ -117,7 +132,7 @@ export function StatList({ children, armor }: { children: React.ReactNode; armor
         "flex flex-col gap-y-[13px] mobile:gap-y-[0.9rem]",
         "[&>div]:flex [&>div]:gap-[0.5rem] [&>div]:leading-none",
         armor &&
-          "grid grid-cols-[repeat(auto-fill,minmax(calc(17*var(--cell)),1fr))] gap-x-[1.6rem]",
+          "@container grid grid-cols-[repeat(auto-fill,minmax(calc(17*var(--cell)),1fr))] gap-x-[1.6rem]",
       )}
     >
       {children}
@@ -150,12 +165,26 @@ export function Stat({
       <p
         className={cn(
           "flex min-w-0 flex-wrap gap-y-[0.6rem]",
-          armor ? "w-cells-4 justify-end text-white" : "grow basis-[min-content]",
+          armor ? "relative w-cells-4 justify-end text-white" : "grow basis-[min-content]",
         )}
       >
         {children}
       </p>
     </div>
+  );
+}
+
+/**
+ * An armor stat's second figure, under the first. With one column of stats
+ * (too narrow for two of 17 cells: each --cell is 1ch + 0.14em) there is
+ * room beside it, so it hangs off the value's right instead, leaving the
+ * first figure in line with the other rows.
+ */
+export function StatExtra({ children }: { children: React.ReactNode }) {
+  return (
+    <span className="ml-(--cell) text-white opacity-20 @max-[calc(34ch+4.76em+1.6rem)]:absolute @max-[calc(34ch+4.76em+1.6rem)]:left-full">
+      {children}
+    </span>
   );
 }
 

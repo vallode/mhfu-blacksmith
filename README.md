@@ -32,25 +32,23 @@ Thank you to all the people below, and anyone I missed, for the invaluable help 
 - Yaas
 - Zack
 
-In-game item IDs and names (`data/items.json`, used by the save loader on `/hunter`) were imported once from the MIT-licensed datamines [Daigo829/mhfu-save-viewer](https://github.com/Daigo829/mhfu-save-viewer) and [IncognitoMan/mhp2g-patterns](https://github.com/IncognitoMan/mhp2g-patterns), and are edited by hand since. Each item's rarity, carry limit and price come from the disc (`packages/mhfu-extract`).
-
-The skill activation table (`data/skills.json`, used by the set builder on `/set-builder`) comes from the MIT-licensed [Kolyn090/mhfu-db](https://github.com/Kolyn090/mhfu-db) (Kolyn090, Gustavo Augustini), with tree names changed to the game's `SkillID` spelling and the site's other spellings listed as `aliases`. The set builder itself is modelled on Athena's Armor Set Search.
+Weapon, armor and item names and stats, and skill trees with their activations, come from the game disc (`packages/mhfu-extract`). Other spellings of item names, other releases' items and the Japanese names were first imported from the MIT-licensed datamines [Daigo829/mhfu-save-viewer](https://github.com/Daigo829/mhfu-save-viewer) and [IncognitoMan/mhp2g-patterns](https://github.com/IncognitoMan/mhp2g-patterns), whose enums the extractor also still reads. The first skill table and some other skill spellings came from the MIT-licensed [Kolyn090/mhfu-db](https://github.com/Kolyn090/mhfu-db) (Kolyn090, Gustavo Augustini). The set builder is modelled on Athena's Armor Set Search.
 
 ## Repository layout
 
 This is a [pnpm workspace](https://pnpm.io/workspaces):
 
-| Path                    | Package         | What it is                                                                                           |
-| ----------------------- | --------------- | ---------------------------------------------------------------------------------------------------- |
-| `apps/blacksmith`       | `blacksmith`    | The MHFU Blacksmith website, a statically exported [Next.js](https://nextjs.org/) app                |
-| `apps/randomfu`         | `randomfu-web`  | The randomizer as a static web app that runs in the browser, at randomfu.vallode.com                 |
-| `apps/whetstone`        | `whetstone-web` | Whetstone as a static web app that runs in the browser                                               |
-| `apps/discord-bot`      | `discord-bot`   | A Discord bot (Cloudflare Worker) answering from the site's data, with natural-language set search   |
-| `packages/mhfu-extract` | `mhfu-extract`  | Datamining pipeline: reads a disc image and emits `data/` and the site's 3D models                   |
-| `packages/whetstone`    | `whetstone`     | Whetstone, mods patched into your own disc: camera, HUD, quality of life; disc patching, code loader |
-| `packages/randomfu`     | `randomfu`      | The seeded randomizer behind `apps/randomfu`, built on Whetstone: options, shuffles, spoiler log     |
-| `packages/game-data`    | `game-data`     | The one way into `data/`: `readData` for everything that reads it, `writeData` for writing           |
-| `data`                  |                 | The game data the site is built from (JSON, validated by `data/schemas/`), shared by everything      |
+| Path                    | Package         | What it is                                                                                                              |
+| ----------------------- | --------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `apps/blacksmith`       | `blacksmith`    | The MHFU Blacksmith website, a statically exported [Next.js](https://nextjs.org/) app                                   |
+| `apps/randomfu`         | `randomfu-web`  | The randomizer as a static web app that runs in the browser, at randomfu.vallode.com                                    |
+| `apps/whetstone`        | `whetstone-web` | Whetstone as a static web app that runs in the browser                                                                  |
+| `apps/discord-bot`      | `discord-bot`   | A Discord bot (Cloudflare Worker) answering from the site's data, with natural-language set search                      |
+| `packages/mhfu-extract` | `mhfu-extract`  | Datamining pipeline: reads a disc image and emits `data/` and the site's 3D models                                      |
+| `packages/whetstone`    | `whetstone`     | Whetstone, mods patched into your own disc: camera, HUD, quality of life, monster behaviour; disc patching, code loader |
+| `packages/randomfu`     | `randomfu`      | The seeded randomizer behind `apps/randomfu`, built on Whetstone: options, shuffles, spoiler log                        |
+| `packages/game-data`    | `game-data`     | The one way into `data/`: `readData` for everything that reads it, `writeData` for writing                              |
+| `data`                  |                 | The game data the site is built from (JSON, validated by `data/schemas/`), shared by everything                         |
 
 Packages import each other by name (`import … from "mhfu-extract/src/container/image.js"`),
 declared as `workspace:*` dependencies.

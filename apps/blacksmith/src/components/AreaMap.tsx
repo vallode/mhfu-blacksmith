@@ -1,16 +1,25 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { Stat, StatList } from "@/components/DetailPanel";
 import Icon from "@/components/Icon";
 import Loading from "@/components/Loading";
 import MapIcon from "@/components/MapIcon";
 import StepSelector from "@/components/StepSelector";
 import { useLocale, useT } from "@/context/LanguageContext";
-import { AREA_MAP_SIZE, areaMapSrc, nextSelection, type AreaMap as Data } from "@/lib/area-maps";
+import {
+  AREA_MAP_SIZE,
+  areaMapSrc,
+  nextSelection,
+  type AreaMap as Data,
+  type SecretPoint,
+} from "@/lib/area-maps";
+import { areaNumber, SECRET_AREA } from "@/lib/area-numbers";
+import { useMapZoom } from "@/hooks/useMapZoom";
 import { useAreaMap, useItems } from "@/lib/client-data";
 import { cn } from "@/lib/cn";
+import { mapPoint } from "@/lib/map-zoom";
 import type { GatherKind, GatherPlace } from "@/lib/item-places";
 import { gatherPointsLabel, groupLabel } from "@/lib/i18n/place-labels";
 import type { GameText } from "@/lib/i18n/game-text";
@@ -18,6 +27,7 @@ import type { Messages } from "@/lib/i18n/messages";
 import { groupBy, itemHref } from "@/lib/item-sources";
 import { type Quest, type QuestSpawn, questHref } from "@/lib/quests";
 import { spawnAreas, type SpawnArea } from "@/lib/quest-spawns";
+import { button as buttonClass } from "@/styles/settings";
 
 /** The mining and bug nodes' tools; other points show their likeliest item's icon. */
 const NODE_SPRITES: Partial<Record<GatherKind, string>> = {
@@ -28,7 +38,15 @@ const NODE_SPRITES: Partial<Record<GatherKind, string>> = {
 /** The monster-spawn marker: one claw for all of an area's monsters. */
 const SPAWN_SPRITE = "/images/claw.png";
 
-const percent = (pixels: number) => `${(pixels / AREA_MAP_SIZE) * 100}%`;
+/** A map point's place in its box, following the zoom (`useMapZoom`). */
+const zoomed = (pixels: number, offset: string) =>
+  `calc(var(${offset}, 0%) + ${(pixels / AREA_MAP_SIZE) * 100}% * var(--zoom, 1))`;
+
+/**
+ * Marker art: the 16px sprites at 20px, or at their own 16px on a map under
+ * 400px wide (phones), where 20px covers too much of it.
+ */
+const markerArt = "size-[2rem] @max-[40rem]:scale-80";
 
 /**
  * An area's monsters as one marker: the white claw. The selected marker's
@@ -41,7 +59,7 @@ function MonsterAreaMarker({ selected }: { selected: boolean }) {
         src={SPAWN_SPRITE}
         alt=""
         decoding="sync"
-        className={cn("size-[2rem] pixelated", selected && "outline-2 outline-white")}
+        className={cn(markerArt, "pixelated", selected && "outline-2 outline-white")}
       />
     </span>
   );
@@ -170,6 +188,7 @@ export function ItemAreaMap({
                       {quest ? (
                         <Link
                           href={questHref(quest)}
+                          prefetch={false}
                           className="underline-offset-4 hover:underline"
                         >
                           {title}
@@ -220,7 +239,9 @@ function AreaMap({
   const { t: messages, game, formatNumber } = useLocale();
   const t = messages.quests.areaMap;
   const { items } = useItems();
-  const [selected, setSelected] = useState<number | null>(null);
+  /** A marker's index, or the secret area's button under the map. */
+  const [selected, setSelected] = useState<number | "secret" | null>(null);
+  const zoom = useMapZoom();
   const markers: Marker[] = [
     ...map.points.map((point, i) => ({
       key: `point-${i}`,
@@ -231,7 +252,8 @@ function AreaMap({
     })),
     ...spawnAreas(spawns ?? []).map((area, i) => ({
       key: `monsters-${i}`,
-      area: area.area,
+      // Spawns carry the stage index, as gathering.json does; the points are already numbered.
+      area: areaNumber(map.texture, area.area),
       x: area.x,
       y: area.y,
       monsterArea: area,
@@ -246,9 +268,11 @@ function AreaMap({
   /** A gathering point shows its likeliest item. */
   const nodeItem = (p: Data["points"][number]) =>
     p.items.reduce((best, it) => (it.chance > best.chance ? it : best), p.items[0]!).item;
-  const lit = (m: Marker) =>
-    !m.point || !gives || m.point.items.some(({ item, chance }) => chance > 0 && gives(item));
-  const marker = selected === null ? undefined : markers[selected];
+  const givesItem = (p: SecretPoint) =>
+    !gives || p.items.some(({ item, chance }) => chance > 0 && gives(item));
+  const lit = (m: Marker) => !m.point || givesItem(m.point);
+  const secretLit = map.secret.some(givesItem);
+  const marker = typeof selected === "number" ? markers[selected] : undefined;
   const shown = marker;
   const label = (kind: GatherKind) => t.kinds[kind];
   const markerLabel = (m: Marker) =>
@@ -262,6 +286,55 @@ function AreaMap({
       : t.gatherRange(formatNumber(fewest), formatNumber(most));
   };
 
+  /** A gathering point's area, kind, gathers and items, lighting the item whose page this is. */
+  const pointDetails = (area: number, point: SecretPoint) => (
+    <>
+      <StatList>
+        <Stat label={t.areaHeading(t.area(area))}>
+          <span className="whitespace-normal text-white">{label(point.kind)}</span>
+        </Stat>
+        {/* Fishing is per area, not a node with a gather count. */}
+        {point.kind !== "fish" && (
+          <Stat label={t.gathers}>
+            <span className="text-white tabular-nums">
+              {gatherCount(point.gathers, point.mostGathers)}
+            </span>
+          </Stat>
+        )}
+      </StatList>
+      <div className="flex flex-col gap-y-[13px]">
+        {point.items.map(({ item, chance }) => {
+          // The item whose page this is, in the item list's selected green.
+          const own = gives?.(item);
+          const icon = iconOf(item);
+          return (
+            <div key={item} className="flex items-center">
+              <Icon {...icon} />
+              <Link
+                href={itemHref(item)}
+                prefetch={false}
+                className={cn(
+                  "w-cells-16 min-w-0 wrap-anywhere whitespace-normal underline-offset-4 hover:underline mobile:leading-[1.25]",
+                  own ? "text-positive" : "text-white",
+                )}
+              >
+                {game.name("item", item)}
+              </Link>
+              <span
+                className={cn(
+                  "flex-none whitespace-pre text-white tabular-nums",
+                  own && "text-positive",
+                )}
+              >
+                {`:${t.chance(formatNumber(chance)).padStart(5, " ")}`}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </>
+  );
+
   const pick = (event: React.MouseEvent<HTMLButtonElement>, i: number) => {
     // A key press (detail 0) has no position, and means its own marker.
     if (event.detail === 0) {
@@ -269,24 +342,37 @@ function AreaMap({
       return;
     }
     const button = event.currentTarget.getBoundingClientRect();
-    const art = event.currentTarget.parentElement!.getBoundingClientRect();
-    const scale = AREA_MAP_SIZE / art.width;
+    const box = event.currentTarget.parentElement!.getBoundingClientRect();
+    const view = zoom.view.current;
+    const [u, v] = mapPoint(
+      view,
+      (event.clientX - box.left) / box.width,
+      (event.clientY - box.top) / box.height,
+    );
     const visible = markers.map(({ x, y }, index) => ({ x, y, index }));
     setSelected(
       nextSelection(
         visible,
-        (event.clientX - art.left) * scale,
-        (event.clientY - art.top) * scale,
-        (button.width / 2) * scale,
-        selected,
+        u * AREA_MAP_SIZE,
+        v * AREA_MAP_SIZE,
+        (button.width / 2 / box.width / view.scale) * AREA_MAP_SIZE,
+        typeof selected === "number" ? selected : null,
       ),
     );
   };
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="relative mx-auto aspect-square w-full max-w-[48rem]">
-        <img src={areaMapSrc(map.texture)} alt="" className="size-full pixelated" />
+      <div
+        {...zoom.boxProps}
+        className="@container relative mx-auto aspect-square w-full max-w-[48rem] touch-pan-y select-none"
+      >
+        <img
+          src={areaMapSrc(map.texture)}
+          alt=""
+          draggable={false}
+          className="size-full origin-top-left [transform:translate(var(--zoom-x,0%),var(--zoom-y,0%))_scale(var(--zoom,1))] pixelated"
+        />
         {markers.map((m, i) => (
           <button
             key={m.key}
@@ -294,9 +380,9 @@ function AreaMap({
             aria-label={markerLabel(m)}
             aria-pressed={selected === i}
             onClick={(event) => pick(event, i)}
-            style={{ left: percent(m.x), top: percent(m.y) }}
+            style={{ left: zoomed(m.x, "--zoom-x"), top: zoomed(m.y, "--zoom-y") }}
             className={cn(
-              // 20px art in a 44px touch target on phones (32px elsewhere,
+              // 16–20px art in a 44px touch target on phones (32px elsewhere,
               // where overlapping points are easier to aim at).
               "absolute grid size-[3.2rem] -translate-1/2 cursor-pointer place-items-center border-0 bg-transparent p-0 mobile:size-[4.4rem]",
               m.point && gives && lit(m) && "z-1",
@@ -308,7 +394,8 @@ function AreaMap({
             ) : (
               <span
                 className={cn(
-                  "flex size-[2rem] items-center justify-center",
+                  markerArt,
+                  "flex items-center justify-center",
                   !lit(m) && "opacity-35",
                   selected === i && "opacity-100 outline-2 outline-white",
                 )}
@@ -327,6 +414,22 @@ function AreaMap({
           </button>
         ))}
       </div>
+      {/* Most secret areas aren't drawn on the game's map, so they get a button of their own. */}
+      {map.secret.length > 0 && (
+        <button
+          type="button"
+          aria-pressed={selected === "secret"}
+          onClick={() => setSelected(selected === "secret" ? null : "secret")}
+          className={cn(
+            buttonClass,
+            "mx-auto",
+            !secretLit && "opacity-35",
+            selected === "secret" && "text-white opacity-100 outline-2 outline-white",
+          )}
+        >
+          {t.area(SECRET_AREA)}
+        </button>
+      )}
 
       {shown?.monsterArea ? (
         <StatList>
@@ -342,6 +445,7 @@ function AreaMap({
                 spawn.monster.href ? (
                   <Link
                     href={spawn.monster.href}
+                    prefetch={false}
                     className="whitespace-normal text-white underline-offset-4 hover:underline"
                   >
                     {game.name("monster", spawn.monster.name)}
@@ -360,56 +464,20 @@ function AreaMap({
           ))}
         </StatList>
       ) : shown?.point ? (
+        pointDetails(shown.area, shown.point)
+      ) : selected === "secret" ? (
         <>
-          <StatList>
-            <Stat label={t.areaHeading(t.area(shown.area))}>
-              <span className="whitespace-normal text-white">{label(shown.point.kind)}</span>
-            </Stat>
-            {/* Fishing is per area, not a node with a gather count. */}
-            {shown.point.kind !== "fish" && (
-              <Stat label={t.gathers}>
-                <span className="text-white tabular-nums">
-                  {gatherCount(shown.point.gathers, shown.point.mostGathers)}
-                </span>
-              </Stat>
-            )}
-          </StatList>
-          <div className="flex flex-col gap-y-[13px]">
-            {shown.point.items.map(({ item, chance }) => {
-              // The item whose page this is, in the item list's selected green.
-              const own = gives?.(item);
-              const icon = iconOf(item);
-              return (
-                <div key={item} className="flex items-center">
-                  <Icon {...icon} />
-                  <Link
-                    href={itemHref(item)}
-                    className={cn(
-                      "w-cells-16 min-w-0 wrap-anywhere whitespace-normal underline-offset-4 hover:underline mobile:leading-[1.25]",
-                      own ? "text-positive" : "text-white",
-                    )}
-                  >
-                    {game.name("item", item)}
-                  </Link>
-                  <span
-                    className={cn(
-                      "flex-none whitespace-pre text-white tabular-nums",
-                      own && "text-positive",
-                    )}
-                  >
-                    {`:${t.chance(formatNumber(chance)).padStart(5, " ")}`}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
+          <p className="m-0 text-fine whitespace-normal text-white/60">{t.secretOffMap}</p>
+          {map.secret.map((point, i) => (
+            <Fragment key={i}>{pointDetails(SECRET_AREA, point)}</Fragment>
+          ))}
         </>
-      ) : markers.length === 0 ? (
+      ) : markers.length === 0 && map.secret.length === 0 ? (
         <p className="text-center text-fine whitespace-normal text-white/60">{t.empty}</p>
       ) : (
         <p className="text-center text-fine whitespace-normal text-white/60">
           {gives && `${t.litHint} `}
-          {t.hint}
+          {t.hint} {t.zoomHint}
         </p>
       )}
     </div>

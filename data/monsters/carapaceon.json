@@ -123,7 +123,14 @@
           "total_time": 900
         }
       },
-      "small": true
+      "small": true,
+      "item_effects": {
+        "pitfall_trap": null,
+        "shock_trap": null,
+        "flash_bomb": null,
+        "sonic_bomb": {},
+        "meat": null
+      }
     },
     {
       "id": 48,
@@ -653,6 +660,19 @@
         "mini": 88,
         "silver": 110,
         "gold": 123
+      },
+      "roar": "large",
+      "wind": "weak",
+      "item_effects": {
+        "pitfall_trap": null,
+        "shock_trap": 300,
+        "flash_bomb": null,
+        "sonic_bomb": {
+          "only": "some_moves"
+        },
+        "meat": {
+          "buildup": 200
+        }
       }
     },
     {
@@ -895,6 +915,19 @@
         "mini": 88,
         "silver": 110,
         "gold": 123
+      },
+      "roar": "large",
+      "wind": "weak",
+      "item_effects": {
+        "pitfall_trap": null,
+        "shock_trap": 300,
+        "flash_bomb": null,
+        "sonic_bomb": {
+          "only": "some_moves"
+        },
+        "meat": {
+          "buildup": 200
+        }
       }
     },
     {
@@ -1024,7 +1057,14 @@
           "total_time": 900
         }
       },
-      "small": true
+      "small": true,
+      "item_effects": {
+        "pitfall_trap": null,
+        "shock_trap": null,
+        "flash_bomb": null,
+        "sonic_bomb": {},
+        "meat": null
+      }
     },
     {
       "id": 67,
@@ -1628,6 +1668,15 @@
         "mini": 94,
         "silver": 114,
         "gold": 120
+      },
+      "roar": "large",
+      "wind": "weak",
+      "item_effects": {
+        "pitfall_trap": null,
+        "shock_trap": 450,
+        "flash_bomb": null,
+        "sonic_bomb": null,
+        "meat": null
       }
     },
     {
@@ -1856,6 +1905,15 @@
         "mini": 94,
         "silver": 114,
         "gold": 120
+      },
+      "roar": "large",
+      "wind": "weak",
+      "item_effects": {
+        "pitfall_trap": null,
+        "shock_trap": 450,
+        "flash_bomb": null,
+        "sonic_bomb": null,
+        "meat": null
       }
     },
     {
@@ -1959,7 +2017,15 @@
         "ko": null,
         "poison": null
       },
-      "base_size": 1000
+      "base_size": 1000,
+      "tremor": true,
+      "item_effects": {
+        "pitfall_trap": null,
+        "shock_trap": null,
+        "flash_bomb": null,
+        "sonic_bomb": null,
+        "meat": null
+      }
     }
   ]
 }

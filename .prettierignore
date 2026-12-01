@@ -9,3 +9,4 @@ pnpm-lock.yaml
 packages/mhfu-extract/vendor
 dist
 apps/discord-bot/src/generated
+.claude/worktrees

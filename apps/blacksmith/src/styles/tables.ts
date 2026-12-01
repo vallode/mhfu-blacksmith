@@ -65,6 +65,20 @@ export const hitzoneBest = "text-positive";
 export const hitzoneZero = "text-unavailable";
 
 /**
+ * Monster attack table: damage, guard, stun and status columns for each
+ * group of identical attack records. Numbers right-aligned; the effects
+ * column takes the slack and wraps. Scrolls inside its container on phones.
+ */
+export const attackTable = [
+  "h-min w-full border-collapse text-small tracking-normal tabular-nums mobile:text-fine",
+  "[&_th]:pr-[1.2rem] [&_th]:pb-[0.4rem] [&_th]:text-right [&_th]:font-normal [&_th]:whitespace-nowrap [&_th]:text-warm",
+  "[&_td]:py-[0.2rem] [&_td]:pr-[1.2rem] [&_td]:text-right [&_td]:align-top [&_td]:text-white",
+  "[&_th:last-of-type]:pr-0 [&_td:last-of-type]:pr-0",
+  "[&_th:last-of-type]:text-left [&_td:last-of-type]:text-left",
+  "[&_th:first-of-type]:text-gold",
+].join(" ");
+
+/**
  * Monster status tolerances: the status (icon and name) left, its figures
  * right-aligned after it. Normal tracking
  * and a smaller size on a phone or a compact screen, like the hitzones; a
@@ -97,15 +111,46 @@ export const monsterLogTable = [
 ].join(" ");
 
 /**
- * The motion value calculator: the move's name, taking the slack, then its
- * motion value and damage right-aligned. Names stay on one line except on a
- * phone or a compact screen.
+ * The motion value calculator: the move's name (its cells marked
+ * `motionName`), taking the slack, then its motion value and damage
+ * right-aligned. Names stay on one line except on a phone or a compact
+ * screen, or with the inputs under them. A move's
+ * input can come before its name (`motionInput`), or with
+ * `data-inputs="under"` on the table under it (`underInput`) instead.
  */
 export const motionValueTable = [
   "h-min w-full border-collapse text-sub leading-[1.25] tabular-nums mobile:text-small compact:text-small",
   "[&_th]:pb-[0.4rem] [&_th]:pl-[1.6rem] [&_th]:text-right [&_th]:align-bottom [&_th]:font-normal [&_th]:whitespace-nowrap [&_th]:text-warm",
-  "[&_th:first-of-type]:w-full [&_th:first-of-type]:pl-0 [&_th:first-of-type]:text-left [&_th:first-of-type]:text-gold",
+  "[&_th.name]:w-full [&_th.name]:text-left [&_th.name]:text-gold",
   "[&_td]:py-[0.2rem] [&_td]:pl-[1.6rem] [&_td]:text-right [&_td]:whitespace-nowrap [&_td]:text-white",
-  "[&_td:first-of-type]:pl-0 [&_td:first-of-type]:text-left [&_td:first-of-type]:text-stat",
-  "mobile:[&_td:first-of-type]:whitespace-normal compact:[&_td:first-of-type]:whitespace-normal",
+  "[&_td.name]:text-left [&_td.name]:text-stat",
+  "mobile:[&_td.name]:whitespace-normal compact:[&_td.name]:whitespace-normal",
+  "[&_td.input]:text-left [&_td.input]:align-middle [&_.under]:hidden",
+  // The inputs under the names: their column goes, and the names start at the edge.
+  "[&[data-inputs=under]_.input]:hidden [&[data-inputs=under]_.name]:pl-0 [&[data-inputs=under]_.under]:block",
+  // There the names may wrap too, at any width.
+  "[&[data-inputs=under]_td.name]:whitespace-normal",
+  // A combo's hits: their column hugs the motion value's, or, where the
+  // table is too wide for it, they go under the name.
+  "[&_:is(th,td).combo]:pl-[0.8rem] [&_td.combo]:text-left",
+  "[&_.combo-under]:hidden [&[data-combos=under]_.combo]:hidden [&[data-combos=under]_.combo-under]:block",
+  // The row's first cell, the name or the input before it, starts at the edge.
+  "[&_:is(th,td):first-child]:pl-0",
+  // Six columns (total, critical, raw and element) fit a phone with narrower gaps.
+  "mobile:[&_td]:pl-[0.6rem] mobile:[&_th]:pl-[0.6rem] compact:[&_td]:pl-[0.8rem] compact:[&_th]:pl-[0.8rem]",
 ].join(" ");
+
+/** The name column's cells in `motionValueTable`. */
+export const motionName = "name";
+
+/** The input column's cells in `motionValueTable`, before the name: left-aligned, the names lined up after it. */
+export const motionInput = "input";
+
+/** A combo's hits' column, after the motion value's, in `motionValueTable`; hidden with `data-combos="under"`. */
+export const motionCombo = "combo";
+
+/** A combo's hits under its name in `motionValueTable`, shown with `data-combos="under"`. */
+export const underCombo = "combo-under";
+
+/** A move's input under its name in `motionValueTable`, shown with `data-inputs="under"`. */
+export const underInput = "under";

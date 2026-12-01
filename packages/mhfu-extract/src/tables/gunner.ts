@@ -142,32 +142,40 @@ export function readRapidFireTable(
   return out;
 }
 
+/** One rapid fire ammo: its name as the ammo lists write it, and its level when it has several. */
+export interface RapidFireAmmo {
+  name: string;
+  level?: number;
+}
+
 /**
- * Rapid fire ammo per flag bit, in the site's spelling. Bits 1/2, 4/5,
- * 11/12 and 14/15 are two variants of the same ammo the site doesn't tell
- * apart (likely different shot counts).
+ * Rapid fire ammo per flag bit, named as the gun's ammo lists name them
+ * (`Flame S`, `ThunderS`, `RecovS`, `PoisnS`). Bits 1/2, 4/5, 11/12 and
+ * 14/15 are two variants of the same ammo the site doesn't tell apart
+ * (likely different shot counts). Bit 21 names no level: the site listed
+ * it as plain "Poison S".
  */
-export const RAPID_FIRE_BITS: readonly string[] = [
-  "Normal S Lv1",
-  "Normal S Lv2",
-  "Normal S Lv2",
-  "Normal S Lv3",
-  "Pierce S Lv1",
-  "Pierce S Lv1",
-  "Pierce S Lv2",
-  "Pierce S Lv3",
-  "Pellet S Lv1",
-  "Pellet S Lv2",
-  "Pellet S Lv3",
-  "Crag S Lv1",
-  "Crag S Lv1",
-  "Clust S Lv1",
-  "Flaming S",
-  "Flaming S",
-  "Water S",
-  "Thunder S",
-  "Freeze S",
-  "Dragon S",
-  "Recov S Lv1",
-  "Poison S",
+export const RAPID_FIRE_BITS: readonly RapidFireAmmo[] = [
+  { name: "Normal S", level: 1 },
+  { name: "Normal S", level: 2 },
+  { name: "Normal S", level: 2 },
+  { name: "Normal S", level: 3 },
+  { name: "Pierce S", level: 1 },
+  { name: "Pierce S", level: 1 },
+  { name: "Pierce S", level: 2 },
+  { name: "Pierce S", level: 3 },
+  { name: "Pellet S", level: 1 },
+  { name: "Pellet S", level: 2 },
+  { name: "Pellet S", level: 3 },
+  { name: "Crag S", level: 1 },
+  { name: "Crag S", level: 1 },
+  { name: "Clust S", level: 1 },
+  { name: "Flame S" },
+  { name: "Flame S" },
+  { name: "Water S" },
+  { name: "ThunderS" },
+  { name: "Freeze S" },
+  { name: "Dragon S" },
+  { name: "RecovS", level: 1 },
+  { name: "PoisnS" },
 ];

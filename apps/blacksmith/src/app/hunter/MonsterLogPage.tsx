@@ -61,12 +61,14 @@ function MonsterName({ monster }: { monster: MonsterLogMonster }) {
   return (
     <Link
       href={`/monsters/${monster.category}/${monster.slug}/`}
+      prefetch={false}
       className="flex items-center gap-[0.8rem] text-white hover:text-stat"
     >
       <img
         src={`/images/monsters/${monster.slug}.png`}
         alt=""
-        decoding="sync"
+        loading="lazy"
+        decoding="async"
         onError={hideBroken}
         className="h-[32px] w-[32px] flex-none p-[2px] pixelated mobile:hidden compact:hidden"
       />

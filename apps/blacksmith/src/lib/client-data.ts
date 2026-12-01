@@ -37,10 +37,17 @@ import {
 } from "./constants";
 import { decodeItemUses, type ItemUse, type ItemUsesBundle } from "./item-uses";
 import { decodeAreaMap, type AreaMap, type AreaMapsBundle } from "./area-maps";
+import {
+  decodeItemAvailability,
+  type Availability,
+  type ItemAvailabilityBundle,
+} from "./availability";
 import { decodeItemPlaces, type ItemPlaces, type ItemPlacesBundle } from "./item-places";
+import type { ItemSource } from "./min-rank";
 import { buildItemSources, type ItemSources } from "./item-sources";
 import { decodeCombinations, type CombinationIndex, type CombinationsBundle } from "./combinations";
 import { indexVeggieTrades, type ItemTrades, type VeggieTradesBundle } from "./veggie-trades";
+import type { KitchenBundle } from "./kitchen";
 import { normalizeItemName } from "./items";
 import { slugify } from "./slug";
 import { decodeQuests, type Quest, type QuestsBundle } from "./quests";
@@ -49,7 +56,14 @@ import { setSearchDataFromBundles } from "./set-data";
 import type { AwardText } from "./i18n/game-text";
 import type { WeaponType } from "./constants";
 import type { MotionMove, MotionValuesFile } from "./motion-values";
-import type { HitzoneMonster } from "./hitzone-pick";
+import {
+  unpackHitzoneMonster,
+  type HitzoneMonster,
+  type PackedHitzoneMonster,
+} from "./hitzone-pick";
+import type { ShotsFile } from "./shots";
+import type { GunlanceShellsFile } from "./gunlance-shells";
+import { fetchDataJson } from "./data-version";
 
 export type { MonsterListItem };
 
@@ -61,11 +75,9 @@ let dictionariesCache: Dictionaries | null = null;
 const bundlePromises = new Map<string, Promise<Bundle>>();
 const bundleCache = new Map<string, Bundle>();
 
-async function fetchJson<T>(url: string): Promise<T> {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`Failed to fetch ${url}: ${res.status}`);
-  return (await res.json()) as T;
-}
+// Every /data file goes through the data version check (lib/data-version.ts),
+// so a page never mixes two deploys' files.
+const fetchJson = fetchDataJson;
 
 export function getDictionaries(): Promise<Dictionaries> {
   if (dictionariesCache) return Promise.resolve(dictionariesCache);
@@ -164,15 +176,62 @@ function useBundle<I>(
 }
 
 // ---------------------------------------------------------------------------
+// Decoded-bundle WeakMap caches (built once per fetched bundle so re-renders
+// don't re-decode entire trees or linearly scan item arrays every render).
+// ---------------------------------------------------------------------------
+const decodedTreeCache = new WeakMap<object, WeaponTreeNode[]>();
+function cachedTree(
+  bundle: WeaponBundle | ArmorBundle | DecorationBundle,
+  fallbackType: string,
+): WeaponTreeNode[] {
+  let tree = decodedTreeCache.get(bundle);
+  if (!tree) {
+    tree = decodeTree(bundle.tree, fallbackType);
+    decodedTreeCache.set(bundle, tree);
+  }
+  return tree;
+}
+
+const slugIndexCache = new WeakMap<object, Map<string, unknown>>();
+function findBySlug<T extends { s: string }>(bundle: { items: T[] }, slug: string): T | undefined {
+  let map = slugIndexCache.get(bundle) as Map<string, T> | undefined;
+  if (!map) {
+    map = new Map(bundle.items.map((item) => [item.s, item]));
+    slugIndexCache.set(bundle, map);
+  }
+  return map.get(slug);
+}
+
+const decodedDecorations = new WeakMap<DecorationBundle, Decoration[]>();
+function cachedDecorations(b: DecorationBundle, dict: Dictionaries): Decoration[] {
+  let list = decodedDecorations.get(b);
+  if (!list) {
+    list = b.items.map((d) => decodeDecoration(dict, d));
+    decodedDecorations.set(b, list);
+  }
+  return list;
+}
+
+const decodedMonsterList = new WeakMap<MonsterBundle, MonsterListItem[]>();
+function cachedMonsterList(b: MonsterBundle): MonsterListItem[] {
+  let list = decodedMonsterList.get(b);
+  if (!list) {
+    list = b.items.map(decodeMonsterListItem);
+    decodedMonsterList.set(b, list);
+  }
+  return list;
+}
+
+// ---------------------------------------------------------------------------
 // Typed hooks
 // ---------------------------------------------------------------------------
 export function useWeapon(type: string, slug: string): DetailState<Weapon> {
   return useBundle<Weapon>(`weapon-${type}`, (bundle, dict) => {
     const b = bundle as WeaponBundle;
-    const cw = b.items.find((w) => w.s === slug);
+    const cw = findBySlug(b, slug);
     return {
       item: cw ? decodeWeapon(dict, cw, b.type) : null,
-      tree: decodeTree(b.tree, b.type),
+      tree: cachedTree(b, b.type),
     };
   });
 }
@@ -200,10 +259,10 @@ export function useWeaponOrNull(type: string | null, slug: string | null): Detai
   return (
     resolveFromCache<Weapon>(file, (bundle, dict) => {
       const b = bundle as WeaponBundle;
-      const cw = b.items.find((w) => w.s === slug);
+      const cw = findBySlug(b, slug);
       return {
         item: cw ? decodeWeapon(dict, cw, b.type) : null,
-        tree: decodeTree(b.tree, b.type),
+        tree: cachedTree(b, b.type),
       };
     }) ?? { item: null, tree: null, loading: true }
   );
@@ -233,10 +292,10 @@ export function useWeaponList(type: string): DetailState<Weapon[]> {
 export function useArmorPiece(slot: string, rank: string, slug: string): DetailState<ArmorPiece> {
   return useBundle<ArmorPiece>(`armor-${slot}-${rank}`, (bundle, dict) => {
     const b = bundle as ArmorBundle;
-    const ca = b.items.find((a) => a.s === slug);
+    const ca = findBySlug(b, slug);
     return {
       item: ca ? decodeArmor(dict, ca, b.slot) : null,
-      tree: decodeTree(b.tree, b.slot),
+      tree: cachedTree(b, b.slot),
     };
   });
 }
@@ -244,7 +303,7 @@ export function useArmorPiece(slot: string, rank: string, slug: string): DetailS
 export function useMonster(category: string, slug: string): DetailState<Monster> {
   return useBundle<Monster>(`monster-${category}`, (bundle, dict) => {
     const b = bundle as MonsterBundle;
-    const cm = b.items.find((m) => m.s === slug);
+    const cm = findBySlug(b, slug);
     return { item: cm ? decodeMonster(dict, cm, b.category) : null, tree: null };
   });
 }
@@ -252,10 +311,10 @@ export function useMonster(category: string, slug: string): DetailState<Monster>
 export function useDecoration(slug: string): DetailState<Decoration> {
   return useBundle<Decoration>("decorations", (bundle, dict) => {
     const b = bundle as DecorationBundle;
-    const cd = b.items.find((d) => d.s === slug);
+    const cd = findBySlug(b, slug);
     return {
       item: cd ? decodeDecoration(dict, cd) : null,
-      tree: decodeTree(b.tree, "decoration"),
+      tree: cachedTree(b, "decoration"),
     };
   });
 }
@@ -268,8 +327,8 @@ export function useDecorationList(): DetailState<Decoration[]> {
   return useBundle<Decoration[]>("decorations", (bundle, dict) => {
     const b = bundle as DecorationBundle;
     return {
-      item: b.items.map((d) => decodeDecoration(dict, d)),
-      tree: decodeTree(b.tree, "decoration"),
+      item: cachedDecorations(b, dict),
+      tree: cachedTree(b, "decoration"),
     };
   });
 }
@@ -311,14 +370,14 @@ function useBundleList<I>(
 export function useWeaponTree(type: string): ListState<never> {
   return useBundleList(`weapon-${type}`, (bundle) => {
     const b = bundle as WeaponBundle;
-    return { tree: decodeTree(b.tree, b.type), items: null };
+    return { tree: cachedTree(b, b.type), items: null };
   });
 }
 
 export function useArmorTree(slot: string, rank: string): ListState<never> {
   return useBundleList(`armor-${slot}-${rank}`, (bundle) => {
     const b = bundle as ArmorBundle;
-    return { tree: decodeTree(b.tree, b.slot), items: null };
+    return { tree: cachedTree(b, b.slot), items: null };
   });
 }
 
@@ -374,7 +433,7 @@ export function useMonsterList(category: string): ListState<MonsterListItem> {
     const b = bundle as MonsterBundle;
     return {
       tree: null,
-      items: b.items.map(decodeMonsterListItem),
+      items: cachedMonsterList(b),
     };
   });
 }
@@ -669,6 +728,50 @@ export function useAreaMap(questId: number): { map: AreaMap | null; loading: boo
 }
 
 // ---------------------------------------------------------------------------
+// Item availability: where each item is first had on each track, by item ID
+// ---------------------------------------------------------------------------
+let availabilityPromise: Promise<Map<number, Availability<ItemSource>>> | null = null;
+let availabilityCache: Map<number, Availability<ItemSource>> | null = null;
+
+/** Where every item is first had, from item-availability.json. */
+export function getItemAvailability(): Promise<Map<number, Availability<ItemSource>>> {
+  if (availabilityCache) return Promise.resolve(availabilityCache);
+  if (!availabilityPromise) {
+    availabilityPromise = fetchJson<ItemAvailabilityBundle>("/data/item-availability.json")
+      .then((bundle) => {
+        availabilityCache = decodeItemAvailability(bundle);
+        return availabilityCache;
+      })
+      .catch((e) => {
+        availabilityPromise = null; // allow a retry on the next call
+        throw e;
+      });
+  }
+  return availabilityPromise;
+}
+
+/** `getItemAvailability` as a hook: null while loading or on error. */
+export function useItemAvailability(): {
+  availability: Map<number, Availability<ItemSource>> | null;
+  error: boolean;
+} {
+  const [availability, setAvailability] = useState(availabilityCache);
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    if (availabilityCache) return;
+    let cancelled = false;
+    getItemAvailability().then(
+      (a) => !cancelled && setAvailability(a),
+      () => !cancelled && setError(true),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  return { availability, error };
+}
+
+// ---------------------------------------------------------------------------
 // Item places: where each item is gathered or sold, by item ID
 // ---------------------------------------------------------------------------
 let itemPlacesPromise: Promise<Map<number, ItemPlaces>> | null = null;
@@ -748,6 +851,42 @@ export function useCombinations(): { combinations: CombinationIndex | null; erro
     };
   }, []);
   return { combinations, error };
+}
+
+// ---------------------------------------------------------------------------
+// The Felyne Kitchen
+// ---------------------------------------------------------------------------
+let kitchenPromise: Promise<KitchenBundle> | null = null;
+let kitchenCache: KitchenBundle | null = null;
+
+/** The Felyne Kitchen's menus, meals and skill odds, from kitchen.json. */
+export function getKitchen(): Promise<KitchenBundle> {
+  if (kitchenCache) return Promise.resolve(kitchenCache);
+  kitchenPromise ??= fetchJson<KitchenBundle>("/data/kitchen.json")
+    .then((bundle) => (kitchenCache = bundle))
+    .catch((e) => {
+      kitchenPromise = null; // allow a retry on the next call
+      throw e;
+    });
+  return kitchenPromise;
+}
+
+/** `getKitchen` as a hook: null while loading or on error (`error` set). */
+export function useKitchen(): { kitchen: KitchenBundle | null; error: boolean } {
+  const [kitchen, setKitchen] = useState(kitchenCache);
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    if (kitchenCache) return;
+    let cancelled = false;
+    getKitchen().then(
+      (k) => !cancelled && setKitchen(k),
+      () => !cancelled && setError(true),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  return { kitchen, error };
 }
 
 // ---------------------------------------------------------------------------
@@ -946,8 +1085,11 @@ export function getMotionValues(): Promise<MotionValuesBundle> {
   return motionValuesPromise;
 }
 
-/** A weapon type's moves: null while loading or on error (`error` set). */
-export function useMotionValues(type: WeaponType): { moves: MotionMove[] | null; error: boolean } {
+/** A weapon type's moves: null without a type, while loading or on error (`error` set). */
+export function useMotionValues(type: WeaponType | null): {
+  moves: MotionMove[] | null;
+  error: boolean;
+} {
   const [bundle, setBundle] = useState(motionValuesCache);
   const [error, setError] = useState(false);
   useEffect(() => {
@@ -961,7 +1103,85 @@ export function useMotionValues(type: WeaponType): { moves: MotionMove[] | null;
       cancelled = true;
     };
   }, []);
-  return { moves: bundle ? (bundle[type] ?? []) : null, error };
+  return { moves: bundle && type ? (bundle[type] ?? []) : null, error };
+}
+
+// ---------------------------------------------------------------------------
+// Bowgun shots: each ammo's values (see src/lib/shots.ts)
+// ---------------------------------------------------------------------------
+let shotsCache: ShotsFile | null = null;
+let shotsPromise: Promise<ShotsFile> | null = null;
+
+/** The bowgun shots' values, from shots.json. */
+export function getShots(): Promise<ShotsFile> {
+  if (shotsCache) return Promise.resolve(shotsCache);
+  shotsPromise ??= fetchJson<ShotsFile>("/data/shots.json")
+    .then((b) => (shotsCache = b))
+    .catch((e) => {
+      shotsPromise = null; // allow a retry on the next call
+      throw e;
+    });
+  return shotsPromise;
+}
+
+/** The bowgun shots' values: null while loading or on error (`error` set). */
+export function useShots(): { shots: ShotsFile | null; error: boolean } {
+  const [shots, setShots] = useState(shotsCache);
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    if (shotsCache) return;
+    let cancelled = false;
+    getShots().then(
+      (b) => !cancelled && setShots(b),
+      () => !cancelled && setError(true),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  return { shots, error };
+}
+
+// ---------------------------------------------------------------------------
+// Gunlance shells: Fire's and Wyvern's Fire's values (see src/lib/gunlance-shells.ts)
+// ---------------------------------------------------------------------------
+let shellsCache: GunlanceShellsFile | null = null;
+let shellsPromise: Promise<GunlanceShellsFile> | null = null;
+
+/** The Gunlance's shells' values, from gunlance-shells.json. */
+export function getGunlanceShells(): Promise<GunlanceShellsFile> {
+  if (shellsCache) return Promise.resolve(shellsCache);
+  shellsPromise ??= fetchJson<GunlanceShellsFile>("/data/gunlance-shells.json")
+    .then((b) => (shellsCache = b))
+    .catch((e) => {
+      shellsPromise = null; // allow a retry on the next call
+      throw e;
+    });
+  return shellsPromise;
+}
+
+/**
+ * The Gunlance's shells' values, fetched only when `enabled` (a Gunlance's
+ * table): null while loading, on error (`error` set) or when not enabled.
+ */
+export function useGunlanceShells(enabled: boolean): {
+  shells: GunlanceShellsFile | null;
+  error: boolean;
+} {
+  const [shells, setShells] = useState(shellsCache);
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    if (!enabled || shellsCache) return;
+    let cancelled = false;
+    getGunlanceShells().then(
+      (b) => !cancelled && setShells(b),
+      () => !cancelled && setError(true),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [enabled]);
+  return { shells: enabled ? shells : null, error: enabled && error };
 }
 
 // ---------------------------------------------------------------------------
@@ -973,8 +1193,8 @@ let hitzoneMonstersPromise: Promise<HitzoneMonster[]> | null = null;
 /** Every monster with hitzones, by type then the monster files' order (hitzones.json). */
 function getHitzoneMonsters(): Promise<HitzoneMonster[]> {
   if (hitzoneMonstersCache) return Promise.resolve(hitzoneMonstersCache);
-  hitzoneMonstersPromise ??= fetchJson<HitzoneMonster[]>("/data/hitzones.json")
-    .then((m) => (hitzoneMonstersCache = m))
+  hitzoneMonstersPromise ??= fetchJson<PackedHitzoneMonster[]>("/data/hitzones.json")
+    .then((m) => (hitzoneMonstersCache = m.map(unpackHitzoneMonster)))
     .catch((e) => {
       hitzoneMonstersPromise = null; // allow a retry on the next call
       throw e;

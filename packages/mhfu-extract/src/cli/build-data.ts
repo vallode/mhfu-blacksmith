@@ -19,7 +19,8 @@ import path from "node:path";
 import { readData, writeData } from "game-data";
 import { CATEGORIES, CATEGORY_NAMES, type CategoryName } from "../build/categories.js";
 import { loadInputs, type Unpaired } from "../build/compare.js";
-import { discMaterialId, loadSiteIndex, type SiteIndex } from "../build/ids.js";
+import { loadSiteIndex, type SiteIndex } from "../build/ids.js";
+import { nameCombinations, nameExtract, siteNames } from "../build/name-extract.js";
 import {
   loadKeepSiteValues,
   mergeCategory,
@@ -32,8 +33,12 @@ import {
   normalizeMaterials,
   type MaterialLook,
 } from "../build/material-styles.js";
-import { mergeItemStats, type ItemStatChange } from "../build/items.js";
+import { mergeItems, type ItemNameChange, type ItemStatChange } from "../build/items.js";
+import { mergeSkills, readSkillTrees, writeSkillTrees, type SkillChange } from "../build/skills.js";
+import type { EmittedSkillTree } from "../emit/skills.js";
 import type { EmittedItem } from "../emit/items.js";
+import { renameEquipment, type EquipmentNameChange } from "../build/equipment-names.js";
+import type { EquipmentNames } from "../strings/skill-item-names.js";
 import { renameMonsters, type MonsterNameChange } from "../build/monster-names.js";
 
 /** Targets copied from the disc whole, rather than merged with committed files. */
@@ -45,7 +50,8 @@ export type CopiedTarget =
   | "veggie-trades"
   | "farm"
   | "awards"
-  | "motion-values";
+  | "motion-values"
+  | "kitchen";
 const COPIED_TARGETS: CopiedTarget[] = [
   "quests",
   "gathering",
@@ -55,15 +61,28 @@ const COPIED_TARGETS: CopiedTarget[] = [
   "farm",
   "awards",
   "motion-values",
+  "kitchen",
 ];
 /**
  * Copied targets `extract` skips with a warning when it can't find them: a
  * run that doesn't name them in `only` leaves them as they are instead of
  * failing.
  */
-const OPTIONAL_TARGETS: CopiedTarget[] = ["veggie-trades", "farm", "awards", "motion-values"];
-export type BuildTarget = CategoryName | "items" | CopiedTarget;
-export const BUILD_TARGETS: BuildTarget[] = [...CATEGORY_NAMES, "items", ...COPIED_TARGETS];
+const OPTIONAL_TARGETS: CopiedTarget[] = [
+  "veggie-trades",
+  "farm",
+  "awards",
+  "motion-values",
+  "kitchen",
+];
+export type BuildTarget = CategoryName | "items" | "skills" | "equipment-names" | CopiedTarget;
+export const BUILD_TARGETS: BuildTarget[] = [
+  "items",
+  "skills",
+  "equipment-names",
+  ...CATEGORY_NAMES,
+  ...COPIED_TARGETS,
+];
 
 export interface BuildDataOptions {
   extracted: string;
@@ -95,10 +114,19 @@ export interface CategoryBuildReport {
   filesWritten: string[];
 }
 
-/** Item stats (rarity, carry limit, price, icon, colour) written into `data/items.json`. */
+/** Item names and stats written into `data/items.json`. */
 export interface ItemsBuildReport {
   changes: ItemStatChange[];
+  names: ItemNameChange[];
   /** Committed items the disc has no entry for, left as they were. */
+  missing: { id: number; name: string }[];
+  filesWritten: string[];
+}
+
+/** Skill trees written into `data/skills.json`. */
+export interface SkillsBuildReport {
+  changes: SkillChange[];
+  /** Committed trees the disc has none of, left as they were. */
   missing: { id: number; name: string }[];
   filesWritten: string[];
 }
@@ -108,6 +136,10 @@ export interface BuildDataReport {
   monsterNames: MonsterNameChange[] | null;
   categories: CategoryBuildReport[];
   items: ItemsBuildReport | null;
+  /** Null when skills weren't built. */
+  skills: SkillsBuildReport | null;
+  /** Weapons and armor renamed to the disc's names; null when not built. */
+  equipmentNames: EquipmentNameChange[] | null;
   /** Files copied from the disc (quests, gathering points, shops, combinations), relative to `data/`. */
   copiedFiles: string[];
   /** Optional files the extract doesn't have, left as they are in `data/`. */
@@ -133,170 +165,22 @@ async function readJsonOrNull(file: string): Promise<Record<string, unknown> | n
   }
 }
 
-interface QuestItem {
-  item: string;
-}
-
-/**
- * An item entry under its game name (`data/items.json`). `extract` names
- * items from the `ItemID` enum, which only differs from `items.json` on a
- * few Japanese promo tickets.
- */
-function itemRenamer(site: SiteIndex) {
-  return <T extends QuestItem>(entry: T): T => {
-    const id = discMaterialId(entry.item);
-    const name = id === null ? undefined : site.items.get(id)?.name;
-    return name && name !== entry.item ? { ...entry, item: name } : entry;
-  };
-}
-
-/** `itemRenamer` for a bare item name. */
-function itemNamer(site: SiteIndex) {
-  const rename = itemRenamer(site);
-  return (item: string) => rename({ item }).item;
-}
-
-interface ArenaSetDoc {
-  equipment: { decorations: string[] }[];
-  items: QuestItem[];
-}
-
-/** Writes each quest supply, reward and Training School loadout item under its game name. */
-export function nameQuestItems(content: unknown, site: SiteIndex): unknown {
-  const rename = itemRenamer(site);
-  const name = itemNamer(site);
-  const doc = content as { quests?: Record<string, unknown>[] };
-  if (!Array.isArray(doc?.quests)) return content;
-  return {
-    ...doc,
-    quests: doc.quests.map((quest) => {
-      const out = { ...quest };
-      if (Array.isArray(quest.supplies)) out.supplies = (quest.supplies as QuestItem[]).map(rename);
-      if (Array.isArray(quest.reward_tables))
-        out.reward_tables = (quest.reward_tables as { items?: QuestItem[] }[]).map((table) =>
-          Array.isArray(table.items) ? { ...table, items: table.items.map(rename) } : table,
-        );
-      if (Array.isArray(quest.arena_sets))
-        out.arena_sets = (quest.arena_sets as ArenaSetDoc[]).map((set) => ({
-          ...set,
-          equipment: set.equipment.map((e) => ({ ...e, decorations: e.decorations.map(name) })),
-          items: set.items.map(rename),
-        }));
-      return out;
-    }),
-  };
-}
-
-interface GatheringDoc {
-  layouts?: { areas: { nodes: { items: QuestItem[] }[] }[] }[];
-}
-
-/** Writes each gathering point's items under their game names. */
-export function nameGatheringItems(content: unknown, site: SiteIndex): unknown {
-  const rename = itemRenamer(site);
-  const doc = content as GatheringDoc;
-  if (!Array.isArray(doc?.layouts)) return content;
-  return {
-    ...doc,
-    layouts: doc.layouts.map((layout) => ({
-      ...layout,
-      areas: layout.areas.map((area) => ({
-        ...area,
-        nodes: area.nodes.map((node) => ({ ...node, items: node.items.map(rename) })),
-      })),
-    })),
-  };
-}
-
-/** Writes each shop item under its game name. */
-export function nameShopItems(content: unknown, site: SiteIndex): unknown {
-  const rename = itemRenamer(site);
-  const doc = content as { shops?: { items: QuestItem[] }[] };
-  if (!Array.isArray(doc?.shops)) return content;
-  return {
-    ...doc,
-    shops: doc.shops.map((shop) => ({ ...shop, items: shop.items.map(rename) })),
-  };
-}
-
-/** Writes each Veggie Elder trade's items under their game names. */
-export function nameVeggieTradeItems(content: unknown, site: SiteIndex): unknown {
-  const name = itemNamer(site);
-  const doc = content as { elders?: { trades: Record<"give" | "common" | "rare", string>[] }[] };
-  if (!Array.isArray(doc?.elders)) return content;
-  return {
-    ...doc,
-    elders: doc.elders.map((elder) => ({
-      ...elder,
-      trades: elder.trades.map((t) => ({
-        give: name(t.give),
-        common: name(t.common),
-        rare: name(t.rare),
-      })),
-    })),
-  };
-}
-
-/** Writes each Pokke Farm point's items under their game names. */
-export function nameFarmItems(content: unknown, site: SiteIndex): unknown {
-  const rename = itemRenamer(site);
-  const doc = content as { points?: { items: QuestItem[] }[] };
-  if (!Array.isArray(doc?.points)) return content;
-  return {
-    ...doc,
-    points: doc.points.map((point) => ({ ...point, items: point.items.map(rename) })),
-  };
-}
-
-interface ItemRef {
-  id: number;
-  name: string;
-}
-
-/**
- * Names every item in a `combinations.json` by its ID in
- * `data/items.json`; `extract` names them from the `ItemID` enum.
- */
-export function nameCombinationItems(content: unknown, site: SiteIndex): unknown {
-  const rename = (ref: ItemRef): ItemRef => {
-    const name = site.items.get(ref.id)?.name;
-    return name && name !== ref.name ? { ...ref, name } : ref;
-  };
-  const doc = content as { books?: ItemRef[]; combinations?: Record<string, unknown>[] };
-  if (!Array.isArray(doc?.combinations)) return content;
-  return {
-    ...doc,
-    books: (doc.books ?? []).map(rename),
-    combinations: doc.combinations.map((c) => ({
-      ...c,
-      result: rename(c.result as ItemRef),
-      ingredients: (c.ingredients as ItemRef[]).map(rename),
-    })),
-  };
-}
-
 /** Each copied target's files (relative to the extracted and `data/` directories) and renamer. */
-async function copiedFiles(
-  target: CopiedTarget,
-  extractedDir: string,
-): Promise<{ files: string[]; name: (content: unknown, site: SiteIndex) => unknown }> {
-  if (target === "gathering") return { files: ["gathering.json"], name: nameGatheringItems };
-  if (target === "shops") return { files: ["shops.json"], name: nameShopItems };
-  if (target === "veggie-trades")
-    return { files: ["veggie-trades.json"], name: nameVeggieTradeItems };
-  if (target === "farm") return { files: ["farm.json"], name: nameFarmItems };
-  // Awards refer to nothing: their text goes into data/strings as it is.
-  if (target === "awards") return { files: ["awards.json"], name: (content) => content };
-  // Motion values are rows and numbers: nothing to name.
-  if (target === "motion-values")
-    return { files: ["motion-values.json"], name: (content) => content };
-  if (target === "combinations")
-    return { files: ["combinations.json"], name: nameCombinationItems };
+async function copiedFiles(target: CopiedTarget, extractedDir: string): Promise<string[]> {
+  if (target !== "quests") return [`${target}.json`];
   const from = path.join(extractedDir, "quests");
   const files = (await readdir(from)).filter((f) => f.endsWith(".json")).sort();
   if (files.length === 0)
     throw new Error(`${from} has no quest files; rerun extract with DATA.BIN unpacked`);
-  return { files: files.map((f) => path.join("quests", f)), name: nameQuestItems };
+  return files.map((f) => path.join("quests", f));
+}
+
+/** A copied file's content, its names `data/`'s (`build/name-extract.ts`). */
+function nameCopied(target: CopiedTarget, content: unknown, site: SiteIndex): unknown {
+  const names = siteNames(site);
+  // Awards, motion values and the kitchen refer to nothing outside themselves.
+  if (target === "combinations") return nameCombinations(content, names);
+  return nameExtract(content, names);
 }
 
 /** Renames `data/strings` monsters to the names `extract` read from the disc. */
@@ -315,15 +199,37 @@ async function buildMonsterNames(options: BuildDataOptions): Promise<MonsterName
   );
 }
 
-/** Writes the disc's item stats into `data/items.json`. */
+/** Writes the disc's item names and stats into `data/items.json`. */
 async function buildItems(options: BuildDataOptions): Promise<ItemsBuildReport> {
   const source = await readJsonOrNull(path.join(options.extracted, "items.json"));
   if (!source) throw new Error(`items.json is missing from ${options.extracted}; rerun extract`);
   const { items, colors } = source as { items: EmittedItem[]; colors?: string[] };
-  const merged = mergeItemStats(readData(options.data, "items.json"), items, colors);
+  const merged = mergeItems(readData(options.data, "items.json"), items, colors);
   const filesWritten = writeData(options.data, "items.json", merged.content, {
     dryRun: options.dryRun,
   });
+  const { changes, names, missing } = merged;
+  return { changes, names, missing, filesWritten };
+}
+
+/**
+ * Writes the disc's skill trees into `data/skills.json`. Only an EU extract
+ * has them: without them, a run that doesn't name `skills` in `only` leaves
+ * the file as it is.
+ */
+async function buildSkills(
+  options: BuildDataOptions,
+  skipped: string[],
+): Promise<SkillsBuildReport | null> {
+  const source = await readJsonOrNull(path.join(options.extracted, "skills.json"));
+  if (!source && !options.only?.includes("skills")) {
+    skipped.push("skills.json");
+    return null;
+  }
+  if (!source) throw new Error(`skills.json is missing from ${options.extracted}; rerun extract`);
+  const { skills } = source as { skills: EmittedSkillTree[] };
+  const merged = mergeSkills(readSkillTrees(options.data), skills);
+  const filesWritten = writeSkillTrees(options.data, merged.content, options.dryRun);
   return { changes: merged.changes, missing: merged.missing, filesWritten };
 }
 
@@ -332,7 +238,7 @@ async function copyTarget(
   options: BuildDataOptions,
   skipped: string[],
 ): Promise<string[]> {
-  const { files, name } = await copiedFiles(target, options.extracted);
+  const files = await copiedFiles(target, options.extracted);
   const site = loadSiteIndex(options.data);
   const optional = OPTIONAL_TARGETS.includes(target) && !options.only?.includes(target);
   const written: string[] = [];
@@ -343,10 +249,29 @@ async function copyTarget(
       continue;
     }
     if (!source) throw new Error(`${rel} is missing from ${options.extracted}; rerun extract`);
-    writeData(options.data, rel, name(source, site), { dryRun: options.dryRun });
+    writeData(options.data, rel, nameCopied(target, source, site), { dryRun: options.dryRun });
     written.push(rel);
   }
   return written;
+}
+
+/**
+ * Renames weapons and armor to the disc's names. Only an EU extract has them:
+ * without them, a run that doesn't name `equipment-names` in `only` leaves
+ * the names as they are.
+ */
+async function buildEquipmentNames(
+  options: BuildDataOptions,
+  skipped: string[],
+): Promise<EquipmentNameChange[] | null> {
+  const file = "equipment-names.json";
+  const source = await readJsonOrNull(path.join(options.extracted, file));
+  if (!source && !options.only?.includes("equipment-names")) {
+    skipped.push(file);
+    return null;
+  }
+  if (!source) throw new Error(`${file} is missing from ${options.extracted}; rerun extract`);
+  return renameEquipment(options.data, source as unknown as EquipmentNames, options.dryRun);
 }
 
 /** Merges each equipment category into its committed files. */
@@ -442,20 +367,28 @@ export async function copyTargets(
 export async function runBuildData(options: BuildDataOptions): Promise<BuildDataReport> {
   await assertMhfuExtraction(options.extracted);
   const targets = options.only ?? BUILD_TARGETS;
-  const categoryNames = targets.filter(
-    (t): t is CategoryName => t !== "items" && !COPIED_TARGETS.includes(t as CopiedTarget),
+  const categoryNames = targets.filter((t): t is CategoryName =>
+    (CATEGORY_NAMES as readonly string[]).includes(t),
   );
+  const skippedNames: string[] = [];
+  // Item, skill and equipment names first: everything below names them as `data/` does.
+  const items = targets.includes("items") ? await buildItems(options) : null;
+  const skills = targets.includes("skills") ? await buildSkills(options, skippedNames) : null;
+  const equipmentNames = targets.includes("equipment-names")
+    ? await buildEquipmentNames(options, skippedNames)
+    : null;
   // Names first: the merge below reads the committed monsters by name.
   const monsterNames = categoryNames.includes("monsters") ? await buildMonsterNames(options) : null;
   const categories = await buildCategories(categoryNames, options);
-  const items = targets.includes("items") ? await buildItems(options) : null;
   const { copied, skipped } = await copyTargets(targets, options);
   const report: BuildDataReport = {
     monsterNames,
     categories,
     items,
+    skills,
+    equipmentNames,
     copiedFiles: copied,
-    skippedFiles: skipped,
+    skippedFiles: [...skippedNames, ...skipped],
   };
   if (options.report)
     await writeFile(options.report, `${JSON.stringify(report, null, 2)}\n`, "utf-8");
@@ -493,10 +426,10 @@ export function printBuildSummary(report: BuildDataReport, dryRun = false): void
       );
   }
   if (report.items) {
-    const { changes, missing, filesWritten } = report.items;
+    const { changes, names, missing, filesWritten } = report.items;
     const added = changes.filter((c) => c.before === undefined).length;
     console.log(
-      `items: ${added} stat(s) added, ${changes.length - added} changed; ${verb} ${filesWritten.length} file(s).`,
+      `items: ${names.length} named from the disc, ${added} stat(s) added, ${changes.length - added} changed; ${verb} ${filesWritten.length} file(s).`,
     );
     if (missing.length > 0)
       console.log(
@@ -504,6 +437,20 @@ export function printBuildSummary(report: BuildDataReport, dryRun = false): void
           .slice(0, 8)
           .map((m) => m.name)
           .join(", ")}${missing.length > 8 ? ", ..." : ""}`,
+      );
+  }
+  if (report.equipmentNames)
+    console.log(
+      `equipment names: ${report.equipmentNames.length} ${dryRun ? "would be renamed" : "renamed"} to the disc's.`,
+    );
+  if (report.skills) {
+    const { changes, missing, filesWritten } = report.skills;
+    console.log(
+      `skills: ${changes.length} name(s) or skill(s) changed; ${verb} ${filesWritten.length} file(s).`,
+    );
+    if (missing.length > 0)
+      console.log(
+        `  ${missing.length} committed tree(s) not on the disc, left as-is: ${missing.map((m) => m.name).join(", ")}`,
       );
   }
   if (report.copiedFiles.length > 0)
@@ -644,6 +591,13 @@ export function formatBuildReport(report: BuildDataReport): string {
     const added = changes.filter((c) => c.before === undefined);
     const changed = changes.filter((c) => c.before !== undefined);
     out.push("## items", "");
+    const { names } = report.items;
+    if (names.length > 0) {
+      out.push("| ID | name (before) | disc (after) |", "|---|---|---|");
+      for (const n of names)
+        out.push(`| ${n.id} | ${cell(n.before ?? "(new)")} | ${cell(n.after)} |`);
+      out.push("");
+    }
     const byField = (list: ItemStatChange[]) =>
       ["rarity", "carry", "price"].map((f) => `${f} ${list.filter((c) => c.field === f).length}`);
     out.push(
@@ -659,6 +613,29 @@ export function formatBuildReport(report: BuildDataReport): string {
     if (missing.length > 0) {
       out.push(`### Items with no disc entry (${missing.length}, unchanged)`, "");
       for (const m of missing) out.push(`- ${m.name} (ID ${m.id})`);
+      out.push("");
+    }
+  }
+  if (report.equipmentNames && report.equipmentNames.length > 0) {
+    out.push(
+      "## equipment names",
+      "",
+      "| table | ID | before | disc (after) |",
+      "|---|---|---|---|",
+    );
+    for (const c of report.equipmentNames)
+      out.push(`| ${c.table} | ${c.id} | ${cell(c.before)} | ${cell(c.after)} |`);
+    out.push("");
+  }
+  if (report.skills) {
+    const { changes } = report.skills;
+    out.push("## skills", "", `${changes.length} name(s) or skill(s) changed by the disc.`, "");
+    if (changes.length > 0) {
+      out.push("| tree | points | before | disc (after) |", "|---|---|---|---|");
+      for (const c of changes)
+        out.push(
+          `| ${cell(c.tree)} | ${c.points ?? "(tree)"} | ${cell(c.before ?? "")} | ${cell(c.after ?? "")} |`,
+        );
       out.push("");
     }
   }

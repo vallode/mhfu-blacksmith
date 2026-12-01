@@ -41,6 +41,7 @@ const BLOBS = {
   monsters: [["monsters.c"], "src/blob"],
   elite: [["elite.c"], "src/blob"],
   aggression: [["aggression.c"], "src/blob"],
+  combos: [["combos.c"], "src/blob"],
   poogie: [["poogie.c"], "src/blob"],
   keyQuests: [["key-quests.c"], "src/blob"],
   damage: [["damage.c"], "src/blob"],
@@ -48,10 +49,19 @@ const BLOBS = {
   sendAll: [["send-all.c"], "src/blob"],
   improvePips: [["improve-pips.c"], "src/blob"],
   harvest: [["harvest.c"], "src/blob"],
+  perks: [["perks.c"], "src/blob"],
   combine: [["combine.c"], "src/blob"],
+  itemSets: [["item-sets.c"], "src/blob"],
+  faceGender: [["face-gender.c"], "src/blob"],
+  hallMeals: [["hall-meals.c"], "src/blob"],
+  // The monster book that replaces the Monster List.
+  bestiary: [["bestiary.c"], "src/blob"],
+  // The Hunter's Pact: its window, pacts and jackpots.
+  pact: [["pact.c"], "src/blob"],
   // Projects 3D shapes: Allegrex's FPU, single precision only.
   hitboxes: [["hitboxes.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
   camera: [["camera.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
+  ratio: [["ratio.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
   targetCamera: [["target-camera.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
   questEnd: [["quest-end.c"], "src/blob"],
   photo: [["photo.c"], "src/blob", ["-mhard-float", "-msingle-float"]],

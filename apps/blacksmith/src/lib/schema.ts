@@ -23,8 +23,18 @@ import type {
   MonsterBreak,
   MonsterDrop,
 } from "./types";
+import {
+  decodeGearAvailability,
+  earliest,
+  type Availability,
+  type CompactAvailability,
+  type GearAtTuple,
+  type GearVia,
+} from "./availability";
 import type { Crowns } from "./crowns";
 import { splitDropQuantity } from "./monster-drops";
+import { decodeEffects, type CompactEffects } from "./monster-effects";
+import { decodeItemEffects, type CompactItemEffects } from "./monster-item-effects";
 import { decodeTolerances, type CompactTolerances } from "./monster-status";
 
 // ---------------------------------------------------------------------------
@@ -44,7 +54,7 @@ export interface Dictionaries {
   elements: string[];
   /** horn note letters */
   notes: string[];
-  /** interned free-text pool (skill names, ammo/shot names, rapid_fire, etc.) */
+  /** interned free-text pool (skill names, ammo/shot names, etc.) */
   strings: string[];
   /** weapon-class bloat multipliers, keyed by weapon type */
   multipliers: Record<string, number>;
@@ -98,12 +108,12 @@ export interface CompactWeapon {
   el?: ElemTuple[]; // elements
   nt?: number[]; // horn note indices
   sg?: [number, number]; // shelling [typeStringIdx, level]
-  rf?: number; // rapid_fire stringIdx
+  rf?: [number, number][]; // rapid_fire [nameStringIdx, level (0: none)]
   re?: number; // recoil stringIdx
   rl?: number; // reload stringIdx
   cc?: number; // create_cost
   ic?: number; // improve_cost
-  mr?: MinRankTuple; // earliest quest progress needed to make it
+  av?: CompactAvailability<GearAtTuple>; // earliest progress on each track (lib/availability)
   c?: string | null; // color (icon)
   cm?: MatTuple[]; // create_mats
   im?: MatTuple[]; // improve_mats
@@ -127,7 +137,7 @@ export interface CompactArmor {
   sl?: number;
   r?: number; // rarity
   rk: number; // rank idx
-  mr?: MinRankTuple; // earliest quest progress needed to make it
+  av?: CompactAvailability<GearAtTuple>; // earliest progress on each track (lib/availability)
   cc?: number; // create_cost
   sx?: number; // sex stringIdx
   ht?: number; // hunter_type stringIdx
@@ -158,8 +168,14 @@ export interface CompactMonster {
   bk?: MonsterBreak[];
   /** hitzone_flinch: a flinch stringIdx (or null) per `hz` row, in its order */
   hf?: (number | null)[];
+  /** 1 when `hf` is one counter for the whole body (`flinch_shared`) */
+  hs?: 1;
   /** tolerances (lib/monster-status `CompactTolerances`) */
   tl?: CompactTolerances;
+  /** roar, wind and tremor (lib/monster-effects `CompactEffects`) */
+  ef?: CompactEffects;
+  /** item_effects (lib/monster-item-effects `CompactItemEffects`) */
+  ie?: CompactItemEffects;
   /** 1 when the monster can be captured (lib/monster-drops' canCapture), for the list's filter */
   ca?: 1;
 }
@@ -174,7 +190,7 @@ export interface CompactDecoration {
   sk?: number[]; // skills stringIdx[]
   cm?: MatTuple[];
   am?: MatTuple[]; // alternative_create_mats: the jewel's second recipe
-  mr?: MinRankTuple; // earliest quest progress needed to make it
+  av?: CompactAvailability<GearAtTuple>; // earliest progress on each track (lib/availability)
   i?: number; // in-game item ID (data/items.json)
 }
 
@@ -331,7 +347,9 @@ export function decodeWeapon(d: Dictionaries, w: CompactWeapon, type: string): W
     elements: w.el ? w.el.map(([ei, atk]) => ({ name: d.elements[ei], attack: atk })) : null,
     notes: w.nt ? w.nt.map((ni) => d.notes[ni]) : null,
     shelling: w.sg ? { type: str(d, w.sg[0]), level: w.sg[1] } : null,
-    rapid_fire: w.rf !== undefined ? str(d, w.rf) : null,
+    rapid_fire: w.rf
+      ? w.rf.map(([ni, lv]) => ({ name: str(d, ni), ...(lv > 0 && { level: lv }) }))
+      : null,
     recoil: w.re !== undefined ? str(d, w.re) : null,
     reload: w.rl !== undefined ? str(d, w.rl) : null,
     create_cost: w.cc ?? null,
@@ -349,12 +367,22 @@ export function decodeWeapon(d: Dictionaries, w: CompactWeapon, type: string): W
     shots: w.so ? w.so.map(([ni, lv]) => ({ name: str(d, ni), level: lv })) : null,
     skills: null,
     color: w.c ?? null,
-    min_rank: decodeMinRank(w.mr),
+    ...decodeNeeds(d, w.av, type),
   };
 }
 
 function decodeMinRank(mr: MinRankTuple | undefined): MinRank | undefined {
   return mr ? { rank: RANKS[mr[0]], stars: mr[1] } : undefined;
+}
+
+/** Gear's earliest point on each track, and on any (what the Quest progress filter compares). */
+function decodeNeeds(
+  d: Dictionaries,
+  av: CompactAvailability<GearAtTuple> | undefined,
+  weaponType?: string,
+): { availability?: Availability<GearVia>; min_rank?: MinRank } {
+  const availability = decodeGearAvailability(av, (id) => d.material_ids[id] ?? "", weaponType);
+  return availability ? { availability, min_rank: earliest(availability) } : {};
 }
 
 export function decodeArmor(d: Dictionaries, a: CompactArmor, slot: string): ArmorPiece {
@@ -379,7 +407,7 @@ export function decodeArmor(d: Dictionaries, a: CompactArmor, slot: string): Arm
     create_mats: decodeMats(d, a.cm),
     alternative_create_mats: decodeMats(d, a.am),
     rank: RANKS[a.rk],
-    min_rank: decodeMinRank(a.mr),
+    ...decodeNeeds(d, a.av),
   };
 }
 
@@ -467,7 +495,10 @@ export function decodeMonster(d: Dictionaries, m: CompactMonster, category: stri
     size_range: m.sz ? { min: m.sz[0], max: m.sz[1] } : undefined,
     breaks: m.bk,
     hitzone_flinch: hitzoneFlinch,
+    flinch_shared: hitzoneFlinch && m.hs === 1 ? true : undefined,
     tolerances: m.tl ? decodeTolerances(m.tl) : undefined,
+    ...(m.ef ? decodeEffects(m.ef) : {}),
+    item_effects: m.ie ? decodeItemEffects(m.ie) : undefined,
   };
 }
 
@@ -484,6 +515,6 @@ export function decodeDecoration(d: Dictionaries, x: CompactDecoration): Decorat
     create_mats: decodeMats(d, x.cm),
     alternative_create_mats: decodeMats(d, x.am),
     item_id: x.i,
-    min_rank: decodeMinRank(x.mr),
+    ...decodeNeeds(d, x.av),
   };
 }

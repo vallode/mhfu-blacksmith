@@ -35,7 +35,14 @@ const EXTERNS = {
   rf_log_object: 0x089cbbec,
   rf_item_sound: 0x088860a0,
   rf_item_sound_object: 0x08a62d90,
+  rf_harvest_hunter: 0x088dcebc,
+  rf_harvest_players: 0x09a4f0c4,
 };
+const PLAYERS = 0x09a20000;
+const HUNTER = 0x09a30000;
+/** The hunter's stage: Pokke Farm's, and the Gathering Hall's (whose Item Box is the same type). */
+const FARM_STAGE = 0x2e;
+const HALL_STAGE = 0x55;
 const FARM = SAVE + EXTERNS.rf_farm;
 /** The farm box prompt's lookup of its text (EU), and the lookup. */
 const CALL = 0x08836bf8;
@@ -65,6 +72,13 @@ function farm(boxRoom = Infinity) {
   cpu.setU32(EXTERNS.rf_can_store_object, 0x08a70000);
   cpu.setU16(EXTERNS.rf_prompt_prefix, PREFIX_ID);
   cpu.setU8(HUD + 0x535, 0xff);
+  cpu.setU32(EXTERNS.rf_harvest_players, PLAYERS);
+  cpu.setU8(SAVE + 0x28, 1);
+  cpu.setU16(HUNTER + 0x29a, FARM_STAGE);
+  cpu.native.set(EXTERNS.rf_harvest_hunter, () => {
+    assert.deepEqual([reg(4), reg(5)], [PLAYERS, 1]);
+    return HUNTER;
+  });
 
   // The game's messages: the button's " :" and the box's text.
   const texts = new Map([
@@ -198,6 +212,17 @@ test("the prompt gets a second line while the farm holds anything", () => {
     ["icon", 0x10, 0x20, 0x34, -1, 0x14],
   ]);
   assert.equal(f.box.size, 0, "nothing sent without △");
+});
+
+test("the Gathering Hall's Item Box: the game's prompt alone, and △ takes nothing", () => {
+  const f = farm();
+  f.levels(0, 0, 0, 0, 0);
+  f.list(FARM + 0x08, [100]);
+  f.cpu.setU16(HUNTER + 0x29a, HALL_STAGE);
+  assert.equal(f.prompt(TRIANGLE), f.text, "the game's lookup, as it was");
+  assert.deepEqual(f.drawn, []);
+  assert.equal(f.box.size, 0);
+  assert.deepEqual(f.read(FARM + 0x08, 1), [100]);
 });
 
 test("△ sends every spot the farm has to the Item Box", () => {

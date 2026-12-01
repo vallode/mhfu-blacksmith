@@ -30,8 +30,11 @@ extern const u8 rf_motion_tails[] __attribute__((weak));
 /* What it's doing: its move's group, its body's motion, and its AI's "think now" flag. */
 #define ACTION_GROUP 0x298 /* u8: 0 is standing, turning in place and the like */
 #define MOTION 0x324       /* u16: motion record + 1000 */
-#define IDLE_MOTION 1001   /* record 1: every species' looping idle */
+#define IDLE_MOTION 1001   /* record 1: every species' looping idle (except siege) */
+#define RAGE_SPEED 0x4b0   /* f32: animation speed multiplier (1.0 normal, >1.0 enraged) */
 #define THINK 0x4b5        /* u8: the AI picks its next move the next frame */
+#define AWARE 0x4b9        /* u8: aware of a hunter */
+#define ENGAGED 0x503      /* u8: bitmask of hunters engaged with */
 /* Its body's first animation channel: the frame it's at (f32, two a game frame). */
 #define MOTION_FRAME 0x90
 /* u8: % added to its animation speed, read each frame; moves set and clear it. */
@@ -81,9 +84,41 @@ int rf_monster_is_large(const u8 *m) {
 
 u32 rf_scale_float(u32 f, u32 percent) {
   u32 e = (f >> 23) & 0xff;
-  if ((f >> 31) || e == 0 || e >= 0xfe) return f;
-  u32 m = ((f & 0x7fffff) | 0x800000) * (100 + percent) / 100;
-  while (m >= 0x1000000) {
+  if ((f >> 31) || e == 0 || e >= 0xfe || !percent) return f;
+  u32 mant = (f & 0x7fffff) | 0x800000;
+  u32 factor = 100 + percent;
+  u32 q = factor / 100, r = factor % 100;
+  while (q > 254 && e < 0xfe) {
+    q >>= 1;
+    r >>= 1;
+    e++;
+  }
+  u32 m = mant * q + mant * r / 100;
+  while (m >= 0x1000000 && e < 0xfe) {
+    m >>= 1;
+    e++;
+  }
+  if (m >= 0x1000000) return (0xfeu << 23) | 0x7fffff;
+  return (e << 23) | (m & 0x7fffff);
+}
+
+u32 rf_scale_float_inv(u32 f, u32 percent) {
+  u32 e = (f >> 23) & 0xff;
+  if ((f >> 31) || e == 0 || e >= 0xfe || !percent) return f;
+  u32 mant = (f & 0x7fffff) | 0x800000;
+  u32 denom = 100 + percent;
+  u32 num = mant * 100;
+  while (num < 0x80000000u && e > 1) {
+    num <<= 1;
+    e--;
+  }
+  u32 m = num / denom;
+  while (m < 0x800000u && e > 1) {
+    m <<= 1;
+    e--;
+  }
+  if (m < 0x800000u) return 0;
+  while (m >= 0x1000000u && e < 0xfe) {
     m >>= 1;
     e++;
   }
@@ -95,27 +130,32 @@ static int game_task_loaded(void) {
   return name[0] == 0x656d6167 && name[1] == 0x7361745f; /* "game_tas" */
 }
 
-/* The game's value of a multiplier, times (100 + percent) / 100. */
-static void rescale(u8 *m, u32 field, u32 slot, u32 k, u32 percent) {
+/* The game's value of a multiplier, scaled by `percent` (inverse for DEFENSE). */
+static void rescale(u8 *m, u32 field, u32 slot, u32 k, u32 percent, int invert) {
   u32 now = *(u32 *)(m + field);
   if (now != written[slot][k]) base[slot][k] = now; /* the game set it again */
-  u32 want = rf_scale_float(base[slot][k], percent);
+  u32 want = invert ? rf_scale_float_inv(base[slot][k], percent)
+                    : rf_scale_float(base[slot][k], percent);
   *(u32 *)(m + field) = want;
   written[slot][k] = want;
 }
 
-/* An s16 times (100 + to) / (100 + from), at most 0x7FFF. */
+/* An s16 times (100 + to) / (100 + from), at most 0x7FFF (at least 1 when positive). */
 static s16 rescale16(s16 n, u32 from, u32 to) {
   u32 v = (u32)n * (100 + to) / (100 + from);
+  if (n > 0 && v == 0) v = 1;
   return (s16)(v > 0x7fff ? 0x7fff : v);
 }
 
-/* Ends a monster's idle once it has stood `cap` frames in it (monsters.h). */
-static void cut_idle(u8 *m, u32 slot, u32 cap) {
-  if (!cap || m[ACTION_GROUP] != 0 || *(u16 *)(m + MOTION) != IDLE_MOTION || *(s16 *)(m + HP) <= 0) {
+/* Ends an aware non-siege monster's idle once it has stood `cap` active frames in it. */
+static void cut_idle(u8 *m, u32 slot, u32 cap, int advancing) {
+  if (!cap || rf_monster_is_siege(m) || m[ACTION_GROUP] != 0 ||
+      *(u16 *)(m + MOTION) != IDLE_MOTION || *(s16 *)(m + HP) <= 0 ||
+      (!m[AWARE] && !m[ENGAGED])) {
     idled[slot] = 0;
     return;
   }
+  if (!advancing) return;
   if (++idled[slot] < cap) return;
   idled[slot] = 0;
   m[THINK] = 1;
@@ -129,13 +169,22 @@ static u32 whole(u32 f) {
   return ((f & 0x7fffff) | 0x800000) >> (23 - e);
 }
 
+/* A positive float times 100, truncated; 100 when unset or < 0.5. */
+static u32 speed_pct(u32 f) {
+  s32 e = (s32)((f >> 23) & 0xff) - 127;
+  if ((f >> 31) || e < -1 || e > 7) return 100;
+  u32 m = ((f & 0x7fffff) | 0x800000) * 100;
+  return e < 23 ? m >> (23 - e) : m;
+}
+
 /*
- * Whether its motion is past its last hit, or is a turn. The table's frames
- * are at the game's base speed; with the game's own `bonus` on (an elite's,
- * a charge's) the motion gets there sooner, so the start is that much later.
+ * Whether its motion is past its last hit (1) or is a turn (2), else 0.
+ * The table's frames are at the game's base speed (1.0x, bonus 0); with
+ * rage speed (+0x4B0) or the game's own `bonus` on, the motion reaches the
+ * same real-time end that much further along. Siege monsters are skipped.
  */
 static int in_tail(const u8 *m, u32 bonus) {
-  if (!rf_motion_tails) return 0;
+  if (!rf_motion_tails || rf_monster_is_siege(m)) return 0;
   const u16 *index = (const u16 *)rf_motion_tails;
   const u16 *entries = index + SPECIES + 1;
   u32 em = m[EM_ID];
@@ -145,23 +194,37 @@ static int in_tail(const u8 *m, u32 bonus) {
     if (r < record) continue;
     if (r > record) return 0;
     u32 start = (u32)(entries[k] >> 8) * 4;
-    return whole(*(const u32 *)(m + MOTION_FRAME)) * 100 >= start * (100 + bonus);
+    if (start == 0) return 2;
+    u32 rage = speed_pct(*(const u32 *)(m + RAGE_SPEED));
+    return whole(*(const u32 *)(m + MOTION_FRAME)) * 10000 >= start * (100 + bonus) * rage ? 1 : 0;
   }
   return 0;
 }
 
 /*
- * Its animation `percent` faster while in_tail, at least: over the game's
- * own bonus, which is put back after. A game write is seen only as a value
- * other than ours: if a move set exactly the bonus written, the old one
- * comes back when the tail ends (the moves seen set 20 or 30).
+ * Its animation `percent` faster while past its last hit, half `percent`
+ * faster during a turn (so facing the hunter is snappier without erasing
+ * turn telegraphs), and `haste` faster now: over the game's own bonus, which
+ * is put back after. A game write is seen only as a value other than ours: if
+ * a move set exactly the bonus written, the old one comes back when the tail
+ * ends (the moves seen set 20 or 30).
  */
-static void speed_up(u8 *m, u32 slot, u32 percent) {
+static void speed_up(u8 *m, u32 slot, u32 percent, u32 haste) {
   u8 now = m[SPEED_BONUS];
   if (sped[slot] && now != sped[slot]) sped[slot] = 0; /* the game set it again */
   u8 game = sped[slot] ? unsped[slot] : now;
   u32 want = game;
-  if (percent > want && *(s16 *)(m + HP) > 0 && in_tail(m, game)) want = percent > 255 ? 255 : percent;
+  if (*(s16 *)(m + HP) > 0) {
+    if (haste > want) want = haste;
+    if (percent > want) {
+      int kind = in_tail(m, game);
+      if (kind) {
+        u32 target = kind == 2 ? percent / 2 : percent;
+        if (target > want) want = target;
+      }
+    }
+  }
+  if (want > 255) want = 255;
   if (want == game) {
     if (sped[slot]) m[SPEED_BONUS] = game;
     sped[slot] = 0;
@@ -176,8 +239,11 @@ static void frame(u8 *hud) {
   u8 *manager = *rf_monsters;
   if (!boosters[0] || !manager || !game_task_loaded()) return;
   s32 time = *(s32 *)(hud + Q_TIME);
-  if (quest_over || time > last_time) {
+  int new_quest = quest_over || time > last_time;
+  int advancing = !new_quest && time < last_time;
+  if (new_quest) {
     for (u32 k = 0; k < SLOTS; k++) scaled[k] = 0; /* a new quest */
+    advancing = 1;
   }
   quest_over = 0;
   last_time = time;
@@ -198,7 +264,7 @@ static void frame(u8 *hud) {
       fresh[slot] = 1;
     }
     alive[slot] = living;
-    rf_boost b = {0, 0, 0, 0, 0};
+    rf_boost b = {0, 0, 0, 0, 0, 0};
     for (u32 k = 0; k < BOOSTERS && boosters[k]; k++) boosters[k](m, slot, &b);
     fresh[slot] = 0;
     if (b.hp != hp_percent[slot] && max > 0 && *(s16 *)(m + HP) > 0) {
@@ -209,10 +275,10 @@ static void frame(u8 *hud) {
       hp_percent[slot] = b.hp;
     }
     scaled_max[slot] = max;
-    if (b.attack || written[slot][0]) rescale(m, ATTACK, slot, 0, b.attack);
-    if (b.defense || written[slot][1]) rescale(m, DEFENSE, slot, 1, b.defense);
-    cut_idle(m, slot, b.idle);
-    speed_up(m, slot, b.speed);
+    if (b.attack || written[slot][0]) rescale(m, ATTACK, slot, 0, b.attack, 0);
+    if (b.defense || written[slot][1]) rescale(m, DEFENSE, slot, 1, b.defense, 1);
+    cut_idle(m, slot, b.idle, advancing);
+    speed_up(m, slot, b.speed, b.haste);
   }
 }
 

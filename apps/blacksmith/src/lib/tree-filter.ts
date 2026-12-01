@@ -11,6 +11,7 @@
  * list-level hook and the rows share one definition of a row's status.
  */
 import { WEAPON_TYPES } from "./constants";
+import { compareTiers, STAGES, type GuildRank, type Tier } from "./min-rank";
 import { weaponHref } from "./equipment-ref";
 import type { CraftCheck } from "./hunter-progress";
 import type { WeaponTreeNode } from "./types";
@@ -27,6 +28,33 @@ export type TreeFilterId = (typeof TREE_FILTERS)[number]["id"];
 
 export function isTreeFilterId(value: unknown): value is TreeFilterId {
   return TREE_FILTERS.some((f) => f.id === value);
+}
+
+/**
+ * The star rank filter: every weapon, or those that can be made by one of
+ * `STAGES` ("low-rank-3"): first made at that star rank or earlier.
+ */
+export type StarFilterId = "all" | `${GuildRank}-${number}`;
+
+export const STAR_FILTERS: readonly StarFilterId[] = [
+  "all",
+  ...STAGES.map((s): StarFilterId => `${s.rank}-${s.stars}`),
+];
+
+export function isStarFilterId(value: unknown): value is StarFilterId {
+  return (STAR_FILTERS as readonly unknown[]).includes(value);
+}
+
+/** The tier a star rank filter stands for: null for "all". */
+export function starFilterTier(filter: StarFilterId): Tier | null {
+  return STAGES.find((s) => `${s.rank}-${s.stars}` === filter) ?? null;
+}
+
+/** Whether a weapon first made at `tier` (none: no known route) passes the star rank filter. */
+export function matchesStarFilter(filter: StarFilterId, tier: Tier | undefined): boolean {
+  if (filter === "all") return true;
+  const by = starFilterTier(filter);
+  return !!by && !!tier && compareTiers(tier, by) <= 0;
 }
 
 /** The elements, in the game's order. */
@@ -104,6 +132,8 @@ export function isTreeViewId(value: unknown): value is TreeViewId {
 export interface TreeFilters {
   hunter: TreeFilterId;
   element: ElementFilterId;
+  /** The star rank the weapons can be made by; "all" when left out. */
+  stars?: StarFilterId;
 }
 
 /** The lookups this module needs from HunterProgressContext. */
@@ -210,7 +240,8 @@ export interface FilteredTree {
  * Every node's status and match. Counts every weapon in the tree data once,
  * including rows inside collapsed branches and cross-type rows; a weapon
  * listed under several parents matches when any of its rows does. Like the
- * hunter filter, an element filter other than All rules out cross-type rows.
+ * hunter filter, an element or star rank filter other than All rules out
+ * cross-type rows.
  */
 export function filterTree(
   tree: WeaponTreeNode[],
@@ -226,9 +257,11 @@ export function filterTree(
     for (const node of nodes) {
       const from = node.parentHref ?? parentHref;
       const status = rowStatus(node, sectionType, basePath, from, progress);
+      const stars = filters.stars ?? "all";
       const match =
         (filters.element === "all" ||
           (!status.external && matchesElementFilter(filters.element, nodeElements(node)))) &&
+        (stars === "all" || (!status.external && matchesStarFilter(stars, node.min_rank))) &&
         matchesTreeFilter(filters.hunter, status);
       const weapon = `${node.type}/${node.slug}`;
       weapons.add(weapon);

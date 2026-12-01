@@ -85,7 +85,7 @@ export function QuestSupplies({ supplies }: { supplies: Quest["supplies"] }) {
           <li key={i} className="flex items-center gap-[0.8rem] leading-none text-white">
             <Icon type={item?.type ?? "ukwn"} color={item?.color} />
             {item?.known ? (
-              <Link href={itemHref(item.name)} className={cn(dropName, itemLink)}>
+              <Link href={itemHref(item.name)} prefetch={false} className={cn(dropName, itemLink)}>
                 {name}
               </Link>
             ) : (
