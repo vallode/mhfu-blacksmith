@@ -43,6 +43,7 @@ import Loading from "@/components/Loading";
 import { sharpnessHits } from "@/lib/sharpness-hits";
 import WishlistButton from "@/components/WishlistButton";
 import DamageButton from "@/components/DamageButton";
+import CompareButton from "@/components/CompareButton";
 
 interface Props {
   type: WeaponType;
@@ -157,6 +158,7 @@ export default function WeaponDetailClient({ type, slug }: Props) {
                 />
               )}
               <DamageButton weapon={{ type, slug }} />
+              <CompareButton weapon={{ type, slug }} name={name} />
               <WishlistButton gear={{ kind: "weapon", type, slug }} name={name} />
             </DetailActions>
           </div>
