@@ -11,6 +11,7 @@ import {
   Padding,
   QUICK_LIST,
   SHOWN,
+  SOUNDS_WORDS,
   SHOW_WORDS,
   TITLE_CURSOR,
   TITLE_FIRST,
@@ -25,6 +26,7 @@ import {
   patchBoot,
   pollWords,
   showWords,
+  soundsWords,
 } from "../src/patches/boot.js";
 import { Cpu } from "./mips-cpu.js";
 
@@ -240,6 +242,7 @@ test("the title screens are found in EU's layout, with its pad and confirm", () 
   assert.deepEqual(findDemoTask(demoTask()), {
     next: NEXT,
     pressStart: PRESS_START,
+    sounds: null, // the fixture's notice has no sound loads
     loadEntry: LOAD_ENTRY,
     applyOptions: APPLY,
     autoloadCall: AUTOLOAD_CALL,
@@ -547,4 +550,13 @@ test("the report says what the disc starts with", () => {
     bootReport("village", null, c, { language: true }, "eu").summary ?? "",
     /not applied/,
   );
+});
+
+test("Press START steps the sound groups' loads first, then runs as ever", () => {
+  const trio = [0x3c0209c2, 0x0e706490, 0x8c44b720];
+  const words = soundsWords(trio, 0x09a60258);
+  assert.equal(words.length, SOUNDS_WORDS);
+  assert.deepEqual(words.slice(3, 6), trio);
+  assert.equal(words[9], 0x27bdffc0, "Press START's first word");
+  assert.equal(words[10], 0x08000000 | ((0x09a6025c >>> 2) & 0x03ffffff));
 });

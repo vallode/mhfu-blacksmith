@@ -25,6 +25,16 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2026.12.01.11",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "boot.skip",
+        text: "Straight to Press START has the title's music and sounds again: skipping the notice and logos also skipped loading them, so the title menu was silent.",
+      },
+    ],
+  },
+  {
     version: "2026.12.01.10",
     savesCarryOver: false,
     changes: [
