@@ -25,6 +25,16 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2026.12.01.4",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "monsterList.bestiary",
+        text: "Slain and captured, the option that put both counts on the Monster List's card, is gone: the Bestiary shows them. Settings strings that turned it on still load, without it.",
+      },
+    ],
+  },
+  {
     version: "2026.12.01.3",
     savesCarryOver: true,
     changes: [

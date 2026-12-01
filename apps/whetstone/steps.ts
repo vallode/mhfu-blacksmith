@@ -135,38 +135,25 @@ export interface Preset {
   changes: Partial<WhetstoneSettings>;
 }
 
-const recommended: Partial<WhetstoneSettings> = {
-  "quests.keyLabel": true,
-};
-
 export const PRESETS: readonly Preset[] = [
   {
     name: "Recommended",
-    points: ["Everything in Defaults", "A ★ on the key quests that unlock the Urgent Quest"],
-    changes: recommended,
-  },
-  {
-    name: "Challenge",
     points: [
-      "Everything in Recommended",
-      "Elite monsters, and monsters that attack more and stay in reach",
+      "Every mod Whetstone has, from Guild perks and hall meals to the Bestiary, and a ★ on the key quests",
+      "More aggressive monsters that spend less time out of reach, with combos, elites and the Hunter's Pact",
       "Heavy hits carry more element",
+      "Straight to the title screen",
     ],
     changes: {
-      ...recommended,
-      "elites.enabled": true,
+      "quests.keyLabel": true,
       "monsterAi.aggression": "more",
       "monsterAi.reach": "less",
+      "monsterAi.combos": true,
+      "elites.enabled": true,
+      "pact.enabled": true,
       "weapons.elementMotion": true,
+      "boot.skip": "title",
     },
-  },
-  {
-    name: "Defaults",
-    points: [
-      "Guild perks, hall meals, Change Equipment in the hall, enter house on a quest, Pokke Village Item Box, Send All to Item Box, improve pips, harvest all, bulk combine, item sets, look changes and the Bestiary",
-      "Everything else as the game has it",
-    ],
-    changes: {},
   },
 ];
 

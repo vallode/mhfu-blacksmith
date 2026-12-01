@@ -54,7 +54,6 @@ export interface WhetstoneSettings {
   "guild.perks": boolean;
   "hall.meals": boolean;
   "hall.equipment": boolean;
-  "monsterList.slainCaptured": boolean;
   "monsterList.bestiary": boolean;
   "boot.skip": "normal" | "title" | "village";
 }
@@ -519,14 +518,6 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     default: true,
   },
   {
-    key: "monsterList.slainCaptured",
-    section: "Monster List",
-    label: "Slain and captured",
-    help: "The Monster List's card shows how many of each monster you slew and how many you captured, in place of one hunted count. The save already keeps both, so old hunts count too. In English on every disc.",
-    type: { kind: "boolean" },
-    default: false,
-  },
-  {
     key: "monsterList.bestiary",
     section: "Monster List",
     label: "Bestiary",
@@ -602,8 +593,15 @@ export const EXTRA_MOD_OPTIONS: readonly OptionDef<keyof ExtraModSettings>[] = [
   },
 ];
 
-/** Keys of `EXTRA_MOD_OPTIONS`, which older Whetstone settings strings and files carry: dropped. */
-const RETIRED: ReadonlySet<string> = new Set(EXTRA_MOD_OPTIONS.map((o) => o.key));
+/**
+ * Keys older Whetstone settings strings and files carry, dropped: those of
+ * `EXTRA_MOD_OPTIONS`, and `monsterList.slainCaptured`, whose counts the
+ * Bestiary (`monsterList.bestiary`) shows.
+ */
+const RETIRED: ReadonlySet<string> = new Set([
+  ...EXTRA_MOD_OPTIONS.map((o) => o.key),
+  "monsterList.slainCaptured",
+]);
 
 const BY_KEY: ReadonlyMap<string, OptionDef> = new Map(WHETSTONE_OPTIONS.map((o) => [o.key, o]));
 
