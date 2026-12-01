@@ -93,7 +93,8 @@ test("armor: each place gets a piece of the same slot, rarity, hunter type and s
   const before = game.eboot;
   const editable = equipIdOffsets(before);
   const moved = new Set<string>();
-  for (const seed of ["a", "b", "c", "d", "e", "f", "g", "h"]) {
+  // The seeds mix with the logic version: enough of them that every pair moves in some, whatever the version.
+  for (const seed of "abcdefghijklmnop".split("")) {
     const result = randomize(game, settingsWith(seed, ["armor"]));
     const after = result.edits.eboot();
     const sigma = substitution(before, after);
@@ -214,7 +215,8 @@ test("armor.scope: places trade across rarities (rank, any), still with the same
   const { game, close } = await load();
   const crossed = new Set<string>();
   for (const scope of ["rank", "any"] as const) {
-    for (const seed of ["a", "b", "c", "d", "e", "f", "g", "h"]) {
+    // The seeds mix with the logic version: enough of them that every pair moves in some, whatever the version.
+    for (const seed of "abcdefghijklmnop".split("")) {
       const result = randomize(game, settingsWith(seed, ["armor"], { "armor.scope": scope }));
       const sigma = substitution(game.eboot, result.edits.eboot());
       for (const [key, to] of sigma) {
