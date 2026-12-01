@@ -1,6 +1,6 @@
 /**
- * Turns name tables found on the disc (strings/name-search.ts), which are
- * indexed by game ID, into locale sections keyed by the **site's** English
+ * Turns the disc's translated name tables (strings/translations.ts), which
+ * are indexed by game ID, into locale sections keyed by the **site's** English
  * name. The site's names differ from the enums' in places (MHFU renames,
  * spelling fixes), so IDs go through what the repo already maps:
  *
@@ -11,18 +11,17 @@
  *   `data/items.json` like `build-data`'s decoration matching;
  * - monsters: `overlay/monsters.json` (emID -> site name; the site's
  *   `src/lib/monster-ids.ts` is generated from the same pairs);
- * - skills: `data/skills.json` trees and their aliases, plus the armor and
- *   decoration spellings in `overlay/skill-name-aliases.json`, each matched
- *   to its `SkillID` name.
+ * - skills: `data/skills.json` trees by `SkillID`, their aliases, and the
+ *   armor and decoration spellings in `overlay/skill-name-aliases.json`.
  *
  * `map` has no disc table yet (map names are hand-transcribed in
  * tables/quest-maps.ts), so it is never produced.
  */
 import { readData } from "game-data";
 import { loadSiteIndex, type EquipmentSlot } from "../build/ids.js";
+import { readSkillTrees } from "../build/skills.js";
 import { MONSTER_OVERLAY } from "../overlay/monsters.js";
-import { canonicalSkillName, skillNameAliases } from "../overlay/skill-name-aliases.js";
-import { enumNames } from "../strings/name-search.js";
+import { skillNameAliases } from "../overlay/skill-name-aliases.js";
 import { EQUIPMENT_NAME_TABLES, type NameTable } from "../strings/names.js";
 import type { NameKind } from "./file.js";
 
@@ -76,23 +75,13 @@ export function loadSiteKeys(dataDir: string): SiteKeys {
 
   for (const monster of MONSTER_OVERLAY) add(keys, "emID", monster.id, "monster", [monster.name]);
 
-  const skills = readData<{ skills: { tree: string; aliases?: string[] }[] }>(
-    dataDir,
-    "skills.json",
-  );
-  const skillIds = new Map<string, number>();
-  enumNames("SkillID").forEach((n, i) => {
-    if (n) skillIds.set(n, i);
-  });
-  const skillId = (name: string): number | undefined =>
-    skillIds.get(name) ?? skillIds.get(canonicalSkillName(name));
-  for (const tree of skills.skills) {
-    const spellings = [tree.tree, ...(tree.aliases ?? [])];
-    const id = spellings.map(skillId).find((i) => i !== undefined);
-    if (id !== undefined) add(keys, "SkillID", id, "skill", spellings);
+  const ids = new Map<string, number>();
+  for (const tree of readSkillTrees(dataDir).skills) {
+    add(keys, "SkillID", tree.id, "skill", [tree.tree, ...(tree.aliases ?? [])]);
+    ids.set(tree.tree, tree.id);
   }
   for (const [spelling, canonical] of skillNameAliases()) {
-    const id = skillIds.get(canonical);
+    const id = ids.get(canonical);
     if (id !== undefined) add(keys, "SkillID", id, "skill", [spelling]);
   }
   return keys;

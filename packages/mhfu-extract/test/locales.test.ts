@@ -33,7 +33,6 @@ import {
 } from "../src/quests/parser.js";
 import { detectLanguage } from "../src/strings/language.js";
 import { messageFile } from "./helpers.js";
-import { enumNames } from "../src/strings/name-search.js";
 
 const DATA = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "data");
 const dataFile = (file: string): string => readFileSync(path.join(DATA, file), "utf-8");
@@ -350,8 +349,8 @@ describe("site names for game IDs", () => {
   const keys = loadSiteKeys(DATA);
   test("each kind maps through the repo's own tables", () => {
     assert.deepEqual(keys.get("emID")!.get(1), [{ kind: "monster", names: ["Rathian"] }]);
-    const skill = keys.get("SkillID")!.get(enumNames("SkillID").indexOf("Defense"))!;
-    assert.ok(skill[0]!.names.includes("Defense") && skill[0]!.names.includes("Defence"));
+    const skill = [...keys.get("SkillID")!.values()].find((k) => k[0]!.names.includes("Defense"))!;
+    assert.ok(skill[0]!.names.includes("Defence"));
     assert.equal(keys.get("WepBMID")!.get(1)![0]!.kind, "weapon");
     assert.equal(keys.get("HeadArmorID")!.get(1)![0]!.names[0], "Leather Helm");
   });
@@ -389,7 +388,7 @@ describe("site names for game IDs", () => {
 });
 
 describe("locales command on a synthetic EU disc", () => {
-  test("writes quest text and confident names, merging with existing files", async () => {
+  test("writes quest text, names and awards, merging with existing files", async () => {
     const dir = await mkdtemp(path.join(tmpdir(), "mhfu-locales-"));
     try {
       const unpacked = path.join(dir, "unpacked");
@@ -406,7 +405,7 @@ describe("locales command on a synthetic EU disc", () => {
           encryptQuest(questPayload(id, EU_SLOTS), "eu"),
         );
       }
-      await writeFile(path.join(unpacked, "eboot.bin"), monsterNameEboot());
+      await writeFile(path.join(unpacked, "eboot.bin"), Buffer.alloc(16));
 
       // A data/ with the real site files the mapping needs, and an existing es.json.
       await mkdir(path.join(data, "locales"), { recursive: true });
@@ -430,24 +429,31 @@ describe("locales command on a synthetic EU disc", () => {
         serializeLocale({
           $comment: "existing",
           source: null,
-          item: { Potion: "Poción" },
+          item: { Herb: "Hierba" },
           quest: {},
         }),
       );
 
-      // Award text in English and Spanish: Spanish names are DATA.BIN 23, the file list's message_jpn/str_tbl.pac.
-      const awardFile = (first: number, label: string) => {
-        const table = Array.from({ length: first + 48 }, (_, i) =>
+      // Award text and names in English and Spanish: Spanish names are DATA.BIN 23, the
+      // file list's message_jpn/str_tbl.pac.
+      const awardTable = (first: number, label: string) =>
+        Array.from({ length: first + 48 }, (_, i) =>
           i >= first ? `${label} ${i - first}` : `filler ${i}`,
         );
-        return messageFile([table]);
-      };
+      const awardFile = (first: number, label: string) => messageFile([awardTable(first, label)]);
+      /** Message file 19's shape: awards in table 0, items in 1 (ID 7 is Potion). */
+      const namedFile = (label: string, potion: string) =>
+        messageFile([
+          awardTable(1285, label),
+          Array.from({ length: 8 }, (_, i) => (i === 7 ? potion : `item ${i}`)),
+          ...Array.from({ length: 14 }, () => ["same", "same"]),
+        ]);
       await mkdir(path.join(unpacked, "data-bin", "_unindexed"), { recursive: true });
       await mkdir(path.join(unpacked, "data-bin", "message_jpn"), { recursive: true });
       const bin = (name: string) => path.join(unpacked, "data-bin", name);
-      await writeFile(bin("_unindexed/19.bin"), awardFile(1285, "Award"));
+      await writeFile(bin("_unindexed/19.bin"), namedFile("Award", "Potion"));
       await writeFile(bin("_unindexed/4781.bin"), awardFile(1726, "About"));
-      await writeFile(bin("message_jpn/str_tbl.pac"), awardFile(1285, "Premio"));
+      await writeFile(bin("message_jpn/str_tbl.pac"), namedFile("Premio", "Poción"));
       await writeFile(bin("_unindexed/4785.bin"), awardFile(1726, "About"));
 
       const result = await runLocales({ unpacked, data });
@@ -456,16 +462,15 @@ describe("locales command on a synthetic EU disc", () => {
       const es = JSON.parse(await readFile(path.join(data, "locales", "es.json"), "utf-8"));
       assert.equal(es.$comment, "existing");
       assert.match(es.source, /^EU disc ULES01213, extracted \d{4}-\d\d-\d\d$/);
-      assert.deepEqual(es.item, { Potion: "Poción" });
+      // The disc's names that differ from English, beside the ones already there.
+      assert.deepEqual(es.item, { Herb: "Hierba", Potion: "Poción" });
       assert.equal(es.quest["10001"].title, TEXT.es.title);
-      assert.equal(es.monster.Rathian, `Rathian${MONSTER_SUFFIX.es}`);
       // Only what differs from English: the names, not the descriptions.
       assert.deepEqual(es.award["0"], { name: "Premio 0" });
       assert.deepEqual(es.award["47"], { name: "Premio 47" });
       assert.deepEqual(validateLocale(es, await loadLocaleSchema(data)), []);
 
       const de = JSON.parse(await readFile(path.join(data, "locales", "de.json"), "utf-8"));
-      assert.equal(de.monster.Rathalos, `Rathalos${MONSTER_SUFFIX.de}`);
       assert.equal(de.quest["1001"].goal, TEXT.de.goal);
       assert.match(de.$comment, /^German game text/);
     } finally {
@@ -473,44 +478,3 @@ describe("locales command on a synthetic EU disc", () => {
     }
   });
 });
-
-/** Made-up translations of every monster name, as `<name><suffix>`. */
-const MONSTER_SUFFIX = {
-  de: ", der König für die Jäger",
-  fr: ", le roi des forêts",
-  es: ", el rey de la montaña",
-  it: ", il re della città",
-} as const;
-
-/**
- * An EBOOT-like ELF with the `emID` names in English and the four made-up
- * translations as back-to-back pointer arrays.
- */
-function monsterNameEboot(): Buffer {
-  const names = enumNames("emID");
-  const lists = [
-    names.map((n) => n ?? ""),
-    ...Object.values(MONSTER_SUFFIX).map((suffix) =>
-      names.map((n, i) => (i === 0 || !n ? (n ?? "") : `${n}${suffix}`)),
-    ),
-  ];
-  const buf = Buffer.alloc(64 * 1024);
-  buf.writeUInt32LE(0x464c457f, 0);
-  const base = 0x08804000 - 0x100;
-  let at = 0x100;
-  const offsets = lists.map((list) =>
-    list.map((s) => {
-      const o = at;
-      at += buf.write(s, at, "utf8") + 1;
-      return o;
-    }),
-  );
-  at = Math.ceil(at / 4) * 4 + 64;
-  for (const list of offsets) {
-    for (const o of list) {
-      buf.writeUInt32LE(o + base, at);
-      at += 4;
-    }
-  }
-  return buf.subarray(0, at + 64);
-}

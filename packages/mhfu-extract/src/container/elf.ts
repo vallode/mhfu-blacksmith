@@ -1,17 +1,10 @@
 /**
- * Load addresses from a decrypted EBOOT's ELF program headers, as
- * candidate "vaddr of file offset 0" values (`base`, as in
- * `fileOffset = vaddr - base`) for code that follows pointers through an
- * EBOOT whose table addresses aren't pinned (strings/name-search.ts).
- *
- * The pinned JP base, `JP_BASE_ADDRESS` (tables/offsets.ts), comes from
- * eboot.hexpat's `#pragma base_address`; EU calibrates its base from the
- * sharpness/bowgun tables (`sharpnessVaddrBase`). This is a third,
- * format-level guess: each `PT_LOAD` segment gives `p_vaddr - p_offset`. A
- * relocatable PSP module (`e_type` 0xffa0, `p_vaddr` 0) is loaded at the
- * user-memory start 0x08804000 when it is the only module, which is
- * assumed here. The name search votes on the base from the data itself, so
- * these are only cross-checks.
+ * The loaded segments of a decrypted EBOOT's ELF program headers, for code
+ * that runs or follows the game's own code (monsters/attacks.ts). Each
+ * `PT_LOAD` segment gives `base`, the "vaddr of file offset 0"
+ * (`p_vaddr - p_offset`). A relocatable PSP module (`e_type` 0xffa0,
+ * `p_vaddr` 0) is loaded at the user-memory start 0x08804000 when it is the
+ * only module, which is assumed here.
  */
 
 const ELF_MAGIC = 0x464c457f; // "\x7fELF" read as a little-endian u32
