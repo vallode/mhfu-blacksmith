@@ -142,7 +142,13 @@ const SONIC_REACTIONS: ReadonlyMap<number, { only?: SonicOnly; stuck?: true } | 
   ...[67, 87].map((id) => [id, null] as const),
 ]);
 
-/** The state in which a species gets out of a Pitfall Trap at once, unless a status ailment holds it. */
+/**
+ * The state in which a species gets out of a Pitfall Trap at once. The
+ * family code also checks the monster's +0x521, one of four timed states
+ * (5400 ticks; set by game_task 0x09ACC3A0, 0x09ACC480, 0x09ACC728 and
+ * 0x09ACC8A0, cleared by their pairs) whose meaning isn't known: while one
+ * is set, it is held after all.
+ */
 export type PitfallEscape = "enraged" | "calm";
 
 /**
@@ -157,14 +163,14 @@ const PITFALL_REACTIONS: ReadonlyMap<number, { escapes?: PitfallEscape; stumbles
     ...[1, 11, 37, 41, 42, 49, 6, 38, 20, 39, 15, 45, 17, 22, 47, 21, 46, 82, 83].map(
       (id) => [id, {}] as const,
     ),
-    // em40 0x09D1A3E4: enraged with no status (+0x521) it jumps out (4,0x10).
+    // em40 0x09D1A3E4: enraged, with +0x521 clear, it jumps out (4,0x10).
     ...[40, 78].map((id) => [id, { escapes: "enraged" }] as const),
-    // em75 0x09D356C0: Tigrex held; Nargacuga dodges (4,0x1C) unless enraged or under a status.
+    // em75 0x09D356C0: Tigrex held; Nargacuga dodges (4,0x1C) unless enraged or +0x521 is set.
     [75, {}],
     [81, { escapes: "calm" }],
     // game_task 0x09B40620: Blangonga and Congalala held (Congalala's gas variant when
-    // enraged); Rajang gets out (4,0x18) unless enraged or under a status, Furious Rajang
-    // unless calm or under a status.
+    // enraged); Rajang gets out (4,0x18) unless enraged or +0x521 is set, Furious Rajang
+    // unless calm or +0x521 is set.
     ...[51, 84, 52, 85].map((id) => [id, {}] as const),
     [53, { escapes: "calm" }],
     [89, { escapes: "enraged" }],
@@ -206,7 +212,7 @@ export interface PitfallTrap {
   unnoticed?: number;
   /** Ticks it is held while enraged, where that's different. */
   enraged?: number;
-  /** It gets out at once in this state, unless a status ailment holds it. */
+  /** It gets out at once in this state (see `PitfallEscape`). */
   escapes?: PitfallEscape;
   /** It trips and flies straight out. */
   stumbles?: true;
@@ -252,8 +258,9 @@ const JR_RA = 0x03e00008;
  * overlay (the EBOOT's segments, game_task and game_sub), `overlays` the
  * `emNN.ovl` files by number; `chunks` the
  * address of `MonChunk[90]`. A species is left out (with `warn` told why)
- * if its class or the check can't be followed; `warn` also hears of a
- * species whose meat threshold isn't the usual 60%.
+ * if its class, its hurtbox records, the flash check or the Pitfall Trap
+ * hold can't be followed, rather than shown immune to what wasn't read;
+ * `warn` also hears of a species whose meat threshold isn't the usual 60%.
  */
 export function findItemEffects(
   image: ImageSegment[],
@@ -377,9 +384,13 @@ export function findItemEffects(
     const overlayId = overlayForVtable(memory, vtable, overlays, familyOverlayId(emId));
     const overlay = overlayId === undefined ? undefined : overlays.get(overlayId);
     const sonicReceptive = receptive(chunk, overlay, SONIC_RECEPTOR);
+    const pitReceptive = receptive(chunk, overlay, PIT_RECEPTOR);
+    if (sonicReceptive === null || pitReceptive === null) {
+      warn(emId, "its hurtbox records can't be read");
+      continue;
+    }
     const reaction = SONIC_REACTIONS.get(emId);
-    if (sonicReceptive === null) warn(emId, "its hurtbox records can't be read, so no Sonic Bomb");
-    else if (sonicReceptive && reaction === undefined)
+    if (sonicReceptive && reaction === undefined)
       warn(emId, "takes a Sonic Bomb's hit, but what it does isn't in SONIC_REACTIONS");
     else if (!sonicReceptive && reaction)
       warn(emId, "SONIC_REACTIONS has it, but no hurtbox takes the hit");
@@ -390,10 +401,8 @@ export function findItemEffects(
             ...(reaction.stuck && diablosStuck ? { duration: diablosStuck } : {}),
           }
         : null;
-    const pitReceptive = receptive(chunk, overlay, PIT_RECEPTOR);
     const pit = PITFALL_REACTIONS.get(emId);
-    if (pitReceptive === null) warn(emId, "its hurtbox records can't be read, so no Pitfall Trap");
-    else if (pitReceptive && pit === undefined)
+    if (pitReceptive && pit === undefined)
       warn(emId, "takes a Pitfall Trap's hit, but what it does isn't in PITFALL_REACTIONS");
     else if (!pitReceptive && pit)
       warn(emId, "PITFALL_REACTIONS has it, but no hurtbox takes the hit");
@@ -401,18 +410,29 @@ export function findItemEffects(
     if (pitReceptive && pit) {
       if (pit.stumbles) pitfall = { stumbles: true };
       else {
-        const duration = pitfallHold(emId, true, false);
-        const unnoticed = pitfallHold(emId, false, false);
-        const enraged = pitfallHold(emId, true, true);
-        if ([duration, unnoticed, enraged].some((t) => t <= 0))
-          warn(emId, `Pitfall Trap hold times look wrong: ${[duration, unnoticed, enraged]}`);
-        else
-          pitfall = {
-            duration,
-            ...(unnoticed !== duration ? { unnoticed } : {}),
-            ...(enraged !== duration ? { enraged } : {}),
-            ...(pit.escapes ? { escapes: pit.escapes } : {}),
-          };
+        let times: [number, number, number];
+        try {
+          times = [
+            pitfallHold(emId, true, false),
+            pitfallHold(emId, false, false),
+            pitfallHold(emId, true, true),
+          ];
+        } catch (err) {
+          if (!(err instanceof StepLimitError)) throw err;
+          warn(emId, "the Pitfall Trap hold ran away");
+          continue;
+        }
+        const [duration, unnoticed, enraged] = times;
+        if (times.some((t) => t <= 0)) {
+          warn(emId, `Pitfall Trap hold times look wrong: ${times}`);
+          continue;
+        }
+        pitfall = {
+          duration,
+          ...(unnoticed !== duration ? { unnoticed } : {}),
+          ...(enraged !== duration ? { enraged } : {}),
+          ...(pit.escapes ? { escapes: pit.escapes } : {}),
+        };
       }
     }
     const method = memory.u32(vtable + FLASH_METHOD);

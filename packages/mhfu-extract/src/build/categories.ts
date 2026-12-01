@@ -120,7 +120,7 @@ const MONSTERS: Category = {
     { field: "roar", kind: "scalar", optional: true },
     { field: "wind", kind: "scalar", optional: true },
     { field: "tremor", kind: "scalar", optional: true },
-    { field: "item_effects", kind: "scalar" },
+    { field: "item_effects", kind: "scalar", optional: true },
   ],
   // Reviewed against the EU disc (README "Monster overlays"): of 400
   // mapped hitzone parts 389 agree and the 11 that don't are site errors;

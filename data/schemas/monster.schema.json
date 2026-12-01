@@ -85,7 +85,7 @@
             "duration": { "description": "Ticks it is held; absent where it only trips and flies out.", "type": "integer", "minimum": 1 },
             "unnoticed": { "description": "Ticks it is held if it hadn't noticed a hunter when it fell in, where that's different.", "type": "integer", "minimum": 1 },
             "enraged": { "description": "Ticks it is held while enraged, where that's different.", "type": "integer", "minimum": 1 },
-            "escapes": { "description": "It gets out at once in this state, unless a status ailment holds it.", "enum": ["enraged", "calm"] },
+            "escapes": { "description": "It gets out at once in this state (most of the time: an unnamed timed state, monster +0x521, keeps it in).", "enum": ["enraged", "calm"] },
             "stumbles": { "description": "It trips and flies straight out.", "const": true }
           }
         },

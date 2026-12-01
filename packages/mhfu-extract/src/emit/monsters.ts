@@ -17,8 +17,8 @@
  * thresholds (`monsters/sizes.ts`). `small` marks the game's small monsters
  * (the chunk's quest multiplier set, `monsters/multipliers.ts`). `roar`,
  * `wind` and `tremor` are the strongest of each it can make
- * (`monsters/effects.ts`), `item_effects` what a Shock Trap and a Flash
- * Bomb do to it (`monsters/item-effects.ts`).
+ * (`monsters/effects.ts`), `item_effects` what traps, bombs and meat do
+ * to it (`monsters/item-effects.ts`), null where that couldn't be read.
  * `description` is the game's description of it or of the monster it's a
  * subspecies of (`monsters/bestiary.ts`).
  *
@@ -99,8 +99,11 @@ export interface EmittedMonster {
   wind?: Wind | null;
   /** It can make tremors (Quake Res stops them). */
   tremor?: true | null;
-  /** What a Shock Trap and a Flash Bomb do to it (EU disc); null inside where it is immune. */
-  item_effects?: ItemEffects;
+  /**
+   * What traps, bombs and meat do to it (EU disc); null inside where it is
+   * immune, and null as a whole where the extractor couldn't read it.
+   */
+  item_effects?: ItemEffects | null;
 }
 
 /** A status tolerance (`hitzones.ts` `StatusTolerance`) in the site's keys. */
@@ -203,7 +206,7 @@ export interface MonsterTables {
   bestiary?: BestiaryEntry[] | null;
   /** Roars, wind and tremors by emID (EU only); absent, monsters get none. */
   effects?: Map<number, SiteEffects> | null;
-  /** Shock Trap and Flash Bomb effects by emID (EU only); absent, monsters get none. */
+  /** Trap, bomb and meat effects by emID (EU only); absent, monsters get none. */
   itemEffects?: Map<number, ItemEffects> | null;
 }
 
@@ -310,8 +313,8 @@ export function emitMonsters(tables: MonsterTables): EmitOutput {
       monster.wind = effects.wind ?? null;
       monster.tremor = effects.tremor ?? null;
     }
-    const itemEffects = tables.itemEffects?.get(entry.id);
-    if (itemEffects) monster.item_effects = itemEffects;
+    // A species left out of a read map gets null, so build-data drops its old value.
+    if (tables.itemEffects) monster.item_effects = tables.itemEffects.get(entry.id) ?? null;
 
     if (entry.hitzones && chunk.hitzones) {
       const hitzones: Record<string, Record<string, number>> = {};

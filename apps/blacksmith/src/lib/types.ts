@@ -247,7 +247,7 @@ export interface Monster {
   item_effects?: MonsterItemEffects;
 }
 
-/** The state in which a monster gets out of a Pitfall Trap at once, unless a status ailment holds it. */
+/** The state in which a monster gets out of a Pitfall Trap at once (most of the time). */
 export type PitfallEscape = "enraged" | "calm";
 
 export type SonicBombOnly = "burrowed" | "swimming" | "invisible" | "flying" | "some_moves";
@@ -257,8 +257,8 @@ export interface MonsterItemEffects {
   /**
    * A Pitfall Trap holds it `duration` ticks; `unnoticed` if it hadn't
    * noticed a hunter when it fell in and `enraged` while enraged, where
-   * those differ; `escapes`: it gets out at once in that state unless a
-   * status ailment holds it; `stumbles`: it trips and flies straight out.
+   * those differ; `escapes`: it gets out at once in that state (most of
+   * the time); `stumbles`: it trips and flies straight out.
    */
   pitfall_trap: {
     duration?: number;

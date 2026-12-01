@@ -17,8 +17,7 @@ import { statusTable } from "@/styles/tables";
  * fast the buildup wears off; then a key to the columns. "Immune" stands
  * in the first column of figures, right-aligned like them. Below, what
  * hunting items do to it (`itemEffects`): how long each holds, blinds or
- * stalls it,
- * and whether it eats meat and what each status meat builds up.
+ * stalls it, and whether it eats meat and what each status meat builds up.
  */
 export default function MonsterStatus({
   tolerances,
@@ -95,6 +94,8 @@ function ItemEffects({ effects }: { effects: MonsterItemEffects }) {
     ticks === undefined ? undefined : s.seconds(formatNumber(ticksToSeconds(ticks)));
   const pit = rows.find((r) => r.key === "pitfall_trap")!;
   const pitfall = game.name("item", "Pitfall Trap");
+  // Where it gets out while enraged, its enraged hold is only the exception: leave it out.
+  const pitEnraged = pit.escapes === "enraged" ? undefined : pit.enragedTicks;
   const note = "text-fine leading-[1.4] whitespace-normal text-muted";
   return (
     <>
@@ -123,9 +124,9 @@ function ItemEffects({ effects }: { effects: MonsterItemEffects }) {
           })}
         </tbody>
       </table>
-      {(pit.unnoticedTicks || pit.enragedTicks) && (
+      {(pit.unnoticedTicks || pitEnraged) && (
         <p className={note}>
-          {s.items.pitfallTimes(pitfall, secs(pit.unnoticedTicks), secs(pit.enragedTicks))}
+          {s.items.pitfallTimes(pitfall, secs(pit.unnoticedTicks), secs(pitEnraged))}
         </p>
       )}
       {pit.escapes && <p className={note}>{s.items.pitfallEscapes[pit.escapes](pitfall)}</p>}
