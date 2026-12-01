@@ -598,9 +598,9 @@ static void draw_status(const struct entry *e) {
 
 static void draw_help(void) {
   const u32 back = rf_menu_back ? (u32)rf_menu_back : RF_BUTTON_CIRCLE;
-  put(back == RF_BUTTON_CROSS ? "~B04~B05 Page   ~B02 Damage   ~B01 Back"
-                              : "~B04~B05 Page   ~B02 Damage   ~B00 Back");
-  print(PAGE_X + 44, PAGE_Y + PAGE_H - 15, TAUPE);
+  put(back == RF_BUTTON_CROSS ? "~B04~B05 Page   ~B01 Back"
+                              : "~B04~B05 Page   ~B00 Back");
+  print(PAGE_X + 86, PAGE_Y + PAGE_H - 15, TAUPE);
 }
 
 /* The HUD's layers (menu.c's): the book goes over the menu's windows. */
