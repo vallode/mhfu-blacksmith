@@ -777,6 +777,79 @@ taken as "none". With no roar, wind or tremor the fields are `null` in the
 extractor's output, and `build-data` removes a committed value.
 Kushala Daora's wind aura is code with no row and isn't counted.
 
+### Traps, bombs and meat
+
+Each monster's `item_effects` (`data/monsters/*.json`) says how long a
+Pitfall Trap or a Shock Trap holds it and a Flash Bomb blinds it, in ticks (30 a second), or
+`null` where it is immune; whether a Sonic Bomb affects it; and whether it
+eats meat (`null` where it doesn't). `monsters/item-effects.ts` reads them
+from the EU disc:
+
+- **Pitfall Trap.** The trap's hit (EU attack row `0x09C03830`) does no
+  damage and carries reaction 8, which only lands on hurtbox records whose
+  byte `+8` has bit 1 (`game_sub` EU `0x09C429B0`). The classifier makes it
+  result 4 unless the monster is in a trap already (`+0x5F0`), and each
+  family's code for that calls `game_task` EU `0x09AD85A8` for the hold time
+  (`+0x77A`): Tigrex and Nargacuga 624, Rajang 520 and Furious Rajang 312,
+  every other species 520, or 832 if it hadn't noticed a hunter (`+0x4B9`
+  before the hit) and 312 if enraged (`+0x638` bit `0x20`). That function
+  runs in the MIPS sandbox for each species in each state (`duration`,
+  `unnoticed`, `enraged`). What a family does with result 4 is
+  `PITFALL_REACTIONS` in `item-effects.ts`, checked against the records:
+  `escapes` (Yian Garuga while enraged, Nargacuga and Rajang unless
+  enraged, Furious Rajang while enraged; each is held after all while one
+  of four timed states in `+0x521` is set, whose meaning isn't known), `stumbles` (Kushala Daora, Teostra and Lunastra trip and fly out),
+  or `null` (the Fatalis trio, both Lao-Shan Lungs and Shen Gaoren take
+  the hit but ignore it). The countdown stops while the monster is
+  paralysed or knocked out in the pit, and the fall and climb-out motions
+  come on top.
+- **Shock Trap.** The `emChunk` byte `+0x14C` (s8) picks one of four hold
+  times from a `game_task` table (EU `0x09BCF168`: 240, 300, 450, 600);
+  `-1` is immune. The trap's hit carries reaction 9, which the monster's
+  reaction classifier (EU `0x09AC7908`) turns into the shocked state only
+  where the byte isn't `-1`.
+- **Flash Bomb.** Each frame `game_task` EU `0x09AD3DF8` flags the monster
+  as flashed (`+0x638` bit `0x1000`) when it is in the flash's area, in
+  range and facing it, unless its species is on a list there (the Fatalis
+  trio, Lao-Shan Lung, Khezu, Gypceros, Plesioth, Kirin, the Hermitaurs,
+  Lavasioth, among others) or it is Diablos, Monoblos or Ukanlos under
+  ground (mode `+0x280` 4: `except_burrowed`). The classifier then calls the
+  class's flash method (vtable `+0xE4`), which blinds it for the `emChunk`
+  `+0x154` (s16) ticks; some classes' method is an empty `jr $ra`
+  (Bulldrome, Remobra, Great Thunderbug), so they are never blinded. The
+  check runs in the MIPS sandbox once per species, on the ground and under
+  it, with the flash placed so that range and facing always pass.
+- **Sonic Bomb.** The item (66) is thrown as kind 9 (EU pair table
+  `0x09BB7788`); 16 frames on it bursts into blast `0xD`, whose attack row
+  (EU `0x09C026E0` row `0x0E`) does no damage and carries reaction `0x1E`.
+  A hit with reaction `0x16`–`0x1E` only lands on the species' hurtbox
+  records (`emChunk` `+0x50`, `0x28` bytes each) whose byte `+8` has bit 2
+  (`game_sub` EU `0x09C42A80`), so most species are never touched. The
+  classifier makes it result `0x0F`, and each family's state machine
+  decides what that does in its own code; `SONIC_REACTIONS` in
+  `item-effects.ts` writes those cases down (`only`: burrowed, swimming,
+  invisible, flying, or during a short window of some Daimyo moves), and the
+  extractor checks it against the records on the disc. Shogun Ceanataur's
+  hurtboxes take the hit, but its family's code ignores it. `duration` is
+  the Diablos family's stuck time once forced out (em14 EU `0x09D24040`:
+  208 ticks).
+- **Meat.** A placed meat joins the monster manager's list (`+0x88`) with
+  its kind. Only the species on a list of emID compares in the monster's
+  think step (EU `0x09AC5D34`) look for it, and once a monster has noticed a
+  hunter (`+0x4B9`) only those on a second list (EU `0x09AC5E70`: Tigrex,
+  Nargacuga and both Congalala; `in_combat`) still do. The search also
+  waits until the monster's stamina is down to its `emChunk` `+0x14D` row's
+  threshold (60% of its most, for every species that eats). Eating adds a
+  buildup from a `game_sub` table (EU `0x09CE9D30`: 200 for each of
+  Poisoned, Drugged and Tainted Meat; `buildup`) to poison, sleep or
+  paralysis.
+
+Pitfall Traps, Shock Traps, Flash Bombs and Sonic Bombs match the item effect tables on mhp2g.com's monster pages, but for a
+few flash times there (Ukanlos and Vespoid Queen 5 s, where the disc has 7
+and 8), and its pitfall time of 20 s for most species, where the disc's hold
+is 17 s before the fall and climb-out motions. Its meat column leaves out four species the disc lets eat:
+Nargacuga, Blangonga, Gypceros and Cephadrome.
+
 ### Combinations
 
 The Combination List is in `EBOOT.BIN` too, as four tables that
