@@ -234,6 +234,8 @@ export class GuildCardSpace {
   /** Slots from here on aren't handed out: the last one once it's Whetstone's save data. */
   private slotEnd = GAME_CARDS;
 
+  private committed = false;
+
   constructor(
     readonly kept: number,
     /** The save pointer global (a vaddr). */
@@ -245,9 +247,19 @@ export class GuildCardSpace {
     readonly caveEnd: number,
     private readonly segment: Segment,
     private readonly edits: Edits,
+    private readonly commitFn: () => void = () => {},
+    committed = true,
   ) {
     this.caveNext = caveStart;
     this.slotNext = kept;
+    this.committed = committed;
+  }
+
+  /** Applies the Guild Card cap and compaction rewrite to EBOOT and game_sub (idempotent). */
+  commit(): void {
+    if (this.committed) return;
+    this.committed = true;
+    this.commitFn();
   }
 
   /** Cave words not yet handed out. */
@@ -388,11 +400,10 @@ function find(vanillaEboot: Buffer, gameSub: Buffer): Found | string {
 }
 
 /**
- * Caps Guild Cards at `kept` and rewrites the compaction, once per image:
- * later calls return the same space (and must ask for the same cap). A string
- * says why it can't be applied; nothing is patched then.
+ * Discovers Guild Card space without mutating `edits` until `space.commit()`
+ * is called. If `edits` already has a committed space, returns it directly.
  */
-export function guildCardSpace(
+export function prepareGuildCardSpace(
   vanillaEboot: Buffer | null,
   gameSub: LoadedOverlay,
   edits: Edits,
@@ -413,18 +424,7 @@ export function guildCardSpace(
   const found = find(vanillaEboot, edits.dataFileNow(gameSub.index));
   if (typeof found === "string") return found;
   const { segment, compact } = found;
-
   const compaction = assembleCompaction(compact, found.save, kept);
-  const out = edits.eboot();
-  const offsetOf = (vaddr: number) => segment.offset + (vaddr - segment.vaddr);
-  for (let k = 0; k < COMPACT_WORDS; k++) {
-    out.writeUInt32LE(compaction[k] ?? 0, offsetOf(compact) + k * 4);
-  }
-  const keep = (buf: Buffer, offset: number) =>
-    buf.writeUInt32LE(((word(buf, offset) & 0xffff0000) | kept) >>> 0, offset);
-  for (const b of [...found.ebootBounds, ...found.freeCounts]) keep(out, b);
-  const sub = edits.overlay(gameSub);
-  for (const b of found.subBounds) keep(sub, b);
 
   const space = new GuildCardSpace(
     kept,
@@ -434,7 +434,37 @@ export function guildCardSpace(
     compact + COMPACT_WORDS * 4,
     segment,
     edits,
+    () => {
+      const out = edits.eboot();
+      const offsetOf = (vaddr: number) => segment.offset + (vaddr - segment.vaddr);
+      for (let k = 0; k < COMPACT_WORDS; k++) {
+        out.writeUInt32LE(compaction[k] ?? 0, offsetOf(compact) + k * 4);
+      }
+      const keep = (buf: Buffer, offset: number) =>
+        buf.writeUInt32LE(((word(buf, offset) & 0xffff0000) | kept) >>> 0, offset);
+      for (const b of [...found.ebootBounds, ...found.freeCounts]) keep(out, b);
+      const sub = edits.overlay(gameSub);
+      for (const b of found.subBounds) keep(sub, b);
+      spaces.set(edits, space);
+    },
+    false,
   );
-  spaces.set(edits, space);
+  return space;
+}
+
+/**
+ * Caps Guild Cards at `kept` and rewrites the compaction, once per image:
+ * later calls return the same space (and must ask for the same cap). A string
+ * says why it can't be applied; nothing is patched then.
+ */
+export function guildCardSpace(
+  vanillaEboot: Buffer | null,
+  gameSub: LoadedOverlay,
+  edits: Edits,
+  kept = DEFAULT_KEPT_CARDS,
+): GuildCardSpace | string {
+  const space = prepareGuildCardSpace(vanillaEboot, gameSub, edits, kept);
+  if (typeof space === "string") return space;
+  space.commit();
   return space;
 }

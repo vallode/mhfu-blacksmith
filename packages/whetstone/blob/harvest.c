@@ -110,8 +110,10 @@ static void count(u32 item, u32 amount) {
 static u32 send(u32 item, u32 amount) {
   if (!((can_store_fn)rf_can_store)(*rf_can_store_object, item)) return amount;
   const u32 over = ((add_fn)rf_add_to_box)(save, item, amount, 0xffff) & 0xffff;
-  ((seen_fn)rf_item_seen)(save, item);
-  if (over < amount) count(item, amount - over);
+  if (over < amount) {
+    ((seen_fn)rf_item_seen)(save, item);
+    count(item, amount - over);
+  }
   return over;
 }
 

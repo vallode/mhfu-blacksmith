@@ -76,14 +76,20 @@ static s32 ftoi(u32 f) {
   return (f >> 31) ? -(s32)v : (s32)v;
 }
 
-/* n (under 0x8000) times a positive float, truncated. */
+/* n (under 0x8000) times a positive float, truncated with full 24-bit mantissa precision. */
 static u32 fmul(u32 n, u32 f) {
   u32 e = (f >> 23) & 0xff;
   if ((f >> 31) || e == 0) return 0;
-  u32 v = n * (((f & 0x7fffff) | 0x800000) >> 8); /* n × 1.m × 2^15 */
-  s32 shift = (s32)e - 127 - 15;
-  if (shift >= 0) return shift > 15 ? 0x7fff : v << shift;
-  return -shift >= 32 ? 0 : v >> -shift;
+  unsigned long long v = (unsigned long long)n * ((f & 0x7fffff) | 0x800000);
+  s32 shift = (s32)e - 127 - 23;
+  if (shift >= 0) {
+    if (shift > 15) return 0x7fff;
+    v <<= shift;
+  } else {
+    if (-shift >= 64) return 0;
+    v >>= -shift;
+  }
+  return v > 0x7fff ? 0x7fff : (u32)v;
 }
 
 static int positive(u32 f) { return !(f >> 31) && (f & 0x7fffffff); }
@@ -92,6 +98,9 @@ static int positive(u32 f) { return !(f >> 31) && (f & 0x7fffffff); }
 
 static u8 *hud;
 static s32 last_time;
+static u8 quest_over;
+static u8 ticked;
+static u8 stale;
 
 #define POPS 16
 #define LIFE 36   /* clock ticks a number shows (about 30 a second) */
@@ -179,10 +188,14 @@ static void hit(u8 *arg) {
   const u32 shown = mode();
   if (shown == MODE_OFF || !hud || !m || h->damage <= 0 || *(s16 *)(m + HP) <= 0) return;
   if (!h->hunter || h->hunter != *(u8 **)(hud + HUD_HUNTER)) return; /* only the hunter's own */
+  if (!h->attack || !h->hitbox || !h->zone) return;
   const u32 joint = *(u16 *)(h->hitbox + RF_HITBOX_JOINT);
   const u32 defense = *(u32 *)(m + DEFENSE);
   const u32 quality = h->attack[RF_ATTACK_QUALITY];
-  const u32 weak = quality >= 2 || (quality == 0 && h->zone[ZONE_SHOT] >= 45);
+  /* Only Gunner shots (not Blademaster bounces or fixed-damage shells/bombs) use ZONE_SHOT. */
+  const u32 melee = h->hunter[0x4e9] == 5;
+  const u32 fixed = h->attack[0x1f] == 0x0b;
+  const u32 weak = !fixed && (quality >= 2 || (quality == 0 && !melee && h->zone[ZONE_SHOT] >= 45));
   const u32 damage = (u32)h->damage;
   s32 element = ftoi(h->element);
   if (element < 0 || (u32)element > damage) element = 0;
@@ -220,10 +233,21 @@ static void frame(u8 *q) {
     return;
   }
   s32 time = *(s32 *)(q + Q_TIME);
-  if (hud != q || time > last_time) clear(); /* a new quest */
+  if (quest_over || hud != q || time > last_time) clear(); /* a new quest */
+  quest_over = 0;
   hud = q;
-  if (time < last_time) tick((u32)(last_time - time > 4 ? 4 : last_time - time));
+  ticked = 0;
+  if (time < last_time) {
+    tick((u32)(last_time - time > 4 ? 4 : last_time - time));
+    ticked = 1;
+    stale = 0;
+  }
   last_time = time;
+}
+
+static void pad(u8 *p) {
+  (void)p;
+  if (!game_task_loaded()) quest_over = 1;
 }
 
 /* --- Drawing (hook 1). --- */
@@ -268,7 +292,7 @@ static void print(u8 *printer, s32 x, s32 y, u32 size, u32 colour, const char *t
   printer[GLYPH_H] = printer[LINE_H] = (u8)size;
   x -= (s32)(n * w / 4);
   y -= (s32)size / 2;
-  if (x < 0 || y < 0) return;
+  if (!rf_ratio_out && (x < 0 || y < 0)) return;
   const s32 drop = size >= 20 ? 2 : 1;
   for (s32 k = 0; k < 2; k++) print_at(printer, x + drop + k, y + drop, BLACK, text);
   for (s32 k = 0; k < 2; k++) print_at(printer, x + k, y, colour, text);
@@ -316,6 +340,16 @@ static void draw(u8 *q) {
   printer[GLYPH_H] = h;
   printer[LINE_H] = lh;
   printer[LAYER] = layer;
+  /*
+   * During Quest Clear, Q_TIME stops while the HUD still draws (unlike pause,
+   * which skips hook 1). Wait 4 consecutive frozen frames (past any 60fps
+   * half-frame cadence) before advancing pops so killing-blow numbers animate
+   * and fade out instead of freezing for 60 seconds.
+   */
+  if (!ticked) {
+    if (stale < 4) stale++;
+    else tick(1);
+  }
 }
 
 /* --- The setting, in Whetstone's START menu entry (menu.c), when the disc has it. --- */
@@ -341,8 +375,12 @@ void rf_damage_init(u32 reason, u8 *save) {
   (void)reason;
   (void)save;
   hud = 0;
+  quest_over = 1;
+  ticked = 0;
+  stale = 0;
   if (rf_add_setting) rf_add_setting(&setting);
   rf_on(RF_HOOK_QUEST_FRAME, frame);
   rf_on(RF_HOOK_HUD, draw);
+  rf_on(RF_HOOK_PAD, pad);
   rf_on(RF_HOOK_HIT, hit);
 }

@@ -49,10 +49,12 @@ export interface WhetstoneSettings {
   "pouch.bulkCombine": boolean;
   "pouch.itemSets": boolean;
   "house.look": boolean;
+  "house.onQuest": boolean;
+  "village.chest": boolean;
   "guild.perks": boolean;
   "hall.meals": boolean;
   "hall.equipment": boolean;
-  "monsterList.slainCaptured": boolean;
+  "monsterList.bestiary": boolean;
   "boot.skip": "normal" | "title" | "village";
 }
 
@@ -63,7 +65,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     key: "weapons.elementMotion",
     section: "Weapons",
     label: "Heavy hits carry more element",
-    help: "A Blademaster hit's element grows on a curve with how hard the move hits, so a slow weapon with the element its target is weak to pulls ahead of a raw one on every swing, and further the more it commits: at the default strength, a Great Sword's side slash carries 1.6 times its element, its draw slash 2.5 times, its level 3 charge 8.7 times, while quick hits (Dual Blades, Sword and Shield, light pokes) stay as they are. Status grows in step with the hit. Critical hits don't change either, as in the game. Weapon screens show the usual values.",
+    help: "A Blademaster hit's element grows on a curve with how hard the move hits, capped at 4×, so a slow weapon with the element its target is weak to pulls ahead of a raw one on every swing without turning top-end charges into elemental nukes: at the default strength, a Great Sword's side slash carries 1.6 times its element, its draw slash 2.5 times, and its heaviest charges 4 times, while quick hits (Dual Blades, Sword and Shield, light pokes) stay as they are. Status grows in step with the hit. Critical hits don't change either, as in the game. Weapon screens show the usual values.",
     type: { kind: "boolean" },
     default: false,
   },
@@ -80,7 +82,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     key: "monsterAi.aggression",
     section: "Monster stats",
     label: "Aggression",
-    help: "Wherever a monster's AI picks at random between attacking and something else (walking, turning, waiting, roaring), attacks get likelier, and a large monster stands idle between moves for less time and recovers and turns faster, so it spends less time between attacks. Which attacks it has and when it chooses don't change, and every move stays possible. The aura of Kushala Daora, Teostra and Lunastra counts as an attack; the light hit a large monster deals just by walking into you doesn't. Great Thunderbug is left alone, and Fatalis, the Vespoids and Bulldrome partly.",
+    help: "Wherever a large monster's AI picks at random between attacking and something else (walking, turning, waiting, roaring), attacks get likelier, and it stands idle between moves for less time and recovers and turns faster, so it spends less time between attacks. Which attacks it has and when it chooses don't change, and every move stays possible. Small monsters, siege monsters (Lao-Shan Lung and Shen Gaoren), Elder Dragon auras and the light hit a large monster deals just by walking into you are left alone.",
     type: {
       kind: "choice",
       choices: [
@@ -88,12 +90,12 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
         {
           value: "more",
           label: "More aggressive",
-          help: "Each attack is twice as likely as before against the other moves, and a monster stands idle at most a second between moves and recovers from its moves and turns 50% faster.",
+          help: "Each attack is twice as likely as before against the other moves, and a large monster stands idle at most a second between moves, recovers from its moves 50% faster and turns 25% faster.",
         },
         {
           value: "relentless",
           label: "Relentless",
-          help: "Each attack is four times as likely as before against the other moves, and a monster stands idle at most a third of a second between moves and recovers from its moves and turns twice as fast.",
+          help: "Each attack is four times as likely as before against the other moves, and a large monster stands idle at most a third of a second between moves, recovers from its moves twice as fast and turns 50% faster.",
         },
       ],
     },
@@ -468,6 +470,22 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     default: true,
   },
   {
+    key: "house.onQuest",
+    section: "House",
+    label: "Enter house on a quest",
+    help: "After taking a village quest, the hunter can still walk into their house (and the Felyne Kitchen) and back out to Pokke Village, to change equipment, grab items or eat without cancelling the quest.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "village.chest",
+    section: "Pokke Village",
+    label: "Item Box in Pokke Village",
+    help: "Places a full Item Box in Pokke Village square opposite the Gathering Hall (between the Village Chief and Peddling Granny), so you can manage items and change equipment right after taking a quest without walking back to the house.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "guild.perks",
     section: "Guild perks",
     label: "Guild perks",
@@ -500,12 +518,12 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     default: true,
   },
   {
-    key: "monsterList.slainCaptured",
+    key: "monsterList.bestiary",
     section: "Monster List",
-    label: "Slain and captured",
-    help: "The Monster List's card shows how many of each monster you slew and how many you captured, in place of one hunted count. The save already keeps both, so old hunts count too. In English on every disc.",
+    label: "Bestiary",
+    help: "The Monster List (START, Reference) becomes a Bestiary: a monster book with each monster's description, hunts and weaknesses, a cutaway of its body coloured by how well each kind of damage goes in, its hitzone table and its status tolerances. Opens in quests and in the village.",
     type: { kind: "boolean" },
-    default: false,
+    default: true,
   },
   {
     key: "boot.skip",
@@ -575,8 +593,15 @@ export const EXTRA_MOD_OPTIONS: readonly OptionDef<keyof ExtraModSettings>[] = [
   },
 ];
 
-/** Keys of `EXTRA_MOD_OPTIONS`, which older Whetstone settings strings and files carry: dropped. */
-const RETIRED: ReadonlySet<string> = new Set(EXTRA_MOD_OPTIONS.map((o) => o.key));
+/**
+ * Keys older Whetstone settings strings and files carry, dropped: those of
+ * `EXTRA_MOD_OPTIONS`, and `monsterList.slainCaptured`, whose counts the
+ * Bestiary (`monsterList.bestiary`) shows.
+ */
+const RETIRED: ReadonlySet<string> = new Set([
+  ...EXTRA_MOD_OPTIONS.map((o) => o.key),
+  "monsterList.slainCaptured",
+]);
 
 const BY_KEY: ReadonlyMap<string, OptionDef> = new Map(WHETSTONE_OPTIONS.map((o) => [o.key, o]));
 

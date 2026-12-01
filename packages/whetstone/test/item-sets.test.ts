@@ -681,7 +681,7 @@ test("pouch stacks of one item share the room in the box's stacks of it", () => 
   );
 });
 
-test("an item stuck in another slot still comes out of the box for its own slot", () => {
+test("an item in another slot is relocated into its target slot even when the box is full", () => {
   const b = itemBox();
   b.put(0, POTION, 5);
   b.put(1, HERB, 4);
@@ -699,7 +699,44 @@ test("an item stuck in another slot still comes out of the box for its own slot"
     [b.slot(0), b.slot(1)],
     [
       [POTION, 5],
-      [POTION, 3],
+      [0, 0],
     ],
   );
+  assert.equal(b.boxed(POTION), 97, "only 2 more potions came from the box");
+});
+
+test("reordering a pouch works with a full box, and stuck duplicates never exceed carry limit", () => {
+  const b = itemBox();
+  b.put(0, POTION, 5);
+  b.put(1, HERB, 4);
+  b.open();
+  b.frame(B.triangle);
+  // Swap pouch order while box is completely full.
+  b.put(0, HERB, 4);
+  b.put(1, POTION, 5);
+  for (let k = 0; k < 1000; k++) b.store(k, MEGA_POTION, 99);
+  b.open();
+  b.frame();
+  assert.ok(b.drawn.includes("5") && b.drawn.includes("4"), "neither slot is short");
+  b.frame(B.confirm);
+  assert.deepEqual(
+    [b.slot(0), b.slot(1)],
+    [
+      [POTION, 5],
+      [HERB, 4],
+    ],
+  );
+
+  // If a second stack of POTION is stuck in another slot, loading never pulls past carry limit (10).
+  b.put(0, POTION, 10);
+  b.put(1, HERB, 4);
+  b.open();
+  b.frame(B.triangle);
+  b.put(0, POTION, 2);
+  b.put(1, POTION, 7);
+  b.store(0, POTION, 99);
+  for (let k = 1; k < 1000; k++) b.store(k, MEGA_POTION, 99);
+  b.open();
+  b.frame(B.confirm);
+  assert.equal(b.slot(0)[1]! + b.slot(1)[1]!, 10, "total potions stay within carry limit");
 });

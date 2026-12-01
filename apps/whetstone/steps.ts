@@ -59,7 +59,15 @@ const optionSteps: Step[] = [
     title: "Village & hall",
     icon: "sac",
     tint: "var(--color-gem-orange)",
-    sections: ["Guild Hall", "Item pouch", "Pokke Farm", "Improve pips", "Hair & Clothes"],
+    sections: [
+      "Pokke Village",
+      "House",
+      "Guild Hall",
+      "Item pouch",
+      "Pokke Farm",
+      "Improve pips",
+      "Hair & Clothes",
+    ],
     intro: "Fewer trips home and fewer menus between hunts.",
   },
   {
@@ -101,9 +109,11 @@ export const OPTION_STEPS: readonly Step[] = optionSteps;
 /** The sprite beside each option section's heading, in steps of more than one section. */
 export const SECTION_ICONS: Record<string, Sprite> = {
   "Reward screen": { icon: "sac", tint: "var(--color-gem-orange)" },
+  "Pokke Village": { icon: "sac", tint: "var(--color-gem-yellow)" },
   "Pokke Farm": { icon: "ore", tint: "var(--color-gem-blue)" },
   "Guild Hall": { icon: "coin", tint: "var(--color-gem-yellow)" },
   "Item pouch": { icon: "fluid", tint: "var(--color-gem-green)" },
+  House: { icon: "sac", tint: "var(--color-gem-yellow)" },
   "Hair & Clothes": { icon: "helmet", tint: "var(--color-gem-pink)" },
   "Improve pips": { icon: "great-sword", tint: "var(--color-gem-orange)" },
   "Key quests": { icon: "star", tint: "var(--color-gem-yellow)" },
@@ -125,38 +135,25 @@ export interface Preset {
   changes: Partial<WhetstoneSettings>;
 }
 
-const recommended: Partial<WhetstoneSettings> = {
-  "quests.keyLabel": true,
-};
-
 export const PRESETS: readonly Preset[] = [
   {
     name: "Recommended",
-    points: ["Everything in Defaults", "A ★ on the key quests that unlock the Urgent Quest"],
-    changes: recommended,
-  },
-  {
-    name: "Challenge",
     points: [
-      "Everything in Recommended",
-      "Elite monsters, and monsters that attack more and stay in reach",
+      "Every mod Whetstone has, from Guild perks and hall meals to the Bestiary, and a ★ on the key quests",
+      "More aggressive monsters that spend less time out of reach, with combos, elites and the Hunter's Pact",
       "Heavy hits carry more element",
+      "Straight to the title screen",
     ],
     changes: {
-      ...recommended,
-      "elites.enabled": true,
+      "quests.keyLabel": true,
       "monsterAi.aggression": "more",
       "monsterAi.reach": "less",
+      "monsterAi.combos": true,
+      "elites.enabled": true,
+      "pact.enabled": true,
       "weapons.elementMotion": true,
+      "boot.skip": "title",
     },
-  },
-  {
-    name: "Defaults",
-    points: [
-      "Guild perks, hall meals, Change Equipment in the hall, Send All to Item Box, improve pips, harvest all, bulk combine, item sets and look changes",
-      "Everything else as the game has it",
-    ],
-    changes: {},
   },
 ];
 

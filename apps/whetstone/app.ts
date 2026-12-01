@@ -70,15 +70,38 @@ const discOk = () => disc?.supported === true;
 
 // ---------------------------------------------------------------- the worker
 
-const worker = new Worker("worker.js");
+let worker: Worker | null = null;
 let pending: ((response: Response) => void) | null = null;
 let onLog: (line: string) => void = () => {};
-worker.onmessage = (event: MessageEvent<Response>) => {
-  if (event.data.type === "log") return onLog(event.data.line);
+
+function failPending(message: string): void {
   const resolve = pending;
   pending = null;
-  resolve?.(event.data);
-};
+  if (worker) {
+    worker.terminate();
+    worker = null;
+  }
+  resolve?.({ type: "error", message });
+}
+
+function getWorker(): Worker {
+  if (!worker) {
+    worker = new Worker("worker.js");
+    worker.onmessage = (event: MessageEvent<Response>) => {
+      if (event.data.type === "log") return onLog(event.data.line);
+      const resolve = pending;
+      pending = null;
+      resolve?.(event.data);
+    };
+    worker.onerror = (event: ErrorEvent) => {
+      failPending(event.message || "The background worker crashed.");
+    };
+    worker.onmessageerror = () => {
+      failPending("Could not read a message from the background worker.");
+    };
+  }
+  return worker;
+}
 
 /** One request at a time: the worker answers in order, so each answer goes to its own request. */
 let queue: Promise<unknown> = Promise.resolve();
@@ -87,12 +110,21 @@ function ask(request: Request): Promise<Response> {
     () =>
       new Promise<Response>((resolve) => {
         pending = resolve;
-        worker.postMessage(request);
+        try {
+          getWorker().postMessage(request);
+        } catch (error) {
+          failPending(error instanceof Error ? error.message : String(error));
+        }
       }),
   );
   queue = next.catch(() => {});
   return next;
 }
+
+window.addEventListener("pagehide", () => {
+  for (const url of urls) URL.revokeObjectURL(url);
+  urls.length = 0;
+});
 
 // ---------------------------------------------------------------- small helpers
 
@@ -765,6 +797,9 @@ function init(): void {
     const file = input.files?.[0];
     if (!file) return;
     try {
+      if (file.size > 256 * 1024) {
+        throw new SettingsError("That file is too large to be a Whetstone settings JSON file.");
+      }
       settings = pageSettings(whetstoneSettingsFromJson(await file.text()));
       render();
       say($("share-status"), `Loaded ${file.name}.`, "ok");

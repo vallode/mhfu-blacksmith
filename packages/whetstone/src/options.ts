@@ -82,7 +82,8 @@ export function coerceOption(
     throw new SettingsError(`${key} must be true or false`);
   }
   if (type.kind === "number") {
-    const n = typeof value === "string" ? Number(value) : value;
+    const n =
+      typeof value === "string" ? (value.trim() === "" ? Number.NaN : Number(value)) : value;
     if (typeof n !== "number" || !Number.isFinite(n) || n < type.min || n > type.max) {
       throw new SettingsError(`${key} must be a number from ${type.min} to ${type.max}`);
     }
