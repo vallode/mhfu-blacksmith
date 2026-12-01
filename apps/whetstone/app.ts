@@ -256,7 +256,15 @@ function renderOption(option: OptionDef<WhetstoneKey>): HTMLElement {
   if (type.kind === "boolean") {
     const input = el("input", { type: "checkbox", class: "toggle", id });
     input.addEventListener("change", () => update(option.key, input.checked));
-    wrap.append(el("div", { class: "option-row" }, optionText(option, id), input));
+    // The checkbox sits invisibly over a face that spells out its state.
+    const face = el(
+      "span",
+      { class: "toggle-face", "aria-hidden": "true" },
+      el("span", { class: "toggle-off" }, "Off"),
+      el("span", { class: "toggle-on" }, "On"),
+    );
+    const control = el("label", { class: "toggle-wrap", for: id }, input, face);
+    wrap.append(el("div", { class: "option-row" }, optionText(option, id), control));
   } else if (type.kind === "number") {
     const input = el("input", {
       type: "range",

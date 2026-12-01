@@ -830,7 +830,7 @@ textarea.text-input {
   }
 }
 
-/* An option's points under its help, each after a small box like the toggles'. */
+/* An option's points under its help, each after a small yellow box. */
 .help-points {
   display: flex;
   flex-direction: column;
@@ -896,7 +896,7 @@ textarea.text-input {
   }
 
   /* A toggle stays beside its text, even on phones. */
-  &:has(> .toggle) {
+  &:has(> .toggle-wrap) {
     flex-wrap: nowrap;
 
     & .option-text {
@@ -918,34 +918,72 @@ textarea.text-input {
   cursor: pointer;
 }
 
-/* An On/Off option: the site's yellow box, outlined when off and filled when on. */
-.toggle {
-  appearance: none;
+/* An On/Off option: a button that says its state, a yellow "ON" or a grey "OFF".
+   The checkbox lies invisibly over the face, which draws it (renderOption in app.ts). */
+.toggle-wrap {
+  position: relative;
+  display: flex;
   flex: none;
-  width: 2.6rem;
-  height: 2.6rem;
-  margin: 0;
-  border: 3px solid var(--color-stat);
-  background: transparent;
-  box-shadow: 0.2rem 0.2rem 0 black;
   cursor: pointer;
 
-  &:checked {
-    background: var(--color-stat);
+  &:has(.toggle:disabled) {
+    cursor: default;
+  }
+}
+
+.toggle {
+  appearance: none;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+
+.toggle-face {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: 7.2rem;
+  height: 3rem;
+  border: 3px solid rgb(255 255 255 / 0.35);
+  font-size: var(--text-small);
+  letter-spacing: var(--tracking-game);
+  text-transform: uppercase;
+  color: rgb(255 255 255 / 0.55);
+  background: rgb(0 0 0 / 0.35);
+  box-shadow: 0.2rem 0.2rem 0 black;
+  user-select: none;
+
+  & .toggle-on {
+    display: none;
   }
 
-  &:focus-visible {
+  .toggle:checked + & {
+    border-color: var(--color-stat);
+    color: black;
+    background: var(--color-stat);
+
+    & .toggle-on {
+      display: inline;
+    }
+
+    & .toggle-off {
+      display: none;
+    }
+  }
+
+  .toggle:focus-visible + & {
     outline: 2px solid white;
     outline-offset: 3px;
   }
 
-  &:disabled {
-    cursor: default;
-  }
-
   @media (hover: hover) {
-    &:enabled:not(:checked):hover {
-      background: rgb(255 255 80 / 0.25);
+    .toggle:enabled:not(:checked):hover + & {
+      border-color: rgb(255 255 255 / 0.6);
+      color: white;
     }
   }
 }
