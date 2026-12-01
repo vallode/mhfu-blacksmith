@@ -1,6 +1,6 @@
 /**
  * The game's English monster descriptions by emID, written by
- * `scripts/bestiary-text.mjs` from `data/strings/en.json`: don't edit. The
+ * `scripts/bestiary-text.mjs` from `data/mhfu/strings/en.json`: don't edit. The
  * Bestiary uses them where the disc has none (JP, FUComplete).
  */
 export const BESTIARY_TEXT: Readonly<Record<number, string>> = {
