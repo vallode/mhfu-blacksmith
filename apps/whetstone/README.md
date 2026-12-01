@@ -3,10 +3,11 @@
 Whetstone's front end: the overhaul (`packages/whetstone`) as a static web
 app that runs entirely in the browser. It has three pages: an about page
 (`index.html`), a FAQ (`faq.html`), and the builder (`build.html`). The
-builder goes step by step: pick your ISO, pick a preset (or load a shared
-settings string or file), go through the mods a group at a time (Quality of life, Monsters, Boot &
-buttons) or skip them,
-review, and download the patched ISO and its log. Nothing is uploaded.
+builder goes step by step: pick your ISO, pick a preset (a first visit
+starts on Recommended) or load a shared settings string or file, go through
+the mods a group at a time (Quests, Village & hall, Guild perks, Monsters,
+Boot & buttons) or skip them, review, and download the patched ISO and its
+log. Nothing is uploaded.
 
 The option steps and presets are in `steps.ts`: each step lists
 `OptionDef.section`s of `PAGE_OPTIONS`, and a section no step lists
@@ -36,7 +37,18 @@ and the links between the pages), which `build.mjs` puts in place of
 # from apps/whetstone, or `pnpm --filter whetstone-web <script>` from the root
 pnpm build          # builds dist/: the three pages, app.js, worker.js
 pnpm test           # unit tests (steps and presets, the browser shims)
+pnpm social-card    # builds, then redraws social-card.png (needs Chromium)
 ```
+
+Links to the app unfurl into a card (Discord, Bluesky, Slack, …) from the
+Open Graph tags in each page: its title, description and address
+(`head.html` has the rest), the site green along Discord's edge, and
+`social-card.png`, a 1200×630 picture drawn by the built page itself in
+the site's style. Redraw it with `pnpm social-card` after changing the look
+or the card's wording, and commit it. The tags need absolute URLs, so
+`build.mjs` fills in `%SITE_URL%`: the `SITE_URL` environment variable if
+set (for a build served elsewhere, such as a preview),
+`https://whetstone.vallode.com` otherwise.
 
 `.claude/launch.json`'s `whetstone` entry builds and serves `dist/` on
 port 3460. `dist/` is a plain static site: host it anywhere. It's
@@ -57,11 +69,14 @@ How it works:
 - The Node-only modules the shared code imports are swapped for browser
   versions at build time (`shims/`): SHA-1/SHA-256 (tested against Node's),
   the vendored file list and name tables (embedded), and `Buffer`.
-- For testing in game, three address options change a run: `?poogie-test`
-  makes a happy Poogie always give the rarest reward, `?loader-demo`
-  adds the code loader with its demo blob, and `?loader-memory` puts the
-  loader's blob in memory it allocates instead of Guild Card slots (see
-  `packages/whetstone/docs/code-loader.md`). None is for play.
+- For testing in game, five address options change a run: `?poogie-test`
+  makes a happy Poogie always give the rarest reward, `?perks-board` opens
+  the Guild perks' design board at the Guild Hall Felyne, `?pact-test`
+  starts the Hunter's Pact's milestones and Guild Points high,
+  `?loader-demo` adds the code loader with its demo blob, and
+  `?loader-memory` puts the loader's blob in memory it allocates instead of
+  Guild Card slots (see `packages/whetstone/docs/code-loader.md`). None is
+  for play.
 
 It's licensed GPL-3.0-or-later like the rest of Whetstone; the build ships
 `LICENSE.txt`, and its source maps carry the full source.
