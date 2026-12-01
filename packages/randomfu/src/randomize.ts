@@ -193,6 +193,11 @@ function observedAmounts(
 export interface RandomizeOptions {
   /** For testing in game: a happy Poogie always gives the rarest reward. */
   poogieTest?: boolean;
+  /**
+   * For testing in game: the Hunter's Pact's milestones (600 marks, 10
+   * jackpots) and Guild Points (1,000,000) start high, for every pact perk.
+   */
+  pactTest?: boolean;
   /** Prototype: the code loader with its demo blob (see `docs/code-loader.md`). */
   loaderDemo?: boolean;
   /** Adds research detail to the spoiler log. */
@@ -980,6 +985,7 @@ export function randomize(
       },
     });
   }
+  let pactTesting = false;
   if (settings["pact.enabled"]) {
     features.push({
       prepare: (sites, reports) => {
@@ -1054,7 +1060,12 @@ export function randomize(
           // Capture or nothing's monsters: those the disc's own quests hunt.
           data.rf_pact_capturable = encodeCapturable(capturableMonsters(game.quests));
         }
-        return { objects: pactObjects(), externs: found, data };
+        if (options.pactTest) pactTesting = true;
+        return {
+          objects: pactObjects(),
+          externs: { ...found, rf_pact_test: options.pactTest ? 2 : 1 },
+          data,
+        };
       },
     });
   }
@@ -1083,6 +1094,13 @@ export function randomize(
       gatheringProblems: gathering.problems,
     },
     problems,
-    testing: mods.testing,
+    testing: [
+      ...mods.testing,
+      ...(pactTesting
+        ? [
+            "Pact test: the Hunter's Pact's marks (600), kept jackpots (10) and Guild Points (1,000,000) start high. This disc is not for play.",
+          ]
+        : []),
+    ],
   };
 }

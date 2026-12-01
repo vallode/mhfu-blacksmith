@@ -48,8 +48,11 @@ const BLOBS = {
   sendAll: [["send-all.c"], "src/blob"],
   improvePips: [["improve-pips.c"], "src/blob"],
   harvest: [["harvest.c"], "src/blob"],
+  perks: [["perks.c"], "src/blob"],
   combine: [["combine.c"], "src/blob"],
   itemSets: [["item-sets.c"], "src/blob"],
+  faceGender: [["face-gender.c"], "src/blob"],
+  hallMeals: [["hall-meals.c"], "src/blob"],
   // Projects 3D shapes: Allegrex's FPU, single precision only.
   hitboxes: [["hitboxes.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
   camera: [["camera.c"], "src/blob", ["-mhard-float", "-msingle-float"]],

@@ -26,8 +26,6 @@ export interface WhetstoneSettings {
   "weapons.elementMotionFrom": number;
   "monsterAi.aggression": "off" | "more" | "relentless";
   "monsterAi.reach": "off" | "less" | "rarely";
-  "mods.nodeMap": boolean;
-  "paint.stays": boolean;
   "mods.buttonIcons": "psp" | "xbox" | "nintendo" | "playstation" | "keyboard";
   "camera.aspect": "16:9" | "16:10" | "3:2" | "4:3" | "18:9" | "19.5:9" | "20:9" | "21:9" | "32:9";
   "camera.hudEdges": boolean;
@@ -40,7 +38,6 @@ export interface WhetstoneSettings {
   "hud.monsterHp": "off" | "painted" | "always";
   "hud.damageNumbers": "off" | "total" | "split";
   "hud.attackHitboxes": boolean;
-  "poogie.enabled": boolean;
   "elites.enabled": boolean;
   "elites.chance": number;
   "quests.keyLabel": boolean;
@@ -49,6 +46,10 @@ export interface WhetstoneSettings {
   "farm.harvestAll": boolean;
   "pouch.bulkCombine": boolean;
   "pouch.itemSets": boolean;
+  "house.look": boolean;
+  "guild.perks": boolean;
+  "hall.meals": boolean;
+  "hall.equipment": boolean;
   "monsterList.slainCaptured": boolean;
   "boot.skip": "normal" | "title" | "village";
 }
@@ -122,22 +123,6 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
       ],
     },
     default: "off",
-  },
-  {
-    key: "mods.nodeMap",
-    section: "Area map",
-    label: "Gathering nodes on the area map",
-    help: "The map screen marks every gathering (green), mining (orange) and bug catching (yellow) point on the map.",
-    type: { kind: "boolean" },
-    default: false,
-  },
-  {
-    key: "paint.stays",
-    section: "Area map",
-    label: "Paint never wears off",
-    help: "A monster hit by a Paintball stays on the area map for the rest of the quest, instead of for ten minutes. Each painted monster keeps its own mark.",
-    type: { kind: "boolean" },
-    default: false,
   },
   {
     key: "mods.buttonIcons",
@@ -307,7 +292,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
         },
       ],
     },
-    default: "off",
+    default: "tap",
   },
   {
     key: "quest.endWait",
@@ -391,14 +376,6 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     default: false,
   },
   {
-    key: "poogie.enabled",
-    section: "Poogie",
-    label: "Poogie's luck",
-    help: "Pet Poogie before a hunt and luck might be in your favor!",
-    type: { kind: "boolean" },
-    default: true,
-  },
-  {
     key: "elites.enabled",
     section: "Elite monsters",
     label: "Elite monsters",
@@ -461,6 +438,38 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     default: true,
   },
   {
+    key: "house.look",
+    section: "Hair & Clothes",
+    label: "Change face, gender and voice",
+    help: "The house's Hair & Clothes gets Change Face, Change Gender and Change Voice rows, so the face, gender and voice picked at the start can be changed later. Armor only the other gender can wear goes back to the Item Box.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "guild.perks",
+    section: "Guild Hall",
+    label: "Guild perks",
+    help: "The Guild Hall Felyne keeps a tree of perks Guild Points buy for good, opened by hunting each monster, questing in each area and more.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "hall.meals",
+    section: "Guild Hall",
+    label: "Hall meals",
+    help: "Sitting down at the Gathering Hall's big table opens the Felyne Kitchen's meal menu: the kitchen's ingredients and price, by the chefs hired. The hunter drinks while the meal takes hold. One meal a quest, as in the kitchen.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "hall.equipment",
+    section: "Guild Hall",
+    label: "Change Equipment in the hall",
+    help: "The Gathering Hall's Item Box gets the house's Change Equipment, so weapon and armor can be changed without going home.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "smithy.improvePips",
     section: "Improve pips",
     label: "Mark weapons you can improve",
@@ -505,6 +514,48 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
   },
 ];
 
+/**
+ * Mods Whetstone's own discs don't offer as options: gathering nodes on the
+ * map and paint that stays are Guild perks there (`guild.perks`), and
+ * Poogie's luck is always in. randomfu still offers them, from these
+ * (`applyMods` reads them as `ExtraModSettings`).
+ */
+export interface ExtraModSettings {
+  "mods.nodeMap": boolean;
+  "paint.stays": boolean;
+  "poogie.enabled": boolean;
+}
+
+export const EXTRA_MOD_OPTIONS: readonly OptionDef<keyof ExtraModSettings>[] = [
+  {
+    key: "mods.nodeMap",
+    section: "Area map",
+    label: "Gathering nodes on the area map",
+    help: "The map screen marks every gathering (green), mining (orange) and bug catching (yellow) point on the map.",
+    type: { kind: "boolean" },
+    default: false,
+  },
+  {
+    key: "paint.stays",
+    section: "Area map",
+    label: "Paint never wears off",
+    help: "A monster hit by a Paintball stays on the area map for the rest of the quest, instead of for ten minutes. Each painted monster keeps its own mark.",
+    type: { kind: "boolean" },
+    default: false,
+  },
+  {
+    key: "poogie.enabled",
+    section: "Poogie",
+    label: "Poogie's luck",
+    help: "Pet Poogie before a hunt and luck might be in your favor!",
+    type: { kind: "boolean" },
+    default: true,
+  },
+];
+
+/** Keys of `EXTRA_MOD_OPTIONS`, which older Whetstone settings strings and files carry: dropped. */
+const RETIRED: ReadonlySet<string> = new Set(EXTRA_MOD_OPTIONS.map((o) => o.key));
+
 const BY_KEY: ReadonlyMap<string, OptionDef> = new Map(WHETSTONE_OPTIONS.map((o) => [o.key, o]));
 
 export function defaultWhetstoneSettings(): WhetstoneSettings {
@@ -518,6 +569,7 @@ export function applyWhetstoneSettings(
 ): WhetstoneSettings {
   const out: Record<string, unknown> = { ...base };
   for (const [key, value] of Object.entries(changes)) {
+    if (RETIRED.has(key)) continue;
     out[key] = coerceOption(BY_KEY.get(key), key, value);
   }
   return out as unknown as WhetstoneSettings;

@@ -2,6 +2,12 @@ import type { Availability, GearVia } from "./availability";
 import type { Tier } from "./min-rank";
 import type { Crowns } from "./crowns";
 
+/** One rapid fire ammo; `level` only for ammo with several levels. */
+export interface RapidFireAmmo {
+  name: string;
+  level?: number;
+}
+
 export interface Material {
   name: string;
   amount: string | number;
@@ -59,7 +65,8 @@ export interface Weapon {
   /** Hunting horn songs its notes can play. */
   melodies?: Melody[];
   shelling?: ShellingInfo | null;
-  rapid_fire?: string | null;
+  /** Light bowguns: the ammo it rapid fires, named as its ammo lists name it. */
+  rapid_fire?: RapidFireAmmo[] | null;
   recoil?: string | null;
   reload?: string | null;
   create_cost?: number | null;
@@ -251,6 +258,46 @@ export interface Monster {
   wind?: MonsterWind;
   /** True if it makes tremors (Quake Resistance stops them), from the disc. */
   tremor?: boolean;
+  /** What hunting items do to it, from the disc (lib/monster-item-effects). */
+  item_effects?: MonsterItemEffects;
+}
+
+/** The state in which a monster gets out of a Pitfall Trap at once (most of the time). */
+export type PitfallEscape = "enraged" | "calm";
+
+export type SonicBombOnly = "burrowed" | "swimming" | "invisible" | "flying" | "some_moves";
+
+/** What hunting items do to a monster; null where it is immune (or doesn't eat meat). Times are in ticks. */
+export interface MonsterItemEffects {
+  /**
+   * A Pitfall Trap holds it `duration` ticks; `unnoticed` if it hadn't
+   * noticed a hunter when it fell in and `enraged` while enraged, where
+   * those differ; `escapes`: it gets out at once in that state (most of
+   * the time); `stumbles`: it trips and flies straight out.
+   */
+  pitfall_trap: {
+    duration?: number;
+    unnoticed?: number;
+    enraged?: number;
+    escapes?: PitfallEscape;
+    stumbles?: true;
+  } | null;
+  /** Ticks a Shock Trap holds it. */
+  shock_trap: number | null;
+  /** Ticks a Flash Bomb blinds it; `except_burrowed`: not while it is under ground. */
+  flash_bomb: { duration: number; except_burrowed?: true } | null;
+  /**
+   * A Sonic Bomb makes it react: `only` in that state (`some_moves`: for a
+   * moment during some of its moves); `duration`: ticks it stays stuck once
+   * forced out.
+   */
+  sonic_bomb: { only?: SonicBombOnly; duration?: number } | null;
+  /**
+   * It eats meat once its stamina is down to 60%: `buildup` is what a
+   * Poisoned, Drugged or Tainted Meat adds to its poison, sleep or
+   * paralysis; `in_combat`: still after it has noticed a hunter.
+   */
+  meat: { buildup: number; in_combat?: true } | null;
 }
 
 export type MonsterRoar = "small" | "large";

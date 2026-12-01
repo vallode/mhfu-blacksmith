@@ -21,6 +21,7 @@ const PAGE_NAMES: Record<string, keyof Messages["site"]["nav"]> = {
   "veggie-elder": "veggieElder",
   kitchen: "kitchen",
   damage: "damage",
+  compare: "compare",
 };
 
 /** An entry's name in the site's language (its English name where there's none). */

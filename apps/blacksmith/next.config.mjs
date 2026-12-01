@@ -29,6 +29,27 @@ import path from "path";
 // ---------------------------------------------------------------------------
 const BUILD_ID = "2026-12-01";
 
+// The data version (the manifest's hash of public/data): the service worker's
+// cacheId & data cache name (so code-only deploys keep cached bundles and data
+// updates purge older mhfu-data-* caches in worker/index.ts), and the page's
+// own version (NEXT_PUBLIC_DATA_VERSION, src/lib/data-version.ts).
+/** @type {string | undefined} */
+let dataVersion;
+let cacheId = "mhfu-blacksmith";
+try {
+  /** @type {{ version?: string }} */
+  const manifest = JSON.parse(
+    fs.readFileSync(path.join(process.cwd(), "public", "data", "data-manifest.json"), "utf-8"),
+  );
+  if (manifest.version) {
+    dataVersion = manifest.version;
+    cacheId = `mhfu-${manifest.version}`;
+  }
+} catch {
+  // manifest not generated yet (e.g. plain `next build` without the pipeline)
+}
+const DATA_CACHE = `mhfu-data-${dataVersion ?? "v1"}`;
+
 /** @type {import("next").NextConfig} */
 const dev = process.env.NODE_ENV === "development";
 
@@ -50,6 +71,10 @@ const nextConfig = {
   },
   experimental: { viewTransition: true },
   generateBuildId: () => BUILD_ID,
+  // The data this build was made with, so a page can tell its own build's
+  // /data files from another's (src/lib/data-version.ts). Not in `next dev`,
+  // where generate-data rewrites the files under a running server.
+  ...(!dev && dataVersion && { env: { NEXT_PUBLIC_DATA_VERSION: dataVersion } }),
   // Share links (/sets/<code>/<slug>/, SHARE_PATH in src/lib/set-link.ts) are
   // the set builder's page, served there by the Worker
   // (src/cloudflare/worker.ts). `next dev` has no Worker, so it does the same
@@ -60,30 +85,15 @@ const nextConfig = {
 };
 
 // ---------------------------------------------------------------------------
-// Data version & service worker caching.
+// Service worker caching.
 // Game data bundles, search-data.json, and images are NOT precached at SW
 // install — doing so forced every first-time visitor on a limited connection
 // to download ~5.2 MB across ~440 files in the background. Instead they are
-// runtime-cached on demand as the visitor browses (CacheFirst), and anyone
-// who wants the entire site offline up front can opt in via Options -> Offline
-// (src/lib/offline-cache.ts), which writes into the exact same caches.
-//
-// Versioning the data cache by the manifest hash keeps cached bundles across
-// code-only deploys (zero re-downloads) and invalidates them cleanly when
-// game data changes (worker/index.ts deletes older mhfu-data-* caches).
+// runtime-cached on demand as the visitor browses (CacheFirst in DATA_CACHE),
+// and anyone who wants the entire site offline up front can opt in via
+// Options -> Offline (src/lib/offline-cache.ts), which writes into the same
+// caches.
 // ---------------------------------------------------------------------------
-let dataVersion = "v1";
-try {
-  /** @type {{ version?: string }} */
-  const manifest = JSON.parse(
-    fs.readFileSync(path.join(process.cwd(), "public", "data", "data-manifest.json"), "utf-8"),
-  );
-  if (manifest.version) dataVersion = manifest.version;
-} catch {
-  // manifest not generated yet (e.g. plain `next build` without the pipeline)
-}
-const cacheId = `mhfu-${dataVersion}`;
-const DATA_CACHE = `mhfu-data-${dataVersion}`;
 
 // How long the service worker waits for the network before it serves a page
 // (HTML or RSC payload) from its cache instead. Without one, NetworkFirst
@@ -136,7 +146,7 @@ export default withPWA({
     // Only precache the tiny data manifest (~1 KB) alongside /offline/ (added
     // automatically by next-pwa's fallbacks) so Options -> Offline can check
     // cache status even offline.
-    additionalManifestEntries: [{ url: "/data/data-manifest.json", revision: dataVersion }],
+    additionalManifestEntries: [{ url: "/data/data-manifest.json", revision: dataVersion ?? "v1" }],
     runtimeCaching: [
       {
         // Manifests: check network with a short timeout so offline settings
@@ -160,9 +170,11 @@ export default withPWA({
         },
       },
       {
-        // Compact game data bundles and search index: served CacheFirst from
-        // the data-versioned cache (zero bytes on repeat visits; purged only
-        // when dataVersion changes).
+        // Compact game data bundles: served CacheFirst from the data-versioned
+        // cache (zero bytes on repeat visits; worker/index.ts deletes older
+        // mhfu-data-* caches on data updates, and data-version.ts refetches
+        // with ?v=<version> — which doesn't match this bare .json pattern — if
+        // an older SW is still active during the first load after a deploy).
         urlPattern: /\/data\/.+\.json$/,
         handler: "CacheFirst",
         options: {
@@ -170,6 +182,7 @@ export default withPWA({
         },
       },
       {
+        // Search index, likewise.
         urlPattern: /\/search-data\.json$/,
         handler: "CacheFirst",
         options: {

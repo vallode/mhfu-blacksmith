@@ -113,7 +113,16 @@
           "total_time": 1800
         }
       },
-      "small": true
+      "small": true,
+      "item_effects": {
+        "pitfall_trap": null,
+        "shock_trap": null,
+        "flash_bomb": {
+          "duration": 450
+        },
+        "sonic_bomb": null,
+        "meat": null
+      }
     },
     {
       "id": 80,
@@ -163,6 +172,15 @@
           "damage_interval": 150,
           "total_time": 1800
         }
+      },
+      "item_effects": {
+        "pitfall_trap": null,
+        "shock_trap": null,
+        "flash_bomb": {
+          "duration": 240
+        },
+        "sonic_bomb": null,
+        "meat": null
       }
     },
     {
@@ -286,7 +304,14 @@
           "total_time": 1800
         }
       },
-      "small": true
+      "small": true,
+      "item_effects": {
+        "pitfall_trap": null,
+        "shock_trap": null,
+        "flash_bomb": null,
+        "sonic_bomb": null,
+        "meat": null
+      }
     },
     {
       "id": 56,
@@ -373,7 +398,14 @@
           "total_time": 2700
         }
       },
-      "small": true
+      "small": true,
+      "item_effects": {
+        "pitfall_trap": null,
+        "shock_trap": null,
+        "flash_bomb": null,
+        "sonic_bomb": null,
+        "meat": null
+      }
     }
   ]
 }

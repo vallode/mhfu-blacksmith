@@ -378,7 +378,9 @@ export default function MonsterDetailClient({ category, slug }: Props) {
         {
           id: "status",
           label: t.monsters.detail.tabs.status,
-          content: <MonsterStatus tolerances={monster.tolerances} />,
+          content: (
+            <MonsterStatus tolerances={monster.tolerances} itemEffects={monster.item_effects} />
+          ),
         },
       ]
     : [];

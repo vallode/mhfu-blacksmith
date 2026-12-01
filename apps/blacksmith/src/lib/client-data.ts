@@ -63,6 +63,7 @@ import {
 } from "./hitzone-pick";
 import type { ShotsFile } from "./shots";
 import type { GunlanceShellsFile } from "./gunlance-shells";
+import { fetchDataJson } from "./data-version";
 
 export type { MonsterListItem };
 
@@ -74,11 +75,9 @@ let dictionariesCache: Dictionaries | null = null;
 const bundlePromises = new Map<string, Promise<Bundle>>();
 const bundleCache = new Map<string, Bundle>();
 
-async function fetchJson<T>(url: string): Promise<T> {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`Failed to fetch ${url}: ${res.status}`);
-  return (await res.json()) as T;
-}
+// Every /data file goes through the data version check (lib/data-version.ts),
+// so a page never mixes two deploys' files.
+const fetchJson = fetchDataJson;
 
 export function getDictionaries(): Promise<Dictionaries> {
   if (dictionariesCache) return Promise.resolve(dictionariesCache);

@@ -20,6 +20,7 @@ export const site = {
     sets: "Sets",
     wishlist: "Wishlist",
     damage: "Damage",
+    compare: "Compare",
     hunter: "Hunter",
     options: "Options",
     home: "Home",

@@ -120,6 +120,7 @@ const MONSTERS: Category = {
     { field: "roar", kind: "scalar", optional: true },
     { field: "wind", kind: "scalar", optional: true },
     { field: "tremor", kind: "scalar", optional: true },
+    { field: "item_effects", kind: "scalar", optional: true },
   ],
   // Reviewed against the EU disc (README "Monster overlays"): of 400
   // mapped hitzone parts 389 agree and the 11 that don't are site errors;
@@ -136,7 +137,7 @@ const MONSTERS: Category = {
   // the Guild Card uses to keep their hunts apart from large monsters'.
   // `description` replaces the site's hand-written text with the game's
   // (monsters/bestiary.ts). `roar`, `wind` and `tremor` (monsters/effects.ts)
-  // are new.
+  // and `item_effects` (monsters/item-effects.ts) are new.
   take: [
     "description",
     "base_hp",
@@ -152,6 +153,7 @@ const MONSTERS: Category = {
     "roar",
     "wind",
     "tremor",
+    "item_effects",
   ],
 };
 
@@ -215,7 +217,7 @@ export const CATEGORIES: Record<CategoryName, Category> = {
       { field: "coatings", kind: "set" },
       { field: "shots", kind: "scalar" },
       { field: "max_attack", kind: "scalar" },
-      { field: "rapid_fire", kind: "joined-set" },
+      { field: "rapid_fire", kind: "set" },
       { field: "reload", kind: "scalar" },
       { field: "recoil", kind: "scalar" },
       { field: "ammo", kind: "ammo" },

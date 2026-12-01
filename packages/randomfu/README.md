@@ -1341,6 +1341,23 @@ window nor the quest's details spell this out):
   share of the time left since it was sealed: half the clock left, half
   again. A quest that times out gets none, nor a lost jackpot.
 
+With Whetstone's `guild.perks` on too, the Guild perks' chart has a Pact
+island (Whetstone's README, "Guild perks"), whose perks the pact reads as
+it draws each window: zenny a quarter higher; jackpots one window in 8, in
+6, or every window with a large monster; a jackpot outlasting the first
+faint (its speed bonus goes instead); one more of an item or jackpot item,
+one more quest reward draw; pieces from medium pacts; every pact a grade
+up, a hard one paying twice (its zenny and items); □ to draw the chosen
+card again once a quest, which with Gambler's Eye can turn up a jackpot at
+the window's jackpot odds; and R to turn a card's reward to another kind
+it could pay (not a jackpot's). The bottom strip shows □ and R where
+they're owned, in place of the D-pad's hint. Completing a quest with a
+pact sealed adds each kept pact's weight to the save's pact marks (a kept
+jackpot 6, and one to the jackpots kept), which gate the island's perks. A
+test build (`pactTest` in `randomize`'s options, `?pact-test` on the web
+app) starts a save at 600 marks, 10 jackpots and 1,000,000 Guild Points, for
+every pact perk.
+
 The quest's state (its object's `+0` byte: 0 under way, 1 completed or
 timed out, 2 rewards) tells the two apart. Capture or nothing's monsters are
 those the disc's own quests hunt (`capturableMonsters`; elder dragons,

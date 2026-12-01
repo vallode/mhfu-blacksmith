@@ -144,7 +144,7 @@ jobs:
             case "$site" in
               blacksmith) package=blacksmith worker=mhfu-blacksmith production_url="$BLACKSMITH_URL" ;;
               randomfu) package=randomfu-web worker=randomfu production_url="$RANDOMFU_URL" ;;
-              whetstone) package=whetstone-web worker=whetstone production_url="$WHETSTONE_URL" ;;
+              whetstone) package=whetstone-web worker=mhfu-whetstone production_url="$WHETSTONE_URL" ;;
             esac
             echo "::group::$site"
 

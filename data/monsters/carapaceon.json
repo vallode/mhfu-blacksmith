@@ -123,7 +123,14 @@
           "total_time": 900
         }
       },
-      "small": true
+      "small": true,
+      "item_effects": {
+        "pitfall_trap": null,
+        "shock_trap": null,
+        "flash_bomb": null,
+        "sonic_bomb": {},
+        "meat": null
+      }
     },
     {
       "id": 48,
@@ -655,7 +662,18 @@
         "gold": 123
       },
       "roar": "large",
-      "wind": "weak"
+      "wind": "weak",
+      "item_effects": {
+        "pitfall_trap": null,
+        "shock_trap": 300,
+        "flash_bomb": null,
+        "sonic_bomb": {
+          "only": "some_moves"
+        },
+        "meat": {
+          "buildup": 200
+        }
+      }
     },
     {
       "id": 86,
@@ -899,7 +917,18 @@
         "gold": 123
       },
       "roar": "large",
-      "wind": "weak"
+      "wind": "weak",
+      "item_effects": {
+        "pitfall_trap": null,
+        "shock_trap": 300,
+        "flash_bomb": null,
+        "sonic_bomb": {
+          "only": "some_moves"
+        },
+        "meat": {
+          "buildup": 200
+        }
+      }
     },
     {
       "id": 73,
@@ -1028,7 +1057,14 @@
           "total_time": 900
         }
       },
-      "small": true
+      "small": true,
+      "item_effects": {
+        "pitfall_trap": null,
+        "shock_trap": null,
+        "flash_bomb": null,
+        "sonic_bomb": {},
+        "meat": null
+      }
     },
     {
       "id": 67,
@@ -1634,7 +1670,14 @@
         "gold": 120
       },
       "roar": "large",
-      "wind": "weak"
+      "wind": "weak",
+      "item_effects": {
+        "pitfall_trap": null,
+        "shock_trap": 450,
+        "flash_bomb": null,
+        "sonic_bomb": null,
+        "meat": null
+      }
     },
     {
       "id": 87,
@@ -1864,7 +1907,14 @@
         "gold": 120
       },
       "roar": "large",
-      "wind": "weak"
+      "wind": "weak",
+      "item_effects": {
+        "pitfall_trap": null,
+        "shock_trap": 450,
+        "flash_bomb": null,
+        "sonic_bomb": null,
+        "meat": null
+      }
     },
     {
       "id": 55,
@@ -1968,7 +2018,14 @@
         "poison": null
       },
       "base_size": 1000,
-      "tremor": true
+      "tremor": true,
+      "item_effects": {
+        "pitfall_trap": null,
+        "shock_trap": null,
+        "flash_bomb": null,
+        "sonic_bomb": null,
+        "meat": null
+      }
     }
   ]
 }

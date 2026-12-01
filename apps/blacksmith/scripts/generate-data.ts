@@ -98,6 +98,7 @@ import type { AwardText } from "../src/lib/i18n/game-text";
 import { encodeCombinations, type CombinationsFile } from "../src/lib/combinations";
 import { encodeItemUses } from "../src/lib/item-uses";
 import { encodeEffects } from "../src/lib/monster-effects";
+import { encodeItemEffects } from "../src/lib/monster-item-effects";
 import { encodeTolerances } from "../src/lib/monster-status";
 import { itemUsesFromData } from "./lib/item-uses-data";
 import { encodeVeggieTrades, type VeggieTradesFile } from "../src/lib/veggie-trades";
@@ -271,8 +272,9 @@ function encodeWeapon(w: Weapon, need: NeedOf): CompactWeapon {
     out.nt = w.notes.map((n) => intern(noteIndex, n));
   }
   if (w.shelling) out.sg = [intern(stringIndex, w.shelling.type), Number(w.shelling.level)];
-  const rf = internString(w.rapid_fire);
-  if (rf !== undefined) out.rf = rf;
+  if (Array.isArray(w.rapid_fire) && w.rapid_fire.length > 0) {
+    out.rf = w.rapid_fire.map((a) => [intern(stringIndex, a.name), a.level ?? 0]);
+  }
   const re = internString(w.recoil);
   if (re !== undefined) out.re = re;
   const rl = internString(w.reload);
@@ -411,6 +413,7 @@ function encodeMonster(
   if (m.tolerances) out.tl = encodeTolerances(m.tolerances);
   const effects = encodeEffects(m);
   if (effects) out.ef = effects;
+  if (m.item_effects) out.ie = encodeItemEffects(m.item_effects);
   if (canCapture(m)) out.ca = 1;
   if (m.drops && Object.keys(m.drops).length > 0) {
     out.dr = Object.entries(m.drops).map(([rankName, sources]) => [
@@ -849,20 +852,30 @@ import { DATA_DIR } from "../src/lib/paths";
 
 fs.mkdirSync(outDir, { recursive: true });
 const hash = createHash("sha256");
+for (const f of files) hash.update(f.json);
+const version = hash.digest("hex").slice(0, 16);
+
 let totalRaw = 0;
 let totalGzip = 0;
 const manifestFiles: string[] = [];
 
 for (const f of files) {
-  const buf = Buffer.from(f.json, "utf-8");
+  // Each object-shaped file carries the version as `v`, so the site can tell
+  // a file from another deploy from one of its own (src/lib/data-version.ts):
+  // the bundles index into dictionaries.json, and the indices move with the data.
+  const stamp = `{"v":${JSON.stringify(version)}`;
+  const json = !f.json.startsWith("{")
+    ? f.json
+    : f.json === "{}"
+      ? `${stamp}}`
+      : `${stamp},${f.json.slice(1)}`;
+  const buf = Buffer.from(json, "utf-8");
   fs.writeFileSync(path.join(outDir, f.name), buf);
-  hash.update(buf);
   totalRaw += buf.length;
   totalGzip += zlib.gzipSync(buf).length;
   manifestFiles.push(f.name);
 }
 
-const version = hash.digest("hex").slice(0, 16);
 const manifest = { version, files: manifestFiles };
 fs.writeFileSync(path.join(outDir, "data-manifest.json"), JSON.stringify(manifest));
 

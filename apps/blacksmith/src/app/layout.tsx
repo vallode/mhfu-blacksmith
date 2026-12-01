@@ -6,6 +6,7 @@ import { DEFAULT_IMAGE, SITE_DESCRIPTION, SITE_NAME, SITE_URL, THEME_COLOR } fro
 import AppShell from "@/components/AppShell";
 import GlobalSearch from "@/components/GlobalSearch";
 import OfflineNavGuard from "@/components/OfflineNavGuard";
+import DeployUpdates from "@/components/DeployUpdates";
 import SaveSyncReconnect from "@/components/SaveSyncReconnect";
 import { SaveProvider } from "@/context/SaveContext";
 import { HunterProgressProvider } from "@/context/HunterProgressContext";
@@ -65,6 +66,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                         </AppShell>
                         <GlobalSearch />
                         <SaveSyncReconnect />
+                        <DeployUpdates />
                       </FileSyncProvider>
                     </PpssppLinkProvider>
                   </OfflineProvider>

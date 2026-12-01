@@ -34,6 +34,7 @@ import {
 import type { Crowns } from "./crowns";
 import { splitDropQuantity } from "./monster-drops";
 import { decodeEffects, type CompactEffects } from "./monster-effects";
+import { decodeItemEffects, type CompactItemEffects } from "./monster-item-effects";
 import { decodeTolerances, type CompactTolerances } from "./monster-status";
 
 // ---------------------------------------------------------------------------
@@ -53,7 +54,7 @@ export interface Dictionaries {
   elements: string[];
   /** horn note letters */
   notes: string[];
-  /** interned free-text pool (skill names, ammo/shot names, rapid_fire, etc.) */
+  /** interned free-text pool (skill names, ammo/shot names, etc.) */
   strings: string[];
   /** weapon-class bloat multipliers, keyed by weapon type */
   multipliers: Record<string, number>;
@@ -107,7 +108,7 @@ export interface CompactWeapon {
   el?: ElemTuple[]; // elements
   nt?: number[]; // horn note indices
   sg?: [number, number]; // shelling [typeStringIdx, level]
-  rf?: number; // rapid_fire stringIdx
+  rf?: [number, number][]; // rapid_fire [nameStringIdx, level (0: none)]
   re?: number; // recoil stringIdx
   rl?: number; // reload stringIdx
   cc?: number; // create_cost
@@ -173,6 +174,8 @@ export interface CompactMonster {
   tl?: CompactTolerances;
   /** roar, wind and tremor (lib/monster-effects `CompactEffects`) */
   ef?: CompactEffects;
+  /** item_effects (lib/monster-item-effects `CompactItemEffects`) */
+  ie?: CompactItemEffects;
   /** 1 when the monster can be captured (lib/monster-drops' canCapture), for the list's filter */
   ca?: 1;
 }
@@ -344,7 +347,9 @@ export function decodeWeapon(d: Dictionaries, w: CompactWeapon, type: string): W
     elements: w.el ? w.el.map(([ei, atk]) => ({ name: d.elements[ei], attack: atk })) : null,
     notes: w.nt ? w.nt.map((ni) => d.notes[ni]) : null,
     shelling: w.sg ? { type: str(d, w.sg[0]), level: w.sg[1] } : null,
-    rapid_fire: w.rf !== undefined ? str(d, w.rf) : null,
+    rapid_fire: w.rf
+      ? w.rf.map(([ni, lv]) => ({ name: str(d, ni), ...(lv > 0 && { level: lv }) }))
+      : null,
     recoil: w.re !== undefined ? str(d, w.re) : null,
     reload: w.rl !== undefined ? str(d, w.rl) : null,
     create_cost: w.cc ?? null,
@@ -493,6 +498,7 @@ export function decodeMonster(d: Dictionaries, m: CompactMonster, category: stri
     flinch_shared: hitzoneFlinch && m.hs === 1 ? true : undefined,
     tolerances: m.tl ? decodeTolerances(m.tl) : undefined,
     ...(m.ef ? decodeEffects(m.ef) : {}),
+    item_effects: m.ie ? decodeItemEffects(m.ie) : undefined,
   };
 }
 

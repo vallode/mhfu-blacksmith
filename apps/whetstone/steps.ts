@@ -1,7 +1,8 @@
 /**
  * What the builder (app.ts) is made of, as plain data so tests can check it:
- * the option steps, each a group of `OptionDef.section`s from
- * `WHETSTONE_OPTIONS`, the sprites beside them, and the presets.
+ * the options it shows (`PAGE_OPTIONS`: not the camera and HUD, which are
+ * switched in game), the option steps, each a group of their
+ * `OptionDef.section`s, the sprites beside them, and the presets.
  */
 import {
   WHETSTONE_OPTIONS,
@@ -24,25 +25,27 @@ export interface Step extends Sprite {
   intro?: string;
 }
 
+/**
+ * Option sections the page leaves out. Each of their options is switched in
+ * game from the START menu's Whetstone entry, so a disc starts with the
+ * defaults and the save keeps the player's choice.
+ */
+export const IN_GAME_SECTIONS: readonly string[] = ["Camera", "HUD"];
+
+/** The options the page shows: all but those in `IN_GAME_SECTIONS`. */
+export const PAGE_OPTIONS = WHETSTONE_OPTIONS.filter((o) => !IN_GAME_SECTIONS.includes(o.section));
+
+/** `settings` with every option the page leaves out at its default. */
+export function pageSettings(settings: WhetstoneSettings): WhetstoneSettings {
+  const defaults = defaultWhetstoneSettings();
+  const out = { ...settings } as Record<string, unknown>;
+  for (const o of WHETSTONE_OPTIONS) {
+    if (IN_GAME_SECTIONS.includes(o.section)) out[o.key] = defaults[o.key];
+  }
+  return out as unknown as WhetstoneSettings;
+}
+
 const optionSteps: Step[] = [
-  {
-    id: "camera",
-    title: "Camera",
-    icon: "binoculars",
-    tint: "var(--color-gem-cyan)",
-    sections: ["Camera"],
-    intro:
-      "How the camera sees the hunt. Those marked In game can be switched any time from the START menu's Whetstone entry.",
-  },
-  {
-    id: "hud",
-    title: "HUD",
-    icon: "fluid",
-    tint: "var(--color-gem-red)",
-    sections: ["HUD"],
-    intro:
-      "What the game knows but doesn't show: monster health, damage dealt, attacks about to land.",
-  },
   {
     id: "comfort",
     title: "Quality of life",
@@ -51,21 +54,22 @@ const optionSteps: Step[] = [
     sections: [
       "Reward screen",
       "Pokke Farm",
+      "Guild Hall",
       "Item pouch",
+      "Hair & Clothes",
       "Improve pips",
       "Key quests",
       "Quest end",
-      "Area map",
       "Monster List",
     ],
     intro: "Less waiting, fewer menus, and more on the game's own screens.",
   },
   {
     id: "monsters",
-    title: "Monsters & Poogie",
+    title: "Monsters",
     icon: "dragon",
-    sections: ["Monster stats", "Elite monsters", "Weapons", "Poogie"],
-    intro: "How monsters fight, the odd elite, element on heavy hits, and Poogie's luck.",
+    sections: ["Monster stats", "Elite monsters", "Weapons"],
+    intro: "How monsters fight, the odd elite, and element on heavy hits.",
   },
   {
     id: "boot",
@@ -79,9 +83,7 @@ const optionSteps: Step[] = [
 
 // A section no step claims still gets a step, so a new option always shows up.
 const claimed = new Set(optionSteps.flatMap((s) => s.sections ?? []));
-const unclaimed = [...new Set(WHETSTONE_OPTIONS.map((o) => o.section))].filter(
-  (s) => !claimed.has(s),
-);
+const unclaimed = [...new Set(PAGE_OPTIONS.map((o) => o.section))].filter((s) => !claimed.has(s));
 if (unclaimed.length > 0) {
   optionSteps.push({ id: "more", title: "More", icon: "deco", sections: unclaimed });
 }
@@ -92,16 +94,16 @@ export const OPTION_STEPS: readonly Step[] = optionSteps;
 export const SECTION_ICONS: Record<string, Sprite> = {
   "Reward screen": { icon: "sac", tint: "var(--color-gem-orange)" },
   "Pokke Farm": { icon: "ore", tint: "var(--color-gem-blue)" },
+  "Guild Hall": { icon: "coin", tint: "var(--color-gem-yellow)" },
   "Item pouch": { icon: "fluid", tint: "var(--color-gem-green)" },
+  "Hair & Clothes": { icon: "helmet", tint: "var(--color-gem-pink)" },
   "Improve pips": { icon: "great-sword", tint: "var(--color-gem-orange)" },
   "Key quests": { icon: "star", tint: "var(--color-gem-yellow)" },
   "Quest end": { icon: "ticket", tint: "var(--color-gem-green)" },
-  "Area map": { icon: "binoculars" },
   "Monster List": { icon: "scroll", tint: "var(--color-gem-orange)" },
   "Monster stats": { icon: "ko" },
   "Elite monsters": { icon: "monsters/elder-dragon", tint: "var(--color-gem-slate)" },
   Weapons: { icon: "fire" },
-  Poogie: { icon: "meat", tint: "var(--color-gem-pink)" },
   Boot: { icon: "note", tint: "var(--color-gem-slate)" },
   Buttons: { icon: "ticket", tint: "var(--color-gem-yellow)" },
 };
@@ -115,42 +117,14 @@ export interface Preset {
 }
 
 const recommended: Partial<WhetstoneSettings> = {
-  "camera.photoMode": true,
   "quests.keyLabel": true,
-  "mods.nodeMap": true,
-  "rewards.sendAll": true,
-  "smithy.improvePips": true,
-  "farm.harvestAll": true,
-  "pouch.bulkCombine": true,
-  "pouch.itemSets": true,
 };
 
 export const PRESETS: readonly Preset[] = [
   {
     name: "Recommended",
-    points: [
-      "Photo mode, key quest marks and gathering nodes on the area map",
-      "Send All to Item Box, improve pips, harvest all, bulk combine and item sets",
-      "The camera, HUD and monsters as the game has them",
-    ],
+    points: ["Everything in Defaults", "A ★ on the key quests that unlock the Urgent Quest"],
     changes: recommended,
-  },
-  {
-    name: "Recommended + HUD",
-    points: [
-      "Everything in Recommended",
-      "Monster health, damage numbers and attack hitboxes",
-      "A wider camera further back, and a target camera on L",
-    ],
-    changes: {
-      ...recommended,
-      "hud.monsterHp": "always",
-      "hud.damageNumbers": "total",
-      "hud.attackHitboxes": true,
-      "camera.fov": "wide",
-      "camera.distance": "far",
-      "camera.target": "tap",
-    },
   },
   {
     name: "Challenge",
@@ -170,7 +144,7 @@ export const PRESETS: readonly Preset[] = [
   {
     name: "Defaults",
     points: [
-      "Send All to Item Box, improve pips, harvest all, bulk combine, item sets and Poogie's luck",
+      "Guild perks, hall meals, Change Equipment in the hall, Send All to Item Box, improve pips, harvest all, bulk combine, item sets and look changes",
       "Everything else as the game has it",
     ],
     changes: {},

@@ -103,7 +103,16 @@
           "total_time": 2700
         }
       },
-      "small": true
+      "small": true,
+      "item_effects": {
+        "pitfall_trap": null,
+        "shock_trap": null,
+        "flash_bomb": {
+          "duration": 900
+        },
+        "sonic_bomb": null,
+        "meat": null
+      }
     },
     {
       "id": 77,
@@ -276,6 +285,15 @@
         "mini": 90,
         "silver": 119,
         "gold": 123
+      },
+      "item_effects": {
+        "pitfall_trap": null,
+        "shock_trap": 450,
+        "flash_bomb": {
+          "duration": 450
+        },
+        "sonic_bomb": null,
+        "meat": null
       }
     },
     {
@@ -389,7 +407,16 @@
           "total_time": 2700
         }
       },
-      "small": true
+      "small": true,
+      "item_effects": {
+        "pitfall_trap": null,
+        "shock_trap": null,
+        "flash_bomb": {
+          "duration": 900
+        },
+        "sonic_bomb": null,
+        "meat": null
+      }
     },
     {
       "id": 27,
@@ -562,6 +589,15 @@
         "mini": 90,
         "silver": 119,
         "gold": 123
+      },
+      "item_effects": {
+        "pitfall_trap": null,
+        "shock_trap": 450,
+        "flash_bomb": {
+          "duration": 450
+        },
+        "sonic_bomb": null,
+        "meat": null
       }
     },
     {
@@ -671,7 +707,16 @@
           "total_time": 2700
         }
       },
-      "small": true
+      "small": true,
+      "item_effects": {
+        "pitfall_trap": null,
+        "shock_trap": null,
+        "flash_bomb": {
+          "duration": 900
+        },
+        "sonic_bomb": null,
+        "meat": null
+      }
     },
     {
       "id": 28,
@@ -848,6 +893,15 @@
         "mini": 90,
         "silver": 119,
         "gold": 123
+      },
+      "item_effects": {
+        "pitfall_trap": null,
+        "shock_trap": 450,
+        "flash_bomb": {
+          "duration": 450
+        },
+        "sonic_bomb": null,
+        "meat": null
       }
     },
     {
@@ -957,7 +1011,16 @@
           "total_time": 900
         }
       },
-      "small": true
+      "small": true,
+      "item_effects": {
+        "pitfall_trap": null,
+        "shock_trap": null,
+        "flash_bomb": {
+          "duration": 900
+        },
+        "sonic_bomb": null,
+        "meat": null
+      }
     },
     {
       "id": 31,
@@ -1096,6 +1159,15 @@
         "mini": 90,
         "silver": 124,
         "gold": 136
+      },
+      "item_effects": {
+        "pitfall_trap": null,
+        "shock_trap": 450,
+        "flash_bomb": {
+          "duration": 450
+        },
+        "sonic_bomb": null,
+        "meat": null
       }
     },
     {
@@ -1550,6 +1622,19 @@
         "mini": 90,
         "silver": 114,
         "gold": 122
+      },
+      "item_effects": {
+        "pitfall_trap": {
+          "duration": 520,
+          "unnoticed": 832,
+          "enraged": 312
+        },
+        "shock_trap": 300,
+        "flash_bomb": {
+          "duration": 900
+        },
+        "sonic_bomb": {},
+        "meat": null
       }
     },
     {
@@ -1940,6 +2025,19 @@
         "mini": 90,
         "silver": 114,
         "gold": 122
+      },
+      "item_effects": {
+        "pitfall_trap": {
+          "duration": 520,
+          "unnoticed": 832,
+          "enraged": 312
+        },
+        "shock_trap": 300,
+        "flash_bomb": {
+          "duration": 900
+        },
+        "sonic_bomb": {},
+        "meat": null
       }
     },
     {
@@ -2448,7 +2546,21 @@
         "silver": 113,
         "gold": 121
       },
-      "roar": "small"
+      "roar": "small",
+      "item_effects": {
+        "pitfall_trap": {
+          "duration": 520,
+          "unnoticed": 832,
+          "enraged": 312,
+          "escapes": "enraged"
+        },
+        "shock_trap": 240,
+        "flash_bomb": {
+          "duration": 900
+        },
+        "sonic_bomb": null,
+        "meat": null
+      }
     },
     {
       "id": 40,
@@ -2577,7 +2689,21 @@
         "silver": 113,
         "gold": 121
       },
-      "roar": "small"
+      "roar": "small",
+      "item_effects": {
+        "pitfall_trap": {
+          "duration": 520,
+          "unnoticed": 832,
+          "enraged": 312,
+          "escapes": "enraged"
+        },
+        "shock_trap": 240,
+        "flash_bomb": {
+          "duration": 900
+        },
+        "sonic_bomb": null,
+        "meat": null
+      }
     },
     {
       "id": 20,
@@ -3054,7 +3180,20 @@
         "silver": 118,
         "gold": 125
       },
-      "wind": "strong"
+      "wind": "strong",
+      "item_effects": {
+        "pitfall_trap": {
+          "duration": 520,
+          "unnoticed": 832,
+          "enraged": 312
+        },
+        "shock_trap": null,
+        "flash_bomb": null,
+        "sonic_bomb": null,
+        "meat": {
+          "buildup": 200
+        }
+      }
     },
     {
       "id": 39,
@@ -3474,7 +3613,20 @@
         "silver": 118,
         "gold": 125
       },
-      "wind": "strong"
+      "wind": "strong",
+      "item_effects": {
+        "pitfall_trap": {
+          "duration": 520,
+          "unnoticed": 832,
+          "enraged": 312
+        },
+        "shock_trap": null,
+        "flash_bomb": null,
+        "sonic_bomb": null,
+        "meat": {
+          "buildup": 200
+        }
+      }
     },
     {
       "id": 82,
@@ -3799,6 +3951,19 @@
         "mini": 91,
         "silver": 115,
         "gold": 121
+      },
+      "item_effects": {
+        "pitfall_trap": {
+          "duration": 520,
+          "unnoticed": 832,
+          "enraged": 312
+        },
+        "shock_trap": 300,
+        "flash_bomb": {
+          "duration": 600
+        },
+        "sonic_bomb": null,
+        "meat": null
       }
     }
   ]

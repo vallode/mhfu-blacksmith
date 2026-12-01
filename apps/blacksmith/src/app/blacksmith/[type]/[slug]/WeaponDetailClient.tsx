@@ -43,6 +43,7 @@ import Loading from "@/components/Loading";
 import { sharpnessHits } from "@/lib/sharpness-hits";
 import WishlistButton from "@/components/WishlistButton";
 import DamageButton from "@/components/DamageButton";
+import CompareButton from "@/components/CompareButton";
 
 interface Props {
   type: WeaponType;
@@ -105,6 +106,17 @@ export default function WeaponDetailClient({ type, slug }: Props) {
   const td = t.equipment.detail;
   /** A value from one of the data's closed sets, translated when the dictionary has it. */
   const lookup = (table: Record<string, string>, value: string) => table[value] ?? value;
+  /** Whether the gun rapid fires this ammo at this level (any level when the data names none). */
+  const rapidAt = (name: string, level: number) =>
+    weapon?.rapid_fire?.some((a) => a.name === name && (a.level ?? level) === level) ?? false;
+  /** An ammo table's capacity cell: grey when it can't load that level, green when it rapid fires it. */
+  const capacityClass = (name: string, cap: number, level: number) =>
+    cap === 0 ? "text-unavailable" : rapidAt(name, level) ? "text-positive" : "";
+  /** Whether any of these ammo lists has rapid fire ammo, to note what the green means. */
+  const rapidIn = (...lists: ({ name: string }[] | null | undefined)[]) =>
+    lists.some((list) =>
+      list?.some((ammo) => weapon?.rapid_fire?.some((a) => a.name === ammo.name)),
+    );
   const duration = (text: string) => {
     const parsed = parseDuration(text);
     return parsed ? tw.duration(...parsed) : text;
@@ -157,6 +169,7 @@ export default function WeaponDetailClient({ type, slug }: Props) {
                 />
               )}
               <DamageButton weapon={{ type, slug }} />
+              <CompareButton weapon={{ type, slug }} name={name} />
               <WishlistButton gear={{ kind: "weapon", type, slug }} name={name} />
             </DetailActions>
           </div>
@@ -450,7 +463,7 @@ export default function WeaponDetailClient({ type, slug }: Props) {
                               <AmmoName name={ammo.name} />
                               <td>:</td>
                               {ammo.capacity.map((cap, j) => (
-                                <td key={j} className={cap === 0 ? "text-unavailable" : ""}>
+                                <td key={j} className={capacityClass(ammo.name, cap, j + 1)}>
                                   {cap}
                                   {j < ammo.capacity.length - 1 ? "/" : ""}
                                 </td>
@@ -482,7 +495,7 @@ export default function WeaponDetailClient({ type, slug }: Props) {
                                 <AmmoName name={ammo.name} />
                                 <td>:</td>
                                 {ammo.capacity.map((cap, j) => (
-                                  <td key={j} className={cap === 0 ? "text-unavailable" : ""}>
+                                  <td key={j} className={capacityClass(ammo.name, cap, j + 1)}>
                                     {cap}
                                     {j < ammo.capacity.length - 1 ? "/" : ""}
                                   </td>
@@ -491,6 +504,9 @@ export default function WeaponDetailClient({ type, slug }: Props) {
                             ))}
                           </tbody>
                         </table>
+                      )}
+                      {rapidIn(weapon.ammo, weapon.status_ammo) && (
+                        <p className="text-small text-positive">{tw.rapidFireLegend}</p>
                       )}
                     </RequirementsPage>
                   ),
@@ -517,7 +533,7 @@ export default function WeaponDetailClient({ type, slug }: Props) {
                               <AmmoName name={ammo.name} />
                               <td>:</td>
                               {ammo.capacity.map((cap, j) => (
-                                <td key={j} className={cap === 0 ? "text-unavailable" : ""}>
+                                <td key={j} className={capacityClass(ammo.name, cap, j + 1)}>
                                   {cap}
                                   {j < ammo.capacity.length - 1 ? "/" : ""}
                                 </td>
@@ -545,7 +561,7 @@ export default function WeaponDetailClient({ type, slug }: Props) {
                                 <AmmoName name={ammo.name} />
                                 <td>:</td>
                                 {ammo.capacity.map((cap, j) => (
-                                  <td key={j} className={cap === 0 ? "text-unavailable" : ""}>
+                                  <td key={j} className={capacityClass(ammo.name, cap, j + 1)}>
                                     {cap}
                                     {j < ammo.capacity.length - 1 ? "/" : ""}
                                   </td>
@@ -554,6 +570,9 @@ export default function WeaponDetailClient({ type, slug }: Props) {
                             ))}
                           </tbody>
                         </table>
+                      )}
+                      {rapidIn(weapon.element_ammo, weapon.misc_ammo) && (
+                        <p className="text-small text-positive">{tw.rapidFireLegend}</p>
                       )}
                     </RequirementsPage>
                   ),
