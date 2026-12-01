@@ -73,6 +73,12 @@ import {
 } from "./patches/hall-meals.js";
 import { findHitboxExterns, hitboxObjects } from "./patches/hitboxes.js";
 import {
+  type Bestiary,
+  bestiaryObjects,
+  bestiaryReport,
+  prepareBestiary,
+} from "./patches/bestiary.js";
+import {
   type ImprovePips,
   improvePipsObjects,
   improvePipsReport,
@@ -582,6 +588,7 @@ export function applyMods(
     const lookOn = settings["house.look"];
     const perksOn = settings["guild.perks"];
     const hallMealsOn = settings["hall.meals"];
+    const bestiaryOn = settings["monsterList.bestiary"];
     if (sendAllOn && typeof sites === "string")
       reports.push(notApplied("Send All to Item Box", sites));
     if (pipsOn && typeof sites === "string") reports.push(notApplied("Improve pips", sites));
@@ -592,6 +599,7 @@ export function applyMods(
       reports.push(notApplied("Face, gender and voice", sites));
     if (perksOn && typeof sites === "string") reports.push(notApplied("Guild perks", sites));
     if (hallMealsOn && typeof sites === "string") reports.push(notApplied("Hall meals", sites));
+    if (bestiaryOn && typeof sites === "string") reports.push(notApplied("Bestiary", sites));
     if (
       (hit ||
         monsterHp ||
@@ -606,7 +614,8 @@ export function applyMods(
         itemSetsOn ||
         lookOn ||
         perksOn ||
-        hallMealsOn) &&
+        hallMealsOn ||
+        bestiaryOn) &&
       typeof sites !== "string"
     ) {
       const found = prepareMenu(game.eboot!, sites);
@@ -625,6 +634,7 @@ export function applyMods(
         if (lookOn) reports.push(notApplied("Face, gender and voice", found));
         if (perksOn) reports.push(notApplied("Guild perks", found));
         if (hallMealsOn) reports.push(notApplied("Hall meals", found));
+        if (bestiaryOn) reports.push(notApplied("Bestiary", found));
       } else {
         optional.push(...menuObjects());
         Object.assign(externs, found.externs);
@@ -728,6 +738,17 @@ export function applyMods(
         hallMeals = found;
       }
     }
+    // The Bestiary: calls of the menu's hook, so it goes in (and out) with it.
+    let bestiary: Bestiary | null = null;
+    if (menus && bestiaryOn) {
+      const found = prepareBestiary(game);
+      if (typeof found === "string") reports.push(notApplied("Bestiary", found));
+      else {
+        optional.push(...bestiaryObjects());
+        data.rf_bestiary = found.data;
+        bestiary = found;
+      }
+    }
     // The target camera: a call of the menu's hook, so it goes in (and out) with
     // them, and the read the game makes without the blob, in the camera's patch.
     let targetCamera: TargetCamera | null = null;
@@ -779,7 +800,8 @@ export function applyMods(
         itemSets ||
         faceGender ||
         perks ||
-        hallMeals)
+        hallMeals ||
+        bestiary)
     ) {
       // Hook 8's other calls; harvest.c, combine.c and perks.c know theirs by its site.
       const calls = [
@@ -802,6 +824,10 @@ export function applyMods(
         externs.rf_item_sets_run_site = FIRST_CALL_SITE + calls.length + 1;
         externs.rf_item_sets_draw_site = FIRST_CALL_SITE + calls.length + 2;
         calls.push(...itemSets.calls);
+      }
+      if (bestiary) {
+        externs.rf_bestiary_site = FIRST_CALL_SITE + calls.length;
+        calls.push(...bestiary.calls);
       }
       if (faceGender) {
         externs.rf_look_label_site = FIRST_CALL_SITE + calls.length;
@@ -908,7 +934,10 @@ export function applyMods(
                 rf_perks_tactician_gear_site: NO_SITE,
               }),
           },
-          data,
+          // The Bestiary's table goes out with its code.
+          data: lean
+            ? Object.fromEntries(Object.entries(data).filter(([name]) => name !== "rf_bestiary"))
+            : data,
         });
       };
       let loader = install(false);
@@ -1032,6 +1061,18 @@ export function applyMods(
                 "Hall meals",
                 loader.applied
                   ? "it goes in with the START menu entry, which didn't fit"
+                  : "the code loader isn't on this disc",
+              ),
+        );
+      }
+      if (bestiary) {
+        reports.push(
+          loader.applied && !wentLean
+            ? bestiaryReport(bestiary)
+            : notApplied(
+                "Bestiary",
+                loader.applied
+                  ? "it goes in with the START menu's hook calls, which didn't fit"
                   : "the code loader isn't on this disc",
               ),
         );

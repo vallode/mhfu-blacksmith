@@ -7,6 +7,10 @@
  */
 import { GAME_TAG_KEYS, TYPE01_TAG_KEYS } from "mhfu-extract/src/container/prx.js";
 import type { RandomAccessSource } from "mhfu-extract/src/container/source.js";
+import { parseOvl } from "mhfu-extract/src/container/ovl.js";
+import type { GameData } from "../src/game/load.js";
+import { LIST_DRAW_CODE, LIST_RUN_CODE } from "../src/patches/bestiary.js";
+import { jalTo } from "../src/patches/mips.js";
 import { OverlaySource, PatchableImage, type ImageSegment } from "../src/disc/image.js";
 import { encryptGameEboot } from "mhfu-extract/test/prx-fixture.js";
 import { encryptDataBinBlock } from "mhfu-extract/src/container/databin.js";
@@ -1804,4 +1808,49 @@ export function messageFile(tables: string[][]): Buffer {
     at += rel;
   });
   return Buffer.concat([header, ...parts, Buffer.alloc(64)]);
+}
+
+/** The EU EBOOT's Monster List: Reference's run and draw of the open entry, and the list's own run and draw. */
+export const BESTIARY_LIST = {
+  reference: 0x0881ea9c,
+  referenceDraw: 0x088180cc,
+  run: 0x088260d4,
+  draw: 0x08819e10,
+} as const;
+
+/** An EBOOT with only Reference's run and draw of its open entry. */
+function bestiaryEboot(): Buffer {
+  const vaddr = 0x08804000;
+  const code = 0x100;
+  const size = 0x3c000;
+  const elf = Buffer.alloc(code + size);
+  elf.writeUInt32LE(0x464c457f, 0);
+  elf.writeUInt32LE(0x34, 0x1c);
+  elf.writeUInt16LE(1, 0x2c);
+  elf.writeUInt32LE(1, 0x34);
+  elf.writeUInt32LE(code, 0x38);
+  elf.writeUInt32LE(vaddr, 0x3c);
+  elf.writeUInt32LE(size, 0x44);
+  const put = (at: number, words: readonly number[]) =>
+    words.forEach((w, k) => elf.writeUInt32LE(w >>> 0, code + at - vaddr + k * 4));
+  put(BESTIARY_LIST.reference, LIST_RUN_CODE);
+  put(BESTIARY_LIST.referenceDraw, LIST_DRAW_CODE);
+  // The Combo List's draw and the Monster List's.
+  put(BESTIARY_LIST.referenceDraw + 0xa0, [jalTo(0x0881a30c), 0]);
+  put(BESTIARY_LIST.referenceDraw + 0xb0, [jalTo(BESTIARY_LIST.draw), 0]);
+  return elf;
+}
+
+/**
+ * The game with only what the Bestiary reads: a JP disc, so names are the
+ * enum's and there are no descriptions, with EU's Monster List code.
+ */
+export function bestiaryGame(): GameData {
+  return {
+    region: "jp",
+    eboot: bestiaryEboot(),
+    gameTask: { index: 0, ovl: parseOvl(buildGameTask()) },
+    dataBin: { fileCount: 0 },
+    monsterNames: null,
+  } as unknown as GameData;
 }

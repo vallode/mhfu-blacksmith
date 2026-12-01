@@ -163,7 +163,7 @@ export const PRESETS: readonly Preset[] = [
   {
     name: "Defaults",
     points: [
-      "Guild perks, hall meals, Change Equipment in the hall, enter house on a quest, Pokke Village Item Box, Send All to Item Box, improve pips, harvest all, bulk combine, item sets and look changes",
+      "Guild perks, hall meals, Change Equipment in the hall, enter house on a quest, Pokke Village Item Box, Send All to Item Box, improve pips, harvest all, bulk combine, item sets, look changes and the Bestiary",
       "Everything else as the game has it",
     ],
     changes: {},

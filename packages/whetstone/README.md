@@ -117,6 +117,7 @@ Guild Cards at 3 (see "Code loader"); the table says which.
 | `hall.meals`                | on       | Sitting at the Gathering Hall's big table opens the Felyne Kitchen's meal menu, by the chefs hired (caps Guild Cards)            |
 | `hall.equipment`            | on       | The Gathering Hall's Item Box has the house's Change Equipment, so weapon and armor can be changed in the hall                   |
 | `monsterList.slainCaptured` | off      | The Monster List's card shows slain and captured counts, from the save, in place of one hunted count                             |
+| `monsterList.bestiary`      | on       | The Monster List becomes a Bestiary: descriptions, weaknesses, a hitzone cutaway and table, status tolerances (caps Guild Cards) |
 | `boot.skip`                 | `normal` | A faster start: `title` (no notice, logos or intro movie) or `village` (straight into the last hunter)                           |
 
 The web app's builder leaves out the Camera and HUD sections: they're
@@ -2444,6 +2445,58 @@ the new one and keeps the sum where the card reads it. The text is English
 on every disc, like Send All to Item Box's row: the game's message would
 need a second number. The card's window is 35 half-width columns; the line
 is at most 25 characters. Not yet seen in game.
+
+### Bestiary
+
+`monsterList.bestiary` guts the Monster List (START, Reference) and puts a
+monster book in its place, in quests and in the village, drawn full screen
+over the menu (`blob/bestiary.c`): the families and their monsters down a
+leather panel on the left, and on the right a stack of pages, the ones
+behind askew. The front page is the chosen monster's, one of three:
+
+- Overview: its name and family, the game's own description (EU and US;
+  JP discs have none in English), how many the hunter slew and captured
+  (the save's counts above), what it's weak to (up to three marks per
+  element) and its weakest spot to cutting.
+- Hitzones: a cutaway of the monster seen side on, each part coloured from
+  grey to red by how well the chosen kind of damage goes in (cut, impact,
+  shot or an element), and every part's values for all nine kinds.
+- Status: the poison, paralysis, sleep and KO build-up that sets each one
+  off, how much more it takes each time after, how long it lasts, and the
+  monster's base HP.
+
+Up and down pick a monster, left and right jump a family, L and R turn the
+page, △ and □ change the kind of damage. ○ goes back to Reference and
+START closes the menu, as for the game's list. When it's on,
+`monsterList.slainCaptured` has nothing to show: the game's card is gone.
+
+Its table, `rf_bestiary` (`src/patches/bestiary.ts`), is built per disc:
+hitzones, base HP and tolerances from `game_task.ovl`'s monster table
+(they're only in memory during a quest, so the blob can't read them in the
+village), part names from mhfu-extract's monster overlay, names and
+descriptions from the disc's messages, and the cutaways from
+`src/bestiary-art.ts`, which `scripts/bestiary-art.mjs` draws from the
+site's monster models in their bind pose, each cell taking the hitzone
+row of the nearest hitbox capsule. Everything is drawn with the HUD's fills and the code-reading print.
+
+What it found (the EBOOT, EU addresses; the JP code is the same elsewhere):
+
+- Reference (EU 0x0881E92C), a START menu entry's `run(menu, buttons)`,
+  holds a list of three, the Combo List, the Monster List and Comrade Info:
+  its row at the menu's `+0x57F`, `+0x57E` set while one is open. Each
+  frame one is open it takes START (closing the menu) and ○ (back to its
+  list) itself, then runs the open one: the Monster List's
+  `run(menu, buttons)` (EU 0x088260D4).
+- Reference's draw (EU 0x088180CC, `draw(menu)`, which both START menus'
+  draws call by a jump table) draws its own list or the open one's: the
+  Monster List's `draw(menu)` (EU 0x08819E10).
+- The HUD's draw list takes about 3,600 fills a frame; the book draws
+  about 900 at most. The text printer keeps up to 128 runs a layer a frame,
+  and each colour code or line starts a run, so the hitzone table prints a
+  line per row with at most one colour change in it.
+
+Hook 8 takes the Monster List's run and draw calls, and the blob answers
+them in place of the game's: nothing of the game's list runs or draws.
 
 ## Faster start
 

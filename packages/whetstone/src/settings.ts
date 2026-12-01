@@ -55,6 +55,7 @@ export interface WhetstoneSettings {
   "hall.meals": boolean;
   "hall.equipment": boolean;
   "monsterList.slainCaptured": boolean;
+  "monsterList.bestiary": boolean;
   "boot.skip": "normal" | "title" | "village";
 }
 
@@ -524,6 +525,14 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     help: "The Monster List's card shows how many of each monster you slew and how many you captured, in place of one hunted count. The save already keeps both, so old hunts count too. In English on every disc.",
     type: { kind: "boolean" },
     default: false,
+  },
+  {
+    key: "monsterList.bestiary",
+    section: "Monster List",
+    label: "Bestiary",
+    help: "The Monster List (START, Reference) becomes a Bestiary: a monster book with each monster's description, hunts and weaknesses, a cutaway of its body coloured by how well each kind of damage goes in, its hitzone table and its status tolerances. Opens in quests and in the village.",
+    type: { kind: "boolean" },
+    default: true,
   },
   {
     key: "boot.skip",

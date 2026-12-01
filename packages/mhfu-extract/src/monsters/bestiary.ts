@@ -36,11 +36,16 @@ export function descriptionText(bytes: Buffer): string {
     .trim();
 }
 
-/** The monster list, or throws if the EBOOT or message table doesn't hold one. */
+/**
+ * The monster list, or throws if the EBOOT or message table doesn't hold one.
+ * `tableShift` is how much later the EBOOT's tables are than EU's (the US
+ * disc's are 0x120 later; the pointers in them are its own).
+ */
 export function readBestiary(
   eboot: BinaryReader,
   baseAddress: number,
   descriptions: MessageTable,
+  tableShift = 0,
 ): BestiaryEntry[] {
   const at = (vaddr: number) => {
     const offset = vaddr - baseAddress;
@@ -55,10 +60,10 @@ export function readBestiary(
   const seen = new Set<number>();
   const entries: BestiaryEntry[] = [];
   for (let i = 0; i < CROWN_COUNT; i++) {
-    const entry = at(CROWNS) + i * CROWN_SIZE;
+    const entry = at(CROWNS + tableShift) + i * CROWN_SIZE;
     if (eboot.u8(entry) !== i) throw new BestiaryError(`crown entry ${i} isn't numbered ${i}`);
     const named = eboot.u8(entry + 3);
-    const group = eboot.u32(at(CROWN_GROUPS) + named * 4);
+    const group = eboot.u32(at(CROWN_GROUPS + tableShift) + named * 4);
     const emIds: number[] = [];
     for (let n = 0; n < MONSTER_COUNT; n++) {
       const emId = eboot.u8(at(group + n));

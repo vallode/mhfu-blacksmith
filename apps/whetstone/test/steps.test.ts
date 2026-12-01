@@ -70,6 +70,7 @@ test("Recommended turns on the quality-of-life mods, and Defaults is the library
     "village.chest",
     "hall.meals",
     "hall.equipment",
+    "monsterList.bestiary",
   ] as const) {
     assert.equal(recommended[key], true, key);
   }
@@ -93,6 +94,7 @@ test("Recommended turns on the quality-of-life mods, and Defaults is the library
       "hall.meals",
       "hall.equipment",
       "smithy.improvePips",
+      "monsterList.bestiary",
     ],
   );
 });

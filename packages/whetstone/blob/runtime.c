@@ -59,6 +59,7 @@ __attribute__((weak)) void rf_item_sets_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_face_gender_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_hall_meals_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_perks_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_bestiary_init(u32 reason, u8 *save);
 
 static struct rf_save_data *save_data;
 
@@ -156,4 +157,5 @@ void rf_init(u32 reason, u8 *save, u8 *blob) {
   if (rf_item_sets_init) rf_item_sets_init(reason, save);
   if (rf_face_gender_init) rf_face_gender_init(reason, save);
   if (rf_hall_meals_init) rf_hall_meals_init(reason, save);
+  if (rf_bestiary_init) rf_bestiary_init(reason, save);
 }
