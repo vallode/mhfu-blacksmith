@@ -176,6 +176,8 @@ export const equipment = {
     maxAttack: "Max attack:",
     recoil: "Recoil:",
     reload: "Reload:",
+    /** Under the ammo tables: rapid fire ammo levels are green. */
+    rapidFireLegend: "Green: rapid fire",
     affinity: "Affinity:",
     /** The Damage tab: effective raw and element at the best sharpness, then with Sharpness +1. */
     damage: {

@@ -165,7 +165,12 @@
       "id": 2,
       "attack": 108,
       "max_attack": 168,
-      "rapid_fire": "Normal S Lv1",
+      "rapid_fire": [
+        {
+          "name": "Normal S",
+          "level": 1
+        }
+      ],
       "affinity": "0%",
       "slots": 0,
       "bonus": null,
@@ -519,7 +524,12 @@
       "id": 3,
       "attack": 120,
       "max_attack": 180,
-      "rapid_fire": "Pellet S Lv1",
+      "rapid_fire": [
+        {
+          "name": "Pellet S",
+          "level": 1
+        }
+      ],
       "affinity": "0%",
       "slots": 0,
       "bonus": null,
@@ -1051,7 +1061,11 @@
       "id": 9,
       "attack": 120,
       "max_attack": 180,
-      "rapid_fire": "Water S",
+      "rapid_fire": [
+        {
+          "name": "Water S"
+        }
+      ],
       "affinity": "0%",
       "slots": 0,
       "bonus": null,
@@ -1397,7 +1411,11 @@
       "id": 13,
       "attack": 132,
       "max_attack": 192,
-      "rapid_fire": "Freeze S",
+      "rapid_fire": [
+        {
+          "name": "Freeze S"
+        }
+      ],
       "affinity": "0%",
       "slots": 0,
       "bonus": null,
@@ -1570,7 +1588,12 @@
       "id": 168,
       "attack": 132,
       "max_attack": 192,
-      "rapid_fire": "Pierce S Lv1",
+      "rapid_fire": [
+        {
+          "name": "Pierce S",
+          "level": 1
+        }
+      ],
       "affinity": "0%",
       "slots": 1,
       "bonus": null,
@@ -1743,7 +1766,12 @@
       "id": 10,
       "attack": 132,
       "max_attack": 192,
-      "rapid_fire": "Normal S Lv2",
+      "rapid_fire": [
+        {
+          "name": "Normal S",
+          "level": 2
+        }
+      ],
       "affinity": "0%",
       "slots": 0,
       "bonus": null,
@@ -1916,7 +1944,11 @@
       "id": 11,
       "attack": 144,
       "max_attack": 204,
-      "rapid_fire": "Water S",
+      "rapid_fire": [
+        {
+          "name": "Water S"
+        }
+      ],
       "affinity": "0%",
       "slots": 0,
       "bonus": null,
@@ -2602,7 +2634,12 @@
       "id": 21,
       "attack": 132,
       "max_attack": 192,
-      "rapid_fire": "Crag S Lv1",
+      "rapid_fire": [
+        {
+          "name": "Crag S",
+          "level": 1
+        }
+      ],
       "affinity": "0%",
       "slots": 0,
       "bonus": null,
@@ -2775,7 +2812,12 @@
       "id": 8,
       "attack": 156,
       "max_attack": 216,
-      "rapid_fire": "Normal S Lv2",
+      "rapid_fire": [
+        {
+          "name": "Normal S",
+          "level": 2
+        }
+      ],
       "affinity": "0%",
       "slots": 0,
       "bonus": null,
@@ -2948,7 +2990,11 @@
       "id": 19,
       "attack": 156,
       "max_attack": 216,
-      "rapid_fire": "Thunder S",
+      "rapid_fire": [
+        {
+          "name": "ThunderS"
+        }
+      ],
       "affinity": "0%",
       "slots": 0,
       "bonus": null,
@@ -3121,7 +3167,11 @@
       "id": 14,
       "attack": 168,
       "max_attack": 228,
-      "rapid_fire": "Freeze S",
+      "rapid_fire": [
+        {
+          "name": "Freeze S"
+        }
+      ],
       "affinity": "0%",
       "slots": 0,
       "bonus": null,
@@ -3813,7 +3863,11 @@
       "id": 23,
       "attack": 192,
       "max_attack": 252,
-      "rapid_fire": "Flaming S",
+      "rapid_fire": [
+        {
+          "name": "Flame S"
+        }
+      ],
       "affinity": "10%",
       "slots": 0,
       "bonus": "10",
@@ -4314,7 +4368,15 @@
       "id": 29,
       "attack": 144,
       "max_attack": 204,
-      "rapid_fire": "Normal S Lv1|Flaming S",
+      "rapid_fire": [
+        {
+          "name": "Normal S",
+          "level": 1
+        },
+        {
+          "name": "Flame S"
+        }
+      ],
       "affinity": "0%",
       "slots": 3,
       "bonus": null,
@@ -4487,7 +4549,15 @@
       "id": 30,
       "attack": 144,
       "max_attack": 204,
-      "rapid_fire": "Normal S Lv1|Flaming S",
+      "rapid_fire": [
+        {
+          "name": "Normal S",
+          "level": 1
+        },
+        {
+          "name": "Flame S"
+        }
+      ],
       "affinity": "30%",
       "slots": 1,
       "bonus": null,
@@ -4660,7 +4730,11 @@
       "id": 12,
       "attack": 156,
       "max_attack": 216,
-      "rapid_fire": "Water S",
+      "rapid_fire": [
+        {
+          "name": "Water S"
+        }
+      ],
       "affinity": "0%",
       "slots": 0,
       "bonus": null,
@@ -5000,7 +5074,11 @@
       "id": 31,
       "attack": 168,
       "max_attack": 228,
-      "rapid_fire": "Thunder S",
+      "rapid_fire": [
+        {
+          "name": "ThunderS"
+        }
+      ],
       "affinity": "0%",
       "slots": 1,
       "bonus": null,
@@ -5519,7 +5597,12 @@
       "id": 25,
       "attack": 180,
       "max_attack": 240,
-      "rapid_fire": "Normal S Lv2",
+      "rapid_fire": [
+        {
+          "name": "Normal S",
+          "level": 2
+        }
+      ],
       "affinity": "0%",
       "slots": 0,
       "bonus": null,
@@ -5692,7 +5775,16 @@
       "id": 28,
       "attack": 180,
       "max_attack": 240,
-      "rapid_fire": "Normal S Lv2|Pierce S Lv1",
+      "rapid_fire": [
+        {
+          "name": "Normal S",
+          "level": 2
+        },
+        {
+          "name": "Pierce S",
+          "level": 1
+        }
+      ],
       "affinity": "0%",
       "slots": 0,
       "bonus": "6",
@@ -5865,7 +5957,12 @@
       "id": 27,
       "attack": 192,
       "max_attack": 252,
-      "rapid_fire": "Pierce S Lv1",
+      "rapid_fire": [
+        {
+          "name": "Pierce S",
+          "level": 1
+        }
+      ],
       "affinity": "0%",
       "slots": 0,
       "bonus": null,
@@ -6211,7 +6308,11 @@
       "id": 43,
       "attack": 204,
       "max_attack": 264,
-      "rapid_fire": "Water S",
+      "rapid_fire": [
+        {
+          "name": "Water S"
+        }
+      ],
       "affinity": "0%",
       "slots": 0,
       "bonus": null,
@@ -6557,7 +6658,12 @@
       "id": 50,
       "attack": 216,
       "max_attack": 276,
-      "rapid_fire": "Crag S Lv1",
+      "rapid_fire": [
+        {
+          "name": "Crag S",
+          "level": 1
+        }
+      ],
       "affinity": "0%",
       "slots": 0,
       "bonus": null,
@@ -7249,7 +7355,11 @@
       "id": 45,
       "attack": 228,
       "max_attack": 288,
-      "rapid_fire": "Water S",
+      "rapid_fire": [
+        {
+          "name": "Water S"
+        }
+      ],
       "affinity": "0%",
       "slots": 0,
       "bonus": null,
@@ -7781,7 +7891,12 @@
       "id": 170,
       "attack": 240,
       "max_attack": 300,
-      "rapid_fire": "Pierce S Lv1",
+      "rapid_fire": [
+        {
+          "name": "Pierce S",
+          "level": 1
+        }
+      ],
       "affinity": "0%",
       "slots": 1,
       "bonus": null,
@@ -8127,7 +8242,11 @@
       "id": 46,
       "attack": 252,
       "max_attack": 312,
-      "rapid_fire": "Freeze S",
+      "rapid_fire": [
+        {
+          "name": "Freeze S"
+        }
+      ],
       "affinity": "0%",
       "slots": 0,
       "bonus": null,
@@ -8646,7 +8765,12 @@
       "id": 171,
       "attack": 204,
       "max_attack": 264,
-      "rapid_fire": "Crag S Lv1",
+      "rapid_fire": [
+        {
+          "name": "Crag S",
+          "level": 1
+        }
+      ],
       "affinity": "40%",
       "slots": 0,
       "bonus": null,
@@ -8819,7 +8943,12 @@
       "id": 37,
       "attack": 216,
       "max_attack": 276,
-      "rapid_fire": "Pellet S Lv1",
+      "rapid_fire": [
+        {
+          "name": "Pellet S",
+          "level": 1
+        }
+      ],
       "affinity": "0%",
       "slots": 0,
       "bonus": null,
@@ -8992,7 +9121,12 @@
       "id": 44,
       "attack": 216,
       "max_attack": 276,
-      "rapid_fire": "Normal S Lv2",
+      "rapid_fire": [
+        {
+          "name": "Normal S",
+          "level": 2
+        }
+      ],
       "affinity": "0%",
       "slots": 0,
       "bonus": null,
@@ -9165,7 +9299,12 @@
       "id": 42,
       "attack": 228,
       "max_attack": 288,
-      "rapid_fire": "Normal S Lv2",
+      "rapid_fire": [
+        {
+          "name": "Normal S",
+          "level": 2
+        }
+      ],
       "affinity": "0%",
       "slots": 0,
       "bonus": null,
@@ -9338,7 +9477,11 @@
       "id": 48,
       "attack": 240,
       "max_attack": 300,
-      "rapid_fire": "Thunder S",
+      "rapid_fire": [
+        {
+          "name": "ThunderS"
+        }
+      ],
       "affinity": "0%",
       "slots": 0,
       "bonus": null,
@@ -9511,7 +9654,11 @@
       "id": 52,
       "attack": 252,
       "max_attack": 312,
-      "rapid_fire": "Flaming S",
+      "rapid_fire": [
+        {
+          "name": "Flame S"
+        }
+      ],
       "affinity": "10%",
       "slots": 0,
       "bonus": "15",
@@ -9839,7 +9986,15 @@
       "id": 64,
       "attack": 228,
       "max_attack": 288,
-      "rapid_fire": "Normal S Lv1|Flaming S",
+      "rapid_fire": [
+        {
+          "name": "Normal S",
+          "level": 1
+        },
+        {
+          "name": "Flame S"
+        }
+      ],
       "affinity": "0%",
       "slots": 3,
       "bonus": null,
@@ -10012,7 +10167,15 @@
       "id": 65,
       "attack": 228,
       "max_attack": 288,
-      "rapid_fire": "Normal S Lv1|Flaming S",
+      "rapid_fire": [
+        {
+          "name": "Normal S",
+          "level": 1
+        },
+        {
+          "name": "Flame S"
+        }
+      ],
       "affinity": "30%",
       "slots": 1,
       "bonus": null,
@@ -10185,7 +10348,11 @@
       "id": 169,
       "attack": 228,
       "max_attack": 288,
-      "rapid_fire": "Dragon S",
+      "rapid_fire": [
+        {
+          "name": "Dragon S"
+        }
+      ],
       "affinity": "0%",
       "slots": 2,
       "bonus": null,
@@ -10358,7 +10525,11 @@
       "id": 66,
       "attack": 228,
       "max_attack": 288,
-      "rapid_fire": "Thunder S",
+      "rapid_fire": [
+        {
+          "name": "ThunderS"
+        }
+      ],
       "affinity": "0%",
       "slots": 1,
       "bonus": null,
@@ -10531,7 +10702,12 @@
       "id": 55,
       "attack": 240,
       "max_attack": 300,
-      "rapid_fire": "Normal S Lv2",
+      "rapid_fire": [
+        {
+          "name": "Normal S",
+          "level": 2
+        }
+      ],
       "affinity": "0%",
       "slots": 0,
       "bonus": null,
@@ -11050,7 +11226,12 @@
       "id": 58,
       "attack": 252,
       "max_attack": 312,
-      "rapid_fire": "Pierce S Lv1",
+      "rapid_fire": [
+        {
+          "name": "Pierce S",
+          "level": 1
+        }
+      ],
       "affinity": "0%",
       "slots": 0,
       "bonus": null,
@@ -11223,7 +11404,16 @@
       "id": 61,
       "attack": 252,
       "max_attack": 312,
-      "rapid_fire": "Normal S Lv2|Pierce S Lv1",
+      "rapid_fire": [
+        {
+          "name": "Normal S",
+          "level": 2
+        },
+        {
+          "name": "Pierce S",
+          "level": 1
+        }
+      ],
       "affinity": "0%",
       "slots": 0,
       "bonus": "10",
@@ -11396,7 +11586,12 @@
       "id": 56,
       "attack": 252,
       "max_attack": 312,
-      "rapid_fire": "Pellet S Lv1",
+      "rapid_fire": [
+        {
+          "name": "Pellet S",
+          "level": 1
+        }
+      ],
       "affinity": "0%",
       "slots": 0,
       "bonus": null,
@@ -11742,7 +11937,12 @@
       "id": 59,
       "attack": 264,
       "max_attack": 324,
-      "rapid_fire": "Pierce S Lv2",
+      "rapid_fire": [
+        {
+          "name": "Pierce S",
+          "level": 2
+        }
+      ],
       "affinity": "-10%",
       "slots": 0,
       "bonus": null,
@@ -11915,7 +12115,16 @@
       "id": 62,
       "attack": 264,
       "max_attack": 324,
-      "rapid_fire": "Pierce S Lv2|Pellet S Lv1",
+      "rapid_fire": [
+        {
+          "name": "Pierce S",
+          "level": 2
+        },
+        {
+          "name": "Pellet S",
+          "level": 1
+        }
+      ],
       "affinity": "-15%",
       "slots": 1,
       "bonus": "12",
@@ -12261,7 +12470,15 @@
       "id": 63,
       "attack": 276,
       "max_attack": 336,
-      "rapid_fire": "Pierce S Lv1|Flaming S",
+      "rapid_fire": [
+        {
+          "name": "Pierce S",
+          "level": 1
+        },
+        {
+          "name": "Flame S"
+        }
+      ],
       "affinity": "0%",
       "slots": 0,
       "bonus": null,
@@ -12434,7 +12651,12 @@
       "id": 53,
       "attack": 276,
       "max_attack": 336,
-      "rapid_fire": "Crag S Lv1",
+      "rapid_fire": [
+        {
+          "name": "Crag S",
+          "level": 1
+        }
+      ],
       "affinity": "0%",
       "slots": 0,
       "bonus": null,
@@ -12607,7 +12829,12 @@
       "id": 172,
       "attack": 252,
       "max_attack": 312,
-      "rapid_fire": "Normal S Lv1",
+      "rapid_fire": [
+        {
+          "name": "Normal S",
+          "level": 1
+        }
+      ],
       "affinity": "0%",
       "slots": 3,
       "bonus": null,
@@ -12780,7 +13007,11 @@
       "id": 173,
       "attack": 264,
       "max_attack": 324,
-      "rapid_fire": "Water S",
+      "rapid_fire": [
+        {
+          "name": "Water S"
+        }
+      ],
       "affinity": "0%",
       "slots": 1,
       "bonus": null,
@@ -12953,7 +13184,12 @@
       "id": 174,
       "attack": 264,
       "max_attack": 324,
-      "rapid_fire": "Normal S Lv2",
+      "rapid_fire": [
+        {
+          "name": "Normal S",
+          "level": 2
+        }
+      ],
       "affinity": "0%",
       "slots": 0,
       "bonus": null,
@@ -13126,7 +13362,11 @@
       "id": 175,
       "attack": 276,
       "max_attack": 336,
-      "rapid_fire": "Water S",
+      "rapid_fire": [
+        {
+          "name": "Water S"
+        }
+      ],
       "affinity": "0%",
       "slots": 0,
       "bonus": null,
@@ -13299,7 +13539,12 @@
       "id": 178,
       "attack": 288,
       "max_attack": 348,
-      "rapid_fire": "Pierce S Lv1",
+      "rapid_fire": [
+        {
+          "name": "Pierce S",
+          "level": 1
+        }
+      ],
       "affinity": "0%",
       "slots": 1,
       "bonus": null,
@@ -13472,7 +13717,12 @@
       "id": 179,
       "attack": 288,
       "max_attack": 348,
-      "rapid_fire": "Pellet S Lv2",
+      "rapid_fire": [
+        {
+          "name": "Pellet S",
+          "level": 2
+        }
+      ],
       "affinity": "10%",
       "slots": 0,
       "bonus": null,
@@ -13645,7 +13895,12 @@
       "id": 177,
       "attack": 288,
       "max_attack": 348,
-      "rapid_fire": "Recov S Lv1",
+      "rapid_fire": [
+        {
+          "name": "RecovS",
+          "level": 1
+        }
+      ],
       "affinity": "0%",
       "slots": 0,
       "bonus": null,
@@ -14164,7 +14419,15 @@
       "id": 188,
       "attack": 312,
       "max_attack": 372,
-      "rapid_fire": "Pellet S Lv3|Poison S",
+      "rapid_fire": [
+        {
+          "name": "Pellet S",
+          "level": 3
+        },
+        {
+          "name": "PoisnS"
+        }
+      ],
       "affinity": "0%",
       "slots": 1,
       "bonus": null,
@@ -14337,7 +14600,12 @@
       "id": 183,
       "attack": 312,
       "max_attack": 372,
-      "rapid_fire": "Crag S Lv1",
+      "rapid_fire": [
+        {
+          "name": "Crag S",
+          "level": 1
+        }
+      ],
       "affinity": "0%",
       "slots": 2,
       "bonus": null,
@@ -14856,7 +15124,11 @@
       "id": 192,
       "attack": 324,
       "max_attack": 384,
-      "rapid_fire": "Freeze S",
+      "rapid_fire": [
+        {
+          "name": "Freeze S"
+        }
+      ],
       "affinity": "0%",
       "slots": 0,
       "bonus": null,
@@ -15029,7 +15301,12 @@
       "id": 189,
       "attack": 324,
       "max_attack": 384,
-      "rapid_fire": "Normal S Lv2",
+      "rapid_fire": [
+        {
+          "name": "Normal S",
+          "level": 2
+        }
+      ],
       "affinity": "0%",
       "slots": 2,
       "bonus": null,
@@ -15202,7 +15479,12 @@
       "id": 190,
       "attack": 324,
       "max_attack": 384,
-      "rapid_fire": "Pierce S Lv1",
+      "rapid_fire": [
+        {
+          "name": "Pierce S",
+          "level": 1
+        }
+      ],
       "affinity": "0%",
       "slots": 2,
       "bonus": null,
@@ -15375,7 +15657,12 @@
       "id": 194,
       "attack": 336,
       "max_attack": 396,
-      "rapid_fire": "Pierce S Lv3",
+      "rapid_fire": [
+        {
+          "name": "Pierce S",
+          "level": 3
+        }
+      ],
       "affinity": "0%",
       "slots": 0,
       "bonus": null,
@@ -15548,7 +15835,12 @@
       "id": 195,
       "attack": 348,
       "max_attack": 408,
-      "rapid_fire": "Normal S Lv3",
+      "rapid_fire": [
+        {
+          "name": "Normal S",
+          "level": 3
+        }
+      ],
       "affinity": "-10%",
       "slots": 0,
       "bonus": null,
@@ -15894,7 +16186,11 @@
       "id": 176,
       "attack": 276,
       "max_attack": 336,
-      "rapid_fire": "Dragon S",
+      "rapid_fire": [
+        {
+          "name": "Dragon S"
+        }
+      ],
       "affinity": "0%",
       "slots": 2,
       "bonus": null,
@@ -16067,7 +16363,12 @@
       "id": 182,
       "attack": 288,
       "max_attack": 348,
-      "rapid_fire": "Crag S Lv1",
+      "rapid_fire": [
+        {
+          "name": "Crag S",
+          "level": 1
+        }
+      ],
       "affinity": "40%",
       "slots": 0,
       "bonus": null,
@@ -16240,7 +16541,11 @@
       "id": 184,
       "attack": 312,
       "max_attack": 372,
-      "rapid_fire": "Thunder S",
+      "rapid_fire": [
+        {
+          "name": "ThunderS"
+        }
+      ],
       "affinity": "0%",
       "slots": 1,
       "bonus": null,
@@ -16586,7 +16891,16 @@
       "id": 191,
       "attack": 324,
       "max_attack": 384,
-      "rapid_fire": "Normal S Lv2|Pierce S Lv1",
+      "rapid_fire": [
+        {
+          "name": "Normal S",
+          "level": 2
+        },
+        {
+          "name": "Pierce S",
+          "level": 1
+        }
+      ],
       "affinity": "0%",
       "slots": 1,
       "bonus": "14",
@@ -16759,7 +17073,12 @@
       "id": 196,
       "attack": 336,
       "max_attack": 396,
-      "rapid_fire": "Clust S Lv1",
+      "rapid_fire": [
+        {
+          "name": "Clust S",
+          "level": 1
+        }
+      ],
       "affinity": "0%",
       "slots": 0,
       "bonus": null,
@@ -17105,7 +17424,12 @@
       "id": 197,
       "attack": 336,
       "max_attack": 396,
-      "rapid_fire": "Pellet S Lv1",
+      "rapid_fire": [
+        {
+          "name": "Pellet S",
+          "level": 1
+        }
+      ],
       "affinity": "0%",
       "slots": 1,
       "bonus": null,
@@ -17278,7 +17602,12 @@
       "id": 198,
       "attack": 336,
       "max_attack": 396,
-      "rapid_fire": "Pierce S Lv2",
+      "rapid_fire": [
+        {
+          "name": "Pierce S",
+          "level": 2
+        }
+      ],
       "affinity": "-10%",
       "slots": 1,
       "bonus": null,
@@ -17451,7 +17780,16 @@
       "id": 199,
       "attack": 336,
       "max_attack": 396,
-      "rapid_fire": "Pierce S Lv2|Pellet S Lv1",
+      "rapid_fire": [
+        {
+          "name": "Pierce S",
+          "level": 2
+        },
+        {
+          "name": "Pellet S",
+          "level": 1
+        }
+      ],
       "affinity": "-15%",
       "slots": 0,
       "bonus": "16",
@@ -17797,7 +18135,11 @@
       "id": 202,
       "attack": 348,
       "max_attack": 408,
-      "rapid_fire": "Flaming S",
+      "rapid_fire": [
+        {
+          "name": "Flame S"
+        }
+      ],
       "affinity": "10%",
       "slots": 0,
       "bonus": "20",
@@ -17970,7 +18312,15 @@
       "id": 203,
       "attack": 360,
       "max_attack": 420,
-      "rapid_fire": "Pierce S Lv1|Flaming S",
+      "rapid_fire": [
+        {
+          "name": "Pierce S",
+          "level": 1
+        },
+        {
+          "name": "Flame S"
+        }
+      ],
       "affinity": "0%",
       "slots": 1,
       "bonus": null,
@@ -18143,7 +18493,12 @@
       "id": 204,
       "attack": 360,
       "max_attack": 420,
-      "rapid_fire": "Crag S Lv1",
+      "rapid_fire": [
+        {
+          "name": "Crag S",
+          "level": 1
+        }
+      ],
       "affinity": "0%",
       "slots": 0,
       "bonus": null,
@@ -18316,7 +18671,24 @@
       "id": 206,
       "attack": 360,
       "max_attack": 420,
-      "rapid_fire": "Pierce S Lv1|Flaming S|Water S|Thunder S|Freeze S",
+      "rapid_fire": [
+        {
+          "name": "Pierce S",
+          "level": 1
+        },
+        {
+          "name": "Flame S"
+        },
+        {
+          "name": "Water S"
+        },
+        {
+          "name": "ThunderS"
+        },
+        {
+          "name": "Freeze S"
+        }
+      ],
       "affinity": "0%",
       "slots": 0,
       "bonus": null,
@@ -18662,7 +19034,11 @@
       "id": 207,
       "attack": 432,
       "max_attack": 492,
-      "rapid_fire": "Freeze S",
+      "rapid_fire": [
+        {
+          "name": "Freeze S"
+        }
+      ],
       "affinity": "-40%",
       "slots": 0,
       "bonus": "10",
@@ -19181,7 +19557,12 @@
       "id": 210,
       "attack": 312,
       "max_attack": 372,
-      "rapid_fire": "Pellet S Lv1",
+      "rapid_fire": [
+        {
+          "name": "Pellet S",
+          "level": 1
+        }
+      ],
       "affinity": "0%",
       "slots": 0,
       "bonus": null,
@@ -20046,7 +20427,12 @@
       "id": 216,
       "attack": 312,
       "max_attack": 372,
-      "rapid_fire": "Normal S Lv2",
+      "rapid_fire": [
+        {
+          "name": "Normal S",
+          "level": 2
+        }
+      ],
       "affinity": "0%",
       "slots": 0,
       "bonus": null,
@@ -20219,7 +20605,11 @@
       "id": 221,
       "attack": 312,
       "max_attack": 372,
-      "rapid_fire": "Water S",
+      "rapid_fire": [
+        {
+          "name": "Water S"
+        }
+      ],
       "affinity": "0%",
       "slots": 1,
       "bonus": null,
@@ -20392,7 +20782,12 @@
       "id": 222,
       "attack": 312,
       "max_attack": 372,
-      "rapid_fire": "Normal S Lv2",
+      "rapid_fire": [
+        {
+          "name": "Normal S",
+          "level": 2
+        }
+      ],
       "affinity": "0%",
       "slots": 0,
       "bonus": null,
@@ -20565,7 +20960,11 @@
       "id": 223,
       "attack": 312,
       "max_attack": 372,
-      "rapid_fire": "Water S",
+      "rapid_fire": [
+        {
+          "name": "Water S"
+        }
+      ],
       "affinity": "0%",
       "slots": 1,
       "bonus": null,
@@ -20911,7 +21310,11 @@
       "id": 218,
       "attack": 312,
       "max_attack": 372,
-      "rapid_fire": "Thunder S",
+      "rapid_fire": [
+        {
+          "name": "ThunderS"
+        }
+      ],
       "affinity": "0%",
       "slots": 0,
       "bonus": null,
@@ -21084,7 +21487,12 @@
       "id": 227,
       "attack": 324,
       "max_attack": 384,
-      "rapid_fire": "Pierce S Lv1",
+      "rapid_fire": [
+        {
+          "name": "Pierce S",
+          "level": 1
+        }
+      ],
       "affinity": "0%",
       "slots": 1,
       "bonus": null,
@@ -21257,7 +21665,12 @@
       "id": 228,
       "attack": 324,
       "max_attack": 384,
-      "rapid_fire": "Pellet S Lv2",
+      "rapid_fire": [
+        {
+          "name": "Pellet S",
+          "level": 2
+        }
+      ],
       "affinity": "10%",
       "slots": 0,
       "bonus": null,
@@ -21430,7 +21843,12 @@
       "id": 226,
       "attack": 324,
       "max_attack": 384,
-      "rapid_fire": "Recov S Lv1",
+      "rapid_fire": [
+        {
+          "name": "RecovS",
+          "level": 1
+        }
+      ],
       "affinity": "0%",
       "slots": 0,
       "bonus": null,
@@ -22122,7 +22540,15 @@
       "id": 219,
       "attack": 312,
       "max_attack": 372,
-      "rapid_fire": "Normal S Lv1|Flaming S",
+      "rapid_fire": [
+        {
+          "name": "Normal S",
+          "level": 1
+        },
+        {
+          "name": "Flame S"
+        }
+      ],
       "affinity": "0%",
       "slots": 3,
       "bonus": null,
@@ -22295,7 +22721,15 @@
       "id": 220,
       "attack": 312,
       "max_attack": 372,
-      "rapid_fire": "Normal S Lv1|Flaming S",
+      "rapid_fire": [
+        {
+          "name": "Normal S",
+          "level": 1
+        },
+        {
+          "name": "Flame S"
+        }
+      ],
       "affinity": "30%",
       "slots": 1,
       "bonus": null,
@@ -22468,7 +22902,11 @@
       "id": 225,
       "attack": 312,
       "max_attack": 372,
-      "rapid_fire": "Dragon S",
+      "rapid_fire": [
+        {
+          "name": "Dragon S"
+        }
+      ],
       "affinity": "0%",
       "slots": 2,
       "bonus": null,
@@ -22641,7 +23079,11 @@
       "id": 224,
       "attack": 312,
       "max_attack": 372,
-      "rapid_fire": "Water S",
+      "rapid_fire": [
+        {
+          "name": "Water S"
+        }
+      ],
       "affinity": "0%",
       "slots": 0,
       "bonus": null,

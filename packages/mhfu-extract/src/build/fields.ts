@@ -28,14 +28,12 @@ export type FieldKind =
   | "materials"
   /** Weapon upgrade-tree names (`improve_from`/`improve_to`), compared as a set of game IDs. */
   | "weapon-refs"
-  /** Unordered list of plain values (bow/bowgun `coatings`, `elements`). */
+  /** Unordered list of plain values (bow/bowgun `coatings`, `elements`, `rapid_fire`). */
   | "set"
   /** A percentage (`"10%"`, `"-5%"`, or a bare `"0"`), compared by its number. */
   | "percent"
   /** Bowgun `{ name, capacity }[]` ammo lists, compared by ammo name (trimmed). */
   | "ammo"
-  /** A `|`-joined list (`rapid_fire`), compared as a set of trimmed entries; null is empty. */
-  | "joined-set"
   /** A number written as a string, with or without a sign (weapon `bonus`: `"+10"`, bowguns `"10"`), compared by its number. */
   | "signed-number"
   /** Hunting horn `{ combo, effect, … }[]` melody lists, compared as a set of whole melodies (combo in order). */
@@ -217,15 +215,6 @@ function ammoKeys(value: unknown): string[] {
     .sort();
 }
 
-function joinedKeys(value: unknown): string[] {
-  if (typeof value !== "string") return [];
-  return value
-    .split("|")
-    .map((v) => v.trim())
-    .filter((v) => v !== "")
-    .sort();
-}
-
 /** `"+10"`, `"10"` or `10` as 10; null, `""` and anything else non-numeric as null. */
 function signedNumber(value: unknown): number | null {
   if (typeof value === "number") return value;
@@ -281,8 +270,6 @@ export function canonical(
     }
     case "ammo":
       return JSON.stringify(ammoKeys(value));
-    case "joined-set":
-      return JSON.stringify(joinedKeys(value));
     case "signed-number":
       return JSON.stringify(signedNumber(value));
     case "melodies":
@@ -474,7 +461,6 @@ export function toSite(
     case "scalar":
     case "set":
     case "ammo":
-    case "joined-set":
     case "signed-number":
     case "melodies":
       return disc;

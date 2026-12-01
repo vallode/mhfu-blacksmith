@@ -31,6 +31,7 @@ import {
   readBowgunShotTable,
   readRapidFireTable,
   type BowgunModLevel,
+  type RapidFireAmmo,
 } from "../tables/gunner.js";
 import type { TableAddressResolver } from "../tables/resolver.js";
 import { decodeBowCoatings, type GunnerWeapon, type WeaponTypeName } from "../tables/weapons.js";
@@ -153,14 +154,16 @@ export function emitBowgunAmmo(
   return out;
 }
 
-/** Rapid fire ammo joined with `|` as the site writes it, or null. */
-export function emitRapidFire(flags: number | undefined): string | null {
+/** Rapid fire ammo in bit order, each once, or null. */
+export function emitRapidFire(flags: number | undefined): RapidFireAmmo[] | null {
   if (!flags) return null;
-  const names: string[] = [];
-  RAPID_FIRE_BITS.forEach((name, bit) => {
-    if ((flags >>> bit) & 1 && !names.includes(name)) names.push(name);
+  const out: RapidFireAmmo[] = [];
+  RAPID_FIRE_BITS.forEach((ammo, bit) => {
+    if (!((flags >>> bit) & 1)) return;
+    if (out.some((a) => a.name === ammo.name && a.level === ammo.level)) return;
+    out.push({ ...ammo });
   });
-  return names.length > 0 ? names.join("|") : null;
+  return out.length > 0 ? out : null;
 }
 
 /** A bow's charge shots: `RecoilCharge + 1` levels of its `BowChargeTable` row, at most 4. */

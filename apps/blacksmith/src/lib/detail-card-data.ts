@@ -89,7 +89,13 @@ function weaponStats(w: Weapon): CardStat[] {
   }
   if (w.reload) stats.push({ label: "Reload", value: w.reload });
   if (w.recoil) stats.push({ label: "Recoil", value: w.recoil });
-  if (w.rapid_fire) stats.push({ label: "Rapid fire", value: w.rapid_fire, wide: true });
+  if (w.rapid_fire?.length) {
+    stats.push({
+      label: "Rapid fire",
+      value: w.rapid_fire.map((a) => (a.level ? `${a.name} Lv${a.level}` : a.name)).join(" · "),
+      wide: true,
+    });
+  }
   if (w.shots?.length) {
     stats.push({
       label: "Charge",

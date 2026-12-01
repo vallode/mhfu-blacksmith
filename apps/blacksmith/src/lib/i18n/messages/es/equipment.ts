@@ -130,6 +130,7 @@ export const equipment: Messages["equipment"] = {
     maxAttack: "Ataque máx.:",
     recoil: "Retroceso:",
     reload: "Recarga:",
+    rapidFireLegend: "Verde: disparo rápido",
     affinity: "Afinidad:",
     /** The Damage tab: effective raw and element at the best sharpness, then with Sharpness +1. */
     damage: {
