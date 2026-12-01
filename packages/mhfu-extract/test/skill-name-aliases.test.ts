@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { loadEnums } from "../src/strings/enums.js";
+import { nameTables } from "../src/strings/names.js";
 import {
   canonicalDecorationSkill,
   canonicalSkillName,
@@ -8,7 +8,7 @@ import {
 } from "../src/overlay/skill-name-aliases.js";
 import { diffFile, normalizeCommittedItem } from "../src/cli/diff.js";
 
-const SKILL_NAMES = new Set(loadEnums().get("SkillID"));
+const SKILL_NAMES = new Set(nameTables().SkillID);
 
 /**
  * Pin real entries from `skill-name-aliases.json`. The armor pairs come

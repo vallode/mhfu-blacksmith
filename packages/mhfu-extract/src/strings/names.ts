@@ -26,7 +26,6 @@ export type NameTable =
   | "LegArmorID"
   | "WepBMID"
   | "WepGunID"
-  | "AncRustID"
   | "SkillID"
   | "BowChargeID"
   | "ItemID"

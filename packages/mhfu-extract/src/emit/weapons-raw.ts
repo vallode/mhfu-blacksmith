@@ -4,10 +4,10 @@
  * shipping disc bytes (vallode/mhfu-blacksmith#33, affinity).
  *
  * Per weapon: its table (`bm` = `WepBMValues`, `gun` = `WepGunValues`),
- * `index` (the `WepBMID`/`WepGunID` enum position), the resolved name and
+ * `index` (the `WepBMID`/`WepGunID` ID), the resolved name and
  * type, every byte of the struct, and the decoded fields. The class
- * modifier table is included too. Names come from the enum tables already
- * in this repo (`strings/enums.ts`), not from the disc.
+ * modifier table is included too. Names come from the built-in table
+ * (`strings/names.ts`), not from the disc being read.
  */
 import type { BinaryReader } from "../binary/reader.js";
 import {
