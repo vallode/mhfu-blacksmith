@@ -25,6 +25,16 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2026.12.01.8",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "camera.fov",
+        text: "Your House keeps the game's own field of view, so a wider one no longer shows the sky past its walls. The village, the Gathering Hall, the Felyne Kitchen and quests keep the one you chose.",
+      },
+    ],
+  },
+  {
     version: "2026.12.01.7",
     savesCarryOver: true,
     changes: [

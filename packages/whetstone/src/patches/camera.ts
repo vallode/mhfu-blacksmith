@@ -34,7 +34,10 @@
  *   the word before, and tail-call the perspective builder. Those floats are
  *   the disc's field of view and screen ratio, so they work with no blob,
  *   from the title screen; the blob changes them to the save's choices and
- *   zeroes +0x10 to have the projection rebuilt.
+ *   zeroes +0x10 to have the projection rebuilt. In the Hunter's House
+ *   (stage 0x42, the followed hunter's `+0x29A`; the renderer's `+0xA84` is
+ *   that hunter), a stage set whose walls stop where the game's camera
+ *   doesn't look, the blob sets the game's own field of view instead.
  * - A screen ratio is a frame meant to be stretched to a screen of that
  *   shape: the scene is built that much narrower or wider, so it comes out
  *   in proportion once stretched. On a narrower screen than the game's the

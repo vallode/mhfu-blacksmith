@@ -11,6 +11,12 @@
  * the save's choices, and has the projection rebuilt. The code itself never
  * changes at run time. ratio.c keeps what's drawn flat in shape.
  *
+ * The Hunter's House is built like a stage set: its walls stop where the
+ * game's camera doesn't look, and the village's sky is drawn behind them. So
+ * while the hunter the camera follows is in the House, the field of view is
+ * the game's own (still adjusted for the screen ratio); entering or leaving
+ * it, seen once a frame on the pad hook, rebuilds the projection.
+ *
  * Distance: the camera follows the hunter with presets from a block the
  * stage brings (or the EBOOT's own), which the renderer points to. Once a
  * frame, on the pad hook (every task: the village too), a block the camera
@@ -88,6 +94,9 @@ static const float tilt_rates[CHOICES] = {0.0f, DEGREES_A_SECOND(30), DEGREES_A_
 
 /* The renderer. */
 #define BUILT_FOV 0x10 /* the field of view the projection was last built with */
+#define SUBJECT 0xa84  /* the entity the camera follows: the hunter */
+#define STAGE 0x29a    /* its stage ID (u16) */
+#define HOUSE 0x42     /* the Hunter's House (stage066.ovl) */
 #define LEVELS 5 /* the u32 at rf_camera_level - 1: the tilt step, 0 (the highest) to 4 */
 #define MIDDLE 2 /* preset 1, the usual camera */
 static const u8 level_presets[LEVELS] = {4, 0, 1, 2, 3};
@@ -173,11 +182,19 @@ static void write_float(u32 *at, float f) {
   *(volatile u32 *)at = word.u;
 }
 
+/* Whether the camera follows a hunter in the House. */
+static int in_house(void) {
+  const u8 *r = renderer();
+  const u8 *h = r ? *(u8 *const *)(r + SUBJECT) : 0;
+  return in_ram(h) && *(const u16 *)(h + STAGE) == HOUSE;
+}
+static int housed; /* the projection's field of view is the game's own, for the House */
+
 static void apply_projection(void) {
   const u32 ratio = aspect();
   write_float(rf_aspect_factor, aspect_factors[ratio]);
   if (rf_ratio_set) rf_ratio_set(aspect_factors[ratio]);
-  write_float(rf_fov_scale, fov_scales[ratio][fov()]);
+  write_float(rf_fov_scale, fov_scales[ratio][housed ? 0 : fov()]);
   u8 *r = renderer();
   if (r) *(volatile u32 *)(r + BUILT_FOV) = 0; /* differs from the angle: rebuilt next frame */
 }
@@ -280,6 +297,10 @@ static void tilt_all(u32 *presets, const float *usual, float s) {
 static void follow(u8 *ctrl) {
   u8 *r = renderer();
   if (!r) return;
+  if (in_house() != housed) {
+    housed = !housed;
+    apply_projection();
+  }
   u32 *b = *(u32 **)(r + BLOCK);
   if (!in_ram(b)) return;
   u32 *presets = b + 8;
@@ -446,7 +467,7 @@ static const struct rf_setting aspect_setting = {
 };
 static const struct rf_setting fov_setting = {
     "Field of view",
-    "How wide the camera sees.\nWIDE, WIDER and WIDEST are\n1.15, 1.25 and 1.4 times\nthe game's own.",
+    "How wide the camera sees.\nWIDE, WIDER and WIDEST are\n1.15, 1.25 and 1.4 times\nthe game's own, except in\nyour House.",
     fov_names,
     CHOICES,
     fov,
@@ -483,6 +504,7 @@ void rf_camera_init(u32 reason, u8 *save) {
   pitch_saved = 2.0f; /* none */
   holding = held1 = held2 = 0;
   last_time = sceKernelGetSystemTimeLow() - FRAME;
+  housed = in_house();
   apply_projection();
   rf_on(RF_HOOK_PAD, follow);
   if (rf_add_setting) {
