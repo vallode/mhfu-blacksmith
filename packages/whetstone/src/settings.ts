@@ -49,6 +49,7 @@ export interface WhetstoneSettings {
   "farm.harvestAll": boolean;
   "pouch.bulkCombine": boolean;
   "pouch.itemSets": boolean;
+  "guild.perks": boolean;
   "monsterList.slainCaptured": boolean;
   "boot.skip": "normal" | "title" | "village";
 }
@@ -459,6 +460,14 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     help: "The Item Box gets an Item Sets row: 16 pouch loadouts. Register the pouch as a set, name it, then load it in one press: the pouch goes to the box and the set's items come back out.",
     type: { kind: "boolean" },
     default: true,
+  },
+  {
+    key: "guild.perks",
+    section: "Guild Hall",
+    label: "Guild perks",
+    help: "The Guild Hall Felyne keeps a tree of perks Guild Points buy for good, opened by hunting each monster, questing in each area and more.",
+    type: { kind: "boolean" },
+    default: false,
   },
   {
     key: "smithy.improvePips",

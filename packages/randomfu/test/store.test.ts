@@ -170,7 +170,7 @@ test("armor.start draws a new hunter's armor from what a new hunter can wear, ap
     FIXTURE_ARMOR.some((a) => a.slot === slot && a.index === id && (a.hunterType & 7) === 7);
   const seen = new Set<string>();
   for (const start of ["rank", "any"] as const) {
-    for (const seed of ["a", "b", "c", "d", "e", "f"]) {
+    for (const seed of "abcdefghijkl".split("")) {
       for (const shuffles of [[], ["armor"], ["weapons", "armor"]] as const) {
         const settings = settingsWith(seed, [...shuffles], { "armor.start": start });
         const result = randomize(game, settings);

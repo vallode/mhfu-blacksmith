@@ -50,7 +50,10 @@ import {
   SH,
   codeSegment,
   findUnique,
+  jumpTarget,
   luiLwAddress,
+  maskWord,
+  signed16,
 } from "./mips.js";
 
 /**
@@ -101,6 +104,108 @@ export interface PoogieLuckOptions {
    * once in 30,000 picks).
    */
   guaranteed?: boolean;
+  /** Poogie's Pen: the Guild perks chart is on (`guild.perks`), so its perks' bits count. */
+  perks?: boolean;
+  /**
+   * For testing in game: Bonded starts at least this high, so Poogie's Pen's
+   * perks can be tried without thousands of pets.
+   */
+  bonded?: number;
+  /** `lobby_task`'s code and load address, for Gentle Hands' pet action. */
+  lobby?: { buf: Buffer; base: number };
+}
+
+/**
+ * Gentle Hands: the hunter's pet action in `lobby_task` (EU 0x09AACFF4):
+ * `lh $a0, 0x698($s1)` (the frame count), `slti $v1, $a0, 280` (a tumble from
+ * 280), `bnezl`, `slti $v1, $a0, 268`, `li $v1, 3`, `b`, `sb $v1, 0x69A($s1)`.
+ */
+export const PET_SIGNATURE = [
+  0x86240698, 0x28830118, 0x54600004, 0x2883010c, 0x24030003, 0x10000019, 0xa223069a,
+].map(maskWord);
+/** The hunters' action byte, which `lobby_task`'s action dispatch switches on. */
+const ACTION = 0x299;
+/** The pet action's number in that switch. */
+const PET_ACTION = 0x1f;
+/** The pet action's handler, from its start to the signature, is about 0x330 bytes. */
+const PET_REACH = 0x800;
+
+export interface PetSites {
+  /** The signature's first word, and that word, to tell `lobby_task` is loaded. */
+  site: number;
+  word: number;
+  /** The EBOOT's `hunter(object, index)` and the global holding the object. */
+  hunter: number;
+  hunters: number;
+}
+
+/**
+ * The pet action and the local hunter, or why not. The action is entry
+ * 0x1F of the hunter's action dispatch (`lbu $v1, 0x299(hunter)`, `sltiu
+ * $at, $v1, 0x20`, then its table by `lui`/`addiu`), a case that calls the
+ * handler holding the signature. The hunter is `hunter(*hunters,
+ * save[0x28])`, which the EBOOT calls the same way many times: `lui $v0`,
+ * `lw $a0, lo($v0)`, `lbu $a1, 0x28($v1)`, `jal hunter`.
+ */
+export function findPetSites(
+  eboot: Buffer,
+  lobby: { buf: Buffer; base: number },
+): PetSites | string {
+  const { buf, base } = lobby;
+  const mismatch = "lobby_task's pet code doesn't match";
+  const [site] = findUnique(buf, { offset: 0, vaddr: base, size: buf.length }, [PET_SIGNATURE]);
+  if (site == null) return mismatch;
+  const at = (vaddr: number) => {
+    const o = vaddr - base;
+    return o >= 0 && o + 4 <= buf.length ? buf.readUInt32LE(o) : null;
+  };
+  // The dispatch whose entry 0x1F leads to the signature.
+  let dispatches = 0;
+  for (let o = 0; o + 40 <= buf.length; o += 4) {
+    const lbu = buf.readUInt32LE(o);
+    if (lbu >>> 26 !== 0x24 || (lbu & 0xffff) !== ACTION) continue;
+    const reg = (lbu >>> 16) & 31;
+    const sltiu = buf.readUInt32LE(o + 4);
+    if (sltiu >>> 26 !== 0x0b || ((sltiu >>> 21) & 31) !== reg || (sltiu & 0xffff) !== 0x20)
+      continue;
+    let hi: number | null = null;
+    let table: number | null = null;
+    for (let k = 2; k < 10 && table === null; k++) {
+      const w = buf.readUInt32LE(o + k * 4);
+      if (w >>> 26 === 0x0f) hi = (w & 0xffff) << 16;
+      else if (hi !== null && w >>> 26 === 0x09) table = (hi + signed16(w & 0xffff)) >>> 0;
+    }
+    // The case calls the action's handler: `jal handler`, first thing.
+    const entry = table === null ? null : at(table + PET_ACTION * 4);
+    const call = entry === null ? null : at(entry);
+    const handler = call !== null && call >>> 26 === 0x03 ? jumpTarget(call, entry!) : null;
+    if (handler !== null && handler <= site && site - handler < PET_REACH) dispatches++;
+  }
+  if (dispatches !== 1) return mismatch;
+
+  const segment = codeSegment(eboot);
+  if (!segment) return "the EBOOT isn't an ELF";
+  const calls = new Map<string, number>();
+  const end = segment.offset + segment.size;
+  for (let o = segment.offset; o + 16 <= end; o += 4) {
+    const lui = eboot.readUInt32LE(o);
+    const lw = eboot.readUInt32LE(o + 4);
+    if (lui >>> 16 !== 0x3c02 || lw >>> 16 !== 0x8c44) continue;
+    if (eboot.readUInt32LE(o + 8) !== 0x90650028) continue;
+    const jal = eboot.readUInt32LE(o + 12);
+    if (jal >>> 26 !== 0x03) continue;
+    const key = `${luiLwAddress(lui, lw)},${jumpTarget(jal, segment.vaddr + (o - segment.offset) + 12)}`;
+    calls.set(key, (calls.get(key) ?? 0) + 1);
+  }
+  const [best] = [...calls].sort((a, b) => b[1] - a[1]);
+  if (!best || best[1] < 3) return "the EBOOT's hunter lookup doesn't match";
+  const [hunters, hunter] = best[0].split(",").map(Number) as [number, number];
+  // hunter(object, index): `object[3 + index]` for an index under 6.
+  const word = (vaddr: number) => eboot.readUInt32LE(segment.offset + (vaddr - segment.vaddr));
+  if (word(hunter + 0x24) !== 0x8c42000c || word(hunter + 0x28) !== 0x03e00008) {
+    return "the EBOOT's hunter lookup doesn't match";
+  }
+  return { site, word: at(site)!, hunter, hunters };
 }
 
 export const poogieObjects = () => decodeObjects(POOGIE_OBJECTS);
@@ -191,6 +296,10 @@ export function preparePoogieLuck(
   // The game's picker loads the RNG's context and calls it at +0x64.
   const rngContext = luiLwAddress(word(picker + 0x64), word(picker + 0x68));
   const rng = (((word(picker + 0x6c) & 0x03ffffff) << 2) | (picker & 0xf0000000)) >>> 0;
+  // Gentle Hands needs the pet action; without it, the rest of Poogie's Pen still goes in.
+  const petFound =
+    options.perks && options.lobby ? findPetSites(vanillaEboot, options.lobby) : null;
+  const pet = typeof petFound === "string" ? null : petFound;
 
   return {
     pick: { picker, prologue: [word(picker), word(picker + 4)] },
@@ -198,6 +307,12 @@ export function preparePoogieLuck(
       rf_pick_rand: rng,
       rf_pick_rng: rngContext,
       rf_poogie_test_rolls: options.guaranteed ? GUARANTEED_ROLLS : 1,
+      rf_poogie_perks: options.perks ? 1 : 0,
+      rf_poogie_test_bonded: Math.max(0, Math.min(0xffff, Math.floor(options.bonded ?? 0))),
+      rf_poogie_pet_site: pet?.site ?? 0,
+      rf_poogie_pet_word: pet?.word ?? 0,
+      rf_poogie_hunter: pet?.hunter ?? 0,
+      rf_poogie_hunters: pet?.hunters ?? 0,
     },
     finish(applied) {
       if (!applied) {
@@ -223,6 +338,17 @@ export function preparePoogieLuck(
       ];
       if (options.guaranteed) {
         notes.push("Test build: a happy Poogie always gives the rarest reward. Not for play.");
+      }
+      if (options.perks) {
+        notes.push(
+          "Poogie's Pen: the Guild perks chart's Poogie island, gated by Bonded (hunts cleared after a happy pet), makes the luck stronger and more frequent.",
+        );
+        if (typeof petFound === "string") {
+          notes.push(`Gentle Hands isn't in: ${petFound}.`);
+        }
+      }
+      if (options.bonded) {
+        notes.push(`Test build: Bonded starts at ${options.bonded}. Not for play.`);
       }
       return {
         title: TITLE,
