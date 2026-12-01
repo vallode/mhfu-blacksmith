@@ -26,6 +26,7 @@ export interface WhetstoneSettings {
   "weapons.elementMotionFrom": number;
   "monsterAi.aggression": "off" | "more" | "relentless";
   "monsterAi.reach": "off" | "less" | "rarely";
+  "monsterAi.combos": boolean;
   "mods.buttonIcons": "psp" | "xbox" | "nintendo" | "playstation" | "keyboard";
   "camera.aspect": "16:9" | "16:10" | "3:2" | "4:3" | "18:9" | "19.5:9" | "20:9" | "21:9" | "32:9";
   "camera.hudEdges": boolean;
@@ -123,6 +124,14 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
       ],
     },
     default: "off",
+  },
+  {
+    key: "monsterAi.combos",
+    section: "Monster stats",
+    label: "Combos",
+    help: "Tigrex chains its moves into combos that punish what you do after the first one: a charge that brakes into a spin, three bites in a row, a spin into a pounce, rocks or a roar into a charge, a charge that follows up by how far you got away, and more. A combo's moves follow each other without the usual recovery, about a third of its attacks are combos (half when it's enraged), and its bite, lunge, spin, rocks and pounce wind up a quarter faster. Its own moves all stay.",
+    type: { kind: "boolean" },
+    default: false,
   },
   {
     key: "mods.buttonIcons",

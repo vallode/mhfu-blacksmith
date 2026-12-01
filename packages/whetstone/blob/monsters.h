@@ -25,10 +25,12 @@
  * percent its animation goes faster once a move is past its last hit, and
  * through all of a move whose only hits are light contact, like a turn
  * (rf_boost_speed; the table is `rf_motion_tails`, which src/patches/
- * aggression.ts builds).
+ * aggression.ts builds). `haste` is the percent its animation goes faster
+ * right now, whatever the move (rf_boost_haste): a booster that knows the
+ * move (combos.c's wind-ups) says when.
  */
 typedef struct {
-  u16 hp, attack, defense, idle, speed;
+  u16 hp, attack, defense, idle, speed, haste;
 } rf_boost;
 
 /*
@@ -65,6 +67,11 @@ static inline void rf_boost_idle(rf_boost *b, u32 frames) {
 /* Speeds up its recoveries and turns by `percent`, or more if another booster says so. */
 static inline void rf_boost_speed(rf_boost *b, u32 percent) {
   if (percent > b->speed) b->speed = (u16)percent;
+}
+
+/* Speeds up its animation by `percent` this frame, or more if another booster says so. */
+static inline void rf_boost_haste(rf_boost *b, u32 percent) {
+  if (percent > b->haste) b->haste = (u16)percent;
 }
 
 /* A monster whose species has a stat set: large, not small. */
