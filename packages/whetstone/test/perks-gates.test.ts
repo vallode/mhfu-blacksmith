@@ -247,7 +247,7 @@ test("G_VILLAGE is each star's key quests, found from the Village urgents", () =
   const h = hall();
   h.open();
   h.press(CROSS);
-  h.go([LEFT, LEFT, LEFT]); // Kitchen Hand: Village 3★
+  h.go([LEFT, DOWN, LEFT, LEFT, LEFT]); // Kitchen Hand: Village 3★
   assert.equal(h.chosen(), "Kitchen Hand");
   assert.match(h.shown().at(-3)!, /^  3  /);
   assert.match(chip(h), /^~C19/, "the 3★ gate isn't met yet");
@@ -266,7 +266,7 @@ test("hunts are the save's lifetime captures plus kills for a monster and its va
   h.cpu.setU16(SLAIN + 68 * 2, 5);
   h.open();
   h.press(CROSS);
-  h.go([LEFT, 0x10, LEFT]); // Bulldrome Sighting: Hunted 15
+  h.go([0x10, 0x10, 0x10]); // Bulldrome Sighting: Hunted 15
   assert.equal(h.chosen(), "Bulldrome Sighting");
   assert.match(h.shown().at(-3)!, /^Hunted 14\/15  /);
   h.cpu.setU16(SLAIN + 68 * 2, 6);
