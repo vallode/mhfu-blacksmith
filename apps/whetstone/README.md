@@ -4,13 +4,16 @@ Whetstone's front end: the overhaul (`packages/whetstone`) as a static web
 app that runs entirely in the browser. It has three pages: an about page
 (`index.html`), a FAQ (`faq.html`), and the builder (`build.html`). The
 builder goes step by step: pick your ISO, pick a preset (or load a shared
-settings string or file), go through the mods a group at a time (Camera,
-HUD, Quality of life, Monsters & Poogie, Boot & buttons) or skip them,
+settings string or file), go through the mods a group at a time (Quality of life, Monsters, Boot &
+buttons) or skip them,
 review, and download the patched ISO and its log. Nothing is uploaded.
 
 The option steps and presets are in `steps.ts`: each step lists
-`OptionDef.section`s of `WHETSTONE_OPTIONS`, and a section no step lists
-gets a step of its own, so new options always show up. The presets only
+`OptionDef.section`s of `PAGE_OPTIONS`, and a section no step lists
+gets a step of its own, so new options always show up. `PAGE_OPTIONS` is
+`WHETSTONE_OPTIONS` but the Camera and HUD sections (`IN_GAME_SECTIONS`):
+those are switched in game from the START menu's Whetstone entry, so the
+page leaves them at their defaults, also in settings it loads. The presets only
 pick option values; the defaults stay in the library, since randomfu's
 settings strings depend on them.
 
@@ -25,7 +28,7 @@ and the links between the pages), which `build.mjs` puts in place of
 ```bash
 # from apps/whetstone, or `pnpm --filter whetstone-web <script>` from the root
 pnpm build          # builds dist/: the three pages, app.js, worker.js
-pnpm test           # unit tests (steps and presets, the browser shims, the node map preview)
+pnpm test           # unit tests (steps and presets, the browser shims)
 ```
 
 `.claude/launch.json`'s `whetstone` entry builds and serves `dist/` on

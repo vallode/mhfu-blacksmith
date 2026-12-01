@@ -95,7 +95,7 @@ import {
   targetCameraReport,
 } from "./patches/target-camera.js";
 import { notApplied, type Report } from "./report.js";
-import type { WhetstoneSettings } from "./settings.js";
+import type { ExtraModSettings, WhetstoneSettings } from "./settings.js";
 
 /** A call site no call has, for a feature whose call didn't go in. */
 const NO_SITE = 0xffff;
@@ -166,10 +166,12 @@ export interface ModsResult {
 export function applyMods(
   game: GameData,
   edits: Edits,
-  settings: WhetstoneSettings,
+  settings: WhetstoneSettings & Partial<ExtraModSettings>,
   options: ModsOptions = {},
 ): ModsResult {
   const reports: Report[] = [];
+  // Whetstone's own settings leave out the extras: Poogie's luck is in, nodes and paint are perks.
+  const poogieOn = settings["poogie.enabled"] ?? true;
   const monsterName = monsterNames(game);
 
   const aggression = settings["monsterAi.aggression"];
@@ -234,7 +236,7 @@ export function applyMods(
         `Code loader demo: Guild Cards are capped at ${loader.kept} and every save load adds 1000z. This disc is not for play.`,
       );
     }
-    if (settings["poogie.enabled"]) {
+    if (poogieOn) {
       const why = "the loader demo's blob replaces its code";
       reports.push({
         title: "Poogie",
@@ -467,7 +469,7 @@ export function applyMods(
     // Poogie only needs the pad hook, so it doesn't wait on the HUD and reward code matching.
     const hookSites =
       typeof sites !== "string" ? sites : game.eboot ? findPadSites(game.eboot) : sites;
-    const poogie = !settings["poogie.enabled"]
+    const poogie = !poogieOn
       ? null
       : typeof hookSites === "string"
         ? hookSites

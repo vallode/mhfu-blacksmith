@@ -77,8 +77,6 @@ Guild Cards at 3 (see "Code loader"); the table says which.
 | `weapons.elementMotionFrom` | 26       | The motion value they start growing from (10 to 40; lower is stronger)                                                           |
 | `monsterAi.aggression`      | `off`    | `off`, `more` (attacks ×2, idle ≤ 1 s, recoveries 50% faster) or `relentless` (×4, ⅓ s, recoveries ×2)                           |
 | `monsterAi.reach`           | `off`    | `off`, `less` (takeoffs and burrows ÷3, area and lost-hunter times ×2) or `rarely` (÷8, ×4)                                      |
-| `mods.nodeMap`              | off      | Mark gathering, mining and bug nodes on the area map pictures                                                                    |
-| `paint.stays`               | off      | A painted monster stays on the area map until the quest ends                                                                     |
 | `mods.buttonIcons`          | `psp`    | `xbox`, `nintendo`, `playstation` or `keyboard` draws that set's icons                                                           |
 | `camera.aspect`             | `16:9`   | Draws the world for a `16:10`, `3:2`, `4:3`, `18:9`, `19.5:9`, `20:9`, `21:9` or `32:9` screen, the picture stretched to fill it |
 | `camera.hudEdges`           | `true`   | On a narrower screen, keeps the quest HUD at the top and bottom of it                                                            |
@@ -86,12 +84,11 @@ Guild Cards at 3 (see "Code loader"); the table says which.
 | `camera.distance`           | `normal` | How far back the camera sits: `far`, `farther` or `farthest`, ×1.15 to ×1.5 (caps Guild Cards)                                   |
 | `camera.tilt`               | `steps`  | D-pad up/down tilt the camera smoothly while held: `slow`, `smooth` or `fast`                                                    |
 | `camera.photoMode`          | off      | L+R+START in a quest stops the game and hides the HUD; the camera flies free (caps Guild Cards)                                  |
-| `camera.target`             | off      | L turns the camera to a large monster: `tap` (once) or `follow` (keeps it in view)                                               |
+| `camera.target`             | `tap`    | L turns the camera to a large monster: `tap` (once) or `follow` (keeps it in view); `off` in randomfu                            |
 | `quest.endWait`             | `normal` | The wait after a quest: `short` (20 s for every quest) or `instant` (straight to the rewards)                                    |
 | `hud.monsterHp`             | off      | Large monsters' health under your name plate: `painted` or `always` (caps Guild Cards)                                           |
 | `hud.damageNumbers`         | off      | Numbers at the part each of your hits strikes: `total` or `split` element (caps Guild Cards)                                     |
 | `hud.attackHitboxes`        | off      | Shade every monster attack that can hit right now, over the scene (caps Guild Cards)                                             |
-| `poogie.enabled`            | on       | A happy pet before a hunt makes its rewards rarer, more so as affection grows (caps Guild Cards)                                 |
 | `elites.enabled`            | off      | Some large monsters are stronger elites, and their quests pay more (caps Guild Cards)                                            |
 | `elites.chance`             | 12       | Each large monster's chance of being an elite, in percent                                                                        |
 | `quests.keyLabel`           | off      | A yellow ★ in the quest counter's card's top right corner when it shows a key quest (caps Guild Cards)                           |
@@ -100,9 +97,28 @@ Guild Cards at 3 (see "Code loader"); the table says which.
 | `farm.harvestAll`           | on       | △ at the farm's Item Box sends everything the farm holds to the Item Box (caps Guild Cards)                                      |
 | `pouch.bulkCombine`         | on       | The pouch's Combine asks how many at "Combine?" and makes them all at once (caps Guild Cards)                                    |
 | `pouch.itemSets`            | on       | An Item Sets row in the Item Box's menu: 16 pouch loadouts to register and load in one press (caps Guild Cards)                  |
-| `guild.perks`               | off      | The Guild Hall Felyne keeps a tree of perks that Guild Points will buy for good (caps Guild Cards)                               |
+| `guild.perks`               | on       | The Guild Hall Felyne keeps a tree of perks that Guild Points will buy for good (caps Guild Cards); off in randomfu              |
 | `monsterList.slainCaptured` | off      | The Monster List's card shows slain and captured counts, from the save, in place of one hunted count                             |
 | `boot.skip`                 | `normal` | A faster start: `title` (no notice, logos or intro movie) or `village` (straight into the last hunter)                           |
+
+The web app's builder leaves out the Camera and HUD sections: they're
+switched in game (START → Whetstone), so a disc starts at their defaults.
+randomfu keeps its own `camera.target` and `guild.perks` defaults (off), so
+its settings strings make the discs they made before.
+
+Three mods aren't Whetstone options: Whetstone's discs always have Poogie's
+luck, and get gathering nodes on the map and paint that stays from Guild
+perks (Surveys, the Field Pouch). randomfu still offers all three
+(`EXTRA_MOD_OPTIONS`, which `applyMods` reads as `ExtraModSettings`):
+
+| Setting          | Default | What it does                                                                                     |
+| ---------------- | ------- | ------------------------------------------------------------------------------------------------ |
+| `mods.nodeMap`   | off     | Mark gathering, mining and bug nodes on the area map pictures                                    |
+| `paint.stays`    | off     | A painted monster stays on the area map until the quest ends                                     |
+| `poogie.enabled` | on      | A happy pet before a hunt makes its rewards rarer, more so as affection grows (caps Guild Cards) |
+
+Older Whetstone settings strings and files that carry them still load; the
+keys are dropped.
 
 ## Element by motion value
 
@@ -276,7 +292,7 @@ frames }` pairs, then `{ -1, default }`), plus 0 to 3 minutes the game
 
 ## Nodes on the map
 
-**Nodes on the map** (`mods.nodeMap`, `src/patches/node-map.ts`) draws a
+**Nodes on the map** (`mods.nodeMap`, randomfu only, `src/patches/node-map.ts`) draws a
 3x3 marker for every gathering (green), mining (orange) and bug catching
 (yellow) node onto the map screen's textures (`cockpit/map<N>.tmh`, 160x160,
 8-bit swizzled, RGBA8888 palette). Positions come from the quests' node
@@ -857,7 +873,8 @@ shading hasn't been played yet, nor JP.
 
 ## Poogie's luck
 
-`poogie.enabled` (Modifications → Poogie in randomfu's web app, on by default).
+`poogie.enabled` (Modifications → Poogie in randomfu's web app, on by default;
+always in on Whetstone's discs).
 Pet Poogie at home before a hunt: if it lies down happily, every carve,
 capture, break and quest reward in that hunt rolls twice and keeps the
 rarer entry. Poogie remembers how often it's been happy: after 50 happy
@@ -1672,7 +1689,8 @@ frame, hit and rewards hooks.
 
 ## Paint
 
-`paint.stays` keeps a Paintball's mark for the rest of the quest: the
+`paint.stays` (randomfu only; Whetstone's discs have it as a Guild perk) keeps a
+Paintball's mark for the rest of the quest: the
 painted monster stays on the area map, where the game drops it after ten
 minutes. It's a one-word patch of `game_task` (`src/patches/paint.ts`), no
 blob, so it doesn't cap Guild Cards.
