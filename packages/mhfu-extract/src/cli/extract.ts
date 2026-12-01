@@ -6,6 +6,10 @@
 import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { withDiscItemNames, type EmittedItem } from "../emit/items.js";
+import { emitSkills } from "../emit/skills.js";
+import { equipmentNames, ITEM_NAME_TABLE, SKILL_NAME_TABLE } from "../strings/skill-item-names.js";
+import { readSkillTable, SkillTableError } from "../tables/skills.js";
 import { BinaryReader } from "../binary/reader.js";
 import type { Region } from "../container/sfo.js";
 import { emitAll, writeEmitOutput, type EmitOutput } from "../emit/index.js";
@@ -499,6 +503,29 @@ export async function runExtract(options: ExtractOptions): Promise<ExtractionMan
     );
     if (options.raw) await writeRawDumps(options.out, reader, resolver);
     output = emitAll(reader, resolver, overlays.gameTask.reader);
+  }
+
+  // Item and skill names, and the skill table, from the same message file.
+  if (messages) {
+    const items = messages.tables?.[ITEM_NAME_TABLE];
+    const skills = messages.tables?.[SKILL_NAME_TABLE];
+    if (items && skills) {
+      const file = output["items.json"] as { items: EmittedItem[] };
+      output["items.json"] = { ...file, items: withDiscItemNames(file.items, items) };
+      try {
+        output["skills.json"] = { skills: emitSkills(readSkillTable(ebootBuf), skills) };
+      } catch (error) {
+        if (!(error instanceof SkillTableError)) throw error;
+        console.warn(`Warning: skipping skills.json. ${error.message}`);
+      }
+    } else console.warn(`Warning: ${messages.rel} has no item or skill names.`);
+    try {
+      output["equipment-names.json"] = equipmentNames(messages.tables ?? []);
+    } catch (error) {
+      console.warn(
+        `Warning: skipping equipment-names.json. ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
 
   // Found by shape, not address, so this is the same for every region. A

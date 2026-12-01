@@ -47,29 +47,37 @@ export function pageSettings(settings: WhetstoneSettings): WhetstoneSettings {
 
 const optionSteps: Step[] = [
   {
-    id: "comfort",
-    title: "Quality of life",
+    id: "quests",
+    title: "Quests",
     icon: "ticket",
     tint: "var(--color-gem-green)",
-    sections: [
-      "Reward screen",
-      "Pokke Farm",
-      "Guild Hall",
-      "Item pouch",
-      "Hair & Clothes",
-      "Improve pips",
-      "Key quests",
-      "Quest end",
-      "Monster List",
-    ],
-    intro: "Less waiting, fewer menus, and more on the game's own screens.",
+    sections: ["Reward screen", "Quest end", "Key quests", "Monster List"],
+    intro: "Less waiting after a hunt, and more on the quest board and Monster List.",
+  },
+  {
+    id: "village",
+    title: "Village & hall",
+    icon: "sac",
+    tint: "var(--color-gem-orange)",
+    sections: ["Guild Hall", "Item pouch", "Pokke Farm", "Improve pips", "Hair & Clothes"],
+    intro: "Fewer trips home and fewer menus between hunts.",
+  },
+  {
+    id: "perks",
+    title: "Guild perks",
+    icon: "coin",
+    tint: "var(--color-gem-yellow)",
+    sections: ["Guild perks"],
+    intro:
+      "A sea chart of perks at the Guild Hall Felyne, bought for good with Guild Points and opened by what you hunt and where you quest.",
   },
   {
     id: "monsters",
     title: "Monsters",
     icon: "dragon",
-    sections: ["Monster stats", "Elite monsters", "Weapons"],
-    intro: "How monsters fight, the odd elite, and element on heavy hits.",
+    sections: ["Monster stats", "Elite monsters", "Hunter's Pact", "Weapons"],
+    intro:
+      "How monsters fight, the odd elite, pacts for bigger rewards, and element on heavy hits.",
   },
   {
     id: "boot",
@@ -103,6 +111,7 @@ export const SECTION_ICONS: Record<string, Sprite> = {
   "Monster List": { icon: "scroll", tint: "var(--color-gem-orange)" },
   "Monster stats": { icon: "ko" },
   "Elite monsters": { icon: "monsters/elder-dragon", tint: "var(--color-gem-slate)" },
+  "Hunter's Pact": { icon: "scale", tint: "var(--color-gem-slate)" },
   Weapons: { icon: "fire" },
   Boot: { icon: "note", tint: "var(--color-gem-slate)" },
   Buttons: { icon: "ticket", tint: "var(--color-gem-yellow)" },

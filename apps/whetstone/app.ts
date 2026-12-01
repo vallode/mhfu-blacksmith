@@ -21,7 +21,7 @@ import {
   type WhetstoneKey,
   type WhetstoneSettings,
 } from "whetstone/src/settings.js";
-import { WHETSTONE_VERSION } from "whetstone/src/version.js";
+import { WHETSTONE_VERSION, formatWhetstoneVersion } from "whetstone/src/version.js";
 import type { Request, Response, Segment } from "./protocol.js";
 import {
   OPTION_STEPS,
@@ -487,7 +487,7 @@ function blocker(step: string): string | null {
     if (!iso) return "Choose your disc image first.";
     if (checking) return "Still checking your disc…";
     if (checkError) return checkError;
-    if (!discOk()) return "That disc isn't supported: use the EU, JP or FUC disc.";
+    if (!discOk()) return "That disc isn't supported: use the EU, US, JP or FUC disc.";
   }
   return null;
 }
@@ -607,7 +607,7 @@ async function checkFiles(): Promise<void> {
   checked(
     r.supported
       ? `${r.discId}${region} is supported. Ready when you are!`
-      : `${r.discId ?? "This disc"}${region} isn't supported (the EU, JP and FUC discs are).`,
+      : `${r.discId ?? "This disc"}${region} isn't supported (the EU, US, JP and FUC discs are).`,
     r.supported ? "ok" : "err",
   );
   render();
@@ -638,7 +638,8 @@ function droppable(): void {
 /**
  * For testing in game, from the address: `?poogie-test` makes a happy Poogie
  * always give the rarest reward, `?perks-board` opens the Guild perks' design
- * board at the Guild Hall Felyne, `?loader-demo` adds the code loader's demo,
+ * board at the Guild Hall Felyne, `?pact-test` starts the Hunter's Pact's
+ * milestones and Guild Points high, `?loader-demo` adds the code loader's demo,
  * and `?loader-memory` puts the loader's blob in memory it allocates instead
  * of Guild Card slots. None is for play.
  */
@@ -646,6 +647,7 @@ const params = new URLSearchParams(location.search);
 const testing = {
   poogieTest: params.has("poogie-test"),
   perksBoard: params.has("perks-board"),
+  pactTest: params.has("pact-test"),
   loaderDemo: params.has("loader-demo"),
   loaderMemory: params.has("loader-memory"),
 };
@@ -750,7 +752,7 @@ function init(): void {
         $("share-status"),
         version === WHETSTONE_VERSION
           ? "Loaded the settings string."
-          : `Loaded. It was made with Whetstone v${version} and this is v${WHETSTONE_VERSION}: the options are the same, the patches may differ.`,
+          : `Loaded. It was made with Whetstone ${formatWhetstoneVersion(version)} and this is ${WHETSTONE_VERSION}: the options are the same, the patches may differ.`,
         "ok",
       );
     } catch (error) {

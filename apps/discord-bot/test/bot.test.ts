@@ -396,7 +396,7 @@ describe("/sets", () => {
     const embed = edits[0]?.embeds?.[0];
     const url = new URL(embed?.url ?? "");
     assert.equal(url.pathname, "/set-builder/");
-    assert.deepEqual(url.searchParams.getAll("skill"), ["Evade +2", "Auto Reload"]);
+    assert.deepEqual(url.searchParams.getAll("skill"), ["Evade +2", "Auto-Reload"]);
     assert.equal(url.searchParams.get("type"), "gunner");
     assert.equal(url.searchParams.get("rank"), "g-rank");
     assert.deepEqual(url.searchParams.getAll("never"), ["Fatalis"]);

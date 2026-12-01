@@ -534,10 +534,11 @@ export function addCodeLoader(
   const entryHooks = hooks?.entryHooks ?? [];
   // Calls in game_task go straight to their entry in the blob, without the
   // cave's gate: game_task only runs in a quest, after a save load has loaded
-  // the blob, so they save the cave three words each.
+  // the blob, so they save the cave three words each. So do calls marked
+  // `afterSave`, which the game makes only with a save loaded.
   const direct = new Set(
     (hooks?.calls ?? []).flatMap((call, k) =>
-      call.overlay !== undefined && call.overlay === hooks?.gameTask ? [k] : [],
+      call.afterSave || (call.overlay !== undefined && call.overlay === hooks?.gameTask) ? [k] : [],
     ),
   );
   let blobCalls: number[] = [];

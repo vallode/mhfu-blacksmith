@@ -193,7 +193,7 @@ for (const [page, href] of Object.entries(pages)) {
 const assets = [
   "fonts/biz-udgothic-latin-400-normal.woff2",
   "fonts/biz-udgothic-OFL.txt",
-  "images/bg.png",
+  "images/bg.webp",
   "images/arrow.png",
   "images/loading.gif",
   "images/binoculars.png",

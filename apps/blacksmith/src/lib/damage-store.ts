@@ -3,6 +3,7 @@
  * page opens as it was left. The weapon is also in the page's URL
  * (`?weapon=<type>/<slug>`), which wins.
  */
+import { currentGearSlug } from "./renamed-gear";
 import { WEAPON_TYPES, type WeaponType } from "./constants";
 import {
   AFFINITY_SKILLS,
@@ -38,7 +39,7 @@ export const weaponKey = (w: WeaponRef) => `${w.type}/${w.slug}`;
 export function parseWeaponKey(key: string | null | undefined): WeaponRef | null {
   const [type, slug, ...rest] = (key ?? "").split("/");
   if (rest.length || !slug || !(WEAPON_TYPES as readonly string[]).includes(type!)) return null;
-  return { type: type as WeaponType, slug };
+  return { type: type as WeaponType, slug: currentGearSlug(`weapon/${type}`, slug) };
 }
 
 /** The calculator's page for a weapon. */

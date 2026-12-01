@@ -7,15 +7,15 @@ import { MAP_NAMES } from "mhfu-extract/src/tables/quest-maps.js";
 import type { ParsedQuest } from "mhfu-extract/src/quests/parser.js";
 import type { Edits } from "whetstone/src/edits.js";
 import type { GameData } from "whetstone/src/game/load.js";
-import {
-  BANDS,
-  questTier,
-  rewardRankBand,
-  type Band,
-  type Tier,
-} from "whetstone/src/game/tiers.js";
-import { collectRewardLists } from "../shuffles/monster-rewards.js";
+import { BANDS, questTier, type Band, type Tier } from "whetstone/src/game/tiers.js";
 import { collectRecipeSlots } from "../shuffles/recipes.js";
+
+// The drops are read in Whetstone, which the Hunter's Pact's rewards share.
+export {
+  readMonsterDrops,
+  rewardKind,
+  type MonsterDrop,
+} from "whetstone/src/game/monster-rewards.js";
 
 const BAND_SHORT: Record<Band, string> = { low: "LR", high: "HR", g: "G" };
 
@@ -38,46 +38,6 @@ const SHORT_MAPS: Record<string, string> = {
 export function mapLabel(map: number): string {
   const name = (MAP_NAMES[map] ?? `Map ${map}`).replace(/ \((Day|Night)\)$/, "");
   return SHORT_MAPS[name] ?? name;
-}
-
-/** A monster reward list's source as the guides name it: "carve", "tail", "capture" ... */
-export function rewardKind(source: string): string {
-  if (source === "body" || source.endsWith(" carve")) return "carve";
-  if (source.startsWith("break")) return "break";
-  return source;
-}
-
-export interface MonsterDrop {
-  emId: number;
-  /** "carve", "tail", "shiny", "capture" or "break". */
-  how: string;
-  band: Band;
-  itemId: number;
-  chance: number;
-}
-
-/**
- * Every carve, tail, shiny, capture and break entry of the Low, High and G
- * Rank reward lists, with the item `game_sub.ovl` now holds there.
- */
-export function readMonsterDrops(game: GameData, edits: Edits): MonsterDrop[] {
-  const sub = edits.dataFileNow(game.gameSub.index);
-  const out: MonsterDrop[] = [];
-  for (const list of collectRewardLists(game.gameSub.ovl)) {
-    const items = list.entries.map((entry, i) => ({
-      itemId: sub.readUInt16LE(list.offset + i * list.stride + 2),
-      chance: entry.chance,
-    }));
-    for (const ref of list.refs) {
-      const band = rewardRankBand(ref.rank);
-      if (!band) continue;
-      for (const { itemId, chance } of items) {
-        if (itemId !== 0)
-          out.push({ emId: ref.emId, how: rewardKind(ref.source), band, itemId, chance });
-      }
-    }
-  }
-  return out;
 }
 
 /**

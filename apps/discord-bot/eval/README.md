@@ -3,8 +3,8 @@
 How well a model turns a player's request into a set builder search.
 `cases.json` holds 36 requests, each with the answer a careful reader would
 give: other names for skills ("Razor Sharp", "Evasion +2"), Japanese, monster
-nicknames, armor the game names differently ("no Ukanlos armor" is
-Ucamulbas), cut-short names ("Wht Fatalis"), locks, slots and requests with
+nicknames, older spellings of armor names ("no Naruga armor" is Narga),
+cut-short names ("Rthlos Soul"), locks, slots and requests with
 no skills in them.
 
 Both the expected answer and the model's go through the bot's own

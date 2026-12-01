@@ -15,23 +15,6 @@
  * rolls a new item (first found within the scope), chance and amount for
  * every slot.
  */
-import type { OvlFile } from "mhfu-extract/src/container/ovl.js";
-import {
-  CAP_BREAK_ENTRY_SIZE,
-  CAP_BREAK_POINTER_COUNT,
-  CAPTURE_TYPE,
-  CARVE_INDEX_COUNT,
-  CARVE_INDEX_SIZE,
-  CARVE_KINDS,
-  CARVE_POINTER_COUNT,
-  CODE_CARVES,
-  REWARD_RANKS,
-  locateRewardTables,
-  readRewardList,
-  type RewardEntry,
-  type RewardRank,
-  type TablePair,
-} from "mhfu-extract/src/monsters/rewards.js";
 import { isNeverDrawn } from "whetstone/src/game/quest-fields.js";
 import {
   monsterKey,
@@ -53,114 +36,18 @@ import {
   type ChanceRange,
 } from "./shuffle.js";
 import type { Report } from "whetstone/src/report.js";
+import type { RewardList } from "whetstone/src/game/monster-rewards.js";
 
-const NONE = 0xffff;
-
-export interface RewardRef {
-  emId: number;
-  /** "body", "tail", "shiny", "capture", "break N", or a code-picked carve's (`CODE_CARVES`). */
-  source: string;
-  rank: RewardRank;
-}
-
-export interface RewardList {
-  /** File offset of the list in the overlay. */
-  offset: number;
-  /** 4 for carves (chance, item), 6 for capture and break lists (chance, item, amount). */
-  stride: 4 | 6;
-  entries: RewardEntry[];
-  refs: RewardRef[];
-}
+// The lists are read in Whetstone, which the Hunter's Pact's rewards share.
+export {
+  collectRewardLists,
+  type RewardList,
+  type RewardRef,
+} from "whetstone/src/game/monster-rewards.js";
 
 /** Whether `list` is `emId`'s carves (not captures or breaks) at `band`. */
 export const carvesOf = (list: Pick<RewardList, "stride" | "refs">, emId: number, band: Band) =>
   list.stride === 4 && list.refs.some((r) => r.emId === emId && rewardRankBand(r.rank) === band);
-
-/**
- * Every reward list reachable from the carve and cap/break index tables,
- * and the carve lists code picks (`CODE_CARVES`), each with every rank slot
- * that reads it.
- */
-export function collectRewardLists(ovl: OvlFile): RewardList[] {
-  const location = locateRewardTables(ovl);
-  if (!location) throw new Error("game_sub.ovl: carve and cap/break tables not found");
-  const lists = new Map<string, RewardList>();
-  const r = ovl.reader;
-
-  const addPointer = (
-    table: TablePair,
-    pointerCount: number,
-    pointer: number,
-    withAmount: boolean,
-    ref: RewardRef,
-    skipEmpty = false,
-  ): void => {
-    if (pointer >= pointerCount) return;
-    const vaddr = r.u32(table.pointers + pointer * 4);
-    const entries = readRewardList(ovl, vaddr, withAmount);
-    if (!entries || (skipEmpty && entries.length === 0)) return;
-    const offset = ovl.vaddrToOffset(vaddr);
-    const stride = withAmount ? 6 : 4;
-    const key = `${stride}:${offset}`;
-    const list = lists.get(key);
-    if (list) list.refs.push(ref);
-    else lists.set(key, { offset, stride, entries, refs: [ref] });
-  };
-  const add = (
-    table: TablePair,
-    pointerCount: number,
-    indexOffset: number,
-    withAmount: boolean,
-    ref: RewardRef,
-  ): void => {
-    const index = r.u16(indexOffset);
-    if (index !== NONE) addPointer(table, pointerCount, index, withAmount, ref);
-  };
-
-  for (let i = 0; i < CARVE_INDEX_COUNT; i++) {
-    const base = location.carves.index + i * CARVE_INDEX_SIZE;
-    CARVE_KINDS.forEach((kind, k) => {
-      REWARD_RANKS.forEach((rank, ri) => {
-        add(location.carves, CARVE_POINTER_COUNT, base + k * 14 + ri * 2, false, {
-          emId: i + 1,
-          source: kind,
-          rank,
-        });
-      });
-    });
-  }
-
-  for (let at = location.capBreak.index; at + CAP_BREAK_ENTRY_SIZE <= r.length;) {
-    const emId = r.u8(at);
-    if (emId === 0xff) break;
-    const type = r.u8(at + 1);
-    const source = type === CAPTURE_TYPE ? "capture" : `break ${type}`;
-    for (let ri = 0; ri < 6; ri++) {
-      add(location.capBreak, CAP_BREAK_POINTER_COUNT, at + 2 + ri * 2, true, {
-        emId,
-        source,
-        rank: REWARD_RANKS[ri]!,
-      });
-    }
-    at += CAP_BREAK_ENTRY_SIZE;
-  }
-
-  for (const { emId, source, pointers } of CODE_CARVES) {
-    pointers.forEach((pointer, ri) => {
-      // A disc without these lists (a test fixture) leaves them empty.
-      addPointer(
-        location.carves,
-        CARVE_POINTER_COUNT,
-        pointer,
-        false,
-        { emId, source, rank: REWARD_RANKS[ri]! },
-        true,
-      );
-    });
-  }
-
-  return [...lists.values()].sort((a, b) => a.offset - b.offset);
-}
 
 export interface MonsterRewardSlot {
   list: RewardList;

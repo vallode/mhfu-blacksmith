@@ -2045,7 +2045,7 @@
     "777": "Prominence Soul",
     "778": "Demonic Blizzard",
     "779": "Desert Slingshot",
-    "780": "Desert Slingshoter",
+    "780": "Desert Slinger",
     "781": "Triple Crown",
     "782": "Venomous Cologne",
     "783": "Venomous Attar",
@@ -2085,7 +2085,7 @@
     "817": "Rampart G",
     "818": "Roaring Wyvern G",
     "819": "Gatling Lance G",
-    "820": "Sanctioned Gunlance G",
+    "820": "SanctionedGunlance G",
     "821": "Valhalla G",
     "822": "Spiked Spear G",
     "823": "Requiem Spear G",
@@ -2112,10 +2112,10 @@
     "844": "Ceanataur Piercer G",
     "845": "Dark Spear G",
     "846": "Bulldrome Spear G",
-    "847": "Spear of Prominence G",
+    "847": "SpearOfProminence G",
     "848": "Fragrance G",
     "849": "Noble Fragrance G",
-    "850": "WyvernBone Gunlance G",
+    "850": "WyvernBoneGunlance G",
     "851": "Grand Slam G",
     "852": "Hard Bone Lance G",
     "853": "Barbarian Tusk G",
@@ -2124,7 +2124,7 @@
     "856": "Native Spear G",
     "857": "Black Belt Lance G",
     "858": "Warrior's Lance",
-    "859": "Gld Dragonwd GLance G",
+    "859": "GldDragonwdGLance G",
     "860": "Tarnished Lance G",
     "861": "Undertaker G",
     "862": "dummy (EldrDrgGLance\"Emblem\")",
@@ -2406,7 +2406,7 @@
     "1138": "Black Cat Hammer G",
     "1139": "Teddybear G",
     "1140": "Cactus Creamer G",
-    "1141": "Spirit Dragonwd Horn G",
+    "1141": "SpiritDragonwdHorn G",
     "1142": "Black Belt Hammer G",
     "1143": "Warrior's Hammer",
     "1144": "Tarnished Hammer G",
@@ -2452,7 +2452,7 @@
     "33": "Blessed Lamp",
     "34": "Black Parasol",
     "35": "Great Crossbow Gun",
-    "36": "HorNet Gun",
+    "36": "Hornet Gun",
     "37": "Bullet Storm",
     "38": "Aqua Blade Shower",
     "39": "Green Blade Shower",
@@ -2462,7 +2462,7 @@
     "43": "Maelstrom+",
     "44": "Jade Tempest",
     "45": "King Lobster Gun",
-    "46": "Tail Catapult+",
+    "46": "Tail Catapult",
     "47": "Wolf Do",
     "48": "Peach Parasol",
     "49": "Tigrex Wargun",
@@ -2493,7 +2493,7 @@
     "74": "Quickcaster",
     "75": "Injector Cannon",
     "76": "Flechette Gun",
-    "77": "Seven Nova",
+    "77": "Ladybug Cannon",
     "78": "Yian Kut-Ku Cannon",
     "79": "Blue Kut-Ku Cannon",
     "80": "Raven Heirloom",
@@ -2514,31 +2514,31 @@
     "95": "Duelcaster+",
     "96": "Quickcaster+",
     "97": "Honeycomber",
-    "98": "Seven Stars",
+    "98": "Ladybug Cannon+",
     "99": "Mega Kut-Ku Cannon",
     "100": "Wolf Heirloom",
     "101": "Tankmage+",
-    "102": "Bastion Cannon",
+    "102": "Blastion Cannon",
     "103": "Heavy Buster Crab",
     "104": "Meteor Buster",
     "105": "Earth Eater",
     "106": "Tigrex Skull",
     "107": "Gravios Howl",
     "108": "Gravios Roar",
-    "109": "Grande Daora",
+    "109": "Daora Grande",
     "110": "Teostra's Flames",
-    "111": "Suprm Lao-Shan Cannon",
+    "111": "Supreme Lao-Shan Can",
     "112": "Empr Lao-Shan Cannon",
     "113": "Gaoren's Fire",
     "114": "Vor Cannon",
-    "115": "Destiny's Hands",
+    "115": "Destiny's Hand",
     "116": "Hunter's Bow I",
     "117": "Hunter's Bow II",
     "118": "Hunter's Bow III",
     "119": "Hunter's Bow IV",
-    "120": "Hunter's Power Bow I",
-    "121": "Hunter's Power Bow II",
-    "122": "Hunter's Power Bow III",
+    "120": "Hunter's Power BowI",
+    "121": "Hunter's Power BowII",
+    "122": "Hunter's PowerBowIII",
     "123": "Wild Bow I",
     "124": "Wild Bow II",
     "125": "Wild Bow III",
@@ -2613,7 +2613,7 @@
     "194": "Lava Storm",
     "195": "Desert Tail",
     "196": "Mythical Three-Horn",
-    "197": "Gold Semi-Auto ",
+    "197": "Gold Semi-Auto",
     "198": "Silver Semi-Auto",
     "199": "Prosperity",
     "200": "Genie's Lamp",
@@ -2630,7 +2630,7 @@
     "211": "Shotgun (Azure) G",
     "212": "Shotgun (Emerald) G",
     "213": "Shotgun (Blood) G",
-    "214": "HorNet Gun G",
+    "214": "Hornet Gun G",
     "215": "Desert Tempest G",
     "216": "Sandfall G",
     "217": "Angel Parasol G",
@@ -2648,7 +2648,7 @@
     "229": "Kut-Ku Counteratk G",
     "230": "Kut-Ku Barrage G",
     "231": "Dark Parasol G",
-    "232": "Sand Driver",
+    "232": "Sand Diver",
     "233": "Piercing Crab",
     "234": "Desert Diver",
     "235": "Heavy Piercing Crab",
@@ -2675,7 +2675,7 @@
     "256": "Quick Quiver",
     "257": "Destiny's Arm",
     "258": "Daora's Ceti",
-    "259": "Gravios gigahowl",
+    "259": "Gravios Gigahowl",
     "260": "Gravios Gigaroar",
     "261": "Teostra Flamethrower",
     "262": "Vor Buster",
@@ -2705,7 +2705,7 @@
     "286": "Duelcaster G",
     "287": "Lao-ShanLungCannon G",
     "288": "Hunter's Bow G",
-    "289": "Hunter's Power Bow IV",
+    "289": "Hunter's Power BowIV",
     "290": "Icicle Bow I",
     "291": "Icicle Bow II",
     "292": "Blango Fur Bow G",
@@ -2716,17 +2716,17 @@
     "297": "Jungle Bow II",
     "298": "Kut-Ku Stave G",
     "299": "Blue Kut-Ku Stave II",
-    "300": "Blue Kut-Ku Stave III",
+    "300": "BlueKut-KuStave III",
     "301": "Wolf Bow",
     "302": "Crow Bow",
     "303": "Defect Swordfish Bow",
     "304": "Whole Swordfish Bow",
-    "305": "Perfect Swordfish Bow",
+    "305": "PerfectSwordfishBow",
     "307": "Sonic Bow IV",
     "308": "Sonic Bow G",
     "309": "Daimyo's Warbow G",
-    "310": "Great Purple Emperor I",
-    "311": "Great Purple Emperor II",
+    "310": "Grt Purple Emperor I",
+    "311": "GrtPurpleEmperor II",
     "312": "Blue Blade Bow I",
     "313": "Blue Blade Bow II",
     "314": "Blue Blade Bow III",
@@ -2743,7 +2743,7 @@
     "325": "Glorious Victory II",
     "326": "Dragon Bow Chaos",
     "327": "Dragon Bow Solar G",
-    "328": "Ancient Dragonwood Bow",
+    "328": "AncientDragonwoodBow",
     "329": "Prominence Bow IV",
     "330": "Prominence Bow V",
     "331": "Queen Blaster IV",
@@ -2783,8 +2783,8 @@
     "10": "Battle Cap",
     "11": "Vespoid Helm",
     "12": "Vespoid Cap",
-    "13": "Hornetaur Helm",
-    "14": "Hornetaur Cap",
+    "13": "Hornet Helm",
+    "14": "Hornet Cap",
     "15": "Hi-Metal Helm",
     "16": "Hi-Metal Cap",
     "17": "Genprey Helm",
@@ -2815,7 +2815,7 @@
     "42": "Black Belt Helm",
     "43": "Mosswine Mask",
     "44": "Felyne Mask",
-    "45": "Chaos Shroom",
+    "45": "Chaoshroom",
     "46": "Melahoa Flower Hat",
     "47": "Makluva Hood",
     "48": "Bistro Cap",
@@ -2855,8 +2855,8 @@
     "82": "Battle Cap U",
     "83": "Vespoid Helm U",
     "84": "Vespoid Cap U",
-    "85": "Hornetaur Helm U",
-    "86": "Hornetaur Cap U",
+    "85": "Hornet Helm U",
+    "86": "Hornet Cap U",
     "87": "Hi-Metal Helm U",
     "88": "Hi-Metal Cap U",
     "89": "Genprey Helm U",
@@ -2890,7 +2890,7 @@
     "117": "Helper Hood U",
     "118": "Healer Beret U",
     "119": "Auroros Helm Ten",
-    "120": "Genesis Headpiece Ten",
+    "120": "Genesis HeadpieceTen",
     "121": "Borealis Crown Ten",
     "122": "Glyph Crown Ten",
     "123": "Fatalis Head",
@@ -2911,8 +2911,8 @@
     "138": "Battle Cap S",
     "139": "Vespoid Helm S",
     "140": "Vespoid Cap S",
-    "141": "Hornetaur Helm S",
-    "142": "Hornetaur Cap S",
+    "141": "Hornet Helm S",
+    "142": "Hornet Cap S",
     "143": "Hi-Metal Helm S",
     "144": "Hi-Metal Cap S",
     "145": "Genprey Helm S",
@@ -2941,7 +2941,7 @@
     "168": "Monoblos Cap S",
     "169": "Gravios Helm S",
     "170": "Gravios Cap S",
-    "171": "Shinobi Mask (Heaven)",
+    "171": "Shinobi Mask(Heaven)",
     "172": "Shinobi Mask (Earth)",
     "173": "RdGuildGuardTricorne",
     "174": "Red Guild Guard Mask",
@@ -2951,8 +2951,8 @@
     "178": "GenesisHeadpieceHaku",
     "179": "Borealis Crown Haku",
     "180": "Glyph Crown Haku",
-    "181": "Dragon Head S",
-    "182": "Dragon Face S",
+    "181": "Dragonhead S",
+    "182": "Dragonface S",
     "183": "Hermitaur Helm",
     "184": "Hermitaur Cap",
     "185": "Hermitaur Helm U",
@@ -3086,12 +3086,12 @@
     "313": "Devil Blos Cap",
     "314": "Jolly Roger Hat",
     "315": "Jolly Roger Cap",
-    "316": "Hypnoc Helm X",
-    "317": "Hypnoc Cap X",
-    "318": "Volganos Helm X",
-    "319": "Volganos Cap X",
-    "320": "Yian Garuga Helm X",
-    "321": "Yian Garuga Cap X",
+    "316": "Hypno Helm X",
+    "317": "Hypno Cap X",
+    "318": "Lava Helm X",
+    "319": "Lava Cap X",
+    "320": "Garuga Helm X",
+    "321": "Garuga Cap X",
     "322": "Kut-Ku Helm Z",
     "323": "Kut-Ku Cap Z",
     "324": "Gypceros Helm Z",
@@ -3114,10 +3114,10 @@
     "341": "Ceanataur Cap Z",
     "342": "Blango Helm Z",
     "343": "Blango Cap Z",
-    "344": "Auroros Helm Kyoku",
-    "345": "GenesisHeadpieceKyoku",
-    "346": "Borealis Crown Kyoku",
-    "347": "Glyph Crown Kyoku",
+    "344": "Auroros Helm Goku",
+    "345": "GenesisHeadpieceGoku",
+    "346": "Borealis Crown Goku",
+    "347": "Glyph Crown Goku",
     "348": "Golden Moon Helm Z",
     "349": "Golden Moon Cap Z",
     "350": "Silver Sol Helm Z",
@@ -3128,20 +3128,20 @@
     "355": "Gravios Cap Z",
     "356": "Tigrex Helm X",
     "357": "Tigrex Cap X",
-    "358": "True Indra Helm",
-    "359": "True Steadfast Helm",
-    "360": "True Golden Hair Tie",
-    "361": "TruePuppetMasterMask",
+    "358": "Indra Helm Shin",
+    "359": "Steadfast Helm Shin",
+    "360": "Golden Hair Tie Shin",
+    "361": "PuppetMasterMaskShin",
     "362": "Kirin Horn X",
     "363": "Kirin Crest X",
     "364": "Kushala Glare X",
-    "365": "Kusha Snarl X",
-    "366": "True Mizuha Cap",
-    "367": "True Extravagant Cap",
+    "365": "Kushala Snarl X",
+    "366": "Mizuha Cap Shin",
+    "367": "Extravagant Cap Shin",
     "368": "Kaiser Crown X",
     "369": "Kaiser Mask X",
-    "370": "TrueGuardianSpritMask",
-    "371": "True Carnage Mask",
+    "370": "GuardianSprtMaskShin",
+    "371": "Carnage Mask Shin",
     "372": "Fatalis Head Z",
     "373": "Fatalis Face Z",
     "374": "White Fatalis Head Z",
@@ -3152,13 +3152,13 @@
     "379": "Melahoa Bloom Z",
     "380": "Makluva Hood Z",
     "381": "Makluva Gills Z",
-    "382": "Crystal Piercing",
-    "383": "Hypnoc Helm S",
-    "384": "Hypnoc Cap S",
+    "382": "Chakra Piercing",
+    "383": "Hypno Helm S",
+    "384": "Hypno Cap S",
     "385": "Garuga Helm S",
     "386": "Garuga Cap S",
-    "387": "Naruga Helm S",
-    "388": "Naruga Cap S",
+    "387": "Narga Helm S",
+    "388": "Narga Cap S",
     "389": "Monodevil Helm U",
     "390": "Monodevil Cap U",
     "391": "Kut-Ku Helm X",
@@ -3187,25 +3187,25 @@
     "414": "Rathian Cap X",
     "415": "Rathalos Helm X",
     "416": "Rathalos Cap X",
-    "417": "Naruga Helm X",
-    "418": "Naruga Cap X",
+    "417": "Narga Helm X",
+    "418": "Narga Cap X",
     "419": "Diablo Helm X",
     "420": "Diablo Cap X",
     "421": "Gravios Helm X",
     "422": "Gravios Cap X",
     "423": "Empress Crown X",
     "424": "Empress Mask X",
-    "425": "Dragon Head X",
-    "426": "Dragon Face X",
-    "427": "Ucamulbas Mask",
-    "428": "Ucamulbas Fangs",
-    "429": "Hypnoc Helm",
-    "430": "Hypnoc Cap",
-    "431": "Volganos Helm",
-    "432": "Volganos Cap",
-    "433": "Aspire Piercing",
-    "434": "Felyne Piercing",
-    "435": "Eagle Eye Piercing"
+    "425": "Dragonhead X",
+    "426": "Dragonface X",
+    "427": "Dark Ukanlos Mask",
+    "428": "Dark Ukanlos Fangs",
+    "429": "Hypno Helm",
+    "430": "Hypno Cap",
+    "431": "Lava Helm",
+    "432": "Lava Cap",
+    "433": "Ambitious Piercing",
+    "434": "Comrade Piercing",
+    "435": "Hawkeye Piercing"
   },
   "plate": {
     "1": "Leather Armor",
@@ -3506,13 +3506,13 @@
     "296": "Devil Blos Vest",
     "297": "Jolly Roger Suit",
     "298": "Jolly Roger Jacket",
-    "299": "Hunter Soul T-Shirt",
-    "300": "Hypnoc Mail X",
-    "301": "Hypnoc Vest X",
-    "302": "Volganos Mail X",
-    "303": "Volganos Vest X",
-    "304": "Yian Garuga Mail X",
-    "305": "Yian Garuga Vest X",
+    "299": "Hunting Soul T-Shirt",
+    "300": "Hypno Mail X",
+    "301": "Hypno Vest X",
+    "302": "Lava Mail X",
+    "303": "Lava Vest X",
+    "304": "Garuga Mail X",
+    "305": "Garuga Vest X",
     "306": "Kut-Ku Mail Z",
     "307": "Kut-Ku Vest Z",
     "308": "Gypceros Mail Z",
@@ -3535,34 +3535,34 @@
     "325": "Ceanataur Vest Z",
     "326": "Blango Mail Z",
     "327": "Blango Vest Z",
-    "328": "Auroros Torso Kyoku",
-    "329": "Genesis Torso Kyoku",
-    "330": "Borealis Chest Kyoku",
-    "331": "Glyph Chest Kyoku",
+    "328": "Auroros Torso Goku",
+    "329": "Genesis Torso Goku",
+    "330": "Borealis Chest Goku",
+    "331": "Glyph Chest Goku",
     "332": "Golden Moon Mail Z",
     "333": "Golden Moon Vest Z",
     "334": "Silver Sol Mail Z",
-    "335": "Silver Sol VestZ",
+    "335": "Silver Sol Vest Z",
     "336": "Diablo Mail Z",
     "337": "Diablo Vest Z",
     "338": "Gravios Mail Z",
     "339": "Gravios Vest Z",
     "340": "Tigrex Mail X",
     "341": "Tigrex Vest X",
-    "342": "True Indra Vest",
-    "343": "TrueSteadfastVest",
-    "344": "True Golden Haori",
-    "345": "TruePuppetMstrCostume",
+    "342": "Indra Vest Shin",
+    "343": "Steadfast Vest Shin",
+    "344": "Golden Haori Shin",
+    "345": "PupptMastrCostShin",
     "346": "Kirin Jacket X",
     "347": "Kirin Cape X",
     "348": "Kushala Cista X",
     "349": "Kushala Vise X",
-    "350": "True Mizuha Guards",
-    "351": "TrueExtrvagantCamise",
+    "350": "Mizuha Guards Shin",
+    "351": "ExtrvagantCamiseShin",
     "352": "Kaiser Mail X",
     "353": "Kaiser Vest X",
-    "354": "TruGuardnSpritRaiment",
-    "355": "True Carnage Raiment",
+    "354": "GuardSprRaimentShin",
+    "355": "Carnage Raiment Shin",
     "356": "Fatalis Hide Z",
     "357": "Fatalis Skin Z",
     "358": "White Fatalis Hide Z",
@@ -3574,12 +3574,12 @@
     "364": "Makluva Cover Z",
     "365": "Makluva Scale Z",
     "366": "Chakra Necklace",
-    "367": "Hypnoc Mail S",
-    "368": "Hypnoc Vest S",
-    "369": "Yian Garuga Mail S",
-    "370": "Yian Garuga Vest S",
-    "371": "Naruga Mail S",
-    "372": "Naruga Vest S",
+    "367": "Hypno Mail S",
+    "368": "Hypno Vest S",
+    "369": "Garuga Mail S",
+    "370": "Garuga Vest S",
+    "371": "Narga Mail S",
+    "372": "Narga Vest S",
     "373": "Monodevil Mail U",
     "374": "Monodevil Vest U",
     "375": "Kut-Ku Mail X",
@@ -3608,8 +3608,8 @@
     "398": "Rathian Vest X",
     "399": "Rathalos Mail X",
     "400": "Rathalos Vest X",
-    "401": "Naruga Mail X",
-    "402": "Naruga Vest X",
+    "401": "Narga Mail X",
+    "402": "Narga Vest X",
     "403": "Diablo Mail X",
     "404": "Diablo Vest X",
     "405": "Gravios Mail X",
@@ -3618,21 +3618,21 @@
     "408": "Empress Vest X",
     "409": "Dragonhide X",
     "410": "Dragonskin X",
-    "411": "Ucamulbas Aegis",
-    "412": "Ucamulbas Plate",
-    "413": "Hunter Soul T-Shirt X",
+    "411": "Dark Ukanlos Aegis",
+    "412": "Dark Ukanlos Plate",
+    "413": "HuntingSoulT-ShirtX",
     "414": "Hunter T-Shirt X",
     "415": "Famitsu T-Shirt X",
-    "416": "Hypnoc Mail",
-    "417": "Hypnoc Vest",
-    "418": "Volganos Mail",
-    "419": "Volganos Vest"
+    "416": "Hypno Mail",
+    "417": "Hypno Vest",
+    "418": "Lava Mail",
+    "419": "Lava Vest"
   },
   "gauntlets": {
     "1": "Leather Vambraces",
     "2": "Chain Vambraces",
-    "3": "Hunter Vambraces",
-    "4": "Hunter Guards",
+    "3": "Hunter's Vambraces",
+    "4": "Hunter's Guards",
     "5": "Bone Vambraces",
     "6": "Bone Guards",
     "7": "Velociprey Braces",
@@ -3696,8 +3696,8 @@
     "65": "Black Fist",
     "66": "Leather Vambraces U",
     "67": "Chain Vambraces U",
-    "68": "Hunter Vambraces U",
-    "69": "Hunter Guards U",
+    "68": "Hunter's Vambraces U",
+    "69": "Hunter's Guards U",
     "70": "Bone Vambraces U",
     "71": "Bone Guards U",
     "72": "Giaprey Vambraces U",
@@ -3755,8 +3755,8 @@
     "124": "Silver Sol Guards",
     "125": "Leather Vambraces S",
     "126": "Chain Vambraces S",
-    "127": "Hunter Vambraces S",
-    "128": "Hunter Guards S",
+    "127": "Hunter's Vambraces S",
+    "128": "Hunter's Guards S",
     "129": "Bone Vambraces S",
     "130": "Bone Guards S",
     "131": "Velociprey Braces S",
@@ -3808,7 +3808,7 @@
     "177": "Glyph Gauntlets Haku",
     "178": "Dragonclaw S",
     "179": "Dragonfist S",
-    "180": "Hermitaur Vambraces",
+    "180": "Hermitaur Braces",
     "181": "Hermitaur Guards",
     "182": "Hermitaur Braces U",
     "183": "Hermitaur Guards U",
@@ -3826,7 +3826,7 @@
     "195": "Blango Guards U",
     "196": "Blango Vambraces S",
     "197": "Blango Guards S",
-    "198": "Ceanataur Vambraces",
+    "198": "Ceanataur Braces",
     "199": "Ceanataur Guards",
     "200": "Ceanataur Braces U",
     "201": "Ceanataur Guards U",
@@ -3911,7 +3911,7 @@
     "280": "Kaiser Vambraces S",
     "281": "Kaiser Guards S",
     "282": "Rthan Heart Braces U",
-    "283": "Rthan Heart Guards U",
+    "283": "Rathian HeartGuardsU",
     "284": "Rthlos Soul Braces U",
     "285": "Rthlos Soul Guards U",
     "286": "UltimateIndraGloves",
@@ -3922,10 +3922,10 @@
     "291": "Devil Blos Guards",
     "292": "Jolly Roger Gloves",
     "293": "Jolly Roger Cuffs",
-    "294": "Hypnoc Vambraces X",
-    "295": "Hypnoc Guards X",
-    "296": "Volganos Vambraces X",
-    "297": "Volganos Guards X",
+    "294": "Hypno Vambraces X",
+    "295": "Hypno Guards X",
+    "296": "Lava Vambraces X",
+    "297": "Lava Guards X",
     "298": "Garuga Vambraces X",
     "299": "Garuga Guards X",
     "300": "Kut-Ku Vambraces Z",
@@ -3938,25 +3938,25 @@
     "307": "Basarios Guards X",
     "308": "Plesioth Vambraces Z",
     "309": "Plesioth Guards Z",
-    "310": "Hermitaur Braces Z",
+    "310": "HermitaurVambracesZ",
     "311": "Hermitaur Guards Z",
     "312": "Conga Vambraces Z",
     "313": "Conga Guards Z",
-    "314": "Rthan Heart Braces Z",
-    "315": "Rthan Heart Guards Z",
-    "316": "Rthlos Soul Braces Z",
-    "317": "Rthlos Soul Guards Z",
-    "318": "Ceanataur Braces Z",
+    "314": "RathianHrtVambracesZ",
+    "315": "RathianHeartGuardsZ",
+    "316": "RathSoulVambracesZ",
+    "317": "RathalosSoulGuardsZ",
+    "318": "CeanataurVambracesZ",
     "319": "Ceanataur Guards Z",
     "320": "Blango Vambraces Z",
     "321": "Blango Guards Z",
-    "322": "AurorosGauntletKyoku",
-    "323": "GenesisGauntletKyoku",
-    "324": "BorealisGauntletKyoku",
-    "325": "Glyph Gauntlets Kyoku",
-    "326": "Golden Moon Braces Z",
+    "322": "AurorosGauntletsGoku",
+    "323": "GenesisGauntletsGoku",
+    "324": "BorealsGauntletsGoku",
+    "325": "Glyph Gauntlets Goku",
+    "326": "GoldenMoonVambracesZ",
     "327": "Golden Moon Guards Z",
-    "328": "Silver Sol Braces Z",
+    "328": "SilverSolVambracesZ",
     "329": "Silver Sol Guards Z",
     "330": "Diablo Vambraces Z",
     "331": "Diablo Guards Z",
@@ -3964,38 +3964,38 @@
     "333": "Gravios Guards Z",
     "334": "Tigrex Vambraces X",
     "335": "Tigrex Guards X",
-    "336": "True Indra Gloves",
-    "337": "True SteadfastGuards",
-    "338": "True Golden Kote",
-    "339": "TruePupptMastrGloves",
+    "336": "Indra Gloves Shin",
+    "337": "SteadfastGuardsShin",
+    "338": "Golden Kote Shin",
+    "339": "PupptMastrGlovesShin",
     "340": "Kirin Longarms X",
     "341": "Kirin Gloves X",
     "342": "Kushala Grip X",
-    "343": "Kushala Grasp X",
-    "344": "True Mizuha Sleeves",
-    "345": "TrueExtrvagantSleeves",
+    "343": "Kushala Embrace X",
+    "344": "Mizuha Sleeves Shin",
+    "345": "ExtrvagntSleevesShin",
     "346": "Kaiser Vambraces X",
     "347": "Kaiser Guards X",
-    "348": "TrueGuardnSprtBraces",
-    "349": "TrueCarnageVambraces",
+    "348": "GuardSprtVmbrcesShin",
+    "349": "CarnageVambracesShin",
     "350": "Fatalis Claw Z",
     "351": "Fatalis Fist Z",
-    "352": "Wht Fatalis Claw Z",
-    "353": "Wht Fatalis Fist Z",
-    "354": "Black Belt Braces X",
+    "352": "White Fatalis Claw Z",
+    "353": "White Fatalis Fist Z",
+    "354": "BlackBeltVambracesX",
     "355": "Black Belt Guards X",
     "356": "Melahoa Branch Z",
     "357": "Melahoa Petal Z",
     "358": "Makluva Sleeves Z",
     "359": "Makluva Sucker Z",
-    "360": "Crystal Bracelet",
-    "361": "Hypnoc Vambraces S",
-    "362": "Hypnoc Guards S",
+    "360": "Chakra Bracelet",
+    "361": "Hypno Vambraces S",
+    "362": "Hypno Guards S",
     "363": "Garuga Vambraces S",
     "364": "Garuga Guards S",
-    "365": "Naruga Vambraces S",
-    "366": "Naruga Guards S",
-    "367": "Monodevil Braces U",
+    "365": "Narga Vambraces S",
+    "366": "Narga Guards S",
+    "367": "MonodevilVambracesU",
     "368": "Monodevil Guards U",
     "369": "Kut-Ku Vambraces X",
     "370": "Kut-Ku Guards X",
@@ -4005,7 +4005,7 @@
     "374": "Gypceros Guards X",
     "375": "Khezu Vambraces X",
     "376": "Khezu Guards X",
-    "377": "Hermitaur Braces X",
+    "377": "HermitaurVambracesX",
     "378": "Hermitaur Guards X",
     "379": "Plesioth Vambraces X",
     "380": "Plesioth Guards X",
@@ -4017,14 +4017,14 @@
     "386": "Blango Guards X",
     "387": "Monoblos Vambraces X",
     "388": "Monoblos Guards X",
-    "389": "Ceanataur Braces X",
+    "389": "CeanataurVambracesX",
     "390": "Ceanataur Guards X",
     "391": "Rathian Vambraces X",
     "392": "Rathian Guards X",
     "393": "Rathalos Vambraces X",
     "394": "Rathalos Guards X",
-    "395": "Naruga Vambraces X",
-    "396": "Naruga Guards X",
+    "395": "Narga Vambraces X",
+    "396": "Narga Guards X",
     "397": "Diablo Vambraces X",
     "398": "Diablo Guards X",
     "399": "Gravios Vambraces X",
@@ -4033,20 +4033,20 @@
     "402": "Empress Guards X",
     "403": "Dragonclaw X",
     "404": "Dragonfist X",
-    "405": "Ucamulbas Claw",
-    "406": "Ucamulbas Gauntlets",
-    "407": "Hypnoc Vambraces",
-    "408": "Hypnoc Guards",
-    "409": "Volganos Vambraces",
-    "410": "Volganos Guards"
+    "405": "Dark Ukanlos Claw",
+    "406": "DarkUkanlosGauntlet",
+    "407": "Hypno Vambraces",
+    "408": "Hypno Guards",
+    "409": "Lava Vambraces",
+    "410": "Lava Guards"
   },
   "waist": {
     "1": "Leather Belt",
     "2": "Light Belt",
     "3": "Chain Belt",
     "4": "Iron Belt",
-    "5": "Hunter Tasset",
-    "6": "Hunter Coat",
+    "5": "Hunter's Tasset",
+    "6": "Hunter's Coat",
     "7": "Bone Tasset",
     "8": "Bone Coat",
     "9": "Velociprey Tasset",
@@ -4108,8 +4108,8 @@
     "65": "Black Scale",
     "66": "Leather Belt U",
     "67": "Chain Belt U",
-    "68": "Hunter Tasset U",
-    "69": "Hunter Coat U",
+    "68": "Hunter's Tasset U",
+    "69": "Hunter's Coat U",
     "70": "Bone Tasset U",
     "71": "Bone Coat U",
     "72": "Giaprey Tasset U",
@@ -4158,15 +4158,15 @@
     "115": "Borealis Tasset Ten",
     "116": "Glyph Tasset Ten",
     "117": "Fatalis Spine",
-    "118": "Fatalis Scale",
+    "118": "Fatalis Scales",
     "119": "Golden Moon Tasset",
     "120": "Golden Moon Coat",
     "121": "Silver Sol Tasset",
     "122": "Silver Sol Coat",
     "123": "Leather Belt S",
     "124": "Chain Belt S",
-    "125": "Hunter Tasset S",
-    "126": "Hunter Coat S",
+    "125": "Hunter's Tasset S",
+    "126": "Hunter's Coat S",
     "127": "Bone Tasset S",
     "128": "Bone Coat S",
     "129": "Velociprey Tasset S",
@@ -4215,7 +4215,7 @@
     "172": "Borealis Tasset Haku",
     "173": "Glyph Tasset Haku",
     "174": "Dragon Spine S",
-    "175": "Dragon Scale S",
+    "175": "Dragon Scales S",
     "176": "Hermitaur Tasset",
     "177": "Hermitaur Coat",
     "178": "Hermitaur Tasset U",
@@ -4264,8 +4264,8 @@
     "221": "Plesioth Coat S",
     "222": "Black Belt Tasset S",
     "223": "Remobra Belt",
-    "224": "Guild Knight Kilt",
-    "225": "Guild Knight Coat",
+    "224": "Guild Knight Coat",
+    "225": "Guild Knight Kilt",
     "226": "Maiden's Skirt",
     "227": "Personal Frills",
     "228": "Blue GuildGuard Coil",
@@ -4294,13 +4294,13 @@
     "251": "Gypceros Coat D",
     "252": "Khezu Tasset D",
     "253": "Khezu Coat D",
-    "254": "Obituary Anka",
+    "254": "Obituary Anca",
     "255": "Obituary Cocusa",
-    "256": "Butterfly Anka",
+    "256": "Butterfly Anca",
     "257": "Butterfly Cocusa",
-    "258": "Obituary Anka S",
+    "258": "Obituary Anca S",
     "259": "Obituary Cocusa S",
-    "260": "Butterfly Anka S",
+    "260": "Butterfly Anca S",
     "261": "Butterfly Cocusa S",
     "262": "Kushala Cocoon S",
     "263": "Kushala Wind Wrap S",
@@ -4332,10 +4332,10 @@
     "289": "Devil Blos Coat",
     "290": "Jolly Roger Coil",
     "291": "Jolly Roger Skirt",
-    "292": "Hypnoc Tasset X",
-    "293": "Hypnoc Coat X",
-    "294": "Volganos Tasset X",
-    "295": "Volganos Coat X",
+    "292": "Hypno Tasset X",
+    "293": "Hypno Coat X",
+    "294": "Lava Tasset X",
+    "295": "Lava Coat X",
     "296": "Garuga Tasset X",
     "297": "Garuga Coat X",
     "298": "Kut-Ku Tasset Z",
@@ -4360,13 +4360,13 @@
     "317": "Ceanataur Coat Z",
     "318": "Blango Tasset Z",
     "319": "Blango Coat Z",
-    "320": "Auroros Tasset Kyoku",
-    "321": "Genesis Tasset Kyoku",
-    "322": "BorealisTasset Kyoku",
-    "323": "Glyph Tasset Kyoku",
-    "324": "Golden Moon Tasset Z",
+    "320": "Auroros Tasset Goku",
+    "321": "Genesis Tasset Goku",
+    "322": "Borealis Tasset Goku",
+    "323": "Glyph Tasset Goku",
+    "324": "Golden Moon Coil Z",
     "325": "Golden Moon Coat Z",
-    "326": "Silver Sol Tasset Z",
+    "326": "Silver Sol Coil Z",
     "327": "Silver Sol Coat Z",
     "328": "Diablo Coil Z",
     "329": "Diablo Coat Z",
@@ -4374,37 +4374,37 @@
     "331": "Gravios Coat Z",
     "332": "Tigrex Tasset X",
     "333": "Tigrex Coat X",
-    "334": "True Indra Wrap",
-    "335": "True Steadfast Coat",
-    "336": "True Golden Obi",
-    "337": "True PuppetMastr Obi",
+    "334": "Indra Wrap Shin",
+    "335": "Steadfast Coat Shin",
+    "336": "Golden Obi Shin",
+    "337": "PuppetMasterObiShin",
     "338": "Kirin Hoop X",
     "339": "Kirin Shorts X",
     "340": "Kushala Cocoon X",
     "341": "Kushala Wind Wrap X",
-    "342": "True Mizuha Sash",
-    "343": "True Extrvagant Coat",
+    "342": "Mizuha Sash Shin",
+    "343": "ExtravagantCoatShin",
     "344": "Kaiser Tasset X",
     "345": "Kaiser Coat X",
-    "346": "True GuardnSpritCoil",
-    "347": "True Carnage Wrap",
+    "346": "GuardianSprtCoilShin",
+    "347": "Carnage Wrap Shin",
     "348": "Fatalis Spine Z",
     "349": "Fatalis Scale Z",
-    "350": "Wht Fatalis Spine Z",
-    "351": "Wht Fatalis Scale Z",
+    "350": "WhiteFatalisSpineZ",
+    "351": "WhiteFatalisScaleZ",
     "352": "Black Belt Tasset X",
     "353": "Black Belt Coat X",
     "354": "Melahoa Skirt Z",
     "355": "Melahoa Trunk Z",
-    "356": "Makluva Coat Z",
+    "356": "Makluva Coil Z",
     "357": "Makluva Fin Z",
-    "358": "Crystal Sash",
-    "359": "Hypnoc Tasset S",
-    "360": "Hypnoc Coat S",
+    "358": "Chakra Tasset",
+    "359": "Hypno Tasset S",
+    "360": "Hypno Coat S",
     "361": "Garuga Tasset S",
     "362": "Garuga Coat S",
-    "363": "Naruga Tasset S",
-    "364": "Naruga Coat S",
+    "363": "Narga Tasset S",
+    "364": "Narga Coat S",
     "365": "Monodevil Coil U",
     "366": "Monodevil Coat U",
     "367": "Kut-Ku Tasset X",
@@ -4419,9 +4419,9 @@
     "376": "Hermitaur Coat X",
     "377": "Plesioth Tasset X",
     "378": "Plesioth Coat X",
-    "379": "Obituary Anka X",
+    "379": "Obituary Anca X",
     "380": "Obituary Cocusa X",
-    "381": "Butterfly Anka X",
+    "381": "Butterfly Anca X",
     "382": "Butterfly Cocusa X",
     "383": "Blango Tasset X",
     "384": "Blango Coat X",
@@ -4433,28 +4433,28 @@
     "390": "Rathian Coat X",
     "391": "Rathalos Tasset X",
     "392": "Rathalos Coat X",
-    "393": "Naruga Tasset X",
-    "394": "Naruga Coat X",
+    "393": "Narga Tasset X",
+    "394": "Narga Coat X",
     "395": "Diablo Coil X",
     "396": "Diablo Coat X",
     "397": "Gravios Tasset X",
     "398": "Gravios Coat X",
-    "399": "Empress Tasset X",
+    "399": "Empress Coil X",
     "400": "Empress Coat X",
     "401": "Dragon Spine X",
-    "402": "Dragon Scale X",
-    "403": "Ucamulbas Cincture",
-    "404": "Ucamulbas Sash",
-    "405": "Hypnoc Tasset",
-    "406": "Hypnoc Coat",
-    "407": "Volganos Tasset",
-    "408": "Volganos Coat"
+    "402": "Dragon Scales X",
+    "403": "DarkUkanlosCincture",
+    "404": "Dark Ukanlos Sash",
+    "405": "Hypno Tasset",
+    "406": "Hypno Coat",
+    "407": "Lava Tasset",
+    "408": "Lava Coat"
   },
   "leggings": {
     "1": "Green Pants",
     "2": "Blue Pants",
-    "3": "Hunter Greaves",
-    "4": "Hunter Leggings",
+    "3": "Hunter's Greaves",
+    "4": "Hunter's Leggings",
     "5": "Bone Greaves",
     "6": "Bone Leggings",
     "7": "Velociprey Greaves",
@@ -4517,8 +4517,8 @@
     "65": "Black Legs",
     "66": "Cream Pants",
     "67": "Coffee Pants",
-    "68": "Hunter Greaves U",
-    "69": "Hunter Leggings U",
+    "68": "Hunter's Greaves U",
+    "69": "Hunter's Leggings U",
     "70": "Bone Greaves U",
     "71": "Bone Leggings U",
     "72": "Giaprey Greaves U",
@@ -4573,8 +4573,8 @@
     "121": "Silver Sol Leggings",
     "122": "Green Pants S",
     "123": "Blue Pants S",
-    "124": "Hunter Greaves S",
-    "125": "Hunter Leggings S",
+    "124": "Hunter's Greaves S",
+    "125": "Hunter's Leggings S",
     "126": "Bone Greaves S",
     "127": "Bone Leggings S",
     "128": "Velociprey Greaves S",
@@ -4750,10 +4750,10 @@
     "298": "Famitsu Cloth Wrap S",
     "299": "Famitsu Pants",
     "300": "Famitsu Pants S",
-    "301": "Hypnoc Greaves X",
-    "302": "Hypnoc Leggings X",
-    "303": "Volganos Greaves X",
-    "304": "Volganos Leggings X",
+    "301": "Hypno Greaves X",
+    "302": "Hypno Leggings X",
+    "303": "Lava Greaves X",
+    "304": "Lava Leggings X",
     "305": "Garuga Greaves X",
     "306": "Garuga Leggings X",
     "307": "Kut-Ku Greaves Z",
@@ -4771,58 +4771,58 @@
     "319": "Conga Greaves Z",
     "320": "Conga Leggings Z",
     "321": "RathianHeartGreavesZ",
-    "322": "RthianHeartLeggingsZ",
+    "322": "RathHeartLeggingsZ",
     "323": "RathalosSoulGreavesZ",
-    "324": "RthalosSoulLeggingsZ",
+    "324": "RathSoulLeggingsZ",
     "325": "Ceanataur Greaves Z",
     "326": "Ceanataur Leggings Z",
     "327": "Blango Greaves Z",
     "328": "Blango Leggings Z",
-    "329": "Auroros Pants Kyoku",
-    "330": "Genesis Pants Kyoku",
-    "331": "Borealis Pants Kyoku",
-    "332": "Glyph Pants Kyoku",
-    "333": "GoldenMoon Greaves Z",
-    "334": "GldenMoon Leggings Z",
+    "329": "Auroros Pants Goku",
+    "330": "Genesis Pants Goku",
+    "331": "Borealis Pants Goku",
+    "332": "Glyph Pants Goku",
+    "333": "GoldenMoonGreavesZ",
+    "334": "GoldenMoonLeggingsZ",
     "335": "Silver Sol Greaves Z",
-    "336": "SilverSol Leggings Z",
+    "336": "SilverSolLeggingsZ",
     "337": "Diablo Greaves Z",
     "338": "Diablo Leggings Z",
     "339": "Gravios Greaves Z",
     "340": "Gravios Leggings Z",
     "341": "Tigrex Greaves X",
     "342": "Tigrex Leggings X",
-    "343": "True Indra Leggings",
-    "344": "True Steadfast Boots",
-    "345": "True Golden Hakama",
-    "346": "TruePuppetMastrSocks",
+    "343": "Indra Leggings Shin",
+    "344": "Steadfast Boots Shin",
+    "345": "Golden Hakama Shin",
+    "346": "PuppetMastrSocksShin",
     "347": "Kirin Leg Guards X",
     "348": "Kirin Boots X",
     "349": "Kushala Crus X",
     "350": "Kushala Shank X",
-    "351": "True Mizuha Leg Wrap",
-    "352": "TrueExtrvgntTrousers",
+    "351": "Mizuha Leg Wrap Shin",
+    "352": "ExtravgntTrousrsShin",
     "353": "Kaiser Greaves X",
     "354": "Kaiser Leggings X",
-    "355": "TrueGuardnSpritBoots",
-    "356": "True Carnage Boots",
+    "355": "GuardianSprtBtsShin",
+    "356": "Carnage Boots Shin",
     "357": "Fatalis Feet Z",
     "358": "Fatalis Legs Z",
-    "359": "Wht Fatalis Feet Z",
-    "360": "Wht Fatalis Legs Z",
+    "359": "White Fatalis Feet Z",
+    "360": "White Fatalis Legs Z",
     "361": "Black Belt Greaves X",
-    "362": "BlackBelt Leggings X",
+    "362": "BlackBeltLeggingsX",
     "363": "Melahoa Roots Z",
     "364": "Melahoa Taproot Z",
     "365": "Makluva Pants Z",
     "366": "Makluva Leggings Z",
     "367": "Chakra Anklet",
-    "368": "Hypnoc Greaves S",
-    "369": "Hypnoc Leggings S",
+    "368": "Hypno Greaves S",
+    "369": "Hypno Leggings S",
     "370": "Garuga Greaves S",
     "371": "Garuga Leggings S",
-    "372": "Naruga Greaves S",
-    "373": "Naruga Leggings S",
+    "372": "Narga Greaves S",
+    "373": "Narga Leggings S",
     "374": "Monodevil Greaves U",
     "375": "Monodevil Leggings U",
     "376": "Kut-Ku Greaves X",
@@ -4851,8 +4851,8 @@
     "399": "Rathian Leggings X",
     "400": "Rathalos Greaves X",
     "401": "Rathalos Leggings X",
-    "402": "Naruga Greaves X",
-    "403": "Naruga Leggings X",
+    "402": "Narga Greaves X",
+    "403": "Narga Leggings X",
     "404": "Diablo Greaves X",
     "405": "Diablo Leggings X",
     "406": "Gravios Greaves X",
@@ -4861,14 +4861,14 @@
     "409": "Empress Leggings X",
     "410": "Dragonfeet X",
     "411": "Dragonlegs X",
-    "412": "Ucamulbas Hessian",
-    "413": "Ucamulbas Boots",
+    "412": "Dark Ukanlos Hessian",
+    "413": "Dark Ukanlos Boots",
     "414": "Famitsu Cloth Wrap X",
     "415": "Famitsu Pants X",
-    "416": "Hypnoc Greaves",
-    "417": "Hypnoc Leggings",
-    "418": "Volganos Greaves",
-    "419": "Volganos Leggings"
+    "416": "Hypno Greaves",
+    "417": "Hypno Leggings",
+    "418": "Lava Greaves",
+    "419": "Lava Leggings"
   },
   "skill": {
     "1": "Torso Inc",
@@ -4973,20 +4973,20 @@
   },
   "skill_activation": {
     "1:10": "Torso Inc",
-    "2:-10": "Para Duration(x2)",
+    "2:-10": "Para Duration[×2]",
     "2:10": "Para Duration Halved",
     "2:15": "Paralysis Negated",
-    "3:-10": "Sleep Duration(x2)",
+    "3:-10": "Sleep Dur[×2]",
     "3:10": "Sleep Dur Halved",
     "3:15": "Sleep Negated",
-    "4:-10": "Faint Duration(x2)",
+    "4:-10": "Faint Duration[×2]",
     "4:10": "Faint Prob Halved",
     "4:15": "Faint Negated",
-    "5:-10": "Poison Dur(x2)",
+    "5:-10": "Poison Dur[×2]",
     "5:10": "Poison Dur Halved",
     "5:15": "Poison Negated",
     "6:10": "Antiseptic",
-    "7:10": "Snow Res",
+    "7:10": "Snow Resistance",
     "8:-10": "Taunt",
     "8:10": "Stealth",
     "9:-20": "Health -30",
@@ -5001,15 +5001,18 @@
     "10:20": "Damage Rec Speed +2",
     "11:-10": "Blunt",
     "11:10": "Sharp Sword",
+    "12:-10": "Sharpness -1",
     "12:10": "Sharpness +1",
     "13:10": "ESP",
-    "14:-15": "Reckless Abandon -2",
-    "14:-10": "Reckless Abandon -1",
-    "14:10": "Reckless Abandon +1",
-    "14:15": "Reckless Abandon +2",
-    "14:20": "Reckless Abandon +3",
+    "14:-20": "Reckless Abandon-3",
+    "14:-15": "Reckless Abandon-2",
+    "14:-10": "Reckless Abandon-1",
+    "14:10": "Reckless Abandon+1",
+    "14:15": "Reckless Abandon+2",
+    "14:20": "Reckless Abandon+3",
     "15:-10": "Sharpening Skl Half",
     "15:10": "Sharpening Skl Inc",
+    "16:-15": "Guard -2",
     "16:-10": "Guard -1",
     "16:10": "Guard +1",
     "16:20": "Guard +2",
@@ -5030,17 +5033,17 @@
     "25:10": "Normal S All LV Add",
     "26:10": "Pierce S LV1 Add",
     "26:15": "Pierce S All LV Add",
-    "27:10": "Pellet S LV 1 Add",
+    "27:10": "Pellet S LV1 Add",
     "27:15": "Pellet S All LV Add",
-    "28:10": "Crag S LV 1 Add",
+    "28:10": "Crag S LV1 Add",
     "28:15": "Crag S All LV Add",
-    "29:10": "Clust S LV 1 Add",
+    "29:10": "Clust S LV1 Add",
     "29:15": "Clust S All LV Add",
     "30:10": "Abnormal Sts Atk Up",
     "31:10": "Element Attack Up",
     "32:10": "Bomber",
-    "33:-15": "Hunger Increase (Hi)",
-    "33:-10": "Hunger Increase (Lo)",
+    "33:-15": "Hunger Increase [Hi]",
+    "33:-10": "Hunger Increase [Lo]",
     "33:10": "Hunger Halved",
     "33:15": "Hunger Negated",
     "34:10": "Filled Up",
@@ -5091,19 +5094,20 @@
     "47:-10": "Dragon Res -5",
     "47:10": "Dragon Res +5",
     "47:15": "Dragon Res +10",
-    "48:-15": "Heat Inc (Hi)",
-    "48:-10": "Heat Inc (Lo)",
-    "48:10": "Heat Cancel (Lo)",
-    "48:15": "Heat Cancel (Hi)",
-    "49:-15": "Cold Increase (Hi)",
-    "49:-10": "Cold Increase (Lo)",
-    "49:10": "Cold Elimination(Lo)",
-    "49:15": "Cold Elimination(Hi)",
+    "48:-15": "Heat Inc [Hi]",
+    "48:-10": "Heat Inc [Lo]",
+    "48:10": "Heat Cancel [Lo]",
+    "48:15": "Heat Cancel [Hi]",
+    "49:-15": "Cold Increase [Hi]",
+    "49:-10": "Cold Increase [Lo]",
+    "49:10": "Cold Elimination[Lo]",
+    "49:15": "Cold Elimination[Hi]",
     "50:10": "Low Wind Res",
     "50:15": "High Wind Res",
     "50:20": "Dragon Wind Breaker",
     "51:-10": "Map Unavailable",
     "51:10": "Farsight",
+    "52:-15": "Gathering -2",
     "52:-10": "Gathering -1",
     "52:10": "Gathering +1",
     "52:15": "Gathering +2",
@@ -5145,8 +5149,8 @@
     "68:10": "Quick Eating",
     "69:10": "Carving Iron Man",
     "69:20": "Carving Celebrity",
-    "70:-15": "TerrainDamageInc(Hi)",
-    "70:-10": "TerrainDamageInc(Lo)",
+    "70:-15": "TerrainDamageInc[Hi]",
+    "70:-10": "TerrainDamageInc[Lo]",
     "70:10": "TerrainDamageHalf",
     "70:15": "TerrainDamageNegate",
     "71:10": "Quake Resistance",
@@ -5185,7 +5189,7 @@
     "97:10": "Fiery Protection",
     "98:-10": "Distracted",
     "98:10": "Focus",
-    "99:10": "Auto Reload"
+    "99:10": "Auto-Reload"
   },
   "monster": {
     "1": "Rathian",
@@ -10182,6 +10186,791 @@
       ],
       "87": [
         "Terra Shogun Ceanatur"
+      ]
+    },
+    "melee": {
+      "780": [
+        "Desert Slingshoter"
+      ],
+      "820": [
+        "Sanctioned Gunlance G"
+      ],
+      "847": [
+        "Spear of Prominence G"
+      ],
+      "850": [
+        "WyvernBone Gunlance G"
+      ],
+      "859": [
+        "Gld Dragonwd GLance G"
+      ],
+      "1141": [
+        "Spirit Dragonwd Horn G"
+      ]
+    },
+    "ranged": {
+      "36": [
+        "HorNet Gun"
+      ],
+      "46": [
+        "Tail Catapult+"
+      ],
+      "77": [
+        "Seven Nova"
+      ],
+      "98": [
+        "Seven Stars"
+      ],
+      "102": [
+        "Bastion Cannon"
+      ],
+      "109": [
+        "Grande Daora"
+      ],
+      "111": [
+        "Suprm Lao-Shan Cannon"
+      ],
+      "115": [
+        "Destiny's Hands"
+      ],
+      "120": [
+        "Hunter's Power Bow I"
+      ],
+      "121": [
+        "Hunter's Power Bow II"
+      ],
+      "122": [
+        "Hunter's Power Bow III"
+      ],
+      "197": [
+        "Gold Semi-Auto "
+      ],
+      "214": [
+        "HorNet Gun G"
+      ],
+      "232": [
+        "Sand Driver"
+      ],
+      "259": [
+        "Gravios gigahowl"
+      ],
+      "289": [
+        "Hunter's Power Bow IV"
+      ],
+      "300": [
+        "Blue Kut-Ku Stave III"
+      ],
+      "305": [
+        "Perfect Swordfish Bow"
+      ],
+      "310": [
+        "Great Purple Emperor I"
+      ],
+      "311": [
+        "Great Purple Emperor II"
+      ],
+      "328": [
+        "Ancient Dragonwood Bow"
+      ]
+    },
+    "helmet": {
+      "13": [
+        "Hornetaur Helm"
+      ],
+      "14": [
+        "Hornetaur Cap"
+      ],
+      "45": [
+        "Chaos Shroom"
+      ],
+      "85": [
+        "Hornetaur Helm U"
+      ],
+      "86": [
+        "Hornetaur Cap U"
+      ],
+      "120": [
+        "Genesis Headpiece Ten"
+      ],
+      "141": [
+        "Hornetaur Helm S"
+      ],
+      "142": [
+        "Hornetaur Cap S"
+      ],
+      "171": [
+        "Shinobi Mask (Heaven)"
+      ],
+      "181": [
+        "Dragon Head S"
+      ],
+      "182": [
+        "Dragon Face S"
+      ],
+      "316": [
+        "Hypnoc Helm X"
+      ],
+      "317": [
+        "Hypnoc Cap X"
+      ],
+      "318": [
+        "Volganos Helm X"
+      ],
+      "319": [
+        "Volganos Cap X"
+      ],
+      "320": [
+        "Yian Garuga Helm X"
+      ],
+      "321": [
+        "Yian Garuga Cap X"
+      ],
+      "344": [
+        "Auroros Helm Kyoku"
+      ],
+      "345": [
+        "GenesisHeadpieceKyoku"
+      ],
+      "346": [
+        "Borealis Crown Kyoku"
+      ],
+      "347": [
+        "Glyph Crown Kyoku"
+      ],
+      "358": [
+        "True Indra Helm"
+      ],
+      "359": [
+        "True Steadfast Helm"
+      ],
+      "360": [
+        "True Golden Hair Tie"
+      ],
+      "361": [
+        "TruePuppetMasterMask"
+      ],
+      "365": [
+        "Kusha Snarl X"
+      ],
+      "366": [
+        "True Mizuha Cap"
+      ],
+      "367": [
+        "True Extravagant Cap"
+      ],
+      "370": [
+        "TrueGuardianSpritMask"
+      ],
+      "371": [
+        "True Carnage Mask"
+      ],
+      "382": [
+        "Crystal Piercing"
+      ],
+      "383": [
+        "Hypnoc Helm S"
+      ],
+      "384": [
+        "Hypnoc Cap S"
+      ],
+      "387": [
+        "Naruga Helm S"
+      ],
+      "388": [
+        "Naruga Cap S"
+      ],
+      "417": [
+        "Naruga Helm X"
+      ],
+      "418": [
+        "Naruga Cap X"
+      ],
+      "425": [
+        "Dragon Head X"
+      ],
+      "426": [
+        "Dragon Face X"
+      ],
+      "427": [
+        "Ucamulbas Mask"
+      ],
+      "428": [
+        "Ucamulbas Fangs"
+      ],
+      "429": [
+        "Hypnoc Helm"
+      ],
+      "430": [
+        "Hypnoc Cap"
+      ],
+      "431": [
+        "Volganos Helm"
+      ],
+      "432": [
+        "Volganos Cap"
+      ],
+      "433": [
+        "Aspire Piercing"
+      ],
+      "434": [
+        "Felyne Piercing"
+      ],
+      "435": [
+        "Eagle Eye Piercing"
+      ]
+    },
+    "plate": {
+      "299": [
+        "Hunter Soul T-Shirt"
+      ],
+      "300": [
+        "Hypnoc Mail X"
+      ],
+      "301": [
+        "Hypnoc Vest X"
+      ],
+      "302": [
+        "Volganos Mail X"
+      ],
+      "303": [
+        "Volganos Vest X"
+      ],
+      "304": [
+        "Yian Garuga Mail X"
+      ],
+      "305": [
+        "Yian Garuga Vest X"
+      ],
+      "328": [
+        "Auroros Torso Kyoku"
+      ],
+      "329": [
+        "Genesis Torso Kyoku"
+      ],
+      "330": [
+        "Borealis Chest Kyoku"
+      ],
+      "331": [
+        "Glyph Chest Kyoku"
+      ],
+      "335": [
+        "Silver Sol VestZ"
+      ],
+      "342": [
+        "True Indra Vest"
+      ],
+      "343": [
+        "TrueSteadfastVest"
+      ],
+      "344": [
+        "True Golden Haori"
+      ],
+      "345": [
+        "TruePuppetMstrCostume"
+      ],
+      "350": [
+        "True Mizuha Guards"
+      ],
+      "351": [
+        "TrueExtrvagantCamise"
+      ],
+      "354": [
+        "TruGuardnSpritRaiment"
+      ],
+      "355": [
+        "True Carnage Raiment"
+      ],
+      "367": [
+        "Hypnoc Mail S"
+      ],
+      "368": [
+        "Hypnoc Vest S"
+      ],
+      "369": [
+        "Yian Garuga Mail S"
+      ],
+      "370": [
+        "Yian Garuga Vest S"
+      ],
+      "371": [
+        "Naruga Mail S"
+      ],
+      "372": [
+        "Naruga Vest S"
+      ],
+      "401": [
+        "Naruga Mail X"
+      ],
+      "402": [
+        "Naruga Vest X"
+      ],
+      "411": [
+        "Ucamulbas Aegis"
+      ],
+      "412": [
+        "Ucamulbas Plate"
+      ],
+      "413": [
+        "Hunter Soul T-Shirt X"
+      ],
+      "416": [
+        "Hypnoc Mail"
+      ],
+      "417": [
+        "Hypnoc Vest"
+      ],
+      "418": [
+        "Volganos Mail"
+      ],
+      "419": [
+        "Volganos Vest"
+      ]
+    },
+    "gauntlets": {
+      "3": [
+        "Hunter Vambraces"
+      ],
+      "4": [
+        "Hunter Guards"
+      ],
+      "68": [
+        "Hunter Vambraces U"
+      ],
+      "69": [
+        "Hunter Guards U"
+      ],
+      "127": [
+        "Hunter Vambraces S"
+      ],
+      "128": [
+        "Hunter Guards S"
+      ],
+      "180": [
+        "Hermitaur Vambraces"
+      ],
+      "198": [
+        "Ceanataur Vambraces"
+      ],
+      "283": [
+        "Rthan Heart Guards U"
+      ],
+      "294": [
+        "Hypnoc Vambraces X"
+      ],
+      "295": [
+        "Hypnoc Guards X"
+      ],
+      "296": [
+        "Volganos Vambraces X"
+      ],
+      "297": [
+        "Volganos Guards X"
+      ],
+      "310": [
+        "Hermitaur Braces Z"
+      ],
+      "314": [
+        "Rthan Heart Braces Z"
+      ],
+      "315": [
+        "Rthan Heart Guards Z"
+      ],
+      "316": [
+        "Rthlos Soul Braces Z"
+      ],
+      "317": [
+        "Rthlos Soul Guards Z"
+      ],
+      "318": [
+        "Ceanataur Braces Z"
+      ],
+      "322": [
+        "AurorosGauntletKyoku"
+      ],
+      "323": [
+        "GenesisGauntletKyoku"
+      ],
+      "324": [
+        "BorealisGauntletKyoku"
+      ],
+      "325": [
+        "Glyph Gauntlets Kyoku"
+      ],
+      "326": [
+        "Golden Moon Braces Z"
+      ],
+      "328": [
+        "Silver Sol Braces Z"
+      ],
+      "336": [
+        "True Indra Gloves"
+      ],
+      "337": [
+        "True SteadfastGuards"
+      ],
+      "338": [
+        "True Golden Kote"
+      ],
+      "339": [
+        "TruePupptMastrGloves"
+      ],
+      "343": [
+        "Kushala Grasp X"
+      ],
+      "344": [
+        "True Mizuha Sleeves"
+      ],
+      "345": [
+        "TrueExtrvagantSleeves"
+      ],
+      "348": [
+        "TrueGuardnSprtBraces"
+      ],
+      "349": [
+        "TrueCarnageVambraces"
+      ],
+      "352": [
+        "Wht Fatalis Claw Z"
+      ],
+      "353": [
+        "Wht Fatalis Fist Z"
+      ],
+      "354": [
+        "Black Belt Braces X"
+      ],
+      "360": [
+        "Crystal Bracelet"
+      ],
+      "361": [
+        "Hypnoc Vambraces S"
+      ],
+      "362": [
+        "Hypnoc Guards S"
+      ],
+      "365": [
+        "Naruga Vambraces S"
+      ],
+      "366": [
+        "Naruga Guards S"
+      ],
+      "367": [
+        "Monodevil Braces U"
+      ],
+      "377": [
+        "Hermitaur Braces X"
+      ],
+      "389": [
+        "Ceanataur Braces X"
+      ],
+      "395": [
+        "Naruga Vambraces X"
+      ],
+      "396": [
+        "Naruga Guards X"
+      ],
+      "405": [
+        "Ucamulbas Claw"
+      ],
+      "406": [
+        "Ucamulbas Gauntlets"
+      ],
+      "407": [
+        "Hypnoc Vambraces"
+      ],
+      "408": [
+        "Hypnoc Guards"
+      ],
+      "409": [
+        "Volganos Vambraces"
+      ],
+      "410": [
+        "Volganos Guards"
+      ]
+    },
+    "waist": {
+      "5": [
+        "Hunter Tasset"
+      ],
+      "6": [
+        "Hunter Coat"
+      ],
+      "68": [
+        "Hunter Tasset U"
+      ],
+      "69": [
+        "Hunter Coat U"
+      ],
+      "118": [
+        "Fatalis Scale"
+      ],
+      "125": [
+        "Hunter Tasset S"
+      ],
+      "126": [
+        "Hunter Coat S"
+      ],
+      "175": [
+        "Dragon Scale S"
+      ],
+      "224": [
+        "Guild Knight Kilt"
+      ],
+      "225": [
+        "Guild Knight Coat"
+      ],
+      "254": [
+        "Obituary Anka"
+      ],
+      "256": [
+        "Butterfly Anka"
+      ],
+      "258": [
+        "Obituary Anka S"
+      ],
+      "260": [
+        "Butterfly Anka S"
+      ],
+      "292": [
+        "Hypnoc Tasset X"
+      ],
+      "293": [
+        "Hypnoc Coat X"
+      ],
+      "294": [
+        "Volganos Tasset X"
+      ],
+      "295": [
+        "Volganos Coat X"
+      ],
+      "320": [
+        "Auroros Tasset Kyoku"
+      ],
+      "321": [
+        "Genesis Tasset Kyoku"
+      ],
+      "322": [
+        "BorealisTasset Kyoku"
+      ],
+      "323": [
+        "Glyph Tasset Kyoku"
+      ],
+      "324": [
+        "Golden Moon Tasset Z"
+      ],
+      "326": [
+        "Silver Sol Tasset Z"
+      ],
+      "334": [
+        "True Indra Wrap"
+      ],
+      "335": [
+        "True Steadfast Coat"
+      ],
+      "336": [
+        "True Golden Obi"
+      ],
+      "337": [
+        "True PuppetMastr Obi"
+      ],
+      "342": [
+        "True Mizuha Sash"
+      ],
+      "343": [
+        "True Extrvagant Coat"
+      ],
+      "346": [
+        "True GuardnSpritCoil"
+      ],
+      "347": [
+        "True Carnage Wrap"
+      ],
+      "350": [
+        "Wht Fatalis Spine Z"
+      ],
+      "351": [
+        "Wht Fatalis Scale Z"
+      ],
+      "356": [
+        "Makluva Coat Z"
+      ],
+      "358": [
+        "Crystal Sash"
+      ],
+      "359": [
+        "Hypnoc Tasset S"
+      ],
+      "360": [
+        "Hypnoc Coat S"
+      ],
+      "363": [
+        "Naruga Tasset S"
+      ],
+      "364": [
+        "Naruga Coat S"
+      ],
+      "379": [
+        "Obituary Anka X"
+      ],
+      "381": [
+        "Butterfly Anka X"
+      ],
+      "393": [
+        "Naruga Tasset X"
+      ],
+      "394": [
+        "Naruga Coat X"
+      ],
+      "399": [
+        "Empress Tasset X"
+      ],
+      "402": [
+        "Dragon Scale X"
+      ],
+      "403": [
+        "Ucamulbas Cincture"
+      ],
+      "404": [
+        "Ucamulbas Sash"
+      ],
+      "405": [
+        "Hypnoc Tasset"
+      ],
+      "406": [
+        "Hypnoc Coat"
+      ],
+      "407": [
+        "Volganos Tasset"
+      ],
+      "408": [
+        "Volganos Coat"
+      ]
+    },
+    "leggings": {
+      "3": [
+        "Hunter Greaves"
+      ],
+      "4": [
+        "Hunter Leggings"
+      ],
+      "68": [
+        "Hunter Greaves U"
+      ],
+      "69": [
+        "Hunter Leggings U"
+      ],
+      "124": [
+        "Hunter Greaves S"
+      ],
+      "125": [
+        "Hunter Leggings S"
+      ],
+      "301": [
+        "Hypnoc Greaves X"
+      ],
+      "302": [
+        "Hypnoc Leggings X"
+      ],
+      "303": [
+        "Volganos Greaves X"
+      ],
+      "304": [
+        "Volganos Leggings X"
+      ],
+      "322": [
+        "RthianHeartLeggingsZ"
+      ],
+      "324": [
+        "RthalosSoulLeggingsZ"
+      ],
+      "329": [
+        "Auroros Pants Kyoku"
+      ],
+      "330": [
+        "Genesis Pants Kyoku"
+      ],
+      "331": [
+        "Borealis Pants Kyoku"
+      ],
+      "332": [
+        "Glyph Pants Kyoku"
+      ],
+      "333": [
+        "GoldenMoon Greaves Z"
+      ],
+      "334": [
+        "GldenMoon Leggings Z"
+      ],
+      "336": [
+        "SilverSol Leggings Z"
+      ],
+      "343": [
+        "True Indra Leggings"
+      ],
+      "344": [
+        "True Steadfast Boots"
+      ],
+      "345": [
+        "True Golden Hakama"
+      ],
+      "346": [
+        "TruePuppetMastrSocks"
+      ],
+      "351": [
+        "True Mizuha Leg Wrap"
+      ],
+      "352": [
+        "TrueExtrvgntTrousers"
+      ],
+      "355": [
+        "TrueGuardnSpritBoots"
+      ],
+      "356": [
+        "True Carnage Boots"
+      ],
+      "359": [
+        "Wht Fatalis Feet Z"
+      ],
+      "360": [
+        "Wht Fatalis Legs Z"
+      ],
+      "362": [
+        "BlackBelt Leggings X"
+      ],
+      "368": [
+        "Hypnoc Greaves S"
+      ],
+      "369": [
+        "Hypnoc Leggings S"
+      ],
+      "372": [
+        "Naruga Greaves S"
+      ],
+      "373": [
+        "Naruga Leggings S"
+      ],
+      "402": [
+        "Naruga Greaves X"
+      ],
+      "403": [
+        "Naruga Leggings X"
+      ],
+      "412": [
+        "Ucamulbas Hessian"
+      ],
+      "413": [
+        "Ucamulbas Boots"
+      ],
+      "416": [
+        "Hypnoc Greaves"
+      ],
+      "417": [
+        "Hypnoc Leggings"
+      ],
+      "418": [
+        "Volganos Greaves"
+      ],
+      "419": [
+        "Volganos Leggings"
       ]
     }
   }

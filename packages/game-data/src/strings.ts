@@ -70,7 +70,18 @@ export type StringKind = keyof typeof STRING_KINDS;
 export const KINDS = Object.keys(STRING_KINDS) as StringKind[];
 
 /** Kinds whose entries can have aliases: other spellings of the same thing. */
-export const ALIAS_KINDS = ["item", "skill", "monster"] as const satisfies readonly StringKind[];
+export const ALIAS_KINDS = [
+  "item",
+  "skill",
+  "monster",
+  "melee",
+  "ranged",
+  "helmet",
+  "plate",
+  "gauntlets",
+  "waist",
+  "leggings",
+] as const satisfies readonly StringKind[];
 export type AliasKind = (typeof ALIAS_KINDS)[number];
 
 /** The content of one `data/<game>/strings/<lang>.json`. */

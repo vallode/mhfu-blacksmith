@@ -1,7 +1,8 @@
 /**
  * Quest monsters: which large monsters a quest has, how hard they are, and
  * how many small monsters it has. All edits are in place in the quest's
- * spawn records (`game/spawns.ts`), so every quest file keeps its size.
+ * spawn records (Whetstone's `game/spawns.ts`), so every quest file keeps
+ * its size.
  * Only Village and Guild quests change (`questTier`).
  *
  * Species. A swap changes every `LargeMonData` and preload (`emLoadTable`)

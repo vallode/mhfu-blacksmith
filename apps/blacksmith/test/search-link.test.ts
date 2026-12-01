@@ -3,7 +3,7 @@
  * through an address, and what an address can't mean is left out.
  */
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { describe, it, test } from "node:test";
 import {
   armorWords,
   hasArmorWord,
@@ -11,6 +11,7 @@ import {
   parseSearchLink,
   searchLinkPath,
   withoutSearchLink,
+  currentSkillName,
   type SearchLink,
 } from "../src/lib/search-link";
 
@@ -76,4 +77,14 @@ describe("search links", () => {
     assert.equal(withoutSearchLink("?skill=a&s=abc&type=gunner"), "?s=abc");
     assert.equal(withoutSearchLink("?skill=a"), "");
   });
+});
+
+test("a link written with an older spelling asks for the skill under the disc's", () => {
+  const old = ["Auto Reload", "Snow Res", "Reckless Abandon +3", "Crag S LV 1 Add"];
+  const now = ["Auto-Reload", "Snow Resistance", "Reckless Abandon+3", "Crag S LV1 Add"];
+  assert.deepEqual(old.map(currentSkillName), now);
+  assert.deepEqual(now.map(currentSkillName), now);
+  assert.equal(currentSkillName("Heat Cancel (Hi)"), "Heat Cancel [Hi]");
+  assert.equal(currentSkillName("Cold Elimination(Lo)"), "Cold Elimination[Lo]");
+  assert.deepEqual(parseSearchLink("?skill=Auto+Reload")!.skills, ["Auto-Reload"]);
 });

@@ -1,2 +1,8 @@
-/** Version of the randomization logic, in the spoiler log and settings strings. Bump when a seed's output changes. */
-export const LOGIC_VERSION = 23;
+import { RELEASES } from "./releases.js";
+
+/**
+ * Version of the randomization logic, the newest release's (`releases.ts`):
+ * in the spoiler log and settings strings. A change to a seed's output adds
+ * a release.
+ */
+export const LOGIC_VERSION: number = RELEASES[0]!.version;

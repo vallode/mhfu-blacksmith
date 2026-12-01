@@ -10,7 +10,8 @@ import {
   assembleHooks,
   type MenuSites,
 } from "../src/patches/game-hooks.js";
-import { menuObjects } from "../src/patches/menu.js";
+import { menuObjects, menuVersion } from "../src/patches/menu.js";
+import { WHETSTONE_VERSION } from "../src/version.js";
 import { monsterHpObjects } from "../src/patches/monster-hp.js";
 import { R } from "../src/patches/mips.js";
 import { Cpu } from "./mips-cpu.js";
@@ -90,7 +91,7 @@ function game(menu: number, o: { bare?: boolean; loaded?: boolean; hp?: boolean 
   const objects = [...decodeObjects(RUNTIME_OBJECTS), ...menuObjects()];
   if (!o.bare) objects.push(...damageObjects());
   if (o.hp) objects.push(...monsterHpObjects());
-  const blob = linkBlob(objects, BLOB, EXTERNS);
+  const blob = linkBlob(objects, BLOB, EXTERNS, Infinity, { rf_version: menuVersion() });
   const cpu = new Cpu();
   if (o.loaded !== false) cpu.write(BLOB, blob.image);
   const hooks = assembleHooks(
@@ -255,6 +256,7 @@ both("the entry opens a window of settings; ○ goes back and START closes", (me
     "its help",
   );
   assert.ok(g.prints.some((p) => p.includes("Whetstone")));
+  assert.ok(g.prints.includes(WHETSTONE_VERSION), "the version on the title bar");
   assert.ok(g.prints.some((p) => p.includes("Damage numbers")));
   assert.ok(
     g.prints.some((p) => p.includes("TOTAL")),

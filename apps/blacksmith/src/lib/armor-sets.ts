@@ -44,6 +44,16 @@ const GLUED_TIER = /[a-z]([SUXZDGR])$/;
 /** The skill of a piece that copies its chest's skills, which matches any set. */
 const TORSO_UP = "Torso Inc";
 
+/** First words the game abbreviates differently between a set's pieces. */
+const ABBREVIATED: Record<string, string> = {
+  Puppt: "Puppet",
+  Extrvagant: "Extravagant",
+  Extrvagnt: "Extravagant",
+  Extravgnt: "Extravagant",
+  // "GuardSprRaimentShin", the Guardian Spirit set.
+  Guard: "Guardian",
+};
+
 /** The lowest score a match must reach (see `score`). */
 const MIN_SCORE = 3.5;
 
@@ -59,13 +69,15 @@ interface Prepared<T extends SetPiece> {
 }
 
 function prepare<T extends SetPiece>(piece: T, slot: ArmorSlot): Prepared<T> {
-  const words = piece.name.split(" ");
+  // The game runs words together to fit a name ("HermitaurVambracesX").
+  const words = piece.name.replace(/([a-z])([A-Z][a-z])/g, "$1 $2").split(" ");
   const last = words.at(-1) ?? "";
+  // "Hunter's Helm" goes with "Hunter Vambraces".
+  const first = (words[0] ?? "").replace(/'s$/, "");
   return {
     piece,
     slot,
-    // "Hunter's Helm" goes with "Hunter Vambraces".
-    first: (words[0] ?? "").replace(/'s$/, ""),
+    first: ABBREVIATED[first] ?? first,
     tier: words.length > 1 && TIER.test(last) ? last : (GLUED_TIER.exec(last)?.[1] ?? ""),
     skills: new Set(piece.skills?.map((s) => s.name)),
     mats: new Set(piece.create_mats?.map((m) => m.name)),

@@ -27,7 +27,7 @@ test("every option section is in exactly one step, and named steps have their sp
   );
   assert.deepEqual(
     OPTION_STEPS.map((s) => s.title),
-    ["Quality of life", "Monsters", "Boot & buttons"],
+    ["Quests", "Village & hall", "Guild perks", "Monsters", "Boot & buttons"],
   );
   for (const step of OPTION_STEPS.filter((s) => (s.sections?.length ?? 0) > 1)) {
     for (const section of step.sections!) assert.ok(SECTION_ICONS[section], section);
