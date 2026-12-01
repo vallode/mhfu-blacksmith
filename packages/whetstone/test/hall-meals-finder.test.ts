@@ -51,6 +51,11 @@ function fixture() {
     mark: SUB + 0x1700,
     meal: SUB + 0x1800,
     finish: SUB + 0x2000,
+    effects: SUB + 0x2100,
+    skills: SUB + 0x2200,
+    skillText: SUB + 0x2300,
+    chefsPart: SUB + 0x2400,
+    xp: SUB + 0x2500,
     message: SUB + 0x3000,
     eaten: SUB + 0x4000,
     unmark: SUB + 0x5000,
@@ -128,7 +133,12 @@ function fixture() {
   ]);
   // finish(): five calls on the kitchen, the first its message on the HUD.
   sub.words(at.finish + 0xc, [jalTo(at.message), 0x00808021]);
-  for (let k = 1; k < 5; k++) sub.words(at.finish + 0xc + k * 8, [jalTo(at.meal), 0x02002021]);
+  [at.effects, at.skills, at.skillText, at.chefsPart].forEach((part, k) =>
+    sub.words(at.finish + 0x14 + k * 8, [jalTo(part), 0x02002021]),
+  );
+  // The chefs' part: its XP call, ten a chef; and the message's own call, the text on the stack.
+  sub.words(at.chefsPart + 0x20, [jalTo(at.xp), 0x2406000a]);
+  sub.words(at.message + 0x40, [jalTo(0x08830a94), 0x27a50018]);
   sub.words(at.message + 0x20, [
     0x3c030000 | hi16(HUD),
     0x8c640000 | lo(HUD),
@@ -201,7 +211,10 @@ test("prepareHallMeals finds the table's, the drink's, the kitchen's and the nam
     rf_hall_mark: at.mark,
     rf_hall_unmark: at.unmark,
     rf_hall_meal: at.meal,
-    rf_hall_finish: at.finish,
+    rf_hall_effects: at.effects,
+    rf_hall_skills: at.skills,
+    rf_hall_xp: at.xp,
+    rf_hall_show: 0x08830a94,
     rf_hall_eaten: at.eaten,
     rf_hall_eaten_flag: 0x69936,
     rf_hall_save: SAVE,

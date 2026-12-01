@@ -2255,10 +2255,12 @@ tier by the chefs hired, how many by the first chef's level) and the same
 price, so the chefs are still worth hiring. It opens only when there's a
 chef, the hunter hasn't eaten since the last quest and has the zenny; ×
 leaves it and the hunter stays seated. Once a meal's chosen and paid for,
-the hunter takes the table's drink (as ○ does there), and the kitchen's
-messages show as it's drunk: the stats, a kitchen skill, the chefs' XP. The
-hunter keeps drinking until the last one is closed; then the table's
-actions work as usual. The name plates are hidden from the menu until then,
+the hunter takes the table's drink (as ○ does there), and a few lines show
+as it's drunk: the stats the meal gave, whether a kitchen skill took effect
+and which chef reached a new level. They're Whetstone's own, in English, not
+the kitchen's: the hall's text doesn't hold the kitchen's, and showing
+it crashed the game. The hunter keeps drinking until the last one is
+closed; then the table's actions work as usual. The name plates are hidden from the menu until then,
 so they don't cover it, and START, SELECT, △ and □ are held back while the
 menu is up. The menu, here and in the kitchen, shows each ingredient's
 category as an item's icon left of its name, as the site's kitchen page
@@ -2278,9 +2280,12 @@ What it found (EU, US and JP (FUC), the same code at other addresses;
   menu is left. Before it, `chefs(k)` and `price(k, chefs)` against the save's zenny.
 - After the choice: `server(k)` picks the chef who serves, `rolls(k)` and
   `mark(k)` roll and mark the chefs' kitchen skills, `meal(k, player)`
-  finds the meal the ingredients make (`k+0xD0`); `finish(k)` shows the
-  messages, adds the meal's stats to the save (`+0x69938`, which the next
-  quest takes) and its kitchen skill, and gives the chefs XP; `eaten(k)`
+  finds the meal the ingredients make (`k+0xD0`); `finish(k)` makes five
+  calls: the meal's message, `effects(k)` (the meal's stats into the save
+  at `+0x69938`, which the next quest takes), `skills(k)` (the kitchen
+  skills, a byte a chef at `+0x69942`), the skills' messages, and the chefs'
+  part (`xp(k, chef, 10)` for each who cooked, `+5` mood, the count of
+  meals by how many cooked, and the level-ups' messages); `eaten(k)`
   sets the save's eaten flag (`+0x69936`, cleared by a quest); `unmark(k)`
   clears the marks.
 - At the table the hunter's town action (category `+0x298`, sub-action
@@ -2318,7 +2323,10 @@ rect's text x 18 pixels right for the names the game prints next (back
 first, for the box and the windows' titles); a window with no pick keeps
 its dashes where they were. The blob runs the menu in place of step 2's
 buttons and starts the drink; at its first frame of step 1 it finishes the
-meal, and while a message is up it plays motion 611 again each time it
+meal, with `finish(k)`'s parts but the messages (`effects`, `skills`, the
+chefs' XP and mood: the hall's text isn't the kitchen's, and showing the
+kitchen's crashed the game) and says its own lines with the message box's
+call; and while a message is up it plays motion 611 again each time it
 ends, in place of the drink's return to the seat. The name plates are
 skipped from the menu until the table's buttons are back. The drink waits
 20 frames after each message closes, for the next one. If the hunter's
