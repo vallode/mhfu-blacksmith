@@ -80,6 +80,7 @@ import { findKeyQuestSites, keyQuestsObjects, keyQuestsReport } from "./patches/
 import { menuObjects, prepareMenu } from "./patches/menu.js";
 import { keepMonstersInReach, makeMonstersAggressive, readScripts } from "./patches/monster-ai.js";
 import { findMonsterHpExterns, monsterHpObjects } from "./patches/monster-hp.js";
+import { hallEquipmentReport, patchHallEquipment } from "./patches/hall-equipment.js";
 import { monsterListReport, patchMonsterList } from "./patches/monster-list.js";
 import { disableOnline, offlineReport } from "./patches/no-online.js";
 import { addNodeMap } from "./patches/node-map.js";
@@ -1103,6 +1104,9 @@ export function applyMods(
 
   if (settings["mods.nodeMap"]) reports.push(addNodeMap(game, edits));
   if (settings["paint.stays"]) reports.push(paintReport(patchPaintStays(game.gameTask, edits)));
+  if (settings["hall.equipment"]) {
+    reports.push(hallEquipmentReport(patchHallEquipment(game.lobbyTask, edits)));
+  }
   if (settings["monsterList.slainCaptured"]) {
     reports.push(monsterListReport(patchMonsterList(game.eboot, edits)));
   }

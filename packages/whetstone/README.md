@@ -100,6 +100,7 @@ Guild Cards at 3 (see "Code loader"); the table says which.
 | `house.look`                | on       | Change Face, Gender and Voice rows in the house's Hair & Clothes (caps Guild Cards)                                              |
 | `guild.perks`               | on       | The Guild Hall Felyne keeps a tree of perks that Guild Points will buy for good (caps Guild Cards); off in randomfu              |
 | `hall.meals`                | on       | Sitting at the Gathering Hall's big table opens the Felyne Kitchen's meal menu, by the chefs hired (caps Guild Cards)            |
+| `hall.equipment`            | on       | The Gathering Hall's Item Box has the house's Change Equipment, so weapon and armor can be changed in the hall                   |
 | `monsterList.slainCaptured` | off      | The Monster List's card shows slain and captured counts, from the save, in place of one hunted count                             |
 | `boot.skip`                 | `normal` | A faster start: `title` (no notice, logos or intro movie) or `village` (straight into the last hunter)                           |
 
@@ -1810,6 +1811,38 @@ skipped from the menu until the table's buttons are back. The drink waits
 20 frames after each message closes, for the next one. If the hunter's
 action leaves the table (0/15 to 0/18) some other way, the blob lets go: a
 meal already paid for still takes hold, and the name plates come back.
+
+## Hall equipment
+
+`hall.equipment`: the Gathering Hall's Item Box opens as the house's does,
+with Change Equipment, so weapon and armor can be changed in the hall. The
+rest comes with it: the camera turns to the hunter, the window beside the
+list, and START hiding the menu. The farm's Item Box stays as it is. The
+hall is offline on every Whetstone disc ("No online play"), so no other
+hunter sees the change. It's a change to `lobby_task`, with no blob code.
+
+What it found (`lobby_task.ovl`, EU, US, JP and FUC, the same code at other
+addresses; `src/patches/hall-equipment.ts` has the details):
+
+- Opening an interaction point switches on its type (`+2` of the point at
+  the hunter's `+0x554`, EU 0x09AAD950): 6 is the house's Item Box, 7 one
+  without Change Equipment, the farm's and the Gathering Hall's.
+- Both cases call `init(menu, farm)` (EU 0x09ADC998) on the town's menu
+  object and set the town's state, 0x17 for the house's box and 0x19 for
+  the other; each waits a frame and runs the same menu task. `farm`, kept at
+  the menu's `+0x34`, is all that differs: it refuses Change Equipment
+  (row 3) with a sound, has the list take the farm's row names, and leaves out the camera and
+  screen effect on opening and closing, the window beside the list and
+  START hiding the menu. Change Equipment's own code doesn't read it.
+- The hunter's stage is its u16 `+0x29A`: 0x55 the Gathering Hall, 0x2E
+  Pokke Farm (see "Harvest all").
+
+The patch rewrites the type 7 case: `farm` is whether the hunter's stage
+isn't the hall's (`lhu`, `addiu -0x55`, `sltu`), and the case branches into
+the house case's tail with the state 0x19. Seen in PPSSPP on the EU disc,
+from a savestate in the hall: the box opened as the house's, Change
+Equipment swapped the weapon (the save and the hunter object both took the
+new one) and the menu closed back to the hall.
 
 ## Paint
 

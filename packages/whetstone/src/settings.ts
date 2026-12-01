@@ -49,6 +49,7 @@ export interface WhetstoneSettings {
   "house.look": boolean;
   "guild.perks": boolean;
   "hall.meals": boolean;
+  "hall.equipment": boolean;
   "monsterList.slainCaptured": boolean;
   "boot.skip": "normal" | "title" | "village";
 }
@@ -457,6 +458,14 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     section: "Guild Hall",
     label: "Hall meals",
     help: "Sitting down at the Gathering Hall's big table opens the Felyne Kitchen's meal menu: the kitchen's ingredients and price, by the chefs hired. The hunter drinks while the meal takes hold. One meal a quest, as in the kitchen.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "hall.equipment",
+    section: "Guild Hall",
+    label: "Change Equipment in the hall",
+    help: "The Gathering Hall's Item Box gets the house's Change Equipment, so weapon and armor can be changed without going home.",
     type: { kind: "boolean" },
     default: true,
   },
