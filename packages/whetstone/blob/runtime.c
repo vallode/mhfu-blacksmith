@@ -6,7 +6,7 @@
 #include "rf.h"
 
 /* Callbacks a hook can take: test/blob-link.test.ts checks the features' rf_on calls fit. */
-#define PER_HOOK 12
+#define PER_HOOK 16
 
 /* Zeroed data comes zeroed from the file, so every load starts empty. */
 static rf_hook_fn hooks[RF_HOOKS][PER_HOOK];
@@ -117,6 +117,9 @@ static void clear_old_blob(u8 *save, u8 *blob) {
 }
 
 void rf_init(u32 reason, u8 *save, u8 *blob) {
+  for (u32 h = 0; h < RF_HOOKS; h++) {
+    for (u32 k = 0; k < PER_HOOK; k++) hooks[h][k] = 0;
+  }
   clear_old_blob(save, blob);
   save_data = (struct rf_save_data *)(save + RF_SAVE_DATA);
   if (save_data->magic != RF_SAVE_DATA_MAGIC) {

@@ -83,13 +83,16 @@ export class OverlaySource implements RandomAccessSource {
     while (done < data.length) {
       const at = offset + done;
       const index = Math.floor(at / SECTOR_SIZE);
-      let sector = this.sectors.get(index);
-      if (!sector) {
-        sector = this.baseSector(index);
-        this.sectors.set(index, sector);
-      }
       const from = at - index * SECTOR_SIZE;
       const n = Math.min(SECTOR_SIZE - from, data.length - done);
+      let sector = this.sectors.get(index);
+      if (!sector) {
+        sector =
+          from === 0 && n === SECTOR_SIZE
+            ? Buffer.allocUnsafe(SECTOR_SIZE)
+            : this.baseSector(index);
+        this.sectors.set(index, sector);
+      }
       data.copy(sector, from, done, done + n);
       done += n;
     }
@@ -107,28 +110,40 @@ export class OverlaySource implements RandomAccessSource {
   segments(): ImageSegment[] {
     const out: ImageSegment[] = [];
     const sectorCount = Math.ceil(this.size / SECTOR_SIZE);
-    let i = 0;
-    while (i < sectorCount) {
-      const start = i * SECTOR_SIZE;
-      if (this.sectors.has(i)) {
-        const run: Buffer[] = [];
-        while (i < sectorCount && this.sectors.has(i)) run.push(this.sectors.get(i++)!);
-        const data = Buffer.concat(run);
-        out.push({
-          kind: "data",
-          data: data.subarray(0, Math.min(data.length, this.size - start)),
-        });
-      } else {
-        while (i < sectorCount && !this.sectors.has(i)) i++;
-        const end = Math.min(i * SECTOR_SIZE, this.size);
-        const baseEnd = Math.min(end, this.base.totalBytes);
-        if (baseEnd > start) out.push({ kind: "original", start, end: baseEnd });
-        // Past the original's end (only after a move to the end): zeros.
-        if (end > Math.max(start, baseEnd)) {
-          out.push({ kind: "data", data: Buffer.alloc(end - Math.max(start, baseEnd)) });
-        }
+    const pushGap = (fromSector: number, toSector: number) => {
+      if (toSector <= fromSector) return;
+      const start = fromSector * SECTOR_SIZE;
+      const end = Math.min(toSector * SECTOR_SIZE, this.size);
+      const baseEnd = Math.min(end, this.base.totalBytes);
+      if (baseEnd > start) out.push({ kind: "original", start, end: baseEnd });
+      // Past the original's end (only after a move to the end): zeros.
+      if (end > Math.max(start, baseEnd)) {
+        out.push({ kind: "data", data: Buffer.alloc(end - Math.max(start, baseEnd)) });
       }
+    };
+    const keys = [...this.sectors.keys()].filter((k) => k < sectorCount).sort((a, b) => a - b);
+    let cursor = 0;
+    let idx = 0;
+    while (idx < keys.length) {
+      const startSector = keys[idx]!;
+      pushGap(cursor, startSector);
+      const run: Buffer[] = [this.sectors.get(startSector)!];
+      let endSector = startSector + 1;
+      idx++;
+      while (idx < keys.length && keys[idx] === endSector) {
+        run.push(this.sectors.get(endSector)!);
+        endSector++;
+        idx++;
+      }
+      const start = startSector * SECTOR_SIZE;
+      const data = run.length === 1 ? run[0]! : Buffer.concat(run);
+      out.push({
+        kind: "data",
+        data: data.subarray(0, Math.min(data.length, this.size - start)),
+      });
+      cursor = endSector;
     }
+    pushGap(cursor, sectorCount);
     return out;
   }
 
@@ -217,7 +232,7 @@ export class PatchableImage {
    */
   writeFile(path: string, data: Buffer): ReplaceResult {
     const slash = path.lastIndexOf("/");
-    const dirPath = path.slice(0, slash) || "/";
+    const dirPath = slash <= 0 ? "/" : path.slice(0, slash);
     const name = path.slice(slash + 1).toUpperCase();
     if (!/^[A-Z0-9_]{1,8}\.[A-Z0-9_]{0,3}$/.test(name)) {
       throw new Error(`${name} isn't an 8.3 name`);

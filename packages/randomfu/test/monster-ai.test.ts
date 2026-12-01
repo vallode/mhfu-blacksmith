@@ -209,7 +209,8 @@ test("the attack data reads: every mixed choice has attacks and other moves", ()
       total++;
     }
   }
-  assert.equal(total, 2156);
+  assert.equal(total, 2101);
+  assert.equal(MONSTER_ATTACKS["em07.ovl"], undefined, "Lao-Shan Lung excluded");
 });
 
 test("a disc the attack data wasn't made from is left alone, with a warning in the log line", () => {
@@ -297,7 +298,9 @@ test("a large monster keeps after a lost hunter longer; capped, and species with
   buf.writeInt16LE(900, time(27));
   buf.writeInt16LE(20000, time(75));
   buf.writeInt16LE(1800, time(16));
-  const changed = lengthenEngagement(buf, tableAt, [11, 27, 75, 11, 33, 0, 90], 4);
+  buf.writeInt16LE(1800, time(21)); // Plesioth: left alone for frog fishing
+  buf.writeInt16LE(1800, time(46)); // Green Plesioth
+  const changed = lengthenEngagement(buf, tableAt, [11, 21, 27, 46, 75, 11, 33, 0, 90], 4);
   assert.deepEqual(changed, [
     { emId: 11, before: 1800, after: 7200 },
     { emId: 27, before: 900, after: 3600 },
@@ -305,6 +308,8 @@ test("a large monster keeps after a lost hunter longer; capped, and species with
   ]);
   assert.equal(buf.readInt16LE(time(11)), 7200, "once, though listed twice");
   assert.equal(buf.readInt16LE(time(16)), 1800, "not listed, not changed");
+  assert.equal(buf.readInt16LE(time(21)), 1800, "Plesioth kept for frog fishing");
+  assert.equal(buf.readInt16LE(time(46)), 1800, "Green Plesioth kept for frog fishing");
   assert.equal(buf.readInt16LE(time(33)), 0);
 });
 

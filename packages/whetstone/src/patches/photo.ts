@@ -94,20 +94,28 @@ export const AMBIENT_SET_SIGNATURE = [
 ];
 
 /**
- * The dimming's new first eight words, at `at` (the `jr $ra` is at `at - 8`):
- * return unless the pause byte (save in `$a0`) is 1, then the frame.
+ * The dimming's new first eight words, built from the matched `dim` and
+ * `isPaused` instructions: allocate the stack frame first (no below-$sp write),
+ * return through the function's own epilogue unless the pause byte is 1, and
+ * save `$ra` and `$s0` inside the frame.
  */
-export function dimWords(at: number): number[] {
-  const back = (at - 8 - (at + 4 * 4 + 4)) / 4;
+export function dimWords(words: {
+  frame: number;
+  swRa: number;
+  swS0: number;
+  bnel: number;
+  luiPause: number;
+  lbuPause: number;
+}): number[] {
   return [
-    0x3c020007, // lui v0, 7
+    words.frame >>> 0, // addiu sp, sp, -frame
+    words.luiPause >>> 0, // lui v0, hi (from isPaused)
     0x00821021, // addu v0, a0, v0
-    0x9042af1a, // lbu v0, -0x50E6(v0): save + 0x6AF1A, the pause byte
-    0x24030001, // li v1, 1
-    (0x14430000 | (back & 0xffff)) >>> 0, // bne v0, v1, back to the jr $ra
-    0xafbfffbc, // sw ra, -0x44(sp): 0xC of the frame to come (harmless if it returns)
-    0x27bdffb0, // addiu sp, sp, -0x50
-    0xafb00008, // sw s0, 8(sp)
+    words.lbuPause >>> 0, // lbu v0, lo(v0): save + pause byte
+    0x2442ffff, // addiu v0, v0, -1 (0 iff pause == 1)
+    words.swRa >>> 0, // sw ra, raOff(sp)
+    (0x14400000 | (words.bnel & 0xffff)) >>> 0, // bne v0, zero, epilogue (lw s0; jr ra; addiu sp)
+    words.swS0 >>> 0, // sw s0, s0Off(sp)
   ];
 }
 
@@ -201,8 +209,17 @@ export function findPhotoExterns(
 /** Patches the dimming in `eboot` (a copy to edit) to draw only for the game's own pause. */
 export function patchDim(eboot: Buffer, photo: PhotoSites): void {
   const segment = codeSegment(eboot)!;
+  const at = (vaddr: number) => word(eboot, segment.offset + (vaddr - segment.vaddr));
   const offset = segment.offset + (photo.dim - segment.vaddr);
-  dimWords(photo.dim).forEach((w, k) => eboot.writeUInt32LE(w, offset + k * 4));
+  const words = dimWords({
+    frame: at(photo.dim),
+    swRa: at(photo.dim + 4),
+    swS0: at(photo.dim + 12),
+    bnel: at(photo.dim + 24),
+    luiPause: at(photo.paused),
+    lbuPause: at(photo.paused + 8),
+  });
+  words.forEach((w, k) => eboot.writeUInt32LE(w, offset + k * 4));
 }
 
 export const photoObjects = () => decodeObjects(PHOTO_OBJECTS);

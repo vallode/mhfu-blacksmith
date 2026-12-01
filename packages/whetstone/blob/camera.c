@@ -249,20 +249,31 @@ static float pitch_of(const u32 *presets, u32 k) {
   return up / root(up * up + p[DISTANCE] * p[DISTANCE]);
 }
 
+/* Clamps `pitch` NaN-safely to [lowest, HIGHEST] for `usual` scaled by `s`. */
+static float clamp_pitch(float p, const float *usual, float s) {
+  const float look = usual[LOOK], up = usual[EYE] - look;
+  const float r = root(up * up + usual[DISTANCE] * usual[DISTANCE]) * s;
+  float lowest = r > 0.0f ? (FLOOR - look) / r : LOWEST;
+  if (!(lowest >= LOWEST)) lowest = LOWEST;
+  if (lowest > HIGHEST) lowest = HIGHEST;
+  if (!(p >= lowest)) p = lowest;
+  if (!(p <= HIGHEST)) p = HIGHEST;
+  return p;
+}
+
 /* Every preset of `presets` (the game's, scaled) as preset 1, at the pitch, kept in range. */
 static void tilt_all(u32 *presets, const float *usual, float s) {
   const float look = usual[LOOK], up = usual[EYE] - look;
   const float r = root(up * up + usual[DISTANCE] * usual[DISTANCE]) * s;
-  float lowest = (FLOOR - look) / r;
-  if (lowest < LOWEST) lowest = LOWEST;
-  if (pitch > HIGHEST) pitch = HIGHEST;
-  if (pitch < lowest) pitch = lowest;
+  pitch = clamp_pitch(pitch, usual, s);
+  float cos2 = 1.0f - pitch * pitch;
+  if (cos2 < 0.0f) cos2 = 0.0f;
   const u32 *keep = (const u32 *)usual;
   for (u32 k = 0; k < WORDS; k += PRESET_WORDS) {
     float *w = (float *)(presets + k);
     for (u32 i = 0; i < PRESET_WORDS; i++) presets[k + i] = keep[i];
     w[EYE] = look + r * pitch;
-    w[DISTANCE] = r * root(1.0f - pitch * pitch);
+    w[DISTANCE] = r * root(cos2);
   }
 }
 
@@ -330,13 +341,15 @@ static void follow(u8 *ctrl) {
   if (smooth) {
     u32 *level = (u32 *)(r + (u32)rf_camera_level - 1);
     const u32 l = *level;
+    const float *usual = (const float *)original + USUAL * PRESET_WORDS;
     if (!loaded) {
       const struct rf_save_data *d = rf_save_data();
       if (d && d->camera_pitched) {
-        pitch = pitch_saved = (float)d->camera_pitch / 32000.0f;
+        pitch = pitch_saved = clamp_pitch((float)d->camera_pitch / 32000.0f, usual, distance_scales[now]);
       } else if (!pitched) {
         /* From the step the game is on, so the camera doesn't move. */
-        pitch = pitch_of(original, l < LEVELS ? level_presets[l] : USUAL);
+        pitch = clamp_pitch(pitch_of(original, l < LEVELS ? level_presets[l] : USUAL), usual,
+                            distance_scales[now]);
       }
       pitched = 1;
       loaded = d != 0;
@@ -352,8 +365,12 @@ static void follow(u8 *ctrl) {
       *level = MIDDLE;
     }
     if (holding && (!(buttons & holding) || lock)) holding = 0;
-    if (holding || stepped)
-      pitch += heading * tilt_rates[smooth] * (float)(s32)elapsed * root(1.0f - pitch * pitch);
+    if (holding || stepped) {
+      float cos2 = 1.0f - pitch * pitch;
+      if (cos2 < 0.0f) cos2 = 0.0f;
+      pitch = clamp_pitch(pitch + heading * tilt_rates[smooth] * (float)(s32)elapsed * root(cos2),
+                          usual, distance_scales[now]);
+    }
     if (!holding && pitch != pitch_saved) save_pitch();
   } else {
     holding = 0;
@@ -368,7 +385,7 @@ static void follow(u8 *ctrl) {
     b[KEPT_EYE] = original[USUAL * PRESET_WORDS + EYE];
     b[KEPT_DISTANCE] = original[USUAL * PRESET_WORDS + DISTANCE];
     struct rf_save_data *d = rf_save_data();
-    if (d) {
+    if (d && (changed || smooth != tilted_with || d->camera_block != (u32)b)) {
       d->camera_block = (u32)b;
       for (u32 k = 0; k < WORDS; k++) d->camera_presets[k] = original[k];
     }

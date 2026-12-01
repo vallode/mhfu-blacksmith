@@ -81,9 +81,13 @@ import {
 import { findKeyQuestSites, keyQuestsObjects, keyQuestsReport } from "./patches/key-quests.js";
 import { menuObjects, prepareMenu } from "./patches/menu.js";
 import { keepMonstersInReach, makeMonstersAggressive, readScripts } from "./patches/monster-ai.js";
-import { findMonsterHpExterns, monsterHpObjects } from "./patches/monster-hp.js";
 import { hallEquipmentReport, patchHallEquipment } from "./patches/hall-equipment.js";
 import { houseQuestReport, patchHouseQuest } from "./patches/house-quest.js";
+import {
+  findMonsterExterns,
+  findMonsterHpExterns,
+  monsterHpObjects,
+} from "./patches/monster-hp.js";
 import {
   findVillageChest,
   patchVillageChest,
@@ -103,6 +107,7 @@ import {
 } from "./patches/photo.js";
 import { poogieObjects, preparePoogieLuck } from "./patches/poogie-luck.js";
 import {
+  findQuestEndWord,
   patchQuestEnd,
   questEndExterns,
   questEndObjects,
@@ -403,7 +408,8 @@ export function applyMods(
     }
     let questEnd = false;
     if (questEndOn || typeof sites !== "string") {
-      const word = patchQuestEndNow();
+      const word = !game.eboot ? "the EBOOT wasn't loaded" : findQuestEndWord(game.eboot);
+      questEndAt = word;
       if (typeof word !== "string" && typeof sites !== "string") {
         optional.push(...questEndObjects());
         Object.assign(externs, questEndExterns(word, settings));
@@ -426,34 +432,21 @@ export function applyMods(
       }
     }
     const questLoad = parts.find((p) => p.questLoad)?.questLoad;
-    // Elites share the monster list and species table monster health finds.
+    // Elites and aggression only need game_task's monster manager & species table, not HUD gauges.
+    const monsterBase =
+      settings["elites.enabled"] || aggression !== "off"
+        ? typeof sites === "string"
+          ? sites
+          : findMonsterExterns(ovl.reader.buf, ovl)
+        : null;
     let elites = false;
     // Where moves are past their last hit, for elites' and aggression's quicker recoveries.
     let motionTails = false;
     if (settings["elites.enabled"]) {
-      let found: Record<string, number> | string =
-        typeof sites === "string"
-          ? sites
-          : findMonsterHpExterns(
-              game.eboot!,
-              sites.segment,
-              sites.gauges,
-              ovl.reader.buf,
-              ovl,
-              mode === "off" ? "always" : mode,
-            );
+      let found: Record<string, number> | string = monsterBase!;
       if (typeof sites !== "string" && typeof found !== "string") {
-        const { rf_game_task, rf_monsters, rf_em_chunks } = found;
         const elite = findEliteExterns(game.eboot!, sites.segment, ovl, settings["elites.chance"]);
-        found =
-          typeof elite === "string"
-            ? elite
-            : {
-                rf_game_task: rf_game_task!,
-                rf_monsters: rf_monsters!,
-                rf_em_chunks: rf_em_chunks!,
-                ...elite,
-              };
+        found = typeof elite === "string" ? elite : { ...found, ...elite };
       }
       if (typeof found === "string") reports.push(notApplied("Elite monsters", found));
       else {
@@ -472,25 +465,12 @@ export function applyMods(
     pausesWhy = "the code loader didn't go in";
     if (aggression !== "off") {
       const found =
-        typeof sites === "string"
-          ? sites
-          : (idleCapProblem(ovl.reader.buf) ??
-            findMonsterHpExterns(
-              game.eboot!,
-              sites.segment,
-              sites.gauges,
-              ovl.reader.buf,
-              ovl,
-              mode === "off" ? "always" : mode,
-            ));
+        typeof sites === "string" ? sites : (idleCapProblem(ovl.reader.buf) ?? monsterBase!);
       if (typeof found === "string") pausesWhy = found;
       else {
-        const { rf_game_task, rf_monsters, rf_em_chunks } = found;
         objects.push(...aggressionObjects());
         Object.assign(externs, {
-          rf_game_task: rf_game_task!,
-          rf_monsters: rf_monsters!,
-          rf_em_chunks: rf_em_chunks!,
+          ...found,
           ...aggressionExterns(aggression),
         });
         aggressionIdle = true;
@@ -758,7 +738,8 @@ export function applyMods(
       if (typeof found === "string") {
         if (targetOn) reports.push(notApplied("Target camera", found));
       } else {
-        (targetOn ? objects : optional).push(...targetCameraObjects());
+        // Target camera goes in with the START menu hook, so it's dropped in lean mode.
+        optional.push(...targetCameraObjects());
         Object.assign(externs, found.externs);
         targetCamera = found;
       }
@@ -774,8 +755,11 @@ export function applyMods(
         ),
       );
     }
+    const hasMandatory = objects.length > RUNTIME_OBJECTS.length;
+    const hasInGame = menus !== null && optional.length > 0;
     if (
       typeof hookSites !== "string" &&
+      (hasMandatory || hasInGame) &&
       (monsterHp ||
         hitboxes ||
         parts.length > 0 ||
@@ -931,7 +915,7 @@ export function applyMods(
       let wentLean = false;
       // A loader that doesn't fit with the in-game settings goes in without
       // them (it checks before it takes any room), keeping the options that are on.
-      if (!loader.applied && optional.length) {
+      if (!loader.applied && optional.length && hasMandatory) {
         const leanLoader = install(true);
         if (leanLoader.applied) {
           reports.push(
@@ -958,6 +942,7 @@ export function applyMods(
       // Its code is always optional: the EBOOT patch alone carries the disc's
       // choice. It's a setting only when the START menu entry went in too.
       questEndInGame = loader.applied && questEnd && !wentLean && menus !== null;
+      if (questEndInGame && typeof questEndAt !== "string") patchQuestEndNow();
       if (sendAll) {
         if (loader.applied && !wentLean) {
           sendAll.patch(edits.eboot());
@@ -1139,7 +1124,7 @@ export function applyMods(
     if (pausesWhy === null) {
       aggressionReport.notes.push(
         tailsWhy === null
-          ? `Once a move is past its last hit, and all through a turn, a large monster moves ${speed}% faster${eliteSpeed}.`
+          ? `Once a move is past its last hit, a large monster recovers ${speed}% faster${eliteSpeed}, and turns ${Math.floor(speed / 2)}% faster.`
           : `Recoveries after a move aren't quicker: ${tailsWhy}.`,
       );
     }
@@ -1147,6 +1132,7 @@ export function applyMods(
   }
 
   if (questEndOn) {
+    if (!questEndInGame) patchQuestEndNow();
     const why = typeof questEndAt === "string" ? questEndAt : null;
     reports.push(
       why === null

@@ -57,6 +57,8 @@ export function prepareMenu(
     maskImmediates,
   );
   if (box == null || arrows == null) return "this EBOOT's list window code doesn't match";
+  const confirm = menu[MENU.quest]!.confirm ?? 0x4000;
+  const back = confirm === 0x2000 ? 0x4000 : 0x2000;
   return {
     sites: menu,
     externs: {
@@ -68,6 +70,8 @@ export function prepareMenu(
       rf_item_icon: text.rf_item_icon!,
       rf_quest_menu_id: menu[MENU.quest]!.placeholder,
       rf_village_menu_id: menu[MENU.village]!.placeholder,
+      rf_menu_confirm: confirm,
+      rf_menu_back: back,
     },
     data: { rf_version: menuVersion() },
   };
