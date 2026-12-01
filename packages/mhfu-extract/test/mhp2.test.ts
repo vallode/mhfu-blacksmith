@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { BinaryReader } from "../src/binary/reader.js";
 import { assertMhfuExtraction, runExtractMhp2 } from "../src/cli/extract-mhp2.js";
 import { main } from "../src/cli.js";
+import { runNames } from "../src/cli/names.js";
 import {
   checkMhp2Tables,
   MHP2_ARMOR_ENTRY_SIZE,
@@ -362,6 +363,18 @@ test("assertMhfuExtraction refuses MHF2 extract output and passes MHFU's", async
       JSON.stringify({ game: "mhp2", region: "eu" }),
     );
     await assert.rejects(assertMhfuExtraction(dir), /is mhp2 extract output, not MHFU's/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("names refuses an EU MHF2 unpack rather than overwrite MHFU's names", async () => {
+  const { dir, unpacked } = fixtureUnpack(fixtureEboot());
+  try {
+    await assert.rejects(
+      runNames({ unpacked, data: dir, out: path.join(dir, "names.json") }),
+      /Monster Hunter Freedom 2 \(MHP2nd\) \(ULES00851\)\. This command reads MHFU/,
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

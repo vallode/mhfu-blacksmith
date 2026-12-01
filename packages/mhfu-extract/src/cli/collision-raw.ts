@@ -13,7 +13,7 @@ import {
   type EmModelRawEntry,
 } from "../emit/collision-raw.js";
 import { OVERLAY_DIR, type MonsterOverlays } from "../monsters/overlays.js";
-import { loadEnums, lookupName } from "../strings/enums.js";
+import { getNameResolver } from "../strings/names.js";
 
 const EM_FILE = /^em(\d+)\.(ovl|pac)$/;
 
@@ -53,8 +53,8 @@ export async function writeCollisionRaw(
 ): Promise<void> {
   const rawDir = path.join(outDir, "raw");
   await mkdir(rawDir, { recursive: true });
-  const enums = loadEnums();
-  const names = (emId: number) => lookupName(enums, "emID", emId);
+  const resolver = getNameResolver();
+  const names = (emId: number) => resolver.resolve("emID", emId);
 
   const emOvls = await loadEmOverlays(unpackedDir);
   const collision = dumpCollisionRaw(overlays.gameTask, chunksOffset, emOvls, names);

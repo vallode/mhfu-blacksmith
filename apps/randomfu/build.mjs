@@ -102,7 +102,7 @@ await build({
     "node:path": shim("path.ts"),
     "node:url": shim("url.ts"),
   },
-  loader: { ".csv": "text", ".enum": "text" },
+  loader: { ".csv": "text" },
 });
 
 // ---------------------------------------------------------------- the site's look

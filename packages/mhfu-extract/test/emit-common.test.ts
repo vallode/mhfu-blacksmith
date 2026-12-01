@@ -14,7 +14,6 @@ import {
 import type { NameResolver } from "../src/strings/names.js";
 
 const fakeNames: NameResolver = {
-  source: "mhp2g-patterns-enum",
   resolve: (table, index) => (table === "ItemID" && index === 201 ? "Disk Stone" : null),
 };
 
@@ -64,7 +63,6 @@ test("resolveMaterial returns null when the item name can't be resolved", () => 
 
 test("resolveMaterial keeps the game's own spelling for every recipe", () => {
   const names: NameResolver = {
-    source: "mhp2g-patterns-enum",
     resolve: (t, i) => (t === "ItemID" && i === 1 ? "High Qualty Pelt" : null),
   };
   assert.equal(resolveMaterial({ itemId: 1, quantity: 1 }, names)?.name, "High Qualty Pelt");

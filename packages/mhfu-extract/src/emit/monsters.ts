@@ -8,7 +8,7 @@
  * names and group labels, in the committed order. Only parts and groups the
  * overlay maps are emitted. Values stay numeric: hitzones as numbers under
  * the site's column keys, drops as `{ itemId, name, chance, amount }` with
- * the `ItemID` enum name. `base_hp` is the chunk's base HP, `base_scale`
+ * the item's name (`strings/names.ts`). `base_hp` is the chunk's base HP, `base_scale`
  * the size the game draws the model at; `tolerances` its status tolerances (`siteTolerances`). `breaks` lists the parts behind each
  * of the monster's break rewards (`monsters/breaks.ts`, `overlay/breaks.ts`),
  * named after its `break …` drop group. `flinch_thresholds` is each body

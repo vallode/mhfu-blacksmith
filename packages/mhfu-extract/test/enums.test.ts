@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { isPlaceholderName, loadEnums, lookupName } from "../src/strings/enums.js";
-import { getNameResolver } from "../src/strings/names.js";
 import { TABLE_COUNTS } from "../src/tables/offsets.js";
 
 test("loadEnums tolerates the vendor files' declared-vs-actual header mismatch", () => {
@@ -35,11 +34,4 @@ test("isPlaceholderName recognizes both full-width and ASCII dash runs", () => {
   assert.equal(isPlaceholderName("－－－－－－"), true);
   assert.equal(isPlaceholderName("---"), true);
   assert.equal(isPlaceholderName("Leather Helm"), false);
-});
-
-test("getNameResolver resolves real names end-to-end via the enum bootstrap", () => {
-  const resolver = getNameResolver();
-  assert.equal(resolver.source, "mhp2g-patterns-enum");
-  assert.equal(resolver.resolve("WepBMID", 1), "Carbalite Sword");
-  assert.equal(resolver.resolve("HeadArmorID", 0), null);
 });

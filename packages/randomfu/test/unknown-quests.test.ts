@@ -7,7 +7,7 @@ import { addBoardRecord } from "../src/game/board-add.js";
 import { readBoardRecords } from "whetstone/src/game/board.js";
 import { spawnValuesByMap } from "whetstone/src/game/quest-fields.js";
 import type { LoadedQuest } from "whetstone/src/game/load.js";
-import { enumMonsterNames as monsterName } from "whetstone/src/names.js";
+import { builtInMonsterNames as monsterName } from "whetstone/src/names.js";
 import { HOOK, assembleHooks } from "whetstone/src/patches/game-hooks.js";
 import {
   UNKNOWN_SLOTS,
