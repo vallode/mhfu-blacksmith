@@ -5,6 +5,14 @@ The mods, the disc code and the code loader that randomfu builds on.
 read the section for the option you're changing. `docs/code-loader.md` has
 the loader's design.
 
+## Releases
+
+A PR that makes the same settings give a different disc adds a release at
+the top of `src/releases.ts`, versioned by the day, and one at the top of
+randomfu's `src/releases.ts` naming it (README, "Versions and release
+notes"). The notes are for players: what they'll notice, under the option
+it's about, and whether their save carries over.
+
 ## HUD text in the blob
 
 The blob (`blob/*.c`: damage numbers, the START menu's window, photo mode's

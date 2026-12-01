@@ -67,10 +67,13 @@ hook.
 The same disc, seed and settings always give the same output. Each shuffle
 draws from its own random stream, so turning one on or off doesn't change
 what the others do. A settings string records the logic version
-(`LOGIC_VERSION`, `src/version.ts`); it must be bumped whenever a change
-alters a seed's output (Whetstone's own changes bump `WHETSTONE_VERSION`
-and this with it), and loading a string made with another version warns
-that the game will differ.
+(`LOGIC_VERSION`, `src/version.ts`), and loading a string made with another
+version warns that the game will differ. The version is the newest release
+in `src/releases.ts`, randomfu's release notes: a change that alters a
+seed's output adds a release at the top, one more than the last, in the
+same PR. A Whetstone release changes discs too, so it adds one that names
+it in `whetstone` and shares its notes (Whetstone's README, "Versions and
+release notes").
 
 ## Options
 

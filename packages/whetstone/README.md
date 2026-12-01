@@ -40,8 +40,19 @@ the original is never written to. A dry run returns the log only.
 the code loader. It's deterministic: the same disc and settings give the
 same disc. A Whetstone settings string is "WS" plus base64url JSON of the
 version (`WHETSTONE_VERSION`, `src/version.ts`) and every option that
-isn't its default; bump the version whenever the same settings would give
-a different disc.
+isn't its default.
+
+### Versions and release notes
+
+A version is the day it came out, `2026.12.01` (a second release that day
+is `2026.12.01.2`). `src/releases.ts` holds the releases, newest first, with
+their notes for players: what changed, under the option it's about, and
+whether a save from the release before carries over. The newest one's
+version is `WHETSTONE_VERSION`, which the log, the settings strings and the
+START menu's window show. A change that makes the same settings give a
+different disc adds a release at the top in the same PR (and one in
+randomfu's, below). Settings strings from before the dates carry a number,
+shown as `v6`.
 
 ### How randomfu builds on it
 
@@ -59,9 +70,9 @@ loads and writes discs with Whetstone's code, runs its shuffles, then calls
 
 randomfu's `OPTIONS` is its own options followed by `WHETSTONE_OPTIONS`,
 under the same keys, so its "RF" settings strings carry Whetstone's options
-too and strings made before the split still load. A change to Whetstone
-that changes a disc bumps randomfu's `LOGIC_VERSION` with
-`WHETSTONE_VERSION`.
+too and strings made before the split still load. A Whetstone release
+adds a randomfu release too (`packages/randomfu/src/releases.ts`), naming
+it in `whetstone`.
 
 ## Options
 
@@ -879,7 +890,8 @@ attack hitboxes (Off, On), screen ratio (16:9, 16:10, 3:2, 4:3, 18:9, 19.5:9, 20
 field of view (Normal, Wide, Wider, Widest), camera distance (Normal, Far,
 Farther, Farthest), camera tilt (Steps, Slow, Smooth, Fast), the target
 camera (Off, Tap, Follow), its mark (Off, On), the wait after a quest
-(Normal, Short, Instant) and photo mode (Off, On).
+(Normal, Short, Instant) and photo mode (Off, On). The disc's Whetstone
+version is at the right end of its title bar.
 Up and down pick a setting; left, right and × change it; ○ goes back to the
 menu and START closes it. The choice is kept in Whetstone's save data, so it
 lasts across saves and holds over the disc's mode, on discs from other seeds

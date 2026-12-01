@@ -2,7 +2,7 @@
  * Whetstone's entry in the START menus, the quest's and the village's: each
  * menu's last entry, a greyed placeholder, becomes "Whetstone", which opens a window
  * of the settings features add with rf_add_setting (damage numbers, so
- * far). Up and down pick a setting; left, right and × change it; ○ goes
+ * far), with Whetstone's version on its title bar. Up and down pick a setting; left, right and × change it; ○ goes
  * back to the menu and START closes it, as the game's Options do. A
  * setting keeps its choice in Whetstone's save data, through its own get and
  * set. See ../docs/code-loader.md (hook 8) and src/patches/menu.ts, which
@@ -24,6 +24,7 @@ extern u8 *const rf_printer[]; /* the global holding the text printer */
 extern const u8 rf_print[];    /* print(printer, x, y, format, ...): reads ~C and ~B codes */
 extern const u8 rf_quest_menu_id[];   /* the quest placeholder's label ID */
 extern const u8 rf_village_menu_id[]; /* where the village placeholder's ID is */
+extern const char rf_version[];       /* data: Whetstone's version, "2026.12.01" */
 
 /* The HUD object: each menu's open flag, state (0 the list, 1 an entry running) and cursor. */
 static const struct {
@@ -159,6 +160,7 @@ static char names[MAX_SETTINGS][NAME_ROOM] __attribute__((aligned(4)));
 static const char *name_list[MAX_SETTINGS];
 static const char title[] = " Whetstone~C00";
 static const char value_format[] = "~C05%s~C00";
+static const char version_format[] = "%s";
 
 static u32 length(const char *s) {
   u32 n = 0;
@@ -200,6 +202,9 @@ static void draw(u8 *q) {
   l.bar_h = (u16)(line + 1);
   l.title_x = (u16)(l.x + 8), l.title_y = (u16)(l.y + 7);
   rf_call8(rf_box, (u32)q, (u32)&l, (u32)title, (u32)-1, ALPHA, NAMES_STRINGS, 0, 0);
+  /* The disc's version at the title bar's right end. */
+  rf_call8(rf_print, (u32)printer, (u32)(l.x + l.w - 8 - length(rf_version) * GLYPH_ADVANCE),
+           l.title_y, (u32)version_format, (u32)rf_version, 0, 0, 0);
 
   for (u32 k = 0; k < count; k++) {
     const struct rf_setting *s = settings[k];
