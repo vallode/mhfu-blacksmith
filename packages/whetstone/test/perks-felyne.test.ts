@@ -100,6 +100,7 @@ const FELYNE = [
   "Cat Burglar",
   "Blast Paws",
   "Big Barrel",
+  "Second Helpings",
 ];
 
 /**
@@ -539,6 +540,20 @@ test("Leftovers keeps the meal through one quest's end", () => {
   assert.equal(f.clear(), 0x55, "the second runs the game's clear");
   assert.equal(f.clearCalls(), 1);
   assert.equal(f.carried(), 0);
+
+  // Second Helpings keeps it through two quest ends, so the meal lasts three quests.
+  const seconds = felyne();
+  seconds.own("Leftovers", "Second Helpings");
+  seconds.cpu.setU8(SAVE_EATEN, 1);
+  seconds.clearResult(0x55);
+  assert.equal(seconds.clear(), 0, "the first clear is skipped");
+  assert.equal(seconds.carried(), 1);
+  assert.equal(seconds.clear(), 0, "so is the second");
+  assert.equal(seconds.carried(), 2);
+  assert.equal(seconds.clearCalls(), 0);
+  assert.equal(seconds.clear(), 0x55, "the third runs the game's clear");
+  assert.equal(seconds.clearCalls(), 1);
+  assert.equal(seconds.carried(), 0);
 
   const plain = felyne();
   plain.cpu.setU8(SAVE_EATEN, 1);

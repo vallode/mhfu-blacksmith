@@ -1588,7 +1588,7 @@ nets aren't changed.
 
 The Felyne island: Kitchen Hand is its hub, off the Guild Hall. The chef
 route runs west of it: Sous Chef, Fast Learners, Better BBQ, Head Chef,
-Leftovers, and the keystones Full Pantry and Banquet. The comrade route runs
+Leftovers, Second Helpings, and the keystones Full Pantry and Banquet. The comrade route runs
 south-west: the Comrade's Bell, Drill Sergeant, Comrade Attack Up, Sharp
 Claws, Elemental Claws, Element Attack Up, Status Claws, Abnormal Status Up,
 Partner in Arms (its keystone), Comrade Defense Up, Thick Fur, Hyperdrive,
@@ -1602,6 +1602,7 @@ Sticky Paws, Cat Burglar, Blast Paws and Big Barrel.
 | Better BBQ         | 50 meals, HR 4                    |       20,000 | The chefs' gifts come from two rows better                       |
 | Head Chef          | 75 meals, HR 5                    |       39,000 | A meal's Felyne skills always trigger                            |
 | Leftovers          | 100 meals, HR 6                   |       39,000 | A meal's boosts and skills last one more quest                   |
+| Second Helpings    | 150 meals, HR 7                   |       78,000 | A meal's boosts and skills last two more quests                  |
 | Full Pantry        | 3 max-level chefs, HR 6           |       78,000 | Every ingredient is on offer, whatever the chefs' levels         |
 | Banquet            | 5 max-level chefs, 200 meals      |      120,000 | A meal's boosts are the best its tier can cook                   |
 | Comrade's Bell     | Village 2 stars                   |        7,500 | A fainted comrade gets up at once                                |
@@ -1635,8 +1636,9 @@ stat reaches in its tier, its negative effects too. Better BBQ moves each of
 the 12 gift rows two rows better; a gift is picked from its row by the
 chef's BBQ skill and level, though whether the game calls exactly that gift
 "BBQ" isn't confirmed. Leftovers skips the quest-end clear once per meal, so
-the meal's boosts and skills last a second quest; with it, the Kitchen stays
-closed for the second quest. After a faint without the Felyne Bonus Skills
+the meal's boosts and skills last a second quest, and Second Helpings (after
+Leftovers) skips it twice, so they last a third; with either, the Kitchen
+stays closed until the meal is cleared. After a faint without the Felyne Bonus Skills
 kitchen skill the game zeroes the meal's element resistances, so those don't
 carry.
 
