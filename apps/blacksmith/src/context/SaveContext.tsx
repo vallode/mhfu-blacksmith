@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { getSave, setSave, clearSave, type SaveData } from "@/lib/save-store";
 
 interface SaveContextValue {
@@ -34,7 +34,9 @@ export function SaveProvider({ children }: { children: React.ReactNode }) {
     window.dispatchEvent(new CustomEvent("mhfu:save-loaded"));
   }, []);
 
-  return <SaveContext.Provider value={{ save, load, clear }}>{children}</SaveContext.Provider>;
+  const value = useMemo(() => ({ save, load, clear }), [save, load, clear]);
+
+  return <SaveContext.Provider value={value}>{children}</SaveContext.Provider>;
 }
 
 export function useSave() {

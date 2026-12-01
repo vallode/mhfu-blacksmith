@@ -332,6 +332,8 @@ interface SceneHandle {
   sizeHunter: import("three").Object3D | null;
   /** Dresses the hunter wearing armor in a look; absent for other models. */
   relook?: (look: HunterLook) => Promise<void>;
+  /** Requests a render frame (and resumes the loop if animations are active). */
+  requestRender: () => void;
   /** The bone a capsule (in the bind pose) rides on; null for an unskinned model. */
   mount: (
     start: ModelCapsule["start"],
@@ -556,7 +558,11 @@ export default function ModelViewer({
       const boneScaling = await import("@/lib/bone-scaling");
       if (disposed) return;
 
-      const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+      const renderer = new THREE.WebGLRenderer({
+        antialias: true,
+        alpha: true,
+        powerPreference: "low-power",
+      });
       renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
       renderer.domElement.style.display = "block";
       renderer.domElement.style.width = "100%";
@@ -574,33 +580,25 @@ export default function ModelViewer({
       const controls = new OrbitControls(camera, renderer.domElement);
       controls.enableDamping = true;
       controls.enablePan = false;
-      controls.autoRotate = true;
+      const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      controls.autoRotate = !prefersReducedMotion;
       controls.autoRotateSpeed = 1.5;
-      // Stop spinning once the visitor takes over.
-      controls.addEventListener("start", () => {
-        controls.autoRotate = false;
-        interacted = true;
-      });
 
       // Set once the model loads; re-run on resize so the fit uses the
       // viewer's real aspect ratio (it can still be laying out at load time).
       let fit: (() => void) | null = null;
       let interacted = false;
 
-      const resize = () => {
-        const { clientWidth, clientHeight } = container;
-        if (!clientWidth || !clientHeight) return;
-        renderer.setSize(clientWidth, clientHeight, false);
-        camera.aspect = clientWidth / clientHeight;
-        camera.updateProjectionMatrix();
-        if (fit && !interacted) fit();
-      };
-      const observer = new ResizeObserver(resize);
-      observer.observe(container);
-      resize();
-
       let frame = 0;
+      let shown = false;
+      let tabVisible = document.visibilityState !== "hidden";
+      let inViewport = true;
+      let dragging = false;
+      let motionPlaying = false;
+      let dirty = true;
       const clock = new THREE.Clock();
+      const prevPos = new THREE.Vector3();
+      const prevTarget = new THREE.Vector3();
       let mixer: import("three").AnimationMixer | null = null;
       /** Poses the bones after the mixer moves them, when its motions need the game's scaling. */
       let pose: GamePose | null = null;
@@ -610,19 +608,6 @@ export default function ModelViewer({
       /** The size hunter's idle and its bone scaling, once loaded. */
       let standInMixer: import("three").AnimationMixer | null = null;
       let standInPose: GamePose | null = null;
-      const animate = () => {
-        frame = requestAnimationFrame(animate);
-        const delta = clock.getDelta();
-        mixer?.update(delta);
-        pose?.update();
-        standInMixer?.update(delta);
-        standInPose?.update();
-        holdWeapon?.();
-        for (const hook of frameHooks) hook();
-        controls.update();
-        renderer.render(scene, camera);
-      };
-
       let model: import("three").Object3D | null = null;
       /** The hunter beside the model for its size (`sizeHunter`). */
       let standIn: import("three").Object3D | null = null;
@@ -631,6 +616,100 @@ export default function ModelViewer({
       /** Hands a two-handed weapon between the fists each frame (`WeaponMount.hold`). */
       let holdWeapon: (() => void) | null = null;
       let ground: import("three").Mesh | null = null;
+
+      const hasActiveStandIn = () => Boolean(standIn && standIn.visible && standInMixer);
+      const isContinuous = () =>
+        controls.autoRotate || motionPlaying || hasActiveStandIn() || dragging;
+
+      const scheduleFrame = () => {
+        if (disposed || frame !== 0 || !shown || !tabVisible || !inViewport) return;
+        frame = requestAnimationFrame(animate);
+      };
+
+      const requestRender = () => {
+        dirty = true;
+        scheduleFrame();
+      };
+
+      const syncVisibility = () => {
+        if (!tabVisible || !inViewport) {
+          if (frame !== 0) {
+            cancelAnimationFrame(frame);
+            frame = 0;
+          }
+          return;
+        }
+        // Discard elapsed hidden time so resumed animations don't jump ahead.
+        clock.getDelta();
+        if (isContinuous() || dirty) scheduleFrame();
+      };
+
+      const onVisibilityChange = () => {
+        tabVisible = document.visibilityState !== "hidden";
+        syncVisibility();
+      };
+      document.addEventListener("visibilitychange", onVisibilityChange);
+
+      const intersectionObserver =
+        typeof IntersectionObserver !== "undefined"
+          ? new IntersectionObserver((entries) => {
+              inViewport = entries.some((entry) => entry.isIntersecting);
+              syncVisibility();
+            })
+          : null;
+      intersectionObserver?.observe(container);
+
+      // Stop spinning once the visitor takes over; wake rendering on drag/zoom.
+      controls.addEventListener("start", () => {
+        controls.autoRotate = false;
+        interacted = true;
+        dragging = true;
+        requestRender();
+      });
+      controls.addEventListener("end", () => {
+        dragging = false;
+        requestRender();
+      });
+      controls.addEventListener("change", requestRender);
+
+      const resize = () => {
+        const { clientWidth, clientHeight } = container;
+        if (!clientWidth || !clientHeight) return;
+        renderer.setSize(clientWidth, clientHeight, false);
+        camera.aspect = clientWidth / clientHeight;
+        camera.updateProjectionMatrix();
+        if (fit && !interacted) fit();
+        requestRender();
+      };
+      const observer = new ResizeObserver(resize);
+      observer.observe(container);
+      resize();
+
+      const animate = () => {
+        frame = 0;
+        if (disposed || !tabVisible || !inViewport) return;
+        const delta = Math.min(clock.getDelta(), 0.1);
+        if (motionPlaying) {
+          mixer?.update(delta);
+          pose?.update();
+        }
+        if (hasActiveStandIn()) {
+          standInMixer?.update(delta);
+          standInPose?.update();
+        }
+        holdWeapon?.();
+        for (const hook of frameHooks) hook();
+        prevPos.copy(camera.position);
+        prevTarget.copy(controls.target);
+        controls.update();
+        const dampingMoving =
+          camera.position.distanceToSquared(prevPos) > 1e-8 ||
+          controls.target.distanceToSquared(prevTarget) > 1e-8;
+        renderer.render(scene, camera);
+        dirty = false;
+        if (isContinuous() || dampingMoving || dirty) scheduleFrame();
+      };
+
       const abort = new AbortController();
       cleanup = () => {
         abort.abort();
@@ -639,6 +718,9 @@ export default function ModelViewer({
         mixer?.stopAllAction();
         standInMixer?.stopAllAction();
         cancelAnimationFrame(frame);
+        frame = 0;
+        document.removeEventListener("visibilitychange", onVisibilityChange);
+        intersectionObserver?.disconnect();
         observer.disconnect();
         controls.dispose();
         for (const root of [model, standIn])
@@ -785,6 +867,7 @@ export default function ModelViewer({
               dressedIn = JSON.stringify(look);
             }
             if (helmetId) hideFace(hunterScene, faceMask(options.faceMasks, helmetId));
+            requestRender();
           };
           await relook(lookRef.current ?? DEFAULT_LOOK);
           if (disposed) return;
@@ -1097,9 +1180,11 @@ export default function ModelViewer({
         controls.target.set(0, 0, 0);
         fit();
 
-        let shown = false;
         const show = () => {
-          if (shown) return;
+          if (shown) {
+            requestRender();
+            return;
+          }
           shown = true;
           sceneRef.current = {
             THREE,
@@ -1110,9 +1195,11 @@ export default function ModelViewer({
             frameHooks,
             now: () => now(),
             relook,
+            requestRender,
           };
           setStatus("ready");
-          animate();
+          clock.getDelta();
+          requestRender();
         };
 
         // Motions come after the model, from the file its GLB names. The
@@ -1217,6 +1304,8 @@ export default function ModelViewer({
           });
           const apply = () => {
             const action = actions[state.index]!;
+            motionPlaying = state.playing;
+            if (motionPlaying) clock.getDelta();
             placeWeapon?.((sources[state.index] as HunterClip | undefined)?.sheathed === true);
             for (const playing of [action, under[state.index]]) {
               if (!playing) continue;
@@ -1235,6 +1324,7 @@ export default function ModelViewer({
                 ? sources.map((clip) => (clip as HunterClip).motion)
                 : undefined,
             });
+            requestRender();
           };
           /**
            * Frames the whole path of the motion shown, sampled from start to
@@ -1293,6 +1383,7 @@ export default function ModelViewer({
               }
               mixer!.update(0);
               pose?.update();
+              requestRender();
             },
           };
           apply();
@@ -1362,8 +1453,11 @@ export default function ModelViewer({
 
   // The size hunter shows or hides where it stands.
   useEffect(() => {
-    const standIn = sceneRef.current?.sizeHunter;
-    if (status === "ready" && standIn) standIn.visible = showSizeHunter;
+    const target = sceneRef.current;
+    if (status === "ready" && target?.sizeHunter) {
+      target.sizeHunter.visible = showSizeHunter;
+      target.requestRender();
+    }
   }, [status, showSizeHunter]);
 
   // A new look goes on the hunter already shown.
@@ -1396,8 +1490,10 @@ export default function ModelViewer({
       else scene.add(shape);
       shapes.push(shape);
     }
+    target.requestRender();
     return () => {
       for (const shape of shapes) disposeShape(shape);
+      target.requestRender();
     };
   }, [capsules, capsuleStyle, status]);
 
@@ -1440,9 +1536,11 @@ export default function ModelViewer({
       }
     };
     frameHooks.add(update);
+    target.requestRender();
     return () => {
       frameHooks.delete(update);
       for (const { shapes } of shown) for (const shape of shapes) disposeShape(shape);
+      target.requestRender();
     };
   }, [attacks, showAttacks, capsuleStyle, status]);
 

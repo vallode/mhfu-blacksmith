@@ -1,10 +1,18 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   cachesSupported,
   clearOffline,
-  collectOfflineUrls,
+  collectOfflineManifest,
   countCached,
   downloadOffline,
 } from "@/lib/offline-cache";
@@ -65,9 +73,9 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
     }
     setState((s) => ({ ...s, status: "checking" }));
     try {
-      const urls = await collectOfflineUrls();
-      const total = urls.length;
-      const cached = await countCached(urls);
+      const manifest = await collectOfflineManifest();
+      const total = manifest.dataUrls.length + manifest.imageUrls.length;
+      const cached = await countCached(manifest);
       if (!mounted.current) return;
       setState({ status: cached >= total ? "complete" : "idle", cached, total, progress: 0 });
     } catch {
@@ -79,9 +87,9 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
   const download = useCallback(async () => {
     setState((s) => ({ ...s, status: "downloading", progress: 0 }));
     try {
-      const urls = await collectOfflineUrls();
-      const total = urls.length;
-      const cached = await downloadOffline(urls, (done, jobTotal) => {
+      const manifest = await collectOfflineManifest();
+      const total = manifest.dataUrls.length + manifest.imageUrls.length;
+      const cached = await downloadOffline(manifest, (done, jobTotal) => {
         if (!mounted.current) return;
         setState((s) => ({
           ...s,
@@ -106,15 +114,15 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
     }
   }, [refresh]);
 
-  useEffect(() => {
-    refresh();
-  }, [refresh]);
+  // Don't fetch manifests or scan caches on every page load: OfflineSettings
+  // calls refresh() on mount when the visitor opens the Options page.
 
-  return (
-    <OfflineContext.Provider value={{ ...state, download, clear, refresh }}>
-      {children}
-    </OfflineContext.Provider>
+  const value = useMemo(
+    () => ({ ...state, download, clear, refresh }),
+    [state, download, clear, refresh],
   );
+
+  return <OfflineContext.Provider value={value}>{children}</OfflineContext.Provider>;
 }
 
 export function useOffline() {

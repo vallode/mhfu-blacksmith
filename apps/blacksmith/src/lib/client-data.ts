@@ -177,15 +177,62 @@ function useBundle<I>(
 }
 
 // ---------------------------------------------------------------------------
+// Decoded-bundle WeakMap caches (built once per fetched bundle so re-renders
+// don't re-decode entire trees or linearly scan item arrays every render).
+// ---------------------------------------------------------------------------
+const decodedTreeCache = new WeakMap<object, WeaponTreeNode[]>();
+function cachedTree(
+  bundle: WeaponBundle | ArmorBundle | DecorationBundle,
+  fallbackType: string,
+): WeaponTreeNode[] {
+  let tree = decodedTreeCache.get(bundle);
+  if (!tree) {
+    tree = decodeTree(bundle.tree, fallbackType);
+    decodedTreeCache.set(bundle, tree);
+  }
+  return tree;
+}
+
+const slugIndexCache = new WeakMap<object, Map<string, unknown>>();
+function findBySlug<T extends { s: string }>(bundle: { items: T[] }, slug: string): T | undefined {
+  let map = slugIndexCache.get(bundle) as Map<string, T> | undefined;
+  if (!map) {
+    map = new Map(bundle.items.map((item) => [item.s, item]));
+    slugIndexCache.set(bundle, map);
+  }
+  return map.get(slug);
+}
+
+const decodedDecorations = new WeakMap<DecorationBundle, Decoration[]>();
+function cachedDecorations(b: DecorationBundle, dict: Dictionaries): Decoration[] {
+  let list = decodedDecorations.get(b);
+  if (!list) {
+    list = b.items.map((d) => decodeDecoration(dict, d));
+    decodedDecorations.set(b, list);
+  }
+  return list;
+}
+
+const decodedMonsterList = new WeakMap<MonsterBundle, MonsterListItem[]>();
+function cachedMonsterList(b: MonsterBundle): MonsterListItem[] {
+  let list = decodedMonsterList.get(b);
+  if (!list) {
+    list = b.items.map(decodeMonsterListItem);
+    decodedMonsterList.set(b, list);
+  }
+  return list;
+}
+
+// ---------------------------------------------------------------------------
 // Typed hooks
 // ---------------------------------------------------------------------------
 export function useWeapon(type: string, slug: string): DetailState<Weapon> {
   return useBundle<Weapon>(`weapon-${type}`, (bundle, dict) => {
     const b = bundle as WeaponBundle;
-    const cw = b.items.find((w) => w.s === slug);
+    const cw = findBySlug(b, slug);
     return {
       item: cw ? decodeWeapon(dict, cw, b.type) : null,
-      tree: decodeTree(b.tree, b.type),
+      tree: cachedTree(b, b.type),
     };
   });
 }
@@ -213,10 +260,10 @@ export function useWeaponOrNull(type: string | null, slug: string | null): Detai
   return (
     resolveFromCache<Weapon>(file, (bundle, dict) => {
       const b = bundle as WeaponBundle;
-      const cw = b.items.find((w) => w.s === slug);
+      const cw = findBySlug(b, slug);
       return {
         item: cw ? decodeWeapon(dict, cw, b.type) : null,
-        tree: decodeTree(b.tree, b.type),
+        tree: cachedTree(b, b.type),
       };
     }) ?? { item: null, tree: null, loading: true }
   );
@@ -246,10 +293,10 @@ export function useWeaponList(type: string): DetailState<Weapon[]> {
 export function useArmorPiece(slot: string, rank: string, slug: string): DetailState<ArmorPiece> {
   return useBundle<ArmorPiece>(`armor-${slot}-${rank}`, (bundle, dict) => {
     const b = bundle as ArmorBundle;
-    const ca = b.items.find((a) => a.s === slug);
+    const ca = findBySlug(b, slug);
     return {
       item: ca ? decodeArmor(dict, ca, b.slot) : null,
-      tree: decodeTree(b.tree, b.slot),
+      tree: cachedTree(b, b.slot),
     };
   });
 }
@@ -257,7 +304,7 @@ export function useArmorPiece(slot: string, rank: string, slug: string): DetailS
 export function useMonster(category: string, slug: string): DetailState<Monster> {
   return useBundle<Monster>(`monster-${category}`, (bundle, dict) => {
     const b = bundle as MonsterBundle;
-    const cm = b.items.find((m) => m.s === slug);
+    const cm = findBySlug(b, slug);
     return { item: cm ? decodeMonster(dict, cm, b.category) : null, tree: null };
   });
 }
@@ -265,10 +312,10 @@ export function useMonster(category: string, slug: string): DetailState<Monster>
 export function useDecoration(slug: string): DetailState<Decoration> {
   return useBundle<Decoration>("decorations", (bundle, dict) => {
     const b = bundle as DecorationBundle;
-    const cd = b.items.find((d) => d.s === slug);
+    const cd = findBySlug(b, slug);
     return {
       item: cd ? decodeDecoration(dict, cd) : null,
-      tree: decodeTree(b.tree, "decoration"),
+      tree: cachedTree(b, "decoration"),
     };
   });
 }
@@ -281,8 +328,8 @@ export function useDecorationList(): DetailState<Decoration[]> {
   return useBundle<Decoration[]>("decorations", (bundle, dict) => {
     const b = bundle as DecorationBundle;
     return {
-      item: b.items.map((d) => decodeDecoration(dict, d)),
-      tree: decodeTree(b.tree, "decoration"),
+      item: cachedDecorations(b, dict),
+      tree: cachedTree(b, "decoration"),
     };
   });
 }
@@ -324,14 +371,14 @@ function useBundleList<I>(
 export function useWeaponTree(type: string): ListState<never> {
   return useBundleList(`weapon-${type}`, (bundle) => {
     const b = bundle as WeaponBundle;
-    return { tree: decodeTree(b.tree, b.type), items: null };
+    return { tree: cachedTree(b, b.type), items: null };
   });
 }
 
 export function useArmorTree(slot: string, rank: string): ListState<never> {
   return useBundleList(`armor-${slot}-${rank}`, (bundle) => {
     const b = bundle as ArmorBundle;
-    return { tree: decodeTree(b.tree, b.slot), items: null };
+    return { tree: cachedTree(b, b.slot), items: null };
   });
 }
 
@@ -387,7 +434,7 @@ export function useMonsterList(category: string): ListState<MonsterListItem> {
     const b = bundle as MonsterBundle;
     return {
       tree: null,
-      items: b.items.map(decodeMonsterListItem),
+      items: cachedMonsterList(b),
     };
   });
 }

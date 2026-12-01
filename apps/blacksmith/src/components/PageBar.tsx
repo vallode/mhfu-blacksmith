@@ -97,6 +97,7 @@ export function PageTab({
   return (
     <Link
       href={href}
+      prefetch={false}
       title={label}
       aria-current={active ? "page" : undefined}
       className="flex-none"

@@ -63,7 +63,7 @@ function ItemLinks({ names, joiner }: { names: string[]; joiner: string }) {
   return names.map((name, i) => (
     <Fragment key={name}>
       {i > 0 && joiner}
-      <Link href={itemHref(name)} className={link}>
+      <Link href={itemHref(name)} prefetch={false} className={link}>
         {game.name("item", name)}
       </Link>
     </Fragment>
@@ -79,7 +79,7 @@ export function GearReason({ at: { via, also } }: { at: At<GearVia> }) {
     <ItemLinks names={[via.name]} joiner="" />
   ) : (
     ta.upgrade(
-      <Link href={weaponHref(via.type, slugify(via.name))} className={link}>
+      <Link href={weaponHref(via.type, slugify(via.name))} prefetch={false} className={link}>
         {game.name("weapon", via.name)}
       </Link>,
     )
@@ -137,7 +137,7 @@ export function ItemAvailability({
     const q = quests?.get(id);
     if (!q) return null;
     return (
-      <Link href={questHref(q)} className={link}>
+      <Link href={questHref(q)} prefetch={false} className={link}>
         {game.quest(q.id, "title", q.title)}
       </Link>
     );
@@ -146,7 +146,7 @@ export function ItemAvailability({
     const href = monsterHref(name);
     const text = game.name("monster", name);
     return href ? (
-      <Link href={href} className={link}>
+      <Link href={href} prefetch={false} className={link}>
         {text}
       </Link>
     ) : (

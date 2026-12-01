@@ -173,7 +173,7 @@ export default function MonsterDetailClient({ category, slug }: Props) {
   const [showHitzones, setShowHitzones] = useState(false);
   const attacks = useMonsterAttacks(modelUrl);
   const attackMotions = useMonsterAttackMotions(modelUrl);
-  const unusedMotions = useMonsterUnusedMotions(modelUrl);
+  const unusedMotions = useMonsterUnusedMotions(modelOpen ? modelUrl : null);
   /** Whether the attack hitboxes show while an attack can hit (the motion lists split either way). */
   const [showAttacks, setShowAttacks] = useState(true);
   // Each attack in its element's colour (`attacks` stays undefined while loading, null if none).

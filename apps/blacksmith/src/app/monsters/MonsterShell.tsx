@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import ReactDOM from "react-dom";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import Card from "@/components/Card";
@@ -16,7 +15,7 @@ import { useLocale } from "@/context/LanguageContext";
 import { usePreferences } from "@/context/PreferencesContext";
 import { useSave } from "@/context/SaveContext";
 import { cn } from "@/lib/cn";
-import { getQuests, useMonsterList } from "@/lib/client-data";
+import { useMonsterList } from "@/lib/client-data";
 import { monsterRecordFor } from "@/lib/monster-ids";
 import {
   activeMonsterFilter,
@@ -94,11 +93,6 @@ function MonsterSidebar({ category, slug }: { category: MonsterCategory; slug?: 
   const total = rows && filterPool(filter, rows);
   const matched = rows?.filter((m) => m.match).length ?? 0;
 
-  // Portraits are small sprites; fetch the type's ahead of a click so the
-  // detail card's scroll isn't empty for a frame while one loads.
-  for (const m of siblings ?? []) {
-    ReactDOM.preload(`/images/monsters/${m.slug}.png`, { as: "image" });
-  }
   return (
     // Above the card (z-1) so the selector bars and their arrows draw over the
     // frame.
@@ -111,6 +105,7 @@ function MonsterSidebar({ category, slug }: { category: MonsterCategory; slug?: 
               key={m.slug}
               id={m.slug}
               href={`/monsters/${category}/${m.slug}/`}
+              prefetch={false}
               aria-current={m.slug === slug ? "page" : undefined}
               // The selected monster gets the weapon tree's active row: the hover
               // glow's green, held still. Rows the filter leaves out are dimmed,
@@ -129,7 +124,8 @@ function MonsterSidebar({ category, slug }: { category: MonsterCategory; slug?: 
                 className="mr-[6px] h-[32px] w-[32px] flex-none p-[2px] pixelated"
                 src={`/images/monsters/${m.slug}.png`}
                 alt=""
-                decoding="sync"
+                loading="lazy"
+                decoding="async"
                 onError={hideBroken}
               />
               <p>{game.name("monster", m.name)}</p>
@@ -196,13 +192,10 @@ export function MonsterShell({
   slug?: string;
   children: React.ReactNode;
 }) {
-  // Warm what a monster's page needs beyond its bundle (the portrait's scroll,
-  // the model list for the cube button, the quests for the Quests tab), so the
-  // first monster opened from a type page doesn't fill in over a few frames.
-  ReactDOM.preload("/images/scroll.png", { as: "image" });
+  // Warm the small model manifest so a monster's 3D cube button shows without
+  // popping in. Quests (262 KB) are fetched only once a monster detail opens.
   useEffect(() => {
     prefetchManifest("monsters");
-    getQuests().catch(() => {});
   }, []);
 
   return (

@@ -1,6 +1,6 @@
 "use client";
 
-import { useDeferredValue, useEffect, useRef, useState } from "react";
+import { useDeferredValue, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import Card from "@/components/Card";
@@ -11,7 +11,7 @@ import SelectorBar, { SELECTOR_BAR_HEIGHT } from "@/components/SelectorBar";
 import TreeScroll from "@/components/TreeScroll";
 import { useGameText, useLocale, useT } from "@/context/LanguageContext";
 import { cn } from "@/lib/cn";
-import { getItemSources, useItems } from "@/lib/client-data";
+import { useItems } from "@/lib/client-data";
 import { ITEM_CATEGORIES, itemCategory, type ItemCategorySlug } from "@/lib/item-categories";
 import { searchKey } from "@/lib/items";
 import { searchInput } from "@/styles/settings";
@@ -58,11 +58,6 @@ export function ItemShell({ slug, children }: { slug?: string; children: React.R
       : itemCategory(it.id) === category,
   );
 
-  // Warm the drop and reward index, so the first item opened fills in at once.
-  useEffect(() => {
-    getItemSources().catch(() => {});
-  }, []);
-
   const index = ITEM_CATEGORIES.findIndex((c) => c.slug === category);
   const matches = shown?.length ?? 0;
   const step = (by: 1 | -1) => {
@@ -106,6 +101,7 @@ export function ItemShell({ slug, children }: { slug?: string; children: React.R
                     key={it.id}
                     id={it.slug}
                     href={`/items/${it.slug}/`}
+                    prefetch={false}
                     // The list stays put; don't scroll the page to the detail card.
                     scroll={false}
                     aria-current={it.slug === slug ? "page" : undefined}

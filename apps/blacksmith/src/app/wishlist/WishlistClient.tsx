@@ -586,6 +586,7 @@ function EntryList({
               <EntryIcon row={r} />
               <Link
                 href={r.href}
+                prefetch={false}
                 className="min-w-0 flex-1 truncate text-sub text-white underline-offset-4 hover:underline"
               >
                 {name}
@@ -817,6 +818,7 @@ function GearRecipe({
                 <span className={cn("min-w-0", made && "opacity-50")}>
                   <Link
                     href={s.href}
+                    prefetch={false}
                     className={cn(
                       "text-white/80 underline-offset-4 hover:underline",
                       made && "line-through",
@@ -946,6 +948,7 @@ function MaterialItem({
         <Icon type={need.type} color={need.color} />
         <Link
           href={need.href}
+          prefetch={false}
           className="min-w-0 flex-1 truncate text-main text-white underline-offset-4 hover:underline mobile:whitespace-normal"
         >
           {game.name("item", need.name)}
@@ -972,7 +975,11 @@ function MaterialItem({
             ))}
             {ways.length > shown.length && (
               <li className="text-fine">
-                <Link href={need.href} className="text-white/50 underline-offset-4 hover:underline">
+                <Link
+                  href={need.href}
+                  prefetch={false}
+                  className="text-white/50 underline-offset-4 hover:underline"
+                >
                   {tw.more(ways.length - shown.length, formatNumber(ways.length - shown.length))}
                 </Link>
               </li>
@@ -1065,7 +1072,11 @@ function WayLine({ way }: { way: Way }) {
       <span className="w-cells-8 flex-none text-stat">{t.items.wishlist.ways.kinds[way.kind]}</span>
       <span className="min-w-0 flex-1 whitespace-normal text-white/60">
         {way.href ? (
-          <Link href={way.href} className="text-white underline-offset-4 hover:underline">
+          <Link
+            href={way.href}
+            prefetch={false}
+            className="text-white underline-offset-4 hover:underline"
+          >
             {wayName(t, game, items, way)}
           </Link>
         ) : (
@@ -1114,6 +1125,7 @@ function Destinations({ destinations }: { destinations: Destination[] }) {
               {d.href ? (
                 <Link
                   href={d.href}
+                  prefetch={false}
                   className="min-w-0 truncate text-sub text-white underline-offset-4 hover:underline"
                 >
                   {name}

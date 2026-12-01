@@ -1,37 +1,15 @@
 import fs from "fs";
 import path from "path";
-import { armorSlugs } from "../src/lib/slug";
+import { armorSlugs, slugify } from "../src/lib/slug";
 import { questHubSlug, questStarLevel, type QuestHubSlug } from "../src/lib/quests";
 import { DATA_DIR } from "../src/lib/paths";
-import { slugify as itemSlug } from "../src/lib/slug";
 import { buildItemNameIndex, decorationItemId, type ItemRecord } from "../src/lib/items";
+import { encodeSearchBundle, type SearchEntry } from "../src/lib/search-index";
 import type { Dictionaries, ItemsBundle } from "../src/lib/schema";
 import { readData } from "game-data";
 
 const root = process.cwd();
 const dataDir = DATA_DIR;
-
-function slugify(name: string): string {
-  return name
-    .toLowerCase()
-    .replace(/[^a-z0-9\s-]/g, "")
-    .trim()
-    .replace(/\s+/g, "-");
-}
-
-interface SearchEntry {
-  name: string;
-  slug: string;
-  url: string;
-  category: "weapon" | "armor" | "decoration" | "monster" | "quest" | "item" | "page";
-  type: string;
-  /** An item's icon colour */
-  color?: string;
-  rank: string | null;
-  rarity: number;
-  elements: string;
-  skills: string;
-}
 
 const entries: SearchEntry[] = [];
 
@@ -238,7 +216,7 @@ for (const file of fs.readdirSync(questDir).filter((f) => f.endsWith(".json"))) 
   for (const item of items) {
     if (item.placeholder || decorations.has(item.id)) continue;
     const compact = bundle?.items[item.id];
-    const slug = itemSlug(item.name);
+    const slug = slugify(item.name);
     const entry: SearchEntry = {
       name: item.name,
       slug,
@@ -293,5 +271,6 @@ entries.push({
 
 const outPath = path.join(root, "public", "search-data.json");
 fs.mkdirSync(path.dirname(outPath), { recursive: true });
-fs.writeFileSync(outPath, JSON.stringify(entries));
+const compact = encodeSearchBundle(entries);
+fs.writeFileSync(outPath, JSON.stringify(compact));
 console.log(`Generated ${entries.length} search entries → ${outPath}`);

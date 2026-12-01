@@ -178,6 +178,7 @@ export function ItemAreaMap({
                       {quest ? (
                         <Link
                           href={questHref(quest)}
+                          prefetch={false}
                           className="underline-offset-4 hover:underline"
                         >
                           {title}
@@ -300,6 +301,7 @@ function AreaMap({
               <Icon {...icon} />
               <Link
                 href={itemHref(item)}
+                prefetch={false}
                 className={cn(
                   "w-cells-16 min-w-0 wrap-anywhere whitespace-normal underline-offset-4 hover:underline mobile:leading-[1.25]",
                   own ? "text-positive" : "text-white",
@@ -418,6 +420,7 @@ function AreaMap({
                 spawn.monster.href ? (
                   <Link
                     href={spawn.monster.href}
+                    prefetch={false}
                     className="whitespace-normal text-white underline-offset-4 hover:underline"
                   >
                     {game.name("monster", spawn.monster.name)}

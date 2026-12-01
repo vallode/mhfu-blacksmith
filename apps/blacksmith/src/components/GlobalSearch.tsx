@@ -1,32 +1,20 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import Fuse from "fuse.js";
+import type Fuse from "fuse.js";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import Card from "@/components/Card";
 import { cn } from "@/lib/cn";
-import { useGameText, useT } from "@/context/LanguageContext";
+import { useLocale } from "@/context/LanguageContext";
+import { DEFAULT_LOCALE } from "@/lib/i18n/locales";
 import type { GameText } from "@/lib/i18n/game-text";
 import type { Messages } from "@/lib/i18n/messages";
 import { isRank } from "@/lib/i18n/labels";
 import { iconImgClass, iconStyle } from "@/lib/icon-style";
+import { decodeSearchBundle, type CompactSearchBundle, type SearchEntry } from "@/lib/search-index";
 
-interface SearchEntry {
-  name: string;
-  slug: string;
-  url: string;
-  category: "weapon" | "armor" | "decoration" | "monster" | "quest" | "item" | "page";
-  type: string;
-  /** An item's icon colour */
-  color?: string;
-  rank: string | null;
-  rarity: number;
-  elements: string;
-  skills: string;
-  /** `name` in the site's language, added on the client (not in search-data.json). */
-  localName?: string;
-}
+type FuseCtor = typeof import("fuse.js").default;
 
 /** Pages in the index that aren't one thing's page, by slug: their name in `site.nav`. */
 const PAGE_NAMES: Record<string, keyof Messages["site"]["nav"]> = {
@@ -45,25 +33,33 @@ function localName(game: GameText, t: Messages, entry: SearchEntry): string {
   return game.name(entry.category, entry.name);
 }
 
-/** The index over `data`: English names, and the same names in the site's language. */
-function buildIndex(data: SearchEntry[], nameOf: (e: SearchEntry) => string): Fuse<SearchEntry> {
-  return new Fuse<SearchEntry>(
-    data.map((entry) => ({ ...entry, localName: nameOf(entry) })),
-    {
-      keys: [
-        { name: "name", weight: 1.0 },
-        { name: "localName", weight: 1.0 },
-        { name: "skills", weight: 0.5 },
-        { name: "elements", weight: 0.3 },
-        { name: "type", weight: 0.3 },
-      ],
-      threshold: 0.35,
-      minMatchCharLength: 2,
-      // "pocion" finds "Poción", as the item and decoration filters do.
-      ignoreDiacritics: true,
-      includeScore: true,
-    },
-  );
+/**
+ * The index over `data`: English names, plus translated names when the active
+ * locale isn't English (skipping duplicate `localName` in English halves index
+ * memory and search CPU).
+ */
+function buildIndex(
+  FuseImpl: FuseCtor,
+  data: SearchEntry[],
+  nameOf: (e: SearchEntry) => string,
+  includeLocal: boolean,
+): Fuse<SearchEntry> {
+  const list = includeLocal ? data.map((entry) => ({ ...entry, localName: nameOf(entry) })) : data;
+  const keys = [
+    { name: "name", weight: 1.0 },
+    ...(includeLocal ? [{ name: "localName", weight: 1.0 }] : []),
+    { name: "skills", weight: 0.5 },
+    { name: "elements", weight: 0.3 },
+    { name: "type", weight: 0.3 },
+  ];
+  return new FuseImpl<SearchEntry>(list, {
+    keys,
+    threshold: 0.35,
+    minMatchCharLength: 2,
+    // "pocion" finds "Poción", as the item and decoration filters do.
+    ignoreDiacritics: true,
+    includeScore: true,
+  });
 }
 
 // A result row with a highlight strip (::before) that fills the row; it glows on hover/focus and for the keyboard-selected row.
@@ -120,8 +116,8 @@ function iconSrcFor(item: SearchEntry): string {
 export default function GlobalSearch() {
   const router = useRouter();
   const [isOpen, setIsOpen] = useState(false);
-  const t = useT();
-  const game = useGameText();
+  const { locale, t, game } = useLocale();
+  const includeLocal = locale !== DEFAULT_LOCALE;
   /** An entry's name in the site's language. */
   const nameOf = useCallback((entry: SearchEntry) => localName(game, t, entry), [game, t]);
 
@@ -134,18 +130,27 @@ export default function GlobalSearch() {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<{ item: SearchEntry; score?: number }[]>([]);
   const [selectedIndex, setSelectedIndex] = useState(-1);
+  const fuseCtorRef = useRef<FuseCtor | null>(null);
   const fuseRef = useRef<Fuse<SearchEntry> | null>(null);
   const dataRef = useRef<SearchEntry[] | null>(null);
   const nameOfRef = useRef(nameOf);
+  const includeLocalRef = useRef(includeLocal);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const loadIndex = useCallback(async () => {
     if (fuseRef.current) return;
     try {
-      const res = await fetch("/search-data.json");
-      const data: SearchEntry[] = await res.json();
+      const [FuseMod, raw] = await Promise.all([
+        fuseCtorRef.current ? Promise.resolve({ default: fuseCtorRef.current }) : import("fuse.js"),
+        fetch("/search-data.json").then(
+          (res) => res.json() as Promise<CompactSearchBundle | SearchEntry[]>,
+        ),
+      ]);
+      const FuseImpl = FuseMod.default;
+      const data = decodeSearchBundle(raw);
+      fuseCtorRef.current = FuseImpl;
       dataRef.current = data;
-      fuseRef.current = buildIndex(data, nameOfRef.current);
+      fuseRef.current = buildIndex(FuseImpl, data, nameOfRef.current, includeLocalRef.current);
     } catch (e) {
       console.warn("Failed to load search index", e);
     }
@@ -155,8 +160,11 @@ export default function GlobalSearch() {
   // re-index the translated names when it does.
   useEffect(() => {
     nameOfRef.current = nameOf;
-    if (dataRef.current) fuseRef.current = buildIndex(dataRef.current, nameOf);
-  }, [nameOf]);
+    includeLocalRef.current = includeLocal;
+    if (dataRef.current && fuseCtorRef.current) {
+      fuseRef.current = buildIndex(fuseCtorRef.current, dataRef.current, nameOf, includeLocal);
+    }
+  }, [nameOf, includeLocal]);
 
   const open = useCallback(async () => {
     await loadIndex();
@@ -240,16 +248,14 @@ export default function GlobalSearch() {
     setResults(fuseRef.current.search(q.trim(), { limit: 10 }));
   };
 
+  if (!isOpen) return null;
+
   return (
     <div
-      className={cn(
-        "fixed inset-0 z-1000 hidden h-full",
-        isOpen && "flex items-start justify-center pt-[8vh] mobile:items-stretch mobile:pt-0",
-      )}
+      className="fixed inset-0 z-1000 flex h-full items-start justify-center pt-[8vh] mobile:items-stretch mobile:pt-0"
       role="dialog"
       aria-modal="true"
       aria-label={t.site.search.label}
-      aria-hidden={isOpen ? undefined : "true"}
     >
       <div className="absolute inset-0 bg-black/70" onClick={close} />
 
@@ -299,6 +305,7 @@ export default function GlobalSearch() {
                 <Link
                   key={`${item.category}-${item.slug}-${index}`}
                   href={item.url}
+                  prefetch={false}
                   className={cn(resultRow, selected && "before:hover-glow")}
                   role="option"
                   aria-selected={selected}

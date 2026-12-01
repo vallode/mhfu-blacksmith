@@ -60,7 +60,7 @@ export default function Icon({
 
   return (
     <div className={cn(iconClassName, className)} style={style}>
-      <img className={iconImgClass({ size, monster })} src={src} alt={alt} decoding="sync" />
+      <img className={iconImgClass({ size, monster })} src={src} alt={alt} decoding="async" />
     </div>
   );
 }

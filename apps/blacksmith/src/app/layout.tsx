@@ -5,7 +5,6 @@ import { LAST_WEAPON_SCRIPT } from "@/lib/last-weapon";
 import { DEFAULT_IMAGE, SITE_DESCRIPTION, SITE_NAME, SITE_URL, THEME_COLOR } from "@/lib/seo";
 import AppShell from "@/components/AppShell";
 import GlobalSearch from "@/components/GlobalSearch";
-import PreloadIcons from "@/components/PreloadIcons";
 import OfflineNavGuard from "@/components/OfflineNavGuard";
 import SaveSyncReconnect from "@/components/SaveSyncReconnect";
 import { SaveProvider } from "@/context/SaveContext";
@@ -53,7 +52,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <script dangerouslySetInnerHTML={{ __html: LAST_WEAPON_SCRIPT }} />
       </head>
       <body>
-        <PreloadIcons />
         <PreferencesProvider>
           <LanguageProvider>
             <SaveProvider>

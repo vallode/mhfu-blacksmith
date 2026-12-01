@@ -18,6 +18,7 @@ function QuestLink({ quest }: { quest: Quest }) {
   return (
     <Link
       href={questHref(quest)}
+      prefetch={false}
       className="min-w-0 truncate text-white underline-offset-4 hover:underline mobile:whitespace-normal"
     >
       {game.quest(quest.id, "title", quest.title)}

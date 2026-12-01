@@ -39,7 +39,7 @@ export default function MaterialRow({ material }: MaterialRowProps) {
     return (
       <div className="flex items-center">
         <Icon type={material.type} color={material.color} />
-        <Link href={itemHref(material.name)} className={cn(nameClass, itemLink)}>
+        <Link href={itemHref(material.name)} prefetch={false} className={cn(nameClass, itemLink)}>
           {name}
         </Link>
         <p className={amountClass}>:{pad(material.amount)}</p>
@@ -53,7 +53,7 @@ export default function MaterialRow({ material }: MaterialRowProps) {
   return (
     <div className="flex items-center" title={t.equipment.detail.haveTitle(String(shown))}>
       <Icon type={material.type} color={material.color} />
-      <Link href={itemHref(material.name)} className={cn(nameClass, itemLink)}>
+      <Link href={itemHref(material.name)} prefetch={false} className={cn(nameClass, itemLink)}>
         {name}
       </Link>
       <p className={amountClass}>
