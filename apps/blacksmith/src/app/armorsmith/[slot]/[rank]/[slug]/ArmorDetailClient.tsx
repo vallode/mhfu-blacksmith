@@ -18,6 +18,7 @@ import {
   Slots,
   Stat,
   StatList,
+  StatExtra,
   StatValue,
 } from "@/components/DetailPanel";
 import type { ArmorSlot, ArmorRank } from "@/lib/constants";
@@ -103,7 +104,7 @@ export default function ArmorDetailClient({ slot, rank, slug }: Props) {
                 piece.max_defence_pre_ukanlos !== piece.max_defence ? (
                   <>
                     <StatValue>{piece.max_defence_pre_ukanlos}</StatValue>
-                    <StatValue className="ml-(--cell) opacity-20">[{piece.max_defence}]</StatValue>
+                    <StatExtra>[{piece.max_defence}]</StatExtra>
                   </>
                 ) : (
                   <StatValue>{piece.max_defence}</StatValue>
