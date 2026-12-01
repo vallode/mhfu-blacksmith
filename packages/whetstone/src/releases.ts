@@ -25,6 +25,16 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2026.12.01.11",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "monsterList.bestiary",
+        text: "The Overview and Status pages no longer list the Damage button, which only changes the Hitzones page.",
+      },
+    ],
+  },
+  {
     version: "2026.12.01.10",
     savesCarryOver: false,
     changes: [
