@@ -353,7 +353,7 @@ static u8 sealed;  /* bit k: offer[k] was sealed and holds (a blade pact on no b
 static u8 counted; /* the kept pacts were counted, at the rewards */
 static u8 drawn_mask; /* bit k: offer[k] is drawn (the others are being drawn) */
 static u32 perked;    /* the pact's Guild perks owned (bit RF_PACT_*), read as the offers are drawn */
-static u8 redraws;    /* Second and Third Look: cards to draw again this quest */
+static u8 redraws;    /* Second Look: a card to draw again this quest */
 static u8 winded;     /* Second Wind: the jackpot outlasted a faint, and lost its speed bonus */
 static u8 down;       /* the hunter was at 0 health last frame */
 /* Bit n: item n is the quest's (tie_quest), so its item rewards lean to it. */
@@ -739,7 +739,7 @@ static void new_quest(u8 *q, u8 *header) {
   offer[OFFERS - 1].reward = REWARDS; /* no jackpot, until one's drawn */
   drawn_mask = 0;
   perked = rf_pact_perks ? rf_pact_perks() : 0;
-  redraws = HAS(RF_PACT_LOOK2) ? 2 : HAS(RF_PACT_LOOK) ? 1 : 0;
+  redraws = HAS(RF_PACT_LOOK);
   band = (u8)rank_band(header);
   const u32 stars = header[H_STARS] < LEVEL_STARS ? header[H_STARS] : LEVEL_STARS - 1;
   level = rf_pact_levels[band * LEVEL_STARS + stars];
@@ -818,7 +818,7 @@ static u32 others(u32 k, u32 *groups, u32 *leaves_out, u32 *jack) {
 }
 
 /*
- * Second and Third Look: offer k drawn again, another penalty from a group
+ * Second Look: offer k drawn again, another penalty from a group
  * no other offer has and its reward. With Gambler's Eye, at the window's
  * jackpot odds (and no jackpot in it yet), a jackpot that fits the quest
  * and the other offers. Untaken. Returns 0, leaving it, when nothing fits.
@@ -1306,8 +1306,7 @@ static void keep(u8 *q) {
     const s32 t = *(s32 *)(q + Q_TIME);
     if (jackpot_lost || winded || t <= 0 || jackpot_time <= 0) return;
     const u32 share = (u32)(t < jackpot_time ? t : jackpot_time) * 100u / (u32)jackpot_time;
-    /* Golden Hour: twice. */
-    u32 extra = jackpot_zenny / 100 * share * (HAS(RF_PACT_GOLDEN) ? 2 : 1);
+    u32 extra = jackpot_zenny / 100 * share;
     s32 *reward = (s32 *)(q + Q_REWARD);
     if (*reward < 0) return;
     if ((u32)*reward + extra > ZENNY_MAX) extra = (u32)*reward < ZENNY_MAX ? ZENNY_MAX - (u32)*reward : 0;
@@ -1771,7 +1770,7 @@ static void pad(u8 *ctrl) {
       cursor = cursor < OFFERS - 1 ? cursor + 1 : 0;
       sound(SOUND_MOVE);
     }
-    /* □ draws the card again (Second and Third Look); R changes its reward (Your Terms). */
+    /* □ draws the card again (Second Look); R changes its reward (Your Terms). */
     if ((pressed & B_SQUARE) && cursor < OFFERS && redraws) {
       if (redraw(cursor)) {
         redraws--;

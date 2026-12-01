@@ -109,7 +109,6 @@ _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's s
 enum {
   RF_PACT_HEAD,      /* Hunter's Pact: zenny a quarter higher */
   RF_PACT_LUCKY,     /* Lucky Star: jackpots one window in 8 */
-  RF_PACT_GOLDEN,    /* Golden Hour: the speed bonus twice */
   RF_PACT_CLOVER,    /* Four-Leaf: jackpots one window in 6 */
   RF_PACT_WIND,      /* Second Wind: a jackpot outlasts a faint */
   RF_PACT_FATE,      /* Fate's Favour: a jackpot in every window */
@@ -118,7 +117,6 @@ enum {
   RF_PACT_ARMORY,    /* Armory: medium pacts pay pieces */
   RF_PACT_DUE,       /* Master's Due: a grade up, hard pacts twice */
   RF_PACT_LOOK,      /* Second Look: a redraw a quest */
-  RF_PACT_LOOK2,     /* Third Look: two */
   RF_PACT_GAMBLER,   /* Gambler's Eye: a redraw can be a jackpot */
   RF_PACT_TERMS,     /* Your Terms: R changes a card's reward */
   RF_PACT_PERKS_ALL

@@ -783,7 +783,6 @@ test("the Pact island: there only with Hunter's Pact, its perks gated by pact ma
   assert.ok(h.perks().includes("Lucky Star"));
   assert.equal(h.pactPerks(), 0b11);
   // Four-Leaf: marks and jackpots kept.
-  h.own("Golden Hour");
   walk(h, RIGHT, "Four-Leaf");
   h.cpu.setU16(PACT_MARKS, 200);
   h.press(0);
@@ -793,5 +792,5 @@ test("the Pact island: there only with Hunter's Pact, its perks gated by pact ma
   h.cpu.setU16(PACT_JACKPOTS, 3);
   h.press(CROSS);
   assert.ok(h.perks().includes("Four-Leaf"));
-  assert.equal(h.pactPerks(), 0b1111);
+  assert.equal(h.pactPerks(), 0b111);
 });

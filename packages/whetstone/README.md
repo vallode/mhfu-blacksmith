@@ -1256,7 +1256,7 @@ gives back the Guild Points, not the deposit. A secret perk shows as a
 locked seal with a question mark, its name and effect hidden until its
 conditions are met.
 
-The tree holds 236 perks. Perks change how a hunt goes rather than add to
+The tree holds 236 perks, 248 with randomfu's Hunter's Pact. Perks change how a hunt goes rather than add to
 a stat:
 
 - The Bestiary (north): five field guides up a spine, in the order the
@@ -1288,6 +1288,8 @@ a stat:
   points gathered that way (quicker, rarer finds, more gathers).
 - The Comrade's Bell (west): the Felyne comrade, and the Kitchen's skills in
   three steps up to always triggering.
+- The Pact island (south-east), only on a randomfu disc with Hunter's
+  Pact on: the pact's rewards, gated by pact marks and jackpots kept.
 
 Notables are larger seals, keystones larger still. A perk that isn't in
 yet shows "Not in yet" and can't be bought; every perk is in now. The Bestiary's keystone is
@@ -1378,6 +1380,29 @@ game's own comrade skills. Kitchen Hand, Sous Chef and Head Chef make a
 meal's skills trigger 1.5 times as often, twice as often and always, in town
 and in a quest.
 
+The Pact island: perks for randomfu's Hunter's Pact, which its `pact.c`
+reads at each pact window through `rf_pact_perks()` (`blob/perks-pact.c`:
+bit k for the island's perk k). Its seals, land and routes are drawn only
+where the pact's blob code is linked (its weak `rf_pact_init`), so a disc
+without the pact has no way to them. Its head, Hunter's Pact, has no gate;
+the rest want pact marks, kept pacts by their weight (easy 1, medium 2,
+hard 3, a jackpot 6), and some jackpots kept too:
+
+| Perk          | Gate                   | Effect                                                   |
+| ------------- | ---------------------- | -------------------------------------------------------- |
+| Hunter's Pact |                        | zenny a pact pays a quarter higher                       |
+| Lucky Star    | 40 marks               | jackpots one window in 8, not 10                         |
+| Four-Leaf     | 200 marks, 3 jackpots  | jackpots one window in 6                                 |
+| Second Wind   | 350 marks, 5 jackpots  | a jackpot outlasts the first faint; its speed bonus goes |
+| Fate's Favour | 600 marks, 10 jackpots | a jackpot in every window with a large monster           |
+| Heavy Haul    | 40 marks               | an item pact or jackpot gives one more                   |
+| Deep Pockets  | 100 marks              | more quest rewards draw one more                         |
+| Armory        | 200 marks              | medium pacts can pay a weapon or armor piece             |
+| Master's Due  | 600 marks              | every pact pays a grade up, a hard one twice over        |
+| Second Look   | 40 marks               | □ draws the chosen card again, once a quest              |
+| Gambler's Eye | 200 marks, 1 jackpot   | a card drawn again can be a jackpot                      |
+| Your Terms    | 500 marks              | R turns a card's reward to another it could pay          |
+
 The gates count on a normal disc: the Guild Hunter Rank (the game's own),
 the Village Elder's key quests by star, a monster's hunts (the save's
 lifetime captures and kills, its subspecies and rare species together),
@@ -1386,7 +1411,9 @@ from. Quests cleared in each charted area, with no armor, and key quests
 count a disc's clears from when it's first played, as do pickaxes and bug
 nets broken (every real break; the Mega kits' never break) and points
 gathered (every completed gather, by hand or with a tool); an old save
-starts those at zero.
+starts those at zero. Pact marks and jackpots kept (`pact_marks`,
+`pact_jackpots`) count from the same start: randomfu's pact adds them as a
+quest with a pact sealed is completed, a lost jackpot adding nothing.
 
 A test build (`perksBoard` in `runWhetstone`'s options, `?perks-board` on the
 web app) opens a design board at the Felyne instead: the seals, keystone,

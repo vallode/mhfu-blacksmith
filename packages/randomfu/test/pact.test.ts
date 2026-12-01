@@ -2068,18 +2068,16 @@ test("the pool keeps every tied item, and stays within its u16 offsets", () => {
 const PERK = {
   head: 1 << 0,
   lucky: 1 << 1,
-  golden: 1 << 2,
-  clover: 1 << 3,
-  wind: 1 << 4,
-  fate: 1 << 5,
-  haul: 1 << 6,
-  pockets: 1 << 7,
-  armory: 1 << 8,
-  due: 1 << 9,
-  look: 1 << 10,
-  look2: 1 << 11,
-  gambler: 1 << 12,
-  terms: 1 << 13,
+  clover: 1 << 2,
+  wind: 1 << 3,
+  fate: 1 << 4,
+  haul: 1 << 5,
+  pockets: 1 << 6,
+  armory: 1 << 7,
+  due: 1 << 8,
+  look: 1 << 9,
+  gambler: 1 << 10,
+  terms: 1 << 11,
 } as const;
 /** The save's Whetstone data (rf.h's RF_SAVE_DATA), its pact milestones and the Guild Points. */
 const MARKS = SAVE + 0x666e0 + 0x7fc;
@@ -2134,18 +2132,6 @@ test("Fate's Favour: a jackpot in every hunt's window; Lucky Star one in 8, Four
     for (let n = 1; n <= 500; n++) if (next(q, n).some(jackpot)) windows++;
     assert.ok(windows > low && windows < high, `${windows} of 500`);
   }
-});
-
-test("Golden Hour: the speed bonus twice", () => {
-  const { q } = questOffering(glass, 1, "hunt", perked(PERK.golden | PERK.fate));
-  take(q, glass);
-  const start = q.cpu.u32(QUEST + 0x10);
-  q.cpu.setU32(QUEST + 0x10, Math.floor(start / 2));
-  q.cpu.setU8(QUEST, 1);
-  q.frame();
-  q.frame();
-  const share = Math.floor((Math.floor(start / 2) * 100) / start);
-  assert.equal(q.cpu.u32(QUEST + 0x14), 900 + 30000 + 2 * 300 * share);
 });
 
 test("Second Wind: the jackpot outlasts the first faint, but not its speed bonus; a second faint loses it", () => {
@@ -2251,11 +2237,8 @@ test("Master's Due: every pact pays a grade up, and a hard one twice over", () =
   }
 });
 
-test("Second and Third Look: □ draws a card again, once or twice a quest", () => {
-  for (const [mask, times] of [
-    [PERK.look, 1],
-    [PERK.look | PERK.look2, 2],
-  ] as const) {
+test("Second Look: □ draws a card again, once a quest", () => {
+  for (const [mask, times] of [[PERK.look, 1]] as const) {
     const q = perked(mask);
     next(q, 1);
     q.press(B.cross); // the first card taken
