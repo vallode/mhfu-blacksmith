@@ -6,7 +6,7 @@
 #include "rf.h"
 
 /* Callbacks a hook can take: test/blob-link.test.ts checks the features' rf_on calls fit. */
-#define PER_HOOK 8
+#define PER_HOOK 12
 
 /* Zeroed data comes zeroed from the file, so every load starts empty. */
 static rf_hook_fn hooks[RF_HOOKS][PER_HOOK];
@@ -55,6 +55,7 @@ __attribute__((weak)) void rf_improve_pips_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_harvest_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_combine_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_item_sets_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_face_gender_init(u32 reason, u8 *save);
 
 static struct rf_save_data *save_data;
 
@@ -145,4 +146,5 @@ void rf_init(u32 reason, u8 *save, u8 *blob) {
   /* After send-all and the menu, which make the menus' draw call first. */
   if (rf_combine_init) rf_combine_init(reason, save);
   if (rf_item_sets_init) rf_item_sets_init(reason, save);
+  if (rf_face_gender_init) rf_face_gender_init(reason, save);
 }

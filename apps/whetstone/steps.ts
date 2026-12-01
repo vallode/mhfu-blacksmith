@@ -52,6 +52,7 @@ const optionSteps: Step[] = [
       "Reward screen",
       "Pokke Farm",
       "Item pouch",
+      "Hair & Clothes",
       "Improve pips",
       "Key quests",
       "Quest end",
@@ -93,6 +94,7 @@ export const SECTION_ICONS: Record<string, Sprite> = {
   "Reward screen": { icon: "sac", tint: "var(--color-gem-orange)" },
   "Pokke Farm": { icon: "ore", tint: "var(--color-gem-blue)" },
   "Item pouch": { icon: "fluid", tint: "var(--color-gem-green)" },
+  "Hair & Clothes": { icon: "helmet", tint: "var(--color-gem-pink)" },
   "Improve pips": { icon: "great-sword", tint: "var(--color-gem-orange)" },
   "Key quests": { icon: "star", tint: "var(--color-gem-yellow)" },
   "Quest end": { icon: "ticket", tint: "var(--color-gem-green)" },
@@ -123,6 +125,7 @@ const recommended: Partial<WhetstoneSettings> = {
   "farm.harvestAll": true,
   "pouch.bulkCombine": true,
   "pouch.itemSets": true,
+  "house.look": true,
 };
 
 export const PRESETS: readonly Preset[] = [
@@ -130,7 +133,7 @@ export const PRESETS: readonly Preset[] = [
     name: "Recommended",
     points: [
       "Photo mode, key quest marks and gathering nodes on the area map",
-      "Send All to Item Box, improve pips, harvest all, bulk combine and item sets",
+      "Send All to Item Box, improve pips, harvest all, bulk combine, item sets and look changes",
       "The camera, HUD and monsters as the game has them",
     ],
     changes: recommended,
@@ -170,7 +173,7 @@ export const PRESETS: readonly Preset[] = [
   {
     name: "Defaults",
     points: [
-      "Send All to Item Box, improve pips, harvest all, bulk combine, item sets and Poogie's luck",
+      "Send All to Item Box, improve pips, harvest all, bulk combine, item sets, look changes and Poogie's luck",
       "Everything else as the game has it",
     ],
     changes: {},

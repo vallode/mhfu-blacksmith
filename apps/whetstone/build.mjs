@@ -177,6 +177,7 @@ const assets = [
   "images/ore.png",
   "images/herb.png",
   "images/great-sword.png",
+  "images/helmet.png",
   "images/scroll.png",
   "images/ko.png",
   "images/fire.png",
