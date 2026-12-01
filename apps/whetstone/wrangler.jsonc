@@ -9,8 +9,9 @@
   "assets": {
     "directory": "./dist",
   },
-  // Production at mhfu-whetstone.<account>.workers.dev until a custom domain is
-  // added to the Worker, and a preview URL per branch (see the workflow).
+  // Production at whetstone.vallode.com (a custom domain on the Worker) and
+  // mhfu-whetstone.<account>.workers.dev, and a preview URL per branch (see
+  // the workflow).
   "workers_dev": true,
   "preview_urls": true,
   // Required by `wrangler preview`, which Workers Builds runs for branches
