@@ -27,7 +27,7 @@
  *   part -> [table, row], matched against the EU disc).
  * - Names as the disc names them (EU, US), else the built-in ones, and the
  *   game's descriptions from English message file 19 (EU and US; JP discs
- *   show none).
+ *   use the built-in English in `src/bestiary-text.ts`).
  * - The cutaways and families from `src/bestiary-art.ts`, drawn from the
  *   site's models (`scripts/bestiary-art.mjs`).
  */
@@ -54,6 +54,7 @@ import {
 } from "mhfu-extract/src/strings/monster-names.js";
 import { JP_BASE_ADDRESS } from "mhfu-extract/src/tables/offsets.js";
 import { BESTIARY_ART, BESTIARY_FAMILIES } from "../bestiary-art.js";
+import { BESTIARY_TEXT } from "../bestiary-text.js";
 import { BESTIARY_OBJECTS } from "../blob/bestiary-object.js";
 import { decodeObjects } from "../blob/link.js";
 import type { GameData } from "../game/load.js";
@@ -122,7 +123,7 @@ export function wrap(
   return out;
 }
 
-/** The game's descriptions (EU's English message file 19), or null where they can't be read. */
+/** The game's descriptions (EU's English message file 19), or null where they can't be read (JP discs: `BESTIARY_TEXT` stands in). */
 function readDescriptions(game: GameData): BestiaryEntry[] | null {
   if (game.region === "jp" || !game.eboot || MONSTER_NAME_FILE >= game.dataBin.fileCount)
     return null;
@@ -250,7 +251,9 @@ export function prepareBestiary(game: GameData): Bestiary | string {
   let described = 0;
   monsters.forEach((m, k) => {
     const e = entries.subarray(k * ENTRY_SIZE, (k + 1) * ENTRY_SIZE);
-    const description = descriptions && bestiaryEntryFor(descriptions, m.id)?.description;
+    // The disc's own text, else the built-in English (JP discs have none).
+    const description =
+      (descriptions && bestiaryEntryFor(descriptions, m.id)?.description) || BESTIARY_TEXT[m.id];
     if (description) described++;
     const lines = description ? wrap(clean(description)) : [];
     e.writeUInt32LE(text(names(m.id)), 0);

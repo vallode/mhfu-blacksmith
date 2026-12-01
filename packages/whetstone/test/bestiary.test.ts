@@ -103,7 +103,11 @@ test("the table holds each monster's hitzones, parts, tolerances and HP from the
   const b = prepareBestiary(bestiaryGame()) as Bestiary;
   assert.equal(typeof b, "object", String(b));
   assert.equal(b.monsters, BESTIARY_ART.length);
-  assert.equal(b.described, 0, "a JP disc has no English descriptions");
+  assert.equal(
+    b.described,
+    BESTIARY_ART.length,
+    "a JP disc gets the built-in English descriptions",
+  );
   assert.equal(b.data.readUInt16LE(0), BESTIARY_ART.length);
   const families = Array.from({ length: BESTIARY_FAMILIES.length }, (_, k) => {
     const at = b.data.readUInt32LE(4 + 4 * k);
@@ -116,7 +120,9 @@ test("the table holds each monster's hitzones, parts, tolerances and HP from the
   assert.equal(rathian.em, 1);
   assert.equal(rathian.name, "Rathian");
   assert.equal(rathian.family, BESTIARY_FAMILIES.indexOf("Flying Wyverns"));
-  assert.equal(rathian.desc, 0);
+  assert.ok(rathian.desc > 0, "the built-in description");
+  const text = b.data.toString("utf8", rathian.desc, b.data.indexOf(0, rathian.desc));
+  assert.match(text, /^Female version of the Rathalos/);
   assert.equal(rathian.hp, fixtureHp(1));
   assert.equal(rathian.rows, 7);
   for (let r = 0; r < 7; r++) assert.deepEqual(rathian.zone(r), fixtureHitzone(1, 0, r));

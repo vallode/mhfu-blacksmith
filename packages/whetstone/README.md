@@ -2439,8 +2439,8 @@ over the menu (`blob/bestiary.c`): the families and their monsters down a
 leather panel on the left, and on the right a stack of pages, the ones
 behind askew. The front page is the chosen monster's, one of three:
 
-- Overview: its name and family, the game's own description (EU and US;
-  JP discs have none in English), how many the hunter slew and captured
+- Overview: its name and family, the game's own description (read from
+  EU and US discs, built in for JP), how many the hunter slew and captured
   (the save's counts above), what it's weak to (up to three marks per
   element) and its weakest spot to cutting.
 - Hitzones: a cutaway of the monster seen side on, each part coloured from
