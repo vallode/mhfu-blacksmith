@@ -2390,11 +2390,22 @@ Hall (`(10220, -704, 9100)`, facing west), between the Village Chief stairs
 and the Peddling Granny. No blob code and no `DATA.BIN` file size growth
 (`src/patches/village-chest.ts`, matched across EU, US, JP and FUC).
 
-- `stage/st139.pac` (Pokke Village) is a separate file from `stage/st066.pac`
-  (Hunter's House) that ships with identical contents, including the House
-  Item Box as `mesh[19]` group 1 (168 vertices, 105 triangles, texture
-  already in `st139.pac`'s `.TMH`) and 30 unused House wall triangles in
-  `entry[5]`'s `HITS` collision sub-file.
+- `stage/st139.pac` (Pokke Village) and `stage/st066.pac` (Hunter's House)
+  ship with identical contents: one map pack with the village and the House
+  interior, including the House Item Box as `mesh[19]` group 1 (168
+  vertices, 105 triangles, texture already in the pack's `.TMH`) and the
+  House's walls in `entry[5]`'s `HITS` collision sub-file.
+- The Village → House and House → Village doors keep whichever pack is
+  loaded: bit 3 of their `lobby_task` door entries (20-byte entries, `+0`
+  destination stage, `+2` flags; EU 0x09B03F78, entries 2 and 3 on every
+  disc; a stage overlay's door point names its entry at `+0x16`) skips both
+  unloading the old pack (EU 0x09A71614) and loading the new one
+  (EU 0x09A6D1DC). So after walking in from the village, the House draws
+  from `st139.pac`. The patch clears that bit on both doors, so each stage
+  loads its own pack like the Gathering Hall and Pokke Farm doors do, and
+  the House meshes and walls in `st139.pac` are free to change. Without
+  this, the House lost its Item Box, a wall's textures and its collision
+  once the hunter came in from the village (seen on FUC, 2026-12-01).
 - The patch narrows `mesh[19]` to draw only group 1, rotates and translates
   its vertices to the village square, mirrors its wood-textured front/side
   body panels plus a back lid closure into `mesh[19]` group 0's unused
