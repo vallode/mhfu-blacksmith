@@ -103,7 +103,7 @@ struct rf_save_data {
   /* The Felyne island (perks-felyne.c): its perks are owned by their bit in felyne_perks, by
    * name in perks-felyne.c's list (append-only), not by their place in `perks` */
   u8 felyne_moved;   /* 1 once the island's first six perks' old bits in `perks` moved here */
-  u8 felyne_carried; /* Leftovers: 1 while the meal eaten has been kept through one quest's end */
+  u8 felyne_carried; /* Leftovers: the quest ends the meal eaten has been kept through (Second Helpings: up to 2) */
   u16 gate_meals;    /* meals eaten at the Felyne Kitchen, counted from now on */
   u32 felyne_perks;
 };
