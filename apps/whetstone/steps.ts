@@ -144,7 +144,7 @@ export const PRESETS: readonly Preset[] = [
   {
     name: "Defaults",
     points: [
-      "Guild perks, Send All to Item Box, improve pips, harvest all, bulk combine, item sets and look changes",
+      "Guild perks, hall meals, Send All to Item Box, improve pips, harvest all, bulk combine, item sets and look changes",
       "Everything else as the game has it",
     ],
     changes: {},

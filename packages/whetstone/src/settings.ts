@@ -48,6 +48,7 @@ export interface WhetstoneSettings {
   "pouch.itemSets": boolean;
   "house.look": boolean;
   "guild.perks": boolean;
+  "hall.meals": boolean;
   "monsterList.slainCaptured": boolean;
   "boot.skip": "normal" | "title" | "village";
 }
@@ -448,6 +449,14 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     section: "Guild Hall",
     label: "Guild perks",
     help: "The Guild Hall Felyne keeps a tree of perks Guild Points buy for good, opened by hunting each monster, questing in each area and more.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "hall.meals",
+    section: "Guild Hall",
+    label: "Hall meals",
+    help: "Sitting down at the Gathering Hall's big table opens the Felyne Kitchen's meal menu: the kitchen's ingredients and price, by the chefs hired. The hunter drinks while the meal takes hold. One meal a quest, as in the kitchen.",
     type: { kind: "boolean" },
     default: true,
   },
