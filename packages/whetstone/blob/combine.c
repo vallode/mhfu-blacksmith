@@ -92,7 +92,7 @@ static u32 limit(const u8 *hud) {
 
 static void draw(u8 *q);
 
-static char lines[4][40];
+static char lines[8][40];
 static u32 line;
 
 static char *number(char *p, u32 n) {
@@ -130,14 +130,31 @@ static s32 combine(struct rf_menu *m, u8 *hud, u32 times) {
   }
   *amount = (u8)(total > 0xff ? 0xff : total);
   if (fails && times > 1) {
-    /* The game gives one Garbage for a combine that came to nothing. */
+    /*
+     * The game gives one Garbage for a combine that came to nothing. When at
+     * least one combine succeeded, state 4 still has to put `result` into the
+     * pouch: don't let Garbage steal the last free slot if `result` needs one.
+     */
     const u32 more = result < 0 ? fails - 1 : fails;
-    if (more) ((void (*)(u8 *, u32, s32, u32))rf_pouch_add)(hunter, GARBAGE, (s32)more, 0);
-    char *text = lines[line++ & 3];
+    int can_garbage = 1;
+    if (result >= 0 && more) {
+      const slot_t *p = pouch();
+      u32 free_slots = 0, has_result = 0, has_garbage = 0;
+      for (u32 k = 0; k < POUCH_SLOTS; k++) {
+        if (!p[k].item || p[k].amount <= 0) free_slots++;
+        else if (p[k].item == (u32)result) has_result = 1;
+        else if (p[k].item == GARBAGE) has_garbage = 1;
+      }
+      if (!has_garbage && !has_result && free_slots < 2) can_garbage = 0;
+    }
+    if (more && can_garbage) {
+      ((void (*)(u8 *, u32, s32, u32))rf_pouch_add)(hunter, GARBAGE, (s32)more, 0);
+    }
+    char *text = lines[line++ & 7];
     char *p = number(text, fails);
     p = copy(p, " of ");
     p = number(p, times);
-    p = copy(p, times == 1 ? " combination failed." : " combinations failed.");
+    p = copy(p, " combinations failed.");
     *p = 0;
     ((void (*)(u8 *, const char *))rf_log_text)(*rf_log_object, text);
   }

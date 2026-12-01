@@ -1,0 +1,285 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { MONSTER_OVERLAY } from "mhfu-extract/src/overlay/monsters.js";
+import { BESTIARY_ART, BESTIARY_ART_SIZE, BESTIARY_FAMILIES } from "../src/bestiary-art.js";
+import { decodeObjects, linkBlob } from "../src/blob/link.js";
+import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
+import {
+  DESCRIPTION_COLUMNS,
+  ENTRY_SIZE,
+  LIST_DRAW_CALL,
+  LIST_RUN_CALL,
+  MAX_PARTS,
+  PART_NAME_COLUMNS,
+  bestiaryObjects,
+  partName,
+  prepareBestiary,
+  type Bestiary,
+  wrap,
+} from "../src/patches/bestiary.js";
+import { FIRST_CALL_SITE, assembleHooks } from "../src/patches/game-hooks.js";
+import { Cpu } from "./mips-cpu.js";
+import {
+  BESTIARY_LIST,
+  FIXTURE_TOLERANCES,
+  bestiaryGame,
+  fixtureHitzone,
+  fixtureHp,
+} from "./fixtures.js";
+
+/** An entry of `rf_bestiary` by its place, as `blob/bestiary.c` reads it. */
+function bestiaryEntry(data: Buffer, k: number) {
+  const at = 4 + 4 * BESTIARY_FAMILIES.length + k * ENTRY_SIZE;
+  const e = data.subarray(at, at + ENTRY_SIZE);
+  const str = (offset: number) => data.toString("utf8", offset, data.indexOf(0, offset));
+  return {
+    name: str(e.readUInt32LE(0)),
+    desc: e.readUInt32LE(4),
+    art: e.readUInt32LE(8),
+    em: e[12]!,
+    family: e[13]!,
+    parts: Array.from({ length: e[14]! }, (_, j) => {
+      const p = 116 + j * 16;
+      return {
+        name: str(e.readUInt32LE(p)),
+        row: e[p + 4]!,
+        table: e[p + 5]!,
+        values: [...e.subarray(p + 6, p + 15)],
+      };
+    }),
+    rows: e[15]!,
+    hp: e.readUInt16LE(16),
+    status: Array.from({ length: 12 }, (_, j) => e.readUInt16LE(18 + 2 * j)),
+    zone: (r: number) => [...e.subarray(42 + r * 9, 42 + r * 9 + 9)],
+  };
+}
+
+test("part names fit the table and read as words", () => {
+  assert.equal(partName("front-legs"), "Front legs");
+  assert.equal(partName("chest-broken"), "Chest (brk)");
+  assert.equal(partName("head"), "Head");
+  for (const m of MONSTER_OVERLAY) {
+    for (const part of Object.keys(m.hitzones ?? {})) {
+      assert.ok(partName(part).length <= PART_NAME_COLUMNS, `${m.name} ${part}`);
+    }
+  }
+});
+
+test("descriptions wrap to the page, cut with an ellipsis", () => {
+  const words = Array.from({ length: 200 }, (_, k) => `word${k}`).join(" ");
+  const lines = wrap(words, 20, 3);
+  assert.equal(lines.length, 3);
+  for (const line of lines) assert.ok(line.length <= 20, line);
+  assert.ok(lines[2]!.endsWith("..."));
+  assert.deepEqual(wrap("a short one"), ["a short one"]);
+  assert.ok(wrap(words).every((l) => l.length <= DESCRIPTION_COLUMNS));
+});
+
+test("every cutaway is the grid's lines of runs inside it, on rows the monster has", () => {
+  const { width, height, body, edge } = BESTIARY_ART_SIZE;
+  for (const { id, family, art } of BESTIARY_ART) {
+    assert.ok(family < BESTIARY_FAMILIES.length);
+    const bytes = Buffer.from(art, "base64");
+    let at = 0;
+    let cells = 0;
+    for (let y = 0; y < height; y++) {
+      const runs = bytes[at++]!;
+      let x = 0;
+      for (let k = 0; k < runs; k++, at += 3) {
+        assert.ok(bytes[at]! >= x, `em${id} line ${y}: runs in order`);
+        x = bytes[at]! + bytes[at + 1]!;
+        assert.ok(x <= width, `em${id} line ${y}: inside the grid`);
+        const row = bytes[at + 2]! & ~edge;
+        assert.ok(row < 8 || row === body, `em${id}: cell ${row}`);
+        cells += bytes[at + 1]!;
+      }
+    }
+    assert.equal(at, bytes.length, `em${id}: no bytes left over`);
+    assert.ok(cells > width * 2, `em${id}: a monster, not a speck`);
+  }
+});
+
+test("the table holds each monster's hitzones, parts, tolerances and HP from the disc", () => {
+  const b = prepareBestiary(bestiaryGame()) as Bestiary;
+  assert.equal(typeof b, "object", String(b));
+  assert.equal(b.monsters, BESTIARY_ART.length);
+  assert.equal(b.described, 0, "a JP disc has no English descriptions");
+  assert.equal(b.data.readUInt16LE(0), BESTIARY_ART.length);
+  const families = Array.from({ length: BESTIARY_FAMILIES.length }, (_, k) => {
+    const at = b.data.readUInt32LE(4 + 4 * k);
+    return b.data.toString("utf8", at, b.data.indexOf(0, at));
+  });
+  assert.deepEqual(families, BESTIARY_FAMILIES);
+
+  const k = BESTIARY_ART.findIndex((a) => a.id === 1);
+  const rathian = bestiaryEntry(b.data, k);
+  assert.equal(rathian.em, 1);
+  assert.equal(rathian.name, "Rathian");
+  assert.equal(rathian.family, BESTIARY_FAMILIES.indexOf("Flying Wyverns"));
+  assert.equal(rathian.desc, 0);
+  assert.equal(rathian.hp, fixtureHp(1));
+  assert.equal(rathian.rows, 7);
+  for (let r = 0; r < 7; r++) assert.deepEqual(rathian.zone(r), fixtureHitzone(1, 0, r));
+  // Poison: initial, increase; paralysis next.
+  assert.deepEqual(rathian.status.slice(0, 2), [...FIXTURE_TOLERANCES.poison]);
+  assert.deepEqual(rathian.status.slice(3, 5), [...FIXTURE_TOLERANCES.paralysis]);
+  // Parts named by the overlay, their values from the table and row it names.
+  const slots = Object.entries(MONSTER_OVERLAY.find((m) => m.id === 1)!.hitzones!);
+  assert.equal(rathian.parts.length, Math.min(slots.length, MAX_PARTS));
+  rathian.parts.forEach((p, j) => {
+    const [part, [table, row]] = slots[j]!;
+    assert.equal(p.name, partName(part));
+    assert.deepEqual([p.table, p.row], [table, row]);
+    assert.deepEqual(p.values, fixtureHitzone(1, table, row));
+  });
+  // The art is the generated cutaway.
+  const art = Buffer.from(BESTIARY_ART[k]!.art, "base64");
+  assert.ok(b.data.subarray(rathian.art, rathian.art + art.length).equals(art));
+});
+
+test("hook 8 takes the Monster List's run and draw, made only with a save loaded", () => {
+  const b = prepareBestiary(bestiaryGame()) as Bestiary;
+  assert.deepEqual(
+    b.calls.map(({ call, target, afterSave }) => [call, target, afterSave]),
+    [
+      [BESTIARY_LIST.reference + LIST_RUN_CALL, BESTIARY_LIST.run, true],
+      [BESTIARY_LIST.referenceDraw + LIST_DRAW_CALL, BESTIARY_LIST.draw, true],
+    ],
+  );
+});
+
+test("a disc whose Monster List code doesn't match gets no Bestiary, and says why", () => {
+  /** The fixture game with one EBOOT word at `vaddr` changed. */
+  const broken = (vaddr: number, word: number) => {
+    const game = bestiaryGame();
+    game.eboot.writeUInt32LE(word, 0x100 + vaddr - 0x08804000);
+    return prepareBestiary(game);
+  };
+  // Reference's run doesn't match: `sw $v1, 0x5E8($s1)` became a nop.
+  assert.equal(typeof broken(BESTIARY_LIST.reference + 0xc, 0), "string");
+  // Its draw's Monster List call isn't a `jal`.
+  assert.equal(typeof broken(BESTIARY_LIST.referenceDraw + LIST_DRAW_CALL, 0), "string");
+  // Nor the Combo List's before it.
+  assert.equal(typeof broken(BESTIARY_LIST.referenceDraw + 0xa0, 0), "string");
+});
+
+const BLOB = 0x099a1820;
+const HOOKS = 0x08901d38;
+const SAVE = 0x09999c60;
+const MENU_OBJECT = 0x09a04ba0;
+const PRINTER = 0x08b10000;
+const EXTERNS = {
+  rf_bestiary_site: FIRST_CALL_SITE,
+  rf_fill: 0x0882d8dc,
+  rf_printer: 0x08a631a8,
+  rf_print: 0x088920a8,
+};
+const B = { up: 0x10, right: 0x20, down: 0x40, left: 0x80, l: 0x100, r: 0x200, triangle: 0x1000 };
+
+/** The blob with the Bestiary, its hooks, and the menu's calls to them, in a CPU. */
+function book(externs: Record<string, number> = {}) {
+  const bestiary = prepareBestiary(bestiaryGame()) as Bestiary;
+  const blob = linkBlob(
+    [...decodeObjects(RUNTIME_OBJECTS), ...bestiaryObjects()],
+    BLOB,
+    { ...EXTERNS, ...externs },
+    Infinity,
+    {
+      rf_bestiary: bestiary.data,
+    },
+  );
+  const cpu = new Cpu();
+  cpu.write(BLOB, blob.image);
+  const hooks = assembleHooks(HOOKS, BLOB, [], undefined, undefined, [], bestiary.calls);
+  cpu.load(HOOKS, hooks.code);
+  const arg = (k: number) => cpu.reg[4 + k]! >>> 0;
+  cpu.setU32(EXTERNS.rf_printer, PRINTER);
+  cpu.setU8(MENU_OBJECT + 0x534, 10);
+  cpu.setU8(PRINTER + 0x12f, 3);
+  const prints: string[] = [];
+  const layers: number[] = [];
+  let fills = 0;
+  cpu.native.set(EXTERNS.rf_print, () => {
+    const format = cpu.string(arg(3));
+    prints.push(format === "%s" ? cpu.string(cpu.reg[8]! >>> 0) : format);
+    layers.push(cpu.u8(PRINTER + 0x12f));
+    return 0;
+  });
+  cpu.native.set(EXTERNS.rf_fill, () => {
+    assert.equal(arg(0), MENU_OBJECT);
+    assert.equal(cpu.u8(MENU_OBJECT + 0x534), 14, "over the menu's windows");
+    fills++;
+    return 0;
+  });
+  for (const { target } of bestiary.calls) {
+    cpu.native.set(target, () => assert.fail("the game's Monster List ran"));
+  }
+  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  return {
+    /** A frame of the list open: its run with `buttons`, then its draw. */
+    frame(buttons = 0) {
+      prints.length = 0;
+      layers.length = 0;
+      fills = 0;
+      cpu.call(hooks.calls[0]!, [MENU_OBJECT, buttons]);
+      cpu.call(hooks.calls[1]!, [MENU_OBJECT]);
+      assert.equal(cpu.u8(MENU_OBJECT + 0x534), 10, "the HUD's layer is put back");
+      assert.equal(cpu.u8(PRINTER + 0x12f), 3, "the printer's too");
+      assert.ok(
+        layers.every((l) => l === 5),
+        "text in the top layer",
+      );
+      return { prints: [...prints], fills };
+    },
+  };
+}
+
+test("the Monster List is the book: its pages, kinds of damage and families", () => {
+  const g = book();
+  let f = g.frame();
+  assert.ok(f.prints.includes("- Flying Wyverns"), "the first family, open");
+  assert.ok(f.prints.includes("Rathian"), "its first monster, chosen");
+  assert.ok(f.prints.includes("Overview"));
+  assert.ok(
+    f.prints.some((p) => p.endsWith("~B00 Back")),
+    "○ goes back on EU and US",
+  );
+  assert.ok(f.fills > 100 && f.fills < 2500, `${f.fills} fills`);
+  const overview = f.fills;
+
+  // R turns to the hitzones: the cutaway's runs and the table's rows.
+  f = g.frame(B.r);
+  assert.ok(f.fills > overview, "the cutaway is drawn");
+  assert.ok(f.fills < 2500, `${f.fills} fills`);
+  assert.ok(
+    f.prints.some((p) => p.startsWith("Head ")),
+    "Rathian's head's row",
+  );
+  assert.ok(
+    f.prints.some((p) => p.endsWith("Cut")),
+    "cut first",
+  );
+  f = g.frame(B.triangle);
+  assert.ok(
+    f.prints.some((p) => p.endsWith("Impact")),
+    "△: the next kind",
+  );
+
+  // Down: the next monster; right: the next family, open, the others closed.
+  f = g.frame(B.down);
+  assert.ok(f.prints.includes("Pink Rathian"));
+  f = g.frame(B.right);
+  assert.ok(f.prints.includes("+ Flying Wyverns"));
+  assert.ok(f.prints.includes("- Bird Wyverns"));
+  assert.ok(!f.prints.includes("Pink Rathian"));
+  // L back past the overview to the status page.
+  f = g.frame(B.l);
+  f = g.frame(B.l);
+  assert.ok(f.prints.some((p) => p.includes("Poison")));
+});
+
+test("on a disc whose menus back out with ×, the help says ×", () => {
+  const f = book({ rf_menu_back: 0x4000 }).frame();
+  assert.ok(f.prints.some((p) => p.endsWith("~B01 Back")));
+  assert.ok(!f.prints.some((p) => p.includes("~B00")));
+});

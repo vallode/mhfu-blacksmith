@@ -299,7 +299,9 @@ struct rf_load {
  * so that text printed at it lands on it. rf_ratio_set takes camera.c's
  * factor on the aspect.
  */
+#ifdef __mips_hard_float
 __attribute__((weak)) void rf_ratio_set(float factor);
+#endif
 __attribute__((weak)) void rf_ratio_about(s32 x, s32 y);
 __attribute__((weak)) void rf_ratio_hold(void);
 __attribute__((weak)) void rf_ratio_done(void);
@@ -338,6 +340,10 @@ struct rf_menu {
 #define RF_BUTTON_LEFT 0x0080
 #define RF_BUTTON_CIRCLE 0x2000 /* back, in the game's menus */
 #define RF_BUTTON_CROSS 0x4000  /* choose */
+#define RF_BUTTON_TRIANGLE 0x1000
+#define RF_BUTTON_SQUARE 0x8000
+#define RF_BUTTON_L 0x0100
+#define RF_BUTTON_R 0x0200
 
 /*
  * A setting in Whetstone's START menu entry (menu.c): a name, its help
@@ -378,6 +384,14 @@ void rf_on(u32 hook, rf_hook_fn fn);
  * Calls a game function that takes five to eight arguments, the fifth to
  * eighth in $t0-$t3 as the PSP's EABI passes them (see above: O32 can't).
  */
+#ifdef __mips_hard_float
+#define RF_CALL_FPU_CLOBBERS \
+  , "$f0", "$f1", "$f2", "$f3", "$f4", "$f5", "$f6", "$f7", "$f8", "$f9", "$f10", "$f11", "$f12", \
+    "$f13", "$f14", "$f15", "$f16", "$f17", "$f18", "$f19"
+#else
+#define RF_CALL_FPU_CLOBBERS
+#endif
+
 static inline u32 rf_call8(const void *fn, u32 a0, u32 a1, u32 a2, u32 a3, u32 a4, u32 a5,
                            u32 a6, u32 a7) {
   register u32 r4 __asm__("$4") = a0;
@@ -395,7 +409,7 @@ static inline u32 rf_call8(const void *fn, u32 a0, u32 a1, u32 a2, u32 a3, u32 a
                      "+r"(r10), "+r"(r11), "+r"(r25)
                    :
                    : "$1", "$3", "$12", "$13", "$14", "$15", "$24", "$31", "hi", "lo",
-                     "memory");
+                     "memory" RF_CALL_FPU_CLOBBERS);
   return r2;
 }
 
@@ -421,7 +435,7 @@ static inline u32 rf_call9(const void *fn, u32 a0, u32 a1, u32 a2, u32 a3, u32 a
                      "+r"(r10), "+r"(r11), "+r"(r25)
                    : [a8] "r"(a8)
                    : "$1", "$3", "$12", "$13", "$14", "$15", "$24", "$31", "hi", "lo",
-                     "memory");
+                     "memory" RF_CALL_FPU_CLOBBERS);
   return r2;
 }
 

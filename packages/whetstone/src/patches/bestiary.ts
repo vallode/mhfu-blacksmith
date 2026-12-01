@@ -1,0 +1,307 @@
+/**
+ * The Bestiary (`monsterList.bestiary`): the game's Monster List (START,
+ * Reference, Monster List), in a quest or in the village, made a monster
+ * book (`blob/bestiary.c`). Families and their monsters on the left; on the
+ * right a stack of pages: an overview (the game's own description, hunts,
+ * what it's weak to), its hitzones (a cutaway of the monster coloured by how
+ * well a kind of damage goes in, and the table) and its status tolerances.
+ *
+ * What the game does (EBOOT, EU addresses; JP's code is the same elsewhere):
+ * Reference (EU 0x0881E92C, `run(menu, buttons)`, the START menus' entry run)
+ * holds a list of three, the Combo List, the Monster List and Comrade Info,
+ * its row at the menu's `+0x57F` and `+0x57E` set while one is open. Each
+ * frame one is open it takes START (closing the menu) and ○ (back to its
+ * list) itself, then runs the open one: the Monster List's
+ * `run(menu, buttons)` (EU 0x088260D4). Reference's draw (EU 0x088180CC,
+ * `draw(menu)`, which both START menus' draws call) draws its list, or the
+ * open one: the Monster List's `draw(menu)` (EU 0x08819E10). Hook 8 takes
+ * the Monster List's run and draw calls (`findMonsterListCalls`), and the
+ * blob answers them in place of the game's list: nothing of it runs or draws.
+ *
+ * Its table, `rf_bestiary`, is built here per disc:
+ *
+ * - Hitzones, base HP and tolerances from the disc's `game_task.ovl`, its
+ *   `MonChunk[90]` (mhfu-extract `monsters/hitzones.ts`). They're only in
+ *   memory during a quest, so the blob can't read them in the village.
+ * - Part names from mhfu-extract's monster overlay (`overlay/monsters.json`,
+ *   part -> [table, row], matched against the EU disc).
+ * - Names as the disc names them (EU, US), else the built-in ones, and the
+ *   game's descriptions from English message file 19 (EU and US; JP discs
+ *   show none).
+ * - The cutaways and families from `src/bestiary-art.ts`, drawn from the
+ *   site's models (`scripts/bestiary-art.mjs`).
+ */
+import { BinaryReader } from "mhfu-extract/src/binary/reader.js";
+import {
+  BESTIARY_MESSAGE_TABLE,
+  BestiaryError,
+  bestiaryEntryFor,
+  readBestiary,
+  type BestiaryEntry,
+} from "mhfu-extract/src/monsters/bestiary.js";
+import {
+  HITZONE_COLUMNS,
+  locateMonsterChunks,
+  readMonsterChunks,
+  type MonsterChunk,
+} from "mhfu-extract/src/monsters/hitzones.js";
+import { MONSTER_OVERLAY } from "mhfu-extract/src/overlay/monsters.js";
+import { readMessageFile } from "mhfu-extract/src/strings/messages.js";
+import {
+  MONSTER_NAME_FILE,
+  MONSTER_NAME_INDEXES,
+  MONSTER_NAME_INDEXES_US,
+} from "mhfu-extract/src/strings/monster-names.js";
+import { JP_BASE_ADDRESS } from "mhfu-extract/src/tables/offsets.js";
+import { BESTIARY_ART, BESTIARY_FAMILIES } from "../bestiary-art.js";
+import { BESTIARY_OBJECTS } from "../blob/bestiary-object.js";
+import { decodeObjects } from "../blob/link.js";
+import type { GameData } from "../game/load.js";
+import { monsterNames } from "../names.js";
+import type { Report } from "../report.js";
+import type { HookCall } from "./game-hooks.js";
+import { codeSegment, findUnique, jumpTarget, maskImmediates } from "./mips.js";
+
+/** `struct entry` in `blob/bestiary.c`: its size and fields' offsets. */
+export const ENTRY_SIZE = 244;
+export const MAX_PARTS = 8;
+export const ZONE_ROWS = 8;
+const PART_SIZE = 16;
+/** A description's lines: up to this many columns (a symbol counts two), at most DESCRIPTION_LINES. */
+export const DESCRIPTION_COLUMNS = 46;
+export const DESCRIPTION_LINES = 9;
+/** A part's name in the table: up to 11 columns. */
+export const PART_NAME_COLUMNS = 11;
+
+/** A part's name for the table: "front-legs" is "Front legs", "chest-broken" "Chest (broken)". */
+export function partName(part: string): string {
+  const special: Record<string, string> = {
+    "chest-broken": "Chest (brk)",
+    "head-rage": "Head (rage)",
+    "blade-tailtip": "Tail blade",
+    "back-tail": "Tail (back)",
+    "belly-legs": "Belly, legs",
+    "belly-chest": "Belly,chest",
+    "neck-back": "Neck, back",
+    "wing-membrane": "Membrane",
+    all: "Whole body",
+  };
+  const name = special[part] ?? part.replace(/-/g, " ");
+  const out = name[0]!.toUpperCase() + name.slice(1);
+  return out.length > PART_NAME_COLUMNS ? out.slice(0, PART_NAME_COLUMNS) : out;
+}
+
+/** Columns `text` takes: ASCII one, anything else (a symbol, accented letters) two. */
+const columns = (text: string) =>
+  [...text].reduce((n, c) => n + (c.charCodeAt(0) < 0x80 ? 1 : 2), 0);
+
+/** Words wrapped to `width` columns, at most `lines` lines (the last ends in "..." if cut). */
+export function wrap(
+  text: string,
+  width = DESCRIPTION_COLUMNS,
+  lines = DESCRIPTION_LINES,
+): string[] {
+  const out: string[] = [];
+  let line = "";
+  for (const word of text.split(/\s+/).filter(Boolean)) {
+    const next = line ? `${line} ${word}` : word;
+    if (columns(next) <= width) {
+      line = next;
+      continue;
+    }
+    if (line) out.push(line);
+    line = word;
+  }
+  if (line) out.push(line);
+  if (out.length > lines) {
+    out.length = lines;
+    let last = out[lines - 1]!;
+    while (columns(`${last}...`) > width) last = last.slice(0, last.lastIndexOf(" "));
+    out[lines - 1] = `${last}...`;
+  }
+  return out;
+}
+
+/** The game's descriptions (EU's English message file 19), or null where they can't be read. */
+function readDescriptions(game: GameData): BestiaryEntry[] | null {
+  if (game.region === "jp" || !game.eboot || MONSTER_NAME_FILE >= game.dataBin.fileCount)
+    return null;
+  try {
+    const table = readMessageFile(game.dataBin.read(MONSTER_NAME_FILE))?.[BESTIARY_MESSAGE_TABLE];
+    if (!table) return null;
+    // The US EBOOT's tables are EU's, 0x120 later (as its monster names').
+    const shift = game.region === "us" ? MONSTER_NAME_INDEXES_US - MONSTER_NAME_INDEXES : 0;
+    return readBestiary(new BinaryReader(game.eboot), JP_BASE_ADDRESS, table, shift);
+  } catch (error) {
+    if (error instanceof BestiaryError || error instanceof RangeError) return null;
+    throw error;
+  }
+}
+
+/** The text the blob prints: no '~' (the printer's codes) and no control characters but line breaks. */
+const clean = (text: string) => text.replace(/~/g, "-").replace(/[\0-\x09\x0b-\x1f]/g, " ");
+
+/**
+ * Reference's open entry run (EU 0x0881EA9C): its input flag cleared (`li
+ * $v1, -5; li $v0, 1; and; sw`), then by its row (`lbu $v1, 0x57F($s1)`)
+ * the Combo List's run and the Monster List's, `jal run; move $a1, $s0`, the
+ * Monster List's at `+0x3C`. Masked.
+ */
+export const LIST_RUN_CODE = [
+  0x2403fffb, 0x24020001, 0x00831824, 0xae2305e8, 0x9223057f, 0x50620009, 0x02202021, 0x50600003,
+  0x02202021, 0x10000007, 0x00000000, 0x0e209867, 0x02002821, 0x10000003, 0x00000000, 0x0e209835,
+  0x02002821,
+];
+const LIST_RUN_SIGNATURE = LIST_RUN_CODE.map(maskImmediates);
+export const LIST_RUN_CALL = 0x3c;
+/**
+ * Reference's draw (EU 0x088180CC), `draw(menu)`: by its state (`lbu $v1,
+ * 0x57E($a0)`) its list, from the template at EU 0x0893AFB4, or the open
+ * one's draw: the Combo List's `jal` at `+0xA0`, the Monster List's at
+ * `+0xB0`. Masked.
+ */
+export const LIST_DRAW_CODE = [
+  0x27bdffc0, 0xafbf000c, 0xafb00008, 0x9083057e, 0x24050001, 0x10650018, 0x00808021, 0x10600003,
+  0x00000000, 0x10000059, 0x8fbf000c, 0x0e206325, 0x00000000, 0x3c050894, 0x27a40018, 0x24a5afb4,
+  0x00003021, 0x00003821, 0x0e20be89, 0x00004021,
+];
+const LIST_DRAW_SIGNATURE = LIST_DRAW_CODE.map(maskImmediates);
+export const COMBO_DRAW_CALL = 0xa0;
+export const LIST_DRAW_CALL = 0xb0;
+
+/**
+ * Hook 8's calls for the Monster List, its run and its draw, or why they
+ * can't be found. The game makes them only from the START menu, with a save
+ * loaded.
+ */
+export function findMonsterListCalls(eboot: Buffer): HookCall[] | string {
+  const segment = codeSegment(eboot);
+  if (!segment) return "the EBOOT isn't an ELF";
+  const at = (vaddr: number) => eboot.readUInt32LE(segment.offset + (vaddr - segment.vaddr));
+  const [reference, draw] = findUnique(
+    eboot,
+    segment,
+    [LIST_RUN_SIGNATURE, LIST_DRAW_SIGNATURE],
+    maskImmediates,
+  );
+  if (reference == null || draw == null) return "this EBOOT's Monster List code doesn't match";
+  const jal = (vaddr: number) => at(vaddr) >>> 26 === 3;
+  if (!jal(draw + COMBO_DRAW_CALL) || !jal(draw + LIST_DRAW_CALL)) {
+    return "this EBOOT's Reference doesn't draw the Monster List as expected";
+  }
+  return [reference + LIST_RUN_CALL, draw + LIST_DRAW_CALL].map((call) => ({
+    call,
+    target: jumpTarget(at(call), call),
+    afterSave: true,
+  }));
+}
+
+export interface Bestiary {
+  /** `rf_bestiary`. */
+  data: Buffer;
+  /** Hook 8's calls (`findMonsterListCalls`): the list's run, then its draw. */
+  calls: HookCall[];
+  monsters: number;
+  described: number;
+}
+
+/** Builds `rf_bestiary` from the disc, or says why it can't. */
+export function prepareBestiary(game: GameData): Bestiary | string {
+  const calls = findMonsterListCalls(game.eboot);
+  if (typeof calls === "string") return calls;
+  const ovl = game.gameTask.ovl;
+  const located = locateMonsterChunks(ovl);
+  if (!located) return "this disc's game_task has no monster table";
+  const chunks = readMonsterChunks(ovl, located.offset);
+  const names = monsterNames(game);
+  const descriptions = readDescriptions(game);
+  const overlay = new Map(MONSTER_OVERLAY.map((m) => [m.id, m]));
+
+  type Monster = { id: number; family: number; art: Buffer; chunk: MonsterChunk };
+  const monsters: Monster[] = [];
+  for (const { id, family, art } of BESTIARY_ART) {
+    const chunk = chunks[id];
+    if (!chunk?.hitzones?.[0]) continue;
+    monsters.push({ id, family, art: Buffer.from(art, "base64"), chunk });
+  }
+  if (monsters.length === 0) return "no monster on this disc has hitzones";
+
+  // Strings and art follow the header and entries; offsets are from the table's start.
+  const header = 4 + 4 * BESTIARY_FAMILIES.length;
+  const entriesAt = header;
+  let tail = entriesAt + monsters.length * ENTRY_SIZE;
+  const blobs: Buffer[] = [];
+  const add = (bytes: Buffer, align = 1) => {
+    const pad = (align - (tail % align)) % align;
+    if (pad) (blobs.push(Buffer.alloc(pad)), (tail += pad));
+    const at = tail;
+    blobs.push(bytes);
+    tail += bytes.length;
+    return at;
+  };
+  const text = (s: string) => add(Buffer.from(`${clean(s)}\0`, "utf8"));
+
+  const head = Buffer.alloc(header);
+  head.writeUInt16LE(monsters.length, 0);
+  head.writeUInt16LE(BESTIARY_FAMILIES.length, 2);
+  BESTIARY_FAMILIES.forEach((f, k) => head.writeUInt32LE(text(f), 4 + 4 * k));
+
+  const entries = Buffer.alloc(monsters.length * ENTRY_SIZE);
+  let described = 0;
+  monsters.forEach((m, k) => {
+    const e = entries.subarray(k * ENTRY_SIZE, (k + 1) * ENTRY_SIZE);
+    const description = descriptions && bestiaryEntryFor(descriptions, m.id)?.description;
+    if (description) described++;
+    const lines = description ? wrap(clean(description)) : [];
+    e.writeUInt32LE(text(names(m.id)), 0);
+    e.writeUInt32LE(lines.length ? text(lines.join("\n")) : 0, 4);
+    e.writeUInt32LE(add(m.art), 8);
+    e.writeUInt8(m.id, 12);
+    e.writeUInt8(m.family, 13);
+    const tables = m.chunk.hitzones!;
+    const slots = Object.entries(overlay.get(m.id)?.hitzones ?? {})
+      .filter(([, [t, r]]) => tables[t]?.[r])
+      .slice(0, MAX_PARTS);
+    // Without names for its parts, the table lists its rows.
+    const parts: [string, number, number][] = slots.length
+      ? slots.map(([p, [t, r]]) => [partName(p), t, r])
+      : tables[0]!.slice(0, MAX_PARTS).map((_, r) => [`Part ${r + 1}`, 0, r]);
+    e.writeUInt8(parts.length, 14);
+    e.writeUInt8(Math.min(tables[0]!.length, ZONE_ROWS), 15);
+    e.writeUInt16LE(Math.min(m.chunk.baseHp, 0xffff), 16);
+    // Tolerances: poison, paralysis, sleep, KO; each initial, increase, and duration (poison: damage).
+    const t = m.chunk.tolerances;
+    const status = [
+      [t.poison.initial, t.poison.increase, t.poison.damage],
+      [t.paralysis.initial, t.paralysis.increase, t.paralysis.duration],
+      [t.sleep.initial, t.sleep.increase, t.sleep.duration],
+      [t.ko.initial, t.ko.increase, t.ko.duration],
+    ];
+    status.flat().forEach((v, j) => e.writeUInt16LE(Math.min(v, 0xffff), 18 + 2 * j));
+    // 42: the zones (table 0's rows by the cutaway's cells), 9 values each.
+    tables[0]!.slice(0, ZONE_ROWS).forEach((row, r) => {
+      HITZONE_COLUMNS.forEach((c, j) => e.writeUInt8(row.values[c], 42 + r * 9 + j));
+    });
+    // 116: the parts.
+    parts.forEach(([name, table, row], j) => {
+      const at = 116 + j * PART_SIZE;
+      e.writeUInt32LE(text(name), at);
+      e.writeUInt8(row, at + 4);
+      e.writeUInt8(table, at + 5);
+      HITZONE_COLUMNS.forEach((c, i) => e.writeUInt8(tables[table]![row]!.values[c], at + 6 + i));
+    });
+  });
+  const data = Buffer.concat([head, entries, ...blobs]);
+  return { data, calls, monsters: monsters.length, described };
+}
+
+export const bestiaryObjects = () => decodeObjects(BESTIARY_OBJECTS);
+
+export const bestiaryReport = (b: Bestiary): Report => ({
+  title: "Bestiary",
+  notes: [
+    "The Monster List (START, Reference) becomes a Bestiary: a monster book, by family, with each monster's description, hunts, weaknesses, a cutaway of its hitzones and its status tolerances.",
+  ],
+  lines: [],
+  summary: `Bestiary: ${b.monsters} monsters, ${b.described} with the game's description (${b.data.length} bytes)`,
+});

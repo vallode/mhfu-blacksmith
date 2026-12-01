@@ -303,3 +303,26 @@ test("the mode chosen in game, kept in Whetstone's save data, wins over the disc
   q.hit(50, { element: 12.7, flags: 0x10 });
   assert.equal(q.frame().length, 1, "total: one number, element and all");
 });
+
+test("defense scaling keeps 24-bit precision, bounces/shells aren't weak points, and Quest Clear fades numbers", () => {
+  const q = quest(MODE.total);
+  q.cpu.setU32(MONSTER + 0x384, f32(0.8)); // 0.80f: 10 * 0.80 = 8 (15-bit truncation gave 7)
+  q.hit(10, { quality: 1 });
+  // Blademaster bounce (hunter +0x4e9 == 5, quality == 0) on a 45 shot hitzone is NOT a weak point.
+  q.cpu.setU8(HUNTER + 0x4e9, 5);
+  q.hit(10, { quality: 0, shot: 45 });
+  // Gunner fixed-damage attack (attack +0x1f == 0x0b) is NOT a weak point.
+  q.cpu.setU8(HUNTER + 0x4e9, 1);
+  q.cpu.setU8(ATTACK + 0x1f, 0x0b);
+  q.hit(10, { quality: 0, shot: 45 });
+  q.cpu.setU8(ATTACK + 0x1f, 0);
+  assert.deepEqual(
+    q.frame(3).map((p) => p.text),
+    ["~C008", "~C008", "~C008"],
+  );
+
+  // Quest Clear freezes Q_TIME while HUD still draws: numbers fade out instead of freezing.
+  let frames = 0;
+  while (q.frame(0).length && frames < 60) frames++;
+  assert.ok(frames < 60, `numbers faded on frozen quest clock (${frames} frames)`);
+});
