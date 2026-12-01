@@ -1,6 +1,6 @@
 /**
  * The Whetstone web app's builder page: a step-by-step walk over
- * `WHETSTONE_OPTIONS`. The steps are the disc, a preset, one step per group
+ * `PAGE_OPTIONS`, Whetstone's options but the ones switched in game. The steps are the disc, a preset, one step per group
  * of option sections (steps.ts), a review, and the run.
  *
  * Runs happen in a worker. The finished ISO is assembled as a Blob from
@@ -25,8 +25,10 @@ import { WHETSTONE_VERSION } from "whetstone/src/version.js";
 import type { Request, Response, Segment } from "./protocol.js";
 import {
   OPTION_STEPS,
+  PAGE_OPTIONS,
   PRESETS,
   SECTION_ICONS,
+  pageSettings,
   presetSettings,
   type Preset,
   type Sprite,
@@ -151,7 +153,7 @@ function restore(): void {
     // An option missing from them is newer, so it keeps its default; one no longer here is dropped.
     const known = new Set<string>(WHETSTONE_OPTIONS.map((o) => o.key));
     const kept = Object.fromEntries(Object.entries(stored.settings).filter(([k]) => known.has(k)));
-    settings = applyWhetstoneSettings(defaultWhetstoneSettings(), kept);
+    settings = pageSettings(applyWhetstoneSettings(defaultWhetstoneSettings(), kept));
   } catch {
     // Missing or damaged: keep the defaults.
   }
@@ -275,45 +277,7 @@ function renderOption(option: OptionDef<WhetstoneKey>): HTMLElement {
     }
     wrap.append(optionText(option, null), group);
   }
-  if (option.key === "mods.nodeMap") wrap.append(nodeMapPreview());
   return wrap;
-}
-
-/**
- * The map screen's picture as "Gathering nodes on the area map" leaves it,
- * for the Great Forest: the site's copy of its texture, at its 160x160
- * pixels, with a marker on each node as Whetstone's patch draws them.
- */
-function nodeMapPreview(): HTMLElement {
-  const { texture, size, marker, onArtAlpha, colors, points } = NODE_MAP_PREVIEW;
-  const canvas = el("canvas", {
-    class: "node-map",
-    width: String(size),
-    height: String(size),
-    role: "img",
-    "aria-label": "The Great Forest's map with its gathering nodes marked",
-  });
-  const context = canvas.getContext("2d", { willReadFrequently: true })!;
-  const picture = new Image();
-  picture.src = `images/area-maps/${texture}.png`;
-  picture
-    .decode()
-    .then(() => {
-      context.drawImage(picture, 0, 0, size, size);
-      // As the patch does: a node off the art (where the game draws nothing) gets no marker.
-      const art = context.getImageData(0, 0, size, size).data;
-      const half = (marker - 1) / 2;
-      for (const [kind, x, y] of points) {
-        if (x < 0 || y < 0 || x >= size || y >= size) continue;
-        if (art[(y * size + x) * 4 + 3]! <= onArtAlpha) continue;
-        context.fillStyle = `rgb(${colors[kind].join(" ")})`;
-        context.fillRect(x - half, y - half, marker, marker);
-      }
-    })
-    .catch(() => {
-      // The picture didn't load: the preview stays empty.
-    });
-  return canvas;
 }
 
 function buildOptionPanels(): void {
@@ -321,7 +285,7 @@ function buildOptionPanels(): void {
     const panel = el("section", { class: "panel", "data-step": step.id, hidden: "" });
     if (step.intro) panel.append(el("p", { class: "intro" }, step.intro));
     for (const section of step.sections ?? []) {
-      const options = WHETSTONE_OPTIONS.filter((o) => o.section === section);
+      const options = PAGE_OPTIONS.filter((o) => o.section === section);
       if (options.length === 0) continue;
       const block = el("div", { class: "option-section" });
       // A step of one section already has its name as the title.
@@ -375,7 +339,7 @@ function buildPresets(): void {
 
 /** Brings the page in line with `settings`, the files and the current step. */
 function render(): void {
-  for (const option of WHETSTONE_OPTIONS) {
+  for (const option of PAGE_OPTIONS) {
     const wrap = document.querySelector<HTMLElement>(`[data-key="${option.key}"]`)!;
     const value = settings[option.key];
     const active = isWhetstoneActive(settings, option);
@@ -501,7 +465,7 @@ function renderSummary(preset: Preset | undefined): void {
   group(byId("start"), [{ text: `Preset: ${preset ? preset.name : "none (custom settings)"}` }]);
   for (const step of OPTION_STEPS) {
     const lines: { text: string; off?: boolean }[] = [];
-    for (const option of WHETSTONE_OPTIONS.filter((o) => step.sections?.includes(o.section))) {
+    for (const option of PAGE_OPTIONS.filter((o) => step.sections?.includes(o.section))) {
       if (!isWhetstoneActive(settings, option)) continue;
       const value = settings[option.key];
       lines.push(
@@ -673,13 +637,15 @@ function droppable(): void {
 
 /**
  * For testing in game, from the address: `?poogie-test` makes a happy Poogie
- * always give the rarest reward, `?loader-demo` adds the code loader's
- * demo, and `?loader-memory` puts the loader's blob in memory it allocates
- * instead of Guild Card slots. None is for play.
+ * always give the rarest reward, `?perks-board` opens the Guild perks' design
+ * board at the Guild Hall Felyne, `?loader-demo` adds the code loader's demo,
+ * and `?loader-memory` puts the loader's blob in memory it allocates instead
+ * of Guild Card slots. None is for play.
  */
 const params = new URLSearchParams(location.search);
 const testing = {
   poogieTest: params.has("poogie-test"),
+  perksBoard: params.has("perks-board"),
   loaderDemo: params.has("loader-demo"),
   loaderMemory: params.has("loader-memory"),
 };
@@ -778,7 +744,7 @@ function init(): void {
       const { settings: decoded, version } = decodeWhetstoneSettings(
         $<HTMLInputElement>("paste").value,
       );
-      settings = decoded;
+      settings = pageSettings(decoded);
       render();
       say(
         $("share-status"),
@@ -797,7 +763,7 @@ function init(): void {
     const file = input.files?.[0];
     if (!file) return;
     try {
-      settings = whetstoneSettingsFromJson(await file.text());
+      settings = pageSettings(whetstoneSettingsFromJson(await file.text()));
       render();
       say($("share-status"), `Loaded ${file.name}.`, "ok");
     } catch (error) {

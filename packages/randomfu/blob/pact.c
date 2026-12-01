@@ -62,6 +62,8 @@ extern const u32 rf_pact_free_slot_fn[];
  */
 extern const u8 rf_pact_levels[];
 #define LEVEL_STARS 16
+/* 2 on a test disc (RandomizeOptions.pactTest): the pact's milestones and Guild Points start high. */
+extern const u8 rf_pact_test[];
 
 /* The quest state: the HUD object (the hooks' argument). */
 #define Q_STATE 0x1220  /* u8: 0 under way, 1 completed or timed out (banner and wait), 2 rewards */
@@ -149,6 +151,8 @@ extern const u8 rf_pact_levels[];
 #define B_RIGHT 0x0020
 #define B_DOWN 0x0040
 #define B_LEFT 0x0080
+#define B_R 0x0200
+#define B_SQUARE 0x8000
 
 /* The penalties. Weight (1 to 3) is how hard each is, and picks its reward. */
 enum {
@@ -194,6 +198,11 @@ enum {
  */
 #define JACKPOT_ODDS 10
 #define JACKPOT_WEIGHT 4
+/* The pact's Guild perks (rf.h, RF_PACT_*): Lucky Star, Four-Leaf, and Fate's Favour's every window. */
+#define LUCKY_ODDS 8
+#define CLOVER_ODDS 6
+/* Milestones (perks-pact.c): what a kept pact adds to the marks, by weight; a kept jackpot's. */
+#define JACKPOT_MARKS 6
 static const struct {
   const char *name;
   u8 weight;
@@ -340,6 +349,13 @@ static u8 brittle;        /* Brittle blade: every bit of wear taken twice */
 static s16 edge_seen;     /* the sharpness last frame */
 static u32 blade_due;     /* bit p: blade penalty p, sealed while the hunter couldn't be read */
 static u8 paying;  /* bit k: offer[k]'s item or equipment, until the rewards hook pays it */
+static u8 sealed;  /* bit k: offer[k] was sealed and holds (a blade pact on no blade doesn't) */
+static u8 counted; /* the kept pacts were counted, at the rewards */
+static u8 drawn_mask; /* bit k: offer[k] is drawn (the others are being drawn) */
+static u32 perked;    /* the pact's Guild perks owned (bit RF_PACT_*), read as the offers are drawn */
+static u8 redraws;    /* Second Look: a card to draw again this quest */
+static u8 winded;     /* Second Wind: the jackpot outlasted a faint, and lost its speed bonus */
+static u8 down;       /* the hunter was at 0 health last frame */
 /* Bit n: item n is the quest's (tie_quest), so its item rewards lean to it. */
 #define TIED_ITEMS 2048
 static u32 tied[TIED_ITEMS / 32];
@@ -349,6 +365,22 @@ static u32 random(u32 n) {
   seed ^= seed >> 17;
   seed ^= seed << 5;
   return seed % n;
+}
+
+#define HAS(perk) ((perked >> (perk)) & 1)
+/* A penalty's reward grade: its weight, one up with Master's Due (at most 3). */
+static u32 grade(u32 p) {
+  const u32 g = penalty[p].weight + HAS(RF_PACT_DUE);
+  return g > 3 ? 3 : g;
+}
+/* Master's Due: a hard pact pays its zenny and items twice. */
+static u32 twice(u32 p) { return HAS(RF_PACT_DUE) && penalty[p].weight == 3 ? 2 : 1; }
+/* The quest rewards a pact adds: one a grade, one more with Deep Pockets. */
+static u32 draws_of(u32 p) { return grade(p) + HAS(RF_PACT_POCKETS); }
+/* Equipment: hard pacts, and medium ones with Armory. */
+static int pieces_by(u32 p) { return grade(p) == 3 || (HAS(RF_PACT_ARMORY) && grade(p) == 2); }
+static u32 jackpot_odds(void) {
+  return HAS(RF_PACT_FATE) ? 1 : HAS(RF_PACT_CLOVER) ? CLOVER_ODDS : HAS(RF_PACT_LUCKY) ? LUCKY_ODDS : JACKPOT_ODDS;
 }
 
 /* A pointer into the PSP's user memory, aligned for its words. */
@@ -512,13 +544,14 @@ static void tie_quest(u8 *header) {
 /* The zenny an offer adds: a percent of the quest's, at least the rank's floor. */
 static u32 bonus(u8 *q, const rf_offer *o) {
   (void)q; /* its reward as the window opened (`pays`): sealing adds to it, and the window stays a moment */
-  const u32 weight = penalty[o->penalty].weight;
+  const u32 g = penalty[o->penalty].weight < JACKPOT_WEIGHT ? grade(o->penalty) : 0;
   const u32 base = pays > 0 ? (u32)pays : 0;
   const int big = o->reward == R_JACKPOT;
-  const u32 percent = big ? jackpots[o->penalty - FIRST_JACKPOT].percent : bonus_percent[weight];
-  const u32 floor = big ? zenny_floor[band][3] * percent / 1000 : zenny_floor[band][weight - 1];
+  const u32 percent = big ? jackpots[o->penalty - FIRST_JACKPOT].percent : bonus_percent[g] * twice(o->penalty);
+  const u32 floor = big ? zenny_floor[band][3] * percent / 1000 : zenny_floor[band][g - 1] * twice(o->penalty);
   const u32 n = base > 1000000 ? 0 : base * percent / 100;
-  const u32 b = n > floor ? n : floor;
+  u32 b = n > floor ? n : floor;
+  if (HAS(RF_PACT_HEAD)) b += b / 4; /* the island's head: a quarter more */
   /* A jackpot's would pass six digits on a quest that pays well: as much as fits. */
   if (big && base + b > ZENNY_MAX) return base < ZENNY_MAX ? ZENNY_MAX - base : 0;
   return b;
@@ -534,8 +567,8 @@ static int gives_entry(const rf_offer *o) {
 static int offered(u32 k, u32 value) {
   const rf_entry *e = entry(value);
   for (u32 j = 0; j < OFFERS; j++) {
-    /* The first k, and the jackpot (the last), which is drawn first. */
-    if (j >= k && !(j == OFFERS - 1 && offer[j].reward == R_JACKPOT)) continue;
+    /* The others drawn: before offer k, the jackpot (drawn first), or the rest (a card drawn again). */
+    if (j == k || !((drawn_mask >> j) & 1)) continue;
     if (!gives_entry(&offer[j])) continue;
     const rf_entry *f = entry(offer[j].value);
     if (f->id == e->id && f->type == e->type) return 1;
@@ -566,7 +599,7 @@ static u32 free_slot(void) {
  */
 static int box_room(u32 k) {
   u32 pieces = 0, found[OFFERS], n = 0;
-  for (u32 j = 0; j < k; j++) pieces += offer[j].reward == R_EQUIPMENT;
+  for (u32 j = 0; j < OFFERS; j++) pieces += j != k && ((drawn_mask >> j) & 1) && offer[j].reward == R_EQUIPMENT;
   while (n <= pieces) {
     const u32 s = free_slot();
     if (s == NO_SLOT) break;
@@ -618,41 +651,56 @@ static int items_fit(u32 k, u32 grade) {
   return 0;
 }
 
+/*
+ * Offer k's reward of `kind` for penalty `p`: zenny and draws if no other
+ * offer pays that (`used`), an item of its grade tied to the quest or a
+ * piece no other offer gives; a reward of REWARDS when it can't be had.
+ */
+static rf_offer pay_as(u32 k, u32 p, u32 kind, u32 used) {
+  rf_offer o = {(u8)p, REWARDS, 0};
+  if (kind == R_ZENNY && !(used & (1u << R_ZENNY))) o.reward = R_ZENNY;
+  /* Draws only where all of them fit, so the offer pays what it says. */
+  if (kind == R_DRAWS && !(used & (1u << R_DRAWS)) && draws_of(p) <= room) {
+    o.reward = R_DRAWS;
+    o.value = (u16)draws_of(p);
+  }
+  if (kind == R_EQUIPMENT && !(pieces_by(p) && pieces_fit() && box_room(k))) return o;
+  if (kind == R_ITEM || kind == R_EQUIPMENT) {
+    /* Something no other offer gives, the quest's own if there is one. */
+    const u32 v = choose(k, span(band, kind == R_ITEM ? grade(p) - 1 : EQUIPMENT_KIND));
+    if (v != NONE) {
+      o.reward = (u8)kind;
+      o.value = (u16)v;
+    }
+  }
+  return o;
+}
+
 static rf_offer pick(u32 k, u32 p, u32 *used) {
-  const u32 weight = penalty[p].weight, b = band;
   u32 options[REWARDS + 2], n = 0;
   if (!(*used & (1u << R_ZENNY))) options[n++] = R_ZENNY;
-  /* Draws only where all of them fit, so the offer pays what it says. */
-  if (weight <= room && !(*used & (1u << R_DRAWS))) options[n++] = R_DRAWS;
-  const int items = items_fit(k, weight - 1), pieces = weight == 3 && pieces_fit() && box_room(k);
+  if (draws_of(p) <= room && !(*used & (1u << R_DRAWS))) options[n++] = R_DRAWS;
+  const int items = items_fit(k, grade(p) - 1), pieces = pieces_by(p) && pieces_fit() && box_room(k);
   if (items) options[n++] = R_ITEM;
   if (pieces) options[n++] = R_EQUIPMENT;
   /* Things to get come up twice as often as bonuses. */
   if (items) options[n++] = R_ITEM;
   if (pieces) options[n++] = R_EQUIPMENT;
-  rf_offer o = {(u8)p, REWARDS, 0};
   while (n) {
-    o.reward = (u8)options[random(n)];
-    if (o.reward == R_ITEM || o.reward == R_EQUIPMENT) {
-      /* Something no other offer gives, the quest's own if there is one. */
-      const u32 v = choose(k, span(b, o.reward == R_ITEM ? weight - 1 : EQUIPMENT_KIND));
-      o.value = (u16)v;
-      if (v == NONE) { /* all of them are offered: another kind, then */
-        u32 m = 0;
-        for (u32 i = 0; i < n; i++) {
-          if (options[i] != o.reward) options[m++] = options[i];
-        }
-        n = m;
-        o.reward = REWARDS;
-        continue;
-      }
+    const u32 kind = options[random(n)];
+    const rf_offer o = pay_as(k, p, kind, *used);
+    if (o.reward != REWARDS) {
+      *used |= 1u << o.reward;
+      return o;
     }
-    if (o.reward == R_DRAWS) o.value = (u16)weight; /* one more draw per weight */
-    if (o.reward == R_ZENNY) o.value = 0;
-    *used |= 1u << o.reward;
-    break;
+    /* None of that kind is left (all of them are offered): another kind, then. */
+    u32 m = 0;
+    for (u32 i = 0; i < n; i++) {
+      if (options[i] != kind) options[m++] = options[i];
+    }
+    n = m;
   }
-  return o;
+  return (rf_offer){(u8)p, REWARDS, 0};
 }
 
 /* What the last quest's pact did ends with it. */
@@ -670,6 +718,8 @@ static void forget(void) {
   seen_alive = 0;
   edge_capped = brittle = 0;
   blade_due = 0;
+  sealed = counted = 0;
+  winded = down = 0;
 }
 
 /*
@@ -687,6 +737,9 @@ static void new_quest(u8 *q, u8 *header) {
   seed ^= now;
   state = PENDING;
   offer[OFFERS - 1].reward = REWARDS; /* no jackpot, until one's drawn */
+  drawn_mask = 0;
+  perked = rf_pact_perks ? rf_pact_perks() : 0;
+  redraws = HAS(RF_PACT_LOOK);
   band = (u8)rank_band(header);
   const u32 stars = header[H_STARS] < LEVEL_STARS ? header[H_STARS] : LEVEL_STARS - 1;
   level = rf_pact_levels[band * LEVEL_STARS + stars];
@@ -706,7 +759,7 @@ static void new_quest(u8 *q, u8 *header) {
   room = draws < MAX_DRAWS ? (u8)(MAX_DRAWS - draws) : 0;
   /* Rarely, a jackpot that fits the quest: then nothing it holds already or overrides. */
   u32 rare = 0, leaves_out = 0;
-  if ((kinds & NEEDS_LARGE) && !random(JACKPOT_ODDS)) {
+  if ((kinds & NEEDS_LARGE) && !random(jackpot_odds())) {
     u8 fits[JACKPOTS];
     u32 m = 0;
     for (u32 p = FIRST_JACKPOT; p < PENALTIES; p++) {
@@ -715,6 +768,7 @@ static void new_quest(u8 *q, u8 *header) {
     const u32 p = fits[random(m)]; /* Glass, at least: it needs only a large monster */
     leaves_out = jackpots[p - FIRST_JACKPOT].leaves_out;
     offer[OFFERS - 1] = draw_jackpot(0, p);
+    drawn_mask = 1u << (OFFERS - 1);
     rare = 1;
   }
   /* Three penalties from different groups that fit the quest, each with its reward. */
@@ -737,12 +791,100 @@ static void new_quest(u8 *q, u8 *header) {
     /* Every penalty left has nothing to pay (an empty pool): zenny, if again. */
     if (o.reward == REWARDS) o = (rf_offer){(u8)p, R_ZENNY, 0};
     offer[k] = o;
+    drawn_mask |= (u8)(1u << k);
     u32 m = 0;
     for (u32 j = 0; j < n; j++) {
       if (penalty[can[j]].group != penalty[p].group) can[m++] = can[j];
     }
     n = m;
   }
+}
+
+/* The zenny and draws the other offers pay (pick()'s `used`), and their groups and jackpot. */
+static u32 others(u32 k, u32 *groups, u32 *leaves_out, u32 *jack) {
+  u32 used = 0;
+  *groups = *leaves_out = *jack = 0;
+  for (u32 j = 0; j < OFFERS; j++) {
+    if (j == k || !((drawn_mask >> j) & 1)) continue;
+    const rf_offer *o = &offer[j];
+    if (o->reward == R_ZENNY || o->reward == R_DRAWS) used |= 1u << o->reward;
+    *groups |= BIT(penalty[o->penalty].group);
+    if (o->reward == R_JACKPOT) {
+      *jack = 1;
+      *leaves_out |= jackpots[o->penalty - FIRST_JACKPOT].leaves_out;
+    }
+  }
+  return used;
+}
+
+/*
+ * Second Look: offer k drawn again, another penalty from a group
+ * no other offer has and its reward. With Gambler's Eye, at the window's
+ * jackpot odds (and no jackpot in it yet), a jackpot that fits the quest
+ * and the other offers. Untaken. Returns 0, leaving it, when nothing fits.
+ */
+static int redraw(u32 k) {
+  const rf_offer old = offer[k];
+  u32 groups, leaves_out, jack;
+  u32 used = others(k, &groups, &leaves_out, &jack);
+  drawn_mask &= (u8) ~(1u << k);
+  if (HAS(RF_PACT_GAMBLER) && !jack && (kinds & NEEDS_LARGE) && !random(jackpot_odds())) {
+    u8 fits[JACKPOTS];
+    u32 m = 0;
+    for (u32 p = FIRST_JACKPOT; p < PENALTIES; p++) {
+      if (p == old.penalty || (penalty[p].needs & kinds) != penalty[p].needs) continue;
+      u32 clash = 0;
+      for (u32 j = 0; j < OFFERS; j++) {
+        if (j != k && ((drawn_mask >> j) & 1)) clash |= jackpots[p - FIRST_JACKPOT].leaves_out & BIT(offer[j].penalty);
+      }
+      if (!clash) fits[m++] = (u8)p;
+    }
+    if (m) {
+      offer[k] = draw_jackpot(k, fits[random(m)]);
+      drawn_mask |= (u8)(1u << k);
+      taken &= (u8) ~(1u << k);
+      return 1;
+    }
+  }
+  u8 can[PENALTIES];
+  u32 n = 0;
+  for (u32 p = 0; p < FIRST_JACKPOT; p++) {
+    if (p == old.penalty || (leaves_out & BIT(p)) || (groups & BIT(penalty[p].group))) continue;
+    if ((penalty[p].needs & kinds) == penalty[p].needs) can[n++] = (u8)p;
+  }
+  while (n) {
+    const u32 j = random(n);
+    const rf_offer o = pick(k, can[j], &used);
+    if (o.reward != REWARDS) {
+      offer[k] = o;
+      drawn_mask |= (u8)(1u << k);
+      taken &= (u8) ~(1u << k);
+      return 1;
+    }
+    can[j] = can[--n];
+  }
+  drawn_mask |= (u8)(1u << k);
+  return 0;
+}
+
+/*
+ * Your Terms: offer k pays the next kind of reward it could (zenny, more
+ * quest rewards, an item, a piece, round again), drawn fresh; the penalty
+ * stays. Not a jackpot's. Returns 0 when nothing else fits.
+ */
+static int terms(u32 k) {
+  if (offer[k].reward >= R_JACKPOT) return 0;
+  u32 groups, leaves_out, jack;
+  const u32 used = others(k, &groups, &leaves_out, &jack);
+  for (u32 i = 1; i <= R_JACKPOT; i++) {
+    const rf_offer o = pay_as(k, offer[k].penalty, (offer[k].reward + i) % R_JACKPOT, used);
+    /* Its own kind last: another item or piece of it, if there is one. */
+    if (o.reward != REWARDS && (o.reward != offer[k].reward || o.value != offer[k].value)) {
+      offer[k] = o;
+      return 1;
+    }
+  }
+  return 0;
 }
 
 /* n times (100 + percent) / 100, rounded up. */
@@ -787,6 +929,12 @@ static u32 jackpot_amount(const rf_offer *o, const rf_entry *e) {
   /* No more than its share of what the recipes need (pactPool's demand). */
   const u32 most = e->extra;
   if (most && n > most) n = most > e->amount ? most : e->amount;
+  n += HAS(RF_PACT_HAUL);
+  return n > STACK ? STACK : n;
+}
+/* How many of its item an item pact gives: twice with Master's Due on a hard pact, one more with Heavy Haul. */
+static u32 item_amount(const rf_offer *o, const rf_entry *e) {
+  const u32 n = e->amount * twice(o->penalty) + HAS(RF_PACT_HAUL);
   return n > STACK ? STACK : n;
 }
 
@@ -819,7 +967,7 @@ static void put_reward(u8 *q, const rf_offer *o) {
     put((const char *)rf_pact_pool + e->name);
     if (e->type == ITEM) {
       put(" x");
-      put_number(e->amount);
+      put_number(item_amount(o, e));
     }
   }
   }
@@ -933,6 +1081,7 @@ static void seal(u8 *q) {
      * offered) holds, and its penalty waits for the hunter (keep).
      */
     if ((penalty[offer[k].penalty].needs & NEEDS_BLADE) && hunter && !blade(hunter)) continue;
+    sealed |= (u8)(1u << k);
     list_offer(q, &offer[k]);
     switch (offer[k].penalty) {
     case HP_UP: hp_up = 30; break;
@@ -1020,10 +1169,30 @@ static void seal(u8 *q) {
   if (header || main) *(u16 *)(q + Q_LAST_FILE) = 0xffff;
 }
 
+/*
+ * The quest was completed: its pacts are kept. Each adds its weight to the
+ * marks the pact's Guild perks are gated by (perks-pact.c); a jackpot not
+ * lost adds JACKPOT_MARKS and one to the jackpots kept.
+ */
+static void count_kept(void) {
+  counted = 1;
+  struct rf_save_data *d = rf_save_data();
+  u32 marks = d->pact_marks, jackpots = d->pact_jackpots;
+  for (u32 k = 0; k < OFFERS; k++) {
+    if (!((sealed >> k) & 1)) continue;
+    if (offer[k].reward != R_JACKPOT) marks += penalty[offer[k].penalty].weight;
+    else if (!jackpot_lost) marks += JACKPOT_MARKS, jackpots++;
+  }
+  d->pact_marks = (u16)(marks > 0xffff ? 0xffff : marks);
+  d->pact_jackpots = (u16)(jackpots > 0xffff ? 0xffff : jackpots);
+}
+
 /* The completed quest's rewards are in the box: add the pact's. */
 static void rewards(u8 *arg) {
   (void)arg;
-  if (state != SEALED || !paying || !save) return;
+  if (state != SEALED) return;
+  if (!counted) count_kept();
+  if (!paying || !save) return;
   for (u32 k = 0; k < OFFERS; k++) {
     if (!(paying & (1u << k))) continue;
     const rf_entry *e = entry(offer[k].value);
@@ -1032,7 +1201,7 @@ static void rewards(u8 *arg) {
       for (u32 s = 0; s < REWARD_SLOTS; s++, box += 2) {
         if (box[0]) continue;
         box[0] = e->id;
-        box[1] = (u16)(offer[k].reward == R_JACKPOT ? jackpot_amount(&offer[k], e) : e->amount);
+        box[1] = (u16)(offer[k].reward == R_JACKPOT ? jackpot_amount(&offer[k], e) : item_amount(&offer[k], e));
         break;
       }
     } else {
@@ -1121,7 +1290,13 @@ static void keep(u8 *q) {
    * whether or not one cart fails the quest. Once the quest is completed, a
    * faint costs nothing.
    */
-  if (under_way && *(s16 *)(hunter + HP) <= 0) lose_jackpot(q);
+  const int out = *(s16 *)(hunter + HP) <= 0;
+  if (under_way && out && !down) {
+    /* Second Wind: the first faint costs the speed bonus, not the jackpot. */
+    if (HAS(RF_PACT_WIND) && !winded) winded = 1;
+    else lose_jackpot(q);
+  }
+  down = (u8)out;
   /*
    * The quest ended (completed, or timed out with no time left): the speed
    * bonus, its zenny again times the share of the time that's left.
@@ -1129,7 +1304,7 @@ static void keep(u8 *q) {
   if (!under_way && !jackpot_timed) {
     jackpot_timed = 1;
     const s32 t = *(s32 *)(q + Q_TIME);
-    if (jackpot_lost || t <= 0 || jackpot_time <= 0) return;
+    if (jackpot_lost || winded || t <= 0 || jackpot_time <= 0) return;
     const u32 share = (u32)(t < jackpot_time ? t : jackpot_time) * 100u / (u32)jackpot_time;
     u32 extra = jackpot_zenny / 100 * share;
     s32 *reward = (s32 *)(q + Q_REWARD);
@@ -1233,6 +1408,8 @@ static const char percent_s[] = "%s";
 #define C_GREY "~C10"
 #define C_BRIGHT "~C18"
 #define I_DPAD "~B09"
+#define I_SQUARE "~B03"
+#define I_R "~B05"
 #define SHADE 0x70
 #define WARM 0x4a1a10 /* a taken card */
 #define BRONZE 0xc27c32
@@ -1251,6 +1428,7 @@ static const char percent_s[] = "%s";
 #define SOUND_CHOOSE 0x13
 #define SOUND_BACK 0x14
 #define SOUND_SEAL 25
+#define SOUND_REFUSED 21
 
 /*
  * Sealing, in frames: a gleam crosses a taken card every STAGGER, each taking
@@ -1533,7 +1711,15 @@ static void draw(u8 *q) {
     if (cursor == OFFERS && !closing) cursor_frame(q, PX + 8, FOOT_Y + TEXT_PAD, w + 16, 18);
   }
   if (!closing) {
-    put(I_DPAD C_GREY " Choose  ");
+    /* The Guild perks' buttons in place of the D-pad's, where they're owned. */
+    const int terms_here = HAS(RF_PACT_TERMS) && cursor < OFFERS && offer[cursor].reward < R_JACKPOT;
+    if (terms_here) put(I_R C_GREY " Terms  ");
+    if (redraws && cursor < OFFERS) {
+      put(I_SQUARE C_GREY " Redraw ");
+      put_number(redraws);
+      put("  ");
+    }
+    if (!terms_here && !(redraws && cursor < OFFERS)) put(I_DPAD C_GREY " Choose  ");
     put(confirm_icon());
     put(C_WHITE);
     put(cursor < OFFERS ? ((taken >> cursor) & 1 ? " Undo" : " Take") : taken ? " Seal" : " Hunt");
@@ -1584,6 +1770,16 @@ static void pad(u8 *ctrl) {
       cursor = cursor < OFFERS - 1 ? cursor + 1 : 0;
       sound(SOUND_MOVE);
     }
+    /* □ draws the card again (Second Look); R changes its reward (Your Terms). */
+    if ((pressed & B_SQUARE) && cursor < OFFERS && redraws) {
+      if (redraw(cursor)) {
+        redraws--;
+        sound(SOUND_CHOOSE);
+      } else {
+        sound(SOUND_REFUSED);
+      }
+    }
+    if ((pressed & B_R) && cursor < OFFERS && HAS(RF_PACT_TERMS)) sound(terms(cursor) ? SOUND_MOVE : SOUND_REFUSED);
     /* Only the disc's confirm button (× EU, ○ JP) takes, puts back and seals; the other does nothing here. */
     if (pressed & (u32)rf_reward_confirm) {
       if (cursor < OFFERS) {
@@ -1605,9 +1801,21 @@ static void pad(u8 *ctrl) {
   lock(swallow);
 }
 
+/* A test disc: enough marks, jackpots and Guild Points for every pact perk. */
+#define TEST_MARKS 600
+#define TEST_JACKPOTS 10
+#define TEST_POINTS 1000000
+
 void rf_pact_init(u32 reason, u8 *s) {
   (void)reason;
   save = s;
+  if ((u32)rf_pact_test == 2) {
+    struct rf_save_data *d = rf_save_data();
+    if (d->pact_marks < TEST_MARKS) d->pact_marks = TEST_MARKS;
+    if (d->pact_jackpots < TEST_JACKPOTS) d->pact_jackpots = TEST_JACKPOTS;
+    u32 *points = (u32 *)(s + RF_SAVE_GUILD_POINTS);
+    if (*points < TEST_POINTS) *points = TEST_POINTS;
+  }
   seed = (u32)s ^ 0x9e3779b9;
   state = IDLE;
   rf_on(RF_HOOK_PAD, pad);

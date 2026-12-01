@@ -20,6 +20,7 @@ import {
   QUEST_REWARD_WORDS,
   SAVE_POINTER_SIGNATURE,
   assembleQuestRewardWalk,
+  findPetSites,
   poogieObjects,
   preparePoogieLuck,
 } from "../src/patches/poogie-luck.js";
@@ -89,6 +90,12 @@ test("Poogie's luck finds the picker, the RNG and the save, and patches nothing 
     rf_pick_rand: RNG,
     rf_pick_rng: RNG_CONTEXT,
     rf_poogie_test_rolls: 1,
+    rf_poogie_perks: 0,
+    rf_poogie_test_bonded: 0,
+    rf_poogie_pet_site: 0,
+    rf_poogie_pet_word: 0,
+    rf_poogie_hunter: 0,
+    rf_poogie_hunters: 0,
   });
   assert.equal(luck.pick.picker, PICKER);
   assert.deepEqual(luck.pick.prologue, PICKER_SIGNATURE.slice(0, 2));
@@ -181,18 +188,54 @@ const GAME_PICKER_CODE = [
   0x03e00008,
   0x27bd0020,
 ];
+/** Poogie's Pen in `struct rf_save_data` (blob/rf.h): Bonded, then carry, seeded and the perks' bits. */
+const BONDED_OFFSET = 2048;
+const POOGIE_OWNED_OFFSET = BONDED_OFFSET + 4;
+const PEN = 0;
+const RARE = 1;
+const TRUFFLE = 2;
+const BELLY = 3;
+const GENTLE = 4;
+const LINGERING = 5;
+const FAITHFUL = 6;
+const DEVOTION = 7;
+/** Gentle Hands: the pet action's word in lobby_task, and the hunter lookup. */
+const PET_SITE = 0x09aacff4;
+const PET_WORD = 0x86240698;
+const HUNTER_FN = 0x088dcebc;
+const HUNTERS_VAR = 0x09a4f0c4;
+const HUNTERS = 0x09e00000;
+const HUNTER = 0x09e01000;
 const HAPPY_FLAG = 0x1ac;
 const TUMBLE_FLAG = 0x1ab;
 const DATA = SAVE_STRUCT + SAVE_DATA;
 const MAGIC = 0x31534652;
 
-function machine(options: { objects?: "runtime" | "poogie" | "none"; testRolls?: number } = {}) {
+function machine(
+  options: {
+    objects?: "runtime" | "poogie" | "none";
+    testRolls?: number;
+    perks?: boolean;
+    bonded?: number;
+    pet?: boolean;
+  } = {},
+) {
   const cpu = new Cpu();
   const objects = options.objects ?? "poogie";
   const blob = linkBlob(
     [...decodeObjects(RUNTIME_OBJECTS), ...(objects === "poogie" ? poogieObjects() : [])],
     BLOB,
-    { rf_pick_rand: RNG, rf_pick_rng: RNG_CONTEXT, rf_poogie_test_rolls: options.testRolls ?? 1 },
+    {
+      rf_pick_rand: RNG,
+      rf_pick_rng: RNG_CONTEXT,
+      rf_poogie_test_rolls: options.testRolls ?? 1,
+      rf_poogie_perks: options.perks ? 1 : 0,
+      rf_poogie_test_bonded: options.bonded ?? 0,
+      rf_poogie_pet_site: options.pet ? PET_SITE : 0,
+      rf_poogie_pet_word: options.pet ? PET_WORD : 0,
+      rf_poogie_hunter: options.pet ? HUNTER_FN : 0,
+      rf_poogie_hunters: options.pet ? HUNTERS_VAR : 0,
+    },
   );
   const site: PickSite = {
     picker: GAME_PICKER,
@@ -232,6 +275,16 @@ function machine(options: { objects?: "runtime" | "poogie" | "none"; testRolls?:
   const frame = () => cpu.call(blob.symbols.get(`rf_hook${HOOK.pad}`)!, [0x08a62c00]);
   const happy = () => cpu.u16(DATA + 8);
   const setHappy = (n: number) => cpu.setU16(DATA + 8, n);
+  /** A cleared quest's rewards hook. */
+  const rewards = () => cpu.call(blob.symbols.get(`rf_hook${HOOK.rewards}`)!, [0x09f00000]);
+  /** Owns Poogie's Pen perk `k` (its bit in poogie_perks). */
+  const own = (k: number, on = true) => {
+    const at = DATA + POOGIE_OWNED_OFFSET;
+    cpu.setU8(at, on ? cpu.u8(at) | (1 << k) : cpu.u8(at) & ~(1 << k));
+  };
+  const bonded = () => cpu.u16(DATA + BONDED_OFFSET);
+  const setBonded = (n: number) => cpu.setU16(DATA + BONDED_OFFSET, n);
+  const carry = () => cpu.u8(DATA + BONDED_OFFSET + 2);
 
   /** Calls the game's picker on `entries`: `(chance, item)` or `(chance, item, quantity)`. */
   const pick = (
@@ -280,7 +333,21 @@ function machine(options: { objects?: "runtime" | "poogie" | "none"; testRolls?:
     cpu.call(WALK);
     return { item: cpu.u16(box), amount: cpu.u16(box + 2), rngCalls, a2: cpu.reg[6]! >>> 0 };
   };
-  return { cpu, init, frame, pick, reward, setFlag, happy, setHappy };
+  return {
+    cpu,
+    init,
+    frame,
+    pick,
+    reward,
+    setFlag,
+    happy,
+    setHappy,
+    rewards,
+    own,
+    bonded,
+    setBonded,
+    carry,
+  };
 }
 
 const A = 0x0101;
@@ -472,7 +539,9 @@ test("Whetstone's save data is cleared on first use and kept after", () => {
   assert.equal(m.cpu.u16(DATA), 0, "an empty Guild Card slot to the game");
   assert.equal(m.cpu.u32(DATA + 4), MAGIC);
   assert.equal(m.cpu.u32(DATA), 0);
-  assert.ok(m.cpu.bytes(DATA + 8, 4204).every((b) => b === 0));
+  // All zero, but Poogie's Pen's mark that Bonded has started from the happy hunts.
+  const seeded = BONDED_OFFSET + 3;
+  assert.ok(m.cpu.bytes(DATA + 8, 4204).every((b, k) => b === (k + 8 === seeded ? 1 : 0)));
   // The blob is in the cards here, which the slot's last word marks (runtime.c).
   assert.equal(m.cpu.u32(DATA + 4212), 0x31434652);
   assert.equal(m.cpu.u32(DATA + 4216), 0x12345678);
@@ -578,3 +647,229 @@ function vanillaQuestReward(
   }
   throw new Error("no entry");
 }
+
+test("Poogie's Pen and Truffle Hunter each add a roll, with the Guild perks on", () => {
+  const m = machine({ perks: true });
+  m.init();
+  m.setFlag(HAPPY_FLAG, true);
+  assert.equal(m.pick(TABLE).rngCalls, 2, "no perks owned");
+  m.own(PEN);
+  assert.equal(m.pick(TABLE).rngCalls, 3);
+  m.own(TRUFFLE);
+  assert.equal(m.pick(TABLE).rngCalls, 4);
+  m.setHappy(200);
+  assert.equal(m.pick(TABLE).rngCalls, 6, "and affection's two");
+
+  const off = machine({ perks: false });
+  off.init();
+  off.setFlag(HAPPY_FLAG, true);
+  off.own(PEN);
+  off.own(TRUFFLE);
+  assert.equal(off.pick(TABLE).rngCalls, 2, "the bits do nothing without the Guild perks");
+});
+
+test("Belly Rub makes a tumble lucky, one roll less; Devotion makes every hunt lucky", () => {
+  const m = machine({ perks: true });
+  m.init();
+  m.own(PEN);
+  m.setFlag(TUMBLE_FLAG, true);
+  assert.equal(m.pick(TABLE).rngCalls, 1, "a tumble alone");
+  m.own(BELLY);
+  assert.equal(m.pick(TABLE).rngCalls, 2);
+  m.setFlag(TUMBLE_FLAG, false);
+  assert.equal(m.pick(TABLE).rngCalls, 1, "no pet");
+  m.own(DEVOTION);
+  assert.equal(m.pick(TABLE).rngCalls, 3, "Devotion: no pet needed");
+});
+
+test("Rare Scent doubles a lucky pick's rarest entries", () => {
+  const LIST = [
+    [90, A],
+    [6, B],
+    [4, C],
+  ];
+  const m = machine({ perks: true });
+  m.init();
+  m.setFlag(HAPPY_FLAG, true);
+  // Without it, 100 % 100 lands on A.
+  assert.equal(m.pick(LIST, { rolls: [100, 0] }).item, A);
+  m.own(RARE);
+  // With it the total is 104 (C, the only entry within 1.25 times the least, counts 8), and
+  // 100 lands on C.
+  assert.equal(m.pick(LIST, { rolls: [100, 0] }).item, C);
+  assert.equal(m.pick(LIST, { rolls: [95, 0] }).item, B);
+  assert.equal(m.pick(LIST, { rolls: [96, 0] }).item, C);
+  assert.equal(m.pick(LIST, { rolls: [104, 0] }).item, A, "the roll wraps at 104");
+  m.setFlag(HAPPY_FLAG, false);
+  assert.equal(m.pick(LIST, { rolls: [100] }).item, A, "only on a lucky pick");
+  // A list whose least chance is over 20 is left alone.
+  m.setFlag(HAPPY_FLAG, true);
+  assert.equal(
+    m.pick(
+      [
+        [60, A],
+        [40, B],
+      ],
+      { rolls: [100, 0] },
+    ).item,
+    A,
+  );
+});
+
+test("Bonded counts cleared hunts after a happy pet, twice with Faithful Friend", () => {
+  const m = machine({ perks: true });
+  m.init();
+  assert.equal(m.bonded(), 0);
+  m.rewards();
+  assert.equal(m.bonded(), 0, "no pet");
+  m.setFlag(TUMBLE_FLAG, true);
+  m.rewards();
+  assert.equal(m.bonded(), 0, "a tumble");
+  m.setFlag(HAPPY_FLAG, true);
+  m.rewards();
+  assert.equal(m.bonded(), 1);
+  m.own(FAITHFUL);
+  m.rewards();
+  assert.equal(m.bonded(), 3);
+  m.setBonded(0xfffe);
+  m.rewards();
+  assert.equal(m.bonded(), 0xffff, "it stops at the top");
+});
+
+test("Bonded starts from the save's happy hunts once, and from a test build's count", () => {
+  const m = machine();
+  m.init();
+  m.setHappy(42);
+  m.cpu.setU8(DATA + BONDED_OFFSET + 3, 0); // not yet seeded
+  m.init();
+  assert.equal(m.bonded(), 42);
+  m.setBonded(5);
+  m.init();
+  assert.equal(m.bonded(), 5, "only once");
+
+  const t = machine({ bonded: 1000 });
+  t.init();
+  assert.equal(t.bonded(), 1000);
+  t.setBonded(1200);
+  t.init();
+  assert.equal(t.bonded(), 1200, "never lowered");
+});
+
+test("Lingering Luck carries a happy hunt's luck to the next cleared one", () => {
+  const m = machine({ perks: true });
+  m.init();
+  m.own(PEN);
+  m.setFlag(HAPPY_FLAG, true);
+  m.rewards();
+  assert.equal(m.carry(), 0, "not owned");
+  m.own(LINGERING);
+  m.rewards();
+  assert.equal(m.carry(), 1);
+  m.setFlag(HAPPY_FLAG, false); // the game clears the flags as the hunt ends
+  assert.equal(m.pick(TABLE).rngCalls, 3, "the next hunt is lucky");
+  m.rewards();
+  assert.equal(m.carry(), 0, "and spends it");
+  assert.equal(m.pick(TABLE).rngCalls, 1);
+});
+
+/** The game's count after `frames` frames of a pet with Gentle Hands. */
+function gentleCount(frames: number) {
+  if (frames < 240) return frames;
+  if (frames < 300) return 260 + Math.floor(((frames - 240) * 20) / 60);
+  return frames - 20;
+}
+
+test("Gentle Hands slows the pet's count through a wider happy window", () => {
+  const run = (options: { gentle: boolean; lobby?: boolean }) => {
+    const m = machine({ perks: true, pet: true });
+    m.init();
+    if (options.gentle) m.own(GENTLE);
+    m.cpu.setU32(PET_SITE, options.lobby === false ? 0 : PET_WORD);
+    m.cpu.setU32(HUNTERS_VAR, HUNTERS);
+    m.cpu.setU8(SAVE_STRUCT + 0x28, 1);
+    m.cpu.native.set(HUNTER_FN, (c) => {
+      assert.equal(c.reg[4]! >>> 0, HUNTERS);
+      return c.reg[5] === 1 ? HUNTER : 0;
+    });
+    // The hunter petting Poogie: action 0x1F, step 1, its count zeroed by step 0.
+    m.cpu.setU8(HUNTER + 0x299, 0x1f);
+    m.cpu.setU8(HUNTER + 0x1d5, 1);
+    m.cpu.setU16(HUNTER + 0x698, 0);
+    const seen: number[] = [];
+    for (let frame = 1; frame <= 330; frame++) {
+      m.frame();
+      // The action: one more, then the comparisons read it.
+      const count = (m.cpu.u16(HUNTER + 0x698) + 1) & 0xffff;
+      m.cpu.setU16(HUNTER + 0x698, count);
+      seen.push(count);
+    }
+    return seen;
+  };
+  const gentle = run({ gentle: true });
+  gentle.forEach((count, k) => assert.equal(count, gentleCount(k + 1), `frame ${k + 1}`));
+  const happy = gentle.filter((c) => c >= 260 && c < 280).length;
+  assert.equal(happy, 60, "three times the game's 20 frames");
+  const plain = run({ gentle: false });
+  plain.forEach((count, k) => assert.equal(count, k + 1));
+  const elsewhere = run({ gentle: true, lobby: false });
+  elsewhere.forEach((count, k) => assert.equal(count, k + 1), "only with lobby_task loaded");
+});
+
+test("Gentle Hands finds the pet action and the hunter lookup", () => {
+  // The pet action's dispatch: entry 0x1F of a table calling the handler that holds the signature.
+  const base = 0x09a5f200;
+  const buf = Buffer.alloc(0x400);
+  const words = (at: number, ws: readonly number[]) =>
+    ws.forEach((w, k) => buf.writeUInt32LE(w >>> 0, at + k * 4));
+  const handler = base + 0x100;
+  const signature = [
+    0x86240698, 0x28830118, 0x54600004, 0x2883010c, 0x24030003, 0x10000019, 0xa223069a,
+  ];
+  words(0x180, signature);
+  const table = base + 0x300;
+  // lbu $v1, 0x299($s3); sltiu $at, $v1, 0x20; beqz; nop; lui $a0, hi; sll; addiu $a0, lo
+  words(0x20, [
+    0x92630299,
+    0x2c610020,
+    0x10200000,
+    0,
+    0x3c040000 | ((table + 0x8000) >>> 16),
+    0x00031880,
+    0x24840000 | (table & 0xffff),
+  ]);
+  const kase = base + 0x80;
+  words(0x300 + 0x1f * 4, [kase]);
+  words(0x80, [0x0c000000 | ((handler >>> 2) & 0x03ffffff)]);
+
+  const eboot = Buffer.alloc(0x2000);
+  eboot.writeUInt32LE(0x464c457f, 0);
+  eboot.writeUInt32LE(0x34, 0x1c);
+  eboot.writeUInt16LE(1, 0x2c);
+  eboot.writeUInt32LE(1, 0x34);
+  eboot.writeUInt32LE(0x100, 0x38); // offset
+  eboot.writeUInt32LE(0x08804000, 0x3c); // vaddr
+  eboot.writeUInt32LE(0x1f00, 0x44); // size
+  const hunter = 0x08804800;
+  const lookup = (at: number) => {
+    eboot.writeUInt32LE(0x3c0209a5, 0x100 + at);
+    eboot.writeUInt32LE(0x8c44f0c4, 0x104 + at);
+    eboot.writeUInt32LE(0x90650028, 0x108 + at);
+    eboot.writeUInt32LE(0x0c000000 | ((hunter >>> 2) & 0x03ffffff), 0x10c + at);
+  };
+  [0x40, 0x80, 0xc0].forEach(lookup);
+  eboot.writeUInt32LE(0x8c42000c, 0x100 + 0x800 + 0x24);
+  eboot.writeUInt32LE(0x03e00008, 0x100 + 0x800 + 0x28);
+
+  assert.deepEqual(findPetSites(eboot, { buf, base }), {
+    site: base + 0x180,
+    word: 0x86240698,
+    hunter,
+    hunters: 0x09a4f0c4,
+  });
+  const twoLookups = Buffer.from(eboot);
+  twoLookups.fill(0, 0x100 + 0xc0, 0x100 + 0xd0);
+  assert.match(String(findPetSites(twoLookups, { buf, base })), /hunter lookup/);
+  const noCase = Buffer.from(buf);
+  noCase.writeUInt32LE(0, 0x80);
+  assert.match(String(findPetSites(eboot, { buf: noCase, base })), /pet code/);
+});

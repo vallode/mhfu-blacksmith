@@ -1,0 +1,328 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
+import { decodeObjects, linkBlob } from "../src/blob/link.js";
+import { PERKS_OFF } from "./perks-externs.js";
+import { FIRST_CALL_SITE, HOOK, assembleHooks } from "../src/patches/game-hooks.js";
+import { PERKS_NPC, perksObjects } from "../src/patches/perks.js";
+import { prepareGates } from "../src/patches/perks-gates.js";
+import { Cpu } from "./mips-cpu.js";
+
+const BLOB = 0x099a1820;
+const HOOKS = 0x08901d38;
+const SAVE = 0x09999c60;
+const PAD_READ = 0x0890e120;
+const REWARD_ROLL = 0x0886f894;
+const CTRL = 0x09fff000;
+const HUD = 0x09a04ba0;
+const PRINTER = 0x09b00000;
+const PAD = 0x09b01000;
+const SOUNDS = 0x09b02000;
+const TALK = 0x09b0ffc0;
+const HUNTER = 0x09b30000;
+const QUEST = 0x09b20000;
+const HEADER = 0x09b21000;
+/** EU's addresses (src/patches/perks.ts on the EU disc). */
+const EXTERNS = {
+  ...PERKS_OFF,
+  rf_perks_site: FIRST_CALL_SITE,
+  rf_chat_talk: 0x09a95b70,
+  rf_town_hud: 0x089cbbec,
+  rf_show_message: 0x0883095c,
+  rf_pad: 0x08a62c64,
+  rf_printer: 0x08a631a8,
+  rf_print: 0x088920a8,
+  rf_window: 0x0882fc50,
+  rf_fill: 0x0882d8dc,
+  rf_item_icon: 0x0882e2c0,
+  rf_sound: 0x08883988,
+  rf_sound_object: 0x08a62d8c,
+  rf_reward_confirm: 0x4000,
+  rf_perks_board: 1,
+  rf_gates_cleared: 0x0884fe80,
+  rf_perks_gates: 1,
+};
+const TALK_CALL = 0x09a7af38;
+const MAP_CALL = 0x08843260;
+const HAS_MAP = 0x08844654;
+const HAS_SKILL = 0x088d6a1c;
+const NERVE_CALLS = [
+  0x09a6c1fc, 0x09a6c250, 0x09a6bf30, 0x09a6bec4, 0x09a6bee0, 0x09a6bf64, 0x09a6c3d0,
+];
+const GUILD_POINTS = SAVE + 0x696ec;
+/** `struct rf_save_data` (`blob/rf.h`): the perks, then the gates' counters. */
+const PERKS = SAVE + 0x666e0 + 0x7c4;
+const GATE_AREA = SAVE + 0x666e0 + 0x7e4;
+const GATE_NAKED = GATE_AREA + 7 * 2;
+const GATE_KEYQUEST = GATE_NAKED + 2;
+const CAPTURED = SAVE + 0x44cc;
+const SLAIN = SAVE + 0x46e8;
+const ITEM_BOX = SAVE + 0x3428;
+const ARMOR = SAVE + 0x4cc;
+
+const NAMES = [
+  ...readFileSync(new URL("../blob/perks-chart.h", import.meta.url), "utf8").matchAll(
+    /^ {4}\{"([^"]+)"/gm,
+  ),
+].map((m) => m[1]!);
+const at = (name: string) => {
+  const k = NAMES.indexOf(name);
+  assert.ok(k > 0, name);
+  return k;
+};
+const CROSS = 0x4000;
+const CIRCLE = 0x2000;
+const RIGHT = 0x20;
+const DOWN = 0x40;
+const LEFT = 0x80;
+
+/** A Hall whose cleared-quest answer comes from `cleared`, and the reward hook's stub. */
+function hall({ gates = true, board = false } = {}) {
+  const blob = linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...perksObjects()], BLOB, {
+    ...EXTERNS,
+    rf_perks_board: board ? 2 : 1,
+    rf_perks_gates: gates ? 1 : 0,
+  });
+  const cpu = new Cpu();
+  cpu.write(BLOB, blob.image);
+  const hooks = assembleHooks(
+    HOOKS,
+    BLOB,
+    [
+      { hook: HOOK.pad, target: PAD_READ },
+      { hook: HOOK.rewards, target: REWARD_ROLL },
+    ],
+    undefined,
+    undefined,
+    [],
+    [
+      { call: TALK_CALL, target: EXTERNS.rf_chat_talk },
+      { call: MAP_CALL, target: HAS_MAP },
+      ...NERVE_CALLS.map((call) => ({ call, target: HAS_SKILL })),
+    ],
+  );
+  cpu.load(HOOKS, hooks.code);
+  const arg = (k: number) => cpu.reg[4 + k]! >>> 0;
+  cpu.native.set(PAD_READ, () => 1);
+  cpu.native.set(REWARD_ROLL, () => 0);
+  const cleared = new Set<number>();
+  cpu.native.set(EXTERNS.rf_gates_cleared, () => (cleared.has(arg(1)) ? 1 : 0));
+
+  let npc = PERKS_NPC;
+  cpu.native.set(EXTERNS.rf_chat_talk, () => {
+    assert.equal(arg(0), TALK);
+    if (cpu.u8(TALK + 0x39) === 0) {
+      cpu.setU8(TALK + 0x39, 1);
+      cpu.setU8(TALK + 0x3b, npc);
+    }
+    return 2;
+  });
+  cpu.native.set(HAS_MAP, () => 0);
+  cpu.native.set(HAS_SKILL, () => 0);
+  cpu.native.set(EXTERNS.rf_show_message, () => 0);
+  cpu.native.set(EXTERNS.rf_window, () => 0);
+  cpu.native.set(EXTERNS.rf_fill, () => 0);
+  cpu.native.set(EXTERNS.rf_item_icon, () => 0);
+  const lines: string[] = [];
+  cpu.native.set(EXTERNS.rf_print, () => {
+    lines.push(cpu.string(arg(4)));
+    return 0;
+  });
+  cpu.native.set(EXTERNS.rf_sound, () => 0);
+  cpu.setU32(EXTERNS.rf_town_hud, HUD);
+  cpu.setU32(EXTERNS.rf_printer, PRINTER);
+  cpu.setU32(EXTERNS.rf_pad, PAD);
+  cpu.setU32(EXTERNS.rf_sound_object, SOUNDS);
+  cpu.setU8(HUD + 0x534, 11);
+  cpu.setU8(PRINTER + 0x12c, 12);
+  cpu.setU32(GUILD_POINTS, 500000);
+  cpu.setU32(HUNTER + 0x2f4, 0);
+  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+
+  const frame = (buttons = 0) => {
+    cpu.setU32(CTRL + 4, buttons);
+    cpu.call(hooks.stubs[0]!, [CTRL]);
+    lines.length = 0;
+    return cpu.call(hooks.calls[0]!, [TALK]) >>> 0;
+  };
+  const open = () => {
+    cpu.setU8(TALK + 0x39, 0);
+    assert.equal(frame(), 2);
+    return frame();
+  };
+  const press = (buttons: number) => {
+    const v0 = frame(buttons);
+    if (v0 === 2) frame();
+    return v0;
+  };
+  const shown = () =>
+    lines.map((l) => Buffer.from(l.replace(/~[CB]\d\d/g, ""), "latin1").toString("utf8"));
+  const chosen = () => shown().at(-4);
+  const go = (path: number[]) => {
+    for (const button of path) press(button);
+  };
+  /** A clear: the reward hook on a quest whose header is written here. */
+  const reward = ({ id, map, type = 0 }: { id: number; map: number; type?: number }) => {
+    cpu.setU32(QUEST + 0x68, HEADER);
+    cpu.setU32(HEADER, type);
+    cpu.setU16(HEADER + 0x18, id);
+    cpu.setU8(HEADER + 0x1c, map);
+    return cpu.call(hooks.stubs[1]!, [QUEST]) >>> 0;
+  };
+  return {
+    cpu,
+    cleared,
+    open,
+    press,
+    go,
+    reward,
+    shown,
+    chosen,
+    raw: () => [...lines],
+  };
+}
+
+/** Layers' colours: the gate chips draw their met ones in ink (~C01), unmet in red (~C19). */
+const chip = (h: ReturnType<typeof hall>, row = -3) => h.raw().at(row) ?? "";
+
+test("prepareGates finds the cleared-quest test, and rejects one that doesn't read 0x4428", () => {
+  const vaddr = 0x08804000;
+  const offset = 0x100;
+  const make = (lw: number) => {
+    const elf = Buffer.alloc(offset + 0x1000);
+    elf.writeUInt32LE(0x464c457f, 0);
+    elf.writeUInt32LE(0x34, 0x1c);
+    elf.writeUInt16LE(1, 0x2c);
+    elf.writeUInt32LE(1, 0x34);
+    elf.writeUInt32LE(offset, 0x34 + 4);
+    elf.writeUInt32LE(vaddr, 0x34 + 8);
+    elf.writeUInt32LE(0x1000, 0x34 + 16);
+    // The words as the signature has them, with the one immediate that matters.
+    const words = [
+      0x27bdfff0,
+      0xafbf000c,
+      0xafb00008,
+      0x0c000000,
+      0x00808021,
+      0x304300ff,
+      0x3402ffff,
+      0x50620000,
+      0x00001021,
+      0x7c627940,
+      0x00021080,
+      0x00501021,
+      lw,
+    ];
+    words.forEach((w, k) => elf.writeUInt32LE(w >>> 0, offset + k * 4));
+    return elf;
+  };
+  const found = prepareGates(make(0x8c444428));
+  if (typeof found === "string") assert.fail(found);
+  assert.equal(found.externs.rf_gates_cleared, vaddr);
+  assert.equal(found.externs.rf_perks_gates, 1);
+  assert.equal(typeof prepareGates(make(0x8c444428 & 0xffff0000)), "string");
+});
+
+test("G_HR is the game's Hunter Rank, and is off when the gates' code isn't found", () => {
+  const h = hall();
+  h.open();
+  h.press(CROSS);
+  h.go([DOWN, DOWN, DOWN]); // Demolitionist: HR 5
+  assert.equal(h.chosen(), "Demolitionist");
+  assert.match(chip(h), /^~C19HR 5 /, "HR 1: the rank's gate isn't met");
+  for (const id of [1104, 1201, 1218, 2120]) h.cleared.add(id);
+  h.press(0);
+  assert.match(chip(h), /^~C01HR 5 /, "four urgents: HR 5");
+
+  const off = hall({ gates: false });
+  for (const id of [1104, 1201, 1218, 2120]) off.cleared.add(id);
+  off.open();
+  off.press(CROSS);
+  off.go([DOWN, DOWN, DOWN]);
+  assert.match(chip(off), /^~C19HR 5 /, "no gates' code: nothing counts");
+});
+
+test("G_VILLAGE is each star's key quests, found from the Village urgents", () => {
+  const h = hall();
+  h.open();
+  h.press(CROSS);
+  h.go([LEFT, DOWN, LEFT, LEFT, LEFT]); // Kitchen Hand: Village 3★
+  assert.equal(h.chosen(), "Kitchen Hand");
+  assert.match(h.shown().at(-3)!, /^  3  /);
+  assert.match(chip(h), /^~C19/, "the 3★ gate isn't met yet");
+  h.cleared.add(10203);
+  h.press(0);
+  assert.match(chip(h), /^~C01/, "the 3★ urgent cleared its key quests");
+  h.cleared.add(10302);
+  h.press(0);
+  assert.match(chip(h), /^~C01/);
+});
+
+test("hunts are the save's lifetime captures plus kills for a monster and its variants", () => {
+  const h = hall();
+  // Bulldrome (68): 14 alive, then one more kill.
+  h.cpu.setU16(CAPTURED + 68 * 2, 9);
+  h.cpu.setU16(SLAIN + 68 * 2, 5);
+  h.open();
+  h.press(CROSS);
+  h.go([0x10, 0x10, 0x10]); // Bulldrome Sighting: Hunted 15
+  assert.equal(h.chosen(), "Bulldrome Sighting");
+  assert.match(h.shown().at(-3)!, /^Hunted 14\/15  /);
+  h.cpu.setU16(SLAIN + 68 * 2, 6);
+  h.press(0);
+  assert.match(h.shown().at(-3)!, /^Hunted 15\/15  /);
+});
+
+test("CT_CAPTURED sums every species' captures", () => {
+  const h = hall();
+  h.cpu.setU16(CAPTURED + 1 * 2, 7);
+  h.cpu.setU16(CAPTURED + 37 * 2, 8);
+  h.cpu.setU16(CAPTURED + 49 * 2, 5);
+  h.open();
+  h.press(CROSS);
+  h.go([DOWN, RIGHT, RIGHT]); // Quick Trapper: Captured 20
+  assert.equal(h.chosen(), "Quick Trapper");
+  assert.match(h.shown().at(-3)!, /^Captured 20\/20  /);
+});
+
+test("RF_HOOK_REWARDS counts area clears, key quests and unarmored clears once", () => {
+  const h = hall();
+  // Guild 2★ in Forest and Hills, key quest, with armor on.
+  h.cpu.setU16(ARMOR + 2, 372);
+  h.reward({ id: 1004, map: 2, type: 1 << 26 });
+  assert.equal(h.cpu.u16(GATE_AREA + 0 * 2), 1);
+  assert.equal(h.cpu.u16(GATE_KEYQUEST), 1);
+  assert.equal(h.cpu.u16(GATE_NAKED), 0);
+  // Village in Snowy Mountains, no key quest, no armor.
+  h.cpu.setU16(ARMOR + 2, 0);
+  h.reward({ id: 10004, map: 21 });
+  assert.equal(h.cpu.u16(GATE_AREA + 5 * 2), 1);
+  assert.equal(h.cpu.u16(GATE_KEYQUEST), 1);
+  assert.equal(h.cpu.u16(GATE_NAKED), 1);
+  // Treasure and event quests are not the chart's boards (and armor is on).
+  h.cpu.setU16(ARMOR + 2, 372);
+  h.reward({ id: 4001, map: 3 });
+  h.reward({ id: 60010, map: 3 });
+  assert.equal(h.cpu.u16(GATE_AREA + 1 * 2), 0);
+  // A 5★ urgent finishes Village 5★, and the panel says so.
+  h.cleared.add(10401);
+  h.open();
+  h.press(CROSS);
+  h.go([DOWN, LEFT, LEFT, DOWN, LEFT]); // Light Feet
+  assert.equal(h.chosen(), "Light Feet");
+  assert.match(h.shown().at(-3)!, /^Unarmored 1\/5  /);
+});
+
+test("G_DEPOSIT reads the real Item Box off the board", () => {
+  const h = hall();
+  // 120 Paintballs in the Item Box, and HR 4 (four urgents).
+  h.cpu.setU16(ITEM_BOX, 64);
+  h.cpu.setU16(ITEM_BOX + 2, 120);
+  for (const id of [1104, 1201, 1218, 2120]) h.cleared.add(id);
+  h.open();
+  h.press(CROSS);
+  h.go([RIGHT, DOWN, RIGHT]); // Lasting Paint: HR 4, 99 Paintballs
+  assert.equal(h.chosen(), "Lasting Paint");
+  assert.match(h.shown().at(-3)!, /120\/99/);
+});

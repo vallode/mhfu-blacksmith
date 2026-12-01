@@ -445,6 +445,8 @@ interface MotionState {
   slot: number;
   /** Its last frame (60 fps): its frames run from 0 to this. */
   frames: number;
+  /** The latest last frame of any motion, which the frame counter makes room for. */
+  longestFrames: number;
   playing: boolean;
   /** The game's slot of each clip, in order. */
   slots: number[];
@@ -1201,6 +1203,9 @@ export default function ModelViewer({
           }
           first.stop();
 
+          // The last frame a playing motion reaches, as the counter shows it.
+          const lastFrames = sources.map((clip) => Math.floor(frameAt(clip.duration)));
+          const longestFrames = Math.max(...lastFrames);
           const state = { index: 0, playing: true };
           now = () => {
             const clip = sources[state.index];
@@ -1227,8 +1232,8 @@ export default function ModelViewer({
               count: actions.length,
               index: state.index,
               slot: sources[state.index]!.slot,
-              // The last frame a playing motion reaches, as the counter shows it.
-              frames: Math.floor(frameAt(sources[state.index]!.duration)),
+              frames: lastFrames[state.index]!,
+              longestFrames,
               playing: state.playing,
               slots: sources.map((clip) => clip.slot),
               motions: sources.some((clip) => (clip as HunterClip).motion)
@@ -1524,6 +1529,7 @@ export default function ModelViewer({
             playing={motion.playing}
             onPlayingChange={(playing) => playerRef.current?.setPlaying(playing)}
             frames={motion.frames}
+            longestFrames={motion.longestFrames}
             showFrameRef={showFrameRef}
             onStep={(by) => playerRef.current?.step(by)}
             unused={unused}

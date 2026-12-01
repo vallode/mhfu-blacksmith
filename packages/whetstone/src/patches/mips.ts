@@ -210,6 +210,7 @@ export const REGIMM = 0x01;
 export const BGEZ = 0x01;
 export const JALR = 0x09;
 export const SLL = 0x00;
+export const SRL = 0x02;
 export const LBU = 0x24;
 export const SB = 0x28;
 /** `bltz` is opcode REGIMM with rt = BLTZ. */

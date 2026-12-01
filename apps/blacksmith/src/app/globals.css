@@ -82,7 +82,7 @@
   --color-selector-lit: rgb(132 140 128); /* a selector bar that opens a menu, hovered or open */
   --color-sheet: #1b1f17; /* the fill of a card that lies over the page (sheets, dialogs) */
 
-  /* Item icon tints: the palette in data/items.json, by index, from the disc
+  /* Item icon tints: the palette in data/mhfu/items.json, by index, from the disc
      (scripts/validate.ts checks they match). */
   --color-item-0: #ffffff;
   --color-item-1: #ff5d5d;
