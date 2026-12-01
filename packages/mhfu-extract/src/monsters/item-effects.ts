@@ -144,10 +144,12 @@ const SONIC_REACTIONS: ReadonlyMap<number, { only?: SonicOnly; stuck?: true } | 
 
 /**
  * The state in which a species gets out of a Pitfall Trap at once. The
- * family code also checks the monster's +0x521, one of four timed states
- * (5400 ticks; set by game_task 0x09ACC3A0, 0x09ACC480, 0x09ACC728 and
- * 0x09ACC8A0, cleared by their pairs) whose meaning isn't known: while one
- * is set, it is held after all.
+ * family code also checks the monster's +0x521, the status ailment it is in
+ * (0 none, 1 tranquilized, 2 asleep, 4 paralyzed, 5 knocked out; set by
+ * game_task 0x09ACC480, 0x09ACC3A0, 0x09ACC728 and 0x09ACC8A0 when the
+ * tolerance slots at chunk +0x12E, +0x124, +0x110 and +0x11A fill, cleared
+ * on waking by 0x09ACC640, 0x09ACC558, 0x09ACC7B8 and 0x09ACC930): while one
+ * has hold of it, it is held after all.
  */
 export type PitfallEscape = "enraged" | "calm";
 
@@ -163,14 +165,14 @@ const PITFALL_REACTIONS: ReadonlyMap<number, { escapes?: PitfallEscape; stumbles
     ...[1, 11, 37, 41, 42, 49, 6, 38, 20, 39, 15, 45, 17, 22, 47, 21, 46, 82, 83].map(
       (id) => [id, {}] as const,
     ),
-    // em40 0x09D1A3E4: enraged, with +0x521 clear, it jumps out (4,0x10).
+    // em40 0x09D1A3E4: enraged, with no ailment (+0x521 clear), it jumps out (4,0x10).
     ...[40, 78].map((id) => [id, { escapes: "enraged" }] as const),
-    // em75 0x09D356C0: Tigrex held; Nargacuga dodges (4,0x1C) unless enraged or +0x521 is set.
+    // em75 0x09D356C0: Tigrex held; Nargacuga dodges (4,0x1C) unless enraged or in an ailment.
     [75, {}],
     [81, { escapes: "calm" }],
     // game_task 0x09B40620: Blangonga and Congalala held (Congalala's gas variant when
-    // enraged); Rajang gets out (4,0x18) unless enraged or +0x521 is set, Furious Rajang
-    // unless calm or +0x521 is set.
+    // enraged); Rajang gets out (4,0x18) unless enraged or in an ailment, Furious
+    // Rajang unless calm or in an ailment.
     ...[51, 84, 52, 85].map((id) => [id, {}] as const),
     [53, { escapes: "calm" }],
     [89, { escapes: "enraged" }],

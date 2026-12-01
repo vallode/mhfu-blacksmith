@@ -107,8 +107,9 @@ export const monsters: Messages["monsters"] = {
             : `La ${pitfall} lo retiene ${enraged} si está furioso.`,
       pitfallEscapes: {
         enraged: (pitfall: string) =>
-          `Mientras está furioso suele salir enseguida de la ${pitfall}.`,
-        calm: (pitfall: string) => `Suele salir enseguida de la ${pitfall} salvo si está furioso.`,
+          `Mientras está furioso sale enseguida de la ${pitfall}, salvo si está dormido, paralizado o KO.`,
+        calm: (pitfall: string) =>
+          `Sale enseguida de la ${pitfall} salvo si está furioso, dormido, paralizado o KO.`,
       },
       pitfallStumbles: (pitfall: string) =>
         `La ${pitfall} solo le hace tropezar, y sale volando enseguida.`,

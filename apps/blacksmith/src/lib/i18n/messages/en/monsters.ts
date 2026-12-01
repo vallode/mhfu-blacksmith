@@ -145,9 +145,9 @@ export const monsters = {
       /** Under the table, where it gets straight out of a Pitfall Trap in one state. */
       pitfallEscapes: {
         enraged: (pitfall: string) =>
-          `While it's enraged it usually gets straight out of a ${pitfall}.`,
+          `While it's enraged it gets straight out of a ${pitfall}, unless it's asleep, paralyzed or knocked out.`,
         calm: (pitfall: string) =>
-          `It usually gets straight out of a ${pitfall} unless it's enraged.`,
+          `It gets straight out of a ${pitfall} unless it's enraged, asleep, paralyzed or knocked out.`,
       },
       /** Under the table, for Kushala Daora, Teostra and Lunastra. */
       pitfallStumbles: (pitfall: string) =>
