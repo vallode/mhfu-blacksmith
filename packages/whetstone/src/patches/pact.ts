@@ -6,7 +6,8 @@
  * the quest is completed. Taking none changes nothing. The blob code is
  * `blob/pact.c`, on the code loader's pad, quest frame, HUD and rewards hooks
  * (`game-hooks.ts`); this finds the game's addresses it uses, per disc, and
- * builds the reward pool (`pactPool`) per seed.
+ * builds the reward pool (`pactPool`): per seed on a randomfu disc, one
+ * fixed draw on Whetstone's own (`pactFeature`).
  *
  * What the game does (found on the EU and JP discs):
  *
@@ -73,19 +74,29 @@ import { displayRarity, rankFromRarity } from "mhfu-extract/src/emit/common.js";
 import { HUNTER_TYPE_BITS } from "mhfu-extract/src/emit/armor.js";
 import type { ArmorSlot } from "mhfu-extract/src/tables/armor.js";
 import { ITEM_ENTRY_SIZE } from "mhfu-extract/src/tables/offsets.js";
-import { decodeObjects } from "whetstone/src/blob/link.js";
-import { MONSTERS_OBJECTS } from "whetstone/src/blob/monsters-object.js";
+import { decodeObjects } from "../blob/link.js";
+import { MONSTERS_OBJECTS } from "../blob/monsters-object.js";
 import { PACT_OBJECTS } from "../blob/pact-object.js";
-import type { HookSites } from "whetstone/src/patches/game-hooks.js";
-import { findUnique, maskImmediates, maskWord, type Segment } from "whetstone/src/patches/mips.js";
-import { findTextExterns } from "whetstone/src/patches/hud-text.js";
-import { findMonsterExterns } from "whetstone/src/patches/monster-hp.js";
-import { findSoundExterns } from "whetstone/src/patches/send-all.js";
-import { isNeverDrawn } from "whetstone/src/game/quest-fields.js";
-import type { Band, Tier } from "whetstone/src/game/tiers.js";
-import { itemName } from "whetstone/src/names.js";
-import type { Rng } from "../rng.js";
-import { STACK_FIELD, type ItemTable } from "../shuffles/shops.js";
+import type { HookSites } from "./game-hooks.js";
+import { findUnique, maskImmediates, maskWord, type Segment } from "./mips.js";
+import { findTextExterns } from "./hud-text.js";
+import { findMonsterExterns } from "./monster-hp.js";
+import { findSoundExterns } from "./send-all.js";
+import { isNeverDrawn } from "../game/quest-fields.js";
+import { questTier, type Band, type Tier } from "../game/tiers.js";
+import type { GameData } from "../game/load.js";
+import { readArmorPieces, pieceName } from "../game/armor.js";
+import { capturableMonsters } from "../game/capturable.js";
+import { readMonsterDrops } from "../game/monster-rewards.js";
+import { collectQuestRewardSlots } from "../game/quest-rewards.js";
+import { collectRecipeSlots } from "../game/recipes.js";
+import { collectWeaponStats } from "../game/weapons.js";
+import type { Edits } from "../edits.js";
+import type { LoaderFeature } from "../mods.js";
+import { notApplied } from "../report.js";
+import { itemName } from "../names.js";
+import { Rng } from "../rng.js";
+import { findItemTable, STACK_FIELD, type ItemTable } from "../game/item-table.js";
 
 const word = (buf: Buffer, at: number) => buf.readUInt32LE(at);
 
@@ -510,4 +521,101 @@ export function encodePactPool(pool: PactPool): Buffer {
   );
   for (const [name, at] of names) out.write(name, at, "latin1");
   return out;
+}
+
+export interface PactOptions {
+  /**
+   * The reward pool's draw: a randomizer's own stream, so its seed decides
+   * it. Whetstone alone draws the same pool every time.
+   */
+  rng?: Rng;
+  /** For testing in game: the pact's milestones and Guild Points start high. */
+  test?: boolean;
+}
+
+/** Whetstone alone: one fixed draw, so the same disc and settings give the same pool. */
+const WHETSTONE_POOL_SEED = "whetstone\u0000pact-pool";
+
+/**
+ * The Hunter's Pact as a code loader feature: its game addresses, and its
+ * reward pool and tables read from the disc as `edits` leave it (after a
+ * randomizer's shuffles, its items, equipment, recipes and rewards as they
+ * left them).
+ */
+export function pactFeature(game: GameData, edits: Edits, options: PactOptions): LoaderFeature {
+  return {
+    prepare: (sites, reports) => {
+      const { ovl } = game.gameTask;
+      const found =
+        typeof sites === "string"
+          ? sites
+          : findPactExterns(game.eboot!, sites, ovl.reader.buf, ovl);
+      if (typeof found === "string") {
+        reports.push(notApplied("Hunter's Pact", found));
+        return null;
+      }
+      // What items are worth and how many fit, for grading the pact's item rewards.
+      const table = findItemTable(game);
+      if (!table) {
+        reports.push(notApplied("Hunter's Pact", "this disc's item table couldn't be read"));
+        return null;
+      }
+      const data: Record<string, Buffer> = {};
+      const out = edits.eboot();
+      const equipment = [
+        ...collectWeaponStats(out, game.resolver).map((w) => ({
+          type: w.family === "Blademaster" ? MELEE_BOX_TYPE : RANGED_BOX_TYPE,
+          id: w.index,
+          name: w.name,
+          rarity: w.rarity,
+        })),
+        ...readArmorPieces(out, game.resolver).map((p) => ({
+          type: ARMOR_BOX_TYPE[p.slot],
+          id: p.index,
+          name: pieceName(p),
+          rarity: p.rarity,
+          bits: p.bits,
+        })),
+      ];
+      // As the shops left prices and carry limits, so no reward pays past the limit.
+      const values = readItemValues(out, table);
+      // What every recipe needs: no reward gives a third of it.
+      const demand = demandCaps(collectRecipeSlots(out, game.resolver));
+      // What each quest is about: its large monsters' drops at its rank and its
+      // own rewards. The blob ties its items to those.
+      const drops = readMonsterDrops(game, edits);
+      const questRewards = collectQuestRewardSlots(game.quests, (q) => edits.questNow(q)).map(
+        (s) => ({ band: s.tier.band, itemId: s.itemId }),
+      );
+      const tied = tiedItems([...drops, ...questRewards]);
+      const rng = options.rng ?? new Rng(WHETSTONE_POOL_SEED);
+      data.rf_pact_pool = encodePactPool(pactPool(values, equipment, rng, demand, tied));
+      data.rf_pact_drops = encodeDrops(drops);
+      // The blade pacts' colour lookup; without it they aren't offered.
+      const level =
+        typeof sites === "string" ? null : findSharpnessLevel(game.eboot!, sites.segment);
+      data.rf_pact_level_fn = encodeOptionalFn(level);
+      if (level === null) {
+        reports.push(
+          notApplied("Hunter's Pact blade pacts", "this EBOOT's sharpness code doesn't match"),
+        );
+      }
+      const freeSlot = typeof sites === "string" ? null : findFreeSlot(game.eboot!, sites.segment);
+      data.rf_pact_free_slot_fn = encodeOptionalFn(freeSlot);
+      // Equipment that fits each quest's stars.
+      data.rf_pact_levels = pactLevels(
+        game.quests.flatMap((q) => {
+          const tier = questTier(q.parsed);
+          return tier ? [tier] : [];
+        }),
+      );
+      // Capture or nothing's monsters: those the disc's own quests hunt.
+      data.rf_pact_capturable = encodeCapturable(capturableMonsters(game.quests));
+      return {
+        objects: pactObjects(),
+        externs: { ...found, rf_pact_test: options.test ? 2 : 1 },
+        data,
+      };
+    },
+  };
 }

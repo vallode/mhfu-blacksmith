@@ -141,7 +141,6 @@ export interface Settings extends WhetstoneSettings, ExtraModSettings {
   "weaknesses.parts": boolean;
   "hints.bookshelf": boolean;
   "hints.almanac": boolean;
-  "pact.enabled": boolean;
   "quests.unknown": boolean;
 }
 
@@ -1708,18 +1707,6 @@ const RANDOMIZER_OPTIONS: readonly OptionDef[] = [
     default: true,
     enabledBy: "questMonsters.mode",
     enabledWhen: ["shuffle", "randomize"],
-  },
-  {
-    key: "pact.enabled",
-    section: "Hunter's Pact",
-    label: "Hunter's Pact",
-    help: "At the start of each quest, base camp offers three random pacts: a penalty for a reward. Take any, or none.",
-    points: [
-      "Penalties like tougher monsters, half the time, one cart or no supplies",
-      "Rewards you with more zenny, items or gear: harder penalties pay more and rarer rewards",
-    ],
-    type: { kind: "boolean" },
-    default: false,
   },
   {
     key: "quests.unknown",

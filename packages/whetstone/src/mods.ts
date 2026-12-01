@@ -110,6 +110,8 @@ import {
   targetCameraReport,
 } from "./patches/target-camera.js";
 import { notApplied, type Report } from "./report.js";
+import { pactFeature } from "./patches/pact.js";
+import type { Rng } from "./rng.js";
 import type { ExtraModSettings, WhetstoneSettings } from "./settings.js";
 
 /** A call site no call has, for a feature whose call didn't go in. */
@@ -132,7 +134,8 @@ export interface LoaderPart {
 
 /**
  * A randomizer's own blob feature, linked in Whetstone's code loader beside
- * the mods (randomfu's Hunter's Pact and Unknown Monster quests).
+ * the mods (randomfu's Unknown Monster quests). Whetstone's Hunter's Pact is
+ * one too (`pactFeature`).
  */
 export interface LoaderFeature {
   /**
@@ -168,6 +171,10 @@ export interface ModsOptions {
   quests?: readonly { largeMonsters: readonly { monsterId: number }[] }[];
   /** A randomizer's blob features, linked with the mods'. */
   features?: readonly LoaderFeature[];
+  /** The Hunter's Pact's reward pool's draw: a randomizer's seed; one fixed draw otherwise. */
+  pactRng?: Rng;
+  /** For testing in game: the Hunter's Pact's milestones and Guild Points start high. */
+  pactTest?: boolean;
   /** A randomizer's own late patches (randomfu's guides), run before the area map, paint, Monster List and button icons. */
   late?: () => Report[];
 }
@@ -226,6 +233,8 @@ export function applyMods(
   }
 
   const testing: string[] = [];
+  // Whether the Hunter's Pact went in, for its test note.
+  let pactIn = false;
   // The wait after a quest: an EBOOT patch whose data word is the disc's
   // choice, so it works with no blob; the blob changes the word in game.
   // The EBOOT is patched before the blob is linked, so the blob only goes in
@@ -397,9 +406,14 @@ export function applyMods(
     }
     // A randomizer's own blob features (`LoaderFeature`), linked with these.
     const parts: LoaderPart[] = [];
-    for (const feature of options.features ?? []) {
+    // The Hunter's Pact goes after a randomizer's own, as it always has.
+    const pact = settings["pact.enabled"]
+      ? pactFeature(game, edits, { rng: options.pactRng, test: options.pactTest })
+      : null;
+    for (const feature of [...(options.features ?? []), ...(pact ? [pact] : [])]) {
       const part = feature.prepare(sites, reports);
       if (part) {
+        if (feature === pact) pactIn = true;
         objects.push(...part.objects);
         Object.assign(externs, part.externs);
         parts.push(part);
@@ -1163,5 +1177,10 @@ export function applyMods(
   const buttonIcons = settings["mods.buttonIcons"];
   if (buttonIcons !== "psp") reports.push(addButtonIcons(game, edits, buttonIcons));
 
+  if (pactIn && options.pactTest) {
+    testing.push(
+      "Pact test: the Hunter's Pact's marks (600), kept jackpots (10) and Guild Points (1,000,000) start high. This disc is not for play.",
+    );
+  }
   return { reports, testing };
 }

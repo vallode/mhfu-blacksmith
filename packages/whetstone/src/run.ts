@@ -31,6 +31,8 @@ export interface RunOptions {
   poogieBonded?: number;
   /** For testing in game: the Guild perks' design board (`src/patches/perks.ts`). */
   perksBoard?: boolean;
+  /** For testing in game: the Hunter's Pact's milestones and Guild Points start high. */
+  pactTest?: boolean;
   /** Prototype: the code loader with its demo blob (see `docs/code-loader.md`). */
   loaderDemo?: boolean;
   /** Prototype: the blob in memory the loader allocates (`docs/code-loader.md`, "Memory"). */
@@ -97,6 +99,7 @@ export async function runWhetstone(
     poogieTest: options.poogieTest,
     poogieBonded: options.poogieBonded,
     perksBoard: options.perksBoard,
+    pactTest: options.pactTest,
     loaderDemo: options.loaderDemo,
     loaderMemory: options.loaderMemory,
   });

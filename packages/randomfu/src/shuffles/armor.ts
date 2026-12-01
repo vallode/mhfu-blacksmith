@@ -41,7 +41,6 @@ import { BinaryReader } from "mhfu-extract/src/binary/reader.js";
 import { HUNTER_TYPE_BITS } from "mhfu-extract/src/emit/armor.js";
 import { ARMOR_CATEGORY } from "mhfu-extract/src/shops/equipment.js";
 import { displayRarity, rankFromRarity } from "mhfu-extract/src/emit/common.js";
-import type { NameTable } from "mhfu-extract/src/strings/names.js";
 import {
   ARMOR_SLOT_COUNTS,
   ARMOR_SLOTS,
@@ -56,11 +55,32 @@ import { tableName } from "whetstone/src/names.js";
 import type { Rng } from "../rng.js";
 import { permuteWithinGroups } from "./shuffle.js";
 import type { Report } from "whetstone/src/report.js";
+import {
+  HUNTER_TYPE_AT,
+  RARITY_AT,
+  SLOT_NAMES,
+  pieceName,
+  readArmorPieces,
+  wearable,
+} from "whetstone/src/game/armor.js";
 import { followGear, type GearEntry, type GearList } from "./store.js";
 
 export const ARMOR_SCOPES = ["rarity", "rank", "any"] as const;
 /** Which pieces a place can get: the same rarity, the same rank (Low, High or G), or any. */
 export type ArmorScope = (typeof ARMOR_SCOPES)[number];
+
+// The pieces are read in Whetstone, which the Hunter's Pact's rewards share.
+export {
+  HUNTER_TYPE_AT,
+  RARITY_AT,
+  SLOT_NAMES,
+  hunterClass,
+  pieceName,
+  readArmorPieces,
+  wearable,
+  type ArmorPiece,
+  type HunterClass,
+} from "whetstone/src/game/armor.js";
 
 const rankOf = (rarity: number) => rankFromRarity(displayRarity(rarity));
 
@@ -77,17 +97,6 @@ const SCOPE_NOTES: Record<ArmorScope, string> = {
   any: "The new piece is for the same slot, of any rarity",
 };
 
-export const HUNTER_TYPE_AT = 4;
-export const RARITY_AT = 5;
-
-export const SLOT_NAMES: Record<ArmorSlot, { table: NameTable; label: string }> = {
-  head: { table: "HeadArmorID", label: "Head" },
-  chest: { table: "ChestArmorID", label: "Chest" },
-  arm: { table: "ArmArmorID", label: "Arms" },
-  waist: { table: "WaistArmorID", label: "Waist" },
-  leg: { table: "LegArmorID", label: "Legs" },
-};
-
 /** Who can wear a piece, for the spoiler: "" when anyone can. */
 function wearers(bits: number): string {
   const { male, female, blademaster, gunner } = HUNTER_TYPE_BITS;
@@ -99,63 +108,6 @@ function wearers(bits: number): string {
   return parts.join(", ");
 }
 
-/** True if a piece has at least one sex bit and one hunter type bit. */
-export function wearable(bits: number): boolean {
-  const { male, female, blademaster, gunner } = HUNTER_TYPE_BITS;
-  return (bits & (male | female)) !== 0 && (bits & (blademaster | gunner)) !== 0;
-}
-
-/** Who a piece is for: Blademaster only, Gunner only, or both. */
-export type HunterClass = "blade" | "gun" | "both";
-
-export function hunterClass(bits: number): HunterClass | null {
-  if (!wearable(bits)) return null;
-  const blade = (bits & HUNTER_TYPE_BITS.blademaster) !== 0;
-  const gun = (bits & HUNTER_TYPE_BITS.gunner) !== 0;
-  return blade && gun ? "both" : blade ? "blade" : "gun";
-}
-
-/** A piece the smithy makes. */
-export interface ArmorPiece {
-  slot: ArmorSlot;
-  index: number;
-  /** File offset of the `ArmorValue`. */
-  at: number;
-  /** Raw rarity (shown as rarity + 1). */
-  rarity: number;
-  /** `HunterType` bits. */
-  bits: number;
-  hunter: HunterClass;
-}
-
-/**
- * Every piece a create entry makes, by slot and index: not piece 0, IDs
- * past the slot's array or pieces with no sex or hunter type bit.
- */
-export function readArmorPieces(
-  eboot: Buffer,
-  resolver: TableAddressResolver | undefined,
-): ArmorPiece[] {
-  const reader = new BinaryReader(eboot);
-  const create = equipmentCreateLayout(reader, resolver);
-  const values = armorValuesOffsets(reader, resolver);
-  const pieces: ArmorPiece[] = [];
-  for (const slot of ARMOR_SLOTS) {
-    const { offset, count } = create[slot];
-    const made = new Set<number>();
-    for (let i = 0; i < count; i++) made.add(reader.u16(offset + i * EQUIP_CREATE_ENTRY_SIZE + 2));
-    for (const index of [...made].sort((a, b) => a - b)) {
-      if (index <= 0 || index >= ARMOR_SLOT_COUNTS[slot]) continue;
-      const at = values[slot] + index * ARMOR_ENTRY_SIZE;
-      const bits = reader.u8(at + HUNTER_TYPE_AT);
-      const hunter = hunterClass(bits);
-      if (!hunter) continue;
-      pieces.push({ slot, index, at, rarity: reader.u8(at + RARITY_AT), bits, hunter });
-    }
-  }
-  return pieces;
-}
-
 /**
  * Where a line goes in the armor spoilers: its slot and rarity as the game
  * shows it, and an order that sorts by slot, then rarity.
@@ -165,12 +117,6 @@ export function spoilerPlace(slot: ArmorSlot, rarity: number): { where: string; 
     where: `${SLOT_NAMES[slot].label}, rarity ${displayRarity(rarity)}`,
     order: ARMOR_SLOTS.indexOf(slot) * 256 + rarity,
   };
-}
-
-/** A piece's name, for the spoiler. */
-export function pieceName(piece: { slot: ArmorSlot; index: number }): string {
-  const { table, label } = SLOT_NAMES[piece.slot];
-  return tableName(table, piece.index) ?? `${label} ${piece.index}`;
 }
 
 export function shuffleArmor(
