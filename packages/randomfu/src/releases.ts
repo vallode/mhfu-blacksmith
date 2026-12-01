@@ -18,6 +18,18 @@ export interface Release {
 }
 
 export const RELEASES: readonly Release[] = [
+  {
+    version: 29,
+    whetstone: "2026.12.01.5",
+    changes: [
+      {
+        text: "On a JP disc, FUComplete included, hints, the spoiler log and rewritten quest text name monsters and equipment as the English game does, such as Plum D.Hermitaur and Hornet Helm. A shorter name can fit a goal line the old one didn't, so a seed's quest goals can differ.",
+      },
+      { text: "On every disc, the spoiler log spells equipment names as the game does." },
+    ],
+  },
+  { version: 28, whetstone: "2026.12.01.4", changes: [] },
+  { version: 27, whetstone: "2026.12.01.3", changes: [] },
   { version: 26, whetstone: "2026.12.01.2", changes: [] },
   { version: 25, whetstone: "2026.12.01", changes: [] },
 ];

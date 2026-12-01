@@ -56,10 +56,23 @@ const codeAt = (elf: Buffer, at: number, n: number) =>
 
 /** An EBOOT with the game's pause, dimming, check and look code where EU has them. */
 function eboot(dimCall = PAUSED) {
-  const dim = [...DIM_SIGNATURE];
-  dim[4] = jalTo(dimCall);
+  const dim = [
+    0x03e00008,
+    0x00000000,
+    0x27bdffb0,
+    0xafbf000c,
+    jalTo(dimCall),
+    0xafb00008,
+    0x304400ff,
+    0x24030001,
+    0x54830080,
+    0x8fbf000c,
+  ];
+  const pause = [...PAUSE_SIGNATURE];
+  pause[0] = 0x3c020007; // lui v0, 7
+  pause[2] = 0x9042af1a; // lbu v0, -0x50e6(v0)
   return elfWith([
-    [PAUSED, PAUSE_SIGNATURE],
+    [PAUSED, pause],
     [DIM - 8, dim],
     [NO_PAUSE, NO_PAUSE_SIGNATURE],
     [LOOK, LOOK_SIGNATURE],
@@ -93,10 +106,22 @@ test("the patched dimming draws for the game's pause only, and keeps the frame",
   const sites = findPhotoSites(elf);
   assert.ok(typeof sites !== "string");
   patchDim(elf, sites);
-  assert.deepEqual(codeAt(elf, DIM, 8), dimWords(DIM));
+  assert.deepEqual(
+    codeAt(elf, DIM, 8),
+    dimWords({
+      frame: 0x27bdffb0,
+      swRa: 0xafbf000c,
+      swS0: 0xafb00008,
+      bnel: 0x54830080,
+      luiPause: 0x3c020007,
+      lbuPause: 0x9042af1a,
+    }),
+  );
   const SAVE = 0x09999c60;
   const DREW = 0x08860000;
   const S0 = 0x12345678;
+  // Epilogue sits at DIM + 0x18 + 4 + 0x80 * 4 = 0x088567a8 (matching bnel 0x54830080).
+  const EPILOGUE = DIM + 0x1c + 0x80 * 4;
   for (const [byte, draws] of [
     [0, false],
     [1, true],
@@ -104,12 +129,16 @@ test("the patched dimming draws for the game's pause only, and keeps the frame",
     [4, false],
   ] as const) {
     const cpu = new Cpu();
-    // `jr ra; nop`, the new words, then the dimming's body: a call that records, the epilogue.
-    cpu.load(DIM - 8, [0x03e00008, 0, ...codeAt(elf, DIM, 8)]);
+    cpu.load(DIM, codeAt(elf, DIM, 8));
     cpu.load(DIM + 0x20, [
       jalTo(DREW),
       0,
       0x8fbf000c, // lw ra, 0xc(sp)
+      0x8fb00008, // lw s0, 8(sp)
+      0x03e00008, // jr ra
+      0x27bd0050, // addiu sp, sp, 0x50
+    ]);
+    cpu.load(EPILOGUE, [
       0x8fb00008, // lw s0, 8(sp)
       0x03e00008, // jr ra
       0x27bd0050, // addiu sp, sp, 0x50

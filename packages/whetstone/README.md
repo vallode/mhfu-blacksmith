@@ -111,10 +111,12 @@ Guild Cards at 3 (see "Code loader"); the table says which.
 | `pouch.bulkCombine`         | on       | The pouch's Combine asks how many at "Combine?" and makes them all at once (caps Guild Cards)                                    |
 | `pouch.itemSets`            | on       | An Item Sets row in the Item Box's menu: 16 pouch loadouts to register and load in one press (caps Guild Cards)                  |
 | `house.look`                | on       | Change Face, Gender and Voice rows in the house's Hair & Clothes (caps Guild Cards)                                              |
+| `house.onQuest`             | on       | Enter the house (and Felyne Kitchen) and walk back out to Pokke Village while a village quest is contracted                      |
+| `village.chest`             | on       | Places a full Item Box (with Change Equipment) in Pokke Village square opposite the Gathering Hall                               |
 | `guild.perks`               | on       | The Guild Hall Felyne keeps a tree of perks that Guild Points will buy for good (caps Guild Cards); off in randomfu              |
 | `hall.meals`                | on       | Sitting at the Gathering Hall's big table opens the Felyne Kitchen's meal menu, by the chefs hired (caps Guild Cards)            |
 | `hall.equipment`            | on       | The Gathering Hall's Item Box has the house's Change Equipment, so weapon and armor can be changed in the hall                   |
-| `monsterList.slainCaptured` | off      | The Monster List's card shows slain and captured counts, from the save, in place of one hunted count                             |
+| `monsterList.bestiary`      | on       | The Monster List becomes a Bestiary: descriptions, weaknesses, a hitzone cutaway and table, status tolerances (caps Guild Cards) |
 | `boot.skip`                 | `normal` | A faster start: `title` (no notice, logos or intro movie) or `village` (straight into the last hunter)                           |
 
 The web app's builder leaves out the Camera and HUD sections: they're
@@ -2331,6 +2333,59 @@ from a savestate in the hall: the box opened as the house's, Change
 Equipment swapped the weapon (the save and the hunter object both took the
 new one) and the menu closed back to the hall.
 
+## Enter house on a quest
+
+`house.onQuest`: after taking a village quest, the hunter can still walk
+into their House (and from there into the Felyne Kitchen) and back out to
+Pokke Village without cancelling the quest. It's a 12-word in-place patch
+of `lobby_task` (`src/patches/house-quest.ts`), with no blob code.
+
+What it found (`lobby_task.ovl`, EU, US, JP and FUC):
+
+- Interaction type 1 (area doors) looks up the destination entry (`+0` u16
+  destination stage, `+2` bit 0 Gathering Hall online/offline flag) right
+  before the main switch (EU 0x09AAD950).
+- Pressing □ on a non-online door (EU 0x09AAD888) calls `isQuestAccepted`
+  (EU 0x09A7BFA8) and shows "Quest under contract." (`showToast(town, 0)`)
+  when a quest is contracted.
+- Offline stage warps (EU 0x09A71338) only swap the stage overlay and map
+  pack and update the save's stage ID; `lobby_task` stays resident and the
+  contracted quest state remains intact.
+
+The patch rewrites those 12 words so doors entering or leaving the House
+(`stage == 0x42`: Village ↔ House and House ↔ Felyne Kitchen) bypass
+`isQuestAccepted` and go straight to `startWarp`, while Pokke Farm,
+Gathering Hall and Training School doors keep the existing check. Verified
+in PPSSPP on the EU disc.
+
+## Pokke Village Item Box
+
+`village.chest`: places a full Item Box (with Change Equipment, `farm = 0`)
+in Pokke Village square against the eastern wall opposite the Gathering
+Hall (`(10220, -704, 9100)`, facing west), between the Village Chief stairs
+and the Peddling Granny. No blob code and no `DATA.BIN` file size growth
+(`src/patches/village-chest.ts`, matched across EU, US, JP and FUC).
+
+- `stage/st139.pac` (Pokke Village) is a separate file from `stage/st066.pac`
+  (Hunter's House) that ships with identical contents, including the House
+  Item Box as `mesh[19]` group 1 (168 vertices, 105 triangles, texture
+  already in `st139.pac`'s `.TMH`) and 30 unused House wall triangles in
+  `entry[5]`'s `HITS` collision sub-file.
+- The patch narrows `mesh[19]` to draw only group 1, rotates and translates
+  its vertices to the village square, mirrors its wood-textured front/side
+  body panels plus a back lid closure into `mesh[19]` group 0's unused
+  display-list space (`193` vertices, `119` triangles) so every side is
+  solid, and repurposes 6 unused House wall triangles and 2 unused House
+  spatial-grid donor cells in `HITS` into a 3-sided solid collision box in
+  cells `(20, 17)` and `(20, 18)`.
+- `overlay/stage139.ovl` shifts its 4 emitters, dynamic PMO transforms and
+  5 dynamic render entries into the 96-byte zero slack before the static
+  constructor (`+0x7A0..+0x7FF`), leaving `.text`, `StageInfo` and
+  `RenderInfo` in place, to add a 7th interaction point (`type = 6` at
+  `(10120, -704, 9100)`, `radius = 100`, facing east `0x4000`) and a 16th
+  static mesh render entry for `mesh[19]` (`0x13800001`). Verified in
+  PPSSPP on the EU disc.
+
 ## Paint
 
 `paint.stays` (randomfu only; Whetstone's discs have it as a Guild perk) keeps a
@@ -2361,15 +2416,8 @@ played.
 
 ## Monster List
 
-`monsterList.slainCaptured` changes the card the Monster List (the menu
-with the Combo List and Comrade Info) shows for a monster: its "No. Hunted"
-line becomes "Slain: n Captured: n".
-Nothing in the save changes; the counts are the ones the game keeps on any
-disc, so hunts from before the patch count, and the save still loads on an
-unmodified disc. It's an EBOOT patch (`src/patches/monster-list.ts`), no
-blob, so it doesn't cap Guild Cards.
-
-What it found (the EBOOT, statically on EU and matched on JP):
+What the game keeps (the EBOOT, statically on EU and matched on JP), which
+the Bestiary reads:
 
 - The save keeps slain and captured apart: a u16 per emID of captures at
   `save + 0x44CC` and of kills at `+0x46E8`, each capped at 9999, beside the
@@ -2378,17 +2426,61 @@ What it found (the EBOOT, statically on EU and matched on JP):
   by the kill and capture code, see "Monster health") are added to them.
 - A Monster List entry is a crown group, a list of emIDs (variants
   together). Two functions sum a group's slain and captured counts, and a
-  third adds them, capped at 9999: that's what the card shows, as message
-  90 ("No. Hunted:%d"), and whether it shows the record sizes.
+  third adds them, capped at 9999: that's what the game's card shows, as
+  message 90 ("No. Hunted:%d"), and whether it shows the record sizes.
 - The Guild Card's Monster Log stores only the sum, in 14 bits of the card
-  that is traded with other hunters, so it's left as it is.
+  that is traded with other hunters.
 
-The patch rewrites the two group sums as one function that returns both, a
-second that prints the line, and the sum in place. The card's line calls
-the new one and keeps the sum where the card reads it. The text is English
-on every disc, like Send All to Item Box's row: the game's message would
-need a second number. The card's window is 35 half-width columns; the line
-is at most 25 characters. Not yet seen in game.
+### Bestiary
+
+`monsterList.bestiary` guts the Monster List (START, Reference) and puts a
+monster book in its place, in quests and in the village, drawn full screen
+over the menu (`blob/bestiary.c`): the families and their monsters down a
+leather panel on the left, and on the right a stack of pages, the ones
+behind askew. The front page is the chosen monster's, one of three:
+
+- Overview: its name and family, the game's own description (EU and US;
+  JP discs have none in English), how many the hunter slew and captured
+  (the save's counts above), what it's weak to (up to three marks per
+  element) and its weakest spot to cutting.
+- Hitzones: a cutaway of the monster seen side on, each part coloured from
+  grey to red by how well the chosen kind of damage goes in (cut, impact,
+  shot or an element), and every part's values for all nine kinds.
+- Status: the poison, paralysis, sleep and KO build-up that sets each one
+  off, how much more it takes each time after, how long it lasts, and the
+  monster's base HP.
+
+Up and down pick a monster, left and right jump a family, L and R turn the
+page, △ and □ change the kind of damage. ○ goes back to Reference and
+START closes the menu, as for the game's list.
+
+Its table, `rf_bestiary` (`src/patches/bestiary.ts`), is built per disc:
+hitzones, base HP and tolerances from `game_task.ovl`'s monster table
+(they're only in memory during a quest, so the blob can't read them in the
+village), part names from mhfu-extract's monster overlay, names and
+descriptions from the disc's messages, and the cutaways from
+`src/bestiary-art.ts`, which `scripts/bestiary-art.mjs` draws from the
+site's monster models in their bind pose, each cell taking the hitzone
+row of the nearest hitbox capsule. Everything is drawn with the HUD's fills and the code-reading print.
+
+What it found (the EBOOT, EU addresses; the JP code is the same elsewhere):
+
+- Reference (EU 0x0881E92C), a START menu entry's `run(menu, buttons)`,
+  holds a list of three, the Combo List, the Monster List and Comrade Info:
+  its row at the menu's `+0x57F`, `+0x57E` set while one is open. Each
+  frame one is open it takes START (closing the menu) and ○ (back to its
+  list) itself, then runs the open one: the Monster List's
+  `run(menu, buttons)` (EU 0x088260D4).
+- Reference's draw (EU 0x088180CC, `draw(menu)`, which both START menus'
+  draws call by a jump table) draws its own list or the open one's: the
+  Monster List's `draw(menu)` (EU 0x08819E10).
+- The HUD's draw list takes about 3,600 fills a frame; the book draws
+  about 900 at most. The text printer keeps up to 128 runs a layer a frame,
+  and each colour code or line starts a run, so the hitzone table prints a
+  line per row with at most one colour change in it.
+
+Hook 8 takes the Monster List's run and draw calls, and the blob answers
+them in place of the game's: nothing of the game's list runs or draws.
 
 ## Faster start
 

@@ -466,6 +466,8 @@ export interface MenuSites {
   run: HookCall;
   /** The menu's layer draw, which draws nothing for the placeholder. */
   draw: HookCall;
+  /** Confirm button mask for this disc (0x4000 × on EU/US, 0x2000 ○ on JP). */
+  confirm?: number;
 }
 
 /** Both START menus' calls for hook 8, or why they can't be found. */
@@ -523,9 +525,16 @@ export function findMenuSites(vanillaEboot: Buffer, segment: Segment): MenuSites
   const id = vanillaEboot.readUInt16LE(segment.offset + (last - segment.vaddr));
   // The village's by where its ID is ($s2), in lobby_task's table.
   const villageIds = hiLo(at(vList! + 0x2c), at(vList! + 0x48));
+  // Village menu select checks `andi v0, v1, confirm` at vSelect + 8 (0x4000 EU/US, 0x2000 JP).
+  const confirm = at(vSelect! + 8) & 0xffff;
+  const confirmMask = confirm === 0x2000 || confirm === 0x4000 ? confirm : undefined;
   return [
-    { ...quest, placeholder: id },
-    { ...village, placeholder: villageIds + village.entry * 2 },
+    { ...quest, placeholder: id, ...(confirmMask !== undefined && { confirm: confirmMask }) },
+    {
+      ...village,
+      placeholder: villageIds + village.entry * 2,
+      ...(confirmMask !== undefined && { confirm: confirmMask }),
+    },
   ];
 }
 

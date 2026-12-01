@@ -43,7 +43,7 @@
 #define MIDDLE_Y (HEIGHT / 2)
 #define MAX_WORDS 2048   /* a block's commands; more is no block */
 #define MAX_VERTICES 4096 /* a primitive's */
-#define MAX_RANGES 16     /* a block's separate runs of vertices */
+#define MAX_RANGES 32     /* a block's separate runs of vertices */
 
 /* The display lists: which of two buffers is being filled, and the buffers. */
 #define LISTS_BUFFER 0x4
@@ -99,6 +99,7 @@ extern const u8 rf_ratio_pins[];
 extern const u8 rf_ratio_edges[];
 
 void rf_ratio_set(float factor) {
+  if (!(factor > 0.0f)) factor = 1.0f;
   const int wider = factor > 1.0f;
   back_x = wider ? factor : 1.0f;
   back_y = wider ? 1.0f : 1.0f / factor;
@@ -207,6 +208,10 @@ static int walk(u32 lists, u32 *commands, u32 words, struct bounds *found) {
       if (end ? x >= WIDTH - 1 && y >= HEIGHT - 1 : !x && !y) continue;
       x = squash(x + end, about_x, kx) - end;
       y = squash(y + end, about_y, ky) - end;
+      if (x < 0) x = 0;
+      if (x > WIDTH - 1) x = WIDTH - 1;
+      if (y < 0) y = 0;
+      if (y > HEIGHT - 1) y = HEIGHT - 1;
       commands[i] = (c & 0xff000000) | ((u32)x & 0x3ff) | (((u32)y & 0x3ff) << 10);
     } else if (op == GE_PRIM) {
       const u32 n = c & 0xffff;
@@ -232,7 +237,7 @@ static int walk(u32 lists, u32 *commands, u32 words, struct bounds *found) {
           p[1] = (s16)squash(p[1], about_y, ky);
         }
       }
-      if (!found && !note(&done, from, vertices)) return 1;
+      if (!found) note(&done, from, vertices);
     }
   }
   return 1;
@@ -331,7 +336,7 @@ void rf_ratio_init(u32 reason, u8 *save) {
 void rf_hook10(const u8 *camera, float *screen, u32 unused, const u8 *caller) {
   (void)camera;
   (void)unused;
-  if (held || caller == rf_ratio_sound) return;
+  if (held || (kx == ONE && ky == ONE) || caller == rf_ratio_sound) return;
   screen[0] = (float)MIDDLE_X + (screen[0] - (float)MIDDLE_X) * back_x;
   screen[1] = (float)MIDDLE_Y + (screen[1] - (float)MIDDLE_Y) * back_y;
 }

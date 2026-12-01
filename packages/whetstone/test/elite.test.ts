@@ -131,8 +131,11 @@ function quest(
     cpu.setU8(at + 0x1e8, em);
     cpu.setU16(at + 0x2e4, hp);
     cpu.setU16(at + 0x41e, max);
+    cpu.setU32(at + 0x270, f32(1.0));
     cpu.setU16(at + 0x274, 100);
     cpu.setU32(at + 0x380, f32(1.0));
+    cpu.setU32(at + 0x4b0, f32(1.0));
+    cpu.setU8(at + 0x4b9, 1);
     cpu.setU16(at + 0x570, em === LARGE ? 300 : 0);
     // Its own materials, as Giadrome's: 12 of them inside the entity.
     cpu.setU32(at + 0x58, at + 0x830);
@@ -154,14 +157,15 @@ function quest(
 
 test("an elite has more HP, attack, speed and size, and a shorter fuse for longer rage", () => {
   const q = quest(100);
-  const m = q.monster(0, LARGE, 300, 480);
+  const m = q.monster(0, LARGE, 480, 480);
   q.frame();
   assert.equal(q.cpu.u16(m + 0x41e), 720);
-  assert.equal(q.cpu.u16(m + 0x2e4), 450, "HP keeps its share of the gauge");
+  assert.equal(q.cpu.u16(m + 0x2e4), 720, "HP scales with max HP");
   near(fromF32(q.cpu.u32(m + 0x380)), 1.3);
   assert.equal(q.cpu.u8(m + 0x769), 10);
   assert.equal(q.cpu.u16(m + 0x570), 180);
-  assert.equal(q.cpu.u16(m + 0x274), 115);
+  assert.equal(q.cpu.u16(m + 0x274), 100, "Guild Card size record stays untouched");
+  near(fromF32(q.cpu.u32(m + 0x270)), 1.15);
   assert.deepEqual(q.resized, [m]);
 
   // Rage starts: it lasts half again as long, once.
@@ -178,14 +182,15 @@ test("the boosts hold when the game rewrites the fields, and leave a move's own 
   const q = quest(100);
   const m = q.monster(0);
   q.frame();
-  // Rage start writes the attack anew (row × rage), a reset puts the size back to 100.
+  // Rage start writes the attack anew (row × rage), a reset puts base scale back to 1.0.
   q.cpu.setU32(m + 0x380, f32(1.2));
-  q.cpu.setU16(m + 0x274, 100);
+  q.cpu.setU32(m + 0x270, f32(1.0));
   q.cpu.setU8(m + 0x769, 50);
   q.frame();
   q.frame();
   near(fromF32(q.cpu.u32(m + 0x380)), 1.2 * 1.3);
-  assert.equal(q.cpu.u16(m + 0x274), 115);
+  assert.equal(q.cpu.u16(m + 0x274), 100);
+  near(fromF32(q.cpu.u32(m + 0x270)), 1.15);
   assert.deepEqual(q.resized, [m, m]);
   assert.equal(q.cpu.u8(m + 0x769), 50);
   assert.equal(q.cpu.u16(m + 0x41e), 720, "max HP isn't raised twice");
@@ -469,7 +474,7 @@ const play = (q: ReturnType<typeof quest>, m: number, record: number, frame: num
   q.cpu.setU32(m + 0x90, f32(frame));
 };
 
-test("an elite recovers from a move 50% faster past its last hit, and turns 50% faster", () => {
+test("an elite recovers from a move 50% faster past its last hit, and turns 25% faster", () => {
   const q = quest(100, { tails: TAILS });
   const m = q.monster(0);
   play(q, m, 5, 60);
@@ -488,7 +493,7 @@ test("an elite recovers from a move 50% faster past its last hit, and turns 50% 
   assert.equal(q.cpu.u8(m + 0x769), 10);
   play(q, m, 2, 0);
   q.frame();
-  assert.equal(q.cpu.u8(m + 0x769), 50, "a turn is faster all through");
+  assert.equal(q.cpu.u8(m + 0x769), 25, "a turn gets half the recovery boost");
   // A move's own bonus that's faster stays.
   play(q, m, 5, 140);
   q.cpu.setU8(m + 0x769, 70);
@@ -568,4 +573,69 @@ test("recoveries are sped up only where game_task's speed code is the one they w
   assert.equal(tailSpeedProblem(task(speed)), null);
   assert.match(tailSpeedProblem(task()) ?? "", /speed code/);
   assert.match(tailSpeedProblem(task(speed, speed)) ?? "", /speed code/);
+});
+
+test("siege and repel-damaged monsters are excluded from elites and aggression", () => {
+  const q = quest(100, {
+    aggression: "relentless",
+    tails: { 7: "2:0 5:100", [LARGE]: "2:0 5:100" },
+  });
+  q.cpu.setU8(EXTERNS.rf_em_chunks + 7 * 0x1d0 + 0x14f, 1); // Lao-Shan Lung
+  const lao = q.monster(0, 7, 1000, 1000);
+  const repelled = q.monster(1, LARGE, 300, 480); // carried damage from a prior repel
+  idle(q, lao);
+  q.frame();
+  assert.equal(q.cpu.u16(lao + 0x41e), 1000, "siege monster never becomes elite");
+  assert.equal(q.cpu.u16(repelled + 0x41e), 480, "repel-damaged monster never becomes elite");
+  assert.equal(framesToThink(q, lao, 40), null, "siege monster keeps its idle");
+  play(q, lao, 5, 150);
+  q.frame();
+  assert.equal(q.cpu.u8(lao + 0x769), 0, "siege monster isn't sped up");
+});
+
+test("idle cap respects awareness and pause; rage speed scales tail start; 1% rares round up", () => {
+  const q = quest(100, { tails: TAILS });
+  // Set a 1% rare reward in the main table to confirm round-to-nearest (1 -> 2, not 1).
+  q.cpu.setU16(FILE + 0x300 + 4 * 6, 1);
+  const m = q.monster(0);
+  q.cpu.setU8(m + 0x4b9, 0); // unaware
+  idle(q, m);
+  assert.equal(framesToThink(q, m, 40), null, "unaware monster keeps its idle");
+  assert.equal(q.cpu.u16(FILE + 0x300 + 4 * 6), 2, "1% rare chance rounds up to 2%");
+
+  // Once spotted, idle cap activates, but stops counting while paused (clock frozen).
+  q.cpu.setU8(m + 0x4b9, 1);
+  for (let k = 0; k < 10; k++) q.frame();
+  const frozen = q.cpu.u32(QUEST + 0x10);
+  for (let k = 0; k < 30; k++) {
+    q.clock(frozen);
+    q.frame();
+    q.clock(frozen);
+  }
+  assert.equal(q.cpu.u8(m + 0x4b5), 0, "paused frames don't advance idle cap");
+
+  // Rage speed (1.2x) scales the tail threshold: 100 * 1.1 (elite) * 1.2 (rage) = 132.
+  q.cpu.setU32(m + 0x4b0, f32(1.2));
+  play(q, m, 5, 125);
+  q.frame();
+  assert.equal(q.cpu.u8(m + 0x769), 10, "before rage-adjusted tail start");
+  play(q, m, 5, 133);
+  q.frame();
+  assert.equal(q.cpu.u8(m + 0x769), 50, "past rage-adjusted tail start");
+});
+
+test("new_quest does not touch an unrelated quest that happens to share the boosted zenny", () => {
+  const q = quest(100);
+  q.cpu.setU16(FILE + 0x64, 60001);
+  q.monster(0);
+  q.frame();
+  const boostedZenny = q.cpu.u32(FILE + 0x54);
+  assert.equal(boostedZenny, ZENNY * 1.5);
+  // Start a different quest whose base zenny happens to equal the previous quest's boosted zenny.
+  q.load(90000);
+  q.cpu.setU16(FILE + 0x64, 60002);
+  q.cpu.setU32(FILE + 0x54, boostedZenny);
+  q.cpu.setU32(MANAGER + 0x1220, 0); // no monster yet
+  q.frame();
+  assert.equal(q.cpu.u32(FILE + 0x54), boostedZenny, "different quest ID is not reverted");
 });

@@ -31,7 +31,13 @@ class BlobSource implements RandomAccessSource {
   }
 
   read(offset: number, length: number): Buffer {
-    if (offset < 0 || offset + length > this.blob.size) {
+    if (
+      !Number.isInteger(offset) ||
+      !Number.isInteger(length) ||
+      offset < 0 ||
+      length < 0 ||
+      offset + length > this.blob.size
+    ) {
       throw new RangeError(`read past the end of the file at 0x${offset.toString(16)}`);
     }
     return Buffer.from(this.reader.readAsArrayBuffer(this.blob.slice(offset, offset + length)));
@@ -40,8 +46,31 @@ class BlobSource implements RandomAccessSource {
   close(): void {}
 }
 
+function checkFormat(source: BlobSource): void {
+  if (source.totalBytes < 8) {
+    throw new Error("This file is too small to be a PSP disc image (.iso).");
+  }
+  const head = source.read(0, 8);
+  const ascii4 = head.subarray(0, 4).toString("latin1");
+  if (ascii4 === "CISO") {
+    throw new Error("This is a compressed CSO image. Decompress it to an .iso file first.");
+  }
+  if (head.subarray(0, 8).toString("latin1") === "MComprHD") {
+    throw new Error("CHD images aren't supported. Convert it to an .iso file first.");
+  }
+  if (
+    (head[0] === 0x50 && head[1] === 0x4b && head[2] === 0x03 && head[3] === 0x04) ||
+    (head[0] === 0x37 && head[1] === 0x7a && head[2] === 0xbc && head[3] === 0xaf) ||
+    ascii4 === "Rar!"
+  ) {
+    throw new Error("This is an archive. Extract the .iso file inside it first.");
+  }
+}
+
 async function check(iso: File): Promise<Response> {
-  return { type: "checked", ...checkDisc(new Iso9660Reader(new BlobSource(iso))) };
+  const source = new BlobSource(iso);
+  checkFormat(source);
+  return { type: "checked", ...checkDisc(new Iso9660Reader(source)) };
 }
 
 async function run(request: Extract<Request, { type: "run" }>): Promise<Response> {
@@ -52,10 +81,20 @@ async function run(request: Extract<Request, { type: "run" }>): Promise<Response
     request.options,
     (line) => post({ type: "log", line }),
   );
+  const seenBuffers = new Set<ArrayBufferLike>();
   const segments: Segment[] | null =
-    result.segments?.map((s) =>
-      s.kind === "original" ? { start: s.start, end: s.end } : { data: new Uint8Array(s.data) },
-    ) ?? null;
+    result.segments?.map((s) => {
+      if (s.kind === "original") return { start: s.start, end: s.end };
+      const ownBuffer =
+        s.data.byteOffset === 0 &&
+        s.data.byteLength === s.data.buffer.byteLength &&
+        !seenBuffers.has(s.data.buffer);
+      if (ownBuffer) {
+        seenBuffers.add(s.data.buffer);
+        return { data: new Uint8Array(s.data.buffer, 0, s.data.byteLength) };
+      }
+      return { data: new Uint8Array(s.data) };
+    }) ?? null;
   return { type: "done", report: result.report, segments };
 }
 

@@ -169,19 +169,18 @@ export function linkBlob(
       .filter(
         ({ section }) =>
           (section.type === SHT_PROGBITS || section.type === SHT_NOBITS) &&
-          section.flags & SHF_ALLOC &&
-          section.size > 0,
+          section.flags & SHF_ALLOC,
       ),
   );
   pieces.sort((x, y) => rank(x.section) - rank(y.section));
   let cursor = base + BLOB_HEADER_BYTES;
   for (const { file, section, index } of pieces) {
-    cursor = Math.ceil(cursor / section.align) * section.align;
+    if (section.size > 0) cursor = Math.ceil(cursor / section.align) * section.align;
     file.placed.set(index, cursor);
     cursor += section.size;
   }
   // Common symbols (uninitialised globals without -fno-common) go last,
-  // unless an object defines the name; then they're that definition.
+  // unless an object defines the name; merge using max(size) and max(align).
   const definedNames = new Set(
     files.flatMap((file) =>
       file.symbols
@@ -189,15 +188,23 @@ export function linkBlob(
         .map((sym) => sym.name),
     ),
   );
-  const commons = new Map<string, number>();
+  const commonSpecs = new Map<string, { size: number; align: number }>();
   for (const file of files) {
     for (const sym of file.symbols) {
-      if (sym.shndx !== SHN_COMMON || commons.has(sym.name) || definedNames.has(sym.name)) continue;
+      if (sym.shndx !== SHN_COMMON || definedNames.has(sym.name)) continue;
       const align = Math.max(1, sym.value);
-      cursor = Math.ceil(cursor / align) * align;
-      commons.set(sym.name, cursor);
-      cursor += sym.size;
+      const prev = commonSpecs.get(sym.name);
+      commonSpecs.set(sym.name, {
+        size: prev ? Math.max(prev.size, sym.size) : sym.size,
+        align: prev ? Math.max(prev.align, align) : align,
+      });
     }
+  }
+  const commons = new Map<string, number>();
+  for (const [name, { size, align }] of commonSpecs) {
+    cursor = Math.ceil(cursor / align) * align;
+    commons.set(name, cursor);
+    cursor += size;
   }
   const tables = Object.entries(data).map(([name, table]) => {
     cursor = Math.ceil(cursor / 4) * 4;
@@ -225,7 +232,8 @@ export function linkBlob(
   for (const { bytes, at } of tables) bytes.copy(image, at - base);
 
   const globals = new Map<string, number>(commons);
-  const defined = new Set<string>(tables.map((t) => t.name));
+  const strong = new Set<string>(tables.map((t) => t.name));
+  const weakDefined = new Set<string>();
   for (const { name, at } of tables) globals.set(name, at);
   const valueOf = (file: ObjectFile, sym: Sym): number | null => {
     if (sym.shndx === SHN_ABS) return sym.value;
@@ -239,8 +247,15 @@ export function linkBlob(
       if (sym.shndx === SHN_COMMON) continue; // already in globals, or defined elsewhere
       const value = valueOf(file, sym);
       if (value === null) continue;
-      if (defined.has(sym.name)) throw new Error(`${sym.name} is defined twice`);
-      defined.add(sym.name);
+      if (sym.bind === STB_WEAK) {
+        if (!strong.has(sym.name) && !weakDefined.has(sym.name)) {
+          weakDefined.add(sym.name);
+          globals.set(sym.name, value);
+        }
+        continue;
+      }
+      if (strong.has(sym.name)) throw new Error(`${sym.name} is defined twice`);
+      strong.add(sym.name);
       globals.set(sym.name, value);
     }
   }
