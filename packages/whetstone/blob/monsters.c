@@ -151,17 +151,22 @@ static int in_tail(const u8 *m, u32 bonus) {
 }
 
 /*
- * Its animation `percent` faster while in_tail, at least: over the game's
- * own bonus, which is put back after. A game write is seen only as a value
- * other than ours: if a move set exactly the bonus written, the old one
- * comes back when the tail ends (the moves seen set 20 or 30).
+ * Its animation `percent` faster while in_tail, at least, and `haste`
+ * faster now: over the game's own bonus, which is put back after. A game
+ * write is seen only as a value other than ours: if a move set exactly the
+ * bonus written, the old one comes back when the tail ends (the moves seen
+ * set 20 or 30).
  */
-static void speed_up(u8 *m, u32 slot, u32 percent) {
+static void speed_up(u8 *m, u32 slot, u32 percent, u32 haste) {
   u8 now = m[SPEED_BONUS];
   if (sped[slot] && now != sped[slot]) sped[slot] = 0; /* the game set it again */
   u8 game = sped[slot] ? unsped[slot] : now;
   u32 want = game;
-  if (percent > want && *(s16 *)(m + HP) > 0 && in_tail(m, game)) want = percent > 255 ? 255 : percent;
+  if (*(s16 *)(m + HP) > 0) {
+    if (haste > want) want = haste;
+    if (percent > want && in_tail(m, game)) want = percent;
+  }
+  if (want > 255) want = 255;
   if (want == game) {
     if (sped[slot]) m[SPEED_BONUS] = game;
     sped[slot] = 0;
@@ -198,7 +203,7 @@ static void frame(u8 *hud) {
       fresh[slot] = 1;
     }
     alive[slot] = living;
-    rf_boost b = {0, 0, 0, 0, 0};
+    rf_boost b = {0, 0, 0, 0, 0, 0};
     for (u32 k = 0; k < BOOSTERS && boosters[k]; k++) boosters[k](m, slot, &b);
     fresh[slot] = 0;
     if (b.hp != hp_percent[slot] && max > 0 && *(s16 *)(m + HP) > 0) {
@@ -212,7 +217,7 @@ static void frame(u8 *hud) {
     if (b.attack || written[slot][0]) rescale(m, ATTACK, slot, 0, b.attack);
     if (b.defense || written[slot][1]) rescale(m, DEFENSE, slot, 1, b.defense);
     cut_idle(m, slot, b.idle);
-    speed_up(m, slot, b.speed);
+    speed_up(m, slot, b.speed, b.haste);
   }
 }
 

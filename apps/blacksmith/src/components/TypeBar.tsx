@@ -206,6 +206,7 @@ export default function TypeBar<T extends string | number>({
                 return href ? (
                   <Link
                     key={option}
+                    prefetch={false}
                     href={href(option)}
                     aria-current={active ? "page" : undefined}
                     onClick={() => setOpen(false)}

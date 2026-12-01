@@ -35,6 +35,7 @@ export default function WeaponModelViewer({ src, label, type, pair }: Props) {
         label={name}
         hunter={onHunter ? type : undefined}
         pair={!onHunter && pair}
+        shieldApart={!onHunter && (type === "lance" || type === "gunlance")}
         controls={
           <button
             type="button"

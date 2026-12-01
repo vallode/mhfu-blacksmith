@@ -7,6 +7,7 @@
  * blob features to link in the same loader.
  */
 import type { Edits } from "./edits.js";
+import { parseOvl } from "mhfu-extract/src/container/ovl.js";
 import { loadEmOverlays, type GameData } from "./game/load.js";
 import { monsterNames } from "./names.js";
 import { DEMO_OBJECTS } from "./blob/demo-object.js";
@@ -24,6 +25,7 @@ import {
   tailSpeedProblem,
 } from "./patches/aggression.js";
 import { bootReport, patchBoot } from "./patches/boot.js";
+import { buildTigrexCombos, combosObjects, combosReport } from "./patches/combos.js";
 import { addButtonIcons } from "./patches/button-icons.js";
 import {
   aspectFactor,
@@ -80,6 +82,7 @@ import { findKeyQuestSites, keyQuestsObjects, keyQuestsReport } from "./patches/
 import { menuObjects, prepareMenu } from "./patches/menu.js";
 import { keepMonstersInReach, makeMonstersAggressive, readScripts } from "./patches/monster-ai.js";
 import { findMonsterHpExterns, monsterHpObjects } from "./patches/monster-hp.js";
+import { hallEquipmentReport, patchHallEquipment } from "./patches/hall-equipment.js";
 import { monsterListReport, patchMonsterList } from "./patches/monster-list.js";
 import { disableOnline, offlineReport } from "./patches/no-online.js";
 import { addNodeMap } from "./patches/node-map.js";
@@ -475,8 +478,48 @@ export function applyMods(
         motionTails ||= tailsWhy === null;
       }
     }
+    // Combos: Tigrex's new scripts, on the same monster list; cancels need the AI gate the idle cap uses.
+    let combos = false;
+    let combosData: Buffer | null = null;
+    if (settings["monsterAi.combos"]) {
+      // The scripts as the shuffles so far left them (a randomizer's reroll).
+      const emNow = new Map(
+        [...loadEmOverlays(game)].map(([id, f]) => [
+          id,
+          { index: f.index, ovl: parseOvl(edits.dataFileNow(f.index)) },
+        ]),
+      );
+      const built = buildTigrexCombos(game.gameTask, emNow);
+      const found =
+        typeof sites === "string"
+          ? sites
+          : typeof built === "string"
+            ? built
+            : (idleCapProblem(ovl.reader.buf) ??
+              findMonsterHpExterns(
+                game.eboot!,
+                sites.segment,
+                sites.gauges,
+                ovl.reader.buf,
+                ovl,
+                mode === "off" ? "always" : mode,
+              ));
+      if (typeof found === "string") reports.push(notApplied("Monster combos", found));
+      else if (typeof built !== "string") {
+        const { rf_game_task, rf_monsters, rf_em_chunks } = found;
+        objects.push(...combosObjects());
+        Object.assign(externs, {
+          rf_game_task: rf_game_task!,
+          rf_monsters: rf_monsters!,
+          rf_em_chunks: rf_em_chunks!,
+        });
+        combosData = built.data;
+        combos = true;
+      }
+    }
     const data: Record<string, Buffer> = {};
     for (const part of parts) Object.assign(data, part.data);
+    if (combosData) data.rf_combo_data = combosData;
     if (motionTails) data.rf_motion_tails = encodeMotionTails();
     // Poogie only needs the pad hook, so it doesn't wait on the HUD and reward code matching.
     const hookSites =
@@ -717,6 +760,7 @@ export function applyMods(
         parts.length > 0 ||
         elites ||
         aggressionIdle ||
+        combos ||
         luck ||
         keys ||
         hit ||
@@ -882,6 +926,12 @@ export function applyMods(
       reports.push(loader);
       if (ratio && loader.applied && (!wentLean || ratioWanted)) ratio.patch(edits.eboot());
       if (aggressionIdle && loader.applied) pausesWhy = null;
+      if (combos)
+        reports.push(
+          loader.applied
+            ? combosReport()
+            : notApplied("Monster combos", "the code loader didn't go in"),
+        );
       // A lean loader leaves out the camera's code when its options are off.
       cameraLinked = loader.applied && camera && (cameraWanted || !wentLean);
       // Its code is always optional: the EBOOT patch alone carries the disc's
@@ -1103,6 +1153,9 @@ export function applyMods(
 
   if (settings["mods.nodeMap"]) reports.push(addNodeMap(game, edits));
   if (settings["paint.stays"]) reports.push(paintReport(patchPaintStays(game.gameTask, edits)));
+  if (settings["hall.equipment"]) {
+    reports.push(hallEquipmentReport(patchHallEquipment(game.lobbyTask, edits)));
+  }
   if (settings["monsterList.slainCaptured"]) {
     reports.push(monsterListReport(patchMonsterList(game.eboot, edits)));
   }

@@ -35,6 +35,7 @@ function GroupNames({ group }: { group: CrownGroupProgress }) {
             {monster ? (
               <Link
                 href={`/monsters/${monster.category}/${monster.slug}/`}
+                prefetch={false}
                 className="text-white hover:text-stat"
               >
                 {label}

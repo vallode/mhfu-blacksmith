@@ -5,8 +5,8 @@ import { LAST_WEAPON_SCRIPT } from "@/lib/last-weapon";
 import { DEFAULT_IMAGE, SITE_DESCRIPTION, SITE_NAME, SITE_URL, THEME_COLOR } from "@/lib/seo";
 import AppShell from "@/components/AppShell";
 import GlobalSearch from "@/components/GlobalSearch";
-import PreloadIcons from "@/components/PreloadIcons";
 import OfflineNavGuard from "@/components/OfflineNavGuard";
+import DeployUpdates from "@/components/DeployUpdates";
 import SaveSyncReconnect from "@/components/SaveSyncReconnect";
 import { SaveProvider } from "@/context/SaveContext";
 import { HunterProgressProvider } from "@/context/HunterProgressContext";
@@ -53,7 +53,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <script dangerouslySetInnerHTML={{ __html: LAST_WEAPON_SCRIPT }} />
       </head>
       <body>
-        <PreloadIcons />
         <PreferencesProvider>
           <LanguageProvider>
             <SaveProvider>
@@ -67,6 +66,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                         </AppShell>
                         <GlobalSearch />
                         <SaveSyncReconnect />
+                        <DeployUpdates />
                       </FileSyncProvider>
                     </PpssppLinkProvider>
                   </OfflineProvider>

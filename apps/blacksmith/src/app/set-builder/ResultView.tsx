@@ -536,6 +536,7 @@ function PieceSheet({
                   <li key={a.id}>
                     <Link
                       href={a.href}
+                      prefetch={false}
                       className={cn(
                         pressable,
                         "flex min-h-[4.4rem] items-center gap-[0.8rem] border-b border-white/10 px-[0.4rem] text-small",
@@ -552,7 +553,11 @@ function PieceSheet({
               </ul>
             </div>
           )}
-          <Link href={p.href} className="text-small text-white/70 underline hover:text-white">
+          <Link
+            href={p.href}
+            prefetch={false}
+            className="text-small text-white/70 underline hover:text-white"
+          >
             {text.openPage(name)}
           </Link>
           <div className="flex flex-col gap-[0.6rem] border-t border-white/15 pt-[1.2rem]">

@@ -106,7 +106,12 @@ function RowStars({ hub, stars }: { hub: QuestHubSlug; stars: number }) {
 function BoardBackRow({ hub }: { hub: QuestHubSlug }) {
   const t = useT().quests;
   return (
-    <Link href="/quests/" className="list-row" aria-label={t.board.backToBoards(t.hubs[hub])}>
+    <Link
+      href="/quests/"
+      prefetch={false}
+      className="list-row"
+      aria-label={t.board.backToBoards(t.hubs[hub])}
+    >
       <Icon type="arrow" alt="" />
       <p className="truncate text-stat">{t.hubs[hub]}</p>
     </Link>
@@ -127,7 +132,7 @@ export function QuestBoardsShell({ children }: { children: React.ReactNode }) {
           {/* Inset 13px, like the lists in TreeScroll (items, decorations). */}
           <nav aria-label={t.board.boards} className="flex flex-col pl-[13px]">
             {QUEST_HUBS.map((h) => (
-              <Link key={h.slug} href={`/quests/${h.slug}/`} className="list-row">
+              <Link key={h.slug} href={`/quests/${h.slug}/`} prefetch={false} className="list-row">
                 <Icon type="ticket" alt="" />
                 <p className="truncate">{t.hubs[h.slug]}</p>
               </Link>
@@ -270,6 +275,7 @@ export default function QuestHubShell({
                   key={q.id}
                   data-quest={q.id}
                   href={questHref(q)}
+                  prefetch={false}
                   aria-current={q.id === id ? "page" : undefined}
                   className={cn("list-row", q.id === id && "bg-(image:--gradient-hover-glow)")}
                 >

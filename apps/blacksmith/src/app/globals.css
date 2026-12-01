@@ -241,6 +241,12 @@
   --animate-hover-glow: none;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --animate-hover-glow: none;
+  }
+}
+
 @property --glow-alpha {
   syntax: "<number>";
   inherits: false;
@@ -550,6 +556,7 @@
   font-family: "BIZ UDGothic";
   font-style: normal;
   font-weight: 400;
+  font-display: swap;
   src: url("/fonts/biz-udgothic-latin-400-normal.woff2") format("woff2");
 }
 
@@ -580,8 +587,7 @@ body {
 
   /* Fixed full-viewport background image */
   &::before {
-    background: center / cover no-repeat url("/images/bg.png");
-    background-attachment: fixed;
+    background: center / cover no-repeat url("/images/bg.webp");
     content: "";
     display: block;
     height: 100%;
