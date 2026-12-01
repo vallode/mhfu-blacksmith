@@ -286,6 +286,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     points: [
       "Hold L and press D-pad left or right for the next monster",
       "Press L twice for the game's own L",
+      "Target mark in the START menu picks the reticle: brackets, ticks, a dot, or a bracket at the monster's feet",
     ],
     inGame: true,
     type: {

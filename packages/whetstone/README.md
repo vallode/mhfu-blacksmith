@@ -647,12 +647,21 @@ following it as it moves, then leaves the camera; `follow` keeps facing it
 until L twice, a D-pad turn, or the target leaves the area or falls.
 
 While the camera has a target it's marked on screen with a small reticle,
-and for 0.6 s after, fading: four amber corner brackets, 20 pixels square
-at any distance, in the HUD's translucent fill on the HUD hook. It sits
-where the monster stands, raised to its body's height, the middle of its
-joints' heights, eased slowly (4% a frame), so it holds still while the
-monster swings its head and tail. The START menu's Target mark setting
-turns it off (`camera_mark` in Whetstone's save data). A monster's joints
+and for 0.6 s after, fading, the same size at any distance, in amber in the
+HUD's translucent fill on the HUD hook. The START menu's Target mark setting
+picks it (`camera_mark` in Whetstone's save data; a save from before the
+shapes, ON, keeps the brackets):
+
+- **BRACKETS** (the default): four corner brackets, 20 pixels square.
+- **TICKS**: four ticks pointing in from the same square's sides.
+- **DOT**: a 4-pixel square.
+- **GROUND**: a bracket, ⌊ ⌋, 26 pixels wide on the ground under the monster.
+- **OFF**.
+
+The first three sit where the monster stands, raised to its body's height,
+the middle of its joints' heights, eased slowly (4% a frame), so they hold
+still while the monster swings its head and tail; GROUND sits where it
+stands, which holds still on its own. A monster's joints
 are `+0x190` (0x250 bytes each, the world matrix at +0xD0) and their count
 is the u32 at `+0x1A4` (48 for a Rathalos, 16 for a Velocidrome, in
 savestates). An arrow over the monster and a ring at its middle were tried
@@ -2439,8 +2448,8 @@ over the menu (`blob/bestiary.c`): the families and their monsters down a
 leather panel on the left, and on the right a stack of pages, the ones
 behind askew. The front page is the chosen monster's, one of three:
 
-- Overview: its name and family, the game's own description (EU and US;
-  JP discs have none in English), how many the hunter slew and captured
+- Overview: its name and family, the game's own description (read from
+  EU and US discs, built in for JP), how many the hunter slew and captured
   (the save's counts above), what it's weak to (up to three marks per
   element) and its weakest spot to cutting.
 - Hitzones: a cutaway of the monster seen side on, each part coloured from

@@ -52,7 +52,7 @@ const optionSteps: Step[] = [
     icon: "ticket",
     tint: "var(--color-gem-green)",
     sections: ["Reward screen", "Quest end", "Key quests", "Monster List"],
-    intro: "Less waiting after a hunt, and more on the quest board and Monster List.",
+    intro: "Less waiting after a hunt, a ★ on the key quests, and the Bestiary.",
   },
   {
     id: "village",

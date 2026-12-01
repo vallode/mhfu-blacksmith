@@ -33,12 +33,14 @@
  * falls.
  *
  * The target is marked on screen, on the HUD hook, while the camera has it
- * (and for a moment after, fading): a small reticle of corner brackets, the
- * same size at any distance (Target mark in the START menu turns it off).
- * It sits where the monster stands, raised to the height of its body (the
- * middle of its joints, eased slowly), so it holds still as the monster
- * moves its head and tail; the renderer's view and projection put it on
- * screen as hitboxes.c does.
+ * (and for a moment after, fading): a small reticle, the same size at any
+ * distance, chosen with Target mark in the START menu: corner brackets,
+ * four ticks pointing in, a dot, a bracket at the monster's feet, or none.
+ * The first three sit where the monster stands, raised to the height of its
+ * body (the middle of its joints, eased slowly), so they hold still as the
+ * monster moves its head and tail; the bracket at its feet sits where it
+ * stands. The renderer's view and projection put it on screen as hitboxes.c
+ * does.
  *
  * Built with the FPU (single precision only), like camera.c. Floats are
  * never live across a game call: the mark is worked out into `rects` first,
@@ -101,8 +103,11 @@ u32 sceKernelGetSystemTimeLow(void);
 #define TURN 65536.0f / 6.2831853f
 
 #define MARK_OFF 0
-#define MARK_ON 1
-#define MARKS 2
+#define MARK_BRACKETS 1 /* a save from before the shapes has 2, ON: the brackets */
+#define MARK_TICKS 2
+#define MARK_DOT 3
+#define MARK_GROUND 4
+#define MARKS 5
 
 static u32 mode(void) {
   const struct rf_save_data *d = rf_save_data();
@@ -110,11 +115,11 @@ static u32 mode(void) {
   return chosen && chosen <= MODES ? chosen - 1 : (u32)rf_camera_target - 1;
 }
 
-/* The mark: as chosen in game, else on. */
+/* The mark: as chosen in game, else the brackets. */
 static u32 mark(void) {
   const struct rf_save_data *d = rf_save_data();
   u32 chosen = d ? d->camera_mark : 0;
-  return chosen && chosen <= MARKS ? chosen - 1 : MARK_ON;
+  return chosen && chosen <= MARKS ? chosen - 1 : MARK_BRACKETS;
 }
 
 static int in_ram(const void *p) {
@@ -279,6 +284,10 @@ static void yaw(u8 *arg) {
 #define RETICLE 10   /* half the reticle's side, in pixels */
 #define ARM 6        /* each corner's arms */
 #define BAR 2        /* and how thick */
+#define TICK 5       /* each tick's length, pointing in from the reticle's side */
+#define DOT 2        /* half the dot's side */
+#define FEET 13      /* half the bracket at the feet's width */
+#define FOOT 5       /* its ends' height, above its bar */
 #define LIFT_EASE 0.04f /* a frame, how far the mark's height moves to the body's */
 
 static struct {
@@ -345,26 +354,38 @@ static float body_height(const u8 *m, u32 now) {
 
 static s32 reticle_x, reticle_y; /* its middle */
 
-/* Corner brackets, the same size whatever the distance, at the monster's body. */
-static int reticle(const u8 *renderer, const u8 *m, u32 now) {
+/* The chosen mark, the same size whatever the distance, at the monster's body or its feet. */
+static int reticle(const u8 *renderer, const u8 *m, u32 now, u32 shape) {
   const float *at = (const float *)(m + POSITION);
-  const float p[3] = {at[0], at[1] + body_height(m, now), at[2]};
+  const float p[3] = {at[0], at[1] + (shape == MARK_GROUND ? 0 : body_height(m, now)), at[2]};
   float fx, fy;
   if (!project(renderer, p, &fx, &fy)) return 0;
   const s32 x = (s32)(fx + 0.5f), y = (s32)(fy + 0.5f);
   const s32 l = x - RETICLE, t = y - RETICLE, r = x + RETICLE, b = y + RETICLE;
   rect_count = 0;
-  rect(l, t, ARM, BAR), rect(l, t + BAR, BAR, ARM - BAR);
-  rect(r - ARM, t, ARM, BAR), rect(r - BAR, t + BAR, BAR, ARM - BAR);
-  rect(l, b - BAR, ARM, BAR), rect(l, b - ARM, BAR, ARM - BAR);
-  rect(r - ARM, b - BAR, ARM, BAR), rect(r - BAR, b - ARM, BAR, ARM - BAR);
+  if (shape == MARK_TICKS) {
+    rect(x - BAR / 2, t, BAR, TICK), rect(x - BAR / 2, b - TICK, BAR, TICK);
+    rect(l, y - BAR / 2, TICK, BAR), rect(r - TICK, y - BAR / 2, TICK, BAR);
+  } else if (shape == MARK_DOT) {
+    rect(x - DOT, y - DOT, 2 * DOT, 2 * DOT);
+  } else if (shape == MARK_GROUND) {
+    /* ⌊ ⌋, its bar on the ground under the monster. */
+    rect(x - FEET, y - FOOT, BAR, FOOT), rect(x - FEET, y, ARM + 1, BAR);
+    rect(x + FEET - BAR, y - FOOT, BAR, FOOT), rect(x + FEET - ARM - 1, y, ARM + 1, BAR);
+  } else {
+    rect(l, t, ARM, BAR), rect(l, t + BAR, BAR, ARM - BAR);
+    rect(r - ARM, t, ARM, BAR), rect(r - BAR, t + BAR, BAR, ARM - BAR);
+    rect(l, b - BAR, ARM, BAR), rect(l, b - ARM, BAR, ARM - BAR);
+    rect(r - ARM, b - BAR, ARM, BAR), rect(r - BAR, b - ARM, BAR, ARM - BAR);
+  }
   reticle_x = x;
   reticle_y = y;
   return 1;
 }
 
 static void draw(u8 *hud) {
-  if (mark() != MARK_ON || !game_task_loaded()) return;
+  const u32 shape = mark();
+  if (shape == MARK_OFF || !game_task_loaded()) return;
   const u32 now = sceKernelGetSystemTimeLow();
   const s32 left = (s32)(marked_until - now);
   if (left <= 0 || left > LINGER) return;
@@ -372,7 +393,7 @@ static void draw(u8 *hud) {
   const u8 *hunter = *(u8 **)(hud + HUD_HUNTER);
   if (!in_ram(renderer) || !in_ram(hunter) || target == NONE) return;
   const u8 *m = monster(target, hunter);
-  if (!m || m != targeted || !reticle(renderer, m, now)) return;
+  if (!m || m != targeted || !reticle(renderer, m, now, shape)) return;
   /* Full while the camera has it, then fading. */
   const u32 alpha = state != MODE_OFF ? 0xc0 : (u32)(0xc0 * (u32)left / LINGER);
   /* On another screen ratio, its shape is kept about its own middle: it stays on the body. */
@@ -396,7 +417,7 @@ static void set(u32 c) {
   state = MODE_OFF;
 }
 
-static const char *const mark_names[MARKS] = {"OFF", "ON"};
+static const char *const mark_names[MARKS] = {"OFF", "BRACKETS", "TICKS", "DOT", "GROUND"};
 
 static void set_mark(u32 c) {
   struct rf_save_data *d = rf_save_data();
@@ -405,7 +426,7 @@ static void set_mark(u32 c) {
 
 static const struct rf_setting mark_setting = {
     "Target mark",
-    "Mark the monster the target\ncamera turns to with a\nreticle.",
+    "Mark the monster the target\ncamera turns to: corner\nbrackets, ticks, a dot, or\na bracket at its feet.",
     mark_names,
     MARKS,
     mark,

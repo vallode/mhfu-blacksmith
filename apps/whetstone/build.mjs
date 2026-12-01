@@ -15,6 +15,10 @@
  *
  *   pnpm build
  *
+ * The link-preview tags need absolute URLs, so `%SITE_URL%` in the pages is
+ * filled in, and the picture they show (social-card.png, drawn by
+ * social-card.mts) is copied in.
+ *
  * It imports TypeScript (whetstone), so it runs under tsx:
  * `node --import tsx build.mjs`.
  */
@@ -104,6 +108,13 @@ const rootRule = [
 
 // ---------------------------------------------------------------- the pages
 
+/**
+ * Where the pages are served, for their link-preview tags, which need
+ * absolute URLs. SITE_URL overrides it for a build served elsewhere (a
+ * preview), so its link previews show that build's card.
+ */
+const siteUrl = (process.env.SITE_URL || "https://whetstone.vallode.com").replace(/\/$/, "");
+
 const style = readFileSync(path.join(web, "style.css"), "utf8");
 const head = readFileSync(path.join(web, "head.html"), "utf8");
 const masthead = readFileSync(path.join(web, "masthead.html"), "utf8");
@@ -128,7 +139,8 @@ for (const [page, href] of Object.entries(pages)) {
     .replace("<!--HEAD-->", withoutComment(head))
     .replace("<!--MASTHEAD-->", withoutComment(masthead))
     .replace(link, `<a href="${href}" aria-current="page">`)
-    .replace("/*STYLE*/", `${rootRule}\n${style.trim()}`);
+    .replace("/*STYLE*/", `${rootRule}\n${style.trim()}`)
+    .replaceAll("%SITE_URL%", siteUrl);
   writeFileSync(path.join(dist, page), html);
 }
 
@@ -179,6 +191,8 @@ for (const image of [
 ]) {
   copyFileSync(path.join(web, image), path.join(dist, "images", image));
 }
+// The link-preview picture (og:image), drawn by social-card.mts.
+copyFileSync(path.join(web, "social-card.png"), path.join(dist, "images", "social-card.png"));
 copyFileSync(path.join(web, "LICENSE"), path.join(dist, "LICENSE.txt"));
 // Response headers for Cloudflare (see the file).
 copyFileSync(path.join(web, "_headers"), path.join(dist, "_headers"));

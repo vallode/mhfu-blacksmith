@@ -7,7 +7,8 @@
 import { Buffer } from "buffer";
 import { Iso9660Reader } from "mhfu-extract/src/container/iso9660.js";
 import type { RandomAccessSource } from "mhfu-extract/src/container/source.js";
-import { checkDisc } from "whetstone/src/game/load.js";
+import { DataBin } from "whetstone/src/disc/databin.js";
+import { DATA_BIN_PATH, checkDisc } from "whetstone/src/game/load.js";
 import { runWhetstone } from "whetstone/src/run.js";
 import { applyWhetstoneSettings, defaultWhetstoneSettings } from "whetstone/src/settings.js";
 import type { Request, Response, Segment } from "./protocol.js";
@@ -67,10 +68,33 @@ function checkFormat(source: BlobSource): void {
   }
 }
 
+const NOT_A_PSP_DISC =
+  "This isn't a PSP disc image. Choose the .iso file of your Monster Hunter Freedom Unite disc.";
+
 async function check(iso: File): Promise<Response> {
   const source = new BlobSource(iso);
   checkFormat(source);
-  return { type: "checked", ...checkDisc(new Iso9660Reader(source)) };
+  let reader: Iso9660Reader;
+  let disc: ReturnType<typeof checkDisc>;
+  try {
+    reader = new Iso9660Reader(source);
+    disc = checkDisc(reader);
+  } catch {
+    // Not ISO 9660, or no PARAM.SFO: some other kind of file or disc.
+    throw new Error(NOT_A_PSP_DISC);
+  }
+  // FUComplete is the JP disc with its DATA.BIN stored without the cipher.
+  let fuc = false;
+  if (disc.region === "jp") {
+    try {
+      const entry = reader.stat(DATA_BIN_PATH);
+      const base = entry.lba * 2048;
+      fuc = !new DataBin((o, n) => source.read(base + o, n), entry.size, "jp").encrypted;
+    } catch {
+      // Left for the run to report: the check only names the disc.
+    }
+  }
+  return { type: "checked", ...disc, fuc };
 }
 
 async function run(request: Extract<Request, { type: "run" }>): Promise<Response> {

@@ -68,6 +68,12 @@ const urls: string[] = [];
 
 const discOk = () => disc?.supported === true;
 
+/** The checked disc as players know it: "FUComplete (ULJM05500)", "ULES01213 (EU)". */
+function discName(d: Extract<Response, { type: "checked" }>): string {
+  if (d.fuc) return `FUComplete (${d.discId})`;
+  return `${d.discId ?? "This disc"}${d.region ? ` (${d.region.toUpperCase()})` : ""}`;
+}
+
 // ---------------------------------------------------------------- the worker
 
 let worker: Worker | null = null;
@@ -176,7 +182,9 @@ function save(): void {
   }
 }
 
+/** The settings the player had last time, or on a first visit the first preset's. */
 function restore(): void {
+  settings = presetSettings(PRESETS[0]!);
   try {
     const stored = JSON.parse(localStorage.getItem(STORE) ?? "{}") as {
       settings?: Record<string, unknown>;
@@ -187,7 +195,7 @@ function restore(): void {
     const kept = Object.fromEntries(Object.entries(stored.settings).filter(([k]) => known.has(k)));
     settings = pageSettings(applyWhetstoneSettings(defaultWhetstoneSettings(), kept));
   } catch {
-    // Missing or damaged: keep the defaults.
+    // Damaged: keep the first preset's.
   }
 }
 
@@ -488,9 +496,7 @@ function renderSummary(preset: Preset | undefined): void {
 
   group(byId("game"), [
     {
-      text: iso
-        ? `${iso.name}${disc?.discId ? ` · ${disc.discId} (${disc.region?.toUpperCase()})` : ""}`
-        : "No disc image yet",
+      text: iso ? `${iso.name}${disc?.discId ? ` · ${discName(disc)}` : ""}` : "No disc image yet",
       off: !iso,
     },
   ]);
@@ -577,7 +583,11 @@ function downloadNow(): void {
   for (const s of STEPS) {
     if (s.id === "review" || s.id === "run") break;
     reached.add(s.id);
-    if (blocker(s.id)) return go(s.id);
+    const reason = blocker(s.id);
+    if (reason) {
+      go(s.id);
+      return say($("nav-status"), reason, "err");
+    }
   }
   reached.add("review");
   void run(false);
@@ -635,11 +645,10 @@ async function checkFiles(): Promise<void> {
   }
   if (r.type !== "checked") return;
   disc = r;
-  const region = r.region ? ` (${r.region.toUpperCase()})` : "";
   checked(
     r.supported
-      ? `${r.discId}${region} is supported. Ready when you are!`
-      : `${r.discId ?? "This disc"}${region} isn't supported (the EU, US, JP and FUC discs are).`,
+      ? `${discName(r)} is supported. Ready when you are!`
+      : `${discName(r)} isn't supported (the EU, US, JP and FUC discs are).`,
     r.supported ? "ok" : "err",
   );
   render();
@@ -700,7 +709,7 @@ async function run(dryRun: boolean): Promise<void> {
   for (const url of urls.splice(0)) URL.revokeObjectURL(url);
   $("downloads").replaceChildren();
   $("log").textContent = "";
-  $<HTMLDetailsElement>("log-wrap").open = true;
+  $<HTMLDetailsElement>("log-wrap").open = false;
   $("report-wrap").hidden = true;
   go("run");
   say($("run-status"), dryRun ? "Reading the disc…" : "Patching… this takes a moment.", "busy");
@@ -740,10 +749,8 @@ async function run(dryRun: boolean): Promise<void> {
       "Download log",
     );
     logLink.className = "button";
-    logLink.prepend(icon({ icon: "scroll" }));
     links.push(logLink);
     $("downloads").replaceChildren(...links);
-    $<HTMLDetailsElement>("log-wrap").open = false;
     say(
       $("run-status"),
       dryRun ? "Preview ready. Happy with it?" : "Done! Download your ISO and good hunting.",
@@ -751,6 +758,7 @@ async function run(dryRun: boolean): Promise<void> {
     );
   } catch (error) {
     $("log").textContent += `\nError: ${(error as Error).message}\n`;
+    $<HTMLDetailsElement>("log-wrap").open = true;
     say($("run-status"), (error as Error).message, "err");
   } finally {
     busy = false;
@@ -774,10 +782,16 @@ function init(): void {
   $("next").addEventListener("click", () => step(1));
 
   $("apply-paste").addEventListener("click", () => {
-    try {
-      const { settings: decoded, version } = decodeWhetstoneSettings(
-        $<HTMLInputElement>("paste").value,
+    const pasted = $<HTMLInputElement>("paste").value.trim();
+    if (pasted.startsWith("RF")) {
+      return say(
+        $("share-status"),
+        "That's a RandomFU settings string: load it on randomfu.vallode.com. Whetstone's start with WS.",
+        "err",
       );
+    }
+    try {
+      const { settings: decoded, version } = decodeWhetstoneSettings(pasted);
       settings = pageSettings(decoded);
       render();
       say(

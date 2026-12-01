@@ -160,10 +160,15 @@ menus well inside it), and a stub can be any size.
 Hook 8's calls in `game_task` skip the gate: their `jal` goes straight to
 their entry in the blob. `game_task` only runs in a quest, after a save load
 has loaded the blob, so they need no fallback, and cost the cave nothing.
-So do calls a feature marks `afterSave` (`HookCall`), which the game makes
-only with a save loaded: the Felyne Kitchen menu's draws (`hall-meals.ts`).
-Guild perks takes about 30 of them, which wouldn't fit through the gate. With every option on, the
-loader and the gate take 243 of the cave's 276 words; the code loader's
+So do calls in `lobby_task`, the village's, which only runs once a save is
+loaded or a new game started (the title screen and Load Game are
+`demo_task` and `cont_task`): the hall's table and drink, the smithy's
+pips, the Item Box's and Hair & Clothes' new rows. And so do calls a
+feature marks `afterSave` (`HookCall`), which the game makes only with a
+save loaded: the Felyne Kitchen menu's draws (`hall-meals.ts`). Guild
+perks takes about 30 of them, which wouldn't fit through the gate. With
+every option on, the loader and the gate take 251 of the cave's 276 words
+on every disc (EU, US, JP, FUC); the code loader's
 build log line says how many a disc used (`cave n of m words`). The gate keeps the call's
 arguments and `$ra`, using only `$t4`-`$t7` (the game is EABI, which passes
 a 5th to 8th argument in `$t0`-`$t3`).

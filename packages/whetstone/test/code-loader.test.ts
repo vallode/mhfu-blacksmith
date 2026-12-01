@@ -573,6 +573,47 @@ test("addCodeLoader points lobby_task's quest card call at the cave's gate to ho
   }
 });
 
+test("addCodeLoader points lobby_task's hook calls straight at the blob, as game_task's, with no gate in the cave", () => {
+  const lobbyTask: LoadedOverlay = { index: 9, ovl: { loadBase: 0 } as LoadedOverlay["ovl"] };
+  const other: LoadedOverlay = { index: 10, ovl: { loadBase: 0 } as LoadedOverlay["ovl"] };
+  const run = (hooksLobby: boolean) => {
+    const g = syntheticGame();
+    const at = (offset: number) => g.OFFSET + offset;
+    PAD_READ_SIGNATURE.forEach((w, k) => g.elf.writeUInt32LE(w, at(0xd80 + k * 4)));
+    g.elf.writeUInt32LE(0x0c000000 | ((g.VADDR + 0xd00) >>> 2), at(0xd80 + 0x14));
+    const pads = findPadSites(g.elf);
+    assert.ok(typeof pads !== "string", String(pads));
+    const report = addCodeLoader(g.elf, g.sub, g.edits, {
+      objects: decodeObjects(RUNTIME_OBJECTS),
+      hooks: {
+        sites: pads,
+        ...(hooksLobby && { lobbyTask }),
+        calls: [
+          { call: 0x20, target: 0x09a7b790, overlay: lobbyTask },
+          { call: 0x20, target: 0x09a7b790, overlay: other },
+        ],
+      },
+    });
+    assert.equal(report.applied, true, report.summary);
+    const blob = g.edits.discFiles.get(BLOB_ISO_PATH)!;
+    const blobAddress = Number(/ at (0x[0-9a-f]+), loader/.exec(report.summary ?? "")?.[1]);
+    const inBlob = (overlay: LoadedOverlay) => {
+      const jal = g.edits.overlay(overlay).readUInt32LE(0x20);
+      assert.equal(jal >>> 26, 0x03, "a jal");
+      const target = (((jal & 0x03ffffff) << 2) | 0x08000000) >>> 0;
+      return target >= blobAddress && target < blobAddress + blob.length;
+    };
+    const cave = Number(/cave (\d+) of/.exec(report.summary ?? "")?.[1]);
+    return { lobby: inBlob(lobbyTask), other: inBlob(other), cave };
+  };
+  const known = run(true);
+  const unknown = run(false);
+  assert.equal(known.lobby, true, "lobby_task's call goes straight to the blob");
+  assert.equal(known.other, false, "another overlay's call goes through the gate");
+  assert.equal(unknown.lobby, false, "without lobby_task named, its call goes through the gate");
+  assert.ok(known.cave < unknown.cave, "and the direct call takes no cave words");
+});
+
 test("the gate takes every kind of hook call to its stub in the blob, or to the game's function", () => {
   const blob = 0x099a1820;
   const code = 0x099b0000;

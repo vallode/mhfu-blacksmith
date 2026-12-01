@@ -15,6 +15,8 @@ export type Response =
       discId: string | null;
       region: string | null;
       supported: boolean;
+      /** A JP disc patched by FUComplete. */
+      fuc: boolean;
     }
   | { type: "log"; line: string }
   | { type: "done"; report: string; segments: Segment[] | null }

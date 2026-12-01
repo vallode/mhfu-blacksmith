@@ -161,7 +161,7 @@ jobs:
             fi
 
             # Where the build is served, for its link previews: seo.ts reads
-            # NEXT_PUBLIC_SITE_URL, randomfu's build.mjs reads SITE_URL.
+            # NEXT_PUBLIC_SITE_URL, randomfu's and Whetstone's build.mjs read SITE_URL.
             NEXT_PUBLIC_SITE_URL="$url" SITE_URL="$url" pnpm --filter "$package" build
 
             if [ "$BRANCH" = main ]; then
