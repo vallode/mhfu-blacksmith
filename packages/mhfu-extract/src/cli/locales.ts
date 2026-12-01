@@ -9,9 +9,8 @@
  * - The Felyne Kitchen's text from the same files (strings/kitchen.ts):
  *   skills, their article-book descriptions, ingredients, categories, taste
  *   lines and chef names, where they differ from English.
- * - Names from the name table search (strings/name-search.ts), only for
- *   tables and languages that pass its confidence checks; `find-names`
- *   shows the rest.
+ * - Item, equipment, decoration and skill names from the same files, where
+ *   they differ from English (strings/translations.ts).
  *
  * Existing files are merged: sections this run didn't produce are kept.
  */
@@ -38,19 +37,22 @@ import {
   type QuestSlotReport,
 } from "../locales/quests.js";
 import { LANGUAGE_NAMES } from "../strings/language.js";
-import { translatedNames, type NameTableResult } from "../strings/name-search.js";
-import type { NameTable } from "../strings/names.js";
-import { loadAwardText, loadKitchenText, readQuestsFromUnpackedDir } from "./extract.js";
+import {
+  ENGLISH_NAME_FILE,
+  TRANSLATED_NAME_FILES,
+  translatedNames,
+  TranslationError,
+  type TranslatedLanguage,
+} from "../strings/translations.js";
+import {
+  loadAwardText,
+  loadKitchenText,
+  loadMessageFile,
+  readQuestsFromUnpackedDir,
+} from "./extract.js";
 import { KITCHEN_TEXT_FILES, type KitchenLanguage, type KitchenText } from "../strings/kitchen.js";
 import { AWARD_TEXT_FILES, type AwardLanguage } from "../strings/awards.js";
-import {
-  loadScanFiles,
-  parseTables,
-  printNameSummary,
-  readManifest,
-  resultJson,
-  searchAll,
-} from "./find-names.js";
+import { assertCurrentFileNames, type UnpackManifest } from "./unpack.js";
 
 export interface LocalesOptions {
   unpacked: string;
@@ -58,13 +60,9 @@ export interface LocalesOptions {
   data: string;
   /** Where the locale files go; defaults to `<data>/locales`. */
   out?: string;
-  /** Don't search for name tables (quest text only). */
-  skipNames?: boolean;
-  /** Scan every DATA.BIN file for name tables (see `find-names --all`). */
-  all?: boolean;
   /** `--slots`: EU quest slot -> locale, e.g. `ger=de,fre=fr,spa=es,ita=it`. */
   slots?: string;
-  /** Write a JSON report (slot checks and the name search) here. */
+  /** Write a JSON report of the quest slot checks here. */
   report?: string;
   /** Print what would be written without writing. */
   dryRun?: boolean;
@@ -126,6 +124,43 @@ function kitchenSection(english: KitchenText, text: KitchenText): KitchenLocale 
   };
 }
 
+async function readManifest(unpacked: string): Promise<UnpackManifest> {
+  const manifest: UnpackManifest = JSON.parse(
+    await readFile(path.join(unpacked, "manifest.json"), "utf-8"),
+  );
+  assertCurrentFileNames(manifest, unpacked);
+  return manifest;
+}
+
+/**
+ * The EU disc's item, equipment and skill names in each other language, under
+ * `data/`'s English names; a language whose file isn't there or doesn't line
+ * up with English is warned about and left out.
+ */
+async function discNames(
+  options: LocalesOptions,
+  region: UnpackManifest["region"],
+): Promise<Partial<Record<TranslatedLanguage, ProducedLocale["names"]>>> {
+  const out: Partial<Record<TranslatedLanguage, ProducedLocale["names"]>> = {};
+  const english = await loadMessageFile(options.unpacked, region, ENGLISH_NAME_FILE);
+  const keys = loadSiteKeys(options.data);
+  for (const [code, index] of Object.entries(TRANSLATED_NAME_FILES) as [
+    TranslatedLanguage,
+    number,
+  ][]) {
+    const file = await loadMessageFile(options.unpacked, region, index);
+    try {
+      const sections = nameSections(translatedNames(english.tables ?? [], file.tables ?? []), keys);
+      for (const c of sections.conflicts.slice(0, 10)) console.log(`  ${code} conflict: ${c}`);
+      out[code] = sections.names;
+    } catch (error) {
+      if (!(error instanceof TranslationError)) throw error;
+      console.warn(`Warning: no ${code} names in ${file.rel}. ${error.message}`);
+    }
+  }
+  return out;
+}
+
 export async function runLocales(options: LocalesOptions): Promise<LocalesResult> {
   const manifest = await readManifest(options.unpacked);
   const outDir = options.out ?? path.join(options.data, "locales");
@@ -182,30 +217,9 @@ export async function runLocales(options: LocalesOptions): Promise<LocalesResult
       );
       if (text) (produced[language] ??= { names: {} }).kitchen = kitchenSection(kitchen, text);
     }
-  }
 
-  let nameResults: NameTableResult[] = [];
-  if (options.skipNames) {
-    console.log("\nSkipping the name table search (--skip-names).");
-  } else if (manifest.eboot === false) {
-    console.log("\nSkipping the name table search: unpacked with --skip-eboot.");
-  } else {
-    const files = await loadScanFiles(options.unpacked, manifest, options.all);
-    console.log(`\nSearching ${files.length} files for name tables...`);
-    nameResults = searchAll(files, parseTables(undefined));
-    printNameSummary(nameResults);
-    const keys = loadSiteKeys(options.data);
-    for (const code of LOCALE_CODES) {
-      const translations: Partial<Record<NameTable, (string | null)[]>> = {};
-      for (const r of nameResults) {
-        const texts = translatedNames(r, code);
-        if (texts) translations[r.table] = texts;
-      }
-      if (Object.keys(translations).length === 0) continue;
-      const sections = nameSections(translations, keys);
-      for (const c of sections.conflicts.slice(0, 10)) console.log(`  ${code} conflict: ${c}`);
-      (produced[code] ??= { names: {} }).names = sections.names;
-    }
+    for (const [code, names] of Object.entries(await discNames(options, manifest.region)))
+      (produced[code as TranslatedLanguage] ??= { names: {} }).names = names;
   }
 
   const schema = await loadLocaleSchema(options.data);
@@ -258,7 +272,6 @@ export async function runLocales(options: LocalesOptions): Promise<LocalesResult
       discId: manifest.discId,
       source,
       slots: questResult.slots,
-      names: nameResults.map(resultJson),
     };
     await writeFile(options.report, `${JSON.stringify(report, null, 2)}\n`, "utf-8");
     console.log(`Wrote ${options.report}`);

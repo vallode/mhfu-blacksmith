@@ -13,8 +13,7 @@
   tsx src/cli.ts compare [--extracted <dir>] [--data <dir>] [--only <categories>] [--out <path>] [--markdown <path>]
  *   tsx src/cli.ts build-data [--extracted <dir>] [--data <dir>] [--only <targets>] [--report <path>] [--markdown <path>] [--dry-run]
  *   tsx src/cli.ts quest-flags [--unpacked <dir>] [--out <path>]
- *   tsx src/cli.ts find-names [--unpacked <dir>] [--out <path>] [--tables <list>] [--all]
- *   tsx src/cli.ts locales [--unpacked <dir>] [--data <dir>] [--out <dir>] [--skip-names] [--all] [--slots <map>] [--report <path>] [--dry-run] [--dlc <cheat .ini or .mib dir>]
+ *   tsx src/cli.ts locales [--unpacked <dir>] [--data <dir>] [--out <dir>] [--slots <map>] [--report <path>] [--dry-run] [--dlc <cheat .ini or .mib dir>]
  */
 import { fileURLToPath } from "node:url";
 import { runNames } from "./cli/names.js";
@@ -25,7 +24,6 @@ import { runExportSite } from "./cli/export-site.js";
 import { runAreaMaps } from "./cli/area-maps.js";
 import { runItemIcons } from "./cli/item-icons.js";
 import { runExtract } from "./cli/extract.js";
-import { runFindNames } from "./cli/find-names.js";
 import { runLocales } from "./cli/locales.js";
 import { runModels } from "./cli/models.js";
 import { cachePaths, defaultDataDir, defaultDisc, sitePublicDir } from "./cli/paths.js";
@@ -38,7 +36,7 @@ import { probeQuests, sizeTsv } from "./emit/quest-probe.js";
 import type { QuestRawEntry } from "./emit/quests-raw.js";
 
 /** Flags that take no value; present means `"true"`. */
-const BOOLEAN_FLAGS = new Set(["skip-eboot", "lossless", "dry-run", "raw", "skip-names", "all"]);
+const BOOLEAN_FLAGS = new Set(["skip-eboot", "lossless", "dry-run", "raw"]);
 
 /** Minimal `--flag value` parser — no `=` form; flags in BOOLEAN_FLAGS take no value. */
 export function parseFlags(argv: string[]): Record<string, string> {
@@ -89,8 +87,7 @@ const USAGE = `Usage:
   tsx src/cli.ts compare [--extracted <dir>] [--data <dir>] [--only armor,weapons,decorations,monsters] [--out <path>] [--markdown <path>]
   tsx src/cli.ts build-data [--extracted <dir>] [--data <dir>] [--only armor,weapons,decorations,monsters,items,skills,equipment-names,quests,gathering,shops,combinations,veggie-trades,farm,awards,motion-values,kitchen] [--report <path>] [--markdown <path>] [--dry-run]
   tsx src/cli.ts quest-flags [--unpacked <dir>] [--out <path>]
-  tsx src/cli.ts find-names [--unpacked <dir>] [--out <path>] [--tables ItemID,emID,...] [--all]
-  tsx src/cli.ts locales [--unpacked <dir>] [--data <dir>] [--out <dir>] [--skip-names] [--all] [--slots spa=es,...] [--report <path>] [--dry-run] [--dlc <cheat .ini or .mib dir>]
+  tsx src/cli.ts locales [--unpacked <dir>] [--data <dir>] [--out <dir>] [--slots spa=es,...] [--report <path>] [--dry-run] [--dlc <cheat .ini or .mib dir>]
   tsx src/cli.ts quest-probe [--quests <raw/quests.json>] [--tsv <path>]
   tsx src/cli.ts quest-text-scan [--unpacked <dir>] --quest <id> [--out <path>]
   tsx src/cli.ts messages [--unpacked <dir>] --file <index> [--grep <word>] [--table <n> [--from <i>] [--count <n>]]
@@ -252,22 +249,11 @@ export async function main(argv: string[]): Promise<void> {
       });
       return;
     }
-    case "find-names": {
-      await runFindNames({
-        unpacked: flagOr(flags, "unpacked", cache.unpacked),
-        out: flags.out,
-        all: flags.all === "true",
-        tables: flags.tables,
-      });
-      return;
-    }
     case "locales": {
       await runLocales({
         unpacked: flagOr(flags, "unpacked", cache.unpacked),
         data: flagOr(flags, "data", defaultDataDir()),
         out: flags.out,
-        skipNames: flags["skip-names"] === "true",
-        all: flags.all === "true",
         slots: flags.slots,
         report: flags.report,
         dryRun: flags["dry-run"] === "true",
