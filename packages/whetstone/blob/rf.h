@@ -340,6 +340,10 @@ struct rf_menu {
 #define RF_BUTTON_LEFT 0x0080
 #define RF_BUTTON_CIRCLE 0x2000 /* back, in the game's menus */
 #define RF_BUTTON_CROSS 0x4000  /* choose */
+#define RF_BUTTON_TRIANGLE 0x1000
+#define RF_BUTTON_SQUARE 0x8000
+#define RF_BUTTON_L 0x0100
+#define RF_BUTTON_R 0x0200
 
 /*
  * A setting in Whetstone's START menu entry (menu.c): a name, its help

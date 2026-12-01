@@ -25,6 +25,16 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2026.12.01.3",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "monsterList.bestiary",
+        text: "The Monster List (START, Reference) is now a Bestiary: a monster book by family, with each monster's description, how many you've slain and captured, what it's weak to, a cutaway of its body coloured by how well each kind of damage goes in, its hitzone table and its status tolerances. L and R turn the pages, △ and □ change the kind of damage. On by default.",
+      },
+    ],
+  },
+  {
     version: "2026.12.01.2",
     savesCarryOver: true,
     changes: [
