@@ -174,7 +174,7 @@ static u32 now;  /* frames, counted by the pad hook */
 static u32 seen; /* the frame the talk last ran */
 static u8 open;
 static u8 view;
-static u8 cursor;
+static u16 cursor;
 static u16 held;
 static u16 pressed;
 static u8 swallow;
@@ -185,11 +185,15 @@ static u32 *guild_points(void) { return (u32 *)(save + RF_SAVE_GUILD_POINTS); }
 static u32 confirm_button(void) { return (u32)rf_reward_confirm; }
 static u32 back_button(void) { return confirm_button() == RF_BUTTON_CROSS ? RF_BUTTON_CIRCLE : RF_BUTTON_CROSS; }
 
-/* Poogie's Pen's perks are owned by their bit in poogie_perks (perks-poogie.c). */
+/* Poogie's Pen's perks are owned by their bit in poogie_perks (perks-poogie.c), the Felyne
+ * island's by theirs in felyne_perks (perks-felyne.c). */
 static s32 poogie_perk(u32 p);
+static s32 felyne_perk(u32 p);
 static int owned(u32 p) {
   const s32 k = poogie_perk(p);
   if (k >= 0) return (data->poogie_perks >> k) & 1;
+  const s32 f = felyne_perk(p);
+  if (f >= 0) return (data->felyne_perks >> f) & 1;
   return p == ROOT || (data->perks[p >> 5] >> (p & 31)) & 1;
 }
 static void set_owned(u32 p, int on) {
@@ -197,6 +201,12 @@ static void set_owned(u32 p, int on) {
   if (k >= 0) {
     if (on) data->poogie_perks |= (u8)(1u << k);
     else data->poogie_perks &= (u8)~(1u << k);
+    return;
+  }
+  const s32 f = felyne_perk(p);
+  if (f >= 0) {
+    if (on) data->felyne_perks |= 1u << f;
+    else data->felyne_perks &= ~(1u << f);
     return;
   }
   if (on) data->perks[p >> 5] |= 1u << (p & 31);
@@ -317,6 +327,7 @@ static u16 *box_slot(u32 item) {
   return 0;
 }
 static int poogie_progress(const gate_t *g, u32 *out); /* blob/perks-poogie.c */
+static int felyne_progress(const gate_t *g, u32 *out); /* blob/perks-felyne.c */
 static u32 progress(const gate_t *g) {
   u32 pact;
   if (!board_disc() && pact_progress(g, &pact)) return pact;
@@ -332,6 +343,7 @@ static u32 progress(const gate_t *g) {
   if (!board_disc()) {
     u32 n;
     if (poogie_progress(g, &n)) return n;
+    if (felyne_progress(g, &n)) return n;
     return gates_progress(g, &n) ? n : 0;
   }
   if (g->kind == G_HR) return BOARD_HR;
@@ -1189,7 +1201,7 @@ static void move(u32 p) {
     if (perks[q].from == (s16)cursor || perks[cursor].from == (s16)q) c /= 2; /* along a route first */
     if (best < 0 || c < best_cost) best = (s32)q, best_cost = c;
   }
-  if (best >= 0) cursor = (u8)best;
+  if (best >= 0) cursor = (u16)best;
 }
 
 static void buy(void) {
@@ -1320,8 +1332,10 @@ static void call(u8 *arg) {
   swallow = 1;
 }
 
+static void felyne_tables(void); /* blob/perks-felyne.c */
 static void pad(u8 *ctrl) {
   now++;
+  felyne_tables();
   /* The talk went without her ending it (a load, say): let go. */
   if (open && now - seen > 2) open = 0;
   const u16 buttons = (u16) * (u32 *)(ctrl + CTRL_BUTTONS);

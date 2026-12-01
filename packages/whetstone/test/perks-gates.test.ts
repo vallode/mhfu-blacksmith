@@ -247,16 +247,16 @@ test("G_VILLAGE is each star's key quests, found from the Village urgents", () =
   const h = hall();
   h.open();
   h.press(CROSS);
-  h.go([LEFT, DOWN, LEFT, LEFT, LEFT]); // Kitchen Hand: Village 3★
-  assert.equal(h.chosen(), "Kitchen Hand");
-  assert.match(h.shown().at(-3)!, /^  3  /);
-  assert.match(chip(h), /^~C19/, "the 3★ gate isn't met yet");
+  h.go([LEFT, DOWN, LEFT, DOWN]); // Drill Sergeant: Village 3★
+  assert.equal(h.chosen(), "Drill Sergeant");
+  assert.match(h.shown().at(-3)!, /Comrade level 0\/5    3  /);
+  assert.match(chip(h), /~C19  3  /, "the 3★ gate isn't met yet");
   h.cleared.add(10203);
   h.press(0);
-  assert.match(chip(h), /^~C01/, "the 3★ urgent cleared its key quests");
+  assert.match(chip(h), /~C01  3  /, "the 3★ urgent cleared its key quests");
   h.cleared.add(10302);
   h.press(0);
-  assert.match(chip(h), /^~C01/);
+  assert.match(chip(h), /~C01  3  /);
 });
 
 test("hunts are the save's lifetime captures plus kills for a monster and its variants", () => {
