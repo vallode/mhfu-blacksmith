@@ -10,8 +10,10 @@ import {
   CHEST_INTERACT_TYPE,
   CHEST_MODEL_POS,
   applyChestHits,
+  applyHouseDoors,
   applySt139Pac,
   applyStage139Ovl,
+  findHouseDoors,
   inspectChestHits,
   inspectSt139Pac,
   inspectStage139Ovl,
@@ -413,4 +415,86 @@ test("HITS wall collision adds a 3-sided solid box in the chest grid cells using
     assert.ok(Math.abs(hits.readFloatLE(o + 48) - nzExp) < 1e-4);
     assert.ok(Math.abs(hits.readFloatLE(o + 52) - d) < 1e-2);
   }
+});
+
+/** A stage overlay with `StageInfo` at +0x530 pointing at door points (type 1) leading to `entries`. */
+function makeStageOvl(entries: number[], loadBase = 0x09d63000): Buffer {
+  const buf = Buffer.alloc(0x800);
+  buf.writeUInt32LE(0x336f574d, 0x00);
+  buf.writeUInt32LE(loadBase, 0x08);
+  buf.writeUInt32LE(loadBase + 0x418, 0x540);
+  // A non-door point first, then the doors.
+  buf.writeUInt16LE(6, 0x418 + 2);
+  entries.forEach((entry, i) => {
+    const o = 0x418 + (i + 1) * 0x18;
+    buf.writeUInt16LE(1, o + 2);
+    buf.writeUInt16LE(entry, o + 0x16);
+  });
+  buf[0x56e] = entries.length + 1;
+  return buf;
+}
+
+/** `lobby_task` with the door lookup function at +0x100 and its table at +0x400 (EU's entries 0..4). */
+function makeLobbyTask(loadBase = 0x09a5f200): Buffer {
+  const buf = Buffer.alloc(0x800);
+  buf.writeUInt32LE(0x336f574d, 0x00);
+  buf.writeUInt32LE(loadBase, 0x08);
+  const table = loadBase + 0x400;
+  const hi = ((table + 0x8000) >>> 16) & 0xffff;
+  const lo = table & 0xffff;
+  [
+    0x00051080,
+    0x00451021,
+    0x00021880,
+    0x3c020000 | hi,
+    0x24420000 | lo,
+    0x03e00008,
+    0x00431021,
+  ].forEach((w, k) => buf.writeUInt32LE(w >>> 0, 0x100 + k * 4));
+  const doors: [number, number][] = [
+    [0x11, 0x0c],
+    [0x2e, 0x0c],
+    [0x42, 0x0c], // Village -> House
+    [0x8b, 0x0c], // House -> Village
+    [0x55, 0x03],
+  ];
+  doors.forEach(([stage, flags], i) => {
+    buf.writeUInt16LE(stage, 0x400 + i * 20);
+    buf[0x400 + i * 20 + 2] = flags;
+  });
+  return buf;
+}
+
+test("the Village <-> House doors stop keeping the shared map pack, so the House loads its own", () => {
+  const lobby = makeLobbyTask();
+  // Village: Gathering Hall (4), House (2), Farm (1); House: Village (3), Kitchen (0).
+  const doors = findHouseDoors(lobby, makeStageOvl([4, 2, 1]), makeStageOvl([3, 0]));
+  assert.ok(typeof doors !== "string", String(doors));
+  assert.deepEqual(doors.flagOffsets, [0x400 + 2 * 20 + 2, 0x400 + 3 * 20 + 2]);
+
+  const before = Buffer.from(lobby);
+  applyHouseDoors(lobby, doors);
+  assert.equal(lobby[0x400 + 2 * 20 + 2], 0x04);
+  assert.equal(lobby[0x400 + 3 * 20 + 2], 0x04);
+  // Nothing else changes, the Kitchen and Farm doors included.
+  lobby[0x400 + 2 * 20 + 2] = 0x0c;
+  lobby[0x400 + 3 * 20 + 2] = 0x0c;
+  assert.ok(lobby.equals(before));
+});
+
+test("the House doors are refused when they don't match", () => {
+  const lobby = makeLobbyTask();
+  assert.match(
+    String(findHouseDoors(lobby, makeStageOvl([4, 1]), makeStageOvl([3]))),
+    /no single door to stage 0x42/,
+  );
+  lobby[0x400 + 3 * 20 + 2] = 0x04;
+  assert.match(
+    String(findHouseDoors(lobby, makeStageOvl([2]), makeStageOvl([3]))),
+    /doesn't keep the map pack/,
+  );
+  assert.match(
+    String(findHouseDoors(Buffer.alloc(0x800), makeStageOvl([2]), makeStageOvl([3]))),
+    /not a valid MWo3/,
+  );
 });

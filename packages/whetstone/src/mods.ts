@@ -1212,7 +1212,7 @@ export function applyMods(
     if (typeof chest === "string") {
       reports.push(notApplied("Item Box in Pokke Village", chest));
     } else {
-      patchVillageChest(edits, chest);
+      patchVillageChest(edits, chest, game.lobbyTask);
       reports.push(villageChestReport(chest));
     }
   }

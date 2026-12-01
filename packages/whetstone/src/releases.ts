@@ -25,6 +25,16 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2026.12.01.9",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "village.chest",
+        text: "The House keeps its own Item Box, walls and textures after you walk in from Pokke Village, where the village's Item Box took them. Walking between the village and the House takes a moment longer, as the Gathering Hall door does.",
+      },
+    ],
+  },
+  {
     version: "2026.12.01.8",
     savesCarryOver: true,
     changes: [
