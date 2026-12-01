@@ -514,7 +514,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     key: "smithy.improvePips",
     section: "Improve pips",
     label: "Mark weapons you can improve",
-    help: "In the smithy's Improve, an orange pip marks each weapon you have the materials and zenny to improve.",
+    help: "Shows a small orange dot in the smithy's Improve on each weapon you have the materials and zenny to improve.",
     type: { kind: "boolean" },
     default: true,
   },
