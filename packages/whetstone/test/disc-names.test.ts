@@ -68,7 +68,7 @@ test("monster names that can't be read fall back to the enum, saying why", () =>
   const unread = (result: { names: unknown; problem?: string }, why: RegExp) => {
     assert.equal(result.names, null);
     assert.match(result.problem ?? "", why);
-    assert.match(result.problem ?? "", /monster\.enum/);
+    assert.match(result.problem ?? "", /built-in names/);
   };
   unread(readDiscMonsterNames(dataBin(messageFile([NAMES]), 10), eboot()), /no file 19/);
   unread(readDiscMonsterNames(dataBin(messageFile([])), eboot()), /no monster names/);

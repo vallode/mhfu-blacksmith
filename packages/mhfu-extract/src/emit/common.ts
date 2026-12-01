@@ -73,7 +73,7 @@ export function resolveMaterial(
   if (material.itemId === 0 || material.quantity === 0) return null;
   const name = names.resolve("ItemID", material.itemId);
   if (!name) return null;
-  const style = resolveMaterialStyle(name);
+  const style = resolveMaterialStyle(material.itemId);
   return {
     itemId: material.itemId,
     name,

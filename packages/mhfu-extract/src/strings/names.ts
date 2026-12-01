@@ -1,32 +1,22 @@
 /**
- * English name resolution for equipment/item/monster IDs.
+ * English names for equipment, item, skill and monster IDs, for code that
+ * has an ID and no disc to read its name from, or a disc with no English
+ * (JP): `names-en.json`, which `mhfu-extract names` writes from an EU disc
+ * (`build-names.ts`). A table's array is by ID; null names nothing.
  *
- * The equipment structs in EBOOT.BIN carry no name pointer of their own —
- * names live in separate string/pointer tables the vendored patterns don't
- * document (`amaillo/MH-Pointers-Tool` edits exactly these tables and is
- * the lead to follow for locating them; `find-names`, strings/name-search.ts,
- * searches a real disc for them). Until that pointer table's address
- * is confirmed against a real EBOOT dump, this module bootstraps names from
- * the MIT-licensed `.enum` files in mhp2g-patterns, which is itself
- * hand-transcribed (third-party, not extracted) data.
+ * This is the one place in the pipeline that turns a numeric ID into a
+ * display name; everything else in tables/ works with raw IDs and calls into
+ * this module. `build-data` goes by IDs (`build/name-extract.ts`). When
+ * `extract` reads an EU disc, monster names come from it
+ * (`useMonsterNames`, `monster-names.ts`).
  *
- * This is intentionally the *only* place in the pipeline that resolves a
- * numeric ID to a display name, so swapping the bootstrap source for a real
- * disc-extracted string table later is a one-function change — everything
- * else in tables/ works with raw IDs and calls into this module. When
- * `extract` reads an EU disc, monster names already come from it
- * (`useMonsterNames`, `monster-names.ts`), as do the names in `items.json`
- * and `skills.json` (`skill-item-names.ts`).
- *
- * Every enum table's *declared* `str Name[N]` header count disagrees with
- * its actual entry count (an authoring quirk in the vendored file, not a
- * real data gap — see enums.ts). The parsed entry count is what's trusted,
- * and cross-checked against real EBOOT stat-array lengths it lines up
- * exactly for every table, including ChestArmorID (both are 420) — so
- * direct index lookup here is reliable.
+ * The file is read at run time, so the browser builds serve it from their
+ * `node:fs` shim.
  */
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import path from "node:path";
 import type { EquipmentTable } from "game-data";
-import { loadEnums, lookupName } from "./enums.js";
 
 export type NameTable =
   | "HeadArmorID"
@@ -42,7 +32,7 @@ export type NameTable =
   | "ItemID"
   | "emID";
 
-/** The name enum of each weapon and armor table, by game-data's table name. */
+/** The name table of each weapon and armor table, by game-data's table name. */
 export const EQUIPMENT_NAME_TABLES = {
   melee: "WepBMID",
   ranged: "WepGunID",
@@ -53,46 +43,46 @@ export const EQUIPMENT_NAME_TABLES = {
   leggings: "LegArmorID",
 } as const satisfies Record<EquipmentTable, NameTable>;
 
+/** `names-en.json`'s tables. */
+export type NameTables = Partial<Record<NameTable, (string | null)[]>>;
+
 export interface NameResolver {
   resolve(table: NameTable, index: number): string | null;
-  source: "mhp2g-patterns-enum" | "disc-extracted";
 }
 
-class EnumBootstrapResolver implements NameResolver {
-  readonly source = "mhp2g-patterns-enum" as const;
-  private readonly enums = loadEnums();
+export const NAMES_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), "names-en.json");
 
-  resolve(table: NameTable, index: number): string | null {
-    return lookupName(this.enums, table, index);
-  }
+let tables: NameTables | null = null;
+
+/** Every table of `names-en.json`. */
+export function nameTables(): NameTables {
+  return (tables ??= JSON.parse(readFileSync(NAMES_PATH, "utf-8")) as NameTables);
 }
 
-/** Monster names from the disc (`monster-names.ts`); every other table from the enums. */
+const tableResolver: NameResolver = {
+  resolve: (table, index) => nameTables()[table]?.[index] ?? null,
+};
+
+/** Monster names from the disc (`monster-names.ts`); every other table from the file. */
 class DiscMonsterNameResolver implements NameResolver {
-  readonly source = "disc-extracted" as const;
-  constructor(
-    private readonly monsters: readonly (string | null)[],
-    private readonly rest: NameResolver,
-  ) {}
+  constructor(private readonly monsters: readonly (string | null)[]) {}
 
   resolve(table: NameTable, index: number): string | null {
-    return table === "emID" ? (this.monsters[index] ?? null) : this.rest.resolve(table, index);
+    return table === "emID" ? (this.monsters[index] ?? null) : tableResolver.resolve(table, index);
   }
 }
 
-let defaultResolver: NameResolver | null = null;
+let defaultResolver: NameResolver = tableResolver;
 
 export function getNameResolver(): NameResolver {
-  if (!defaultResolver) defaultResolver = new EnumBootstrapResolver();
   return defaultResolver;
 }
 
 /**
  * Names monsters from the disc from now on (`siteMonsterNames` in
  * `monster-names.ts`), for `extract` once it has read them; other tables
- * keep the enums. `null` goes back to the enums.
+ * keep the file's. `null` goes back to the file's monsters too.
  */
 export function useMonsterNames(names: readonly (string | null)[] | null): void {
-  const enums = new EnumBootstrapResolver();
-  defaultResolver = names ? new DiscMonsterNameResolver(names, enums) : enums;
+  defaultResolver = names ? new DiscMonsterNameResolver(names) : tableResolver;
 }

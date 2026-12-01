@@ -3,8 +3,8 @@
  * schema shape (data/schemas/quest.schema.json).
  *
  * Every numeric/structured field below is either a raw disc value or
- * resolved through the same ItemID/emID enum bootstrap the equipment emit
- * modules use (src/strings/names.ts). Quest board text (title/goal/fail/
+ * named by ID as the equipment emit modules name things
+ * (src/strings/names.ts). Quest board text (title/goal/fail/
  * details/client) is the first populated `LangPTRs` slot, verbatim: English
  * on the EU disc, Japanese on the JP disc (whose slots all alias the same
  * Japanese text). See README's "Quests" section.

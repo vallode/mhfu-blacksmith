@@ -96,7 +96,7 @@ export function emitDecorations(
       skills,
       skillIds: points.map((s) => s.skill),
       create_mats: materialsOrNull(createMats),
-      color: resolveMaterialStyle(name).color,
+      color: resolveMaterialStyle(itemId).color,
       slots: skillEntry.reqSlots,
       rarity: displayRarity(deco.rarity),
       create_cost: halveCost(deco.price),

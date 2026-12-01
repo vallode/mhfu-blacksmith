@@ -175,8 +175,8 @@ region-independent weapon-stat bytes at different real shifts per table:
 `weaponsGunner`/`decorationSkills`/`sharpnessTable`/`bowgunShotTable`/
 `bowChargeTable`/`dualAttributeWeapons`/`equipmentCreate`/
 `equipmentUpgrade`/`modelToWeaponType` vs. `0x2f60` for `itemTable`/
-`decorationValues`, all in the same EU EBOOT). English equipment names are
-bootstrapped from the `mhp2g-patterns` enums (not disc strings), so table
+`decorationValues`, all in the same EU EBOOT). English names come from the
+built-in table (see "Built-in names"), not the disc being read, so table
 coverage for a region doesn't block English output either way.
 
 #### Architecture: `TableAddressResolver` + `GameProfile`
@@ -266,10 +266,10 @@ Open:
   files sit 32 entries later, so 32 non-quest entries were named
   `m00001`-`m01013` and the last 32 real quests (`m30070` onwards) got
   non-quest names. A region-aware unpack (see "`DATA.BIN`") fixes it.
-- `diff` compares stats, not text: names come from the English
-  `mhp2g-patterns` enums for every region, except monster, item and skill
-  names on the EU disc (see "Monster names", "Items" and "Skills"); `diff`
-  renames the extract by ID first ("Matching"). Committed skill names are
+- `diff` compares stats, not text: names come from the built-in table for
+  every region (see "Built-in names"), except monster, item and skill names
+  read from the EU disc; `diff` renames the extract by ID first
+  ("Matching"). Committed skill names are
   rewritten to the extractor's spelling before comparing (see "Overlay
   data").
 
@@ -1393,7 +1393,7 @@ comments — the only place any vendored source names these IDs.
 slot at the Japanese text, so a JP run gives Japanese `title`/`goal`/
 `fail`/`details`/`client`. The committed `data/mhfu/quests/` comes from the EU
 disc, whose text is English. Every other quest field is in English,
-resolved through the same enums as equipment.
+named by ID as equipment is.
 
 ### Downloadable quests
 
@@ -1622,7 +1622,7 @@ alias. The stats are from the EBOOT's item table (`src/tables/items.ts`).
   (`src/strings/skill-item-names.ts`). 15 IDs are `dummy` on the EU disc
   (other releases' event tickets and items, 91–939): their committed names
   stay, as do `regions`, aliases and the Japanese names. On other regions
-  `extract` names items from the `ItemID` enum, which `build-data` ignores.
+  `extract` takes the built-in names, which `build-data` ignores.
 
 - **Layout**: 24 bytes per ItemID, the same layout as the decorations'
   table, which is entries 948–1116 of this one. The table runs on through
@@ -1688,8 +1688,8 @@ piece's name by ID, from tables 3 (melee), 5 (ranged), 7, 9, 11, 13 and 15
 `build-data`'s `equipment-names` target renames the strings in
 `data/mhfu/strings/en.json` to them, keeping each old name as an alias
 (`src/build/equipment-names.ts`); slots the disc calls `dummy` keep their
-committed names. The other files `extract` writes still name equipment from
-the enums; `build-data` goes by their IDs.
+committed names. The other files `extract` writes name equipment from the
+built-in table; `build-data` goes by their IDs.
 
 A rename moves the piece's page on the site: `generate-data` redirects the
 old address and the site reads saved picks under the new one
@@ -1698,6 +1698,23 @@ old address and the site reads saved picks under the new one
 `locales` (it keys translations by English name, and keeps the old keys
 until they're deleted) and check the model manifests
 (`apps/blacksmith/public/models/manifest/`), which are keyed by name too.
+
+### Built-in names
+
+`src/strings/names-en.json` names every item, weapon, armor piece, skill
+tree, monster and bow charge by ID, for code that has an ID and no name:
+`extract`'s emitters, and Whetstone's and randomfu's hints and spoiler logs,
+including on discs with no English (JP, FUComplete). `src/strings/names.ts`
+reads it, in the browser builds through their `node:fs` shim.
+
+`names` writes it from an unpacked EU disc (message file 19 and the EBOOT's
+monster name table). Where the disc calls a slot `dummy` (other releases'
+gear and items), `data/mhfu/strings/en.json`'s name stands in, so rerun it after
+renaming something there:
+
+```sh
+pnpm --filter mhfu-extract names
+```
 
 ### Shops
 
@@ -1849,8 +1866,8 @@ its quest text does, and calls five subspecies by their base monster's
 name (Crimson and White Fatalis, Scarred Yian Garuga, Rusted Kushala
 Daora, Furious Rajang). `overlay/monster-names.json` names those five and
 Rocks, which the game doesn't name; `extract` fails if an entry no longer
-matches the disc or two monsters would share a name. Other regions keep
-`monster.enum`'s names.
+matches the disc or two monsters would share a name. Other regions take the
+built-in names.
 
 **The crown table is also the game's monster list.** Its 62 entries are
 the monsters the game describes, in the order of the English message file
@@ -2322,8 +2339,8 @@ The follow-up then pins each confirmed table the way `eu-signatures.ts`
 pins table offsets: a `name-tables` module with each language's file,
 offset, stride and base per `NameTable`, checked by the samples, so
 `locales` reads the names directly instead of searching, and a
-disc-extracted `NameResolver` (`strings/names.ts`) could replace the enum
-bootstrap. On the JP disc there are no English names to anchor the search;
+read at run time could replace the built-in table's equipment and item
+names. On the JP disc there are no English names to anchor the search;
 its tables would be pinned by their position relative to the EU ones (or
 by `str_tbl.pac`'s layout) once the EU layout is known.
 
@@ -2521,8 +2538,8 @@ on the records, so renaming one doesn't change its ID.
 ## Overlay data
 
 `src/overlay/*.json` holds fields that cannot be derived from the disc at
-all. Currently: `materials.json` (crafting-material `type`/`color` by game
-item name, e.g. "Iron Ore" -> `{ type: "ore", color: "gray" }`) and
+all. Currently: `materials.json` (crafting-material `type`/`color` by
+ItemID, e.g. Iron Ore's `{ type: "ore", color: "gray" }`) and
 `decoration-categories.json` (the presentation-only decoration grouping,
 e.g. "Attack Jewel" -> "Attack up"), both generated once from the committed
 `data/` files (see git history) and consumed by `src/emit/*.ts`.

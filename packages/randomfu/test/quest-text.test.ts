@@ -4,7 +4,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { openDiscImage } from "mhfu-extract/src/container/image.js";
 import { parseQuest } from "mhfu-extract/src/quests/parser.js";
-import { enumMonsterNames } from "whetstone/src/names.js";
+import { builtInMonsterNames } from "whetstone/src/names.js";
 import { loadGame, type GameData, type LoadedQuest } from "whetstone/src/game/load.js";
 import { readQuestText, slotSize, writeQuestText } from "whetstone/src/game/quest-text.js";
 import { readSpawns } from "../src/game/spawns.js";
@@ -108,13 +108,13 @@ test("a monster whose goals put different words before it can still be renamed",
   ]);
   assert.equal(slot.names.get(27), "Velocidrome");
   const swap = new Map([[27, 28]]);
-  assert.deepEqual(renameIn("Hunt the Velocidrome", slot, swap, 30, enumMonsterNames), {
+  assert.deepEqual(renameIn("Hunt the Velocidrome", slot, swap, 30, builtInMonsterNames), {
     text: "Hunt the Gendrome",
   });
-  assert.deepEqual(renameIn("Velocidrome\nVelociprey", slot, swap, 30, enumMonsterNames), {
+  assert.deepEqual(renameIn("Velocidrome\nVelociprey", slot, swap, 30, builtInMonsterNames), {
     text: "Gendrome\nVelociprey",
   });
-  assert.deepEqual(renameIn("Track down Velocidrome", slot, swap, 30, enumMonsterNames), {
+  assert.deepEqual(renameIn("Track down Velocidrome", slot, swap, 30, builtInMonsterNames), {
     problem: "Gendrome takes another article",
   });
 });
@@ -139,29 +139,29 @@ test("renaming reads the longest name first and checks articles and line width",
     [37, 1],
   ]);
   assert.deepEqual(
-    renameIn("Hunt the Rathian and\nthe Pink Rathian", slot, swap, 30, enumMonsterNames),
+    renameIn("Hunt the Rathian and\nthe Pink Rathian", slot, swap, 30, builtInMonsterNames),
     {
       text: "Hunt the Pink Rathian and\nthe Rathian",
     },
   );
-  assert.deepEqual(renameIn("Hunt 2 Rathians", slot, swap, 30, enumMonsterNames), {
+  assert.deepEqual(renameIn("Hunt 2 Rathians", slot, swap, 30, builtInMonsterNames), {
     text: "Hunt 2 Pink Rathians",
   });
-  assert.deepEqual(renameIn("Hunt the Rathian", slot, swap, 16, enumMonsterNames), {
+  assert.deepEqual(renameIn("Hunt the Rathian", slot, swap, 16, builtInMonsterNames), {
     problem: "too wide",
   });
   assert.ok(
-    "problem" in renameIn("Hunt the Rathian", slot, new Map([[1, 2]]), 30, enumMonsterNames),
+    "problem" in renameIn("Hunt the Rathian", slot, new Map([[1, 2]]), 30, builtInMonsterNames),
   );
-  assert.deepEqual(renameIn("Rathian", slot, new Map([[1, 2]]), 30, enumMonsterNames), {
+  assert.deepEqual(renameIn("Rathian", slot, new Map([[1, 2]]), 30, builtInMonsterNames), {
     text: "Fatalis",
   });
-  assert.deepEqual(renameIn("Ratatouille", slot, swap, 30, enumMonsterNames), {
+  assert.deepEqual(renameIn("Ratatouille", slot, swap, 30, builtInMonsterNames), {
     text: "Ratatouille",
   });
   // "pink Rathian" reads as Rathian, but it names Pink Rathian: leave it whole.
   assert.deepEqual(
-    renameIn("Hunt the pink Rathian", slot, new Map([[37, 1]]), 30, enumMonsterNames),
+    renameIn("Hunt the pink Rathian", slot, new Map([[37, 1]]), 30, builtInMonsterNames),
     {
       problem: "names Pink Rathian in another form",
     },

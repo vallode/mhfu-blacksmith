@@ -80,7 +80,7 @@ export interface GameData {
   /**
    * The game's English monster names by emID, as the site has them
    * (mhfu-extract `strings/monster-names.ts`); null or absent where they
-   * can't be read (JP), which names monsters from `monster.enum`.
+   * can't be read (JP), which takes the built-in names.
    */
   monsterNames?: (string | null)[] | null;
   /** Why an EU disc's monster names couldn't be read, for the log. */
@@ -117,7 +117,7 @@ export function readDiscMonsterNames(
 ): { names: (string | null)[] | null; problem?: string } {
   const unread = (why: string) => ({
     names: null,
-    problem: `${why}; monsters are named from monster.enum.`,
+    problem: `${why}; monsters take the built-in names.`,
   });
   if (MONSTER_NAME_FILE >= dataBin.fileCount)
     return unread(`DATA.BIN has no file ${MONSTER_NAME_FILE}`);
