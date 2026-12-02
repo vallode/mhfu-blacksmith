@@ -66,6 +66,10 @@
  *   from the game (see `game-hooks.ts`); the pact does too while its window
  *   is open, and reads the buttons from the controller read itself.
  *
+ * - The pact waits for the hunter to earn it: no offers until the Guild's
+ *   first urgent quest (1104, Hunter Rank 2) or the Village's (10104, 2★)
+ *   is cleared, by the game's own `quest_cleared` (`perks-gates.ts`).
+ *
  * Everything is found by code signatures, which match the EU and JP (FUC)
  * discs.
  */
@@ -78,6 +82,7 @@ import { decodeObjects } from "../blob/link.js";
 import { MONSTERS_OBJECTS } from "../blob/monsters-object.js";
 import { PACT_OBJECTS } from "../blob/pact-object.js";
 import type { HookSites } from "./game-hooks.js";
+import { prepareGates } from "./perks-gates.js";
 import { findUnique, maskImmediates, maskWord, type Segment } from "./mips.js";
 import { findTextExterns } from "./hud-text.js";
 import { findMonsterExterns } from "./monster-hp.js";
@@ -602,6 +607,11 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
       }
       const freeSlot = typeof sites === "string" ? null : findFreeSlot(game.eboot!, sites.segment);
       data.rf_pact_free_slot_fn = encodeOptionalFn(freeSlot);
+      // The first urgent quests' gate; where the EBOOT's test isn't found, every quest offers pacts.
+      const gates = prepareGates(game.eboot!);
+      data.rf_pact_cleared_fn = encodeOptionalFn(
+        typeof gates === "string" ? null : (gates.externs.rf_gates_cleared ?? null),
+      );
       // Equipment that fits each quest's stars.
       data.rf_pact_levels = pactLevels(
         game.quests.flatMap((q) => {

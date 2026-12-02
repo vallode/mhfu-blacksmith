@@ -25,6 +25,16 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2026.12.01.17",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "pact.enabled",
+        text: "The Hunter's Pact waits until you clear your first urgent quest, Hunter Rank 2 in the Guild or 2★ in the Village, whichever comes first.",
+      },
+    ],
+  },
+  {
     version: "2026.12.01.16",
     savesCarryOver: true,
     changes: [
