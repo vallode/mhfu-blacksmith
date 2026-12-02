@@ -118,6 +118,7 @@ Guild Cards at 3 (see "Code loader"); the table says which.
 | `hall.equipment`            | on       | The Gathering Hall's Item Box has the house's Change Equipment, so weapon and armor can be changed in the hall                   |
 | `monsterList.bestiary`      | on       | The Monster List becomes a Bestiary: descriptions, weaknesses, a hitzone cutaway and table, status tolerances (caps Guild Cards) |
 | `boot.skip`                 | `normal` | A faster start: `title` (no notice, logos or intro movie) or `village` (straight into the last hunter)                           |
+| `mods.lightSensitivity`     | off      | Hides full-screen whiteout flashes such as Flash Bombs and Gypceros's crest flash; switchable in game (START → Whetstone)        |
 
 The web app's builder leaves out the Camera and HUD sections: they're
 switched in game (START → Whetstone), so a disc starts at their defaults.
@@ -381,6 +382,23 @@ quest on the map, and nodes sit in the same places in all of them, so a
 texture gets the union. The markers use palette entries the art leaves
 unused (every map has over 200), so nothing else recolours and file sizes
 are unchanged. Checked in PPSSPP on the Snowy Mountains map.
+
+## Light sensitivity mode
+
+**Light sensitivity mode** (`mods.lightSensitivity`,
+`src/patches/light-sensitivity.ts`, `blob/light-sensitivity.c`) hides
+full-screen whiteout flashes such as Flash Bombs and Gypceros's head-crest
+flash while leaving their gameplay effects unchanged, and can be switched
+in game from the START menu's Whetstone entry.
+
+- The stage object keeps a 16-bit flashbang state at `+0x3A0` (0 off, 1 fade
+  in, 2 solid white, 3 fade out over 90 frames at `+0x3A2`), updated in
+  `EBOOT.BIN` (EU `0x088CB004`).
+- Its post-scene draw routine (EU `0x088CBD20`) checks `+0x3A0` at its second
+  word and returns at once when it is 0; otherwise it emits GE commands for a
+  480×272 white quad over the scene.
+- `RF_HOOK_FLASH` (`11`) hooks the entry of that draw routine and clears
+  `+0x3A0` when the setting is on.
 
 ## Button icons
 

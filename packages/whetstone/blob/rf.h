@@ -106,6 +106,8 @@ struct rf_save_data {
   u8 felyne_carried; /* Leftovers: the quest ends the meal eaten has been kept through (Second Helpings: up to 2) */
   u16 gate_meals;    /* meals eaten at the Felyne Kitchen, counted from now on */
   u32 felyne_perks;
+  /* Light sensitivity (light-sensitivity.c): off 0 or on 1, + 1 */
+  u8 light_sensitivity;
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 
@@ -284,6 +286,7 @@ struct rf_load {
  */
 #define RF_HOOK_DRAW 9
 #define RF_HOOK_PROJECT 10
+#define RF_HOOK_FLASH 11
 
 /*
  * Reward screen categories (reward-colors.c): mod-added rewards (Hunter's

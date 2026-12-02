@@ -92,8 +92,8 @@ const optionSteps: Step[] = [
     title: "Boot & buttons",
     icon: "note",
     tint: "var(--color-gem-slate)",
-    sections: ["Boot", "Buttons"],
-    intro: "A faster start, and the buttons the game draws.",
+    sections: ["Boot", "Buttons", "Accessibility"],
+    intro: "A faster start, the buttons the game draws, and light sensitivity.",
   },
 ];
 
@@ -125,6 +125,7 @@ export const SECTION_ICONS: Record<string, Sprite> = {
   Weapons: { icon: "fire" },
   Boot: { icon: "note", tint: "var(--color-gem-slate)" },
   Buttons: { icon: "ticket", tint: "var(--color-gem-yellow)" },
+  Accessibility: { icon: "binoculars", tint: "var(--color-gem-cyan)" },
 };
 
 export interface Preset {
