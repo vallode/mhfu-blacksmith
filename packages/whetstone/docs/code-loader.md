@@ -699,7 +699,8 @@ to `attack+0x74` (and the hunter's `+0x397`): 3 at 1.0 and up, 2 at 0.45,
 then 1 and 0; it's 0 for shots, so the blob takes a weak point as quality
 2 or more, or quality 0 and a shot hitzone (row byte 3) of 45 or more. The
 element flags are `attack+0x28`: 0x10 fire, 0x20 water, 0x40 thunder, 0x80
-ice, 0x100 dragon (1, 2, 4, 8 are statuses).
+ice, 0x100 dragon (1, 2, 4, 8 are statuses). Affinity's roll is in
+`attack+0x2B`: 0x80 a critical, 0x40 a negative one.
 
 **Where to draw.** `jointPos(entity, out, joint)` (EU 0x08865F24 / JP
 0x08865F1C) gives a joint's world position from its matrix; a hitbox's

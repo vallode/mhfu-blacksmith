@@ -14,7 +14,8 @@
  *   thunder, 0x80 ice, 0x100 dragon. For a melee hit it writes the hit's
  *   quality, hitzone × sharpness, to the attack's `+0x74`: 3 at 1.0 or more,
  *   2 at 0.45, then 1 and 0; shots leave it 0 and use the part's shot
- *   hitzone (the hitzone row's fourth byte).
+ *   hitzone (the hitzone row's fourth byte). Affinity's roll is in the
+ *   attack's `+0x2B`: 0x80 a critical, 0x40 a negative one.
  * - A monster's update takes the frame's part damage (`+0x3B8`, an s16 per
  *   part) off its HP times its defense multiplier (`+0x384`, a float).
  * - `jointPos(entity, out, joint)` (EU 0x08865F24) gives a joint's world

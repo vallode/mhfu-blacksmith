@@ -25,12 +25,22 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
-    version: "2026.12.02.3",
+    version: "2026.12.02.4",
     savesCarryOver: true,
     changes: [
       {
         option: "pact.enabled",
         text: "Hunter's Pact: Deliver 50% more and Deliver twice as many now really ask for more. The quest isn't complete until you've delivered the new number, and its goal line shows that number.",
+      },
+    ],
+  },
+  {
+    version: "2026.12.02.3",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "hud.damageNumbers",
+        text: 'Critical hits land with a bang: the number slams in bigger with a "!", strobing red and yellow as it squashes and bounces, hops up and throws off sparks. One for 100 or more gets a "!!" and a few more sparks. A negative critical sinks away in grey. In Light sensitivity mode, nothing strobes.',
       },
     ],
   },

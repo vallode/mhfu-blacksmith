@@ -6,10 +6,13 @@
  * big, settles to its size, rises and shrinks away; a weak point's shakes
  * as it lands. It's the HP the hit takes (the monster's defense multiplier
  * applied). White, orange on a weak point; split, the element's share is a
- * second, smaller number in its element's colour. It only reads game
- * state. The mode can be changed in game, in Whetstone's START menu entry
- * (menu.c), and is kept in Whetstone's save data; until then it's the
- * disc's.
+ * second, smaller number in its element's colour. A critical hit slams
+ * in: bigger, with a "!", strobing red and yellow as it squashes and
+ * bounces, hopping up with sparks bursting from it, and stays a little
+ * longer (a big one has "!!" and a little more of it all); a negative one
+ * sinks away in grey. It only reads game state. The mode can be changed in
+ * game, in Whetstone's START menu entry (menu.c), and is kept in
+ * Whetstone's save data; until then it's the disc's.
  */
 #include "rf.h"
 
@@ -40,6 +43,9 @@ static u32 mode(void) {
 #define DEFENSE 0x384 /* float: the part damage's multiplier */
 /* The attack record: element flags, and the hit's quality. */
 #define ATTACK_ELEMENT 0x28 /* u16 */
+#define ATTACK_CRIT 0x2b    /* u8: affinity's roll */
+#define A_CRIT 0x80         /* a critical hit */
+#define A_NEGATIVE 0x40     /* a negative one */
 #define E_FIRE 0x10
 #define E_WATER 0x20
 #define E_THUNDER 0x40
@@ -51,6 +57,7 @@ static u32 mode(void) {
 #define Q_TIME 0x1230 /* s32 ticks left, counting down */
 #define GLYPH_W 0x12c
 #define GLYPH_H 0x12d
+#define COLOUR 0x12e /* the ~C code's number */
 #define LAYER 0x12f /* 0 to 5: the HUD's layers 9 to 14 */
 #define LINE_H 0x15f
 
@@ -58,9 +65,8 @@ static u32 mode(void) {
 #define SCREEN_H 272
 
 /* Colours (randomfu's src/hints/style.ts). */
-enum { WHITE, ORANGE, FIRE, WATER, ICE, THUNDER, DRAGON, BLACK, FLASH };
-static const char codes[][5] = {"~C00", "~C11", "~C19", "~C17", "~C04",
-                                "~C18", "~C16", "~C01", "~C18"};
+enum { WHITE, ORANGE, FIRE, WATER, ICE, THUNDER, DRAGON, BLACK, FLASH, RED, GREY };
+static const u8 codes[] = {0, 11, 19, 17, 4, 18, 16, 1, 18, 19, 9};
 
 /* --- Floats, without an FPU. --- */
 
@@ -108,11 +114,33 @@ static u8 stale;
 #define FADE 10   /* ticks it shrinks for, at the end */
 #define FLASHING 3 /* ticks it shows in its flash colour */
 #define SHAKING 8  /* ticks a weak point's number shakes */
+#define LINGER 10  /* ticks longer a critical shows */
+#define STROBE 6   /* ticks a critical's number strobes red and yellow */
+#define HOP 10     /* ticks a critical's number hops up for */
+#define SPARKS 8   /* ticks a critical's sparks fly */
+
+#define CRIT 1
+#define NEGATIVE 2
+/* A critical's slam: far bigger, squashed under its size, a bounce, then its size. */
+static const s8 slam[] = {20, 9, -4, 3, -1};
+#define SLAM (sizeof slam)
+/* A big critical (by the whole hit, element and all): "!!", a slightly harder slam, two more sparks. */
+#define BIG 100
+#define BIG_SLAM 4
+/*
+ * Criticals throwing sparks at once. The printer keeps 128 runs a layer a
+ * frame, for all its text: 16 numbers take 64, these sparks 24 at most.
+ */
+#define SPARKING 4
+/* Its sparks fly out from its corners; a big one's from its top and bottom too. */
+static const s8 spark_dir[6][2] = {{-3, -2}, {3, -2}, {-3, 2}, {3, 2}, {0, -3}, {0, 3}};
 
 typedef struct {
   u32 at[4]; /* the world position: floats, 16-aligned for the projection's lv.q */
   u16 value;
-  u8 colour, size, age, live, weak;
+  u8 colour, size, age, live, weak, crit, life;
+  u8 bangs, sparks; /* how many "!" and sparks a critical has */
+  u8 motion;        /* the crit it moves as: its own, or its raw number's */
   s8 dx, dy;
 } __attribute__((aligned(16))) pop_t;
 static pop_t pops[POPS];
@@ -137,8 +165,13 @@ static void joint_pos(u8 *m, u32 *out, u32 joint) {
 }
 
 /* A number at the joint; the oldest makes way when they're all showing. */
-static pop_t *add_pop(u8 *m, u32 joint, u32 value, u32 colour, u32 size, u32 weak) {
+static pop_t *add_pop(u8 *m, u32 joint, u32 value, u32 colour, u32 size, u32 weak, u32 crit,
+                      u32 big) {
   if (!value) return 0;
+  u32 sparking = 0;
+  for (u32 k = 0; k < POPS; k++) {
+    if (pops[k].live && pops[k].sparks && pops[k].age < SPARKS) sparking++;
+  }
   pop_t *p = &pops[0];
   for (u32 k = 0; k < POPS; k++) {
     if (!pops[k].live) {
@@ -152,6 +185,10 @@ static pop_t *add_pop(u8 *m, u32 joint, u32 value, u32 colour, u32 size, u32 wea
   p->colour = (u8)colour;
   p->size = (u8)size;
   p->weak = (u8)weak;
+  p->crit = p->motion = (u8)crit;
+  p->bangs = crit != CRIT ? 0 : big ? 2 : 1;
+  p->sparks = crit != CRIT || sparking >= SPARKING ? 0 : big ? 6 : 4;
+  p->life = LIFE + (crit == CRIT ? LINGER : 0);
   p->age = 0;
   p->live = 1;
   spread = (spread + 1) % 5; /* a few hits at one joint fan out */
@@ -166,10 +203,13 @@ static u32 digits(u32 n) {
   return k;
 }
 
-/* Bigger numbers, bigger text. */
-static u32 size_of(u32 value, u32 weak) {
+/* Its text's length, "!"s and all. */
+static u32 chars(const pop_t *p) { return digits(p->value) + p->bangs; }
+
+/* Bigger numbers, bigger text; a weak point's and a critical's bigger still. */
+static u32 size_of(u32 value, u32 weak, u32 crit) {
   u32 size = value < 20 ? 12 : value < 50 ? 14 : value < 100 ? 16 : 18;
-  return size + (weak ? 2 : 0);
+  return size + (weak ? 2 : 0) + (crit == CRIT ? 2 : 0);
 }
 
 static u32 element_colour(const u8 *attack) {
@@ -196,22 +236,28 @@ static void hit(u8 *arg) {
   const u32 melee = h->hunter[0x4e9] == 5;
   const u32 fixed = h->attack[0x1f] == 0x0b;
   const u32 weak = !fixed && (quality >= 2 || (quality == 0 && !melee && h->zone[ZONE_SHOT] >= 45));
+  const u32 roll = h->attack[ATTACK_CRIT];
+  const u32 crit = fixed ? 0 : roll & A_CRIT ? CRIT : roll & A_NEGATIVE ? NEGATIVE : 0;
+  const u32 base = crit == NEGATIVE ? GREY : weak ? ORANGE : WHITE;
   const u32 damage = (u32)h->damage;
   s32 element = ftoi(h->element);
   if (element < 0 || (u32)element > damage) element = 0;
+  const u32 total = fmul(damage, defense), big = total >= BIG;
   if (shown == MODE_SPLIT && element) {
     u32 r = fmul(damage - (u32)element, defense), e = fmul((u32)element, defense);
-    pop_t *p = add_pop(m, joint, r, weak ? ORANGE : WHITE, size_of(r, weak), weak);
-    u32 esize = size_of(e, 0) - 2;
-    pop_t *q = add_pop(m, joint, e, element_colour(h->attack), esize, 0);
+    pop_t *p = add_pop(m, joint, r, base, size_of(r, weak, crit), weak, crit, big);
+    u32 esize = size_of(e, 0, 0) - 2;
+    /* The element's share doesn't grow on a critical, so it doesn't celebrate. */
+    pop_t *q = add_pop(m, joint, e, element_colour(h->attack), esize, 0, 0, 0);
     if (p && q) {
+      q->life = p->life; /* they move and go together */
+      q->motion = p->motion;
       /* To the right of the raw number, its baseline a little lower. */
-      q->dx = (s8)(p->dx + (s32)(digits(r) * p->size + digits(e) * esize) / 4 + 4);
+      q->dx = (s8)(p->dx + (s32)(chars(p) * p->size + digits(e) * esize) / 4 + 4);
       q->dy = (s8)(p->dy + (s32)(p->size - esize) / 2 + 4);
     }
   } else {
-    u32 total = fmul(damage, defense);
-    add_pop(m, joint, total, weak ? ORANGE : WHITE, size_of(total, weak), weak);
+    add_pop(m, joint, total, base, size_of(total, weak, crit), weak, crit, big);
   }
 }
 
@@ -222,7 +268,7 @@ static void tick(u32 ticks) {
     pop_t *p = &pops[k];
     if (!p->live) continue;
     u32 age = p->age + ticks;
-    if (age >= LIFE) p->live = 0;
+    if (age >= p->life) p->live = 0;
     p->age = (u8)age;
   }
 }
@@ -269,15 +315,12 @@ static int project(const u32 *at, s32 *x, s32 *y) {
   return 1;
 }
 
-static char line[16];
 static const char percent_s[] = "%s";
 
+/* In the printer's colour, not a leading ~C code, which would cost an empty run (see SPARKING). */
 static void print_at(u8 *printer, s32 x, s32 y, u32 colour, const char *text) {
-  u32 at = 0;
-  for (u32 k = 0; k < 4; k++) line[at++] = codes[colour][k];
-  while (*text && at < sizeof line - 1) line[at++] = *text++;
-  line[at] = 0;
-  rf_call8(rf_print, (u32)printer, (u32)x, (u32)y, (u32)percent_s, (u32)line, 0, 0, 0);
+  printer[COLOUR] = codes[colour];
+  rf_call8(rf_print, (u32)printer, (u32)x, (u32)y, (u32)percent_s, (u32)text, 0, 0, 0);
 }
 
 /*
@@ -298,16 +341,42 @@ static void print(u8 *printer, s32 x, s32 y, u32 size, u32 colour, const char *t
   for (s32 k = 0; k < 2; k++) print_at(printer, x + k, y, colour, text);
 }
 
+static const char spark[] = "+";
+
+/* Whether numbers may strobe: not in light sensitivity mode. */
+static int strobes(void) { return !rf_light_sensitivity_on || !rf_light_sensitivity_on(); }
+
+/* A critical's sparks: bright, flying out from its edges and shrinking; each is a single print. */
+static void draw_sparks(u8 *printer, s32 x, s32 y, u32 size, u32 n, u32 age, u32 sparks) {
+  const s32 out = (s32)(age + 2) * 3, half_w = (s32)(n * size) / 4, half_h = (s32)size / 2;
+  const u32 colour = (age & 1) && strobes() ? WHITE : FLASH;
+  const u32 spark_size = 12 - age, w = spark_size + spark_size / 8;
+  printer[GLYPH_W] = (u8)w;
+  printer[GLYPH_H] = printer[LINE_H] = (u8)spark_size;
+  for (u32 k = 0; k < sparks; k++) {
+    const s32 sx = spark_dir[k][0], sy = spark_dir[k][1];
+    const s32 at_x = x + (sx < 0 ? -half_w : sx ? half_w : 0) + sx * out / 3 - (s32)w / 4;
+    const s32 at_y = y + (sy < 0 ? -half_h : half_h) + sy * out / 3 - (s32)spark_size / 2;
+    if (rf_ratio_out || (at_x >= 0 && at_y >= 0)) print_at(printer, at_x, at_y, colour, spark);
+  }
+}
+
 static void draw_pop(u8 *printer, const pop_t *p) {
   s32 x, y;
   if (!project(p->at, &x, &y)) return;
-  const u32 age = p->age;
-  u32 size = p->size;
-  if (age < POP_IN) size += (POP_IN - age) * 3;                            /* in big, then settle */
-  if (age + FADE > LIFE) size -= (age + FADE - LIFE) * size / (FADE + 2); /* shrink away */
-  /* Flash: white for a coloured number, bright yellow for a white one. */
+  const u32 age = p->age, crit = p->crit;
+  s32 size = p->size;
+  if (crit == CRIT) {
+    if (age < SLAM) size += slam[age]; /* slammed in, squashed, bounced */
+    if (p->bangs == 2 && age < 2) size += BIG_SLAM;
+  } else if (age < POP_IN) {
+    size += (POP_IN - age) * 3; /* in big, then settle */
+  }
+  if (age + FADE > p->life) size -= (s32)(age + FADE - p->life) * size / (FADE + 2); /* shrink away */
+  /* Flash: white for a coloured number, bright yellow for a white one; a critical strobes. */
   u32 colour = p->colour;
-  if (age < FLASHING) colour = colour == WHITE ? FLASH : WHITE;
+  if (crit == CRIT && age < STROBE) colour = (age & 1) && strobes() ? RED : FLASH;
+  else if (crit != NEGATIVE && age < FLASHING) colour = colour == WHITE ? FLASH : WHITE;
   /* A weak point's number shakes as it lands, less every tick. */
   s32 sx = 0, sy = 0;
   if (p->weak && age < SHAKING) {
@@ -315,11 +384,27 @@ static void draw_pop(u8 *printer, const pop_t *p) {
     sx = age & 1 ? amp : -amp;
     sy = age & 2 ? amp / 2 : -amp / 2;
   }
-  char text[6];
-  u32 n = digits(p->value), v = p->value;
+  /* It rises; a critical's hops up and comes back, a negative one's sinks. */
+  s32 rise = 12 + (s32)age;
+  if (p->motion == CRIT && age < HOP) rise += (s32)(age * (HOP - age)) / 3;
+  if (p->motion == NEGATIVE) rise = 12 - (s32)age / 2;
+  char text[7];
+  u32 n = chars(p), v = p->value;
   text[n] = 0;
-  for (u32 k = n; k--; v /= 10) text[k] = (char)('0' + v % 10);
-  print(printer, x + p->dx + sx, y + p->dy + sy - 12 - (s32)age, size, colour, text, n);
+  for (u32 k = digits(p->value); k < n; k++) text[k] = '!';
+  for (u32 k = digits(p->value); k--; v /= 10) text[k] = (char)('0' + v % 10);
+  x += p->dx + sx;
+  y += p->dy + sy - rise;
+  if (crit == CRIT && !rf_ratio_out) {
+    /* Kept on screen: print() drops text past the left or top, and the slam is wide. */
+    const s32 left = (s32)(n * (u32)(size + size / 8) / 4), top = size / 2;
+    if (x < left) x = left;
+    if (y < top) y = top;
+  }
+  print(printer, x, y, (u32)(size > 0 ? size : 0), colour, text, n);
+  if (p->sparks && age < SPARKS) {
+    draw_sparks(printer, x, y, (u32)size + (u32)size / 8, n, age, p->sparks);
+  }
 }
 
 static void draw(u8 *q) {
@@ -331,7 +416,7 @@ static void draw(u8 *q) {
   u8 *printer = *rf_printer;
   if (!printer) return;
   const u8 w = printer[GLYPH_W], h = printer[GLYPH_H], lh = printer[LINE_H],
-           layer = printer[LAYER];
+           layer = printer[LAYER], colour = printer[COLOUR];
   printer[LAYER] = 0; /* under the rest of the HUD */
   for (u32 k = 0; k < POPS; k++) {
     if (pops[k].live) draw_pop(printer, &pops[k]);
@@ -340,6 +425,7 @@ static void draw(u8 *q) {
   printer[GLYPH_H] = h;
   printer[LINE_H] = lh;
   printer[LAYER] = layer;
+  printer[COLOUR] = colour;
   /*
    * During Quest Clear, Q_TIME stops while the HUD still draws (unlike pause,
    * which skips hook 1). Wait 4 consecutive frozen frames (past any 60fps

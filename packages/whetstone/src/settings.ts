@@ -365,7 +365,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     key: "hud.damageNumbers",
     section: "HUD",
     label: "Damage numbers",
-    help: "Each hit pops the damage it dealt at the part it struck: white, or orange on a weak point.",
+    help: 'Each hit pops the damage it dealt at the part it struck: white, or orange on a weak point. A critical hit slams in with a "!" and sparks ("!!" for 100 or more); a negative one sinks away in grey.',
     inGame: true,
     type: {
       kind: "choice",
