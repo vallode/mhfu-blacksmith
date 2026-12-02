@@ -115,6 +115,12 @@ const rootRule = [
  */
 const siteUrl = (process.env.SITE_URL || "https://whetstone.vallode.com").replace(/\/$/, "");
 
+/**
+ * Whether this build is the production site. Previews (a SITE_URL elsewhere)
+ * ask crawlers to stay away, so they don't compete with it in search.
+ */
+const production = siteUrl === "https://whetstone.vallode.com";
+
 const style = readFileSync(path.join(web, "style.css"), "utf8");
 const head = readFileSync(path.join(web, "head.html"), "utf8");
 const masthead = readFileSync(path.join(web, "masthead.html"), "utf8");
@@ -147,6 +153,10 @@ for (const [page, href] of Object.entries(pages)) {
     pageHead = pageHead
       .replace("script-src 'self'; worker-src 'self'", "script-src 'none'; worker-src 'none'")
       .replace("form-action 'none'", "form-action 'self'");
+  }
+  // The invite gate and previews stay out of search; the about page and FAQ are what to find.
+  if (page === "invite.html" || page === "build.html" || !production) {
+    pageHead += '\n<meta name="robots" content="noindex" />';
   }
   const html = source
     .replace("<!--HEAD-->", pageHead)
@@ -207,6 +217,22 @@ for (const image of [
 // The link-preview picture (og:image), drawn by social-card.mts.
 copyFileSync(path.join(web, "social-card.png"), path.join(dist, "images", "social-card.png"));
 copyFileSync(path.join(web, "LICENSE"), path.join(dist, "LICENSE.txt"));
+// What crawlers may fetch: the about page and FAQ. The builder sits behind the invite gate.
+writeFileSync(
+  path.join(dist, "robots.txt"),
+  production
+    ? `User-agent: *\nAllow: /\nDisallow: /build\nDisallow: /invite\n\nSitemap: ${siteUrl}/sitemap.xml\n`
+    : "User-agent: *\nDisallow: /\n",
+);
+writeFileSync(
+  path.join(dist, "sitemap.xml"),
+  `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${[
+    "/",
+    "/faq",
+  ]
+    .map((p) => `  <url><loc>${siteUrl}${p}</loc></url>\n`)
+    .join("")}</urlset>\n`,
+);
 // Response headers for Cloudflare (see the file).
 copyFileSync(path.join(web, "_headers"), path.join(dist, "_headers"));
 console.log(`Built ${path.relative(process.cwd(), dist)}`);
