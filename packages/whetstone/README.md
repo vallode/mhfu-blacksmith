@@ -1221,10 +1221,15 @@ loaded quest file: monster penalties need a large monster in the quest,
 delivery ones a delivery whose item isn't in the supply box (they raise
 the delivery's target and its item objective, rounding up; the goal line
 still shows the old number), and half the time isn't offered on the
-gathering quests, which time over wins. The blade pacts (Dull and Brittle
+gathering quests, which time over wins. No supply box empties the box of
+everything but the quest's key items (the Paw Pass Ticket and Limited Paw
+Pass, Ballista S and Cannon S, and any item the quest's delivery or
+objectives ask for), both the quest file's list and the copy the game
+hands out (the save's reward box, first 16 slots); it isn't offered on the
+gathering quests, nor where the box holds only key items. The blade pacts (Dull and Brittle
 blade, and Broken blade below) are only for a Blademaster, and never two
-in a window. So a gathering quest draws from one cart, no supply box
-(which holds its Paw Pass Ticket), frail and weary, and the blade pacts.
+in a window. So a gathering quest draws from one cart, frail and weary,
+and the blade pacts.
 Each penalty's weight picks its reward:
 
 | Weight | Rewards                                                                         |
@@ -1303,7 +1308,13 @@ those the disc's own quests hunt (`capturableMonsters`; elder dragons,
 Akantor, Ukanlos and the like aren't); a kill is a large monster seen alive
 whose health reaches 0, as a captured one keeps its health. The pouch and
 item box are the save's `+0x43C8` (24 slots) and `+0x3428` (1000 slots,
-item and amount, stacks of 99), the save file's offsets plus 0x4A0.
+item and amount, stacks of 99), the save file's offsets plus 0x4A0. In a
+quest the game uses the hunter's own copy of the pouch, `hunter+0x568` on
+EU (seen in a savestate), and the HUD keeps one more for the item bar, at
+the HUD object's `-0x9A` (u16-aligned), so Lost pouch moves the items out
+of all three, leaving in each what the item box has no room for. The
+jackpot is offered only where the hunter's copy holds what the save's does
+and the pouch isn't empty; the HUD's is changed only where it matches too.
 
 The blade pacts work on the hunter's sharpness (read from the code on the
 EU and FUC discs):

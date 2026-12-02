@@ -126,6 +126,13 @@ extern const u8 rf_pact_test[];
 #define SAVE_POUCH 0x43c8
 #define POUCH_SLOTS 24
 #define STACK 99
+/*
+ * In a quest the game works from the hunter's own copy of the pouch:
+ * hunter +0x568 on EU, found from a savestate. The HUD object keeps another
+ * (u16-aligned) just before it, at HUD -0x9A, for the item bar.
+ */
+#define HUNTER_POUCH 0x568
+#define HUD_POUCH (-0x9a)
 
 /* Entities (monsters and the hunter). */
 #define HP 0x2e4
@@ -189,6 +196,8 @@ enum {
 #define NEEDS_CAPTURE 8  /* large monsters, every one of which can be captured */
 #define NEEDS_BLADE 16   /* a Blademaster: the hunter's weapon has sharpness above red */
 #define NEEDS_TOP 32     /* its best colour is at least 1/DULL_SHARE of the bar */
+#define NEEDS_SUPPLIES 64 /* a supply box with something in it besides the quest's key items */
+#define NEEDS_POUCH 128   /* items in the pouch, and the hunter's copy of it found */
 #define DULL_SHARE 8
 /*
  * The jackpot: about one window in JACKPOT_ODDS, on a quest with a large
@@ -217,7 +226,7 @@ static const struct {
     {"Monsters' attack +100%", 3, 1, NEEDS_LARGE},
     {"Half the time", 2, 2, NEEDS_TIME},
     {"One cart: a faint fails", 3, 3, 0},
-    {"No supply box", 1, 4, 0},
+    {"No supply box", 1, 4, NEEDS_SUPPLIES | NEEDS_TIME},
     {"Frail: health capped at 50", 2, 5, 0},
     {"Weary: stamina capped at half", 1, 6, 0},
     {"Dull blade: a colour lower", 2, 9, NEEDS_BLADE | NEEDS_TOP},
@@ -228,7 +237,7 @@ static const struct {
     {"Exhausted: a quarter stamina", JACKPOT_WEIGHT, 8, NEEDS_LARGE},
     {"Bleeding: health drains to 1", JACKPOT_WEIGHT, 8, NEEDS_LARGE},
     {"Capture or nothing: no kills", JACKPOT_WEIGHT, 8, NEEDS_CAPTURE},
-    {"Lost pouch: items to the box", JACKPOT_WEIGHT, 8, NEEDS_LARGE},
+    {"Lost pouch: items to the box", JACKPOT_WEIGHT, 8, NEEDS_LARGE | NEEDS_POUCH},
     {"Broken blade: red sharpness", JACKPOT_WEIGHT, 8, NEEDS_LARGE | NEEDS_BLADE},
 };
 #define BIT(p) (1u << (p))
@@ -482,8 +491,81 @@ static s16 top_below(u8 *hunter, u32 below) {
   return (s16)lo;
 }
 
+/*
+ * The supply box's key items, which No supply box leaves: what the quest
+ * asks to be delivered (the gathering quests' Paw Pass Ticket), its item
+ * objectives, the Paw Passes, and the siege weapons' shot.
+ */
+#define PAW_PASS 927
+#define LIMITED_PAW_PASS 928
+#define BALLISTA_S 873
+#define CANNON_S 874
+static int key_item(u8 *header, u32 item) {
+  if (item == PAW_PASS || item == LIMITED_PAW_PASS || item == BALLISTA_S || item == CANNON_S) return 1;
+  if (header[H_TYPE] == DELIVERY && item == *(u16 *)(header + H_TARGET_ID)) return 1;
+  for (u32 k = 0; k < 2; k++) {
+    const u8 *o = header + H_OBJECTIVES + k * 8;
+    if (*(const u32 *)o == OBJECTIVE_ITEM && *(const u16 *)(o + 4) == item) return 1;
+  }
+  return 0;
+}
+
+/* Whether the supply box has something No supply box would take. */
+static int has_supplies(u8 *header) {
+  u16 *s = supplies(header);
+  for (u32 k = 0; s && k < MAX_SUPPLIES && s[0]; k++, s += 2) {
+    if (!key_item(header, s[0])) return 1;
+  }
+  return 0;
+}
+
+/*
+ * The supply box's slots `{ item, amount }` up to `slots` (or, with
+ * `to_end`, an item of 0), the key items kept in order at the front and the
+ * rest emptied; returns how many were kept.
+ */
+static u32 keep_key_items(u8 *header, u16 *s, u32 slots, int to_end) {
+  u32 kept = 0, k = 0;
+  for (; k < slots && (!to_end || s[k * 2]); k++) {
+    if (!s[k * 2] || !key_item(header, s[k * 2])) continue;
+    s[kept * 2] = s[k * 2];
+    s[kept * 2 + 1] = s[k * 2 + 1];
+    kept++;
+  }
+  for (u32 j = kept; j < k; j++) s[j * 2] = s[j * 2 + 1] = 0;
+  return kept;
+}
+
+/* Whether the pouch at `at` (u16-aligned) holds what the save's does. */
+static int same_pouch(const u16 *at) {
+  const u16 *b = (const u16 *)(save + SAVE_POUCH);
+  for (u32 k = 0; k < POUCH_SLOTS * 2; k++) {
+    if (at[k] != b[k]) return 0;
+  }
+  return 1;
+}
+/*
+ * The pouch the game uses in the quest: the hunter's copy at +0x568, if it
+ * holds what the save's does; else 0 (a disc where it's elsewhere).
+ */
+static u16 *live_pouch(u8 *hunter) {
+  if (!save || !hunter) return 0;
+  u16 *at = (u16 *)(hunter + HUNTER_POUCH);
+  return same_pouch(at) ? at : 0;
+}
+
+/* Whether the pouch has anything in it. */
+static int pouch_items(void) {
+  const u32 *p = (const u32 *)(save + SAVE_POUCH);
+  for (u32 k = 0; k < POUCH_SLOTS; k++) {
+    if (p[k] >> 16) return 1;
+  }
+  return 0;
+}
+
 static u32 kinds_of(u8 *header) {
   u32 k = NEEDS_TIME;
+  if (has_supplies(header)) k |= NEEDS_SUPPLIES;
   if (has_large(header)) k |= NEEDS_LARGE;
   if ((k & NEEDS_LARGE) && all_capturable(header)) k |= NEEDS_CAPTURE;
   if (header[H_TYPE] == DELIVERY && *(u16 *)(header + H_TARGET_NUM)) {
@@ -746,6 +828,8 @@ static void new_quest(u8 *q, u8 *header) {
   tie_quest(header);
   kinds = (u8)kinds_of(header);
   u8 *hunter = *(u8 **)(q + HUD_HUNTER);
+  /* Not where the hunter can't be read yet: sealed, it would pay with the pouch kept. */
+  if (valid(hunter) && save && pouch_items() && live_pouch(hunter)) kinds |= NEEDS_POUCH;
   if (valid(hunter) && blade(hunter)) {
     const s32 max = *(s16 *)(hunter + SHARPNESS_MAX);
     const u32 best = colour(hunter, max);
@@ -1036,14 +1120,23 @@ static void stash(u16 *slot) {
   if (!slot[1]) slot[0] = 0;
 }
 
-/* Lost pouch: everything in it goes to the item box, as if left at home. */
-static void lose_pouch(void) {
-  if (!save) return;
+/*
+ * Lost pouch: everything in it goes to the item box, as if left at home,
+ * from the save's pouch, the hunter's copy, which the game uses in the
+ * quest, and the HUD's, where it holds the same; what doesn't fit stays in
+ * all three. Only where the hunter's copy is found (new_quest).
+ */
+static void lose_pouch(u8 *q, u8 *hunter) {
+  u16 *live = live_pouch(hunter);
+  if (!live) return;
+  u16 *bar = (u16 *)(q + HUD_POUCH);
+  if (!same_pouch(bar)) bar = 0;
   u16 *pouch = (u16 *)(save + SAVE_POUCH);
-  for (u32 k = 0; k < POUCH_SLOTS; k++, pouch += 2) {
-    if (!pouch[0]) continue;
-    if (!pouch[1]) pouch[0] = 0;
-    else stash(pouch);
+  for (u32 k = 0; k < POUCH_SLOTS * 2; k += 2) {
+    if (!pouch[k] || !pouch[k + 1]) pouch[k] = pouch[k + 1] = 0;
+    else stash(pouch + k);
+    live[k] = pouch[k], live[k + 1] = pouch[k + 1];
+    if (bar) bar[k] = pouch[k], bar[k + 1] = pouch[k + 1];
   }
 }
 
@@ -1093,23 +1186,24 @@ static void seal(u8 *q) {
     case HALF_TIME: *(s32 *)(q + Q_TIME) /= 2; break;
     case ONE_CART: one_cart = 1; break;
     case NO_SUPPLIES: {
+      if (!header) break;
       /*
-       * The game copies the list into the save's reward box (the first 16
-       * slots, which the reward roll fills later) when the quest loads, and
-       * the supply box hands out that copy, so it goes too.
+       * The supplies go and the key items stay (key_item). The game copies
+       * the list into the save's reward box (the first 16 slots, which the
+       * reward roll fills later) when the quest loads, and the supply box
+       * hands out that copy, so it goes too.
        */
-      if (save) {
-        u16 *box = (u16 *)(save + SAVE_REWARDS);
-        for (u32 n = 0; n < REWARD_SLOTS / 2; n++, box += 2) box[0] = box[1] = 0;
-      }
+      if (save) keep_key_items(header, (u16 *)(save + SAVE_REWARDS), REWARD_SLOTS / 2, 0);
       /* The list ends at an item of 0, whose amount is the quest's ID. */
-      u16 *s = header ? supplies(header) : 0;
+      u16 *s = supplies(header);
       if (!s) break;
       u16 *end = s;
       for (u32 n = 0; n < MAX_SUPPLIES && end[0]; n++) end += 2;
       if (end[0]) break;
-      s[1] = end[1];
-      s[0] = 0;
+      const u16 id = end[1];
+      const u32 kept = keep_key_items(header, s, MAX_SUPPLIES, 1);
+      s[kept * 2] = 0;
+      s[kept * 2 + 1] = id;
       break;
     }
     case DELIVER_MORE:
@@ -1126,7 +1220,7 @@ static void seal(u8 *q) {
       weary = (s16)((a > b ? a : b) / 4);
       break;
     }
-    case LOST_POUCH: lose_pouch(); break;
+    case LOST_POUCH: lose_pouch(q, hunter); break;
     case DULL:
     case BROKEN:
     case BRITTLE:

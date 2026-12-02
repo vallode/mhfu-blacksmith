@@ -25,6 +25,20 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2026.12.02",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "pact.enabled",
+        text: "No supply box leaves the quest's key items in the box (Paw Passes, Ballista and Cannon shot, and anything the quest asks you to deliver), and isn't offered on gathering quests or where the box holds nothing else.",
+      },
+      {
+        option: "pact.enabled",
+        text: "The Lost pouch jackpot now really empties the pouch you hunt with; it isn't offered with an empty pouch.",
+      },
+    ],
+  },
+  {
     version: "2026.12.01.17",
     savesCarryOver: true,
     changes: [
