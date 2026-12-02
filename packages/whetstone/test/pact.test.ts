@@ -732,9 +732,12 @@ test("monsters' health and attack go up once each, and attack again after rage r
   assert.ok(Math.abs(q.attackOf(m) - (2 * (100 + atk)) / 100) < 1e-5, "once per change");
 });
 
-test("no supply box empties the list, keeping its end marker", () => {
+test("no supply box empties the list, keeping its end marker, and the game's copy in the save", () => {
   const { q } = questOffering(penalty(/^No supply box$/));
+  // The game copies the supplies into the reward box when the quest loads.
+  q.cpu.load(REWARD_BOX, [0x0002_0064, 0x000a_0065]);
   take(q, penalty(/^No supply box$/));
+  assert.deepEqual(q.cpu.bytes(REWARD_BOX, 16), Buffer.alloc(16));
   assert.equal(q.cpu.u16(HEADER + 0x700), 0);
   assert.equal(q.cpu.u16(HEADER + 0x702), 500);
 });

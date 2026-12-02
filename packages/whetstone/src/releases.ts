@@ -25,6 +25,16 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2026.12.01.14",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "pact.enabled",
+        text: "The No supply box pact now empties the supply box: the quest's supplies no longer turn up in it.",
+      },
+    ],
+  },
+  {
     version: "2026.12.01.13",
     savesCarryOver: true,
     changes: [
