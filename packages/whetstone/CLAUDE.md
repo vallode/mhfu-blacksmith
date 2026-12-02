@@ -26,7 +26,9 @@ its own `~C` colour codes. These aren't the bookshelf rules in
 - Damage numbers' black drop shadow (`~C01`, which the game doesn't use on
   the HUD) is deliberate, as are their colours: white, orange (`~C11`) on a
   weak point, and the element colours red fire, blue water, yellow thunder,
-  cyan ice, magenta dragon (README, "Damage numbers").
+  cyan ice, magenta dragon (README, "Damage numbers"). A critical strobes
+  bright yellow (`~C18`) and red (`~C19`); a negative one is light grey
+  (`~C09`).
 - The START menu window is drawn like the game's Options: its title on the
   light bar, each value in `~C05`, the setting's help left of the list
   (README, "The START menu entry").
