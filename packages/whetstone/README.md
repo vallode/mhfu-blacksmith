@@ -111,6 +111,7 @@ Guild Cards at 3 (see "Code loader"); the table says which.
 | `pouch.bulkCombine`         | on       | The pouch's Combine asks how many at "Combine?" and makes them all at once (caps Guild Cards)                                    |
 | `pouch.itemSets`            | on       | An Item Sets row in the Item Box's menu: 16 pouch loadouts to register and load in one press (caps Guild Cards)                  |
 | `house.look`                | on       | Change Face, Gender and Voice rows in the house's Hair & Clothes (caps Guild Cards)                                              |
+| `hunter.hideHelmet`         | off      | The hunter shows their hair instead of their helmet, which stays worn; switched in game too (caps Guild Cards)                   |
 | `house.onQuest`             | on       | Enter the house (and Felyne Kitchen) and walk back out to Pokke Village while a village quest is contracted                      |
 | `village.chest`             | on       | Places a full Item Box (with Change Equipment) in Pokke Village square opposite the Gathering Hall                               |
 | `guild.perks`               | on       | The Guild Hall Felyne keeps a tree of perks that Guild Points will buy for good (caps Guild Cards); off in randomfu              |
@@ -935,14 +936,16 @@ attack hitboxes (Off, On), screen ratio (16:9, 16:10, 3:2, 4:3, 18:9, 19.5:9, 20
 field of view (Normal, Wide, Wider, Widest), camera distance (Normal, Far,
 Farther, Farthest), camera tilt (Steps, Slow, Smooth, Fast), the target
 camera (Off, Tap, Follow), its mark (Off, On), the wait after a quest
-(Normal, Short, Instant) and photo mode (Off, On). The disc's Whetstone
+(Normal, Short, Instant), photo mode (Off, On) and the helmet (Shown,
+Hidden). The disc's Whetstone
 version is at the right end of its title bar.
 Up and down pick a setting; left, right and × change it; ○ goes back to the
 menu and START closes it. The choice is kept in Whetstone's save data, so it
 lasts across saves and holds over the disc's mode, on discs from other seeds
 too (`monster_hp`, `damage_numbers`, `hitboxes`, `camera_aspect`,
 `camera_fov`, `camera_distance`, `quest_end`, `camera_tilt`,
-`camera_target`, `camera_mark` and `photo_mode` in `struct rf_save_data`).
+`camera_target`, `camera_mark`, `photo_mode` and `helmet` in `struct
+rf_save_data`).
 Other Modifications can add their settings to the same window
 (`rf_add_setting`, `blob/menu.c`).
 
@@ -1822,6 +1825,66 @@ Change Clothing's case. Hook 8 takes box()'s message lookup (the new rows'
 names), the caption's lookup (their help), and Change Clothing's run and
 draw calls (the blob runs the new rows when they're open and calls the
 game's otherwise). The finder matches the EU, US and FUC discs.
+
+## Hide helmet
+
+`hunter.hideHelmet`: the hunter is drawn with their hair in place of their
+helmet. The helmet stays equipped, its defense and skills with it; only
+the model changes. The option picks how a disc starts, and the START
+menu's Whetstone window switches it (Helmet: Shown, Hidden), kept in
+Whetstone's save data (`helmet`). In town the hunter is rebuilt as soon as
+it's switched; in a quest it changes the next time the hunter is built,
+back in town. It hides every hunter's helmet, and a hood or other head
+piece the same way. It's blob code (`blob/helmet.c`) on a call of the
+START menu's hook, so it goes in with the START menu entry, on or off,
+and caps Guild Cards.
+
+What it found (the EBOOT and `lobby_task.ovl`, EU, US, JP and FUC; EU
+addresses, `src/patches/helmet.ts` has the details):
+
+- `model(players, n, part)` (EU 0x0885187C) gives hunter n's model ID for
+  each of six parts, from the equipped piece's armor row (its male or
+  female model). The head is 0 when there's no helmet. The parts are
+  numbered in the order of the hunter's resource slots, not the order the
+  game lists armor in:
+
+  | Part | Piece | Armor table (EU) | Rows                                       |
+  | ---- | ----- | ---------------- | ------------------------------------------ |
+  | 0    | Legs  | 0x08973834       | the last table, `data/armor/leggings.json` |
+  | 1    | Face  | none             | the hunter's face, from the character      |
+  | 2    | Head  | 0x08963254       | 436, `data/armor/helmet.json`              |
+  | 3    | Chest | 0x08967674       | 420, `data/armor/plate.json`               |
+  | 4    | Arms  | 0x0896B814       | 411, `data/armor/gauntlets.json`           |
+  | 5    | Waist | 0x0896F84C       | 409, `data/armor/waist.json`               |
+
+  The tables are model()'s jump table cases (EU 0x089313C0), matched to
+  the pieces by their row counts (40-byte rows, one more than the
+  highest ID in `data/armor`).
+
+- The part loader (EU 0x088DBBBC) builds the hunter a part a step: it calls
+  model() once (EU 0x088DBC64) and turns the ID into a DATA.BIN file (EU
+  0x08866E10). For the head, 0 becomes the hunter's hairstyle in its
+  colour (EU 0x088D6388), from the same files as the helmets. model()'s
+  other callers keep the IDs in the hunter object (`+0x536` on, the
+  head's at `+0x53A`).
+- In town, `lobby_task` builds the hunter itself (EU 0x09A7D900 on), from
+  the save rather than the hunter object: `saved_model(save, part)` (EU
+  0x08851A68) gives the same IDs from the save's character (`+0x4A0`). The
+  builder calls it four times with the part in a register (EU 0x09A7D9F4,
+  0x09A7DB68, 0x09A7DCEC, 0x09A7DE1C; JP and FUC 0x09A78C64 on), and once
+  more for the head alone (EU 0x09A7E0BC), whose ID it keeps at
+  `+0x53A`.
+- In town, `reload(queue)` (EU 0x09A7D290 on `*0x09B23690`) has the game
+  rebuild the hunter from the save, as Change Clothing does (see "Face,
+  gender and voice").
+
+Hook 8 takes the loader's model() call, through the gate (the loader may
+build a hunter before a save is loaded, when the game's model() answers),
+and the town builder's five saved_model() calls, straight to the blob as
+`lobby_task`'s calls are: the blob answers 0 for the head while the helmet
+is hidden. A change in the window sets a flag, and the village START menu's next call asks for the
+rebuild when the queue has a free request; a quest menu's call drops the
+flag, since the hunter is built again back in town.
 
 ## Guild perks
 
