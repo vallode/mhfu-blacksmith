@@ -67,6 +67,7 @@ const EXTERNS = {
 };
 const SOUND_OBJECT = 0x09b00000;
 const FREE_SLOT_FN = 0x088506a4;
+const CLEARED_FN = 0x0884fe80;
 /** The EBOOT's box size, pages × 100, which `freeSlot` calls. */
 const BOX_SLOTS_FN = 0x08850ec4;
 /** freeSlot(save) as the EU EBOOT has it (EU 0x088506A4, FUC 0x088505E8). */
@@ -130,6 +131,7 @@ function quest(
   boxSlots = 800,
   freeSlotFn: number | null = FREE_SLOT_FN,
   externs: typeof EXTERNS = EXTERNS,
+  cleared: ((id: number) => number) | null = null,
 ) {
   const blob = linkBlob([...runtime(), ...pactObjects()], BLOB, externs, Infinity, {
     rf_pact_pool: encodePactPool(pool),
@@ -138,6 +140,7 @@ function quest(
     rf_pact_drops: drops,
     rf_pact_level_fn: encodeOptionalFn(levelFn),
     rf_pact_free_slot_fn: encodeOptionalFn(freeSlotFn),
+    rf_pact_cleared_fn: encodeOptionalFn(cleared ? CLEARED_FN : null),
   });
   const cpu = new Cpu();
   cpu.write(BLOB, blob.image);
@@ -151,6 +154,8 @@ function quest(
   // The game's own free-slot routine, over a box of `boxSlots`.
   cpu.load(FREE_SLOT_FN, FREE_SLOT_EU);
   cpu.native.set(BOX_SLOTS_FN, () => boxSlots);
+  // quest_cleared(save, id), where a test gives it.
+  if (cleared) cpu.native.set(CLEARED_FN, () => cleared(cpu.reg[5]! >>> 0));
   const arg = (k: number) => cpu.reg[4 + k]! >>> 0;
 
   let lines: string[] = [];
@@ -410,6 +415,27 @@ function offers(lines: string[]) {
     .filter((c) => c.reward.length)
     .map((c) => ({ penalty: c.penalty.join(" "), reward: c.reward.join(" "), taken: c.taken }));
 }
+
+test("the pact waits for the Guild's first urgent quest or the Village's", () => {
+  const offered = (done: number[]) => {
+    const q = quest(
+      POOL,
+      [LARGE],
+      ANY_LEVEL,
+      DEFAULT_DROPS,
+      LEVEL_FN,
+      800,
+      FREE_SLOT_FN,
+      EXTERNS,
+      (id) => (done.includes(id) ? 1 : 0),
+    );
+    return q.frame()[0] === "Hunter's Pact";
+  };
+  assert.equal(offered([]), false);
+  assert.equal(offered([1101, 10101]), false);
+  assert.equal(offered([1104]), true);
+  assert.equal(offered([10104]), true);
+});
 
 test("a quest opens the window: three pacts, each a penalty and its reward, and a way out", () => {
   const q = quest();

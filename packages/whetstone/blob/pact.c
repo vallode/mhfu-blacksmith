@@ -57,6 +57,18 @@ extern const u32 rf_pact_level_fn[];
  */
 extern const u32 rf_pact_free_slot_fn[];
 /*
+ * Made per disc (src/patches/pact.ts, pactFeature): the EBOOT's
+ * quest_cleared(save, id), 1 when the quest is cleared; 0 where it wasn't
+ * found (then every quest offers pacts).
+ */
+extern const u32 rf_pact_cleared_fn[];
+/*
+ * The pact is offered once the hunter has cleared the Guild's first urgent
+ * quest (Hunter Rank 2) or the Village's (2 star), whichever comes first.
+ */
+#define GATE_GUILD_URGENT 1104
+#define GATE_VILLAGE_URGENT 10104
+/*
  * Made per disc (src/patches/pact.ts, pactLevels): by rank and stars, the
  * rarities a piece of equipment may have, the lowest in the low nibble.
  */
@@ -304,9 +316,10 @@ typedef struct {
 /*
  * IDLE: no quest. SETTLING: a quest began; wait a little before reading it,
  * so its file and HUD are surely in place. PENDING: offers drawn, the window
- * opens on the next HUD frame.
+ * opens on the next HUD frame. SKIPPED: the hunter hasn't earned the pact yet,
+ * so this quest has none.
  */
-enum { IDLE, SETTLING, PENDING, OPEN, SEALED };
+enum { IDLE, SETTLING, PENDING, OPEN, SEALED, SKIPPED };
 #define SETTLE_FRAMES 20
 static u8 state;
 static u8 settle;
@@ -733,7 +746,18 @@ static rf_offer draw_jackpot(u32 k, u32 p) {
   return o;
 }
 
+/* Whether the hunter has cleared the Guild's or the Village's first urgent quest. */
+static int unlocked(void) {
+  if ((u32)rf_pact_test == 2 || !rf_pact_cleared_fn[0] || !save) return 1;
+  u32 (*cleared)(u8 *, u32) = (u32(*)(u8 *, u32))rf_pact_cleared_fn[0];
+  return cleared(save, GATE_GUILD_URGENT) || cleared(save, GATE_VILLAGE_URGENT);
+}
+
 static void new_quest(u8 *q, u8 *header) {
+  if (!unlocked()) {
+    state = SKIPPED;
+    return;
+  }
   seed ^= now;
   state = PENDING;
   offer[OFFERS - 1].reward = REWARDS; /* no jackpot, until one's drawn */
