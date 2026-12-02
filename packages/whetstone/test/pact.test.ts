@@ -272,6 +272,7 @@ function quest(
     hrp = 50,
   ) => {
     cpu.write(HEADER, Buffer.alloc(0x900));
+    cpu.write(QUEST + 0x728, Buffer.alloc(0x20));
     cpu.setU32(QUEST + 0x10, time);
     cpu.setU32(QUEST + 0x14, 900);
     cpu.setU32(QUEST + 0x18, 300);
@@ -299,6 +300,12 @@ function quest(
       cpu.setU16(HEADER + 0x70, item);
       cpu.setU16(HEADER + 0x72, count);
       cpu.load(HEADER + 0x28, [2, item | (count << 16)]);
+      cpu.setU32(HEADER + 0x6c, 2); // the goal: a delivery, its item and count at +0x70
+      // The game's goals in the quest object, left and as set, as it copies them at the start:
+      // the delivery, then a hunt's (another kind, which a delivery pact leaves).
+      for (const at of [0x728, 0x738]) {
+        cpu.load(QUEST + at, [0x12, item | (count << 16), 0x11, LARGE | (1 << 16)]);
+      }
     }
   };
   setUpQuest();
@@ -591,19 +598,88 @@ test("a gathering quest offers no monster, delivery or time penalties", () => {
   ]);
 });
 
-test("a delivery asks for more: its target and its item objective", () => {
+/** The quest's goals: [flags, id, count] left (quest +0x728) and as set (+0x738). */
+const goals = (q: Quest) =>
+  [0x728, 0x738].map((at) =>
+    [0, 8].map((k) => [
+      q.cpu.u32(QUEST + at + k),
+      q.cpu.u16(QUEST + at + k + 4),
+      q.cpu.u16(QUEST + at + k + 6),
+    ]),
+  );
+
+test("a delivery asks for more: the quest's goal, which the game checks, and the file's target", () => {
   const { q } = questOffering(penalty(/^Deliver twice/), 1, "delivery");
+  // Three delivered already: the game works out what's left from the count as set.
+  q.cpu.setU16(QUEST + 0x72e, 7);
   take(q, penalty(/^Deliver twice/));
+  assert.deepEqual(goals(q), [
+    [
+      [0x12, 300, 17],
+      [0x11, LARGE, 1],
+    ],
+    [
+      [0x12, 300, 20],
+      [0x11, LARGE, 1],
+    ],
+  ]);
   assert.equal(q.cpu.u16(HEADER + 0x72), 20);
-  assert.equal(q.cpu.u8(HEADER + 0x2e), 20);
   const half = questOffering(penalty(/^Deliver 50%/), 1, "delivery").q;
   take(half, penalty(/^Deliver 50%/));
+  assert.deepEqual(goals(half)[1]![0], [0x12, 300, 15]);
+  assert.deepEqual(goals(half)[0]![0], [0x12, 300, 15]);
   assert.equal(half.cpu.u16(HEADER + 0x72), 15);
-  assert.equal(half.cpu.u8(HEADER + 0x2e), 15);
   // A delivery without a large monster never offers monster penalties.
   for (let n = 1; n < 100; n++) {
     for (const o of next(q, 5000 + n, 1, "delivery")) assert.doesNotMatch(o.penalty, /^Monsters/);
   }
+});
+
+test("the goal line says the new number, in each language's digits", () => {
+  const { q } = questOffering(penalty(/^Deliver twice/), 1, "delivery");
+  const lines = {
+    en: "Deliver 10 Mountain\nHerbs",
+    de: "10 Gebirgskräuter abliefern",
+    jp: "雪山草１０本の納品",
+    none: "Deliver the herbs",
+    two: "Area 2: deliver 10",
+  };
+  const order = ["jp", "en", "de", "en", "two", "none", "en"] as const;
+  const table = 0x880;
+  let at = 0x900;
+  const blockOf: Record<string, number> = {};
+  for (const [k, line] of Object.entries(lines)) {
+    const block = at;
+    q.cpu.fill(HEADER + block, 0x20, 0);
+    q.cpu.write(HEADER + block + 0x20, Buffer.from(line + "\0"));
+    q.cpu.setU32(HEADER + block + 4, block + 0x20);
+    blockOf[k] = block;
+    at += 0x60;
+  }
+  order.forEach((k, n) => q.cpu.setU32(HEADER + table + n * 4, blockOf[k]!));
+  q.cpu.setU32(HEADER + 0x60, table);
+  take(q, penalty(/^Deliver twice/));
+  const goal = (n: number) => {
+    const block = q.cpu.u32(HEADER + table + n * 4);
+    const bytes = q.cpu.bytes((HEADER + q.cpu.u32(HEADER + block + 4)) >>> 0, 200);
+    return bytes.subarray(0, bytes.indexOf(0)).toString("utf8");
+  };
+  assert.deepEqual(
+    order.map((_, n) => goal(n)),
+    [
+      "雪山草２０本の納品",
+      "Deliver 20 Mountain\nHerbs",
+      "20 Gebirgskräuter abliefern",
+      "Deliver 20 Mountain\nHerbs",
+      "Area 2: deliver 20",
+      "Deliver the herbs",
+      "Deliver 20 Mountain\nHerbs",
+    ],
+  );
+  // The same line is made once: the English blocks share it.
+  const offset = (n: number) => q.cpu.u32(HEADER + q.cpu.u32(HEADER + table + n * 4) + 4);
+  assert.equal(offset(1), offset(3));
+  assert.equal(offset(5), blockOf.none! + 0x20, "a line without the number stays");
 });
 
 test("the window waits for the quest to settle, and for its file", () => {

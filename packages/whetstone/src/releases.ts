@@ -25,6 +25,16 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2026.12.02",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "pact.enabled",
+        text: "Hunter's Pact: Deliver 50% more and Deliver twice as many now really ask for more. The quest isn't complete until you've delivered the new number, and its goal line shows that number.",
+      },
+    ],
+  },
+  {
     version: "2026.12.01.17",
     savesCarryOver: true,
     changes: [

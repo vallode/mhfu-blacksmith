@@ -375,8 +375,11 @@ randomfu's `packages/randomfu/blob/pact.c` on hooks 0, 1, 2 and 4, with
   quest type (`+0x4C`) is 2 and its item (`+0x70`, amount `+0x72`) isn't
   in the supply box; otherwise a type-2 quest is a Paw Pass gathering
   quest, which time over wins, so half the time isn't offered. Delivering
-  more raises `+0x72` and the count of an item objective (`+0x28`, `+0x30`:
-  u32 kind 2, u16 item, u8 count) for that item.
+  more raises the delivery goal's count as set in the quest object (quest
+  `+0x738` + 8 × goal, `+6`; the game copies the file's goals there when
+  the quest starts and checks them every frame), its count left with it
+  (`+0x728`), `+0x72` to match, and each language's goal line (a copy with
+  the new number).
 - **Zenny and HRP** are a share of the quest's (quest `+0x14`, header
   `+0x3C`) by weight, but at least a floor per rank and weight, worked
   out when the window draws and again at the seal, from the same values.
