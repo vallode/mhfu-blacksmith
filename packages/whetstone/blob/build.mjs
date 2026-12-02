@@ -54,6 +54,7 @@ const BLOBS = {
   combine: [["combine.c"], "src/blob"],
   itemSets: [["item-sets.c"], "src/blob"],
   faceGender: [["face-gender.c"], "src/blob"],
+  helmet: [["helmet.c"], "src/blob"],
   hallMeals: [["hall-meals.c"], "src/blob"],
   // The monster book that replaces the Monster List.
   bestiary: [["bestiary.c"], "src/blob"],

@@ -50,6 +50,7 @@ export interface WhetstoneSettings {
   "pouch.bulkCombine": boolean;
   "pouch.itemSets": boolean;
   "house.look": boolean;
+  "hunter.hideHelmet": boolean;
   "house.onQuest": boolean;
   "village.chest": boolean;
   "guild.perks": boolean;
@@ -470,6 +471,15 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     help: "The house's Hair & Clothes gets Change Face, Change Gender and Change Voice rows, so the face, gender and voice picked at the start can be changed later. Armor only the other gender can wear goes back to the Item Box.",
     type: { kind: "boolean" },
     default: true,
+  },
+  {
+    key: "hunter.hideHelmet",
+    section: "Hair & Clothes",
+    label: "Hide helmet",
+    help: "Your hunter shows their hair instead of their helmet. The helmet is still worn, with its defense and skills; only how it looks changes.",
+    inGame: true,
+    type: { kind: "boolean" },
+    default: false,
   },
   {
     key: "house.onQuest",

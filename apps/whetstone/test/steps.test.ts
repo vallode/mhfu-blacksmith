@@ -58,8 +58,11 @@ test("the camera and HUD are left to the game: the page shows none, and settings
 test("Recommended turns on every mod the page offers, and the harder monsters", () => {
   const recommended = presetSettings(PRESETS.find((p) => p.name === "Recommended")!);
   for (const o of PAGE_OPTIONS.filter((o) => o.type.kind === "boolean")) {
+    // How the hunter looks is the player's call, not a mod to recommend.
+    if (o.key === "hunter.hideHelmet") continue;
     assert.equal(recommended[o.key], true, o.key);
   }
+  assert.equal(recommended["hunter.hideHelmet"], false);
   assert.equal(recommended["monsterAi.aggression"], "more");
   assert.equal(recommended["monsterAi.reach"], "less");
   assert.equal(recommended["boot.skip"], "title");

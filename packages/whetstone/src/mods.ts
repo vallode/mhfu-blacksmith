@@ -50,6 +50,7 @@ import {
   faceGenderReport,
   prepareFaceGender,
 } from "./patches/face-gender.js";
+import { type Helmet, helmetObjects, helmetReport, prepareHelmet } from "./patches/helmet.js";
 import { damageObjects, findDamageExterns } from "./patches/damage.js";
 import { patchElementMotion } from "./patches/element-motion.js";
 import { eliteObjects, findEliteExterns } from "./patches/elite.js";
@@ -614,6 +615,7 @@ export function applyMods(
     const combineOn = settings["pouch.bulkCombine"];
     const itemSetsOn = settings["pouch.itemSets"];
     const lookOn = settings["house.look"];
+    const helmetOn = settings["hunter.hideHelmet"];
     const perksOn = settings["guild.perks"];
     const hallMealsOn = settings["hall.meals"];
     const bestiaryOn = settings["monsterList.bestiary"];
@@ -625,6 +627,7 @@ export function applyMods(
     if (itemSetsOn && typeof sites === "string") reports.push(notApplied("Item sets", sites));
     if (lookOn && typeof sites === "string")
       reports.push(notApplied("Face, gender and voice", sites));
+    if (helmetOn && typeof sites === "string") reports.push(notApplied("Hide helmet", sites));
     if (perksOn && typeof sites === "string") reports.push(notApplied("Guild perks", sites));
     if (hallMealsOn && typeof sites === "string") reports.push(notApplied("Hall meals", sites));
     if (bestiaryOn && typeof sites === "string") reports.push(notApplied("Bestiary", sites));
@@ -642,6 +645,7 @@ export function applyMods(
         combineOn ||
         itemSetsOn ||
         lookOn ||
+        helmetOn ||
         perksOn ||
         hallMealsOn ||
         bestiaryOn) &&
@@ -661,6 +665,7 @@ export function applyMods(
         if (combineOn) reports.push(notApplied("Bulk combine", found));
         if (itemSetsOn) reports.push(notApplied("Item sets", found));
         if (lookOn) reports.push(notApplied("Face, gender and voice", found));
+        if (helmetOn) reports.push(notApplied("Hide helmet", found));
         if (perksOn) reports.push(notApplied("Guild perks", found));
         if (hallMealsOn) reports.push(notApplied("Hall meals", found));
         if (bestiaryOn) reports.push(notApplied("Bestiary", found));
@@ -754,6 +759,19 @@ export function applyMods(
         faceGender = found;
       }
     }
+    // Hide helmet: a call of the menu's hook (the part loader's), so it goes in (and out) with
+    // them, on or off: the START menu's window switches it.
+    let helmet: Helmet | null = null;
+    if (menus) {
+      const found = prepareHelmet(game.eboot!, game.lobbyTask, helmetOn);
+      if (typeof found === "string") {
+        if (helmetOn) reports.push(notApplied("Hide helmet", found));
+      } else {
+        optional.push(...helmetObjects());
+        Object.assign(externs, found.externs);
+        helmet = found;
+      }
+    }
     // Guild perks: calls of the menu's hook, so they go in (and out) with them.
     let perks: Perks | null = null;
     if (menus && perksOn && typeof sites !== "string") {
@@ -841,6 +859,7 @@ export function applyMods(
         combine ||
         itemSets ||
         faceGender ||
+        helmet ||
         perks ||
         hallMeals ||
         bestiary)
@@ -877,6 +896,10 @@ export function applyMods(
         externs.rf_look_run_site = FIRST_CALL_SITE + calls.length + 2;
         externs.rf_look_draw_site = FIRST_CALL_SITE + calls.length + 3;
         calls.push(...faceGender.calls);
+      }
+      if (helmet) {
+        externs.rf_helmet_site = FIRST_CALL_SITE + calls.length;
+        calls.push(...helmet.calls);
       }
       if (perks) {
         externs.rf_perks_site = FIRST_CALL_SITE + calls.length;
@@ -1133,6 +1156,18 @@ export function applyMods(
             ),
           );
         }
+      }
+      if (helmet && ((loader.applied && !wentLean) || helmetOn)) {
+        reports.push(
+          loader.applied && !wentLean
+            ? helmetReport(helmetOn)
+            : notApplied(
+                "Hide helmet",
+                loader.applied
+                  ? "it goes in with the START menu entry, which didn't fit"
+                  : "the code loader isn't on this disc",
+              ),
+        );
       }
       if (hallMeals) {
         reports.push(
