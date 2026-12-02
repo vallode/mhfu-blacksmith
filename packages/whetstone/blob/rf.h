@@ -286,6 +286,18 @@ struct rf_load {
 #define RF_HOOK_PROJECT 10
 
 /*
+ * Reward screen categories (reward-colors.c): mod-added rewards (Hunter's
+ * Pact, Guild perks' Elder Hoard) tag their reward box slots (0..31) here
+ * after the game's sort. Weak: 0 when reward-colors.c isn't linked.
+ */
+#define RF_REWARD_QUEST 1
+#define RF_REWARD_BONUS 2
+#define RF_REWARD_CAPTURE 3
+#define RF_REWARD_BREAK 4
+#define RF_REWARD_PACT 5
+__attribute__((weak)) void rf_reward_tag(u32 slot, u8 category);
+
+/*
  * ratio.c, on a disc that has it (weak: 0 otherwise). On a screen ratio other
  * than the PSP's, what's drawn flat is squashed towards the screen's middle.
  * A feature drawing over the world says where: rf_ratio_about(x, y) squashes

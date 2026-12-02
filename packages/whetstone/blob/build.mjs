@@ -47,6 +47,7 @@ const BLOBS = {
   damage: [["damage.c"], "src/blob"],
   menu: [["menu.c"], "src/blob"],
   sendAll: [["send-all.c"], "src/blob"],
+  rewardColors: [["reward-colors.c"], "src/blob"],
   improvePips: [["improve-pips.c"], "src/blob"],
   harvest: [["harvest.c"], "src/blob"],
   perks: [["perks.c"], "src/blob"],

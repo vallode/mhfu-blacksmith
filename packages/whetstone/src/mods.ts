@@ -121,6 +121,12 @@ import {
 } from "./patches/quest-end.js";
 import { prepareSendAll, type SendAll, sendAllObjects, sendAllReport } from "./patches/send-all.js";
 import {
+  prepareRewardColors,
+  type RewardColors,
+  rewardColorsObjects,
+  rewardColorsReport,
+} from "./patches/reward-colors.js";
+import {
   prepareTargetCamera,
   type TargetCamera,
   targetCameraObjects,
@@ -659,6 +665,17 @@ export function applyMods(
         sendAll = found;
       }
     }
+    // Reward screen categories: baked into every disc whose EBOOT matches (zero cave cost).
+    let rewardColors: RewardColors | null = null;
+    if (typeof sites !== "string") {
+      const found = prepareRewardColors(game.eboot!, sites, ovl);
+      if (typeof found === "string") reports.push(notApplied("Reward screen categories", found));
+      else {
+        objects.push(...rewardColorsObjects());
+        Object.assign(externs, found.externs);
+        rewardColors = found;
+      }
+    }
     // Improve pips: a call of the menu's hook in lobby_task, so it goes in (and out) with them.
     let improvePips: ImprovePips | null = null;
     if (menus && pipsOn) {
@@ -794,6 +811,7 @@ export function applyMods(
         questEnd ||
         photo ||
         sendAll ||
+        rewardColors ||
         improvePips ||
         harvest ||
         combine ||
@@ -884,9 +902,27 @@ export function applyMods(
       const install = (lean: boolean) => {
         const all = lean ? objects : [...objects, ...optional];
         const withRatio = ratio !== null && (!lean || ratioWanted);
-        // The START menus' calls, then the HUD's that the screen ratio pins it by.
+        // The START menus' calls, then the HUD's that the screen ratio pins it by,
+        // then reward screen categories' afterSave calls (sharing perks.fortune's cap/break picker when present).
         const menuCalls = menus && !lean ? calls : [];
-        const allCalls = [...menuCalls, ...(withRatio ? ratio!.calls : [])];
+        const rewardBase =
+          FIRST_CALL_SITE + menuCalls.length + (withRatio ? ratio!.calls.length : 0);
+        const shareCapPick =
+          !lean &&
+          menus !== null &&
+          perks !== null &&
+          perks.fortune.length > 1 &&
+          rewardColors !== null &&
+          perks.fortune[1]!.call === rewardColors.calls.capPick.call;
+        const rewardCalls = rewardColors
+          ? [
+              rewardColors.calls.roll,
+              rewardColors.calls.capBreak,
+              rewardColors.calls.grid,
+              ...(shareCapPick ? [] : [rewardColors.calls.capPick]),
+            ]
+          : [];
+        const allCalls = [...menuCalls, ...(withRatio ? ratio!.calls : []), ...rewardCalls];
         return addCodeLoader(game.eboot, game.gameSub, edits, {
           memory: options.loaderMemory,
           // Elites and the pact both bring the shared monster boosts: link them once.
@@ -910,6 +946,14 @@ export function applyMods(
           externs: {
             ...externs,
             ...(withRatio && { rf_ratio_pins: FIRST_CALL_SITE + menuCalls.length }),
+            ...(rewardColors && {
+              rf_reward_roll_site: rewardBase,
+              rf_reward_cap_break_site: rewardBase + 1,
+              rf_reward_grid_site: rewardBase + 2,
+              rf_reward_cap_pick_site: shareCapPick
+                ? externs.rf_perks_fortune_site! + 1
+                : rewardBase + 3,
+            }),
             // The HUD's calls take their sites in a lean loader: none for harvest.c's.
             ...(lean && harvest && { rf_harvest_site: NO_SITE }),
             ...(lean &&
@@ -973,6 +1017,13 @@ export function applyMods(
       // choice. It's a setting only when the START menu entry went in too.
       questEndInGame = loader.applied && questEnd && !wentLean && menus !== null;
       if (questEndInGame && typeof questEndAt !== "string") patchQuestEndNow();
+      if (rewardColors) {
+        reports.push(
+          loader.applied
+            ? rewardColorsReport()
+            : notApplied("Reward screen categories", "the code loader isn't on this disc"),
+        );
+      }
       if (sendAll) {
         if (loader.applied && !wentLean) {
           sendAll.patch(edits.eboot());

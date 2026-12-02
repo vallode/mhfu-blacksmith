@@ -1211,6 +1211,7 @@ static void rewards(u8 *arg) {
         if (box[0]) continue;
         box[0] = e->id;
         box[1] = (u16)(offer[k].reward == R_JACKPOT ? jackpot_amount(&offer[k], e) : item_amount(&offer[k], e));
+        if (rf_reward_tag) rf_reward_tag(s, RF_REWARD_PACT);
         break;
       }
     } else {

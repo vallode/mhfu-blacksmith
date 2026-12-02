@@ -25,6 +25,15 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2026.12.01.15",
+    savesCarryOver: true,
+    changes: [
+      {
+        text: "The quest reward screen tints each item's cell by where it came from (blue Quest, gold Bonus, green Capture, orange Break, purple Pact) and shows a matching source label above the reward box for the hovered item.",
+      },
+    ],
+  },
+  {
     version: "2026.12.01.14",
     savesCarryOver: true,
     changes: [

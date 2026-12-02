@@ -49,6 +49,7 @@ __attribute__((weak)) void rf_ratio_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_hitboxes_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_camera_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_send_all_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_reward_colors_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_quest_end_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_photo_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_target_camera_init(u32 reason, u8 *save);
@@ -131,6 +132,8 @@ void rf_init(u32 reason, u8 *save, u8 *blob) {
   if (in_save(save, blob)) *(volatile u32 *)(save + CARDS_LAYOUT) = CARDS_LAYOUT_MAGIC;
   /* Before the menu, whose draw it makes the game's call ahead of. */
   if (rf_send_all_init) rf_send_all_init(reason, save);
+  /* Before perks, whose capture/break picker call it observes without handling. */
+  if (rf_reward_colors_init) rf_reward_colors_init(reason, save);
   /* Before the features, which add their settings to it. */
   if (rf_menu_init) rf_menu_init(reason, save);
   if (rf_ratio_init) rf_ratio_init(reason, save);
