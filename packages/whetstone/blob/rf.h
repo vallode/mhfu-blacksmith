@@ -131,6 +131,9 @@ enum {
   RF_POOGIE_DEVOTION,  /* Poogie's Devotion: luck every hunt */
   RF_POOGIE_PERK_COUNT
 };
+/* light-sensitivity.c, when it's in the blob (weak: 0 otherwise): whether the mode is on. */
+__attribute__((weak)) u32 rf_light_sensitivity_on(void);
+
 /* poogie.c, when it's in the blob (weak: 0 otherwise): a bit per Poogie perk it can do. */
 __attribute__((weak)) u32 rf_poogie_can(void);
 

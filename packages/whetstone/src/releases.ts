@@ -25,7 +25,7 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
-    version: "2026.12.02.3",
+    version: "2026.12.02.4",
     savesCarryOver: true,
     changes: [
       {
@@ -35,6 +35,16 @@ export const RELEASES: readonly Release[] = [
       {
         option: "pact.enabled",
         text: "The Lost pouch jackpot now really empties the pouch you hunt with; it isn't offered with an empty pouch.",
+      },
+    ],
+  },
+  {
+    version: "2026.12.02.3",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "hud.damageNumbers",
+        text: 'Critical hits land with a bang: the number slams in bigger with a "!", strobing red and yellow as it squashes and bounces, hops up and throws off sparks. One for 100 or more gets a "!!" and a few more sparks. A negative critical sinks away in grey. In Light sensitivity mode, nothing strobes.',
       },
     ],
   },
