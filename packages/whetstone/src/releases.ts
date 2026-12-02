@@ -25,6 +25,16 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2026.12.02",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "hunter.hideHelmet",
+        text: "New: Hide helmet. Your hunter shows their hair instead of their helmet, which is still worn, defense and skills and all. Switch it in game under START → Whetstone → Helmet: in town the hunter changes at once, in a quest once you're back in town.",
+      },
+    ],
+  },
+  {
     version: "2026.12.01.17",
     savesCarryOver: true,
     changes: [
