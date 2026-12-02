@@ -45,6 +45,7 @@ export const ButtonStyle = {
 
 export const OptionType = {
   String: 3,
+  Role: 8,
 } as const;
 
 /** Only the asker sees the message. */
@@ -79,8 +80,8 @@ export interface Interaction {
   channel_id?: string;
   /** A button press: the message the button is on. */
   message?: DiscordMessage;
-  /** In a server. */
-  member?: { user: DiscordUser };
+  /** In a server: who it is, and the IDs of their roles there. */
+  member?: { user: DiscordUser; roles?: string[] };
   /** In a DM. */
   user?: DiscordUser;
 }

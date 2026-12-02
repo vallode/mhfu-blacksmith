@@ -13,6 +13,7 @@ the response as the reply, so there's no gateway process to keep running.
 | `/quest name:`        | The quest's goal, map, time, zenny, monsters with their HP there, main rewards, unlock  |
 | `/settings string:`   | A RandomFU settings string's seed, preset and every option it changes                   |
 | `/sets request:`      | A plain-English request as a set builder search: a link that opens with it filled in    |
+| `/roles role:`        | A message with a button for each of up to five roles: pressing one gives or removes it  |
 | Look up in Blacksmith | On any message (right-click › Apps): the monsters, items, weapons and quests it names   |
 
 Each reply is an embed with the site's card as its image, the game icon in
@@ -41,6 +42,14 @@ entry's usual `/monster`, `/item`, `/weapon` or `/quest` reply in the channel, u
 link to the message it answers, or all of them in one. Discord sends the
 message's text with the command, so the bot needs no message content intent.
 It's `src/message-lookup.ts`.
+
+**/roles** is for members with Manage Roles. Anyone who can see the message
+can press its buttons, and only they see the answer. So it takes only roles
+below both its author's highest role and the bot's, and none with moderator
+permissions or belonging to a bot; a press checks the role's permissions
+again. The role's ID is in the button, so nothing is stored and old messages
+keep working: delete one to stop it. It's `src/roles.ts`. (Emoji reactions
+would need a gateway process.)
 
 `name` autocompletes: by name, the data's other spellings and the community's
 nicknames (`src/nicknames.ts`: "Raja", "Kush", "Fatty"). Large monsters come
@@ -107,7 +116,15 @@ way, the model choice and what it costs.
    ```
 
 5. Invite the bot with the `applications.commands` scope (OAuth2 > URL
-   Generator).
+   Generator). For `/roles`, invite it with the `bot` scope and the Manage
+   Roles permission too, move its role above the ones it gives out (Server
+   Settings > Roles), and give the Worker the bot token. Without the token,
+   everything but `/roles` works:
+
+   ```sh
+   npx wrangler secret put DISCORD_BOT_TOKEN
+   ```
+
 6. For the workflow to register the commands after each deploy, add the
    application ID as the repository variable `DISCORD_APPLICATION_ID`
    (Settings > Secrets and variables > Actions), and the bot token as the
@@ -136,7 +153,8 @@ and prints its gzipped size.
 
 Run the Worker locally behind a tunnel and point a test application's
 Interactions Endpoint URL at the tunnel. Secrets go in `.dev.vars`
-(`DISCORD_PUBLIC_KEY=…`, `OPENCODE_API_KEY=…`). `pnpm --filter blacksmith
+(`DISCORD_PUBLIC_KEY=…`, `OPENCODE_API_KEY=…`, and `DISCORD_BOT_TOKEN=…` for
+`/roles`). `pnpm --filter blacksmith
 generate-embeds` draws the embed images into the site's `public/`. The Worker
 serves them itself, so `ASSET_URL` takes icons and monster cards from the
 tunnel and links still go to the live site. The weapon, item and drops cards

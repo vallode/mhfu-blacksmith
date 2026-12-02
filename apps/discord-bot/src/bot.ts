@@ -10,6 +10,8 @@
  * - a press of a monster reply's tab buttons, or a pick from its rank menu,
  *   by editing that reply (or, for someone other than who asked, with a
  *   copy only they see);
+ * - /roles with a prompt of role buttons, and a press of one by giving or
+ *   taking the role (roles.ts);
  * - /sets with a deferred reply ("thinking…"), since the model can take
  *   longer than the 3 seconds Discord waits, edited into the answer once
  *   the request is translated. Each user gets a few per minute (SET_LIMITER).
@@ -41,6 +43,7 @@ import {
   type LookupKind,
 } from "./lookup.js";
 import { messageLookup } from "./message-lookup.js";
+import { rolePress, ROLES_COMMAND, rolesPrompt } from "./roles.js";
 import {
   keywordTranslator,
   resolveSetRequest,
@@ -54,6 +57,8 @@ import type { BotIndex } from "./types.js";
 export interface Env {
   /** The application's public key (Developer Portal > General Information), hex. */
   DISCORD_PUBLIC_KEY: string;
+  /** The bot's token, a secret: /roles and its buttons need it, nothing else does. */
+  DISCORD_BOT_TOKEN?: string;
   /**
    * The /sets model: deepseek-v4.1-flash (the default) or a claude-* model. Its
    * key is a secret; without it /sets matches names as written
@@ -219,6 +224,14 @@ export function createBot(index: BotIndex, options: BotOptions = {}) {
     if (looked) return looked;
 
     if (interaction.type === InteractionType.MessageComponent) {
+      const pressed = rolePress(
+        interaction,
+        env.DISCORD_BOT_TOKEN,
+        (work) => ctx.waitUntil(work),
+        options.fetcher,
+      );
+      if (pressed) return pressed;
+
       const asked = parseMonsterComponent(
         interaction.data?.custom_id ?? "",
         interaction.data?.values,
@@ -256,6 +269,9 @@ export function createBot(index: BotIndex, options: BotOptions = {}) {
       );
       return "error" in r ? onlyYou(r.error) : message({ embeds: [r.embed] });
     }
+
+    if (name === ROLES_COMMAND)
+      return rolesPrompt(interaction, env.DISCORD_BOT_TOKEN, options.fetcher);
 
     if (name === "sets") {
       const request = (optionValue(interaction, "request") ?? "").trim();

@@ -21,7 +21,8 @@
   },
   // Secrets, set with `wrangler secret put`: DISCORD_PUBLIC_KEY and the
   // model's key, OPENCODE_API_KEY (or ANTHROPIC_API_KEY for Claude). Without
-  // it /sets only matches names as written.
+  // it /sets only matches names as written. DISCORD_BOT_TOKEN is for /roles
+  // alone, which says it isn't set up without it.
   //
   // /sets per Discord user, per Cloudflare location (approximate): a guard
   // on the model's bill. The namespace_id must be unique on the account
