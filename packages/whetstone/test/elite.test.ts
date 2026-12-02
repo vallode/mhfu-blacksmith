@@ -26,6 +26,8 @@ const QUEST = 0x08a5bc00;
 const FILE = 0x09100000;
 const RNG = 0x08800100;
 const RAGE = 0x09bd0000;
+const RENDERER = 0x08a00000;
+const HUNTER = 0x090b3440;
 const EXTERNS = {
   rf_game_task: 0x09a5f200,
   rf_monsters: 0x09c121b0,
@@ -34,6 +36,8 @@ const EXTERNS = {
   rf_rng: 0x08a631a0,
   rf_rng_streams: 0x00f7a56c,
   rf_apply_size: 0x09ac7668,
+  rf_elite_renderer: 0x089cbbe4,
+  rf_elite_chase: 2,
 };
 const LARGE = 77;
 const CALM = 11; // a large monster with no rage parameters
@@ -104,6 +108,11 @@ function quest(
   cpu.setU32(EXTERNS.rf_em_chunks + LARGE * 0x1d0 + 0x1ac, RAGE);
   cpu.setU16(RAGE, 300);
   cpu.setU32(EXTERNS.rf_rng, RNG);
+  // The renderer follows the hunter: index 0, in area 3.
+  cpu.setU32(EXTERNS.rf_elite_renderer, RENDERER);
+  cpu.setU32(RENDERER + 0xa84, HUNTER);
+  cpu.setU16(HUNTER + 0x1e6, 0);
+  cpu.setU16(HUNTER + 0x29a, 3);
 
   // The quest: its clocks (the quest state's and the HUD's), and its file with a main
   // reward table and another after it.
@@ -638,4 +647,103 @@ test("new_quest does not touch an unrelated quest that happens to share the boos
   q.cpu.setU32(MANAGER + 0x1220, 0); // no monster yet
   q.frame();
   assert.equal(q.cpu.u32(FILE + 0x54), boostedZenny, "different quest ID is not reverted");
+});
+
+test("an engaged elite walks off to the hunter's area, and stays engaged while they're apart", () => {
+  const q = quest(100);
+  const m = q.monster(0);
+  q.cpu.setU16(EXTERNS.rf_em_chunks + LARGE * 0x1d0 + 0x146, 1800);
+  q.frame();
+  // In area 4, engaged with hunter 0, the route op names area 5.
+  const route = () => {
+    q.cpu.setU16(m + 0x29a, 4);
+    q.cpu.setU8(m + 0x503, 1);
+    q.cpu.setU16(m + 0x506, 3);
+    q.cpu.setU16(m + 0x504, 5);
+    q.cpu.setU16(m + 0x508, 5);
+    q.cpu.setU16(m + 0x2e0, 5);
+    q.cpu.setU16(m + 0x540, 0xffff);
+    q.cpu.setU16(m + 0x514, 100);
+    q.cpu.setU16(m + 0x550, 5000);
+  };
+  route();
+  q.frame();
+  for (const at of [0x504, 0x508, 0x2e0]) assert.equal(q.cpu.u16(m + at), 3);
+  assert.equal(q.cpu.u16(m + 0x540), 0xffff);
+  assert.equal(q.cpu.u16(m + 0x514), 1800);
+  assert.equal(q.cpu.u16(m + 0x550), 0, "it leaves at once");
+  assert.equal(q.cpu.u8(m + 0x769), 60, "and moves quicker");
+
+  // Stepping (mode 2) is left to the game's own path.
+  q.cpu.setU16(m + 0x506, 2);
+  q.cpu.setU16(m + 0x504, 4);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x504), 4);
+
+  // Not engaged with the hunter: it goes where it was going.
+  route();
+  q.cpu.setU8(m + 0x503, 0);
+  q.cpu.setU16(m + 0x514, 100);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x504), 5);
+  assert.equal(q.cpu.u16(m + 0x514), 100);
+  assert.equal(q.cpu.u16(m + 0x550), 5000);
+
+  // In the hunter's area already: nothing to do.
+  route();
+  q.cpu.setU16(m + 0x29a, 3);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x504), 5);
+});
+
+test("a monster that isn't an elite doesn't follow", () => {
+  const q = quest(0);
+  const m = q.monster(0);
+  q.cpu.setU16(m + 0x29a, 4);
+  q.cpu.setU8(m + 0x503, 1);
+  q.cpu.setU16(m + 0x506, 3);
+  q.cpu.setU16(m + 0x504, 5);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x504), 5);
+});
+
+test("the chase leaves alone what it shouldn't: bad areas, moves with their own speed, other hunters' bits", () => {
+  const q = quest(100);
+  const m = q.monster(0);
+  q.frame();
+  const engaged = (mode: number) => {
+    q.cpu.setU16(m + 0x29a, 4);
+    q.cpu.setU8(m + 0x503, 1);
+    q.cpu.setU16(m + 0x506, mode);
+    q.cpu.setU16(m + 0x504, 5);
+    q.cpu.setU16(m + 0x550, 5000);
+    q.cpu.setU8(m + 0x769, 20);
+  };
+  // The hunter between areas: nothing is written.
+  q.cpu.setU16(HUNTER + 0x29a, 0xffff);
+  engaged(3);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x504), 5);
+  assert.equal(q.cpu.u16(m + 0x2e0), 0);
+  assert.equal(q.cpu.u16(m + 0x550), 5000);
+  q.cpu.setU16(HUNTER + 0x29a, 3);
+
+  // An attack (or any move that isn't a walk) keeps its own speed.
+  engaged(0);
+  q.frame();
+  assert.equal(q.cpu.u8(m + 0x769), 20);
+
+  // The hunter's index is masked, as the tactician perks do: 4 is hunter 0.
+  q.cpu.setU16(HUNTER + 0x1e6, 4);
+  engaged(2);
+  q.frame();
+  assert.equal(q.cpu.u8(m + 0x769), 60);
+  q.cpu.setU16(HUNTER + 0x1e6, 0);
+
+  // Engaged with another hunter's bit only: nothing.
+  engaged(2);
+  q.cpu.setU8(m + 0x503, 2);
+  q.frame();
+  assert.equal(q.cpu.u8(m + 0x769), 20);
+  assert.equal(q.cpu.u16(m + 0x550), 5000);
 });

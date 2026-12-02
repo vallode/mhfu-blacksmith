@@ -25,6 +25,16 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2026.12.01.16",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "elites.enabled",
+        text: "An elite that's after you follows you into the next area straight away, and quicker, where other monsters walk off on their own, and it doesn't lose track of you while you're apart.",
+      },
+    ],
+  },
+  {
     version: "2026.12.01.15",
     savesCarryOver: true,
     changes: [

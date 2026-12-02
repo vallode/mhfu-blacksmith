@@ -41,6 +41,13 @@
  *   rolls the main table (kind `0x8000`) as many times as its byte `+3`
  *   says (Luck skills add more), picking items by weight; the zenny and
  *   points come from the file's header (`+0x54`, `+0x3C`).
+ * - Area changes: the route op (EU 0x09AB8D48) keeps its mode in `+0x506`
+ *   (2 stepping, 3 an explicit area, 0xA the target hunter's area) and the
+ *   area it names in `+0x504` and `+0x508`; mode 3 also sets the walk's
+ *   destination `+0x2E0` and clears `+0x540`. The step op (0x09AB94D0) walks
+ *   there through the neighbouring areas (0x09ACFFD0). An engaged monster
+ *   walks off to an area of its own and doesn't follow the hunter (watched
+ *   live), so an elite is given the hunter's area (`chase` in `blob/elite.c`).
  * - The game's random numbers come from an EBOOT function `(object, k)`
  *   that steps the u16 state `k` of an object behind a global. The blob
  *   reads streams 0 and 1 to stir its own generator, without stepping them.
@@ -53,6 +60,7 @@ import { ELITE_OBJECTS } from "../blob/elite-object.js";
 import { decodeObjects } from "../blob/link.js";
 import { MONSTERS_OBJECTS } from "../blob/monsters-object.js";
 import { ELITE_IDLE_FRAMES, idleCapProblem } from "./aggression.js";
+import { findRendererGlobal } from "./hitboxes.js";
 import { hiLo, jumpTarget, type Segment } from "./mips.js";
 
 /**
@@ -154,7 +162,12 @@ export function findEliteExterns(
   const sizes = findAllIn(gameTask, OVL_HEADER_SIZE, gameTask.length, APPLY_SIZE_SIGNATURE);
   if (sizes.length !== 1) return "game_task's size code doesn't match";
 
+  // Following the hunter needs the renderer; without it the elites still run, they just don't follow.
+  const renderer = findRendererGlobal(vanillaEboot, segment);
+
   return {
+    rf_elite_renderer: typeof renderer === "string" ? [...quests][0]! : renderer,
+    rf_elite_chase: typeof renderer === "string" ? 1 : 2,
     rf_quest: [...quests][0]!,
     rf_rng: rng,
     rf_rng_streams: streams,
