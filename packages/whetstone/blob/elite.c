@@ -39,7 +39,10 @@ extern const u8 rf_elite_idle[];
 #define SUBJECT 0xa84
 #define HUNTER_INDEX 0x1e6
 #define MAX_HUNTERS 4
-#define MAX_AREA 0x100 /* a hunter's area at or past this isn't one (0xFFFF between areas) */
+/* A hunter's area at or past this isn't one (0xFFFF between areas): game_task's per-stage table (EU 0x09CE5008) has 268 entries. */
+#define MAX_AREA 268
+/* Frames (30 a second) an elite stays engaged with a hunter it can't get to, per change of area. */
+#define CHASE_FRAMES 1800
 
 /* A monster. */
 #define SLOTS 20
@@ -62,6 +65,7 @@ extern const u8 rf_elite_idle[];
 #define ROUTE_GOAL 0x540  /* u16: the step op's remembered goal, 0xFFFF none */
 #define AREA_TIMER 0x550  /* s16: frames it stays in this area while aware; at 0 it leaves */
 #define CHASE_SPEED 60    /* percent added to its animation speed while it follows */
+#define ACTION_GROUP 0x298 /* u8: the running action's group: 1 movement, 2 posture (take-off, landing) */
 #define MODE_STEP 2
 #define MODE_AREA 3
 #define SPEED_BONUS 0x769 /* u8: % added to its animation speed; moves set and clear it */
@@ -131,6 +135,9 @@ static struct slot {
   /* The model's base scale (+0x270) as the game set it, and as scaled for the elite. */
   u32 base_scale;
   u32 written_scale;
+  /* The chase: the areas (monster's, hunter's) it started for, and frames since. */
+  u32 chase_key;
+  u32 chase_frames;
   /* Each material's colours as the game set them, and as the tint left them. */
   u8 base[MAX_MATERIALS][6];
   u8 tinted[MAX_MATERIALS][6];
@@ -374,7 +381,7 @@ static int in_ram(const void *p) {
  * while they're apart. It also leaves the moment the hunter does (its area
  * time, which makes it leave at 0, is run out) and moves quicker on the way.
  */
-static void chase(u8 *m) {
+static void chase(u8 *m, struct slot *s) {
   if ((u32)rf_elite_chase < 2) return;
   u8 *r = *rf_elite_renderer;
   if (!in_ram(r)) return;
@@ -384,12 +391,23 @@ static void chase(u8 *m) {
   if (!(m[ENGAGED] & (1u << hi))) return;
   u16 goal = *(u16 *)(h + AREA);
   if (goal >= MAX_AREA || *(u16 *)(m + AREA) == goal) return;
-  const u8 *chunk = rf_em_chunks + m[EM_ID] * CHUNK_BYTES;
-  *(s16 *)(m + ENGAGE_TIMER + hi * 2) = *(const s16 *)(chunk + CHUNK_ENGAGE);
-  if (*(s16 *)(m + AREA_TIMER) > 0) *(s16 *)(m + AREA_TIMER) = 0;
+  /* Once per change of area: its area time runs out, and the game's own sets it again in the next. */
+  u32 key = (u32)*(u16 *)(m + AREA) << 16 | goal;
+  if (key != s->chase_key) {
+    s->chase_key = key;
+    s->chase_frames = 0;
+    if (*(s16 *)(m + AREA_TIMER) > 0) *(s16 *)(m + AREA_TIMER) = 0;
+  }
+  /* Engaged only for so long, so a hunter it can't get to isn't chased for the rest of the quest. */
+  if (s->chase_frames++ < CHASE_FRAMES) {
+    const u8 *chunk = rf_em_chunks + m[EM_ID] * CHUNK_BYTES;
+    *(s16 *)(m + ENGAGE_TIMER + hi * 2) = *(const s16 *)(chunk + CHUNK_ENGAGE);
+  }
   u16 mode = *(u16 *)(m + ROUTE_MODE);
   /* Only on the way: moves with a speed of their own (attacks, flinches) keep it. */
-  if ((mode == MODE_STEP || mode == MODE_AREA) && m[SPEED_BONUS] < CHASE_SPEED) {
+  u8 group = m[ACTION_GROUP];
+  if ((mode == MODE_STEP || mode == MODE_AREA) && (group == 1 || group == 2) &&
+      m[SPEED_BONUS] < CHASE_SPEED) {
     m[SPEED_BONUS] = CHASE_SPEED;
   }
   if (mode == MODE_AREA && *(u16 *)(m + ROUTE_AREA) != goal) {
@@ -410,6 +428,8 @@ static void booster(u8 *m, u32 slot, rf_boost *b) {
   if (rf_monster_is_new(slot)) {
     s->elite = 0;
     s->enraged = 0;
+    s->chase_key = ~0u;
+    s->chase_frames = 0;
     s->base_scale = 0;
     s->written_scale = 0;
     /* Nothing written yet: whatever the materials hold is the base. */
@@ -438,7 +458,7 @@ static void booster(u8 *m, u32 slot, rf_boost *b) {
   rf_boost_speed(b, TAIL_SPEED);
   if (*(s16 *)(m + HP) > 0) {
     boost(m, s);
-    chase(m);
+    chase(m, s);
   }
 }
 

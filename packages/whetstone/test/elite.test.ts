@@ -665,6 +665,7 @@ test("an engaged elite walks off to the hunter's area, and stays engaged while t
     q.cpu.setU16(m + 0x540, 0xffff);
     q.cpu.setU16(m + 0x514, 100);
     q.cpu.setU16(m + 0x550, 5000);
+    q.cpu.setU8(m + 0x298, 1);
   };
   route();
   q.frame();
@@ -718,6 +719,7 @@ test("the chase leaves alone what it shouldn't: bad areas, moves with their own 
     q.cpu.setU16(m + 0x504, 5);
     q.cpu.setU16(m + 0x550, 5000);
     q.cpu.setU8(m + 0x769, 20);
+    q.cpu.setU8(m + 0x298, 1);
   };
   // The hunter between areas: nothing is written.
   q.cpu.setU16(HUNTER + 0x29a, 0xffff);
@@ -730,6 +732,12 @@ test("the chase leaves alone what it shouldn't: bad areas, moves with their own 
 
   // An attack (or any move that isn't a walk) keeps its own speed.
   engaged(0);
+  q.frame();
+  assert.equal(q.cpu.u8(m + 0x769), 20);
+
+  // Nor does an idle or turn that left the route mode set: only movement and posture groups.
+  engaged(2);
+  q.cpu.setU8(m + 0x298, 3);
   q.frame();
   assert.equal(q.cpu.u8(m + 0x769), 20);
 
@@ -746,4 +754,39 @@ test("the chase leaves alone what it shouldn't: bad areas, moves with their own 
   q.frame();
   assert.equal(q.cpu.u8(m + 0x769), 20);
   assert.equal(q.cpu.u16(m + 0x550), 5000);
+});
+
+test("the area time runs out once per change of area, and the engagement is held for a while", () => {
+  const q = quest(100);
+  const m = q.monster(0);
+  q.cpu.setU16(EXTERNS.rf_em_chunks + LARGE * 0x1d0 + 0x146, 1800);
+  q.frame();
+  const apart = (area: number) => {
+    q.cpu.setU16(m + 0x29a, area);
+    q.cpu.setU8(m + 0x503, 1);
+    q.cpu.setU16(m + 0x550, 5000);
+  };
+  apart(4);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x550), 0);
+  // The game sets it again: it's left alone while the areas stay the same.
+  apart(4);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x550), 5000);
+  // A new area is a new chase.
+  apart(5);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x550), 0);
+
+  // The engagement is held for 1800 frames at most, then runs down as the game has it.
+  q.cpu.setU16(m + 0x514, 7);
+  for (let k = 0; k < 1800; k++) q.frame();
+  q.cpu.setU16(m + 0x514, 7);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x514), 7);
+  // A hunter in a high stage ID (the table has 268) is still followed.
+  q.cpu.setU16(HUNTER + 0x29a, 267);
+  apart(5);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x550), 0);
 });
