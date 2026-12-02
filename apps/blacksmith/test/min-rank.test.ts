@@ -160,6 +160,21 @@ describe("earliestSources", () => {
     });
   });
 
+  it("counts an urgent quest as the next star over", () => {
+    const at = (rank: string, stars: number) =>
+      tierOf(world([quest("guild", rank, stars, ["Gem"], [], { urgent: true })]), "gem");
+    assert.deepEqual(at("low-rank", 4), { rank: "low-rank", stars: 5 });
+    assert.deepEqual(at("low-rank", 6), { rank: "high-rank", stars: 6 });
+    assert.deepEqual(at("high-rank", 9), { rank: "g-rank", stars: 9 });
+    assert.deepEqual(at("g-rank", 11), { rank: "g-rank", stars: 11 });
+  });
+
+  it("holds a quest back behind the urgent quest it requires", () => {
+    const urgent = quest("village", "low-rank", 3, [], [], { urgent: true });
+    const w = world([urgent, quest("guild", "low-rank", 3, ["Gem"], [], { requires: urgent.id })]);
+    assert.deepEqual(tierOf(w, "gem"), { rank: "low-rank", stars: 4 });
+  });
+
   it("counts a quest no earlier than the quest it requires", () => {
     // Guild ★2 "Attack of the Rathian" (109) appears after Village ★3 "Shadow in the Snow" (10203).
     const rathian: MonsterLike[] = [
