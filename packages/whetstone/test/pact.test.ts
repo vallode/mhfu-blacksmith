@@ -682,6 +682,43 @@ test("the goal line says the new number, in each language's digits", () => {
   assert.equal(offset(5), blockOf.none! + 0x20, "a line without the number stays");
 });
 
+test("the goal lines fit EU's longest, five languages; a line too long to copy stays", () => {
+  const { q } = questOffering(penalty(/^Deliver twice/), 1, "delivery");
+  // Five lines of 55 bytes and their ends: 280, more than 256 in all.
+  const lines = ["E", "D", "F", "S", "I"].map((c) => `Deliver 10 ${c.repeat(44)}`);
+  lines.push(`Deliver 10 ${"L".repeat(170)}`);
+  const table = 0x880;
+  lines.forEach((line, n) => {
+    const block = 0x900 + n * 0x100;
+    q.cpu.fill(HEADER + block, 0x20, 0);
+    q.cpu.write(HEADER + block + 0x20, Buffer.from(line + "\0"));
+    q.cpu.setU32(HEADER + block + 4, block + 0x20);
+    q.cpu.setU32(HEADER + table + n * 4, block);
+  });
+  q.cpu.setU32(HEADER + table + 24, 0x900);
+  q.cpu.setU32(HEADER + 0x60, table);
+  take(q, penalty(/^Deliver twice/));
+  const goal = (n: number) => {
+    const block = q.cpu.u32(HEADER + table + n * 4);
+    const bytes = q.cpu.bytes((HEADER + q.cpu.u32(HEADER + block + 4)) >>> 0, 400);
+    return bytes.subarray(0, bytes.indexOf(0)).toString("utf8");
+  };
+  assert.deepEqual(
+    [0, 1, 2, 3, 4].map(goal),
+    lines.slice(0, 5).map((l) => l.replace("10", "20")),
+  );
+  assert.equal(goal(5), lines[5], "too long: left as it was");
+});
+
+test("a delivery the quest's goals don't hold changes neither the file nor its text", () => {
+  const { q } = questOffering(penalty(/^Deliver twice/), 1, "delivery");
+  // Another item in the goals: the game would still ask for 10.
+  for (const at of [0x738, 0x728]) q.cpu.setU16(QUEST + at + 4, 301);
+  take(q, penalty(/^Deliver twice/));
+  assert.equal(q.cpu.u16(HEADER + 0x72), 10);
+  assert.deepEqual(goals(q)[1]![0], [0x12, 301, 10]);
+});
+
 test("the window waits for the quest to settle, and for its file", () => {
   const q = quest();
   q.setUpQuest(95000);

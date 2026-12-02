@@ -910,7 +910,7 @@ static u32 more(u32 n, u32 percent) { return (n * (100 + percent) + 99) / 100; }
  * pointed at (the sum wraps, as for the details); blocks with the same line
  * share one.
  */
-static char goals[256];
+static char goals[320]; /* EU's largest delivery takes 279 bytes in all */
 static u32 goals_at;
 
 /* n's digits into `out` (at most `room`), ASCII or full width (UTF-8 EF BC 90+d); their length, 0 if they don't fit. */
@@ -940,8 +940,8 @@ static u32 digit_at(const u8 *s, int wide) {
  */
 static char *renumber(const u8 *line, u32 was, u32 now) {
   const u32 start = goals_at;
-  u32 out = start, found = 0;
-  for (u32 i = 0; line[i] && i < 160;) {
+  u32 out = start, found = 0, i = 0;
+  while (line[i] && i < 160) {
     int wide = line[i] == 0xef;
     u32 step = digit_at(line + i, wide), j = i, n = 0;
     while (step && j < 160) {
@@ -961,7 +961,7 @@ static char *renumber(const u8 *line, u32 was, u32 now) {
       goals[out++] = (char)line[i];
     }
   }
-  if (!found) return 0;
+  if (!found || line[i]) return 0; /* no such number, or a line too long to copy whole */
   goals[out++] = 0;
   goals_at = out;
   return goals + start;
@@ -1004,7 +1004,7 @@ static void goal_lines(u8 *header, u32 was, u32 now) {
 static void deliver_more(u8 *q, u8 *header, u32 percent) {
   u16 *num = (u16 *)(header + H_TARGET_NUM);
   const u32 item = *(u16 *)(header + H_TARGET_ID), was = *num;
-  *num = (u16)more(was, percent);
+  u32 raised = 0;
   for (u32 k = 0; k < GOALS; k++) {
     u8 *set = q + Q_GOALS_SET + k * 8;
     if ((*(u32 *)set & GOAL_DELIVERY) != GOAL_DELIVERY || *(u16 *)(set + 4) != item) continue;
@@ -1013,7 +1013,11 @@ static void deliver_more(u8 *q, u8 *header, u32 percent) {
     const s16 extra = (s16)(more((u32)*target, percent) - (u32)*target);
     *target = (s16)(*target + extra);
     *left = (s16)(*left + extra);
+    raised++;
   }
+  /* The file and its text say so only where the game asks for more. */
+  if (!raised) return;
+  *num = (u16)more(was, percent);
   goal_lines(header, was, *num);
 }
 

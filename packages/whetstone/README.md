@@ -1465,15 +1465,8 @@ What it found (EU and JP; `src/patches/pact.ts` and
   that the game sets again at spawn and when rage starts and ends; the
   shared `blob/monsters.c` scales them each time, and health once.
 
-Tried in game (EU): the window, its shade, layers and text, its controls
-and the input lock. Not yet: the rewards, the delivery penalties, the
-jackpots (whether health held at 1 shows or plays oddly, whether a faint
-reads as health 0 for a frame, whether the game reads the pouch from the
-save during a quest, whether the reward zenny is read after the quest's
-state turns 1, so the speed bonus is paid), the blade pacts (the bar's
-drawing with a shorter length, the colour change's cue), and JP.
-The pacts in the quest's info were tried in their first place, the fail
-conditions, where they ran out of the box; not yet in the details.
+The pacts in the quest's info were first put in the fail conditions,
+where they ran out of the box, so they go in the details.
 Some quest starts crashed on the EU disc before the window showed (cause
 not found yet); the pact now waits for the quest to settle and checks the
 game's pointers before it reads or writes through them. Open: whether a faint takes the
