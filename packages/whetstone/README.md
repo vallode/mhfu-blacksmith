@@ -1832,18 +1832,18 @@ addresses, `src/patches/helmet.ts` has the details):
   numbered in the order of the hunter's resource slots, not the order the
   game lists armor in:
 
-  | Part | Piece | Armor table (EU) | Rows                                       |
-  | ---- | ----- | ---------------- | ------------------------------------------ |
-  | 0    | Legs  | 0x08973834       | the last table, `data/armor/leggings.json` |
-  | 1    | Face  | none             | the hunter's face, from the character      |
-  | 2    | Head  | 0x08963254       | 436, `data/armor/helmet.json`              |
-  | 3    | Chest | 0x08967674       | 420, `data/armor/plate.json`               |
-  | 4    | Arms  | 0x0896B814       | 411, `data/armor/gauntlets.json`           |
-  | 5    | Waist | 0x0896F84C       | 409, `data/armor/waist.json`               |
+  | Part | Piece | Armor table (EU) | Rows                                            |
+  | ---- | ----- | ---------------- | ----------------------------------------------- |
+  | 0    | Legs  | 0x08973834       | the last table, `data/mhfu/armor/leggings.json` |
+  | 1    | Face  | none             | the hunter's face, from the character           |
+  | 2    | Head  | 0x08963254       | 436, `data/mhfu/armor/helmet.json`              |
+  | 3    | Chest | 0x08967674       | 420, `data/mhfu/armor/plate.json`               |
+  | 4    | Arms  | 0x0896B814       | 411, `data/mhfu/armor/gauntlets.json`           |
+  | 5    | Waist | 0x0896F84C       | 409, `data/mhfu/armor/waist.json`               |
 
   The tables are model()'s jump table cases (EU 0x089313C0), matched to
   the pieces by their row counts (40-byte rows, one more than the
-  highest ID in `data/armor`).
+  highest ID in `data/mhfu/armor`).
 
 - The part loader (EU 0x088DBBBC) builds the hunter a part a step: it calls
   model() once (EU 0x088DBC64) and turns the ID into a DATA.BIN file (EU
