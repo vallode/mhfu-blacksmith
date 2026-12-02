@@ -25,7 +25,7 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
-    version: "2026.12.02.2",
+    version: "2026.12.02.3",
     savesCarryOver: true,
     changes: [
       {
@@ -35,6 +35,16 @@ export const RELEASES: readonly Release[] = [
       {
         option: "pact.enabled",
         text: "The Lost pouch jackpot now really empties the pouch you hunt with; it isn't offered with an empty pouch.",
+      },
+    ],
+  },
+  {
+    version: "2026.12.02.2",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "pact.enabled",
+        text: "The Hunter's Pact waits until you clear your first urgent quest, Hunter Rank 2 in the Guild or 2★ in the Village, whichever comes first.",
       },
     ],
   },

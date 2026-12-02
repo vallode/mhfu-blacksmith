@@ -416,7 +416,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     key: "pact.enabled",
     section: "Hunter's Pact",
     label: "Hunter's Pact",
-    help: "At the start of each quest, base camp offers three random pacts: a penalty for a reward. Take any, or none.",
+    help: "At the start of each quest, base camp offers three random pacts: a penalty for a reward. Take any, or none. Starts once you clear your first urgent quest (Hunter Rank 2, or Village 2★).",
     points: [
       "Penalties like tougher monsters, half the time, one cart or no supplies",
       "Rewards you with more zenny, items or gear: harder penalties pay more and rarer rewards",
