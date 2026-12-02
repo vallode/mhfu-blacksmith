@@ -1524,6 +1524,37 @@ EBOOT and the overlays. Tried in PPSSPP on EU: the row, the layout, sending
 and ending, and a town screen keeping its three rows. Not yet seen in game: the help bar's text on the new row and End,
 and JP, which builds (its code matches) but hasn't been played.
 
+## Reward screen categories
+
+Baked into every disc whose EBOOT matches (no setting, zero EBOOT code-cave
+cost: all four hook 8 calls are `afterSave: true` direct blob calls). On the
+quest reward screen, each occupied 22 × 22 slot's black background is tinted by
+where the reward came from — blue **Quest** (main table `0x8000`), gold
+**Bonus** (extra `0x8001`, conditional tables, Guild perks' Elder Hoard), green
+**Capture**, orange **Break**, and purple **Pact** (Hunter's Pact) — and a
+matching source label box with a colour swatch sits above the reward box beside
+the Zenny box (`x = 216, y = 4, w = 140, h = 24`) for the hovered item.
+
+What it found (EU; matched by signature in `src/patches/reward-colors.ts`,
+blob `blob/reward-colors.c`):
+
+- `rewardRoll` (EU `0x0886F894`) walks the quest's reward tables (`*(quest +
+0x5C)`), always starting with `0x8000` (except Treasure Hunting quests), then
+  calls `cap_break` (EU `0x08872444`) and selection-sorts slots `0..15` and
+  `16..31` ascending by item ID. Hooking the per-draw `rand` call (`0x0886FEFC`)
+  tracks main vs bonus draws; hooking `cap_break`'s `picker` call (`0x088725F4`,
+  shared with `perks-fortune.c` when Guild perks are linked) reads `$s2`
+  against the capture probability table (`0x089A7F74`, `+0x10` past the break
+  table) to tell captures from part breaks; hooking `jal cap_break` (`0x08870044`)
+  mirrors both selection sorts on the 32-byte category array right before the
+  game sorts. Hoard and Hunter's Pact tag their post-sort slots via
+  `rf_reward_tag`.
+- `reward_grid` (EU `0x0882545C`) draws 32 black 22 × 22 cells (`0xe8 + col *
+0x1c`, `0x2c + row * 0x18`), calls `0x08832b98(hud, 1)` at `+0x248`, then
+  draws the item icons and cursor on top. Hooking `+0x248` draws the tints
+  underneath the icons and the source label box when a slot is hovered, dimming
+  in pouch-swap state 3 and skipping the Felyne comrade's and town screens.
+
 ## Improve pips
 
 `smithy.improvePips` marks, in the box the smithy's Improve shows, each
