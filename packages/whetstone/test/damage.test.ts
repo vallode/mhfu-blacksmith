@@ -4,6 +4,7 @@ import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
 import { decodeObjects, linkBlob } from "../src/blob/link.js";
 import { damageObjects, MODE } from "../src/patches/damage.js";
 import { HOOK, assembleHooks } from "../src/patches/game-hooks.js";
+import { lightSensitivityObjects } from "../src/patches/light-sensitivity.js";
 import { Cpu } from "./mips-cpu.js";
 
 const BLOB = 0x099a1820;
@@ -40,6 +41,7 @@ const f32 = (value: number) => {
 interface Print {
   x: number;
   y: number;
+  /** With the printer's colour, as the code for it. */
   text: string;
   /** The glyphs' height and width. */
   size: number;
@@ -47,11 +49,14 @@ interface Print {
   layer: number;
 }
 
-/** The blob, the hooks and a quest with a monster in a CPU. */
-function quest(mode: number) {
-  const blob = linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...damageObjects()], BLOB, {
+/** The blob, the hooks and a quest with a monster in a CPU; `light` links light sensitivity, off 1 or on 2. */
+function quest(mode: number, light = 0) {
+  const objects = [...decodeObjects(RUNTIME_OBJECTS), ...damageObjects()];
+  if (light) objects.push(...lightSensitivityObjects());
+  const blob = linkBlob(objects, BLOB, {
     ...EXTERNS,
     rf_damage_mode: mode,
+    ...(light && { rf_light_sensitivity: light }),
   });
   const cpu = new Cpu();
   cpu.write(BLOB, blob.image);
@@ -92,10 +97,12 @@ function quest(mode: number) {
   cpu.native.set(EXTERNS.rf_print, () => {
     assert.equal(arg(0), PRINTER);
     assert.equal(cpu.string(arg(3)), "%s");
+    const text = cpu.string(cpu.reg[8]! >>> 0);
+    assert.ok(!text.includes("~"), "the printer's colour, not a code, which costs a run");
     prints.push({
       x: arg(1),
       y: arg(2),
-      text: cpu.string(cpu.reg[8]! >>> 0),
+      text: `~C${String(cpu.u8(PRINTER + 0x12e)).padStart(2, "0")}${text}`,
       size: cpu.u8(PRINTER + 0x12d),
       width: cpu.u8(PRINTER + 0x12c),
       layer: cpu.u8(PRINTER + 0x12f),
@@ -109,6 +116,7 @@ function quest(mode: number) {
   cpu.setU8(PRINTER + 0x12d, 14);
   cpu.setU8(PRINTER + 0x15f, 16);
   cpu.setU8(PRINTER + 0x12f, 3);
+  cpu.setU8(PRINTER + 0x12e, 5);
   cpu.setU32(HUD + 0x530, HUNTER);
   cpu.setU32(HUD + 0x1230, 90000);
   cpu.setU16(MONSTER + 0x2e4, 1000);
@@ -122,10 +130,19 @@ function quest(mode: number) {
    */
   const hit = (
     damage: number,
-    o: { quality?: number; element?: number; flags?: number; shot?: number; by?: number } = {},
+    o: {
+      quality?: number;
+      element?: number;
+      flags?: number;
+      shot?: number;
+      by?: number;
+      /** Affinity's roll, the attack's `+0x2B`: 0x80 a critical, 0x40 a negative one. */
+      crit?: number;
+    } = {},
   ) => {
     cpu.setU16(MONSTER + 0x3b8 + PART * 2, damage);
     cpu.setU8(ATTACK + 0x74, o.quality ?? 1);
+    cpu.setU8(ATTACK + 0x2b, o.crit ?? 0);
     cpu.setU16(ATTACK + 0x28, o.flags ?? 0);
     cpu.setU8(ZONE + 3, o.shot ?? 0);
     const regs: [number, number][] = [
@@ -151,12 +168,16 @@ function quest(mode: number) {
     cpu.call(hooks.stubs[0]!, [HUD]);
     assert.equal(cpu.call(hooks.stubs[1]!, [HUD]), 0x5678);
     assert.deepEqual(
-      [0x12c, 0x12d, 0x15f, 0x12f].map((k) => cpu.u8(PRINTER + k)),
-      [14, 14, 16, 3],
+      [0x12c, 0x12d, 0x15f, 0x12f, 0x12e].map((k) => cpu.u8(PRINTER + k)),
+      [14, 14, 16, 3, 5],
       "the printer is put back",
     );
-    // Each number is four prints: its shadow twice, then itself twice (bold).
-    return prints.filter((_, k) => k % 4 === 2).map((p) => ({ ...p }));
+    // Each number is four prints: its shadow twice, then itself twice (bold). A spark is one.
+    const spark = (p: Print) => p.text.endsWith("+");
+    return [
+      ...prints.filter((p) => !spark(p)).filter((_, k) => k % 4 === 2),
+      ...prints.filter(spark),
+    ].map((p) => ({ ...p }));
   };
   cpu.call(blob.symbols.get("rf_init")!, [0, 0x09999c60, BLOB]);
   frame();
@@ -325,4 +346,176 @@ test("defense scaling keeps 24-bit precision, bounces/shells aren't weak points,
   let frames = 0;
   while (q.frame(0).length && frames < 60) frames++;
   assert.ok(frames < 60, `numbers faded on frozen quest clock (${frames} frames)`);
+});
+
+test('a critical hit slams in with a "!", strobing, hopping, with sparks', () => {
+  const q = quest(MODE.total);
+  q.hit(40, { crit: 0x80 });
+  const frames = [q.frame(0), ...Array.from({ length: 11 }, () => q.frame())];
+  const numbers = frames.map((f) => f[0]!);
+  assert.ok(
+    numbers.every((p) => p.text.endsWith("40!")),
+    "it says so",
+  );
+  // One size up from a plain hit's 14, slammed in, squashed under, bounced, settled.
+  assert.deepEqual(
+    numbers.slice(0, 6).map((p) => p.size),
+    [36, 25, 12, 19, 15, 16],
+  );
+  assert.deepEqual(
+    numbers.slice(0, 7).map((p) => p.text.slice(0, 4)),
+    ["~C18", "~C19", "~C18", "~C19", "~C18", "~C19", "~C00"],
+    "it strobes yellow and red, then shows its colour",
+  );
+  const centre = (p: Print) => p.y + p.size / 2;
+  assert.ok(centre(numbers[3]!) < centre(numbers[0]!) - 8, "it hops up");
+  assert.ok(centre(numbers[11]!) > centre(numbers[5]!) - 8, "and comes back down");
+  // Four sparks for eight ticks, flying out from its corners, shrinking.
+  const sparks = frames.map((f) => f.slice(1));
+  assert.deepEqual(
+    sparks.map((s) => s.length),
+    [4, 4, 4, 4, 4, 4, 4, 4, 0, 0, 0, 0],
+  );
+  assert.ok(sparks[0]!.every((s) => s.text === "~C18+"));
+  const [left, right] = [sparks[0]![0]!, sparks[0]![1]!];
+  assert.ok(left.x < numbers[0]!.x && right.x > numbers[0]!.x + numbers[0]!.width, "either side");
+  assert.ok(sparks[7]![0]!.x < left.x && sparks[7]![0]!.size < left.size, "flying out, shrinking");
+});
+
+test('a big critical, 100 or more, has "!!" and only a little more of it all', () => {
+  const land = (damage: number, crit = 0x80) => {
+    const q = quest(MODE.total);
+    q.hit(damage, { crit });
+    const frames = [q.frame(0), ...Array.from({ length: 5 }, () => q.frame())];
+    return {
+      text: frames[0]![0]!.text.slice(4),
+      sizes: frames.map((f) => f[0]!.size),
+      sparks: frames[0]!.length - 1,
+    };
+  };
+  assert.deepEqual(land(99), { text: "99!", sizes: [38, 27, 14, 21, 17, 18], sparks: 4 });
+  assert.deepEqual(land(100), { text: "100!!", sizes: [44, 33, 16, 23, 19, 20], sparks: 6 });
+  assert.equal(land(9999).text, "9999!!", "the longest fits");
+  assert.equal(land(100, 0).text, "100", "a plain big hit has none");
+  assert.equal(land(100, 0x40).text, "100", "nor has a negative one");
+});
+
+test("a critical stays ten ticks longer, its element's share with it", () => {
+  const life = (crit: number) => {
+    const q = quest(MODE.split);
+    q.hit(50, { element: 12.7, flags: 0x10, crit });
+    const counts = [q.frame(0).length];
+    while (counts.at(-1)) counts.push(q.frame().length);
+    // The element's share, smaller, is too small to draw in its last frame.
+    assert.deepEqual(counts.slice(-3), [2, 1, 0], "they go together");
+    return counts.length - 1;
+  };
+  assert.equal(life(0), 36);
+  assert.equal(life(0x80), 46);
+});
+
+test("a critical on a weak point stays orange once it settles, and still shakes", () => {
+  const q = quest(MODE.total);
+  q.hit(40, { crit: 0x80, quality: 3 });
+  const numbers = Array.from({ length: 8 }, (_, k) => q.frame(k ? 1 : 0)[0]!);
+  assert.equal(numbers[6]!.text, "~C1140!");
+  assert.equal(numbers[6]!.size, 18);
+  assert.notEqual(numbers[6]!.x, numbers[7]!.x);
+});
+
+test("a negative critical is grey, quiet, and sinks", () => {
+  const q = quest(MODE.total);
+  q.hit(40, { crit: 0x40, quality: 3 });
+  const frames = Array.from({ length: 10 }, (_, k) => q.frame(k ? 1 : 0));
+  assert.ok(
+    frames.every((f) => f.length === 1),
+    "no sparks",
+  );
+  assert.ok(
+    frames.every((f) => f[0]!.text === "~C0940"),
+    'grey, no flash, no "!"',
+  );
+  const centres = frames.slice(4).map((f) => f[0]!.y + f[0]!.size / 2);
+  assert.ok(centres.at(-1)! > centres[0]!, "it sinks");
+});
+
+test("split, a critical's element share doesn't celebrate, and sits right of the \"!\"", () => {
+  const q = quest(MODE.split);
+  q.hit(50, { element: 12.7, flags: 0x10, crit: 0x80 });
+  // While the raw number's sparks fly: its four, and none of the element's.
+  const [, landing, ...sparks] = q.frame(0);
+  assert.deepEqual([landing!.text, landing!.size], ["~C0012", 22], "its usual size and flash");
+  assert.equal(sparks.length, 4);
+  assert.ok(sparks.every((p) => p.text.endsWith("+")));
+  q.frame(4);
+  const [raw, element] = q.frame(4);
+  assert.equal(raw!.text, "~C0038!");
+  assert.equal(element!.text, "~C1912");
+  // Three glyphs half a glyph wide each, centred: the "!" ends a quarter glyph right of its x.
+  assert.ok(element!.x > raw!.x + (3 * raw!.width) / 2, 'clear of the "!"');
+});
+
+test("fixed-damage attacks never show a critical", () => {
+  const q = quest(MODE.total);
+  q.cpu.setU8(ATTACK + 0x1f, 0x0b);
+  q.hit(40, { crit: 0x80 });
+  q.frame(4);
+  assert.deepEqual(
+    q.frame(4).map((p) => p.text),
+    ["~C0040"],
+  );
+});
+
+test("split, a critical's two numbers move together, sinking or hopping", () => {
+  for (const crit of [0x40, 0x80]) {
+    const q = quest(MODE.split);
+    q.hit(50, { element: 12.7, flags: 0x10, crit });
+    const apart = Array.from({ length: 20 }, (_, k) => {
+      const [raw, element] = q.frame(k ? 1 : 0);
+      return element!.y + (element!.size >> 1) - (raw!.y + (raw!.size >> 1));
+    });
+    assert.equal(new Set(apart).size, 1, `crit ${crit}: ${apart}`);
+  }
+});
+
+test('a critical is big by the whole hit, so "!!" shows in total and split alike', () => {
+  for (const mode of [MODE.total, MODE.split]) {
+    const q = quest(mode);
+    q.hit(110, { element: 20, flags: 0x10, crit: 0x80 });
+    const prints = q.frame(0);
+    assert.match(prints[0]!.text, /\d!!$/);
+    assert.equal(prints.filter((p) => p.text.endsWith("+")).length, 6);
+  }
+});
+
+test("a screenful of big criticals stays well under the printer's 128 runs a layer", () => {
+  const q = quest(MODE.total);
+  for (let k = 0; k < 20; k++) q.hit(200, { crit: 0x80 });
+  const prints = q.frame(0);
+  assert.equal(prints.filter((p) => p.text.endsWith("!!")).length, 16, "every number shows");
+  assert.equal(q.prints.length, 16 * 4 + 4 * 6, "four of them with sparks");
+});
+
+test("a critical by the left or top edge is kept on screen as it slams in", () => {
+  const q = quest(MODE.total);
+  q.cpu.native.set(EXTERNS.rf_project, () => {
+    q.cpu.load(q.cpu.reg[5]! >>> 0, [f32(10), f32(10), f32(0.5), f32(1)]);
+    return 0;
+  });
+  q.hit(100, { crit: 0x80 });
+  for (let k = 0; k < 10; k++) {
+    const [p] = q.frame(k ? 1 : 0);
+    assert.ok(p!.text.endsWith("100!!") && p!.x >= 0 && p!.y >= 0, `age ${k}`);
+  }
+});
+
+test("in light sensitivity mode a critical doesn't strobe", () => {
+  const colours = (light: number) => {
+    const q = quest(MODE.total, light);
+    q.hit(40, { crit: 0x80 });
+    const frames = Array.from({ length: 6 }, (_, k) => q.frame(k ? 1 : 0));
+    return new Set(frames.flat().map((p) => p.text.slice(0, 4)));
+  };
+  assert.deepEqual(colours(2), new Set(["~C18"]), "on: one colour, sparks too");
+  assert.deepEqual(colours(1), new Set(["~C18", "~C19", "~C00"]), "off: it strobes");
 });

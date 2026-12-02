@@ -19,6 +19,9 @@ static u32 setting(void) {
   return chosen && chosen <= CHOICES ? chosen - 1u : (u32)rf_light_sensitivity - 1u;
 }
 
+/* For damage.c: a critical's number doesn't strobe. */
+u32 rf_light_sensitivity_on(void) { return setting(); }
+
 static void set(u32 c) {
   struct rf_save_data *d = rf_save_data();
   if (d && c < CHOICES) d->light_sensitivity = (u8)(c + 1);

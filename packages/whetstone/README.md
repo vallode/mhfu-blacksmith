@@ -895,6 +895,19 @@ is 0.45 or more (the test the game itself uses to pick its bigger hit
 sparks), or a shot at a part whose shot hitzone is 45 or more. `split`
 shows the element's share as a second, smaller number beside it, in its
 colour: red fire, blue water, yellow thunder, cyan ice, magenta dragon.
+A critical hit's number is one size (2 pixels) bigger and ends in a "!": it
+slams in far bigger, squashes under its size, bounces back, strobes bright
+yellow and red for six frames, hops up and comes back down, throws four "+"
+sparks from its corners that fly out and shrink, and stays ten frames
+longer. At 100 or more (the biggest text's hits) it ends in "!!", slams in
+4 pixels bigger and throws six sparks; it's otherwise the same, so big
+criticals stand out without small ones losing theirs. The 100 is the whole
+hit's, element and all, in either mode. At most four criticals throw sparks at
+once, as the game's printer keeps 128 runs of text a layer a frame. Light
+sensitivity mode holds the strobe at yellow. A negative critical's is
+light grey (`~C09`), doesn't flash and sinks instead of rising. In `split`,
+only the raw number celebrates, as a critical doesn't grow the element, but
+the two move together.
 Other hunters' and Felynes' hits show nothing. The numbers are drawn with the HUD, so they
 hide with it, under the map and the item bar. It runs as blob code on the
 code loader (below), so it caps Guild Cards at 3, and only reads game
@@ -915,6 +928,9 @@ What it found (EU, and the same code on JP; `src/patches/damage.ts` and
 - A melee hit's quality (hitzone × sharpness: 3 at 1.0, 2 at 0.45, then 1
   and 0) is written to the attack (`+0x74`); the attack's `+0x28` flags
   say which element it carries.
+- Affinity's roll is on the attack too (`+0x2B`: 0x80 a critical, 0x40 a
+  negative one; see "Element by motion value" above). Fixed-damage attacks
+  (type 0xB at `+0x1F`) never show one.
 - The number goes at the hitbox's joint (a game function gives its world
   position), put on screen by the game's projection with the camera its
   name tags use, and printed with the code-aware print at the size set in
