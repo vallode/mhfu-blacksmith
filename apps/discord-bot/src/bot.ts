@@ -28,6 +28,7 @@ import {
   optionValue,
   ResponseType,
   userOf,
+  verbatim,
   verifySignature,
   type Embed,
   type Interaction,
@@ -112,11 +113,12 @@ const onlyYou = (content: string): InteractionResponse => message({ content, fla
 /** The /sets reply for a resolved request. */
 export function setsMessage(request: string, r: ResolvedRequest, siteUrl: string): MessageData {
   // The request and the model's words are the user's length, not ours.
-  const unmatched = clip(r.unmatched.join(", "), 300);
+  const words = r.unmatched.filter((w) => w.trim());
+  const unmatched = words.length ? verbatim(words.join(", "), 300) : "";
   if (r.link.skills.length === 0) {
     const missed = unmatched ? ` (couldn't match: ${unmatched})` : "";
     return {
-      content: `I couldn't find a skill to search for in “${clip(request, 300)}”${missed}. Name at least one, like Evade +2 or Attack Up (Large).`,
+      content: `I couldn't find a skill to search for in ${verbatim(request, 300)}${missed}. Name at least one, like Evade +2 or Attack Up (Large).`,
     };
   }
   const lines = [`**Skills:** ${r.link.skills.join(", ")}`];
