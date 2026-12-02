@@ -1099,6 +1099,9 @@ elite:
   one winning);
 - enrages after 60% of the damage it would otherwise take, and stays
   enraged half again as long (monsters that don't enrage skip this);
+- follows you: when it's after you and you go into another area, it leaves
+  at once and walks into yours (a bit quicker than usual) instead of off to
+  an area of its own, and its engagement doesn't run out while you're apart;
 - is 15% bigger than the quest made it (at most 250%), which the Guild
   Card doesn't record: its size records stay what the quest rolled;
 - has a faint crimson pulse: its hide turns a little redder and darker
