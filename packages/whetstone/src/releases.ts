@@ -25,6 +25,16 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2026.12.01.17",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "mods.lightSensitivity",
+        text: "Light sensitivity mode hides full-screen whiteout flashes such as Flash Bombs and Gypceros's head-crest flash, while leaving their gameplay effects unchanged, and can be switched in game from the START menu's Whetstone entry.",
+      },
+    ],
+  },
+  {
     version: "2026.12.01.16",
     savesCarryOver: true,
     changes: [

@@ -111,6 +111,12 @@ import {
   photoReport,
   type PhotoSites,
 } from "./patches/photo.js";
+import {
+  findLightSensitivitySites,
+  lightSensitivityObjects,
+  lightSensitivityReport,
+  type LightSensitivitySites,
+} from "./patches/light-sensitivity.js";
 import { poogieObjects, preparePoogieLuck } from "./patches/poogie-luck.js";
 import {
   findQuestEndWord,
@@ -418,6 +424,22 @@ export function applyMods(
         photo = found as PhotoSites;
       }
     }
+    // Light sensitivity mode: entry hook on the stage flashbang draw routine.
+    const lightSensitivityOn = settings["mods.lightSensitivity"];
+    let lightSensitivity: LightSensitivitySites | null = null;
+    {
+      const found =
+        typeof sites === "string"
+          ? sites
+          : findLightSensitivitySites(game.eboot!, sites.segment, lightSensitivityOn);
+      if (typeof found === "string") {
+        if (lightSensitivityOn) reports.push(notApplied("Light sensitivity", found));
+      } else {
+        (lightSensitivityOn ? objects : optional).push(...lightSensitivityObjects());
+        Object.assign(externs, found.externs);
+        lightSensitivity = found;
+      }
+    }
     let questEnd = false;
     if (questEndOn || typeof sites !== "string") {
       const word = !game.eboot ? "the EBOOT wasn't loaded" : findQuestEndWord(game.eboot);
@@ -613,6 +635,7 @@ export function applyMods(
         camera ||
         questEnd ||
         photo ||
+        lightSensitivity ||
         sendAllOn ||
         pipsOn ||
         harvestOn ||
@@ -810,6 +833,7 @@ export function applyMods(
         camera ||
         questEnd ||
         photo ||
+        lightSensitivity ||
         sendAll ||
         rewardColors ||
         improvePips ||
@@ -902,6 +926,11 @@ export function applyMods(
       const install = (lean: boolean) => {
         const all = lean ? objects : [...objects, ...optional];
         const withRatio = ratio !== null && (!lean || ratioWanted);
+        const withLightSensitivity = lightSensitivity !== null && (!lean || lightSensitivityOn);
+        const entryHooks = [
+          ...(withRatio ? ratio!.hooks : []),
+          ...(withLightSensitivity ? lightSensitivity!.hooks : []),
+        ];
         // The START menus' calls, then the HUD's that the screen ratio pins it by,
         // then reward screen categories' afterSave calls (sharing perks.fortune's cap/break picker when present).
         const menuCalls = menus && !lean ? calls : [];
@@ -937,7 +966,7 @@ export function applyMods(
             ...(keys && {
               questCard: { call: keys.call, card: keys.card, lobbyTask: game.lobbyTask },
             }),
-            ...(withRatio && { entryHooks: ratio!.hooks }),
+            ...(entryHooks.length > 0 && { entryHooks }),
             // The hit hook is damage numbers' alone.
             ...(hit && !(lean && numbers === "off") && { hit }),
             ...(menus && !lean && { menus }),
@@ -1150,6 +1179,13 @@ export function applyMods(
       const photoLinked = loader.applied && photo !== null && (photoOn || !wentLean);
       if (photo && photoLinked) patchDim(edits.eboot(), photo);
       if (photoOn && photo) reports.push(photoReport(photoLinked, !wentLean && menus !== null));
+      if (lightSensitivityOn && lightSensitivity) {
+        reports.push(
+          loader.applied
+            ? lightSensitivityReport(!wentLean && menus !== null)
+            : notApplied("Light sensitivity", "the code loader isn't on this disc"),
+        );
+      }
       if (targetCamera) {
         // Written after the camera's patch below, whose unreached words it takes.
         if (loader.applied && !wentLean) {

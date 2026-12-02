@@ -28,6 +28,7 @@ export interface WhetstoneSettings {
   "monsterAi.reach": "off" | "less" | "rarely";
   "monsterAi.combos": boolean;
   "mods.buttonIcons": "psp" | "xbox" | "nintendo" | "playstation" | "keyboard";
+  "mods.lightSensitivity": boolean;
   "camera.aspect": "16:9" | "16:10" | "3:2" | "4:3" | "18:9" | "19.5:9" | "20:9" | "21:9" | "32:9";
   "camera.hudEdges": boolean;
   "camera.fov": "normal" | "wide" | "wider" | "widest";
@@ -552,6 +553,15 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
       ],
     },
     default: "normal",
+  },
+  {
+    key: "mods.lightSensitivity",
+    section: "Accessibility",
+    label: "Light sensitivity mode",
+    help: "Hides full-screen whiteout flashes such as Flash Bombs and Gypceros's head-crest flash, while leaving their gameplay effects unchanged.",
+    inGame: true,
+    type: { kind: "boolean" },
+    default: false,
   },
 ];
 
