@@ -77,7 +77,7 @@ export const spotValue = (zone: PartHitzones, w: HitzoneWeights) =>
  * yellow to 55, orange to 70, red from 70.
  */
 export function hitzoneHeat(value: number): string {
-  if (value < 25) return "var(--color-sharpness-5)";
+  if (value < 25) return "var(--color-hitzone-hard)";
   if (value < 40) return "var(--color-muted)";
   if (value < 55) return "var(--color-stat)";
   if (value < 70) return "var(--color-warm)";

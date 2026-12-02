@@ -23,7 +23,7 @@ import { RARITY_COLORS } from "./embed-format";
 export { CARD };
 
 /** Bump when a card's look changes, so caches and link previews pick it up. */
-export const DETAIL_CARD_VERSION = 1;
+export const DETAIL_CARD_VERSION = 2;
 
 export type DetailCardKind = "weapons" | "items" | "drops";
 export const DETAIL_CARD_KINDS: readonly DetailCardKind[] = ["weapons", "items", "drops"];
@@ -189,13 +189,13 @@ const RARE_CHANCE = 5;
 
 /** The sharpness colours, red to purple: the --color-sharpness-* tokens. */
 const SHARPNESS_COLORS = [
-  "#c3333c",
-  "#ef5a26",
-  "#ffc03c",
-  "#84c11c",
-  "#5a8aed",
-  "#f7f7f7",
-  "#df78f6",
+  "#c50f3a",
+  "#e85218",
+  "#f3c832",
+  "#5ed300",
+  "#3068ee",
+  "#f0f0f0",
+  "#f000f0",
 ];
 
 const rarityColor = (rarity?: number) => (rarity && RARITY_COLORS[rarity]) || COLOR.white;
