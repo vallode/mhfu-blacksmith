@@ -30,7 +30,8 @@
  * quest that requires a village quest comes no earlier than it. Training
  * School quests count once open (`TRAINING_UNLOCKS`). Downloaded Event
  * Quests count only in "dlc", which is "any" with them added at their Guild
- * rank and stars. Challenge and Treasure quests give nothing here. Materials
+ * rank and stars. An Urgent Quest counts as the star after its own (it
+ * unlocks it). Challenge and Treasure quests give nothing here. Materials
  * nothing above gives are also reported as `unsourced`, so the output can be
  * audited.
  */
@@ -60,6 +61,8 @@ export interface QuestLike {
   rank: string | null;
   stars: number;
   map?: string | null;
+  /** An Urgent Quest, which unlocks the next star level: it counts as the star after its own. */
+  urgent?: boolean;
   /** The quest's goal text, which tells hunts from deliveries and tours. */
   goal?: string | null;
   /** Quest that must be cleared before this one appears. */
@@ -273,8 +276,17 @@ function questTier(q: QuestLike, scope: Scope): Tier | null {
   if (q.hub === "event" && scope === "dlc") return ranked(q);
   if (q.hub !== "village" && q.hub !== "guild") return null;
   if ((scope === "village" || scope === "guild") && q.hub !== scope) return null;
-  if (q.hub === "village") return ranked(q) ?? { rank: "low-rank", stars: q.stars };
-  return ranked(q);
+  const tier =
+    q.hub === "village" ? (ranked(q) ?? { rank: "low-rank", stars: q.stars }) : ranked(q);
+  return tier && q.urgent ? nextStar(tier) : tier;
+}
+
+/** The star after this one, or the next rank's first star when this rank's quests end there. */
+function nextStar(t: Tier): Tier {
+  const stars = t.stars + 1;
+  if (stars <= STAR_SPANS[t.rank][1]) return { rank: t.rank, stars };
+  const next = GUILD_RANKS[GUILD_RANKS.indexOf(t.rank) + 1];
+  return next ? { rank: next, stars: STAR_SPANS[next][0] } : t;
 }
 
 /** A quest at its own rank and stars, if it has a rank. */
