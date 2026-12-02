@@ -5,6 +5,7 @@
  */
 import { CommandType, OptionType } from "./discord.js";
 import { MESSAGE_LOOKUP } from "./message-lookup.js";
+import { MANAGE_ROLES, ROLE_OPTIONS, ROLES_COMMAND } from "./roles.js";
 
 const nameOption = (description: string) => ({
   type: OptionType.String,
@@ -58,6 +59,28 @@ export const COMMANDS = [
         description: "e.g. G rank gunner set with Evade +2 and Auto-Reload, no Fatalis gear",
         required: true,
         max_length: 500,
+      },
+    ],
+  },
+  {
+    name: ROLES_COMMAND,
+    description: "Post a message with buttons that give people a role, or take it back",
+    // Only shown to members with Manage Roles, and only in servers.
+    default_member_permissions: String(MANAGE_ROLES),
+    contexts: [0],
+    integration_types: [0],
+    options: [
+      ...ROLE_OPTIONS.map((name, i) => ({
+        type: OptionType.Role,
+        name,
+        description: i === 0 ? "A role to give out" : "Another role to give out",
+        required: i === 0,
+      })),
+      {
+        type: OptionType.String,
+        name: "message",
+        description: "What the message says above the buttons",
+        max_length: 1000,
       },
     ],
   },

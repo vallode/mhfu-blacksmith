@@ -28,13 +28,15 @@
 # The Discord bot (apps/discord-bot) deploys from main only, after the
 # blacksmith site: its index names the site's cards by version, so the two go
 # out together under "all". Its own secrets (DISCORD_PUBLIC_KEY,
-# OPENCODE_API_KEY) live on the Worker, set once with `wrangler secret put`.
+# OPENCODE_API_KEY, and DISCORD_BOT_TOKEN for /roles) live on the Worker, set
+# once with `wrangler secret put`.
 # Then its commands are registered with Discord, globally, which takes the
 # repository variable DISCORD_APPLICATION_ID and the secret
 # DISCORD_BOT_TOKEN; without them that step is skipped with a warning. The
 # bot's job runs in the discord-bot environment, which only main may use, and
 # DISCORD_BOT_TOKEN is that environment's secret: a run from another branch
-# can't read it, even with its own copy of this file.
+# can't read it, even with its own copy of this file. The token is set in both
+# places, so a new one has to be too.
 name: Deploy to Cloudflare
 
 on:
