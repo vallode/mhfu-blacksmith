@@ -30,7 +30,7 @@ export const RELEASES: readonly Release[] = [
     changes: [
       {
         option: "pact.enabled",
-        text: "No supply box leaves the quest's key items in the box (Paw Passes, Ballista and Cannon shot, and anything the quest asks you to deliver), and isn't offered on gathering quests or where the box holds nothing else.",
+        text: "No supply box leaves the quest's key items in the box (Paw Passes, Ballista and Cannon shot, and items the quest's objectives ask for), and isn't offered on gathering quests or where the box holds nothing else.",
       },
       {
         option: "pact.enabled",

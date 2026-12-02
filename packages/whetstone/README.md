@@ -1223,10 +1223,13 @@ the delivery's target and its item objective, rounding up; the goal line
 still shows the old number), and half the time isn't offered on the
 gathering quests, which time over wins. No supply box empties the box of
 everything but the quest's key items (the Paw Pass Ticket and Limited Paw
-Pass, Ballista S and Cannon S, and any item the quest's delivery or
-objectives ask for), both the quest file's list and the copy the game
-hands out (the save's reward box, first 16 slots); it isn't offered on the
-gathering quests, nor where the box holds only key items. The blade pacts (Dull and Brittle
+Pass, Ballista S and Cannon S, and any item its objectives ask for), both
+the quest file's list, the kept items moved to its front, and the copy the
+game hands out (the save's reward box, first 16 slots); it isn't offered on
+the gathering quests, nor where the box holds only key items, nor where
+the game hands out supplies later (header +0x46, SupplyCond) and the box
+holds a key item, since moving it up the list could change which part
+comes later. The blade pacts (Dull and Brittle
 blade, and Broken blade below) are only for a Blademaster, and never two
 in a window. So a gathering quest draws from one cart, frail and weary,
 and the blade pacts.
@@ -1314,7 +1317,9 @@ EU (seen in a savestate), and the HUD keeps one more for the item bar, at
 the HUD object's `-0x9A` (u16-aligned), so Lost pouch moves the items out
 of all three, leaving in each what the item box has no room for. The
 jackpot is offered only where the hunter's copy holds what the save's does
-and the pouch isn't empty; the HUD's is changed only where it matches too.
+and the pouch isn't empty; the HUD's copy (seen on EU) is changed only
+where it matches too, with at least three filled slots, so a chance match
+elsewhere isn't written over.
 
 The blade pacts work on the hunter's sharpness (read from the code on the
 EU and FUC discs):

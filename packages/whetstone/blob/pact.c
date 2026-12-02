@@ -92,6 +92,8 @@ extern const u8 rf_pact_test[];
 #define H_STRINGS 0x60 /* LangPTRs: 7 offsets of StringPTRs blocks (src/game/quest-text.ts) */
 #define H_TARGET_ID 0x70
 #define H_TARGET_NUM 0x72
+/* u8 SupplyCond: non-zero where the game hands out (some of) the supplies later in the quest */
+#define H_SUPPLY_COND 0x46
 #define LANGUAGES 7
 #define S_DETAILS 12 /* the details' offset in a StringPTRs block: title, goal, fail, details, ... */
 #define QUEST_BYTES 0x6800 /* the loader's buffer: every offset in the file is below it */
@@ -197,7 +199,7 @@ enum {
 #define NEEDS_BLADE 16   /* a Blademaster: the hunter's weapon has sharpness above red */
 #define NEEDS_TOP 32     /* its best colour is at least 1/DULL_SHARE of the bar */
 #define NEEDS_SUPPLIES 64 /* a supply box with something in it besides the quest's key items */
-#define NEEDS_POUCH 128   /* items in the pouch, and the hunter's copy of it found */
+#define NEEDS_POUCH 128   /* items in the pouch, and the hunter's copy of it found (u16 from here on) */
 #define DULL_SHARE 8
 /*
  * The jackpot: about one window in JACKPOT_ODDS, on a quest with a large
@@ -216,7 +218,7 @@ static const struct {
   const char *name;
   u8 weight;
   u8 group; /* one penalty per group in an offer */
-  u8 needs;
+  u16 needs;
 } penalty[PENALTIES] = {
     {"Monsters' health +30%", 1, 0, NEEDS_LARGE},
     {"Monsters' health +60%", 2, 0, NEEDS_LARGE},
@@ -321,7 +323,7 @@ static u8 state;
 static u8 settle;
 static u8 band;  /* the quest's rank: 0 Low, 1 High, 2 G */
 static u8 level; /* the rarities a piece may have for the quest's stars (rf_pact_levels) */
-static u8 kinds; /* what the quest has (NEEDS_*) */
+static u16 kinds; /* what the quest has (NEEDS_*) */
 static u8 room;          /* draws the main reward table can still take */
 static u8 *rewards_main; /* that table, found when the offers were made */
 static rf_offer offer[OFFERS];
@@ -492,9 +494,9 @@ static s16 top_below(u8 *hunter, u32 below) {
 }
 
 /*
- * The supply box's key items, which No supply box leaves: what the quest
- * asks to be delivered (the gathering quests' Paw Pass Ticket), its item
- * objectives, the Paw Passes, and the siege weapons' shot.
+ * The supply box's key items, which No supply box leaves: the quest's item
+ * objectives, the Paw Passes, and the siege weapons' shot. (A delivery whose
+ * item is in the box is a gathering quest, which No supply box isn't for.)
  */
 #define PAW_PASS 927
 #define LIMITED_PAW_PASS 928
@@ -502,7 +504,6 @@ static s16 top_below(u8 *hunter, u32 below) {
 #define CANNON_S 874
 static int key_item(u8 *header, u32 item) {
   if (item == PAW_PASS || item == LIMITED_PAW_PASS || item == BALLISTA_S || item == CANNON_S) return 1;
-  if (header[H_TYPE] == DELIVERY && item == *(u16 *)(header + H_TARGET_ID)) return 1;
   for (u32 k = 0; k < 2; k++) {
     const u8 *o = header + H_OBJECTIVES + k * 8;
     if (*(const u32 *)o == OBJECTIVE_ITEM && *(const u16 *)(o + 4) == item) return 1;
@@ -510,13 +511,20 @@ static int key_item(u8 *header, u32 item) {
   return 0;
 }
 
-/* Whether the supply box has something No supply box would take. */
+/*
+ * Whether the supply box has something No supply box would take. Not where
+ * the game hands out supplies later (SupplyCond) and the box has key items:
+ * keeping them moves them up the list, and which part of it comes later
+ * isn't known.
+ */
 static int has_supplies(u8 *header) {
   u16 *s = supplies(header);
+  int take = 0, keep = 0;
   for (u32 k = 0; s && k < MAX_SUPPLIES && s[0]; k++, s += 2) {
-    if (!key_item(header, s[0])) return 1;
+    if (key_item(header, s[0])) keep = 1;
+    else take = 1;
   }
-  return 0;
+  return take && !(keep && header[H_SUPPLY_COND]);
 }
 
 /*
@@ -554,14 +562,15 @@ static u16 *live_pouch(u8 *hunter) {
   return same_pouch(at) ? at : 0;
 }
 
-/* Whether the pouch has anything in it. */
-static int pouch_items(void) {
+/* How many of the pouch's slots hold something. */
+static u32 pouch_items(void) {
   const u32 *p = (const u32 *)(save + SAVE_POUCH);
-  for (u32 k = 0; k < POUCH_SLOTS; k++) {
-    if (p[k] >> 16) return 1;
-  }
-  return 0;
+  u32 n = 0;
+  for (u32 k = 0; k < POUCH_SLOTS; k++) n += (p[k] >> 16) != 0;
+  return n;
 }
+/* The filled slots the HUD's copy must match for Lost pouch to change it. */
+#define BAR_MATCH 3
 
 static u32 kinds_of(u8 *header) {
   u32 k = NEEDS_TIME;
@@ -826,7 +835,7 @@ static void new_quest(u8 *q, u8 *header) {
   const u32 stars = header[H_STARS] < LEVEL_STARS ? header[H_STARS] : LEVEL_STARS - 1;
   level = rf_pact_levels[band * LEVEL_STARS + stars];
   tie_quest(header);
-  kinds = (u8)kinds_of(header);
+  kinds = (u16)kinds_of(header);
   u8 *hunter = *(u8 **)(q + HUD_HUNTER);
   /* Not where the hunter can't be read yet: sealed, it would pay with the pouch kept. */
   if (valid(hunter) && save && pouch_items() && live_pouch(hunter)) kinds |= NEEDS_POUCH;
@@ -1129,8 +1138,9 @@ static void stash(u16 *slot) {
 static void lose_pouch(u8 *q, u8 *hunter) {
   u16 *live = live_pouch(hunter);
   if (!live) return;
+  /* The HUD's copy is found only on EU: trusted where enough slots match that it isn't chance. */
   u16 *bar = (u16 *)(q + HUD_POUCH);
-  if (!same_pouch(bar)) bar = 0;
+  if (pouch_items() < BAR_MATCH || !same_pouch(bar)) bar = 0;
   u16 *pouch = (u16 *)(save + SAVE_POUCH);
   for (u32 k = 0; k < POUCH_SLOTS * 2; k += 2) {
     if (!pouch[k] || !pouch[k + 1]) pouch[k] = pouch[k + 1] = 0;

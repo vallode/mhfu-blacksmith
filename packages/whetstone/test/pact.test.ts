@@ -765,13 +765,24 @@ test("no supply box leaves the key items: Paw Passes, siege shot and what the qu
   assert.deepEqual(words(REWARD_BOX, 16), [...kept, ...Array(12).fill(0)]);
 });
 
-test("no supply box isn't offered where the box holds only key items", () => {
+test("no supply box isn't offered where the box holds only key items, or key items with supplies that come later", () => {
   const q = quest();
-  for (let n = 1; n < 200; n++) {
-    q.setUpQuest(90000 + n);
-    q.cpu.load(HEADER + 0x700, [0x0001_039f, 0x01f4_0000]);
-    q.settle();
-    for (const o of offers(q.frame())) assert.notEqual(o.penalty, "No supply box");
+  // A Paw Pass Ticket alone; or 2× 100 and a Ballista S on a quest whose supplies come later (SupplyCond).
+  const boxes = [
+    { list: [0x0001_039f, 0x01f4_0000], cond: 0, offered: false },
+    { list: [0x0002_0064, 0x000a_0369, 0x01f4_0000], cond: 1, offered: false },
+    { list: [0x0002_0064, 0x01f4_0000], cond: 1, offered: true },
+  ];
+  for (const [i, box] of boxes.entries()) {
+    let seen = false;
+    for (let n = 1; n < 200; n++) {
+      q.setUpQuest(90000 + i * 1000 + n);
+      q.cpu.load(HEADER + 0x700, box.list);
+      q.cpu.setU8(HEADER + 0x46, box.cond);
+      q.settle();
+      if (offers(q.frame()).some((o) => o.penalty === "No supply box")) seen = true;
+    }
+    assert.equal(seen, box.offered, JSON.stringify(box));
   }
 });
 
@@ -1008,27 +1019,38 @@ test("lost pouch keeps what the item box has no room for, in every copy, and the
     ITEM_BOX,
     Array.from({ length: 1000 }, (_, k) => (k ? 0x0063_0002 : 0x005f_0001)),
   );
-  // The pouch: 10 Potions, 5 Antidotes (3); the hunter's and the HUD's copies hold the same.
+  // The pouch: 10 Potions, 5 Antidotes (3), 2 Mega Potions (4); the hunter's and the HUD's copies hold the same.
   const HUD_POUCH = HUD - 0x9a;
-  const pouch = [1, 10, 3, 5];
-  q.cpu.load(POUCH, [0x000a_0001, 0x0005_0003]);
-  q.cpu.load(HUNTER_POUCH, [0x000a_0001, 0x0005_0003]);
-  pouch.forEach((v, k) => q.cpu.setU16(HUD_POUCH + k * 2, v));
+  const pouch = [0x000a_0001, 0x0005_0003, 0x0002_0004];
+  q.cpu.load(POUCH, pouch);
+  q.cpu.load(HUNTER_POUCH, pouch);
+  [1, 10, 3, 5, 4, 2].forEach((v, k) => q.cpu.setU16(HUD_POUCH + k * 2, v));
   take(q, lost);
-  // 4 Potions fit onto the stack of 95; 6 Potions and the 5 Antidotes stay.
+  // 4 Potions fit onto the stack of 95; 6 Potions, the Antidotes and the Mega Potions stay.
   assert.deepEqual([q.cpu.u16(ITEM_BOX), q.cpu.u16(ITEM_BOX + 2)], [1, 99]);
-  const left = [0x0006_0001, 0x0005_0003, 0];
+  const left = [0x0006_0001, 0x0005_0003, 0x0002_0004, 0];
   for (const at of [POUCH, HUNTER_POUCH]) {
     assert.deepEqual(
-      [0, 1, 2].map((k) => q.cpu.u32(at + k * 4)),
+      [0, 1, 2, 3].map((k) => q.cpu.u32(at + k * 4)),
       left,
       at.toString(16),
     );
   }
   assert.deepEqual(
-    [0, 1, 2, 3, 4].map((k) => q.cpu.u16(HUD_POUCH + k * 2)),
-    [1, 6, 3, 5, 0],
+    [0, 1, 2, 3, 4, 5, 6].map((k) => q.cpu.u16(HUD_POUCH + k * 2)),
+    [1, 6, 3, 5, 4, 2, 0],
   );
+});
+
+test("lost pouch leaves memory before the HUD alone where too few slots match to trust it", () => {
+  const lost = penalty(/^Lost pouch/);
+  const { q } = questOffering(lost);
+  // One Potion stack: the same words before the HUD could be anything's.
+  const HUD_POUCH = HUD - 0x9a;
+  [1, 10].forEach((v, k) => q.cpu.setU16(HUD_POUCH + k * 2, v));
+  take(q, lost);
+  assert.deepEqual([q.cpu.u16(HUD_POUCH), q.cpu.u16(HUD_POUCH + 2)], [1, 10]);
+  assert.equal(q.cpu.u32(HUNTER_POUCH), 0, "the hunter's copy is emptied");
 });
 
 test("lost pouch isn't offered where the hunter's copy differs or the pouch is empty", () => {
