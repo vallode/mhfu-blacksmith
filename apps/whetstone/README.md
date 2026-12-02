@@ -51,12 +51,42 @@ set (for a build served elsewhere, such as a preview),
 `https://whetstone.vallode.com` otherwise.
 
 `.claude/launch.json`'s `whetstone` entry builds and serves `dist/` on
-port 3460. `dist/` is a plain static site: host it anywhere. It's
-deployed as a Cloudflare Worker with no script, configured by
-`wrangler.jsonc` here (see `docs/deploying.md` for how deploys run).
-Response headers are in `_headers`, which `build.mjs` copies into `dist/`.
-`head.html` sets every page's Content-Security-Policy: a page loads only
-its own scripts, styles and images and connects nowhere.
+port 3460 (static, no invite gate); `whetstone-worker` runs the Cloudflare
+Worker on port 3461. `dist/` is a plain static site: host it anywhere. On
+Cloudflare, it's deployed as a Worker configured by `wrangler.jsonc` here
+(see `docs/deploying.md` for how deploys run). About (`index.html`) and FAQ
+(`faq.html`) are served as free static assets; the Worker script
+(`invite/worker.ts`) only runs for the builder (`build.html`), its scripts
+(`app.js`, `worker.js` and their source maps) and `/invite`.
+Response headers for static assets are in `_headers`, which `build.mjs`
+copies into `dist/`. `head.html` sets every page's Content-Security-Policy:
+the builder loads only its own scripts, styles and images and connects
+nowhere; the invite page (`invite.html`) runs no script and only posts its
+form to `/invite`.
+
+## Invite gate
+
+Patching is gated behind an invite code on Cloudflare so About and FAQ can
+be shared publicly while keeping the builder and patcher scripts private:
+
+- Set the `INVITE_CODES` Worker secret with one or more codes (comma- or
+  newline-separated, matched case-insensitively):
+  `pnpm dlx wrangler@4.152.0 secret put INVITE_CODES --cwd apps/whetstone`
+  (or in the Cloudflare dashboard under the `mhfu-whetstone` Worker's
+  Settings > Variables and Secrets). If `INVITE_CODES` is unset, the gate
+  fails closed.
+- Share either a code (entered at `/build`) or a direct link
+  (`https://whetstone.vallode.com/build?invite=CODE`, which unlocks and
+  strips `?invite=` from the address bar).
+- Unlocking sets an `HttpOnly` cookie (`whetstone_invite`, 30 days) signed
+  with a key derived from that specific invite code. Removing a code from
+  `INVITE_CODES` immediately invalidates every session unlocked with it,
+  without affecting other codes. Set optional `INVITE_SECRET` to rotate all
+  sessions at once.
+- To open patching publicly without redeploying, set `INVITE_OPEN=true` on
+  the Worker. For local Worker testing, put `INVITE_CODES=TEST-CODE` in
+  `apps/whetstone/.dev.vars` (gitignored) and run the `whetstone-worker`
+  launch configuration.
 
 How it works:
 

@@ -35,8 +35,9 @@ out
 # Vercel
 .vercel
 
-# Wrangler (Cloudflare) local state from `wrangler dev`
+# Wrangler (Cloudflare) local state and secrets from `wrangler dev`
 .wrangler
+.dev.vars
 
 # TypeScript incremental build info
 tsconfig.tsbuildinfo

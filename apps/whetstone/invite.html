@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <!--HEAD-->
+    <title>Patch your disc — Whetstone</title>
+    <meta
+      name="description"
+      content="Pick your mods and patch them into your own Monster Hunter Freedom Unite disc image, in your browser. Nothing is uploaded."
+    />
+    <link rel="canonical" href="%SITE_URL%/build" />
+    <meta property="og:url" content="%SITE_URL%/build" />
+    <meta property="og:title" content="Patch your disc — Whetstone" />
+    <meta
+      property="og:description"
+      content="Pick your mods and patch them into your own Monster Hunter Freedom Unite disc image, in your browser. Nothing is uploaded."
+    />
+  </head>
+  <body>
+    <!--MASTHEAD-->
+
+    <main class="frame page" aria-labelledby="page-title">
+      <div class="page-head">
+        <h2 class="page-title" id="page-title">Invite only</h2>
+      </div>
+
+      <div class="lead invite-lead">
+        <p>
+          <b>Whetstone</b>'s patcher isn't open to everyone yet. Enter an invite code below to
+          unlock it, or read the <a href="./">About</a> page and <a href="faq.html">FAQ</a> to see
+          what's in it.
+        </p>
+      </div>
+
+      <form class="invite-form" method="POST" action="/invite">
+        <label class="field" for="invite-code">
+          <span class="label">Invite code</span>
+          <span class="row">
+            <input
+              type="text"
+              id="invite-code"
+              name="code"
+              class="text-input grow"
+              placeholder="Enter your invite code"
+              autocomplete="off"
+              autocapitalize="characters"
+              spellcheck="false"
+              required
+              autofocus
+            />
+            <button type="submit" class="button primary">
+              <span class="icon" style="--icon: url(images/max.png)" aria-hidden="true"></span>
+              Unlock
+            </button>
+          </span>
+        </label>
+        <!--INVITE_ERROR-->
+      </form>
+    </main>
+
+    <footer class="footer">
+      Whetstone runs entirely in your browser. Not affiliated with Capcom.
+    </footer>
+  </body>
+</html>

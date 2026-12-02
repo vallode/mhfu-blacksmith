@@ -1,14 +1,40 @@
 // Whetstone's web app on Cloudflare: a Worker serving the static assets in
-// dist/, with no script, so every request is a free static one. Deployed by
-// the "Deploy to Cloudflare" workflow (.github/workflows/cloudflare-deploy.yml)
-// after `pnpm build` has written dist/. Response headers are in _headers,
-// which build.mjs copies into dist/.
+// dist/, with a script only for the builder's invite gate (`invite/worker.ts`).
+// Deployed by the "Deploy to Cloudflare" workflow
+// (.github/workflows/cloudflare-deploy.yml) after `pnpm build` has written
+// dist/. Response headers for static assets are in _headers, which build.mjs
+// copies into dist/.
 {
   "name": "mhfu-whetstone",
   "compatibility_date": "2026-10-22",
+  // Only runs for the builder page, its scripts and `/invite` (run_worker_first
+  // below). About, FAQ, images and fonts stay free static requests.
+  "main": "invite/worker.ts",
   "assets": {
     "directory": "./dist",
+    "binding": "ASSETS",
+    // Gated routes count as Worker requests; every other existing static asset
+    // (index.html, faq.html, images, fonts) never runs the script.
+    "run_worker_first": [
+      "/build",
+      "/build/*",
+      "/build.html",
+      "/app.js",
+      "/app.js.map",
+      "/worker.js",
+      "/worker.js.map",
+      "/invite",
+      "/invite/*",
+      "/invite.html",
+    ],
   },
+  // Invite attempts per minute from one address, per Cloudflare location
+  // (approximate): stops brute-forcing codes while allowing typos and shared
+  // addresses. The namespace_id must be unique on the account (randomfu uses
+  // 417001, discord-bot uses 417002).
+  "ratelimits": [
+    { "name": "LIMITER", "namespace_id": "417003", "simple": { "limit": 20, "period": 60 } },
+  ],
   // Production at whetstone.vallode.com (a custom domain on the Worker) and
   // mhfu-whetstone.<account>.workers.dev, and a preview URL per branch (see
   // the workflow).
