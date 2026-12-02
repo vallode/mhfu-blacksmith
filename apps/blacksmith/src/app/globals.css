@@ -125,14 +125,18 @@
   --color-note-w: #ffffff;
   --color-note-y: #ffeb2b;
 
-  /* Sharpness levels, red (1) through purple (7) */
-  --color-sharpness-1: #c3333c;
-  --color-sharpness-2: #ef5a26;
-  --color-sharpness-3: #ffc03c;
-  --color-sharpness-4: #84c11c;
-  --color-sharpness-5: #5a8aed;
-  --color-sharpness-6: #f7f7f7;
-  --color-sharpness-7: #df78f6;
+  /* Sharpness levels, red (1) through purple (7): the game's own bar colours
+     (EU executable, 0x0893AC9C) */
+  --color-sharpness-1: #c50f3a;
+  --color-sharpness-2: #e85218;
+  --color-sharpness-3: #f3c832;
+  --color-sharpness-4: #5ed300;
+  --color-sharpness-5: #3068ee;
+  --color-sharpness-6: #f0f0f0;
+  --color-sharpness-7: #f000f0;
+
+  /* A hitzone value too hard to hit well, as text */
+  --color-hitzone-hard: #5a8aed;
 
   /* Monster hitzone parts on the 3D model, in hitzone-table order (the 3D
      viewer reads them through var() and getComputedStyle) */
