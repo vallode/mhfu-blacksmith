@@ -25,6 +25,114 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2026.12.02",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "hunter.hideHelmet",
+        text: "New: Hide helmet. Your hunter shows their hair instead of their helmet, which is still worn, defense and skills and all. Switch it in game under START → Whetstone → Helmet: in town the hunter changes at once, in a quest once you're back in town.",
+      },
+    ],
+  },
+  {
+    version: "2026.12.01.17",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "mods.lightSensitivity",
+        text: "Light sensitivity mode hides full-screen whiteout flashes such as Flash Bombs and Gypceros's head-crest flash, while leaving their gameplay effects unchanged, and can be switched in game from the START menu's Whetstone entry.",
+      },
+    ],
+  },
+  {
+    version: "2026.12.01.16",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "elites.enabled",
+        text: "An elite that's after you follows you into the next area straight away, and quicker, where other monsters walk off on their own, and it doesn't lose track of you while you're apart.",
+      },
+    ],
+  },
+  {
+    version: "2026.12.01.15",
+    savesCarryOver: true,
+    changes: [
+      {
+        text: "The quest reward screen tints each item's cell by where it came from (blue Quest, gold Bonus, green Capture, orange Break, purple Pact) and shows a matching source label above the reward box for the hovered item.",
+      },
+    ],
+  },
+  {
+    version: "2026.12.01.14",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "pact.enabled",
+        text: "The No supply box pact now empties the supply box: the quest's supplies no longer turn up in it.",
+      },
+    ],
+  },
+  {
+    version: "2026.12.01.13",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "hall.meals",
+        text: "Eating at the Gathering Hall's table no longer crashes the game once the hunter puts the drink down. The hall can't show the kitchen's own messages, so the meal's stats, the kitchen skill and a chef's new level now show as short lines of Whetstone's own, in English.",
+      },
+    ],
+  },
+  {
+    version: "2026.12.01.12",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "boot.skip",
+        text: "Straight to Press START has the title's music and sounds again: skipping the notice and logos also skipped loading them, so the title menu was silent.",
+      },
+    ],
+  },
+  {
+    version: "2026.12.01.11",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "monsterList.bestiary",
+        text: "The Overview and Status pages no longer list the Damage button, which only changes the Hitzones page.",
+      },
+    ],
+  },
+  {
+    version: "2026.12.01.10",
+    savesCarryOver: false,
+    changes: [
+      {
+        text: "Each disc saves in a folder of its own, SAVEDATA/WHSTONE_EU, WHSTONE_US, WHSTONE_JP or WHSTONE_FUC, not the folder the unmodified game uses, so a Whetstone disc never reads or overwrites a vanilla save. It starts with a new save; to carry a hunter over, copy the files in the old folder (ULES01213, ULUS10391 or ULJM05500) into the new one.",
+      },
+    ],
+  },
+  {
+    version: "2026.12.01.9",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "village.chest",
+        text: "The House keeps its own Item Box, walls and textures after you walk in from Pokke Village, where the village's Item Box took them. Walking between the village and the House takes a moment longer, as the Gathering Hall door does.",
+      },
+    ],
+  },
+  {
+    version: "2026.12.01.8",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "camera.fov",
+        text: "Your House keeps the game's own field of view, so a wider one no longer shows the sky past its walls. The village, the Gathering Hall, the Felyne Kitchen and quests keep the one you chose.",
+      },
+    ],
+  },
+  {
     version: "2026.12.01.7",
     savesCarryOver: true,
     changes: [

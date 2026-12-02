@@ -158,6 +158,7 @@ export const HOOK = {
   menu: 8,
   draw: 9,
   project: 10,
+  flash: 11,
 } as const;
 
 /**

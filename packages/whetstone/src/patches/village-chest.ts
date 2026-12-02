@@ -8,14 +8,18 @@
  * How it works with zero size growth and zero code hooks (same layout across
  * EU, US, JP and FUC):
  *
- * 1. `stage/st139.pac` (Pokke Village) is a separate DATA.BIN file from
- *    `stage/st066.pac` (Hunter's House) that ships with identical contents —
- *    both the village geometry (meshes 0..14) and the House interior (meshes
- *    15..21), including the House Item Box as `mesh[19]` vertex group 1
- *    (168 vertices, 105 triangles, single texture already in `st139.pac`'s
- *    TMH). Because `stage139.ovl` never renders meshes 15..21, `st139.pac`
- *    can narrow `mesh[19]` to draw only group 1 and rotate/translate its
- *    168 `s16` vertices in place to sit flush on the village square floor
+ * 1. `stage/st139.pac` (Pokke Village) and `stage/st066.pac` (Hunter's House)
+ *    ship with identical contents: one map pack holding both the village
+ *    geometry (meshes 0..14) and the House interior (meshes 15..21),
+ *    including the House Item Box as `mesh[19]` vertex group 1 (168
+ *    vertices, 105 triangles, single texture already in the pack's TMH). The
+ *    Village ↔ House doors keep whichever pack is loaded (bit 3 of their
+ *    `lobby_task` door entries), so in the game the House draws from
+ *    `st139.pac` after walking in from the village. The patch clears that bit
+ *    on both doors (see 3), so the House always loads its own `st066.pac`
+ *    and `st139.pac`'s House meshes really are unused. Then `st139.pac` can
+ *    narrow `mesh[19]` to draw only group 1 and rotate/translate its 168
+ *    `s16` vertices in place to sit flush on the village square floor
  *    (`y = -704.4`) against the eastern collision wall (`x = 10279`), facing
  *    west across the plaza toward the Gathering Hall, leaving `st066.pac`
  *    (the real House) completely untouched.
@@ -33,16 +37,30 @@
  *    - a 16th static render entry for `mesh[19]` (`0x13800001`), inserted
  *      after the opaque village meshes (`mesh[14]`) and before the blended
  *      layers (`mesh[1..3]`).
+ * 3. `lobby_task`'s door table (20-byte entries: `+0` u16 destination stage,
+ *    `+2` u8 flags; EU 0x09B03F78, found through its lookup function) gives
+ *    the Village → House and House → Village doors (the type-1 interaction
+ *    points of `stage139.ovl` and `stage066.ovl`, whose `+0x16` u16 is the
+ *    door's entry) flag bit 3, "same map pack": the stage change neither
+ *    unloads the old pack (EU 0x09A71614) nor loads the new one
+ *    (EU 0x09A6D1DC). Clearing it gives those doors the normal path the
+ *    Gathering Hall and Pokke Farm doors take: a short load of the
+ *    destination's own pack.
  */
 import { loadFileList } from "mhfu-extract/src/container/filelist.js";
 import { decodeVertexType } from "mhfu-extract/src/models/ge.js";
 import { isPmo } from "mhfu-extract/src/models/pmo.js";
 import type { Edits } from "../edits.js";
-import type { GameData } from "../game/load.js";
+import type { GameData, LoadedOverlay } from "../game/load.js";
 import type { Report } from "../report.js";
+import { HOUSE_STAGE } from "./house-quest.js";
+import { signed16 } from "./mips.js";
 
 export const STAGE139_OVL_PATH = "overlay/stage139.ovl";
 export const STAGE139_PAC_PATH = "stage/st139.pac";
+export const STAGE066_OVL_PATH = "overlay/stage066.ovl";
+/** Pokke Village's stage ID (`stage139.ovl`). */
+export const VILLAGE_STAGE = 0x8b;
 
 /** Center of the chest base in Pokke Village square (against the east wall opposite the Gathering Hall). */
 export const CHEST_MODEL_POS = [10220, -704, 9100] as const;
@@ -109,6 +127,14 @@ const GE_OFFSET_ADDR = 0x13;
 const GE_ORIGIN_ADDR = 0x14;
 const GE_FFACE = 0x9b;
 
+// `lobby_task`'s door table and the stage overlays' door points.
+const DOOR_ENTRY_SIZE = 20;
+const DOOR_FLAGS = 2;
+/** Door flag: the stage change keeps the loaded map pack. */
+const DOOR_KEEP_MAP_PACK = 0x08;
+const DOOR_POINT_TYPE = 1;
+const DOOR_POINT_ENTRY = 0x16;
+
 export interface Stage139OvlInfo {
   loadBase: number;
 }
@@ -156,11 +182,99 @@ export interface ChestPacInfo {
   hits: ChestHitsInfo | null;
 }
 
+/** The Village ↔ House door entries whose "same map pack" bit the patch clears. */
+export interface HouseDoors {
+  /** Byte offsets in `lobby_task.ovl` of the two entries' flags (Village → House, House → Village). */
+  flagOffsets: number[];
+}
+
 export interface VillageChestPlan {
   ovlIndex: number;
   pacIndex: number;
   ovl: Stage139OvlInfo;
   pac: ChestPacInfo;
+  doors: HouseDoors;
+}
+
+/** A stage overlay's door points' entry numbers (`StageInfo` at `+0x530`, as in `stage139.ovl`). */
+function doorEntries(ovl: Buffer): number[] | string {
+  if (ovl.length < OVL_INFO_PTS_COUNT + 1 || ovl.readUInt32LE(0) !== MWO3_MAGIC) {
+    return "not a valid MWo3 overlay";
+  }
+  const loadBase = ovl.readUInt32LE(0x08);
+  const ptsOff = ovl.readUInt32LE(OVL_INFO_PTS_PTR) - loadBase;
+  const count = ovl[OVL_INFO_PTS_COUNT]!;
+  if (ptsOff < 0 || ptsOff + count * OVL_PT_STRIDE > ovl.length) {
+    return "StageInfo's interaction points are out of range";
+  }
+  const entries: number[] = [];
+  for (let i = 0; i < count; i++) {
+    const p = ptsOff + i * OVL_PT_STRIDE;
+    if (ovl.readUInt16LE(p + 2) === DOOR_POINT_TYPE)
+      entries.push(ovl.readUInt16LE(p + DOOR_POINT_ENTRY));
+  }
+  return entries;
+}
+
+/**
+ * Finds `lobby_task`'s door table through its lookup function
+ * (`entry * 20 + table`: `sll v0,a1,2; addu v0,v0,a1; sll v1,v0,2;
+ * lui v0,hi; addiu v0,v0,lo; jr ra; addu v0,v0,v1`) and the Village → House
+ * and House → Village entries (the stage overlays' door points), which must
+ * carry the "same map pack" bit.
+ */
+export function findHouseDoors(
+  lobbyTask: Buffer,
+  stage139: Buffer,
+  stage066: Buffer,
+): HouseDoors | string {
+  if (lobbyTask.length < 0x10 || lobbyTask.readUInt32LE(0) !== MWO3_MAGIC) {
+    return "lobby_task is not a valid MWo3 overlay";
+  }
+  const loadBase = lobbyTask.readUInt32LE(0x08);
+  const tables: number[] = [];
+  for (let off = 0; off + 28 <= lobbyTask.length; off += 4) {
+    const w = (k: number) => lobbyTask.readUInt32LE(off + k * 4);
+    if (
+      w(0) === 0x00051080 &&
+      w(1) === 0x00451021 &&
+      w(2) === 0x00021880 &&
+      w(3) >>> 16 === 0x3c02 &&
+      w(4) >>> 16 === 0x2442 &&
+      w(5) === 0x03e00008 &&
+      w(6) === 0x00431021
+    ) {
+      tables.push((((w(3) & 0xffff) << 16) + signed16(w(4) & 0xffff) - loadBase) >>> 0);
+    }
+  }
+  if (tables.length !== 1) return "lobby_task's door table lookup doesn't match";
+  const table = tables[0]!;
+
+  const flagOffsets: number[] = [];
+  for (const [name, ovl, to] of [
+    ["stage139.ovl", stage139, HOUSE_STAGE],
+    ["stage066.ovl", stage066, VILLAGE_STAGE],
+  ] as const) {
+    const entries = doorEntries(ovl);
+    if (typeof entries === "string") return `${name}: ${entries}`;
+    const matches = entries
+      .map((entry) => table + entry * DOOR_ENTRY_SIZE)
+      .filter(
+        (at) => at + DOOR_ENTRY_SIZE <= lobbyTask.length && lobbyTask.readUInt16LE(at) === to,
+      );
+    if (matches.length !== 1) return `${name} has no single door to stage 0x${to.toString(16)}`;
+    const flags = matches[0]! + DOOR_FLAGS;
+    if (!(lobbyTask[flags]! & DOOR_KEEP_MAP_PACK)) {
+      return `${name}'s door to stage 0x${to.toString(16)} doesn't keep the map pack`;
+    }
+    flagOffsets.push(flags);
+  }
+  return { flagOffsets };
+}
+
+/** Makes the Village ↔ House doors load the destination's own map pack. */
+export function applyHouseDoors(lobbyTask: Buffer, doors: HouseDoors): void {
+  for (const at of doors.flagOffsets) lobbyTask[at]! &= ~DOOR_KEEP_MAP_PACK;
 }
 
 /** Validates `overlay/stage139.ovl` has the expected Pokke Village layout and slack. */
@@ -957,13 +1071,18 @@ export function applySt139Pac(pacBuf: Buffer, info: ChestPacInfo): void {
   if (info.hits) applyChestHits(pacBuf, info.hits);
 }
 
-/** Finds and validates `overlay/stage139.ovl` and `stage/st139.pac` in `game`. */
+/** Finds and validates `overlay/stage139.ovl`, `stage/st139.pac` and the House doors in `game`. */
 export function findVillageChest(game: GameData): VillageChestPlan | string {
   let ovlIndex = -1;
   let pacIndex = -1;
+  let houseOvlIndex = -1;
   for (const [idx, name] of loadFileList(game.region)) {
     if (name === STAGE139_OVL_PATH) ovlIndex = idx;
     else if (name === STAGE139_PAC_PATH) pacIndex = idx;
+    else if (name === STAGE066_OVL_PATH) houseOvlIndex = idx;
+  }
+  if (houseOvlIndex < 0 || houseOvlIndex >= game.dataBin.fileCount) {
+    return `${STAGE066_OVL_PATH} is missing from DATA.BIN`;
   }
   if (ovlIndex < 0 || ovlIndex >= game.dataBin.fileCount) {
     return `${STAGE139_OVL_PATH} is missing from DATA.BIN`;
@@ -976,13 +1095,24 @@ export function findVillageChest(game: GameData): VillageChestPlan | string {
   if (typeof ovl === "string") return ovl;
   const pac = inspectSt139Pac(game.dataBin.read(pacIndex));
   if (typeof pac === "string") return pac;
-  return { ovlIndex, pacIndex, ovl, pac };
+  const doors = findHouseDoors(
+    game.lobbyTask.ovl.reader.buf,
+    game.dataBin.read(ovlIndex),
+    game.dataBin.read(houseOvlIndex),
+  );
+  if (typeof doors === "string") return doors;
+  return { ovlIndex, pacIndex, ovl, pac, doors };
 }
 
-/** Applies the Village Chief Item Box patch to `stage139.ovl` and `st139.pac`. */
-export function patchVillageChest(edits: Edits, plan: VillageChestPlan): void {
+/** Applies the Village Chief Item Box patch to `stage139.ovl`, `st139.pac` and `lobby_task`. */
+export function patchVillageChest(
+  edits: Edits,
+  plan: VillageChestPlan,
+  lobbyTask: LoadedOverlay,
+): void {
   applyStage139Ovl(edits.dataFile(plan.ovlIndex), plan.ovl);
   applySt139Pac(edits.dataFile(plan.pacIndex), plan.pac);
+  applyHouseDoors(edits.overlay(lobbyTask), plan.doors);
 }
 
 /** Log entry for the Village Chief Item Box patch. */
@@ -993,7 +1123,7 @@ export function villageChestReport(plan: VillageChestPlan): Report {
     summary: "Item Box in Pokke Village: placed",
     notes: [
       "Pokke Village gets a full Item Box (with Change Equipment) in the village square opposite the Gathering Hall, between the Village Chief and Peddling Granny.",
-      "The chest model is repurposed from the unused House interior inside Pokke Village's map pack, leaving the real House untouched.",
+      "The chest model is repurposed from the House interior's copy inside Pokke Village's map pack. The Village and House doors now load each stage's own map pack, so the House keeps its own untouched copy.",
     ],
     lines: [
       {
@@ -1003,6 +1133,10 @@ export function villageChestReport(plan: VillageChestPlan): Report {
       {
         where: STAGE139_PAC_PATH,
         text: `relocated ${plan.pac.vertexCount} vertices of mesh ${CHEST_MESH_INDEX} group ${CHEST_GROUP_OFFSET} to (${CHEST_MODEL_POS.join(", ")})`,
+      },
+      {
+        where: "overlay/lobby_task.ovl",
+        text: "the Village ↔ House doors load the destination's own map pack",
       },
     ],
   };

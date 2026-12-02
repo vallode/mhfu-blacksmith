@@ -106,6 +106,10 @@ struct rf_save_data {
   u8 felyne_carried; /* Leftovers: the quest ends the meal eaten has been kept through (Second Helpings: up to 2) */
   u16 gate_meals;    /* meals eaten at the Felyne Kitchen, counted from now on */
   u32 felyne_perks;
+  /* Light sensitivity (light-sensitivity.c): off 0 or on 1, + 1 */
+  u8 light_sensitivity;
+  /* Hide helmet (helmet.c): shown 0 or hidden 1, + 1; 0 for the disc's default */
+  u8 helmet;
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 
@@ -284,6 +288,19 @@ struct rf_load {
  */
 #define RF_HOOK_DRAW 9
 #define RF_HOOK_PROJECT 10
+#define RF_HOOK_FLASH 11
+
+/*
+ * Reward screen categories (reward-colors.c): mod-added rewards (Hunter's
+ * Pact, Guild perks' Elder Hoard) tag their reward box slots (0..31) here
+ * after the game's sort. Weak: 0 when reward-colors.c isn't linked.
+ */
+#define RF_REWARD_QUEST 1
+#define RF_REWARD_BONUS 2
+#define RF_REWARD_CAPTURE 3
+#define RF_REWARD_BREAK 4
+#define RF_REWARD_PACT 5
+__attribute__((weak)) void rf_reward_tag(u32 slot, u8 category);
 
 /*
  * ratio.c, on a disc that has it (weak: 0 otherwise). On a screen ratio other

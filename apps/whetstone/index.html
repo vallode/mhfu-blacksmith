@@ -14,6 +14,19 @@
       property="og:description"
       content="Quality-of-life and feature mods for Monster Hunter Freedom Unite: a Bestiary, Guild perks, hall meals, widescreen, damage numbers and tougher monsters, patched into your own disc image in your browser."
     />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "Whetstone",
+        "url": "%SITE_URL%/",
+        "description": "Quality-of-life and feature mods for Monster Hunter Freedom Unite, patched into your own disc image in your browser.",
+        "applicationCategory": "GameApplication",
+        "operatingSystem": "Any modern web browser",
+        "image": "%SITE_URL%/images/social-card.png",
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+      }
+    </script>
   </head>
   <body>
     <!--MASTHEAD-->
@@ -172,7 +185,9 @@
           </li>
           <li class="feature-item">
             <span class="feature-name">Improve pips</span>
-            <span class="feature-desc">A pip on each weapon you can improve</span>
+            <span class="feature-desc"
+              >A small dot on each weapon you have the materials to improve</span
+            >
           </li>
           <li class="feature-item">
             <span class="feature-name">Face, gender and voice</span>

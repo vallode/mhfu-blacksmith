@@ -25,12 +25,24 @@ extern u8 *const rf_quest[];       /* the global holding the quest state */
 extern u8 *const rf_rng[];         /* the global holding the game's random number object */
 extern const u8 rf_rng_streams[];  /* a constant: where its streams' u16 states are in it */
 extern const u8 rf_apply_size[];   /* game_task: scale = base scale × size% / 100 (m) */
+extern u8 *const rf_elite_renderer[]; /* the renderer, whose subject is the hunter */
+/* A constant: 2 where the renderer was found and elites follow the hunter, else 1. */
+extern const u8 rf_elite_chase[];
 extern const u8 rf_elite_chance[]; /* a constant: an elite's chance, in percent */
 /*
  * A constant: 1 + the most frames (30 a second) an elite stands in its idle
  * between moves, or 1 to leave its idle alone (an extern's address is never 0).
  */
 extern const u8 rf_elite_idle[];
+
+/* The renderer's followed entity: the hunter, with its index and area. */
+#define SUBJECT 0xa84
+#define HUNTER_INDEX 0x1e6
+#define MAX_HUNTERS 4
+/* A hunter's area at or past this isn't one (0xFFFF between areas): game_task's per-stage table (EU 0x09CE5008) has 268 entries. */
+#define MAX_AREA 268
+/* Frames (30 a second) an elite stays engaged with a hunter it can't get to, per change of area. */
+#define CHASE_FRAMES 1800
 
 /* A monster. */
 #define SLOTS 20
@@ -43,6 +55,19 @@ extern const u8 rf_elite_idle[];
 #define RAGE_NEEDED 0x570 /* s16: the rage meter's threshold */
 #define FLAGS 0x638       /* u32 */
 #define ENRAGED 0x20
+#define AREA 0x29a        /* u16: its area (the hunter's is at the same place) */
+#define DEST_AREA 0x2e0   /* u16: the area it's walking or flying to */
+#define ENGAGED 0x503     /* u8: a bit per hunter it's engaged with */
+#define ENGAGE_TIMER 0x514 /* s16 per hunter: frames until it gives up if it can't see them */
+#define ROUTE_MODE 0x506  /* u16: the route op's mode: 2 stepping, 3 an explicit area */
+#define ROUTE_AREA 0x504  /* u16: the area the route op names */
+#define ROUTE_AREA2 0x508 /* u16: the same, kept for the step op */
+#define ROUTE_GOAL 0x540  /* u16: the step op's remembered goal, 0xFFFF none */
+#define AREA_TIMER 0x550  /* s16: frames it stays in this area while aware; at 0 it leaves */
+#define CHASE_SPEED 60    /* percent added to its animation speed while it follows */
+#define ACTION_GROUP 0x298 /* u8: the running action's group: 1 movement, 2 posture (take-off, landing) */
+#define MODE_STEP 2
+#define MODE_AREA 3
 #define SPEED_BONUS 0x769 /* u8: % added to its animation speed; moves set and clear it */
 /* Its model's materials, its own copy: 16 bytes each from MATERIALS up to MATERIALS_END. */
 #define MATERIALS 0x58
@@ -55,6 +80,7 @@ static const u8 COLOURS[6] = {0, 1, 2, 4, 5, 6};
 
 /* game_task's species table: 0x1D0 bytes each. */
 #define CHUNK_BYTES 0x1d0
+#define CHUNK_ENGAGE 0x146 /* s16: frames it stays engaged without seeing the hunter */
 #define CHUNK_RAGE 0x1ac /* the species' rage parameters, or 0: s16 threshold first */
 
 /* The quest state: time left, the quest file in memory and its reward tables. */
@@ -109,6 +135,9 @@ static struct slot {
   /* The model's base scale (+0x270) as the game set it, and as scaled for the elite. */
   u32 base_scale;
   u32 written_scale;
+  /* The chase: the areas (monster's, hunter's) it started for, and frames since. */
+  u32 chase_key;
+  u32 chase_frames;
   /* Each material's colours as the game set them, and as the tint left them. */
   u8 base[MAX_MATERIALS][6];
   u8 tinted[MAX_MATERIALS][6];
@@ -338,6 +367,57 @@ static void boost(u8 *m, struct slot *s) {
   tint(m, s);
 }
 
+static int in_ram(const void *p) {
+  u32 a = (u32)p;
+  return a >= 0x08800000 && a < 0x0a000000;
+}
+
+/*
+ * An elite engaged with the hunter follows them into another area. The game
+ * has its monsters walk off to an area it names (route op mode 3: the area in
+ * +0x504 and +0x508, the walk's destination in +0x2E0, the remembered goal
+ * +0x540 cleared) and steps there through the neighbours. When it names one,
+ * the hunter's area is named instead, and its engagement doesn't run out
+ * while they're apart. It also leaves the moment the hunter does (its area
+ * time, which makes it leave at 0, is run out) and moves quicker on the way.
+ */
+static void chase(u8 *m, struct slot *s) {
+  if ((u32)rf_elite_chase < 2) return;
+  u8 *r = *rf_elite_renderer;
+  if (!in_ram(r)) return;
+  u8 *h = *(u8 **)(r + SUBJECT);
+  if (!in_ram(h)) return;
+  u32 hi = *(u16 *)(h + HUNTER_INDEX) & (MAX_HUNTERS - 1);
+  if (!(m[ENGAGED] & (1u << hi))) return;
+  u16 goal = *(u16 *)(h + AREA);
+  if (goal >= MAX_AREA || *(u16 *)(m + AREA) == goal) return;
+  /* Once per change of area: its area time runs out, and the game's own sets it again in the next. */
+  u32 key = (u32)*(u16 *)(m + AREA) << 16 | goal;
+  if (key != s->chase_key) {
+    s->chase_key = key;
+    s->chase_frames = 0;
+    if (*(s16 *)(m + AREA_TIMER) > 0) *(s16 *)(m + AREA_TIMER) = 0;
+  }
+  /* Engaged only for so long, so a hunter it can't get to isn't chased for the rest of the quest. */
+  if (s->chase_frames++ < CHASE_FRAMES) {
+    const u8 *chunk = rf_em_chunks + m[EM_ID] * CHUNK_BYTES;
+    *(s16 *)(m + ENGAGE_TIMER + hi * 2) = *(const s16 *)(chunk + CHUNK_ENGAGE);
+  }
+  u16 mode = *(u16 *)(m + ROUTE_MODE);
+  /* Only on the way: moves with a speed of their own (attacks, flinches) keep it. */
+  u8 group = m[ACTION_GROUP];
+  if ((mode == MODE_STEP || mode == MODE_AREA) && (group == 1 || group == 2) &&
+      m[SPEED_BONUS] < CHASE_SPEED) {
+    m[SPEED_BONUS] = CHASE_SPEED;
+  }
+  if (mode == MODE_AREA && *(u16 *)(m + ROUTE_AREA) != goal) {
+    *(u16 *)(m + ROUTE_AREA) = goal;
+    *(u16 *)(m + ROUTE_AREA2) = goal;
+    *(u16 *)(m + DEST_AREA) = goal;
+    *(u16 *)(m + ROUTE_GOAL) = 0xffff;
+  }
+}
+
 static void booster(u8 *m, u32 slot, rf_boost *b) {
   if (slot >= SLOTS) return;
   if (checked != frames) {
@@ -348,6 +428,8 @@ static void booster(u8 *m, u32 slot, rf_boost *b) {
   if (rf_monster_is_new(slot)) {
     s->elite = 0;
     s->enraged = 0;
+    s->chase_key = ~0u;
+    s->chase_frames = 0;
     s->base_scale = 0;
     s->written_scale = 0;
     /* Nothing written yet: whatever the materials hold is the base. */
@@ -374,7 +456,10 @@ static void booster(u8 *m, u32 slot, rf_boost *b) {
   rf_boost_by(&b->attack, ATTACK_BOOST);
   rf_boost_idle(b, (u32)rf_elite_idle - 1u);
   rf_boost_speed(b, TAIL_SPEED);
-  if (*(s16 *)(m + HP) > 0) boost(m, s);
+  if (*(s16 *)(m + HP) > 0) {
+    boost(m, s);
+    chase(m, s);
+  }
 }
 
 /* Every frame, in every task: counts frames, and sees the village replace game_task. */

@@ -28,6 +28,7 @@ export interface WhetstoneSettings {
   "monsterAi.reach": "off" | "less" | "rarely";
   "monsterAi.combos": boolean;
   "mods.buttonIcons": "psp" | "xbox" | "nintendo" | "playstation" | "keyboard";
+  "mods.lightSensitivity": boolean;
   "camera.aspect": "16:9" | "16:10" | "3:2" | "4:3" | "18:9" | "19.5:9" | "20:9" | "21:9" | "32:9";
   "camera.hudEdges": boolean;
   "camera.fov": "normal" | "wide" | "wider" | "widest";
@@ -49,6 +50,7 @@ export interface WhetstoneSettings {
   "pouch.bulkCombine": boolean;
   "pouch.itemSets": boolean;
   "house.look": boolean;
+  "hunter.hideHelmet": boolean;
   "house.onQuest": boolean;
   "village.chest": boolean;
   "guild.perks": boolean;
@@ -471,6 +473,15 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     default: true,
   },
   {
+    key: "hunter.hideHelmet",
+    section: "Hair & Clothes",
+    label: "Hide helmet",
+    help: "Your hunter shows their hair instead of their helmet. The helmet is still worn, with its defense and skills; only how it looks changes.",
+    inGame: true,
+    type: { kind: "boolean" },
+    default: false,
+  },
+  {
     key: "house.onQuest",
     section: "House",
     label: "Enter house on a quest",
@@ -514,7 +525,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     key: "smithy.improvePips",
     section: "Improve pips",
     label: "Mark weapons you can improve",
-    help: "In the smithy's Improve, an orange pip marks each weapon you have the materials and zenny to improve.",
+    help: "Shows a small orange dot in the smithy's Improve on each weapon you have the materials and zenny to improve.",
     type: { kind: "boolean" },
     default: true,
   },
@@ -552,6 +563,15 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
       ],
     },
     default: "normal",
+  },
+  {
+    key: "mods.lightSensitivity",
+    section: "Accessibility",
+    label: "Light sensitivity mode",
+    help: "Hides full-screen whiteout flashes such as Flash Bombs and Gypceros's head-crest flash, while leaving their gameplay effects unchanged.",
+    inGame: true,
+    type: { kind: "boolean" },
+    default: false,
   },
 ];
 

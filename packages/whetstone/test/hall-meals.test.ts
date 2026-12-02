@@ -15,6 +15,7 @@ const HUNTER = 0x09a30000;
 const CTRL = 0x09a40000;
 const PAD_READ = 0x08868f50;
 const ZENNY = 0x696f0;
+const CHEFS = 0x696f4;
 /** EU's addresses (src/patches/hall-meals.ts on the EU disc). */
 const EXTERNS = {
   rf_hall_seated: 0x09aabfa8,
@@ -39,7 +40,10 @@ const EXTERNS = {
   rf_hall_mark: 0x09c1ddd0,
   rf_hall_unmark: 0x09c1c1c0,
   rf_hall_meal: 0x09c1d620,
-  rf_hall_finish: 0x09c1e758,
+  rf_hall_effects: 0x09c1e0f0,
+  rf_hall_skills: 0x09c1e1f0,
+  rf_hall_xp: 0x09c1ea00,
+  rf_hall_show: 0x08830a94,
   rf_hall_eaten: 0x09c1b8a0,
   rf_hall_eaten_flag: 0x69936,
   rf_hall_save: 0x089cc438,
@@ -71,7 +75,11 @@ const CROSS = 0x4000;
 const START = 0x0008;
 const TRIANGLE = 0x1000;
 
-function hall({ chefs = 2, zenny = 1000 } = {}) {
+function hall({
+  chefs = 2,
+  zenny = 1000,
+  effects = (cpu: Cpu) => cpu.setU8(SAVE + 0x6993a, 5),
+}: { chefs?: number; zenny?: number; effects?: (cpu: Cpu) => void } = {}) {
   const blob = linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...hallMealsObjects()], BLOB, EXTERNS);
   const cpu = new Cpu();
   cpu.write(BLOB, blob.image);
@@ -120,7 +128,26 @@ function hall({ chefs = 2, zenny = 1000 } = {}) {
   });
   kitchen("rf_hall_chefs", () => chefs);
   cpu.native.set(EXTERNS.rf_hall_price, () => PRICES[reg(5)]!);
-  for (const name of ["server", "rolls", "mark", "unmark", "finish"]) kitchen(`rf_hall_${name}`);
+  for (const name of ["server", "rolls", "mark", "unmark", "skills"]) kitchen(`rf_hall_${name}`);
+  // The meal's stats: +5 attack, and for two chefs who cooked, the second one rising a level.
+  kitchen("rf_hall_effects", () => (effects(cpu), 0));
+  cpu.setU8(SAVE + CHEFS + 8, 3);
+  cpu.setU8(SAVE + CHEFS + 112 + 8, 3);
+  cpu.native.set(EXTERNS.rf_hall_xp, () => {
+    assert.equal(reg(4), KITCHEN);
+    assert.equal(reg(6), 10);
+    calls.push("xp");
+    return reg(5) === 1 ? 1 : 0;
+  });
+  const said: string[] = [];
+  cpu.native.set(EXTERNS.rf_hall_show, () => {
+    assert.equal(reg(4), HUD);
+    let text = "";
+    for (let a = reg(5); cpu.u8(a); a++) text += String.fromCharCode(cpu.u8(a));
+    said.push(text);
+    calls.push("show");
+    return 0;
+  });
   kitchen("rf_hall_meal", () => {
     assert.equal(reg(5), 1, "the local player");
     return 1;
@@ -151,6 +178,7 @@ function hall({ chefs = 2, zenny = 1000 } = {}) {
   return {
     cpu,
     calls,
+    said,
     choose: (r: number) => (choice = r),
     /** A frame of the switch's call: sitting down (15) or seated (16) at `step`. Whether the game's ran. */
     frame: (sub: 15 | 16, step = 2) => {
@@ -219,7 +247,14 @@ test("sitting down opens the kitchen's menu, and the meal takes hold while the h
   assert.equal(h.drink(0, false), true);
   assert.deepEqual(h.calls, []);
   assert.equal(h.drink(1, true), true);
-  assert.deepEqual(h.calls, ["finish", "eaten", "unmark"]);
+  assert.deepEqual(h.calls, ["effects", "skills", "xp", "xp", "show", "eaten", "unmark"]);
+  assert.deepEqual(
+    h.said,
+    ["Attack +5\nChef 2 reached a new level."],
+    "its own lines, not the kitchen's text",
+  );
+  assert.equal(h.cpu.u16(SAVE + CHEFS + 50), 5, "a chef's mood");
+  assert.equal(h.cpu.u8(SAVE + CHEFS + 4), 1, "two chefs cooked");
   assert.equal(h.cpu.u8(SAVE + EXTERNS.rf_hall_eaten_flag), 1);
   assert.equal(h.names(), false);
 
@@ -307,7 +342,7 @@ test("leaving the table some other way shows the names again, and a meal paid fo
   assert.equal(h.names(), false);
   h.action(0, 0); // the game moves the hunter on
   assert.equal(h.names(), true, "the menu's given up");
-  assert.ok(!h.calls.includes("finish"));
+  assert.ok(!h.calls.includes("effects"));
 
   const d = hall();
   d.frame(15, 0);
@@ -317,7 +352,7 @@ test("leaving the table some other way shows the names again, and a meal paid fo
   d.calls.length = 0;
   d.action(1, 0); // the drink's interrupted before its motion plays
   assert.equal(d.names(), true);
-  assert.deepEqual(d.calls, ["finish", "eaten", "unmark"]);
+  assert.deepEqual(d.calls, ["effects", "skills", "xp", "xp", "show", "eaten", "unmark"]);
 });
 
 test("another hunter at the table is the game's", () => {
@@ -402,4 +437,48 @@ test("the kitchen's menu draws each ingredient's category icon left of its name"
   icons.length = 0;
   cpu.call(hooks.calls[4]!, [HUD, list, 0x1234, 3]);
   assert.deepEqual(icons, []);
+});
+
+/** The meal takes hold: the table's drink at its first frame of step 1 after the menu's choice. */
+function eatMeal(h: ReturnType<typeof hall>) {
+  h.frame(15, 0);
+  h.frame(16);
+  h.choose(1);
+  h.frame(16);
+  h.drink(1, true);
+}
+
+test("a meal with no effect says so", () => {
+  const h = hall({ effects: () => {} });
+  eatMeal(h);
+  assert.deepEqual(h.said, ["The meal has no effect.\nChef 2 reached a new level."]);
+});
+
+test("the meal's lines carry signs and the stamina's points, and split into messages of four", () => {
+  const h = hall({
+    effects: (cpu) => {
+      cpu.setU8(SAVE + 0x6993a, 0xfd); // attack -3
+      cpu.setU8(SAVE + 0x6993b, 1); // defense +1
+      cpu.setU8(SAVE + 0x6993c, 2); // health +2
+      cpu.setU16(SAVE + 0x69938, 7); // stamina, three a point: +2
+      cpu.setU8(SAVE + 0x6993d, 1); // fire resistance +1
+      cpu.setU8(SAVE + 0x69942 + 1, 3); // a kitchen skill for the second chef
+    },
+  });
+  h.cpu.setU16(SAVE + CHEFS + 50, 4998); // a mood that tops out
+  h.cpu.setU16(SAVE + CHEFS + 112 + 50, 5000); // and one that's there
+  eatMeal(h);
+  assert.deepEqual(h.said, [
+    "Attack -3\nDefense +1\nHealth +2\nStamina +2",
+    "Fire res +1\nA kitchen skill takes effect.\nChef 2 reached a new level.",
+  ]);
+  assert.equal(h.cpu.u16(SAVE + CHEFS + 50), 5000);
+  assert.equal(h.cpu.u16(SAVE + CHEFS + 112 + 50), 5000);
+});
+
+test("a kitchen skill already in the save isn't announced again", () => {
+  const h = hall({ effects: () => {} });
+  h.cpu.setU8(SAVE + 0x69942, 2);
+  eatMeal(h);
+  assert.deepEqual(h.said, ["The meal has no effect.\nChef 2 reached a new level."]);
 });

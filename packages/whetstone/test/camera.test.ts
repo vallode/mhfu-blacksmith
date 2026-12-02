@@ -363,6 +363,63 @@ test("the field of view follows the save's choice, and the projection is rebuilt
   assert.equal(g.cpu.u32(RENDERER + 0x10), 0);
 });
 
+/** The hunter the renderer follows (`+0xA84`, EU's seen in savestates), and its stage (`+0x29A`). */
+const HUNTER = 0x090b3440;
+const STAGE = HUNTER + 0x29a;
+const HOUSE = 0x42;
+
+test("in the Hunter's House the field of view is the game's own, rebuilt on the way in and out", () => {
+  const g = game(2, 0); // wider
+  const scale = () => float(g.cpu.u32(SCALE));
+  const built = () => g.cpu.u32(RENDERER + 0x10);
+  const settle = () => g.cpu.setU32(RENDERER + 0x10, bits(FOV));
+  g.cpu.setU32(RENDERER + 0xa84, HUNTER);
+  g.cpu.setU16(STAGE, 0x8b); // the village
+  settle();
+  g.frame();
+  assert.equal(scale(), f(1.25));
+  assert.equal(built(), bits(FOV), "not rebuilt outside");
+  // The Gathering Hall and the Felyne Kitchen keep the wider view.
+  for (const stage of [0x55, 0x0d]) {
+    g.cpu.setU16(STAGE, stage);
+    g.frame();
+    assert.equal(scale(), f(1.25), stage.toString(16));
+  }
+  g.cpu.setU16(STAGE, HOUSE);
+  g.frame();
+  assert.equal(scale(), 1, "the House");
+  assert.equal(built(), 0, "rebuilt on the way in");
+  settle();
+  g.frame();
+  assert.equal(built(), bits(FOV), "once");
+  // A choice made in the House, or a save loaded there, waits for the way out.
+  g.cpu.setU8(SAVED_FOV, 4); // widest
+  g.init();
+  assert.equal(scale(), 1, "loaded in the House");
+  settle();
+  g.cpu.setU16(STAGE, 0x8b);
+  g.frame();
+  assert.equal(scale(), f(1.4), "the save's, outside");
+  assert.equal(built(), 0, "rebuilt on the way out");
+});
+
+test("the House keeps a narrower screen's own adjustment", () => {
+  const g = game(3, 0, FOV, 0, 0x14 + 1, RATIOS.indexOf("4:3"));
+  g.cpu.setU32(RENDERER + 0xa84, HUNTER);
+  g.cpu.setU16(STAGE, HOUSE);
+  g.frame();
+  const scale = float(g.cpu.u32(SCALE));
+  assert.ok(Math.abs(scale - fovScale("normal", "4:3")) < 1e-5, `${scale}`);
+  assert.ok(Math.abs(float(g.cpu.u32(ASPECT)) - aspectFactor("4:3")) < 1e-5);
+});
+
+test("no hunter followed is outside the House", () => {
+  const g = game(2, 0);
+  g.cpu.setU32(RENDERER + 0xa84, 0x42);
+  g.frame();
+  assert.equal(float(g.cpu.u32(SCALE)), f(1.25));
+});
+
 test("the save's ratios keep their places: new ones only go at the end", () => {
   assert.deepEqual(RATIOS.slice(0, 6), ["16:9", "16:10", "3:2", "4:3", "21:9", "32:9"]);
 });

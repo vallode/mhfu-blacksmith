@@ -126,9 +126,9 @@ const NAMES_LOOKUP = 5;
 /** The template: its rows and row IDs. */
 const TEMPLATE = { rows: 0xa, names: 0xc } as const;
 /** reload(queue): `move $a2, $zero; move $a1, $a0; lw $v1, 0($a1)`, the first free of its requests. */
-const RELOAD_WORDS = [0x00003021, 0x00802821, 0x8ca30000] as const;
+export const RELOAD_WORDS = [0x00003021, 0x00802821, 0x8ca30000] as const;
 /** In its loop: `slti $v1, $a2, 8` and `addiu $a1, $a1, 0x84`. */
-const RELOAD_LIMITS = [0x28c30008, 0x24a50084] as const;
+export const RELOAD_LIMITS = [0x28c30008, 0x24a50084] as const;
 /**
  * The rebuild's start: `lui $v0; lw $v1, save($v0); move $s0, $a0; move $a1,
  * $zero; lui $v0; lw $a0, players($v0); jal hunter; addiu $s1, $v1, 0x4a0`.

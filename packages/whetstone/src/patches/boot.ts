@@ -131,6 +131,29 @@ export const END_TO_TITLE = [0x24030001, 0xa0830011, 0x24030003, JR_RA, 0xac8300
 const NEXT_ID = 2; // the word with the next task's ID
 const LOAD_GAME = 5;
 
+/** Press START's first word: `addiu $sp, $sp, -0x40`. */
+const PRESS_START_ENTRY = 0x27bdffc0;
+export const SOUNDS_WORDS = 12;
+/**
+ * Press START's entry, with the sound groups' loads stepped first (they're
+ * done within a second; a call after that returns at once). Takes `$a0`'s
+ * and `$ra`'s place on the stack around it.
+ */
+export function soundsWords(trio: readonly number[], pressStart: number): number[] {
+  return [
+    0x27bdfff0, // addiu $sp, $sp, -16
+    0xafbf0000, // sw $ra, 0($sp)
+    0xafa40004, // sw $a0, 4($sp)
+    ...trio, // lui $v0; jal step; lw $a0, the loader's object
+    0x8fa40004, // lw $a0, 4($sp)
+    0x8fbf0000, // lw $ra, 0($sp)
+    0x27bd0010, // addiu $sp, $sp, 16
+    PRESS_START_ENTRY, // Press START's first word
+    j(pressStart + 4), // j on
+    NOP,
+  ].map((w) => w >>> 0);
+}
+
 /** Press START counts 480 frames (`slti $v0, $v0, 0x1E0`) before the attract demo. */
 const PRESS_START_IDLE = 0x284201e0;
 
@@ -316,6 +339,12 @@ export interface DemoTask {
   /** The autoload's call and the autoload. */
   autoloadCall: number;
   autoload: number;
+  /**
+   * The notice's call that steps the sound groups' loads (`lui; jal; lw $a0`,
+   * EU 0x09A5F87C), which the skipped notice and logos would have run: the
+   * title's music and sounds are in the groups they load.
+   */
+  sounds: readonly number[] | null;
   /** The pressed-buttons word, and confirm's bit in it. */
   pad: number;
   confirm: number;
@@ -395,7 +424,24 @@ export function findDemoTask(buf: Buffer): DemoTask | string {
           fadeOut: fadeOut[0]! + FADE_OUT_CALL * 4,
         }
       : null;
-  return { next, pressStart, loadEntry, applyOptions, autoloadCall, autoload, ...pad, language };
+  const notice = word(o, next + 8) ?? 0;
+  let sounds: number[] | null = null;
+  for (let pc = notice; pc < notice + 0x20 && sounds === null; pc += 4) {
+    const trio = [0, 1, 2].map((k) => word(o, pc + k * 4) ?? 0);
+    if (OP(trio[0]!) === 0x0f && OP(trio[1]!) === 0x03 && OP(trio[2]!) === 0x23) sounds = trio;
+  }
+  if (word(o, pressStart) !== PRESS_START_ENTRY) sounds = null;
+  return {
+    next,
+    pressStart,
+    sounds,
+    loadEntry,
+    applyOptions,
+    autoloadCall,
+    autoload,
+    ...pad,
+    language,
+  };
 }
 /** The language choice's check, with this disc's confirm. */
 const LANGUAGE_CONFIRM_FOR = (confirm: number): number[] =>
@@ -649,6 +695,7 @@ export function patchBoot(
   const demoSpace = new Padding(vanillaDemo);
   const autoloadCave = demoSpace.take(AUTOLOAD_WORDS);
   const handler = choice === "village" ? demoSpace.take(HANDLER_WORDS) : 0;
+  const soundsCave = choice === "title" && d.sounds ? demoSpace.take(SOUNDS_WORDS) : null;
   if (autoloadCave === null || handler === null) return "demo_task.ovl: it has no room";
 
   let cont: (() => void) | null = null;
@@ -694,6 +741,10 @@ export function patchBoot(
   // The load step goes on to Press START either way; `village` doesn't reach it on a cold boot.
   demo.writeUInt32LE(d.pressStart, at(o, d.next + 8));
   if (cont) cont();
+  if (soundsCave !== null && d.sounds) {
+    writeWords(demo, o, soundsCave, soundsWords(d.sounds, d.pressStart));
+    writeWords(demo, o, d.pressStart, [j(soundsCave)]);
+  }
   return { language: d.language !== null };
 }
 

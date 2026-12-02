@@ -49,6 +49,7 @@ __attribute__((weak)) void rf_ratio_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_hitboxes_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_camera_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_send_all_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_reward_colors_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_quest_end_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_photo_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_target_camera_init(u32 reason, u8 *save);
@@ -60,6 +61,8 @@ __attribute__((weak)) void rf_face_gender_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_hall_meals_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_perks_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_bestiary_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_light_sensitivity_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_helmet_init(u32 reason, u8 *save);
 
 static struct rf_save_data *save_data;
 
@@ -131,6 +134,8 @@ void rf_init(u32 reason, u8 *save, u8 *blob) {
   if (in_save(save, blob)) *(volatile u32 *)(save + CARDS_LAYOUT) = CARDS_LAYOUT_MAGIC;
   /* Before the menu, whose draw it makes the game's call ahead of. */
   if (rf_send_all_init) rf_send_all_init(reason, save);
+  /* Before perks, whose capture/break picker call it observes without handling. */
+  if (rf_reward_colors_init) rf_reward_colors_init(reason, save);
   /* Before the features, which add their settings to it. */
   if (rf_menu_init) rf_menu_init(reason, save);
   if (rf_ratio_init) rf_ratio_init(reason, save);
@@ -158,4 +163,6 @@ void rf_init(u32 reason, u8 *save, u8 *blob) {
   if (rf_face_gender_init) rf_face_gender_init(reason, save);
   if (rf_hall_meals_init) rf_hall_meals_init(reason, save);
   if (rf_bestiary_init) rf_bestiary_init(reason, save);
+  if (rf_light_sensitivity_init) rf_light_sensitivity_init(reason, save);
+  if (rf_helmet_init) rf_helmet_init(reason, save);
 }

@@ -115,6 +115,12 @@ const rootRule = [
  */
 const siteUrl = (process.env.SITE_URL || "https://whetstone.vallode.com").replace(/\/$/, "");
 
+/**
+ * Whether this build is the production site. Previews (a SITE_URL elsewhere)
+ * ask crawlers to stay away, so they don't compete with it in search.
+ */
+const production = siteUrl === "https://whetstone.vallode.com";
+
 const style = readFileSync(path.join(web, "style.css"), "utf8");
 const head = readFileSync(path.join(web, "head.html"), "utf8");
 const masthead = readFileSync(path.join(web, "masthead.html"), "utf8");
@@ -122,12 +128,18 @@ const masthead = readFileSync(path.join(web, "masthead.html"), "utf8");
 const withoutComment = (partial) => partial.replace(/^<!--[\s\S]*?-->\s*/, "");
 
 /**
- * The pages: the about page, the FAQ and the builder, each with head.html
- * and masthead.html in place of their <!--HEAD--> and <!--MASTHEAD-->, and
- * its own link in the masthead marked as the current page. They sit side by
- * side in dist/ so the builder's relative paths (images/, worker.js) hold.
+ * The pages: the about page, the FAQ, the builder, and the invite gate the
+ * Worker serves in place of the builder until a visitor unlocks it. Each gets
+ * head.html and masthead.html in place of its <!--HEAD--> and <!--MASTHEAD-->,
+ * and its own link in the masthead marked as the current page. They sit side
+ * by side in dist/ so the relative paths (images/, worker.js) hold.
  */
-const pages = { "index.html": "./", "faq.html": "faq.html", "build.html": "build.html" };
+const pages = {
+  "index.html": "./",
+  "faq.html": "faq.html",
+  "build.html": "build.html",
+  "invite.html": "build.html",
+};
 for (const [page, href] of Object.entries(pages)) {
   const source = readFileSync(path.join(web, page), "utf8");
   for (const mark of ["<!--HEAD-->", "<!--MASTHEAD-->"]) {
@@ -135,8 +147,19 @@ for (const [page, href] of Object.entries(pages)) {
   }
   const link = `<a href="${href}">`;
   if (!masthead.includes(link)) throw new Error(`masthead.html has no link to ${page}`);
+  let pageHead = withoutComment(head);
+  if (page === "invite.html") {
+    // The invite page runs no script and posts its form to the Worker (/invite).
+    pageHead = pageHead
+      .replace("script-src 'self'; worker-src 'self'", "script-src 'none'; worker-src 'none'")
+      .replace("form-action 'none'", "form-action 'self'");
+  }
+  // The invite gate and previews stay out of search; the about page and FAQ are what to find.
+  if (page === "invite.html" || page === "build.html" || !production) {
+    pageHead += '\n<meta name="robots" content="noindex" />';
+  }
   const html = source
-    .replace("<!--HEAD-->", withoutComment(head))
+    .replace("<!--HEAD-->", pageHead)
     .replace("<!--MASTHEAD-->", withoutComment(masthead))
     .replace(link, `<a href="${href}" aria-current="page">`)
     .replace("/*STYLE*/", `${rootRule}\n${style.trim()}`)
@@ -194,6 +217,22 @@ for (const image of [
 // The link-preview picture (og:image), drawn by social-card.mts.
 copyFileSync(path.join(web, "social-card.png"), path.join(dist, "images", "social-card.png"));
 copyFileSync(path.join(web, "LICENSE"), path.join(dist, "LICENSE.txt"));
+// What crawlers may fetch: the about page and FAQ. The builder sits behind the invite gate.
+writeFileSync(
+  path.join(dist, "robots.txt"),
+  production
+    ? `User-agent: *\nAllow: /\nDisallow: /build\nDisallow: /invite\n\nSitemap: ${siteUrl}/sitemap.xml\n`
+    : "User-agent: *\nDisallow: /\n",
+);
+writeFileSync(
+  path.join(dist, "sitemap.xml"),
+  `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${[
+    "/",
+    "/faq",
+  ]
+    .map((p) => `  <url><loc>${siteUrl}${p}</loc></url>\n`)
+    .join("")}</urlset>\n`,
+);
 // Response headers for Cloudflare (see the file).
 copyFileSync(path.join(web, "_headers"), path.join(dist, "_headers"));
 console.log(`Built ${path.relative(process.cwd(), dist)}`);

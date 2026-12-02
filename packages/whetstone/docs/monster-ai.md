@@ -440,8 +440,12 @@ Engagement is the hunter's bit in `+0x503`:
 
 `emChunk` `+0x146` is 1800 frames (60 s) for most species, 900 for the
 dromes and raptors, 2700 for Yian Garuga. `monsterAi.reach` multiplies it
-for large monsters. Not yet seen in game whether a monster that stays
-engaged with a hunter in another area waits or follows.
+for large monsters. A monster that stays engaged with a hunter in another
+area doesn't follow (watched live on the EU disc): it drops its target
+(`+0x511` 0xFF) and walks off to areas of its own. Route op mode 3 (state 2
+or 4) names the area in `+0x504`/`+0x508` and sets the walk's destination
+`+0x2E0`, clearing `+0x540`; mode 2 is the step. Elites are given the
+hunter's area there (`chase` in `blob/elite.c`).
 
 ### Leaving mid-fight
 

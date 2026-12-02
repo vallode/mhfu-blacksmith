@@ -302,6 +302,7 @@ static void fortune_hoard(u8 *arg) {
     if (item == FORTUNE_ITEM_NONE || item == 0) continue;
     *(u16 *)(save + FORTUNE_BOX + (u32)slot * 4) = (u16)item;
     *(u16 *)(save + FORTUNE_BOX + (u32)slot * 4 + 2) = amount;
+    if (rf_reward_tag) rf_reward_tag((u32)slot, RF_REWARD_BONUS);
   }
 }
 

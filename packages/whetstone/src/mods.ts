@@ -50,6 +50,7 @@ import {
   faceGenderReport,
   prepareFaceGender,
 } from "./patches/face-gender.js";
+import { type Helmet, helmetObjects, helmetReport, prepareHelmet } from "./patches/helmet.js";
 import { damageObjects, findDamageExterns } from "./patches/damage.js";
 import { patchElementMotion } from "./patches/element-motion.js";
 import { eliteObjects, findEliteExterns } from "./patches/elite.js";
@@ -100,6 +101,7 @@ import {
   villageChestReport,
 } from "./patches/village-chest.js";
 import { disableOnline, offlineReport } from "./patches/no-online.js";
+import { patchSaveFolder, saveFolderReport } from "./patches/save-folder.js";
 import { addNodeMap } from "./patches/node-map.js";
 import { paintReport, patchPaintStays } from "./patches/paint.js";
 import {
@@ -110,6 +112,12 @@ import {
   photoReport,
   type PhotoSites,
 } from "./patches/photo.js";
+import {
+  findLightSensitivitySites,
+  lightSensitivityObjects,
+  lightSensitivityReport,
+  type LightSensitivitySites,
+} from "./patches/light-sensitivity.js";
 import { poogieObjects, preparePoogieLuck } from "./patches/poogie-luck.js";
 import {
   findQuestEndWord,
@@ -119,6 +127,12 @@ import {
   questEndReport,
 } from "./patches/quest-end.js";
 import { prepareSendAll, type SendAll, sendAllObjects, sendAllReport } from "./patches/send-all.js";
+import {
+  prepareRewardColors,
+  type RewardColors,
+  rewardColorsObjects,
+  rewardColorsReport,
+} from "./patches/reward-colors.js";
 import {
   prepareTargetCamera,
   type TargetCamera,
@@ -411,6 +425,22 @@ export function applyMods(
         photo = found as PhotoSites;
       }
     }
+    // Light sensitivity mode: entry hook on the stage flashbang draw routine.
+    const lightSensitivityOn = settings["mods.lightSensitivity"];
+    let lightSensitivity: LightSensitivitySites | null = null;
+    {
+      const found =
+        typeof sites === "string"
+          ? sites
+          : findLightSensitivitySites(game.eboot!, sites.segment, lightSensitivityOn);
+      if (typeof found === "string") {
+        if (lightSensitivityOn) reports.push(notApplied("Light sensitivity", found));
+      } else {
+        (lightSensitivityOn ? objects : optional).push(...lightSensitivityObjects());
+        Object.assign(externs, found.externs);
+        lightSensitivity = found;
+      }
+    }
     let questEnd = false;
     if (questEndOn || typeof sites !== "string") {
       const word = !game.eboot ? "the EBOOT wasn't loaded" : findQuestEndWord(game.eboot);
@@ -585,6 +615,7 @@ export function applyMods(
     const combineOn = settings["pouch.bulkCombine"];
     const itemSetsOn = settings["pouch.itemSets"];
     const lookOn = settings["house.look"];
+    const helmetOn = settings["hunter.hideHelmet"];
     const perksOn = settings["guild.perks"];
     const hallMealsOn = settings["hall.meals"];
     const bestiaryOn = settings["monsterList.bestiary"];
@@ -596,6 +627,7 @@ export function applyMods(
     if (itemSetsOn && typeof sites === "string") reports.push(notApplied("Item sets", sites));
     if (lookOn && typeof sites === "string")
       reports.push(notApplied("Face, gender and voice", sites));
+    if (helmetOn && typeof sites === "string") reports.push(notApplied("Hide helmet", sites));
     if (perksOn && typeof sites === "string") reports.push(notApplied("Guild perks", sites));
     if (hallMealsOn && typeof sites === "string") reports.push(notApplied("Hall meals", sites));
     if (bestiaryOn && typeof sites === "string") reports.push(notApplied("Bestiary", sites));
@@ -606,12 +638,14 @@ export function applyMods(
         camera ||
         questEnd ||
         photo ||
+        lightSensitivity ||
         sendAllOn ||
         pipsOn ||
         harvestOn ||
         combineOn ||
         itemSetsOn ||
         lookOn ||
+        helmetOn ||
         perksOn ||
         hallMealsOn ||
         bestiaryOn) &&
@@ -631,6 +665,7 @@ export function applyMods(
         if (combineOn) reports.push(notApplied("Bulk combine", found));
         if (itemSetsOn) reports.push(notApplied("Item sets", found));
         if (lookOn) reports.push(notApplied("Face, gender and voice", found));
+        if (helmetOn) reports.push(notApplied("Hide helmet", found));
         if (perksOn) reports.push(notApplied("Guild perks", found));
         if (hallMealsOn) reports.push(notApplied("Hall meals", found));
         if (bestiaryOn) reports.push(notApplied("Bestiary", found));
@@ -656,6 +691,17 @@ export function applyMods(
         optional.push(...sendAllObjects());
         Object.assign(externs, found.externs);
         sendAll = found;
+      }
+    }
+    // Reward screen categories: baked into every disc whose EBOOT matches (zero cave cost).
+    let rewardColors: RewardColors | null = null;
+    if (typeof sites !== "string") {
+      const found = prepareRewardColors(game.eboot!, sites, ovl);
+      if (typeof found === "string") reports.push(notApplied("Reward screen categories", found));
+      else {
+        objects.push(...rewardColorsObjects());
+        Object.assign(externs, found.externs);
+        rewardColors = found;
       }
     }
     // Improve pips: a call of the menu's hook in lobby_task, so it goes in (and out) with them.
@@ -711,6 +757,19 @@ export function applyMods(
         optional.push(...faceGenderObjects());
         Object.assign(externs, found.externs);
         faceGender = found;
+      }
+    }
+    // Hide helmet: a call of the menu's hook (the part loader's), so it goes in (and out) with
+    // them, on or off: the START menu's window switches it.
+    let helmet: Helmet | null = null;
+    if (menus) {
+      const found = prepareHelmet(game.eboot!, game.lobbyTask, helmetOn);
+      if (typeof found === "string") {
+        if (helmetOn) reports.push(notApplied("Hide helmet", found));
+      } else {
+        optional.push(...helmetObjects());
+        Object.assign(externs, found.externs);
+        helmet = found;
       }
     }
     // Guild perks: calls of the menu's hook, so they go in (and out) with them.
@@ -792,12 +851,15 @@ export function applyMods(
         camera ||
         questEnd ||
         photo ||
+        lightSensitivity ||
         sendAll ||
+        rewardColors ||
         improvePips ||
         harvest ||
         combine ||
         itemSets ||
         faceGender ||
+        helmet ||
         perks ||
         hallMeals ||
         bestiary)
@@ -834,6 +896,10 @@ export function applyMods(
         externs.rf_look_run_site = FIRST_CALL_SITE + calls.length + 2;
         externs.rf_look_draw_site = FIRST_CALL_SITE + calls.length + 3;
         calls.push(...faceGender.calls);
+      }
+      if (helmet) {
+        externs.rf_helmet_site = FIRST_CALL_SITE + calls.length;
+        calls.push(...helmet.calls);
       }
       if (perks) {
         externs.rf_perks_site = FIRST_CALL_SITE + calls.length;
@@ -883,9 +949,32 @@ export function applyMods(
       const install = (lean: boolean) => {
         const all = lean ? objects : [...objects, ...optional];
         const withRatio = ratio !== null && (!lean || ratioWanted);
-        // The START menus' calls, then the HUD's that the screen ratio pins it by.
+        const withLightSensitivity = lightSensitivity !== null && (!lean || lightSensitivityOn);
+        const entryHooks = [
+          ...(withRatio ? ratio!.hooks : []),
+          ...(withLightSensitivity ? lightSensitivity!.hooks : []),
+        ];
+        // The START menus' calls, then the HUD's that the screen ratio pins it by,
+        // then reward screen categories' afterSave calls (sharing perks.fortune's cap/break picker when present).
         const menuCalls = menus && !lean ? calls : [];
-        const allCalls = [...menuCalls, ...(withRatio ? ratio!.calls : [])];
+        const rewardBase =
+          FIRST_CALL_SITE + menuCalls.length + (withRatio ? ratio!.calls.length : 0);
+        const shareCapPick =
+          !lean &&
+          menus !== null &&
+          perks !== null &&
+          perks.fortune.length > 1 &&
+          rewardColors !== null &&
+          perks.fortune[1]!.call === rewardColors.calls.capPick.call;
+        const rewardCalls = rewardColors
+          ? [
+              rewardColors.calls.roll,
+              rewardColors.calls.capBreak,
+              rewardColors.calls.grid,
+              ...(shareCapPick ? [] : [rewardColors.calls.capPick]),
+            ]
+          : [];
+        const allCalls = [...menuCalls, ...(withRatio ? ratio!.calls : []), ...rewardCalls];
         return addCodeLoader(game.eboot, game.gameSub, edits, {
           memory: options.loaderMemory,
           // Elites and the pact both bring the shared monster boosts: link them once.
@@ -900,7 +989,7 @@ export function applyMods(
             ...(keys && {
               questCard: { call: keys.call, card: keys.card, lobbyTask: game.lobbyTask },
             }),
-            ...(withRatio && { entryHooks: ratio!.hooks }),
+            ...(entryHooks.length > 0 && { entryHooks }),
             // The hit hook is damage numbers' alone.
             ...(hit && !(lean && numbers === "off") && { hit }),
             ...(menus && !lean && { menus }),
@@ -909,6 +998,14 @@ export function applyMods(
           externs: {
             ...externs,
             ...(withRatio && { rf_ratio_pins: FIRST_CALL_SITE + menuCalls.length }),
+            ...(rewardColors && {
+              rf_reward_roll_site: rewardBase,
+              rf_reward_cap_break_site: rewardBase + 1,
+              rf_reward_grid_site: rewardBase + 2,
+              rf_reward_cap_pick_site: shareCapPick
+                ? externs.rf_perks_fortune_site! + 1
+                : rewardBase + 3,
+            }),
             // The HUD's calls take their sites in a lean loader: none for harvest.c's.
             ...(lean && harvest && { rf_harvest_site: NO_SITE }),
             ...(lean &&
@@ -972,6 +1069,13 @@ export function applyMods(
       // choice. It's a setting only when the START menu entry went in too.
       questEndInGame = loader.applied && questEnd && !wentLean && menus !== null;
       if (questEndInGame && typeof questEndAt !== "string") patchQuestEndNow();
+      if (rewardColors) {
+        reports.push(
+          loader.applied
+            ? rewardColorsReport()
+            : notApplied("Reward screen categories", "the code loader isn't on this disc"),
+        );
+      }
       if (sendAll) {
         if (loader.applied && !wentLean) {
           sendAll.patch(edits.eboot());
@@ -1053,6 +1157,18 @@ export function applyMods(
           );
         }
       }
+      if (helmet && ((loader.applied && !wentLean) || helmetOn)) {
+        reports.push(
+          loader.applied && !wentLean
+            ? helmetReport(helmetOn)
+            : notApplied(
+                "Hide helmet",
+                loader.applied
+                  ? "it goes in with the START menu entry, which didn't fit"
+                  : "the code loader isn't on this disc",
+              ),
+        );
+      }
       if (hallMeals) {
         reports.push(
           loader.applied && !wentLean
@@ -1098,6 +1214,13 @@ export function applyMods(
       const photoLinked = loader.applied && photo !== null && (photoOn || !wentLean);
       if (photo && photoLinked) patchDim(edits.eboot(), photo);
       if (photoOn && photo) reports.push(photoReport(photoLinked, !wentLean && menus !== null));
+      if (lightSensitivityOn && lightSensitivity) {
+        reports.push(
+          loader.applied
+            ? lightSensitivityReport(!wentLean && menus !== null)
+            : notApplied("Light sensitivity", "the code loader isn't on this disc"),
+        );
+      }
       if (targetCamera) {
         // Written after the camera's patch below, whose unreached words it takes.
         if (loader.applied && !wentLean) {
@@ -1196,6 +1319,13 @@ export function applyMods(
     ),
   );
 
+  // Every disc saves in a folder of its own.
+  reports.push(
+    saveFolderReport(
+      game.eboot ? patchSaveFolder(game.eboot, game.discId, edits) : "the EBOOT wasn't loaded",
+    ),
+  );
+
   // A randomizer's late patches (randomfu's guides), before the data patches below.
   if (options.late) reports.push(...options.late());
 
@@ -1212,7 +1342,7 @@ export function applyMods(
     if (typeof chest === "string") {
       reports.push(notApplied("Item Box in Pokke Village", chest));
     } else {
-      patchVillageChest(edits, chest);
+      patchVillageChest(edits, chest, game.lobbyTask);
       reports.push(villageChestReport(chest));
     }
   }

@@ -1093,6 +1093,15 @@ static void seal(u8 *q) {
     case HALF_TIME: *(s32 *)(q + Q_TIME) /= 2; break;
     case ONE_CART: one_cart = 1; break;
     case NO_SUPPLIES: {
+      /*
+       * The game copies the list into the save's reward box (the first 16
+       * slots, which the reward roll fills later) when the quest loads, and
+       * the supply box hands out that copy, so it goes too.
+       */
+      if (save) {
+        u16 *box = (u16 *)(save + SAVE_REWARDS);
+        for (u32 n = 0; n < REWARD_SLOTS / 2; n++, box += 2) box[0] = box[1] = 0;
+      }
       /* The list ends at an item of 0, whose amount is the quest's ID. */
       u16 *s = header ? supplies(header) : 0;
       if (!s) break;
@@ -1202,6 +1211,7 @@ static void rewards(u8 *arg) {
         if (box[0]) continue;
         box[0] = e->id;
         box[1] = (u16)(offer[k].reward == R_JACKPOT ? jackpot_amount(&offer[k], e) : item_amount(&offer[k], e));
+        if (rf_reward_tag) rf_reward_tag(s, RF_REWARD_PACT);
         break;
       }
     } else {

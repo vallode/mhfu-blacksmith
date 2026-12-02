@@ -111,6 +111,7 @@ Guild Cards at 3 (see "Code loader"); the table says which.
 | `pouch.bulkCombine`         | on       | The pouch's Combine asks how many at "Combine?" and makes them all at once (caps Guild Cards)                                    |
 | `pouch.itemSets`            | on       | An Item Sets row in the Item Box's menu: 16 pouch loadouts to register and load in one press (caps Guild Cards)                  |
 | `house.look`                | on       | Change Face, Gender and Voice rows in the house's Hair & Clothes (caps Guild Cards)                                              |
+| `hunter.hideHelmet`         | off      | The hunter shows their hair instead of their helmet, which stays worn; switched in game too (caps Guild Cards)                   |
 | `house.onQuest`             | on       | Enter the house (and Felyne Kitchen) and walk back out to Pokke Village while a village quest is contracted                      |
 | `village.chest`             | on       | Places a full Item Box (with Change Equipment) in Pokke Village square opposite the Gathering Hall                               |
 | `guild.perks`               | on       | The Guild Hall Felyne keeps a tree of perks that Guild Points will buy for good (caps Guild Cards); off in randomfu              |
@@ -118,6 +119,7 @@ Guild Cards at 3 (see "Code loader"); the table says which.
 | `hall.equipment`            | on       | The Gathering Hall's Item Box has the house's Change Equipment, so weapon and armor can be changed in the hall                   |
 | `monsterList.bestiary`      | on       | The Monster List becomes a Bestiary: descriptions, weaknesses, a hitzone cutaway and table, status tolerances (caps Guild Cards) |
 | `boot.skip`                 | `normal` | A faster start: `title` (no notice, logos or intro movie) or `village` (straight into the last hunter)                           |
+| `mods.lightSensitivity`     | off      | Hides full-screen whiteout flashes such as Flash Bombs and Gypceros's crest flash; switchable in game (START → Whetstone)        |
 
 The web app's builder leaves out the Camera and HUD sections: they're
 switched in game (START → Whetstone), so a disc starts at their defaults.
@@ -382,6 +384,23 @@ texture gets the union. The markers use palette entries the art leaves
 unused (every map has over 200), so nothing else recolours and file sizes
 are unchanged. Checked in PPSSPP on the Snowy Mountains map.
 
+## Light sensitivity mode
+
+**Light sensitivity mode** (`mods.lightSensitivity`,
+`src/patches/light-sensitivity.ts`, `blob/light-sensitivity.c`) hides
+full-screen whiteout flashes such as Flash Bombs and Gypceros's head-crest
+flash while leaving their gameplay effects unchanged, and can be switched
+in game from the START menu's Whetstone entry.
+
+- The stage object keeps a 16-bit flashbang state at `+0x3A0` (0 off, 1 fade
+  in, 2 solid white, 3 fade out over 90 frames at `+0x3A2`), updated in
+  `EBOOT.BIN` (EU `0x088CB004`).
+- Its post-scene draw routine (EU `0x088CBD20`) checks `+0x3A0` at its second
+  word and returns at once when it is 0; otherwise it emits GE commands for a
+  480×272 white quad over the scene.
+- `RF_HOOK_FLASH` (`11`) hooks the entry of that draw routine and clears
+  `+0x3A0` when the setting is on.
+
 ## Button icons
 
 **Button icons** (`mods.buttonIcons`, `src/patches/button-icons.ts`)
@@ -542,6 +561,21 @@ How Whetstone does it (`src/patches/camera.ts`, `blob/camera.c`):
   sets the floats for its options, so they work without the blob too; the
   blob sets them to the save's choices and zeroes +0x10 to have the
   projection rebuilt. The code never changes at run time.
+- **The Hunter's House** (stage 0x42) keeps the game's field of view. It's
+  built like a stage set, in the village's own map pack (`st066.pac` is
+  `st139.pac`, byte for byte): its walls stop where the game's camera
+  doesn't look, with the village's sky behind them, which a wider view
+  showed past the wall by the bed (FUC, Wider, 2026-12-01). Once a frame,
+  on the pad hook, the blob reads the stage of the hunter the camera
+  follows (the renderer's +0xA84, its u16 +0x29A; the same on EU, US and
+  JP, seen in EU and JP savestates in the Gathering Hall, the Felyne
+  Kitchen, the farm and the village). In the House it sets the angle's
+  float to the game's own field of view (still grown for a narrower screen
+  ratio), and to the save's choice outside, zeroing +0x10 on each change
+  to have the projection rebuilt. A field of view chosen in the House
+  shows on the way out. The Felyne Kitchen (0x0D) and the Gathering Hall
+  (0x55) have their own map packs and keep the wider view. A disc without
+  the code loader keeps its field of view in the House too.
 - **Screen ratio:** the PSP's frame stays 480 × 272, so another ratio is a
   frame to be stretched to a screen of that shape (an emulator's display
   setting). The aspect factor is the ratio over 480/272, so the scene comes
@@ -902,14 +936,16 @@ attack hitboxes (Off, On), screen ratio (16:9, 16:10, 3:2, 4:3, 18:9, 19.5:9, 20
 field of view (Normal, Wide, Wider, Widest), camera distance (Normal, Far,
 Farther, Farthest), camera tilt (Steps, Slow, Smooth, Fast), the target
 camera (Off, Tap, Follow), its mark (Off, On), the wait after a quest
-(Normal, Short, Instant) and photo mode (Off, On). The disc's Whetstone
+(Normal, Short, Instant), photo mode (Off, On) and the helmet (Shown,
+Hidden). The disc's Whetstone
 version is at the right end of its title bar.
 Up and down pick a setting; left, right and × change it; ○ goes back to the
 menu and START closes it. The choice is kept in Whetstone's save data, so it
 lasts across saves and holds over the disc's mode, on discs from other seeds
 too (`monster_hp`, `damage_numbers`, `hitboxes`, `camera_aspect`,
 `camera_fov`, `camera_distance`, `quest_end`, `camera_tilt`,
-`camera_target`, `camera_mark` and `photo_mode` in `struct rf_save_data`).
+`camera_target`, `camera_mark`, `photo_mode` and `helmet` in `struct
+rf_save_data`).
 Other Modifications can add their settings to the same window
 (`rf_add_setting`, `blob/menu.c`).
 
@@ -1084,6 +1120,9 @@ elite:
   one winning);
 - enrages after 60% of the damage it would otherwise take, and stays
   enraged half again as long (monsters that don't enrage skip this);
+- follows you: when it's after you and you go into another area, it leaves
+  at once and walks into yours (a bit quicker than usual) instead of off to
+  an area of its own, and its engagement doesn't run out while you're apart;
 - is 15% bigger than the quest made it (at most 250%), which the Guild
   Card doesn't record: its size records stay what the quest rolled;
 - has a faint crimson pulse: its hide turns a little redder and darker
@@ -1509,6 +1548,37 @@ EBOOT and the overlays. Tried in PPSSPP on EU: the row, the layout, sending
 and ending, and a town screen keeping its three rows. Not yet seen in game: the help bar's text on the new row and End,
 and JP, which builds (its code matches) but hasn't been played.
 
+## Reward screen categories
+
+Baked into every disc whose EBOOT matches (no setting, zero EBOOT code-cave
+cost: all four hook 8 calls are `afterSave: true` direct blob calls). On the
+quest reward screen, each occupied 22 × 22 slot's black background is tinted by
+where the reward came from — blue **Quest** (main table `0x8000`), gold
+**Bonus** (extra `0x8001`, conditional tables, Guild perks' Elder Hoard), green
+**Capture**, orange **Break**, and purple **Pact** (Hunter's Pact) — and a
+matching source label box with a colour swatch sits above the reward box beside
+the Zenny box (`x = 216, y = 4, w = 140, h = 24`) for the hovered item.
+
+What it found (EU; matched by signature in `src/patches/reward-colors.ts`,
+blob `blob/reward-colors.c`):
+
+- `rewardRoll` (EU `0x0886F894`) walks the quest's reward tables (`*(quest +
+0x5C)`), always starting with `0x8000` (except Treasure Hunting quests), then
+  calls `cap_break` (EU `0x08872444`) and selection-sorts slots `0..15` and
+  `16..31` ascending by item ID. Hooking the per-draw `rand` call (`0x0886FEFC`)
+  tracks main vs bonus draws; hooking `cap_break`'s `picker` call (`0x088725F4`,
+  shared with `perks-fortune.c` when Guild perks are linked) reads `$s2`
+  against the capture probability table (`0x089A7F74`, `+0x10` past the break
+  table) to tell captures from part breaks; hooking `jal cap_break` (`0x08870044`)
+  mirrors both selection sorts on the 32-byte category array right before the
+  game sorts. Hoard and Hunter's Pact tag their post-sort slots via
+  `rf_reward_tag`.
+- `reward_grid` (EU `0x0882545C`) draws 32 black 22 × 22 cells (`0xe8 + col *
+0x1c`, `0x2c + row * 0x18`), calls `0x08832b98(hud, 1)` at `+0x248`, then
+  draws the item icons and cursor on top. Hooking `+0x248` draws the tints
+  underneath the icons and the source label box when a slot is hovered, dimming
+  in pouch-swap state 3 and skipping the Felyne comrade's and town screens.
+
 ## Improve pips
 
 `smithy.improvePips` marks, in the box the smithy's Improve shows, each
@@ -1739,6 +1809,66 @@ Change Clothing's case. Hook 8 takes box()'s message lookup (the new rows'
 names), the caption's lookup (their help), and Change Clothing's run and
 draw calls (the blob runs the new rows when they're open and calls the
 game's otherwise). The finder matches the EU, US and FUC discs.
+
+## Hide helmet
+
+`hunter.hideHelmet`: the hunter is drawn with their hair in place of their
+helmet. The helmet stays equipped, its defense and skills with it; only
+the model changes. The option picks how a disc starts, and the START
+menu's Whetstone window switches it (Helmet: Shown, Hidden), kept in
+Whetstone's save data (`helmet`). In town the hunter is rebuilt as soon as
+it's switched; in a quest it changes the next time the hunter is built,
+back in town. It hides every hunter's helmet, and a hood or other head
+piece the same way. It's blob code (`blob/helmet.c`) on a call of the
+START menu's hook, so it goes in with the START menu entry, on or off,
+and caps Guild Cards.
+
+What it found (the EBOOT and `lobby_task.ovl`, EU, US, JP and FUC; EU
+addresses, `src/patches/helmet.ts` has the details):
+
+- `model(players, n, part)` (EU 0x0885187C) gives hunter n's model ID for
+  each of six parts, from the equipped piece's armor row (its male or
+  female model). The head is 0 when there's no helmet. The parts are
+  numbered in the order of the hunter's resource slots, not the order the
+  game lists armor in:
+
+  | Part | Piece | Armor table (EU) | Rows                                       |
+  | ---- | ----- | ---------------- | ------------------------------------------ |
+  | 0    | Legs  | 0x08973834       | the last table, `data/armor/leggings.json` |
+  | 1    | Face  | none             | the hunter's face, from the character      |
+  | 2    | Head  | 0x08963254       | 436, `data/armor/helmet.json`              |
+  | 3    | Chest | 0x08967674       | 420, `data/armor/plate.json`               |
+  | 4    | Arms  | 0x0896B814       | 411, `data/armor/gauntlets.json`           |
+  | 5    | Waist | 0x0896F84C       | 409, `data/armor/waist.json`               |
+
+  The tables are model()'s jump table cases (EU 0x089313C0), matched to
+  the pieces by their row counts (40-byte rows, one more than the
+  highest ID in `data/armor`).
+
+- The part loader (EU 0x088DBBBC) builds the hunter a part a step: it calls
+  model() once (EU 0x088DBC64) and turns the ID into a DATA.BIN file (EU
+  0x08866E10). For the head, 0 becomes the hunter's hairstyle in its
+  colour (EU 0x088D6388), from the same files as the helmets. model()'s
+  other callers keep the IDs in the hunter object (`+0x536` on, the
+  head's at `+0x53A`).
+- In town, `lobby_task` builds the hunter itself (EU 0x09A7D900 on), from
+  the save rather than the hunter object: `saved_model(save, part)` (EU
+  0x08851A68) gives the same IDs from the save's character (`+0x4A0`). The
+  builder calls it four times with the part in a register (EU 0x09A7D9F4,
+  0x09A7DB68, 0x09A7DCEC, 0x09A7DE1C; JP and FUC 0x09A78C64 on), and once
+  more for the head alone (EU 0x09A7E0BC), whose ID it keeps at
+  `+0x53A`.
+- In town, `reload(queue)` (EU 0x09A7D290 on `*0x09B23690`) has the game
+  rebuild the hunter from the save, as Change Clothing does (see "Face,
+  gender and voice").
+
+Hook 8 takes the loader's model() call, through the gate (the loader may
+build a hunter before a save is loaded, when the game's model() answers),
+and the town builder's five saved_model() calls, straight to the blob as
+`lobby_task`'s calls are: the blob answers 0 for the head while the helmet
+is hidden. A change in the window sets a flag, and the village START menu's next call asks for the
+rebuild when the queue has a free request; a quest menu's call drops the
+flag, since the hunter is built again back in town.
 
 ## Guild perks
 
@@ -2240,10 +2370,12 @@ tier by the chefs hired, how many by the first chef's level) and the same
 price, so the chefs are still worth hiring. It opens only when there's a
 chef, the hunter hasn't eaten since the last quest and has the zenny; ×
 leaves it and the hunter stays seated. Once a meal's chosen and paid for,
-the hunter takes the table's drink (as ○ does there), and the kitchen's
-messages show as it's drunk: the stats, a kitchen skill, the chefs' XP. The
-hunter keeps drinking until the last one is closed; then the table's
-actions work as usual. The name plates are hidden from the menu until then,
+the hunter takes the table's drink (as ○ does there), and a few lines show
+as it's drunk: the stats the meal gave, whether a kitchen skill took effect
+and which chef reached a new level. They're Whetstone's own, in English, not
+the kitchen's: the hall's text doesn't hold the kitchen's, and showing
+it crashed the game. The hunter keeps drinking until the last one is
+closed; then the table's actions work as usual. The name plates are hidden from the menu until then,
 so they don't cover it, and START, SELECT, △ and □ are held back while the
 menu is up. The menu, here and in the kitchen, shows each ingredient's
 category as an item's icon left of its name, as the site's kitchen page
@@ -2263,9 +2395,12 @@ What it found (EU, US and JP (FUC), the same code at other addresses;
   menu is left. Before it, `chefs(k)` and `price(k, chefs)` against the save's zenny.
 - After the choice: `server(k)` picks the chef who serves, `rolls(k)` and
   `mark(k)` roll and mark the chefs' kitchen skills, `meal(k, player)`
-  finds the meal the ingredients make (`k+0xD0`); `finish(k)` shows the
-  messages, adds the meal's stats to the save (`+0x69938`, which the next
-  quest takes) and its kitchen skill, and gives the chefs XP; `eaten(k)`
+  finds the meal the ingredients make (`k+0xD0`); `finish(k)` makes five
+  calls: the meal's message, `effects(k)` (the meal's stats into the save
+  at `+0x69938`, which the next quest takes), `skills(k)` (the kitchen
+  skills, a byte a chef at `+0x69942`), the skills' messages, and the chefs'
+  part (`xp(k, chef, 10)` for each who cooked, `+5` mood, the count of
+  meals by how many cooked, and the level-ups' messages); `eaten(k)`
   sets the save's eaten flag (`+0x69936`, cleared by a quest); `unmark(k)`
   clears the marks.
 - At the table the hunter's town action (category `+0x298`, sub-action
@@ -2303,7 +2438,10 @@ rect's text x 18 pixels right for the names the game prints next (back
 first, for the box and the windows' titles); a window with no pick keeps
 its dashes where they were. The blob runs the menu in place of step 2's
 buttons and starts the drink; at its first frame of step 1 it finishes the
-meal, and while a message is up it plays motion 611 again each time it
+meal, with `finish(k)`'s parts but the messages (`effects`, `skills`, the
+chefs' XP and mood: the hall's text isn't the kitchen's, and showing the
+kitchen's crashed the game) and says its own lines with the message box's
+call; and while a message is up it plays motion 611 again each time it
 ends, in place of the drink's return to the seat. The name plates are
 skipped from the menu until the table's buttons are back. The drink waits
 20 frames after each message closes, for the next one. If the hunter's
@@ -2375,11 +2513,22 @@ Hall (`(10220, -704, 9100)`, facing west), between the Village Chief stairs
 and the Peddling Granny. No blob code and no `DATA.BIN` file size growth
 (`src/patches/village-chest.ts`, matched across EU, US, JP and FUC).
 
-- `stage/st139.pac` (Pokke Village) is a separate file from `stage/st066.pac`
-  (Hunter's House) that ships with identical contents, including the House
-  Item Box as `mesh[19]` group 1 (168 vertices, 105 triangles, texture
-  already in `st139.pac`'s `.TMH`) and 30 unused House wall triangles in
-  `entry[5]`'s `HITS` collision sub-file.
+- `stage/st139.pac` (Pokke Village) and `stage/st066.pac` (Hunter's House)
+  ship with identical contents: one map pack with the village and the House
+  interior, including the House Item Box as `mesh[19]` group 1 (168
+  vertices, 105 triangles, texture already in the pack's `.TMH`) and the
+  House's walls in `entry[5]`'s `HITS` collision sub-file.
+- The Village → House and House → Village doors keep whichever pack is
+  loaded: bit 3 of their `lobby_task` door entries (20-byte entries, `+0`
+  destination stage, `+2` flags; EU 0x09B03F78, entries 2 and 3 on every
+  disc; a stage overlay's door point names its entry at `+0x16`) skips both
+  unloading the old pack (EU 0x09A71614) and loading the new one
+  (EU 0x09A6D1DC). So after walking in from the village, the House draws
+  from `st139.pac`. The patch clears that bit on both doors, so each stage
+  loads its own pack like the Gathering Hall and Pokke Farm doors do, and
+  the House meshes and walls in `st139.pac` are free to change. Without
+  this, the House lost its Item Box, a wall's textures and its collision
+  once the hunter came in from the village (seen on FUC, 2026-12-01).
 - The patch narrows `mesh[19]` to draw only group 1, rotates and translates
   its vertices to the village square, mirrors its wood-textured front/side
   body panels plus a back lid closure into `mesh[19]` group 0's unused
@@ -2458,6 +2607,15 @@ behind askew. The front page is the chosen monster's, one of three:
 - Status: the poison, paralysis, sleep and KO build-up that sets each one
   off, how much more it takes each time after, how long it lasts, and the
   monster's base HP.
+
+A monster's pages open once its Info book is bought (Lynian Info to
+Fatalis Info, items 831 to 859, sold in the Village, the Guild Hall and by
+the Peddler; the game sets the item's bit in the save's item flags, at save
++0x6AC54). Until then it reads ??? in grey, and up, down, left and right
+skip it. `BESTIARY_BOOKS` (`src/patches/bestiary.ts`) says which book opens
+which monster: the family's book, or one of its own (Tigrex, Rajang, the
+elder dragons and a few more); the Carapaceons' two books each open all
+four. The Carapaceon and Pelagus assignments are by name only.
 
 Up and down pick a monster, left and right jump a family, L and R turn the
 page, △ and □ change the kind of damage. ○ goes back to Reference and
@@ -2578,6 +2736,34 @@ padding:
   menu's case and JP's ○, and traced in PPSSPP from the task slots, the
   select object, the fade and the options.
 
+## Save folder
+
+Every disc Whetstone writes saves in a folder of its own (not an option;
+`applyMods` always does it, randomfu's discs too): `SAVEDATA/WHSTONE_EU`,
+`WHSTONE_US`, `WHSTONE_JP` or `WHSTONE_FUC`, where the unmodified game uses
+`ULES01213`, `ULUS10391` or `ULJM05500`. A patched disc never reads or
+overwrites a vanilla save, and the four discs don't share one. To carry a
+hunter over, copy the files from the old folder into the new one.
+`src/patches/save-folder.ts` does it.
+
+The game saves `MHP2NDG.BIN` in a folder named by a copy of its disc ID in
+the EBOOT (EU 0x089B4DB8), which four places `strcpy` into
+`sceUtilitySavedata`'s parameter block (save, load, check, delete). The
+patch finds the string as the ID followed within 16 bytes by `MHP2NDG.BIN`,
+and writes the folder name over it; the slot is 12 bytes, so names are 11
+characters at most. The other copies of the ID (the data install's
+`...DAT`, a game ID the network code uses, Freedom's `ULES00851`) stay.
+FUComplete is told apart from JP, which shares `ULJM05500`, by the
+`disc0:/FUC/PRELOAD.BIN` in its EBOOT. Its `PRELOAD.BIN` (installed in
+`SAVEDATA/FUCDAT` on the memory stick) runs at boot and copies `ULUS10391`
+(or `ULES01213`) over the game's three copies of the ID, so a name written
+there is lost, and a FUC hunter shares the US save's folder. On FUC the
+name goes in three words of padding after a function's return (0x0880D7B4:
+nothing jumps, branches or points to it), and the four `lui`/`addiu` pairs
+that load the ID's string point there. The patch finds the padding and the
+pairs itself; the ID's string is left for `PRELOAD.BIN` to overwrite. Found
+on all four discs; not played.
+
 ## No online play
 
 Every disc Whetstone writes is offline, whatever the settings, and so is
@@ -2614,8 +2800,8 @@ the switch off, and that single player in them still works, are unchecked.
 
 This covers the disc, not the save. HunterVerse and similar services tunnel
 PPSSPP's ad hoc traffic, so a Whetstone or randomfu disc can't reach them, and the game
-can't tell them from any other network. A hunter saved on such a disc
-still loads on a vanilla disc and can go online from there. Saves are left
+can't tell them from any other network. A hunter copied from a Whetstone disc's save folder
+into a vanilla disc's loads there and can go online from there. Saves are left
 as they are on purpose: the save file is encrypted and never leaves the
 player's machine, so a hidden "made with randomfu" mark is something no
 server could check, and a visible one (on the Guild Card, say) or a separate

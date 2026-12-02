@@ -47,12 +47,14 @@ const BLOBS = {
   damage: [["damage.c"], "src/blob"],
   menu: [["menu.c"], "src/blob"],
   sendAll: [["send-all.c"], "src/blob"],
+  rewardColors: [["reward-colors.c"], "src/blob"],
   improvePips: [["improve-pips.c"], "src/blob"],
   harvest: [["harvest.c"], "src/blob"],
   perks: [["perks.c"], "src/blob"],
   combine: [["combine.c"], "src/blob"],
   itemSets: [["item-sets.c"], "src/blob"],
   faceGender: [["face-gender.c"], "src/blob"],
+  helmet: [["helmet.c"], "src/blob"],
   hallMeals: [["hall-meals.c"], "src/blob"],
   // The monster book that replaces the Monster List.
   bestiary: [["bestiary.c"], "src/blob"],
@@ -65,6 +67,7 @@ const BLOBS = {
   targetCamera: [["target-camera.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
   questEnd: [["quest-end.c"], "src/blob"],
   photo: [["photo.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
+  lightSensitivity: [["light-sensitivity.c"], "src/blob"],
   linkTest: [["link-test.c"], "test"],
   commonTest: [["test/common-a.c", "test/common-b.c"], "test", ["-fcommon"]],
 };

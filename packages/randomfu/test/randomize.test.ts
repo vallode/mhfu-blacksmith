@@ -409,7 +409,12 @@ test("runRandomizer leaves the disc alone and returns the finished image", async
   const before = await load(fixtureFile());
   const after = await load(file);
   assert.equal(after.game.quests.length, before.game.quests.length);
-  assert.notDeepEqual(questItems(after.game), questItems(before.game));
+  // Each quest keeps its items; their order can come out unchanged (3 items in the fixture's
+  // largest tier), so changed bytes are checked above rather than a changed order.
+  const itemsAfter = questItems(after.game);
+  for (const [id, items] of questItems(before.game)) {
+    assert.deepEqual(sorted(itemsAfter.get(id)!), sorted(items), `quest ${id}`);
+  }
   before.close();
   after.close();
 
