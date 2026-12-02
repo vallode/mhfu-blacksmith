@@ -18,6 +18,7 @@ export interface Release {
 }
 
 export const RELEASES: readonly Release[] = [
+  { version: 43, whetstone: "2026.12.02.2", changes: [] },
   { version: 42, whetstone: "2026.12.02", changes: [] },
   { version: 41, whetstone: "2026.12.01.17", changes: [] },
   { version: 40, whetstone: "2026.12.01.16", changes: [] },

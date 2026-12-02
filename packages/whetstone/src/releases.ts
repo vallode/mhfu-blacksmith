@@ -25,12 +25,22 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
-    version: "2026.12.02",
+    version: "2026.12.02.2",
     savesCarryOver: true,
     changes: [
       {
         option: "pact.enabled",
         text: "Hunter's Pact: Deliver 50% more and Deliver twice as many now really ask for more. The quest isn't complete until you've delivered the new number, and its goal line shows that number.",
+      },
+    ],
+  },
+  {
+    version: "2026.12.02",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "hunter.hideHelmet",
+        text: "New: Hide helmet. Your hunter shows their hair instead of their helmet, which is still worn, defense and skills and all. Switch it in game under START → Whetstone → Helmet: in town the hunter changes at once, in a quest once you're back in town.",
       },
     ],
   },
