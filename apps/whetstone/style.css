@@ -1646,6 +1646,34 @@ a.button {
   }
 }
 
+/* The invite gate card (invite.html). */
+.invite-lead {
+  margin-bottom: 0.6rem;
+
+  & a {
+    color: var(--color-stat);
+  }
+}
+
+.invite-form {
+  display: flex;
+  flex-direction: column;
+  gap: 1.2rem;
+  width: 100%;
+  max-width: 58rem;
+  margin-inline: auto;
+  padding-bottom: 1.6rem;
+
+  & .row {
+    align-items: stretch;
+  }
+
+  & .text-input {
+    padding: 0.9rem 1.2rem;
+    font-size: var(--text-sub);
+  }
+}
+
 /* Narrower than the site's two-pane layouts: name over description, the
    sprite beside both, every row still one height. */
 @media screen and (max-width: 899px) {

@@ -122,12 +122,18 @@ const masthead = readFileSync(path.join(web, "masthead.html"), "utf8");
 const withoutComment = (partial) => partial.replace(/^<!--[\s\S]*?-->\s*/, "");
 
 /**
- * The pages: the about page, the FAQ and the builder, each with head.html
- * and masthead.html in place of their <!--HEAD--> and <!--MASTHEAD-->, and
- * its own link in the masthead marked as the current page. They sit side by
- * side in dist/ so the builder's relative paths (images/, worker.js) hold.
+ * The pages: the about page, the FAQ, the builder, and the invite gate the
+ * Worker serves in place of the builder until a visitor unlocks it. Each gets
+ * head.html and masthead.html in place of its <!--HEAD--> and <!--MASTHEAD-->,
+ * and its own link in the masthead marked as the current page. They sit side
+ * by side in dist/ so the relative paths (images/, worker.js) hold.
  */
-const pages = { "index.html": "./", "faq.html": "faq.html", "build.html": "build.html" };
+const pages = {
+  "index.html": "./",
+  "faq.html": "faq.html",
+  "build.html": "build.html",
+  "invite.html": "build.html",
+};
 for (const [page, href] of Object.entries(pages)) {
   const source = readFileSync(path.join(web, page), "utf8");
   for (const mark of ["<!--HEAD-->", "<!--MASTHEAD-->"]) {
@@ -135,8 +141,15 @@ for (const [page, href] of Object.entries(pages)) {
   }
   const link = `<a href="${href}">`;
   if (!masthead.includes(link)) throw new Error(`masthead.html has no link to ${page}`);
+  let pageHead = withoutComment(head);
+  if (page === "invite.html") {
+    // The invite page runs no script and posts its form to the Worker (/invite).
+    pageHead = pageHead
+      .replace("script-src 'self'; worker-src 'self'", "script-src 'none'; worker-src 'none'")
+      .replace("form-action 'none'", "form-action 'self'");
+  }
   const html = source
-    .replace("<!--HEAD-->", withoutComment(head))
+    .replace("<!--HEAD-->", pageHead)
     .replace("<!--MASTHEAD-->", withoutComment(masthead))
     .replace(link, `<a href="${href}" aria-current="page">`)
     .replace("/*STYLE*/", `${rootRule}\n${style.trim()}`)
