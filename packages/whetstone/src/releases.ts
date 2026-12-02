@@ -25,12 +25,22 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
-    version: "2026.12.01.17",
+    version: "2026.12.01.18",
     savesCarryOver: true,
     changes: [
       {
         option: "pact.enabled",
         text: "The Hunter's Pact waits until you clear your first urgent quest, Hunter Rank 2 in the Guild or 2★ in the Village, whichever comes first.",
+      },
+    ],
+  },
+  {
+    version: "2026.12.01.17",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "mods.lightSensitivity",
+        text: "Light sensitivity mode hides full-screen whiteout flashes such as Flash Bombs and Gypceros's head-crest flash, while leaving their gameplay effects unchanged, and can be switched in game from the START menu's Whetstone entry.",
       },
     ],
   },
