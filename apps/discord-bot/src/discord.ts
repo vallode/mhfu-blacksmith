@@ -174,7 +174,17 @@ export const LIMITS = {
 
 /** `s` cut to `max` characters, with an ellipsis if it was longer. */
 export function clip(s: string, max: number): string {
-  return s.length <= max ? s : `${s.slice(0, max - 1)}…`;
+  if (s.length <= max) return s;
+  // Not half a surrogate pair: an emoji at the cut goes whole.
+  return `${s.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, "")}…`;
+}
+
+/**
+ * Someone else's words as inline code, cut to \`max\` characters: Discord
+ * shows them as typed, with no links, mentions or formatting.
+ */
+export function verbatim(s: string, max: number): string {
+  return `\`${clip(s.replace(/`/g, "'").replace(/\s+/g, " "), max)}\``;
 }
 
 /** The value of a command's option by name. */
@@ -232,7 +242,10 @@ export async function verifySignature(
   }
 }
 
-/** Replaces the deferred reply's "thinking…" message with the real one. */
+/**
+ * Replaces the deferred reply's "thinking…" message with the real one, which
+ * mentions no one.
+ */
 export async function editOriginal(
   interaction: Pick<Interaction, "application_id" | "token">,
   message: MessageData,
@@ -243,7 +256,7 @@ export async function editOriginal(
     {
       method: "PATCH",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify(message),
+      body: JSON.stringify({ ...message, allowed_mentions: { parse: [] } }),
     },
   );
   if (!res.ok) throw new Error(`Discord answered ${res.status} to the follow-up`);
