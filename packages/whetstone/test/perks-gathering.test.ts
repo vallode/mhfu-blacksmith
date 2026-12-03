@@ -6,6 +6,12 @@ import { decodeObjects, linkBlob } from "../src/blob/link.js";
 import { PERKS_OFF } from "./perks-externs.js";
 import { FIRST_CALL_SITE, HOOK, assembleHooks } from "../src/patches/game-hooks.js";
 import { perksObjects } from "../src/patches/perks.js";
+import type { LoadedOverlay } from "../src/game/load.js";
+import {
+  HAND_GATHER_SIGNATURE,
+  ZONE_TEST_SIGNATURE,
+  prepareGathering,
+} from "../src/patches/perks-gathering.js";
 import { Cpu } from "./mips-cpu.js";
 
 const BLOB = 0x099a1820;
@@ -302,4 +308,46 @@ test("without the disc's code the gathering perks do nothing", () => {
   assert.equal(g.count(0), 0, "no refill");
   assert.equal(g.roll(), 100);
   assert.deepEqual(g.seen(), [5], "the game's own roll");
+});
+
+/** A made-up game_task and EBOOT holding just what `prepareGathering` looks for. */
+function findGathering(zoneWords: readonly number[]) {
+  const base = 0x09a00000;
+  const eboot = 0x08800000;
+  const jal = (to: number) => (0x0c000000 | ((to >>> 2) & 0x3ffffff)) >>> 0;
+  const game = Buffer.alloc(0x400);
+  const put = (buf: Buffer, at: number, words: readonly number[]) =>
+    words.forEach((w, k) => buf.writeUInt32LE(w >>> 0, at + k * 4));
+  put(game, 0x40, HAND_GATHER_SIGNATURE);
+  put(game, 0x40 + 0x1c, [0x3c0208a6]);
+  put(game, 0x40 + 0x24, [jal(NODES_FN)]);
+  put(game, 0x40 + 0x28, [0x8c442c7c]);
+  put(game, 0x40 + 0xe8, [jal(eboot + 0x100), 0x30657fff]);
+  put(game, 0x200, zoneWords);
+  const boot = Buffer.alloc(0x200);
+  put(boot, 0x100, [0x27bdffe0, 0, jal(TABLE_FN), 0x30a5ffff]);
+  const found = prepareGathering(
+    boot,
+    { ovl: { loadBase: base, reader: { buf: game } } } as unknown as LoadedOverlay,
+    { offset: 0, vaddr: eboot, size: boot.length },
+  );
+  assert.ok(typeof found !== "string", String(found));
+  return { ...found, zone: base + 0x200 };
+}
+
+test("the fishing zone test is found by its signature, whatever its immediates", () => {
+  const words = [...ZONE_TEST_SIGNATURE];
+  words[7] = (words[7]! | 0x09a5) >>> 0; // lui
+  words[8] = (words[8]! | 0xf060) >>> 0; // lw, a negative offset
+  const found = findGathering(words);
+  assert.equal(found.externs.rf_fishing_zone, found.zone);
+  assert.equal(found.externs.rf_fishing_stage, 0x09a4f060);
+  assert.deepEqual(found.notes, []);
+});
+
+test("without the fishing zone test the track is in, and a note says what isn't", () => {
+  const found = findGathering([]);
+  assert.equal(found.externs.rf_fishing_zone, undefined);
+  assert.equal(found.notes.length, 1);
+  assert.match(found.notes[0]!, /fishing spots/);
 });
