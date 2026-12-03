@@ -46,10 +46,10 @@ export const setBuilder = {
     weaponSlots: "Weapon slots",
     slotCount: (n: number) => (n === 0 ? "No slots" : n === 1 ? "1 slot" : `${n} slots`),
     sortBy: "Best first by",
-    sortNote: "Ties go to the higher defence.",
+    sortNote: "Ties go to the higher defense.",
     /** The sorts (lib/set-search.ts SortKey). */
     sorts: {
-      defence: "Defence",
+      defence: "Defense",
       fire: "Fire",
       water: "Water",
       thunder: "Thunder",
@@ -138,7 +138,7 @@ export const setBuilder = {
     /** `found` is the number of sets found so far, formatted; "" before any. */
     searching: (found: string) => (found ? `Searching… ${found}` : "Searching…"),
     intro:
-      "Add the skills you want, then search: every armor set with decorations that activates them. The best sets come first: by defence, or by what you sort by.",
+      "Add the skills you want, then search: every armor set with decorations that activates them. The best sets come first: by defense, or by what you sort by.",
     addSkills: "Add skills",
     /**
      * `progress`: the search was limited by quest progress; `locked` and
@@ -245,7 +245,7 @@ export const setBuilder = {
 
   /** A search result (ResultView) and its piece sheet. */
   result: {
-    /** Defence, over its value in the status strip and beside an alternative's. */
+    /** Defense, over its value in the status strip and beside an alternative's. */
     def: "DEF",
     defValue: (defence: string) => `DEF ${defence}`,
     resistances: "Resistances",

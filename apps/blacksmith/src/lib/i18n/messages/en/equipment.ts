@@ -53,9 +53,9 @@ export const equipment = {
     /** The [↑] after a weapon listed again under a second parent. */
     aliasLabel: "Upgrades listed above: go to them",
     aliasTitle: "Upgrades listed above",
-    /** Armor rows: the max defence on the right. */
-    maxDefence: "Max defence",
-    maxDefenceTitle: (value: number) => `Max defence ${value}`,
+    /** Armor rows: the max defense on the right. */
+    maxDefence: "Max defense",
+    maxDefenceTitle: (value: number) => `Max defense ${value}`,
     /** Screen-reader note on a row faded by the Quest progress preference. */
     outOfReachNote: " (past your quest progress)",
     /** The material squares on a weapon row. */
@@ -185,11 +185,11 @@ export const equipment = {
       raw: "Raw",
       plus: (color: string) => `+1 ${color}`,
     },
-    /** The Sharpness tab, and a sharpness bar's colours: how many hits each colour lasts. */
+    /** The Sharpness tab, and a sharpness bar's colors: how many hits each color lasts. */
     sharpness: {
       hits: "Hits",
       hitsTitle:
-        "Each hit takes 1, a bounce 2. Sharp Sword makes a colour last about twice as long, Blunt half as long.",
+        "Each hit takes 1, a bounce 2. Sharp Sword makes a color last about twice as long, Blunt half as long.",
       /** Under the table, in small print. */
       bounceNote: "(A bounce costs 2 hits.)",
       base: "Base",
@@ -233,7 +233,7 @@ export const equipment = {
       [minutes > 0 && `${minutes} ${minutes === 1 ? "min" : "mins"}`, seconds > 0 && `${seconds} s`]
         .filter(Boolean)
         .join(" "),
-    /** Note colours, by the data's letter (the note icons' alt text). */
+    /** Note colors, by the data's letter (the note icons' alt text). */
     notes: {
       a: "Light blue",
       b: "Blue",
@@ -299,8 +299,8 @@ export const equipment = {
     } as Record<string, string>,
   },
   armor: {
-    defence: "Defence:",
-    maxDefence: "Max defence:",
+    defence: "Defense:",
+    maxDefence: "Max defense:",
     fireRes: "Fire res:",
     waterRes: "Water res:",
     thunderRes: "Thunder res:",
@@ -385,7 +385,7 @@ export const equipment = {
     look: "Look",
     face: "Face",
     hairstyle: "Hair",
-    hairColor: "Hair colour",
+    hairColor: "Hair color",
     clothing: "Clothes",
     /** A picker's value: "3/32". */
     lookValue: (value: number, count: number) => `${value}/${count}`,

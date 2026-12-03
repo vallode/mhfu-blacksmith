@@ -13,6 +13,7 @@
  * - `/set-builder/card.png?s=<code>&v=<version>`: the card, drawn with
  *   satori and resvg (src/lib/set-card.ts), and kept in Cloudflare's cache.
  *   `v` is the data and card version, so a new version gets a new image.
+ *   Drawing one is limited per address (limit.ts); a cached one isn't.
  * - `/set-builder/oembed.json?s=<code>`: the set's oEmbed file, which gives
  *   Discord the line above the title ("G-Rank Blademaster Set"), like the
  *   detail pages' static ones.
@@ -61,6 +62,7 @@ import {
   type SetEmbed,
   type SetEmbedData,
 } from "../lib/set-embed";
+import { mayDraw, tooManyCards, type RateLimiter } from "./limit";
 import { builderPage, CARD_PATH, OEMBED_PATH, route } from "./routes";
 import type { ReactNode } from "react";
 import type { BuildSet } from "../lib/set-build";
@@ -71,6 +73,8 @@ import type { SkillTreeData } from "../lib/set-search";
 interface Env {
   /** The static assets in out/. */
   ASSETS: { fetch(request: Request | URL): Promise<Response> };
+  /** Set cards drawn per address. Absent where the binding isn't set up. */
+  CARD_LIMITER?: RateLimiter;
 }
 interface ExecutionContext {
   waitUntil(promise: Promise<unknown>): void;
@@ -293,9 +297,11 @@ const cardUrl = (origin: string, code: string, version: string) => {
  * The card image, from Cloudflare's cache or drawn now. The cache key is the
  * card's canonical URL (the code without its name, the current version, no
  * other parameters), so each set is drawn once per version whatever URL asks
- * for it, and a HEAD request is answered from the same entry.
+ * for it, and a HEAD request is answered from the same entry. Only a card
+ * that has to be drawn counts against the address's limit.
  */
 async function cardResponse(
+  request: Request,
   env: Env,
   ctx: ExecutionContext,
   url: URL,
@@ -313,6 +319,7 @@ async function cardResponse(
   const cache = caches.default;
   let res = await cache.match(key);
   if (!res) {
+    if (!(await mayDraw(request, env.CARD_LIMITER))) return tooManyCards();
     let png: Uint8Array;
     try {
       png = await drawCard(env, url.origin, r.set, r.trees);
@@ -429,7 +436,7 @@ const worker = {
     }
     const { code } = target;
 
-    if (target.kind === "card") return cardResponse(env, ctx, url, code);
+    if (target.kind === "card") return cardResponse(request, env, ctx, url, code);
 
     if (target.kind === "oembed") {
       let r;

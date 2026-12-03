@@ -27,11 +27,26 @@
       "/embed/cards/drops/*",
     ],
   },
+  // Set cards drawn per minute for one address, per Cloudflare location
+  // (approximate): there is a card for every share code, so without it a
+  // script could keep the Worker rendering. Cached cards don't count. Link
+  // previewers share addresses, hence the headroom. The namespace_id must be
+  // unique on the account (417001 to 417003 are the other Workers',
+  // 417005 the previews' below).
+  "ratelimits": [
+    { "name": "CARD_LIMITER", "namespace_id": "417004", "simple": { "limit": 30, "period": 60 } },
+  ],
   // Production at mhfu-blacksmith.<account>.workers.dev, and a preview URL
   // per branch (see the workflow).
   "workers_dev": true,
   "preview_urls": true,
   // Required by `wrangler preview`, which Workers Builds runs for branches
-  // other than main. Empty: assets and compatibility settings stay above.
-  "previews": {},
+  // other than main. Assets and compatibility settings stay above, but
+  // bindings aren't inherited, so previews get their own card limiter, with
+  // counters apart from production's.
+  "previews": {
+    "ratelimits": [
+      { "name": "CARD_LIMITER", "namespace_id": "417005", "simple": { "limit": 30, "period": 60 } },
+    ],
+  },
 }

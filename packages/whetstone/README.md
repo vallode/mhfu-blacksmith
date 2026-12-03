@@ -1264,7 +1264,11 @@ the amount:
 
 Items and equipment come up twice as often as the rest. No two pacts in a
 window pay zenny or quest rewards alike (the jackpot below aside, which pays
-zenny on top of its item), or give the same item or piece.
+zenny on top of its item), or give the same item or piece. A piece the
+hunter already has (the same one in the equipment box, worn pieces
+included) weighs a tenth of a new one (`HAD_ODDS`): it's in one card's draw
+in 10, so once every piece for the quest's stars is owned, pacts mostly pay
+something else.
 
 About one window in 10, on a quest with a large monster, the last pact is
 a jackpot, its card edged in gold with a gleam crossing it and its penalty
