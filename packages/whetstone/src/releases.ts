@@ -25,12 +25,26 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
-    version: "2026.12.03.5",
+    version: "2026.12.03.6",
     savesCarryOver: true,
     changes: [
       {
         option: "monsterAi.scent",
         text: "New: Khezu hunts by scent. Khezu and Red Khezu notice you from any side, and Smoke Bombs do nothing to them. A Dung Bomb takes their nose away: they finish their move, then search for you for 10 seconds, unless you hit them. Each one after that works for less time.",
+      },
+    ],
+  },
+  {
+    version: "2026.12.03.5",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "pact.enabled",
+        text: "New pact, Hunted: every large monster in the quest knows where you are, follows you from area to area and stays with you. Only your Base Camp is safe.",
+      },
+      {
+        option: "pact.enabled",
+        text: "New pact, Unseen: on a delivery or small-monster quest with a large monster about, the quest fails if it ever notices you.",
       },
     ],
   },

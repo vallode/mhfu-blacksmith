@@ -31,6 +31,15 @@
  *   amount: its own in the first 16, captures' and breaks' in the rest) and
  *   sorts each half; the reward screen shows the box. The pact adds its items
  *   to the first free slots.
+ * - Hunted keeps each large monster aware (`+0x4B9`, with `+0x4BE`) and
+ *   engaged (`+0x503`, `+0x514`) as the game's own noticing does (EU
+ *   0x09AC92B0, 0x09AC9B08), and sends it after the hunter between areas as
+ *   elites do (`elite.ts`, "Area changes"). A map's first area is its Base
+ *   Camp, where nothing follows; it's offered only on maps of three or more.
+ * - Unseen watches for any large monster's engaged bit (`+0x503`) on the
+ *   hunter, and runs the clock down to a tick. It's only for quests won
+ *   without a large monster: deliveries and slayings of others, from Base
+ *   Camp.
  * - The equipment box is the save's `+0x548`, 800 to 1000 slots (8 to 10
  *   pages of 100, by quest flags 829 and 830). `freeSlot(save)` (EU
  *   0x088506A4, FUC 0x088505E8) gives the first slot whose byte 0 is 0, or
@@ -82,6 +91,8 @@ import { ITEM_ENTRY_SIZE } from "mhfu-extract/src/tables/offsets.js";
 import { decodeObjects } from "../blob/link.js";
 import { MONSTERS_OBJECTS } from "../blob/monsters-object.js";
 import { PACT_OBJECTS } from "../blob/pact-object.js";
+import { findCaptureExterns } from "./monster-hp.js";
+import { prepareCharts } from "./perks-charts.js";
 import type { HookSites } from "./game-hooks.js";
 import { prepareGates } from "./perks-gates.js";
 import { findUnique, maskImmediates, maskWord, type Segment } from "./mips.js";
@@ -169,6 +180,31 @@ export function encodeOptionalFn(address: number | null): Buffer {
   return out;
 }
 
+/**
+ * Hunted's externs: the stage manager and stage lists, for Base Camp and how
+ * many areas the map has (`perks-charts.ts`), and the capture code, where
+ * found, to leave a captured monster be. `rf_pact_hunt` 1 offers no Hunted.
+ */
+export function findHuntExterns(
+  vanillaEboot: Buffer,
+  sites: HookSites,
+  gameTask: Buffer,
+  ovl: OvlFile,
+): Record<string, number> {
+  const charts = prepareCharts(vanillaEboot, sites);
+  if (typeof charts === "string") {
+    // Never read, with `rf_pact_hunt` 1; an extern's address just has to be one.
+    const none = sites.segment.vaddr;
+    return { rf_pact_hunt: 1, rf_pact_stage_manager: none, rf_pact_stage_lists: none };
+  }
+  return {
+    ...findCaptureExterns(vanillaEboot, sites.segment, gameTask, ovl),
+    rf_pact_hunt: 2,
+    rf_pact_stage_manager: charts.externs.rf_chart_stage_manager!,
+    rf_pact_stage_lists: charts.externs.rf_chart_stage_lists!,
+  };
+}
+
 /** The blob's externs for the pact (and the monster boosts it uses), or why they can't be found. */
 export function findPactExterns(
   vanillaEboot: Buffer,
@@ -183,7 +219,7 @@ export function findPactExterns(
   // The menus' sounds and the button that chooses, as the reward screen has them.
   const sound = findSoundExterns(vanillaEboot, sites.segment);
   if (typeof sound === "string") return sound;
-  return { ...text, ...monsters, ...sound };
+  return { ...text, ...monsters, ...sound, ...findHuntExterns(vanillaEboot, sites, gameTask, ovl) };
 }
 
 /** The pact's objects, with the monster boosts (`blob/monsters.c`) it registers with. */
