@@ -25,7 +25,7 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
-    version: "2026.12.03.7",
+    version: "2026.12.03.8",
     savesCarryOver: true,
     changes: [
       {
@@ -35,6 +35,16 @@ export const RELEASES: readonly Release[] = [
       {
         option: "guild.perks",
         text: "Sighting's 10 seconds and Provoker's wait before a rage stand still while the game is paused, so they don't run out while you choose your pacts.",
+      },
+    ],
+  },
+  {
+    version: "2026.12.03.7",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "hud.minimapSize",
+        text: "The quest's minimap can be drawn smaller, at 75% or 50% of its size, in the top right corner where it was. Switch it in game with Minimap size in the START menu's Whetstone entry.",
       },
     ],
   },

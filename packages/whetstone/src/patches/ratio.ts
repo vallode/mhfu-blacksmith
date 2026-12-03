@@ -1,8 +1,8 @@
 /**
  * Keeps the HUD, menus and text in shape on another screen ratio
- * (`camera.aspect`) and pins the quest HUD to a narrower screen's top and
- * bottom (`camera.hudEdges`): two hooks and five calls for `blob/ratio.c`,
- * found here on each disc.
+ * (`camera.aspect`), pins the quest HUD to a narrower screen's top and bottom
+ * (`camera.hudEdges`) and draws the minimap smaller (`hud.minimapSize`): two
+ * hooks and eight calls for `blob/ratio.c`, found here on each disc.
  *
  * What the game does (EU addresses; the code is the same on every disc):
  *
@@ -32,9 +32,15 @@
  * +0x57B is 0. Text is queued on the printer (strings and button icons, a
  * list a layer) and drawn at the end of the frame, so the blob moves what
  * each call queued.
+ *
+ * The minimap's calls also draw it smaller (`hud.minimapSize`): what they draw
+ * flat shrinks towards its top right corner, (468, 32). The routine draws the
+ * map 152 × 152 at (316, 32), in both views, and prints nothing.
  */
 import { decodeObjects } from "../blob/link.js";
 import { RATIO_OBJECTS } from "../blob/ratio-object.js";
+import type { Report } from "../report.js";
+import type { WhetstoneSettings } from "../settings.js";
 import { PROJECT_SIGNATURE } from "./damage.js";
 import { HOOK, type EntryHook, type HookCall, type HookSites } from "./game-hooks.js";
 import { findPrinter } from "./hud-text.js";
@@ -223,3 +229,20 @@ export function findRatioSites(
 }
 
 export const ratioObjects = () => decodeObjects(RATIO_OBJECTS);
+
+type MinimapSize = WhetstoneSettings["hud.minimapSize"];
+/** The minimap's sizes as `blob/ratio.c`'s `map_sizes` has them: the save keeps a place here + 1. */
+export const MINIMAP_SIZES: readonly MinimapSize[] = ["100", "75", "50"];
+export const minimapChoice = (size: MinimapSize) => MINIMAP_SIZES.indexOf(size);
+
+export function minimapReport(size: MinimapSize, inGame: boolean): Report {
+  return {
+    title: "Minimap size",
+    summary: `Minimap size: ${size}%`,
+    notes: [
+      `The quest's minimap is drawn at ${size}% of its size, in the top right corner.`,
+      ...(inGame ? ["It can be changed in game, from the START menu's Whetstone entry."] : []),
+    ],
+    lines: [],
+  };
+}
