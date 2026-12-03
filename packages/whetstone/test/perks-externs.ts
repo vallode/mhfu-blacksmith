@@ -15,6 +15,7 @@ export const PERKS_OFF: Record<string, number> = {
   rf_stage: 0,
   rf_perks_gathering: 0,
   rf_perks_gathering_site: NO_SITE,
+  rf_gathering_game_task: 0,
   rf_gathering_nodes: 0,
   rf_gathering_quest: 0,
   rf_gathering_table: 0,

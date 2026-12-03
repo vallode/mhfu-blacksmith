@@ -7,7 +7,8 @@
  * addresses; every address here is found by signature on both):
  *
  * - The hunter's hand gather completes in one `game_task` function (EU
- *   0x09AAAA40). It finds the nearest node of the hunter's area
+ *   0x09AAAA40). It takes the first node the hunter stands in of the
+ *   hunter's area
  *   (`get_area_nodes(quest, hunter + 0x29A)`, EU 0x08869570), rolls the
  *   node's item with `jal roll(quest, index)` (EU 0x08870AC4) and counts the
  *   gather down at node `+0x12` (u16 gathers left; 0xFF endless), with the
@@ -56,11 +57,31 @@ const ROLL_INDEX = 0x30657fff;
 const TABLE_CALL = 8;
 const TABLE_INDEX = 0x30a5ffff;
 
+/**
+ * The stage's action-zone test (EU 0x09AA6A18), every immediate masked: the
+ * hunter's position against the stage's zone list (24 bytes each: u16 kind
+ * at +2, x, y, z, radius at +4..+0x10), returning the kind of the zone the
+ * hunter stands in, or 0. Kind 0x17 is a fishing spot: the item-use action
+ * starts the cast (action 0x4F) on it, and 33 of the 35 stages with a fish
+ * table have one. The cue only asks; it changes nothing.
+ */
+export const ZONE_TEST_SIGNATURE = masked([
+  0x27bdffd0, 0xafbf001c, 0xafb40018, 0xafb30014, 0xafb20010, 0xafb1000c, 0xafb00008, 0x3c0209a5,
+  0x8c42f060, 0x0080a021, 0x00a09821, 0x8c440000, 0x00c09021, 0x8c990000, 0x8f390028, 0x0320f809,
+  0x00e08821, 0x8c500010,
+]);
+
+/** In it: the stage manager global's `lui` and `lw`. */
+const ZONE_STAGE_LUI = 0x1c;
+const ZONE_STAGE_LW = 0x20;
+
 const word = (buf: Buffer, at: number) => buf.readUInt32LE(at);
 
 export interface Gathering {
   calls: HookCall[];
   externs: Record<string, number>;
+  /** What's left out of the track while the rest is in. */
+  notes: string[];
 }
 
 /** The gathering track's call and externs, or why they can't be found. */
@@ -105,8 +126,26 @@ export function prepareGathering(
   }
   const table = jumpTarget(word(vanillaEboot, rollAt + TABLE_CALL), roll + TABLE_CALL);
 
-  return {
-    calls: [{ call, target: roll, overlay: gameTask }],
-    externs: { rf_gathering_nodes: nodes, rf_gathering_table: table, rf_gathering_quest: quest },
+  const externs: Record<string, number> = {
+    rf_gathering_nodes: nodes,
+    rf_gathering_table: table,
+    rf_gathering_quest: quest,
+    rf_gathering_game_task: loadBase,
   };
+  const notes: string[] = [];
+  // The fishing spot test is only for the cue: without it, the cue skips fishing.
+  const [zones] = findUnique(
+    game,
+    { offset: 0, vaddr: loadBase, size: game.length },
+    [ZONE_TEST_SIGNATURE],
+    maskImmediates,
+  );
+  if (zones != null) {
+    externs.rf_fishing_zone = zones;
+    // Its `lui`/`lw` of the stage manager: the cue asks only once there is one.
+    const z = zones - loadBase;
+    externs.rf_fishing_stage = hiLo(word(game, z + ZONE_STAGE_LUI), word(game, z + ZONE_STAGE_LW));
+  } else notes.push(`The gather cue doesn't show at fishing spots: ${mismatch}.`);
+
+  return { calls: [{ call, target: roll, overlay: gameTask }], externs, notes };
 }

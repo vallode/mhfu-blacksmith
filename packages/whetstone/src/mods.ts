@@ -27,6 +27,7 @@ import {
 import { bootReport, patchBoot } from "./patches/boot.js";
 import { buildTigrexCombos, combosObjects, combosReport } from "./patches/combos.js";
 import { addButtonIcons } from "./patches/button-icons.js";
+import { addCueArt } from "./patches/gather-cue-art.js";
 import {
   aspectFactor,
   cameraObjects,
@@ -914,6 +915,13 @@ export function applyMods(
         externs.rf_perks_monster_hud_site = next(perks.monsterHudCalls);
         calls.push(...perks.monsterHudCalls);
         if (perks.gathering) {
+          if (addCueArt(game, edits)) externs.rf_gathering_cue_art = 1;
+          // The cue places itself with damage numbers' projection.
+          if (externs.rf_project === undefined) {
+            perks.notes.push(
+              "The gather cue isn't shown: this game's screen projection wasn't found.",
+            );
+          }
           externs.rf_perks_gathering_site = FIRST_CALL_SITE + calls.length;
           calls.push(...perks.gathering.calls);
         } else {
