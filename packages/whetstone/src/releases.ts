@@ -25,11 +25,25 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
-    version: "2026.12.03.5",
+    version: "2026.12.03.6",
     savesCarryOver: true,
     changes: [
       {
         text: "End a quest when you like: once it's over you have two minutes to carve, mine and gather, and holding SELECT goes straight to the rewards. A prompt in the top right corner shows the time left. It's on every disc and replaces the After a quest setting and its Normal, Short and Instant. A tap of SELECT still kicks.",
+      },
+    ],
+  },
+  {
+    version: "2026.12.03.5",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "pact.enabled",
+        text: "New pact, Hunted: every large monster in the quest knows where you are, follows you from area to area and stays with you. Only your Base Camp is safe.",
+      },
+      {
+        option: "pact.enabled",
+        text: "New pact, Unseen: on a delivery or small-monster quest with a large monster about, the quest fails if it ever notices you.",
       },
     ],
   },

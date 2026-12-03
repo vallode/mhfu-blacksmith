@@ -38,7 +38,7 @@ import {
 } from "./patches/camera.js";
 import { findRatioSites, ratioObjects, type RatioSites } from "./patches/ratio.js";
 import { addCodeLoader } from "./patches/code-loader.js";
-import { type Combine, combineObjects, combineReport, prepareCombine } from "./patches/combine.js";
+import { bulkCombine } from "./patches/combine.js";
 import {
   type ItemSets,
   itemSetsObjects,
@@ -61,11 +61,12 @@ import {
   findHookSites,
   findPadSites,
   type HitSite,
+  type HookCall,
   type HookSites,
   type MenuSites,
   type QuestLoadSites,
 } from "./patches/game-hooks.js";
-import { type Harvest, harvestObjects, harvestReport, prepareHarvest } from "./patches/harvest.js";
+import { harvestAll } from "./patches/harvest.js";
 import { type Perks, perksObjects, perksReport, preparePerks } from "./patches/perks.js";
 import {
   type HallMeals,
@@ -80,12 +81,7 @@ import {
   bestiaryReport,
   prepareBestiary,
 } from "./patches/bestiary.js";
-import {
-  type ImprovePips,
-  improvePipsObjects,
-  improvePipsReport,
-  prepareImprovePips,
-} from "./patches/improve-pips.js";
+import { improvePips } from "./patches/improve-pips.js";
 import { findKeyQuestSites, keyQuestsObjects, keyQuestsReport } from "./patches/key-quests.js";
 import { menuObjects, prepareMenu } from "./patches/menu.js";
 import { keepMonstersInReach, makeMonstersAggressive, readScripts } from "./patches/monster-ai.js";
@@ -145,7 +141,13 @@ const NO_SITE = 0xffff;
 /** Relocatable blob objects, as `decodeObjects` gives them. */
 export type BlobObject = { name: string; data: Buffer };
 
-/** What a feature's blob code brings to the code loader. */
+/** A call of the game's that goes through hook 8 (`blob/rf.h`'s `rf_hook8`). */
+export interface LoaderCall extends HookCall {
+  /** The extern given the call's number (`rf_menu`'s `site`), for blob code that tells it by that. */
+  site?: string;
+}
+
+/** What a feature's blob code brings to the code loader, found on this disc. */
 export interface LoaderPart {
   objects: readonly BlobObject[];
   externs: Record<string, number>;
@@ -153,22 +155,48 @@ export interface LoaderPart {
   data?: Record<string, Buffer>;
   /** The quest loader's calls, for a feature that hooks them (hook 3). */
   questLoad?: QuestLoadSites;
-  /** Its report, once it's known whether the loader went in. */
+  /** Its calls of hook 8, for a feature of `MENU_FEATURES`. */
+  calls?: readonly LoaderCall[];
+  /** Its report when it went in, for a feature of `MENU_FEATURES`: `applyMods` says why when it didn't. */
+  report?: Report;
+  /** Its report, for any other feature, once it's known whether the loader went in. */
   finish?: (applied: boolean) => Report;
 }
 
+/** What `applyMods` has found on the disc when it prepares a feature. */
+export interface FeatureContext {
+  game: GameData;
+  /** The game hooks' sites, or why they weren't found. */
+  sites: HookSites | string;
+  /** Both START menus' calls, for a feature of `MENU_FEATURES`; none for any other. */
+  menus: readonly MenuSites[];
+  /** For what a feature that goes in has to say before the loader's report. */
+  reports: Report[];
+}
+
 /**
- * A randomizer's own blob feature, linked in Whetstone's code loader beside
- * the mods (randomfu's Unknown Monster quests). Whetstone's Hunter's Pact is
- * one too (`pactFeature`).
+ * A feature with blob code, as its patch file describes it: when it's on, how
+ * it's found on a disc and what it brings to the code loader. `applyMods`
+ * links them, hooks them and reports on them in the order of their list:
+ * `MENU_FEATURES`, or a randomizer's own (randomfu's Unknown Monster quests)
+ * with the Hunter's Pact (`pactFeature`). The other mods are still wired up
+ * one by one there.
  */
 export interface LoaderFeature {
-  /**
-   * Its part for the loader, given the game hooks' sites (or why they weren't
-   * found), or null when it doesn't go in: it reports why in `reports`.
-   */
-  prepare(sites: HookSites | string, reports: Report[]): LoaderPart | null;
+  /** Its name in the log. */
+  title: string;
+  /** Whether the settings turn it on; left out, it's on wherever it's listed. */
+  on?(settings: WhetstoneSettings): boolean;
+  /** Its part for the loader, or why it can't go in. */
+  prepare(context: FeatureContext): LoaderPart | string;
 }
+
+/**
+ * The features on the START menu's hook (hook 8), which go in, and out, with
+ * Whetstone's entry there. In link order, which is also their reports':
+ * another order is another disc. Their calls' order is `applyMods`'.
+ */
+const MENU_FEATURES: readonly LoaderFeature[] = [improvePips, harvestAll, bulkCombine];
 
 export interface ModsOptions {
   /** For testing in game: a happy Poogie always gives the rarest reward. */
@@ -312,11 +340,29 @@ export function applyMods(
     // and the menu itself: left out if the loader doesn't fit with them.
     const optional: typeof objects = [];
     const externs: Record<string, number> = {};
+    const data: Record<string, Buffer> = {};
     const { ovl } = game.gameTask;
     // The features run on the game hooks, found once here.
     const sites = game.eboot
       ? findHookSites(game.eboot, ovl.reader.buf, ovl.loadBase)
       : "the EBOOT wasn't loaded";
+    const isOn = (feature: LoaderFeature) => feature.on?.(settings) ?? true;
+    /** Finds a feature and adds its part to what's linked, its objects to `to`; or reports why not. */
+    const addFeature = (
+      feature: LoaderFeature,
+      to: BlobObject[],
+      menus: readonly MenuSites[] = [],
+    ): LoaderPart | null => {
+      const part = feature.prepare({ game, sites, menus, reports });
+      if (typeof part === "string") {
+        reports.push(notApplied(feature.title, part));
+        return null;
+      }
+      to.push(...part.objects);
+      Object.assign(externs, part.externs);
+      Object.assign(data, part.data);
+      return part;
+    };
     const mode = settings["hud.monsterHp"];
     let monsterHp = false;
     {
@@ -441,12 +487,10 @@ export function applyMods(
     const pact = settings["pact.enabled"]
       ? pactFeature(game, edits, { rng: options.pactRng, test: options.pactTest })
       : null;
-    for (const feature of [...(options.features ?? []), ...(pact ? [pact] : [])]) {
-      const part = feature.prepare(sites, reports);
+    for (const feature of [...(options.features ?? []), ...(pact ? [pact] : [])].filter(isOn)) {
+      const part = addFeature(feature, objects);
       if (part) {
         if (feature === pact) pactIn = true;
-        objects.push(...part.objects);
-        Object.assign(externs, part.externs);
         parts.push(part);
       }
     }
@@ -536,8 +580,6 @@ export function applyMods(
         combos = true;
       }
     }
-    const data: Record<string, Buffer> = {};
-    for (const part of parts) Object.assign(data, part.data);
     if (combosData) data.rf_combo_data = combosData;
     if (motionTails) data.rf_motion_tails = encodeMotionTails();
     // Poogie only needs the pad hook, so it doesn't wait on the HUD and reward code matching.
@@ -594,9 +636,7 @@ export function applyMods(
     // Whetstone's START menu entry, where the features with settings can be changed in game.
     let menus: MenuSites[] | null = null;
     const sendAllOn = settings["rewards.sendAll"];
-    const pipsOn = settings["smithy.improvePips"];
-    const harvestOn = settings["farm.harvestAll"];
-    const combineOn = settings["pouch.bulkCombine"];
+    const menuFeatures = MENU_FEATURES.filter(isOn);
     const itemSetsOn = settings["pouch.itemSets"];
     const lookOn = settings["house.look"];
     const helmetOn = settings["hunter.hideHelmet"];
@@ -605,9 +645,8 @@ export function applyMods(
     const bestiaryOn = settings["monsterList.bestiary"];
     if (sendAllOn && typeof sites === "string")
       reports.push(notApplied("Send All to Item Box", sites));
-    if (pipsOn && typeof sites === "string") reports.push(notApplied("Improve pips", sites));
-    if (harvestOn && typeof sites === "string") reports.push(notApplied("Harvest all", sites));
-    if (combineOn && typeof sites === "string") reports.push(notApplied("Bulk combine", sites));
+    if (typeof sites === "string")
+      for (const { title } of menuFeatures) reports.push(notApplied(title, sites));
     if (itemSetsOn && typeof sites === "string") reports.push(notApplied("Item sets", sites));
     if (lookOn && typeof sites === "string")
       reports.push(notApplied("Face, gender and voice", sites));
@@ -623,9 +662,7 @@ export function applyMods(
         photo ||
         lightSensitivity ||
         sendAllOn ||
-        pipsOn ||
-        harvestOn ||
-        combineOn ||
+        menuFeatures.length > 0 ||
         itemSetsOn ||
         lookOn ||
         helmetOn ||
@@ -643,9 +680,7 @@ export function applyMods(
           ),
         );
         if (sendAllOn) reports.push(notApplied("Send All to Item Box", found));
-        if (pipsOn) reports.push(notApplied("Improve pips", found));
-        if (harvestOn) reports.push(notApplied("Harvest all", found));
-        if (combineOn) reports.push(notApplied("Bulk combine", found));
+        for (const { title } of menuFeatures) reports.push(notApplied(title, found));
         if (itemSetsOn) reports.push(notApplied("Item sets", found));
         if (lookOn) reports.push(notApplied("Face, gender and voice", found));
         if (helmetOn) reports.push(notApplied("Hide helmet", found));
@@ -687,37 +722,12 @@ export function applyMods(
         rewardColors = found;
       }
     }
-    // Improve pips: a call of the menu's hook in lobby_task, so it goes in (and out) with them.
-    let improvePips: ImprovePips | null = null;
-    if (menus && pipsOn) {
-      const found = prepareImprovePips(game.eboot!, game.lobbyTask);
-      if (typeof found === "string") reports.push(notApplied("Improve pips", found));
-      else {
-        optional.push(...improvePipsObjects());
-        Object.assign(externs, found.externs);
-        improvePips = found;
-      }
-    }
-    // Harvest all: a call of the menu's hook, so it goes in (and out) with them.
-    let harvest: Harvest | null = null;
-    if (menus && harvestOn) {
-      const found = prepareHarvest(game.eboot!, game.lobbyTask);
-      if (typeof found === "string") reports.push(notApplied("Harvest all", found));
-      else {
-        optional.push(...harvestObjects());
-        Object.assign(externs, found.externs);
-        harvest = found;
-      }
-    }
-    // Bulk combine: the menu's hook, and a call of it in the EBOOT, so it goes in (and out) with them.
-    let combine: Combine | null = null;
-    if (menus && combineOn) {
-      const found = prepareCombine(game.eboot!, menus, game.lobbyTask);
-      if (typeof found === "string") reports.push(notApplied("Bulk combine", found));
-      else {
-        optional.push(...combineObjects());
-        Object.assign(externs, found.externs);
-        combine = found;
+    // The features on the menu's hook, which go in (and out) with it.
+    const menuParts = new Map<LoaderFeature, LoaderPart>();
+    if (menus) {
+      for (const feature of menuFeatures) {
+        const part = addFeature(feature, optional, menus);
+        if (part) menuParts.set(feature, part);
       }
     }
     // Item sets: three calls of the menu's hook and the Item Box menu's new row, so they go in (and out) with them.
@@ -837,9 +847,7 @@ export function applyMods(
         lightSensitivity ||
         sendAll ||
         rewardColors ||
-        improvePips ||
-        harvest ||
-        combine ||
+        menuParts.size > 0 ||
         itemSets ||
         faceGender ||
         helmet ||
@@ -847,22 +855,20 @@ export function applyMods(
         hallMeals ||
         bestiary)
     ) {
-      // Hook 8's other calls; harvest.c, combine.c and perks.c know theirs by its site.
-      const calls = [
-        ...(sendAll?.calls ?? []),
-        ...(targetCamera?.calls ?? []),
-        ...(improvePips?.calls ?? []),
-      ];
+      // Hook 8's other calls; most features' code knows its own by their sites.
+      const calls = [...(sendAll?.calls ?? []), ...(targetCamera?.calls ?? [])];
+      const addCalls = (feature: LoaderFeature) => {
+        for (const call of menuParts.get(feature)?.calls ?? []) {
+          if (call.site) externs[call.site] = FIRST_CALL_SITE + calls.length;
+          calls.push(call);
+        }
+      };
+      // In this order on every disc, which isn't the link order: Hall meals' come after the pips'.
+      addCalls(improvePips);
       // hall-meals.c knows its calls by their target.
       if (hallMeals) calls.push(...hallMeals.calls);
-      if (harvest) {
-        externs.rf_harvest_site = FIRST_CALL_SITE + calls.length;
-        calls.push(...harvest.calls);
-      }
-      if (combine) {
-        externs.rf_combine_site = FIRST_CALL_SITE + calls.length;
-        calls.push(...combine.calls);
-      }
+      addCalls(harvestAll);
+      addCalls(bulkCombine);
       if (itemSets) {
         externs.rf_item_sets_label_site = FIRST_CALL_SITE + calls.length;
         externs.rf_item_sets_run_site = FIRST_CALL_SITE + calls.length + 1;
@@ -996,8 +1002,7 @@ export function applyMods(
                 ? externs.rf_perks_fortune_site! + 1
                 : rewardBase + 3,
             }),
-            // The HUD's calls take their sites in a lean loader: none for harvest.c's.
-            ...(lean && harvest && { rf_harvest_site: NO_SITE }),
+            // The HUD's calls take their sites in a lean loader.
             ...(lean &&
               perks && {
                 rf_perks_site: NO_SITE,
@@ -1084,41 +1089,12 @@ export function applyMods(
           reports.push(notApplied("Send All to Item Box", "the code loader isn't on this disc"));
         }
       }
-      if (improvePips) {
-        reports.push(
-          loader.applied && !wentLean
-            ? improvePipsReport()
-            : notApplied(
-                "Improve pips",
-                loader.applied
-                  ? "it goes in with the START menu entry, which didn't fit"
-                  : "the code loader isn't on this disc",
-              ),
-        );
-      }
-      if (harvest) {
-        reports.push(
-          loader.applied && !wentLean
-            ? harvestReport()
-            : notApplied(
-                "Harvest all",
-                loader.applied
-                  ? "it goes in with the START menu entry, which didn't fit"
-                  : "the code loader isn't on this disc",
-              ),
-        );
-      }
-      if (combine) {
-        reports.push(
-          loader.applied && !wentLean
-            ? combineReport()
-            : notApplied(
-                "Bulk combine",
-                loader.applied
-                  ? "it goes in with the START menu entry, which didn't fit"
-                  : "the code loader isn't on this disc",
-              ),
-        );
+      for (const [{ title }, { report }] of menuParts) {
+        if (!loader.applied) {
+          reports.push(notApplied(title, "the code loader isn't on this disc"));
+        } else if (wentLean) {
+          reports.push(notApplied(title, "it goes in with the START menu entry, which didn't fit"));
+        } else if (report) reports.push(report);
       }
       if (itemSets) {
         if (loader.applied && !wentLean) {
