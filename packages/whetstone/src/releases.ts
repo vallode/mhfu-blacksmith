@@ -25,6 +25,16 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2026.12.03.10",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "pouch.bulkCombine",
+        text: "Combine Items at the Item Box asks how many too: left and right pick up to what the ingredients and the box allow, and the result says how many failed.",
+      },
+    ],
+  },
+  {
     version: "2026.12.03.9",
     savesCarryOver: true,
     changes: [

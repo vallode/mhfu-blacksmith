@@ -2,14 +2,17 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
 import { decodeObjects, linkBlob } from "../src/blob/link.js";
-import { combineObjects } from "../src/patches/combine.js";
+import type { LoadedOverlay } from "../src/game/load.js";
+import { combineObjects, combineReport, prepareBoxCombine } from "../src/patches/combine.js";
 import {
   FIRST_CALL_SITE,
   MENU,
   MENU_ENTRIES,
+  NO_SITE,
   assembleHooks,
   type MenuSites,
 } from "../src/patches/game-hooks.js";
+import { jalTo } from "../src/patches/mips.js";
 import { Cpu } from "./mips-cpu.js";
 
 const BLOB = 0x099a1820;
@@ -37,9 +40,21 @@ const EXTERNS = {
   rf_arrows: 0x0882e6f0,
   rf_printer: 0x08a631a8,
   rf_print: 0x088920a8,
+  rf_box_combine_site: FIRST_CALL_SITE + 1,
+  rf_box_count: 0x0885c33c,
+  rf_box_room: 0x0885c498,
+  rf_box_take: 0x0885bb00,
+  rf_add_to_box: 0x08853abc,
 };
 /** combine_run's call of combine() (EU). */
 const CALL = 0x0881e3f0;
+/** The Item Box's Combine (EU lobby_task): its call of combine(), its run and its draw. */
+const BOX_CALLS = [
+  { call: 0x09adf1a8, target: EXTERNS.rf_combine },
+  { call: 0x09adcebc, target: 0x09adeb30 },
+  { call: 0x09ae3968, target: 0x09ae3d30 },
+];
+const BOX_MENU = 0x09b0ac78;
 const SITES: MenuSites[] = [
   {
     menu: MENU.quest,
@@ -252,4 +267,323 @@ test("a new pair of ingredients starts again at one", () => {
   p.cpu.setU8(HUD + 0x5b8, 2);
   p.frame();
   assert.deepEqual(p.drawn, ["How many?", "×1"]);
+});
+
+/** The Item Box's Combine, at "Combine?" with `held` of each item in the box. */
+function itemBox(o: { room?: number; each?: number; fullAfterGarbage?: boolean } = {}) {
+  const blob = linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...combineObjects()], BLOB, EXTERNS);
+  const cpu = new Cpu();
+  cpu.write(BLOB, blob.image);
+  const hooks = assembleHooks(HOOKS, BLOB, [], undefined, undefined, SITES, [
+    { call: CALL, target: EXTERNS.rf_combine },
+    ...BOX_CALLS,
+  ]);
+  cpu.load(HOOKS, hooks.code);
+  const arg = (k: number) => cpu.reg[4 + k]! >>> 0;
+  cpu.setU32(EXTERNS.rf_save_object, SAVE);
+  cpu.setU32(EXTERNS.rf_log_object, HUD);
+  cpu.setU32(EXTERNS.rf_printer, PRINTER);
+  cpu.setU8(BOX_MENU + 0x39, 3);
+  cpu.setU16(BOX_MENU + 0x88, 12);
+  cpu.setU16(BOX_MENU + 0x8c, 40);
+  cpu.setU32(BOX_MENU + 0x90, RECIPE);
+  cpu.setU16(RECIPE + 2, POTION);
+  cpu.setU8(RECIPE + 5, 4);
+  cpu.setU8(EXTERNS.rf_combine_amounts + 4, o.each ?? 1);
+
+  const held = new Map<number, number>();
+  const ingredients = (item1: number, n1: number, item2: number, n2: number) => {
+    held.set(item1, n1).set(item2, n2);
+    cpu.setU16(BOX_MENU + 0x8a, item1);
+    cpu.setU16(BOX_MENU + 0x8e, item2);
+  };
+  let room = o.room ?? 99;
+  cpu.native.set(EXTERNS.rf_box_count, () => held.get(arg(1)) ?? 0);
+  cpu.native.set(EXTERNS.rf_box_room, () => {
+    assert.equal(arg(1), POTION);
+    return room;
+  });
+  const taken: number[][] = [];
+  cpu.native.set(EXTERNS.rf_box_take, () => {
+    taken.push([arg(1), arg(2), arg(3)]);
+    held.set(arg(1), (held.get(arg(1)) ?? 0) - arg(2));
+    return 0;
+  });
+  const added: number[][] = [];
+  cpu.native.set(EXTERNS.rf_add_to_box, () => {
+    assert.equal(arg(0), SAVE);
+    added.push([arg(1), arg(2), arg(3)]);
+    held.set(arg(1), (held.get(arg(1)) ?? 0) + arg(2));
+    if (o.fullAfterGarbage) room = 0;
+    return 0;
+  });
+  const outcomes: boolean[] = [];
+  const combines: number[][] = [];
+  cpu.native.set(EXTERNS.rf_combine, () => {
+    combines.push([arg(0), arg(2), arg(3), cpu.reg[8]! >>> 0, cpu.reg[9]! >>> 0]);
+    const ok = outcomes.shift() ?? true;
+    cpu.setU8(arg(1), ok ? (o.each ?? 1) : 0);
+    return ok ? POTION : -1;
+  });
+  const log: string[] = [];
+  cpu.native.set(EXTERNS.rf_log_text, () => (log.push(cpu.string(arg(1))), 0));
+  const runs: number[] = [];
+  cpu.native.set(BOX_CALLS[1]!.target, () => {
+    assert.equal(arg(0), BOX_MENU);
+    runs.push(arg(1));
+    return arg(1);
+  });
+  /** The amount the game's draw has for the result. */
+  const shown: number[] = [];
+  cpu.native.set(BOX_CALLS[2]!.target, () => (shown.push(cpu.u8(BOX_MENU + 0x9e)), 0));
+  const drawn: string[] = [];
+  cpu.native.set(EXTERNS.rf_window, () => {
+    assert.equal(arg(0), HUD);
+    drawn.push(`${cpu.u16(arg(1))},${cpu.u16(arg(1) + 2)} ${cpu.string(arg(2))}`);
+    return 0;
+  });
+  cpu.native.set(EXTERNS.rf_print, () => (drawn.push(utf8(cpu.string(cpu.reg[8]! >>> 0))), 0));
+  cpu.native.set(EXTERNS.rf_arrows, () => 0);
+  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  const [, combine, run, draw] = hooks.calls;
+  return {
+    cpu,
+    held,
+    ingredients,
+    outcomes,
+    combines,
+    taken,
+    added,
+    log,
+    runs,
+    shown,
+    drawn,
+    /** A frame of the row with `buttons`: what its run gives back. */
+    frame: (buttons = 0) => {
+      drawn.length = 0;
+      const result = cpu.call(run!, [BOX_MENU, buttons]);
+      cpu.call(draw!, [BOX_MENU]);
+      return result;
+    },
+    /** × on Yes: the row's call of combine(), and the amount it leaves. */
+    combine: () => {
+      const result = cpu.call(combine!, [
+        OBJECT,
+        BOX_MENU + 0x9e,
+        HUNTER,
+        cpu.u16(BOX_MENU + 0x8a),
+      ]);
+      return { result: result | 0, amount: cpu.u8(BOX_MENU + 0x9e) };
+    },
+  };
+}
+
+test("Item Box: the count, and the ingredients the game doesn't take", () => {
+  const b = itemBox();
+  b.ingredients(HERB, 60, MUSHROOM, 45);
+  b.frame();
+  assert.deepEqual(b.drawn, ["28,192 How many?", "×1"]);
+  assert.equal(b.frame(B.right | B.up), B.up, "the game's result, without the count's buttons");
+  assert.deepEqual(b.drawn.slice(1), ["×2"]);
+  b.frame(B.left);
+  b.frame(B.left);
+  assert.deepEqual(b.drawn.slice(1), ["×45"]);
+
+  assert.deepEqual(b.combine(), { result: POTION, amount: 45 });
+  assert.equal(b.combines.length, 45);
+  assert.deepEqual(b.combines[0], [OBJECT, HUNTER, HERB, MUSHROOM, 1], "the box's way");
+  // The game takes the last of each after the call.
+  assert.deepEqual(b.taken, [
+    [HERB, 44, 12],
+    [MUSHROOM, 44, 40],
+  ]);
+  assert.deepEqual(b.added, []);
+  assert.deepEqual(b.log, []);
+});
+
+test("Item Box: the box's room limits it, and from the recipes no slot is named", () => {
+  const b = itemBox({ room: 10, each: 4 });
+  b.ingredients(HERB, 99, MUSHROOM, 99);
+  b.cpu.setU8(BOX_MENU + 0x94, 1);
+  b.frame(B.left);
+  assert.deepEqual(b.drawn.slice(1), ["×2"]);
+  assert.deepEqual(b.combine(), { result: POTION, amount: 8 });
+  assert.deepEqual(b.taken, [
+    [HERB, 1, 0xffff],
+    [MUSHROOM, 1, 0xffff],
+  ]);
+});
+
+test("Item Box: one at most, or something wrong, is the game's own Combine", () => {
+  const one = itemBox();
+  one.ingredients(HERB, 1, MUSHROOM, 45);
+  one.frame(B.right);
+  assert.deepEqual(one.drawn, []);
+  assert.deepEqual(one.runs, [B.right]);
+  assert.deepEqual(one.combine(), { result: POTION, amount: 1 });
+  assert.deepEqual(one.taken, [], "the game takes both");
+
+  const wrong = itemBox();
+  wrong.ingredients(HERB, 9, MUSHROOM, 9);
+  wrong.cpu.setU8(BOX_MENU + 0x9f, 2);
+  wrong.frame(B.right);
+  assert.deepEqual(wrong.drawn, []);
+});
+
+test("Item Box: failures give their Garbage, unless it's in the result's way", () => {
+  const b = itemBox();
+  b.ingredients(HERB, 4, MUSHROOM, 4);
+  b.frame(B.left);
+  b.outcomes.push(true, false, true, false);
+  assert.deepEqual(b.combine(), { result: POTION, amount: 2 });
+  assert.deepEqual(b.added, [[GARBAGE, 2, 0xffff]]);
+  assert.deepEqual(b.log, [], "the log isn't drawn at the box");
+  b.cpu.setU8(BOX_MENU + 0x39, 6);
+  b.frame();
+  assert.deepEqual(b.drawn, ["238,192 Failed:", "2 of 4"], "with the result");
+  b.cpu.setU8(BOX_MENU + 0x39, 3);
+  b.frame();
+  b.cpu.setU8(BOX_MENU + 0x39, 6);
+  b.frame();
+  assert.deepEqual(b.drawn, [], "gone by the next");
+
+  const none = itemBox();
+  none.ingredients(HERB, 3, MUSHROOM, 3);
+  none.frame(B.left);
+  none.outcomes.push(false, false, false);
+  assert.deepEqual(none.combine(), { result: -1, amount: 0 }, "the game gives the first Garbage");
+  assert.deepEqual(none.added, [[GARBAGE, 2, 0xffff]]);
+  // The game gives one and goes on to the result.
+  none.cpu.setU8(BOX_MENU + 0x9e, 1);
+  none.cpu.setU8(BOX_MENU + 0x39, 6);
+  none.frame();
+  assert.equal(none.shown.at(-1), 3, "the result shows them all");
+  assert.deepEqual(none.drawn, ["238,192 Failed:", "3 of 3"]);
+
+  const full = itemBox({ fullAfterGarbage: true });
+  full.ingredients(HERB, 3, MUSHROOM, 3);
+  full.frame(B.left);
+  full.outcomes.push(true, false, true);
+  assert.deepEqual(full.combine(), { result: POTION, amount: 2 });
+  assert.equal(full.held.get(GARBAGE), 0, "taken out again");
+});
+
+test("Item Box: a new pair of ingredients starts again at one", () => {
+  const b = itemBox();
+  b.ingredients(HERB, 5, MUSHROOM, 5);
+  b.frame(B.right);
+  b.cpu.setU8(BOX_MENU + 0x39, 6);
+  b.frame();
+  assert.deepEqual(b.drawn, [], "only at Combine?");
+  b.cpu.setU8(BOX_MENU + 0x39, 3);
+  b.frame();
+  assert.deepEqual(b.drawn.slice(1), ["×2"], "kept for ×'s repeat");
+  b.cpu.setU8(BOX_MENU + 0x39, 1);
+  b.frame();
+  b.cpu.setU8(BOX_MENU + 0x39, 3);
+  b.frame();
+  assert.deepEqual(b.drawn.slice(1), ["×1"]);
+});
+
+test("without the game's printer, neither window is drawn", () => {
+  const p = pouch();
+  p.ingredients(HERB, 5, MUSHROOM, 5);
+  p.cpu.setU32(EXTERNS.rf_printer, 0);
+  p.frame();
+  assert.deepEqual(p.drawn, []);
+
+  const b = itemBox();
+  b.ingredients(HERB, 5, MUSHROOM, 5);
+  b.cpu.setU32(EXTERNS.rf_printer, 0);
+  b.frame();
+  assert.deepEqual(b.drawn, []);
+});
+
+/** lobby_task's words that prepareBoxCombine reads (EU's, at made-up addresses). */
+const LOBBY = 0x09a5f200;
+const AT = {
+  runCall: LOBBY + 0x100,
+  drawCall: LOBBY + 0x200,
+  run: LOBBY + 0x1000,
+  room: LOBBY + 0x1040,
+  combine: LOBBY + 0x1100,
+  take: LOBBY + 0x1120,
+  draw: LOBBY + 0x2000,
+  amount: LOBBY + 0x2100,
+  count: LOBBY + 0x2200,
+};
+const ENTRY = 0x27bdffd0; // addiu $sp, $sp, -0x30
+const LOBBY_WORDS: Record<keyof typeof AT, readonly number[]> = {
+  runCall: [jalTo(AT.run)],
+  drawCall: [jalTo(AT.draw)],
+  run: [ENTRY],
+  room: [0x94650002, jalTo(EXTERNS.rf_box_room)],
+  combine: [0x2665009e, jalTo(EXTERNS.rf_combine), 0x24090001],
+  take: [jalTo(EXTERNS.rf_box_take), 0x3407ffff],
+  draw: [ENTRY],
+  amount: [0x9212009e, 0x10000002, 0x24110007, 0x24120001],
+  count: [jalTo(EXTERNS.rf_box_count), 0x96050096],
+};
+
+/** The reward screen's box calls, as findBoxCalls has them. */
+const BOX_FUNCTIONS = { rf_add_to_box: EXTERNS.rf_add_to_box };
+
+function lobby(without?: keyof typeof AT) {
+  const buf = Buffer.alloc(0x4000);
+  for (const name of Object.keys(AT) as (keyof typeof AT)[]) {
+    if (name === without) continue;
+    LOBBY_WORDS[name].forEach((w, k) => buf.writeUInt32LE(w >>> 0, AT[name] - LOBBY + k * 4));
+  }
+  const overlay = { index: 0, ovl: { reader: { buf }, loadBase: LOBBY } };
+  return { buf, overlay: overlay as unknown as LoadedOverlay };
+}
+
+test("Item Box: the finder's calls, in the blob's order, and the box's functions", () => {
+  const { buf, overlay } = lobby();
+  const box = prepareBoxCombine(overlay, EXTERNS.rf_combine, BOX_FUNCTIONS);
+  assert.equal(box.why, null);
+  assert.deepEqual(
+    box.calls.map(({ call, target }) => ({ call, target })),
+    [
+      { call: AT.combine + 4, target: EXTERNS.rf_combine },
+      { call: AT.runCall, target: AT.run },
+      { call: AT.drawCall, target: AT.draw },
+    ],
+  );
+  assert.ok(box.calls.every((c) => c.overlay === overlay));
+  assert.deepEqual(box.externs, {
+    rf_add_to_box: EXTERNS.rf_add_to_box,
+    rf_box_take: EXTERNS.rf_box_take,
+    rf_box_room: EXTERNS.rf_box_room,
+    rf_box_count: EXTERNS.rf_box_count,
+  });
+
+  const patched = Buffer.from(buf);
+  box.patch(patched);
+  const one = AT.amount - LOBBY + 12;
+  assert.equal(patched.readUInt32LE(one), 0x9212009e, "Garbage's amount is the result's");
+  patched.writeUInt32LE(0x24120001, one);
+  assert.ok(patched.equals(buf), "and nothing else changes");
+});
+
+test("Item Box: where it doesn't match, the pouch's goes in without it", () => {
+  for (const name of Object.keys(AT) as (keyof typeof AT)[]) {
+    // Without its entry a function's start is the one before it, or none.
+    const { buf, overlay } = lobby(name);
+    const box = prepareBoxCombine(overlay, EXTERNS.rf_combine, BOX_FUNCTIONS);
+    assert.match(box.why ?? "", /doesn't match/, name);
+    assert.deepEqual(box.calls, [], name);
+    assert.equal(box.externs.rf_box_combine_site, NO_SITE, name);
+    const before = Buffer.from(buf);
+    box.patch(buf);
+    assert.ok(buf.equals(before), name);
+    // The blob still links, and the report says what's missing.
+    const externs = { ...EXTERNS, ...box.externs };
+    linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...combineObjects()], BLOB, externs);
+    const report = combineReport({ externs, calls: [], box });
+    assert.match(report.summary!, /not at the Item Box/);
+  }
+  const noAdd = prepareBoxCombine(lobby().overlay, EXTERNS.rf_combine, "no reward screen");
+  assert.equal(noAdd.why, "no reward screen");
+  assert.deepEqual(noAdd.calls, []);
 });

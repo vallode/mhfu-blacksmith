@@ -484,7 +484,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     key: "pouch.bulkCombine",
     section: "Item pouch",
     label: "Bulk combine",
-    help: 'The item pouch\'s Combine asks how many at "Combine?": left and right pick up to what the ingredients and the pouch allow, and × on Yes combines them all at once.',
+    help: "The item pouch's Combine and the Item Box's ask how many at \"Combine?\": left and right pick up to what the ingredients and the pouch or box allow, and × on Yes combines them all at once.",
     type: { kind: "boolean" },
     default: true,
   },
