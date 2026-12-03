@@ -61,13 +61,25 @@ export interface PlaceQuest {
   rank: string | null;
 }
 
+/** The points of one kind that give an item: the ones that run out, or the ones that never do. */
+export interface GatherPoints {
+  kind: GatherKind;
+  areas: number[];
+  /** How many such points there are; absent, with `gathers`, for fishing */
+  spots?: number;
+  /** The fewest and most times each can be gathered, or null if they never run out */
+  gathers?: [number, number] | null;
+  /** Their best chance per gather, where it is below the place's */
+  chance?: number;
+}
+
 /** An item's gathering points on one map, under one rank or quest board. */
 export interface GatherPlace {
   /** "Low Rank", "G Rank", "Training School", … */
   group: string;
   map: string;
   /** Each kind of point that gives it, with its areas (0 is the Base Camp). */
-  points: { kind: GatherKind; areas: number[] }[];
+  points: GatherPoints[];
   /** Best chance per gather, in percent */
   chance: number;
   /** Set when only these quests' points on the map give it, not the map's usual points */
@@ -133,25 +145,55 @@ const KIND_ORDER: GatherKind[] = ["gather", "mine", "bug", "fish"];
 
 type Layout = GatheringFile["layouts"][number];
 
+interface Found {
+  /** By kind, and whether the points run out */
+  points: Map<string, GatherPoints & { best: number }>;
+  /** The best chance of the unlimited points, by kind and area */
+  unlimited: Map<string, number>;
+  chance: number;
+  drawn: boolean;
+}
+
 /**
- * One item's points in a layout: kind -> areas, the best chance, and
- * whether the layout's map draws any of them.
+ * Each item's points in a layout, the best chance, and whether the layout's
+ * map draws any of them. Fishing points never run out, so only the others
+ * say how often they can be gathered.
  */
 function pointsIn(layout: Layout, itemId: (name: string) => number | undefined) {
-  const out = new Map<
-    number,
-    { kinds: Map<GatherKind, Set<number>>; chance: number; drawn: boolean }
-  >();
+  const out = new Map<number, Found>();
   for (const { area: index, nodes } of layout.areas) {
     const area = areaNumber(layout.texture, index);
     for (const node of nodes) {
+      const { kind, count, gathers, most_gathers: most } = node;
+      const endless = kind !== "fish" && gathers === null;
       for (const { item, chance } of node.items) {
         const id = itemId(item);
         if (id === undefined || chance <= 0) continue;
-        const e = out.get(id) ?? { kinds: new Map(), chance: 0, drawn: false };
+        const e: Found = out.get(id) ?? {
+          points: new Map(),
+          unlimited: new Map(),
+          chance: 0,
+          drawn: false,
+        };
         out.set(id, e);
-        const areas = e.kinds.get(node.kind) ?? new Set<number>();
-        e.kinds.set(node.kind, areas.add(area));
+        const key = `${KIND_ORDER.indexOf(kind)}${endless ? 1 : 0}`;
+        let p = e.points.get(key);
+        if (!p) {
+          p = { kind, areas: [], best: 0 };
+          e.points.set(key, p);
+        }
+        if (!p.areas.includes(area)) p.areas.push(area);
+        p.best = Math.max(p.best, chance);
+        if (endless) {
+          const at = `${kind}|${area}`;
+          e.unlimited.set(at, Math.max(e.unlimited.get(at) ?? 0, chance));
+          p.spots = (p.spots ?? 0) + count;
+          p.gathers = null;
+        } else if (kind !== "fish" && typeof gathers === "number" && typeof most === "number") {
+          p.spots = (p.spots ?? 0) + count;
+          const [low, high] = p.gathers ?? [gathers, most];
+          p.gathers = [Math.min(low, gathers), Math.max(high, most)];
+        }
         e.chance = Math.max(e.chance, chance);
         // A secret area off the art is listed under the map, so it counts too.
         e.drawn ||= !!layout.texture && ((node.positions?.length ?? 0) > 0 || area === SECRET_AREA);
@@ -162,10 +204,30 @@ function pointsIn(layout: Layout, itemId: (name: string) => number | undefined) 
 }
 
 /**
+ * Whether another set's unlimited points are worth listing beside the usual
+ * ones: one is of a kind and area the usual set has none at, or is better.
+ */
+function addsUnlimited(found: Found, usual: Found): boolean {
+  return [...found.unlimited].some(([at, chance]) => chance > (usual.unlimited.get(at) ?? 0));
+}
+
+/** A place's points in listing order, and its best chance. */
+function placePoints(found: (GatherPoints & { best: number })[]) {
+  const chance = Math.max(...found.map((p) => p.best));
+  const points = found.map(({ best, ...p }): GatherPoints => ({
+    ...p,
+    areas: [...p.areas].sort((a, b) => a - b),
+    ...(best < chance && { chance: best }),
+  }));
+  return { points, chance };
+}
+
+/**
  * Every item's places, by item ID. Gathering is grouped by quest rank (or
  * board), then map: a map's usual points are the set the most quests in the
  * group use there. Another set on the map (a gathering quest's, say) only
- * adds a row, naming its quests, for items the usual set doesn't give.
+ * adds a row, naming its quests, for items the usual set doesn't give, or
+ * where it has unlimited points the usual set doesn't match.
  * Hidden quests (`isHiddenQuest`) don't count, nor do the downloaded Event
  * and Challenge Quests: no copy of the game has them, so their points aren't
  * a place to go.
@@ -211,16 +273,15 @@ export function buildItemPlaces(
     const usual = pointsIn(uses[0]![0], itemId);
     uses.forEach(([layout, ids], i) => {
       const found = i === 0 ? usual : pointsIn(layout, itemId);
-      for (const [id, { kinds, chance, drawn }] of found) {
-        if (i > 0 && usual.has(id)) continue;
+      for (const [id, here] of found) {
+        const known = i > 0 ? usual.get(id) : undefined;
+        if (known && !addsUnlimited(here, known)) continue;
+        const { points: byKey, drawn } = here;
+        const list = [...byKey].sort(([a], [b]) => a.localeCompare(b)).map(([, p]) => p);
         entry(id).gathering.push({
           group,
           map,
-          points: KIND_ORDER.filter((k) => kinds.has(k)).map((kind) => ({
-            kind,
-            areas: [...kinds.get(kind)!].sort((a, b) => a - b),
-          })),
-          chance,
+          ...placePoints(list),
           ...(i > 0 && { quests: [...ids].sort((a, b) => a - b) }),
           ...(drawn && { mapQuest: Math.min(...ids) }),
         });
@@ -287,13 +348,6 @@ export function shopStagesLabel({ stages, stageCount }: ShopPlace): string {
   return `${stages.length === 1 ? "Stage" : "Stages"} ${list} of ${stageCount}`;
 }
 
-const KIND_LABELS: Record<GatherKind, string> = {
-  gather: "Gathering",
-  mine: "Mining",
-  bug: "Bugs",
-  fish: "Fishing",
-};
-
 const FARM_SPOT_LABELS: Record<FarmSpot, string> = {
   mining: "Mining",
   insects: "Bugs",
@@ -309,28 +363,16 @@ export function farmPlaceLabel({ spot, gathers, mostGathers }: FarmPlace): strin
   return `${FARM_SPOT_LABELS[spot]} · ${count} per quest`;
 }
 
-/** "Mining: areas 2, 5 · Gathering: Base Camp, area 3" */
-export function gatherPointsLabel(points: GatherPlace["points"]): string {
-  return points
-    .map(({ kind, areas }) => {
-      const numbered = areas.filter((a) => a > 0);
-      const parts = [
-        ...(areas.includes(0) ? ["Base Camp"] : []),
-        ...(numbered.length > 0
-          ? [`area${numbered.length > 1 ? "s" : ""} ${numbered.join(", ")}`]
-          : []),
-        ...(areas.some((a) => a < 0) ? ["Secret Area"] : []),
-      ];
-      return `${KIND_LABELS[kind]}: ${parts.join(", ")}`;
-    })
-    .join(" · ");
-}
-
 // ---------------------------------------------------------------------------
 // public/data/item-places.json: the same, with names and lists interned
 // ---------------------------------------------------------------------------
 
-/** [group, map, chance, points ("g1,7|m0,3": kind letter, then areas), quests?] */
+/**
+ * [group, map, chance, points, quests?]. Points are "m1,7;5;2-8|g6;1;*": kind
+ * letter and areas, then how many points and their gathers ("*" never runs
+ * out; both empty for fishing), and their chance where it is below the
+ * place's.
+ */
 type GatherTuple = [number, number, number, string, number[]?];
 /** [group * 32 + map, [[point, [packed fish, ...]], ...]] */
 type FishTuple = [number, [number, number[]][]];
@@ -389,6 +431,25 @@ const CHANCE_STRIDE = 128;
 /** Group and map are packed into one number; no map table has 32 entries. */
 const MAP_STRIDE = 32;
 
+function encodePoints({ kind, areas, spots, gathers, chance }: GatherPoints): string {
+  const count = gathers === undefined ? "" : gathers === null ? "*" : gathers.join("-");
+  const parts = [KIND_LETTERS[kind] + areas.join(","), `${spots ?? ""}`, count, `${chance ?? ""}`];
+  return parts.join(";").replace(/;+$/, "");
+}
+
+function decodePoints(text: string): GatherPoints {
+  const [where = "", spots, gathers, chance] = text.split(";");
+  return {
+    kind: LETTER_KINDS[where[0]!]!,
+    areas: where.slice(1).split(",").map(Number),
+    ...(gathers && {
+      spots: Number(spots),
+      gathers: gathers === "*" ? null : (gathers.split("-").map(Number) as [number, number]),
+    }),
+    ...(chance && { chance: Number(chance) }),
+  };
+}
+
 export function encodeItemPlaces(places: Map<number, ItemPlaces>): ItemPlacesBundle {
   const intern = (list: string[], index: Map<string, number>, value: string) => {
     let i = index.get(value);
@@ -416,7 +477,7 @@ export function encodeItemPlaces(places: Map<number, ItemPlaces>): ItemPlacesBun
   )) {
     const g: GatherTuple[] = [];
     for (const p of gathering) {
-      const points = p.points.map((pt) => KIND_LETTERS[pt.kind] + pt.areas.join(",")).join("|");
+      const points = p.points.map(encodePoints).join("|");
       const group = intern(groups, groupIndex, p.group);
       const map = intern(maps, mapIndex, p.map);
       if (isSharedFish(p)) {
@@ -498,11 +559,7 @@ function isSharedFish(p: GatherPlace): boolean {
 
 export function decodeItemPlaces(bundle: ItemPlacesBundle): Map<number, ItemPlaces> {
   const unmapped = new Set(bundle.unmapped);
-  const pointsOf = (points: string): GatherPlace["points"] =>
-    points.split("|").map((pt) => ({
-      kind: LETTER_KINDS[pt[0]!]!,
-      areas: pt.slice(1).split(",").map(Number),
-    }));
+  const pointsOf = (points: string) => points.split("|").map(decodePoints);
   const fishPointAreas = (bundle.fishPoints ?? "").split("|");
   const fishByItem = new Map<number, GatherPlace[]>();
   for (const [groupMap, tables] of bundle.fishing ?? []) {
