@@ -737,6 +737,26 @@ test("the goal lines fit EU's longest, five languages; a line too long to copy s
   assert.equal(goal(5), lines[5], "too long: left as it was");
 });
 
+test("a goal line after the buffer is exactly full stays", () => {
+  const { q } = questOffering(penalty(/^Deliver twice/), 1, "delivery");
+  // Two lines of 159 bytes and their ends fill all 320; the third is only the number.
+  const lines = [`10 ${"E".repeat(156)}`, `10 ${"D".repeat(156)}`, "10"];
+  const table = 0x880;
+  q.cpu.fill(HEADER + table, 28, 0);
+  lines.forEach((line, n) => {
+    const block = 0x900 + n * 0x100;
+    q.cpu.fill(HEADER + block, 0x20, 0);
+    q.cpu.write(HEADER + block + 0x20, Buffer.from(line + "\0"));
+    q.cpu.setU32(HEADER + block + 4, block + 0x20);
+    q.cpu.setU32(HEADER + table + n * 4, block);
+  });
+  q.cpu.setU32(HEADER + 0x60, table);
+  take(q, penalty(/^Deliver twice/));
+  const offsets = lines.map((_, n) => q.cpu.u32(HEADER + 0x900 + n * 0x100 + 4));
+  assert.equal(offsets[1]! - offsets[0]!, 160, "the first two are copied, end to end");
+  assert.equal(offsets[2], 0xb20, "no room: left as it was");
+});
+
 test("a delivery the quest's goals don't hold changes neither the file nor its text", () => {
   const { q } = questOffering(penalty(/^Deliver twice/), 1, "delivery");
   // Another item in the goals: the game would still ask for 10.

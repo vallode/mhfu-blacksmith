@@ -1001,6 +1001,7 @@ static u32 digit_at(const u8 *s, int wide) {
  */
 static char *renumber(const u8 *line, u32 was, u32 now) {
   const u32 start = goals_at;
+  if (start >= sizeof goals - 1) return 0; /* full */
   u32 out = start, found = 0, i = 0;
   while (line[i] && i < 160) {
     int wide = line[i] == 0xef;
