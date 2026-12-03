@@ -25,7 +25,7 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
-    version: "2026.12.03.6",
+    version: "2026.12.03.7",
     savesCarryOver: true,
     changes: [
       {
@@ -35,6 +35,16 @@ export const RELEASES: readonly Release[] = [
       {
         option: "pact.enabled",
         text: "On gathering quests, pacts mostly pay what you can gather there (ores, bugs, mushrooms) and equipment made from it, not the parts and equipment of a large monster that happens to be about.",
+      },
+    ],
+  },
+  {
+    version: "2026.12.03.6",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "monsterAi.scent",
+        text: "New: Khezu hunts by scent. Khezu and Red Khezu notice you from any side, and Smoke Bombs do nothing to them. A Dung Bomb takes their nose away: they finish their move, then search for you for 10 seconds, unless you hit them. Each one after that works for less time.",
       },
     ],
   },
