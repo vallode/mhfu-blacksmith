@@ -439,6 +439,10 @@ export function preparePerks(
   } else {
     externs.rf_perks_gathering = 1;
     Object.assign(externs, gathering.externs);
+    notes.push(...gathering.notes);
+    if (typeof vitals === "string") {
+      notes.push("The gather cue shows without its background and □ button.");
+    }
   }
 
   // The Field Pouch's stacks, paint and sturdier tools.

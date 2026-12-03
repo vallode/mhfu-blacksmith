@@ -19,8 +19,8 @@
  *
  * What it found (EU; JP (FUC) is the same code lower down; every address is
  * found by signature on both, src/patches/perks-gathering.ts):
- * - The hand gather completes in game_task 0x09AAAA40: it finds the nearest
- *   node with `get_area_nodes(quest, hunter + 0x29A)` (0x08869570), rolls its
+ * - The hand gather completes in game_task 0x09AAAA40: it takes the first
+ *   node the hunter stands in of those `get_area_nodes(quest, hunter + 0x29A)` (0x08869570), rolls its
  *   item with `roll(quest, index)` (0x08870AC4) and counts it down at node
  *   +0x12 (u16 gathers left; 0xFF endless), the pacing count at +0x16.
  * - A node is 24 bytes: x, y, z, radius; item table index at +0x10 (low 15
@@ -215,6 +215,239 @@ int gathering_call(u8 *arg) {
   return 1;
 }
 
+/*
+ * Gather spot cue: while the hunter stands in a gathering, mining, bug or
+ * fishing spot, its icon (a Herb, an Iron Pickaxe, a Net or a Worm) and the □
+ * button float above the hunter's head on a hexagon like the item pouch's, the □
+ * (the HUD's own sprite, shrunk) over the icon's lower right. It shows only
+ * while the hunter is in an action the game takes a gather from (below). Of
+ * the points the hunter stands in, the game takes the first in the list: that
+ * one shows if it has gathers left, else a fishing spot does. A point's test
+ * is the game's (game_task
+ * 0x09AAAA40): the hunter's position at +0x200/+0x204/+0x208 against the
+ * node's x, y, z and radius, height within y - 200 <= h < y + 100, flat
+ * distance within the radius. A fishing spot's is the game's own zone test.
+ * It doesn't ask for a pickaxe, net or bait. The head's place on screen is
+ * the game's own projection (damage numbers').
+ */
+static u32 surveys_mul(u32 a, u32 b);
+static u32 surveys_sub(u32 a, u32 b);
+static u32 surveys_add(u32 a, u32 b);
+static int surveys_lt(u32 a, u32 b);
+static s32 surveys_int(u32 a);
+/* Damage numbers' finds, the camera and its projection; weak, 0 on a disc where they weren't found. */
+extern u8 *const rf_camera[] __attribute__((weak));
+extern const u8 rf_project[] __attribute__((weak));
+/* The HUD's stretched sprite, the Vitals track's find (perks-vitals.c): 0 where Vitals is left out,
+ * and the cue is then the bare icon, without the hexagon and □. */
+extern const u8 rf_perks_vitals_hud_sprite[]; /* sprite(hud, x, y, w, h, sprite) */
+/* The hexagon's art is on the HUD sheet (src/patches/gather-cue-art.ts), weak: 0 where it isn't. */
+extern const u8 rf_gathering_cue_art[] __attribute__((weak));
+extern const u8 rf_perks_vitals_hud_sprites[]; /* the table `sprite` indexes */
+/* The stage's action-zone test, weak: 0 where it wasn't found (no fishing cue), and the global
+ * holding the stage manager it asks, which it follows without a null check. */
+extern const u8 rf_fishing_zone[] __attribute__((weak));
+extern const u32 rf_fishing_stage[] __attribute__((weak));
+/* game_task.ovl's load address: the zone test lives in it, and the HUD also draws without it. */
+extern const u8 rf_gathering_game_task[];
+
+#define CUE_POS_X 0x200
+#define CUE_POS_Y 0x204
+#define CUE_POS_Z 0x208
+#define CUE_BELOW 0x43480000u /* 200.0 */
+#define CUE_ABOVE 0x42c80000u /* 100.0 */
+#define CUE_HEAD 0x43520000u  /* 210.0: above the feet, just over the head */
+#define CUE_HUD_FLAGS 0x1194
+#define CUE_GAUGES_HIDDEN 2
+#define CUE_BACK 30          /* the hexagon behind the icon */
+#define CUE_STRIPS 5
+#define CUE_STRIP (CUE_BACK / CUE_STRIPS)
+#define CUE_BACK_SPRITE 36   /* without the art: the item pouch's hexagon, shrunk from its 40 */
+#define CUE_ICON 22          /* the item icon */
+#define CUE_BUTTON 10        /* the □, shrunk from its 16 */
+#define CUE_OVERLAP 8        /* how far the □ sits over the icon's right edge */
+#define CUE_SQUARE_SPRITE 53 /* the HUD's button sprites: 50 ○, 51 ×, 52 △, 53 □ */
+#define KIND_MINE 3
+#define KIND_BUG 4
+#define CUE_ITEM_HAND 163 /* Herb */
+#define CUE_ITEM_MINE 145 /* Iron Pickaxe */
+#define CUE_ITEM_BUG 76   /* Net */
+#define CUE_ITEM_FISH 137 /* Worm */
+#define ZONE_FISHING 0x17
+#define CUE_ACTION_GROUP 0x298 /* 0: the weapon sheathed */
+#define CUE_ACTION 0x299
+#define CUE_FLAGS 0x48c
+#define CUE_NO_HAND 0x100 /* in them: the game starts no hand gather */
+
+/* The sheathed (group 0) actions whose handlers in the game's dispatcher (game_task 0x09A9A8E0)
+ * run the field input that starts a gather (0x09AA6D70, through 0x09AA5170 or 0x09AA9148): standing,
+ * running and the like, not gathering, carving, rolling or being knocked about. */
+static const u8 cue_actions[] = {0,  1,  3,  7,  8,  18, 19, 26, 29, 31,  32,
+                                 34, 36, 44, 59, 61, 63, 69, 70, 73, 116, 118};
+
+static int cue_ready(const u8 *hunter) {
+  if (hunter[CUE_ACTION_GROUP]) return 0;
+  for (u32 k = 0; k < sizeof cue_actions; k++) {
+    if (hunter[CUE_ACTION] == cue_actions[k]) return 1;
+  }
+  return 0;
+}
+
+/* The point the game would take: the first the hunter stands in, if it has gathers left; else 0. */
+static u8 *cue_node(u8 *hunter, u8 *quest) {
+  u8 *node = ((u8 * (*)(u8 *, u32)) rf_gathering_nodes)(quest, *(u16 *)(hunter + HUNTER_AREA));
+  if (!node) return 0;
+  const u32 hx = *(u32 *)(hunter + CUE_POS_X), hy = *(u32 *)(hunter + CUE_POS_Y),
+            hz = *(u32 *)(hunter + CUE_POS_Z);
+  for (; *(u32 *)node != NODE_END; node += NODE_STRIDE) {
+    const u32 ny = *(u32 *)(node + 4);
+    if (surveys_lt(hy, surveys_sub(ny, CUE_BELOW)) || !surveys_lt(hy, surveys_add(ny, CUE_ABOVE))) {
+      continue;
+    }
+    const u32 dx = surveys_sub(hx, *(u32 *)node), dz = surveys_sub(hz, *(u32 *)(node + 8));
+    const u32 r = *(u32 *)(node + 12);
+    if (surveys_lt(surveys_mul(r, r), surveys_add(surveys_mul(dx, dx), surveys_mul(dz, dz)))) {
+      continue;
+    }
+    return *(u16 *)(node + NODE_COUNT) ? node : 0;
+  }
+  return 0;
+}
+
+static u32 cue_screen[4] __attribute__((aligned(16)));
+static u32 cue_head[4] __attribute__((aligned(16)));
+
+/* Where the hunter's head shows on screen, over the stretched scene; 0 off it. */
+static int cue_project(u8 *hunter, s32 *x, s32 *y) {
+  if (!rf_camera || !rf_project) return 0;
+  u8 *camera = *rf_camera;
+  if (!camera) return 0;
+  cue_head[0] = *(u32 *)(hunter + CUE_POS_X);
+  cue_head[1] = surveys_add(*(u32 *)(hunter + CUE_POS_Y), CUE_HEAD);
+  cue_head[2] = *(u32 *)(hunter + CUE_POS_Z);
+  cue_head[3] = 0x3f800000u;
+  if (rf_ratio_hold) rf_ratio_hold();
+  ((void (*)(u8 *, u32 *, const u32 *))rf_project)(camera, cue_screen, cue_head);
+  if (rf_ratio_done) rf_ratio_done();
+  if ((cue_screen[3] >> 31) || !(cue_screen[3] & 0x7fffffff) || (cue_screen[2] >> 31)) return 0;
+  /* In sixteenths of a pixel; the caller smooths them. */
+  *x = surveys_int(surveys_mul(cue_screen[0], 0x41800000u));
+  *y = surveys_int(surveys_mul(cue_screen[1], 0x41800000u));
+  if (*x < 16 * 16 || *x > 464 * 16 || *y < 16 * 16 || *y > 256 * 16) return 0;
+  return 1;
+}
+
+static u32 cue_zone_pos[4] __attribute__((aligned(16)));
+
+/* Whether the hunter stands in a fishing spot, by the game's own zone test. */
+static int cue_fishing(u8 *hunter) {
+  if (!rf_fishing_zone || !rf_fishing_stage) return 0;
+  /* The manager, its object and the object's vtable, as the test follows them. */
+  const u32 *manager = (const u32 *)rf_fishing_stage[0];
+  if (!manager || !manager[0] || !*(const u32 *)manager[0]) return 0;
+  u16 aux = 0;
+  u8 byte = 0;
+  const u32 zone = ((u32(*)(u8 *, u32 *, u16 *, u8 *))rf_fishing_zone)(hunter, cue_zone_pos, &aux, &byte);
+  return (zone & 0xffff) == ZONE_FISHING;
+}
+
+/* The cue's smoothed screen place (cue_s*, in sixteenths of a pixel), the pixel it's drawn at
+ * (cue_d*), and whether it was drawn this frame, so the next one smooths on from it. */
+static s32 cue_sx, cue_sy, cue_dx, cue_dy;
+static int cue_shown;
+
+static int cue_game_task_loaded(void) {
+  const u32 *name = (const u32 *)(rf_gathering_game_task + 0x20);
+  return name[0] == 0x656d6167 && name[1] == 0x7361745f; /* "game_tas" */
+}
+
+/* The hexagon's strips on the HUD sheet, top to bottom, as sprite records in the table's 12-byte
+ * format (gather-cue-art.ts's places). */
+#define CUE_RECORD(u, v) {u, v, CUE_BACK, CUE_STRIP, 0x8001, 0}
+static const struct {
+  u16 u, v, w, h, texture, set;
+} __attribute__((aligned(4))) cue_strips[CUE_STRIPS] = {
+    CUE_RECORD(31, 151), CUE_RECORD(9, 159), CUE_RECORD(41, 159),
+    CUE_RECORD(1, 201),  CUE_RECORD(33, 201),
+};
+
+/* The hexagon, its foot at x, y. */
+static void cue_back(u8 *hud, s32 x, s32 y) {
+  if (!rf_gathering_cue_art) {
+    rf_call8(rf_perks_vitals_hud_sprite, (u32)hud, (u32)(x - CUE_BACK / 2), (u32)(y - CUE_BACK),
+             CUE_BACK, CUE_BACK, CUE_BACK_SPRITE, 0, 0);
+    return;
+  }
+  for (u32 k = 0; k < CUE_STRIPS; k++) {
+    /* The index the routine turns into the record: index × 12 wraps to its offset. */
+    const u32 sprite =
+        (((u32)&cue_strips[k] - (u32)rf_perks_vitals_hud_sprites) >> 2) * 0xaaaaaaabu;
+    rf_call8(rf_perks_vitals_hud_sprite, (u32)hud, (u32)(x - CUE_BACK / 2),
+             (u32)(y - CUE_BACK + (s32)k * CUE_STRIP), CUE_BACK, CUE_STRIP, sprite, 0, 0);
+  }
+}
+
+static void gather_cue_draw(u8 *hud, int was_shown);
+
+static void gather_cue(u8 *hud) {
+  const int was = cue_shown;
+  cue_shown = 0;
+  gather_cue_draw(hud, was);
+}
+
+static void gather_cue_draw(u8 *hud, int was_shown) {
+  if (!(u32)rf_perks_gathering || !hud || !cue_game_task_loaded()) return;
+  if (*(u32 *)(hud + CUE_HUD_FLAGS) & CUE_GAUGES_HIDDEN) return;
+  u8 *hunter = *(u8 **)(hud + HUD_HUNTER);
+  u8 *quest = *rf_gathering_quest;
+  if (!hunter || !quest || !cue_ready(hunter)) return;
+  u8 *node = cue_node(hunter, quest);
+  if (node && *(u16 *)(node + NODE_KIND) == KIND_HAND && (*(u32 *)(hunter + CUE_FLAGS) & CUE_NO_HAND)) {
+    return;
+  }
+  const int fishing = !node && cue_fishing(hunter);
+  if (!node && !fishing) return;
+  s32 x, y;
+  if (!cue_project(hunter, &x, &y)) return;
+  /* The hunter's place steps from frame to frame, so the cue follows it a half step behind, in
+   * sixteenths of a pixel, and starts on the spot when it appears or jumps (a new area, a camera cut). */
+  {
+    const s32 tx = x, ty = y, jx = tx - cue_sx, jy = ty - cue_sy;
+    if (!was_shown || jx > 640 || jx < -640 || jy > 640 || jy < -640) {
+      cue_sx = tx;
+      cue_sy = ty;
+    } else {
+      cue_sx += jx / 2;
+      cue_sy += jy / 2;
+    }
+    /* The pixels it's drawn at only change once the smoothed place is a clear pixel and a half away,
+     * so it doesn't shuffle a pixel to and fro when it's nearly still. */
+    if (!was_shown || cue_sx - cue_dx * 16 > 24 || cue_sx - cue_dx * 16 < -24) cue_dx = (cue_sx + 8) / 16;
+    if (!was_shown || cue_sy - cue_dy * 16 > 24 || cue_sy - cue_dy * 16 < -24) cue_dy = (cue_sy + 8) / 16;
+    cue_shown = 1;
+    x = cue_dx;
+    y = cue_dy;
+  }
+  const u16 kind = node ? *(u16 *)(node + NODE_KIND) : 0;
+  const u32 item = fishing ? CUE_ITEM_FISH
+                   : kind == KIND_MINE ? CUE_ITEM_MINE
+                   : kind == KIND_BUG  ? CUE_ITEM_BUG
+                                       : CUE_ITEM_HAND;
+  /* The icon sits in the middle of the hexagon, whose foot is over the head. */
+  const s32 inset = (CUE_BACK - CUE_ICON) / 2;
+  const s32 left = x - CUE_ICON / 2, bottom = y - inset;
+  /* All sprites: a squashed screen ratio squashes them towards their own spot. */
+  if (rf_ratio_about) rf_ratio_about(x, y);
+  if ((u32)rf_perks_vitals_hud_sprite) cue_back(hud, x, y);
+  rf_call8(rf_item_icon, (u32)hud, item, (u32)left, (u32)(bottom - CUE_ICON), CUE_ICON, CUE_ICON, 0,
+           255);
+  if ((u32)rf_perks_vitals_hud_sprite) {
+    rf_call8(rf_perks_vitals_hud_sprite, (u32)hud, (u32)(left + CUE_ICON - CUE_OVERLAP),
+             (u32)(bottom - CUE_BUTTON + 1), CUE_BUTTON, CUE_BUTTON, CUE_SQUARE_SPRITE, 0, 0);
+  }
+  if (rf_ratio_done) rf_ratio_done();
+}
+
 /* The gathering perks, while this disc's code was found. */
 static int gathering_built(u32 p) {
   if (!(u32)rf_perks_gathering) return 0;
@@ -228,4 +461,5 @@ static void gathering_init(void) {
   if (!(u32)rf_perks_gathering) return;
   rf_on(RF_HOOK_QUEST_FRAME, gather_frame);
   rf_on(RF_HOOK_REWARDS, rewards);
+  rf_on(RF_HOOK_HUD, gather_cue);
 }
