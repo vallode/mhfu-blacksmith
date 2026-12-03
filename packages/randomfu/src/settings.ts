@@ -1799,9 +1799,8 @@ export function encodeSettings(settings: Settings): string {
 }
 
 /**
- * Options added on by default whose default changes what a disc does in a way
- * a player could lose by (Poogie's luck caps received Guild Cards): settings
- * made before one existed keep the value that matches what they made then.
+ * Options added on by default that settings made before they existed keep
+ * off: the value that matches what they made then.
  */
 const ADDED: { key: OptionKey; version: number; before: Settings[OptionKey] }[] = [
   { key: "poogie.enabled", version: 15, before: false },
@@ -1890,7 +1889,7 @@ export const PRESETS: readonly Preset[] = [
     name: "QoL only",
     points: [
       "Shuffles and randomizes nothing: items, monsters, equipment and numbers stay as on the disc",
-      "Adds Send All to Item Box, the smithy's improve pips, harvest all at Pokke Farm, bulk combine, photo mode, key quest marks and gathering nodes on the area map; all but the map's code caps received Guild Cards at 3",
+      "Adds Send All to Item Box, the smithy's improve pips, harvest all at Pokke Farm, bulk combine, photo mode, key quest marks and gathering nodes on the area map",
       "Leaves out Poogie's luck and the bookshelf guides",
       "Turn on camera, HUD and quest extras in the later steps; the settings then show as custom, still with nothing shuffled",
       "Hunter's Pact, if you turn it on, draws its rewards from the seed",

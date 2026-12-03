@@ -109,7 +109,7 @@ const OPTION_STEPS: Step[] = [
     icon: "dragon",
     sections: ["Poogie", "Hunter's Pact", "Elite monsters", "Unknown Monster?! quests"],
     intro:
-      "New rules for the game, from new code that caps received Guild Cards at 3 to make room. Those marked In game can be switched any time from the START menu's randomfu entry.",
+      "New rules for the game, from new code. Those marked In game can be switched any time from the START menu's randomfu entry.",
   },
   {
     id: "interface",
@@ -931,16 +931,14 @@ function droppable(): void {
 
 /**
  * For testing in game, from the address: `?poogie-test` makes a happy Poogie
- * always give the rarest reward, `?pact-test` starts the Hunter's Pact's
- * milestones and Guild Points high and `?loader-demo` adds the code
- * loader's demo (none for play), and `?debug` adds research detail to the spoiler
- * log.
+ * always give the rarest reward and `?pact-test` starts the Hunter's Pact's
+ * milestones and Guild Points high (neither for play), and `?debug` adds
+ * research detail to the spoiler log.
  */
 const params = new URLSearchParams(location.search);
 const testing = {
   poogieTest: params.has("poogie-test"),
   pactTest: params.has("pact-test"),
-  loaderDemo: params.has("loader-demo"),
   debug: params.has("debug"),
 };
 

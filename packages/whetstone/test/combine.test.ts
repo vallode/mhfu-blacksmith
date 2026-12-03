@@ -15,7 +15,7 @@ import {
 import { jalTo } from "../src/patches/mips.js";
 import { Cpu } from "./mips-cpu.js";
 
-const BLOB = 0x099a1820;
+const BLOB = 0x09d65500;
 const HOOKS = 0x08901d38;
 const HUD = 0x09a04ba0;
 const SAVE = 0x09999c60;

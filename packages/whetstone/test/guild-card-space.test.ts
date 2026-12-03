@@ -9,20 +9,19 @@ import {
   CARDS,
   COMPACT_WORDS,
   GAME_CARDS,
+  KEPT_CARDS,
   SAVE_DATA,
   GuildCardSpace,
   assembleCompaction,
   findCardBounds,
-  guildCardSpace,
 } from "../src/patches/guild-card-space.js";
 import { Cpu } from "./mips-cpu.js";
 
 const CODE = 0x08901a60;
 const SAVE_POINTER = 0x089cc438;
 const SAVE = 0x09999c60;
-const KEPT = 3;
 
-function machine(kept = KEPT) {
+function machine(kept = KEPT_CARDS) {
   const cpu = new Cpu();
   const code = assembleCompaction(CODE, SAVE_POINTER, kept);
   cpu.load(CODE, code);
@@ -40,16 +39,16 @@ test("the compaction frees most of the game's 351 words", () => {
   assert.ok(COMPACT_WORDS - code.length >= 270);
 });
 
-for (const kept of [KEPT, 10]) {
+for (const kept of [10, KEPT_CARDS]) {
   test(`compaction packs used cards, summaries and table entries into the first ${kept} slots`, () => {
     const { cpu } = machine(kept);
-    const used = kept === KEPT ? [1, 2] : [1, 4, 5, 9];
+    const used = kept === 10 ? [1, 4, 5, 9] : [0, 1, 4, 40, 94];
     for (const slot of used) {
       cpu.fill(card(slot), CARD_BYTES, slot + 1);
       cpu.fill(summary(slot), CARD_SUMMARY_BYTES, slot + 101);
       cpu.setU32(table(slot), 0x1000 + slot);
     }
-    // The freed slots past the kept ones (blob space) must not be touched.
+    // The slots past the kept ones (Whetstone's save data) must not be touched.
     const freed = SAVE + CARDS + kept * CARD_BYTES;
     cpu.fill(freed, (GAME_CARDS - kept) * CARD_BYTES, 0xab);
 
@@ -78,10 +77,10 @@ for (const kept of [KEPT, 10]) {
 test("compaction with every kept slot full or empty changes nothing", () => {
   for (const full of [true, false]) {
     const { cpu } = machine();
-    if (full) for (let k = 0; k < KEPT; k++) cpu.fill(card(k), CARD_BYTES, k + 1);
-    const before = cpu.bytes(SAVE + CARDS, KEPT * CARD_BYTES);
+    if (full) for (let k = 0; k < KEPT_CARDS; k++) cpu.fill(card(k), CARD_BYTES, k + 1);
+    const before = cpu.bytes(SAVE + CARDS, KEPT_CARDS * CARD_BYTES);
     cpu.call(CODE);
-    assert.deepEqual(cpu.bytes(SAVE + CARDS, KEPT * CARD_BYTES), before);
+    assert.deepEqual(cpu.bytes(SAVE + CARDS, KEPT_CARDS * CARD_BYTES), before);
   }
 });
 
@@ -99,13 +98,13 @@ test("card loops are found by their bound and stride", () => {
   assert.deepEqual(findCardBounds(code, 0, 16), [32]);
 });
 
-test("the cave and the freed slots are handed out in order, and never twice", () => {
+test("the cave is handed out in order, and never twice", () => {
   const eboot = Buffer.alloc(0x2000);
   const edits = { eboot: () => eboot } as unknown as Edits;
   const segment = { offset: 0x100, vaddr: CODE - 0x100, size: 0x1f00 };
   const caveStart = CODE + 75 * 4;
   const caveEnd = CODE + COMPACT_WORDS * 4;
-  const space = new GuildCardSpace(KEPT, SAVE_POINTER, SAVE, caveStart, caveEnd, segment, edits);
+  const space = new GuildCardSpace(SAVE, caveStart, caveEnd, segment, edits);
 
   const first = space.allocateCave(10);
   const second = space.allocateCave(20);
@@ -115,42 +114,9 @@ test("the cave and the freed slots are handed out in order, and never twice", ()
   space.writeCave(second, [0x12345678]);
   assert.equal(eboot.readUInt32LE(0x100 + (second - (CODE - 0x100))), 0x12345678);
   assert.throws(() => space.writeCave(caveEnd, [0]));
-
-  assert.deepEqual(space.allocateSlots(1), {
-    start: CARDS + KEPT * CARD_BYTES,
-    end: CARDS + (KEPT + 1) * CARD_BYTES,
-  });
-  assert.deepEqual(space.allocateSlots(null), {
-    start: CARDS + (KEPT + 1) * CARD_BYTES,
-    end: CARDS + GAME_CARDS * CARD_BYTES,
-  });
-  assert.throws(() => space.allocateSlots(1));
-  assert.equal(space.reserveSaveData(), null, "every slot was handed out");
-
-  const reserving = new GuildCardSpace(
-    KEPT,
-    SAVE_POINTER,
-    SAVE,
-    caveStart,
-    caveEnd,
-    segment,
-    edits,
-  );
-  const data = { start: SAVE_DATA, end: SAVE_DATA + CARD_BYTES };
-  assert.equal(SAVE_DATA, CARDS + (GAME_CARDS - 1) * CARD_BYTES);
-  assert.deepEqual(reserving.reserveSaveData(), data);
-  assert.deepEqual(reserving.reserveSaveData(), data, "reserving again is the same slot");
-  assert.deepEqual(reserving.freeSlots, { start: CARDS + KEPT * CARD_BYTES, end: SAVE_DATA });
-  assert.deepEqual(reserving.allocateSlots(null), {
-    start: CARDS + KEPT * CARD_BYTES,
-    end: SAVE_DATA,
-  });
-  assert.equal(reserving.freeSlots, null);
 });
 
-test("a cap outside 1..95 cards is refused", () => {
-  const edits = {} as Edits;
-  for (const kept of [0, -1, 1.5, GAME_CARDS]) {
-    assert.throws(() => guildCardSpace(Buffer.alloc(0), {} as never, edits, kept), /Can't keep/);
-  }
+test("Whetstone's save data is the last slot, the only one not kept", () => {
+  assert.equal(KEPT_CARDS, GAME_CARDS - 1);
+  assert.equal(SAVE_DATA, 0x666e0, "RF_SAVE_DATA in blob/rf.h");
 });

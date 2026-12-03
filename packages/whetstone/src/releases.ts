@@ -25,6 +25,15 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2026.12.03.12",
+    savesCarryOver: true,
+    changes: [
+      {
+        text: "Your Guild Cards are safe: the game keeps 95 received cards, where it used to keep 3 and lose the rest. Cards an earlier version already dropped don't come back. Don't go back to an earlier version with this save: it drops all but 3 again.",
+      },
+    ],
+  },
+  {
     version: "2026.12.03.11",
     savesCarryOver: true,
     changes: [

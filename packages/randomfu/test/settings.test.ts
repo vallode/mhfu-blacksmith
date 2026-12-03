@@ -167,7 +167,7 @@ test("settings strings round-trip, seed included, and stay short for the default
   assert.throws(() => decodeSettings("nope"), /starts with RF/);
 });
 
-test("settings from before Poogie's luck existed keep it off, so they don't cap Guild Cards", () => {
+test("settings from before Poogie's luck existed keep it off", () => {
   const encode = (payload: Record<string, unknown>) =>
     `RF${Buffer.from(JSON.stringify(payload)).toString("base64url")}`;
   assert.equal(decodeSettings(encode({ v: 14, seed: "a" })).settings["poogie.enabled"], false);
