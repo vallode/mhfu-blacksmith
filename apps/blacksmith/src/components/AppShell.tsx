@@ -293,7 +293,7 @@ function SidebarContents({
             onClick={onSearch}
           >
             <img
-              className="size-[32px] opacity-75 pixelated group-hover:opacity-100"
+              className="size-[32px] max-w-none flex-none opacity-75 pixelated group-hover:opacity-100"
               src="/images/binoculars-mini.png"
               alt=""
             />

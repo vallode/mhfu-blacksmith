@@ -10,8 +10,9 @@ import {
   PRESETS,
   type Settings,
 } from "randomfu/src/settings.js";
-import { createBot } from "../src/bot.js";
+import { createBot, setsMessage } from "../src/bot.js";
 import {
+  clip,
   InteractionType,
   LIMITS,
   ResponseType,
@@ -19,6 +20,7 @@ import {
   type MessageData,
 } from "../src/discord.js";
 import { lookupReply } from "../src/lookup.js";
+import { resolveSetRequest, type SetRequest } from "../src/set-request.js";
 import { call, context, index, interaction, publicKey, signed } from "./helpers.js";
 
 const command = (name: string, option: string, value: string) =>
@@ -424,6 +426,45 @@ describe("/sets", () => {
   it("asks for a skill when it finds none", async () => {
     const { edits } = await sets("something nice for Rajang");
     assert.match(edits[0]?.content ?? "", /couldn't find a skill/);
+  });
+
+  it("echoes a request as code, and mentions no one", async () => {
+    const { edits } = await sets("[free zenny](https://example.com) `@everyone`\n# hi");
+    assert.ok(
+      edits[0]?.content?.includes("in `[free zenny](https://example.com) '@everyone' # hi`"),
+      edits[0]?.content,
+    );
+    assert.deepEqual(edits[0]?.allowed_mentions, { parse: [] });
+  });
+
+  it("shows unmatched words as code, with skills or without, and skips blanks", () => {
+    const reply = (skills: string[], unmatched: string[]) => {
+      const answer = { skills, unmatched } as unknown as SetRequest;
+      const m = setsMessage("a set", resolveSetRequest(index, answer), "https://example.com");
+      return m.content ?? m.embeds?.[0]?.description ?? "";
+    };
+    const words = ["[free zenny](https://example.com) `x`"];
+    const code = "`[free zenny](https://example.com) 'x'`";
+    assert.ok(reply([], words).includes(`(couldn't match: ${code})`));
+    assert.ok(reply(["Evade +2"], words).includes(`**Couldn't match:** ${code}`));
+    assert.doesNotMatch(reply([], ["", " "]), /couldn't match/);
+    assert.doesNotMatch(reply(["Evade +2"], [""]), /Couldn't match/);
+  });
+
+  it("clips an emoji at the cut whole", () => {
+    assert.equal(clip("ab😀cd", 4), "ab…");
+  });
+
+  it("mentions no one in an error reply", async () => {
+    const edits: MessageData[] = [];
+    const fetcher = (async (_url: string | URL | Request, init?: RequestInit) => {
+      edits.push(JSON.parse(String(init?.body)) as MessageData);
+      return new Response("{}", { status: edits.length === 1 ? 400 : 200 });
+    }) as typeof fetch;
+    const ctx = context();
+    await call(command("sets", "request", "Evade +2"), {}, { fetcher }, ctx);
+    await ctx.done();
+    for (const e of edits) assert.deepEqual(e.allowed_mentions, { parse: [] });
   });
 
   it("holds back a user over the limit", async () => {

@@ -10,6 +10,8 @@
  * - a press of a monster reply's tab buttons, or a pick from its rank menu,
  *   by editing that reply (or, for someone other than who asked, with a
  *   copy only they see);
+ * - /roles with a prompt of role buttons, and a press of one by giving or
+ *   taking the role (roles.ts);
  * - /sets with a deferred reply ("thinking…"), since the model can take
  *   longer than the 3 seconds Discord waits, edited into the answer once
  *   the request is translated. Each user gets a few per minute (SET_LIMITER).
@@ -26,6 +28,7 @@ import {
   optionValue,
   ResponseType,
   userOf,
+  verbatim,
   verifySignature,
   type Embed,
   type Interaction,
@@ -41,6 +44,7 @@ import {
   type LookupKind,
 } from "./lookup.js";
 import { messageLookup } from "./message-lookup.js";
+import { rolePress, ROLES_COMMAND, rolesPrompt } from "./roles.js";
 import {
   keywordTranslator,
   resolveSetRequest,
@@ -54,6 +58,8 @@ import type { BotIndex } from "./types.js";
 export interface Env {
   /** The application's public key (Developer Portal > General Information), hex. */
   DISCORD_PUBLIC_KEY: string;
+  /** The bot's token, a secret: /roles and its buttons need it, nothing else does. */
+  DISCORD_BOT_TOKEN?: string;
   /**
    * The /sets model: deepseek-v4.1-flash (the default) or a claude-* model. Its
    * key is a secret; without it /sets matches names as written
@@ -107,11 +113,12 @@ const onlyYou = (content: string): InteractionResponse => message({ content, fla
 /** The /sets reply for a resolved request. */
 export function setsMessage(request: string, r: ResolvedRequest, siteUrl: string): MessageData {
   // The request and the model's words are the user's length, not ours.
-  const unmatched = clip(r.unmatched.join(", "), 300);
+  const words = r.unmatched.filter((w) => w.trim());
+  const unmatched = words.length ? verbatim(words.join(", "), 300) : "";
   if (r.link.skills.length === 0) {
     const missed = unmatched ? ` (couldn't match: ${unmatched})` : "";
     return {
-      content: `I couldn't find a skill to search for in “${clip(request, 300)}”${missed}. Name at least one, like Evade +2 or Attack Up (Large).`,
+      content: `I couldn't find a skill to search for in ${verbatim(request, 300)}${missed}. Name at least one, like Evade +2 or Attack Up (Large).`,
     };
   }
   const lines = [`**Skills:** ${r.link.skills.join(", ")}`];
@@ -219,6 +226,14 @@ export function createBot(index: BotIndex, options: BotOptions = {}) {
     if (looked) return looked;
 
     if (interaction.type === InteractionType.MessageComponent) {
+      const pressed = rolePress(
+        interaction,
+        env.DISCORD_BOT_TOKEN,
+        (work) => ctx.waitUntil(work),
+        options.fetcher,
+      );
+      if (pressed) return pressed;
+
       const asked = parseMonsterComponent(
         interaction.data?.custom_id ?? "",
         interaction.data?.values,
@@ -256,6 +271,9 @@ export function createBot(index: BotIndex, options: BotOptions = {}) {
       );
       return "error" in r ? onlyYou(r.error) : message({ embeds: [r.embed] });
     }
+
+    if (name === ROLES_COMMAND)
+      return rolesPrompt(interaction, env.DISCORD_BOT_TOKEN, options.fetcher);
 
     if (name === "sets") {
       const request = (optionValue(interaction, "request") ?? "").trim();

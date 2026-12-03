@@ -132,8 +132,9 @@ extern const u8 rf_pact_test[];
 #define SAVE_EQUIPMENT 0x548
 #define EQUIPMENT_SLOT 12
 #define NO_SLOT 0xffff
-/* The fewest slots a hunter's box has. */
+/* The fewest slots a hunter's box has, and the most (the save has room for them all). */
 #define SAFE_SLOTS 800
+#define EQUIPMENT_SLOTS 1000
 /* The item box and the pouch: { u16 item, u16 amount } a slot (the save file's offsets + 0x4A0). */
 #define SAVE_BOX 0x3428
 #define BOX_SLOTS 1000
@@ -383,6 +384,16 @@ static u8 down;       /* the hunter was at 0 health last frame */
 /* Bit n: item n is the quest's (tie_quest), so its item rewards lean to it. */
 #define TIED_ITEMS 2048
 static u32 tied[TIED_ITEMS / 32];
+/* Bit j: the rank's piece j (its place in the pool's span) is in the equipment box (find_had). */
+#define RANK_PIECES 128 /* as src/patches/pact.ts */
+static u32 had[RANK_PIECES / 32];
+/*
+ * Pieces the hunter has are in a card's draw one time in HAD_ODDS, so each
+ * weighs that much less than a new one, and once all are had, cards seldom
+ * pay a piece.
+ */
+#define HAD_ODDS 10
+static u8 had_too; /* they're in this card's draw */
 
 static u32 random(u32 n) {
   seed ^= seed << 13;
@@ -688,6 +699,27 @@ static int offered(u32 k, u32 value) {
 /* Whether a piece of equipment fits the quest's stars. */
 static int fits_level(const rf_entry *e) { return e->extra >= (level & 15) && e->extra <= (level >> 4); }
 
+/* Marks the rank's pieces the hunter already has: all are in the box, the worn ones too. */
+static void find_had(void) {
+  for (u32 j = 0; j < RANK_PIECES / 32; j++) had[j] = 0;
+  if (!save) return;
+  const rf_span *s = span(band, EQUIPMENT_KIND);
+  const u8 *box = save + SAVE_EQUIPMENT;
+  for (u32 i = 0; i < EQUIPMENT_SLOTS; i++, box += EQUIPMENT_SLOT) {
+    if (!box[0]) continue;
+    const u32 id = box[2] | (u32)box[3] << 8;
+    for (u32 j = 0; j < s->count; j++) {
+      const rf_entry *e = entry(s->first + j);
+      if (e->id == id && e->type == box[1]) had[j >> 5] |= 1u << (j & 31);
+    }
+  }
+}
+
+/* Whether piece `j` of the rank's can be offered: it fits the quest's stars, and is new or `had_too`. */
+static int piece_fits(u32 j) {
+  return fits_level(entry(span(band, EQUIPMENT_KIND)->first + j)) && (had_too || !((had[j >> 5] >> (j & 31)) & 1));
+}
+
 /* The first free slot of the equipment box, or NO_SLOT. */
 static u32 free_slot(void) {
   if (rf_pact_free_slot_fn[0]) return ((u32(*)(u8 *))rf_pact_free_slot_fn[0])(save);
@@ -715,11 +747,11 @@ static int box_room(u32 k) {
   return room_left;
 }
 
-/* Whether the rank has a piece that fits the quest's stars. */
+/* Whether the rank has a piece that can be offered. */
 static int pieces_fit(void) {
   const rf_span *s = span(band, EQUIPMENT_KIND);
   for (u32 j = 0; j < s->count; j++) {
-    if (fits_level(entry(s->first + j))) return 1;
+    if (piece_fits(j)) return 1;
   }
   return 0;
 }
@@ -727,14 +759,15 @@ static int pieces_fit(void) {
 #define NONE 0xffffffffu
 /*
  * From `start` on (wrapping), the first entry of `s` no other offer gives:
- * a piece that fits the quest's stars, or an item tied to this quest. NONE
- * if there's none: never another quest's item, nor one no quest is tied to.
+ * a piece that can be offered (piece_fits), or an item tied to this quest.
+ * NONE if there's none: never another quest's item, nor one no quest is
+ * tied to.
  */
 static u32 find(u32 k, const rf_span *s, u32 start) {
   for (u32 j = 0; j < s->count; j++) {
-    const u32 v = s->first + (start + j) % s->count;
+    const u32 n = (start + j) % s->count, v = s->first + n;
     const rf_entry *e = entry(v);
-    if (e->type == ITEM ? !is_tied(e->id) : !fits_level(e)) continue;
+    if (e->type == ITEM ? !is_tied(e->id) : !piece_fits(n)) continue;
     if (!offered(k, v)) return v;
   }
   return NONE;
@@ -859,6 +892,7 @@ static void new_quest(u8 *q, u8 *header) {
   const u32 stars = header[H_STARS] < LEVEL_STARS ? header[H_STARS] : LEVEL_STARS - 1;
   level = rf_pact_levels[band * LEVEL_STARS + stars];
   tie_quest(header);
+  find_had();
   kinds = (u16)kinds_of(header);
   u8 *hunter = *(u8 **)(q + HUD_HUNTER);
   /* Not where the hunter can't be read yet: sealed, it would pay with the pouch kept. */
@@ -899,6 +933,7 @@ static void new_quest(u8 *q, u8 *header) {
     /* A penalty with nothing left to pay gives way to another. */
     u32 p = WEARY;
     rf_offer o = {WEARY, REWARDS, 0};
+    had_too = !random(HAD_ODDS); /* once a card, however many penalties it tries */
     while (n && o.reward == REWARDS) {
       const u32 j = random(n);
       p = can[j];
@@ -969,6 +1004,7 @@ static int redraw(u32 k) {
     if (p == old.penalty || (leaves_out & BIT(p)) || (groups & BIT(penalty[p].group))) continue;
     if ((penalty[p].needs & kinds) == penalty[p].needs) can[n++] = (u8)p;
   }
+  had_too = !random(HAD_ODDS);
   while (n) {
     const u32 j = random(n);
     const rf_offer o = pick(k, can[j], &used);
@@ -993,6 +1029,7 @@ static int terms(u32 k) {
   if (offer[k].reward >= R_JACKPOT) return 0;
   u32 groups, leaves_out, jack;
   const u32 used = others(k, &groups, &leaves_out, &jack);
+  had_too = !random(HAD_ODDS);
   for (u32 i = 1; i <= R_JACKPOT; i++) {
     const rf_offer o = pay_as(k, offer[k].penalty, (offer[k].reward + i) % R_JACKPOT, used);
     /* Its own kind last: another item or piece of it, if there is one. */
