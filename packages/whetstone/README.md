@@ -105,6 +105,7 @@ Guild Cards at 3 (see "Code loader"); the table says which.
 | `hud.monsterHp`             | off      | Large monsters' health under your name plate: `painted` or `always` (caps Guild Cards)                                           |
 | `hud.damageNumbers`         | off      | Numbers at the part each of your hits strikes: `total` or `split` element (caps Guild Cards)                                     |
 | `hud.attackHitboxes`        | off      | Shade every monster attack that can hit right now, over the scene (caps Guild Cards)                                             |
+| `hud.minimapSize`           | `100`    | The quest's minimap at `75` or `50` percent of its size, in the top right corner (caps Guild Cards)                              |
 | `elites.enabled`            | off      | Some large monsters are stronger elites, and their quests pay more (caps Guild Cards)                                            |
 | `elites.chance`             | 12       | Each large monster's chance of being an elite, in percent                                                                        |
 | `pact.enabled`              | off      | Hunter's Pact: penalties at each quest's start, each paying a reward (caps Guild Cards)                                          |
@@ -1023,6 +1024,26 @@ What it found (EU, and the same code on JP; `src/patches/menu.ts` and
 The menu entry has been played in PPSSPP on EU, in the village. The game's
 help bar for the placeholder is empty, so the entry clears it
 (`docs/code-loader.md`).
+
+## Minimap size
+
+`hud.minimapSize` (`75` or `50`; "Minimap size" in the START menu) draws the
+quest's minimap smaller, with its top right corner where it was. It's part of
+the code that keeps the HUD's shape on another screen ratio
+(`src/patches/ratio.ts`, `blob/ratio.c`; Camera, above), which already has
+what it needs: the HUD's two calls to the minimap (EU 0x0883FBB4, 0x0883FD18)
+and every flat draw made during them.
+
+- The minimap's routine (EU 0x08842EE8) draws the map 152 × 152 at (316, 32),
+  in the normal view and the zoomed one (□). Its icons, the hunter's arrow,
+  the monsters' marks and an owned Survey's points are drawn in the same
+  call, as "through" vertices with s16 positions; it prints no text.
+- While a call runs, each vertex moves towards (468, 32) by the size, then is
+  squashed for the screen ratio like the rest, so the two work together. At
+  100% on a 16:9 screen nothing is touched.
+- The map's texture keeps its filter (nearest), so at the PSP's own
+  resolution a smaller map drops pixels; an emulator rendering at 2× or more
+  shows it whole at 50%.
 
 ## Attack hitboxes
 

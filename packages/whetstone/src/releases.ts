@@ -25,12 +25,22 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
-    version: "2026.12.03.7",
+    version: "2026.12.03.8",
     savesCarryOver: true,
     changes: [
       {
         option: "pouch.bulkCombine",
         text: "Combine Items at the Item Box asks how many too: left and right pick up to what the ingredients and the box allow, and the result says how many failed.",
+      },
+    ],
+  },
+  {
+    version: "2026.12.03.7",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "hud.minimapSize",
+        text: "The quest's minimap can be drawn smaller, at 75% or 50% of its size, in the top right corner where it was. Switch it in game with Minimap size in the START menu's Whetstone entry.",
       },
     ],
   },

@@ -28,9 +28,13 @@
  * hunter's panel and the minimap go to the top, the item bar to the bottom.
  * What the panel's routine draws elsewhere stays in the middle: the names
  * over the world, a bowgun's scope and the ammo in it. Flat draws made
- * during a call are squashed towards that edge instead of the middle. Text is only queued then, and drawn at the end
- * of the frame, so what a call queued is moved so that the squash towards
- * the middle lands it by the edge too.
+ * during a call are squashed towards that edge instead of the middle. Text is
+ * only queued then, and drawn at the end of the frame, so what a call queued
+ * is moved so that the squash towards the middle lands it by the edge too.
+ *
+ * The minimap can be drawn smaller, on any screen (hud.minimapSize): flat
+ * draws made during its calls shrink towards its top right corner, before any
+ * squash. It queues no text.
  *
  * Built with the FPU (single precision only), like camera.c.
  */
@@ -65,10 +69,15 @@
 
 /* The pinned calls, in src/patches/ratio.ts's order, and where each one goes. */
 #define PINS 8
+#define MAP_FIRST 1 /* the minimap's two */
+#define MAP_LAST 2
 #define TOP (-1)
 #define MIDDLE 0
 #define BOTTOM 1
 #define AMMO 2 /* the gunner's loaded shots: in the panel, or mid-screen in the scope */
+/* The minimap's top right corner, which it shrinks towards: it's drawn 152 x 152 at (316, 32). */
+#define MAP_RIGHT 468
+#define MAP_TOP 32
 #define HUD_SCOPE 0x57b /* s8: 0 while the ammo is drawn in the scope */
 
 /* GE commands, by their top byte. */
@@ -89,6 +98,7 @@ static s32 out_x = ONE, out_y = ONE; /* the inverse, 16.16 */
 static s32 edge;                     /* TOP, BOTTOM, or 0 for the middle */
 static s32 shift;                    /* how far queued text moves to land by an edge */
 static s32 home_y = MIDDLE_Y;        /* what draws are squashed towards */
+static u32 size = ONE;               /* the minimap's, during its call */
 static u8 seen[2][LAYERS];           /* the queues' lengths at the last turn */
 
 /* Where the sound's panning call of the projection returns to. */
@@ -97,6 +107,9 @@ extern u8 *const rf_printer[]; /* the global holding the text printer */
 /* Constants, not addresses: the first pinned call's site, and the disc's off 0 or on 1, + 1. */
 extern const u8 rf_ratio_pins[];
 extern const u8 rf_ratio_edges[];
+extern const u8 rf_minimap_size[]; /* and its minimap size, a place in map_sizes + 1 */
+
+__attribute__((weak)) void rf_add_setting(const struct rf_setting *setting);
 
 void rf_ratio_set(float factor) {
   if (!(factor > 0.0f)) factor = 1.0f;
@@ -134,6 +147,11 @@ void rf_ratio_out(s32 *x, s32 *y) {
 static s32 squash(s32 v, s32 middle, u32 k) {
   return middle + (((v - middle) * (s32)k + ONE / 2) >> 16);
 }
+
+/* Where a flat draw's x and y go. */
+static s32 placed_x(s32 x) { return squash(squash(x, MAP_RIGHT, size), about_x, kx); }
+static s32 placed_y(s32 y) { return squash(squash(y, MAP_TOP, size), about_y, ky); }
+static int as_drawn(void) { return kx == ONE && ky == ONE && size == ONE; }
 
 /* A through vertex's stride, and where its position starts. */
 static u32 layout(u32 type, u32 *position) {
@@ -206,8 +224,8 @@ static int walk(u32 lists, u32 *commands, u32 words, struct bounds *found) {
       const s32 end = op == GE_SCISSOR_TO; /* the last pixel inside */
       s32 x = c & 0x3ff, y = (c >> 10) & 0x3ff;
       if (end ? x >= WIDTH - 1 && y >= HEIGHT - 1 : !x && !y) continue;
-      x = squash(x + end, about_x, kx) - end;
-      y = squash(y + end, about_y, ky) - end;
+      x = placed_x(x + end) - end;
+      y = placed_y(y + end) - end;
       if (x < 0) x = 0;
       if (x > WIDTH - 1) x = WIDTH - 1;
       if (y < 0) y = 0;
@@ -233,8 +251,8 @@ static int walk(u32 lists, u32 *commands, u32 words, struct bounds *found) {
           if (p[1] < found->top) found->top = p[1];
           if (p[1] > found->bottom) found->bottom = p[1];
         } else {
-          p[0] = (s16)squash(p[0], about_x, kx);
-          p[1] = (s16)squash(p[1], about_y, ky);
+          p[0] = (s16)placed_x(p[0]);
+          p[1] = (s16)placed_y(p[1]);
         }
       }
       if (!found) note(&done, from, vertices);
@@ -245,7 +263,7 @@ static int walk(u32 lists, u32 *commands, u32 words, struct bounds *found) {
 
 /* The hooks' own entry points: the loader's stubs call them with the game's arguments. */
 void rf_hook9(u32 lists, u32 *commands, u32 words) {
-  if (held || (kx == ONE && ky == ONE) || words > MAX_WORDS) return;
+  if (held || as_drawn() || words > MAX_WORDS) return;
   struct bounds found = {32767, -32768, 32767, -32768};
   if (!walk(lists, commands, words, &found)) return;
   if (found.left <= 0 && found.top <= 0 && found.right >= WIDTH && found.bottom >= HEIGHT) return;
@@ -293,6 +311,16 @@ static u32 edges_on(void) {
   return chosen && chosen <= 2 ? chosen - 1 : (u32)rf_ratio_edges - 1;
 }
 
+/* The minimap's sizes; the save and the disc have a place in it + 1, so new ones go at the end. */
+#define MAP_SIZES 3
+static const u32 map_sizes[MAP_SIZES] = {ONE, ONE * 3 / 4, ONE / 2};
+
+static u32 map_size(void) {
+  const struct rf_save_data *d = rf_save_data();
+  const u32 chosen = d ? d->minimap_size : 0;
+  return chosen && chosen <= MAP_SIZES ? chosen - 1 : (u32)rf_minimap_size - 1;
+}
+
 static void pin(u8 *arg) {
   /* The panel, the minimap's two, the item bar, the names, the scope, the ammo's two. */
   static const signed char to[PINS] = {TOP,    TOP,    TOP,  BOTTOM,
@@ -304,12 +332,14 @@ static void pin(u8 *arg) {
   s32 next = to[k];
   if (next == AMMO) next = ((const signed char *)m->args[0])[HUD_SCOPE] ? TOP : MIDDLE;
   turn(edges_on() ? next : MIDDLE);
+  if (k >= MAP_FIRST && k <= MAP_LAST) size = map_sizes[map_size()];
   m->result = (s32)rf_call8(m->game, m->args[0], m->args[1], m->args[2], m->args[3], 0, 0, 0, 0);
+  size = ONE;
   turn(was);
   m->handled = 1;
 }
 
-/* --- The setting, in Whetstone's START menu entry: camera.c adds it by the ratio's. --- */
+/* --- The settings, in Whetstone's START menu entry: camera.c adds the edges' by the ratio's. --- */
 
 static const char *const edge_names[2] = {"OFF", "ON"};
 static void set_edges(u32 choice) {
@@ -325,12 +355,28 @@ const struct rf_setting rf_ratio_edges_setting = {
     set_edges,
 };
 
+static const char *const map_names[MAP_SIZES] = {"100%", "75%", "50%"};
+static void set_map(u32 choice) {
+  struct rf_save_data *d = rf_save_data();
+  if (d && choice < MAP_SIZES) d->minimap_size = (u8)(choice + 1);
+}
+static const struct rf_setting map_setting = {
+    "Minimap size",
+    "How big the minimap is in\na quest. It stays in the\ntop right corner.",
+    map_names,
+    MAP_SIZES,
+    map_size,
+    set_map,
+};
+
 void rf_ratio_init(u32 reason, u8 *save) {
   (void)reason;
   (void)save;
   edge = 0;
   home_y = MIDDLE_Y;
+  size = ONE;
   rf_on(RF_HOOK_MENU, pin);
+  if (rf_add_setting) rf_add_setting(&map_setting);
 }
 
 void rf_hook10(const u8 *camera, float *screen, u32 unused, const u8 *caller) {
