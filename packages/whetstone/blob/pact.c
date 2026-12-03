@@ -111,6 +111,7 @@ extern const u8 rf_pact_test[];
 #define QUEST_BYTES 0x6800 /* the loader's buffer: every offset in the file is below it */
 #define OBJECTIVE_ITEM 2
 #define DELIVERY 2
+#define TREASURE 16 /* Treasure Hunting: its tools and Limited Paw Pass come in the supply box */
 
 /* The main reward table, which the reward screen draws from `draws` times (at most 9). */
 #define TABLE_MAIN 0x8000
@@ -211,7 +212,7 @@ enum {
 #define NEEDS_CAPTURE 8  /* large monsters, every one of which can be captured */
 #define NEEDS_BLADE 16   /* a Blademaster: the hunter's weapon has sharpness above red */
 #define NEEDS_TOP 32     /* its best colour is at least 1/DULL_SHARE of the bar */
-#define NEEDS_SUPPLIES 64 /* a supply box with something in it besides the quest's key items */
+#define NEEDS_SUPPLIES 64 /* a supply box with more than the quest's key items; not a treasure hunt's */
 #define NEEDS_POUCH 128   /* items in the pouch, and the hunter's copy of it found (u16 from here on) */
 #define DULL_SHARE 8
 /*
@@ -598,7 +599,7 @@ static u32 pouch_items(void) {
 
 static u32 kinds_of(u8 *header) {
   u32 k = NEEDS_TIME;
-  if (has_supplies(header)) k |= NEEDS_SUPPLIES;
+  if (header[H_TYPE] != TREASURE && has_supplies(header)) k |= NEEDS_SUPPLIES;
   if (has_large(header)) k |= NEEDS_LARGE;
   if ((k & NEEDS_LARGE) && all_capturable(header)) k |= NEEDS_CAPTURE;
   if (header[H_TYPE] == DELIVERY && *(u16 *)(header + H_TARGET_NUM)) {
@@ -924,15 +925,16 @@ static void new_quest(u8 *q, u8 *header) {
   }
   /* Three penalties from different groups that fit the quest, each with its reward. */
   u8 can[PENALTIES];
-  u32 n = 0, used = 0;
+  u32 n = 0, used = 0, fit = 0, groups = 0;
   for (u32 p = 0; p < FIRST_JACKPOT; p++) {
     if (leaves_out & BIT(p)) continue;
-    if ((penalty[p].needs & kinds) == penalty[p].needs) can[n++] = (u8)p;
+    if ((penalty[p].needs & kinds) == penalty[p].needs) can[n++] = (u8)p, fit |= BIT(p);
   }
   for (u32 k = 0; k < OFFERS - rare; k++) {
-    /* A penalty with nothing left to pay gives way to another. */
-    u32 p = WEARY;
-    rf_offer o = {WEARY, REWARDS, 0};
+    /* A penalty with nothing left to pay gives way to another; with none left, one no card has. */
+    u32 p = 0;
+    while (!n && p < WEARY && (!(fit & BIT(p)) || (groups & BIT(penalty[p].group)))) p++;
+    rf_offer o = {(u8)p, REWARDS, 0};
     had_too = !random(HAD_ODDS); /* once a card, however many penalties it tries */
     while (n && o.reward == REWARDS) {
       const u32 j = random(n);
@@ -944,6 +946,7 @@ static void new_quest(u8 *q, u8 *header) {
     if (o.reward == REWARDS) o = (rf_offer){(u8)p, R_ZENNY, 0};
     offer[k] = o;
     drawn_mask |= (u8)(1u << k);
+    groups |= BIT(penalty[p].group);
     u32 m = 0;
     for (u32 j = 0; j < n; j++) {
       if (penalty[can[j]].group != penalty[p].group) can[m++] = can[j];
@@ -969,11 +972,15 @@ static u32 others(u32 k, u32 *groups, u32 *leaves_out, u32 *jack) {
   return used;
 }
 
+static int terms(u32 k);
+
 /*
  * Second Look: offer k drawn again, another penalty from a group
- * no other offer has and its reward. With Gambler's Eye, at the window's
- * jackpot odds (and no jackpot in it yet), a jackpot that fits the quest
- * and the other offers. Untaken. Returns 0, leaving it, when nothing fits.
+ * no other offer has and its reward; where no other penalty fits (a gunner's
+ * gathering quest has three in all), its own with another reward. With
+ * Gambler's Eye, at the window's jackpot odds (and no jackpot in it yet), a
+ * jackpot that fits the quest and the other offers. Untaken. Returns 0,
+ * leaving it, when nothing fits.
  */
 static int redraw(u32 k) {
   const rf_offer old = offer[k];
@@ -1017,7 +1024,9 @@ static int redraw(u32 k) {
     can[j] = can[--n];
   }
   drawn_mask |= (u8)(1u << k);
-  return 0;
+  if (!terms(k)) return 0;
+  taken &= (u8) ~(1u << k);
+  return 1;
 }
 
 /*
@@ -1316,8 +1325,7 @@ static void stash(u16 *slot) {
  * all three. Only where the hunter's copy is found (new_quest).
  */
 static void lose_pouch(u8 *q, u8 *hunter) {
-  u16 *live = live_pouch(hunter);
-  if (!live) return;
+  u16 *live = live_pouch(hunter); /* there: seal() checked */
   /* The HUD's copy is found only on EU: trusted where enough slots match that it isn't chance. */
   u16 *bar = (u16 *)(q + HUD_POUCH);
   if (pouch_items() < BAR_MATCH || !same_pouch(bar)) bar = 0;
@@ -1364,6 +1372,8 @@ static void seal(u8 *q) {
      * offered) holds, and its penalty waits for the hunter (keep).
      */
     if ((penalty[offer[k].penalty].needs & NEEDS_BLADE) && hunter && !blade(hunter)) continue;
+    /* Nor Lost pouch's, where the pouch the game uses isn't the one that was offered for. */
+    if (offer[k].penalty == LOST_POUCH && !live_pouch(hunter)) continue;
     sealed |= (u8)(1u << k);
     list_offer(q, &offer[k]);
     switch (offer[k].penalty) {
@@ -1379,11 +1389,11 @@ static void seal(u8 *q) {
       if (!header) break;
       /*
        * The supplies go and the key items stay (key_item). The game copies
-       * the list into the save's reward box (the first 16 slots, which the
-       * reward roll fills later) when the quest loads, and the supply box
-       * hands out that copy, so it goes too.
+       * the list into the save's reward box (all 32 slots, EU 0x08851078;
+       * the reward roll fills them later) when the quest loads, and the
+       * supply box hands out that copy, so it goes too.
        */
-      if (save) keep_key_items(header, (u16 *)(save + SAVE_REWARDS), REWARD_SLOTS / 2, 0);
+      if (save) keep_key_items(header, (u16 *)(save + SAVE_REWARDS), REWARD_SLOTS, 0);
       /* The list ends at an item of 0, whose amount is the quest's ID. */
       u16 *s = supplies(header);
       if (!s) break;
