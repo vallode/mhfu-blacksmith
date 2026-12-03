@@ -188,6 +188,9 @@ static void fill(u8 *hud, u32 x, u32 y, u32 w, u32 r, u32 g, u32 b) {
   if (w) rf_call8(rf_hud_fill, (u32)hud, x, y, w, FILL_H, r, g, b);
 }
 
+/* perks-vitals.c, when the Guild perks are in (weak: 0 otherwise): the pixels Watchful Eye's line takes while it shows. */
+__attribute__((weak)) u32 rf_comrade_gauge(void);
+
 static void draw(u8 *hud) {
   const u32 now = mode();
   if (now == MODE_OFF || now >= MODES) return;
@@ -212,7 +215,7 @@ static void draw(u8 *hud) {
     if (seen[slot] != m || trail[slot] < w) trail[slot] = (u16)w;
     seen[slot] = m;
     if (row == ROWS) continue;
-    u32 y = Y + row * ROW;
+    u32 y = Y + row * ROW + (rf_comrade_gauge ? rf_comrade_gauge() : 0);
     rf_call8(rf_hud_frame, (u32)hud, X, y, WIDTH, HEIGHT, FRAME_SPRITE, 0, 0);
     rf_call8(rf_hud_sprite, (u32)hud, X - CAP_W, y, CAP_W, CAP_H, sprite_index(&left_cap), 0, 0);
     rf_call8(rf_hud_cap, (u32)hud, X + WIDTH, y, CAP_SPRITE, 0, 0, 0, 0);

@@ -2111,7 +2111,7 @@ Leftovers, Second Helpings, and the keystones Full Pantry and Banquet. The comra
 south-west: the Comrade's Bell, Drill Sergeant, Comrade Attack Up, Sharp
 Claws, Elemental Claws, Element Attack Up, Status Claws, Abnormal Status Up,
 Partner in Arms (its keystone), Comrade Defense Up, Thick Fur, Hyperdrive,
-Sticky Paws, Cat Burglar, Blast Paws and Big Barrel.
+Sticky Paws, Cat Burglar, Blast Paws, Big Barrel and Watchful Eye.
 
 | Perk               | Gate                              | Guild Points | What it does                                                     |
 | ------------------ | --------------------------------- | -----------: | ---------------------------------------------------------------- |
@@ -2140,6 +2140,7 @@ Sticky Paws, Cat Burglar, Blast Paws and Big Barrel.
 | Cat Burglar        | Comrade level 16, HR 4            |       39,000 | The comrade steals, its chance doubled, up to 90%                |
 | Blast Paws         | Comrade level 10                  |        7,500 | The comrade's bombs hit harder                                   |
 | Big Barrel         | Comrade level 12                  |       20,000 | The comrade's small bombs sometimes come out large               |
+| Watchful Eye       | Comrade level 10                  |       20,000 | A health line under the comrade's name plate                     |
 
 The chef route changes the Kitchen. The game rolls each working chef once
 for a meal skill, its chance set by the chef's type and level, and triggers
