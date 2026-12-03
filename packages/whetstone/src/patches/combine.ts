@@ -30,8 +30,8 @@
 import { decodeObjects } from "../blob/link.js";
 import { COMBINE_OBJECTS } from "../blob/combine-object.js";
 import type { LoadedOverlay } from "../game/load.js";
-import type { Report } from "../report.js";
-import type { HookCall, MenuSites } from "./game-hooks.js";
+import type { LoaderCall, LoaderFeature } from "../mods.js";
+import type { MenuSites } from "./game-hooks.js";
 import { prepareHarvest } from "./harvest.js";
 import { codeSegment, hiLo, jumpTarget, luiLwAddress } from "./mips.js";
 
@@ -58,13 +58,13 @@ const rs = (w: number) => (w >>> 21) & 31;
 export interface Combine {
   externs: Record<string, number>;
   /** Its call of hook 8: the combine in `combine_run`. */
-  calls: HookCall[];
+  calls: LoaderCall[];
 }
 
 /** The pouch's combine and the game's addresses, or why not. */
 export function prepareCombine(
   vanillaEboot: Buffer,
-  menus: MenuSites[],
+  menus: readonly MenuSites[],
   lobbyTask: LoadedOverlay,
 ): Combine | string {
   const segment = codeSegment(vanillaEboot);
@@ -149,17 +149,29 @@ export function prepareCombine(
       rf_log_text: rf_log_text!,
       rf_log_object: rf_log_object!,
     },
-    calls: [{ call, target: combine }],
+    calls: [{ call, target: combine, site: "rf_combine_site" }],
   };
 }
 
 export const combineObjects = () => decodeObjects(COMBINE_OBJECTS);
 
-export const combineReport = (): Report => ({
+export const bulkCombine: LoaderFeature = {
   title: "Bulk combine",
-  notes: [
-    'In the item pouch\'s Combine, left and right pick how many to make at "Combine?", up to what the ingredients and the pouch allow; × on Yes combines them all at once.',
-  ],
-  lines: [],
-  summary: "Bulk combine: pick how many to combine at once",
-});
+  on: (settings) => settings["pouch.bulkCombine"],
+  prepare: ({ game, menus }) => {
+    const found = prepareCombine(game.eboot!, menus, game.lobbyTask);
+    if (typeof found === "string") return found;
+    return {
+      ...found,
+      objects: combineObjects(),
+      report: {
+        title: "Bulk combine",
+        notes: [
+          'In the item pouch\'s Combine, left and right pick how many to make at "Combine?", up to what the ingredients and the pouch allow; × on Yes combines them all at once.',
+        ],
+        lines: [],
+        summary: "Bulk combine: pick how many to combine at once",
+      },
+    };
+  },
+};

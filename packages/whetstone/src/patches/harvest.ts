@@ -48,8 +48,7 @@
 import { decodeObjects } from "../blob/link.js";
 import { HARVEST_OBJECTS } from "../blob/harvest-object.js";
 import type { LoadedOverlay } from "../game/load.js";
-import type { Report } from "../report.js";
-import type { HookCall } from "./game-hooks.js";
+import type { LoaderCall, LoaderFeature } from "../mods.js";
 import { codeSegment, hiLo, jumpTarget, luiLwAddress, signed16 } from "./mips.js";
 import { findBoxCalls } from "./send-all.js";
 
@@ -98,7 +97,7 @@ const HUNTER_WORDS = 0x100;
 export interface Harvest {
   externs: Record<string, number>;
   /** Its call of hook 8: the farm box prompt's text. */
-  calls: HookCall[];
+  calls: LoaderCall[];
 }
 
 const op = (w: number) => w >>> 26;
@@ -319,17 +318,29 @@ export function prepareHarvest(vanillaEboot: Buffer, lobbyTask: LoadedOverlay): 
       rf_item_sound: itemSound,
       rf_item_sound_object: soundObject,
     },
-    calls: [{ call: labelCall, target: getter }],
+    calls: [{ call: labelCall, target: getter, site: "rf_harvest_site" }],
   };
 }
 
 export const harvestObjects = () => decodeObjects(HARVEST_OBJECTS);
 
-export const harvestReport = (): Report => ({
+export const harvestAll: LoaderFeature = {
   title: "Harvest all",
-  notes: [
-    "At the farm's Item Box, its prompt has a second line, \"△ :Harvest All to Item Box\": △ sends everything the farm holds (the field, Mining Points, Insect Thickets, Mushroom Tree and Bee Hive) to the Item Box; what doesn't fit stays on the farm.",
-  ],
-  lines: [],
-  summary: "Harvest all: △ at the farm's Item Box",
-});
+  on: (settings) => settings["farm.harvestAll"],
+  prepare: ({ game }) => {
+    const found = prepareHarvest(game.eboot!, game.lobbyTask);
+    if (typeof found === "string") return found;
+    return {
+      ...found,
+      objects: harvestObjects(),
+      report: {
+        title: "Harvest all",
+        notes: [
+          "At the farm's Item Box, its prompt has a second line, \"△ :Harvest All to Item Box\": △ sends everything the farm holds (the field, Mining Points, Insect Thickets, Mushroom Tree and Bee Hive) to the Item Box; what doesn't fit stays on the farm.",
+        ],
+        lines: [],
+        summary: "Harvest all: △ at the farm's Item Box",
+      },
+    };
+  },
+};
