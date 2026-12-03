@@ -25,6 +25,16 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2026.12.02.4",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "pact.enabled",
+        text: "The Hunter's Pact favors weapons and armor you don't own yet: a piece you already have comes up far less often.",
+      },
+    ],
+  },
+  {
     version: "2026.12.02.3",
     savesCarryOver: true,
     changes: [

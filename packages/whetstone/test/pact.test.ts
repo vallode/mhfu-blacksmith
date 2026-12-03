@@ -15,6 +15,7 @@ import {
   pactLevels,
   pactObjects,
   pactPool,
+  RANK_PIECES,
   tiedItems,
   type PactPool,
 } from "../src/patches/pact.js";
@@ -1064,12 +1065,12 @@ test("a penalty with nothing left to pay gives way to one that has", () => {
 
 test("item and equipment rewards are paid when the quest is completed", () => {
   const { q } = questOffering(reward(/^Bone Kris$/));
-  // What the quest's own roll left: two items, then a sorted box.
-  q.cpu.load(REWARD_BOX, [0x0001_00c8, 0x0003_00c9]);
   // Two pieces of equipment already in the box.
   q.cpu.load(EQUIPMENT_BOX, [0x00030501, 0, 0, 0x00070101, 0, 0]);
   const list = take(q, (o) => /x\d+$|^Bone Kris$/.test(o.reward));
   assert.equal(q.cpu.u32(EQUIPMENT_BOX + 24), 0, "nothing until the quest is done");
+  // What the quest's own roll left: two items, then a sorted box.
+  q.cpu.load(REWARD_BOX, [0x0001_00c8, 0x0003_00c9]);
   q.complete();
   const items = list.filter(reward(/x\d+$/));
   items.forEach((o, k) => {
@@ -1146,6 +1147,55 @@ test("equipment is offered only while the box has room for it", () => {
     assert.deepEqual([...q.cpu.bytes(EQUIPMENT_BOX, 799 * 12)], before.slice(0, 799 * 12));
     assert.equal(q.cpu.u32(EQUIPMENT_BOX + 799 * 12), 0);
   }
+});
+
+test("a piece the hunter already has comes up far less than a new one", () => {
+  const kris = POOL[0]![3]![0]!;
+  // No items, so cards pay pieces often.
+  const two: PactPool = [
+    [[], [], [], [kris, { ...kris, id: 0x129, name: "Bone Axe" }]],
+    POOL[1]!,
+    POOL[2]!,
+  ];
+  /** How often 150 windows offer each piece, with what Your Terms turns every third's first card to. */
+  const count = (slots: [at: number, slot: number][]) => {
+    const q = quest(two);
+    q.perks(PERK.armory | PERK.terms);
+    for (const [at, slot] of slots) q.cpu.setU32(EQUIPMENT_BOX + at * 12, slot);
+    const seen = { kris: 0, axe: 0 };
+    const note = (list: { reward: string }[]) => {
+      seen.kris += list.filter(reward(/^Bone Kris$/)).length;
+      seen.axe += list.filter(reward(/^Bone Axe$/)).length;
+    };
+    for (let n = 1; n <= 150; n++) {
+      const list = next(q, n);
+      assert.equal(list.length, 3, "still three pacts");
+      note(list);
+      if (n % 3) continue;
+      q.press(B.r);
+      const [turned] = offers(q.frame());
+      if (turned!.reward !== list[0]!.reward) note([turned!]);
+    }
+    return seen;
+  };
+  const KRIS = 0x0028_0501;
+  const AXE = 0x0129_0501;
+  // Neither owned: the same IDs as another type, or left in an emptied slot, aren't the pieces.
+  const none = count([
+    [0, 0x0028_0601],
+    [1, 0x0129_0500],
+  ]);
+  assert.ok(none.kris < none.axe * 2 && none.axe < none.kris * 2, JSON.stringify(none));
+  // One owned, the axe in the box's last slot.
+  const axe = count([[999, AXE]]);
+  assert.ok(axe.axe > 0 && axe.axe * 4 < axe.kris, JSON.stringify(axe));
+  // Both owned: still offered, but seldom.
+  const both = count([
+    [3, KRIS],
+    [7, AXE],
+  ]);
+  const all = both.kris + both.axe;
+  assert.ok(all > 0 && all * 4 < none.kris + none.axe, JSON.stringify({ none, both }));
 });
 
 test("one free slot makes room for one piece in a window, two for two", () => {
@@ -2091,6 +2141,9 @@ test("the pool keeps every tied item, and stays within its u16 offsets", () => {
     name: `Item ${k} of quite a long name`.slice(0, 28),
   }));
   assert.throws(() => encodePactPool([[huge, [], [], []]]), /64 KB/);
+  // Nor more pieces for a rank than the blob can mark as owned.
+  const pieces = huge.slice(0, RANK_PIECES + 1).map((e) => ({ ...e, type: 5 }));
+  assert.throws(() => encodePactPool([[[], [], [], pieces]]), /past its 128/);
 });
 
 /** The pact's Guild perks (whetstone's rf.h, RF_PACT_*): bit k of rf_pact_perks(). */
