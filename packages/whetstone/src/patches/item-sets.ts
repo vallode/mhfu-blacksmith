@@ -52,8 +52,7 @@
 import { decodeObjects } from "../blob/link.js";
 import { ITEM_SETS_OBJECTS } from "../blob/item-sets-object.js";
 import type { LoadedOverlay } from "../game/load.js";
-import type { Report } from "../report.js";
-import type { HookCall } from "./game-hooks.js";
+import type { LoaderCall, LoaderFeature } from "../mods.js";
 import { codeSegment, findUnique, hiLo, jumpTarget, luiLwAddress, maskImmediates } from "./mips.js";
 import { findBoxCalls } from "./send-all.js";
 
@@ -131,7 +130,7 @@ const rs = (w: number) => (w >>> 21) & 31;
 export interface ItemSets {
   externs: Record<string, number>;
   /** Hook 8's calls: the list's label lookup, Sell's run and Sell's draw, in that order. */
-  calls: HookCall[];
+  calls: LoaderCall[];
   /** The lobby_task changes, once the loader is in. */
   patch: (lobbyTask: Buffer) => void;
 }
@@ -434,9 +433,19 @@ export function prepareItemSets(
       rf_keyboard_busy: keyboardBusy,
     },
     calls: [
-      { call: label, target: jumpTarget(ebootAt(label), label) },
-      { call: sellRun + 4, target: jumpTarget(at(sellRun + 4), sellRun + 4), overlay: lobbyTask },
-      { call: sellDraw, target: jumpTarget(at(sellDraw), sellDraw), overlay: lobbyTask },
+      { call: label, target: jumpTarget(ebootAt(label), label), site: "rf_item_sets_label_site" },
+      {
+        call: sellRun + 4,
+        target: jumpTarget(at(sellRun + 4), sellRun + 4),
+        overlay: lobbyTask,
+        site: "rf_item_sets_run_site",
+      },
+      {
+        call: sellDraw,
+        target: jumpTarget(at(sellDraw), sellDraw),
+        overlay: lobbyTask,
+        site: "rf_item_sets_draw_site",
+      },
     ],
     patch(file) {
       const write16 = (vaddr: number, v: number) => file.writeUInt16LE(v, vaddr - base);
@@ -453,11 +462,24 @@ export function prepareItemSets(
 
 export const itemSetsObjects = () => decodeObjects(ITEM_SETS_OBJECTS);
 
-export const itemSetsReport = (): Report => ({
+export const itemSets: LoaderFeature = {
   title: "Item sets",
-  notes: [
-    "The Item Box's menu has an Item Sets row after Sell Item: 16 sets of the item pouch. The confirm button loads a set (what it doesn't hold goes to the box, and its items come out of the box into their slots), △ registers the pouch as the set, □ deletes it and SELECT names it with the game's keyboard.",
-  ],
-  lines: [],
-  summary: "Item sets: 16 pouch loadouts at the Item Box",
-});
+  on: (settings) => settings["pouch.itemSets"],
+  prepare: ({ game, box }) => {
+    const found = prepareItemSets(game.eboot!, game.lobbyTask, box);
+    if (typeof found === "string") return found;
+    return {
+      ...found,
+      objects: itemSetsObjects(),
+      patch: (edits) => found.patch(edits.overlay(game.lobbyTask)),
+      report: {
+        title: "Item sets",
+        notes: [
+          "The Item Box's menu has an Item Sets row after Sell Item: 16 sets of the item pouch. The confirm button loads a set (what it doesn't hold goes to the box, and its items come out of the box into their slots), △ registers the pouch as the set, □ deletes it and SELECT names it with the game's keyboard.",
+        ],
+        lines: [],
+        summary: "Item sets: 16 pouch loadouts at the Item Box",
+      },
+    };
+  },
+};

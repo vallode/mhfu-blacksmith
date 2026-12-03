@@ -46,18 +46,8 @@ import {
 } from "./patches/ratio.js";
 import { addCodeLoader } from "./patches/code-loader.js";
 import { bulkCombine } from "./patches/combine.js";
-import {
-  type ItemSets,
-  itemSetsObjects,
-  itemSetsReport,
-  prepareItemSets,
-} from "./patches/item-sets.js";
-import {
-  type FaceGender,
-  faceGenderObjects,
-  faceGenderReport,
-  prepareFaceGender,
-} from "./patches/face-gender.js";
+import { itemSets } from "./patches/item-sets.js";
+import { faceGender } from "./patches/face-gender.js";
 import { type Helmet, helmetObjects, helmetReport, prepareHelmet } from "./patches/helmet.js";
 import { damageObjects, findDamageExterns } from "./patches/damage.js";
 import { patchElementMotion } from "./patches/element-motion.js";
@@ -76,12 +66,7 @@ import {
 } from "./patches/game-hooks.js";
 import { harvestAll } from "./patches/harvest.js";
 import { type Perks, perksObjects, perksReport, preparePerks } from "./patches/perks.js";
-import {
-  type HallMeals,
-  hallMealsObjects,
-  hallMealsReport,
-  prepareHallMeals,
-} from "./patches/hall-meals.js";
+import { hallMeals } from "./patches/hall-meals.js";
 import { findHitboxExterns, hitboxObjects } from "./patches/hitboxes.js";
 import {
   type Bestiary,
@@ -127,7 +112,7 @@ import {
 } from "./patches/light-sensitivity.js";
 import { poogieObjects, preparePoogieLuck } from "./patches/poogie-luck.js";
 import { findQuestEndExterns, questEndObjects, questEndReport } from "./patches/quest-end.js";
-import { prepareSendAll, type SendAll, sendAllObjects, sendAllReport } from "./patches/send-all.js";
+import { sendAll } from "./patches/send-all.js";
 import {
   prepareRewardColors,
   type RewardColors,
@@ -179,6 +164,8 @@ export interface FeatureContext {
   sites: HookSites | string;
   /** Both START menus' calls, for a feature of `MENU_FEATURES`; none for any other. */
   menus: readonly MenuSites[];
+  /** The game's list window, box() (`rf_box`), for a feature of `MENU_FEATURES`; 0 for any other. */
+  box: number;
   /** For what a feature that goes in has to say before the loader's report. */
   reports: Report[];
 }
@@ -203,9 +190,18 @@ export interface LoaderFeature {
 /**
  * The features on the START menu's hook (hook 8), which go in, and out, with
  * Whetstone's entry there. In link order, which is also their reports':
- * another order is another disc. Their calls' order is `applyMods`'.
+ * another order is another disc. Their calls' order is `applyMods`', and so
+ * are the mods wired up there between these groups.
  */
-const MENU_FEATURES: readonly LoaderFeature[] = [improvePips, harvestAll, bulkCombine];
+const MENU_FEATURES = {
+  /** Before Reward screen categories. */
+  first: [sendAll],
+  /** Before Hide helmet and the Guild perks. */
+  middle: [improvePips, harvestAll, bulkCombine, itemSets, faceGender],
+  /** After them, but for the Guild perks' report, which is last. */
+  last: [hallMeals],
+} satisfies Record<string, readonly LoaderFeature[]>;
+type MenuGroup = keyof typeof MENU_FEATURES;
 
 export interface ModsOptions {
   /** For testing in game: a happy Poogie always gives the rarest reward. */
@@ -363,7 +359,7 @@ export function applyMods(
       to: BlobObject[],
       menus: readonly MenuSites[] = [],
     ): LoaderPart | null => {
-      const part = feature.prepare({ game, sites, menus, reports });
+      const part = feature.prepare({ game, sites, menus, box: externs.rf_box ?? 0, reports });
       if (typeof part === "string") {
         reports.push(notApplied(feature.title, part));
         return null;
@@ -666,24 +662,18 @@ export function applyMods(
     }
     // Whetstone's START menu entry, where the features with settings can be changed in game.
     let menus: MenuSites[] | null = null;
-    const sendAllOn = settings["rewards.sendAll"];
-    const menuFeatures = MENU_FEATURES.filter(isOn);
-    const itemSetsOn = settings["pouch.itemSets"];
-    const lookOn = settings["house.look"];
+    const menuFeatures = (group: MenuGroup) => MENU_FEATURES[group].filter(isOn);
+    const menuNotApplied = (group: MenuGroup, why: string) => {
+      for (const { title } of menuFeatures(group)) reports.push(notApplied(title, why));
+    };
     const helmetOn = settings["hunter.hideHelmet"];
     const perksOn = settings["guild.perks"];
-    const hallMealsOn = settings["hall.meals"];
     const bestiaryOn = settings["monsterList.bestiary"];
-    if (sendAllOn && typeof sites === "string")
-      reports.push(notApplied("Send All to Item Box", sites));
-    if (typeof sites === "string")
-      for (const { title } of menuFeatures) reports.push(notApplied(title, sites));
-    if (itemSetsOn && typeof sites === "string") reports.push(notApplied("Item sets", sites));
-    if (lookOn && typeof sites === "string")
-      reports.push(notApplied("Face, gender and voice", sites));
+    if (typeof sites === "string") menuNotApplied("first", sites);
+    if (typeof sites === "string") menuNotApplied("middle", sites);
     if (helmetOn && typeof sites === "string") reports.push(notApplied("Hide helmet", sites));
     if (perksOn && typeof sites === "string") reports.push(notApplied("Guild perks", sites));
-    if (hallMealsOn && typeof sites === "string") reports.push(notApplied("Hall meals", sites));
+    if (typeof sites === "string") menuNotApplied("last", sites);
     if (bestiaryOn && typeof sites === "string") reports.push(notApplied("Bestiary", sites));
     if (
       (hit ||
@@ -693,13 +683,9 @@ export function applyMods(
         ratio ||
         photo ||
         lightSensitivity ||
-        sendAllOn ||
-        menuFeatures.length > 0 ||
-        itemSetsOn ||
-        lookOn ||
+        Object.values(MENU_FEATURES).flat().some(isOn) ||
         helmetOn ||
         perksOn ||
-        hallMealsOn ||
         bestiaryOn) &&
       typeof sites !== "string"
     ) {
@@ -711,13 +697,11 @@ export function applyMods(
             `${found}; monster health, attack hitboxes, damage numbers, the camera and photo mode keep this disc's settings`,
           ),
         );
-        if (sendAllOn) reports.push(notApplied("Send All to Item Box", found));
-        for (const { title } of menuFeatures) reports.push(notApplied(title, found));
-        if (itemSetsOn) reports.push(notApplied("Item sets", found));
-        if (lookOn) reports.push(notApplied("Face, gender and voice", found));
+        menuNotApplied("first", found);
+        menuNotApplied("middle", found);
         if (helmetOn) reports.push(notApplied("Hide helmet", found));
         if (perksOn) reports.push(notApplied("Guild perks", found));
-        if (hallMealsOn) reports.push(notApplied("Hall meals", found));
+        menuNotApplied("last", found);
         if (bestiaryOn) reports.push(notApplied("Bestiary", found));
       } else {
         optional.push(...menuObjects());
@@ -726,23 +710,16 @@ export function applyMods(
         menus = found.sites;
       }
     }
-    // Send All to Item Box: on the menu's hooks, so it goes in (and out) with them.
-    let sendAll: SendAll | null = null;
-    if (menus && sendAllOn && typeof sites !== "string") {
-      // The overlays the game runs, for calls to the reward screen's draw from them.
-      const overlays = [ovl, game.lobbyTask.ovl].map(({ reader }) => ({
-        code: reader.buf,
-        offset: 0,
-        size: reader.buf.length,
-      }));
-      const found = prepareSendAll(game.eboot!, sites, overlays);
-      if (typeof found === "string") reports.push(notApplied("Send All to Item Box", found));
-      else {
-        optional.push(...sendAllObjects());
-        Object.assign(externs, found.externs);
-        sendAll = found;
+    // The features on the menu's hook, which go in (and out) with it.
+    const menuParts = new Map<LoaderFeature, LoaderPart>();
+    const addMenuFeatures = (group: MenuGroup) => {
+      if (!menus) return;
+      for (const feature of menuFeatures(group)) {
+        const part = addFeature(feature, optional, menus);
+        if (part) menuParts.set(feature, part);
       }
-    }
+    };
+    addMenuFeatures("first");
     // Reward screen categories: baked into every disc whose EBOOT matches (zero cave cost).
     let rewardColors: RewardColors | null = null;
     if (typeof sites !== "string") {
@@ -754,36 +731,7 @@ export function applyMods(
         rewardColors = found;
       }
     }
-    // The features on the menu's hook, which go in (and out) with it.
-    const menuParts = new Map<LoaderFeature, LoaderPart>();
-    if (menus) {
-      for (const feature of menuFeatures) {
-        const part = addFeature(feature, optional, menus);
-        if (part) menuParts.set(feature, part);
-      }
-    }
-    // Item sets: three calls of the menu's hook and the Item Box menu's new row, so they go in (and out) with them.
-    let itemSets: ItemSets | null = null;
-    if (menus && itemSetsOn) {
-      const found = prepareItemSets(game.eboot!, game.lobbyTask, externs.rf_box!);
-      if (typeof found === "string") reports.push(notApplied("Item sets", found));
-      else {
-        optional.push(...itemSetsObjects());
-        Object.assign(externs, found.externs);
-        itemSets = found;
-      }
-    }
-    // Face, gender and voice: four calls of the menu's hook and Hair & Clothes' new rows, so they go in (and out) with them.
-    let faceGender: FaceGender | null = null;
-    if (menus && lookOn) {
-      const found = prepareFaceGender(game.eboot!, game.lobbyTask, externs.rf_box!);
-      if (typeof found === "string") reports.push(notApplied("Face, gender and voice", found));
-      else {
-        optional.push(...faceGenderObjects());
-        Object.assign(externs, found.externs);
-        faceGender = found;
-      }
-    }
+    addMenuFeatures("middle");
     // Hide helmet: a call of the menu's hook (the part loader's), so it goes in (and out) with
     // them, on or off: the START menu's window switches it.
     let helmet: Helmet | null = null;
@@ -809,18 +757,7 @@ export function applyMods(
         perks = found;
       }
     }
-    // Hall meals: calls of the menu's hook (the table, the drink and the town HUD's name plates),
-    // so they go in (and out) with them.
-    let hallMeals: HallMeals | null = null;
-    if (menus && hallMealsOn) {
-      const found = prepareHallMeals(game.eboot!, game.lobbyTask, game.gameSub);
-      if (typeof found === "string") reports.push(notApplied("Hall meals", found));
-      else {
-        optional.push(...hallMealsObjects());
-        Object.assign(externs, found.externs);
-        hallMeals = found;
-      }
-    }
+    addMenuFeatures("last");
     // The Bestiary: calls of the menu's hook, so it goes in (and out) with it.
     let bestiary: Bestiary | null = null;
     if (menus && bestiaryOn) {
@@ -879,18 +816,14 @@ export function applyMods(
         questEnd ||
         photo ||
         lightSensitivity ||
-        sendAll ||
         rewardColors ||
         menuParts.size > 0 ||
-        itemSets ||
-        faceGender ||
         helmet ||
         perks ||
-        hallMeals ||
         bestiary)
     ) {
       // Hook 8's other calls; most features' code knows its own by their sites.
-      const calls = [...(sendAll?.calls ?? []), ...(targetCamera?.calls ?? [])];
+      const calls: HookCall[] = [];
       const addCalls = (feature: LoaderFeature) => {
         for (const call of menuParts.get(feature)?.calls ?? []) {
           if (call.site) externs[call.site] = FIRST_CALL_SITE + calls.length;
@@ -898,28 +831,19 @@ export function applyMods(
         }
       };
       // In this order on every disc, which isn't the link order: Hall meals' come after the pips'.
+      // Send All's is the first, which send-all.c knows it by.
+      addCalls(sendAll);
+      if (targetCamera) calls.push(...targetCamera.calls);
       addCalls(improvePips);
-      // hall-meals.c knows its calls by their target.
-      if (hallMeals) calls.push(...hallMeals.calls);
+      addCalls(hallMeals);
       addCalls(harvestAll);
       addCalls(bulkCombine);
-      if (itemSets) {
-        externs.rf_item_sets_label_site = FIRST_CALL_SITE + calls.length;
-        externs.rf_item_sets_run_site = FIRST_CALL_SITE + calls.length + 1;
-        externs.rf_item_sets_draw_site = FIRST_CALL_SITE + calls.length + 2;
-        calls.push(...itemSets.calls);
-      }
+      addCalls(itemSets);
       if (bestiary) {
         externs.rf_bestiary_site = FIRST_CALL_SITE + calls.length;
         calls.push(...bestiary.calls);
       }
-      if (faceGender) {
-        externs.rf_look_label_site = FIRST_CALL_SITE + calls.length;
-        externs.rf_look_caption_site = FIRST_CALL_SITE + calls.length + 1;
-        externs.rf_look_run_site = FIRST_CALL_SITE + calls.length + 2;
-        externs.rf_look_draw_site = FIRST_CALL_SITE + calls.length + 3;
-        calls.push(...faceGender.calls);
-      }
+      addCalls(faceGender);
       if (helmet) {
         externs.rf_helmet_site = FIRST_CALL_SITE + calls.length;
         calls.push(...helmet.calls);
@@ -1127,61 +1051,25 @@ export function applyMods(
             : notApplied("Reward screen categories", "the code loader isn't on this disc"),
         );
       }
-      if (sendAll) {
-        if (loader.applied && !wentLean) {
-          sendAll.patch(edits.eboot());
-          reports.push(sendAllReport());
-        } else if (loader.applied) {
-          reports.push(
-            notApplied(
-              "Send All to Item Box",
-              "it goes in with the START menu entry, which didn't fit",
-            ),
-          );
-        } else {
-          reports.push(notApplied("Send All to Item Box", "the code loader isn't on this disc"));
+      const reportMenuFeatures = (group: MenuGroup) => {
+        for (const feature of MENU_FEATURES[group]) {
+          const part = menuParts.get(feature);
+          if (!part) continue;
+          const { title } = feature;
+          if (!loader.applied) {
+            reports.push(notApplied(title, "the code loader isn't on this disc"));
+          } else if (wentLean) {
+            reports.push(
+              notApplied(title, "it goes in with the START menu entry, which didn't fit"),
+            );
+          } else {
+            part.patch?.(edits);
+            if (part.report) reports.push(part.report);
+          }
         }
-      }
-      for (const [{ title }, { patch, report }] of menuParts) {
-        if (!loader.applied) {
-          reports.push(notApplied(title, "the code loader isn't on this disc"));
-        } else if (wentLean) {
-          reports.push(notApplied(title, "it goes in with the START menu entry, which didn't fit"));
-        } else {
-          patch?.(edits);
-          if (report) reports.push(report);
-        }
-      }
-      if (itemSets) {
-        if (loader.applied && !wentLean) {
-          itemSets.patch(edits.overlay(game.lobbyTask));
-          reports.push(itemSetsReport());
-        } else {
-          reports.push(
-            notApplied(
-              "Item sets",
-              loader.applied
-                ? "it goes in with the START menu entry, which didn't fit"
-                : "the code loader isn't on this disc",
-            ),
-          );
-        }
-      }
-      if (faceGender) {
-        if (loader.applied && !wentLean) {
-          faceGender.patch(edits.overlay(game.lobbyTask));
-          reports.push(faceGenderReport());
-        } else {
-          reports.push(
-            notApplied(
-              "Face, gender and voice",
-              loader.applied
-                ? "it goes in with the START menu entry, which didn't fit"
-                : "the code loader isn't on this disc",
-            ),
-          );
-        }
-      }
+      };
+      reportMenuFeatures("first");
+      reportMenuFeatures("middle");
       if (helmet && ((loader.applied && !wentLean) || helmetOn)) {
         reports.push(
           loader.applied && !wentLean
@@ -1194,18 +1082,7 @@ export function applyMods(
               ),
         );
       }
-      if (hallMeals) {
-        reports.push(
-          loader.applied && !wentLean
-            ? hallMealsReport()
-            : notApplied(
-                "Hall meals",
-                loader.applied
-                  ? "it goes in with the START menu entry, which didn't fit"
-                  : "the code loader isn't on this disc",
-              ),
-        );
-      }
+      reportMenuFeatures("last");
       if (bestiary) {
         reports.push(
           loader.applied && !wentLean

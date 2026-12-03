@@ -54,7 +54,7 @@
  */
 import { SEND_ALL_OBJECTS } from "../blob/send-all-object.js";
 import { decodeObjects } from "../blob/link.js";
-import type { Report } from "../report.js";
+import type { LoaderFeature } from "../mods.js";
 import type { HookCall, HookSites } from "./game-hooks.js";
 import { BOX_SIGNATURE } from "./menu.js";
 import { findUnique, hi16, hiLo, jalTo, jumpTarget, luiLwAddress, maskImmediates } from "./mips.js";
@@ -275,7 +275,7 @@ export function findSoundExterns(
 
 export interface SendAll {
   externs: Record<string, number>;
-  /** The call it adds to hook 8: the first of `calls`, `CALL_SITE.rewardLabel`. */
+  /** The call it adds to hook 8: the first of them all, `RF_CALL_REWARD_LABEL` in `rf.h`. */
   calls: HookCall[];
   /** The EBOOT changes, once the loader is in. */
   patch: (eboot: Buffer) => void;
@@ -397,11 +397,31 @@ export function prepareSendAll(
 
 export const sendAllObjects = () => decodeObjects(SEND_ALL_OBJECTS);
 
-export const sendAllReport = (): Report => ({
+export const sendAll: LoaderFeature = {
   title: "Send All to Item Box",
-  notes: [
-    "The reward screen's menu has a Send All to Item Box row, which sends every reward the Item Box can take and ends the screen; what doesn't fit stays, with the menu.",
-  ],
-  lines: [],
-  summary: "Send All to Item Box: in the reward screen's menu",
-});
+  on: (settings) => settings["rewards.sendAll"],
+  prepare: ({ game, sites }) => {
+    if (typeof sites === "string") return sites;
+    // The overlays the game runs, for calls to the reward screen's draw from them.
+    const overlays = [game.gameTask, game.lobbyTask].map(({ ovl: { reader } }) => ({
+      code: reader.buf,
+      offset: 0,
+      size: reader.buf.length,
+    }));
+    const found = prepareSendAll(game.eboot!, sites, overlays);
+    if (typeof found === "string") return found;
+    return {
+      ...found,
+      objects: sendAllObjects(),
+      patch: (edits) => found.patch(edits.eboot()),
+      report: {
+        title: "Send All to Item Box",
+        notes: [
+          "The reward screen's menu has a Send All to Item Box row, which sends every reward the Item Box can take and ends the screen; what doesn't fit stays, with the menu.",
+        ],
+        lines: [],
+        summary: "Send All to Item Box: in the reward screen's menu",
+      },
+    };
+  },
+};
