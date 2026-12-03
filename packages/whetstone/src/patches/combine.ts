@@ -53,8 +53,9 @@
 import { decodeObjects } from "../blob/link.js";
 import { COMBINE_OBJECTS } from "../blob/combine-object.js";
 import type { LoadedOverlay } from "../game/load.js";
+import type { LoaderCall, LoaderFeature } from "../mods.js";
 import type { Report } from "../report.js";
-import type { HookCall, MenuSites } from "./game-hooks.js";
+import { type MenuSites, NO_SITE } from "./game-hooks.js";
 import { prepareHarvest } from "./harvest.js";
 import { codeSegment, hiLo, jumpTarget, luiLwAddress } from "./mips.js";
 
@@ -98,8 +99,8 @@ const rs = (w: number) => (w >>> 21) & 31;
 
 export interface Combine {
   externs: Record<string, number>;
-  /** Its calls of hook 8: the combine in `combine_run`. */
-  calls: HookCall[];
+  /** Its call of hook 8: the combine in `combine_run`. */
+  calls: LoaderCall[];
   /** The Item Box's part. */
   box: BoxCombine;
 }
@@ -107,7 +108,7 @@ export interface Combine {
 export interface BoxCombine {
   externs: Record<string, number>;
   /** Its combine, its Combine row's run and its draw, in that order; none when it's out. */
-  calls: HookCall[];
+  calls: LoaderCall[];
   /** Why it's out, the Item Box's Combine staying the game's; null when it's in. */
   why: string | null;
   /** The change to `lobby_task` that goes with its calls. */
@@ -117,7 +118,7 @@ export interface BoxCombine {
 /** The pouch's combine and the game's addresses, or why not. */
 export function prepareCombine(
   vanillaEboot: Buffer,
-  menus: MenuSites[],
+  menus: readonly MenuSites[],
   lobbyTask: LoadedOverlay,
 ): Combine | string {
   const segment = codeSegment(vanillaEboot);
@@ -205,7 +206,7 @@ export function prepareCombine(
       rf_log_text: rf_log_text!,
       rf_log_object: rf_log_object!,
     },
-    calls: [{ call, target: combine }],
+    calls: [{ call, target: combine, site: "rf_combine_site" }],
     box,
   };
 }
@@ -217,7 +218,7 @@ export function prepareCombine(
  */
 export function prepareBoxCombine(lobbyTask: LoadedOverlay, combine: number): BoxCombine {
   const out: BoxCombine = {
-    externs: { rf_box_take: 0, rf_box_room: 0, rf_box_count: 0 },
+    externs: { rf_box_take: 0, rf_box_room: 0, rf_box_count: 0, rf_box_combine_site: NO_SITE },
     calls: [],
     why: "this game's Item Box combine doesn't match",
     patch: () => {},
@@ -281,7 +282,13 @@ export function prepareBoxCombine(lobbyTask: LoadedOverlay, combine: number): Bo
       rf_box_count: jumpTarget(at(counted), counted),
     },
     calls: [
-      { call: site, target: combine, overlay: lobbyTask, afterSave: true },
+      {
+        call: site,
+        target: combine,
+        overlay: lobbyTask,
+        afterSave: true,
+        site: "rf_box_combine_site",
+      },
       { call: run.call, target: run.start, overlay: lobbyTask, afterSave: true },
       { call: draw.call, target: draw.start, overlay: lobbyTask, afterSave: true },
     ],
@@ -305,3 +312,22 @@ export const combineReport = ({ box }: Combine): Report => ({
   lines: [],
   summary: `Bulk combine: pick how many to combine at once${box.why ? ` (not at the Item Box: ${box.why})` : ""}`,
 });
+
+export const bulkCombine: LoaderFeature = {
+  title: "Bulk combine",
+  on: (settings) => settings["pouch.bulkCombine"],
+  prepare: ({ game, menus }) => {
+    const found = prepareCombine(game.eboot!, menus, game.lobbyTask);
+    if (typeof found === "string") return found;
+    const { externs, calls, box } = found;
+    return {
+      externs,
+      objects: combineObjects(),
+      calls: [...calls, ...box.calls],
+      patch: (edits) => {
+        if (!box.why) box.patch(edits.overlay(game.lobbyTask));
+      },
+      report: combineReport(found),
+    };
+  },
+};

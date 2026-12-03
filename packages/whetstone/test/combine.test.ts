@@ -8,6 +8,7 @@ import {
   FIRST_CALL_SITE,
   MENU,
   MENU_ENTRIES,
+  NO_SITE,
   assembleHooks,
   type MenuSites,
 } from "../src/patches/game-hooks.js";
@@ -568,11 +569,12 @@ test("Item Box: where it doesn't match, the pouch's goes in without it", () => {
     const box = prepareBoxCombine(overlay, EXTERNS.rf_combine);
     assert.match(box.why ?? "", /doesn't match/, name);
     assert.deepEqual(box.calls, [], name);
+    assert.equal(box.externs.rf_box_combine_site, NO_SITE, name);
     const before = Buffer.from(buf);
     box.patch(buf);
     assert.ok(buf.equals(before), name);
     // The blob still links, and the report says what's missing.
-    const externs = { ...EXTERNS, ...box.externs, rf_box_combine_site: 0xffff };
+    const externs = { ...EXTERNS, ...box.externs };
     linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...combineObjects()], BLOB, externs);
     const report = combineReport({ externs, calls: [], box });
     assert.match(report.summary!, /not at the Item Box/);

@@ -560,22 +560,17 @@ const WHETSTONE_POOL_SEED = "whetstone\u0000pact-pool";
  */
 export function pactFeature(game: GameData, edits: Edits, options: PactOptions): LoaderFeature {
   return {
-    prepare: (sites, reports) => {
+    title: "Hunter's Pact",
+    prepare: ({ sites, reports }) => {
       const { ovl } = game.gameTask;
       const found =
         typeof sites === "string"
           ? sites
           : findPactExterns(game.eboot!, sites, ovl.reader.buf, ovl);
-      if (typeof found === "string") {
-        reports.push(notApplied("Hunter's Pact", found));
-        return null;
-      }
+      if (typeof found === "string") return found;
       // What items are worth and how many fit, for grading the pact's item rewards.
       const table = findItemTable(game);
-      if (!table) {
-        reports.push(notApplied("Hunter's Pact", "this disc's item table couldn't be read"));
-        return null;
-      }
+      if (!table) return "this disc's item table couldn't be read";
       const data: Record<string, Buffer> = {};
       const out = edits.eboot();
       const equipment = [

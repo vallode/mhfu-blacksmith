@@ -38,7 +38,10 @@ the original is never written to. A dry run returns the log only.
 
 `src/mods.ts` (`applyMods`) runs every mod over loaded game data and links
 the code loader. It's deterministic: the same disc and settings give the
-same disc. A Whetstone settings string is "WS" plus base64url JSON of the
+same disc. A mod with blob code describes itself in its patch file as a
+`LoaderFeature` (`improvePips` in `src/patches/improve-pips.ts`), and
+`applyMods` goes through a list of them; most are still wired up there one
+by one. A Whetstone settings string is "WS" plus base64url JSON of the
 version (`WHETSTONE_VERSION`, `src/version.ts`) and every option that
 isn't its default.
 
