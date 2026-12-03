@@ -477,10 +477,35 @@ Listed areas run from 1800 (Swamp area 6 for several) to 18000 (Forest and
 Hills area 2 for Rathalos and Kushala) and 32000 (Lunastra and Teostra in
 a Tower area). `areatimes.py` in the notes folder dumps them.
 
+## Senses
+
+A monster's update settles what it senses before its AI runs, each a bit or
+an entry per hunter:
+
+1. 0x09ACCAF8 (vtable `+0x90`): the distance along the ground (`+0x668`),
+   suspicion of hunters near it (`+0x688`), and those close enough engaged.
+2. Sight, 0x09AC9BB8: bits at `+0x513`. A cone in front, from the record at
+   `+0x644`: f32 range first, half its angle at `+0x10` (u16, 0x1555 is 30°).
+   It's `emChunk` `+0x60`, or `+0x80` (10°) while the monster lies down.
+   Walls and a Smoke Bomb's cloud in between (0x09AD40E8) hide a hunter.
+3. Dung and meat: 0x09AC648C runs the script at the AI root's `+0x38` if an
+   unaware monster is in a Dung Bomb's cloud (0x09AD24A0). Most roots have
+   none there, and both Khezus are skipped.
+4. 0x09AC9B08: those seen become engaged ("Leaving mid-fight" above).
+
+A bomb's cloud is in the monster manager's list at `+0x108` (32 places): its
+place, radius (`+0x10`, 3000 for dung), kind (u8 `+0x16`, bit 0 smoke, bit 1
+dung), area (u16 `+0x18`) and the 690 frames it lasts (`+0x1A`). `+0x482[h]`
+(s16) changes each time hunter `h` hits the monster.
+
+Khezu's states: 2 decides, 3 is the fight and 5 the search with nobody to go
+for: up to three moves (1.3 turns, 0.13 looks about, 2.16 on the ceiling),
+back to the fight if it's engaged after one, else it takes off and leaves.
+`monsterAi.scent` (Whetstone's README, "Khezu hunts by scent") is built on
+this.
+
 ## Other things found on the way
 
-- `emChunk` `+0x60` and `+0x80` (DetectRange, DetectRadius) look like
-  aggro distances: plain data.
 - Enrage is 0x09AD23D0 and calm 0x09AD87E8 (`+0x638` bit 0x20).
 
 ## Live logging
