@@ -366,7 +366,10 @@ randomfu's `packages/randomfu/blob/pact.c` on hooks 0, 1, 2 and 4, with
   `+0x4C`) is in user memory, before it reads anything. It draws three
   penalties from different groups that fit the quest, each with a reward
   its weight picks from the quest's rank (header `+0x44`: 2 High, 5 G,
-  else Low), and holds the clock while the window is open. Every game
+  else Low). While the window is open the game is stopped by its own pause
+  with the byte at 2, as photo mode does (`blob/photo.c`), and the clock is
+  held. Paused, the game skips the gauges and hook 1 with them, so hook 1
+  opens the window and hook 0 draws it from then on. Every game
   pointer it follows (the file, the hunter, the printer, the pad object)
   is checked first.
 - **What fits.** From the quest file: a large monster if its large

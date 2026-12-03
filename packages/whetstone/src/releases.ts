@@ -25,12 +25,26 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
-    version: "2026.12.03.9",
+    version: "2026.12.03.10",
     savesCarryOver: true,
     changes: [
       {
         option: "pouch.bulkCombine",
         text: "Combine Items at the Item Box asks how many too: left and right pick up to what the ingredients and the box allow, and the result says how many failed.",
+      },
+    ],
+  },
+  {
+    version: "2026.12.03.9",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "pact.enabled",
+        text: "The game is paused while you choose your pacts, so a monster near where you start no longer attacks you behind the cards.",
+      },
+      {
+        option: "guild.perks",
+        text: "Sighting's 10 seconds and Provoker's wait before a rage stand still while the game is paused, so they don't run out while you choose your pacts.",
       },
     ],
   },
