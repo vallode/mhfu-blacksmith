@@ -26,6 +26,7 @@ import {
 } from "./patches/aggression.js";
 import { bootReport, patchBoot } from "./patches/boot.js";
 import { buildTigrexCombos, combosObjects, combosReport } from "./patches/combos.js";
+import { findScentSites, scentObjects, scentReport, type ScentSites } from "./patches/scent.js";
 import { addButtonIcons } from "./patches/button-icons.js";
 import { addCueArt } from "./patches/gather-cue-art.js";
 import {
@@ -597,6 +598,17 @@ export function applyMods(
         combos = true;
       }
     }
+    // Khezu's scent: one call in the monsters' update.
+    let scent: ScentSites | null = null;
+    if (settings["monsterAi.scent"]) {
+      const found = typeof sites === "string" ? sites : findScentSites(game.gameTask);
+      if (typeof found === "string") reports.push(notApplied("Khezu hunts by scent", found));
+      else {
+        objects.push(...scentObjects());
+        Object.assign(externs, found.externs);
+        scent = found;
+      }
+    }
     if (combosData) data.rf_combo_data = combosData;
     if (motionTails) data.rf_motion_tails = encodeMotionTails();
     // Poogie only needs the pad hook, so it doesn't wait on the HUD and reward code matching.
@@ -856,6 +868,7 @@ export function applyMods(
         elites ||
         aggressionIdle ||
         combos ||
+        scent ||
         luck ||
         keys ||
         hit ||
@@ -988,7 +1001,13 @@ export function applyMods(
               ...(shareCapPick ? [] : [rewardColors.calls.capPick]),
             ]
           : [];
-        const allCalls = [...menuCalls, ...(withRatio ? ratio!.calls : []), ...rewardCalls];
+        // scent.c knows its call by its target.
+        const allCalls = [
+          ...menuCalls,
+          ...(withRatio ? ratio!.calls : []),
+          ...rewardCalls,
+          ...(scent?.calls ?? []),
+        ];
         return addCodeLoader(game.eboot, game.gameSub, edits, {
           memory: options.loaderMemory,
           // Elites and the pact both bring the shared monster boosts: link them once.
@@ -1075,6 +1094,12 @@ export function applyMods(
           loader.applied
             ? combosReport()
             : notApplied("Monster combos", "the code loader didn't go in"),
+        );
+      if (scent)
+        reports.push(
+          loader.applied
+            ? scentReport()
+            : notApplied("Khezu hunts by scent", "the code loader didn't go in"),
         );
       // A lean loader leaves out the camera's code when its options are off.
       cameraLinked = loader.applied && camera && (cameraWanted || !wentLean);
