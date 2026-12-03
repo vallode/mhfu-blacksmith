@@ -30,11 +30,11 @@ export const RELEASES: readonly Release[] = [
     changes: [
       {
         option: "pact.enabled",
-        text: "Weapons and armor from pacts are now mostly ones made from what the quest gives: a High Rank Rathalos hunt mostly offers equipment made from Rathalos parts. Now and then a card still offers any piece that fits the quest's stars. Equipment you don't own still comes up far more than what you do.",
+        text: "Weapons and armor from pacts are now mostly ones made from what the quest gives, the hunted monster's own parts first: a High Rank Rathalos hunt mostly offers equipment made from Rathalos parts. Now and then a card still offers any piece that fits the quest's stars. Equipment you don't own still comes up far more than what you do.",
       },
       {
         option: "pact.enabled",
-        text: "On gathering quests, pacts mostly pay what you can gather there (ores, bugs, mushrooms) and equipment made from it, not the parts and equipment of a large monster that happens to be about.",
+        text: "On gathering quests, pacts mostly pay what you can gather there (ores, bugs, mushrooms) and equipment made from it, not the parts and equipment of a large monster that happens to be about. Hard pacts there can pay a pile of what you gather, such as 10 Mellanje Ore.",
       },
     ],
   },

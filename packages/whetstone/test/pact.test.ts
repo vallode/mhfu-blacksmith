@@ -8,6 +8,7 @@ import { codeSegment } from "../src/patches/mips.js";
 import {
   findFreeSlot,
   GATHERED,
+  OWN,
   demandCaps,
   encodeCapturable,
   encodeDrops,
@@ -1572,6 +1573,139 @@ test("a piece made from the quest's own materials comes up far more than another
   assert.ok(had.axe > had.kris * 3, `related but owned, a new one: ${JSON.stringify(had)}`);
 });
 
+test("a piece made from the hunted monster's own parts comes before one made from the rest of what it gives", () => {
+  const piece = (id: number, name: string, material: number) => ({
+    ...POOL[0]![3]![0]!,
+    id,
+    name,
+    materials: [material],
+  });
+  // 202 is the monster's own; three species drop 203.
+  const pool: PactPool = [
+    [[], [], [], [piece(40, "Own Sword", 202), piece(41, "Shared Sword", 203)]],
+    POOL[1]!,
+    POOL[2]!,
+  ];
+  const drops = encodeDrops(
+    [
+      [LARGE, 202],
+      [LARGE, 203],
+      [6, 203],
+      [11, 203],
+    ].map(([emId, itemId]) => ({ band: "low" as const, emId, itemId: itemId! })),
+  );
+  /** What 200 windows offer; `target` is what a slaying is to slay, none for a hunt. */
+  const count = (target?: number) => {
+    const q = quest(pool, [LARGE], ANY_LEVEL, drops);
+    const seen = { own: 0, shared: 0 };
+    for (let n = 1; n <= 200; n++) {
+      q.setUpQuest(90000 + n);
+      if (target !== undefined) {
+        q.cpu.setU8(HEADER + 0x4c, 1);
+        q.cpu.load(HEADER + 0x28, [1, target | (1 << 16)]);
+      }
+      q.settle();
+      const list = offers(q.frame());
+      seen.own += list.filter(reward(/^Own Sword$/)).length;
+      seen.shared += list.filter(reward(/^Shared Sword$/)).length;
+    }
+    return seen;
+  };
+  const hunt = count();
+  assert.ok(hunt.shared > 0 && hunt.shared * 2 < hunt.own, JSON.stringify(hunt));
+  const slaying = count(LARGE);
+  assert.ok(slaying.shared * 2 < slaying.own, JSON.stringify(slaying));
+  const other = count(50);
+  assert.ok(
+    other.own < other.shared * 2 && other.shared < other.own * 2,
+    `a slaying of something else isn't about the monster: ${JSON.stringify(other)}`,
+  );
+});
+
+test("a pile of something gathered is a gathering quest's hard reward, never a hunt's nor a jackpot's", () => {
+  const item = (id: number, amount: number, name: string) => ({ id, type: 0xff, amount, name });
+  const pool: PactPool = [
+    [[], [item(300, 5, "Iron Ore")], [item(300, 10, "Iron Ore")], []],
+    POOL[1]!,
+    POOL[2]!,
+  ];
+  /** The rewards 300 windows offer with Iron Ore tied to the quest: gathered, or the monster's drop. */
+  const rewards = (type: number) => {
+    const drops = encodeDrops([{ band: "low", emId: LARGE, itemId: 300 }]);
+    const q = quest(pool, [LARGE], ANY_LEVEL, drops);
+    const seen = { plain: new Set<string>(), jackpot: new Set<string>() };
+    for (let n = 1; n <= 300; n++) {
+      q.setUpQuest(90000 + n);
+      q.cpu.setU8(HEADER + 0x4c, type);
+      q.cpu.setU8(HEADER + 0x68, 11);
+      q.cpu.setU32(HEADER + 0x1c, 0x200);
+      q.cpu.setU32(HEADER + 0x24, 0x280);
+      q.cpu.setU32(HEADER + 0x204, 0x240);
+      q.cpu.setU32(HEADER + 0x240 + 24, 0xbf800000);
+      q.cpu.load(HEADER + 0x280, [0x290]);
+      q.cpu.load(HEADER + 0x290, [(300 << 16) | 100, 0xffff]);
+      q.settle();
+      for (const o of offers(q.frame())) {
+        const ore = o.reward.match(/^Iron Ore x\d+/)?.[0];
+        if (ore) seen[JACKPOT.test(o.penalty) ? "jackpot" : "plain"].add(ore);
+      }
+    }
+    return seen;
+  };
+  const gathering = rewards(2);
+  assert.deepEqual([...gathering.plain].sort(), ["Iron Ore x10", "Iron Ore x5"]);
+  assert.ok(gathering.jackpot.size > 0, "a jackpot multiplies the middle grade's");
+  for (const ore of gathering.jackpot) assert.ok(Number(ore.slice(10)) <= 25, ore);
+  const hunt = rewards(4);
+  assert.deepEqual([...hunt.plain], ["Iron Ore x5"]);
+  assert.equal(hunt.jackpot.size, 0);
+});
+
+test("what's gathered comes in piles where a few of it aren't worth a hard penalty", () => {
+  const values = new Map([
+    [1, { price: 2000, carry: 99 }], // ten are worth over a third of Low Rank's 35000z
+    [2, { price: 500, carry: 99 }], // too little, however many
+    [3, { price: 15000, carry: 99 }], // two do without a pile
+    [4, { price: 2000, carry: 99 }], // not gathered
+  ]);
+  const tied = tiedItems([1, 2, 3, 4].map((itemId) => ({ band: "low" as const, itemId })));
+  const quests = [
+    { band: "low" as const, stars: 1, items: new Set([4]), gathered: new Set([1, 2, 3]) },
+  ];
+  const pool = pactPool(values, [], new Rng("piles"), new Map(), tied, quests);
+  assert.deepEqual(
+    pool[0]![2]!.map((e) => [e.id, e.amount]),
+    [
+      [1, 10],
+      [3, 2],
+    ],
+  );
+});
+
+test("a piece is the monster's whose parts it takes most of, and each hunt has its own", () => {
+  const hunt = (own: number[]) => ({
+    band: "low" as const,
+    stars: 1,
+    items: new Set([...own, 50]),
+    own: new Set(own),
+  });
+  const quests = [hunt([10, 11]), hunt([20, 21])];
+  const blade = (id: number, materials: number[]) => ({
+    type: 5,
+    id,
+    name: `Blade ${id}`,
+    rarity: 0,
+    materials,
+  });
+  // 1 takes a part of the first monster's, but more of the second's.
+  const equipment = [blade(1, [10, 20, 21]), blade(2, [10, 11]), blade(3, [50])];
+  const pool = pactPool(new Map(), equipment, new Rng("parts"), new Map(), new Map(), quests);
+  assert.deepEqual(
+    pool[0]![3]!.map((e) => [...e.materials!].sort()),
+    [[20, 21], [10, 11], []],
+  );
+});
+
 test("a gathering quest pays what its points give and pieces made from it, seldom its large monster's", () => {
   const item = (id: number, name: string) => ({ id, type: 0xff, amount: 5, name });
   const piece = (id: number, name: string, materials: number[]) => ({
@@ -1691,7 +1825,7 @@ test("the pool has pieces made from each quest's materials, and tells the blob w
     [[], [], [], []],
   ]);
   const words = Array.from({ length: bytes.length / 2 }, (_, k) => bytes.readUInt16LE(k * 2));
-  assert.deepEqual(words, [0, 2, 3, 0, 0, 0, 7, 8, 0, 9, 0, 0]);
+  assert.deepEqual(words, [0, 2, 3, 0, 0, 7, 8, 9, 0]);
 });
 
 test("one free slot makes room for one piece in a window, two for two", () => {
@@ -2245,20 +2379,23 @@ test("the pool: items by rank and worth, equipment by rarity, wearable by anyone
   // Low Rank's equipment: its span, then its first entry and that entry's name.
   const first = bytes.readUInt16LE(3 * 4);
   assert.equal(bytes.readUInt16LE(3 * 4 + 2), 2);
-  // After the spans: how many item entries (2 bytes) and items (6 bytes) come before the pieces.
-  const [entries, items] = [bytes.readUInt16LE(48), bytes.readUInt16LE(50)];
+  // After the spans: how many item entries and items there are, where the names and their dictionary start.
+  const [entries, items, names, dictionary] = [48, 50, 52, 54].map((at) => bytes.readUInt16LE(at));
   assert.deepEqual([entries, items], [4, 4]);
-  const entry = 54 + entries * 2 + items * 6 + (first - entries) * 8;
-  assert.equal(bytes.readUInt16LE(entry), 4);
-  assert.equal(bytes[entry + 2], 1);
-  const name = bytes.readUInt16LE(entry + 4);
-  const dictionary = bytes.toString("latin1", bytes.readUInt16LE(52)).split("\0");
-  const packed = bytes.toString("latin1", name, bytes.indexOf(0, name));
+  // The entries and the items (2 bytes each), then the pieces (3).
+  const piece = 56 + entries! * 2 + items! * 2 + (first - entries!) * 3;
+  assert.equal(bytes.readUInt16LE(piece) & 0xfff, 4);
+  assert.equal(bytes.readUInt16LE(piece) >> 12, 1, "a piece's rarity, as shown");
+  assert.equal(bytes[piece + 2], 1);
+  const strings = (from: number, to?: number) => bytes.toString("latin1", from, to).split("\0");
+  const parts = strings(dictionary!);
   assert.equal(
-    packed.replace(/[\x80-\xff]/g, (c) => dictionary[c.charCodeAt(0) - 0x80]!),
+    strings(names!, dictionary)[items! + first - entries!]!.replace(
+      /[\x80-\xff]/g,
+      (c) => parts[c.charCodeAt(0) - 0x80]!,
+    ),
     "Leather Cap",
   );
-  assert.equal(bytes.readUInt16LE(entry + 6), 1, "a piece's rarity, as shown");
 });
 
 test("no reward gives more than a third of what the recipes need of an item", () => {
@@ -2297,10 +2434,10 @@ test("no reward gives more than a third of what the recipes need of an item", ()
   );
   // A jackpot gives its multiple only up to that most: Glass's ×5 of 3 is 15, capped at 5.
   const bytes = encodePactPool(loose);
-  const packed = bytes.readUInt16LE(54 + bytes.readUInt16LE(2 * 4) * 2);
+  const packed = bytes.readUInt16LE(56 + bytes.readUInt16LE(2 * 4) * 2);
   assert.equal(packed & 15, 3, "its amount");
-  const item = 54 + bytes.readUInt16LE(48) * 2 + (packed >> 4) * 6;
-  assert.deepEqual([bytes.readUInt16LE(item), bytes.readUInt16LE(item + 4)], [2, 5]);
+  const item = bytes.readUInt16LE(56 + bytes.readUInt16LE(48) * 2 + (packed >> 4) * 2);
+  assert.deepEqual([item & 0x7ff, item >> 11], [2, 5]);
 });
 
 test("a jackpot's pile stops at the item's share of what recipes need", () => {
@@ -2475,7 +2612,8 @@ test("the pool keeps every tied item that fits a grade, whatever rank it's from"
   const first = drops.readUInt16LE(span);
   assert.equal(drops.readUInt16LE(span + 2), 2);
   const at = 3 * 96 * 4 + first * 2;
-  assert.deepEqual([drops.readUInt16LE(at), drops.readUInt16LE(at + 2)], [8, 9]);
+  // Only this species drops them, so they're its own parts.
+  assert.deepEqual([drops.readUInt16LE(at), drops.readUInt16LE(at + 2)], [8 | OWN, 9 | OWN]);
   assert.equal(drops.length, 3 * 96 * 4 + 2 * 2);
 });
 
@@ -2709,7 +2847,7 @@ test("the pool keeps every tied item, and stays within its u16 offsets", () => {
   const equipment = Array.from({ length: 11 }, (_, rarity) =>
     Array.from({ length: 12 }, (_, k) => ({
       type: 5,
-      id: 10000 + rarity * 12 + k,
+      id: 1000 + rarity * 12 + k,
       name: `Piece ${rarity} ${k} of a long name`.slice(0, 28),
       rarity,
     })),

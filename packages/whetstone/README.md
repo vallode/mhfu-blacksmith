@@ -1497,7 +1497,11 @@ every area (header `+0x1C`, an offset an area; the map's areas are
 `rf_pact_areas`) and the item tables they use (`+0x24`). Nine cards in 10
 pay only those items, and equipment made from them with no monster's parts;
 the rest can pay anything the quest is tied to, its large monsters' drops
-included. Its jackpots pay a gathered item too, of the middle grade where
+included. No gathering point in High or G Rank gives much as rare as a
+monster's plate, so a hard penalty there pays a pile instead: 4 to 10 of
+something gathered, worth at least a third of the grade's value
+(`PILE_AMOUNTS`; Firecell Stone ×7, Mellanje Ore ×10). Only gathering
+quests pay those. Its jackpots pay a gathered item too, of the middle grade where
 none is in the hardest. On the FUC disc every one of Low Rank Tigrex's parts
 is in the pool, and none of its hunts offers another monster's.
 
@@ -1506,13 +1510,20 @@ a randomfu disc (one fixed draw on Whetstone's own, `pactFeature`):
 weapons and armor of that rank's rarities (armor both sexes can wear). The
 pool holds 3 pieces for each quest made from its own materials (10 for a
 gathering quest), or all there are (`relatedPieces`), and at least 12 of
-each rarity, whatever they're made from. A piece is made from a hunt's
+each rarity, whatever they're made from. Those 3 are ones whose recipes take
+most from the quest, and made from its monsters' own parts where there are
+enough. A monster's own parts are what at most two species drop at the rank
+(`ownParts`, marked in `rf_pact_drops`): Rathalos Scale, not Monster Bone+.
+A piece that takes several monsters' parts is the one's it takes most of. A
+card that wants a related piece draws from those made from the hunted
+monsters' own parts, then from the rest of the related ones. A slaying of
+something else isn't about a large monster that happens to be there. A piece is made from a hunt's
 materials when its crafting or upgrade recipe, as randomfu's shuffles left
 it, takes something the quest's items are tied to (above) that at most a
 tenth of the rank's quests give: Tigrex parts count, ores and bones half the
 board pays don't. It's a gathering quest's when its recipes take something
 the quest's points give and nothing only monsters drop. Each piece carries
-up to 3 such materials (`rf_pact_materials`, gathered ones marked), which
+up to 2 such materials (`rf_pact_materials`, gathered ones marked), which
 the blob checks against the quest's. The few hunts with nothing made from what they give offer any
 piece that fits.
 
@@ -1535,7 +1546,7 @@ general store's for what it sells, and on the same scale for materials:
 Iron Ore 600, Rathalos Plate 48500). Each grade aims at a value per rank,
 and an item is in it if some amount within the grade's range comes within
 60% to 160% of that value. So a hard penalty never pays a pile of
-something cheap, and a light one never a plate. An item can be in more
+something cheap (but for what's gathered on a gathering quest, above), and a light one never a plate. An item can be in more
 than one grade, in different amounts. Items with no price (supplies,
 Commendations) or that don't stack (eggs) are never rewards.
 

@@ -51,7 +51,7 @@ extern const u8 rf_pact_drops[];
  * gathering quest's points can give of a piece no monster's parts go into.
  */
 extern const u8 rf_pact_materials[];
-#define PIECE_MATERIALS 3 /* as src/patches/pact.ts */
+#define PIECE_MATERIALS 2 /* as src/patches/pact.ts */
 #define GATHERED 0x8000
 /* Areas on each map (src/patches/pact.ts, encodeMapAreas): the length of a quest's list of gathering points. */
 extern const u8 rf_pact_areas[];
@@ -377,13 +377,13 @@ static const u32 zenny_floor[3][4] = {
 
 /*
  * The reward pool, per seed: a header of spans (first entry, count), per
- * rank (Low, High, G) and kind (items of grade 1 to 3, then equipment), how
- * many item entries and items there are, and the offset of the names'
- * dictionary; the item entries, u16 each
- * (which item << 4 | amount); the items; the pieces; their names; the
- * dictionary. An item comes in several grades and ranks, so its name and
- * limit are stored once. A name's bytes from 0x80 stand for the dictionary's
- * strings, in order (put_name).
+ * rank (Low, High, G) and kind (items of grade 1 to 3, then equipment), and
+ * the rf_pool counts; the item entries, u16 each (which item << 4 | amount);
+ * the items, u16 each (its most in one reward, 0 for no limit, << 11 | ID);
+ * the pieces, 3 bytes each (ID, 12 bits; rarity, 4 bits; type); the names,
+ * the items' then the pieces', in order; the names' dictionary. An item
+ * comes in several grades and ranks, so it's stored once. A name's bytes
+ * from 0x80 stand for the dictionary's strings, in order (put_name).
  */
 #define BANDS 3
 #define POOL_KINDS 4
@@ -395,7 +395,7 @@ typedef struct {
   u16 id;
   u8 type;   /* 0xFF an item; else the equipment box's type (0-4 armor, 5 melee, 6 ranged) */
   u8 amount; /* items */
-  u16 name;  /* offset from the pool's start */
+  u16 name;  /* which of the names */
   u16 extra; /* an item's most in one reward (0: no limit); a piece's rarity */
 } rf_entry;
 #define ITEM 0xff
@@ -403,16 +403,21 @@ static const rf_span *span(u32 band, u32 kind) {
   return (const rf_span *)rf_pact_pool + band * POOL_KINDS + kind;
 }
 typedef struct {
-  u16 id, name, most;
-} rf_item;
+  u16 entries, items;    /* how many of each */
+  u16 names, dictionary; /* offsets from the pool's start */
+} rf_pool;
+static const rf_pool *pool_head(void) { return (const rf_pool *)span(BANDS, 0); }
 /* Entry `index`: the item entries come first, then the pieces. */
 static rf_entry entry(u32 index) {
-  const u16 *counts = (const u16 *)(rf_pact_pool + BANDS * POOL_KINDS * sizeof(rf_span));
-  const u16 *packed = counts + 3;
-  const rf_item *items = (const rf_item *)(packed + counts[0]);
-  if (index >= counts[0]) return ((const rf_entry *)(items + counts[1]))[index - counts[0]];
-  const rf_item *i = items + (packed[index] >> 4);
-  return (rf_entry){i->id, ITEM, packed[index] & 15, i->name, i->most};
+  const rf_pool *h = pool_head();
+  const u16 *packed = (const u16 *)(h + 1), *items = packed + h->entries;
+  if (index >= h->entries) {
+    index -= h->entries;
+    const u8 *p = (const u8 *)(items + h->items) + index * 3;
+    return (rf_entry){(u16)(p[0] | (p[1] & 15) << 8), p[2], 1, (u16)(h->items + index), p[1] >> 4};
+  }
+  const u32 i = packed[index] >> 4;
+  return (rf_entry){items[i] & 0x7ff, ITEM, packed[index] & 15, (u16)i, items[i] >> 11};
 }
 
 #define OFFERS 3
@@ -489,9 +494,15 @@ static u8 down;       /* the hunter was at 0 health last frame */
 /* Bit n: item n is the quest's (tie_quest), so its item rewards lean to it. */
 #define TIED_ITEMS 2048
 static u32 tied[TIED_ITEMS / 32];
+/* Bit n: item n is a part of the large monsters the quest is to hunt, and of few others (rf_pact_drops' OWN). */
+static u32 own[TIED_ITEMS / 32];
+#define OWN 0x8000
 /* Bit n: item n comes from the gathering points of this gathering quest (tie_gathered). */
 static u32 gathered[TIED_ITEMS / 32];
 static u8 gathering; /* it's a gathering quest, and gathered has something */
+/* A hard item reward of more than this is a pile of something gathered: a gathering quest's alone, never a jackpot's. */
+#define MOST_RARE 3
+static u8 piles; /* this card may pay one */
 /* Bit j: the rank's piece j (its place in the pool's span) is in the equipment box (find_had). */
 #define RANK_PIECES 256 /* as src/patches/pact.ts */
 static u32 had[RANK_PIECES / 32];
@@ -504,7 +515,8 @@ static u32 had[RANK_PIECES / 32];
 static u8 had_too; /* they're in this card's draw */
 /*
  * A card's piece is one made from the quest's own materials (is_related),
- * where one can be offered; one card in ANY_ODDS draws from them all. On a
+ * where one can be offered, its hunted monsters' own parts first; one card
+ * in ANY_ODDS draws from them all. On a
  * gathering quest, the others pay only what its gathering points give and
  * pieces made from that, never its large monsters' (only_gathered).
  */
@@ -840,7 +852,12 @@ static void tie_gathered(u8 *header) {
 
 /* Whether this card pays only what the gathering quest's points give, and pieces made from it. */
 static int only_gathered(void) { return gathering && related_first; }
-static int item_fits(u32 item) { return only_gathered() ? is_gathered(item) : is_tied(item); }
+/* Whether the pool's item entry `v` is the quest's to pay. */
+static int item_fits(u32 v) {
+  const rf_entry e = entry(v);
+  if (e.amount > MOST_RARE && !piles && v >= span(band, 2)->first) return 0;
+  return only_gathered() ? is_gathered(e.id) : is_tied(e.id);
+}
 
 /*
  * What the quest is about: what its large monsters drop at its rank, and
@@ -848,8 +865,11 @@ static int item_fits(u32 item) { return only_gathered() ? is_gathered(item) : is
  * pays Tigrex parts, where the pool has any that fit (pick()).
  */
 static void tie_quest(u8 *header) {
-  for (u32 w = 0; w < TIED_ITEMS / 32; w++) tied[w] = 0;
+  for (u32 w = 0; w < TIED_ITEMS / 32; w++) tied[w] = own[w] = 0;
   tie_gathered(header);
+  piles = gathering;
+  /* A slaying of something else isn't about the large monster that happens to be there. */
+  const int hunt = header[H_TYPE] != DELIVERY && !sneakable(header, 0);
   const u32 at = *(u32 *)(header + H_LARGE);
   if (in_file(at) && !(at & 3)) {
     const u8 *table = header + at;
@@ -862,7 +882,11 @@ static void tie_quest(u8 *header) {
         if (!em || em >= SPECIES) continue;
         const rf_span *s = (const rf_span *)rf_pact_drops + band * SPECIES + em;
         const u16 *items = (const u16 *)(rf_pact_drops + BANDS * SPECIES * sizeof(rf_span));
-        for (u32 j = 0; j < s->count; j++) tie(items[s->first + j]);
+        for (u32 j = 0; j < s->count; j++) {
+          const u32 item = items[s->first + j] & ~OWN;
+          tie(item);
+          if (hunt && (items[s->first + j] & OWN)) own[item >> 5] |= 1u << (item & 31);
+        }
       }
     }
   }
@@ -941,20 +965,24 @@ static void find_had(void) {
 
 /*
  * Whether the rank's piece `j` is made from the quest's own materials: for a
- * gathering quest, what its points give and no monster's parts.
+ * gathering quest, what its points give and no monster's parts. At BY_PARTS,
+ * from its hunted monsters' own parts (`own`), which a gathering quest has none of.
  */
-static int is_related(u32 j) {
+#define BY_PARTS 2
+static int is_related(u32 j, int how) {
   const u16 *first = (const u16 *)rf_pact_materials;
   const u16 *m = first + BANDS + (first[band] + j) * PIECE_MATERIALS;
   for (u32 i = 0; i < PIECE_MATERIALS; i++) {
-    if (gathering ? (m[i] & GATHERED) && is_gathered(m[i] & ~GATHERED) : is_tied(m[i])) return 1;
+    if (how == BY_PARTS) {
+      if (m[i] < TIED_ITEMS && (own[m[i] >> 5] >> (m[i] & 31)) & 1) return 1;
+    } else if (gathering ? (m[i] & GATHERED) && is_gathered(m[i] & ~GATHERED) : is_tied(m[i])) return 1;
   }
   return 0;
 }
 
 /* Whether piece `j` of the rank's can be offered: it fits the quest's stars, and is new or `had_too`. */
 static int piece_fits(u32 j) {
-  if (!fits_level(entry(span(band, EQUIPMENT_KIND)->first + j)) || (only_gathered() && !is_related(j))) return 0;
+  if (!fits_level(entry(span(band, EQUIPMENT_KIND)->first + j)) || (only_gathered() && !is_related(j, 1))) return 0;
   return had_too || !((had[j >> 5] >> (j & 31)) & 1);
 }
 
@@ -998,11 +1026,11 @@ static int pieces_fit(void) {
 /* Whether offer k can give entry `n` of `s`: an item tied to this quest or a piece that fits, no other offer's. */
 static int can_give(u32 k, const rf_span *s, u32 n, int related) {
   const rf_entry e_at = entry(s->first + n), *e = &e_at;
-  if (e->type == ITEM ? !item_fits(e->id) : !piece_fits(n) || (related && !is_related(n))) return 0;
+  if (e->type == ITEM ? !item_fits(s->first + n) : !piece_fits(n) || (related && !is_related(n, related))) return 0;
   return !offered(k, s->first + n);
 }
 
-/* One of the entries of `s` offer k can give, each as likely, or NONE; with `related`, only pieces that are. */
+/* One of the entries of `s` offer k can give, each as likely, or NONE; with `related` (1 or BY_PARTS), only pieces that are. */
 static u32 draw_entry(u32 k, const rf_span *s, int related) {
   u32 n = 0;
   for (u32 j = 0; j < s->count; j++) n += can_give(k, s, j, related);
@@ -1015,13 +1043,15 @@ static u32 draw_entry(u32 k, const rf_span *s, int related) {
 
 /*
  * An entry of `s` for offer k: an item tied to the quest (never another
- * quest's, nor one no quest is tied to), or a piece, a related one first
- * where the card asks for it. NONE if there's none.
+ * quest's, nor one no quest is tied to), or a piece: where the card asks
+ * for a related one, first those made from the hunted monsters' own parts. NONE if there's none.
  */
 static u32 choose(u32 k, const rf_span *s) {
   if (related_first && s == span(band, EQUIPMENT_KIND)) {
-    const u32 v = draw_entry(k, s, 1);
-    if (v != NONE) return v;
+    for (int how = BY_PARTS; how; how--) {
+      const u32 v = draw_entry(k, s, how);
+      if (v != NONE) return v;
+    }
   }
   return draw_entry(k, s, 0);
 }
@@ -1031,7 +1061,7 @@ static int items_fit(u32 k, u32 grade) {
   const rf_span *s = span(band, grade);
   for (u32 j = 0; j < s->count; j++) {
     const u32 v = s->first + j;
-    if (item_fits(entry(v).id) && !offered(k, v)) return 1;
+    if (item_fits(v) && !offered(k, v)) return 1;
   }
   return 0;
 }
@@ -1118,10 +1148,12 @@ static void forget(void) {
 static rf_offer draw_jackpot(u32 k, u32 p) {
   rf_offer o = {(u8)p, R_JACKPOT, NO_ITEM};
   related_first = 1;
+  piles = 0;
   u32 v = choose(k, span(band, 2));
   if (v == NONE && gathering) v = choose(k, span(band, 1));
   related_first = 0;
   if (v == NONE) v = choose(k, span(band, 2));
+  piles = gathering;
   if (v != NONE) o.value = (u16)v;
   return o;
 }
@@ -1451,19 +1483,17 @@ static void put(const char *s) {
   while (*s && at < sizeof line - 1) line[at++] = *s++;
   line[at] = 0;
 }
+/* The `n`th of the strings at `offset` in the pool. */
+static const char *pool_string(u32 offset, u32 n) {
+  const char *s = (const char *)rf_pact_pool + offset;
+  while (n) n -= !*s++;
+  return s;
+}
 /* A pool entry's name, its bytes from 0x80 written out from the dictionary. */
 static void put_name(const rf_entry *e) {
-  for (const u8 *s = rf_pact_pool + e->name; *s; s++) {
+  for (const u8 *s = (const u8 *)pool_string(pool_head()->names, e->name); *s; s++) {
     const char one[2] = {(char)*s, 0};
-    const char *part = one;
-    if (*s & 0x80) {
-      part = (const char *)rf_pact_pool + ((const u16 *)(rf_pact_pool + BANDS * POOL_KINDS * sizeof(rf_span)))[2];
-      for (u32 n = *s & 0x7f; n; n--) {
-        while (*part++) {
-        }
-      }
-    }
-    put(part);
+    put(*s & 0x80 ? pool_string(pool_head()->dictionary, *s & 0x7f) : one);
   }
 }
 static void put_number(u32 n) {
