@@ -224,7 +224,7 @@ typedef struct {
 static u32 card_open;           /* a harvest's card is showing */
 static u32 frames, last_frame;  /* the pad hook's count, and the last frame the prompt was drawn */
 /* The game's print queues its text and draws it later, so each line keeps its own buffer. */
-static char names[SHOWN][32], counts[SHOWN][16], full_line[48];
+static char names[SHOWN][56], counts[SHOWN][16], more_line[32], full_line[48];
 
 static const char prompt[] = "Harvest All to Item Box";
 static const char card_title[] = "Harvested";
@@ -232,13 +232,14 @@ static const char text_format[] = "%s";
 static const char close_text[] = "~B01 :Close";
 static const char none_text[] = "Nothing fit in the Item Box.";
 
-/* `s` up to `n` columns, not splitting a UTF-8 character. */
+/* `s` up to `n` columns and what fits `out`, in whole UTF-8 characters. */
 static const char *cut(char *out, u32 size, const char *s, u32 n) {
-  u32 k = 0, columns = 0;
-  while (s[k]) {
-    if (((u8)s[k] & 0xc0) != 0x80 && columns++ == n) break;
-    out[k] = s[k];
-    if (++k >= size - 1) break;
+  u32 k = 0;
+  for (u32 columns = 0; s[k] && columns < n; columns++) {
+    u32 end = k + 1;
+    while (((u8)s[end] & 0xc0) == 0x80) end++;
+    if (end >= size) break;
+    for (; k < end; k++) out[k] = s[k];
   }
   out[k] = 0;
   return out;
@@ -249,7 +250,9 @@ static void draw_card(u8 *hud, u8 *printer) {
   const u32 more = kinds - shown;
   /* Two columns, filled down the first, then the second. */
   const u32 rows = shown ? (shown + 1) / 2 : 1;
-  const u32 h = 18 + (rows + 2) * ROW; /* title, the rows, the footer */
+  /* A row of its own for the kinds not shown when the footer says the box is full. */
+  const u32 apart = more && left;
+  const u32 h = 18 + (rows + apart + 2) * ROW; /* title, the rows, the footer */
   const u32 y = CARD_Y;
   const rf_rect box = {CARD_X, y, CARD_W, h, GLYPH, GLYPH, 0, 0, CARD_X + 8, y + 9, ROW, {0}};
   const u8 hud_layer = hud[HUD_LAYER], text_layer = printer[PRINTER_LAYER];
@@ -277,20 +280,24 @@ static void draw_card(u8 *hud, u8 *printer) {
     rf_call8(rf_print, (u32)printer, x + COLUMN_W - 16 - (digits + 2) * ADVANCE, ry,
              (u32)text_format, (u32)counts[k], 0, 0, 0);
   }
-  /* The footer: the close hint, and on its right what didn't fit. */
-  const u32 fy = y + 9 + (rows + 1) * ROW;
-  rf_call8(rf_print, (u32)printer, CARD_X + 8, fy, (u32)text_format, (u32)close_text, 0, 0, 0);
-  char *status = 0;
-  if (left) {
-    status = number(copy(full_line, "~C02Item Box full, "), left);
-    copy(status, " left~C00");
-  } else if (more) {
-    status = number(copy(full_line, "...and "), more);
-    copy(status, more == 1 ? " more kind" : " more kinds");
+  if (more) {
+    char *p = number(copy(more_line, "...and "), more);
+    copy(p, more == 1 ? " more kind" : " more kinds");
   }
-  if (status) {
-    rf_call8(rf_print, (u32)printer, CARD_X + 8 + COLUMN_W, fy, (u32)text_format, (u32)full_line, 0,
-             0, 0);
+  if (apart) {
+    rf_call8(rf_print, (u32)printer, CARD_X + 8, y + 9 + (rows + 1) * ROW, (u32)text_format,
+             (u32)more_line, 0, 0, 0);
+  }
+  /* The footer: the close hint, and on its right what didn't fit, in the box or on the card. */
+  const u32 fy = y + 9 + (rows + apart + 1) * ROW;
+  rf_call8(rf_print, (u32)printer, CARD_X + 8, fy, (u32)text_format, (u32)close_text, 0, 0, 0);
+  if (left) {
+    char *p = number(copy(full_line, "~C02Item Box full, "), left);
+    copy(p, " left~C00");
+  }
+  if (left || more) {
+    rf_call8(rf_print, (u32)printer, CARD_X + 8 + COLUMN_W, fy, (u32)text_format,
+             (u32)(left ? full_line : more_line), 0, 0, 0);
   }
   if (rf_ratio_middle_done) rf_ratio_middle_done();
   hud[HUD_LAYER] = hud_layer;

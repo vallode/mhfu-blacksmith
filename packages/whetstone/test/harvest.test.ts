@@ -142,6 +142,8 @@ function farm(boxRoom = Infinity) {
   cpu.native.set(EXTERNS.rf_item_seen, () => (seen.push(reg(5)), 0));
   // The card: its window's title, each row's icon, and each print's text.
   const card: (string | number)[] = [];
+  /** Each icon's and print's place. */
+  const places: [string | number, number, number][] = [];
   const names = new Map<number, number>();
   cpu.native.set(EXTERNS.rf_window, () => {
     assert.equal(reg(4), HUD);
@@ -151,11 +153,13 @@ function farm(boxRoom = Infinity) {
   cpu.native.set(EXTERNS.rf_item_icon, () => {
     assert.equal(reg(4), HUD);
     card.push(reg(5));
+    places.push([reg(5), reg(6), reg(7)]);
     return 0;
   });
   cpu.native.set(EXTERNS.rf_print, () => {
     assert.equal(reg(4), PRINTER);
     card.push(cpu.string(reg(8)));
+    places.push([cpu.string(reg(8)), reg(5), reg(6)]);
     return 0;
   });
   cpu.native.set(EXTERNS.rf_item_name, () => {
@@ -205,6 +209,7 @@ function farm(boxRoom = Infinity) {
     box,
     seen,
     card,
+    places,
     sounds,
     drawn,
     /** A frame of the farm box's prompt, with `buttons` pressed: what its lookup gave. */
@@ -212,6 +217,7 @@ function farm(boxRoom = Infinity) {
       pressed = buttons;
       drawn.length = 0;
       card.length = 0;
+      places.length = 0;
       return cpu.call(hooks.calls[0]!, [MESSAGES, TEXT_ID]) >>> 0;
     },
     text: address.get(TEXT_ID)!,
@@ -351,4 +357,24 @@ test("a full box: nothing taken, and the card says so", () => {
     "~C02Item Box full, 2 left~C00",
   ]);
   assert.deepEqual(f.sounds, []);
+});
+
+test("more kinds than the card holds: two columns of nine, the rest counted", () => {
+  const f = farm(20);
+  f.levels(1, 0, 0, 0, 0);
+  const kinds = Array.from({ length: 22 }, (_, k): [number, number] => [200 + k, 1]);
+  f.plot(0, kinds.slice(0, 12));
+  f.plot(1, kinds.slice(12));
+  f.prompt(TRIANGLE);
+  const at = (what: string | number) => f.places.find(([p]) => p === what)?.slice(1);
+  assert.equal(f.places.filter(([p]) => typeof p === "number").length, 18);
+  // Down the left column, then the right one beside it.
+  assert.deepEqual(at(200), [28, 80]);
+  assert.deepEqual(at(208), [28, 208]);
+  assert.deepEqual(at(209), [240, 80]);
+  assert.deepEqual(at(217), [240, 208]);
+  // The box full too: both are said, on rows of their own.
+  assert.deepEqual(at("...and 2 more kinds"), [28, 225]);
+  assert.deepEqual(at("~B01 :Close"), [28, 241]);
+  assert.deepEqual(at("~C02Item Box full, 2 left~C00"), [240, 241]);
 });

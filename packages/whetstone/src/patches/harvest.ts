@@ -106,22 +106,33 @@ const op = (w: number) => w >>> 26;
 const rt = (w: number) => (w >>> 16) & 31;
 const rs = (w: number) => (w >>> 21) & 31;
 
-/** The farm's actions in `lobby_task`, the game's addresses and the hook's calls; or why not. */
-export function prepareHarvest(vanillaEboot: Buffer, lobbyTask: LoadedOverlay): Harvest | string {
-  const segment = codeSegment(vanillaEboot);
-  if (!segment) return "the EBOOT isn't an ELF";
-  const box = findBoxCalls(vanillaEboot, segment);
-  if (typeof box === "string") return box;
-  const ebootAt = (vaddr: number) =>
+/** `vaddr`'s word in the EBOOT's code, or 0 outside it. */
+const ebootReader =
+  (eboot: Buffer, segment: { vaddr: number; offset: number; size: number }) => (vaddr: number) =>
     vaddr >= segment.vaddr && vaddr + 4 <= segment.vaddr + segment.size
-      ? vanillaEboot.readUInt32LE(segment.offset + (vaddr - segment.vaddr))
+      ? eboot.readUInt32LE(segment.offset + (vaddr - segment.vaddr))
       : 0;
 
+/** `vaddr`'s word in the overlay, or 0 outside it. */
+const overlayReader = (lobbyTask: LoadedOverlay) => {
+  const { reader, loadBase: base } = lobbyTask.ovl;
+  const code = reader.buf;
+  return (vaddr: number) =>
+    vaddr >= base && vaddr + 4 <= base + code.length ? code.readUInt32LE(vaddr - base) : 0;
+};
+
+/**
+ * The farm's gathering in `lobby_task`: its give(), and the message log's
+ * text line `log_text(hud, text)` with the HUD it takes (Bulk combine's too);
+ * or why not.
+ */
+export function findFarmLog(
+  lobbyTask: LoadedOverlay,
+): { give: number; logText: number; logObject: number } | string {
   const { reader, loadBase: base } = lobbyTask.ovl;
   const code = reader.buf;
   const words = code.length >>> 2;
-  const at = (vaddr: number) =>
-    vaddr >= base && vaddr + 4 <= base + code.length ? code.readUInt32LE(vaddr - base) : 0;
+  const at = overlayReader(lobbyTask);
 
   // Each use of the farm's address, to the function's end: the actions are
   // those that ask frame() and then read one kind's stock.
@@ -186,6 +197,22 @@ export function prepareHarvest(vanillaEboot: Buffer, lobbyTask: LoadedOverlay): 
     }
   }
   if (!give || !logText) return "this game's farm gathering doesn't match";
+  return { give, logText, logObject };
+}
+
+/** The farm's actions in `lobby_task`, the game's addresses and the hook's calls; or why not. */
+export function prepareHarvest(vanillaEboot: Buffer, lobbyTask: LoadedOverlay): Harvest | string {
+  const segment = codeSegment(vanillaEboot);
+  if (!segment) return "the EBOOT isn't an ELF";
+  const box = findBoxCalls(vanillaEboot, segment);
+  if (typeof box === "string") return box;
+  const ebootAt = ebootReader(vanillaEboot, segment);
+  const { reader, loadBase: base } = lobbyTask.ovl;
+  const words = reader.buf.length >>> 2;
+  const at = overlayReader(lobbyTask);
+  const log = findFarmLog(lobbyTask);
+  if (typeof log === "string") return log;
+  const { give, logObject } = log;
   let itemSound = 0;
   let soundObject = 0;
   for (let pc = give; pc < give + GIVE_WORDS * 4; pc += 4) {
@@ -319,7 +346,6 @@ export function prepareHarvest(vanillaEboot: Buffer, lobbyTask: LoadedOverlay): 
       rf_prompt_icon: icon,
       rf_harvest_hunter: hunter,
       rf_harvest_players: players,
-      rf_log_text: logText, // combine.ts reads it from here
       rf_item_name: groups + 12,
       rf_log_object: logObject,
       rf_item_sound: itemSound,
