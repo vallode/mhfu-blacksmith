@@ -25,12 +25,22 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
-    version: "2026.12.03",
+    version: "2026.12.03.2",
     savesCarryOver: true,
     changes: [
       {
         option: "farm.harvestAll",
         text: "Harvest all now shows a card of the items sent to the Item Box, instead of a line for each in the message log. × closes the card.",
+      },
+    ],
+  },
+  {
+    version: "2026.12.03",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "guild.perks",
+        text: "While your hunter is on a gathering, mining, bug or fishing spot with their weapon sheathed and free to act, a small icon for it and the □ button show above their head.",
       },
     ],
   },
