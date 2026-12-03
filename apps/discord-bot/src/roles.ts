@@ -1,11 +1,12 @@
 /**
  * Roles people give themselves: /playtest puts them in the playtest queue and
  * /color gives their name a color. Running the same one again takes the role
- * off, and another color replaces the one they have. The roles are the
- * server's own, by ID, so the commands do nothing in any other server.
+ * off, and another color replaces the one they have. The roles are one
+ * server's, by ID, so the commands give nothing in any other.
  *
  * Giving out roles takes the bot's token (DISCORD_BOT_TOKEN), the bot in the
  * server with Manage Roles, and the bot's own role above the ones it gives.
+ * Anyone can run the commands, so a role that has come to moderate isn't given.
  */
 import {
   API,
@@ -33,6 +34,29 @@ export const COLOR_ROLES = new Map([
   ["purple", "1577770922490724383"],
 ]);
 
+/** Permissions that moderate or run a server: a role with any isn't given out. */
+const MODERATING = [
+  1n << 1n, // Kick Members
+  1n << 2n, // Ban Members
+  1n << 3n, // Administrator
+  1n << 4n, // Manage Channels
+  1n << 5n, // Manage Server
+  1n << 7n, // View Audit Log
+  1n << 13n, // Manage Messages
+  1n << 17n, // Mention @everyone, @here and All Roles
+  1n << 22n, // Mute Members
+  1n << 23n, // Deafen Members
+  1n << 24n, // Move Members
+  1n << 27n, // Manage Nicknames
+  1n << 28n, // Manage Roles
+  1n << 29n, // Manage Webhooks
+  1n << 30n, // Manage Expressions
+  1n << 33n, // Manage Events
+  1n << 34n, // Manage Threads
+  1n << 40n, // Timeout Members
+  1n << 51n, // Pin Messages
+].reduce((all, p) => all | p, 0n);
+
 const NOT_SET_UP = "I can't give out roles yet: my bot token isn't set.";
 const NOT_IN_SERVER =
   "I can't see this server's roles. Invite me with the bot scope and the Manage Roles permission.";
@@ -45,6 +69,8 @@ const UNSURE = "I can't tell whether that worked. Check your roles before you tr
 
 /** How long a command's requests may take: a Worker gets 30 seconds after its reply. */
 const CHANGE_MS = 15_000;
+/** How long after that it may still check what a change that got no answer did. */
+const CHECK_MS = 5_000;
 /** The waits before trying again to send a command's answer. */
 const ANSWER_RETRIES_MS = [500, 1000, 2000];
 
@@ -63,6 +89,9 @@ class DiscordError extends Error {
   }
 }
 
+/** A change got no answer, and neither did asking what it did. */
+class Unsure extends Error {}
+
 /** What to tell the user about a failed change; the unexpected ones are logged. */
 function trouble(e: unknown): string {
   if (e instanceof DiscordError) {
@@ -72,33 +101,32 @@ function trouble(e: unknown): string {
     if (e.status === 403) return CANT_GIVE;
   }
   console.error("roles:", e instanceof Error ? e.message : e);
-  // Without an answer Discord may have made the change, and the same command would undo it.
-  if (!(e instanceof DiscordError) || e.status >= 500) return UNSURE;
-  return e.status === 401 ? BAD_TOKEN : FAILED;
+  if (e instanceof Unsure) return UNSURE;
+  return e instanceof DiscordError && e.status === 401 ? BAD_TOKEN : FAILED;
 }
 
-/** Gives (PUT) or takes (DELETE) a role, waiting out rate limits that end by `deadline`. */
-async function changeRole(
-  method: "PUT" | "DELETE",
+/** A request with the bot's token, waiting out rate limits that end by `deadline`. */
+async function asBot(
+  method: "GET" | "PUT" | "DELETE",
   path: string,
   reason: string,
   token: string,
   deadline: number,
   fetcher: typeof fetch = fetch,
-): Promise<void> {
+): Promise<Response> {
   const res = await fetcher(`${API}${path}`, {
     method,
     // The reason is what the server's audit log says about the change.
     headers: { authorization: `Bot ${token}`, "x-audit-log-reason": reason },
     signal: AbortSignal.timeout(Math.max(0, deadline - Date.now())),
   });
-  if (res.ok) return;
+  if (res.ok) return res;
   const body = (await res.json().catch(() => null)) as { code?: number } | null;
   if (res.status === 429) {
     const wait = (Number(res.headers.get("retry-after")) || 1) * 1000;
     if (Date.now() + wait < deadline) {
       await sleep(wait);
-      return changeRole(method, path, reason, token, deadline, fetcher);
+      return asBot(method, path, reason, token, deadline, fetcher);
     }
   }
   throw new DiscordError(res.status, body?.code);
@@ -151,36 +179,57 @@ export function roleCommand(
   if (!guildId || !member) return onlyYou("That only works in a server.");
   if (!token) return onlyYou(NOT_SET_UP);
 
-  const has = new Set(member.roles);
-  // The colors a new one replaces: a name shows only its highest role's.
-  const others =
-    name === COLOR_COMMAND ? [...COLOR_ROLES.values()].filter((r) => r !== role && has.has(r)) : [];
+  const colors = name === COLOR_COMMAND ? [...COLOR_ROLES.values()] : [];
+  const otherColors = (roles: string[]) => colors.filter((r) => r !== role && roles.includes(r));
+  const has = member.roles ?? [];
   // With another color still on, a swap was cut short: finish it.
-  const takeOff = has.has(role) && others.length === 0;
+  const takeOff = has.includes(role) && otherColors(has).length === 0;
 
   const change = async (): Promise<string> => {
     const deadline = Date.now() + CHANGE_MS;
-    const send = (method: "PUT" | "DELETE", id: string) =>
-      changeRole(
-        method,
-        `/guilds/${guildId}/members/${member.user.id}/roles/${id}`,
-        `Ran /${name}`,
-        token,
-        deadline,
-        fetcher,
-      );
+    const memberPath = `/guilds/${guildId}/members/${member.user.id}`;
+    const send = (method: "GET" | "PUT" | "DELETE", path: string, by = deadline) =>
+      asBot(method, path, `Ran /${name}`, token, by, fetcher);
+    const rolesNow = async (by?: number) =>
+      ((await (await send("GET", memberPath, by)).json()) as { roles: string[] }).roles;
+    const setRole = async (id: string, on: boolean) => {
+      try {
+        await send(on ? "PUT" : "DELETE", `${memberPath}/roles/${id}`);
+      } catch (e) {
+        if (e instanceof DiscordError && e.status < 500) throw e;
+        // No answer, but Discord may have made the change, and "try again" would undo it.
+        const roles = await rolesNow(deadline + CHECK_MS).catch(() => {
+          throw new Unsure(e instanceof Error ? e.message : String(e));
+        });
+        if (roles.includes(id) !== on) throw e;
+      }
+    };
+
     try {
       if (takeOff) {
-        await send("DELETE", role);
+        await setRole(role, false);
         return `You no longer have <@&${role}>.`;
       }
+      const res = await send("GET", `/guilds/${guildId}/roles`);
+      const found = ((await res.json()) as { id: string; permissions: string }[]).find(
+        (r) => r.id === role,
+      );
+      if (!found) return NO_ROLE;
+      if (BigInt(found.permissions) & MODERATING)
+        return `I can't give out <@&${role}>: it has moderator permissions.`;
       // The new color first: if it can't be given, the old one stays.
-      await send("PUT", role);
-      for (const other of others) await send("DELETE", other);
-      return `You now have <@&${role}>. Run the same command again to take it off.`;
+      await setRole(role, true);
     } catch (e) {
       return trouble(e);
     }
+    try {
+      // Read again, since another /color may have given one after this was sent.
+      if (colors.length)
+        for (const other of otherColors(await rolesNow())) await setRole(other, false);
+    } catch (e) {
+      return `You now have <@&${role}>, but another color may still be on. ${trouble(e)}`;
+    }
+    return `You now have <@&${role}>. Run the same command again to take it off.`;
   };
   waitUntil(change().then((said) => answer(interaction, said, fetcher)));
   return { type: ResponseType.DeferredChannelMessage, data: { flags: EPHEMERAL } };

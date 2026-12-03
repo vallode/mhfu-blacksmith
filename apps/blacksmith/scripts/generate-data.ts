@@ -877,9 +877,6 @@ for (const f of files) {
   manifestFiles.push(f.name);
 }
 
-const manifest = { version, files: manifestFiles };
-fs.writeFileSync(path.join(outDir, "data-manifest.json"), JSON.stringify(manifest));
-
 // Image manifest for the offline-download UI (and SW parity): every image the
 // site uses, i.e. all of public/images minus scripts/lib/precache-exclude.json.
 const imagesDir = path.join(process.cwd(), "public", "images");
@@ -925,6 +922,10 @@ for (const locale of buildLocaleBundles(dataDir)) {
   for (const warning of locale.warnings) console.warn(`generate-data: ${warning}`);
   console.log(`generate-data: locale-${locale.code}.json, ${locale.entries} entries`);
 }
+
+// Last, so its time says when the whole set was done (test/helpers/set-data.ts).
+const manifest = { version, files: manifestFiles };
+fs.writeFileSync(path.join(outDir, "data-manifest.json"), JSON.stringify(manifest));
 
 const fmt = (n: number) =>
   n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(2)} MB` : `${(n / 1024).toFixed(1)} KB`;

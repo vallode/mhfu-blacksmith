@@ -47,7 +47,9 @@ It's `src/message-lookup.ts`.
 **/playtest** and **/color** change the roles of whoever runs them, and only
 they see the answer. Running the same one again takes the role off, and a new
 color replaces the old one. The role IDs are in `src/roles.ts` and belong to
-one server: in any other, the commands say the role isn't there.
+one server: in any other, the commands give nothing. Keep those roles free of
+moderator permissions, since anyone can take them; the bot won't give one that
+has any.
 
 `name` autocompletes: by name, the data's other spellings and the community's
 nicknames (`src/nicknames.ts`: "Raja", "Kush", "Fatty"). Large monsters come
