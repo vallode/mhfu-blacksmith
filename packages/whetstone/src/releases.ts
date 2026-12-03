@@ -25,7 +25,7 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
-    version: "2026.12.03.8",
+    version: "2026.12.03.9",
     savesCarryOver: true,
     changes: [
       {
@@ -35,6 +35,16 @@ export const RELEASES: readonly Release[] = [
       {
         option: "guild.perks",
         text: "Sighting's 10 seconds and Provoker's wait before a rage stand still while the game is paused, so they don't run out while you choose your pacts.",
+      },
+    ],
+  },
+  {
+    version: "2026.12.03.8",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "farm.harvestAll",
+        text: "Harvest all now shows a card of the items sent to the Item Box, instead of a line for each in the message log. × closes the card.",
       },
     ],
   },
