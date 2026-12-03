@@ -25,6 +25,16 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2026.12.03",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "guild.perks",
+        text: "While your hunter is on a gathering, mining, bug or fishing spot with their weapon sheathed and free to act, a small icon for it and the □ button show above their head.",
+      },
+    ],
+  },
+  {
     version: "2026.12.02.4",
     savesCarryOver: true,
     changes: [
