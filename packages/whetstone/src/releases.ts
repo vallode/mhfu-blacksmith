@@ -25,6 +25,20 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2026.12.03.14",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "hud.size",
+        text: "The quest HUD can be drawn smaller, at 75% or 50% of its size: your health, sharpness and name in the top left corner, and the item bar in the bottom right. Switch it in game with HUD size in the START menu's Whetstone entry. Monster health gauges under your name shrink with it. The minimap keeps its own setting.",
+      },
+      {
+        option: "hud.minimapSize",
+        text: "The smaller minimap is drawn more exactly on an emulator that renders at a higher resolution: its icons stay where they belong on the map, without stray lines at their edges.",
+      },
+    ],
+  },
+  {
     version: "2026.12.03.13",
     savesCarryOver: true,
     changes: [

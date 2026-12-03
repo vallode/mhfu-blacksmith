@@ -38,8 +38,9 @@ import {
 } from "./patches/camera.js";
 import {
   findRatioSites,
-  minimapChoice,
-  minimapReport,
+  hudSizeChoice,
+  hudSizeReport,
+  hudSizesSet,
   ratioObjects,
   type RatioSites,
 } from "./patches/ratio.js";
@@ -380,9 +381,9 @@ export function applyMods(
     // The HUD's shape on another screen ratio: hooks and blob code that go with the camera's.
     let ratio: RatioSites | null = null;
     let ratioWhy: string | null = null;
-    // The minimap's size is the same code's, on any ratio.
-    const minimapOn = settings["hud.minimapSize"] !== "100";
-    const ratioWanted = aspectFactor(settings["camera.aspect"]) !== 1 || minimapOn;
+    // The HUD's and the minimap's sizes are the same code's, on any ratio.
+    const hudSizes = hudSizesSet(settings);
+    const ratioWanted = aspectFactor(settings["camera.aspect"]) !== 1 || hudSizes.length > 0;
     const cameraFound = !game.eboot
       ? "the EBOOT wasn't loaded"
       : cameraWanted || typeof sites !== "string"
@@ -396,18 +397,19 @@ export function applyMods(
       camera = true;
     }
     if (typeof sites === "string") {
-      if (minimapOn) reports.push(notApplied("Minimap size", sites));
+      for (const { title } of hudSizes) reports.push(notApplied(title, sites));
     } else {
       const found = findRatioSites(game.eboot!, sites);
       if (typeof found === "string") {
         ratioWhy = found;
-        if (minimapOn) reports.push(notApplied("Minimap size", found));
+        for (const { title } of hudSizes) reports.push(notApplied(title, found));
       } else {
         ratio = found;
         Object.assign(externs, found.externs);
         // The disc's choice + 1: an extern's address is never 0 (`blob/ratio.c`).
         externs.rf_ratio_edges = settings["camera.hudEdges"] ? 2 : 1;
-        externs.rf_minimap_size = minimapChoice(settings["hud.minimapSize"]) + 1;
+        externs.rf_minimap_size = hudSizeChoice(settings["hud.minimapSize"]) + 1;
+        externs.rf_hud_size = hudSizeChoice(settings["hud.size"]) + 1;
         (ratioWanted ? objects : optional).push(...ratioObjects());
       }
     }
@@ -1043,12 +1045,14 @@ export function applyMods(
       }
       reports.push(loader);
       if (ratio && loader.applied && (!wentLean || ratioWanted)) ratio.patch(edits.eboot());
-      if (ratio && minimapOn) {
-        reports.push(
-          loader.applied
-            ? minimapReport(settings["hud.minimapSize"], !wentLean && menus !== null)
-            : notApplied("Minimap size", "the code loader isn't on this disc"),
-        );
+      if (ratio) {
+        for (const part of hudSizes) {
+          reports.push(
+            loader.applied
+              ? hudSizeReport(part, !wentLean && menus !== null)
+              : notApplied(part.title, "the code loader isn't on this disc"),
+          );
+        }
       }
       if (aggressionIdle && loader.applied) pausesWhy = null;
       if (combos)
