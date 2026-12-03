@@ -6,7 +6,7 @@
 #include "rf.h"
 
 /* Callbacks a hook can take: test/blob-link.test.ts checks the features' rf_on calls fit. */
-#define PER_HOOK 16
+#define PER_HOOK 24
 
 /* Zeroed data comes zeroed from the file, so every load starts empty. */
 static rf_hook_fn hooks[RF_HOOKS][PER_HOOK];

@@ -25,7 +25,7 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
-    version: "2026.12.03.11",
+    version: "2026.12.03.12",
     savesCarryOver: true,
     changes: [
       {
@@ -35,6 +35,15 @@ export const RELEASES: readonly Release[] = [
       {
         option: "pact.enabled",
         text: "On gathering quests, pacts mostly pay what you can gather there (ores, bugs, mushrooms) and equipment made from it, not the parts and equipment of a large monster that happens to be about.",
+      },
+    ],
+  },
+  {
+    version: "2026.12.03.11",
+    savesCarryOver: true,
+    changes: [
+      {
+        text: "End a quest when you like: once it's over you have two minutes to carve, mine and gather, and holding SELECT goes straight to the rewards. A prompt in the top right corner shows the time left. It's on every disc and replaces the After a quest setting and its Normal, Short and Instant. A tap of SELECT still kicks.",
       },
     ],
   },

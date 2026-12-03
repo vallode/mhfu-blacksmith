@@ -81,7 +81,8 @@ it in `whetstone`.
 
 All of them are defined once, in `src/settings.ts` (`WHETSTONE_OPTIONS`),
 which the web apps' pages, settings files and settings strings read. No
-online play isn't an option: every disc gets it (see "No online play").
+online play and ending a quest by holding SELECT aren't options: every disc
+gets them (see "No online play" and "Quest end").
 Several mods run as blob code on the code loader, which caps received
 Guild Cards at 3 (see "Code loader"); the table says which.
 
@@ -101,7 +102,6 @@ Guild Cards at 3 (see "Code loader"); the table says which.
 | `camera.tilt`               | `steps`  | D-pad up/down tilt the camera smoothly while held: `slow`, `smooth` or `fast`                                                    |
 | `camera.photoMode`          | off      | L+R+START in a quest stops the game and hides the HUD; the camera flies free (caps Guild Cards)                                  |
 | `camera.target`             | `tap`    | L turns the camera to a large monster: `tap` (once) or `follow` (keeps it in view); `off` in randomfu                            |
-| `quest.endWait`             | `normal` | The wait after a quest: `short` (20 s for every quest) or `instant` (straight to the rewards)                                    |
 | `hud.monsterHp`             | off      | Large monsters' health under your name plate: `painted` or `always` (caps Guild Cards)                                           |
 | `hud.damageNumbers`         | off      | Numbers at the part each of your hits strikes: `total` or `split` element (caps Guild Cards)                                     |
 | `hud.attackHitboxes`        | off      | Shade every monster attack that can hit right now, over the scene (caps Guild Cards)                                             |
@@ -865,19 +865,13 @@ stay cleared until every one is up. If the game leaves the pause by itself
 
 ## Quest end
 
-`quest.endWait` (Modifications → Quest end in randomfu's web app), and the After a
-quest setting in Whetstone's START menu entry (The START menu entry, below): how
-long the game waits once a quest is completed or runs out of time, before
-the reward screen. `normal` is the game's own; `short` waits 20 s after
-every quest, with the game's "Returning to village in 20 secs." message, which is
-time to carve one monster; `instant` goes straight to the rewards, with no
-time to carve. The option picks what a disc starts with; the menu changes it
-in game, and the save keeps it. It is a change to the EBOOT's code that
-works without the blob; with the blob (as for the camera, every disc) it is
-also a setting. Played on EU at `short` and, from the menu, `instant`
-(PPSSPP, 2026-11-21): a hunt completed with carving in the 20 s, a quest
-failed by running out of time, and the reward screen and the trip back to town after each. JP builds
-(the code is found by its signature) but hasn't been played.
+Once a quest is completed or runs out of time, the hunter has two minutes to
+carve, mine and gather, and the player ends it when they like: a window under
+the top right corner says "Hold SELECT End quest" with the time left, and
+holding SELECT for a second, as a bar fills the window, goes on to the
+rewards. It's on every disc, with no option. It replaced `quest.endWait` and
+the START menu's After a quest setting (Normal, Short or Instant), which older
+settings may still carry (`RETIRED_OPTIONS`).
 
 What the game does (EU addresses; JP's code is the same, 8 bytes earlier,
 JP 0x0886B31C):
@@ -912,20 +906,29 @@ JP 0x0886B31C):
   intro behind it, and the trip back after the reward screen is loading
   too. Whetstone doesn't change them.
 
-How Whetstone does it (`src/patches/quest-end.ts`, `blob/quest-end.c`):
+How Whetstone does it (`src/patches/quest-end.ts`, `blob/quest-end.c`), with
+the EBOOT's steps as they are:
 
-- Steps 0 and 1 are rewritten in place. Step 0 loads the message's ID in
-  one word less, which leaves room to load the banner's frames from the low
-  half of a data word. Step 1 takes the wait from the word's high half when
-  it isn't 0 (with the 20-second message; a wait of 1 with none) and
-  otherwise picks as the game does. Treasure Hunting quests always get the
-  game's choice, so their deliveries keep their time. The choice is
-  rewritten in fewer words, so the data word takes the place of a `li`
-  only the old choice reached (EU 0x0886B3FC, JP 0x0886B3F4). Normal is 150 and 0, Short 150 and 600,
-  Instant 1 and 1.
-- The disc sets the word to its option's choice; the blob sets it to the
-  save's at every load and when the setting changes. The code never
-  changes at run time.
+- On the quest frame hook, a quest in step 1 is moved on to step 2 with 3600
+  frames left, so the two minutes include the banner's 5 s and the game's
+  "Returning to village" message, which would give another time, never shows.
+- With the HUD off the prompt can't show, so the quest isn't moved on: it gets
+  the game's message and wait (a minute, or 20 s). Holding SELECT still ends
+  it. The game skips the HUD hook then, so the blob goes by when that last ran,
+  and takes over if the HUD comes back during the banner.
+- A Treasure Hunting quest isn't moved on: it gets the game's 20 s and its
+  messages. It can still be ended early.
+- Ending it leaves a frame of step 2, and the game goes on as when the time is
+  up.
+- SELECT is the kick. While the wait is on, the pad hook keeps a press from the
+  game until it's let go, and gives one that didn't end the quest back as 2
+  frames of SELECT, so it still kicks. A press from before the quest ended
+  isn't counted.
+- The START menu doesn't pause the game here, so while it's open (HUD `+0x52D`),
+  the game is paused (save `+0x6AF1A`, photo mode too) or a screen hides the
+  gauges (HUD `+0x1194` bit 1: the red box's Account Item Delivery), the prompt
+  is hidden and SELECT is the game's. It's drawn in the gauges' layer, under the
+  boxes' windows.
 
 ## Damage numbers
 
@@ -999,15 +1002,14 @@ monster health (Off, On map, Always), damage numbers (Off, Total, Split),
 attack hitboxes (Off, On), screen ratio (16:9, 16:10, 3:2, 4:3, 18:9, 19.5:9, 20:9, 21:9, 32:9),
 field of view (Normal, Wide, Wider, Widest), camera distance (Normal, Far,
 Farther, Farthest), camera tilt (Steps, Slow, Smooth, Fast), the target
-camera (Off, Tap, Follow), its mark (Off, On), the wait after a quest
-(Normal, Short, Instant), photo mode (Off, On) and the helmet (Shown,
-Hidden). The disc's Whetstone
+camera (Off, Tap, Follow), its mark (Off, On), photo mode (Off, On) and the
+helmet (Shown, Hidden). The disc's Whetstone
 version is at the right end of its title bar.
 Up and down pick a setting; left, right and × change it; ○ goes back to the
 menu and START closes it. The choice is kept in Whetstone's save data, so it
 lasts across saves and holds over the disc's mode, on discs from other seeds
 too (`monster_hp`, `damage_numbers`, `hitboxes`, `camera_aspect`,
-`camera_fov`, `camera_distance`, `quest_end`, `camera_tilt`,
+`camera_fov`, `camera_distance`, `camera_tilt`,
 `camera_target`, `camera_mark`, `photo_mode` and `helmet` in `struct
 rf_save_data`).
 Other Modifications can add their settings to the same window

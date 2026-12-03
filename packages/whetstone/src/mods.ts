@@ -126,13 +126,7 @@ import {
   type LightSensitivitySites,
 } from "./patches/light-sensitivity.js";
 import { poogieObjects, preparePoogieLuck } from "./patches/poogie-luck.js";
-import {
-  findQuestEndWord,
-  patchQuestEnd,
-  questEndExterns,
-  questEndObjects,
-  questEndReport,
-} from "./patches/quest-end.js";
+import { findQuestEndExterns, questEndObjects, questEndReport } from "./patches/quest-end.js";
 import { prepareSendAll, type SendAll, sendAllObjects, sendAllReport } from "./patches/send-all.js";
 import {
   prepareRewardColors,
@@ -303,17 +297,6 @@ export function applyMods(
   const testing: string[] = [];
   // Whether the Hunter's Pact went in, for its test note.
   let pactIn = false;
-  // The wait after a quest: an EBOOT patch whose data word is the disc's
-  // choice, so it works with no blob; the blob changes the word in game.
-  // The EBOOT is patched before the blob is linked, so the blob only goes in
-  // to write a word that's there.
-  const questEndOn = settings["quest.endWait"] !== "normal";
-  let questEndAt: number | string | null = null;
-  const patchQuestEndNow = (): number | string =>
-    (questEndAt = !game.eboot
-      ? "the EBOOT wasn't loaded"
-      : patchQuestEnd(edits.eboot(), settings["quest.endWait"]));
-  let questEndInGame = false;
   // Whether aggression's shorter pauses went in with the blob, or why not.
   let pausesWhy: string | null = "the loader demo's blob replaces its code";
   // Why its quicker recoveries didn't go in where the shorter pauses did.
@@ -346,6 +329,7 @@ export function applyMods(
         summary: `Camera: not applied (${why})`,
       });
     }
+    reports.push(notApplied("Quest end", "the loader demo's blob replaces its code"));
     if (settings["camera.photoMode"]) {
       const why = "the loader demo's blob replaces its code";
       reports.push({
@@ -355,7 +339,6 @@ export function applyMods(
         summary: `Photo mode: not applied (${why})`,
       });
     }
-    if (questEndOn) patchQuestEndNow();
   } else {
     // Each feature is resolved on its own first: one that doesn't match this
     // disc is left out, and the loader (which caps Guild Cards) only goes in
@@ -507,13 +490,14 @@ export function applyMods(
         lightSensitivity = found;
       }
     }
+    // Ending a quest when the player wants to: on every disc whose EBOOT matches.
     let questEnd = false;
-    if (questEndOn || typeof sites !== "string") {
-      const word = !game.eboot ? "the EBOOT wasn't loaded" : findQuestEndWord(game.eboot);
-      questEndAt = word;
-      if (typeof word !== "string" && typeof sites !== "string") {
-        optional.push(...questEndObjects());
-        Object.assign(externs, questEndExterns(word, settings));
+    {
+      const found = typeof sites === "string" ? sites : findQuestEndExterns(game.eboot!, sites);
+      if (typeof found === "string") reports.push(notApplied("Quest end", found));
+      else {
+        objects.push(...questEndObjects());
+        Object.assign(externs, found);
         questEnd = true;
       }
     }
@@ -707,7 +691,6 @@ export function applyMods(
         hitboxes ||
         camera ||
         ratio ||
-        questEnd ||
         photo ||
         lightSensitivity ||
         sendAllOn ||
@@ -725,7 +708,7 @@ export function applyMods(
         reports.push(
           notApplied(
             "Whetstone's START menu entry",
-            `${found}; monster health, attack hitboxes, damage numbers, the camera, photo mode and the wait after a quest keep this disc's settings`,
+            `${found}; monster health, attack hitboxes, damage numbers, the camera and photo mode keep this disc's settings`,
           ),
         );
         if (sendAllOn) reports.push(notApplied("Send All to Item Box", found));
@@ -1130,10 +1113,13 @@ export function applyMods(
         );
       // A lean loader leaves out the camera's code when its options are off.
       cameraLinked = loader.applied && camera && (cameraWanted || !wentLean);
-      // Its code is always optional: the EBOOT patch alone carries the disc's
-      // choice. It's a setting only when the START menu entry went in too.
-      questEndInGame = loader.applied && questEnd && !wentLean && menus !== null;
-      if (questEndInGame && typeof questEndAt !== "string") patchQuestEndNow();
+      if (questEnd) {
+        reports.push(
+          loader.applied
+            ? questEndReport()
+            : notApplied("Quest end", "the code loader isn't on this disc"),
+        );
+      }
       if (rewardColors) {
         reports.push(
           loader.applied
@@ -1337,21 +1323,6 @@ export function applyMods(
       );
     }
     if (pausesWhy !== null) aggressionReport.summary += `; pauses not shortened (${pausesWhy})`;
-  }
-
-  if (questEndOn) {
-    if (!questEndInGame) patchQuestEndNow();
-    const why = typeof questEndAt === "string" ? questEndAt : null;
-    reports.push(
-      why === null
-        ? questEndReport(settings, questEndInGame)
-        : {
-            title: "Quest end",
-            notes: [`The wait after a quest isn't in this image: ${why}.`],
-            lines: [],
-            summary: `Quest end: not applied (${why})`,
-          },
-    );
   }
 
   // Every disc is offline, after the other patches so none of them reads it.
