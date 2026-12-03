@@ -5,6 +5,7 @@ import { decodeObjects, linkBlob } from "../src/blob/link.js";
 import { damageObjects, MODE } from "../src/patches/damage.js";
 import { HOOK, assembleHooks } from "../src/patches/game-hooks.js";
 import { lightSensitivityObjects } from "../src/patches/light-sensitivity.js";
+import { HUD_SIZES, ratioObjects } from "../src/patches/ratio.js";
 import { Cpu } from "./mips-cpu.js";
 
 const BLOB = 0x09d65500;
@@ -49,12 +50,28 @@ interface Print {
   layer: number;
 }
 
-/** The blob, the hooks and a quest with a monster in a CPU; `light` links light sensitivity, off 1 or on 2. */
-function quest(mode: number, light = 0) {
+/** The printer's queue for layer 0, what the HUD's call to the panel passes the blob, and its site. */
+const TEXTS = 0x08b30000;
+const PANEL = 0x08b40000;
+const PIN_SITE = 8;
+
+/**
+ * The blob, the hooks and a quest with a monster in a CPU; `light` links light sensitivity, off 1 or on 2.
+ * With a HUD `size`, the hook runs inside the panel's call, and what's printed is as the call leaves it queued.
+ */
+function quest(mode: number, light = 0, size?: number) {
   const objects = [...decodeObjects(RUNTIME_OBJECTS), ...damageObjects()];
   if (light) objects.push(...lightSensitivityObjects());
+  if (size !== undefined) objects.push(...ratioObjects());
   const blob = linkBlob(objects, BLOB, {
     ...EXTERNS,
+    ...(size !== undefined && {
+      rf_ratio_sound: 0x08884f74,
+      rf_ratio_pins: PIN_SITE,
+      rf_ratio_edges: 2,
+      rf_minimap_size: 1,
+      rf_hud_size: size + 1,
+    }),
     rf_damage_mode: mode,
     ...(light && { rf_light_sensitivity: light }),
   });
@@ -99,6 +116,13 @@ function quest(mode: number, light = 0) {
     assert.equal(cpu.string(arg(3)), "%s");
     const text = cpu.string(cpu.reg[8]! >>> 0);
     assert.ok(!text.includes("~"), "the printer's colour, not a code, which costs a run");
+    if (size !== undefined) {
+      const at = TEXTS + prints.length * 12;
+      cpu.setU16(at, arg(1));
+      cpu.setU16(at + 2, arg(2));
+      [0x12c, 0x12d].forEach((k, n) => cpu.setU8(at + 4 + n, cpu.u8(PRINTER + k)));
+      cpu.setU8(PRINTER + 0x134, prints.length + 1);
+    }
     prints.push({
       x: arg(1),
       y: arg(2),
@@ -166,7 +190,22 @@ function quest(mode: number, light = 0) {
     cpu.setU32(HUD + 0x1230, cpu.u32(HUD + 0x1230) - ticks);
     prints.length = 0;
     cpu.call(hooks.stubs[0]!, [HUD]);
-    assert.equal(cpu.call(hooks.stubs[1]!, [HUD]), 0x5678);
+    if (size === undefined) {
+      assert.equal(cpu.call(hooks.stubs[1]!, [HUD]), 0x5678);
+    } else {
+      cpu.setU8(PRINTER + 0x134, 0);
+      cpu.setU32(PRINTER + 0x140, TEXTS);
+      cpu.load(PANEL, [HUD, 0, 0, 0, 0, 0, PIN_SITE, hooks.stubs[1]!, 0]);
+      cpu.call(blob.symbols.get("rf_hook8")!, [PANEL]);
+      assert.equal(cpu.u32(PANEL + 32), 1, "the blob made the call");
+      prints.forEach((p, k) => {
+        const at = TEXTS + k * 12;
+        p.x = (cpu.u16(at) << 16) >> 16;
+        p.y = (cpu.u16(at + 2) << 16) >> 16;
+        p.width = cpu.u8(at + 4);
+        p.size = cpu.u8(at + 5);
+      });
+    }
     assert.deepEqual(
       [0x12c, 0x12d, 0x15f, 0x12f, 0x12e].map((k) => cpu.u8(PRINTER + k)),
       [14, 14, 16, 3, 5],
@@ -206,6 +245,17 @@ test("a hit pops its damage at the joint it struck, big, then settling and risin
   let frames = 5;
   while (q.frame().length) frames++;
   assert.equal(frames, 35, "it's gone after its life");
+});
+
+test("on a smaller HUD the numbers keep their size and place", () => {
+  const pops = (size?: number) => {
+    const q = quest(MODE.split, 0, size);
+    q.hit(50, { element: 12.7, flags: 0x10 });
+    return [q.frame(0), q.frame(3), q.frame(10)];
+  };
+  const alone = pops();
+  assert.equal(alone[1]!.length, 2);
+  for (const [k, size] of HUD_SIZES.entries()) assert.deepEqual(pops(k), alone, `${size}%`);
 });
 
 test("weak points are orange; the defense multiplier scales what's shown", () => {

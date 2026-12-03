@@ -15,6 +15,7 @@ import {
   findRatioSites,
   ratioObjects,
 } from "../src/patches/ratio.js";
+import { questEndObjects } from "../src/patches/quest-end.js";
 import { SCREEN_RATIOS, aspectFactor, type Ratio } from "../src/patches/camera.js";
 import { Cpu } from "./mips-cpu.js";
 
@@ -66,6 +67,8 @@ const BUFFER = LISTS + 0x198 + 0x40000;
 const VERTICES = BUFFER + 0x100;
 const COMMANDS = BUFFER + 0x400;
 const LAYER = 10;
+/** The blob's room for float vertices, for each of the two buffers. */
+const SPARE = 0x4000;
 /** The layer's last link: two words the routine moves to the new block's end. */
 const TAIL = 0x09100000;
 
@@ -106,8 +109,16 @@ function eboot(): Buffer {
 
 const find = (elf: Buffer) => findRatioSites(elf, { hud: CODE + GAUGES_CALL - VADDR, pad: PAD });
 
-/** A CPU with the patched routines, the gate and stubs, and the blob (or none). */
-function game(edges = true, map = 0, hud = 0) {
+/** A CPU with the patched routines, the gate and stubs, and the blob (or none), with a feature's `extra`. */
+function game(
+  edges = true,
+  map = 0,
+  hud = 0,
+  extra: { objects: ReturnType<typeof ratioObjects>; externs: Record<string, number> } = {
+    objects: [],
+    externs: {},
+  },
+) {
   const elf = eboot();
   const sites = find(elf);
   assert.ok(typeof sites !== "string", String(sites));
@@ -116,8 +127,9 @@ function game(edges = true, map = 0, hud = 0) {
     name: o.name,
     data: Buffer.from(o.base64, "base64"),
   }));
-  const blob = linkBlob([...runtime, ...ratioObjects()], BLOB, {
+  const blob = linkBlob([...runtime, ...ratioObjects(), ...extra.objects], BLOB, {
     ...externs,
+    ...extra.externs,
     rf_ratio_pins: PIN_SITE,
     rf_ratio_edges: edges ? 2 : 1,
     rf_minimap_size: map + 1,
@@ -167,6 +179,10 @@ const float = (word: number) => {
   return bits.getFloat32(0);
 };
 
+/** The vertices the GE draws from, by a block's base and address commands. */
+const vertexAddress = (cpu: Cpu, base: number) =>
+  ((cpu.u32(base) & 0x0f0000) << 8) | (cpu.u32(base + 4) & 0xffffff);
+
 /** A block of `sprites` as the HUD's fill writes one: colour and s16 positions. */
 function block(cpu: Cpu, corners: [number, number][], extra: number[] = [], at = VERTICES) {
   corners.forEach(([x, y], k) => {
@@ -192,9 +208,9 @@ function block(cpu: Cpu, corners: [number, number][], extra: number[] = [], at =
   const read = () => corners.map((_, k) => unpair(cpu.u32(at + k * 12 + 4)));
   /** Where the GE draws it: the vertices and format the commands name after the link. */
   const drawn = () => {
-    const [type, , address] = [0, 1, 2].map((k) => cpu.u32(COMMANDS + (extra.length + k) * 4));
-    const from = 0x09000000 | (address! & 0xffffff);
-    const floats = (type! & 0x180) === 0x180;
+    const type = cpu.u32(COMMANDS + extra.length * 4);
+    const from = vertexAddress(cpu, COMMANDS + (extra.length + 1) * 4);
+    const floats = (type & 0x180) === 0x180;
     return corners.map((_, k) =>
       floats
         ? [4, 8].map((n) => float(cpu.u32(from + k * 16 + n)))
@@ -847,32 +863,102 @@ test("a smaller HUD's vertices keep fractions of a pixel, so a gauge's fill stay
     [31.5, 12.5],
     [164, 13.5],
   ]);
-  const from = 0x09000000 | (g.cpu.u32(COMMANDS + 8) & 0xffffff);
+  const from = vertexAddress(g.cpu, COMMANDS + 4);
   assert.deepEqual([g.cpu.u32(from) >>> 0, float(g.cpu.u32(from + 12))], [0xffffffff, 0xfffe]);
-  assert.ok(from + 32 <= BUFFER + 0x40000 && from >= BUFFER + 0x30000, "at the buffer's end");
+  const spare = g.symbol("rf_ratio_spare");
+  assert.ok(from >= spare && from + 32 <= spare + 2 * SPARE, "in the blob's own room");
   linked(g.cpu, b.commands.length);
 });
 
-test("the room for them starts over each frame, and without any they're whole pixels", () => {
+test("the room for them starts over each frame, one for each buffer, and once full they're whole pixels", () => {
   const g = game(true, 0, 2);
   g.load();
   printer(g.cpu);
   const FILLED = LISTS + 0x80198;
+  const spare = g.symbol("rf_ratio_spare");
   const address = () => {
-    drawFrame(g, PANEL_CALL_SITE);
-    return g.cpu.u32(COMMANDS + 8) & 0xffffff;
+    assert.deepEqual(drawFrame(g, PANEL_CALL_SITE)[0], [162, 20]);
+    return vertexAddress(g.cpu, COMMANDS + 4);
   };
   g.cpu.setU32(FILLED, BUFFER + 0x10000);
-  const first = address();
-  assert.equal(address(), first - 32, "the next block's, below");
+  assert.equal(address(), spare + SPARE, "the second buffer's");
+  assert.equal(address(), spare + SPARE + 32, "the next block's, after it");
   g.cpu.setU32(FILLED, BUFFER + 0x1000);
-  assert.equal(address(), first, "a new frame");
-  g.cpu.setU32(FILLED, BUFFER + 0x3f000);
-  assert.deepEqual(drawFrame(g, PANEL_CALL_SITE), [
+  assert.equal(address(), spare + SPARE, "a new frame");
+  // However full the game's own buffer is, the vertices aren't in it.
+  g.cpu.setU32(FILLED, BUFFER + 0x3ff00);
+  for (let n = 1; n < SPARE / 32; n++) assert.equal(address(), spare + SPARE + n * 32);
+  assert.equal(address(), VERTICES, "no room left");
+});
+
+test("vertices by a base that isn't their own stay whole pixels", () => {
+  const g = game(true, 0, 2);
+  g.load();
+  printer(g.cpu);
+  const b = block(g.cpu, FRAME);
+  // Two primitives, the second with an address but no base.
+  const commands = [...b.commands.slice(0, 4), 0x01000000 | (VERTICES & 0xffffff), 0x04060002];
+  g.cpu.load(COMMANDS, [...commands, 0x10000000, 0x08000000]);
+  pinned(g, PANEL_CALL_SITE, LINK, [LISTS, COMMANDS, commands.length + 2, LAYER]);
+  assert.deepEqual(
+    commands.map((_, k) => g.cpu.u32(COMMANDS + k * 4)),
+    commands.map((c) => c >>> 0),
+  );
+  assert.deepEqual(b.read(), [
     [162, 20],
     [238, 96],
   ]);
-  assert.equal(g.cpu.u32(COMMANDS + 8) & 0xffffff, VERTICES & 0xffffff);
+});
+
+test("the quest end's prompt keeps its size and place on a smaller HUD", () => {
+  const HUD = 0x09a04ba0;
+  const externs = { rf_window: 0x0882fc50, rf_fill: 0x0882d8dc, rf_print: 0x088920a8 };
+  const prompt = (size: number) => {
+    const g = game(true, 0, size, { objects: questEndObjects(), externs });
+    g.load();
+    printer(g.cpu);
+    const { cpu } = g;
+    /** The game's routine calls another while the blob's waits for it. */
+    const nested = (run: () => void) => {
+      const ra = cpu.reg[31]!;
+      run();
+      cpu.reg[31] = ra;
+      return 0;
+    };
+    const drawn: number[][][] = [];
+    cpu.native.set(externs.rf_window, () =>
+      nested(() => {
+        const b = block(cpu, FRAME);
+        b.link();
+        drawn.push(b.drawn());
+      }),
+    );
+    let queued = 0;
+    cpu.native.set(externs.rf_print, () => {
+      const at = TEXTS + 12 * (1 + queued++);
+      cpu.setU32(at, pair(cpu.reg[5]!, cpu.reg[6]!));
+      cpu.setU32(at + 4, 0x0e000e0e);
+      cpu.setU32(at + 8, 0);
+      cpu.setU8(PRINTER + 0x135, 1 + queued);
+      return 0;
+    });
+    // Over, in the banner, with time on the clock; SELECT isn't held.
+    cpu.setU8(HUD + 0x1220, 1);
+    cpu.setU8(HUD + 0x1221, 2);
+    cpu.setU32(HUD + 0x1930, 3600);
+    g.blobCall("rf_hook2", [0x09ffe000]);
+    g.blobCall("rf_hook0", [HUD]);
+    pinned(g, PANEL_CALL_SITE, g.symbol("rf_hook1"), [HUD]);
+    const texts = [1, 2].map((k) => [
+      ...unpair(cpu.u32(TEXTS + k * 12)),
+      cpu.u32(TEXTS + k * 12 + 4),
+    ]);
+    return { drawn, queued, texts };
+  };
+  const full = prompt(0);
+  assert.deepEqual(full.drawn, [FRAME]);
+  assert.equal(full.queued, 2);
+  for (const size of [1, 2]) assert.deepEqual(prompt(size), full, `${HUD_SIZES[size]}%`);
 });
 
 test("a smaller textured sprite's coordinates come in from its edges, its colour kept", () => {
@@ -901,7 +987,7 @@ test("a smaller textured sprite's coordinates come in from its edges, its colour
   g.cpu.load(COMMANDS, commands);
   pinned(g, PANEL_CALL_SITE, LINK, [LISTS, COMMANDS, commands.length, LAYER]);
   assert.equal(g.cpu.u32(COMMANDS) >>> 0, 0x1280019f);
-  const from = 0x09000000 | (g.cpu.u32(COMMANDS + 8) & 0xffffff);
+  const from = vertexAddress(g.cpu, COMMANDS + 4);
   const vertex = (k: number) => {
     const w = [0, 1, 2, 3, 4, 5].map((n) => g.cpu.u32(from + k * 24 + n * 4) >>> 0);
     return [float(w[0]!), float(w[1]!), w[2], float(w[3]!), float(w[4]!), float(w[5]!)];

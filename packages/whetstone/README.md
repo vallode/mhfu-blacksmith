@@ -1048,10 +1048,11 @@ towards the part's own corner, (8, 8) and (472, 260).
   fractions of a pixel. Rounded to whole ones, the health gauge's fill sat half
   a pixel below its frame at 50% and was too thin at 75%, plain to see on an
   emulator that renders at several times the PSP's resolution. They need more
-  room than the game's own, so they go down from the end of the frame's list
-  buffer (64 KB of its 256, of which a quest fills about 80 from the start),
-  and stay whole pixels if it ever runs out. The game writes the whole data
-  cache back before it starts the list. A textured sprite's coordinates are
+  room than the game's own, so the blob keeps 16 KB for each of the display
+  list's two buffers, of which a quest's HUD takes about 6, and what doesn't
+  fit stays whole pixels. Each flat block of the game's sets a base and an
+  address for its vertices, and both are changed. The game writes the whole
+  data cache back before it starts the list. A textured sprite's coordinates are
   floats too, 3/16 of a texel in from its edges: where an edge fell on a
   pixel's middle, the pixel came from the next sprite on the sheet. Text keeps
   whole pixels.

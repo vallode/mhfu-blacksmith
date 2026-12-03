@@ -286,28 +286,31 @@ static int walk(u32 lists, u32 *commands, u32 words, struct bounds *found) {
 }
 
 /*
- * Room for float vertices, taken down from the end of the buffer being
- * filled, whose start the game fills (about 80 KB of its 256 in a quest). The
- * game writes the whole data cache back before it starts the list.
+ * Room for float vertices: a part for each of the lists object's two buffers,
+ * since the GE still reads the last frame's while the next is made. A quest's
+ * panel, minimap and item bar need about 6 KB. The game's own buffers won't
+ * do: the panel is drawn first, so nothing says yet how much the rest of the
+ * frame fills. The game writes the whole data cache back before it starts the
+ * list.
  */
-#define SPARE_BYTES 0x10000
-#define SPARE_GAP 0x4000 /* kept free after what the game has filled */
-static u32 spare, spare_buffer, spare_filled;
+#define SPARE_BYTES 0x4000
+u8 rf_ratio_spare[2][SPARE_BYTES] __attribute__((aligned(16)));
+static u32 spare_buffer, spare_used, spare_filled;
 
 /* A frame starts over in the other buffer, or in the same one from its start. */
 static void follow(u32 lists) {
-  const u32 buffer = lists + LISTS_BUFFERS + *(const u32 *)(lists + LISTS_BUFFER) * BUFFER_BYTES;
+  const u32 buffer = *(const u32 *)(lists + LISTS_BUFFER) & 1;
   const u32 filled = *(const u32 *)(lists + LISTS_FILLED);
-  if (buffer != spare_buffer || filled < spare_filled) spare = buffer + BUFFER_BYTES;
+  if (buffer != spare_buffer || filled < spare_filled) spare_used = 0;
   spare_buffer = buffer;
   spare_filled = filled;
 }
 
 static u32 take(u32 bytes) {
-  const u32 at = (spare - bytes) & ~15u;
-  if (at < spare_buffer + BUFFER_BYTES - SPARE_BYTES || at < spare_filled + SPARE_GAP) return 0;
-  spare = at;
-  return at;
+  if (bytes > SPARE_BYTES - spare_used) return 0;
+  const u32 to = (u32)&rf_ratio_spare[spare_buffer][spare_used];
+  spare_used += (bytes + 15) & ~15u;
+  return to;
 }
 
 /* Where a shrunk draw's x or y goes, to the fraction of a pixel. */
@@ -340,24 +343,28 @@ static u32 refined(u32 type) {
 /*
  * Shrinks a block with its vertices as floats, `to` where they go, or with 0
  * counts their bytes: 0 if there are none, or it isn't the HUD's own plain
- * kind, with an address for each primitive and s16 positions throughout.
+ * kind, with a base and an address for each primitive and s16 positions
+ * throughout.
  */
 static u32 refine(u32 lists, u32 *commands, u32 words, u32 to) {
   const u32 buffer = lists + LISTS_BUFFERS + *(const u32 *)(lists + LISTS_BUFFER) * BUFFER_BYTES;
   const float across = (float)kx / (float)ONE, down = (float)ky / (float)ONE;
-  u32 base = lists & 0x0f000000, type = 0, bytes = 0, address = 0;
+  u32 base = 0, type = 0, bytes = 0, high = words, address = words; /* words: not yet */
   for (u32 i = 0; i < words; i++) {
     const u32 c = commands[i], op = c >> 24;
     if (op == GE_BASE) {
       base = (c & 0x0f0000) << 8;
+      high = i;
     } else if (op == GE_VADDR) {
+      /* Its top bits are the base's before it, which have to be its own to change. */
+      if (high == words) return 0;
       address = i;
     } else if (op == GE_VERTEX_TYPE) {
       type = c & 0xffffff;
       if (to) commands[i] = (c & 0xff000000) | refined(type);
     } else if (op == GE_PRIM) {
       const u32 n = c & 0xffff;
-      if (!(type & THROUGH) || !address || ((type >> 11) & 3)) return 0;
+      if (!(type & THROUGH) || address == words || high > address || ((type >> 11) & 3)) return 0;
       if ((type & POSITION) != 0x100 || n > MAX_VERTICES) return 0;
       u32 from_at = 0, to_at = 0;
       const u32 from_stride = layout(type, &from_at),
@@ -365,8 +372,6 @@ static u32 refine(u32 lists, u32 *commands, u32 words, u32 to) {
       const u32 from = base | (commands[address] & 0xffffff);
       const int textured = (type & TEXTURE) == TEXTURE_SHORT;
       if (from < buffer || from + n * from_stride > buffer + BUFFER_BYTES) return 0;
-      /* The new address has only its low bits written: the base is the buffer's already. */
-      if (base != (buffer & 0x0f000000)) return 0;
       if (to) {
         for (u32 k = 0; k < n; k++) {
           const u8 *v = (const u8 *)(from + k * from_stride);
@@ -388,10 +393,11 @@ static u32 refine(u32 lists, u32 *commands, u32 words, u32 to) {
             inset(&start[1], &end[1]);
           }
         }
+        commands[high] = (u32)GE_BASE << 24 | (((to + bytes) >> 8) & 0x0f0000);
         commands[address] = (u32)GE_VADDR << 24 | ((to + bytes) & 0xffffff);
       }
       bytes += n * to_stride;
-      address = 0;
+      high = address = words;
     }
   }
   return bytes;
@@ -591,7 +597,7 @@ void rf_ratio_init(u32 reason, u8 *save) {
   at = middle;
   home_y = MIDDLE_Y;
   apart = 0;
-  spare = spare_buffer = spare_filled = 0;
+  spare_buffer = spare_used = spare_filled = 0;
   rf_on(RF_HOOK_MENU, pin);
   if (rf_add_setting) {
     rf_add_setting(&hud_setting);
