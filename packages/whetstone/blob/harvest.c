@@ -30,9 +30,11 @@ extern const u8 rf_add_to_box[]; /* add_to_box(save, item, amount, slot): what d
 extern const u8 rf_item_seen[];  /* item_seen(save, item), as the game after a send */
 extern const u8 rf_can_store[];  /* can_store(object, item): 0 for an item the box can't take */
 extern u8 *const rf_can_store_object[];
-extern const u8 rf_log_item[]; /* log_item(hud, 1, 0, item): the log's "obtained" line */
-extern const u8 rf_log_text[]; /* log_text(hud, text): a line of text (kept, not copied) */
-extern u8 *const rf_log_object[];
+extern u8 *const rf_log_object[]; /* the town's HUD */
+extern const u8 rf_window[];     /* window(hud, rect, text, alpha): a framed box */
+extern const u8 rf_print[];      /* print(printer, x, y, format, ...): reads ~C and ~B codes */
+extern const u8 rf_item_icon[];  /* item_icon(hud, item, x, y, w, h, marks, alpha) */
+extern const u8 rf_item_name[];  /* name(save, item): its name, in the game's text */
 extern const u8 rf_item_sound[]; /* item_sound(object, item): the jingle for its rarity */
 extern u8 *const rf_item_sound_object[];
 extern const u8 rf_harvest_hunter[]; /* hunter(players, index): the hunter the prompt is for */
@@ -76,9 +78,7 @@ extern u8 *const rf_harvest_players[];
 #define BANNER_COLOUR 0x801d3905
 #define HUD_BLINK 0x535 /* s8 */
 
-/* The log keeps 20 lines; leave the game a few. */
-#define LOG_ITEMS 12
-#define KEPT 48
+#define KEPT 48 /* kinds of item one harvest can list */
 
 static u8 *save;
 
@@ -90,7 +90,6 @@ typedef void (*seen_fn)(u8 *, u32);
 static u16 items[KEPT];
 static u16 amounts[KEPT];
 static u32 kinds, sent, left;
-static char text[48];
 
 static void count(u32 item, u32 amount) {
   sent += amount;
@@ -195,29 +194,121 @@ static char *copy(char *p, const char *s) {
   return p;
 }
 
-/* The log: a line for each kind of item, then how many went to the box. */
-static void report(void) {
-  u8 *hud = *rf_log_object;
-  for (u32 k = 0; k < kinds && k < LOG_ITEMS; k++) {
-    rf_call8(rf_log_item, (u32)hud, 1, 0, items[k], 0, 0, 0, 0);
-  }
-  char *p = copy(text, "Sent ");
-  p = number(p, sent);
-  p = copy(p, sent == 1 ? " item" : " items");
-  p = copy(p, left ? ". Item Box full." : " to the Item Box.");
-  *p = 0;
-  ((void (*)(u8 *, const char *))rf_log_text)(hud, text);
-  ((void (*)(u8 *, u32))rf_item_sound)(*rf_item_sound_object, items[0]);
-}
+/* --- The card: what one harvest sent, as a game window over the town. --- */
+
+typedef struct {
+  u16 x, y, w, h;
+  u8 glyph_w, glyph_h, colour, style;
+  s16 text_x, text_y;
+  u8 line_height, pad[3];
+} rf_rect;
+
+#define GLYPH 14
+#define ADVANCE 7 /* half the glyph: the game's centring */
+#define ROW 16
+#define CARD_W 440 /* two columns of kinds */
+#define COLUMN_W ((CARD_W - 16) / 2)
+#define CARD_X ((480 - CARD_W) / 2)
+#define CARD_Y 56 /* under the prompt's two banners */
+#define ICON 14
+#define NAME_X 20
+#define NAME_COLUMNS 18
+#define PER_COLUMN 9
+#define SHOWN (2 * PER_COLUMN) /* kinds shown; the rest are counted */
+#define HUD_LAYER 0x534
+#define TOP_LAYER 14
+#define PRINTER_LAYER 0x12f
+#define TOP_TEXT_LAYER 5
+#define BUTTON_CROSS 0x4000
+
+static u32 card_open;           /* a harvest's card is showing */
+static u32 frames, last_frame;  /* the pad hook's count, and the last frame the prompt was drawn */
+/* The game's print queues its text and draws it later, so each line keeps its own buffer. */
+static char names[SHOWN][56], counts[SHOWN][16], more_line[32], full_line[48];
 
 static const char prompt[] = "Harvest All to Item Box";
-static const char nothing[] = "Nothing fit in the Item Box.";
+static const char card_title[] = "Harvested";
+static const char text_format[] = "%s";
+static const char close_text[] = "~B01 :Close";
+static const char none_text[] = "Nothing fit in the Item Box.";
+
+/* `s` up to `n` columns and what fits `out`, in whole UTF-8 characters. */
+static const char *cut(char *out, u32 size, const char *s, u32 n) {
+  u32 k = 0;
+  for (u32 columns = 0; s[k] && columns < n; columns++) {
+    u32 end = k + 1;
+    while (((u8)s[end] & 0xc0) == 0x80) end++;
+    if (end >= size) break;
+    for (; k < end; k++) out[k] = s[k];
+  }
+  out[k] = 0;
+  return out;
+}
+
+static void draw_card(u8 *hud, u8 *printer) {
+  const u32 shown = kinds < SHOWN ? kinds : SHOWN;
+  const u32 more = kinds - shown;
+  /* Two columns, filled down the first, then the second. */
+  const u32 rows = shown ? (shown + 1) / 2 : 1;
+  /* A row of its own for the kinds not shown when the footer says the box is full. */
+  const u32 apart = more && left;
+  const u32 h = 18 + (rows + apart + 2) * ROW; /* title, the rows, the footer */
+  const u32 y = CARD_Y;
+  const rf_rect box = {CARD_X, y, CARD_W, h, GLYPH, GLYPH, 0, 0, CARD_X + 8, y + 9, ROW, {0}};
+  const u8 hud_layer = hud[HUD_LAYER], text_layer = printer[PRINTER_LAYER];
+  if (rf_ratio_middle) rf_ratio_middle();
+  hud[HUD_LAYER] = TOP_LAYER;
+  printer[PRINTER_LAYER] = TOP_TEXT_LAYER;
+  ((void (*)(u8 *, const rf_rect *, const char *, u32))rf_window)(hud, &box, card_title, 0xff);
+  if (!sent) {
+    rf_call8(rf_print, (u32)printer, CARD_X + 8, y + 9 + ROW, (u32)text_format, (u32)none_text, 0, 0,
+             0);
+  }
+  for (u32 k = 0; k < shown; k++) {
+    const u32 column = k / rows, row = 1 + k % rows;
+    const u32 x = CARD_X + 8 + column * COLUMN_W, ry = y + 9 + row * ROW;
+    rf_call8(rf_item_icon, (u32)hud, items[k], x, ry - 1, ICON, ICON, 0, 0xff);
+    const char *name = ((const char *(*)(u8 *, u32))rf_item_name)(save, items[k]);
+    if (name) {
+      rf_call8(rf_print, (u32)printer, x + NAME_X, ry, (u32)text_format,
+               (u32)cut(names[k], sizeof names[k], name, NAME_COLUMNS), 0, 0, 0);
+    }
+    char *p = copy(counts[k], "~C05\xc3\x97");
+    p = number(p, amounts[k]);
+    copy(p, "~C00");
+    const u32 digits = amounts[k] >= 1000 ? 4 : amounts[k] >= 100 ? 3 : amounts[k] >= 10 ? 2 : 1;
+    rf_call8(rf_print, (u32)printer, x + COLUMN_W - 16 - (digits + 2) * ADVANCE, ry,
+             (u32)text_format, (u32)counts[k], 0, 0, 0);
+  }
+  if (more) {
+    char *p = number(copy(more_line, "...and "), more);
+    copy(p, more == 1 ? " more kind" : " more kinds");
+  }
+  if (apart) {
+    rf_call8(rf_print, (u32)printer, CARD_X + 8, y + 9 + (rows + 1) * ROW, (u32)text_format,
+             (u32)more_line, 0, 0, 0);
+  }
+  /* The footer: the close hint, and on its right what didn't fit, in the box or on the card. */
+  const u32 fy = y + 9 + (rows + apart + 1) * ROW;
+  rf_call8(rf_print, (u32)printer, CARD_X + 8, fy, (u32)text_format, (u32)close_text, 0, 0, 0);
+  if (left) {
+    char *p = number(copy(full_line, "~C02Item Box full, "), left);
+    copy(p, " left~C00");
+  }
+  if (left || more) {
+    rf_call8(rf_print, (u32)printer, CARD_X + 8 + COLUMN_W, fy, (u32)text_format,
+             (u32)(left ? full_line : more_line), 0, 0, 0);
+  }
+  if (rf_ratio_middle_done) rf_ratio_middle_done();
+  hud[HUD_LAYER] = hud_layer;
+  printer[PRINTER_LAYER] = text_layer;
+}
 
 static void harvest(void) {
   kinds = sent = left = 0;
   each(take, take_plot);
-  if (sent) report();
-  else ((void (*)(u8 *, const char *))rf_log_text)(*rf_log_object, nothing);
+  card_open = 1;
+  if (sent) ((void (*)(u8 *, u32))rf_item_sound)(*rf_item_sound_object, items[0]);
 }
 
 static u32 at_farm(void) {
@@ -228,25 +319,41 @@ static u32 at_farm(void) {
 static void menu(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
   if (m->handled || m->site != (u32)rf_harvest_site) return;
+  /* The card goes when the prompt was away (the hunter walked off) for a few frames. */
+  if (frames - last_frame > 3) card_open = 0;
+  last_frame = frames;
   m->result = (s32)rf_call8(m->game, m->args[0], m->args[1], m->args[2], m->args[3], 0, 0, 0, 0);
   m->handled = 1;
-  if (!at_farm() || !each(0, 0)) return;
+  if (!at_farm()) return;
+  const u32 holds = each(0, 0);
+  if (!holds && !card_open) return;
   u8 *hud = *rf_log_object, *printer = *rf_printer;
   if (!hud || !printer) return;
-  /* The game's " :" after the button, from the same messages. */
-  const u32 prefix = rf_call8(m->game, m->args[0], *(const u16 *)rf_prompt_prefix, 0, 0, 0, 0, 0, 0);
-  rf_call8(rf_prompt_print, (u32)printer, TEXT_X, TEXT_Y, (u32)rf_prompt_format, prefix,
-           (u32)prompt, 0, 0);
-  const u32 columns = ((u32(*)(u8 *, const char *))rf_prompt_width)(printer, prompt);
-  rf_call8(rf_prompt_banner, (u32)hud, 0, BANNER_Y, (columns + 4) * 7 + 0x24, LINE, BANNER_COLOUR, 0,
-           0);
-  rf_call8(rf_prompt_icon, (u32)hud, BANNER_X, BANNER_Y, TRIANGLE_SPRITE, (u32)(s32)(s8)hud[HUD_BLINK],
-           0x14, 0, 0);
-  if (((u32(*)(u8 *))rf_buttons)(save) & BUTTON_TRIANGLE) harvest();
+  const u32 pressed = ((u32(*)(u8 *))rf_buttons)(save);
+  if (card_open && (pressed & BUTTON_CROSS)) card_open = 0;
+  if (holds) {
+    /* The game's " :" after the button, from the same messages. */
+    const u32 prefix = rf_call8(m->game, m->args[0], *(const u16 *)rf_prompt_prefix, 0, 0, 0, 0, 0, 0);
+    rf_call8(rf_prompt_print, (u32)printer, TEXT_X, TEXT_Y, (u32)rf_prompt_format, prefix,
+             (u32)prompt, 0, 0);
+    const u32 columns = ((u32(*)(u8 *, const char *))rf_prompt_width)(printer, prompt);
+    rf_call8(rf_prompt_banner, (u32)hud, 0, BANNER_Y, (columns + 4) * 7 + 0x24, LINE, BANNER_COLOUR,
+             0, 0);
+    rf_call8(rf_prompt_icon, (u32)hud, BANNER_X, BANNER_Y, TRIANGLE_SPRITE,
+             (u32)(s32)(s8)hud[HUD_BLINK], 0x14, 0, 0);
+    if (pressed & BUTTON_TRIANGLE) harvest();
+  }
+  if (card_open) draw_card(hud, printer);
+}
+
+static void pad(u8 *arg) {
+  (void)arg;
+  frames++;
 }
 
 void rf_harvest_init(u32 reason, u8 *s) {
   (void)reason;
   save = s;
   rf_on(RF_HOOK_MENU, menu);
+  rf_on(RF_HOOK_PAD, pad);
 }
