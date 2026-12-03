@@ -36,6 +36,13 @@ their own directory (`mhfu-extract/src/container/image.js`, not
 `../../mhfu-extract/src/…`), and list each other as `workspace:*`
 dependencies.
 
+## Package manager: pnpm only
+
+Use `pnpm` and `pnpx`, never `npm`, `npx`, `yarn` or `bun`, in commands you
+run and in scripts, docs and CI you write. Run a dependency's binary with
+`pnpm --filter <name> exec <bin>`, and a tool the repo doesn't depend on with
+`pnpx <tool>@<version>`. `pnpm-lock.yaml` is the only lockfile.
+
 ## Datamining: the disc and its cache
 
 `packages/mhfu-extract` reads a disc image into its own `.cache/` directory

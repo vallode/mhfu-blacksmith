@@ -11,12 +11,13 @@
  *   by editing that reply (or, for someone other than who asked, with a
  *   copy only they see);
  * - /playtest and /color by giving or taking a role, in a deferred reply
- *   (roles.ts);
+ *   (roles.ts), /color a few times an hour for each user (COLOR_LIMITER);
  * - /sets with a deferred reply ("thinking…"), since the model can take
  *   longer than the 3 seconds Discord waits, edited into the answer once
  *   the request is translated. Each user gets a few per minute (SET_LIMITER).
  */
 import { claudeTranslator } from "./claude.js";
+import type { ColorLimiterNamespace } from "./color-limit.js";
 import { DEEPSEEK_MODEL, deepseekTranslator } from "./deepseek.js";
 import {
   clip,
@@ -77,6 +78,8 @@ export interface Env {
   RANDOMFU_URL?: string;
   /** Workers rate limiting binding (wrangler.jsonc), keyed by Discord user. */
   SET_LIMITER?: { limit(options: { key: string }): Promise<{ success: boolean }> };
+  /** Durable Objects counting each user's /color changes (color-limit.ts). */
+  COLOR_LIMITER?: ColorLimiterNamespace;
 }
 
 export interface ExecutionContext {
@@ -267,6 +270,7 @@ export function createBot(index: BotIndex, options: BotOptions = {}) {
     const role = roleCommand(
       interaction,
       env.DISCORD_BOT_TOKEN,
+      env.COLOR_LIMITER,
       (work) => ctx.waitUntil(work),
       options.fetcher,
     );

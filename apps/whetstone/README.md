@@ -71,7 +71,7 @@ be shared publicly while keeping the builder and patcher scripts private:
 
 - Set the `INVITE_CODES` Worker secret with one or more codes (comma- or
   newline-separated, matched case-insensitively):
-  `pnpm dlx wrangler@4.152.0 secret put INVITE_CODES --cwd apps/whetstone`
+  `pnpx wrangler@4.152.0 secret put INVITE_CODES --cwd apps/whetstone`
   (or in the Cloudflare dashboard under the `mhfu-whetstone` Worker's
   Settings > Variables and Secrets). If `INVITE_CODES` is unset, the gate
   fails closed.

@@ -168,9 +168,9 @@ jobs:
             NEXT_PUBLIC_SITE_URL="$url" SITE_URL="$url" pnpm --filter "$package" build
 
             if [ "$BRANCH" = main ]; then
-              pnpm dlx "wrangler@$WRANGLER_VERSION" deploy --cwd "apps/$site" --message "$MESSAGE"
+              pnpx "wrangler@$WRANGLER_VERSION" deploy --cwd "apps/$site" --message "$MESSAGE"
             else
-              pnpm dlx "wrangler@$WRANGLER_VERSION" versions upload --cwd "apps/$site" \
+              pnpx "wrangler@$WRANGLER_VERSION" versions upload --cwd "apps/$site" \
                 --preview-alias "$alias" --message "$MESSAGE"
             fi
 
@@ -210,7 +210,7 @@ jobs:
           MESSAGE: Deployed from GitHub Actions by ${{ github.actor }} (${{ github.ref_name }} ${{ github.sha }})
         run: |
           # wrangler.jsonc's build command writes the bot's index first.
-          pnpm dlx "wrangler@$WRANGLER_VERSION" deploy --cwd apps/discord-bot --message "$MESSAGE"
+          pnpx "wrangler@$WRANGLER_VERSION" deploy --cwd apps/discord-bot --message "$MESSAGE"
           echo "Deployed the Discord bot to https://mhfu-discord-bot.$SUBDOMAIN.workers.dev/" | tee -a "$GITHUB_STEP_SUMMARY"
 
       # After the deploy, so a new command reaches a Worker that answers it.
