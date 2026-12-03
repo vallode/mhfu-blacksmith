@@ -879,7 +879,8 @@ export function applyMods(
       }
       if (combine) {
         externs.rf_combine_site = FIRST_CALL_SITE + calls.length;
-        calls.push(...combine.calls);
+        externs.rf_box_combine_site = externs.rf_combine_site + combine.calls.length;
+        calls.push(...combine.calls, ...combine.boxCalls);
       }
       if (itemSets) {
         externs.rf_item_sets_label_site = FIRST_CALL_SITE + calls.length;

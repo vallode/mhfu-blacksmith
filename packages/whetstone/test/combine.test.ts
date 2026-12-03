@@ -37,9 +37,21 @@ const EXTERNS = {
   rf_arrows: 0x0882e6f0,
   rf_printer: 0x08a631a8,
   rf_print: 0x088920a8,
+  rf_box_combine_site: FIRST_CALL_SITE + 1,
+  rf_box_count: 0x0885c33c,
+  rf_box_room: 0x0885c498,
+  rf_box_take: 0x0885bb00,
+  rf_add_to_box: 0x08853abc,
 };
 /** combine_run's call of combine() (EU). */
 const CALL = 0x0881e3f0;
+/** The Item Box's Combine (EU lobby_task): its call of combine(), its run and its draw. */
+const BOX_CALLS = [
+  { call: 0x09adf1a8, target: EXTERNS.rf_combine },
+  { call: 0x09adcebc, target: 0x09adeb30 },
+  { call: 0x09ae3968, target: 0x09ae3d30 },
+];
+const BOX_MENU = 0x09b0ac78;
 const SITES: MenuSites[] = [
   {
     menu: MENU.quest,
@@ -252,4 +264,211 @@ test("a new pair of ingredients starts again at one", () => {
   p.cpu.setU8(HUD + 0x5b8, 2);
   p.frame();
   assert.deepEqual(p.drawn, ["How many?", "×1"]);
+});
+
+/** The Item Box's Combine, at "Combine?" with `held` of each item in the box. */
+function itemBox(o: { room?: number; each?: number; fullAfterGarbage?: boolean } = {}) {
+  const blob = linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...combineObjects()], BLOB, EXTERNS);
+  const cpu = new Cpu();
+  cpu.write(BLOB, blob.image);
+  const hooks = assembleHooks(HOOKS, BLOB, [], undefined, undefined, SITES, [
+    { call: CALL, target: EXTERNS.rf_combine },
+    ...BOX_CALLS,
+  ]);
+  cpu.load(HOOKS, hooks.code);
+  const arg = (k: number) => cpu.reg[4 + k]! >>> 0;
+  cpu.setU32(EXTERNS.rf_save_object, SAVE);
+  cpu.setU32(EXTERNS.rf_log_object, HUD);
+  cpu.setU32(EXTERNS.rf_printer, PRINTER);
+  cpu.setU8(BOX_MENU + 0x39, 3);
+  cpu.setU16(BOX_MENU + 0x88, 12);
+  cpu.setU16(BOX_MENU + 0x8c, 40);
+  cpu.setU32(BOX_MENU + 0x90, RECIPE);
+  cpu.setU16(RECIPE + 2, POTION);
+  cpu.setU8(RECIPE + 5, 4);
+  cpu.setU8(EXTERNS.rf_combine_amounts + 4, o.each ?? 1);
+
+  const held = new Map<number, number>();
+  const ingredients = (item1: number, n1: number, item2: number, n2: number) => {
+    held.set(item1, n1).set(item2, n2);
+    cpu.setU16(BOX_MENU + 0x8a, item1);
+    cpu.setU16(BOX_MENU + 0x8e, item2);
+  };
+  let room = o.room ?? 99;
+  cpu.native.set(EXTERNS.rf_box_count, () => held.get(arg(1)) ?? 0);
+  cpu.native.set(EXTERNS.rf_box_room, () => {
+    assert.equal(arg(1), POTION);
+    return room;
+  });
+  const taken: number[][] = [];
+  cpu.native.set(EXTERNS.rf_box_take, () => {
+    taken.push([arg(1), arg(2), arg(3)]);
+    held.set(arg(1), (held.get(arg(1)) ?? 0) - arg(2));
+    return 0;
+  });
+  const added: number[][] = [];
+  cpu.native.set(EXTERNS.rf_add_to_box, () => {
+    assert.equal(arg(0), SAVE);
+    added.push([arg(1), arg(2), arg(3)]);
+    held.set(arg(1), (held.get(arg(1)) ?? 0) + arg(2));
+    if (o.fullAfterGarbage) room = 0;
+    return 0;
+  });
+  const outcomes: boolean[] = [];
+  const combines: number[][] = [];
+  cpu.native.set(EXTERNS.rf_combine, () => {
+    combines.push([arg(0), arg(2), arg(3), cpu.reg[8]! >>> 0, cpu.reg[9]! >>> 0]);
+    const ok = outcomes.shift() ?? true;
+    cpu.setU8(arg(1), ok ? (o.each ?? 1) : 0);
+    return ok ? POTION : -1;
+  });
+  const log: string[] = [];
+  cpu.native.set(EXTERNS.rf_log_text, () => (log.push(cpu.string(arg(1))), 0));
+  const runs: number[] = [];
+  cpu.native.set(BOX_CALLS[1]!.target, () => {
+    assert.equal(arg(0), BOX_MENU);
+    runs.push(arg(1));
+    return arg(1);
+  });
+  cpu.native.set(BOX_CALLS[2]!.target, () => 0);
+  const drawn: string[] = [];
+  cpu.native.set(EXTERNS.rf_window, () => {
+    assert.equal(arg(0), HUD);
+    drawn.push(`${cpu.u16(arg(1))},${cpu.u16(arg(1) + 2)} ${cpu.string(arg(2))}`);
+    return 0;
+  });
+  cpu.native.set(EXTERNS.rf_print, () => (drawn.push(utf8(cpu.string(cpu.reg[8]! >>> 0))), 0));
+  cpu.native.set(EXTERNS.rf_arrows, () => 0);
+  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  const [, combine, run, draw] = hooks.calls;
+  return {
+    cpu,
+    held,
+    ingredients,
+    outcomes,
+    combines,
+    taken,
+    added,
+    log,
+    runs,
+    drawn,
+    /** A frame of the row with `buttons`: what its run gives back. */
+    frame: (buttons = 0) => {
+      drawn.length = 0;
+      const result = cpu.call(run!, [BOX_MENU, buttons]);
+      cpu.call(draw!, [BOX_MENU]);
+      return result;
+    },
+    /** × on Yes: the row's call of combine(), and the amount it leaves. */
+    combine: () => {
+      const result = cpu.call(combine!, [
+        OBJECT,
+        BOX_MENU + 0x9e,
+        HUNTER,
+        cpu.u16(BOX_MENU + 0x8a),
+      ]);
+      return { result: result | 0, amount: cpu.u8(BOX_MENU + 0x9e) };
+    },
+  };
+}
+
+test("Item Box: the count, and the ingredients the game doesn't take", () => {
+  const b = itemBox();
+  b.ingredients(HERB, 60, MUSHROOM, 45);
+  b.frame();
+  assert.deepEqual(b.drawn, ["28,192 How many?", "×1"]);
+  assert.equal(b.frame(B.right | B.up), B.up, "the game's result, without the count's buttons");
+  assert.deepEqual(b.drawn.slice(1), ["×2"]);
+  b.frame(B.left);
+  b.frame(B.left);
+  assert.deepEqual(b.drawn.slice(1), ["×45"]);
+
+  assert.deepEqual(b.combine(), { result: POTION, amount: 45 });
+  assert.equal(b.combines.length, 45);
+  assert.deepEqual(b.combines[0], [OBJECT, HUNTER, HERB, MUSHROOM, 1], "the box's way");
+  // The game takes the last of each after the call.
+  assert.deepEqual(b.taken, [
+    [HERB, 44, 12],
+    [MUSHROOM, 44, 40],
+  ]);
+  assert.deepEqual(b.added, []);
+  assert.deepEqual(b.log, []);
+});
+
+test("Item Box: the box's room limits it, and from the recipes no slot is named", () => {
+  const b = itemBox({ room: 10, each: 4 });
+  b.ingredients(HERB, 99, MUSHROOM, 99);
+  b.cpu.setU8(BOX_MENU + 0x94, 1);
+  b.frame(B.left);
+  assert.deepEqual(b.drawn.slice(1), ["×2"]);
+  assert.deepEqual(b.combine(), { result: POTION, amount: 8 });
+  assert.deepEqual(b.taken, [
+    [HERB, 1, 0xffff],
+    [MUSHROOM, 1, 0xffff],
+  ]);
+});
+
+test("Item Box: one at most, or something wrong, is the game's own Combine", () => {
+  const one = itemBox();
+  one.ingredients(HERB, 1, MUSHROOM, 45);
+  one.frame(B.right);
+  assert.deepEqual(one.drawn, []);
+  assert.deepEqual(one.runs, [B.right]);
+  assert.deepEqual(one.combine(), { result: POTION, amount: 1 });
+  assert.deepEqual(one.taken, [], "the game takes both");
+
+  const wrong = itemBox();
+  wrong.ingredients(HERB, 9, MUSHROOM, 9);
+  wrong.cpu.setU8(BOX_MENU + 0x9f, 2);
+  wrong.frame(B.right);
+  assert.deepEqual(wrong.drawn, []);
+});
+
+test("Item Box: failures give their Garbage, unless it's in the result's way", () => {
+  const b = itemBox();
+  b.ingredients(HERB, 4, MUSHROOM, 4);
+  b.frame(B.left);
+  b.outcomes.push(true, false, true, false);
+  assert.deepEqual(b.combine(), { result: POTION, amount: 2 });
+  assert.deepEqual(b.added, [[GARBAGE, 2, 0xffff]]);
+  assert.deepEqual(b.log, [], "the log isn't drawn at the box");
+  b.cpu.setU8(BOX_MENU + 0x39, 6);
+  b.frame();
+  assert.deepEqual(b.drawn, ["238,192 Failed:", "2 of 4"], "with the result");
+  b.cpu.setU8(BOX_MENU + 0x39, 3);
+  b.frame();
+  b.cpu.setU8(BOX_MENU + 0x39, 6);
+  b.frame();
+  assert.deepEqual(b.drawn, [], "gone by the next");
+
+  const none = itemBox();
+  none.ingredients(HERB, 3, MUSHROOM, 3);
+  none.frame(B.left);
+  none.outcomes.push(false, false, false);
+  assert.deepEqual(none.combine(), { result: -1, amount: 0 }, "the game gives the first Garbage");
+  assert.deepEqual(none.added, [[GARBAGE, 2, 0xffff]]);
+
+  const full = itemBox({ fullAfterGarbage: true });
+  full.ingredients(HERB, 3, MUSHROOM, 3);
+  full.frame(B.left);
+  full.outcomes.push(true, false, true);
+  assert.deepEqual(full.combine(), { result: POTION, amount: 2 });
+  assert.equal(full.held.get(GARBAGE), 0, "taken out again");
+});
+
+test("Item Box: a new pair of ingredients starts again at one", () => {
+  const b = itemBox();
+  b.ingredients(HERB, 5, MUSHROOM, 5);
+  b.frame(B.right);
+  b.cpu.setU8(BOX_MENU + 0x39, 6);
+  b.frame();
+  assert.deepEqual(b.drawn, [], "only at Combine?");
+  b.cpu.setU8(BOX_MENU + 0x39, 3);
+  b.frame();
+  assert.deepEqual(b.drawn.slice(1), ["×2"], "kept for ×'s repeat");
+  b.cpu.setU8(BOX_MENU + 0x39, 1);
+  b.frame();
+  b.cpu.setU8(BOX_MENU + 0x39, 3);
+  b.frame();
+  assert.deepEqual(b.drawn.slice(1), ["×1"]);
 });

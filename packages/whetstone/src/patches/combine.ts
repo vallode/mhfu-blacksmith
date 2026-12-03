@@ -1,12 +1,13 @@
 /**
  * Bulk combine (`pouch.bulkCombine`): in the item pouch's Combine (the START
- * menus' second entry), "Combine?" gets a count, which left and right pick,
- * up to what the ingredients and the pouch allow; × with Yes combines that
- * many at once. The blob code is `blob/combine.c`, on the menu hook's run
- * and draw calls and one call of hook 8 in the EBOOT; this finds them and
- * the game's addresses per disc.
+ * menus' second entry) and the Item Box's, "Combine?" gets a count, which
+ * left and right pick, up to what the ingredients and the pouch (or the box)
+ * allow; × with Yes combines that many at once. The blob code is
+ * `blob/combine.c`, on the menu hook's run and draw calls, one call of hook 8
+ * in the EBOOT and three in `lobby_task`; this finds them and the game's
+ * addresses per disc.
  *
- * What the game does (EU, the JP disc's the same code elsewhere):
+ * What the game does in the pouch (EU, the JP disc's the same code elsewhere):
  *
  * - Both menus' run (`run(hud, cursor, buttons)`, a jump table on the
  *   cursor) run entry 1 with `combine_run(hud, buttons)` (EU 0x0881DB5C), a
@@ -26,6 +27,25 @@
  * call that many times and answers with the sum, so the game's own result
  * message shows the lot. Failures past the first give their Garbage too,
  * and the message log says how many failed.
+ *
+ * At the Item Box (`lobby_task`, EU addresses), Combine is the menu's third
+ * row, `run(menu, buttons)` (0x09ADEB30) and `draw(menu)` (0x09AE3D30), each
+ * called from one place (`item-sets.ts` has the menu):
+ *
+ * - The step at `+0x39`: 1 and 2 pick the ingredients (box slots at
+ *   `+0x88`/`+0x8C`, items at `+0x8A`/`+0x8E`, the recipe at `+0x90`), 3 asks
+ *   "Combine?" (Yes/No at `+0x47`, up and down; left and right do nothing;
+ *   what's wrong in `+0x9F`), 4 to 6 show and give the result. With `+0x94`
+ *   set the ingredients came from the recipes, with no slots.
+ * - × on Yes calls the same `combine()`, with its amount at `+0x9E` and a
+ *   last argument of 1: it takes no ingredients. The row then takes one of
+ *   each with `take(object, item, amount, slot)` (0x0885BB00: from the slot,
+ *   then from any), and later gives the result, or one Garbage, with
+ *   `add_to_box()`, 99 at most.
+ * - `count(object, item)` (0x0885C33C) is how many the box holds, and
+ *   `room(object, item)` (0x0885C498) how many more fit, 99 at most.
+ *
+ * The blob takes the rest of the ingredients itself.
  */
 import { decodeObjects } from "../blob/link.js";
 import { COMBINE_OBJECTS } from "../blob/combine-object.js";
@@ -34,6 +54,7 @@ import type { Report } from "../report.js";
 import type { HookCall, MenuSites } from "./game-hooks.js";
 import { prepareHarvest } from "./harvest.js";
 import { codeSegment, hiLo, jumpTarget, luiLwAddress } from "./mips.js";
+import { findBoxCalls } from "./send-all.js";
 
 /** The pouch's Combine, in both menus' run jump tables. */
 const COMBINE_ENTRY = 1;
@@ -48,6 +69,17 @@ const isRoomArg = (w: number) =>
 const isItem2 = (w: number) => w >>> 26 === 0x21 && ((w >>> 16) & 31) === 8 && (w & 0xffff) === 0;
 /** In combine(): `add_pouch(hunter, item, -1, 0)`, `li $a2, -1; jal; move $a3, $zero`. */
 const TAKE_WORDS = [0x2406ffff, 0x00003821] as const;
+/** The Item Box's combine: `addiu $a1, $s3, 0x9e; jal combine; li $t1, 1` (its last argument). */
+const BOX_AMOUNT = 0x2665009e;
+const BOX_COMBINE_SLOT = 0x24090001;
+/** Its take of an ingredient, any slot: `jal take; ori $a3, $zero, 0xffff`. */
+const BOX_TAKE_SLOT = 0x3407ffff;
+/** Its room for the result: `lhu $a1, 2($v1); jal room`. */
+const BOX_ROOM_ARG = 0x94650002;
+/** Its draw's count of the result held: `jal count; lhu $a1, 0x96($s0)`. */
+const BOX_COUNT_SLOT = 0x96050096;
+const BOX_TAKE_WORDS = 0x20;
+const BOX_RUN_WORDS = 0x200;
 const RUN_WORDS = 0x400;
 const COMBINE_WORDS = 0x80;
 
@@ -57,8 +89,10 @@ const rs = (w: number) => (w >>> 21) & 31;
 
 export interface Combine {
   externs: Record<string, number>;
-  /** Its call of hook 8: the combine in `combine_run`. */
+  /** Its calls of hook 8: the combine in `combine_run`. */
   calls: HookCall[];
+  /** And the Item Box's: its combine, its Combine row's run and its draw, in that order. */
+  boxCalls: HookCall[];
 }
 
 /** The pouch's combine and the game's addresses, or why not. */
@@ -138,8 +172,15 @@ export function prepareCombine(
   if (typeof harvest === "string") return harvest;
   const { rf_log_text, rf_log_object } = harvest.externs;
 
+  const box = findBoxCombine(lobbyTask, combine);
+  if (!box) return "this game's Item Box combine doesn't match";
+  const boxCalls = findBoxCalls(vanillaEboot, segment);
+  if (typeof boxCalls === "string") return boxCalls;
+
   return {
     externs: {
+      ...box.externs,
+      rf_add_to_box: boxCalls.rf_add_to_box!,
       rf_combine: combine,
       rf_combine_amounts: amounts,
       rf_pouch_slot: slot,
@@ -150,6 +191,70 @@ export function prepareCombine(
       rf_log_object: rf_log_object!,
     },
     calls: [{ call, target: combine }],
+    boxCalls: box.calls,
+  };
+}
+
+/**
+ * The Item Box's Combine in `lobby_task`: its calls and the box's functions,
+ * or null. The box only opens with a save loaded (`afterSave`).
+ */
+function findBoxCombine(
+  lobbyTask: LoadedOverlay,
+  combine: number,
+): { externs: Record<string, number>; calls: HookCall[] } | null {
+  const { reader, loadBase: base } = lobbyTask.ovl;
+  const code = reader.buf;
+  const end = base + (code.length & ~3);
+  const at = (vaddr: number) =>
+    vaddr >= base && vaddr + 4 <= end ? code.readUInt32LE(vaddr - base) : 0;
+  const calls = (match: (pc: number) => boolean) => {
+    const found: number[] = [];
+    for (let pc = base; pc < end; pc += 4) if (op(at(pc)) === 3 && match(pc)) found.push(pc);
+    return found;
+  };
+  const only = (found: number[]) => (found.length === 1 ? found[0]! : 0);
+  /** The one call of the function `pc` is in. */
+  const callOf = (pc: number) => {
+    let start = pc;
+    while (start > base && (at(start) >>> 16 !== 0x27bd || !(at(start) & 0x8000))) start -= 4;
+    return { start, call: only(calls((c) => jumpTarget(at(c), c) === start)) };
+  };
+
+  const site = only(
+    calls(
+      (pc) =>
+        jumpTarget(at(pc), pc) === combine &&
+        at(pc - 4) === BOX_AMOUNT &&
+        at(pc + 4) === BOX_COMBINE_SLOT,
+    ),
+  );
+  const counted = only(calls((pc) => at(pc + 4) === BOX_COUNT_SLOT));
+  if (!site || !counted) return null;
+  const run = callOf(site);
+  const draw = callOf(counted);
+  if (!run.call || !draw.call) return null;
+
+  let take = 0;
+  for (let pc = site + 8; pc < site + BOX_TAKE_WORDS * 4 && !take; pc += 4) {
+    if (op(at(pc)) === 3 && at(pc + 4) === BOX_TAKE_SLOT) take = jumpTarget(at(pc), pc);
+  }
+  let room = 0;
+  for (let pc = run.start; pc < run.start + BOX_RUN_WORDS * 4 && !room; pc += 4) {
+    if (at(pc) === BOX_ROOM_ARG && op(at(pc + 4)) === 3) room = jumpTarget(at(pc + 4), pc + 4);
+  }
+  if (!take || !room) return null;
+  return {
+    externs: {
+      rf_box_take: take,
+      rf_box_room: room,
+      rf_box_count: jumpTarget(at(counted), counted),
+    },
+    calls: [
+      { call: site, target: combine, overlay: lobbyTask, afterSave: true },
+      { call: run.call, target: run.start, overlay: lobbyTask, afterSave: true },
+      { call: draw.call, target: draw.start, overlay: lobbyTask, afterSave: true },
+    ],
   };
 }
 
@@ -158,7 +263,7 @@ export const combineObjects = () => decodeObjects(COMBINE_OBJECTS);
 export const combineReport = (): Report => ({
   title: "Bulk combine",
   notes: [
-    'In the item pouch\'s Combine, left and right pick how many to make at "Combine?", up to what the ingredients and the pouch allow; × on Yes combines them all at once.',
+    "In the item pouch's Combine and the Item Box's, left and right pick how many to make at \"Combine?\", up to what the ingredients and the pouch or box allow; × on Yes combines them all at once.",
   ],
   lines: [],
   summary: "Bulk combine: pick how many to combine at once",
