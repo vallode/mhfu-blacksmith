@@ -27,11 +27,13 @@ interface Props {
   /** The open piece, if any. */
   slug?: string;
   filter: ArmorRankFilter;
+  /** The row over the tree (TreeToolbar). */
+  toolbar?: React.ReactNode;
   /** The tree itself (a TreeScroll). */
   children: React.ReactNode;
 }
 
-export default function ArmorTreePanel({ slot, rank, slug, filter, children }: Props) {
+export default function ArmorTreePanel({ slot, rank, slug, filter, toolbar, children }: Props) {
   const router = useRouter();
   const t = useT();
   const tt = t.equipment.tree;
@@ -56,6 +58,7 @@ export default function ArmorTreePanel({ slot, rank, slug, filter, children }: P
     <CardBox data-tree-panel>
       <Card variant="weapon-tree" bodyClassName={typeBarScrollPadding}>
         <TypeBarSpace />
+        {toolbar}
         {children}
         {/* Room to scroll the last rows clear of the rank bar. flex-none: the
             card is a flex column, and an empty item would shrink to nothing. */}

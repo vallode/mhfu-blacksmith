@@ -61,6 +61,10 @@ export const equipment = {
     /** The material squares on a weapon row. */
     materialsOwned: (have: number, total: number) => `${have} of ${total} materials owned`,
     /** The weapon tree's sort bar (TreeSortBar) and its menu. */
+    expandAll: "Expand all",
+    collapseAll: "Collapse all",
+    matchesOnly: "Matches only",
+    noMatches: "No weapons match.",
     sortMenu: "Sort and filter",
     sortBarLabel: (summary: string, count: string) => `Sort and filter: ${summary}, ${count}`,
     sortView: "View",
