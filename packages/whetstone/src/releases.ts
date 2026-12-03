@@ -25,12 +25,26 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
-    version: "2026.12.03.5",
+    version: "2026.12.03.6",
     savesCarryOver: true,
     changes: [
       {
         option: "farm.harvestAll",
         text: "Harvest all now shows a card of the items sent to the Item Box, instead of a line for each in the message log. × closes the card.",
+      },
+    ],
+  },
+  {
+    version: "2026.12.03.5",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "pact.enabled",
+        text: "New pact, Hunted: every large monster in the quest knows where you are, follows you from area to area and stays with you. Only your Base Camp is safe.",
+      },
+      {
+        option: "pact.enabled",
+        text: "New pact, Unseen: on a delivery or small-monster quest with a large monster about, the quest fails if it ever notices you.",
       },
     ],
   },

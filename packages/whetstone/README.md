@@ -1236,6 +1236,22 @@ quest. Page 3's fail conditions have room for one more line only.
 | Dull blade: a colour lower           | 2      |
 | Brittle blade: twice the wear        | 1      |
 | Deliver 50% more / twice as many     | 2/3    |
+| Hunted: monsters follow you          | 2      |
+| Unseen: being noticed fails          | 2      |
+
+Hunted keeps every large monster in the quest after the hunter: it knows of
+them without seeing them, comes to their area, quicker on the way, and stays
+while they're there. Base Camp is safe, from elites that follow too. A
+monster that hasn't reached them in a minute and a half (an area it can't get
+into) leaves off until they change area. It isn't offered on a map that's only
+a camp and one area, nor against the fortress siege monsters.
+
+Unseen fails the quest, as time over does, the moment a large monster knows
+of the hunter, by sight or a hit. It's only offered where the quest is won
+without one: a delivery (not a gathering quest) or a slaying of other
+monsters, with a large monster about, starting in Base Camp, on a map of
+more than a camp and one area. No window holds it with Hunted, monsters'
+health or attack, or Capture or nothing.
 
 Two of the same kind (health +30% and +60%) are never offered together,
 and only penalties that mean something for the quest are, read from the
