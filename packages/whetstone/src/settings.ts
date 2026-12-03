@@ -36,7 +36,6 @@ export interface WhetstoneSettings {
   "camera.tilt": "steps" | "slow" | "smooth" | "fast";
   "camera.photoMode": boolean;
   "camera.target": "off" | "tap" | "follow";
-  "quest.endWait": "normal" | "short" | "instant";
   "hud.monsterHp": "off" | "painted" | "always";
   "hud.damageNumbers": "off" | "total" | "split";
   "hud.attackHitboxes": boolean;
@@ -308,34 +307,6 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
       ],
     },
     default: "tap",
-  },
-  {
-    key: "quest.endWait",
-    section: "Quest end",
-    label: "Wait after a quest",
-    help: "How long the game waits after a quest is done before the reward screen.",
-    inGame: true,
-    type: {
-      kind: "choice",
-      choices: [
-        {
-          value: "normal",
-          label: "Normal",
-          help: "The game's own: the banner, then a minute (20 s on gathering quests).",
-        },
-        {
-          value: "short",
-          label: "Short",
-          help: "The banner, then 20 s for every quest: time to carve one monster.",
-        },
-        {
-          value: "instant",
-          label: "Instant",
-          help: "Straight to the rewards: no banner wait and no time to carve.",
-        },
-      ],
-    },
-    default: "normal",
   },
   {
     key: "hud.monsterHp",
@@ -615,13 +586,20 @@ export const EXTRA_MOD_OPTIONS: readonly OptionDef<keyof ExtraModSettings>[] = [
 ];
 
 /**
+ * Options that were Whetstone's, dropped from older settings (randomfu's
+ * too): `monsterList.slainCaptured`, whose counts the Bestiary
+ * (`monsterList.bestiary`) shows, and `quest.endWait`, as every disc lets
+ * the player end a quest (`patches/quest-end.ts`).
+ */
+export const RETIRED_OPTIONS: readonly string[] = ["monsterList.slainCaptured", "quest.endWait"];
+
+/**
  * Keys older Whetstone settings strings and files carry, dropped: those of
- * `EXTRA_MOD_OPTIONS`, and `monsterList.slainCaptured`, whose counts the
- * Bestiary (`monsterList.bestiary`) shows.
+ * `EXTRA_MOD_OPTIONS`, and `RETIRED_OPTIONS`.
  */
 const RETIRED: ReadonlySet<string> = new Set([
   ...EXTRA_MOD_OPTIONS.map((o) => o.key),
-  "monsterList.slainCaptured",
+  ...RETIRED_OPTIONS,
 ]);
 
 const BY_KEY: ReadonlyMap<string, OptionDef> = new Map(WHETSTONE_OPTIONS.map((o) => [o.key, o]));

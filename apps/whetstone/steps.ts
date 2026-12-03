@@ -51,8 +51,8 @@ const optionSteps: Step[] = [
     title: "Quests",
     icon: "ticket",
     tint: "var(--color-gem-green)",
-    sections: ["Reward screen", "Quest end", "Key quests", "Monster List"],
-    intro: "Less waiting after a hunt, a ★ on the key quests, and the Bestiary.",
+    sections: ["Reward screen", "Key quests", "Monster List"],
+    intro: "Rewards sent home in one press, a ★ on the key quests, and the Bestiary.",
   },
   {
     id: "village",
@@ -117,7 +117,6 @@ export const SECTION_ICONS: Record<string, Sprite> = {
   "Hair & Clothes": { icon: "helmet", tint: "var(--color-gem-pink)" },
   "Improve pips": { icon: "great-sword", tint: "var(--color-gem-orange)" },
   "Key quests": { icon: "star", tint: "var(--color-gem-yellow)" },
-  "Quest end": { icon: "ticket", tint: "var(--color-gem-green)" },
   "Monster List": { icon: "scroll", tint: "var(--color-gem-orange)" },
   "Monster stats": { icon: "ko" },
   "Elite monsters": { icon: "monsters/elder-dragon", tint: "var(--color-gem-slate)" },
