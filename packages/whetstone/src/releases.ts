@@ -25,6 +25,16 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2026.12.03.5",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "pact.enabled",
+        text: "Weapons and armor from pacts are now mostly ones made from what the quest gives: a High Rank Rathalos hunt mostly offers equipment made from Rathalos parts. Now and then a card still offers any piece that fits the quest's stars. Equipment you don't own still comes up far more than what you do.",
+      },
+    ],
+  },
+  {
     version: "2026.12.03.4",
     savesCarryOver: true,
     changes: [

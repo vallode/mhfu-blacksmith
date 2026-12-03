@@ -44,6 +44,13 @@ extern const u8 rf_pact_capturable[];
 extern const u8 rf_pact_drops[];
 #define SPECIES 96
 /*
+ * Made per seed (src/patches/pact.ts, encodePieceMaterials): each rank's
+ * first piece (u16 each), then PIECE_MATERIALS u16 items a piece, the
+ * distinctive ones its recipes take (0 for none).
+ */
+extern const u8 rf_pact_materials[];
+#define PIECE_MATERIALS 3 /* as src/patches/pact.ts */
+/*
  * Made per disc (src/patches/pact.ts, findSharpnessLevel): the EBOOT's
  * level(hunter, sharpness), the colour a sharpness is on the equipped
  * weapon's bar (0 red to 6 purple; 0 for a gunner), or 0 where it wasn't
@@ -386,7 +393,7 @@ static u8 down;       /* the hunter was at 0 health last frame */
 #define TIED_ITEMS 2048
 static u32 tied[TIED_ITEMS / 32];
 /* Bit j: the rank's piece j (its place in the pool's span) is in the equipment box (find_had). */
-#define RANK_PIECES 128 /* as src/patches/pact.ts */
+#define RANK_PIECES 256 /* as src/patches/pact.ts */
 static u32 had[RANK_PIECES / 32];
 /*
  * Pieces the hunter has are in a card's draw one time in HAD_ODDS, so each
@@ -395,6 +402,12 @@ static u32 had[RANK_PIECES / 32];
  */
 #define HAD_ODDS 10
 static u8 had_too; /* they're in this card's draw */
+/*
+ * A card's piece is one made from the quest's own materials (is_related),
+ * where one can be offered; one card in ANY_ODDS draws from them all.
+ */
+#define ANY_ODDS 10
+static u8 related_first;
 
 static u32 random(u32 n) {
   seed ^= seed << 13;
@@ -404,6 +417,12 @@ static u32 random(u32 n) {
 }
 
 #define HAS(perk) ((perked >> (perk)) & 1)
+/* What a card's piece is drawn from: once a card, however many penalties it tries. */
+static void roll_pieces(void) {
+  had_too = !random(HAD_ODDS);
+  related_first = random(ANY_ODDS) != 0;
+}
+
 /* A penalty's reward grade: its weight, one up with Master's Due (at most 3). */
 static u32 grade(u32 p) {
   const u32 g = penalty[p].weight + HAS(RF_PACT_DUE);
@@ -721,6 +740,16 @@ static int piece_fits(u32 j) {
   return fits_level(entry(span(band, EQUIPMENT_KIND)->first + j)) && (had_too || !((had[j >> 5] >> (j & 31)) & 1));
 }
 
+/* Whether a recipe of the rank's piece `j` takes one of the quest's own distinctive materials. */
+static int is_related(u32 j) {
+  const u16 *first = (const u16 *)rf_pact_materials;
+  const u16 *m = first + BANDS + (first[band] + j) * PIECE_MATERIALS;
+  for (u32 i = 0; i < PIECE_MATERIALS; i++) {
+    if (is_tied(m[i])) return 1;
+  }
+  return 0;
+}
+
 /* The first free slot of the equipment box, or NO_SLOT. */
 static u32 free_slot(void) {
   if (rf_pact_free_slot_fn[0]) return ((u32(*)(u8 *))rf_pact_free_slot_fn[0])(save);
@@ -758,25 +787,35 @@ static int pieces_fit(void) {
 }
 
 #define NONE 0xffffffffu
-/*
- * From `start` on (wrapping), the first entry of `s` no other offer gives:
- * a piece that can be offered (piece_fits), or an item tied to this quest.
- * NONE if there's none: never another quest's item, nor one no quest is
- * tied to.
- */
-static u32 find(u32 k, const rf_span *s, u32 start) {
-  for (u32 j = 0; j < s->count; j++) {
-    const u32 n = (start + j) % s->count, v = s->first + n;
-    const rf_entry *e = entry(v);
-    if (e->type == ITEM ? !is_tied(e->id) : !piece_fits(n)) continue;
-    if (!offered(k, v)) return v;
-  }
-  return NONE;
+/* Whether offer k can give entry `n` of `s`: an item tied to this quest or a piece that fits, no other offer's. */
+static int can_give(u32 k, const rf_span *s, u32 n, int related) {
+  const rf_entry *e = entry(s->first + n);
+  if (e->type == ITEM ? !is_tied(e->id) : !piece_fits(n) || (related && !is_related(n))) return 0;
+  return !offered(k, s->first + n);
 }
 
-/* An entry of `s` from a random place: an item tied to the quest, or a piece that fits. */
+/* One of the entries of `s` offer k can give, each as likely, or NONE; with `related`, only pieces that are. */
+static u32 draw_entry(u32 k, const rf_span *s, int related) {
+  u32 n = 0;
+  for (u32 j = 0; j < s->count; j++) n += can_give(k, s, j, related);
+  if (!n) return NONE;
+  n = random(n);
+  for (u32 j = 0;; j++) {
+    if (can_give(k, s, j, related) && !n--) return s->first + j;
+  }
+}
+
+/*
+ * An entry of `s` for offer k: an item tied to the quest (never another
+ * quest's, nor one no quest is tied to), or a piece, a related one first
+ * where the card asks for it. NONE if there's none.
+ */
 static u32 choose(u32 k, const rf_span *s) {
-  return s->count ? find(k, s, random(s->count)) : NONE;
+  if (related_first && s == span(band, EQUIPMENT_KIND)) {
+    const u32 v = draw_entry(k, s, 1);
+    if (v != NONE) return v;
+  }
+  return draw_entry(k, s, 0);
 }
 
 /* Whether the quest has an item in `grade` that no other offer gives. */
@@ -935,7 +974,7 @@ static void new_quest(u8 *q, u8 *header) {
     u32 p = 0;
     while (!n && p < WEARY && (!(fit & BIT(p)) || (groups & BIT(penalty[p].group)))) p++;
     rf_offer o = {(u8)p, REWARDS, 0};
-    had_too = !random(HAD_ODDS); /* once a card, however many penalties it tries */
+    roll_pieces();
     while (n && o.reward == REWARDS) {
       const u32 j = random(n);
       p = can[j];
@@ -1011,7 +1050,7 @@ static int redraw(u32 k) {
     if (p == old.penalty || (leaves_out & BIT(p)) || (groups & BIT(penalty[p].group))) continue;
     if ((penalty[p].needs & kinds) == penalty[p].needs) can[n++] = (u8)p;
   }
-  had_too = !random(HAD_ODDS);
+  roll_pieces();
   while (n) {
     const u32 j = random(n);
     const rf_offer o = pick(k, can[j], &used);
@@ -1038,7 +1077,7 @@ static int terms(u32 k) {
   if (offer[k].reward >= R_JACKPOT) return 0;
   u32 groups, leaves_out, jack;
   const u32 used = others(k, &groups, &leaves_out, &jack);
-  had_too = !random(HAD_ODDS);
+  roll_pieces();
   for (u32 i = 1; i <= R_JACKPOT; i++) {
     const rf_offer o = pay_as(k, offer[k].penalty, (offer[k].reward + i) % R_JACKPOT, used);
     /* Its own kind last: another item or piece of it, if there is one. */

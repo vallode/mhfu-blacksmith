@@ -11,11 +11,13 @@ import {
   encodeDrops,
   encodeOptionalFn,
   encodePactPool,
+  encodePieceMaterials,
   findSharpnessLevel,
   pactLevels,
   pactObjects,
   pactPool,
   RANK_PIECES,
+  RELATED_PIECES,
   tiedItems,
   type PactPool,
 } from "../src/patches/pact.js";
@@ -140,6 +142,7 @@ function quest(
 ) {
   const blob = linkBlob([...runtime(), ...pactObjects()], BLOB, externs, Infinity, {
     rf_pact_pool: encodePactPool(pool),
+    rf_pact_materials: encodePieceMaterials(pool),
     rf_pact_capturable: encodeCapturable(capturable),
     rf_pact_levels: levels,
     rf_pact_drops: drops,
@@ -1489,6 +1492,70 @@ test("a piece the hunter already has comes up far less than a new one", () => {
   assert.ok(all > 0 && all * 4 < none.kris + none.axe, JSON.stringify({ none, both }));
 });
 
+test("a piece made from the quest's own materials comes up far more than another", () => {
+  const kris = POOL[0]![3]![0]!;
+  const hunted = { ...kris, name: "Bone Kris", materials: [900, 202] }; // 202: the hunt's monster drops it
+  const other = { ...kris, id: 41, name: "Bone Axe", materials: [901] };
+  /** How often 200 windows offer each piece. */
+  const count = (pieces: PactPool[0][0], owned?: number) => {
+    const q = quest([[[], [], [], pieces], POOL[1]!, POOL[2]!]);
+    q.perks(PERK.armory);
+    if (owned) q.cpu.setU32(EQUIPMENT_BOX, owned);
+    const seen = { kris: 0, axe: 0 };
+    for (let n = 1; n <= 200; n++) {
+      const list = next(q, n);
+      seen.kris += list.filter(reward(/^Bone Kris$/)).length;
+      seen.axe += list.filter(reward(/^Bone Axe$/)).length;
+    }
+    return seen;
+  };
+  const both = count([hunted, other]);
+  // A window's second piece is the other one, as no two cards give the same.
+  assert.ok(both.axe > 0 && both.axe * 2 < both.kris, JSON.stringify(both));
+  const none = count([{ ...hunted, materials: [900] }, other]);
+  assert.ok(none.kris + none.axe > 100, `with nothing related, any piece: ${JSON.stringify(none)}`);
+  assert.ok(none.kris < none.axe * 2 && none.axe < none.kris * 2, JSON.stringify(none));
+  const had = count([hunted, other], 0x0028_0501);
+  assert.ok(had.axe > had.kris * 3, `related but owned, a new one: ${JSON.stringify(had)}`);
+});
+
+test("the pool has pieces made from each quest's materials, and tells the blob what those are", () => {
+  // 30 hunts, each giving its own material (100 on) and one every hunt gives.
+  const quests = Array.from({ length: 30 }, (_, n) => ({
+    band: "low" as const,
+    stars: 1,
+    items: new Set([100 + n, 50]),
+  }));
+  const equipment = quests.flatMap((_, n) =>
+    Array.from({ length: 10 }, (_, k) => ({
+      type: 5,
+      id: 1 + n * 10 + k,
+      name: `Blade ${n}-${k}`,
+      rarity: 0,
+      materials: [50, 100 + n],
+    })),
+  );
+  const pool = pactPool(new Map(), equipment, new Rng("kin"), new Map(), new Map(), quests);
+  const pieces = pool[0]![3]!;
+  for (const n of quests.keys()) {
+    const related = pieces.filter((e) => e.materials!.includes(100 + n));
+    assert.equal(related.length, RELATED_PIECES, `hunt ${n}`);
+  }
+  assert.ok(
+    pieces.every((e) => !e.materials!.includes(50)),
+    "what every quest gives says nothing",
+  );
+
+  const piece = { id: 1, type: 5, amount: 1, name: "A" };
+  const bytes = encodePieceMaterials([
+    [[], [], [], [piece, { ...piece, materials: [7, 8] }]],
+    [[], [], [], [{ ...piece, materials: [9] }]],
+    [[], [], [], []],
+  ]);
+  const words = Array.from({ length: bytes.length / 2 }, (_, k) => bytes.readUInt16LE(k * 2));
+  assert.deepEqual(words, [0, 2, 3, 0, 0, 0, 7, 8, 0, 9, 0, 0]);
+});
+
 test("one free slot makes room for one piece in a window, two for two", () => {
   const kris = POOL[0]![3]![0]!;
   const two: PactPool = [
@@ -1642,7 +1709,7 @@ test("a quest after the village starts afresh even with less time on its clock",
   const { q } = questOffering(penalty(/^Monsters' health/));
   const m = q.monster(0, 3000, 1.5);
   const list = take(q, penalty(/^Monsters' health/));
-  const hp = Number(list.find(penalty(/health/))!.penalty.match(/\+(\d+)%/)![1]);
+  const hp = Number(list.find(penalty(/^Monsters' health/))!.penalty.match(/\+(\d+)%/)![1]);
   const boosted = Math.floor((3000 * (100 + hp)) / 100);
   assert.equal(q.cpu.u16(m + 0x41e), boosted);
 
@@ -2434,7 +2501,7 @@ test("the pool keeps every tied item, and stays within its u16 offsets", () => {
   assert.throws(() => encodePactPool([[huge, [], [], []]]), /64 KB/);
   // Nor more pieces for a rank than the blob can mark as owned.
   const pieces = huge.slice(0, RANK_PIECES + 1).map((e) => ({ ...e, type: 5 }));
-  assert.throws(() => encodePactPool([[[], [], [], pieces]]), /past its 128/);
+  assert.throws(() => encodePactPool([[[], [], [], pieces]]), /past its 256/);
 });
 
 /** The pact's Guild perks (whetstone's rf.h, RF_PACT_*): bit k of rf_pact_perks(). */

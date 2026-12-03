@@ -75,10 +75,18 @@
  * discs.
  */
 import type { OvlFile } from "mhfu-extract/src/container/ovl.js";
+import { BinaryReader } from "mhfu-extract/src/binary/reader.js";
 import { displayRarity, rankFromRarity } from "mhfu-extract/src/emit/common.js";
 import { HUNTER_TYPE_BITS } from "mhfu-extract/src/emit/armor.js";
-import type { ArmorSlot } from "mhfu-extract/src/tables/armor.js";
+import { parseQuest } from "mhfu-extract/src/quests/parser.js";
+import { ARMOR_SLOTS, type ArmorSlot } from "mhfu-extract/src/tables/armor.js";
 import { ITEM_ENTRY_SIZE } from "mhfu-extract/src/tables/offsets.js";
+import {
+  readEquipmentCreate,
+  readEquipmentUpgrade,
+  type CraftMaterial,
+} from "mhfu-extract/src/tables/recipes.js";
+import type { TableAddressResolver } from "mhfu-extract/src/tables/resolver.js";
 import { decodeObjects } from "../blob/link.js";
 import { MONSTERS_OBJECTS } from "../blob/monsters-object.js";
 import { PACT_OBJECTS } from "../blob/pact-object.js";
@@ -94,7 +102,6 @@ import type { GameData } from "../game/load.js";
 import { readArmorPieces, pieceName } from "../game/armor.js";
 import { capturableMonsters } from "../game/capturable.js";
 import { readMonsterDrops } from "../game/monster-rewards.js";
-import { collectQuestRewardSlots } from "../game/quest-rewards.js";
 import { collectRecipeSlots } from "../game/recipes.js";
 import { collectWeaponStats } from "../game/weapons.js";
 import type { Edits } from "../edits.js";
@@ -199,10 +206,21 @@ const SPAN_BYTES = 4;
 const ENTRY_BYTES = 8;
 /** An item reward's entry type; equipment has the equipment box's. */
 const ITEM_TYPE = 0xff;
-/** Equipment pieces per rarity, at most. */
+/** Equipment pieces per rarity, at least (where the game has them). */
 const EQUIPMENT_PER_RARITY = 12;
+/** Pieces made from a quest's own materials the pool holds for it, where the game has them. */
+export const RELATED_PIECES = 6;
+/** Pieces per rank drawn for that, at most: room for `EQUIPMENT_PER_RARITY` of every rarity is left. */
+const RELATED_PER_RANK = 180;
+/** Distinctive materials kept for a piece, at most: `blob/pact.c`'s too. */
+export const PIECE_MATERIALS = 3;
+/**
+ * A material is distinctive when at most this share of its rank's quests
+ * give it: Rathalos Plate, not the ores and bones half the board pays.
+ */
+const DISTINCTIVE_SHARE = 0.1;
 /** Equipment pieces per rank, at most: `blob/pact.c`'s `had` bits. */
-export const RANK_PIECES = 128;
+export const RANK_PIECES = 256;
 /**
  * At most this share of what every recipe needs of an item, in one reward
  * (jackpots too, `blob/pact.c`): a niche material never comes in a pile
@@ -259,6 +277,13 @@ export interface PoolEquipment {
   rarity: number;
   /** `HunterType` bits, for armor: pieces both sexes can wear go in the pool. */
   bits?: number;
+  /** Every item its crafting and upgrade recipes take. */
+  materials?: Iterable<number>;
+}
+
+/** A quest as the pact reads it: its tier, and the items it's tied to (`blob/pact.c`, `tie_quest`). */
+export interface PactQuest extends Tier {
+  items: ReadonlySet<number>;
 }
 
 /** An item's price (`ItemTable.priceField`) and carry limit, from the item table. */
@@ -321,6 +346,8 @@ export interface PactPoolEntry {
   most?: number;
   /** A piece's rarity, as shown (`displayRarity`). */
   rarity?: number;
+  /** A piece's distinctive materials, the fewest quests' first. */
+  materials?: readonly number[];
 }
 
 /** The reward pool, by band and kind (items of grade 1 to 3, then equipment). */
@@ -341,13 +368,59 @@ const ascii = (name: string) =>
     .replace(/[^\x20-\x7e]/g, "")
     .slice(0, NAME_BYTES);
 
+/** How many of a rank's `quests` give each of the materials few of them do (`DISTINCTIVE_SHARE`). */
+function distinctiveMaterials(quests: readonly PactQuest[]): Map<number, number> {
+  const given = new Map<number, number>();
+  for (const { items } of quests) for (const id of items) given.set(id, (given.get(id) ?? 0) + 1);
+  const most = Math.max(1, quests.length * DISTINCTIVE_SHARE);
+  return new Map([...given].filter(([, n]) => n <= most));
+}
+
+/**
+ * Pieces of `gear` such that each quest has `RELATED_PIECES` that fit its
+ * stars and are made from its materials, or all there are: each time the one
+ * that serves the most quests still short, the first in `gear` of equals.
+ */
+function relatedPieces<T extends { rarity: number; materials: readonly number[] }>(
+  gear: readonly T[],
+  quests: readonly PactQuest[],
+  levels: Buffer,
+): Set<T> {
+  const short = quests.map((q) => {
+    const level = levels[levelAt(q)]!;
+    const fits = gear.filter(
+      (e) =>
+        e.rarity >= (level & 15) &&
+        e.rarity <= level >> 4 &&
+        e.materials.some((id) => q.items.has(id)),
+    );
+    return { fits: new Set(fits), need: RELATED_PIECES };
+  });
+  const taken = new Set<T>();
+  while (taken.size < RELATED_PER_RANK) {
+    const serves = new Map<T, number>();
+    for (const { fits, need } of short) {
+      if (need > 0) for (const e of fits) serves.set(e, (serves.get(e) ?? 0) + 1);
+    }
+    let best: T | undefined;
+    for (const e of gear) {
+      if ((serves.get(e) ?? 0) > (best ? serves.get(best)! : 0)) best = e;
+    }
+    if (!best) break;
+    taken.add(best);
+    for (const q of short) if (q.fits.delete(best)) q.need--;
+  }
+  return taken;
+}
+
 /**
  * The pact's rewards for each rank: the items some quest at that rank can be
  * tied to (`tiedItems`), in three grades by what they're worth
  * (`GRADE_VALUES`, in the amounts `GRADE_AMOUNTS` allows, and no more than
- * `demand` lets one reward give), and equipment of that rank's rarities,
- * some of each rarity, by rarity (the blob offers those that fit the quest's
- * stars, `pactLevels`). An item can be in more than one grade, in different
+ * `demand` lets one reward give), and equipment of that rank's rarities, by
+ * rarity: pieces made from what each of `quests` gives (`relatedPieces`),
+ * and some of each rarity whatever they're made from (the blob offers those
+ * that fit the quest's stars, `pactLevels`, and mostly the related ones). An item can be in more than one grade, in different
  * amounts. The blob offers only the current quest's own tied items
  * (`blob/pact.c`, `tie_quest`), never another quest's nor one no quest is
  * tied to.
@@ -358,7 +431,9 @@ export function pactPool(
   rng: Rng,
   demand: ReadonlyMap<number, number> = new Map(),
   tied: ReadonlyMap<Band, ReadonlySet<number>> = new Map(),
+  quests: readonly PactQuest[] = [],
 ): PactPool {
+  const levels = pactLevels(quests);
   const { male, female } = HUNTER_TYPE_BITS;
   const drawable = (id: number) =>
     id > 0 && id < TIED_ITEMS && !isNeverDrawn(id) && itemName(id) !== `Item ${id}`;
@@ -381,28 +456,47 @@ export function pactPool(
           most,
         })),
     );
-    const gear = equipment.filter(
-      (e) =>
-        rankFromRarity(displayRarity(e.rarity)) === `${band}-rank` &&
-        (e.bits === undefined || ((e.bits & male) !== 0 && (e.bits & female) !== 0)) &&
-        ascii(e.name).length > 0,
-    );
-    const rarities = [...new Set(gear.map((e) => displayRarity(e.rarity)))].sort((a, b) => a - b);
-    const pieces = rarities.flatMap((r) =>
-      sample(
-        gear.filter((e) => displayRarity(e.rarity) === r),
-        EQUIPMENT_PER_RARITY,
-        rng,
+    const ranked = quests.filter((q) => q.band === band);
+    const distinctive = distinctiveMaterials(ranked);
+    const fitting = equipment
+      .filter(
+        (e) =>
+          rankFromRarity(displayRarity(e.rarity)) === `${band}-rank` &&
+          (e.bits === undefined || ((e.bits & male) !== 0 && (e.bits & female) !== 0)) &&
+          ascii(e.name).length > 0,
       )
-        .sort((a, b) => a.type - b.type || a.id - b.id)
-        .map((e) => ({ id: e.id, type: e.type, amount: 1, name: ascii(e.name), rarity: r })),
-    );
+      .map((e) => ({
+        id: e.id,
+        type: e.type,
+        amount: 1,
+        name: ascii(e.name),
+        rarity: displayRarity(e.rarity),
+        materials: [...new Set(e.materials)]
+          .filter((id) => distinctive.has(id))
+          .sort((a, b) => distinctive.get(a)! - distinctive.get(b)! || a - b)
+          .slice(0, PIECE_MATERIALS),
+      }));
+    const gear = sample(fitting, fitting.length, rng);
+    const taken = relatedPieces(gear, ranked, levels);
+    const count = new Map<number, number>();
+    for (const { rarity } of taken) count.set(rarity, (count.get(rarity) ?? 0) + 1);
+    for (const e of gear) {
+      const n = count.get(e.rarity) ?? 0;
+      if (taken.has(e) || n >= EQUIPMENT_PER_RARITY) continue;
+      taken.add(e);
+      count.set(e.rarity, n + 1);
+    }
+    const pieces = [...taken].sort((a, b) => a.rarity - b.rarity || a.type - b.type || a.id - b.id);
     return [...grades, pieces];
   });
 }
 
 /** Star levels `pactLevels` covers; a quest's stars past it count as the last. */
 export const LEVEL_STARS = 16;
+
+/** Where `pactLevels` holds a tier's rarities. */
+const levelAt = ({ band, stars }: Tier) =>
+  POOL_BANDS.indexOf(band) * LEVEL_STARS + Math.min(stars, LEVEL_STARS - 1);
 
 /**
  * The rarities a piece of equipment may have, for each rank and star level,
@@ -539,6 +633,64 @@ export function encodePactPool(pool: PactPool): Buffer {
   return out;
 }
 
+/**
+ * What the pool's pieces are made from, as `blob/pact.c` reads it
+ * (`rf_pact_materials`): each rank's first piece, u16 each, then
+ * `PIECE_MATERIALS` u16 item IDs a piece, 0 for none.
+ */
+export function encodePieceMaterials(pool: PactPool): Buffer {
+  const ranks = pool.map((kinds) => kinds[POOL_KINDS - 1]!);
+  const out = Buffer.alloc((ranks.length + ranks.flat().length * PIECE_MATERIALS) * 2);
+  let piece = 0;
+  ranks.forEach((pieces, b) => {
+    out.writeUInt16LE(piece, b * 2);
+    for (const { materials = [] } of pieces) {
+      const at = (ranks.length + piece++ * PIECE_MATERIALS) * 2;
+      materials.slice(0, PIECE_MATERIALS).forEach((id, k) => out.writeUInt16LE(id, at + k * 2));
+    }
+  });
+  return out;
+}
+
+/** What each piece's recipes take, crafting and upgrades, by box type and ID (`pieceKey`). */
+function pieceMaterials(
+  eboot: Buffer,
+  resolver: TableAddressResolver | undefined,
+): Map<string, Set<number>> {
+  const reader = new BinaryReader(eboot);
+  const out = new Map<string, Set<number>>();
+  const add = (type: number, id: number, craft: readonly CraftMaterial[]) => {
+    const key = pieceKey(type, id);
+    const items = out.get(key) ?? new Set<number>();
+    for (const { itemId, quantity } of craft) if (itemId && quantity) items.add(itemId);
+    out.set(key, items);
+  };
+  const create = readEquipmentCreate(reader, resolver);
+  for (const slot of ARMOR_SLOTS) {
+    for (const e of create[slot]) add(ARMOR_BOX_TYPE[slot], e.equipId, e.craft);
+  }
+  for (const section of MELEE_SECTIONS) {
+    for (const e of create[section]) add(MELEE_BOX_TYPE, e.equipId, e.craft);
+  }
+  for (const section of RANGED_SECTIONS) {
+    for (const e of create[section]) add(RANGED_BOX_TYPE, e.equipId, e.craft);
+  }
+  const upgrade = readEquipmentUpgrade(reader, resolver);
+  for (const e of upgrade.blademaster) add(MELEE_BOX_TYPE, e.index, e.craft);
+  for (const e of upgrade.gunner) add(RANGED_BOX_TYPE, e.index, e.craft);
+  return out;
+}
+
+const pieceKey = (type: number, id: number) => `${type}:${id}`;
+const MELEE_SECTIONS = [
+  "greatSwordLongSword",
+  "lanceGunlance",
+  "swordAndShieldDualBlades",
+  "hammerHuntingHorn",
+  "ancientRustBlademaster",
+] as const;
+const RANGED_SECTIONS = ["lightBowgun", "heavyBowgun", "bow", "ancientRustGunner"] as const;
+
 export interface PactOptions {
   /**
    * The reward pool's draw: a randomizer's own stream, so its seed decides
@@ -578,6 +730,7 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
       }
       const data: Record<string, Buffer> = {};
       const out = edits.eboot();
+      const made = pieceMaterials(out, game.resolver);
       const equipment = [
         ...collectWeaponStats(out, game.resolver).map((w) => ({
           type: w.family === "Blademaster" ? MELEE_BOX_TYPE : RANGED_BOX_TYPE,
@@ -592,7 +745,7 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
           rarity: p.rarity,
           bits: p.bits,
         })),
-      ];
+      ].map((e) => ({ ...e, materials: made.get(pieceKey(e.type, e.id)) }));
       // As the shops left prices and carry limits, so no reward pays past the limit.
       const values = readItemValues(out, table);
       // What every recipe needs: no reward gives a third of it.
@@ -600,12 +753,29 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
       // What each quest is about: its large monsters' drops at its rank and its
       // own rewards. The blob ties its items to those.
       const drops = readMonsterDrops(game, edits);
-      const questRewards = collectQuestRewardSlots(game.quests, (q) => edits.questNow(q)).map(
-        (s) => ({ band: s.tier.band, itemId: s.itemId }),
-      );
-      const tied = tiedItems([...drops, ...questRewards]);
+      const dropped = new Map<string, number[]>();
+      for (const { band, emId, itemId } of drops) {
+        const key = `${band}:${emId}`;
+        dropped.set(key, [...(dropped.get(key) ?? []), itemId]);
+      }
+      const quests: PactQuest[] = game.quests.flatMap((q) => {
+        const tier = questTier(q.parsed);
+        if (!tier) return [];
+        const now = parseQuest(edits.questNow(q));
+        const items = [
+          ...now.largeMonsters.flatMap((m) => dropped.get(`${tier.band}:${m.monsterId}`) ?? []),
+          ...now.rewards.flatMap((t) => t.items.map((i) => i.itemId)),
+        ];
+        return [{ ...tier, items: new Set(items.filter((id) => id > 0 && id < TIED_ITEMS)) }];
+      });
+      const tied = tiedItems([
+        ...drops,
+        ...quests.flatMap(({ band, items }) => [...items].map((itemId) => ({ band, itemId }))),
+      ]);
       const rng = options.rng ?? new Rng(WHETSTONE_POOL_SEED);
-      data.rf_pact_pool = encodePactPool(pactPool(values, equipment, rng, demand, tied));
+      const pool = pactPool(values, equipment, rng, demand, tied, quests);
+      data.rf_pact_pool = encodePactPool(pool);
+      data.rf_pact_materials = encodePieceMaterials(pool);
       data.rf_pact_drops = encodeDrops(drops);
       // The blade pacts' colour lookup; without it they aren't offered.
       const level =
@@ -624,12 +794,7 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
         typeof gates === "string" ? null : (gates.externs.rf_gates_cleared ?? null),
       );
       // Equipment that fits each quest's stars.
-      data.rf_pact_levels = pactLevels(
-        game.quests.flatMap((q) => {
-          const tier = questTier(q.parsed);
-          return tier ? [tier] : [];
-        }),
-      );
+      data.rf_pact_levels = pactLevels(quests);
       // Capture or nothing's monsters: those the disc's own quests hunt.
       data.rf_pact_capturable = encodeCapturable(capturableMonsters(game.quests));
       return {

@@ -1278,7 +1278,9 @@ zenny on top of its item), or give the same item or piece. A piece the
 hunter already has (the same one in the equipment box, worn pieces
 included) weighs a tenth of a new one (`HAD_ODDS`): it's in one card's draw
 in 10, so once every piece for the quest's stars is owned, pacts mostly pay
-something else.
+something else. Nine cards in 10 (`ANY_ODDS`) draw their piece from those
+made from the quest's own materials (below), where one can be offered, and
+the rest from every piece that fits.
 
 About one window in 10, on a quest with a large monster, the last pact is
 a jackpot, its card edged in gold with a gleam crossing it and its penalty
@@ -1405,8 +1407,17 @@ is in the pool, and none of its hunts offers another monster's.
 
 Equipment comes from the quest's rank (Low, High or G), drawn per seed on
 a randomfu disc (one fixed draw on Whetstone's own, `pactFeature`):
-weapons and armor of that rank's rarities (armor both sexes can wear), up
-to 12 pieces a rarity. A piece also has to fit the quest's stars: the
+weapons and armor of that rank's rarities (armor both sexes can wear). The
+pool holds 6 pieces for each quest made from its own materials, or all
+there are (`relatedPieces`), and at least 12 of each rarity, whatever
+they're made from. A piece is made from a quest's materials when its
+crafting or upgrade recipe, as randomfu's shuffles left it, takes something
+the quest's items are tied to (above) that at most a tenth of the rank's
+quests give: Tigrex parts count, ores and bones half the board pays don't.
+Each piece carries up to 3 such materials (`rf_pact_materials`), which the
+blob checks against the quest's. On the EU disc about 360 pieces serve 396
+quests; a few, mostly gathering quests, have nothing made from what they
+give, so any piece that fits comes. A piece also has to fit the quest's stars: the
 quest's place among its rank's star levels on the disc is its place among
 the rank's rarities (Low 1-5, High 6-8, G 9-10), and a piece is that
 rarity or the next. On the FUC disc:
