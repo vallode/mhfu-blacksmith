@@ -2949,12 +2949,20 @@ randomfu's tests use the same fixtures.
 The blob's C (`blob/*.c`) is compiled to relocatable MIPS objects and
 committed as base64 in `src/blob/*-object.ts`, so nothing needs a compiler
 to patch a disc. After changing `blob/*.c` or `blob/*.h`, rebuild them with
-clang's Mips target (Homebrew's `llvm` has it):
+clang's Mips target (Homebrew's `llvm` has it), the version
+`blob/compile.mjs` pins:
 
 ```bash
-cd packages/whetstone
-node blob/build.mjs   # or CLANG=/path/to/clang node blob/build.mjs
+pnpm --filter whetstone blob         # or CLANG=/path/to/clang pnpm ...
+pnpm --filter whetstone blob:check   # only checks them, as CI does
 ```
 
 randomfu's own `blob/build.mjs` compiles its C against these headers, so
-rebuild it too after changing a header.
+rebuild it too after changing a header (`pnpm --filter randomfu blob`).
+
+A refactor shouldn't change a byte of any disc. `pnpm check:discs` makes
+about 100 discs (each mod alone, everything on and off, randomfu's presets on
+two seeds) from each of your own disc images, in this checkout and in the
+commit the branch left `origin/main` at, and compares their hashes and logs.
+It writes no discs and takes a few minutes; `scripts/check-discs.mjs` has its
+options.
