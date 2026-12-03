@@ -57,8 +57,15 @@ export interface Segment {
   size: number;
 }
 
+/** An ELF's segment, with where its program header is in the file. */
+export interface CodeSegment extends Segment {
+  header: number;
+}
+/** In a program header: the segment's size in memory, the zeroed part the file doesn't hold included. */
+export const P_MEMSZ = 20;
+
 /** The EBOOT ELF's first loadable segment, which holds all its code; null if it isn't an ELF. */
-export function codeSegment(elf: Buffer): Segment | null {
+export function codeSegment(elf: Buffer): CodeSegment | null {
   if (elf.length < 0x34 || elf.readUInt32LE(0) !== 0x464c457f) return null;
   const phoff = elf.readUInt32LE(0x1c);
   const phnum = elf.readUInt16LE(0x2c);
@@ -66,6 +73,7 @@ export function codeSegment(elf: Buffer): Segment | null {
     const at = phoff + i * 32;
     if (elf.readUInt32LE(at) !== 1) continue;
     const segment = {
+      header: at,
       offset: elf.readUInt32LE(at + 4),
       vaddr: elf.readUInt32LE(at + 8),
       size: elf.readUInt32LE(at + 16),

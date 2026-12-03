@@ -166,7 +166,7 @@ test("hook 5 points the picker's first two words at its entry", () => {
  * GAME_PICK), its first words pointed at hook 5's entry in the gate, the RNG answered from
  * `rolls`, and the save struct with its flags and Whetstone's save data.
  */
-const BLOB = 0x099a1820;
+const BLOB = 0x09d65500;
 const SAVE_STRUCT = 0x09999c60;
 const SAVE_VAR = 0x089cc438;
 const RNG_STATE = 0x08a70000;
@@ -541,9 +541,7 @@ test("Whetstone's save data is cleared on first use and kept after", () => {
   assert.equal(m.cpu.u32(DATA), 0);
   // All zero, but Poogie's Pen's mark that Bonded has started from the happy hunts.
   const seeded = BONDED_OFFSET + 3;
-  assert.ok(m.cpu.bytes(DATA + 8, 4204).every((b, k) => b === (k + 8 === seeded ? 1 : 0)));
-  // The blob is in the cards here, which the slot's last word marks (runtime.c).
-  assert.equal(m.cpu.u32(DATA + 4212), 0x31434652);
+  assert.ok(m.cpu.bytes(DATA + 8, 4208).every((b, k) => b === (k + 8 === seeded ? 1 : 0)));
   assert.equal(m.cpu.u32(DATA + 4216), 0x12345678);
   m.setHappy(12);
   m.init(1);

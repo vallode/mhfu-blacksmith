@@ -17,7 +17,7 @@ import { parseOvl } from "mhfu-extract/src/container/ovl.js";
 import { GAME_TASK_JP } from "mhfu-extract/src/monsters/hitzones.js";
 import { Cpu } from "./mips-cpu.js";
 
-const BLOB = 0x099a1820;
+const BLOB = 0x09d65500;
 const ARG = 0x09900000;
 const MANAGER = 0x09c10f20;
 const HUNTERS = 0x09980000;

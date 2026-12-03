@@ -1,7 +1,7 @@
 /**
- * Guild Card space: caps received Guild Cards so the save's largest block
- * becomes room for Whetstone's own code and data, and rewrites the card
- * compaction so it frees a code cave in the EBOOT.
+ * Guild Card space: rewrites the received Guild Cards' compaction so it frees
+ * a code cave in the EBOOT, and keeps the last card slot for Whetstone's own
+ * save data.
  *
  * What the game does (found on the EU and JP discs; the save layout is the
  * same in both):
@@ -18,13 +18,11 @@
  *   every card after an empty slot down by one and clears slot 95, until no
  *   gap is left.
  *
- * The patch keeps `kept` cards (3 by default). It bounds every loop and the
- * free count at `kept`, and rewrites the compaction as one pass over the kept
- * slots, which needs 75 of its 351 words. What's left of the routine is
- * a code cave, and slots `kept..95` are free save space (93 × 4216 = 392,088
- * bytes for 3 cards). Both are shared: features take cave words with
- * `allocateCave` and save space with `allocateSlots`, so several can be
- * combined in one image. Cards already in the freed slots are lost.
+ * The patch bounds every loop and the free count at 95 cards (`KEPT_CARDS`),
+ * so the game leaves slot 95 alone, and rewrites the compaction as one pass
+ * over the kept slots, which needs 75 of its 351 words. What's left of the
+ * routine is a code cave, which features share with `allocateCave`. A card in
+ * the last slot is lost.
  *
  * Everything is found by code signatures, which match the EU and JP (FUC)
  * EBOOTs, and nothing is patched if one doesn't match.
@@ -59,17 +57,14 @@ import {
 export const CARDS = 0x4a58;
 export const CARD_BYTES = 4216;
 export const GAME_CARDS = 96;
-/**
- * Whetstone's own save data (`blob/rf.h`, `RF_SAVE_DATA`): the last slot, at
- * the same offset whatever is kept or allocated, once `reserveSaveData` takes it.
- */
-export const SAVE_DATA = CARDS + (GAME_CARDS - 1) * CARD_BYTES;
+/** Guild Cards kept: all but the last, whose slot is Whetstone's save data. */
+export const KEPT_CARDS = GAME_CARDS - 1;
+/** Whetstone's own save data (`blob/rf.h`, `RF_SAVE_DATA`): the last slot, as a save offset. */
+export const SAVE_DATA = CARDS + KEPT_CARDS * CARD_BYTES;
 /** Per card: a 40-byte summary and a 4-byte entry, compacted with the cards. */
 export const CARD_SUMMARIES = 0x687d0;
 export const CARD_SUMMARY_BYTES = 40;
 export const CARD_TABLE = 0x6a384;
-/** Guild Cards kept by default. */
-export const DEFAULT_KEPT_CARDS = 3;
 
 /** Masked signatures (see `maskWord`). The compaction: its first 40 of 351 words. */
 export const COMPACT_SIGNATURE = [
@@ -126,7 +121,7 @@ function findFreeCount(code: Buffer, bound: number): number | null {
  * cards down one at a time. Same contract (no arguments, nothing returned),
  * but leaf and only touching temporaries. `save` is the save pointer global.
  */
-export function assembleCompaction(at: number, save: number, kept: number): number[] {
+export function assembleCompaction(at: number, save: number, kept = KEPT_CARDS): number[] {
   const a = new Assembler();
   const { zero, at: AT, v0, v1, a0, a1, a2, a3, t0, t1, t2, t3, t4, t5, t6, t7, t8 } = R;
   const move = (rd: number, rs: number) => a.r(rs, zero, rd, 0, ADDU);
@@ -227,19 +222,12 @@ interface Found {
   subBounds: number[];
 }
 
-/** The cave, the freed save slots, and what the patch found; shared per image. */
+/** The cave and what the patch found; shared per image. */
 export class GuildCardSpace {
   private caveNext: number;
-  private slotNext: number;
-  /** Slots from here on aren't handed out: the last one once it's Whetstone's save data. */
-  private slotEnd = GAME_CARDS;
-
   private committed = false;
 
   constructor(
-    readonly kept: number,
-    /** The save pointer global (a vaddr). */
-    readonly save: number,
     /** The save struct's fixed address. */
     readonly saveStruct: number,
     /** The free words after the new compaction: `[caveStart, caveEnd)`, vaddrs. */
@@ -251,11 +239,10 @@ export class GuildCardSpace {
     committed = true,
   ) {
     this.caveNext = caveStart;
-    this.slotNext = kept;
     this.committed = committed;
   }
 
-  /** Applies the Guild Card cap and compaction rewrite to EBOOT and game_sub (idempotent). */
+  /** Applies the card bounds and the compaction rewrite to EBOOT and game_sub (idempotent). */
   commit(): void {
     if (this.committed) return;
     this.committed = true;
@@ -265,12 +252,6 @@ export class GuildCardSpace {
   /** Cave words not yet handed out. */
   get freeCaveWords(): number {
     return (this.caveEnd - this.caveNext) / 4;
-  }
-
-  /** The freed slots not yet handed out, as save offsets; null when none are left. */
-  get freeSlots(): { start: number; end: number } | null {
-    if (this.slotNext >= this.slotEnd) return null;
-    return { start: CARDS + this.slotNext * CARD_BYTES, end: CARDS + this.slotEnd * CARD_BYTES };
   }
 
   /** Reserves `words` cave words and returns their vaddr; throws if they don't fit. */
@@ -293,35 +274,6 @@ export class GuildCardSpace {
     const out = this.edits.eboot();
     const offset = this.segment.offset + (at - this.segment.vaddr);
     words.forEach((w, k) => out.writeUInt32LE(w >>> 0, offset + k * 4));
-  }
-
-  /**
-   * Reserves freed card slots (`count`, or all that are left when null) and
-   * returns their range as save offsets.
-   */
-  allocateSlots(count: number | null): { start: number; end: number } {
-    const n = count ?? this.slotEnd - this.slotNext;
-    if (n <= 0 || this.slotNext + n > this.slotEnd) {
-      throw new Error(
-        `${this.slotEnd - this.slotNext} freed Guild Card slots left, ${n} asked for`,
-      );
-    }
-    const start = CARDS + this.slotNext * CARD_BYTES;
-    this.slotNext += n;
-    return { start, end: CARDS + this.slotNext * CARD_BYTES };
-  }
-
-  /**
-   * Keeps the last slot for Whetstone's save data (`SAVE_DATA`), which blob
-   * features share across builds. Returns its range as save offsets, or null
-   * when another feature already took it.
-   */
-  reserveSaveData(): { start: number; end: number } | null {
-    if (this.slotEnd === GAME_CARDS) {
-      if (this.slotNext >= GAME_CARDS) return null;
-      this.slotEnd = GAME_CARDS - 1;
-    }
-    return { start: SAVE_DATA, end: SAVE_DATA + CARD_BYTES };
   }
 }
 
@@ -407,28 +359,16 @@ export function prepareGuildCardSpace(
   vanillaEboot: Buffer | null,
   gameSub: LoadedOverlay,
   edits: Edits,
-  kept = DEFAULT_KEPT_CARDS,
 ): GuildCardSpace | string {
   const existing = spaces.get(edits);
-  if (existing) {
-    if (existing.kept !== kept) {
-      throw new Error(`Guild Cards are already capped at ${existing.kept}, not ${kept}`);
-    }
-    return existing;
-  }
-  // At least one: the compaction checks its count after each slot.
-  if (!Number.isInteger(kept) || kept < 1 || kept >= GAME_CARDS) {
-    throw new Error(`Can't keep ${kept} Guild Cards`);
-  }
+  if (existing) return existing;
   if (!vanillaEboot) return "the EBOOT wasn't loaded";
   const found = find(vanillaEboot, edits.dataFileNow(gameSub.index));
   if (typeof found === "string") return found;
   const { segment, compact } = found;
-  const compaction = assembleCompaction(compact, found.save, kept);
+  const compaction = assembleCompaction(compact, found.save);
 
   const space = new GuildCardSpace(
-    kept,
-    found.save,
     found.saveStruct,
     compact + compaction.length * 4,
     compact + COMPACT_WORDS * 4,
@@ -441,7 +381,7 @@ export function prepareGuildCardSpace(
         out.writeUInt32LE(compaction[k] ?? 0, offsetOf(compact) + k * 4);
       }
       const keep = (buf: Buffer, offset: number) =>
-        buf.writeUInt32LE(((word(buf, offset) & 0xffff0000) | kept) >>> 0, offset);
+        buf.writeUInt32LE(((word(buf, offset) & 0xffff0000) | KEPT_CARDS) >>> 0, offset);
       for (const b of [...found.ebootBounds, ...found.freeCounts]) keep(out, b);
       const sub = edits.overlay(gameSub);
       for (const b of found.subBounds) keep(sub, b);
@@ -449,22 +389,5 @@ export function prepareGuildCardSpace(
     },
     false,
   );
-  return space;
-}
-
-/**
- * Caps Guild Cards at `kept` and rewrites the compaction, once per image:
- * later calls return the same space (and must ask for the same cap). A string
- * says why it can't be applied; nothing is patched then.
- */
-export function guildCardSpace(
-  vanillaEboot: Buffer | null,
-  gameSub: LoadedOverlay,
-  edits: Edits,
-  kept = DEFAULT_KEPT_CARDS,
-): GuildCardSpace | string {
-  const space = prepareGuildCardSpace(vanillaEboot, gameSub, edits, kept);
-  if (typeof space === "string") return space;
-  space.commit();
   return space;
 }

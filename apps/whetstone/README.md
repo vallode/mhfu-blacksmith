@@ -99,14 +99,11 @@ How it works:
 - The Node-only modules the shared code imports are swapped for browser
   versions at build time (`shims/`): SHA-1/SHA-256 (tested against Node's),
   the vendored file list and name tables (embedded), and `Buffer`.
-- For testing in game, five address options change a run: `?poogie-test`
+- For testing in game, three address options change a run: `?poogie-test`
   makes a happy Poogie always give the rarest reward, `?perks-board` opens
-  the Guild perks' design board at the Guild Hall Felyne, `?pact-test`
-  starts the Hunter's Pact's milestones and Guild Points high,
-  `?loader-demo` adds the code loader with its demo blob, and
-  `?loader-memory` puts the loader's blob in memory it allocates instead of
-  Guild Card slots (see `packages/whetstone/docs/code-loader.md`). None is
-  for play.
+  the Guild perks' design board at the Guild Hall Felyne, and `?pact-test`
+  starts the Hunter's Pact's milestones and Guild Points high. None is for
+  play.
 
 It's licensed GPL-3.0-or-later like the rest of Whetstone; the build ships
 `LICENSE.txt`, and its source maps carry the full source.

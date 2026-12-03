@@ -445,11 +445,6 @@ test("the camera is reported when on and it can't go in, and not when it's off",
   const camera = on.reports.filter((r) => r.title === "Camera");
   assert.equal(camera.length, 1);
   assert.match(camera[0]!.summary ?? "", /Camera: not applied/);
-  const demo = randomize(game, wide, { loaderDemo: true });
-  assert.match(
-    demo.reports.find((r) => r.title === "Camera")?.summary ?? "",
-    /not applied \(the loader demo's blob/,
-  );
   const off = randomize(game, defaultSettings("c"));
   assert.ok(!off.reports.some((r) => r.title === "Camera"));
   close();

@@ -7,7 +7,7 @@ import { GLYPH_SETTER, findKeyQuestSites, keyQuestsObjects } from "../src/patche
 import { hi16, jalTo } from "../src/patches/mips.js";
 import { Cpu } from "./mips-cpu.js";
 
-const BLOB = 0x099a1820;
+const BLOB = 0x09d65500;
 const HOOKS = 0x08901d38;
 const CARD = 0x09a8ca40;
 const COUNTER = 0x09b0ffc0;

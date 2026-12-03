@@ -6,7 +6,7 @@ import { HOOK, assembleHooks } from "../src/patches/game-hooks.js";
 import { improvePipsObjects } from "../src/patches/improve-pips.js";
 import { Cpu } from "./mips-cpu.js";
 
-const BLOB = 0x099a1820;
+const BLOB = 0x09d65500;
 const HOOKS = 0x08901d38;
 const SAVE = 0x09999c60;
 const PAD_READ = 0x0890e120;

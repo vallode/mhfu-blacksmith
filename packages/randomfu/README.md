@@ -108,132 +108,131 @@ web app shows as a tag):
   and status resistance, new armor skills (`armorSkills.mode` `randomize`),
   and weapons' attack, affinity and element or status values.
 
-| Setting                           | Default     | What it does                                                                                           |
-| --------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------ |
-| `questRewards.mode`               | `shuffle`   | `off`, `shuffle` reward slots between quests, or `randomize` them                                      |
-| `questRewards.scope`              | `star`      | How far slots trade, or items are drawn from: `star`, `rank`, `adjacent` ranks or `any`                |
-| `questRewards.slots`              | ±30%        | With `randomize`: how far a main reward list's number of slots can move                                |
-| `questRewards.keepItems`          | on          | With `randomize`, every reward item stays a reward at its star level                                   |
-| `questRewards.draws`              | 0%          | How far the number of times a main reward list is drawn (`Unkn2 >> 8`) can move; any mode              |
-| `questRewards.chances`            | `rarity`    | With `randomize`: chances `rarity` (the list's own), `reasonable` (×0.5 to 2) or `any`                 |
-| `monsterRewards.mode`             | `shuffle`   | `off`, `shuffle` carves and shiny drops between monsters, or `randomize` them                          |
-| `monsterRewards.scope`            | `star`      | How far slots trade, or items are drawn from: `star`, `rank`, `adjacent` ranks or `any`                |
-| `monsterRewards.chances`          | `rarity`    | With `randomize`: chances `rarity` (the list's own), `reasonable` (×0.5 to 2) or `any`                 |
-| `monsterRewards.captureAndBreaks` | on          | Include capture and break rewards                                                                      |
-| `carveCounts.mode`                | `off`       | `off`, `shuffle` body and tail carve counts between monsters, or `randomize` them                      |
-| `carveCounts.max`                 | 4           | With `randomize`: the largest count rolled                                                             |
-| `gathering.mode`                  | `off`       | `off`, `shuffle` gathering point pairs between quests, or `randomize` them                             |
-| `gathering.scope`                 | `star`      | How far pairs trade, or items are drawn from: `star`, `rank`, `adjacent` ranks or `any`                |
-| `gathering.chances`               | `rarity`    | With `randomize`: odds `rarity` (the table's own), `reasonable` (×0.5 to 2) or `any`                   |
-| `gathering.keepItems`             | on          | With `randomize`, every gatherable item stays findable at its star level                               |
-| `gathering.counts`                | off         | Randomize each point's `gathers` and `most_gathers` (see below)                                        |
-| `gathering.countSpread`           | 50%         | With `counts`: how far a point's counts move from their value, up or down                              |
-| `supplies.mode`                   | `off`       | `off`, `shuffle` supply box stacks between quests, or `randomize` them                                 |
-| `supplies.scope`                  | `star`      | How far stacks trade, or items are drawn from: `star`, `rank`, `adjacent` ranks or `any`               |
-| `supplies.slots`                  | ±30%        | With `randomize`: how far a box's number of stacks can move                                            |
-| `supplies.keepEssentials`         | on          | Keep maps, ballista and cannon ammo and the other quest-only supplies                                  |
-| `terms.money`                     | off         | Randomize quest money: fees, reward money and penalties                                                |
-| `terms.moneySpread`               | 0.5         | How far they move                                                                                      |
-| `terms.time`                      | off         | Randomize time limits                                                                                  |
-| `terms.timeSpread`                | 0.3         | How far they move (always within 20 to 50 minutes)                                                     |
-| `deliveries.enabled`              | off         | Randomize what delivery quests ask for                                                                 |
-| `questGoals.enabled`              | off         | Randomize what hunting and slaying quests ask for (see "Quest goals")                                  |
-| `questGoals.capture`              | on          | Goals can ask for a capture                                                                            |
-| `questGoals.smallMonsters`        | on          | Slaying quests can ask for other small monsters, or a large one                                        |
-| `trades.mode`                     | `off`       | `off`, `shuffle` what the Veggie Elder's trades give, or `randomize` it                                |
-| `trades.mix`                      | `elder`     | Within each hunting ground's Elder, or between `all` of them                                           |
-| `trades.scope`                    | `low`       | With `randomize`, the items trades can give besides their own: `low` / `high` rank, `any`              |
-| `recipes.mode`                    | `off`       | `off`, `shuffle` crafting and upgrade materials between slots, or `randomize` them                     |
-| `recipes.scope`                   | `star`      | How far materials move or are drawn from: `star`, `rank`, `adjacent` ranks or `any`                    |
-| `recipes.amounts`                 | off         | Randomize material amounts                                                                             |
-| `recipes.amountSpread`            | 0.5         | How far amounts move (0.5 = 50% to 150%)                                                               |
-| `recipes.maxQuantity`             | 99          | The most of one material a recipe can ask for                                                          |
-| `costs.enabled`                   | off         | Randomize crafting costs                                                                               |
-| `costs.spread`                    | 0.5         | How far costs move                                                                                     |
-| `weapons.enabled`                 | off         | Shuffle which weapons the smithy makes                                                                 |
-| `weapons.mix`                     | `same-type` | Whether a spot keeps its weapon type (`any-type`: any Blademaster or Gunner type)                      |
-| `weapons.attack`                  | off         | Randomize each weapon's attack                                                                         |
-| `weapons.attackSpread`            | 0.2         | How far it moves                                                                                       |
-| `weapons.affinity`                | off         | Randomize each weapon's affinity, in steps of 5%                                                       |
-| `weapons.affinitySpread`          | 15          | How many points it can move                                                                            |
-| `weapons.element`                 | off         | Randomize element and status values of weapons that have one                                           |
-| `weapons.elementSpread`           | 0.3         | How far they move                                                                                      |
-| `weapons.elementGain`             | 0           | Chance a Blademaster weapon or bow with no element or status gains one                                 |
-| `weapons.elementKind`             | off         | A weapon's element or status can become any other (bows: elements only)                                |
-| `weapons.slots`                   | off         | Randomize each weapon's decoration slots, 0 to 3                                                       |
-| `weapons.slotSpread`              | 1           | How many slots it can gain or lose                                                                     |
-| `weapons.statRange`               | `near`      | Rarities either side stats stay within (`near` 1, `wide` 3, `any`)                                     |
-| `weapons.sharpness`               | off         | Blademaster weapons of a type and rarity trade sharpness                                               |
-| `weapons.sharpnessMode`           | `shuffle`   | `new`: every bar the weapons use also gets new colors                                                  |
-| `armor.enabled`                   | off         | Shuffle which armor the smithy makes                                                                   |
-| `armor.scope`                     | `rarity`    | Which pieces a place can get: the same `rarity`, the same `rank` (Low, High or G), or `any`            |
-| `armor.start`                     | `smithy`    | A new hunter's armor: what the smithy's spots make (`smithy`), any Low Rank piece (`rank`), or `any`   |
-| `armorSkills.enabled`             | off         | Change armor skills                                                                                    |
-| `armorSkills.mode`                | `shuffle`   | Pieces trade their skill points (`shuffle`), or get new trees and points (`randomize`)                 |
-| `armorSkills.keepArmorOnly`       | on          | Skill trees no decoration has stay on their pieces                                                     |
-| `armorStats.defense`              | `off`       | Each piece's defense: `off`, `shuffle` (trade, with sphere caps) or `randomize`                        |
-| `armorStats.defenseSpread`        | 0.2         | How far defense moves, when randomized                                                                 |
-| `armorStats.resistances`          | `off`       | Each piece's five resistances: `off`, `shuffle` (trade all five) or `randomize`                        |
-| `armorStats.resistanceSpread`     | 2           | How many points each resistance can move, when randomized                                              |
-| `armorStats.slots`                | `off`       | Each piece's decoration slots: `off`, `shuffle` or `randomize`                                         |
-| `armorStats.rarity`               | `off`       | Each piece's rarity: `off`, `shuffle` (within its rank) or `randomize`                                 |
-| `armorStats.raritySpread`         | 1           | How many levels rarity can move, when randomized                                                       |
-| `shops.mode`                      | `off`       | `off`, `shuffle` the items shops sell between shops, or `randomize` them                               |
-| `shops.scope`                     | `low`       | With `randomize`, the items shops can sell besides their own: `low` / `high` rank, `any`               |
-| `shops.mix`                       | `each`      | Each shop has its own replacements, or `all` share them                                                |
-| `shops.keepEssentials`            | on          | Keep Potion, Whetstone, pickaxes, bugnets, BBQ Spit, basic ammo                                        |
-| `shops.special`                   | off         | Include the Point Exchange (Armor Spheres, jewels, Pokke Tickets)                                      |
-| `shops.countSpread`               | 0           | With `randomize`: how much more or fewer items each shop sells                                         |
-| `shops.prices`                    | off         | Randomize prices of what shops sell, with or without `shops.mode`                                      |
-| `shops.priceSpread`               | 0.5         | How far prices move                                                                                    |
-| `shops.stacks`                    | off         | Randomize carry limits of what shops sell, with or without `shops.mode`                                |
-| `shops.stackSpread`               | 0.5         | How far carry limits move                                                                              |
-| `questMaps.enabled`               | off         | Move quests to other maps                                                                              |
-| `questMaps.pool`                  | `any`       | The other `time` of day only, or `any` map with all of the quest's large monsters                      |
-| `questMaps.starts`                | off         | Shuffle where each large monster starts on its map                                                     |
-| `questMonsters.mode`              | `off`       | `off`, `shuffle` large monsters into their variants, or `randomize` them                               |
-| `questMonsters.scope`             | `rank`      | With `randomize`, any monster on the map found at the same `rank`, `adjacent` ranks, `any`             |
-| `questMonsters.text`              | on          | Rename swapped monsters in the quest's text                                                            |
-| `questMonsters.difficulty`        | off         | Randomize each large monster's difficulty level (`power`)                                              |
-| `questMonsters.difficultySpread`  | 4           | How many levels it can move                                                                            |
-| `questMonsters.difficultyRange`   | `rank`      | Levels quests of the same rank use, or `any` level quests use                                          |
-| `questMonsters.size`              | off         | Randomize each quest's monster size (its size percentage)                                              |
-| `questMonsters.sizeSpread`        | 0.2         | How far it moves (kept between 50% and 200%)                                                           |
-| `questMonsters.crowns`            | off         | Change each quest's crown spread (the range its monsters' sizes roll in)                               |
-| `questMonsters.crownSpread`       | `random`    | One of the four that vary size at `random`, the `wide`st (85-125%) everywhere, or `none`               |
-| `questMonsters.smallSpecies`      | off         | Shuffle which small monsters each quest has                                                            |
-| `questMonsters.smallCounts`       | off         | Randomize small monster counts                                                                         |
-| `questMonsters.smallCountSpread`  | 0.5         | How far counts move                                                                                    |
-| `monsterStats.hp`                 | off         | Randomize each monster's base HP                                                                       |
-| `monsterStats.hpSpread`           | 0.25        | How far HP moves                                                                                       |
-| `monsterStats.size`               | off         | Randomize each monster's base size                                                                     |
-| `monsterStats.sizeSpread`         | 0.2         | How far size moves (at most 50%)                                                                       |
-| `monsterStats.status`             | off         | Randomize poison, paralysis, sleep and KO resistance                                                   |
-| `monsterStats.statusSpread`       | 0.5         | How far resistances move                                                                               |
-| `monsterAi.branches`              | off         | Randomize the odds of each monster's AI choices                                                        |
-| `monsterAi.branchSpread`          | 0.5         | How far each move's odds move                                                                          |
-| `weaknesses.elements`             | off         | Shuffle each monster's elemental weaknesses                                                            |
-| `weaknesses.parts`                | off         | Shuffle which body parts are weak                                                                      |
-| `hints.bookshelf`                 | on          | Rewrite the bookshelf's monster articles as a bestiary (EU disc only)                                  |
-| `hints.almanac`                   | on          | Rewrite the bookshelf's map articles as an item almanac (EU disc only)                                 |
-| `quests.unknown`                  | off         | "Unknown Monster?!" quests on Guild 8★ and G★3 that roll a new hunt on every accept (caps Guild Cards) |
+| Setting                           | Default     | What it does                                                                                         |
+| --------------------------------- | ----------- | ---------------------------------------------------------------------------------------------------- |
+| `questRewards.mode`               | `shuffle`   | `off`, `shuffle` reward slots between quests, or `randomize` them                                    |
+| `questRewards.scope`              | `star`      | How far slots trade, or items are drawn from: `star`, `rank`, `adjacent` ranks or `any`              |
+| `questRewards.slots`              | ±30%        | With `randomize`: how far a main reward list's number of slots can move                              |
+| `questRewards.keepItems`          | on          | With `randomize`, every reward item stays a reward at its star level                                 |
+| `questRewards.draws`              | 0%          | How far the number of times a main reward list is drawn (`Unkn2 >> 8`) can move; any mode            |
+| `questRewards.chances`            | `rarity`    | With `randomize`: chances `rarity` (the list's own), `reasonable` (×0.5 to 2) or `any`               |
+| `monsterRewards.mode`             | `shuffle`   | `off`, `shuffle` carves and shiny drops between monsters, or `randomize` them                        |
+| `monsterRewards.scope`            | `star`      | How far slots trade, or items are drawn from: `star`, `rank`, `adjacent` ranks or `any`              |
+| `monsterRewards.chances`          | `rarity`    | With `randomize`: chances `rarity` (the list's own), `reasonable` (×0.5 to 2) or `any`               |
+| `monsterRewards.captureAndBreaks` | on          | Include capture and break rewards                                                                    |
+| `carveCounts.mode`                | `off`       | `off`, `shuffle` body and tail carve counts between monsters, or `randomize` them                    |
+| `carveCounts.max`                 | 4           | With `randomize`: the largest count rolled                                                           |
+| `gathering.mode`                  | `off`       | `off`, `shuffle` gathering point pairs between quests, or `randomize` them                           |
+| `gathering.scope`                 | `star`      | How far pairs trade, or items are drawn from: `star`, `rank`, `adjacent` ranks or `any`              |
+| `gathering.chances`               | `rarity`    | With `randomize`: odds `rarity` (the table's own), `reasonable` (×0.5 to 2) or `any`                 |
+| `gathering.keepItems`             | on          | With `randomize`, every gatherable item stays findable at its star level                             |
+| `gathering.counts`                | off         | Randomize each point's `gathers` and `most_gathers` (see below)                                      |
+| `gathering.countSpread`           | 50%         | With `counts`: how far a point's counts move from their value, up or down                            |
+| `supplies.mode`                   | `off`       | `off`, `shuffle` supply box stacks between quests, or `randomize` them                               |
+| `supplies.scope`                  | `star`      | How far stacks trade, or items are drawn from: `star`, `rank`, `adjacent` ranks or `any`             |
+| `supplies.slots`                  | ±30%        | With `randomize`: how far a box's number of stacks can move                                          |
+| `supplies.keepEssentials`         | on          | Keep maps, ballista and cannon ammo and the other quest-only supplies                                |
+| `terms.money`                     | off         | Randomize quest money: fees, reward money and penalties                                              |
+| `terms.moneySpread`               | 0.5         | How far they move                                                                                    |
+| `terms.time`                      | off         | Randomize time limits                                                                                |
+| `terms.timeSpread`                | 0.3         | How far they move (always within 20 to 50 minutes)                                                   |
+| `deliveries.enabled`              | off         | Randomize what delivery quests ask for                                                               |
+| `questGoals.enabled`              | off         | Randomize what hunting and slaying quests ask for (see "Quest goals")                                |
+| `questGoals.capture`              | on          | Goals can ask for a capture                                                                          |
+| `questGoals.smallMonsters`        | on          | Slaying quests can ask for other small monsters, or a large one                                      |
+| `trades.mode`                     | `off`       | `off`, `shuffle` what the Veggie Elder's trades give, or `randomize` it                              |
+| `trades.mix`                      | `elder`     | Within each hunting ground's Elder, or between `all` of them                                         |
+| `trades.scope`                    | `low`       | With `randomize`, the items trades can give besides their own: `low` / `high` rank, `any`            |
+| `recipes.mode`                    | `off`       | `off`, `shuffle` crafting and upgrade materials between slots, or `randomize` them                   |
+| `recipes.scope`                   | `star`      | How far materials move or are drawn from: `star`, `rank`, `adjacent` ranks or `any`                  |
+| `recipes.amounts`                 | off         | Randomize material amounts                                                                           |
+| `recipes.amountSpread`            | 0.5         | How far amounts move (0.5 = 50% to 150%)                                                             |
+| `recipes.maxQuantity`             | 99          | The most of one material a recipe can ask for                                                        |
+| `costs.enabled`                   | off         | Randomize crafting costs                                                                             |
+| `costs.spread`                    | 0.5         | How far costs move                                                                                   |
+| `weapons.enabled`                 | off         | Shuffle which weapons the smithy makes                                                               |
+| `weapons.mix`                     | `same-type` | Whether a spot keeps its weapon type (`any-type`: any Blademaster or Gunner type)                    |
+| `weapons.attack`                  | off         | Randomize each weapon's attack                                                                       |
+| `weapons.attackSpread`            | 0.2         | How far it moves                                                                                     |
+| `weapons.affinity`                | off         | Randomize each weapon's affinity, in steps of 5%                                                     |
+| `weapons.affinitySpread`          | 15          | How many points it can move                                                                          |
+| `weapons.element`                 | off         | Randomize element and status values of weapons that have one                                         |
+| `weapons.elementSpread`           | 0.3         | How far they move                                                                                    |
+| `weapons.elementGain`             | 0           | Chance a Blademaster weapon or bow with no element or status gains one                               |
+| `weapons.elementKind`             | off         | A weapon's element or status can become any other (bows: elements only)                              |
+| `weapons.slots`                   | off         | Randomize each weapon's decoration slots, 0 to 3                                                     |
+| `weapons.slotSpread`              | 1           | How many slots it can gain or lose                                                                   |
+| `weapons.statRange`               | `near`      | Rarities either side stats stay within (`near` 1, `wide` 3, `any`)                                   |
+| `weapons.sharpness`               | off         | Blademaster weapons of a type and rarity trade sharpness                                             |
+| `weapons.sharpnessMode`           | `shuffle`   | `new`: every bar the weapons use also gets new colors                                                |
+| `armor.enabled`                   | off         | Shuffle which armor the smithy makes                                                                 |
+| `armor.scope`                     | `rarity`    | Which pieces a place can get: the same `rarity`, the same `rank` (Low, High or G), or `any`          |
+| `armor.start`                     | `smithy`    | A new hunter's armor: what the smithy's spots make (`smithy`), any Low Rank piece (`rank`), or `any` |
+| `armorSkills.enabled`             | off         | Change armor skills                                                                                  |
+| `armorSkills.mode`                | `shuffle`   | Pieces trade their skill points (`shuffle`), or get new trees and points (`randomize`)               |
+| `armorSkills.keepArmorOnly`       | on          | Skill trees no decoration has stay on their pieces                                                   |
+| `armorStats.defense`              | `off`       | Each piece's defense: `off`, `shuffle` (trade, with sphere caps) or `randomize`                      |
+| `armorStats.defenseSpread`        | 0.2         | How far defense moves, when randomized                                                               |
+| `armorStats.resistances`          | `off`       | Each piece's five resistances: `off`, `shuffle` (trade all five) or `randomize`                      |
+| `armorStats.resistanceSpread`     | 2           | How many points each resistance can move, when randomized                                            |
+| `armorStats.slots`                | `off`       | Each piece's decoration slots: `off`, `shuffle` or `randomize`                                       |
+| `armorStats.rarity`               | `off`       | Each piece's rarity: `off`, `shuffle` (within its rank) or `randomize`                               |
+| `armorStats.raritySpread`         | 1           | How many levels rarity can move, when randomized                                                     |
+| `shops.mode`                      | `off`       | `off`, `shuffle` the items shops sell between shops, or `randomize` them                             |
+| `shops.scope`                     | `low`       | With `randomize`, the items shops can sell besides their own: `low` / `high` rank, `any`             |
+| `shops.mix`                       | `each`      | Each shop has its own replacements, or `all` share them                                              |
+| `shops.keepEssentials`            | on          | Keep Potion, Whetstone, pickaxes, bugnets, BBQ Spit, basic ammo                                      |
+| `shops.special`                   | off         | Include the Point Exchange (Armor Spheres, jewels, Pokke Tickets)                                    |
+| `shops.countSpread`               | 0           | With `randomize`: how much more or fewer items each shop sells                                       |
+| `shops.prices`                    | off         | Randomize prices of what shops sell, with or without `shops.mode`                                    |
+| `shops.priceSpread`               | 0.5         | How far prices move                                                                                  |
+| `shops.stacks`                    | off         | Randomize carry limits of what shops sell, with or without `shops.mode`                              |
+| `shops.stackSpread`               | 0.5         | How far carry limits move                                                                            |
+| `questMaps.enabled`               | off         | Move quests to other maps                                                                            |
+| `questMaps.pool`                  | `any`       | The other `time` of day only, or `any` map with all of the quest's large monsters                    |
+| `questMaps.starts`                | off         | Shuffle where each large monster starts on its map                                                   |
+| `questMonsters.mode`              | `off`       | `off`, `shuffle` large monsters into their variants, or `randomize` them                             |
+| `questMonsters.scope`             | `rank`      | With `randomize`, any monster on the map found at the same `rank`, `adjacent` ranks, `any`           |
+| `questMonsters.text`              | on          | Rename swapped monsters in the quest's text                                                          |
+| `questMonsters.difficulty`        | off         | Randomize each large monster's difficulty level (`power`)                                            |
+| `questMonsters.difficultySpread`  | 4           | How many levels it can move                                                                          |
+| `questMonsters.difficultyRange`   | `rank`      | Levels quests of the same rank use, or `any` level quests use                                        |
+| `questMonsters.size`              | off         | Randomize each quest's monster size (its size percentage)                                            |
+| `questMonsters.sizeSpread`        | 0.2         | How far it moves (kept between 50% and 200%)                                                         |
+| `questMonsters.crowns`            | off         | Change each quest's crown spread (the range its monsters' sizes roll in)                             |
+| `questMonsters.crownSpread`       | `random`    | One of the four that vary size at `random`, the `wide`st (85-125%) everywhere, or `none`             |
+| `questMonsters.smallSpecies`      | off         | Shuffle which small monsters each quest has                                                          |
+| `questMonsters.smallCounts`       | off         | Randomize small monster counts                                                                       |
+| `questMonsters.smallCountSpread`  | 0.5         | How far counts move                                                                                  |
+| `monsterStats.hp`                 | off         | Randomize each monster's base HP                                                                     |
+| `monsterStats.hpSpread`           | 0.25        | How far HP moves                                                                                     |
+| `monsterStats.size`               | off         | Randomize each monster's base size                                                                   |
+| `monsterStats.sizeSpread`         | 0.2         | How far size moves (at most 50%)                                                                     |
+| `monsterStats.status`             | off         | Randomize poison, paralysis, sleep and KO resistance                                                 |
+| `monsterStats.statusSpread`       | 0.5         | How far resistances move                                                                             |
+| `monsterAi.branches`              | off         | Randomize the odds of each monster's AI choices                                                      |
+| `monsterAi.branchSpread`          | 0.5         | How far each move's odds move                                                                        |
+| `weaknesses.elements`             | off         | Shuffle each monster's elemental weaknesses                                                          |
+| `weaknesses.parts`                | off         | Shuffle which body parts are weak                                                                    |
+| `hints.bookshelf`                 | on          | Rewrite the bookshelf's monster articles as a bestiary (EU disc only)                                |
+| `hints.almanac`                   | on          | Rewrite the bookshelf's map articles as an item almanac (EU disc only)                               |
+| `quests.unknown`                  | off         | "Unknown Monster?!" quests on Guild 8★ and G★3 that roll a new hunt on every accept                  |
 
 ### Presets
 
-Each preset replaces every option and keeps the seed. They're built on
-the shuffle and randomize split, and a test (`test/settings.test.ts`) keeps
-them to what's described here. Options not yet tried in game are in no
-preset: quest maps, monster starts, small monster species and the Veggie
-Elder's trades. Turn those on yourself once you've tried them on your disc.
-Armor stats are the exception: the presets turn on all four, though only
-defense has been played. Resistances, slots and rarity have only been run
-over the EU disc's tables, and what the game reads armor rarity for hasn't
-been checked. Elite monsters, the Unknown Monster quests and the key quest
-label are off in every preset, since they cap Guild Cards. Monster health,
-attack hitboxes and damage numbers are off too, but their code goes on every disc so they
-can be turned on in game (Whetstone's START menu entry, in
-[its README](../whetstone/README.md#the-start-menu-entry)), which caps
-Guild Cards on every disc the code loader fits. The presets set
+Each preset replaces every option and keeps the seed. They're built on the
+shuffle and randomize split, and a test (`test/settings.test.ts`) keeps them
+to what's described here. Options not yet tried in game are in no preset:
+quest maps, monster starts, small monster species and the Veggie Elder's
+trades. Turn those on yourself once you've tried them on your disc. Armor
+stats are the exception: the presets turn on all four, though only defense has
+been played. Resistances, slots and rarity have only been run over the EU
+disc's tables, and what the game reads armor rarity for hasn't been checked.
+Elite monsters, the Unknown Monster quests and the key quest label are off in
+every preset. Monster health, attack hitboxes and damage numbers are off too,
+but their code goes on every disc so they can be turned on in game
+(Whetstone's START menu entry, in [its
+README](../whetstone/README.md#the-start-menu-entry)). The presets set
 Whetstone's options too.
 
 | Preset       | Does                | What it turns on                                                                                                                                                                                                                                                                                                                   |
@@ -1271,7 +1270,7 @@ accepted; departing names the monster in the quest's goal. Clearing it
 sets a clear flag the game keeps for that ID, unused on the disc.
 
 It runs as blob code on Whetstone's code loader (its README, "Code
-loader"), so it caps Guild Cards at 3. Only the hunter who accepts rolls, so
+loader"). Only the hunter who accepts rolls, so
 in ad-hoc play the others would get a different quest; discs are offline
 for now anyway (Whetstone's README, "No online play"). How it works:
 

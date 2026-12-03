@@ -15,7 +15,7 @@ import { menuObjects, menuVersion } from "../src/patches/menu.js";
 import { jalTo } from "../src/patches/mips.js";
 import { Cpu } from "./mips-cpu.js";
 
-const BLOB = 0x099a1820;
+const BLOB = 0x09d65500;
 const HOOKS = 0x08901d38;
 const SAVE = 0x09999c60;
 /** `struct rf_save_data`'s helmet (`blob/rf.h`). */
