@@ -6,6 +6,8 @@
   "license": "GPL-3.0-or-later",
   "type": "module",
   "scripts": {
+    "blob": "node blob/build.mjs",
+    "blob:check": "node blob/build.mjs --check",
     "test": "tsx --test test/**/*.test.ts",
     "typecheck": "tsc --noEmit -p ."
   },

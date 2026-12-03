@@ -1,0 +1,101 @@
+# Checks pull requests and main: lint, formatting, types and tests, and that
+# the committed blob objects are what their C compiles to. Whether the discs
+# stay the same needs the game's own, so that check is local: pnpm check:discs.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A new push replaces a pull request's run; every commit on main is checked.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      # The pnpm version comes from packageManager in package.json.
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - id: install
+        run: pnpm install --frozen-lockfile
+
+      # Each runs even if one before it failed, so one run shows every problem.
+      - run: pnpm format:check
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+      - run: pnpm lint
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+      - run: pnpm typecheck
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm test
+
+  blob:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Read the pinned clang version
+        id: clang
+        run: |
+          version="$(sed -nE 's/^export const CLANG_VERSION = "([0-9.]+)";$/\1/p' packages/whetstone/blob/compile.mjs)"
+          [ -n "$version" ]
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # conda-forge keeps every release, where apt.llvm.org has only the newest.
+      - uses: mamba-org/setup-micromamba@v3
+        id: micromamba
+        with:
+          environment-name: clang
+          create-args: --channel conda-forge clang=${{ steps.clang.outputs.version }}
+          cache-environment: true
+
+      - name: Check the committed objects
+        env:
+          CLANG: ${{ steps.micromamba.outputs.environment-path }}/bin/clang
+        run: pnpm --filter whetstone --filter randomfu blob:check
