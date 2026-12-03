@@ -30,7 +30,15 @@ export const RELEASES: readonly Release[] = [
     changes: [
       {
         option: "pact.enabled",
-        text: "Weapons and armor from pacts are now mostly ones made from what the quest gives, the hunted monster's own parts first: a High Rank Rathalos hunt mostly offers equipment made from Rathalos parts. Now and then a card still offers any piece that fits the quest's stars. Equipment you don't own still comes up far more than what you do.",
+        text: "Pacts pay weapons and armor much less often, as a piece is worth several hunts' materials: about one hard pact in five, and hardly ever a lighter one, with no more than one piece a quest. Where a quest has no materials left rare enough for a pact, it pays a bigger stack of something less rare.",
+      },
+      {
+        option: "guild.perks",
+        text: "Armory makes pacts pay weapons and armor a little more often, instead of opening every medium pact to them. Master's Due no longer makes them more common, and Your Terms no longer turns a reward into one.",
+      },
+      {
+        option: "pact.enabled",
+        text: "Weapons and armor from pacts are now mostly ones made from what the quest gives, the hunted monster's own parts first: when a High Rank Rathalos hunt offers equipment, it's mostly made from Rathalos parts. Now and then a card still offers any piece that fits the quest's stars. Equipment you don't own still comes up far more than what you do.",
       },
       {
         option: "pact.enabled",

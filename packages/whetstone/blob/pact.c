@@ -514,14 +514,18 @@ static u32 had[RANK_PIECES / 32];
 #define HAD_ODDS 10
 static u8 had_too; /* they're in this card's draw */
 /*
- * A card's piece is one made from the quest's own materials (is_related),
- * where one can be offered, its hunted monsters' own parts first; one card
- * in ANY_ODDS draws from them all. On a
- * gathering quest, the others pay only what its gathering points give and
- * pieces made from that, never its large monsters' (only_gathered).
+ * Where a card's piece comes from, by weight: those made from the hunted
+ * monsters' own parts, those made from the rest of what the quest gives
+ * (is_related), or any that fits. On a gathering quest, the cards of the
+ * first two pay only what its gathering points give and pieces made from
+ * that, never its large monsters' (only_gathered).
  */
-#define ANY_ODDS 10
-static u8 related_first;
+enum { FROM_ANY, FROM_REST, FROM_PARTS };
+#define PARTS_WEIGHT 70
+#define REST_WEIGHT 30
+#define ANY_WEIGHT 10
+static u8 from;
+static u8 piece_roll; /* 0 to 99: the card pays a piece where it's under its penalty's piece_percent */
 
 static u32 random(u32 n) {
   seed ^= seed << 13;
@@ -534,7 +538,9 @@ static u32 random(u32 n) {
 /* What a card's piece is drawn from: once a card, however many penalties it tries. */
 static void roll_pieces(void) {
   had_too = !random(HAD_ODDS);
-  related_first = random(ANY_ODDS) != 0;
+  const u32 w = random(PARTS_WEIGHT + REST_WEIGHT + ANY_WEIGHT);
+  from = w < PARTS_WEIGHT ? FROM_PARTS : w < PARTS_WEIGHT + REST_WEIGHT ? FROM_REST : FROM_ANY;
+  piece_roll = (u8)random(100);
 }
 
 /* A penalty's reward grade: its weight, one up with Master's Due (at most 3). */
@@ -546,8 +552,13 @@ static u32 grade(u32 p) {
 static u32 twice(u32 p) { return HAS(RF_PACT_DUE) && penalty[p].weight == 3 ? 2 : 1; }
 /* The quest rewards a pact adds: one a grade, one more with Deep Pockets. */
 static u32 draws_of(u32 p) { return grade(p) + HAS(RF_PACT_POCKETS); }
-/* Equipment: hard pacts, and medium ones with Armory. */
-static int pieces_by(u32 p) { return grade(p) == 3 || (HAS(RF_PACT_ARMORY) && grade(p) == 2); }
+/*
+ * How many cards in 100 pay a piece of equipment, by the penalty's own weight
+ * (not its grade: Master's Due doesn't raise it), and with Armory: a piece is
+ * worth several hunts' materials.
+ */
+static const u8 piece_percent[2][3] = {{1, 3, 20}, {2, 8, 25}};
+static int pays_piece(u32 p) { return piece_roll < piece_percent[HAS(RF_PACT_ARMORY)][penalty[p].weight - 1]; }
 static u32 jackpot_odds(void) {
   return HAS(RF_PACT_FATE) ? 1 : HAS(RF_PACT_CLOVER) ? CLOVER_ODDS : HAS(RF_PACT_LUCKY) ? LUCKY_ODDS : JACKPOT_ODDS;
 }
@@ -851,7 +862,7 @@ static void tie_gathered(u8 *header) {
 }
 
 /* Whether this card pays only what the gathering quest's points give, and pieces made from it. */
-static int only_gathered(void) { return gathering && related_first; }
+static int only_gathered(void) { return gathering && from != FROM_ANY; }
 /* Whether the pool's item entry `v` is the quest's to pay. */
 static int item_fits(u32 v) {
   const rf_entry e = entry(v);
@@ -965,15 +976,15 @@ static void find_had(void) {
 
 /*
  * Whether the rank's piece `j` is made from the quest's own materials: for a
- * gathering quest, what its points give and no monster's parts. At BY_PARTS,
- * from its hunted monsters' own parts (`own`), which a gathering quest has none of.
+ * gathering quest, what its points give and no monster's parts. FROM_PARTS:
+ * from its hunted monsters' own parts (`own`), which a gathering quest has
+ * none of; FROM_REST: from anything the quest gives, those too.
  */
-#define BY_PARTS 2
 static int is_related(u32 j, int how) {
   const u16 *first = (const u16 *)rf_pact_materials;
   const u16 *m = first + BANDS + (first[band] + j) * PIECE_MATERIALS;
   for (u32 i = 0; i < PIECE_MATERIALS; i++) {
-    if (how == BY_PARTS) {
+    if (how == FROM_PARTS) {
       if (m[i] < TIED_ITEMS && (own[m[i] >> 5] >> (m[i] & 31)) & 1) return 1;
     } else if (gathering ? (m[i] & GATHERED) && is_gathered(m[i] & ~GATHERED) : is_tied(m[i])) return 1;
   }
@@ -982,7 +993,7 @@ static int is_related(u32 j, int how) {
 
 /* Whether piece `j` of the rank's can be offered: it fits the quest's stars, and is new or `had_too`. */
 static int piece_fits(u32 j) {
-  if (!fits_level(entry(span(band, EQUIPMENT_KIND)->first + j)) || (only_gathered() && !is_related(j, 1))) return 0;
+  if (!fits_level(entry(span(band, EQUIPMENT_KIND)->first + j)) || (only_gathered() && !is_related(j, FROM_REST))) return 0;
   return had_too || !((had[j >> 5] >> (j & 31)) & 1);
 }
 
@@ -995,65 +1006,51 @@ static u32 free_slot(void) {
   return NO_SLOT;
 }
 
-/*
- * Whether the box has room for another piece besides those the first `k`
- * offers give: fills free slots to find the next, then empties them again.
- */
-static int box_room(u32 k) {
-  u32 pieces = 0, found[OFFERS], n = 0;
-  for (u32 j = 0; j < OFFERS; j++) pieces += j != k && ((drawn_mask >> j) & 1) && offer[j].reward == R_EQUIPMENT;
-  while (n <= pieces) {
-    const u32 s = free_slot();
-    if (s == NO_SLOT) break;
-    save[SAVE_EQUIPMENT + s * EQUIPMENT_SLOT] = 1;
-    found[n++] = s;
+/* Whether offer k can be a piece: no other offer is (one a window), and the box has room. */
+static int piece_room(u32 k) {
+  for (u32 j = 0; j < OFFERS; j++) {
+    if (j != k && ((drawn_mask >> j) & 1) && offer[j].reward == R_EQUIPMENT) return 0;
   }
-  const int room_left = n > pieces;
-  while (n) save[SAVE_EQUIPMENT + found[--n] * EQUIPMENT_SLOT] = 0;
-  return room_left;
-}
-
-/* Whether the rank has a piece that can be offered. */
-static int pieces_fit(void) {
-  const rf_span *s = span(band, EQUIPMENT_KIND);
-  for (u32 j = 0; j < s->count; j++) {
-    if (piece_fits(j)) return 1;
-  }
-  return 0;
+  return free_slot() != NO_SLOT;
 }
 
 #define NONE 0xffffffffu
+/* Whether the rank's piece `n` is one of those a card wants `where` from. */
+static int is_from(u32 n, int where) {
+  if (where == FROM_ANY) return 1;
+  return is_related(n, where) && (where == FROM_PARTS || !is_related(n, FROM_PARTS));
+}
+
 /* Whether offer k can give entry `n` of `s`: an item tied to this quest or a piece that fits, no other offer's. */
-static int can_give(u32 k, const rf_span *s, u32 n, int related) {
+static int can_give(u32 k, const rf_span *s, u32 n, int where) {
   const rf_entry e_at = entry(s->first + n), *e = &e_at;
-  if (e->type == ITEM ? !item_fits(s->first + n) : !piece_fits(n) || (related && !is_related(n, related))) return 0;
+  if (e->type == ITEM ? !item_fits(s->first + n) : !piece_fits(n) || !is_from(n, where)) return 0;
   return !offered(k, s->first + n);
 }
 
-/* One of the entries of `s` offer k can give, each as likely, or NONE; with `related` (1 or BY_PARTS), only pieces that are. */
-static u32 draw_entry(u32 k, const rf_span *s, int related) {
+/* One of the entries of `s` offer k can give, each as likely, or NONE; a piece, one from `where`. */
+static u32 draw_entry(u32 k, const rf_span *s, int where) {
   u32 n = 0;
-  for (u32 j = 0; j < s->count; j++) n += can_give(k, s, j, related);
+  for (u32 j = 0; j < s->count; j++) n += can_give(k, s, j, where);
   if (!n) return NONE;
   n = random(n);
   for (u32 j = 0;; j++) {
-    if (can_give(k, s, j, related) && !n--) return s->first + j;
+    if (can_give(k, s, j, where) && !n--) return s->first + j;
   }
 }
 
 /*
- * An entry of `s` for offer k: an item tied to the quest (never another
- * quest's, nor one no quest is tied to), or a piece: where the card asks
- * for a related one, first those made from the hunted monsters' own parts. NONE if there's none.
+ * A piece for offer k: from where the card wants it (`from`), or where
+ * there's none, the quest's others, then any that fits. NONE if there's none.
  */
-static u32 choose(u32 k, const rf_span *s) {
-  if (related_first && s == span(band, EQUIPMENT_KIND)) {
-    for (int how = BY_PARTS; how; how--) {
-      const u32 v = draw_entry(k, s, how);
-      if (v != NONE) return v;
-    }
+static u32 choose_piece(u32 k) {
+  const rf_span *s = span(band, EQUIPMENT_KIND);
+  u32 v = NONE;
+  if (from != FROM_ANY) {
+    v = draw_entry(k, s, from);
+    if (v == NONE) v = draw_entry(k, s, from == FROM_PARTS ? FROM_REST : FROM_PARTS);
   }
-  return draw_entry(k, s, 0);
+  return v == NONE ? draw_entry(k, s, FROM_ANY) : v;
 }
 
 /* Whether the quest has an item in `grade` that no other offer gives. */
@@ -1067,8 +1064,18 @@ static int items_fit(u32 k, u32 grade) {
 }
 
 /*
+ * The items offer k pays for penalty `p`: its grade's, or where the quest has
+ * none left, the grade below's, more of them (item_amount). 0 for none.
+ */
+static const rf_span *items_of(u32 k, u32 p) {
+  const u32 g = grade(p) - 1;
+  if (items_fit(k, g)) return span(band, g);
+  return g && items_fit(k, g - 1) ? span(band, g - 1) : 0;
+}
+
+/*
  * Offer k's reward of `kind` for penalty `p`: zenny and draws if no other
- * offer pays that (`used`), an item of its grade tied to the quest or a
+ * offer pays that (`used`), an item tied to the quest (items_of) or a
  * piece no other offer gives; a reward of REWARDS when it can't be had.
  */
 static rf_offer pay_as(u32 k, u32 p, u32 kind, u32 used) {
@@ -1079,28 +1086,30 @@ static rf_offer pay_as(u32 k, u32 p, u32 kind, u32 used) {
     o.reward = R_DRAWS;
     o.value = (u16)draws_of(p);
   }
-  if (kind == R_EQUIPMENT && !(pieces_by(p) && pieces_fit() && box_room(k))) return o;
-  if (kind == R_ITEM || kind == R_EQUIPMENT) {
-    /* Something no other offer gives, the quest's own if there is one. */
-    const u32 v = choose(k, span(band, kind == R_ITEM ? grade(p) - 1 : EQUIPMENT_KIND));
-    if (v != NONE) {
-      o.reward = (u8)kind;
-      o.value = (u16)v;
-    }
+  u32 v = NONE;
+  if (kind == R_ITEM) {
+    const rf_span *s = items_of(k, p);
+    if (s) v = draw_entry(k, s, FROM_ANY);
+  }
+  if (kind == R_EQUIPMENT && piece_room(k)) v = choose_piece(k);
+  if (v != NONE) {
+    o.reward = (u8)kind;
+    o.value = (u16)v;
   }
   return o;
 }
 
+/* A reward for offer k's penalty `p`: a piece at its own odds (pays_piece), else an item as often as zenny and draws. */
 static rf_offer pick(u32 k, u32 p, u32 *used) {
-  u32 options[REWARDS + 2], n = 0;
+  if (pays_piece(p)) {
+    const rf_offer o = pay_as(k, p, R_EQUIPMENT, *used);
+    if (o.reward != REWARDS) return o;
+  }
+  u32 options[4], n = 0;
   if (!(*used & (1u << R_ZENNY))) options[n++] = R_ZENNY;
   if (draws_of(p) <= room && !(*used & (1u << R_DRAWS))) options[n++] = R_DRAWS;
-  const int items = items_fit(k, grade(p) - 1), pieces = pieces_by(p) && pieces_fit() && box_room(k);
-  if (items) options[n++] = R_ITEM;
-  if (pieces) options[n++] = R_EQUIPMENT;
   /* Things to get come up twice as often as bonuses. */
-  if (items) options[n++] = R_ITEM;
-  if (pieces) options[n++] = R_EQUIPMENT;
+  if (items_of(k, p)) options[n++] = R_ITEM, options[n++] = R_ITEM;
   while (n) {
     const u32 kind = options[random(n)];
     const rf_offer o = pay_as(k, p, kind, *used);
@@ -1147,12 +1156,12 @@ static void forget(void) {
  */
 static rf_offer draw_jackpot(u32 k, u32 p) {
   rf_offer o = {(u8)p, R_JACKPOT, NO_ITEM};
-  related_first = 1;
+  from = FROM_PARTS;
   piles = 0;
-  u32 v = choose(k, span(band, 2));
-  if (v == NONE && gathering) v = choose(k, span(band, 1));
-  related_first = 0;
-  if (v == NONE) v = choose(k, span(band, 2));
+  u32 v = draw_entry(k, span(band, 2), FROM_ANY);
+  if (v == NONE && gathering) v = draw_entry(k, span(band, 1), FROM_ANY);
+  from = FROM_ANY;
+  if (v == NONE) v = draw_entry(k, span(band, 2), FROM_ANY);
   piles = gathering;
   if (v != NONE) o.value = (u16)v;
   return o;
@@ -1318,8 +1327,9 @@ static int redraw(u32 k) {
 
 /*
  * Your Terms: offer k pays the next kind of reward it could (zenny, more
- * quest rewards, an item, a piece, round again), drawn fresh; the penalty
- * stays. Not a jackpot's. Returns 0 when nothing else fits.
+ * quest rewards, an item, round again), drawn fresh; the penalty stays.
+ * Never a piece, which only comes at its odds, and not a jackpot's. Returns
+ * 0 when nothing else fits.
  */
 static int terms(u32 k) {
   if (offer[k].reward >= R_JACKPOT) return 0;
@@ -1327,7 +1337,9 @@ static int terms(u32 k) {
   const u32 used = others(k, &groups, &leaves_out, &jack);
   roll_pieces();
   for (u32 i = 1; i <= R_JACKPOT; i++) {
-    const rf_offer o = pay_as(k, offer[k].penalty, (offer[k].reward + i) % R_JACKPOT, used);
+    const u32 kind = (offer[k].reward + i) % R_JACKPOT;
+    if (kind == R_EQUIPMENT) continue;
+    const rf_offer o = pay_as(k, offer[k].penalty, kind, used);
     /* Its own kind last: another item or piece of it, if there is one. */
     if (o.reward != REWARDS && (o.reward != offer[k].reward || o.value != offer[k].value)) {
       offer[k] = o;
@@ -1514,9 +1526,19 @@ static u32 jackpot_amount(const rf_offer *o, const rf_entry *e) {
   n += HAS(RF_PACT_HAUL);
   return n > STACK ? STACK : n;
 }
-/* How many of its item an item pact gives: twice with Master's Due on a hard pact, one more with Heavy Haul. */
+/*
+ * How many of its item an item pact gives: twice with Master's Due on a hard
+ * pact, and twice where the quest had none of its grade and it's the grade
+ * below's (items_of); one more with Heavy Haul.
+ */
 static u32 item_amount(const rf_offer *o, const rf_entry *e) {
-  const u32 n = e->amount * twice(o->penalty) + HAS(RF_PACT_HAUL);
+  u32 n = e->amount * twice(o->penalty);
+  if (o->value < span(band, grade(o->penalty) - 1)->first) {
+    n *= 2;
+    /* No more than its share of what the recipes need, as a jackpot's. */
+    if (e->extra && n > e->extra) n = n / 2 > e->extra ? n / 2 : e->extra;
+  }
+  n += HAS(RF_PACT_HAUL);
   return n > STACK ? STACK : n;
 }
 

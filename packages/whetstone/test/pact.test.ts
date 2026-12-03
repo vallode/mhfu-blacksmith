@@ -868,15 +868,44 @@ test("the window waits for the quest to settle, and for its file", () => {
   assert.equal(q.frame()[0], "Hunter's Pact");
 });
 
-test("rewards match the penalty: light ones pay little, hard ones equipment", () => {
+test("rewards match the penalty: light ones pay little, hard ones equipment far more", () => {
   const q = quest();
-  for (let n = 1; n < 400; n++) {
-    for (const o of next(q, n)) {
-      if (/^Bone Kris$|^Dragonite/.test(o.reward)) {
-        assert.match(o.penalty, /\+100%|One cart|^(Glass|Exhausted|Bleeding|Capture|Lost pouch)/);
-      }
-      if (/^Iron Ore/.test(o.reward)) assert.match(o.penalty, /\+30%|No supply|Weary/);
+  const cards = [0, 0, 0];
+  const pieces = [0, 0, 0];
+  for (let n = 1; n < 1500; n++) {
+    const list = next(q, n);
+    assert.ok(list.filter(reward(/^Bone Kris$/)).length <= 1, "one piece a window at most");
+    for (const o of list) {
+      if (jackpot(o)) continue;
+      const w = weightOf(o);
+      cards[w - 1]!++;
+      if (/^Bone Kris$/.test(o.reward)) pieces[w - 1]!++;
+      if (/^Dragonite/.test(o.reward)) assert.equal(w, 3, o.penalty);
+      // A grade's one item offered already: the grade below's, twice as many.
+      if (/^Iron Ore/.test(o.reward)) assert.equal(o.reward, `Iron Ore x${w === 1 ? 10 : 20}`);
+      if (/^Machalite/.test(o.reward)) assert.equal(o.reward, `Machalite Ore x${w === 2 ? 5 : 10}`);
     }
+  }
+  const percent = pieces.map((n, k) => (100 * n) / cards[k]!);
+  assert.ok(percent[0]! < 2 && percent[1]! < 5, `light and medium: ${percent.join(", ")}`);
+  // 20 in 100, a few less where another card has the piece.
+  assert.ok(percent[2]! > 14 && percent[2]! < 24, `hard: ${percent.join(", ")}`);
+});
+
+test("a quest with none of the hard grade's items pays twice as many of the middle one's, within the recipes' share", () => {
+  const ore = { id: 203, type: 0xff, amount: 5, name: "Machalite Ore" };
+  for (const [most, shown] of [
+    [0, 10],
+    [7, 7],
+  ] as const) {
+    const q = quest([[[], [{ ...ore, most }], [], []], POOL[1]!, POOL[2]!]);
+    const seen = new Set<string>();
+    for (let n = 1; n < 200; n++) {
+      for (const o of next(q, n).filter(reward(/^Machalite/))) {
+        if (!jackpot(o)) seen.add(`${weightOf(o)} ${o.reward}`);
+      }
+    }
+    assert.deepEqual([...seen].sort(), ["2 Machalite Ore x5", `3 Machalite Ore x${shown}`]);
   }
 });
 
@@ -1499,30 +1528,22 @@ test("equipment is offered only while the box has room for it", () => {
 
 test("a piece the hunter already has comes up far less than a new one", () => {
   const kris = POOL[0]![3]![0]!;
-  // No items, so cards pay pieces often.
   const two: PactPool = [
     [[], [], [], [kris, { ...kris, id: 0x129, name: "Bone Axe" }]],
     POOL[1]!,
     POOL[2]!,
   ];
-  /** How often 150 windows offer each piece, with what Your Terms turns every third's first card to. */
+  /** How often 500 windows offer each piece. */
   const count = (slots: [at: number, slot: number][]) => {
     const q = quest(two);
-    q.perks(PERK.armory | PERK.terms);
+    q.perks(PERK.armory);
     for (const [at, slot] of slots) q.cpu.setU32(EQUIPMENT_BOX + at * 12, slot);
     const seen = { kris: 0, axe: 0 };
-    const note = (list: { reward: string }[]) => {
-      seen.kris += list.filter(reward(/^Bone Kris$/)).length;
-      seen.axe += list.filter(reward(/^Bone Axe$/)).length;
-    };
-    for (let n = 1; n <= 150; n++) {
+    for (let n = 1; n <= 500; n++) {
       const list = next(q, n);
       assert.equal(list.length, 3, "still three pacts");
-      note(list);
-      if (n % 3) continue;
-      q.press(B.r);
-      const [turned] = offers(q.frame());
-      if (turned!.reward !== list[0]!.reward) note([turned!]);
+      seen.kris += list.filter(reward(/^Bone Kris$/)).length;
+      seen.axe += list.filter(reward(/^Bone Axe$/)).length;
     }
     return seen;
   };
@@ -1550,13 +1571,13 @@ test("a piece made from the quest's own materials comes up far more than another
   const kris = POOL[0]![3]![0]!;
   const hunted = { ...kris, name: "Bone Kris", materials: [900, 202] }; // 202: the hunt's monster drops it
   const other = { ...kris, id: 41, name: "Bone Axe", materials: [901] };
-  /** How often 200 windows offer each piece. */
+  /** How often 800 windows offer each piece. */
   const count = (pieces: PactPool[0][0], owned?: number) => {
     const q = quest([[[], [], [], pieces], POOL[1]!, POOL[2]!]);
     q.perks(PERK.armory);
     if (owned) q.cpu.setU32(EQUIPMENT_BOX, owned);
     const seen = { kris: 0, axe: 0 };
-    for (let n = 1; n <= 200; n++) {
+    for (let n = 1; n <= 800; n++) {
       const list = next(q, n);
       seen.kris += list.filter(reward(/^Bone Kris$/)).length;
       seen.axe += list.filter(reward(/^Bone Axe$/)).length;
@@ -1564,8 +1585,8 @@ test("a piece made from the quest's own materials comes up far more than another
     return seen;
   };
   const both = count([hunted, other]);
-  // A window's second piece is the other one, as no two cards give the same.
-  assert.ok(both.axe > 0 && both.axe * 2 < both.kris, JSON.stringify(both));
+  // 100 to 10, the 10 either.
+  assert.ok(both.axe > 0 && both.axe * 8 < both.kris, JSON.stringify(both));
   const none = count([{ ...hunted, materials: [900] }, other]);
   assert.ok(none.kris + none.axe > 100, `with nothing related, any piece: ${JSON.stringify(none)}`);
   assert.ok(none.kris < none.axe * 2 && none.axe < none.kris * 2, JSON.stringify(none));
@@ -1573,7 +1594,7 @@ test("a piece made from the quest's own materials comes up far more than another
   assert.ok(had.axe > had.kris * 3, `related but owned, a new one: ${JSON.stringify(had)}`);
 });
 
-test("a piece made from the hunted monster's own parts comes before one made from the rest of what it gives", () => {
+test("a piece made from the hunted monster's own parts comes up over twice as often as one from the rest", () => {
   const piece = (id: number, name: string, material: number) => ({
     ...POOL[0]![3]![0]!,
     id,
@@ -1594,11 +1615,11 @@ test("a piece made from the hunted monster's own parts comes before one made fro
       [11, 203],
     ].map(([emId, itemId]) => ({ band: "low" as const, emId, itemId: itemId! })),
   );
-  /** What 200 windows offer; `target` is what a slaying is to slay, none for a hunt. */
+  /** What 1200 windows offer; `target` is what a slaying is to slay, none for a hunt. */
   const count = (target?: number) => {
     const q = quest(pool, [LARGE], ANY_LEVEL, drops);
     const seen = { own: 0, shared: 0 };
-    for (let n = 1; n <= 200; n++) {
+    for (let n = 1; n <= 1200; n++) {
       q.setUpQuest(90000 + n);
       if (target !== undefined) {
         q.cpu.setU8(HEADER + 0x4c, 1);
@@ -1611,10 +1632,11 @@ test("a piece made from the hunted monster's own parts comes before one made fro
     }
     return seen;
   };
+  // 70 to 30, and 10 for either.
   const hunt = count();
-  assert.ok(hunt.shared > 0 && hunt.shared * 2 < hunt.own, JSON.stringify(hunt));
+  assert.ok(hunt.shared * 1.5 < hunt.own && hunt.own < hunt.shared * 3.5, JSON.stringify(hunt));
   const slaying = count(LARGE);
-  assert.ok(slaying.shared * 2 < slaying.own, JSON.stringify(slaying));
+  assert.ok(slaying.shared * 1.5 < slaying.own, JSON.stringify(slaying));
   const other = count(50);
   assert.ok(
     other.own < other.shared * 2 && other.shared < other.own * 2,
@@ -1625,7 +1647,7 @@ test("a piece made from the hunted monster's own parts comes before one made fro
 test("a pile of something gathered is a gathering quest's hard reward, never a hunt's nor a jackpot's", () => {
   const item = (id: number, amount: number, name: string) => ({ id, type: 0xff, amount, name });
   const pool: PactPool = [
-    [[], [item(300, 5, "Iron Ore")], [item(300, 10, "Iron Ore")], []],
+    [[], [item(300, 5, "Iron Ore")], [item(300, 8, "Iron Ore")], []],
     POOL[1]!,
     POOL[2]!,
   ];
@@ -1653,11 +1675,15 @@ test("a pile of something gathered is a gathering quest's hard reward, never a h
     return seen;
   };
   const gathering = rewards(2);
-  assert.deepEqual([...gathering.plain].sort(), ["Iron Ore x10", "Iron Ore x5"]);
+  assert.deepEqual([...gathering.plain].sort(), ["Iron Ore x5", "Iron Ore x8"]);
   assert.ok(gathering.jackpot.size > 0, "a jackpot multiplies the middle grade's");
   for (const ore of gathering.jackpot) assert.ok(Number(ore.slice(10)) <= 25, ore);
   const hunt = rewards(4);
-  assert.deepEqual([...hunt.plain], ["Iron Ore x5"]);
+  assert.deepEqual(
+    [...hunt.plain].sort(),
+    ["Iron Ore x10", "Iron Ore x5"],
+    "the middle grade's, twice",
+  );
   assert.equal(hunt.jackpot.size, 0);
 });
 
@@ -1826,33 +1852,6 @@ test("the pool has pieces made from each quest's materials, and tells the blob w
   ]);
   const words = Array.from({ length: bytes.length / 2 }, (_, k) => bytes.readUInt16LE(k * 2));
   assert.deepEqual(words, [0, 2, 3, 0, 0, 7, 8, 9, 0]);
-});
-
-test("one free slot makes room for one piece in a window, two for two", () => {
-  const kris = POOL[0]![3]![0]!;
-  const two: PactPool = [
-    [...POOL[0]!.slice(0, 3), [kris, { ...kris, id: 41, name: "Bone Axe" }]],
-    POOL[1]!,
-    POOL[2]!,
-  ];
-  /** Each window's count of pieces, up to the `last`, with `free` slots at the box's end. */
-  function* pieces(free: number, last: number) {
-    const q = quest(two);
-    fillBox(q, 800 - free);
-    for (let n = 1; n <= last; n++) {
-      yield { n, count: next(q, n).filter(reward(/^Bone (Kris|Axe)$/)).length };
-    }
-  }
-  let both = 0;
-  for (const { n, count } of pieces(2, 2000)) {
-    if (count === 2) {
-      both = n;
-      break;
-    }
-  }
-  assert.ok(both, "two free slots: a window offers both");
-  // The same draws with one slot free, that window's among them.
-  for (const { count } of pieces(1, both)) assert.ok(count <= 1);
 });
 
 test("an item reward goes past the quest's own 16 reward slots when they're full", () => {
@@ -2977,12 +2976,12 @@ test("Heavy Haul: an item pact and a jackpot give one more", () => {
         const was = JACKPOT_REWARDS[name]!.match(/x(\d+)/)![1]!;
         assert.equal(o.reward, JACKPOT_REWARDS[name]!.replace(`x${was}`, `x${Number(was) + 1}`));
       } else if (/ x\d+$/.test(o.reward)) {
-        assert.match(o.reward, /^(Iron Ore x11|Machalite Ore x6|Dragonite Ore x3)$/);
+        assert.match(o.reward, /^(Iron Ore x(11|21)|Machalite Ore x(6|11)|Dragonite Ore x3)$/);
         seen.add(o.reward);
       }
     }
   }
-  assert.equal(seen.size, 3);
+  assert.equal(seen.size, 5);
   const glassy = questOffering(glass, 1, "hunt", perked(PERK.haul | PERK.fate)).q;
   assert.equal(offers(glassy.frame()).find(glass)!.reward, "Dragonite Ore x11 +30000z");
   // It's paid as shown.
@@ -3010,16 +3009,24 @@ test("Deep Pockets: quest rewards one more draw, where they all fit", () => {
   assert.equal(q.cpu.u8(TABLES + 3), 3 + amount(more), `quest ${n}`);
 });
 
-test("Armory: a medium pact can pay a piece, an easy one never", () => {
-  const q = perked(PERK.armory);
-  let medium = 0;
-  for (let n = 1; n < 400; n++) {
-    for (const o of next(q, n).filter(reward(/^Bone Kris$/))) {
-      assert.ok(weightOf(o) >= 2, o.penalty);
-      if (weightOf(o) === 2) medium++;
+test("Armory: pieces come up more often; Master's Due leaves their odds alone", () => {
+  /** How many of 1500 windows' light, medium and hard pacts pay the piece. */
+  const pieces = (mask: number) => {
+    const q = perked(mask);
+    const seen = [0, 0, 0];
+    for (let n = 1; n <= 1500; n++) {
+      for (const o of next(q, n).filter(reward(/^Bone Kris$/))) seen[weightOf(o) - 1]!++;
     }
-  }
-  assert.ok(medium > 10);
+    return seen as [number, number, number];
+  };
+  const plain = pieces(0);
+  const armory = pieces(PERK.armory);
+  const due = pieces(PERK.due);
+  const all = JSON.stringify({ plain, armory, due });
+  assert.ok(armory[1] > plain[1] * 1.5 && armory[2] > plain[2], all);
+  assert.ok(armory[0] < armory[1] && armory[1] < armory[2], all);
+  assert.ok(due[0] < due[1] && due[1] * 2 < due[2], all);
+  assert.ok(Math.abs(due[2] - plain[2]) < plain[2] / 4, all);
 });
 
 test("Master's Due: every pact pays a grade up, and a hard one twice over", () => {
@@ -3030,16 +3037,16 @@ test("Master's Due: every pact pays a grade up, and a hard one twice over", () =
       if (jackpot(o)) continue;
       const w = weightOf(o);
       seen.add(`${w} ${o.reward.replace(/\d+z$/, "")}`);
-      assert.doesNotMatch(o.reward, /^Iron Ore/, "no easy grade");
-      if (/^Machalite/.test(o.reward)) assert.equal(w, 1);
+      // The easy grade only as twice as many, where the middle one's is offered already.
+      if (/^Iron Ore/.test(o.reward)) assert.equal(`${w} ${o.reward}`, "1 Iron Ore x20");
+      if (/^Machalite/.test(o.reward)) assert.equal(amount(o), [5, 10, 20][w - 1]);
       if (/^Dragonite/.test(o.reward))
         assert.equal(o.reward, w === 3 ? "Dragonite Ore x4" : "Dragonite Ore x2");
-      if (/^Bone Kris$/.test(o.reward)) assert.ok(w >= 2, "a medium pact's grade is a hard one's");
       if (/^Zenny/.test(o.reward)) assert.equal(amount(o), [1200, 2400, 4800][w - 1]);
       if (/^Quest rewards/.test(o.reward)) assert.equal(amount(o), Math.min(w + 1, 3));
     }
   }
-  for (const s of ["1 Machalite Ore x5", "2 Bone Kris", "3 Dragonite Ore x4", "3 Zenny +"]) {
+  for (const s of ["1 Machalite Ore x5", "2 Dragonite Ore x2", "3 Dragonite Ore x4", "3 Zenny +"]) {
     assert.ok(seen.has(s), `${s} in ${[...seen].join(", ")}`);
   }
 });
