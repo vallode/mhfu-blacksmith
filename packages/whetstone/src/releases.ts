@@ -25,12 +25,26 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
-    version: "2026.12.03.5",
+    version: "2026.12.03.6",
     savesCarryOver: true,
     changes: [
       {
         option: "pact.enabled",
         text: "Weapons and armor from pacts are now mostly ones made from what the quest gives: a High Rank Rathalos hunt mostly offers equipment made from Rathalos parts. Now and then a card still offers any piece that fits the quest's stars. Equipment you don't own still comes up far more than what you do.",
+      },
+    ],
+  },
+  {
+    version: "2026.12.03.5",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "pact.enabled",
+        text: "New pact, Hunted: every large monster in the quest knows where you are, follows you from area to area and stays with you. Only your Base Camp is safe.",
+      },
+      {
+        option: "pact.enabled",
+        text: "New pact, Unseen: on a delivery or small-monster quest with a large monster about, the quest fails if it ever notices you.",
       },
     ],
   },

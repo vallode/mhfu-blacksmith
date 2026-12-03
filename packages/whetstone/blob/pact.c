@@ -84,6 +84,20 @@ extern const u8 rf_pact_levels[];
 /* 2 on a test disc (RandomizeOptions.pactTest): the pact's milestones and Guild Points start high. */
 extern const u8 rf_pact_test[];
 
+/*
+ * Made per disc (src/patches/pact.ts, findHuntExterns): the stage manager's
+ * global and game_sub's stage lists, by map (perks-charts.c). rf_pact_hunt
+ * is 2 where they were found, else 1 and Hunted isn't offered.
+ */
+extern const u8 rf_pact_hunt[];
+extern u8 *const rf_pact_stage_manager[];
+extern const u8 rf_pact_stage_lists[];
+/* game_task's per-species table, 0x1D0 bytes each (monsters.c's). */
+extern const u8 rf_em_chunks[] __attribute__((aligned(4)));
+/* Weak: the capture code, where it was found (monster-hp.c): Hunted leaves a captured monster asleep. */
+__attribute__((weak)) extern u8 *const rf_quest[];
+__attribute__((weak)) extern const u8 rf_spawn_record[];
+
 /* The quest state: the HUD object (the hooks' argument). */
 #define Q_STATE 0x1220  /* u8: 0 under way, 1 completed or timed out (banner and wait), 2 rewards */
 #define Q_TIME 0x1230   /* s32 ticks left, counting down */
@@ -118,6 +132,10 @@ extern const u8 rf_pact_test[];
 #define QUEST_BYTES 0x6800 /* the loader's buffer: every offset in the file is below it */
 #define OBJECTIVE_ITEM 2
 #define DELIVERY 2
+#define SLAY 1
+#define OBJECTIVE_MONSTER 1
+#define H_SPAWN 0x45 /* where the hunter starts: 0 Base Camp (quest-fields.ts) */
+#define SPAWN_BASE_CAMP 0
 #define TREASURE 16 /* Treasure Hunting: its tools and Limited Paw Pass come in the supply box */
 
 /* The main reward table, which the reward screen draws from `draws` times (at most 9). */
@@ -168,6 +186,40 @@ extern const u8 rf_pact_test[];
 #define SHARPNESS 0x10f2     /* s16: what's left; a hit's wear takes some off (game_task's sharpen) */
 #define SHARPNESS_MAX 0x60c  /* s16: the bar's length; set at the quest's start and after a cart */
 
+/* A monster, as Hunted writes it (elite.c's chase, and the game's own noticing). */
+#define EM_ID 0x1e8
+#define AREA 0x29a         /* u16: its area (the hunter's is at the same place) */
+#define ACTION_GROUP 0x298 /* u8: the running action's group: 1 movement, 2 posture */
+#define DEST_AREA 0x2e0    /* u16: the area it's walking or flying to */
+#define AWARE 0x4b9        /* u8: 1 once it has noticed hunters */
+#define AWARE_TIMER 0x4be  /* s16: frames it stays aware once it isn't engaged */
+#define AWARE_FLAGS 0x4c1  /* u8: a change of awareness keeps its two high bits */
+#define ENGAGED 0x503      /* u8: a bit per hunter it's engaged with */
+#define ROUTE_AREA 0x504   /* u16: the area the route op names */
+#define ROUTE_MODE 0x506   /* u16: 2 stepping, 3 an explicit area */
+#define ROUTE_AREA2 0x508  /* u16 */
+#define ENGAGE_TIMER 0x514 /* s16 per hunter: frames until it gives up if it can't see them */
+#define ROUTE_GOAL 0x540   /* u16: the step op's remembered goal, 0xFFFF none */
+#define AREA_TIMER 0x550   /* s16: frames it stays in this area while aware; at 0 it leaves */
+#define SPEED_BONUS 0x769  /* u8: % added to its animation speed; moves set and clear it */
+#define MODE_STEP 2
+#define MODE_AREA 3
+#define CHUNK_BYTES 0x1d0
+#define CHUNK_ENGAGE 0x146 /* s16 */
+#define CHUNK_AWARE 0x148  /* s16 */
+#define HUNTER_INDEX 0x1e6
+#define MAX_HUNTERS 4
+#define MAX_AREA 268 /* an area at or past this isn't one (0xFFFF between areas) */
+#define HUNT_STAY 900  /* frames of area time it's kept at while it's with the hunter */
+#define HUNT_SPEED 60  /* percent added to its animation speed on the way to them */
+#define HUNT_GIVE_UP 2700 /* quest frames apart before it stops, until the hunter moves: an area it can't get into */
+#define HUNT_SLOTS 20     /* the monster manager's */
+#define CAPTURED 8     /* the quest record's state bit (monster-hp.c) */
+#define RECORD_STATE 0x2e
+/* The stage manager's quest map, and the stage lists' {count, u16 *stages} per map. */
+#define STAGE_MAP 0x284
+#define MAPS 64
+
 /*
  * Input: the pad hook gets the system's SceCtrlData (buttons a u32 at +4,
  * the stick's x and y bytes at +8 and +9). The game ignores input while its pad object's
@@ -201,6 +253,8 @@ enum {
   BRITTLE,
   DELIVER_MORE,
   DELIVER_DOUBLE,
+  HUNTED,
+  UNSEEN,
   /* The jackpots: never drawn with the rest (new_quest). */
   GLASS,
   EXHAUSTED,
@@ -222,6 +276,9 @@ enum {
 #define NEEDS_SUPPLIES 64 /* a supply box with more than the quest's key items; not a treasure hunt's */
 #define NEEDS_POUCH 128   /* items in the pouch, and the hunter's copy of it found (u16 from here on) */
 #define DULL_SHARE 8
+#define NEEDS_ROAM 256   /* a large monster that can follow, on a map with somewhere to follow to */
+/* A quest won without a large monster, from Base Camp, on a map with ways around: Unseen. */
+#define NEEDS_SNEAK 512
 /*
  * The jackpot: about one window in JACKPOT_ODDS, on a quest with a large
  * monster, its last pact is one of the jackpots, which pay far more than
@@ -256,6 +313,8 @@ static const struct {
     {"Brittle blade: twice the wear", 1, 9, NEEDS_BLADE},
     {"Deliver 50% more", 2, 7, NEEDS_DELIVERY},
     {"Deliver twice as many", 3, 7, NEEDS_DELIVERY},
+    {"Hunted: monsters follow you", 2, 10, NEEDS_ROAM},
+    {"Unseen: being noticed fails", 2, 10, NEEDS_SNEAK},
     {"Glass: 1 health, a faint fails", JACKPOT_WEIGHT, 8, NEEDS_LARGE},
     {"Exhausted: a quarter stamina", JACKPOT_WEIGHT, 8, NEEDS_LARGE},
     {"Bleeding: health drains to 1", JACKPOT_WEIGHT, 8, NEEDS_LARGE},
@@ -264,6 +323,8 @@ static const struct {
     {"Broken blade: red sharpness", JACKPOT_WEIGHT, 8, NEEDS_LARGE | NEEDS_BLADE},
 };
 #define BIT(p) (1u << (p))
+/* The groups a penalty keeps out of its window: its own; Unseen the monsters' health and attack, idle on one never fought. */
+static u32 bars(u32 p) { return BIT(penalty[p].group) | (p == UNSEEN ? BIT(0) | BIT(1) : 0); }
 /*
  * Each jackpot's zenny (a percent of what the quest pays, and of the rank's
  * jackpot floor, out of 1000), how many times a hard pact's amount of its
@@ -277,7 +338,7 @@ static const struct {
     {1000, 5, BIT(ONE_CART) | BIT(FRAIL)}, /* Glass holds one cart already, and its health below Frail's */
     {500, 3, BIT(WEARY)},                  /* Exhausted is Weary, worse */
     {700, 4, BIT(FRAIL)},                  /* Bleeding takes health down further than Frail */
-    {600, 3, 0},
+    {600, 3, BIT(UNSEEN)},                /* Capture or nothing costs nothing on a monster never fought */
     {800, 4, 0},
     {1000, 5, BIT(DULL) | BIT(BRITTLE)}, /* Broken blade is as low as sharpness goes */
 };
@@ -366,6 +427,12 @@ static u8 *save;
 
 /* What the sealed pact does every frame, and pays at the end. */
 static u8 hp_up, atk_up, frail;
+static u8 hunted;
+static u8 unseen;
+/* Hunted, per monster slot: the hunter's area it's after, and the frames it's been apart from them. */
+static u16 sought[HUNT_SLOTS], apart[HUNT_SLOTS];
+static u8 noticed;       /* frames left of Unseen's broken notice */
+#define NOTICE_FRAMES 150
 static s16 weary;  /* the stamina cap, or 0 */
 static u8 sealing; /* asked for by the pad hook, done on the next quest frame */
 static u8 jackpot;        /* the jackpot taken (its penalty), or 0 */
@@ -537,6 +604,71 @@ static s16 top_below(u8 *hunter, u32 below) {
   return (s16)lo;
 }
 
+/* Whether the quest's large monster tables list `em`. */
+static int lists_large(u8 *header, u32 em) {
+  const u32 at = *(u32 *)(header + H_LARGE);
+  if (at < 0x80 || at >= 0x10000 || (at & 3)) return 0;
+  const u8 *table = header + at;
+  for (u32 t = 0; t < 8 && *(const u16 *)table; t++, table += 16) {
+    const u32 data = *(const u32 *)(table + 12);
+    if (data < 0x80 || data >= 0x10000 || (data & 1)) continue;
+    const u8 *m = header + data;
+    for (u32 k = 0; k < 8 && *(const u16 *)m != 0xffff; k++, m += 60) {
+      if (*(const u16 *)m == em) return 1;
+    }
+  }
+  return 0;
+}
+
+/*
+ * The quest map's areas: how many it lists, and its first, the Base Camp.
+ * 0 where Hunted's externs weren't found, or the map has no list.
+ */
+static u32 map_areas(u16 *camp) {
+  if ((u32)rf_pact_hunt < 2) return 0;
+  u8 *manager = *rf_pact_stage_manager;
+  if (!valid(manager)) return 0;
+  const u32 map = *(u32 *)(manager + STAGE_MAP);
+  if (!map || map >= MAPS) return 0;
+  const u8 *list = rf_pact_stage_lists + map * 8;
+  const u16 *stages = *(u16 *const *)list;
+  const u32 n = *(const u32 *)(list - 4);
+  if ((u32)stages < 0x08800000 || (u32)stages >= 0x0a000000 || n > 32) return 0;
+  *camp = stages[0];
+  return n;
+}
+
+/* Whether any large monster the quest's tables list isn't a fortress siege's. */
+static int has_follower(u8 *header) {
+  const u32 at = *(u32 *)(header + H_LARGE);
+  if (at < 0x80 || at >= 0x10000 || (at & 3)) return 0;
+  const u8 *table = header + at;
+  for (u32 t = 0; t < 8 && *(const u16 *)table; t++, table += 16) {
+    const u32 data = *(const u32 *)(table + 12);
+    if (data < 0x80 || data >= 0x10000 || (data & 1)) continue;
+    const u8 *m = header + data;
+    for (u32 k = 0; k < 8 && *(const u16 *)m != 0xffff; k++, m += 60) {
+      const u32 em = *(const u16 *)m;
+      if (em && em != 7 && em != 50 && em != 55) return 1;
+    }
+  }
+  return 0;
+}
+
+/*
+ * Whether the quest can be won without a large monster: a delivery (but one
+ * time over wins can't be failed by it), or a slaying of something none of
+ * its large monsters is. Hunts name their monster in the header only.
+ */
+static int sneakable(u8 *header, u32 kinds) {
+  if (header[H_TYPE] == DELIVERY) return (kinds & NEEDS_DELIVERY) != 0;
+  if (header[H_TYPE] != SLAY || *(u32 *)(header + H_OBJECTIVES) != OBJECTIVE_MONSTER) return 0;
+  for (u32 k = 0; k < 2; k++) {
+    const u8 *o = header + H_OBJECTIVES + k * 8;
+    if (*(const u32 *)o == OBJECTIVE_MONSTER && lists_large(header, *(const u16 *)(o + 4))) return 0;
+  }
+  return 1;
+}
 /*
  * The supply box's key items, which No supply box leaves: the quest's item
  * objectives, the Paw Passes, and the siege weapons' shot. (A delivery whose
@@ -621,11 +753,15 @@ static u32 kinds_of(u8 *header) {
   if (header[H_TYPE] != TREASURE && has_supplies(header)) k |= NEEDS_SUPPLIES;
   if (has_large(header)) k |= NEEDS_LARGE;
   if ((k & NEEDS_LARGE) && all_capturable(header)) k |= NEEDS_CAPTURE;
+  u16 camp;
+  /* Two areas are a camp and an arena: nowhere to follow to. */
+  if (has_follower(header) && map_areas(&camp) > 2) k |= NEEDS_ROAM;
   if (header[H_TYPE] == DELIVERY && *(u16 *)(header + H_TARGET_NUM)) {
     /* The gathering quests' Paw Pass Ticket comes in the box; they're won by time over too. */
     if (in_supplies(header, *(u16 *)(header + H_TARGET_ID))) k &= ~NEEDS_TIME;
     else k |= NEEDS_DELIVERY;
   }
+  if ((k & NEEDS_ROAM) && header[H_SPAWN] == SPAWN_BASE_CAMP && sneakable(header, k)) k |= NEEDS_SNEAK;
   return k;
 }
 
@@ -888,6 +1024,9 @@ static void forget(void) {
   paying = 0;
   cursor = 0;
   hp_up = atk_up = frail = 0;
+  hunted = 0;
+  unseen = noticed = 0;
+  for (u32 k = 0; k < HUNT_SLOTS; k++) apart[k] = 0;
   weary = 0;
   jackpot = jackpot_lost = jackpot_timed = 0;
   jackpot_zenny = 0;
@@ -972,7 +1111,7 @@ static void new_quest(u8 *q, u8 *header) {
   for (u32 k = 0; k < OFFERS - rare; k++) {
     /* A penalty with nothing left to pay gives way to another; with none left, one no card has. */
     u32 p = 0;
-    while (!n && p < WEARY && (!(fit & BIT(p)) || (groups & BIT(penalty[p].group)))) p++;
+    while (!n && p < WEARY && (!(fit & BIT(p)) || (groups & bars(p)))) p++;
     rf_offer o = {(u8)p, REWARDS, 0};
     roll_pieces();
     while (n && o.reward == REWARDS) {
@@ -985,10 +1124,10 @@ static void new_quest(u8 *q, u8 *header) {
     if (o.reward == REWARDS) o = (rf_offer){(u8)p, R_ZENNY, 0};
     offer[k] = o;
     drawn_mask |= (u8)(1u << k);
-    groups |= BIT(penalty[p].group);
+    groups |= bars(p);
     u32 m = 0;
     for (u32 j = 0; j < n; j++) {
-      if (penalty[can[j]].group != penalty[p].group) can[m++] = can[j];
+      if (!(bars(can[j]) & bars(p))) can[m++] = can[j];
     }
     n = m;
   }
@@ -1002,7 +1141,7 @@ static u32 others(u32 k, u32 *groups, u32 *leaves_out, u32 *jack) {
     if (j == k || !((drawn_mask >> j) & 1)) continue;
     const rf_offer *o = &offer[j];
     if (o->reward == R_ZENNY || o->reward == R_DRAWS) used |= 1u << o->reward;
-    *groups |= BIT(penalty[o->penalty].group);
+    *groups |= bars(o->penalty);
     if (o->reward == R_JACKPOT) {
       *jack = 1;
       *leaves_out |= jackpots[o->penalty - FIRST_JACKPOT].leaves_out;
@@ -1047,7 +1186,7 @@ static int redraw(u32 k) {
   u8 can[PENALTIES];
   u32 n = 0;
   for (u32 p = 0; p < FIRST_JACKPOT; p++) {
-    if (p == old.penalty || (leaves_out & BIT(p)) || (groups & BIT(penalty[p].group))) continue;
+    if (p == old.penalty || (leaves_out & BIT(p)) || (groups & bars(p))) continue;
     if ((penalty[p].needs & kinds) == penalty[p].needs) can[n++] = (u8)p;
   }
   roll_pieces();
@@ -1452,6 +1591,8 @@ static void seal(u8 *q) {
       if (header) deliver_more(q, header, 100);
       break;
     case FRAIL: frail = 1; break;
+    case HUNTED: hunted = 1; break;
+    case UNSEEN: unseen = 1; break;
     case GLASS: one_cart = 1; break;
     case EXHAUSTED: {
       if (!hunter) break;
@@ -1657,10 +1798,92 @@ static void keep(u8 *q) {
   }
 }
 
+static int captured(u8 *m) {
+  if (!rf_quest || !rf_spawn_record) return 0;
+  u8 *q = *rf_quest;
+  if (!q) return 0;
+  u8 *record = ((u8 * (*)(u8 *, u8 *)) rf_spawn_record)(q, m);
+  return record && (*(s16 *)(record + RECORD_STATE) & CAPTURED);
+}
+
+/*
+ * Hunted: the monster always knows where the hunter is. It's kept aware and
+ * engaged, as the game leaves one that has seen them; in another area, its
+ * area time is run out so it leaves, and where its script then names an area
+ * to walk to (route mode 3) the hunter's is named (elite.c's chase); once
+ * with them, its area time is held up so it stays. Base Camp is safe: no
+ * monster is sent there. One that hasn't got to them in HUNT_GIVE_UP frames
+ * (an area its species can't enter) is left to itself until they move.
+ */
+static void hunt(u8 *m, u32 slot) {
+  u8 *h = *(u8 **)(quest_seen + HUD_HUNTER);
+  if (!valid(h) || *(s16 *)(m + HP) <= 0 || rf_monster_is_siege(m) || captured(m)) return;
+  const u16 goal = *(u16 *)(h + AREA);
+  u16 camp;
+  if (goal >= MAX_AREA || !map_areas(&camp) || goal == camp || slot >= HUNT_SLOTS) return;
+  if (rf_monster_is_new(slot) || sought[slot] != goal || *(u16 *)(m + AREA) == goal) {
+    sought[slot] = goal;
+    apart[slot] = 0;
+  }
+  if (apart[slot] >= HUNT_GIVE_UP) return;
+  if (*(u16 *)(m + AREA) != goal) apart[slot]++;
+  const u32 hi = *(u16 *)(h + HUNTER_INDEX) & (MAX_HUNTERS - 1);
+  const u8 *chunk = rf_em_chunks + m[EM_ID] * CHUNK_BYTES;
+  if (m[AWARE] != 1) {
+    *(s16 *)(m + AWARE_TIMER) = *(const s16 *)(chunk + CHUNK_AWARE);
+    m[AWARE] = 1;
+    m[AWARE_FLAGS] &= 0xc0;
+  }
+  m[ENGAGED] |= (u8)(1u << hi);
+  *(s16 *)(m + ENGAGE_TIMER + hi * 2) = *(const s16 *)(chunk + CHUNK_ENGAGE);
+  s16 *stay = (s16 *)(m + AREA_TIMER);
+  if (*(u16 *)(m + AREA) == goal) {
+    if (*stay < HUNT_STAY) *stay = HUNT_STAY;
+    return;
+  }
+  if (*stay > 0) *stay = 0;
+  const u16 mode = *(u16 *)(m + ROUTE_MODE);
+  const u8 group = m[ACTION_GROUP];
+  /* Only on the way: moves with a speed of their own (attacks, flinches) keep it. */
+  if ((mode == MODE_STEP || mode == MODE_AREA) && (group == 1 || group == 2) &&
+      m[SPEED_BONUS] < HUNT_SPEED) {
+    m[SPEED_BONUS] = HUNT_SPEED;
+  }
+  if (mode == MODE_AREA && *(u16 *)(m + ROUTE_AREA) != goal) {
+    *(u16 *)(m + ROUTE_AREA) = goal;
+    *(u16 *)(m + ROUTE_AREA2) = goal;
+    *(u16 *)(m + DEST_AREA) = goal;
+    *(u16 *)(m + ROUTE_GOAL) = 0xffff;
+  }
+}
+
+/*
+ * Unseen: a large monster engaged with the hunter (it has seen them, or
+ * been hit) ends the quest: its clock is run down to its last tick, so it
+ * fails as time over does.
+ */
+static void watch(u8 *m) {
+  u8 *h = *(u8 **)(quest_seen + HUD_HUNTER);
+  if (!valid(h) || *(s16 *)(m + HP) <= 0 || captured(m)) return;
+  if (!(m[ENGAGED] & (1u << (*(u16 *)(h + HUNTER_INDEX) & (MAX_HUNTERS - 1))))) return;
+  unseen = 0;
+  noticed = NOTICE_FRAMES;
+  if (*(s32 *)(quest_seen + Q_TIME) > 1) *(s32 *)(quest_seen + Q_TIME) = 1;
+}
+
+/* Whether Hunted keeps monsters out of `area`, Base Camp: elite.c's chase asks. */
+int rf_pact_safe_area(u32 area) {
+  u16 camp;
+  return hunted && map_areas(&camp) && area == camp;
+}
+
 /* The pact's share of the monster boosts (monsters.c). */
 static void boost(u8 *m, u32 slot, rf_boost *b) {
   rf_boost_by(&b->hp, hp_up);
   rf_boost_by(&b->attack, atk_up);
+  if (hunted && state == SEALED && quest_seen && !quest_seen[Q_STATE]) hunt(m, slot);
+  /* Not while the sealing shows: the clock is held then, and would be put back. */
+  if (unseen && state == SEALED && !closing && quest_seen && !quest_seen[Q_STATE]) watch(m);
   /*
    * Capture or nothing: a large monster that was alive and is dead (a
    * captured one keeps its health) loses the jackpot, while the quest is
@@ -2007,10 +2230,27 @@ static void card(u8 *q, u32 k, u32 fading, u32 alpha) {
   if (cursor == k && !closing) cursor_frame(q, x, y, CARD_W, CARD_H);
 }
 
+/* Why the quest is failing, a strip across the top for a few seconds. */
+static void broken_notice(u8 *q, u8 *printer) {
+  noticed--;
+  if (rf_ratio_middle) rf_ratio_middle();
+  const u8 hud_layer = q[HUD_LAYER], text_layer = printer[PRINTER_LAYER];
+  q[HUD_LAYER] = TOP_LAYER;
+  printer[PRINTER_LAYER] = TOP_TEXT_LAYER;
+  window(q, PX, HEAD_Y, PW, HEAD_H, 0xff);
+  put(C_SOFT_RED "You were noticed: the pact fails the quest");
+  text_centre(PX + PW / 2, HEAD_Y + TEXT_PAD);
+  put(C_WHITE);
+  q[HUD_LAYER] = hud_layer;
+  printer[PRINTER_LAYER] = text_layer;
+  if (rf_ratio_middle_done) rf_ratio_middle_done();
+}
+
 static void draw(u8 *q) {
   if (!game_task_loaded()) return;
   u8 *printer = *rf_printer;
   if (!valid(printer)) return;
+  if (noticed) broken_notice(q, printer);
   if (state == PENDING) {
     state = OPEN;
     held_time = *(s32 *)(q + Q_TIME);
