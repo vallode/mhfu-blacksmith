@@ -9,6 +9,7 @@ import {
   BOUNDS_CHECKS,
   LINK_SIGNATURE,
   MAP_SIGNATURE,
+  MINIMAP_SIZES,
   PANEL_PROLOGUE,
   SOUND_SIGNATURE,
   findRatioSites,
@@ -56,6 +57,8 @@ const TEXTS = 0x09240000;
 /** The first pinned call's site on a disc with no other calls. */
 const PIN_SITE = 8;
 const jal = (target: number) => (0x0c000000 | ((target >>> 2) & 0x03ffffff)) >>> 0;
+/** `minimap_size` in the save's `struct rf_save_data` (`blob/rf.h`). */
+const SAVE_MINIMAP_SIZE = 0x09999c60 + 0x666e0 + 2066;
 /** The lists object, the buffer being filled, and a block in it. */
 const LISTS = 0x09000000;
 const BUFFER = LISTS + 0x198 + 0x40000;
@@ -103,7 +106,7 @@ function eboot(): Buffer {
 const find = (elf: Buffer) => findRatioSites(elf, { hud: CODE + GAUGES_CALL - VADDR, pad: PAD });
 
 /** A CPU with the patched routines, the gate and stubs, and the blob (or none). */
-function game(edges = true) {
+function game(edges = true, map = 0) {
   const elf = eboot();
   const sites = find(elf);
   assert.ok(typeof sites !== "string", String(sites));
@@ -116,6 +119,7 @@ function game(edges = true) {
     ...externs,
     rf_ratio_pins: PIN_SITE,
     rf_ratio_edges: edges ? 2 : 1,
+    rf_minimap_size: map + 1,
   });
   const stubs = assembleHooks(STUBS, BLOB, [], undefined, undefined, [], [], undefined, hooks);
   const table = STUBS + stubs.code.length * 4;
@@ -539,6 +543,67 @@ test("what a HUD call draws at once is squashed towards its edge, and the middle
     after.link();
     assert.equal(after.read()[0]![1], 32);
   }
+});
+
+/** The first of the minimap's two calls, and its frame as the game draws it. */
+const MAP_CALL = 1;
+const FRAME: [number, number][] = [
+  [316, 32],
+  [468, 184],
+];
+/** The minimap's frame drawn by the HUD's call `k`. */
+function drawFrame(g: ReturnType<typeof game>, k: number) {
+  const b = block(g.cpu, FRAME);
+  pinned(g, k, LINK, [LISTS, COMMANDS, b.commands.length, LAYER]);
+  return b.read();
+}
+
+test("the minimap shrinks towards its top right corner, and only the minimap", () => {
+  for (const [size, left, bottom] of [
+    [0, 316, 184],
+    [1, 354, 146],
+    [2, 392, 108],
+  ] as const) {
+    const g = game(true, size);
+    g.load();
+    printer(g.cpu);
+    for (const k of [MAP_CALL, MAP_CALL + 1]) {
+      assert.deepEqual(drawFrame(g, k), [
+        [left, 32],
+        [468, bottom],
+      ]);
+    }
+    for (const k of [0, 3, 4, 5]) assert.deepEqual(drawFrame(g, k), FRAME, `call ${k}`);
+    const after = block(g.cpu, FRAME);
+    after.link();
+    assert.deepEqual(after.read(), FRAME);
+  }
+});
+
+test("a smaller minimap is squashed for the screen ratio too", () => {
+  const g = game(true, 2);
+  g.load();
+  g.set(0.5);
+  printer(g.cpu);
+  // Towards the top: the HUD sits at the edges.
+  assert.deepEqual(drawFrame(g, MAP_CALL), [
+    [392, 16],
+    [468, 54],
+  ]);
+});
+
+test("the minimap's size is the save's once one is chosen in game", () => {
+  const g = game(true, 2);
+  g.load();
+  printer(g.cpu);
+  const left = () => drawFrame(g, MAP_CALL)[0]![0];
+  assert.equal(left(), 392);
+  for (const [k, x] of [316, 354, 392].entries()) {
+    g.cpu.setU8(SAVE_MINIMAP_SIZE, k + 1);
+    assert.equal(left(), x, `${MINIMAP_SIZES[k]}%`);
+  }
+  g.cpu.setU8(SAVE_MINIMAP_SIZE, 9);
+  assert.equal(left(), 392, "a choice it doesn't know: the disc's");
 });
 
 test("a point for queued text is moved out to where the squash brings it back", () => {

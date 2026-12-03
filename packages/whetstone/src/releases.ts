@@ -25,12 +25,22 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
-    version: "2026.12.03.7",
+    version: "2026.12.03.8",
     savesCarryOver: true,
     changes: [
       {
         option: "farm.harvestAll",
         text: "Harvest all now shows a card of the items sent to the Item Box, instead of a line for each in the message log. × closes the card.",
+      },
+    ],
+  },
+  {
+    version: "2026.12.03.7",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "hud.minimapSize",
+        text: "The quest's minimap can be drawn smaller, at 75% or 50% of its size, in the top right corner where it was. Switch it in game with Minimap size in the START menu's Whetstone entry.",
       },
     ],
   },
