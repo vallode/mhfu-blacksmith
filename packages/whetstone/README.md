@@ -1420,23 +1420,35 @@ rank an item is first found at) holds every item any quest at that rank can
 be tied to; the blob picks this quest's own, and only those. Where the
 quest has none for a grade that fits, it offers no item reward at all
 (zenny or more draws, and equipment for a hard pact), never another
-quest's item and never one no quest is tied to. Gathering quests tie only
-their reward tables. On the FUC disc every one of Low Rank Tigrex's parts
+quest's item and never one no quest is tied to.
+
+On a gathering quest (any delivery, header `+0x4C` 2), the quest's own are
+what its gathering points give instead: `tie_gathered` reads the points of
+every area (header `+0x1C`, an offset an area; the map's areas are
+`rf_pact_areas`) and the item tables they use (`+0x24`). Nine cards in 10
+pay only those items, and equipment made from them with no monster's parts;
+the rest can pay anything the quest is tied to, its large monsters' drops
+included. Its jackpots pay a gathered item too, of the middle grade where
+none is in the hardest. On the FUC disc every one of Low Rank Tigrex's parts
 is in the pool, and none of its hunts offers another monster's.
 
 Equipment comes from the quest's rank (Low, High or G), drawn per seed on
 a randomfu disc (one fixed draw on Whetstone's own, `pactFeature`):
 weapons and armor of that rank's rarities (armor both sexes can wear). The
-pool holds 6 pieces for each quest made from its own materials, or all
-there are (`relatedPieces`), and at least 12 of each rarity, whatever
-they're made from. A piece is made from a quest's materials when its
-crafting or upgrade recipe, as randomfu's shuffles left it, takes something
-the quest's items are tied to (above) that at most a tenth of the rank's
-quests give: Tigrex parts count, ores and bones half the board pays don't.
-Each piece carries up to 3 such materials (`rf_pact_materials`), which the
-blob checks against the quest's. On the EU disc about 360 pieces serve 396
-quests; a few, mostly gathering quests, have nothing made from what they
-give, so any piece that fits comes. A piece also has to fit the quest's stars: the
+pool holds 4 pieces for each quest made from its own materials (10 for a
+gathering quest), or all there are (`relatedPieces`), and at least 12 of
+each rarity, whatever they're made from. A piece is made from a hunt's
+materials when its crafting or upgrade recipe, as randomfu's shuffles left
+it, takes something the quest's items are tied to (above) that at most a
+tenth of the rank's quests give: Tigrex parts count, ores and bones half the
+board pays don't. It's a gathering quest's when its recipes take something
+the quest's points give and nothing only monsters drop. Each piece carries
+up to 3 such materials (`rf_pact_materials`, gathered ones marked), which
+the blob checks against the quest's. On the EU disc about 280 pieces serve
+396 quests. The few hunts with nothing made from what they give offer any
+piece that fits.
+
+A piece also has to fit the quest's stars: the
 quest's place among its rank's star levels on the disc is its place among
 the rank's rarities (Low 1-5, High 6-8, G 9-10), and a piece is that
 rarity or the next. On the FUC disc:

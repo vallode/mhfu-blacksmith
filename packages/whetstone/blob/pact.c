@@ -45,11 +45,16 @@ extern const u8 rf_pact_drops[];
 #define SPECIES 96
 /*
  * Made per seed (src/patches/pact.ts, encodePieceMaterials): each rank's
- * first piece (u16 each), then PIECE_MATERIALS u16 items a piece, the
- * distinctive ones its recipes take (0 for none).
+ * first piece (u16 each), then PIECE_MATERIALS u16 items a piece (0 for
+ * none): the distinctive ones its recipes take, and marked GATHERED, those a
+ * gathering quest's points can give of a piece no monster's parts go into.
  */
 extern const u8 rf_pact_materials[];
 #define PIECE_MATERIALS 3 /* as src/patches/pact.ts */
+#define GATHERED 0x8000
+/* Areas on each map (src/patches/pact.ts, encodeMapAreas): the length of a quest's list of gathering points. */
+extern const u8 rf_pact_areas[];
+#define GATHER_MAPS 32
 /*
  * Made per disc (src/patches/pact.ts, findSharpnessLevel): the EBOOT's
  * level(hunter, sharpness), the colour a sharpness is on the equipped
@@ -118,6 +123,9 @@ __attribute__((weak)) extern const u8 rf_spawn_record[];
 #define H_SUPPLIES 0x08
 #define H_REWARDS 0x0c /* the reward tables: u16, u16, u32 items; until a u16 0xFFFF */
 #define H_LARGE 0x14 /* the large monster tables */
+#define H_GATHER_AREAS 0x1c /* an offset an area: its gathering points, 24 bytes each until an x of -1.0 */
+#define H_GATHER_ITEMS 0x24 /* an offset an item table: { u16 chance, u16 item }, until a chance of 0xFFFF */
+#define H_MAP 0x68
 #define H_OBJECTIVES 0x28 /* two of { u32 kind, u16 id, u8 count, u8 slot } */
 #define H_RANK 0x44 /* 2 High Rank, 5 G Rank, else Low */
 #define H_STARS 0x66
@@ -459,6 +467,9 @@ static u8 down;       /* the hunter was at 0 health last frame */
 /* Bit n: item n is the quest's (tie_quest), so its item rewards lean to it. */
 #define TIED_ITEMS 2048
 static u32 tied[TIED_ITEMS / 32];
+/* Bit n: item n comes from the gathering points of this gathering quest (tie_gathered). */
+static u32 gathered[TIED_ITEMS / 32];
+static u8 gathering; /* it's a gathering quest, and gathered has something */
 /* Bit j: the rank's piece j (its place in the pool's span) is in the equipment box (find_had). */
 #define RANK_PIECES 256 /* as src/patches/pact.ts */
 static u32 had[RANK_PIECES / 32];
@@ -471,7 +482,9 @@ static u32 had[RANK_PIECES / 32];
 static u8 had_too; /* they're in this card's draw */
 /*
  * A card's piece is one made from the quest's own materials (is_related),
- * where one can be offered; one card in ANY_ODDS draws from them all.
+ * where one can be offered; one card in ANY_ODDS draws from them all. On a
+ * gathering quest, the others pay only what its gathering points give and
+ * pieces made from that, never its large monsters' (only_gathered).
  */
 #define ANY_ODDS 10
 static u8 related_first;
@@ -775,6 +788,38 @@ static void tie(u32 item) {
 }
 static int is_tied(u32 item) { return item < TIED_ITEMS && (tied[item >> 5] >> (item & 31)) & 1; }
 
+static int is_gathered(u32 item) { return item < TIED_ITEMS && (gathered[item >> 5] >> (item & 31)) & 1; }
+
+/* A gathering quest's own items: what the points on its map can give. */
+static void tie_gathered(u8 *header) {
+  for (u32 w = 0; w < TIED_ITEMS / 32; w++) gathered[w] = 0;
+  gathering = 0;
+  const u32 areas = *(u32 *)(header + H_GATHER_AREAS), tables = *(u32 *)(header + H_GATHER_ITEMS);
+  if (header[H_TYPE] != DELIVERY || header[H_MAP] >= GATHER_MAPS) return;
+  if (!in_file(areas) || (areas & 3) || !in_file(tables) || (tables & 3)) return;
+  for (u32 a = 0; a < rf_pact_areas[header[H_MAP]]; a++) {
+    u32 at = *(u32 *)(header + areas + a * 4);
+    if (at & 3) continue;
+    for (; in_file(at) && *(u32 *)(header + at) != 0xbf800000u; at += 24) {
+      const u32 table = tables + (*(u16 *)(header + at + 16) & 0x7fff) * 4;
+      if (!in_file(table)) continue;
+      u32 i = *(u32 *)(header + table);
+      if (i & 1) continue;
+      for (u32 j = 0; j < 64 && in_file(i) && *(u16 *)(header + i) != 0xffff; j++, i += 4) {
+        const u32 item = *(u16 *)(header + i + 2);
+        if (!item || item >= TIED_ITEMS) continue;
+        gathered[item >> 5] |= 1u << (item & 31);
+        tie(item);
+        gathering = 1;
+      }
+    }
+  }
+}
+
+/* Whether this card pays only what the gathering quest's points give, and pieces made from it. */
+static int only_gathered(void) { return gathering && related_first; }
+static int item_fits(u32 item) { return only_gathered() ? is_gathered(item) : is_tied(item); }
+
 /*
  * What the quest is about: what its large monsters drop at its rank, and
  * what its own reward tables give, as the shuffles left them. A Tigrex hunt
@@ -782,6 +827,7 @@ static int is_tied(u32 item) { return item < TIED_ITEMS && (tied[item >> 5] >> (
  */
 static void tie_quest(u8 *header) {
   for (u32 w = 0; w < TIED_ITEMS / 32; w++) tied[w] = 0;
+  tie_gathered(header);
   const u32 at = *(u32 *)(header + H_LARGE);
   if (in_file(at) && !(at & 3)) {
     const u8 *table = header + at;
@@ -871,19 +917,23 @@ static void find_had(void) {
   }
 }
 
-/* Whether piece `j` of the rank's can be offered: it fits the quest's stars, and is new or `had_too`. */
-static int piece_fits(u32 j) {
-  return fits_level(entry(span(band, EQUIPMENT_KIND)->first + j)) && (had_too || !((had[j >> 5] >> (j & 31)) & 1));
-}
-
-/* Whether a recipe of the rank's piece `j` takes one of the quest's own distinctive materials. */
+/*
+ * Whether the rank's piece `j` is made from the quest's own materials: for a
+ * gathering quest, what its points give and no monster's parts.
+ */
 static int is_related(u32 j) {
   const u16 *first = (const u16 *)rf_pact_materials;
   const u16 *m = first + BANDS + (first[band] + j) * PIECE_MATERIALS;
   for (u32 i = 0; i < PIECE_MATERIALS; i++) {
-    if (is_tied(m[i])) return 1;
+    if (gathering ? (m[i] & GATHERED) && is_gathered(m[i] & ~GATHERED) : is_tied(m[i])) return 1;
   }
   return 0;
+}
+
+/* Whether piece `j` of the rank's can be offered: it fits the quest's stars, and is new or `had_too`. */
+static int piece_fits(u32 j) {
+  if (!fits_level(entry(span(band, EQUIPMENT_KIND)->first + j)) || (only_gathered() && !is_related(j))) return 0;
+  return had_too || !((had[j >> 5] >> (j & 31)) & 1);
 }
 
 /* The first free slot of the equipment box, or NO_SLOT. */
@@ -926,7 +976,7 @@ static int pieces_fit(void) {
 /* Whether offer k can give entry `n` of `s`: an item tied to this quest or a piece that fits, no other offer's. */
 static int can_give(u32 k, const rf_span *s, u32 n, int related) {
   const rf_entry *e = entry(s->first + n);
-  if (e->type == ITEM ? !is_tied(e->id) : !piece_fits(n) || (related && !is_related(n))) return 0;
+  if (e->type == ITEM ? !item_fits(e->id) : !piece_fits(n) || (related && !is_related(n))) return 0;
   return !offered(k, s->first + n);
 }
 
@@ -959,7 +1009,7 @@ static int items_fit(u32 k, u32 grade) {
   const rf_span *s = span(band, grade);
   for (u32 j = 0; j < s->count; j++) {
     const u32 v = s->first + j;
-    if (is_tied(entry(v)->id) && !offered(k, v)) return 1;
+    if (item_fits(entry(v)->id) && !offered(k, v)) return 1;
   }
   return 0;
 }
@@ -1040,11 +1090,16 @@ static void forget(void) {
 
 /*
  * The jackpot `p`, offer `k` (the last): a rare item no other offer gives,
- * from the rank's hardest grade, and many times the quest's zenny (bonus()).
+ * from the rank's hardest grade (a gathering quest's own, from the one below
+ * where it has none there), and many times the quest's zenny (bonus()).
  */
 static rf_offer draw_jackpot(u32 k, u32 p) {
   rf_offer o = {(u8)p, R_JACKPOT, NO_ITEM};
-  const u32 v = choose(k, span(band, 2));
+  related_first = 1;
+  u32 v = choose(k, span(band, 2));
+  if (v == NONE && gathering) v = choose(k, span(band, 1));
+  related_first = 0;
+  if (v == NONE) v = choose(k, span(band, 2));
   if (v != NONE) o.value = (u16)v;
   return o;
 }

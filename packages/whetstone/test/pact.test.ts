@@ -6,10 +6,12 @@ import { HOOK, assembleHooks } from "../src/patches/game-hooks.js";
 import { codeSegment } from "../src/patches/mips.js";
 import {
   findFreeSlot,
+  GATHERED,
   demandCaps,
   encodeCapturable,
   encodeDrops,
   encodeOptionalFn,
+  encodeMapAreas,
   encodePactPool,
   encodePieceMaterials,
   findSharpnessLevel,
@@ -148,6 +150,7 @@ function quest(
   const blob = linkBlob([...runtime(), ...pactObjects()], BLOB, externs, Infinity, {
     rf_pact_pool: encodePactPool(pool),
     rf_pact_materials: encodePieceMaterials(pool),
+    rf_pact_areas: encodeMapAreas(),
     rf_pact_capturable: encodeCapturable(capturable),
     rf_pact_levels: levels,
     rf_pact_drops: drops,
@@ -1532,6 +1535,91 @@ test("a piece made from the quest's own materials comes up far more than another
   assert.ok(none.kris < none.axe * 2 && none.axe < none.kris * 2, JSON.stringify(none));
   const had = count([hunted, other], 0x0028_0501);
   assert.ok(had.axe > had.kris * 3, `related but owned, a new one: ${JSON.stringify(had)}`);
+});
+
+test("a gathering quest pays what its points give and pieces made from it, seldom its large monster's", () => {
+  const item = (id: number, name: string) => ({ id, type: 0xff, amount: 5, name });
+  const piece = (id: number, name: string, materials: number[]) => ({
+    ...POOL[0]![3]![0]!,
+    id,
+    name,
+    materials,
+  });
+  const pool: PactPool = [
+    [
+      [item(202, "Monster Scale"), item(300, "Iron Ore")],
+      [item(203, "Monster Shell"), item(301, "Earth Crystal")],
+      [item(204, "Monster Plate")],
+      [
+        piece(40, "Monster Sword", [202]),
+        piece(41, "Iron Sword", [300 | GATHERED]),
+        piece(42, "Far Sword", [302 | GATHERED]),
+      ],
+    ],
+    POOL[1]!,
+    POOL[2]!,
+  ];
+  /** What 300 windows offer; as a gathering quest, or a hunt with the same gathering points. */
+  const count = (type: number) => {
+    const q = quest(pool);
+    q.perks(PERK.armory);
+    const seen: Record<string, number> = {};
+    for (let n = 1; n <= 300; n++) {
+      q.setUpQuest(90000 + n);
+      q.cpu.setU8(HEADER + 0x4c, type);
+      // Map 11: area 1 has a point on table 1, Iron Ore and Earth Crystal; no point uses table 0.
+      q.cpu.setU8(HEADER + 0x68, 11);
+      q.cpu.setU32(HEADER + 0x1c, 0x200);
+      q.cpu.setU32(HEADER + 0x24, 0x280);
+      q.cpu.setU32(HEADER + 0x204, 0x240);
+      q.cpu.setU16(HEADER + 0x240 + 16, 1);
+      q.cpu.setU32(HEADER + 0x240 + 24, 0xbf800000);
+      q.cpu.load(HEADER + 0x280, [0x290, 0x2a0]);
+      q.cpu.load(HEADER + 0x290, [(302 << 16) | 100, 0xffff]);
+      q.cpu.load(HEADER + 0x2a0, [(300 << 16) | 60, (301 << 16) | 40, 0xffff]);
+      q.settle();
+      const list = offers(q.frame());
+      assert.equal(list.length, 3);
+      for (const o of list.filter((o) => !JACKPOT.test(o.penalty))) {
+        const what = o.reward.match(/^(Monster|Iron|Earth|Far)/)?.[1];
+        if (what) seen[what] = (seen[what] ?? 0) + 1;
+      }
+    }
+    return seen;
+  };
+  const gathering = count(2);
+  const own = gathering.Iron! + gathering.Earth!;
+  assert.ok(gathering.Monster! > 0 && gathering.Monster! * 5 < own, JSON.stringify(gathering));
+  const hunt = count(4);
+  assert.ok(hunt.Monster! > 5 * (hunt.Iron ?? 0), JSON.stringify(hunt));
+  assert.equal(hunt.Earth, undefined, "a hunt's items are its monster's");
+});
+
+test("a gathering quest's pieces take what's gathered, and no monster's parts", () => {
+  const quests = [
+    { band: "low" as const, stars: 1, items: new Set([50]), gathered: new Set([10, 11]) },
+    { band: "low" as const, stars: 1, items: new Set([50, 60]) },
+  ];
+  const blade = (id: number, materials: number[]) => ({
+    type: 5,
+    id,
+    name: `Blade ${id}`,
+    rarity: 0,
+    materials,
+  });
+  const pool = pactPool(
+    new Map(),
+    [blade(1, [10, 12]), blade(2, [10, 60]), blade(3, [11, 70])],
+    new Rng("gathered"),
+    new Map(),
+    new Map(),
+    quests,
+    new Set([50, 60, 11]),
+  );
+  assert.deepEqual(
+    pool[0]![3]!.map((e) => e.materials),
+    [[10 | GATHERED], [60], [11 | GATHERED]],
+  );
 });
 
 test("the pool has pieces made from each quest's materials, and tells the blob what those are", () => {
