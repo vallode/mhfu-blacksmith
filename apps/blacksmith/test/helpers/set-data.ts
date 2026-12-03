@@ -1,8 +1,10 @@
 /**
  * The set builder's data as the site ships it: the generated /data bundles
  * (public/data, from scripts/generate-data.ts) run through the same builder
- * as the client. Generates the bundles first when they're missing or older
- * than the decorations' item IDs.
+ * as the client. `pnpm test` generates the bundles before any test runs, since
+ * test files run at once and would read each other's half-written ones. For a
+ * test file run alone, this generates them when they're missing or older than
+ * the decorations' item IDs.
  */
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -21,9 +23,8 @@ function ensureBundles() {
       (d) => d.i !== undefined,
     );
   if (!fresh) {
-    execFileSync(process.execPath, ["--import", "tsx", path.join("scripts", "generate-data.ts")], {
-      stdio: "ignore",
-    });
+    const script = path.join("scripts", "generate-data.ts");
+    execFileSync(process.execPath, ["--import", "tsx", script, "--bundles"], { stdio: "ignore" });
   }
 }
 

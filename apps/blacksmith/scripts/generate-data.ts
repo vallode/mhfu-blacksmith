@@ -908,13 +908,16 @@ imageUrls.sort();
 fs.writeFileSync(path.join(outDir, "image-manifest.json"), JSON.stringify(imageUrls));
 
 // Renamed gear's old pages (scripts/lib/renamed-gear.ts): redirects for
-// their addresses, and the list the site reads saved picks by.
-const moved = renamedGear(dataDir);
-fs.writeFileSync(
-  path.join(root, "src", "lib", "renamed-gear.json"),
-  `${JSON.stringify(moved, null, 2)}\n`,
-);
-fs.writeFileSync(path.join(root, "public", "_redirects"), redirects(moved));
+// their addresses, and the list the site reads saved picks by. The tests run
+// this with --bundles, which leaves both out: one checks the committed list.
+if (!process.argv.includes("--bundles")) {
+  const moved = renamedGear(dataDir);
+  fs.writeFileSync(
+    path.join(root, "src", "lib", "renamed-gear.json"),
+    `${JSON.stringify(moved, null, 2)}\n`,
+  );
+  fs.writeFileSync(path.join(root, "public", "_redirects"), redirects(moved));
+}
 
 // Game text in other languages (scripts/lib/locales.ts).
 for (const locale of buildLocaleBundles(dataDir)) {
