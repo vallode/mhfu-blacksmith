@@ -1747,8 +1747,9 @@ or the picker's been closed. Not yet seen in game.
 `farm.harvestAll`: standing at Pokke Farm's Item Box, its prompt ("□ :Open
 Item Box") gets a second line, "△ :Harvest All to Item Box", while the farm
 holds anything. △ sends everything every spot holds (the field, the Mining
-Points, Insect Thickets, Mushroom Tree and Bee Hive) to the Item Box, with a
-line in the message log for each kind of item and one saying how many went.
+Points, Insect Thickets, Mushroom Tree and Bee Hive) to the Item Box and
+shows a card (a game window) of the items sent, in two columns with an icon,
+name and count for each kind (up to 18, then how many more); × closes it, and it goes when the hunter leaves the box.
 What doesn't fit stays on the farm, at the front of its spot. Gathering at a
 spot is the game's. It's blob code (`blob/harvest.c`) on one call of the
 START menu's hook in the EBOOT, so it goes in with the START menu entry and
