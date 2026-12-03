@@ -25,7 +25,7 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
-    version: "2026.12.03.7",
+    version: "2026.12.03.8",
     savesCarryOver: true,
     changes: [
       {
@@ -35,6 +35,16 @@ export const RELEASES: readonly Release[] = [
       {
         option: "pact.enabled",
         text: "On gathering quests, pacts mostly pay what you can gather there (ores, bugs, mushrooms) and equipment made from it, not the parts and equipment of a large monster that happens to be about.",
+      },
+    ],
+  },
+  {
+    version: "2026.12.03.7",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "hud.minimapSize",
+        text: "The quest's minimap can be drawn smaller, at 75% or 50% of its size, in the top right corner where it was. Switch it in game with Minimap size in the START menu's Whetstone entry.",
       },
     ],
   },
