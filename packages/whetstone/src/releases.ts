@@ -25,6 +25,16 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2026.12.03",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "guild.perks",
+        text: "The Felyne island's comrade route has a new perk, Watchful Eye (comrade level 10, 20,000 Guild Points): a thin line under your comrade's name plate, as wide as the plate at full health. It behaves like your own health bar: green, sliding as health changes, with the health just lost in red. Monster health gauges move down a little to make room.",
+      },
+    ],
+  },
+  {
     version: "2026.12.02.4",
     savesCarryOver: true,
     changes: [

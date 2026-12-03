@@ -137,6 +137,18 @@ function quest({ found = true } = {}) {
   cpu.setU8(EM_CHUNKS + SMALL * 0x1d0 + 0x14f, 0);
 
   cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  /** Watchful Eye, by its bit in felyne_perks (`blob/perks-felyne.c`). */
+  const watchful = () => cpu.setU32(SAVE + 0x666e0 + 0x80c, (1 << 25) >>> 0);
+  /** The comrade the hunter keeps at +0x1c4: a Felyne, active, with health. */
+  const comrade = ({ hp = 65, max = 130, species = 0x0c, active = true } = {}) => {
+    const c = 0x09b50000;
+    cpu.setU32(HUNTER + 0x1c4, c);
+    cpu.setU8(c + 0x1e8, species);
+    cpu.setU8(c + 0x4, active ? 1 : 0);
+    cpu.setU16(c + 0x2e4, hp);
+    cpu.setU16(c + 0x41e, max);
+    return c;
+  };
   const own = (...names: string[]) => {
     for (const n of names) {
       const k = at(n);
@@ -170,7 +182,7 @@ function quest({ found = true } = {}) {
     assert.equal(cpu.call(hooks.stubs[0]!, [HUD]), 0x5678, "the gauges' result is passed back");
     return draws.map((d) => ({ ...d }));
   };
-  return { cpu, own, monster, record, frame, draws };
+  return { cpu, own, watchful, comrade, monster, record, frame, draws };
 }
 
 test("an owned Vitals draws its monster's gauge under the name plate", () => {
@@ -263,4 +275,51 @@ test("with the HUD hidden, or the track not found, nothing is drawn", () => {
   missing.own("Rathian Vitals");
   missing.monster(0, RATHIAN);
   assert.deepEqual(missing.frame(), [], "the track's code wasn't found");
+});
+
+const RED = [0xc0, 0x10, 0x10];
+const GREEN = [0x10, 0xc0, 0x10];
+const line = (w: number, colour: number[]) => ({ what: "fill", x: 8, y: 92, w, colour });
+
+test("Watchful Eye draws a green line the width of the comrade's plate, and monster rows start below it", () => {
+  const q = quest();
+  q.comrade({ hp: 65, max: 130 });
+  assert.deepEqual(q.frame(), [], "not owned: nothing");
+  q.watchful();
+  assert.deepEqual(q.frame(), [line(48, GREEN)]);
+  q.own("Rathian Vitals");
+  q.monster(0, RATHIAN);
+  const frames = q.frame().filter((d) => d.what === "frame");
+  assert.deepEqual(
+    frames.map((d) => d.y),
+    [96],
+    "the monster's gauge 4 pixels lower",
+  );
+});
+
+test("Watchful Eye's green slides to the health, over the health just lost in red", () => {
+  const q = quest();
+  q.watchful();
+  q.comrade({ hp: 96, max: 96 });
+  assert.deepEqual(q.frame(), [line(96, GREEN)], "full health is the plate's whole width");
+  q.comrade({ hp: 48, max: 96 });
+  assert.deepEqual(q.frame(), [line(96, RED), line(95, GREEN)], "a point a frame");
+  for (let k = 0; k < 28; k++) q.frame();
+  assert.deepEqual(q.frame(), [line(96, RED), line(66, GREEN)], "the red holds");
+  for (let k = 0; k < 100; k++) q.frame();
+  assert.deepEqual(q.frame(), [line(48, GREEN)], "then drains away");
+  q.comrade({ hp: 50, max: 96 });
+  assert.deepEqual(q.frame(), [line(49, GREEN)], "healing slides up");
+});
+
+test("Watchful Eye shows nothing for a missing or inactive comrade, or another species", () => {
+  const q = quest();
+  q.watchful();
+  assert.deepEqual(q.frame(), [], "no comrade");
+  q.comrade({ active: false });
+  assert.deepEqual(q.frame(), []);
+  q.comrade({ species: 6 });
+  assert.deepEqual(q.frame(), []);
+  q.comrade({ hp: 0, max: 130 });
+  assert.deepEqual(q.frame(), [], "no fill at 0 HP");
 });
