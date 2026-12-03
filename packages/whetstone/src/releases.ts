@@ -25,12 +25,22 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
-    version: "2026.12.03.2",
+    version: "2026.12.03.3",
     savesCarryOver: true,
     changes: [
       {
         option: "farm.harvestAll",
         text: "Harvest all now shows a card of the items sent to the Item Box, instead of a line for each in the message log. × closes the card.",
+      },
+    ],
+  },
+  {
+    version: "2026.12.03.2",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "pact.enabled",
+        text: "Hunter's Pact: Deliver 50% more and Deliver twice as many now really ask for more. The quest isn't complete until you've delivered the new number, and its goal line shows that number.",
       },
     ],
   },
