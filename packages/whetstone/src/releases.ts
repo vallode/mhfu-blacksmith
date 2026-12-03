@@ -25,6 +25,24 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2026.12.03.4",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "pact.enabled",
+        text: "No supply box empties long supply boxes whole, where half of one could stay, but leaves the quest's key items (Paw Passes, Ballista and Cannon shot, and items the quest's objectives ask for). It isn't offered on gathering quests, in Treasure Hunting or where the box holds only key items.",
+      },
+      {
+        option: "pact.enabled",
+        text: "The Lost pouch jackpot now really empties the pouch you hunt with; it isn't offered with an empty pouch.",
+      },
+      {
+        option: "guild.perks",
+        text: "Second Look draws a pact card a new reward where no other penalty fits the quest, as on a gunner's gathering quests, where it did nothing.",
+      },
+    ],
+  },
+  {
     version: "2026.12.03.3",
     savesCarryOver: true,
     changes: [
