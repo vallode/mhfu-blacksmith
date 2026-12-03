@@ -119,12 +119,16 @@ export function dimWords(words: {
   ];
 }
 
-export interface PhotoSites {
+/** The game's pause, which the Hunter's Pact's window uses too (`pact.ts`). */
+export interface PauseSites {
   /** `isPaused` (vaddr). */
   paused: number;
   /** The dimming's first word (vaddr). */
   dim: number;
   noPause: number;
+}
+
+export interface PhotoSites extends PauseSites {
   look: number;
   /** The global holding the ambient effects' manager. */
   ambient: number;
@@ -136,19 +140,38 @@ export interface PhotoSites {
 
 const word = (buf: Buffer, at: number) => buf.readUInt32LE(at);
 
-/** The game's pause and camera code in a vanilla EBOOT, or why not. */
-export function findPhotoSites(vanillaEboot: Buffer): PhotoSites | string {
+/** The game's pause in a vanilla EBOOT, or why not. */
+export function findPauseSites(vanillaEboot: Buffer): PauseSites | string {
   const segment = codeSegment(vanillaEboot);
   if (!segment) return "the EBOOT isn't an ELF";
-  const [paused, noPause, look, ambientUpdate, ambientSet] = findUnique(vanillaEboot, segment, [
+  const [paused, noPause] = findUnique(vanillaEboot, segment, [
     PAUSE_SIGNATURE,
     NO_PAUSE_SIGNATURE,
+  ]);
+  if (paused == null) return "this EBOOT's pause code doesn't match";
+  if (noPause == null) return "this EBOOT's pause check doesn't match";
+  const at = (vaddr: number) => word(vanillaEboot, segment.offset + (vaddr - segment.vaddr));
+  const dim = paused - DIM_BEFORE_PAUSED;
+  const matches = DIM_SIGNATURE.every((w, k) => maskWord(at(dim - 8 + k * 4)) === w);
+  if (!matches || jumpTarget(at(dim + 8), dim + 8) !== paused) {
+    return "this EBOOT's pause dimming doesn't match";
+  }
+  return { paused, dim, noPause };
+}
+
+/** Photo mode's sites: the game's pause (found already), camera and rain code, or why not. */
+export function findPhotoSites(
+  vanillaEboot: Buffer,
+  pause: PauseSites | string = findPauseSites(vanillaEboot),
+): PhotoSites | string {
+  if (typeof pause === "string") return pause;
+  const segment = codeSegment(vanillaEboot);
+  if (!segment) return "the EBOOT isn't an ELF";
+  const [look, ambientUpdate, ambientSet] = findUnique(vanillaEboot, segment, [
     LOOK_SIGNATURE,
     AMBIENT_UPDATE_SIGNATURE,
     AMBIENT_SET_SIGNATURE,
   ]);
-  if (paused == null) return "this EBOOT's pause code doesn't match";
-  if (noPause == null) return "this EBOOT's pause check doesn't match";
   if (look == null) return "this EBOOT's camera code doesn't match";
   if (ambientUpdate == null || ambientSet == null) {
     return "this EBOOT's ambient effects (rain) code doesn't match";
@@ -159,12 +182,7 @@ export function findPhotoSites(vanillaEboot: Buffer): PhotoSites | string {
   const ambientList = hiLo(at(ambientUpdate + 4 * 4), at(ambientUpdate + 7 * 4));
   const ambientSlot = at(ambientUpdate + 11 * 4) & 0xffff;
   const ambientNext = at(ambientUpdate + 18 * 4) & 0xffff;
-  const dim = paused - DIM_BEFORE_PAUSED;
-  const matches = DIM_SIGNATURE.every((w, k) => maskWord(at(dim - 8 + k * 4)) === w);
-  if (!matches || jumpTarget(at(dim + 8), dim + 8) !== paused) {
-    return "this EBOOT's pause dimming doesn't match";
-  }
-  return { paused, dim, noPause, look, ambient, ambientList, ambientNext, ambientSlot };
+  return { ...pause, look, ambient, ambientList, ambientNext, ambientSlot };
 }
 
 /** The blob's externs for photo mode, from the vanilla EBOOT, or why not. */
@@ -206,8 +224,28 @@ export function findPhotoExterns(
   };
 }
 
+/**
+ * Whether photo mode's code is on a disc, and whether its dimming has to be
+ * patched: for photo mode, and for the Hunter's Pact, which stops the game
+ * the same way whether photo mode is in or not. A lean loader (without the
+ * START menu entry) leaves photo mode's code out when it's off.
+ */
+export function pauseUses(disc: {
+  /** The code loader went in, and whether lean. */
+  loader: boolean;
+  lean: boolean;
+  /** Photo mode's code was found, and whether it's on. */
+  photo: boolean;
+  photoOn: boolean;
+  /** The Hunter's Pact went in. */
+  pact: boolean;
+}): { photoLinked: boolean; dim: boolean } {
+  const photoLinked = disc.loader && disc.photo && (disc.photoOn || !disc.lean);
+  return { photoLinked, dim: photoLinked || (disc.loader && disc.pact) };
+}
+
 /** Patches the dimming in `eboot` (a copy to edit) to draw only for the game's own pause. */
-export function patchDim(eboot: Buffer, photo: PhotoSites): void {
+export function patchDim(eboot: Buffer, photo: PauseSites): void {
   const segment = codeSegment(eboot)!;
   const at = (vaddr: number) => word(eboot, segment.offset + (vaddr - segment.vaddr));
   const offset = segment.offset + (photo.dim - segment.vaddr);

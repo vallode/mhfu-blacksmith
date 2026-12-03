@@ -167,6 +167,21 @@ __attribute__((weak)) u32 rf_pact_perks(void);
 /* The save's Whetstone data, set up by rf_init before any feature's init. */
 struct rf_save_data *rf_save_data(void);
 
+/*
+ * The save's pause byte: 0 playing, 1 paused, 4 unpausing. 2 is Whetstone's:
+ * the game takes it as paused, without the pause's dimming, which the loader
+ * patches to draw for 1 only (src/patches/photo.ts).
+ */
+#define RF_SAVE_PAUSE 0x6af1a
+#define RF_PAUSED 1
+#define RF_STOPPED 2
+
+/*
+ * Whether the game is paused: the quest frame and pad hooks still run, so a
+ * feature that counts play time on them skips these frames.
+ */
+static inline int rf_paused(const u8 *save) { return save && save[RF_SAVE_PAUSE]; }
+
 /* Whether event flag `n` is set in the save (the EBOOT's own test, inline). */
 static inline u32 rf_flag(const u8 *save, u32 n) {
   return (*(const u16 *)(save + RF_SAVE_FLAGS + (n >> 4) * 2) >> (n & 15)) & 1;

@@ -59,10 +59,9 @@ extern const u8 rf_ambient_slot[];
 /* A constant, not an address: the disc's choice + 1 (an extern's address is never 0). */
 extern const u8 rf_photo_mode[];
 
-/* The save's pause byte: 0 playing, 1 paused, 4 unpausing; 2 is photo mode's. */
-#define PAUSE 0x6af1a
-#define PAUSED 1
-#define PHOTO 2
+#define PAUSE RF_SAVE_PAUSE
+#define PAUSED RF_PAUSED
+#define PHOTO RF_STOPPED
 
 /* The HUD object hook 0 passes: the quest's START menu is open. */
 #define MENU_OPEN 0x52d

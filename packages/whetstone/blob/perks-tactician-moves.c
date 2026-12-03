@@ -158,6 +158,7 @@ static void provoke(u8 *h) {
 static void moves_quest_frame(u8 *hud) {
   (void)hud;
   if ((u32)rf_perks_tactician != 1) return;
+  if (rf_paused(save)) return; /* the monsters stand still: the wait for their rage does too */
   u8 *h = hunter();
   if (!h) return;
   find_perks();

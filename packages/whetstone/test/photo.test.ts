@@ -13,8 +13,10 @@ import {
   UNPAUSE_AT,
   PAUSE_AT,
   dimWords,
+  findPauseSites,
   findPhotoSites,
   patchDim,
+  pauseUses,
   photoObjects,
 } from "../src/patches/photo.js";
 import { Cpu } from "./mips-cpu.js";
@@ -99,6 +101,33 @@ test("photo mode finds the game's pause and camera code", () => {
   // The dimming has to call isPaused, as EU's does.
   assert.match(String(findPhotoSites(eboot(0x08850000))), /dimming doesn't match/);
   assert.match(String(findPhotoSites(elfWith([]))), /pause code doesn't match/);
+});
+
+test("the pause is found where photo mode's own code isn't", () => {
+  const elf = eboot();
+  elf.writeUInt32LE(0, CODE + LOOK - VADDR);
+  assert.deepEqual(findPauseSites(elf), { paused: PAUSED, dim: DIM, noPause: NO_PAUSE });
+  assert.equal(typeof findPhotoSites(elf), "string");
+});
+
+test("the dimming is patched for photo mode's code and for the Hunter's Pact", () => {
+  const off = { loader: true, lean: false, photo: true, photoOn: false, pact: false };
+  // The START menu entry can turn photo mode on, so its code is in.
+  assert.deepEqual(pauseUses(off), { photoLinked: true, dim: true });
+  const lean = { ...off, lean: true };
+  assert.deepEqual(pauseUses(lean), { photoLinked: false, dim: false });
+  assert.deepEqual(pauseUses({ ...lean, photoOn: true }), { photoLinked: true, dim: true });
+  // The pact stops the game without photo mode's code.
+  assert.deepEqual(pauseUses({ ...lean, pact: true }), { photoLinked: false, dim: true });
+  assert.deepEqual(pauseUses({ ...off, photo: false, pact: true }), {
+    photoLinked: false,
+    dim: true,
+  });
+  // No code loader, no blob to stop the game.
+  assert.deepEqual(pauseUses({ ...off, photoOn: true, pact: true, loader: false }), {
+    photoLinked: false,
+    dim: false,
+  });
 });
 
 test("the patched dimming draws for the game's pause only, and keeps the frame", () => {

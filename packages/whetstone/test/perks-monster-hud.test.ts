@@ -14,6 +14,8 @@ const SAVE = 0x09999c60;
 const HUD = 0x09a04ba0;
 const HUNTER = 0x09b30000;
 const MONSTER = 0x09b40000;
+/** The game's pause: 1 its own, 2 stopped (the pact's window, photo mode), 4 unpausing. */
+const PAUSE = SAVE + 0x6af1a;
 const GUILD_POINTS = SAVE + 0x696ec;
 /** `struct rf_save_data`'s perks (`blob/rf.h`): a bit per perk owned. */
 const PERKS = SAVE + 0x666e0 + 0x7c4;
@@ -142,6 +144,22 @@ test("Sighting shows its monster on every map view for the quest's first 10 seco
   for (let k = 1; k < 300; k++) q.frame();
   assert.deepEqual(q.map(1), [0, 0, 0], "after 10 seconds");
   assert.equal(q.mapChecks(), 12);
+});
+
+test("Sighting's 10 seconds wait while the game is paused", () => {
+  const q = quest();
+  q.own("Rathian Sighting");
+  q.frame();
+  // The Hunter's Pact's window at the start of the quest, then the game's own pause.
+  for (const byte of [2, 1, 4]) {
+    q.cpu.setU8(PAUSE, byte);
+    for (let k = 0; k < 400; k++) q.frame();
+  }
+  q.cpu.setU8(PAUSE, 0);
+  for (let k = 1; k < 299; k++) q.frame();
+  assert.deepEqual(q.map(1), [1, 1, 1], "the last of the 10 seconds");
+  q.frame();
+  assert.deepEqual(q.map(1), [0, 0, 0], "after 10 seconds");
 });
 
 test("Tracks shows its monster for the whole quest, and a new quest starts Sighting again", () => {

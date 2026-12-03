@@ -109,9 +109,11 @@ import { patchSaveFolder, saveFolderReport } from "./patches/save-folder.js";
 import { addNodeMap } from "./patches/node-map.js";
 import { paintReport, patchPaintStays } from "./patches/paint.js";
 import {
+  findPauseSites,
   findPhotoExterns,
   findPhotoSites,
   patchDim,
+  pauseUses,
   photoObjects,
   photoReport,
   type PhotoSites,
@@ -474,8 +476,9 @@ export function applyMods(
     // Photo mode: blob code on the pad and quest frame hooks, and the pause's dimming patched.
     const photoOn = settings["camera.photoMode"];
     let photo: PhotoSites | null = null;
+    const pause = typeof sites === "string" ? sites : findPauseSites(game.eboot!);
     {
-      const found = typeof sites === "string" ? sites : findPhotoSites(game.eboot!);
+      const found = typeof pause === "string" ? pause : findPhotoSites(game.eboot!, pause);
       const photoExterns =
         typeof found === "string" || typeof sites === "string"
           ? found
@@ -518,7 +521,7 @@ export function applyMods(
     const parts: LoaderPart[] = [];
     // The Hunter's Pact goes after a randomizer's own, as it always has.
     const pact = settings["pact.enabled"]
-      ? pactFeature(game, edits, { rng: options.pactRng, test: options.pactTest })
+      ? pactFeature(game, edits, { rng: options.pactRng, pause, test: options.pactTest })
       : null;
     for (const feature of [...(options.features ?? []), ...(pact ? [pact] : [])].filter(isOn)) {
       const part = addFeature(feature, objects);
@@ -1243,9 +1246,14 @@ export function applyMods(
               ),
         );
       }
-      // A lean loader leaves photo mode's code out when it's off.
-      const photoLinked = loader.applied && photo !== null && (photoOn || !wentLean);
-      if (photo && photoLinked) patchDim(edits.eboot(), photo);
+      const { photoLinked, dim } = pauseUses({
+        loader: loader.applied,
+        lean: wentLean,
+        photo: photo !== null,
+        photoOn,
+        pact: pactIn,
+      });
+      if (dim && typeof pause !== "string") patchDim(edits.eboot(), pause);
       if (photoOn && photo) reports.push(photoReport(photoLinked, !wentLean && menus !== null));
       if (lightSensitivityOn && lightSensitivity) {
         reports.push(

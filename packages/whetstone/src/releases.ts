@@ -25,7 +25,7 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
-    version: "2026.12.03.9",
+    version: "2026.12.03.10",
     savesCarryOver: true,
     changes: [
       {
@@ -35,6 +35,20 @@ export const RELEASES: readonly Release[] = [
       {
         option: "pact.enabled",
         text: "On gathering quests, pacts mostly pay what you can gather there (ores, bugs, mushrooms) and equipment made from it, not the parts and equipment of a large monster that happens to be about.",
+      },
+    ],
+  },
+  {
+    version: "2026.12.03.9",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "pact.enabled",
+        text: "The game is paused while you choose your pacts, so a monster near where you start no longer attacks you behind the cards.",
+      },
+      {
+        option: "guild.perks",
+        text: "Sighting's 10 seconds and Provoker's wait before a rage stand still while the game is paused, so they don't run out while you choose your pacts.",
       },
     ],
   },
