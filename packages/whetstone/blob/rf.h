@@ -110,6 +110,8 @@ struct rf_save_data {
   u8 light_sensitivity;
   /* Hide helmet (helmet.c): shown 0 or hidden 1, + 1; 0 for the disc's default */
   u8 helmet;
+  /* The minimap's size (ratio.c): its choice + 1 */
+  u8 minimap_size;
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 
