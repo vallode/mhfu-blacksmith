@@ -15,10 +15,13 @@ export const quests: Messages["quests"] = {
   },
   // Short enough for the corner of the quest page, like "CLEAR!!".
   cleared: "SUPERADA",
+  downloadable: "Descargable",
+  japanOnly: "Solo en Japón",
   loadError: "No se pudieron cargar las misiones.",
   notFound: "No encontrada.",
   board: {
     urgent: " (misión urgente)",
+    japanOnlyTag: "JP",
     title: (hub: string) => `Misiones: ${hub}`,
     selectQuest: "Elige una misión.",
     selectBoard: "Elige un tablón de misiones.",
@@ -73,6 +76,8 @@ export const quests: Messages["quests"] = {
     crownsAfterFirstClear: "(seguramente tras superarla una vez)",
     smallMonsters: "Monstruos pequeños:",
     client: "Cliente:",
+    availability: "Disponibilidad:",
+    translated: "Esta misión solo salió en Japón. El texto en inglés es una traducción nuestra.",
   },
   monsterStats: {
     hp: "Vida:",

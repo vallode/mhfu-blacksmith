@@ -9,6 +9,7 @@
  * on the EU disc, Japanese on the JP disc (whose slots all alias the same
  * Japanese text). See README's "Quests" section.
  */
+import { JAPAN_ONLY_QUESTS } from "../overlay/japan-only-quests.js";
 import type {
   ArenaEquipment,
   ArenaSet,
@@ -262,6 +263,8 @@ export interface EmittedQuest {
   urgent: boolean;
   /** The quest scales flinch thresholds by its monsters' `multipliers.status` (`FLINCH_SCALING_FLAG`). */
   scales_flinch: boolean;
+  /** A download only Japan got; its English text is translated by hand. Left out on other quests. */
+  japan_only?: true;
 }
 
 /**
@@ -598,6 +601,7 @@ export function emitQuest(
     requires: QUEST_PREREQUISITES[header.questId] ?? null,
     urgent: URGENT_QUESTS.has(header.questId),
     scales_flinch: (header.questType & FLINCH_SCALING_FLAG) !== 0,
+    ...(JAPAN_ONLY_QUESTS.has(header.questId) ? { japan_only: true as const } : {}),
   };
 }
 
@@ -636,6 +640,8 @@ export function emitQuestsFile(
   const output: Record<string, { quests: EmittedQuest[] }> = {};
   for (const hub of Object.keys(byHub) as QuestHub[]) {
     if (DOWNLOADED_HUBS.has(hub) && byHub[hub].length === 0) continue;
+    // The Japan-only downloads are read after the rest.
+    if (DOWNLOADED_HUBS.has(hub)) byHub[hub].sort((a, b) => a.id - b.id);
     output[QUEST_HUB_TO_FILE[hub]] = { quests: byHub[hub] };
   }
   return output;

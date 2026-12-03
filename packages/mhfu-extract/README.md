@@ -1410,8 +1410,13 @@ Challenge Quests) under `_C0 <DLC MHFU=<id>>` headings, and every MHP2G one
 A run is the plain `.mib`, except that every Event Quest carries ID 60038:
 the cheat swaps a quest into Twin Terrors' download slot. With the
 heading's ID put back, the six Event Quests in a 2010 EU save match the
-cheat's byte for byte. A JP run reads the MHP2G sections, which include
-the ten Japan-only Event Quests (`60001`-`60009`, `60036`).
+cheat's byte for byte. A JP run reads the MHP2G sections.
+
+Ten Event Quests came out only in Japan (`60001`-`60009`, `60036`), most of
+them magazine tie-ins that give the Famitsu, Dengeki, Pirate J and Magazine
+Tickets. `extract --dlc` with a cheat file adds them to an EU or US run too
+(`readJapanOnlyQuests`), marked `japan_only`. They have no official English
+text, so theirs is translated by hand in `src/overlay/japan-only-quests.json`.
 
 Event Quests number their stars like the Guild (★9-★11 are G★1-G★3) and
 use its rank tiers. Challenge Quests are rank 0, 3 or 4, like Subjugation

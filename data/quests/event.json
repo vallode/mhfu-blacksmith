@@ -1,6 +1,2956 @@
 {
   "quests": [
     {
+      "id": 60001,
+      "hub": "event",
+      "rank": "g-rank",
+      "stars": 10,
+      "map": 22,
+      "fee": 2250,
+      "reward": 27000,
+      "penalty": 9000,
+      "clear_points": 2100,
+      "time_limit_minutes": 50,
+      "target": {
+        "monster": 86,
+        "amount": 1
+      },
+      "supplies": [
+        {
+          "item": 863,
+          "amount": 1
+        },
+        {
+          "item": 863,
+          "amount": 1
+        },
+        {
+          "item": 863,
+          "amount": 1
+        },
+        {
+          "item": 863,
+          "amount": 1
+        },
+        {
+          "item": 867,
+          "amount": 2
+        },
+        {
+          "item": 867,
+          "amount": 2
+        },
+        {
+          "item": 864,
+          "amount": 3
+        },
+        {
+          "item": 864,
+          "amount": 3
+        },
+        {
+          "item": 864,
+          "amount": 3
+        },
+        {
+          "item": 864,
+          "amount": 3
+        },
+        {
+          "item": 865,
+          "amount": 2
+        },
+        {
+          "item": 865,
+          "amount": 2
+        },
+        {
+          "item": 865,
+          "amount": 2
+        },
+        {
+          "item": 865,
+          "amount": 2
+        },
+        {
+          "item": 64,
+          "amount": 1
+        },
+        {
+          "item": 64,
+          "amount": 1
+        },
+        {
+          "item": 96,
+          "amount": 1
+        },
+        {
+          "item": 97,
+          "amount": 99
+        },
+        {
+          "item": 99,
+          "amount": 30
+        },
+        {
+          "item": 131,
+          "amount": 20
+        },
+        {
+          "item": 129,
+          "amount": 10
+        },
+        {
+          "item": 66,
+          "amount": 2
+        },
+        {
+          "item": 59,
+          "amount": 5
+        }
+      ],
+      "reward_tables": [
+        {
+          "kind": "main",
+          "draws": 6,
+          "condition": null,
+          "items": [
+            {
+              "chance": 15,
+              "item": 519,
+              "amount": 1
+            },
+            {
+              "chance": 13,
+              "item": 518,
+              "amount": 2
+            },
+            {
+              "chance": 5,
+              "item": 516,
+              "amount": 2
+            },
+            {
+              "chance": 5,
+              "item": 199,
+              "amount": 1
+            },
+            {
+              "chance": 13,
+              "item": 513,
+              "amount": 1
+            },
+            {
+              "chance": 13,
+              "item": 501,
+              "amount": 1
+            },
+            {
+              "chance": 10,
+              "item": 514,
+              "amount": 1
+            },
+            {
+              "chance": 10,
+              "item": 502,
+              "amount": 1
+            },
+            {
+              "chance": 8,
+              "item": 508,
+              "amount": 1
+            },
+            {
+              "chance": 8,
+              "item": 638,
+              "amount": 1
+            }
+          ]
+        }
+      ],
+      "large_monsters": [
+        {
+          "monster": 86,
+          "quantity": 1,
+          "power": 31,
+          "multipliers": {
+            "hp": 1.35,
+            "attack": 3.8,
+            "defense": 0.7,
+            "status": 2.4
+          },
+          "crown_chances": {
+            "mini": 0.068359375,
+            "silver": 0.162109375,
+            "gold": 0.03125
+          },
+          "spawns": [
+            {
+              "area": 1,
+              "x": 53,
+              "y": 87.7
+            }
+          ]
+        },
+        {
+          "monster": 87,
+          "quantity": 1,
+          "power": 31,
+          "multipliers": {
+            "hp": 1.35,
+            "attack": 3.8,
+            "defense": 0.7,
+            "status": 2.4
+          },
+          "crown_chances": {
+            "mini": 0.10546875,
+            "silver": 0.078125,
+            "gold": 0.044921875
+          },
+          "spawns": [
+            {
+              "area": 1,
+              "x": 58.9,
+              "y": 93.7
+            }
+          ]
+        }
+      ],
+      "monster_size": {
+        "modifier": 102,
+        "min": 86,
+        "max": 127
+      },
+      "small_monsters": [],
+      "requires": null,
+      "urgent": false,
+      "scales_flinch": true,
+      "japan_only": true
+    },
+    {
+      "id": 60002,
+      "hub": "event",
+      "rank": "g-rank",
+      "stars": 11,
+      "map": 21,
+      "fee": 1500,
+      "reward": 18000,
+      "penalty": 6000,
+      "clear_points": 2200,
+      "time_limit_minutes": 50,
+      "target": {
+        "monster": 54,
+        "amount": 1
+      },
+      "supplies": [
+        {
+          "item": 863,
+          "amount": 1
+        },
+        {
+          "item": 863,
+          "amount": 1
+        },
+        {
+          "item": 863,
+          "amount": 1
+        },
+        {
+          "item": 863,
+          "amount": 1
+        },
+        {
+          "item": 867,
+          "amount": 2
+        },
+        {
+          "item": 867,
+          "amount": 2
+        },
+        {
+          "item": 864,
+          "amount": 3
+        },
+        {
+          "item": 864,
+          "amount": 3
+        },
+        {
+          "item": 864,
+          "amount": 3
+        },
+        {
+          "item": 864,
+          "amount": 3
+        },
+        {
+          "item": 865,
+          "amount": 2
+        },
+        {
+          "item": 865,
+          "amount": 2
+        },
+        {
+          "item": 865,
+          "amount": 2
+        },
+        {
+          "item": 865,
+          "amount": 2
+        },
+        {
+          "item": 64,
+          "amount": 1
+        },
+        {
+          "item": 64,
+          "amount": 1
+        },
+        {
+          "item": 22,
+          "amount": 1
+        },
+        {
+          "item": 22,
+          "amount": 1
+        },
+        {
+          "item": 22,
+          "amount": 1
+        },
+        {
+          "item": 22,
+          "amount": 1
+        },
+        {
+          "item": 96,
+          "amount": 1
+        },
+        {
+          "item": 97,
+          "amount": 99
+        },
+        {
+          "item": 99,
+          "amount": 30
+        },
+        {
+          "item": 131,
+          "amount": 20
+        },
+        {
+          "item": 129,
+          "amount": 10
+        },
+        {
+          "item": 88,
+          "amount": 5
+        },
+        {
+          "item": 88,
+          "amount": 5
+        },
+        {
+          "item": 869,
+          "amount": 1
+        },
+        {
+          "item": 869,
+          "amount": 1
+        },
+        {
+          "item": 59,
+          "amount": 5
+        }
+      ],
+      "reward_tables": [
+        {
+          "kind": "main",
+          "draws": 6,
+          "condition": null,
+          "items": [
+            {
+              "chance": 5,
+              "item": 932,
+              "amount": 1
+            },
+            {
+              "chance": 10,
+              "item": 931,
+              "amount": 1
+            },
+            {
+              "chance": 8,
+              "item": 930,
+              "amount": 2
+            },
+            {
+              "chance": 8,
+              "item": 929,
+              "amount": 3
+            },
+            {
+              "chance": 15,
+              "item": 719,
+              "amount": 1
+            },
+            {
+              "chance": 10,
+              "item": 716,
+              "amount": 1
+            },
+            {
+              "chance": 6,
+              "item": 727,
+              "amount": 1
+            },
+            {
+              "chance": 6,
+              "item": 721,
+              "amount": 1
+            },
+            {
+              "chance": 6,
+              "item": 723,
+              "amount": 1
+            },
+            {
+              "chance": 8,
+              "item": 288,
+              "amount": 1
+            },
+            {
+              "chance": 6,
+              "item": 749,
+              "amount": 2
+            },
+            {
+              "chance": 7,
+              "item": 728,
+              "amount": 1
+            },
+            {
+              "chance": 5,
+              "item": 302,
+              "amount": 1
+            }
+          ]
+        }
+      ],
+      "large_monsters": [
+        {
+          "monster": 54,
+          "quantity": 1,
+          "power": 31,
+          "multipliers": {
+            "hp": 2.5,
+            "attack": 5,
+            "defense": 0.6,
+            "status": 2.5
+          },
+          "crown_chances": {
+            "mini": 0,
+            "silver": 0,
+            "gold": 1
+          },
+          "spawns": [
+            {
+              "area": 6,
+              "x": 79.4,
+              "y": 19.8
+            }
+          ]
+        }
+      ],
+      "monster_size": {
+        "modifier": 120,
+        "min": 120,
+        "max": 138
+      },
+      "small_monsters": [
+        {
+          "monster": 35,
+          "max_quantity": 3,
+          "total_quantity": 3
+        }
+      ],
+      "requires": null,
+      "urgent": false,
+      "scales_flinch": true,
+      "japan_only": true
+    },
+    {
+      "id": 60003,
+      "hub": "event",
+      "rank": "g-rank",
+      "stars": 10,
+      "map": 6,
+      "fee": 1750,
+      "reward": 21000,
+      "penalty": 7000,
+      "clear_points": 1800,
+      "time_limit_minutes": 50,
+      "target": {
+        "monster": 37,
+        "amount": 1
+      },
+      "supplies": [
+        {
+          "item": 863,
+          "amount": 1
+        },
+        {
+          "item": 863,
+          "amount": 1
+        },
+        {
+          "item": 863,
+          "amount": 1
+        },
+        {
+          "item": 863,
+          "amount": 1
+        },
+        {
+          "item": 867,
+          "amount": 2
+        },
+        {
+          "item": 867,
+          "amount": 2
+        },
+        {
+          "item": 864,
+          "amount": 3
+        },
+        {
+          "item": 864,
+          "amount": 3
+        },
+        {
+          "item": 864,
+          "amount": 3
+        },
+        {
+          "item": 864,
+          "amount": 3
+        },
+        {
+          "item": 865,
+          "amount": 2
+        },
+        {
+          "item": 865,
+          "amount": 2
+        },
+        {
+          "item": 865,
+          "amount": 2
+        },
+        {
+          "item": 865,
+          "amount": 2
+        },
+        {
+          "item": 64,
+          "amount": 2
+        },
+        {
+          "item": 64,
+          "amount": 2
+        },
+        {
+          "item": 96,
+          "amount": 1
+        },
+        {
+          "item": 97,
+          "amount": 99
+        },
+        {
+          "item": 99,
+          "amount": 30
+        },
+        {
+          "item": 131,
+          "amount": 20
+        },
+        {
+          "item": 129,
+          "amount": 10
+        },
+        {
+          "item": 24,
+          "amount": 1
+        }
+      ],
+      "reward_tables": [
+        {
+          "kind": "main",
+          "draws": 6,
+          "condition": null,
+          "items": [
+            {
+              "chance": 5,
+              "item": 932,
+              "amount": 2
+            },
+            {
+              "chance": 8,
+              "item": 932,
+              "amount": 1
+            },
+            {
+              "chance": 4,
+              "item": 931,
+              "amount": 2
+            },
+            {
+              "chance": 4,
+              "item": 930,
+              "amount": 3
+            },
+            {
+              "chance": 4,
+              "item": 929,
+              "amount": 4
+            },
+            {
+              "chance": 8,
+              "item": 390,
+              "amount": 1
+            },
+            {
+              "chance": 6,
+              "item": 394,
+              "amount": 1
+            },
+            {
+              "chance": 5,
+              "item": 275,
+              "amount": 2
+            },
+            {
+              "chance": 6,
+              "item": 392,
+              "amount": 1
+            },
+            {
+              "chance": 5,
+              "item": 447,
+              "amount": 2
+            },
+            {
+              "chance": 10,
+              "item": 450,
+              "amount": 1
+            },
+            {
+              "chance": 10,
+              "item": 452,
+              "amount": 1
+            },
+            {
+              "chance": 1,
+              "item": 525,
+              "amount": 1
+            },
+            {
+              "chance": 5,
+              "item": 531,
+              "amount": 1
+            },
+            {
+              "chance": 5,
+              "item": 547,
+              "amount": 1
+            },
+            {
+              "chance": 14,
+              "item": 537,
+              "amount": 1
+            }
+          ]
+        },
+        {
+          "kind": "extra",
+          "draws": 1,
+          "condition": null,
+          "items": [
+            {
+              "chance": 60,
+              "item": 387,
+              "amount": 3
+            },
+            {
+              "chance": 40,
+              "item": 384,
+              "amount": 3
+            }
+          ]
+        },
+        {
+          "kind": "extra",
+          "draws": 1,
+          "condition": null,
+          "items": [
+            {
+              "chance": 100,
+              "item": 446,
+              "amount": 3
+            }
+          ]
+        },
+        {
+          "kind": "extra",
+          "draws": 1,
+          "condition": null,
+          "items": [
+            {
+              "chance": 100,
+              "item": 534,
+              "amount": 3
+            }
+          ]
+        }
+      ],
+      "large_monsters": [
+        {
+          "monster": 6,
+          "quantity": 1,
+          "power": 31,
+          "multipliers": {
+            "hp": 1.35,
+            "attack": 3.8,
+            "defense": 0.7,
+            "status": 2.4
+          },
+          "crown_chances": {
+            "mini": 0,
+            "silver": 0.169921875,
+            "gold": 0
+          },
+          "spawns": [
+            {
+              "area": 9,
+              "x": 84.6,
+              "y": 97
+            }
+          ]
+        },
+        {
+          "monster": 52,
+          "quantity": 1,
+          "power": 31,
+          "multipliers": {
+            "hp": 1.35,
+            "attack": 3.8,
+            "defense": 0.7,
+            "status": 2.4
+          },
+          "crown_chances": {
+            "mini": 0,
+            "silver": 0.15234375,
+            "gold": 0
+          },
+          "spawns": [
+            {
+              "area": 10,
+              "x": 91.9,
+              "y": 13.7
+            }
+          ]
+        },
+        {
+          "monster": 37,
+          "quantity": 1,
+          "power": 31,
+          "multipliers": {
+            "hp": 1.35,
+            "attack": 3.8,
+            "defense": 0.7,
+            "status": 2.4
+          },
+          "crown_chances": {
+            "mini": 0,
+            "silver": 0.111328125,
+            "gold": 0
+          },
+          "spawns": [
+            {
+              "area": 3,
+              "x": 77.8,
+              "y": 43.2
+            }
+          ]
+        }
+      ],
+      "monster_size": {
+        "modifier": 105,
+        "min": 105,
+        "max": 120
+      },
+      "small_monsters": [
+        {
+          "monster": 12,
+          "max_quantity": 0,
+          "total_quantity": 0,
+          "endless": true,
+          "spawns": [
+            {
+              "area": 1,
+              "x": 110.5,
+              "y": 119.4,
+              "quantity": 99,
+              "endless": true
+            },
+            {
+              "area": 1,
+              "x": 110.3,
+              "y": 122,
+              "quantity": 99,
+              "endless": true
+            }
+          ]
+        },
+        {
+          "monster": 19,
+          "max_quantity": 13,
+          "total_quantity": 49,
+          "spawns": [
+            {
+              "area": 1,
+              "x": 108.4,
+              "y": 105.2,
+              "quantity": 10
+            },
+            {
+              "area": 3,
+              "x": 77.3,
+              "y": 50.4,
+              "quantity": 10
+            },
+            {
+              "area": 6,
+              "x": 97.3,
+              "y": 60.3,
+              "quantity": 10
+            },
+            {
+              "area": 7,
+              "x": 77.8,
+              "y": 61.8,
+              "quantity": 10
+            },
+            {
+              "area": 7,
+              "x": 76.6,
+              "y": 63.4,
+              "quantity": 3
+            },
+            {
+              "area": 8,
+              "x": 48.7,
+              "y": 92.1,
+              "quantity": 3
+            }
+          ]
+        },
+        {
+          "monster": 62,
+          "max_quantity": 3,
+          "total_quantity": 9,
+          "spawns": [
+            {
+              "area": 2,
+              "x": 121.8,
+              "y": 55,
+              "quantity": 2
+            },
+            {
+              "area": 2,
+              "x": 126.4,
+              "y": 63.9,
+              "quantity": 1
+            },
+            {
+              "area": 3,
+              "x": 87.9,
+              "y": 50,
+              "quantity": 2
+            },
+            {
+              "area": 5,
+              "x": 64,
+              "y": 120.5,
+              "quantity": 2
+            },
+            {
+              "area": 5,
+              "x": 68.8,
+              "y": 123.1,
+              "quantity": 1
+            },
+            {
+              "area": 9,
+              "x": 77.9,
+              "y": 94.1,
+              "quantity": 1
+            }
+          ]
+        },
+        {
+          "monster": 66,
+          "max_quantity": 3,
+          "total_quantity": 8,
+          "spawns": [
+            {
+              "area": 4,
+              "x": 23.8,
+              "y": 80.9,
+              "quantity": 1
+            },
+            {
+              "area": 4,
+              "x": 25.5,
+              "y": 71.6,
+              "quantity": 1
+            },
+            {
+              "area": 6,
+              "x": 97,
+              "y": 88.4,
+              "quantity": 2
+            },
+            {
+              "area": 9,
+              "x": 78.7,
+              "y": 98.1,
+              "quantity": 1
+            },
+            {
+              "area": 10,
+              "x": 97.5,
+              "y": 23.5,
+              "quantity": 1
+            },
+            {
+              "area": 10,
+              "x": 87.4,
+              "y": 16.7,
+              "quantity": 2
+            }
+          ]
+        },
+        {
+          "monster": 24,
+          "max_quantity": 4,
+          "total_quantity": 7,
+          "spawns": [
+            {
+              "area": 7,
+              "x": 74.8,
+              "y": 66.1,
+              "quantity": 4
+            },
+            {
+              "area": 8,
+              "x": 43.4,
+              "y": 84.5,
+              "quantity": 3
+            }
+          ]
+        }
+      ],
+      "requires": null,
+      "urgent": false,
+      "scales_flinch": true,
+      "japan_only": true
+    },
+    {
+      "id": 60004,
+      "hub": "event",
+      "rank": "g-rank",
+      "stars": 11,
+      "map": 27,
+      "fee": 1250,
+      "reward": 15000,
+      "penalty": 5000,
+      "clear_points": 2000,
+      "time_limit_minutes": 50,
+      "target": {
+        "monster": 14,
+        "amount": 1
+      },
+      "supplies": [
+        {
+          "item": 863,
+          "amount": 1
+        },
+        {
+          "item": 863,
+          "amount": 1
+        },
+        {
+          "item": 863,
+          "amount": 1
+        },
+        {
+          "item": 863,
+          "amount": 1
+        },
+        {
+          "item": 867,
+          "amount": 2
+        },
+        {
+          "item": 867,
+          "amount": 2
+        },
+        {
+          "item": 864,
+          "amount": 3
+        },
+        {
+          "item": 864,
+          "amount": 3
+        },
+        {
+          "item": 864,
+          "amount": 3
+        },
+        {
+          "item": 864,
+          "amount": 3
+        },
+        {
+          "item": 865,
+          "amount": 2
+        },
+        {
+          "item": 865,
+          "amount": 2
+        },
+        {
+          "item": 865,
+          "amount": 2
+        },
+        {
+          "item": 865,
+          "amount": 2
+        },
+        {
+          "item": 64,
+          "amount": 1
+        },
+        {
+          "item": 64,
+          "amount": 1
+        },
+        {
+          "item": 21,
+          "amount": 1
+        },
+        {
+          "item": 21,
+          "amount": 1
+        },
+        {
+          "item": 21,
+          "amount": 1
+        },
+        {
+          "item": 21,
+          "amount": 1
+        },
+        {
+          "item": 96,
+          "amount": 1
+        },
+        {
+          "item": 97,
+          "amount": 99
+        },
+        {
+          "item": 99,
+          "amount": 30
+        },
+        {
+          "item": 131,
+          "amount": 20
+        },
+        {
+          "item": 129,
+          "amount": 10
+        },
+        {
+          "item": 66,
+          "amount": 2
+        },
+        {
+          "item": 66,
+          "amount": 2
+        }
+      ],
+      "reward_tables": [
+        {
+          "kind": "main",
+          "draws": 6,
+          "condition": null,
+          "items": [
+            {
+              "chance": 5,
+              "item": 935,
+              "amount": 1
+            },
+            {
+              "chance": 10,
+              "item": 934,
+              "amount": 2
+            },
+            {
+              "chance": 8,
+              "item": 933,
+              "amount": 3
+            },
+            {
+              "chance": 20,
+              "item": 642,
+              "amount": 1
+            },
+            {
+              "chance": 22,
+              "item": 639,
+              "amount": 1
+            },
+            {
+              "chance": 6,
+              "item": 644,
+              "amount": 1
+            },
+            {
+              "chance": 12,
+              "item": 636,
+              "amount": 1
+            },
+            {
+              "chance": 9,
+              "item": 286,
+              "amount": 2
+            },
+            {
+              "chance": 8,
+              "item": 301,
+              "amount": 1
+            }
+          ]
+        }
+      ],
+      "large_monsters": [
+        {
+          "monster": 14,
+          "quantity": 1,
+          "power": 31,
+          "multipliers": {
+            "hp": 2.5,
+            "attack": 5,
+            "defense": 0.6,
+            "status": 2.5
+          },
+          "crown_chances": {
+            "mini": 0,
+            "silver": 0.6630859375,
+            "gold": 0.3369140625
+          },
+          "spawns": [
+            {
+              "area": 10,
+              "x": 44.4,
+              "y": 20.3
+            }
+          ]
+        }
+      ],
+      "monster_size": {
+        "modifier": 134,
+        "min": 134,
+        "max": 154
+      },
+      "small_monsters": [
+        {
+          "monster": 13,
+          "max_quantity": 4,
+          "total_quantity": 10,
+          "spawns": [
+            {
+              "area": 2,
+              "x": 95.7,
+              "y": 128.8,
+              "quantity": 2
+            },
+            {
+              "area": 2,
+              "x": 94.7,
+              "y": 112.3,
+              "quantity": 2
+            },
+            {
+              "area": 4,
+              "x": 113.8,
+              "y": 35,
+              "quantity": 1
+            },
+            {
+              "area": 4,
+              "x": 106.4,
+              "y": 31.4,
+              "quantity": 1
+            },
+            {
+              "area": 10,
+              "x": 46.2,
+              "y": 23.8,
+              "quantity": 4
+            }
+          ]
+        },
+        {
+          "monster": 23,
+          "max_quantity": 3,
+          "total_quantity": 7,
+          "spawns": [
+            {
+              "area": 6,
+              "x": 78,
+              "y": 138.4,
+              "quantity": 1
+            },
+            {
+              "area": 6,
+              "x": 73.6,
+              "y": 138.7,
+              "quantity": 1
+            },
+            {
+              "area": 6,
+              "x": 72.1,
+              "y": 146,
+              "quantity": 1
+            },
+            {
+              "area": 11,
+              "x": 15.7,
+              "y": 26.1,
+              "quantity": 1
+            },
+            {
+              "area": 11,
+              "x": 12.6,
+              "y": 25.6,
+              "quantity": 1
+            },
+            {
+              "area": 11,
+              "x": 15.1,
+              "y": 19.7,
+              "quantity": 1
+            },
+            {
+              "area": 3,
+              "x": 92.6,
+              "y": 65.9,
+              "quantity": 1
+            }
+          ]
+        },
+        {
+          "monster": 9,
+          "max_quantity": 3,
+          "total_quantity": 5,
+          "spawns": [
+            {
+              "area": 9,
+              "x": 45.3,
+              "y": 42.8,
+              "quantity": 1
+            },
+            {
+              "area": 9,
+              "x": 42.2,
+              "y": 39.5,
+              "quantity": 1
+            },
+            {
+              "area": 9,
+              "x": 40.3,
+              "y": 42.2,
+              "quantity": 1
+            }
+          ]
+        },
+        {
+          "monster": 25,
+          "max_quantity": 3,
+          "total_quantity": 5,
+          "spawns": [
+            {
+              "area": 8,
+              "x": 22.4,
+              "y": 80.5,
+              "quantity": 1
+            },
+            {
+              "area": 8,
+              "x": 25.2,
+              "y": 83.5,
+              "quantity": 1
+            },
+            {
+              "area": 1,
+              "x": 138.1,
+              "y": 89.9,
+              "quantity": 2
+            },
+            {
+              "area": 1,
+              "x": 144.7,
+              "y": 84.1,
+              "quantity": 1
+            }
+          ]
+        },
+        {
+          "monster": 19,
+          "max_quantity": 0,
+          "total_quantity": 0,
+          "endless": true,
+          "spawns": [
+            {
+              "area": 1,
+              "x": 144,
+              "y": 93.5,
+              "quantity": 99,
+              "endless": true
+            },
+            {
+              "area": 10,
+              "x": 41.8,
+              "y": 14.8,
+              "quantity": 99,
+              "endless": true
+            }
+          ]
+        },
+        {
+          "monster": 56,
+          "max_quantity": 2,
+          "total_quantity": 2,
+          "spawns": [
+            {
+              "area": 5,
+              "x": 69.9,
+              "y": 25.9,
+              "quantity": 1
+            },
+            {
+              "area": 5,
+              "x": 71.9,
+              "y": 27.8,
+              "quantity": 1
+            }
+          ]
+        },
+        {
+          "monster": 34,
+          "max_quantity": 3,
+          "total_quantity": 3,
+          "spawns": [
+            {
+              "area": 7,
+              "x": 61.7,
+              "y": 88.1,
+              "quantity": 3
+            }
+          ]
+        },
+        {
+          "monster": 66,
+          "max_quantity": 1,
+          "total_quantity": 1,
+          "spawns": [
+            {
+              "area": 3,
+              "x": 86.7,
+              "y": 71.3,
+              "quantity": 1
+            }
+          ]
+        }
+      ],
+      "requires": null,
+      "urgent": false,
+      "scales_flinch": true,
+      "japan_only": true
+    },
+    {
+      "id": 60005,
+      "hub": "event",
+      "rank": "g-rank",
+      "stars": 11,
+      "map": 11,
+      "fee": 1850,
+      "reward": 22200,
+      "penalty": 7400,
+      "clear_points": 2100,
+      "time_limit_minutes": 50,
+      "target": {
+        "monster": 33,
+        "amount": 1
+      },
+      "supplies": [
+        {
+          "item": 863,
+          "amount": 1
+        },
+        {
+          "item": 863,
+          "amount": 1
+        },
+        {
+          "item": 863,
+          "amount": 1
+        },
+        {
+          "item": 863,
+          "amount": 1
+        },
+        {
+          "item": 867,
+          "amount": 2
+        },
+        {
+          "item": 867,
+          "amount": 2
+        },
+        {
+          "item": 864,
+          "amount": 3
+        },
+        {
+          "item": 864,
+          "amount": 3
+        },
+        {
+          "item": 864,
+          "amount": 3
+        },
+        {
+          "item": 864,
+          "amount": 3
+        },
+        {
+          "item": 865,
+          "amount": 2
+        },
+        {
+          "item": 865,
+          "amount": 2
+        },
+        {
+          "item": 865,
+          "amount": 2
+        },
+        {
+          "item": 865,
+          "amount": 2
+        },
+        {
+          "item": 64,
+          "amount": 1
+        },
+        {
+          "item": 64,
+          "amount": 1
+        },
+        {
+          "item": 22,
+          "amount": 1
+        },
+        {
+          "item": 22,
+          "amount": 1
+        },
+        {
+          "item": 22,
+          "amount": 1
+        },
+        {
+          "item": 22,
+          "amount": 1
+        },
+        {
+          "item": 96,
+          "amount": 1
+        },
+        {
+          "item": 97,
+          "amount": 99
+        },
+        {
+          "item": 99,
+          "amount": 30
+        },
+        {
+          "item": 131,
+          "amount": 20
+        },
+        {
+          "item": 129,
+          "amount": 10
+        },
+        {
+          "item": 24,
+          "amount": 1
+        }
+      ],
+      "reward_tables": [
+        {
+          "kind": "main",
+          "draws": 5,
+          "condition": null,
+          "items": [
+            {
+              "chance": 5,
+              "item": 935,
+              "amount": 2
+            },
+            {
+              "chance": 8,
+              "item": 935,
+              "amount": 1
+            },
+            {
+              "chance": 4,
+              "item": 934,
+              "amount": 3
+            },
+            {
+              "chance": 3,
+              "item": 933,
+              "amount": 4
+            },
+            {
+              "chance": 2,
+              "item": 583,
+              "amount": 1
+            },
+            {
+              "chance": 5,
+              "item": 582,
+              "amount": 1
+            },
+            {
+              "chance": 15,
+              "item": 278,
+              "amount": 1
+            },
+            {
+              "chance": 18,
+              "item": 580,
+              "amount": 1
+            },
+            {
+              "chance": 5,
+              "item": 687,
+              "amount": 1
+            },
+            {
+              "chance": 10,
+              "item": 685,
+              "amount": 1
+            },
+            {
+              "chance": 12,
+              "item": 689,
+              "amount": 1
+            },
+            {
+              "chance": 10,
+              "item": 690,
+              "amount": 1
+            },
+            {
+              "chance": 3,
+              "item": 217,
+              "amount": 1
+            }
+          ]
+        },
+        {
+          "kind": "extra",
+          "draws": 1,
+          "condition": null,
+          "items": [
+            {
+              "chance": 100,
+              "item": 580,
+              "amount": 3
+            }
+          ]
+        },
+        {
+          "kind": "extra",
+          "draws": 1,
+          "condition": null,
+          "items": [
+            {
+              "chance": 70,
+              "item": 685,
+              "amount": 2
+            },
+            {
+              "chance": 30,
+              "item": 687,
+              "amount": 2
+            }
+          ]
+        }
+      ],
+      "large_monsters": [
+        {
+          "monster": 15,
+          "quantity": 1,
+          "power": 29,
+          "multipliers": {
+            "hp": 1.25,
+            "attack": 3.7,
+            "defense": 0.7,
+            "status": 2.3
+          },
+          "crown_chances": {
+            "mini": 0,
+            "silver": 0.900390625,
+            "gold": 0.099609375
+          },
+          "spawns": [
+            {
+              "area": 8,
+              "x": 113.1,
+              "y": 47.7
+            }
+          ]
+        },
+        {
+          "monster": 33,
+          "quantity": 1,
+          "power": 29,
+          "multipliers": {
+            "hp": 1.25,
+            "attack": 3.7,
+            "defense": 0.7,
+            "status": 2.3
+          },
+          "crown_chances": {
+            "mini": 0,
+            "silver": 0.134765625,
+            "gold": 0
+          },
+          "spawns": [
+            {
+              "area": 8,
+              "x": 114.3,
+              "y": 34.1
+            }
+          ]
+        }
+      ],
+      "monster_size": {
+        "modifier": 118,
+        "min": 118,
+        "max": 135
+      },
+      "small_monsters": [
+        {
+          "monster": 35,
+          "max_quantity": 3,
+          "total_quantity": 8,
+          "spawns": [
+            {
+              "area": 2,
+              "x": 77.8,
+              "y": 62.8,
+              "quantity": 2
+            },
+            {
+              "area": 2,
+              "x": 76.2,
+              "y": 62,
+              "quantity": 1
+            },
+            {
+              "area": 6,
+              "x": 79.8,
+              "y": 21,
+              "quantity": 1
+            },
+            {
+              "area": 6,
+              "x": 75.5,
+              "y": 23.3,
+              "quantity": 1
+            },
+            {
+              "area": 6,
+              "x": 84.2,
+              "y": 23.8,
+              "quantity": 1
+            }
+          ]
+        },
+        {
+          "monster": 56,
+          "max_quantity": 13,
+          "total_quantity": 13,
+          "spawns": [
+            {
+              "area": 3,
+              "x": 45,
+              "y": 91.5,
+              "quantity": 3
+            }
+          ]
+        },
+        {
+          "monster": 69,
+          "max_quantity": 20,
+          "total_quantity": 20,
+          "spawns": [
+            {
+              "area": 4,
+              "x": 16.7,
+              "y": 124,
+              "quantity": 10
+            },
+            {
+              "area": 4,
+              "x": 20.3,
+              "y": 122.5,
+              "quantity": 10
+            }
+          ]
+        },
+        {
+          "monster": 61,
+          "max_quantity": 3,
+          "total_quantity": 6,
+          "spawns": [
+            {
+              "area": 4,
+              "x": 30.3,
+              "y": 109.5,
+              "quantity": 3
+            },
+            {
+              "area": 8,
+              "x": 113.4,
+              "y": 44,
+              "quantity": 2
+            },
+            {
+              "area": 8,
+              "x": 112.7,
+              "y": 58,
+              "quantity": 1
+            }
+          ]
+        },
+        {
+          "monster": 9,
+          "max_quantity": 16,
+          "total_quantity": 16,
+          "spawns": [
+            {
+              "area": 5,
+              "x": 44.6,
+              "y": 52.6,
+              "quantity": 10
+            },
+            {
+              "area": 5,
+              "x": 39.4,
+              "y": 50.3,
+              "quantity": 3
+            },
+            {
+              "area": 5,
+              "x": 45.2,
+              "y": 43.7,
+              "quantity": 3
+            }
+          ]
+        },
+        {
+          "monster": 70,
+          "max_quantity": 6,
+          "total_quantity": 6,
+          "spawns": [
+            {
+              "area": 7,
+              "x": 77.6,
+              "y": 117,
+              "quantity": 3
+            },
+            {
+              "area": 7,
+              "x": 77.2,
+              "y": 118.5,
+              "quantity": 3
+            }
+          ]
+        },
+        {
+          "monster": 19,
+          "max_quantity": 10,
+          "total_quantity": 10,
+          "spawns": [
+            {
+              "area": 7,
+              "x": 78.3,
+              "y": 106,
+              "quantity": 10
+            }
+          ]
+        }
+      ],
+      "requires": null,
+      "urgent": false,
+      "scales_flinch": true,
+      "japan_only": true
+    },
+    {
+      "id": 60006,
+      "hub": "event",
+      "rank": "g-rank",
+      "stars": 11,
+      "map": 5,
+      "fee": 1650,
+      "reward": 19500,
+      "penalty": 6500,
+      "clear_points": 2200,
+      "time_limit_minutes": 50,
+      "target": {
+        "monster": 65,
+        "amount": 1
+      },
+      "supplies": [
+        {
+          "item": 863,
+          "amount": 1
+        },
+        {
+          "item": 863,
+          "amount": 1
+        },
+        {
+          "item": 863,
+          "amount": 1
+        },
+        {
+          "item": 863,
+          "amount": 1
+        },
+        {
+          "item": 867,
+          "amount": 2
+        },
+        {
+          "item": 867,
+          "amount": 2
+        },
+        {
+          "item": 864,
+          "amount": 3
+        },
+        {
+          "item": 864,
+          "amount": 3
+        },
+        {
+          "item": 864,
+          "amount": 3
+        },
+        {
+          "item": 864,
+          "amount": 3
+        },
+        {
+          "item": 865,
+          "amount": 2
+        },
+        {
+          "item": 865,
+          "amount": 2
+        },
+        {
+          "item": 865,
+          "amount": 2
+        },
+        {
+          "item": 865,
+          "amount": 2
+        },
+        {
+          "item": 64,
+          "amount": 1
+        },
+        {
+          "item": 64,
+          "amount": 1
+        },
+        {
+          "item": 21,
+          "amount": 1
+        },
+        {
+          "item": 21,
+          "amount": 1
+        },
+        {
+          "item": 21,
+          "amount": 1
+        },
+        {
+          "item": 21,
+          "amount": 1
+        },
+        {
+          "item": 96,
+          "amount": 1
+        },
+        {
+          "item": 97,
+          "amount": 99
+        },
+        {
+          "item": 99,
+          "amount": 30
+        },
+        {
+          "item": 131,
+          "amount": 20
+        },
+        {
+          "item": 129,
+          "amount": 10
+        },
+        {
+          "item": 88,
+          "amount": 5
+        },
+        {
+          "item": 88,
+          "amount": 5
+        },
+        {
+          "item": 12,
+          "amount": 1
+        },
+        {
+          "item": 12,
+          "amount": 1
+        },
+        {
+          "item": 59,
+          "amount": 5
+        }
+      ],
+      "reward_tables": [
+        {
+          "kind": "main",
+          "draws": 6,
+          "condition": null,
+          "items": [
+            {
+              "chance": 5,
+              "item": 938,
+              "amount": 1
+            },
+            {
+              "chance": 10,
+              "item": 937,
+              "amount": 1
+            },
+            {
+              "chance": 12,
+              "item": 743,
+              "amount": 1
+            },
+            {
+              "chance": 15,
+              "item": 758,
+              "amount": 1
+            },
+            {
+              "chance": 6,
+              "item": 761,
+              "amount": 1
+            },
+            {
+              "chance": 6,
+              "item": 764,
+              "amount": 1
+            },
+            {
+              "chance": 12,
+              "item": 745,
+              "amount": 1
+            },
+            {
+              "chance": 5,
+              "item": 759,
+              "amount": 2
+            },
+            {
+              "chance": 5,
+              "item": 747,
+              "amount": 2
+            },
+            {
+              "chance": 6,
+              "item": 288,
+              "amount": 1
+            },
+            {
+              "chance": 6,
+              "item": 749,
+              "amount": 2
+            },
+            {
+              "chance": 7,
+              "item": 748,
+              "amount": 1
+            },
+            {
+              "chance": 5,
+              "item": 302,
+              "amount": 1
+            }
+          ]
+        }
+      ],
+      "large_monsters": [
+        {
+          "monster": 65,
+          "quantity": 1,
+          "power": 30,
+          "multipliers": {
+            "hp": 2,
+            "attack": 5,
+            "defense": 0.6,
+            "status": 2.5
+          },
+          "crown_chances": {
+            "mini": 0,
+            "silver": 0.6259765625,
+            "gold": 0.3740234375
+          },
+          "spawns": [
+            {
+              "area": 8,
+              "x": 92.4,
+              "y": 25.7
+            }
+          ]
+        }
+      ],
+      "monster_size": {
+        "modifier": 122,
+        "min": 122,
+        "max": 140
+      },
+      "small_monsters": [],
+      "requires": null,
+      "urgent": false,
+      "scales_flinch": true,
+      "japan_only": true
+    },
+    {
+      "id": 60007,
+      "hub": "event",
+      "rank": "g-rank",
+      "stars": 10,
+      "map": 9,
+      "fee": 2450,
+      "reward": 29400,
+      "penalty": 9800,
+      "clear_points": 2000,
+      "time_limit_minutes": 50,
+      "target": {
+        "monster": 11,
+        "amount": 1
+      },
+      "supplies": [
+        {
+          "item": 863,
+          "amount": 1
+        },
+        {
+          "item": 863,
+          "amount": 1
+        },
+        {
+          "item": 863,
+          "amount": 1
+        },
+        {
+          "item": 863,
+          "amount": 1
+        },
+        {
+          "item": 867,
+          "amount": 2
+        },
+        {
+          "item": 867,
+          "amount": 2
+        },
+        {
+          "item": 864,
+          "amount": 3
+        },
+        {
+          "item": 864,
+          "amount": 3
+        },
+        {
+          "item": 864,
+          "amount": 3
+        },
+        {
+          "item": 864,
+          "amount": 3
+        },
+        {
+          "item": 865,
+          "amount": 2
+        },
+        {
+          "item": 865,
+          "amount": 2
+        },
+        {
+          "item": 865,
+          "amount": 2
+        },
+        {
+          "item": 865,
+          "amount": 2
+        },
+        {
+          "item": 64,
+          "amount": 2
+        },
+        {
+          "item": 64,
+          "amount": 2
+        },
+        {
+          "item": 96,
+          "amount": 1
+        },
+        {
+          "item": 97,
+          "amount": 99
+        },
+        {
+          "item": 99,
+          "amount": 30
+        },
+        {
+          "item": 131,
+          "amount": 20
+        },
+        {
+          "item": 129,
+          "amount": 10
+        }
+      ],
+      "reward_tables": [
+        {
+          "kind": "main",
+          "draws": 6,
+          "condition": null,
+          "items": [
+            {
+              "chance": 5,
+              "item": 938,
+              "amount": 2
+            },
+            {
+              "chance": 8,
+              "item": 938,
+              "amount": 1
+            },
+            {
+              "chance": 12,
+              "item": 937,
+              "amount": 2
+            },
+            {
+              "chance": 2,
+              "item": 675,
+              "amount": 1
+            },
+            {
+              "chance": 2,
+              "item": 199,
+              "amount": 1
+            },
+            {
+              "chance": 10,
+              "item": 500,
+              "amount": 1
+            },
+            {
+              "chance": 7,
+              "item": 672,
+              "amount": 1
+            },
+            {
+              "chance": 4,
+              "item": 669,
+              "amount": 1
+            },
+            {
+              "chance": 2,
+              "item": 583,
+              "amount": 1
+            },
+            {
+              "chance": 5,
+              "item": 582,
+              "amount": 1
+            },
+            {
+              "chance": 18,
+              "item": 278,
+              "amount": 1
+            },
+            {
+              "chance": 1,
+              "item": 553,
+              "amount": 1
+            },
+            {
+              "chance": 4,
+              "item": 552,
+              "amount": 1
+            },
+            {
+              "chance": 6,
+              "item": 561,
+              "amount": 1
+            },
+            {
+              "chance": 6,
+              "item": 558,
+              "amount": 1
+            },
+            {
+              "chance": 8,
+              "item": 556,
+              "amount": 1
+            }
+          ]
+        },
+        {
+          "kind": "extra",
+          "draws": 1,
+          "condition": null,
+          "items": [
+            {
+              "chance": 100,
+              "item": 497,
+              "amount": 3
+            }
+          ]
+        },
+        {
+          "kind": "extra",
+          "draws": 1,
+          "condition": null,
+          "items": [
+            {
+              "chance": 100,
+              "item": 586,
+              "amount": 3
+            }
+          ]
+        },
+        {
+          "kind": "extra",
+          "draws": 1,
+          "condition": null,
+          "items": [
+            {
+              "chance": 100,
+              "item": 550,
+              "amount": 3
+            }
+          ]
+        }
+      ],
+      "large_monsters": [
+        {
+          "monster": 48,
+          "quantity": 1,
+          "power": 29,
+          "multipliers": {
+            "hp": 1.25,
+            "attack": 3.7,
+            "defense": 0.7,
+            "status": 2.3
+          },
+          "crown_chances": {
+            "mini": 0,
+            "silver": 0.28125,
+            "gold": 0
+          },
+          "spawns": [
+            {
+              "area": 1,
+              "x": 63,
+              "y": 42.8
+            }
+          ]
+        },
+        {
+          "monster": 45,
+          "quantity": 1,
+          "power": 29,
+          "multipliers": {
+            "hp": 1.25,
+            "attack": 3.7,
+            "defense": 0.7,
+            "status": 2.3
+          },
+          "crown_chances": {
+            "mini": 0,
+            "silver": 0.10546875,
+            "gold": 0
+          },
+          "spawns": [
+            {
+              "area": 1,
+              "x": 73.6,
+              "y": 53.1
+            }
+          ]
+        },
+        {
+          "monster": 11,
+          "quantity": 1,
+          "power": 29,
+          "multipliers": {
+            "hp": 1.25,
+            "attack": 3.7,
+            "defense": 0.7,
+            "status": 2.3
+          },
+          "crown_chances": {
+            "mini": 0,
+            "silver": 0.15234375,
+            "gold": 0
+          },
+          "spawns": [
+            {
+              "area": 1,
+              "x": 74.7,
+              "y": 48.6
+            }
+          ]
+        }
+      ],
+      "monster_size": {
+        "modifier": 104,
+        "min": 104,
+        "max": 119
+      },
+      "small_monsters": [],
+      "requires": null,
+      "urgent": false,
+      "scales_flinch": true,
+      "japan_only": true
+    },
+    {
+      "id": 60008,
+      "hub": "event",
+      "rank": "g-rank",
+      "stars": 11,
+      "map": 9,
+      "fee": 1250,
+      "reward": 15000,
+      "penalty": 5000,
+      "clear_points": 2000,
+      "time_limit_minutes": 50,
+      "target": {
+        "monster": 75,
+        "amount": 1
+      },
+      "supplies": [
+        {
+          "item": 863,
+          "amount": 1
+        },
+        {
+          "item": 863,
+          "amount": 1
+        },
+        {
+          "item": 863,
+          "amount": 1
+        },
+        {
+          "item": 863,
+          "amount": 1
+        },
+        {
+          "item": 867,
+          "amount": 2
+        },
+        {
+          "item": 867,
+          "amount": 2
+        },
+        {
+          "item": 864,
+          "amount": 3
+        },
+        {
+          "item": 864,
+          "amount": 3
+        },
+        {
+          "item": 864,
+          "amount": 3
+        },
+        {
+          "item": 864,
+          "amount": 3
+        },
+        {
+          "item": 865,
+          "amount": 2
+        },
+        {
+          "item": 865,
+          "amount": 2
+        },
+        {
+          "item": 865,
+          "amount": 2
+        },
+        {
+          "item": 865,
+          "amount": 2
+        },
+        {
+          "item": 64,
+          "amount": 1
+        },
+        {
+          "item": 64,
+          "amount": 1
+        },
+        {
+          "item": 96,
+          "amount": 1
+        },
+        {
+          "item": 97,
+          "amount": 99
+        },
+        {
+          "item": 99,
+          "amount": 30
+        },
+        {
+          "item": 131,
+          "amount": 20
+        },
+        {
+          "item": 129,
+          "amount": 10
+        },
+        {
+          "item": 869,
+          "amount": 1
+        },
+        {
+          "item": 869,
+          "amount": 1
+        }
+      ],
+      "reward_tables": [
+        {
+          "kind": "main",
+          "draws": 6,
+          "condition": null,
+          "items": [
+            {
+              "chance": 5,
+              "item": 939,
+              "amount": 1
+            },
+            {
+              "chance": 7,
+              "item": 905,
+              "amount": 1
+            },
+            {
+              "chance": 15,
+              "item": 599,
+              "amount": 1
+            },
+            {
+              "chance": 24,
+              "item": 595,
+              "amount": 1
+            },
+            {
+              "chance": 8,
+              "item": 601,
+              "amount": 1
+            },
+            {
+              "chance": 10,
+              "item": 604,
+              "amount": 1
+            },
+            {
+              "chance": 4,
+              "item": 604,
+              "amount": 2
+            },
+            {
+              "chance": 10,
+              "item": 607,
+              "amount": 1
+            },
+            {
+              "chance": 4,
+              "item": 607,
+              "amount": 2
+            },
+            {
+              "chance": 7,
+              "item": 596,
+              "amount": 1
+            },
+            {
+              "chance": 6,
+              "item": 286,
+              "amount": 2
+            }
+          ]
+        }
+      ],
+      "large_monsters": [
+        {
+          "monster": 75,
+          "quantity": 1,
+          "power": 31,
+          "multipliers": {
+            "hp": 2.5,
+            "attack": 5,
+            "defense": 0.6,
+            "status": 2.5
+          },
+          "crown_chances": {
+            "mini": 0,
+            "silver": 0.6259765625,
+            "gold": 0.3740234375
+          },
+          "spawns": [
+            {
+              "area": 1,
+              "x": 74.7,
+              "y": 48.6
+            }
+          ]
+        }
+      ],
+      "monster_size": {
+        "modifier": 120,
+        "min": 120,
+        "max": 138
+      },
+      "small_monsters": [],
+      "requires": null,
+      "urgent": false,
+      "scales_flinch": true,
+      "japan_only": true
+    },
+    {
+      "id": 60009,
+      "hub": "event",
+      "rank": "g-rank",
+      "stars": 10,
+      "map": 9,
+      "fee": 3150,
+      "reward": 37500,
+      "penalty": 12500,
+      "clear_points": 2200,
+      "time_limit_minutes": 50,
+      "target": {
+        "monster": 78,
+        "amount": 1
+      },
+      "supplies": [
+        {
+          "item": 863,
+          "amount": 1
+        },
+        {
+          "item": 863,
+          "amount": 1
+        },
+        {
+          "item": 863,
+          "amount": 1
+        },
+        {
+          "item": 863,
+          "amount": 1
+        },
+        {
+          "item": 867,
+          "amount": 2
+        },
+        {
+          "item": 867,
+          "amount": 2
+        },
+        {
+          "item": 864,
+          "amount": 3
+        },
+        {
+          "item": 864,
+          "amount": 3
+        },
+        {
+          "item": 864,
+          "amount": 3
+        },
+        {
+          "item": 864,
+          "amount": 3
+        },
+        {
+          "item": 865,
+          "amount": 2
+        },
+        {
+          "item": 865,
+          "amount": 2
+        },
+        {
+          "item": 865,
+          "amount": 2
+        },
+        {
+          "item": 865,
+          "amount": 2
+        },
+        {
+          "item": 64,
+          "amount": 2
+        },
+        {
+          "item": 64,
+          "amount": 2
+        },
+        {
+          "item": 96,
+          "amount": 1
+        },
+        {
+          "item": 97,
+          "amount": 99
+        },
+        {
+          "item": 99,
+          "amount": 30
+        },
+        {
+          "item": 131,
+          "amount": 20
+        },
+        {
+          "item": 129,
+          "amount": 10
+        }
+      ],
+      "reward_tables": [
+        {
+          "kind": "main",
+          "draws": 6,
+          "condition": null,
+          "items": [
+            {
+              "chance": 5,
+              "item": 939,
+              "amount": 2
+            },
+            {
+              "chance": 8,
+              "item": 939,
+              "amount": 1
+            },
+            {
+              "chance": 7,
+              "item": 905,
+              "amount": 2
+            },
+            {
+              "chance": 8,
+              "item": 390,
+              "amount": 1
+            },
+            {
+              "chance": 6,
+              "item": 394,
+              "amount": 1
+            },
+            {
+              "chance": 6,
+              "item": 275,
+              "amount": 2
+            },
+            {
+              "chance": 3,
+              "item": 217,
+              "amount": 1
+            },
+            {
+              "chance": 3,
+              "item": 405,
+              "amount": 1
+            },
+            {
+              "chance": 14,
+              "item": 269,
+              "amount": 1
+            },
+            {
+              "chance": 3,
+              "item": 377,
+              "amount": 1
+            },
+            {
+              "chance": 5,
+              "item": 380,
+              "amount": 2
+            },
+            {
+              "chance": 5,
+              "item": 379,
+              "amount": 1
+            },
+            {
+              "chance": 7,
+              "item": 375,
+              "amount": 1
+            },
+            {
+              "chance": 6,
+              "item": 420,
+              "amount": 1
+            },
+            {
+              "chance": 5,
+              "item": 424,
+              "amount": 1
+            },
+            {
+              "chance": 5,
+              "item": 422,
+              "amount": 1
+            },
+            {
+              "chance": 4,
+              "item": 416,
+              "amount": 2
+            }
+          ]
+        },
+        {
+          "kind": "extra",
+          "draws": 1,
+          "condition": null,
+          "items": [
+            {
+              "chance": 60,
+              "item": 400,
+              "amount": 3
+            },
+            {
+              "chance": 40,
+              "item": 397,
+              "amount": 3
+            }
+          ]
+        },
+        {
+          "kind": "extra",
+          "draws": 1,
+          "condition": null,
+          "items": [
+            {
+              "chance": 100,
+              "item": 403,
+              "amount": 3
+            }
+          ]
+        },
+        {
+          "kind": "extra",
+          "draws": 1,
+          "condition": null,
+          "items": [
+            {
+              "chance": 100,
+              "item": 373,
+              "amount": 3
+            }
+          ]
+        },
+        {
+          "kind": "extra",
+          "draws": 1,
+          "condition": null,
+          "items": [
+            {
+              "chance": 60,
+              "item": 414,
+              "amount": 3
+            },
+            {
+              "chance": 40,
+              "item": 411,
+              "amount": 3
+            }
+          ]
+        }
+      ],
+      "large_monsters": [
+        {
+          "monster": 38,
+          "quantity": 1,
+          "power": 28,
+          "multipliers": {
+            "hp": 1.2,
+            "attack": 3.7,
+            "defense": 0.7,
+            "status": 2.3
+          },
+          "crown_chances": {
+            "mini": 0,
+            "silver": 0.123046875,
+            "gold": 0
+          },
+          "spawns": [
+            {
+              "area": 1,
+              "x": 61.3,
+              "y": 46.8
+            }
+          ]
+        },
+        {
+          "monster": 20,
+          "quantity": 1,
+          "power": 28,
+          "multipliers": {
+            "hp": 1.2,
+            "attack": 3.7,
+            "defense": 0.7,
+            "status": 2.3
+          },
+          "crown_chances": {
+            "mini": 0,
+            "silver": 0,
+            "gold": 0
+          },
+          "spawns": [
+            {
+              "area": 1,
+              "x": 61.3,
+              "y": 46.8
+            }
+          ]
+        },
+        {
+          "monster": 82,
+          "quantity": 1,
+          "power": 28,
+          "multipliers": {
+            "hp": 1.2,
+            "attack": 3.7,
+            "defense": 0.7,
+            "status": 2.3
+          },
+          "crown_chances": {
+            "mini": 0,
+            "silver": 0.111328125,
+            "gold": 0
+          },
+          "spawns": [
+            {
+              "area": 1,
+              "x": 74.7,
+              "y": 48.6
+            }
+          ]
+        },
+        {
+          "monster": 78,
+          "quantity": 1,
+          "power": 28,
+          "multipliers": {
+            "hp": 1.2,
+            "attack": 3.7,
+            "defense": 0.7,
+            "status": 2.3
+          },
+          "crown_chances": {
+            "mini": 0,
+            "silver": 0.134765625,
+            "gold": 0
+          },
+          "spawns": [
+            {
+              "area": 1,
+              "x": 61.2,
+              "y": 46.8
+            }
+          ]
+        }
+      ],
+      "monster_size": {
+        "modifier": 102,
+        "min": 102,
+        "max": 117
+      },
+      "small_monsters": [],
+      "requires": null,
+      "urgent": false,
+      "scales_flinch": true,
+      "japan_only": true
+    },
+    {
       "id": 60010,
       "hub": "event",
       "rank": "g-rank",
@@ -7771,6 +10721,217 @@
       "requires": null,
       "urgent": false,
       "scales_flinch": true
+    },
+    {
+      "id": 60036,
+      "hub": "event",
+      "rank": "high-rank",
+      "stars": 8,
+      "map": 12,
+      "fee": 1000,
+      "reward": 12000,
+      "penalty": 4000,
+      "clear_points": 1500,
+      "time_limit_minutes": 50,
+      "target": {
+        "monster": 65,
+        "amount": 1
+      },
+      "supplies": [
+        {
+          "item": 863,
+          "amount": 1
+        },
+        {
+          "item": 863,
+          "amount": 1
+        },
+        {
+          "item": 863,
+          "amount": 1
+        },
+        {
+          "item": 863,
+          "amount": 1
+        },
+        {
+          "item": 867,
+          "amount": 2
+        },
+        {
+          "item": 867,
+          "amount": 2
+        },
+        {
+          "item": 864,
+          "amount": 3
+        },
+        {
+          "item": 864,
+          "amount": 3
+        },
+        {
+          "item": 864,
+          "amount": 3
+        },
+        {
+          "item": 864,
+          "amount": 3
+        },
+        {
+          "item": 865,
+          "amount": 2
+        },
+        {
+          "item": 865,
+          "amount": 2
+        },
+        {
+          "item": 865,
+          "amount": 2
+        },
+        {
+          "item": 865,
+          "amount": 2
+        },
+        {
+          "item": 64,
+          "amount": 1
+        },
+        {
+          "item": 64,
+          "amount": 1
+        },
+        {
+          "item": 96,
+          "amount": 1
+        },
+        {
+          "item": 102,
+          "amount": 10
+        },
+        {
+          "item": 116,
+          "amount": 5
+        },
+        {
+          "item": 131,
+          "amount": 15
+        },
+        {
+          "item": 129,
+          "amount": 10
+        },
+        {
+          "item": 88,
+          "amount": 5
+        },
+        {
+          "item": 88,
+          "amount": 5
+        },
+        {
+          "item": 12,
+          "amount": 1
+        },
+        {
+          "item": 12,
+          "amount": 1
+        },
+        {
+          "item": 59,
+          "amount": 5
+        }
+      ],
+      "reward_tables": [
+        {
+          "kind": "main",
+          "draws": 5,
+          "condition": null,
+          "items": [
+            {
+              "chance": 10,
+              "item": 937,
+              "amount": 1
+            },
+            {
+              "chance": 3,
+              "item": 937,
+              "amount": 2
+            },
+            {
+              "chance": 20,
+              "item": 742,
+              "amount": 1
+            },
+            {
+              "chance": 15,
+              "item": 757,
+              "amount": 1
+            },
+            {
+              "chance": 15,
+              "item": 747,
+              "amount": 1
+            },
+            {
+              "chance": 12,
+              "item": 756,
+              "amount": 2
+            },
+            {
+              "chance": 8,
+              "item": 759,
+              "amount": 2
+            },
+            {
+              "chance": 10,
+              "item": 749,
+              "amount": 2
+            },
+            {
+              "chance": 7,
+              "item": 748,
+              "amount": 1
+            }
+          ]
+        }
+      ],
+      "large_monsters": [
+        {
+          "monster": 65,
+          "quantity": 1,
+          "power": 23,
+          "multipliers": {
+            "hp": 2,
+            "attack": 4,
+            "defense": 0.6,
+            "status": 1.3
+          },
+          "crown_chances": {
+            "mini": 0,
+            "silver": 0.3134765625,
+            "gold": 0.060546875
+          },
+          "spawns": [
+            {
+              "area": 3,
+              "x": 55,
+              "y": 113.3
+            }
+          ]
+        }
+      ],
+      "monster_size": {
+        "modifier": 107,
+        "min": 90,
+        "max": 133
+      },
+      "small_monsters": [],
+      "requires": null,
+      "urgent": false,
+      "scales_flinch": false,
+      "japan_only": true
     },
     {
       "id": 60037,

@@ -247,6 +247,10 @@
         "scales_flinch": {
           "type": "boolean",
           "$comment": "The game scales the large monsters' flinch thresholds by their multipliers.status in this quest: a flag in the header's quest type, set on the Guild's G-rank quests and some others. Without it only a few species' own parts are scaled. See mhfu-extract's src/emit/quests.ts FLINCH_SCALING_FLAG."
+        },
+        "japan_only": {
+          "const": true,
+          "$comment": "An Event Quest that was only downloadable in Japan. It has no official English text: its text in data/strings is translated by hand in mhfu-extract's src/overlay/japan-only-quests.json. Left out on every other quest."
         }
       }
     }

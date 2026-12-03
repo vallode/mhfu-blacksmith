@@ -323,6 +323,17 @@ describe("encodeQuestBundle / decodeQuests", () => {
     assert.equal(bestCrownQuests([a!, b!], "Kirin").size, 0);
   });
 
+  test("keeps the Japan-only flag", () => {
+    const { bundle } = encode([
+      quest({ id: 60008, hub: "event", japan_only: true }),
+      quest({ id: 60010, hub: "event" }),
+    ]);
+    assert.deepEqual(
+      decodeQuests(bundle).map((q) => q.japanOnly),
+      [true, false],
+    );
+  });
+
   test("keeps the urgent flag", () => {
     const { bundle } = encode([quest({ id: 10203, urgent: true }), quest({ id: 109 })]);
     assert.deepEqual(

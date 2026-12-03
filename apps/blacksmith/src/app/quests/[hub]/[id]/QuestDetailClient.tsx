@@ -10,6 +10,7 @@ import { useSave } from "@/context/SaveContext";
 import { useQuests } from "@/lib/client-data";
 import {
   clearedQuestIds,
+  DOWNLOADED_QUEST_HUBS,
   flinchRate,
   questHref,
   questsOnHub,
@@ -272,6 +273,14 @@ export default function QuestDetailClient({ hub, id }: Props) {
               <span className="whitespace-normal text-white">{text("client", quest.client)}</span>
             </Stat>
           )}
+          {DOWNLOADED_QUEST_HUBS.has(hub) && (
+            <Stat label={d.availability}>
+              <span className="whitespace-normal text-white">
+                {t.quests.downloadable}
+                {quest.japanOnly && `, ${t.quests.japanOnly}`}
+              </span>
+            </Stat>
+          )}
         </StatList>
       ),
     },
@@ -346,6 +355,9 @@ export default function QuestDetailClient({ hub, id }: Props) {
           <p className="mt-2 text-small leading-[1.4] whitespace-normal">
             {text("details", quest.details)}
           </p>
+        )}
+        {quest.japanOnly && (
+          <p className="text-fine leading-[1.4] whitespace-normal text-white/60">{d.translated}</p>
         )}
       </div>
 

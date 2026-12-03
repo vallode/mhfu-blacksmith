@@ -82,13 +82,27 @@ function StarTab({
 }
 
 /** A quest's star level at the end of its row, on a board that lists every level together. */
-function RowStars({ hub, stars }: { hub: QuestHubSlug; stars: number }) {
+function RowStars({
+  hub,
+  stars,
+  joined,
+}: {
+  hub: QuestHubSlug;
+  stars: number;
+  /** After a tag that is already pushed to the row's end. */
+  joined: boolean;
+}) {
   const t = useT().quests;
   const level = questStarLevel(hub, stars);
   return (
     // Relative, so the screen-reader text stays inside the scrolling card
     // instead of stretching the page.
-    <span className="relative ml-auto flex flex-none items-center gap-[0.4rem] pl-[0.8rem] text-white/60">
+    <span
+      className={cn(
+        "relative flex flex-none items-center gap-[0.4rem] pl-[0.8rem] text-white/60",
+        !joined && "ml-auto",
+      )}
+    >
       <span aria-hidden="true">
         {level.g && "G"}
         {level.stars}
@@ -135,6 +149,11 @@ export function QuestBoardsShell({ children }: { children: React.ReactNode }) {
               <Link key={h.slug} href={`/quests/${h.slug}/`} prefetch={false} className="list-row">
                 <Icon type="ticket" alt="" />
                 <p className="truncate">{t.hubs[h.slug]}</p>
+                {DOWNLOADED_QUEST_HUBS.has(h.slug) && (
+                  <span className="ml-auto flex-none pl-[0.8rem] text-small text-white/60">
+                    {t.downloadable}
+                  </span>
+                )}
               </Link>
             ))}
           </nav>
@@ -283,7 +302,16 @@ export default function QuestHubShell({
                     {game.quest(q.id, "title", q.title)}
                     {q.urgent && <span className="sr-only">{t.board.urgent}</span>}
                   </p>
-                  {single && <RowStars hub={hub} stars={q.stars} />}
+                  {q.japanOnly && (
+                    <span
+                      title={t.japanOnly}
+                      className="relative ml-auto flex-none pl-[0.8rem] text-small text-stat"
+                    >
+                      <span aria-hidden="true">{t.board.japanOnlyTag}</span>
+                      <span className="sr-only">{t.japanOnly}</span>
+                    </span>
+                  )}
+                  {single && <RowStars hub={hub} stars={q.stars} joined={q.japanOnly} />}
                   {cleared?.has(q.id) && (
                     <span className={cn("flex-none text-stat", !single && "ml-auto")}>
                       {t.cleared}
