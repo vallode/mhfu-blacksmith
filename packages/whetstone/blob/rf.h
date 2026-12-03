@@ -111,6 +111,8 @@ struct rf_save_data {
   u8 helmet;
   /* The minimap's size (ratio.c): its choice + 1 */
   u8 minimap_size;
+  /* The rest of the quest HUD's size (ratio.c): the same */
+  u8 hud_size;
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 
@@ -334,6 +336,12 @@ __attribute__((weak)) void rf_reward_tag(u32 slot, u8 category);
  * queued, and drawn at the end of the frame: rf_ratio_out moves a point out
  * so that text printed at it lands on it. rf_ratio_set takes camera.c's
  * factor on the aspect.
+ *
+ * What's drawn from the HUD hook shrinks with the hunter's panel (hud.size),
+ * as a gauge under it should. What sits elsewhere keeps its size inside
+ * rf_ratio_about, rf_ratio_hold or rf_ratio_middle, or, where it only isn't
+ * part of the panel, between rf_ratio_full and rf_ratio_middle_done. Text
+ * needs one of the last two.
  */
 #ifdef __mips_hard_float
 __attribute__((weak)) void rf_ratio_set(float factor);
@@ -343,6 +351,7 @@ __attribute__((weak)) void rf_ratio_hold(void);
 __attribute__((weak)) void rf_ratio_done(void);
 __attribute__((weak)) void rf_ratio_out(s32 *x, s32 *y);
 __attribute__((weak)) void rf_ratio_middle(void);
+__attribute__((weak)) void rf_ratio_full(void);
 __attribute__((weak)) void rf_ratio_middle_done(void);
 
 #define RF_MENU_LABEL 0

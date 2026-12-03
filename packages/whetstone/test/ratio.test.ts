@@ -7,9 +7,9 @@ import { assembleHookGate, assembleHooks, writeEntryHook } from "../src/patches/
 import { codeSegment } from "../src/patches/mips.js";
 import {
   BOUNDS_CHECKS,
+  HUD_SIZES,
   LINK_SIGNATURE,
   MAP_SIGNATURE,
-  MINIMAP_SIZES,
   PANEL_PROLOGUE,
   SOUND_SIGNATURE,
   findRatioSites,
@@ -59,6 +59,7 @@ const PIN_SITE = 8;
 const jal = (target: number) => (0x0c000000 | ((target >>> 2) & 0x03ffffff)) >>> 0;
 /** `minimap_size` in the save's `struct rf_save_data` (`blob/rf.h`). */
 const SAVE_MINIMAP_SIZE = 0x09999c60 + 0x666e0 + 2066;
+const SAVE_HUD_SIZE = SAVE_MINIMAP_SIZE + 1;
 /** The lists object, the buffer being filled, and a block in it. */
 const LISTS = 0x09000000;
 const BUFFER = LISTS + 0x198 + 0x40000;
@@ -106,7 +107,7 @@ function eboot(): Buffer {
 const find = (elf: Buffer) => findRatioSites(elf, { hud: CODE + GAUGES_CALL - VADDR, pad: PAD });
 
 /** A CPU with the patched routines, the gate and stubs, and the blob (or none). */
-function game(edges = true, map = 0) {
+function game(edges = true, map = 0, hud = 0) {
   const elf = eboot();
   const sites = find(elf);
   assert.ok(typeof sites !== "string", String(sites));
@@ -120,6 +121,7 @@ function game(edges = true, map = 0) {
     rf_ratio_pins: PIN_SITE,
     rf_ratio_edges: edges ? 2 : 1,
     rf_minimap_size: map + 1,
+    rf_hud_size: hud + 1,
   });
   const stubs = assembleHooks(STUBS, BLOB, [], undefined, undefined, [], [], undefined, hooks);
   const table = STUBS + stubs.code.length * 4;
@@ -153,11 +155,17 @@ function game(edges = true, map = 0) {
     cpu.f[12] = factor;
     blobCall("rf_ratio_set");
   };
-  return { cpu, load, set, blobCall };
+  const symbol = (name: string) => blob.symbols.get(name)!;
+  return { cpu, load, set, blobCall, symbol };
 }
 
 const pair = (x: number, y: number) => ((x & 0xffff) | ((y & 0xffff) << 16)) >>> 0;
 const unpair = (w: number) => [(w << 16) >> 16, w >> 16];
+const float = (word: number) => {
+  const bits = new DataView(new ArrayBuffer(4));
+  bits.setUint32(0, word);
+  return bits.getFloat32(0);
+};
 
 /** A block of `sprites` as the HUD's fill writes one: colour and s16 positions. */
 function block(cpu: Cpu, corners: [number, number][], extra: number[] = [], at = VERTICES) {
@@ -182,7 +190,18 @@ function block(cpu: Cpu, corners: [number, number][], extra: number[] = [], at =
   cpu.setU32(TAIL + 4, 0x08123456);
   const link = () => cpu.call(LINK, [LISTS, COMMANDS, commands.length, LAYER]);
   const read = () => corners.map((_, k) => unpair(cpu.u32(at + k * 12 + 4)));
-  return { commands, link, read };
+  /** Where the GE draws it: the vertices and format the commands name after the link. */
+  const drawn = () => {
+    const [type, , address] = [0, 1, 2].map((k) => cpu.u32(COMMANDS + (extra.length + k) * 4));
+    const from = 0x09000000 | (address! & 0xffffff);
+    const floats = (type! & 0x180) === 0x180;
+    return corners.map((_, k) =>
+      floats
+        ? [4, 8].map((n) => float(cpu.u32(from + k * 16 + n)))
+        : unpair(cpu.u32(from + k * 12 + 4)),
+    );
+  };
+  return { commands, link, read, drawn };
 }
 
 /** What the game's routine does: the block takes the tail's link, and the tail points to it. */
@@ -555,7 +574,7 @@ const FRAME: [number, number][] = [
 function drawFrame(g: ReturnType<typeof game>, k: number) {
   const b = block(g.cpu, FRAME);
   pinned(g, k, LINK, [LISTS, COMMANDS, b.commands.length, LAYER]);
-  return b.read();
+  return b.drawn();
 }
 
 test("the minimap shrinks towards its top right corner, and only the minimap", () => {
@@ -600,7 +619,7 @@ test("the minimap's size is the save's once one is chosen in game", () => {
   assert.equal(left(), 392);
   for (const [k, x] of [316, 354, 392].entries()) {
     g.cpu.setU8(SAVE_MINIMAP_SIZE, k + 1);
-    assert.equal(left(), x, `${MINIMAP_SIZES[k]}%`);
+    assert.equal(left(), x, `${HUD_SIZES[k]}%`);
   }
   g.cpu.setU8(SAVE_MINIMAP_SIZE, 9);
   assert.equal(left(), 392, "a choice it doesn't know: the disc's");
@@ -644,4 +663,258 @@ test("a window of ours inside a HUD call stays in the middle", () => {
   b.link();
   assert.equal(b.read()[0]![1], 32);
   g.blobCall("rf_ratio_middle_done");
+});
+
+const PANEL_CALL_SITE = 0;
+const ITEMS_CALL_SITE = 3;
+
+test("the panel and the item bar shrink towards their corners, and only they do", () => {
+  for (const [size, panel, items] of [
+    [
+      1,
+      [
+        [239, 26],
+        [353, 140],
+      ],
+      [
+        [355, 89],
+        [469, 203],
+      ],
+    ],
+    [
+      2,
+      [
+        [162, 20],
+        [238, 96],
+      ],
+      [
+        [394, 146],
+        [470, 222],
+      ],
+    ],
+  ] as const) {
+    const g = game(true, 0, size);
+    g.load();
+    printer(g.cpu);
+    assert.deepEqual(drawFrame(g, PANEL_CALL_SITE), panel);
+    assert.deepEqual(drawFrame(g, ITEMS_CALL_SITE), items);
+    for (const k of [MAP_CALL, MAP_CALL + 1, 4, 5]) {
+      assert.deepEqual(drawFrame(g, k), FRAME, `call ${k}`);
+    }
+    const after = block(g.cpu, FRAME);
+    after.link();
+    assert.deepEqual(after.read(), FRAME);
+  }
+});
+
+/** A string queued on layer 1 by the HUD's call `k`: 14-pixel glyphs, and a 16-pixel icon. */
+function queued(g: ReturnType<typeof game>, k: number, text: string, args: number[] = []) {
+  const chars = 0x09260000;
+  const at = TEXTS + 12;
+  const icon = PRINTER + 0x22b18 + 0x50;
+  printer(g.cpu);
+  [...text, "\0"].forEach((c, n) => {
+    g.cpu.setU8(chars + n * 2, c.charCodeAt(0) & 0xff);
+    g.cpu.setU8(chars + n * 2 + 1, c.charCodeAt(0) >> 8);
+  });
+  g.cpu.setU32(at, pair(354, 244));
+  g.cpu.setU32(at + 4, 0x0e000e0e);
+  g.cpu.setU32(at + 8, chars);
+  g.cpu.setU32(icon, pair(312, 220));
+  g.cpu.setU32(icon + 4, 16);
+  pinned(g, k, QUEUE, args);
+  return {
+    first: unpair(g.cpu.u32(TEXTS)),
+    at: unpair(g.cpu.u32(at)),
+    size: [4, 5, 7].map((n) => g.cpu.u8(at + n)),
+    icon: [...unpair(g.cpu.u32(icon)), g.cpu.u32(icon + 4)],
+  };
+}
+
+test("the text a smaller HUD queued shrinks with it, about its own middle", () => {
+  for (const [size, at, glyph, icon] of [
+    // 77 pixels wide: 58 at 75%, drawn 55, and 39 at 50%, drawn 44.
+    [1, [385, 248], [10, 11, 11], [352, 230, 12]],
+    [2, [411, 252], [8, 7, 7], [392, 240, 8]],
+  ] as const) {
+    const g = game(true, 0, size);
+    g.load();
+    const q = queued(g, ITEMS_CALL_SITE, "Old Pickaxe");
+    assert.deepEqual(q.first, [30, 100], "queued before the call");
+    assert.deepEqual([q.at, q.size, q.icon], [at, glyph, icon]);
+  }
+  // Wide characters take a whole glyph: 4 are 56 pixels, 42 at 75%, drawn 40.
+  const g = game(true, 0, 1);
+  g.load();
+  assert.equal(queued(g, ITEMS_CALL_SITE, "ピッケル").at[0], 385);
+});
+
+test("a smaller HUD's text still lands by its edge on a narrower screen", () => {
+  const g = game(true, 0, 1);
+  g.load();
+  g.set(aspectFactor("16:10"));
+  assert.equal(queued(g, ITEMS_CALL_SITE, "Old Pickaxe").at[1], 248 + 14);
+});
+
+test("text in the scope, and in the panel on a full-size HUD, is as the game queued it", () => {
+  const hud = 0x09330000;
+  for (const [size, scoped] of [
+    [2, 0],
+    [0, 0xff],
+  ] as const) {
+    const g = game(true, 0, size);
+    g.load();
+    g.cpu.setU32(hud + 0x578, (scoped << 24) >>> 0);
+    const q = queued(g, 7, "12", [hud]);
+    assert.deepEqual(
+      [q.at, q.size],
+      [
+        [354, 244],
+        [14, 14, 14],
+      ],
+    );
+  }
+});
+
+test("our own features' draws inside the panel's call keep their size", () => {
+  const g = game(true, 0, 2);
+  g.load();
+  printer(g.cpu);
+  const draw = () => {
+    const b = block(g.cpu, FRAME);
+    b.link();
+    return b.read();
+  };
+  // Stands in for the panel's routine: what runs during it, from the test.
+  const inPanel = (name: string, args: number[] = []) => {
+    const at = 0x09340000;
+    const jal = (target: number) => (0x0c000000 | ((target >>> 2) & 0x03ffffff)) >>> 0;
+    const li = (reg: number, v: number) => [
+      (0x3c000000 | (reg << 16) | (v >>> 16)) >>> 0,
+      (0x34000000 | (reg << 21) | (reg << 16) | (v & 0xffff)) >>> 0,
+    ];
+    const b = block(g.cpu, FRAME);
+    g.cpu.load(at, [
+      0x27bdfff0, // addiu sp, sp, -16
+      0xafbf0000, // sw ra, 0(sp)
+      ...args.flatMap((v, k) => li(4 + k, v)),
+      jal(g.symbol(name)),
+      0,
+      ...[LISTS, COMMANDS, b.commands.length, LAYER].flatMap((v, k) => li(4 + k, v)),
+      jal(LINK),
+      0,
+      jal(g.symbol(name === "rf_ratio_about" ? "rf_ratio_done" : "rf_ratio_middle_done")),
+      0,
+      0x8fbf0000, // lw ra, 0(sp)
+      0x03e00008,
+      0x27bd0010,
+    ]);
+    pinned(g, PANEL_CALL_SITE, at);
+    return b.drawn();
+  };
+  assert.deepEqual(inPanel("rf_ratio_about", [100, 100]), FRAME);
+  assert.deepEqual(inPanel("rf_ratio_full"), FRAME);
+  assert.deepEqual(inPanel("rf_ratio_middle"), FRAME);
+  // The panel itself is small again after each, and the rest of the frame isn't.
+  assert.deepEqual(drawFrame(g, PANEL_CALL_SITE)[0], [162, 20]);
+  assert.deepEqual(draw(), FRAME);
+});
+
+test("the HUD's size is the save's once one is chosen in game, apart from the minimap's", () => {
+  const g = game(true, 1, 2);
+  g.load();
+  printer(g.cpu);
+  const left = () => [PANEL_CALL_SITE, MAP_CALL].map((k) => drawFrame(g, k)[0]![0]);
+  assert.deepEqual(left(), [162, 354]);
+  for (const [k, x] of [316, 239, 162].entries()) {
+    g.cpu.setU8(SAVE_HUD_SIZE, k + 1);
+    assert.deepEqual(left(), [x, 354], `${HUD_SIZES[k]}%`);
+  }
+});
+
+test("a smaller HUD's vertices keep fractions of a pixel, so a gauge's fill stays in its frame", () => {
+  const g = game(true, 0, 2);
+  g.load();
+  printer(g.cpu);
+  // The health gauge's fill: 2 pixels tall from an odd one.
+  const b = block(g.cpu, [
+    [55, 17],
+    [320, 19],
+  ]);
+  g.cpu.setU32(VERTICES + 8, 0xfffe); // the depth, past an s16
+  pinned(g, PANEL_CALL_SITE, LINK, [LISTS, COMMANDS, b.commands.length, LAYER]);
+  assert.deepEqual(b.drawn(), [
+    [31.5, 12.5],
+    [164, 13.5],
+  ]);
+  const from = 0x09000000 | (g.cpu.u32(COMMANDS + 8) & 0xffffff);
+  assert.deepEqual([g.cpu.u32(from) >>> 0, float(g.cpu.u32(from + 12))], [0xffffffff, 0xfffe]);
+  assert.ok(from + 32 <= BUFFER + 0x40000 && from >= BUFFER + 0x30000, "at the buffer's end");
+  linked(g.cpu, b.commands.length);
+});
+
+test("the room for them starts over each frame, and without any they're whole pixels", () => {
+  const g = game(true, 0, 2);
+  g.load();
+  printer(g.cpu);
+  const FILLED = LISTS + 0x80198;
+  const address = () => {
+    drawFrame(g, PANEL_CALL_SITE);
+    return g.cpu.u32(COMMANDS + 8) & 0xffffff;
+  };
+  g.cpu.setU32(FILLED, BUFFER + 0x10000);
+  const first = address();
+  assert.equal(address(), first - 32, "the next block's, below");
+  g.cpu.setU32(FILLED, BUFFER + 0x1000);
+  assert.equal(address(), first, "a new frame");
+  g.cpu.setU32(FILLED, BUFFER + 0x3f000);
+  assert.deepEqual(drawFrame(g, PANEL_CALL_SITE), [
+    [162, 20],
+    [238, 96],
+  ]);
+  assert.equal(g.cpu.u32(COMMANDS + 8) & 0xffffff, VERTICES & 0xffffff);
+});
+
+test("a smaller textured sprite's coordinates come in from its edges, its colour kept", () => {
+  const g = game(true, 0, 1);
+  g.load();
+  printer(g.cpu);
+  // u, v; colour; x, y; z: the second sprite is mirrored, the third a single texel stretched.
+  const sprites = [
+    [pair(16, 32), 0x11223344, pair(8, 8), 0xffff],
+    [pair(32, 48), 0x11223344, pair(24, 24), 0xffff],
+    [pair(32, 32), 0x55667788, pair(24, 8), 0xffff],
+    [pair(16, 48), 0x55667788, pair(40, 24), 0xffff],
+    [pair(5, 5), 0x55667788, pair(40, 8), 0xffff],
+    [pair(6, 6), 0x55667788, pair(50, 24), 0xffff],
+  ];
+  const commands = [
+    0x1280011e, // through, texture u16, colour 8888, s16 positions
+    0x10000000 | ((VERTICES >>> 8) & 0x0f0000),
+    0x01000000 | (VERTICES & 0xffffff),
+    0x04060006,
+    0x10000000,
+    0x08000000,
+  ];
+  block(g.cpu, SQUARE); // the lists object and the layer's tail
+  sprites.flat().forEach((w, k) => g.cpu.setU32(VERTICES + k * 4, w));
+  g.cpu.load(COMMANDS, commands);
+  pinned(g, PANEL_CALL_SITE, LINK, [LISTS, COMMANDS, commands.length, LAYER]);
+  assert.equal(g.cpu.u32(COMMANDS) >>> 0, 0x1280019f);
+  const from = 0x09000000 | (g.cpu.u32(COMMANDS + 8) & 0xffffff);
+  const vertex = (k: number) => {
+    const w = [0, 1, 2, 3, 4, 5].map((n) => g.cpu.u32(from + k * 24 + n * 4) >>> 0);
+    return [float(w[0]!), float(w[1]!), w[2], float(w[3]!), float(w[4]!), float(w[5]!)];
+  };
+  assert.deepEqual(
+    sprites.map((_, k) => vertex(k)),
+    [
+      [16.1875, 32.1875, 0x11223344, 8, 8, 0xffff],
+      [31.8125, 47.8125, 0x11223344, 20, 20, 0xffff],
+      [31.8125, 32.1875, 0x55667788, 20, 8, 0xffff],
+      [16.1875, 47.8125, 0x55667788, 32, 20, 0xffff],
+      [5, 5, 0x55667788, 32, 8, 0xffff],
+      [6, 6, 0x55667788, 39.5, 20, 0xffff],
+    ],
+  );
 });

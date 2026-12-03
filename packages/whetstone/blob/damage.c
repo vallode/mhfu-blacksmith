@@ -417,6 +417,7 @@ static void draw(u8 *q) {
   if (!printer) return;
   const u8 w = printer[GLYPH_W], h = printer[GLYPH_H], lh = printer[LINE_H],
            layer = printer[LAYER], colour = printer[COLOUR];
+  if (rf_ratio_full) rf_ratio_full(); /* over the world, not in the panel */
   printer[LAYER] = 0; /* under the rest of the HUD */
   for (u32 k = 0; k < POPS; k++) {
     if (pops[k].live) draw_pop(printer, &pops[k]);
@@ -426,6 +427,7 @@ static void draw(u8 *q) {
   printer[LINE_H] = lh;
   printer[LAYER] = layer;
   printer[COLOUR] = colour;
+  if (rf_ratio_middle_done) rf_ratio_middle_done();
   /*
    * During Quest Clear, Q_TIME stops while the HUD still draws (unlike pause,
    * which skips hook 1). Wait 4 consecutive frozen frames (past any 60fps

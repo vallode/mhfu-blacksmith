@@ -40,6 +40,7 @@ export interface WhetstoneSettings {
   "hud.monsterHp": "off" | "painted" | "always";
   "hud.damageNumbers": "off" | "total" | "split";
   "hud.attackHitboxes": boolean;
+  "hud.size": "100" | "75" | "50";
   "hud.minimapSize": "100" | "75" | "50";
   "elites.enabled": boolean;
   "elites.chance": number;
@@ -376,6 +377,27 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     inGame: true,
     type: { kind: "boolean" },
     default: false,
+  },
+  {
+    key: "hud.size",
+    section: "HUD",
+    label: "HUD size",
+    help: "How big the hunter's health, sharpness and name, and the item bar, are drawn in a quest. Each stays in its own corner.",
+    points: ["The minimap has its own size", "Menus, messages and damage numbers keep theirs"],
+    inGame: true,
+    type: {
+      kind: "choice",
+      choices: [
+        { value: "100", label: "100%", help: "The game's own size." },
+        { value: "75", label: "75%", help: "Three quarters as wide and as high." },
+        {
+          value: "50",
+          label: "50%",
+          help: "Half as wide and as high. Hard to read at the PSP's own resolution.",
+        },
+      ],
+    },
+    default: "100",
   },
   {
     key: "hud.minimapSize",

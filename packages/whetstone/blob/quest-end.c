@@ -146,10 +146,7 @@ static void print(s32 x, const char *s) {
   rf_call8(rf_print, (u32)*rf_printer, (u32)x, Y + 5, (u32) "%s", (u32)s, 0, 0, 0);
 }
 
-static void draw(u8 *q) {
-  if (gauges_hidden(q)) return;
-  drawn_at = now;
-  if (!waiting()) return;
+static void prompt(u8 *q) {
   rf_rect r;
   r.x = X, r.y = Y, r.w = W, r.h = H;
   r.glyph_w = r.glyph_h = GLYPH;
@@ -175,6 +172,15 @@ static void draw(u8 *q) {
     time[4] = 0;
     print(X + W - PAD - 4 * COLUMN, time);
   }
+}
+
+static void draw(u8 *q) {
+  if (gauges_hidden(q)) return;
+  drawn_at = now;
+  if (!waiting()) return;
+  if (rf_ratio_full) rf_ratio_full(); /* not part of the hunter's panel */
+  prompt(q);
+  if (rf_ratio_middle_done) rf_ratio_middle_done();
 }
 
 void rf_quest_end_init(u32 reason, u8 *s) {

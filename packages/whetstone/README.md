@@ -105,6 +105,7 @@ Guild Cards at 3 (see "Code loader"); the table says which.
 | `hud.monsterHp`             | off      | Large monsters' health under your name plate: `painted` or `always` (caps Guild Cards)                                           |
 | `hud.damageNumbers`         | off      | Numbers at the part each of your hits strikes: `total` or `split` element (caps Guild Cards)                                     |
 | `hud.attackHitboxes`        | off      | Shade every monster attack that can hit right now, over the scene (caps Guild Cards)                                             |
+| `hud.size`                  | `100`    | The quest's health, sharpness, name and item bar at `75` or `50` percent of their size (caps Guild Cards)                        |
 | `hud.minimapSize`           | `100`    | The quest's minimap at `75` or `50` percent of its size, in the top right corner (caps Guild Cards)                              |
 | `elites.enabled`            | off      | Some large monsters are stronger elites, and their quests pay more (caps Guild Cards)                                            |
 | `elites.chance`             | 12       | Each large monster's chance of being an elite, in percent                                                                        |
@@ -1026,6 +1027,43 @@ What it found (EU, and the same code on JP; `src/patches/menu.ts` and
 The menu entry has been played in PPSSPP on EU, in the village. The game's
 help bar for the placeholder is empty, so the entry clears it
 (`docs/code-loader.md`).
+
+## HUD size
+
+`hud.size` (`75` or `50`; "HUD size" in the START menu) draws the hunter's
+panel and the item bar smaller in a quest. It's the same code as the minimap's
+size (below): the HUD's calls to the panel (EU 0x0883F84C) and the item bar
+(0x0883FD20) already go through `blob/ratio.c`, and what they draw flat moves
+towards the part's own corner, (8, 8) and (472, 260).
+
+- Text isn't drawn in the call but queued on the printer, which keeps each
+  string's place, glyph size and line height (12 bytes: x, y, width, height,
+  colour, line height, characters) and each button icon's place and size (8).
+  After the call the blob shrinks what it queued. Narrow characters step half
+  a glyph in whole pixels, so a string's width is only near the size asked
+  for; it keeps its middle, so an item's name stays centred on its plate.
+- What the panel's routine draws elsewhere keeps its size: the names over the
+  world, a bowgun's scope and the shots in it. The loaded shots in the panel
+  shrink with it.
+- Features that draw on the HUD hook are inside the panel's call. The monster
+  health, Vitals and comrade gauges sit under the name plate, so they shrink
+  with it. Damage numbers and the quest end's prompt wrap themselves in
+  `rf_ratio_full`, the pact's window in `rf_ratio_middle`, and the target
+  mark, the gathering cue and the hitboxes are covered by `rf_ratio_about`
+  and `rf_ratio_hold`.
+- The shrunk parts' vertices, the minimap's too, become floats, so they keep
+  fractions of a pixel. Rounded to whole ones, the health gauge's fill sat half
+  a pixel below its frame at 50% and was too thin at 75%, plain to see on an
+  emulator that renders at several times the PSP's resolution. They need more
+  room than the game's own, so they go down from the end of the frame's list
+  buffer (64 KB of its 256, of which a quest fills about 80 from the start),
+  and stay whole pixels if it ever runs out. The game writes the whole data
+  cache back before it starts the list. A textured sprite's coordinates are
+  floats too, 3/16 of a texel in from its edges: where an edge fell on a
+  pixel's middle, the pixel came from the next sprite on the sheet. Text keeps
+  whole pixels.
+- Textures keep their filter (nearest), so 50% is hard to read at the PSP's
+  own resolution; an emulator rendering at 2× or more has the pixels for it.
 
 ## Minimap size
 
