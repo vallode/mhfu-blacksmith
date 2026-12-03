@@ -10,7 +10,8 @@
  *
  * - Scent: a hunter in its area and in its sight's range is seen, whichever
  *   way it faces and whatever is between them. Not while it lies down, when
- *   the game narrows its senses.
+ *   the game narrows its senses, or in a reaction that has the game turn
+ *   them off.
  * - Dung: the first time it's in a Dung Bomb's cloud, it loses every hunter
  *   for LOST_FRAMES, half as long each time after (at least LOST_LEAST). In a
  *   fight that counts from when its move is done and the search starts. One
@@ -53,6 +54,7 @@ extern const u8 rf_scent_hunter[];   /* the game's (list, index) -> hunter or 0 
 #define AREA 0x29a
 #define HP 0x2e4
 #define HITS 0x482 /* s16[4]: changes with each hit */
+#define SENSELESS 0x4b6 /* u8: its sight is off, in some reactions */
 #define AWARE 0x4b9
 #define RESUME_FLAGS 0x4c1
 #define OTHER_RESUME 0x31 /* RESUME_FLAGS: the AI goes on from elsewhere than RESUME */
@@ -100,6 +102,7 @@ static const u8 look[] = {0x05, 0x00, 0x0d, 0x00, 0xff, 0x00};
 
 /* Per manager slot. */
 static struct nose {
+  const u8 *who; /* the monster this is about */
   u16 left;   /* frames until it smells again */
   u16 length; /* how long its nose was last gone for */
   u16 waited; /* frames since the cloud that its move took to end */
@@ -109,9 +112,15 @@ static struct nose {
   const u8 *smelled[CLOUDS]; /* by the cloud's place: it has had its turn */
 } noses[SLOTS];
 
+static int game_task_loaded(void) {
+  const u32 *name = (const u32 *)(rf_game_task + 0x20);
+  return name[0] == 0x656d6167 && name[1] == 0x7361745f; /* "game_tas" */
+}
+
 static int in_ram(u32 a) { return a >= 0x08800000 && a < 0x0a000000; }
 
 static void clear(struct nose *n) {
+  n->who = 0;
   n->left = n->length = n->waited = 0;
   n->found = n->looked = 0;
   for (u32 k = 0; k < CLOUDS; k++) n->smelled[k] = 0;
@@ -150,7 +159,7 @@ static int breathe(const u8 *manager, const u8 *m, struct nose *n) {
 /* Whether it can smell hunter `h`. */
 static int smells(const u8 *m, u32 h) {
   const u8 *senses = rf_em_chunks + m[EM_ID] * CHUNK_BYTES + CHUNK_SENSES;
-  if (*(const u8 *const *)(m + SENSES) != senses) return 0;
+  if (m[SENSELESS] || *(const u8 *const *)(m + SENSES) != senses) return 0;
   const u8 *hunter = ((const u8 *(*)(u8 *, u32))rf_scent_hunter)(*rf_scent_hunters, h);
   if (!hunter || !(hunter[FLAGS] & 1) || hunter[ACTION_GROUP] == GROUP_DOWN) return 0;
   if (*(const u16 *)(hunter + AREA) != *(const u16 *)(m + AREA)) return 0;
@@ -200,17 +209,16 @@ static void sense(u8 *m) {
   const u8 *manager = *rf_monsters;
   if (!in_ram((u32)manager)) return;
   struct nose *n = nose_of(manager, m);
-  if (!n) return;
-  if (*(const s16 *)(m + HP) <= 0) {
-    clear(n);
-    return;
-  }
+  if (!n || *(const s16 *)(m + HP) <= 0) return;
+  if (n->who != m) clear(n);
+  n->who = m;
   const s16 *hits = (const s16 *)(m + HITS);
   if (breathe(manager, m, n)) {
     if (!n->length) n->length = LOST_FRAMES;
     else if (n->length > LOST_LEAST * 2) n->length /= 2;
     else n->length = LOST_LEAST;
-    if (n->left < n->length) n->left = n->length;
+    /* A hunter it had found again is lost for this one's time, not the last one's. */
+    if (n->found || n->left < n->length) n->left = n->length;
     n->found = 0;
     n->waited = 0;
     for (u32 h = 0; h < HUNTERS; h++) n->hits[h] = hits[h];
@@ -240,11 +248,21 @@ static void call(u8 *arg) {
   if (m[EM_ID] == KHEZU || m[EM_ID] == RED_KHEZU) sense(m);
 }
 
+/* Each quest frame: a monster that's dead or gone leaves its slot to the next one. */
+static void frame(u8 *hud) {
+  (void)hud;
+  const u8 *manager = *rf_monsters;
+  if (!game_task_loaded() || !in_ram((u32)manager)) return;
+  for (u32 slot = 0; slot < SLOTS; slot++) {
+    const u8 *m = *(const u8 *const *)(manager + MANAGER_SLOTS + slot * 4);
+    if (!m || !(m[FLAGS] & 1) || *(const s16 *)(m + HP) <= 0) clear(&noses[slot]);
+  }
+}
+
 /* Every frame: the village loads lobby_task where game_task was, so a quest ended. */
 static void pad(u8 *p) {
   (void)p;
-  const u32 *name = (const u32 *)(rf_game_task + 0x20);
-  if (name[0] == 0x656d6167 && name[1] == 0x7361745f) return; /* "game_tas" */
+  if (game_task_loaded()) return;
   for (u32 slot = 0; slot < SLOTS; slot++) clear(&noses[slot]);
 }
 
@@ -253,5 +271,6 @@ void rf_scent_init(u32 reason, u8 *save) {
   (void)save;
   for (u32 slot = 0; slot < SLOTS; slot++) clear(&noses[slot]);
   rf_on(RF_HOOK_MENU, call);
+  rf_on(RF_HOOK_QUEST_FRAME, frame);
   rf_on(RF_HOOK_PAD, pad);
 }

@@ -487,7 +487,9 @@ an entry per hunter:
 2. Sight, 0x09AC9BB8: bits at `+0x513`. A cone in front, from the record at
    `+0x644`: f32 range first, half its angle at `+0x10` (u16, 0x1555 is 30°).
    It's `emChunk` `+0x60`, or `+0x80` (10°) while the monster lies down.
-   Walls and a Smoke Bomb's cloud in between (0x09AD40E8) hide a hunter.
+   Walls and a Smoke Bomb's cloud in between (0x09AD40E8) hide a hunter, and
+   nobody is seen while `+0x4B6` is set, as Khezu's code does in held
+   reactions and a Flash Bomb does to others.
 3. Dung and meat: 0x09AC648C runs the script at the AI root's `+0x38` if an
    unaware monster is in a Dung Bomb's cloud (0x09AD24A0). Most roots have
    none there, and both Khezus are skipped.

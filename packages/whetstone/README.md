@@ -379,7 +379,8 @@ smell. It's blob code, so it caps Guild Cards.
 
 - They notice a hunter in their area and within the range their sight had
   (5000 units), whichever way they face and whatever is in between. Not
-  while they lie down, when the game narrows every monster's senses.
+  while they lie down, when the game narrows every monster's senses, or in a
+  reaction that has it turn them off (`+0x4B6`).
 - A Smoke Bomb's cloud doesn't hide anyone from them.
 - The first time one is inside a Dung Bomb's cloud (within 3000 units, in
   its area), it loses every hunter for 10 seconds, mid-fight or not. In a

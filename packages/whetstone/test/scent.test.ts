@@ -2,7 +2,19 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
 import { decodeObjects, linkBlob } from "../src/blob/link.js";
-import { scentObjects } from "../src/patches/scent.js";
+import { hi16, jalTo } from "../src/patches/mips.js";
+import { MANAGER_SIGNATURE } from "../src/patches/monster-hp.js";
+import {
+  CLOUDS_SIGNATURE,
+  HITS_SIGNATURE,
+  MERGE_SIGNATURE,
+  MERGE_START,
+  findScentSites,
+  scentObjects,
+} from "../src/patches/scent.js";
+import { TASK_LOAD, buildGameTask } from "./fixtures.js";
+import { parseOvl } from "mhfu-extract/src/container/ovl.js";
+import { GAME_TASK_JP } from "mhfu-extract/src/monsters/hitzones.js";
 import { Cpu } from "./mips-cpu.js";
 
 const BLOB = 0x099a1820;
@@ -45,7 +57,7 @@ function quest(em = KHEZU) {
   cpu.setU32(hunter(0) + 4, 1);
   cpu.setU16(hunter(0) + 0x29a, AREA);
 
-  const m = 0x090bd2e0;
+  let m = 0x090bd2e0;
   const senses = EXTERNS.rf_em_chunks + em * 0x1d0 + 0x60;
   cpu.setU32(senses, f32(RANGE));
   cpu.setU32(MANAGER + 0x1220, m);
@@ -95,8 +107,11 @@ function quest(em = KHEZU) {
     frame();
     return n;
   };
+  /** A quest frame, in which the blob looks for slots a monster has left. */
+  const questFrame = () => cpu.call(blob.symbols.get("rf_hook0")!, [0x09a04ba0]);
   const pad = () => cpu.call(blob.symbols.get("rf_hook2")!, [0x08a62c00]);
-  return { cpu, m, hunter, frame, frames, cloud, clear, lostFor, pad };
+  const setMonster = (other: number) => (m = other);
+  return { cpu, m, setMonster, hunter, frame, frames, cloud, clear, lostFor, questFrame, pad };
 }
 
 test("Khezu and Red Khezu notice a hunter in range whichever way they face", () => {
@@ -135,6 +150,14 @@ test("it smells no one out of range, in another area, fainted or hidden, or whil
   const lying = quest();
   lying.cpu.setU32(lying.m + 0x644, lying.cpu.u32(lying.m + 0x644) + 0x20);
   assert.equal(lying.frame(), 0);
+});
+
+test("it smells no one while the game has its senses off", () => {
+  const q = quest();
+  q.cpu.setU8(q.m + 0x4b6, 2);
+  assert.equal(q.frame(), 0);
+  q.cpu.setU8(q.m + 0x4b6, 0);
+  assert.equal(q.frame(), 1);
 });
 
 test("a Dung Bomb's cloud makes it lose every hunter, even one it sees", () => {
@@ -261,6 +284,54 @@ test("in a fight, the count starts once its move is done, and waits 10 seconds a
   assert.ok(n < 301, `${n}`);
 });
 
+test("a bomb after a hit lasts its own time, not what the one before had left", () => {
+  const q = quest();
+  q.cloud();
+  q.frames(30);
+  q.cpu.setU16(q.m + 0x482, 1);
+  assert.equal(q.frame(), 1);
+  q.clear();
+  q.frame();
+  assert.equal(q.lostFor() + 1, 150);
+  // With no hit in between, a second one never cuts the first short.
+  const two = quest();
+  two.cloud(3);
+  two.frames(30);
+  two.cloud(4);
+  let n = 30;
+  while (!two.frame()) assert.ok(++n < 2000);
+  assert.equal(n + 1, 300);
+});
+
+test("a monster that takes another's slot starts with its nose working", () => {
+  const slot = MANAGER + 0x1220;
+  for (const leave of ["dies", "goes", "is replaced"]) {
+    const q = quest();
+    q.cloud();
+    assert.equal(q.frame(), 0);
+    q.clear();
+    q.questFrame();
+    assert.equal(q.frame(), 0, "a living monster keeps its own");
+    if (leave === "dies") {
+      // Dead, the game no longer works out its senses: only quest frames see it.
+      q.cpu.setU16(q.m + 0x2e4, 0);
+      q.questFrame();
+      q.cpu.setU16(q.m + 0x2e4, 3000);
+    } else if (leave === "goes") {
+      q.cpu.setU32(slot, 0);
+      q.questFrame();
+      q.cpu.setU32(slot, q.m);
+    } else {
+      const other = q.m + 0x53b0;
+      q.cpu.write(other, Buffer.from(q.cpu.bytes(q.m, 0x700)));
+      q.cpu.setU32(slot, other);
+      q.setMonster(other);
+    }
+    assert.equal(q.frame(), 1, leave);
+    assert.equal(q.lostFor() + 1, 300, leave);
+  }
+});
+
 test("the next quest starts with its nose working", () => {
   const q = quest();
   q.cloud();
@@ -271,4 +342,70 @@ test("the next quest starts with its nose working", () => {
   q.cpu.write(EXTERNS.rf_game_task + 0x20, Buffer.from("game_task\0"));
   assert.equal(q.frame(), 1);
   assert.equal(q.lostFor() + 1, 300);
+});
+
+/** `game_task` with the code `findScentSites` looks for, at made-up addresses. */
+function gameTask(
+  change: (put: (at: number, words: readonly number[]) => void) => void = () => {},
+) {
+  const buf = buildGameTask();
+  const put = (at: number, words: readonly number[]) =>
+    words.forEach((w, k) => buf.writeUInt32LE(w >>> 0, at - TASK_LOAD + k * 4));
+  put(AT.merge, [...MERGE_START, 0x3c080000 | hi16(0x09bb89b0), 0x250889b0, ...MERGE_SIGNATURE]);
+  put(AT.call, [jalTo(AT.merge), 0x02402021]);
+  put(AT.hits, HITS_SIGNATURE);
+  put(AT.hits, [
+    0x3c020000 | hi16(EXTERNS.rf_scent_hunters),
+    0x8c440000 | (EXTERNS.rf_scent_hunters & 0xffff),
+    jalTo(EXTERNS.rf_scent_hunter),
+  ]);
+  put(AT.clouds, CLOUDS_SIGNATURE);
+  put(AT.clouds, [0x8c4b0108]);
+  put(AT.manager, MANAGER_SIGNATURE);
+  put(AT.manager + 8, [
+    0x3c020000 | hi16(EXTERNS.rf_monsters),
+    0x8c420000 | (EXTERNS.rf_monsters & 0xffff),
+  ]);
+  put(AT.manager + 20, [0x8c421220]);
+  change(put);
+  return { index: 0, ovl: parseOvl(buf) };
+}
+const AT = {
+  merge: TASK_LOAD + 0x1000,
+  call: TASK_LOAD + 0x2000,
+  hits: TASK_LOAD + 0x3000,
+  clouds: TASK_LOAD + 0x4000,
+  manager: TASK_LOAD + 0x5000,
+};
+
+test("the call and the blob's addresses are found by their code", () => {
+  const task = gameTask();
+  const found = findScentSites(task);
+  assert.ok(typeof found !== "string", String(found));
+  assert.deepEqual(found.calls, [{ call: AT.call, target: AT.merge, overlay: task }]);
+  assert.deepEqual(found.externs, {
+    rf_game_task: TASK_LOAD,
+    rf_monsters: EXTERNS.rf_monsters,
+    rf_em_chunks: GAME_TASK_JP.monsterChunks - GAME_TASK_JP.loadBase + TASK_LOAD,
+    rf_scent_merge: AT.merge,
+    rf_scent_hunters: EXTERNS.rf_scent_hunters,
+    rf_scent_hunter: EXTERNS.rf_scent_hunter,
+  });
+});
+
+test("where the code differs, it says which part and nothing is patched", () => {
+  const cases: [RegExp, Parameters<typeof gameTask>[0]][] = [
+    [/monster senses/, (put) => put(AT.merge, [0])],
+    [/monster senses/, (put) => put(AT.merge + 0x20, [0])],
+    [/monster senses/, (put) => put(AT.hits + 0x18, [0])],
+    [/Dung Bomb/, (put) => put(AT.clouds, [0x8c4b0188])],
+    [/monster update/, (put) => put(AT.call, [0])],
+    [/monster update/, (put) => put(AT.call + 0x100, [jalTo(AT.merge)])],
+    [/monster list/, (put) => put(AT.manager + 20, [0x8c421224])],
+  ];
+  for (const [why, change] of cases) {
+    const found = findScentSites(gameTask(change));
+    assert.ok(typeof found === "string", String(why));
+    assert.match(found, why);
+  }
 });
