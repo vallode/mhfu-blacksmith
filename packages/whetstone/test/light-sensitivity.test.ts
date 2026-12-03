@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { decodeObjects, linkBlob } from "../src/blob/link.js";
 import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { assembleHookGate, assembleHooks, writeEntryHook } from "../src/patches/game-hooks.js";
+import { assembleHooks, writeEntryHook } from "../src/patches/game-hooks.js";
 import {
   FLASH_DRAW_SIGNATURE,
   findLightSensitivitySites,
@@ -14,8 +14,7 @@ import { Cpu } from "./mips-cpu.js";
 const VADDR = 0x08804000;
 const CODE = 0x100;
 const FLASH_DRAW = 0x088cbd20;
-const BLOB = 0x099a1820;
-const GATE = 0x08901d38;
+const BLOB = 0x09d65500;
 const STUBS = 0x09b00000;
 const SAVE = 0x09200000;
 const STAGE = 0x09300000;
@@ -68,32 +67,15 @@ function setup(on: boolean) {
     undefined,
     sites.hooks,
   );
-  const table = STUBS + hooks.code.length * 4;
-  const gate = assembleHookGate(
-    GATE,
-    BLOB,
-    table,
-    [],
-    undefined,
-    undefined,
-    [],
-    [],
-    undefined,
-    sites.hooks,
-  );
-  for (let k = 0; k < gate.code.length; k++) {
-    elf.writeUInt32LE(gate.code[k]! >>> 0, CODE + GATE - VADDR + k * 4);
-  }
-  writeEntryHook(elf, seg, sites.hooks[0]!, gate.entryHooks[0]!);
+  writeEntryHook(elf, seg, sites.hooks[0]!, hooks.entryHooks[0]!);
 
   const blob = linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...lightSensitivityObjects()], BLOB, {
     ...sites.externs,
-    rf_hooks: table,
   });
 
   const cpu = new Cpu();
   cpu.write(VADDR, elf.subarray(CODE));
-  cpu.load(STUBS, [...hooks.code, ...hooks.sites]);
+  cpu.load(STUBS, hooks.code);
   cpu.write(BLOB, blob.image);
   cpu.fill(SAVE, 0x6af40, 0);
   cpu.fill(STAGE, 0x400, 0);

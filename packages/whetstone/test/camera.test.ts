@@ -150,7 +150,7 @@ test("the projection update is found by its code, not its address", () => {
 
 // --- The blob ---
 
-const BLOB = 0x099a1820;
+const BLOB = 0x09d65500;
 const HOOKS = 0x08901d38;
 const PAD_READ = 0x08868f50;
 const SAVE = 0x09999c60;

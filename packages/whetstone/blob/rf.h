@@ -1,7 +1,7 @@
 /*
- * What blob code can rely on. The code loader copies the linked blob into
- * the freed Guild Card slots after every save load and new game, then calls
- * rf_init. See ../docs/code-loader.md.
+ * What blob code can rely on. The code loader reads the linked blob into
+ * its room after the game's memory at boot and again after every save load and
+ * new game, then calls rf_init. See ../docs/code-loader.md.
  */
 #ifndef RF_H
 #define RF_H
@@ -16,6 +16,7 @@ typedef signed char s8;
 /* rf_init's reason. */
 #define RF_SAVE_LOADED 0
 #define RF_NEW_GAME 1
+#define RF_BOOT 2 /* no save yet: runtime.c returns at once, so features never see it */
 
 /* Save struct offsets, shared by EU and JP. */
 #define RF_SAVE_ZENNY 0x696F0
@@ -24,9 +25,8 @@ typedef signed char s8;
 /*
  * Whetstone's own save data: the last Guild Card slot (95), at the same save
  * offset whatever features a build has and however big its blob is, so it
- * carries over to a disc from another seed or settings. The code loader
- * never loads the blob over it, and it's saved with the save. A new
- * character's memset clears it; rf_init clears it on first use too (the
+ * carries over to a disc from another seed or settings. It's saved with the
+ * save. A new character's memset clears it; rf_init clears it on first use too (the
  * bytes may be an old Guild Card) and sets the magic. Features keep their
  * fields here: add new ones at the end, where an older save has zeros.
  *

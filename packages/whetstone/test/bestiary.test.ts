@@ -144,13 +144,13 @@ test("the table holds each monster's hitzones, parts, tolerances and HP from the
   assert.ok(b.data.subarray(rathian.art, rathian.art + art.length).equals(art));
 });
 
-test("hook 8 takes the Monster List's run and draw, made only with a save loaded", () => {
+test("hook 8 takes the Monster List's run and draw", () => {
   const b = prepareBestiary(bestiaryGame()) as Bestiary;
   assert.deepEqual(
-    b.calls.map(({ call, target, afterSave }) => [call, target, afterSave]),
+    b.calls.map(({ call, target }) => [call, target]),
     [
-      [BESTIARY_LIST.reference + LIST_RUN_CALL, BESTIARY_LIST.run, true],
-      [BESTIARY_LIST.referenceDraw + LIST_DRAW_CALL, BESTIARY_LIST.draw, true],
+      [BESTIARY_LIST.reference + LIST_RUN_CALL, BESTIARY_LIST.run],
+      [BESTIARY_LIST.referenceDraw + LIST_DRAW_CALL, BESTIARY_LIST.draw],
     ],
   );
 });
@@ -170,7 +170,7 @@ test("a disc whose Monster List code doesn't match gets no Bestiary, and says wh
   assert.equal(typeof broken(BESTIARY_LIST.referenceDraw + 0xa0, 0), "string");
 });
 
-const BLOB = 0x099a1820;
+const BLOB = 0x09d65500;
 const HOOKS = 0x08901d38;
 const SAVE = 0x09999c60;
 const MENU_OBJECT = 0x09a04ba0;

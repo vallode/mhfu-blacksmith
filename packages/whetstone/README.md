@@ -83,8 +83,7 @@ All of them are defined once, in `src/settings.ts` (`WHETSTONE_OPTIONS`),
 which the web apps' pages, settings files and settings strings read. No
 online play and ending a quest by holding SELECT aren't options: every disc
 gets them (see "No online play" and "Quest end").
-Several mods run as blob code on the code loader, which caps received
-Guild Cards at 3 (see "Code loader"); the table says which.
+Several mods run as blob code on the code loader (see "Code loader").
 
 | Setting                     | Default  | What it does                                                                                                                     |
 | --------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------- |
@@ -92,37 +91,37 @@ Guild Cards at 3 (see "Code loader"); the table says which.
 | `weapons.elementMotionFrom` | 26       | The motion value they start growing from (10 to 40; lower is stronger)                                                           |
 | `monsterAi.aggression`      | `off`    | `off`, `more` (attacks ×2, idle ≤ 1 s, recoveries 50% faster) or `relentless` (×4, ⅓ s, recoveries ×2)                           |
 | `monsterAi.reach`           | `off`    | `off`, `less` (takeoffs and burrows ÷3, area and lost-hunter times ×2) or `rarely` (÷8, ×4)                                      |
-| `monsterAi.combos`          | off      | Tigrex chains its moves into combos, cuts the recovery between them and winds its big attacks up faster (caps Guild Cards)       |
-| `monsterAi.scent`           | off      | Khezu smells hunters from any side, Smoke Bombs don't hide them and a Dung Bomb takes its nose away (caps Guild Cards)           |
+| `monsterAi.combos`          | off      | Tigrex chains its moves into combos, cuts the recovery between them and winds its big attacks up faster                          |
+| `monsterAi.scent`           | off      | Khezu smells hunters from any side, Smoke Bombs don't hide them and a Dung Bomb takes its nose away                              |
 | `mods.buttonIcons`          | `psp`    | `xbox`, `nintendo`, `playstation` or `keyboard` draws that set's icons                                                           |
 | `camera.aspect`             | `16:9`   | Draws the world for a `16:10`, `3:2`, `4:3`, `18:9`, `19.5:9`, `20:9`, `21:9` or `32:9` screen, the picture stretched to fill it |
 | `camera.hudEdges`           | `true`   | On a narrower screen, keeps the quest HUD at the top and bottom of it                                                            |
-| `camera.fov`                | `normal` | How wide the camera sees: `wide`, `wider` or `widest`, ×1.15 to ×1.4 (caps Guild Cards)                                          |
-| `camera.distance`           | `normal` | How far back the camera sits: `far`, `farther` or `farthest`, ×1.15 to ×1.5 (caps Guild Cards)                                   |
+| `camera.fov`                | `normal` | How wide the camera sees: `wide`, `wider` or `widest`, ×1.15 to ×1.4                                                             |
+| `camera.distance`           | `normal` | How far back the camera sits: `far`, `farther` or `farthest`, ×1.15 to ×1.5                                                      |
 | `camera.tilt`               | `steps`  | D-pad up/down tilt the camera smoothly while held: `slow`, `smooth` or `fast`                                                    |
-| `camera.photoMode`          | off      | L+R+START in a quest stops the game and hides the HUD; the camera flies free (caps Guild Cards)                                  |
+| `camera.photoMode`          | off      | L+R+START in a quest stops the game and hides the HUD; the camera flies free                                                     |
 | `camera.target`             | `tap`    | L turns the camera to a large monster: `tap` (once) or `follow` (keeps it in view); `off` in randomfu                            |
-| `hud.monsterHp`             | off      | Large monsters' health under your name plate: `painted` or `always` (caps Guild Cards)                                           |
-| `hud.damageNumbers`         | off      | Numbers at the part each of your hits strikes: `total` or `split` element (caps Guild Cards)                                     |
-| `hud.attackHitboxes`        | off      | Shade every monster attack that can hit right now, over the scene (caps Guild Cards)                                             |
-| `hud.minimapSize`           | `100`    | The quest's minimap at `75` or `50` percent of its size, in the top right corner (caps Guild Cards)                              |
-| `elites.enabled`            | off      | Some large monsters are stronger elites, and their quests pay more (caps Guild Cards)                                            |
+| `hud.monsterHp`             | off      | Large monsters' health under your name plate: `painted` or `always`                                                              |
+| `hud.damageNumbers`         | off      | Numbers at the part each of your hits strikes: `total` or `split` element                                                        |
+| `hud.attackHitboxes`        | off      | Shade every monster attack that can hit right now, over the scene                                                                |
+| `hud.minimapSize`           | `100`    | The quest's minimap at `75` or `50` percent of its size, in the top right corner                                                 |
+| `elites.enabled`            | off      | Some large monsters are stronger elites, and their quests pay more                                                               |
 | `elites.chance`             | 12       | Each large monster's chance of being an elite, in percent                                                                        |
-| `pact.enabled`              | off      | Hunter's Pact: penalties at each quest's start, each paying a reward (caps Guild Cards)                                          |
-| `quests.keyLabel`           | off      | A yellow ★ in the quest counter's card's top right corner when it shows a key quest (caps Guild Cards)                           |
-| `rewards.sendAll`           | on       | A Send All to Item Box row in the reward screen's menu (caps Guild Cards)                                                        |
-| `smithy.improvePips`        | on       | A pip on each weapon the smithy's Improve can improve now (caps Guild Cards)                                                     |
-| `farm.harvestAll`           | on       | △ at the farm's Item Box sends everything the farm holds to the Item Box (caps Guild Cards)                                      |
-| `pouch.bulkCombine`         | on       | The pouch's Combine and the Item Box's ask how many at "Combine?" and make them all at once (caps Guild Cards)                   |
-| `pouch.itemSets`            | on       | An Item Sets row in the Item Box's menu: 16 pouch loadouts to register and load in one press (caps Guild Cards)                  |
-| `house.look`                | on       | Change Face, Gender and Voice rows in the house's Hair & Clothes (caps Guild Cards)                                              |
-| `hunter.hideHelmet`         | off      | The hunter shows their hair instead of their helmet, which stays worn; switched in game too (caps Guild Cards)                   |
+| `pact.enabled`              | off      | Hunter's Pact: penalties at each quest's start, each paying a reward                                                             |
+| `quests.keyLabel`           | off      | A yellow ★ in the quest counter's card's top right corner when it shows a key quest                                              |
+| `rewards.sendAll`           | on       | A Send All to Item Box row in the reward screen's menu                                                                           |
+| `smithy.improvePips`        | on       | A pip on each weapon the smithy's Improve can improve now                                                                        |
+| `farm.harvestAll`           | on       | △ at the farm's Item Box sends everything the farm holds to the Item Box                                                         |
+| `pouch.bulkCombine`         | on       | The pouch's Combine and the Item Box's ask how many at "Combine?" and make them all at once                                      |
+| `pouch.itemSets`            | on       | An Item Sets row in the Item Box's menu: 16 pouch loadouts to register and load in one press                                     |
+| `house.look`                | on       | Change Face, Gender and Voice rows in the house's Hair & Clothes                                                                 |
+| `hunter.hideHelmet`         | off      | The hunter shows their hair instead of their helmet, which stays worn; switched in game too                                      |
 | `house.onQuest`             | on       | Enter the house (and Felyne Kitchen) and walk back out to Pokke Village while a village quest is contracted                      |
 | `village.chest`             | on       | Places a full Item Box (with Change Equipment) in Pokke Village square opposite the Gathering Hall                               |
-| `guild.perks`               | on       | The Guild Hall Felyne keeps a tree of perks that Guild Points will buy for good (caps Guild Cards); off in randomfu              |
-| `hall.meals`                | on       | Sitting at the Gathering Hall's big table opens the Felyne Kitchen's meal menu, by the chefs hired (caps Guild Cards)            |
+| `guild.perks`               | on       | The Guild Hall Felyne keeps a tree of perks that Guild Points will buy for good; off in randomfu                                 |
+| `hall.meals`                | on       | Sitting at the Gathering Hall's big table opens the Felyne Kitchen's meal menu, by the chefs hired                               |
 | `hall.equipment`            | on       | The Gathering Hall's Item Box has the house's Change Equipment, so weapon and armor can be changed in the hall                   |
-| `monsterList.bestiary`      | on       | The Monster List becomes a Bestiary: descriptions, weaknesses, a hitzone cutaway and table, status tolerances (caps Guild Cards) |
+| `monsterList.bestiary`      | on       | The Monster List becomes a Bestiary: descriptions, weaknesses, a hitzone cutaway and table, status tolerances                    |
 | `boot.skip`                 | `normal` | A faster start: `title` (no notice, logos or intro movie) or `village` (straight into the last hunter)                           |
 | `mods.lightSensitivity`     | off      | Hides full-screen whiteout flashes such as Flash Bombs and Gypceros's crest flash; switchable in game (START → Whetstone)        |
 
@@ -136,11 +135,11 @@ luck, and get gathering nodes on the map and paint that stays from Guild
 perks (Surveys, the Field Pouch). randomfu still offers all three
 (`EXTRA_MOD_OPTIONS`, which `applyMods` reads as `ExtraModSettings`):
 
-| Setting          | Default | What it does                                                                                     |
-| ---------------- | ------- | ------------------------------------------------------------------------------------------------ |
-| `mods.nodeMap`   | off     | Mark gathering, mining and bug nodes on the area map pictures                                    |
-| `paint.stays`    | off     | A painted monster stays on the area map until the quest ends                                     |
-| `poogie.enabled` | on      | A happy pet before a hunt makes its rewards rarer, more so as affection grows (caps Guild Cards) |
+| Setting          | Default | What it does                                                                  |
+| ---------------- | ------- | ----------------------------------------------------------------------------- |
+| `mods.nodeMap`   | off     | Mark gathering, mining and bug nodes on the area map pictures                 |
+| `paint.stays`    | off     | A painted monster stays on the area map until the quest ends                  |
+| `poogie.enabled` | on      | A happy pet before a hunt makes its rewards rarer, more so as affection grows |
 
 Older Whetstone settings strings and files that carry them still load; the
 keys are dropped.
@@ -319,8 +318,7 @@ frames }` pairs, then `{ -1, default }`), plus 0 to 3 minutes the game
 
 **Monster combos** (`monsterAi.combos`, `src/patches/combos.ts` and
 `blob/combos.c`) gives Tigrex combos: chains of its own moves that punish
-what a hunter does after the first one. It's blob code, so it caps Guild
-Cards.
+what a hunter does after the first one. It's blob code.
 
 | Combo                    | Moves                                                                               | Punishes                         |
 | ------------------------ | ----------------------------------------------------------------------------------- | -------------------------------- |
@@ -379,7 +377,7 @@ discs the same reading of the scripts finds the words the blob checks.
 
 **Khezu hunts by scent** (`monsterAi.scent`, `src/patches/scent.ts` and
 `blob/scent.c`) has Khezu and Red Khezu, which have no eyes, find hunters by
-smell. It's blob code, so it caps Guild Cards.
+smell. It's blob code.
 
 - They notice a hunter in their area and within the range their sight had
   (5000 units), whichever way they face and whatever is in between. Not
@@ -478,16 +476,15 @@ Not yet seen in game.
 
 ## Monster health
 
-`hud.monsterHp` (`painted` or `always`) draws a short gauge for
-each large monster in the hunter's area, on the left edge under the name
-plate: up to three, stacked. It's drawn by the HUD's own routines, so it
-looks like the stamina gauge: the same frame, its end cap on both ends (the
-left one mirrored), a 2-pixel fill in the hunter's health red, and
-a yellow trail that drains a pixel a frame after a hit, as the hunter's
-red recoverable health does. It runs as blob code on the code loader
-(below), so it caps Guild Cards at 3. Its code goes on every disc, off or
-not: the option picks the mode a disc starts in, and the START menu's
-Whetstone entry (The START menu entry, below) changes it in game.
+`hud.monsterHp` (`painted` or `always`) draws a short gauge for each large
+monster in the hunter's area, on the left edge under the name plate: up to
+three, stacked. It's drawn by the HUD's own routines, so it looks like the
+stamina gauge: the same frame, its end cap on both ends (the left one
+mirrored), a 2-pixel fill in the hunter's health red, and a yellow trail that
+drains a pixel a frame after a hit, as the hunter's red recoverable health
+does. It runs as blob code on the code loader (below). Its code goes on every
+disc, off or not: the option picks the mode a disc starts in, and the START
+menu's Whetstone entry (The START menu entry, below) changes it in game.
 
 - **`painted`** shows a monster's gauge while the map shows its icon: the
   game's own test, so from a Paintball hit until the mark wears off (18000
@@ -553,17 +550,16 @@ monsters in one area.
 ## Camera
 
 `camera.aspect`, `camera.fov`, `camera.distance`, `camera.tilt` and
-`camera.target` (Modifications → Camera in randomfu's web app), and the
-Screen ratio, Field of view, Camera distance, Camera tilt and Target camera
-settings in Whetstone's START menu entry (The START menu entry, below). The
-option picks what a disc starts with; the menu changes it in game, and the
-save keeps it. Like the HUD options, the code goes on every disc, so every
-disc caps received Guild Cards at 3. Played on EU at `wider` and `farther`
-(PPSSPP, 2026-11-21): wider and further back in the village and in quests,
-through area changes and a save reload, with no popping at the screen's
-edges, and both settings changed from the START menu. Smooth tilt was played
-on EU (PPSSPP, 2026-11-21), with `wider` and `farther`: smooth while held,
-as the game's left and right turns are.
+`camera.target` (Modifications → Camera in randomfu's web app), and the Screen
+ratio, Field of view, Camera distance, Camera tilt and Target camera settings
+in Whetstone's START menu entry (The START menu entry, below). The option
+picks what a disc starts with; the menu changes it in game, and the save keeps
+it. Like the HUD options, the code goes on every disc. Played on EU at `wider`
+and `farther` (PPSSPP, 2026-11-21): wider and further back in the village and
+in quests, through area changes and a save reload, with no popping at the
+screen's edges, and both settings changed from the START menu. Smooth tilt was
+played on EU (PPSSPP, 2026-11-21), with `wider` and `farther`: smooth while
+held, as the game's left and right turns are.
 
 What the game does:
 
@@ -639,8 +635,8 @@ How Whetstone does it (`src/patches/camera.ts`, `blob/camera.c`):
   flat is "through" vertices in screen pixels, in blocks of GE commands that
   one routine, `link(lists, commands, words, layer)` (EU 0x088596C8),
   chains into the frame's display list: the HUD, the menus, text, in the
-  EBOOT and the overlays. Its first two words jump through the hooks' gate
-  to the blob, which squashes each block's vertices and scissor towards the
+  EBOOT and the overlays. Its first two words jump to
+  the blob, which squashes each block's vertices and scissor towards the
   screen's middle by the aspect factor (down on a narrower screen, across on
   a wider one), so the stretch restores them: the HUD sits in from the
   stretched edges by half the difference (5% at 16:10). A block whose
@@ -785,23 +781,22 @@ always goes in with the camera's EBOOT patch.
 
 ## Photo mode
 
-`camera.photoMode` (Modifications → Camera in randomfu's web app), and the Photo
-mode setting in Whetstone's START menu entry (The START menu entry, below). In a
-quest, hold L and R and press START: the game stops as it does for its own
-pause, but with no dimming and no PAUSE box, the HUD and Whetstone's HUD
-drawing go, and the camera is the player's. The stick moves it along the
-ground as it faces, as fast as it's pushed; the D-pad turns it round what
-it looks at (left and right orbit, up and down pitch); △ and × raise and lower it, □ and ○ bring it nearer and
-further, L and R narrow and widen the field of view, and SELECT puts it
-back where it started. START again ends it: the camera, its field of view
-and the game go back exactly as they were, and the buttons stay cleared
-until they're all let go, so the START doesn't open the menu. The rain stays
-still round the camera, as everything else does. The camera
-goes through walls and the ground. The option picks what a disc starts
-with; the menu changes it in game, and the save keeps it (`photo_mode`).
-It's blob code, so it caps Guild Cards at 3. It doesn't start in the
-village, online, with a menu open, while the game is paused or the pad is
-locked (shops, dialogues).
+`camera.photoMode` (Modifications → Camera in randomfu's web app), and the
+Photo mode setting in Whetstone's START menu entry (The START menu entry,
+below). In a quest, hold L and R and press START: the game stops as it does
+for its own pause, but with no dimming and no PAUSE box, the HUD and
+Whetstone's HUD drawing go, and the camera is the player's. The stick moves it
+along the ground as it faces, as fast as it's pushed; the D-pad turns it round
+what it looks at (left and right orbit, up and down pitch); △ and × raise and
+lower it, □ and ○ bring it nearer and further, L and R narrow and widen the
+field of view, and SELECT puts it back where it started. START again ends it:
+the camera, its field of view and the game go back exactly as they were, and
+the buttons stay cleared until they're all let go, so the START doesn't open
+the menu. The rain stays still round the camera, as everything else does. The
+camera goes through walls and the ground. The option picks what a disc starts
+with; the menu changes it in game, and the save keeps it (`photo_mode`). It's
+blob code. It doesn't start in the village, online, with a menu open, while
+the game is paused or the pad is locked (shops, dialogues).
 
 Tried on EU in PPSSPP (2026-11-21), with input sent through the debugger:
 entering stops the quest's clock, hides the HUD and doesn't dim; the stick orbits round the hunter as the scene draws again; SELECT
@@ -932,37 +927,35 @@ the EBOOT's steps as they are:
 
 ## Damage numbers
 
-`hud.damageNumbers` (`total` or `split`), after World's damage numbers:
-each of your hits on a monster, large or small, pops a number at the part
-it struck, in the game's own font, made bold (printed twice, a pixel
-apart, with its glyphs stretched an eighth wider) over a black drop
-shadow. It lands big in a flash (bright yellow, or white for a coloured
-number) for three frames, settles to its size in a few, then rises and
-shrinks away in a little over a second; a weak point's number shakes as
-it lands. Bigger hits get bigger text. The number is the health the hit
-takes: raw and element after the monster's defense multiplier. It's
-white, or orange on a weak point: a melee hit whose hitzone × sharpness
-is 0.45 or more (the test the game itself uses to pick its bigger hit
-sparks), or a shot at a part whose shot hitzone is 45 or more. `split`
-shows the element's share as a second, smaller number beside it, in its
-colour: red fire, blue water, yellow thunder, cyan ice, magenta dragon.
-A critical hit's number is one size (2 pixels) bigger and ends in a "!": it
+`hud.damageNumbers` (`total` or `split`), after World's damage numbers: each
+of your hits on a monster, large or small, pops a number at the part it
+struck, in the game's own font, made bold (printed twice, a pixel apart, with
+its glyphs stretched an eighth wider) over a black drop shadow. It lands big
+in a flash (bright yellow, or white for a coloured number) for three frames,
+settles to its size in a few, then rises and shrinks away in a little over a
+second; a weak point's number shakes as it lands. Bigger hits get bigger text.
+The number is the health the hit takes: raw and element after the monster's
+defense multiplier. It's white, or orange on a weak point: a melee hit whose
+hitzone × sharpness is 0.45 or more (the test the game itself uses to pick its
+bigger hit sparks), or a shot at a part whose shot hitzone is 45 or more.
+`split` shows the element's share as a second, smaller number beside it, in
+its colour: red fire, blue water, yellow thunder, cyan ice, magenta dragon. A
+critical hit's number is one size (2 pixels) bigger and ends in a "!": it
 slams in far bigger, squashes under its size, bounces back, strobes bright
 yellow and red for six frames, hops up and comes back down, throws four "+"
-sparks from its corners that fly out and shrink, and stays ten frames
-longer. At 100 or more (the biggest text's hits) it ends in "!!", slams in
-4 pixels bigger and throws six sparks; it's otherwise the same, so big
-criticals stand out without small ones losing theirs. The 100 is the whole
-hit's, element and all, in either mode. At most four criticals throw sparks at
-once, as the game's printer keeps 128 runs of text a layer a frame. Light
-sensitivity mode holds the strobe at yellow. A negative critical's is
-light grey (`~C09`), doesn't flash and sinks instead of rising. In `split`,
-only the raw number celebrates, as a critical doesn't grow the element, but
-the two move together.
-Other hunters' and Felynes' hits show nothing. The numbers are drawn with the HUD, so they
-hide with it, under the map and the item bar. It runs as blob code on the
-code loader (below), so it caps Guild Cards at 3, and only reads game
-state. Like monster health, its code goes on every disc.
+sparks from its corners that fly out and shrink, and stays ten frames longer.
+At 100 or more (the biggest text's hits) it ends in "!!", slams in 4 pixels
+bigger and throws six sparks; it's otherwise the same, so big criticals stand
+out without small ones losing theirs. The 100 is the whole hit's, element and
+all, in either mode. At most four criticals throw sparks at once, as the
+game's printer keeps 128 runs of text a layer a frame. Light sensitivity mode
+holds the strobe at yellow. A negative critical's is light grey (`~C09`),
+doesn't flash and sinks instead of rising. In `split`, only the raw number
+celebrates, as a critical doesn't grow the element, but the two move together.
+Other hunters' and Felynes' hits show nothing. The numbers are drawn with the
+HUD, so they hide with it, under the map and the item bar. It runs as blob
+code on the code loader (below) and only reads game state. Like monster
+health, its code goes on every disc.
 
 The option picks the mode a disc starts in, and the START menu entry
 (below) changes it in game.
@@ -1049,16 +1042,15 @@ and every flat draw made during them.
 
 ## Attack hitboxes
 
-`hud.attackHitboxes` shades, in translucent red, every monster attack that
-can hit the hunter right now: each sphere and capsule filled in where it
-falls on screen, with the HUD's translucent fill in strips 2 pixels tall.
-It shows exactly what the game tests against the hunter, frame by frame,
-so an attack's shading appears when it becomes able to hit and goes when
-it stops. (A first version drew opaque red outlines with the HUD's line
-routine; they were too loud.) It runs as blob code on the code
-loader's HUD hook (below), so it caps Guild Cards at 3, and hides with the
-hunter's gauges. Like monster health, its code goes on every disc: the
-option picks whether a disc starts with it on, and Whetstone's START menu
+`hud.attackHitboxes` shades, in translucent red, every monster attack that can
+hit the hunter right now: each sphere and capsule filled in where it falls on
+screen, with the HUD's translucent fill in strips 2 pixels tall. It shows
+exactly what the game tests against the hunter, frame by frame, so an attack's
+shading appears when it becomes able to hit and goes when it stops. (A first
+version drew opaque red outlines with the HUD's line routine; they were too
+loud.) It runs as blob code on the code loader's HUD hook (below) and hides
+with the hunter's gauges. Like monster health, its code goes on every disc:
+the option picks whether a disc starts with it on, and Whetstone's START menu
 entry (above) turns it on or off in game.
 
 What it found (EU and JP; `src/patches/hitboxes.ts` has the details):
@@ -1102,19 +1094,17 @@ What the game does (EU and JP):
 
 How Whetstone does it (`src/patches/poogie-luck.ts`, `blob/poogie.c`):
 
-- It's blob code on the code loader, so it caps received Guild Cards at 3
-  like the other Modifications. The picker's first two words jump to a
-  stub (game hook 5) that calls the blob's `rf_hook5` once the blob is
-  loaded, and the game's own picker otherwise (the title screen). The
+- It's blob code on the code loader. The picker's first two words jump to a
+  stub (game hook 5) that calls the blob's `rf_hook5`. The
   quest rewards' inline walk is replaced with a call to the picker, keeping
   a list's forced first entry, so they get the luck too.
-- The blob counts each happy pet and each tumble once, on the frame its
-  flag goes from clear to set, in Whetstone's save data: the last Guild Card
-  slot, which every loader build keeps out of the blob's room at the same
-  save offset, so the count carries over to discs from other seeds and
-  settings (`RF_SAVE_DATA`, `blob/rf.h`). Its first word stays 0, so a disc
-  without the loader sees an empty Guild Card slot there; that game can
-  still write a 96th card over it or clear it when it compacts the cards.
+- The blob counts each happy pet and each tumble once, on the frame its flag
+  goes from clear to set, in Whetstone's save data: the last Guild Card slot,
+  at the same save offset on every disc, so the count carries over to discs
+  from other seeds and settings (`RF_SAVE_DATA`, `blob/rf.h`). Its first word
+  stays 0, so a disc without the loader sees an empty Guild Card slot there;
+  that game can still write a 96th card over it or clear it when it compacts
+  the cards.
 - `?poogie-test` in randomfu's web app's address (`apps/randomfu`) builds a test disc where a happy
   pick rolls 1025 times, all but guaranteeing the rarest entry.
 
@@ -1191,7 +1181,7 @@ Not yet tried in game.
 World's Tempered and Sunbreak's Afflicted monsters. Each large monster
 rolls once, when it shows up in a quest, at `elites.chance` percent (12 by
 default), so the quest board never tells and a retried quest rolls again.
-It runs as blob code on the code loader, so it caps Guild Cards at 3. An
+It runs as blob code on the code loader. An
 elite:
 
 - has half again its health (at most 32767), and hits 30% harder;
@@ -1531,13 +1521,13 @@ recipe needs (they only sell) have no such limit.
 | High | 12000 / 40000 / 120000  | Carbalite Ore ×2, Rathian Carapace ×2, Rathian Ruby ×1    |
 | G    | 40000 / 120000 / 360000 | Eltalite Ore ×3, Hvy Rathalos Shl ×2, Fatalis Evil Eye ×1 |
 
-Sealing with nothing taken ("Hunt without a pact") changes nothing at
-all. It runs as blob code on the code loader ("Code loader"), so it caps
-Guild Cards at 3, and it works alongside monster health. The shade, windows, cards, text and item icons are drawn
-with the game's own routines (at most about 200 fills a frame, far below
-the HUD's limit), and its sounds are the reward screen's menu sounds
-(`findSoundExterns`, which also says which button chooses on the
-disc for the controls' icon).
+Sealing with nothing taken ("Hunt without a pact") changes nothing at all. It
+runs as blob code on the code loader ("Code loader"), and it works alongside
+monster health. The shade, windows, cards, text and item icons are drawn with
+the game's own routines (at most about 200 fills a frame, far below the HUD's
+limit), and its sounds are the reward screen's menu sounds
+(`findSoundExterns`, which also says which button chooses on the disc for the
+controls' icon).
 
 What it found (EU and JP; `src/patches/pact.ts` and
 `docs/code-loader.md` have the details):
@@ -1611,7 +1601,7 @@ the code) shows a key quest, a yellow star (★) shows in the card's top right
 corner, drawn as the card draws "CLEAR!!" in its top left. Key quests are
 the ones a star needs cleared before its Urgent Quest shows. The quests
 themselves and their titles aren't changed. It runs as blob code on the
-code loader (below), so it caps Guild Cards at 3.
+code loader (below).
 
 What it found (EU and JP (FUC), in `lobby_task.ovl`; `src/patches/key-quests.ts`
 has the details):
@@ -1640,14 +1630,14 @@ Guild's counters, and JP.
 ## Send All to Item Box
 
 `rewards.sendAll` adds a row to the reward screen's menu after a quest,
-between "Send to Item Box" and "End": Send All to Item Box sends every
-reward the Item Box can take at once (the comrade's items too), as Send to
-Item Box does one by one, and plays its sound. With nothing left in
-any of the rewards' slots the screen ends, as End does. What doesn't fit, or can't go in the box, stays, with the
-menu, to take or sell as before. Its help bar says so. It's
-blob code (`blob/send-all.c`) on the pad hook and the START menu's hook,
-so it goes in with the START menu entry and caps Guild Cards; a disc whose
-loader only fits without the menu leaves it out.
+between "Send to Item Box" and "End": Send All to Item Box sends every reward
+the Item Box can take at once (the comrade's items too), as Send to Item Box
+does one by one, and plays its sound. With nothing left in any of the rewards'
+slots the screen ends, as End does. What doesn't fit, or can't go in the box,
+stays, with the menu, to take or sell as before. Its help bar says so. It's
+blob code (`blob/send-all.c`) on the pad hook and the START menu's hook, so it
+goes in with the START menu entry; a disc whose loader only fits without the
+menu leaves it out.
 
 What it found (EU and JP (FUC), the same EBOOT code but for addresses and
 the confirm button, × on EU and ○ on JP; `src/patches/send-all.ts` has the
@@ -1685,8 +1675,8 @@ and JP, which builds (its code matches) but hasn't been played.
 
 ## Reward screen categories
 
-Baked into every disc whose EBOOT matches (no setting, zero EBOOT code-cave
-cost: all four hook 8 calls are `afterSave: true` direct blob calls). On the
+Baked into every disc whose EBOOT matches (no setting; four hook 8
+calls). On the
 quest reward screen, each occupied 22 × 22 slot's black background is tinted by
 where the reward came from — blue **Quest** (main table `0x8000`), gold
 **Bonus** (extra `0x8001`, conditional tables, Guild perks' Elder Hoard), green
@@ -1716,15 +1706,14 @@ blob `blob/reward-colors.c`):
 
 ## Improve pips
 
-`smithy.improvePips` marks, in the box the smithy's Improve shows, each
-weapon the hunter can improve right now with a small orange pip (3 × 3) in a dark
-frame in its cell's top left corner. "Can improve" is the game's own test
-for the list Improve opens on a weapon: at least one of the weapons it
-improves into has every material in the pouch and box together, and the
-zenny. It's blob code (`blob/improve-pips.c`) on the START menu's hook (a
-call in `lobby_task`) and the pad hook, so it goes in with the START menu
-entry and caps Guild Cards; a disc whose loader only fits without the menu
-leaves it out.
+`smithy.improvePips` marks, in the box the smithy's Improve shows, each weapon
+the hunter can improve right now with a small orange pip (3 × 3) in a dark
+frame in its cell's top left corner. "Can improve" is the game's own test for
+the list Improve opens on a weapon: at least one of the weapons it improves
+into has every material in the pouch and box together, and the zenny. It's
+blob code (`blob/improve-pips.c`) on the START menu's hook (a call in
+`lobby_task`) and the pad hook, so it goes in with the START menu entry; a
+disc whose loader only fits without the menu leaves it out.
 
 What it found (`lobby_task.ovl`, from RAM on FUC with the picker open, and
 matched on EU; `src/patches/improve-pips.ts` has the addresses):
@@ -1751,13 +1740,13 @@ or the picker's been closed. Not yet seen in game.
 `farm.harvestAll`: standing at Pokke Farm's Item Box, its prompt ("□ :Open
 Item Box") gets a second line, "△ :Harvest All to Item Box", while the farm
 holds anything. △ sends everything every spot holds (the field, the Mining
-Points, Insect Thickets, Mushroom Tree and Bee Hive) to the Item Box and
-shows a card (a game window) of the items sent, in two columns with an icon,
-name and count for each kind (up to 18, then how many more); × closes it, and it goes when the hunter leaves the box.
-What doesn't fit stays on the farm, at the front of its spot. Gathering at a
-spot is the game's. It's blob code (`blob/harvest.c`) on one call of the
-START menu's hook in the EBOOT, so it goes in with the START menu entry and
-caps Guild Cards.
+Points, Insect Thickets, Mushroom Tree and Bee Hive) to the Item Box and shows
+a card (a game window) of the items sent, in two columns with an icon, name
+and count for each kind (up to 18, then how many more); × closes it, and it
+goes when the hunter leaves the box. What doesn't fit stays on the farm, at
+the front of its spot. Gathering at a spot is the game's. It's blob code
+(`blob/harvest.c`) on one call of the START menu's hook in the EBOOT, so it
+goes in with the START menu entry.
 
 What it found (EU and JP (FUC), the same code at other addresses;
 `src/patches/harvest.ts` has the details):
@@ -1800,7 +1789,7 @@ failures past the first give their Garbage too, and the message log says
 how many failed. With one at most (one ingredient left, or no free slot for
 the result), Combine is the game's, left and right moving the pouch's
 cursor as ever. It's blob code (`blob/combine.c`) on the START menu's hook,
-so it goes in with the START menu entry and caps Guild Cards.
+so it goes in with the START menu entry.
 
 At the Item Box the same limits are the box's: all it holds of each
 ingredient, and its room for the result. The box's window goes left of
@@ -1861,8 +1850,7 @@ disc's own confirm and back buttons. The menu's list moves up a row's
 height (16 px) so its seventh row stays clear of the control help under
 it. The sets are in Whetstone's save data, so
 they're saved with the game. It's blob code (`blob/item-sets.c`) on the
-START menu's hook, so it goes in with the START menu entry and caps Guild
-Cards.
+START menu's hook, so it goes in with the START menu entry.
 
 What it found (`lobby_task.ovl`, EU, US and JP (FUC), the same code at
 other addresses; `src/patches/item-sets.ts` has the details):
@@ -1920,7 +1908,7 @@ Item Box when the menu closes, and the rest go back on. Change Voice
 doesn't play the voices, as the creator does. A change waits, with a
 refused sound, while the game's rebuild requests are all taken. It's blob
 code (`blob/face-gender.c`) on the START menu's hook, so it goes in with
-the START menu entry and caps Guild Cards.
+the START menu entry.
 
 What it found (`lobby_task.ovl` and the EBOOT, EU, US and JP (FUC), the
 same code at other addresses; `src/patches/face-gender.ts` has the
@@ -1972,8 +1960,7 @@ Whetstone's save data (`helmet`). In town the hunter is rebuilt as soon as
 it's switched; in a quest it changes the next time the hunter is built,
 back in town. It hides every hunter's helmet, and a hood or other head
 piece the same way. It's blob code (`blob/helmet.c`) on a call of the
-START menu's hook, so it goes in with the START menu entry, on or off,
-and caps Guild Cards.
+START menu's hook, so it goes in with the START menu entry, on or off.
 
 What it found (the EBOOT and `lobby_task.ovl`, EU, US, JP and FUC; EU
 addresses, `src/patches/helmet.ts` has the details):
@@ -2014,11 +2001,10 @@ addresses, `src/patches/helmet.ts` has the details):
   rebuild the hunter from the save, as Change Clothing does (see "Face,
   gender and voice").
 
-Hook 8 takes the loader's model() call, through the gate (the loader may
-build a hunter before a save is loaded, when the game's model() answers),
-and the town builder's five saved_model() calls, straight to the blob as
-`lobby_task`'s calls are: the blob answers 0 for the head while the helmet
-is hidden. A change in the window sets a flag, and the village START menu's next call asks for the
+Hook 8 takes the loader's model() call and the town builder's five
+saved_model() calls: the blob answers 0 for the head while the helmet is
+hidden (the loader builds Load Game's hunters too, before a save is loaded;
+the game's model() answers then). A change in the window sets a flag, and the village START menu's next call asks for the
 rebuild when the queue has a free request; a quest menu's call drops the
 flag, since the hunter is built again back in town.
 
@@ -2347,8 +2333,8 @@ counts how many fills the HUD draws in a frame, △ adding 250 at a time.
 
 It's blob code (`blob/perks.c`, each group's perks in a `blob/perks-<group>.c`
 it includes) on its calls of the START menu's hook, and the pad, HUD, quest
-frame, quest load, hit and rewards hooks, so it goes in with the START menu entry and caps
-Guild Cards.
+frame, quest load, hit and rewards hooks, so it goes in with the START menu
+entry.
 
 What it found (EU and JP (FUC), the same code at other addresses;
 `src/patches/perks.ts` and each group's `perks-<group>.ts` have the details):
@@ -2540,25 +2526,25 @@ frame, hit and rewards hooks.
 
 ## Hall meals
 
-`hall.meals`: sitting down at the Gathering Hall's big table opens the
-Felyne Kitchen's meal menu, the kitchen's own: the same ingredients (their
-tier by the chefs hired, how many by the first chef's level) and the same
-price, so the chefs are still worth hiring. It opens only when there's a
-chef, the hunter hasn't eaten since the last quest and has the zenny; ×
-leaves it and the hunter stays seated. Once a meal's chosen and paid for,
-the hunter takes the table's drink (as ○ does there), and a few lines show
-as it's drunk: the stats the meal gave, whether a kitchen skill took effect
-and which chef reached a new level. They're Whetstone's own, in English, not
-the kitchen's: the hall's text doesn't hold the kitchen's, and showing
-it crashed the game. The hunter keeps drinking until the last one is
-closed; then the table's actions work as usual. The name plates are hidden from the menu until then,
-so they don't cover it, and START, SELECT, △ and □ are held back while the
-menu is up. The menu, here and in the kitchen, shows each ingredient's
-category as an item's icon left of its name, as the site's kitchen page
-does: Raw Meat (meat), Herb (vegetables), Speartuna (fish), Yellow Seed
-(bran), Armor Seed (fruit), Cool Drink (milk) and Armorskin (drinks). It's
-blob code (`blob/hall-meals.c`) on the START menu's hook, so it goes in
-with the START menu entry and caps Guild Cards.
+`hall.meals`: sitting down at the Gathering Hall's big table opens the Felyne
+Kitchen's meal menu, the kitchen's own: the same ingredients (their tier by
+the chefs hired, how many by the first chef's level) and the same price, so
+the chefs are still worth hiring. It opens only when there's a chef, the
+hunter hasn't eaten since the last quest and has the zenny; × leaves it and
+the hunter stays seated. Once a meal's chosen and paid for, the hunter takes
+the table's drink (as ○ does there), and a few lines show as it's drunk: the
+stats the meal gave, whether a kitchen skill took effect and which chef
+reached a new level. They're Whetstone's own, in English, not the kitchen's:
+the hall's text doesn't hold the kitchen's, and showing it crashed the game.
+The hunter keeps drinking until the last one is closed; then the table's
+actions work as usual. The name plates are hidden from the menu until then, so
+they don't cover it, and START, SELECT, △ and □ are held back while the menu
+is up. The menu, here and in the kitchen, shows each ingredient's category as
+an item's icon left of its name, as the site's kitchen page does: Raw Meat
+(meat), Herb (vegetables), Speartuna (fish), Yellow Seed (bran), Armor Seed
+(fruit), Cool Drink (milk) and Armorskin (drinks). It's blob code
+(`blob/hall-meals.c`) on the START menu's hook, so it goes in with the START
+menu entry.
 
 What it found (EU, US and JP (FUC), the same code at other addresses;
 `src/patches/hall-meals.ts` has the details):
@@ -2607,8 +2593,7 @@ What it found (EU, US and JP (FUC), the same code at other addresses;
 
 Hook 8 takes the switch's calls to `seated` and the drink, and the HUD's
 four calls of the name plates, and `run(k)`'s calls of the list's box and the picks'
-windows (straight into the blob, without the cave's gate: the kitchen's
-menu only opens in town, once a save has loaded the blob). There the blob
+windows. There the blob
 makes the game's call, draws the icons with `item_icon` and moves the
 rect's text x 18 pixels right for the names the game prints next (back
 first, for the box and the windows' titles); a window with no pick keeps
@@ -2726,7 +2711,7 @@ and the Peddling Granny. No blob code and no `DATA.BIN` file size growth
 Paintball's mark for the rest of the quest: the
 painted monster stays on the area map, where the game drops it after ten
 minutes. It's a one-word patch of `game_task` (`src/patches/paint.ts`), no
-blob, so it doesn't cap Guild Cards.
+blob.
 
 What it found (`game_task.ovl`, statically on EU and matched on JP):
 
@@ -2850,7 +2835,7 @@ this character?" and its confirmation.
   menu always shows the list.
 
 Both are data patches of `demo_task.ovl` and `cont_task.ovl`, with no blob
-and no code loader, so they don't cap Guild Cards. The save loads exactly as
+and no code loader. The save loads exactly as
 from the title menu (the same memcpy, which the code loader hooks), so the
 blob and the START menu's settings load as ever. Played on EU in PPSSPP. JP
 (FUC) builds (every address is found by signature, and its code was checked
@@ -2984,54 +2969,51 @@ server could check, and a visible one (on the Guild Card, say) or a separate
 save folder hasn't been done. randomfu's FAQ (`apps/randomfu/faq.html`)
 asks players not to.
 
-## Code loader (prototype)
+## Code loader
 
-`?loader-demo` in randomfu's web app's address (see `apps/randomfu`) caps received
-Guild Cards at 3 and turns the 93 freed slots (392,088 bytes of the save
-struct) into room for Whetstone's own code and data. Its demo blob adds 1000
-zenny on every save load, so it's seen to run; it does in PPSSPP on EU and
-JP (FUC). It's not for play. `docs/code-loader.md` has the design: the
-address, when it loads, the blob format, game hooks, the C toolchain and
-the PRX alternative. Poogie's luck, monster health, damage numbers, the
-key quest label, the Hunter's Pact and the other blob mods are built on
-it, and so are randomfu's Unknown Monster quests, which it hands to
-`applyMods` as a `LoaderFeature` to link in the same loader.
+Every disc has it: it gives Whetstone's own code and data, a "blob", room in
+memory. Poogie's luck, monster health, damage numbers, the key quest label,
+the Hunter's Pact and the other blob mods are built on it, and so are
+randomfu's Unknown Monster quests, which it hands to `applyMods` as a
+`LoaderFeature` to link in the same loader. `docs/code-loader.md` has the
+design: the address, when it loads, the blob format, game hooks, the C
+toolchain and what else was tried.
 
-- **Room.** The save struct is static (an arena in the EBOOT's BSS), so the
-  freed slots are at a fixed address per region: EU `0x099A1820`, JP
-  `0x0999D560`. `src/patches/guild-card-space.ts` caps the cards and
-  rewrites the game's card compaction in 75 of its 351 words; the rest is a
-  code cave that patches share (`allocateCave`, `allocateSlots`).
-- **Loading.** Loading a save or making a new character overwrites the
-  slots. The EBOOT's two save-load copies and the new character's card
-  clear call a loader in the cave instead; it makes the game's call, then
-  reads `/WHTSTN.BIN` (at the disc's root) over the slots with `sceIoOpen` and
+- **Room.** The EBOOT's program header says how much memory the game gets at
+  boot. The loader raises it by the blob's size, so the blob sits right after
+  the game's own memory at a fixed address per region: EU `0x09D65500`. It can
+  be up to 512 KB (`BLOB_ROOM`).
+- **Cave.** The loader itself needs room in the EBOOT's code.
+  `src/patches/guild-card-space.ts` rewrites the game's Guild Card compaction
+  in 75 of its 351 words; the rest is a code cave (`allocateCave`).
+- **Guild Cards.** The game keeps 95 received Guild Cards, not 96: the last
+  slot is Whetstone's save data. Discs from before 2026.12.03.12 kept 3 and
+  loaded the blob into the other slots; the first load of such a save clears
+  what it left there (`blob/runtime.c`).
+- **Loading.** A call in the game's setup at boot, the EBOOT's two save-load
+  copies and the new character's card clear go to a loader in the cave
+  instead; it makes the game's call, then reads `/WHTSTN.BIN` (at the disc's root) into the room with `sceIoOpen` and
   `sceIoRead`, checks its header, syncs the caches and calls the blob's
   `rf_init`.
-- **Game hooks.** Game calls go through a gate in the cave to stubs in the
-  blob that make the call, then run the blob's `rf_hookN` (without a blob,
-  the gate makes the game's call alone): once a frame in
+- **Game hooks.** Game calls go to stubs in the blob that make the call, then
+  run the blob's `rf_hookN`: once a frame in
   a quest, after the HUD draws the hunter's gauges, after the pad read gets
   the controller, around the quest loader's calls, and after a completed
   quest's reward roll, when a hit lands on a monster, and in the quest
   START menu's last entry (`src/patches/game-hooks.ts`). Blob features
   register for them with `rf_on` (`blob/runtime.c`). One more replaces the game's weighted
   picker with the blob's `rf_hook5` (Poogie's luck).
-- **Save data.** The last freed slot is Whetstone's own save data
-  (`struct rf_save_data`), kept out
-  of the blob's room in every build so features can remember things across
-  saves and discs (`RF_SAVE_DATA`, `blob/rf.h`).
+- **Save data.** The last Guild Card slot is Whetstone's own save data
+  (`struct rf_save_data`), so features can remember things across saves and
+  discs (`RF_SAVE_DATA`, `blob/rf.h`).
 - **Blob code** is C in `blob/`, compiled by clang to MIPS objects
   (`node blob/build.mjs`, Homebrew `llvm`) and committed as base64
-  (`src/blob/demo-object.ts`). Whetstone links them per disc at the
+  (`src/blob/*-object.ts`). Whetstone links them per disc at the
   region's address (`src/blob/link.ts`), so no compiler is needed to
   patch a disc. randomfu's own C (`packages/randomfu/blob/`) includes
   these headers and is built by its own `blob/build.mjs` the same way. The
   blob keeps its `rf_` names and `rf.h` from before the split. The file is
   `WHTSTN.BIN`.
-
-Not yet tried: receiving Guild Cards with the cap, and a save from a
-patched game on an unpatched one (its card slots 4–96 hold the blob).
 
 ## How it writes the disc
 

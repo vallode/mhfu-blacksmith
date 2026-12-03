@@ -12,7 +12,7 @@ import {
 import { itemSetsObjects } from "../src/patches/item-sets.js";
 import { Cpu } from "./mips-cpu.js";
 
-const BLOB = 0x099a1820;
+const BLOB = 0x09d65500;
 const HOOKS = 0x08901d38;
 const SAVE = 0x09999c60;
 const BOX = SAVE + 0x3428;

@@ -4,13 +4,8 @@ import { test } from "node:test";
 import type { Edits } from "../src/edits.js";
 import { decodeObjects, linkBlob } from "../src/blob/link.js";
 import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import {
-  HOOK,
-  assembleHookGate,
-  assembleHooks,
-  writePickHook,
-  type PickSite,
-} from "../src/patches/game-hooks.js";
+import { HOOK, assembleHooks, writePickHook, type PickSite } from "../src/patches/game-hooks.js";
+import { REASON } from "../src/patches/code-loader.js";
 import { SAVE_DATA } from "../src/patches/guild-card-space.js";
 import type { Segment } from "../src/patches/mips.js";
 import {
@@ -163,15 +158,14 @@ test("hook 5 points the picker's first two words at its entry", () => {
 
 /*
  * The blob in the test CPU: the game's picker (a stand-in that returns
- * GAME_PICK), its first words pointed at hook 5's entry in the gate, the RNG answered from
- * `rolls`, and the save struct with its flags and Whetstone's save data.
+ * GAME_PICK), its first words pointed at hook 5's stub, the RNG answered
+ * from `rolls`, and the save struct with its flags and Whetstone's save data.
  */
-const BLOB = 0x099a1820;
+const BLOB = 0x09d65500;
 const SAVE_STRUCT = 0x09999c60;
 const SAVE_VAR = 0x089cc438;
 const RNG_STATE = 0x08a70000;
 const GAME_PICKER = 0x08804400;
-const GATE = 0x08901d00;
 /** The hook code, which the code loader links into the blob. */
 const HOOK_CODE = 0x09110000;
 const WALK = 0x08805000;
@@ -243,12 +237,14 @@ function machine(
   };
   cpu.load(GAME_PICKER, GAME_PICKER_CODE);
   const hooks = assembleHooks(HOOK_CODE, BLOB, [], undefined, undefined, [], [], site);
-  const table = HOOK_CODE + hooks.code.length * 4;
-  cpu.load(HOOK_CODE, [...hooks.code, ...hooks.sites]);
-  const gate = assembleHookGate(GATE, BLOB, table, [], undefined, undefined, [], [], site);
-  cpu.load(GATE, gate.code);
+  cpu.load(HOOK_CODE, hooks.code);
   const patched = Buffer.from(Uint32Array.from(GAME_PICKER_CODE).buffer);
-  writePickHook(patched, { offset: 0, vaddr: GAME_PICKER, size: patched.length }, site, gate.pick!);
+  writePickHook(
+    patched,
+    { offset: 0, vaddr: GAME_PICKER, size: patched.length },
+    site,
+    hooks.pick!,
+  );
   cpu.write(GAME_PICKER, patched);
   cpu.setU32(SAVE_VAR, SAVE_STRUCT);
   cpu.setU32(RNG_CONTEXT, RNG_STATE);
@@ -361,17 +357,23 @@ const TABLE = [
 ];
 const BOX_SLOT = 3;
 
-test("the picker is the game's until a blob with rf_hook5 is loaded", () => {
-  const none = machine({ objects: "none" });
-  none.init();
-  assert.equal(none.pick(TABLE).item, GAME_PICK, "no blob");
+test("the picker is the game's in a blob without rf_hook5", () => {
   const runtime = machine({ objects: "runtime" });
   runtime.init();
-  assert.equal(runtime.pick(TABLE).item, GAME_PICK, "a blob without rf_hook5");
+  assert.equal(runtime.pick(TABLE).item, GAME_PICK);
   const poogie = machine();
-  assert.equal(poogie.pick(TABLE).item, GAME_PICK, "before the blob loads");
   poogie.init();
   assert.equal(poogie.pick(TABLE, { rolls: [99] }).item, C);
+});
+
+test("before a save is loaded the picker rolls once, whatever the save's flags say", () => {
+  // The title's Gallery plays monster scenes with the quests' overlay.
+  const m = machine({ perks: true });
+  m.init(REASON.boot);
+  m.setFlag(HAPPY_FLAG, true);
+  const got = m.pick(TABLE, { rolls: [0, 99] });
+  assert.equal(got.item, A);
+  assert.equal(got.rngCalls, 1);
 });
 
 test("without a happy pet, the picker rolls once and walks the chances", () => {
@@ -541,9 +543,7 @@ test("Whetstone's save data is cleared on first use and kept after", () => {
   assert.equal(m.cpu.u32(DATA), 0);
   // All zero, but Poogie's Pen's mark that Bonded has started from the happy hunts.
   const seeded = BONDED_OFFSET + 3;
-  assert.ok(m.cpu.bytes(DATA + 8, 4204).every((b, k) => b === (k + 8 === seeded ? 1 : 0)));
-  // The blob is in the cards here, which the slot's last word marks (runtime.c).
-  assert.equal(m.cpu.u32(DATA + 4212), 0x31434652);
+  assert.ok(m.cpu.bytes(DATA + 8, 4208).every((b, k) => b === (k + 8 === seeded ? 1 : 0)));
   assert.equal(m.cpu.u32(DATA + 4216), 0x12345678);
   m.setHappy(12);
   m.init(1);

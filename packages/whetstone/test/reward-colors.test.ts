@@ -10,7 +10,7 @@ import { prepareRewardColors, rewardColorsObjects } from "../src/patches/reward-
 import { REWARD_DRAW_SIGNATURE } from "../src/patches/send-all.js";
 import { Cpu } from "./mips-cpu.js";
 
-const BLOB = 0x099a1820;
+const BLOB = 0x09d65500;
 const HOOKS = 0x08901d38;
 const HUD_UPDATE = 0x0883f270;
 const GAUGES = 0x088405e4;
@@ -124,10 +124,10 @@ function harness() {
     undefined,
     [],
     [
-      { call: 0x0886fefc, target: RAND, afterSave: true },
-      { call: 0x08870044, target: CAP_BREAK, afterSave: true },
-      { call: 0x088725f4, target: PICKER, afterSave: true },
-      { call: 0x088256a4, target: ICON_BATCH, afterSave: true },
+      { call: 0x0886fefc, target: RAND },
+      { call: 0x08870044, target: CAP_BREAK },
+      { call: 0x088725f4, target: PICKER },
+      { call: 0x088256a4, target: ICON_BATCH },
     ],
   );
   cpu.load(HOOKS, hooks.code);
@@ -453,7 +453,7 @@ function syntheticEboot() {
   };
 }
 
-test("prepareRewardColors finds all externs and afterSave calls, and rejects mismatched EBOOTs", () => {
+test("prepareRewardColors finds all externs and calls, and rejects mismatched EBOOTs", () => {
   const s = syntheticEboot();
   const found = prepareRewardColors(s.elf, s.sites, { loadBase: GAME_TASK });
   assert.equal(typeof found, "object");
@@ -466,10 +466,10 @@ test("prepareRewardColors finds all externs and afterSave calls, and rejects mis
     rf_reward_cap_prob: CAP_PROB,
   });
   assert.deepEqual(found.calls, {
-    roll: { call: s.rewardWalkAt - 0x2c, target: s.randAt, afterSave: true },
-    capBreak: { call: s.rewardWalkAt + 0x11c, target: s.capBreakAt, afterSave: true },
-    capPick: { call: s.capBreakAt + 0x1b0, target: s.pickerAt, afterSave: true },
-    grid: { call: s.gridAt + 0x248, target: s.iconBatchAt, afterSave: true },
+    roll: { call: s.rewardWalkAt - 0x2c, target: s.randAt },
+    capBreak: { call: s.rewardWalkAt + 0x11c, target: s.capBreakAt },
+    capPick: { call: s.capBreakAt + 0x1b0, target: s.pickerAt },
+    grid: { call: s.gridAt + 0x248, target: s.iconBatchAt },
   });
 
   // Corrupting a checked grid layout constant rejects cleanly.

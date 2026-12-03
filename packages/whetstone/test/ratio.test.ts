@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
 import { linkBlob } from "../src/blob/link.js";
 import { PROJECT_SIGNATURE } from "../src/patches/damage.js";
-import { assembleHookGate, assembleHooks, writeEntryHook } from "../src/patches/game-hooks.js";
+import { assembleHooks, writeEntryHook } from "../src/patches/game-hooks.js";
 import { codeSegment } from "../src/patches/mips.js";
 import {
   BOUNDS_CHECKS,
@@ -24,8 +24,7 @@ const CODE = 0x100;
 const LINK = 0x088596c8;
 const PROJECT = 0x08814674;
 const PROJECT_END = PROJECT + 0x14c;
-const BLOB = 0x099a1820;
-const GATE = 0x08901d38;
+const BLOB = 0x09d65500;
 const STUBS = 0x09b00000;
 /** Where the checks and the sound's call are, in the fake. */
 const CHECKS = [0x08835560, 0x08842678, 0x088394cc];
@@ -105,7 +104,7 @@ function eboot(): Buffer {
 
 const find = (elf: Buffer) => findRatioSites(elf, { hud: CODE + GAUGES_CALL - VADDR, pad: PAD });
 
-/** A CPU with the patched routines, the gate and stubs, and the blob (or none). */
+/** A CPU with the patched routines, the stubs, and the blob as it is at boot. */
 function game(edges = true, map = 0) {
   const elf = eboot();
   const sites = find(elf);
@@ -122,28 +121,15 @@ function game(edges = true, map = 0) {
     rf_minimap_size: map + 1,
   });
   const stubs = assembleHooks(STUBS, BLOB, [], undefined, undefined, [], [], undefined, hooks);
-  const table = STUBS + stubs.code.length * 4;
-  const gate = assembleHookGate(
-    GATE,
-    BLOB,
-    table,
-    [],
-    undefined,
-    undefined,
-    [],
-    [],
-    undefined,
-    hooks,
-  );
   const segment = codeSegment(elf)!;
-  hooks.forEach((h, k) => writeEntryHook(elf, segment, h, gate.entryHooks[k]!));
+  hooks.forEach((h, k) => writeEntryHook(elf, segment, h, stubs.entryHooks[k]!));
   const cpu = new Cpu();
   const code = (at: number, n: number) =>
     Array.from({ length: n }, (_, k) => elf.readUInt32LE(CODE + at - VADDR + k * 4));
   cpu.load(LINK, code(LINK, LINK_SIGNATURE.length));
   cpu.load(PROJECT_END, code(PROJECT_END, 2));
-  cpu.load(GATE, gate.code);
-  cpu.load(STUBS, [...stubs.code, ...stubs.sites]);
+  cpu.load(STUBS, stubs.code);
+  cpu.write(BLOB, blob.image);
   const load = () => {
     cpu.write(BLOB, blob.image);
     cpu.call(blob.symbols.get("rf_init")!, [0, 0x09999c60, BLOB]);
@@ -222,7 +208,7 @@ test("the hooks are found by the routines' code, and what they replace goes on",
   assert.match(String(find(Buffer.alloc(0x200))), /ELF|match/);
 });
 
-test("without the blob, and on the game's own ratio, drawing is as it was", () => {
+test("before a save is loaded, and on the game's own ratio, drawing is as it was", () => {
   const g = game();
   const b = block(g.cpu, SQUARE);
   assert.equal(b.link(), 1);

@@ -1,10 +1,8 @@
 # Code loader: design note
 
-A prototype that gives Whetstone a large code and data area in game, for QoL
-features (a wishlist, an on-screen box number, pouch refill) and, later,
-multiworld hooks. `?loader-demo` in randomfu's web app (`apps/randomfu`)
-builds it with a demo blob; the Monster health option (`hud.monsterHp`)
-builds it with the runtime and the monster health gauges.
+Gives Whetstone's own code and data room in memory, for everything the game
+has no room for: every mod written in C (`blob/`) runs in it. Every disc has
+it.
 
 Whetstone's `applyMods` (`src/mods.ts`) links the loader with every mod's
 blob code. A randomizer built on it, randomfu (`packages/randomfu`), adds
@@ -16,45 +14,104 @@ blob's `rf_` names and `rf.h` are from before the split, and stay.
 
 Addresses are EU / JP (FUC).
 
-## Space: Guild Cards
-
-The save struct (0x6AF40 bytes) has no spare room, but 96 received Guild
-Cards of 4216 bytes take 404,736 bytes of it, and most players never use
-them. `src/patches/guild-card-space.ts` keeps 3 (configurable) and frees
-the other 93: 392,088 bytes at save `+0x7BC0`. It bounds every loop over
-the cards (7 in the EBOOT, 1 in `game_sub.ovl`, plus a "96 − used" count)
-and rewrites the card compaction (EU 0x08901A60, 351 words) as one pass in
-75 words. That leaves 276 words of code cave in the EBOOT.
-
-Several features can share both. `guildCardSpace()` runs once per image and
-returns the same object to every caller: `allocateCave(words)` hands out
-cave words, and `allocateSlots(n)` hands out freed card slots. The loader
-assembles at whatever address it's given, so it can sit next to, for
-example, pouch presets that take one slot for themselves.
-
-## Address: fixed per region
-
-The save struct is static, so code can be linked to run in it:
+## Space: after the game's memory
 
 - The EBOOT is a fixed-address ELF (`ET_EXEC`). Its one `PT_LOAD` segment
-  runs from 0x08804000 to 0x09D65480 (`memsz`), BSS included, and holds
-  the game's arenas.
-- The arenas' constructor (EU 0x089B9324) sets its base with `lui $s0,
-0x8A9; addiu $s0, $s0, -0x3B00` (0x08A8C500) and passes base + 0xF0D760
-  to the save's constructor. That constructor is the only code that stores
-  the save pointer (EU 0x089CC438); the destructor clears it.
-- So the save is at 0x09999C60 / 0x099959A0, as in every savestate, and
-  the freed slots start at **0x099A1820 / 0x0999D560**.
+  runs from 0x08804000 to 0x09D65480 / 0x09D60400 (`memsz`), BSS included,
+  and holds the game's arenas, the save struct among them.
+- The kernel gives the game a block of that size when it loads the EBOOT and
+  zeroes what the file doesn't fill. After it, the user partition is mostly
+  free: 2.2 MB in game on EU (a PPSSPP savestate), with thread stacks,
+  `sceFont`, the network and the audio modules at its top.
+- The loader raises the segment's `memsz` by the blob's size, rounded up to
+  the kernel's 256 bytes (`P_MEMSZ` in `addCodeLoader`). The blob starts at
+  the old end rounded up the same way, **0x09D65500 on EU**, so it's linked
+  to one address per region.
 
-`guildCardSpace` reads the address from the constructor, by signature.
+The room is the game's from boot, so nothing has to be asked for in game, and
+the modules the game loads later go elsewhere. It's zero until the loader
+reads the blob into it at boot. A blob can be up to 512 KB
+(`BLOB_ROOM`), which is what was tried.
+
+## The cave
+
+The loader has to be in the EBOOT, whose code has no room.
+`src/patches/guild-card-space.ts` rewrites the received Guild Cards'
+compaction (EU 0x08901A60, 351 words) as one pass in 75 words. That leaves 276
+words of code cave. `prepareGuildCardSpace()` finds it and patches nothing
+until `commit()`; from then on every caller for that image gets the same
+object, and `allocateCave(words)` hands out its words. Commit before taking
+any.
+
+Words used, the same on EU, US, JP and FUC (the build log's `cave n of m
+words`). Until 2026.12.03.13 the hooked calls went through a gate in the cave,
+which checked that the blob was there:
+
+| Disc                       | With the gate | Now |
+| -------------------------- | ------------- | --- |
+| Whetstone's defaults       | 257           | 86  |
+| Whetstone, every option on | 260           | 86  |
+| randomfu, every option on  | 265           | 86  |
+
+The 86 are the loader's, whatever the options: a hook costs the cave nothing,
+so 190 words are free.
+
+### If the cave runs out
+
+Only code that has to be in the EBOOT needs it: anything the blob can hold goes
+there. If 190 words aren't enough, these two moves give more, easiest first.
+Both work because the blob is in memory from boot and is only read again by the
+loader, which neither function reaches. Neither is built.
+
+**1. The compaction into the blob: 75 words.** `assembleCompaction` already
+assembles at any address, and the game calls it from one place.
+
+| Disc   | Compaction | Its one `jal` |
+| ------ | ---------- | ------------- |
+| EU     | 0x08901A60 | 0x088F0EE0    |
+| US     | 0x08901B84 | 0x088F0EE0    |
+| JP/FUC | 0x08904688 | 0x088F41C8    |
+
+- Link it into the blob as the hook code is (`linkBlob`'s `data`, with a
+  function of its address), and point the `jal` at it. Find the `jal` by its
+  target, and patch nothing unless there's exactly one.
+- The cave then starts at the compaction's first word (`caveStart` in
+  `prepareGuildCardSpace`): 351 words, the loader's 86 among them.
+- `commit()` writes the compaction today, before the blob is linked. Its card
+  bounds must still go in with it, or the game uses slot 95.
+
+**2. The quest reward roll into the blob: 576 words.** The whole function's
+body becomes room: EU and US 0x0886F894, JP and FUC 0x0886F88C
+(`HookSites.rewardRoll`). Checked on all four discs, in the EBOOT and the
+overlays:
+
+- One caller, the quest results step (EU and US 0x08875284, JP and FUC
+  0x0887527C), which hook 4 already takes. The hook's target becomes the copy,
+  so the old place needs no jump.
+- Nothing branches or points into it, and it has no jump table. Its branches
+  are relative and its calls absolute, with no `j`, so its words can be copied
+  as they are. It ends with `jr ra; addiu sp, sp, 64`; the two-word function
+  right after it isn't part of it.
+- Two patches write inside it, and have to write to the copy instead: Poogie's
+  luck replaces its inline walk (`QUEST_REWARD_WORDS`, `poogie-luck.ts`), and
+  the reward categories take its calls to the RNG and to the capture and break
+  rewards (`reward-colors.ts`, hook 8's `calls`). Left as they are, they'd
+  write over whatever moved in.
+- The room isn't next to the cave, so `GuildCardSpace` needs a second range,
+  and each `allocateCave` has to fit in one of them.
+
+Then finish a quest with a capture and a break on EU and JP, with Poogie's luck
+on, and check the reward screen's items and colours.
 
 ## Load moment
 
-Loading a save overwrites the freed slots, so the loader has to copy the
-blob back every time. The EBOOT has three places that do this:
+The blob is read once at boot, before the first hooked call, and again every
+time a character starts: a save load or a new one. The EBOOT has four places
+the loader takes:
 
 | What               | Code                                                         | EU site    | JP site    |
 | ------------------ | ------------------------------------------------------------ | ---------- | ---------- |
+| Boot               | `setup(arena, 0x83C000)`, in the main loop's first call      | 0x0888FF0C | 0x0888FC14 |
 | Save load          | `memcpy(save+0x4A0, buf+0x1000+slot×0x6B100, 0x6A938)`       | 0x088BD210 | 0x088BFDA8 |
 | Save load (second) | same                                                         | 0x088BD474 | 0x088C0004 |
 | New character      | `memset(save+0x4A58, 0, 0x62D00)`, called by `edit_task.ovl` | 0x08853CA4 | 0x08853BCC |
@@ -65,8 +122,33 @@ game saves, and isn't hooked. Each `jal` is pointed at an entry in the
 cave that makes the game's call, then loads in the same frame. The delay
 slot still sets the third argument, and `$v0` is passed back unchanged.
 
-Before any save is loaded (the title screen), there's no blob. Game hooks
-into the blob have to check the header first (see below).
+**Why at boot.** Some hooked calls run on the title screen (the pad read, the
+flat draws) and in Load Game, which shows the hunter. And `game_task`, the
+quests' overlay, doesn't need a save either: the title's Gallery plays its
+monster scenes with it (entry 5 on). Until 2026.12.03.13 the blob came with the
+first save and `game_task`'s calls went straight to it, so opening one of those
+scenes before loading a save crashed (seen in PPSSPP).
+
+**Why there.** The main loop (EU 0x0888FD38) calls the game's setup (EU
+0x0888FDFC) before its first frame. The setup calls the disc's (EU 0x0884D878),
+which waits for the UMD and opens DATA.BIN, then the hooked call. The first
+thing in it that can draw (EU 0x0884B284) comes after.
+
+The game's overlays, by the task switcher's number (EU 0x08895644, its table at
+0x08931DC4), say what runs when:
+
+| Task | Overlay                | Goes on to | Task | Overlay                                | Goes on to    |
+| ---- | ---------------------- | ---------- | ---- | -------------------------------------- | ------------- |
+| 2, 3 | `demo_task`: the title | 4–9        | 8, 9 | download, data install                 | 3             |
+| 4    | `edit_task`: new game  | 3, 10      | 10   | `lobby_task`: the village and the hall | 3, 11, 13     |
+| 5    | `cont_task`: Load Game | 3, 10      | 11   | `game_task`: quests                    | 7, 10, 13, 14 |
+| 6    | options                | 3          | 13   | arcade                                 | 10, 11        |
+| 7    | Gallery                | 3, **11**  | 14   | movies                                 | 10            |
+
+At boot `rf_init` returns at once (`RF_BOOT`). No feature has registered for a
+hook then, so every stub makes the game's call alone. What isn't on such a
+list has to mind that `rf_save_data()` is 0 until a save is loaded: `rf_hook5`
+and the entry hooks 9–11.
 
 ## Reading the file
 
@@ -84,25 +166,36 @@ A file inside DATA.BIN would need the game's decrypting, asynchronous
 reader. A loose file reads with plain synchronous calls the EBOOT already
 imports: it opens `disc0:/PSP_GAME/USRDIR/DATA.BIN` itself.
 
-The loader takes 81 cave words, path, status and both entries included.
+The loader takes 86 cave words, path, status and the three entries included.
 Each entry puts the game's function in `$t9` and the reason in `$t8` and
 branches to one body, which makes the game's call and then, in the same
 frame, loads:
 
-1. `sceIoOpen("disc0:/WHTSTN.BIN", O_RDONLY)`, then `sceIoRead` it over
-   the freed slots (at most the room) and `sceIoClose`.
+1. `sceIoOpen("disc0:/WHTSTN.BIN", O_RDONLY)`, then `sceIoRead` it into
+   the room (at most its size) and `sceIoClose`.
 2. It checks that the bytes read equal the header's size, and that the
    build id matches what was baked into the loader. The build id hashes
-   the rest of the image, magic included, so the magic isn't checked
-   separately. On any failure, it zeroes the magic and returns.
+   the rest of the image. On any failure it waits 10 ms
+   (`sceKernelDelayThread`) and starts again at 1, as the game does with
+   DATA.BIN: without the blob the hooked calls have nowhere to go. A disc
+   whose `WHTSTN.BIN` was taken away or swapped stays on a black screen.
 3. `sceKernelDcacheWritebackAll`, `sceKernelIcacheInvalidateAll`.
 4. It calls `rf_init(reason, save, blob)`, where `reason` is 0 for a save
-   load and 1 for a new game.
+   load, 1 for a new game and 2 for boot.
+
+**Nothing runs the blob while it's read.** A save load reads it over itself,
+and `sceIoRead` writes the start of the file before the rest. But the four
+loading calls and every hooked call are the main thread's (`user_main`), and
+`sceIoRead` is synchronous, so it holds them all up. None of the game's other
+threads reaches a hooked call (checked on EU and FUC from each
+`sceKernelCreateThread`): the file reader, SHA-1, the sound and its ATRAC3
+decoders, the save's checksums, the exit check, the priority changer, the
+download, Wake-on-LAN and JPEG ones, and the movie player's.
 
 Four status words after the path (`STATUS`; the build log prints their
 address) record how many times the loader ran, the last reason, and what
 `sceIoOpen` and `sceIoRead` returned (−1 before a read). A savestate shows
-from them whether the hooks ran and why a blob didn't load.
+from them when it last ran and why a blob didn't load.
 
 The stubs are found by NID through the module info (the first program
 header's `p_paddr`). This EBOOT's `sceIoClose` NID is 0x810C4BC3.
@@ -111,29 +204,28 @@ header's `p_paddr`). This EBOOT's `sceIoClose` NID is 0x810C4BC3.
 
 | Offset | Field                                                                 |
 | ------ | --------------------------------------------------------------------- |
-| 0x00   | magic `RFU1`                                                          |
+| 0x00   | magic `RFU1`, to know a blob by (nothing in the game checks it)       |
 | 0x04   | build id: FNV-1a of the image with this field zeroed                  |
 | 0x08   | size in bytes (the whole file)                                        |
 | 0x0C   | `rf_init` address                                                     |
 | 0x10   | `rf_hook0`…`rf_hook11` addresses (0 when not defined), for game hooks |
-| 0x40   | code, read-only data, data, zeroed data, linked at the slots' address |
+| 0x40   | code, read-only data, data, zeroed data, linked at the room's address |
 
 Each region links to its own address, so each has its own build id. A blob
-from another build or region is never run. The blob is reloaded on every
-load, so whatever the save held in those bytes is replaced.
+from another build or region is never run.
 
-Persistent feature data can't live in the blob, because the blob is
-reloaded. It belongs in Whetstone's save data (below), or in its own slots
-(`allocateSlots`). Either way it's saved with the save, and the feature
-must recognise first use: the bytes may be old Guild Cards.
+Persistent feature data can't live in the blob, which isn't in the save and is
+reloaded. It belongs in Whetstone's save data (below).
 
 ## Save data
 
-Every loader build keeps the last freed slot (95, save `+0x666E0`, 4216
-bytes) out of the blob's room (`reserveSaveData`, `SAVE_DATA`). It's at the
-same offset whatever features a build has or however big its blob is, so
-what features keep there carries over to a disc from another seed or
-settings. `rf_init` checks its magic (`RFS1`) before any feature's init and
+The save struct (0x6AF40 bytes) has no spare room, so Whetstone takes the last
+of its 96 received Guild Card slots (95, save `+0x666E0`, 4216 bytes;
+`SAVE_DATA`). Every loop over the cards (7 in the EBOOT, 1 in `game_sub.ovl`)
+and the "96 − used" count are bounded at 95 (`KEPT_CARDS`), so the game leaves
+it alone. It's at the same offset whatever features a build has, so what
+features keep there carries over to a disc from another seed or settings.
+`rf_init` checks its magic (`RFS1`) before any feature's init and
 clears the slot when it isn't there (old Guild Card bytes, or a first load);
 a new character's memset clears it too. Its first word stays 0, the magic
 is the second: the game takes a slot whose first halfword isn't 0 as a
@@ -143,49 +235,32 @@ clear it when it compacts the cards). Features read it with
 `rf_save_data()`, a `struct rf_save_data` (`blob/rf.h`): new fields go at
 the end, where a save that has the magic already has zeros.
 
+**Saves from older discs.** Until 2026.12.03.12, discs kept 3 cards and loaded
+the blob into slots 3–94, so a save played on one holds its bytes there, which
+the game would list as cards. Those discs marked the save data slot's last word
+(`RFC1`). `rf_init` clears slots 3–94 with their summaries and table entries
+when it finds that mark, or `RFU1` at slot 3 (from discs before the mark), then
+clears the mark. No real card is lost: that disc had already overwritten them.
+
 ## Game hooks
 
-`src/patches/game-hooks.ts` points game calls at the hooks' gate in the
-cave (`assembleHookGate`), and the stubs it goes to are in the blob
-(`assembleHooks`, linked as the per-disc table `rf_hook_code`). Each call
-goes to two gate words that set `$t4` to its site (and, from bit 7, its
-game function's place in the gate's table) and branch to the gate. With the
-blob's magic word there, the gate jumps to the site's stub through a table in
-the blob; without it, to the game's function from the gate's own table, as
-if the game had called it. That table holds each game function once. So the
-cave holds 21 words of gate and 3 a call, 2 for a call to a function another
-call makes too (`test/code-loader.test.ts` keeps every hook with the START
-menus well inside it), and a stub can be any size.
-
-Hook 8's calls in `game_task` skip the gate: their `jal` goes straight to
-their entry in the blob. `game_task` only runs in a quest, after a save load
-has loaded the blob, so they need no fallback, and cost the cave nothing.
-So do calls in `lobby_task`, the village's, which only runs once a save is
-loaded or a new game started (the title screen and Load Game are
-`demo_task` and `cont_task`): the hall's table and drink, the smithy's
-pips, the Item Box's and Hair & Clothes' new rows. And so do calls a
-feature marks `afterSave` (`HookCall`), which the game makes only with a
-save loaded: the Felyne Kitchen menu's draws (`hall-meals.ts`). Guild
-perks takes about 30 of them, which wouldn't fit through the gate. With
-every option on, the loader and the gate take 251 of the cave's 276 words
-on every disc (EU, US, JP, FUC); the code loader's
-build log line says how many a disc used (`cave n of m words`). The gate keeps the call's
-arguments and `$ra`, using only `$t4`-`$t7` (the game is EABI, which passes
-a 5th to 8th argument in `$t0`-`$t3`).
+`src/patches/game-hooks.ts` points game calls at stubs in the blob
+(`assembleHooks`, linked as the per-disc table `rf_hook_code`): the game's
+`jal` goes straight to the call's stub. The blob is there from boot (see "Load
+moment"), so nothing checks for it, a stub can be any size, and hooks take no
+room in the EBOOT. A call may be in any overlay or the EBOOT, whenever it runs.
 
 While a hooked call runs, its return address is in the blob's stub, so no
 hooked call may reach the loader (a save load or a new character): that
-rewrites or clears the slots under it. None of today's do (the HUD and pad
+reads the blob again under it. None of today's do (the HUD and pad
 reads, the reward roll, the quest card, the quest loader, the hit's status
 buildup, the quest and village START menus, the reward screen's label and
 the follow camera); keep a new hook off any call that can.
 
 A stub saves `$a0`, makes the game's call, then calls `dispatch(a0, k)`,
-which jumps to the blob's `rf_hookK` when the header's entry isn't 0 (it
-checks the magic word too); the call's `$v0` is passed back. A stub's
-32-byte frame leaves `sp+0..15` free for the O32 code it reaches. The stubs
-used to be in the cave, which ran out once every hook and the START menus
-were on.
+which jumps to the blob's `rf_hookK` when the header's entry isn't 0; the
+call's `$v0` is passed back. A stub's 32-byte frame leaves `sp+0..15` free
+for the O32 code it reaches.
 
 | Hook | `rf_hookN`  | The call                                                                                     | EU site(s)                                                                                                                   | JP site(s)                                |
 | ---- | ----------- | -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
@@ -223,21 +298,16 @@ it by then. The main loop's `jal padRead` (the one between `lui` and
 the printer's reset) gives the pad and printer globals.
 
 Hook 5 isn't a call but a function: the picker's first two words (its
-`addiu $sp` and `sw $ra`) become `j entry; nop`, the entry being the
-gate's for it. Its fallback in the gate's table isn't the game's function
-but three words after the table: the two the jump replaced and a jump to
-the picker's third, so the picker costs the cave 6 words. Its stub in the
-blob checks the header entry like `dispatch`, then calls `rf_hook5` with
-the picker's `$a0` and `$a1` in a 32-byte frame and returns its `$v0` to
-the picker's caller; without `rf_hook5`, it runs the same three words. The
+`addiu $sp` and `sw $ra`) become `j stub; nop`. The stub checks the header
+entry like `dispatch`, then calls `rf_hook5` with the picker's `$a0` and
+`$a1` in a 32-byte frame and returns its `$v0` to the picker's caller;
+without `rf_hook5`, it runs the two words the jump replaced and jumps to the
+picker's third. The
 picker only calls the RNG, so the temporaries the stub uses are free. One feature defines `rf_hook5` (`blob/poogie.c`).
 
-Hooks 9 and 10 (`blob/ratio.c`) are entry hooks (`EntryHook`), which go
-through the gate as hook 5 does: the routine's words become a jump to its
-gate entry, whose fallback is those words again after the gate's table (3
-words for hook 9, 2 for hook 10), so the two cost the cave 11 words. With
-the blob, a stub in it keeps `$a0`-`$a3`, `$v0` and `$ra`, calls the blob's
-`rf_hookN` (a header entry of its own, not an `rf_on` list) with the
+Hooks 9 and 10 (`blob/ratio.c`) are entry hooks (`EntryHook`): the routine's
+words become a jump to a stub, as hook 5's do. It keeps `$a0`-`$a3`, `$v0`
+and `$ra`, calls the blob's `rf_hookN` (a header entry of its own, not an `rf_on` list) with the
 routine's arguments, then runs the words and goes on. Hook 9 takes the
 first two words of the routine that links flat draws (EU 0x088596C8, about
 300 calls a frame), hook 10 the `jr $ra` of the world-to-screen projection
@@ -558,7 +628,7 @@ text is. Every address and the label's place are link-time constants that
 `findKeyQuestSites` reads from `lobby_task`; the hook's call is patched in
 the overlay (`code-loader.ts`, `hooks.questCard`). `test/key-quests.test.ts`
 runs the stub and blob in the interpreter, and `test/code-loader.test.ts`
-runs the call through the gate to hook 6, with the blob and without.
+runs the patched call.
 
 ## Toolchain
 
@@ -609,7 +679,8 @@ game, EU) had:
   static, and its newlib heap is only 32 KB);
 - `UserSbrk`, `sceFont_Library`, `net_common`, `net_adhoc`, `av_atrac3plus`
   and thread stacks at the top;
-- **one free block of 0x22F200 bytes (2.2 MB) at 0x09DB2A00.**
+- **one free block of 0x22F200 bytes (2.2 MB) at 0x09DB2A00.** The blob's
+  room is now at its start.
 
 So a PRX would fit, in PPSSPP at least. The EBOOT doesn't import
 `sceKernelLoadModule`, but it does import `sceKernelLoadModuleByID` (load
@@ -620,58 +691,14 @@ from an open file) and `sceKernelStartModule`, plus
   imported for DLC download) may load later and need that memory.
 - **Persistence.** A PRX or allocated block isn't saved with the save.
   That is fine for code, but feature data needs save space anyway.
-- **Simpler variant.** Allocating with `sceKernelAllocPartitionMemory`
-  and reading the same blob there would avoid capping Guild Cards. The
-  linker would then need a load address known at link time (allocate at a
-  fixed address with `PSP_SMEM_Addr`) or relocations applied in game.
-  Built as a prototype with a fixed address: see "Memory (prototype)".
+- **Simpler variant.** The same blob in memory the loader takes with
+  `sceKernelAllocPartitionMemory`, at a fixed address (`PSP_SMEM_Addr`). It was
+  a prototype (`?loader-memory`, PR #450): it worked, but needed 30 more cave
+  words than raising `memsz` and a word the hooks check, since a blob from an
+  earlier boot can still be there, and another module could have had the memory
+  first.
 - **Signing.** An unsigned PRX needs CFW or PPSSPP. So does Whetstone's
   decrypted EBOOT already.
-
-## Memory (prototype)
-
-`addCodeLoader`'s `memory` option (`?loader-memory` in the web app,
-`loaderMemory` in `applyMods` and `runWhetstone`; not with the loader demo,
-whose blob has no runtime) puts the blob in user memory the loader
-allocates, not in freed Guild Card slots:
-
-- **Cards.** The compaction is still rewritten, for its cave, but the card
-  loops are bounded at 95, not 3: only slot 95, Whetstone's save data,
-  stays out of the game's hands. The freed slots aren't used.
-- **The block.** The EBOOT imports `sceKernelAllocPartitionMemory` (NID
-  0x237DBD4F) and `sceKernelGetBlockHeadAddr` (0x9D9A5BA1) on EU and JP.
-  The first time the loader runs, it asks for a block of the blob's size
-  (rounded to 256 bytes) in the user partition (2) with `PSP_SMEM_Addr`
-  at `BLOB_MEMORY_ADDRESS`, 0x09E00000, named `WHTSTN`. That's inside the
-  one large free block seen in game (0x09DB2A00–0x09FE1C00 on EU), away
-  from both its ends, so the blob is still linked to one address. The
-  block is kept for the rest of the boot; every save load and new game
-  reads the blob into it again, as before.
-- **Status.** Three more status words (`MEMORY_STATUS`): `block` (0 before
-  the first try, the UID once taken, the kernel's error, or −1 when the
-  head address isn't the one asked for), `head`, and `loaded`. A refused
-  block is asked for again at the next load; one put elsewhere is never
-  used. Until a block is had, nothing is read into or written at that
-  address.
-- **The gate.** Memory outside the game's image isn't cleared when a game
-  starts, so a blob from an earlier boot (of this disc or another) can
-  still sit at 0x09E00000 with its magic before this boot has loaded
-  anything. The hooks' gate therefore looks for the magic in `loaded`, in
-  the cave, which every boot starts at 0: the loader sets it once a load
-  checks out and clears it when one doesn't.
-  Hook 8's calls in `game_task` skip the gate, so they don't check
-  `loaded`: they rely on the block having been read before a quest.
-- **Old blobs.** A save played with the blob in the cards holds its bytes
-  in slots 3–94, which the game would now list as cards. With the blob in
-  the cards, `rf_init` marks the save data slot's last word (`RFC1`); with
-  the blob in memory, it clears slots 3–94 with their summaries and table
-  entries when it finds that mark, or `RFU1` at slot 3 (from discs before
-  the mark), then clears the mark. The other way, a save with more than 3
-  cards loaded on a disc with the blob in the cards loses cards 4 on.
-- **Cost.** 36 words more than in the cards (the block's name, three
-  status words, the call and the gate's check of `loaded`). With every
-  feature on that's 279 of the cave's 276 words, so the START menu entry
-  and the options that go in with it are left out.
 
 ## Damage numbers
 
@@ -762,13 +789,12 @@ placeholder while it runs, in either menu.
 (`MENU_*_SIGNATURE` and `VILLAGE_*_SIGNATURE`, immediates masked). Each
 call goes to two words that set `$t4` to its site (menu × 4 + `RF_MENU_*`)
 and branch to one shared stub, with a table of the game's functions by
-site (all in the blob, behind the gate). The stub has a 64-byte frame with a
+site (all in the blob). The stub has a 64-byte frame with a
 `struct rf_menu` at `sp+16`: the call's `$a0`–`$a3`, `$s0` and `$s2` (the
 label loops' row), the site, the game's function, `handled` (0) and
 `result`. It dispatches; if the blob set `handled` it returns `result`,
 otherwise it jumps to the game's function with the call's registers and
-return address, as if called. Without the blob, or with no setting to show,
-both menus are the game's.
+return address, as if called. With no setting to show, both menus are the game's.
 
 The blob decides the rest:
 
@@ -781,9 +807,7 @@ The blob decides the rest:
 - Draw: `menu.c` makes the game's call, then draws its window.
 
 Other calls can share the stub (`calls` in `assembleHooks`, sites 8 on:
-`RF_CALL_*` in `blob/rf.h`), at 3 cave words each, the gate's (none in
-`game_task`). Send
-All to Item Box (`blob/send-all.c`) takes `box()`'s call to the label
+`RF_CALL_*` in `blob/rf.h`). Send All to Item Box (`blob/send-all.c`) takes `box()`'s call to the label
 getter (EU 0x0882F8A8, `CALL_SITE.rewardLabel`), and its quest draw callback
 runs before `menu.c`'s, making the game's call itself (`menu.c` then
 doesn't). The target camera (`blob/target-camera.c`) takes the follow
@@ -830,13 +854,9 @@ them on; rows are in the order the features' inits add them.
 
 ## Not yet tried
 
-- On hardware, at all. In PPSSPP, the demo works on EU and JP: loading a
-  save from the title adds 1000 zenny (last played with the build from the
-  web app's code path, after the review fixes).
-- Receiving Guild Cards with the cap (exchange, the 4th card).
-- A save from a patched game loaded on an unpatched one. Its slots 4–96
-  hold the blob, which the game may read as cards (a slot is "used" when
-  its first halfword isn't 0, and the magic starts with `RF`).
+- On hardware, at all: that a real PSP's kernel gives the larger block as
+  PPSSPP does, and that the network modules still fit after it.
+- Receiving Guild Cards (exchange), up to the 95th.
 - Damage numbers, in game at all: the text's size and advance at glyph
   sizes other than 14 (the blob assumes digits are half as wide as high),
   and the clock's rate (taken as 30 ticks a second).
@@ -844,5 +864,5 @@ them on; rows are in the order the features' inits add them.
   seen as the game's placeholder before the village was hooked). That ×
   chooses and ○ goes back on EU is from the code (raw bits, no swap seen
   in the pad read).
-- How long a large blob takes to read from a real UMD (the demo is 108
-  bytes, and the loader always reads only the file's size).
+- How long the blob, 308 KB with the default settings, takes to read from a
+  real UMD, at boot and at each save load.

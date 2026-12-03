@@ -1,6 +1,6 @@
 /*
- * The code loader's demo (?loader-demo in the web app, not for play): every
- * save load adds 1000 zenny, so it's seen to run at once.
+ * A blob for the code loader's tests: every save load adds 1000 zenny, so
+ * it's seen to run.
  */
 #include "rf.h"
 
