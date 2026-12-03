@@ -56,8 +56,9 @@ import type { LoadedOverlay } from "../game/load.js";
 import type { LoaderCall, LoaderFeature } from "../mods.js";
 import type { Report } from "../report.js";
 import { type MenuSites, NO_SITE } from "./game-hooks.js";
-import { prepareHarvest } from "./harvest.js";
+import { findFarmLog } from "./harvest.js";
 import { codeSegment, hiLo, jumpTarget, luiLwAddress } from "./mips.js";
+import { findBoxCalls } from "./send-all.js";
 
 /** The pouch's Combine, in both menus' run jump tables. */
 const COMBINE_ENTRY = 1;
@@ -188,23 +189,21 @@ export function prepareCombine(
   if (!take || !amounts) return mismatch;
 
   // The message log's text line, as the farm's gathering has it.
-  const harvest = prepareHarvest(vanillaEboot, lobbyTask);
-  if (typeof harvest === "string") return harvest;
-  const { rf_log_text, rf_log_object, rf_add_to_box } = harvest.externs;
+  const log = findFarmLog(lobbyTask);
+  if (typeof log === "string") return log;
 
-  const box = prepareBoxCombine(lobbyTask, combine);
+  const box = prepareBoxCombine(lobbyTask, combine, findBoxCalls(vanillaEboot, segment));
   return {
     externs: {
       ...box.externs,
-      rf_add_to_box: rf_add_to_box!,
       rf_combine: combine,
       rf_combine_amounts: amounts,
       rf_pouch_slot: slot,
       rf_pouch_room: room,
       rf_pouch_add: take,
       rf_save_object: save,
-      rf_log_text: rf_log_text!,
-      rf_log_object: rf_log_object!,
+      rf_log_text: log.logText,
+      rf_log_object: log.logObject,
     },
     calls: [{ call, target: combine, site: "rf_combine_site" }],
     box,
@@ -214,15 +213,27 @@ export function prepareCombine(
 /**
  * The Item Box's Combine in `lobby_task`: its calls and the box's functions.
  * Where it doesn't match it has no calls, and the pouch's goes in without it.
- * The box only opens with a save loaded (`afterSave`).
+ * The box only opens with a save loaded (`afterSave`). `boxCalls` is the
+ * reward screen's, for its add_to_box() (`findBoxCalls`), or why not.
  */
-export function prepareBoxCombine(lobbyTask: LoadedOverlay, combine: number): BoxCombine {
+export function prepareBoxCombine(
+  lobbyTask: LoadedOverlay,
+  combine: number,
+  boxCalls: Record<string, number> | string,
+): BoxCombine {
   const out: BoxCombine = {
-    externs: { rf_box_take: 0, rf_box_room: 0, rf_box_count: 0, rf_box_combine_site: NO_SITE },
+    externs: {
+      rf_add_to_box: 0,
+      rf_box_take: 0,
+      rf_box_room: 0,
+      rf_box_count: 0,
+      rf_box_combine_site: NO_SITE,
+    },
     calls: [],
     why: "this game's Item Box combine doesn't match",
     patch: () => {},
   };
+  if (typeof boxCalls === "string") return { ...out, why: boxCalls };
   const { reader, loadBase: base } = lobbyTask.ovl;
   const code = reader.buf;
   const end = base + (code.length & ~3);
@@ -277,6 +288,7 @@ export function prepareBoxCombine(lobbyTask: LoadedOverlay, combine: number): Bo
   if (!take || !room || !drawnOne) return out;
   return {
     externs: {
+      rf_add_to_box: boxCalls.rf_add_to_box!,
       rf_box_take: take,
       rf_box_room: room,
       rf_box_count: jumpTarget(at(counted), counted),

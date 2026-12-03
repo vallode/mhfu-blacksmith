@@ -525,6 +525,9 @@ const LOBBY_WORDS: Record<keyof typeof AT, readonly number[]> = {
   count: [jalTo(EXTERNS.rf_box_count), 0x96050096],
 };
 
+/** The reward screen's box calls, as findBoxCalls has them. */
+const BOX_FUNCTIONS = { rf_add_to_box: EXTERNS.rf_add_to_box };
+
 function lobby(without?: keyof typeof AT) {
   const buf = Buffer.alloc(0x4000);
   for (const name of Object.keys(AT) as (keyof typeof AT)[]) {
@@ -537,7 +540,7 @@ function lobby(without?: keyof typeof AT) {
 
 test("Item Box: the finder's calls, in the blob's order, and the box's functions", () => {
   const { buf, overlay } = lobby();
-  const box = prepareBoxCombine(overlay, EXTERNS.rf_combine);
+  const box = prepareBoxCombine(overlay, EXTERNS.rf_combine, BOX_FUNCTIONS);
   assert.equal(box.why, null);
   assert.deepEqual(
     box.calls.map(({ call, target }) => ({ call, target })),
@@ -549,6 +552,7 @@ test("Item Box: the finder's calls, in the blob's order, and the box's functions
   );
   assert.ok(box.calls.every((c) => c.overlay === overlay));
   assert.deepEqual(box.externs, {
+    rf_add_to_box: EXTERNS.rf_add_to_box,
     rf_box_take: EXTERNS.rf_box_take,
     rf_box_room: EXTERNS.rf_box_room,
     rf_box_count: EXTERNS.rf_box_count,
@@ -566,7 +570,7 @@ test("Item Box: where it doesn't match, the pouch's goes in without it", () => {
   for (const name of Object.keys(AT) as (keyof typeof AT)[]) {
     // Without its entry a function's start is the one before it, or none.
     const { buf, overlay } = lobby(name);
-    const box = prepareBoxCombine(overlay, EXTERNS.rf_combine);
+    const box = prepareBoxCombine(overlay, EXTERNS.rf_combine, BOX_FUNCTIONS);
     assert.match(box.why ?? "", /doesn't match/, name);
     assert.deepEqual(box.calls, [], name);
     assert.equal(box.externs.rf_box_combine_site, NO_SITE, name);
@@ -579,4 +583,7 @@ test("Item Box: where it doesn't match, the pouch's goes in without it", () => {
     const report = combineReport({ externs, calls: [], box });
     assert.match(report.summary!, /not at the Item Box/);
   }
+  const noAdd = prepareBoxCombine(lobby().overlay, EXTERNS.rf_combine, "no reward screen");
+  assert.equal(noAdd.why, "no reward screen");
+  assert.deepEqual(noAdd.calls, []);
 });
