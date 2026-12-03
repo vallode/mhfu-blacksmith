@@ -25,7 +25,7 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
-    version: "2026.12.03.10",
+    version: "2026.12.03.11",
     savesCarryOver: true,
     changes: [
       {
@@ -35,6 +35,16 @@ export const RELEASES: readonly Release[] = [
       {
         option: "pact.enabled",
         text: "On gathering quests, pacts mostly pay what you can gather there (ores, bugs, mushrooms) and equipment made from it, not the parts and equipment of a large monster that happens to be about.",
+      },
+    ],
+  },
+  {
+    version: "2026.12.03.10",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "pouch.bulkCombine",
+        text: "Combine Items at the Item Box asks how many too: left and right pick up to what the ingredients and the box allow, and the result says how many failed.",
       },
     ],
   },

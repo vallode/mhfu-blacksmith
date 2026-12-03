@@ -113,7 +113,7 @@ Guild Cards at 3 (see "Code loader"); the table says which.
 | `rewards.sendAll`           | on       | A Send All to Item Box row in the reward screen's menu (caps Guild Cards)                                                        |
 | `smithy.improvePips`        | on       | A pip on each weapon the smithy's Improve can improve now (caps Guild Cards)                                                     |
 | `farm.harvestAll`           | on       | △ at the farm's Item Box sends everything the farm holds to the Item Box (caps Guild Cards)                                      |
-| `pouch.bulkCombine`         | on       | The pouch's Combine asks how many at "Combine?" and makes them all at once (caps Guild Cards)                                    |
+| `pouch.bulkCombine`         | on       | The pouch's Combine and the Item Box's ask how many at "Combine?" and make them all at once (caps Guild Cards)                   |
 | `pouch.itemSets`            | on       | An Item Sets row in the Item Box's menu: 16 pouch loadouts to register and load in one press (caps Guild Cards)                  |
 | `house.look`                | on       | Change Face, Gender and Voice rows in the house's Hair & Clothes (caps Guild Cards)                                              |
 | `hunter.hideHelmet`         | off      | The hunter shows their hair instead of their helmet, which stays worn; switched in game too (caps Guild Cards)                   |
@@ -1810,7 +1810,8 @@ matches the EU, US, JP and FUC discs.
 ## Bulk combine
 
 `pouch.bulkCombine`: in the item pouch's Combine (the START menus' second
-entry), "Combine?" gets a "How many?" window beside Yes/No. Left and right
+entry) and the Item Box's Combine Items, "Combine?" gets a "How many?" window
+beside Yes/No. In the pouch, left and right
 pick the count, from 1 up to what the ingredients make and what the pouch
 has room for (the room for the result over the most one combine can make,
 so nothing is lost); × on Yes combines that many at once, and the game's
@@ -1820,6 +1821,15 @@ how many failed. With one at most (one ingredient left, or no free slot for
 the result), Combine is the game's, left and right moving the pouch's
 cursor as ever. It's blob code (`blob/combine.c`) on the START menu's hook,
 so it goes in with the START menu entry and caps Guild Cards.
+
+At the Item Box the same limits are the box's: all it holds of each
+ingredient, and its room for the result. The box's window goes left of
+Yes/No, as the item grid is on the right. The message log isn't drawn while
+the box is open, so how many failed shows in a window under the result, and
+their Garbage goes to the box, unless it would take the last free slot from
+the result. When all of them failed, the result's window shows all the
+Garbage, where the game's always shows 1 (one word of `lobby_task`). On a
+disc whose Item Box Combine doesn't match, the pouch's goes in without it.
 
 What it found (EU and JP (FUC), the same code at other addresses;
 `src/patches/combine.ts` has the details):
@@ -1837,8 +1847,14 @@ What it found (EU and JP (FUC), the same code at other addresses;
 
 The blob takes the menus' run and draw calls while Combine runs, and the
 combine call: that makes the game's call the count's times and answers with
-the last result and the amounts summed. Not yet seen in game; the finder
-matches the EU and FUC discs.
+the last result and the amounts summed.
+
+The Item Box's Combine is a state machine of its own in `lobby_task`, which
+calls the same `combine()` from one place, with a last argument that leaves
+the ingredients alone; it takes one of each after the call and gives the
+result to the box. The blob takes three calls there (that one, and the row's
+run and draw) and takes the rest of the ingredients itself, from the picked
+slots first. The finder matches the EU, US, JP and FUC discs.
 
 ## Item sets
 
