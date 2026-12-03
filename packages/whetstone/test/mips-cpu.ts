@@ -18,13 +18,12 @@ export class Cpu {
   readonly native = new Map<number, (cpu: Cpu) => number>();
   /** Every native call, in order: its address and `$a0`–`$a2`. */
   readonly calls: { address: number; args: number[] }[] = [];
-  private readonly pages = new Map<number, Buffer>();
+  /** By the address's top half. Filled, so it's a plain array: each instruction looks one up. */
+  private readonly pages = new Array<Buffer | undefined>(0x10000).fill(undefined);
 
   private page(address: number): Buffer {
     const key = address >>> 16;
-    let page = this.pages.get(key);
-    if (!page) this.pages.set(key, (page = Buffer.alloc(0x10000)));
-    return page;
+    return (this.pages[key] ??= Buffer.alloc(0x10000));
   }
   u8(address: number): number {
     return this.page(address)[address & 0xffff]!;
@@ -54,7 +53,9 @@ export class Cpu {
     for (let k = 0; k < bytes; k++) this.setU8(address + k, byte);
   }
   bytes(address: number, n: number): Buffer {
-    return Buffer.from(Array.from({ length: n }, (_, k) => this.u8(address + k)));
+    const out = Buffer.alloc(n);
+    for (let k = 0; k < n; k++) out[k] = this.u8(address + k);
+    return out;
   }
   string(address: number): string {
     let out = "";
@@ -71,13 +72,15 @@ export class Cpu {
     let pc = entry >>> 0;
     let next = pc + 4;
     let steps = 0;
+    // No closures inside the loop: tsx names each one as it's made (esbuild's
+    // keepNames), which took most of the time when every instruction made three.
+    const r = this.reg;
+    const u = (n: number) => r[n]! >>> 0;
+    const set = (n: number, v: number) => {
+      if (n !== 0) r[n] = v | 0;
+    };
     while (pc !== RETURN) {
       if (++steps > limit) throw new Error("runaway");
-      const r = this.reg;
-      const u = (n: number) => r[n]! >>> 0;
-      const set = (n: number, v: number) => {
-        if (n !== 0) r[n] = v | 0;
-      };
       const handler = this.native.get(pc);
       if (handler) {
         this.calls.push({ address: pc, args: [u(4), u(5), u(6)] });
@@ -95,7 +98,7 @@ export class Cpu {
       const imm = w & 0xffff;
       const simm = (imm << 16) >> 16;
       let target: number | null = null;
-      const at = () => (u(rs) + simm) >>> 0;
+      const at = (u(rs) + simm) >>> 0;
       if (op === 0) {
         const funct = w & 63;
         if (funct === 0x00) set(rd, u(rt) << sa);
@@ -171,15 +174,15 @@ export class Cpu {
         set(rd, (u(rt) << 16) >> 16); // seh
       else if (op === 0x1f && (w & 63) === 0x20 && sa === 0x10)
         set(rd, (u(rt) << 24) >> 24); // seb
-      else if (op === 0x20) set(rt, (this.u8(at()) << 24) >> 24);
-      else if (op === 0x21) set(rt, (this.u16(at()) << 16) >> 16);
-      else if (op === 0x23) set(rt, this.u32(at()));
-      else if (op === 0x24) set(rt, this.u8(at()));
-      else if (op === 0x25) set(rt, this.u16(at()));
+      else if (op === 0x20) set(rt, (this.u8(at) << 24) >> 24);
+      else if (op === 0x21) set(rt, (this.u16(at) << 16) >> 16);
+      else if (op === 0x23) set(rt, this.u32(at));
+      else if (op === 0x24) set(rt, this.u8(at));
+      else if (op === 0x25) set(rt, this.u16(at));
       else if (op === 0x22 || op === 0x26 || op === 0x2a || op === 0x2e) {
         // lwl, lwr, swl, swr (little-endian): clang merges byte loads and stores into them.
-        const word = at() & ~3;
-        const k = at() & 3;
+        const word = at & ~3;
+        const k = at & 3;
         const m = this.u32(word);
         if (op === 0x22) set(rt, (u(rt) & (0x00ffffff >>> (k * 8))) | (m << ((3 - k) * 8)));
         else if (op === 0x26) {
@@ -190,11 +193,11 @@ export class Cpu {
             (k === 3 ? 0 : m & (0xffffffff << ((k + 1) * 8))) | (u(rt) >>> ((3 - k) * 8)),
           );
         } else this.setU32(word, (m & (0x00ffffff >>> ((3 - k) * 8))) | (u(rt) << (k * 8)));
-      } else if (op === 0x28) this.setU8(at(), u(rt));
-      else if (op === 0x29) this.setU16(at(), u(rt));
-      else if (op === 0x2b) this.setU32(at(), u(rt));
-      else if (op === 0x31) this.fbits[rt] = this.u32(at());
-      else if (op === 0x39) this.setU32(at(), this.fbits[rt]!);
+      } else if (op === 0x28) this.setU8(at, u(rt));
+      else if (op === 0x29) this.setU16(at, u(rt));
+      else if (op === 0x2b) this.setU32(at, u(rt));
+      else if (op === 0x31) this.fbits[rt] = this.u32(at);
+      else if (op === 0x39) this.setU32(at, this.fbits[rt]!);
       else if (op === 0x11) {
         const f = this.f;
         const fs = rd;

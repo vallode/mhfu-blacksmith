@@ -66,7 +66,11 @@ While iterating, run only the affected package's checks:
 `pnpm --filter blacksmith test`. The root-wide `pnpm lint`,
 `pnpm typecheck`, `pnpm test` and `pnpm format:check` are all-or-nothing;
 `pnpm test` alone takes about 45 seconds, mostly randomfu's property tests.
-Save the full set for before a PR. Never commit a disc image or an unpacked
+Save the full set for before a PR; CI (`.github/workflows/ci.yml`) runs it
+on every PR, with a check that the blob objects match their C. A refactor of
+Whetstone or randomfu also runs `pnpm check:discs`, which requires the same
+discs as main from the local disc images (a few minutes, so in the
+background; `--only <text>` narrows it). Never commit a disc image or an unpacked
 dump of one (see `.gitignore`).
 
 Each disc image is close to 1 GB, and nothing clears temp folders or
