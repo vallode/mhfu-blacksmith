@@ -1238,7 +1238,9 @@ quest. Page 3's fail conditions have room for one more line only.
 
 Hunted keeps every large monster in the quest after the hunter: it knows of
 them without seeing them, comes to their area, quicker on the way, and stays
-while they're there. Base Camp is safe. It isn't offered on a map that's only
+while they're there. Base Camp is safe, from elites that follow too. A
+monster that hasn't reached them in a minute and a half (an area it can't get
+into) leaves off until they change area. It isn't offered on a map that's only
 a camp and one area, nor against the fortress siege monsters.
 
 Unseen fails the quest, as time over does, the moment a large monster knows

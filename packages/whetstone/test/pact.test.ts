@@ -2878,3 +2878,41 @@ test("Unseen fails the quest once a large monster is engaged with the hunter", (
   assert.equal(q.cpu.u32(QUEST + 0x10), 1);
   assert.ok(lines.some((l) => /You were noticed/.test(l)));
 });
+
+test("Hunted leaves off after a while apart, until the hunter changes area", () => {
+  const q = quest();
+  q.roam();
+  questOffering(penalty(HUNTED), 1, "hunt", q);
+  const m = q.monster(0, 3000, 1.5);
+  q.cpu.setU16(HUNTER + 0x29a, CAMP + 2);
+  q.cpu.setU16(m + 0x29a, CAMP + 1);
+  take(q, penalty(HUNTED));
+  for (let k = 0; k < 2700; k++) q.frame(0, false);
+  q.cpu.setU16(m + 0x550, 500);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x550), 500, "given up");
+  q.cpu.setU16(HUNTER + 0x29a, CAMP + 3);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x550), 0, "after them again");
+});
+
+test("Unseen waits for the sealing to end before it fails the quest", () => {
+  const q = quest();
+  q.roam();
+  let n = 100;
+  while (!sneakQuest(q, n).some(penalty(UNSEEN))) assert.ok(++n < 300);
+  const m = q.monster(0, 3000, 1.5);
+  const list = offers(q.frame());
+  list.forEach((o, k) => {
+    if (k > 0) q.press(B.down);
+    if (UNSEEN.test(o.penalty)) q.press(B.cross);
+  });
+  q.cpu.setU8(m + 0x503, 1);
+  const time = q.cpu.u32(QUEST + 0x10);
+  seal(q, 2);
+  assert.equal(q.cpu.u32(QUEST + 0x10), time, "sealing: the clock held, the pact not yet broken");
+  assert.ok(!q.frame().some((l) => /You were noticed/.test(l)));
+  // Once the cards are gone it breaks, and the clock stays run down.
+  for (let k = 0; k < 100; k++) q.frame();
+  assert.equal(q.cpu.u32(QUEST + 0x10), 1);
+});

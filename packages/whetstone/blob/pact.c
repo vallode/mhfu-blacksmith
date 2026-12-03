@@ -205,6 +205,8 @@ __attribute__((weak)) extern const u8 rf_spawn_record[];
 #define MAX_AREA 268 /* an area at or past this isn't one (0xFFFF between areas) */
 #define HUNT_STAY 900  /* frames of area time it's kept at while it's with the hunter */
 #define HUNT_SPEED 60  /* percent added to its animation speed on the way to them */
+#define HUNT_GIVE_UP 2700 /* quest frames apart before it stops, until the hunter moves: an area it can't get into */
+#define HUNT_SLOTS 20     /* the monster manager's */
 #define CAPTURED 8     /* the quest record's state bit (monster-hp.c) */
 #define RECORD_STATE 0x2e
 /* The stage manager's quest map, and the stage lists' {count, u16 *stages} per map. */
@@ -420,6 +422,8 @@ static u8 *save;
 static u8 hp_up, atk_up, frail;
 static u8 hunted;
 static u8 unseen;
+/* Hunted, per monster slot: the hunter's area it's after, and the frames it's been apart from them. */
+static u16 sought[HUNT_SLOTS], apart[HUNT_SLOTS];
 static u8 noticed;       /* frames left of Unseen's broken notice */
 #define NOTICE_FRAMES 150
 static s16 weary;  /* the stamina cap, or 0 */
@@ -983,6 +987,7 @@ static void forget(void) {
   hp_up = atk_up = frail = 0;
   hunted = 0;
   unseen = noticed = 0;
+  for (u32 k = 0; k < HUNT_SLOTS; k++) apart[k] = 0;
   weary = 0;
   jackpot = jackpot_lost = jackpot_timed = 0;
   jackpot_zenny = 0;
@@ -1768,14 +1773,21 @@ static int captured(u8 *m) {
  * area time is run out so it leaves, and where its script then names an area
  * to walk to (route mode 3) the hunter's is named (elite.c's chase); once
  * with them, its area time is held up so it stays. Base Camp is safe: no
- * monster is sent there.
+ * monster is sent there. One that hasn't got to them in HUNT_GIVE_UP frames
+ * (an area its species can't enter) is left to itself until they move.
  */
-static void hunt(u8 *m) {
+static void hunt(u8 *m, u32 slot) {
   u8 *h = *(u8 **)(quest_seen + HUD_HUNTER);
   if (!valid(h) || *(s16 *)(m + HP) <= 0 || rf_monster_is_siege(m) || captured(m)) return;
   const u16 goal = *(u16 *)(h + AREA);
   u16 camp;
-  if (goal >= MAX_AREA || !map_areas(&camp) || goal == camp) return;
+  if (goal >= MAX_AREA || !map_areas(&camp) || goal == camp || slot >= HUNT_SLOTS) return;
+  if (rf_monster_is_new(slot) || sought[slot] != goal || *(u16 *)(m + AREA) == goal) {
+    sought[slot] = goal;
+    apart[slot] = 0;
+  }
+  if (apart[slot] >= HUNT_GIVE_UP) return;
+  if (*(u16 *)(m + AREA) != goal) apart[slot]++;
   const u32 hi = *(u16 *)(h + HUNTER_INDEX) & (MAX_HUNTERS - 1);
   const u8 *chunk = rf_em_chunks + m[EM_ID] * CHUNK_BYTES;
   if (m[AWARE] != 1) {
@@ -1820,12 +1832,19 @@ static void watch(u8 *m) {
   if (*(s32 *)(quest_seen + Q_TIME) > 1) *(s32 *)(quest_seen + Q_TIME) = 1;
 }
 
+/* Whether Hunted keeps monsters out of `area`, Base Camp: elite.c's chase asks. */
+int rf_pact_safe_area(u32 area) {
+  u16 camp;
+  return hunted && map_areas(&camp) && area == camp;
+}
+
 /* The pact's share of the monster boosts (monsters.c). */
 static void boost(u8 *m, u32 slot, rf_boost *b) {
   rf_boost_by(&b->hp, hp_up);
   rf_boost_by(&b->attack, atk_up);
-  if (hunted && state == SEALED && quest_seen && !quest_seen[Q_STATE]) hunt(m);
-  if (unseen && state == SEALED && quest_seen && !quest_seen[Q_STATE]) watch(m);
+  if (hunted && state == SEALED && quest_seen && !quest_seen[Q_STATE]) hunt(m, slot);
+  /* Not while the sealing shows: the clock is held then, and would be put back. */
+  if (unseen && state == SEALED && !closing && quest_seen && !quest_seen[Q_STATE]) watch(m);
   /*
    * Capture or nothing: a large monster that was alive and is dead (a
    * captured one keeps its health) loses the jackpot, while the quest is
