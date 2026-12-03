@@ -34,7 +34,7 @@
 import { decodeObjects } from "../blob/link.js";
 import { IMPROVE_PIPS_OBJECTS } from "../blob/improve-pips-object.js";
 import type { LoadedOverlay } from "../game/load.js";
-import type { Report } from "../report.js";
+import type { LoaderFeature } from "../mods.js";
 import type { HookCall } from "./game-hooks.js";
 import {
   codeSegment,
@@ -182,11 +182,23 @@ export function prepareImprovePips(
 
 export const improvePipsObjects = () => decodeObjects(IMPROVE_PIPS_OBJECTS);
 
-export const improvePipsReport = (): Report => ({
+export const improvePips: LoaderFeature = {
   title: "Improve pips",
-  notes: [
-    "The smithy's Improve marks each weapon in the box you can improve right now (the materials and zenny for at least one of the weapons it improves into) with a small orange pip in its top left corner.",
-  ],
-  lines: [],
-  summary: "Improve pips: on the smithy's Improve",
-});
+  on: (settings) => settings["smithy.improvePips"],
+  prepare: ({ game }) => {
+    const found = prepareImprovePips(game.eboot!, game.lobbyTask);
+    if (typeof found === "string") return found;
+    return {
+      ...found,
+      objects: improvePipsObjects(),
+      report: {
+        title: "Improve pips",
+        notes: [
+          "The smithy's Improve marks each weapon in the box you can improve right now (the materials and zenny for at least one of the weapons it improves into) with a small orange pip in its top left corner.",
+        ],
+        lines: [],
+        summary: "Improve pips: on the smithy's Improve",
+      },
+    };
+  },
+};
