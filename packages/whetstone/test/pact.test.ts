@@ -42,6 +42,8 @@ const QUEST = HUD + 0x1220;
 const HEADER = 0x08a5c440;
 const HUNTER = 0x090b3440;
 const MANAGER = 0x09c10f20;
+/** A test map's Base Camp, its first area. */
+const CAMP = 21;
 const PAD = 0x08b206dc;
 const TABLES = HEADER + 0x780;
 const PRINTER = 0x099712c0;
@@ -64,6 +66,9 @@ const EXTERNS = {
   rf_reward_confirm: 0x4000,
   rf_pact_test: 1,
   rf_pact_perks: 0x08a70000,
+  rf_pact_hunt: 2,
+  rf_pact_stage_manager: 0x08a4f060,
+  rf_pact_stage_lists: 0x09ce470c,
 };
 const SOUND_OBJECT = 0x09b00000;
 const FREE_SLOT_FN = 0x088506a4;
@@ -372,6 +377,16 @@ function quest(
     /** Owns the pact's Guild perks in `mask` (bit RF_PACT_*), from the next quest. */
     perks: (mask: number) => {
       owned = mask;
+    },
+    /** Puts the quest on a map of `areas` stages, from `CAMP`, as the stage manager has it. */
+    roam: (areas = 4) => {
+      const manager = 0x09b10000;
+      const stages = 0x09b11000;
+      cpu.setU32(EXTERNS.rf_pact_stage_manager, manager);
+      cpu.setU32(manager + 0x284, 2);
+      cpu.setU32(EXTERNS.rf_pact_stage_lists + 2 * 8 - 4, areas);
+      cpu.setU32(EXTERNS.rf_pact_stage_lists + 2 * 8, stages);
+      for (let k = 0; k < areas; k++) cpu.setU16(stages + k * 2, CAMP + k);
     },
     /** The quest is completed: the game rolls its rewards. */
     complete: () => cpu.call(hooks.stubs[3]!, [0x09a10000]),
@@ -2402,4 +2417,88 @@ test("a test disc starts with marks, jackpots and Guild Points for every pact pe
     [q.cpu.u16(MARKS), q.cpu.u16(JACKPOTS_KEPT), q.cpu.u32(GUILD_POINTS)],
     [600, 10, 1000000],
   );
+});
+
+const HUNTED = /^Hunted/;
+
+test("Hunted is only offered where a monster can follow", () => {
+  const never = (q: Quest) => {
+    for (let n = 1; n < 60; n++) assert.ok(!next(q, n).some(penalty(HUNTED)));
+  };
+  never(quest());
+  const arena = quest();
+  arena.roam(2);
+  never(arena);
+});
+
+test("Hunted keeps a monster on the hunter, and out of Base Camp", () => {
+  const q = quest();
+  q.roam();
+  questOffering(penalty(HUNTED), 1, "hunt", q);
+  const m = q.monster(0, 3000, 1.5);
+  const chunk = EXTERNS.rf_em_chunks + LARGE * 0x1d0;
+  q.cpu.setU16(chunk + 0x146, 1800);
+  q.cpu.setU16(chunk + 0x148, 900);
+  q.cpu.setU16(HUNTER + 0x29a, CAMP);
+  q.cpu.setU16(m + 0x29a, CAMP + 1);
+  q.cpu.setU16(m + 0x550, 500);
+  take(q, penalty(HUNTED));
+  q.frame();
+  assert.equal(q.cpu.u8(m + 0x503), 0, "the hunter is in camp");
+  assert.equal(q.cpu.u16(m + 0x550), 500);
+
+  // Out of camp: it knows, and leaves for them.
+  q.cpu.setU16(HUNTER + 0x29a, CAMP + 2);
+  q.cpu.setU16(m + 0x506, 3);
+  q.cpu.setU16(m + 0x504, CAMP + 3);
+  q.cpu.setU8(m + 0x298, 1);
+  q.frame();
+  assert.equal(q.cpu.u8(m + 0x4b9), 1);
+  assert.equal(q.cpu.u16(m + 0x4be), 900);
+  assert.equal(q.cpu.u8(m + 0x503), 1);
+  assert.equal(q.cpu.u16(m + 0x514), 1800);
+  assert.equal(q.cpu.u16(m + 0x550), 0);
+  for (const at of [0x504, 0x508, 0x2e0]) assert.equal(q.cpu.u16(m + at), CAMP + 2);
+  assert.equal(q.cpu.u16(m + 0x540), 0xffff);
+  assert.equal(q.cpu.u8(m + 0x769), 60);
+
+  // With them: it stays.
+  q.cpu.setU16(m + 0x29a, CAMP + 2);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x550), 900);
+});
+
+const UNSEEN = /^Unseen/;
+/** A delivery with a large monster about, on a map to go round it. */
+function sneakQuest(q: Quest, n: number) {
+  q.setUpQuest(90000 + n, 1, "delivery");
+  q.cpu.setU32(HEADER + 0x14, 0x600);
+  q.cpu.setU16(HEADER + 0x600, 1);
+  q.cpu.setU32(HEADER + 0x60c, 0x640);
+  q.cpu.setU16(HEADER + 0x640, LARGE);
+  q.cpu.setU16(HEADER + 0x640 + 60, 0xffff);
+  q.settle();
+  return offers(q.frame());
+}
+
+test("Unseen fails the quest once a large monster is engaged with the hunter", () => {
+  const q = quest();
+  q.roam();
+  for (let n = 1; n < 40; n++) assert.ok(!next(q, n).some(penalty(UNSEEN)), "not on a hunt");
+  let n = 100;
+  let list = sneakQuest(q, n);
+  while (!list.some(penalty(UNSEEN))) {
+    assert.ok(n < 300, "offered on a delivery");
+    list = sneakQuest(q, ++n);
+  }
+  assert.ok(!list.some(penalty(/^Hunted|^Monsters'|^Capture/)));
+  const m = q.monster(0, 3000, 1.5);
+  take(q, penalty(UNSEEN));
+  const time = q.cpu.u32(QUEST + 0x10);
+  q.frame();
+  assert.equal(q.cpu.u32(QUEST + 0x10), time, "unnoticed: the clock as it was");
+  q.cpu.setU8(m + 0x503, 1);
+  const lines = q.frame();
+  assert.equal(q.cpu.u32(QUEST + 0x10), 1);
+  assert.ok(lines.some((l) => /You were noticed/.test(l)));
 });
