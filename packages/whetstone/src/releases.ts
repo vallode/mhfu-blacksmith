@@ -25,7 +25,7 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
-    version: "2026.12.03.14",
+    version: "2026.12.03.15",
     savesCarryOver: true,
     changes: [
       {
@@ -35,6 +35,20 @@ export const RELEASES: readonly Release[] = [
       {
         option: "pact.enabled",
         text: "On gathering quests, pacts mostly pay what you can gather there (ores, bugs, mushrooms) and equipment made from it, not the parts and equipment of a large monster that happens to be about. Hard pacts there can pay a pile of what you gather, such as 10 Mellanje Ore.",
+      },
+    ],
+  },
+  {
+    version: "2026.12.03.14",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "hud.size",
+        text: "The quest HUD can be drawn smaller, at 75% or 50% of its size: your health, sharpness and name in the top left corner, and the item bar in the bottom right. Switch it in game with HUD size in the START menu's Whetstone entry. Monster health gauges under your name shrink with it. The minimap keeps its own setting.",
+      },
+      {
+        option: "hud.minimapSize",
+        text: "The smaller minimap is drawn more exactly on an emulator that renders at a higher resolution: its icons stay where they belong on the map, without stray lines at their edges.",
       },
     ],
   },

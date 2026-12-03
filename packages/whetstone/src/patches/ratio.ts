@@ -1,8 +1,9 @@
 /**
  * Keeps the HUD, menus and text in shape on another screen ratio
  * (`camera.aspect`), pins the quest HUD to a narrower screen's top and bottom
- * (`camera.hudEdges`) and draws the minimap smaller (`hud.minimapSize`): two
- * hooks and eight calls for `blob/ratio.c`, found here on each disc.
+ * (`camera.hudEdges`) and draws the quest HUD smaller (`hud.size`,
+ * `hud.minimapSize`): two hooks and eight calls for `blob/ratio.c`, found here
+ * on each disc.
  *
  * What the game does (EU addresses; the code is the same on every disc):
  *
@@ -36,6 +37,12 @@
  * The minimap's calls also draw it smaller (`hud.minimapSize`): what they draw
  * flat shrinks towards its top right corner, (468, 32). The routine draws the
  * map 152 × 152 at (316, 32), in both views, and prints nothing.
+ *
+ * The panel and the item bar do the same towards (8, 8) and (472, 260)
+ * (`hud.size`), with the text they queue: a string's 12 bytes are x and y
+ * (s16), its glyphs' width and height (u8), its colour, its line height and
+ * its characters (UTF-16, half a glyph wide when narrow: EU 0x08894874); a
+ * button icon's 8 are x, y and its size (s16), its colour and a byte more.
  */
 import { decodeObjects } from "../blob/link.js";
 import { RATIO_OBJECTS } from "../blob/ratio-object.js";
@@ -230,17 +237,47 @@ export function findRatioSites(
 
 export const ratioObjects = () => decodeObjects(RATIO_OBJECTS);
 
-type MinimapSize = WhetstoneSettings["hud.minimapSize"];
-/** The minimap's sizes as `blob/ratio.c`'s `map_sizes` has them: the save keeps a place here + 1. */
-export const MINIMAP_SIZES: readonly MinimapSize[] = ["100", "75", "50"];
-export const minimapChoice = (size: MinimapSize) => MINIMAP_SIZES.indexOf(size);
+type HudSize = WhetstoneSettings["hud.size"];
+/** The HUD's sizes as `blob/ratio.c`'s `sizes` has them: the save keeps a place here + 1. */
+export const HUD_SIZES: readonly HudSize[] = ["100", "75", "50"];
+export const hudSizeChoice = (size: HudSize) => HUD_SIZES.indexOf(size);
 
-export function minimapReport(size: MinimapSize, inGame: boolean): Report {
-  return {
+/** The HUD's parts with a size of their own: what each one's setting changes. */
+const HUD_PARTS = [
+  {
+    key: "hud.size",
+    title: "HUD size",
+    note: (size: HudSize) =>
+      `In a quest, the hunter's health, sharpness and name are drawn at ${size}% of their size in the top left corner, and the item bar in the bottom right.`,
+  },
+  {
+    key: "hud.minimapSize",
     title: "Minimap size",
-    summary: `Minimap size: ${size}%`,
-    notes: [
+    note: (size: HudSize) =>
       `The quest's minimap is drawn at ${size}% of its size, in the top right corner.`,
+  },
+] as const;
+
+export interface HudSizeSet {
+  title: string;
+  size: HudSize;
+  note: string;
+}
+
+/** The parts the settings draw at another size than the game's. */
+export const hudSizesSet = (settings: WhetstoneSettings): HudSizeSet[] =>
+  HUD_PARTS.filter(({ key }) => settings[key] !== "100").map(({ key, title, note }) => ({
+    title,
+    size: settings[key],
+    note: note(settings[key]),
+  }));
+
+export function hudSizeReport({ title, size, note }: HudSizeSet, inGame: boolean): Report {
+  return {
+    title,
+    summary: `${title}: ${size}%`,
+    notes: [
+      note,
       ...(inGame ? ["It can be changed in game, from the START menu's Whetstone entry."] : []),
     ],
     lines: [],
