@@ -230,6 +230,37 @@ test("losing a hunter mid-fight, it finishes an attack's script but not a turn's
   assert.deepEqual([...q.cpu.bytes(q.cpu.u32(q.m + 0x4cc), 2)], [0xff, 0]);
 });
 
+test("in a fight, the count starts once its move is done, and waits 10 seconds at most", () => {
+  const count = (q: ReturnType<typeof quest>) => {
+    let n = 0;
+    while (!q.frame()) assert.ok(++n < 2000);
+    return n + 1;
+  };
+  const q = quest();
+  q.cpu.setU16(q.m + 0x500, 3);
+  q.cloud();
+  q.frames(100);
+  q.cpu.setU16(q.m + 0x500, 5);
+  assert.equal(count(q), 300);
+
+  const stuck = quest();
+  stuck.cpu.setU16(stuck.m + 0x500, 3);
+  stuck.cloud();
+  assert.equal(count(stuck), 600);
+
+  // Once someone has hit it, it's fighting them: the count runs for the others.
+  const hit = quest();
+  hit.cpu.setU16(hit.m + 0x500, 3);
+  hit.cpu.setU32(hit.hunter(1) + 4, 1);
+  hit.cpu.setU16(hit.hunter(1) + 0x29a, AREA);
+  hit.cloud();
+  hit.frame();
+  hit.cpu.setU16(hit.m + 0x482 + 2, 1);
+  let n = 0;
+  while (hit.frame() !== 3) assert.ok(++n < 2000);
+  assert.ok(n < 301, `${n}`);
+});
+
 test("the next quest starts with its nose working", () => {
   const q = quest();
   q.cloud();

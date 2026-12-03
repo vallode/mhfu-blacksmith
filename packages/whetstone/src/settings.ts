@@ -147,7 +147,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     points: [
       "They notice you in range from any side, even from behind",
       "Smoke Bombs do nothing to them",
-      "A Dung Bomb that bursts near one takes its nose away, even mid-fight: it finishes its move, then searches for you for up to 10 seconds. Hitting it gives you away",
+      "A Dung Bomb that bursts near one takes its nose away, even mid-fight: it finishes its move, then searches for you for 10 seconds. Hitting it gives you away",
       "Each Dung Bomb after that works half as long, down to 2.5 seconds",
     ],
     type: { kind: "boolean" },

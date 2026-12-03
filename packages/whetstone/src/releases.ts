@@ -30,7 +30,7 @@ export const RELEASES: readonly Release[] = [
     changes: [
       {
         option: "monsterAi.scent",
-        text: "New: Khezu hunts by scent. Khezu and Red Khezu notice you from any side, and Smoke Bombs do nothing to them. A Dung Bomb takes their nose away: they lose you and search for up to 10 seconds, unless you hit them. Each one after that works for less time.",
+        text: "New: Khezu hunts by scent. Khezu and Red Khezu notice you from any side, and Smoke Bombs do nothing to them. A Dung Bomb takes their nose away: they finish their move, then search for you for 10 seconds, unless you hit them. Each one after that works for less time.",
       },
     ],
   },

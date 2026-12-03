@@ -127,7 +127,7 @@ export function scentReport(): Report {
     summary: "Khezu hunts by scent: Dung Bombs take its nose away",
     notes: [
       "Khezu and Red Khezu notice a hunter in range from any side, and Smoke Bombs don't hide one from them.",
-      "A Dung Bomb that bursts near one makes it lose the hunter for 10 seconds, then 5, then 2.5 each time after, or until the hunter hits it.",
+      "A Dung Bomb that bursts near one makes it lose the hunter: once its move is done, it searches for 10 seconds, then 5, then 2.5 each time after, or until the hunter hits it.",
     ],
     lines: [],
   };

@@ -12,7 +12,8 @@
  *   way it faces and whatever is between them. Not while it lies down, when
  *   the game narrows its senses.
  * - Dung: the first time it's in a Dung Bomb's cloud, it loses every hunter
- *   for LOST_FRAMES, half as long each time after (at least LOST_LEAST). One
+ *   for LOST_FRAMES, half as long each time after (at least LOST_LEAST). In a
+ *   fight that counts from when its move is done and the search starts. One
  *   who hits it is found again.
  * - The search: with nobody to go for, its AI looks about three times, then
  *   flies off to another area. While its nose is gone, the AI is put back to
@@ -82,6 +83,7 @@ extern const u8 rf_scent_hunter[];   /* the game's (list, index) -> hunter or 0 
 /* Frames, 30 a second. */
 #define LOST_FRAMES 300
 #define LOST_LEAST 75
+#define FINISH_MOST 300 /* the count waits this long at most for its move to end */
 
 /* Its AI's state table: state 5 is the search, and state 6's script follows it. */
 #define FIGHT 3
@@ -100,6 +102,7 @@ static const u8 look[] = {0x05, 0x00, 0x0d, 0x00, 0xff, 0x00};
 static struct nose {
   u16 left;   /* frames until it smells again */
   u16 length; /* how long its nose was last gone for */
+  u16 waited; /* frames since the cloud that its move took to end */
   u8 found;   /* a bit a hunter: hit it since */
   u8 looked;
   s16 hits[HUNTERS];
@@ -109,7 +112,7 @@ static struct nose {
 static int in_ram(u32 a) { return a >= 0x08800000 && a < 0x0a000000; }
 
 static void clear(struct nose *n) {
-  n->left = n->length = 0;
+  n->left = n->length = n->waited = 0;
   n->found = n->looked = 0;
   for (u32 k = 0; k < CLOUDS; k++) n->smelled[k] = 0;
 }
@@ -209,10 +212,14 @@ static void sense(u8 *m) {
     else n->length = LOST_LEAST;
     if (n->left < n->length) n->left = n->length;
     n->found = 0;
+    n->waited = 0;
     for (u32 h = 0; h < HUNTERS; h++) n->hits[h] = hits[h];
   }
   const int was = n->left != 0;
-  if (was) n->left--;
+  if (was) {
+    if (*(const u16 *)(m + STATE) == FIGHT && !n->found && n->waited < FINISH_MOST) n->waited++;
+    else n->left--;
+  }
   for (u32 h = 0; h < HUNTERS; h++) {
     if (n->left && hits[h] != n->hits[h]) n->found |= (u8)(1u << h);
     if (n->left && !(n->found & (1u << h))) {

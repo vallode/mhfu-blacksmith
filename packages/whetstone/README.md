@@ -382,11 +382,12 @@ smell. It's blob code, so it caps Guild Cards.
   while they lie down, when the game narrows every monster's senses.
 - A Smoke Bomb's cloud doesn't hide anyone from them.
 - The first time one is inside a Dung Bomb's cloud (within 3000 units, in
-  its area), it loses every hunter for 10 seconds, mid-fight or
-  not. It finishes its move, then turns and looks about (or searches from
-  the ceiling) and stays in the area. A hunter who hits it is found again;
-  the others aren't. The next Dung Bomb works for 5 seconds, and every one
-  after that for 2.5. A cloud counts once, and the next quest starts over.
+  its area), it loses every hunter for 10 seconds, mid-fight or not. In a
+  fight it finishes its move first and the count starts after that, or 10
+  seconds after the bomb at the latest. It turns and looks about (or searches
+  from the ceiling) and stays in the area. A hunter who hits it is found
+  again; the others aren't. The next Dung Bomb works for 5 seconds, and every
+  one after that for 2.5. A cloud counts once, and the next quest starts over.
 
 What the game does (EU disc; `docs/monster-ai.md`, "Senses"):
 
