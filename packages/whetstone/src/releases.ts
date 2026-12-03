@@ -25,7 +25,7 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
-    version: "2026.12.02.4",
+    version: "2026.12.03.4",
     savesCarryOver: true,
     changes: [
       {
@@ -35,6 +35,46 @@ export const RELEASES: readonly Release[] = [
       {
         option: "pact.enabled",
         text: "New pact, Unseen: on a delivery or small-monster quest with a large monster about, the quest fails if it ever notices you.",
+      },
+    ],
+  },
+  {
+    version: "2026.12.03.3",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "guild.perks",
+        text: "The Felyne island's comrade route has a new perk, Watchful Eye (comrade level 10, 20,000 Guild Points): a thin line under your comrade's name plate, as wide as the plate at full health. It behaves like your own health bar: green, sliding as health changes, with the health just lost in red. Monster health gauges move down a little to make room.",
+      },
+    ],
+  },
+  {
+    version: "2026.12.03.2",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "pact.enabled",
+        text: "Hunter's Pact: Deliver 50% more and Deliver twice as many now really ask for more. The quest isn't complete until you've delivered the new number, and its goal line shows that number.",
+      },
+    ],
+  },
+  {
+    version: "2026.12.03",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "guild.perks",
+        text: "While your hunter is on a gathering, mining, bug or fishing spot with their weapon sheathed and free to act, a small icon for it and the □ button show above their head.",
+      },
+    ],
+  },
+  {
+    version: "2026.12.02.4",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "pact.enabled",
+        text: "The Hunter's Pact favors weapons and armor you don't own yet: a piece you already have comes up far less often.",
       },
     ],
   },

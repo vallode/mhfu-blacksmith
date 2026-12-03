@@ -1252,8 +1252,8 @@ Two of the same kind (health +30% and +60%) are never offered together,
 and only penalties that mean something for the quest are, read from the
 loaded quest file: monster penalties need a large monster in the quest,
 delivery ones a delivery whose item isn't in the supply box (they raise
-the delivery's target and its item objective, rounding up; the goal line
-still shows the old number), and half the time isn't offered on the
+the number to deliver, rounding up, and the goal line shows the new one),
+and half the time isn't offered on the
 gathering quests, which time over wins. The blade pacts (Dull and Brittle
 blade, and Broken blade below) are only for a Blademaster, and never two
 in a window. So a gathering quest draws from one cart, no supply box
@@ -1278,7 +1278,11 @@ the amount:
 
 Items and equipment come up twice as often as the rest. No two pacts in a
 window pay zenny or quest rewards alike (the jackpot below aside, which pays
-zenny on top of its item), or give the same item or piece.
+zenny on top of its item), or give the same item or piece. A piece the
+hunter already has (the same one in the equipment box, worn pieces
+included) weighs a tenth of a new one (`HAD_ODDS`): it's in one card's draw
+in 10, so once every piece for the quest's stars is owned, pacts mostly pay
+something else.
 
 About one window in 10, on a quest with a large monster, the last pact is
 a jackpot, its card edged in gold with a gleam crossing it and its penalty
@@ -1452,6 +1456,22 @@ What it found (EU and JP; `src/patches/pact.ts` and
   delivery say which penalties fit. The quest loader keeps the file when the
   same quest is taken again, so the pact clears its cache to have it read
   afresh.
+- The quest's goals aren't read from the file once the quest is under way:
+  when it starts, the game copies the file's two (header `+0x6C`, each a
+  u32 of flags, 2 for a delivery, then the item or monster and the count,
+  so a delivery's target is `+0x70` and `+0x72`) into the quest object,
+  at `+0x728` with what's left and at `+0x738` as set (EU 0x0886E27C,
+  FUC 0x0886E274). Every frame (EU 0x0886E36C, FUC 0x0886E364) it works
+  out a delivery's left again as the count as set less what's been
+  delivered, and the goal is met at 0; the quest's progress reads both. So
+  the delivery penalties raise the count as set in the quest object, and
+  the file's target to match. The header's `+0x28` pair (an item or a
+  monster and a count, on some quests) isn't the delivery: no disc quest
+  has its delivery's item there.
+- The goal line is the quest's text, as the details are: each language's
+  is copied with the new number in place of the old, in the digits it
+  uses (ASCII on EU and FUC, full width on JP), and its offset pointed at
+  the copy.
 - The quest's text stays as offsets from the file's start in the loaded
   file (`header +0x60`, `src/game/quest-text.ts`), which the game adds to
   the file's address when it shows them (the info screen reads them each
@@ -1482,15 +1502,8 @@ What it found (EU and JP; `src/patches/pact.ts` and
   that the game sets again at spawn and when rage starts and ends; the
   shared `blob/monsters.c` scales them each time, and health once.
 
-Tried in game (EU): the window, its shade, layers and text, its controls
-and the input lock. Not yet: the rewards, the delivery penalties, the
-jackpots (whether health held at 1 shows or plays oddly, whether a faint
-reads as health 0 for a frame, whether the game reads the pouch from the
-save during a quest, whether the reward zenny is read after the quest's
-state turns 1, so the speed bonus is paid), the blade pacts (the bar's
-drawing with a shorter length, the colour change's cue), and JP.
-The pacts in the quest's info were tried in their first place, the fail
-conditions, where they ran out of the box; not yet in the details.
+The pacts in the quest's info were first put in the fail conditions,
+where they ran out of the box, so they go in the details.
 Some quest starts crashed on the EU disc before the window showed (cause
 not found yet); the pact now waits for the quest to settle and checks the
 game's pointers before it reads or writes through them. Open: whether a faint takes the
@@ -2031,6 +2044,26 @@ drink's time on
 their map: the Desert's Hot and Cool Drinks (day and night), the Volcano's
 Cool Drink, the Snowy Mountains' Hot Drink (its peak too).
 
+The gather cue: with `guild.perks` on, whether or not any perk is owned, an
+icon for the spot the hunter stands in (hand, mine, bug or fishing) and □
+show over their head. What it goes by (EU addresses):
+
+- The game takes the first of the area's nodes the hunter stands in, in list
+  order, and gathers nothing there once its count is 0 (the check, `game_task`
+  0x09A6F390, and the gather, 0x09AAAA40).
+- □ starts a gather from 0x09AA6D70, reached from the sheathed actions
+  (`hunter+0x298` 0) that the dispatcher at 0x09A9A8E0 sends to 0x09AA5170 or
+  0x09AA9148; a hand gather also wants `hunter+0x48C` bit 0x100 clear. The
+  cue shows only then. It doesn't ask for a pickaxe, net or bait.
+- Fishing spots are the stage's action zones of kind 0x17, asked of the
+  game's own test (0x09AA6A18) once the stage manager it follows
+  (0x09A4F060) is there.
+- Its hexagon is drawn into the HUD sheet as five 30×6 strips on places that
+  are clear on the EU, US and FUC discs and in their sprite tables
+  (`src/patches/gather-cue-art.ts`). Without the Vitals track's sprite
+  routine the cue is the bare icon; without damage numbers' projection it
+  isn't shown, and the build says so.
+
 The Tactician: Tactician makes Flash Bombs and Sonic Bombs always combine.
 Demolitionist makes barrel bombs hit 1.5 times as hard, as Bombardier does,
 and doesn't stack with it. Provoker has every large monster in the hunter's
@@ -2074,7 +2107,7 @@ Leftovers, Second Helpings, and the keystones Full Pantry and Banquet. The comra
 south-west: the Comrade's Bell, Drill Sergeant, Comrade Attack Up, Sharp
 Claws, Elemental Claws, Element Attack Up, Status Claws, Abnormal Status Up,
 Partner in Arms (its keystone), Comrade Defense Up, Thick Fur, Hyperdrive,
-Sticky Paws, Cat Burglar, Blast Paws and Big Barrel.
+Sticky Paws, Cat Burglar, Blast Paws, Big Barrel and Watchful Eye.
 
 | Perk               | Gate                              | Guild Points | What it does                                                     |
 | ------------------ | --------------------------------- | -----------: | ---------------------------------------------------------------- |
@@ -2103,6 +2136,7 @@ Sticky Paws, Cat Burglar, Blast Paws and Big Barrel.
 | Cat Burglar        | Comrade level 16, HR 4            |       39,000 | The comrade steals, its chance doubled, up to 90%                |
 | Blast Paws         | Comrade level 10                  |        7,500 | The comrade's bombs hit harder                                   |
 | Big Barrel         | Comrade level 12                  |       20,000 | The comrade's small bombs sometimes come out large               |
+| Watchful Eye       | Comrade level 10                  |       20,000 | A health line under the comrade's name plate                     |
 
 The chef route changes the Kitchen. The game rolls each working chef once
 for a meal skill, its chance set by the chef's type and level, and triggers
@@ -2923,12 +2957,20 @@ randomfu's tests use the same fixtures.
 The blob's C (`blob/*.c`) is compiled to relocatable MIPS objects and
 committed as base64 in `src/blob/*-object.ts`, so nothing needs a compiler
 to patch a disc. After changing `blob/*.c` or `blob/*.h`, rebuild them with
-clang's Mips target (Homebrew's `llvm` has it):
+clang's Mips target (Homebrew's `llvm` has it), the version
+`blob/compile.mjs` pins:
 
 ```bash
-cd packages/whetstone
-node blob/build.mjs   # or CLANG=/path/to/clang node blob/build.mjs
+pnpm --filter whetstone blob         # or CLANG=/path/to/clang pnpm ...
+pnpm --filter whetstone blob:check   # only checks them, as CI does
 ```
 
 randomfu's own `blob/build.mjs` compiles its C against these headers, so
-rebuild it too after changing a header.
+rebuild it too after changing a header (`pnpm --filter randomfu blob`).
+
+A refactor shouldn't change a byte of any disc. `pnpm check:discs` makes
+about 100 discs (each mod alone, everything on and off, randomfu's presets on
+two seeds) from each of your own disc images, in this checkout and in the
+commit the branch left `origin/main` at, and compares their hashes and logs.
+It writes no discs and takes a few minutes; `scripts/check-discs.mjs` has its
+options.

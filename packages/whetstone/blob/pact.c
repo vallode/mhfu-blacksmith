@@ -148,8 +148,9 @@ __attribute__((weak)) extern const u8 rf_spawn_record[];
 #define SAVE_EQUIPMENT 0x548
 #define EQUIPMENT_SLOT 12
 #define NO_SLOT 0xffff
-/* The fewest slots a hunter's box has. */
+/* The fewest slots a hunter's box has, and the most (the save has room for them all). */
 #define SAFE_SLOTS 800
+#define EQUIPMENT_SLOTS 1000
 /* The item box and the pouch: { u16 item, u16 amount } a slot (the save file's offsets + 0x4A0). */
 #define SAVE_BOX 0x3428
 #define BOX_SLOTS 1000
@@ -435,6 +436,16 @@ static u8 down;       /* the hunter was at 0 health last frame */
 /* Bit n: item n is the quest's (tie_quest), so its item rewards lean to it. */
 #define TIED_ITEMS 2048
 static u32 tied[TIED_ITEMS / 32];
+/* Bit j: the rank's piece j (its place in the pool's span) is in the equipment box (find_had). */
+#define RANK_PIECES 128 /* as src/patches/pact.ts */
+static u32 had[RANK_PIECES / 32];
+/*
+ * Pieces the hunter has are in a card's draw one time in HAD_ODDS, so each
+ * weighs that much less than a new one, and once all are had, cards seldom
+ * pay a piece.
+ */
+#define HAD_ODDS 10
+static u8 had_too; /* they're in this card's draw */
 
 static u32 random(u32 n) {
   seed ^= seed << 13;
@@ -730,6 +741,27 @@ static int offered(u32 k, u32 value) {
 /* Whether a piece of equipment fits the quest's stars. */
 static int fits_level(const rf_entry *e) { return e->extra >= (level & 15) && e->extra <= (level >> 4); }
 
+/* Marks the rank's pieces the hunter already has: all are in the box, the worn ones too. */
+static void find_had(void) {
+  for (u32 j = 0; j < RANK_PIECES / 32; j++) had[j] = 0;
+  if (!save) return;
+  const rf_span *s = span(band, EQUIPMENT_KIND);
+  const u8 *box = save + SAVE_EQUIPMENT;
+  for (u32 i = 0; i < EQUIPMENT_SLOTS; i++, box += EQUIPMENT_SLOT) {
+    if (!box[0]) continue;
+    const u32 id = box[2] | (u32)box[3] << 8;
+    for (u32 j = 0; j < s->count; j++) {
+      const rf_entry *e = entry(s->first + j);
+      if (e->id == id && e->type == box[1]) had[j >> 5] |= 1u << (j & 31);
+    }
+  }
+}
+
+/* Whether piece `j` of the rank's can be offered: it fits the quest's stars, and is new or `had_too`. */
+static int piece_fits(u32 j) {
+  return fits_level(entry(span(band, EQUIPMENT_KIND)->first + j)) && (had_too || !((had[j >> 5] >> (j & 31)) & 1));
+}
+
 /* The first free slot of the equipment box, or NO_SLOT. */
 static u32 free_slot(void) {
   if (rf_pact_free_slot_fn[0]) return ((u32(*)(u8 *))rf_pact_free_slot_fn[0])(save);
@@ -757,11 +789,11 @@ static int box_room(u32 k) {
   return room_left;
 }
 
-/* Whether the rank has a piece that fits the quest's stars. */
+/* Whether the rank has a piece that can be offered. */
 static int pieces_fit(void) {
   const rf_span *s = span(band, EQUIPMENT_KIND);
   for (u32 j = 0; j < s->count; j++) {
-    if (fits_level(entry(s->first + j))) return 1;
+    if (piece_fits(j)) return 1;
   }
   return 0;
 }
@@ -769,14 +801,15 @@ static int pieces_fit(void) {
 #define NONE 0xffffffffu
 /*
  * From `start` on (wrapping), the first entry of `s` no other offer gives:
- * a piece that fits the quest's stars, or an item tied to this quest. NONE
- * if there's none: never another quest's item, nor one no quest is tied to.
+ * a piece that can be offered (piece_fits), or an item tied to this quest.
+ * NONE if there's none: never another quest's item, nor one no quest is
+ * tied to.
  */
 static u32 find(u32 k, const rf_span *s, u32 start) {
   for (u32 j = 0; j < s->count; j++) {
-    const u32 v = s->first + (start + j) % s->count;
+    const u32 n = (start + j) % s->count, v = s->first + n;
     const rf_entry *e = entry(v);
-    if (e->type == ITEM ? !is_tied(e->id) : !fits_level(e)) continue;
+    if (e->type == ITEM ? !is_tied(e->id) : !piece_fits(n)) continue;
     if (!offered(k, v)) return v;
   }
   return NONE;
@@ -903,6 +936,7 @@ static void new_quest(u8 *q, u8 *header) {
   const u32 stars = header[H_STARS] < LEVEL_STARS ? header[H_STARS] : LEVEL_STARS - 1;
   level = rf_pact_levels[band * LEVEL_STARS + stars];
   tie_quest(header);
+  find_had();
   kinds = (u8)kinds_of(header);
   u8 *hunter = *(u8 **)(q + HUD_HUNTER);
   if (valid(hunter) && blade(hunter)) {
@@ -941,6 +975,7 @@ static void new_quest(u8 *q, u8 *header) {
     /* A penalty with nothing left to pay gives way to another. */
     u32 p = WEARY;
     rf_offer o = {WEARY, REWARDS, 0};
+    had_too = !random(HAD_ODDS); /* once a card, however many penalties it tries */
     while (n && o.reward == REWARDS) {
       const u32 j = random(n);
       p = can[j];
@@ -1011,6 +1046,7 @@ static int redraw(u32 k) {
     if (p == old.penalty || (leaves_out & BIT(p)) || (groups & bars(p))) continue;
     if ((penalty[p].needs & kinds) == penalty[p].needs) can[n++] = (u8)p;
   }
+  had_too = !random(HAD_ODDS);
   while (n) {
     const u32 j = random(n);
     const rf_offer o = pick(k, can[j], &used);
@@ -1035,6 +1071,7 @@ static int terms(u32 k) {
   if (offer[k].reward >= R_JACKPOT) return 0;
   u32 groups, leaves_out, jack;
   const u32 used = others(k, &groups, &leaves_out, &jack);
+  had_too = !random(HAD_ODDS);
   for (u32 i = 1; i <= R_JACKPOT; i++) {
     const rf_offer o = pay_as(k, offer[k].penalty, (offer[k].reward + i) % R_JACKPOT, used);
     /* Its own kind last: another item or piece of it, if there is one. */
@@ -1049,17 +1086,136 @@ static int terms(u32 k) {
 /* n times (100 + percent) / 100, rounded up. */
 static u32 more(u32 n, u32 percent) { return (n * (100 + percent) + 99) / 100; }
 
-/* The delivery asks for more: its target and its item objectives. */
-static void deliver_more(u8 *header, u32 percent) {
-  u16 *num = (u16 *)(header + H_TARGET_NUM);
-  const u32 item = *(u16 *)(header + H_TARGET_ID);
-  *num = (u16)more(*num, percent);
-  for (u32 k = 0; k < 2; k++) {
-    u8 *o = header + H_OBJECTIVES + k * 8;
-    if (*(u32 *)o != OBJECTIVE_ITEM || *(u16 *)(o + 4) != item || !o[6]) continue;
-    const u32 n = more(o[6], percent);
-    o[6] = (u8)(n > 255 ? 255 : n);
+/*
+ * The quest's goals, which the game copies from the file's (header +0x6C,
+ * the delivery's target at +0x70) into the quest object when the quest
+ * starts: two of { u32 flags, u16 id, s16 count }, at quest +0x728 with
+ * what's left of each, and at +0x738 as set. Every frame (EU 0x0886E36C,
+ * FUC 0x0886E364) a delivery's left is worked out again as its count as set
+ * less what's been delivered, and the goal is met at 0; the quest's
+ * progress shows both. So the count as set is what a delivery asks for.
+ */
+#define Q_GOALS_LEFT 0x1948
+#define Q_GOALS_SET 0x1958
+#define GOALS 2
+#define GOAL_DELIVERY 0x12 /* in use (0x10), and a delivery (2) */
+#define S_GOAL 4 /* the goal line's offset in a StringPTRs block */
+
+/*
+ * The goal lines with the new number, which each language's block is
+ * pointed at (the sum wraps, as for the details); blocks with the same line
+ * share one.
+ */
+static char goals[320]; /* EU's largest delivery takes 279 bytes in all */
+static u32 goals_at;
+
+/* n's digits into `out` (at most `room`), ASCII or full width (UTF-8 EF BC 90+d); their length, 0 if they don't fit. */
+static u32 put_digits(char *out, u32 room, u32 n, int wide) {
+  char d[10];
+  u32 k = 0, len = 0;
+  do d[k++] = (char)(n % 10);
+  while (n /= 10);
+  if (k * (wide ? 3 : 1) > room) return 0;
+  while (k--) {
+    if (wide) out[len++] = (char)0xef, out[len++] = (char)0xbc, out[len++] = (char)(0x90 + d[k]);
+    else out[len++] = (char)('0' + d[k]);
   }
+  return len;
+}
+
+/* A digit at s: 1 for ASCII, 3 for full width, else 0. */
+static u32 digit_at(const u8 *s, int wide) {
+  if (!wide) return s[0] >= '0' && s[0] <= '9';
+  return s[0] == 0xef && s[1] == 0xbc && s[2] >= 0x90 && s[2] <= 0x99 ? 3 : 0;
+}
+
+/*
+ * `line` into `goals` with its first number that reads `was` written as
+ * `now`, in the same digits; its address, or 0 where it has no such number
+ * or there's no room.
+ */
+static char *renumber(const u8 *line, u32 was, u32 now) {
+  const u32 start = goals_at;
+  if (start >= sizeof goals - 1) return 0; /* full */
+  u32 out = start, found = 0, i = 0;
+  while (line[i] && i < 160) {
+    int wide = line[i] == 0xef;
+    u32 step = digit_at(line + i, wide), j = i, n = 0;
+    while (step && j < 160) {
+      n = n * 10 + (wide ? line[j + 2] - 0x90 : line[j] - '0');
+      j += step;
+      step = digit_at(line + j, wide);
+    }
+    if (j > i && n == was && !found) {
+      const u32 len = put_digits(goals + out, sizeof goals - 1 - out, now, wide);
+      if (!len) return 0;
+      out += len, i = j, found = 1;
+      continue;
+    }
+    if (j == i) j = i + 1;
+    for (; i < j; i++) {
+      if (out >= sizeof goals - 1) return 0;
+      goals[out++] = (char)line[i];
+    }
+  }
+  if (!found || line[i]) return 0; /* no such number, or a line too long to copy whole */
+  goals[out++] = 0;
+  goals_at = out;
+  return goals + start;
+}
+
+static int same_line(const u8 *a, const u8 *b) {
+  for (u32 k = 0; k < 160; k++) {
+    if (a[k] != b[k]) return 0;
+    if (!a[k]) return 1;
+  }
+  return 0;
+}
+
+/* Each language's goal line says the new number. */
+static void goal_lines(u8 *header, u32 was, u32 now) {
+  const u32 table = *(u32 *)(header + H_STRINGS);
+  if (!in_file(table) || (table & 3)) return;
+  const u8 *from[LANGUAGES];
+  char *to[LANGUAGES];
+  goals_at = 0;
+  for (u32 lang = 0; lang < LANGUAGES; lang++) {
+    from[lang] = 0;
+    const u32 block = *(u32 *)(header + table + lang * 4);
+    if (!in_file(block) || (block & 3)) continue;
+    const u32 at = *(u32 *)(header + block + S_GOAL);
+    if (!in_file(at)) continue;
+    const u8 *line = header + at;
+    char *made = 0;
+    for (u32 k = 0; k < lang && !made; k++) {
+      if (from[k] && same_line(from[k], line)) made = to[k];
+    }
+    if (!made) made = renumber(line, was, now);
+    if (!made) continue;
+    from[lang] = line, to[lang] = made;
+    *(u32 *)(header + block + S_GOAL) = (u32)made - (u32)header;
+  }
+}
+
+/* The delivery asks for more: its target, in the file and the quest's goals, and its goal line. */
+static void deliver_more(u8 *q, u8 *header, u32 percent) {
+  u16 *num = (u16 *)(header + H_TARGET_NUM);
+  const u32 item = *(u16 *)(header + H_TARGET_ID), was = *num;
+  u32 raised = 0;
+  for (u32 k = 0; k < GOALS; k++) {
+    u8 *set = q + Q_GOALS_SET + k * 8;
+    if ((*(u32 *)set & GOAL_DELIVERY) != GOAL_DELIVERY || *(u16 *)(set + 4) != item) continue;
+    s16 *target = (s16 *)(set + 6), *left = (s16 *)(q + Q_GOALS_LEFT + k * 8 + 6);
+    if (*target <= 0) continue;
+    const s16 extra = (s16)(more((u32)*target, percent) - (u32)*target);
+    *target = (s16)(*target + extra);
+    *left = (s16)(*left + extra);
+    raised++;
+  }
+  /* The file and its text say so only where the game asks for more. */
+  if (!raised) return;
+  *num = (u16)more(was, percent);
+  goal_lines(header, was, *num);
 }
 
 /*
@@ -1272,10 +1428,10 @@ static void seal(u8 *q) {
       break;
     }
     case DELIVER_MORE:
-      if (header) deliver_more(header, 50);
+      if (header) deliver_more(q, header, 50);
       break;
     case DELIVER_DOUBLE:
-      if (header) deliver_more(header, 100);
+      if (header) deliver_more(q, header, 100);
       break;
     case FRAIL: frail = 1; break;
     case HUNTED: hunted = 1; break;

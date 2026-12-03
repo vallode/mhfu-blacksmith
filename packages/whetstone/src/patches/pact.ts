@@ -45,7 +45,8 @@
  *   0x088506A4, FUC 0x088505E8) gives the first slot whose byte 0 is 0, or
  *   0xFFFF when the box is full; the pact asks it (and searches the first 800
  *   itself where it isn't found), and offers only the pieces there's room
- *   for. 12 bytes a slot: `01`, the
+ *   for, seldom one the box already has (worn pieces stay in it). 12 bytes
+ *   a slot: `01`, the
  *   type (0-4 armor: legs, head, chest, arms, waist; 5 melee, 6 ranged), the
  *   ID (u16), then the armor's level and three decorations (as the site's
  *   save reader has it, `apps/blacksmith/public/javascript/save-worker.js`,
@@ -236,6 +237,8 @@ const ENTRY_BYTES = 8;
 const ITEM_TYPE = 0xff;
 /** Equipment pieces per rarity, at most. */
 const EQUIPMENT_PER_RARITY = 12;
+/** Equipment pieces per rank, at most: `blob/pact.c`'s `had` bits. */
+export const RANK_PIECES = 128;
 /**
  * At most this share of what every recipe needs of an item, in one reward
  * (jackpots too, `blob/pact.c`): a niche material never comes in a pile
@@ -531,6 +534,14 @@ export function encodeCapturable(monsters: Iterable<number>): Buffer {
 
 /** The pool as `blob/pact.c` reads it (`rf_pact_pool`). */
 export function encodePactPool(pool: PactPool): Buffer {
+  for (const kinds of pool) {
+    const pieces = kinds[POOL_KINDS - 1]!.length;
+    if (pieces > RANK_PIECES) {
+      throw new RangeError(
+        `Hunter's Pact has ${pieces} pieces for a rank, past its ${RANK_PIECES}`,
+      );
+    }
+  }
   const entries = pool.flat(1).flat();
   const names = new Map<string, number>();
   const head = POOL_BANDS.length * POOL_KINDS * SPAN_BYTES;
