@@ -29,6 +29,13 @@ export const STAGE_MAP_SIGNATURE = [
   0x8c420000, 0x94450000,
 ];
 
+/** The Charts' externs on a disc without their code: the blob has them either way. */
+export const CHARTS_OFF: Record<string, number> = {
+  rf_perks_charts: 0,
+  rf_chart_stage_manager: 0,
+  rf_chart_stage_lists: 0,
+};
+
 export interface Charts {
   externs: Record<string, number>;
   /** The map's call is `preparePerks`'s, so there are none. */
