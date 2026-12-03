@@ -35,10 +35,9 @@
  *   0x09AAAB28); the break code's success exit calls it too, so it counts
  *   every completed gather.
  *
- * The four pouch_slot calls and the consume call are all in `game_task`, so
- * they cost the code cave nothing. The break roll's RNG is the Field
- * Pouch's site; the Mega kits answer inside its handler (a one-line
- * hand-off in perks-tools-pouch.c).
+ * The four pouch_slot calls and the consume call are all in `game_task`. The
+ * break roll's RNG is the Field Pouch's site; the Mega kits answer inside its
+ * handler (a one-line hand-off in perks-tools-pouch.c).
  */
 #include "rf.h"
 

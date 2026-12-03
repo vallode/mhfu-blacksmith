@@ -4,7 +4,7 @@
  * and draws a matching source label above the reward box for the hovered slot.
  * See src/patches/reward-colors.ts, which finds every address per disc.
  *
- * Hooks (hook 8, all afterSave direct calls so they take no cave words):
+ * Hooks (hook 8):
  * - rewardRoll's per-draw rand() call: distinguishes the quest's main table
  *   (0x8000, Quest) from its extra and conditional tables (Bonus), independent
  *   of whether Poogie's luck is enabled.

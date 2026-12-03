@@ -37,7 +37,7 @@
  *   once the animator's running bit (`hunter + 0xBC` bit 0) clears, so a
  *   higher rate ends it sooner.
  *
- * The three hooks are calls in `game_task`, so they cost no code cave. The
+ * The three hooks are calls in `game_task`. The
  * blob sets the timer at the carve's motion start, answers High Speed
  * Gathering's check for Forager, and each quest frame raises the rates while
  * the carve, sheathe or run runs.

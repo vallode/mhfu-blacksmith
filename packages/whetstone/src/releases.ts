@@ -25,7 +25,7 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
-    version: "2026.12.03.13",
+    version: "2026.12.03.14",
     savesCarryOver: true,
     changes: [
       {
@@ -35,6 +35,15 @@ export const RELEASES: readonly Release[] = [
       {
         option: "pact.enabled",
         text: "On gathering quests, pacts mostly pay what you can gather there (ores, bugs, mushrooms) and equipment made from it, not the parts and equipment of a large monster that happens to be about. Hard pacts there can pay a pile of what you gather, such as 10 Mellanje Ore.",
+      },
+    ],
+  },
+  {
+    version: "2026.12.03.13",
+    savesCarryOver: true,
+    changes: [
+      {
+        text: "The Gallery's monster scenes play from the title screen again: starting one before you loaded a save could crash the game.",
       },
     ],
   },
