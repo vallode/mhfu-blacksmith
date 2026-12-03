@@ -932,7 +932,8 @@ export function randomize(
   const features: LoaderFeature[] = [];
   if (settings["quests.unknown"]) {
     features.push({
-      prepare: (sites, reports) => {
+      title: "Unknown Monster quests",
+      prepare: ({ sites }) => {
         const prepared =
           typeof sites === "string"
             ? sites
@@ -943,10 +944,7 @@ export function randomize(
                 // Base HP as the stats shuffle left it.
                 hpFits(baseHpOf(game.gameTask.ovl, edits.dataFileNow(game.gameTask.index))),
               );
-        if (typeof prepared === "string") {
-          reports.push(notApplied("Unknown Monster quests", prepared));
-          return null;
-        }
+        if (typeof prepared === "string") return prepared;
         return {
           objects: unknownQuestsObjects(),
           externs: prepared.externs,
