@@ -48,7 +48,7 @@ import { addCodeLoader } from "./patches/code-loader.js";
 import { bulkCombine } from "./patches/combine.js";
 import { itemSets } from "./patches/item-sets.js";
 import { faceGender } from "./patches/face-gender.js";
-import { type Helmet, helmetObjects, helmetReport, prepareHelmet } from "./patches/helmet.js";
+import { hideHelmet } from "./patches/helmet.js";
 import { damageObjects, findDamageExterns } from "./patches/damage.js";
 import { patchElementMotion } from "./patches/element-motion.js";
 import { eliteObjects, findEliteExterns } from "./patches/elite.js";
@@ -68,12 +68,7 @@ import { harvestAll } from "./patches/harvest.js";
 import { type Perks, perksObjects, perksReport, preparePerks } from "./patches/perks.js";
 import { hallMeals } from "./patches/hall-meals.js";
 import { findHitboxExterns, hitboxObjects } from "./patches/hitboxes.js";
-import {
-  type Bestiary,
-  bestiaryObjects,
-  bestiaryReport,
-  prepareBestiary,
-} from "./patches/bestiary.js";
+import { bestiary } from "./patches/bestiary.js";
 import { improvePips } from "./patches/improve-pips.js";
 import { findKeyQuestSites, keyQuestsObjects, keyQuestsReport } from "./patches/key-quests.js";
 import { menuObjects, prepareMenu } from "./patches/menu.js";
@@ -143,7 +138,7 @@ export interface LoaderCall extends HookCall {
 export interface LoaderPart {
   objects: readonly BlobObject[];
   externs: Record<string, number>;
-  /** Tables built per disc, linked after the code (`linkBlob`). */
+  /** Tables built per disc, linked after the code (`linkBlob`) and left out when it is. */
   data?: Record<string, Buffer>;
   /** The quest loader's calls, for a feature that hooks them (hook 3). */
   questLoad?: QuestLoadSites;
@@ -160,6 +155,7 @@ export interface LoaderPart {
 /** What `applyMods` has found on the disc when it prepares a feature. */
 export interface FeatureContext {
   game: GameData;
+  settings: WhetstoneSettings;
   /** The game hooks' sites, or why they weren't found. */
   sites: HookSites | string;
   /** Both START menus' calls, for a feature of `MENU_FEATURES`; none for any other. */
@@ -183,6 +179,17 @@ export interface LoaderFeature {
   title: string;
   /** Whether the settings turn it on; left out, it's on wherever it's listed. */
   on?(settings: WhetstoneSettings): boolean;
+  /**
+   * Whether the START menu's window switches it, for a feature of
+   * `MENU_FEATURES`: it goes in with the menu even when it's off, and then
+   * says nothing if it can't.
+   */
+  inGame?: boolean;
+  /**
+   * What it goes in with, for its report when that didn't fit, for a feature
+   * of `MENU_FEATURES`; left out, "the START menu entry".
+   */
+  goesWith?: string;
   /** Its part for the loader, or why it can't go in. */
   prepare(context: FeatureContext): LoaderPart | string;
 }
@@ -196,10 +203,10 @@ export interface LoaderFeature {
 const MENU_FEATURES = {
   /** Before Reward screen categories. */
   first: [sendAll],
-  /** Before Hide helmet and the Guild perks. */
-  middle: [improvePips, harvestAll, bulkCombine, itemSets, faceGender],
+  /** Before the Guild perks. */
+  middle: [improvePips, harvestAll, bulkCombine, itemSets, faceGender, hideHelmet],
   /** After them, but for the Guild perks' report, which is last. */
-  last: [hallMeals],
+  last: [hallMeals, bestiary],
 } satisfies Record<string, readonly LoaderFeature[]>;
 type MenuGroup = keyof typeof MENU_FEATURES;
 
@@ -309,15 +316,25 @@ export function applyMods(
       ? findHookSites(game.eboot, ovl.reader.buf, ovl.loadBase)
       : "the EBOOT wasn't loaded";
     const isOn = (feature: LoaderFeature) => feature.on?.(settings) ?? true;
-    /** Finds a feature and adds its part to what's linked, its objects to `to`; or reports why not. */
+    /**
+     * Finds a feature and adds its part to what's linked, its objects to `to`,
+     * or reports why not if it's on.
+     */
     const addFeature = (
       feature: LoaderFeature,
       to: BlobObject[],
       menus: readonly MenuSites[] = [],
     ): LoaderPart | null => {
-      const part = feature.prepare({ game, sites, menus, box: externs.rf_box ?? 0, reports });
+      const part = feature.prepare({
+        game,
+        settings,
+        sites,
+        menus,
+        box: externs.rf_box ?? 0,
+        reports,
+      });
       if (typeof part === "string") {
-        reports.push(notApplied(feature.title, part));
+        if (isOn(feature)) reports.push(notApplied(feature.title, part));
         return null;
       }
       to.push(...part.objects);
@@ -618,19 +635,15 @@ export function applyMods(
     }
     // Whetstone's START menu entry, where the features with settings can be changed in game.
     let menus: MenuSites[] | null = null;
-    const menuFeatures = (group: MenuGroup) => MENU_FEATURES[group].filter(isOn);
     const menuNotApplied = (group: MenuGroup, why: string) => {
-      for (const { title } of menuFeatures(group)) reports.push(notApplied(title, why));
+      for (const { title } of MENU_FEATURES[group].filter(isOn))
+        reports.push(notApplied(title, why));
     };
-    const helmetOn = settings["hunter.hideHelmet"];
     const perksOn = settings["guild.perks"];
-    const bestiaryOn = settings["monsterList.bestiary"];
     if (typeof sites === "string") menuNotApplied("first", sites);
     if (typeof sites === "string") menuNotApplied("middle", sites);
-    if (helmetOn && typeof sites === "string") reports.push(notApplied("Hide helmet", sites));
     if (perksOn && typeof sites === "string") reports.push(notApplied("Guild perks", sites));
     if (typeof sites === "string") menuNotApplied("last", sites);
-    if (bestiaryOn && typeof sites === "string") reports.push(notApplied("Bestiary", sites));
     if (
       (hit ||
         monsterHp ||
@@ -640,9 +653,7 @@ export function applyMods(
         photo ||
         lightSensitivity ||
         Object.values(MENU_FEATURES).flat().some(isOn) ||
-        helmetOn ||
-        perksOn ||
-        bestiaryOn) &&
+        perksOn) &&
       typeof sites !== "string"
     ) {
       const found = prepareMenu(game.eboot!, sites);
@@ -655,10 +666,8 @@ export function applyMods(
         );
         menuNotApplied("first", found);
         menuNotApplied("middle", found);
-        if (helmetOn) reports.push(notApplied("Hide helmet", found));
         if (perksOn) reports.push(notApplied("Guild perks", found));
         menuNotApplied("last", found);
-        if (bestiaryOn) reports.push(notApplied("Bestiary", found));
       } else {
         optional.push(...menuObjects());
         Object.assign(externs, found.externs);
@@ -670,7 +679,8 @@ export function applyMods(
     const menuParts = new Map<LoaderFeature, LoaderPart>();
     const addMenuFeatures = (group: MenuGroup) => {
       if (!menus) return;
-      for (const feature of menuFeatures(group)) {
+      for (const feature of MENU_FEATURES[group]) {
+        if (!isOn(feature) && !feature.inGame) continue;
         const part = addFeature(feature, optional, menus);
         if (part) menuParts.set(feature, part);
       }
@@ -688,19 +698,6 @@ export function applyMods(
       }
     }
     addMenuFeatures("middle");
-    // Hide helmet: a call of the menu's hook (the part loader's), so it goes in (and out) with
-    // them, on or off: the START menu's window switches it.
-    let helmet: Helmet | null = null;
-    if (menus) {
-      const found = prepareHelmet(game.eboot!, game.lobbyTask, helmetOn);
-      if (typeof found === "string") {
-        if (helmetOn) reports.push(notApplied("Hide helmet", found));
-      } else {
-        optional.push(...helmetObjects());
-        Object.assign(externs, found.externs);
-        helmet = found;
-      }
-    }
     // Guild perks: calls of the menu's hook, so they go in (and out) with them.
     let perks: Perks | null = null;
     if (menus && perksOn && typeof sites !== "string") {
@@ -714,17 +711,6 @@ export function applyMods(
       }
     }
     addMenuFeatures("last");
-    // The Bestiary: calls of the menu's hook, so it goes in (and out) with it.
-    let bestiary: Bestiary | null = null;
-    if (menus && bestiaryOn) {
-      const found = prepareBestiary(game);
-      if (typeof found === "string") reports.push(notApplied("Bestiary", found));
-      else {
-        optional.push(...bestiaryObjects());
-        data.rf_bestiary = found.data;
-        bestiary = found;
-      }
-    }
     // The target camera: a call of the menu's hook, so it goes in (and out) with
     // them, and the read the game makes without the blob, in the camera's patch.
     let targetCamera: TargetCamera | null = null;
@@ -774,9 +760,7 @@ export function applyMods(
         lightSensitivity ||
         rewardColors ||
         menuParts.size > 0 ||
-        helmet ||
-        perks ||
-        bestiary)
+        perks)
     ) {
       // Hook 8's other calls; most features' code knows its own by their sites.
       const calls: HookCall[] = [];
@@ -795,15 +779,9 @@ export function applyMods(
       addCalls(harvestAll);
       addCalls(bulkCombine);
       addCalls(itemSets);
-      if (bestiary) {
-        externs.rf_bestiary_site = FIRST_CALL_SITE + calls.length;
-        calls.push(...bestiary.calls);
-      }
+      addCalls(bestiary);
       addCalls(faceGender);
-      if (helmet) {
-        externs.rf_helmet_site = FIRST_CALL_SITE + calls.length;
-        calls.push(...helmet.calls);
-      }
+      addCalls(hideHelmet);
       if (perks) {
         externs.rf_perks_site = FIRST_CALL_SITE + calls.length;
         externs.rf_perks_carves_rewards_site =
@@ -856,6 +834,7 @@ export function applyMods(
         externs.rf_perks_motion_site = next(perks.motion);
         calls.push(...perks.motion);
       }
+      const menuData = new Set([...menuParts.values()].flatMap((p) => Object.keys(p.data ?? {})));
       const install = (lean: boolean) => {
         const all = lean ? objects : [...objects, ...optional];
         const withRatio = ratio !== null && (!lean || ratioWanted);
@@ -944,9 +923,9 @@ export function applyMods(
                 rf_perks_tactician_gear_site: NO_SITE,
               }),
           },
-          // The Bestiary's table goes out with its code.
+          // The menu features' tables go out with their code.
           data: lean
-            ? Object.fromEntries(Object.entries(data).filter(([name]) => name !== "rf_bestiary"))
+            ? Object.fromEntries(Object.entries(data).filter(([name]) => !menuData.has(name)))
             : data,
         });
       };
@@ -1011,46 +990,25 @@ export function applyMods(
         for (const feature of MENU_FEATURES[group]) {
           const part = menuParts.get(feature);
           if (!part) continue;
-          const { title } = feature;
-          if (!loader.applied) {
-            reports.push(notApplied(title, "the code loader isn't on this disc"));
-          } else if (wentLean) {
-            reports.push(
-              notApplied(title, "it goes in with the START menu entry, which didn't fit"),
-            );
-          } else {
+          const { title, goesWith = "the START menu entry" } = feature;
+          if (loader.applied && !wentLean) {
             part.patch?.(edits);
             if (part.report) reports.push(part.report);
+          } else if (isOn(feature)) {
+            reports.push(
+              notApplied(
+                title,
+                loader.applied
+                  ? `it goes in with ${goesWith}, which didn't fit`
+                  : "the code loader isn't on this disc",
+              ),
+            );
           }
         }
       };
       reportMenuFeatures("first");
       reportMenuFeatures("middle");
-      if (helmet && ((loader.applied && !wentLean) || helmetOn)) {
-        reports.push(
-          loader.applied && !wentLean
-            ? helmetReport(helmetOn)
-            : notApplied(
-                "Hide helmet",
-                loader.applied
-                  ? "it goes in with the START menu entry, which didn't fit"
-                  : "the code loader isn't on this disc",
-              ),
-        );
-      }
       reportMenuFeatures("last");
-      if (bestiary) {
-        reports.push(
-          loader.applied && !wentLean
-            ? bestiaryReport(bestiary)
-            : notApplied(
-                "Bestiary",
-                loader.applied
-                  ? "it goes in with the START menu's hook calls, which didn't fit"
-                  : "the code loader isn't on this disc",
-              ),
-        );
-      }
       if (perks && loader.applied && !wentLean && options.perksBoard) {
         testing.push(
           "Perks design board: the Guild Hall Felyne opens the design board, every perk is for sale and the gates are met in part. This disc is not for play.",

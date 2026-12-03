@@ -40,7 +40,7 @@
 import { decodeObjects } from "../blob/link.js";
 import { HELMET_OBJECTS } from "../blob/helmet-object.js";
 import type { LoadedOverlay } from "../game/load.js";
-import type { Report } from "../report.js";
+import type { LoaderCall, LoaderFeature } from "../mods.js";
 import { RELOAD_LIMITS, RELOAD_WORDS } from "./face-gender.js";
 import type { HookCall } from "./game-hooks.js";
 import { codeSegment, jumpTarget, luiLwAddress, maskImmediates } from "./mips.js";
@@ -84,7 +84,7 @@ const rs = (w: number) => (w >>> 21) & 31;
 export interface Helmet {
   externs: Record<string, number>;
   /** Hook 8's calls: the part loader's model() call, then the town builder's saved_model() calls. */
-  calls: HookCall[];
+  calls: LoaderCall[];
 }
 
 /** The part loader's call, town's reload() and its queue, or why they can't be found. */
@@ -161,17 +161,31 @@ export function prepareHelmet(
       rf_helmet_mode: hidden ? 2 : 1,
       rf_helmet_calls: 1 + townCalls.length,
     },
-    calls: [{ call, target: model }, ...townCalls],
+    calls: [{ call, target: model, site: "rf_helmet_site" }, ...townCalls],
   };
 }
 
 export const helmetObjects = () => decodeObjects(HELMET_OBJECTS);
 
-export const helmetReport = (hidden: boolean): Report => ({
+export const hideHelmet: LoaderFeature = {
   title: "Hide helmet",
-  notes: [
-    `The hunter's helmet starts ${hidden ? "hidden" : "shown"}; START → Whetstone → Helmet switches it. A hidden helmet is still worn: only the hair shows in its place.`,
-  ],
-  lines: [],
-  summary: `Hide helmet: helmet ${hidden ? "hidden" : "shown"} (switch it in game)`,
-});
+  on: (settings) => settings["hunter.hideHelmet"],
+  inGame: true,
+  prepare: ({ game, settings }) => {
+    const hidden = settings["hunter.hideHelmet"];
+    const found = prepareHelmet(game.eboot!, game.lobbyTask, hidden);
+    if (typeof found === "string") return found;
+    return {
+      ...found,
+      objects: helmetObjects(),
+      report: {
+        title: "Hide helmet",
+        notes: [
+          `The hunter's helmet starts ${hidden ? "hidden" : "shown"}; START → Whetstone → Helmet switches it. A hidden helmet is still worn: only the hair shows in its place.`,
+        ],
+        lines: [],
+        summary: `Hide helmet: helmet ${hidden ? "hidden" : "shown"} (switch it in game)`,
+      },
+    };
+  },
+};
