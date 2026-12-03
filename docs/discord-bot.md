@@ -143,9 +143,15 @@ Cloudflare costs:
   inside the free plan's 10 ms.
 - **The script** is about 240 KB gzipped, against a 3 MB limit on the free
   plan.
-- **The rate limit** (four `/sets` per user a minute, per Cloudflare
+- **The `/sets` rate limit** (four per user a minute, per Cloudflare
   location) caps what one user can spend. The OpenCode account's credits are
   the hard cap: the API is prepaid.
+- **The `/color` limit** (three new colors per user an hour) is a Durable
+  Object per user, since the rate limiting binding counts over a minute at
+  most. A new color is one request to it, which stores the time and sets an
+  alarm; a change that fails is a second request, to give it back. The alarm
+  deletes what's stored an hour after the last one. Durable Objects that store
+  in SQLite, as this does, are on the free plan, with 100,000 requests a day.
 
 ## Why the search runs on the site
 

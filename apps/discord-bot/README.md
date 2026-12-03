@@ -46,10 +46,11 @@ It's `src/message-lookup.ts`.
 
 **/playtest** and **/color** change the roles of whoever runs them, and only
 they see the answer. Running the same one again takes the role off, and a new
-color replaces the old one. The role IDs are in `src/roles.ts` and belong to
-one server: in any other, the commands give nothing. Keep those roles free of
-moderator permissions, since anyone can take them; the bot won't give one that
-has any.
+color replaces the old one. Each user gets three `/color` changes an hour;
+taking a color off doesn't count, nor does a change that fails. The role IDs
+are in `src/roles.ts` and belong to one server: in any other, the commands
+give nothing. Keep those roles free of moderator permissions, since anyone can
+take them; the bot won't give one that has any.
 
 `name` autocompletes: by name, the data's other spellings and the community's
 nicknames (`src/nicknames.ts`: "Raja", "Kush", "Fatty"). Large monsters come
@@ -83,7 +84,8 @@ lists the quests named for it, then the rest it's in, by board and stars.
   as written (`keywordTranslator`). `eval/` compares the models on 36
   requests.
 - Each Discord user gets four `/sets` a minute (`SET_LIMITER` in
-  `wrangler.jsonc`).
+  `wrangler.jsonc`). Their `/color` changes are counted in a Durable Object per
+  user (`src/color-limit.ts`), since that limiter's longest period is a minute.
 
 See [docs/discord-bot.md](../../docs/discord-bot.md) for why it's built this
 way, the model choice and what it costs.

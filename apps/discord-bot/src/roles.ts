@@ -7,7 +7,14 @@
  * Giving out roles takes the bot's token (DISCORD_BOT_TOKEN), the bot in the
  * server with Manage Roles, and the bot's own role above the ones it gives.
  * Anyone can run the commands, so a role that has come to moderate isn't given.
+ * Each user gets a few /color changes an hour (color-limit.ts).
  */
+import {
+  COLOR_CHANGES,
+  releaseChange,
+  takeChange,
+  type ColorLimiterNamespace,
+} from "./color-limit.js";
 import {
   API,
   editOriginal,
@@ -165,6 +172,7 @@ const onlyYou = (content: string): InteractionResponse => ({
 export function roleCommand(
   interaction: Interaction,
   token: string | undefined,
+  colorLimiter: ColorLimiterNamespace | undefined,
   waitUntil: (work: Promise<unknown>) => void,
   fetcher?: typeof fetch,
 ): InteractionResponse | null {
@@ -184,6 +192,10 @@ export function roleCommand(
   const has = member.roles ?? [];
   // With another color still on, a swap was cut short: finish it.
   const takeOff = has.includes(role) && otherColors(has).length === 0;
+  // Only a new color counts: taking one off or finishing a swap is never turned away.
+  const limiter = name === COLOR_COMMAND && !has.includes(role) ? colorLimiter : undefined;
+  /** Whether this gave a color they didn't have, or may have. */
+  let gave = false;
 
   const change = async (): Promise<string> => {
     const deadline = Date.now() + CHANGE_MS;
@@ -217,8 +229,16 @@ export function roleCommand(
       if (!found) return NO_ROLE;
       if (BigInt(found.permissions) & MODERATING)
         return `I can't give out <@&${role}>: it has moderator permissions.`;
+      // Sent twice, the first may have given it by now, and that one counts.
+      const isNew = !!limiter && !(await rolesNow()).includes(role);
       // The new color first: if it can't be given, the old one stays.
-      await setRole(role, true);
+      try {
+        await setRole(role, true);
+        gave = isNew;
+      } catch (e) {
+        gave = isNew && e instanceof Unsure;
+        throw e;
+      }
     } catch (e) {
       return trouble(e);
     }
@@ -231,6 +251,29 @@ export function roleCommand(
     }
     return `You now have <@&${role}>. Run the same command again to take it off.`;
   };
-  waitUntil(change().then((said) => answer(interaction, said, fetcher)));
+
+  const reply = (said: string) => answer(interaction, said, fetcher);
+  /** Makes the change if the user has one left this hour. One that isn't made doesn't count. */
+  const run = async (): Promise<void> => {
+    if (!limiter) return reply(await change());
+    const user = member.user.id;
+    // A limiter that's down shouldn't take /color with it.
+    const failed = (e: unknown) =>
+      console.error("roles: color limiter:", e instanceof Error ? e.message : e);
+    const taken = await takeChange(limiter, user).catch(failed);
+    if (taken && "retryAt" in taken) {
+      // Discord shows the time as "in 12 minutes", and keeps it current.
+      const at = Math.ceil(taken.retryAt / 1000);
+      return reply(
+        `You can change your color ${COLOR_CHANGES} times an hour. Try again <t:${at}:R>.`,
+      );
+    }
+    const said = await change();
+    await Promise.all([
+      reply(said),
+      taken && !gave ? releaseChange(limiter, user, taken.at).catch(failed) : undefined,
+    ]);
+  };
+  waitUntil(run());
   return { type: ResponseType.DeferredChannelMessage, data: { flags: EPHEMERAL } };
 }

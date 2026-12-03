@@ -30,5 +30,11 @@
   "ratelimits": [
     { "name": "SET_LIMITER", "namespace_id": "417002", "simple": { "limit": 4, "period": 60 } },
   ],
+  // /color changes per Discord user (src/color-limit.ts): the limiter above
+  // counts over a minute at most, and these are over an hour.
+  "durable_objects": {
+    "bindings": [{ "name": "COLOR_LIMITER", "class_name": "ColorLimiter" }],
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ColorLimiter"] }],
   "workers_dev": true,
 }

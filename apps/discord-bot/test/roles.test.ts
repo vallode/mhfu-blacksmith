@@ -3,7 +3,13 @@
  * Discord's API is a stub that records what the bot asks of it.
  */
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { describe, it, type TestContext } from "node:test";
+import {
+  COLOR_WINDOW_MS,
+  ColorLimiter,
+  type ColorLimiterNamespace,
+  type LimiterState,
+} from "../src/color-limit.js";
 import { COMMANDS } from "../src/commands.js";
 import {
   EPHEMERAL,
@@ -37,6 +43,9 @@ interface Stub {
   /** Rate limits, or unknown-reply errors to the answer, before it goes through. */
   limited?: number;
   lateReply?: number;
+  limiter?: ColorLimiterNamespace;
+  /** A role given since Discord sent the command. */
+  since?: string;
 }
 
 const ROLES = [PLAYTEST_ROLE, ...COLOR_ROLES.values()].map((id) => ({ id, permissions: "0" }));
@@ -55,6 +64,7 @@ async function run(body: Interaction, stub: Stub = {}) {
   const changes: string[] = [];
   const edits: MessageData[] = [];
   const now = new Set(body.member?.roles);
+  if (stub.since) now.add(stub.since);
   let { limited = 0, lateReply = 0 } = stub;
   const fetcher = (async (url: string, init: RequestInit) => {
     const path = new URL(url).pathname.replace("/api/v10", "");
@@ -92,7 +102,8 @@ async function run(body: Interaction, stub: Stub = {}) {
   }) as typeof fetch;
 
   const ctx = context();
-  const reply = await call(body, ENV, { fetcher }, ctx);
+  const env = { ...ENV, COLOR_LIMITER: stub.limiter };
+  const reply = await call(body, env, { fetcher }, ctx);
   assert.deepEqual(reply, {
     type: ResponseType.DeferredChannelMessage,
     data: { flags: EPHEMERAL },
@@ -101,6 +112,29 @@ async function run(body: Interaction, stub: Stub = {}) {
   assert.equal(edits.length, 1);
   assert.deepEqual(edits[0]?.allowed_mentions, { parse: [] });
   return { changes, said: edits[0]?.content ?? "" };
+}
+
+/** The COLOR_LIMITER binding, with each user's storage in memory. */
+function colorLimiter() {
+  const users = new Map<string, { limiter: ColorLimiter; stored: Map<string, unknown> }>();
+  const limiter: ColorLimiterNamespace = {
+    idFromName: (name) => name,
+    get: (id) => {
+      const user = String(id);
+      if (!users.has(user)) {
+        const stored = new Map<string, unknown>();
+        const storage: LimiterState["storage"] = {
+          get: async <T>(key: string) => stored.get(key) as T | undefined,
+          put: async (key, value) => void stored.set(key, value),
+          setAlarm: async () => {},
+          deleteAll: async () => stored.clear(),
+        };
+        users.set(user, { limiter: new ColorLimiter({ storage }), stored });
+      }
+      return { fetch: (url, init) => users.get(user)!.limiter.fetch(new Request(url, init)) };
+    },
+  };
+  return { limiter, users };
 }
 
 /** The bot answers at once, to the asker only, and asks nothing of Discord. */
@@ -181,6 +215,120 @@ describe("/color", () => {
   it("turns away a color it doesn't have", async () => {
     await refused(command("color", [], "pink"), /Pick a color: red, orange/);
     await refused(command("color"), /Pick a color/);
+  });
+});
+
+describe("/color's limit", () => {
+  const LIMITED = /^You can change your color 3 times an hour\. Try again <t:(\d+):R>\.$/;
+  const START = 1_800_000_000_000;
+  const clock = (t: TestContext) => t.mock.timers.enable({ apis: ["Date"], now: START });
+
+  it("is three changes in any hour", async (t) => {
+    clock(t);
+    const { limiter } = colorLimiter();
+    const minutes = (n: number) => t.mock.timers.setTime(START + n * 60_000);
+    assert.equal((await run(command("color", [], "red"), { limiter })).changes.length, 1);
+    minutes(20);
+    assert.equal((await run(command("color", [RED], "blue"), { limiter })).changes.length, 2);
+    minutes(40);
+    assert.equal((await run(command("color", [BLUE], "red"), { limiter })).changes.length, 2);
+
+    const r = await run(command("color", [], "red"), { limiter });
+    assert.deepEqual(r.changes, []);
+    assert.equal(Number(LIMITED.exec(r.said)?.[1]) * 1000, START + COLOR_WINDOW_MS);
+
+    // The first has passed, and only the first.
+    minutes(60);
+    assert.equal((await run(command("color", [], "red"), { limiter })).changes.length, 1);
+    assert.match((await run(command("color", [RED], "blue"), { limiter })).said, LIMITED);
+  });
+
+  it("doesn't count taking a color off, or stop it", async () => {
+    const { limiter } = colorLimiter();
+    const off = async () => (await run(command("color", [RED], "red"), { limiter })).said;
+    for (let i = 0; i < 4; i++) assert.match(await off(), /You no longer have/);
+    for (let i = 0; i < 3; i++)
+      assert.match((await run(command("color", [], "red"), { limiter })).said, /You now have/);
+    assert.match((await run(command("color", [], "red"), { limiter })).said, LIMITED);
+    assert.match(await off(), /You no longer have/);
+  });
+
+  it("is each user's own, and not /playtest's", async () => {
+    const { limiter, users } = colorLimiter();
+    for (let i = 0; i < 3; i++) await run(command("color", [], "red"), { limiter });
+    assert.match((await run(command("color", [], "red"), { limiter })).said, LIMITED);
+    assert.match((await run(command("playtest"), { limiter })).said, /You now have/);
+    assert.deepEqual([...users.keys()], ["42"]);
+    const other = limiter.get(limiter.idFromName("43"));
+    const taken = await (await other.fetch("https://color-limiter/take")).json();
+    assert.ok("at" in (taken as object));
+  });
+
+  it("doesn't count a change that wasn't made", async () => {
+    const { limiter } = colorLimiter();
+    const red = command("color", [], "red");
+    for (const stub of [{ status: 403 }, { silent: "lost" }, { roles: [] }, { readStatus: 500 }])
+      assert.doesNotMatch((await run(red, { ...stub, limiter } as Stub)).said, /You now have/);
+    for (let i = 0; i < 3; i++) assert.match((await run(red, { limiter })).said, /You now have/);
+    assert.match((await run(red, { limiter })).said, LIMITED);
+  });
+
+  it("counts a change that may have been made", async () => {
+    const { limiter } = colorLimiter();
+    const red = command("color", [], "red");
+    for (let i = 0; i < 3; i++) await run(red, { limiter, silent: "down" });
+    assert.match((await run(red, { limiter })).said, LIMITED);
+  });
+
+  it("lets a swap that was cut short be finished", async () => {
+    const { limiter } = colorLimiter();
+    for (let i = 0; i < 3; i++) await run(command("color", [], "blue"), { limiter });
+    const r = await run(command("color", [RED, BLUE], "blue"), { limiter });
+    assert.deepEqual(r.changes, [`PUT ${BLUE}`, `DELETE ${RED}`]);
+  });
+
+  it("gives the color when the limiter is down", async () => {
+    const limiter: ColorLimiterNamespace = {
+      idFromName: (name) => name,
+      get: () => ({ fetch: async () => new Response(null, { status: 500 }) }),
+    };
+    assert.match((await run(command("color", [], "red"), { limiter })).said, /You now have/);
+  });
+
+  it("doesn't count a color that was sent twice again", async () => {
+    const { limiter } = colorLimiter();
+    const red = command("color", [], "red");
+    for (let i = 0; i < 4; i++)
+      assert.match((await run(red, { limiter, since: RED })).said, /You now have/);
+    for (let i = 0; i < 3; i++) await run(red, { limiter });
+    assert.match((await run(red, { limiter })).said, LIMITED);
+  });
+
+  it("answers when the limiter doesn't", { timeout: 10_000 }, async () => {
+    const { limiter } = colorLimiter();
+    const stuckOn = (path: string): ColorLimiterNamespace => ({
+      idFromName: (name) => name,
+      get: (id) => ({
+        fetch: (url, init) =>
+          url.includes(path) ? new Promise(() => {}) : limiter.get(id).fetch(url, init),
+      }),
+    });
+    const red = command("color", [], "red");
+    const [take, release] = await Promise.all([
+      run(red, { limiter: stuckOn("/take") }),
+      run(red, { limiter: stuckOn("/release"), status: 403 }),
+    ]);
+    assert.match(take.said, /You now have/);
+    assert.match(release.said, /move my role above/);
+  });
+
+  it("keeps nothing once the hour is over", async () => {
+    const { limiter, users } = colorLimiter();
+    await run(command("color", [], "red"), { limiter });
+    const user = users.get("42")!;
+    assert.equal(user.stored.size, 1);
+    await user.limiter.alarm();
+    assert.equal(user.stored.size, 0);
   });
 });
 
