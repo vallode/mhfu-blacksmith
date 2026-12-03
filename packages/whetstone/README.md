@@ -1238,8 +1238,8 @@ Two of the same kind (health +30% and +60%) are never offered together,
 and only penalties that mean something for the quest are, read from the
 loaded quest file: monster penalties need a large monster in the quest,
 delivery ones a delivery whose item isn't in the supply box (they raise
-the delivery's target and its item objective, rounding up; the goal line
-still shows the old number), and half the time isn't offered on the
+the number to deliver, rounding up, and the goal line shows the new one),
+and half the time isn't offered on the
 gathering quests, which time over wins. No supply box empties the box of
 everything but the quest's key items (the Paw Pass Ticket and Limited Paw
 Pass, Ballista S and Cannon S, and any item its objectives ask for), both
@@ -1458,6 +1458,22 @@ What it found (EU and JP; `src/patches/pact.ts` and
   delivery say which penalties fit. The quest loader keeps the file when the
   same quest is taken again, so the pact clears its cache to have it read
   afresh.
+- The quest's goals aren't read from the file once the quest is under way:
+  when it starts, the game copies the file's two (header `+0x6C`, each a
+  u32 of flags, 2 for a delivery, then the item or monster and the count,
+  so a delivery's target is `+0x70` and `+0x72`) into the quest object,
+  at `+0x728` with what's left and at `+0x738` as set (EU 0x0886E27C,
+  FUC 0x0886E274). Every frame (EU 0x0886E36C, FUC 0x0886E364) it works
+  out a delivery's left again as the count as set less what's been
+  delivered, and the goal is met at 0; the quest's progress reads both. So
+  the delivery penalties raise the count as set in the quest object, and
+  the file's target to match. The header's `+0x28` pair (an item or a
+  monster and a count, on some quests) isn't the delivery: no disc quest
+  has its delivery's item there.
+- The goal line is the quest's text, as the details are: each language's
+  is copied with the new number in place of the old, in the digits it
+  uses (ASCII on EU and FUC, full width on JP), and its offset pointed at
+  the copy.
 - The quest's text stays as offsets from the file's start in the loaded
   file (`header +0x60`, `src/game/quest-text.ts`), which the game adds to
   the file's address when it shows them (the info screen reads them each
@@ -1488,15 +1504,8 @@ What it found (EU and JP; `src/patches/pact.ts` and
   that the game sets again at spawn and when rage starts and ends; the
   shared `blob/monsters.c` scales them each time, and health once.
 
-Tried in game (EU): the window, its shade, layers and text, its controls
-and the input lock. Not yet: the rewards, the delivery penalties, the
-jackpots (whether health held at 1 shows or plays oddly, whether a faint
-reads as health 0 for a frame, whether the game reads the pouch from the
-save during a quest, whether the reward zenny is read after the quest's
-state turns 1, so the speed bonus is paid), the blade pacts (the bar's
-drawing with a shorter length, the colour change's cue), and JP.
-The pacts in the quest's info were tried in their first place, the fail
-conditions, where they ran out of the box; not yet in the details.
+The pacts in the quest's info were first put in the fail conditions,
+where they ran out of the box, so they go in the details.
 Some quest starts crashed on the EU disc before the window showed (cause
 not found yet); the pact now waits for the quest to settle and checks the
 game's pointers before it reads or writes through them. Open: whether a faint takes the

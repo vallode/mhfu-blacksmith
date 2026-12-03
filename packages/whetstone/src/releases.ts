@@ -25,7 +25,7 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
-    version: "2026.12.03.2",
+    version: "2026.12.03.3",
     savesCarryOver: true,
     changes: [
       {
@@ -35,6 +35,16 @@ export const RELEASES: readonly Release[] = [
       {
         option: "pact.enabled",
         text: "The Lost pouch jackpot now really empties the pouch you hunt with; it isn't offered with an empty pouch.",
+      },
+    ],
+  },
+  {
+    version: "2026.12.03.2",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "pact.enabled",
+        text: "Hunter's Pact: Deliver 50% more and Deliver twice as many now really ask for more. The quest isn't complete until you've delivered the new number, and its goal line shows that number.",
       },
     ],
   },
