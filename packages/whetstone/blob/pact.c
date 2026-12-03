@@ -377,11 +377,13 @@ static const u32 zenny_floor[3][4] = {
 
 /*
  * The reward pool, per seed: a header of spans (first entry, count), per
- * rank (Low, High, G) and kind (items of grade 1 to 3, then equipment), and
- * how many item entries and items there are; the item entries, u16 each
- * (which item << 4 | amount); the items; the pieces; then their names. An
- * item comes in several grades and ranks, so its name and limit are stored
- * once.
+ * rank (Low, High, G) and kind (items of grade 1 to 3, then equipment), how
+ * many item entries and items there are, and the offset of the names'
+ * dictionary; the item entries, u16 each
+ * (which item << 4 | amount); the items; the pieces; their names; the
+ * dictionary. An item comes in several grades and ranks, so its name and
+ * limit are stored once. A name's bytes from 0x80 stand for the dictionary's
+ * strings, in order (put_name).
  */
 #define BANDS 3
 #define POOL_KINDS 4
@@ -406,7 +408,7 @@ typedef struct {
 /* Entry `index`: the item entries come first, then the pieces. */
 static rf_entry entry(u32 index) {
   const u16 *counts = (const u16 *)(rf_pact_pool + BANDS * POOL_KINDS * sizeof(rf_span));
-  const u16 *packed = counts + 2;
+  const u16 *packed = counts + 3;
   const rf_item *items = (const rf_item *)(packed + counts[0]);
   if (index >= counts[0]) return ((const rf_entry *)(items + counts[1]))[index - counts[0]];
   const rf_item *i = items + (packed[index] >> 4);
@@ -1449,6 +1451,21 @@ static void put(const char *s) {
   while (*s && at < sizeof line - 1) line[at++] = *s++;
   line[at] = 0;
 }
+/* A pool entry's name, its bytes from 0x80 written out from the dictionary. */
+static void put_name(const rf_entry *e) {
+  for (const u8 *s = rf_pact_pool + e->name; *s; s++) {
+    const char one[2] = {(char)*s, 0};
+    const char *part = one;
+    if (*s & 0x80) {
+      part = (const char *)rf_pact_pool + ((const u16 *)(rf_pact_pool + BANDS * POOL_KINDS * sizeof(rf_span)))[2];
+      for (u32 n = *s & 0x7f; n; n--) {
+        while (*part++) {
+        }
+      }
+    }
+    put(part);
+  }
+}
 static void put_number(u32 n) {
   char digits[10];
   int k = 0;
@@ -1487,7 +1504,7 @@ static void put_reward(u8 *q, const rf_offer *o) {
   case R_JACKPOT:
     if (o->value != NO_ITEM) {
       const rf_entry e_at = entry(o->value), *e = &e_at;
-      put((const char *)rf_pact_pool + e->name);
+      put_name(e);
       put(" x");
       put_number(jackpot_amount(o, e));
       put(" +");
@@ -1499,7 +1516,7 @@ static void put_reward(u8 *q, const rf_offer *o) {
     break;
   default: {
     const rf_entry e_at = entry(o->value), *e = &e_at;
-    put((const char *)rf_pact_pool + e->name);
+    put_name(e);
     if (e->type == ITEM) {
       put(" x");
       put_number(item_amount(o, e));

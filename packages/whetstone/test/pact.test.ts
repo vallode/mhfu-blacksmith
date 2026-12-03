@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
 import { linkBlob } from "../src/blob/link.js";
@@ -18,6 +19,7 @@ import {
   findSharpnessLevel,
   pactLevels,
   pactObjects,
+  packNames,
   pactPool,
   RANK_PIECES,
   RELATED_PIECES,
@@ -2246,11 +2248,16 @@ test("the pool: items by rank and worth, equipment by rarity, wearable by anyone
   // After the spans: how many item entries (2 bytes) and items (6 bytes) come before the pieces.
   const [entries, items] = [bytes.readUInt16LE(48), bytes.readUInt16LE(50)];
   assert.deepEqual([entries, items], [4, 4]);
-  const entry = 52 + entries * 2 + items * 6 + (first - entries) * 8;
+  const entry = 54 + entries * 2 + items * 6 + (first - entries) * 8;
   assert.equal(bytes.readUInt16LE(entry), 4);
   assert.equal(bytes[entry + 2], 1);
   const name = bytes.readUInt16LE(entry + 4);
-  assert.equal(bytes.toString("latin1", name, bytes.indexOf(0, name)), "Leather Cap");
+  const dictionary = bytes.toString("latin1", bytes.readUInt16LE(52)).split("\0");
+  const packed = bytes.toString("latin1", name, bytes.indexOf(0, name));
+  assert.equal(
+    packed.replace(/[\x80-\xff]/g, (c) => dictionary[c.charCodeAt(0) - 0x80]!),
+    "Leather Cap",
+  );
   assert.equal(bytes.readUInt16LE(entry + 6), 1, "a piece's rarity, as shown");
 });
 
@@ -2290,9 +2297,9 @@ test("no reward gives more than a third of what the recipes need of an item", ()
   );
   // A jackpot gives its multiple only up to that most: Glass's ×5 of 3 is 15, capped at 5.
   const bytes = encodePactPool(loose);
-  const packed = bytes.readUInt16LE(52 + bytes.readUInt16LE(2 * 4) * 2);
+  const packed = bytes.readUInt16LE(54 + bytes.readUInt16LE(2 * 4) * 2);
   assert.equal(packed & 15, 3, "its amount");
-  const item = 52 + bytes.readUInt16LE(48) * 2 + (packed >> 4) * 6;
+  const item = 54 + bytes.readUInt16LE(48) * 2 + (packed >> 4) * 6;
   assert.deepEqual([bytes.readUInt16LE(item), bytes.readUInt16LE(item + 4)], [2, 5]);
 });
 
@@ -2674,6 +2681,23 @@ test("with nothing of the quest's, no item comes, never another quest's own", ()
   questOfferingIn(kirin, reward(/^Kirin Azure Horn/));
 });
 
+test("names that share words are packed, and read the same on the cards", () => {
+  const names = ["Helm", "Mail", "Vambraces", "Tasset", "Greaves"].flatMap((part) =>
+    ["Rathalos Soul", "Rathian Heart", "Golden Moon"].map((set) => `${set} ${part}`),
+  );
+  const { packed, dictionary } = packNames(names);
+  const bytes = (list: string[]) => list.reduce((n, name) => n + name.length + 1, 0);
+  assert.ok(bytes([...packed, ...dictionary]) < bytes(names) * 0.7);
+  const pieces = names.map((name, k) => ({ ...POOL[0]![3]![0]!, id: 40 + k, name }));
+  const q = quest([[[], [], [], pieces], POOL[1]!, POOL[2]!]);
+  q.perks(PERK.armory);
+  const seen = new Set<string>();
+  for (let n = 1; n <= 300; n++) {
+    for (const o of next(q, n)) if (!/^(Zenny|Quest)|z$/.test(o.reward)) seen.add(o.reward);
+  }
+  assert.deepEqual([...seen].sort(), [...names].sort());
+});
+
 test("the pool keeps every tied item, and stays within its u16 offsets", () => {
   // The widest a seed can make it: every named item tied at every rank,
   // priced to fit a grade, and 12 pieces of every rarity.
@@ -2701,7 +2725,7 @@ test("the pool keeps every tied item, and stays within its u16 offsets", () => {
     id: k + 1,
     type: 0xff,
     amount: 1,
-    name: `Item ${k} of quite a long name`.slice(0, 28),
+    name: createHash("sha256").update(`${k}`).digest("base64").slice(0, 28), // nothing to share
   }));
   assert.throws(() => encodePactPool([[huge, [], [], []]]), /64 KB/);
   // Nor more pieces for a rank than the blob can mark as owned.

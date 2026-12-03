@@ -680,6 +680,44 @@ export function encodeCapturable(monsters: Iterable<number>): Buffer {
   return out;
 }
 
+/** Strings in the names' dictionary, at most: the bytes from 0x80. */
+const DICTIONARY_STRINGS = 128;
+/** The longest of them. */
+const DICTIONARY_LENGTH = 10;
+
+/**
+ * `names` (ASCII) with what they share ("Rathalos ", "Helm") replaced by a
+ * byte from 0x80 up, for a string of `dictionary`: each time the one that
+ * saves the most. It takes a third off the names.
+ */
+export function packNames(names: readonly string[]): { packed: string[]; dictionary: string[] } {
+  let packed = [...names];
+  const dictionary: string[] = [];
+  while (dictionary.length < DICTIONARY_STRINGS) {
+    const uses = new Map<string, number>();
+    for (const run of packed.flatMap((name) => name.match(/[\x20-\x7e]{2,}/g) ?? [])) {
+      for (let from = 0; from < run.length - 1; from++) {
+        const longest = Math.min(run.length, from + DICTIONARY_LENGTH);
+        for (let to = from + 2; to <= longest; to++) {
+          const part = run.slice(from, to);
+          uses.set(part, (uses.get(part) ?? 0) + 1);
+        }
+      }
+    }
+    let best = "";
+    let most = 0;
+    for (const [part, n] of uses) {
+      const saves = (part.length - 1) * n - (part.length + 1);
+      if (saves > most) [best, most] = [part, saves];
+    }
+    if (!best) break;
+    const byte = String.fromCharCode(0x80 + dictionary.length);
+    packed = packed.map((name) => name.replaceAll(best, byte));
+    dictionary.push(best);
+  }
+  return { packed, dictionary };
+}
+
 /** The pool as `blob/pact.c` reads it (`rf_pact_pool`). */
 export function encodePactPool(pool: PactPool): Buffer {
   for (const kinds of pool) {
@@ -698,16 +736,20 @@ export function encodePactPool(pool: PactPool): Buffer {
   for (const entry of entries) {
     if (!items.has(itemKey(entry))) items.set(itemKey(entry), { index: items.size, entry });
   }
-  const entriesAt = lists.length * SPAN_BYTES + 4;
+  const countsAt = lists.length * SPAN_BYTES;
+  const entriesAt = countsAt + 6;
   const itemsAt = entriesAt + entries.length * 2;
   const piecesAt = itemsAt + items.size * ITEM_BYTES;
+  const unique = [...new Set([...entries, ...pieces].map((e) => e.name))];
+  const { packed, dictionary } = packNames(unique);
   const names = new Map<string, number>();
   let nameAt = piecesAt + pieces.length * PIECE_BYTES;
-  for (const { name } of [...entries, ...pieces]) {
-    if (names.has(name)) continue;
+  unique.forEach((name, k) => {
     names.set(name, nameAt);
-    nameAt += Buffer.byteLength(name) + 1;
-  }
+    nameAt += packed[k]!.length + 1;
+  });
+  const dictionaryAt = nameAt;
+  for (const part of dictionary) nameAt += part.length + 1;
   if (nameAt > 0x10000) {
     throw new RangeError(`Hunter's Pact pool is ${nameAt} bytes, past its 64 KB of u16 offsets`);
   }
@@ -720,8 +762,9 @@ export function encodePactPool(pool: PactPool): Buffer {
     if (isPieces(k)) piece += list.length;
     else entry += list.length;
   });
-  out.writeUInt16LE(entries.length, entriesAt - 4);
-  out.writeUInt16LE(items.size, entriesAt - 2);
+  out.writeUInt16LE(entries.length, countsAt);
+  out.writeUInt16LE(items.size, countsAt + 2);
+  out.writeUInt16LE(dictionaryAt, countsAt + 4);
   entries.forEach((e, k) => {
     const { index } = items.get(itemKey(e))!;
     if (index > 0xfff || e.amount > 15) {
@@ -743,7 +786,8 @@ export function encodePactPool(pool: PactPool): Buffer {
     out.writeUInt16LE(names.get(e.name)!, at + 4);
     out.writeUInt16LE(e.rarity ?? 0, at + 6);
   });
-  for (const [name, at] of names) out.write(name, at, "latin1");
+  const text = [...packed, ...dictionary].map((part) => `${part}\0`).join("");
+  out.write(text, piecesAt + pieces.length * PIECE_BYTES, "latin1");
   return out;
 }
 
