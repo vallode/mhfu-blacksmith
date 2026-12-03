@@ -24,6 +24,7 @@ import {
 } from "whetstone/src/options.js";
 import {
   EXTRA_MOD_OPTIONS,
+  RETIRED_OPTIONS,
   WHETSTONE_OPTIONS,
   type ExtraModSettings,
   type WhetstoneSettings,
@@ -1748,7 +1749,7 @@ export function defaultSettings(seed: string): Settings {
   return { seed, ...optionDefaults(OPTIONS) } as unknown as Settings;
 }
 
-/** `base` with every key in `changes` applied and checked. */
+/** `base` with every key in `changes` applied and checked, those Whetstone retired dropped. */
 export function applySettings(base: Settings, changes: Record<string, unknown>): Settings {
   const out: Record<string, unknown> = { ...base };
   for (const [key, value] of Object.entries(changes)) {
@@ -1757,7 +1758,7 @@ export function applySettings(base: Settings, changes: Record<string, unknown>):
         throw new SettingsError("seed must be a non-empty string");
       }
       out.seed = value.trim();
-    } else {
+    } else if (!RETIRED_OPTIONS.includes(key)) {
       out[key] = coerceOption(BY_KEY.get(key), key, value);
     }
   }

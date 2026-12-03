@@ -87,7 +87,7 @@ before the split still load.
 
 The table below lists randomfu's own options. Whetstone's (element by
 motion value, monster aggression and reach, nodes on the map, paint, button
-icons, the camera, photo mode, quest end, the HUD options, Poogie's luck,
+icons, the camera, photo mode, the HUD options, Poogie's luck,
 elite monsters, the key quest label, Send All to Item Box, improve pips,
 harvest all, bulk combine, the Monster List and a faster start) are in
 [its README](../whetstone/README.md#options).

@@ -58,8 +58,7 @@ struct rf_save_data {
   /* The camera (camera.c): the same, each its choice + 1 */
   u8 camera_fov;
   u8 camera_distance;
-  /* The wait after a quest (quest-end.c): the same, its choice + 1 */
-  u8 quest_end;
+  u8 quest_end_spare; /* the wait after a quest, when it was a setting */
   /* The camera's tilt (camera.c): its choice + 1, then the smooth tilt's pitch */
   u8 camera_tilt;
   u8 camera_pitched; /* 1 once camera_pitch is set */

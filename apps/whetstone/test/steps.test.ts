@@ -66,16 +66,16 @@ test("Recommended turns on every mod the page offers, and the harder monsters", 
   assert.equal(recommended["monsterAi.reach"], "less");
   assert.equal(recommended["boot.skip"], "title");
   assert.equal(recommended["mods.buttonIcons"], "psp");
-  assert.equal(recommended["quest.endWait"], "normal");
   assert.equal(
     recommended["weapons.elementMotionFrom"],
     defaultWhetstoneSettings()["weapons.elementMotionFrom"],
   );
 });
 
-test("a settings string that turned on the retired Slain and captured still loads", () => {
+test("a settings string that turned on retired options still loads", () => {
   const settings = applyWhetstoneSettings(defaultWhetstoneSettings(), {
     "monsterList.slainCaptured": true,
+    "quest.endWait": "instant",
   });
   assert.deepEqual(settings, defaultWhetstoneSettings());
 });
