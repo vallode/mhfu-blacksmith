@@ -25,11 +25,21 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
-    version: "2026.12.03.8",
+    version: "2026.12.03.9",
     savesCarryOver: true,
     changes: [
       {
         text: "End a quest when you like: once it's over you have two minutes to carve, mine and gather, and holding SELECT goes straight to the rewards. A prompt in the top right corner shows the time left. It's on every disc and replaces the After a quest setting and its Normal, Short and Instant. A tap of SELECT still kicks.",
+      },
+    ],
+  },
+  {
+    version: "2026.12.03.8",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "farm.harvestAll",
+        text: "Harvest all now shows a card of the items sent to the Item Box, instead of a line for each in the message log. × closes the card.",
       },
     ],
   },

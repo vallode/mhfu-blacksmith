@@ -32,7 +32,7 @@ import { COMBINE_OBJECTS } from "../blob/combine-object.js";
 import type { LoadedOverlay } from "../game/load.js";
 import type { LoaderCall, LoaderFeature } from "../mods.js";
 import type { MenuSites } from "./game-hooks.js";
-import { prepareHarvest } from "./harvest.js";
+import { findFarmLog } from "./harvest.js";
 import { codeSegment, hiLo, jumpTarget, luiLwAddress } from "./mips.js";
 
 /** The pouch's Combine, in both menus' run jump tables. */
@@ -134,9 +134,8 @@ export function prepareCombine(
   if (!take || !amounts) return mismatch;
 
   // The message log's text line, as the farm's gathering has it.
-  const harvest = prepareHarvest(vanillaEboot, lobbyTask);
-  if (typeof harvest === "string") return harvest;
-  const { rf_log_text, rf_log_object } = harvest.externs;
+  const log = findFarmLog(lobbyTask);
+  if (typeof log === "string") return log;
 
   return {
     externs: {
@@ -146,8 +145,8 @@ export function prepareCombine(
       rf_pouch_room: room,
       rf_pouch_add: take,
       rf_save_object: save,
-      rf_log_text: rf_log_text!,
-      rf_log_object: rf_log_object!,
+      rf_log_text: log.logText,
+      rf_log_object: log.logObject,
     },
     calls: [{ call, target: combine, site: "rf_combine_site" }],
   };
