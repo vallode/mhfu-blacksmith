@@ -28,7 +28,6 @@ import {
   HOOK,
   MENU,
   PAD_READ_SIGNATURE,
-  assembleHookGate,
   assembleHooks,
   findPadSites,
   type MenuSites,
@@ -41,6 +40,7 @@ const ROOM = 0x400;
 const LOADER = 0x08901b8c;
 const MEMCPY = 0x0880c084;
 const MEMSET = 0x0880c464;
+const BOOT_SETUP = 0x08898590;
 const ZENNY = 0x696f0;
 const IMPORTS: Imports = {
   sceIoOpen: 0x0890de90,
@@ -48,22 +48,26 @@ const IMPORTS: Imports = {
   sceIoClose: 0x0890de70,
   sceKernelDcacheWritebackAll: 0x0890e070,
   sceKernelIcacheInvalidateAll: 0x0890e080,
+  sceKernelDelayThread: 0x0890e018,
 };
 
 const demoObjects = () => decodeObjects(DEMO_OBJECTS);
 const demo = () => linkBlob(demoObjects(), BLOB, {}, ROOM);
 
 /**
- * The loader in a CPU whose disc holds `file` (null: no file) and whose memcpy
- * and memset work.
+ * The loader in a CPU whose disc holds each of `files` in turn (null: no file),
+ * one a try, and whose memcpy and memset work.
  */
-function machine(file: Buffer | null, build = demo().build) {
+function machine(files: Buffer | (Buffer | null)[], build = demo().build) {
+  const tries = Buffer.isBuffer(files) ? [files] : files;
+  let file: Buffer | null = null;
   const cpu = new Cpu();
   const loader = assembleLoader(LOADER, {
     saveStruct: SAVE,
     blob: BLOB,
     room: ROOM,
     build,
+    bootSetup: BOOT_SETUP,
     memcpy: MEMCPY,
     memset: MEMSET,
     imports: IMPORTS,
@@ -78,9 +82,10 @@ function machine(file: Buffer | null, build = demo().build) {
     c.fill(arg(0), arg(2), arg(1));
     return arg(0);
   });
-  const opened: string[] = [];
+  cpu.native.set(BOOT_SETUP, () => 0x77);
+  let opens = 0;
   cpu.native.set(IMPORTS.sceIoOpen, (c) => {
-    opened.push(c.string(arg(0)));
+    file = tries[Math.min(opens++, tries.length - 1)]!;
     return file && c.string(arg(0)) === BLOB_DEVICE_PATH && arg(1) === 1 ? 3 : -1;
   });
   cpu.native.set(IMPORTS.sceIoRead, (c) => {
@@ -92,7 +97,8 @@ function machine(file: Buffer | null, build = demo().build) {
   cpu.native.set(IMPORTS.sceIoClose, () => 0);
   cpu.native.set(IMPORTS.sceKernelDcacheWritebackAll, () => 0);
   cpu.native.set(IMPORTS.sceKernelIcacheInvalidateAll, () => 0);
-  return { cpu, loader, opened };
+  cpu.native.set(IMPORTS.sceKernelDelayThread, () => 0);
+  return { cpu, loader };
 }
 
 /** A save's character data with `zenny`, and a received Guild Card in slot 3. */
@@ -106,8 +112,47 @@ function saveFile(cpu: Cpu, zenny: number): number {
 
 const nativeCalls = (cpu: Cpu) =>
   cpu.calls.map(
-    (c) => Object.entries({ ...IMPORTS, MEMCPY, MEMSET }).find(([, a]) => a === c.address)?.[0],
+    (c) =>
+      Object.entries({ ...IMPORTS, MEMCPY, MEMSET, BOOT_SETUP }).find(
+        ([, a]) => a === c.address,
+      )?.[0],
   );
+
+test("at boot the loader makes the game's call, then loads the blob", () => {
+  const blob = demo();
+  const { cpu, loader } = machine(blob.image);
+  assert.equal(cpu.call(loader.afterBoot, [0x08a8c500, 0x83c000]), 0x77, "the call's result");
+  assert.deepEqual(nativeCalls(cpu), [
+    "BOOT_SETUP",
+    "sceIoOpen",
+    "sceIoRead",
+    "sceIoClose",
+    "sceKernelDcacheWritebackAll",
+    "sceKernelIcacheInvalidateAll",
+  ]);
+  assert.deepEqual(cpu.calls[0]!.args.slice(0, 2), [0x08a8c500, 0x83c000]);
+  assert.deepEqual(cpu.bytes(BLOB, blob.image.length), blob.image);
+  assert.equal(cpu.u32(loader.status + STATUS.reason), REASON.boot);
+});
+
+test("at boot rf_init leaves the save and the hooks alone, and its hooks make the game's calls", () => {
+  const blob = linkBlob(decodeObjects(RUNTIME_OBJECTS), BLOB);
+  const cpu = new Cpu();
+  cpu.reg[29] = 0x09fff000;
+  cpu.fill(SAVE, 0x6af40, 0x5a);
+  const save = cpu.bytes(SAVE, 0x6af40);
+  cpu.write(BLOB, blob.image);
+  cpu.call(blob.symbols.get("rf_init")!, [REASON.boot, SAVE, BLOB]);
+  assert.ok(cpu.bytes(SAVE, 0x6af40).equals(save), "the save");
+  assert.deepEqual(cpu.bytes(BLOB, blob.image.length), blob.image, "the blob");
+  const code = 0x099b0000;
+  const call = { call: 0x08810000, target: 0x08840000 };
+  const hooks = assembleHooks(code, BLOB, [], undefined, undefined, [], [call]);
+  cpu.load(code, hooks.code);
+  cpu.native.set(call.target, () => 0x123);
+  assert.equal(cpu.call(hooks.calls[0]!, [7, 8, 9]), 0x123);
+  assert.deepEqual(cpu.calls.at(-1)!.args.slice(0, 3), [7, 8, 9]);
+});
 
 test("after a save load the loader copies the save, then loads the blob and runs it", () => {
   const blob = demo();
@@ -184,7 +229,7 @@ test("a new game clears the cards, then loads the blob with its own reason", () 
   assert.equal(REASON.newGame, 1);
 });
 
-test("a missing, stale, cut or oversized file leaves no blob behind", () => {
+test("a missing, stale, cut or oversized file is tried again until the blob is there", () => {
   const blob = demo();
   const cut = blob.image.subarray(0, blob.image.length - 4);
   const stale = Buffer.from(blob.image);
@@ -196,22 +241,28 @@ test("a missing, stale, cut or oversized file leaves no blob behind", () => {
     ["cut", cut],
     ["oversized", big],
   ] as const) {
-    const { cpu, loader } = machine(file, blob.build);
+    const { cpu, loader } = machine([file, file, blob.image], blob.build);
     const buffer = saveFile(cpu, 100);
-    cpu.write(BLOB, blob.image); // a blob from before the load: must not survive
     cpu.call(loader.afterLoad, [SAVE + 0x4a0, buffer, 0x6a938]);
-    assert.equal(cpu.u32(BLOB + HEADER.magic), 0, why);
-    assert.equal(cpu.u32(SAVE + ZENNY), 100, why);
-    assert.equal(cpu.u32(loader.status + STATUS.open), file ? 3 : 0xffffffff, why);
-    assert.equal(
-      cpu.u32(loader.status + STATUS.read),
-      file ? Math.min(file.length, ROOM) : 0xffffffff,
+    const tried = file ? ["sceIoOpen", "sceIoRead", "sceIoClose"] : ["sceIoOpen"];
+    assert.deepEqual(
+      nativeCalls(cpu),
+      [
+        "MEMCPY",
+        ...[...tried, "sceKernelDelayThread"],
+        ...[...tried, "sceKernelDelayThread"],
+        ...["sceIoOpen", "sceIoRead", "sceIoClose"],
+        ...["sceKernelDcacheWritebackAll", "sceKernelIcacheInvalidateAll"],
+      ],
       why,
     );
+    assert.equal(cpu.u32(SAVE + ZENNY), 1100, `${why}: rf_init ran once, with the whole blob`);
+    assert.deepEqual(cpu.bytes(BLOB, blob.image.length), blob.image, why);
+    assert.equal(cpu.u32(loader.status + STATUS.runs), 1, why);
   }
 });
 
-test("save load and new game sites are found by their arguments", () => {
+test("boot, save load and new game sites are found by their arguments", () => {
   const code = Buffer.alloc(0x100);
   const put = (at: number, words: number[]) =>
     words.forEach((w, k) => code.writeUInt32LE(w >>> 0, at + k * 4));
@@ -220,7 +271,9 @@ test("save load and new game sites are found by their arguments", () => {
   put(0x30, [0x24441000, 0x3c020006, jal(MEMCPY), 0x3446a938]); // save: a0 is the buffer
   put(0x50, [0x26044a58, 0x00002821, jal(MEMSET), 0x34462d00]); // new game
   put(0x70, [0x24451000, 0x3c020006, jal(MEMCPY), 0x3446a938]);
-  assert.deepEqual(findSites(code), { loads: [0x18, 0x78], newGame: [0x58] });
+  put(0x90, [0x3c020083, jal(BOOT_SETUP), 0x3445c000]); // boot
+  put(0xb0, [0x3c020083, jal(BOOT_SETUP), 0x3445c010]); // another size
+  assert.deepEqual(findSites(code), { boot: [0x94], loads: [0x18, 0x78], newGame: [0x58] });
 });
 
 test("imports are found by NID through the module info", () => {
@@ -290,6 +343,13 @@ test("addCodeLoader patches the sites to load the blob it adds to the disc", () 
     cpu.native.set(g.stubs[name as keyof Imports], () => 0);
   }
 
+  // The demo adds to the zenny at its save loads only: boot and a new game leave it.
+  cpu.native.set(g.bootSetup, () => 0);
+  cpu.setU32(SAVE + ZENNY, 500);
+  cpu.call(g.bootSite, [0x08a8c500]);
+  assert.deepEqual(cpu.calls[0]!.args.slice(0, 2), [0x08a8c500, 0x83c000], "the game's call");
+  assert.deepEqual(cpu.bytes(BLOB, file.length), file, "the blob is there from boot");
+
   for (const site of g.loadSites) {
     const buffer = 0x08b00000;
     cpu.fill(buffer, 0x100, 0);
@@ -297,7 +357,6 @@ test("addCodeLoader patches the sites to load the blob it adds to the disc", () 
     cpu.reg[2] = buffer; // the site adds 0x1000
     cpu.call(site, [SAVE + 0x4a0]);
     assert.equal(cpu.u32(SAVE + ZENNY), 1500, `site 0x${site.toString(16)}`);
-    assert.equal(cpu.u32(BLOB + HEADER.magic), BLOB_MAGIC);
   }
 
   cpu.fill(BLOB, 0x40, 0xff);
@@ -305,7 +364,17 @@ test("addCodeLoader patches the sites to load the blob it adds to the disc", () 
   cpu.reg[16] = SAVE; // the site's s0
   cpu.call(g.newGameSite);
   assert.equal(cpu.u32(SAVE + CARDS), 0, "the cards were cleared");
-  assert.equal(cpu.u32(BLOB + HEADER.magic), BLOB_MAGIC, "then the blob loaded");
+  assert.equal(cpu.u32(BLOB), BLOB_MAGIC, "then the blob loaded");
+});
+
+test("addCodeLoader patches nothing without the game's setup call", () => {
+  const g = syntheticGame();
+  g.elf.writeUInt32LE(0x3445c010, g.OFFSET + (g.bootSite - g.VADDR) + 16);
+  const before = Buffer.from(g.elf);
+  const report = addCodeLoader(g.elf, g.sub, g.edits, { objects: demoObjects() });
+  assert.match(report.summary ?? "", /not applied \(this EBOOT's setup code doesn't match\)/);
+  assert.equal(g.edits.discFiles.size, 0);
+  assert.ok(g.edits.eboot().equals(before));
 });
 
 test("addCodeLoader patches nothing unless every save setup call agrees on the arena", () => {
@@ -347,27 +416,23 @@ test("addCodeLoader with only the pad hook and the picker: Poogie's luck needs n
     },
   });
   assert.equal(report.applied, true, report.summary);
-  const pickAt = Number(/picker (0x[0-9a-f]+)/.exec(report.summary ?? "")?.[1]);
   const eboot = g.edits.eboot();
-  assert.equal(eboot.readUInt32LE(at(0xe00)), 0x08000000 | (pickAt >>> 2), "j stub");
+  const blob = g.edits.discFiles.get(BLOB_ISO_PATH)!;
+  const jump = eboot.readUInt32LE(at(0xe00));
+  const pickAt = (((jump & 0x03ffffff) << 2) | 0x08000000) >>> 0;
+  assert.equal(jump >>> 26, 0x02, "a j");
   assert.equal(eboot.readUInt32LE(at(0xe04)), 0, "nop");
-  // The jump lands in the cave's gate, in the EBOOT, not in the blob's room;
-  // the gate's target for it is the three fallback words, back to the picker.
-  const blobAddress = Number(/ at (0x[0-9a-f]+), loader/.exec(report.summary ?? "")?.[1]);
-  assert.ok(pickAt >= g.VADDR && pickAt < g.VADDR + eboot.length - g.OFFSET, "in the EBOOT");
-  assert.ok(pickAt < blobAddress, "not in the blob");
-  const words = Array.from({ length: (eboot.length - g.OFFSET) / 4 }, (_, k) =>
-    eboot.readUInt32LE(g.OFFSET + k * 4),
-  );
+  assert.ok(pickAt >= BLOB && pickAt < BLOB + blob.length, "straight to its stub in the blob");
+  // The stub's fallback is the picker's two words, and on at its third.
+  const words = Array.from({ length: blob.length / 4 }, (_, k) => blob.readUInt32LE(k * 4));
   const fallback = words.findIndex(
     (w, k) =>
-      k * 4 + g.VADDR > pickAt &&
+      k * 4 + BLOB > pickAt &&
       w === 0x27bdffe0 &&
       words[k + 1] === (0x08000000 | ((picker + 8) >>> 2)) &&
       words[k + 2] === 0xafbf001c,
   );
-  assert.notEqual(fallback, -1, "the gate's fallback runs the replaced words");
-  assert.ok(words.includes(g.VADDR + fallback * 4), "the gate's target for the picker");
+  assert.notEqual(fallback, -1, "the stub's fallback runs the replaced words");
   const ctrlCall = eboot.readUInt32LE(at(0xd80 + 0x14));
   assert.equal(ctrlCall >>> 26, 0x03);
   assert.notEqual(
@@ -378,7 +443,7 @@ test("addCodeLoader with only the pad hook and the picker: Poogie's luck needs n
   assert.equal(g.edits.files.size, 1, "only game_sub (the card loop) changes, not game_task");
 });
 
-test("addCodeLoader points lobby_task's quest card call at the cave's gate to hook 6 in the blob", () => {
+test("addCodeLoader points every hooked call straight at its stub in the blob", () => {
   const g = syntheticGame();
   const at = (offset: number) => g.OFFSET + offset;
   PAD_READ_SIGNATURE.forEach((w, k) => g.elf.writeUInt32LE(w, at(0xd80 + k * 4)));
@@ -386,171 +451,79 @@ test("addCodeLoader points lobby_task's quest card call at the cave's gate to ho
   g.elf.writeUInt32LE(0x0c000000 | (ctrlRead >>> 2), at(0xd80 + 0x14)); // padRead's jal
   const pads = findPadSites(g.elf);
   assert.ok(typeof pads !== "string", String(pads));
-  // lobby_task: any DATA.BIN file reads as the synthetic game_sub; the call is at +0x20.
-  const lobbyTask: LoadedOverlay = { index: 9, ovl: {} as LoadedOverlay["ovl"] };
-  const card = 0x09a8ca40;
-  const report = addCodeLoader(g.elf, g.sub, g.edits, {
-    objects: decodeObjects(RUNTIME_OBJECTS),
-    hooks: { sites: pads, questCard: { call: 0x20, card, lobbyTask } },
+  // Any DATA.BIN file reads as the synthetic game_sub.
+  const overlay = (index: number): LoadedOverlay => ({
+    index,
+    ovl: { loadBase: 0 } as LoadedOverlay["ovl"],
   });
-  assert.equal(report.applied, true, report.summary);
-  const target = (w: number) => (((w & 0x03ffffff) << 2) | 0x08000000) >>> 0;
-  const eboot = g.edits.eboot();
-  const call = g.edits.overlay(lobbyTask).readUInt32LE(0x20);
-  assert.equal(call >>> 26, 0x03, "a jal");
-  const blob = g.edits.discFiles.get(BLOB_ISO_PATH)!;
-  const blobAddress = Number(/ at (0x[0-9a-f]+), loader/.exec(report.summary ?? "")?.[1]);
-
-  // Run the game's calls through the gate, with the blob loaded and without.
-  const cpu = new Cpu();
-  cpu.write(g.VADDR, eboot.subarray(g.OFFSET));
-  cpu.write(blobAddress, blob);
-  const arg0 = () => cpu.reg[4]! >>> 0;
-  cpu.native.set(card, () => 7);
-  cpu.native.set(ctrlRead, () => 9);
-  const hooks: number[] = [];
-  for (const hook of [HOOK.pad, HOOK.questCard]) {
-    const fn = blob.readUInt32LE(HEADER.hooks + hook * 4);
-    assert.notEqual(fn, 0, `the runtime defines rf_hook${hook}`);
-    cpu.native.set(fn, () => (hooks.push(hook, arg0()), 0));
-  }
-  const padCall = target(eboot.readUInt32LE(at(0xd80 + 0x14)));
-  assert.notEqual(padCall, ctrlRead, "the pad call goes to the gate");
-  for (const loaded of [true, false]) {
-    if (!loaded) cpu.setU32(blobAddress + HEADER.magic, 0);
-    hooks.length = 0;
-    cpu.calls.length = 0;
-    assert.equal(cpu.call(target(call), [0x08a00000]), 7, "the card's result");
-    assert.equal(cpu.call(padCall, [0x08a00100]), 9, "the controller read's result");
-    const games = cpu.calls.filter((c) => c.address === card || c.address === ctrlRead);
-    assert.deepEqual(
-      games.map((c) => [c.address, c.args[0]]),
-      [
-        [card, 0x08a00000],
-        [ctrlRead, 0x08a00100],
-      ],
-      "the game's calls are made either way",
-    );
-    assert.deepEqual(
-      hooks,
-      loaded ? [HOOK.questCard, 0x08a00000, HOOK.pad, 0x08a00100] : [],
-      loaded ? "then hooks 6 and 2 run, with the call's $a0" : "and no hook without the blob",
-    );
-  }
-});
-
-test("addCodeLoader points lobby_task's hook calls straight at the blob, as game_task's, with no gate in the cave", () => {
-  const lobbyTask: LoadedOverlay = { index: 9, ovl: { loadBase: 0 } as LoadedOverlay["ovl"] };
-  const other: LoadedOverlay = { index: 10, ovl: { loadBase: 0 } as LoadedOverlay["ovl"] };
-  const run = (hooksLobby: boolean) => {
-    const g = syntheticGame();
-    const at = (offset: number) => g.OFFSET + offset;
-    PAD_READ_SIGNATURE.forEach((w, k) => g.elf.writeUInt32LE(w, at(0xd80 + k * 4)));
-    g.elf.writeUInt32LE(0x0c000000 | ((g.VADDR + 0xd00) >>> 2), at(0xd80 + 0x14));
-    const pads = findPadSites(g.elf);
-    assert.ok(typeof pads !== "string", String(pads));
-    const report = addCodeLoader(g.elf, g.sub, g.edits, {
-      objects: decodeObjects(RUNTIME_OBJECTS),
-      hooks: {
-        sites: pads,
-        ...(hooksLobby && { lobbyTask }),
-        calls: [
-          { call: 0x20, target: 0x09a7b790, overlay: lobbyTask },
-          { call: 0x20, target: 0x09a7b790, overlay: other },
-        ],
-      },
-    });
-    assert.equal(report.applied, true, report.summary);
-    const blob = g.edits.discFiles.get(BLOB_ISO_PATH)!;
-    const blobAddress = Number(/ at (0x[0-9a-f]+), loader/.exec(report.summary ?? "")?.[1]);
-    const inBlob = (overlay: LoadedOverlay) => {
-      const jal = g.edits.overlay(overlay).readUInt32LE(0x20);
-      assert.equal(jal >>> 26, 0x03, "a jal");
-      const target = (((jal & 0x03ffffff) << 2) | 0x08000000) >>> 0;
-      return target >= blobAddress && target < blobAddress + blob.length;
-    };
-    const cave = Number(/cave (\d+) of/.exec(report.summary ?? "")?.[1]);
-    return { lobby: inBlob(lobbyTask), other: inBlob(other), cave };
-  };
-  const known = run(true);
-  const unknown = run(false);
-  assert.equal(known.lobby, true, "lobby_task's call goes straight to the blob");
-  assert.equal(known.other, false, "another overlay's call goes through the gate");
-  assert.equal(unknown.lobby, false, "without lobby_task named, its call goes through the gate");
-  assert.ok(known.cave < unknown.cave, "and the direct call takes no cave words");
-});
-
-test("the gate takes every kind of hook call to its stub in the blob, or to the game's function", () => {
-  const blob = 0x09d65500;
-  const code = 0x099b0000;
-  const fn = (k: number) => 0x08840000 + k * 0x100;
-  const call = (target: number) => ({ call: 0x08810000, target });
+  const [gameTask, lobbyTask, other] = [overlay(8), overlay(9), overlay(10)];
+  const fn = (k: number) => 0x09a80000 + k * 0x100;
+  const call = (k: number) => ({ call: g.VADDR + 0xe00 + k * 8, target: fn(k) });
   const menus: MenuSites[] = [
     {
-      ...{ menu: MENU.quest, entry: 11, placeholder: 0x78, label: call(fn(3)) },
-      ...{ select: call(fn(4)), run: call(fn(5)), draw: call(fn(6)) },
+      ...{ menu: MENU.quest, entry: 11, placeholder: 0x78 },
+      ...{ label: call(0), select: call(1), run: call(2), draw: call(3) },
     },
   ];
-  // The second call shares the menu's select function; the third goes straight to the blob.
-  const calls = [call(fn(7)), call(fn(4)), call(fn(7))];
-  const args = [[{ hook: HOOK.pad, target: fn(0) }], fn(1), fn(2), menus, calls] as const;
-  const hooks = assembleHooks(code, blob, ...args);
-  const direct = new Set([2]);
-  const table = code + hooks.code.length * 4;
-  const gate = assembleHookGate(LOADER, blob, table, ...args, undefined, [], direct);
-  assert.equal(gate.calls[2], 0, "a direct call has no entry in the gate");
+  // The EBOOT's, and an overlay's whatever it is.
+  const calls = [call(4), { call: 0x20, target: fn(5), overlay: other }];
+  const site = g.VADDR + 0xe80;
+  const entryHook = { hook: HOOK.draw, site, words: 2, resume: [0x03e00008, 0] } as const;
+  const report = addCodeLoader(g.elf, g.sub, g.edits, {
+    objects: decodeObjects(RUNTIME_OBJECTS),
+    hooks: {
+      sites: pads,
+      gameTask,
+      questLoad: { sites: { loader: fn(6), defaultBuffer: 0, lobby: 0x24, game: 0x24 }, lobbyTask },
+      questCard: { call: 0x20, card: fn(7), lobbyTask },
+      hit: { call: 0x30, target: fn(8) },
+      menus,
+      calls,
+      entryHooks: [entryHook],
+    },
+  });
+  assert.equal(report.applied, true, report.summary);
+  const eboot = g.edits.eboot();
+  const blob = g.edits.discFiles.get(BLOB_ISO_PATH)!;
+  const target = (w: number) => (((w & 0x03ffffff) << 2) | 0x08000000) >>> 0;
+  const inEboot = (vaddr: number) => eboot.readUInt32LE(at(vaddr - g.VADDR));
+  const inOverlay = (o: LoadedOverlay, offset: number) => g.edits.overlay(o).readUInt32LE(offset);
+
+  // As at boot: the blob's there, and no save. Each call is made as the game makes it.
   const cpu = new Cpu();
-  cpu.load(code, [...hooks.code, ...hooks.sites]);
-  cpu.load(LOADER, gate.code);
-  const ran: number[] = [];
-  for (const hook of [HOOK.pad, HOOK.questLoad, HOOK.hit, HOOK.menu]) {
-    cpu.setU32(blob + HEADER.hooks + hook * 4, 0x08850000 + hook * 0x10);
-    cpu.native.set(0x08850000 + hook * 0x10, () => (ran.push(hook), 0));
+  cpu.reg[29] = 0x09fff000;
+  cpu.write(BLOB, blob);
+  const reached: number[] = [];
+  const games = [ctrlRead, ...Array.from({ length: 9 }, (_, k) => fn(k))];
+  games.forEach((game, k) => {
+    cpu.native.set(game, () => (reached.push(game), 0x100 + k));
+  });
+  for (const [why, word, game] of [
+    ["the pad", eboot.readUInt32LE(at(0xd80 + 0x14)), ctrlRead],
+    ["the menu's label", inEboot(menus[0]!.label.call), fn(0)],
+    ["the menu's select", inEboot(menus[0]!.select.call), fn(1)],
+    ["the menu's run", inEboot(menus[0]!.run.call), fn(2)],
+    ["the menu's draw", inEboot(menus[0]!.draw.call), fn(3)],
+    ["an EBOOT call", inEboot(calls[0]!.call), fn(4)],
+    ["an overlay's call", inOverlay(other, 0x20), fn(5)],
+    ["the quest counter's load", inOverlay(lobbyTask, 0x24), fn(6)],
+    ["the departure's load", inOverlay(gameTask, 0x24), fn(6)],
+    ["the quest card", inOverlay(lobbyTask, 0x20), fn(7)],
+    ["the hit", inOverlay(g.sub, 0x30), fn(8)],
+  ] as const) {
+    assert.equal(word >>> 26, 0x03, `${why}: a jal`);
+    const stub = target(word);
+    assert.ok(stub >= BLOB && stub < BLOB + blob.length, `${why}: straight to the blob`);
+    reached.length = 0;
+    cpu.calls.length = 0;
+    assert.equal(cpu.call(stub, [0x08a00000, 1, 2, 3]), 0x100 + games.indexOf(game), why);
+    assert.deepEqual(reached, [game], `${why}: the game's call, once`);
+    const made = cpu.calls.find((c) => c.address === game)!;
+    assert.deepEqual(made.args.slice(0, 2), [0x08a00000, 1], `${why}: its arguments`);
   }
-  // $t0-$t3: an EABI call's 5th to 8th arguments, which the gate leaves alone.
-  const extra = [0x11, 0x22, 0x33, 0x44];
-  const reached: { game: number; extra: number[] }[] = [];
-  for (let k = 0; k < 8; k++) {
-    cpu.native.set(fn(k), (c) => {
-      reached.push({ game: k, extra: [8, 9, 10, 11].map((r) => c.reg[r]!) });
-      return 0x100 + k;
-    });
-  }
-  const entries = [
-    [gate.stubs[0]!, 0, [HOOK.pad]],
-    [gate.questLoad!.accept, 1, [HOOK.questLoad, HOOK.questLoad]],
-    [gate.questLoad!.depart, 1, [HOOK.questLoad, HOOK.questLoad]],
-    [gate.hit!, 2, [HOOK.hit]],
-    [gate.menus[0]!.label, 3, [HOOK.menu]],
-    [gate.menus[0]!.select, 4, [HOOK.menu]],
-    [gate.menus[0]!.run, 5, [HOOK.menu]],
-    [gate.menus[0]!.draw, 6, [HOOK.menu]],
-    [gate.calls[0]!, 7, [HOOK.menu]],
-    [gate.calls[1]!, 4, [HOOK.menu]],
-  ] as const;
-  for (const loaded of [true, false]) {
-    cpu.setU32(blob + HEADER.magic, loaded ? BLOB_MAGIC : 0);
-    // A direct call is only made with the blob loaded.
-    const all = loaded ? [...entries, [hooks.calls[2]!, 7, [HOOK.menu]] as const] : entries;
-    for (const [entry, game, hooksRun] of all) {
-      const why = `game function ${game}, ${loaded ? "with" : "without"} the blob`;
-      ran.length = 0;
-      reached.length = 0;
-      cpu.calls.length = 0;
-      extra.forEach((value, k) => (cpu.reg[8 + k] = value));
-      assert.equal(cpu.call(entry, [0x08a00000, 1, 2, 3]), 0x100 + game, why);
-      assert.deepEqual(
-        reached.map((r) => r.game),
-        [game],
-        why,
-      );
-      const made = cpu.calls.find((c) => c.address === fn(game))!;
-      assert.deepEqual(made.args.slice(0, 2), [0x08a00000, 1], `${why}: its arguments`);
-      assert.deepEqual(ran, loaded ? hooksRun : [], `${why}: the hooks`);
-      // The blob's simple stubs make the call first, as the gate does without the blob.
-      if (!loaded || game === 0) assert.deepEqual(reached[0]!.extra, extra, `${why}: $t0-$t3`);
-    }
-  }
+  assert.equal(inEboot(site) >>> 26, 0x02, "an entry hook: a j");
+  const entry = target(inEboot(site));
+  assert.ok(entry >= BLOB && entry < BLOB + blob.length, "an entry hook: straight to the blob");
 });
 
 test("addCodeLoader takes nothing when the cave or the blob's room is too small", () => {
@@ -573,59 +546,19 @@ test("addCodeLoader takes nothing when the cave or the blob's room is too small"
   }
 });
 
-test("the cave holds the loader with every hook and the START menus", () => {
+test("the cave holds the loader alone, whatever the hooks", () => {
   const g = syntheticGame();
   const space = prepareGuildCardSpace(g.elf, g.sub, g.edits);
   assert.ok(typeof space !== "string");
-  const free = space.freeCaveWords;
   const imports = Object.fromEntries(
     Object.keys(NIDS).map((name, k) => [name, 0x08900000 + k * 8]),
   ) as unknown as Imports;
-  const loader = assembleLoader(0, {
+  const words = assembleLoader(0, {
     ...{ saveStruct: 0x09999c60, blob: 0x09d65500, room: 0x60000, build: 1 },
-    ...{ memcpy: 0x08800000, memset: 0x08800010, imports },
+    ...{ bootSetup: 0x08898590, memcpy: 0x08800000, memset: 0x08800010, imports },
   }).code.length;
-  const call = (target: number) => ({ call: 0x08810000, target });
-  const menus: MenuSites[] = [MENU.quest, MENU.village].map((menu) => ({
-    ...{ menu, entry: 11, placeholder: 0x78, label: call(0x09a63198) },
-    ...{ select: call(0x08849120), run: call(0x08849214), draw: call(0x0883fad4) },
-  }));
-  const base = [HOOK.questFrame, HOOK.hud, HOOK.pad, HOOK.rewards].map((hook) => ({
-    hook,
-    target: 0x08840000 + hook * 0x100,
-  }));
-  // The hook code is in the blob; the cave has its gate, three words a call
-  // (two for a call to a game function another call makes too).
-  const pick = { picker: 0x08872654, prologue: [0x27bdffe0, 0xafbf001c] } as const;
-  const gate = (o: {
-    card?: boolean;
-    load?: boolean;
-    hit?: boolean;
-    menus?: boolean;
-    pick?: boolean;
-  }) =>
-    assembleHookGate(
-      0,
-      0x09d65500,
-      0x099a2000,
-      o.card ? [...base, { hook: HOOK.questCard, target: 0x09a8ca40 }] : base,
-      o.load ? 0x08870aec : undefined,
-      o.hit ? 0x09c44f08 : undefined,
-      o.menus ? menus : [],
-      // Hook 8's other calls: Send All to Item Box's label, the target camera's,
-      // improve pips', harvest all's, bulk combine's and item sets' three.
-      o.menus ? Array.from({ length: 8 }, (_, k) => call(0x08810100 + k * 0x100)) : [],
-      o.pick ? pick : undefined,
-    ).code.length;
-  const all = loader + gate({ card: true, load: true, hit: true, menus: true, pick: true });
-  // Room to spare for more hooks: randomize leaves the menus out when they don't fit.
-  assert.ok(all + 40 <= free, `every option on: ${all} of ${free} words`);
-  assert.equal(gate({}), 21 + 3 * base.length, "the gate, and three words a call");
-  assert.equal(
-    gate({ pick: true }) - gate({}),
-    6,
-    "the picker: an entry, a target, its two words and a jump",
-  );
+  assert.equal(words, 86);
+  assert.equal(space.freeCaveWords, 276);
 });
 
 test("rf_init clears the blob an older disc left in Guild Card slots, and only then", () => {

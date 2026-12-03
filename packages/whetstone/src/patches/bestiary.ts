@@ -269,7 +269,6 @@ export function findMonsterListCalls(eboot: Buffer): HookCall[] | string {
   return [reference + LIST_RUN_CALL, draw + LIST_DRAW_CALL].map((call) => ({
     call,
     target: jumpTarget(at(call), call),
-    afterSave: true,
   }));
 }
 

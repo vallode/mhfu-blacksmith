@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { BLOB_MAGIC, HEADER, linkBlob } from "../src/blob/link.js";
+import { HEADER, linkBlob } from "../src/blob/link.js";
 import { HOOK, assembleHooks } from "../src/patches/game-hooks.js";
 import { MODE, monsterHpObjects } from "../src/patches/monster-hp.js";
 import { Cpu } from "./mips-cpu.js";
@@ -348,7 +348,7 @@ test("the gauges only read the game: monsters and the HUD are left as they were"
   assert.deepEqual(after(), before);
 });
 
-test("the hooks do nothing without the blob, and keep the caller's registers", () => {
+test("the hooks keep the caller's registers, and do nothing when the blob doesn't define them", () => {
   const q = quest("always");
   q.monster(0, LARGE, 100, 100);
   for (const r of [16, 17, 18, 19, 20, 21, 22, 23, 30]) q.cpu.reg[r] = 0x1000 + r;
@@ -357,10 +357,6 @@ test("the hooks do nothing without the blob, and keep the caller's registers", (
   for (const r of [16, 17, 18, 19, 20, 21, 22, 23, 30]) assert.equal(q.cpu.reg[r], 0x1000 + r);
   assert.equal(q.cpu.reg[29], 0x09fff000);
 
-  // A missing or stale blob: the loader zeroes the magic.
-  q.cpu.setU32(BLOB + HEADER.magic, 0);
-  assert.deepEqual(q.frame(), []);
-  q.cpu.setU32(BLOB + HEADER.magic, BLOB_MAGIC);
   q.cpu.setU32(BLOB + HEADER.hooks + 4 * HOOK.hud, 0);
   assert.deepEqual(q.frame(), [], "no rf_hook1");
 });

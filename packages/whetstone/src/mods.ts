@@ -697,7 +697,7 @@ export function applyMods(
         sendAll = found;
       }
     }
-    // Reward screen categories: baked into every disc whose EBOOT matches (zero cave cost).
+    // Reward screen categories: baked into every disc whose EBOOT matches.
     let rewardColors: RewardColors | null = null;
     if (typeof sites !== "string") {
       const found = prepareRewardColors(game.eboot!, sites, ovl);
@@ -939,7 +939,7 @@ export function applyMods(
           ...(withLightSensitivity ? lightSensitivity!.hooks : []),
         ];
         // The START menus' calls, then the HUD's that the screen ratio pins it by,
-        // then reward screen categories' afterSave calls (sharing perks.fortune's cap/break picker when present).
+        // then reward screen categories' calls (sharing perks.fortune's cap/break picker when present).
         const menuCalls = menus && !lean ? calls : [];
         const rewardBase =
           FIRST_CALL_SITE + menuCalls.length + (withRatio ? ratio!.calls.length : 0);
@@ -972,7 +972,6 @@ export function applyMods(
             sites: hookSites,
             // Pad-only sites (Poogie alone) leave game_task as it is.
             ...(typeof sites !== "string" && { gameTask: game.gameTask }),
-            lobbyTask: game.lobbyTask,
             ...(questLoad && { questLoad: { sites: questLoad, lobbyTask: game.lobbyTask } }),
             ...(luck && { pick: luck.pick }),
             ...(keys && {
