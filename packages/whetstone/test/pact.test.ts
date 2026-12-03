@@ -11,6 +11,7 @@ import {
   encodeDrops,
   encodeOptionalFn,
   encodePactPool,
+  encodePause,
   findSharpnessLevel,
   pactLevels,
   pactObjects,
@@ -28,6 +29,7 @@ import {
   TEXT_SETTERS,
   WINDOW_SIGNATURE,
 } from "../src/patches/hud-text.js";
+import { PAUSE_AT, UNPAUSE_AT, type PauseSites } from "../src/patches/photo.js";
 import { Rng } from "../src/rng.js";
 import { Cpu } from "./mips-cpu.js";
 
@@ -73,6 +75,9 @@ const EXTERNS = {
 const SOUND_OBJECT = 0x09b00000;
 const FREE_SLOT_FN = 0x088506a4;
 const CLEARED_FN = 0x0884fe80;
+/** The game's pause, as photo mode finds it on EU, and its byte in the save. */
+const PAUSE_SITES: PauseSites = { paused: 0x088567b4, dim: 0x0885658c, noPause: 0x0884fa5c };
+const PAUSE = SAVE + 0x6af1a;
 /** The EBOOT's box size, pages × 100, which `freeSlot` calls. */
 const BOX_SLOTS_FN = 0x08850ec4;
 /** freeSlot(save) as the EU EBOOT has it (EU 0x088506A4, FUC 0x088505E8). */
@@ -137,6 +142,8 @@ function quest(
   freeSlotFn: number | null = FREE_SLOT_FN,
   externs: typeof EXTERNS = EXTERNS,
   cleared: ((id: number) => number) | null = null,
+  /** The game's pause: found, and whether the game can't pause (online). Not found by default. */
+  pause: { online: boolean } | null = null,
 ) {
   const blob = linkBlob([...runtime(), ...pactObjects()], BLOB, externs, Infinity, {
     rf_pact_pool: encodePactPool(pool),
@@ -146,6 +153,7 @@ function quest(
     rf_pact_level_fn: encodeOptionalFn(levelFn),
     rf_pact_free_slot_fn: encodeOptionalFn(freeSlotFn),
     rf_pact_cleared_fn: encodeOptionalFn(cleared ? CLEARED_FN : null),
+    rf_pact_pause_fns: encodePause(pause ? PAUSE_SITES : null),
   });
   const cpu = new Cpu();
   cpu.write(BLOB, blob.image);
@@ -177,6 +185,22 @@ function quest(
   cpu.native.set(HUD_UPDATE, () => 0);
   cpu.native.set(GAUGES, () => 0);
   cpu.native.set(REWARD_ROLL, () => 0);
+  // The game's pause: noPause(save, 0), pause(save) (the byte 1), unpause(save) (4; the game clears it).
+  const pauses: string[] = [];
+  cpu.native.set(PAUSE_SITES.noPause, () => (pause?.online ? 1 : 0));
+  cpu.native.set(PAUSE_SITES.paused + PAUSE_AT, () => {
+    assert.equal(arg(0), SAVE);
+    pauses.push("pause");
+    cpu.setU8(PAUSE, 1);
+    return 0;
+  });
+  cpu.native.set(PAUSE_SITES.paused + UNPAUSE_AT, () => {
+    assert.equal(arg(0), SAVE);
+    assert.equal(cpu.u8(PAUSE), 1, "the game's own pause, which its unpause ends");
+    pauses.push("unpause");
+    cpu.setU8(PAUSE, 4);
+    return 0;
+  });
   // The pact's Guild perks owned (perks-pact.c's rf_pact_perks): none until a test buys some.
   let owned = 0;
   cpu.native.set(EXTERNS.rf_pact_perks, () => owned);
@@ -354,8 +378,15 @@ function quest(
     stickY = stick;
     stickX = stickAcross;
     cpu.call(hooks.stubs[2]!, [CTRL]);
-    cpu.call(hooks.stubs[0]!, [HUD]);
-    if (hud) cpu.call(hooks.stubs[1]!, [HUD]);
+    if (pause) {
+      // The HUD's update draws the gauges (and so hook 1) only while the game isn't paused.
+      if (hud && !cpu.u8(PAUSE)) cpu.call(hooks.stubs[1]!, [HUD]);
+      cpu.call(hooks.stubs[0]!, [HUD]);
+      if (cpu.u8(PAUSE) === 4) cpu.setU8(PAUSE, 0);
+    } else {
+      cpu.call(hooks.stubs[0]!, [HUD]);
+      if (hud) cpu.call(hooks.stubs[1]!, [HUD]);
+    }
     PRINTED.set(lines, printed);
     return lines;
   };
@@ -383,6 +414,8 @@ function quest(
     icons: () => icons,
     pieces: () => pieces,
     sounds: () => sounds,
+    /** What the pact asked of the game's pause, in order. */
+    pauses,
     layers,
     /** Owns the pact's Guild perks in `mask` (bit RF_PACT_*), from the next quest. */
     perks: (mask: number) => {
@@ -1902,6 +1935,70 @@ test("item and equipment rewards show their own icons; zenny the game's coin and
     );
     assert.ok(x! > 0 && y! > 0 && x! + w! <= 480 && y! + h! <= 272, "on screen");
   });
+});
+
+/** A quest on a disc whose pause was found, its window just opened. */
+function pausingQuest(online = false) {
+  const q = quest(
+    POOL,
+    [LARGE],
+    ANY_LEVEL,
+    DEFAULT_DROPS,
+    LEVEL_FN,
+    800,
+    FREE_SLOT_FN,
+    EXTERNS,
+    null,
+    { online },
+  );
+  for (let k = 0; k < 3 && !q.cpu.u8(PAD + 0x17); k++) q.frame();
+  return q;
+}
+
+test("the game stops while the window is open, and goes on once it's closed", () => {
+  const q = pausingQuest();
+  assert.equal(q.cpu.u8(PAUSE), 2, "paused, without the game's dimming");
+  assert.deepEqual(q.pauses, ["pause"]);
+  // Stopped, the game skips the HUD hook: the window is drawn all the same, once a frame.
+  for (let k = 0; k < 5; k++) {
+    assert.equal(offers(q.frame()).length, 3);
+    assert.equal(q.windows().length, 5);
+  }
+  q.press(B.cross);
+  q.press(B.up);
+  q.frame(B.cross);
+  assert.equal(q.cpu.u8(PAUSE), 2, "the sealing shows while it's still stopped");
+  let n = 0;
+  while (q.cpu.u8(PAUSE) && n++ < 100) {
+    assert.ok(q.windows().length, "drawn until the game goes on");
+    q.frame();
+  }
+  assert.ok(n > 10 && n < 100);
+  assert.deepEqual(q.pauses, ["pause", "unpause"]);
+  for (let k = 0; k < 5; k++) assert.deepEqual(q.frame(), []);
+  assert.equal(q.cpu.u8(PAD + 0x17), 0);
+  assert.deepEqual(q.pauses, ["pause", "unpause"]);
+});
+
+test("without a pact the game goes on at once", () => {
+  const q = pausingQuest();
+  q.press(B.up);
+  q.frame(B.cross);
+  assert.equal(q.cpu.u8(PAUSE), 0);
+  assert.deepEqual(q.pauses, ["pause", "unpause"]);
+  q.frame();
+  assert.equal(q.cpu.u8(PAD + 0x17), 0);
+});
+
+test("where the game can't pause, the window opens all the same", () => {
+  const q = pausingQuest(true);
+  assert.equal(offers(q.frame()).length, 3);
+  assert.equal(q.windows().length, 5);
+  assert.equal(q.cpu.u8(PAUSE), 0);
+  q.press(B.up);
+  q.press(B.cross);
+  assert.deepEqual(q.frame(), []);
+  assert.deepEqual(q.pauses, []);
 });
 
 test("the game's input lock holds while the window is open, and is handed back after", () => {

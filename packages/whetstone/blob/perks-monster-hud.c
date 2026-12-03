@@ -14,7 +14,8 @@
  *   it can be captured; the monster is the calling routine's $s0.
  *
  * The quest's clock (the HUD's +0x1230, ticks left) tells a new quest: it
- * jumps up. The first SIGHTING_FRAMES quest frames are Sighting's.
+ * jumps up. The first SIGHTING_FRAMES quest frames the game isn't paused
+ * are Sighting's.
  *
  * Vitals and the Bestiary's name are not built: a name per species needs a
  * table of names the blob doesn't have yet, and Vitals would draw its own
@@ -104,13 +105,16 @@ static int monster_hud_built(u32 p) {
          monster_hud_named(p, " Captor");
 }
 
-/* Every quest frame: a new quest's clock jumped up, and the frame it is on. */
+/*
+ * Every quest frame: a new quest's clock jumped up, and the frame it is on.
+ * Paused (the Hunter's Pact's window too), the map is hidden, so those don't count.
+ */
 static void monster_hud_frame(u8 *hud) {
   if (!hud) return;
   const s32 time = *(s32 *)(hud + Q_TIME);
   if (time > last_time) quest_frame = 0;
   last_time = time;
-  if (quest_frame < SIGHTING_FRAMES) quest_frame++;
+  if (quest_frame < SIGHTING_FRAMES && !rf_paused(save)) quest_frame++;
 }
 
 static void monster_hud_init(void) {

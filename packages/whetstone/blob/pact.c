@@ -9,10 +9,11 @@
  *
  * Hooks: the pad hook reads the buttons and, while the window is open,
  * keeps them from the game with its input lock (as shops and dialogues do);
- * the HUD hook opens and draws the window, three cards in the frames of the
- * game's "item received" card, above the rest of the HUD, and shows the
- * sealing on them; the quest frame hook notices a new
- * quest, holds the clock while the window is open and keeps
+ * the HUD hook opens the window, three cards in the frames of the game's
+ * "item received" card, above the rest of the HUD, and the sealing shows on
+ * them; the quest frame hook notices a new quest, stops the game while the
+ * window is open (its own pause, as photo mode's: monsters, hunter and clock)
+ * and draws the window then, as the paused game skips the HUD hook, and keeps
  * the pact's penalties in force; the rewards hook adds the pact's items to
  * the reward box and its equipment to the equipment box. Sealing lists the
  * pacts taken in the quest's details, for its info screen.
@@ -62,6 +63,12 @@ extern const u32 rf_pact_free_slot_fn[];
  * found (then every quest offers pacts).
  */
 extern const u32 rf_pact_cleared_fn[];
+/*
+ * Made per disc (src/patches/pact.ts, encodePause): the EBOOT's pause(save),
+ * unpause(save) and noPause(save, 0) (see photo.c); 0s where they weren't
+ * found (then only the clock and the hunter stand still).
+ */
+extern const u32 rf_pact_pause_fns[];
 /*
  * The pact is offered once the hunter has cleared the Guild's first urgent
  * quest (Hunter Rank 2) or the Village's (2 star), whichever comes first.
@@ -351,6 +358,7 @@ static u32 now;       /* frames, counted by the pad hook */
 static u32 drawn;     /* the frame the window was last drawn on */
 static s32 time_seen; /* the clock when the quest frame hook last ran */
 static s32 held_time; /* the clock while the window is open */
+static u8 stopped;    /* the pact paused the game */
 static s32 pays;      /* the quest's reward zenny when the window opened, before any pact */
 static u8 closing;    /* the pact was sealed: its cards show it, then the window closes */
 static u32 since;     /* frames since it was sealed */
@@ -1633,6 +1641,29 @@ static void boost(u8 *m, u32 slot, rf_boost *b) {
   else if ((seen_alive & BIT(slot)) && !quest_seen[Q_STATE]) lose_jackpot(quest_seen);
 }
 
+/*
+ * The game stopped while the window is open, by its own pause (photo.c), and
+ * the sound with it. The menus' sounds still play, as in the game's pauses.
+ */
+static void stop(void) {
+  if (stopped || !save || !rf_pact_pause_fns[0] || save[RF_SAVE_PAUSE]) return;
+  if (((u32(*)(u8 *, u32))rf_pact_pause_fns[2])(save, 0)) return;
+  ((void (*)(u8 *))rf_pact_pause_fns[0])(save);
+  if (save[RF_SAVE_PAUSE] != RF_PAUSED) return; /* the game didn't pause */
+  save[RF_SAVE_PAUSE] = RF_STOPPED;
+  stopped = 1;
+}
+
+static void go_on(void) {
+  if (!stopped) return;
+  stopped = 0;
+  if (save[RF_SAVE_PAUSE] != RF_STOPPED) return; /* the game went on by itself */
+  save[RF_SAVE_PAUSE] = RF_PAUSED;
+  ((void (*)(u8 *))rf_pact_pause_fns[1])(save);
+}
+
+static void draw(u8 *q);
+
 static void quest_frame(u8 *q) {
   if (!game_task_loaded()) return;
   quest_seen = q;
@@ -1664,6 +1695,10 @@ static void quest_frame(u8 *q) {
   }
   if (state == SEALED && taken) keep(q);
   time_seen = t;
+  /* The HUD hook opened and drew the window just now; stopped, the game skips that hook. */
+  if (stopped) draw(q);
+  if (state == OPEN) stop();
+  else if (!closing) go_on();
 }
 
 static const char percent_s[] = "%s";
@@ -1969,17 +2004,8 @@ static void card(u8 *q, u32 k, u32 fading, u32 alpha) {
 }
 
 static void draw(u8 *q) {
-  if (!game_task_loaded()) return;
   u8 *printer = *rf_printer;
-  if (!valid(printer)) return;
-  if (state == PENDING) {
-    state = OPEN;
-    held_time = *(s32 *)(q + Q_TIME);
-    pays = *(s32 *)(q + Q_REWARD);
-    swallow = 1;
-    lock(1); /* from the next pad read on */
-  }
-  if (state != OPEN && !closing) return;
+  if (!valid(printer) || (state != OPEN && !closing)) return;
   drawn = now;
   fills = 0;
   /* In the middle, whichever edge the HUD's routine around this is drawn to. */
@@ -2036,6 +2062,19 @@ static void draw(u8 *q) {
   if (closing && ++since >= end) closing = 0;
 }
 
+/* The HUD shows: the window opens, and is drawn from here unless the game is stopped. */
+static void hud_hook(u8 *q) {
+  if (!game_task_loaded()) return;
+  if (state == PENDING && valid(*rf_printer)) {
+    state = OPEN;
+    held_time = *(s32 *)(q + Q_TIME);
+    pays = *(s32 *)(q + Q_REWARD);
+    swallow = 1;
+    lock(1); /* from the next pad read on */
+  }
+  if (!stopped) draw(q);
+}
+
 /* The stick, as the d-pad. */
 static u32 stick(const u8 *ctrl) {
   const u8 x = ctrl[CTRL_STICK_X], y = ctrl[CTRL_STICK_Y];
@@ -2049,6 +2088,7 @@ static void pad(u8 *ctrl) {
     state = IDLE;
     swallow = 0;
     closing = 0;
+    go_on();
   }
   const u16 buttons = (u16)(*(u32 *)(ctrl + CTRL_BUTTONS) | stick(ctrl));
   if (now - drawn > 2) { /* the HUD went: let go */
@@ -2122,9 +2162,10 @@ void rf_pact_init(u32 reason, u8 *s) {
   }
   seed = (u32)s ^ 0x9e3779b9;
   state = IDLE;
+  stopped = 0;
   rf_on(RF_HOOK_PAD, pad);
   rf_on(RF_HOOK_QUEST_FRAME, quest_frame);
-  rf_on(RF_HOOK_HUD, draw);
+  rf_on(RF_HOOK_HUD, hud_hook);
   rf_on(RF_HOOK_REWARDS, rewards);
   rf_add_booster(boost);
 }

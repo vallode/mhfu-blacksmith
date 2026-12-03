@@ -1211,11 +1211,13 @@ pact is taken or put back. Sealing lets the cards not taken fall away,
 lifts the taken ones and sends a gleam across each in turn, a chime each;
 the text goes, the frames fade, and the window closes about a second
 later (any button closes it at once); "Hunt without a pact" closes it
-straight away. While the window is open the clock stands still and the
-hunter doesn't move: the pact holds the game's input lock, as shops and
-dialogues do. The window waits about half a second into the quest, until
-the quest file is loaded. Penalties last the
-quest; the next one draws again. Once sealed, the pacts taken (each
+straight away. While the window is open the game is paused, so a monster
+beside the hunter's start waits too: the pact uses the game's own pause, as
+photo mode does (with the same patch, so without its dimming; "Photo mode"),
+and the gauges, map and item bar are hidden until it closes. It also holds
+the game's input lock, as shops and dialogues do. The window waits about
+half a second into the quest, until the quest file is loaded. Penalties last
+the quest; the next one draws again. Once sealed, the pacts taken (each
 penalty, then its reward after a ★, as the window showed them; text can't
 show the item icons) take the place of the quest's description, in every language, so the quest's info (Start, View
 Quest Details, page 4, "Quest Details:") shows them for the rest of the
