@@ -7,7 +7,7 @@
  * tree's own rows (WeaponTreeRow, under the panel's TreeFilterContext), so
  * owned names, material pips and filter dimming work as in the tree.
  */
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import ElementGlyph from "./ElementGlyph";
 import { TreeBranch } from "./TreeScroll";
 import WeaponTreeRow from "./WeaponTreeRow";
@@ -22,6 +22,9 @@ interface Props {
   sectionType: string;
   basePath: string;
   treeKey: string;
+  /** The keys of the groups folded away. */
+  folded: ReadonlySet<string>;
+  toggle: (key: string) => void;
 }
 
 // Opaque, so rows scroll out of sight under a stuck header. TreeScroll
@@ -32,18 +35,17 @@ const header = cn(
   "hover:text-white focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white focus-visible:outline-solid",
 );
 
-export default function WeaponTreeGroups({ groups, sectionType, basePath, treeKey }: Props) {
+export default function WeaponTreeGroups({
+  groups,
+  sectionType,
+  basePath,
+  treeKey,
+  folded,
+  toggle,
+}: Props) {
   const t = useT();
   const tt = t.equipment.tree;
   const result = useTreeFilterResult();
-  const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
-  const toggle = (key: string) =>
-    setFolded((current) => {
-      const next = new Set(current);
-      if (!next.delete(key)) next.add(key);
-      return next;
-    });
-
   // Each weapon listed flat: its upgrades are rows of their own here. Made
   // once per grouping, so the rows (memoised) keep their nodes. A
   // dual-element weapon is in two groups; only its first row is its anchor.

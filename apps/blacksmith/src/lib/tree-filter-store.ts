@@ -68,3 +68,16 @@ export function readTreeView(): TreeViewId {
 export function writeTreeView(view: TreeViewId): void {
   write("tree-view", view);
 }
+
+/** Whether rows the filters rule out are left out of the list, rather than faded. */
+export function readMatchesOnly(): boolean {
+  return read("tree-matches-only", isFlag, () => "off") === "on";
+}
+
+export function writeMatchesOnly(on: boolean): void {
+  write("tree-matches-only", on ? "on" : "off");
+}
+
+function isFlag(value: unknown): value is "on" | "off" {
+  return value === "on" || value === "off";
+}

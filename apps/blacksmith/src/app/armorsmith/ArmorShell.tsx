@@ -1,10 +1,15 @@
 "use client";
 
-import { useEffect } from "react";
+import { startTransition, useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import ArmorNav from "@/components/ArmorNav";
 import ArmorTreePanel from "@/components/ArmorTreePanel";
 import SplitPage from "@/components/SplitPage";
+import TreeToolbar from "@/components/TreeToolbar";
+import { setNodesCollapsed } from "@/lib/tree-collapse-store";
+import { readMatchesOnly, writeMatchesOnly } from "@/lib/tree-filter-store";
+import { treeRowHref } from "@/lib/tree-filter";
+import { branchSlugs, filterRows } from "@/lib/tree-visibility";
 import TreeScroll, { shownRows, TreeBranch } from "@/components/TreeScroll";
 import WeaponTreeRow from "@/components/WeaponTreeRow";
 import { useKeepingActive, useVisibleTree } from "@/hooks/useVisibleTree";
@@ -55,10 +60,44 @@ function ArmorSidebar({ slot, rank, slug }: { slot: ArmorSlot; rank: ArmorRank; 
     [prunedTree, filter],
     activeSlug,
   );
+  // With "matches only" on, the other ranks' faded versions are left out.
+  // Nothing renders from it until the slot's bundle has loaded, after hydrating.
+  const [matchesOnly, setMatchesOnly] = useState(readMatchesOnly);
+  const hiding = matchesOnly && filter !== "all";
+  const shownTree = useKeepingActive(
+    (keepSlug) =>
+      hiding && visibleTree
+        ? filterRows(visibleTree, (node) => !node.dimmed, {
+            keepSlug,
+            hrefOf: (node) => treeRowHref(node, slot, basePath),
+          })
+        : visibleTree,
+    [visibleTree, hiding, slot, basePath],
+    activeSlug,
+  );
+  const foldAll = (collapsed: boolean) =>
+    startTransition(() => setNodesCollapsed(treeKey, branchSlugs(shownTree ?? []), collapsed));
+  const toolbar = shownTree && (
+    <TreeToolbar
+      onExpandAll={() => foldAll(false)}
+      onCollapseAll={() => foldAll(true)}
+      matchesOnly={
+        filter === "all"
+          ? undefined
+          : {
+              on: matchesOnly,
+              toggle: () => {
+                writeMatchesOnly(!matchesOnly);
+                startTransition(() => setMatchesOnly(!matchesOnly));
+              },
+            }
+      }
+    />
+  );
   return (
-    <ArmorTreePanel slot={slot} rank={rank} slug={slug} filter={filter}>
+    <ArmorTreePanel slot={slot} rank={rank} slug={slug} filter={filter} toolbar={toolbar}>
       <TreeScroll treeKey={treeKey} activeSlug={activeSlug}>
-        {visibleTree?.map((node) => (
+        {shownTree?.map((node) => (
           <TreeBranch key={node.slug} rows={shownRows(node, treeKey, activeSlug)}>
             <WeaponTreeRow node={node} sectionType={slot} basePath={basePath} treeKey={treeKey} />
           </TreeBranch>
