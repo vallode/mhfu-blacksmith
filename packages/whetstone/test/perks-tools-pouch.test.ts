@@ -51,7 +51,7 @@ const at = (name: string) => {
   return k;
 };
 
-/** The item table's carry limits, as the game has them (data/items.json). */
+/** The item table's carry limits, as the game has them (data/mhfu/items.json). */
 const LIMITS: Record<number, number> = {
   7: 10,
   8: 10,

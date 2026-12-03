@@ -12,7 +12,7 @@ export interface ItemSlot {
 export interface EquipSlot {
   type: number;
   id: number;
-  /** Item IDs (data/items.json) of the attached decorations. Missing on saves stored before they were read. */
+  /** Item IDs (data/mhfu/items.json) of the attached decorations. Missing on saves stored before they were read. */
   decorations?: number[];
 }
 
@@ -58,7 +58,7 @@ export interface Comrade {
 
 /** One of the hunter's Felyne Chefs, as its save record holds it (src/lib/kitchen.ts reads it). */
 export interface KitchenChef {
-  /** Its name, by number (data/kitchen.json's `chef_names`). */
+  /** Its name, by number (data/mhfu/kitchen.json's `chef_names`). */
   name: number;
   /** 1-9. */
   level: number;

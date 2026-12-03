@@ -3,9 +3,9 @@ import { test } from "node:test";
 import { readData } from "game-data";
 import type { MotionValuesFile } from "../src/lib/motion-values";
 import { MOVE_INPUTS, parseInput } from "../src/lib/move-inputs";
-import { DATA_DIR } from "../src/lib/paths";
+import { DATA_DIR, GAME } from "../src/lib/paths";
 
-const file = readData<MotionValuesFile>(DATA_DIR, "motion-values.json");
+const file = readData<MotionValuesFile>(DATA_DIR, GAME, "motion-values.json");
 
 test("inputs read as steps of buttons pressed together", () => {
   assert.deepEqual(parseInput("△"), [{ buttons: ["triangle"] }]);
@@ -18,7 +18,7 @@ test("inputs read as steps of buttons pressed together", () => {
   assert.throws(() => parseInput("△ + ○"));
 });
 
-/** Rows that aren't moves of data/motion-values.json `weapons`: the Gunlance's shells. */
+/** Rows that aren't moves of data/mhfu/motion-values.json `weapons`: the Gunlance's shells. */
 const SHELL_ROWS: Record<string, string[]> = { gunlance: ["fire", "wyvern-fire"] };
 
 test("every move has an input, and every input a move", () => {

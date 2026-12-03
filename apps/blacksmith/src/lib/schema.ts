@@ -191,7 +191,7 @@ export interface CompactDecoration {
   cm?: MatTuple[];
   am?: MatTuple[]; // alternative_create_mats: the jewel's second recipe
   av?: CompactAvailability<GearAtTuple>; // earliest progress on each track (lib/availability)
-  i?: number; // in-game item ID (data/items.json)
+  i?: number; // in-game item ID (data/mhfu/items.json)
 }
 
 // ---------------------------------------------------------------------------

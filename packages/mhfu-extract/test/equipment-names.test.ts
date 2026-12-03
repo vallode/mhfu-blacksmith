@@ -5,6 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { readStringsDoc, stringsPath, serializeStrings } from "game-data";
 import { runBuildData } from "../src/cli/build-data.js";
+import { GAME } from "../src/game.js";
 import type { MessageTable } from "../src/strings/messages.js";
 import { equipmentNames, type EquipmentNames } from "../src/strings/skill-item-names.js";
 
@@ -28,10 +29,10 @@ test("runBuildData renames equipment, keeping old names as aliases, once", async
   try {
     const data = path.join(root, "data");
     const extracted = path.join(root, "extracted");
-    await mkdir(path.join(data, "strings"), { recursive: true });
+    await mkdir(path.join(data, GAME, "strings"), { recursive: true });
     await mkdir(extracted);
     await writeFile(
-      stringsPath(data),
+      stringsPath(data, GAME),
       serializeStrings({ helmet: { 1: "Naruga Helm", 2: "Kept Helm" } }),
     );
     const disc = { helmet: { 1: "Narga Helm", 3: "Unlisted" } } as unknown as EquipmentNames;
@@ -42,7 +43,7 @@ test("runBuildData renames equipment, keeping old names as aliases, once", async
     assert.deepEqual(report.equipmentNames, [
       { table: "helmet", id: 1, before: "Naruga Helm", after: "Narga Helm" },
     ]);
-    const doc = readStringsDoc(data);
+    const doc = readStringsDoc(data, GAME);
     assert.deepEqual(doc.helmet, { 1: "Narga Helm", 2: "Kept Helm" });
     assert.deepEqual(doc.aliases!.helmet, { 1: ["Naruga Helm"] });
     assert.deepEqual((await runBuildData(options)).equipmentNames, []);

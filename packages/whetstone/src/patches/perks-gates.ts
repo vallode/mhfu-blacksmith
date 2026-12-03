@@ -17,7 +17,7 @@
  *   (`apps/blacksmith/src/lib/hunter-rank.ts`, `save-worker.js`). The blob
  *   runs the same list over `quest_cleared`, so HR is the game's own.
  * - The Village Elder's key quests are cleared per star by the star's
- *   urgent quest (`data/quests/village.json`'s `urgent` entries): clearing
+ *   urgent quest (`data/mhfu/quests/village.json`'s `urgent` entries): clearing
  *   one proves the key quests it needed were done. The blob's table has the
  *   Village urgents by star; a cleared 5★ urgent means Village 5★'s key
  *   quests are done.

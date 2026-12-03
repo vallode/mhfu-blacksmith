@@ -12,7 +12,7 @@
  * at +map*8, to its u16 stage IDs). The same code is at EU 0x08843654 and JP
  * (FUC) 0x08843604.
  *
- * The map IDs themselves are game data (data/strings/en.json): Forest and
+ * The map IDs themselves are game data (data/mhfu/strings/en.json): Forest and
  * Hills 2/16, Desert 3/17, Swamp 4/18, Volcano 5/19, Jungle 6/20, Snowy
  * Mountains 11/21 and Great Forest 30/31, day and night.
  */

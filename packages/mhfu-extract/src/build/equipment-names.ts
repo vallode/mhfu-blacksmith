@@ -1,6 +1,6 @@
 /**
  * `build-data`'s `equipment-names` target: renames the weapons and armor in
- * `data/strings/en.json` to the disc's names (`extract`'s
+ * `data/mhfu/strings/en.json` to the disc's names (`extract`'s
  * `equipment-names.json`), keeping each old name as an alias, which the site
  * redirects its old pages by. Records refer to equipment by ID, so recipes,
  * upgrade trees and quests follow. Where the disc names nothing (other
@@ -8,6 +8,7 @@
  */
 import { writeFileSync } from "node:fs";
 import { clearStringsCache, readStringsDoc, serializeStrings, stringsPath } from "game-data";
+import { GAME } from "../game.js";
 import type { EquipmentNames } from "../strings/skill-item-names.js";
 
 export interface EquipmentNameChange {
@@ -17,13 +18,13 @@ export interface EquipmentNameChange {
   after: string;
 }
 
-/** Renames `data/strings` equipment to `names`; returns what changed. */
+/** Renames `data/mhfu/strings` equipment to `names`; returns what changed. */
 export function renameEquipment(
   dataDir: string,
   names: EquipmentNames,
   dryRun = false,
 ): EquipmentNameChange[] {
-  const doc = structuredClone(readStringsDoc(dataDir));
+  const doc = structuredClone(readStringsDoc(dataDir, GAME));
   const changes: EquipmentNameChange[] = [];
   for (const [table, byId] of Object.entries(names) as [
     keyof EquipmentNames,
@@ -40,7 +41,7 @@ export function renameEquipment(
     }
   }
   if (changes.length > 0 && !dryRun) {
-    writeFileSync(stringsPath(dataDir), serializeStrings(doc));
+    writeFileSync(stringsPath(dataDir, GAME), serializeStrings(doc));
     clearStringsCache();
   }
   return changes;

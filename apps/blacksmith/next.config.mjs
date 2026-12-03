@@ -159,7 +159,7 @@ export default withPWA({
         },
       },
       {
-        // Game text in other languages (data/locales): outside the data hash,
+        // Game text in other languages (data/mhfu/locales): outside the data hash,
         // so NetworkFirst picks up re-extracted files online and falls back
         // quickly on stalled connections.
         urlPattern: /\/data\/locale-[a-z]+\.json$/,

@@ -1,6 +1,6 @@
 /**
  * `build-data`'s `skills` target: writes each skill tree's name, skills and
- * thresholds from the disc (`emit/skills.ts`) into `data/skills.json`,
+ * thresholds from the disc (`emit/skills.ts`) into `data/mhfu/skills.json`,
  * pairing by `SkillID`. Trees stay in the committed order, with new ones at
  * the end; a renamed tree keeps its old name as an alias.
  */
@@ -8,6 +8,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
   clearStringsCache,
+  gameDataDir,
   readData,
   readRawData,
   readStringsDoc,
@@ -16,6 +17,7 @@ import {
   stringsPath,
 } from "game-data";
 import type { EmittedSkill, EmittedSkillTree } from "../emit/skills.js";
+import { GAME } from "../game.js";
 
 interface CommittedTree {
   id: number;
@@ -55,7 +57,7 @@ function skillChanges(
 
 export function mergeSkills(committed: unknown, disc: readonly EmittedSkillTree[]): SkillsMerge {
   const doc = committed as SkillsMerge["content"];
-  if (!Array.isArray(doc?.skills)) throw new Error("data/skills.json has no skills array");
+  if (!Array.isArray(doc?.skills)) throw new Error("data/mhfu/skills.json has no skills array");
   const byId = new Map(disc.map((tree) => [tree.id, tree]));
   const changes: SkillChange[] = [];
   const missing: SkillsMerge["missing"] = [];
@@ -84,16 +86,16 @@ export function mergeSkills(committed: unknown, disc: readonly EmittedSkillTree[
   return { content: { ...doc, skills: merged }, changes, missing };
 }
 
-/** `data/skills.json`'s trees with their IDs, which `readData`'s named view leaves out. */
+/** `data/mhfu/skills.json`'s trees with their IDs, which `readData`'s named view leaves out. */
 export function readSkillTrees(dataDir: string): { skills: CommittedTree[] } {
-  const raw = readRawData<{ skills: { id: number }[] }>(dataDir, "skills.json");
-  const named = readData<{ skills: Omit<CommittedTree, "id">[] }>(dataDir, "skills.json");
+  const raw = readRawData<{ skills: { id: number }[] }>(dataDir, GAME, "skills.json");
+  const named = readData<{ skills: Omit<CommittedTree, "id">[] }>(dataDir, GAME, "skills.json");
   return { ...named, skills: named.skills.map((t, i) => ({ id: raw.skills[i]!.id, ...t })) };
 }
 
 /**
- * Writes merged trees as IDs and points into `data/skills.json`, and their
- * names into `data/strings/en.json`, dropping those of skills no tree has
+ * Writes merged trees as IDs and points into `data/mhfu/skills.json`, and their
+ * names into `data/mhfu/strings/en.json`, dropping those of skills no tree has
  * any more. By ID, not `writeData`, which can't rename or add a tree.
  * Returns the files that changed.
  */
@@ -102,7 +104,7 @@ export function writeSkillTrees(
   content: SkillsMerge["content"],
   dryRun = false,
 ): string[] {
-  const strings = structuredClone(readStringsDoc(dataDir));
+  const strings = structuredClone(readStringsDoc(dataDir, GAME));
   const names: Record<string, string> = {};
   const trees = (strings.skill ??= {});
   for (const tree of content.skills) {
@@ -119,13 +121,15 @@ export function writeSkillTrees(
     })),
   };
   const files: [string, string][] = [
-    [path.join(dataDir, "skills.json"), serializeData(raw)],
-    [stringsPath(dataDir), serializeStrings(strings)],
+    [path.join(gameDataDir(dataDir, GAME), "skills.json"), serializeData(raw)],
+    [stringsPath(dataDir, GAME), serializeStrings(strings)],
   ];
   const changed = files.filter(([file, text]) => readFileSync(file, "utf-8") !== text);
   if (!dryRun) {
     for (const [file, text] of changed) writeFileSync(file, text);
     clearStringsCache();
   }
-  return changed.map(([file]) => path.relative(dataDir, file).split(path.sep).join("/"));
+  return changed.map(([file]) =>
+    path.relative(gameDataDir(dataDir, GAME), file).split(path.sep).join("/"),
+  );
 }

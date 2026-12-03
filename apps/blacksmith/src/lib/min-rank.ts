@@ -10,7 +10,7 @@
  *   count where no hunt or slaying quest at that rank has it: the monsters in
  *   them are in the way, not the job (Village ★1 "Sinking Feeling"'s Tigrex);
  * - a gathering, mining, bug or fishing point, at the first quest whose map
- *   layout has it (`data/gathering.json` ties each layout to its quests);
+ *   layout has it (`data/mhfu/gathering.json` ties each layout to its quests);
  * - a combination, once every ingredient is had;
  * - a Veggie Elder trade, once his map and the item he takes are reached;
  * - a shop's first stock, from the start. Later stock stages aren't tied to

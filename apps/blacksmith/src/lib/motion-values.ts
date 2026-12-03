@@ -36,7 +36,7 @@ export interface MotionMove {
 }
 
 /**
- * data/motion-values.json; public/data/motion-values.json is its `weapons`,
+ * data/mhfu/motion-values.json; public/data/motion-values.json is its `weapons`,
  * public/data/shots.json its bowgun shots and public/data/gunlance-shells.json
  * its Gunlance shells.
  */

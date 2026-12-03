@@ -10,7 +10,7 @@
 import { defended, elementHitDamage } from "./motion-values";
 import type { ShellingInfo } from "./types";
 
-/** A shell's power and fire (data/motion-values.json `gunlance_shells`). */
+/** A shell's power and fire (data/mhfu/motion-values.json `gunlance_shells`). */
 export interface ShellValue {
   power: number;
   fire: number;
@@ -18,7 +18,7 @@ export interface ShellValue {
   hits?: number;
 }
 
-/** data/motion-values.json `gunlance_shells`; public/data/gunlance-shells.json. */
+/** data/mhfu/motion-values.json `gunlance_shells`; public/data/gunlance-shells.json. */
 export interface GunlanceShellsFile {
   /** Shots fired in a sharpness colour below `low_sharpness_below` deal this times their power and fire. */
   low_sharpness_multiplier: number;

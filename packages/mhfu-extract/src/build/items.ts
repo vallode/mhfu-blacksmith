@@ -1,6 +1,6 @@
 /**
  * `build-data`'s `items` target: writes the disc's items into
- * `data/items.json`, pairing by ID: each item's name, rarity, carry limit,
+ * `data/mhfu/items.json`, pairing by ID: each item's name, rarity, carry limit,
  * price, icon and colour (`emit/items.ts`), and the colour palette next to
  * them. An item the file lacks is added; a renamed one keeps its old name as
  * an alias. Where the disc names nothing (another release's items), the
@@ -58,7 +58,7 @@ export interface ItemsMerge {
  */
 export function mergeItems(committed: unknown, disc: EmittedItem[], colors?: string[]): ItemsMerge {
   const doc = committed as ItemsMerge["content"];
-  if (!Array.isArray(doc?.items)) throw new Error("data/items.json has no items array");
+  if (!Array.isArray(doc?.items)) throw new Error("data/mhfu/items.json has no items array");
   const byId = new Map(disc.map((item) => [item.id, item]));
   const changes: ItemStatChange[] = [];
   const names: ItemNameChange[] = [];

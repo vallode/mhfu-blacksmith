@@ -81,11 +81,11 @@ test("siteMonsterNames rejects overlay entries the disc no longer needs", () => 
   );
 });
 
-test("renameMonsters renames data/strings monsters and reports each change", () => {
+test("renameMonsters renames data/mhfu/strings monsters and reports each change", () => {
   const dir = mkdtempSync(path.join(tmpdir(), "monster-names-"));
   try {
-    mkdirSync(path.join(dir, "strings"));
-    const file = path.join(dir, "strings", "en.json");
+    mkdirSync(path.join(dir, "mhfu", "strings"), { recursive: true });
+    const file = path.join(dir, "mhfu", "strings", "en.json");
     writeFileSync(
       file,
       JSON.stringify({ monster: { "1": "Rathian", "86": "Plum Daimyo Hermitaur" } }),

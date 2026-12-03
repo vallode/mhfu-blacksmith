@@ -19,7 +19,7 @@ export type CategoryName = "armor" | "weapons" | "decorations" | "monsters";
 export interface CategoryFile {
   /** Path relative to `data/` (and to the extract output directory). */
   file: string;
-  /** game-data's `equipment-ids.json` view slot; decorations have none and match through `data/items.json`. */
+  /** game-data's `equipment-ids.json` view slot; decorations have none and match through `data/mhfu/items.json`. */
   slot?: EquipmentSlot;
   /** Weapon type of every item in this file (weapons share one ID space across types). */
   weaponType?: string;

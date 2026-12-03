@@ -9,7 +9,7 @@ import fs from "fs";
 import path from "path";
 import { loadMinRanks, type Recipes } from "./lib/min-rank-data";
 import { SCOPES, tierLabel, type Need, type Scope, type Sourced } from "../src/lib/min-rank";
-import { DATA_DIR } from "../src/lib/paths";
+import { DATA_DIR, GAME, GAME_DATA_DIR } from "../src/lib/paths";
 import { readData } from "game-data";
 
 const dataDir = DATA_DIR;
@@ -44,10 +44,10 @@ const row = <T>(f: (scope: Scope) => T, text: (t: T) => string | undefined): Row
   Object.fromEntries(SCOPES.map((s) => [s, text(f(s))]).filter(([, t]) => t));
 
 const recipes = (dir: string, file: string, field: string) =>
-  (readData(dataDir, dir, file) as Record<string, ({ name: string } & Recipes)[]>)[field];
+  (readData(dataDir, GAME, dir, file) as Record<string, ({ name: string } & Recipes)[]>)[field];
 
 const weapons: Record<string, Record<string, Row>> = {};
-for (const file of fs.readdirSync(path.join(dataDir, "weapons"))) {
+for (const file of fs.readdirSync(path.join(GAME_DATA_DIR, "weapons"))) {
   const type = file.replace(/\.json$/, "");
   weapons[type] = Object.fromEntries(
     recipes("weapons", file, "weapons").map((w) => [
@@ -58,7 +58,7 @@ for (const file of fs.readdirSync(path.join(dataDir, "weapons"))) {
 }
 
 const armor: Record<string, Record<string, Row>> = {};
-for (const file of fs.readdirSync(path.join(dataDir, "armor"))) {
+for (const file of fs.readdirSync(path.join(GAME_DATA_DIR, "armor"))) {
   armor[file.replace(/\.json$/, "")] = Object.fromEntries(
     recipes("armor", file, "armor").map((p) => [p.name, row((s) => ranks.armor(p, s), needText)]),
   );
@@ -74,8 +74,10 @@ const decorations: Record<string, Row> = Object.fromEntries(
 // Every material any recipe uses, and where it's first had.
 const materials: Record<string, Row> = {};
 const allRecipes = [
-  ...fs.readdirSync(path.join(dataDir, "weapons")).flatMap((f) => recipes("weapons", f, "weapons")),
-  ...fs.readdirSync(path.join(dataDir, "armor")).flatMap((f) => recipes("armor", f, "armor")),
+  ...fs
+    .readdirSync(path.join(GAME_DATA_DIR, "weapons"))
+    .flatMap((f) => recipes("weapons", f, "weapons")),
+  ...fs.readdirSync(path.join(GAME_DATA_DIR, "armor")).flatMap((f) => recipes("armor", f, "armor")),
   ...recipes(".", "decorations.json", "decorations"),
 ];
 for (const r of allRecipes)

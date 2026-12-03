@@ -11,10 +11,10 @@ import {
   triggerChance,
   type KitchenFile,
 } from "../src/lib/kitchen";
-import { DATA_DIR } from "../src/lib/paths";
+import { DATA_DIR, GAME } from "../src/lib/paths";
 import type { KitchenChef } from "../src/lib/save-store";
 
-const kitchen = encodeKitchen(readData<KitchenFile>(DATA_DIR, "kitchen.json"));
+const kitchen = encodeKitchen(readData<KitchenFile>(DATA_DIR, GAME, "kitchen.json"));
 
 // Gideon's first chef (test/fixtures/MHP2NDG.BIN): type 3 likes Bran (+3).
 const chef: KitchenChef = {

@@ -1,5 +1,5 @@
 /**
- * `data/motion-values.json`'s `gunlance_shells`: the Gunlance's shots by
+ * `data/mhfu/motion-values.json`'s `gunlance_shells`: the Gunlance's shots by
  * shelling type and level, and Wyvern's Fire by level (`tables/shells.ts`).
  * Their power is dealt as it is; their fire goes through the fire hitzone.
  */

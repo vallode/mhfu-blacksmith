@@ -1,12 +1,13 @@
 /**
  * Weapon and armor pages that moved when their gear was renamed: every old
- * name in `data/strings/en.json`'s equipment aliases, as the page key it had
+ * name in `data/mhfu/strings/en.json`'s equipment aliases, as the page key it had
  * ("weapon/<type>/<slug>", "armor/<slot>/<rank>/<slug>") and the slug it has
  * now. `generate-data` writes them to `src/lib/renamed-gear.json`, which the
  * site reads saved picks by, and to `public/_redirects`.
  */
 import { readData, readRawData, readStringsDoc } from "game-data";
 import { ARMOR_SLOTS, WEAPON_TYPES } from "../../src/lib/constants";
+import { GAME } from "../../src/lib/paths";
 import { armorSlugs, slugify } from "../../src/lib/slug";
 
 interface Gear {
@@ -18,13 +19,13 @@ interface Gear {
 
 /** `readData`'s named view leaves IDs out, so the raw records give them. */
 function gear(dataDir: string, file: string, key: "weapons" | "armor"): Gear[] {
-  const raw = readRawData<Record<string, { id: number }[]>>(dataDir, file);
-  const named = readData<Record<string, Gear[]>>(dataDir, file);
+  const raw = readRawData<Record<string, { id: number }[]>>(dataDir, GAME, file);
+  const named = readData<Record<string, Gear[]>>(dataDir, GAME, file);
   return named[key]!.map((g, i) => ({ ...g, id: raw[key]![i]!.id }));
 }
 
 export function renamedGear(dataDir: string): Record<string, string> {
-  const aliases = readStringsDoc(dataDir).aliases ?? {};
+  const aliases = readStringsDoc(dataDir, GAME).aliases ?? {};
   const live = new Set<string>();
   const moved: [string, string][] = [];
 

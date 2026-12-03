@@ -6,6 +6,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { readStringsDoc } from "game-data";
 import { BinaryReader } from "../binary/reader.js";
+import { GAME } from "../game.js";
 import { buildNames, serializeNames } from "../strings/build-names.js";
 import { discMonsterNames, MONSTER_NAME_FILE } from "../strings/monster-names.js";
 import { NAMES_PATH, type NameTables } from "../strings/names.js";
@@ -29,7 +30,7 @@ export async function runNames(options: NamesOptions): Promise<NameTables> {
   const eboot = new BinaryReader(await readFile(path.join(options.unpacked, "eboot.bin")));
   const monsters = discMonsterNames(eboot, messages.tables);
   if (!messages.tables || !monsters) throw new Error(`${messages.rel} has no name tables`);
-  const names = buildNames(messages.tables, monsters, readStringsDoc(options.data));
+  const names = buildNames(messages.tables, monsters, readStringsDoc(options.data, GAME));
   await writeFile(options.out ?? NAMES_PATH, serializeNames(names), "utf-8");
   return names;
 }

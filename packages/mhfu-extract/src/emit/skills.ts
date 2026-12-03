@@ -1,5 +1,5 @@
 /**
- * `data/skills.json`'s trees from the disc: each tree's name, and the skills
+ * `data/mhfu/skills.json`'s trees from the disc: each tree's name, and the skills
  * it activates with the fewest points (either way from zero) that give each.
  * `build-data`'s `skills` target writes them.
  */
@@ -15,7 +15,7 @@ export interface EmittedSkill {
 export interface EmittedSkillTree {
   id: number;
   tree: string;
-  /** Highest points first, as `data/skills.json` lists them. */
+  /** Highest points first, as `data/mhfu/skills.json` lists them. */
   skills: EmittedSkill[];
 }
 

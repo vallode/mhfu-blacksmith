@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readStringsDoc } from "game-data";
 import { defaultDataDir } from "../src/cli/paths.js";
+import { GAME } from "../src/game.js";
 import { buildNames, NameTableError, UNNAMED_MONSTERS } from "../src/strings/build-names.js";
 import type { MessageTable } from "../src/strings/messages.js";
 import { getNameResolver, nameTables, useMonsterNames } from "../src/strings/names.js";
@@ -49,7 +50,7 @@ test("buildNames takes the disc's names, and data/'s where the disc names nothin
 });
 
 test("the committed table names what data/ names, as data/ does", () => {
-  const data = readStringsDoc(defaultDataDir());
+  const data = readStringsDoc(defaultDataDir(), GAME);
   const tables = nameTables();
   for (const [name, kind] of [
     ["ItemID", "item"],

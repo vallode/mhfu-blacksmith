@@ -27,14 +27,15 @@ import {
   type WeaponLike,
   type World,
 } from "../../src/lib/min-rank";
-import { readData } from "game-data";
+import { gameDataDir, readData } from "game-data";
+import { GAME } from "../../src/lib/paths";
 
 export type Recipes = Partial<
   Record<"create_mats" | "improve_mats" | "alternative_create_mats", RecipeLike[] | null>
 >;
 
 export interface MinRanks {
-  /** What a weapon needs, by type (file name in data/weapons) and name. */
+  /** What a weapon needs, by type (file name in data/mhfu/weapons) and name. */
   weapon(type: string, name: string, scope?: Scope): Need | null;
   /** What an armor piece needs, from its create recipes. */
   armor(piece: Recipes, scope?: Scope): Need | null;
@@ -51,8 +52,8 @@ export interface MinRanks {
 }
 
 export function loadMinRanks(dataDir: string): MinRanks {
-  const readJson = <T>(...p: string[]): T => readData(dataDir, ...p);
-  const list = (dir: string) => fs.readdirSync(path.join(dataDir, dir));
+  const readJson = <T>(...p: string[]): T => readData(dataDir, GAME, ...p);
+  const list = (dir: string) => fs.readdirSync(path.join(gameDataDir(dataDir, GAME), dir));
 
   const { index } = buildItemNameIndex(readJson<{ items: ItemRecord[] }>("items.json").items);
   const key = (name: string): string | undefined => {

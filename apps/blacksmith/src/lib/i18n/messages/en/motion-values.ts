@@ -202,7 +202,7 @@ export const motionValues = {
     loadError: "Couldn't load the shots.",
   },
   /**
-   * Move names, by weapon type and the move's key in data/motion-values.json.
+   * Move names, by weapon type and the move's key in data/mhfu/motion-values.json.
    * The disc names none of them; these follow the EU English manual's names
    * ("Using Weapons"), and the community's for the few it leaves out (draw
    * attacks, the Dual Blades' Demon Dance).

@@ -4,14 +4,14 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { compareTiers, SCOPES, STAGES, type Need } from "../src/lib/min-rank";
 import { loadMinRanks, type Recipes } from "../scripts/lib/min-rank-data";
-import { DATA_DIR } from "../src/lib/paths";
+import { DATA_DIR, GAME, GAME_DATA_DIR } from "../src/lib/paths";
 import { readData } from "game-data";
 
 const dataDir = DATA_DIR;
 const ranks = loadMinRanks(dataDir);
 
 const readList = (dir: string, file: string, field: string) =>
-  (readData(dataDir, dir, file) as Record<string, unknown[]>)[field] as ({
+  (readData(dataDir, GAME, dir, file) as Record<string, unknown[]>)[field] as ({
     name: string;
   } & Recipes)[];
 
@@ -38,26 +38,26 @@ const weaponFromNowhere = (type: string, w: Recipes & { improve_from?: unknown }
 
 describe("min rank over the real data", () => {
   it("finds a route for every weapon and armor piece", () => {
-    for (const file of fs.readdirSync(path.join(dataDir, "weapons")))
+    for (const file of fs.readdirSync(path.join(GAME_DATA_DIR, "weapons")))
       for (const w of readList("weapons", file, "weapons"))
         assert.ok(
           ranks.weapon(file.replace(/\.json$/, ""), w.name) ||
             weaponFromNowhere(file.replace(/\.json$/, ""), w),
           `${file}: ${w.name}`,
         );
-    for (const file of fs.readdirSync(path.join(dataDir, "armor")))
+    for (const file of fs.readdirSync(path.join(GAME_DATA_DIR, "armor")))
       for (const p of readList("armor", file, "armor"))
         assert.ok(ranks.armor(p) || unsourcedOnly(p), `${file}: ${p.name}`);
   });
 
   it("never needs more than the last stage the selector offers", () => {
     const last = STAGES.at(-1)!;
-    for (const file of fs.readdirSync(path.join(dataDir, "weapons")))
+    for (const file of fs.readdirSync(path.join(GAME_DATA_DIR, "weapons")))
       for (const w of readList("weapons", file, "weapons")) {
         const needs = ranks.weapon(file.replace(/\.json$/, ""), w.name);
         if (needs) assert.ok(compareTiers(needs.tier, last) <= 0, `${file}: ${w.name}`);
       }
-    for (const file of fs.readdirSync(path.join(dataDir, "armor")))
+    for (const file of fs.readdirSync(path.join(GAME_DATA_DIR, "armor")))
       for (const p of readList("armor", file, "armor")) {
         const needs = ranks.armor(p);
         if (needs) assert.ok(compareTiers(needs.tier, last) <= 0, `${file}: ${p.name}`);
@@ -66,7 +66,7 @@ describe("min rank over the real data", () => {
 
   it("finds a route for every decoration, within the last stage", () => {
     const last = STAGES.at(-1)!;
-    const { decorations } = readData(dataDir, "decorations.json") as {
+    const { decorations } = readData(dataDir, GAME, "decorations.json") as {
       decorations: ({ name: string } & Recipes)[];
     };
     for (const d of decorations) {
@@ -79,7 +79,7 @@ describe("min rank over the real data", () => {
   it("sources materials only decorations use (Power Seed)", () => {
     const deco = (name: string) =>
       (
-        readData(dataDir, "decorations.json") as {
+        readData(dataDir, GAME, "decorations.json") as {
           decorations: ({ name: string } & Recipes)[];
         }
       ).decorations.find((d) => d.name === name)!;
@@ -121,12 +121,12 @@ describe("min rank over the real data", () => {
         if (one) assert.ok(any && compareTiers(any.tier, one.tier) <= 0, `${what} (${scope})`);
       }
     };
-    for (const file of fs.readdirSync(path.join(dataDir, "weapons"))) {
+    for (const file of fs.readdirSync(path.join(GAME_DATA_DIR, "weapons"))) {
       const type = file.replace(/\.json$/, "");
       for (const w of readList("weapons", file, "weapons"))
         check(w.name, (s) => ranks.weapon(type, w.name, s));
     }
-    for (const file of fs.readdirSync(path.join(dataDir, "armor")))
+    for (const file of fs.readdirSync(path.join(GAME_DATA_DIR, "armor")))
       for (const p of readList("armor", file, "armor")) check(p.name, (s) => ranks.armor(p, s));
   });
 });

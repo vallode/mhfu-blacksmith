@@ -7,6 +7,7 @@ import { readData } from "game-data";
 import { writeNamedData } from "../src/build/legacy-data.js";
 import { mergeSkills } from "../src/build/skills.js";
 import { runBuildData } from "../src/cli/build-data.js";
+import { GAME } from "../src/game.js";
 import { emitSkills, skillThresholds } from "../src/emit/skills.js";
 import type { MessageTable } from "../src/strings/messages.js";
 import { readSkillTable, SkillTableError } from "../src/tables/skills.js";
@@ -104,6 +105,7 @@ test("runBuildData writes the disc's skills, and a second run is a no-op", async
     assert.deepEqual(report.skills!.filesWritten, ["skills.json", "strings/en.json"]);
     const written = readData<{ skills: { tree: string; skills: unknown[] }[] }>(
       data,
+      GAME,
       "skills.json",
     );
     assert.deepEqual(

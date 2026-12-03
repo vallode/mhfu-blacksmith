@@ -1,5 +1,5 @@
 /**
- * The Felyne Kitchen, from data/kitchen.json (read from the disc by
+ * The Felyne Kitchen, from data/mhfu/kitchen.json (read from the disc by
  * mhfu-extract, `tables/kitchen.ts` says how the game uses each table):
  *
  * - The chefs on shift (1-5) set the menu: 16 ingredients each, of which the
@@ -43,7 +43,7 @@ export interface Meal {
   taste: number;
 }
 
-/** data/kitchen.json as `readData` gives it. */
+/** data/mhfu/kitchen.json as `readData` gives it. */
 export interface KitchenFile {
   categories: { id: number; name: string }[];
   ingredients: { id: number; name: string; chefs: number; category: number }[];

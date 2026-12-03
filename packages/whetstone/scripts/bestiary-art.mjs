@@ -362,8 +362,9 @@ const FAMILIES = {
 };
 const families = {};
 for (const file of Object.keys(FAMILIES)) {
-  for (const m of JSON.parse(readFileSync(path.join(root, `data/monsters/${file}.json`), "utf8"))
-    .monsters)
+  for (const m of JSON.parse(
+    readFileSync(path.join(root, `data/mhfu/monsters/${file}.json`), "utf8"),
+  ).monsters)
     if (!m.small && m.hitzones && Object.keys(m.hitzones).length) families[m.id] = file;
 }
 const args = process.argv.slice(2);

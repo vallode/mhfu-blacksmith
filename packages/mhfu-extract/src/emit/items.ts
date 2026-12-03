@@ -1,6 +1,6 @@
 /**
  * Maps the item table (`tables/items.ts`) onto the stats in
- * `data/items.json` (schema: `data/schemas/item.schema.json`): each item's
+ * `data/mhfu/items.json` (schema: `data/schemas/item.schema.json`): each item's
  * rarity, carry limit, price, icon shape and tint, by ItemID. Names are the
  * disc's where its message file is read (`strings/skill-item-names.ts`, EU),
  * otherwise the built-in ones (`strings/names.ts`); `build-data` pairs

@@ -75,6 +75,10 @@ Most path flags default to the cache described above (`--unpacked`,
 examples spell out paths they could leave out. From a worktree, run
 `pnpm link:cache` first, or set `MHFU_CACHE`.
 
+`--data` is the repository's `data/` directory. The pipeline reads MHFU
+(`src/game.ts`), and works on that game's part of it, `data/mhfu/`; the
+JSON schemas stay shared in `data/schemas/`.
+
 ```bash
 # from the repo root
 pnpm --filter mhfu-extract unpack  --iso /path/to/mhfu.iso --out .cache/mhfu
@@ -94,7 +98,7 @@ pnpm --filter mhfu-extract messages --unpacked .cache/mhfu --file 4781 --grep Ve
 - `unpack` reads the ISO, decrypts `EBOOT.BIN` and `DATA.BIN`,
   and writes plain files to `--out` (an EBOOT dump, `data-bin/<index>` files
   named via `vendor/fuctool/filelist.csv`, and detected region info).
-- `extract` reads the unpacked directory and produces `data/*.json`-shaped
+- `extract` reads the unpacked directory and produces `data/mhfu/*.json`-shaped
   output plus `EXTRACTION.json` provenance manifest. `--raw` also writes
   numbers-only dumps to `raw/` (sharpness, weapons, gunner, armor, and
   `quests.json`: each quest's header words, raw `RewardTBL` entries,
@@ -139,7 +143,7 @@ pnpm --filter mhfu-extract messages --unpacked .cache/mhfu --file 4781 --grep Ve
 - `quest-flags` searches the unpacked EBOOT and overlays for the table
   that maps quest IDs to their "cleared" bit in a save, and writes
   `quest-flags.json` (or `--out`). See "Save quest flags".
-- `locales` writes `data/locales/<code>.json`: quest, award and kitchen text
+- `locales` writes `data/mhfu/locales/<code>.json`: quest, award and kitchen text
   and names in every language. See "Localized text".
 
 ### Region support: JP and EU equipment both fully wired into `extract`
@@ -433,7 +437,7 @@ the module comments:
 
   HP is `trunc(base HP * hp)`. Furious Rajang's attack and defense are
   multiplied again by a value set at run time. `extract` writes each
-  large monster's row to `data/quests` as `multipliers`, and with `--raw`
+  large monster's row to `data/mhfu/quests` as `multipliers`, and with `--raw`
   the tables to `raw/monsters.json`.
 
 - **Base scale**: the chunk's `+0x40` (f32) is the size the game draws
@@ -482,10 +486,10 @@ against the EU disc, then reviewed:
   rank slot (Dark Piece and Dark Stone, 1072–1074).
 
 Emitted monsters carry their emID, which pairs them with `data/`'s.
-`base_hp` is written to `data/monsters` and shown on the monster page.
+`base_hp` is written to `data/mhfu/monsters` and shown on the monster page.
 `small` marks the game's small monsters (multiplier set 0 above), so the
 Guild Card can keep their hunts apart from large monsters'.
-`tolerances` is written to `data/monsters` too (`siteTolerances`):
+`tolerances` is written to `data/mhfu/monsters` too (`siteTolerances`):
 paralysis, sleep, KO and poison in snake_case keys, `null` where `initial`
 is 0xFFFF (immune). The fourth status is left out until it is identified
 (`initial` 100 or 160 or immune, the rest the same on every monster), and
@@ -701,7 +705,7 @@ lists didn't change when constant loads from game data were turned off.
 
 ### Monster breaks
 
-Each monster's `breaks` (`data/monsters/*.json`) lists the body parts
+Each monster's `breaks` (`data/mhfu/monsters/*.json`) lists the body parts
 behind each of its break rewards. A body part is a hitbox capsule's `part`
 number, and each has a flinch counter (`monster + 0x582 + part * 8`).
 Worked out on the EU disc (vallode/mhfu-blacksmith#121) from the code that
@@ -758,7 +762,7 @@ and checked against savestates:
 ### Monster roars, wind and tremors
 
 Each monster's `roar` (`small`, `large`), `wind` (`weak`, `strong`,
-`dragon`) and `tremor` (`data/monsters/*.json`) are the strongest of each
+`dragon`) and `tremor` (`data/mhfu/monsters/*.json`) are the strongest of each
 it makes, read from the EU disc by `monsters/effects.ts`. They are attack
 objects with no power, and the hunter's hit code (`game_task` EU
 `0x09A6B030`) switches on the row's reaction byte:
@@ -794,7 +798,7 @@ Kushala Daora's wind aura is code with no row and isn't counted.
 
 ### Traps, bombs and meat
 
-Each monster's `item_effects` (`data/monsters/*.json`) says how long a
+Each monster's `item_effects` (`data/mhfu/monsters/*.json`) says how long a
 Pitfall Trap or a Shock Trap holds it and a Flash Bomb blinds it, in ticks (30 a second), or
 `null` where it is immune; whether a Sonic Bomb affects it; and whether it
 eats meat (`null` where it doesn't). `monsters/item-effects.ts` reads them
@@ -899,8 +903,8 @@ skill numbers are activation IDs (see "Skills"): 69 Bomber,
 153-158 Combine Success, 159 Bullet Limit, 160 Alchemy, 194 Trap Master.
 
 `extract` writes `combinations.json` in list order, and `build-data`
-(target `combinations`) writes `data/combinations.json` with each item
-under its `data/items.json` name. `success_rate` is the rate class's,
+(target `combinations`) writes `data/mhfu/combinations.json` with each item
+under its `data/mhfu/items.json` name. `success_rate` is the rate class's,
 before books and skills.
 
 ## 3D models (experimental)
@@ -1030,7 +1034,7 @@ own names; values are model IDs, from which `src/lib/models.ts` rebuilds the
 file paths:
 
 - **Monsters** map by game ID: `emmodel/emNN.pac` is the monster whose
-  `data/monsters` record has ID NN, under its `data/strings` name. IDs
+  `data/mhfu/monsters` record has ID NN, under its `data/mhfu/strings` name. IDs
   without a monster page
   (Veggie Elder, Poogie, ...) are skipped. Each monster also gets
   `monsters/emNN.hitboxes.json` (see "Monster hitboxes"), which needs
@@ -1201,7 +1205,7 @@ unpacked directory; the log says `no hunter: ...` if it can't.
 ## Emit layer
 
 `src/emit/*.ts` maps the raw structs from `src/tables/` onto the exact
-`data/*.json` schema shapes (`data/schemas/*.json`). `emit/index.ts`'s
+`data/mhfu/*.json` schema shapes (`data/schemas/*.json`). `emit/index.ts`'s
 `emitAll(reader)` runs every module and returns a `{ "<path relative to
 data/>": <schema-shaped content> }` map; `writeEmitOutput(outDir, output)`
 persists that to disk. `src/cli.ts`'s `extract` subcommand runs this (plus
@@ -1330,7 +1334,7 @@ and parses every real quest file (`listQuestFiles()` filters `DATA.BIN`'s
 564 `mission_jpn/*.mib` entries down to the 551 real `m#####.mib` quests,
 excluding the 13 `level*.mib` files, which are the quest board, not
 quests: see "Quest text"). `src/emit/quests.ts`'s `emitQuestsFile(parsedQuests)` then maps
-them onto `data/quests/{village,guild,training-school,treasure-hunting}.json`
+them onto `data/mhfu/quests/{village,guild,training-school,treasure-hunting}.json`
 (and the downloadable quests onto `event.json`/`challenge.json`: see
 "Downloadable quests")
 (schema: `data/schemas/quest.schema.json`) — the first `data/` category this
@@ -1384,7 +1388,7 @@ comments — the only place any vendored source names these IDs.
 
 **Quest board text follows the disc.** The JP disc points every language
 slot at the Japanese text, so a JP run gives Japanese `title`/`goal`/
-`fail`/`details`/`client`. The committed `data/quests/` comes from the EU
+`fail`/`details`/`client`. The committed `data/mhfu/quests/` comes from the EU
 disc, whose text is English. Every other quest field is in English,
 named by ID as equipment is.
 
@@ -1396,7 +1400,7 @@ them out online, and the game kept each download in one of six slots in
 the save (`MHP2NDG.BIN`, game layer decrypted: `0x142300` onwards, `0x6810`
 bytes a slot, each wrapped in `QuestCipher` with the quest's file name,
 `m60035.mib`, after it). `extract --dlc <source>` and `locales --dlc
-<source>` add them, emitted as `data/quests/event.json` and
+<source>` add them, emitted as `data/mhfu/quests/event.json` and
 `challenge.json` (`hub` `event` and `challenge`). Without `--dlc`,
 neither file is written, so `build-data` leaves the committed ones alone.
 
@@ -1505,7 +1509,7 @@ picks from (see "Arena sets" below). `QuestScript` isn't emitted (see
 
 `src/quests/gathering.ts` reads a quest's mining, gathering and bug
 catching points, and `src/emit/gathering.ts` writes them, with the
-fishing points below, to `data/gathering.json` (schema:
+fishing points below, to `data/mhfu/gathering.json` (schema:
 `data/schemas/gathering.schema.json`). randomfu's `gathering` shuffle edits
 the same tables.
 
@@ -1530,7 +1534,7 @@ u16 table, u16 most gathers, u16 type, u16 fewest gathers`), ending at
   (Forest and Hills has 12, its list 13). Some lists have a spare slot
   after the last area (Snowy Mountains, Desert).
 - **Shared sets**: quests on one map and rank almost always have the same
-  points, so `data/gathering.json` holds each distinct set once with the
+  points, so `data/mhfu/gathering.json` holds each distinct set once with the
   quests that use it: 87 sets for the 540 emitted EU quests. Most maps
   have one per rank, plus one for each Treasure Hunting or Training School
   quest there and a few gathering quests' own (Great Ore Discovery, A
@@ -1547,7 +1551,7 @@ under the area whose stage the map's stage list names.
   -1, and the stage's pointer list points at each in `MissionRankId` order:
   EASY, LOW, HIGH, TREASURE, TRAINING, G. Fish weights add up to 100, so
   they're the chance per catch. `FishId` maps to the item IDs in
-  `data/items.json`; fish 0 (nothing) isn't written.
+  `data/mhfu/items.json`; fish 0 (nothing) isn't written.
 - **Finding it**: the pointer list moves between stages, so it's found by
   shape: six pointers into the overlay, then a zero word, each to a table
   whose weights add up to 100. A stage with no fishing has no such list.
@@ -1562,7 +1566,7 @@ under the area whose stage the map's stage list names.
   pointer list, but its first three are the Fishing Pier's levels. The
   Casting Machine is a 19-row `{ u16 item, u8 chance, u8 amount }` table
   in `game_sub.ovl`, found by its shape and 100 total. `emit/farm.ts`
-  writes both to `data/farm.json` as `fishing` points; their per-restock
+  writes both to `data/mhfu/farm.json` as `fishing` points; their per-restock
   counts aren't known, so those are null.
 
 ### Area maps
@@ -1606,7 +1610,7 @@ pixel = (local + stageOrigin) * zoom / size * 150 + (1 - zoom) * 76
 
 `src/emit/items.ts` writes each item's name, rarity, carry limit, price, icon
 and colour to `items.json`, and `build-data` writes them into
-`data/items.json` and `data/strings/en.json` by ID (`src/build/items.ts`),
+`data/mhfu/items.json` and `data/mhfu/strings/en.json` by ID (`src/build/items.ts`),
 adding any item the files lack and keeping a renamed one's old name as an
 alias. The stats are from the EBOOT's item table (`src/tables/items.ts`).
 `item-icons` writes the icons themselves (see below).
@@ -1622,9 +1626,9 @@ alias. The stats are from the EBOOT's item table (`src/tables/items.ts`).
   the last ItemID, 1260 (treasure, Felyne and arena items); entry 1261 is
   unrelated data.
 - **Rarity** (`+2`, u8) is 0-based like the equipment tables'. Before the
-  disc, `data/items.json` had rarity from community lists on 1017 items: the
+  disc, `data/mhfu/items.json` had rarity from community lists on 1017 items: the
   disc agrees on 1016. The other is DragonslyrJewel (lists 5, disc 4, as in
-  `data/decorations.json`).
+  `data/mhfu/decorations.json`).
 - **Carry limit** (`+3`, u8): Potion 10, Whetstone 20, Pierce S Lv1 60, most
   materials 99. Normal S Lv1, which is unlimited, has 255.
 - **Price** (`+12`, u32): the shops' buy price (see "Shops"). The u32 at
@@ -1639,7 +1643,7 @@ alias. The stats are from the EBOOT's item table (`src/tables/items.ts`).
   not this palette, so equipment keeps the site's own icons.
 - **Palette**: 11 u32s (R, G, B, 1) by colour index: white, red, green, blue,
   yellow, purple, cyan, orange, pink, an empty slot no item uses, gray.
-  Written as `colors` in `data/items.json`, and kept as the site's
+  Written as `colors` in `data/mhfu/items.json`, and kept as the site's
   `--color-item-*` tokens (`scripts/validate.ts` checks they match).
 - **Sprites**: the game looks an icon up in two u16 lists of 56 (24x24, then
   16x16; game code at vaddr `0x088303b8`), which index the UI sprite table
@@ -1652,13 +1656,13 @@ alias. The stats are from the EBOOT's item table (`src/tables/items.ts`).
   `apps/blacksmith/public/images/item-<icon>.png`, skipping the shapes that
   fall back to the "?". The site draws them like its other sprites, tinted
   with the item's colour.
-- The three placeholder IDs (`placeholder` in `data/items.json`) get no
+- The three placeholder IDs (`placeholder` in `data/mhfu/items.json`) get no
   stats.
 
 ### Skills
 
 `src/emit/skills.ts` writes `skills.json` (EU only), and `build-data`'s
-`skills` target writes it into `data/skills.json` and the `skill` and
+`skills` target writes it into `data/mhfu/skills.json` and the `skill` and
 `skill_activation` strings by `SkillID` (`src/build/skills.ts`).
 
 - **Names**: table 0 of message file 19. A tree's is at 806 + its `SkillID`,
@@ -1669,7 +1673,7 @@ alias. The stats are from the EBOOT's item table (`src/tables/items.ts`).
   none). Each activation is written once, at the fewest points that give it.
 - **Torso Up** (tree 1) has no row, as the code handles it; it is written
   with one skill, its own name, at 10 points.
-- Trees keep the order of `data/skills.json`. Skills have no aliases, so
+- Trees keep the order of `data/mhfu/skills.json`. Skills have no aliases, so
   `apps/blacksmith`'s `currentSkillName` (`src/lib/search-link.ts`) reads
   the spellings older links and saved forms used.
 
@@ -1679,7 +1683,7 @@ alias. The stats are from the EBOOT's item table (`src/tables/items.ts`).
 piece's name by ID, from tables 3 (melee), 5 (ranged), 7, 9, 11, 13 and 15
 (helmet to leggings) of message file 19. The US disc's names are the same.
 `build-data`'s `equipment-names` target renames the strings in
-`data/strings/en.json` to them, keeping each old name as an alias
+`data/mhfu/strings/en.json` to them, keeping each old name as an alias
 (`src/build/equipment-names.ts`); slots the disc calls `dummy` keep their
 committed names. The other files `extract` writes name equipment from the
 built-in table; `build-data` goes by their IDs.
@@ -1702,7 +1706,7 @@ reads it, in the browser builds through their `node:fs` shim.
 
 `names` writes it from an unpacked EU disc (message file 19 and the EBOOT's
 monster name table). Where the disc calls a slot `dummy` (other releases'
-gear and items), `data/strings/en.json`'s name stands in, so rerun it after
+gear and items), `data/mhfu/strings/en.json`'s name stands in, so rerun it after
 renaming something there:
 
 ```sh
@@ -1712,7 +1716,7 @@ pnpm --filter mhfu-extract names
 ### Shops
 
 `src/shops/shops.ts` finds the shops' stock in `overlay/lobby_task.ovl`,
-and `src/emit/shops.ts` writes it to `data/shops.json` (schema:
+and `src/emit/shops.ts` writes it to `data/mhfu/shops.json` (schema:
 `data/schemas/shop.schema.json`). Research scans in randomfu
 (since removed) found the layout, and its `shops` shuffle edits it.
 
@@ -1752,7 +1756,7 @@ and `src/emit/shops.ts` writes it to `data/shops.json` (schema:
   the order of the EBOOT's armor arrays (leg, head, chest, arm, waist,
   `ARMOR_CATEGORY`): every list opens with the Mafumofu set, one piece of
   each. randomfu's `weapons` and `armor` shuffles edit the entries; the
-  store isn't in `data/shops.json` yet.
+  store isn't in `data/mhfu/shops.json` yet.
 
 ### Monster size
 
@@ -1827,7 +1831,7 @@ thresholds; the rest are zero.
 - Records are u16 percents in the save, at the character's `+0x40e0`
   (largest) and `+0x4194` (smallest).
 
-`extract` writes `base_size` and `crowns` into `data/monsters/`, each
+`extract` writes `base_size` and `crowns` into `data/mhfu/monsters/`, each
 quest's roll range as `monster_size` (`modifier`, `min`, `max`, and
 `fixed_until_flag` for the story quests above), and each crowned large
 monster's chance of a mini, silver or gold crown size in that quest as its
@@ -1853,7 +1857,7 @@ Before this, randomfu could only scale size per species
 into English message file 19's table 0; `0x089AC65C` just before it gives
 its species' name instead (Pink Rathian is "Rathian"). `extract` names
 monsters with it everywhere, and writes the names to `monster-names.json`,
-which `build-data` copies into `data/strings` by ID. The game abbreviates
+which `build-data` copies into `data/mhfu/strings` by ID. The game abbreviates
 three ("Ash Lao-Shan Lung", "Plum D.Hermitaur", "Terra S.Ceanataur"), as
 its quest text does, and calls five subspecies by their base monster's
 name (Crimson and White Fatalis, Scarred Yian Garuga, Rusted Kushala
@@ -2094,7 +2098,7 @@ Every ID is a real piece of equipment. Eleven are training-only, with no
 record in `data/`: Rookie Knife (melee 464) and the ten Piercings (helmets
 240-249, Silence Piercing to Echo Piercing: rarity 1, defense 10, price
 0). Their names come from the disc into
-`data/strings/en.json` with the quest file (game-data's `writeData`).
+`data/mhfu/strings/en.json` with the quest file (game-data's `writeData`).
 
 ### Save quest flags
 
@@ -2153,7 +2157,7 @@ Neither search reads MIPS code, so a mapping computed only in code
 
 ## Localized text
 
-The site shows game text in other languages from `data/locales/<code>.json`
+The site shows game text in other languages from `data/mhfu/locales/<code>.json`
 (schema `data/schemas/locale.schema.json`, read by the site's
 `src/lib/i18n/game-text.ts`): names keyed by the site's English name per
 kind (`weapon`, `armor`, `item`, `monster`, `skill`, `decoration`, `map`),
@@ -2161,7 +2165,7 @@ quest board text (`title`, `goal`, `fail`, `details`, `client`) keyed by
 quest ID, and the Guild Card awards' `name` and `description` keyed by award
 index (EU disc only; `docs/awards.md`), and the Felyne Kitchen's text under
 `kitchen` (`skill`, `skill_description`, `ingredient`, `category`, `taste`,
-`chef_name`), keyed by the record's id in `data/kitchen.json` (EU disc only;
+`chef_name`), keyed by the record's id in `data/mhfu/kitchen.json` (EU disc only;
 `src/strings/kitchen.ts`). Only text that differs from English is written.
 `pnpm generate-data` drops entries
 whose English key isn't in `data/`. The EU disc (ULES01213) has German, French, Spanish and Italian
@@ -2193,7 +2197,7 @@ disc every slot points at the same Japanese text, which becomes `ja`.
 What's confirmed and what isn't:
 
 - Confirmed: the first slot is English on the EU disc (it is the committed
-  `data/quests/` text), all slots alias one Japanese text on the JP disc,
+  `data/mhfu/quests/` text), all slots alias one Japanese text on the JP disc,
   and quest text is UTF-8 on both.
 - Confirmed by the first EU run (2026-11-10): the slots hold English,
   English, German, French, Spanish, Italian and English, as quest.hexpat
@@ -2226,21 +2230,21 @@ tables has a different number of strings from English's.
 A name is written when it differs from English, and not for slots the disc
 calls `dummy` in English. Game IDs map to the site's names through the repo's
 own tables (`src/locales/names.ts`): the weapon and armor records,
-`data/items.json` (name and aliases) for items, decorations through their
-item ID, and `data/skills.json` plus `overlay/skill-name-aliases.json` for
+`data/mhfu/items.json` (name and aliases) for items, decorations through their
+item ID, and `data/mhfu/skills.json` plus `overlay/skill-name-aliases.json` for
 skills. Monster and map names aren't written. The JP disc's names aren't
 read; its quest text becomes `ja`.
 
 ## Building `data/` from the disc
 
-`data/armor/*.json`, `data/weapons/*.json`, `data/decorations.json`,
-`data/items.json`, `data/skills.json`, `data/quests/*.json`, `data/gathering.json`, `data/shops.json`,
-`data/combinations.json` and the hitzones and drops in `data/monsters/*.json`
+`data/mhfu/armor/*.json`, `data/mhfu/weapons/*.json`, `data/mhfu/decorations.json`,
+`data/mhfu/items.json`, `data/mhfu/skills.json`, `data/mhfu/quests/*.json`, `data/mhfu/gathering.json`, `data/mhfu/shops.json`,
+`data/mhfu/combinations.json` and the hitzones and drops in `data/mhfu/monsters/*.json`
 are generated from an EU (ULES01213) disc with `build-data`. The disc is the source of truth for every field it holds.
 Every field it doesn't hold is kept from the committed files.
 
-**The files' shape.** Records in `data/` carry their game IDs and refer to
-each other by ID; names and quest text are in `data/strings/en.json` (see
+**The files' shape.** Records in `data/mhfu/` carry their game IDs and refer to
+each other by ID; names and quest text are in `data/mhfu/strings/en.json` (see
 `packages/game-data`). `build-data` works on the named view game-data's
 `readData` gives, which spells every reference out in English as the
 files did before, and writes with `writeData`, which turns the names back
@@ -2261,7 +2265,7 @@ refers by (`itemId`, `monsterId`, `skillId`, `improveFromIds`, …).
 and drops them, so `compare`, `diff` and `build-data` never turn a disc name
 back into an ID: how `extract` spells a name doesn't matter to them. A site
 item's ID is on its record (armor, weapons, listed per slot by game-data's
-`equipment-ids.json` view) or comes from `data/items.json` (decorations,
+`equipment-ids.json` view) or comes from `data/mhfu/items.json` (decorations,
 materials). On the EU disc every committed armor piece, weapon and
 decoration pairs.
 
@@ -2288,7 +2292,7 @@ recipe on the disc. Quests, gathering points and shops are copied
 through (see "Material names").
 
 **Material names.** Materials, drops and quest supply and reward items are
-item IDs on disk, so they always show the game's own item name (`data/items.json` `name`),
+item IDs on disk, so they always show the game's own item name (`data/mhfu/items.json` `name`),
 never the spelling the committed files used: "Fire Stone"
 is written "Firestone", "Elder Drgn Bone" "Eldr Dragon Bone". The game
 caps item names at 16 characters, so many are abbreviated, and the site
@@ -2296,7 +2300,7 @@ pads them to that width when it renders them. `build-data` renames every
 material in the files it writes, including fields it doesn't take (weapon
 `alternative_create_mats`) and items with no disc match. Quests, gathering
 points and shops are copied through with each item under that name (by the ID `extract` writes beside it), then
-written as item IDs. Old site spellings stay in `data/strings/en.json` as
+written as item IDs. Old site spellings stay in `data/mhfu/strings/en.json` as
 item `aliases`, so they still resolve to an item. This replaced an earlier table that respelled
 the disc's names to match the committed files, which spelled about 240
 items differently in armor and weapon recipes.
@@ -2438,7 +2442,7 @@ maps the site's old skill spellings (`"Defence"`, `"Load"`,
 reported as a mismatch, and `build-data` uses it to write disc skills back
 in the site's spelling. `data/` now names every skill tree by its
 `SkillID` name, so on committed data it changes nothing; the old
-spellings stay as skill aliases in `data/strings/en.json`. `extract` output is unchanged. See the module doc
+spellings stay as skill aliases in `data/mhfu/strings/en.json`. `extract` output is unchanged. See the module doc
 comment for how each entry was chosen.
 
 `material-styles.json` holds hand-picked material icon styles by item ID
@@ -2465,7 +2469,7 @@ buffers (no game files needed/included) — the `emit/*.test.ts` fixtures in
 particular reproduce exact real byte values from a decrypted JP EBOOT
 (e.g. the real "Carbalite Sword"/"Leather Helm"/"Paralysis Jewel" entries;
 `test/emit-armor.test.ts` checks the first real piece of every armor slot
-against `data/armor/` through both the JP and EU paths),
+against `data/mhfu/armor/` through both the JP and EU paths),
 so they double as a regression check that those disc values keep producing
 the same output. Every table reader's byte offsets have additionally been
 validated by hand against a real decrypted JP EBOOT (not part of this repo,

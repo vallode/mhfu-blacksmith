@@ -1,6 +1,6 @@
 /**
  * Maps the Felyne Kitchen's tables (`tables/kitchen.ts`) and text
- * (`strings/kitchen.ts`) onto `data/kitchen.json` (schema:
+ * (`strings/kitchen.ts`) onto `data/mhfu/kitchen.json` (schema:
  * `data/schemas/kitchen.schema.json`), in its named view: names inline, as
  * `@mhfu/game-data`'s `hydrate` gives them back.
  */

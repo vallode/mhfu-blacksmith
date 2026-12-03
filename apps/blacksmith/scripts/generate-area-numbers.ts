@@ -1,6 +1,6 @@
 /**
  * Works out the number the game's map art prints for each of a map's areas.
- * data/gathering.json and the quests' monster spawns number areas by their
+ * data/mhfu/gathering.json and the quests' monster spawns number areas by their
  * place in the map's stage list, which isn't the number on the art (the
  * Jungle's 6th stage is its area 9), and the game keeps no table of them: the
  * numerals are only drawn into the map art. So this reads the numerals off
@@ -17,7 +17,7 @@ import fs from "fs";
 import path from "path";
 import sharp from "sharp";
 import { readData } from "game-data";
-import { DATA_DIR } from "../src/lib/paths";
+import { DATA_DIR, GAME, GAME_DATA_DIR } from "../src/lib/paths";
 import { mapTextures } from "../src/lib/area-maps";
 import { SECRET_AREA } from "../src/lib/area-numbers";
 import type { GatheringFile } from "../src/lib/item-places";
@@ -287,7 +287,7 @@ function assign(cost: number[][]): number[] {
 }
 
 async function main() {
-  const gathering = readData<GatheringFile>(DATA_DIR, "gathering.json");
+  const gathering = readData<GatheringFile>(DATA_DIR, GAME, "gathering.json");
   const out: Record<string, number[]> = {};
   const centroids = new Map<string, Map<number, [number, number][]>>();
   const add = (texture: string, area: number, p?: [number, number]) => {
@@ -309,8 +309,8 @@ async function main() {
   // Monsters spawn in areas without gathering points too (the Arena's, the
   // Snowy Mountains' summit), so their places count as well.
   const textures = mapTextures(gathering);
-  for (const file of fs.readdirSync(path.join(DATA_DIR, "quests")).sort()) {
-    const { quests } = readData<{ quests: QuestSpawns[] }>(DATA_DIR, "quests", file);
+  for (const file of fs.readdirSync(path.join(GAME_DATA_DIR, "quests")).sort()) {
+    const { quests } = readData<{ quests: QuestSpawns[] }>(DATA_DIR, GAME, "quests", file);
     for (const quest of quests) {
       const texture = quest.map ? textures.get(quest.map) : undefined;
       if (!texture) continue;

@@ -1,7 +1,7 @@
 /**
  * Builds `names-en.json` (`names.ts`) from an EU disc's message file 19 and
  * monster names. Where the disc names nothing (other releases' gear and
- * items are `dummy` on it), `data/strings/en.json`'s name stands in, so an
+ * items are `dummy` on it), `data/mhfu/strings/en.json`'s name stands in, so an
  * ID that holds something on any release has a name.
  */
 import type { StringsDoc, StringKind } from "game-data";

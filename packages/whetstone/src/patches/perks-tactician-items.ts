@@ -8,7 +8,7 @@
  * - `combine(object, &amount, hunter, item1, item2, 0)` (EU 0x0885B82C)
  *   asks its rate function (EU 0x0885BDAC) for the recipe's chance, then
  *   rolls `(rand16 mod 100) < rate`. The rate is a signed byte. Flash Bomb's
- *   recipe is items 63 and 252, Sonic Bomb's 35 and 266 (data/combinations.json).
+ *   recipe is items 63 and 252, Sonic Bomb's 35 and 266 (data/mhfu/combinations.json).
  *   An owned Tactician answers the rate call with 100 for those two pairs.
  * - The bomb spawner (EU 0x09B82110) asks `has_skill(hunter, 0x45)`
  *   (Bombardier) at EU 0x09B82504, then scales the bomb's power (+0x1E) by
