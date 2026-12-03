@@ -25,6 +25,15 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2026.12.03.13",
+    savesCarryOver: true,
+    changes: [
+      {
+        text: "The Gallery's monster scenes play from the title screen again: starting one before you loaded a save could crash the game.",
+      },
+    ],
+  },
+  {
     version: "2026.12.03.12",
     savesCarryOver: true,
     changes: [

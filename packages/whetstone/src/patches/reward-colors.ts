@@ -2,8 +2,7 @@
  * Reward screen categories (baked in): tints each occupied quest reward cell's
  * 22x22 background by where it came from (Quest, Bonus, Capture, Break, Pact)
  * and draws a matching source label above the reward box for the hovered slot.
- * The blob code is `blob/reward-colors.c`, on hook 8 (four `afterSave: true`
- * direct calls, so zero cave words) and the pad hook.
+ * The blob code is `blob/reward-colors.c`, on hook 8 (four calls) and the pad hook.
  *
  * What the game does (EBOOT code, EU addresses; matched by signature across discs):
  *
@@ -121,7 +120,7 @@ const GRID_EXACT: readonly [number, number][] = [
 
 export interface RewardColors {
   externs: Record<string, number>;
-  /** Always-unique hook 8 calls (all `afterSave: true`, zero cave cost). */
+  /** Always-unique hook 8 calls. */
   calls: {
     roll: HookCall;
     capBreak: HookCall;
@@ -226,10 +225,10 @@ export function prepareRewardColors(
       rf_reward_cap_prob: capProb,
     },
     calls: {
-      roll: { call: rollCall, target: jumpTarget(at(rollCall), rollCall), afterSave: true },
-      capBreak: { call: capBreakCall, target: capBreak, afterSave: true },
-      capPick: { call: capPickCall, target: picker, afterSave: true },
-      grid: { call: gridCall, target: jumpTarget(at(gridCall), gridCall), afterSave: true },
+      roll: { call: rollCall, target: jumpTarget(at(rollCall), rollCall) },
+      capBreak: { call: capBreakCall, target: capBreak },
+      capPick: { call: capPickCall, target: picker },
+      grid: { call: gridCall, target: jumpTarget(at(gridCall), gridCall) },
     },
   };
 }

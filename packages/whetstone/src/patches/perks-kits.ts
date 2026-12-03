@@ -21,9 +21,6 @@
  *   counts the tool there.
  * - A completed gather's item roll is the call the gathering track hooks (EU
  *   0x09AAAB28); the hand-off counts it there.
- *
- * All five new hook-8 calls are in `game_task`, so they cost the code cave
- * nothing (three words each outside it, none here).
  */
 import type { LoadedOverlay } from "../game/load.js";
 import type { HookCall } from "./game-hooks.js";

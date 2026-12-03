@@ -18,8 +18,8 @@ export const BLOB = 0x09d65500;
 /**
  * A small EBOOT with everything the patch looks for, laid out as the game's:
  * the compaction, the save's setup and its one caller, seven card loops (one
- * with the free count), the two save loads, the new character's clear, and
- * the imports. `arenas` gives each caller of the save setup its arena.
+ * with the free count), the arena's setup at boot, the two save loads, the
+ * new character's clear, and the imports. `arenas` gives each caller of the save setup its arena.
  */
 export function syntheticGame(arenas: number[] = [0x08a8c500], s0Between = false) {
   const VADDR = 0x08804000;
@@ -40,8 +40,9 @@ export function syntheticGame(arenas: number[] = [0x08a8c500], s0Between = false
   const jal = (target: number) => (0x0c000000 | ((target >>> 2) & 0x03ffffff)) >>> 0;
   const memcpy = vaddr(0x0);
   const memset = vaddr(0x10);
+  const bootSetup = vaddr(0x20);
 
-  // Imports: one library with the loader's five NIDs.
+  // Imports: one library with the loader's NIDs.
   const names = Object.keys(NIDS);
   const nids = Object.values(NIDS);
   put(0x100 + 0x2c, [vaddr(0x140), vaddr(0x154)]);
@@ -91,6 +92,7 @@ export function syntheticGame(arenas: number[] = [0x08a8c500], s0Between = false
     ]);
   const loadSites = [0x400, 0x440];
   for (const at of loadSites) fn(at, [0x24451000, 0x3c020006, jal(memcpy), 0x3446a938]);
+  fn(0x4c0, [0x3c020083, jal(bootSetup), 0x3445c000]);
   fn(0x480, [0x26044a58, 0x00002821, jal(memset), 0x34462d00]);
 
   // The compaction: its signature, then its last two words.
@@ -110,8 +112,10 @@ export function syntheticGame(arenas: number[] = [0x08a8c500], s0Between = false
     OFFSET,
     memcpy,
     memset,
+    bootSetup,
     stubs,
     loadSites: loadSites.map(vaddr),
     newGameSite: vaddr(0x480),
+    bootSite: vaddr(0x4c0),
   };
 }
