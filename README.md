@@ -1,10 +1,11 @@
 ![Monster hunter freedom unite blacksmith](/apps/blacksmith/public/images/blacksmith-scaled.png)
 
-# MHFU - Blacksmith
+# Vallode's FU Mods and Tools
 
-Detailed weapon trees, armor lists, and monster information for Monster Hunter Freedom Unite / P2G in the style of the in-game UI!
+- [MHFU Blacksmith](https://mhfu.vallode.com/) - Detailed weapon trees, armor lists, and monster information for Monster Hunter Freedom Unite / P2G in the style of the in-game UI!
+- [MHFU Whetstone](https//whetstone.vallode.com/) - A overhaul mod for FU.
 
-![Screenshot of the website](/apps/blacksmith/public/images/screenshot.png)
+This project makes heavy use of AI/LLMs, if you want more information feel free to ask me, if that is not your thing that's perfectly fine!
 
 ## Credits
 
@@ -17,7 +18,10 @@ Thank you to all the people below, and anyone I missed, for the invaluable help 
 - Danzell
 - Darkcola
 - Emanon
+- endurance_2.0
+- FUC contributors
 - Hay_AJ
+- HeadHunter
 - Hunsterverse contributors
 - Ice Cream
 - Jely
@@ -26,7 +30,9 @@ Thank you to all the people below, and anyone I missed, for the invaluable help 
 - lirkas
 - Mustard
 - rafaellum
+- sarissa
 - Shiro
+- TrebReal
 - Vid (Firaga)
 - WillTheHunter
 - Yaas
