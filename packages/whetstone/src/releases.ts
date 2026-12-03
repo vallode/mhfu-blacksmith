@@ -25,12 +25,30 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
-    version: "2026.12.03.4",
+    version: "2026.12.03.5",
     savesCarryOver: true,
     changes: [
       {
         option: "monsterAi.scent",
         text: "New: Khezu hunts by scent. Khezu and Red Khezu notice you from any side, and Smoke Bombs do nothing to them. A Dung Bomb takes their nose away: they finish their move, then search for you for 10 seconds, unless you hit them. Each one after that works for less time.",
+      },
+    ],
+  },
+  {
+    version: "2026.12.03.4",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "pact.enabled",
+        text: "No supply box empties long supply boxes whole, where half of one could stay, but leaves the quest's key items (Paw Passes, Ballista and Cannon shot, and items the quest's objectives ask for). It isn't offered on gathering quests, in Treasure Hunting or where the box holds only key items.",
+      },
+      {
+        option: "pact.enabled",
+        text: "The Lost pouch jackpot now really empties the pouch you hunt with; it isn't offered with an empty pouch.",
+      },
+      {
+        option: "guild.perks",
+        text: "Second Look draws a pact card a new reward where no other penalty fits the quest, as on a gunner's gathering quests, where it did nothing.",
       },
     ],
   },

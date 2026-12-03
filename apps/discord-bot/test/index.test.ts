@@ -85,7 +85,8 @@ describe("the commands", () => {
       }
       assert.match(c.name, /^[a-z]{1,32}$/);
       assert.ok(c.description.length <= 100, c.name);
-      for (const o of c.options) assert.ok(o.description.length <= 100, `${c.name} ${o.name}`);
+      for (const o of "options" in c ? c.options : [])
+        assert.ok(o.description.length <= 100, `${c.name} ${o.name}`);
     }
   });
 });

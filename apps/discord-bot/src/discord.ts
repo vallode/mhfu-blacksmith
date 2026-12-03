@@ -45,7 +45,6 @@ export const ButtonStyle = {
 
 export const OptionType = {
   String: 3,
-  Role: 8,
 } as const;
 
 /** Only the asker sees the message. */
