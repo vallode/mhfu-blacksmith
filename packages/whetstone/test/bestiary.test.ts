@@ -170,7 +170,7 @@ test("a disc whose Monster List code doesn't match gets no Bestiary, and says wh
   assert.equal(typeof broken(BESTIARY_LIST.referenceDraw + 0xa0, 0), "string");
 });
 
-const BLOB = 0x099a1820;
+const BLOB = 0x09d65500;
 const HOOKS = 0x08901d38;
 const SAVE = 0x09999c60;
 const MENU_OBJECT = 0x09a04ba0;

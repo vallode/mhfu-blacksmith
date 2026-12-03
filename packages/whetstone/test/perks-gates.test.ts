@@ -9,7 +9,7 @@ import { PERKS_NPC, perksObjects } from "../src/patches/perks.js";
 import { prepareGates } from "../src/patches/perks-gates.js";
 import { Cpu } from "./mips-cpu.js";
 
-const BLOB = 0x099a1820;
+const BLOB = 0x09d65500;
 const HOOKS = 0x08901d38;
 const SAVE = 0x09999c60;
 const PAD_READ = 0x0890e120;

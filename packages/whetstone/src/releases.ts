@@ -25,7 +25,7 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
-    version: "2026.12.03.12",
+    version: "2026.12.03.13",
     savesCarryOver: true,
     changes: [
       {
@@ -35,6 +35,15 @@ export const RELEASES: readonly Release[] = [
       {
         option: "pact.enabled",
         text: "On gathering quests, pacts mostly pay what you can gather there (ores, bugs, mushrooms) and equipment made from it, not the parts and equipment of a large monster that happens to be about. Hard pacts there can pay a pile of what you gather, such as 10 Mellanje Ore.",
+      },
+    ],
+  },
+  {
+    version: "2026.12.03.12",
+    savesCarryOver: true,
+    changes: [
+      {
+        text: "Your Guild Cards are safe: the game keeps 95 received cards, where it used to keep 3 and lose the rest. Cards an earlier version already dropped don't come back. Don't go back to an earlier version with this save: it drops all but 3 again.",
       },
     ],
   },

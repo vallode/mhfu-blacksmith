@@ -687,18 +687,14 @@ function droppable(): void {
 /**
  * For testing in game, from the address: `?poogie-test` makes a happy Poogie
  * always give the rarest reward, `?perks-board` opens the Guild perks' design
- * board at the Guild Hall Felyne, `?pact-test` starts the Hunter's Pact's
- * milestones and Guild Points high, `?loader-demo` adds the code loader's demo,
- * and `?loader-memory` puts the loader's blob in memory it allocates instead
- * of Guild Card slots. None is for play.
+ * board at the Guild Hall Felyne, and `?pact-test` starts the Hunter's Pact's
+ * milestones and Guild Points high. None is for play.
  */
 const params = new URLSearchParams(location.search);
 const testing = {
   poogieTest: params.has("poogie-test"),
   perksBoard: params.has("perks-board"),
   pactTest: params.has("pact-test"),
-  loaderDemo: params.has("loader-demo"),
-  loaderMemory: params.has("loader-memory"),
 };
 
 function outputName(file: File): string {

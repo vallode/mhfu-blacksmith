@@ -1,15 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { DEMO_OBJECTS } from "../src/blob/demo-object.js";
+import { DEMO_OBJECTS } from "./demo-object.js";
 import { BLOB_MAGIC, HEADER, decodeObjects, linkBlob } from "../src/blob/link.js";
 import type { LoadedOverlay } from "../src/game/load.js";
 import {
   BLOB_DEVICE_PATH,
   BLOB_ISO_PATH,
-  BLOB_MEMORY_ADDRESS,
-  BLOCK_NAME,
-  MEMORY_KEPT_CARDS,
-  MEMORY_STATUS,
+  BLOB_ROOM,
   NIDS,
   REASON,
   STATUS,
@@ -18,14 +15,13 @@ import {
   findImports,
   findSites,
   type Imports,
-  type MemoryImports,
 } from "../src/patches/code-loader.js";
 import {
   CARD_BYTES,
   CARDS,
   GAME_CARDS,
-  GuildCardSpace,
-  guildCardSpace,
+  KEPT_CARDS,
+  prepareGuildCardSpace,
 } from "../src/patches/guild-card-space.js";
 import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
 import {
@@ -39,10 +35,9 @@ import {
 } from "../src/patches/game-hooks.js";
 import { PICKER_SIGNATURE, poogieObjects } from "../src/patches/poogie-luck.js";
 import { Cpu } from "./mips-cpu.js";
-import { SAVE, syntheticGame } from "./synthetic-game.js";
+import { BLOB, SAVE, syntheticGame } from "./synthetic-game.js";
 
-const BLOB = SAVE + CARDS + 3 * CARD_BYTES;
-const ROOM = (GAME_CARDS - 3) * CARD_BYTES;
+const ROOM = 0x400;
 const LOADER = 0x08901b8c;
 const MEMCPY = 0x0880c084;
 const MEMSET = 0x0880c464;
@@ -58,34 +53,20 @@ const IMPORTS: Imports = {
 const demoObjects = () => decodeObjects(DEMO_OBJECTS);
 const demo = () => linkBlob(demoObjects(), BLOB, {}, ROOM);
 
-const MEMORY_IMPORTS: MemoryImports = {
-  sceKernelAllocPartitionMemory: 0x0890df18,
-  sceKernelGetBlockHeadAddr: 0x0890df28,
-};
-const MEMORY_ROOM = 0x400;
-
 /**
  * The loader in a CPU whose disc holds `file` (null: no file) and whose memcpy
- * and memset work. With `memory`, the blob goes in a block the kernel gives
- * at `memory.head` (or refuses with `memory.error`).
+ * and memset work.
  */
-function machine(
-  file: Buffer | null,
-  build = demo().build,
-  memory?: { head?: number; error?: number },
-) {
+function machine(file: Buffer | null, build = demo().build) {
   const cpu = new Cpu();
-  const blob = memory ? BLOB_MEMORY_ADDRESS : BLOB;
-  const room = memory ? MEMORY_ROOM : ROOM;
   const loader = assembleLoader(LOADER, {
     saveStruct: SAVE,
-    blob,
-    room,
+    blob: BLOB,
+    room: ROOM,
     build,
     memcpy: MEMCPY,
     memset: MEMSET,
     imports: IMPORTS,
-    ...(memory && { memory: MEMORY_IMPORTS }),
   });
   cpu.load(LOADER, loader.code);
   const arg = (k: number) => cpu.reg[4 + k]! >>> 0;
@@ -111,22 +92,10 @@ function machine(
   cpu.native.set(IMPORTS.sceIoClose, () => 0);
   cpu.native.set(IMPORTS.sceKernelDcacheWritebackAll, () => 0);
   cpu.native.set(IMPORTS.sceKernelIcacheInvalidateAll, () => 0);
-  const blocks: { name: string; type: number; size: number; address: number }[] = [];
-  if (memory) {
-    cpu.native.set(MEMORY_IMPORTS.sceKernelAllocPartitionMemory, (c) => {
-      assert.equal(arg(0), 2, "the user partition");
-      blocks.push({ name: c.string(arg(1)), type: arg(2), size: arg(3), address: arg(4) });
-      return memory.error ?? 0x1234;
-    });
-    cpu.native.set(MEMORY_IMPORTS.sceKernelGetBlockHeadAddr, () => {
-      assert.equal(arg(0), 0x1234);
-      return memory.head ?? blob;
-    });
-  }
-  return { cpu, loader, opened, blocks };
+  return { cpu, loader, opened };
 }
 
-/** A save's character data with `zenny`, and the old Guild Card bytes in the blob's room. */
+/** A save's character data with `zenny`, and a received Guild Card in slot 3. */
 function saveFile(cpu: Cpu, zenny: number): number {
   const buffer = 0x08b00000;
   cpu.fill(buffer, 0x100, 0);
@@ -150,6 +119,7 @@ test("after a save load the loader copies the save, then loads the blob and runs
   assert.equal(v0, SAVE + 0x4a0, "memcpy's result is passed through");
   assert.equal(cpu.u32(SAVE + ZENNY), 8526 + 1000, "the demo ran after the copy");
   assert.deepEqual(cpu.bytes(BLOB, blob.image.length), blob.image);
+  assert.equal(cpu.u32(SAVE + CARDS + 3 * CARD_BYTES), 0x5a5a5a5a, "the cards are left alone");
   assert.deepEqual(nativeCalls(cpu), [
     "MEMCPY",
     "sceIoOpen",
@@ -165,7 +135,7 @@ test("after a save load the loader copies the save, then loads the blob and runs
   assert.equal(status(STATUS.open), 3);
   assert.equal(status(STATUS.read), blob.image.length);
 
-  // Loading again reads the blob again over whatever the save held.
+  // Loading again reads the blob again, its data as the file has it.
   cpu.calls.length = 0;
   cpu.call(loader.afterLoad, [SAVE + 0x4a0, buffer, 0x6a938]);
   assert.equal(cpu.u32(SAVE + ZENNY), 8526 + 1000);
@@ -283,19 +253,22 @@ test("addCodeLoader patches the sites to load the blob it adds to the disc", () 
   const report = addCodeLoader(g.elf, g.sub, g.edits, { objects: demoObjects() });
   assert.match(report.summary ?? "", /: on /, report.summary);
   assert.equal(report.applied, true);
-  assert.equal(report.kept, 3);
-  // The blob's room stops short of the last slot, Whetstone's save data.
-  assert.match(report.summary ?? "", new RegExp(` of ${(GAME_CARDS - 4) * CARD_BYTES} bytes`));
+  assert.match(report.summary ?? "", new RegExp(` of ${BLOB_ROOM} bytes at 0x9d65500,`));
   const file = g.edits.discFiles.get(BLOB_ISO_PATH)!;
   assert.ok(file, "the blob is added to the disc");
 
-  // The patched EBOOT and game_sub: three cards kept everywhere.
+  // The EBOOT's memory ends after the blob's room, in the kernel's 256-byte units.
   const eboot = g.edits.eboot();
+  const room = Math.ceil(file.length / 0x100) * 0x100;
+  assert.equal(g.VADDR + eboot.readUInt32LE(0x34 + 20), BLOB + room);
+  assert.equal(eboot.readUInt32LE(0x34 + 16), g.elf.readUInt32LE(0x34 + 16), "not its file size");
+
+  // The patched EBOOT and game_sub: every card but the last kept everywhere.
   for (let k = 0; k < 7; k++) {
-    assert.equal(eboot.readUInt32LE(g.OFFSET + 0x300 + k * 0x20) & 0xffff, 3);
+    assert.equal(eboot.readUInt32LE(g.OFFSET + 0x300 + k * 0x20) & 0xffff, KEPT_CARDS);
   }
-  assert.equal(eboot.readUInt32LE(g.OFFSET + 0x308) & 0xffff, 3, "the free count");
-  assert.equal(g.edits.files.get(7)!.readUInt32LE(0x10) & 0xffff, 3, "game_sub's loop");
+  assert.equal(eboot.readUInt32LE(g.OFFSET + 0x308) & 0xffff, KEPT_CARDS, "the free count");
+  assert.equal(g.edits.files.get(7)!.readUInt32LE(0x10) & 0xffff, KEPT_CARDS, "game_sub's loop");
 
   // Run the patched code: each site makes the game's call, then loads the blob.
   const cpu = new Cpu();
@@ -305,9 +278,9 @@ test("addCodeLoader patches the sites to load the blob it adds to the disc", () 
   cpu.native.set(g.memset, (c) => (c.fill(arg(0), arg(2), arg(1)), arg(0)));
   cpu.native.set(g.stubs.sceIoOpen, (c) => (c.string(arg(0)) === BLOB_DEVICE_PATH ? 3 : -1));
   cpu.native.set(g.stubs.sceIoRead, (c) => {
-    const n = Math.min(file.length, arg(2));
-    c.write(arg(1), file.subarray(0, n));
-    return n;
+    assert.equal(arg(2), room, "no more than the room is read");
+    c.write(arg(1), file);
+    return file.length;
   });
   for (const name of [
     "sceIoClose",
@@ -508,7 +481,7 @@ test("addCodeLoader points lobby_task's hook calls straight at the blob, as game
 });
 
 test("the gate takes every kind of hook call to its stub in the blob, or to the game's function", () => {
-  const blob = 0x099a1820;
+  const blob = 0x09d65500;
   const code = 0x099b0000;
   const fn = (k: number) => 0x08840000 + k * 0x100;
   const call = (target: number) => ({ call: 0x08810000, target });
@@ -580,38 +553,36 @@ test("the gate takes every kind of hook call to its stub in the blob, or to the 
   }
 });
 
-test("addCodeLoader takes nothing when other features left too little room", () => {
-  for (const [why, take] of [
-    ["no slots", (space: GuildCardSpace) => space.allocateSlots(null)],
-    ["too few cave words", (space: GuildCardSpace) => space.allocateCave(space.freeCaveWords - 10)],
-  ] as const) {
+test("addCodeLoader takes nothing when the cave or the blob's room is too small", () => {
+  for (const why of ["too few cave words", "too big a blob"]) {
     const g = syntheticGame();
-    const space = guildCardSpace(g.elf, g.sub, g.edits);
+    const space = prepareGuildCardSpace(g.elf, g.sub, g.edits);
     assert.ok(typeof space !== "string");
-    take(space);
+    space.commit();
+    if (why === "too few cave words") space.allocateCave(space.freeCaveWords - 10);
+    const data: Record<string, Buffer> =
+      why === "too big a blob" ? { rf_big: Buffer.alloc(BLOB_ROOM) } : {};
     const before = Buffer.from(g.edits.eboot());
     const caveWords = space.freeCaveWords;
-    const slots = space.freeSlots;
-    const report = addCodeLoader(g.elf, g.sub, g.edits, { objects: demoObjects() });
+    const report = addCodeLoader(g.elf, g.sub, g.edits, { objects: demoObjects(), data });
     assert.equal(report.applied, false, why);
-    assert.match(report.summary ?? "", /not applied/, why);
+    assert.match(report.summary ?? "", /not applied .* are free/, why);
     assert.equal(g.edits.discFiles.size, 0, why);
     assert.ok(g.edits.eboot().equals(before), `${why}: the EBOOT is as the other feature left it`);
     assert.equal(space.freeCaveWords, caveWords, why);
-    assert.deepEqual(space.freeSlots, slots, why);
   }
 });
 
 test("the cave holds the loader with every hook and the START menus", () => {
   const g = syntheticGame();
-  const space = guildCardSpace(g.elf, g.sub, g.edits);
+  const space = prepareGuildCardSpace(g.elf, g.sub, g.edits);
   assert.ok(typeof space !== "string");
   const free = space.freeCaveWords;
   const imports = Object.fromEntries(
     Object.keys(NIDS).map((name, k) => [name, 0x08900000 + k * 8]),
   ) as unknown as Imports;
   const loader = assembleLoader(0, {
-    ...{ saveStruct: 0x09999c60, blob: 0x099a1820, room: 0x60000, build: 1 },
+    ...{ saveStruct: 0x09999c60, blob: 0x09d65500, room: 0x60000, build: 1 },
     ...{ memcpy: 0x08800000, memset: 0x08800010, imports },
   }).code.length;
   const call = (target: number) => ({ call: 0x08810000, target });
@@ -635,7 +606,7 @@ test("the cave holds the loader with every hook and the START menus", () => {
   }) =>
     assembleHookGate(
       0,
-      0x099a1820,
+      0x09d65500,
       0x099a2000,
       o.card ? [...base, { hook: HOOK.questCard, target: 0x09a8ca40 }] : base,
       o.load ? 0x08870aec : undefined,
@@ -657,207 +628,34 @@ test("the cave holds the loader with every hook and the START menus", () => {
   );
 });
 
-const memoryCalls = (cpu: Cpu) =>
-  cpu.calls.map(
-    (c) =>
-      Object.entries({ ...IMPORTS, ...MEMORY_IMPORTS, MEMCPY, MEMSET }).find(
-        ([, a]) => a === c.address,
-      )?.[0],
-  );
-
-test("in memory, the first load takes a block at the blob's address, and every load reads into it", () => {
-  const blob = linkBlob(demoObjects(), BLOB_MEMORY_ADDRESS, {}, MEMORY_ROOM);
-  const { cpu, loader, blocks } = machine(blob.image, blob.build, {});
-  const buffer = saveFile(cpu, 8526);
-  const v0 = cpu.call(loader.afterLoad, [SAVE + 0x4a0, buffer, 0x6a938]);
-  assert.equal(v0, SAVE + 0x4a0, "memcpy's result is passed through");
-  assert.equal(cpu.u32(SAVE + ZENNY), 8526 + 1000, "the demo ran from memory");
-  assert.deepEqual(cpu.bytes(BLOB_MEMORY_ADDRESS, blob.image.length), blob.image);
-  // PSP_SMEM_Addr (2) at the blob's address, as big as the room.
-  assert.deepEqual(blocks, [
-    { name: BLOCK_NAME, type: 2, size: MEMORY_ROOM, address: BLOB_MEMORY_ADDRESS },
-  ]);
-  assert.deepEqual(memoryCalls(cpu), [
-    "MEMCPY",
-    "sceKernelAllocPartitionMemory",
-    "sceKernelGetBlockHeadAddr",
-    "sceIoOpen",
-    "sceIoRead",
-    "sceIoClose",
-    "sceKernelDcacheWritebackAll",
-    "sceKernelIcacheInvalidateAll",
-  ]);
-  assert.deepEqual(cpu.calls[4]!.args, [3, BLOB_MEMORY_ADDRESS, MEMORY_ROOM]);
-  const status = (k: number) => cpu.u32(loader.status + k);
-  assert.equal(status(MEMORY_STATUS.block), 0x1234);
-  assert.equal(status(MEMORY_STATUS.head), BLOB_MEMORY_ADDRESS);
-  assert.equal(status(MEMORY_STATUS.loaded), BLOB_MAGIC, "the hooks' gate may go in");
-  assert.equal(cpu.u32(SAVE + CARDS + 3 * CARD_BYTES), 0x5a5a5a5a, "the cards are left alone");
-
-  // The block is kept: later loads read the blob again without asking for it.
-  cpu.calls.length = 0;
-  cpu.call(loader.afterLoad, [SAVE + 0x4a0, buffer, 0x6a938]);
-  assert.equal(cpu.u32(SAVE + ZENNY), 8526 + 1000);
-  assert.deepEqual(memoryCalls(cpu).slice(0, 2), ["MEMCPY", "sceIoOpen"]);
-  assert.equal(blocks.length, 1);
-  cpu.calls.length = 0;
-  cpu.call(loader.afterNewGame, [SAVE + CARDS, 0, GAME_CARDS * CARD_BYTES]);
-  assert.equal(cpu.u32(BLOB_MEMORY_ADDRESS + HEADER.magic), BLOB_MAGIC);
-  assert.equal(blocks.length, 1);
-
-  // A load whose file doesn't match closes the gate again.
-  const stale = Buffer.from(blob.image);
-  stale.writeUInt32LE((blob.build ^ 1) >>> 0, HEADER.build);
-  stale.copy(blob.image);
-  cpu.call(loader.afterLoad, [SAVE + 0x4a0, buffer, 0x6a938]);
-  assert.equal(status(MEMORY_STATUS.loaded), 0);
-});
-
-test("in memory, a block the kernel refuses is asked for again, one put elsewhere never, and neither is read into", () => {
-  const blob = linkBlob(demoObjects(), BLOB_MEMORY_ADDRESS, {}, MEMORY_ROOM);
-  for (const [why, memory, block, asked] of [
-    ["refused", { error: 0x800200d9 | 0 }, 0x800200d9, 2],
-    ["elsewhere", { head: BLOB_MEMORY_ADDRESS + 0x100 }, 0xffffffff, 1],
-  ] as const) {
-    const { cpu, loader, blocks } = machine(blob.image, blob.build, memory);
-    const buffer = saveFile(cpu, 100);
-    cpu.fill(BLOB_MEMORY_ADDRESS, 0x40, 0x77); // someone else's memory
-    for (let k = 0; k < 2; k++) {
-      const v0 = cpu.call(loader.afterLoad, [SAVE + 0x4a0, buffer, 0x6a938]);
-      assert.equal(v0, SAVE + 0x4a0, `${why}: memcpy's result is passed through`);
-    }
-    assert.equal(blocks.length, asked, `${why}: asked for ${asked}`);
-    assert.equal(cpu.u32(loader.status + MEMORY_STATUS.block), block, why);
-    assert.equal(cpu.u32(loader.status + MEMORY_STATUS.loaded), 0, `${why}: the gate stays shut`);
-    assert.equal(cpu.u32(loader.status + STATUS.runs), 2, why);
-    assert.equal(cpu.u32(loader.status + STATUS.open), 0, `${why}: the file isn't opened`);
-    assert.equal(cpu.u32(BLOB_MEMORY_ADDRESS), 0x77777777, `${why}: nothing is written there`);
-    assert.equal(cpu.u32(SAVE + ZENNY), 100, `${why}: no blob ran`);
-  }
-});
-
-test("addCodeLoader in memory keeps 95 Guild Cards and links the blob at the block's address", () => {
-  const g = syntheticGame();
-  const report = addCodeLoader(g.elf, g.sub, g.edits, { objects: demoObjects(), memory: true });
-  assert.equal(report.applied, true, report.summary);
-  assert.equal(report.kept, MEMORY_KEPT_CARDS);
-  assert.match(report.summary ?? "", / at 0x9e00000 in memory/);
-  const eboot = g.edits.eboot();
-  for (let k = 0; k < 7; k++) {
-    assert.equal(eboot.readUInt32LE(g.OFFSET + 0x300 + k * 0x20) & 0xffff, MEMORY_KEPT_CARDS);
-  }
-  assert.equal(g.edits.files.get(7)!.readUInt32LE(0x10) & 0xffff, MEMORY_KEPT_CARDS);
-  const file = g.edits.discFiles.get(BLOB_ISO_PATH)!;
-  assert.equal(file.readUInt32LE(HEADER.init) >>> 20, BLOB_MEMORY_ADDRESS >>> 20, "linked there");
-
-  const cpu = new Cpu();
-  cpu.write(g.VADDR, eboot.subarray(g.OFFSET, g.OFFSET + 0x1000));
-  const arg = (k: number) => cpu.reg[4 + k]! >>> 0;
-  cpu.native.set(g.memcpy, (c) => (c.write(arg(0), c.bytes(arg(1), arg(2))), arg(0)));
-  cpu.native.set(g.stubs.sceIoOpen, (c) => (c.string(arg(0)) === BLOB_DEVICE_PATH ? 3 : -1));
-  cpu.native.set(g.stubs.sceIoRead, (c) => {
-    assert.equal(arg(2), Math.ceil(file.length / 0x100) * 0x100, "the block is the blob's size");
-    c.write(arg(1), file);
-    return file.length;
-  });
-  for (const name of [
-    "sceIoClose",
-    "sceKernelDcacheWritebackAll",
-    "sceKernelIcacheInvalidateAll",
-  ]) {
-    cpu.native.set(g.stubs[name as keyof Imports], () => 0);
-  }
-  cpu.native.set(g.stubs.sceKernelAllocPartitionMemory, () => 0x55);
-  cpu.native.set(g.stubs.sceKernelGetBlockHeadAddr, () => BLOB_MEMORY_ADDRESS);
-  const buffer = 0x08b00000;
-  cpu.fill(buffer, 0x100, 0);
-  cpu.setU32(buffer + 0x1000 + ZENNY - 0x4a0, 500);
-  cpu.reg[2] = buffer;
-  cpu.call(g.loadSites[0]!, [SAVE + 0x4a0]);
-  assert.equal(cpu.u32(SAVE + ZENNY), 1500);
-  assert.equal(cpu.u32(BLOB_MEMORY_ADDRESS + HEADER.magic), BLOB_MAGIC);
-});
-
-test("in memory, the gate goes into the blob on the loader's word, not on old bytes at its address", () => {
-  const blob = BLOB_MEMORY_ADDRESS;
-  const code = blob + 0x1000;
-  const loaded = 0x08901c00;
-  const args = [[{ hook: HOOK.pad, target: 0x08840000 }]] as const;
-  const hooks = assembleHooks(code, blob, ...args);
-  const table = code + hooks.code.length * 4;
-  const gate = assembleHookGate(
-    LOADER,
-    blob,
-    table,
-    ...args,
-    undefined,
-    undefined,
-    [],
-    [],
-    undefined,
-    [],
-    new Set(),
-    loaded,
-  );
-  const cpu = new Cpu();
-  cpu.load(code, [...hooks.code, ...hooks.sites]);
-  cpu.load(LOADER, gate.code);
-  // An old blob's bytes from before a reboot: its magic and its hook.
-  cpu.setU32(blob + HEADER.magic, BLOB_MAGIC);
-  cpu.setU32(blob + HEADER.hooks + HOOK.pad * 4, 0x08850000);
-  const ran: string[] = [];
-  cpu.native.set(0x08850000, () => (ran.push("hook"), 0));
-  cpu.native.set(0x08840000, () => (ran.push("game"), 0));
-  cpu.call(gate.stubs[0]!, [0]);
-  assert.deepEqual(ran, ["game"], "nothing loaded this boot: the game's call alone");
-  cpu.setU32(loaded, BLOB_MAGIC);
-  ran.length = 0;
-  cpu.call(gate.stubs[0]!, [0]);
-  assert.ok(ran.includes("hook"), "loaded: the blob's hook runs");
-});
-
-test("addCodeLoader in memory patches nothing when the EBOOT doesn't import the memory calls", () => {
-  const g = syntheticGame([0x08a8c500], false, false);
-  const report = addCodeLoader(g.elf, g.sub, g.edits, { objects: demoObjects(), memory: true });
-  assert.equal(report.applied, false);
-  assert.match(report.summary ?? "", /memory calls/);
-  assert.ok(g.edits.eboot().equals(g.elf));
-});
-
-test("rf_init with the blob in memory clears an old blob's Guild Card slots, and only then", () => {
+test("rf_init clears the blob an older disc left in Guild Card slots, and only then", () => {
   const SUMMARIES = 0x687d0;
   const TABLE = 0x6a384;
   const MARK = 0x666e0 + CARD_BYTES - 4;
   const RFC1 = 0x31434652;
-  for (const [why, inMemory, oldBlob, marked] of [
-    ["an old blob, blob in memory", true, true, false],
-    ["a mark, no old blob's header (its load failed)", true, false, true],
-    ["no old blob", true, false, false],
-    ["blob in the cards", false, true, false],
+  for (const [why, oldBlob, marked] of [
+    ["an old blob's header", true, false],
+    ["a mark, no old blob's header (its load failed)", false, true],
+    ["neither: the slots hold cards", false, false],
   ] as const) {
-    const at = inMemory ? BLOB_MEMORY_ADDRESS : BLOB;
-    const blob = linkBlob(decodeObjects(RUNTIME_OBJECTS), at, {}, ROOM);
+    const blob = linkBlob(decodeObjects(RUNTIME_OBJECTS), BLOB);
     const cpu = new Cpu();
     cpu.reg[29] = 0x09fff000;
     cpu.fill(SAVE, 0x6af40, 0x5a);
-    cpu.write(at, blob.image);
-    if (oldBlob && inMemory) cpu.setU32(SAVE + CARDS + 3 * CARD_BYTES, BLOB_MAGIC);
+    cpu.write(BLOB, blob.image);
+    if (oldBlob) cpu.setU32(SAVE + CARDS + 3 * CARD_BYTES, BLOB_MAGIC);
     if (marked) {
       cpu.setU32(SAVE + 0x666e0 + 4, 0x31534652);
       cpu.setU32(SAVE + MARK, RFC1);
     }
-    cpu.call(blob.image.readUInt32LE(HEADER.init), [REASON.saveLoaded, SAVE, at]);
-    const cleared = inMemory && (oldBlob || marked);
+    cpu.call(blob.image.readUInt32LE(HEADER.init), [REASON.saveLoaded, SAVE, BLOB]);
+    const cleared = oldBlob || marked;
     // Cleared with the cards, or with a save data slot that had no magic.
-    assert.equal(cpu.u32(SAVE + MARK), inMemory ? 0 : RFC1, `${why}: mark`);
+    assert.equal(cpu.u32(SAVE + MARK), 0, `${why}: mark`);
     const slot = (k: number) => cpu.u32(SAVE + CARDS + k * CARD_BYTES);
-    assert.equal(slot(2), 0x5a5a5a5a, `${why}: kept cards stay`);
+    assert.equal(slot(2), 0x5a5a5a5a, `${why}: the cards that disc kept stay`);
     for (const k of [3, 50, 94]) {
-      assert.equal(
-        slot(k),
-        cleared ? 0 : at === BLOB && k === 3 ? BLOB_MAGIC : 0x5a5a5a5a,
-        `${why}: slot ${k}`,
-      );
+      assert.equal(slot(k), cleared ? 0 : 0x5a5a5a5a, `${why}: slot ${k}`);
     }
     assert.equal(cpu.u32(SAVE + CARDS + 95 * CARD_BYTES - 4), cleared ? 0 : 0x5a5a5a5a, why);
     assert.equal(cpu.u32(SAVE + SUMMARIES + 2 * 40 + 36), 0x5a5a5a5a, why);

@@ -15,7 +15,7 @@ import { MOTION_TAILS } from "../src/patches/monster-motions.js";
 import { monsterHpObjects } from "../src/patches/monster-hp.js";
 import { Cpu } from "./mips-cpu.js";
 
-const BLOB = 0x099a1820;
+const BLOB = 0x09d65500;
 const HOOKS = 0x08901d38;
 const HUD_UPDATE = 0x0883f270;
 const PAD_READ = 0x08868f50;

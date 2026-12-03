@@ -40,7 +40,7 @@ export function pageName(pathname: string): string {
   return name === "" || name === "index" ? "about" : name;
 }
 
-const TESTING = ["debug", "poogie-test", "loader-demo"];
+const TESTING = ["debug", "poogie-test", "pact-test"];
 
 function common(): Props {
   const params = new URLSearchParams(location.search);

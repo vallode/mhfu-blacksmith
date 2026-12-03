@@ -117,12 +117,10 @@ How it works:
   Node for the same settings. It needs Playwright's Chromium.
 - For testing in game, three address options change a run: `?poogie-test`
   makes a happy Poogie always give the rarest reward (with Poogie's luck
-  on, its default; the log and spoiler say so only when it went in),
-  `?loader-demo` adds the code loader with its demo blob instead of the
-  features' (Guild Cards capped at 3, 1000z on every save load, no Poogie;
-  see `packages/whetstone/docs/code-loader.md`), neither
-  for play, and `?debug` adds research detail to the spoiler log (such as
-  the monster names learned from quest text). They can go together
+  on, its default; the log and spoiler say so only when it went in) and
+  `?pact-test` starts the Hunter's Pact's milestones and Guild Points high,
+  neither for play, and `?debug` adds research detail to the spoiler log
+  (such as the monster names learned from quest text). They can go together
   (`?poogie-test&debug`).
 
 It's licensed GPL-3.0-or-later like the rest of randomfu; the build ships

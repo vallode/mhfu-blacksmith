@@ -93,7 +93,7 @@ function eboot(steps: readonly number[], onto: Buffer = Buffer.alloc(CODE + SIZE
 }
 
 const externsOf = (elf: Buffer) =>
-  findQuestEndExterns(elf, { segment: codeSegment(elf)!, pad: AT.pad } as HookSites);
+  findQuestEndExterns(elf, { segment: codeSegment(elf)!, pad: AT.pad } as unknown as HookSites);
 
 test("the quest end steps are found, with what the prompt is drawn with, on EU and JP", () => {
   for (const steps of [STEPS, JP_STEPS]) {
@@ -148,19 +148,13 @@ test("the quest end goes on every disc whose code matches, and the log says when
   const other = await run(OTHER_STEPS);
   assert.match(other.summary, /not applied \(this EBOOT's quest end doesn't match\)/);
   assert.ok(!other.blob?.includes("End quest"));
-  const game = await fixtureGame(STEPS);
-  const demo = applyMods(game, new Edits(game), defaultWhetstoneSettings(), { loaderDemo: true });
-  assert.match(
-    demo.reports.find((r) => r.title === "Quest end")?.summary ?? "",
-    /not applied \(the loader demo/,
-  );
   // The fixture's own EBOOT has none of the game's code.
   assert.match((await run()).summary, /^Quest end: not applied/);
 });
 
 // --- The blob ---
 
-const BLOB = 0x099a1820;
+const BLOB = 0x09d65500;
 const SAVE = 0x09999c60;
 const PAUSE = SAVE + 0x6af1a;
 const HUD = 0x09a04ba0;

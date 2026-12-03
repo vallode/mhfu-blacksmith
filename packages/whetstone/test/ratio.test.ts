@@ -24,7 +24,7 @@ const CODE = 0x100;
 const LINK = 0x088596c8;
 const PROJECT = 0x08814674;
 const PROJECT_END = PROJECT + 0x14c;
-const BLOB = 0x099a1820;
+const BLOB = 0x09d65500;
 const GATE = 0x08901d38;
 const STUBS = 0x09b00000;
 /** Where the checks and the sound's call are, in the fake. */

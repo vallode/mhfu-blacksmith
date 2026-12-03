@@ -6,7 +6,7 @@ import { HOOK, assembleHooks } from "../src/patches/game-hooks.js";
 import { hallMealsObjects } from "../src/patches/hall-meals.js";
 import { Cpu } from "./mips-cpu.js";
 
-const BLOB = 0x099a1820;
+const BLOB = 0x09d65500;
 const HOOKS = 0x08901d38;
 const SAVE = 0x09999c60;
 const KITCHEN = 0x09a20000;

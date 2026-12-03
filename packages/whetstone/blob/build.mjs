@@ -11,7 +11,6 @@ import { buildBlobs } from "./compile.mjs";
 
 // name: [sources, where the object's TS goes, extra flags]
 const BLOBS = {
-  demo: [["demo.c"], "src/blob"],
   runtime: [["runtime.c"], "src/blob"],
   monsterHp: [["monster-hp.c"], "src/blob"],
   monsters: [["monsters.c"], "src/blob"],
@@ -46,6 +45,7 @@ const BLOBS = {
   photo: [["photo.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
   lightSensitivity: [["light-sensitivity.c"], "src/blob"],
   linkTest: [["link-test.c"], "test"],
+  demo: [["test/demo.c"], "test"],
   commonTest: [["test/common-a.c", "test/common-b.c"], "test", ["-fcommon"]],
 };
 

@@ -21,7 +21,7 @@ import {
 } from "../src/patches/unknown-quests.js";
 import { Cpu } from "whetstone/test/mips-cpu.js";
 
-const BLOB = 0x099a1820;
+const BLOB = 0x09d65500;
 const HOOKS = 0x08901d38;
 const LOADER = 0x08870aec;
 const HUD_UPDATE = 0x0883f270;
