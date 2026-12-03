@@ -1,10 +1,8 @@
 # Code loader: design note
 
-A prototype that gives Whetstone a large code and data area in game, for QoL
-features (a wishlist, an on-screen box number, pouch refill) and, later,
-multiworld hooks. `?loader-demo` in randomfu's web app (`apps/randomfu`)
-builds it with a demo blob; the Monster health option (`hud.monsterHp`)
-builds it with the runtime and the monster health gauges.
+Gives Whetstone's own code and data room in memory, for everything the game
+has no room for: every mod written in C (`blob/`) runs in it. Every disc has
+it.
 
 Whetstone's `applyMods` (`src/mods.ts`) links the loader with every mod's
 blob code. A randomizer built on it, randomfu (`packages/randomfu`), adds
@@ -16,42 +14,49 @@ blob's `rf_` names and `rf.h` are from before the split, and stay.
 
 Addresses are EU / JP (FUC).
 
-## Space: Guild Cards
-
-The save struct (0x6AF40 bytes) has no spare room, but 96 received Guild
-Cards of 4216 bytes take 404,736 bytes of it, and most players never use
-them. `src/patches/guild-card-space.ts` keeps 3 (configurable) and frees
-the other 93: 392,088 bytes at save `+0x7BC0`. It bounds every loop over
-the cards (7 in the EBOOT, 1 in `game_sub.ovl`, plus a "96 − used" count)
-and rewrites the card compaction (EU 0x08901A60, 351 words) as one pass in
-75 words. That leaves 276 words of code cave in the EBOOT.
-
-Several features can share both. `guildCardSpace()` runs once per image and
-returns the same object to every caller: `allocateCave(words)` hands out
-cave words, and `allocateSlots(n)` hands out freed card slots. The loader
-assembles at whatever address it's given, so it can sit next to, for
-example, pouch presets that take one slot for themselves.
-
-## Address: fixed per region
-
-The save struct is static, so code can be linked to run in it:
+## Space: after the game's memory
 
 - The EBOOT is a fixed-address ELF (`ET_EXEC`). Its one `PT_LOAD` segment
-  runs from 0x08804000 to 0x09D65480 (`memsz`), BSS included, and holds
-  the game's arenas.
-- The arenas' constructor (EU 0x089B9324) sets its base with `lui $s0,
-0x8A9; addiu $s0, $s0, -0x3B00` (0x08A8C500) and passes base + 0xF0D760
-  to the save's constructor. That constructor is the only code that stores
-  the save pointer (EU 0x089CC438); the destructor clears it.
-- So the save is at 0x09999C60 / 0x099959A0, as in every savestate, and
-  the freed slots start at **0x099A1820 / 0x0999D560**.
+  runs from 0x08804000 to 0x09D65480 / 0x09D60400 (`memsz`), BSS included,
+  and holds the game's arenas, the save struct among them.
+- The kernel gives the game a block of that size when it loads the EBOOT and
+  zeroes what the file doesn't fill. After it, the user partition is mostly
+  free: 2.2 MB in game on EU (a PPSSPP savestate), with thread stacks,
+  `sceFont`, the network and the audio modules at its top.
+- The loader raises the segment's `memsz` by the blob's size, rounded up to
+  the kernel's 256 bytes (`P_MEMSZ` in `addCodeLoader`). The blob starts at
+  the old end rounded up the same way, **0x09D65500 on EU**, so it's linked
+  to one address per region.
 
-`guildCardSpace` reads the address from the constructor, by signature.
+The room is the game's from boot, so nothing has to be asked for in game, and
+the modules the game loads later go elsewhere. It's zero until the first load,
+so a blob from an earlier boot is never there. A blob can be up to 512 KB
+(`BLOB_ROOM`), which is what was tried.
+
+## The cave
+
+The loader and the hooks' gate (below) have to be in the EBOOT, whose code has
+no room. `src/patches/guild-card-space.ts` rewrites the received Guild Cards'
+compaction (EU 0x08901A60, 351 words) as one pass in 75 words. That leaves 276
+words of code cave. `prepareGuildCardSpace()` finds it and patches nothing
+until `commit()`; from then on every caller for that image gets the same
+object, and `allocateCave(words)` hands out its words. Commit before taking
+any.
+
+To get more, in the order they're worth trying:
+
+- **Calls made only with a save loaded** needn't go through the gate (see
+  "Game hooks"). Of its words, about 130 are such calls, but each has to be
+  checked for callers on the title screen and Load Game.
+- **The compaction** could be blob code, behind a jump: about 73 words.
+- **A game function that only runs with a save loaded** can be copied into the
+  blob, behind a jump, and its body used: the quest reward roll (EU
+  0x0886F894) is 576 words, with no jump table and nothing jumping into it.
 
 ## Load moment
 
-Loading a save overwrites the freed slots, so the loader has to copy the
-blob back every time. The EBOOT has three places that do this:
+The blob is read again every time a character starts: a save load or a new
+one. The EBOOT has three places that do this:
 
 | What               | Code                                                         | EU site    | JP site    |
 | ------------------ | ------------------------------------------------------------ | ---------- | ---------- |
@@ -84,13 +89,13 @@ A file inside DATA.BIN would need the game's decrypting, asynchronous
 reader. A loose file reads with plain synchronous calls the EBOOT already
 imports: it opens `disc0:/PSP_GAME/USRDIR/DATA.BIN` itself.
 
-The loader takes 81 cave words, path, status and both entries included.
+The loader takes 86 cave words, path, status and both entries included.
 Each entry puts the game's function in `$t9` and the reason in `$t8` and
 branches to one body, which makes the game's call and then, in the same
 frame, loads:
 
-1. `sceIoOpen("disc0:/WHTSTN.BIN", O_RDONLY)`, then `sceIoRead` it over
-   the freed slots (at most the room) and `sceIoClose`.
+1. `sceIoOpen("disc0:/WHTSTN.BIN", O_RDONLY)`, then `sceIoRead` it into
+   the room (at most its size) and `sceIoClose`.
 2. It checks that the bytes read equal the header's size, and that the
    build id matches what was baked into the loader. The build id hashes
    the rest of the image, magic included, so the magic isn't checked
@@ -116,24 +121,23 @@ header's `p_paddr`). This EBOOT's `sceIoClose` NID is 0x810C4BC3.
 | 0x08   | size in bytes (the whole file)                                        |
 | 0x0C   | `rf_init` address                                                     |
 | 0x10   | `rf_hook0`…`rf_hook11` addresses (0 when not defined), for game hooks |
-| 0x40   | code, read-only data, data, zeroed data, linked at the slots' address |
+| 0x40   | code, read-only data, data, zeroed data, linked at the room's address |
 
 Each region links to its own address, so each has its own build id. A blob
-from another build or region is never run. The blob is reloaded on every
-load, so whatever the save held in those bytes is replaced.
+from another build or region is never run.
 
-Persistent feature data can't live in the blob, because the blob is
-reloaded. It belongs in Whetstone's save data (below), or in its own slots
-(`allocateSlots`). Either way it's saved with the save, and the feature
-must recognise first use: the bytes may be old Guild Cards.
+Persistent feature data can't live in the blob, which isn't in the save and is
+reloaded. It belongs in Whetstone's save data (below).
 
 ## Save data
 
-Every loader build keeps the last freed slot (95, save `+0x666E0`, 4216
-bytes) out of the blob's room (`reserveSaveData`, `SAVE_DATA`). It's at the
-same offset whatever features a build has or however big its blob is, so
-what features keep there carries over to a disc from another seed or
-settings. `rf_init` checks its magic (`RFS1`) before any feature's init and
+The save struct (0x6AF40 bytes) has no spare room, so Whetstone takes the last
+of its 96 received Guild Card slots (95, save `+0x666E0`, 4216 bytes;
+`SAVE_DATA`). Every loop over the cards (7 in the EBOOT, 1 in `game_sub.ovl`)
+and the "96 − used" count are bounded at 95 (`KEPT_CARDS`), so the game leaves
+it alone. It's at the same offset whatever features a build has, so what
+features keep there carries over to a disc from another seed or settings.
+`rf_init` checks its magic (`RFS1`) before any feature's init and
 clears the slot when it isn't there (old Guild Card bytes, or a first load);
 a new character's memset clears it too. Its first word stays 0, the magic
 is the second: the game takes a slot whose first halfword isn't 0 as a
@@ -142,6 +146,13 @@ as a card of garbage (that game can still write a 96th card over it, or
 clear it when it compacts the cards). Features read it with
 `rf_save_data()`, a `struct rf_save_data` (`blob/rf.h`): new fields go at
 the end, where a save that has the magic already has zeros.
+
+**Saves from older discs.** Until 2026.12.03.12, discs kept 3 cards and loaded
+the blob into slots 3–94, so a save played on one holds its bytes there, which
+the game would list as cards. Those discs marked the save data slot's last word
+(`RFC1`). `rf_init` clears slots 3–94 with their summaries and table entries
+when it finds that mark, or `RFU1` at slot 3 (from discs before the mark), then
+clears the mark. No real card is lost: that disc had already overwritten them.
 
 ## Game hooks
 
@@ -159,23 +170,22 @@ menus well inside it), and a stub can be any size.
 
 Hook 8's calls in `game_task` skip the gate: their `jal` goes straight to
 their entry in the blob. `game_task` only runs in a quest, after a save load
-has loaded the blob, so they need no fallback, and cost the cave nothing.
-So do calls in `lobby_task`, the village's, which only runs once a save is
-loaded or a new game started (the title screen and Load Game are
-`demo_task` and `cont_task`): the hall's table and drink, the smithy's
-pips, the Item Box's and Hair & Clothes' new rows. And so do calls a
-feature marks `afterSave` (`HookCall`), which the game makes only with a
-save loaded: the Felyne Kitchen menu's draws (`hall-meals.ts`). Guild
-perks takes about 30 of them, which wouldn't fit through the gate. With
-every option on, the loader and the gate take 251 of the cave's 276 words
-on every disc (EU, US, JP, FUC); the code loader's
-build log line says how many a disc used (`cave n of m words`). The gate keeps the call's
-arguments and `$ra`, using only `$t4`-`$t7` (the game is EABI, which passes
-a 5th to 8th argument in `$t0`-`$t3`).
+has loaded the blob, so they need no fallback, and cost the cave nothing. So
+do calls in `lobby_task`, the village's, which only runs once a save is loaded
+or a new game started (the title screen and Load Game are `demo_task` and
+`cont_task`): the hall's table and drink, the smithy's pips, the Item Box's
+and Hair & Clothes' new rows. And so do calls a feature marks `afterSave`
+(`HookCall`), which the game makes only with a save loaded: the Felyne Kitchen
+menu's draws (`hall-meals.ts`). Guild perks takes about 30 of them, which
+wouldn't fit through the gate. With every option on, the loader and the gate
+take 260 of the cave's 276 words on EU; the code loader's build log line says
+how many a disc used (`cave n of m words`). The gate keeps the call's
+arguments and `$ra`, using only `$t4`-`$t7` (the game is EABI, which passes a
+5th to 8th argument in `$t0`-`$t3`).
 
 While a hooked call runs, its return address is in the blob's stub, so no
 hooked call may reach the loader (a save load or a new character): that
-rewrites or clears the slots under it. None of today's do (the HUD and pad
+reads the blob again under it. None of today's do (the HUD and pad
 reads, the reward roll, the quest card, the quest loader, the hit's status
 buildup, the quest and village START menus, the reward screen's label and
 the follow camera); keep a new hook off any call that can.
@@ -609,7 +619,8 @@ game, EU) had:
   static, and its newlib heap is only 32 KB);
 - `UserSbrk`, `sceFont_Library`, `net_common`, `net_adhoc`, `av_atrac3plus`
   and thread stacks at the top;
-- **one free block of 0x22F200 bytes (2.2 MB) at 0x09DB2A00.**
+- **one free block of 0x22F200 bytes (2.2 MB) at 0x09DB2A00.** The blob's
+  room is now at its start.
 
 So a PRX would fit, in PPSSPP at least. The EBOOT doesn't import
 `sceKernelLoadModule`, but it does import `sceKernelLoadModuleByID` (load
@@ -620,58 +631,14 @@ from an open file) and `sceKernelStartModule`, plus
   imported for DLC download) may load later and need that memory.
 - **Persistence.** A PRX or allocated block isn't saved with the save.
   That is fine for code, but feature data needs save space anyway.
-- **Simpler variant.** Allocating with `sceKernelAllocPartitionMemory`
-  and reading the same blob there would avoid capping Guild Cards. The
-  linker would then need a load address known at link time (allocate at a
-  fixed address with `PSP_SMEM_Addr`) or relocations applied in game.
-  Built as a prototype with a fixed address: see "Memory (prototype)".
+- **Simpler variant.** The same blob in memory the loader takes with
+  `sceKernelAllocPartitionMemory`, at a fixed address (`PSP_SMEM_Addr`). It was
+  a prototype (`?loader-memory`, PR #450): it worked, but needed 30 more cave
+  words than raising `memsz` and a word the hooks check, since a blob from an
+  earlier boot can still be there, and another module could have had the memory
+  first.
 - **Signing.** An unsigned PRX needs CFW or PPSSPP. So does Whetstone's
   decrypted EBOOT already.
-
-## Memory (prototype)
-
-`addCodeLoader`'s `memory` option (`?loader-memory` in the web app,
-`loaderMemory` in `applyMods` and `runWhetstone`; not with the loader demo,
-whose blob has no runtime) puts the blob in user memory the loader
-allocates, not in freed Guild Card slots:
-
-- **Cards.** The compaction is still rewritten, for its cave, but the card
-  loops are bounded at 95, not 3: only slot 95, Whetstone's save data,
-  stays out of the game's hands. The freed slots aren't used.
-- **The block.** The EBOOT imports `sceKernelAllocPartitionMemory` (NID
-  0x237DBD4F) and `sceKernelGetBlockHeadAddr` (0x9D9A5BA1) on EU and JP.
-  The first time the loader runs, it asks for a block of the blob's size
-  (rounded to 256 bytes) in the user partition (2) with `PSP_SMEM_Addr`
-  at `BLOB_MEMORY_ADDRESS`, 0x09E00000, named `WHTSTN`. That's inside the
-  one large free block seen in game (0x09DB2A00–0x09FE1C00 on EU), away
-  from both its ends, so the blob is still linked to one address. The
-  block is kept for the rest of the boot; every save load and new game
-  reads the blob into it again, as before.
-- **Status.** Three more status words (`MEMORY_STATUS`): `block` (0 before
-  the first try, the UID once taken, the kernel's error, or −1 when the
-  head address isn't the one asked for), `head`, and `loaded`. A refused
-  block is asked for again at the next load; one put elsewhere is never
-  used. Until a block is had, nothing is read into or written at that
-  address.
-- **The gate.** Memory outside the game's image isn't cleared when a game
-  starts, so a blob from an earlier boot (of this disc or another) can
-  still sit at 0x09E00000 with its magic before this boot has loaded
-  anything. The hooks' gate therefore looks for the magic in `loaded`, in
-  the cave, which every boot starts at 0: the loader sets it once a load
-  checks out and clears it when one doesn't.
-  Hook 8's calls in `game_task` skip the gate, so they don't check
-  `loaded`: they rely on the block having been read before a quest.
-- **Old blobs.** A save played with the blob in the cards holds its bytes
-  in slots 3–94, which the game would now list as cards. With the blob in
-  the cards, `rf_init` marks the save data slot's last word (`RFC1`); with
-  the blob in memory, it clears slots 3–94 with their summaries and table
-  entries when it finds that mark, or `RFU1` at slot 3 (from discs before
-  the mark), then clears the mark. The other way, a save with more than 3
-  cards loaded on a disc with the blob in the cards loses cards 4 on.
-- **Cost.** 36 words more than in the cards (the block's name, three
-  status words, the call and the gate's check of `loaded`). With every
-  feature on that's 279 of the cave's 276 words, so the START menu entry
-  and the options that go in with it are left out.
 
 ## Damage numbers
 
@@ -830,13 +797,9 @@ them on; rows are in the order the features' inits add them.
 
 ## Not yet tried
 
-- On hardware, at all. In PPSSPP, the demo works on EU and JP: loading a
-  save from the title adds 1000 zenny (last played with the build from the
-  web app's code path, after the review fixes).
-- Receiving Guild Cards with the cap (exchange, the 4th card).
-- A save from a patched game loaded on an unpatched one. Its slots 4–96
-  hold the blob, which the game may read as cards (a slot is "used" when
-  its first halfword isn't 0, and the magic starts with `RF`).
+- On hardware, at all: that a real PSP's kernel gives the larger block as
+  PPSSPP does, and that the network modules still fit after it.
+- Receiving Guild Cards (exchange), up to the 95th.
 - Damage numbers, in game at all: the text's size and advance at glyph
   sizes other than 14 (the blob assumes digits are half as wide as high),
   and the clock's rate (taken as 30 ticks a second).
@@ -844,5 +807,5 @@ them on; rows are in the order the features' inits add them.
   seen as the game's placeholder before the village was hooked). That ×
   chooses and ○ goes back on EU is from the code (raw bits, no swap seen
   in the pad read).
-- How long a large blob takes to read from a real UMD (the demo is 108
-  bytes, and the loader always reads only the file's size).
+- How long the blob, 308 KB with the default settings, takes to read from a
+  real UMD.

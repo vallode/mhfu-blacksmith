@@ -83,7 +83,7 @@ export const BLOBS = [
   "settings",
   /** The build (commit) and randomfu's logic version: `<commit> v<logic>`. */
   "version",
-  /** The address's testing options (debug, poogie-test, loader-demo), comma-separated. */
+  /** The address's testing options (debug, poogie-test, pact-test), comma-separated. */
   "testing",
 ] as const;
 

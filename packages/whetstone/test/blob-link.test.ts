@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
-import { DEMO_OBJECTS } from "../src/blob/demo-object.js";
+import { DEMO_OBJECTS } from "./demo-object.js";
 import {
   BLOB_HEADER_BYTES,
   BLOB_MAGIC,
@@ -14,7 +14,7 @@ import { COMMON_TEST_OBJECTS } from "./common-test-object.js";
 import { LINK_TEST_OBJECTS } from "./link-test-object.js";
 import { Cpu } from "./mips-cpu.js";
 
-const BASE = 0x099a1820;
+const BASE = 0x09d65500;
 const SAVE = 0x09999c60;
 const SCE_IO_CLOSE = 0x0890de70;
 
@@ -59,13 +59,13 @@ test("linked code runs at its address: data, read-only data, zeroed data, calls 
 
 test("the same object links at another address", () => {
   const eu = linkBlob(decodeObjects(LINK_TEST_OBJECTS), BASE, { sceIoClose: SCE_IO_CLOSE });
-  const jp = linkBlob(decodeObjects(LINK_TEST_OBJECTS), 0x0999d560, { sceIoClose: 0x0890b918 });
+  const jp = linkBlob(decodeObjects(LINK_TEST_OBJECTS), 0x09d60500, { sceIoClose: 0x0890b918 });
   assert.equal(jp.image.length, eu.image.length);
   assert.notEqual(jp.build, eu.build);
   const cpu = new Cpu();
-  cpu.write(0x0999d560, jp.image);
+  cpu.write(0x09d60500, jp.image);
   cpu.native.set(0x0890b918, () => 0);
-  cpu.call(jp.symbols.get("rf_init")!, [1, SAVE, 0x0999d560]);
+  cpu.call(jp.symbols.get("rf_init")!, [1, SAVE, 0x09d60500]);
   assert.equal(cpu.u32(SAVE + 0x10), 23 + 0x66 + 1);
 });
 

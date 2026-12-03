@@ -170,8 +170,6 @@ export interface RandomizeOptions {
    * jackpots) and Guild Points (1,000,000) start high, for every pact perk.
    */
   pactTest?: boolean;
-  /** Prototype: the code loader with its demo blob (see `docs/code-loader.md`). */
-  loaderDemo?: boolean;
   /** Adds research detail to the spoiler log. */
   debug?: boolean;
 }
@@ -960,7 +958,6 @@ export function randomize(
     // The Hunter's Pact's reward pool, drawn from the seed.
     pactRng: rng.fork("pact-pool"),
     pactTest: options.pactTest,
-    loaderDemo: options.loaderDemo,
     scripts,
     quests: questsAfter,
     features,

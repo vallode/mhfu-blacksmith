@@ -383,7 +383,11 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     section: "HUD",
     label: "HUD size",
     help: "How big the hunter's health, sharpness and name, and the item bar, are drawn in a quest. Each stays in its own corner.",
-    points: ["The minimap has its own size", "Menus, messages and damage numbers keep theirs"],
+    points: [
+      "Monster health and the other gauges under your name shrink with it",
+      "The minimap has its own size",
+      "Menus, messages and damage numbers keep theirs",
+    ],
     inGame: true,
     type: {
       kind: "choice",

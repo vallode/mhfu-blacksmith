@@ -10,7 +10,6 @@ import type { Edits } from "./edits.js";
 import { parseOvl } from "mhfu-extract/src/container/ovl.js";
 import { loadEmOverlays, type GameData } from "./game/load.js";
 import { monsterNames } from "./names.js";
-import { DEMO_OBJECTS } from "./blob/demo-object.js";
 import { decodeObjects } from "./blob/link.js";
 import { RUNTIME_OBJECTS } from "./blob/runtime-object.js";
 import {
@@ -221,13 +220,6 @@ export interface ModsOptions {
    * Guild perks' design board, where every perk is for sale and the gates' progress is made up.
    */
   perksBoard?: boolean;
-  /** Prototype: the code loader with its demo blob (see `docs/code-loader.md`). */
-  loaderDemo?: boolean;
-  /**
-   * Prototype: the blob in memory the loader allocates, not in Guild Card slots (`docs/code-loader.md`, "Memory").
-   * Not with `loaderDemo`, whose blob has no runtime to clear an old blob from the cards.
-   */
-  loaderMemory?: boolean;
   /** The AI scripts as a randomizer left them (`readScripts`); read from the disc otherwise. */
   scripts?: ReturnType<typeof readScripts>;
   /** The quests as a randomizer left them, for whose large monsters reach leans; the disc's otherwise. */
@@ -299,53 +291,16 @@ export function applyMods(
   // Whether the Hunter's Pact went in, for its test note.
   let pactIn = false;
   // Whether aggression's shorter pauses went in with the blob, or why not.
-  let pausesWhy: string | null = "the loader demo's blob replaces its code";
+  let pausesWhy: string | null = "the code loader didn't go in";
   // Why its quicker recoveries didn't go in where the shorter pauses did.
   let tailsWhy: string | null = null;
-  if (options.loaderDemo) {
-    const loader = addCodeLoader(game.eboot, game.gameSub, edits, {
-      objects: decodeObjects(DEMO_OBJECTS),
-    });
-    reports.push(loader);
-    if (loader.applied) {
-      testing.push(
-        `Code loader demo: Guild Cards are capped at ${loader.kept} and every save load adds 1000z. This disc is not for play.`,
-      );
-    }
-    if (poogieOn) {
-      const why = "the loader demo's blob replaces its code";
-      reports.push({
-        title: "Poogie",
-        notes: [`Poogie's luck isn't in this image: ${why}.`],
-        lines: [],
-        summary: `Poogie: not applied (${why})`,
-      });
-    }
-    if (cameraOn(settings)) {
-      const why = "the loader demo's blob replaces its code";
-      reports.push({
-        title: "Camera",
-        notes: [`The camera isn't in this image: ${why}.`],
-        lines: [],
-        summary: `Camera: not applied (${why})`,
-      });
-    }
-    reports.push(notApplied("Quest end", "the loader demo's blob replaces its code"));
-    if (settings["camera.photoMode"]) {
-      const why = "the loader demo's blob replaces its code";
-      reports.push({
-        title: "Photo mode",
-        notes: [`Photo mode isn't in this image: ${why}.`],
-        lines: [],
-        summary: `Photo mode: not applied (${why})`,
-      });
-    }
-  } else {
+  // The blob's features and the code loader they go in.
+  {
     // Each feature is resolved on its own first: one that doesn't match this
-    // disc is left out, and the loader (which caps Guild Cards) only goes in
-    // for the ones that do. Monster health, attack hitboxes and damage numbers
-    // can be turned on in game (the START menu's Whetstone entry), so they go
-    // in even when they're off; only an option that's on reports not fitting.
+    // disc is left out, and the loader only goes in for the ones that do.
+    // Monster health, attack hitboxes and damage numbers can be turned on in
+    // game (the START menu's Whetstone entry), so they go in even when they're
+    // off; only an option that's on reports not fitting.
     const objects = decodeObjects(RUNTIME_OBJECTS);
     // The features that are off but go in so the START menu can turn them on,
     // and the menu itself: left out if the loader doesn't fit with them.
@@ -547,7 +502,6 @@ export function applyMods(
     }
     // Aggression's shorter pauses: the shared monster boosts, on the same monster list.
     let aggressionIdle = false;
-    pausesWhy = "the code loader didn't go in";
     if (aggression !== "off") {
       const found =
         typeof sites === "string" ? sites : (idleCapProblem(ovl.reader.buf) ?? monsterBase!);
@@ -1014,7 +968,6 @@ export function applyMods(
           ...(scent?.calls ?? []),
         ];
         return addCodeLoader(game.eboot, game.gameSub, edits, {
-          memory: options.loaderMemory,
           // Elites and the pact both bring the shared monster boosts: link them once.
           objects: all.filter((o, k) => all.findIndex((x) => x.name === o.name) === k),
           hooks: {

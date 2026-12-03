@@ -8,7 +8,7 @@ import { FIRST_CALL_SITE, assembleHooks } from "../src/patches/game-hooks.js";
 import { perksObjects } from "../src/patches/perks.js";
 import { Cpu } from "./mips-cpu.js";
 
-const BLOB = 0x099a1820;
+const BLOB = 0x09d65500;
 const HOOKS = 0x08901d38;
 const SAVE = 0x09999c60;
 const HUNTER = 0x09b30000;

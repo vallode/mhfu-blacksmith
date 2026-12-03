@@ -14,7 +14,7 @@ import { Cpu } from "./mips-cpu.js";
 const VADDR = 0x08804000;
 const CODE = 0x100;
 const FLASH_DRAW = 0x088cbd20;
-const BLOB = 0x099a1820;
+const BLOB = 0x09d65500;
 const GATE = 0x08901d38;
 const STUBS = 0x09b00000;
 const SAVE = 0x09200000;

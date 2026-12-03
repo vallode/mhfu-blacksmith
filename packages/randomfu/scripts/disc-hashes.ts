@@ -143,15 +143,13 @@ const cases: Case[] = [
   whetstone("poogieBonded", {}, { poogieBonded: 500 }),
   whetstone("perksBoard", {}, { perksBoard: true }),
   whetstone("pactTest", { "pact.enabled": true }, { pactTest: true }),
-  whetstone("loaderDemo", {}, { loaderDemo: true }),
-  whetstone("loaderMemory", {}, { loaderMemory: true }),
   ...PRESETS.flatMap((preset) =>
     ["ANJANATH", "BARIOTH"].map((seed) => randomfu(preset.name, seed, preset.changes as Changes)),
   ),
   ...EXTRA_MOD_OPTIONS.map((o) =>
     randomfu(`${o.key} flipped`, "ANJANATH", { [o.key]: !o.default }),
   ),
-  // With every mod on too, the loader's code doesn't fit, so each half has its own.
+  // The randomizers without every mod on, so a difference shows which half it's in.
   ...Array.from({ length: mostChoices(randomizers) }, (_, n) =>
     randomfu(`every randomizer on, choice ${n + 1}`, "ANJANATH", allOn(randomizers, n)),
   ),
