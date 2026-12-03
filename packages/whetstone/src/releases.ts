@@ -25,12 +25,22 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
-    version: "2026.12.03.6",
+    version: "2026.12.03.7",
     savesCarryOver: true,
     changes: [
       {
         option: "farm.harvestAll",
         text: "Harvest all now shows a card of the items sent to the Item Box, instead of a line for each in the message log. × closes the card.",
+      },
+    ],
+  },
+  {
+    version: "2026.12.03.6",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "monsterAi.scent",
+        text: "New: Khezu hunts by scent. Khezu and Red Khezu notice you from any side, and Smoke Bombs do nothing to them. A Dung Bomb takes their nose away: they finish their move, then search for you for 10 seconds, unless you hit them. Each one after that works for less time.",
       },
     ],
   },

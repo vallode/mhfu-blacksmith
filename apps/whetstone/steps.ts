@@ -150,6 +150,7 @@ export const PRESETS: readonly Preset[] = [
       "monsterAi.aggression": "more",
       "monsterAi.reach": "less",
       "monsterAi.combos": true,
+      "monsterAi.scent": true,
       "elites.enabled": true,
       "pact.enabled": true,
       "weapons.elementMotion": true,
