@@ -2146,7 +2146,10 @@ test("the pool: items by rank and worth, equipment by rarity, wearable by anyone
   // Low Rank's equipment: its span, then its first entry and that entry's name.
   const first = bytes.readUInt16LE(3 * 4);
   assert.equal(bytes.readUInt16LE(3 * 4 + 2), 2);
-  const entry = 48 + first * 8;
+  // After the spans: how many item entries (2 bytes) and items (6 bytes) come before the pieces.
+  const [entries, items] = [bytes.readUInt16LE(48), bytes.readUInt16LE(50)];
+  assert.deepEqual([entries, items], [4, 4]);
+  const entry = 52 + entries * 2 + items * 6 + (first - entries) * 8;
   assert.equal(bytes.readUInt16LE(entry), 4);
   assert.equal(bytes[entry + 2], 1);
   const name = bytes.readUInt16LE(entry + 4);
@@ -2190,8 +2193,10 @@ test("no reward gives more than a third of what the recipes need of an item", ()
   );
   // A jackpot gives its multiple only up to that most: Glass's ×5 of 3 is 15, capped at 5.
   const bytes = encodePactPool(loose);
-  const first = bytes.readUInt16LE(2 * 4);
-  assert.equal(bytes.readUInt16LE(48 + first * 8 + 6), 5);
+  const packed = bytes.readUInt16LE(52 + bytes.readUInt16LE(2 * 4) * 2);
+  assert.equal(packed & 15, 3, "its amount");
+  const item = 52 + bytes.readUInt16LE(48) * 2 + (packed >> 4) * 6;
+  assert.deepEqual([bytes.readUInt16LE(item), bytes.readUInt16LE(item + 4)], [2, 5]);
 });
 
 test("a jackpot's pile stops at the item's share of what recipes need", () => {

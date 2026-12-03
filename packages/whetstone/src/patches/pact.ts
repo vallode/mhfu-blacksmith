@@ -240,7 +240,8 @@ export const pactObjects = () => [
 export const POOL_KINDS = 4;
 const POOL_BANDS: readonly Band[] = ["low", "high", "g"];
 const SPAN_BYTES = 4;
-const ENTRY_BYTES = 8;
+const ITEM_BYTES = 6;
+const PIECE_BYTES = 8;
 /** An item reward's entry type; equipment has the equipment box's. */
 const ITEM_TYPE = 0xff;
 /** Equipment pieces per rarity, at least (where the game has them). */
@@ -667,42 +668,66 @@ export function encodeCapturable(monsters: Iterable<number>): Buffer {
 /** The pool as `blob/pact.c` reads it (`rf_pact_pool`). */
 export function encodePactPool(pool: PactPool): Buffer {
   for (const kinds of pool) {
-    const pieces = kinds[POOL_KINDS - 1]!.length;
-    if (pieces > RANK_PIECES) {
-      throw new RangeError(
-        `Hunter's Pact has ${pieces} pieces for a rank, past its ${RANK_PIECES}`,
-      );
+    const count = kinds[POOL_KINDS - 1]!.length;
+    if (count > RANK_PIECES) {
+      throw new RangeError(`Hunter's Pact has ${count} pieces for a rank, past its ${RANK_PIECES}`);
     }
   }
-  const entries = pool.flat(1).flat();
+  const lists = pool.flat(1);
+  const isPieces = (k: number) => k % POOL_KINDS === POOL_KINDS - 1;
+  const entries = lists.filter((_, k) => !isPieces(k)).flat();
+  const pieces = lists.filter((_, k) => isPieces(k)).flat();
+  // An item comes in several grades and ranks: its name and limit go in once.
+  const items = new Map<string, { index: number; entry: PactPoolEntry }>();
+  const itemKey = (e: PactPoolEntry) => `${e.id}:${e.most ?? 0}:${e.name}`;
+  for (const entry of entries) {
+    if (!items.has(itemKey(entry))) items.set(itemKey(entry), { index: items.size, entry });
+  }
+  const entriesAt = lists.length * SPAN_BYTES + 4;
+  const itemsAt = entriesAt + entries.length * 2;
+  const piecesAt = itemsAt + items.size * ITEM_BYTES;
   const names = new Map<string, number>();
-  const head = POOL_BANDS.length * POOL_KINDS * SPAN_BYTES;
-  let nameAt = head + entries.length * ENTRY_BYTES;
-  for (const e of entries) {
-    if (names.has(e.name)) continue;
-    names.set(e.name, nameAt);
-    nameAt += Buffer.byteLength(e.name) + 1;
+  let nameAt = piecesAt + pieces.length * PIECE_BYTES;
+  for (const { name } of [...entries, ...pieces]) {
+    if (names.has(name)) continue;
+    names.set(name, nameAt);
+    nameAt += Buffer.byteLength(name) + 1;
   }
   if (nameAt > 0x10000) {
     throw new RangeError(`Hunter's Pact pool is ${nameAt} bytes, past its 64 KB of u16 offsets`);
   }
   const out = Buffer.alloc(nameAt);
-  let index = 0;
-  pool.forEach((kinds, b) =>
-    kinds.forEach((list, k) => {
-      const span = (b * POOL_KINDS + k) * SPAN_BYTES;
-      out.writeUInt16LE(index, span);
-      out.writeUInt16LE(list.length, span + 2);
-      for (const e of list) {
-        const at = head + index++ * ENTRY_BYTES;
-        out.writeUInt16LE(e.id, at);
-        out.writeUInt8(e.type, at + 2);
-        out.writeUInt8(e.amount, at + 3);
-        out.writeUInt16LE(names.get(e.name)!, at + 4);
-        out.writeUInt16LE(e.type === ITEM_TYPE ? (e.most ?? 0) : (e.rarity ?? 0), at + 6);
-      }
-    }),
-  );
+  let entry = 0;
+  let piece = entries.length;
+  lists.forEach((list, k) => {
+    out.writeUInt16LE(isPieces(k) ? piece : entry, k * SPAN_BYTES);
+    out.writeUInt16LE(list.length, k * SPAN_BYTES + 2);
+    if (isPieces(k)) piece += list.length;
+    else entry += list.length;
+  });
+  out.writeUInt16LE(entries.length, entriesAt - 4);
+  out.writeUInt16LE(items.size, entriesAt - 2);
+  entries.forEach((e, k) => {
+    const { index } = items.get(itemKey(e))!;
+    if (index > 0xfff || e.amount > 15) {
+      throw new RangeError(`Hunter's Pact can't pack ${e.amount} of ${e.name}, its item ${index}`);
+    }
+    out.writeUInt16LE((index << 4) | e.amount, entriesAt + k * 2);
+  });
+  for (const { index, entry: e } of items.values()) {
+    const at = itemsAt + index * ITEM_BYTES;
+    out.writeUInt16LE(e.id, at);
+    out.writeUInt16LE(names.get(e.name)!, at + 2);
+    out.writeUInt16LE(e.most ?? 0, at + 4);
+  }
+  pieces.forEach((e, k) => {
+    const at = piecesAt + k * PIECE_BYTES;
+    out.writeUInt16LE(e.id, at);
+    out.writeUInt8(e.type, at + 2);
+    out.writeUInt8(e.amount, at + 3);
+    out.writeUInt16LE(names.get(e.name)!, at + 4);
+    out.writeUInt16LE(e.rarity ?? 0, at + 6);
+  });
   for (const [name, at] of names) out.write(name, at, "latin1");
   return out;
 }

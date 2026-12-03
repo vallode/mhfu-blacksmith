@@ -370,8 +370,11 @@ static const u32 zenny_floor[3][4] = {
 
 /*
  * The reward pool, per seed: a header of spans (first entry, count), per
- * rank (Low, High, G) and kind (items of grade 1 to 3, then equipment),
- * then the entries, then their names.
+ * rank (Low, High, G) and kind (items of grade 1 to 3, then equipment), and
+ * how many item entries and items there are; the item entries, u16 each
+ * (which item << 4 | amount); the items; the pieces; then their names. An
+ * item comes in several grades and ranks, so its name and limit are stored
+ * once.
  */
 #define BANDS 3
 #define POOL_KINDS 4
@@ -390,8 +393,17 @@ typedef struct {
 static const rf_span *span(u32 band, u32 kind) {
   return (const rf_span *)rf_pact_pool + band * POOL_KINDS + kind;
 }
-static const rf_entry *entry(u32 index) {
-  return (const rf_entry *)(rf_pact_pool + BANDS * POOL_KINDS * sizeof(rf_span)) + index;
+typedef struct {
+  u16 id, name, most;
+} rf_item;
+/* Entry `index`: the item entries come first, then the pieces. */
+static rf_entry entry(u32 index) {
+  const u16 *counts = (const u16 *)(rf_pact_pool + BANDS * POOL_KINDS * sizeof(rf_span));
+  const u16 *packed = counts + 2;
+  const rf_item *items = (const rf_item *)(packed + counts[0]);
+  if (index >= counts[0]) return ((const rf_entry *)(items + counts[1]))[index - counts[0]];
+  const rf_item *i = items + (packed[index] >> 4);
+  return (rf_entry){i->id, ITEM, packed[index] & 15, i->name, i->most};
 }
 
 #define OFFERS 3
@@ -882,12 +894,12 @@ static int gives_entry(const rf_offer *o) {
 
 /* Whether one of the first `k` offers, or the jackpot, already gives this pool entry's item or piece. */
 static int offered(u32 k, u32 value) {
-  const rf_entry *e = entry(value);
+  const rf_entry e_at = entry(value), *e = &e_at;
   for (u32 j = 0; j < OFFERS; j++) {
     /* The others drawn: before offer k, the jackpot (drawn first), or the rest (a card drawn again). */
     if (j == k || !((drawn_mask >> j) & 1)) continue;
     if (!gives_entry(&offer[j])) continue;
-    const rf_entry *f = entry(offer[j].value);
+    const rf_entry f_at = entry(offer[j].value), *f = &f_at;
     if (f->id == e->id && f->type == e->type) return 1;
   }
   return 0;
@@ -899,7 +911,7 @@ static int offered(u32 k, u32 value) {
  * a reward of REWARDS when nothing is left for it.
  */
 /* Whether a piece of equipment fits the quest's stars. */
-static int fits_level(const rf_entry *e) { return e->extra >= (level & 15) && e->extra <= (level >> 4); }
+static int fits_level(rf_entry e) { return e.extra >= (level & 15) && e.extra <= (level >> 4); }
 
 /* Marks the rank's pieces the hunter already has: all are in the box, the worn ones too. */
 static void find_had(void) {
@@ -911,7 +923,7 @@ static void find_had(void) {
     if (!box[0]) continue;
     const u32 id = box[2] | (u32)box[3] << 8;
     for (u32 j = 0; j < s->count; j++) {
-      const rf_entry *e = entry(s->first + j);
+      const rf_entry e_at = entry(s->first + j), *e = &e_at;
       if (e->id == id && e->type == box[1]) had[j >> 5] |= 1u << (j & 31);
     }
   }
@@ -975,7 +987,7 @@ static int pieces_fit(void) {
 #define NONE 0xffffffffu
 /* Whether offer k can give entry `n` of `s`: an item tied to this quest or a piece that fits, no other offer's. */
 static int can_give(u32 k, const rf_span *s, u32 n, int related) {
-  const rf_entry *e = entry(s->first + n);
+  const rf_entry e_at = entry(s->first + n), *e = &e_at;
   if (e->type == ITEM ? !item_fits(e->id) : !piece_fits(n) || (related && !is_related(n))) return 0;
   return !offered(k, s->first + n);
 }
@@ -1009,7 +1021,7 @@ static int items_fit(u32 k, u32 grade) {
   const rf_span *s = span(band, grade);
   for (u32 j = 0; j < s->count; j++) {
     const u32 v = s->first + j;
-    if (item_fits(entry(v)->id) && !offered(k, v)) return 1;
+    if (item_fits(entry(v).id) && !offered(k, v)) return 1;
   }
   return 0;
 }
@@ -1466,7 +1478,7 @@ static void put_reward(u8 *q, const rf_offer *o) {
     break;
   case R_JACKPOT:
     if (o->value != NO_ITEM) {
-      const rf_entry *e = entry(o->value);
+      const rf_entry e_at = entry(o->value), *e = &e_at;
       put((const char *)rf_pact_pool + e->name);
       put(" x");
       put_number(jackpot_amount(o, e));
@@ -1478,7 +1490,7 @@ static void put_reward(u8 *q, const rf_offer *o) {
     put("z");
     break;
   default: {
-    const rf_entry *e = entry(o->value);
+    const rf_entry e_at = entry(o->value), *e = &e_at;
     put((const char *)rf_pact_pool + e->name);
     if (e->type == ITEM) {
       put(" x");
@@ -1733,7 +1745,7 @@ static void rewards(u8 *arg) {
   if (!paying || !save) return;
   for (u32 k = 0; k < OFFERS; k++) {
     if (!(paying & (1u << k))) continue;
-    const rf_entry *e = entry(offer[k].value);
+    const rf_entry e_at = entry(offer[k].value), *e = &e_at;
     if (e->type == ITEM) {
       u16 *box = (u16 *)(save + SAVE_REWARDS);
       for (u32 s = 0; s < REWARD_SLOTS; s++, box += 2) {
@@ -2161,7 +2173,7 @@ static void frame(u8 *hud, s32 x, s32 y, s32 w, s32 h, s32 t, u32 rgb, u32 alpha
 static void reward_icon(u8 *q, const rf_offer *o, s32 x, s32 y, s32 s) {
   u32 item = o->reward == R_DRAWS ? UNKNOWN_ITEM : COIN_ITEM;
   if (gives_entry(o)) {
-    const rf_entry *e = entry(o->value);
+    const rf_entry e_at = entry(o->value), *e = &e_at;
     if (e->type != ITEM) {
       rf_call9(rf_equipment_icon, (u32)q, e->type, e->id, (u32)x, (u32)y, (u32)s, (u32)s, 0xff, 0);
       return;
