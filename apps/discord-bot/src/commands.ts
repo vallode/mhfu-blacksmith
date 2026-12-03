@@ -5,7 +5,7 @@
  */
 import { CommandType, OptionType } from "./discord.js";
 import { MESSAGE_LOOKUP } from "./message-lookup.js";
-import { MANAGE_ROLES, ROLE_OPTIONS, ROLES_COMMAND } from "./roles.js";
+import { COLOR_COMMAND, COLOR_ROLES, PLAYTEST_COMMAND } from "./roles.js";
 
 const nameOption = (description: string) => ({
   type: OptionType.String,
@@ -14,6 +14,9 @@ const nameOption = (description: string) => ({
   required: true,
   autocomplete: true,
 });
+
+/** Not shown in DMs, nor to people who added the bot to their own account. */
+const IN_SERVERS = { contexts: [0], integration_types: [0] } as const;
 
 export const COMMANDS = [
   {
@@ -63,24 +66,21 @@ export const COMMANDS = [
     ],
   },
   {
-    name: ROLES_COMMAND,
-    description: "Post a message with buttons that give people a role, or take it back",
-    // Only shown to members with Manage Roles, and only in servers.
-    default_member_permissions: String(MANAGE_ROLES),
-    contexts: [0],
-    integration_types: [0],
+    name: PLAYTEST_COMMAND,
+    description: "Join the playtest queue, or leave it",
+    ...IN_SERVERS,
+  },
+  {
+    name: COLOR_COMMAND,
+    description: "Give your name a color, or take it off by picking the one you have",
+    ...IN_SERVERS,
     options: [
-      ...ROLE_OPTIONS.map((name, i) => ({
-        type: OptionType.Role,
-        name,
-        description: i === 0 ? "A role to give out" : "Another role to give out",
-        required: i === 0,
-      })),
       {
         type: OptionType.String,
-        name: "message",
-        description: "What the message says above the buttons",
-        max_length: 1000,
+        name: "color",
+        description: "Your name's color",
+        required: true,
+        choices: [...COLOR_ROLES.keys()].map((color) => ({ name: color, value: color })),
       },
     ],
   },
