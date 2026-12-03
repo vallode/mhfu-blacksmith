@@ -148,6 +148,12 @@ test("the quest end goes on every disc whose code matches, and the log says when
   const other = await run(OTHER_STEPS);
   assert.match(other.summary, /not applied \(this EBOOT's quest end doesn't match\)/);
   assert.ok(!other.blob?.includes("End quest"));
+  const game = await fixtureGame(STEPS);
+  const demo = applyMods(game, new Edits(game), defaultWhetstoneSettings(), { loaderDemo: true });
+  assert.match(
+    demo.reports.find((r) => r.title === "Quest end")?.summary ?? "",
+    /not applied \(the loader demo/,
+  );
   // The fixture's own EBOOT has none of the game's code.
   assert.match((await run()).summary, /^Quest end: not applied/);
 });
@@ -159,6 +165,8 @@ const SAVE = 0x09999c60;
 const PAUSE = SAVE + 0x6af1a;
 const HUD = 0x09a04ba0;
 const MENU_OPEN = HUD + 0x52d;
+/** Bit 1 hides the gauges. */
+const HUD_FLAGS = HUD + 0x1194;
 /** The quest, in the HUD object: its state, step, flags and countdown. */
 const QUEST = HUD + 0x1220;
 const STEP = QUEST + 1;
@@ -299,18 +307,19 @@ test("holding SELECT for a second ends it, the bar filling and the kick held bac
   assert.equal(g.frame(SELECT).buttons, SELECT);
 });
 
-test("a tap is still a kick; letting go early ends nothing", () => {
+test("a press let go before it ends the quest is still a kick", () => {
   const g = game();
   g.end();
   for (let n = 0; n < 10; n++) g.frame();
-  for (let n = 0; n < 4; n++) assert.equal(g.frame(SELECT).buttons, 0);
-  assert.deepEqual(
-    [0, 0, 0].map(() => g.frame().buttons),
-    [SELECT, SELECT, 0],
-  );
-  for (let n = 0; n < 25; n++) g.frame(SELECT);
-  assert.equal(g.frame().buttons, 0, "held past a tap: no kick");
-  assert.equal(g.until(60), 0);
+  for (const frames of [1, 4, 15, 29]) {
+    for (let n = 0; n < frames; n++) assert.equal(g.frame(SELECT).buttons, 0);
+    assert.deepEqual(
+      [0, 0, 0].map(() => g.frame().buttons),
+      [SELECT, SELECT, 0],
+      `${frames} frames`,
+    );
+  }
+  assert.equal(g.until(60), 0, "and none of them ended it");
 });
 
 test("SELECT already down when the quest ends doesn't count", () => {
@@ -320,12 +329,16 @@ test("SELECT already down when the quest ends doesn't count", () => {
   assert.equal(g.until(90, SELECT), 0);
 });
 
-test("the START menu and the pause hide the prompt and keep SELECT from ending it", () => {
-  for (const flag of [MENU_OPEN, PAUSE]) {
+test("the START menu, the pause and hidden gauges hide the prompt and keep SELECT from ending it", () => {
+  for (const [flag, on] of [
+    [MENU_OPEN, 1],
+    [PAUSE, 1],
+    [HUD_FLAGS, 0x33],
+  ] as const) {
     const g = game();
     g.end();
     for (let n = 0; n < 10; n++) g.frame();
-    g.cpu.setU8(flag, 1);
+    g.cpu.setU8(flag, on);
     g.frame();
     for (let n = 0; n < 60; n++) {
       assert.deepEqual(g.frame(SELECT), { buttons: SELECT, texts: [], bar: 0, windows: 0 });

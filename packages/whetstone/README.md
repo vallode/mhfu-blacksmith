@@ -81,7 +81,8 @@ it in `whetstone`.
 
 All of them are defined once, in `src/settings.ts` (`WHETSTONE_OPTIONS`),
 which the web apps' pages, settings files and settings strings read. No
-online play isn't an option: every disc gets it (see "No online play").
+online play and ending a quest by holding SELECT aren't options: every disc
+gets them (see "No online play" and "Quest end").
 Several mods run as blob code on the code loader, which caps received
 Guild Cards at 3 (see "Code loader"); the table says which.
 
@@ -875,13 +876,14 @@ the EBOOT's steps as they are:
 - Ending it leaves a frame of step 2, and the game goes on as when the time is
   up.
 - SELECT is the kick. While the wait is on, the pad hook keeps a press from the
-  game until it's let go, and gives one of 10 frames or less back as 2 frames
-  of SELECT, so a tap still kicks. A press from before the quest ended isn't
-  counted.
+  game until it's let go, and gives one that didn't end the quest back as 2
+  frames of SELECT, so it still kicks. A press from before the quest ended
+  isn't counted.
 - The START menu doesn't pause the game here, so while it's open (HUD `+0x52D`),
-  or the game is paused (save `+0x6AF1A`, photo mode too), the prompt is hidden
-  and SELECT is the game's. It's drawn in the gauges' layer, under the boxes'
-  windows, and hides with the gauges.
+  the game is paused (save `+0x6AF1A`, photo mode too) or a screen hides the
+  gauges (HUD `+0x1194` bit 1: the red box's Account Item Delivery), the prompt
+  is hidden and SELECT is the game's. It's drawn in the gauges' layer, under the
+  boxes' windows.
 
 ## Damage numbers
 

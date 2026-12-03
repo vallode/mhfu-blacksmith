@@ -320,6 +320,7 @@ export function applyMods(
         summary: `Camera: not applied (${why})`,
       });
     }
+    reports.push(notApplied("Quest end", "the loader demo's blob replaces its code"));
     if (settings["camera.photoMode"]) {
       const why = "the loader demo's blob replaces its code";
       reports.push({

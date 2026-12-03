@@ -17,7 +17,8 @@
  * EBOOT's code is the game's own.
  *
  * SELECT is the kick: while the wait is on, a press is kept from the game
- * until it's let go. A short one is then given back, so the kick still comes.
+ * until it's let go. One let go before it ended the quest is then given back,
+ * so the kick still comes.
  */
 #include "rf.h"
 
@@ -33,6 +34,8 @@ extern const u8 rf_print[];    /* print(printer, x, y, format, ...): reads ~C an
 #define Q_FLAGS 0x1248
 #define Q_COUNTDOWN 0x1930 /* s32: frames, 30 a second */
 #define MENU_OPEN 0x52d    /* u8: the START menu is open (the game doesn't pause for it) */
+#define HUD_FLAGS 0x1194   /* u32: bit 1 hides the gauges (the gauge routine checks it too) */
+#define GAUGES_HIDDEN 2
 #define OVER 1
 #define BANNER 1 /* state 1's steps */
 #define WAIT 2
@@ -43,32 +46,34 @@ extern const u8 rf_print[];    /* print(printer, x, y, format, ...): reads ~C an
 #define SELECT 0x0001
 
 #define SECOND 30
-#define LONGEST (120 * SECOND) /* from the quest's end to the rewards */
+#define LONGEST (120 * SECOND)   /* from the quest's end to the rewards */
 #define BANNER_TIME (5 * SECOND) /* step 1, as the game counts it */
-#define HOLD SECOND            /* SELECT held this long ends it */
-#define TAP 10                 /* let go within this, it was a kick... */
-#define REPLAY 2               /* ...which the game gets as this many frames of SELECT */
+#define HOLD SECOND              /* SELECT held this long ends it */
+#define REPLAY 2                 /* let go before, it's a kick: this many frames of SELECT */
+#define BAR_FROM 6               /* the bar shows from here, so a tap shows none */
 
 static u8 *save;
-static u32 now;     /* frames, counted by the pad hook */
-static u32 over_at; /* the frame the quest was last seen over */
+static u32 now;      /* frames, counted by the pad hook */
+static u32 over_at;  /* the frame the quest was last seen over */
 static u32 drawn_at; /* the frame the HUD was last drawn */
 static u8 over;
-static u8 menu;
-static u8 ending;   /* SELECT was held: on to the rewards */
-static u32 held;    /* frames SELECT has been held, from a press while the quest is over */
-static u8 keeping;  /* that press is kept from the game until it's let go */
+static u8 covered; /* the START menu is open, or a screen of the game's that hides the gauges */
+static u8 ending;  /* SELECT was held: on to the rewards */
+static u32 held;   /* frames SELECT has been held, from a press while the quest is over */
+static u8 keeping; /* that press is kept from the game until it's let go */
 static u8 replay;
-static u8 was;      /* SELECT was down last frame */
+static u8 was; /* SELECT was down last frame */
 
 /* The prompt can show: the game skips hook 1 while the HUD is off. */
 static int hud_on(void) { return now - drawn_at <= 2; }
 
-static int waiting(void) { return over && !menu && now - over_at <= 2 && !save[PAUSE]; }
+static int gauges_hidden(const u8 *q) { return (*(const u32 *)(q + HUD_FLAGS) & GAUGES_HIDDEN) != 0; }
+
+static int waiting(void) { return over && !covered && now - over_at <= 2 && !save[PAUSE]; }
 
 static void quest_frame(u8 *q) {
   over = q[Q_STATE] == OVER;
-  menu = q[MENU_OPEN];
+  covered = q[MENU_OPEN] || gauges_hidden(q);
   if (!over) {
     ending = 0;
     return;
@@ -104,7 +109,7 @@ static void pad(u8 *ctrl) {
   }
   if (keeping) {
     keeping = 0;
-    if (on && held <= TAP) replay = REPLAY;
+    if (on && held < HOLD) replay = REPLAY;
     held = 0;
   }
   if (replay) {
@@ -142,6 +147,7 @@ static void print(s32 x, const char *s) {
 }
 
 static void draw(u8 *q) {
+  if (gauges_hidden(q)) return;
   drawn_at = now;
   if (!waiting()) return;
   rf_rect r;
@@ -153,7 +159,7 @@ static void draw(u8 *q) {
   ((void (*)(u8 *, rf_rect *, const char *, u32))rf_window)(q, &r, 0, 0xff);
   /* How far SELECT has been held, as a bar across the window; a tap shows none. */
   const u32 done = ending ? HOLD : held;
-  if (done > TAP / 2) {
+  if (done >= BAR_FROM) {
     rf_call9(rf_fill, (u32)q, X + EDGE, Y + EDGE, (W - 2 * EDGE) * done / HOLD, H - 2 * EDGE, 0xf0,
              0xa0, 0x20, 0x90);
   }
@@ -176,7 +182,7 @@ void rf_quest_end_init(u32 reason, u8 *s) {
   save = s;
   now = over_at = held = 0;
   drawn_at = (u32)-100; /* not yet */
-  over = menu = ending = keeping = replay = was = 0;
+  over = covered = ending = keeping = replay = was = 0;
   rf_on(RF_HOOK_QUEST_FRAME, quest_frame);
   rf_on(RF_HOOK_PAD, pad);
   rf_on(RF_HOOK_HUD, draw);
