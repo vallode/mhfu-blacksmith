@@ -49,8 +49,8 @@ export const QUEST_HUB_SLUGS: readonly QuestHubSlug[] = QUEST_HUBS.map((h) => h.
  * Boards of downloaded quests. A save has no cleared bit for them, so they
  * stay out of a hunter's quest progress, and no copy of the game has them,
  * so they aren't places to gather or stages of the game. They hold few
- * enough quests that their page lists them all together, each with its star
- * level, filtered by rank as well as type, instead of a star level at a time.
+ * enough quests that their page lists every star level together, instead of
+ * one at a time.
  */
 export const DOWNLOADED_QUEST_HUBS: ReadonlySet<QuestHubSlug> = new Set(["event", "challenge"]);
 
@@ -111,38 +111,6 @@ export function questTypesIn(quests: Pick<Quest, "type">[]): QuestType[] {
 /** The ranks a list of quests covers, lowest first. */
 export function questRanksIn(quests: Pick<Quest, "rank">[]): QuestRank[] {
   return QUEST_RANKS.filter((r) => quests.some((q) => q.rank === r));
-}
-
-/** One step of a board's filter: a quest type, or (on a downloaded quests' board) a rank. */
-export type QuestFilter = { type: QuestType } | { rank: QuestRank };
-
-/**
- * A board's filters, after "every quest": the ranks a downloaded quests'
- * board's quests cover, then the types. Each kind only when there is more than one
- * to choose between.
- */
-export function questFilters(quests: Pick<Quest, "rank" | "type">[], hub: string): QuestFilter[] {
-  const ranks = DOWNLOADED_QUEST_HUBS.has(hub as QuestHubSlug) ? questRanksIn(quests) : [];
-  const types = questTypesIn(quests);
-  return [
-    ...(ranks.length > 1 ? ranks.map((rank) => ({ rank })) : []),
-    ...(types.length > 1 ? types.map((type) => ({ type })) : []),
-  ];
-}
-
-/** Whether a quest passes a filter (null: every quest does). */
-export function matchesQuestFilter(
-  quest: Pick<Quest, "rank" | "type">,
-  filter: QuestFilter | null,
-): boolean {
-  if (!filter) return true;
-  return "rank" in filter ? quest.rank === filter.rank : quest.type === filter.type;
-}
-
-/** Whether two filters are the same step (null is "every quest"). */
-export function sameQuestFilter(a: QuestFilter | null, b: QuestFilter | null): boolean {
-  if (!a || !b) return a === b;
-  return "rank" in a ? "rank" in b && a.rank === b.rank : "type" in b && a.type === b.type;
 }
 
 // ---------------------------------------------------------------------------

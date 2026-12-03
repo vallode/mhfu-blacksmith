@@ -1,10 +1,10 @@
 "use client";
 
 /**
- * The weapon tree's sort bar: a grey bar over the bottom of the tree card
- * that reads out the view and filters ("Upgrade tree · Fire") and the match
- * count. The whole bar is the button: it opens a menu above it, in the blue
- * in-game frame, with a section per setting (view, element, hunter) like the
+ * The sort bar of the weapon tree and the quest boards: a grey bar over the
+ * bottom of the list card that reads out the choices ("Upgrade tree · Fire",
+ * "Village · Gathering") and the match count. The whole bar is the button: it opens a menu above it, in the blue
+ * in-game frame, with a section per setting (view, element, board, type) like the
  * item box's sort menu. A green arrow cursor follows the pointer and the
  * arrow keys; each section's choice is yellow. Choosing doesn't close the
  * menu, so several settings can change at once; the bar, Escape or a click
@@ -18,9 +18,9 @@ import { cn } from "@/lib/cn";
 export interface SortOption {
   key: string;
   label: string;
-  /** Drawn before the label (an element badge). */
+  /** Drawn before the label (an element badge, a map icon). */
   glyph?: React.ReactNode;
-  /** How many weapons it matches, at the right. */
+  /** How many weapons or quests it matches, at the right; an option with none is dimmed. */
   count?: number;
   selected: boolean;
   choose: () => void;
@@ -33,10 +33,10 @@ export interface SortSection {
 
 interface Props {
   sections: SortSection[];
-  /** The view and filters, as read out on the bar. */
+  /** The choices, as read out on the bar. */
   summary: string;
-  /** "12/134" */
-  count: string;
+  /** "12/134"; left out while the list loads. */
+  count?: string;
   /** The button's accessible name. */
   label: string;
   /** The menu's accessible name. */
@@ -80,7 +80,7 @@ function SortMenu({
   onClose: () => void;
 }) {
   const options = sections.flatMap((s) => s.options);
-  // Start on the first section's choice (the view).
+  // Start on the first section's choice (the view or board).
   const [cursor, setCursor] = useState(() =>
     Math.max(
       0,
@@ -105,7 +105,11 @@ function SortMenu({
         if (event.key === "ArrowDown" || event.key === "ArrowUp") {
           event.preventDefault();
           const by = event.key === "ArrowDown" ? 1 : -1;
-          setCursor((c) => (c + by + options.length) % options.length);
+          const next = (cursor + by + options.length) % options.length;
+          setCursor(next);
+          ref.current
+            ?.querySelectorAll("[role=menuitemradio]")
+            [next]?.scrollIntoView({ block: "nearest" });
         } else if (event.key === "Enter" || event.key === " ") {
           event.preventDefault();
           options[cursor]?.choose();
@@ -140,14 +144,25 @@ function SortMenu({
                   }}
                   className={cn(
                     "flex h-[32px] w-full cursor-pointer items-center gap-3 pr-5 pl-2 text-left",
-                    option.selected ? "text-stat" : "text-white",
+                    option.selected
+                      ? "text-stat"
+                      : option.count === 0
+                        ? "text-white/40"
+                        : "text-white",
                   )}
                 >
                   <MenuCursor show={cursor === i} />
                   {option.glyph}
                   <span className="min-w-0 flex-auto truncate">{option.label}</span>
                   {option.count !== undefined && (
-                    <span className="flex-none text-white/60">{option.count}</span>
+                    <span
+                      className={cn(
+                        "flex-none",
+                        option.count === 0 ? "text-white/40" : "text-white/60",
+                      )}
+                    >
+                      {option.count}
+                    </span>
                   )}
                 </button>
               );
@@ -210,7 +225,7 @@ export default function TreeSortBar({ sections, summary, count, label, menuLabel
         )}
       >
         <span className={cn(barText, "min-w-0 flex-auto truncate text-stat")}>{summary}</span>
-        <span className={cn(barText, "flex-none text-white")}>{count}</span>
+        {count && <span className={cn(barText, "flex-none text-white")}>{count}</span>}
         <Caret
           down={open}
           className={cn(

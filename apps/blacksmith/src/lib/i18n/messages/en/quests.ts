@@ -27,28 +27,47 @@ export const quests = {
     selectBoard: "Select a quest board.",
     /** The list of boards' accessible name, on /quests/. */
     boards: "Quest boards",
-    /** The row atop a board's list that leads back to the boards, read out. */
-    backToBoards: (hub: string) => `${hub}: back to quest boards`,
     /** The star level tabs' accessible name. */
     starLevels: "Star levels",
     /** A star level tab, read out: "3 stars", "G 1 star". */
     starLevel: (stars: number, g: boolean) =>
       `${g ? "G " : ""}${stars} ${stars === 1 ? "star" : "stars"}`,
+    /** The tab that lists every star level's quests: on screen, then read out. */
+    allStarsTab: "All",
+    allStars: "All stars",
     /** The star level bar over the quest list on phones (TypeBar). */
     starLevelGroup: "Star level",
     previousStarLevel: "Previous star level",
     nextStarLevel: "Next star level",
     /** The bar's name button, which opens the grid of every level. */
     chooseStarLevel: (level: string) => `Star level: ${level}. Choose another`,
-    /** The filter at the bottom of the list, showing every quest. */
-    allQuests: "All quests",
-    filter: "Quest filter",
-    previousFilter: "Previous filter",
-    nextFilter: "Next filter",
-    /** The filter's count, read out: "Filter 2 of 4". */
-    filterOf: (n: number, total: number) => `Filter ${n} of ${total}`,
+    /** No quest at this star level passes the filters. */
+    noMatches: "No quests match the filters.",
   },
-  /** Quest types (lib/quests QUEST_TYPES), as the board's type filter shows them. */
+  /** The bar under a board's list (TreeSortBar) and its menu of boards and filters (lib/quest-filter). */
+  filters: {
+    menu: "Board and filters",
+    barLabel: (summary: string) => `Board and filters: ${summary}`,
+    barLabelCount: (summary: string, matched: number, total: number) =>
+      `Board and filters: ${summary}, ${matched} of ${total} quests`,
+    /** The bar's text: the board, then the filters set: "Village · Gathering · Jungle". */
+    summary: (parts: string[]) => parts.join(" · "),
+    board: "Board",
+    rank: "Rank",
+    allRanks: "All ranks",
+    type: "Type",
+    allTypes: "All types",
+    urgent: "Urgent",
+    hunter: "Hunter",
+    hunterFilters: {
+      all: "All quests",
+      uncleared: "Not cleared",
+      cleared: "Cleared",
+    },
+    location: "Location",
+    allLocations: "All locations",
+  },
+  /** Quest types (lib/quests QUEST_TYPES), as the boards' type filter shows them. */
   types: {
     hunting: "Hunting",
     slaying: "Slaying",
