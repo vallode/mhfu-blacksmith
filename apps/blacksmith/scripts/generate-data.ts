@@ -913,7 +913,9 @@ if (!process.argv.includes("--bundles")) {
     path.join(root, "src", "lib", "renamed-gear.json"),
     `${JSON.stringify(moved, null, 2)}\n`,
   );
-  fs.writeFileSync(path.join(root, "public", "_redirects"), redirects(moved));
+  // Search engines still list the old site's /smithy pages.
+  const old = "/smithy /blacksmith/ 301\n/smithy/* /blacksmith/ 301\n";
+  fs.writeFileSync(path.join(root, "public", "_redirects"), redirects(moved) + old);
 }
 
 // Game text in other languages (scripts/lib/locales.ts).
