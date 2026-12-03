@@ -25,11 +25,21 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
-    version: "2026.12.03.6",
+    version: "2026.12.03.7",
     savesCarryOver: true,
     changes: [
       {
         text: "End a quest when you like: once it's over you have two minutes to carve, mine and gather, and holding SELECT goes straight to the rewards. A prompt in the top right corner shows the time left. It's on every disc and replaces the After a quest setting and its Normal, Short and Instant. A tap of SELECT still kicks.",
+      },
+    ],
+  },
+  {
+    version: "2026.12.03.6",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "monsterAi.scent",
+        text: "New: Khezu hunts by scent. Khezu and Red Khezu notice you from any side, and Smoke Bombs do nothing to them. A Dung Bomb takes their nose away: they finish their move, then search for you for 10 seconds, unless you hit them. Each one after that works for less time.",
       },
     ],
   },

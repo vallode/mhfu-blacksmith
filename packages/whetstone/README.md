@@ -93,6 +93,7 @@ Guild Cards at 3 (see "Code loader"); the table says which.
 | `monsterAi.aggression`      | `off`    | `off`, `more` (attacks ×2, idle ≤ 1 s, recoveries 50% faster) or `relentless` (×4, ⅓ s, recoveries ×2)                           |
 | `monsterAi.reach`           | `off`    | `off`, `less` (takeoffs and burrows ÷3, area and lost-hunter times ×2) or `rarely` (÷8, ×4)                                      |
 | `monsterAi.combos`          | off      | Tigrex chains its moves into combos, cuts the recovery between them and winds its big attacks up faster (caps Guild Cards)       |
+| `monsterAi.scent`           | off      | Khezu smells hunters from any side, Smoke Bombs don't hide them and a Dung Bomb takes its nose away (caps Guild Cards)           |
 | `mods.buttonIcons`          | `psp`    | `xbox`, `nintendo`, `playstation` or `keyboard` draws that set's icons                                                           |
 | `camera.aspect`             | `16:9`   | Draws the world for a `16:10`, `3:2`, `4:3`, `18:9`, `19.5:9`, `20:9`, `21:9` or `32:9` screen, the picture stretched to fill it |
 | `camera.hudEdges`           | `true`   | On a narrower screen, keeps the quest HUD at the top and bottom of it                                                            |
@@ -372,6 +373,49 @@ Every new script decodes with the game's own instruction-length routine
 (EU `game_task` 0x09AB7758) and its choices add up to 32; that was checked
 on the EU disc, not in a test (the tests have no game data). On other
 discs the same reading of the scripts finds the words the blob checks.
+
+## Khezu hunts by scent
+
+**Khezu hunts by scent** (`monsterAi.scent`, `src/patches/scent.ts` and
+`blob/scent.c`) has Khezu and Red Khezu, which have no eyes, find hunters by
+smell. It's blob code, so it caps Guild Cards.
+
+- They notice a hunter in their area and within the range their sight had
+  (5000 units), whichever way they face and whatever is in between. Not
+  while they lie down, when the game narrows every monster's senses, or in a
+  reaction that has it turn them off (`+0x4B6`).
+- A Smoke Bomb's cloud doesn't hide anyone from them.
+- The first time one is inside a Dung Bomb's cloud (within 3000 units, in
+  its area), it loses every hunter for 10 seconds, mid-fight or not. In a
+  fight it finishes its move first and the count starts after that, or 10
+  seconds after the bomb at the latest. It turns and looks about (or searches
+  from the ceiling) and stays in the area. A hunter who hits it is found
+  again; the others aren't. The next Dung Bomb works for 5 seconds, and every
+  one after that for 2.5. A cloud counts once, and the next quest starts over.
+
+What the game does (EU disc; `docs/monster-ai.md`, "Senses"):
+
+- Khezu sees as Rathian does: a 30° half angle to 5000 units, cut off by
+  walls and smoke. It ignores Dung Bombs: only the Rathians, Rathaloses,
+  Kut-Kus and Gypceroses react, while unaware, by leaving the area.
+- Each frame a monster's update settles whom it sees (`+0x513`), then makes
+  one call (0x09AC9B08, from 0x09AC5F38) that turns those into whom it's
+  after (`+0x503`), and then runs its AI. That call goes through the blob,
+  which adds the hunters it smells to `+0x513`, or while its nose is gone
+  clears them from both, with their timers and aggro. Whatever wrote them
+  before (the Provoker perk, say) loses to it.
+- With nobody to go for, Khezu's AI searches (state 5 of its root's first
+  table): three moves, then it takes off and leaves the area. So while its
+  nose is gone the blob puts where the AI goes on (`+0x4CC`) back after each
+  of those moves, to the search's start or to a look about (action 0.13).
+  Then it ends the script, and the AI picks a state anew: the fight, with
+  the hunter in range. A turn or step of the fight's ends it too, so the
+  attack that would follow doesn't come.
+
+The search's script is the same bytes for both Khezus on the EU, US, JP and
+FUC discs. That the AI stays in it, and goes back to the fight after, was
+checked by running the EU disc's AI code with the blob, not in a test (the
+tests have no game data).
 
 ## Nodes on the map
 
