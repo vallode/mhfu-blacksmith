@@ -536,8 +536,8 @@ export function prepareHallMeals(
       { call: drinkCall, target: drink, overlay: lobbyTask },
       ...nameCalls.map((call) => ({ call, target: names! })),
       // The kitchen's menu is only ever open in town, with a save loaded.
-      { call: listCall, target: box, overlay: gameSub, afterSave: true },
-      ...pickCalls.map((call) => ({ call, target: window, overlay: gameSub, afterSave: true })),
+      { call: listCall, target: box, overlay: gameSub },
+      ...pickCalls.map((call) => ({ call, target: window, overlay: gameSub })),
     ],
   };
 }

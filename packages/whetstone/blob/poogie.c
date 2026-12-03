@@ -102,6 +102,7 @@ u32 rf_poogie_rolls(void) {
 
 /* How many times this hunt's picks roll: 1 unless Poogie's luck is with it. */
 static u32 hunt_rolls(void) {
+  if (!rf_save_data()) return 1; /* no save loaded: the title's Gallery plays monster scenes */
   if (rf_flag(save_struct, HAPPY_FLAG)) return rf_poogie_rolls();
   if (perk(RF_POOGIE_DEVOTION)) return rf_poogie_rolls();
   if (rf_save_data()->poogie_carry && perk(RF_POOGIE_LINGERING)) return rf_poogie_rolls();

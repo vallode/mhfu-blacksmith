@@ -20,9 +20,9 @@
  * the one caller that isn't drawing, the sound's panning (EU 0x08884F6C), is
  * told apart by where the projection returns to.
  *
- * The routine's first two words and the projection's `jr $ra` jump to the
- * hooks' gate (`game-hooks.ts`), which runs `rf_hook9` or `rf_hook10` once
- * the blob is loaded: from the village on. The title screens stretch.
+ * The routine's first two words and the projection's `jr $ra` jump to
+ * stubs in the blob (`game-hooks.ts`) that run `rf_hook9` or `rf_hook10`. They
+ * leave the drawing alone until a save is loaded, so the title screens stretch.
  *
  * The quest HUD's update draws it a layer's routine at a time. The blob takes
  * the call to the hunter's panel (EU 0x0883F84C), both to the minimap and the

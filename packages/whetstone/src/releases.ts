@@ -25,7 +25,7 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
-    version: "2026.12.03.13",
+    version: "2026.12.03.14",
     savesCarryOver: true,
     changes: [
       {
@@ -35,6 +35,15 @@ export const RELEASES: readonly Release[] = [
       {
         option: "hud.minimapSize",
         text: "The smaller minimap is drawn more exactly on an emulator that renders at a higher resolution: its icons stay where they belong on the map, without stray lines at their edges.",
+      },
+    ],
+  },
+  {
+    version: "2026.12.03.13",
+    savesCarryOver: true,
+    changes: [
+      {
+        text: "The Gallery's monster scenes play from the title screen again: starting one before you loaded a save could crash the game.",
       },
     ],
   },

@@ -213,8 +213,7 @@ export function prepareCombine(
 /**
  * The Item Box's Combine in `lobby_task`: its calls and the box's functions.
  * Where it doesn't match it has no calls, and the pouch's goes in without it.
- * The box only opens with a save loaded (`afterSave`). `boxCalls` is the
- * reward screen's, for its add_to_box() (`findBoxCalls`), or why not.
+ * `boxCalls` is the reward screen's, for its add_to_box() (`findBoxCalls`), or why not.
  */
 export function prepareBoxCombine(
   lobbyTask: LoadedOverlay,
@@ -298,11 +297,10 @@ export function prepareBoxCombine(
         call: site,
         target: combine,
         overlay: lobbyTask,
-        afterSave: true,
         site: "rf_box_combine_site",
       },
-      { call: run.call, target: run.start, overlay: lobbyTask, afterSave: true },
-      { call: draw.call, target: draw.start, overlay: lobbyTask, afterSave: true },
+      { call: run.call, target: run.start, overlay: lobbyTask },
+      { call: draw.call, target: draw.start, overlay: lobbyTask },
     ],
     why: null,
     patch: (file) => void file.writeUInt32LE(BOX_DRAWN_AMOUNT, drawnOne - base),

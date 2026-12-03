@@ -117,6 +117,8 @@ static void clear_old_blob(u8 *save) {
 
 void rf_init(u32 reason, u8 *save, u8 *blob) {
   (void)blob;
+  /* The game's calls reach the hooks from here on, with nothing registered until a save is loaded. */
+  if (reason == RF_BOOT) return;
   for (u32 h = 0; h < RF_HOOKS; h++) {
     for (u32 k = 0; k < PER_HOOK; k++) hooks[h][k] = 0;
   }

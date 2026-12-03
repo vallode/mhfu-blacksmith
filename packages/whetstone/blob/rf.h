@@ -1,7 +1,7 @@
 /*
  * What blob code can rely on. The code loader reads the linked blob into
- * its room after the game's memory after every save load and new game, then
- * calls rf_init. See ../docs/code-loader.md.
+ * its room after the game's memory at boot and again after every save load and
+ * new game, then calls rf_init. See ../docs/code-loader.md.
  */
 #ifndef RF_H
 #define RF_H
@@ -16,6 +16,7 @@ typedef signed char s8;
 /* rf_init's reason. */
 #define RF_SAVE_LOADED 0
 #define RF_NEW_GAME 1
+#define RF_BOOT 2 /* no save yet: runtime.c returns at once, so features never see it */
 
 /* Save struct offsets, shared by EU and JP. */
 #define RF_SAVE_ZENNY 0x696F0

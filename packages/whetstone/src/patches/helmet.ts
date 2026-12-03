@@ -32,11 +32,10 @@
  *   requests (0x84 bytes, each 0 while free).
  *
  * Hook 8 takes the loader's call and the town builder's four, so the blob
- * can answer 0 for the head. The loader's goes through the gate (3 words of
- * the cave), not straight to the blob: the loader may build a hunter before
- * a save is loaded, and then the game's model() answers. lobby_task's go
- * straight to the blob, as its calls do. After a change in the START menu's window in town,
- * the blob asks for a rebuild; in a quest, the next build is back in town.
+ * can answer 0 for the head. The loader builds Load Game's hunters too, before
+ * a save is loaded: then the game's model() answers. After a change in the
+ * START menu's window in town, the blob asks for a rebuild; in a quest, the
+ * next build is back in town.
  */
 import { decodeObjects } from "../blob/link.js";
 import { HELMET_OBJECTS } from "../blob/helmet-object.js";

@@ -636,8 +636,8 @@ How Whetstone does it (`src/patches/camera.ts`, `blob/camera.c`):
   flat is "through" vertices in screen pixels, in blocks of GE commands that
   one routine, `link(lists, commands, words, layer)` (EU 0x088596C8),
   chains into the frame's display list: the HUD, the menus, text, in the
-  EBOOT and the overlays. Its first two words jump through the hooks' gate
-  to the blob, which squashes each block's vertices and scissor towards the
+  EBOOT and the overlays. Its first two words jump to
+  the blob, which squashes each block's vertices and scissor towards the
   screen's middle by the aspect factor (down on a narrower screen, across on
   a wider one), so the stretch restores them: the HUD sits in from the
   stretched edges by half the difference (5% at 16:10). A block whose
@@ -1134,8 +1134,7 @@ What the game does (EU and JP):
 How Whetstone does it (`src/patches/poogie-luck.ts`, `blob/poogie.c`):
 
 - It's blob code on the code loader. The picker's first two words jump to a
-  stub (game hook 5) that calls the blob's `rf_hook5` once the blob is
-  loaded, and the game's own picker otherwise (the title screen). The
+  stub (game hook 5) that calls the blob's `rf_hook5`. The
   quest rewards' inline walk is replaced with a call to the picker, keeping
   a list's forced first entry, so they get the luck too.
 - The blob counts each happy pet and each tumble once, on the frame its flag
@@ -1715,8 +1714,8 @@ and JP, which builds (its code matches) but hasn't been played.
 
 ## Reward screen categories
 
-Baked into every disc whose EBOOT matches (no setting, zero EBOOT code-cave
-cost: all four hook 8 calls are `afterSave: true` direct blob calls). On the
+Baked into every disc whose EBOOT matches (no setting; four hook 8
+calls). On the
 quest reward screen, each occupied 22 × 22 slot's black background is tinted by
 where the reward came from — blue **Quest** (main table `0x8000`), gold
 **Bonus** (extra `0x8001`, conditional tables, Guild perks' Elder Hoard), green
@@ -2041,11 +2040,10 @@ addresses, `src/patches/helmet.ts` has the details):
   rebuild the hunter from the save, as Change Clothing does (see "Face,
   gender and voice").
 
-Hook 8 takes the loader's model() call, through the gate (the loader may
-build a hunter before a save is loaded, when the game's model() answers),
-and the town builder's five saved_model() calls, straight to the blob as
-`lobby_task`'s calls are: the blob answers 0 for the head while the helmet
-is hidden. A change in the window sets a flag, and the village START menu's next call asks for the
+Hook 8 takes the loader's model() call and the town builder's five
+saved_model() calls: the blob answers 0 for the head while the helmet is
+hidden (the loader builds Load Game's hunters too, before a save is loaded;
+the game's model() answers then). A change in the window sets a flag, and the village START menu's next call asks for the
 rebuild when the queue has a free request; a quest menu's call drops the
 flag, since the hunter is built again back in town.
 
@@ -2634,8 +2632,7 @@ What it found (EU, US and JP (FUC), the same code at other addresses;
 
 Hook 8 takes the switch's calls to `seated` and the drink, and the HUD's
 four calls of the name plates, and `run(k)`'s calls of the list's box and the picks'
-windows (straight into the blob, without the cave's gate: the kitchen's
-menu only opens in town, once a save has loaded the blob). There the blob
+windows. There the blob
 makes the game's call, draws the icons with `item_icon` and moves the
 rect's text x 18 pixels right for the names the game prints next (back
 first, for the box and the windows' titles); a window with no pick keeps
@@ -3032,14 +3029,13 @@ toolchain and what else was tried.
   slot is Whetstone's save data. Discs from before 2026.12.03.12 kept 3 and
   loaded the blob into the other slots; the first load of such a save clears
   what it left there (`blob/runtime.c`).
-- **Loading.** The EBOOT's two save-load copies and the new character's card
-  clear call a loader in the cave instead; it makes the game's call, then
-  reads `/WHTSTN.BIN` (at the disc's root) into the room with `sceIoOpen` and
+- **Loading.** A call in the game's setup at boot, the EBOOT's two save-load
+  copies and the new character's card clear go to a loader in the cave
+  instead; it makes the game's call, then reads `/WHTSTN.BIN` (at the disc's root) into the room with `sceIoOpen` and
   `sceIoRead`, checks its header, syncs the caches and calls the blob's
   `rf_init`.
-- **Game hooks.** Game calls go through a gate in the cave to stubs in the
-  blob that make the call, then run the blob's `rf_hookN` (without a blob,
-  the gate makes the game's call alone): once a frame in
+- **Game hooks.** Game calls go to stubs in the blob that make the call, then
+  run the blob's `rf_hookN`: once a frame in
   a quest, after the HUD draws the hunter's gauges, after the pad read gets
   the controller, around the quest loader's calls, and after a completed
   quest's reward roll, when a hit lands on a monster, and in the quest
