@@ -40,6 +40,7 @@ export interface WhetstoneSettings {
   "hud.monsterHp": "off" | "painted" | "always";
   "hud.damageNumbers": "off" | "total" | "split";
   "hud.attackHitboxes": boolean;
+  "hud.minimapSize": "100" | "75" | "50";
   "elites.enabled": boolean;
   "elites.chance": number;
   "pact.enabled": boolean;
@@ -375,6 +376,22 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     inGame: true,
     type: { kind: "boolean" },
     default: false,
+  },
+  {
+    key: "hud.minimapSize",
+    section: "HUD",
+    label: "Minimap size",
+    help: "How big the quest's minimap is drawn. It stays in the top right corner.",
+    inGame: true,
+    type: {
+      kind: "choice",
+      choices: [
+        { value: "100", label: "100%", help: "The game's own size." },
+        { value: "75", label: "75%", help: "Three quarters as wide and as high." },
+        { value: "50", label: "50%", help: "Half as wide and as high." },
+      ],
+    },
+    default: "100",
   },
   {
     key: "elites.enabled",
