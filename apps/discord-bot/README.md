@@ -100,11 +100,11 @@ way, the model choice and what it costs.
    Go key doesn't work outside opencode. Deploy the Worker (Actions > Deploy
    to Cloudflare > Run workflow on main, with `discord-bot` and **Register
    the Discord bot's commands** unticked, since it can't answer them yet; or
-   `npx wrangler deploy` from this directory) and give it its secrets:
+   `pnpx wrangler@4.152.0 deploy` from this directory) and give it its secrets:
 
    ```sh
-   npx wrangler secret put DISCORD_PUBLIC_KEY
-   npx wrangler secret put OPENCODE_API_KEY
+   pnpx wrangler@4.152.0 secret put DISCORD_PUBLIC_KEY
+   pnpx wrangler@4.152.0 secret put OPENCODE_API_KEY
    ```
 
 3. Set the Worker's URL (`https://mhfu-discord-bot.<account>.workers.dev/`)
@@ -124,7 +124,7 @@ way, the model choice and what it costs.
    the token, everything but those two works:
 
    ```sh
-   npx wrangler secret put DISCORD_BOT_TOKEN
+   pnpx wrangler@4.152.0 secret put DISCORD_BOT_TOKEN
    ```
 
 6. For the workflow to register the commands after each deploy, add the
@@ -142,7 +142,7 @@ keeps the bot's card links on the cards the site has.
 Cloudflare's Workers Builds also deploys the bot on each push to main that
 touches it, set up in the dashboard (the Worker's Settings > Build): root
 directory `/`, no build command, deploy command
-`npx wrangler deploy --cwd apps/discord-bot`, preview builds off, and watch
+`pnpx wrangler@4.152.0 deploy --cwd apps/discord-bot`, preview builds off, and watch
 paths for the bot, `apps/blacksmith/src/lib`, `data`, `packages/game-data`,
 `packages/randomfu/src`, `packages/whetstone/src` and `pnpm-lock.yaml`. It
 doesn't register commands, so run the workflow when they change.
@@ -166,7 +166,7 @@ see them):
 
 ```sh
 cloudflared tunnel --url http://localhost:8787
-npx wrangler dev --assets ../blacksmith/public --var ASSET_URL:https://<tunnel>.trycloudflare.com
+pnpx wrangler@4.152.0 dev --assets ../blacksmith/public --var ASSET_URL:https://<tunnel>.trycloudflare.com
 ```
 
 Wrangler reloads on code changes. Rerun `pnpm index` after changing
