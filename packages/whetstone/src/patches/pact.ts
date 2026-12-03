@@ -272,10 +272,10 @@ const SHARE_NEAR = 0.6;
 /** Pieces per rank drawn for that, at most: room for `EQUIPMENT_PER_RARITY` of every rarity is left. */
 const RELATED_PER_RANK = 180;
 /** Materials kept for a piece, at most: `blob/pact.c`'s too. */
-export const PIECE_MATERIALS = 2;
+export const PIECE_MATERIALS = 4;
 /** Marks a piece's material as a gathering quest's (`blob/pact.c`). */
 export const GATHERED = 0x8000;
-/** Gathered materials kept for a piece, at most. */
+/** Gathered materials kept for a piece, at most: the rest are for hunts, which read only unmarked ones. */
 const GATHERED_MATERIALS = 2;
 /**
  * A material is distinctive when at most this share of its rank's quests
@@ -482,14 +482,17 @@ function mainParts(materials: ReadonlySet<number>, hunts: readonly ReadonlySet<n
 }
 
 /**
- * What ties a piece to quests: of one no monster's parts go into, up to two
- * materials gathering quests give (marked `GATHERED`), then the hunted
- * monsters' own parts (`mainParts`), then its other distinctive ones, the fewest
- * quests' first of each.
+ * What ties a piece to its rank's quests. For gathering quests, of a piece
+ * with nothing only monsters drop (`dropped`, and not in `gathered`, any
+ * rank's): up to two materials the rank's points give (`points`, how many
+ * quests give each), marked `GATHERED`. For hunts, as many of the hunted
+ * monsters' own parts (`mainParts`), then its other distinctive ones. The
+ * fewest quests' come first of each, and one that's both is there twice.
  */
 function tyingMaterials(
   materials: ReadonlySet<number>,
   distinctive: ReadonlyMap<number, number>,
+  points: ReadonlyMap<number, number>,
   gathered: ReadonlySet<number>,
   dropped: ReadonlySet<number>,
   hunts: readonly ReadonlySet<number>[],
@@ -507,11 +510,14 @@ function tyingMaterials(
     );
   const picked = all.some((id) => dropped.has(id) && !gathered.has(id))
     ? []
-    : all.filter((id) => gathered.has(id)).sort((a, b) => a - b);
-  return [...picked.slice(0, GATHERED_MATERIALS).map((id) => id | GATHERED), ...own].slice(
-    0,
-    PIECE_MATERIALS,
-  );
+    : all
+        .filter((id) => points.has(id))
+        .sort((a, b) => points.get(a)! - points.get(b)! || a - b)
+        .slice(0, GATHERED_MATERIALS);
+  return [
+    ...picked.map((id) => id | GATHERED),
+    ...own.slice(0, PIECE_MATERIALS - GATHERED_MATERIALS),
+  ];
 }
 
 /**
@@ -596,7 +602,10 @@ export function pactPool(
   return POOL_BANDS.map((band) => {
     const items = [...(tied.get(band) ?? [])].filter(drawable).sort((a, b) => a - b);
     const ranked = quests.filter((q) => q.band === band);
-    const points = new Set(ranked.flatMap((q) => [...(q.gathered ?? [])]));
+    const points = new Map<number, number>();
+    for (const { gathered: given } of ranked) {
+      for (const id of given ?? []) points.set(id, (points.get(id) ?? 0) + 1);
+    }
     const hunts = ranked.flatMap((q) => (q.own ? [q.own] : []));
     const amountOf = (id: number, item: ItemValue, value: number, g: number) =>
       rewardAmount(item, value, g) ?? (g === 2 && points.has(id) ? pileAmount(item, value) : null);
@@ -633,7 +642,7 @@ export function pactPool(
           amount: 1,
           name: ascii(e.name),
           rarity: displayRarity(e.rarity),
-          materials: tyingMaterials(recipe, distinctive, gathered, dropped, hunts),
+          materials: tyingMaterials(recipe, distinctive, points, gathered, dropped, hunts),
           recipe: recipe.size,
         };
       });

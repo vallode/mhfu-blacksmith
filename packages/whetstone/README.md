@@ -1402,7 +1402,7 @@ Otherwise items come up twice as often as zenny or quest rewards. No two
 pacts in a window pay zenny or quest rewards alike (the jackpot below aside,
 which pays zenny on top of its item), or give the same item. Where the quest
 has no item left of a pact's grade, it pays one of the grade below's, twice
-as many (within `demandCaps`).
+as many. No doubling passes the item's `demandCaps`.
 
 A piece comes from the hunted monsters' own parts, from the rest of what the
 quest gives, or from every piece that fits, weighted 70, 30 and 10 (`from`);
@@ -1562,8 +1562,8 @@ it, takes something the quest's items are tied to (above) that at most a
 tenth of the rank's quests give: Tigrex parts count, ores and bones half the
 board pays don't. It's a gathering quest's when its recipes take something
 the quest's points give and nothing only monsters drop. Each piece carries
-up to 2 such materials (`rf_pact_materials`, gathered ones marked), which
-the blob checks against the quest's. The few hunts with nothing made from what they give offer any
+up to 2 such materials for hunts and 2 for gathering quests, marked
+(`rf_pact_materials`), which the blob checks against the quest's. The few hunts with nothing made from what they give offer any
 piece that fits.
 
 A piece also has to fit the quest's stars: the

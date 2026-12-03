@@ -1817,6 +1817,35 @@ test("a gathering quest's pieces take what's gathered, and no monster's parts", 
   );
 });
 
+test("a piece keeps its monster's parts where they can be gathered too, and its rank's rarest gathered materials", () => {
+  const low = { band: "low" as const, stars: 1 };
+  const pool = pactPool(
+    new Map(),
+    [
+      { type: 5, id: 1, name: "Scale Blade", rarity: 0, materials: [60, 61] },
+      { type: 5, id: 2, name: "Ore Blade", rarity: 0, materials: [5, 10, 11, 12] },
+    ],
+    new Rng("both"),
+    new Map(),
+    new Map(),
+    [
+      { ...low, items: new Set([60, 61]), own: new Set([60, 61]) },
+      { ...low, items: new Set([70]), gathered: new Set([10, 11, 60, 61]) },
+      { ...low, items: new Set([70]), gathered: new Set([10, 12]) },
+      // Only High Rank's points give 5.
+      { band: "high", stars: 1, items: new Set([70]), gathered: new Set([5]) },
+    ],
+    new Set([60, 61]),
+  );
+  assert.deepEqual(
+    pool[0]![3]!.map((e) => e.materials),
+    [
+      [60 | GATHERED, 61 | GATHERED, 60, 61],
+      [11 | GATHERED, 12 | GATHERED],
+    ],
+  );
+});
+
 test("the pool has pieces made from each quest's materials, and tells the blob what those are", () => {
   // 30 hunts, each giving its own material (100 on) and one every hunt gives.
   const quests = Array.from({ length: 30 }, (_, n) => ({
@@ -1851,7 +1880,7 @@ test("the pool has pieces made from each quest's materials, and tells the blob w
     [[], [], [], []],
   ]);
   const words = Array.from({ length: bytes.length / 2 }, (_, k) => bytes.readUInt16LE(k * 2));
-  assert.deepEqual(words, [0, 2, 3, 0, 0, 7, 8, 9, 0]);
+  assert.deepEqual(words, [0, 2, 3, 0, 0, 0, 0, 7, 8, 0, 0, 9, 0, 0, 0]);
 });
 
 test("an item reward goes past the quest's own 16 reward slots when they're full", () => {
@@ -3173,6 +3202,47 @@ test("Your Terms: R turns a card's reward to another it could pay; never a jackp
     assert.equal(new Set(rewards).size, 3, `${rewards.join(", ")} (${kind(after[k]!)})`);
   }
   assert.ok(changed > 150 && jackpots > 0, `${changed} changed, ${jackpots} jackpots`);
+});
+
+test("Your Terms turns an item to the other one where zenny and quest rewards are taken", () => {
+  const ore = (id: number, name: string) => ({ id, type: 0xff, amount: 2, name });
+  const two = [ore(202, "Iron Ore"), ore(203, "Machalite Ore")];
+  const q = perked(PERK.terms, [[two, two, two, []], POOL[1]!, POOL[2]!]);
+  let items = 0;
+  for (let n = 1; n < 600; n++) {
+    const list = next(q, n);
+    if (
+      !/ Ore/.test(list[0]!.reward) ||
+      !list.some(reward(/^Zenny/)) ||
+      !list.some(reward(/^Quest/))
+    )
+      continue;
+    items++;
+    q.press(B.r);
+    const [turned] = offers(q.frame());
+    assert.match(turned!.reward, / Ore x2$/);
+    assert.notEqual(turned!.reward, list[0]!.reward);
+  }
+  assert.ok(items > 20, `${items} windows`);
+});
+
+test("Master's Due doubles an item only as far as the recipes' share, never below its own amount", () => {
+  const ore = { id: 203, type: 0xff, amount: 5, name: "Machalite Ore" };
+  for (const [most, shown] of [
+    [0, 20],
+    [12, 12],
+    [5, 5],
+    [4, 5],
+  ] as const) {
+    const q = perked(PERK.due, [[[], [{ ...ore, most }], [], []], POOL[1]!, POOL[2]!]);
+    const seen = new Set<string>();
+    for (let n = 1; n < 200; n++) {
+      for (const o of next(q, n).filter(reward(/^Machalite/))) {
+        if (!jackpot(o) && weightOf(o) === 3) seen.add(o.reward);
+      }
+    }
+    assert.deepEqual([...seen], [`Machalite Ore x${shown}`]);
+  }
 });
 
 test("a completed quest counts its pacts: marks by weight, a kept jackpot 6 and one more kept", () => {

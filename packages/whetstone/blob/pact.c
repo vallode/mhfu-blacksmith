@@ -51,7 +51,7 @@ extern const u8 rf_pact_drops[];
  * gathering quest's points can give of a piece no monster's parts go into.
  */
 extern const u8 rf_pact_materials[];
-#define PIECE_MATERIALS 2 /* as src/patches/pact.ts */
+#define PIECE_MATERIALS 4 /* as src/patches/pact.ts */
 #define GATHERED 0x8000
 /* Areas on each map (src/patches/pact.ts, encodeMapAreas): the length of a quest's list of gathering points. */
 extern const u8 rf_pact_areas[];
@@ -937,12 +937,13 @@ static int gives_entry(const rf_offer *o) {
          (o->reward == R_JACKPOT && o->value != NO_ITEM);
 }
 
+static u8 afresh; /* offer k is to give something else: what it gives now counts as offered (terms) */
 /* Whether one of the first `k` offers, or the jackpot, already gives this pool entry's item or piece. */
 static int offered(u32 k, u32 value) {
   const rf_entry e_at = entry(value), *e = &e_at;
   for (u32 j = 0; j < OFFERS; j++) {
     /* The others drawn: before offer k, the jackpot (drawn first), or the rest (a card drawn again). */
-    if (j == k || !((drawn_mask >> j) & 1)) continue;
+    if (j == k ? !afresh : !((drawn_mask >> j) & 1)) continue;
     if (!gives_entry(&offer[j])) continue;
     const rf_entry f_at = entry(offer[j].value), *f = &f_at;
     if (f->id == e->id && f->type == e->type) return 1;
@@ -1336,17 +1337,20 @@ static int terms(u32 k) {
   u32 groups, leaves_out, jack;
   const u32 used = others(k, &groups, &leaves_out, &jack);
   roll_pieces();
-  for (u32 i = 1; i <= R_JACKPOT; i++) {
+  afresh = 1;
+  for (u32 i = 1; i <= R_JACKPOT && afresh; i++) {
     const u32 kind = (offer[k].reward + i) % R_JACKPOT;
     if (kind == R_EQUIPMENT) continue;
     const rf_offer o = pay_as(k, offer[k].penalty, kind, used);
-    /* Its own kind last: another item or piece of it, if there is one. */
-    if (o.reward != REWARDS && (o.reward != offer[k].reward || o.value != offer[k].value)) {
+    /* Its own kind last: another item, if there is one; zenny and draws would be the same again. */
+    if (o.reward != REWARDS && (o.reward != offer[k].reward || o.reward == R_ITEM)) {
       offer[k] = o;
-      return 1;
+      afresh = 0;
     }
   }
-  return 0;
+  const int changed = !afresh;
+  afresh = 0;
+  return changed;
 }
 
 /* n times (100 + percent) / 100, rounded up. */
@@ -1517,13 +1521,14 @@ static void put_number(u32 n) {
   line[at] = 0;
 }
 
+/* `n` of an item, no more than its share of what the recipes need (pactPool's demand), nor less than its entry's own. */
+static u32 within_share(u32 n, const rf_entry *e) {
+  const u32 most = e->extra;
+  return !most || n <= most ? n : most > e->amount ? most : e->amount;
+}
 /* How many of its item a jackpot gives. */
 static u32 jackpot_amount(const rf_offer *o, const rf_entry *e) {
-  u32 n = e->amount * jackpots[o->penalty - FIRST_JACKPOT].amount;
-  /* No more than its share of what the recipes need (pactPool's demand). */
-  const u32 most = e->extra;
-  if (most && n > most) n = most > e->amount ? most : e->amount;
-  n += HAS(RF_PACT_HAUL);
+  const u32 n = within_share(e->amount * jackpots[o->penalty - FIRST_JACKPOT].amount, e) + HAS(RF_PACT_HAUL);
   return n > STACK ? STACK : n;
 }
 /*
@@ -1533,12 +1538,8 @@ static u32 jackpot_amount(const rf_offer *o, const rf_entry *e) {
  */
 static u32 item_amount(const rf_offer *o, const rf_entry *e) {
   u32 n = e->amount * twice(o->penalty);
-  if (o->value < span(band, grade(o->penalty) - 1)->first) {
-    n *= 2;
-    /* No more than its share of what the recipes need, as a jackpot's. */
-    if (e->extra && n > e->extra) n = n / 2 > e->extra ? n / 2 : e->extra;
-  }
-  n += HAS(RF_PACT_HAUL);
+  if (o->value < span(band, grade(o->penalty) - 1)->first) n *= 2;
+  n = within_share(n, e) + HAS(RF_PACT_HAUL);
   return n > STACK ? STACK : n;
 }
 
