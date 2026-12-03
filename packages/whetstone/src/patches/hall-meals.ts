@@ -76,7 +76,7 @@
 import { decodeObjects } from "../blob/link.js";
 import { HALL_MEALS_OBJECTS } from "../blob/hall-meals-object.js";
 import type { LoadedOverlay } from "../game/load.js";
-import type { Report } from "../report.js";
+import type { LoaderFeature } from "../mods.js";
 import type { HookCall } from "./game-hooks.js";
 import { codeSegment, hiLo, jumpTarget, luiLwAddress, maskImmediates, signed16 } from "./mips.js";
 
@@ -165,6 +165,7 @@ export interface HallMeals {
   /**
    * Hook 8's calls: the actions' switch calling seated() while sitting down,
    * then seated, then the drink; and the town HUD's calls of its name plates.
+   * hall-meals.c knows them by their target.
    */
   calls: HookCall[];
 }
@@ -544,11 +545,23 @@ export function prepareHallMeals(
 
 export const hallMealsObjects = () => decodeObjects(HALL_MEALS_OBJECTS);
 
-export const hallMealsReport = (): Report => ({
+export const hallMeals: LoaderFeature = {
   title: "Hall meals",
-  notes: [
-    "Sitting down at the Gathering Hall's big table opens the Felyne Kitchen's meal menu, with the same ingredients and price as the kitchen's (by the chefs hired and the first chef's level). After a meal the hunter drinks, and keeps drinking while the kitchen's messages show; then the hunter's seated, with the table's actions as usual. The name plates are hidden meanwhile. Once a meal's eaten, the table is a table again until the next quest, as the kitchen is. The menu, at the table and in the kitchen, shows each ingredient's category as an item's icon left of its name: Raw Meat for meat, Herb for vegetables, a fish, seeds (yellow for bran, orange for fruit) and drinks (white for milk, orange for drinks).",
-  ],
-  lines: [],
-  summary: "Hall meals: the kitchen's menu at the Gathering Hall's table",
-});
+  on: (settings) => settings["hall.meals"],
+  prepare: ({ game }) => {
+    const found = prepareHallMeals(game.eboot!, game.lobbyTask, game.gameSub);
+    if (typeof found === "string") return found;
+    return {
+      ...found,
+      objects: hallMealsObjects(),
+      report: {
+        title: "Hall meals",
+        notes: [
+          "Sitting down at the Gathering Hall's big table opens the Felyne Kitchen's meal menu, with the same ingredients and price as the kitchen's (by the chefs hired and the first chef's level). After a meal the hunter drinks, and keeps drinking while the kitchen's messages show; then the hunter's seated, with the table's actions as usual. The name plates are hidden meanwhile. Once a meal's eaten, the table is a table again until the next quest, as the kitchen is. The menu, at the table and in the kitchen, shows each ingredient's category as an item's icon left of its name: Raw Meat for meat, Herb for vegetables, a fish, seeds (yellow for bran, orange for fruit) and drinks (white for milk, orange for drinks).",
+        ],
+        lines: [],
+        summary: "Hall meals: the kitchen's menu at the Gathering Hall's table",
+      },
+    };
+  },
+};

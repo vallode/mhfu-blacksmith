@@ -65,8 +65,7 @@
 import { decodeObjects } from "../blob/link.js";
 import { FACE_GENDER_OBJECTS } from "../blob/face-gender-object.js";
 import type { LoadedOverlay } from "../game/load.js";
-import type { Report } from "../report.js";
-import type { HookCall } from "./game-hooks.js";
+import type { LoaderCall, LoaderFeature } from "../mods.js";
 import { codeSegment, hiLo, jumpTarget, luiLwAddress, maskImmediates } from "./mips.js";
 
 /** The open function: `sb $zero, 9($a0); li $v0, 2; sb $v0, 0xa($a0); sb $zero, 0x3f($a0)`. */
@@ -160,7 +159,7 @@ const rs = (w: number) => (w >>> 21) & 31;
 export interface FaceGender {
   externs: Record<string, number>;
   /** Hook 8's calls: the list's label lookup, the caption's, Change Clothing's run and its draw, in that order. */
-  calls: HookCall[];
+  calls: LoaderCall[];
   /** The lobby_task changes, once the loader is in. */
   patch: (lobbyTask: Buffer) => void;
 }
@@ -470,10 +469,10 @@ export function prepareFaceGender(
   return {
     externs,
     calls: [
-      { call: label, target: jumpTarget(ebootAt(label), label) },
-      { call: captionCall, target: getter, overlay: lobbyTask },
-      { call: runCall, target: clothingRun, overlay: lobbyTask },
-      { call: clothingDraw, target: drawFn, overlay: lobbyTask },
+      { call: label, target: jumpTarget(ebootAt(label), label), site: "rf_look_label_site" },
+      { call: captionCall, target: getter, overlay: lobbyTask, site: "rf_look_caption_site" },
+      { call: runCall, target: clothingRun, overlay: lobbyTask, site: "rf_look_run_site" },
+      { call: clothingDraw, target: drawFn, overlay: lobbyTask, site: "rf_look_draw_site" },
     ],
     patch(file) {
       const write16 = (vaddr: number, v: number) => file.writeUInt16LE(v, vaddr - base);
@@ -491,12 +490,25 @@ export function prepareFaceGender(
 
 export const faceGenderObjects = () => decodeObjects(FACE_GENDER_OBJECTS);
 
-export const faceGenderReport = (): Report => ({
+export const faceGender: LoaderFeature = {
   title: "Face, gender and voice",
-  notes: [
-    "The house's Hair & Clothes menu has Change Face, Change Gender and Change Voice rows after Change Clothing. Each picks from a list, and the hunter is rebuilt with the new look. After a change of gender, armor only the other gender can wear stays in the Item Box when the menu puts the armor back on.",
-  ],
-  lines: [],
-  summary:
-    "Face, gender and voice: Change Face, Change Gender and Change Voice in the house's Hair & Clothes",
-});
+  on: (settings) => settings["house.look"],
+  prepare: ({ game, box }) => {
+    const found = prepareFaceGender(game.eboot!, game.lobbyTask, box);
+    if (typeof found === "string") return found;
+    return {
+      ...found,
+      objects: faceGenderObjects(),
+      patch: (edits) => found.patch(edits.overlay(game.lobbyTask)),
+      report: {
+        title: "Face, gender and voice",
+        notes: [
+          "The house's Hair & Clothes menu has Change Face, Change Gender and Change Voice rows after Change Clothing. Each picks from a list, and the hunter is rebuilt with the new look. After a change of gender, armor only the other gender can wear stays in the Item Box when the menu puts the armor back on.",
+        ],
+        lines: [],
+        summary:
+          "Face, gender and voice: Change Face, Change Gender and Change Voice in the house's Hair & Clothes",
+      },
+    };
+  },
+};

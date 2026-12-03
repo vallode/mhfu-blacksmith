@@ -7,6 +7,9 @@
   "type": "module",
   "scripts": {
     "build": "node --import tsx build.mjs",
+    "build:watch": "pnpx chokidar-cli \"*.html\" \"*.ts\" \"*.mts\" \"*.css\" \"build.mjs\" \"shims/**/*\" \"invite/**/*\" -i \"(dist|node_modules|test)\" --initial -c \"pnpm build\"",
+    "serve": "pnpx live-server dist --wait=200 --quiet",
+    "dev": "pnpx concurrently -n build,serve -c cyan,green \"pnpm build:watch\" \"pnpm serve\"",
     "typecheck": "tsc --noEmit -p .",
     "test": "tsx --test test/**/*.test.ts",
     "social-card": "tsx social-card.mts"

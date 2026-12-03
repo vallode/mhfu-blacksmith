@@ -40,8 +40,8 @@ the original is never written to. A dry run returns the log only.
 the code loader. It's deterministic: the same disc and settings give the
 same disc. A mod with blob code describes itself in its patch file as a
 `LoaderFeature` (`improvePips` in `src/patches/improve-pips.ts`), and
-`applyMods` goes through a list of them; most are still wired up there one
-by one. A Whetstone settings string is "WS" plus base64url JSON of the
+`applyMods` goes through its lists of them (`MENU_FEATURES`, grouped by what
+goes in between); most are still wired up there one by one. A Whetstone settings string is "WS" plus base64url JSON of the
 version (`WHETSTONE_VERSION`, `src/version.ts`) and every option that
 isn't its default.
 
