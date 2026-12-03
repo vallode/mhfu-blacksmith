@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
 import { decodeObjects, linkBlob } from "../src/blob/link.js";
-import { combineObjects } from "../src/patches/combine.js";
+import type { LoadedOverlay } from "../src/game/load.js";
+import { combineObjects, combineReport, prepareBoxCombine } from "../src/patches/combine.js";
 import {
   FIRST_CALL_SITE,
   MENU,
@@ -10,6 +11,7 @@ import {
   assembleHooks,
   type MenuSites,
 } from "../src/patches/game-hooks.js";
+import { jalTo } from "../src/patches/mips.js";
 import { Cpu } from "./mips-cpu.js";
 
 const BLOB = 0x099a1820;
@@ -330,7 +332,9 @@ function itemBox(o: { room?: number; each?: number; fullAfterGarbage?: boolean }
     runs.push(arg(1));
     return arg(1);
   });
-  cpu.native.set(BOX_CALLS[2]!.target, () => 0);
+  /** The amount the game's draw has for the result. */
+  const shown: number[] = [];
+  cpu.native.set(BOX_CALLS[2]!.target, () => (shown.push(cpu.u8(BOX_MENU + 0x9e)), 0));
   const drawn: string[] = [];
   cpu.native.set(EXTERNS.rf_window, () => {
     assert.equal(arg(0), HUD);
@@ -351,6 +355,7 @@ function itemBox(o: { room?: number; each?: number; fullAfterGarbage?: boolean }
     added,
     log,
     runs,
+    shown,
     drawn,
     /** A frame of the row with `buttons`: what its run gives back. */
     frame: (buttons = 0) => {
@@ -447,6 +452,12 @@ test("Item Box: failures give their Garbage, unless it's in the result's way", (
   none.outcomes.push(false, false, false);
   assert.deepEqual(none.combine(), { result: -1, amount: 0 }, "the game gives the first Garbage");
   assert.deepEqual(none.added, [[GARBAGE, 2, 0xffff]]);
+  // The game gives one and goes on to the result.
+  none.cpu.setU8(BOX_MENU + 0x9e, 1);
+  none.cpu.setU8(BOX_MENU + 0x39, 6);
+  none.frame();
+  assert.equal(none.shown.at(-1), 3, "the result shows them all");
+  assert.deepEqual(none.drawn, ["238,192 Failed:", "3 of 3"]);
 
   const full = itemBox({ fullAfterGarbage: true });
   full.ingredients(HERB, 3, MUSHROOM, 3);
@@ -471,4 +482,99 @@ test("Item Box: a new pair of ingredients starts again at one", () => {
   b.cpu.setU8(BOX_MENU + 0x39, 3);
   b.frame();
   assert.deepEqual(b.drawn.slice(1), ["×1"]);
+});
+
+test("without the game's printer, neither window is drawn", () => {
+  const p = pouch();
+  p.ingredients(HERB, 5, MUSHROOM, 5);
+  p.cpu.setU32(EXTERNS.rf_printer, 0);
+  p.frame();
+  assert.deepEqual(p.drawn, []);
+
+  const b = itemBox();
+  b.ingredients(HERB, 5, MUSHROOM, 5);
+  b.cpu.setU32(EXTERNS.rf_printer, 0);
+  b.frame();
+  assert.deepEqual(b.drawn, []);
+});
+
+/** lobby_task's words that prepareBoxCombine reads (EU's, at made-up addresses). */
+const LOBBY = 0x09a5f200;
+const AT = {
+  runCall: LOBBY + 0x100,
+  drawCall: LOBBY + 0x200,
+  run: LOBBY + 0x1000,
+  room: LOBBY + 0x1040,
+  combine: LOBBY + 0x1100,
+  take: LOBBY + 0x1120,
+  draw: LOBBY + 0x2000,
+  amount: LOBBY + 0x2100,
+  count: LOBBY + 0x2200,
+};
+const ENTRY = 0x27bdffd0; // addiu $sp, $sp, -0x30
+const LOBBY_WORDS: Record<keyof typeof AT, readonly number[]> = {
+  runCall: [jalTo(AT.run)],
+  drawCall: [jalTo(AT.draw)],
+  run: [ENTRY],
+  room: [0x94650002, jalTo(EXTERNS.rf_box_room)],
+  combine: [0x2665009e, jalTo(EXTERNS.rf_combine), 0x24090001],
+  take: [jalTo(EXTERNS.rf_box_take), 0x3407ffff],
+  draw: [ENTRY],
+  amount: [0x9212009e, 0x10000002, 0x24110007, 0x24120001],
+  count: [jalTo(EXTERNS.rf_box_count), 0x96050096],
+};
+
+function lobby(without?: keyof typeof AT) {
+  const buf = Buffer.alloc(0x4000);
+  for (const name of Object.keys(AT) as (keyof typeof AT)[]) {
+    if (name === without) continue;
+    LOBBY_WORDS[name].forEach((w, k) => buf.writeUInt32LE(w >>> 0, AT[name] - LOBBY + k * 4));
+  }
+  const overlay = { index: 0, ovl: { reader: { buf }, loadBase: LOBBY } };
+  return { buf, overlay: overlay as unknown as LoadedOverlay };
+}
+
+test("Item Box: the finder's calls, in the blob's order, and the box's functions", () => {
+  const { buf, overlay } = lobby();
+  const box = prepareBoxCombine(overlay, EXTERNS.rf_combine);
+  assert.equal(box.why, null);
+  assert.deepEqual(
+    box.calls.map(({ call, target }) => ({ call, target })),
+    [
+      { call: AT.combine + 4, target: EXTERNS.rf_combine },
+      { call: AT.runCall, target: AT.run },
+      { call: AT.drawCall, target: AT.draw },
+    ],
+  );
+  assert.ok(box.calls.every((c) => c.overlay === overlay));
+  assert.deepEqual(box.externs, {
+    rf_box_take: EXTERNS.rf_box_take,
+    rf_box_room: EXTERNS.rf_box_room,
+    rf_box_count: EXTERNS.rf_box_count,
+  });
+
+  const patched = Buffer.from(buf);
+  box.patch(patched);
+  const one = AT.amount - LOBBY + 12;
+  assert.equal(patched.readUInt32LE(one), 0x9212009e, "Garbage's amount is the result's");
+  patched.writeUInt32LE(0x24120001, one);
+  assert.ok(patched.equals(buf), "and nothing else changes");
+});
+
+test("Item Box: where it doesn't match, the pouch's goes in without it", () => {
+  for (const name of Object.keys(AT) as (keyof typeof AT)[]) {
+    // Without its entry a function's start is the one before it, or none.
+    const { buf, overlay } = lobby(name);
+    const box = prepareBoxCombine(overlay, EXTERNS.rf_combine);
+    assert.match(box.why ?? "", /doesn't match/, name);
+    assert.deepEqual(box.calls, [], name);
+    const before = Buffer.from(buf);
+    box.patch(buf);
+    assert.ok(buf.equals(before), name);
+    // The blob still links, and the report says what's missing.
+    const externs = { ...EXTERNS, ...box.externs, rf_box_combine_site: 0xffff };
+    linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...combineObjects()], BLOB, externs);
+    const report = combineReport({ externs, calls: [], box });
+    assert.match(report.summary!, /not at the Item Box/);
+  }
 });

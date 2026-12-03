@@ -295,7 +295,10 @@ static void box_menu(struct rf_menu *m, u32 call) {
   u8 *box = (u8 *)m->args[0];
   const u32 step = box[BOX_STEP];
   if (call == BOX_CALL_DRAW) {
+    /* Nothing but Garbage: the game gave its one by now, so this only shows the lot. */
+    if (step == BOX_RESULT && box_failed && box_failed == box_tried) box[BOX_AMOUNT] = (u8)box_failed;
     call_game(m);
+    if (!*rf_printer) return;
     if (step == BOX_ASKING && most > 1) draw(*rf_log_object, BOX_X, BOX_Y);
     if (step == BOX_RESULT && box_failed) draw_failed(*rf_log_object);
     return;
@@ -329,7 +332,7 @@ static void menu(u8 *arg) {
     if (!m->handled) call_game(m);
     u8 *q = (u8 *)m->args[0];
     if (q[menus[which].open] && q[menus[which].state] == 1 &&
-        q[menus[which].cursor] == COMBINE_ENTRY && q[STATE] == ASKING && most > 1) {
+        q[menus[which].cursor] == COMBINE_ENTRY && q[STATE] == ASKING && most > 1 && *rf_printer) {
       const u8 hud_layer = q[HUD_LAYER], text_layer = (*rf_printer)[PRINTER_LAYER];
       q[HUD_LAYER] = TOP_LAYER;
       (*rf_printer)[PRINTER_LAYER] = TOP_TEXT_LAYER;

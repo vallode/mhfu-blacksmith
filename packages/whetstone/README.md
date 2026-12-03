@@ -1718,7 +1718,9 @@ ingredient, and its room for the result. The box's window goes left of
 Yes/No, as the item grid is on the right. The message log isn't drawn while
 the box is open, so how many failed shows in a window under the result, and
 their Garbage goes to the box, unless it would take the last free slot from
-the result.
+the result. When all of them failed, the result's window shows all the
+Garbage, where the game's always shows 1 (one word of `lobby_task`). On a
+disc whose Item Box Combine doesn't match, the pouch's goes in without it.
 
 What it found (EU and JP (FUC), the same code at other addresses;
 `src/patches/combine.ts` has the details):

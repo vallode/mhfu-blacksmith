@@ -42,6 +42,9 @@
  *   each with `take(object, item, amount, slot)` (0x0885BB00: from the slot,
  *   then from any), and later gives the result, or one Garbage, with
  *   `add_to_box()`, 99 at most.
+ * - A failed combine's amount is set to 1 as it gives the Garbage, and the
+ *   result's window shows a 1 of its own for Garbage (0x09AE46C4). That's made
+ *   to show `+0x9E` as for any other result, so the blob can show the lot.
  * - `count(object, item)` (0x0885C33C) is how many the box holds, and
  *   `room(object, item)` (0x0885C498) how many more fit, 99 at most.
  *
@@ -54,7 +57,6 @@ import type { Report } from "../report.js";
 import type { HookCall, MenuSites } from "./game-hooks.js";
 import { prepareHarvest } from "./harvest.js";
 import { codeSegment, hiLo, jumpTarget, luiLwAddress } from "./mips.js";
-import { findBoxCalls } from "./send-all.js";
 
 /** The pouch's Combine, in both menus' run jump tables. */
 const COMBINE_ENTRY = 1;
@@ -78,6 +80,13 @@ const BOX_TAKE_SLOT = 0x3407ffff;
 const BOX_ROOM_ARG = 0x94650002;
 /** Its draw's count of the result held: `jal count; lhu $a1, 0x96($s0)`. */
 const BOX_COUNT_SLOT = 0x96050096;
+/**
+ * Its draw's amount of the result: `lbu $s2, 0x9e($s0)` (then a branch and the
+ * text), or for Garbage `li $s2, 1`, which is made the first word too.
+ */
+const BOX_DRAWN_AMOUNT = 0x9212009e;
+const BOX_DRAWN_TEXT = 0x24110007;
+const BOX_DRAWN_ONE = 0x24120001;
 const BOX_TAKE_WORDS = 0x20;
 const BOX_RUN_WORDS = 0x200;
 const RUN_WORDS = 0x400;
@@ -91,8 +100,18 @@ export interface Combine {
   externs: Record<string, number>;
   /** Its calls of hook 8: the combine in `combine_run`. */
   calls: HookCall[];
-  /** And the Item Box's: its combine, its Combine row's run and its draw, in that order. */
-  boxCalls: HookCall[];
+  /** The Item Box's part. */
+  box: BoxCombine;
+}
+
+export interface BoxCombine {
+  externs: Record<string, number>;
+  /** Its combine, its Combine row's run and its draw, in that order; none when it's out. */
+  calls: HookCall[];
+  /** Why it's out, the Item Box's Combine staying the game's; null when it's in. */
+  why: string | null;
+  /** The change to `lobby_task` that goes with its calls. */
+  patch: (lobbyTask: Buffer) => void;
 }
 
 /** The pouch's combine and the game's addresses, or why not. */
@@ -170,17 +189,13 @@ export function prepareCombine(
   // The message log's text line, as the farm's gathering has it.
   const harvest = prepareHarvest(vanillaEboot, lobbyTask);
   if (typeof harvest === "string") return harvest;
-  const { rf_log_text, rf_log_object } = harvest.externs;
+  const { rf_log_text, rf_log_object, rf_add_to_box } = harvest.externs;
 
-  const box = findBoxCombine(lobbyTask, combine);
-  if (!box) return "this game's Item Box combine doesn't match";
-  const boxCalls = findBoxCalls(vanillaEboot, segment);
-  if (typeof boxCalls === "string") return boxCalls;
-
+  const box = prepareBoxCombine(lobbyTask, combine);
   return {
     externs: {
       ...box.externs,
-      rf_add_to_box: boxCalls.rf_add_to_box!,
+      rf_add_to_box: rf_add_to_box!,
       rf_combine: combine,
       rf_combine_amounts: amounts,
       rf_pouch_slot: slot,
@@ -191,18 +206,22 @@ export function prepareCombine(
       rf_log_object: rf_log_object!,
     },
     calls: [{ call, target: combine }],
-    boxCalls: box.calls,
+    box,
   };
 }
 
 /**
- * The Item Box's Combine in `lobby_task`: its calls and the box's functions,
- * or null. The box only opens with a save loaded (`afterSave`).
+ * The Item Box's Combine in `lobby_task`: its calls and the box's functions.
+ * Where it doesn't match it has no calls, and the pouch's goes in without it.
+ * The box only opens with a save loaded (`afterSave`).
  */
-function findBoxCombine(
-  lobbyTask: LoadedOverlay,
-  combine: number,
-): { externs: Record<string, number>; calls: HookCall[] } | null {
+export function prepareBoxCombine(lobbyTask: LoadedOverlay, combine: number): BoxCombine {
+  const out: BoxCombine = {
+    externs: { rf_box_take: 0, rf_box_room: 0, rf_box_count: 0 },
+    calls: [],
+    why: "this game's Item Box combine doesn't match",
+    patch: () => {},
+  };
   const { reader, loadBase: base } = lobbyTask.ovl;
   const code = reader.buf;
   const end = base + (code.length & ~3);
@@ -230,10 +249,10 @@ function findBoxCombine(
     ),
   );
   const counted = only(calls((pc) => at(pc + 4) === BOX_COUNT_SLOT));
-  if (!site || !counted) return null;
+  if (!site || !counted) return out;
   const run = callOf(site);
   const draw = callOf(counted);
-  if (!run.call || !draw.call) return null;
+  if (!run.call || !draw.call || run.start === draw.start) return out;
 
   let take = 0;
   for (let pc = site + 8; pc < site + BOX_TAKE_WORDS * 4 && !take; pc += 4) {
@@ -243,7 +262,18 @@ function findBoxCombine(
   for (let pc = run.start; pc < run.start + BOX_RUN_WORDS * 4 && !room; pc += 4) {
     if (at(pc) === BOX_ROOM_ARG && op(at(pc + 4)) === 3) room = jumpTarget(at(pc + 4), pc + 4);
   }
-  if (!take || !room) return null;
+  const drawnOnes: number[] = [];
+  for (let pc = draw.start; pc < end; pc += 4) {
+    if (
+      at(pc) === BOX_DRAWN_ONE &&
+      at(pc - 4) === BOX_DRAWN_TEXT &&
+      at(pc - 12) === BOX_DRAWN_AMOUNT
+    ) {
+      drawnOnes.push(pc);
+    }
+  }
+  const drawnOne = only(drawnOnes);
+  if (!take || !room || !drawnOne) return out;
   return {
     externs: {
       rf_box_take: take,
@@ -255,16 +285,23 @@ function findBoxCombine(
       { call: run.call, target: run.start, overlay: lobbyTask, afterSave: true },
       { call: draw.call, target: draw.start, overlay: lobbyTask, afterSave: true },
     ],
+    why: null,
+    patch: (file) => void file.writeUInt32LE(BOX_DRAWN_AMOUNT, drawnOne - base),
   };
 }
 
 export const combineObjects = () => decodeObjects(COMBINE_OBJECTS);
 
-export const combineReport = (): Report => ({
+export const combineReport = ({ box }: Combine): Report => ({
   title: "Bulk combine",
-  notes: [
-    "In the item pouch's Combine and the Item Box's, left and right pick how many to make at \"Combine?\", up to what the ingredients and the pouch or box allow; × on Yes combines them all at once.",
-  ],
+  notes: box.why
+    ? [
+        'In the item pouch\'s Combine, left and right pick how many to make at "Combine?", up to what the ingredients and the pouch allow; × on Yes combines them all at once.',
+        `The Item Box's Combine makes one at a time: ${box.why}.`,
+      ]
+    : [
+        "In the item pouch's Combine and the Item Box's, left and right pick how many to make at \"Combine?\", up to what the ingredients and the pouch or box allow; × on Yes combines them all at once.",
+      ],
   lines: [],
-  summary: "Bulk combine: pick how many to combine at once",
+  summary: `Bulk combine: pick how many to combine at once${box.why ? ` (not at the Item Box: ${box.why})` : ""}`,
 });

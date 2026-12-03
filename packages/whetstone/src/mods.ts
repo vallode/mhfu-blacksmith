@@ -879,8 +879,9 @@ export function applyMods(
       }
       if (combine) {
         externs.rf_combine_site = FIRST_CALL_SITE + calls.length;
-        externs.rf_box_combine_site = externs.rf_combine_site + combine.calls.length;
-        calls.push(...combine.calls, ...combine.boxCalls);
+        externs.rf_box_combine_site =
+          combine.box.calls.length > 0 ? externs.rf_combine_site + combine.calls.length : NO_SITE;
+        calls.push(...combine.calls, ...combine.box.calls);
       }
       if (itemSets) {
         externs.rf_item_sets_label_site = FIRST_CALL_SITE + calls.length;
@@ -1125,16 +1126,19 @@ export function applyMods(
         );
       }
       if (combine) {
-        reports.push(
-          loader.applied && !wentLean
-            ? combineReport()
-            : notApplied(
-                "Bulk combine",
-                loader.applied
-                  ? "it goes in with the START menu entry, which didn't fit"
-                  : "the code loader isn't on this disc",
-              ),
-        );
+        if (loader.applied && !wentLean) {
+          if (!combine.box.why) combine.box.patch(edits.overlay(game.lobbyTask));
+          reports.push(combineReport(combine));
+        } else {
+          reports.push(
+            notApplied(
+              "Bulk combine",
+              loader.applied
+                ? "it goes in with the START menu entry, which didn't fit"
+                : "the code loader isn't on this disc",
+            ),
+          );
+        }
       }
       if (itemSets) {
         if (loader.applied && !wentLean) {
