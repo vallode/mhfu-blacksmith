@@ -35,6 +35,9 @@ extern const u8 rf_elite_chance[]; /* a constant: an elite's chance, in percent 
  */
 extern const u8 rf_elite_idle[];
 
+/* Weak: the Hunter's Pact's Hunted (pact.c) keeps monsters out of Base Camp. */
+extern int rf_pact_safe_area(u32 area) __attribute__((weak));
+
 /* The renderer's followed entity: the hunter, with its index and area. */
 #define SUBJECT 0xa84
 #define HUNTER_INDEX 0x1e6
@@ -391,6 +394,7 @@ static void chase(u8 *m, struct slot *s) {
   if (!(m[ENGAGED] & (1u << hi))) return;
   u16 goal = *(u16 *)(h + AREA);
   if (goal >= MAX_AREA || *(u16 *)(m + AREA) == goal) return;
+  if (rf_pact_safe_area && rf_pact_safe_area(goal)) return;
   /* Once per change of area: its area time runs out, and the game's own sets it again in the next. */
   u32 key = (u32)*(u16 *)(m + AREA) << 16 | goal;
   if (key != s->chase_key) {
