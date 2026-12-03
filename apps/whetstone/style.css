@@ -431,6 +431,10 @@ code {
   font-size: var(--text-fine);
   line-height: 1.4;
   color: rgb(255 255 255 / 0.6);
+
+  ul{
+    background-color: red;
+  }
 }
 
 .subheading {
@@ -1564,6 +1568,28 @@ input[type="range"] {
   & b {
     font-weight: normal;
     color: var(--color-gold);
+  }
+}
+
+.compat-list {
+  list-style-type: none;
+  padding: 0;
+}
+
+.compat-item {
+  display: flex;
+  align-items: center;
+  column-gap: 1.4rem;
+  height: 4.4rem;
+  padding: 0 0.8rem;
+
+  /* The points' small box, as under an option's help. */
+  &::before {
+    content: "";
+    width: 0.8rem;
+    height: 0.8rem;
+    background: var(--color-stat);
+    box-shadow: 0.2rem 0.2rem 0 black;
   }
 }
 
