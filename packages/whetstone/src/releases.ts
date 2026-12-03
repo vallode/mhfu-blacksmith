@@ -25,7 +25,7 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
-    version: "2026.12.03.6",
+    version: "2026.12.03.7",
     savesCarryOver: true,
     changes: [
       {
@@ -35,6 +35,16 @@ export const RELEASES: readonly Release[] = [
       {
         option: "guild.perks",
         text: "Sighting's 10 seconds and Provoker's wait before a rage stand still while the game is paused, so they don't run out while you choose your pacts.",
+      },
+    ],
+  },
+  {
+    version: "2026.12.03.6",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "monsterAi.scent",
+        text: "New: Khezu hunts by scent. Khezu and Red Khezu notice you from any side, and Smoke Bombs do nothing to them. A Dung Bomb takes their nose away: they finish their move, then search for you for 10 seconds, unless you hit them. Each one after that works for less time.",
       },
     ],
   },
