@@ -184,6 +184,8 @@ export const MENU_PHASE = { label: 0, select: 1, run: 2, draw: 3 } as const;
  */
 export const CALL_SITE = { rewardLabel: 8 } as const;
 export const FIRST_CALL_SITE = 8;
+/** A call site no call has, for a feature whose call didn't go in. */
+export const NO_SITE = 0xffff;
 
 /** The game's picker (hook 5): its address and its first two words, which the stub runs instead. */
 export interface PickSite {

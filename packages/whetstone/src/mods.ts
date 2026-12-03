@@ -72,6 +72,7 @@ import {
   type HookSites,
   type MenuSites,
   type QuestLoadSites,
+  NO_SITE,
 } from "./patches/game-hooks.js";
 import { harvestAll } from "./patches/harvest.js";
 import { type Perks, perksObjects, perksReport, preparePerks } from "./patches/perks.js";
@@ -144,9 +145,6 @@ import { pactFeature } from "./patches/pact.js";
 import type { Rng } from "./rng.js";
 import type { ExtraModSettings, WhetstoneSettings } from "./settings.js";
 
-/** A call site no call has, for a feature whose call didn't go in. */
-const NO_SITE = 0xffff;
-
 /** Relocatable blob objects, as `decodeObjects` gives them. */
 export type BlobObject = { name: string; data: Buffer };
 
@@ -166,6 +164,8 @@ export interface LoaderPart {
   questLoad?: QuestLoadSites;
   /** Its calls of hook 8, for a feature of `MENU_FEATURES`. */
   calls?: readonly LoaderCall[];
+  /** Its changes to the game's own files, made when it went in, for a feature of `MENU_FEATURES`. */
+  patch?: (edits: Edits) => void;
   /** Its report when it went in, for a feature of `MENU_FEATURES`: `applyMods` says why when it didn't. */
   report?: Report;
   /** Its report, for any other feature, once it's known whether the loader went in. */
@@ -1142,12 +1142,15 @@ export function applyMods(
           reports.push(notApplied("Send All to Item Box", "the code loader isn't on this disc"));
         }
       }
-      for (const [{ title }, { report }] of menuParts) {
+      for (const [{ title }, { patch, report }] of menuParts) {
         if (!loader.applied) {
           reports.push(notApplied(title, "the code loader isn't on this disc"));
         } else if (wentLean) {
           reports.push(notApplied(title, "it goes in with the START menu entry, which didn't fit"));
-        } else if (report) reports.push(report);
+        } else {
+          patch?.(edits);
+          if (report) reports.push(report);
+        }
       }
       if (itemSets) {
         if (loader.applied && !wentLean) {

@@ -25,11 +25,21 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
-    version: "2026.12.03.10",
+    version: "2026.12.03.11",
     savesCarryOver: true,
     changes: [
       {
         text: "End a quest when you like: once it's over you have two minutes to carve, mine and gather, and holding SELECT goes straight to the rewards. A prompt in the top right corner shows the time left. It's on every disc and replaces the After a quest setting and its Normal, Short and Instant. A tap of SELECT still kicks.",
+      },
+    ],
+  },
+  {
+    version: "2026.12.03.10",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "pouch.bulkCombine",
+        text: "Combine Items at the Item Box asks how many too: left and right pick up to what the ingredients and the box allow, and the result says how many failed.",
       },
     ],
   },
