@@ -593,8 +593,8 @@ players shouldn't need a compiler. The objects are
 relocatable, so one object serves both regions. They're a few hundred
 bytes each and diffable as source plus a regenerated file. The catch:
 whoever edits `blob/*.c` (or a header randomfu's C includes) must run the build script with clang installed.
-Nothing checks that the committed object matches the source. A CI step
-could rebuild it and compare, but clang versions change the bytes.
+Clang versions change the bytes, so `blob/compile.mjs` pins one, and CI
+rebuilds the objects with it and compares (`node blob/build.mjs --check`).
 
 ## PRX alternative (not built)
 
