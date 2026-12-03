@@ -30,8 +30,10 @@ const EXTERNS = {
   rf_prompt_banner: 0x08838b08,
   rf_prompt_icon: 0x08838e0c,
   rf_printer: 0x08a631a8,
-  rf_log_item: 0x08830728,
-  rf_log_text: 0x088307bc,
+  rf_window: 0x0882f0b8,
+  rf_print: 0x0882f2c4,
+  rf_item_icon: 0x0882e0d0,
+  rf_item_name: 0x08830f00,
   rf_log_object: 0x089cbbec,
   rf_item_sound: 0x088860a0,
   rf_item_sound_object: 0x08a62d90,
@@ -50,6 +52,8 @@ const LOOKUP = 0x09a7b790;
 const PREFIX_ID = 0x1e;
 const TEXT_ID = 0x2c;
 const TRIANGLE = 0x1000;
+/** × as the blob writes it (UTF-8), read back a byte a character. */
+const TIMES = Buffer.from("\u00d7", "utf8").toString("latin1");
 
 function farm(boxRoom = Infinity) {
   const blob = linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...harvestObjects()], BLOB, EXTERNS);
@@ -136,16 +140,32 @@ function farm(boxRoom = Infinity) {
   });
   const seen: number[] = [];
   cpu.native.set(EXTERNS.rf_item_seen, () => (seen.push(reg(5)), 0));
-  const log: (string | number)[] = [];
-  cpu.native.set(EXTERNS.rf_log_item, () => {
-    assert.deepEqual([reg(4), reg(5), reg(6)], [HUD, 1, 0]);
-    log.push(reg(7));
+  // The card: its window's title, each row's icon, and each print's text.
+  const card: (string | number)[] = [];
+  const names = new Map<number, number>();
+  cpu.native.set(EXTERNS.rf_window, () => {
+    assert.equal(reg(4), HUD);
+    card.push(`window ${cpu.string(reg(6))}`);
     return 0;
   });
-  cpu.native.set(EXTERNS.rf_log_text, () => {
+  cpu.native.set(EXTERNS.rf_item_icon, () => {
     assert.equal(reg(4), HUD);
-    log.push(cpu.string(reg(5)));
+    card.push(reg(5));
     return 0;
+  });
+  cpu.native.set(EXTERNS.rf_print, () => {
+    assert.equal(reg(4), PRINTER);
+    card.push(cpu.string(reg(8)));
+    return 0;
+  });
+  cpu.native.set(EXTERNS.rf_item_name, () => {
+    assert.equal(reg(4), SAVE);
+    if (!names.has(reg(5))) {
+      const at = STRINGS + 0x1000 + names.size * 0x20;
+      cpu.write(at, Buffer.from(`Item ${reg(5)}\0`, "latin1"));
+      names.set(reg(5), at);
+    }
+    return names.get(reg(5))!;
   });
   const sounds: number[] = [];
   cpu.native.set(EXTERNS.rf_item_sound, () => {
@@ -184,13 +204,14 @@ function farm(boxRoom = Infinity) {
     plot,
     box,
     seen,
-    log,
+    card,
     sounds,
     drawn,
     /** A frame of the farm box's prompt, with `buttons` pressed: what its lookup gave. */
     prompt: (buttons = 0) => {
       pressed = buttons;
       drawn.length = 0;
+      card.length = 0;
       return cpu.call(hooks.calls[0]!, [MESSAGES, TEXT_ID]) >>> 0;
     },
     text: address.get(TEXT_ID)!,
@@ -263,20 +284,28 @@ test("△ sends every spot the farm has to the Item Box", () => {
   assert.equal(f.cpu.u16(FARM + 0xb4 + 80), 143);
   assert.deepEqual(f.read(FARM + 0xb4, 2), [0, 0]);
   assert.equal(f.cpu.u8(FARM + 0xcc), 0);
-  assert.deepEqual(f.log, [
-    140,
-    141,
-    142,
-    100,
-    101,
-    102,
-    110,
-    111,
-    121,
-    122,
-    130,
-    "Sent 17 items to the Item Box.",
+  // A card: each kind's icon, name and count (two columns, so all of them).
+  const row = (item: number, n: number) => [item, `Item ${item}`, `~C05${TIMES}${n}~C00`];
+  assert.deepEqual(f.card, [
+    "window Harvested",
+    ...row(140, 3),
+    ...row(141, 1),
+    ...row(142, 2),
+    ...row(100, 2),
+    ...row(101, 1),
+    ...row(102, 1),
+    ...row(110, 1),
+    ...row(111, 1),
+    ...row(121, 2),
+    ...row(122, 1),
+    ...row(130, 2),
+    "~B01 :Close",
   ]);
+  // It stays on the following frames, until × closes it.
+  f.prompt();
+  assert.equal(f.card[0], "window Harvested");
+  f.prompt(0x4000);
+  assert.deepEqual(f.card, []);
   assert.deepEqual(f.sounds, [140]);
   assert.equal(f.seen.length, 14, "after each send, as the game");
 
@@ -301,15 +330,25 @@ test("what doesn't fit stays at the front of its spot", () => {
   assert.equal(f.cpu.u16(FARM + 0xb4), 140);
   assert.equal(f.cpu.u8(FARM + 0xcc), 1);
   assert.deepEqual(f.read(FARM + 0x08, 4), [100, 999, 101, 102], "999 the box never takes");
-  assert.deepEqual(f.log, [140, "Sent 3 items. Item Box full."]);
+  assert.deepEqual(f.card, [
+    "window Harvested",
+    ...[140, "Item 140", `~C05${TIMES}3~C00`],
+    "~B01 :Close",
+    "~C02Item Box full, 5 left~C00",
+  ]);
 });
 
-test("a full box: nothing taken, and the log says so", () => {
+test("a full box: nothing taken, and the card says so", () => {
   const f = farm(0);
   f.levels(0, 0, 0, 0, 0);
   f.list(FARM + 0x08, [100, 101]);
   f.prompt(TRIANGLE);
   assert.deepEqual(f.read(FARM + 0x08, 2), [100, 101]);
-  assert.deepEqual(f.log, ["Nothing fit in the Item Box."]);
+  assert.deepEqual(f.card, [
+    "window Harvested",
+    "Nothing fit in the Item Box.",
+    "~B01 :Close",
+    "~C02Item Box full, 2 left~C00",
+  ]);
   assert.deepEqual(f.sounds, []);
 });

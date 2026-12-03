@@ -43,14 +43,15 @@
  *
  * Hook 8 takes the type 7 case's last lookup: the blob makes it, then, on
  * the farm's stage, draws its line under the game's (with △, sprite 52) and
- * harvests on △.
+ * harvests on △, then draws a card (a game window, item icons, names and
+ * counts) until × or the hunter leaves the box.
  */
 import { decodeObjects } from "../blob/link.js";
 import { HARVEST_OBJECTS } from "../blob/harvest-object.js";
 import type { LoadedOverlay } from "../game/load.js";
 import type { Report } from "../report.js";
 import type { HookCall } from "./game-hooks.js";
-import { codeSegment, hiLo, jumpTarget, luiLwAddress, signed16 } from "./mips.js";
+import { codeSegment, findUnique, hiLo, jumpTarget, luiLwAddress, signed16 } from "./mips.js";
 import { findBoxCalls } from "./send-all.js";
 
 /** The farm's offset in the save, as `lui $at, 6; ori $at, $at, 0xa238`. */
@@ -79,8 +80,8 @@ const JR_RA = 0x03e00008;
 const LOG_TEXT_SLOT = 0x00402821;
 /** `li $t1, 1`: give()'s last argument, in its call's delay slot (the Mining Point's). */
 const GIVE_SLOT = 0x24090001;
-/** In give(): the log's "obtained" line `log(hud, 1, 0, item)`, `li $a1, 1; jal; move $a2, $zero`. */
-const LOG_ITEM_WORDS = [0x24050001, null, 0x00003021] as const;
+/** The text getter's groups 0 and 1: `move $a2, $a1; j text; move $a1, $zero` / `li $a1, 1`. */
+const TEXT_GROUPS = [0x00a03021, null, 0x00002821, 0x00a03021, null, 0x24050001] as const;
 /** In give(): the item's sound `sound(object, item)`, `lw $a0; jal; move $a1, $s0`. */
 const ITEM_SOUND_SLOT = 0x02002821;
 const GIVE_WORDS = 0x80;
@@ -185,19 +186,11 @@ export function prepareHarvest(vanillaEboot: Buffer, lobbyTask: LoadedOverlay): 
     }
   }
   if (!give || !logText) return "this game's farm gathering doesn't match";
-  let logItem = 0;
   let itemSound = 0;
   let soundObject = 0;
   for (let pc = give; pc < give + GIVE_WORDS * 4; pc += 4) {
     const w = ebootAt(pc);
     if (op(w) !== 3) continue;
-    if (
-      !logItem &&
-      ebootAt(pc - 4) === LOG_ITEM_WORDS[0] &&
-      ebootAt(pc + 4) === LOG_ITEM_WORDS[2]
-    ) {
-      logItem = jumpTarget(w, pc);
-    }
     if (
       !itemSound &&
       ebootAt(pc + 4) === ITEM_SOUND_SLOT &&
@@ -208,7 +201,20 @@ export function prepareHarvest(vanillaEboot: Buffer, lobbyTask: LoadedOverlay): 
       soundObject = luiLwAddress(ebootAt(pc - 8), ebootAt(pc - 4));
     }
   }
-  if (!logItem || !itemSound) return "this game's item messages don't match";
+  if (!itemSound) return "this game's item messages don't match";
+  // The item's name, as the card prints it: the text getter's third group.
+  const [groups] = findUnique(
+    vanillaEboot,
+    segment,
+    [TEXT_GROUPS.map((w) => w ?? 0x08000000)],
+    (w) => (op(w) === 2 ? 0x08000000 : w),
+  );
+  if (
+    groups == null ||
+    jumpTarget(ebootAt(groups + 4), groups + 4) !== jumpTarget(ebootAt(groups + 16), groups + 16)
+  ) {
+    return "this game's text lookups don't match";
+  }
 
   // The box: its update's buttons, then the farm's list of row names.
   let cursor = 0;
@@ -313,8 +319,8 @@ export function prepareHarvest(vanillaEboot: Buffer, lobbyTask: LoadedOverlay): 
       rf_prompt_icon: icon,
       rf_harvest_hunter: hunter,
       rf_harvest_players: players,
-      rf_log_item: logItem,
-      rf_log_text: logText,
+      rf_log_text: logText, // combine.ts reads it from here
+      rf_item_name: groups + 12,
       rf_log_object: logObject,
       rf_item_sound: itemSound,
       rf_item_sound_object: soundObject,
@@ -328,7 +334,7 @@ export const harvestObjects = () => decodeObjects(HARVEST_OBJECTS);
 export const harvestReport = (): Report => ({
   title: "Harvest all",
   notes: [
-    "At the farm's Item Box, its prompt has a second line, \"△ :Harvest All to Item Box\": △ sends everything the farm holds (the field, Mining Points, Insect Thickets, Mushroom Tree and Bee Hive) to the Item Box; what doesn't fit stays on the farm.",
+    "At the farm's Item Box, its prompt has a second line, \"△ :Harvest All to Item Box\": △ sends everything the farm holds (the field, Mining Points, Insect Thickets, Mushroom Tree and Bee Hive) to the Item Box and shows a card of what went; × closes it. What doesn't fit stays on the farm.",
   ],
   lines: [],
   summary: "Harvest all: △ at the farm's Item Box",
