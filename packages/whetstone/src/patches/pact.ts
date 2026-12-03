@@ -246,7 +246,7 @@ const ITEM_TYPE = 0xff;
 /** Equipment pieces per rarity, at least (where the game has them). */
 const EQUIPMENT_PER_RARITY = 12;
 /** Pieces made from a quest's own materials the pool holds for it, where the game has them. */
-export const RELATED_PIECES = 4;
+export const RELATED_PIECES = 3;
 /** The same for a gathering quest: more, as they all share the same few dozen. */
 export const GATHERED_PIECES = 10;
 /** Pieces per rank drawn for that, at most: room for `EQUIPMENT_PER_RARITY` of every rarity is left. */

@@ -1500,7 +1500,7 @@ is in the pool, and none of its hunts offers another monster's.
 Equipment comes from the quest's rank (Low, High or G), drawn per seed on
 a randomfu disc (one fixed draw on Whetstone's own, `pactFeature`):
 weapons and armor of that rank's rarities (armor both sexes can wear). The
-pool holds 4 pieces for each quest made from its own materials (10 for a
+pool holds 3 pieces for each quest made from its own materials (10 for a
 gathering quest), or all there are (`relatedPieces`), and at least 12 of
 each rarity, whatever they're made from. A piece is made from a hunt's
 materials when its crafting or upgrade recipe, as randomfu's shuffles left
@@ -1509,8 +1509,7 @@ tenth of the rank's quests give: Tigrex parts count, ores and bones half the
 board pays don't. It's a gathering quest's when its recipes take something
 the quest's points give and nothing only monsters drop. Each piece carries
 up to 3 such materials (`rf_pact_materials`, gathered ones marked), which
-the blob checks against the quest's. On the EU disc about 280 pieces serve
-396 quests. The few hunts with nothing made from what they give offer any
+the blob checks against the quest's. The few hunts with nothing made from what they give offer any
 piece that fits.
 
 A piece also has to fit the quest's stars: the
