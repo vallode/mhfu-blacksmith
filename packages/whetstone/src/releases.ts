@@ -25,11 +25,29 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
-    version: "2026.12.03.4",
+    version: "2026.12.03.5",
     savesCarryOver: true,
     changes: [
       {
         text: "End a quest when you like: once it's over you have two minutes to carve, mine and gather, and holding SELECT goes straight to the rewards. A prompt in the top right corner shows the time left. It's on every disc and replaces the After a quest setting and its Normal, Short and Instant. A tap of SELECT still kicks.",
+      },
+    ],
+  },
+  {
+    version: "2026.12.03.4",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "pact.enabled",
+        text: "No supply box empties long supply boxes whole, where half of one could stay, but leaves the quest's key items (Paw Passes, Ballista and Cannon shot, and items the quest's objectives ask for). It isn't offered on gathering quests, in Treasure Hunting or where the box holds only key items.",
+      },
+      {
+        option: "pact.enabled",
+        text: "The Lost pouch jackpot now really empties the pouch you hunt with; it isn't offered with an empty pouch.",
+      },
+      {
+        option: "guild.perks",
+        text: "Second Look draws a pact card a new reward where no other penalty fits the quest, as on a gunner's gathering quests, where it did nothing.",
       },
     ],
   },

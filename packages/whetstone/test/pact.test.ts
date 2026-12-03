@@ -49,6 +49,10 @@ const PRINTER = 0x099712c0;
 const SAVE = 0x09999c60;
 const REWARD_BOX = SAVE + 0x390;
 const EQUIPMENT_BOX = SAVE + 0x548;
+const POUCH = SAVE + 0x43c8;
+const ITEM_BOX = SAVE + 0x3428;
+/** The hunter's copy of the pouch, which the game uses in a quest. */
+const HUNTER_POUCH = HUNTER + 0x568;
 const EXTERNS = {
   rf_game_task: 0x09a5f200,
   rf_monsters: 0x09c121b0,
@@ -264,6 +268,9 @@ function quest(
   // Full sharpness, white on the test curve; the weapon's kind (+0x4E9) is a gunner's until a test says.
   cpu.setU16(HUNTER + 0x60c, 300);
   cpu.setU16(HUNTER + 0x10f2, 300);
+  // The pouch, and the hunter's copy of it: 10 Potions (item 1).
+  cpu.load(POUCH, [0x000a_0001]);
+  cpu.load(HUNTER_POUCH, [0x000a_0001]);
 
   /**
    * The quest: 50 minutes, 900z (300z a faint), 50 HRP, a supply box, Low
@@ -619,10 +626,37 @@ test("a gathering quest offers no monster, delivery or time penalties", () => {
   }
   assert.deepEqual([...seen].sort(), [
     "Frail: health capped at 50",
-    "No supply box",
     "One cart: a faint fails",
     "Weary: stamina capped at half",
   ]);
+});
+
+test("a treasure hunt keeps its supply box; half the time is a penalty there", () => {
+  const q = quest();
+  const seen = new Set<string>();
+  for (let n = 1; n < 200; n++) {
+    q.setUpQuest(90000 + n);
+    // Type 16, with a large monster: deliver 1 Limited Paw Pass (928), in the box after 2× 100.
+    q.cpu.setU8(HEADER + 0x4c, 16);
+    q.cpu.load(HEADER + 0x70, [928 | (1 << 16)]);
+    q.cpu.load(HEADER + 0x700, [0x0002_0064, 0x0001_03a0, 0x01f4_0000]);
+    q.settle();
+    for (const o of offers(q.frame())) seen.add(o.penalty);
+  }
+  assert.ok(seen.has("Half the time"));
+  for (const p of seen) assert.doesNotMatch(p, /^(No supply box|Deliver)/);
+});
+
+test("a gathering quest's cards are three penalties even where little can be paid", () => {
+  const q = quest();
+  for (let n = 1; n < 300; n++) {
+    q.setUpQuest(90000 + n, 1, "gathering");
+    // The main table draws 8 times: room for one more draw only.
+    q.cpu.load(TABLES, [0x0800_8000, 0x7a0, 0x0000_ffff]);
+    q.settle();
+    const list = offers(q.frame()).map((o) => o.penalty);
+    assert.equal(new Set(list).size, 3, list.join(", "));
+  }
 });
 
 /** The quest's goals: [flags, id, count] left (quest +0x728) and as set (+0x738). */
@@ -902,6 +936,61 @@ test("no supply box empties the list, keeping its end marker, and the game's cop
   assert.equal(q.cpu.u16(HEADER + 0x702), 500);
 });
 
+test("no supply box leaves the key items: Paw Passes, siege shot and what the quest asks for", () => {
+  const { q } = questOffering(penalty(/^No supply box$/));
+  // An item objective: 1 of item 205.
+  q.cpu.load(HEADER + 0x28, [2, 205 | (1 << 16)]);
+  // 2× 100, a Paw Pass Ticket, 10 Ballista S, 5× 101, 1× 205, 2 Limited Paw Passes, end (quest 500).
+  const list = [0x0002_0064, 0x0001_039f, 0x000a_0369, 0x0005_0065, 0x0001_00cd, 0x0002_03a0];
+  q.cpu.load(HEADER + 0x700, [...list, 0x01f4_0000]);
+  // The game's copy, with a gap before its last two: every slot is looked at.
+  q.cpu.load(REWARD_BOX, [...list.slice(0, 4), 0, 0x0001_0064, ...list.slice(4)]);
+  take(q, penalty(/^No supply box$/));
+  const kept = [0x0001_039f, 0x000a_0369, 0x0001_00cd, 0x0002_03a0];
+  const words = (at: number, n: number) =>
+    Array.from({ length: n }, (_, k) => q.cpu.u32(at + k * 4));
+  assert.deepEqual(words(HEADER + 0x700, 5), [...kept, 0x01f4_0000]);
+  assert.deepEqual(words(REWARD_BOX, 16), [...kept, ...Array(12).fill(0)]);
+});
+
+test("no supply box empties all 32 slots of the game's copy, a long box's last ones too", () => {
+  const { q } = questOffering(penalty(/^No supply box$/));
+  // 31 supplies, as the Guild's hunts have for four, then a Paw Pass Ticket.
+  const list = [...Array.from({ length: 31 }, (_, k) => 0x0001_0064 + k), 0x0001_039f];
+  q.cpu.load(HEADER + 0x700, [...list, 0x01f4_0000]);
+  q.cpu.load(REWARD_BOX, list);
+  // What follows the 32 slots in the save stays.
+  q.cpu.setU32(REWARD_BOX + 32 * 4, 0x1234_5678);
+  take(q, penalty(/^No supply box$/));
+  const words = Array.from({ length: 33 }, (_, k) => q.cpu.u32(REWARD_BOX + k * 4));
+  assert.deepEqual(words, [0x0001_039f, ...Array(31).fill(0), 0x1234_5678]);
+  assert.deepEqual(
+    [0, 4].map((k) => q.cpu.u32(HEADER + 0x700 + k)),
+    [0x0001_039f, 0x01f4_0000],
+  );
+});
+
+test("no supply box isn't offered where the box holds only key items, or key items with supplies that come later", () => {
+  const q = quest();
+  // A Paw Pass Ticket alone; or 2× 100 and a Ballista S on a quest whose supplies come later (SupplyCond).
+  const boxes = [
+    { list: [0x0001_039f, 0x01f4_0000], cond: 0, offered: false },
+    { list: [0x0002_0064, 0x000a_0369, 0x01f4_0000], cond: 1, offered: false },
+    { list: [0x0002_0064, 0x01f4_0000], cond: 1, offered: true },
+  ];
+  for (const [i, box] of boxes.entries()) {
+    let seen = false;
+    for (let n = 1; n < 200; n++) {
+      q.setUpQuest(90000 + i * 1000 + n);
+      q.cpu.load(HEADER + 0x700, box.list);
+      q.cpu.setU8(HEADER + 0x46, box.cond);
+      q.settle();
+      if (offers(q.frame()).some((o) => o.penalty === "No supply box")) seen = true;
+    }
+    assert.equal(seen, box.offered, JSON.stringify(box));
+  }
+});
+
 test("frail and weary cap the hunter's health and stamina", () => {
   const { q } = questOffering(penalty(/^Frail/));
   take(q, penalty(/^Frail|^Weary/));
@@ -1105,13 +1194,14 @@ test("capture or nothing: a kill loses the jackpot, a capture keeps it", () => {
 test("lost pouch: everything in it goes to the item box, onto its stacks first", () => {
   const lost = penalty(/^Lost pouch/);
   const { q } = questOffering(lost);
-  const POUCH = SAVE + 0x43c8;
-  const BOX = SAVE + 0x3428;
+  const BOX = ITEM_BOX;
   // The box: 95 Potions (item 1), 99 Herbs (2), then free. The pouch: 10 Potions, 5 Herbs, 3 Antidotes (3).
   q.cpu.load(BOX, [0x005f_0001, 0x0063_0002]);
   q.cpu.load(POUCH, [0x000a_0001, 0x0005_0002, 0x0003_0003]);
+  q.cpu.load(HUNTER_POUCH, [0x000a_0001, 0x0005_0002, 0x0003_0003]);
   take(q, lost);
   assert.deepEqual([...q.cpu.bytes(POUCH, 24 * 4)].filter(Boolean), [], "an empty pouch");
+  assert.deepEqual([...q.cpu.bytes(HUNTER_POUCH, 24 * 4)].filter(Boolean), [], "the hunter's too");
   const box = (k: number) => [q.cpu.u16(BOX + k * 4), q.cpu.u16(BOX + k * 4 + 2)];
   assert.deepEqual(
     [box(0), box(1), box(2), box(3), box(4), box(5)],
@@ -1124,6 +1214,74 @@ test("lost pouch: everything in it goes to the item box, onto its stacks first",
       [0, 0],
     ],
   );
+});
+
+test("lost pouch keeps what the item box has no room for, in every copy, and the item bar's copy follows", () => {
+  const lost = penalty(/^Lost pouch/);
+  const { q } = questOffering(lost);
+  // A full box: 1000 slots of 99 Herbs (item 2) but one holding 95 Potions (item 1).
+  q.cpu.load(
+    ITEM_BOX,
+    Array.from({ length: 1000 }, (_, k) => (k ? 0x0063_0002 : 0x005f_0001)),
+  );
+  // The pouch: 10 Potions, 5 Antidotes (3), 2 Mega Potions (4); the hunter's and the HUD's copies hold the same.
+  const HUD_POUCH = HUD - 0x9a;
+  const pouch = [0x000a_0001, 0x0005_0003, 0x0002_0004];
+  q.cpu.load(POUCH, pouch);
+  q.cpu.load(HUNTER_POUCH, pouch);
+  [1, 10, 3, 5, 4, 2].forEach((v, k) => q.cpu.setU16(HUD_POUCH + k * 2, v));
+  take(q, lost);
+  // 4 Potions fit onto the stack of 95; 6 Potions, the Antidotes and the Mega Potions stay.
+  assert.deepEqual([q.cpu.u16(ITEM_BOX), q.cpu.u16(ITEM_BOX + 2)], [1, 99]);
+  const left = [0x0006_0001, 0x0005_0003, 0x0002_0004, 0];
+  for (const at of [POUCH, HUNTER_POUCH]) {
+    assert.deepEqual(
+      [0, 1, 2, 3].map((k) => q.cpu.u32(at + k * 4)),
+      left,
+      at.toString(16),
+    );
+  }
+  assert.deepEqual(
+    [0, 1, 2, 3, 4, 5, 6].map((k) => q.cpu.u16(HUD_POUCH + k * 2)),
+    [1, 6, 3, 5, 4, 2, 0],
+  );
+});
+
+test("lost pouch leaves memory before the HUD alone where too few slots match to trust it", () => {
+  const lost = penalty(/^Lost pouch/);
+  const { q } = questOffering(lost);
+  // One Potion stack: the same words before the HUD could be anything's.
+  const HUD_POUCH = HUD - 0x9a;
+  [1, 10].forEach((v, k) => q.cpu.setU16(HUD_POUCH + k * 2, v));
+  take(q, lost);
+  assert.deepEqual([q.cpu.u16(HUD_POUCH), q.cpu.u16(HUD_POUCH + 2)], [1, 10]);
+  assert.equal(q.cpu.u32(HUNTER_POUCH), 0, "the hunter's copy is emptied");
+});
+
+test("lost pouch isn't offered where the hunter's copy differs or the pouch is empty", () => {
+  const lost = penalty(/^Lost pouch/);
+  // Fate's Favour: a jackpot every window.
+  for (const pouch of [[0x0005_0001], [0]]) {
+    const r = quest();
+    r.perks(1 << 4);
+    r.cpu.load(POUCH, pouch);
+    r.cpu.load(HUNTER_POUCH, [pouch[0] ? 0x000a_0001 : 0]);
+    for (let n = 1; n < 60; n++) assert.ok(!next(r, n).some(lost));
+  }
+});
+
+test("lost pouch whose pouch changed before the seal: nothing is moved, and nothing paid", () => {
+  const lost = penalty(/^Lost pouch/);
+  const { q } = questOffering(lost);
+  // An item used as the window opened: the hunter's copy has one Potion fewer than the save's.
+  q.cpu.load(HUNTER_POUCH, [0x0009_0001]);
+  take(q, lost);
+  assert.equal(q.cpu.u32(POUCH), 0x000a_0001);
+  assert.equal(q.cpu.u32(HUNTER_POUCH), 0x0009_0001);
+  assert.equal(q.cpu.u32(ITEM_BOX), 0);
+  assert.equal(q.cpu.u32(QUEST + 0x14), 900, "the quest's own zenny");
+  q.complete();
+  assert.equal(q.cpu.u32(REWARD_BOX), 0, "and no item");
 });
 
 test("the jackpot's zenny keeps the reward within six digits, the speed bonus too", () => {
@@ -2488,6 +2646,38 @@ test("Second Look: □ draws a card again, once a quest", () => {
   const before = offers(none.frame());
   none.frame(B.square);
   assert.deepEqual(offers(none.frame()), before, "without the perk, □ does nothing");
+});
+
+test("Second Look on a gunner's gathering quest, with no other penalty: the same one, another reward", () => {
+  const q = perked(PERK.look);
+  let changed = 0;
+  for (let n = 1; n < 100; n++) {
+    q.setUpQuest(90000 + n, 1, "gathering");
+    // Its reward table gives the pool's three ores, so each card has an item it could pay.
+    q.cpu.setU32(HEADER + 0x0c, 0x680);
+    q.cpu.load(HEADER + 0x680, [0x0003_8000, 0x6a0, 0x0000_ffff]);
+    const ores = [0, 1, 2].flatMap((g) => [33, POOL[0]![g]![0]!.id, 1]);
+    [...ores, 0xffff].forEach((v, k) => q.cpu.setU16(HEADER + 0x6a0 + k * 2, v));
+    q.settle();
+    q.press(B.cross); // taken
+    const before = offers(q.frame());
+    q.frame(B.square);
+    const refused = q.sounds().includes(SOUND_REFUSED);
+    const lines = q.frame();
+    const after = offers(lines);
+    if (refused) {
+      // No other reward for it either: the card stays, and so does the redraw.
+      assert.deepEqual(after, before);
+      assert.ok(lines.some((l) => l.includes("Redraw 1")));
+      continue;
+    }
+    changed++;
+    assert.equal(after[0]!.penalty, before[0]!.penalty);
+    assert.notEqual(after[0]!.reward, before[0]!.reward);
+    assert.ok(!after[0]!.taken, "untaken");
+    assert.deepEqual(after.slice(1), before.slice(1), "the others as they were");
+  }
+  assert.ok(changed > 50, `${changed} changed`);
 });
 
 test("Gambler's Eye: a card drawn again can be a jackpot", () => {

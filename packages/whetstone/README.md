@@ -1240,10 +1240,20 @@ loaded quest file: monster penalties need a large monster in the quest,
 delivery ones a delivery whose item isn't in the supply box (they raise
 the number to deliver, rounding up, and the goal line shows the new one),
 and half the time isn't offered on the
-gathering quests, which time over wins. The blade pacts (Dull and Brittle
+gathering quests, which time over wins. No supply box empties the box of
+everything but the quest's key items (the Paw Pass Ticket and Limited Paw
+Pass, Ballista S and Cannon S, and any item its objectives ask for), both
+the quest file's list, the kept items moved to its front, and the copy the
+game hands out (the save's reward box, all 32 slots, where EU 0x08851078
+copies the list when the quest loads); it isn't offered on
+the gathering quests or Treasure Hunting (quest type 16), whose tools come
+in the box, nor where the box holds only key items, nor where
+the game hands out supplies later (header +0x46, SupplyCond) and the box
+holds a key item, since moving it up the list could change which part
+comes later. The blade pacts (Dull and Brittle
 blade, and Broken blade below) are only for a Blademaster, and never two
-in a window. So a gathering quest draws from one cart, no supply box
-(which holds its Paw Pass Ticket), frail and weary, and the blade pacts.
+in a window. So a gathering quest draws from one cart, frail and weary,
+and the blade pacts.
 Each penalty's weight picks its reward:
 
 | Weight | Rewards                                                                         |
@@ -1326,7 +1336,16 @@ those the disc's own quests hunt (`capturableMonsters`; elder dragons,
 Akantor, Ukanlos and the like aren't); a kill is a large monster seen alive
 whose health reaches 0, as a captured one keeps its health. The pouch and
 item box are the save's `+0x43C8` (24 slots) and `+0x3428` (1000 slots,
-item and amount, stacks of 99), the save file's offsets plus 0x4A0.
+item and amount, stacks of 99), the save file's offsets plus 0x4A0. In a
+quest the game uses the hunter's own copy of the pouch, `hunter+0x568` on
+EU (seen in a savestate), and the HUD keeps one more for the item bar, at
+the HUD object's `-0x9A` (u16-aligned), so Lost pouch moves the items out
+of all three, leaving in each what the item box has no room for. The
+jackpot is offered only where the hunter's copy holds what the save's does
+and the pouch isn't empty, and if they differ by the time the pact is
+sealed, it's neither held nor paid; the HUD's copy (seen on EU) is changed only
+where it matches too, with at least three filled slots, so a chance match
+elsewhere isn't written over.
 
 The blade pacts work on the hunter's sharpness (read from the code on the
 EU and FUC discs):
@@ -1493,9 +1512,8 @@ where they ran out of the box, so they go in the details.
 Some quest starts crashed on the EU disc before the window showed (cause
 not found yet); the pact now waits for the quest to settle and checks the
 game's pointers before it reads or writes through them. Open: whether a faint takes the
-quest's penalty off the reward and fails at 0 (one cart relies on it),
-when the supply box reads its list, and which of the two stamina fields is
-the current one (Weary caps both).
+quest's penalty off the reward and fails at 0 (one cart relies on it), and
+which of the two stamina fields is the current one (Weary caps both).
 
 ## Key quests
 
@@ -2197,6 +2215,9 @@ hard 3, a jackpot 6), and some jackpots kept too:
 | Second Look   | 40 marks               | □ draws the chosen card again, once a quest              |
 | Gambler's Eye | 200 marks, 1 jackpot   | a card drawn again can be a jackpot                      |
 | Your Terms    | 500 marks              | R turns a card's reward to another it could pay          |
+
+Where no other penalty fits the quest, as on a gunner's gathering quest
+(three in all), Second Look draws the card another reward instead.
 
 The gates count on a normal disc: the Guild Hunter Rank (the game's own),
 the Village Elder's key quests by star, a monster's hunts (the save's
