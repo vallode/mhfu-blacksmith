@@ -75,6 +75,10 @@
  * - Input: shops and dialogues set the pad object's `+0x17` to keep input
  *   from the game (see `game-hooks.ts`); the pact does too while its window
  *   is open, and reads the buttons from the controller read itself.
+ * - Pause: while the window is open the game is stopped by its own pause,
+ *   as photo mode stops it (`photo.ts`), so a monster beside the hunter's
+ *   start waits too. Paused, the HUD's update skips the gauges and hook 1
+ *   with them, so the window is drawn from the quest frame hook.
  *
  * - The pact waits for the hunter to earn it: no offers until the Guild's
  *   first urgent quest (1104, Hunter Rank 2) or the Village's (10104, 2★)
@@ -95,6 +99,7 @@ import { findCaptureExterns } from "./monster-hp.js";
 import { prepareCharts } from "./perks-charts.js";
 import type { HookSites } from "./game-hooks.js";
 import { prepareGates } from "./perks-gates.js";
+import { PAUSE_AT, UNPAUSE_AT, type PauseSites } from "./photo.js";
 import { findUnique, maskImmediates, maskWord, type Segment } from "./mips.js";
 import { findTextExterns } from "./hud-text.js";
 import { findMonsterExterns } from "./monster-hp.js";
@@ -177,6 +182,16 @@ export function findSharpnessLevel(vanillaEboot: Buffer, segment: Segment): numb
 export function encodeOptionalFn(address: number | null): Buffer {
   const out = Buffer.alloc(4);
   out.writeUInt32LE(address ?? 0);
+  return out;
+}
+
+/** `rf_pact_pause_fns`: the EBOOT's `pause`, `unpause` and `noPause`, or 0s (the game isn't stopped). */
+export function encodePause(pause: PauseSites | null): Buffer {
+  const out = Buffer.alloc(12);
+  if (!pause) return out;
+  out.writeUInt32LE(pause.paused + PAUSE_AT, 0);
+  out.writeUInt32LE(pause.paused + UNPAUSE_AT, 4);
+  out.writeUInt32LE(pause.noPause, 8);
   return out;
 }
 
@@ -581,6 +596,12 @@ export interface PactOptions {
    * it. Whetstone alone draws the same pool every time.
    */
   rng?: Rng;
+  /**
+   * The game's pause (`findPauseSites`), which stops the game while the window
+   * is open, or why it wasn't found: then only the clock and the hunter stand
+   * still. Its dimming has to be patched too (`patchDim`).
+   */
+  pause: PauseSites | string;
   /** For testing in game: the pact's milestones and Guild Points start high. */
   test?: boolean;
 }
@@ -649,6 +670,10 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
       }
       const freeSlot = typeof sites === "string" ? null : findFreeSlot(game.eboot!, sites.segment);
       data.rf_pact_free_slot_fn = encodeOptionalFn(freeSlot);
+      // The game's pause; without it monsters go on behind the window.
+      const pause = typeof options.pause === "string" ? null : options.pause;
+      data.rf_pact_pause_fns = encodePause(pause);
+      if (!pause) reports.push(notApplied("Hunter's Pact pause", options.pause as string));
       // The first urgent quests' gate; where the EBOOT's test isn't found, every quest offers pacts.
       const gates = prepareGates(game.eboot!);
       data.rf_pact_cleared_fn = encodeOptionalFn(

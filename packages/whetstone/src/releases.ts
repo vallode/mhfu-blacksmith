@@ -25,6 +25,20 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2026.12.03.9",
+    savesCarryOver: true,
+    changes: [
+      {
+        option: "pact.enabled",
+        text: "The game is paused while you choose your pacts, so a monster near where you start no longer attacks you behind the cards.",
+      },
+      {
+        option: "guild.perks",
+        text: "Sighting's 10 seconds and Provoker's wait before a rage stand still while the game is paused, so they don't run out while you choose your pacts.",
+      },
+    ],
+  },
+  {
     version: "2026.12.03.8",
     savesCarryOver: true,
     changes: [

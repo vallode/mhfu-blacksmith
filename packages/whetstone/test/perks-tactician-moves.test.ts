@@ -24,6 +24,8 @@ const CAMERA = 0x09b70000;
 const CAMERA_GLOBAL = 0x08a631b0;
 const EM_CHUNKS = 0x09b80000;
 /** `struct rf_save_data`'s perks (`blob/rf.h`): a bit per perk owned. */
+/** The game's pause: 1 its own, 2 stopped (the pact's window, photo mode). */
+const PAUSE = SAVE + 0x6af1a;
 const PERKS = SAVE + 0x666e0 + 0x7c4;
 /** The calls before the tactician track: the talk, the map and the seven Nerve checks. */
 const BEFORE = 9;
@@ -245,6 +247,23 @@ test("Provoker waits again after a rage, and doesn't ask for one during it", () 
   // The rage ends: it goes for the hunter again, and waits the full time.
   w.cpu.setU32(MONSTER + 0x638, 0);
   for (let k = 0; k < 149; k++) w.frame();
+  assert.equal(w.cpu.u32(MONSTER + 0x638) & 0x400, 0, "not yet");
+  w.frame();
+  assert.equal(w.cpu.u32(MONSTER + 0x638) & 0x400, 0x400);
+});
+
+test("Provoker's wait stands still while the game is paused", () => {
+  const w = world();
+  w.own("Provoker");
+  w.monster(0, MONSTER);
+  for (let k = 0; k < 100; k++) w.frame();
+  for (const byte of [2, 1]) {
+    w.cpu.setU8(PAUSE, byte);
+    for (let k = 0; k < 200; k++) w.frame();
+  }
+  assert.equal(w.cpu.u32(MONSTER + 0x638) & 0x400, 0, "paused");
+  w.cpu.setU8(PAUSE, 0);
+  for (let k = 0; k < 49; k++) w.frame();
   assert.equal(w.cpu.u32(MONSTER + 0x638) & 0x400, 0, "not yet");
   w.frame();
   assert.equal(w.cpu.u32(MONSTER + 0x638) & 0x400, 0x400);
