@@ -47,15 +47,35 @@ isn't its default.
 
 ### Versions and release notes
 
-A version is the day it came out, `2026.12.01` (a second release that day
-is `2026.12.01.2`). `src/releases.ts` holds the releases, newest first, with
-their notes for players: what changed, under the option it's about, and
-whether a save from the release before carries over. The newest one's
-version is `WHETSTONE_VERSION`, which the log, the settings strings and the
-START menu's window show. A change that makes the same settings give a
-different disc adds a release at the top in the same PR (and one in
-randomfu's, below). Settings strings from before the dates carry a number,
-shown as `v6`.
+A PR whose changes players will notice, or that makes the same settings give
+a different disc, adds a file to `changes/`, named after the change
+(`changes/khezu-scent.md`), with a line per change:
+
+```
+feature: Khezu hunts by scent, and a Dung Bomb takes its nose away.
+fix: The Gallery's monster scenes play from the title screen again.
+misc!: Guild perks moved in the save, so start a new one.
+```
+
+The kind is `feature` (something new), `change` (something that was there
+works differently, or is gone), `fix` or `misc`; `!` before the colon means a save
+from the release before doesn't carry over. Notes are for players. A file per PR
+keeps PRs from conflicting. The PR doesn't touch either `releases.ts` for
+this.
+
+To release, run the "Release Whetstone" workflow from main
+(`.github/workflows/release.yml`). It runs `pnpm release:whetstone`, which
+moves the notes to the top of `src/releases.ts` under today's version, adds
+a randomfu release naming it and deletes the files; then it commits that to
+main and deploys randomfu and Whetstone. The deploy workflow won't put either
+in production with notes unreleased, a randomfu-only fix included: asked for
+"all", it skips them and deploys the rest.
+
+A version is the day it was released, `2026.12.01` (a second release that day
+is `2026.12.01.2`). The newest one's version is `WHETSTONE_VERSION`, which
+the log, the settings strings and the START menu's window show, so builds
+between releases (local, branch previews) show the last release's. Settings
+strings from before the dates carry a number, shown as `v6`.
 
 ### How randomfu builds on it
 
@@ -75,7 +95,7 @@ randomfu's `OPTIONS` is its own options followed by `WHETSTONE_OPTIONS`,
 under the same keys, so its "RF" settings strings carry Whetstone's options
 too and strings made before the split still load. A Whetstone release
 adds a randomfu release too (`packages/randomfu/src/releases.ts`), naming
-it in `whetstone`.
+it in `whetstone`; `pnpm release:whetstone` writes it.
 
 ## Options
 

@@ -71,6 +71,11 @@ export const items: Messages["items"] = {
     areas: (areas: number[]) =>
       areas.length === 1 ? `zona ${areas[0]}` : `zonas ${areas.join(", ")}`,
     points: (kind: string, places: string) => `${kind}: ${places}`,
+    unlimited: "ilimitado",
+    gathers: (points: number, count: string, most: number) => {
+      const times = `${count} ${most === 1 ? "recogida" : "recogidas"}`;
+      return points === 1 ? times : `${points} puntos, ${times} cada uno`;
+    },
   },
   farm: {
     title: "Granja Pokke",
@@ -221,6 +226,7 @@ export const items: Messages["items"] = {
       shop: "Tienda",
       stageStock: (stage: number) => `En la fase ${stage}`,
       gatherKinds: { gather: "Recolección", mine: "Minería", bug: "Bichos", fish: "Pesca" },
+      unlimitedPoints: "puntos ilimitados",
       onlyOnQuests: (n: number, count: string) =>
         n === 1 ? `solo en ${count} misión` : `solo en ${count} misiones`,
       questReward: (stars: string) => `recompensa ${stars}`,
