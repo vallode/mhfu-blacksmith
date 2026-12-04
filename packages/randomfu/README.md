@@ -72,8 +72,9 @@ version warns that the game will differ. The version is the newest release
 in `src/releases.ts`, randomfu's release notes: a change that alters a
 seed's output adds a release at the top, one more than the last, in the
 same PR. A Whetstone release changes discs too, so it adds one that names
-it in `whetstone` and shares its notes (Whetstone's README, "Versions and
-release notes").
+it in `whetstone` and shares its notes; `pnpm release:whetstone` writes that
+one, and a Whetstone change doesn't add one itself (Whetstone's README,
+"Versions and release notes").
 
 ## Options
 

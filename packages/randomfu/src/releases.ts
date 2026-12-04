@@ -4,7 +4,8 @@
  *
  * A change that alters a seed's output adds a release at the top, in the
  * same PR. A Whetstone release changes discs too, so it adds one here that
- * names it in `whetstone`, whose notes it shares (`whetstone/src/releases.ts`).
+ * names it in `whetstone`, whose notes it shares (`whetstone/src/releases.ts`);
+ * `pnpm release:whetstone` writes that one.
  */
 import type { OptionKey } from "./settings.js";
 

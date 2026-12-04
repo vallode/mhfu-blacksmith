@@ -2,11 +2,13 @@
  * Whetstone's releases, newest first: its release notes, written for
  * players. The newest one's version is `WHETSTONE_VERSION` (`version.ts`).
  *
- * A change that makes the same settings give a different disc adds a
- * release at the top, in the same PR: its version is the day it's written,
- * and the notes say what changed and whether a save carries over.
+ * Don't add releases by hand: a PR adds a one-line note in `changes/`, and
+ * `pnpm release:whetstone` turns the notes into a release (README, "Versions
+ * and release notes").
  */
 import type { WhetstoneKey } from "./settings.js";
+
+export type ChangeKind = "feature" | "change" | "fix" | "misc";
 
 export interface Release {
   /**
@@ -19,8 +21,11 @@ export interface Release {
    * Whetstone's save data moved, so the player should start a fresh one.
    */
   savesCarryOver: boolean;
-  /** What changed, each under the option it's about (none for the disc as a whole). */
-  changes: readonly { option?: WhetstoneKey; text: string }[];
+  /**
+   * What changed, each with its kind. Releases from before change notes have
+   * no kind, and name the option a change is about instead.
+   */
+  changes: readonly { kind?: ChangeKind; option?: WhetstoneKey; text: string }[];
 }
 
 export const RELEASES: readonly Release[] = [
