@@ -118,6 +118,8 @@ struct rf_save_data {
   u8 comrade_last;
   u8 comrade_name_ids[3];
   u8 comrade_names[3][20];
+  /* Colour-blind mode (colour-blind.c): its choice + 1 */
+  u8 colour_blind;
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 
@@ -141,6 +143,12 @@ enum {
 };
 /* light-sensitivity.c, when it's in the blob (weak: 0 otherwise): whether the mode is on. */
 __attribute__((weak)) u32 rf_light_sensitivity_on(void);
+
+/*
+ * colour-blind.c, when it's in the blob (weak: 0 otherwise): 0 for the game's
+ * own colours, 1 for red-green and 2 for blue-yellow colour blindness.
+ */
+__attribute__((weak)) u32 rf_colour_blind(void);
 
 /* poogie.c, when it's in the blob (weak: 0 otherwise): a bit per Poogie perk it can do. */
 __attribute__((weak)) u32 rf_poogie_can(void);
