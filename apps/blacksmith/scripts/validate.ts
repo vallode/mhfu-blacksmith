@@ -158,8 +158,22 @@ section("Validating IDs and strings…");
   const given = [...gifts.gifts.map((g) => g.item), gifts.comrade_ticket.item, ...gifts.mhf2_only];
   for (const id of given)
     if (!owned.get("item")?.has(String(id))) error(`gifts.json: no item ${id} in items.json`);
-  for (const id of gifts.gifts.flatMap((g) => g.quests))
-    if (!owned.get("quest")?.has(String(id))) error(`gifts.json: no quest ${id} in quests/`);
+  const alchemy = readRawData<{ combinations: { alchemy?: true }[] }>(
+    dataDir,
+    "combinations.json",
+  ).combinations.filter((c) => c.alchemy).length;
+  for (const g of gifts.gifts) {
+    if ("quests" in g) {
+      for (const id of g.quests)
+        if (!owned.get("quest")?.has(String(id))) error(`gifts.json: no quest ${id} in quests/`);
+    } else if ("hunted" in g) {
+      if (!owned.get("monster")?.has(String(g.hunted)))
+        error(`gifts.json: no monster ${g.hunted} in monsters/`);
+    } else if (g.alchemy_recipes !== alchemy) {
+      // The Gifts tab says "all".
+      error(`gifts.json: ${g.alchemy_recipes} of the ${alchemy} Alchemy combinations`);
+    }
+  }
 
   // Nothing in the string tables that no record has.
   const stale = (lang: string, doc: typeof en, kind: string, keys: Set<string> | undefined) => {

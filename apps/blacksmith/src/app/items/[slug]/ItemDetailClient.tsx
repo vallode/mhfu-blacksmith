@@ -25,6 +25,7 @@ import { useSave } from "@/context/SaveContext";
 import {
   useCombinations,
   useItemAvailability,
+  useAllMonsters,
   useItemGifts,
   useItemPlaces,
   useItems,
@@ -40,7 +41,8 @@ import {
   type Combination,
   type ItemCombinations,
 } from "@/lib/combinations";
-import type { ItemGifts } from "@/lib/gifts";
+import type { Gift, ItemGifts } from "@/lib/gifts";
+import { monsterGameId } from "@/lib/monster-ids";
 import { ownedItemCounts } from "@/lib/hunter-progress";
 import { gatherPointLabels } from "@/lib/i18n/place-labels";
 import type { Messages } from "@/lib/i18n/messages";
@@ -494,6 +496,7 @@ function Gifts({
   const t = useT();
   const tg = t.items.gifts;
   const game = useGameText();
+  const monsters = useAllMonsters();
   const link = (id: number): LinkedName => {
     const quest = quests?.get(id);
     return quest
@@ -506,26 +509,42 @@ function Gifts({
     const { g, stars } = questStarLevel(quest.hub, quest.stars);
     return `${t.quests.hubs[quest.hub]} ${g ? "G" : ""}${stars}★`;
   };
+  const row = (gift: Gift): SourceRow => {
+    const value = `×${gift.amount}`;
+    if ("hunted" in gift) {
+      const monster = monsters?.find((m) => monsterGameId(m.name) === gift.hunted);
+      return {
+        name: monster ? game.name("monster", monster.name) : "",
+        href: monster && `/monsters/${monster.category}/${monster.slug}/`,
+        detail: tg.huntedDetail,
+        value,
+      };
+    }
+    if ("alchemy_recipes" in gift)
+      return { name: tg.alchemy(gift.alchemy_recipes), detail: tg.alchemyDetail, value };
+    const { quests: ids, any } = gift;
+    const isCleared = (id: number) => !!cleared?.has(id);
+    return {
+      name: ids.map(link),
+      joiner: any && tg.or,
+      detail: [...new Set(ids.map(board))].filter(Boolean).join(" · "),
+      cleared: any ? ids.some(isCleared) : ids.every(isCleared),
+      value,
+    };
+  };
   const note = given.mhf2Only
     ? tg.mhf2Only
     : given.comrade.length > 0
       ? tg.comradeNote
-      : tg.questNote;
+      : given.gifts.every((g) => "quests" in g)
+        ? tg.questNote
+        : tg.otherNote;
   return (
     <div className="flex flex-col gap-[1.6rem]">
       {!given.mhf2Only && (
         <DropGrid>
           {groupBy(given.gifts, (g) => g.npc).map(([npc, rows]) => (
-            <SourceList
-              key={npc}
-              title={tg.givers[rows[0]!.npc]}
-              rows={rows.map(({ quests: ids, amount }) => ({
-                name: ids.map(link),
-                detail: [...new Set(ids.map(board))].filter(Boolean).join(" · "),
-                cleared: !!cleared && ids.every((id) => cleared.has(id)),
-                value: `×${amount}`,
-              }))}
-            />
+            <SourceList key={npc} title={tg.givers[rows[0]!.npc]} rows={rows.map(row)} />
           ))}
           {given.comrade.length > 0 && (
             <SourceList

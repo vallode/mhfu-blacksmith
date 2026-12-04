@@ -8,7 +8,7 @@
   "properties": {
     "gifts": {
       "type": "array",
-      "description": "Gifts for clearing one or two quests, in the order each person checks them",
+      "description": "Each person's gifts, in the order they check them",
       "items": { "$ref": "#/definitions/gift" }
     },
     "comrade_ticket": {
@@ -43,17 +43,34 @@
   "definitions": {
     "gift": {
       "type": "object",
-      "required": ["npc", "item", "amount", "quests"],
+      "required": ["npc", "item", "amount"],
+      "oneOf": [
+        { "required": ["quests"] },
+        { "required": ["hunted"] },
+        { "required": ["alchemy_recipes"] }
+      ],
+      "dependencies": { "any": ["quests"] },
       "additionalProperties": false,
       "properties": {
-        "npc": { "enum": ["village-chief", "guild-manager", "nekoht"] },
+        "npc": { "enum": ["village-chief", "smithy", "peddler", "guild-manager", "nekoht"] },
         "item": { "type": "integer", "minimum": 1, "description": "Item ID, as in data/items.json" },
         "amount": { "type": "integer", "minimum": 1 },
         "quests": {
           "type": "array",
           "minItems": 1,
-          "description": "Quests that must all be cleared",
+          "description": "Quests that must all be cleared, unless `any` is set",
           "items": { "type": "integer", "minimum": 1 }
+        },
+        "any": { "const": true, "description": "Clearing one of `quests` is enough" },
+        "hunted": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "A monster to slay or capture once, by ID, as in data/strings"
+        },
+        "alchemy_recipes": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "How many of the combinations that need Alchemy to have tried"
         }
       }
     }

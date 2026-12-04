@@ -29,10 +29,31 @@ test("gifts are listed by giver, then by quest", () => {
   assert.equal(gifts.get(4), undefined);
 });
 
+test("a gift for either of two quests sorts by the first, and one for both by the last", () => {
+  const both = { npc: "smithy", amount: 5, quests: [2201, 11201] } as const;
+  const gifts = buildItemGifts({
+    gifts: [
+      { ...both, item: 226, quests: [...both.quests] },
+      { npc: "smithy", item: 226, amount: 10, quests: [3009] },
+      { npc: "smithy", item: 226, amount: 3, quests: [2201, 11201], any: true },
+      { npc: "peddler", item: 913, amount: 1, hunted: 64 },
+    ],
+    comrade_ticket: { item: 918, tiers: [] },
+    mhf2_only: [],
+  });
+  assert.deepEqual(
+    gifts.get(226)?.gifts.map((g) => g.amount),
+    [3, 10, 5],
+  );
+  assert.deepEqual(gifts.get(913)?.gifts, [{ npc: "peddler", amount: 1, hunted: 64 }]);
+});
+
 test("data/gifts.json has every ticket's source", () => {
   const gifts = buildItemGifts(readData<GiftsFile>(DATA_DIR, "gifts.json"));
   const amounts = (id: number) =>
-    gifts.get(id)?.gifts.map((g) => `${g.npc} ${g.quests.join("+")} ×${g.amount}`);
+    gifts
+      .get(id)
+      ?.gifts.map((g) => `${g.npc} ${"quests" in g ? g.quests.join("+") : "?"} ×${g.amount}`);
   // Pokke Ticket and Pokke Ticket+
   assert.deepEqual(amounts(907), [
     "village-chief 10203 ×1",

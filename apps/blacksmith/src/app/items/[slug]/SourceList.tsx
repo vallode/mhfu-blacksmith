@@ -34,6 +34,8 @@ export function NameLink({ name, href }: LinkedName) {
 export interface SourceRow {
   /** One name, or several joined by "+" (a combination's ingredients), which wrap rather than cut */
   name: string | LinkedName[];
+  /** Between several names, in place of "+" */
+  joiner?: string;
   /** The row's page, when it has one */
   href?: string;
   /** Before the name: a quest's star level */
@@ -82,7 +84,7 @@ export function SourceList({ title, rows }: { title: string; rows: SourceRow[] }
                   <span className="min-w-0 flex-1 whitespace-normal">
                     {r.name.map((n, j) => (
                       <Fragment key={j}>
-                        {j > 0 && <span className="text-muted"> + </span>}
+                        {j > 0 && <span className="text-muted"> {r.joiner ?? "+"} </span>}
                         <NameLink {...n} />
                       </Fragment>
                     ))}

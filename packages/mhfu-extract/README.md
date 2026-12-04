@@ -1776,18 +1776,33 @@ whether a quest is cleared. The extractor reads item, amount and flag from the
 code and runs each condition in the MIPS interpreter to see which quests it
 wants.
 
-| Person (ID)        | Check        | Gives                                                                                    |
-| ------------------ | ------------ | ---------------------------------------------------------------------------------------- |
-| Village Chief (0)  | `0x09A98568` | Pokke Ticket ×1, ×2, ×4, ×8; Pokke Ticket+ ×2; Elder Thank You                           |
-| Guild Manager (14) | `0x09A9BBA8` | Pokke Ticket ×10; Pokke Ticket+ ×1, ×2, ×5; Elder Thank You and +; Commendations G and S |
-| Nekoht (31)        | `0x09A9E510` | Commendation ×3; Commendation G ×1, ×3                                                   |
+| Person (ID)        | Check        | Gives                                                                                                   |
+| ------------------ | ------------ | ------------------------------------------------------------------------------------------------------- |
+| Village Chief (0)  | `0x09A98568` | Pokke Ticket ×1, ×2, ×4, ×8; Pokke Ticket+ ×2; Elder Thank You                                          |
+| Smithy (3)         | `0x09A995A0` | Armor Spheres, from Armor Sphere to Tru Armor Sphere; Suiko, Akito, Battlefield and Lapis Lazuli Jewels |
+| Peddler (4)        | `0x09A9ACA0` | Alchemy Guide; Hero of Kkto Bio; Hero of JumboBio                                                       |
+| Guild Manager (14) | `0x09A9BBA8` | Pokke Ticket ×10; Pokke Ticket+ ×1, ×2, ×5; Elder Thank You and +; Commendations G and S                |
+| Nekoht (31)        | `0x09A9E510` | Commendation ×3; Commendation G ×1, ×3                                                                  |
 
 The IDs' names come from their own dialogue (`npc_04_02.pac` for the village,
 `npc_02.pac` for the hall). Left out: the Guild Manager's gifts for hunting
 with friends (Veggie Elder tickets) and for clearing every Guild or G Rank
-quest (armor spheres), and the checks of the smithy (ID 3, `0x09A995A0`) and
-the Peddler (ID 4, `0x09A9ACA0`), some of whose conditions have a Village and
-a Guild route.
+quest (armor spheres).
+
+Three of the smithy's gifts (Hrd Armor Sphere, LapisLazuliJewel, Hvy Armor
+Sphere) have a Guild quest and one of Nekoht's secret requests as two routes.
+The first gift comes once either quest is cleared. Its action also sets a
+second flag (`0x1C6` to `0x1C8`) if the secret request was cleared by then,
+and the follow-up gift wants the other route as well, so it comes once both
+are cleared. The extractor plays the check through with neither, one and both
+quests cleared to see this.
+
+Two of the Peddler's gifts aren't for a quest. The Alchemy Guide wants all 18
+combinations that need Alchemy known (`0x09C1ABE0`: EBOOT `0x0885B048` with 3
+counts them, and combining sets the bit at `0x0885C0F0`, before
+it comes out as the item or as Garbage). Hero of JumboBio
+wants a Lunastra slain or captured (EBOOT `0x08850044(save, 64, 1)`). Their lines
+in `npc_04_02.pac` say the same.
 
 **Comrade Ticket (918).** Your own Felyne Comrade gives it once you have the
 Guild Card of a hunter who has raised a copy of that Comrade.

@@ -147,12 +147,23 @@ export const items = {
     /** Who gives it, by lib/gifts GiftGiver. */
     givers: {
       "village-chief": "Village Chief",
+      smithy: "Smithy",
+      peddler: "Peddler",
       "guild-manager": "Guild Manager",
       nekoht: "Nekoht",
     },
     /** Under a list of quests and amounts. */
     questNote:
       "Talk to them after clearing the quest. Each gift is given once, when you have room for it.",
+    /** Between two quests when clearing either is enough. */
+    or: "or",
+    /** Under a monster's name. */
+    huntedDetail: "Slay or capture one",
+    /** Every combination that needs Alchemy, and under it. */
+    alchemy: (n: number) => `All ${n} Alchemy combinations`,
+    alchemyDetail: "Each tried at least once",
+    /** Under a gift that isn't for a quest. */
+    otherNote: "Talk to them afterwards. The gift is given once, when you have room for it.",
     comrade: "Your Felyne Comrade",
     comradeQuests: (n: number) => `${n} quests`,
     comradeDetail: "With the other hunter",
