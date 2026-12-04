@@ -48,6 +48,7 @@ import { addCodeLoader } from "./patches/code-loader.js";
 import { bulkCombine } from "./patches/combine.js";
 import { itemSets } from "./patches/item-sets.js";
 import { faceGender } from "./patches/face-gender.js";
+import { twoComradesObjects } from "./patches/two-comrades.js";
 import { type Helmet, helmetObjects, helmetReport, prepareHelmet } from "./patches/helmet.js";
 import { damageObjects, findDamageExterns } from "./patches/damage.js";
 import { patchElementMotion } from "./patches/element-motion.js";
@@ -731,6 +732,7 @@ export function applyMods(
       if (typeof found === "string") reports.push(notApplied("Guild perks", found));
       else {
         optional.push(...perksObjects());
+        if (found.comrades.length > 0) optional.push(...twoComradesObjects());
         Object.assign(externs, found.externs, { rf_perks_board: options.perksBoard ? 2 : 1 });
         Object.assign(data, found.data ?? {});
         perks = found;
@@ -879,6 +881,8 @@ export function applyMods(
         calls.push(...perks.tacticianGear);
         externs.rf_perks_motion_site = next(perks.motion);
         calls.push(...perks.motion);
+        externs.rf_comrades_site = next(perks.comrades);
+        calls.push(...perks.comrades);
       }
       const install = (lean: boolean) => {
         const all = lean ? objects : [...objects, ...optional];
@@ -958,6 +962,7 @@ export function applyMods(
                 rf_perks_vitals_site: NO_SITE,
                 rf_perks_surveys_site: NO_SITE,
                 rf_perks_motion_site: NO_SITE,
+                rf_comrades_site: NO_SITE,
                 rf_perks_tactician_items_site: NO_SITE,
                 rf_perks_tactician_items_tactician_site: NO_SITE,
                 rf_perks_tactician_items_bombs_site: NO_SITE,

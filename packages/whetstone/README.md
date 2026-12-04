@@ -2341,7 +2341,7 @@ Leftovers, Second Helpings, and the keystones Full Pantry and Banquet. The comra
 south-west: the Comrade's Bell, Drill Sergeant, Comrade Attack Up, Sharp
 Claws, Elemental Claws, Element Attack Up, Status Claws, Abnormal Status Up,
 Partner in Arms (its keystone), Comrade Defense Up, Thick Fur, Hyperdrive,
-Sticky Paws, Cat Burglar, Blast Paws, Big Barrel and Watchful Eye.
+Sticky Paws, Cat Burglar, Blast Paws, Big Barrel, Watchful Eye and Second Comrade.
 
 | Perk               | Gate                              | Guild Points | What it does                                                     |
 | ------------------ | --------------------------------- | -----------: | ---------------------------------------------------------------- |
@@ -2371,6 +2371,7 @@ Sticky Paws, Cat Burglar, Blast Paws, Big Barrel and Watchful Eye.
 | Blast Paws         | Comrade level 10                  |        7,500 | The comrade's bombs hit harder                                   |
 | Big Barrel         | Comrade level 12                  |       20,000 | The comrade's small bombs sometimes come out large               |
 | Watchful Eye       | Comrade level 10                  |       20,000 | A health line under the comrade's name plate                     |
+| Second Comrade     | Comrade level 12, Village 6 stars |       78,000 | Two comrades come on quests                                      |
 
 The chef route changes the Kitchen. The game rolls each working chef once
 for a meal skill, its chance set by the chef's type and level, and triggers
@@ -2662,6 +2663,49 @@ back, and otherwise makes the game's call. The stacks, the Natives,
 Provoker, Vitals, Hoard, Weighted Knives, Remote Detonation, the carve,
 run and sheathe rates and the gates' counts run on the pad, HUD, quest
 frame, hit and rewards hooks.
+
+### Second Comrade
+
+Owning it, two Felyne Comrades come on a quest. Choose one in the Comrade
+list, then another from the Active Roster; a third takes the older one's
+place, and No Comrade sends both home. The box over the list names both, and
+the windows under it sit a line lower. Both fight, and both gain XP,
+points, Fondness and the skills the quest's monsters teach. The items a
+Comrade brings back are the first one's (the one higher in the roster), as
+is anything else that reads "the Comrade", such as Watchful Eye's health
+line and Rob 'em Blind. Without the perk, or with it refunded, the game
+takes its one Comrade, and the list leaves only the first of two marked.
+It's blob code (`blob/two-comrades.c`), linked with the perks.
+
+What it found (EU, US and JP (FUC), the same code at other addresses but
+for the list's draw; `src/patches/two-comrades.ts` has the details):
+
+- The game takes the first Active Roster record whose "coming along" bit
+  is set. The blob moves that bit to the second record around each of the
+  game's own routines that has to act for it: the spawn, the unit's coat,
+  the quest end's award and the monster-taught skills.
+- The Comrade is a unit in the quest's table of 6, in slot 1. Slots 2 and
+  3 are for hunters online, so the second takes slot 2. The first is
+  taken out of slot 1 while the second spawns, as the stat code answers
+  for whatever Comrade is there.
+- The save holds one Comrade name, the last chosen one's; the names come
+  from town's message files, which a quest doesn't have loaded. The blob
+  keeps each chosen Comrade's name in Whetstone's save data.
+- Two Comrades with the same hunter to follow walk in the very same spot,
+  so the blob pushes the second off the first when they overlap. The
+  position is at the unit's `+0x200` (`+0x40` is drawn from it). The game
+  doesn't hold a moved Comrade back from walls or off a drop (pushed in
+  PPSSPP, it left the map, then walked back), so the push is toward the
+  hunter, and only when the hunter is on the same level.
+- The Comrade list's draw puts the saved name, or dashes, in a one-line box
+  over the list (EU 0x09C253E8, JP and FUC 0x09C20498). Its layouts are in
+  the overlay's data (EU 0x09CD06E0, JP and FUC 0x09CCB6A0): the box at
+  x 344, y 8, lines 16 apart, one line; the list at y 102, four lines. The
+  Select/Cancel box between them takes its y, 62, from an
+  `addiu $s0, $zero, 62` (EU 0x09C25DD8, US 0x09C25ED8, JP and FUC
+  0x09C20DD0). The blob sets the two layouts and rewrites that instruction
+  as the list is drawn. The Japanese discs copy the layouts as halfwords, so
+  their draw has a signature and print offsets of its own.
 
 ## Hall meals
 

@@ -269,7 +269,7 @@ const PRINTER = 0x09320000;
 const LEVEL = 0x09330000;
 const PRINTED = 0x09340000;
 /** `colour_blind` in the save: `struct rf_save_data` (`blob/rf.h`). */
-const CHOICE = SAVE + 0x666e0 + 2068;
+const CHOICE = SAVE + 0x666e0 + 2132;
 
 function setup(setting = COLOUR_BLIND_MODES[0]!, chosen = 0) {
   const elf = eboot();

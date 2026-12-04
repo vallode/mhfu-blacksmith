@@ -146,7 +146,8 @@ enum {
   FP_KITCHEN_HAND, FP_BELL, FP_ATTACK, FP_DEFENSE, FP_SOUS_CHEF, FP_HEAD_CHEF, FP_FAST_LEARNERS,
   FP_BBQ, FP_LEFTOVERS, FP_PANTRY, FP_BANQUET, FP_DRILL, FP_SHARP_CLAWS, FP_ELEMENTAL_CLAWS,
   FP_ELEMENT_UP, FP_STATUS_CLAWS, FP_STATUS_UP, FP_PARTNER, FP_THICK_FUR, FP_HYPERDRIVE,
-  FP_STICKY_PAWS, FP_CAT_BURGLAR, FP_BLAST_PAWS, FP_BIG_BARREL, FP_SECOND_HELPINGS, FP_WATCHFUL, FELYNE_PERKS
+  FP_STICKY_PAWS, FP_CAT_BURGLAR, FP_BLAST_PAWS, FP_BIG_BARREL, FP_SECOND_HELPINGS, FP_WATCHFUL,
+  FP_SECOND_COMRADE, FELYNE_PERKS
 };
 _Static_assert(FELYNE_PERKS <= 32, "felyne_perks is a u32");
 static const char *const felyne_names[FELYNE_PERKS] = {
@@ -163,6 +164,7 @@ static const char *const felyne_names[FELYNE_PERKS] = {
     [FP_STICKY_PAWS] = "Sticky Paws",         [FP_CAT_BURGLAR] = "Cat Burglar",
     [FP_BLAST_PAWS] = "Blast Paws",           [FP_BIG_BARREL] = "Big Barrel",
     [FP_SECOND_HELPINGS] = "Second Helpings", [FP_WATCHFUL] = "Watchful Eye",
+    [FP_SECOND_COMRADE] = "Second Comrade",
 };
 /*
  * Before the island had its own bits, its first six perks were bits in `perks` at their places
@@ -212,6 +214,10 @@ static int felyne_has(u32 bit) {
   return (data->felyne_perks >> bit) & 1;
 }
 static int comrade_gauge_built(void);
+/* two-comrades.c, linked when its code was found (weak: 0 otherwise). */
+__attribute__((weak)) u32 rf_two_comrades_built(void);
+/* Second Comrade owned, which two-comrades.c asks before it takes a second one along. */
+u32 rf_two_comrades_owned(void) { return data && felyne_has(FP_SECOND_COMRADE); }
 /* The perks this file builds, by which part's code was found. */
 static int felyne_built(u32 p) {
   const s32 k = felyne_perk(p);
@@ -225,6 +231,8 @@ static int felyne_built(u32 p) {
     return (u32)rf_felyne_kitchen == 1;
   case FP_WATCHFUL:
     return comrade_gauge_built(); /* blob/perks-vitals.c: the HUD's gauge routines */
+  case FP_SECOND_COMRADE:
+    return rf_two_comrades_built != 0;
   default:
     return (u32)rf_felyne_comrade == 1;
   }

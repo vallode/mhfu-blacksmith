@@ -113,6 +113,11 @@ struct rf_save_data {
   u8 minimap_size;
   /* The rest of the quest HUD's size (ratio.c): the same */
   u8 hud_size;
+  /* Two Comrades (two-comrades.c): the roster slot chosen last + 1, and the names of the
+   * Comrades chosen, each with its record's name byte */
+  u8 comrade_last;
+  u8 comrade_name_ids[3];
+  u8 comrade_names[3][20];
   /* Colour-blind mode (colour-blind.c): its choice + 1 */
   u8 colour_blind;
 };

@@ -1,0 +1,1 @@
+feature: New perk on the Guild chart's Felyne island, Second Comrade (after Drill Sergeant; comrade level 12, Village 6 stars, 78,000 Guild Points): choose one Comrade, then another from the Active Roster, and both come on your quests. Both gain XP, points, Fondness and monster-taught skills; the items brought back are the first one's.
