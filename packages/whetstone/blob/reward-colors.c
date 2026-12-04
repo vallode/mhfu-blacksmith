@@ -84,14 +84,20 @@ static const rf_rect label_rect = {
     LABEL_X, LABEL_Y, LABEL_W, LABEL_H, 14, 14, 0, 0, LABEL_X + 20, 10, 16, {0},
 };
 
-/* Indexed by RF_REWARD_* (0 unused). */
-static const u8 tint_rgb[6][3] = {
-    {0, 0, 0},
-    {0x40, 0x80, 0xd0}, /* Quest: steel blue */
-    {0xd8, 0xa8, 0x20}, /* Bonus: gold */
-    {0x30, 0xb8, 0x60}, /* Capture: emerald green */
-    {0xe0, 0x68, 0x20}, /* Break: orange */
-    {0xb8, 0x38, 0xd8}, /* Pact: purple/magenta */
+/* Indexed by the colour-blind mode (colour-blind.c), then RF_REWARD_* (0 unused). */
+static const u8 tints[3][6][3] = {
+    {
+        {0, 0, 0},
+        {0x40, 0x80, 0xd0}, /* Quest: steel blue */
+        {0xd8, 0xa8, 0x20}, /* Bonus: gold */
+        {0x30, 0xb8, 0x60}, /* Capture: emerald green */
+        {0xe0, 0x68, 0x20}, /* Break: orange */
+        {0xb8, 0x38, 0xd8}, /* Pact: purple/magenta */
+    },
+    /* Red-green: the same five, further apart in lightness. */
+    {{0, 0, 0}, {0x20, 0x58, 0xe8}, {0xff, 0xe0, 0x40}, {0x58, 0xa8, 0x88}, {0xa0, 0x3c, 0x00}, {0xf0, 0xa8, 0xff}},
+    /* Blue-yellow. */
+    {{0, 0, 0}, {0x2c, 0x58, 0xe0}, {0xff, 0xd8, 0x50}, {0x50, 0xc8, 0x70}, {0xe0, 0x40, 0x10}, {0xc8, 0x78, 0xf0}},
 };
 
 static const char *const labels[6] = {
@@ -168,6 +174,7 @@ static void draw_grid(u8 *hud) {
   }
   if (hud[HUD_COMRADE]) return;
 
+  const u8(*tint_rgb)[3] = tints[rf_colour_blind ? rf_colour_blind() : 0];
   const u32 state = hud[HUD_STATE];
   const int dim = state == STATE_SWAP;
   const u32 alpha = dim ? TINT_ALPHA_DIM : TINT_ALPHA;

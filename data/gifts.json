@@ -1,0 +1,183 @@
+{
+  "gifts": [
+    {
+      "npc": "village-chief",
+      "item": 907,
+      "amount": 1,
+      "quests": [
+        10203
+      ]
+    },
+    {
+      "npc": "village-chief",
+      "item": 907,
+      "amount": 2,
+      "quests": [
+        10302
+      ]
+    },
+    {
+      "npc": "village-chief",
+      "item": 907,
+      "amount": 4,
+      "quests": [
+        10401
+      ]
+    },
+    {
+      "npc": "village-chief",
+      "item": 907,
+      "amount": 8,
+      "quests": [
+        10501
+      ]
+    },
+    {
+      "npc": "village-chief",
+      "item": 914,
+      "amount": 1,
+      "quests": [
+        10501,
+        10509
+      ]
+    },
+    {
+      "npc": "village-chief",
+      "item": 908,
+      "amount": 2,
+      "quests": [
+        10510
+      ]
+    },
+    {
+      "npc": "guild-manager",
+      "item": 905,
+      "amount": 5,
+      "quests": [
+        3233
+      ]
+    },
+    {
+      "npc": "guild-manager",
+      "item": 905,
+      "amount": 1,
+      "quests": [
+        3228
+      ]
+    },
+    {
+      "npc": "guild-manager",
+      "item": 904,
+      "amount": 5,
+      "quests": [
+        3103
+      ]
+    },
+    {
+      "npc": "guild-manager",
+      "item": 904,
+      "amount": 3,
+      "quests": [
+        3009
+      ]
+    },
+    {
+      "npc": "guild-manager",
+      "item": 908,
+      "amount": 5,
+      "quests": [
+        2226
+      ]
+    },
+    {
+      "npc": "guild-manager",
+      "item": 915,
+      "amount": 1,
+      "quests": [
+        2225
+      ]
+    },
+    {
+      "npc": "guild-manager",
+      "item": 908,
+      "amount": 2,
+      "quests": [
+        2201
+      ]
+    },
+    {
+      "npc": "guild-manager",
+      "item": 908,
+      "amount": 1,
+      "quests": [
+        2120
+      ]
+    },
+    {
+      "npc": "guild-manager",
+      "item": 914,
+      "amount": 1,
+      "quests": [
+        1218
+      ]
+    },
+    {
+      "npc": "guild-manager",
+      "item": 907,
+      "amount": 10,
+      "quests": [
+        1201
+      ]
+    },
+    {
+      "npc": "nekoht",
+      "item": 903,
+      "amount": 3,
+      "quests": [
+        11107
+      ]
+    },
+    {
+      "npc": "nekoht",
+      "item": 904,
+      "amount": 1,
+      "quests": [
+        11201
+      ]
+    },
+    {
+      "npc": "nekoht",
+      "item": 904,
+      "amount": 3,
+      "quests": [
+        11225
+      ]
+    }
+  ],
+  "comrade_ticket": {
+    "item": 918,
+    "tiers": [
+      {
+        "quests": 5,
+        "amount": 1
+      },
+      {
+        "quests": 15,
+        "amount": 2
+      },
+      {
+        "quests": 30,
+        "amount": 2
+      },
+      {
+        "quests": 50,
+        "amount": 3
+      }
+    ]
+  },
+  "mhf2_only": [
+    909,
+    910,
+    936
+  ]
+}

@@ -147,6 +147,7 @@ Several mods run as blob code on the code loader (see "Code loader").
 | `monsterList.bestiary`      | on       | The Monster List becomes a Bestiary: descriptions, weaknesses, a hitzone cutaway and table, status tolerances                    |
 | `boot.skip`                 | `normal` | A faster start: `title` (no notice, logos or intro movie) or `village` (straight into the last hunter)                           |
 | `mods.lightSensitivity`     | off      | Hides full-screen whiteout flashes such as Flash Bombs and Gypceros's crest flash; switchable in game (START → Whetstone)        |
+| `mods.colourBlind`          | off      | Colours for `redGreen` or `blueYellow` colour blindness, and a letter for the sharpness; switchable in game (START → Whetstone)  |
 
 The web app's builder leaves out the Camera and HUD sections: they're
 switched in game (START → Whetstone), so a disc starts at their defaults.
@@ -469,6 +470,42 @@ in game from the START menu's Whetstone entry.
   480×272 white quad over the scene.
 - `RF_HOOK_FLASH` (`11`) hooks the entry of that draw routine and clears
   `+0x3A0` when the setting is on.
+
+## Colour-blind mode
+
+**Colour-blind mode** (`mods.colourBlind`, `src/patches/colour-blind.ts`,
+`blob/colour-blind.c`) is for colour-blind players. What the game tells by
+colour alone gets colours further apart, for red-green (`redGreen`) or
+blue-yellow (`blueYellow`) colour blindness: the sharpness bar and the glow on
+the quest's blade, item and equipment icons, and the text colours of damage
+numbers and rarities. The reward screen's categories have their own sets
+(`blob/reward-colors.c`), and so do the gathering nodes on the area map
+(`mods.nodeMap`), which are pictures: they keep the disc's setting whatever is
+chosen in game. Monsters, maps and effects keep their colours.
+
+In a quest a letter beside the blade gives its sharpness: R, O, Y, G, B, W
+or P. The game draws one blade for yellow to purple, and only its glow
+differs.
+
+- The EBOOT reads these colours from tables as it draws: the sharpness bar's
+  seven (EU `0x0893AC9C`), the blade's glow (`0x08938860`), eleven item tints
+  (`0x0893AA5C`), the equipment icons' tints by rarity, then dimmed
+  (`0x0893AECC`), and the text's `~C` colours (`0x08931B3C`). They're the same
+  bytes on EU, US, JP and FUC, which is how they're found.
+- The text printer copies the `~C` colours when it's made, to `+0x168`, red
+  first, so the blob changes both.
+- The blob writes the chosen set over the tables when a save is loaded and
+  when the setting changes. `off` writes the disc's own colours back.
+- A Gunlance's shells and a Hunting Horn's notes start 12 pixels right of the
+  blade; the letter fits in the gap.
+- Every colour keeps its name: it stays near its own hue and is told apart
+  mostly by how light it is. `test/colour-blind.test.ts` simulates each kind
+  (Machado et al. 2009) and requires an OKLab distance (× 100) of 12 between
+  any two colours seen together, 8 for the reward categories' see-through
+  tints. It also requires contrast with black, the sharpness bar's background
+  and near the windows': 3 for sharpness, 4 for icons and 4.5 for text, or the
+  game's own for water's blue. The game's own sharpness blue and purple are 0.9 apart to a
+  red-blind player.
 
 ## Button icons
 

@@ -66,6 +66,7 @@ test("Recommended turns on every mod the page offers, and the harder monsters", 
   assert.equal(recommended["monsterAi.reach"], "less");
   assert.equal(recommended["boot.skip"], "title");
   assert.equal(recommended["mods.buttonIcons"], "psp");
+  assert.equal(recommended["mods.colourBlind"], "off");
   assert.equal(
     recommended["weapons.elementMotionFrom"],
     defaultWhetstoneSettings()["weapons.elementMotionFrom"],
