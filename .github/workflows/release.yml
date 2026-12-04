@@ -1,0 +1,72 @@
+# Release Whetstone and deploy it: Actions > Release Whetstone > Run workflow,
+# from main. It turns the notes in packages/whetstone/changes/ into a release
+# (pnpm release:whetstone), checks it, commits it to main, then deploys
+# randomfu and Whetstone from that commit (cloudflare-deploy.yml).
+#
+# If only the deploy fails, "Re-run failed jobs" deploys the same release.
+# Only do that if nothing newer has been deployed since: it would put the
+# older build back in production.
+name: Release Whetstone
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-whetstone
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    outputs:
+      sha: ${{ steps.commit.outputs.sha }}
+    steps:
+      # Keeps its credentials, to push the release.
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+
+      # The pnpm version comes from packageManager in package.json.
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Make the release
+        id: release
+        run: pnpm release:whetstone
+
+      # CI doesn't run on a commit pushed with the workflow's token, and
+      # randomfu's new version changes what a seed gives.
+      - run: pnpm --filter whetstone --filter randomfu test
+
+      - name: Commit it to main
+        id: commit
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add --all packages/whetstone packages/randomfu
+          git commit --message "whetstone: release $VERSION"
+          git push origin HEAD:main
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "Released Whetstone $VERSION" >> "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    needs: release
+    uses: ./.github/workflows/cloudflare-deploy.yml
+    with:
+      site: mods
+      ref: ${{ needs.release.outputs.sha }}
+    secrets: inherit

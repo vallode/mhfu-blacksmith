@@ -1,6 +1,7 @@
 # Build the sites and the Discord bot and deploy them to Cloudflare, on
 # demand: Actions > Deploy to Cloudflare > Run workflow, picking the branch in
-# "Use workflow from" and what to deploy.
+# "Use workflow from" and what to deploy ("mods" is randomfu and Whetstone).
+# release.yml calls it too, to deploy a new Whetstone release.
 #
 # Each site is a Cloudflare Worker serving static assets, configured by its
 # app's wrangler.jsonc (apps/blacksmith, apps/randomfu, apps/whetstone).
@@ -50,12 +51,21 @@ on:
           - blacksmith
           - randomfu
           - whetstone
+          - mods
           - discord-bot
         default: all
       register:
         description: Register the Discord bot's commands after deploying it
         type: boolean
         default: true
+  workflow_call:
+    inputs:
+      site:
+        type: string
+        required: true
+      ref:
+        description: The commit to deploy, if not the one that started the run
+        type: string
 
 permissions:
   contents: read
@@ -96,7 +106,24 @@ jobs:
 
       - uses: actions/checkout@v5
         with:
+          ref: ${{ inputs.ref || github.sha }}
           persist-credentials: false
+
+      # A production disc's version has to name what's in it. "all" still ships
+      # the rest.
+      - name: Check Whetstone's changes are released
+        if: github.ref_name == 'main' && contains(fromJSON('["all", "mods", "randomfu", "whetstone"]'), inputs.site)
+        env:
+          SITE: ${{ inputs.site }}
+        run: |
+          compgen -G 'packages/whetstone/changes/*.md' > /dev/null || exit 0
+          message='Whetstone has unreleased changes: run the "Release Whetstone" workflow'
+          if [ "$SITE" != all ]; then
+            echo "::error::$message first."
+            exit 1
+          fi
+          echo "::warning::$message to deploy randomfu and Whetstone. Skipping them."
+          echo "UNRELEASED=true" >> "$GITHUB_ENV"
 
       # The pnpm version comes from packageManager in package.json.
       - uses: pnpm/action-setup@v6
@@ -137,13 +164,19 @@ jobs:
           SITE: ${{ inputs.site }}
           BRANCH: ${{ github.ref_name }}
           SUBDOMAIN: ${{ steps.account.outputs.subdomain }}
-          MESSAGE: Deployed from GitHub Actions by ${{ github.actor }} (${{ github.ref_name }} ${{ github.sha }})
           BLACKSMITH_URL: ${{ vars.BLACKSMITH_URL }}
           RANDOMFU_URL: ${{ vars.RANDOMFU_URL }}
           WHETSTONE_URL: ${{ vars.WHETSTONE_URL }}
+          ACTOR: ${{ github.actor }}
         run: |
+          MESSAGE="Deployed from GitHub Actions by $ACTOR ($BRANCH $(git rev-parse HEAD))"
           for site in blacksmith randomfu whetstone; do
-            [ "$SITE" = all ] || [ "$SITE" = "$site" ] || continue
+            [ "$SITE" = all ] || [ "$SITE" = "$site" ] ||
+              { [ "$SITE" = mods ] && [ "$site" != blacksmith ]; } || continue
+            if [ "${UNRELEASED:-}" = true ] && [ "$site" != blacksmith ]; then
+              echo "Skipped $site: Whetstone has unreleased changes." | tee -a "$GITHUB_STEP_SUMMARY"
+              continue
+            fi
             case "$site" in
               blacksmith) package=blacksmith worker=mhfu-blacksmith production_url="$BLACKSMITH_URL" ;;
               randomfu) package=randomfu-web worker=randomfu production_url="$RANDOMFU_URL" ;;
