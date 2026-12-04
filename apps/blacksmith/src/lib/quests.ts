@@ -80,7 +80,7 @@ export function questHubLabel(slug: string): string {
 /** Small-monster spawns that aren't monsters: Treasure Hunting's breakable rocks. */
 export const QUEST_NON_MONSTERS: ReadonlySet<string> = new Set(["Rocks"]);
 
-/** Quest types, in the order the boards' filter steps through them. */
+/** Quest types, in the order the boards' filter lists them. */
 export const QUEST_TYPES = ["hunting", "slaying", "gathering", "treasure"] as const;
 export type QuestType = (typeof QUEST_TYPES)[number];
 

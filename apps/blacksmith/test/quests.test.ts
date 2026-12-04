@@ -320,6 +320,19 @@ describe("encodeQuestBundle / decodeQuests", () => {
     assert.equal(bestCrownQuests([a!, b!], "Kirin").size, 0);
   });
 
+  test("keeps each quest's rank, and null when it has none", () => {
+    const { bundle } = encode([
+      quest({ id: 60023, hub: "event", rank: "low-rank" }),
+      quest({ id: 60026, hub: "event", rank: "high-rank" }),
+      quest({ id: 60010, hub: "event", rank: "g-rank" }),
+      quest({ id: 61001, hub: "challenge", rank: null }),
+    ]);
+    assert.deepEqual(
+      decodeQuests(bundle).map((q) => q.rank),
+      ["low-rank", "high-rank", "g-rank", null],
+    );
+  });
+
   test("keeps the urgent flag", () => {
     const { bundle } = encode([quest({ id: 10203, urgent: true }), quest({ id: 109 })]);
     assert.deepEqual(

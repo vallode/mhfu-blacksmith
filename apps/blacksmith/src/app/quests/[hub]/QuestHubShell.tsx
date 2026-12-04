@@ -2,13 +2,14 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import Card from "@/components/Card";
 import CardBox from "@/components/CardBox";
 import PageBar, { PageTabs } from "@/components/PageBar";
 import Icon from "@/components/Icon";
 import MapIcon from "@/components/MapIcon";
 import { SELECTOR_BAR_HEIGHT } from "@/components/SelectorBar";
+import SplitPage from "@/components/SplitPage";
 import TreeSortBar, { type SortSection } from "@/components/TreeSortBar";
 import TypeBar, { TypeBarSpace, typeBarScrollPadding } from "@/components/TypeBar";
 import { usePreferences } from "@/context/PreferencesContext";
@@ -96,13 +97,15 @@ function StarTab({
  * Heads a star level's quests in a list of every level, like the weapon
  * tree's rarity headers. Sticks to the top of the card while they scroll by,
  * except on phones, where the star bar is there. Opaque, so rows scroll out of
- * sight under it; out to the card's edge, past the list's 13px inset.
+ * sight under it; out to the card's edge, past the list's 13px inset. Always
+ * positioned, so the screen-reader text stays inside the scrolling card
+ * instead of stretching the page (the rows are `relative` for the same reason).
  */
 function StarHeading({ hub, stars }: { hub: QuestHubSlug; stars: number }) {
   const t = useT().quests;
   const level = questStarLevel(hub, stars);
   return (
-    <h2 className="sticky top-0 z-1 -ml-[13px] flex h-[34px] flex-none items-center gap-[0.4rem] border-b-2 border-black/40 px-5 text-sub font-normal text-parchment [background:linear-gradient(var(--color-selector),var(--color-selector)),var(--color-sheet)] mobile:static">
+    <h2 className="sticky top-0 z-1 -ml-[13px] flex h-[34px] flex-none items-center gap-[0.4rem] border-b-2 border-black/40 px-5 text-sub font-normal text-parchment [background:linear-gradient(var(--color-selector),var(--color-selector)),var(--color-sheet)] mobile:relative">
       <span aria-hidden="true">
         {level.g && "G"}
         {level.stars}
@@ -149,11 +152,12 @@ export function QuestBoardsShell({ children }: { children: React.ReactNode }) {
  * quest, or a prompt to pick one, on the right.
  *
  * On phones the star levels move from the page bar to a TypeBar over the top
- * of the list card. A board of downloaded quests (`DOWNLOADED_QUEST_HUBS`),
- * with few quests, has no tabs: it always lists every level, each under a heading. With a hunter
- * loaded, the quests they have cleared are marked CLEAR!!, like the game's
- * quest sheet. Lives in the hub's layout so the list stays mounted, keeping
- * its scroll position, when a quest is selected.
+ * of the list card, which fills the screen, and a quest slides up over it
+ * (SplitPage). A board of downloaded quests (`DOWNLOADED_QUEST_HUBS`), with
+ * few quests, has no tabs: it always lists every level, each under a heading.
+ * With a hunter loaded, the quests they have cleared are marked CLEAR!!, like
+ * the game's quest sheet. Lives in the hub's layout so the list stays mounted,
+ * keeping its scroll position, when a quest is selected.
  */
 export default function QuestHubShell({
   hub,
@@ -168,7 +172,6 @@ export default function QuestHubShell({
   const { quests, error } = useQuests();
   const single = DOWNLOADED_QUEST_HUBS.has(hub);
   const onHub = useMemo(() => (quests ? questsOnHub(quests, hub) : []), [quests, hub]);
-  const router = useRouter();
   const id = activeQuestId(usePathname(), hub);
   const active = onHub.find((q) => q.id === id);
   const listRef = useRef<HTMLDivElement>(null);
@@ -184,21 +187,27 @@ export default function QuestHubShell({
   const clearedHere = single ? null : cleared;
 
   // The star level (null: the first) and filters. Opening a quest switches to
-  // its level, and drops the filters that would hide it; the tabs and the
-  // sort bar change them without leaving the quest. The choices are read on
+  // its level, and drops the filters that hide it; the tabs and the sort bar
+  // change them without leaving the quest. The choices are read on
   // mount: nothing renders from them until the quests have loaded, which is
   // never the case on the first (hydrating) render.
   const [stars, setStars] = useState<number | null>(null);
   const [choices, setChoices] = useState(readQuestChoices);
+  const board = questFilterOptions(onHub, clearedHere);
+  // Closing the quest (no ID) forgets it, so opening it again counts.
   const [syncedTo, setSyncedTo] = useState<number | null>(null);
-  if (active && id !== syncedTo) {
+  if (id !== syncedTo && (active || id === null)) {
     setSyncedTo(id);
-    setStars(active.stars);
-    setChoices({ ...choices, filters: filtersShowing(active, choices.filters, clearedHere) });
+    if (active) {
+      setStars(active.stars);
+      setChoices({
+        ...choices,
+        filters: filtersShowing(active, choices.filters, board, clearedHere),
+      });
+    }
   }
   useEffect(() => writeQuestChoices(choices), [choices]);
 
-  const board = questFilterOptions(onHub, clearedHere);
   const filters = activeQuestFilters(choices.filters, board);
   // The rank filter leaves out the star levels it has no quests at.
   const inRank = onHub.filter((q) => filters.rank === "all" || q.rank === filters.rank);
@@ -288,9 +297,7 @@ export default function QuestHubShell({
         key: h.slug,
         label: t.hubs[h.slug],
         selected: h.slug === hub,
-        choose: () => {
-          if (h.slug !== hub) router.push(`/quests/${h.slug}/`);
-        },
+        href: `/quests/${h.slug}/`,
       })),
     },
     filterSection("rank", t.filters.rank, rankLabel),
@@ -341,99 +348,107 @@ export default function QuestHubShell({
         }
       />
 
-      <div className="split-page">
-        {/* Above the card (z-1) so the bar and its arrows draw over the frame. */}
-        <CardBox data-tree-panel>
-          <Card variant="weapon-tree" bodyClassName={single ? undefined : typeBarScrollPadding}>
-            {!single && <TypeBarSpace />}
-            {/* Inset 13px, like the lists in TreeScroll (items, decorations). */}
-            <div ref={listRef} className="flex flex-col pl-[13px]">
-              {error && <p className="px-[16px] text-negative">{t.loadError}</p>}
-              {ready && shown.length === 0 && (
-                <p className="px-[16px] text-muted">{t.board.noMatches}</p>
-              )}
-              {questStarLevels(shown).map((level) => (
-                <section key={level} className="flex flex-col">
-                  {allStars && <StarHeading hub={hub} stars={level} />}
-                  {shown
-                    .filter((q) => q.stars === level)
-                    .map((q) => (
-                      <Link
-                        key={q.id}
-                        data-quest={q.id}
-                        href={questHref(q)}
-                        prefetch={false}
-                        aria-current={q.id === id ? "page" : undefined}
-                        className={cn(
-                          "list-row",
-                          q.id === id && "bg-(image:--gradient-hover-glow)",
-                        )}
-                      >
-                        <p className={cn("truncate", q.urgent && "text-negative")}>
-                          {game.quest(q.id, "title", q.title)}
-                          {q.urgent && <span className="sr-only">{t.board.urgent}</span>}
-                        </p>
-                        {cleared?.has(q.id) && (
-                          <span className="ml-auto flex-none pl-[0.8rem] text-stat">
-                            {t.cleared}
-                          </span>
-                        )}
-                      </Link>
-                    ))}
-                </section>
-              ))}
-            </div>
-            {/* Room to scroll the last rows clear of the sort bar. */}
-            <div className="flex-none" style={{ height: SELECTOR_BAR_HEIGHT }} aria-hidden="true" />
-          </Card>
-          {!single && ready && current !== undefined && (
-            <TypeBar
-              types={tabs}
-              current={current}
-              onSelect={showLevel}
-              name={levelName}
-              icon={(_, place) =>
-                place === "bar" ? (
-                  <img
-                    src="/images/star.png"
-                    alt=""
-                    className="mr-[1rem] aspect-[13/14] w-[26px] flex-none pixelated"
-                  />
-                ) : (
-                  // The grid's 52px icon slot, with the star at three times
-                  // its pixels.
-                  <span className="flex size-[52px] items-center justify-center">
+      <SplitPage
+        closeHref={id === null ? undefined : `/quests/${hub}/`}
+        list={
+          // Above the card (z-1) so the bar and its arrows draw over the frame.
+          <CardBox data-tree-panel>
+            <Card variant="weapon-tree" bodyClassName={single ? undefined : typeBarScrollPadding}>
+              {!single && <TypeBarSpace />}
+              {/* Inset 13px, like the lists in TreeScroll (items, decorations). */}
+              <div ref={listRef} className="flex flex-col pl-[13px]">
+                {error && <p className="px-[16px] text-negative">{t.loadError}</p>}
+                {ready && shown.length === 0 && (
+                  <p className="px-[16px] text-muted">{t.board.noMatches}</p>
+                )}
+                {questStarLevels(shown).map((level) => (
+                  <section key={level} className="flex flex-col">
+                    {allStars && <StarHeading hub={hub} stars={level} />}
+                    {shown
+                      .filter((q) => q.stars === level)
+                      .map((q) => (
+                        <Link
+                          key={q.id}
+                          data-quest={q.id}
+                          href={questHref(q)}
+                          prefetch={false}
+                          aria-current={q.id === id ? "page" : undefined}
+                          className={cn(
+                            "list-row relative",
+                            q.id === id && "bg-(image:--gradient-hover-glow)",
+                          )}
+                        >
+                          <p className={cn("truncate", q.urgent && "text-negative")}>
+                            {game.quest(q.id, "title", q.title)}
+                            {q.urgent && <span className="sr-only">{t.board.urgent}</span>}
+                          </p>
+                          {cleared?.has(q.id) && (
+                            <span className="ml-auto flex-none pl-[0.8rem] text-stat">
+                              {t.cleared}
+                            </span>
+                          )}
+                        </Link>
+                      ))}
+                  </section>
+                ))}
+              </div>
+              {/* Room to scroll the last rows clear of the sort bar. */}
+              <div
+                className="flex-none"
+                style={{ height: SELECTOR_BAR_HEIGHT }}
+                aria-hidden="true"
+              />
+            </Card>
+            {!single && ready && current !== undefined && (
+              <TypeBar
+                types={tabs}
+                current={current}
+                onSelect={showLevel}
+                name={levelName}
+                icon={(_, place) =>
+                  place === "bar" ? (
                     <img
                       src="/images/star.png"
                       alt=""
-                      className="aspect-[13/14] w-[39px] pixelated"
+                      className="mr-[1rem] aspect-[13/14] w-[26px] flex-none pixelated"
                     />
-                  </span>
-                )
+                  ) : (
+                    // The grid's 52px icon slot, with the star at three times
+                    // its pixels.
+                    <span className="flex size-[52px] items-center justify-center">
+                      <img
+                        src="/images/star.png"
+                        alt=""
+                        className="aspect-[13/14] w-[39px] pixelated"
+                      />
+                    </span>
+                  )
+                }
+                labels={{
+                  group: t.board.starLevelGroup,
+                  previous: t.board.previousStarLevel,
+                  next: t.board.nextStarLevel,
+                  choose: t.board.chooseStarLevel,
+                  grid: t.board.starLevels,
+                }}
+              />
+            )}
+            <TreeSortBar
+              sections={sections}
+              summary={summary}
+              count={ready ? `${shown.length}/${atLevel.length}` : undefined}
+              label={
+                ready
+                  ? t.filters.barLabelCount(summary, shown.length, atLevel.length)
+                  : t.filters.barLabel(summary)
               }
-              labels={{
-                group: t.board.starLevelGroup,
-                previous: t.board.previousStarLevel,
-                next: t.board.nextStarLevel,
-                choose: t.board.chooseStarLevel,
-                grid: t.board.starLevels,
-              }}
+              menuLabel={t.filters.menu}
             />
-          )}
-          <TreeSortBar
-            sections={sections}
-            summary={summary}
-            count={ready ? `${shown.length}/${atLevel.length}` : undefined}
-            label={
-              ready
-                ? t.filters.barLabelCount(summary, shown.length, atLevel.length)
-                : t.filters.barLabel(summary)
-            }
-            menuLabel={t.filters.menu}
-          />
-        </CardBox>
+          </CardBox>
+        }
+      >
         {children}
-      </div>
+      </SplitPage>
     </>
   );
 }

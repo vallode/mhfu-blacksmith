@@ -85,7 +85,23 @@ test("filtersShowing drops only the filters that hide the quest", () => {
     ground: "Jungle",
     hunter: "uncleared",
   };
-  assert.deepEqual(filtersShowing(quests[1]!, filters, cleared), { ...filters, type: "all" });
+  const board = questFilterOptions(quests, cleared);
+  assert.deepEqual(filtersShowing(quests[1]!, filters, board, cleared), {
+    ...filters,
+    type: "all",
+  });
+});
+
+test("filtersShowing keeps the filters waiting unused on the quest's board", () => {
+  const filters: QuestFilters = {
+    rank: "high-rank",
+    type: "gathering",
+    ground: "Volcano",
+    hunter: "cleared",
+  };
+  // Only Low Rank quests, no Volcano, no hunter: just the type applies.
+  const board = questFilterOptions(quests.slice(0, 2), null);
+  assert.deepEqual(filtersShowing(quests[0]!, filters, board, null), { ...filters, type: "all" });
 });
 
 test("parseQuestFilters keeps known values and resets the rest", () => {

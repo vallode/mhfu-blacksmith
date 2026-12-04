@@ -91,18 +91,22 @@ export function matchesQuestFilters(
   return Object.values(passes(quest, filters, cleared)).every(Boolean);
 }
 
-/** The filters without those that would hide a quest (the one being opened). */
+/**
+ * The chosen filters without those that hide a quest (the one being opened)
+ * on its board. One waiting unused there hides nothing, so it is kept.
+ */
 export function filtersShowing(
   quest: FilteredQuest,
-  filters: QuestFilters,
+  chosen: QuestFilters,
+  board: QuestFilterOptions,
   cleared: Cleared,
 ): QuestFilters {
-  const ok = passes(quest, filters, cleared);
+  const ok = passes(quest, activeQuestFilters(chosen, board), cleared);
   return {
-    rank: ok.rank ? filters.rank : "all",
-    type: ok.type ? filters.type : "all",
-    ground: ok.ground ? filters.ground : "all",
-    hunter: ok.hunter ? filters.hunter : "all",
+    rank: ok.rank ? chosen.rank : "all",
+    type: ok.type ? chosen.type : "all",
+    ground: ok.ground ? chosen.ground : "all",
+    hunter: ok.hunter ? chosen.hunter : "all",
   };
 }
 

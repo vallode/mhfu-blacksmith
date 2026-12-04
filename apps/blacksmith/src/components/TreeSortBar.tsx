@@ -3,14 +3,17 @@
 /**
  * The sort bar of the weapon tree and the quest boards: a grey bar over the
  * bottom of the list card that reads out the choices ("Upgrade tree · Fire",
- * "Village · Gathering") and the match count. The whole bar is the button: it opens a menu above it, in the blue
- * in-game frame, with a section per setting (view, element, board, type) like the
- * item box's sort menu. A green arrow cursor follows the pointer and the
- * arrow keys; each section's choice is yellow. Choosing doesn't close the
- * menu, so several settings can change at once; the bar, Escape or a click
- * outside closes it.
+ * "Village · Gathering") and the match count. The whole bar is the button: it
+ * opens a menu above it, in the blue in-game frame, with a section per setting
+ * (view, element, board, type) like the item box's sort menu. A green arrow
+ * cursor follows the pointer and the arrow keys; each section's choice is
+ * yellow. Choosing doesn't close the menu, even when it leads to another page
+ * with a bar of its own (another board), so several settings can change at
+ * once; the bar, Escape or a click outside closes it.
  */
 import { Fragment, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
 import Card from "./Card";
 import { barText, SELECTOR_BAR_HEIGHT } from "./SelectorBar";
 import { cn } from "@/lib/cn";
@@ -23,13 +26,21 @@ export interface SortOption {
   /** How many weapons or quests it matches, at the right; an option with none is dimmed. */
   count?: number;
   selected: boolean;
-  choose: () => void;
+  /** What choosing it does, unless it is a link. */
+  choose?: () => void;
+  /** The page it leads to (another quest board), whose bar opens its menu in turn. */
+  href?: string;
 }
 
 export interface SortSection {
   title: string;
   options: SortOption[];
 }
+
+/** The page a menu's link is leading to: the bar there starts with its menu open. */
+let openingOn: string | null = null;
+
+const samePage = (a: string, b: string) => a.replace(/\/$/, "") === b.replace(/\/$/, "");
 
 interface Props {
   sections: SortSection[];
@@ -88,6 +99,7 @@ function SortMenu({
     ),
   );
   const ref = useRef<HTMLDivElement>(null);
+  const item = (i: number) => ref.current?.querySelectorAll<HTMLElement>("[role=menuitemradio]")[i];
 
   useEffect(() => {
     ref.current?.focus({ preventScroll: true });
@@ -107,12 +119,10 @@ function SortMenu({
           const by = event.key === "ArrowDown" ? 1 : -1;
           const next = (cursor + by + options.length) % options.length;
           setCursor(next);
-          ref.current
-            ?.querySelectorAll("[role=menuitemradio]")
-            [next]?.scrollIntoView({ block: "nearest" });
+          item(next)?.scrollIntoView({ block: "nearest" });
         } else if (event.key === "Enter" || event.key === " ") {
           event.preventDefault();
-          options[cursor]?.choose();
+          item(cursor)?.click();
         } else if (event.key === "Escape") {
           event.preventDefault();
           onClose();
@@ -130,27 +140,27 @@ function SortMenu({
           <div role="group" aria-label={section.title}>
             {section.options.map((option) => {
               const i = ++index;
-              return (
-                <button
-                  key={option.key}
-                  type="button"
-                  role="menuitemradio"
-                  aria-checked={option.selected}
-                  tabIndex={-1}
-                  onPointerEnter={() => setCursor(i)}
-                  onClick={() => {
-                    setCursor(i);
-                    option.choose();
-                  }}
-                  className={cn(
-                    "flex h-[32px] w-full cursor-pointer items-center gap-3 pr-5 pl-2 text-left",
-                    option.selected
-                      ? "text-stat"
-                      : option.count === 0
-                        ? "text-white/40"
-                        : "text-white",
-                  )}
-                >
+              const { href } = option;
+              const props = {
+                role: "menuitemradio",
+                "aria-checked": option.selected,
+                tabIndex: -1,
+                // Only a pointer that moves: the arrow keys scroll the options
+                // under one at rest, which must not take the cursor back.
+                onPointerMove: (event: React.PointerEvent) => {
+                  if (event.movementX || event.movementY) setCursor(i);
+                },
+                className: cn(
+                  "flex h-[32px] w-full cursor-pointer items-center gap-3 pr-5 pl-2 text-left",
+                  option.selected
+                    ? "text-stat"
+                    : option.count === 0
+                      ? "text-white/40"
+                      : "text-white",
+                ),
+              };
+              const content = (
+                <>
                   <MenuCursor show={cursor === i} />
                   {option.glyph}
                   <span className="min-w-0 flex-auto truncate">{option.label}</span>
@@ -164,6 +174,36 @@ function SortMenu({
                       {option.count}
                     </span>
                   )}
+                </>
+              );
+              return href ? (
+                <Link
+                  key={option.key}
+                  {...props}
+                  href={href}
+                  prefetch={false}
+                  onClick={(event) => {
+                    // Opening it in a new tab leaves this page as it is.
+                    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                    setCursor(i);
+                    // Already chosen: stay, with what is open on the page.
+                    if (option.selected) event.preventDefault();
+                    else openingOn = href;
+                  }}
+                >
+                  {content}
+                </Link>
+              ) : (
+                <button
+                  key={option.key}
+                  {...props}
+                  type="button"
+                  onClick={() => {
+                    setCursor(i);
+                    option.choose?.();
+                  }}
+                >
+                  {content}
                 </button>
               );
             })}
@@ -175,7 +215,12 @@ function SortMenu({
 }
 
 export default function TreeSortBar({ sections, summary, count, label, menuLabel }: Props) {
-  const [open, setOpen] = useState(false);
+  const pathname = usePathname();
+  // Null on the first (hydrating) render, as nothing has been clicked yet.
+  const [open, setOpen] = useState(() => openingOn !== null && samePage(openingOn, pathname));
+  useEffect(() => {
+    openingOn = null;
+  }, [pathname]);
   const rootRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
 
