@@ -16,6 +16,7 @@
  *   - area-maps.json             (each quest's gathering points on the map, see src/lib/area-maps.ts)
  *   - combinations.json          (the Combination List, see src/lib/combinations.ts)
  *   - veggie-trades.json         (the Veggie Elder's trades, see src/lib/veggie-trades.ts)
+ *   - gifts.json                 (the items people give the hunter, see src/lib/gifts.ts)
  *   - kitchen.json               (the Felyne Kitchen's meals and skill odds, see src/lib/kitchen.ts)
  *   - item-uses.json             (the gear whose recipes take each item, see src/lib/item-uses.ts)
  *   - awards.json                (the Guild Card awards' names and descriptions, by index)
@@ -102,6 +103,7 @@ import { encodeEffects } from "../src/lib/monster-effects";
 import { encodeItemEffects } from "../src/lib/monster-item-effects";
 import { encodeTolerances } from "../src/lib/monster-status";
 import { itemUsesFromData } from "./lib/item-uses-data";
+import type { GiftsFile } from "../src/lib/gifts";
 import { encodeVeggieTrades, type VeggieTradesFile } from "../src/lib/veggie-trades";
 import { encodeKitchen, type KitchenFile } from "../src/lib/kitchen";
 import {
@@ -673,6 +675,8 @@ push("hitzones.json", hitzoneMonsters.map(packHitzoneMonster));
     console.warn(`generate-data: trade items not in items.json: ${trades.unresolved.join(", ")}`);
   }
   push("veggie-trades.json", trades.bundle);
+
+  push("gifts.json", readData<GiftsFile>(dataDir, "gifts.json"));
 
   // The Felyne Kitchen: its menus, meals and skill odds.
   push("kitchen.json", encodeKitchen(readData<KitchenFile>(dataDir, "kitchen.json")));

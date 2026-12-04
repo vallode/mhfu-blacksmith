@@ -26,6 +26,7 @@ import { emitGunlanceShells } from "../emit/shells.js";
 import { emitShots } from "../emit/shots.js";
 import { weaponMoves } from "../overlay/weapon-moves.js";
 import { emitFarm } from "../emit/farm.js";
+import { emitGifts } from "../emit/gifts.js";
 import { emitKitchen } from "../emit/kitchen.js";
 import { dumpQuestRaw, type QuestRawEntry } from "../emit/quests-raw.js";
 import { dumpGunnerRaw } from "../emit/gunner-raw.js";
@@ -83,7 +84,7 @@ import { listQuestFiles } from "../quests/discovery.js";
 import { decryptQuest, isQuestMagic, QuestCipherError } from "../quests/mib.js";
 import { parseQuest, type ParsedQuest } from "../quests/parser.js";
 import { readDlcQuests } from "../quests/dlc.js";
-import { findShops } from "../shops/shops.js";
+import { findShops, ITEM_COUNT } from "../shops/shops.js";
 import {
   JP_BASE_ADDRESS,
   verifyOffsets,
@@ -101,6 +102,7 @@ import {
 import { readShots, type ShotTables } from "../tables/shots.js";
 import { readShells, type ShellTables } from "../tables/shells.js";
 import { FARM_STAGE_ID, readFarmTables, readFishCaster } from "../tables/farm.js";
+import { checkComradeTickets, readGifts, readMhf2Items } from "../tables/gifts.js";
 import { readKitchenTables } from "../tables/kitchen.js";
 import {
   KITCHEN_TEXT_FILES,
@@ -751,6 +753,26 @@ export async function runExtract(options: ExtractOptions): Promise<ExtractionMan
       output["kitchen.json"] = emitKitchen(kitchen, text);
     } else {
       console.warn("Warning: skipping kitchen.json.");
+    }
+  }
+
+  // Gifts, Comrade Tickets and the Freedom 2 transfer, all read from EU code.
+  if (manifest.region !== "eu") {
+    console.warn(`Warning: region "${manifest.region}" has no known gift code, so no gifts.json.`);
+  } else {
+    const editTask = parseOvl(
+      await readFile(path.join(options.unpacked, OVERLAY_DIR, "edit_task.ovl")),
+    );
+    const gifts = readGifts(lobbyTask, overlays.gameSub);
+    const mhf2Items = readMhf2Items(editTask, ITEM_COUNT);
+    const comrades = checkComradeTickets(lobbyTask, (vaddr) => reader.u32(vaddr - JP_BASE_ADDRESS));
+    if (gifts.length > 0 && mhf2Items && comrades) {
+      console.log(
+        `Gifts: ${gifts.length}; items carried over from Freedom 2: ${mhf2Items.filter((id) => id > 0).length}.`,
+      );
+      output["gifts.json"] = emitGifts(gifts, mhf2Items);
+    } else {
+      console.warn("Warning: the gift code wasn't as expected; skipping gifts.json.");
     }
   }
 

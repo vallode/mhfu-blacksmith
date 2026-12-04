@@ -50,7 +50,8 @@ export type CopiedTarget =
   | "farm"
   | "awards"
   | "motion-values"
-  | "kitchen";
+  | "kitchen"
+  | "gifts";
 const COPIED_TARGETS: CopiedTarget[] = [
   "quests",
   "gathering",
@@ -61,6 +62,7 @@ const COPIED_TARGETS: CopiedTarget[] = [
   "awards",
   "motion-values",
   "kitchen",
+  "gifts",
 ];
 /**
  * Copied targets `extract` skips with a warning when it can't find them: a
@@ -73,6 +75,7 @@ const OPTIONAL_TARGETS: CopiedTarget[] = [
   "awards",
   "motion-values",
   "kitchen",
+  "gifts",
 ];
 export type BuildTarget = CategoryName | "items" | "skills" | "equipment-names" | CopiedTarget;
 export const BUILD_TARGETS: BuildTarget[] = [

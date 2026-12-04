@@ -13,6 +13,7 @@ import {
   type ItemRecord,
 } from "../src/lib/items";
 import { parseDecorationSkill, treeNameIndex, type SkillTreeData } from "../src/lib/set-search";
+import type { GiftsFile } from "../src/lib/gifts";
 import { DATA_DIR } from "../src/lib/paths";
 import { buildArmorTree, buildWeaponTree } from "../src/lib/trees";
 import type { ArmorRank, ArmorSlot } from "../src/lib/constants";
@@ -152,6 +153,13 @@ section("Validating IDs and strings…");
             `weapons/${type}.json: ${w.id} upgrades from or to ${id}, which isn't a ${weaponTable(type)} weapon`,
           );
     }
+
+  const gifts = readRawData<GiftsFile>(dataDir, "gifts.json");
+  const given = [...gifts.gifts.map((g) => g.item), gifts.comrade_ticket.item, ...gifts.mhf2_only];
+  for (const id of given)
+    if (!owned.get("item")?.has(String(id))) error(`gifts.json: no item ${id} in items.json`);
+  for (const id of gifts.gifts.flatMap((g) => g.quests))
+    if (!owned.get("quest")?.has(String(id))) error(`gifts.json: no quest ${id} in quests/`);
 
   // Nothing in the string tables that no record has.
   const stale = (lang: string, doc: typeof en, kind: string, keys: Set<string> | undefined) => {
