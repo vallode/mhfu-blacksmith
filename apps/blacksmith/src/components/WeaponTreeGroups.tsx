@@ -30,7 +30,7 @@ interface Props {
 // Opaque, so rows scroll out of sight under a stuck header. TreeScroll
 // indents the list by 13px; the header runs out to the card's edges.
 const header = cn(
-  "sticky top-0 z-1 -ml-[13px] flex h-[34px] w-[calc(100%+13px)] cursor-pointer items-center gap-3 border-b-2 border-black/40 px-5 text-left text-sub tracking-[0.12em] text-parchment uppercase",
+  "sticky top-0 z-20 -ml-[13px] flex h-[34px] w-[calc(100%+13px)] cursor-pointer items-center gap-3 border-b-2 border-black/40 px-5 text-left text-sub tracking-[0.12em] text-parchment uppercase",
   "[background:linear-gradient(var(--color-selector),var(--color-selector)),var(--color-sheet)]",
   "hover:text-white focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white focus-visible:outline-solid",
 );
