@@ -86,6 +86,13 @@ export const items = {
       areas.length === 1 ? `area ${areas[0]}` : `areas ${areas.join(", ")}`,
     /** One kind of point and where it is: "Mining: Base Camp, areas 2, 5". */
     points: (kind: string, places: string) => `${kind}: ${places}`,
+    /** Points that never run out. */
+    unlimited: "unlimited",
+    /** How often points can be gathered: "2–6 gathers", "3 points, 2–8 gathers each". */
+    gathers: (points: number, count: string, most: number) => {
+      const times = `${count} ${most === 1 ? "gather" : "gathers"}`;
+      return points === 1 ? times : `${points} points, ${times} each`;
+    },
   },
   /** Pokke Farm's gathering points (lib/item-places FarmPlace). */
   farm: {
@@ -276,6 +283,7 @@ export const items = {
       stageStock: (stage: number) => `Stage ${stage} stock`,
       /** By lib/item-places GatherKind. */
       gatherKinds: { gather: "Gathering", mine: "Mining", bug: "Bug catching", fish: "Fishing" },
+      unlimitedPoints: "unlimited points",
       onlyOnQuests: (n: number, count: string) =>
         `only on ${count} ${n === 1 ? "quest" : "quests"}`,
       /** `stars` is "G3★". */

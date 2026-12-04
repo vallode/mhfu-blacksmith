@@ -40,7 +40,7 @@ import {
   type ItemCombinations,
 } from "@/lib/combinations";
 import { ownedItemCounts } from "@/lib/hunter-progress";
-import { gatherPointsLabel } from "@/lib/i18n/place-labels";
+import { gatherPointLabels } from "@/lib/i18n/place-labels";
 import type { Messages } from "@/lib/i18n/messages";
 import { itemCategory } from "@/lib/item-categories";
 import type { FarmPlace, GatherPlace, ShopPlace } from "@/lib/item-places";
@@ -378,7 +378,14 @@ function GatherPlaces({
           title={groupLabel(t, group)}
           rows={rows.flatMap((p): SourceRow[] => {
             const value = `${formatNumber(p.chance)}%`;
-            const points = gatherPointsLabel(t.items.gathering, p.points);
+            // A line for each kind of point.
+            const points = gatherPointLabels(t.items.gathering, p.points, formatNumber).map(
+              (label) => (
+                <span key={label} className="block">
+                  {label}
+                </span>
+              ),
+            );
             const mapName = game.name("map", p.map);
             if (!p.quests) return [{ name: mapName, map: p.map, detail: points, value }];
             return p.quests.map((id) => {
@@ -389,7 +396,12 @@ function GatherPlaces({
                   : t.items.detail.unknownQuest(id),
                 href: quest && questHref(quest),
                 map: p.map,
-                detail: `${mapName} · ${points}`,
+                detail: (
+                  <>
+                    <span className="block">{mapName}</span>
+                    {points}
+                  </>
+                ),
                 cleared: cleared?.has(id),
                 value,
               };

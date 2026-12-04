@@ -564,6 +564,8 @@ export interface Way {
   source?: DropSource;
   /** Gathering: the kinds of point that give it */
   gatherKinds?: GatherKind[];
+  /** The way's chance is that of points that never run out */
+  unlimited?: boolean;
   /** Quests: the quest's ID and star level ("G3★") */
   questId?: number;
   stars?: string;
@@ -704,8 +706,9 @@ export function itemWays(
     });
   }
   for (const p of places?.gathering ?? []) {
-    const kinds = p.points.map((pt) => pt.kind);
+    const kinds = [...new Set(p.points.map((pt) => pt.kind))];
     const verbs = kinds.map((k) => GATHER_VERBS[k]).join(", ");
+    const unlimited = p.points.some((pt) => pt.gathers === null && pt.chance === undefined);
     // Only some quests' points give it: as early as the earliest of them.
     const tiers = (p.quests ?? []).flatMap((id) => {
       const q = quests?.get(id);
@@ -716,8 +719,9 @@ export function itemWays(
       name: mapArea(p.map),
       map: p.map,
       group: p.group,
+      ...(unlimited && { unlimited }),
       detail: p.quests
-        ? `${verbs} · only on ${p.quests.length} ${p.quests.length === 1 ? "quest" : "quests"}`
+        ? `${verbs}${unlimited ? " · unlimited points" : ""} · only on ${p.quests.length} ${p.quests.length === 1 ? "quest" : "quests"}`
         : verbs,
       gatherKinds: kinds,
       chance: p.chance,

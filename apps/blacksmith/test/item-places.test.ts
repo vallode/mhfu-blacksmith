@@ -8,13 +8,14 @@ import {
   decodeItemPlaces,
   encodeItemPlaces,
   farmPlaceLabel,
-  gatherPointsLabel,
   shopStagesLabel,
   type FarmFile,
   type GatheringFile,
   type ShopPlace,
   type ShopsFile,
 } from "../src/lib/item-places";
+import { gatherPointsLabel } from "../src/lib/i18n/place-labels";
+import { en } from "../src/lib/i18n/messages/en";
 import { buildAreaMaps } from "../src/lib/area-maps";
 import { buildItemNameIndex, normalizeItemName, type ItemRecord } from "../src/lib/items";
 import { DATA_DIR } from "../src/lib/paths";
@@ -134,7 +135,7 @@ describe("item places", () => {
         map: "Snowy Mountains (Day)",
         points: [
           { kind: "mine", areas: [2, 5] },
-          { kind: "bug", areas: [5] },
+          { kind: "bug", areas: [5], chance: 5 },
         ],
         chance: 45,
       },
@@ -179,6 +180,108 @@ describe("item places", () => {
         quests: [10001],
       },
     ]);
+  });
+
+  test("counts gathers, and adds a quest's unlimited points the usual ones lack", () => {
+    const stone = (gathers: number | null, most: number | null, chance: number, count = 1) => ({
+      ...node("gather", [["Iron Ore", chance]]),
+      count,
+      gathers,
+      most_gathers: most,
+    });
+    const found = buildItemPlaces(
+      {
+        layouts: [
+          {
+            map: "Old Desert",
+            quests: [1001, 1002],
+            areas: [
+              { area: 1, nodes: [stone(3, 6, 20, 2)] },
+              { area: 2, nodes: [stone(2, 8, 45)] },
+            ],
+          },
+          {
+            map: "Old Desert",
+            quests: [10001],
+            areas: [
+              { area: 2, nodes: [stone(2, 8, 45)] },
+              { area: 6, nodes: [stone(null, null, 100)] },
+            ],
+          },
+        ],
+      },
+      { shops: [] },
+      { points: [] },
+      quests,
+      itemId,
+    );
+    assert.deepEqual(found.get(1)!.gathering, [
+      {
+        group: "Low Rank",
+        map: "Old Desert",
+        points: [{ kind: "gather", areas: [1, 2], spots: 3, gathers: [2, 8] }],
+        chance: 45,
+      },
+      {
+        group: "Low Rank",
+        map: "Old Desert",
+        points: [
+          { kind: "gather", areas: [2], spots: 1, gathers: [2, 8], chance: 45 },
+          { kind: "gather", areas: [6], spots: 1, gathers: null },
+        ],
+        chance: 100,
+        quests: [10001],
+      },
+    ]);
+    assert.deepEqual(decodeItemPlaces(encodeItemPlaces(found)), found);
+  });
+
+  test("adds a quest's unlimited points only where they beat or move the usual ones", () => {
+    const rows = (area: number, chance: number) => {
+      const layout = (quests: number[], at: number, percent: number) => ({
+        map: "Old Desert",
+        quests,
+        areas: [
+          {
+            area: at,
+            nodes: [{ ...node("gather", [["Iron Ore", percent]]), gathers: null }],
+          },
+        ],
+      });
+      const layouts = [layout([1001, 1002], 3, 14), layout([10001], area, chance)];
+      return buildItemPlaces({ layouts }, { shops: [] }, { points: [] }, quests, itemId).get(1)!
+        .gathering.length;
+    };
+    assert.equal(rows(3, 14), 1);
+    assert.equal(rows(3, 10), 1);
+    assert.equal(rows(3, 100), 2);
+    assert.equal(rows(6, 14), 2);
+  });
+
+  test("keeps a lower chance on fishing points in the bundle", () => {
+    const mixed = buildItemPlaces(
+      {
+        layouts: [
+          {
+            map: "Old Desert",
+            quests: [1001],
+            areas: [
+              { area: 1, nodes: [node("fish", [["Iron Ore", 10]])] },
+              {
+                area: 2,
+                nodes: [{ ...node("mine", [["Iron Ore", 30]]), gathers: 2, most_gathers: 4 }],
+              },
+            ],
+          },
+        ],
+      },
+      { shops: [] },
+      { points: [] },
+      quests,
+      itemId,
+    );
+    assert.equal(mixed.get(1)!.gathering[0]!.points[1]!.chance, 10);
+    assert.deepEqual(decodeItemPlaces(encodeItemPlaces(mixed)), mixed);
   });
 
   test("lists Pokke Farm's points apart from the quests' gathering", () => {
@@ -269,13 +372,13 @@ describe("item places", () => {
 
   test("labels", () => {
     assert.equal(
-      gatherPointsLabel([
-        { kind: "mine", areas: [2, 5] },
-        { kind: "gather", areas: [0, 3] },
-        { kind: "bug", areas: [0] },
+      gatherPointsLabel(en.items.gathering, [
+        { kind: "mine", areas: [2, 5], spots: 3, gathers: [2, 8] },
+        { kind: "gather", areas: [0, 3], spots: 1, gathers: [1, 1] },
+        { kind: "gather", areas: [6], spots: 1, gathers: null, chance: 40 },
         { kind: "fish", areas: [-1, 4] },
       ]),
-      "Mining: areas 2, 5 · Gathering: Base Camp, area 3 · Bugs: Base Camp · Fishing: area 4, Secret Area",
+      "Mining: areas 2, 5 (3 points, 2–8 gathers each) · Gathering: Base Camp, area 3 (1 gather) · Gathering: area 6 (unlimited, 40%) · Fishing: area 4, Secret Area",
     );
     const shop = (stages: number[]): ShopPlace => ({
       shop: "s",

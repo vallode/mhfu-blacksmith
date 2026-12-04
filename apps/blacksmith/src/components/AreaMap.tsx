@@ -203,7 +203,7 @@ export function ItemAreaMap({
               ·{" "}
             </>
           )}
-          {gatherPointsLabel(messages.items.gathering, place.points)} ·{" "}
+          {gatherPointsLabel(messages.items.gathering, place.points, formatNumber)} ·{" "}
           {t.upTo(formatNumber(place.chance))}
         </p>
       </div>
