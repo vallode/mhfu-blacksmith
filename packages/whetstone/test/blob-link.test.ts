@@ -116,3 +116,17 @@ test("every feature's callbacks fit a hook's room, with all of them linked", () 
   // rf_on drops a callback past the room without a word.
   for (const [hook, count] of perHook) assert.ok(count <= room, `${hook}: ${count} of ${room}`);
 });
+
+test("every feature's settings fit the START menu, with all of them linked", () => {
+  const blob = new URL("../blob/", import.meta.url);
+  const room = Number(
+    /#define MAX_SETTINGS (\d+)/.exec(readFileSync(new URL("menu.c", blob), "utf8"))![1],
+  );
+  const count = readdirSync(blob)
+    .filter((f) => f.endsWith(".c"))
+    .map((f) => readFileSync(new URL(f, blob), "utf8").match(/rf_add_setting\(&/g)?.length ?? 0)
+    .reduce((a, b) => a + b, 0);
+  assert.ok(count > 0);
+  // rf_add_setting drops a setting past the room without a word.
+  assert.ok(count <= room, `${count} of ${room}`);
+});

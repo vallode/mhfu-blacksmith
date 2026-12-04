@@ -30,6 +30,7 @@ export interface WhetstoneSettings {
   "monsterAi.scent": boolean;
   "mods.buttonIcons": "psp" | "xbox" | "nintendo" | "playstation" | "keyboard";
   "mods.lightSensitivity": boolean;
+  "mods.colourBlind": "off" | "redGreen" | "blueYellow";
   "camera.aspect": "16:9" | "16:10" | "3:2" | "4:3" | "18:9" | "19.5:9" | "20:9" | "21:9" | "32:9";
   "camera.hudEdges": boolean;
   "camera.fov": "normal" | "wide" | "wider" | "widest";
@@ -602,6 +603,30 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     type: { kind: "boolean" },
     default: false,
   },
+  {
+    key: "mods.colourBlind",
+    section: "Accessibility",
+    label: "Colour-blind mode",
+    help: "Sharpness, item and equipment icons, damage numbers, rarities and reward categories in colours that are easier to tell apart, and in a quest a letter beside the blade for its sharpness (R, O, Y, G, B, W or P).",
+    inGame: true,
+    type: {
+      kind: "choice",
+      choices: [
+        { value: "off", label: "Off", help: "The game's own colours." },
+        {
+          value: "redGreen",
+          label: "Red-green",
+          help: "For trouble telling red from green (protanopia and deuteranopia), the most common kind.",
+        },
+        {
+          value: "blueYellow",
+          label: "Blue-yellow",
+          help: "For trouble telling blue from green and yellow from pink (tritanopia).",
+        },
+      ],
+    },
+    default: "off",
+  },
 ];
 
 /**
@@ -621,7 +646,7 @@ export const EXTRA_MOD_OPTIONS: readonly OptionDef<keyof ExtraModSettings>[] = [
     key: "mods.nodeMap",
     section: "Area map",
     label: "Gathering nodes on the area map",
-    help: "The map screen marks every gathering (green), mining (orange) and bug catching (yellow) point on the map.",
+    help: "The map screen marks every gathering (green), mining (orange) and bug catching (yellow) point on the map. In Colour-blind mode they have their own colours, which follow the choice made here: switching the mode in game doesn't change them.",
     type: { kind: "boolean" },
     default: false,
   },
