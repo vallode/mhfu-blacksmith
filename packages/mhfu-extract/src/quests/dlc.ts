@@ -23,6 +23,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import type { Region } from "../container/sfo.js";
 import { DOWNLOADED_HUBS, questHub } from "../emit/quests.js";
+import { JAPAN_ONLY_QUESTS } from "../overlay/japan-only-quests.js";
 import { decryptQuest, isQuestMagic } from "./mib.js";
 import { parseQuest, type ParsedQuest } from "./parser.js";
 
@@ -174,4 +175,24 @@ export function readDlcQuests(source: string, region: Region): DlcReadResult {
   }
   quests.sort((a, b) => a.parsed.header.questId - b.parsed.header.questId);
   return { quests, skipped };
+}
+
+/**
+ * The Event Quests only Japan got (`JAPAN_ONLY_QUESTS`), from a cheat file's
+ * MHP2G sections, with their translated English text, for an English
+ * extract. Empty for a JP extract, whose `readDlcQuests` has them already,
+ * and for a directory, whose files are one game's.
+ */
+export function readJapanOnlyQuests(source: string, region: Region): DlcReadResult {
+  if (region === "jp" || statSync(source).isDirectory()) return { quests: [], skipped: [] };
+  const { quests, skipped } = readDlcQuests(source, "jp");
+  return {
+    quests: quests.flatMap((q) => {
+      const text = JAPAN_ONLY_QUESTS.get(q.parsed.header.questId);
+      if (!text) return [];
+      const strings = { monsters: "", ...q.parsed.strings, ...text };
+      return [{ ...q, parsed: { ...q.parsed, strings, languages: { eng1: strings } } }];
+    }),
+    skipped,
+  };
 }

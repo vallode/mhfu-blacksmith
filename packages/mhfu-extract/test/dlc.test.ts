@@ -4,7 +4,12 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { emitQuestsFile, questHub, QUEST_HUB_TO_FILE } from "../src/emit/quests.js";
-import { isDlcQuestId, readCheatQuests, readDlcQuests } from "../src/quests/dlc.js";
+import {
+  isDlcQuestId,
+  readCheatQuests,
+  readDlcQuests,
+  readJapanOnlyQuests,
+} from "../src/quests/dlc.js";
 import { encryptQuest, QUEST_MAGIC } from "../src/quests/mib.js";
 
 /** A plaintext `.mib` with a header and one English text block, padded to whole words. */
@@ -178,4 +183,35 @@ test("emitQuestsFile writes the Event and Challenge files only when it has their
   assert.ok(!(QUEST_HUB_TO_FILE.event in none));
   assert.ok(!(QUEST_HUB_TO_FILE.challenge in none));
   assert.ok(QUEST_HUB_TO_FILE.village in none);
+});
+
+test("readJapanOnlyQuests adds only the quests Japan alone got, in English", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "dlc-japan-"));
+  try {
+    const file = path.join(dir, "ULES01213.ini");
+    const japanOnly = asTwinTerrors(questPayload(60008, "マガジン　暴虐の轟竜"));
+    await writeFile(
+      file,
+      [CHEAT, "_C0 <DLC MHP2G=60008> Tigrex", ...cheatLines(japanOnly)].join("\n"),
+    );
+    const { quests } = readJapanOnlyQuests(file, "eu");
+    assert.deepEqual(
+      quests.map((q) => [q.parsed.header.questId, q.parsed.strings?.title]),
+      [[60008, "Magazine: The Tyrant Tigrex"]],
+    );
+    // A JP extract reads them with the rest; a directory holds one game's quests.
+    assert.deepEqual(readJapanOnlyQuests(file, "jp").quests, []);
+    assert.deepEqual(readJapanOnlyQuests(dir, "eu").quests, []);
+
+    const all = [...readDlcQuests(file, "eu").quests, ...quests].map((q) => q.parsed);
+    assert.deepEqual(
+      emitQuestsFile(all)[QUEST_HUB_TO_FILE.event]!.quests.map((q) => [q.id, q.japan_only]),
+      [
+        [60008, true],
+        [60010, undefined],
+      ],
+    );
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });

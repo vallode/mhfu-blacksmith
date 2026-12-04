@@ -15,11 +15,17 @@ export const quests = {
   },
   /** A quest the loaded hunter has cleared, like the game's quest sheet. */
   cleared: "CLEAR!!",
+  /** A board or quest that had to be downloaded: it isn't on the disc. */
+  downloadable: "Downloadable",
+  /** A downloadable quest only Japan got. */
+  japanOnly: "Japan only",
   loadError: "Couldn't load quests.",
   notFound: "Not found.",
   board: {
     /** Read after an urgent quest's title, which only its red colour marks on screen. */
     urgent: " (urgent quest)",
+    /** Marks a Japan-only quest in the list, short to leave its title room. */
+    japanOnlyTag: "JP",
     /** The board's screen-reader heading: "Guild High Rank quests". */
     title: (hub: string) => `${hub} quests`,
     /** A board's page before a quest is picked, and /quests/ before a board is. */
@@ -107,6 +113,10 @@ export const quests = {
     crownsAfterFirstClear: "(likely after the first clear)",
     smallMonsters: "Small monsters:",
     client: "Client:",
+    /** "Downloadable", or "Downloadable, Japan only". */
+    availability: "Availability:",
+    /** Under a Japan-only quest's description. */
+    translated: "This quest never came out in English. The text is our own translation.",
   },
   /** The Monsters tab: each large monster's HP and multipliers in the quest. */
   monsterStats: {

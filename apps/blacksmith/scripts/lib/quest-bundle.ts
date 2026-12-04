@@ -67,6 +67,8 @@ export interface QuestRecord {
   urgent?: boolean;
   /** The game scales flinch thresholds by `multipliers.status` (data/schemas/quest.schema.json). */
   scales_flinch?: boolean;
+  /** A download only Japan got (data/schemas/quest.schema.json). */
+  japan_only?: true;
 }
 
 export interface QuestBundleInputs {
@@ -346,7 +348,7 @@ export function encodeQuestBundle({
     const hub = questHubSlug(q.hub, q.rank);
     if (!hub) continue;
     const small = smallMonsters(q.small_monsters);
-    items.push([
+    const row: CompactQuest = [
       q.id,
       QUEST_HUBS.findIndex((h) => h.slug === hub),
       q.stars,
@@ -373,7 +375,9 @@ export function encodeQuestBundle({
       q.rank === null ? null : QUEST_RANKS.indexOf(q.rank as QuestRank),
       GUILD_POINT_HUBS.has(q.hub) ? (q.clear_points ?? null) : null,
       mapSpawns(q),
-    ]);
+    ];
+    if (q.japan_only) row.push(1);
+    items.push(row);
   }
 
   return {

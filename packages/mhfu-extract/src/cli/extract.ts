@@ -83,7 +83,7 @@ import { useMonsterNames } from "../strings/names.js";
 import { listQuestFiles } from "../quests/discovery.js";
 import { decryptQuest, isQuestMagic, QuestCipherError } from "../quests/mib.js";
 import { parseQuest, type ParsedQuest } from "../quests/parser.js";
-import { readDlcQuests } from "../quests/dlc.js";
+import { readDlcQuests, readJapanOnlyQuests } from "../quests/dlc.js";
 import { findShops, ITEM_COUNT } from "../shops/shops.js";
 import {
   JP_BASE_ADDRESS,
@@ -552,14 +552,16 @@ export async function runExtract(options: ExtractOptions): Promise<ExtractionMan
   console.log(`Parsed ${quests.length} quests, skipped ${skipped.length}.`);
   if (options.dlc) {
     const dlc = readDlcQuests(options.dlc, manifest.region);
-    for (const q of dlc.quests) {
+    const japanOnly = readJapanOnlyQuests(options.dlc, manifest.region);
+    for (const q of [...dlc.quests, ...japanOnly.quests]) {
       quests.push(q.parsed);
       payloads.push({ parsed: q.parsed, payload: q.payload });
       raw.push(dumpQuestRaw(`dlc/${q.source}`, q.payload, q.parsed, q.size));
     }
-    for (const s of dlc.skipped) skipped.push({ path: `dlc/${s.source}`, reason: s.reason });
+    for (const s of [...dlc.skipped, ...japanOnly.skipped])
+      skipped.push({ path: `dlc/${s.source}`, reason: s.reason });
     console.log(
-      `Read ${dlc.quests.length} downloadable quests from ${options.dlc}, skipped ${dlc.skipped.length}.`,
+      `Read ${dlc.quests.length} downloadable quests and ${japanOnly.quests.length} Japan-only ones from ${options.dlc}, skipped ${dlc.skipped.length + japanOnly.skipped.length}.`,
     );
   }
   if (options.raw) {

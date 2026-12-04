@@ -49,6 +49,7 @@ import type { FarmPlace, GatherPlace, ShopPlace } from "@/lib/item-places";
 import { groupBy, itemHref, type MonsterSource, type QuestSource } from "@/lib/item-sources";
 import {
   clearedQuestIds,
+  DOWNLOADED_QUEST_HUBS,
   type Quest,
   questHref,
   questStarLevel,
@@ -348,6 +349,8 @@ function QuestSources({
                 table.kind === "conditional" &&
                   table.condition !== null &&
                   t.quests.rewards.condition(table.condition),
+                DOWNLOADED_QUEST_HUBS.has(quest.hub) && t.quests.downloadable,
+                quest.japanOnly && t.quests.japanOnly,
               ]
                 .filter(Boolean)
                 .join(" · "),

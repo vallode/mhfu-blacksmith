@@ -135,6 +135,11 @@ export function QuestBoardsShell({ children }: { children: React.ReactNode }) {
               <Link key={h.slug} href={`/quests/${h.slug}/`} prefetch={false} className="list-row">
                 <Icon type="ticket" alt="" />
                 <p className="truncate">{t.hubs[h.slug]}</p>
+                {DOWNLOADED_QUEST_HUBS.has(h.slug) && (
+                  <span className="ml-auto flex-none pl-[0.8rem] text-small text-white/60">
+                    {t.downloadable}
+                  </span>
+                )}
               </Link>
             ))}
           </nav>
@@ -383,8 +388,22 @@ export default function QuestHubShell({
                             {game.quest(q.id, "title", q.title)}
                             {q.urgent && <span className="sr-only">{t.board.urgent}</span>}
                           </p>
+                          {q.japanOnly && (
+                            <span
+                              title={t.japanOnly}
+                              className="relative ml-auto flex-none pl-[0.8rem] text-small text-stat"
+                            >
+                              <span aria-hidden="true">{t.board.japanOnlyTag}</span>
+                              <span className="sr-only">{t.japanOnly}</span>
+                            </span>
+                          )}
                           {cleared?.has(q.id) && (
-                            <span className="ml-auto flex-none pl-[0.8rem] text-stat">
+                            <span
+                              className={cn(
+                                "flex-none pl-[0.8rem] text-stat",
+                                !q.japanOnly && "ml-auto",
+                              )}
+                            >
                               {t.cleared}
                             </span>
                           )}

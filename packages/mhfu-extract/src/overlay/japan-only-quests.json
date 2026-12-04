@@ -1,0 +1,72 @@
+{
+  "60001": {
+    "title": "Crayfish Carnival!",
+    "goal": "Hunt the Plum D.Hermitaur\nand the Terra S.Ceanataur",
+    "fail": "Reward Zero\nTime Over",
+    "details": "A challenge from the\nAmerican Crayfish! The stage\nis a water arena with no way\nout. Can you beat two giant\ncarapaceons? Clear it and\nyou may get some amazing\ngear!",
+    "client": "American Crayfish"
+  },
+  "60002": {
+    "title": "Famitsu: Blizzard Slayer",
+    "goal": "Slay the Kushala Daora",
+    "fail": "Reward Zero\nTime Over",
+    "details": "The elder dragon I've chased\nfor years is on that snowy\nmountain. Its materials\nwould finish the gunlance\nI've always wanted, but it's\nterrifyingly strong! I'll\npay well, so please help me!",
+    "client": "A Gunlance User"
+  },
+  "60003": {
+    "title": "Famitsu: Cherry Blossom Season",
+    "goal": "Hunt all of the Large\nMonsters",
+    "fail": "Reward Zero\nTime Over",
+    "details": "A challenge from Famitsu!\nCherry-pink monsters have\nappeared in the jungle! Can\nyou hunt them all and seize\nvictory? Clear it and we'll\npresent you with special\ntickets!",
+    "client": "Famitsu MHP Team"
+  },
+  "60004": {
+    "title": "The Demon King Returns!",
+    "goal": "Hunt the Diablos",
+    "fail": "Reward Zero\nTime Over",
+    "details": "Do you know of the\none-horned Demon King? It's\nhuge, and they say its\nstrength is in another class\nfrom its kin. I heard it was\nslain, but lately there are\nrumors of it again. Could\nyou look into it?",
+    "client": "Old Former Hunter"
+  },
+  "60005": {
+    "title": "Dengeki Festival G: Thunder Peak",
+    "goal": "Hunt all of the Large\nMonsters",
+    "fail": "Reward Zero\nTime Over",
+    "details": "A great challenge from\nPolitan! Can you beat the\nmonster that has appeared on\nthe snowy mountain, hurling\nlightning? Manage it and\nyou'll get fancy tickets...\nbut is there really only one\nof them?",
+    "client": "Dengeki PS Politan"
+  },
+  "60006": {
+    "title": "JUMP: Emperor of Blazing Fire",
+    "goal": "Slay the Teostra",
+    "fail": "Reward Zero\nTime Over",
+    "details": "There's a mountain where the\nTeostra lives, and its\nmaster wants to face someone\nstrong. That's where you\ncome in. The reward? Let's\nsee... I'll give you\nsomething I've been saving.",
+    "client": "One-Eyed Blackbeard"
+  },
+  "60007": {
+    "title": "JUMP: The Crimson Tournament",
+    "goal": "Hunt all of the Large\nMonsters",
+    "fail": "Reward Zero\nTime Over",
+    "details": "It's our boss's birthday, so\nwe're holding a tournament\nto celebrate, and we want\ndaredevils to take part.\nStrong folks are very\nwelcome! Weaklings, please\nspare us!",
+    "client": "Pirate Crew's Mate"
+  },
+  "60008": {
+    "title": "Magazine: The Tyrant Tigrex",
+    "goal": "Hunt the Tigrex",
+    "fail": "Reward Zero\nTime Over",
+    "details": "Lately it's all talk, and\nthere isn't a hunter I'd\ncall first-rate. So here's\nthe deal... They say a\nTigrex has settled in a\nremote arena. Bring it down\nand I'll call you\nfirst-rate.",
+    "client": "Rathalos-Armored Man"
+  },
+  "60009": {
+    "title": "Magazine: Battle of the Great Birds",
+    "goal": "Hunt all of the Large\nMonsters",
+    "fail": "Reward Zero\nTime Over",
+    "details": "I have come from the far\neast to see the strength of\nthose called hunters. I will\nprovide the stage. If you\nhave the courage to show\nyour strength, please come\nto the arena.",
+    "client": "Sharp-Eyed Warrior"
+  },
+  "60036": {
+    "title": "JUMP: Return of the Fire Emperor",
+    "goal": "Slay the Teostra",
+    "fail": "Reward Zero\nTime Over",
+    "details": "The town is about to be\ntrampled by the Teostra.\nSo... how about you let me\nsee you save it? You can\nexpect a good reward, of\ncourse.",
+    "client": "One-Eyed Blackbeard"
+  }
+}
