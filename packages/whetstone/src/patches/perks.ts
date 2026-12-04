@@ -50,12 +50,12 @@ import { prepareAcclimation } from "./perks-acclimation.js";
 import { prepareClimate } from "./perks-climate.js";
 import { findUnique, hiLo, jumpTarget, maskImmediates } from "./mips.js";
 import { prepareCarvesRewards } from "./perks-carves-rewards.js";
-import { prepareCharts } from "./perks-charts.js";
+import { CHARTS_OFF, prepareCharts } from "./perks-charts.js";
 import { FORTUNE_OFF, prepareFortune } from "./perks-fortune.js";
-import { prepareGathering } from "./perks-gathering.js";
+import { GATHERING_OFF, prepareGathering } from "./perks-gathering.js";
 import { SURVEYS_OFF, prepareSurveys } from "./perks-surveys.js";
 import { prepareMonsterHud } from "./perks-monster-hud.js";
-import { prepareToolsPouch } from "./perks-tools-pouch.js";
+import { prepareToolsPouch, TOOLS_POUCH_OFF } from "./perks-tools-pouch.js";
 import { prepareTacticianItems } from "./perks-tactician-items.js";
 import { prepareTacticianMoves } from "./perks-tactician-moves.js";
 import { prepareVitals, VITALS_OFF } from "./perks-vitals.js";
@@ -364,7 +364,7 @@ export function preparePerks(
   const charts = prepareCharts(vanillaEboot, sites);
   if (typeof charts === "string") {
     notes.push(`The area Charts and the Chart Room aren't in: ${charts}.`);
-    externs.rf_perks_charts = 0;
+    Object.assign(externs, CHARTS_OFF);
   } else {
     Object.assign(externs, charts.externs);
   }
@@ -438,7 +438,7 @@ export function preparePerks(
     notes.push(
       `The gathering perks (Master Surveyor and the Forager tree) are left out: ${gathering}.`,
     );
-    externs.rf_perks_gathering = 0;
+    Object.assign(externs, GATHERING_OFF);
   } else {
     externs.rf_perks_gathering = 1;
     Object.assign(externs, gathering.externs);
@@ -453,7 +453,7 @@ export function preparePerks(
   const toolsPouch: HookCall[] = [];
   if (typeof tools === "string") {
     notes.push(`The Field Pouch's stacks and paint aren't in on this image: ${tools}.`);
-    externs.rf_perks_tools_pouch = 0;
+    Object.assign(externs, TOOLS_POUCH_OFF);
   } else {
     Object.assign(externs, tools.externs);
     toolsPouch.push(...tools.calls);

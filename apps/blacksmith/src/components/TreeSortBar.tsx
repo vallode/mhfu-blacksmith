@@ -1,16 +1,19 @@
 "use client";
 
 /**
- * The weapon tree's sort bar: a grey bar over the bottom of the tree card
- * that reads out the view and filters ("Upgrade tree · Fire") and the match
- * count. The whole bar is the button: it opens a menu above it, in the blue
- * in-game frame, with a section per setting (view, element, hunter) like the
- * item box's sort menu. A green arrow cursor follows the pointer and the
- * arrow keys; each section's choice is yellow. Choosing doesn't close the
- * menu, so several settings can change at once; the bar, Escape or a click
- * outside closes it.
+ * The sort bar of the weapon tree and the quest boards: a grey bar over the
+ * bottom of the list card that reads out the choices ("Upgrade tree · Fire",
+ * "Village · Gathering") and the match count. The whole bar is the button: it
+ * opens a menu above it, in the blue in-game frame, with a section per setting
+ * (view, element, board, type) like the item box's sort menu. A green arrow
+ * cursor follows the pointer and the arrow keys; each section's choice is
+ * yellow. Choosing doesn't close the menu, even when it leads to another page
+ * with a bar of its own (another board), so several settings can change at
+ * once; the bar, Escape or a click outside closes it.
  */
 import { Fragment, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
 import Card from "./Card";
 import { barText, SELECTOR_BAR_HEIGHT } from "./SelectorBar";
 import { cn } from "@/lib/cn";
@@ -18,12 +21,15 @@ import { cn } from "@/lib/cn";
 export interface SortOption {
   key: string;
   label: string;
-  /** Drawn before the label (an element badge). */
+  /** Drawn before the label (an element badge, a map icon). */
   glyph?: React.ReactNode;
-  /** How many weapons it matches, at the right. */
+  /** How many weapons or quests it matches, at the right; an option with none is dimmed. */
   count?: number;
   selected: boolean;
-  choose: () => void;
+  /** What choosing it does, unless it is a link. */
+  choose?: () => void;
+  /** The page it leads to (another quest board), whose bar opens its menu in turn. */
+  href?: string;
 }
 
 export interface SortSection {
@@ -31,12 +37,17 @@ export interface SortSection {
   options: SortOption[];
 }
 
+/** The page a menu's link is leading to: the bar there starts with its menu open. */
+let openingOn: string | null = null;
+
+const samePage = (a: string, b: string) => a.replace(/\/$/, "") === b.replace(/\/$/, "");
+
 interface Props {
   sections: SortSection[];
-  /** The view and filters, as read out on the bar. */
+  /** The choices, as read out on the bar. */
   summary: string;
-  /** "12/134" */
-  count: string;
+  /** "12/134"; left out while the list loads. */
+  count?: string;
   /** The button's accessible name. */
   label: string;
   /** The menu's accessible name. */
@@ -80,7 +91,7 @@ function SortMenu({
   onClose: () => void;
 }) {
   const options = sections.flatMap((s) => s.options);
-  // Start on the first section's choice (the view).
+  // Start on the first section's choice (the view or board).
   const [cursor, setCursor] = useState(() =>
     Math.max(
       0,
@@ -88,6 +99,7 @@ function SortMenu({
     ),
   );
   const ref = useRef<HTMLDivElement>(null);
+  const item = (i: number) => ref.current?.querySelectorAll<HTMLElement>("[role=menuitemradio]")[i];
 
   useEffect(() => {
     ref.current?.focus({ preventScroll: true });
@@ -105,10 +117,12 @@ function SortMenu({
         if (event.key === "ArrowDown" || event.key === "ArrowUp") {
           event.preventDefault();
           const by = event.key === "ArrowDown" ? 1 : -1;
-          setCursor((c) => (c + by + options.length) % options.length);
+          const next = (cursor + by + options.length) % options.length;
+          setCursor(next);
+          item(next)?.scrollIntoView({ block: "nearest" });
         } else if (event.key === "Enter" || event.key === " ") {
           event.preventDefault();
-          options[cursor]?.choose();
+          item(cursor)?.click();
         } else if (event.key === "Escape") {
           event.preventDefault();
           onClose();
@@ -126,29 +140,70 @@ function SortMenu({
           <div role="group" aria-label={section.title}>
             {section.options.map((option) => {
               const i = ++index;
-              return (
-                <button
-                  key={option.key}
-                  type="button"
-                  role="menuitemradio"
-                  aria-checked={option.selected}
-                  tabIndex={-1}
-                  onPointerEnter={() => setCursor(i)}
-                  onClick={() => {
-                    setCursor(i);
-                    option.choose();
-                  }}
-                  className={cn(
-                    "flex h-[32px] w-full cursor-pointer items-center gap-3 pr-5 pl-2 text-left",
-                    option.selected ? "text-stat" : "text-white",
-                  )}
-                >
+              const { href } = option;
+              const props = {
+                role: "menuitemradio",
+                "aria-checked": option.selected,
+                tabIndex: -1,
+                // Only a pointer that moves: the arrow keys scroll the options
+                // under one at rest, which must not take the cursor back.
+                onPointerMove: (event: React.PointerEvent) => {
+                  if (event.movementX || event.movementY) setCursor(i);
+                },
+                className: cn(
+                  "flex h-[32px] w-full cursor-pointer items-center gap-3 pr-5 pl-2 text-left",
+                  option.selected
+                    ? "text-stat"
+                    : option.count === 0
+                      ? "text-white/40"
+                      : "text-white",
+                ),
+              };
+              const content = (
+                <>
                   <MenuCursor show={cursor === i} />
                   {option.glyph}
                   <span className="min-w-0 flex-auto truncate">{option.label}</span>
                   {option.count !== undefined && (
-                    <span className="flex-none text-white/60">{option.count}</span>
+                    <span
+                      className={cn(
+                        "flex-none",
+                        option.count === 0 ? "text-white/40" : "text-white/60",
+                      )}
+                    >
+                      {option.count}
+                    </span>
                   )}
+                </>
+              );
+              return href ? (
+                <Link
+                  key={option.key}
+                  {...props}
+                  href={href}
+                  prefetch={false}
+                  onClick={(event) => {
+                    // Opening it in a new tab leaves this page as it is.
+                    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                    setCursor(i);
+                    // Already chosen: stay, with what is open on the page.
+                    if (option.selected) event.preventDefault();
+                    else openingOn = href;
+                  }}
+                >
+                  {content}
+                </Link>
+              ) : (
+                <button
+                  key={option.key}
+                  {...props}
+                  type="button"
+                  onClick={() => {
+                    setCursor(i);
+                    option.choose?.();
+                  }}
+                >
+                  {content}
                 </button>
               );
             })}
@@ -160,7 +215,12 @@ function SortMenu({
 }
 
 export default function TreeSortBar({ sections, summary, count, label, menuLabel }: Props) {
-  const [open, setOpen] = useState(false);
+  const pathname = usePathname();
+  // Null on the first (hydrating) render, as nothing has been clicked yet.
+  const [open, setOpen] = useState(() => openingOn !== null && samePage(openingOn, pathname));
+  useEffect(() => {
+    openingOn = null;
+  }, [pathname]);
   const rootRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
 
@@ -210,7 +270,7 @@ export default function TreeSortBar({ sections, summary, count, label, menuLabel
         )}
       >
         <span className={cn(barText, "min-w-0 flex-auto truncate text-stat")}>{summary}</span>
-        <span className={cn(barText, "flex-none text-white")}>{count}</span>
+        {count && <span className={cn(barText, "flex-none text-white")}>{count}</span>}
         <Caret
           down={open}
           className={cn(

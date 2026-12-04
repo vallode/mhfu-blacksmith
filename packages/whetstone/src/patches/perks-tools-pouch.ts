@@ -78,6 +78,12 @@ function callsTo(buf: Buffer, base: number, target: number): number[] {
   return found;
 }
 
+/** The track's externs on a disc without its code: the blob has the track either way. */
+export const TOOLS_POUCH_OFF: Record<string, number> = {
+  rf_perks_tools_pouch: 0,
+  rf_item_table: 0,
+};
+
 export interface ToolsPouch {
   externs: Record<string, number>;
   /** Its call of hook 8: the monster update's paint countdown. */

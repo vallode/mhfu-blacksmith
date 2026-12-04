@@ -3,25 +3,22 @@
  * wasn't found: its flag 0 and its sites none. A track's test spreads these
  * first, so the blob, which holds every track, links with the others off.
  */
+import { CHARTS_OFF } from "../src/patches/perks-charts.js";
+import { GATHERING_OFF } from "../src/patches/perks-gathering.js";
+import { TOOLS_POUCH_OFF } from "../src/patches/perks-tools-pouch.js";
+
 const NO_SITE = 0xffff;
 
 export const PERKS_OFF: Record<string, number> = {
-  rf_chart_stage_lists: 0,
-  rf_chart_stage_manager: 0,
-  rf_perks_charts: 0,
+  ...CHARTS_OFF,
   rf_perks_carves_rewards: 0,
   rf_perks_carves_rewards_site: NO_SITE,
   rf_perks_climate: 0,
   rf_stage: 0,
-  rf_perks_gathering: 0,
+  ...GATHERING_OFF,
   rf_perks_gathering_site: NO_SITE,
-  rf_gathering_game_task: 0,
-  rf_gathering_nodes: 0,
-  rf_gathering_quest: 0,
-  rf_gathering_table: 0,
-  rf_perks_tools_pouch: 0,
+  ...TOOLS_POUCH_OFF,
   rf_perks_tools_pouch_site: NO_SITE,
-  rf_item_table: 0,
   rf_perks_tactician_items: 0,
   rf_perks_tactician_items_tactician: 0,
   rf_perks_tactician_items_bombs: 0,

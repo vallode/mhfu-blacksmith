@@ -30,6 +30,11 @@ const MAP_ICONS: Record<string, string> = {
   "Castle Schrade": "arena",
 };
 
+/** A map name without its time of day: "Jungle (Night)" -> "Jungle". */
+export function mapGround(map: string): string {
+  return map.replace(/ \((?:Day|Night)\)$/, "");
+}
+
 /** A map name without its time of day, size or floor: "Jungle (Night)" -> "Jungle". */
 function baseMapName(map: string): string {
   return map.replace(/ \((?:Day|Night|Large|Small)\)$/, "").replace(/ \d+$/, "");

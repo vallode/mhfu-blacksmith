@@ -77,6 +77,15 @@ const ZONE_STAGE_LW = 0x20;
 
 const word = (buf: Buffer, at: number) => buf.readUInt32LE(at);
 
+/** The track's externs on a disc without its code: the blob has the track either way. */
+export const GATHERING_OFF: Record<string, number> = {
+  rf_perks_gathering: 0,
+  rf_gathering_nodes: 0,
+  rf_gathering_table: 0,
+  rf_gathering_quest: 0,
+  rf_gathering_game_task: 0,
+};
+
 export interface Gathering {
   calls: HookCall[];
   externs: Record<string, number>;

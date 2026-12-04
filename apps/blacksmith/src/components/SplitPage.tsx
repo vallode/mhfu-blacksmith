@@ -19,7 +19,7 @@ interface Props {
 }
 
 /**
- * A list-and-detail page (weapons, armor, monsters): the list on the left and
+ * A list-and-detail page (weapons, armor, monsters, quests): the list on the left and
  * the detail on the right. On phones, where there is room for one pane, the
  * list fills the screen and scrolls inside its card (data-fill-screen, see
  * AppShell), and an item's detail slides up over it as a sheet, from the top
