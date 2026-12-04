@@ -72,6 +72,7 @@ import {
 import { prepareGates } from "./perks-gates.js";
 import { prepareKits } from "./perks-kits.js";
 import { findSoundExterns } from "./send-all.js";
+import { prepareTwoComrades } from "./two-comrades.js";
 
 /** The Guild Hall Felyne's talk ID (`blob/perks.c`'s `FELYNE`). */
 export const PERKS_NPC = 0x14;
@@ -241,6 +242,8 @@ export interface Perks {
   bareIsle: HookCall[];
   /** The Comrade's Bell's and Kitchen's calls (`rf_perks_felyne_site`). */
   felyne: HookCall[];
+  /** Second Comrade's calls (`rf_comrades_site`); none when its code wasn't found. */
+  comrades: HookCall[];
   /** The kits' use-at-spot slots and the break consume (`rf_perks_kits_site`). */
   kits: HookCall[];
   /** The Fortune and Hoard calls (`rf_perks_fortune_site`). */
@@ -573,6 +576,15 @@ export function preparePerks(
     Object.assign(felyneData, kitchen.data);
   }
 
+  // Second Comrade: two Felyne Comrades on a quest. Its code is linked only when found.
+  const comrades = prepareTwoComrades({
+    eboot: vanillaEboot,
+    gameTask,
+    gameSub,
+  });
+  if (typeof comrades === "string") notes.push(`Second Comrade isn't in: ${comrades}.`);
+  else Object.assign(externs, comrades.externs);
+
   // The kits: the gather button at a mining or bug point, and the gates' tool/gather counts.
   const kits = prepareKits(vanillaEboot, gameTask);
   const kitsCalls = typeof kits === "string" ? [] : kits.calls;
@@ -615,6 +627,7 @@ export function preparePerks(
     motion: motionCalls,
     bareIsle,
     felyne,
+    comrades: typeof comrades === "string" ? [] : comrades.calls,
     kits: kitsCalls,
     fortune: fortuneCalls,
 

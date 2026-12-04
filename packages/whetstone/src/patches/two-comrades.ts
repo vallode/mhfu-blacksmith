@@ -1,0 +1,293 @@
+/**
+ * Second Comrade, a Guild perk of the Felyne island: a hunter can take two
+ * Felyne Comrades on a quest. The blob code is `blob/two-comrades.c`, on
+ * eleven calls of hook 8, linked with the perks (`perks.ts`); this finds them
+ * and the game's addresses per disc.
+ *
+ * What the game does (EU addresses; the other discs' code matches the
+ * signatures, at other addresses):
+ *
+ * - The save keeps 13 Comrade records (`+0x69BEC`, 0x70 bytes), the first 3
+ *   the Active Roster. Bit 1 of a record's first byte takes it on quests;
+ *   `record(save)` (EBOOT 0x08857C38) answers the first Active one with it,
+ *   and the game asks that wherever a quest needs the Comrade.
+ * - The Comrade list (`game_sub`, EU 0x09C20940) clears the bit on all three
+ *   and sets the picked one's, copying its name to the save (`+0x6A210`).
+ *   Its input call and that `strcpy` are hooked.
+ * - The list's draw (`game_sub`, EU 0x09C253E8) puts the saved name, or
+ *   dashes, in a one-line box over the list (the two prints are hooked, to
+ *   add a line), with layouts in the overlay's data (EU 0x09CD06E0). The help
+ *   box between them (EU 0x09C25DA0) takes its `y` from an instruction, which
+ *   the blob rewrites; the draw's one call is hooked to do both.
+ * - The quest load (`game_task`, EU 0x09A62A70) calls `spawn(units)` (EBOOT
+ *   0x088DC774), which makes the Comrade's unit and puts it in the unit
+ *   table's slot 1 (`units + 0xC`, 6 slots; hunters online fill 0-3).
+ * - The unit's update draws its coat from the record (`game_task`, EU
+ *   0x09A75048, one call).
+ * - Quest name plates are one EBOOT function (EU 0x08841AB4), which prints
+ *   the save's name for a Comrade unit (its `jal` 0x08841DF8).
+ * - The quest results step (EBOOT, EU 0x088795F4) ends with the Comrade's
+ *   award, from its "is a Comrade along" test (EU 0x08879B5C): XP, points
+ *   and Fondness into the record. The blob runs that part again for the
+ *   second record. The skills the quest's monsters teach are a call before
+ *   it (EU 0x08875150, into `game_sub`).
+ */
+import { decodeObjects } from "../blob/link.js";
+import { TWO_COMRADES_OBJECTS } from "../blob/two-comrades-object.js";
+import type { GameData, LoadedOverlay } from "../game/load.js";
+import type { LoaderCall } from "../mods.js";
+import {
+  codeSegment,
+  findUnique,
+  jumpTarget,
+  luiLwAddress,
+  maskImmediates,
+  type Segment,
+} from "./mips.js";
+
+/** The quest load's Comrade spawn (EU 0x09A62A38), masked: its test, then `spawn(units)`. */
+export const SPAWN_SIGNATURE = [
+  0x0c000000, 0x8c440000, 0x50400000, 0x8e220000, 0x3c020000, 0x8c430000, 0x3c020000, 0x00621021,
+  0x8c420000, 0x30420000, 0x0002102b, 0x14400000, 0x00000000, 0x3c020000, 0x0c000000, 0x8c440000,
+  0x8e220000, 0x24420000, 0xae220000, 0x3c020000, 0x0c000000, 0x8c440000, 0x50400000, 0x8e220000,
+  0x3c020000, 0x8c440000, 0x0c000000, 0x24050000, 0x30420000, 0x10400000, 0x00000000, 0x8e220000,
+] as const;
+
+/** The Comrade unit's coat update (EU 0x09A75048), masked. */
+export const COAT_SIGNATURE = [
+  0x27bd0000, 0xafbf0000, 0xafb20000, 0xafb10000, 0xafb00000, 0x00808021, 0x8c840000, 0x94820000,
+  0x18400000, 0x00009021, 0x0c000000, 0x02402821, 0x8e040000, 0x30510000, 0x02402821, 0x0c000000,
+] as const;
+
+/** The name plate's draw (EU 0x08841AB4), masked. */
+export const PLATE_SIGNATURE = [
+  0x27bd0000, 0xafbf0000, 0xafb50000, 0xafb40000, 0xafb30000, 0xafb20000, 0xafb10000, 0xafb00000,
+  0x00c09821, 0x94a60000, 0x90a30000, 0x00a0a021, 0x3c020000, 0x30c50000, 0x24420000, 0x00052880,
+] as const;
+
+/** The quest results step's awards (EU 0x088795F4), masked. */
+export const AWARD_SIGNATURE = [
+  0x27bd0000, 0xafbf0000, 0xafb70000, 0xafb60000, 0xafb50000, 0xafb40000, 0xafb30000, 0xafb20000,
+  0xafb10000, 0xafb00000, 0xa4800000, 0xa4800000, 0x24020000, 0xa4820000, 0x24020000, 0xa4820000,
+  0x00808021, 0x3c020000,
+] as const;
+
+/** Its Comrade award (EU 0x08879B5C), masked. */
+export const AWARD_TAIL_SIGNATURE = [
+  0x3c020000, 0x0c000000, 0x8c440000, 0x50400000, 0x8fbf0000, 0x3c020000, 0x0c000000, 0x8c440000,
+  0x00408021, 0x3c020000, 0x8c430000, 0x3c020000,
+] as const;
+
+/** The monster-taught skills' call (EU 0x0887512C), masked. */
+export const TAUGHT_SIGNATURE = [
+  0x0c000000, 0x8c440000, 0x10400000, 0x00000000, 0x3c020000, 0x0c000000, 0x8c440000, 0x00402821,
+  0x3c020000, 0x0c000000, 0x8c440000,
+] as const;
+
+/** The Comrade list's update (EU 0x09C20940), masked. */
+export const LIST_SIGNATURE = [
+  0x27bd0000, 0xafbf0000, 0xafb20000, 0xafb10000, 0xafb00000, 0x00808021, 0x3c020000, 0x0c000000,
+  0x8c440000, 0x92040000, 0x24050000, 0x10850000, 0x30510000, 0x24020000, 0x50820000, 0x82040000,
+  0x24030000, 0x50830000, 0x82020000, 0x50800000, 0x92020000, 0x10000000, 0x24020000, 0x14430000,
+  0x24070000, 0x82020000, 0x54400000, 0x24070000, 0x30a70000, 0x3c020000, 0x8c440000, 0x26050000,
+  0x0c000000, 0x02203021, 0x14400000, 0x00000000, 0x32230000, 0x30620000, 0x50400000, 0x30620000,
+] as const;
+
+/** The Comrade list's draw (EU 0x09C253E8), masked. */
+export const LIST_DRAW_SIGNATURE = [
+  0x27bd0000, 0x3c020000, 0xc4410000, 0xafbf0000, 0xafb30000, 0x3c020000, 0xafb20000, 0xafb10000,
+  0xc4400000, 0xafb00000, 0xe7a10000, 0x3c020000, 0xc4410000, 0xe7a00000, 0x3c020000, 0xc4400000,
+  0xe7a10000, 0x3c020000, 0xe7a00000, 0xc4400000, 0x3c020000, 0x8c430000, 0xe7a00000, 0x3c020000,
+] as const;
+
+/** The same in the Japanese discs' build, which copies the layouts as halfwords. */
+export const LIST_DRAW_SIGNATURE_JP = [
+  0x27bd0000, 0xafbf0000, 0xafb30000, 0xafb20000, 0xafb10000, 0x00808821, 0x3c020000, 0x94440000,
+  0xafb00000, 0x3c020000, 0x94430000, 0xa7a40000, 0x3c020000, 0x90440000, 0xa7a30000, 0x3c020000,
+  0x90430000, 0xa3a40000, 0x3c020000, 0x90440000, 0xa3a30000, 0x3c020000, 0x90430000, 0xa3a40000,
+] as const;
+
+/** Each build's draw: where its two prints are, and the `lui` and load of its layouts, in bytes. */
+const LIST_DRAWS = [
+  { signature: LIST_DRAW_SIGNATURE, none: 0x190, first: 0x1d0, lui: 0x4, load: 0x8 },
+  { signature: LIST_DRAW_SIGNATURE_JP, none: 0x180, first: 0x1c0, lui: 0x18, load: 0x1c },
+] as const;
+
+/** Its help box's draw (EU 0x09C25DA0), masked. */
+export const LIST_HELP_SIGNATURE = [
+  0x27bd0000, 0x7c041c20, 0xafbf0000, 0x30630000, 0x10600000, 0xafb00000, 0x30a30000, 0x24020000,
+  0x14620000, 0x00000000, 0x30c20000, 0x14400000, 0x00000000, 0x10000000, 0x24100000, 0x54600000,
+  0x24100000, 0x24100000,
+] as const;
+
+/** `spawn`'s call, and the `lui` and `lw` of its units, in words from the signature. */
+const SPAWN_CALL = 14;
+const SPAWN_UNITS_LUI = 13;
+const SPAWN_UNITS_LW = 15;
+/**
+ * How far into the name plate's draw the save's name is loaded (EU +0x338, JP
+ * +0x34C), and from that word to the `jal print` it's the argument of.
+ */
+const PLATE_SEARCH = 0x400;
+const PLATE_TEXT = 0xc;
+/** The Comrade award's start in the results step, in bytes from it. */
+const AWARD_TAIL = 0x568;
+/** The taught skills' call, in words from its signature. */
+const TAUGHT_CALL = 9;
+/** The list's calls and what pins them, in bytes from its start. */
+const LIST_INPUT = 0x80;
+const LIST_ROSTER = 0x13c;
+const LIST_NAME_LOAD = 0x1cc;
+const LIST_NAME = 0x1d0;
+/** In the layouts, in bytes: the name box's rows, and the list's `y`. */
+const NAME_ROWS = 0xa;
+const LIST_Y = 0x1a;
+/** The help box's `addiu $s0, $zero, 62`, in bytes from its draw. */
+const HELP_Y = 0x38;
+const HELP_Y_WORD = 0x2410003e;
+/** `ori $at, $at, 0x9BEC` (the roster's offset) and `ori $at, $at, 0xA210` (the name's). */
+const ROSTER_WORD = 0x34219bec;
+const NAME_WORD = 0x3421a210;
+
+export interface TwoComrades {
+  externs: Record<string, number>;
+  /** Its calls of hook 8, in `blob/two-comrades.c`'s order. */
+  calls: LoaderCall[];
+}
+
+interface Code {
+  buf: Buffer;
+  segment: Segment;
+  overlay?: LoadedOverlay;
+}
+
+const overlayCode = (overlay: LoadedOverlay): Code => {
+  const { reader, loadBase } = overlay.ovl;
+  return {
+    buf: reader.buf,
+    segment: { offset: 0, vaddr: loadBase, size: reader.buf.length },
+    overlay,
+  };
+};
+
+const at = (code: Code, vaddr: number) =>
+  code.buf.readUInt32LE(code.segment.offset + (vaddr - code.segment.vaddr));
+
+const find = (code: Code, signature: readonly number[]) =>
+  findUnique(code.buf, code.segment, [signature], maskImmediates)[0] ?? null;
+
+const isJal = (word: number) => word >>> 26 === 3;
+
+/** The one `jal` to `target` in `code`, or null. */
+function onlyCall(code: Code, target: number): number | null {
+  const found: number[] = [];
+  const { vaddr, size } = code.segment;
+  for (let pc = vaddr; pc + 4 <= vaddr + size; pc += 4) {
+    const w = at(code, pc);
+    if (isJal(w) && jumpTarget(w, pc) === target) found.push(pc);
+  }
+  return found.length === 1 ? found[0]! : null;
+}
+
+const call = (code: Code, pc: number): LoaderCall => ({
+  call: pc,
+  target: jumpTarget(at(code, pc), pc),
+  ...(code.overlay && { overlay: code.overlay }),
+});
+
+/** The game's calls and addresses on this disc, or why not. */
+export function prepareTwoComrades(
+  game: Pick<GameData, "eboot" | "gameTask" | "gameSub">,
+): TwoComrades | string {
+  const segment = game.eboot && codeSegment(game.eboot);
+  if (!game.eboot || !segment) return "the EBOOT wasn't loaded";
+  const eboot: Code = { buf: game.eboot, segment };
+  const task = overlayCode(game.gameTask);
+  const sub = overlayCode(game.gameSub);
+
+  const spawn = find(task, SPAWN_SIGNATURE);
+  const coat = find(task, COAT_SIGNATURE);
+  const coatCall = coat === null ? null : onlyCall(task, coat);
+  if (spawn === null || coatCall === null) return "this game's quest Comrade code doesn't match";
+
+  const plate = find(eboot, PLATE_SIGNATURE);
+  const plateCall = plate === null ? null : onlyCall(eboot, plate);
+  let text: number | null = null;
+  for (let k = 0; plate !== null && k < PLATE_SEARCH; k += 4) {
+    if (at(eboot, plate + k) === NAME_WORD) {
+      text = plate + k + PLATE_TEXT;
+      break;
+    }
+  }
+  if (plateCall === null || text === null || !isJal(at(eboot, text))) {
+    return "this EBOOT's name plates don't match";
+  }
+
+  const award = find(eboot, AWARD_SIGNATURE);
+  const awardCall = award === null ? null : onlyCall(eboot, award);
+  const tail = find(eboot, AWARD_TAIL_SIGNATURE);
+  const taught = find(eboot, TAUGHT_SIGNATURE);
+  if (award === null || awardCall === null || tail !== award + AWARD_TAIL || taught === null) {
+    return "this EBOOT's Comrade awards don't match";
+  }
+
+  const list = find(sub, LIST_SIGNATURE);
+  if (
+    list === null ||
+    at(sub, list + LIST_ROSTER) !== ROSTER_WORD ||
+    at(sub, list + LIST_NAME_LOAD) !== NAME_WORD ||
+    !isJal(at(sub, list + LIST_INPUT)) ||
+    !isJal(at(sub, list + LIST_NAME))
+  ) {
+    return "this game's Comrade list doesn't match";
+  }
+
+  let draw: number | null = null;
+  let form: (typeof LIST_DRAWS)[number] = LIST_DRAWS[0];
+  for (const f of LIST_DRAWS) {
+    const found = find(sub, f.signature);
+    if (found !== null) [draw, form] = [found, f];
+  }
+  const drawCall = draw === null ? null : onlyCall(sub, draw);
+  const help = find(sub, LIST_HELP_SIGNATURE);
+  if (
+    draw === null ||
+    drawCall === null ||
+    !isJal(at(sub, draw + form.none)) ||
+    !isJal(at(sub, draw + form.first)) ||
+    help === null ||
+    at(sub, help + HELP_Y) !== HELP_Y_WORD
+  ) {
+    return "this game's Comrade list windows don't match";
+  }
+  const layouts = luiLwAddress(at(sub, draw + form.lui), at(sub, draw + form.load));
+
+  const calls: LoaderCall[] = [
+    { ...call(task, spawn + SPAWN_CALL * 4), site: "rf_comrades_site" },
+    call(task, coatCall),
+    call(eboot, plateCall),
+    call(eboot, text),
+    call(eboot, awardCall),
+    call(eboot, taught + TAUGHT_CALL * 4),
+    call(sub, list + LIST_INPUT),
+    call(sub, list + LIST_NAME),
+    call(sub, drawCall),
+    call(sub, draw + form.none),
+    call(sub, draw + form.first),
+  ];
+  return {
+    externs: {
+      rf_comrades_units: luiLwAddress(
+        at(task, spawn + SPAWN_UNITS_LUI * 4),
+        at(task, spawn + SPAWN_UNITS_LW * 4),
+      ),
+      rf_comrades_award_tail: tail,
+      rf_comrades_name_rows: layouts + NAME_ROWS,
+      rf_comrades_list_y: layouts + LIST_Y,
+      rf_comrades_help_y: help + HELP_Y,
+    },
+    calls,
+  };
+}
+
+export const twoComradesObjects = () => decodeObjects(TWO_COMRADES_OBJECTS);

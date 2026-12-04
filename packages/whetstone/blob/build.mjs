@@ -44,6 +44,7 @@ const BLOBS = {
   questEnd: [["quest-end.c"], "src/blob"],
   photo: [["photo.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
   lightSensitivity: [["light-sensitivity.c"], "src/blob"],
+  twoComrades: [["two-comrades.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
   linkTest: [["link-test.c"], "test"],
   demo: [["test/demo.c"], "test"],
   commonTest: [["test/common-a.c", "test/common-b.c"], "test", ["-fcommon"]],

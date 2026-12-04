@@ -102,6 +102,7 @@ const FELYNE = [
   "Big Barrel",
   "Second Helpings",
   "Watchful Eye",
+  "Second Comrade",
 ];
 
 /**
