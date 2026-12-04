@@ -13,10 +13,10 @@ import {
   UNPAUSE_AT,
   PAUSE_AT,
   dimWords,
+  dimsPause,
   findPauseSites,
   findPhotoSites,
   patchDim,
-  pauseUses,
   photoObjects,
 } from "../src/patches/photo.js";
 import { Cpu } from "./mips-cpu.js";
@@ -113,21 +113,15 @@ test("the pause is found where photo mode's own code isn't", () => {
 test("the dimming is patched for photo mode's code and for the Hunter's Pact", () => {
   const off = { loader: true, lean: false, photo: true, photoOn: false, pact: false };
   // The START menu entry can turn photo mode on, so its code is in.
-  assert.deepEqual(pauseUses(off), { photoLinked: true, dim: true });
+  assert.equal(dimsPause(off), true);
   const lean = { ...off, lean: true };
-  assert.deepEqual(pauseUses(lean), { photoLinked: false, dim: false });
-  assert.deepEqual(pauseUses({ ...lean, photoOn: true }), { photoLinked: true, dim: true });
+  assert.equal(dimsPause(lean), false);
+  assert.equal(dimsPause({ ...lean, photoOn: true }), true);
   // The pact stops the game without photo mode's code.
-  assert.deepEqual(pauseUses({ ...lean, pact: true }), { photoLinked: false, dim: true });
-  assert.deepEqual(pauseUses({ ...off, photo: false, pact: true }), {
-    photoLinked: false,
-    dim: true,
-  });
+  assert.equal(dimsPause({ ...lean, pact: true }), true);
+  assert.equal(dimsPause({ ...off, photo: false, pact: true }), true);
   // No code loader, no blob to stop the game.
-  assert.deepEqual(pauseUses({ ...off, photoOn: true, pact: true, loader: false }), {
-    photoLinked: false,
-    dim: false,
-  });
+  assert.equal(dimsPause({ ...off, photoOn: true, pact: true, loader: false }), false);
 });
 
 test("the patched dimming draws for the game's pause only, and keeps the frame", () => {

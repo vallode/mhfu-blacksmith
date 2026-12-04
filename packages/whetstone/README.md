@@ -40,10 +40,13 @@ the original is never written to. A dry run returns the log only.
 the code loader. It's deterministic: the same disc and settings give the
 same disc. A mod with blob code describes itself in its patch file as a
 `LoaderFeature` (`improvePips` in `src/patches/improve-pips.ts`), and
-`applyMods` goes through its lists of them (`MENU_FEATURES`, grouped by what
-goes in between); most are still wired up there one by one. One the START
-menu's window switches (`inGame`: `hideHelmet` in `src/patches/helmet.ts`)
-goes in even when it's off. A Whetstone settings string is "WS" plus base64url JSON of the
+`applyMods` goes through its lists of them, grouped by what goes in between:
+`MENU_FEATURES` hook the START menus' calls and go in and out with
+Whetstone's entry there, and `STANDALONE_FEATURES` (`monsterHp` in
+`src/patches/monster-hp.ts`) go in without it. The mods that depend on each
+other, or work without the loader, are still wired up there one by one. One
+the START menu's window switches (`inGame`: `hideHelmet` in
+`src/patches/helmet.ts`) goes in even when it's off. A Whetstone settings string is "WS" plus base64url JSON of the
 version (`WHETSTONE_VERSION`, `src/version.ts`) and every option that
 isn't its default.
 

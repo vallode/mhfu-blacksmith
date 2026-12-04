@@ -64,6 +64,7 @@ import { OVL_HEADER_SIZE, type OvlFile } from "mhfu-extract/src/container/ovl.js
 import { locateMonsterChunks } from "mhfu-extract/src/monsters/hitzones.js";
 import { decodeObjects } from "../blob/link.js";
 import { MONSTER_HP_OBJECTS } from "../blob/monster-hp-object.js";
+import type { LoaderFeature } from "../mods.js";
 import { findUnique, hiLo, jumpTarget, maskImmediates, maskWord, type Segment } from "./mips.js";
 
 export const MONSTER_HP_MODES = ["off", "painted", "always"] as const;
@@ -316,3 +317,22 @@ export function findMonsterHpExterns(
 }
 
 export const monsterHpObjects = () => decodeObjects(MONSTER_HP_OBJECTS);
+
+export const monsterHp: LoaderFeature = {
+  title: "Monster health",
+  on: (settings) => settings["hud.monsterHp"] !== "off",
+  inGame: true,
+  prepare: ({ game, settings, sites }) => {
+    if (typeof sites === "string") return sites;
+    const { ovl } = game.gameTask;
+    const externs = findMonsterHpExterns(
+      game.eboot!,
+      sites.segment,
+      sites.gauges,
+      ovl.reader.buf,
+      ovl,
+      settings["hud.monsterHp"],
+    );
+    return typeof externs === "string" ? externs : { objects: monsterHpObjects(), externs };
+  },
+};
