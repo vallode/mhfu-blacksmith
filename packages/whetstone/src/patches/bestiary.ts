@@ -58,9 +58,8 @@ import { BESTIARY_TEXT } from "../bestiary-text.js";
 import { BESTIARY_OBJECTS } from "../blob/bestiary-object.js";
 import { decodeObjects } from "../blob/link.js";
 import type { GameData } from "../game/load.js";
+import type { LoaderCall, LoaderFeature } from "../mods.js";
 import { monsterNames } from "../names.js";
-import type { Report } from "../report.js";
-import type { HookCall } from "./game-hooks.js";
 import { codeSegment, findUnique, jumpTarget, maskImmediates } from "./mips.js";
 
 /**
@@ -251,7 +250,7 @@ export const LIST_DRAW_CALL = 0xb0;
  * can't be found. The game makes them only from the START menu, with a save
  * loaded.
  */
-export function findMonsterListCalls(eboot: Buffer): HookCall[] | string {
+export function findMonsterListCalls(eboot: Buffer): LoaderCall[] | string {
   const segment = codeSegment(eboot);
   if (!segment) return "the EBOOT isn't an ELF";
   const at = (vaddr: number) => eboot.readUInt32LE(segment.offset + (vaddr - segment.vaddr));
@@ -266,17 +265,19 @@ export function findMonsterListCalls(eboot: Buffer): HookCall[] | string {
   if (!jal(draw + COMBO_DRAW_CALL) || !jal(draw + LIST_DRAW_CALL)) {
     return "this EBOOT's Reference doesn't draw the Monster List as expected";
   }
-  return [reference + LIST_RUN_CALL, draw + LIST_DRAW_CALL].map((call) => ({
-    call,
-    target: jumpTarget(at(call), call),
-  }));
+  const run = reference + LIST_RUN_CALL;
+  const drawn = draw + LIST_DRAW_CALL;
+  return [
+    { call: run, target: jumpTarget(at(run), run), site: "rf_bestiary_site" },
+    { call: drawn, target: jumpTarget(at(drawn), drawn) },
+  ];
 }
 
 export interface Bestiary {
   /** `rf_bestiary`. */
   data: Buffer;
   /** Hook 8's calls (`findMonsterListCalls`): the list's run, then its draw. */
-  calls: HookCall[];
+  calls: LoaderCall[];
   monsters: number;
   described: number;
 }
@@ -377,11 +378,27 @@ export function prepareBestiary(game: GameData): Bestiary | string {
 
 export const bestiaryObjects = () => decodeObjects(BESTIARY_OBJECTS);
 
-export const bestiaryReport = (b: Bestiary): Report => ({
+export const bestiary: LoaderFeature = {
   title: "Bestiary",
-  notes: [
-    "The Monster List (START, Reference) becomes a Bestiary: a monster book, by family, with each monster's description, hunts, weaknesses, a cutaway of its hitzones and its status tolerances.",
-  ],
-  lines: [],
-  summary: `Bestiary: ${b.monsters} monsters, ${b.described} with the game's description (${b.data.length} bytes)`,
-});
+  on: (settings) => settings["monsterList.bestiary"],
+  goesWith: "the START menu's hook calls",
+  prepare: ({ game }) => {
+    const found = prepareBestiary(game);
+    if (typeof found === "string") return found;
+    const { data, calls, monsters, described } = found;
+    return {
+      objects: bestiaryObjects(),
+      externs: {},
+      data: { rf_bestiary: data },
+      calls,
+      report: {
+        title: "Bestiary",
+        notes: [
+          "The Monster List (START, Reference) becomes a Bestiary: a monster book, by family, with each monster's description, hunts, weaknesses, a cutaway of its hitzones and its status tolerances.",
+        ],
+        lines: [],
+        summary: `Bestiary: ${monsters} monsters, ${described} with the game's description (${data.length} bytes)`,
+      },
+    };
+  },
+};
