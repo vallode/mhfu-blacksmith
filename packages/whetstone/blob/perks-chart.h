@@ -492,7 +492,7 @@ static const perk_t perks[PERKS] = {
      {{G_MILESTONE, 40, CT_PACT_MARKS, "Pact marks"}, {0, 0, 0, 0}}, 0},
     {"Deep Pockets", "Pacts that pay quest rewards draw one more.", 910, 628, 672, 241, SMALL, 0, 20000,
      {{G_MILESTONE, 100, CT_PACT_MARKS, "Pact marks"}, {0, 0, 0, 0}}, 0},
-    {"Armory", "Medium pacts can pay a weapon or armor piece.", 213, 686, 710, 242, NOTABLE, 0, 39000,
+    {"Armory", "Pacts pay a weapon or armor piece more often.", 213, 686, 710, 242, NOTABLE, 0, 39000,
      {{G_MILESTONE, 200, CT_PACT_MARKS, "Pact marks"}, {0, 0, 0, 0}}, 0},
     {"Master's Due", "Pacts pay a grade up; hard pacts pay twice.", 214, 760, 752, 243, KEYSTONE, 0, 78000,
      {{G_MILESTONE, 600, CT_PACT_MARKS, "Pact marks"}, {0, 0, 0, 0}}, 0},

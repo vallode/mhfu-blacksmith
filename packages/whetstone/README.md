@@ -1393,11 +1393,11 @@ in a window. So a gathering quest draws from one cart, frail and weary,
 and the blade pacts.
 Each penalty's weight picks its reward:
 
-| Weight | Rewards                                                                         |
-| ------ | ------------------------------------------------------------------------------- |
-| 1      | zenny (half), quest rewards +1, 3 to 10 of a common item                        |
-| 2      | zenny (as much), quest rewards +2, 2 to 5 of an uncommon item                   |
-| 3      | zenny (twice), quest rewards +3, 1 to 3 of a rare item, a weapon or armor piece |
+| Weight | Rewards                                                       |
+| ------ | ------------------------------------------------------------- |
+| 1      | zenny (half), quest rewards +1, 3 to 10 of a common item      |
+| 2      | zenny (as much), quest rewards +2, 2 to 5 of an uncommon item |
+| 3      | zenny (twice), quest rewards +3, 1 to 3 of a rare item        |
 
 Zenny is a share of what the quest pays, but at least a set amount for its
 rank, so quests that pay little are still worth a pact. The window shows
@@ -1409,13 +1409,27 @@ the amount:
 | High | 2000 / 4000 / 8000            |
 | G    | 4000 / 8000 / 15000           |
 
-Items and equipment come up twice as often as the rest. No two pacts in a
-window pay zenny or quest rewards alike (the jackpot below aside, which pays
-zenny on top of its item), or give the same item or piece. A piece the
-hunter already has (the same one in the equipment box, worn pieces
-included) weighs a tenth of a new one (`HAD_ODDS`): it's in one card's draw
-in 10, so once every piece for the quest's stars is owned, pacts mostly pay
-something else.
+A piece of equipment is worth several hunts' materials, so it's rolled for
+first, at odds of its own (`piece_percent`), by the penalty's own weight,
+which Master's Due doesn't raise. A window has one piece at most:
+
+| Weight      | 1   | 2   | 3   |
+| ----------- | --- | --- | --- |
+| A piece     | 1%  | 3%  | 20% |
+| With Armory | 2%  | 8%  | 25% |
+
+Otherwise items come up twice as often as zenny or quest rewards. No two
+pacts in a window pay zenny or quest rewards alike (the jackpot below aside,
+which pays zenny on top of its item), or give the same item. Where the quest
+has no item left of a pact's grade, it pays one of the grade below's, twice
+as many. No doubling passes the item's `demandCaps`.
+
+A piece comes from the hunted monsters' own parts, from the rest of what the
+quest gives, or from every piece that fits, weighted 70, 30 and 10 (`from`);
+where a card's choice has none, the next takes its place. A piece the hunter
+already has (the same one in the equipment box, worn pieces included) weighs
+a tenth of a new one (`HAD_ODDS`): it's in one card's draw in 10, so once
+every piece for the quest's stars is owned, pacts mostly pay something else.
 
 About one window in 10, on a quest with a large monster, the last pact is
 a jackpot, its card edged in gold with a gleam crossing it and its penalty
@@ -1455,11 +1469,11 @@ island ("Guild perks"), whose perks the pact reads as
 it draws each window: zenny a quarter higher; jackpots one window in 8, in
 6, or every window with a large monster; a jackpot outlasting the first
 faint (its speed bonus goes instead); one more of an item or jackpot item,
-one more quest reward draw; pieces from medium pacts; every pact a grade
+one more quest reward draw; pieces more often; every pact a grade
 up, a hard one paying twice (its zenny and items); □ to draw the chosen
 card again once a quest, which with Gambler's Eye can turn up a jackpot at
 the window's jackpot odds; and R to turn a card's reward to another kind
-it could pay (not a jackpot's). The bottom strip shows □ and R where
+it could pay (never equipment, and not a jackpot's). The bottom strip shows □ and R where
 they're owned, in place of the D-pad's hint. Completing a quest with a
 pact sealed adds each kept pact's weight to the save's pact marks (a kept
 jackpot 6, and one to the jackpots kept), which gate the island's perks. A
@@ -1534,16 +1548,45 @@ file, marks those items (`tie_quest`, from `rf_pact_drops`: each species'
 drops by rank), and offers one of them. The pool (`tiedItems`, whatever
 rank an item is first found at) holds every item any quest at that rank can
 be tied to; the blob picks this quest's own, and only those. Where the
-quest has none for a grade that fits, it offers no item reward at all
-(zenny or more draws, and equipment for a hard pact), never another
-quest's item and never one no quest is tied to. Gathering quests tie only
-their reward tables. On the FUC disc every one of Low Rank Tigrex's parts
+quest has none for a grade, nor for the one below, it offers no item reward
+at all, never another quest's item and never one no quest is tied to.
+
+On a gathering quest (any delivery, header `+0x4C` 2), the quest's own are
+what its gathering points give instead: `tie_gathered` reads the points of
+every area (header `+0x1C`, an offset an area; the map's areas are
+`rf_pact_areas`) and the item tables they use (`+0x24`). Ten cards in 11
+pay only those items, and equipment made from them with no monster's parts;
+the rest can pay anything the quest is tied to, its large monsters' drops
+included. No gathering point in High or G Rank gives much as rare as a
+monster's plate, so a hard penalty there pays a pile instead: 4 to 10 of
+something gathered, worth at least a third of the grade's value
+(`PILE_AMOUNTS`; Firecell Stone ×7, Mellanje Ore ×10). Only gathering
+quests pay those. Its jackpots pay a gathered item too, of the middle grade where
+none is in the hardest. On the FUC disc every one of Low Rank Tigrex's parts
 is in the pool, and none of its hunts offers another monster's.
 
 Equipment comes from the quest's rank (Low, High or G), drawn per seed on
 a randomfu disc (one fixed draw on Whetstone's own, `pactFeature`):
-weapons and armor of that rank's rarities (armor both sexes can wear), up
-to 12 pieces a rarity. A piece also has to fit the quest's stars: the
+weapons and armor of that rank's rarities (armor both sexes can wear). The
+pool holds 3 pieces for each quest made from its own materials (10 for a
+gathering quest), or all there are (`relatedPieces`), and at least 12 of
+each rarity, whatever they're made from. Those 3 are ones whose recipes take
+most from the quest, and made from its monsters' own parts where there are
+enough. A monster's own parts are what at most two species drop at the rank
+(`ownParts`, marked in `rf_pact_drops`): Rathalos Scale, not Monster Bone+.
+A piece that takes several monsters' parts is the one's it takes most of. A
+slaying of
+something else isn't about a large monster that happens to be there. A piece is made from a hunt's
+materials when its crafting or upgrade recipe, as randomfu's shuffles left
+it, takes something the quest's items are tied to (above) that at most a
+tenth of the rank's quests give: Tigrex parts count, ores and bones half the
+board pays don't. It's a gathering quest's when its recipes take something
+the quest's points give and nothing only monsters drop. Each piece carries
+up to 2 such materials for hunts and 2 for gathering quests, marked
+(`rf_pact_materials`), which the blob checks against the quest's. The few hunts with nothing made from what they give offer any
+piece that fits.
+
+A piece also has to fit the quest's stars: the
 quest's place among its rank's star levels on the disc is its place among
 the rank's rarities (Low 1-5, High 6-8, G 9-10), and a piece is that
 rarity or the next. On the FUC disc:
@@ -1562,7 +1605,7 @@ general store's for what it sells, and on the same scale for materials:
 Iron Ore 600, Rathalos Plate 48500). Each grade aims at a value per rank,
 and an item is in it if some amount within the grade's range comes within
 60% to 160% of that value. So a hard penalty never pays a pile of
-something cheap, and a light one never a plate. An item can be in more
+something cheap (but for what's gathered on a gathering quest, above), and a light one never a plate. An item can be in more
 than one grade, in different amounts. Items with no price (supplies,
 Commendations) or that don't stack (eggs) are never rewards.
 
@@ -2361,11 +2404,11 @@ hard 3, a jackpot 6), and some jackpots kept too:
 | Fate's Favour | 600 marks, 10 jackpots | a jackpot in every window with a large monster           |
 | Heavy Haul    | 40 marks               | an item pact or jackpot gives one more                   |
 | Deep Pockets  | 100 marks              | more quest rewards draw one more                         |
-| Armory        | 200 marks              | medium pacts can pay a weapon or armor piece             |
+| Armory        | 200 marks              | pacts pay a weapon or armor piece more often             |
 | Master's Due  | 600 marks              | every pact pays a grade up, a hard one twice over        |
 | Second Look   | 40 marks               | □ draws the chosen card again, once a quest              |
 | Gambler's Eye | 200 marks, 1 jackpot   | a card drawn again can be a jackpot                      |
-| Your Terms    | 500 marks              | R turns a card's reward to another it could pay          |
+| Your Terms    | 500 marks              | R turns a card's reward to another, never equipment      |
 
 Where no other penalty fits the quest, as on a gunner's gathering quest
 (three in all), Second Look draws the card another reward instead.

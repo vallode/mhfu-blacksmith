@@ -33,7 +33,7 @@
 import type { ParsedQuest } from "./parser.js";
 
 /** Areas per map, from `quest.hexpat`'s `GatherNodes` count. */
-const MAP_AREAS: Record<number, number> = {
+export const MAP_AREAS: Record<number, number> = {
   1: 7,
   2: 13,
   3: 12,

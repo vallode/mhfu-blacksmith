@@ -161,7 +161,7 @@ enum {
   RF_PACT_FATE,      /* Fate's Favour: a jackpot in every window */
   RF_PACT_HAUL,      /* Heavy Haul: items one more */
   RF_PACT_POCKETS,   /* Deep Pockets: quest rewards one more draw */
-  RF_PACT_ARMORY,    /* Armory: medium pacts pay pieces */
+  RF_PACT_ARMORY,    /* Armory: pieces more often */
   RF_PACT_DUE,       /* Master's Due: a grade up, hard pacts twice */
   RF_PACT_LOOK,      /* Second Look: a redraw a quest */
   RF_PACT_GAMBLER,   /* Gambler's Eye: a redraw can be a jackpot */
