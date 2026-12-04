@@ -88,10 +88,19 @@
  * discs.
  */
 import type { OvlFile } from "mhfu-extract/src/container/ovl.js";
+import { BinaryReader } from "mhfu-extract/src/binary/reader.js";
 import { displayRarity, rankFromRarity } from "mhfu-extract/src/emit/common.js";
 import { HUNTER_TYPE_BITS } from "mhfu-extract/src/emit/armor.js";
-import type { ArmorSlot } from "mhfu-extract/src/tables/armor.js";
+import { MAP_AREAS, readGatheringItems } from "mhfu-extract/src/quests/gathering.js";
+import { parseQuest, readObjectives, type ParsedQuest } from "mhfu-extract/src/quests/parser.js";
+import { ARMOR_SLOTS, type ArmorSlot } from "mhfu-extract/src/tables/armor.js";
 import { ITEM_ENTRY_SIZE } from "mhfu-extract/src/tables/offsets.js";
+import {
+  readEquipmentCreate,
+  readEquipmentUpgrade,
+  type CraftMaterial,
+} from "mhfu-extract/src/tables/recipes.js";
+import type { TableAddressResolver } from "mhfu-extract/src/tables/resolver.js";
 import { decodeObjects } from "../blob/link.js";
 import { MONSTERS_OBJECTS } from "../blob/monsters-object.js";
 import { PACT_OBJECTS } from "../blob/pact-object.js";
@@ -110,7 +119,6 @@ import type { GameData } from "../game/load.js";
 import { readArmorPieces, pieceName } from "../game/armor.js";
 import { capturableMonsters } from "../game/capturable.js";
 import { readMonsterDrops } from "../game/monster-rewards.js";
-import { collectQuestRewardSlots } from "../game/quest-rewards.js";
 import { collectRecipeSlots } from "../game/recipes.js";
 import { collectWeaponStats } from "../game/weapons.js";
 import type { Edits } from "../edits.js";
@@ -247,13 +255,35 @@ export const pactObjects = () => [
 export const POOL_KINDS = 4;
 const POOL_BANDS: readonly Band[] = ["low", "high", "g"];
 const SPAN_BYTES = 4;
-const ENTRY_BYTES = 8;
+const ITEM_BYTES = 2;
+const PIECE_BYTES = 3;
+/** An item's limit past this is none: no pact gives as many. */
+const MOST_LIMIT = 31;
 /** An item reward's entry type; equipment has the equipment box's. */
 const ITEM_TYPE = 0xff;
-/** Equipment pieces per rarity, at most. */
+/** Equipment pieces per rarity, at least (where the game has them). */
 const EQUIPMENT_PER_RARITY = 12;
+/** Pieces made from a quest's own materials the pool holds for it, where the game has them. */
+export const RELATED_PIECES = 3;
+/** The same for a gathering quest: more, as they all share the same few dozen. */
+export const GATHERED_PIECES = 10;
+/** A piece serves a quest when its recipe takes nearly as much from it as the last of the best it needs. */
+const SHARE_NEAR = 0.6;
+/** Pieces per rank drawn for that, at most: room for `EQUIPMENT_PER_RARITY` of every rarity is left. */
+const RELATED_PER_RANK = 180;
+/** Materials kept for a piece, at most: `blob/pact.c`'s too. */
+export const PIECE_MATERIALS = 4;
+/** Marks a piece's material as a gathering quest's (`blob/pact.c`). */
+export const GATHERED = 0x8000;
+/** Gathered materials kept for a piece, at most: the rest are for hunts, which read only unmarked ones. */
+const GATHERED_MATERIALS = 2;
+/**
+ * A material is distinctive when at most this share of its rank's quests
+ * give it: Rathalos Plate, not the ores and bones half the board pays.
+ */
+const DISTINCTIVE_SHARE = 0.1;
 /** Equipment pieces per rank, at most: `blob/pact.c`'s `had` bits. */
-export const RANK_PIECES = 128;
+export const RANK_PIECES = 256;
 /**
  * At most this share of what every recipe needs of an item, in one reward
  * (jackpots too, `blob/pact.c`): a niche material never comes in a pile
@@ -285,6 +315,19 @@ export const GRADE_AMOUNTS: readonly (readonly [number, number])[] = [
   [2, 5],
   [1, 3],
 ];
+/**
+ * How many of something gathered a hard penalty on a gathering quest gives,
+ * where `GRADE_AMOUNTS` of it aren't worth enough: High and G Rank's points
+ * give nothing as rare as a monster's plate. Always more than grade 3's own
+ * amounts, which is how `blob/pact.c` tells them (`MOST_RARE`).
+ */
+export const PILE_AMOUNTS = [4, 10] as const;
+/** The least of grade 3's value such a pile is worth. */
+const PILE_WORTH = 1 / 3;
+/** A monster's own parts: those at most this many species drop at a rank. */
+const OWN_SPECIES = 2;
+/** Marks them in `rf_pact_drops` (`blob/pact.c`). */
+export const OWN = 0x8000;
 /** How far a reward's worth may stray from its grade's value, either way. */
 const VALUE_SPREAD = [0.6, 1.6] as const;
 /** Longest name, in bytes (names are ASCII). */
@@ -310,6 +353,17 @@ export interface PoolEquipment {
   rarity: number;
   /** `HunterType` bits, for armor: pieces both sexes can wear go in the pool. */
   bits?: number;
+  /** Every item its crafting and upgrade recipes take. */
+  materials?: Iterable<number>;
+}
+
+/** A quest as the pact reads it: its tier, and the items it's tied to (`blob/pact.c`, `tie_quest`). */
+export interface PactQuest extends Tier {
+  items: ReadonlySet<number>;
+  /** A gathering quest's: what its gathering points give (`tie_gathered`), in place of `items` for its equipment. */
+  gathered?: ReadonlySet<number>;
+  /** A hunt's: its monsters' own parts (`ownParts`), which its equipment is made from first. */
+  own?: ReadonlySet<number>;
 }
 
 /** An item's price (`ItemTable.priceField`) and carry limit, from the item table. */
@@ -363,6 +417,15 @@ export function rewardAmount(item: ItemValue, value: number, grade: number): num
   return worth >= value * VALUE_SPREAD[0] && worth <= value * VALUE_SPREAD[1] ? amount : null;
 }
 
+/** As `rewardAmount`, for a gathering quest's hard penalties: a pile of something gathered (`PILE_AMOUNTS`). */
+export function pileAmount(item: ItemValue, value: number): number | null {
+  const [least, most] = PILE_AMOUNTS;
+  if (item.price <= 0) return null;
+  const top = Math.min(most, item.carry, item.most ?? Infinity);
+  const amount = Math.min(top, Math.round(value / item.price));
+  return amount >= least && amount * item.price >= value * PILE_WORTH ? amount : null;
+}
+
 export interface PactPoolEntry {
   id: number;
   type: number;
@@ -372,6 +435,8 @@ export interface PactPoolEntry {
   most?: number;
   /** A piece's rarity, as shown (`displayRarity`). */
   rarity?: number;
+  /** A piece's materials that tie it to quests: distinctive ones, and gathered ones marked `GATHERED`. */
+  materials?: readonly number[];
 }
 
 /** The reward pool, by band and kind (items of grade 1 to 3, then equipment). */
@@ -392,13 +457,130 @@ const ascii = (name: string) =>
     .replace(/[^\x20-\x7e]/g, "")
     .slice(0, NAME_BYTES);
 
+/** How many of a rank's `quests` give each of the materials few of them do (`DISTINCTIVE_SHARE`). */
+function distinctiveMaterials(quests: readonly PactQuest[]): Map<number, number> {
+  const given = new Map<number, number>();
+  for (const { items } of quests) for (const id of items) given.set(id, (given.get(id) ?? 0) + 1);
+  const most = Math.max(1, quests.length * DISTINCTIVE_SHARE);
+  return new Map([...given].filter(([, n]) => n <= most));
+}
+
+/**
+ * The hunted monsters' own parts that say whose piece it is: of those in its
+ * recipes, the monster's with the most. Kaiser Crown takes a Rathalos Plate,
+ * but is Teostra's.
+ */
+function mainParts(materials: ReadonlySet<number>, hunts: readonly ReadonlySet<number>[]) {
+  const most = new Map<number, number>();
+  for (const own of hunts) {
+    const taken = [...own].filter((id) => materials.has(id));
+    // A hunt of two monsters has both's parts: the hunt of one of them counts.
+    for (const id of taken) most.set(id, Math.min(most.get(id) ?? Infinity, taken.length));
+  }
+  const top = Math.max(...most.values());
+  return new Set([...most].filter(([, n]) => n === top).map(([id]) => id));
+}
+
+/**
+ * What ties a piece to its rank's quests. For gathering quests, of a piece
+ * with nothing only monsters drop (`dropped`, and not in `gathered`, any
+ * rank's): up to two materials the rank's points give (`points`, how many
+ * quests give each), marked `GATHERED`. For hunts, as many of the hunted
+ * monsters' own parts (`mainParts`), then its other distinctive ones. The
+ * fewest quests' come first of each, and one that's both is there twice.
+ */
+function tyingMaterials(
+  materials: ReadonlySet<number>,
+  distinctive: ReadonlyMap<number, number>,
+  points: ReadonlyMap<number, number>,
+  gathered: ReadonlySet<number>,
+  dropped: ReadonlySet<number>,
+  hunts: readonly ReadonlySet<number>[],
+): number[] {
+  const all = [...materials];
+  const parts = mainParts(materials, hunts);
+  const isPart = (id: number) => hunts.some((own) => own.has(id));
+  const own = all
+    .filter((id) => parts.has(id) || (distinctive.has(id) && !isPart(id)))
+    .sort(
+      (a, b) =>
+        Number(parts.has(b)) - Number(parts.has(a)) ||
+        (distinctive.get(a) ?? Infinity) - (distinctive.get(b) ?? Infinity) ||
+        a - b,
+    );
+  const picked = all.some((id) => dropped.has(id) && !gathered.has(id))
+    ? []
+    : all
+        .filter((id) => points.has(id))
+        .sort((a, b) => points.get(a)! - points.get(b)! || a - b)
+        .slice(0, GATHERED_MATERIALS);
+  return [
+    ...picked.map((id) => id | GATHERED),
+    ...own.slice(0, PIECE_MATERIALS - GATHERED_MATERIALS),
+  ];
+}
+
+/**
+ * Pieces of `gear` such that each quest has `RELATED_PIECES` (a gathering quest `GATHERED_PIECES`) that fit its
+ * stars and are made from its materials, and as many made from its monsters' own parts, or all there are: each time the one
+ * that serves the most quests still short, the first in `gear` of equals. A
+ * quest's are the ones whose recipes take most from it, as far as it needs.
+ */
+function relatedPieces<T extends { rarity: number; materials: readonly number[]; recipe: number }>(
+  gear: readonly T[],
+  quests: readonly PactQuest[],
+  levels: Buffer,
+): Set<T> {
+  const short = quests.flatMap((q) => {
+    const level = levels[levelAt(q)]!;
+    const made = (from: (id: number) => boolean, need: number) => {
+      const fits = gear
+        .filter((e) => e.rarity >= (level & 15) && e.rarity <= level >> 4)
+        .map((e) => ({ e, share: e.materials.filter(from).length / e.recipe }))
+        .filter(({ share }) => share > 0)
+        .sort((a, b) => b.share - a.share);
+      const least = (fits[Math.min(need, fits.length) - 1]?.share ?? 0) * SHARE_NEAR;
+      return {
+        fits: new Map(fits.filter(({ share }) => share >= least).map(({ e, share }) => [e, share])),
+        need,
+      };
+    };
+    const { items, gathered, own } = q;
+    if (gathered) {
+      return [made((id) => (id & GATHERED) !== 0 && gathered.has(id & ~GATHERED), GATHERED_PIECES)];
+    }
+    const related = made((id) => items.has(id), RELATED_PIECES);
+    if (!own) return [related];
+    const parts = made((id) => own.has(id), RELATED_PIECES);
+    return parts.fits.size < RELATED_PIECES ? [parts, related] : [parts];
+  });
+  const taken = new Set<T>();
+  while (taken.size < RELATED_PER_RANK) {
+    const serves = new Map<T, number>();
+    for (const { fits, need } of short) {
+      if (need > 0) for (const [e, share] of fits) serves.set(e, (serves.get(e) ?? 0) + share);
+    }
+    let best: T | undefined;
+    for (const e of gear) {
+      if ((serves.get(e) ?? 0) > (best ? serves.get(best)! : 0)) best = e;
+    }
+    if (!best) break;
+    taken.add(best);
+    for (const q of short) if (q.fits.delete(best)) q.need--;
+  }
+  return taken;
+}
+
 /**
  * The pact's rewards for each rank: the items some quest at that rank can be
  * tied to (`tiedItems`), in three grades by what they're worth
  * (`GRADE_VALUES`, in the amounts `GRADE_AMOUNTS` allows, and no more than
- * `demand` lets one reward give), and equipment of that rank's rarities,
- * some of each rarity, by rarity (the blob offers those that fit the quest's
- * stars, `pactLevels`). An item can be in more than one grade, in different
+ * `demand` lets one reward give), and equipment of that rank's rarities, by
+ * rarity: pieces made from what each of `quests` gives (`relatedPieces`),
+ * and some of each rarity whatever they're made from (the blob offers those
+ * that fit the quest's stars, `pactLevels`, and mostly the related ones).
+ * `dropped` is every item monsters drop: a piece that takes one no gathering
+ * quest gives isn't a gathering quest's. An item can be in more than one grade, in different
  * amounts. The blob offers only the current quest's own tied items
  * (`blob/pact.c`, `tie_quest`), never another quest's nor one no quest is
  * tied to.
@@ -409,18 +591,30 @@ export function pactPool(
   rng: Rng,
   demand: ReadonlyMap<number, number> = new Map(),
   tied: ReadonlyMap<Band, ReadonlySet<number>> = new Map(),
+  quests: readonly PactQuest[] = [],
+  dropped: ReadonlySet<number> = new Set(),
 ): PactPool {
+  const gathered = new Set(quests.flatMap((q) => [...(q.gathered ?? [])]));
+  const levels = pactLevels(quests);
   const { male, female } = HUNTER_TYPE_BITS;
   const drawable = (id: number) =>
     id > 0 && id < TIED_ITEMS && !isNeverDrawn(id) && itemName(id) !== `Item ${id}`;
   return POOL_BANDS.map((band) => {
     const items = [...(tied.get(band) ?? [])].filter(drawable).sort((a, b) => a - b);
+    const ranked = quests.filter((q) => q.band === band);
+    const points = new Map<number, number>();
+    for (const { gathered: given } of ranked) {
+      for (const id of given ?? []) points.set(id, (points.get(id) ?? 0) + 1);
+    }
+    const hunts = ranked.flatMap((q) => (q.own ? [q.own] : []));
+    const amountOf = (id: number, item: ItemValue, value: number, g: number) =>
+      rewardAmount(item, value, g) ?? (g === 2 && points.has(id) ? pileAmount(item, value) : null);
     const grades = GRADE_VALUES[band].map((value, g) =>
       items
         .flatMap((id) => {
           const item = itemValues.get(id);
           const most = demand.get(id);
-          const amount = item && rewardAmount({ ...item, most }, value, g);
+          const amount = item && amountOf(id, { ...item, most }, value, g);
           return amount ? [{ id, amount, most: most ?? 0 }] : [];
         })
         .sort((a, b) => a.id - b.id)
@@ -432,28 +626,47 @@ export function pactPool(
           most,
         })),
     );
-    const gear = equipment.filter(
-      (e) =>
-        rankFromRarity(displayRarity(e.rarity)) === `${band}-rank` &&
-        (e.bits === undefined || ((e.bits & male) !== 0 && (e.bits & female) !== 0)) &&
-        ascii(e.name).length > 0,
-    );
-    const rarities = [...new Set(gear.map((e) => displayRarity(e.rarity)))].sort((a, b) => a - b);
-    const pieces = rarities.flatMap((r) =>
-      sample(
-        gear.filter((e) => displayRarity(e.rarity) === r),
-        EQUIPMENT_PER_RARITY,
-        rng,
+    const distinctive = distinctiveMaterials(ranked);
+    const fitting = equipment
+      .filter(
+        (e) =>
+          rankFromRarity(displayRarity(e.rarity)) === `${band}-rank` &&
+          (e.bits === undefined || ((e.bits & male) !== 0 && (e.bits & female) !== 0)) &&
+          ascii(e.name).length > 0,
       )
-        .sort((a, b) => a.type - b.type || a.id - b.id)
-        .map((e) => ({ id: e.id, type: e.type, amount: 1, name: ascii(e.name), rarity: r })),
-    );
+      .map((e) => {
+        const recipe = new Set(e.materials ?? []);
+        return {
+          id: e.id,
+          type: e.type,
+          amount: 1,
+          name: ascii(e.name),
+          rarity: displayRarity(e.rarity),
+          materials: tyingMaterials(recipe, distinctive, points, gathered, dropped, hunts),
+          recipe: recipe.size,
+        };
+      });
+    const gear = sample(fitting, fitting.length, rng);
+    const taken = relatedPieces(gear, ranked, levels);
+    const count = new Map<number, number>();
+    for (const { rarity } of taken) count.set(rarity, (count.get(rarity) ?? 0) + 1);
+    for (const e of gear) {
+      const n = count.get(e.rarity) ?? 0;
+      if (taken.has(e) || n >= EQUIPMENT_PER_RARITY) continue;
+      taken.add(e);
+      count.set(e.rarity, n + 1);
+    }
+    const pieces = [...taken].sort((a, b) => a.rarity - b.rarity || a.type - b.type || a.id - b.id);
     return [...grades, pieces];
   });
 }
 
 /** Star levels `pactLevels` covers; a quest's stars past it count as the last. */
 export const LEVEL_STARS = 16;
+
+/** Where `pactLevels` holds a tier's rarities. */
+const levelAt = ({ band, stars }: Tier) =>
+  POOL_BANDS.indexOf(band) * LEVEL_STARS + Math.min(stars, LEVEL_STARS - 1);
 
 /**
  * The rarities a piece of equipment may have, for each rank and star level,
@@ -483,6 +696,11 @@ export function pactLevels(tiers: Iterable<Tier>): Buffer {
   return out;
 }
 
+/** A gathering quest's type, the low byte of the header's `questType`. */
+const DELIVERY = 2;
+/** The type of a slaying, and an objective slot's kind for a monster. */
+const SLAY = 1;
+const OBJECTIVE_MONSTER = 1;
 /** Species the capture bitmask and the drops table cover (emIDs below it). */
 const CAPTURABLE_BITS = 96;
 /** Items a quest can be tied to (IDs below it): `blob/pact.c`'s `tied` bits. */
@@ -507,13 +725,28 @@ export function tiedItems(items: Iterable<TiedItem>): Map<Band, Set<number>> {
   return out;
 }
 
+/** Each rank's items that few species drop (`OWN_SPECIES`): Rathalos Scale, not Monster Bone+. */
+export function ownParts(drops: Iterable<TiedItem>): Map<Band, Set<number>> {
+  const species = new Map<string, TiedItem & { by: Set<number> }>();
+  for (const drop of drops) {
+    if (drop.emId === undefined) continue;
+    const key = `${drop.band}:${drop.itemId}`;
+    const seen = species.get(key) ?? { ...drop, by: new Set<number>() };
+    seen.by.add(drop.emId);
+    species.set(key, seen);
+  }
+  return tiedItems([...species.values()].filter(({ by }) => by.size <= OWN_SPECIES));
+}
+
 /**
  * What each large monster drops at each rank (carves, captures, breaks), as
  * `blob/pact.c` reads them (`rf_pact_drops`): a span (first, count) per rank
- * and species, then the item IDs, u16 each. A quest's pact rewards lean to
+ * and species, then the item IDs, u16 each, a monster's own parts (`ownParts`)
+ * marked `OWN`. A quest's pact rewards lean to
  * its large monsters' drops at its rank.
  */
-export function encodeDrops(drops: Iterable<TiedItem>): Buffer {
+export function encodeDrops(drops: readonly TiedItem[]): Buffer {
+  const parts = ownParts(drops);
   const lists = POOL_BANDS.map(() =>
     Array.from({ length: CAPTURABLE_BITS }, () => new Set<number>()),
   );
@@ -523,7 +756,13 @@ export function encodeDrops(drops: Iterable<TiedItem>): Buffer {
     if (itemId > 0 && itemId < TIED_ITEMS) lists[b]![emId]!.add(itemId);
   }
   const head = POOL_BANDS.length * CAPTURABLE_BITS * SPAN_BYTES;
-  const items = lists.flat().map((set) => [...set].sort((a, b) => a - b));
+  const items = lists.flatMap((species, b) =>
+    species.map((set) =>
+      [...set]
+        .sort((x, y) => x - y)
+        .map((id) => (parts.get(POOL_BANDS[b]!)?.has(id) ? id | OWN : id)),
+    ),
+  );
   const out = Buffer.alloc(head + items.flat().length * 2);
   let index = 0;
   items.forEach((list, k) => {
@@ -547,48 +786,193 @@ export function encodeCapturable(monsters: Iterable<number>): Buffer {
   return out;
 }
 
+/** Strings in the names' dictionary, at most: the bytes from 0x80. */
+const DICTIONARY_STRINGS = 128;
+/** The longest of them. */
+const DICTIONARY_LENGTH = 10;
+
+/**
+ * `names` (ASCII) with what they share ("Rathalos ", "Helm") replaced by a
+ * byte from 0x80 up, for a string of `dictionary`: each time the one that
+ * saves the most. It takes a third off the names.
+ */
+export function packNames(names: readonly string[]): { packed: string[]; dictionary: string[] } {
+  let packed = [...names];
+  const dictionary: string[] = [];
+  while (dictionary.length < DICTIONARY_STRINGS) {
+    const uses = new Map<string, number>();
+    for (const run of packed.flatMap((name) => name.match(/[\x20-\x7e]{2,}/g) ?? [])) {
+      for (let from = 0; from < run.length - 1; from++) {
+        const longest = Math.min(run.length, from + DICTIONARY_LENGTH);
+        for (let to = from + 2; to <= longest; to++) {
+          const part = run.slice(from, to);
+          uses.set(part, (uses.get(part) ?? 0) + 1);
+        }
+      }
+    }
+    let best = "";
+    let most = 0;
+    for (const [part, n] of uses) {
+      const saves = (part.length - 1) * n - (part.length + 1);
+      if (saves > most) [best, most] = [part, saves];
+    }
+    if (!best) break;
+    const byte = String.fromCharCode(0x80 + dictionary.length);
+    packed = packed.map((name) => name.replaceAll(best, byte));
+    dictionary.push(best);
+  }
+  return { packed, dictionary };
+}
+
 /** The pool as `blob/pact.c` reads it (`rf_pact_pool`). */
 export function encodePactPool(pool: PactPool): Buffer {
   for (const kinds of pool) {
-    const pieces = kinds[POOL_KINDS - 1]!.length;
-    if (pieces > RANK_PIECES) {
-      throw new RangeError(
-        `Hunter's Pact has ${pieces} pieces for a rank, past its ${RANK_PIECES}`,
-      );
+    const count = kinds[POOL_KINDS - 1]!.length;
+    if (count > RANK_PIECES) {
+      throw new RangeError(`Hunter's Pact has ${count} pieces for a rank, past its ${RANK_PIECES}`);
     }
   }
-  const entries = pool.flat(1).flat();
-  const names = new Map<string, number>();
-  const head = POOL_BANDS.length * POOL_KINDS * SPAN_BYTES;
-  let nameAt = head + entries.length * ENTRY_BYTES;
-  for (const e of entries) {
-    if (names.has(e.name)) continue;
-    names.set(e.name, nameAt);
-    nameAt += Buffer.byteLength(e.name) + 1;
+  const lists = pool.flat(1);
+  const isPieces = (k: number) => k % POOL_KINDS === POOL_KINDS - 1;
+  const entries = lists.filter((_, k) => !isPieces(k)).flat();
+  const pieces = lists.filter((_, k) => isPieces(k)).flat();
+  // An item comes in several grades and ranks: its name and limit go in once.
+  const items = new Map<string, { index: number; entry: PactPoolEntry }>();
+  const itemKey = (e: PactPoolEntry) => `${e.id}:${e.most ?? 0}:${e.name}`;
+  for (const entry of entries) {
+    if (!items.has(itemKey(entry))) items.set(itemKey(entry), { index: items.size, entry });
   }
-  if (nameAt > 0x10000) {
-    throw new RangeError(`Hunter's Pact pool is ${nameAt} bytes, past its 64 KB of u16 offsets`);
+  const headAt = lists.length * SPAN_BYTES;
+  const entriesAt = headAt + 8;
+  const itemsAt = entriesAt + entries.length * 2;
+  const piecesAt = itemsAt + items.size * ITEM_BYTES;
+  const namesAt = piecesAt + pieces.length * PIECE_BYTES;
+  const { packed, dictionary } = packNames([
+    ...[...items.values()].map(({ entry }) => entry.name),
+    ...pieces.map((e) => e.name),
+  ]);
+  const text = (parts: readonly string[]) =>
+    Buffer.from(parts.map((part) => `${part}\0`).join(""), "latin1");
+  const names = text(packed);
+  const dictionaryAt = namesAt + names.length;
+  if (dictionaryAt > 0xffff) {
+    throw new RangeError(
+      `Hunter's Pact pool is ${dictionaryAt} bytes, past its 64 KB of u16 offsets`,
+    );
   }
-  const out = Buffer.alloc(nameAt);
-  let index = 0;
-  pool.forEach((kinds, b) =>
-    kinds.forEach((list, k) => {
-      const span = (b * POOL_KINDS + k) * SPAN_BYTES;
-      out.writeUInt16LE(index, span);
-      out.writeUInt16LE(list.length, span + 2);
-      for (const e of list) {
-        const at = head + index++ * ENTRY_BYTES;
-        out.writeUInt16LE(e.id, at);
-        out.writeUInt8(e.type, at + 2);
-        out.writeUInt8(e.amount, at + 3);
-        out.writeUInt16LE(names.get(e.name)!, at + 4);
-        out.writeUInt16LE(e.type === ITEM_TYPE ? (e.most ?? 0) : (e.rarity ?? 0), at + 6);
-      }
-    }),
+  const head = Buffer.alloc(namesAt);
+  let entry = 0;
+  let piece = entries.length;
+  lists.forEach((list, k) => {
+    head.writeUInt16LE(isPieces(k) ? piece : entry, k * SPAN_BYTES);
+    head.writeUInt16LE(list.length, k * SPAN_BYTES + 2);
+    if (isPieces(k)) piece += list.length;
+    else entry += list.length;
+  });
+  [entries.length, items.size, namesAt, dictionaryAt].forEach((n, k) =>
+    head.writeUInt16LE(n, headAt + k * 2),
   );
-  for (const [name, at] of names) out.write(name, at, "latin1");
+  entries.forEach((e, k) => {
+    const { index } = items.get(itemKey(e))!;
+    if (index > 0xfff || e.amount > 15) {
+      throw new RangeError(`Hunter's Pact can't pack ${e.amount} of ${e.name}, its item ${index}`);
+    }
+    head.writeUInt16LE((index << 4) | e.amount, entriesAt + k * 2);
+  });
+  for (const { index, entry: e } of items.values()) {
+    if (e.id >= TIED_ITEMS) throw new RangeError(`Hunter's Pact can't pack item ${e.id}`);
+    const most = e.most && e.most <= MOST_LIMIT ? e.most : 0;
+    head.writeUInt16LE((most << 11) | e.id, itemsAt + index * ITEM_BYTES);
+  }
+  pieces.forEach((e, k) => {
+    const rarity = e.rarity ?? 0;
+    if (e.id > 0xfff || rarity > 15) {
+      throw new RangeError(`Hunter's Pact can't pack ${e.name}, piece ${e.id} of rarity ${rarity}`);
+    }
+    const at = piecesAt + k * PIECE_BYTES;
+    head.writeUInt16LE((rarity << 12) | e.id, at);
+    head.writeUInt8(e.type, at + 2);
+  });
+  return Buffer.concat([head, names, text(dictionary)]);
+}
+
+/**
+ * What the pool's pieces are made from, as `blob/pact.c` reads it
+ * (`rf_pact_materials`): each rank's first piece, u16 each, then
+ * `PIECE_MATERIALS` u16 item IDs a piece, 0 for none.
+ */
+export function encodePieceMaterials(pool: PactPool): Buffer {
+  const ranks = pool.map((kinds) => kinds[POOL_KINDS - 1]!);
+  const out = Buffer.alloc((ranks.length + ranks.flat().length * PIECE_MATERIALS) * 2);
+  let piece = 0;
+  ranks.forEach((pieces, b) => {
+    out.writeUInt16LE(piece, b * 2);
+    for (const { materials = [] } of pieces) {
+      const at = (ranks.length + piece++ * PIECE_MATERIALS) * 2;
+      materials.slice(0, PIECE_MATERIALS).forEach((id, k) => out.writeUInt16LE(id, at + k * 2));
+    }
+  });
   return out;
 }
+
+/** How many areas each map has, as `blob/pact.c` reads it (`rf_pact_areas`): a byte a map. */
+export function encodeMapAreas(): Buffer {
+  const out = Buffer.alloc(32);
+  for (const [map, areas] of Object.entries(MAP_AREAS)) out[Number(map)] = areas;
+  return out;
+}
+
+/**
+ * Whether the quest is about its large monsters: not a delivery, nor a
+ * slaying of something else with one about (`blob/pact.c`, `sneakable`).
+ */
+function huntsLarge(payload: Buffer, quest: ParsedQuest): boolean {
+  const type = quest.header.questType & 0xff;
+  const [first, second] = readObjectives(new BinaryReader(payload));
+  if (type !== SLAY || first!.kind !== OBJECTIVE_MONSTER) return type !== DELIVERY;
+  return [first!, second!].some(
+    (o) => o.kind === OBJECTIVE_MONSTER && quest.largeMonsters.some((m) => m.monsterId === o.id),
+  );
+}
+
+/** What each piece's recipes take, crafting and upgrades, by box type and ID (`pieceKey`). */
+function pieceMaterials(
+  eboot: Buffer,
+  resolver: TableAddressResolver | undefined,
+): Map<string, Set<number>> {
+  const reader = new BinaryReader(eboot);
+  const out = new Map<string, Set<number>>();
+  const add = (type: number, id: number, craft: readonly CraftMaterial[]) => {
+    const key = pieceKey(type, id);
+    const items = out.get(key) ?? new Set<number>();
+    for (const { itemId, quantity } of craft) if (itemId && quantity) items.add(itemId);
+    out.set(key, items);
+  };
+  const create = readEquipmentCreate(reader, resolver);
+  for (const slot of ARMOR_SLOTS) {
+    for (const e of create[slot]) add(ARMOR_BOX_TYPE[slot], e.equipId, e.craft);
+  }
+  for (const section of MELEE_SECTIONS) {
+    for (const e of create[section]) add(MELEE_BOX_TYPE, e.equipId, e.craft);
+  }
+  for (const section of RANGED_SECTIONS) {
+    for (const e of create[section]) add(RANGED_BOX_TYPE, e.equipId, e.craft);
+  }
+  const upgrade = readEquipmentUpgrade(reader, resolver);
+  for (const e of upgrade.blademaster) add(MELEE_BOX_TYPE, e.index, e.craft);
+  for (const e of upgrade.gunner) add(RANGED_BOX_TYPE, e.index, e.craft);
+  return out;
+}
+
+const pieceKey = (type: number, id: number) => `${type}:${id}`;
+const MELEE_SECTIONS = [
+  "greatSwordLongSword",
+  "lanceGunlance",
+  "swordAndShieldDualBlades",
+  "hammerHuntingHorn",
+  "ancientRustBlademaster",
+] as const;
+const RANGED_SECTIONS = ["lightBowgun", "heavyBowgun", "bow", "ancientRustGunner"] as const;
 
 export interface PactOptions {
   /**
@@ -630,6 +1014,7 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
       if (!table) return "this disc's item table couldn't be read";
       const data: Record<string, Buffer> = {};
       const out = edits.eboot();
+      const made = pieceMaterials(out, game.resolver);
       const equipment = [
         ...collectWeaponStats(out, game.resolver).map((w) => ({
           type: w.family === "Blademaster" ? MELEE_BOX_TYPE : RANGED_BOX_TYPE,
@@ -644,7 +1029,7 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
           rarity: p.rarity,
           bits: p.bits,
         })),
-      ];
+      ].map((e) => ({ ...e, materials: made.get(pieceKey(e.type, e.id)) }));
       // As the shops left prices and carry limits, so no reward pays past the limit.
       const values = readItemValues(out, table);
       // What every recipe needs: no reward gives a third of it.
@@ -652,12 +1037,57 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
       // What each quest is about: its large monsters' drops at its rank and its
       // own rewards. The blob ties its items to those.
       const drops = readMonsterDrops(game, edits);
-      const questRewards = collectQuestRewardSlots(game.quests, (q) => edits.questNow(q)).map(
-        (s) => ({ band: s.tier.band, itemId: s.itemId }),
-      );
-      const tied = tiedItems([...drops, ...questRewards]);
+      const dropped = new Map<string, number[]>();
+      for (const { band, emId, itemId } of drops) {
+        const key = `${band}:${emId}`;
+        dropped.set(key, [...(dropped.get(key) ?? []), itemId]);
+      }
+      const parts = ownParts(drops);
+      const quests: PactQuest[] = game.quests.flatMap((q) => {
+        const tier = questTier(q.parsed);
+        if (!tier) return [];
+        const payload = edits.questNow(q);
+        const now = parseQuest(payload);
+        const monsters = now.largeMonsters.flatMap(
+          (m) => dropped.get(`${tier.band}:${m.monsterId}`) ?? [],
+        );
+        const items = [...monsters, ...now.rewards.flatMap((t) => t.items.map((i) => i.itemId))];
+        const tieable = (ids: number[]) => new Set(ids.filter((id) => id > 0 && id < TIED_ITEMS));
+        const points =
+          (now.header.questType & 0xff) === DELIVERY
+            ? tieable(readGatheringItems(payload, now).items)
+            : new Set<number>();
+        const own = new Set(
+          huntsLarge(payload, now) ? monsters.filter((id) => parts.get(tier.band)?.has(id)) : [],
+        );
+        return [
+          {
+            ...tier,
+            items: tieable(items),
+            ...(points.size > 0 && { gathered: points }),
+            ...(own.size > 0 && { own }),
+          },
+        ];
+      });
+      const tied = tiedItems([
+        ...drops,
+        ...quests.flatMap(({ band, items, gathered = [] }) =>
+          [...items, ...gathered].map((itemId) => ({ band, itemId })),
+        ),
+      ]);
       const rng = options.rng ?? new Rng(WHETSTONE_POOL_SEED);
-      data.rf_pact_pool = encodePactPool(pactPool(values, equipment, rng, demand, tied));
+      const pool = pactPool(
+        values,
+        equipment,
+        rng,
+        demand,
+        tied,
+        quests,
+        new Set(drops.map((d) => d.itemId)),
+      );
+      data.rf_pact_pool = encodePactPool(pool);
+      data.rf_pact_materials = encodePieceMaterials(pool);
+      data.rf_pact_areas = encodeMapAreas();
       data.rf_pact_drops = encodeDrops(drops);
       // The blade pacts' colour lookup; without it they aren't offered.
       const level =
@@ -680,12 +1110,7 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
         typeof gates === "string" ? null : (gates.externs.rf_gates_cleared ?? null),
       );
       // Equipment that fits each quest's stars.
-      data.rf_pact_levels = pactLevels(
-        game.quests.flatMap((q) => {
-          const tier = questTier(q.parsed);
-          return tier ? [tier] : [];
-        }),
-      );
+      data.rf_pact_levels = pactLevels(quests);
       // Capture or nothing's monsters: those the disc's own quests hunt.
       data.rf_pact_capturable = encodeCapturable(capturableMonsters(game.quests));
       return {
