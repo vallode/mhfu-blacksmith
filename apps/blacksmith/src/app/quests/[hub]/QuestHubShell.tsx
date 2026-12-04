@@ -96,16 +96,17 @@ function StarTab({
 /**
  * Heads a star level's quests in a list of every level, like the weapon
  * tree's rarity headers. Sticks to the top of the card while they scroll by,
- * except on phones, where the star bar is there. Opaque, so rows scroll out of
- * sight under it; out to the card's edge, past the list's 13px inset. Always
- * positioned, so the screen-reader text stays inside the scrolling card
- * instead of stretching the page (the rows are `relative` for the same reason).
+ * except on phones, where the star bar is there. Opaque and above the titles
+ * (Card's paragraphs are z-10), so rows scroll out of sight under it; out to
+ * the card's edge, past the list's 13px inset. Always positioned, so its
+ * screen-reader text stays inside the scrolling card instead of stretching the
+ * page.
  */
 function StarHeading({ hub, stars }: { hub: QuestHubSlug; stars: number }) {
   const t = useT().quests;
   const level = questStarLevel(hub, stars);
   return (
-    <h2 className="sticky top-0 z-1 -ml-[13px] flex h-[34px] flex-none items-center gap-[0.4rem] border-b-2 border-black/40 px-5 text-sub font-normal text-parchment [background:linear-gradient(var(--color-selector),var(--color-selector)),var(--color-sheet)] mobile:relative">
+    <h2 className="sticky top-0 z-20 -ml-[13px] flex h-[34px] flex-none items-center gap-[0.4rem] border-b-2 border-black/40 px-5 text-sub font-normal text-parchment [background:linear-gradient(var(--color-selector),var(--color-selector)),var(--color-sheet)] mobile:relative">
       <span aria-hidden="true">
         {level.g && "G"}
         {level.stars}
@@ -374,7 +375,7 @@ export default function QuestHubShell({
                           prefetch={false}
                           aria-current={q.id === id ? "page" : undefined}
                           className={cn(
-                            "list-row relative",
+                            "list-row",
                             q.id === id && "bg-(image:--gradient-hover-glow)",
                           )}
                         >
