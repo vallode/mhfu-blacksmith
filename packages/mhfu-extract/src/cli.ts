@@ -85,7 +85,7 @@ const USAGE = `Usage:
   tsx src/cli.ts area-maps [--unpacked <dir>] [--data <dir>] [--out <dir>]
   tsx src/cli.ts names [--unpacked <dir>] [--data <dir>] [--out <path>]
   tsx src/cli.ts compare [--extracted <dir>] [--data <dir>] [--only armor,weapons,decorations,monsters] [--out <path>] [--markdown <path>]
-  tsx src/cli.ts build-data [--extracted <dir>] [--data <dir>] [--only armor,weapons,decorations,monsters,items,skills,equipment-names,quests,gathering,shops,combinations,veggie-trades,farm,awards,motion-values,kitchen] [--report <path>] [--markdown <path>] [--dry-run]
+  tsx src/cli.ts build-data [--extracted <dir>] [--data <dir>] [--only armor,weapons,decorations,monsters,items,skills,equipment-names,quests,gathering,shops,combinations,veggie-trades,farm,awards,motion-values,kitchen,gifts] [--report <path>] [--markdown <path>] [--dry-run]
   tsx src/cli.ts quest-flags [--unpacked <dir>] [--out <path>]
   tsx src/cli.ts locales [--unpacked <dir>] [--data <dir>] [--out <dir>] [--slots spa=es,...] [--report <path>] [--dry-run] [--dlc <cheat .ini or .mib dir>]
   tsx src/cli.ts quest-probe [--quests <raw/quests.json>] [--tsv <path>]

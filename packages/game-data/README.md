@@ -66,6 +66,7 @@ References:
 - **Gathering, shops, Veggie Elder trades, combinations, Pokke Farm:**
   items and maps by ID. A farm point's name ("Mining Point +2") is under
   `farm`, by its index.
+- **Gifts:** items and quests by ID, in the named view too.
 - **Awards:** a record is only its `id`; the award's name and the game's
   description of it are under `award` and `award_description`.
 - **Felyne Kitchen:** categories, ingredients, taste lines, skills and chef

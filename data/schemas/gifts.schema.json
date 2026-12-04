@@ -1,0 +1,61 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Gifts file",
+  "description": "Items people give the hunter once, the Comrade Tickets a Felyne Comrade gives, and the items only a Monster Hunter Freedom 2 save brings. Read from the code of lobby_task.ovl, game_sub.ovl and edit_task.ovl.",
+  "type": "object",
+  "required": ["gifts", "comrade_ticket", "mhf2_only"],
+  "additionalProperties": false,
+  "properties": {
+    "gifts": {
+      "type": "array",
+      "description": "Gifts for clearing one or two quests, in the order each person checks them",
+      "items": { "$ref": "#/definitions/gift" }
+    },
+    "comrade_ticket": {
+      "type": "object",
+      "description": "What your own Comrade gives once you have the Guild Card of a hunter who raised a copy of it",
+      "required": ["item", "tiers"],
+      "additionalProperties": false,
+      "properties": {
+        "item": { "type": "integer", "minimum": 1 },
+        "tiers": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["quests", "amount"],
+            "additionalProperties": false,
+            "properties": {
+              "quests": { "type": "integer", "minimum": 1, "description": "Quests the copy has gone on with that hunter" },
+              "amount": { "type": "integer", "minimum": 1 }
+            }
+          }
+        }
+      }
+    },
+    "mhf2_only": {
+      "type": "array",
+      "description": "Items that only come from a Monster Hunter Freedom 2 save's pouch and Item Box, by this game's item ID",
+      "uniqueItems": true,
+      "items": { "type": "integer", "minimum": 1 }
+    }
+  },
+  "definitions": {
+    "gift": {
+      "type": "object",
+      "required": ["npc", "item", "amount", "quests"],
+      "additionalProperties": false,
+      "properties": {
+        "npc": { "enum": ["village-chief", "guild-manager", "nekoht"] },
+        "item": { "type": "integer", "minimum": 1, "description": "Item ID, as in data/items.json" },
+        "amount": { "type": "integer", "minimum": 1 },
+        "quests": {
+          "type": "array",
+          "minItems": 1,
+          "description": "Quests that must all be cleared",
+          "items": { "type": "integer", "minimum": 1 }
+        }
+      }
+    }
+  }
+}
