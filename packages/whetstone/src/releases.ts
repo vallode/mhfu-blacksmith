@@ -30,28 +30,6 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
-    version: "2026.12.03.15",
-    savesCarryOver: true,
-    changes: [
-      {
-        option: "pact.enabled",
-        text: "Pacts pay weapons and armor much less often, as a piece is worth several hunts' materials: about one hard pact in five, and hardly ever a lighter one, with no more than one piece a quest. Where a quest has no materials left rare enough for a pact, it pays a bigger stack of something less rare.",
-      },
-      {
-        option: "guild.perks",
-        text: "Armory makes pacts pay weapons and armor a little more often, instead of opening every medium pact to them. Master's Due no longer makes them more common, and Your Terms no longer turns a reward into one.",
-      },
-      {
-        option: "pact.enabled",
-        text: "Weapons and armor from pacts are now mostly ones made from what the quest gives, the hunted monster's own parts first: when a High Rank Rathalos hunt offers equipment, it's mostly made from Rathalos parts. Now and then a card still offers any piece that fits the quest's stars. Equipment you don't own still comes up far more than what you do.",
-      },
-      {
-        option: "pact.enabled",
-        text: "On gathering quests, pacts mostly pay what you can gather there (ores, bugs, mushrooms) and equipment made from it, not the parts and equipment of a large monster that happens to be about. Hard pacts there can pay a pile of what you gather, such as 10 Mellanje Ore.",
-      },
-    ],
-  },
-  {
     version: "2026.12.03.14",
     savesCarryOver: true,
     changes: [
