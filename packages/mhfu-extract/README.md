@@ -1759,6 +1759,59 @@ and `src/emit/shops.ts` writes it to `data/shops.json` (schema:
   each. randomfu's `weapons` and `armor` shuffles edit the entries; the
   store isn't in `data/shops.json` yet.
 
+### Gifts
+
+`tables/gifts.ts` reads the items people hand over in town and
+`emit/gifts.ts` writes `gifts.json`. All addresses are the EU disc's, and
+other regions get no file.
+
+**For clearing quests.** `lobby_task.ovl` (`0x09A5F200`) sends each person's
+greeting on to that person's check by their ID (`[npc+0x480]`, jump table
+`0x09B0EC28`). A check is a list of condition, save flag and action
+(`0x09A95FB8`); the action's case (`0x09B0ECD0`) calls the give routine
+`0x09A9F888(this, item, amount)` and sets the flag if the items fit, so each
+gift is given once. The conditions are `game_sub.ovl`'s story step
+`0x09C19080(n)` and switch `0x09C19580(n)`, which ask EBOOT `0x0884FE80`
+whether a quest is cleared. The extractor reads item, amount and flag from the
+code and runs each condition in the MIPS interpreter to see which quests it
+wants.
+
+| Person (ID)        | Check        | Gives                                                                                    |
+| ------------------ | ------------ | ---------------------------------------------------------------------------------------- |
+| Village Chief (0)  | `0x09A98568` | Pokke Ticket ×1, ×2, ×4, ×8; Pokke Ticket+ ×2; Elder Thank You                           |
+| Guild Manager (14) | `0x09A9BBA8` | Pokke Ticket ×10; Pokke Ticket+ ×1, ×2, ×5; Elder Thank You and +; Commendations G and S |
+| Nekoht (31)        | `0x09A9E510` | Commendation ×3; Commendation G ×1, ×3                                                   |
+
+The IDs' names come from their own dialogue (`npc_04_02.pac` for the village,
+`npc_02.pac` for the hall). Left out: the Guild Manager's gifts for hunting
+with friends (Veggie Elder tickets) and for clearing every Guild or G Rank
+quest (armor spheres), and the checks of the smithy (ID 3, `0x09A995A0`) and
+the Peddler (ID 4, `0x09A9ACA0`), some of whose conditions have a Village and
+a Guild route.
+
+**Comrade Ticket (918).** Your own Felyne Comrade gives it once you have the
+Guild Card of a hunter who has raised a copy of that Comrade.
+
+- A Comrade's save record (`+0x69BEC`, 13 of `0x70` bytes) counts the quests
+  it has gone on at `+0x4A`: EBOOT `0x08879F60` adds 1 at the end of a quest,
+  and the copy sent to another hunter starts at 0 (`0x0889DD8C`). Guild
+  Cards carry the count (`game_sub` `0x09C26698`).
+- Storing a card (EBOOT `0x0885128C`) looks for a Comrade on it whose ID
+  starts with your hunter's ID and matches one of your own Comrades. At 5,
+  15, 30 and 50 quests it marks 1, 2, 2 and 3 tickets as waiting, the highest
+  not yet given; `lobby_task` `0x09A98078` hands them over.
+- The numbers are constants in the code, so they are written out in
+  `COMRADE_TICKET` and compared with the disc on each run.
+
+**Normal Ticket (909), Hard Ticket (910), DemonKingTicket (936).** These only
+come from a Monster Hunter Freedom 2 save. Starting a hunter from one
+(`edit_task.ovl` `0x09A63568`) copies its 24 pouch slots and 800 Item Box
+slots, amounts unchanged, through a table of this game's item IDs by Freedom 2
+ID (`0x09A66DE8`, 960 u16s): 681 becomes 909, 682 becomes 910 and 704 becomes 936. The transfer makes no tickets from gear. Nothing else gives them: they
+are in no quest's rewards, monster's rewards, shop, gathering or farm table,
+combination or Veggie Elder trade, and no code in the EBOOT or the town, quest
+and transfer overlays passes them to a give routine (`MHF2_ONLY`).
+
 ### Monster size
 
 **`MonSizeModifier` (u32 at `0x38`) is the quest's monster size in

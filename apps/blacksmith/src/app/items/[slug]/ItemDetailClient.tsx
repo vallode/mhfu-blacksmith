@@ -25,6 +25,7 @@ import { useSave } from "@/context/SaveContext";
 import {
   useCombinations,
   useItemAvailability,
+  useItemGifts,
   useItemPlaces,
   useItems,
   useItemSources,
@@ -39,8 +40,9 @@ import {
   type Combination,
   type ItemCombinations,
 } from "@/lib/combinations";
+import type { ItemGifts } from "@/lib/gifts";
 import { ownedItemCounts } from "@/lib/hunter-progress";
-import { gatherPointsLabel } from "@/lib/i18n/place-labels";
+import { gatherPointLabels } from "@/lib/i18n/place-labels";
 import type { Messages } from "@/lib/i18n/messages";
 import { itemCategory } from "@/lib/item-categories";
 import type { FarmPlace, GatherPlace, ShopPlace } from "@/lib/item-places";
@@ -74,6 +76,7 @@ export default function ItemDetailClient({ slug }: Props) {
   const { places, error: placesError } = useItemPlaces();
   const { combinations, error: combinationsError } = useCombinations();
   const { trades, error: tradesError } = useItemTrades();
+  const { gifts, error: giftsError } = useItemGifts();
   const { uses, error: usesError } = useItemUses();
   const { quests } = useQuests();
   const questsById = useMemo(
@@ -161,6 +164,14 @@ export default function ItemDetailClient({ slug }: Props) {
       content: <ShopPlaces places={placed.shops} />,
     });
   }
+  const given = gifts?.get(item.id);
+  if (given) {
+    tabs.push({
+      id: "gifts",
+      label: t.items.detail.tabs.gifts,
+      content: <Gifts given={given} quests={questsById} cleared={cleared} />,
+    });
+  }
   const traded = trades?.get(item.id);
   if (traded) {
     tabs.push({
@@ -214,6 +225,7 @@ export default function ItemDetailClient({ slug }: Props) {
     (places || placesError) &&
     (combinations || combinationsError) &&
     (trades || tradesError) &&
+    (gifts || giftsError) &&
     (uses || usesError) &&
     (availability || availabilityError);
   const failed =
@@ -221,6 +233,7 @@ export default function ItemDetailClient({ slug }: Props) {
     placesError ||
     combinationsError ||
     tradesError ||
+    giftsError ||
     usesError ||
     availabilityError;
 
@@ -381,7 +394,14 @@ function GatherPlaces({
           title={groupLabel(t, group)}
           rows={rows.flatMap((p): SourceRow[] => {
             const value = `${formatNumber(p.chance)}%`;
-            const points = gatherPointsLabel(t.items.gathering, p.points);
+            // A line for each kind of point.
+            const points = gatherPointLabels(t.items.gathering, p.points, formatNumber).map(
+              (label) => (
+                <span key={label} className="block">
+                  {label}
+                </span>
+              ),
+            );
             const mapName = game.name("map", p.map);
             if (!p.quests) return [{ name: mapName, map: p.map, detail: points, value }];
             return p.quests.map((id) => {
@@ -392,7 +412,12 @@ function GatherPlaces({
                   : t.items.detail.unknownQuest(id),
                 href: quest && questHref(quest),
                 map: p.map,
-                detail: `${mapName} · ${points}`,
+                detail: (
+                  <>
+                    <span className="block">{mapName}</span>
+                    {points}
+                  </>
+                ),
                 cleared: cleared?.has(id),
                 value,
               };
@@ -453,6 +478,77 @@ function ShopPlaces({ places }: { places: ShopPlace[] }) {
         }))}
       />
     </DropGrid>
+  );
+}
+
+/** Who gives the item once, and for clearing which quests; or what else brings it. */
+function Gifts({
+  given,
+  quests,
+  cleared,
+}: {
+  given: ItemGifts;
+  quests: ReadonlyMap<number, Quest> | null;
+  cleared: ReadonlySet<number> | null;
+}) {
+  const t = useT();
+  const tg = t.items.gifts;
+  const game = useGameText();
+  const link = (id: number): LinkedName => {
+    const quest = quests?.get(id);
+    return quest
+      ? { name: game.quest(id, "title", quest.title), href: questHref(quest) }
+      : { name: t.items.detail.unknownQuest(id) };
+  };
+  const board = (id: number) => {
+    const quest = quests?.get(id);
+    if (!quest) return null;
+    const { g, stars } = questStarLevel(quest.hub, quest.stars);
+    return `${t.quests.hubs[quest.hub]} ${g ? "G" : ""}${stars}★`;
+  };
+  const note = given.mhf2Only
+    ? tg.mhf2Only
+    : given.comrade.length > 0
+      ? tg.comradeNote
+      : tg.questNote;
+  return (
+    <div className="flex flex-col gap-[1.6rem]">
+      {!given.mhf2Only && (
+        <DropGrid>
+          {groupBy(given.gifts, (g) => g.npc).map(([npc, rows]) => (
+            <SourceList
+              key={npc}
+              title={tg.givers[rows[0]!.npc]}
+              rows={rows.map(({ quests: ids, amount }) => ({
+                name: ids.map(link),
+                detail: [...new Set(ids.map(board))].filter(Boolean).join(" · "),
+                cleared: !!cleared && ids.every((id) => cleared.has(id)),
+                value: `×${amount}`,
+              }))}
+            />
+          ))}
+          {given.comrade.length > 0 && (
+            <SourceList
+              title={tg.comrade}
+              rows={given.comrade.map((tier) => ({
+                name: tg.comradeQuests(tier.quests),
+                detail: tg.comradeDetail,
+                value: `×${tier.amount}`,
+              }))}
+            />
+          )}
+        </DropGrid>
+      )}
+      <p
+        className={
+          given.mhf2Only
+            ? "m-0 whitespace-normal text-white"
+            : "m-0 text-fine whitespace-normal text-white/60"
+        }
+      >
+        {note}
+      </p>
+    </div>
   );
 }
 

@@ -52,12 +52,13 @@ export const items: Messages["items"] = {
       gathering: "Recolección",
       map: "Mapa",
       shops: "Tiendas",
+      gifts: "Regalos",
       trades: "Trueques",
       combining: "Combinar",
       uses: "Se usa en",
     },
     noSources:
-      "Ningún monstruo, recompensa de misión, punto de recolección, tienda, trueque ni combinación da este objeto.",
+      "Ningún monstruo, recompensa de misión, punto de recolección, tienda, regalo, trueque ni combinación da este objeto.",
     loadError: (partial: boolean) =>
       partial
         ? "No se pudo cargar todo lo que da este objeto."
@@ -71,6 +72,11 @@ export const items: Messages["items"] = {
     areas: (areas: number[]) =>
       areas.length === 1 ? `zona ${areas[0]}` : `zonas ${areas.join(", ")}`,
     points: (kind: string, places: string) => `${kind}: ${places}`,
+    unlimited: "ilimitado",
+    gathers: (points: number, count: string, most: number) => {
+      const times = `${count} ${most === 1 ? "recogida" : "recogidas"}`;
+      return points === 1 ? times : `${points} puntos, ${times} cada uno`;
+    },
   },
   farm: {
     title: "Granja Pokke",
@@ -129,6 +135,22 @@ export const items: Messages["items"] = {
     showFewer: "Ver menos",
     kindCount: (kind: string, count: string) => `${kind} ${count}`,
     groupCount: (group: string, count: string) => `${group} (${count})`,
+  },
+  gifts: {
+    givers: {
+      "village-chief": "Jefe de la aldea",
+      "guild-manager": "Jefe del Gremio",
+      nekoht: "Nekoht",
+    },
+    questNote:
+      "Habla con quien lo da tras completar la misión. Cada regalo se da una sola vez, cuando tengas sitio.",
+    comrade: "Tu Camarada Felyne",
+    comradeQuests: (n: number) => `${n} misiones`,
+    comradeDetail: "Con el otro cazador",
+    comradeNote:
+      "Da una copia de tu Camarada a otro cazador y consigue su Tarjeta del Gremio cuando la copia haya ido con él a este número de misiones. Habla con tu propio Camarada para recibir los tiquets. Cada cantidad se da una vez por Camarada.",
+    mhf2Only:
+      "Solo viene de una partida de Monster Hunter Freedom 2: un cazador creado a partir de ella conserva lo que haya en su bolsa y su caja de objetos. Nada en este juego lo da.",
   },
   combining: {
     madeFrom: "Se obtiene combinando",
@@ -221,6 +243,7 @@ export const items: Messages["items"] = {
       shop: "Tienda",
       stageStock: (stage: number) => `En la fase ${stage}`,
       gatherKinds: { gather: "Recolección", mine: "Minería", bug: "Bichos", fish: "Pesca" },
+      unlimitedPoints: "puntos ilimitados",
       onlyOnQuests: (n: number, count: string) =>
         n === 1 ? `solo en ${count} misión` : `solo en ${count} misiones`,
       questReward: (stars: string) => `recompensa ${stars}`,

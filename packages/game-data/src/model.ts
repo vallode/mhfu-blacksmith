@@ -60,6 +60,7 @@ export type FileKind =
   | { kind: "awards" }
   | { kind: "motion-values" }
   | { kind: "kitchen" }
+  | { kind: "gifts" }
   /** Not a file: built from the weapon and armor records (`equipmentIds`). */
   | { kind: "equipment-ids" };
 
@@ -85,6 +86,7 @@ export function fileKind(rel: string): FileKind | null {
     "awards.json": { kind: "awards" },
     "motion-values.json": { kind: "motion-values" },
     "kitchen.json": { kind: "kitchen" },
+    "gifts.json": { kind: "gifts" },
     "equipment-ids.json": { kind: "equipment-ids" },
   };
   return top[p] ?? null;
@@ -387,6 +389,8 @@ export function hydrate(kind: FileKind, raw: Doc, s: HydrateStrings): Doc {
     }
     // Rows and numbers, and moves the site names itself: nothing to name.
     case "motion-values":
+    // Items and quests stay IDs.
+    case "gifts":
       return raw;
     case "equipment-ids":
       throw new Error("equipment-ids.json is built from the records; use equipmentIds()");
@@ -823,6 +827,7 @@ export function dehydrate(
       };
     }
     case "motion-values":
+    case "gifts":
       return { raw: named, strings };
     case "equipment-ids":
       throw new Error("equipment-ids.json is built from the records; it can't be written");

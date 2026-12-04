@@ -42,6 +42,7 @@ import {
   type Availability,
   type ItemAvailabilityBundle,
 } from "./availability";
+import { buildItemGifts, type GiftsFile, type ItemGifts } from "./gifts";
 import { decodeItemPlaces, type ItemPlaces, type ItemPlacesBundle } from "./item-places";
 import type { ItemSource } from "./min-rank";
 import { buildItemSources, type ItemSources } from "./item-sources";
@@ -953,6 +954,41 @@ export function useItemTrades(): { trades: Map<number, ItemTrades> | null; error
     };
   }, []);
   return { trades, error };
+}
+
+// ---------------------------------------------------------------------------
+// Gifts: the items people give the hunter, by item ID
+// ---------------------------------------------------------------------------
+let giftsPromise: Promise<Map<number, ItemGifts>> | null = null;
+let giftsCache: Map<number, ItemGifts> | null = null;
+
+/** Every item's gifts, from gifts.json. */
+export function getItemGifts(): Promise<Map<number, ItemGifts>> {
+  giftsPromise ??= fetchJson<GiftsFile>("/data/gifts.json")
+    .then((file) => (giftsCache = buildItemGifts(file)))
+    .catch((e) => {
+      giftsPromise = null; // allow a retry on the next call
+      throw e;
+    });
+  return giftsPromise;
+}
+
+/** `getItemGifts` as a hook: null while loading or on error (`error` set). */
+export function useItemGifts(): { gifts: Map<number, ItemGifts> | null; error: boolean } {
+  const [gifts, setGifts] = useState(giftsCache);
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    if (giftsCache) return;
+    let cancelled = false;
+    getItemGifts().then(
+      (g) => !cancelled && setGifts(g),
+      () => !cancelled && setError(true),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  return { gifts, error };
 }
 
 // ---------------------------------------------------------------------------

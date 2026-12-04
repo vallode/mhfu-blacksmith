@@ -32,24 +32,57 @@ export function pruneTree(
   { keepSlug, hrefOf }: PruneOptions,
 ): WeaponTreeNode[] {
   if (!progress) return nodes;
+  return filterRows(nodes, (node) => isAvailable(node.min_rank, progress), { keepSlug, hrefOf });
+}
 
-  const visit = (node: WeaponTreeNode, parent?: WeaponTreeNode): WeaponTreeNode[] => {
-    const shown = isAvailable(node.min_rank, progress) || node.slug === keepSlug;
-    const children = (node.children ?? []).flatMap((child) =>
-      visit(child, shown ? undefined : node),
-    );
+/**
+ * The trees with only the rows `isShown` passes (and `keepSlug`). A shown row
+ * under a hidden one moves up into its place, remembering it as `parentHref`;
+ * the `parentHref` passed to `isShown` is the page of the row it is upgraded
+ * from. An alias row whose parent is hidden is dropped, unless it is all that
+ * would be left of its weapon.
+ */
+export function filterRows(
+  nodes: WeaponTreeNode[],
+  isShown: (node: WeaponTreeNode, parentHref: string | undefined) => boolean,
+  { keepSlug, hrefOf }: PruneOptions,
+): WeaponTreeNode[] {
+  const passes = (node: WeaponTreeNode, parent?: WeaponTreeNode) =>
+    node.slug === keepSlug || isShown(node, node.parentHref ?? (parent && hrefOf(parent)));
+  // The weapons whose own row stays.
+  const listed = new Set<string>();
+  const list = (rows: WeaponTreeNode[], parent?: WeaponTreeNode) => {
+    for (const node of rows) {
+      if (!node.alias && passes(node, parent)) listed.add(node.slug);
+      list(node.children ?? [], node);
+    }
+  };
+  list(nodes);
+
+  const visit = (
+    node: WeaponTreeNode,
+    parent?: WeaponTreeNode,
+    parentHidden = false,
+  ): WeaponTreeNode[] => {
+    const shown = passes(node, parent);
+    const children = (node.children ?? []).flatMap((child) => visit(child, node, !shown));
     if (!shown) return children;
     // An alias row only says its parent leads there too: without the parent
     // it says nothing, and the weapon's first row is still in the tree.
-    if (node.alias && parent) return [];
+    if (node.alias && parentHidden && listed.has(node.slug)) return [];
 
     const row: WeaponTreeNode = { ...node, children: children.length ? children : undefined };
     // Taken out from under a hidden parent: keep pointing at it.
-    if (parent && !row.parentHref) row.parentHref = hrefOf(parent);
+    if (parent && parentHidden && !row.parentHref) row.parentHref = hrefOf(parent);
     return [row];
   };
 
   return nodes.flatMap((node) => visit(node));
+}
+
+/** The slugs of the rows with a branch under them, at any depth. */
+export function branchSlugs(nodes: WeaponTreeNode[]): string[] {
+  return nodes.flatMap((node) => (node.children ? [node.slug, ...branchSlugs(node.children)] : []));
 }
 
 /**

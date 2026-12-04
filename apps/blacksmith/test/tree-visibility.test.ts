@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Tier } from "../src/lib/min-rank";
-import { countRows, pruneTree } from "../src/lib/tree-visibility";
+import { branchSlugs, countRows, filterRows, pruneTree } from "../src/lib/tree-visibility";
 import type { WeaponTreeNode } from "../src/lib/types";
 
 const low = (stars: number): Tier => ({ rank: "low-rank", stars });
@@ -70,5 +70,33 @@ describe("pruneTree", () => {
     pruneTree(tree, progress, { hrefOf });
     assert.equal(countRows(tree), 2);
     assert.equal(tree[0].children!.length, 1);
+  });
+});
+
+describe("filterRows", () => {
+  const only =
+    (...slugs: string[]) =>
+    (n: WeaponTreeNode) =>
+      slugs.includes(n.slug);
+
+  it("leaves just the matching rows, each under its nearest matching ancestor", () => {
+    const tree = [node("a", low(1), [node("b", low(1), [node("c", low(1))])]), node("d", low(1))];
+    const rows = filterRows(tree, only("a", "c"), { hrefOf });
+    assert.deepEqual(outline(rows), ["a", "-c"]);
+    assert.equal(rows[0].children![0].parentHref, "/t/b/");
+  });
+
+  it("keeps an alias row that is all that matches of its weapon", () => {
+    const alias = { ...node("m", low(1)), alias: true };
+    const tree = [node("a", low(1), [node("m", low(1))]), node("b", low(1), [alias])];
+    const rows = filterRows(tree, (n, from) => n.slug === "m" && from === "/t/b/", { hrefOf });
+    assert.deepEqual(outline(rows), ["m"]);
+    assert.equal(rows[0].alias, true);
+    assert.equal(rows[0].parentHref, "/t/b/");
+  });
+
+  it("lists the branches to collapse", () => {
+    const tree = [node("a", low(1), [node("b", low(1), [node("c", low(1))])]), node("d", low(1))];
+    assert.deepEqual(branchSlugs(tree), ["a", "b"]);
   });
 });

@@ -287,7 +287,8 @@ const WeaponTreeRow = memo(function WeaponTreeRow({
           {collapsed ? "[+]" : "[-]"}
         </RowButton>
       )}
-      {node.alias && (
+      {/* No marker when the weapon's first row has been filtered out of the list. */}
+      {node.alias && (!tree || rowsAbove(tree, node.slug)) && (
         <RowButton label={tt.aliasLabel} title={tt.aliasTitle} onActivate={onAliasActivate}>
           [↑]
         </RowButton>

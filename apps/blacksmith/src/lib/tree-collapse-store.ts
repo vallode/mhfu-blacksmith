@@ -55,6 +55,19 @@ export function setNodeCollapsed(treeKey: string, slug: string, collapsed: boole
   listeners.get(listenerKey(treeKey, slug))?.forEach((listener) => listener(collapsed));
 }
 
+/** Collapses or expands many branches at once (Expand all, Collapse all). */
+export function setNodesCollapsed(treeKey: string, nodes: string[], collapsed: boolean): void {
+  const slugs = readSet(treeKey);
+  for (const slug of nodes) {
+    if (collapsed) slugs.add(slug);
+    else slugs.delete(slug);
+  }
+  writeSet(treeKey, slugs);
+  for (const slug of nodes) {
+    listeners.get(listenerKey(treeKey, slug))?.forEach((listener) => listener(collapsed));
+  }
+}
+
 /** Calls `listener` whenever the node is collapsed or expanded; returns the unsubscribe. */
 export function onNodeCollapsed(treeKey: string, slug: string, listener: Listener): () => void {
   const key = listenerKey(treeKey, slug);

@@ -1026,10 +1026,13 @@ function wayDetail(t: Messages, formatNumber: (n: number) => string, way: Way): 
       return way.source ? dropSourceLabel(t, way.source) : way.detail;
     case "gather": {
       if (!way.gatherKinds) return way.detail;
-      const kinds = way.gatherKinds.map((k) => tw.gatherKinds[k]).join(", ");
-      return way.quests
-        ? `${kinds} · ${tw.onlyOnQuests(way.quests.length, formatNumber(way.quests.length))}`
-        : kinds;
+      return [
+        way.gatherKinds.map((k) => tw.gatherKinds[k]).join(", "),
+        way.unlimited && tw.unlimitedPoints,
+        way.quests && tw.onlyOnQuests(way.quests.length, formatNumber(way.quests.length)),
+      ]
+        .filter(Boolean)
+        .join(" · ");
     }
     case "quest":
       return way.stars ? tw.questReward(way.stars) : way.detail;

@@ -431,10 +431,6 @@ code {
   font-size: var(--text-fine);
   line-height: 1.4;
   color: rgb(255 255 255 / 0.6);
-
-  ul{
-    background-color: red;
-  }
 }
 
 .subheading {

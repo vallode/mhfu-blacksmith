@@ -48,6 +48,7 @@ import { addCodeLoader } from "./patches/code-loader.js";
 import { bulkCombine } from "./patches/combine.js";
 import { itemSets } from "./patches/item-sets.js";
 import { faceGender } from "./patches/face-gender.js";
+import { twoComradesObjects } from "./patches/two-comrades.js";
 import { type Helmet, helmetObjects, helmetReport, prepareHelmet } from "./patches/helmet.js";
 import { damageObjects, findDamageExterns } from "./patches/damage.js";
 import { patchElementMotion } from "./patches/element-motion.js";
@@ -110,6 +111,12 @@ import {
   lightSensitivityReport,
   type LightSensitivitySites,
 } from "./patches/light-sensitivity.js";
+import {
+  colourBlindObjects,
+  colourBlindReport,
+  type ColourBlindSites,
+  findColourBlind,
+} from "./patches/colour-blind.js";
 import { poogieObjects, preparePoogieLuck } from "./patches/poogie-luck.js";
 import { findQuestEndExterns, questEndObjects, questEndReport } from "./patches/quest-end.js";
 import { sendAll } from "./patches/send-all.js";
@@ -443,6 +450,22 @@ export function applyMods(
         lightSensitivity = found;
       }
     }
+    // Colour-blind mode: other colours over the game's tables, and the sharpness's letter.
+    const colourSetting = settings["mods.colourBlind"];
+    const colourOn = colourSetting !== "off";
+    let colourBlind: ColourBlindSites | null = null;
+    {
+      const found =
+        typeof sites === "string" ? sites : findColourBlind(game.eboot!, sites, colourSetting);
+      if (typeof found === "string") {
+        if (colourOn) reports.push(notApplied("Colour-blind mode", found));
+      } else {
+        (colourOn ? objects : optional).push(...colourBlindObjects());
+        Object.assign(externs, found.externs);
+        Object.assign(data, found.data);
+        colourBlind = found;
+      }
+    }
     // Ending a quest when the player wants to: on every disc whose EBOOT matches.
     let questEnd = false;
     {
@@ -639,6 +662,7 @@ export function applyMods(
         ratio ||
         photo ||
         lightSensitivity ||
+        colourBlind ||
         Object.values(MENU_FEATURES).flat().some(isOn) ||
         helmetOn ||
         perksOn ||
@@ -708,6 +732,7 @@ export function applyMods(
       if (typeof found === "string") reports.push(notApplied("Guild perks", found));
       else {
         optional.push(...perksObjects());
+        if (found.comrades.length > 0) optional.push(...twoComradesObjects());
         Object.assign(externs, found.externs, { rf_perks_board: options.perksBoard ? 2 : 1 });
         Object.assign(data, found.data ?? {});
         perks = found;
@@ -772,6 +797,7 @@ export function applyMods(
         questEnd ||
         photo ||
         lightSensitivity ||
+        colourBlind ||
         rewardColors ||
         menuParts.size > 0 ||
         helmet ||
@@ -855,6 +881,8 @@ export function applyMods(
         calls.push(...perks.tacticianGear);
         externs.rf_perks_motion_site = next(perks.motion);
         calls.push(...perks.motion);
+        externs.rf_comrades_site = next(perks.comrades);
+        calls.push(...perks.comrades);
       }
       const install = (lean: boolean) => {
         const all = lean ? objects : [...objects, ...optional];
@@ -934,6 +962,7 @@ export function applyMods(
                 rf_perks_vitals_site: NO_SITE,
                 rf_perks_surveys_site: NO_SITE,
                 rf_perks_motion_site: NO_SITE,
+                rf_comrades_site: NO_SITE,
                 rf_perks_tactician_items_site: NO_SITE,
                 rf_perks_tactician_items_tactician_site: NO_SITE,
                 rf_perks_tactician_items_bombs_site: NO_SITE,
@@ -944,9 +973,15 @@ export function applyMods(
                 rf_perks_tactician_gear_site: NO_SITE,
               }),
           },
-          // The Bestiary's table goes out with its code.
+          // The Bestiary's table goes out with its code, and colour-blind mode's with its.
           data: lean
-            ? Object.fromEntries(Object.entries(data).filter(([name]) => name !== "rf_bestiary"))
+            ? Object.fromEntries(
+                Object.entries(data).filter(
+                  ([name]) =>
+                    name !== "rf_bestiary" &&
+                    (colourOn || !colourBlind || !(name in colourBlind.data)),
+                ),
+              )
             : data,
         });
       };
@@ -1084,6 +1119,16 @@ export function applyMods(
             : notApplied("Light sensitivity", "the code loader isn't on this disc"),
         );
       }
+      if (colourOn && colourBlind) {
+        reports.push(
+          loader.applied
+            ? colourBlindReport(colourSetting, {
+                letter: colourBlind.letter,
+                inGame: !wentLean && menus !== null,
+              })
+            : notApplied("Colour-blind mode", "the code loader isn't on this disc"),
+        );
+      }
       if (targetCamera) {
         // Written after the camera's patch below, whose unreached words it takes.
         if (loader.applied && !wentLean) {
@@ -1177,7 +1222,9 @@ export function applyMods(
   // A randomizer's late patches (randomfu's guides), before the data patches below.
   if (options.late) reports.push(...options.late());
 
-  if (settings["mods.nodeMap"]) reports.push(addNodeMap(game, edits));
+  if (settings["mods.nodeMap"]) {
+    reports.push(addNodeMap(game, edits, settings["mods.colourBlind"]));
+  }
   if (settings["paint.stays"]) reports.push(paintReport(patchPaintStays(game.gameTask, edits)));
   if (settings["hall.equipment"]) {
     reports.push(hallEquipmentReport(patchHallEquipment(game.lobbyTask, edits)));

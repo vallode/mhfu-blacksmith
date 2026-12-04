@@ -61,12 +61,13 @@ export const items = {
       gathering: "Gathering",
       map: "Map",
       shops: "Shops",
+      gifts: "Gifts",
       trades: "Trades",
       combining: "Combining",
       uses: "Used in",
     },
     noSources:
-      "No monster drop, quest reward, gathering point, shop, trade or combination gives this item.",
+      "No monster drop, quest reward, gathering point, shop, gift, trade or combination gives this item.",
     /** Some of the sources failed to load; `partial` when others are shown. */
     loadError: (partial: boolean): string =>
       partial
@@ -86,6 +87,13 @@ export const items = {
       areas.length === 1 ? `area ${areas[0]}` : `areas ${areas.join(", ")}`,
     /** One kind of point and where it is: "Mining: Base Camp, areas 2, 5". */
     points: (kind: string, places: string) => `${kind}: ${places}`,
+    /** Points that never run out. */
+    unlimited: "unlimited",
+    /** How often points can be gathered: "2–6 gathers", "3 points, 2–8 gathers each". */
+    gathers: (points: number, count: string, most: number) => {
+      const times = `${count} ${most === 1 ? "gather" : "gathers"}`;
+      return points === 1 ? times : `${points} points, ${times} each`;
+    },
   },
   /** Pokke Farm's gathering points (lib/item-places FarmPlace). */
   farm: {
@@ -133,6 +141,25 @@ export const items = {
       stages.length === 1
         ? `Stage ${stages[0]} of ${total}`
         : `Stages ${stages.slice(0, -1).join(", ")} and ${stages[stages.length - 1]} of ${total}`,
+  },
+  /** The Gifts tab (lib/gifts). */
+  gifts: {
+    /** Who gives it, by lib/gifts GiftGiver. */
+    givers: {
+      "village-chief": "Village Chief",
+      "guild-manager": "Guild Manager",
+      nekoht: "Nekoht",
+    },
+    /** Under a list of quests and amounts. */
+    questNote:
+      "Talk to them after clearing the quest. Each gift is given once, when you have room for it.",
+    comrade: "Your Felyne Comrade",
+    comradeQuests: (n: number) => `${n} quests`,
+    comradeDetail: "With the other hunter",
+    comradeNote:
+      "Give another hunter a copy of your Comrade, then get their Guild Card once the copy has gone on this many quests with them. Talk to your own Comrade for the tickets. Each amount is given once per Comrade.",
+    mhf2Only:
+      "Only comes from a Monster Hunter Freedom 2 save: a hunter started from one keeps what is in its pouch and Item Box. Nothing in this game gives it.",
   },
   combining: {
     madeFrom: "Made by combining",
@@ -276,6 +303,7 @@ export const items = {
       stageStock: (stage: number) => `Stage ${stage} stock`,
       /** By lib/item-places GatherKind. */
       gatherKinds: { gather: "Gathering", mine: "Mining", bug: "Bug catching", fish: "Fishing" },
+      unlimitedPoints: "unlimited points",
       onlyOnQuests: (n: number, count: string) =>
         `only on ${count} ${n === 1 ? "quest" : "quests"}`,
       /** `stars` is "G3★". */

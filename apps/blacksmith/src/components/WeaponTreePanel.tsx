@@ -6,19 +6,23 @@
  * bar's menu picks the view (the upgrade tree, or the weapons
  * listed by element or by rarity) and the filters: element, and with a
  * hunter loaded the hunter filter. Rows that don't match the filters are
- * dimmed in place, so the tree's lines and indentation never move.
+ * dimmed in place, so the tree's lines and indentation never move; the
+ * toolbar's "matches only" leaves them out instead.
  */
 import { startTransition, useMemo, useState } from "react";
 import Card from "./Card";
 import CardBox from "./CardBox";
 import ElementGlyph from "./ElementGlyph";
 import TreeScroll, { shownRows, TreeBranch } from "./TreeScroll";
+import TreeToolbar from "./TreeToolbar";
 import TreeSortBar, { type SortSection } from "./TreeSortBar";
 import WeaponTreeGroups from "./WeaponTreeGroups";
 import WeaponTreeRow from "./WeaponTreeRow";
 import TypeBar, { TypeBarSpace, typeBarScrollPadding } from "./TypeBar";
 import { SELECTOR_BAR_HEIGHT } from "./SelectorBar";
-import { useVisibleTree } from "@/hooks/useVisibleTree";
+import { useKeepingActive, useVisibleTree } from "@/hooks/useVisibleTree";
+import { branchSlugs, filterRows } from "@/lib/tree-visibility";
+import { setNodesCollapsed } from "@/lib/tree-collapse-store";
 import { useHunterProgress } from "@/context/HunterProgressContext";
 import { TreeFilterContext, WeaponTreeContext } from "@/context/TreeFilterContext";
 import {
@@ -26,6 +30,8 @@ import {
   filterTree,
   STAR_FILTERS,
   starFilterTier,
+  treeRowHref,
+  treeRowKey,
   type StarFilterId,
   TREE_FILTERS,
   TREE_VIEWS,
@@ -43,6 +49,8 @@ import {
 } from "@/lib/tree-groups";
 import {
   readElementFilter,
+  readMatchesOnly,
+  writeMatchesOnly,
   readStarFilter,
   readTreeFilter,
   readTreeView,
@@ -78,6 +86,8 @@ export default function WeaponTreePanel({ type, tree, activeSlug }: Props) {
   const [element, setElement] = useState<ElementFilterId>(readElementFilter);
   const [hunterFilter, setHunterFilter] = useState<TreeFilterId>(readTreeFilter);
   const [stars, setStars] = useState<StarFilterId>(readStarFilter);
+  const [matchesOnly, setMatchesOnly] = useState(readMatchesOnly);
+  const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
   // The hunter filter waits, unused, while no hunter is loaded.
   const hunter = progress.active ? hunterFilter : "all";
 
@@ -110,6 +120,51 @@ export default function WeaponTreePanel({ type, tree, activeSlug }: Props) {
           : null,
     [view, weapons, element],
   );
+
+  // With "matches only" on, the rows the filters would fade are left out.
+  const filtering = element !== "all" || stars !== "all" || hunter !== "all";
+  const hiding = filtering && matchesOnly;
+  const shownTree = useKeepingActive(
+    (keepSlug) =>
+      hiding && visibleTree && result
+        ? filterRows(
+            visibleTree,
+            (node, from) => !!result.rows.get(treeRowKey(node, from))?.match,
+            {
+              keepSlug,
+              hrefOf: (node) => treeRowHref(node, type, basePath),
+            },
+          )
+        : visibleTree,
+    [visibleTree, hiding, result, type, basePath],
+    activeSlug,
+  );
+  const shownGroups = useMemo(
+    () =>
+      hiding && groups
+        ? groups
+            .map((group) => ({
+              ...group,
+              weapons: group.weapons.filter(
+                ({ node }) => node.slug === activeSlug || result?.rows.get(node.slug)?.match,
+              ),
+            }))
+            .filter((group) => group.weapons.length > 0)
+        : groups,
+    [groups, hiding, result, activeSlug],
+  );
+  const foldAll = (collapsed: boolean) =>
+    startTransition(() => {
+      if (groups) setFolded(new Set(collapsed ? groups.map((g) => g.key) : []));
+      else setNodesCollapsed(treeKey, branchSlugs(shownTree ?? []), collapsed);
+    });
+  const toggleGroup = (key: string) =>
+    setFolded((current) => {
+      const next = new Set(current);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
+  const empty = hiding && (shownGroups ?? shownTree)?.length === 0;
 
   // A new view or filter re-renders the whole list: let the tap paint first,
   // and the list follow (a transition, which yields to the browser).
@@ -190,6 +245,23 @@ export default function WeaponTreePanel({ type, tree, activeSlug }: Props) {
       {/* On phones the rows start, and scroll into view, below the type bar. */}
       <Card variant="weapon-tree" bodyClassName={typeBarScrollPadding}>
         <TypeBarSpace />
+        {visibleTree && (
+          <TreeToolbar
+            onExpandAll={() => foldAll(false)}
+            onCollapseAll={() => foldAll(true)}
+            matchesOnly={
+              filtering
+                ? {
+                    on: matchesOnly,
+                    toggle: () => {
+                      writeMatchesOnly(!matchesOnly);
+                      choose(() => setMatchesOnly(!matchesOnly));
+                    },
+                  }
+                : undefined
+            }
+          />
+        )}
         {/* Each view keeps its own scroll position. */}
         <TreeScroll
           key={view}
@@ -197,16 +269,18 @@ export default function WeaponTreePanel({ type, tree, activeSlug }: Props) {
           activeSlug={activeSlug}
         >
           <TreeFilterContext.Provider value={result}>
-            <WeaponTreeContext.Provider value={visibleTree}>
-              {groups ? (
+            <WeaponTreeContext.Provider value={shownTree}>
+              {shownGroups ? (
                 <WeaponTreeGroups
-                  groups={groups}
+                  groups={shownGroups}
+                  folded={folded}
+                  toggle={toggleGroup}
                   sectionType={type}
                   basePath={basePath}
                   treeKey={treeKey}
                 />
               ) : (
-                visibleTree?.map((node) => (
+                shownTree?.map((node) => (
                   <TreeBranch key={node.slug} rows={shownRows(node, treeKey, activeSlug)}>
                     <WeaponTreeRow
                       node={node}
@@ -217,6 +291,7 @@ export default function WeaponTreePanel({ type, tree, activeSlug }: Props) {
                   </TreeBranch>
                 ))
               )}
+              {empty && <p className="px-[16px] text-muted">{tt.noMatches}</p>}
             </WeaponTreeContext.Provider>
           </TreeFilterContext.Provider>
           {/* Room to scroll the last rows clear of the sort bar. */}

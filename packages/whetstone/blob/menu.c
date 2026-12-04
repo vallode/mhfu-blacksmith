@@ -52,7 +52,8 @@ static u32 back_button(void) {
   return rf_menu_back ? (u32)rf_menu_back : RF_BUTTON_CIRCLE;
 }
 
-#define MAX_SETTINGS 16
+/* test/blob-link.test.ts checks the features' settings fit. */
+#define MAX_SETTINGS 24
 #define VISIBLE_ROWS 12 /* the window fits 12 rows above the screen's bottom */
 static const struct rf_setting *settings[MAX_SETTINGS];
 static u32 count;

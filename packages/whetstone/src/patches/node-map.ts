@@ -25,14 +25,23 @@ import type { Edits } from "../edits.js";
 import type { GameData } from "../game/load.js";
 import { questTier } from "../game/tiers.js";
 import type { Report } from "../report.js";
+import type { ColourBlindMode } from "./colour-blind.js";
 
 export type NodeKind = "gather" | "mine" | "bug";
 
+type MarkerColors = Record<NodeKind, [number, number, number]>;
+
 /** Marker colours, RGB, as the Blacksmith site's map shows them. */
-export const MARKER_COLORS: Record<NodeKind, [number, number, number]> = {
+export const MARKER_COLORS: MarkerColors = {
   gather: [60, 220, 90],
   mine: [255, 140, 30],
   bug: [250, 220, 40],
+};
+/** The same for the disc's colour-blind mode (`colour-blind.ts`): pictures, so the game can't switch them. */
+export const COLOUR_BLIND_MARKERS: Record<ColourBlindMode, MarkerColors> = {
+  off: MARKER_COLORS,
+  redGreen: { gather: [0, 180, 140], mine: [208, 80, 0], bug: [255, 240, 60] },
+  blueYellow: { gather: [20, 200, 60], mine: [230, 70, 20], bug: [255, 230, 70] },
 };
 
 /** The textures' width and height in pixels. */
@@ -107,14 +116,18 @@ function nearestArt(art: MapArt, x: number, y: number): [number, number] | null 
  * expects or the art uses so many colours there are none to spare. Points
  * are drawn in `points` order; a later one covers an earlier one.
  */
-export function drawNodes(file: Buffer, points: readonly NodePoint[]): Buffer | null {
+export function drawNodes(
+  file: Buffer,
+  points: readonly NodePoint[],
+  colors: MarkerColors = MARKER_COLORS,
+): Buffer | null {
   const art = readArt(file);
   if (!art) return null;
   const pixels = Buffer.from(art.pixels);
 
   const used = new Set(pixels);
   const spare = Array.from({ length: 256 }, (_, i) => i).filter((i) => !used.has(i));
-  const kinds = Object.keys(MARKER_COLORS) as NodeKind[];
+  const kinds = Object.keys(colors) as NodeKind[];
   if (spare.length < kinds.length) return null;
   const index = Object.fromEntries(kinds.map((kind, i) => [kind, spare[i]!])) as Record<
     NodeKind,
@@ -122,7 +135,7 @@ export function drawNodes(file: Buffer, points: readonly NodePoint[]): Buffer | 
   >;
 
   const out = Buffer.from(file);
-  for (const kind of kinds) out.set([...MARKER_COLORS[kind], 255], art.paletteAt + index[kind] * 4);
+  for (const kind of kinds) out.set([...colors[kind], 255], art.paletteAt + index[kind] * 4);
 
   const half = (MARKER_SIZE - 1) / 2;
   for (const { kind, x, y } of points) {
@@ -186,7 +199,7 @@ export function collectNodePoints(
 }
 
 /** Draws the nodes onto the map textures. */
-export function addNodeMap(game: GameData, edits: Edits): Report {
+export function addNodeMap(game: GameData, edits: Edits, mode: ColourBlindMode = "off"): Report {
   const notWritten = (problem: string): Report => ({
     title: TITLE,
     notes: [`Not written: ${problem}.`],
@@ -217,7 +230,7 @@ export function addNodeMap(game: GameData, edits: Edits): Report {
   let nodes = 0;
   const left: string[] = [];
   for (const [name, list] of points) {
-    const drawn = drawNodes(read(name)!, list);
+    const drawn = drawNodes(read(name)!, list, COLOUR_BLIND_MARKERS[mode]);
     if (!drawn) {
       left.push(name);
       continue;
