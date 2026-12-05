@@ -264,6 +264,30 @@ and the Peddling Granny. No blob code and no `DATA.BIN` file size growth
   static mesh render entry for `mesh[19]` (`0x13800001`). Verified in
   PPSSPP on the EU disc.
 
+## Chef present bubbles
+
+`house.chefBubbles`: a Felyne Kitchen chef with a present for the hunter has
+the speech bubble people in town have (`blob/chef-bubble.c`,
+`src/patches/chef-bubble.ts`, a call of hook 8). The game already shows it for
+the first chef's presents for meals cooked, and for your Comrade's Comrade
+Tickets.
+
+What it found (`lobby_task.ovl`, EU addresses):
+
+- An NPC's bubble is the byte at `+0x484`, drawn by EU 0x09AF2600. While it's
+  clear, each frame runs the NPC's check by their person (`+0x480`) with its
+  third argument 1 (EU 0x09A95938); with 0 it's the talk. A chef is person 28,
+  check EU 0x09A9DEC8, which sets the bubble with EU 0x09A9ED58.
+- A chef's talk flags are a byte at their save record's `+0x0E` (records of
+  `0x70` bytes from the save's `+0x696FC`; `+0x1E6` of the NPC is which): 0x01
+  met, 0x02 small talk from here on, 0x04 present, 0x08 asked for items, 0x20
+  the thanks' present. The item and amount are at `+0x12` and `+0x14`. A quest
+  clears all but 0x01.
+- The talk rolls only when the chef is spoken to: with just 0x01, `rand() & 7`
+  makes it small talk (5 in 8), a present (2) or a request (1). The blob makes
+  that roll when the bubble is asked for, with the same odds, and sets the
+  flag the talk then follows.
+
 ## Stay in bed
 
 `house.stayInBed`: after resting in the House's bed, the hunter stays lying,

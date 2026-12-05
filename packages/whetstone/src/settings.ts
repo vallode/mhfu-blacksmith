@@ -68,6 +68,7 @@ export interface WhetstoneSettings {
   "hall.equipment": boolean;
   "hall.smithy": boolean;
   "house.stayInBed": boolean;
+  "house.chefBubbles": boolean;
   "monsterList.bestiary": boolean;
   "boot.skip": "normal" | "title" | "village";
 }
@@ -589,6 +590,14 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     section: "House",
     label: "Stay in bed",
     help: "After resting in your house's bed, your hunter stays lying with the house's music playing, until you press △, ○, × or □ to get up.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "house.chefBubbles",
+    section: "House",
+    label: "Chef present bubbles",
+    help: "A Felyne Kitchen chef with a present for you has a speech bubble over them, as people in the village do when they have something for you.",
     type: { kind: "boolean" },
     default: true,
   },
