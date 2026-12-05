@@ -50,6 +50,7 @@ import { itemSets } from "./patches/item-sets.js";
 import { faceGender } from "./patches/face-gender.js";
 import { twoComradesObjects } from "./patches/two-comrades.js";
 import { hideHelmet } from "./patches/helmet.js";
+import { easyGathering } from "./patches/gather.js";
 import { damageNumbers } from "./patches/damage.js";
 import { patchElementMotion } from "./patches/element-motion.js";
 import { eliteObjects, findEliteExterns } from "./patches/elite.js";
@@ -233,6 +234,7 @@ const MENU_FEATURES = {
     hideHelmet,
     mitigation,
     silhouette,
+    easyGathering,
   ],
   /** After them, but for the Guild perks' report, which is last. */
   last: [hallMeals, bestiary],
@@ -710,6 +712,7 @@ export function applyMods(
       addCalls(mitigation);
       // silhouette.c knows its call by its target.
       addCalls(silhouette);
+      addCalls(easyGathering);
       if (perks) {
         externs.rf_perks_site = FIRST_CALL_SITE + calls.length;
         externs.rf_perks_carves_rewards_site =

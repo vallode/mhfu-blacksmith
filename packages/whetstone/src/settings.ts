@@ -54,6 +54,7 @@ export interface WhetstoneSettings {
   "farm.harvestAll": boolean;
   "pouch.bulkCombine": boolean;
   "pouch.itemSets": boolean;
+  "pouch.easyGathering": boolean;
   "house.look": boolean;
   "hunter.hideHelmet": boolean;
   "house.onQuest": boolean;
@@ -520,6 +521,14 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     section: "Hair & Clothes",
     label: "Change face, gender and voice",
     help: "The house's Hair & Clothes gets Change Face, Change Gender and Change Voice rows, so the face, gender and voice picked at the start can be changed later. Armor only the other gender can wear goes back to the Item Box.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "pouch.easyGathering",
+    section: "Item pouch",
+    label: "Easier gathering",
+    help: "○ mines and nets without putting the tool in hand, using the best one you carry (Mega, then Iron, Old, Fish), and casts at a fishing spot with your best bait (never a Frog); to use another, select it and press □ as before. Hold the button to keep gathering until the point runs out or your last tool breaks. Points with unlimited gathers don't repeat.",
     type: { kind: "boolean" },
     default: true,
   },

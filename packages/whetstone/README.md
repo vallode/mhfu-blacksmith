@@ -147,6 +147,7 @@ Several mods run as blob code on the code loader (see "Code loader").
 | `smithy.weaponTree`         | on       | The smithy's Weaponcraft is a weapon tree like the website's, with stats and materials, in place of Create and Improve           |
 | `farm.harvestAll`           | on       | △ at the farm's Item Box sends everything the farm holds to the Item Box                                                         |
 | `pouch.bulkCombine`         | on       | The pouch's Combine and the Item Box's ask how many at "Combine?" and make them all at once                                      |
+| `pouch.easyGathering`       | on       | ○ mines and nets with the best tool carried, and holding the button keeps gathering                                              |
 | `pouch.itemSets`            | on       | An Item Sets row in the Item Box's menu: 16 pouch loadouts to register and load in one press                                     |
 | `house.look`                | on       | Change Face, Gender and Voice rows in the house's Hair & Clothes                                                                 |
 | `hunter.hideHelmet`         | off      | The hunter shows their hair instead of their helmet, which stays worn; switched in game too                                      |
@@ -2380,6 +2381,32 @@ finds the EBOOT's on EU, US, JP and FUC):
   (`weapon(hud, x, y, hunter + 0x4E8)`, at 0x0881ADA4) goes through hook 8.
   The blob makes the call, then prints its line ten rows further down with
   the page's own print, and puts the printer's glyph width and colour back.
+
+## Easier gathering
+
+`pouch.easyGathering`: ○ at a mining or bug point mines or nets without the
+tool in hand, using the best one carried (Mega, Iron, Old, Fish), and at a
+fishing spot casts with the best bait carried (Goldenfish Bait, Mega Fishing
+Fly, Arrowana Bait, Tuna Bait, Firefly, Worm, Cricket; never a Frog); □ with
+a tool selected works as before. Holding ○ (or □ for a tool) keeps the hunter
+gathering until the point runs out or the last tool breaks, a broken stack
+followed by the next best. Hand gathers repeat without the hunter getting
+up in between. Points with unlimited gathers don't repeat. It's blob code
+(`blob/gather.c`) with calls of the START menu's hook, so it goes in with the
+START menu entry; with a Guild perks kit and no tool carried, ○ uses the kit.
+
+What it found (EU; `src/patches/gather.ts` and `blob/gather.c` have the
+details):
+
+- `use_at_spot(hunter, mode)` (`game_task` 0x09AA6D70) only mines or nets in
+  mode 2, the item in hand's use (□). ○'s three calls of it (modes 0 and 1)
+  only gather by hand. Hook 8 takes those three, and at a mining or bug point
+  selects the tool's pouch slot for a mode 2 call, then puts the selection
+  back.
+- A gather is actions 71 (hand), 81 (mining) and 82 (bug netting), motions
+  0x195, 0x19F and 0x1A2. A repeat writes the motion, its start frame and
+  blend, the item timer and the given flag once the item has arrived: the
+  game's own restart of the animation, from the crouch for a hand gather.
 
 ## Guild perks
 
