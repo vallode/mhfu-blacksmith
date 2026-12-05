@@ -1408,7 +1408,8 @@ rule, and the penalty in soft red. Text too long for a card breaks into two
 lines where its phrase does: after a colon or comma, else before a value
 ("Monsters' attack" over "+60%"). Left and right (or the stick) go along
 the cards, round from one end to the other, and from the bottom strip to
-the end they face; up and down go through the cards and the strip in turn.
+the end they face; up and down go from any card to the strip, and from the
+strip back to the card last left.
 The cursor is a pulsing yellow frame that lifts its card; the disc's confirm button (Cross on EU, Circle on JP) takes
 a pact, which warms its card to red, ticks its box and turns its reward
 yellow, or puts it back. The bottom strip seals them ("Hunt without a
