@@ -740,3 +740,22 @@ test("reordering a pouch works with a full box, and stuck duplicates never excee
   b.frame(B.confirm);
   assert.equal(b.slot(0)[1]! + b.slot(1)[1]!, 10, "total potions stay within carry limit");
 });
+
+test("copies stuck in another slot count against the carry limit in the red marking", () => {
+  const b = itemBox({ refused: [POTION] });
+  b.put(0, POTION, 10);
+  b.open();
+  b.frame(B.triangle);
+  b.put(0, POTION, 2);
+  b.put(1, POTION, 8);
+  b.store(0, POTION, 99); // the box can't take the pouch's
+  b.open();
+  b.frame(0);
+  assert.ok(b.drawn.includes("~C0210~C00"), "red before the load");
+  b.frame(B.confirm);
+  assert.deepEqual(b.pouch(), [
+    [POTION, 2],
+    [POTION, 8],
+  ]);
+  assert.ok(b.drawn.includes("~C0210~C00"));
+});
