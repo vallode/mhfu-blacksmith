@@ -263,3 +263,23 @@ and the Peddling Granny. No blob code and no `DATA.BIN` file size growth
   `(10120, -704, 9100)`, `radius = 100`, facing east `0x4000`) and a 16th
   static mesh render entry for `mesh[19]` (`0x13800001`). Verified in
   PPSSPP on the EU disc.
+
+## Stay in bed
+
+`house.stayInBed`: after resting in the House's bed, the hunter stays lying,
+with the house's music, until △, ○, × or □, then gets up as usual
+(`blob/stay-in-bed.c`, `src/patches/stay-in-bed.ts`, a call of hook 8).
+Declining the first save question brings up Exit game, whose No stands the
+hunter up without lying down, as the game does; its Yes still leaves.
+
+What it found (`lobby_task.ovl`, EU addresses):
+
+- The bed is the House's interaction point of type 5 (`stage066.ovl`). Its
+  case sets the hunter's action 0/9 and the town's state 15.
+- The hunter's actions of category 0 switch on `+0x299` (table EU
+  0x09B0F180). 0/9 (EU 0x09AAB890) asks to save and lays the hunter down
+  (motion 426). 0/10 (EU 0x09AABAC0) plays the lying motion (427) and calls
+  the save and Exit game dialogs' `poll(hunter)` (EU 0x09AB13C0) every
+  frame: 1 gets the hunter up (0/11, motion 429), 2 leaves the game.
+- 0/10's step (`+0x1D5`) is 0 to start and 1 after; any other value runs as
+  1, so 2 marks a hunter resting.
