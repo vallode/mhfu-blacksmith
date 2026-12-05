@@ -864,9 +864,13 @@ the blob knows its call by that address, since its site number depends on
 whether Send All is on.
 
 `menu.c` gives the label "Whetstone" only when a feature has added a
-setting, takes the entry (clearing the help bar, whose text for the
-placeholder is empty), moves its cursor and changes settings from the
-buttons, and returns `buttons & 0x2008` like Options. The game draws
+setting. While the list's cursor is on it and the help bar shows (`+0x5E8`
+bit 2), whose text for the placeholder is empty, the draw prints a
+description in it, at (224, 213), where the bar's rect (EU 0x08938654) puts
+text. It takes the entry (clearing the bar's bit, and setting it back on
+the way back to the list), moves its cursor, changes settings and turns
+their pages (12 rows each, L and R) from the buttons, and returns
+`buttons & 0x2008` like Options. The game draws
 nothing for an entry it has no draw for, so the window is drawn on the
 menu's draw while that menu has the entry open, in the HUD's top layer (14)
 above the rest, the way the village's Options draws (EU 0x08839824):
