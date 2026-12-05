@@ -6,7 +6,7 @@
  * (whetstone.png) spells WHETSTONE from the game's title-screen alphabet, and
  * its logomark (whetstone-icon.png) is the game's Whetstone item sprite in the
  * item's yellow, with the letters' shadow; the favicons are the logomark too. Node-only modules the shared code
- * imports are swapped for the browser versions in shims/.
+ * imports are swapped for the browser versions in shims/ (bundle.ts).
  *
  * The look comes from the site (apps/blacksmith): its design tokens (the
  * `@theme` block) and its in-game frames are read from its
@@ -27,37 +27,21 @@ import postcss from "postcss";
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { shimmed } from "./bundle.ts";
 
 const web = path.dirname(fileURLToPath(import.meta.url));
 const site = path.resolve(web, "..", "blacksmith");
 const dist = path.join(web, "dist");
-const shim = (name) => path.join(web, "shims", name);
 
 mkdirSync(dist, { recursive: true });
 await build({
   entryPoints: { app: path.join(web, "app.ts"), worker: path.join(web, "worker.ts") },
   outdir: dist,
-  bundle: true,
-  format: "iife",
-  platform: "browser",
-  target: "es2022",
+  ...shimmed,
   minify: true,
   sourcemap: true,
   legalComments: "linked",
   logLevel: "warning",
-  inject: [shim("buffer-global.ts")],
-  // The shared code finds its vendored files relative to its own module; any path will do,
-  // since the fs shim serves them by name.
-  define: {
-    "import.meta.url": JSON.stringify("file:///whetstone/bundle.js"),
-  },
-  alias: {
-    "node:crypto": shim("crypto.ts"),
-    "node:fs": shim("fs.ts"),
-    "node:path": shim("path.ts"),
-    "node:url": shim("url.ts"),
-  },
-  loader: { ".csv": "text" },
 });
 
 // ---------------------------------------------------------------- the site's look
