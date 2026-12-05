@@ -216,7 +216,7 @@ test("the GE is left as the game has it, and the START menu turns it off", () =>
   ])
     assert.equal(last.get(command!), value, command!.toString(16));
   // `struct rf_save_data`'s area_exits (`blob/rf.h`).
-  q.cpu.setU8(SAVE + 0x666e0 + 0x8d8, 1);
+  q.cpu.setU8(SAVE + 0x666e0 + 0xaa9, 1);
   assert.deepEqual(q.frame(), []);
   assert.deepEqual(quest([CIRCLE], { on: false }).frame(), []);
 });

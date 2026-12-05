@@ -132,6 +132,11 @@ struct rf_save_data {
   u8 intro;
   /* The Guild perks' starter islet and Early Delivery (perks-starter.c): a bit per perk owned */
   u16 starter_perks;
+  /* New gear (new-gear.c, weapon-tree.c): a bit per piece the smithy lists that the hunter has
+   * looked at, and the RF_NEW_* bits once what it listed on the first visit was taken as seen */
+  u8 new_seeded;
+  u8 new_weapons[192]; /* by weapon-tree.c's seen_index: melee, then ranged, each with its shards */
+  u8 new_armor[272];   /* by armor create entry */
   /* Area exit lines (area-exits.c): off 0 or on 1, + 1 */
   u8 area_exits;
 };
@@ -170,6 +175,22 @@ __attribute__((weak)) u32 rf_light_sensitivity_on(void);
  * own colours, 1 for red-green and 2 for blue-yellow colour blindness.
  */
 __attribute__((weak)) u32 rf_colour_blind(void);
+
+/*
+ * New gear (new-gear.c), when it's in the blob (weak: 0 otherwise). Its
+ * presence turns the weapon tree's NEW marks on; rf_new_badge prints a yellow "NEW"
+ * at x, y (its top left) in the printer's current layer, in RF_NEW_BADGE_W.
+ * The weapon tree's, when that's in: rf_weapon_tree_new says whether the
+ * smithy has a weapon new to the hunter (counting what it lists now),
+ * rf_weapon_tree_open whether the tree is showing.
+ */
+#define RF_NEW_WEAPONS 1 /* new_seeded's bits */
+#define RF_NEW_ARMOR 2
+#define RF_NEW_BADGE_W 25
+#define RF_NEW_BADGE_H 13
+__attribute__((weak)) void rf_new_badge(u8 *hud, s32 x, s32 y);
+__attribute__((weak)) u32 rf_weapon_tree_new(void);
+__attribute__((weak)) u32 rf_weapon_tree_open(void);
 
 /* photo.c, when it's in the blob (weak: 0 otherwise): whether photo mode has the game stopped. */
 __attribute__((weak)) u32 rf_photo_on(void);
@@ -449,6 +470,7 @@ struct rf_menu {
   u32 handled;
   s32 result;
 };
+#define RF_BUTTON_SELECT 0x0001
 #define RF_BUTTON_START 0x0008
 #define RF_BUTTON_UP 0x0010
 #define RF_BUTTON_RIGHT 0x0020
