@@ -379,12 +379,14 @@ export function buildCodecTables(
     (ids[type] ?? []).forEach((_, id) => {
       const ref = resolveEquip(ids, { type, id });
       if (!ref) return;
-      const { href, rarity } = ref;
+      const { href, rarity, slots = 0, defence = 0 } = ref;
       weaponByGameId.set(`${table}:${id}`, {
         name: ref.name,
         type: ref.category as WeaponType,
         href,
         rarity,
+        slots,
+        defence,
       });
       // The first of a page's IDs: they ascend.
       if (!weaponGameId.has(href)) weaponGameId.set(href, { table, id });
@@ -453,8 +455,11 @@ export function fromRaw(raw: RawSet, tables: CodecTables): DecodeResult {
   if (raw.weapon) {
     refs++;
     const weapon = tables.weaponByGameId.get(`${raw.weapon.table}:${raw.weapon.id}`);
-    if (weapon) set.weapon = weapon;
-    else dropped.push({ kind: "weapon", gameId: raw.weapon.id });
+    if (weapon) {
+      set.weapon = weapon;
+      // The weapon's slots as they are now, whatever the code says.
+      set.weaponSlots = weapon.slots;
+    } else dropped.push({ kind: "weapon", gameId: raw.weapon.id });
   }
   const decorations: PlacedDeco[] = [];
   for (const { itemId, bin } of raw.decorations) {

@@ -87,7 +87,7 @@ import type {
   ItemsBundle,
   ArmorBundle,
 } from "../src/lib/schema";
-import { EQUIP_TYPE_SLOTS } from "../src/lib/schema";
+import { EQUIP_TYPE_SLOTS, weaponFit } from "../src/lib/schema";
 import {
   buildItemNameIndex,
   decorationItemId,
@@ -514,7 +514,11 @@ for (const type of WEAPON_TYPES) {
     ),
   );
   for (const w of items) {
-    weaponRefs.set(`${type}|${w.n}`, [WEAPON_TYPES.indexOf(type), w.n, w.r ?? null]);
+    const ref: EquipRef = [WEAPON_TYPES.indexOf(type), w.n, w.r ?? null];
+    const slots = w.sl ?? 0;
+    const defence = Number(w.b ?? 0);
+    if (slots || defence) ref.push(weaponFit(slots, defence));
+    weaponRefs.set(`${type}|${w.n}`, ref);
   }
   totalItems += items.length;
   push(`weapon-${type}.json`, {

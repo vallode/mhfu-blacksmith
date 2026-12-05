@@ -881,7 +881,6 @@ export default function SetBuilderClient() {
                           isOwned={isOwned}
                           weaponIcon={editorWeaponIcon}
                           weaponClass={form.weaponClass}
-                          onWeaponClass={(t) => update("weaponClass", t)}
                           extraWarnings={openWarnings.map((w) => openWarningText(t, w))}
                           title={editorTitle}
                         />

@@ -68,8 +68,8 @@ export function setEmbedData(data: SearchData, tables: CodecTables, version: str
     decorations[itemId] = { name: d.name, slots: d.slots, points: d.points, color: d.color };
   }
   const weapons: SetEmbedData["weapons"] = {};
-  for (const [key, { name, type, rarity }] of tables.weaponByGameId) {
-    weapons[key] = { name, type, rarity };
+  for (const [key, { name, type, rarity, slots, defence }] of tables.weaponByGameId) {
+    weapons[key] = { name, type, rarity, slots, defence };
   }
   return { version, trees: data.trees, pieces, decorations, weapons };
 }

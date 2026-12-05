@@ -104,7 +104,14 @@ export function buildFromSaveSet(
   const ref = set.weapon?.ref;
   return {
     weapon: ref
-      ? { name: ref.name, type: ref.category as WeaponType, href: ref.href, rarity: ref.rarity }
+      ? {
+          name: ref.name,
+          type: ref.category as WeaponType,
+          href: ref.href,
+          rarity: ref.rarity,
+          slots: weaponSlots,
+          defence: ref.defence ?? 0,
+        }
       : null,
     pieces: set.armor,
     decorations: set.decorations,

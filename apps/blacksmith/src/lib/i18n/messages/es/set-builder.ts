@@ -294,6 +294,8 @@ export const setBuilder: Messages["setBuilder"] = {
       `${piece} es armadura de ${hunterType.toLowerCase()}.`,
     sex: (piece: string, sex: "Male" | "Female") =>
       `${piece} es solo para ${sex === "Male" ? "cazadores" : "cazadoras"}.`,
+    weaponType: (weapon: string, hunterType: string) =>
+      `${weapon} es un arma de ${hunterType.toLowerCase()}.`,
     torsoUp: (piece: string) =>
       `${piece} tiene Torso +, que copia las habilidades de la pieza de torso, y no hay ninguna.`,
     emptySlot: (bin: string) =>

@@ -224,18 +224,24 @@ export interface DecorationBundle {
 export type Bundle = WeaponBundle | ArmorBundle | MonsterBundle | DecorationBundle;
 
 /**
- * One equipment ID's page: [group, name, rarity, slug?, sex?]. `group`
+ * One equipment ID's page: [group, name, rarity, extra?, sex?]. `group`
  * indexes WEAPON_TYPES for weapons (types 5 and 6) or ARMOR_RANKS for armor.
- * `slug` and `sex` are only present for armor sold as separate Male and
- * Female pieces under one name, whose slugs carry the sex.
+ * `extra` is a weapon's slots and defense bonus as one number (weaponFit),
+ * left out when it has neither. For armor it is the slug, which like `sex` is
+ * only present for pieces sold as separate Male and Female ones under one
+ * name, whose slugs carry the sex.
  */
 export type EquipRef = [
   group: number,
   name: string,
   rarity: number | null,
-  slug?: string,
+  extra?: string | number,
   sex?: string,
 ];
+
+/** A weapon's slots (0-3) and defense bonus, packed to keep the table small. */
+export const weaponFit = (slots: number, defence: number) => defence * 4 + slots;
+export const fromWeaponFit = (fit: number) => ({ slots: fit % 4, defence: Math.floor(fit / 4) });
 
 /**
  * equipment-ids.json: indexed by equip type code (0 leggings, 1 helmet,

@@ -19,12 +19,15 @@ import { weaponTypesFor } from "./weapon-suggest";
 
 export const MAX_WEAPON_SLOTS = 3;
 
-/** The weapon chosen for a set. Its slots are the set's `weaponSlots`. */
+/** The weapon chosen for a set. Its slots are the set's `weaponSlots` too. */
 export interface BuildWeapon {
   name: string;
   type: WeaponType;
   href: string;
   rarity: number | null;
+  slots: number;
+  /** Its defense bonus, 0 for none. */
+  defence: number;
 }
 
 export interface BuildSet {
@@ -114,12 +117,8 @@ export function withWeaponSlots(set: BuildSet, weaponSlots: number): BuildSet {
 }
 
 /** Equip `weapon`, with its slots; null keeps the slots without a weapon. */
-export function withWeapon(
-  set: BuildSet,
-  weapon: BuildWeapon | null,
-  slots = set.weaponSlots,
-): BuildSet {
-  return fitDecorations({ ...set, weapon, weaponSlots: slots });
+export function withWeapon(set: BuildSet, weapon: BuildWeapon | null): BuildSet {
+  return fitDecorations({ ...set, weapon, weaponSlots: weapon?.slots ?? set.weaponSlots });
 }
 
 /** Add a decoration to a bin; unchanged if it doesn't fit. */
@@ -142,7 +141,8 @@ export function evaluateBuild(
   const pieces = set.pieces.filter((p): p is Piece => p !== null);
   // Decorations in an empty slot (a broken shared set) count for nothing.
   const decorations = set.decorations.filter((d) => binSlots(set, d.bin) > 0);
-  return evaluateSet(data, pieces, decorations, set.weaponSlots, wanted);
+  const stats = evaluateSet(data, pieces, decorations, set.weaponSlots, wanted);
+  return { ...stats, defence: stats.defence + (set.weapon?.defence ?? 0) };
 }
 
 export function suitsHunter(

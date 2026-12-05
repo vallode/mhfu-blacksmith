@@ -41,7 +41,7 @@ export function useProblemText(): (p: SetProblem) => string {
       case "weapon-slots":
         return w.weaponSlots(p.max, p.slots);
       case "weapon-type":
-        return w.hunterType(game.name("weapon", p.weapon), t.setBuilder.hunterTypes[p.hunterType]);
+        return w.weaponType(game.name("weapon", p.weapon), t.setBuilder.hunterTypes[p.hunterType]);
       case "wrong-slot":
         return w.wrongSlot(piece(p.piece), binLabel(t, p.is), binLabel(t, p.slot));
       case "hunter-type":

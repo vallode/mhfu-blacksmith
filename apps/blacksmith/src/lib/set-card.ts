@@ -66,7 +66,7 @@ export function spriteName(icon: string, rarity?: number | null, gem?: string | 
 /**
  * Every sprite the card can use, for the build to make: its name, its image
  * in public/images, and the colour it's tinted with (multiplied, as the site
- * tints icons). Armor is tinted by rarity, decorations by gem colour.
+ * tints icons). Armor and weapons are tinted by rarity, decorations by gem colour.
  */
 export function cardSpriteSources(): { name: string; file: string; tint?: string }[] {
   const tints = Object.entries(EMBED_ICON_TINTS);
@@ -81,7 +81,9 @@ export function cardSpriteSources(): { name: string; file: string; tint?: string
       file: `${ICONS.decoration}-mini.png`,
       tint,
     })),
-    ...WEAPON_TYPES.map((w) => ({ name: `${w}-plain`, file: `${w}-mini.png` })),
+    ...WEAPON_TYPES.flatMap((w) =>
+      byRarity.map(([t, tint]) => ({ name: `${w}-${t}`, file: `${w}-mini.png`, tint })),
+    ),
     ...ICONS.elements.map((e) => ({ name: `${e}-plain`, file: `${e}.png` })),
     { name: "slot-empty", file: "slot-empty.png" },
   ];
@@ -204,7 +206,10 @@ export function setCardTree(
   const rows = [
     showWeapon &&
       equipRow(
-        img(sprites, `${set.weapon?.type ?? ICONS.weapons[set.hunterType]}-plain`),
+        img(
+          sprites,
+          spriteName(set.weapon?.type ?? ICONS.weapons[set.hunterType], set.weapon?.rarity),
+        ),
         set.weapon
           ? text({ color: COLOR.white, fontSize: 32 }, set.weapon.name)
           : text({ color: "rgba(255,255,255,0.6)", fontSize: 32 }, "Weapon"),

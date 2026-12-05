@@ -48,7 +48,6 @@ export default function SetEditor({
   isOwned,
   weaponIcon,
   weaponClass,
-  onWeaponClass,
   title,
   extraWarnings,
 }: {
@@ -62,9 +61,8 @@ export default function SetEditor({
   ownedArmor: OwnedArmorMode;
   isOwned?: (p: Piece) => boolean;
   weaponIcon: string;
-  /** The weapon class the weapon sheet shows; null for the last browsed. */
+  /** The search results' weapon class, where the weapon sheet starts without a weapon. */
   weaponClass: WeaponType | null;
-  onWeaponClass: (type: WeaponType) => void;
   /** Above the set: its name and actions. */
   title: React.ReactNode;
   /** Problems found opening the set (e.g. a shared link's unknown IDs). */
@@ -74,10 +72,17 @@ export default function SetEditor({
   const [picking, setPicking] = useState<Picking>(null);
   const [weaponsOpen, setWeaponsOpen] = useState(false);
   const closeWeapons = useCallback(() => setWeaponsOpen(false), []);
+  /** The class browsed in the sheet; null until one is. Its own: the results' choice stays. */
+  const [sheetClass, setSheetClass] = useState<WeaponType | null>(null);
   const classes = weaponTypesFor(set.hunterType);
-  // Only read with the sheet open: storage is the browser's.
-  const chosenType = weaponsOpen ? (weaponClass ?? readLastWeapon()) : weaponClass;
-  const weaponType = chosenType && classes.includes(chosenType) ? chosenType : classes[0];
+  const usable = (type: WeaponType | null | undefined) =>
+    type && classes.includes(type) ? type : null;
+  // Storage is the browser's: only read with the sheet open.
+  const weaponType =
+    usable(sheetClass) ??
+    usable(weaponClass) ??
+    (weaponsOpen ? usable(readLastWeapon()) : null) ??
+    classes[0];
   const evaluated = useMemo(() => evaluateBuild(data, set, wanted), [data, set, wanted]);
   const warnings = useMemo(() => validateBuild(set), [set]);
   // What the wishlist gets: the jewels in an empty slot don't count, as above.
@@ -150,7 +155,7 @@ export default function SetEditor({
         }
         edit={{
           onPickWeapon: () => {
-            if (set.weapon) onWeaponClass(set.weapon.type);
+            setSheetClass(usable(set.weapon?.type));
             setWeaponsOpen(true);
           },
           onPickPiece: (slot) => setPicking({ kind: "piece", slot }),
@@ -167,7 +172,7 @@ export default function SetEditor({
         open={weaponsOpen}
         onClose={closeWeapons}
         type={weaponType}
-        onType={onWeaponClass}
+        onType={setSheetClass}
         hunterType={set.hunterType}
         slots={usedSlots(set, "weapon")}
         rank={rank}
@@ -175,13 +180,17 @@ export default function SetEditor({
         current={set.weapon}
         onPick={(w, type) => {
           onChange(
-            w
-              ? withWeapon(
-                  set,
-                  { name: w.name, type, href: weaponHref(type, w.slug), rarity: w.rarity ?? null },
-                  w.slots ?? 0,
-                )
-              : withWeapon(set, null),
+            withWeapon(
+              set,
+              w && {
+                name: w.name,
+                type,
+                href: weaponHref(type, w.slug),
+                rarity: w.rarity ?? null,
+                slots: w.slots ?? 0,
+                defence: Number(w.bonus ?? 0),
+              },
+            ),
           );
           closeWeapons();
         }}

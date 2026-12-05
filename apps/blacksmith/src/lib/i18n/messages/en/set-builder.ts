@@ -220,8 +220,8 @@ export const setBuilder = {
   setView: {
     weapon: "Weapon",
     addJewel: "+ Jewel",
-    /** `bin` is the translated slot name ("Head", "Weapon"). */
     chooseWeapon: "Weapon: none. Choose a weapon",
+    /** `bin` is the translated slot name ("Head", "Weapon"). */
     addJewelLabel: (bin: string) => `Add a decoration to the ${bin.toLowerCase()} slots`,
     remove: (name: string) => `Remove ${name}`,
     weaponSlots: "Weapon slots",
@@ -342,6 +342,8 @@ export const setBuilder = {
     hunterType: (piece: string, hunterType: string) => `${piece} is ${hunterType} armor.`,
     sex: (piece: string, sex: "Male" | "Female") =>
       `${piece} is only for ${sex === "Male" ? "male" : "female"} hunters.`,
+    /** `hunterType` is translated. */
+    weaponType: (weapon: string, hunterType: string) => `${weapon} is a ${hunterType} weapon.`,
     torsoUp: (piece: string) =>
       `${piece} has Torso Up, which copies the chest piece's skills: there is none.`,
     /** `bin` is the translated slot name. */

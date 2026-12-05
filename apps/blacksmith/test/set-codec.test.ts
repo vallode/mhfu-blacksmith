@@ -286,11 +286,6 @@ describe("set codec forward compatibility", () => {
       decorations: [],
     });
     const extra = [
-      (FIELD.weapon << 1) | 1,
-      3,
-      0,
-      0x96,
-      0x01, // reserved weapon field
       (FIELD.query << 1) | 1,
       2,
       0xff,
@@ -451,8 +446,16 @@ describe("set codec weapons", () => {
     for (const table of [0, 1]) {
       const weapon = [...tables.weaponByGameId].find(([k]) => k.startsWith(`${table}:`))?.[1];
       assert.ok(weapon);
-      roundTrip(withIt(2, weapon));
+      roundTrip(withIt(weapon.slots, weapon));
     }
+  });
+
+  it("takes the slots from the weapon and adds its defense bonus", () => {
+    const weapon = [...tables.weaponByGameId.values()].find((w) => w.slots < 3 && w.defence > 0);
+    assert.ok(weapon);
+    const r = ok(decodeSet(encodeSet(withIt(3, weapon), tables), tables));
+    assert.equal(r.set.weaponSlots, weapon.slots);
+    assert.equal(evaluateBuild(data, r.set).defence, weapon.defence);
   });
 
   it("drops a weapon ID it doesn't know, keeping the slots", () => {
