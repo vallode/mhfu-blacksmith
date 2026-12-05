@@ -27,10 +27,7 @@ function presetOf(settings: Settings): string | null {
 }
 
 /** The reply to /settings: an embed, or an error for the asker only. */
-export function settingsReply(
-  value: string,
-  randomfuUrl: string,
-): { embed: Embed } | { error: string } {
+export function settingsReply(value: string): { embed: Embed } | { error: string } {
   let decoded: { settings: Settings; version: number };
   try {
     decoded = decodeSettings(value);
@@ -82,7 +79,6 @@ export function settingsReply(
   return {
     embed: {
       title,
-      url: randomfuUrl,
       description,
       color: EMBED_COLOR,
       fields,

@@ -47,9 +47,9 @@ otherwise.
 
 `dist/` is a plain static site: host it anywhere (GitHub Pages, Netlify,
 any web server); only analytics needs the Worker, and without it events are
-just dropped. It's deployed to [randomfu.vallode.com](https://randomfu.vallode.com)
-as a Cloudflare Worker, configured by `wrangler.jsonc` here (see the root
-README for how deploys run). Response headers are in `_headers`, which
+just dropped. It isn't deployed anywhere at the moment. It ran as a Cloudflare
+Worker at randomfu.vallode.com; the Worker's config, `wrangler.jsonc`, was
+removed and is in git history. Response headers are in `_headers`, which
 `build.mjs` copies into `dist/`.
 
 `head.html` sets every page's Content-Security-Policy: a page can only load its own
@@ -70,7 +70,7 @@ the last preset picked, and how long they took), downloads and copies.
 
 They go to `/e` on the same site (`navigator.sendBeacon`), the only path
 that runs the Worker (`analytics/worker.ts`, `run_worker_first` in
-`wrangler.jsonc`). It drops bots and unknown events, adds the host, country
+the removed `wrangler.jsonc`). It drops bots and unknown events, adds the host, country
 and device, browser and OS read from the User-Agent (`analytics/collect.ts`;
 the IP and User-Agent aren't kept), and writes a data point to the
 `randomfu_events` [Workers Analytics Engine](https://developers.cloudflare.com/analytics/analytics-engine/)
@@ -93,8 +93,7 @@ dataset under their own host, and visits with the testing options below
 (`?debug`, …) are left out unless `--testing`. For other questions, query
 the dataset with SQL (`analytics/report.mts` shows how; `column()` in
 `events.ts` names the columns). `pnpm test:e2e` checks the walk through the
-builder sends the events it should, and `.claude/launch.json`'s
-`randomfu-worker` serves the build under `wrangler dev` with the Worker.
+builder sends the events it should.
 
 How it works:
 

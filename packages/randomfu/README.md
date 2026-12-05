@@ -6,8 +6,8 @@ writes a new ISO plus a spoiler log. It never ships game data: like other
 randomizers, it only edits a copy of a disc you supply.
 
 This package is the randomizer itself. You use it through the web app,
-`apps/randomfu` ([randomfu.vallode.com](https://randomfu.vallode.com)),
-which runs it in your browser; its README covers how.
+`apps/randomfu`, which runs it in your browser (it isn't hosted at the
+moment); its README covers how.
 
 randomfu is built on [Whetstone](../whetstone/README.md)
 (`packages/whetstone`), which patches your disc with mods only. Whetstone
