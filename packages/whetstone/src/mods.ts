@@ -73,6 +73,7 @@ import { bestiary } from "./patches/bestiary.js";
 import { mitigation } from "./patches/mitigation.js";
 import { improvePips } from "./patches/improve-pips.js";
 import { findKeyQuestSites, keyQuestsObjects, keyQuestsReport } from "./patches/key-quests.js";
+import { weaponTree } from "./patches/weapon-tree.js";
 import { menuObjects, prepareMenu } from "./patches/menu.js";
 import { keepMonstersInReach, makeMonstersAggressive, readScripts } from "./patches/monster-ai.js";
 import { hallEquipmentReport, patchHallEquipment } from "./patches/hall-equipment.js";
@@ -97,7 +98,7 @@ import {
 import { lightSensitivity } from "./patches/light-sensitivity.js";
 import { colourBlind } from "./patches/colour-blind.js";
 import { poogieObjects, preparePoogieLuck } from "./patches/poogie-luck.js";
-import { findQuestEndExterns, questEndObjects, questEndReport } from "./patches/quest-end.js";
+import { questEnd } from "./patches/quest-end.js";
 import { sendAll } from "./patches/send-all.js";
 import {
   prepareRewardColors,
@@ -189,6 +190,8 @@ export interface LoaderFeature {
    * of `MENU_FEATURES`; left out, "the START menu entry".
    */
   goesWith?: string;
+  /** One listed before it that leaves it nothing to do, when that goes in, for a feature of `MENU_FEATURES`. */
+  replacedBy?: LoaderFeature;
   /** Its part for the loader, or why it can't go in. */
   prepare(context: FeatureContext): LoaderPart | string;
 }
@@ -217,7 +220,17 @@ const MENU_FEATURES = {
   /** Before Reward screen categories. */
   first: [sendAll],
   /** Before the Guild perks. */
-  middle: [improvePips, harvestAll, bulkCombine, itemSets, faceGender, hideHelmet, mitigation],
+  middle: [
+    questEnd,
+    weaponTree,
+    improvePips,
+    harvestAll,
+    bulkCombine,
+    itemSets,
+    faceGender,
+    hideHelmet,
+    mitigation,
+  ],
   /** After them, but for the Guild perks' report, which is last. */
   last: [hallMeals, bestiary],
 } satisfies Record<string, readonly LoaderFeature[]>;
@@ -410,17 +423,6 @@ export function applyMods(
       }
     }
     addStandalone("middle");
-    // Ending a quest when the player wants to: on every disc whose EBOOT matches.
-    let questEnd = false;
-    {
-      const found = typeof sites === "string" ? sites : findQuestEndExterns(game.eboot!, sites);
-      if (typeof found === "string") reports.push(notApplied("Quest end", found));
-      else {
-        objects.push(...questEndObjects());
-        Object.assign(externs, found);
-        questEnd = true;
-      }
-    }
     // A randomizer's own blob features (`LoaderFeature`), linked with these.
     const parts: LoaderPart[] = [];
     // The Hunter's Pact goes after a randomizer's own, as it always has.
@@ -576,14 +578,8 @@ export function applyMods(
     if (typeof sites === "string") menuNotApplied("middle", sites);
     if (perksOn && typeof sites === "string") reports.push(notApplied("Guild perks", sites));
     if (typeof sites === "string") menuNotApplied("last", sites);
-    if (
-      (standaloneParts.size > 0 ||
-        camera ||
-        ratio ||
-        Object.values(MENU_FEATURES).flat().some(isOn) ||
-        perksOn) &&
-      typeof sites !== "string"
-    ) {
+    // On every disc, as Quest end is always on.
+    if (typeof sites !== "string") {
       const found = prepareMenu(game.eboot!, sites);
       if (typeof found === "string") {
         reports.push(
@@ -608,6 +604,7 @@ export function applyMods(
     const addMenuFeatures = (group: MenuGroup) => {
       if (!menus) return;
       for (const feature of MENU_FEATURES[group]) {
+        if (feature.replacedBy && menuParts.has(feature.replacedBy)) continue;
         const part = addFeature(feature, optional, menus);
         if (part) menuParts.set(feature, part);
       }
@@ -681,7 +678,6 @@ export function applyMods(
         keys ||
         camera ||
         ratio ||
-        questEnd ||
         rewardColors ||
         menuParts.size > 0 ||
         perks)
@@ -702,6 +698,8 @@ export function applyMods(
       addCalls(hallMeals);
       addCalls(harvestAll);
       addCalls(bulkCombine);
+      // weapon-tree.c knows its calls by their target.
+      addCalls(weaponTree);
       addCalls(itemSets);
       addCalls(bestiary);
       addCalls(faceGender);
@@ -901,13 +899,6 @@ export function applyMods(
         );
       // A lean loader leaves out the camera's code when its options are off.
       cameraLinked = loader.applied && camera && (cameraWanted || !wentLean);
-      if (questEnd) {
-        reports.push(
-          loader.applied
-            ? questEndReport()
-            : notApplied("Quest end", "the code loader isn't on this disc"),
-        );
-      }
       if (rewardColors) {
         reports.push(
           loader.applied

@@ -67,6 +67,7 @@ __attribute__((weak)) void rf_helmet_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_mitigation_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_two_comrades_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_colour_blind_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_weapon_tree_init(u32 reason, u8 *save);
 
 static struct rf_save_data *save_data;
 
@@ -132,8 +133,9 @@ void rf_init(u32 reason, u8 *save, u8 *blob) {
     for (u32 k = 0; k < RF_SAVE_DATA_BYTES / 4; k++) word[k] = 0;
     save_data->magic = RF_SAVE_DATA_MAGIC;
   }
-  /* Before the menu, whose draw it makes the game's call ahead of. */
+  /* Before the menu, whose draw they make the game's call ahead of. */
   if (rf_send_all_init) rf_send_all_init(reason, save);
+  if (rf_quest_end_init) rf_quest_end_init(reason, save);
   /* Before perks, whose capture/break picker call it observes without handling. */
   if (rf_reward_colors_init) rf_reward_colors_init(reason, save);
   /* Before the features, which add their settings to it. */
@@ -153,7 +155,6 @@ void rf_init(u32 reason, u8 *save, u8 *blob) {
   if (rf_hitboxes_init) rf_hitboxes_init(reason, save);
   if (rf_camera_init) rf_camera_init(reason, save);
   if (rf_target_camera_init) rf_target_camera_init(reason, save);
-  if (rf_quest_end_init) rf_quest_end_init(reason, save);
   if (rf_photo_init) rf_photo_init(reason, save);
   if (rf_improve_pips_init) rf_improve_pips_init(reason, save);
   if (rf_harvest_init) rf_harvest_init(reason, save);
@@ -169,4 +170,5 @@ void rf_init(u32 reason, u8 *save, u8 *blob) {
   if (rf_mitigation_init) rf_mitigation_init(reason, save);
   if (rf_two_comrades_init) rf_two_comrades_init(reason, save);
   if (rf_colour_blind_init) rf_colour_blind_init(reason, save);
+  if (rf_weapon_tree_init) rf_weapon_tree_init(reason, save);
 }

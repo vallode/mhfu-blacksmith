@@ -89,7 +89,7 @@ before the split still load.
 The table below lists randomfu's own options. Whetstone's (element by
 motion value, monster aggression and reach, nodes on the map, paint, button
 icons, the camera, photo mode, the HUD options, Poogie's luck,
-elite monsters, the key quest label, Send All to Item Box, improve pips,
+elite monsters, the key quest label, Send All to Item Box, the weapon tree,
 harvest all, bulk combine, the Monster List and a faster start) are in
 [its README](../whetstone/README.md#options).
 
@@ -238,7 +238,7 @@ Whetstone's options too.
 
 | Preset       | Does                | What it turns on                                                                                                                                                                                                                                                                                                                   |
 | ------------ | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| QoL only     | Nothing             | Nothing is shuffled or randomized: only extras change the game (Send All, improve pips, photo mode, key quest marks and gathering nodes on the map; Poogie and the bookshelf guides off)                                                                                                                                           |
+| QoL only     | Nothing             | Nothing is shuffled or randomized: only extras change the game (Send All, the weapon tree, photo mode, key quest marks and gathering nodes on the map; Poogie and the bookshelf guides off)                                                                                                                                        |
 | Rewards only | Shuffle             | The defaults: quest rewards and carves (with capture and break rewards), at the same star level                                                                                                                                                                                                                                    |
 | Shuffled     | Shuffle             | Every tried shuffle and nothing else: rewards, gathering, supply boxes, recipe materials, weapons, armor, armor skills and stats (by rarity; rarity within its rank), shop stock, large monsters (into variants), elemental weaknesses and weak spots                                                                              |
 | Randomized   | Randomize           | Every tried randomizer that needs no shuffle on, and no shuffle: amounts, costs, shop prices and carry limits, quest money, time limits, deliveries, quest monster size, crown spread, difficulty and small monster counts, base HP, size and status resistance, weapon and armor stats, new armor skills, Low Rank starting armor |
