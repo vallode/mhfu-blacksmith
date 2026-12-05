@@ -1,4 +1,4 @@
-feature: Star your favorite equipment at the Item Box.
-feature: Equipment in a set is marked with an S.
-feature: SELECT at the Item Box shows only weapons, armor or favorites.
-feature: Starred equipment can't be sold.
+feature: Item Box: star your favorite equipment.
+feature: Item Box: equipment in a set is marked with an S.
+feature: Item Box: SELECT shows only weapons, armor or favorites.
+feature: Item Box: starred equipment can't be sold.

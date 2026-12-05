@@ -18,12 +18,37 @@ A PR that players will notice, or that makes the same settings give a
 different disc, adds `changes/<name>.md` with a line per change:
 `feature|change|fix|misc: note`, with a `!` before the colon only if saves don't
 carry over. The note is for players, and goes into the release as written, to
-be posted on Discord: keep it to one short line (`fix: Silent title screen
-with Straight to Press START.`), without the how or why. CI fails a PR that changes `src/` or
-`blob/` without a note; one players won't notice (a refactor) gets the
-`no-note` label instead. Don't edit either
+be posted on Discord and on the Whetstone site's patch notes page
+(`apps/whetstone/patch-notes.html`, built from `RELEASES` by
+`apps/whetstone/patch-notes.ts`; it lists releases made from these notes). Keep
+it to one short line, without the how or why. Notes are worded like Dota 2's
+patch notes (README, "Versions and release notes"), and `scripts/changes.ts`
+refuses a note that breaks these rules; `test/changes.test.ts` parses every
+note in `changes/`, so running it checks yours:
+
+- **Subject first,** at most 40 characters: the name a player knows the thing
+  by (an option's label, a place, a monster), then a colon. A release lists a
+  subject's notes together:
+  `fix: Straight to Press START: the title screen is no longer silent.`
+- **Guild perks:** a new perk is `feature: New guild perk: <name> …`; a changed
+  or fixed one is `Guild perk: <name> …`, never a `feature`; the chart or
+  every perk is `Guild perks: …`, never for a new perk.
+- **Pacts:** likewise `New pact: <name> …`, `Pact: <name> …` and
+  `Hunter's Pact: …` for the whole system.
+- A note that says "perk" or "pact", or names one (the names come from
+  `blob/perks-chart.h` and the penalty table in `blob/pact.c`), without one of
+  those subjects is refused.
+- **One thing a note:** two new pacts are two notes.
+- **Plain present tense:** "now …", "no longer …", "again", numbers "from 3
+  to 5". A fix says what works now, not what the bug was.
+
+CI fails a PR that changes `src/` or `blob/` without a note; one players won't
+notice (a refactor) gets the `no-note` label instead. Don't edit either
 `releases.ts` or pick a version: `pnpm release:whetstone` does that, when the
-user asks for a release (README, "Versions and release notes").
+user asks for a release (README, "Versions and release notes"). If you run it
+only to preview the patch notes page, revert `src/releases.ts`, randomfu's
+`src/releases.ts` and `assets/ICON0.PNG` and put the notes back in
+`changes/` before committing.
 
 ## HUD text in the blob
 
