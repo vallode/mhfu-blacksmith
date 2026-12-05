@@ -1,1 +1,1 @@
-feature: Area exit glow: the ground glows faintly where you pass into the next area.
+feature: Area exit glow: the ground glows where you pass into the next area.

@@ -385,7 +385,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     key: "hud.areaExits",
     section: "HUD",
     label: "Area exit glow",
-    help: "In a quest, the ground glows faintly where you pass into the next area, so you don't leave by accident.",
+    help: "In a quest, the ground glows where you pass into the next area, so you don't leave by accident.",
     inGame: true,
     type: { kind: "boolean" },
     default: false,

@@ -248,16 +248,22 @@ found in the game in `src/patches/silhouette.ts`.
 ## Area exit glow
 
 `hud.areaExits` ("Area exit glow" in the START menu) makes the ground glow
-faintly in a quest wherever walking on takes the hunter to another area. Photo
+in a quest wherever walking on takes the hunter to another area. Photo
 mode's pictures go without. Its code goes on every disc, and the START menu
 turns it on or off.
 
 - The glow follows the edge of the game's own exit zone, a circle or a
   corridor (`src/patches/area-exits.ts`), not a guess from the map. It's
   brightest on the edge, where the area changes, and fades a few steps into
-  the zone.
-- It has no colour of its own: it brightens what's drawn there by its own
-  colour, so it takes on the snow's, sand's or rock's.
+  the zone. Only the side facing into the area glows: where the way back from
+  the next area sets the hunter down, which the patch reads from every area's
+  overlay. A zone with no way back (25 of EU's 555) faces the middle of the
+  area's floor.
+- It's mostly the ground's own colour: it brightens what's drawn there by it,
+  so it takes on the snow's, sand's or rock's. A faint grey is added on top,
+  which is what shows on ground in deep shadow.
+- Its outlines hold 3000 vertices: the code loader's room (512 KiB) is nearly
+  full with every option's code in (28 KB spare on EU).
 - It's strongest near the edge, dims with distance, and breathes slowly.
 - It lies on the floor's collision, 10 units above it, and tapers off where
   there's no floor within the zone's heights. Ground drawn higher than the

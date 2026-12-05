@@ -1,7 +1,7 @@
 /**
  * Area exit glow (`hud.areaExits`, and a setting in Whetstone's START menu
- * entry): in a quest, the ground glows faintly, in its own colours, along every
- * zone of the current area that takes the hunter to another one. The blob code is
+ * entry): in a quest, the ground glows, in its own colours, along the side of
+ * every exit zone of the current area that faces into the area. The blob code is
  * `blob/area-exits.c`; this finds the game's addresses it reads, per disc.
  *
  * What the game does (EU addresses; the zones read from savestates and every
@@ -23,12 +23,20 @@
  *   cells along x and z, `+0x18` the cells (by x × the count along z + z),
  *   each a list of triangles ended by -1. A triangle: u32 flags, three
  *   points, its normal and the plane's d, all f32.
+ * - A zone doesn't say which side of it the area is on; the way back does: an
+ *   area's overlay (`stageNNN.ovl`, `NNN` the area a zone leads to) has an info
+ *   struct, returned by a getter, with its zones at `+0x30` and their count at
+ *   `+0x3D`. The zone there that leads back has this area's arrival point,
+ *   just outside this zone. 25 of EU's 555 zones have no way back.
  *
  * The glow is drawn in the 3D scene, as the silhouette is (`silhouette.ts`,
  * whose scene findings and hook 8 call this shares).
  */
+import { loadFileList } from "mhfu-extract/src/container/filelist.js";
+import { parseOvl, type OvlFile } from "mhfu-extract/src/container/ovl.js";
 import { decodeObjects } from "../blob/link.js";
 import { AREA_EXITS_OBJECTS } from "../blob/area-exits-object.js";
+import type { GameData } from "../game/load.js";
 import type { LoaderCall, LoaderFeature } from "../mods.js";
 import { codeSegment, findUnique, hiLo, jalTo, maskImmediates, maskWord } from "./mips.js";
 import { prepareSilhouette } from "./silhouette.js";
@@ -111,6 +119,86 @@ export function prepareAreaExits(
   };
 }
 
+const ZONE_BYTES = 0x34;
+const MAX_ZONES = 15;
+
+export interface ExitZone {
+  dest: number;
+  x: number;
+  z: number;
+  /** Where the hunter arrives, in `dest`. */
+  arrival: [x: number, z: number];
+}
+
+/** An area's exit zones, from its overlay; empty when it has none. */
+export function readExitZones(ovl: OvlFile): ExitZone[] {
+  const { reader } = ovl;
+  const word = (offset: number) => reader.buf.readUInt32LE(offset);
+  for (let at = 0; at + 12 <= reader.length; at += 4) {
+    // The getter: `lui $v0; jr $ra; addiu $v0, $v0`.
+    if (word(at) >>> 16 !== 0x3c02 || word(at + 4) !== 0x03e00008) continue;
+    if (word(at + 8) >>> 16 !== 0x2442) continue;
+    const info = hiLo(word(at), word(at + 8));
+    if (!ovl.isOwnVaddr(info) || ovl.vaddrToOffset(info) + 0x40 > reader.length) continue;
+    const list = word(ovl.vaddrToOffset(info) + 0x30);
+    const count = reader.buf[ovl.vaddrToOffset(info) + 0x3d]!;
+    if (!count || count > MAX_ZONES || !ovl.isOwnVaddr(list)) continue;
+    const start = ovl.vaddrToOffset(list);
+    if (start + count * ZONE_BYTES > reader.length) continue;
+    const zones = Array.from({ length: count }, (_, k) => {
+      const zone = start + k * ZONE_BYTES;
+      const float = (offset: number) => reader.buf.readFloatLE(zone + offset);
+      return {
+        dest: reader.buf.readUInt16LE(zone),
+        shape: reader.buf.readInt16LE(zone + 2),
+        x: float(4),
+        z: float(12),
+        arrival: [float(0x24), float(0x2c)] as [number, number],
+      };
+    });
+    if (zones.every((z) => z.dest && z.dest < 1000 && (z.shape === 0 || z.shape === 1))) {
+      return zones.map(({ dest, x, z, arrival }) => ({ dest, x, z, arrival }));
+    }
+  }
+  return [];
+}
+
+/**
+ * The blob's `rf_exits_ways` (`blob/area-exits.c`): for each zone with a way
+ * back, `u16 dest, s16 x, z, to x, to z`, to being the way back's arrival, and
+ * a zero entry at the end. `areas` is every area's zones by its number.
+ */
+export function exitWays(areas: ReadonlyMap<number, readonly ExitZone[]>): Buffer {
+  const s16 = (v: number) => Math.max(-32768, Math.min(32767, Math.trunc(v)));
+  const ways = new Map<string, number[]>();
+  for (const [area, zones] of areas) {
+    for (const zone of zones) {
+      const far = ({ arrival: [x, z] }: ExitZone) => Math.hypot(x - zone.x, z - zone.z);
+      const [back] = (areas.get(zone.dest) ?? [])
+        .filter((other) => other.dest === area)
+        .sort((a, b) => far(a) - far(b));
+      if (!back) continue;
+      const way = [zone.dest, s16(zone.x), s16(zone.z), ...back.arrival.map(s16)];
+      ways.set(way.slice(0, 3).join(), way);
+    }
+  }
+  const table = Buffer.alloc((ways.size + 1) * 10);
+  [...ways.values()].flat().forEach((v, k) => table.writeUInt16LE(v & 0xffff, k * 2));
+  return table;
+}
+
+/** Every area's exit zones, by its number. */
+function loadExitZones(game: Pick<GameData, "region" | "dataBin">): Map<number, ExitZone[]> {
+  const areas = new Map<number, ExitZone[]>();
+  for (const [index, name] of loadFileList(game.region)) {
+    const m = /^overlay\/stage(\d+)\.ovl$/.exec(name);
+    if (!m || index >= game.dataBin.fileCount) continue;
+    const zones = readExitZones(parseOvl(game.dataBin.read(index)));
+    if (zones.length) areas.set(Number(m[1]), zones);
+  }
+  return areas;
+}
+
 export const areaExitObjects = () => decodeObjects(AREA_EXITS_OBJECTS);
 
 export const areaExits: LoaderFeature = {
@@ -121,14 +209,17 @@ export const areaExits: LoaderFeature = {
     const on = settings["hud.areaExits"];
     const found = prepareAreaExits(game.eboot!, game.gameTask.ovl.reader.buf, on);
     if (typeof found === "string") return found;
+    const areas = loadExitZones(game);
+    if (!areas.size) return "the areas' exit zones can't be read";
     return {
       ...found,
       objects: areaExitObjects(),
+      data: { rf_exits_ways: exitWays(areas) },
       ...(on && {
         report: {
           title: "Area exit glow",
           notes: [
-            "In a quest, the ground glows faintly where you pass into the next area; START → Whetstone → Area exit glow turns it off.",
+            "In a quest, the ground glows where you pass into the next area; START → Whetstone → Area exit glow turns it off.",
           ],
           lines: [],
           summary: "Area exit glow: on (change it in game)",

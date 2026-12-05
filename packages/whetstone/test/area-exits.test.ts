@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
 import { decodeObjects, linkBlob } from "../src/blob/link.js";
-import { areaExitObjects } from "../src/patches/area-exits.js";
+import { areaExitObjects, exitWays, type ExitZone } from "../src/patches/area-exits.js";
 import { HOOK, assembleHooks } from "../src/patches/game-hooks.js";
 import { Cpu } from "./mips-cpu.js";
 
@@ -45,16 +45,36 @@ interface Zone {
   shape: number;
   from: [number, number, number];
   to?: [number, number, number];
+  /** Where the way back arrives, in this area; without it, there's no way back. */
+  arrival?: [number, number];
   radius: number;
   height: number;
 }
 
 /** A quest on a flat floor at y = 100, from the origin to (4000, `depth`), in one cell. */
 function quest(zones: Zone[], { depth = 4000, on = true } = {}) {
-  const blob = linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...areaExitObjects()], BLOB, {
-    ...EXTERNS,
-    rf_exits_mode: on ? 2 : 1,
-  });
+  // Area 1's zones, and a way back from area 10 + k for each with an arrival.
+  const areas = new Map<number, ExitZone[]>([
+    [
+      1,
+      zones.map(({ from: [x, , z] }, k) => ({
+        dest: 10 + k,
+        x,
+        z,
+        arrival: [0, 0] as [number, number],
+      })),
+    ],
+    ...zones.flatMap(({ arrival }, k) =>
+      arrival ? [[10 + k, [{ dest: 1, x: 0, z: 0, arrival }]] as [number, ExitZone[]]] : [],
+    ),
+  ]);
+  const blob = linkBlob(
+    [...decodeObjects(RUNTIME_OBJECTS), ...areaExitObjects()],
+    BLOB,
+    { ...EXTERNS, rf_exits_mode: on ? 2 : 1 },
+    Infinity,
+    { rf_exits_ways: exitWays(areas) },
+  );
   const cpu = new Cpu();
   cpu.write(BLOB, blob.image);
   const hooks = assembleHooks(
@@ -104,6 +124,7 @@ function quest(zones: Zone[], { depth = 4000, on = true } = {}) {
   cpu.setU32(CELL + corners.length * 4, 0xffffffff);
   zones.forEach((zone, k) => {
     const at = ZONES + k * 0x34;
+    cpu.setU16(at, 10 + k);
     cpu.setU16(at + 2, zone.shape);
     [...zone.from, zone.radius, zone.height, ...(zone.to ?? [0, 0, 0])].forEach((v, j) =>
       cpu.setU32(at + 4 + j * 4, bits(v)),
@@ -144,19 +165,57 @@ function quest(zones: Zone[], { depth = 4000, on = true } = {}) {
   return { cpu, frame, strips };
 }
 
-const CIRCLE: Zone = { shape: 0, from: [2000, 0, 2000], radius: 500, height: 1000 };
+const CIRCLE: Zone = {
+  shape: 0,
+  from: [2000, 0, 2000],
+  radius: 500,
+  height: 1000,
+  arrival: [2900, 2000], // the area is towards +x
+};
 
 const radius = (v: { x: number; z: number }) => Math.hypot(v.x - 2000, v.z - 2000);
 
 test("a circle's glow lies on the floor along its edge, dark at both its sides", () => {
   const q = quest([CIRCLE]);
   const strips = q.strips(q.frame());
-  assert.equal(strips.length, 4);
-  const vertices = strips.flat();
-  assert.ok(strips.every((s) => s.length === 97 * 2));
-  assert.ok(vertices.every((v) => v.y === 110 && radius(v) > 348 && radius(v) < 546));
-  assert.ok(vertices.filter((v) => radius(v) < 360 || radius(v) > 530).every((v) => v.grey === 0));
-  assert.ok(vertices.filter((v) => Math.abs(radius(v) - 496) < 12).every((v) => v.grey > 0));
+  // Four strips each side of where the outline starts, in the middle of the lit side.
+  // Drawn twice: brightened, then tinted.
+  assert.equal(strips.length, 16);
+  assert.deepEqual(strips.slice(8), strips.slice(0, 8));
+  const vertices = strips.slice(0, 8).flat();
+  // Only what shows is laid: the lit half.
+  assert.ok(vertices.length < 4 * 56 * 2 && vertices.every((v) => v.x > 1950));
+  assert.ok(vertices.every((v) => v.y === 110 && radius(v) > 288 && radius(v) < 562));
+  assert.ok(vertices.filter((v) => radius(v) < 300 || radius(v) > 548).every((v) => v.grey === 0));
+  const edge = vertices.filter((v) => Math.abs(radius(v) - 495) < 18);
+  // Only the side facing the area, where the way back arrives.
+  assert.ok(edge.filter((v) => v.x > 2150).every((v) => v.grey > 0));
+  assert.ok(vertices.filter((v) => v.x < 2000).every((v) => v.grey === 0));
+});
+
+test("a zone with no way back faces the middle of the floor", () => {
+  // The floor's one cell is 5000 square: its middle is towards +x, +z.
+  const q = quest([{ ...CIRCLE, arrival: undefined }]);
+  const lit = q
+    .strips(q.frame())
+    .flat()
+    .filter((v) => v.grey > 0);
+  assert.ok(lit.length > 40 && lit.every((v) => v.x - 2000 + (v.z - 2000) > 0));
+});
+
+test("a zone's way is the arrival of the way back nearest it", () => {
+  const zone = (dest: number, x: number, arrival: [number, number]) => ({ dest, x, z: 0, arrival });
+  const ways = exitWays(
+    new Map([
+      [1, [zone(2, 100, [0, 0]), zone(3, 200, [0, 0])]],
+      [2, [zone(1, 0, [9000, 5]), zone(1, 0, [150.7, -5.7])]],
+    ]),
+  );
+  const words = Array.from({ length: ways.length / 2 }, (_, k) => ways.readInt16LE(k * 2));
+  // Area 1's way to 2; both of 2's ways to 1; none to 3, which has no zones; the end.
+  assert.deepEqual(words.slice(0, 5), [2, 100, 0, 150, -5]);
+  assert.deepEqual(words.slice(-5), [0, 0, 0, 0, 0]);
+  assert.equal(words.length, 15);
 });
 
 test("the glow only brightens the ground's own colours, more as the hunter nears", () => {
@@ -177,19 +236,29 @@ test("the glow only brightens the ground's own colours, more as the hunter nears
   // The new colour times the scene's, added to the scene as it is.
   const commands = q.frame();
   assert.ok(commands.includes(0xdf0000a0) && commands.includes(0xe1ffffff));
+  // Then a little of it added besides, for ground too dark to brighten.
+  assert.ok(commands.includes(0xdf0000aa) && commands.includes(0xe0202020));
 });
 
 test("a corridor's glow is along its rectangle", () => {
   const q = quest([
-    { shape: 1, from: [1000, 0, 2000], to: [3000, 0, 2000], radius: 300, height: 500 },
+    {
+      shape: 1,
+      from: [1000, 0, 2000],
+      to: [3000, 0, 2000],
+      radius: 300,
+      height: 500,
+      arrival: [1500, 2600],
+    },
   ]);
   const vertices = q.strips(q.frame()).flat();
-  for (const { x, z } of vertices) assert.ok(x > 950 && x < 3050 && z > 1650 && z < 2350);
-  assert.ok(vertices.some((v) => v.grey > 0 && Math.abs(Math.abs(v.z - 2000) - 306) < 10));
+  for (const { x, z } of vertices) assert.ok(x > 930 && x < 3070 && z > 1630 && z < 2370);
+  assert.ok(vertices.some((v) => v.grey > 0 && Math.abs(v.z - 2310) < 10));
+  assert.ok(vertices.filter((v) => v.z <= 2000).every((v) => v.grey === 0));
 });
 
 test("no glow where there's no floor, or the floor is outside the zone's heights", () => {
-  const edge = quest([{ ...CIRCLE, from: [2000, 0, 1000] }], { depth: 1000 });
+  const edge = quest([{ ...CIRCLE, from: [2000, 0, 1000], arrival: [2000, 100] }], { depth: 1000 });
   const vertices = edge.strips(edge.frame()).flat();
   assert.ok(vertices.some((v) => v.grey > 0));
   assert.ok(vertices.filter((v) => v.z > 1000).every((v) => v.grey === 0));

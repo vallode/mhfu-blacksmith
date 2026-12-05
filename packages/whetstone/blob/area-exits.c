@@ -1,9 +1,9 @@
 /*
  * Area exit glow (the hud.areaExits option, and a setting in Whetstone's
- * START menu entry): in a quest, the ground glows faintly along the edge of
- * every zone of the current area that takes the hunter to another one. The
- * glow is the ground's own colours, brightened: sharpest on the edge, fading
- * a few steps into the zone. See src/patches/area-exits.ts, which finds the
+ * START menu entry): in a quest, the ground glows along the side of every
+ * exit zone of the current area that faces into the area, the threshold the
+ * hunter crosses into the next one. The glow is the ground's own colours,
+ * brightened: sharpest on the edge, fading a few steps into the zone. See src/patches/area-exits.ts, which finds the
  * game's addresses below on each disc and describes the zones. It only reads
  * game state.
  *
@@ -92,19 +92,23 @@ extern const u8 rf_exits_mode[];
 #define SMOOTH 1
 /* Added to the scene: the source times the scene's colour, and the scene times white. */
 #define BRIGHTEN 0xa0
+/* The source times BLEND_SOURCE, added to the scene. */
+#define ADD 0xaa
+/* Added besides, of 255 at the glow's brightest: ground in deep shade has little to brighten. */
+#define TINT 0x20
 
 /* The glow across a zone's edge: how far out (inward is negative), and how bright, of 255. */
 #define RAILS 5
-static const s16 across[RAILS] = {-150, -70, -14, 6, 44};
-static const u8 shine[RAILS] = {0, 70, 255, 255, 0};
+static const s16 across[RAILS] = {-210, -100, -20, 10, 60};
+static const u8 shine[RAILS] = {0, 90, 255, 255, 0};
 
 /* The most the ground is brightened by, of 255 (as much again as it is). */
-#define STRENGTH 170
+#define STRENGTH 235
 /* All of it within NEAR of an edge, down to FAR_PART of 256 from FADE further. */
 #define NEAR 200.0f
 #define FADE 900.0f
-#define FAR_PART 110
-#define BREATH 128 /* frames a slow breath takes, a fifth dimmer at its lowest */
+#define FAR_PART 160
+#define BREATH 128 /* frames a slow breath takes, a sixth dimmer at its lowest */
 
 #define MAX_ZONES 8
 #define SIDE 24             /* a corridor's samples a side */
@@ -112,9 +116,12 @@ static const u8 shine[RAILS] = {0, 70, 255, 255, 0};
 #define LIFT 10.0f          /* above the floor, so the ground doesn't swallow it */
 #define STEEPEST 160.0f     /* the glow breaks where the floor jumps further between samples */
 #define TAPER 6             /* samples it fades over at a break */
+#define FACING 0.4f         /* the glow is whole where a side faces into the area this much */
 #define SETTLE 30           /* frames after an area's change before it's laid again */
-#define MAX_RUNS 160
-#define MAX_VERTICES (MAX_ZONES * (SAMPLES + 1) * 2 * (RAILS - 1))
+#define MAX_RUNS 96
+/* Seven zones, an area's most, with half of each outline drawn. The blob's room is
+ * nearly full (code-loader.ts), so this holds no more. */
+#define MAX_VERTICES 3000
 #define UNCACHED 0x40000000
 
 struct vertex {
@@ -186,6 +193,43 @@ static s16 clamp(float v) {
   return (s16)(s32)v;
 }
 
+/*
+ * By zone, ended by a 0: the area it leads to, its x and z, and a point of this
+ * area just outside it, where the hunter arrives coming back
+ * (src/patches/area-exits.ts).
+ */
+struct way {
+  u16 dest;
+  s16 x, z, to_x, to_z;
+};
+extern const struct way rf_exits_ways[];
+
+/* The way into the area from a zone, from the nearest of its middle line. */
+static void inward(const u8 *floor, const u8 *zone, s16 shape, float *x, float *z) {
+  const float *from = (const float *)(zone + ZONE_FROM);
+  const u32 *grid = (const u32 *)floor; /* cells' width and depth, then how many of each */
+  /* For a zone with no way back: towards the middle of the floor. */
+  float to_x = (float)(s32)(grid[0] * grid[2] / 2), to_z = (float)(s32)(grid[1] * grid[3] / 2);
+  for (const struct way *w = rf_exits_ways; w->dest; w++) {
+    if (w->dest != *(const u16 *)zone || w->x != clamp(from[0]) || w->z != clamp(from[2])) continue;
+    to_x = (float)w->to_x;
+    to_z = (float)w->to_z;
+    break;
+  }
+  float dx = to_x - from[0], dz = to_z - from[2];
+  if (shape == CORRIDOR) {
+    const float *end = (const float *)(zone + ZONE_TO);
+    const float ux = end[0] - from[0], uz = end[2] - from[2], length = ux * ux + uz * uz;
+    float t = length >= 1.0f ? (dx * ux + dz * uz) / length : 0.0f;
+    t = t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t;
+    dx -= ux * t;
+    dz -= uz * t;
+  }
+  const float length = sqrt_f(dx * dx + dz * dz);
+  *x = length >= 1.0f ? dx / length : 0.0f;
+  *z = length >= 1.0f ? dz / length : 0.0f;
+}
+
 /* A point of a zone's outline, and the way out of the zone there. */
 struct sample {
   float x, z, nx, nz;
@@ -217,8 +261,8 @@ static struct sample corridor(const float *a, const float *b, float radius, u32 
   const float x1 = end[next][0] - uz * radius * sign[next], z1 = end[next][2] + ux * radius * sign[next];
   struct sample s = {x0 + (x1 - x0) * part, z0 + (z1 - z0) * part, out[side][0], out[side][1]};
   if (k % SIDE == 0) { /* a corner's way out is both its sides' */
-    s.nx += out[before][0];
-    s.nz += out[before][1];
+    s.nx = (s.nx + out[before][0]) * 0.70710678f;
+    s.nz = (s.nz + out[before][1]) * 0.70710678f;
   }
   return s;
 }
@@ -228,13 +272,15 @@ static struct point {
   struct sample at;
   float y;
   u8 on;
+  u8 facing; /* how much of the glow it has, of 255: none on the sides away from the area */
 } points[SAMPLES + 1];
 
 static void outline(const u8 *floor, const u8 *zone, s16 shape) {
   const float *from = (const float *)(zone + ZONE_FROM);
   const float radius = f32(zone + ZONE_RADIUS);
   const float low = from[1] - 1.0f, high = from[1] + f32(zone + ZONE_HEIGHT);
-  float c = 1.0f, s = 0.0f;
+  float c = 1.0f, s = 0.0f, area_x, area_z;
+  inward(floor, zone, shape, &area_x, &area_z);
   for (u32 k = 0; k <= SAMPLES; k++) {
     struct point *p = &points[k];
     if (shape == CIRCLE) {
@@ -248,6 +294,9 @@ static void outline(const u8 *floor, const u8 *zone, s16 shape) {
     } else {
       p->at = corridor(from, (const float *)(zone + ZONE_TO), radius, k % SAMPLES);
     }
+    float facing = (p->at.nx * area_x + p->at.nz * area_z) / FACING;
+    facing = facing < 0.0f ? 0.0f : facing > 1.0f ? 1.0f : facing;
+    p->facing = (u8)(s32)(facing * 255.0f);
     p->y = 0.0f;
     p->on = (u8)floor_at(floor, p->at.x, p->at.z, low, high, &p->y);
     if (p->on && k && p[-1].on && (p->y - p[-1].y > STEEPEST || p[-1].y - p->y > STEEPEST)) p->on = 0;
@@ -265,20 +314,31 @@ static void place(const u8 *floor, const struct point *p, u32 rail, u32 taper) {
   v->x = clamp(x);
   v->y = clamp((under ? y : p->y) + LIFT);
   v->z = clamp(z);
-  brightness[vertex_count++] = under ? (u8)(shine[rail] * taper / TAPER) : 0;
+  brightness[vertex_count++] = under ? (u8)(shine[rail] * taper / TAPER * p->facing / 255) : 0;
 }
 
-/* Lays a zone's glow: a strip between each two rails, for each stretch with floor. */
+/* Whether the outline's sample `k` is drawn: on the floor, and by a lit part of it. */
+static int drawn(u32 k) {
+  const u32 at = k % SAMPLES;
+  return points[at].on && (points[at].facing || points[(at + 1) % SAMPLES].facing ||
+                           points[(at + SAMPLES - 1) % SAMPLES].facing);
+}
+
+/* How whole the glow is at sample `k`, of TAPER: less towards a break in the floor. */
+static u32 taper_at(u32 k) {
+  for (u32 d = 1; d <= TAPER; d++)
+    if (!points[(k + d) % SAMPLES].on || !points[(k + SAMPLES - d) % SAMPLES].on) return d - 1;
+  return TAPER;
+}
+
+/* Lays a zone's glow: a strip between each two rails, for each stretch that shows. */
 static void lay_zone(const u8 *floor, u32 zone) {
   const u8 *z = zone_list + zone * ZONE_BYTES;
   const s16 shape = *(const s16 *)(z + ZONE_SHAPE);
   if (shape != CIRCLE && shape != CORRIDOR) return;
   outline(floor, z, shape);
-  /* A circle's ends meet, so there's nothing to taper where its floor goes all round. */
-  int whole = shape == CIRCLE;
-  for (u32 k = 0; k <= SAMPLES; k++) whole &= points[k].on;
   for (u32 start = 0, end; start <= SAMPLES; start = end + 1) {
-    for (end = start; end <= SAMPLES && points[end].on; end++) {
+    for (end = start; end <= SAMPLES && drawn(end); end++) {
     }
     const u32 n = end - start;
     if (n < 2) continue;
@@ -288,11 +348,9 @@ static void lay_zone(const u8 *floor, u32 zone) {
       runs[run_count].count = (u16)(n * 2);
       runs[run_count].zone = (u8)zone;
       run_count++;
-      for (u32 k = 0; k < n; k++) {
-        const u32 from_end = k < n - 1 - k ? k : n - 1 - k;
-        const u32 taper = whole || from_end >= TAPER ? TAPER : from_end;
-        place(floor, &points[start + k], rail, taper);
-        place(floor, &points[start + k], rail + 1, taper);
+      for (u32 k = start; k < end; k++) {
+        place(floor, &points[k], rail, taper_at(k));
+        place(floor, &points[k], rail + 1, taper_at(k));
       }
     }
   }
@@ -364,7 +422,7 @@ static u32 level(u32 zone) {
   const u32 part = FAR_PART + (u32)(s32)(near * (float)(256 - FAR_PART));
   u32 beat = ticks % BREATH;
   beat = beat < BREATH / 2 ? beat : BREATH - beat; /* 0 to BREATH / 2 and back */
-  const u32 breath = 205 + beat * 51 / (BREATH / 2);
+  const u32 breath = 214 + beat * 42 / (BREATH / 2);
   return (STRENGTH * part >> 8) * breath >> 8;
 }
 
@@ -414,6 +472,10 @@ static void draw_glow(void) {
   for (u32 row = 0; row < 4; row++)
     for (u32 column = 0; column < 3; column++)
       *out++ = world(view[row * 4 + column] * (row < 3 ? 32768.0f : 1.0f));
+  for (u32 k = 0; k < run_count; k++) out = strip(out, runs[k].first, runs[k].count);
+  /* The same again, to show where the ground is too dark to. */
+  *out++ = BLEND_MODE | ADD;
+  *out++ = BLEND_SOURCE | TINT * 0x010101;
   for (u32 k = 0; k < run_count; k++) out = strip(out, runs[k].first, runs[k].count);
   /* As the game usually has what we set; culling is off here, and what follows counts on it. */
   *out++ = LIGHTING | 1;
@@ -478,7 +540,7 @@ static void set_on(u32 choice) {
 }
 static const struct rf_setting setting = {
     "Area exit glow",
-    "The ground glows faintly\nwhere you pass into the\nnext area.",
+    "The ground glows where\nyou pass into the next\narea.",
     mode_names,
     2,
     chosen,
