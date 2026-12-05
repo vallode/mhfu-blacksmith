@@ -341,6 +341,8 @@ static void fly(u8 *ctrl, u32 buttons) {
 
 static u32 setting(void);
 
+u32 rf_photo_on(void) { return on != 0; }
+
 static void quest_frame(u8 *arg) {
   hud = arg;
   quest_at = frames;
