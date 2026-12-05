@@ -204,18 +204,17 @@ static int in_tail(const u8 *m, u32 bonus) {
 /*
  * Its animation `percent` faster while past its last hit, half `percent`
  * faster during a turn (so facing the hunter is snappier without erasing
- * turn telegraphs), and `haste` faster now: over the game's own bonus, which
- * is put back after. A game write is seen only as a value other than ours: if
- * a move set exactly the bonus written, the old one comes back when the tail
- * ends (the moves seen set 20 or 30).
+ * turn telegraphs): over the game's own bonus, which is put back after. A
+ * game write is seen only as a value other than ours: if a move set exactly
+ * the bonus written, the old one comes back when the tail ends (the moves
+ * seen set 20 or 30).
  */
-static void speed_up(u8 *m, u32 slot, u32 percent, u32 haste) {
+static void speed_up(u8 *m, u32 slot, u32 percent) {
   u8 now = m[SPEED_BONUS];
   if (sped[slot] && now != sped[slot]) sped[slot] = 0; /* the game set it again */
   u8 game = sped[slot] ? unsped[slot] : now;
   u32 want = game;
   if (*(s16 *)(m + HP) > 0) {
-    if (haste > want) want = haste;
     if (percent > want) {
       int kind = in_tail(m, game);
       if (kind) {
@@ -264,7 +263,7 @@ static void frame(u8 *hud) {
       fresh[slot] = 1;
     }
     alive[slot] = living;
-    rf_boost b = {0, 0, 0, 0, 0, 0, 0};
+    rf_boost b = {0, 0, 0, 0, 0, 0};
     for (u32 k = 0; k < BOOSTERS && boosters[k]; k++) boosters[k](m, slot, &b);
     fresh[slot] = 0;
     const s16 total = (s16)((100 + b.hp) * (100 - b.less) / 100 - 100);
@@ -279,7 +278,7 @@ static void frame(u8 *hud) {
     if (b.attack || written[slot][0]) rescale(m, ATTACK, slot, 0, b.attack, 0);
     if (b.defense || written[slot][1]) rescale(m, DEFENSE, slot, 1, b.defense, 1);
     cut_idle(m, slot, b.idle, advancing);
-    speed_up(m, slot, b.speed, b.haste);
+    speed_up(m, slot, b.speed);
   }
 }
 

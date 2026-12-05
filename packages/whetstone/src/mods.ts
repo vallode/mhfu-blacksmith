@@ -7,7 +7,6 @@
  * blob features to link in the same loader.
  */
 import type { Edits } from "./edits.js";
-import { parseOvl } from "mhfu-extract/src/container/ovl.js";
 import { loadEmOverlays, type GameData } from "./game/load.js";
 import { monsterNames } from "./names.js";
 import { decodeObjects } from "./blob/link.js";
@@ -24,7 +23,6 @@ import {
   tailSpeedProblem,
 } from "./patches/aggression.js";
 import { bootReport, patchBoot } from "./patches/boot.js";
-import { buildTigrexCombos, combosObjects, combosReport } from "./patches/combos.js";
 import { findScentSites, scentObjects, scentReport, type ScentSites } from "./patches/scent.js";
 import { addButtonIcons } from "./patches/button-icons.js";
 import { addCueArt } from "./patches/gather-cue-art.js";
@@ -83,7 +81,7 @@ import { menuObjects, prepareMenu } from "./patches/menu.js";
 import { keepMonstersInReach, makeMonstersAggressive, readScripts } from "./patches/monster-ai.js";
 import { hallEquipmentReport, patchHallEquipment } from "./patches/hall-equipment.js";
 import { houseQuestReport, patchHouseQuest } from "./patches/house-quest.js";
-import { findMonsterExterns, findMonsterHpExterns, monsterHp } from "./patches/monster-hp.js";
+import { findMonsterExterns, monsterHp } from "./patches/monster-hp.js";
 import {
   findVillageChest,
   patchVillageChest,
@@ -507,46 +505,6 @@ export function applyMods(
         motionTails ||= tailsWhy === null;
       }
     }
-    // Combos: Tigrex's new scripts, on the same monster list; cancels need the AI gate the idle cap uses.
-    let combos = false;
-    let combosData: Buffer | null = null;
-    if (settings["monsterAi.combos"]) {
-      // The scripts as the shuffles so far left them (a randomizer's reroll).
-      const emNow = new Map(
-        [...loadEmOverlays(game)].map(([id, f]) => [
-          id,
-          { index: f.index, ovl: parseOvl(edits.dataFileNow(f.index)) },
-        ]),
-      );
-      const built = buildTigrexCombos(game.gameTask, emNow);
-      const mode = settings["hud.monsterHp"];
-      const found =
-        typeof sites === "string"
-          ? sites
-          : typeof built === "string"
-            ? built
-            : (idleCapProblem(ovl.reader.buf) ??
-              findMonsterHpExterns(
-                game.eboot!,
-                sites.segment,
-                sites.gauges,
-                ovl.reader.buf,
-                ovl,
-                mode === "off" ? "always" : mode,
-              ));
-      if (typeof found === "string") reports.push(notApplied("Monster combos", found));
-      else if (typeof built !== "string") {
-        const { rf_game_task, rf_monsters, rf_em_chunks } = found;
-        objects.push(...combosObjects());
-        Object.assign(externs, {
-          rf_game_task: rf_game_task!,
-          rf_monsters: rf_monsters!,
-          rf_em_chunks: rf_em_chunks!,
-        });
-        combosData = built.data;
-        combos = true;
-      }
-    }
     // Khezu's scent: one call in the monsters' update.
     let scent: ScentSites | null = null;
     if (settings["monsterAi.scent"]) {
@@ -558,7 +516,6 @@ export function applyMods(
         scent = found;
       }
     }
-    if (combosData) data.rf_combo_data = combosData;
     if (motionTails) data.rf_motion_tails = encodeMotionTails();
     // Poogie only needs the pad hook, so it doesn't wait on the HUD and reward code matching.
     const hookSites =
@@ -701,7 +658,6 @@ export function applyMods(
         parts.length > 0 ||
         elites ||
         aggressionIdle ||
-        combos ||
         scent ||
         luck ||
         keys ||
@@ -936,12 +892,6 @@ export function applyMods(
         }
       }
       if (aggressionIdle && loader.applied) pausesWhy = null;
-      if (combos)
-        reports.push(
-          loader.applied
-            ? combosReport()
-            : notApplied("Monster combos", "the code loader didn't go in"),
-        );
       if (scent)
         reports.push(
           loader.applied
