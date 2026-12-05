@@ -135,6 +135,7 @@ Several mods run as blob code on the code loader (see "Code loader").
 | `hud.monsterHp`             | off      | Large monsters' health under your name plate: `painted` or `always`                                                              |
 | `hud.damageNumbers`         | off      | Numbers at the part each of your hits strikes: `total` or `split` element                                                        |
 | `hud.attackHitboxes`        | off      | Shade every monster attack that can hit right now, over the scene                                                                |
+| `hud.silhouette`            | `off`    | Your hunter shows faintly where something solid hides them: `white`, `blue`, `green`, `gold` or `red`                            |
 | `hud.size`                  | `100`    | The quest's health, sharpness, name and item bar at `75` or `50` percent of their size                                           |
 | `hud.minimapSize`           | `100`    | The quest's minimap at `75` or `50` percent of its size, in the top right corner                                                 |
 | `elites.enabled`            | off      | Some large monsters are stronger elites, and their quests pay more                                                               |
@@ -1081,16 +1082,16 @@ monster health (Off, On map, Always), damage numbers (Off, Total, Split),
 attack hitboxes (Off, On), screen ratio (16:9, 16:10, 3:2, 4:3, 18:9, 19.5:9, 20:9, 21:9, 32:9),
 field of view (Normal, Wide, Wider, Widest), camera distance (Normal, Far,
 Farther, Farthest), camera tilt (Steps, Slow, Smooth, Fast), the target
-camera (Off, Tap, Follow), its mark (Off, On), photo mode (Off, On) and the
-helmet (Shown, Hidden). The disc's Whetstone
-version is at the right end of its title bar.
+camera (Off, Tap, Follow), its mark (Off, On), photo mode (Off, On), the
+helmet (Shown, Hidden) and the hunter silhouette (Off, White, Blue, Green,
+Gold, Red). The disc's Whetstone version is at the right end of its title bar.
 Up and down pick a setting; left, right and × change it; ○ goes back to the
 menu and START closes it. The choice is kept in Whetstone's save data, so it
 lasts across saves and holds over the disc's mode, on discs from other seeds
 too (`monster_hp`, `damage_numbers`, `hitboxes`, `camera_aspect`,
 `camera_fov`, `camera_distance`, `camera_tilt`,
-`camera_target`, `camera_mark`, `photo_mode` and `helmet` in `struct
-rf_save_data`).
+`camera_target`, `camera_mark`, `photo_mode`, `helmet` and `silhouette` in
+`struct rf_save_data`).
 Other Modifications can add their settings to the same window
 (`rf_add_setting`, `blob/menu.c`).
 
@@ -1196,6 +1197,27 @@ sits on the fireball and the monsters' hurtboxes on their bodies. Not
 drawn: shapes the monster's own code places (joint 0x7D), and hunters'
 attacks. The outline version was played on the EU disc in PPSSPP and worked; the
 shading hasn't been played yet, nor JP.
+
+## Hunter silhouette
+
+`hud.silhouette` (`white`, `blue`, `green`, `gold` or `red`; "Hunter
+silhouette" in the START menu) shows the player's own hunter in a quest where
+a monster, a wall or anything else solid hides them, as a flat shape in that
+colour. It's meant to be subtle: the colour is 19% of the mix (`ALPHA` in
+`blob/silhouette.c`), and a hunter in plain view is drawn exactly as the game
+draws them. Other hunters and Comrades have none, and photo mode's pictures
+go without. Like attack hitboxes, its code goes on every disc, and the START
+menu turns it on or off.
+
+- Only what's 60 units or more in front of the hunter counts as hiding them,
+  so the ground and grass at their feet don't tint them.
+- Grass, water and effects are drawn after the silhouette, over it.
+- The hunter's meshes go through the GE three times instead of once while it's
+  on, so it costs about as much as two more hunters in the quest. How that does
+  on a real PSP isn't known.
+
+How it draws is in `docs/code-loader.md` ("Hunter silhouette"), and what it
+found in the game in `src/patches/silhouette.ts`.
 
 ## Poogie's luck
 

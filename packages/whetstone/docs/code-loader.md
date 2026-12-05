@@ -391,6 +391,48 @@ saves callee-saved FPU registers with `swc1`. No float is live across a
 game call: the strips are worked out before any is drawn. The test CPU
 runs single-precision FPU code for `test/hitboxes.test.ts`.
 
+## Hunter silhouette
+
+`blob/silhouette.c` takes a call of hook 8, the main loop's of the scene's
+draw (`draw(scene)`), and a setting in the START menu's Whetstone entry. The
+scene is 20 layers of buckets of objects, farthest bucket first, and layer 5
+has the solid things that move. Before the draw, an object of the blob's takes
+the player's hunter's place in their bucket, and another goes last in the
+layer. The first only calls the hunter's own draw and keeps where the GE
+commands it wrote are, so the hunter is drawn when and as they always are
+(what's see-through in front of them still blends over them). The last, with
+every monster in the depth buffer, writes the silhouette: the hunter's
+commands copied twice, without what sets light, fog, colour, blend, depth test
+and stencil.
+
+- The first copy marks where the hunter shows: the game's own depth test, no
+  colour or depth written, only the stencil (one bit; the game clears it each
+  frame and doesn't use it). Nothing is tinted there, even with another part
+  of the hunter far behind.
+- The second passes what's farther than the depth buffer and not marked, and
+  marks it, so each pixel is blended once, however many of the hunter's
+  meshes cross it. It's blended by fixed amounts.
+- Both are one colour: the material's emissive colour is the silhouette's and
+  its others are black, with the update from vertex colours off, so no light
+  or vertex colour comes into it. The texture function is BLEND with the same
+  colour, so the texture only gives its alpha.
+- In the second the projection's depth term is scaled by
+  `depth / (depth - 60)`, which brings the hunter 60 units nearer for the test.
+- Then what it set goes back to the last the hunter's commands set it to, or
+  the game's usual value.
+- Commands with a jump in them, or over 0x2000 words of them, aren't copied:
+  there's no silhouette. A frame's command buffer is 0x40000 bytes, and a
+  hunter is some 2400 words of it.
+- Photo mode is asked for with photo.c's `rf_photo_on`, not by the save's
+  pause byte, which Hunter's Pact's window sets to the same value.
+
+| Extern                 | What                                            | EU         |
+| ---------------------- | ----------------------------------------------- | ---------- |
+| `rf_silhouette_list`   | global holding where the next GE command goes   | 0x089CC000 |
+| `rf_silhouette_camera` | global holding the renderer                     | 0x089CBBE4 |
+| `rf_silhouette_draw`   | the scene's draw, called once (from 0x0888FDB0) | 0x0884BB58 |
+| `rf_silhouette_mode`   | the disc's choice + 1                           |            |
+
 ## Monster boosts
 
 `blob/monsters.c` scales large monsters for any feature that asks
