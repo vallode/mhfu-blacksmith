@@ -4,6 +4,7 @@
  * recipes) and, on EU, the game's monster names.
  */
 import { BinaryReader } from "mhfu-extract/src/binary/reader.js";
+import { WHETSTONE_DISC_ID, whetstoneRegion } from "../patches/disc-id.js";
 import { decryptEboot } from "mhfu-extract/src/container/eboot.js";
 import { loadFileList } from "mhfu-extract/src/container/filelist.js";
 import type { Iso9660Reader, DirEntry } from "mhfu-extract/src/container/iso9660.js";
@@ -75,6 +76,8 @@ export interface GameData {
   boards: BoardFile[];
   /** The decrypted EBOOT. */
   eboot: Buffer;
+  /** The disc's PARAM.SFO as it was read. */
+  paramSfo?: Buffer;
   /** How EBOOT tables are found: undefined means JP's static addresses. */
   resolver: TableAddressResolver | undefined;
   /**
@@ -144,7 +147,11 @@ export interface DiscCheck {
 
 /** Which game a disc is, from its PARAM.SFO, and whether Whetstone supports it. */
 export function checkDisc(iso: Iso9660Reader): DiscCheck {
-  const { region, discId } = detectRegion(parseSfo(iso.readFile("/PSP_GAME/PARAM.SFO")));
+  const sfo = iso.readFile("/PSP_GAME/PARAM.SFO");
+  const detected = detectRegion(parseSfo(sfo));
+  const { discId } = detected;
+  // A Whetstone disc's ID is the same for every region; its PARAM.SFO keeps the region.
+  const region = discId === WHETSTONE_DISC_ID ? whetstoneRegion(sfo) : detected.region;
   return { region, discId, supported: region !== null };
 }
 
@@ -218,6 +225,7 @@ export async function loadGame(source: RandomAccessSource, iso: Iso9660Reader): 
     contTask: optionalOverlay(CONT_TASK_PATH),
     boards: readBoards(region, dataBin),
     eboot,
+    paramSfo: iso.readFile("/PSP_GAME/PARAM.SFO"),
     resolver,
     monsterNames: monsterNames?.names ?? null,
     ...(monsterNames?.problem && { monsterNamesProblem: monsterNames.problem }),

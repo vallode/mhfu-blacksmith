@@ -91,6 +91,7 @@ import {
 } from "./patches/village-chest.js";
 import { disableOnline, offlineReport } from "./patches/no-online.js";
 import { patchCoverArt } from "./patches/icon.js";
+import { discIdReport, patchDiscId } from "./patches/disc-id.js";
 import { patchSaveFolder, saveFolderReport } from "./patches/save-folder.js";
 import { addNodeMap } from "./patches/node-map.js";
 import { paintReport, patchPaintStays } from "./patches/paint.js";
@@ -1099,6 +1100,9 @@ export function applyMods(
 
   // Whetstone's own cover art, so PPSSPP's game list tells the disc apart.
   reports.push(patchCoverArt(edits));
+
+  // Every disc has a game ID of its own, so PPSSPP keeps its cheats and states apart.
+  reports.push(discIdReport(patchDiscId(game.paramSfo, game.region, edits)));
 
   // A randomizer's late patches (randomfu's guides), before the data patches below.
   if (options.late) reports.push(...options.late());
