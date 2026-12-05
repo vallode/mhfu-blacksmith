@@ -1,0 +1,181 @@
+# Items and the farm
+
+## Harvest all
+
+`farm.harvestAll`: standing at Pokke Farm's Item Box, its prompt ("□ :Open
+Item Box") gets a second line, "△ :Harvest All to Item Box", while the farm
+holds anything. △ sends everything every spot holds (the field, the Mining
+Points, Insect Thickets, Mushroom Tree and Bee Hive) to the Item Box and shows
+a card (a game window) of the items sent, in two columns with an icon, name
+and count for each kind (up to 18, then how many more); × closes it, and it
+goes when the hunter leaves the box. What doesn't fit stays on the farm, at
+the front of its spot. Gathering at a spot is the game's. It's blob code
+(`blob/harvest.c`) on one call of the START menu's hook in the EBOOT, so it
+goes in with the START menu entry.
+
+What it found (EU and JP (FUC), the same code at other addresses;
+`src/patches/harvest.ts` has the details):
+
+- The farm is in the save at `+0x6A238`: what's built (the field's plots,
+  Mining Points and Insect Thickets as the highest one there, the Mushroom
+  Tree and Bee Hive as a level 1-3), then each spot's stock, which the farm
+  restock rolls after every quest for every table, built or not, writing
+  over whatever was left. A Mining Point or Insect Thicket holds 4 items, a
+  tree 8 and a hive 6 (one list per level); a field plot 12 items with
+  amounts.
+- The prompt at an interaction point switches on the point's type (6 the
+  house's Item Box, 7 one without Change Equipment: the farm's, and the
+  Gathering Hall's too): each prints its button's " :" message and its text,
+  then a shared tail draws the banner and the button's sprite. An NPC with a
+  second choice gets a second banner a line (16) lower. The village's
+  interaction code takes □ for every type, and other buttons only for NPCs,
+  so △ at the box is free.
+- The hunter's stage, its u16 `+0x29A`, tells the two boxes apart: 0x2E
+  Pokke Farm, 0x55 the Gathering Hall. The prompt gets the hunter before its
+  switch, `hunter(*players, save[0x28])`, which the finder takes from there.
+
+The blob takes the type 7 case's last message lookup (its text again, for
+the banner's width): it makes the game's call and, when the hunter's stage
+is the farm's, draws its own line under the game's as an NPC's second choice
+is drawn, and on △ (the buttons the Item Box's menu reads, nothing while
+input is locked) sends it all with the reward screen's box calls. The finder
+matches the EU, US, JP and FUC discs.
+
+## Bulk combine
+
+`pouch.bulkCombine`: in the item pouch's Combine (the START menus' second
+entry) and the Item Box's Combine Items, "Combine?" gets a "How many?" window
+beside Yes/No. In the pouch, left and right
+pick the count, from 1 up to what the ingredients make and what the pouch
+has room for (the room for the result over the most one combine can make,
+so nothing is lost); × on Yes combines that many at once, and the game's
+own result message shows the lot. Each combine still rolls its own chance:
+failures past the first give their Garbage too, and the message log says
+how many failed. With one at most (one ingredient left, or no free slot for
+the result), Combine is the game's, left and right moving the pouch's
+cursor as ever. It's blob code (`blob/combine.c`) on the START menu's hook,
+so it goes in with the START menu entry.
+
+At the Item Box the same limits are the box's: all it holds of each
+ingredient, and its room for the result. The box's window goes left of
+Yes/No, as the item grid is on the right. The message log isn't drawn while
+the box is open, so how many failed shows in a window under the result, and
+their Garbage goes to the box, unless it would take the last free slot from
+the result. When all of them failed, the result's window shows all the
+Garbage, where the game's always shows 1 (one word of `lobby_task`). On a
+disc whose Item Box Combine doesn't match, the pouch's goes in without it.
+
+What it found (EU and JP (FUC), the same code at other addresses;
+`src/patches/combine.ts` has the details):
+
+- Both menus run entry 1 with the same `combine_run`, a state machine in
+  the HUD object: two states pick the ingredients (and the recipe), then
+  "Combine?" (Yes/No on up and down, the pouch's cursor on left and right,
+  and what's wrong: the pouch full, an ingredient gone), then the result.
+- × on Yes calls `combine()` once: the recipe's chance, then the result
+  and how many (up to the recipe's quantity class's most), or a failure; it
+  takes one of each ingredient either way and doesn't give the result: the
+  next state does, turning a failure into one Garbage.
+- The Yes/No window is at (248, 200), 80 by 48, on both discs; the count's
+  window goes right of it.
+
+The blob takes the menus' run and draw calls while Combine runs, and the
+combine call: that makes the game's call the count's times and answers with
+the last result and the amounts summed.
+
+The Item Box's Combine is a state machine of its own in `lobby_task`, which
+calls the same `combine()` from one place, with a last argument that leaves
+the ingredients alone; it takes one of each after the call and gives the
+result to the box. The blob takes three calls there (that one, and the row's
+run and draw) and takes the rest of the ingredients itself, from the picked
+slots first. The finder matches the EU, US, JP and FUC discs.
+
+## Item sets
+
+`pouch.itemSets`: the Item Box's menu (the house's and the farm's) gets an
+Item Sets row after Sell Item. It opens a list of 16 sets, 8 a page (left
+and right turn the page), with the highlighted set's items beside it. Each
+set is a snapshot of the item pouch: every slot's item and amount, in
+order, so the item bar's order comes back too, and its items show with
+the game's own icons, as the pouch shows them. The confirm button loads
+the set: what the pouch holds that the set doesn't (and anything over the
+set's amount) goes to the Item Box, then each slot takes its item out of
+the box, up to the set's amount and the item's stack limit. A set the
+pouch and the box together can't fill is red in the list, and so is each
+amount they lack (worked out as a load would fill the slots, when the row
+opens and after each change); after a load, the help says how many were
+short; what the box has no room for stays in the pouch, and the set's item
+for that slot stays in the box. △ registers the pouch as the set and □
+deletes it, each asking first when it would replace or lose a set; × on an
+empty set asks to register it. SELECT names the set with the game's own
+keyboard, the one the town names things with: up to 12 characters, shown
+in the list and over the set's items (an empty name goes back to "Set 1"
+and so on, and deleting a set clears its name). The help shows the
+disc's own confirm and back buttons. The menu's list moves up a row's
+height (16 px) so its seventh row stays clear of the control help under
+it. The sets are in Whetstone's save data, so
+they're saved with the game. It's blob code (`blob/item-sets.c`) on the
+START menu's hook, so it goes in with the START menu entry.
+
+What it found (`lobby_task.ovl`, EU, US and JP (FUC), the same code at
+other addresses; `src/patches/item-sets.ts` has the details):
+
+- The menu's update moves its row with `nav(hud, &row, buttons, 6)` and
+  runs the open row from a jump table of six (Put In, Take Out, Combine,
+  Change Equipment, Arrange, Sell); its draw has a table of six too. A
+  row's run returning the exit bit (0x2000 on EU, 0x4000 on JP, its back
+  button) goes back to the list.
+- The list is `box()` from a template of 6 rows whose names are lobby
+  message IDs (box()'s names 1, through a text getter call in the EBOOT);
+  the house's and the farm's lists each have room for two more IDs.
+- The box is at the save's `+0x3428` (1000 slots of item and amount) and
+  the pouch at `+0x43C8`: Put In and Take Out write both slots themselves.
+  After the pouch changes, Put In refreshes the item bar.
+- Item names are the game's text group 1 by item ID, and the stack limit
+  is byte 3 of the item's 24-byte row in the item table. Bytes 5 and 6 are
+  its icon's shape and colour. The EBOOT's
+  `icon(hud, item, x, y, w, h, 0)` (EU 0x0882E0D0) greys an item that can't be used with a check that
+  calls quest code, so in town it jumps into the middle of `lobby_task`
+  and crashes; the blob draws the icon from its parts as the town's own
+  code does: the shape's 16×16 sprite, the colour from the palette and
+  the sprite draw, on the town HUD.
+- The town edits names (EU 0x09A89218) with an EBOOT function that opens
+  the system keyboard on a game object, `keyboard(object, kind, title,
+text, out, out_chars, lines)` with UCS-2 text (kind 2: Latin letters).
+  The game's frame updates and shuts the keyboard down; the object's busy
+  byte (`+0x74`) stays set until then, and the keyboard's result (2 when
+  the text changed) is in its SceUtilityOskData, which the object's
+  SceUtilityOskParams point to.
+
+In `lobby_task`, the template's rows and `nav`'s become 7, its top goes
+from 24 to 8, each list's seventh ID is Sell's, and both tables'
+out-of-range branches go to Sell's case. Hook 8 takes Sell's run and draw calls (the blob runs the sets when
+row 7 is open and calls Sell's otherwise) and box()'s message lookup (the
+new row's name). Without the blob the row is a second Sell Item. The finder
+matches the EU, US and FUC discs.
+
+## Easier gathering
+
+`pouch.easyGathering`: ○ at a mining or bug point mines or nets without the
+tool in hand, using the best one carried (Mega, Iron, Old, Fish), and at a
+fishing spot casts with the best bait carried (Goldenfish Bait, Mega Fishing
+Fly, Arrowana Bait, Tuna Bait, Firefly, Worm, Cricket; never a Frog); □ with
+a tool selected works as before. Holding ○ (or □ for a tool) keeps the hunter
+gathering until the point runs out or the last tool breaks, a broken stack
+followed by the next best. Hand gathers repeat without the hunter getting
+up in between. Points with unlimited gathers don't repeat. It's blob code
+(`blob/gather.c`) with calls of the START menu's hook, so it goes in with the
+START menu entry; with a Guild perks kit and no tool carried, ○ uses the kit.
+
+What it found (EU; `src/patches/gather.ts` and `blob/gather.c` have the
+details):
+
+- `use_at_spot(hunter, mode)` (`game_task` 0x09AA6D70) only mines or nets in
+  mode 2, the item in hand's use (□). ○'s three calls of it (modes 0 and 1)
+  only gather by hand. Hook 8 takes those three, and at a mining or bug point
+  selects the tool's pouch slot for a mode 2 call, then puts the selection
+  back.
+- A gather is actions 71 (hand), 81 (mining) and 82 (bug netting), motions
+  0x195, 0x19F and 0x1A2. A repeat writes the motion, its start frame and
+  blend, the item timer and the given flag once the item has arrived: the
+  game's own restart of the animation, from the crouch for a hand gather.

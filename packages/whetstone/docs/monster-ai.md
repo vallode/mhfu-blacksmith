@@ -251,7 +251,7 @@ addresses, so the classification can be keyed by file and choice order.
 
 ## More aggressive monsters
 
-`monsterAi.aggression` (Whetstone's README, "Monster aggression") moves weight from
+`monsterAi.aggression` ([Monster aggression](monsters.md#monster-aggression)) moves weight from
 non-attack to attack entries in 2,156 of the 2,158 mixed choices: the
 other 2 are the ones Hermitaur and Ceanataur share but disagree on. It
 keeps the 32 and every entry at 1 or more, and leaves alone any choice with
@@ -376,7 +376,7 @@ There's no room in the script area (1 to 7 bytes between scripts).
 
 ## Out of reach
 
-`monsterAi.reach` (Whetstone's README, "Monster reach") is two findings: which choice
+`monsterAi.reach` ([Monster reach](monsters.md#monster-reach)) is two findings: which choice
 entries start a flight or a burrow, and how a monster decides to leave an
 area. Found on the EU disc; the scripts (`reach.py`, `posture.py`,
 `gen-reach.mts`) are in the notes folder.
@@ -503,7 +503,7 @@ dung), area (u16 `+0x18`) and the 690 frames it lasts (`+0x1A`). `+0x482[h]`
 Khezu's states: 2 decides, 3 is the fight and 5 the search with nobody to go
 for: up to three moves (1.3 turns, 0.13 looks about, 2.16 on the ceiling),
 back to the fight if it's engaged after one, else it takes off and leaves.
-`monsterAi.scent` (Whetstone's README, "Khezu hunts by scent") is built on
+`monsterAi.scent` ([Khezu hunts by scent](monsters.md#khezu-hunts-by-scent)) is built on
 this.
 
 ## Other things found on the way

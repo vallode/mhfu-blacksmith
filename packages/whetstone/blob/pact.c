@@ -2254,7 +2254,7 @@ static void block(s32 cx, s32 top, const char *colour) {
   }
 }
 
-/* Fills this frame: the HUD takes about 3,600 (whetstone's README, "Guild perks"), its own included. */
+/* Fills this frame: the HUD takes about 3,600 (docs/guild-perks.md), its own included. */
 #define FILL_BUDGET 2500
 static u32 fills;
 static void fill(u8 *hud, s32 x, s32 y, s32 w, s32 h, u32 rgb, u32 alpha) {

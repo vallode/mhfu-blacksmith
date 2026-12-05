@@ -1,0 +1,195 @@
+# Quests and rewards
+
+## Key quests
+
+`quests.keyLabel` marks key quests where you pick them: when the quest
+counter's card (the Village Chief's, and likely the Guild's, which share
+the code) shows a key quest, a yellow star (★) shows in the card's top right
+corner, drawn as the card draws "CLEAR!!" in its top left. Key quests are
+the ones a star needs cleared before its Urgent Quest shows. The quests
+themselves and their titles aren't changed. It runs as blob code on the
+[code loader](../README.md#code-loader).
+
+What it found (EU and JP (FUC), in `lobby_task.ovl`; `src/patches/key-quests.ts`
+has the details):
+
+- The card is drawn by one function (EU 0x09A8CA40), called from one place
+  in the counter's draw step every frame it shows. It reads the shown
+  quest from a copy of its board record at a fixed address (EU
+  0x09B03F40), which a getter returns. Bit 26 of the record's quest type
+  marks a key quest (77 records on the EU boards), bit 25 an Urgent Quest.
+- It draws its lines with a print routine that draws text over a drop
+  shadow, after setting the printer's glyph size. "CLEAR!!" is glyph size
+  14, yellow over shadow colour 1, 8 pixels in from the card's left (the
+  card's place and size and "CLEAR!!"'s are in a layout table). The star, the
+  font's own ★ (the quest details show levels as "LV★★★"), is drawn the
+  same way just after the card, 8 pixels in from its right, clear of the
+  quest type centred on the same row.
+- The two discs' card functions are the same words but for immediates, so
+  it's found by its masked first words, and the routines, globals and
+  layout by what it does with them. Both discs' text is UTF-8 (the quest
+  details' "LV★" on FUC too), so the star is the same bytes on both.
+
+Tried in PPSSPP on EU at the Village Chief with "Key Quest!" in the same
+corner; the star itself hasn't been seen in game yet. Not yet tried: the
+Guild's counters, and JP.
+
+## Quest end
+
+Once a quest is completed, the hunter has two minutes to carve, mine and
+gather, and the player ends it when they like: the START menu's Abandon Quest
+row, no use by then, is End Quest, which asks Yes or No (from No, as Abandon Quest
+does) and goes on to the rewards. The menu opens on it, and a window under the top
+right corner says "START End Quest" with the time left. It's on every disc with
+the START menu entry, with no option; without the entry, the wait is the game's.
+It replaced `quest.endWait` and the START menu's After a quest setting (Normal,
+Short or Instant), which older settings may still carry (`RETIRED_OPTIONS`).
+
+What the game does (EU addresses; JP's code is the same, 8 bytes earlier,
+JP 0x0886B31C):
+
+- The quest object (`*0x08A62C7C`; EU 0x09A05DC0 in a quest) runs a state
+  machine once a frame (EU 0x0886B0E0, from `game_task`): byte +0 is the
+  state, +1 the step within it, and +0x710 a countdown in frames (30 a
+  second). +0x10 is the time left (90000 frames for 50 minutes).
+- State 0 is the hunt. A quest that is completed goes to state 1. One failed
+  by fainting (byte +6 set to 6, by the code at EU 0x0886F0F0) doesn't: state 0
+  returns -1 and the game goes back to town its own way, so Whetstone doesn't
+  change it. Nor does a hunt that runs out of time: a two-monster hunt showed
+  "Time's up!" and stayed in state 0 (EU 0x0886F0A8 sets byte +6 and the game's
+  state to 5). Running out of time has been seen to lead to state 1 on another
+  quest, as it does in Treasure Hunting; which others is unknown. State 1:
+  - step 0 (EU 0x0886B324) shows the end message and sets the countdown to
+    150: the 5 s "Quest Complete" banner;
+  - step 1 counts it down, then picks the wait from the quest's flags
+    (+0x28): without bit 0x80000, 1800 frames (a minute) and "Returning to
+    village in 1 min."; with it and without bit 0x200000, 600 (20 s) and
+    "Returning to village in 20 secs." (gathering quests); with both, 600
+    or 1800 as EU 0x08872B40 says. The messages are IDs 0x14 and 0x15 from
+    the end messages' ID table (EU 0x089AC5A0). A Treasure Hunting quest
+    (flag 0x10) ends with "Treasure Hunters Quest Time Up!" (ID 0x2E) and
+    has its own message, "Deliveries possible for 20 secs!" (ID 0x1E): its
+    wait is the time to deliver what the hunter carries;
+  - step 2 counts that down, then state 2 waits for every hunter of the
+    party (+0x110, at most 3 minutes; in single player at once) and the
+    reward screen follows.
+- The hunter keeps control through both countdowns: that is the time to
+  carve and gather. Cutting both to a frame live (writing +0x710) went
+  straight to a working reward screen.
+- The START menu works through both, but Abandon Quest (its row 10) is greyed
+  and refused: its list draw, select (EU 0x08849B6C) and run (EU 0x08849BCC) all
+  ask EU 0x0884FA5C, which goes by the game's state (save `+0x2E`). Both of the
+  menu's pages are full, so there's no row to add.
+- The start of a quest has nothing like it: from departing to having
+  control in base camp is about 4 s of loading and a fade, with no timer or
+  intro behind it, and the trip back after the reward screen is loading
+  too. Whetstone doesn't change them.
+
+How Whetstone does it (`src/patches/quest-end.ts`, `blob/quest-end.c`), with
+the EBOOT's steps as they are:
+
+- On the quest frame hook, a quest in step 1 is moved on to step 2 with 3600
+  frames left, so the two minutes include the banner's 5 s and the game's
+  "Returning to village" message, which would give another time, never shows.
+- With the HUD off the prompt can't show, so the quest isn't moved on: it gets
+  the game's message and wait (a minute, or 20 s). End Quest still ends
+  it. The game skips the HUD hook then, so the blob goes by when that last ran,
+  and takes over if the HUD comes back during the banner.
+- A Treasure Hunting quest isn't moved on: it gets the game's 20 s and its
+  messages. It can still be ended early.
+- Ending it leaves a frame of step 2, and the game goes on as when the time is
+  up.
+- End Quest is on the menu's hook (hook 8), which has the row's label, choosing
+  it, its run and the menu's layer draw. Choosing it opens it as an entry, whose
+  run is its question: Yes closes the menu and ends the quest, No and the back
+  button go back to the list. The draw makes the game's call with no help message
+  (HUD `+0x5FC`), and with the question up, in a menu state the layer draws nothing
+  for (HUD `+0x57C` 2), so neither Abandon Quest's help nor its question shows; then
+  it draws its own. An Abandon Quest question that was open as the quest ended is
+  the game's to close.
+- The menu keeps its cursor (HUD `+0x57D`) between opens. While the wait is on,
+  it's put on End Quest whenever the menu is closed, as the prompt says, and then
+  back where the player last had it, so the next quest's START doesn't open on
+  Abandon Quest.
+- The START menu doesn't pause the game here, so while it's open (HUD `+0x52D`),
+  the game is paused (save `+0x6AF1A`, photo mode too) or a screen hides the
+  gauges (HUD `+0x1194` bit 1: the red box's Account Item Delivery), the prompt
+  is hidden. It's drawn in the gauges' layer, under the
+  boxes' windows.
+
+## Send All to Item Box
+
+`rewards.sendAll` adds a row to the reward screen's menu after a quest,
+between "Send to Item Box" and "End": Send All to Item Box sends every reward
+the Item Box can take at once (the comrade's items too), as Send to Item Box
+does one by one, and plays its sound. With nothing left in any of the rewards'
+slots the screen ends, as End does. What doesn't fit, or can't go in the box,
+stays, with the menu, to take or sell as before. Its help bar says so. It's
+blob code (`blob/send-all.c`) on the pad hook and the START menu's hook, so it
+goes in with the START menu entry; a disc whose loader only fits without the
+menu leaves it out.
+
+What it found (EU and JP (FUC), the same EBOOT code but for addresses and
+the confirm button, × on EU and ○ on JP; `src/patches/send-all.ts` has the
+details):
+
+- The reward screen is EBOOT code on the HUD object, an update and a draw
+  each frame of the results step. Its state is a byte (0 the menu), with
+  the menu's row beside it. The rewards are 32 slots of item and amount in
+  the save (16 for the Felyne comrade's items).
+- Town runs the same screen (in `lobby_task`, likely for items it hands
+  over, such as Trenya's or the farm's), telling the update and draw apart
+  by their second argument, with a third list of its own. Town's is left as
+  it is, three rows.
+- The menu is a list window from a template only this screen uses, its
+  labels game message IDs: three and a 0xFFFF a list. Making the quest's
+  four rows (each list writes its rows with its row height, and the
+  update's row count and the row the back button jumps to follow its second
+  argument) and writing End's ID over the 0xFFFF gives a fourth row that
+  reads and works as End; the blob renames the third and takes the confirm
+  button on it. Without the blob, the disc has two End rows, and the last
+  one's help bar shows the game's message for row 3 (row + 4), not End's.
+- Sending an item is three EBOOT calls (can the box take it, add it, which
+  returns what didn't fit, and mark it seen); the blob makes the same ones.
+- The help bar takes the row + 4 as its message, which would give End the
+  wrong text: the blob sets End's on that row and draws its own window for
+  the new one.
+
+The four rows would run into the time left below the window, so the rows
+are 20 pixels high (from 22, and 24 for the comrade's) and the window 14
+higher (town's window moves up with it). Whetstone checks on each disc that
+the screen is only called with 0 or 1 for its second argument, from the
+EBOOT and the overlays. Tried in PPSSPP on EU: the row, the layout, sending
+and ending, and a town screen keeping its three rows. Not yet seen in game: the help bar's text on the new row and End,
+and JP, which builds (its code matches) but hasn't been played.
+
+## Reward screen categories
+
+Baked into every disc whose EBOOT matches (no setting; four hook 8
+calls). On the
+quest reward screen, each occupied 22 × 22 slot's black background is tinted by
+where the reward came from — blue **Quest** (main table `0x8000`), gold
+**Bonus** (extra `0x8001`, conditional tables, Guild perks' Elder Hoard), green
+**Capture**, orange **Break**, and purple **Pact** (Hunter's Pact) — and a
+matching source label box with a colour swatch sits above the reward box beside
+the Zenny box (`x = 216, y = 4, w = 140, h = 24`) for the hovered item.
+
+What it found (EU; matched by signature in `src/patches/reward-colors.ts`,
+blob `blob/reward-colors.c`):
+
+- `rewardRoll` (EU `0x0886F894`) walks the quest's reward tables (`*(quest +
+0x5C)`), always starting with `0x8000` (except Treasure Hunting quests), then
+  calls `cap_break` (EU `0x08872444`) and selection-sorts slots `0..15` and
+  `16..31` ascending by item ID. Hooking the per-draw `rand` call (`0x0886FEFC`)
+  tracks main vs bonus draws; hooking `cap_break`'s `picker` call (`0x088725F4`,
+  shared with `perks-fortune.c` when Guild perks are linked) reads `$s2`
+  against the capture probability table (`0x089A7F74`, `+0x10` past the break
+  table) to tell captures from part breaks; hooking `jal cap_break` (`0x08870044`)
+  mirrors both selection sorts on the 32-byte category array right before the
+  game sorts. Hoard and Hunter's Pact tag their post-sort slots via
+  `rf_reward_tag`.
+- `reward_grid` (EU `0x0882545C`) draws 32 black 22 × 22 cells (`0xe8 + col *
+0x1c`, `0x2c + row * 0x18`), calls `0x08832b98(hud, 1)` at `+0x248`, then
+  draws the item icons and cursor on top. Hooking `+0x248` draws the tints
+  underneath the icons and the source label box when a slot is hovered, dimming
+  in pouch-swap state 3 and skipping the Felyne comrade's and town screens.

@@ -1,0 +1,181 @@
+# Smithy
+
+## Improve pips
+
+`smithy.improvePips` marks, in the box the smithy's Improve shows, each weapon
+the hunter can improve right now with a small orange pip (3 × 3) in a dark
+frame in its cell's top left corner. "Can improve" is the game's own test for
+the list Improve opens on a weapon: at least one of the weapons it improves
+into has every material in the pouch and box together, and the zenny. It's
+blob code (`blob/improve-pips.c`) on the START menu's hook (a call in
+`lobby_task`) and the pad hook, so it goes in with the START menu entry; a
+disc whose loader only fits without the menu leaves it out. The weapon tree
+replaces Improve, so the pips are left out of a disc it goes on.
+
+What it found (`lobby_task.ovl`, from RAM on FUC with the picker open, and
+matched on EU; `src/patches/improve-pips.ts` has the addresses):
+
+- The box picker draws a page with `grid(object, cursor, flags, layout)`,
+  from eight places. Improve's picker passes 0x410: 0x10 the equipment box
+  (`save + 0x548`, 12 bytes a slot: used, type, u16 ID), 0x400 dimming all
+  but weapons (types 5 and 6). The layout is a row of a table of s16s: the
+  first cell's x, y, width, height and the steps to the next column and
+  row (Improve's is 244, 32, 18, 18, 22, 20).
+- The list of what a weapon improves into reads its row of the EBOOT's
+  upgrade table (28 bytes: four materials, then five targets at +16; a
+  melee section and a ranged one, which a ranged weapon only uses when a
+  check says it has a row). A target is greyed out when a material falls
+  short (`has(_, item, amount)`) or the zenny does (`afford(_, cost)`, half
+  its price). The blob calls those same functions.
+
+Which cells get a pip is worked out once a page and kept while the picker
+shows: again for a slot that changes, and for the page when the zenny does
+or the picker's been closed. Not yet seen in game.
+
+## Weapon tree
+
+`smithy.weaponTree` makes the smithy's Weaponcraft a weapon tree, laid out
+as the website's weapon trees are, in place of its menu of Create and
+Improve. × on Weaponcraft opens it and ○ goes back to the smithy's first
+menu. It's drawn as the game's Create screen with its own routines: the title
+bar, the zenny box, the list window with its green cursor bar and page
+indicator (the class, 1 to 11), the weapons' icons and the window on the left.
+
+- One class at a time (L and R change it), in the site's order. Roots are
+  the weapons that improve from nothing, and the sibling class's that improve
+  into this one (Great Sword and Long Sword, Sword and Shield and Dual
+  Blades, Hammer and Hunting Horn, Lance and Gunlance), by rarity, dead ends
+  last. Under each is what it improves into. A weapon with several parents
+  sits under the first; under the others it's a dimmed alias row. One that
+  only improves from another class's weapon (randomfu's any-type shuffle) is
+  a root of its own class's tree.
+- Last in a class are the Ancient and Rusted shards that make one of its
+  weapons, each by its shard's name (whatever a randomfu disc's recipes ask
+  for instead of the shard). Create has them as "??????", for 1,000z:
+  the game picks one of three weapons when it's polished, and nothing else
+  makes those.
+- The d-pad moves, left folds a branch (or goes to the parent), right
+  unfolds it (or goes to the first child); a folded branch has a yellow +.
+  Each row has the weapon's icon in its rarity's colour, its name (green in
+  the box, white when the hunter can make it now, grey otherwise, as the
+  game greys its lists). Lines join each weapon to what it
+  improves from; a name too long for its depth is cut (between characters:
+  the JP discs' are two columns wide).
+- The window on the left is set out as the game's weapon card: the icon and
+  the name in its rarity's colour, then yellow labels with their values:
+  attack, sharpness (the game's gauge, which counts the hunter's skills, with
+  +1 or -1 after it when they change it), each element in green and any
+  defence, then affinity, rarity and slots. An element's value and the
+  affinity count the hunter's skills, as the card's do; the card has an
+  element white when no skill raises it, the tree always green. At the
+  window's bottom is what × would take, to improve the weapon or else to
+  create it: the zenny on the left, the materials' icons on the right, each
+  with a pip in its corner, as Improve pips marks the box: green when the
+  pouch and box hold enough, red when short. Colour-blind mode has its own
+  green and red for them.
+- □ shows the weapon's info in place of the window on the left, the tree
+  beside it a little narrower: the game's own info window (□ on the Create
+  screen) and, under it, that screen's window of what the weapon takes, the
+  zenny and each material by name with how many are in the pouch, how many in
+  the box and how many it needs, grey when that's too few. Left and
+  right turn the info's pages: the stats (with a Hunting Horn's notes, a
+  Gunlance's shelling type, a Bowgun's reload, recoil and level), the
+  description (with the shelling level), then the shots a Bowgun loads, or a
+  Bow's charges and its coatings. Up and down go on to the next weapon,
+  L and R change the class, × makes the weapon, and □ or ○ closes the info.
+- × on a weapon the hunter can make opens the smithy's own "make this?",
+  with the weapon's stats beside the one it improves from (or the one the
+  hunter carries). Yes makes it and asks whether to equip it, as from the
+  menus; either answer comes back to the tree, with the box and materials as
+  they are now. Improving uses up a spare copy before the equipped weapon,
+  one with no decorations first. ×
+  on any other weapon plays the refusal sound, and says so when the
+  equipment box is full, or when the hunter has what it takes but the game
+  holds the weapon back (G rank's).
+- A weapon that can be both improved and created, or created of two lots of
+  materials, shows what can be done now first, improving before creating. △
+  goes to the next way, named beside it in the help line (Create, Improve, or
+  Materials for the other lot); × makes the weapon the way that's shown.
+
+The blob builds a class's tree when it's shown, from what the game has in
+memory: the EBOOT's tables as they are on disc (the weapons' records, what
+each improves into, the create table, the class multipliers and dual
+elements) and the game's own text for the names. So the
+tree is the disc's own, a randomfu disc's shuffled recipes included, in its
+language. A weapon this disc names "dummy" (the EU and US discs' Japanese
+collaboration weapons) isn't in it. On the EU disc's tables the blob's tree
+is the site's, row for row, in all 11 classes, with the shards after it, and
+has everything else Create and Improve can make.
+
+What it found (`lobby_task.ovl`, EU from RAM in the smithy; matched on US,
+JP and FUC; `src/patches/weapon-tree.ts` has the signatures):
+
+- The smithy is an object the town runs with `task(object)` from one call
+  (EU 0x09A7AB84 calling 0x09AA1A18), its state at `+0x20`, the step at
+  `+0x21`, the screen at `+0x23`, the first menu's choice at `+0x24`
+  (Weaponcraft 0) and the second's at `+0x25` (Create 0, Improve 1). The
+  town is the object minus 0x40, which the sound call takes.
+- × on the first menu sets the second's rows and goes to step 2, then the
+  step's frame is drawn. The blob opens the tree at that drawing, so the
+  menu is never seen. ○ does what it does on step 2: `first(object)` (EU
+  0x09AA23F0) sets the first menu's rows, the flags at `+0x4C` lose 1, and
+  the step is 1.
+- The info window is `cardWindow(hud, piece, x, y, flags, other, size)` (EU
+  0x08830078; a piece is a box slot's 12 bytes, so any weapon can be shown),
+  its page the flags' low three bits, of `cardPages(hud, piece, flags,
+other)` (0x088303E8). A line of what a weapon takes is `material(hud, x, y,
+item, amount)` (0x088380B4).
+- The card works out a weapon's affinity (EU 0x088226F0) with the hunter
+  holding it: `keen(hud, hunter)` (0x08822990) is 1 when there's one to show,
+  `special(hunter, 8)` (0x088DA398) the affinity, skills included.
+- The menus read newly pressed buttons with `trigger(pad)` and play sounds
+  with `sfx(town, n)` (0 confirm, 1 cursor, 3 back). The HUD object is a
+  global the menu's drawing loads.
+- Create entries are 26 bytes (the weapon's ID at `+2`, its materials at
+  `+4`: four u16 item, u16 amount); the weapon sections run on, melee (511
+  entries) then ranged (305). The last of each are the shards' (eight and
+  two), with IDs from 1,501, past the weapons': `weaponClass(_, kind, id)`
+  (EU 0x0885CD18) has their class, and Yes swaps in one of three weapons
+  (EU 0x09AA6410, 5%, 25% and 70%). Upgrade rows are 28 bytes by weapon ID: what
+  improving into it takes, then the five weapons it improves into at `+16`.
+  Weapon records are 24 bytes (melee) and 28 (ranged): the model (its class
+  by the model's byte in a table), rarity, price (a u32 at `+4`), attack
+  (times the class's multiplier), sharpness, affinity, elements and slots.
+- To make a weapon the tree calls what the menus' steps call, then lets the
+  smithy's task run from step 8, "make this?". `list(object)` (EU
+  0x09AA2408) fills Create's list, or Improve's box; `choose(object)`
+  (0x09AA3958) is × on one of its weapons, `target(object)` (0x09AA51F0) ×
+  on what one improves into, and `viewer(object)` (0x09A85B08) puts away the
+  model the info window shows. Step 8's Yes takes the zenny and materials
+  and gives the weapon; steps 9 to 13 ask about equipping it. Every way out
+  leads to step 6 (the list), or 7 (what it improves into) for No on an
+  improvement; there the tree puts the menus' fields back and shows itself
+  again. The steps end each frame by drawing (`draw(object, 1)`, EU
+  0x09A80560, then 0x09A80968 with 2), so hook 8 takes those two calls as
+  well, and leaves them out on the frame the steps get back to a list.
+- The list at `+0x10` has 16 bytes a weapon: u32 zenny, its name, s16 0 when
+  it can be picked (none can with a full box), u16 kind, ID and create
+  entry. `creatable(_, 1, entry, 0)` (EU 0x0885DFA0) is 2 when the hunter
+  can make an entry; it holds back G rank's, so the tree asks it too. 31
+  weapons have two create entries, of different materials.
+- The confirm's title is the class list's row if the flags at `+0x4C` have
+  2, else the second menu's (Create Weapon, Improve Weapon) if they have 1.
+- The equipment box has 1,000 slots, each with its decorations in three u16s
+  at `+6`; the equipped weapon's is the u16 at save `+0x44C0`.
+- The text getter `text(_, group, id)` has a stub for each group, `name(_,
+id)`: group 1 is the items' names, 3 the melee weapons', 5 the ranged
+  weapons'.
+- The Create screen (traced from a savestate: the town's menu drawer, EU
+  0x09A80560, picks a screen routine by the object's `+0x29`) draws its
+  title bar with `titleBar(hud, 220, 0, 140, 24)` and prints the title on
+  it; `zenny(hud)` draws the zenny box; the list is `box()` in frame style
+  6 (232, 24, 240 x 232, rows 16 apart from y 48, no title or names, the
+  cursor bar at `bar_y + 16 × cursor` in the colour in the list's flags),
+  its "Type" title printed in yellow and `pages(hud, 410, 32, page, pages)`
+  beside it; each row is `equipmentIcon(hud, 5, id, 240, y - 1, 16, 16)`
+  and the name and price printed, grey when it can't be made. On the left
+  are `window()` in style 6 (8, 24, 224 x 80) and `frame(hud, 8, 104, 224,
+152, alpha)`.
+
+It's blob code (`blob/weapon-tree.c`) on the START menu's hook, so it goes
+in with the START menu entry.

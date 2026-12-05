@@ -1,0 +1,390 @@
+# Hunter's Pact
+
+`pact.enabled` (Monsters → Hunter's Pact in the web app) offers pacts at the
+start of every quest, as Hades' Pact of Punishment does: penalties taken
+for rewards. In base camp the screen darkens and three cards open above the
+rest of the HUD, under the hunter's gauges, each in the frame of the game's
+"item received" card, between a strip with the title and what the quest
+pays and a strip to seal. A card is a pact drawn at random: its reward's
+icon large in a slot (an item or piece of equipment with its own, as the
+pouch and equipment box show it at twice the size; zenny the game's coin
+icon, Tigrex Coin's in gold, and more quest rewards its "?", item 883's in
+white; item IDs are the same on every disc), the reward's name, a
+rule, and the penalty in soft red. Text too long for a card breaks into two
+lines where its phrase does: after a colon or comma, else before a value
+("Monsters' attack" over "+60%"). Left and right (or the stick) go along
+the cards, round from one end to the other, and from the bottom strip to
+the end they face; up and down go from any card to the strip, and from the
+strip back to the card last left.
+The cursor is a pulsing yellow frame that lifts its card; the disc's confirm button (Cross on EU, Circle on JP) takes
+a pact, which warms its card to red, ticks its box and turns its reward
+yellow, or puts it back. The bottom strip seals them ("Hunt without a
+pact" with none taken). The menu's sounds play as the cursor moves and a
+pact is taken or put back. Sealing lets the cards not taken fall away,
+lifts the taken ones and sends a gleam across each in turn, a chime each;
+the text goes, the frames fade, and the window closes about a second
+later (any button closes it at once); "Hunt without a pact" closes it
+straight away. While the window is open the game is paused, so a monster
+beside the hunter's start waits too: the pact uses the game's own pause, as
+photo mode does (with the same patch, so without its dimming; [Photo mode](camera.md#photo-mode)),
+and the gauges, map and item bar are hidden until it closes. It also holds
+the game's input lock, as shops and dialogues do. The window waits about
+half a second into the quest, until the quest file is loaded. Penalties last
+the quest; the next one draws again. Once sealed, the pacts taken (each
+penalty, then its reward after a ★, as the window showed them; text can't
+show the item icons) take the place of the quest's description, in every language, so the quest's info (Start, View
+Quest Details, page 4, "Quest Details:") shows them for the rest of the
+quest. Page 3's fail conditions have room for one more line only.
+
+| Penalty                              | Weight |
+| ------------------------------------ | ------ |
+| Monsters' health +30% / +60% / +100% | 1/2/3  |
+| Monsters' attack +30% / +60% / +100% | 1/2/3  |
+| Half the time                        | 2      |
+| One cart: a faint fails              | 3      |
+| No supply box                        | 1      |
+| Frail: health capped at 50           | 2      |
+| Weary: stamina capped at half        | 1      |
+| Dull blade: a colour lower           | 2      |
+| Brittle blade: twice the wear        | 1      |
+| Deliver 50% more / twice as many     | 2/3    |
+| Hunted: monsters follow you          | 2      |
+| Unseen: being noticed fails          | 2      |
+
+Hunted keeps every large monster in the quest after the hunter: it knows of
+them without seeing them, comes to their area, quicker on the way, and stays
+while they're there. Base Camp is safe, from elites that follow too. A
+monster that hasn't reached them in a minute and a half (an area it can't get
+into) leaves off until they change area. It isn't offered on a map that's only
+a camp and one area, nor against the fortress siege monsters.
+
+Unseen fails the quest, as time over does, the moment a large monster knows
+of the hunter, by sight or a hit. It's only offered where the quest is won
+without one: a delivery (not a gathering quest) or a slaying of other
+monsters, with a large monster about, starting in Base Camp, on a map of
+more than a camp and one area. No window holds it with Hunted, monsters'
+health or attack, or Capture or nothing.
+
+Two of the same kind (health +30% and +60%) are never offered together,
+and only penalties that mean something for the quest are, read from the
+loaded quest file: monster penalties need a large monster in the quest,
+delivery ones a delivery whose item isn't in the supply box (they raise
+the number to deliver, rounding up, and the goal line shows the new one),
+and half the time isn't offered on the
+gathering quests, which time over wins. No supply box empties the box of
+everything but the quest's key items (the Paw Pass Ticket and Limited Paw
+Pass, Ballista S and Cannon S, and any item its objectives ask for), both
+the quest file's list, the kept items moved to its front, and the copy the
+game hands out (the save's reward box, all 32 slots, where EU 0x08851078
+copies the list when the quest loads); it isn't offered on
+the gathering quests or Treasure Hunting (quest type 16), whose tools come
+in the box, nor where the box holds only key items, nor where
+the game hands out supplies later (header +0x46, SupplyCond) and the box
+holds a key item, since moving it up the list could change which part
+comes later. The blade pacts (Dull and Brittle
+blade, and Broken blade below) are only for a Blademaster, and never two
+in a window. So a gathering quest draws from one cart, frail and weary,
+and the blade pacts.
+Each penalty's weight picks its reward:
+
+| Weight | Rewards                                                       |
+| ------ | ------------------------------------------------------------- |
+| 1      | zenny (half), quest rewards +1, 3 to 10 of a common item      |
+| 2      | zenny (as much), quest rewards +2, 2 to 5 of an uncommon item |
+| 3      | zenny (twice), quest rewards +3, 1 to 3 of a rare item        |
+
+Zenny is a share of what the quest pays, but at least a set amount for its
+rank, so quests that pay little are still worth a pact. The window shows
+the amount:
+
+| Rank | Zenny at least (weight 1/2/3) |
+| ---- | ----------------------------- |
+| Low  | 600 / 1200 / 2400             |
+| High | 2000 / 4000 / 8000            |
+| G    | 4000 / 8000 / 15000           |
+
+A piece of equipment is worth several hunts' materials, so it's rolled for
+first, at odds of its own (`piece_percent`), by the penalty's own weight,
+which Master's Due doesn't raise. A window has one piece at most:
+
+| Weight      | 1   | 2   | 3   |
+| ----------- | --- | --- | --- |
+| A piece     | 1%  | 3%  | 20% |
+| With Armory | 2%  | 8%  | 25% |
+
+Otherwise items come up twice as often as zenny or quest rewards. No two
+pacts in a window pay zenny or quest rewards alike (the jackpot below aside,
+which pays zenny on top of its item), or give the same item. Where the quest
+has no item left of a pact's grade, it pays one of the grade below's, twice
+as many. No doubling passes the item's `demandCaps`.
+
+A piece comes from the hunted monsters' own parts, from the rest of what the
+quest gives, or from every piece that fits, weighted 70, 30 and 10 (`from`);
+where a card's choice has none, the next takes its place. A piece the hunter
+already has (the same one in the equipment box, worn pieces included) weighs
+a tenth of a new one (`HAD_ODDS`): it's in one card's draw in 10, so once
+every piece for the quest's stars is owned, pacts mostly pay something else.
+
+About one window in 10, on a quest with a large monster, the last pact is
+a jackpot, its card edged in gold with a gleam crossing it and its penalty
+in bright yellow, drawn from those that fit
+the quest:
+
+| Jackpot                        | What it does                                                                                                      | Zenny (×, floor) | Rare item | Leaves out      |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------- | ---------------- | --------- | --------------- |
+| Glass: 1 health, a faint fails | health (its red part and maximum too) held at 1, so any hit, heat or poison faints; and one cart                  | 10×, 100%        | ×5        | One cart, Frail |
+| Lost pouch: items to the box   | everything in the pouch goes to the item box when it's sealed (onto its stacks, then free slots), as if left home | 8×, 80%          | ×4        |                 |
+| Bleeding: health drains to 1   | a point of health every two seconds, down to 1 (never a faint); no red health to win back                         | 7×, 70%          | ×4        | Frail           |
+| Capture or nothing: no kills   | killing a large monster loses the jackpot; only where every large monster can be captured                         | 6×, 60%          | ×3        |                 |
+| Exhausted: a quarter stamina   | stamina held at a quarter (Weary, worse)                                                                          | 5×, 50%          | ×3        | Weary           |
+| Broken blade: red sharpness    | sharpness held at the top of red, so most hits bounce; only for a Blademaster                                     | 10×, 100%        | ×5        | Dull, Brittle   |
+
+Each pays an item of the rank's hardest grade, that many times what a hard
+pact gives (Rathalos Plate ×5 rather than ×1 for Glass, at most 99), and
+that many times the quest's zenny, at least its share of 30000 / 100000 /
+200000 (Low / High / G), up to a reward of 999999 (six digits, as much as
+any disc quest shows; another zenny pact taken with it stays within that
+too); only zenny where the rank's pool has no such item. No other pact in
+the window gives its item.
+
+Every jackpot also asks for no faints, and pays for speed (neither the
+window nor the quest's details spell this out):
+
+- A faint while the quest is under way loses it whatever one cart does: the
+  item isn't paid and its zenny comes off the reward and the faint's
+  penalty. A faint after the quest is completed (the banner and the wait
+  after it) costs nothing.
+- When the quest ends with time left, it pays its zenny again times the
+  share of the time left since it was sealed: half the clock left, half
+  again. A quest that times out gets none, nor a lost jackpot.
+
+With `guild.perks` on too, the Guild perks' chart has a Pact
+island ([Guild perks](guild-perks.md)), whose perks the pact reads as
+it draws each window: zenny a quarter higher; jackpots one window in 8, in
+6, or every window with a large monster; a jackpot outlasting the first
+faint (its speed bonus goes instead); one more of an item or jackpot item,
+one more quest reward draw; pieces more often; every pact a grade
+up, a hard one paying twice (its zenny and items); □ to draw the chosen
+card again once a quest, which with Gambler's Eye can turn up a jackpot at
+the window's jackpot odds; and R to turn a card's reward to another kind
+it could pay (never equipment, and not a jackpot's). The bottom strip shows □ and R where
+they're owned, in place of the D-pad's hint. Completing a quest with a
+pact sealed adds each kept pact's weight to the save's pact marks (a kept
+jackpot 6, and one to the jackpots kept), which gate the island's perks. A
+test build (`pactTest` in `randomize`'s options, `?pact-test` on the web
+app) starts a save at 600 marks, 10 jackpots and 1,000,000 Guild Points, for
+every pact perk.
+
+The quest's state (its object's `+0` byte: 0 under way, 1 completed or
+timed out, 2 rewards) tells the two apart. Capture or nothing's monsters are
+those the disc's own quests hunt (`capturableMonsters`; elder dragons,
+Akantor, Ukanlos and the like aren't); a kill is a large monster seen alive
+whose health reaches 0, as a captured one keeps its health. The pouch and
+item box are the save's `+0x43C8` (24 slots) and `+0x3428` (1000 slots,
+item and amount, stacks of 99), the save file's offsets plus 0x4A0. In a
+quest the game uses the hunter's own copy of the pouch, `hunter+0x568` on
+EU (seen in a savestate), and the HUD keeps one more for the item bar, at
+the HUD object's `-0x9A` (u16-aligned), so Lost pouch moves the items out
+of all three, leaving in each what the item box has no room for. The
+jackpot is offered only where the hunter's copy holds what the save's does
+and the pouch isn't empty, and if they differ by the time the pact is
+sealed, it's neither held nor paid; the HUD's copy (seen on EU) is changed only
+where it matches too, with at least three filled slots, so a chance match
+elsewhere isn't written over.
+
+The blade pacts work on the hunter's sharpness (read from the code on the
+EU and FUC discs):
+
+- `hunter+0x10F2` (s16) is what's left; `hunter+0x60C` (s16) the bar's
+  length, 50 × (SharpnessAmount + 3), 50 more or less with the Handicraft
+  skills, within 150 to 450 (EBOOT EU 0x088DAAA0). The hunter's reset, at
+  the quest's start and after a cart (game_task EU 0x09A65398,
+  0x09A65678), sets the length and fills the bar.
+- A hit's wear goes through game_task's `sharpen(hunter, amount, flag)`
+  (EU 0x09A67E68): Razor Sharp halves it, its opposite doubles it, and
+  the result is kept within 0 and the length.
+- `level(hunter, sharpness)` (EBOOT EU 0x088DAB94, FUC 0x088DD4DC,
+  `SHARPNESS_LEVEL_SIGNATURE`) is the colour: 0 for a gunner
+  (`hunter+0x4E9`, the weapon's box type, isn't 5), else how many of the
+  weapon's cumulative thresholds lie below it (0 red to 6 purple). Every
+  melee hit asks it of the sharpness left, so writing that changes the
+  damage at once.
+
+Dull blade and Broken blade find the top of the colour below the bar's
+best (Dull) or of red (Broken) by asking `level` (a binary search), then
+hold both the length and what's left there every frame: a whetstone
+sharpens up to it, and after a cart the game's refill is cut back. Dull
+blade is only offered where the best colour is at least an eighth of the
+bar (so a sliver of white doesn't make it free), and no blade pact on a
+bar that's all red. A blade pact whose hunter can't be read when it's
+sealed holds, and its penalty starts on the first frame the hunter can be
+read. Brittle blade takes what the hits wore off since the last frame off again (never
+below 0); a whetstone's sharpening isn't touched. Where `level` isn't found
+the blade pacts aren't offered. A colour change the pact makes shows on
+the HUD at the next hit, when `sharpen` next looks.
+
+Rewards are paid only for a completed quest:
+
+- zenny added to the quest's own (a faint costs the same share of the new
+  reward as of the old);
+- quest rewards as more draws from the quest's main reward table: the
+  reward screen lists that many more of the quest's own rewards. The game
+  draws at most 9 times, so quest rewards +N is offered only where all N
+  fit (+3 on a quest that draws 6 times or fewer);
+- items in the reward box, after the quest's own, on the reward screen;
+- equipment in the equipment box's first free slot.
+
+Items are the quest's own: something its large monsters carve, capture or
+break for at its rank, or that its own reward tables give, as randomfu's
+shuffles left them on its discs (a Tigrex hunt pays Tigrex parts, not Kirin or Velocidrome ones).
+The blob reads the quest's large monsters and reward tables from the loaded
+file, marks those items (`tie_quest`, from `rf_pact_drops`: each species'
+drops by rank), and offers one of them. The pool (`tiedItems`, whatever
+rank an item is first found at) holds every item any quest at that rank can
+be tied to; the blob picks this quest's own, and only those. Where the
+quest has none for a grade, nor for the one below, it offers no item reward
+at all, never another quest's item and never one no quest is tied to.
+
+On a gathering quest (any delivery, header `+0x4C` 2), the quest's own are
+what its gathering points give instead: `tie_gathered` reads the points of
+every area (header `+0x1C`, an offset an area; the map's areas are
+`rf_pact_areas`) and the item tables they use (`+0x24`). Ten cards in 11
+pay only those items, and equipment made from them with no monster's parts;
+the rest can pay anything the quest is tied to, its large monsters' drops
+included. No gathering point in High or G Rank gives much as rare as a
+monster's plate, so a hard penalty there pays a pile instead: 4 to 10 of
+something gathered, worth at least a third of the grade's value
+(`PILE_AMOUNTS`; Firecell Stone ×7, Mellanje Ore ×10). Only gathering
+quests pay those. Its jackpots pay a gathered item too, of the middle grade where
+none is in the hardest. On the FUC disc every one of Low Rank Tigrex's parts
+is in the pool, and none of its hunts offers another monster's.
+
+Equipment comes from the quest's rank (Low, High or G), drawn per seed on
+a randomfu disc (one fixed draw on Whetstone's own, `pactFeature`):
+weapons and armor of that rank's rarities (armor both sexes can wear). The
+pool holds 3 pieces for each quest made from its own materials (10 for a
+gathering quest), or all there are (`relatedPieces`), and at least 12 of
+each rarity, whatever they're made from. Those 3 are ones whose recipes take
+most from the quest, and made from its monsters' own parts where there are
+enough. A monster's own parts are what at most two species drop at the rank
+(`ownParts`, marked in `rf_pact_drops`): Rathalos Scale, not Monster Bone+.
+A piece that takes several monsters' parts is the one's it takes most of. A
+slaying of
+something else isn't about a large monster that happens to be there. A piece is made from a hunt's
+materials when its crafting or upgrade recipe, as randomfu's shuffles left
+it, takes something the quest's items are tied to (above) that at most a
+tenth of the rank's quests give: Tigrex parts count, ores and bones half the
+board pays don't. It's a gathering quest's when its recipes take something
+the quest's points give and nothing only monsters drop. Each piece carries
+up to 2 such materials for hunts and 2 for gathering quests, marked
+(`rf_pact_materials`), which the blob checks against the quest's. The few hunts with nothing made from what they give offer any
+piece that fits.
+
+A piece also has to fit the quest's stars: the
+quest's place among its rank's star levels on the disc is its place among
+the rank's rarities (Low 1-5, High 6-8, G 9-10), and a piece is that
+rarity or the next. On the FUC disc:
+
+| Rank | Stars: rarities                             |
+| ---- | ------------------------------------------- |
+| Low  | 1-2★: 1-2, 3★: 2-3, 4★: 3-4, 5★: 4-5, 6★: 5 |
+| High | 6-7★: 6-7, 8★: 7-8, 9★: 8                   |
+| G    | 9-10★: 9-10, 11★: 10                        |
+
+So a hard penalty on a late quest never pays a starter weapon (Absolute
+Power, Low Rank 5★, once offered Hunter's Dagger+, rarity 1).
+
+An item's grade is what it's worth, by the item table's price (the
+general store's for what it sells, and on the same scale for materials:
+Iron Ore 600, Rathalos Plate 48500). Each grade aims at a value per rank,
+and an item is in it if some amount within the grade's range comes within
+60% to 160% of that value. So a hard penalty never pays a pile of
+something cheap (but for what's gathered on a gathering quest, above), and a light one never a plate. An item can be in more
+than one grade, in different amounts. Items with no price (supplies,
+Commendations) or that don't stack (eggs) are never rewards.
+
+No item reward, a jackpot's pile included, gives more than a third of what
+every crafting and upgrade recipe on the disc needs of it (after randomfu's
+recipe shuffles; at least 1), so a niche material never comes in a pile that
+covers every craft it's for: Lost Umbrella, which seven light bowguns need
+15 of, comes at most 5 at a time (a jackpot once gave 12). An item that
+can't come in enough for its grade within that isn't in the grade. Items no
+recipe needs (they only sell) have no such limit.
+
+| Rank | Value (grade 1/2/3)     | For example                                               |
+| ---- | ----------------------- | --------------------------------------------------------- |
+| Low  | 3000 / 10000 / 35000    | Iron Ore ×5, Rathian Scale ×2, Rathalos Plate ×1          |
+| High | 12000 / 40000 / 120000  | Carbalite Ore ×2, Rathian Carapace ×2, Rathian Ruby ×1    |
+| G    | 40000 / 120000 / 360000 | Eltalite Ore ×3, Hvy Rathalos Shl ×2, Fatalis Evil Eye ×1 |
+
+Sealing with nothing taken ("Hunt without a pact") changes nothing at all. It
+runs as blob code on the [code loader](../README.md#code-loader), and it works alongside
+monster health. The shade, windows, cards, text and item icons are drawn with
+the game's own routines (at most about 200 fills a frame, far below the HUD's
+limit), and its sounds are the reward screen's menu sounds
+(`findSoundExterns`, which also says which button chooses on the disc for the
+controls' icon).
+
+What it found (EU and JP; `src/patches/pact.ts` and
+`docs/code-loader.md` have the details):
+
+- The quest object (the HUD object `+0x1220`) holds the clock (ticks left),
+  the reward zenny and a faint's penalty (a third of the reward on every
+  disc quest), and the loaded quest file, whose supplies and delivery
+  target the pact edits in place, and whose large monster tables and
+  delivery say which penalties fit. The quest loader keeps the file when the
+  same quest is taken again, so the pact clears its cache to have it read
+  afresh.
+- The quest's goals aren't read from the file once the quest is under way:
+  when it starts, the game copies the file's two (header `+0x6C`, each a
+  u32 of flags, 2 for a delivery, then the item or monster and the count,
+  so a delivery's target is `+0x70` and `+0x72`) into the quest object,
+  at `+0x728` with what's left and at `+0x738` as set (EU 0x0886E27C,
+  FUC 0x0886E274). Every frame (EU 0x0886E36C, FUC 0x0886E364) it works
+  out a delivery's left again as the count as set less what's been
+  delivered, and the goal is met at 0; the quest's progress reads both. So
+  the delivery penalties raise the count as set in the quest object, and
+  the file's target to match. The header's `+0x28` pair (an item or a
+  monster and a count, on some quests) isn't the delivery: no disc quest
+  has its delivery's item there.
+- The goal line is the quest's text, as the details are: each language's
+  is copied with the new number in place of the old, in the digits it
+  uses (ASCII on EU and FUC, full width on JP), and its offset pointed at
+  the copy.
+- The quest's text stays as offsets from the file's start in the loaded
+  file (`header +0x60`, `src/game/quest-text.ts`), which the game adds to
+  the file's address when it shows them (the info screen reads them each
+  time it's drawn). The pact points each language block's details at its
+  list in the blob. The info's four pages: reward, contract, time and zone;
+  main monsters and special conditions; level, goal and fail conditions;
+  client and details.
+- The reward roll is handed the quest object and reads its reward tables
+  through the pointer at its `+0x5C` (the elites' quest state is the same
+  object), drawing the main table as many times as its byte `+3` says. It's
+  called once, when a quest is completed, and fills the save's reward box
+  (32 slots), which the reward screen shows; the pact adds its items after
+  it (a new game hook). The equipment box is the save's `+0x548`, 12 bytes
+  a slot.
+- The HUD draws in layers 9 to 14, in order: its shapes in the layer in
+  the HUD object's `+0x534`, the printer's text in 9 plus its `+0x12F`.
+  The pact draws in 14, over the map and item bar. A second fill routine
+  takes an alpha, which shades the screen. The print the card's window
+  uses reads `~C` colours and `~B` button icons; the plain one doesn't.
+- The pouch and item box draw an item's icon with one routine (EU
+  0x0882E2C0) that takes the item and a size: its shape and colour come
+  from the item table, the 16x16 sprite below 21 pixels wide and the 24x24
+  one from there. A flag adds their overlays (ammo the gun can't load); the
+  pact leaves it off. Another routine (EU 0x08831338) draws a piece of
+  equipment's from its equipment box type and ID: the shape for its slot or
+  weapon class, in its rarity's colour.
+- Monster attack and defense are float multipliers (`+0x380`, `+0x384`)
+  that the game sets again at spawn and when rage starts and ends; the
+  shared `blob/monsters.c` scales them each time, and health once.
+
+The pacts in the quest's info were first put in the fail conditions,
+where they ran out of the box, so they go in the details.
+Some quest starts crashed on the EU disc before the window showed (cause
+not found yet); the pact now waits for the quest to settle and checks the
+game's pointers before it reads or writes through them. Open: whether a faint takes the
+quest's penalty off the reward and fails at 0 (one cart relies on it), and
+which of the two stamina fields is the current one (Weary caps both).

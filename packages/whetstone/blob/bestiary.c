@@ -70,7 +70,7 @@ struct header {
 #define ART_EDGE 0x10
 #define IMMUNE 0xffff
 
-/* The save's hunt counts: a u16 per emID (README, "Monster List"). */
+/* The save's hunt counts: a u16 per emID (docs/monsters.md, "Monster List"). */
 #define SAVE_CAPTURED 0x44cc
 #define SAVE_SLAIN 0x46e8
 
