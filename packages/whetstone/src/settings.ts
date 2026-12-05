@@ -66,6 +66,7 @@ export interface WhetstoneSettings {
   "hunter.hideHelmet": boolean;
   "house.onQuest": boolean;
   "village.chest": boolean;
+  "village.peddlerStraps": boolean;
   "guild.perks": boolean;
   "hall.meals": boolean;
   "hall.equipment": boolean;
@@ -640,6 +641,14 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     section: "Pokke Village",
     label: "Item Box in Pokke Village",
     help: "Places a full Item Box in Pokke Village square opposite the Gathering Hall (between the Village Chief and Peddling Granny), so you can manage items and change equipment right after taking a quest without walking back to the house.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "village.peddlerStraps",
+    section: "Pokke Village",
+    label: "Peddler's strap colors",
+    help: "The straps of the Peddling Granny's backpack are woven in a different pattern of colors for each of her five stocks. Their main color is white for stock 1, red for 2, blue for 3, yellow for 4 and black for 5, which stay apart with color blindness too.",
     type: { kind: "boolean" },
     default: true,
   },

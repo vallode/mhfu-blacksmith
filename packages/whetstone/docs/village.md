@@ -288,6 +288,46 @@ What it found (`lobby_task.ovl`, EU addresses):
   that roll when the bubble is asked for, with the same odds, and sets the
   flag the talk then follows.
 
+## Peddler's strap colors
+
+`village.peddlerStraps`: the straps of the Peddling Granny's backpack are a
+color for the stock she has (`blob/peddler-pack.c`,
+`src/patches/peddler-pack.ts`, the pad hook).
+
+| Stock | Band   | Edges, stitches | Items | Only it sells (of her five)                      |
+| ----: | ------ | --------------- | ----: | ------------------------------------------------ |
+|     1 | white  | pale blue, sky  |    53 | Raw Meat, Flashbug, Shock Trap, Kelbi Horn       |
+|     2 | red    | orange, gold    |    31 |                                                  |
+|     3 | blue   | navy, sky       |    31 | Bomb Material, Dragon S                          |
+|     4 | yellow | ochre, red      |    27 | Hot Pepper, bait bugs, Small and Large Barrel    |
+|     5 | black  | dark grey, rose |    27 | traps, barrel bombs, pickaxes, bug nets and more |
+
+The colors are one set for everyone, whatever `mods.colourBlind` is. Each two
+bands are 12 or more apart in OKLab (× 100) to normal, protan, deutan and
+tritan vision (Machado et al. 2009), as colour-blind mode's own colors are. So
+are the whole straps averaged over their texels, as they blend from a
+distance: 14 at the closest on the EU disc (red and yellow, deutan).
+
+What it found (EU addresses):
+
+- Her stock is the byte at the save's `+0x44BD`, 0 to 4, an index into her
+  shop's lists (`lobby_task.ovl` 0x09A802C0, which reads 5 and up as 1). The
+  EBOOT's 0x08856B24 rolls it: 2 to 5, or any of the five while bit 0x1000 of
+  the save's word at `+0x6ADF8` is set, stock 1 the first time.
+- Her model is DATA.BIN file 5388, read into slot 0x11 of the town's model
+  loader (0x09ADB410; the global at 0x09A4F0D0 points to it, slots of 12
+  bytes, the buffer at `+4`). Entry 2 of its `.pac` is her textures; image 5
+  covers the backpack alone, a 64×64 8-bit image with a 16-bit palette, and
+  the shoulder straps are its texels 9-15 across, 1-31 down.
+- The weave uses 18 of the straps' palette entries and none are spare, so
+  when the disc is patched the closest other colors are merged to free as
+  many, and the straps get copies. Five palettes then color the straps' entries
+  alone. The disc's weave has three parts, the middle stitches
+  (texel column 12), the red edge stitching and the teal band, and each stock has
+  a color for each, every entry keeping its lightness and alpha.
+- The town draws from the file in place, so the blob writes the new pixels
+  and the stock's palette there.
+
 ## Stay in bed
 
 `house.stayInBed`: after resting in the House's bed, the hunter stays lying,
