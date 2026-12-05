@@ -77,13 +77,22 @@ export interface StockEntry {
   gate: number;
 }
 
+/** What each rank's quests give at their gathering points. */
+export type Gathered = Readonly<Record<"low" | "high", ReadonlySet<number>>>;
+
 /**
- * The tier a material needs at a rank: 0 when no large monster drops it, the
+ * The tier a material needs at a rank: 0 when the rank's (or Low Rank's)
+ * gathering points give it, whoever drops it too, or no large monster does; the
  * easiest dropper's otherwise, and null when it can't be had: only monsters
  * kept off sale or only higher ranks drop it, or all give it too rarely.
  */
-export function materialTier(drops: readonly Drop[], rank: "low" | "high"): number | null {
-  if (drops.length === 0) return 0;
+export function materialTier(
+  item: number,
+  drops: readonly Drop[],
+  gathered: Gathered,
+  rank: "low" | "high",
+): number | null {
+  if (drops.length === 0 || gathered.low.has(item) || gathered[rank].has(item)) return 0;
   const now = drops.filter((d) => d.band === "low" || d.band === rank);
   if (now.length === 0) return null;
   // Small monsters' parts are as good as gathered.
@@ -103,6 +112,7 @@ export function materialTier(drops: readonly Drop[], rank: "low" | "high"): numb
 export function merchantStock(
   gear: readonly Gear[],
   drops: readonly Drop[],
+  gathered: Gathered,
   special: (itemId: number) => boolean,
 ): StockEntry[] {
   const byItem = new Map<number, Drop[]>();
@@ -122,7 +132,7 @@ export function merchantStock(
       for (const item of route) {
         const needs: number | null = special(item)
           ? null
-          : materialTier(byItem.get(item) ?? [], rank);
+          : materialTier(item, byItem.get(item) ?? [], gathered, rank);
         tier = needs === null || tier === null ? null : Math.max(tier, needs);
       }
       if (tier !== null && (best === null || tier < best)) best = tier;

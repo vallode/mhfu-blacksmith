@@ -17,7 +17,7 @@
  *   reads. It keeps the row's price, `price(save, category, id)` (EBOOT
  *   0x0885CB98: the piece's record's, twice the smithy's fee), and buying takes
  *   that off the zenny (0x09AA13BC), so this one call sets both. Selling reads
- *   the price elsewhere and is left alone.
+ *   the price elsewhere and is left alone. The blob tells this call by its site.
  * - The story's steps 2 to 6 pass once the Village's urgent of that star is
  *   cleared (10104, 10203, 10302, 10401, 10501), or by Hunter Rank.
  *   `cleared(save, quest)` (EBOOT 0x0884FE80) is what High Rank's gates ask.
@@ -31,6 +31,8 @@ import {
   findEquipmentStore,
   storeEntries,
 } from "mhfu-extract/src/shops/equipment.js";
+import { readGatheringItems } from "mhfu-extract/src/quests/gathering.js";
+import { parseQuest } from "mhfu-extract/src/quests/parser.js";
 import { ARMOR_SLOTS } from "mhfu-extract/src/tables/armor.js";
 import {
   invertUpgradeTree,
@@ -46,13 +48,18 @@ import type { Edits } from "../edits.js";
 import { readArmorPieces } from "../game/armor.js";
 import { findItemTable } from "../game/item-table.js";
 import type { GameData, LoadedOverlay } from "../game/load.js";
-import { merchantStock, type Gear, type StockEntry } from "../game/merchant-stock.js";
+import {
+  merchantStock,
+  type Gathered,
+  type Gear,
+  type StockEntry,
+} from "../game/merchant-stock.js";
 import { readMonsterDrops } from "../game/monster-rewards.js";
+import { questTier } from "../game/tiers.js";
 import { collectWeaponStats } from "../game/weapons.js";
-import type { LoaderFeature } from "../mods.js";
+import type { LoaderCall, LoaderFeature } from "../mods.js";
 import { tableName } from "../names.js";
 import type { Report } from "../report.js";
-import type { HookCall } from "./game-hooks.js";
 import { jalTo, jumpTarget, op } from "./mips.js";
 import { readItemValues } from "./pact.js";
 
@@ -131,6 +138,20 @@ const SPECIAL_NAME = /Coin|Ticket|Tckt|Tkt/;
 /** The rows the merchant's screen has room for, the list's end among them. */
 const ROWS = 1261;
 
+/** What each rank's Village and Guild quests give at their gathering points. */
+function readGathered(game: GameData, edits: Edits): Gathered {
+  const out = { low: new Set<number>(), high: new Set<number>() };
+  for (const quest of game.quests) {
+    const band = questTier(quest.parsed)?.band;
+    if (band !== "low" && band !== "high") continue;
+    const payload = edits.questNow(quest);
+    for (const id of readGatheringItems(payload, parseQuest(payload)).items) {
+      if (id) out[band].add(id);
+    }
+  }
+  return out;
+}
+
 /** The stock the disc's recipes and drops give, without what the merchant already sells. */
 export function readMerchantStock(game: GameData, edits: Edits): StockEntry[] | string {
   const lobby = parseOvl(edits.dataFileNow(game.lobbyTask.index));
@@ -144,7 +165,8 @@ export function readMerchantStock(game: GameData, edits: Edits): StockEntry[] | 
   const special = (id: number) =>
     !values.get(id)?.price || SPECIAL_NAME.test(tableName("ItemID", id) ?? "");
   const gear = readGear(eboot, game.resolver).filter((g) => !sold.has(`${g.category}:${g.id}`));
-  const stock = merchantStock(gear, readMonsterDrops(game, edits), special);
+  const drops = readMonsterDrops(game, edits);
+  const stock = merchantStock(gear, drops, readGathered(game, edits), special);
   // The most the longest list the merchant has leaves room for.
   const longest = Math.max(...store.lists.map((l) => l.entries.length));
   return stock.length + longest < ROWS ? stock : "there's more gear than the merchant's list holds";
@@ -194,7 +216,7 @@ const URGENT_WORD = 0x24050000 | 10104;
 export function prepareMerchantGear(
   lobbyTask: LoadedOverlay,
   gameSub: LoadedOverlay,
-): { externs: Record<string, number>; calls: HookCall[] } | string {
+): { externs: Record<string, number>; calls: LoaderCall[] } | string {
   const mismatch = "this game's weapon merchant doesn't match";
   const read = ({ ovl }: LoadedOverlay) => {
     const base = ovl.loadBase;
@@ -223,14 +245,19 @@ export function prepareMerchantGear(
   if (op(lobby.at(priceCall)) !== 3) return mismatch;
   const price = jumpTarget(lobby.at(priceCall), priceCall);
 
-  const calls: HookCall[] = [];
+  const calls: LoaderCall[] = [];
   for (const getter of [weapons[0]!, armor[0]!]) {
     const callers = lobby.find([jalTo(getter)]);
     if (callers.length !== 1) return mismatch;
     calls.push({ call: callers[0]!, target: getter, overlay: lobbyTask });
   }
-  // Last: its site tells it from other calls of the same routine.
-  calls.push({ call: priceCall, target: price, overlay: lobbyTask });
+  // Told by its site: other calls of the routine aren't the merchant's rows.
+  calls.push({
+    call: priceCall,
+    target: price,
+    overlay: lobbyTask,
+    site: "rf_merchant_price_site",
+  });
 
   const story = jumpTarget(lobby.at(weapons[0]! + 16), weapons[0]! + 16);
   const town = lobby.global(weapons[0]! + 8, weapons[0]! + 12);

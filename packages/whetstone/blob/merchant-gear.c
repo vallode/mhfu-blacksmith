@@ -14,6 +14,7 @@
 extern const u8 rf_merchant_weapons[]; /* weapons(shop): the (category, ID) list */
 extern const u8 rf_merchant_armor[];   /* armor(shop): the same */
 extern const u8 rf_merchant_price[];   /* price(save, category, id) */
+extern const u8 rf_merchant_price_site[]; /* the builder's call of it */
 extern const u8 rf_merchant_story[];   /* story(town, step): whether the story is that far */
 extern const u8 rf_merchant_cleared[]; /* cleared(save, quest) */
 extern u32 *const rf_merchant_town[];  /* the global story() takes */
@@ -94,7 +95,7 @@ static void hook(u8 *arg) {
     call->result = (s32)extend(game, weapons);
     return;
   }
-  if (call->game != rf_merchant_price) return;
+  if (call->site != (u32)rf_merchant_price_site) return;
   const u32 save = call->args[0], category = call->args[1] & 0xff, id = call->args[2] & 0xffff;
   call->handled = 1;
   u32 price = rf_call8(call->game, save, category, id, 0, 0, 0, 0, 0);

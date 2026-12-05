@@ -5,6 +5,7 @@ import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
 import { decodeObjects, linkBlob } from "../src/blob/link.js";
 import { materialTier, merchantStock, type Drop } from "../src/game/merchant-stock.js";
 import { assembleHooks } from "../src/patches/game-hooks.js";
+import { FIRST_CALL_SITE } from "../src/patches/game-hooks.js";
 import {
   encodeStock,
   merchantGearObjects,
@@ -21,17 +22,29 @@ const drop = (emId: number, itemId: number, band: Drop["band"] = "low", chance =
   chance,
 });
 const [KUTKU, RATHALOS, BASARIOS, VELOCIPREY] = [6, 11, 22, 16];
+const nothing = { low: new Set<number>(), high: new Set<number>() };
+const tier = (drops: Drop[], rank: "low" | "high", gathered = nothing) =>
+  materialTier(1, drops, gathered, rank);
 
 test("merchant gear: a material's tier is its easiest dropper's", () => {
-  assert.equal(materialTier([], "low"), 0, "gathered");
-  assert.equal(materialTier([drop(KUTKU, 1)], "low"), 2);
-  assert.equal(materialTier([drop(BASARIOS, 1), drop(KUTKU, 1)], "low"), 2);
-  assert.equal(materialTier([drop(RATHALOS, 1), drop(VELOCIPREY, 1)], "low"), 0);
-  assert.equal(materialTier([drop(RATHALOS, 1)], "low"), null);
-  assert.equal(materialTier([drop(KUTKU, 1, "high")], "low"), null);
-  assert.equal(materialTier([drop(KUTKU, 1, "high")], "high"), 2);
-  assert.equal(materialTier([drop(KUTKU, 1, "g")], "high"), null);
-  assert.equal(materialTier([drop(KUTKU, 1, "low", 2)], "low"), null, "too rare");
+  assert.equal(tier([], "low"), 0, "gathered");
+  assert.equal(tier([drop(KUTKU, 1)], "low"), 2);
+  assert.equal(tier([drop(BASARIOS, 1), drop(KUTKU, 1)], "low"), 2);
+  assert.equal(tier([drop(RATHALOS, 1), drop(VELOCIPREY, 1)], "low"), 0);
+  assert.equal(tier([drop(RATHALOS, 1)], "low"), null);
+  assert.equal(tier([drop(KUTKU, 1, "high")], "low"), null);
+  assert.equal(tier([drop(KUTKU, 1, "high")], "high"), 2);
+  assert.equal(tier([drop(KUTKU, 1, "g")], "high"), null);
+  assert.equal(tier([drop(KUTKU, 1, "low", 2)], "low"), null, "too rare");
+  // An ore monsters also drop is still an ore.
+  const low = { low: new Set([1]), high: new Set<number>() };
+  const high = { low: new Set<number>(), high: new Set([1]) };
+  for (const drops of [[drop(KUTKU, 1)], [drop(RATHALOS, 1)], [drop(KUTKU, 1, "high")]]) {
+    assert.equal(tier(drops, "low", low), 0);
+    assert.equal(tier(drops, "high", low), 0);
+    assert.equal(tier(drops, "high", high), 0);
+  }
+  assert.equal(tier([drop(RATHALOS, 1)], "low", high), null, "only High Rank's points");
 });
 
 test("merchant gear: gates by rarity and the hardest material; tickets and G Rank stay off", () => {
@@ -57,6 +70,7 @@ test("merchant gear: gates by rarity and the hardest material; tickets and G Ran
       piece(11, 5, [99]),
     ],
     drops,
+    nothing,
     (id) => id === 50,
   );
   assert.deepEqual(
@@ -164,7 +178,7 @@ test("merchant gear: open stock follows the game's list, at four times the price
   const blob = linkBlob(
     [...decodeObjects(RUNTIME_OBJECTS), ...merchantGearObjects()],
     BLOB,
-    { ...found.externs },
+    { ...found.externs, rf_merchant_price_site: FIRST_CALL_SITE + 2 },
     Infinity,
     { rf_merchant_stock: encodeStock(stock) },
   );

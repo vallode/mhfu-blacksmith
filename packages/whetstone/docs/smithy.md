@@ -265,9 +265,10 @@ worked out from the disc's recipes and monster drops (so a randomizer's
 changes carry over).
 
 A piece is sold when one way of making it (from scratch, upgrades included)
-takes only materials that can be had at its rank: gathered ones, small
-monsters' parts and the parts of the monsters below. Anything else keeps it
-off: the other large monsters (Rathalos, Rathian, Diablos, Gravios, Tigrex,
+takes only materials that can be had at its rank: what the rank's (or Low
+Rank's) gathering points give, whichever monsters drop it too (ores, mostly),
+small monsters' parts and the parts of the monsters below. Anything else keeps
+it off: the other large monsters (Rathalos, Rathian, Diablos, Gravios, Tigrex,
 the elder dragons and so on), a part they give 3% of the time at best, tickets,
 coins, items with no price, and higher ranks' parts. Rarities 1 to 4 count as
 Low Rank and 6 to 8 as High Rank; rarity 5, 9 and 10 aren't sold. Rarity 3
@@ -284,6 +285,6 @@ waits for the third gate at least and rarity 4 for the fourth.
 | 6    | Guild 2201 or Village 11201 cleared       | High Rank, from those of gates 3 and 4          |
 
 Gates 0 to 4 are the story's steps 2 to 6, which the merchant's own stock
-grows by. On the EU disc the stock is 884 pieces and weapons (44, 9, 84, 200,
-77, 140 and 330 by gate), after what the merchant sells anyway. His list takes
-1,260 rows; a disc whose stock wouldn't fit leaves the option out.
+grows by. On the EU disc the stock is 972 pieces and weapons (87, 15, 137,
+125, 84, 260 and 264 by gate), after what the merchant sells anyway. His list
+takes 1,260 rows; a disc whose stock wouldn't fit leaves the option out.
