@@ -205,7 +205,8 @@ SELECT in Change Equipment and Sell Equipment opens a list in the game's own
 window: Sort, which asks how to sort as SELECT did, then All, Weapons, Armor and
 Favorites. A filter shows only those pieces, packed from the first cell in box
 order, with the game's own colours for what's worn and its own cursor and
-names; the d-pad moves through them and L and R turn their pages. The filter
+names; the d-pad moves through them and L and R turn their pages, which the
+page number counts (1/1 for a filter of one page). The filter
 shows under the hint in Sell and in the lower card's corner in Change
 Equipment, and it goes when the screen is left. A filter with nothing in it is
 refused, and one emptied (the last favorite unstarred) goes back to All.
@@ -224,7 +225,8 @@ cursor in the filtered list, and takes the d-pad, L and R from the buttons the
 game's frame gets. For the grid's draw, the blob writes the filtered page over
 the box's page the cursor is on, with the six equipped slots and the cursor
 moved to match, and puts all of it back when the grid returns, so nothing the
-game keeps changes.
+game keeps changes. The page number's count of pages comes from a call the
+blob answers with the filter's while it draws one.
 
 What it found (`lobby_task.ovl`, EU, US, JP and FUC, the same code at other
 addresses; `src/patches/favorites.ts` has the details):
@@ -233,7 +235,10 @@ addresses; `src/patches/favorites.ts` has the details):
   Equipment's (layout 2), Arrange's and Sell's (layout 0) and the smithy's
   picker's, as it is and dimmed. Flag 0x100 draws the sort's buffer in place of
   the box. The cells' colour for what's worn (`equipped(save, slot)`) and the
-  page number (from the menu's `+0x42`) are read as the grid draws.
+  page number (from the menu's `+0x42`) are read as the grid draws. The number
+  is `page/pages`, with the box's pages from `pages(save)` (EU 0x08850E58: 8,
+  and one more for each of two unlocks), and isn't shown below 2 pages
+  (`slti $at, $t1, 2`, which Whetstone makes 1; the box has 8 at least).
 - The Item Box's update runs the open row from a jump table ([Item sets](#item-sets)),
   `run(menu, buttons)`; Change Equipment's and Sell's move their cursors
   (`+0x42`) by the d-pad, and L and R (with △ in Change Equipment) for the

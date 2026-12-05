@@ -4,7 +4,7 @@
  * the equipment box shows a star on the favorites and an "S" on the pieces in
  * an Equipment Set, the box's Sort puts the favorites first and Sell refuses
  * them; SELECT in Change Equipment and Sell filters the box. The blob code
- * is `blob/favorites.c`, on ten calls of hook 8; this finds them and the
+ * is `blob/favorites.c`, on eleven calls of hook 8; this finds them and the
  * game's addresses per disc.
  *
  * What the game does (`lobby_task.ovl`, EU addresses; the other discs' code is
@@ -25,6 +25,12 @@
  *   menu's `+0xA2`, their used byte too, and sorts them there.
  * - After the swap Arrange plays a sound, `sound(object, 1, 0x8B, ...)`, which
  *   gives the blob the routine and its object.
+ * - The grid numbers the page (`page/pages`, from the menu's `+0x42`) with the
+ *   box's pages from an EBOOT function, `pages(save)` (EU 0x08850E58, 8 and one
+ *   for each of two unlocks), and shows no number below 2: `jal pages; lw $a0,
+ *   save; seh $t1, $v0; slti $at, $t1, 2`. The blob answers the call with the
+ *   filter's pages while it draws one, and the 2 becomes 1, so a filter of one
+ *   page says 1/1; the box has 8 at least.
  * - The Item Box's update runs the open row from a jump table of six cases
  *   (`item-sets.ts`), each `run(menu, buttons)` with the buttons pressed this
  *   frame: Change Equipment's and Sell's are the fourth and sixth. Their
@@ -77,6 +83,11 @@ const SWAP_JAL = 5 * 4;
 /** Then its sound: `sw $zero, 0($sp); lui $v0; lw $a0, object($v0)`, and the call. */
 const SOUND = { lui: 0x10, lw: 0x14, jal: 0x30 } as const;
 const SOUND_SLOT = 0x00005821; // move $t3, $zero
+/** In the grid, after its call of `pages`: `seh $t1, $v0; slti $at, $t1, 2`. */
+const PAGES_TEST = [0x7c024e20, 0x29210002] as const;
+const PAGES_SLTI_ONE = 0x29210001;
+const GRID_BYTES = 0x1800;
+
 /** A row's case in the Item Box's update: `move $a1, $s1; jal run; move $a0, $s2`, 0x14 apart. */
 const RUN_CASE = [0x02202821, null, 0x02402021] as const;
 const RUN_CASES = 6;
@@ -130,6 +141,8 @@ export interface Favorites {
   externs: Record<string, number>;
   /** Hook 8's calls, in `lobby_task`, in the order `favorites.c` knows them by. */
   calls: LoaderCall[];
+  /** Its change to `lobby_task`: the grid numbers a page of one. */
+  patch: (lobbyTask: Buffer) => void;
 }
 
 /** The favorites' externs and calls, from the vanilla `lobby_task`, or why not. */
@@ -213,6 +226,15 @@ export function prepareFavorites(lobbyTask: LoadedOverlay): Favorites | string {
   const sellCase = runs[0]! + SELL_CASE * RUN_CASE_BYTES;
   const changeRun = jumpTarget(at(changeCase), changeCase);
   const sellRun = jumpTarget(at(sellCase), sellCase);
+  const pagesCalls: number[] = [];
+  for (let pc = grid; pc < grid + GRID_BYTES; pc += 4) {
+    if (at(pc) >>> 26 === 3 && at(pc + 8) === PAGES_TEST[0] && at(pc + 12) === PAGES_TEST[1]) {
+      pagesCalls.push(pc);
+    }
+  }
+  if (pagesCalls.length !== 1) return "this game's equipment grid doesn't match";
+  const [pagesCall] = pagesCalls as [number];
+  const pages = jumpTarget(at(pagesCall), pagesCall);
   const [apply, preview] = toSorted as [number, number];
   if (at(apply + 4) !== SORT_SLOT) return "this game's equipment sort doesn't match";
   const soundJal = swapJal + SOUND.jal;
@@ -234,6 +256,7 @@ export function prepareFavorites(lobbyTask: LoadedOverlay): Favorites | string {
       rf_favorites_sound_object: luiLwAddress(at(swapJal + SOUND.lui), at(swapJal + SOUND.lw)),
       rf_favorites_change_run: changeRun,
       rf_favorites_sell_run: sellRun,
+      rf_favorites_pages: pages,
     },
     calls: [
       { call: change, target: grid, overlay: lobbyTask, site: "rf_favorites_site" },
@@ -245,10 +268,14 @@ export function prepareFavorites(lobbyTask: LoadedOverlay): Favorites | string {
       // Known by their targets: Sell's run is item sets' too, when they're on.
       { call: changeCase, target: changeRun, overlay: lobbyTask },
       { call: sellCase, target: sellRun, overlay: lobbyTask },
+      { call: pagesCall, target: pages, overlay: lobbyTask },
       // Last: the picker's is the improve pips' too, when they're on.
       { call: pickerDimmed, target: grid, overlay: lobbyTask },
       { call: picker, target: grid, overlay: lobbyTask },
     ],
+    patch(file) {
+      file.writeUInt32LE(PAGES_SLTI_ONE, pagesCall + 12 - base);
+    },
   };
 }
 
@@ -263,6 +290,7 @@ export const favorites: LoaderFeature = {
     return {
       ...found,
       objects: favoritesObjects(),
+      patch: (edits) => found.patch(edits.overlay(game.lobbyTask)),
       report: {
         title: "Favorite equipment",
         notes: [

@@ -43,7 +43,8 @@
  * filtered page from the box itself: for the draw, the page's slots hold the
  * filtered pieces and what's equipped and the cursor are moved with them, and
  * then all of it is put back, so the game's own cell colours, cursor and
- * names are right.
+ * names are right. The grid's page number asks `pages` how many there are,
+ * which says the filter's while it draws.
  */
 #include "rf.h"
 
@@ -62,6 +63,7 @@ extern const u8 rf_print[];            /* print(printer, x, y, format, ...) */
 extern const u8 rf_box[];              /* box(hud, list, title, cursor, alpha, names) */
 extern const u8 rf_favorites_change_run[]; /* run(menu, buttons): Change Equipment's frame */
 extern const u8 rf_favorites_sell_run[];   /* and Sell's */
+extern const u8 rf_favorites_pages[];      /* pages(save): the box's, which the grid numbers */
 __attribute__((weak)) extern const u8 rf_menu_confirm[];
 __attribute__((weak)) extern const u8 rf_menu_back[];
 
@@ -138,6 +140,7 @@ static u8 refused;     /* counts down from Sell refusing a favorite */
 static u16 view;       /* the cursor in the filtered list */
 static u16 listed[SLOTS];
 static s16 cells[CELLS]; /* the box slot each cell of the drawn page shows, -1 for none */
+static u32 filtered_pages; /* while a filtered page draws: the filter's pages */
 
 static int is_favorite(u32 slot) {
   return rf_save_data()->favorites[slot >> 3] >> (slot & 7) & 1;
@@ -561,7 +564,9 @@ static s32 filtered_grid(const u32 *a, u32 n) {
   }
   const u16 kept_cursor = *(u16 *)(menu + CURSOR);
   *(u16 *)(menu + CURSOR) = view;
+  filtered_pages = (n + CELLS - 1) / CELLS;
   const s32 result = (s32)rf_call8(rf_grid, a[0], view, a[2], a[3], 0, 0, 0, 0);
+  filtered_pages = 0;
   *(u16 *)(menu + CURSOR) = kept_cursor;
   for (u32 j = 0; j < CELLS * SLOT_BYTES; j++) page[j] = kept_page[j];
   for (u32 j = 0; j < EQUIPPED_PIECES; j++) equipped[j] = kept_equipped[j];
@@ -648,6 +653,14 @@ static void menu(u8 *arg) {
     grid(call);
     return;
   }
+  if (call->game == rf_favorites_pages) {
+    /* The grid's page number says the filter's pages, not the box's. */
+    if (!call->handled && filtered_pages) {
+      call->result = (s32)filtered_pages;
+      call->handled = 1;
+    }
+    return;
+  }
   if (call->game == rf_favorites_change_run || call->game == rf_favorites_sell_run) {
     /* Item sets' row is Sell's run too, and handled by now. */
     if (!call->handled) run(call, call->game == rf_favorites_change_run ? SITE_CHANGE : SITE_SELL);
@@ -687,6 +700,7 @@ void rf_favorites_init(u32 reason, u8 *s) {
   held = 0;
   tapped = 0;
   sorted_favorites = 0;
+  filtered_pages = 0;
   filter = ALL;
   choosing = 0;
   away = AWAY + 1;

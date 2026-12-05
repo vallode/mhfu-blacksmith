@@ -18,7 +18,13 @@ const BUFFER = MENU + 0xa2;
 const PRINTER = 0x09a00000;
 const SOUND_OBJECT = 0x09a00100;
 /** EU's addresses. */
-const GAME = { swap: 0x09aea800, sorted: 0x09ae74b0, changeRun: 0x09adf650, sellRun: 0x09ae2ff0 };
+const GAME = {
+  swap: 0x09aea800,
+  sorted: 0x09ae74b0,
+  changeRun: 0x09adf650,
+  sellRun: 0x09ae2ff0,
+  pages: 0x08850e58,
+};
 const EXTERNS = {
   rf_grid: 0x09aec6a0,
   rf_grid_layouts: 0x09b0b2e0,
@@ -33,6 +39,7 @@ const EXTERNS = {
   rf_box: 0x08830000,
   rf_favorites_change_run: GAME.changeRun,
   rf_favorites_sell_run: GAME.sellRun,
+  rf_favorites_pages: GAME.pages,
 };
 const PIPS = {
   rf_pip_grid: EXTERNS.rf_grid,
@@ -61,8 +68,9 @@ const CALL = {
   preview: 5,
   changeRun: 6,
   sellRun: 7,
-  dimmed: 8,
-  picker: 9,
+  pages: 8,
+  dimmed: 9,
+  picker: 10,
 };
 const EQUIPMENT = 0x10;
 const SORTED = 0x100;
@@ -96,7 +104,9 @@ function box(options: { pips?: boolean } = {}) {
           ? GAME.changeRun
           : k === CALL.sellRun
             ? GAME.sellRun
-            : EXTERNS.rf_grid,
+            : k === CALL.pages
+              ? GAME.pages
+              : EXTERNS.rf_grid,
   );
   const hooks = assembleHooks(
     HOOKS,
@@ -117,7 +127,13 @@ function box(options: { pips?: boolean } = {}) {
   const hints: string[] = [];
   let grids = 0;
   /** What the grid saw: its cursor, the menu's, and the IDs of the page's first cells. */
-  const seen: { cursor: number; menuCursor: number; ids: number[]; equipped: number[] }[] = [];
+  const seen: {
+    cursor: number;
+    menuCursor: number;
+    ids: number[];
+    equipped: number[];
+    pages: number;
+  }[] = [];
   cpu.native.set(EXTERNS.rf_grid, () => {
     grids++;
     const first = Math.floor(s16(reg(5)) / 100) * 100;
@@ -126,9 +142,17 @@ function box(options: { pips?: boolean } = {}) {
       menuCursor: cpu.u16(MENU + 0x42),
       ids: Array.from({ length: 6 }, (_, k) => cpu.u16(BOX + (first + k) * 12 + 2)),
       equipped: Array.from({ length: 6 }, (_, k) => cpu.u16(SAVE + 0x44c0 + k * 2)),
+      // The grid's own call of pages, for its page number, from the middle of the grid.
+      pages: (() => {
+        const regs = [...cpu.reg];
+        const n = cpu.call(hooks.calls[CALL.pages]!, [SAVE]) | 0;
+        regs.forEach((v, k) => (cpu.reg[k] = v));
+        return n;
+      })(),
     });
     return GRID_RESULT;
   });
+  cpu.native.set(GAME.pages, () => 10);
   /** The buttons each run passed on. */
   const runs: number[] = [];
   for (const run of [GAME.changeRun, GAME.sellRun]) {
@@ -476,6 +500,7 @@ test("SELECT opens a list, and Weapons shows only the weapons, from the box's fi
     menuCursor: 0,
     ids: [7, 8, 9, 0, 0, 0],
     equipped: [0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff],
+    pages: 1,
   });
   assert.deepEqual([b.cpu.u16(BOX + 2), b.cpu.u16(BOX + 5 * 12 + 2)], [1, 7], "put back");
   assert.equal(b.cpu.u16(MENU + 0x42), 5);
@@ -577,6 +602,7 @@ test("L and R turn the filtered list's pages", () => {
   assert.equal(b.cpu.u16(MENU + 0x42), 600, "the 101st weapon");
   assert.equal(b.seen.at(-1)!.cursor, 100);
   assert.deepEqual(b.seen.at(-1)!.ids.slice(0, 2), [200, 201]);
+  assert.equal(b.seen.at(-1)!.pages, 2, "the page number says the filter's two pages");
   b.frame("change", 0x200);
   assert.equal(b.seen.at(-1)!.cursor, 100, "no third page");
   b.frame("change", 0x100);
@@ -597,6 +623,7 @@ test("leaving the screen forgets the filter", () => {
   b.frame("change");
   assert.deepEqual(b.hints, ["~B02Favorite"]);
   assert.equal(b.seen.at(-1)!.ids[0], 1);
+  assert.equal(b.seen.at(-1)!.pages, 10, "the box's own pages");
 });
 
 test("Sell refuses a favorite, and says so", () => {
