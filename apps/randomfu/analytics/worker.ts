@@ -1,5 +1,5 @@
 /**
- * randomfu's Cloudflare Worker (wrangler.jsonc). The site is static assets;
+ * randomfu's Cloudflare Worker (not deployed at the moment). The site is static assets;
  * only EVENT_PATH runs this script (`run_worker_first`), so every page,
  * script and image stays a free static request.
  *
@@ -22,7 +22,7 @@ import { EVENT_PATH } from "./events.js";
 interface Env {
   ASSETS: { fetch(request: Request): Promise<Response> };
   EVENTS?: { writeDataPoint(point: DataPoint): void };
-  /** Events per minute from one address (wrangler.jsonc); the address isn't stored. */
+  /** Events per minute from one address (LIMITER); the address isn't stored. */
   LIMITER?: { limit(options: { key: string }): Promise<{ success: boolean }> };
 }
 
