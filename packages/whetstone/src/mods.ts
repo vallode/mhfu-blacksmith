@@ -96,6 +96,7 @@ import { patchSaveFolder, saveFolderReport } from "./patches/save-folder.js";
 import { addNodeMap } from "./patches/node-map.js";
 import { paintReport, patchPaintStays } from "./patches/paint.js";
 import { addRareSound } from "./patches/rare-sound.js";
+import { easierLiverOfLegend } from "./patches/liver-of-legend.js";
 import {
   dimsPause,
   findPauseSites,
@@ -1076,6 +1077,7 @@ export function applyMods(
   }
   if (settings["paint.stays"]) reports.push(paintReport(patchPaintStays(game.gameTask, edits)));
   if (settings["pouch.rareSound"]) reports.push(addRareSound(game, edits));
+  if (settings["quests.liverOfLegend"]) reports.push(easierLiverOfLegend(game, edits));
   if (settings["hall.equipment"]) {
     reports.push(hallEquipmentReport(patchHallEquipment(game.lobbyTask, edits)));
   }
