@@ -1,8 +1,7 @@
 // randomfu's web app on Cloudflare: a Worker serving the static assets in
-// dist/, with a script only for analytics events. Deployed by the "Deploy
-// to Cloudflare" workflow (.github/workflows/cloudflare-deploy.yml) after
-// `pnpm build` has written dist/. Response headers are in _headers, which
-// build.mjs copies into dist/.
+// dist/, with a script only for analytics events. It isn't deployed at the
+// moment: the Worker was deleted and the deploy workflow leaves it out.
+// Response headers are in _headers, which build.mjs copies into dist/.
 {
   "name": "randomfu",
   "compatibility_date": "2026-10-22",
@@ -29,9 +28,8 @@
   "ratelimits": [
     { "name": "LIMITER", "namespace_id": "417001", "simple": { "limit": 1500, "period": 60 } },
   ],
-  // Production at randomfu.<account>.workers.dev until randomfu.vallode.com
-  // is added as a custom domain, and a preview URL per branch (see the
-  // workflow).
+  // A deploy serves production at randomfu.<account>.workers.dev (plus any
+  // custom domain added in the dashboard) and a preview URL per version.
   "workers_dev": true,
   "preview_urls": true,
   // Required by `wrangler preview`, which Workers Builds runs for branches

@@ -76,11 +76,11 @@ To release, run the "Release Whetstone" workflow from main
 (`.github/workflows/release.yml`). It runs `pnpm release:whetstone`, which
 moves the notes to the top of `src/releases.ts` under today's version, adds
 a randomfu release naming it and deletes the files; then it commits that to
-main and deploys randomfu and Whetstone. Once they're live it publishes a
+main and deploys Whetstone. Once it's live it publishes a
 GitHub release, `whetstone-<version>`, with the notes under New, Changed,
-Fixed and Other, ready to post on Discord. The deploy workflow won't put either
+Fixed and Other, ready to post on Discord. The deploy workflow won't put it
 in production with notes unreleased, a randomfu-only fix included: asked for
-"all", it skips them and deploys the rest.
+"all", it skips it and deploys the rest.
 
 A version is the day it was released, `2026.12.01` (a second release that day
 is `2026.12.01.2`). The newest one's version is `WHETSTONE_VERSION`, which

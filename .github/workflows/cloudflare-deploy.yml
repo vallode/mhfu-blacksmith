@@ -1,16 +1,15 @@
 # Build the sites and the Discord bot and deploy them to Cloudflare, on
 # demand: Actions > Deploy to Cloudflare > Run workflow, picking the branch in
-# "Use workflow from" and what to deploy ("mods" is randomfu and Whetstone).
+# "Use workflow from" and what to deploy. randomfu isn't deployed.
 # release.yml calls it too, to deploy a new Whetstone release.
 #
 # Each site is a Cloudflare Worker serving static assets, configured by its
-# app's wrangler.jsonc (apps/blacksmith, apps/randomfu, apps/whetstone).
+# app's wrangler.jsonc (apps/blacksmith, apps/whetstone).
 # Static asset requests are free and unmetered, and deploys cost nothing. The
 # blacksmith site also has a script for the set builder's pages and share
-# links only (shared sets' link embeds, src/cloudflare/worker.ts), randomfu
-# one for its analytics events only (analytics/worker.ts), and Whetstone one
-# for its builder invite gate only (invite/worker.ts); those requests count
-# as Worker requests.
+# links only (shared sets' link embeds, src/cloudflare/worker.ts), and
+# Whetstone one for its builder invite gate only (invite/worker.ts); those
+# requests count as Worker requests.
 #
 # - main deploys to production: <worker>.<subdomain>.workers.dev, plus any
 #   custom domain added to the Worker in the Cloudflare dashboard.
@@ -21,8 +20,8 @@
 #
 # Repository secrets: CLOUDFLARE_API_TOKEN, an API token made from the "Edit
 # Cloudflare Workers" template, and CLOUDFLARE_ACCOUNT_ID. Optional
-# repository variables BLACKSMITH_URL, RANDOMFU_URL and WHETSTONE_URL (e.g.
-# https://randomfu.vallode.com) give a site's production address once it has
+# repository variables BLACKSMITH_URL and WHETSTONE_URL (e.g.
+# https://whetstone.vallode.com) give a site's production address once it has
 # a custom domain; the builds write it into their link previews, and it
 # defaults to the workers.dev address.
 #
@@ -49,9 +48,7 @@ on:
         options:
           - all
           - blacksmith
-          - randomfu
           - whetstone
-          - mods
           - discord-bot
         default: all
       register:
@@ -112,7 +109,7 @@ jobs:
       # A production disc's version has to name what's in it. "all" still ships
       # the rest.
       - name: Check Whetstone's changes are released
-        if: github.ref_name == 'main' && contains(fromJSON('["all", "mods", "randomfu", "whetstone"]'), inputs.site)
+        if: github.ref_name == 'main' && contains(fromJSON('["all", "whetstone"]'), inputs.site)
         env:
           SITE: ${{ inputs.site }}
         run: |
@@ -122,7 +119,7 @@ jobs:
             echo "::error::$message first."
             exit 1
           fi
-          echo "::warning::$message to deploy randomfu and Whetstone. Skipping them."
+          echo "::warning::$message to deploy Whetstone. Skipping it."
           echo "UNRELEASED=true" >> "$GITHUB_ENV"
 
       # The pnpm version comes from packageManager in package.json.
@@ -165,21 +162,18 @@ jobs:
           BRANCH: ${{ github.ref_name }}
           SUBDOMAIN: ${{ steps.account.outputs.subdomain }}
           BLACKSMITH_URL: ${{ vars.BLACKSMITH_URL }}
-          RANDOMFU_URL: ${{ vars.RANDOMFU_URL }}
           WHETSTONE_URL: ${{ vars.WHETSTONE_URL }}
           ACTOR: ${{ github.actor }}
         run: |
           MESSAGE="Deployed from GitHub Actions by $ACTOR ($BRANCH $(git rev-parse HEAD))"
-          for site in blacksmith randomfu whetstone; do
-            [ "$SITE" = all ] || [ "$SITE" = "$site" ] ||
-              { [ "$SITE" = mods ] && [ "$site" != blacksmith ]; } || continue
-            if [ "${UNRELEASED:-}" = true ] && [ "$site" != blacksmith ]; then
+          for site in blacksmith whetstone; do
+            [ "$SITE" = all ] || [ "$SITE" = "$site" ] || continue
+            if [ "${UNRELEASED:-}" = true ] && [ "$site" = whetstone ]; then
               echo "Skipped $site: Whetstone has unreleased changes." | tee -a "$GITHUB_STEP_SUMMARY"
               continue
             fi
             case "$site" in
               blacksmith) package=blacksmith worker=mhfu-blacksmith production_url="$BLACKSMITH_URL" ;;
-              randomfu) package=randomfu-web worker=randomfu production_url="$RANDOMFU_URL" ;;
               whetstone) package=whetstone-web worker=mhfu-whetstone production_url="$WHETSTONE_URL" ;;
             esac
             echo "::group::$site"
@@ -197,7 +191,7 @@ jobs:
             fi
 
             # Where the build is served, for its link previews: seo.ts reads
-            # NEXT_PUBLIC_SITE_URL, randomfu's and Whetstone's build.mjs read SITE_URL.
+            # NEXT_PUBLIC_SITE_URL, Whetstone's build.mjs reads SITE_URL.
             NEXT_PUBLIC_SITE_URL="$url" SITE_URL="$url" pnpm --filter "$package" build
 
             if [ "$BRANCH" = main ]; then

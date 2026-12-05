@@ -47,9 +47,9 @@ otherwise.
 
 `dist/` is a plain static site: host it anywhere (GitHub Pages, Netlify,
 any web server); only analytics needs the Worker, and without it events are
-just dropped. It's deployed to [randomfu.vallode.com](https://randomfu.vallode.com)
-as a Cloudflare Worker, configured by `wrangler.jsonc` here (see the root
-README for how deploys run). Response headers are in `_headers`, which
+just dropped. It isn't deployed anywhere at
+the moment; `wrangler.jsonc` here configures it as a Cloudflare Worker, which
+it ran as at randomfu.vallode.com. Response headers are in `_headers`, which
 `build.mjs` copies into `dist/`.
 
 `head.html` sets every page's Content-Security-Policy: a page can only load its own
