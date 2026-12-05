@@ -40,17 +40,18 @@ download's `sceHttp`/`sceSsl`), are open questions there.
 
 ### Room
 
-A blob over `BLOB_ROOM` still makes a disc: the loader goes in without the
-START menu entry and everything that goes with it, or not at all if that's
-still too big, and only the run's log says so. Two checks catch it:
+A blob over `BLOB_ROOM` still makes a disc, and only the run's log says so.
+The loader goes in without the START menu entry and everything that goes with
+it. It's left out altogether if that's still too big, or if every part of the
+blob goes with the menu. Two checks catch it:
 
 - `packages/randomfu/test/blob-room.test.ts` (in CI) adds up every committed
   object and requires 256 KB to be left for what's built per disc.
 - `pnpm check:discs` fails on any disc with something that didn't fit, and on
   a disc with the defaults that leaves anything out.
 
-What takes the room, in bytes (measured 2026-12-05 on `main` with the area
-exit glow of #596; FUC measures as JP unless given):
+What takes the room, in bytes. Measured 2026-12-05 on `main` at #598 with the
+area exit glow (#596, not merged then) added on top:
 
 | Blob                      |  EU, US |      JP |     FUC |
 | ------------------------- | ------: | ------: | ------: |
