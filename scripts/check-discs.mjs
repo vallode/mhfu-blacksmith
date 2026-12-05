@@ -3,7 +3,9 @@
 // byte, for refactors of Whetstone and randomfu. Both make the discs of
 // packages/randomfu/scripts/disc-hashes.ts (each mod alone, everything on and
 // off, randomfu's presets on two seeds) from your own disc images, and the
-// hashes are compared. No disc is written; it takes a few minutes.
+// hashes are compared. No disc is written; it takes a few minutes. It also
+// fails if one of this checkout's discs with the defaults leaves something
+// out, or any of its discs has something that didn't fit.
 //
 //   pnpm check:discs                     against the commit this branch left origin/main at
 //   pnpm check:discs --against <ref>     against another commit
@@ -161,11 +163,16 @@ console.error("");
 let checked = 0;
 let differ = 0;
 let failed = 0;
+let incomplete = 0;
 for (const { disc, before, after } of results) {
   const lines = [];
   for (const name of new Set([...Object.keys(before), ...Object.keys(after)])) {
     checked++;
     const [a, b] = [before[name], after[name]];
+    if (b?.dropped) {
+      incomplete++;
+      console.log(`${path.basename(disc)}\n  ${name}: left out\n    ${b.dropped.join("\n    ")}`);
+    }
     if (!a) lines.push(`${name}: only here`);
     else if (!b) lines.push(`${name}: only in the other commit`);
     else if (a.disc !== b.disc) {
@@ -193,4 +200,5 @@ console.log(
     ? `${differ} of ${checked} differ.`
     : `${failed ? "The other" : "All"} ${checked - failed} discs and their logs are the same.`,
 );
-process.exitCode = differ ? 1 : 0;
+if (incomplete) console.log(`${incomplete} of ${checked} leave out what they shouldn't.`);
+process.exitCode = differ || incomplete ? 1 : 0;
