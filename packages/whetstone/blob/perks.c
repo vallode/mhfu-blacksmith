@@ -190,8 +190,24 @@ static u32 back_button(void) { return confirm_button() == RF_BUTTON_CROSS ? RF_B
 static s32 poogie_perk(u32 p);
 static s32 felyne_perk(u32 p);
 static int at_ease(u32 p); /* blob/perks-calm.c */
+static s32 starter_perk(u32 p); /* blob/perks-starter.c */
+/* The islet's perks, in the order of their bits in starter_perks: append only. */
+enum {
+  ST_PROVISIONS,
+  ST_PACK_MULE,
+  ST_CAREFUL,
+  ST_CARVING,
+  ST_SHARPENING,
+  ST_CONNECTIONS,
+  ST_INSURANCE,
+  ST_RESILIENCE,
+  ST_EARLY,
+  STARTER_PERKS
+};
 static int owned(u32 p) {
   if (at_ease(p)) return data->at_ease;
+  const s32 st = starter_perk(p);
+  if (st >= 0) return (data->starter_perks >> st) & 1;
   const s32 k = poogie_perk(p);
   if (k >= 0) return (data->poogie_perks >> k) & 1;
   const s32 f = felyne_perk(p);
@@ -201,6 +217,12 @@ static int owned(u32 p) {
 static void set_owned(u32 p, int on) {
   if (at_ease(p)) {
     data->at_ease = (u8)on;
+    return;
+  }
+  const s32 st = starter_perk(p);
+  if (st >= 0) {
+    if (on) data->starter_perks |= (u16)(1u << st);
+    else data->starter_perks &= (u16)~(1u << st);
     return;
   }
   const s32 k = poogie_perk(p);
@@ -264,6 +286,9 @@ static int motion_built(u32 p);
 static int calm_built(u32 p); /* blob/perks-calm.c */
 static int pact_built(u32 p); /* blob/perks-pact.c */
 static int poogie_built(u32 p); /* blob/perks-poogie.c */
+static int starter_built(u32 p); /* blob/perks-starter.c */
+static void starter_resilience(u8 *h, s16 *dmg);
+static int starter_has(u32 bit);
 static int built(u32 p) {
   return gateway(p) || nerve(p) || charts_built(p) || monster_hud_built(p) || vitals_built(p) ||
          carves_rewards_built(p) || gathering_built(p) || tools_pouch_built(p) ||
@@ -271,7 +296,7 @@ static int built(u32 p) {
          bare_isle_built(p) || felyne_built(p) || gates_built(p) || kits_built(p) ||
          fortune_built(p) || surveys_built(p) || acclimation_built(p) || tactician_gear_built(p) || motion_built(p) ||
          pact_built(p) || calm_built(p) ||
-         poogie_built(p);
+         poogie_built(p) || starter_built(p);
 }
 /* Whether an owned Nerve perk covers `species`. */
 static int nerve_covers(u32 species) {
@@ -305,6 +330,7 @@ static int nerve_covers(u32 species) {
 #include "perks-pact.c"
 #include "perks-poogie.c"
 #include "perks-calm.c"
+#include "perks-starter.c"
 /* The design board's disc (a test build: src/patches/perks.ts): 2, else 1. */
 static int board_disc(void) { return (u32)rf_perks_board == 2; }
 static int for_sale(u32 p) { return built(p) || board_disc(); }
@@ -1317,6 +1343,7 @@ static void call(u8 *arg) {
   if (tactician_moves_call(m)) return;
   if (tactician_gear_call(m)) return;
   if (motion_call(m)) return;
+  if (starter_call(m)) return;
   if (bare_isle_call(m)) return;
   felyne_call(m);
   if (acclimation_call(m)) return;
@@ -1374,6 +1401,7 @@ void rf_perks_init(u32 reason, u8 *s) {
   tactician_gear_init();
   motion_init();
   calm_init();
+  starter_init();
   rf_on(RF_HOOK_REWARDS, gates_rewards);
   kits_init(reason, s);
 }

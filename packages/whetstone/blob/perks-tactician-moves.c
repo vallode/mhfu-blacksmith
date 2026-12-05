@@ -117,9 +117,10 @@ static int after(const u8 *h) {
 /* The damage store the hurt code added, less Hold the Line's share. */
 static void soften(u8 *h) {
   find_perks();
-  if (!line_p || !owned(line_p) || !h || !after(h)) return;
+  if (!h) return;
   s16 *dmg = (s16 *)(h + DAMAGE);
-  if (*dmg > 0) *dmg = (s16)(*dmg * (100 - HOLD_PERCENT) / 100);
+  if (line_p && owned(line_p) && after(h) && *dmg > 0) *dmg = (s16)(*dmg * (100 - HOLD_PERCENT) / 100);
+  starter_resilience(h, dmg); /* perks-starter.c: once a quest, a blow that would kill leaves 1 */
 }
 
 /* The frames each slot's monster has gone for the hunter, reset when it changes. */

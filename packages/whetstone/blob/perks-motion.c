@@ -78,6 +78,7 @@ void sceKernelIcacheInvalidateAll(void);
 #define MOTION_CARVE_OTHER 124
 #define MOTION_RUN 31
 #define MOTION_SHEATHE 5
+#define MOTION_SHARPEN 97 /* plays motion 413; the whetstone applies at its frame 260 */
 
 /* A carve spot record, as find_spot returns it. */
 #define MOTION_SPOT_POINTER 0x10
@@ -96,6 +97,8 @@ void sceKernelIcacheInvalidateAll(void);
 #define MOTION_RATE_GUIDE 0x40133333u
 /* Quick Sheathe's rate (2.6f), and Sprinter's run rate (2.5 x 1.25 = 3.125f). */
 #define MOTION_RATE_SHEATHE 0x40266666u
+/* Field Sharpening: 2.5f, a quarter faster than the whetstone's 2.0. */
+#define MOTION_RATE_SHARPEN 0x40200000u
 #define MOTION_RATE_RUN 0x40480000u
 /* Sprinter's step: the run's 5.0f/a frame rewritten to 6.25f (the `lui` words). */
 #define MOTION_RUN_STEP 0x3c0340c8u
@@ -265,6 +268,8 @@ static void motion_quest_frame(u8 *hud) {
     motion_raise_rates(h, MOTION_RATE_RUN);
   if (action == MOTION_SHEATHE && motion_owned("Quick Sheathe"))
     motion_raise_rates(h, MOTION_RATE_SHEATHE);
+  if (action == MOTION_SHARPEN && motion_owned("Field Sharpening"))
+    motion_raise_rates(h, MOTION_RATE_SHARPEN);
 }
 
 static void motion_loaded(u8 *load) {

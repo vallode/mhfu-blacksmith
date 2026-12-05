@@ -406,13 +406,13 @@ const cloth = (fills: number[][]) => {
 };
 
 test("the chart: islands round the Guild Hall, and the chosen perk's panel", () => {
-  const h = hall();
+  const h = hall({ points: 400 });
   h.open();
   h.press(CROSS);
   assert.deepEqual(h.windows, [[6, 4, 468, 264]], "the game's window, under the chart");
   const s = h.shown();
   assert.equal(s[0], "Guild Perks");
-  assert.equal(s[1], "Guild Points 5,000");
+  assert.equal(s[1], "Guild Points 400");
   assert.equal(s.length, 2, "on the Guild Hall: no panel, only the header");
   assert.ok(
     h.icons.some(([item]) => item === 940),
@@ -439,14 +439,14 @@ test("the chart: islands round the Guild Hall, and the chosen perk's panel", () 
   assert.match(h.shown().at(-2)!, /Opens the Bestiary/);
   assert.equal(h.shown().at(-1), " Buy   Leave");
   h.press(CROSS);
-  assert.deepEqual(h.sounds, [21], "5,000 GP: too dear");
+  assert.deepEqual(h.sounds, [21], "500 GP: too dear");
   h.press(UP);
   assert.deepEqual(
     h.shown().slice(-4, -2),
-    ["Field Guide: 1 Star", "15,000 GP"],
+    ["Field Guide: 1 Star", "5,000 GP"],
     "one it links from not owned: its price faded",
   );
-  assert.equal(h.raw().at(-3), "~C1215,000 GP~C00");
+  assert.equal(h.raw().at(-3), "~C125,000 GP~C00");
 
   // Exploring: seals slide in at the chart's edge, their icons fading in, and nothing is drawn
   // past it.
@@ -508,7 +508,7 @@ test("the Felyne perks are for sale once their code is found", () => {
   h.press(CROSS);
   for (const button of [LEFT, DOWN, DOWN]) h.press(button);
   assert.equal(h.chosen(), "Comrade's Bell");
-  assert.deepEqual(h.shown().slice(-4, -2), ["Comrade's Bell", "  2  7,500 GP"]);
+  assert.deepEqual(h.shown().slice(-4, -2), ["Comrade's Bell", "  2  1,500 GP"]);
 });
 
 test("an owned Nerve answers for its monster and its variants; others run the game's check", () => {
@@ -594,19 +594,19 @@ test("Master Surveyor wants every survey; bought, a refund gives its price back"
   assert.ok(!h.perks().includes("Master Surveyor"));
   walk(h, RIGHT, "Volcano Survey");
   h.press(TRIANGLE);
-  assert.equal(h.points(), 262000, "at the tree's edge again: its own price back");
+  assert.equal(h.points(), 254000, "at the tree's edge again: its own price back");
   assert.equal(h.press(CIRCLE), 0);
 });
 
 test("too few points: refused, the cost in red", () => {
-  const h = hall({ board: true, points: 19999 });
+  const h = hall({ board: true, points: 499 });
   h.open();
   h.press(CROSS);
   h.press(CROSS);
   h.press(UP);
-  assert.equal(h.raw().at(-3), "~C1920,000 GP~C00", "the cost in red");
+  assert.equal(h.raw().at(-3), "~C19500 GP~C00", "the cost in red");
   h.press(CROSS);
-  assert.equal(h.points(), 19999);
+  assert.equal(h.points(), 499);
   assert.deepEqual(h.perks(), []);
   assert.deepEqual(h.sounds, [21]);
   assert.equal(h.shown().at(-1), " Buy   Leave");
@@ -698,18 +698,19 @@ test("the design board: the seals, the gates' marks, and a page of fills; × goe
   assert.equal(h.shown()[0], "Guild Perks");
   // On the board's disc every perk is for sale, those not in yet too, to see the wax, and the
   // gates' progress is made up: HR 4, 120 Paintballs in the box.
-  h.press(RIGHT);
+  walk(h, RIGHT, "Field Pouch");
   assert.deepEqual(
     h.shown().slice(-4, -2),
-    ["Field Pouch", "HR 1  20,000 GP"],
+    ["Field Pouch", "HR 1  500 GP"],
     "chips: its gate, met",
   );
   h.press(CROSS);
   assert.deepEqual(h.perks(), ["Field Pouch"]);
+  h.press(RIGHT);
   walk(h, DOWN, "Fresh Paint");
   h.press(CROSS);
   assert.deepEqual(h.perks(), ["Field Pouch", "Fresh Paint"]);
-  assert.equal(h.points(), 72500);
+  assert.equal(h.points(), 98000);
 
   // Lasting Paint wants 99 Paintballs: the deposit slip first; back closes it, × pays.
   walk(h, DOWN, "Lasting Paint");
@@ -726,11 +727,11 @@ test("the design board: the seals, the gates' marks, and a page of fills; × goe
   h.press(CROSS);
   h.press(CROSS);
   assert.deepEqual(h.perks(), ["Field Pouch", "Fresh Paint", "Lasting Paint"]);
-  assert.equal(h.points(), 33500);
+  assert.equal(h.points(), 59000);
   assert.equal(h.shown().at(-1), " Refund 39,000 GP, not the deposit   Leave");
   // Refunded: its price back, not the deposit; the next deposit wants more than is left.
   h.press(TRIANGLE);
-  assert.equal(h.points(), 72500);
+  assert.equal(h.points(), 98000);
   h.press(CROSS);
   assert.equal(h.perks().length, 2, "21 left: refused");
   assert.deepEqual(h.sounds.slice(-1), [21]);
@@ -747,20 +748,20 @@ test("Poogie's Pen: its perks open by Bonded, and need Poogie's luck", () => {
   toPen(h);
   assert.deepEqual(h.shown().slice(2, 5), [
     "Poogie's Pen",
-    "Bonded 0/150  22,500 GP",
+    "Bonded 0/20  1,000 GP",
     "Poogie's lucky draws roll one more time.",
   ]);
-  h.cpu.setU16(BONDED, 149);
+  h.cpu.setU16(BONDED, 19);
   h.press(CROSS);
-  assert.ok(!h.perks().includes("Poogie's Pen"), "149 isn't enough");
-  h.cpu.setU16(BONDED, 150);
+  assert.ok(!h.perks().includes("Poogie's Pen"), "19 isn't enough");
+  h.cpu.setU16(BONDED, 20);
   h.press(CROSS);
   assert.ok(h.perks().includes("Poogie's Pen"));
-  assert.deepEqual(h.shown().slice(1, 4), ["Guild Points 977,500", "Poogie's Pen", "Owned"]);
+  assert.deepEqual(h.shown().slice(1, 4), ["Guild Points 999,000", "Poogie's Pen", "Owned"]);
 
   const without = hall({ points: 1000000 });
   toPen(without);
-  assert.deepEqual(without.shown().slice(2, 4), ["Poogie's Pen", "Bonded 0/150  Not in yet"]);
+  assert.deepEqual(without.shown().slice(2, 4), ["Poogie's Pen", "Bonded 0/20  Not in yet"]);
 });
 
 /** Each perk's place and the one it links from (`blob/perks-chart.h`), in order. */
@@ -770,10 +771,13 @@ const PLACES = [
   ),
 ].map((m) => ({ x: Number(m[1]), y: Number(m[2]), from: Number(m[3]) }));
 const PACT_FIRST = NAMES.indexOf("Hunter's Pact");
+/** Hunter's Pact's island's perks, PACT_FIRST on (`blob/perks-chart.h`). */
+const PACT_PERKS = 12;
+const pactPerk = (q: number) => q >= PACT_FIRST && q < PACT_FIRST + PACT_PERKS;
 
 /** The buttons (a direction or two) that take the cursor from the Guild Hall to `to`, as move() goes. */
 const route = (to: number, pact: boolean) => {
-  const shown = (q: number) => pact || q < PACT_FIRST;
+  const shown = (q: number) => pact || !pactPerk(q);
   const step = (from: number, dx: number, dy: number) => {
     let best = -1;
     let bestCost = 0;
@@ -823,7 +827,7 @@ test("the Pact island: there only with Hunter's Pact, its perks gated by pact ma
   hidden.press(CROSS);
   for (const button of route(terms, true)!) {
     hidden.press(button);
-    assert.ok(NAMES.indexOf(hidden.chosen() ?? "Guild Hall") < PACT_FIRST, hidden.chosen());
+    assert.ok(!pactPerk(NAMES.indexOf(hidden.chosen() ?? "Guild Hall")), hidden.chosen());
     assert.ok(!hidden.icons.some(([item]) => item === 902), "Hunter's Pact's seal");
   }
   assert.equal(hidden.pactPerks(), 0);
@@ -833,16 +837,16 @@ test("the Pact island: there only with Hunter's Pact, its perks gated by pact ma
   h.press(CROSS);
   for (const button of route(at("Hunter's Pact"), true)!) h.press(button);
   assert.equal(h.chosen(), "Hunter's Pact");
-  assert.equal(h.shown().at(-3), "20,000 GP", "no gate");
+  assert.equal(h.shown().at(-3), "500 GP", "no gate");
   h.press(CROSS);
   assert.equal(h.pactPerks(), 1);
-  // Lucky Star: 40 marks.
+  // Lucky Star: 10 marks.
   h.press(RIGHT);
   assert.equal(h.chosen(), "Lucky Star");
-  assert.match(h.shown().at(-3)!, /^Pact marks 0\/40  /);
+  assert.match(h.shown().at(-3)!, /^Pact marks 0\/10  /);
   h.press(CROSS);
   assert.deepEqual(h.sounds.at(-1), 21, "not yet");
-  h.cpu.setU16(PACT_MARKS, 40);
+  h.cpu.setU16(PACT_MARKS, 10);
   h.press(CROSS);
   assert.ok(h.perks().includes("Lucky Star"));
   assert.equal(h.pactPerks(), 0b11);

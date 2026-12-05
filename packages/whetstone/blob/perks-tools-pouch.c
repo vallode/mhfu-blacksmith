@@ -20,9 +20,10 @@
  * - Sturdy Picks and Nets: after a mine or net action the game rolls the
  *   tool's break chance with the EBOOT's RNG (denominator 3, 10 or 15 by the
  *   tool), then breaks it when the remainder is at most the bad-luck flag.
- *   The blob takes that RNG call (hook 8) and, every other frame, answers
+ *   The blob takes that RNG call (hook 8) and, on 4 frames of 8, answers
  *   with a remainder that always succeeds, so the break chance is halved;
- *   the tool used is the hunter's +0x694 ($s2 in the break code).
+ *   the tool used is the hunter's +0x694 ($s2 in the break code). Careful
+ *   Hand (the starter islet) spares 2 of 8, or 5 of 8 with a Sturdy perk.
  *
  * The kits aren't built: their trigger and the tool they substitute are
  * inline in the use-at-spot code, with no call of their own to take
@@ -60,6 +61,7 @@ enum {
   TP_STURDY_NETS,
   TP_FRESH,
   TP_LASTING,
+  TP_CAREFUL,
   TP_PERKS
 };
 static const char *const tool_names[TP_PERKS] = {
@@ -67,6 +69,7 @@ static const char *const tool_names[TP_PERKS] = {
     [TP_TRAPPER] = "Trapper's Pouch", [TP_TOOL] = "Tool Belt", [TP_DRINK] = "Chart Table",
     [TP_STURDY_PICKS] = "Sturdy Picks", [TP_STURDY_NETS] = "Sturdy Nets",
     [TP_FRESH] = "Fresh Paint",   [TP_LASTING] = "Lasting Paint",
+    [TP_CAREFUL] = "Careful Hand",
 };
 
 /* An item a stack perk raises: its ID, which perk, and by how much (or to `set`, at least). */
@@ -180,16 +183,23 @@ static void painted(struct rf_menu *m) {
   }
 }
 
-/* The break roll's RNG: every other frame, a remainder no tool's break roll breaks on. */
+/*
+ * The break roll's RNG: on some frames, a remainder no tool's break roll
+ * breaks on. Of every 8 frames (perks.c's `now`): 4 with Sturdy Picks or
+ * Nets, 2 with Careful Hand, 5 with both (about 62% fewer breaks).
+ */
 static void sturdier(struct rf_menu *m) {
   if (kits_roll(m)) return;
   u8 *hunter = (u8 *)m->s2;
-  if (!hunter || !paint_skip) return;
+  if (!hunter) return;
   const u32 tool = *(u16 *)(hunter + HUNTER_TOOL);
   const int picks = pickaxe(tool), nets = bugnet(tool);
   if (!picks && !nets) return;
   const s32 perk = picks ? tool_perk[TP_STURDY_PICKS] : tool_perk[TP_STURDY_NETS];
-  if (perk <= 0 || !owned((u32)perk)) return;
+  const int sturdy = perk > 0 && owned((u32)perk);
+  const int careful = tool_perk[TP_CAREFUL] > 0 && owned((u32)tool_perk[TP_CAREFUL]);
+  const u32 spared = sturdy && careful ? 5 : sturdy ? 4 : careful ? 2 : 0;
+  if ((now & 7) >= spared) return;
   /* Advance the RNG as the game would, then answer with a success: the
    * denominator is 15 for Mega, 10 for Iron and 3 for the rest (Old, fish). */
   rf_call8(m->game, m->args[0], m->args[1], 0, 0, 0, 0, 0, 0);

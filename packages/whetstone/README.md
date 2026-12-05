@@ -203,6 +203,7 @@ was found in the game files for it. The pages, and the sections on them:
 - [Quests and rewards](docs/quests.md): Key quests; Endless hunts; Quest end; Send All to Item Box; Reward screen categories
 - [Hunter's Pact](docs/pact.md)
 - [Guild perks](docs/guild-perks.md): Second Comrade
+- [The starter islet](docs/guild-perks-starter.md)
 - [Poogie's luck](docs/poogie.md): Poogie's Pen
 - [Smithy](docs/smithy.md): Improve pips; Weapon tree
 - [Items and the farm](docs/items.md): Harvest all; Bulk combine; Item sets; Easier gathering; Rare item sound; Favorite equipment

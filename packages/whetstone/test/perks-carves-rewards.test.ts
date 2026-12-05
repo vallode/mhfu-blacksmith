@@ -65,6 +65,7 @@ function speciesTable() {
   table[101] = 41; // Azure Rathalos
   table[102] = 49; // Silver Rathalos
   table[200] = 1; // Rathian
+  table[300] = 4; // Velociprey, a small monster
   return table;
 }
 
@@ -149,4 +150,19 @@ test("without the perk, or without the track, the spot is the game's own", () =>
   const off = carves({ rewards: 0 });
   off.own("Rathalos Trophy");
   assert.deepEqual(off.register(100, 2, 4), { count: 4, gameCalls: 1, seenCount: 4 }, "track off");
+});
+
+/** `struct rf_save_data`'s starter_perks (`blob/rf.h`); Efficient Carving is bit 3 (`blob/perks.c`). */
+const STARTER_PERKS = SAVE + 0x666e0 + 0x8d6;
+
+test("Efficient Carving: one more carve from a small monster, on top of a Trophy's", () => {
+  const c = carves();
+  assert.equal(c.register(300).count, 4, "not owned");
+  c.cpu.setU16(STARTER_PERKS, 1 << 3);
+  assert.deepEqual(c.register(300, 2, 1), { count: 2, gameCalls: 1, seenCount: 2 }, "Velociprey");
+  assert.equal(c.register(100).count, 4, "Rathalos isn't small");
+  assert.equal(c.register(300, 3).count, 4, "a shiny drop");
+  const off = carves({ rewards: 0 });
+  off.cpu.setU16(STARTER_PERKS, 1 << 3);
+  assert.equal(off.register(300).count, 4, "track off");
 });
