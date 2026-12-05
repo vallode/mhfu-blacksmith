@@ -35,6 +35,14 @@ function Summary({ set, data, tables }: { set: SavedSet; data: SearchData; table
   return (
     <span className="flex flex-col gap-[0.2rem] text-fine text-white/60">
       <span className="flex flex-wrap items-center gap-x-[0.4rem]">
+        {r.set.weapon && (
+          <Icon
+            type={r.set.weapon.type}
+            size="mini"
+            rarity={r.set.weapon.rarity}
+            alt={game.name("weapon", r.set.weapon.name)}
+          />
+        )}
         {r.set.pieces.map((p, i) =>
           p ? (
             <Icon
@@ -47,6 +55,7 @@ function Summary({ set, data, tables }: { set: SavedSet; data: SearchData; table
           ) : null,
         )}
         <span className="ml-[0.4rem]">
+          {r.set.weapon && `${game.name("weapon", r.set.weapon.name)} · `}
           {t.setBuilder.mySets.summary(
             t.setBuilder.hunterTypes[r.set.hunterType],
             formatNumber(stats.defence),

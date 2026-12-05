@@ -224,7 +224,7 @@ export function armorGameIds(
 ): number[] {
   const byKey = new Map<string, number>();
   table.forEach((ref, id) => {
-    if (ref) byKey.set(ref[3] ?? ref[1], id);
+    if (ref) byKey.set(typeof ref[3] === "string" ? ref[3] : ref[1], id);
   });
   return pieces.map((p) => byKey.get(p.slug) ?? byKey.get(p.name) ?? Number.MAX_SAFE_INTEGER);
 }

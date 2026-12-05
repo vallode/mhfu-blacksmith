@@ -84,8 +84,8 @@ in production with notes unreleased, a randomfu-only fix included: asked for
 
 A version is the day it was released, `2026.12.01` (a second release that day
 is `2026.12.01.2`). The newest one's version is `WHETSTONE_VERSION`, which
-the log, the settings strings and the START menu's window show, so builds
-between releases (local, branch previews) show the last release's. Settings
+the log, the settings strings, the START menu's window and the disc's icon
+show, so builds between releases (local, branch previews) show the last release's. Settings
 strings from before the dates carry a number, shown as `v6`.
 
 ### How randomfu builds on it
@@ -119,54 +119,55 @@ play](docs/boot.md#no-online-play), [Quest end](docs/quests.md#quest-end) and
 [Damage mitigation](docs/hunter.md#damage-mitigation)).
 Several mods run as blob code on the code loader (see "Code loader").
 
-| Setting                                                               | Default  | What it does                                                                                                                     |
-| --------------------------------------------------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| [`weapons.elementMotion`](docs/hunter.md#element-by-motion-value)     | off      | A Blademaster hit's element grows on a curve with its motion value, status in step, past a threshold                             |
-| [`weapons.elementMotionFrom`](docs/hunter.md#element-by-motion-value) | 26       | The motion value they start growing from (10 to 40; lower is stronger)                                                           |
-| [`monsterAi.aggression`](docs/monsters.md#monster-aggression)         | `off`    | `off`, `more` (attacks ×2, idle ≤ 1 s, recoveries 50% faster) or `relentless` (×4, ⅓ s, recoveries ×2)                           |
-| [`monsterAi.reach`](docs/monsters.md#monster-reach)                   | `off`    | `off`, `less` (takeoffs and burrows ÷3, area and lost-hunter times ×2) or `rarely` (÷8, ×4)                                      |
-| [`monsterAi.combos`](docs/monsters.md#monster-combos)                 | off      | Tigrex chains its moves into combos, cuts the recovery between them and winds its big attacks up faster                          |
-| [`monsterAi.scent`](docs/monsters.md#khezu-hunts-by-scent)            | off      | Khezu smells hunters from any side, Smoke Bombs don't hide them and a Dung Bomb takes its nose away                              |
-| [`mods.buttonIcons`](docs/start-menu.md#button-icons)                 | `psp`    | `xbox`, `nintendo`, `playstation` or `keyboard` draws that set's icons                                                           |
-| [`camera.aspect`](docs/camera.md)                                     | `16:9`   | Draws the world for a `16:10`, `3:2`, `4:3`, `18:9`, `19.5:9`, `20:9`, `21:9` or `32:9` screen, the picture stretched to fill it |
-| [`camera.hudEdges`](docs/camera.md)                                   | `true`   | On a narrower screen, keeps the quest HUD at the top and bottom of it                                                            |
-| [`camera.fov`](docs/camera.md)                                        | `normal` | How wide the camera sees: `wide`, `wider` or `widest`, ×1.15 to ×1.4                                                             |
-| [`camera.distance`](docs/camera.md)                                   | `normal` | How far back the camera sits: `far`, `farther` or `farthest`, ×1.15 to ×1.5                                                      |
-| [`camera.tilt`](docs/camera.md)                                       | `steps`  | D-pad up/down tilt the camera smoothly while held: `slow`, `smooth` or `fast`                                                    |
-| [`camera.photoMode`](docs/camera.md#photo-mode)                       | off      | L+R+START in a quest stops the game and hides the HUD; the camera flies free                                                     |
-| [`camera.target`](docs/camera.md#target-camera)                       | `tap`    | L turns the camera to a large monster: `tap` (once) or `follow` (keeps it in view); `off` in randomfu                            |
-| [`hud.monsterHp`](docs/hud.md#monster-health)                         | off      | Large monsters' health under your name plate: `painted` or `always`                                                              |
-| [`hud.damageNumbers`](docs/hud.md#damage-numbers)                     | off      | Numbers at the part each of your hits strikes: `total` or `split` element                                                        |
-| [`hud.attackHitboxes`](docs/hud.md#attack-hitboxes)                   | off      | Shade every monster attack that can hit right now, over the scene                                                                |
-| [`hud.silhouette`](docs/hud.md#hunter-silhouette)                     | `off`    | Your hunter shows faintly where something solid hides them: `white`, `blue`, `green`, `gold` or `red`                            |
-| [`hud.sharpnessEdge`](docs/hud.md#sharpness-edge)                     | `false`  | The blade's edge shows how much of the current sharpness colour is left                                                          |
-| [`hud.size`](docs/hud.md#hud-size)                                    | `100`    | The quest's health, sharpness, name and item bar at `75` or `50` percent of their size                                           |
-| [`hud.minimapSize`](docs/hud.md#minimap-size)                         | `100`    | The quest's minimap at `75` or `50` percent of its size, in the top right corner                                                 |
-| [`elites.enabled`](docs/monsters.md#elite-monsters)                   | off      | Some large monsters are stronger elites, and their quests pay more                                                               |
-| [`elites.chance`](docs/monsters.md#elite-monsters)                    | 12       | Each large monster's chance of being an elite, in percent                                                                        |
-| [`pact.enabled`](docs/pact.md)                                        | off      | Hunter's Pact: penalties at each quest's start, each paying a reward                                                             |
-| [`quests.keyLabel`](docs/quests.md#key-quests)                        | off      | A yellow ★ in the quest counter's card's top right corner when it shows a key quest                                              |
-| [`rewards.sendAll`](docs/quests.md#send-all-to-item-box)              | on       | A Send All to Item Box row in the reward screen's menu                                                                           |
-| [`smithy.improvePips`](docs/smithy.md#improve-pips)                   | on       | A pip on each weapon the smithy's Improve can improve now (with `smithy.weaponTree` off)                                         |
-| [`smithy.weaponTree`](docs/smithy.md#weapon-tree)                     | on       | The smithy's Weaponcraft is a weapon tree like the website's, with stats and materials, in place of Create and Improve           |
-| [`farm.harvestAll`](docs/items.md#harvest-all)                        | on       | △ at the farm's Item Box sends everything the farm holds to the Item Box                                                         |
-| [`pouch.bulkCombine`](docs/items.md#bulk-combine)                     | on       | The pouch's Combine and the Item Box's ask how many at "Combine?" and make them all at once                                      |
-| [`pouch.easyGathering`](docs/items.md#easier-gathering)               | on       | ○ mines and nets with the best tool carried, and holding the button keeps gathering                                              |
-| [`pouch.itemSets`](docs/items.md#item-sets)                           | on       | An Item Sets row in the Item Box's menu: 16 pouch loadouts to register and load in one press                                     |
-| [`pouch.rareSound`](docs/items.md#rare-item-sound)                    | on       | Picking up a rare monster material (a plate, a ruby, a Monoblos Heart) plays the egg's sound; Ruststones keep theirs             |
-| [`house.look`](docs/hunter.md#face-gender-and-voice)                  | on       | Change Face, Gender and Voice rows in the house's Hair & Clothes                                                                 |
-| [`hunter.hideHelmet`](docs/hunter.md#hide-helmet)                     | off      | The hunter shows their hair instead of their helmet, which stays worn; switched in game too                                      |
-| [`house.onQuest`](docs/village.md#enter-house-on-a-quest)             | on       | Enter the house (and Felyne Kitchen) and walk back out to Pokke Village while a village quest is contracted                      |
-| [`house.stayInBed`](docs/village.md#stay-in-bed)                      | on       | Your hunter stays in bed after resting until you press △, ○, × or □                                                              |
-| [`village.chest`](docs/village.md#pokke-village-item-box)             | on       | Places a full Item Box (with Change Equipment) in Pokke Village square opposite the Gathering Hall                               |
-| [`guild.perks`](docs/guild-perks.md)                                  | on       | The Guild Hall Felyne keeps a tree of perks that Guild Points will buy for good; off in randomfu                                 |
-| [`hall.meals`](docs/village.md#hall-meals)                            | on       | Sitting at the Gathering Hall's big table opens the Felyne Kitchen's meal menu, by the chefs hired                               |
-| [`hall.equipment`](docs/village.md#hall-equipment)                    | on       | The Gathering Hall's Item Box has the house's Change Equipment, so weapon and armor can be changed in the hall                   |
-| [`hall.smithy`](docs/village.md#hall-smithy)                          | on       | The Gathering Hall's front crate opens the smithy's menu (Weaponcraft, Armorcraft, Decorations)                                  |
-| [`monsterList.bestiary`](docs/monsters.md#bestiary)                   | on       | The Monster List becomes a Bestiary: descriptions, weaknesses, a hitzone cutaway and table, status tolerances                    |
-| [`boot.skip`](docs/boot.md#faster-start)                              | `normal` | A faster start: `title` (no notice, logos or intro movie) or `village` (straight into the last hunter)                           |
-| [`mods.lightSensitivity`](docs/start-menu.md#light-sensitivity-mode)  | off      | Hides full-screen whiteout flashes such as Flash Bombs and Gypceros's crest flash; switchable in game (START → Whetstone)        |
-| [`mods.colourBlind`](docs/start-menu.md#colour-blind-mode)            | off      | Colours for `redGreen` or `blueYellow` colour blindness, and a letter for the sharpness; switchable in game (START → Whetstone)  |
+| Setting                                                               | Default  | What it does                                                                                                                                               |
+| --------------------------------------------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`weapons.elementMotion`](docs/hunter.md#element-by-motion-value)     | off      | A Blademaster hit's element grows on a curve with its motion value, status in step, past a threshold                                                       |
+| [`weapons.elementMotionFrom`](docs/hunter.md#element-by-motion-value) | 26       | The motion value they start growing from (10 to 40; lower is stronger)                                                                                     |
+| [`monsterAi.aggression`](docs/monsters.md#monster-aggression)         | `off`    | `off`, `more` (attacks ×2, idle ≤ 1 s, recoveries 50% faster) or `relentless` (×4, ⅓ s, recoveries ×2)                                                     |
+| [`monsterAi.reach`](docs/monsters.md#monster-reach)                   | `off`    | `off`, `less` (takeoffs and burrows ÷3, area and lost-hunter times ×2) or `rarely` (÷8, ×4)                                                                |
+| [`monsterAi.combos`](docs/monsters.md#monster-combos)                 | off      | Tigrex chains its moves into combos, cuts the recovery between them and winds its big attacks up faster                                                    |
+| [`monsterAi.scent`](docs/monsters.md#khezu-hunts-by-scent)            | off      | Khezu smells hunters from any side, Smoke Bombs don't hide them and a Dung Bomb takes its nose away                                                        |
+| [`mods.buttonIcons`](docs/start-menu.md#button-icons)                 | `psp`    | `xbox`, `nintendo`, `playstation` or `keyboard` draws that set's icons                                                                                     |
+| [`camera.aspect`](docs/camera.md)                                     | `16:9`   | Draws the world for a `16:10`, `3:2`, `4:3`, `18:9`, `19.5:9`, `20:9`, `21:9` or `32:9` screen, the picture stretched to fill it                           |
+| [`camera.hudEdges`](docs/camera.md)                                   | `true`   | On a narrower screen, keeps the quest HUD at the top and bottom of it                                                                                      |
+| [`camera.fov`](docs/camera.md)                                        | `normal` | How wide the camera sees: `wide`, `wider` or `widest`, ×1.15 to ×1.4                                                                                       |
+| [`camera.distance`](docs/camera.md)                                   | `normal` | How far back the camera sits: `far`, `farther` or `farthest`, ×1.15 to ×1.5                                                                                |
+| [`camera.tilt`](docs/camera.md)                                       | `steps`  | D-pad up/down tilt the camera smoothly while held: `slow`, `smooth` or `fast`                                                                              |
+| [`camera.photoMode`](docs/camera.md#photo-mode)                       | off      | L+R+START in a quest stops the game and hides the HUD; the camera flies free                                                                               |
+| [`camera.target`](docs/camera.md#target-camera)                       | `tap`    | L turns the camera to a large monster: `tap` (once) or `follow` (keeps it in view); `off` in randomfu                                                      |
+| [`hud.monsterHp`](docs/hud.md#monster-health)                         | off      | Large monsters' health under your name plate: `painted` or `always`                                                                                        |
+| [`hud.damageNumbers`](docs/hud.md#damage-numbers)                     | off      | Numbers at the part each of your hits strikes: `total` or `split` element                                                                                  |
+| [`hud.attackHitboxes`](docs/hud.md#attack-hitboxes)                   | off      | Shade every monster attack that can hit right now, over the scene                                                                                          |
+| [`hud.silhouette`](docs/hud.md#hunter-silhouette)                     | `off`    | Your hunter shows faintly where something solid hides them: `white`, `blue`, `green`, `gold` or `red`                                                      |
+| [`hud.sharpnessEdge`](docs/hud.md#sharpness-edge)                     | `false`  | The blade's edge shows how much of the current sharpness colour is left                                                                                    |
+| [`hud.size`](docs/hud.md#hud-size)                                    | `100`    | The quest's health, sharpness, name and item bar at `75` or `50` percent of their size                                                                     |
+| [`hud.minimapSize`](docs/hud.md#minimap-size)                         | `100`    | The quest's minimap at `75` or `50` percent of its size, in the top right corner                                                                           |
+| [`elites.enabled`](docs/monsters.md#elite-monsters)                   | off      | Some large monsters are stronger elites, and their quests pay more                                                                                         |
+| [`elites.chance`](docs/monsters.md#elite-monsters)                    | 12       | Each large monster's chance of being an elite, in percent                                                                                                  |
+| [`pact.enabled`](docs/pact.md)                                        | off      | Hunter's Pact: penalties at each quest's start, each paying a reward                                                                                       |
+| [`quests.keyLabel`](docs/quests.md#key-quests)                        | off      | A yellow ★ in the quest counter's card's top right corner when it shows a key quest                                                                        |
+| [`rewards.sendAll`](docs/quests.md#send-all-to-item-box)              | on       | A Send All to Item Box row in the reward screen's menu                                                                                                     |
+| [`smithy.improvePips`](docs/smithy.md#improve-pips)                   | on       | A pip on each weapon the smithy's Improve can improve now (with `smithy.weaponTree` off)                                                                   |
+| [`smithy.weaponTree`](docs/smithy.md#weapon-tree)                     | on       | The smithy's Weaponcraft is a weapon tree like the website's, with stats and materials, in place of Create and Improve                                     |
+| [`farm.harvestAll`](docs/items.md#harvest-all)                        | on       | △ at the farm's Item Box sends everything the farm holds to the Item Box                                                                                   |
+| [`pouch.bulkCombine`](docs/items.md#bulk-combine)                     | on       | The pouch's Combine and the Item Box's ask how many at "Combine?" and make them all at once                                                                |
+| [`pouch.easyGathering`](docs/items.md#easier-gathering)               | on       | ○ mines and nets with the best tool carried, and holding the button keeps gathering                                                                        |
+| [`box.favorites`](docs/items.md#favorite-equipment)                   | on       | △ at the Item Box stars a weapon or armor piece, Sort puts those first and Sell refuses them; SELECT filters the box; pieces in an Equipment Set show an S |
+| [`pouch.itemSets`](docs/items.md#item-sets)                           | on       | An Item Sets row in the Item Box's menu: 16 pouch loadouts to register and load in one press                                                               |
+| [`pouch.rareSound`](docs/items.md#rare-item-sound)                    | on       | Picking up a rare monster material (a plate, a ruby, a Monoblos Heart) plays the egg's sound; Ruststones keep theirs                                       |
+| [`house.look`](docs/hunter.md#face-gender-and-voice)                  | on       | Change Face, Gender and Voice rows in the house's Hair & Clothes                                                                                           |
+| [`hunter.hideHelmet`](docs/hunter.md#hide-helmet)                     | off      | The hunter shows their hair instead of their helmet, which stays worn; switched in game too                                                                |
+| [`house.onQuest`](docs/village.md#enter-house-on-a-quest)             | on       | Enter the house (and Felyne Kitchen) and walk back out to Pokke Village while a village quest is contracted                                                |
+| [`house.stayInBed`](docs/village.md#stay-in-bed)                      | on       | Your hunter stays in bed after resting until you press △, ○, × or □                                                                                        |
+| [`village.chest`](docs/village.md#pokke-village-item-box)             | on       | Places a full Item Box (with Change Equipment) in Pokke Village square opposite the Gathering Hall                                                         |
+| [`guild.perks`](docs/guild-perks.md)                                  | on       | The Guild Hall Felyne keeps a tree of perks that Guild Points will buy for good; off in randomfu                                                           |
+| [`hall.meals`](docs/village.md#hall-meals)                            | on       | Sitting at the Gathering Hall's big table opens the Felyne Kitchen's meal menu, by the chefs hired                                                         |
+| [`hall.equipment`](docs/village.md#hall-equipment)                    | on       | The Gathering Hall's Item Box has the house's Change Equipment, so weapon and armor can be changed in the hall                                             |
+| [`hall.smithy`](docs/village.md#hall-smithy)                          | on       | The Gathering Hall's front crate opens the smithy's menu (Weaponcraft, Armorcraft, Decorations)                                                            |
+| [`monsterList.bestiary`](docs/monsters.md#bestiary)                   | on       | The Monster List becomes a Bestiary: descriptions, weaknesses, a hitzone cutaway and table, status tolerances                                              |
+| [`boot.skip`](docs/boot.md#faster-start)                              | `normal` | A faster start: `title` (no notice, logos or intro movie) or `village` (straight into the last hunter)                                                     |
+| [`mods.lightSensitivity`](docs/start-menu.md#light-sensitivity-mode)  | off      | Hides full-screen whiteout flashes such as Flash Bombs and Gypceros's crest flash; switchable in game (START → Whetstone)                                  |
+| [`mods.colourBlind`](docs/start-menu.md#colour-blind-mode)            | off      | Colours for `redGreen` or `blueYellow` colour blindness, and a letter for the sharpness; switchable in game (START → Whetstone)                            |
 
 The web app's builder leaves out the Camera and HUD sections: they're
 switched in game (START → Whetstone), so a disc starts at their defaults.
@@ -202,7 +203,7 @@ was found in the game files for it. The pages, and the sections on them:
 - [Guild perks](docs/guild-perks.md): Second Comrade
 - [Poogie's luck](docs/poogie.md): Poogie's Pen
 - [Smithy](docs/smithy.md): Improve pips; Weapon tree
-- [Items and the farm](docs/items.md): Harvest all; Bulk combine; Item sets; Easier gathering; Rare item sound
+- [Items and the farm](docs/items.md): Harvest all; Bulk combine; Item sets; Easier gathering; Rare item sound; Favorite equipment
 - [Village and Gathering Hall](docs/village.md): Hall meals; Hall equipment; Enter house on a quest; Pokke Village Item Box
 - [Boot, saves and online play](docs/boot.md): Faster start; Save folder; No online play
 

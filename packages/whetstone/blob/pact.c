@@ -298,6 +298,8 @@ enum {
   HUNTED,
   UNSEEN,
   BREAK,
+  QUOTA,
+  FUMBLE,
   /* The jackpots: never drawn with the rest (new_quest). */
   GLASS,
   EXHAUSTED,
@@ -323,6 +325,9 @@ enum {
 #define NEEDS_ROAM 256   /* a large monster that can follow, on a map with somewhere to follow to */
 /* A quest won without a large monster, from Base Camp, on a map with ways around: Unseen. */
 #define NEEDS_SNEAK 512
+#define NEEDS_GATHER 2048 /* gathering points on the map: a delivery's or a gathering quest's (tie_gathered) */
+#define NEEDS_FIELD 4096  /* a large monster or gathering points: what the jackpots that fit any quest need */
+#define NEEDS_QUOTA 8192  /* points enough for a quota of at least QUOTA_LEAST */
 /*
  * The jackpot: about one window in JACKPOT_ODDS, on a quest with a large
  * monster, its last pact is one of the jackpots, which pay far more than
@@ -360,11 +365,13 @@ static const struct {
     {"Hunted: monsters follow you", 2, 10, NEEDS_ROAM},
     {"Unseen: being noticed fails", 2, 10, NEEDS_SNEAK},
     {"", 2, 11, NEEDS_BREAK}, /* named for its part (penalty_name) */
-    {"Glass: 1 health, a faint fails", JACKPOT_WEIGHT, 8, NEEDS_LARGE},
-    {"Exhausted: a quarter stamina", JACKPOT_WEIGHT, 8, NEEDS_LARGE},
+    {"Quota: gathers, or no pay", 2, 12, NEEDS_QUOTA}, /* put_penalty() writes the number in */
+    {"Butterfingers: a hit drops a find", 2, 13, NEEDS_GATHER},
+    {"Glass: 1 health, a faint fails", JACKPOT_WEIGHT, 8, NEEDS_FIELD},
+    {"Exhausted: a quarter stamina", JACKPOT_WEIGHT, 8, NEEDS_FIELD},
     {"Bleeding: health drains to 1", JACKPOT_WEIGHT, 8, NEEDS_LARGE},
     {"Capture or nothing: no kills", JACKPOT_WEIGHT, 8, NEEDS_CAPTURE},
-    {"Lost pouch: items to the box", JACKPOT_WEIGHT, 8, NEEDS_LARGE | NEEDS_POUCH},
+    {"Lost pouch: items to the box", JACKPOT_WEIGHT, 8, NEEDS_FIELD | NEEDS_POUCH},
     {"Broken blade: red sharpness", JACKPOT_WEIGHT, 8, NEEDS_LARGE | NEEDS_BLADE},
 };
 #define BIT(p) (1u << (p))
@@ -511,6 +518,26 @@ static u8 breaking; /* sealed, the part not yet broken or the quest failed */
 static u8 whole_for; /* frames its monster has been down with the part whole */
 #define NOTICE_FRAMES 150
 #define NOTICE_RED "~C02" /* C_SOFT_RED */
+/*
+ * The gathering pacts, sealed: Quota counts the gathers the points give
+ * and judges them once when the quest ends; Butterfingers drops a find at
+ * each hit.
+ */
+#define MAX_POINTS 192 /* a quest's gathering points, the most kept (tie_gathered) */
+static u8 quota_on, quota_judged, fumble;
+static u16 gathers;
+static u8 counts_seen[MAX_POINTS]; /* each point's gathers left, last frame */
+static s16 hp_seen;               /* the hunter's health last frame; -1 not yet read */
+static u8 fumble_wait;            /* frames until a hit drops another find */
+#define FUMBLE_HIT 3              /* health lost in a frame that's a hit (poison and heat take less) */
+#define FUMBLE_WAIT 30
+/* The pouch at the seal: a find is what it holds more of now. */
+static u16 sealed_pouch[POUCH_SLOTS * 2];
+/* A small strip at the top, for what a gathering pact just did. */
+enum { TOAST_COUNT = 1, TOAST_MET, TOAST_MISSED, TOAST_DROPPED };
+static u8 toast_kind, toast_frames;
+static u16 toast_item;
+static u8 tally_due; /* Quota's tally (or its "met"), held back while a drop shows: its kind */
 static s16 weary;  /* the stamina cap, or 0 */
 static u8 sealing; /* asked for by the pad hook, done on the next quest frame */
 static u8 jackpot;        /* the jackpot taken (its penalty), or 0 */
@@ -543,6 +570,19 @@ static u32 own[TIED_ITEMS / 32];
 /* Bit n: item n comes from the gathering points of this gathering quest (tie_gathered). */
 static u32 gathered[TIED_ITEMS / 32];
 static u8 gathering; /* it's a gathering quest, and gathered has something */
+/*
+ * Its gathering points, as the quest file lists them by area (24 bytes
+ * each): the game counts a point's gathers down in the loaded file itself,
+ * at +0x12 (perks-gathering.c), so Quota reads them there.
+ */
+#define NODE_COUNT 0x12 /* u16 gathers left; 0xFF and up: endless */
+#define NODE_ENDLESS 0xff
+static u8 *point[MAX_POINTS];
+static u32 points;
+/* Quota: a third of the points' gathers, in fives; only where that's QUOTA_LEAST or more. */
+#define QUOTA_SHARE 33
+#define QUOTA_LEAST 10
+static u16 quota;
 /* A hard item reward of more than this is a pile of something gathered: a gathering quest's alone, never a jackpot's. */
 #define MOST_RARE 3
 static u8 piles; /* this card may pay one */
@@ -863,6 +903,12 @@ static u32 kinds_of(u8 *header) {
     else k |= NEEDS_DELIVERY;
   }
   if ((k & NEEDS_ROAM) && header[H_SPAWN] == SPAWN_BASE_CAMP && sneakable(header, k)) k |= NEEDS_SNEAK;
+  /* The gathering pacts (tie_gathered has read the points). */
+  if (points) {
+    k |= NEEDS_GATHER;
+    if (quota >= QUOTA_LEAST) k |= NEEDS_QUOTA;
+  }
+  if (k & (NEEDS_LARGE | NEEDS_GATHER)) k |= NEEDS_FIELD;
   return k;
 }
 
@@ -885,6 +931,8 @@ static int is_gathered(u32 item) { return item < TIED_ITEMS && (gathered[item >>
 static void tie_gathered(u8 *header) {
   for (u32 w = 0; w < TIED_ITEMS / 32; w++) gathered[w] = 0;
   gathering = 0;
+  points = quota = 0;
+  u32 total = 0;
   const u32 areas = *(u32 *)(header + H_GATHER_AREAS), tables = *(u32 *)(header + H_GATHER_ITEMS);
   if (header[H_TYPE] != DELIVERY || header[H_MAP] >= GATHER_MAPS) return;
   if (!in_file(areas) || (areas & 3) || !in_file(tables) || (tables & 3)) return;
@@ -892,6 +940,11 @@ static void tie_gathered(u8 *header) {
     u32 at = *(u32 *)(header + areas + a * 4);
     if (at & 3) continue;
     for (; in_file(at) && *(u32 *)(header + at) != 0xbf800000u; at += 24) {
+      const u32 left = *(u16 *)(header + at + NODE_COUNT);
+      if (points < MAX_POINTS) {
+        point[points++] = header + at;
+        if (left < NODE_ENDLESS) total += left;
+      }
       const u32 table = tables + (*(u16 *)(header + at + 16) & 0x7fff) * 4;
       if (!in_file(table)) continue;
       u32 i = *(u32 *)(header + table);
@@ -905,6 +958,8 @@ static void tie_gathered(u8 *header) {
       }
     }
   }
+  if (!gathering) points = 0;
+  else quota = (u16)(total * QUOTA_SHARE / 100 / 5 * 5);
 }
 
 /* Whether this card pays only what the gathering quest's points give, and pieces made from it. */
@@ -1196,6 +1251,11 @@ static void forget(void) {
   blade_due = 0;
   sealed = counted = 0;
   winded = down = 0;
+  quota_on = quota_judged = fumble = 0;
+  gathers = 0;
+  hp_seen = -1;
+  fumble_wait = 0;
+  toast_frames = tally_due = 0;
 }
 
 /*
@@ -1257,13 +1317,13 @@ static void new_quest(u8 *q, u8 *header) {
   room = draws < MAX_DRAWS ? (u8)(MAX_DRAWS - draws) : 0;
   /* Rarely, a jackpot that fits the quest: then nothing it holds already or overrides. */
   u32 rare = 0, leaves_out = 0;
-  if ((kinds & NEEDS_LARGE) && !random(jackpot_odds())) {
+  if ((kinds & NEEDS_FIELD) && !random(jackpot_odds())) {
     u8 fits[JACKPOTS];
     u32 m = 0;
     for (u32 p = FIRST_JACKPOT; p < PENALTIES; p++) {
       if ((penalty[p].needs & kinds) == penalty[p].needs) fits[m++] = (u8)p;
     }
-    const u32 p = fits[random(m)]; /* Glass, at least: it needs only a large monster */
+    const u32 p = fits[random(m)]; /* Glass, at least: it needs only a large monster or points */
     leaves_out = jackpots[p - FIRST_JACKPOT].leaves_out;
     offer[OFFERS - 1] = draw_jackpot(0, p);
     drawn_mask = 1u << (OFFERS - 1);
@@ -1568,6 +1628,17 @@ static void put_number(u32 n) {
   line[at] = 0;
 }
 
+/* A penalty's name: Quota's with its number. */
+static void put_penalty(u32 p) {
+  if (p != QUOTA) {
+    put(penalty_name(p));
+    return;
+  }
+  put("Quota: ");
+  put_number(quota);
+  put(" gathers, or no pay");
+}
+
 /* `n` of an item, no more than its share of what the recipes need (pactPool's demand), nor less than its entry's own. */
 static u32 within_share(u32 n, const rf_entry *e) {
   const u32 most = e->extra;
@@ -1716,7 +1787,7 @@ static void list_line(void) {
  * Before seal() pays it: bonus() reads what the quest pays.
  */
 static void list_offer(u8 *q, const rf_offer *o) {
-  put(penalty_name(o->penalty));
+  put_penalty(o->penalty);
   list_line();
   put(STAR " ");
   put_reward(q, o);
@@ -1779,6 +1850,127 @@ static void lose_pouch(u8 *q, u8 *hunter) {
     live[k] = pouch[k], live[k + 1] = pouch[k + 1];
     if (bar) bar[k] = pouch[k], bar[k + 1] = pouch[k + 1];
   }
+}
+
+/* How many of `item` the pouch `p` holds. */
+static u32 held_in(const u16 *p, u32 item) {
+  u32 n = 0;
+  for (u32 k = 0; k < POUCH_SLOTS * 2; k += 2) n += p[k] == item ? p[k + 1] : 0;
+  return n;
+}
+
+#define TALLY_FRAMES 90
+static void toast(u32 kind, u32 item, u32 frames) {
+  const int tally = kind == TOAST_COUNT || kind == TOAST_MET;
+  /* The tally waits for a drop to have shown; a drop puts off one showing. */
+  if (tally && toast_frames && toast_kind == TOAST_DROPPED) {
+    tally_due = (u8)kind;
+    return;
+  }
+  if (!tally && toast_frames && (toast_kind == TOAST_COUNT || toast_kind == TOAST_MET)) tally_due = toast_kind;
+  toast_kind = (u8)kind;
+  toast_item = (u16)item;
+  toast_frames = (u8)frames;
+}
+
+/*
+ * One of the pouch's slot `s` gone: from the save's pouch, the hunter's
+ * copy where it holds the same item, and the item bar's where it holds the
+ * same slot (as lose_pouch).
+ */
+static void take_one(u8 *q, u8 *hunter, u32 s) {
+  u16 *pouch = (u16 *)(save + SAVE_POUCH) + s * 2, *bar = (u16 *)(q + HUD_POUCH) + s * 2;
+  u16 *live = hunter ? (u16 *)(hunter + HUNTER_POUCH) + s * 2 : 0;
+  const u16 item = pouch[0], n = pouch[1];
+  if (!item || !n) return;
+  u16 *copies[3] = {pouch, live, bar[0] == item && bar[1] == n ? bar : 0};
+  for (u32 c = 0; c < 3; c++) {
+    u16 *at = copies[c];
+    if (!at || at[0] != item || !at[1]) continue;
+    if (!--at[1]) at[0] = 0;
+  }
+}
+
+/* How many points' counts went down since last frame: a gather each (a refill, going up, isn't). */
+static u32 see_points(void) {
+  u32 took = 0;
+  for (u32 k = 0; k < points; k++) {
+    const u16 left = *(u16 *)(point[k] + NODE_COUNT);
+    const u8 now = (u8)(left < NODE_ENDLESS ? left : NODE_ENDLESS);
+    took += now < counts_seen[k];
+    counts_seen[k] = now;
+  }
+  return took;
+}
+
+/*
+ * Quota: a gather is a point's count going down, by one or (a mining or bug
+ * point that runs dry, which the game empties at once) more.
+ */
+static void count_gathers(u32 took) {
+  const u32 before = gathers;
+  gathers = (u16)(gathers + took);
+  if (gathers == before) return;
+  if (before < quota && gathers >= quota) toast(TOAST_MET, 0, NOTICE_FRAMES);
+  else if (gathers < quota) toast(TOAST_COUNT, 0, TALLY_FRAMES);
+}
+
+/*
+ * The quest ended (completed, or time over), short of the quota: no pay.
+ * Neither the quest's zenny nor any pact's reward, and no marks.
+ */
+static void judge_quota(u8 *q) {
+  quota_judged = 1;
+  if (gathers >= quota) return;
+  *(s32 *)(q + Q_REWARD) = 0;
+  *(s32 *)(q + Q_PENALTY) = 0;
+  paying = 0;
+  sealed = 0;
+  jackpot_lost = 1;
+  toast(TOAST_MISSED, 0, 0xff);
+}
+
+/*
+ * Butterfingers: a hit (health down FUMBLE_HIT or more in a frame) drops a
+ * find: the delivery's item where there's more of it than at the seal, else
+ * one of the others gathered here that there's more of.
+ */
+static void fumbles(u8 *q, u8 *hunter) {
+  const s16 hp = *(s16 *)(hunter + HP);
+  if (fumble_wait) fumble_wait--;
+  const int hit = hp_seen >= 0 && hp_seen - hp >= FUMBLE_HIT;
+  hp_seen = hp;
+  if (!hit || fumble_wait) return;
+  u8 *header = header_of(q);
+  const u32 target = header ? *(u16 *)(header + H_TARGET_ID) : 0;
+  const u16 *pouch = (const u16 *)(save + SAVE_POUCH);
+  u32 pick = POUCH_SLOTS, n = 0;
+  for (u32 k = 0; k < POUCH_SLOTS; k++) {
+    const u32 item = pouch[k * 2];
+    if (!item || !pouch[k * 2 + 1] || !is_gathered(item)) continue;
+    if (held_in(pouch, item) <= held_in(sealed_pouch, item)) continue;
+    if (item == target) {
+      pick = k;
+      break;
+    }
+    if (!random(++n)) pick = k;
+  }
+  if (pick == POUCH_SLOTS) return;
+  fumble_wait = FUMBLE_WAIT;
+  toast(TOAST_DROPPED, pouch[pick * 2], 60);
+  take_one(q, hunter, pick);
+}
+
+/* The gathering pacts, every quest frame once the others have had their say (Glass's and Frail's caps). */
+static void keep_gathering(u8 *q) {
+  u8 *hunter = *(u8 **)(q + HUD_HUNTER);
+  if (!valid(hunter)) hunter = 0;
+  const int under_way = !q[Q_STATE];
+  const u32 took = under_way ? see_points() : 0;
+  if (quota_on && under_way) count_gathers(took);
+  if (quota_on && !under_way && !quota_judged) judge_quota(q);
+  if (!save || !hunter || !under_way) return;
+  if (fumble) fumbles(q, hunter);
 }
 
 /* Sharpness held at the top of the colour under `below` (Dull and Broken blade). */
@@ -1869,6 +2061,11 @@ static void seal(u8 *q) {
       q[Q_GOAL_COUNT] = 2;
       breaking = 1;
       break;
+    case QUOTA:
+      quota_on = 1;
+      toast(TOAST_COUNT, 0, 120);
+      break;
+    case FUMBLE: fumble = 1; break;
     case GLASS: one_cart = 1; break;
     case EXHAUSTED: {
       if (!hunter) break;
@@ -1923,6 +2120,12 @@ static void seal(u8 *q) {
     main[TABLE_DRAWS] = (u8)(n > MAX_DRAWS ? MAX_DRAWS : n);
   }
   jackpot_time = *(s32 *)(q + Q_TIME); /* after Half the time */
+  /* What the gathering pacts measure from: the points' counts, the pouch (after Lost pouch). */
+  see_points();
+  if (save) {
+    const u16 *pouch = (const u16 *)(save + SAVE_POUCH);
+    for (u32 k = 0; k < POUCH_SLOTS * 2; k++) sealed_pouch[k] = pouch[k];
+  }
   if (header) list_in_text(header);
   /* The quest file changed: have the loader read it again next time. */
   if (header || main) *(u16 *)(q + Q_LAST_FILE) = 0xffff;
@@ -2260,7 +2463,10 @@ static void quest_frame(u8 *q) {
       since = 0;
     }
   }
-  if (state == SEALED && taken) keep(q);
+  if (state == SEALED && taken) {
+    keep(q);
+    keep_gathering(q);
+  }
   time_seen = t;
   /* The HUD hook opened and drew the window just now; stopped, the game skips that hook. */
   if (stopped) draw(q);
@@ -2558,7 +2764,7 @@ static void card(u8 *q, u32 k, u32 fading, u32 alpha) {
   put_reward(q, o);
   block(cx, y + NAME_Y, on ? C_YELLOW : C_WHITE);
   fill(q, x + 14, y + RULE_Y, CARD_W - 28, 1, BRONZE, 0x70);
-  put(penalty_name(o->penalty));
+  put_penalty(o->penalty);
   block(cx, y + PENALTY_Y, jack ? C_BRIGHT : C_SOFT_RED);
   if (closing && on) {
     frame(q, x + 2, y + 2, CARD_W - 4, CARD_H - 4, 1, GOLD_EDGE, 0xff);
@@ -2581,6 +2787,44 @@ static void broken_notice(u8 *q, u8 *printer) {
   put(notice);
   text_centre(PX + PW / 2, HEAD_Y + TEXT_PAD);
   put(C_WHITE);
+  q[HUD_LAYER] = hud_layer;
+  printer[PRINTER_LAYER] = text_layer;
+  if (rf_ratio_middle_done) rf_ratio_middle_done();
+}
+
+/* What a gathering pact just did: a small strip at the top, with the item's icon where it's about one. */
+#define TOAST_ICON 16
+static void toast_strip(u8 *q, u8 *printer) {
+  if (!--toast_frames && tally_due) {
+    toast_kind = tally_due;
+    toast_frames = tally_due == TOAST_MET ? NOTICE_FRAMES : TALLY_FRAMES;
+    tally_due = 0;
+  }
+  at = 0;
+  switch (toast_kind) {
+  case TOAST_COUNT:
+    put(C_PEACH "Quota " C_WHITE);
+    put_number(gathers);
+    put("/");
+    put_number(quota);
+    break;
+  case TOAST_MET: put(C_YELLOW "Quota met"); break;
+  case TOAST_MISSED: put(C_SOFT_RED "Quota missed: no pay"); break;
+  default: put(C_SOFT_RED "Butterfingers: dropped"); break;
+  }
+  const int icon = toast_kind == TOAST_DROPPED;
+  const s32 tw = (s32)(columns() * COLUMN), w = tw + 24 + (icon ? TOAST_ICON + 4 : 0);
+  const s32 x = SCREEN_W / 2 - w / 2;
+  if (rf_ratio_middle) rf_ratio_middle();
+  const u8 hud_layer = q[HUD_LAYER], text_layer = printer[PRINTER_LAYER];
+  q[HUD_LAYER] = TOP_LAYER;
+  printer[PRINTER_LAYER] = TOP_TEXT_LAYER;
+  window(q, x, HEAD_Y, w, HEAD_H, 0xff);
+  if (icon) {
+    rf_call8(rf_item_icon, (u32)q, toast_item, (u32)(x + 12), (u32)(HEAD_Y + (HEAD_H - TOAST_ICON) / 2),
+             TOAST_ICON, TOAST_ICON, 0, 0xff);
+  }
+  text(x + 12 + (icon ? TOAST_ICON + 4 : 0), HEAD_Y + TEXT_PAD);
   q[HUD_LAYER] = hud_layer;
   printer[PRINTER_LAYER] = text_layer;
   if (rf_ratio_middle_done) rf_ratio_middle_done();
@@ -2651,6 +2895,7 @@ static void hud_hook(u8 *q) {
   u8 *printer = *rf_printer;
   if (!valid(printer)) return;
   if (noticed) broken_notice(q, printer);
+  else if (toast_frames && state == SEALED && !closing) toast_strip(q, printer);
   if (state == PENDING) {
     state = OPEN;
     held_time = *(s32 *)(q + Q_TIME);

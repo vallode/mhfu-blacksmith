@@ -4,29 +4,36 @@
  * The set editor: the equipment set screen (ArmorSetView) with every piece
  * and decoration editable, and the stats worked out live as the set changes.
  * Tapping a row opens the piece picker; "+ Jewel" opens the decoration
- * picker for that bin's free slots.
+ * picker for that bin's free slots; the weapon row opens the weapon sheet
+ * (WeaponSuggestions), as on a search result.
  */
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useT } from "@/context/LanguageContext";
-import type { ArmorRank, ArmorSlot } from "@/lib/constants";
+import type { ArmorRank, ArmorSlot, WeaponType } from "@/lib/constants";
+import { weaponHref } from "@/lib/equipment-ref";
+import { readLastWeapon } from "@/lib/last-weapon";
 import type { Tier } from "@/lib/min-rank";
 import {
   binSlots,
   evaluateBuild,
   freeSlotsIn,
   pieceIn,
+  usedSlots,
   validateBuild,
   withDecoration,
   withoutDecoration,
   withPiece,
+  withWeapon,
   withWeaponSlots,
   type BuildSet,
 } from "@/lib/set-build";
 import type { DecoBin, Piece, SearchData } from "@/lib/set-search";
+import { weaponTypesFor } from "@/lib/weapon-suggest";
 import ArmorSetView, { PanelTitle, SetStatus } from "./ArmorSetView";
 import { DecorationPicker, PiecePicker } from "./Pickers";
 import type { OwnedArmorMode } from "./SearchOptions";
 import SetWishlistButton from "./SetWishlistButton";
+import WeaponSuggestions from "./WeaponSuggestions";
 
 type Picking = { kind: "piece"; slot: ArmorSlot } | { kind: "decoration"; bin: DecoBin } | null;
 
@@ -40,6 +47,7 @@ export default function SetEditor({
   ownedArmor,
   isOwned,
   weaponIcon,
+  weaponClass,
   title,
   extraWarnings,
 }: {
@@ -53,6 +61,8 @@ export default function SetEditor({
   ownedArmor: OwnedArmorMode;
   isOwned?: (p: Piece) => boolean;
   weaponIcon: string;
+  /** The search results' weapon class, where the weapon sheet starts without a weapon. */
+  weaponClass: WeaponType | null;
   /** Above the set: its name and actions. */
   title: React.ReactNode;
   /** Problems found opening the set (e.g. a shared link's unknown IDs). */
@@ -60,6 +70,19 @@ export default function SetEditor({
 }) {
   const t = useT();
   const [picking, setPicking] = useState<Picking>(null);
+  const [weaponsOpen, setWeaponsOpen] = useState(false);
+  const closeWeapons = useCallback(() => setWeaponsOpen(false), []);
+  /** The class browsed in the sheet; null until one is. Its own: the results' choice stays. */
+  const [sheetClass, setSheetClass] = useState<WeaponType | null>(null);
+  const classes = weaponTypesFor(set.hunterType);
+  const usable = (type: WeaponType | null | undefined) =>
+    type && classes.includes(type) ? type : null;
+  // Storage is the browser's: only read with the sheet open.
+  const weaponType =
+    usable(sheetClass) ??
+    usable(weaponClass) ??
+    (weaponsOpen ? usable(readLastWeapon()) : null) ??
+    classes[0];
   const evaluated = useMemo(() => evaluateBuild(data, set, wanted), [data, set, wanted]);
   const warnings = useMemo(() => validateBuild(set), [set]);
   // What the wishlist gets: the jewels in an empty slot don't count, as above.
@@ -123,6 +146,7 @@ export default function SetEditor({
         set={{ ...evaluated, decorations: set.decorations }}
         weaponSlots={set.weaponSlots}
         weaponIcon={weaponIcon}
+        weapon={set.weapon && { ...set.weapon, icon: set.weapon.type }}
         status={
           <>
             <PanelTitle>{t.setBuilder.results.status}</PanelTitle>
@@ -130,6 +154,10 @@ export default function SetEditor({
           </>
         }
         edit={{
+          onPickWeapon: () => {
+            setSheetClass(usable(set.weapon?.type));
+            setWeaponsOpen(true);
+          },
           onPickPiece: (slot) => setPicking({ kind: "piece", slot }),
           onAddDecoration: (bin) => setPicking({ kind: "decoration", bin }),
           onRemoveDecoration: (i) => onChange(withoutDecoration(set, i)),
@@ -140,6 +168,33 @@ export default function SetEditor({
         }}
       />
       <SetWishlistButton set={wishlistSet} />
+      <WeaponSuggestions
+        open={weaponsOpen}
+        onClose={closeWeapons}
+        type={weaponType}
+        onType={setSheetClass}
+        hunterType={set.hunterType}
+        slots={usedSlots(set, "weapon")}
+        rank={rank}
+        progress={questLimit}
+        current={set.weapon}
+        onPick={(w, type) => {
+          onChange(
+            withWeapon(
+              set,
+              w && {
+                name: w.name,
+                type,
+                href: weaponHref(type, w.slug),
+                rarity: w.rarity ?? null,
+                slots: w.slots ?? 0,
+                defence: Number(w.bonus ?? 0),
+              },
+            ),
+          );
+          closeWeapons();
+        }}
+      />
     </div>
   );
 }

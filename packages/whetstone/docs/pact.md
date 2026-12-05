@@ -51,6 +51,8 @@ quest. Page 3's fail conditions have room for one more line only.
 | Hunted: monsters follow you          | 2      |
 | Unseen: being noticed fails          | 2      |
 | Break a part, or fail                | 2      |
+| Quota: N gathers, or no pay          | 2      |
+| Butterfingers: a hit drops a find    | 2      |
 
 Hunted keeps every large monster in the quest after the hunter: it knows of
 them without seeing them, comes to their area, quicker on the way, and stays
@@ -95,8 +97,30 @@ holds a key item, since moving it up the list could change which part
 comes later. The blade pacts (Dull and Brittle
 blade, and Broken blade below) are only for a Blademaster, and never two
 in a window. So a gathering quest draws from one cart, frail and weary,
-and the blade pacts.
-Each penalty's weight picks its reward:
+and the blade pacts, and, where its map has gathering points, the
+gathering pacts below.
+
+The gathering pacts are offered on a delivery or gathering quest whose map
+has gathering points (their items are what it pays, "Rewards" below). The
+game counts a point's gathers down in the loaded quest file itself (+0x12
+of each 24-byte point in the area lists at header +0x1C; Guild perks'
+Master Surveyor reads the same), and Quota reads them there:
+
+- Quota asks for a third of all the points' gathers, in fives (only where
+  that's 10 or more); the card says how many. Each gather (a point's count
+  going down: by one, or to 0 at once where a mining or bug point runs dry,
+  as the game empties them; a perk's refill doesn't count) shows the tally
+  in a small strip at the top, and "Quota met" once it's reached. A quest
+  that ends short of it, completed or at time over, pays nothing: its zenny
+  goes to 0, no pact reward is paid, a jackpot with it is lost, and no marks
+  are counted. Fishing doesn't count.
+- Butterfingers drops a find at each hit (health down 3 or more in a frame,
+  so poison and heat don't), at most one a second: the delivery's item where
+  the pouch holds more of it than at the seal, else another of the quest's
+  gathered items it holds more of. What was carried in is never dropped. It
+  comes off the save's pouch, the hunter's copy and the item bar's, as Lost
+  pouch does; a strip with the item's icon says so.
+  Each penalty's weight picks its reward:
 
 | Weight | Rewards                                                       |
 | ------ | ------------------------------------------------------------- |
@@ -136,7 +160,7 @@ already has (the same one in the equipment box, worn pieces included) weighs
 a tenth of a new one (`HAD_ODDS`): it's in one card's draw in 10, so once
 every piece for the quest's stars is owned, pacts mostly pay something else.
 
-About one window in 10, on a quest with a large monster, the last pact is
+About one window in 10, on a quest with a large monster or gathering points, the last pact is
 a jackpot, its card edged in gold with a gleam crossing it and its penalty
 in bright yellow, drawn from those that fit
 the quest:
@@ -149,6 +173,9 @@ the quest:
 | Capture or nothing: no kills   | killing a large monster loses the jackpot; only where every large monster can be captured                         | 6×, 60%          | ×3        |                 |
 | Exhausted: a quarter stamina   | stamina held at a quarter (Weary, worse)                                                                          | 5×, 50%          | ×3        | Weary           |
 | Broken blade: red sharpness    | sharpness held at the top of red, so most hits bounce; only for a Blademaster                                     | 10×, 100%        | ×5        | Dull, Brittle   |
+
+Glass, Lost pouch and Exhausted fit a quest with gathering points and no
+large monster too; the others need one.
 
 Each pays an item of the rank's hardest grade, that many times what a hard
 pact gives (Rathalos Plate ×5 rather than ×1 for Glass, at most 99), and

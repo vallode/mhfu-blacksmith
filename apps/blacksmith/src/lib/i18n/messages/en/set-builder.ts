@@ -210,6 +210,7 @@ export const setBuilder = {
       `Left out ${list}: ${s(count, "it's", "they're")} not in this version of the site.`,
     /** `slot` is the translated slot name ("Head"). */
     droppedPiece: (slot: string, id: number) => `an unknown ${slot.toLowerCase()} piece (ID ${id})`,
+    droppedWeapon: (id: number) => `an unknown weapon (ID ${id})`,
     droppedDecoration: (item: number, unknownSlot: boolean) =>
       `an unknown decoration (item ${item})${unknownSlot ? " in an unknown slot" : ""}`,
     idsUnavailable: "Couldn't load the equipment IDs to open this link. Try again online.",
@@ -219,6 +220,7 @@ export const setBuilder = {
   setView: {
     weapon: "Weapon",
     addJewel: "+ Jewel",
+    chooseWeapon: "Weapon: none. Choose a weapon",
     /** `bin` is the translated slot name ("Head", "Weapon"). */
     addJewelLabel: (bin: string) => `Add a decoration to the ${bin.toLowerCase()} slots`,
     remove: (name: string) => `Remove ${name}`,
@@ -306,6 +308,7 @@ export const setBuilder = {
     attack: (attack: string) => `ATK ${attack}`,
     search: "Search every weapon of this class",
     searchPlaceholder: "Search weapons",
+    remove: "Remove weapon",
     matches: (n: number) => (n === 1 ? "1 weapon matches." : `${n} weapons match.`),
     noMatch: "No weapon of this class matches.",
     /** Why a weapon found by name isn't suggested. */
@@ -339,6 +342,8 @@ export const setBuilder = {
     hunterType: (piece: string, hunterType: string) => `${piece} is ${hunterType} armor.`,
     sex: (piece: string, sex: "Male" | "Female") =>
       `${piece} is only for ${sex === "Male" ? "male" : "female"} hunters.`,
+    /** `hunterType` is translated. */
+    weaponType: (weapon: string, hunterType: string) => `${weapon} is a ${hunterType} weapon.`,
     torsoUp: (piece: string) =>
       `${piece} has Torso Up, which copies the chest piece's skills: there is none.`,
     /** `bin` is the translated slot name. */

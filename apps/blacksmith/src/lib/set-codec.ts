@@ -22,14 +22,14 @@
  *   2 weaponSlots  wire 0
  *   3 decorations  wire 1: varints, each itemId << 3 | bin
  *                  (bin 0 = weapon, 1–5 = ARMOR_SLOTS order; 6–7 reserved)
- *   4 weapon       reserved: wire 1, table (0 melee, 1 ranged) then equipment ID
+ *   4 weapon       wire 1: 2 varints, table (0 melee, 1 ranged) and equipment ID
  *   5 hunterType   wire 0: 0 Blademaster, 1 Gunner
  *   6 sex          wire 0: 0 Male, 1 Female
  *   7 query        reserved: the search's skills and options
  *   8 name         wire 1: the set's name, UTF-8, at most MAX_NAME characters
  *                  (share links of saved sets; saved codes leave it out)
  *
- * Fields at their default (no armor, 0 weapon slots, Blademaster, Male, no
+ * Fields at their default (no armor or weapon, 0 weapon slots, Blademaster, Male, no
  * name) are left out. A decoder skips tags it doesn't know (the wire type says how), so builds
  * that predate a field still open codes that carry it. A field that appears
  * twice keeps its last value. Equipment ID 0 is unused in every table, which
@@ -37,10 +37,10 @@
  *
  * Decoding never throws: it returns a set, or a typed error.
  */
-import { ARMOR_SLOTS, type ArmorSlot } from "./constants";
+import { ARMOR_SLOTS, type ArmorSlot, type WeaponType } from "./constants";
 import { resolveEquip } from "./equipment-ref";
 import { EQUIP_TYPE_SLOTS, type EquipmentIds } from "./schema";
-import { emptyBuild, type BuildSet } from "./set-build";
+import { emptyBuild, type BuildSet, type BuildWeapon } from "./set-build";
 import type { DecoBin, Deco, Piece, PlacedDeco, SearchData } from "./set-search";
 
 export const CODEC_VERSION = 1;
@@ -84,6 +84,9 @@ const BINS: DecoBin[] = ["weapon", ...ARMOR_SLOTS];
 const HUNTER_TYPES: BuildSet["hunterType"][] = ["Blademaster", "Gunner"];
 const SEXES: BuildSet["sex"][] = ["Male", "Female"];
 
+/** The weapon field's tables, in code order. */
+const WEAPON_TABLES = ["melee", "ranged"] as const;
+
 /** Largest varint read: 4 bytes, 28 bits. Equipment and item IDs are far smaller. */
 const MAX_VARINT_BYTES = 4;
 
@@ -96,6 +99,8 @@ export interface RawSet {
   /** Equipment ID per slot, ARMOR_SLOTS order; 0 = empty. */
   armor: number[];
   weaponSlots: number;
+  /** Index into WEAPON_TABLES and the equipment ID; absent without a weapon. */
+  weapon?: { table: number; id: number };
   decorations: { itemId: number; bin: number }[];
   /** Index into HUNTER_TYPES; absent in codes that don't say. */
   hunterType?: number;
@@ -112,6 +117,7 @@ export type DecodeError =
 
 export type DroppedRef =
   | { kind: "piece"; slot: ArmorSlot; gameId: number }
+  | { kind: "weapon"; gameId: number }
   | { kind: "decoration"; itemId: number; bin: DecoBin | null };
 
 class Malformed extends Error {}
@@ -181,6 +187,7 @@ export function encodeRaw(raw: RawSet): Uint8Array {
     key(FIELD.weaponSlots, WIRE_VARINT);
     writeVarint(out, raw.weaponSlots);
   }
+  if (raw.weapon) packed(FIELD.weapon, [raw.weapon.table, raw.weapon.id]);
   if (raw.decorations.length > 0) {
     packed(
       FIELD.decorations,
@@ -234,6 +241,13 @@ export function decodeRaw(
           expect(WIRE_VARINT);
           raw.weaponSlots = r.varint();
           break;
+        case FIELD.weapon: {
+          expect(WIRE_BYTES);
+          const v = r.varints();
+          if (v.length !== 2) throw new Malformed("weapon needs 2 entries");
+          raw.weapon = { table: v[0], id: v[1] };
+          break;
+        }
         case FIELD.decorations:
           expect(WIRE_BYTES);
           raw.decorations = r.varints().map((v) => ({ itemId: Math.floor(v / 8), bin: v % 8 }));
@@ -313,6 +327,10 @@ export interface CodecTables {
   pieceByGameId: Map<string, Piece>;
   /** Item ID -> decoration. */
   decoByItemId: Map<number, Deco>;
+  /** Weapon page -> the weapon field's numbers. */
+  weaponGameId: Map<string, { table: number; id: number }>;
+  /** "<table>:<equipment ID>" -> weapon. */
+  weaponByGameId: Map<string, BuildWeapon>;
 }
 
 /**
@@ -354,7 +372,27 @@ export function buildCodecTables(
     if (d.itemId === undefined) problems.push(`${d.href}: no item ID`);
     else decoByItemId.set(d.itemId, d);
   }
-  return { pieceGameId, pieceByGameId, decoByItemId, problems };
+  const weaponGameId: CodecTables["weaponGameId"] = new Map();
+  const weaponByGameId: CodecTables["weaponByGameId"] = new Map();
+  WEAPON_TABLES.forEach((name, table) => {
+    const type = EQUIP_TYPE_SLOTS.indexOf(name);
+    (ids[type] ?? []).forEach((_, id) => {
+      const ref = resolveEquip(ids, { type, id });
+      if (!ref) return;
+      const { href, rarity, slots = 0, defence = 0 } = ref;
+      weaponByGameId.set(`${table}:${id}`, {
+        name: ref.name,
+        type: ref.category as WeaponType,
+        href,
+        rarity,
+        slots,
+        defence,
+      });
+      // The first of a page's IDs: they ascend.
+      if (!weaponGameId.has(href)) weaponGameId.set(href, { table, id });
+    });
+  });
+  return { pieceGameId, pieceByGameId, decoByItemId, weaponGameId, weaponByGameId, problems };
 }
 
 /** Pieces or decorations without a game ID are left out. */
@@ -363,6 +401,7 @@ export function toRaw(set: BuildSet, tables: CodecTables, name?: string): RawSet
     name,
     armor: set.pieces.map((p) => (p ? (tables.pieceGameId.get(p.id) ?? 0) : 0)),
     weaponSlots: set.weaponSlots,
+    weapon: set.weapon ? tables.weaponGameId.get(set.weapon.href) : undefined,
     decorations: set.decorations.flatMap((d) =>
       d.deco.itemId === undefined ? [] : [{ itemId: d.deco.itemId, bin: BINS.indexOf(d.bin) }],
     ),
@@ -413,6 +452,15 @@ export function fromRaw(raw: RawSet, tables: CodecTables): DecodeResult {
     if (piece) set.pieces[i] = piece;
     else dropped.push({ kind: "piece", slot, gameId });
   });
+  if (raw.weapon) {
+    refs++;
+    const weapon = tables.weaponByGameId.get(`${raw.weapon.table}:${raw.weapon.id}`);
+    if (weapon) {
+      set.weapon = weapon;
+      // The weapon's slots as they are now, whatever the code says.
+      set.weaponSlots = weapon.slots;
+    } else dropped.push({ kind: "weapon", gameId: raw.weapon.id });
+  }
   const decorations: PlacedDeco[] = [];
   for (const { itemId, bin } of raw.decorations) {
     refs++;

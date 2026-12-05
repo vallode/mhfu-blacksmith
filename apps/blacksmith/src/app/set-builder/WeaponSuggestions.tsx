@@ -6,7 +6,8 @@
  * hunter can make at the search's rank and quest progress, strongest first,
  * one weapon class at a time. Owned weapons have gold names, as in the
  * weapon trees. A search finds any weapon of the class by name, with why the
- * ones that don't fit weren't suggested.
+ * ones that don't fit weren't suggested. A result's rows open the weapon's
+ * page; the editor's (with `onPick`) put the weapon in the set.
  */
 import { useCallback, useMemo, useState } from "react";
 import Link from "next/link";
@@ -20,6 +21,7 @@ import { useWeaponList } from "@/lib/client-data";
 import type { ArmorRank, WeaponType } from "@/lib/constants";
 import { weaponHref } from "@/lib/equipment-ref";
 import type { Tier } from "@/lib/min-rank";
+import type { BuildWeapon } from "@/lib/set-build";
 import type { Weapon } from "@/lib/types";
 import {
   findWeapons,
@@ -41,6 +43,8 @@ export default function WeaponSuggestions({
   slots,
   rank,
   progress,
+  current,
+  onPick,
 }: {
   open: boolean;
   onClose: () => void;
@@ -52,8 +56,13 @@ export default function WeaponSuggestions({
   slots: number;
   rank: ArmorRank;
   progress: Tier | null;
+  /** The editor's chosen weapon. */
+  current?: BuildWeapon | null;
+  /** Choose a weapon (or none) rather than open its page. */
+  onPick?: (weapon: Weapon | null, type: WeaponType) => void;
 }) {
   const t = useT();
+  const game = useGameText();
   const [query, setQuery] = useState("");
   // Each opening starts on the suggestions, whatever was searched before.
   // (Stable while typing: Sheet refocuses itself when onClose changes.)
@@ -78,6 +87,20 @@ export default function WeaponSuggestions({
         </span>
       }
     >
+      {onPick && current && (
+        <div className="flex flex-none flex-wrap items-center gap-[0.8rem]">
+          <Link
+            href={current.href}
+            prefetch={false}
+            className="min-w-0 flex-1 truncate text-sub text-gold hover:text-white"
+          >
+            {game.name("weapon", current.name)}
+          </Link>
+          <button type="button" className={ui.buttonSecondary} onClick={() => onPick(null, type)}>
+            {t.setBuilder.weapons.remove}
+          </button>
+        </div>
+      )}
       <div className="-mx-[0.4rem] flex-none overflow-x-auto px-[0.4rem] pb-[0.4rem]">
         <IconChoices
           label={t.setBuilder.form.weaponClass}
@@ -106,7 +129,21 @@ export default function WeaponSuggestions({
         </p>
       )}
       {open && (
-        <WeaponList type={type} slots={slots} rank={rank} progress={progress} query={query} />
+        <WeaponList
+          type={type}
+          slots={slots}
+          rank={rank}
+          progress={progress}
+          query={query}
+          current={current}
+          onPick={
+            onPick &&
+            ((w) => {
+              setQuery("");
+              onPick(w, type);
+            })
+          }
+        />
       )}
     </Sheet>
   );
@@ -118,6 +155,8 @@ function WeaponList({
   rank,
   progress,
   query,
+  current,
+  onPick,
 }: {
   type: WeaponType;
   slots: number;
@@ -125,6 +164,8 @@ function WeaponList({
   progress: Tier | null;
   /** A name search: every weapon of the class it matches, not only suggestions. */
   query: string;
+  current?: BuildWeapon | null;
+  onPick?: (weapon: Weapon) => void;
 }) {
   const t = useT();
   const text = t.setBuilder.weapons;
@@ -152,27 +193,43 @@ function WeaponList({
         {found.map(({ weapon: w, misfit }) => {
           const href = weaponHref(type, w.slug);
           const owned = hunter.active && hunter.isOwned(href);
+          const row = (
+            <>
+              <Icon type={type} size="mini" rarity={w.rarity} color={w.color} className="mr-0" />
+              <span className="flex min-w-0 flex-col gap-[0.2rem]">
+                <span
+                  className={cn(
+                    "truncate text-sub",
+                    owned ? "text-gold" : misfit ? "text-white/60" : "text-white",
+                  )}
+                >
+                  {game.name("weapon", w.name)}
+                  {owned && <span className="sr-only">{t.equipment.tree.ownedNote}</span>}
+                </span>
+                <WeaponStats weapon={w} />
+                {misfit && <MisfitNote misfit={misfit} />}
+              </span>
+              <span className="text-fine">
+                <Slots count={w.slots ?? 0} />
+              </span>
+            </>
+          );
           return (
             <li key={w.slug}>
-              <Link href={href} prefetch={false} className={cn(pressable, resultRow)}>
-                <Icon type={type} size="mini" rarity={w.rarity} color={w.color} className="mr-0" />
-                <span className="flex min-w-0 flex-col gap-[0.2rem]">
-                  <span
-                    className={cn(
-                      "truncate text-sub",
-                      owned ? "text-gold" : misfit ? "text-white/60" : "text-white",
-                    )}
-                  >
-                    {game.name("weapon", w.name)}
-                    {owned && <span className="sr-only">{t.equipment.tree.ownedNote}</span>}
-                  </span>
-                  <WeaponStats weapon={w} />
-                  {misfit && <MisfitNote misfit={misfit} />}
-                </span>
-                <span className="text-fine">
-                  <Slots count={w.slots ?? 0} />
-                </span>
-              </Link>
+              {onPick ? (
+                <button
+                  type="button"
+                  className={cn(pressable, resultRow, current?.href === href && "bg-white/5")}
+                  aria-pressed={current?.href === href}
+                  onClick={() => onPick(w)}
+                >
+                  {row}
+                </button>
+              ) : (
+                <Link href={href} prefetch={false} className={cn(pressable, resultRow)}>
+                  {row}
+                </Link>
+              )}
             </li>
           );
         })}

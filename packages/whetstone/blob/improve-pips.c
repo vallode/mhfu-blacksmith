@@ -142,11 +142,12 @@ static void grid(u8 *arg) {
   struct rf_menu *call = (struct rf_menu *)arg;
   if (call->game != rf_pip_grid || call->handled) return;
   const u32 *a = call->args;
+  const u32 flags = a[2];
+  /* Only Improve's: with favorites on, every grid of the box comes here, which they draw. */
+  if ((flags & (EQUIPMENT | WEAPONS)) != (EQUIPMENT | WEAPONS) || (flags & OTHER_LIST)) return;
   call->result = (s32)rf_call8(rf_pip_grid, a[0], a[1], a[2], a[3], 0, 0, 0, 0);
   call->handled = 1;
   const s32 cursor = (s32)(s16)a[1];
-  const u32 flags = a[2];
-  if ((flags & (EQUIPMENT | WEAPONS)) != (EQUIPMENT | WEAPONS) || (flags & OTHER_LIST)) return;
   if (cursor < 0 || !*rf_pip_hud) return;
   pips((u32)cursor, a[3]);
 }

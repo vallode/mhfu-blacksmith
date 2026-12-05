@@ -25,6 +25,7 @@ const BLOBS = {
   sendAll: [["send-all.c"], "src/blob"],
   rewardColors: [["reward-colors.c"], "src/blob"],
   improvePips: [["improve-pips.c"], "src/blob"],
+  favorites: [["favorites.c"], "src/blob"],
   harvest: [["harvest.c"], "src/blob"],
   perks: [["perks.c"], "src/blob"],
   combine: [["combine.c"], "src/blob"],

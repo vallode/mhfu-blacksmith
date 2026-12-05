@@ -57,6 +57,7 @@ export interface WhetstoneSettings {
   "pouch.itemSets": boolean;
   "pouch.easyGathering": boolean;
   "pouch.rareSound": boolean;
+  "box.favorites": boolean;
   "house.look": boolean;
   "hunter.hideHelmet": boolean;
   "house.onQuest": boolean;
@@ -550,6 +551,14 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     section: "Item pouch",
     label: "Easier gathering",
     help: "○ mines and nets without putting the tool in hand, using the best one you carry (Mega, then Iron, Old, Fish), and casts at a fishing spot with your best bait (never a Frog); to use another, select it and press □ as before. Hold the button to keep gathering until the point runs out or your last tool breaks. Points with unlimited gathers don't repeat.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "box.favorites",
+    section: "Item Box",
+    label: "Favorite equipment",
+    help: "△ on a weapon or armor piece in the Item Box (Change Equipment, Arrange or Sell) marks it as a favorite: it gets a star, Sort puts favorites first and Sell won't sell them. SELECT in Change Equipment and Sell shows only weapons, armor or favorites. Pieces in an Equipment Set show an S. Both marks show in the smithy too.",
     type: { kind: "boolean" },
     default: true,
   },
