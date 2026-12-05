@@ -17,6 +17,7 @@ import type { ArmorSlot } from "@/lib/constants";
 import { useGameText, useLocale, useT } from "@/context/LanguageContext";
 import { cn } from "@/lib/cn";
 import { ARMOR_SLOTS, type ArmorRank, type WeaponType } from "@/lib/constants";
+import { damageMitigation } from "@/lib/defense";
 import { readLastWeapon } from "@/lib/last-weapon";
 import { usedSlots } from "@/lib/set-build";
 import type { Tier } from "@/lib/min-rank";
@@ -218,7 +219,7 @@ export default function ResultView({
   );
 }
 
-/** Defence, big, then the five resistances as element icons, then free slots. */
+/** Defence, big, over the damage it takes off, then the five resistances as element icons, then free slots. */
 function StatusStrip({
   set,
   sort,
@@ -242,6 +243,12 @@ function StatusStrip({
           )}
         >
           {formatNumber(set.defence)}
+        </span>
+        <span className="mt-[0.4rem] text-fine whitespace-nowrap text-parchment">
+          {text.status.mitigation}:{" "}
+          <span className="text-white">
+            {text.status.percent(formatNumber(damageMitigation(set.defence)))}
+          </span>
         </span>
       </div>
       <ul
