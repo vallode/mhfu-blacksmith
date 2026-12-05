@@ -189,7 +189,9 @@ static u32 back_button(void) { return confirm_button() == RF_BUTTON_CROSS ? RF_B
  * island's by theirs in felyne_perks (perks-felyne.c). */
 static s32 poogie_perk(u32 p);
 static s32 felyne_perk(u32 p);
+static int at_ease(u32 p); /* blob/perks-calm.c */
 static int owned(u32 p) {
+  if (at_ease(p)) return data->at_ease;
   const s32 k = poogie_perk(p);
   if (k >= 0) return (data->poogie_perks >> k) & 1;
   const s32 f = felyne_perk(p);
@@ -197,6 +199,10 @@ static int owned(u32 p) {
   return p == ROOT || (data->perks[p >> 5] >> (p & 31)) & 1;
 }
 static void set_owned(u32 p, int on) {
+  if (at_ease(p)) {
+    data->at_ease = (u8)on;
+    return;
+  }
   const s32 k = poogie_perk(p);
   if (k >= 0) {
     if (on) data->poogie_perks |= (u8)(1u << k);
@@ -255,6 +261,7 @@ static int gates_built(u32 p);
 int kits_built(u32 p);
 static int acclimation_built(u32 p);
 static int motion_built(u32 p);
+static int calm_built(u32 p); /* blob/perks-calm.c */
 static int pact_built(u32 p); /* blob/perks-pact.c */
 static int poogie_built(u32 p); /* blob/perks-poogie.c */
 static int built(u32 p) {
@@ -263,7 +270,7 @@ static int built(u32 p) {
          climate_built(p) || tactician_items_built(p) || tactician_moves_built(p) ||
          bare_isle_built(p) || felyne_built(p) || gates_built(p) || kits_built(p) ||
          fortune_built(p) || surveys_built(p) || acclimation_built(p) || tactician_gear_built(p) || motion_built(p) ||
-         pact_built(p) ||
+         pact_built(p) || calm_built(p) ||
          poogie_built(p);
 }
 /* Whether an owned Nerve perk covers `species`. */
@@ -297,6 +304,7 @@ static int nerve_covers(u32 species) {
 #include "perks-motion.c"
 #include "perks-pact.c"
 #include "perks-poogie.c"
+#include "perks-calm.c"
 /* The design board's disc (a test build: src/patches/perks.ts): 2, else 1. */
 static int board_disc(void) { return (u32)rf_perks_board == 2; }
 static int for_sale(u32 p) { return built(p) || board_disc(); }
@@ -1365,6 +1373,7 @@ void rf_perks_init(u32 reason, u8 *s) {
   fortune_init();
   tactician_gear_init();
   motion_init();
+  calm_init();
   rf_on(RF_HOOK_REWARDS, gates_rewards);
   kits_init(reason, s);
 }

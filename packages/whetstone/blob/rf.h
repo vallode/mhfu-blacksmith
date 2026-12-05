@@ -122,6 +122,8 @@ struct rf_save_data {
   u8 colour_blind;
   /* Hunter silhouette (silhouette.c): its choice + 1 */
   u8 silhouette;
+  /* At Ease (perks-calm.c): 1 once owned. Its place in the chart is past `perks`' bits */
+  u8 at_ease;
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 
