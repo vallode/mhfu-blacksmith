@@ -790,7 +790,7 @@ function init(): void {
     if (pasted.startsWith("RF")) {
       return say(
         $("share-status"),
-        "That's a RandomFU settings string: load it on randomfu.vallode.com. Whetstone's start with WS.",
+        "That's a RandomFU settings string, which Whetstone can't load. Whetstone's start with WS.",
         "err",
       );
     }

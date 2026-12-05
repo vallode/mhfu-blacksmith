@@ -75,7 +75,6 @@ export interface Env {
   SITE_URL?: string;
   /** Where embed images come from, if not SITE_URL: a local test's tunnel. */
   ASSET_URL?: string;
-  RANDOMFU_URL?: string;
   /** Workers rate limiting binding (wrangler.jsonc), keyed by Discord user. */
   SET_LIMITER?: { limit(options: { key: string }): Promise<{ success: boolean }> };
   /** Durable Objects counting each user's /color changes (color-limit.ts). */
@@ -87,7 +86,6 @@ export interface ExecutionContext {
 }
 
 const SITE_URL = "https://mhfu.vallode.com";
-const RANDOMFU_URL = "https://randomfu.vallode.com";
 
 /** How far a request's signed timestamp may be from now, in seconds. */
 const MAX_AGE_S = 5 * 60;
@@ -260,10 +258,7 @@ export function createBot(index: BotIndex, options: BotOptions = {}) {
     }
 
     if (name === "settings") {
-      const r = settingsReply(
-        optionValue(interaction, "string") ?? "",
-        env.RANDOMFU_URL ?? RANDOMFU_URL,
-      );
+      const r = settingsReply(optionValue(interaction, "string") ?? "");
       return "error" in r ? onlyYou(r.error) : message({ embeds: [r.embed] });
     }
 

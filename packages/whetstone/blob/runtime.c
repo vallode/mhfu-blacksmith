@@ -6,7 +6,7 @@
 #include "rf.h"
 
 /* Callbacks a hook can take: test/blob-link.test.ts checks the features' rf_on calls fit. */
-#define PER_HOOK 24
+#define PER_HOOK 32
 
 /* Zeroed data comes zeroed from the file, so every load starts empty. */
 static rf_hook_fn hooks[RF_HOOKS][PER_HOOK];
@@ -60,11 +60,14 @@ __attribute__((weak)) void rf_combine_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_item_sets_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_face_gender_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_hall_meals_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_hall_smithy_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_stay_in_bed_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_perks_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_bestiary_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_light_sensitivity_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_helmet_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_mitigation_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_sharpness_edge_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_two_comrades_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_colour_blind_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_silhouette_init(u32 reason, u8 *save);
@@ -170,6 +173,8 @@ void rf_init(u32 reason, u8 *save, u8 *blob) {
   if (rf_face_gender_init) rf_face_gender_init(reason, save);
   if (rf_gather_init) rf_gather_init(reason, save);
   if (rf_hall_meals_init) rf_hall_meals_init(reason, save);
+  if (rf_hall_smithy_init) rf_hall_smithy_init(reason, save);
+  if (rf_stay_in_bed_init) rf_stay_in_bed_init(reason, save);
   if (rf_bestiary_init) rf_bestiary_init(reason, save);
   if (rf_light_sensitivity_init) rf_light_sensitivity_init(reason, save);
   if (rf_helmet_init) rf_helmet_init(reason, save);
@@ -178,5 +183,6 @@ void rf_init(u32 reason, u8 *save, u8 *blob) {
   if (rf_colour_blind_init) rf_colour_blind_init(reason, save);
   if (rf_weapon_tree_init) rf_weapon_tree_init(reason, save);
   if (rf_silhouette_init) rf_silhouette_init(reason, save);
+  if (rf_sharpness_edge_init) rf_sharpness_edge_init(reason, save);
   if (rf_intro_init) rf_intro_init(reason, save);
 }

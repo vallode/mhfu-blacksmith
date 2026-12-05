@@ -11,15 +11,15 @@ attack hitboxes (Off, On), screen ratio (16:9, 16:10, 3:2, 4:3, 18:9, 19.5:9, 20
 field of view (Normal, Wide, Wider, Widest), camera distance (Normal, Far,
 Farther, Farthest), camera tilt (Steps, Slow, Smooth, Fast), the target
 camera (Off, Tap, Follow), its mark (Off, On), photo mode (Off, On), the
-helmet (Shown, Hidden) and the hunter silhouette (Off, White, Blue, Green,
-Gold, Red). The disc's Whetstone version is at the right end of its title bar.
+helmet (Shown, Hidden), the hunter silhouette (Off, White, Blue, Green, Gold,
+Red) and the sharpness edge (Off, On). The disc's Whetstone version is at the right end of its title bar.
 Up and down pick a setting; left, right and × change it; ○ goes back to the
 menu and START closes it. The choice is kept in Whetstone's save data, so it
 lasts across saves and holds over the disc's mode, on discs from other seeds
 too (`monster_hp`, `damage_numbers`, `hitboxes`, `camera_aspect`,
 `camera_fov`, `camera_distance`, `camera_tilt`,
-`camera_target`, `camera_mark`, `photo_mode`, `helmet` and `silhouette` in
-`struct rf_save_data`).
+`camera_target`, `camera_mark`, `photo_mode`, `helmet`, `silhouette` and
+`sharpness_edge` in `struct rf_save_data`).
 Other Modifications can add their settings to the same window
 (`rf_add_setting`, `blob/menu.c`).
 

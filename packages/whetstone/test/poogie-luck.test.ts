@@ -185,8 +185,8 @@ const GAME_PICKER_CODE = [
 /** Poogie's Pen in `struct rf_save_data` (blob/rf.h): Bonded, then carry, seeded and the perks' bits. */
 const BONDED_OFFSET = 2048;
 const POOGIE_OWNED_OFFSET = BONDED_OFFSET + 4;
-/** The welcome window's `intro`, the field after the silhouette's. */
-const INTRO_OFFSET = 0x856;
+/** The welcome window's `intro`, after At Ease's byte. */
+const INTRO_OFFSET = 0x858;
 const PEN = 0;
 const RARE = 1;
 const TRUFFLE = 2;

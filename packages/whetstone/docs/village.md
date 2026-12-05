@@ -117,6 +117,89 @@ from a savestate in the hall: the box opened as the house's, Change
 Equipment swapped the weapon (the save and the hunter object both took the
 new one) and the menu closed back to the hall.
 
+## Hall smithy
+
+`hall.smithy`: the crate at the front of the Gathering Hall (towards the
+camera, by the big table) opens the village smithy's own menu, Weaponcraft,
+Armorcraft and Decorations, so a hunter crafts and improves weapons and armor
+and attaches decorations in the hall (`blob/hall-smithy.c`,
+`src/patches/hall-smithy.ts`). The smithy's task runs as it does in the
+village, without its NPC: the NPC talk's begin, its greeting and farewell
+(messages the hall has no text for) are skipped, so the start is silent, and
+the cursor makes the Item Box menu's sound (9) instead of the NPC menus'. The
+crate's button prompt reads as the Item Box's, since its point is a box.
+× goes back to the hall. The hall's Item Box, at
+the back (`hall.equipment`), is as it was. It's a blob feature on calls of
+hook 8 with no change to the game's files, so it goes in and out with the
+START menu entry.
+
+What it found (`lobby_task.ovl`, EU, US, JP and FUC, the same code at other
+addresses):
+
+- The hunter's interaction point is found every frame by `sel(hunter)` (EU
+  0x09AAF190, one call, from the hunter's update): it clears the hunter's
+  point (`+0x554`), then takes the stage's first point (24 bytes each: u16
+  id, u16 type, f32 x, y, z, f32 radius, ...) whose circle holds the hunter
+  (position `+0x200`, `+0x204`, `+0x208`). The hall's points
+  (`stage085.ovl`, `+0x490`, 8 of them) are the door (type 1), the big
+  table's four seats (8), a type 9 one, an NPC (2) and the Item Box (7), at
+  the back. The front crate has none, and the overlay has no room for one
+  (its zero slack is 60 to 100 bytes in pieces).
+- The town's frame is `tick(town)` (EU 0x09A7A578), called once from the
+  main update (`lui $v0; jal tick; lw $a0, town($v0)`). It reads the town's
+  state (`+0`) and runs the task for it from a chain of compares, each
+  setting `$a0` in its delay slot.
+- State 11 is the smithy (EU `jal 0x09AA1A18`, `$a0` = town + 0x40, its
+  object). Its task state (`+0x20`) goes 0 (start: `begin`, the NPC-talk
+  begin that starts the greeting, and the viewer object, allocated into the
+  object's `+0x9E0C`), 1 (the greeting's message, which waits for the
+  village's text and a button), 2 (running, with its screen's step at
+  `+0x21`: 0 builds the first menu and runs it, 1 runs it, 2 the second
+  menu), 3 (a farewell message when the first menu is left) and 4 (the
+  exit). The menus' poll (EU 0x09A7EA20) reads the pad's buttons (`0x4000`
+  confirms, `0x2000` cancels).
+- The task's start begins the NPC's talk, `talk(town, npc)` (EU 0x09A95C08),
+  which sets up the actor by its kind (`+0x480`), counts the talk in its
+  `+0x483`, starts the greeting and plays sound event 12.
+- The task's start reads the hunter's talk target (`+0x2F4`, an actor the
+  village's NPC sets) and its `+0x480` and `+0x483`; with none it reads page
+  zero and the game crashes. The hunter as its own target does (kind 0). The
+  hunter's walk back from the smithy reads the target too: clearing it when
+  the smithy ended crashed PPSSPP, so it stays set (the village's NPC leaves
+  it set as well).
+- The task's exit gives the camera back from the NPC's (a call with `$a1` 0
+  on the camera object: EU 0x09A7E798, JP 0x09A79A08). In the hall no NPC
+  camera was taken, so the camera's stack is empty and the camera's next
+  frame reads before it: the game crashed on leaving the smithy.
+- The Create screen's rotating weapon is drawn by the game's own preview
+  (FUC 0x09AB0728), with its own scissor, depth and matrices. The hall's
+  torch flames aren't drawn while it shows (they are behind Improve's box
+  picker, which has no preview), so the shadows behind that screen look
+  harsher. It's left as the game has it.
+- The town's NPC sounds are `sfx(town, event)` (EU 0x09A7BA50), a switch of
+  events that play sounds with `sound(object, 0, id, ...)` (EU 0x08883988):
+  12 at the talk's begin (called from the smithy's start), 1 as the menus'
+  cursor moves (EU 0x09A7BE60, two calls; sound 0x17, where the Item Box
+  menu's is 9), choose and back (0x13 and 0x14, the Item Box menu's too).
+- The smithy's screens draw in the hall: its menu labels and the equipment
+  names are in the game's own text. Only the greeting and the farewell need
+  the village's.
+
+The blob hooks `sel`'s call: after the game's search, when the hunter has no
+point, is the local one, is in the hall (stage 0x55) and within 260 of the
+crate's place (5300, 5680, from a hunter standing by it; the big table's seats
+are over 300 away), it sets the hunter's point to a box (type 7) of its own.
+The game then shows the box's prompt and, on the button, runs the box's case
+(`hall.equipment`'s, or the farm's): `init(menu, farm)`, the town's state 0x17
+or 0x19. The blob's tick hook, ahead of the tick, sees that state with its
+point and sets the town's state to 11 and the task's state to 0, with the
+hunter as the talk target; each frame after it moves the task from the
+greeting (1) to running and from the farewell (3) to the exit, and when the
+town's state leaves 11 the smithy is done. It skips the
+talk's begin and the exit's camera call while the hall's smithy runs. Its
+calls of `sfx` from the cursor function (two) are the game's outside the
+hall's smithy; in it they play sound 9.
+
 ## Enter house on a quest
 
 `house.onQuest`: after taking a village quest, the hunter can still walk
@@ -180,3 +263,23 @@ and the Peddling Granny. No blob code and no `DATA.BIN` file size growth
   `(10120, -704, 9100)`, `radius = 100`, facing east `0x4000`) and a 16th
   static mesh render entry for `mesh[19]` (`0x13800001`). Verified in
   PPSSPP on the EU disc.
+
+## Stay in bed
+
+`house.stayInBed`: after resting in the House's bed, the hunter stays lying,
+with the house's music, until △, ○, × or □, then gets up as usual
+(`blob/stay-in-bed.c`, `src/patches/stay-in-bed.ts`, a call of hook 8).
+Declining the first save question brings up Exit game, whose No stands the
+hunter up without lying down, as the game does; its Yes still leaves.
+
+What it found (`lobby_task.ovl`, EU addresses):
+
+- The bed is the House's interaction point of type 5 (`stage066.ovl`). Its
+  case sets the hunter's action 0/9 and the town's state 15.
+- The hunter's actions of category 0 switch on `+0x299` (table EU
+  0x09B0F180). 0/9 (EU 0x09AAB890) asks to save and lays the hunter down
+  (motion 426). 0/10 (EU 0x09AABAC0) plays the lying motion (427) and calls
+  the save and Exit game dialogs' `poll(hunter)` (EU 0x09AB13C0) every
+  frame: 1 gets the hunter up (0/11, motion 429), 2 leaves the game.
+- 0/10's step (`+0x1D5`) is 0 to start and 1 after; any other value runs as
+  1, so 2 marks a hunter resting.

@@ -165,6 +165,12 @@ no kick, and a single press still kicks, a moment late. Sprinter runs 25% faster
 5.0 to 6.25 a frame, its animation 2.5 to 3.125), and Quick Sheathe plays
 the sheathe at 2.6 rather than 2.0, so it ends sooner.
 
+At Ease keeps the hunter's stamina full until a large monster in their area
+has spotted them (the game's own engagement, `+0x503`); leaving the area or
+being lost for long enough fills it again. Small monsters don't count, and
+the max still drops with hunger. A living Lao-Shan Lung or Shen Gaoren in
+the area always counts as a fight.
+
 Bare Isle: while the hunter wears no armor (a weapon is fine), Light Feet
 gives Runner, Nothing to Lose Adrenaline +1, Bare Instinct Evade +2 and Skin
 and Bone a true Evade +3, two frames more than Evade +2.

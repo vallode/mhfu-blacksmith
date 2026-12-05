@@ -69,6 +69,8 @@ import {
 import { harvestAll } from "./patches/harvest.js";
 import { type Perks, perksObjects, perksReport, preparePerks } from "./patches/perks.js";
 import { hallMeals } from "./patches/hall-meals.js";
+import { hallSmithy } from "./patches/hall-smithy.js";
+import { stayInBed } from "./patches/stay-in-bed.js";
 import { attackHitboxes } from "./patches/hitboxes.js";
 import { bestiary } from "./patches/bestiary.js";
 import { intro } from "./patches/intro.js";
@@ -102,6 +104,7 @@ import { lightSensitivity } from "./patches/light-sensitivity.js";
 import { colourBlind } from "./patches/colour-blind.js";
 import { poogieObjects, preparePoogieLuck } from "./patches/poogie-luck.js";
 import { questEnd } from "./patches/quest-end.js";
+import { sharpnessEdge } from "./patches/sharpness-edge.js";
 import { silhouette } from "./patches/silhouette.js";
 import { sendAll } from "./patches/send-all.js";
 import {
@@ -236,10 +239,11 @@ const MENU_FEATURES = {
     mitigation,
     silhouette,
     easyGathering,
+    sharpnessEdge,
     intro,
   ],
   /** After them, but for the Guild perks' report, which is last. */
-  last: [hallMeals, bestiary],
+  last: [hallMeals, hallSmithy, stayInBed, bestiary],
 } satisfies Record<string, readonly LoaderFeature[]>;
 type MenuGroup = keyof typeof MENU_FEATURES;
 
@@ -703,6 +707,10 @@ export function applyMods(
       if (targetCamera) calls.push(...targetCamera.calls);
       addCalls(improvePips);
       addCalls(hallMeals);
+      // hall-smithy.c knows its calls by their target: the town's frame, the point search, the
+      // talk's begin, the cursor's two sounds and the exit's camera.
+      addCalls(hallSmithy);
+      addCalls(stayInBed);
       addCalls(harvestAll);
       addCalls(bulkCombine);
       // weapon-tree.c knows its calls by their target.
@@ -715,6 +723,8 @@ export function applyMods(
       // silhouette.c knows its call by its target.
       addCalls(silhouette);
       addCalls(easyGathering);
+      // sharpness-edge.c knows its call by its target.
+      addCalls(sharpnessEdge);
       addCalls(intro);
       if (perks) {
         externs.rf_perks_site = FIRST_CALL_SITE + calls.length;

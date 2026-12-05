@@ -76,13 +76,17 @@ const CIRCLE = 0x2000;
 const RIGHT = 0x20;
 const DOWN = 0x40;
 const LEFT = 0x80;
+const UP = 0x10;
+const TRIANGLE = 0x1000;
+const AT_EASE = SAVE + 0x666e0 + 0x857;
 
 /** A Hall whose cleared-quest answer comes from `cleared`, and the reward hook's stub. */
-function hall({ gates = true, board = false } = {}) {
+function hall({ gates = true, board = false, vitals = false } = {}) {
   const blob = linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...perksObjects()], BLOB, {
     ...EXTERNS,
     rf_perks_board: board ? 2 : 1,
     rf_perks_gates: gates ? 1 : 0,
+    rf_perks_vitals: vitals ? 1 : 0,
   });
   const cpu = new Cpu();
   cpu.write(BLOB, blob.image);
@@ -241,6 +245,27 @@ test("G_HR is the game's Hunter Rank, and is off when the gates' code isn't foun
   off.press(CROSS);
   off.go([DOWN, DOWN, DOWN]);
   assert.match(chip(off), /^~C19HR 5 /, "no gates' code: nothing counts");
+});
+
+test("At Ease is bought into its own save byte, past the perks' bits, and refunded", () => {
+  const h = hall({ vitals: true });
+  const sprinter = at("Sprinter");
+  h.cpu.setU32(PERKS + (sprinter >> 5) * 4, 1 << (sprinter & 31));
+  for (const id of [1104, 1201, 1218, 2120]) h.cleared.add(id);
+  h.open();
+  h.press(CROSS);
+  h.go([DOWN, LEFT, LEFT, UP]);
+  assert.equal(h.chosen(), "At Ease");
+  const perks = () => Array.from({ length: 8 }, (_, w) => h.cpu.u32(PERKS + w * 4));
+  const before = perks();
+  h.press(CROSS);
+  assert.equal(h.cpu.u8(AT_EASE), 1);
+  assert.equal(h.cpu.u32(GUILD_POINTS), 440000);
+  assert.deepEqual(perks(), before);
+  assert.equal(h.cpu.u16(GATE_AREA), 0, "nothing written past perks[8]");
+  h.press(TRIANGLE);
+  assert.equal(h.cpu.u8(AT_EASE), 0);
+  assert.equal(h.cpu.u32(GUILD_POINTS), 500000);
 });
 
 test("G_VILLAGE is each star's key quests, found from the Village urgents", () => {

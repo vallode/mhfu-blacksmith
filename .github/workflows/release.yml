@@ -1,8 +1,8 @@
 # Release Whetstone and deploy it: Actions > Release Whetstone > Run workflow,
 # from main. It turns the notes in packages/whetstone/changes/ into a release
 # (pnpm release:whetstone), checks it, commits it to main, then deploys
-# randomfu and Whetstone from that commit (cloudflare-deploy.yml), and once
-# they're live publishes a GitHub release, "whetstone-<version>", listing the
+# Whetstone from that commit (cloudflare-deploy.yml), and once
+# it's live publishes a GitHub release, "whetstone-<version>", listing the
 # notes.
 #
 # If only the deploy fails, "Re-run failed jobs" deploys the same release.
@@ -71,7 +71,7 @@ jobs:
     needs: release
     uses: ./.github/workflows/cloudflare-deploy.yml
     with:
-      site: mods
+      site: whetstone
       ref: ${{ needs.release.outputs.sha }}
     secrets: inherit
 

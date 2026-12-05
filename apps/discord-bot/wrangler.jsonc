@@ -13,7 +13,6 @@
   "build": { "command": "pnpm index" },
   "vars": {
     "SITE_URL": "https://mhfu.vallode.com",
-    "RANDOMFU_URL": "https://randomfu.vallode.com",
     // The set search's model: deepseek-v4.1-flash through OpenCode's API
     // (src/deepseek.ts), or a claude-*
     // model (src/claude.ts). See eval/README.md for how they compare.
