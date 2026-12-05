@@ -186,7 +186,7 @@ const GAME_PICKER_CODE = [
 const BONDED_OFFSET = 2048;
 const POOGIE_OWNED_OFFSET = BONDED_OFFSET + 4;
 /** The welcome window's `intro`, after At Ease's byte. */
-const INTRO_OFFSET = 0x858;
+const INTRO_OFFSET = 0x8d5;
 const PEN = 0;
 const RARE = 1;
 const TRUFFLE = 2;

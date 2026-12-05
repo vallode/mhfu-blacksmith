@@ -15,6 +15,7 @@ import {
 import { fileURLToPath } from "node:url";
 import { RELEASES } from "../src/releases.js";
 import { nextVersion, parseChanges, releaseNotes, toRelease } from "./changes.js";
+import { writeIcon } from "./icon.js";
 
 const path = (relative: string) => fileURLToPath(new URL(relative, import.meta.url));
 const root = path("../../../");
@@ -59,6 +60,7 @@ const sources = [
     }),
   ],
 ] as const;
+await writeIcon(release.version);
 for (const [file, source] of sources) writeFileSync(file, source);
 for (const f of files) rmSync(changesDir + f);
 

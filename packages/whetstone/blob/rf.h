@@ -126,6 +126,8 @@ struct rf_save_data {
   u8 sharpness_edge;
   /* At Ease (perks-calm.c): 1 once owned. Its place in the chart is past `perks`' bits */
   u8 at_ease;
+  /* Favorite equipment (favorites.c): a bit per slot of the equipment box */
+  u8 favorites[125];
   /* The welcome window (intro.c): RF_INTRO_DUE until it's closed */
   u8 intro;
 };

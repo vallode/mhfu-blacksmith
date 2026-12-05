@@ -179,3 +179,77 @@ details):
   0x195, 0x19F and 0x1A2. A repeat writes the motion, its start frame and
   blend, the item timer and the given flag once the item has arrived: the
   game's own restart of the animation, from the crouch for a hand gather.
+
+## Favorite equipment
+
+`box.favorites`: △ in the Item Box's Change Equipment, Arrange Equipment and
+Sell Equipment marks the highlighted weapon or armor piece as a favorite, and
+△ again takes the mark off. A favorite has a gold star in its cell's top right
+corner, and the game's own Sort (SELECT) puts the favorites first, in the
+game's order, in its preview too. A piece in any of the 20 Equipment Sets has
+a pale blue "S" in the bottom left corner, opposite the game's yellow "E" on
+what's worn. Both marks show wherever the equipment box does: the Item Box's
+three lists and the smithy's and the decorations' pickers. The marks' shapes
+differ, so they don't depend on colour, and the improve pips keep the top left
+corner.
+
+△ counts when it's let go: Change Equipment turns its pages with △ held and L
+or R, which doesn't mark anything. Nothing is marked while the game asks
+something (Sort, Sell) or shows a piece's info over Arrange's or Sell's list.
+
+Sell Equipment refuses a favorite: the confirm button does nothing on one but
+the refused sound, and the hint says favorites aren't for sale. Take the star
+off to sell it.
+
+SELECT in Change Equipment and Sell Equipment opens a list in the game's own
+window: Sort, which asks how to sort as SELECT did, then All, Weapons, Armor and
+Favorites. A filter shows only those pieces, packed from the first cell in box
+order, with the game's own colours for what's worn and its own cursor and
+names; the d-pad moves through them and L and R turn their pages, which the
+page number counts (1/1 for a filter of one page). The filter
+shows under the hint in Sell and in the lower card's corner in Change
+Equipment, and it goes when the screen is left. A filter with nothing in it is
+refused, and one emptied (the last favorite unstarred) goes back to All.
+Arrange Equipment keeps SELECT for Sort, since it's about where pieces are.
+
+A favorite is a bit per box slot in Whetstone's save data (`favorites`), since
+a piece has no identity but its slot. The bits follow the pieces: Arrange's
+swap swaps them, Sort moves them to the front with the favorites, improving a
+weapon or armor keeps its slot and so its star, and a slot that's empty when a
+list draws loses its bit, so what's sold doesn't star what comes after it. It's
+blob code (`blob/favorites.c`) on the START menu's hook (calls in
+`lobby_task`) and the pad hook, so it goes in with the START menu entry.
+
+A filter keeps the game's cursor on a box slot, the one under the blob's
+cursor in the filtered list, and takes the d-pad, L and R from the buttons the
+game's frame gets. For the grid's draw, the blob writes the filtered page over
+the box's page the cursor is on, with the six equipped slots and the cursor
+moved to match, and puts all of it back when the grid returns, so nothing the
+game keeps changes. The page number's count of pages comes from a call the
+blob answers with the filter's while it draws one.
+
+What it found (`lobby_task.ovl`, EU, US, JP and FUC, the same code at other
+addresses; `src/patches/favorites.ts` has the details):
+
+- The grid ([Improve pips](smithy.md#improve-pips)) draws the equipment box from five calls: Change
+  Equipment's (layout 2), Arrange's and Sell's (layout 0) and the smithy's
+  picker's, as it is and dimmed. Flag 0x100 draws the sort's buffer in place of
+  the box. The cells' colour for what's worn (`equipped(save, slot)`) and the
+  page number (from the menu's `+0x42`) are read as the grid draws. The number
+  is `page/pages`, with the box's pages from `pages(save)` (EU 0x08850E58: 8,
+  and one more for each of two unlocks), and isn't shown below 2 pages
+  (`slti $at, $t1, 2`, which Whetstone makes 1; the box has 8 at least).
+- The Item Box's update runs the open row from a jump table ([Item sets](#item-sets)),
+  `run(menu, buttons)`; Change Equipment's and Sell's move their cursors
+  (`+0x42`) by the d-pad, and L and R (with △ in Change Equipment) for the
+  pages, and SELECT asks how to sort.
+- Arrange swaps the two slots, then calls `swap(menu, a, b)` (EU 0x09AEA800),
+  which follows them in the six equipped slots (`save + 0x44C0`) and the
+  Equipment Sets (`save + 0x47D4`, 20 of 32 bytes, each from six u16 slots,
+  weapon first, 0xFFFF for none).
+- Sort calls `sorted(menu, kind)` (EU 0x09AE74B0) for its preview and again to
+  do it. It copies the used slots to the menu's buffer, with the byte that says
+  they're used, and sorts them by everything but that byte. The blob writes 2
+  there for the favorites while it runs, then moves those entries to the front
+  of the buffer. What's equipped and in sets the game then finds again by type,
+  ID, level and decorations.

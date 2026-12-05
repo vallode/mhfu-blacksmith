@@ -2,7 +2,8 @@
  * Cover art: a Whetstone disc's `PSP_GAME/ICON0.PNG` (the 144x80 picture the
  * PSP's menu and PPSSPP show for the game) is replaced with
  * `assets/ICON0.PNG`, so a patched disc is told apart from the unmodified
- * game. Always on; not a setting. In a web app the image is a file of the
+ * game. It shows Whetstone's version, drawn by `scripts/icon.ts` at each
+ * release. Always on; not a setting. In a web app the image is a file of the
  * build, which the worker fetches and hands to the `node:fs` shim.
  */
 import { readFileSync } from "node:fs";

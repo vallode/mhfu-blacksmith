@@ -19,7 +19,7 @@ const SAVE = 0x09999c60;
 const SAVE_DATA = 0x666e0;
 /** `struct rf_save_data`'s magic and intro (`blob/rf.h`). */
 const MAGIC = SAVE + SAVE_DATA + 4;
-const INTRO = SAVE + SAVE_DATA + 0x858;
+const INTRO = SAVE + SAVE_DATA + 0x8d5;
 const DUE = 1;
 const SEEN = 2;
 const HUD = 0x09a04ba0;

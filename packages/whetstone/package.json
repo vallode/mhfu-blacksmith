@@ -17,6 +17,7 @@
   },
   "devDependencies": {
     "@types/node": "^22",
+    "sharp": "0.34.5",
     "three": "^0.169.0",
     "tsx": "^4.22.4",
     "typescript": "^5"
