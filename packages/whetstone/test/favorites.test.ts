@@ -49,7 +49,7 @@ const FIRST_SITE = 8;
 const BOX = SAVE + 0x548;
 const SETS = SAVE + 0x47d4;
 /** `favorites` in `rf_save_data`. */
-const BITS = SAVE + 0x666e0 + 0x857;
+const BITS = SAVE + 0x666e0 + 0x858;
 /** Layout 0: Arrange's and Sell's. */
 const CELL = { x0: 274, y0: 40, w: 18, h: 18, dx: 19, dy: 20 };
 const CALL = {

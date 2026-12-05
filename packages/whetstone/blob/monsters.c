@@ -59,7 +59,7 @@ static u8 species[SLOTS], alive[SLOTS], fresh[SLOTS];
 static s32 last_time;
 static u8 quest_over;
 static s16 scaled_max[SLOTS];
-static u16 hp_percent[SLOTS];
+static s16 hp_percent[SLOTS]; /* HP's change in all, which `less` can take below 0 */
 static u32 base[SLOTS][2], written[SLOTS][2];
 /* Frames it has stood in its idle. */
 static u16 idled[SLOTS];
@@ -264,15 +264,16 @@ static void frame(u8 *hud) {
       fresh[slot] = 1;
     }
     alive[slot] = living;
-    rf_boost b = {0, 0, 0, 0, 0, 0};
+    rf_boost b = {0, 0, 0, 0, 0, 0, 0};
     for (u32 k = 0; k < BOOSTERS && boosters[k]; k++) boosters[k](m, slot, &b);
     fresh[slot] = 0;
-    if (b.hp != hp_percent[slot] && max > 0 && *(s16 *)(m + HP) > 0) {
-      s16 n = rescale16(max, hp_percent[slot], b.hp);
-      s16 hp = rescale16(*(s16 *)(m + HP), hp_percent[slot], b.hp);
+    const s16 total = (s16)((100 + b.hp) * (100 - b.less) / 100 - 100);
+    if (total != hp_percent[slot] && max > 0 && *(s16 *)(m + HP) > 0) {
+      s16 n = rescale16(max, hp_percent[slot], total);
+      s16 hp = rescale16(*(s16 *)(m + HP), hp_percent[slot], total);
       *(s16 *)(m + HP_MAX) = max = n;
       *(s16 *)(m + HP) = hp > n ? n : hp;
-      hp_percent[slot] = b.hp;
+      hp_percent[slot] = total;
     }
     scaled_max[slot] = max;
     if (b.attack || written[slot][0]) rescale(m, ATTACK, slot, 0, b.attack, 0);

@@ -40,6 +40,18 @@
  *   hunter, and runs the clock down to a tick. It's only for quests won
  *   without a large monster: deliveries and slayings of others, from Base
  *   Camp.
+ * - Break asks for a part of the quest's one hunted monster, as the game's
+ *   own goals: the quest's second goal (HUD `+0x1950`, and as set `+0x1960`)
+ *   takes flags `0x4004`, the emID and the break's number, and the goals to
+ *   meet (HUD `+0x189C`) become 2. Every break sets its bit in the monster
+ *   (`+0x774`) and in the quest's byte for the species (HUD `+0x17E2 +
+ *   emID`; EU 0x09AD7F48), which the goal check reads (EU 0x0886E36C), so the
+ *   hunt can't complete with the part whole; the pact then runs the clock
+ *   down once the monster has been down a second. The parts offered
+ *   (`game/part-breaks.ts`) are those whose flinches take at most half the
+ *   monster's health as it spawned, from its flinch counters (`+0x580`, 8 a
+ *   part: the damage until the next flinch, which is health too). The pact
+ *   takes up to 25% of its health, never past that half.
  * - The equipment box is the save's `+0x548`, 800 to 1000 slots (8 to 10
  *   pages of 100, by quest flags 829 and 830). `freeSlot(save)` (EU
  *   0x088506A4, FUC 0x088505E8) gives the first slot whose byte 0 is 0, or
@@ -119,6 +131,7 @@ import type { GameData } from "../game/load.js";
 import { readArmorPieces, pieceName } from "../game/armor.js";
 import { capturableMonsters } from "../game/capturable.js";
 import { readMonsterDrops } from "../game/monster-rewards.js";
+import { encodePartBreaks, readPartBreaks } from "../game/part-breaks.js";
 import { collectRecipeSlots } from "../game/recipes.js";
 import { collectWeaponStats } from "../game/weapons.js";
 import type { Edits } from "../edits.js";
@@ -1086,6 +1099,7 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
       data.rf_pact_pool = encodePactPool(pool);
       data.rf_pact_materials = encodePieceMaterials(pool);
       data.rf_pact_areas = encodeMapAreas();
+      data.rf_pact_breaks = encodePartBreaks(readPartBreaks(game));
       data.rf_pact_drops = encodeDrops(drops);
       // The blade pacts' colour lookup; without it they aren't offered.
       const level =
