@@ -29,9 +29,9 @@
  *    (deco-solver.ts). A decoration has to fit in one piece's slots; the
  *    torso's decorations count once more per Torso Up piece.
  */
-import { ARMOR_RANKS, ARMOR_SLOTS, type ArmorRank, type ArmorSlot } from "./constants";
+import { ARMOR_SLOTS, type ArmorRank, type ArmorSlot } from "./constants";
 import { DecoSolver, type SolverBin } from "./deco-solver";
-import { isAvailable, type Tier } from "./min-rank";
+import { canMake, type QuestProgress, type Reach } from "./quest-progress";
 
 // ---------------------------------------------------------------------------
 // Data
@@ -69,8 +69,8 @@ export interface ArmorInput {
   sex?: string;
   hunterType?: string;
   skills?: { name: string; amount: number }[];
-  /** Earliest quest progress the piece can be made at (see min-rank.ts). */
-  minRank?: Tier;
+  /** When the piece can be made on each board (see quest-progress.ts). */
+  reach?: Reach;
 }
 
 export interface DecorationInput {
@@ -81,8 +81,8 @@ export interface DecorationInput {
   rarity?: number;
   /** "Attack +1" style strings. */
   skills?: string[];
-  /** Earliest quest progress the decoration can be made at (see min-rank.ts). */
-  minRank?: Tier;
+  /** When the decoration can be made on each board (see quest-progress.ts). */
+  reach?: Reach;
   /** The game's item ID (data/items.json), for share links. */
   itemId?: number;
 }
@@ -106,8 +106,8 @@ export interface Piece {
   /** Skill tree -> points, with tree names normalized. */
   points: Record<string, number>;
   torsoUp: boolean;
-  /** Earliest quest progress the piece can be made at. */
-  minRank?: Tier;
+  /** When the piece can be made on each board. */
+  reach?: Reach;
 }
 
 export interface Deco {
@@ -120,8 +120,8 @@ export interface Deco {
   color?: string;
   rarity?: number;
   points: Record<string, number>;
-  /** Earliest quest progress the decoration can be made at. */
-  minRank?: Tier;
+  /** When the decoration can be made on each board. */
+  reach?: Reach;
   /** The game's item ID (data/items.json), for share links. */
   itemId?: number;
 }
@@ -184,7 +184,7 @@ export function prepareSearchData(
       res: a.res ?? [0, 0, 0, 0, 0],
       slots: a.slots ?? 0,
       rarity: a.rarity,
-      minRank: a.minRank,
+      reach: a.reach,
       sex: both(a.sex, "Male", "Female"),
       hunterType: both(a.hunterType, "Blademaster", "Gunner"),
       points,
@@ -208,7 +208,7 @@ export function prepareSearchData(
       slots: d.slots ?? 1,
       color: d.color,
       rarity: d.rarity,
-      minRank: d.minRank,
+      reach: d.reach,
       itemId: d.itemId,
       points,
     };
@@ -244,8 +244,6 @@ export interface SearchQuery {
   skills: string[];
   hunterType: "Blademaster" | "Gunner";
   sex: "Male" | "Female";
-  /** Highest rank to use armor from. */
-  rank: ArmorRank;
   weaponSlots: number;
   /** Keep sets that also activate a negative skill. */
   allowBadSkills: boolean;
@@ -261,12 +259,12 @@ export interface SearchQuery {
    * The hunter's quest progress: leave out pieces and decorations that need
    * materials from later quests. Null or omitted uses all of them.
    */
-  progress?: Tier | null;
+  progress?: QuestProgress | null;
   /** Never use these pieces. */
   excludePieces?: number[];
   /**
    * Always use these pieces (one per slot; the last one wins). A locked
-   * piece is used whatever the rank, quest progress, owned and excluded
+   * piece is used whatever the quest progress, owned and excluded
    * pieces say, as long as the hunter can wear it.
    */
   lockPieces?: number[];
@@ -290,7 +288,6 @@ const SAME_QUERY_KEYS = [
   "skills",
   "hunterType",
   "sex",
-  "rank",
   "weaponSlots",
   "allowBadSkills",
   "sort",
@@ -491,7 +488,6 @@ export function cantWear(
 
 /** Pieces a query may use, before pruning. */
 export function eligiblePieces(data: SearchData, query: SearchQuery): Piece[] {
-  const maxRank = ARMOR_RANKS.indexOf(query.rank);
   const only = query.onlyPieces ? new Set(query.onlyPieces) : null;
   const excluded = new Set(query.excludePieces ?? []);
   const wearable = (p: Piece) => cantWear(p, query) === null;
@@ -505,10 +501,9 @@ export function eligiblePieces(data: SearchData, query: SearchQuery): Piece[] {
     if (lock) return p === lock;
     return (
       wearable(p) &&
-      ARMOR_RANKS.indexOf(p.rank) <= maxRank &&
       (!only || only.has(p.id)) &&
       !excluded.has(p.id) &&
-      isAvailable(p.minRank, query.progress ?? null)
+      canMake(p.reach, query.progress ?? null)
     );
   });
 }
@@ -739,7 +734,7 @@ function slotDominance(
 }
 
 /**
- * What every search with one query's options (hunter, rank, slots, bad
+ * What every search with one query's options (hunter, slots, bad
  * skills, pieces, progress, sort) shares, whatever its skills, as long as it
  * wants at least the trees the base was made for: the pieces it may use,
  * the decorations, and which pieces beat which. For running many searches
@@ -759,9 +754,7 @@ export function searchBase(data: SearchData, query: SearchQuery): SearchBase {
   const trees = [...resolveWanted(data.trees, query.skills).wanted.keys()];
   const eligible = eligiblePieces(data, query);
   const bySlot = SEARCH_ORDER.map((slot) => eligible.filter((p) => p.slot === slot));
-  const decorations = data.decorations.filter((d) =>
-    isAvailable(d.minRank, query.progress ?? null),
-  );
+  const decorations = data.decorations.filter((d) => canMake(d.reach, query.progress ?? null));
   const risky = query.allowBadSkills
     ? []
     : riskyTrees(bySlot, decorations, badSkillLimits(data.trees), query.weaponSlots);
@@ -1039,7 +1032,7 @@ export function prepareSearch(
         preferred,
       ),
     );
-    decorations = data.decorations.filter((d) => isAvailable(d.minRank, query.progress ?? null));
+    decorations = data.decorations.filter((d) => canMake(d.reach, query.progress ?? null));
     const risky = query.allowBadSkills
       ? []
       : riskyTrees(bySlot, decorations, limits, query.weaponSlots);

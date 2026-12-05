@@ -21,17 +21,11 @@ export const setBuilder: Messages["setBuilder"] = {
     addMore: "+ Habilidad",
     skillsTitle: (n: number) => (n > 0 ? `Habilidades (${n})` : "Habilidades"),
     options: "Opciones",
-    optionsLabel: "Opciones: cazador, rango, ranuras del arma, orden",
+    optionsLabel: "Opciones: cazador, ranuras del arma, orden, misiones",
     hunter: "Cazador",
     hunterSummary: (hunterType: string, sex: string) => `${hunterType}, ${sex.toLowerCase()}`,
     weaponClass: "Tipo de arma",
     sex: "Sexo",
-    rank: "Armadura hasta",
-    rankShort: {
-      "low-rank": "RB",
-      "high-rank": "RA",
-      "g-rank": "G",
-    },
     weaponSlots: "Ranuras del arma",
     slotCount: (n: number) => (n === 0 ? "Sin ranuras" : n === 1 ? "1 ranura" : `${n} ranuras`),
     sortBy: "Ordenar por",
@@ -46,25 +40,20 @@ export const setBuilder: Messages["setBuilder"] = {
       slots: "Ranuras libres",
     },
     summary: {
-      rank: "Rango",
       weapon: "Arma",
       badSkills: "habilidades negativas permitidas",
-      allQuests: "todas las misiones",
+      upTo: (progress: string) => `hasta ${progress}`,
       ownedArmorPreferred: "armadura obtenida preferida",
       ownedArmorOnly: "solo armadura obtenida",
     },
     allowBadSkills: "Permitir habilidades negativas",
     allowBadSkillsNote:
       "Conservar conjuntos que también activan una habilidad negativa, como Defensa -20.",
-    ignoreProgress: "Ignorar progreso de misiones",
-    ignoreProgressNote: (tier: string, options: ReactNode) =>
-      createElement(
-        Fragment,
-        null,
-        `Tu progreso de misiones (${tier}, fijado en la página `,
-        options,
-        ") deja fuera las armaduras y adornos que necesitan materiales de misiones posteriores. Actívalo para buscar entre todos.",
-      ),
+    villageProgress: "Misiones de la aldea",
+    guildProgress: "Misiones del gremio",
+    allQuests: "Todas",
+    progressNote:
+      "Las últimas misiones que puedes aceptar en cada tablón. Se dejan fuera las armaduras y adornos que aún no puedes crear con las misiones de ninguno de los dos.",
     ownedArmor: "Armadura obtenida",
     ownedArmorNote:
       "Buscar toda la armadura, poner primero los conjuntos con armadura de la caja de equipo de tu cazador, o usar solo esa armadura.",
@@ -75,7 +64,7 @@ export const setBuilder: Messages["setBuilder"] = {
     },
     locked: {
       title: "Siempre usadas",
-      note: "Todos los conjuntos las usan, sea cual sea el rango o el progreso de misiones, si el cazador puede llevarlas.",
+      note: "Todos los conjuntos las usan, sea cual sea el progreso de misiones, si el cazador puede llevarlas.",
       remove: (name: string) => `Quitar ${name} de las piezas que siempre se usan`,
       clear: "Borrar",
       clearLabel: "Quitar todas las piezas que siempre se usan",
@@ -120,13 +109,12 @@ export const setBuilder: Messages["setBuilder"] = {
     noSets: (progress: boolean, locked: boolean, excluded: boolean, ownedOnly: boolean) => {
       const tips = [
         "menos habilidades",
-        "un rango más alto",
         "más ranuras de arma",
         "permitir habilidades negativas",
         ...(locked ? ["liberar piezas que siempre se usan"] : []),
         ...(excluded ? ["quitar piezas excluidas"] : []),
         ...(ownedOnly ? ["usar armadura que no tienes"] : []),
-        ...(progress ? ["ignorar tu progreso de misiones"] : []),
+        ...(progress ? ["buscar en misiones posteriores"] : []),
       ];
       const last = tips.pop();
       return `Ningún conjunto activa todas estas habilidades. Prueba con ${tips.join(", ")} o ${last}.`;
@@ -259,8 +247,8 @@ export const setBuilder: Messages["setBuilder"] = {
   },
 
   weapons: {
-    note: (slots: number, rank: string, progress: string | null) =>
-      `Los más fuertes primero${slots > 0 ? `, con ${slots === 1 ? "una ranura" : `${slots} ranuras`} o más para los adornos` : ""}, hasta ${rank}${progress ? ` y tu progreso de misiones (${progress})` : ""}.`,
+    note: (slots: number, progress: string | null) =>
+      `Los más fuertes primero${slots > 0 ? `, con ${slots === 1 ? "una ranura" : `${slots} ranuras`} o más para los adornos` : ""}${progress ? `, hasta tu progreso de misiones (${progress})` : ""}.`,
     loading: "Cargando armas…",
     none: "Ninguna encaja. Prueba con otro tipo de arma o con menos ranuras.",
     attack: (attack: string) => `ATQ ${attack}`,

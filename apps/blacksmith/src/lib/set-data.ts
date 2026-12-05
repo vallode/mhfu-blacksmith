@@ -11,6 +11,7 @@ import {
   type DecorationBundle,
   type Dictionaries,
 } from "./schema";
+import { reachOf } from "./quest-progress";
 import {
   prepareSearchData,
   type ArmorInput,
@@ -36,7 +37,7 @@ export function setSearchDataFromBundles(
         res: ca.re,
         slots: a.slots,
         rarity: Number(a.rarity ?? 0) || undefined,
-        minRank: a.min_rank,
+        reach: reachOf(a.availability),
         sex: a.sex,
         hunterType: a.hunter_type,
         skills: a.skills?.map((s) => ({ name: s.name, amount: Number(s.amount) })),
@@ -45,7 +46,7 @@ export function setSearchDataFromBundles(
   );
   const decorations = decoBundle.items.map((cd) => {
     const d = decodeDecoration(dict, cd);
-    return { ...d, skills: d.skills ?? [], minRank: d.min_rank, itemId: cd.i };
+    return { ...d, skills: d.skills ?? [], reach: reachOf(d.availability), itemId: cd.i };
   });
   return prepareSearchData(skills, armor, decorations);
 }

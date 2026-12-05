@@ -9,10 +9,10 @@
  */
 import { useCallback, useMemo, useState } from "react";
 import { useT } from "@/context/LanguageContext";
-import type { ArmorRank, ArmorSlot, WeaponType } from "@/lib/constants";
+import type { ArmorSlot, WeaponType } from "@/lib/constants";
 import { weaponHref } from "@/lib/equipment-ref";
 import { readLastWeapon } from "@/lib/last-weapon";
-import type { Tier } from "@/lib/min-rank";
+import type { QuestProgress } from "@/lib/quest-progress";
 import {
   binSlots,
   evaluateBuild,
@@ -42,7 +42,6 @@ export default function SetEditor({
   set,
   onChange,
   wanted,
-  rank,
   questLimit,
   ownedArmor,
   isOwned,
@@ -56,8 +55,7 @@ export default function SetEditor({
   onChange: (set: BuildSet) => void;
   /** Wanted skill trees (the form's skills). */
   wanted: string[];
-  rank: ArmorRank;
-  questLimit: Tier | null;
+  questLimit: QuestProgress | null;
   ownedArmor: OwnedArmorMode;
   isOwned?: (p: Piece) => boolean;
   weaponIcon: string;
@@ -101,7 +99,6 @@ export default function SetEditor({
         pieces={data.pieces}
         current={pieceIn(set, picking.slot)}
         hunter={set}
-        rank={rank}
         wanted={wanted}
         questLimit={questLimit}
         ownedArmor={ownedArmor}
@@ -175,7 +172,6 @@ export default function SetEditor({
         onType={setSheetClass}
         hunterType={set.hunterType}
         slots={usedSlots(set, "weapon")}
-        rank={rank}
         progress={questLimit}
         current={set.weapon}
         onPick={(w, type) => {

@@ -1,11 +1,12 @@
 /**
  * Weapons to go with a set search's result: the strongest weapons of a class
  * that have room for the jewels the search put in the weapon (at least its
- * weapon slots), and that the hunter can make at the search's rank and quest
+ * weapon slots), and that the hunter can make at the search's quest
  * progress.
  */
-import { WEAPON_TYPES, type ArmorRank, type WeaponType } from "./constants";
-import { GUILD_RANKS, isAvailable, type Tier } from "./min-rank";
+import { WEAPON_TYPES, type WeaponType } from "./constants";
+import type { Tier } from "./min-rank";
+import { canMake, reachOf, reachOfTier, type QuestProgress } from "./quest-progress";
 import type { Weapon } from "./types";
 import { SHARPNESS_MULTIPLIERS } from "./motion-values";
 
@@ -20,19 +21,14 @@ export function weaponTypesFor(hunterType: string): WeaponType[] {
 export interface WeaponSuggestQuery {
   /** The weapon slots the search assumed: suggestions have at least these. */
   slots: number;
-  /** The search's armor rank: no weapon that needs a later rank. */
-  rank: ArmorRank;
   /** The quest progress the search kept to, if any. */
-  progress?: Tier | null;
+  progress?: QuestProgress | null;
   /** How many to suggest (default 8). */
   limit?: number;
 }
 
 /** Unused debug entries in the weapon data ("dummy (Pirate J Cannon)"). */
 const isDummy = (w: Weapon) => w.name.toLowerCase().startsWith("dummy");
-
-const withinRank = (needs: Tier, rank: ArmorRank) =>
-  GUILD_RANKS.indexOf(needs.rank) <= GUILD_RANKS.indexOf(rank);
 
 /**
  * The raw damage multiplier of the weapon's starting sharpness. A weapon's
@@ -79,9 +75,10 @@ export type WeaponMisfit =
 
 export function weaponMisfit(w: Weapon, query: WeaponSuggestQuery): WeaponMisfit | null {
   if ((w.slots ?? 0) < query.slots) return { kind: "slots", slots: w.slots ?? 0 };
-  // No progress means no filter, as for armor (`isAvailable`).
+  // No progress means no filter, as for armor (`canMake`).
   if (!w.min_rank) return query.progress ? { kind: "noRoute" } : null;
-  if (!withinRank(w.min_rank, query.rank) || !isAvailable(w.min_rank, query.progress ?? null)) {
+  const reach = reachOf(w.availability) ?? reachOfTier(w.min_rank);
+  if (!canMake(reach, query.progress ?? null)) {
     return { kind: "later", needs: w.min_rank };
   }
   return null;

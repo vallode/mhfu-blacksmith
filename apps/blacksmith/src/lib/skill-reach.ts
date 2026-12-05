@@ -14,7 +14,7 @@
  * Pure and synchronous, like set-search.ts; the page runs it in the worker.
  */
 import { DecoSolver, type SolverBin } from "./deco-solver";
-import { isAvailable } from "./min-rank";
+import { canMake } from "./quest-progress";
 import {
   badSkillLimits,
   prepareSearch,
@@ -87,7 +87,7 @@ interface CheckContext {
 
 function checkContext(data: SearchData, query: SearchQuery): CheckContext {
   return {
-    decorations: data.decorations.filter((d) => isAvailable(d.minRank, query.progress ?? null)),
+    decorations: data.decorations.filter((d) => canMake(d.reach, query.progress ?? null)),
     limits: badSkillLimits(data.trees),
     base: searchBase(data, query),
   };

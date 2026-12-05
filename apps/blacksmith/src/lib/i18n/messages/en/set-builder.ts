@@ -30,19 +30,12 @@ export const setBuilder = {
     skillsTitle: (n: number) => (n > 0 ? `Skills (${n})` : "Skills"),
     /** The options line's button ("Options ›") and the options sheet's title. */
     options: "Options",
-    optionsLabel: "Options: hunter, rank, weapon slots, sort",
+    optionsLabel: "Options: hunter, weapon slots, sort, quests",
     hunter: "Hunter",
     /** The hunter row's value: `hunterType` and `sex` are translated. */
     hunterSummary: (hunterType: string, sex: string) => `${hunterType}, ${sex.toLowerCase()}`,
     weaponClass: "Weapon class",
     sex: "Sex",
-    rank: "Armor up to",
-    /** The rank buttons' text, and the options line's. */
-    rankShort: {
-      "low-rank": "LR",
-      "high-rank": "HR",
-      "g-rank": "G",
-    },
     weaponSlots: "Weapon slots",
     slotCount: (n: number) => (n === 0 ? "No slots" : n === 1 ? "1 slot" : `${n} slots`),
     sortBy: "Best first by",
@@ -59,26 +52,22 @@ export const setBuilder = {
     },
     /** The options in one line, under the skills. */
     summary: {
-      rank: "Rank",
       /** Beside the weapon's slot circles. */
       weapon: "Wpn",
       badSkills: "bad skills allowed",
-      allQuests: "all quests",
+      /** `progress`: "Village ★7, Guild High Rank ★8". */
+      upTo: (progress: string) => `up to ${progress}`,
       ownedArmorPreferred: "owned armor preferred",
       ownedArmorOnly: "owned armor only",
     },
     allowBadSkills: "Allow bad skills",
     allowBadSkillsNote: "Keep sets that also activate a negative skill, such as Defense -20.",
-    ignoreProgress: "Ignore quest progress",
-    /** `options` is a link to the Options page. */
-    ignoreProgressNote: (tier: string, options: ReactNode) =>
-      createElement(
-        Fragment,
-        null,
-        `Your quest progress (${tier}, set on the `,
-        options,
-        " page) leaves out armor and decorations that need materials from later quests. Turn on to search all of them.",
-      ),
+    villageProgress: "Village quests",
+    guildProgress: "Guild quests",
+    /** The choice for no limit on a board's quests. */
+    allQuests: "All",
+    progressNote:
+      "The latest quests you can take on each board. Armor and decorations you can't make yet from either board's quests are left out.",
     ownedArmor: "Owned armor",
     ownedArmorNote:
       "Search all armor, put sets that use armor in your hunter's equipment box first, or only use that armor.",
@@ -94,7 +83,7 @@ export const setBuilder = {
      */
     locked: {
       title: "Always used",
-      note: "Every set uses these, whatever the rank or quest progress, if the hunter can wear them.",
+      note: "Every set uses these, whatever the quest progress, if the hunter can wear them.",
       remove: (name: string) => `Take ${name} off the always used pieces`,
       clear: "Clear",
       clearLabel: "Clear the always used pieces",
@@ -147,13 +136,12 @@ export const setBuilder = {
     noSets: (progress: boolean, locked: boolean, excluded: boolean, ownedOnly: boolean): string => {
       const tips = [
         "fewer skills",
-        "a higher rank",
         "more weapon slots",
         "allowing bad skills",
         ...(locked ? ["unlocking pieces"] : []),
         ...(excluded ? ["removing excluded pieces"] : []),
         ...(ownedOnly ? ["using armor you don't own"] : []),
-        ...(progress ? ["ignoring your quest progress"] : []),
+        ...(progress ? ["searching later quests"] : []),
       ];
       const last = tips.pop();
       return `No set activates all of these skills. Try ${tips.join(", ")}, or ${last}.`;
@@ -299,9 +287,9 @@ export const setBuilder = {
 
   /** Weapons for a result's slots (WeaponSuggestions). */
   weapons: {
-    /** `rank` and `progress` are translated ("High Rank", "G Rank ★2"). */
-    note: (slots: number, rank: string, progress: string | null) =>
-      `Strongest first${slots > 0 ? `, with ${slots === 1 ? "a slot" : `${slots} slots`} or more for the jewels` : ""}, up to ${rank}${progress ? ` and your quest progress (${progress})` : ""}.`,
+    /** `progress` is translated ("Village ★7, Guild G-Rank ★2"). */
+    note: (slots: number, progress: string | null) =>
+      `Strongest first${slots > 0 ? `, with ${slots === 1 ? "a slot" : `${slots} slots`} or more for the jewels` : ""}${progress ? `, up to your quest progress (${progress})` : ""}.`,
     loading: "Loading weapons…",
     none: "None of these fit. Try another class, or fewer weapon slots.",
     /** `attack` is formatted, or "-". */

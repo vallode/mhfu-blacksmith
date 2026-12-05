@@ -16,11 +16,11 @@ import Icon from "@/components/Icon";
 import type { ArmorSlot } from "@/lib/constants";
 import { useGameText, useLocale, useT } from "@/context/LanguageContext";
 import { cn } from "@/lib/cn";
-import { ARMOR_SLOTS, type ArmorRank, type WeaponType } from "@/lib/constants";
+import { ARMOR_SLOTS, type WeaponType } from "@/lib/constants";
 import { damageMitigation } from "@/lib/defense";
 import { readLastWeapon } from "@/lib/last-weapon";
 import { usedSlots } from "@/lib/set-build";
-import type { Tier } from "@/lib/min-rank";
+import type { QuestProgress } from "@/lib/quest-progress";
 import type { ArmorSet, DecoBin, Piece, SearchQuery, SortKey } from "@/lib/set-search";
 import { pressable, primaryButton, resultRow, secondaryButton } from "@/styles/set-builder";
 import * as ui from "@/styles/settings";
@@ -91,7 +91,6 @@ export default function ResultView({
   weaponSlots,
   hunterType,
   sex,
-  rank,
   progress,
   pieces,
   wantedTrees,
@@ -113,9 +112,8 @@ export default function ResultView({
   weaponSlots: number;
   hunterType: SearchQuery["hunterType"];
   sex: SearchQuery["sex"];
-  /** The search's rank and quest progress, for the weapon suggestions and piece lists. */
-  rank: ArmorRank;
-  progress: Tier | null;
+  /** The search's quest progress, for the weapon suggestions and piece lists. */
+  progress: QuestProgress | null;
   /** Every armor piece, for a piece's sheet to offer the slot's others. */
   pieces: Piece[];
   /** The wanted skill trees, which the piece lists sort by. */
@@ -191,7 +189,6 @@ export default function ResultView({
               pieces={pieces}
               current={picked.piece}
               hunter={{ hunterType, sex }}
-              rank={rank}
               wanted={wantedTrees}
               questLimit={progress}
               ownedArmor={ownedArmor}
@@ -212,7 +209,6 @@ export default function ResultView({
         onType={onWeaponClass}
         hunterType={hunterType}
         slots={usedSlots(set, "weapon")}
-        rank={rank}
         progress={progress}
       />
     </div>
