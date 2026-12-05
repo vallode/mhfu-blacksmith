@@ -122,6 +122,8 @@ struct rf_save_data {
   u8 colour_blind;
   /* Hunter silhouette (silhouette.c): its choice + 1 */
   u8 silhouette;
+  /* Sharpness edge (sharpness-edge.c): off 0 or on 1, + 1 */
+  u8 sharpness_edge;
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 

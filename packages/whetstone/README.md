@@ -136,6 +136,7 @@ Several mods run as blob code on the code loader (see "Code loader").
 | `hud.damageNumbers`         | off      | Numbers at the part each of your hits strikes: `total` or `split` element                                                        |
 | `hud.attackHitboxes`        | off      | Shade every monster attack that can hit right now, over the scene                                                                |
 | `hud.silhouette`            | `off`    | Your hunter shows faintly where something solid hides them: `white`, `blue`, `green`, `gold` or `red`                            |
+| `hud.sharpnessEdge`         | `false`  | The blade's edge shows how much of the current sharpness colour is left                                                          |
 | `hud.size`                  | `100`    | The quest's health, sharpness, name and item bar at `75` or `50` percent of their size                                           |
 | `hud.minimapSize`           | `100`    | The quest's minimap at `75` or `50` percent of its size, in the top right corner                                                 |
 | `elites.enabled`            | off      | Some large monsters are stronger elites, and their quests pay more                                                               |
@@ -1083,14 +1084,14 @@ attack hitboxes (Off, On), screen ratio (16:9, 16:10, 3:2, 4:3, 18:9, 19.5:9, 20
 field of view (Normal, Wide, Wider, Widest), camera distance (Normal, Far,
 Farther, Farthest), camera tilt (Steps, Slow, Smooth, Fast), the target
 camera (Off, Tap, Follow), its mark (Off, On), photo mode (Off, On), the
-helmet (Shown, Hidden) and the hunter silhouette (Off, White, Blue, Green,
-Gold, Red). The disc's Whetstone version is at the right end of its title bar.
+helmet (Shown, Hidden), the hunter silhouette (Off, White, Blue, Green,
+Gold, Red) and the sharpness edge (Off, On). The disc's Whetstone version is at the right end of its title bar.
 Up and down pick a setting; left, right and × change it; ○ goes back to the
 menu and START closes it. The choice is kept in Whetstone's save data, so it
 lasts across saves and holds over the disc's mode, on discs from other seeds
 too (`monster_hp`, `damage_numbers`, `hitboxes`, `camera_aspect`,
 `camera_fov`, `camera_distance`, `camera_tilt`,
-`camera_target`, `camera_mark`, `photo_mode`, `helmet` and `silhouette` in
+`camera_target`, `camera_mark`, `photo_mode`, `helmet`, `silhouette` and `sharpness_edge` in
 `struct rf_save_data`).
 Other Modifications can add their settings to the same window
 (`rf_add_setting`, `blob/menu.c`).
@@ -1164,6 +1165,20 @@ and every flat draw made during them.
 - The map's texture keeps its filter (nearest), so at the PSP's own
   resolution a smaller map drops pixels; an emulator rendering at 2× or more
   shows it whole at 50%.
+
+## Sharpness edge
+
+`hud.sharpnessEdge` ("Sharpness edge" in the START menu), after Monster Hunter
+Wilds: in a quest, the cutting edge of the HUD's blade shows how much of the
+current sharpness colour is left. It's in that colour, drains from the tip as
+hits wear the weapon, and starts full again in the colour below. Only a
+Blademaster has it, and it hides and shrinks with the blade.
+
+The blob (`blob/sharpness-edge.c`) fills over the sprite's edge after the
+game draws the blade, asking the
+game's own routine which colour a sharpness is and searching it for where the
+current colour starts and ends under the bar's length (`hunter+0x60C`), so each
+weapon's curve and Sharpness+1 count. See `src/patches/sharpness-edge.ts`.
 
 ## Attack hitboxes
 

@@ -41,6 +41,7 @@ export interface WhetstoneSettings {
   "hud.monsterHp": "off" | "painted" | "always";
   "hud.damageNumbers": "off" | "total" | "split";
   "hud.attackHitboxes": boolean;
+  "hud.sharpnessEdge": boolean;
   "hud.silhouette": "off" | "white" | "blue" | "green" | "gold" | "red";
   "hud.size": "100" | "75" | "50";
   "hud.minimapSize": "100" | "75" | "50";
@@ -399,6 +400,15 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
       ],
     },
     default: "off",
+  },
+  {
+    key: "hud.sharpnessEdge",
+    section: "HUD",
+    label: "Sharpness edge",
+    help: "The cutting edge of the quest's blade shows how much of the current sharpness colour is left. It drains from the tip as you hit, and starts full again in the colour below.",
+    inGame: true,
+    type: { kind: "boolean" },
+    default: false,
   },
   {
     key: "hud.size",

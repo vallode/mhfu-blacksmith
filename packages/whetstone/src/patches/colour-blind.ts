@@ -188,6 +188,10 @@ function findTable(elf: Buffer, segment: Segment, bytes: Buffer): number | null 
   return found.length === 1 ? found[0]! : null;
 }
 
+/** The weapon card's sharpness bar's colours (`TABLES.sharpness`), or null. */
+export const findSharpnessColours = (vanillaEboot: Buffer, segment: Segment): number | null =>
+  findTable(vanillaEboot, segment, Buffer.from(TABLES.sharpness.bytes, "hex"));
+
 export interface ColourBlindSites {
   externs: Record<string, number>;
   data: Record<string, Buffer>;
