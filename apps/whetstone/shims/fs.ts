@@ -2,23 +2,30 @@
  * `node:fs` for the browser build. The randomizer reads two kinds of
  * vendored files at run time (the DATA.BIN file list and the name table);
  * the build embeds them and this serves them by the end of their path.
- * Anything else isn't available in the browser.
+ * Binary files of the build (the cover art) are fetched by the worker and
+ * handed over with `provideFile`. Anything else isn't available in the browser.
  */
 import filelist from "mhfu-extract/vendor/fuctool/filelist.csv";
 import names from "mhfu-extract/src/strings/names-en.json" with { type: "json" };
 
-const FILES: Record<string, string> = {
+const FILES: Record<string, string | Buffer> = {
   "fuctool/filelist.csv": filelist,
   "names-en.json": JSON.stringify(names),
 };
 
-function embedded(path: string): string | undefined {
+/** Serves `data` as the file whose path ends in `suffix`. */
+export function provideFile(suffix: string, data: Uint8Array): void {
+  FILES[suffix] = Buffer.from(data);
+}
+
+function embedded(path: string): string | Buffer | undefined {
   const normal = path.replace(/\\/g, "/");
   for (const [suffix, text] of Object.entries(FILES)) if (normal.endsWith(suffix)) return text;
   return undefined;
 }
 
-export function readFileSync(path: string): string {
+// Typed loosely: text for the embedded files, a Buffer for the provided ones.
+export function readFileSync(path: string): any {
   const text = embedded(String(path));
   if (text === undefined) throw new Error(`No file system in the browser (${path})`);
   return text;

@@ -83,6 +83,7 @@ import {
   villageChestReport,
 } from "./patches/village-chest.js";
 import { disableOnline, offlineReport } from "./patches/no-online.js";
+import { patchCoverArt } from "./patches/icon.js";
 import { patchSaveFolder, saveFolderReport } from "./patches/save-folder.js";
 import { addNodeMap } from "./patches/node-map.js";
 import { paintReport, patchPaintStays } from "./patches/paint.js";
@@ -1028,6 +1029,9 @@ export function applyMods(
       game.eboot ? patchSaveFolder(game.eboot, game.discId, edits) : "the EBOOT wasn't loaded",
     ),
   );
+
+  // Whetstone's own cover art, so PPSSPP's game list tells the disc apart.
+  reports.push(patchCoverArt(edits));
 
   // A randomizer's late patches (randomfu's guides), before the data patches below.
   if (options.late) reports.push(...options.late());

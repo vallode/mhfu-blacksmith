@@ -11,6 +11,7 @@ import type { RandomAccessSource } from "mhfu-extract/src/container/source.js";
 import { checkDisc } from "whetstone/src/game/load.js";
 import { runRandomizer } from "randomfu/src/run.js";
 import { applySettings, defaultSettings } from "randomfu/src/settings.js";
+import { provideFile } from "./shims/fs.js";
 import type { Request, Response, Segment } from "./protocol.js";
 
 interface WorkerScope {
@@ -45,8 +46,16 @@ async function check(iso: File): Promise<Response> {
   return { type: "checked", ...checkDisc(new Iso9660Reader(new BlobSource(iso))) };
 }
 
+/** Fetches the build's cover art for the shared code, which reads it as a file. */
+async function loadCoverArt(): Promise<void> {
+  const response = await fetch("images/ICON0.PNG");
+  if (!response.ok) throw new Error("Couldn't load the cover art. Reload the page and try again.");
+  provideFile("assets/ICON0.PNG", new Uint8Array(await response.arrayBuffer()));
+}
+
 async function run(request: Extract<Request, { type: "run" }>): Promise<Response> {
   const settings = applySettings(defaultSettings(request.settings.seed), { ...request.settings });
+  await loadCoverArt();
   const result = await runRandomizer(
     new BlobSource(request.iso),
     settings,

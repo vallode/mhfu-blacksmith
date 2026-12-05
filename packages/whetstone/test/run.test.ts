@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { statSync } from "node:fs";
 import { test } from "node:test";
 import { runWhetstone } from "../src/run.js";
 import {
@@ -26,7 +27,10 @@ test("runWhetstone leaves the disc alone, returns the finished image and logs wh
   // The fixture's EBOOT has none of the game's code, so the patches say why they aren't in.
   assert.match(result.report, /== Online play ==/);
   assert.match(result.report, /Camera isn't in this image/);
-  assert.equal(assemble(result.segments!, disc).length, disc.length);
+  // The stand-in disc has no cover art, so it goes on the end; a real disc has some to replace.
+  const icon =
+    Math.ceil(statSync(new URL("../assets/ICON0.PNG", import.meta.url)).size / 2048) * 2048;
+  assert.equal(assemble(result.segments!, disc).length, disc.length + icon);
 
   const dry = await runWhetstone(memorySource(disc), settings, { dryRun: true }, () => {});
   assert.equal(dry.segments, null);
