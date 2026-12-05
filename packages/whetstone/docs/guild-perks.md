@@ -52,7 +52,7 @@ in the panel: a Guild Hunter
 Rank, the Village Elder's key quests of a star, a deposit of items from the
 Item Box, or a milestone (a monster hunted, quests in an area, area charts
 owned, monsters captured, pickaxes or bug nets broken, quests done with no
-armor), whose count shows beside it in the panel ("Hunted 12/15"). × on a perk with a deposit opens a slip saying
+armor, meals eaten, drinks or heals taken, and more), whose count shows beside it in the panel ("Hunted 12/15"). × on a perk with a deposit opens a slip saying
 what it takes and what's left in the box; × there pays and buys. A refund
 gives back the Guild Points, not the deposit. A secret perk shows as a
 locked seal with a question mark, its name and effect hidden until its
@@ -99,6 +99,9 @@ a stat:
 - The starter islet (north-east, beside the Guild Hall): eight small perks
   for a new hunter, 300 to 1,500, each bought straight from the Guild Hall.
   See [The starter islet](guild-perks-starter.md).
+- The Apothecary (south-east of the Field Pouch): a shorter flex after
+  drinking, on a road for tonics, juices and cures and one for heals, gated
+  by drinks and heals taken. See [The Apothecary](guild-perks-apothecary.md).
 
 Notables are larger seals, keystones larger still. A perk that isn't in
 yet shows "Not in yet" and can't be bought; every perk is in now. The Bestiary's keystone is
