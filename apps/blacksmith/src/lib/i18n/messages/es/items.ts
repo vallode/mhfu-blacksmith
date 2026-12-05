@@ -139,11 +139,18 @@ export const items: Messages["items"] = {
   gifts: {
     givers: {
       "village-chief": "Jefe de la aldea",
+      smithy: "Herrería",
+      peddler: "Vendedor ambulante",
       "guild-manager": "Jefe del Gremio",
       nekoht: "Nekoht",
     },
     questNote:
       "Habla con quien lo da tras completar la misión. Cada regalo se da una sola vez, cuando tengas sitio.",
+    or: "o",
+    huntedDetail: "Mata o captura uno",
+    alchemy: (n: number) => `Las ${n} combinaciones de Alquimia`,
+    alchemyDetail: "Cada una intentada al menos una vez",
+    otherNote: "Habla con quien lo da después. El regalo se da una sola vez, cuando tengas sitio.",
     comrade: "Tu Camarada Felyne",
     comradeQuests: (n: number) => `${n} misiones`,
     comradeDetail: "Con el otro cazador",

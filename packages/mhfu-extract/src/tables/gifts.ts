@@ -18,9 +18,15 @@
  *
  * The conditions are in `game_sub` (loads at `0x09C19000`): `0x09C19080(n)`
  * is "the story has reached step n" and `0x09C19580(n)` a switch of single
- * conditions. Both end in EBOOT `0x0884FE80(save, quest)`, whether the hunter
- * has cleared a quest. Running them with that answered here says which quests
- * a condition wants (`questsOf`).
+ * conditions. Nearly all end in EBOOT `0x0884FE80(save, quest)`, whether the
+ * hunter has cleared a quest. Running them with that answered here says which
+ * quests a condition wants (`questsOf`). Two of the Peddler's ask for a hunted
+ * monster (`huntOf`) and for known combinations (`alchemyOf`).
+ *
+ * The smithy has three pairs of gifts with a Village route and a Guild one:
+ * the first comes once either quest is cleared and the second once both are.
+ * Which route the first one took is in another save flag, which its action
+ * sets, so a pair is read by playing the check through (`routesOf`).
  *
  * Who the IDs are is read off their dialogue, in DATA.BIN `npc_04_02.pac`
  * (village) and `npc_02.pac` (hall).
@@ -31,6 +37,8 @@ import { Cpu, Memory } from "../monsters/mips.js";
 /** The people whose gifts are read, with their checks. */
 export const GIFT_GIVERS = [
   { npc: "village-chief", check: 0x09a98568 },
+  { npc: "smithy", check: 0x09a995a0 },
+  { npc: "peddler", check: 0x09a9aca0 },
   { npc: "guild-manager", check: 0x09a9bba8 },
   { npc: "nekoht", check: 0x09a9e510 },
 ] as const;
@@ -39,26 +47,43 @@ export type GiftGiver = (typeof GIFT_GIVERS)[number]["npc"];
 /** `0x67` case addresses, by action. */
 export const ACTION_CASES = 0x09b0ecd0;
 export const ACTION_COUNT = 0x67;
+/** Where every case ends. */
+export const ACTION_END = 0x09a98200;
 /** `lobby_task`: go on to an action, and give an item. */
 export const START_ACTION = 0x09a95fb8;
 export const GIVE_ITEM = 0x09a9f888;
+/** `lobby_task`: go on to ordinary talk instead, as a check does when nothing is due. */
+export const JUST_TALK = 0x09a7e5d8;
 /** EBOOT: a save flag's value, setting one, and whether a quest was cleared. */
 export const TEST_FLAG = 0x0884fb38;
 export const SET_FLAG = 0x0884fac4;
 export const QUEST_CLEARED = 0x0884fe80;
+/**
+ * EBOOT: whether a monster was slain or captured a number of times (save,
+ * monster, times), and how many combinations are known. The second argument
+ * of the latter picks which are counted: 3 is the ones that need Alchemy.
+ */
+export const HUNTED = 0x08850044;
+export const RECIPES_KNOWN = 0x0885b048;
+const ALCHEMY_RECIPES = 3;
+/** Combination recipes on the disc, so the most that can be known. */
+const RECIPE_COUNT = 172;
 
 /** The most quests a condition may want to be listed; "every Guild quest" wants dozens. */
 const MAX_QUESTS = 2;
 /** No check or case should come near this many instructions. */
 const MAX_CODE = 0x800;
 
-export interface Gift {
-  npc: GiftGiver;
-  item: number;
-  amount: number;
-  /** Quests that must all be cleared. */
-  quests: number[];
-}
+/** What a gift is for. */
+export type GiftCondition =
+  /** Quests that must all be cleared, or with `any` one of them. */
+  | { quests: number[]; any?: true }
+  /** A monster (emID) slain or captured once. */
+  | { hunted: number }
+  /** This many of the combinations that need Alchemy, tried at least once. */
+  | { alchemy_recipes: number };
+
+export type Gift = { npc: GiftGiver; item: number; amount: number } & GiftCondition;
 
 const JR_RA = 0x03e00008;
 const isJal = (w: number) => w >>> 26 === 3;
@@ -124,13 +149,30 @@ function readCheck(ovl: OvlFile, vaddr: number): CheckStep[] {
   return steps;
 }
 
+function caseAddress(ovl: OvlFile, action: number): number {
+  return ovl.reader.u32(ovl.vaddrToOffset(ACTION_CASES) + action * 4);
+}
+
+/** Every save flag an action can set. */
+function actionFlags(ovl: OvlFile, action: number): number[] {
+  if (action >= ACTION_COUNT) return [];
+  const code = codeAt(ovl, caseAddress(ovl, action), 0x40);
+  const flags: number[] = [];
+  for (let i = 0; i < code.length && !isB(code[i]!); i++) {
+    if (!isJal(code[i]!) || jalTarget(code[i]!) !== SET_FLAG) continue;
+    const flag = argument(code, i, A1);
+    if (flag !== null) flags.push(flag);
+  }
+  return flags;
+}
+
 /** What an action gives and the flag it sets, or null when it gives nothing. */
 function readAction(
   ovl: OvlFile,
   action: number,
 ): { item: number; amount: number; flag: number } | null {
   if (action >= ACTION_COUNT) return null;
-  const code = codeAt(ovl, ovl.reader.u32(ovl.vaddrToOffset(ACTION_CASES) + action * 4), 0x40);
+  const code = codeAt(ovl, caseAddress(ovl, action), 0x40);
   let given: { item: number; amount: number } | null = null;
   for (let i = 0; i < code.length && !isB(code[i]!); i++) {
     if (!isJal(code[i]!)) continue;
@@ -153,28 +195,16 @@ function readAction(
  * a condition on anything else, or on more than `MAX_QUESTS`.
  */
 export function questsOf(gameSub: OvlFile, condition: Call): number[] | null {
-  if (!gameSub.isOwnVaddr(condition.target)) return null;
-  const memory = new Memory();
-  memory.add(0x08000000, new Uint8Array(0x100));
-  memory.add(0x0bf00000, new Uint8Array(0x1000));
-  memory.add(gameSub.loadBase, new Uint8Array(gameSub.reader.buf));
   const run = (without: number | null): { asked: Set<number>; met: boolean } => {
-    const cpu = new Cpu(memory);
     const asked = new Set<number>();
-    cpu.hooks.set(QUEST_CLEARED, ({ r }) => {
-      asked.add(r[A1]! & 0xffff);
-      r[2] = (r[A1]! & 0xffff) === without ? 0 : 1;
-      return true;
-    });
-    // The story's step, at the first argument, is 0.
-    cpu.r[4] = 0x08000000;
-    cpu.r[A1] = condition.a1 ?? 0;
-    cpu.r[29] = 0x0bf00f00;
-    cpu.r[31] = 0x04;
-    memory.mark();
-    cpu.run(condition.target, 0x04);
-    memory.rollback();
-    return { asked, met: (cpu.r[2]! & 0xff) === 1 };
+    const met = runCondition(gameSub, condition, (cpu) =>
+      cpu.hooks.set(QUEST_CLEARED, ({ r }) => {
+        asked.add(r[A1]! & 0xffff);
+        r[2] = (r[A1]! & 0xffff) === without ? 0 : 1;
+        return true;
+      }),
+    );
+    return { asked, met };
   };
   const all = run(null);
   if (!all.met || all.asked.size === 0 || all.asked.size > MAX_QUESTS) return null;
@@ -182,23 +212,189 @@ export function questsOf(gameSub: OvlFile, condition: Call): number[] | null {
   return quests.every((q) => !run(q).met) ? quests : null;
 }
 
+/** The monster a condition wants slain or captured once, or null for any other condition. */
+export function huntOf(gameSub: OvlFile, condition: Call): number | null {
+  const asked: { monster: number; times: number }[] = [];
+  const run = (answer: number) =>
+    runCondition(gameSub, condition, (cpu) =>
+      cpu.hooks.set(HUNTED, ({ r }) => {
+        asked.push({ monster: r[A1]! & 0xffff, times: r[A2]! & 0xffff });
+        r[2] = answer;
+        return true;
+      }),
+    );
+  if (!run(1) || run(0)) return null;
+  const [first, second] = asked;
+  return asked.length === 2 && first!.times === 1 && second!.monster === first!.monster
+    ? first!.monster
+    : null;
+}
+
+/** How many Alchemy combinations a condition wants known, or null for any other condition. */
+export function alchemyOf(gameSub: OvlFile, condition: Call): number | null {
+  const wanted: number[] = [];
+  for (let known = 0; known <= RECIPE_COUNT; known++) {
+    let alchemy = false;
+    const met = runCondition(gameSub, condition, (cpu) =>
+      cpu.hooks.set(RECIPES_KNOWN, ({ r }) => {
+        alchemy = (r[A1]! & 0xff) === ALCHEMY_RECIPES;
+        r[2] = known;
+        return true;
+      }),
+    );
+    if (!alchemy) return null;
+    if (met) wanted.push(known);
+  }
+  return wanted.length === 1 && wanted[0]! > 0 ? wanted[0]! : null;
+}
+
+/** Memory with the overlays, a save object whose story step is 0, and a stack. */
+function memoryOf(...overlays: OvlFile[]): Memory {
+  const memory = new Memory();
+  memory.add(THIS, new Uint8Array(0x100));
+  memory.add(STACK, new Uint8Array(0x1000));
+  for (const ovl of overlays) memory.add(ovl.loadBase, new Uint8Array(ovl.reader.buf));
+  return memory;
+}
+const THIS = 0x08000000;
+const STACK = 0x0bf00000;
+/** A return address no code has. */
+const RETURN = 0x04;
+
+/** Whether a condition of `game_sub` is met, with the EBOOT's answers given by `hook`. */
+function runCondition(gameSub: OvlFile, condition: Call, hook: (cpu: Cpu) => void): boolean {
+  if (!gameSub.isOwnVaddr(condition.target)) return false;
+  const cpu = new Cpu(memoryOf(gameSub));
+  hook(cpu);
+  cpu.r[4] = THIS;
+  cpu.r[A1] = condition.a1 ?? 0;
+  cpu.r[29] = STACK + 0xf00;
+  cpu.r[31] = RETURN;
+  cpu.run(condition.target, RETURN);
+  return (cpu.r[2]! & 0xff) === 1;
+}
+
 /**
- * Every gift of `GIFT_GIVERS` that depends only on one or two cleared
- * quests, in each check's order. Steps with other conditions (hunts with
- * friends, every Guild quest cleared, a transferred save) are left out.
+ * The actions a person goes through with only `cleared` quests cleared,
+ * talked to until there is nothing new. Flags that no action of theirs sets
+ * (having met them) count as set.
+ */
+function playCheck(
+  lobbyTask: OvlFile,
+  gameSub: OvlFile,
+  check: number,
+  cleared: ReadonlySet<number>,
+): Set<number> {
+  const actions = readCheck(lobbyTask, check).map((step) => step.action);
+  const settable = new Set(actions.flatMap((action) => actionFlags(lobbyTask, action)));
+  const flags = new Set<number>();
+  const done = new Set<number>();
+  const memory = memoryOf(lobbyTask, gameSub);
+  // Each action can be reached once, then its flag is set.
+  for (let i = 0; i <= actions.length; i++) {
+    let started: number | null = null;
+    const cpu = new Cpu(memory);
+    cpu.hooks.set(QUEST_CLEARED, ({ r }) => {
+      r[2] = cleared.has(r[A1]! & 0xffff) ? 1 : 0;
+      return true;
+    });
+    cpu.hooks.set(TEST_FLAG, ({ r }) => {
+      r[2] = !settable.has(r[A1]!) || flags.has(r[A1]!) ? 1 : 0;
+      return true;
+    });
+    cpu.hooks.set(SET_FLAG, ({ r }) => {
+      flags.add(r[A1]!);
+      return true;
+    });
+    cpu.hooks.set(START_ACTION, ({ r }) => {
+      started = r[A1]!;
+      return true;
+    });
+    cpu.hooks.set(GIVE_ITEM, ({ r }) => {
+      r[2] = 1;
+      return true;
+    });
+    const call = (pc: number, stop: number) => {
+      cpu.r[4] = THIS;
+      cpu.r[18] = THIS;
+      cpu.r[29] = STACK + 0xf00;
+      cpu.r[31] = RETURN;
+      cpu.run(pc, stop);
+    };
+    call(check, RETURN);
+    if (started === null || done.has(started)) break;
+    done.add(started);
+    call(caseAddress(lobbyTask, started), ACTION_END);
+  }
+  return done;
+}
+
+/**
+ * What a gift with two quest conditions wants: one of the two quests or
+ * both, whichever playing the check through shows. Null when it is neither.
+ */
+function routesOf(
+  lobbyTask: OvlFile,
+  gameSub: OvlFile,
+  check: number,
+  action: number,
+  quests: readonly [number, number],
+): GiftCondition | null {
+  const given = (...cleared: number[]) =>
+    playCheck(lobbyTask, gameSub, check, new Set(cleared)).has(action);
+  const [a, b] = quests;
+  if (given() || !given(a, b)) return null;
+  const either = [given(a), given(b)];
+  const sorted = [a, b].sort((x, y) => x - y);
+  if (either.every(Boolean)) return { quests: sorted, any: true };
+  return either.some(Boolean) ? null : { quests: sorted };
+}
+
+/** What a step's action is for, or null when it isn't one of `GiftCondition`. */
+function conditionOf(
+  lobbyTask: OvlFile,
+  gameSub: OvlFile,
+  check: number,
+  { action, calls }: CheckStep,
+  flag: number,
+): GiftCondition | null {
+  const flags = calls.filter((c) => c.target === TEST_FLAG);
+  const conditions = calls.filter((c) => c.target !== TEST_FLAG);
+  // The last flag it tests is the one the gift sets: given once.
+  if (flags.at(-1)?.a1 !== flag) return null;
+  const [first, second] = conditions;
+  if (conditions.length === 2) {
+    const [a, b] = [questsOf(gameSub, first!), questsOf(gameSub, second!)];
+    if (a?.length !== 1 || b?.length !== 1) return null;
+    return routesOf(lobbyTask, gameSub, check, action, [a[0]!, b[0]!]);
+  }
+  if (conditions.length !== 1 || flags.length !== 1) return null;
+  const quests = questsOf(gameSub, first!);
+  if (quests) return { quests };
+  const hunted = huntOf(gameSub, first!);
+  if (hunted !== null) return { hunted };
+  const recipes = alchemyOf(gameSub, first!);
+  return recipes === null ? null : { alchemy_recipes: recipes };
+}
+
+/**
+ * Every gift of `GIFT_GIVERS` with a `GiftCondition`, in each check's order.
+ * Steps with other conditions (hunts with friends, every Guild quest cleared,
+ * a transferred save) are left out.
  */
 export function readGifts(lobbyTask: OvlFile, gameSub: OvlFile): Gift[] {
   const gifts: Gift[] = [];
   for (const { npc, check } of GIFT_GIVERS) {
-    for (const { action, calls } of readCheck(lobbyTask, check)) {
-      const given = readAction(lobbyTask, action);
-      const flags = calls.filter((c) => c.target === TEST_FLAG);
-      const conditions = calls.filter((c) => c.target !== TEST_FLAG);
-      if (!given || conditions.length !== 1) continue;
-      // The flag it tests is the one the gift sets: given once.
-      if (flags.length !== 1 || flags[0]!.a1 !== given.flag) continue;
-      const quests = questsOf(gameSub, conditions[0]!);
-      if (quests) gifts.push({ npc, item: given.item, amount: given.amount, quests });
+    const steps = readCheck(lobbyTask, check);
+    // A check can open with the flag for having met them, and an introduction without it.
+    const opening = steps[0]?.calls;
+    if (opening?.[0]?.target === TEST_FLAG && opening[1]?.target === JUST_TALK)
+      opening.splice(0, 2);
+    for (const step of steps) {
+      const given = readAction(lobbyTask, step.action);
+      if (!given) continue;
+      const condition = conditionOf(lobbyTask, gameSub, check, step, given.flag);
+      if (condition) gifts.push({ npc, item: given.item, amount: given.amount, ...condition });
     }
   }
   return gifts;

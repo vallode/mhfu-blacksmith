@@ -1,7 +1,7 @@
 /**
  * Maps the gifts (`tables/gifts.ts`) onto `data/gifts.json` (schema:
- * `data/schemas/gifts.schema.json`). Items and quests are IDs in the named
- * view too, so there are no names to resolve.
+ * `data/schemas/gifts.schema.json`). Items, quests and monsters are IDs in the
+ * named view too, so there are no names to resolve.
  */
 import { COMRADE_TICKET, MHF2_ONLY, type Gift } from "../tables/gifts.js";
 
@@ -14,7 +14,7 @@ export interface EmittedGifts {
 /** `mhf2Items` is the transfer's table (`readMhf2Items`). */
 export function emitGifts(gifts: readonly Gift[], mhf2Items: readonly number[]): EmittedGifts {
   return {
-    gifts: gifts.map(({ npc, item, amount, quests }) => ({ npc, item, amount, quests })),
+    gifts: gifts.map((gift) => ({ ...gift })),
     comrade_ticket: {
       item: COMRADE_TICKET.item,
       tiers: COMRADE_TICKET.tiers.map((t) => ({ ...t })),
