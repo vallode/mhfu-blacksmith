@@ -20,7 +20,7 @@
  * its own addresses.
  */
 import type { HookCall } from "./game-hooks.js";
-import { findUnique, jumpTarget, maskImmediates, type Segment } from "./mips.js";
+import { findUnique, jalsTo, jumpTarget, maskImmediates, type Segment } from "./mips.js";
 import { MAP_SHOWS_SIGNATURE } from "./monster-hp.js";
 
 /** The map views that call the map's test: the blob's `MAP_CALLS`. */
@@ -64,13 +64,7 @@ export function prepareMonsterHud(vanillaEboot: Buffer, segment: Segment): Monst
   const sees = jumpTarget(seesCall, captor + CAPTOR_CALL);
 
   // The map views' calls to the test: each one is a hook site.
-  const mapCalls: number[] = [];
-  for (let offset = segment.offset; offset + 4 <= segment.offset + segment.size; offset += 4) {
-    const w = vanillaEboot.readUInt32LE(offset);
-    if (w >>> 26 !== 0x03) continue;
-    const call = segment.vaddr + (offset - segment.offset);
-    if (jumpTarget(w, call) === mapShows) mapCalls.push(call);
-  }
+  const mapCalls = jalsTo(vanillaEboot, segment, mapShows);
   if (mapCalls.length !== MONSTER_HUD_MAP_CALLS) return mismatch;
 
   return {

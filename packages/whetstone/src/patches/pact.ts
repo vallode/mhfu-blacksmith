@@ -109,7 +109,7 @@ import { prepareCharts } from "./perks-charts.js";
 import type { HookSites } from "./game-hooks.js";
 import { prepareGates } from "./perks-gates.js";
 import { PAUSE_AT, UNPAUSE_AT, type PauseSites } from "./photo.js";
-import { findUnique, maskImmediates, maskWord, type Segment } from "./mips.js";
+import { findUnique, maskImmediates, maskWord, type Segment, word } from "./mips.js";
 import { findTextExterns } from "./hud-text.js";
 import { findMonsterExterns } from "./monster-hp.js";
 import { findSoundExterns } from "./send-all.js";
@@ -127,8 +127,6 @@ import { notApplied } from "../report.js";
 import { itemName } from "../names.js";
 import { Rng } from "../rng.js";
 import { findItemTable, STACK_FIELD, type ItemTable } from "../game/item-table.js";
-
-const word = (buf: Buffer, at: number) => buf.readUInt32LE(at);
 
 /**
  * The EBOOT's `freeSlot(save)` (EU 0x088506A4, FUC 0x088505E8), whole: the

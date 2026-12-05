@@ -43,7 +43,7 @@ import type { LoadedOverlay } from "../game/load.js";
 import type { LoaderCall, LoaderFeature } from "../mods.js";
 import { RELOAD_LIMITS, RELOAD_WORDS } from "./face-gender.js";
 import type { HookCall } from "./game-hooks.js";
-import { codeSegment, jumpTarget, luiLwAddress, maskImmediates } from "./mips.js";
+import { codeSegment, jumpTarget, luiLwAddress, maskImmediates, op, rs, rt } from "./mips.js";
 
 /**
  * The part loader's call: `lui $v0; lw $a0, players($v0); move $a1, $s4; jal
@@ -76,10 +76,6 @@ const BEQZ_AT = 0x1020;
  */
 const TOWN_PART = (w: number) =>
   ((w & 0xfc1fffff) >>> 0 === 0x00002821 && rs(w) >= 16 && rs(w) <= 23) || w === 0x24050002;
-
-const op = (w: number) => w >>> 26;
-const rt = (w: number) => (w >>> 16) & 31;
-const rs = (w: number) => (w >>> 21) & 31;
 
 export interface Helmet {
   externs: Record<string, number>;

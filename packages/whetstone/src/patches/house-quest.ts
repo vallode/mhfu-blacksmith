@@ -33,7 +33,7 @@ import type { Edits } from "../edits.js";
 import type { LoadedOverlay } from "../game/load.js";
 import type { Report } from "../report.js";
 import { HUNTER_STAGE } from "./hall-equipment.js";
-import { signed16 } from "./mips.js";
+import { branchTarget, imm, op, rs, rt } from "./mips.js";
 
 /** The hunter's interaction point (`lw $x, 0x554($hunter)`), and buttons (`0x484`). */
 const POINT = 0x554;
@@ -43,13 +43,8 @@ const DOOR_TYPE = 1;
 /** Hunter's House stage ID (`stage066.ovl`). */
 export const HOUSE_STAGE = 0x42;
 
-const op = (w: number) => w >>> 26;
-const rs = (w: number) => (w >>> 21) & 31;
-const rt = (w: number) => (w >>> 16) & 31;
 const rd = (w: number) => (w >>> 11) & 31;
 const fn = (w: number) => w & 63;
-const imm = (w: number) => w & 0xffff;
-const branchTarget = (pc: number, w: number) => (pc + 4 + signed16(imm(w)) * 4) >>> 0;
 const isMoveA0 = (w: number, src: number) =>
   op(w) === 0 && rt(w) === 0 && rd(w) === 4 && fn(w) === 0x21 && rs(w) === src;
 const isLwPointV0 = (w: number, hunter: number) =>
@@ -99,7 +94,7 @@ export function findHouseQuest(lobbyTask: LoadedOverlay): HouseQuest | string {
     if (op(beql) !== 0x14 || rs(beql) !== 3 || rt(beql) !== 0) continue;
     if (at(pc + 12) !== 0x30831000) continue; // andi $v1, $a0, 0x1000
     checkAt = pc + 16;
-    triAt = branchTarget(pc + 8, beql);
+    triAt = branchTarget(beql, pc + 8);
     break;
   }
   if (!checkAt) return mismatch;
@@ -118,7 +113,7 @@ export function findHouseQuest(lobbyTask: LoadedOverlay): HouseQuest | string {
       op(beql) === 0x14 &&
       rs(beql) === 3 &&
       rt(beql) === 0 &&
-      branchTarget(pc + 8, beql) === checkAt - 12 &&
+      branchTarget(beql, pc + 8) === checkAt - 12 &&
       at(pc + 12) === lwButtons
     ) {
       dest = rs(lbu);
@@ -139,7 +134,7 @@ export function findHouseQuest(lobbyTask: LoadedOverlay): HouseQuest | string {
     op(w[4]!) === 0x15 && // bnel $v1, $v0, do_warp
     rs(w[4]!) === 3 &&
     rt(w[4]!) === 2 &&
-    branchTarget(checkAt + 4 * 4, w[4]!) === doWarp &&
+    branchTarget(w[4]!, checkAt + 4 * 4) === doWarp &&
     isLwPointV0(w[5]!, hunter) && // lw $v0, 0x554($hunter)
     isMoveA0(w[6]!, town) && // move $a0, $town
     op(w[7]!) === 0x03 && // jal showToast
@@ -154,14 +149,14 @@ export function findHouseQuest(lobbyTask: LoadedOverlay): HouseQuest | string {
   if (!blockOk) return mismatch;
 
   // Find the △ branch's identical `jal showToast; move $a1, $zero; b out` tail to share.
-  const outTarget = branchTarget(checkAt + 9 * 4, w[9]!);
+  const outTarget = branchTarget(w[9]!, checkAt + 9 * 4);
   let toastJal = 0;
   for (let pc = triAt; pc + 12 <= switchAt; pc += 4) {
     if (
       at(pc) === w[7] &&
       at(pc + 4) === 0x00002821 &&
       at(pc + 8) >>> 16 === 0x1000 &&
-      branchTarget(pc + 8, at(pc + 8)) === outTarget
+      branchTarget(at(pc + 8), pc + 8) === outTarget
     ) {
       toastJal = pc;
       break;

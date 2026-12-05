@@ -30,7 +30,7 @@ import { SILHOUETTE_OBJECTS } from "../blob/silhouette-object.js";
 import type { LoaderCall, LoaderFeature } from "../mods.js";
 import type { WhetstoneSettings } from "../settings.js";
 import { PROJECTION_SIGNATURE, findRendererGlobal } from "./hitboxes.js";
-import { codeSegment, findUnique, hiLo, jumpTarget, maskImmediates } from "./mips.js";
+import { codeSegment, findUnique, hiLo, jalsTo, maskImmediates } from "./mips.js";
 
 export type Silhouette = WhetstoneSettings["hud.silhouette"];
 /** In the blob's order, `off` first. */
@@ -112,9 +112,7 @@ export function prepareSilhouette(
   const word = at(count & ~3);
   if (((word >>> ((count & 3) * 8)) & 0xff) !== BUCKETS) return noMatch;
 
-  const calls: number[] = [];
-  for (let pc = segment.vaddr; pc < end; pc += 4)
-    if (at(pc) >>> 26 === 3 && jumpTarget(at(pc), pc) === draw) calls.push(pc);
+  const calls = jalsTo(vanillaEboot, segment, draw);
   if (calls.length !== 1) return noMatch;
 
   return {

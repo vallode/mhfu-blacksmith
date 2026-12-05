@@ -22,7 +22,7 @@
  */
 import type { LoadedOverlay } from "../game/load.js";
 import type { HookCall } from "./game-hooks.js";
-import { findUnique, jumpTarget } from "./mips.js";
+import { branchTarget, findUnique, jumpTarget, word } from "./mips.js";
 import { prepareClimate } from "./perks-climate.js";
 
 /** Keep the item IDs; the branch offsets are the only thing that may move between discs. */
@@ -36,13 +36,6 @@ const DRINK_FRAMES = 0x24054650;
 /** The stores its answer goes to: Cool Drink, then Hot Drink. */
 const COOL_STORE = 0xa6220624;
 const HOT_STORE = 0xa6220626;
-const word = (buf: Buffer, at: number) => buf.readUInt32LE(at);
-
-/** A branch's target: `(pc + 4) + sign_extend(imm) << 2`. */
-function branchTarget(w: number, pc: number): number {
-  const imm = ((w & 0xffff) << 16) >> 16;
-  return (pc + 4 + imm * 4) >>> 0;
-}
 
 /** The drink's `jal` at `call`, a call of the duration helper, or null. */
 function drinkCall(

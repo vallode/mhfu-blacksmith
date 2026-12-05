@@ -39,10 +39,7 @@ import {
 import type { OvlFile } from "mhfu-extract/src/container/ovl.js";
 import type { LoadedOverlay } from "../game/load.js";
 import type { HookCall } from "./game-hooks.js";
-import { findUnique, jumpTarget, maskImmediates, type Segment } from "./mips.js";
-
-const masked = (words: readonly number[]) => words.map(maskImmediates);
-const word = (buf: Buffer, at: number) => buf.readUInt32LE(at);
+import { findUnique, jalsTo, masked, maskImmediates, type Segment, word } from "./mips.js";
 
 /** `register_spot(quest, spot, position)` (EU 0x0886CC24), immediates masked. */
 export const REGISTER_SPOT_SIGNATURE = masked([
@@ -93,13 +90,7 @@ function speciesTable(ovl: OvlFile): Buffer | string {
 /** The `jal register_spot` calls in one loaded overlay, as absolute addresses. */
 function spotCalls(overlay: LoadedOverlay, registerSpot: number): number[] {
   const buf = overlay.ovl.reader.buf;
-  const base = overlay.ovl.loadBase;
-  const calls: number[] = [];
-  for (let at = 0; at + 4 <= buf.length; at += 4) {
-    const w = word(buf, at);
-    if (w >>> 26 === 0x03 && jumpTarget(w, base + at) === registerSpot) calls.push(base + at);
-  }
-  return calls;
+  return jalsTo(buf, { offset: 0, vaddr: overlay.ovl.loadBase, size: buf.length }, registerSpot);
 }
 
 /** The Trophy hook's calls and data, or why they can't be found. */

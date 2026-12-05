@@ -53,7 +53,17 @@ import { decodeObjects } from "../blob/link.js";
 import { ITEM_SETS_OBJECTS } from "../blob/item-sets-object.js";
 import type { LoadedOverlay } from "../game/load.js";
 import type { LoaderCall, LoaderFeature } from "../mods.js";
-import { codeSegment, findUnique, hiLo, jumpTarget, luiLwAddress, maskImmediates } from "./mips.js";
+import {
+  codeSegment,
+  findUnique,
+  hiLo,
+  jumpTarget,
+  luiLwAddress,
+  maskImmediates,
+  op,
+  rs,
+  rt,
+} from "./mips.js";
 import { findBoxCalls } from "./send-all.js";
 
 /** The menu's cursor move, `addiu $a1, $s2, 0x36; jal nav; li $a3, 6`. */
@@ -122,10 +132,6 @@ const ICON_BYTE = 2; // from the stack limit
 const ICON_SPRITE_SLOT = 0x02a02021; // move $a0, $s5
 const ICON_DRAW_SLOT = 0x02204021; // move $t0, $s1
 const ICON_CODE = 0x140;
-
-const op = (w: number) => w >>> 26;
-const rt = (w: number) => (w >>> 16) & 31;
-const rs = (w: number) => (w >>> 21) & 31;
 
 export interface ItemSets {
   externs: Record<string, number>;

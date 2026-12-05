@@ -65,7 +65,7 @@ import type { Edits } from "../edits.js";
 import type { LoadedOverlay } from "../game/load.js";
 import type { WhetstoneSettings } from "../settings.js";
 import type { Report } from "../report.js";
-import { codeSegment, findUnique, hi16, hiLo, jalTo, jumpTarget, signed16 } from "./mips.js";
+import { codeSegment, findUnique, hi16, hiLo, jalTo, jTo, jumpTarget, signed16 } from "./mips.js";
 
 export type BootSkip = WhetstoneSettings["boot.skip"];
 
@@ -149,7 +149,7 @@ export function soundsWords(trio: readonly number[], pressStart: number): number
     0x8fbf0000, // lw $ra, 0($sp)
     0x27bd0010, // addiu $sp, $sp, 16
     PRESS_START_ENTRY, // Press START's first word
-    j(pressStart + 4), // j on
+    jTo(pressStart + 4), // j on
     NOP,
   ].map((w) => w >>> 0);
 }
@@ -498,7 +498,6 @@ const lo = (address: number, base: number): number => {
   return offset & 0xffff;
 };
 const luiAt = (address: number) => (0x3c010000 | hi16(address)) >>> 0;
-const j = (target: number) => ((0x02 << 26) | ((target >>> 2) & 0x03ffffff)) >>> 0;
 /** A branch at `from` to `to`, its opcode and registers in `base`. */
 const branch = (base: number, from: number, to: number) =>
   (base | (((to - from - 4) >> 2) & 0xffff)) >>> 0;
@@ -520,7 +519,7 @@ export function autoloadWords(
     0x8c2a0000 | lo(pad, pad), // lw $t2, lo(pad)($at)
     0x354a0000 | confirm, // ori $t2, $t2, confirm
     0xac2a0000 | lo(pad, pad), // sw $t2, lo(pad)($at)
-    j(autoload), // go: j autoload
+    jTo(autoload), // go: j autoload
     NOP,
   ].map((w) => w >>> 0);
 }
@@ -607,9 +606,9 @@ export function pollWords(
     0x8c2a0000 | lo(pad, pad), // lw $t2, lo(pad)($at): pressed
     branch(0x11800000, cave + 19 * 4, POLL), // beqz $t4, poll
     0x354a0000 | confirm, // ori $t2, $t2, confirm
-    j(poll), // j poll
+    jTo(poll), // j poll
     0xac2a0000 | lo(pad, pad), // sw $t2, lo(pad)($at)
-    j(poll), // poll: j poll
+    jTo(poll), // poll: j poll
     NOP,
     0, // the flag
   ].map((w) => w >>> 0);
@@ -646,7 +645,7 @@ export function showWords(
     0x00003021, // move $a2, $zero: in
     0x8fbf0000, // lw $ra, 0($sp)
     0x8fa40004, // lw $a0, 4($sp)
-    j(poll), // j poll
+    jTo(poll), // j poll
     0x27bd0010, // addiu $sp, $sp, 16
   ].map((w) => w >>> 0);
 }
@@ -662,7 +661,7 @@ export function applyWords(applyOptions: number, postLoad: number): number[] {
     0x03e06821, // move $t5, $ra
     jalTo(applyOptions), // jal apply
     NOP,
-    j(postLoad), // j post-load
+    jTo(postLoad), // j post-load
     0x01a0f821, // move $ra, $t5
   ].map((w) => w >>> 0);
 }
@@ -743,7 +742,7 @@ export function patchBoot(
   if (cont) cont();
   if (soundsCave !== null && d.sounds) {
     writeWords(demo, o, soundsCave, soundsWords(d.sounds, d.pressStart));
-    writeWords(demo, o, d.pressStart, [j(soundsCave)]);
+    writeWords(demo, o, d.pressStart, [jTo(soundsCave)]);
   }
   return { language: d.language !== null };
 }

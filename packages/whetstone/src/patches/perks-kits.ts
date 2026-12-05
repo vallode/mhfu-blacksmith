@@ -24,10 +24,8 @@
  */
 import type { LoadedOverlay } from "../game/load.js";
 import type { HookCall } from "./game-hooks.js";
-import { codeSegment, findUnique, jumpTarget, maskImmediates, type Segment } from "./mips.js";
+import { codeSegment, findUnique, jumpTarget, masked, maskImmediates, word } from "./mips.js";
 import { BREAK_SIGNATURE } from "./perks-tools-pouch.js";
-
-const masked = (words: readonly number[]) => words.map(maskImmediates);
 
 /**
  * The use-at-spot function (EU 0x09AA6D70), every immediate masked: its
@@ -54,8 +52,6 @@ export const BREAK_CONSUME_SIGNATURE = masked([
 const CONSUME_CALL = 3;
 /** The consume's distance from the break roll (EU 0x09AA1100 -> 0x09AA1218). */
 const CONSUME_FROM_ROLL = 0x118;
-
-const word = (buf: Buffer, at: number) => buf.readUInt32LE(at);
 
 export interface Kits {
   calls: HookCall[];

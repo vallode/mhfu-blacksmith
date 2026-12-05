@@ -30,14 +30,13 @@ import type { LoadedOverlay } from "../game/load.js";
 import type { HookCall } from "./game-hooks.js";
 import { findRendererGlobal } from "./hitboxes.js";
 import { findMonsterExterns } from "./monster-hp.js";
-import { codeSegment, jumpTarget } from "./mips.js";
+import { codeSegment, jumpTarget, word } from "./mips.js";
 
 /** The skills the game checks: Evade Distance Up, and the damage function's HG Earplug. */
 export const EVADE_SKILL = 0xbc;
 export const DAMAGE_SKILL = 0x5b;
 /** The damage function's `sh $2, 0x3B8($s2)` in the `has_skill` call's delay slot. */
 const DAMAGE_STORE = 0xa64203b8;
-const word = (buf: Buffer, at: number) => buf.readUInt32LE(at);
 
 export interface TacticianMoves {
   /** Hook 8's calls, in order: the damage check, then the evade checks. */
