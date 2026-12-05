@@ -189,7 +189,7 @@ That every movable large monster then changes area, on every multi-area map
 the quests put it on, was checked by running the EU disc's AI code with the
 blob, actions ending at once or after 1.5 seconds, not in a test (the tests
 have no game data). In the same runs without a bomb, most never left a
-fight. The leave times above are from those runs, not the game.
+fight.
 
 ## Elite monsters
 
