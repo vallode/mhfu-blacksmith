@@ -240,12 +240,16 @@ static void before_task(u8 *object) {
   last_step = (u8)step;
   if (step != STEP_PARTS || !armor_create(object)) return;
   if (new_view) {
-    /* Back from New Armor's list: the cursor on its row. */
+    /* Back from New Armor's list: the cursor on its row, or the last part's once nothing's new. */
     new_view = 0;
-    object[S_PART] = NEW_ROW;
+    object[S_PART] = new_armor ? NEW_ROW : PARTS - 1;
   }
   object[S_ROWS] = new_armor ? PARTS + 1 : PARTS;
   if (object[S_PART] != NEW_ROW) return;
+  if (!new_armor) {
+    object[S_PART] = PARTS - 1;
+    return;
+  }
   const u32 b = call(rf_tree_trigger, (u32)*rf_tree_pad, 0, 0) & 0xffff;
   const u32 confirm = rf_menu_confirm ? (u32)rf_menu_confirm : RF_BUTTON_CROSS;
   if (b & confirm) {

@@ -405,7 +405,8 @@ static u32 class_index(u32 type) {
 }
 /*
  * What's listed now, in both tables, and which classes have something new;
- * on the first visit, all of it taken as seen. Leaves the owned bits to build.
+ * on the first visit, all of it taken as seen. Leaves the owned bits the
+ * shown class's table's.
  */
 static void scan_new(void) {
   if (!new_on()) return;
@@ -443,6 +444,7 @@ static void scan_new(void) {
     }
   }
   ranged = was;
+  count_owned(); /* the shown class's table's again, for what reads them before it's built */
   data->new_seeded |= RF_NEW_WEAPONS;
 }
 

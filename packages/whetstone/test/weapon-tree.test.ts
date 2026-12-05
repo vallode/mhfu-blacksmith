@@ -1598,3 +1598,39 @@ test("new gear's finder: Armorcraft's builder, its part kinds and calls", () => 
     "this game's Armorcraft list doesn't match",
   );
 });
+
+test("new gear: SELECT's view improves from the weapon in the box, with a ranged weapon of the same ID there too", () => {
+  const s = smithy({ newGear: { seeded: 3 } });
+  // Hunter's Bow (ranged 3) in slot 1: Bone Blade, melee 3, isn't in the box.
+  s.cpu.setU8(SAVE + 0x548 + 12, 1);
+  s.cpu.setU8(SAVE + 0x548 + 13, KIND_RANGED);
+  s.cpu.setU16(SAVE + 0x548 + 14, 3);
+  s.frame(CROSS);
+  const f = s.frame(SELECT);
+  assert.deepEqual(
+    f.prints.filter((p) => NAMED.has(p)),
+    ["Buster Sword", "Steel Sword", "Bone Blade", "Lone Blade"],
+  );
+  s.frame(CROSS);
+  s.frame(CROSS);
+  assert.deepEqual([s.made, s.madeIn], [[4], [0]], "from the Iron Sword");
+});
+
+test("new gear: back from New Armor once its last piece is seen, the cursor's on Leggings", () => {
+  const { s } = armorcraft();
+  // Only the Helm is new.
+  s.cpu.setU8(SAVE + 0x666e0 + NEW_ARMOR, 0b1110);
+  s.frame();
+  s.cpu.setU8(OBJECT + 0x26, 5);
+  s.frame(CROSS);
+  assert.equal(s.cpu.u32(OBJECT + 0x48), 1);
+  s.frame(CIRCLE);
+  const f = s.frame();
+  assert.equal(s.cpu.u8(OBJECT + 0x26), 4);
+  assert.equal(seenBit(s, NEW_ARMOR, 0), 1);
+  assert.deepEqual(badges(f.placed), []);
+  assert.deepEqual(
+    f.placed.filter((p) => p.text === "New Armor").map((p) => p.colour),
+    [10],
+  );
+});

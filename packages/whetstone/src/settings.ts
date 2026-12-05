@@ -644,7 +644,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     key: "smithy.newGear",
     section: "Smithy menus",
     label: "New gear",
-    help: "A yellow NEW on what the smithy lists that you haven't looked at yet: Weaponcraft and Armorcraft, Create Armor, each armor part and piece, and in the weapon tree each new weapon and its class. Armorcraft's parts end with New Armor, a list of only the new pieces; in the weapon tree SELECT shows only the new weapons. The game lists gear once you've found its key materials, so new materials bring new gear.",
+    help: "A yellow NEW on what the smithy lists that you haven't looked at yet: Armorcraft, Create Armor, each armor part and piece, and with Weapon tree on, Weaponcraft and each new weapon and its class in the tree. Armorcraft's parts end with New Armor, a list of only the new pieces; in the weapon tree SELECT shows only the new weapons. The game lists gear once you've found its key materials, so new materials bring new gear.",
     type: { kind: "boolean" },
     default: true,
   },
