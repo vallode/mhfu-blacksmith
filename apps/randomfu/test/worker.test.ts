@@ -8,15 +8,40 @@ import { buildFixtureDisc } from "whetstone/test/fixtures.js";
 import { shimmed } from "../bundle.js";
 import type { Request, Response } from "../protocol.js";
 
-// Catches what only the browser build can get wrong, such as shared code reading a file the
-// fs shim doesn't have, as it loads or as it runs.
-test("the built worker loads and patches a disc without Node", async () => {
-  const bundle = await build({
+/** A script as the build bundles it, unminified. `entry` is relative to the app. */
+async function bundled(entry: string, globalName?: string): Promise<string> {
+  const result = await build({
     ...shimmed,
-    entryPoints: [fileURLToPath(new URL("../worker.ts", import.meta.url))],
+    entryPoints: [fileURLToPath(new URL(`../${entry}`, import.meta.url))],
+    globalName,
     write: false,
     logLevel: "silent",
   });
+  return result.outputFiles[0]!.text;
+}
+
+// A run only reads the files its settings and disc call for, so this goes by the code: every
+// file the worker's bundle can read has to be one the fs shim serves.
+test("the fs shim has every file the worker can read", async () => {
+  const code = await bundled("worker.ts");
+  const fs = vm.runInNewContext(`${await bundled("shims/fs.ts", "fs")};fs`, {}) as {
+    existsSync(path: string): boolean;
+  };
+  const reads = [...code.matchAll(/(?<!function )\breadFileSync\)?\(([^,)]*)/g)].map((m) => m[1]!);
+  assert.ok(reads.length > 0, "found no reads in the bundle");
+  for (const read of reads) {
+    // The path has to be a constant built from the module's folder, as `NAMES_PATH` is.
+    const value = code.match(new RegExp(`var ${read} = ([^;]*);`))?.[1];
+    assert.ok(value, `can't tell which file readFileSync(${read}) reads`);
+    const parts = [...value.matchAll(/"([^"]*)"/g)].map((m) => m[1]!);
+    const file = parts.filter((part) => !part.startsWith("file:")).join("/");
+    assert.ok(fs.existsSync(`/randomfu/${file}`), `shims/fs.ts doesn't serve ${file} (${read})`);
+  }
+});
+
+// Catches what only the browser build can get wrong as it loads or runs.
+test("the built worker loads and patches a disc without Node", async () => {
+  const code = await bundled("worker.ts");
   const disc = buildFixtureDisc();
   const iso = {
     size: disc.length,
@@ -32,7 +57,7 @@ test("the built worker loads and patches a disc without Node", async () => {
     },
   };
   // A bare context: none of Node's globals, only these of a browser worker's.
-  vm.runInNewContext(bundle.outputFiles[0]!.text, {
+  vm.runInNewContext(code, {
     self,
     FileReaderSync: class {
       readAsArrayBuffer = (slice: ArrayBuffer) => slice;
@@ -48,4 +73,8 @@ test("the built worker loads and patches a disc without Node", async () => {
   self.onmessage!({ data: { type: "run", iso, settings: defaultSettings("SEED"), options: {} } });
   const response = await replied;
   assert.equal(response.type, "done", response.type === "error" ? response.message : "");
+  assert.ok(
+    response.type === "done" && response.segments?.some((segment) => "data" in segment),
+    "the disc wasn't changed",
+  );
 });

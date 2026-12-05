@@ -10,11 +10,17 @@ import { fileURLToPath } from "node:url";
 const web = path.dirname(fileURLToPath(import.meta.url));
 const shim = (name: string) => path.join(web, "shims", name);
 
-export const shimmed = {
+/** What every script of the pages is built with. */
+export const browser = {
   bundle: true,
   format: "iife",
   platform: "browser",
   target: "es2022",
+} satisfies BuildOptions;
+
+/** The scripts that run the shared code: `browser`, and the shims. */
+export const shimmed = {
+  ...browser,
   inject: [shim("buffer-global.ts")],
   // The shared code finds its vendored files relative to its own module; any path will do,
   // since the fs shim serves them by name.

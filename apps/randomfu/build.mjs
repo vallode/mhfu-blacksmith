@@ -36,7 +36,7 @@ import {
   MARKER_SIZE,
   ON_ART_ALPHA,
 } from "whetstone/src/patches/node-map.js";
-import { shimmed } from "./bundle.ts";
+import { browser, shimmed } from "./bundle.ts";
 import { nodeMapPoints } from "./node-map-preview.ts";
 
 const web = path.dirname(fileURLToPath(import.meta.url));
@@ -68,11 +68,8 @@ function buildId() {
 mkdirSync(dist, { recursive: true });
 const buildIdJson = JSON.stringify(buildId());
 const browserBuild = {
+  ...browser,
   outdir: dist,
-  bundle: true,
-  format: "iife",
-  platform: "browser",
-  target: "es2022",
   minify: true,
   sourcemap: true,
   legalComments: "linked",
