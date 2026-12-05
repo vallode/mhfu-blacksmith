@@ -898,7 +898,16 @@ test("vertices by a base that isn't their own stay whole pixels", () => {
 
 test("the quest end's prompt keeps its size and place on a smaller HUD", () => {
   const HUD = 0x09a04ba0;
-  const externs = { rf_window: 0x0882fc50, rf_fill: 0x0882d8dc, rf_print: 0x088920a8 };
+  const externs = {
+    rf_window: 0x0882fc50,
+    rf_print: 0x088920a8,
+    rf_help_rect: 0x0893b16c,
+    rf_abandon_id: 0x77,
+    rf_menu_confirm: 0x4000,
+    rf_menu_back: 0x2000,
+    rf_sound: 0x08883988,
+    rf_sound_object: 0x08a62d8c,
+  };
   const prompt = (size: number) => {
     const g = game(true, 0, size, { objects: questEndObjects(), externs });
     g.load();
@@ -928,7 +937,7 @@ test("the quest end's prompt keeps its size and place on a smaller HUD", () => {
       cpu.setU8(PRINTER + 0x135, 1 + queued);
       return 0;
     });
-    // Over, in the banner, with time on the clock; SELECT isn't held.
+    // Over, in the banner, with time on the clock.
     cpu.setU8(HUD + 0x1220, 1);
     cpu.setU8(HUD + 0x1221, 2);
     cpu.setU32(HUD + 0x1930, 3600);

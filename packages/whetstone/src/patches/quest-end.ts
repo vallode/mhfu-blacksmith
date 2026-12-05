@@ -1,8 +1,9 @@
 /**
  * Ending a quest when the player wants to, on every disc: blob code
- * (`blob/quest-end.c`) on the quest frame, pad and HUD hooks. This checks
+ * (`blob/quest-end.c`) on the quest frame and HUD hooks, and the START menu's,
+ * whose Abandon Quest becomes End Quest once the quest is over. This checks
  * that the game's quest end is the one the blob steers, and finds what its
- * prompt is drawn with, per disc. The EBOOT isn't changed.
+ * prompt and help are drawn with, per disc. The EBOOT isn't changed.
  *
  * What the game does (EU addresses; JP's code is the same, 8 bytes earlier):
  *
@@ -10,9 +11,9 @@
  *   object's `+0x1220`) runs a state machine once a frame (EU 0x0886B0E0,
  *   called from `game_task`): its byte `+0` is the state, `+1` the step in
  *   it, and `+0x710` a countdown in frames (30 a second). State 0 is the
- *   hunt. A quest that is completed or runs out of time goes to state 1 (one
- *   failed by fainting doesn't: state 0 returns -1 when byte `+6` is 6, and
- *   the game goes back on its own):
+ *   hunt. A quest that is completed goes to state 1 (one failed by fainting
+ *   doesn't: state 0 returns -1 when byte `+6` is 6, and the game goes back on
+ *   its own; nor does a hunt that runs out of time, byte `+6` 5):
  *   - step 0 shows the end message and sets the countdown to 150 (5 s,
  *     the "Quest Complete" banner);
  *   - step 1 counts it down, then picks the wait from the quest's flags
@@ -23,13 +24,16 @@
  *     party (in single player at once) and moves on to the reward screen.
  *   The hunter keeps control while the countdowns run: that's the time to
  *   carve.
+ * - The START menu works through them, but greys Abandon Quest (its row 10)
+ *   and refuses it (EU 0x08849B6C, by the game's state, save `+0x2E`).
  */
 import { decodeObjects } from "../blob/link.js";
 import { QUEST_END_OBJECTS } from "../blob/quest-end-object.js";
-import type { Report } from "../report.js";
-import type { HookSites } from "./game-hooks.js";
+import type { LoaderFeature } from "../mods.js";
+import { MENU, type HookSites, type MenuSites } from "./game-hooks.js";
 import { findTextExterns } from "./hud-text.js";
 import { findUnique, maskImmediates } from "./mips.js";
+import { findHelpRect, findSoundExterns } from "./send-all.js";
 
 /**
  * State 1's steps 0 and 1 (EU 0x0886B324), from step 0's test of the quest's
@@ -58,14 +62,24 @@ const SIGNATURE = STEPS.map(stepMask);
 export function findQuestEndExterns(
   vanillaEboot: Buffer,
   sites: HookSites,
+  menus: readonly MenuSites[],
 ): Record<string, number> | string {
   const [steps] = findUnique(vanillaEboot, sites.segment, [SIGNATURE], stepMask);
   if (steps == null) return "this EBOOT's quest end doesn't match";
   const text = findTextExterns(vanillaEboot, sites);
   if (typeof text === "string") return text;
+  const helpRect = findHelpRect(vanillaEboot, sites.segment);
+  if (helpRect == null) return "this EBOOT's help bar doesn't match";
+  const sound = findSoundExterns(vanillaEboot, sites.segment);
+  if (typeof sound === "string") return sound;
+  const abandon = menus.find((m) => m.menu === MENU.quest)?.abandon;
+  if (!abandon) return "this EBOOT's Abandon Quest wasn't found";
   return {
+    rf_abandon_id: abandon,
+    rf_help_rect: helpRect,
+    rf_sound: sound.rf_sound!,
+    rf_sound_object: sound.rf_sound_object!,
     rf_window: text.rf_window!,
-    rf_fill: text.rf_fill!,
     rf_printer: text.rf_printer!,
     rf_print: text.rf_print!,
   };
@@ -73,8 +87,18 @@ export function findQuestEndExterns(
 
 export const questEndObjects = () => decodeObjects(QUEST_END_OBJECTS);
 
-export function questEndReport(): Report {
-  const note =
-    "After a quest there are two minutes to carve and gather; hold SELECT to go on to the rewards.";
-  return { title: "Quest end", notes: [note], lines: [], summary: `Quest end: ${note}` };
-}
+export const questEnd: LoaderFeature = {
+  title: "Quest end",
+  prepare: ({ game, sites, menus }) => {
+    if (typeof sites === "string") return sites;
+    const externs = findQuestEndExterns(game.eboot!, sites, menus);
+    if (typeof externs === "string") return externs;
+    const note =
+      "After a quest there are two minutes to carve and gather; START → End Quest → Yes goes on to the rewards.";
+    return {
+      objects: questEndObjects(),
+      externs,
+      report: { title: "Quest end", notes: [note], lines: [], summary: `Quest end: ${note}` },
+    };
+  },
+};

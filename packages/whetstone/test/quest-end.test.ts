@@ -10,7 +10,17 @@ import { BLOB_ISO_PATH } from "../src/patches/code-loader.js";
 import {
   GAUGES_SIGNATURE,
   HUD_UPDATE_SIGNATURE,
+  MENU_DRAW_SIGNATURE,
+  MENU_LABEL_SIGNATURE,
+  MENU_RUN_SIGNATURE,
+  MENU_SELECT_SIGNATURE,
   PAD_READ_SIGNATURE,
+  VILLAGE_DRAW_SIGNATURE,
+  VILLAGE_LABEL_SIGNATURE,
+  VILLAGE_LIST_SIGNATURE,
+  VILLAGE_RUN_SIGNATURE,
+  VILLAGE_SELECT_SIGNATURE,
+  findMenuSites,
   type HookSites,
 } from "../src/patches/game-hooks.js";
 import {
@@ -21,9 +31,11 @@ import {
   TEXT_SETTERS,
   WINDOW_SIGNATURE,
 } from "../src/patches/hud-text.js";
-import { codeSegment, jalTo } from "../src/patches/mips.js";
+import { ARROWS_SIGNATURE, BOX_SIGNATURE } from "../src/patches/menu.js";
+import { codeSegment, hi16, jalTo } from "../src/patches/mips.js";
 import { QUEST_REWARD_SIGNATURE } from "../src/patches/poogie-luck.js";
 import { findQuestEndExterns, questEndObjects, STEPS } from "../src/patches/quest-end.js";
+import { HELP_DRAW_SIGNATURE, REWARD_UPDATE_SIGNATURE } from "../src/patches/send-all.js";
 import { defaultWhetstoneSettings } from "../src/settings.js";
 import { buildFixtureDisc, patchInMemory } from "./fixtures.js";
 import { Cpu } from "./mips-cpu.js";
@@ -49,7 +61,20 @@ const AT = {
   rewardRoll: VADDR + 0x4800,
   calls: VADDR + 0x4c00,
   steps: VADDR + 0x5000,
+  help: VADDR + 0x5400,
+  helpRect: VADDR + 0x5800,
+  box: VADDR + 0x5c00,
+  arrows: VADDR + 0x6000,
+  menus: VADDR + 0x6400,
+  /** What the START menus' calls go to. */
+  menuCalls: VADDR + 0x7000,
+  menuIds: VADDR + 0x7800,
+  rewardUpdate: VADDR + 0x8000,
+  sound: VADDR + 0x8c00,
 };
+/** The quest menu's label IDs: Items to Abandon Quest, and the placeholder. */
+const MENU_IDS = Array.from({ length: 12 }, (_, k) => 0x6d + k);
+const ABANDON_ID = 0x77;
 
 /** JP's steps: EU's with its own addresses. */
 const JP_STEPS = STEPS.map((word, k) => {
@@ -89,17 +114,72 @@ function eboot(steps: readonly number[], onto: Buffer = Buffer.alloc(CODE + SIZE
   put(AT.rewardRoll + 0x40, QUEST_REWARD_SIGNATURE);
   put(AT.calls, [jalTo(AT.gauges), 0, jalTo(AT.rewardRoll), 0]);
   put(AT.steps, steps);
+  put(AT.help, HELP_DRAW_SIGNATURE);
+  put(AT.help + 0x25c, [0x3c100000 | hi16(AT.helpRect), 0x26100000 | (AT.helpRect & 0xffff)]);
+  // The reward screen's update, for the menus' sound.
+  put(AT.rewardUpdate, REWARD_UPDATE_SIGNATURE);
+  for (const [offset, word] of [
+    ...[[0x6c, 0x3c0208a6] as const, [0x70, 0x8c442d8c] as const, [0x8c, jalTo(AT.sound)] as const],
+    ...[
+      [0xf4, 0x3c0208a6] as const,
+      [0x14c, 0x8c442d80] as const,
+      [0x150, jalTo(AT.sound)] as const,
+    ],
+    ...[
+      [0x1a0, jalTo(AT.sound)] as const,
+      [0x1c0, 0x30624000] as const,
+      [0x1c8, 0x30622000] as const,
+    ],
+    ...[[0x260, 0x92830000] as const, [0x268, 0x10620000] as const, [0x270, 0xa2820000] as const],
+    ...[[0x72c, jalTo(AT.sound)] as const, [0x74c, jalTo(AT.sound)] as const],
+  ]) {
+    put(AT.rewardUpdate + offset, [word]);
+  }
+  put(AT.box, BOX_SIGNATURE);
+  put(AT.arrows, ARROWS_SIGNATURE);
+  // The START menus' code, 0x100 bytes each, with its calls.
+  const menu = (k: number, words: readonly number[], own: readonly [number, number][]) => {
+    put(AT.menus + k * 0x100, words);
+    for (const [offset, word] of own) put(AT.menus + k * 0x100 + offset, [word]);
+  };
+  const called = (k: number) => jalTo(AT.menuCalls + k * 0x40);
+  menu(0, MENU_LABEL_SIGNATURE, [
+    [0x0, 0x3c020000 | hi16(AT.menuIds)],
+    [0x8, 0x24420000 | (AT.menuIds & 0xffff)],
+    [0x24, called(0)],
+  ]);
+  menu(1, MENU_SELECT_SIGNATURE, [[0x10, called(1)]]);
+  put(AT.menuCalls + 0x40 + 8, [0x2c61000c]);
+  menu(2, MENU_RUN_SIGNATURE, [[0x4, called(2)]]);
+  menu(3, MENU_DRAW_SIGNATURE, [[0x24, called(3)]]);
+  menu(4, VILLAGE_LIST_SIGNATURE, []);
+  menu(5, VILLAGE_LABEL_SIGNATURE, [[0x10, called(5)]]);
+  menu(6, VILLAGE_SELECT_SIGNATURE, [
+    [0x8, 0x30624000],
+    [0x18, called(6)],
+  ]);
+  menu(7, VILLAGE_RUN_SIGNATURE, [[0, called(7)]]);
+  put(AT.menuCalls + 7 * 0x40 + 0x10, [0x2c41000d]);
+  menu(8, VILLAGE_DRAW_SIGNATURE, [[0x2c, called(8)]]);
+  MENU_IDS.forEach((id, k) => elf.writeUInt16LE(id, CODE + AT.menuIds - VADDR + k * 2));
   return elf;
 }
 
-const externsOf = (elf: Buffer) =>
-  findQuestEndExterns(elf, { segment: codeSegment(elf)!, pad: AT.pad } as unknown as HookSites);
+const externsOf = (elf: Buffer) => {
+  const segment = codeSegment(elf)!;
+  const menus = findMenuSites(elf, segment);
+  if (typeof menus === "string") return menus;
+  return findQuestEndExterns(elf, { segment, pad: AT.pad } as unknown as HookSites, menus);
+};
 
-test("the quest end steps are found, with what the prompt is drawn with, on EU and JP", () => {
+test("the quest end steps are found, with Abandon Quest and what the prompt is drawn with, on EU and JP", () => {
   for (const steps of [STEPS, JP_STEPS]) {
     assert.deepEqual(externsOf(eboot(steps)), {
+      rf_abandon_id: ABANDON_ID,
+      rf_help_rect: AT.helpRect,
+      rf_sound: AT.sound,
+      rf_sound_object: 0x08a62d8c,
       rf_window: AT.window,
-      rf_fill: AT.fill,
       rf_printer: 0x08a631a8,
       rf_print: AT.print,
     });
@@ -109,6 +189,19 @@ test("the quest end steps are found, with what the prompt is drawn with, on EU a
 test("an EBOOT without the game's quest end steps is left out", () => {
   assert.match(String(externsOf(eboot([]))), /quest end doesn't match/);
   assert.match(String(externsOf(eboot(OTHER_STEPS))), /quest end doesn't match/);
+});
+
+test("a help bar whose window isn't where it should be is left out", () => {
+  const at = CODE + AT.help + 0x25c - VADDR;
+  for (const [lui, addiu] of [
+    [0, 0], // other code
+    [0x3c1009a0, 0x26100000], // an address outside the EBOOT's code
+  ]) {
+    const elf = eboot(STEPS);
+    elf.writeUInt32LE(lui!, at);
+    elf.writeUInt32LE(addiu!, at + 4);
+    assert.match(String(externsOf(elf)), /help bar doesn't match/);
+  }
 });
 
 /** The fixture's game, with the code above in its EBOOT and overlays when `steps` is given. */
@@ -144,10 +237,10 @@ test("the quest end goes on every disc whose code matches, and the log says when
   };
   const on = await run(STEPS);
   assert.match(on.summary, /^Quest end: After a quest there are two minutes/);
-  assert.ok(on.blob?.includes("End quest"), "the prompt is in the blob");
+  assert.ok(on.blob?.includes("End Quest"), "the prompt is in the blob");
   const other = await run(OTHER_STEPS);
   assert.match(other.summary, /not applied \(this EBOOT's quest end doesn't match\)/);
-  assert.ok(!other.blob?.includes("End quest"));
+  assert.ok(!other.blob?.includes("End Quest"));
   // The fixture's own EBOOT has none of the game's code.
   assert.match((await run()).summary, /^Quest end: not applied/);
 });
@@ -158,7 +251,12 @@ const BLOB = 0x09d65500;
 const SAVE = 0x09999c60;
 const PAUSE = SAVE + 0x6af1a;
 const HUD = 0x09a04ba0;
+/** The START menu: open, its state (0 the list, 1 an entry running) and cursor; the help bar's flags and message. */
 const MENU_OPEN = HUD + 0x52d;
+const MENU_STATE = HUD + 0x57c;
+const MENU_CURSOR = HUD + 0x57d;
+const HELP_SHOWS = HUD + 0x5e8;
+const HELP_MESSAGE = HUD + 0x5fc;
 /** Bit 1 hides the gauges. */
 const HUD_FLAGS = HUD + 0x1194;
 /** The quest, in the HUD object: its state, step, flags and countdown. */
@@ -166,44 +264,122 @@ const QUEST = HUD + 0x1220;
 const STEP = QUEST + 1;
 const FLAGS = QUEST + 0x28;
 const COUNTDOWN = QUEST + 0x710;
-const CTRL = 0x09ffe000;
 const PRINTER = 0x08a70000;
 const PRINTER_GLOBAL = 0x08a631a8;
 const WINDOW = 0x0882fc50;
-const FILL = 0x0882d8dc;
 const PRINT = 0x088920a8;
-const SELECT = 1;
-const CIRCLE = 0x2000;
+const HELP_RECT = 0x0893b16c;
+const SOUND = 0x08883988;
+const SOUND_OBJECT = 0x08a62d8c;
 const HUNT = 0x2;
 const TREASURE = 0x80012;
+/** A `struct rf_menu`, the stack's, and the game's functions it names. */
+const CALL = 0x09ffd000;
+const COLOUR = 0x09ffd100;
+const GAME_CALL = 0x08848000;
+const LABEL_CALL = 0;
+const SELECT_CALL = 1;
+const RUN_CALL = 2;
+const DRAW_CALL = 3;
+const ABANDON = 10;
+const CROSS = 0x4000;
+const CIRCLE = 0x2000;
+const START = 8;
+const LEFT = 0x80;
+const RIGHT = 0x20;
 
 /**
- * The blob, and a frame of the game: the pad, the HUD, then the quest's state 1 as the game runs it.
+ * The blob, and a frame of the game: the HUD, then the quest's state 1 as the game runs it.
  * `hud.on` is whether the HUD is drawn: the game skips its hook when it isn't.
  */
-function game(flags = HUNT) {
+function game(flags = HUNT, confirm = CROSS) {
+  const back = CROSS + CIRCLE - confirm;
   const runtime = RUNTIME_OBJECTS.map((o) => ({
     name: o.name,
     data: Buffer.from(o.base64, "base64"),
   }));
   const blob = linkBlob([...runtime, ...questEndObjects()], BLOB, {
     rf_window: WINDOW,
-    rf_fill: FILL,
     rf_print: PRINT,
     rf_printer: PRINTER_GLOBAL,
+    rf_help_rect: HELP_RECT,
+    rf_abandon_id: ABANDON_ID,
+    rf_menu_confirm: confirm,
+    rf_menu_back: back,
+    rf_sound: SOUND,
+    rf_sound_object: SOUND_OBJECT,
   });
   const cpu = new Cpu();
   cpu.write(BLOB, blob.image);
   cpu.setU32(PRINTER_GLOBAL, PRINTER);
   cpu.setU32(FLAGS, flags);
   const texts: string[] = [];
-  let bar = 0;
   let windows = 0;
-  cpu.native.set(WINDOW, () => (windows++, 0));
-  cpu.native.set(FILL, (c) => ((bar = c.reg[7]!), 0)); // its width
+  const helps: string[] = [];
+  const questions: string[] = [];
+  let sounds = 0;
+  cpu.native.set(SOUND, () => (sounds++, 0));
+  cpu.native.set(WINDOW, (c) => {
+    const text = c.reg[6]! >>> 0;
+    if (c.reg[5]! >>> 0 === HELP_RECT) helps.push(c.string(text));
+    else if (text) questions.push(c.string(text));
+    else windows++;
+    return 0;
+  });
   cpu.native.set(PRINT, (c) => (texts.push(c.string(c.reg[8]! >>> 0)), 0));
+  /** The menu's state and help message, as the game's own layer draw sees them. */
+  const drawn: { state: number; message: number }[] = [];
+  cpu.native.set(GAME_CALL, (c) => {
+    drawn.push({ state: c.u8(MENU_STATE), message: c.u16(HELP_MESSAGE) });
+    return 0;
+  });
   const hook = (n: number, arg: number) => cpu.call(blob.symbols.get(`rf_hook${n}`)!, [arg]);
   cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  /** A call of the START menu's hook: its result, or null when it's left to the game. */
+  const menuCall = (site: number, ...args: number[]) => {
+    [0, 1, 2, 3].forEach((k) => cpu.setU32(CALL + k * 4, args[k] ?? 0));
+    cpu.setU32(CALL + 16, COLOUR);
+    cpu.setU32(CALL + 24, site);
+    cpu.setU32(CALL + 28, GAME_CALL);
+    cpu.setU32(CALL + 32, 0);
+    hook(8, CALL);
+    return cpu.u32(CALL + 32) ? cpu.u32(CALL + 36) | 0 : null;
+  };
+  /** The row's label and colour, or null when it's the game's own. */
+  const label = (id: number, menu = 0) => {
+    cpu.setU8(COLOUR, 0xa);
+    const text = menuCall(menu * 4 + LABEL_CALL, 0, id);
+    return text === null ? null : { text: cpu.string(text >>> 0), colour: cpu.u8(COLOUR) };
+  };
+  /** The menu's input, as the game's: what its list and a running entry do with `buttons`. */
+  const input = (buttons: number) => {
+    const cursor = cpu.u8(MENU_CURSOR);
+    if (cpu.u8(MENU_STATE) === 0) {
+      cpu.setU16(HELP_MESSAGE, cursor);
+      if (buttons & confirm) {
+        // Left to the game, Abandon Quest opens in a hunt and is refused after it.
+        const result = menuCall(SELECT_CALL, HUD, cursor) ?? (cpu.u8(QUEST) ? -1 : 0);
+        if (result === 0) cpu.setU8(MENU_STATE, 1);
+        return result;
+      }
+      if (buttons & (back | START)) close();
+      return 0;
+    }
+    const result = menuCall(RUN_CALL, HUD, cursor, buttons) ?? (cpu.u8(QUEST) ? START : 0);
+    if (result & START) close();
+    else if (result & back) open();
+    return result;
+  };
+  const open = () => {
+    cpu.setU8(MENU_OPEN, 1);
+    cpu.setU8(MENU_STATE, 0);
+    cpu.setU32(HELP_SHOWS, 4);
+  };
+  const close = () => {
+    cpu.setU8(MENU_OPEN, 0);
+    cpu.setU8(MENU_STATE, 0);
+    cpu.setU32(HELP_SHOWS, 0);
+  };
   const messages: number[] = [];
   const hud = { on: true };
   const state1 = () => {
@@ -227,20 +403,23 @@ function game(flags = HUNT) {
       cpu.setU8(STEP, 0);
     }
   };
-  /** A frame with `buttons` down; what the game gets of them, and what's drawn. */
+  /** A frame with `buttons` pressed in the menu, if it's open; what's drawn. */
   const frame = (buttons = 0) => {
-    cpu.setU32(CTRL + 4, buttons);
-    texts.length = bar = windows = 0;
-    hook(2, CTRL);
+    texts.length = helps.length = questions.length = drawn.length = windows = sounds = 0;
     hook(0, HUD);
+    if (cpu.u8(MENU_OPEN)) input(buttons);
+    if (cpu.u8(MENU_OPEN) && menuCall(DRAW_CALL, HUD) === null) cpu.call(GAME_CALL, [HUD]);
     if (hud.on) hook(1, HUD);
     if (!cpu.u8(PAUSE)) state1();
-    return { buttons: cpu.u32(CTRL + 4), texts: [...texts], bar, windows };
+    return {
+      ...{ texts: [...texts], windows, sounds },
+      ...{ helps: [...helps], questions: [...questions], drawn: [...drawn] },
+    };
   };
-  /** Frames until the rewards, with `buttons` down; 0 if it's still waiting after `most`. */
-  const until = (most: number, buttons = 0) => {
+  /** Frames until the rewards; 0 if it's still waiting after `most`. */
+  const until = (most: number) => {
     for (let n = 1; n <= most; n++) {
-      frame(buttons);
+      frame();
       if (cpu.u8(QUEST) === 2) return n;
     }
     return 0;
@@ -249,14 +428,22 @@ function game(flags = HUNT) {
     cpu.setU8(QUEST, 1);
     cpu.setU8(STEP, 0);
   };
-  return { cpu, frame, until, end, messages, hud };
+  return { cpu, frame, until, end, open, close, label, menuCall, messages, hud };
 }
 
-test("a hunt under way shows nothing and leaves SELECT to the game", () => {
+test("a hunt under way shows nothing and leaves Abandon Quest to the game", () => {
   const g = game();
+  g.cpu.setU8(MENU_CURSOR, 3);
   for (let n = 0; n < 60; n++) {
-    const f = g.frame(SELECT);
-    assert.deepEqual(f, { buttons: SELECT, texts: [], bar: 0, windows: 0 });
+    const { texts, windows, helps, drawn } = g.frame();
+    assert.deepEqual([texts, windows, helps, drawn], [[], 0, [], []]);
+  }
+  assert.equal(g.cpu.u8(MENU_CURSOR), 3);
+  g.cpu.setU8(MENU_CURSOR, ABANDON);
+  g.open();
+  assert.equal(g.label(ABANDON_ID), null);
+  for (const site of [SELECT_CALL, RUN_CALL, DRAW_CALL]) {
+    assert.equal(g.menuCall(site, HUD, ABANDON, CROSS), null);
   }
   assert.equal(g.cpu.u8(QUEST), 0);
 });
@@ -264,6 +451,7 @@ test("a hunt under way shows nothing and leaves SELECT to the game", () => {
 test("a finished quest waits two minutes, without the game's message", () => {
   for (const flags of [HUNT, 0x80002]) {
     const g = game(flags);
+    g.frame();
     g.end();
     const frames = g.until(4000);
     assert.ok(frames >= 3600 && frames <= 3603, `${frames} frames`);
@@ -273,57 +461,147 @@ test("a finished quest waits two minutes, without the game's message", () => {
 
 test("the prompt names the button and counts the time left", () => {
   const g = game();
+  g.frame();
   g.end();
   g.frame();
-  const { texts, windows, bar } = g.frame();
-  assert.deepEqual(texts, ["Hold ~B07 ~C05End quest~C00", "2:00"]);
-  assert.deepEqual([windows, bar], [1, 0]);
+  const { texts, windows } = g.frame();
+  assert.deepEqual(texts, ["~B06 ~C05End Quest~C00", "2:00"]);
+  assert.equal(windows, 1);
   for (let n = 0; n < 1700; n++) g.frame();
   assert.equal(g.frame().texts[1], "1:04");
 });
 
-test("holding SELECT for a second ends it, the bar filling and the kick held back", () => {
+test("once it's over, the START menu's Abandon Quest is End Quest, and only that row", () => {
   const g = game();
   g.end();
-  for (let n = 0; n < 60; n++) g.frame();
-  let last = 0;
-  for (let n = 1; n < 30; n++) {
-    const f = g.frame(SELECT | CIRCLE);
-    assert.equal(f.buttons, CIRCLE, "only SELECT is kept from the game");
-    assert.ok(f.bar >= last, "the bar only grows");
-    last = f.bar;
+  g.frame();
+  g.open();
+  assert.deepEqual(g.label(ABANDON_ID), { text: "End Quest", colour: 0 });
+  for (const id of MENU_IDS) if (id !== ABANDON_ID) assert.equal(g.label(id), null);
+  assert.equal(g.label(ABANDON_ID, 1), null, "the village's menu is the game's");
+  for (const row of [0, 5, 9, 11]) {
+    assert.equal(g.menuCall(SELECT_CALL, HUD, row), null);
+    assert.equal(g.menuCall(RUN_CALL, HUD, row, CROSS), null);
+    g.cpu.setU8(MENU_CURSOR, row);
+    assert.equal(g.menuCall(DRAW_CALL, HUD), null);
   }
-  assert.ok(last > 150);
-  assert.equal(g.cpu.u8(QUEST), 1);
-  assert.equal(g.until(3, SELECT), 1);
-  assert.equal(g.frame(SELECT).buttons, 0, "still held back on the way to the rewards");
-  assert.deepEqual(g.frame(0), { buttons: 0, texts: [], bar: 0, windows: 0 });
-  assert.equal(g.frame(SELECT).buttons, SELECT);
 });
 
-test("a press let go before it ends the quest is still a kick", () => {
+const NO_CHOSEN = " Yes    ~C02[No]~C00";
+const YES_CHOSEN = "~C02[Yes]~C00    No ";
+
+test("START opens on End Quest, which asks first, and Yes goes on to the rewards", () => {
+  for (const confirm of [CROSS, CIRCLE]) {
+    const g = game(HUNT, confirm);
+    g.cpu.setU8(MENU_CURSOR, 3);
+    g.end();
+    for (let n = 0; n < 60; n++) g.frame();
+    assert.equal(g.cpu.u8(MENU_CURSOR), ABANDON);
+    g.open();
+    const list = g.frame();
+    assert.deepEqual(list.helps, ["Finish the quest now and\ngo on to the rewards."]);
+    assert.deepEqual(list.drawn, [{ state: 0, message: 0xffff }], "without the game's help");
+    assert.equal(g.cpu.u16(HELP_MESSAGE), ABANDON);
+    const asked = g.frame(confirm);
+    assert.deepEqual(asked.drawn, [{ state: 2, message: 0xffff }], "without the game's question");
+    assert.deepEqual(asked.helps, []);
+    assert.equal(asked.questions.length, 1);
+    assert.deepEqual(asked.texts, ["~C05End Quest~C00", NO_CHOSEN]);
+    assert.equal(g.cpu.u8(MENU_STATE), 1);
+    for (let n = 0; n < 60; n++) g.frame();
+    assert.equal(g.cpu.u8(QUEST), 1, "it waits for an answer");
+    const yes = g.frame(LEFT);
+    assert.deepEqual([yes.texts[1], yes.sounds], [YES_CHOSEN, 1]);
+    assert.equal(g.frame(LEFT).sounds, 0, "already there");
+    g.frame(confirm);
+    assert.equal(g.cpu.u8(MENU_OPEN), 0, "the menu closes");
+    assert.equal(g.until(3), 1);
+    g.frame();
+    assert.equal(g.cpu.u8(MENU_CURSOR), 3, "and the cursor goes back");
+    assert.equal(g.label(ABANDON_ID), null);
+  }
+});
+
+test("No and the back button go back to the list, START closes the menu, and the quest goes on", () => {
+  for (const confirm of [CROSS, CIRCLE]) {
+    const back = CROSS + CIRCLE - confirm;
+    const g = game(HUNT, confirm);
+    g.end();
+    g.frame();
+    g.open();
+    for (const answer of [[confirm], [back], [LEFT, back], [LEFT, RIGHT, confirm]]) {
+      g.frame(confirm);
+      assert.equal(g.frame().texts[1], NO_CHOSEN, "from No each time");
+      for (const button of answer) g.frame(button);
+      assert.equal(g.cpu.u8(MENU_OPEN), 1);
+      assert.equal(g.cpu.u8(MENU_STATE), 0);
+      assert.equal(g.frame().helps.length, 1);
+    }
+    g.frame(confirm);
+    g.frame(START);
+    assert.equal(g.cpu.u8(MENU_OPEN), 0);
+    assert.equal(g.until(300), 0);
+  }
+});
+
+test("the wait running out with the question up goes on to the rewards", () => {
   const g = game();
+  g.end();
+  g.frame();
+  g.frame();
+  g.open();
+  g.frame(CROSS);
+  g.cpu.setU32(COUNTDOWN, 5);
+  assert.equal(g.until(10), 5);
+  g.frame();
+  assert.equal(g.cpu.u8(MENU_OPEN), 0, "the game closes it");
+});
+
+test("the menu opens on End Quest each time, and the player's own place is kept for after", () => {
+  const g = game();
+  g.end();
+  g.frame();
+  for (const row of [4, 7]) {
+    g.open();
+    g.cpu.setU8(MENU_CURSOR, row);
+    g.frame();
+    assert.equal(g.cpu.u8(MENU_CURSOR), row, "not while it's open");
+    g.frame(START);
+    g.frame();
+    assert.equal(g.cpu.u8(MENU_CURSOR), ABANDON);
+  }
+  assert.equal(g.until(300), 0);
+  g.cpu.setU8(QUEST, 2);
+  g.frame();
+  assert.equal(g.cpu.u8(MENU_CURSOR), 7);
+});
+
+test("Abandon Quest's question, open as the quest ends, is the game's to close", () => {
+  const g = game();
+  g.cpu.setU8(MENU_CURSOR, ABANDON);
+  g.open();
+  g.frame(CROSS);
+  assert.equal(g.cpu.u8(MENU_STATE), 1);
+  g.end();
+  const { helps, drawn } = g.frame(CROSS);
+  assert.deepEqual([helps, drawn], [[], []]);
+  assert.equal(g.cpu.u8(MENU_OPEN), 0);
+  assert.equal(g.until(300), 0, "and it doesn't end the quest");
+});
+
+test("a menu that was open as the quest ended has its cursor moved once it's closed", () => {
+  const g = game();
+  g.cpu.setU8(MENU_CURSOR, 2);
+  g.open();
   g.end();
   for (let n = 0; n < 10; n++) g.frame();
-  for (const frames of [1, 4, 15, 29]) {
-    for (let n = 0; n < frames; n++) assert.equal(g.frame(SELECT).buttons, 0);
-    assert.deepEqual(
-      [0, 0, 0].map(() => g.frame().buttons),
-      [SELECT, SELECT, 0],
-      `${frames} frames`,
-    );
-  }
-  assert.equal(g.until(60), 0, "and none of them ended it");
+  assert.equal(g.cpu.u8(MENU_CURSOR), 2);
+  g.close();
+  g.frame();
+  assert.equal(g.cpu.u8(MENU_CURSOR), ABANDON);
 });
 
-test("SELECT already down when the quest ends doesn't count", () => {
-  const g = game();
-  g.frame(SELECT);
-  g.end();
-  assert.equal(g.until(90, SELECT), 0);
-});
-
-test("the START menu, the pause and hidden gauges hide the prompt and keep SELECT from ending it", () => {
+test("the START menu, the pause and hidden gauges hide the prompt", () => {
   for (const [flag, on] of [
     [MENU_OPEN, 1],
     [PAUSE, 1],
@@ -333,9 +611,9 @@ test("the START menu, the pause and hidden gauges hide the prompt and keep SELEC
     g.end();
     for (let n = 0; n < 10; n++) g.frame();
     g.cpu.setU8(flag, on);
-    g.frame();
     for (let n = 0; n < 60; n++) {
-      assert.deepEqual(g.frame(SELECT), { buttons: SELECT, texts: [], bar: 0, windows: 0 });
+      const { texts, windows } = g.frame();
+      assert.deepEqual([texts, windows], [[], 0]);
     }
     g.cpu.setU8(flag, 0);
     g.frame();
@@ -343,6 +621,15 @@ test("the START menu, the pause and hidden gauges hide the prompt and keep SELEC
     assert.equal(g.cpu.u8(QUEST), 1);
   }
 });
+
+/** Ends the quest from the menu: frames from opening it to the rewards. */
+function endFromMenu(g: ReturnType<typeof game>): number {
+  g.open();
+  g.frame(CROSS);
+  g.frame(LEFT);
+  g.frame(CROSS);
+  return 3 + g.until(60);
+}
 
 test("a Treasure Hunting quest keeps the game's wait, its time to deliver, and can end early", () => {
   const g = game(TREASURE);
@@ -355,10 +642,10 @@ test("a Treasure Hunting quest keeps the game's wait, its time to deliver, and c
   const early = game(TREASURE);
   early.end();
   early.frame();
-  assert.equal(early.until(60, SELECT), 30);
+  assert.equal(endFromMenu(early), 4);
 });
 
-test("with the HUD off, the game's own message and wait run, and SELECT still ends it", () => {
+test("with the HUD off, the game's own message and wait run, and End Quest still ends it", () => {
   for (const [flags, wait] of [
     [HUNT, 1800],
     [0x80002, 600],
@@ -374,7 +661,7 @@ test("with the HUD off, the game's own message and wait run, and SELECT still en
   early.hud.on = false;
   early.end();
   early.frame();
-  assert.equal(early.until(60, SELECT), 30);
+  assert.equal(endFromMenu(early), 4);
 });
 
 test("the HUD coming back during the banner brings the prompt, two minutes from the quest's end", () => {
@@ -394,9 +681,10 @@ test("the next quest starts over", () => {
   const g = game();
   g.end();
   g.frame();
-  assert.equal(g.until(60, SELECT), 30);
+  assert.equal(endFromMenu(g), 4);
   g.cpu.setU8(QUEST, 0);
   for (let n = 0; n < 5; n++) g.frame();
   g.end();
   assert.equal(g.until(300), 0);
+  assert.equal(g.cpu.u8(MENU_CURSOR), ABANDON);
 });
