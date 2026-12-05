@@ -63,6 +63,7 @@ export interface WhetstoneSettings {
   "guild.perks": boolean;
   "hall.meals": boolean;
   "hall.equipment": boolean;
+  "hall.smithy": boolean;
   "monsterList.bestiary": boolean;
   "boot.skip": "normal" | "title" | "village";
 }
@@ -588,6 +589,14 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     section: "Guild Hall",
     label: "Change Equipment in the hall",
     help: "The Gathering Hall's Item Box gets the house's Change Equipment, so weapon and armor can be changed without going home.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "hall.smithy",
+    section: "Guild Hall",
+    label: "Smithy in the hall",
+    help: "The crate at the front of the Gathering Hall, by the big table, opens the smithy's menu (Weaponcraft, Armorcraft, Decorations) so you can craft and improve without going to the village. Its button prompt reads as the Item Box's. The hall's Item Box is as it was.",
     type: { kind: "boolean" },
     default: true,
   },

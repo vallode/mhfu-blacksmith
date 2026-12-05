@@ -69,6 +69,7 @@ import {
 import { harvestAll } from "./patches/harvest.js";
 import { type Perks, perksObjects, perksReport, preparePerks } from "./patches/perks.js";
 import { hallMeals } from "./patches/hall-meals.js";
+import { hallSmithy } from "./patches/hall-smithy.js";
 import { attackHitboxes } from "./patches/hitboxes.js";
 import { bestiary } from "./patches/bestiary.js";
 import { mitigation } from "./patches/mitigation.js";
@@ -239,7 +240,7 @@ const MENU_FEATURES = {
     sharpnessEdge,
   ],
   /** After them, but for the Guild perks' report, which is last. */
-  last: [hallMeals, bestiary],
+  last: [hallMeals, hallSmithy, bestiary],
 } satisfies Record<string, readonly LoaderFeature[]>;
 type MenuGroup = keyof typeof MENU_FEATURES;
 
@@ -703,6 +704,9 @@ export function applyMods(
       if (targetCamera) calls.push(...targetCamera.calls);
       addCalls(improvePips);
       addCalls(hallMeals);
+      // hall-smithy.c knows its calls by their target: the town's frame, the point search, the
+      // talk's begin, the cursor's two sounds and the exit's camera.
+      addCalls(hallSmithy);
       addCalls(harvestAll);
       addCalls(bulkCombine);
       // weapon-tree.c knows its calls by their target.
