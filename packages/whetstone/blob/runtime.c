@@ -72,6 +72,7 @@ __attribute__((weak)) void rf_two_comrades_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_colour_blind_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_silhouette_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_new_gear_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_area_exits_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_weapon_tree_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_gather_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_favorites_init(u32 reason, u8 *save);
@@ -190,6 +191,7 @@ void rf_init(u32 reason, u8 *save, u8 *blob) {
   if (rf_new_gear_init) rf_new_gear_init(reason, save);
   if (rf_weapon_tree_init) rf_weapon_tree_init(reason, save);
   if (rf_silhouette_init) rf_silhouette_init(reason, save);
+  if (rf_area_exits_init) rf_area_exits_init(reason, save);
   if (rf_sharpness_edge_init) rf_sharpness_edge_init(reason, save);
   /* After the improve pips, which draw the smithy's grid first. */
   if (rf_favorites_init) rf_favorites_init(reason, save);

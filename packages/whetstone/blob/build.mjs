@@ -60,6 +60,7 @@ const BLOBS = {
   lightSensitivity: [["light-sensitivity.c"], "src/blob"],
   twoComrades: [["two-comrades.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
   colourBlind: [["colour-blind.c"], "src/blob"],
+  areaExits: [["area-exits.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
   silhouette: [["silhouette.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
   linkTest: [["link-test.c"], "test"],
   demo: [["test/demo.c"], "test"],
