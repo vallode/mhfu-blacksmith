@@ -124,6 +124,8 @@ struct rf_save_data {
   u8 silhouette;
   /* Sharpness edge (sharpness-edge.c): off 0 or on 1, + 1 */
   u8 sharpness_edge;
+  /* At Ease (perks-calm.c): 1 once owned. Its place in the chart is past `perks`' bits */
+  u8 at_ease;
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 

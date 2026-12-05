@@ -371,7 +371,7 @@ export function preparePerks(
   );
   const vitalsCalls = typeof vitals === "string" ? [] : vitals.calls;
   if (typeof vitals === "string") {
-    notes.push(`The Vitals gauges aren't in: ${vitals}.`);
+    notes.push(`The Vitals gauges and At Ease aren't in: ${vitals}.`);
     Object.assign(externs, VITALS_OFF);
   } else {
     Object.assign(externs, vitals.externs);
