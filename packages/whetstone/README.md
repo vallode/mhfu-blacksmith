@@ -139,6 +139,7 @@ Several mods run as blob code on the code loader (see "Code loader").
 | [`hud.damageNumbers`](docs/hud.md#damage-numbers)                     | off      | Numbers at the part each of your hits strikes: `total` or `split` element                                                                                  |
 | [`hud.attackHitboxes`](docs/hud.md#attack-hitboxes)                   | off      | Shade every monster attack that can hit right now, over the scene                                                                                          |
 | [`hud.silhouette`](docs/hud.md#hunter-silhouette)                     | `off`    | Your hunter shows faintly where something solid hides them: `white`, `blue`, `green`, `gold` or `red`                                                      |
+| [`hud.sharpnessEdge`](docs/hud.md#sharpness-edge)                     | `false`  | The blade's edge shows how much of the current sharpness colour is left                                                                                    |
 | [`hud.size`](docs/hud.md#hud-size)                                    | `100`    | The quest's health, sharpness, name and item bar at `75` or `50` percent of their size                                                                     |
 | [`hud.minimapSize`](docs/hud.md#minimap-size)                         | `100`    | The quest's minimap at `75` or `50` percent of its size, in the top right corner                                                                           |
 | [`elites.enabled`](docs/monsters.md#elite-monsters)                   | off      | Some large monsters are stronger elites, and their quests pay more                                                                                         |
@@ -191,7 +192,7 @@ Each option links to its section, which says what it does in detail and what
 was found in the game files for it. The pages, and the sections on them:
 
 - [Camera](docs/camera.md): Target camera; Photo mode
-- [HUD and area map](docs/hud.md): Monster health; Damage numbers; HUD size; Minimap size; Attack hitboxes; Hunter silhouette; Nodes on the map; Paint
+- [HUD and area map](docs/hud.md): Monster health; Damage numbers; HUD size; Minimap size; Attack hitboxes; Hunter silhouette; Sharpness edge; Nodes on the map; Paint
 - [START menu, buttons and accessibility](docs/start-menu.md): The START menu entry; Button icons; Light sensitivity mode; Colour-blind mode
 - [The hunter](docs/hunter.md): Element by motion value; Damage mitigation; Face, gender and voice; Hide helmet
 - [Monsters](docs/monsters.md): Monster aggression; Monster reach; Monster combos; Khezu hunts by scent; Elite monsters; Monster List; Bestiary

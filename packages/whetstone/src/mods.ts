@@ -103,6 +103,7 @@ import { lightSensitivity } from "./patches/light-sensitivity.js";
 import { colourBlind } from "./patches/colour-blind.js";
 import { poogieObjects, preparePoogieLuck } from "./patches/poogie-luck.js";
 import { questEnd } from "./patches/quest-end.js";
+import { sharpnessEdge } from "./patches/sharpness-edge.js";
 import { silhouette } from "./patches/silhouette.js";
 import { sendAll } from "./patches/send-all.js";
 import {
@@ -238,6 +239,7 @@ const MENU_FEATURES = {
     mitigation,
     silhouette,
     easyGathering,
+    sharpnessEdge,
   ],
   /** After them, but for the Guild perks' report, which is last. */
   last: [hallMeals, hallSmithy, bestiary],
@@ -721,6 +723,8 @@ export function applyMods(
       // silhouette.c knows its call by its target.
       addCalls(silhouette);
       addCalls(easyGathering);
+      // sharpness-edge.c knows its call by its target.
+      addCalls(sharpnessEdge);
       addCalls(favorites);
       if (perks) {
         externs.rf_perks_site = FIRST_CALL_SITE + calls.length;
