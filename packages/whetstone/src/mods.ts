@@ -112,6 +112,7 @@ import { sharpnessEdge } from "./patches/sharpness-edge.js";
 import { areaExits } from "./patches/area-exits.js";
 import { silhouette } from "./patches/silhouette.js";
 import { endlessHunt } from "./patches/endless.js";
+import { overrun } from "./patches/overrun.js";
 import { sendAll } from "./patches/send-all.js";
 import {
   prepareRewardColors,
@@ -182,6 +183,8 @@ export interface FeatureContext {
   reports: Report[];
   /** `ModsOptions.endlessTest`. */
   endlessTest: boolean;
+  /** `ModsOptions.overrunTest`. */
+  overrunTest: boolean;
 }
 
 /**
@@ -240,6 +243,7 @@ const MENU_FEATURES = {
   middle: [
     questEnd,
     endlessHunt,
+    overrun,
     weaponTree,
     newGear,
     improvePips,
@@ -286,6 +290,8 @@ export interface ModsOptions {
   pactTest?: boolean;
   /** For testing in game: the endless hunts are first on the Village Chief's 6★ board (easier to reach than the Guild's), roll their rewards four times and every monster's once. */
   endlessTest?: boolean;
+  /** For testing in game: Overrun by -dromes is first on the Village Chief's 6★ board. */
+  overrunTest?: boolean;
   /** A randomizer's own late patches (randomfu's guides), run before the area map, paint, Monster List and button icons. */
   late?: () => Report[];
 }
@@ -347,6 +353,7 @@ export function applyMods(
   // Whether the Hunter's Pact went in, for its test note.
   let pactIn = false;
   let endlessIn = false;
+  let overrunIn = false;
   // Whether aggression's shorter pauses went in with the blob, or why not.
   let pausesWhy: string | null = "the code loader didn't go in";
   // Why its quicker recoveries didn't go in where the shorter pauses did.
@@ -392,6 +399,7 @@ export function applyMods(
         box: externs.rf_box ?? 0,
         reports,
         endlessTest: options.endlessTest ?? false,
+        overrunTest: options.overrunTest ?? false,
       });
       if (typeof part === "string") {
         if (isOn(feature)) reports.push(notApplied(feature.title, part));
@@ -610,6 +618,10 @@ export function applyMods(
       }
     }
     addMenuFeatures("middle");
+    if (menuParts.has(overrun)) {
+      externs.rf_overrun_test = options.overrunTest ? 2 : 1;
+      overrunIn = true;
+    }
     if (menuParts.has(endlessHunt)) {
       externs.rf_endless_test = options.endlessTest ? 2 : 1;
       endlessIn = true;
@@ -1099,6 +1111,11 @@ export function applyMods(
   if (options.endlessTest && endlessIn) {
     testing.push(
       "Endless test: the endless hunts are first on the Village Chief's 6★ board and roll their rewards four times, and every monster's once. This disc is not for play.",
+    );
+  }
+  if (options.overrunTest && overrunIn) {
+    testing.push(
+      "Overrun test: Overrun by -dromes is first on the Village Chief's 6★ board. This disc is not for play.",
     );
   }
   if (pactIn && options.pactTest) {

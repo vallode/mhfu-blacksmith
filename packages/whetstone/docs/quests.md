@@ -171,6 +171,54 @@ For testing, `endlessTest` puts the three first on the Village Chief's 6★
 board (`level6.mib`), rolls their rewards four times as often and rolls
 every monster's rewards once more at the end, to fill the big grid.
 
+## Overrun by -dromes
+
+`quests.overrun` adds Overrun by -dromes to the Guild's Low Rank 3★ board
+(quest ID 1222): a pack of eight Velocidromes on the Jungle at night, out at
+once, and the goal is to hunt all eight. The fee is three times the
+template's and the reward four times (600z and 9,600z on an unshuffled
+disc), the penalty a third of the reward.
+
+Blob code runs it on the code loader (`blob/overrun.c`);
+`src/patches/overrun.ts` picks the quest it starts from, finds the game's
+spawn on the disc and adds the quest's board record.
+
+- The quest: an ID no quest uses, so clearing it isn't remembered, as with
+  Wild Turf War ([Endless hunts](#endless-hunts)). It loads a Low Rank Guild
+  hunt of one Velocidrome in the Jungle, whose text it has (the template: 1008, Hunt Down the Velocidrome!,
+  on an unshuffled disc) and rewrites it: its ID, text, money and the goal's
+  count, 8. The text goes in the template's own.
+- The pack: the game has two tracks of large monsters, which is why a quest
+  has at most two out at once. Their waves come out through one routine,
+  `spawn(monsters, record)` (EU `game_task` 0x09AB2958, US 0x09AB2A58,
+  JP and FUC 0x09AADC28): it sets up a unit for the record's monster in a free
+  slot, gives it a slot (the slots up to the tracks' count are kept for
+  them, and any after takes a large monster too) and places it from the
+  record. Once the template's Velocidrome is out, the blob calls it for
+  seven more, one a frame, with copies of its record set 700 units apart in
+  a ring around where it starts. A Velocidrome of the same species shares
+  its model, so seven more take little memory. Every Whetstone disc is
+  offline ([No online play](boot.md#no-online-play)), so only the one game
+  lets them out.
+- Their toughness: a unit's attack, defense and health come from its
+  difficulty row (unit +0x4BC, s8; `hp(unit, 0)`, EU 0x09AC9020, reads the
+  row in the quest's table, health once at the spawn into +0x2E4 and the
+  maximum +0x41E). The spawn gives the others another row than the first's
+  (on EU 920 health to its 839), so each takes the first one's row and
+  health once it's out.
+- If some of the pack find no free unit slot within 600 frames, the rest are
+  given up and the goal (quest +0x72E left, +0x73E as set) is lowered by as
+  many, so the quest can still be cleared.
+- The kills: the game finds a dead monster's record by the index in it
+  (+0x2C) through the quest's load list (quest +0x71C: 16-byte entries of
+  the file's small and large monster tables), and marks it slain. The
+  pack's records each have an index of their own (from 0x40), and the load
+  list is copied with an entry for them added; if the game sets another,
+  the copy is made again. Every kill counts for the goal: the game counts a
+  Velocidrome down whichever record it came from.
+- The pack moves between areas together: the others follow the template's
+  Velocidrome as it changes area.
+
 ## Quest end
 
 Once a quest is completed, the hunter has two minutes to carve, mine and

@@ -51,6 +51,7 @@ export interface WhetstoneSettings {
   "quests.keyLabel": boolean;
   "quests.endless": boolean;
   "quests.liverOfLegend": boolean;
+  "quests.overrun": boolean;
   "rewards.sendAll": boolean;
   "smithy.improvePips": boolean;
   "smithy.weaponTree": boolean;
@@ -524,6 +525,18 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
       "It's no longer a key quest: the 2★ Urgent Quest needs the other three",
       "Cephalos come at you from any distance instead of swimming off to other sand, on every quest",
       "Cephalos carve twice",
+    ],
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "quests.overrun",
+    section: "Challenge quests",
+    label: "Overrun by -dromes",
+    help: "A Low Rank quest on the Guild's 3★ board: a pack of eight Velocidromes out at once, all of them to hunt.",
+    points: [
+      "The pack moves from area to area together",
+      "Clearing it isn't remembered, as with the endless hunts",
     ],
     type: { kind: "boolean" },
     default: true,

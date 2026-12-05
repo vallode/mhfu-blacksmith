@@ -51,9 +51,9 @@ const optionSteps: Step[] = [
     title: "Quests",
     icon: "ticket",
     tint: "var(--color-gem-green)",
-    sections: ["Endless hunts", "Reward screen", "Key quests", "Monster List"],
+    sections: ["Endless hunts", "Challenge quests", "Reward screen", "Key quests", "Monster List"],
     intro:
-      "Endless hunts on the Guild's boards, rewards sent home in one press, a ★ on the key quests, and the Bestiary.",
+      "Endless hunts and a pack of Velocidromes on the Guild's boards, rewards sent home in one press, a ★ on the key quests, and the Bestiary.",
   },
   {
     id: "village",
@@ -112,6 +112,7 @@ export const OPTION_STEPS: readonly Step[] = optionSteps;
 /** The sprite beside each option section's heading, in steps of more than one section. */
 export const SECTION_ICONS: Record<string, Sprite> = {
   "Endless hunts": { icon: "monsters/elder-dragon", tint: "var(--color-gem-pink)" },
+  "Challenge quests": { icon: "fire", tint: "var(--color-gem-orange)" },
   "Reward screen": { icon: "sac", tint: "var(--color-gem-orange)" },
   "Pokke Village": { icon: "sac", tint: "var(--color-gem-yellow)" },
   "Pokke Farm": { icon: "ore", tint: "var(--color-gem-blue)" },

@@ -56,6 +56,8 @@ const BLOBS = {
   targetCamera: [["target-camera.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
   questEnd: [["quest-end.c"], "src/blob"],
   endless: [["endless.c"], "src/blob"],
+  // The pack's ring of start points takes floats.
+  overrun: [["overrun.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
   photo: [["photo.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
   lightSensitivity: [["light-sensitivity.c"], "src/blob"],
   twoComrades: [["two-comrades.c"], "src/blob", ["-mhard-float", "-msingle-float"]],

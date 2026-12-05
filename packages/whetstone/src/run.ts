@@ -35,6 +35,8 @@ export interface RunOptions {
   pactTest?: boolean;
   /** For testing in game: the endless hunts are first on the Village Chief's 6★ board. */
   endlessTest?: boolean;
+  /** For testing in game: Overrun by -dromes is first on the Village Chief's 6★ board. */
+  overrunTest?: boolean;
 }
 
 export interface RunResult {
@@ -99,6 +101,7 @@ export async function runWhetstone(
     perksBoard: options.perksBoard,
     pactTest: options.pactTest,
     endlessTest: options.endlessTest,
+    overrunTest: options.overrunTest,
   });
   // Testing options that only show once applied (the loader can be skipped).
   for (const line of result.testing) log(line);
