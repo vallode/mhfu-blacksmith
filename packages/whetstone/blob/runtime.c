@@ -60,6 +60,7 @@ __attribute__((weak)) void rf_combine_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_item_sets_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_face_gender_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_hall_meals_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_hall_smithy_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_perks_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_bestiary_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_light_sensitivity_init(u32 reason, u8 *save);
@@ -167,6 +168,7 @@ void rf_init(u32 reason, u8 *save, u8 *blob) {
   if (rf_face_gender_init) rf_face_gender_init(reason, save);
   if (rf_gather_init) rf_gather_init(reason, save);
   if (rf_hall_meals_init) rf_hall_meals_init(reason, save);
+  if (rf_hall_smithy_init) rf_hall_smithy_init(reason, save);
   if (rf_bestiary_init) rf_bestiary_init(reason, save);
   if (rf_light_sensitivity_init) rf_light_sensitivity_init(reason, save);
   if (rf_helmet_init) rf_helmet_init(reason, save);
