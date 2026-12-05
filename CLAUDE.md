@@ -78,7 +78,8 @@ Save the full set for before a PR; CI (`.github/workflows/ci.yml`) runs it
 on every PR, with a check that the blob objects match their C. A refactor of
 Whetstone or randomfu also runs `pnpm check:discs`, which requires the same
 discs as main from the local disc images (a few minutes, so in the
-background; `--only <text>` narrows it). Never commit a disc image or an unpacked
+background; `--only <text>` narrows it). It also fails if a disc with the
+defaults leaves something out, or anything didn't fit in the blob's room. Never commit a disc image or an unpacked
 dump of one (see `.gitignore`).
 
 Each disc image is close to 1 GB, and nothing clears temp folders or
