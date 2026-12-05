@@ -150,6 +150,7 @@ Several mods run as blob code on the code loader (see "Code loader").
 | [`rewards.sendAll`](docs/quests.md#send-all-to-item-box)              | on       | A Send All to Item Box row in the reward screen's menu                                                                                                     |
 | [`smithy.improvePips`](docs/smithy.md#improve-pips)                   | on       | A pip on each weapon the smithy's Improve can improve now (with `smithy.weaponTree` off)                                                                   |
 | [`smithy.weaponTree`](docs/smithy.md#weapon-tree)                     | on       | The smithy's Weaponcraft is a weapon tree like the website's, with stats and materials, in place of Create and Improve                                     |
+| [`smithy.newGear`](docs/smithy.md#new-gear)                           | on       | A yellow NEW on what the smithy has newly listed, and a New Armor list of only that                                                                        |
 | [`farm.harvestAll`](docs/items.md#harvest-all)                        | on       | △ at the farm's Item Box sends everything the farm holds to the Item Box                                                                                   |
 | [`pouch.bulkCombine`](docs/items.md#bulk-combine)                     | on       | The pouch's Combine and the Item Box's ask how many at "Combine?" and make them all at once                                                                |
 | [`pouch.easyGathering`](docs/items.md#easier-gathering)               | on       | ○ mines and nets with the best tool carried, and holding the button keeps gathering                                                                        |
@@ -204,7 +205,7 @@ was found in the game files for it. The pages, and the sections on them:
 - [Guild perks](docs/guild-perks.md): Second Comrade
 - [The starter islet](docs/guild-perks-starter.md)
 - [Poogie's luck](docs/poogie.md): Poogie's Pen
-- [Smithy](docs/smithy.md): Improve pips; Weapon tree
+- [Smithy](docs/smithy.md): Improve pips; Weapon tree; New gear
 - [Items and the farm](docs/items.md): Harvest all; Bulk combine; Item sets; Easier gathering; Rare item sound; Favorite equipment
 - [Village and Gathering Hall](docs/village.md): Hall meals; Hall equipment; Enter house on a quest; Pokke Village Item Box
 - [Boot, saves and online play](docs/boot.md): Faster start; Save folder; No online play

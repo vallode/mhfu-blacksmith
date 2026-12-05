@@ -77,6 +77,7 @@ import { mitigation } from "./patches/mitigation.js";
 import { improvePips } from "./patches/improve-pips.js";
 import { findKeyQuestSites, keyQuestsObjects, keyQuestsReport } from "./patches/key-quests.js";
 import { weaponTree } from "./patches/weapon-tree.js";
+import { newGear } from "./patches/new-gear.js";
 import { menuObjects, prepareMenu } from "./patches/menu.js";
 import { keepMonstersInReach, makeMonstersAggressive, readScripts } from "./patches/monster-ai.js";
 import { hallEquipmentReport, patchHallEquipment } from "./patches/hall-equipment.js";
@@ -237,6 +238,7 @@ const MENU_FEATURES = {
     questEnd,
     endlessHunt,
     weaponTree,
+    newGear,
     improvePips,
     favorites,
     harvestAll,
@@ -691,6 +693,8 @@ export function applyMods(
       addCalls(bulkCombine);
       // weapon-tree.c knows its calls by their target.
       addCalls(weaponTree);
+      // new-gear.c takes the weapon tree's calls, before weapon-tree.c (its init is first).
+      addCalls(newGear);
       addCalls(itemSets);
       addCalls(bestiary);
       addCalls(faceGender);
