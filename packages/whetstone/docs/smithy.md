@@ -253,3 +253,37 @@ It's blob code (`blob/new-gear.c`, with the tree's in `blob/weapon-tree.c`)
 on the weapon tree's calls of hook 8; the "NEW" marks are printed on layer 3
 (HUD layer 12),
 over the smithy's windows.
+
+## Merchant sells more gear
+
+`smithy.merchantGear`: the Felyne weapon merchant also sells equipment made
+from monsters well behind the hunter, for four times its list price, which is
+eight times the smithy's fee and no materials. The blob code is
+`blob/merchant-gear.c` (hook 8); what the game does is in
+`src/patches/merchant-gear.ts`, and what's sold in `src/game/merchant-stock.ts`,
+worked out from the disc's recipes and monster drops (so a randomizer's
+changes carry over).
+
+A piece is sold when one way of making it (from scratch, upgrades included)
+takes only materials that can be had at its rank: gathered ones, small
+monsters' parts and the parts of the monsters below. Anything else keeps it
+off: the other large monsters (Rathalos, Rathian, Diablos, Gravios, Tigrex,
+the elder dragons and so on), a part they give 3% of the time at best, tickets,
+coins, items with no price, and higher ranks' parts. Rarities 1 to 4 count as
+Low Rank and 6 to 8 as High Rank; rarity 5, 9 and 10 aren't sold. Rarity 3
+waits for the third gate at least and rarity 4 for the fourth.
+
+| Gate | Opens                                     | Large monsters' parts                           |
+| ---- | ----------------------------------------- | ----------------------------------------------- |
+| 0    | 2★ urgent cleared (or Hunter Rank as far) | None                                            |
+| 1    | 3★ urgent                                 | Bulldrome and the drome leaders                 |
+| 2    | 4★ urgent                                 | Yian Kut-Ku, Cephadrome, Congalala              |
+| 3    | 5★ urgent                                 | Khezu, Gypceros, Plesioth, Daimyo Hermitaur     |
+| 4    | 6★ urgent                                 | Blangonga, Monoblos, Shogun Ceanataur, Basarios |
+| 5    | Guild 2120 or Village 11107 cleared       | High Rank, from the monsters of gates 0 to 2    |
+| 6    | Guild 2201 or Village 11201 cleared       | High Rank, from those of gates 3 and 4          |
+
+Gates 0 to 4 are the story's steps 2 to 6, which the merchant's own stock
+grows by. On the EU disc the stock is 884 pieces and weapons (44, 9, 84, 200,
+77, 140 and 330 by gate), after what the merchant sells anyway. His list takes
+1,260 rows; a disc whose stock wouldn't fit leaves the option out.

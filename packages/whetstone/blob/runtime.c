@@ -62,6 +62,7 @@ __attribute__((weak)) void rf_hall_meals_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_hall_smithy_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_stay_in_bed_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_chef_bubble_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_merchant_gear_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_perks_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_bestiary_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_light_sensitivity_init(u32 reason, u8 *save);
@@ -184,6 +185,7 @@ void rf_init(u32 reason, u8 *save, u8 *blob) {
   if (rf_hall_smithy_init) rf_hall_smithy_init(reason, save);
   if (rf_stay_in_bed_init) rf_stay_in_bed_init(reason, save);
   if (rf_chef_bubble_init) rf_chef_bubble_init(reason, save);
+  if (rf_merchant_gear_init) rf_merchant_gear_init(reason, save);
   if (rf_bestiary_init) rf_bestiary_init(reason, save);
   if (rf_light_sensitivity_init) rf_light_sensitivity_init(reason, save);
   if (rf_helmet_init) rf_helmet_init(reason, save);
