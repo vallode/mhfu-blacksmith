@@ -84,8 +84,8 @@ in production with notes unreleased, a randomfu-only fix included: asked for
 
 A version is the day it was released, `2026.12.01` (a second release that day
 is `2026.12.01.2`). The newest one's version is `WHETSTONE_VERSION`, which
-the log, the settings strings and the START menu's window show, so builds
-between releases (local, branch previews) show the last release's. Settings
+the log, the settings strings, the START menu's window and the disc's icon
+show, so builds between releases (local, branch previews) show the last release's. Settings
 strings from before the dates carry a number, shown as `v6`.
 
 ### How randomfu builds on it

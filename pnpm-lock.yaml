@@ -259,6 +259,9 @@ importers:
       '@types/node':
         specifier: ^22
         version: 22.19.19
+      sharp:
+        specifier: 0.34.5
+        version: 0.34.5
       three:
         specifier: ^0.169.0
         version: 0.169.0
