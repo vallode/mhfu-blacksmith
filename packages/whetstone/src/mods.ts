@@ -290,7 +290,7 @@ export interface ModsOptions {
   pactTest?: boolean;
   /** For testing in game: the endless hunts are first on the Village Chief's 6★ board (easier to reach than the Guild's), roll their rewards four times and every monster's once. */
   endlessTest?: boolean;
-  /** For testing in game: Overrun by -dromes is first on the Village Chief's 6★ board. */
+  /** For testing in game: Snappy Litter! is first on the Village Chief's 6★ board. */
   overrunTest?: boolean;
   /** A randomizer's own late patches (randomfu's guides), run before the area map, paint, Monster List and button icons. */
   late?: () => Report[];
@@ -1115,7 +1115,7 @@ export function applyMods(
   }
   if (options.overrunTest && overrunIn) {
     testing.push(
-      "Overrun test: Overrun by -dromes is first on the Village Chief's 6★ board. This disc is not for play.",
+      "Snappy Litter! test: Snappy Litter! is first on the Village Chief's 6★ board. This disc is not for play.",
     );
   }
   if (pactIn && options.pactTest) {

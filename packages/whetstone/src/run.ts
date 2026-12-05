@@ -35,7 +35,7 @@ export interface RunOptions {
   pactTest?: boolean;
   /** For testing in game: the endless hunts are first on the Village Chief's 6★ board. */
   endlessTest?: boolean;
-  /** For testing in game: Overrun by -dromes is first on the Village Chief's 6★ board. */
+  /** For testing in game: Snappy Litter! is first on the Village Chief's 6★ board. */
   overrunTest?: boolean;
 }
 

@@ -27,7 +27,7 @@ const MANAGER = 0x09410000;
 const SPAWN = 0x08900000;
 const GAME_LIST = 0x09500000; // the quest's load list, as the game sets it
 
-const TEMPLATE_ID = 1008;
+const TEMPLATE_ID = 2006;
 const TEMPLATE_BYTES = 0x800;
 const TEXT_AT = 0x80;
 const RECORD = 0x600; // the template's Velocidrome record
@@ -40,8 +40,10 @@ function template(): Buffer {
   quest.writeUInt32LE(1 << 25, 76); // a story bit, which the blob clears
   quest.writeUInt32LE(1, 0x6c); // hunt
   quest.writeUInt16LE(27, 0x70);
-  quest.writeUInt16LE(1, 0x72);
+  quest.writeUInt16LE(2, 0x72);
   quest.writeUInt16LE(27, RECORD);
+  quest.writeUInt16LE(27, RECORD + 60); // its second, after the first
+  quest.writeUInt16LE(0xffff, RECORD + 120);
   quest.writeFloatLE(1000, RECORD + 0x20);
   quest.writeFloatLE(50, RECORD + 0x24);
   quest.writeFloatLE(2000, RECORD + 0x28);
@@ -54,9 +56,7 @@ function tables(): OverrunTables {
     template: { parsed: { header: { questId: TEMPLATE_ID } } } as unknown as LoadedQuest,
     payload,
     textAt: TEXT_AT,
-    fee: 600,
-    reward: 9600,
-    penalty: 3200,
+    cut: RECORD + 60,
   };
 }
 
@@ -185,9 +185,11 @@ test("loading Overrun loads the template and rewrites it", () => {
   assert.equal(cpu.u32(BUF + 76) & (1 << 25), 0, "not a story quest");
   assert.deepEqual(
     [80, 84, 88].map((o) => cpu.u32(BUF + o)),
-    [600, 9600, 3200],
+    [QUEST.fee, QUEST.reward, QUEST.penalty],
   );
   assert.equal(cpu.u16(BUF + 0x72), PACK, "the goal: the whole pack");
+  assert.equal(cpu.u16(BUF + RECORD), 27, "the template's first Velocidrome");
+  assert.equal(cpu.u16(BUF + RECORD + 60), 0xffff, "and no second after it");
   const block = cpu.u32(BUF + cpu.u32(BUF + 96));
   assert.ok(block >= TEXT_AT, "the text in the template's own");
   assert.equal(cpu.string(BUF + cpu.u32(BUF + block)), QUEST.text.title);
@@ -198,6 +200,7 @@ test("loading Overrun loads the template and rewrites it", () => {
   assert.equal(load(ACCEPT, 2001), 2001);
   load(AFTER, 2001, 1);
   assert.equal(cpu.u16(BUF + 100), TEMPLATE_ID);
+  assert.equal(cpu.u16(BUF + RECORD + 60), 27);
 });
 
 test("once the first is out, the rest of the pack comes, one a frame", () => {
@@ -255,7 +258,7 @@ test("once the first is out, the rest of the pack comes, one a frame", () => {
 test("the board record has the quest's ID, money and goal", () => {
   const record = overrunRecord(tables());
   assert.equal(record.header.readUInt16LE(0x18), QUEST.id);
-  assert.equal(record.header.readUInt32LE(80 - 0x4c), 600);
+  assert.equal(record.header.readUInt32LE(80 - 0x4c), QUEST.fee);
   assert.equal(record.header.readUInt16LE(0x72 - 0x4c), PACK);
   assert.equal(record.strings[0], QUEST.text.title);
 });

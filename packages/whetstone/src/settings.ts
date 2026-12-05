@@ -532,12 +532,9 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
   {
     key: "quests.overrun",
     section: "Challenge quests",
-    label: "Overrun by -dromes",
-    help: "A Low Rank quest on the Guild's 3★ board: a pack of eight Velocidromes out at once, all of them to hunt.",
-    points: [
-      "The pack moves from area to area together",
-      "Clearing it isn't remembered, as with the endless hunts",
-    ],
+    label: "Snappy Litter!",
+    help: "A High Rank quest on the Guild's 6★ board: a pack of eight Velocidromes out at once, all of them to hunt.",
+    points: ["The pack moves from area to area together"],
     type: { kind: "boolean" },
     default: true,
   },

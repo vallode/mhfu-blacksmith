@@ -1,13 +1,15 @@
 /*
- * Overrun by -dromes (quests.overrun): a Guild quest where a pack of
+ * Snappy Litter! (quests.overrun): a Guild quest where a pack of
  * Velocidromes is out at once. See src/patches/overrun.ts, which picks the
  * quest it starts from and finds the game's addresses below on each disc, and
- * docs/quests.md, "Overrun by -dromes".
+ * docs/quests.md, "Snappy Litter!".
  *
  * The quest. Its ID has no quest file: when the game loads it (the quest
  * load hook), the ID is swapped for a Velocidrome hunt (the template), whose
  * file the game reads as usual, and the decrypted file is rewritten after the
  * load: its ID, text, money and the goal's count, one for each of the pack.
+ * A template with more than one Velocidrome (one after another on a track)
+ * has its list ended after the first, so the pack is all there is.
  *
  * The pack. The game has two tracks of large monsters, so a quest has at most
  * two out at once; the others are let out by calling the game's own spawn,
@@ -91,6 +93,7 @@ struct data {
   u32 board_list; /* the board's list in the EBOOT */
   u32 text_off;   /* title, goal, fail, details, monsters, client */
   u32 text_at;    /* where in the file they go: the template's own text */
+  u32 cut;        /* the template's second Velocidrome record, made the list's end; 0 if none */
 };
 #define DATA_MAGIC 0x3144524f /* "ORD1" */
 #define MAX_EXTRAS 7
@@ -177,6 +180,7 @@ static void patch(u8 *quest) {
   put32(quest + F_REWARD, d->reward);
   put32(quest + F_PENALTY, d->penalty);
   put16(quest + F_GOAL + 6, extras() + 1);
+  if (d->cut) put16(quest + d->cut, 0xffff);
   write_text(quest, d->text_at);
 }
 

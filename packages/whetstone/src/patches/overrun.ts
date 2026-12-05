@@ -1,16 +1,17 @@
 /**
- * Overrun by -dromes (`quests.overrun`): a Low Rank Guild quest where a pack
- * of eight Velocidromes is out at once, and the goal is to hunt them all.
+ * Snappy Litter! (`quests.overrun`): a High Rank Guild quest where a pack of
+ * eight Velocidromes is out at once, and the goal is to hunt them all.
  * Blob code runs it (`blob/overrun.c`, on the code loader's quest load and
  * quest frame hooks); this file picks the quest it starts from, finds the
  * game's spawn and adds the quest's board record.
  *
- * - The quest: an ID no quest uses, put on the Guild's 3★ list by the blob
- *   (`quest-lists.ts`) and on its `level3.mib` here. No spare Low Rank ID
- *   has a clear flag (`endless.ts`), so clearing it isn't remembered. Its file
- *   is a Low Rank Guild hunt of one Velocidrome (the template: 1008 on an
- *   unshuffled disc, the Jungle at night), rewritten by the blob after each
- *   load.
+ * - The quest: an ID no quest uses but the game keeps a clear flag for
+ *   (2014, as `endless.ts` found), put on the Guild's 6★ list by the blob
+ *   (`quest-lists.ts`) and on its `level6.mib` here. Its file is a High Rank
+ *   Guild hunt of Velocidromes in the Jungle (the template: 2006, Flanked by
+ *   Velocidrome, on an unshuffled disc), rewritten by the blob after each
+ *   load: the template's list of them is ended after the first, which the
+ *   pack is copied from.
  * - The pack: seven more of the template's Velocidrome, let out by the
  *   game's own spawn (EU game_task 0x09AB2958), which the game's tracks of
  *   large monsters call.
@@ -23,7 +24,7 @@ import { RECORD_HEADER_SIZE, RECORD_QUEST_ID } from "../game/board.js";
 import { HUNT_FLAGS, SLAY_FLAGS, setGoals } from "../game/goals.js";
 import type { GameData, LoadedQuest } from "../game/load.js";
 import { FEE, PENALTY, QUEST_TYPE, REWARD, TARGET_NUM } from "../game/quest-fields.js";
-import { readSpawns } from "../game/spawns.js";
+import { MON_DATA_SIZE, readSpawns } from "../game/spawns.js";
 import { questTier } from "../game/tiers.js";
 import { questHub } from "mhfu-extract/src/emit/quests.js";
 import type { LoaderFeature } from "../mods.js";
@@ -42,31 +43,32 @@ const JUNGLE = new Set([6, 20]);
 export const PACK = 8;
 
 export const QUEST = {
-  id: 1222,
+  id: 2014,
   board: "guild",
-  star: 3,
-  stars: 3,
-  level: "mission_jpn/level3.mib",
+  star: 6,
+  stars: 6,
+  level: "mission_jpn/level6.mib",
   /** The template on an unshuffled disc; another Velocidrome hunt otherwise. */
-  template: 1008,
+  template: 2006,
+  fee: 1200,
+  reward: 20000,
+  /** A third of the reward, as the game's. */
+  penalty: 6700,
   text: {
-    title: "Overrun by -dromes",
+    title: "Snappy Litter!",
     goal: `Hunt ${PACK} Velocidrome`,
     fail: "Reward Zero\nTime Over",
     details:
-      "A whole pack of Velocidrome\nhas overrun the Jungle, and\nthey hunt together! No\n" +
-      "caravan can get through.\nThin out the pack before\nit thins us out!",
+      "Meow! I was minding my own\npurr-sonal business when I\nturned a corner and saw not\n" +
+      "one but EIGHT Velocidromes!\nThere must be a real alpha\namongst them. Culling this\n" +
+      "herd is your purr-ogative,\nHunter!",
     monsters: `${PACK} Velocidrome\nVelociprey`,
-    client: "Jungle Caravan Leader",
+    client: "Terrified Felyne",
   } satisfies QuestText,
 } as const;
 
 /** Where `overrunTest` puts it instead: first on the Village Chief's 6★ board, as the test save's chief opens it. */
 const TEST_SLOT = { board: "village", star: 6, level: "mission_jpn/level6.mib" } as const;
-
-/** The money, from the template's: a fee and reward for a pack, the penalty a third of the reward as the game's. */
-const FEE_TIMES = 3;
-const REWARD_TIMES = 4;
 
 /**
  * The start of the game's spawn, `spawn(monsters, record)` (EU game_task
@@ -97,9 +99,8 @@ export interface OverrunTables {
   payload: Buffer;
   /** Where the blob writes the text: the template's own. */
   textAt: number;
-  fee: number;
-  reward: number;
-  penalty: number;
+  /** The template's second Velocidrome record, which the blob turns into the list's end, or 0. */
+  cut: number;
 }
 
 /** The bytes `write_text` in overrun.c writes: the strings, six pointers, seven languages. */
@@ -107,18 +108,27 @@ export const textBytes = (t: QuestText) =>
   ((Buffer.byteLength(textStrings(t).join("\0") + "\0", "utf8") + 3) & ~3) + 6 * 4 + 7 * 4;
 
 /**
- * A Low Rank Guild hunt of one Velocidrome in the Jungle, and nothing else
- * large: the template if the quests have it so, or the one of the most stars.
+ * A High Rank Guild hunt of Velocidromes in the Jungle, and nothing else
+ * large, all in one list (so ending it after the first leaves one): the
+ * template if the quests have it so, or the one of the most stars.
  */
 export function overrunTables(game: GameData, edits: Edits): OverrunTables | string {
   const candidates = game.quests.flatMap((quest) => {
     const { header } = quest.parsed;
     const tier = questTier(quest.parsed);
-    if (tier?.band !== "low" || questHub(header.questId) !== "guild") return [];
+    if (tier?.band !== "high" || questHub(header.questId) !== "guild") return [];
     if (!JUNGLE.has(header.map)) return [];
     const payload = edits.questNow(quest);
     const large = readSpawns(payload, header).large;
-    if (large.length !== 1 || large[0]!.monsterId !== VELOCIDROME || large[0]!.quantity !== 1) {
+    if (
+      large.length === 0 ||
+      large.some(
+        (s, k) =>
+          s.monsterId !== VELOCIDROME ||
+          s.quantity !== 1 ||
+          s.offset !== large[0]!.offset + k * MON_DATA_SIZE,
+      )
+    ) {
       return [];
     }
     const goals = setGoals(payload);
@@ -126,13 +136,13 @@ export function overrunTables(game: GameData, edits: Edits): OverrunTables | str
       goals.length !== 1 ||
       (goals[0]!.flags !== HUNT_FLAGS && goals[0]!.flags !== SLAY_FLAGS) ||
       goals[0]!.id !== VELOCIDROME ||
-      goals[0]!.count !== 1
+      goals[0]!.count !== large.length
     ) {
       return [];
     }
     const room = textRoom(payload);
     if (!room || room.end - room.start < textBytes(QUEST.text)) return [];
-    return [{ quest, payload, room }];
+    return [{ quest, payload, room, cut: large[1]?.offset ?? 0 }];
   });
   candidates.sort(
     (a, b) =>
@@ -142,21 +152,12 @@ export function overrunTables(game: GameData, edits: Edits): OverrunTables | str
       a.quest.parsed.header.questId - b.quest.parsed.header.questId,
   );
   const pick = candidates[0];
-  if (!pick) return "no Low Rank Guild hunt of one Velocidrome in the Jungle can be its template";
-  const { header } = pick.quest.parsed;
-  const reward = header.reward * REWARD_TIMES;
-  return {
-    template: pick.quest,
-    payload: pick.payload,
-    textAt: pick.room.start,
-    fee: header.fee * FEE_TIMES,
-    reward,
-    penalty: Math.round(reward / 3 / 100) * 100,
-  };
+  if (!pick) return "no High Rank Guild hunt of Velocidromes in the Jungle can be its template";
+  return { template: pick.quest, payload: pick.payload, textAt: pick.room.start, cut: pick.cut };
 }
 
 const DATA_MAGIC = 0x3144524f; // "ORD1"
-const DATA_BYTES = 36;
+const DATA_BYTES = 40;
 
 /** The blob's tables (`struct data` in overrun.c), then the text. */
 export function encodeOverrun(t: OverrunTables, list: { list: number; index: number }): Buffer {
@@ -176,12 +177,13 @@ export function encodeOverrun(t: OverrunTables, list: { list: number; index: num
     DATA_MAGIC,
     QUEST.id | (t.template.parsed.header.questId << 16),
     QUEST.stars | ((PACK - 1) << 8) | (list.index << 16),
-    t.fee,
-    t.reward,
-    t.penalty,
+    QUEST.fee,
+    QUEST.reward,
+    QUEST.penalty,
     list.list,
     text,
     t.textAt,
+    t.cut,
   ].forEach((v, n) => w.patch32(n * 4, v >>> 0));
   return w.done();
 }
@@ -192,16 +194,16 @@ export function overrunRecord(t: OverrunTables): NewRecord {
   const field = (offset: number) => offset - 0x4c;
   const STORY = (1 << 25) | (1 << 26);
   header.writeUInt32LE((header.readUInt32LE(field(QUEST_TYPE)) & ~STORY) >>> 0, field(QUEST_TYPE));
-  header.writeUInt32LE(t.fee, field(FEE));
-  header.writeUInt32LE(t.reward, field(REWARD));
-  header.writeUInt32LE(t.penalty, field(PENALTY));
+  header.writeUInt32LE(QUEST.fee, field(FEE));
+  header.writeUInt32LE(QUEST.reward, field(REWARD));
+  header.writeUInt32LE(QUEST.penalty, field(PENALTY));
   header.writeUInt16LE(PACK, field(TARGET_NUM));
   header.writeUInt16LE(QUEST.id, RECORD_QUEST_ID);
   header.writeUInt8(QUEST.stars, RECORD_QUEST_ID + 2);
   return { header, strings: textStrings(QUEST.text) };
 }
 
-const TITLE = "Overrun by -dromes";
+const TITLE = "Snappy Litter!";
 
 /** What `quests.overrun` adds, or why it can't go in. */
 export function prepareOverrun(game: GameData, edits: Edits, sites: HookSites, test = false) {
@@ -238,7 +240,7 @@ export function prepareOverrun(game: GameData, edits: Edits, sites: HookSites, t
   const report: Report = {
     title: TITLE,
     notes: [
-      `${QUEST.text.title} (Guild ${QUEST.star}★, quest ${QUEST.id}): from quest ${t.template.parsed.header.questId}, ${PACK} Velocidromes at once, ${t.fee}z fee, ${t.reward}z reward.`,
+      `${QUEST.text.title} (Guild ${QUEST.star}★, quest ${QUEST.id}): from quest ${t.template.parsed.header.questId}, ${PACK} Velocidromes at once, ${QUEST.fee}z fee, ${QUEST.reward}z reward.`,
     ],
     lines: [],
     summary: `${TITLE}: on (Guild ${QUEST.star}★)`,

@@ -171,23 +171,25 @@ For testing, `endlessTest` puts the three first on the Village Chief's 6★
 board (`level6.mib`), rolls their rewards four times as often and rolls
 every monster's rewards once more at the end, to fill the big grid.
 
-## Overrun by -dromes
+## Snappy Litter!
 
-`quests.overrun` adds Overrun by -dromes to the Guild's Low Rank 3★ board
-(quest ID 1222): a pack of eight Velocidromes on the Jungle at night, out at
-once, and the goal is to hunt all eight. The fee is three times the
-template's and the reward four times (600z and 9,600z on an unshuffled
-disc), the penalty a third of the reward.
+`quests.overrun` adds Snappy Litter! to the Guild's High Rank 6★ board
+(quest ID 2014): a pack of eight Velocidromes in the Jungle by day, out at
+once, and the goal is to hunt all eight. The fee is 1,200z, the reward
+20,000z and the penalty 6,700z, a third of the reward.
 
 Blob code runs it on the code loader (`blob/overrun.c`);
 `src/patches/overrun.ts` picks the quest it starts from, finds the game's
 spawn on the disc and adds the quest's board record.
 
-- The quest: an ID no quest uses, so clearing it isn't remembered, as with
-  Wild Turf War ([Endless hunts](#endless-hunts)). It loads a Low Rank Guild
-  hunt of one Velocidrome in the Jungle, whose text it has (the template: 1008, Hunt Down the Velocidrome!,
-  on an unshuffled disc) and rewrites it: its ID, text, money and the goal's
-  count, 8. The text goes in the template's own.
+- The quest: an ID no quest uses but the game keeps a clear flag for, as
+  with Stampede!! ([Endless hunts](#endless-hunts)), so clearing it is
+  remembered. It loads a High Rank Guild hunt of Velocidromes in the
+  Jungle, whose text it has (the template: 2006, Flanked by Velocidrome, on
+  an unshuffled disc), and rewrites it: its ID, text, money and the goal's
+  count, 8. The text goes in the template's own. 2006 has two Velocidromes,
+  one after the other on a track; its list is ended after the first (the
+  second record's emID made 0xFFFF), so the second doesn't come as a ninth.
 - The pack: the game has two tracks of large monsters, which is why a quest
   has at most two out at once. Their waves come out through one routine,
   `spawn(monsters, record)` (EU `game_task` 0x09AB2958, US 0x09AB2A58,
@@ -204,7 +206,7 @@ spawn on the disc and adds the quest's board record.
   difficulty row (unit +0x4BC, s8; `hp(unit, 0)`, EU 0x09AC9020, reads the
   row in the quest's table, health once at the spawn into +0x2E4 and the
   maximum +0x41E). The spawn gives the others another row than the first's
-  (on EU 920 health to its 839), so each takes the first one's row and
+  (920 health to its 839 on the first, Low Rank version), so each takes the first one's row and
   health once it's out.
 - If some of the pack find no free unit slot within 600 frames, the rest are
   given up and the goal (quest +0x72E left, +0x73E as set) is lowered by as
