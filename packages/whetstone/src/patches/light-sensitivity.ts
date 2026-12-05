@@ -19,7 +19,8 @@
  */
 import { decodeObjects } from "../blob/link.js";
 import { LIGHT_SENSITIVITY_OBJECTS } from "../blob/light-sensitivity-object.js";
-import type { Report } from "../report.js";
+import type { LoaderFeature } from "../mods.js";
+import { notApplied, type Report } from "../report.js";
 import { HOOK, type EntryHook } from "./game-hooks.js";
 import { codeSegment, findUnique, maskWord, type Segment } from "./mips.js";
 
@@ -72,3 +73,27 @@ export function lightSensitivityReport(inGame: boolean): Report {
     lines: [],
   };
 }
+
+export const lightSensitivity: LoaderFeature = {
+  title: "Light sensitivity",
+  on: (settings) => settings["mods.lightSensitivity"],
+  inGame: true,
+  prepare: ({ game, settings, sites }) => {
+    if (typeof sites === "string") return sites;
+    const found = findLightSensitivitySites(
+      game.eboot!,
+      sites.segment,
+      settings["mods.lightSensitivity"],
+    );
+    if (typeof found === "string") return found;
+    return {
+      objects: lightSensitivityObjects(),
+      externs: found.externs,
+      entryHooks: found.hooks,
+      finish: (applied, inMenu) =>
+        applied
+          ? lightSensitivityReport(inMenu)
+          : notApplied("Light sensitivity", "the code loader isn't on this disc"),
+    };
+  },
+};

@@ -39,6 +39,7 @@
 import { OVL_HEADER_SIZE, type OvlFile } from "mhfu-extract/src/container/ovl.js";
 import { decodeObjects } from "../blob/link.js";
 import { HITBOXES_OBJECTS } from "../blob/hitboxes-object.js";
+import type { LoaderFeature } from "../mods.js";
 import { findMonsterExterns } from "./monster-hp.js";
 import { FILL_SIGNATURE } from "./hud-text.js";
 import { findUnique, hiLo, maskWord, type Segment } from "./mips.js";
@@ -162,3 +163,22 @@ export function findHitboxExterns(
 }
 
 export const hitboxObjects = () => decodeObjects(HITBOXES_OBJECTS);
+
+export const attackHitboxes: LoaderFeature = {
+  title: "Attack hitboxes",
+  on: (settings) => settings["hud.attackHitboxes"],
+  inGame: true,
+  prepare: ({ game, settings, sites }) => {
+    if (typeof sites === "string") return sites;
+    const { ovl } = game.gameTask;
+    const externs = findHitboxExterns(
+      game.eboot!,
+      sites.segment,
+      ovl.reader.buf,
+      ovl,
+      game.gameSub.ovl.reader.buf,
+      settings["hud.attackHitboxes"],
+    );
+    return typeof externs === "string" ? externs : { objects: hitboxObjects(), externs };
+  },
+};

@@ -31,7 +31,8 @@
  */
 import { decodeObjects } from "../blob/link.js";
 import { COLOUR_BLIND_OBJECTS } from "../blob/colour-blind-object.js";
-import type { Report } from "../report.js";
+import type { LoaderFeature } from "../mods.js";
+import { notApplied, type Report } from "../report.js";
 import type { WhetstoneSettings } from "../settings.js";
 import type { HookSites } from "./game-hooks.js";
 import { findTextExterns } from "./hud-text.js";
@@ -271,3 +272,25 @@ export function colourBlindReport(
     lines: [],
   };
 }
+
+export const colourBlind: LoaderFeature = {
+  title: "Colour-blind mode",
+  on: (settings) => settings["mods.colourBlind"] !== "off",
+  inGame: true,
+  prepare: ({ game, settings, sites }) => {
+    if (typeof sites === "string") return sites;
+    const setting = settings["mods.colourBlind"];
+    const found = findColourBlind(game.eboot!, sites, setting);
+    if (typeof found === "string") return found;
+    const { externs, data, letter } = found;
+    return {
+      objects: colourBlindObjects(),
+      externs,
+      data,
+      finish: (applied, inMenu) =>
+        applied
+          ? colourBlindReport(setting, { letter, inGame: inMenu })
+          : notApplied("Colour-blind mode", "the code loader isn't on this disc"),
+    };
+  },
+};

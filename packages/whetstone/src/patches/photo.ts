@@ -39,6 +39,7 @@
  */
 import { decodeObjects } from "../blob/link.js";
 import { PHOTO_OBJECTS } from "../blob/photo-object.js";
+import type { LoaderFeature } from "../mods.js";
 import type { Report } from "../report.js";
 import type { HookSites } from "./game-hooks.js";
 import { findRendererGlobal } from "./hitboxes.js";
@@ -225,23 +226,21 @@ export function findPhotoExterns(
 }
 
 /**
- * Whether photo mode's code is on a disc, and whether its dimming has to be
- * patched: for photo mode, and for the Hunter's Pact, which stops the game
- * the same way whether photo mode is in or not. A lean loader (without the
- * START menu entry) leaves photo mode's code out when it's off.
+ * Whether the pause's dimming has to be patched: for photo mode, and for the
+ * Hunter's Pact, which stops the game the same way whether photo mode is in
+ * or not.
  */
-export function pauseUses(disc: {
-  /** The code loader went in, and whether lean. */
+export function dimsPause(disc: {
+  /** The code loader went in, and whether lean (without the START menu entry). */
   loader: boolean;
   lean: boolean;
-  /** Photo mode's code was found, and whether it's on. */
+  /** Photo mode's code was found, and whether it's on: a lean loader leaves it out when it's off. */
   photo: boolean;
   photoOn: boolean;
   /** The Hunter's Pact went in. */
   pact: boolean;
-}): { photoLinked: boolean; dim: boolean } {
-  const photoLinked = disc.loader && disc.photo && (disc.photoOn || !disc.lean);
-  return { photoLinked, dim: photoLinked || (disc.loader && disc.pact) };
+}): boolean {
+  return disc.loader && (disc.pact || (disc.photo && (disc.photoOn || !disc.lean)));
 }
 
 /** Patches the dimming in `eboot` (a copy to edit) to draw only for the game's own pause. */
@@ -279,3 +278,18 @@ export function photoReport(linked: boolean, inMenu = true): Report {
     summary: `Photo mode: ${linked ? "L+R+START in a quest" : "not applied"}`,
   };
 }
+
+/** Its dimming is `applyMods`', as the Hunter's Pact needs it too (`dimsPause`). */
+export const photoMode: LoaderFeature = {
+  title: "Photo mode",
+  on: (settings) => settings["camera.photoMode"],
+  inGame: true,
+  prepare: ({ game, settings, sites, pause }) => {
+    if (typeof sites === "string") return sites;
+    const found = findPhotoSites(game.eboot!, pause);
+    if (typeof found === "string") return found;
+    const externs = findPhotoExterns(game.eboot!, sites, found, settings["camera.photoMode"]);
+    if (typeof externs === "string") return externs;
+    return { objects: photoObjects(), externs, finish: photoReport };
+  },
+};

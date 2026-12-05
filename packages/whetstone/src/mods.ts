@@ -50,11 +50,11 @@ import { itemSets } from "./patches/item-sets.js";
 import { faceGender } from "./patches/face-gender.js";
 import { twoComradesObjects } from "./patches/two-comrades.js";
 import { hideHelmet } from "./patches/helmet.js";
-import { damageObjects, findDamageExterns } from "./patches/damage.js";
+import { damageNumbers } from "./patches/damage.js";
 import { patchElementMotion } from "./patches/element-motion.js";
 import { eliteObjects, findEliteExterns } from "./patches/elite.js";
 import {
-  findHitSite,
+  type EntryHook,
   FIRST_CALL_SITE,
   findHookSites,
   findPadSites,
@@ -68,7 +68,7 @@ import {
 import { harvestAll } from "./patches/harvest.js";
 import { type Perks, perksObjects, perksReport, preparePerks } from "./patches/perks.js";
 import { hallMeals } from "./patches/hall-meals.js";
-import { findHitboxExterns, hitboxObjects } from "./patches/hitboxes.js";
+import { attackHitboxes } from "./patches/hitboxes.js";
 import { bestiary } from "./patches/bestiary.js";
 import { improvePips } from "./patches/improve-pips.js";
 import { findKeyQuestSites, keyQuestsObjects, keyQuestsReport } from "./patches/key-quests.js";
@@ -76,11 +76,7 @@ import { menuObjects, prepareMenu } from "./patches/menu.js";
 import { keepMonstersInReach, makeMonstersAggressive, readScripts } from "./patches/monster-ai.js";
 import { hallEquipmentReport, patchHallEquipment } from "./patches/hall-equipment.js";
 import { houseQuestReport, patchHouseQuest } from "./patches/house-quest.js";
-import {
-  findMonsterExterns,
-  findMonsterHpExterns,
-  monsterHpObjects,
-} from "./patches/monster-hp.js";
+import { findMonsterExterns, findMonsterHpExterns, monsterHp } from "./patches/monster-hp.js";
 import {
   findVillageChest,
   patchVillageChest,
@@ -91,27 +87,14 @@ import { patchSaveFolder, saveFolderReport } from "./patches/save-folder.js";
 import { addNodeMap } from "./patches/node-map.js";
 import { paintReport, patchPaintStays } from "./patches/paint.js";
 import {
+  dimsPause,
   findPauseSites,
-  findPhotoExterns,
-  findPhotoSites,
   patchDim,
-  pauseUses,
-  photoObjects,
-  photoReport,
-  type PhotoSites,
+  type PauseSites,
+  photoMode,
 } from "./patches/photo.js";
-import {
-  findLightSensitivitySites,
-  lightSensitivityObjects,
-  lightSensitivityReport,
-  type LightSensitivitySites,
-} from "./patches/light-sensitivity.js";
-import {
-  colourBlindObjects,
-  colourBlindReport,
-  type ColourBlindSites,
-  findColourBlind,
-} from "./patches/colour-blind.js";
+import { lightSensitivity } from "./patches/light-sensitivity.js";
+import { colourBlind } from "./patches/colour-blind.js";
 import { poogieObjects, preparePoogieLuck } from "./patches/poogie-luck.js";
 import { findQuestEndExterns, questEndObjects, questEndReport } from "./patches/quest-end.js";
 import { sendAll } from "./patches/send-all.js";
@@ -147,6 +130,10 @@ export interface LoaderPart {
   externs: Record<string, number>;
   /** Tables built per disc, linked after the code (`linkBlob`) and left out when it is. */
   data?: Record<string, Buffer>;
+  /** Routines of the game's whose entry it hooks, for a feature of `STANDALONE_FEATURES`. */
+  entryHooks?: readonly EntryHook[];
+  /** The hunter's hits, for the one feature of `STANDALONE_FEATURES` that hooks them (hook 7). */
+  hit?: HitSite;
   /** The quest loader's calls, for a feature that hooks them (hook 3). */
   questLoad?: QuestLoadSites;
   /** Its calls of hook 8, for a feature of `MENU_FEATURES`. */
@@ -155,8 +142,11 @@ export interface LoaderPart {
   patch?: (edits: Edits) => void;
   /** Its report when it went in, for a feature of `MENU_FEATURES`: `applyMods` says why when it didn't. */
   report?: Report;
-  /** Its report, for any other feature, once it's known whether the loader went in. */
-  finish?: (applied: boolean) => Report;
+  /**
+   * Its report, for any other feature that's on, once it's known whether the
+   * loader went in, and whether the START menu entry did with it.
+   */
+  finish?: (applied: boolean, inMenu: boolean) => Report;
 }
 
 /** What `applyMods` has found on the disc when it prepares a feature. */
@@ -165,6 +155,8 @@ export interface FeatureContext {
   settings: WhetstoneSettings;
   /** The game hooks' sites, or why they weren't found. */
   sites: HookSites | string;
+  /** The game's pause, or why it wasn't found. */
+  pause: PauseSites | string;
   /** Both START menus' calls, for a feature of `MENU_FEATURES`; none for any other. */
   menus: readonly MenuSites[];
   /** The game's list window, box() (`rf_box`), for a feature of `MENU_FEATURES`; 0 for any other. */
@@ -177,9 +169,9 @@ export interface FeatureContext {
  * A feature with blob code, as its patch file describes it: when it's on, how
  * it's found on a disc and what it brings to the code loader. `applyMods`
  * links them, hooks them and reports on them in the order of their list:
- * `MENU_FEATURES`, or a randomizer's own (randomfu's Unknown Monster quests)
- * with the Hunter's Pact (`pactFeature`). The other mods are still wired up
- * one by one there.
+ * `STANDALONE_FEATURES`, `MENU_FEATURES`, or a randomizer's own (randomfu's
+ * Unknown Monster quests) with the Hunter's Pact (`pactFeature`). The other
+ * mods are still wired up one by one there.
  */
 export interface LoaderFeature {
   /** Its name in the log. */
@@ -187,9 +179,8 @@ export interface LoaderFeature {
   /** Whether the settings turn it on; left out, it's on wherever it's listed. */
   on?(settings: WhetstoneSettings): boolean;
   /**
-   * Whether the START menu's window switches it, for a feature of
-   * `MENU_FEATURES`: it goes in with the menu even when it's off, and then
-   * says nothing if it can't.
+   * Whether the START menu's window switches it: it goes in even when it's
+   * off, and then says nothing if it can't.
    */
   inGame?: boolean;
   /**
@@ -200,6 +191,20 @@ export interface LoaderFeature {
   /** Its part for the loader, or why it can't go in. */
   prepare(context: FeatureContext): LoaderPart | string;
 }
+
+/**
+ * The features that go in without the START menu entry when they're on. The
+ * window there switches them, so they go in when they're off too, unless the
+ * loader doesn't fit with them. In link order, which is also their reports'.
+ */
+const STANDALONE_FEATURES = {
+  /** Before the camera. */
+  first: [monsterHp, attackHitboxes],
+  /** After it and the screen ratio. */
+  middle: [photoMode, lightSensitivity, colourBlind],
+  /** Last before the START menu entry. */
+  last: [damageNumbers],
+} satisfies Record<string, readonly LoaderFeature[]>;
 
 /**
  * The features on the START menu's hook (hook 8), which go in, and out, with
@@ -308,34 +313,38 @@ export function applyMods(
   {
     // Each feature is resolved on its own first: one that doesn't match this
     // disc is left out, and the loader only goes in for the ones that do.
-    // Monster health, attack hitboxes and damage numbers can be turned on in
-    // game (the START menu's Whetstone entry), so they go in even when they're
-    // off; only an option that's on reports not fitting.
+    // Some can be turned on in game (`inGame`), so they go in even when
+    // they're off; only an option that's on reports not fitting.
     const objects = decodeObjects(RUNTIME_OBJECTS);
     // The features that are off but go in so the START menu can turn them on,
     // and the menu itself: left out if the loader doesn't fit with them.
     const optional: typeof objects = [];
     const externs: Record<string, number> = {};
     const data: Record<string, Buffer> = {};
+    // The tables that are left out with `optional`.
+    const optionalData = new Set<string>();
     const { ovl } = game.gameTask;
     // The features run on the game hooks, found once here.
     const sites = game.eboot
       ? findHookSites(game.eboot, ovl.reader.buf, ovl.loadBase)
       : "the EBOOT wasn't loaded";
+    const pause = typeof sites === "string" ? sites : findPauseSites(game.eboot!);
     const isOn = (feature: LoaderFeature) => feature.on?.(settings) ?? true;
     /**
-     * Finds a feature and adds its part to what's linked, its objects to `to`,
-     * or reports why not if it's on.
+     * Finds a feature that's on or can be turned on in game, and adds its part
+     * to what's linked, its objects to `to`, or reports why not if it's on.
      */
     const addFeature = (
       feature: LoaderFeature,
       to: BlobObject[],
       menus: readonly MenuSites[] = [],
     ): LoaderPart | null => {
+      if (!isOn(feature) && !feature.inGame) return null;
       const part = feature.prepare({
         game,
         settings,
         sites,
+        pause,
         menus,
         box: externs.rf_box ?? 0,
         reports,
@@ -347,51 +356,17 @@ export function applyMods(
       to.push(...part.objects);
       Object.assign(externs, part.externs);
       Object.assign(data, part.data);
+      if (to === optional) for (const name in part.data) optionalData.add(name);
       return part;
     };
-    const mode = settings["hud.monsterHp"];
-    let monsterHp = false;
-    {
-      const found =
-        typeof sites === "string"
-          ? sites
-          : findMonsterHpExterns(
-              game.eboot!,
-              sites.segment,
-              sites.gauges,
-              ovl.reader.buf,
-              ovl,
-              mode,
-            );
-      if (typeof found === "string") {
-        if (mode !== "off") reports.push(notApplied("Monster health", found));
-      } else {
-        (mode === "off" ? optional : objects).push(...monsterHpObjects());
-        Object.assign(externs, found);
-        monsterHp = true;
+    const standaloneParts = new Map<LoaderFeature, LoaderPart>();
+    const addStandalone = (group: keyof typeof STANDALONE_FEATURES) => {
+      for (const feature of STANDALONE_FEATURES[group]) {
+        const part = addFeature(feature, isOn(feature) ? objects : optional);
+        if (part) standaloneParts.set(feature, part);
       }
-    }
-    let hitboxes = false;
-    {
-      const found =
-        typeof sites === "string"
-          ? sites
-          : findHitboxExterns(
-              game.eboot!,
-              sites.segment,
-              ovl.reader.buf,
-              ovl,
-              game.gameSub.ovl.reader.buf,
-              settings["hud.attackHitboxes"],
-            );
-      if (typeof found === "string") {
-        if (settings["hud.attackHitboxes"]) reports.push(notApplied("Attack hitboxes", found));
-      } else {
-        (settings["hud.attackHitboxes"] ? objects : optional).push(...hitboxObjects());
-        Object.assign(externs, found);
-        hitboxes = true;
-      }
-    }
+    };
+    addStandalone("first");
     // The camera: its EBOOT patch carries the disc's field of view, with the
     // blob or without; the blob moves the camera back, and changes both in
     // game. The EBOOT is patched once it's known the blob or the option needs it.
@@ -433,56 +408,7 @@ export function applyMods(
         (ratioWanted ? objects : optional).push(...ratioObjects());
       }
     }
-    // Photo mode: blob code on the pad and quest frame hooks, and the pause's dimming patched.
-    const photoOn = settings["camera.photoMode"];
-    let photo: PhotoSites | null = null;
-    const pause = typeof sites === "string" ? sites : findPauseSites(game.eboot!);
-    {
-      const found = typeof pause === "string" ? pause : findPhotoSites(game.eboot!, pause);
-      const photoExterns =
-        typeof found === "string" || typeof sites === "string"
-          ? found
-          : findPhotoExterns(game.eboot!, sites, found, photoOn);
-      if (typeof photoExterns === "string") {
-        if (photoOn) reports.push(notApplied("Photo mode", photoExterns));
-      } else {
-        (photoOn ? objects : optional).push(...photoObjects());
-        Object.assign(externs, photoExterns);
-        photo = found as PhotoSites;
-      }
-    }
-    // Light sensitivity mode: entry hook on the stage flashbang draw routine.
-    const lightSensitivityOn = settings["mods.lightSensitivity"];
-    let lightSensitivity: LightSensitivitySites | null = null;
-    {
-      const found =
-        typeof sites === "string"
-          ? sites
-          : findLightSensitivitySites(game.eboot!, sites.segment, lightSensitivityOn);
-      if (typeof found === "string") {
-        if (lightSensitivityOn) reports.push(notApplied("Light sensitivity", found));
-      } else {
-        (lightSensitivityOn ? objects : optional).push(...lightSensitivityObjects());
-        Object.assign(externs, found.externs);
-        lightSensitivity = found;
-      }
-    }
-    // Colour-blind mode: other colours over the game's tables, and the sharpness's letter.
-    const colourSetting = settings["mods.colourBlind"];
-    const colourOn = colourSetting !== "off";
-    let colourBlind: ColourBlindSites | null = null;
-    {
-      const found =
-        typeof sites === "string" ? sites : findColourBlind(game.eboot!, sites, colourSetting);
-      if (typeof found === "string") {
-        if (colourOn) reports.push(notApplied("Colour-blind mode", found));
-      } else {
-        (colourOn ? objects : optional).push(...colourBlindObjects());
-        Object.assign(externs, found.externs);
-        Object.assign(data, found.data);
-        colourBlind = found;
-      }
-    }
+    addStandalone("middle");
     // Ending a quest when the player wants to: on every disc whose EBOOT matches.
     let questEnd = false;
     {
@@ -565,6 +491,7 @@ export function applyMods(
         ]),
       );
       const built = buildTigrexCombos(game.gameTask, emNow);
+      const mode = settings["hud.monsterHp"];
       const found =
         typeof sites === "string"
           ? sites
@@ -636,26 +563,7 @@ export function applyMods(
       objects.push(...keyQuestsObjects());
       Object.assign(externs, keys.externs);
     }
-    // Damage numbers are on the hit hook in game_sub.
-    let hit: HitSite | null = null;
-    const numbers = settings["hud.damageNumbers"];
-    {
-      const sub = game.gameSub.ovl;
-      const site = typeof sites === "string" ? sites : findHitSite(sub.reader.buf, sub.loadBase);
-      const found =
-        typeof sites === "string"
-          ? sites
-          : typeof site === "string"
-            ? site
-            : findDamageExterns(game.eboot!, sites, ovl.reader.buf, ovl, numbers);
-      if (typeof found === "string") {
-        if (numbers !== "off") reports.push(notApplied("Damage numbers", found));
-      } else {
-        (numbers === "off" ? optional : objects).push(...damageObjects());
-        Object.assign(externs, found);
-        hit = site as HitSite;
-      }
-    }
+    addStandalone("last");
     // Whetstone's START menu entry, where the features with settings can be changed in game.
     let menus: MenuSites[] | null = null;
     const menuNotApplied = (group: MenuGroup, why: string) => {
@@ -668,14 +576,9 @@ export function applyMods(
     if (perksOn && typeof sites === "string") reports.push(notApplied("Guild perks", sites));
     if (typeof sites === "string") menuNotApplied("last", sites);
     if (
-      (hit ||
-        monsterHp ||
-        hitboxes ||
+      (standaloneParts.size > 0 ||
         camera ||
         ratio ||
-        photo ||
-        lightSensitivity ||
-        colourBlind ||
         Object.values(MENU_FEATURES).flat().some(isOn) ||
         perksOn) &&
       typeof sites !== "string"
@@ -704,7 +607,6 @@ export function applyMods(
     const addMenuFeatures = (group: MenuGroup) => {
       if (!menus) return;
       for (const feature of MENU_FEATURES[group]) {
-        if (!isOn(feature) && !feature.inGame) continue;
         const part = addFeature(feature, optional, menus);
         if (part) menuParts.set(feature, part);
       }
@@ -768,8 +670,7 @@ export function applyMods(
     if (
       typeof hookSites !== "string" &&
       (hasMandatory || hasInGame) &&
-      (monsterHp ||
-        hitboxes ||
+      (standaloneParts.size > 0 ||
         parts.length > 0 ||
         elites ||
         aggressionIdle ||
@@ -777,13 +678,9 @@ export function applyMods(
         scent ||
         luck ||
         keys ||
-        hit ||
         camera ||
         ratio ||
         questEnd ||
-        photo ||
-        lightSensitivity ||
-        colourBlind ||
         rewardColors ||
         menuParts.size > 0 ||
         perks)
@@ -862,15 +759,17 @@ export function applyMods(
         externs.rf_comrades_site = next(perks.comrades);
         calls.push(...perks.comrades);
       }
-      const menuData = new Set([...menuParts.values()].flatMap((p) => Object.keys(p.data ?? {})));
       const install = (lean: boolean) => {
         const all = lean ? objects : [...objects, ...optional];
         const withRatio = ratio !== null && (!lean || ratioWanted);
-        const withLightSensitivity = lightSensitivity !== null && (!lean || lightSensitivityOn);
+        const standalone = [...standaloneParts]
+          .filter(([feature]) => !lean || isOn(feature))
+          .map(([, part]) => part);
         const entryHooks = [
           ...(withRatio ? ratio!.hooks : []),
-          ...(withLightSensitivity ? lightSensitivity!.hooks : []),
+          ...standalone.flatMap((part) => part.entryHooks ?? []),
         ];
+        const hit = standalone.find((part) => part.hit)?.hit;
         // The START menus' calls, then the HUD's that the screen ratio pins it by,
         // then reward screen categories' calls (sharing perks.fortune's cap/break picker when present).
         const menuCalls = menus && !lean ? calls : [];
@@ -911,8 +810,7 @@ export function applyMods(
               questCard: { call: keys.call, card: keys.card, lobbyTask: game.lobbyTask },
             }),
             ...(entryHooks.length > 0 && { entryHooks }),
-            // The hit hook is damage numbers' alone.
-            ...(hit && !(lean && numbers === "off") && { hit }),
+            ...(hit && { hit }),
             ...(menus && !lean && { menus }),
             ...(allCalls.length > 0 && { calls: allCalls }),
           },
@@ -952,15 +850,8 @@ export function applyMods(
                 rf_perks_tactician_gear_site: NO_SITE,
               }),
           },
-          // The menu features' tables go out with their code, and colour-blind mode's with its.
           data: lean
-            ? Object.fromEntries(
-                Object.entries(data).filter(
-                  ([name]) =>
-                    !menuData.has(name) &&
-                    (colourOn || !colourBlind || !(name in colourBlind.data)),
-                ),
-              )
+            ? Object.fromEntries(Object.entries(data).filter(([name]) => !optionalData.has(name)))
             : data,
         });
       };
@@ -982,12 +873,13 @@ export function applyMods(
         }
       }
       reports.push(loader);
+      const inMenu = loader.applied && !wentLean && menus !== null;
       if (ratio && loader.applied && (!wentLean || ratioWanted)) ratio.patch(edits.eboot());
       if (ratio) {
         for (const part of hudSizes) {
           reports.push(
             loader.applied
-              ? hudSizeReport(part, !wentLean && menus !== null)
+              ? hudSizeReport(part, inMenu)
               : notApplied(part.title, "the code loader isn't on this disc"),
           );
         }
@@ -1061,31 +953,16 @@ export function applyMods(
               ),
         );
       }
-      const { photoLinked, dim } = pauseUses({
+      const dim = dimsPause({
         loader: loader.applied,
         lean: wentLean,
-        photo: photo !== null,
-        photoOn,
+        photo: standaloneParts.has(photoMode),
+        photoOn: isOn(photoMode),
         pact: pactIn,
       });
       if (dim && typeof pause !== "string") patchDim(edits.eboot(), pause);
-      if (photoOn && photo) reports.push(photoReport(photoLinked, !wentLean && menus !== null));
-      if (lightSensitivityOn && lightSensitivity) {
-        reports.push(
-          loader.applied
-            ? lightSensitivityReport(!wentLean && menus !== null)
-            : notApplied("Light sensitivity", "the code loader isn't on this disc"),
-        );
-      }
-      if (colourOn && colourBlind) {
-        reports.push(
-          loader.applied
-            ? colourBlindReport(colourSetting, {
-                letter: colourBlind.letter,
-                inGame: !wentLean && menus !== null,
-              })
-            : notApplied("Colour-blind mode", "the code loader isn't on this disc"),
-        );
+      for (const [feature, part] of standaloneParts) {
+        if (isOn(feature) && part.finish) reports.push(part.finish(loader.applied, inMenu));
       }
       if (targetCamera) {
         // Written after the camera's patch below, whose unreached words it takes.
@@ -1102,7 +979,7 @@ export function applyMods(
           );
         }
       }
-      for (const part of parts) if (part.finish) reports.push(part.finish(loader.applied));
+      for (const part of parts) if (part.finish) reports.push(part.finish(loader.applied, inMenu));
       if (keys) reports.push(keyQuestsReport(loader.applied));
       if (luck) {
         reports.push(luck.finish(loader.applied));

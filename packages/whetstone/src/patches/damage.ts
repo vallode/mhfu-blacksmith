@@ -36,7 +36,8 @@
 import type { OvlFile } from "mhfu-extract/src/container/ovl.js";
 import { DAMAGE_OBJECTS } from "../blob/damage-object.js";
 import { decodeObjects } from "../blob/link.js";
-import type { HookSites } from "./game-hooks.js";
+import type { LoaderFeature } from "../mods.js";
+import { findHitSite, type HookSites } from "./game-hooks.js";
 import { findUnique, hiLo, jumpTarget } from "./mips.js";
 import { findMonsterExterns } from "./monster-hp.js";
 import { findTextExterns } from "./hud-text.js";
@@ -110,3 +111,24 @@ export function findDamageExterns(
 }
 
 export const damageObjects = () => decodeObjects(DAMAGE_OBJECTS);
+
+export const damageNumbers: LoaderFeature = {
+  title: "Damage numbers",
+  on: (settings) => settings["hud.damageNumbers"] !== "off",
+  inGame: true,
+  prepare: ({ game, settings, sites }) => {
+    if (typeof sites === "string") return sites;
+    const sub = game.gameSub.ovl;
+    const hit = findHitSite(sub.reader.buf, sub.loadBase);
+    if (typeof hit === "string") return hit;
+    const { ovl } = game.gameTask;
+    const externs = findDamageExterns(
+      game.eboot!,
+      sites,
+      ovl.reader.buf,
+      ovl,
+      settings["hud.damageNumbers"],
+    );
+    return typeof externs === "string" ? externs : { objects: damageObjects(), externs, hit };
+  },
+};
