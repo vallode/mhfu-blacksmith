@@ -107,6 +107,7 @@ import {
 } from "./patches/photo.js";
 import { lightSensitivity } from "./patches/light-sensitivity.js";
 import { colourBlind } from "./patches/colour-blind.js";
+import { peddlerPack } from "./patches/peddler-pack.js";
 import { poogieObjects, preparePoogieLuck } from "./patches/poogie-luck.js";
 import { questEnd } from "./patches/quest-end.js";
 import { sharpnessEdge } from "./patches/sharpness-edge.js";
@@ -226,7 +227,7 @@ const STANDALONE_FEATURES = {
   /** Before the camera. */
   first: [monsterHp, attackHitboxes],
   /** After it and the screen ratio. */
-  middle: [photoMode, lightSensitivity, colourBlind],
+  middle: [photoMode, lightSensitivity, colourBlind, peddlerPack],
   /** Last before the START menu entry. */
   last: [damageNumbers],
 } satisfies Record<string, readonly LoaderFeature[]>;
