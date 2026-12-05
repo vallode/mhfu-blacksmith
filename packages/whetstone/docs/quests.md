@@ -34,6 +34,96 @@ Tried in PPSSPP on EU at the Village Chief with "Key Quest!" in the same
 corner; the star itself hasn't been seen in game yet. Not yet tried: the
 Guild's counters, and JP.
 
+## Endless hunts
+
+`quests.endless` adds an endless hunt to the Guild's boards for each rank:
+one large monster at a time on the Jungle at night, a new one two minutes
+after each is slain or captured, until the hunter ends the quest.
+
+| Quest          | Board        | Quest ID | Fee     |
+| -------------- | ------------ | -------- | ------- |
+| Wild Turf War  | Low Rank 5★  | 1221     | 6,000z  |
+| Stampede!!     | High Rank 8★ | 2238     | 10,000z |
+| Apex Gathering | G Rank G★3   | 3235     | 25,000z |
+
+Blob code runs them on the code loader (`blob/endless.c`), with tables for
+each; `src/patches/endless.ts` builds them from the disc's quests and adds
+the quests' board records. A quest that can't go in on a disc is left out,
+and the others go in.
+
+- The quests: IDs no quest uses. The game keeps clear flags for 2238 and
+  3235, but no spare Low Rank ID has one: the flag lookup finds nothing for
+  1221 and leaves the flags alone, so clearing Wild Turf War isn't
+  remembered. Each loads a plain Guild hunt of its rank on the Jungle at
+  night (the template) and rewrites it.
+- The monsters: every large monster the disc's quests start on that map and
+  the rank's quests have, but the elder dragons, Fatalis, the siege monsters
+  and the Vespoid Queen, picked at random, never the same twice running.
+  Each starts where the disc's quests start it, at the level the rank's
+  Guild quests near that star give it. Its rewards are those of a quest of
+  the rank that hunts it alone, leaving out sets with none of its own drops
+  at that rank (the Mystery Bone, Cricket and seeds filler: Yian Kut-Ku's
+  quests have nothing else); a monster without one gets its capture rewards
+  at that rank.
+- The contract fees are about 11 times the star's usual fee.
+- The quest card's top line reads "Endless Hunt" where it would name the
+  quest type ("Hunting Quest"): the card gets that text from one call
+  (EU 0x09A8CBF0 in `lobby_task`), which the blob answers for its quests
+  (hook 8), so it's centred as the game's. Its colour is still the type's.
+- The card's top and bottom rows are hourglasses in place of the type's
+  sprites (a Hunting Quest's ▲ and ▼, 432 and 433). The rows come from
+  `rows(card, kind)` (EU 0x09A8DA10, called from 0x09A8D8DC), which draws
+  one sprite of the HUD's sprite table (EU 0x089391A8) eight times along
+  each through `draw` (EU 0x0882C11C); the blob draws the rows itself for
+  its quests (hook 8). The type sprites 431-436 are 22x22 cells of
+  `cockpit/stgicon.tmh` (EU and US file 80, JP 60), texture 0x8000 set 14:
+  a 256x256 8-bit sheet whose 256 palette entries are all in use, each
+  sprite one colour at a run of alpha steps. The hourglass goes in the
+  empty cell right of 436 (212, 214), in colours of its own: the six pairs
+  of one colour's steps closest in alpha are merged to make room (on EU,
+  steps 5-7 of 255 apart, in the map emblems). No sprite record points at
+  the cell, so 432's is pointed at it while the blob draws, and put back.
+- The break: two minutes after each, with the clock stopped. A one-line
+  pop-up at the top says for a few seconds who comes next and when, and
+  whether supplies came; the next monster comes painted on the map. In the
+  break the START menu's Abandon Quest row is End Quest, which ends the hunt
+  and keeps every reward; mid-fight it stays Abandon Quest and keeps a third.
+- The longer the run, the more it pays: each hunt rolls its rewards once for
+  monsters 1 and 2, twice for 3 and 4, three times for 5 and 6, four times
+  from the 7th. The clock gets shorter: 50, 40, 32, 26, 20, 16, 13 and 10
+  minutes, then 8.
+- Supplies shrink: for monsters 1 and 2 the pouch is topped up from the Item
+  Box (what it held at the start) and the supply box filled, half of each for
+  3 and 4, a small supply box for 5 and 6, nothing from the 7th but a 1 in 10
+  chance of a small box.
+- Three faints, Time Over or abandoning mid-fight end it as a failure,
+  which keeps a third of the rewards.
+- The rewards are one pile on the game's reward screen, with no time limit.
+  Up to 32 kinds of item show in the game's 8 × 4 grid; past that (up to 91)
+  the same screen shows 13 × 7 smaller cells, its name and price lines lower
+  (`src/patches/endless-grid.ts`, a copy of the game's grid function with
+  its layout's numbers changed). Send All to Item Box sends the whole pile,
+  and End sells what's left of it.
+
+What it found (EU; the same code on US, JP and FUC):
+
+- A quest's large monsters are read from a table at quest +0x71C:
+  `{1, 0, species list, records}`. The species list is four em IDs, -1
+  where unused; the game reads all four, and a shorter list makes it take
+  the next record's bytes for more species (a crash at the first spawn).
+- The game keeps the number of "Time left" warnings to give at quest +0x83,
+  at most 2 (`min((time - 1) / 9000, 2)`); more makes it show the warning
+  every frame.
+- The reward screen's update and draw read the rewards box at save +0x390
+  (32 items), its state at HUD +0x120A and frames left at +0x1214. The grid
+  is drawn by one function (EU 0x0882545C), called four times from the
+  draw; End sells through a value function (item table +0x10, 24 bytes an
+  item) and `add_zenny`.
+
+For testing, `endlessTest` puts the three first on the Village Chief's 6★
+board (`level6.mib`), rolls their rewards four times as often and rolls
+every monster's rewards once more at the end, to fill the big grid.
+
 ## Quest end
 
 Once a quest is completed, the hunter has two minutes to carve, mine and

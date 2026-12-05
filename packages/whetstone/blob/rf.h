@@ -169,6 +169,27 @@ __attribute__((weak)) u32 rf_colour_blind(void);
 
 /* photo.c, when it's in the blob (weak: 0 otherwise): whether photo mode has the game stopped. */
 __attribute__((weak)) u32 rf_photo_on(void);
+/*
+ * The endless hunts (endless.c), when it's in the blob (weak: 0 otherwise).
+ * rf_endless_on: whether the quest under way is an endless hunt (the Hunter's
+ * Pact skips it). rf_quest_row: while it is, what the START menu's Abandon
+ * Quest row is instead (quest-end.c asks, and calls `yes` on Yes; quest-end.c
+ * leaves the end of the quest to it). rf_endless_pile: the merged rewards
+ * while their screen shows more kinds than the game's 32 slots, `*slots`
+ * pointing at them ({u16 item, s16 amount} each); 0 otherwise (send-all.c).
+ * rf_endless_pile_changed: send-all.c sent from it.
+ */
+struct rf_quest_row {
+  const char *label; /* the row */
+  const char *help;  /* the help bar */
+  const char *title; /* the question's title, and its text */
+  const char *ask;
+  void (*yes)(u8 *q); /* the quest object */
+};
+__attribute__((weak)) u32 rf_endless_on(void);
+__attribute__((weak)) const struct rf_quest_row *rf_quest_row(void);
+__attribute__((weak)) u32 rf_endless_pile(u16 **slots);
+__attribute__((weak)) void rf_endless_pile_changed(void);
 
 /* poogie.c, when it's in the blob (weak: 0 otherwise): a bit per Poogie perk it can do. */
 __attribute__((weak)) u32 rf_poogie_can(void);
@@ -355,6 +376,19 @@ struct rf_load {
 #define RF_REWARD_BREAK 4
 #define RF_REWARD_PACT 5
 __attribute__((weak)) void rf_reward_tag(u32 slot, u8 category);
+/* The category reward-colors.c gave reward box slot `slot` (0..31) in the last roll; 0 for none. */
+__attribute__((weak)) u8 rf_reward_category(u32 slot);
+/*
+ * rf_reward_tint (reward-colors.c): tints a reward grid's cells by their
+ * categories (`cats`, one a cell; `slots` the item and amount pairs) and
+ * draws the hovered cell's source label, for a grid laid out as `g` says.
+ * Its own grid uses it; so do the endless hunts' bigger one.
+ */
+struct rf_reward_grid {
+  u16 x, y, step_x, step_y, cell, cols;
+};
+__attribute__((weak)) void rf_reward_tint(u8 *hud, const struct rf_reward_grid *g, const u8 *cats,
+                                          const u16 *slots, u32 n, s32 hovered);
 
 /*
  * ratio.c, on a disc that has it (weak: 0 otherwise). On a screen ratio other
@@ -512,6 +546,29 @@ static inline u32 rf_call9(const void *fn, u32 a0, u32 a1, u32 a2, u32 a3, u32 a
                    : "=r"(r2), "+r"(r4), "+r"(r5), "+r"(r6), "+r"(r7), "+r"(r8), "+r"(r9),
                      "+r"(r10), "+r"(r11), "+r"(r25)
                    : [a8] "r"(a8)
+                   : "$1", "$3", "$12", "$13", "$14", "$15", "$24", "$31", "hi", "lo",
+                     "memory" RF_CALL_FPU_CLOBBERS);
+  return r2;
+}
+
+/* And a tenth, at the caller's $sp + 4. */
+static inline u32 rf_call10(const void *fn, u32 a0, u32 a1, u32 a2, u32 a3, u32 a4, u32 a5,
+                            u32 a6, u32 a7, u32 a8, u32 a9) {
+  register u32 r4 __asm__("$4") = a0;
+  register u32 r5 __asm__("$5") = a1;
+  register u32 r6 __asm__("$6") = a2;
+  register u32 r7 __asm__("$7") = a3;
+  register u32 r8 __asm__("$8") = a4;
+  register u32 r9 __asm__("$9") = a5;
+  register u32 r10 __asm__("$10") = a6;
+  register u32 r11 __asm__("$11") = a7;
+  register u32 r25 __asm__("$25") = (u32)fn;
+  register u32 r2 __asm__("$2");
+  __asm__ volatile(".set push\n.set noreorder\naddiu $sp, $sp, -16\nsw %[a8], 0($sp)\nsw %[a9], "
+                   "4($sp)\njalr $25\nnop\naddiu $sp, $sp, 16\n.set pop"
+                   : "=r"(r2), "+r"(r4), "+r"(r5), "+r"(r6), "+r"(r7), "+r"(r8), "+r"(r9),
+                     "+r"(r10), "+r"(r11), "+r"(r25)
+                   : [a8] "r"(a8), [a9] "r"(a9)
                    : "$1", "$3", "$12", "$13", "$14", "$15", "$24", "$31", "hi", "lo",
                      "memory" RF_CALL_FPU_CLOBBERS);
   return r2;
