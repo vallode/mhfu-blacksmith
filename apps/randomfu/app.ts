@@ -116,7 +116,7 @@ const OPTION_STEPS: Step[] = [
     title: "Interface",
     icon: "fluid",
     tint: "var(--color-gem-red)",
-    sections: ["HUD", "Key quests", "Improve pips", "Buttons"],
+    sections: ["HUD", "Key quests", "Weapon tree", "Buttons"],
     intro: "Extra information on screen, and the look of the buttons.",
   },
   {
@@ -190,7 +190,7 @@ const SECTION_ICONS: Record<string, Sprite> = {
   "Elite monsters": { icon: "monsters/elder-dragon", tint: "var(--color-gem-slate)" },
   "Unknown Monster?! quests": { icon: "ukwn", tint: "var(--color-gem-cyan)" },
   "Key quests": { icon: "ticket", tint: "var(--color-gem-yellow)" },
-  "Improve pips": { icon: "great-sword", tint: "var(--color-gem-orange)" },
+  "Weapon tree": { icon: "great-sword", tint: "var(--color-gem-orange)" },
   Weaknesses: { icon: "fire" },
   Hints: { icon: "ukwn", tint: "var(--color-gem-cyan)" },
   HUD: { icon: "fluid", tint: "var(--color-gem-red)" },

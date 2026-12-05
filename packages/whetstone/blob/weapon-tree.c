@@ -1,0 +1,1435 @@
+/*
+ * The weapon tree (setting smithy.weaponTree): the smithy's Weaponcraft opens
+ * a tree of every weapon of a class in place of its menu (Create Weapon,
+ * Improve Weapon), laid out as the Blacksmith site's weapon trees (each weapon
+ * under the one it improves from) and drawn as the game's Create screen: its
+ * title bar and zenny box, the list window with the class as its title and
+ * the green cursor bar, each weapon's icon in its rarity's colour, and its
+ * name white when the hunter can make it now, green when it's in the box,
+ * grey otherwise. The window on the left has the chosen weapon as the
+ * game's weapon card does, and at its bottom what × would take: the zenny,
+ * and the materials with which the hunter has enough of (pouch and Item Box
+ * together).
+ *
+ * Up and down move, left and right fold and unfold a branch (or go to its
+ * parent and first child), L and R change the class. □ shows the weapon's
+ * info in place of the window on the left: the game's own info window, whose
+ * pages left and right turn (description, shots, coatings), and under it what
+ * × would take, its materials by name with what the hunter has. × makes the
+ * weapon: the smithy's own steps run from its "make this?" on, set up as if
+ * the weapon had been picked from its menus, so the game takes the zenny and
+ * materials and gives the weapon; after Yes or No the tree is back. A weapon
+ * that can be made in more than one way (improved or created, or created of
+ * other materials) goes to the next with △. ○ goes back to the smithy's first
+ * menu. (JP discs swap × and ○, as their menus do.)
+ *
+ * Create also polishes the Ancient and Rusted shards into a weapon the game
+ * draws by lot: those are at the end of their class, each by its shard's name.
+ *
+ * It runs on hook 8's call of the smithy's task (rf_tree_smithy), which the
+ * town makes every frame the smithy is open. While the tree is open the
+ * task isn't run: nothing of the smithy's menus runs or draws, and the tree
+ * reads the pad itself with the menus' own `trigger(pad)` (the buttons newly
+ * pressed this frame, the d-pad repeating while held). The tree is built
+ * from the EBOOT's own tables (the weapons' records, what each improves into,
+ * the create table) and its names from the game's text, when a class is
+ * shown; src/patches/weapon-tree.ts finds them per disc.
+ */
+#include "rf.h"
+
+/* Found per disc (src/patches/weapon-tree.ts, menu.ts). */
+extern const u8 rf_tree_smithy[];  /* smithy(object): the smithy's task */
+extern const u8 rf_tree_trigger[]; /* trigger(pad): the buttons newly pressed */
+extern u8 *const rf_tree_pad[];    /* the global holding the pad */
+extern const u8 rf_tree_sfx[];     /* sfx(town, event): the town's menu sounds */
+extern u8 *const rf_tree_hud[];    /* the global holding the town's HUD */
+/* What the smithy's steps call to make a weapon (src/patches/weapon-tree.ts). */
+extern const u8 rf_tree_first[];     /* first(object): ○ on the second menu, the first one's rows */
+extern const u8 rf_tree_list[];      /* list(object): fills Create's or Improve's list */
+extern const u8 rf_tree_viewer[];    /* viewer(object): puts the weapon viewer's model away */
+extern const u8 rf_tree_choose[];    /* choose(object): × on the list's weapon */
+extern const u8 rf_tree_target[];    /* target(object): × on what one improves into */
+extern const u8 rf_tree_creatable[]; /* creatable(_, 1, entry, 0): 2 when the hunter can make it */
+extern const u8 rf_tree_class[];     /* class(_, kind, id): its class, a shard's entry's too */
+/* What the steps draw with at the end of their frame: draw(object, layer), and what goes over it. */
+extern const u8 rf_tree_draw[];
+extern const u8 rf_tree_draw_over[];
+/* The EBOOT's own tables, which the game keeps in memory. */
+extern const u8 rf_tree_create[];         /* create entries: the melee sections', then the ranged */
+extern const u8 rf_tree_melee_upgrade[];  /* upgrade rows by melee ID: what improving into it takes, what it improves into */
+extern const u8 rf_tree_ranged_upgrade[]; /* and by ranged ID */
+extern const u8 rf_tree_melee_values[];   /* the weapons' records, by ID */
+extern const u8 rf_tree_ranged_values[];
+extern const u8 rf_tree_model_type[];     /* a model's weapon class (WepTypeID), a byte each */
+extern const u8 rf_tree_class_mods[];     /* each class's attack multiplier, in percent (u32) */
+extern const u8 rf_tree_dual[];           /* the dual-element weapons: u16 ID, two (u16 flag, u16 value) */
+extern const u8 rf_tree_melee_name[];     /* name(_, id): a weapon's name, in the game's text */
+extern const u8 rf_tree_ranged_name[];
+extern const u8 rf_tree_item_name[];
+extern const u8 rf_fill[];         /* fill(hud, x, y, w, h, r, g, b, [sp] alpha) */
+extern const u8 rf_box[];          /* box(hud, list, title, cursor, alpha, names): a list window */
+extern const u8 rf_item_icon[];    /* item_icon(hud, item, x, y, w, h, marks, alpha) */
+extern const u8 rf_equipment_icon[]; /* equipment_icon(hud, type, id, x, y, w, h, alpha, [sp] dim) */
+extern const u8 rf_tree_title_bar[]; /* title_bar(hud, x, y, w, h): the screen's title bar */
+extern const u8 rf_tree_frame[];     /* frame(hud, x, y, w, h, alpha): a window's frame */
+extern const u8 rf_tree_zenny[];     /* zenny(hud): the zenny box, top right */
+extern const u8 rf_tree_pages[];     /* pages(hud, x, y, page, pages): "1/11" between arrows */
+/* What its weapon card draws with; a piece is a box slot's 12 bytes. */
+extern const u8 rf_tree_gauge[];         /* gauge(hud, hunter, piece, x, y): the sharpness gauge, for that hunter's skills */
+extern const u8 rf_tree_slots[];         /* slots(hud, piece, x, y, plain): its slots, right of a "Slots:" at x, y */
+extern const u8 rf_tree_rarity_colour[]; /* rarity_colour(_, rarity - 1): the text colour */
+/* card_window(hud, piece, x, y, flags, other, size): the info window; flags is the page. */
+extern const u8 rf_tree_card[];
+extern const u8 rf_tree_card_pages[]; /* card_pages(hud, piece, flags, other): how many pages it has */
+extern const u8 rf_tree_material[];   /* material(hud, x, y, item, amount): "icon name : pouch (box) / amount" */
+/* What its attribute lines call: the hunter holds the piece while their skills are counted. */
+extern const u8 rf_tree_keep[];    /* keep(hud, hunter): their equipment */
+extern const u8 rf_tree_hold[];    /* hold(hud, hunter, piece) */
+extern const u8 rf_tree_read[];    /* read(hud, hunter, piece, value, code, defence): three s16, the code -1 for none */
+extern const u8 rf_tree_scale[];   /* scale(hunter, flag, value): a dual-element weapon's value, with their skills */
+extern const u8 rf_tree_keen[];    /* keen(hud, hunter): whether what they hold has an affinity to show */
+extern const u8 rf_tree_special[]; /* special(hunter, which): with their skills, 8 the affinity */
+extern const u8 rf_tree_restore[]; /* restore(hud, hunter): their equipment, put back */
+extern u8 *const rf_printer[];
+extern const u8 rf_print[]; /* print(printer, x, y, format, ...): reads ~C and ~B codes */
+/* This disc's confirm and back buttons (weak: EU/US × and ○). */
+__attribute__((weak)) extern const u8 rf_menu_confirm[];
+__attribute__((weak)) extern const u8 rf_menu_back[];
+
+/* The smithy's object (the town's +0x40). */
+#define SMITHY_OBJECT 0x40
+#define S_TASK 0x20   /* 2 while its menus run */
+#define S_STEP 0x21   /* the menus' step: 2 the second menu */
+#define S_SCREEN 0x23 /* 3 the decorations */
+#define S_MENU1 0x24  /* the first menu's cursor: 0 Weaponcraft */
+#define S_MENU2 0x25  /* the second's: 0 Create, 1 Improve */
+#define S_MESSAGE 0x08   /* where the menus' fields start */
+#define S_LIST 0x10      /* the list shown: 16 bytes a weapon */
+#define S_SLIDE 0x18     /* the windows' slide, in frames */
+#define S_SLOT 0x1c      /* the box slot Improve is on */
+#define S_PAGE 0x22      /* the info window's page */
+#define S_CLASS_ROW 0x26 /* Create's class list's cursor */
+#define S_NO 0x28        /* "make this?" is on No */
+#define S_VIEWER 0x2b    /* the viewer's state, two bytes */
+#define S_LIST_PAGE 0x32
+#define S_LIST_ROW 0x3c
+#define S_CURSOR 0x40 /* into the list */
+#define S_COUNT 0x48
+#define S_FLAGS 0x4c
+#define S_QUIET 0x50 /* no "box full" card */
+#define S_END 0x52   /* where they end */
+#define FLAG_MENU2 1 /* the second menu's, whose choice is the screens' title */
+#define FLAG_BOX 4 /* Improve's box */
+#define FLAG_ASKING 8
+#define FLAG_SKILLS 16
+#define TASK_RUNNING 2
+#define STEP_MENU1 1
+#define STEP_MENU2 2
+#define STEP_LIST 6
+#define STEP_TARGETS 7
+#define STEP_ASK 8
+/* A list's weapon. */
+#define L_BYTES 16
+#define L_GREY 8 /* s16: 0 when it can be picked */
+#define L_KIND 10
+#define L_ID 12
+#define L_ENTRY 14
+#define LIST_ROWS 8
+#define SCREEN_DECORATIONS 3
+
+/* The town's sounds. */
+#define SFX_CONFIRM 0
+#define SFX_CURSOR 1
+#define SFX_BACK 3
+#define SFX_REFUSE 7
+
+/* The save: the equipment box (1,000 slots of 12 bytes: used, kind, u16 ID), the Item Box and the pouch. */
+#define EQUIPMENT 0x548
+#define EQUIPMENT_SLOTS 1000
+#define EQUIPMENT_BYTES 12
+#define EQUIPMENT_DECORATIONS 6 /* three u16 items */
+#define EQUIPPED_WEAPON 0x44c0 /* its slot */
+#define ITEM_BOX 0x3428
+#define ITEM_BOX_SLOTS 1000
+#define POUCH 0x43c8
+#define POUCH_SLOTS 24
+#define KIND_MELEE 5
+#define KIND_RANGED 6
+
+/* --- The EBOOT's tables: their sizes must match src/patches/weapon-tree.ts. --- */
+#define MELEE_WEAPONS 1150
+#define RANGED_WEAPONS 354
+#define MAX_WEAPONS 1152 /* the larger, rounded up to whole bytes of bits */
+#define MELEE_CREATES 511 /* the melee create sections' entries; the ranged follow */
+#define RANGED_CREATES 305
+#define MAX_CREATED 1536 /* past the IDs the entries make, the shards' too */
+#define CREATE_BYTES 26
+#define CREATE_ID 2
+#define CREATE_MATERIALS 4
+#define UPGRADE_BYTES 28
+#define UPGRADE_TARGETS 16 /* five u16 IDs, 0 for none */
+#define MODELS 553
+#define DUALS 15
+#define DUAL_BYTES 10
+/* A melee record (24 bytes) and a ranged one (28). */
+#define R_MODEL 0
+#define R_RARITY 2
+#define R_PRICE 4
+#define M_ATTACK 10
+#define G_ATTACK 8
+
+/* The classes (WepTypeID). */
+#define GS 0
+#define HBG 1
+#define HAMMER 2
+#define LANCE 3
+#define SNS 4
+#define LBG 5
+#define DB 6
+#define LS 7
+#define HH 8
+#define GL 9
+#define BOW 10
+#define NO_CLASS 0xff
+#define CLASSES 11
+/* The tree's classes in the site's order, and the class whose weapons improve into each. */
+static const u8 class_type[CLASSES] = {GS, LS, SNS, DB, HAMMER, HH, LANCE, GL, LBG, HBG, BOW};
+static const u8 sibling[CLASSES] = {
+    [GS] = LS,  [LS] = GS,     [SNS] = DB,      [DB] = SNS,      [HAMMER] = HH, [HH] = HAMMER,
+    [LANCE] = GL, [GL] = LANCE, [LBG] = NO_CLASS, [HBG] = NO_CLASS, [BOW] = NO_CLASS};
+static const char *const class_names[CLASSES] = {
+    "Great Sword", "Long Sword", "Sword and Shield", "Dual Blades", "Hammer",       "Hunting Horn",
+    "Lance",       "Gunlance",   "Light Bowgun",     "Heavy Bowgun", "Bow"};
+static u32 ranged_class(u32 type) { return type == LBG || type == HBG || type == BOW; }
+
+/* The game's routines of three arguments or fewer. */
+static u32 call(const void *fn, u32 a, u32 b, u32 c) {
+  return rf_call8(fn, a, b, c, 0, 0, 0, 0, 0);
+}
+
+typedef const char *(*name_fn)(u8 *, u32);
+static u8 *save;
+
+/* A class's tree, made when the tree opens. */
+#define MAX_ITEMS 1280 /* the game's go to 1,260 */
+#define MAX_ROWS 384
+struct row {
+  u16 id;
+  u8 depth, flags;
+};
+static struct {
+  struct row rows[MAX_ROWS];
+  u16 shown[MAX_ROWS]; /* the rows not inside a folded branch, in order */
+  u16 roots[MAX_ROWS]; /* while it's built: the weapons at the top */
+  u8 folded[MAX_ROWS / 8]; /* by row: its branch is folded */
+  u8 counts[MAX_ITEMS];    /* pouch and box, up to 255: no weapon takes a hundred of anything */
+  /* By weapon ID: */
+  u8 owned_bits[MAX_WEAPONS / 8];
+  u8 has_parent[MAX_WEAPONS / 8]; /* some weapon improves into it */
+  u8 under[MAX_WEAPONS / 8];      /* and one of the tree's classes does */
+  u8 from_owned[MAX_WEAPONS / 8]; /* a weapon in the box improves into it */
+  u8 placed[MAX_WEAPONS / 8];
+  /* The create table's entries of the class's table, plus 1, 0 for none: */
+  u16 first_create[MAX_CREATED]; /* a weapon's or shard's first, by ID */
+  u16 next_create[MELEE_CREATES]; /* the same one's next, by entry from the table's first */
+} tree;
+
+/* A weapon of the class's table (melee or ranged), by ID. */
+static u32 ranged; /* the table of the class shown */
+static u32 weapons(void) { return ranged ? RANGED_WEAPONS : MELEE_WEAPONS; }
+static const u8 *record(u32 id) {
+  return ranged ? rf_tree_ranged_values + id * 28 : rf_tree_melee_values + id * 24;
+}
+static const u8 *upgrade_row(u32 id) {
+  return (ranged ? rf_tree_ranged_upgrade : rf_tree_melee_upgrade) + id * UPGRADE_BYTES;
+}
+static const u16 *targets(u32 id) { return (const u16 *)(upgrade_row(id) + UPGRADE_TARGETS); }
+static const u16 *improve_materials(u32 id) { return (const u16 *)upgrade_row(id); }
+static u32 type_of(u32 id) {
+  if (!id || id >= weapons()) return NO_CLASS;
+  const u32 model = *(const u16 *)(record(id) + R_MODEL);
+  return model < MODELS ? rf_tree_model_type[model] : NO_CLASS;
+}
+static u32 rarity(u32 id) { return record(id)[R_RARITY] + 1u; }
+/*
+ * A create entry of a shard's has an ID past the tables', of no weapon: the
+ * game gives one of three by lot, for 1,000z, and shows it as rarity 5.
+ */
+static u32 is_shard(u32 id) { return id >= weapons(); }
+#define SHARD_COST 1000
+#define SHARD_RARITY 5
+#define SHARD_NAME "??????"
+/* The shards of the entries from the first's ID on, as the disc has them: a randomfu disc's may take other things. */
+#define FIRST_SHARD 1501
+#define SHARDS 10
+static const u16 shard_items[SHARDS] = {820, 823, 822, 821, 825, 828, 827, 826, 819, 824};
+static u32 cost(u32 id) {
+  return is_shard(id) ? SHARD_COST : (*(const u32 *)(record(id) + R_PRICE) + 1) >> 1;
+}
+/* Its name in the game's text, or 0 for a weapon this disc has none of ("dummy"). */
+static const char *name_of(u32 id) {
+  const char *n = ((name_fn)(ranged ? rf_tree_ranged_name : rf_tree_melee_name))(save, id);
+  if (!n || !n[0]) return 0;
+  static const char dummy[] = "dummy";
+  u32 k = 0;
+  while (dummy[k] && n[k] == dummy[k]) k++;
+  return (!dummy[k] && !n[k]) ? 0 : n;
+}
+static u32 exists(u32 id) { return type_of(id) != NO_CLASS && name_of(id); }
+static const u16 *create_materials(s32 entry) {
+  return (const u16 *)(rf_tree_create + entry * CREATE_BYTES + CREATE_MATERIALS);
+}
+
+/* --- What the hunter has, counted when the tree opens. --- */
+
+static u32 bit(const u8 *bits, u32 id) { return id < MAX_WEAPONS && ((bits[id >> 3] >> (id & 7)) & 1); }
+static void set_bit(u8 *bits, u32 id) {
+  if (id < MAX_WEAPONS) bits[id >> 3] |= (u8)(1 << (id & 7));
+}
+static void clear(u8 *bytes, u32 n) {
+  for (u32 k = 0; k < n; k++) bytes[k] = 0;
+}
+
+static void count_slots(const u16 *slot, u32 n) {
+  for (; n--; slot += 2) {
+    const u32 item = slot[0];
+    const s32 amount = (s16)slot[1];
+    if (!item || item >= MAX_ITEMS || amount <= 0) continue;
+    const u32 sum = tree.counts[item] + (u32)amount;
+    tree.counts[item] = (u8)(sum < 0xff ? sum : 0xff);
+  }
+}
+static void count_items(void) {
+  clear(tree.counts, sizeof tree.counts);
+  count_slots((const u16 *)(save + ITEM_BOX), ITEM_BOX_SLOTS);
+  count_slots((const u16 *)(save + POUCH), POUCH_SLOTS);
+}
+/* The weapons of the shown class's table in the box. */
+static void count_owned(void) {
+  clear(tree.owned_bits, sizeof tree.owned_bits);
+  const u32 kind = ranged ? KIND_RANGED : KIND_MELEE;
+  const u8 *slot = save + EQUIPMENT;
+  for (u32 k = 0; k < EQUIPMENT_SLOTS; k++, slot += EQUIPMENT_BYTES) {
+    if (slot[0] && slot[1] == kind) set_bit(tree.owned_bits, *(const u16 *)(slot + 2));
+  }
+}
+
+static u32 have(u32 item) { return item < MAX_ITEMS ? tree.counts[item] : 0; }
+static u32 zenny(void) { return *(const u32 *)(save + RF_SAVE_ZENNY); }
+static u32 enough(const u16 *materials) {
+  for (u32 k = 0; k < 4; k++) {
+    if (materials[k * 2] && have(materials[k * 2]) < materials[k * 2 + 1]) return 0;
+  }
+  return 1;
+}
+
+/* Whether the game lets the hunter create an entry now (it has rules of its own: the rank). */
+static u32 creatable(s32 entry) {
+  return entry >= 0 && enough(create_materials(entry)) &&
+         call(rf_tree_creatable, 0, 1, (u32)entry) == 2;
+}
+/* The create entries of the class's table: its first, and the one past its last. */
+static s32 creates_from(void) { return ranged ? MELEE_CREATES : 0; }
+static s32 creates_end(void) { return creates_from() + (ranged ? RANGED_CREATES : MELEE_CREATES); }
+static u32 created(s32 entry) {
+  return *(const u16 *)(rf_tree_create + entry * CREATE_BYTES + CREATE_ID);
+}
+/* Finds each weapon's entries, for next_entry. */
+static void index_creates(void) {
+  clear((u8 *)tree.first_create, sizeof tree.first_create);
+  const s32 from = creates_from();
+  for (s32 k = creates_end() - 1; k >= from; k--) {
+    const u32 id = created(k);
+    if (id >= MAX_CREATED) continue;
+    tree.next_create[k - from] = tree.first_create[id];
+    tree.first_create[id] = (u16)(k + 1);
+  }
+}
+/* The next create entry of a weapon after `after` (-1 for the first), or -1. */
+static s32 next_entry(u32 id, s32 after) {
+  if (id >= MAX_CREATED) return -1;
+  return (after < 0 ? tree.first_create[id] : tree.next_create[after - creates_from()]) - 1;
+}
+/*
+ * Its create entry, or -1 if the smithy doesn't make it. Some have two, of
+ * different materials: the first the hunter can make, else the first.
+ */
+static s32 create_entry(u32 id) {
+  for (s32 k = next_entry(id, -1); k >= 0; k = next_entry(id, k)) {
+    if (creatable(k)) return k;
+  }
+  return next_entry(id, -1);
+}
+
+/* --- The class's tree, built when it's shown. --- */
+#define ROW_CHILDREN 1 /* it has rows under it */
+#define ROW_LAST 2     /* the last under its parent */
+#define ROW_ALIAS 4    /* a weapon under its second parent: placed under its first */
+#define ROW_OWNED 8    /* in the box */
+#define ROW_IMPROVE 16 /* it improves from a weapon in the box */
+#define ROW_CAN_IMPROVE 32 /* the hunter can make it now, by improving */
+#define ROW_CAN_CREATE 64  /* or by creating it */
+#define ROW_MAKE (ROW_CAN_IMPROVE | ROW_CAN_CREATE)
+#define MAX_DEPTH 24
+static u32 row_count;
+static u32 shown_type, shown_sibling;
+
+static u32 kind(void) { return ranged ? KIND_RANGED : KIND_MELEE; }
+static u32 in_tree(u32 id) {
+  const u32 t = type_of(id);
+  return t != NO_CLASS && (t == shown_type || t == shown_sibling) && name_of(id);
+}
+/* The weapons it improves into of the tree's classes, as the game lists them. */
+static u32 children_of(u32 id, u16 *out) {
+  const u16 *t = targets(id);
+  u32 n = 0;
+  for (u32 k = 0; k < 5; k++) {
+    if (t[k] && in_tree(t[k])) out[n++] = t[k];
+  }
+  return n;
+}
+static u32 improves_into(u32 id, u32 type) {
+  const u16 *t = targets(id);
+  for (u32 k = 0; k < 5; k++) {
+    if (t[k] && type_of(t[k]) == type && name_of(t[k])) return 1;
+  }
+  return 0;
+}
+static u32 leads_anywhere(u32 id) {
+  const u16 *t = targets(id);
+  for (u32 k = 0; k < 5; k++) {
+    if (t[k] && exists(t[k])) return 1;
+  }
+  return 0;
+}
+/* A root's place: the class's own that lead nowhere last, then by rarity. */
+static u32 root_key(u32 id) {
+  return (type_of(id) == shown_type && !leads_anywhere(id)) * 16 + rarity(id);
+}
+
+static u32 flags_of(u32 id) {
+  u32 f = 0;
+  if (bit(tree.owned_bits, id)) f |= ROW_OWNED;
+  if (bit(tree.from_owned, id)) f |= ROW_IMPROVE;
+  if (zenny() < cost(id)) return f;
+  if ((f & ROW_IMPROVE) && enough(improve_materials(id))) f |= ROW_CAN_IMPROVE;
+  if (creatable(create_entry(id))) f |= ROW_CAN_CREATE;
+  return f;
+}
+
+static void visit(u32 id, u32 depth, u32 last) {
+  if (row_count >= MAX_ROWS) return;
+  struct row *row = &tree.rows[row_count++];
+  row->id = (u16)id;
+  row->depth = (u8)(depth < MAX_DEPTH ? depth : MAX_DEPTH - 1);
+  row->flags = (u8)((last ? ROW_LAST : 0) | flags_of(id));
+  if (bit(tree.placed, id)) {
+    row->flags |= ROW_ALIAS;
+    return;
+  }
+  set_bit(tree.placed, id);
+  u16 children[5];
+  const u32 n = children_of(id, children);
+  if (n) row->flags |= ROW_CHILDREN;
+  for (u32 k = 0; k < n; k++) visit(children[k], depth + 1, k + 1 == n);
+}
+
+/* The class's shards, at its end. */
+static void list_shards(void) {
+  for (s32 k = creates_from(); k < creates_end() && row_count < MAX_ROWS; k++) {
+    const u32 id = created(k);
+    if (!is_shard(id) || (call(rf_tree_class, 0, kind(), id) & 0xff) != shown_type) continue;
+    struct row *row = &tree.rows[row_count++];
+    row->id = (u16)id;
+    row->depth = 0;
+    row->flags = (u8)(ROW_LAST | flags_of(id));
+  }
+}
+
+/*
+ * The site's tree (apps/blacksmith lib/trees.ts): the class's weapons that
+ * improve from nothing and the sibling class's that improve into one, by
+ * rarity, those that improve into nothing at all last; under each what it
+ * improves into of either class. A weapon with two parents is under the
+ * first it's met under; under the other it's an alias, with nothing under it.
+ * One that only improves from another class's (a randomfu disc's) is a root
+ * of its own class's, so every weapon is in its class's tree.
+ */
+static void build(u32 klass) {
+  shown_type = class_type[klass];
+  shown_sibling = sibling[shown_type];
+  ranged = ranged_class(shown_type);
+  index_creates();
+  count_owned();
+  clear(tree.has_parent, sizeof tree.has_parent);
+  clear(tree.under, sizeof tree.under);
+  clear(tree.from_owned, sizeof tree.from_owned);
+  clear(tree.placed, sizeof tree.placed);
+  const u32 n = weapons();
+  for (u32 id = 1; id < n; id++) {
+    if (!exists(id)) continue;
+    const u16 *t = targets(id);
+    const u32 above = in_tree(id);
+    for (u32 k = 0; k < 5; k++) {
+      if (!t[k]) continue;
+      set_bit(tree.has_parent, t[k]);
+      if (above) set_bit(tree.under, t[k]);
+      if (bit(tree.owned_bits, id)) set_bit(tree.from_owned, t[k]);
+    }
+  }
+  /* The roots, sorted (stably) by whether they lead anywhere, then rarity. */
+  u32 count = 0;
+  for (u32 pass = 0; pass < 2; pass++) {
+    for (u32 id = 1; id < n && count < MAX_ROWS; id++) {
+      const u32 t = type_of(id);
+      if (pass == 0 ? t != shown_type || bit(tree.under, id)
+                    : shown_sibling == NO_CLASS || t != shown_sibling || !improves_into(id, shown_type)) {
+        continue;
+      }
+      if (!name_of(id)) continue;
+      const u32 key = root_key(id);
+      u32 at = count++;
+      while (at) {
+        if (root_key(tree.roots[at - 1]) <= key) break;
+        tree.roots[at] = tree.roots[at - 1];
+        at--;
+      }
+      tree.roots[at] = (u16)id;
+    }
+  }
+  row_count = 0;
+  for (u32 k = 0; k < count; k++) {
+    if (!bit(tree.placed, tree.roots[k])) visit(tree.roots[k], 0, 1);
+  }
+  list_shards();
+}
+
+/* --- The tree's state. --- */
+static u8 open;
+static u32 klass;  /* the class shown, in class_type's order */
+static u32 cursor; /* into shown */
+static u32 top;    /* the first of shown drawn */
+static u8 info;    /* its info is shown, in place of the card on the left */
+static u32 page;   /* the info window's page */
+static u32 shown_count;
+
+static u32 is_folded(u32 r) { return r < MAX_ROWS && ((tree.folded[r >> 3] >> (r & 7)) & 1); }
+static void set_folded(u32 r, u32 on) {
+  if (r >= MAX_ROWS) return;
+  if (on) tree.folded[r >> 3] |= (u8)(1 << (r & 7));
+  else tree.folded[r >> 3] &= (u8) ~(1 << (r & 7));
+}
+
+static void list_rows(void) {
+  shown_count = 0;
+  u32 hide_below = 0xff; /* rows deeper than this are inside a folded branch */
+  for (u32 r = 0; r < row_count; r++) {
+    const struct row *row = &tree.rows[r];
+    if (row->depth > hide_below) continue;
+    hide_below = 0xff;
+    tree.shown[shown_count++] = (u16)r;
+    if ((row->flags & ROW_CHILDREN) && is_folded(r)) hide_below = row->depth;
+  }
+  if (cursor >= shown_count) cursor = shown_count ? shown_count - 1 : 0;
+}
+
+static void show_class(u32 k) {
+  klass = k;
+  cursor = top = 0;
+  clear(tree.folded, sizeof tree.folded);
+  build(klass);
+  list_rows();
+}
+
+static u8 *town;
+static void sound(u32 event) {
+  if (town) call(rf_tree_sfx, (u32)town, event, 0);
+}
+
+/* --- Input. --- */
+static u32 buttons(void) {
+  return call(rf_tree_trigger, (u32)*rf_tree_pad, 0, 0) & 0xffff;
+}
+static u32 confirm_button(void) { return rf_menu_confirm ? (u32)rf_menu_confirm : RF_BUTTON_CROSS; }
+static u32 back_button(void) { return rf_menu_back ? (u32)rf_menu_back : RF_BUTTON_CIRCLE; }
+
+/*
+ * How × makes a weapon: a create entry, or one of these. What can be done now
+ * comes first, improving before creating, until △ picks another.
+ */
+#define IMPROVE (-1)
+#define NO_WAY (-2)
+static s32 picked; /* △'s, for the row the cursor's on */
+static s32 way_of(const struct row *row) {
+  if (picked != NO_WAY) return picked;
+  if (row->flags & ROW_CAN_IMPROVE) return IMPROVE;
+  if (row->flags & ROW_CAN_CREATE) return create_entry(row->id);
+  if (row->flags & ROW_IMPROVE) return IMPROVE;
+  const s32 entry = next_entry(row->id, -1);
+  if (entry >= 0) return entry;
+  return bit(tree.has_parent, row->id) ? IMPROVE : NO_WAY;
+}
+/* The one after it, round: itself when there's no other. */
+static s32 next_way(const struct row *row) {
+  const s32 way = way_of(row);
+  if (way == NO_WAY) return way;
+  const s32 entry = next_entry(row->id, way == IMPROVE ? -1 : way);
+  if (entry >= 0) return entry;
+  return bit(tree.has_parent, row->id) ? IMPROVE : next_entry(row->id, -1);
+}
+static const u16 *materials_of(u32 id, s32 way) {
+  return way == IMPROVE ? improve_materials(id) : create_materials(way);
+}
+/* Whether the hunter can make it that way now. */
+static u32 can(const struct row *row, s32 way) {
+  if (way == IMPROVE) return (row->flags & ROW_CAN_IMPROVE) != 0;
+  return way >= 0 && zenny() >= cost(row->id) && creatable(way);
+}
+
+/*
+ * What a row improves from: the weapon it's under when that's in the box,
+ * else the first in the box that improves into it, else the one it's under,
+ * or the first at all.
+ */
+static u32 parent_of(u32 r) {
+  const struct row *row = &tree.rows[r];
+  const u32 id = row->id;
+  u32 under = 0;
+  if (row->depth) {
+    u32 at = r;
+    while (at && tree.rows[at].depth >= row->depth) at--;
+    under = tree.rows[at].id;
+    if (bit(tree.owned_bits, under)) return under;
+  }
+  const u32 n = weapons();
+  for (u32 p = 1; p < n; p++) {
+    const u16 *t = targets(p);
+    if (t[0] != id && t[1] != id && t[2] != id && t[3] != id && t[4] != id) continue;
+    if (!exists(p)) continue;
+    if (bit(tree.owned_bits, p)) return p;
+    if (!under) under = p;
+  }
+  return under;
+}
+
+/*
+ * The box slot a weapon's in, or -1. Improving uses that copy up: one with no
+ * decorations if there is one (they'd go to the Item Box, which must have
+ * room), and the equipped one only when there's no other.
+ */
+static s32 slot_of(u32 id) {
+  const u32 kind = ranged ? KIND_RANGED : KIND_MELEE;
+  const u32 equipped = *(const u16 *)(save + EQUIPPED_WEAPON);
+  s32 found = -1;
+  u32 best = 0;
+  const u8 *slot = save + EQUIPMENT;
+  for (u32 k = 0; k < EQUIPMENT_SLOTS; k++, slot += EQUIPMENT_BYTES) {
+    if (!slot[0] || slot[1] != kind || *(const u16 *)(slot + 2) != id) continue;
+    const u16 *set = (const u16 *)(slot + EQUIPMENT_DECORATIONS);
+    const u32 worth = k == equipped ? 1 : (set[0] || set[1] || set[2]) ? 2 : 3;
+    if (worth <= best) continue;
+    best = worth;
+    found = (s32)k;
+  }
+  return found;
+}
+
+/*
+ * --- Making a weapon: the smithy's own steps, from "make this?" on, set up as
+ * × on the weapon in its lists does. Its menus' fields are put back when it's
+ * done, for the menu under the tree. ---
+ */
+static u8 making;
+static u8 menu[S_END - S_MESSAGE];
+static const char *note; /* why × did nothing, until a button's pressed */
+
+/* Keeps the menus' fields, or puts them back: all but the task's state and the viewer's. */
+static void copy_menu(u8 *object, u32 put_back) {
+  for (u32 k = S_MESSAGE; k < S_END; k++) {
+    if (k == S_TASK || k == S_VIEWER || k == S_VIEWER + 1) continue;
+    if (put_back) object[k] = menu[k - S_MESSAGE];
+    else menu[k - S_MESSAGE] = object[k];
+  }
+}
+static void step(const u8 *what, u8 *object) { call(what, (u32)object, 0, 0); }
+
+/* Puts the list's cursor on a weapon (of a create entry, if that's 0 or more); 0 if it can't be picked. */
+static u32 point_at(u8 *object, u32 id, s32 entry) {
+  const u32 kind = ranged ? KIND_RANGED : KIND_MELEE;
+  const u8 *l = *(const u8 **)(object + S_LIST);
+  const s32 n = *(const s32 *)(object + S_COUNT);
+  for (s32 k = 0; k < n; k++, l += L_BYTES) {
+    if (*(const u16 *)(l + L_KIND) != kind || *(const u16 *)(l + L_ID) != id) continue;
+    if (entry >= 0 && *(const u16 *)(l + L_ENTRY) != entry) continue;
+    if (*(const s16 *)(l + L_GREY)) return 0;
+    *(s32 *)(object + S_CURSOR) = k;
+    *(s16 *)(object + S_LIST_ROW) = (s16)(k % LIST_ROWS);
+    *(s16 *)(object + S_LIST_PAGE) = (s16)(k / LIST_ROWS);
+    return 1;
+  }
+  return 0;
+}
+
+/* Create's class list: two classes a row, then every ranged weapon. */
+static u32 class_row(u32 type) {
+  if (type == GS || type == LS) return 0;
+  if (type == SNS || type == DB) return 1;
+  if (type == HAMMER || type == HH) return 2;
+  if (type == LANCE || type == GL) return 3;
+  return 4;
+}
+
+/* Has the smithy ask whether to make a row's weapon that way; 0, with nothing changed, if it wouldn't. */
+static u32 ask(u8 *object, u32 r, s32 way) {
+  const u32 id = tree.rows[r].id;
+  const u32 improve = way == IMPROVE;
+  const s32 slot = improve ? slot_of(parent_of(r)) : 0;
+  if (slot < 0) return 0;
+  copy_menu(object, 0);
+  u32 *flags = (u32 *)(object + S_FLAGS);
+  object[S_MENU2] = (u8)improve;
+  object[S_CLASS_ROW] = (u8)class_row(is_shard(id) ? shown_type : type_of(id));
+  object[S_PAGE] = object[S_NO] = 0;
+  object[S_QUIET] = 1;
+  *(s32 *)(object + S_SLOT) = slot;
+  *(s32 *)(object + S_CURSOR) = 0;
+  *(s16 *)(object + S_LIST_PAGE) = 0;
+  /* FLAG_MENU2 stays on: the title is Create or Improve Weapon. */
+  *flags &= ~(u32)FLAG_SKILLS;
+  step(rf_tree_list, object);
+  step(rf_tree_viewer, object);
+  *(u32 *)(object + S_SLIDE) = 6;
+  if (improve) {
+    /* The list is the box, its cursor on the slot; then what its weapon improves into. */
+    step(rf_tree_choose, object);
+    *flags &= ~(u32)FLAG_BOX;
+    step(rf_tree_viewer, object);
+  }
+  if (!point_at(object, id, way)) {
+    copy_menu(object, 1);
+    return 0;
+  }
+  step(improve ? rf_tree_target : rf_tree_choose, object);
+  *flags |= FLAG_ASKING;
+  object[S_NO] = 0;
+  object[S_STEP] = STEP_ASK;
+  making = 1;
+  return 1;
+}
+
+/* The smithy's done with it (made, No, or no room for its decorations): back to the tree. */
+static void made(u8 *object) {
+  making = 0;
+  copy_menu(object, 1);
+  count_items();
+  build(klass);
+  list_rows();
+}
+
+/* A weapon of the class's table as a box slot has it, with nothing in its slots. */
+static const u8 *piece_of(u32 id) {
+  static u16 piece[EQUIPMENT_BYTES / 2];
+  piece[0] = (u16)(1 | (kind() << 8));
+  piece[1] = (u16)id;
+  return (const u8 *)piece;
+}
+/* How many pages its info has: two, and four for a Bowgun's shots or a Bow's charges and coatings. */
+static u32 info_pages(u32 id) {
+  if (is_shard(id)) return 1;
+  const u32 n = call(rf_tree_card_pages, (u32)*rf_tree_hud, (u32)piece_of(id), 0) & 0xff;
+  return n ? n : 1;
+}
+
+/* Whether the game doesn't have a weapon for the hunter yet (G rank's), though they have what it takes. */
+static u32 locked(const struct row *row, s32 way) {
+  return way >= 0 && zenny() >= cost(row->id) && enough(create_materials(way));
+}
+
+static void open_tree(void) {
+  open = 1;
+  info = 0;
+  note = 0;
+  picked = NO_WAY;
+  count_items();
+  show_class(klass < CLASSES ? klass : 0);
+}
+/* Back to the smithy's first menu, as ○ on its second does. */
+static void close_tree(u8 *object) {
+  open = 0;
+  step(rf_tree_first, object);
+  *(u32 *)(object + S_FLAGS) &= ~(u32)FLAG_MENU2;
+  object[S_STEP] = STEP_MENU1;
+}
+
+static void press(u8 *object, u32 b) {
+  if (info && (b & (back_button() | RF_BUTTON_SQUARE))) {
+    sound(SFX_BACK);
+    info = 0;
+    return;
+  }
+  if (b & back_button()) {
+    sound(SFX_BACK);
+    close_tree(object);
+    return;
+  }
+  if (b & (RF_BUTTON_L | RF_BUTTON_R)) {
+    show_class((b & RF_BUTTON_R) ? (klass + 1) % CLASSES : (klass + CLASSES - 1) % CLASSES);
+    sound(SFX_CURSOR);
+    return;
+  }
+  if (!shown_count) return;
+  const u32 r = tree.shown[cursor];
+  const struct row *row = &tree.rows[r];
+  if (b & confirm_button()) {
+    const s32 way = way_of(row);
+    if (!can(row, way)) {
+      if (locked(row, way)) note = "Not available yet";
+      sound(SFX_REFUSE);
+    } else if (ask(object, r, way)) {
+      sound(SFX_CONFIRM);
+    } else {
+      /* The hunter has what it takes: a weapon's only refused for want of a free slot. */
+      if (way != IMPROVE) note = "Your box is full";
+      sound(SFX_REFUSE);
+    }
+    return;
+  }
+  if (b & RF_BUTTON_SQUARE) {
+    info = 1;
+    page = 0;
+    sound(SFX_CONFIRM);
+    return;
+  }
+  if (b & RF_BUTTON_TRIANGLE) {
+    const s32 way = next_way(row);
+    if (way == way_of(row)) return;
+    picked = way;
+    sound(SFX_CURSOR);
+    return;
+  }
+  if (info && (b & (RF_BUTTON_LEFT | RF_BUTTON_RIGHT))) {
+    const u32 n = info_pages(row->id);
+    if (n < 2) return;
+    page = (b & RF_BUTTON_RIGHT) ? (page + 1) % n : (page + n - 1) % n;
+    sound(SFX_CURSOR);
+    return;
+  }
+  if (b & RF_BUTTON_UP) {
+    cursor = cursor ? cursor - 1 : shown_count - 1;
+    sound(SFX_CURSOR);
+  } else if (b & RF_BUTTON_DOWN) {
+    cursor = cursor + 1 < shown_count ? cursor + 1 : 0;
+    sound(SFX_CURSOR);
+  } else if (b & RF_BUTTON_LEFT) {
+    if ((row->flags & ROW_CHILDREN) && !is_folded(r)) {
+      set_folded(r, 1);
+      list_rows();
+    } else if (row->depth) {
+      /* Up to its parent: the nearest row above that's a level up. */
+      u32 at = cursor;
+      while (at && tree.rows[tree.shown[at]].depth >= row->depth) at--;
+      cursor = at;
+    }
+    sound(SFX_CURSOR);
+  } else if (b & RF_BUTTON_RIGHT) {
+    if ((row->flags & ROW_CHILDREN) && is_folded(r)) {
+      set_folded(r, 0);
+      list_rows();
+    } else if ((row->flags & ROW_CHILDREN) && cursor + 1 < shown_count) {
+      cursor++;
+    }
+    sound(SFX_CURSOR);
+  }
+}
+static void run(u8 *object, u32 b) {
+  const u32 was_class = klass, was = cursor;
+  if (b) note = 0;
+  press(object, b);
+  if (klass != was_class || cursor != was) picked = NO_WAY;
+}
+
+/* --- A weapon's attack, from its record. --- */
+static u32 attack_of(u32 id) {
+  const u32 type = type_of(id);
+  const u32 mod = type < CLASSES ? ((const u32 *)rf_tree_class_mods)[type] : 100;
+  return (*(const u16 *)(record(id) + (ranged ? G_ATTACK : M_ATTACK)) * mod + 50) / 100;
+}
+
+/*
+ * --- Drawing, as the game's Create screen: its title bar and zenny box at
+ * the top, the list window on the right (the class its title, the page
+ * indicator for the class, the green cursor bar), the chosen weapon in the
+ * windows on the left. The game's own routines draw the frames, bar, icons,
+ * text, slots and sharpness gauge; the tree's lines and the pips are fills.
+ * ---
+ */
+static u8 *hud;
+static void fill(s32 x, s32 y, s32 w, s32 h, u32 rgb) {
+  if (w <= 0 || h <= 0) return;
+  rf_call9(rf_fill, (u32)hud, (u32)x, (u32)y, (u32)w, (u32)h, rgb >> 16, (rgb >> 8) & 0xff,
+           rgb & 0xff, 0xff);
+}
+
+/* The list window box() reads (menu.c's). */
+typedef struct {
+  u16 x, y, w, h;
+  u8 glyph_w, glyph_h, colour, style;
+  s16 text_x, text_y;
+  u16 line_height, rows;
+  const char *const *names;
+  u32 flags;
+  u16 bar_x, bar_y, bar_w, bar_h;
+  u16 title_x, title_y;
+} list;
+
+/*
+ * Text, as bestiary.c prints it: a line built, then printed with the
+ * code-reading print, its first colour set on the printer (a leading code
+ * would cost an empty run of the printer's 128 a layer a frame).
+ */
+#define PRINTER_GLYPH_W 0x12c
+#define PRINTER_GLYPH_H 0x12d
+#define PRINTER_COLOUR 0x12e
+#define GLYPH 14
+#define ADVANCE 7 /* a column of the 14-point font */
+#define SMALL 12
+static char line[128];
+static u32 used;
+static const char percent_s[] = "%s";
+static void put(const char *s) {
+  while (*s && used < sizeof line - 1) line[used++] = *s++;
+  line[used] = 0;
+}
+/*
+ * At most `room` columns of `s`, whole characters of its UTF-8: one of three
+ * bytes or more (the JP discs' names) is two columns wide.
+ */
+static void put_cut(const char *s, s32 room) {
+  while (s && *s) {
+    const u8 c = (u8)*s;
+    u32 bytes = c < 0x80 ? 1 : c < 0xe0 ? 2 : c < 0xf0 ? 3 : 4;
+    room -= bytes < 3 ? 1 : 2;
+    if (room < 0 || used + bytes > sizeof line - 1) break;
+    while (bytes-- && *s) line[used++] = *s++;
+  }
+  line[used] = 0;
+}
+static void number(u32 n) {
+  char digits[10];
+  u32 k = 0;
+  do digits[k++] = (char)('0' + n % 10), n /= 10;
+  while (n && k < sizeof digits);
+  while (k && used < sizeof line - 1) line[used++] = digits[--k];
+  line[used] = 0;
+}
+static void print_in(s32 x, s32 y, u32 colour, u32 size) {
+  for (u32 k = 0; k + 1 < used; k++) {
+    if (line[k] == '~' && line[k + 1] == 'C') {
+      put("~C00");
+      break;
+    }
+  }
+  u8 *printer = *rf_printer;
+  printer[PRINTER_GLYPH_W] = printer[PRINTER_GLYPH_H] = (u8)size;
+  printer[PRINTER_COLOUR] = (u8)colour;
+  rf_call8(rf_print, (u32)printer, (u32)x, (u32)y, (u32)percent_s, (u32)line, 0, 0, 0);
+  used = 0;
+  line[0] = 0;
+}
+static void print(s32 x, s32 y, u32 colour) { print_in(x, y, colour, GLYPH); }
+/* The line, ending at `right`. */
+static void print_right(s32 right, s32 y, u32 colour) {
+  print(right - (s32)used * ADVANCE, y, colour);
+}
+
+/* Text colours (packages/randomfu/src/hints/style.ts); the game's lists use white and grey. */
+#define WHITE 0
+#define ATTRIBUTE 3 /* the game's green for a weapon's element */
+#define YELLOW 5
+#define GREY 10
+#define RED 19
+#define GREEN 20
+
+/* The game's order of elements and statuses (read's code), and the dual-element table's flag for each. */
+#define ELEMENTS 8
+static const char *const element_names[ELEMENTS] = {"Fire", "Water",  "Thunder",   "Dragon",
+                                                     "Ice",  "Poison", "Paralysis", "Sleep"};
+static const u16 element_flags[ELEMENTS] = {0x10, 0x20, 0x40, 0x100, 0x80, 0x2, 0x4, 0x1};
+#define SPECIAL_AFFINITY 8 /* special's code for it, after the elements' */
+#define LINE 0x8a7c60 /* the tree's lines */
+#define THUMB 0xe8e0d0 /* the scroll bar's */
+#define TRACK 0x302c26
+
+/*
+ * The layout (480 x 272), the Create screen's: its list window (x 232, 240
+ * wide) is wider here for the tree, and the window on the left narrower; with
+ * the info shown they're nearly the other way round, as its lines need 240.
+ * Twelve rows end at y 240, clear of the window's bottom edge (248 on).
+ */
+#define TITLE_X 220 /* the title bar */
+#define TITLE_W 140
+#define TITLE_H 24
+static s32 list_x; /* the list's left edge: 216, or 248 right of the info */
+#define LIST_RIGHT 472
+#define LIST_Y 24
+#define LIST_W (LIST_RIGHT - list_x)
+#define LIST_H 232
+#define PAGES_X 410 /* the page indicator, as the Create list's, on its title row */
+#define ROWS_Y 48
+#define ROW_H 16
+#define ROWS 12
+#define TREE_X (list_x + 10) /* a root's icon */
+#define INDENT 10
+#define ICON 16
+#define NAME_GAP 18 /* from a row's icon to its name */
+#define NAME_RIGHT (LIST_RIGHT - 12)
+#define INFO_X 8
+#define INFO_W 208
+#define INFO_IN (INFO_X + 8)
+#define INFO_RIGHT (INFO_X + INFO_W - 8)
+#define COST_Y (LIST_Y + LIST_H - 26) /* what × takes, in the window's bottom corners */
+#define HELP_Y 258
+#define ALPHA 0xff
+
+static void weapon_icon(u32 id, s32 x, s32 y, u32 size, u32 dim) {
+  rf_call9(rf_equipment_icon, (u32)hud, kind(), id, (u32)x, (u32)y, size, size, ALPHA, dim);
+}
+static void item_icon(u32 item, s32 x, s32 y) {
+  rf_call8(rf_item_icon, (u32)hud, item, (u32)x, (u32)y, ICON, ICON, 0, ALPHA);
+}
+/* A title bar or a window's frame. */
+static void panel(const u8 *what, u32 x, u32 y, u32 w, u32 h) {
+  rf_call8(what, (u32)hud, x, y, w, h, ALPHA, 0, 0);
+}
+static void draw_top(void) {
+  panel(rf_tree_title_bar, TITLE_X, 0, TITLE_W, TITLE_H);
+  put("Weapon Tree");
+  print(TITLE_X + (TITLE_W - (s32)used * ADVANCE) / 2, 5, WHITE);
+  call(rf_tree_zenny, (u32)hud, 0, 0);
+}
+
+/*
+ * Which of a row's ancestors' lines run on past it: bit j for the one at
+ * level j (the ancestor at depth j + 1), when a later row of the class at
+ * that depth comes before any shallower one (a later sibling of it).
+ */
+static u32 lines_of(u32 r) {
+  u32 lowest = tree.rows[r].depth, lines = 0;
+  for (u32 k = r + 1; k < row_count && lowest > 1; k++) {
+    const u32 d = tree.rows[k].depth;
+    if (d >= lowest) continue;
+    if (d >= 1) lines |= 1u << (d - 1);
+    lowest = d;
+  }
+  return lines;
+}
+
+/* A row's lines, as the site draws its tree's: down from each parent's icon, across to the row's. */
+static void connectors(u32 r, const struct row *row, s32 y) {
+  const u32 lines = row->depth > 1 ? lines_of(r) : 0;
+  for (u32 j = 0; j + 1 < row->depth; j++) {
+    if ((lines >> j) & 1) fill(TREE_X + (s32)j * INDENT + 5, y - 1, 1, ROW_H, LINE);
+  }
+  if (!row->depth) return;
+  const s32 x = TREE_X + (s32)(row->depth - 1) * INDENT + 5;
+  fill(x, y - 1, 1, (row->flags & ROW_LAST) ? 8 : ROW_H, LINE);
+  fill(x + 1, y + 7, INDENT - 2, 1, LINE);
+}
+
+/* A row's colour: green owned, white makeable now, grey otherwise (as the game greys its list). */
+static u32 row_colour(const struct row *row) {
+  if (row->flags & ROW_ALIAS) return GREY;
+  if (row->flags & ROW_OWNED) return GREEN;
+  return (row->flags & ROW_MAKE) ? WHITE : GREY;
+}
+
+/* A shard's is its item's. */
+static const char *row_name(u32 id) {
+  if (!is_shard(id)) return name_of(id);
+  const u32 k = id - FIRST_SHARD;
+  return k < SHARDS ? ((name_fn)rf_tree_item_name)(save, shard_items[k]) : SHARD_NAME;
+}
+
+static void draw_list(void) {
+  if (cursor < top) top = cursor;
+  if (cursor >= top + ROWS) top = cursor - ROWS + 1;
+  if (shown_count <= ROWS) top = 0;
+  list l;
+  l.x = (u16)list_x, l.y = LIST_Y, l.w = (u16)LIST_W, l.h = LIST_H;
+  l.glyph_w = l.glyph_h = GLYPH;
+  l.colour = 0, l.style = 6;
+  l.text_x = (s16)(list_x + 32), l.text_y = ROWS_Y;
+  l.line_height = ROW_H, l.rows = 8;
+  l.names = 0;
+  l.flags = 0xcc00c040;
+  l.bar_x = (u16)(list_x + 8), l.bar_y = ROWS_Y - 2, l.bar_w = (u16)(LIST_W - 16), l.bar_h = ROW_H + 2;
+  l.title_x = (u16)(list_x + 8), l.title_y = LIST_Y + 8;
+  rf_call8(rf_box, (u32)hud, (u32)&l, 0, shown_count ? cursor - top : (u32)-1, ALPHA, 0, 0, 0);
+  put(class_names[klass]);
+  print(l.title_x, l.title_y, YELLOW);
+  rf_call8(rf_tree_pages, (u32)hud, PAGES_X, l.title_y, klass, CLASSES, 0, 0, 0);
+  if (!shown_count) {
+    put("No weapons");
+    print(TREE_X, ROWS_Y, GREY);
+    return;
+  }
+  for (u32 n = 0; n < ROWS && top + n < shown_count; n++) {
+    const u32 r = tree.shown[top + n];
+    const struct row *row = &tree.rows[r];
+    const s32 y = ROWS_Y + (s32)n * ROW_H;
+    connectors(r, row, y);
+    const s32 x = TREE_X + (s32)row->depth * INDENT;
+    weapon_icon(row->id, x, y - 1, ICON, (row->flags & ROW_ALIAS) != 0);
+    const u32 colour = row_colour(row);
+    const u32 more = (row->flags & ROW_CHILDREN) && is_folded(r);
+    put_cut(row_name(row->id), (NAME_RIGHT - (x + NAME_GAP)) / ADVANCE - (more ? 2 : 0));
+    /* A folded branch: a yellow + after its name. */
+    if (more) put(" ~C05+");
+    print(x + NAME_GAP, y, colour);
+  }
+  /* The scroll bar, inside the list's right edge. */
+  if (shown_count > ROWS) {
+    const s32 track = ROWS * ROW_H, x = LIST_RIGHT - 7;
+    s32 thumb = track * ROWS / (s32)shown_count;
+    if (thumb < 8) thumb = 8;
+    fill(x, ROWS_Y - 2, 2, track, TRACK);
+    fill(x, ROWS_Y - 2 + (track - thumb) * (s32)top / (s32)(shown_count - ROWS), 2, thumb, THUMB);
+  }
+}
+
+#define HUD_HUNTER 0x530 /* the hunter the HUD shows */
+static void put_colour(u32 n) {
+  put("~C");
+  if (n < 10) put("0");
+  number(n);
+}
+/* Its rarity's text colour. */
+static u32 tint_of(u32 id) {
+  const u32 r = is_shard(id) ? SHARD_RARITY : rarity(id);
+  return call(rf_tree_rarity_colour, (u32)hud, r - 1, 0) & 0xff;
+}
+
+/*
+ * Materials, as a row of their icons, each with a pip in its top left corner
+ * as Improve pips marks the box's weapons: green when the pouch and box hold
+ * enough, red when short, in colour-blind mode's green and red of the items'
+ * icons when that's on. draw_more has their names and counts.
+ */
+#define PIP 3
+static const u32 pip_colours[3][2] = {
+    /* enough, short: the game's own colours, red-green, blue-yellow */
+    {0x3cc83c, 0xd23c3c},
+    {0xb3e2ae, 0xec4c23},
+    {0x5ecf8d, 0xff4c4d},
+};
+#define MATERIAL_STEP 22
+static void draw_materials(const u16 *materials) {
+  const u32 mode = rf_colour_blind ? rf_colour_blind() : 0;
+  const u32 *colours = pip_colours[mode < 3 ? mode : 0];
+  s32 x = INFO_RIGHT - ICON;
+  for (u32 k = 4; k--;) {
+    const u32 item = materials[k * 2], amount = materials[k * 2 + 1];
+    if (!item) continue;
+    item_icon(item, x, COST_Y - 1);
+    fill(x, COST_Y - 1, PIP + 2, PIP + 2, 0x101010);
+    fill(x + 1, COST_Y, PIP, PIP, colours[have(item) < amount]);
+    x -= MATERIAL_STEP;
+  }
+}
+
+/* What × takes besides materials; says so when the smithy doesn't make it. */
+static void draw_cost(u32 id, s32 way, s32 y) {
+  if (way == NO_WAY) {
+    put("Not made at the smithy");
+    print(INFO_IN, y, GREY);
+    return;
+  }
+  number(cost(id));
+  put("z");
+  print(INFO_IN, y, zenny() >= cost(id) ? WHITE : RED);
+}
+static void draw_owned(const struct row *row, s32 right, s32 y) {
+  if (!(row->flags & ROW_OWNED)) return;
+  put("In your box");
+  print_right(right, y, GREEN);
+}
+
+/*
+ * The weapon card, as the game's (EU 0x0881EE84): a 24-pixel icon, a yellow
+ * colon and the name in its rarity's colour; under them the labels in yellow
+ * with a colon, 16 apart, their values from the ninth column; the elements
+ * green, in lines of their own.
+ */
+#define CARD_ICON 24
+#define CARD_NAME 28 /* from the icon to the name */
+#define CARD_ROWS 32 /* and down to the first line */
+#define CARD_VALUE (8 * ADVANCE)
+#define GAUGE_W 98 /* with "+1" after it when the hunter's skills change the weapon's */
+#define GAUGE_X (INFO_RIGHT - 2 * ADVANCE - GAUGE_W)
+static s32 card_y;
+static void label(const char *s) {
+  put(s);
+  print(INFO_IN, card_y, YELLOW);
+}
+/* Its icon, name and attack: all there is to a shard's. */
+static void draw_head(u32 id, s32 right) {
+  card_y = LIST_Y + 8;
+  weapon_icon(id, INFO_IN, card_y, CARD_ICON, 0);
+  put(": ");
+  put_colour(tint_of(id));
+  put_cut(is_shard(id) ? SHARD_NAME : name_of(id), (right - INFO_IN - CARD_NAME) / ADVANCE - 2);
+  print(INFO_IN + CARD_NAME, card_y + 4, YELLOW);
+  card_y += CARD_ROWS;
+  label("Attack:");
+  if (is_shard(id)) put("???");
+  else number(attack_of(id));
+  print_right(INFO_IN + CARD_VALUE + 4 * ADVANCE, card_y, WHITE);
+  card_y += ROW_H;
+}
+
+/*
+ * A weapon's info, in place of its card: the game's info window on top, and
+ * the Create screen's window of what it takes under it, the zenny where that
+ * has the weapon's name.
+ */
+#define CARD_SIZE 2 /* 240 x 126 */
+#define MORE_W 240
+#define CARD_H 126
+#define TAKES_H 104
+#define TAKES_Y (LIST_Y + LIST_H - TAKES_H)
+static void draw_more(void) {
+  const struct row *row = &tree.rows[tree.shown[cursor]];
+  const u32 id = row->id;
+  if (is_shard(id)) {
+    panel(rf_tree_frame, INFO_X, LIST_Y, MORE_W, CARD_H);
+    draw_head(id, INFO_X + MORE_W - 8);
+  } else if (*(const u32 *)(hud + HUD_HUNTER)) {
+    const u32 n = info_pages(id);
+    if (page >= n) page = n - 1;
+    rf_call8(rf_tree_card, (u32)hud, (u32)piece_of(id), INFO_X, LIST_Y, page, 0, CARD_SIZE, 0);
+  }
+  panel(rf_tree_frame, INFO_X, TAKES_Y, MORE_W, TAKES_H);
+  const s32 way = way_of(row);
+  s32 y = TAKES_Y + 10;
+  draw_cost(id, way, y);
+  if (note) {
+    put(note);
+    print_right(INFO_X + MORE_W - 12, y, RED);
+  } else {
+    draw_owned(row, INFO_X + MORE_W - 12, y);
+  }
+  if (way == NO_WAY) return;
+  const u16 *materials = materials_of(id, way);
+  y += ROW_H + 6;
+  for (u32 k = 0; k < 4; k++) {
+    if (!materials[k * 2]) continue;
+    u8 *printer = *rf_printer;
+    printer[PRINTER_GLYPH_W] = printer[PRINTER_GLYPH_H] = GLYPH;
+    printer[PRINTER_COLOUR] = WHITE;
+    rf_call8(rf_tree_material, (u32)hud, INFO_IN, (u32)y, materials[k * 2], materials[k * 2 + 1], 0, 0, 0);
+    y += ROW_H;
+  }
+}
+
+static void attribute(u32 code, s32 value) {
+  if (code >= ELEMENTS || value <= 0) return;
+  put(element_names[code]);
+  put(" Attrib: ");
+  number((u32)value * 10);
+  print(INFO_IN, card_y, ATTRIBUTE);
+  card_y += ROW_H;
+}
+/* Its elements, defence and affinity, with the hunter's skills, as the card works them out. */
+static void draw_attributes(u32 id, u32 hunter) {
+  const u32 piece = (u32)piece_of(id);
+  s16 value = 0, code = -1, defence = 0;
+  s32 values[2] = {0, 0};
+  u32 codes[2] = {ELEMENTS, ELEMENTS};
+  call(rf_tree_keep, (u32)hud, hunter, 0);
+  call(rf_tree_hold, (u32)hud, hunter, piece);
+  rf_call8(rf_tree_read, (u32)hud, hunter, piece, (u32)&value, (u32)&code, (u32)&defence, 0, 0);
+  if (code >= 0) codes[0] = (u32)code, values[0] = value;
+  const u16 *dual = (const u16 *)rf_tree_dual;
+  for (u32 k = 0; !ranged && k < DUALS; k++, dual += DUAL_BYTES / 2) {
+    if (dual[0] != id || !dual[1]) continue;
+    for (u32 n = 0; n < 2; n++) {
+      const u32 flag = dual[1 + n * 2];
+      for (codes[n] = 0; codes[n] < ELEMENTS && element_flags[codes[n]] != flag;) codes[n]++;
+      values[n] = (s16)call(rf_tree_scale, hunter, flag, dual[2 + n * 2]);
+    }
+  }
+  s32 affinity = 0;
+  if ((call(rf_tree_keen, (u32)hud, hunter, 0) & 0xff) == 1) {
+    affinity = (s16)call(rf_tree_special, hunter, SPECIAL_AFFINITY, 0);
+  }
+  call(rf_tree_restore, (u32)hud, hunter, 0);
+  attribute(codes[0], values[0]);
+  attribute(codes[1], values[1]);
+  if (defence) {
+    put(defence < 0 ? "Defense-" : "Defense+");
+    number((u32)(defence < 0 ? -defence : defence));
+    print(INFO_IN, card_y, WHITE);
+    card_y += ROW_H;
+  }
+  label("Affinity:");
+  if (affinity < 0) put("-");
+  number((u32)(affinity < 0 ? -affinity : affinity));
+  put("%");
+  print(INFO_IN + CARD_VALUE + 2 * ADVANCE, card_y, WHITE);
+  card_y += ROW_H;
+}
+
+/* The rest of a weapon's card. */
+static void draw_stats(const struct row *row, u32 hunter) {
+  const u32 id = row->id;
+  if (!ranged && hunter) {
+    label("Sharpness:");
+    rf_call8(rf_tree_gauge, (u32)hud, hunter, (u32)piece_of(id), GAUGE_X, (u32)(card_y - 1), 0, 0, 0);
+    card_y += ROW_H;
+  }
+  if (hunter) draw_attributes(id, hunter);
+  label("Rarity:");
+  number(rarity(id));
+  print(INFO_IN + CARD_VALUE, card_y, tint_of(id));
+  draw_owned(row, INFO_RIGHT, card_y);
+  card_y += ROW_H;
+  label("Slots:");
+  rf_call8(rf_tree_slots, (u32)hud, (u32)piece_of(id), INFO_IN, (u32)card_y, 0, 0, 0, 0);
+}
+
+static void draw_info(void) {
+  panel(rf_tree_frame, INFO_X, LIST_Y, INFO_W, LIST_H);
+  if (!shown_count) return;
+  const struct row *row = &tree.rows[tree.shown[cursor]];
+  const u32 id = row->id;
+  const u32 hunter = *(const u32 *)(hud + HUD_HUNTER);
+  draw_head(id, INFO_RIGHT);
+  if (!is_shard(id)) draw_stats(row, hunter);
+
+  /* What × takes, to improve it or else to create it. */
+  const s32 way = way_of(row);
+  draw_cost(id, way, COST_Y);
+  if (way == NO_WAY) return;
+  draw_materials(materials_of(id, way));
+  if (note) {
+    put(note);
+    print(INFO_IN, COST_Y - ROW_H - 2, RED);
+  }
+}
+
+static void draw_help(void) {
+  const u32 back = back_button() == RF_BUTTON_CROSS;
+  const u32 pages = info && shown_count ? info_pages(tree.rows[tree.shown[cursor]].id) : 0;
+  put(!info ? "~B09 Move" : pages > 1 ? "~B09 Page, weapon" : "~B09 Weapon");
+  put("  ~B04~B05 Class");
+  put(back ? "  ~B00 Make" : "  ~B01 Make");
+  /* Where × has another way to make it: what △ goes to. */
+  if (shown_count) {
+    const struct row *row = &tree.rows[tree.shown[cursor]];
+    const s32 way = way_of(row), next = next_way(row);
+    if (next != way) put(next == IMPROVE ? "  ~B02 Improve" : way == IMPROVE ? "  ~B02 Create" : "  ~B02 Materials");
+  }
+  if (!info) put("  ~B03 Info");
+  put(back ? "  ~B01 Back" : "  ~B00 Back");
+  print_in(INFO_X, HELP_Y, WHITE, SMALL);
+}
+
+/*
+ * The HUD's layers (bestiary.c's): the tree goes over everything the smithy
+ * draws, and under the game's cards ("Equipment sent to the Item Box"), which
+ * are on the top one.
+ */
+#define HUD_LAYER 0x534 /* the layer the HUD draws into: 9 to 14, drawn in order */
+#define TREE_LAYER 13
+#define PRINTER_LAYER 0x12f /* 0 to 5: the HUD's layers 9 to 14 */
+#define TREE_TEXT_LAYER 4
+
+static void draw_windows(void) {
+  const u32 more = info && shown_count;
+  list_x = more ? INFO_X + MORE_W : INFO_X + INFO_W;
+  draw_top();
+  draw_list();
+  if (more) draw_more();
+  else draw_info();
+  draw_help();
+}
+/* Draws the tree on its layer of the HUD and the printer's, their state as it was after. */
+static void draw_tree(void) {
+  u8 *printer = *rf_printer;
+  u8 *q = *rf_tree_hud;
+  if (!printer || !q) return;
+  hud = q;
+  const u8 gw = printer[PRINTER_GLYPH_W], gh = printer[PRINTER_GLYPH_H], colour = printer[PRINTER_COLOUR];
+  const u8 hud_layer = q[HUD_LAYER], text_layer = printer[PRINTER_LAYER];
+  q[HUD_LAYER] = TREE_LAYER;
+  printer[PRINTER_LAYER] = TREE_TEXT_LAYER;
+  draw_windows();
+  printer[PRINTER_GLYPH_W] = gw, printer[PRINTER_GLYPH_H] = gh, printer[PRINTER_COLOUR] = colour;
+  q[HUD_LAYER] = hud_layer;
+  printer[PRINTER_LAYER] = text_layer;
+}
+
+/* Where the second menu of Weaponcraft would be: the tree's place. */
+static u32 weaponcraft(const u8 *object) {
+  return object[S_TASK] == TASK_RUNNING && object[S_SCREEN] != SCREEN_DECORATIONS &&
+         object[S_STEP] == STEP_MENU2 && object[S_MENU1] == 0;
+}
+
+/* The smithy's steps, making a weapon, have gone back to a list. */
+static u32 back_at_list(const u8 *object) {
+  return object[S_TASK] == TASK_RUNNING &&
+         (object[S_STEP] == STEP_LIST || object[S_STEP] == STEP_TARGETS);
+}
+
+static void hook(u8 *arg) {
+  struct rf_menu *m = (struct rf_menu *)arg;
+  if (m->handled) return;
+  u8 *object = (u8 *)m->args[0];
+  if (!object || !save) return;
+  if (m->game == rf_tree_draw || m->game == rf_tree_draw_over) {
+    /* × on Weaponcraft has just gone to its menu: the tree, from this frame. */
+    if (!open && weaponcraft(object)) {
+      open_tree();
+      draw_tree();
+    }
+    /* The steps' drawing: not of that menu, nor of the list they've gone back to from making a weapon. */
+    if (open && (!making || back_at_list(object))) {
+      m->handled = 1;
+      m->result = 0;
+    }
+    return;
+  }
+  if (m->game != rf_tree_smithy) return;
+  town = object - SMITHY_OBJECT;
+  m->handled = 1;
+  m->result = 0;
+  if (open && making) {
+    /* The smithy's own steps, until they'd go back to a list. */
+    m->result = (s32)call(m->game, m->args[0], 0, 0);
+    if (object[S_TASK] != TASK_RUNNING) {
+      open = making = 0;
+    } else if (back_at_list(object)) {
+      made(object);
+      draw_tree();
+    }
+    return;
+  }
+  if (open && weaponcraft(object)) {
+    /* In place of the smithy's task: the tree, on the frame it closes too (the menu's is the next). */
+    run(object, buttons());
+    draw_tree();
+    return;
+  }
+  open = 0;
+  m->result = (s32)call(m->game, m->args[0], 0, 0);
+}
+
+void rf_weapon_tree_init(u32 reason, u8 *s) {
+  (void)reason;
+  save = s;
+  open = making = info = 0;
+  note = 0;
+  picked = NO_WAY;
+  town = 0;
+  rf_on(RF_HOOK_MENU, hook);
+}
