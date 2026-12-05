@@ -61,15 +61,19 @@ misc!: Guild perks moved in the save, so start a new one.
 
 The kind is `feature` (something new), `change` (something that was there
 works differently, or is gone), `fix` or `misc`; `!` before the colon means a save
-from the release before doesn't carry over. Notes are for players. A file per PR
+from the release before doesn't carry over. Notes are for players: one short
+line, saying what changed and no more. A file per PR
 keeps PRs from conflicting. The PR doesn't touch either `releases.ts` for
-this.
+this. CI ("Change note") fails a PR that changes `src/` or `blob/` and has no
+note, unless it's labelled `no-note`.
 
 To release, run the "Release Whetstone" workflow from main
 (`.github/workflows/release.yml`). It runs `pnpm release:whetstone`, which
 moves the notes to the top of `src/releases.ts` under today's version, adds
 a randomfu release naming it and deletes the files; then it commits that to
-main and deploys randomfu and Whetstone. The deploy workflow won't put either
+main and deploys randomfu and Whetstone. Once they're live it publishes a
+GitHub release, `whetstone-<version>`, with the notes under New, Changed,
+Fixed and Other, ready to post on Discord. The deploy workflow won't put either
 in production with notes unreleased, a randomfu-only fix included: asked for
 "all", it skips them and deploys the rest.
 

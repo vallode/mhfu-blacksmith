@@ -1,7 +1,9 @@
 # Release Whetstone and deploy it: Actions > Release Whetstone > Run workflow,
 # from main. It turns the notes in packages/whetstone/changes/ into a release
 # (pnpm release:whetstone), checks it, commits it to main, then deploys
-# randomfu and Whetstone from that commit (cloudflare-deploy.yml).
+# randomfu and Whetstone from that commit (cloudflare-deploy.yml), and once
+# they're live publishes a GitHub release, "whetstone-<version>", listing the
+# notes.
 #
 # If only the deploy fails, "Re-run failed jobs" deploys the same release.
 # Only do that if nothing newer has been deployed since: it would put the
@@ -26,6 +28,8 @@ jobs:
       contents: write
     outputs:
       sha: ${{ steps.commit.outputs.sha }}
+      version: ${{ steps.release.outputs.version }}
+      notes: ${{ steps.release.outputs.notes }}
     steps:
       # Keeps its credentials, to push the release.
       - uses: actions/checkout@v5
@@ -70,3 +74,20 @@ jobs:
       site: mods
       ref: ${{ needs.release.outputs.sha }}
     secrets: inherit
+
+  publish:
+    needs: [release, deploy]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.release.outputs.version }}
+          SHA: ${{ needs.release.outputs.sha }}
+          NOTES: ${{ needs.release.outputs.notes }}
+        run: |
+          gh release create "whetstone-$VERSION" --repo "$GITHUB_REPOSITORY" \
+            --target "$SHA" --title "Whetstone $VERSION" --notes "$NOTES"

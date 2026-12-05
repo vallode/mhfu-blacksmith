@@ -1,1 +1,0 @@
-feature: Colour-blind mode, for red-green or blue-yellow colour blindness: sharpness, item and equipment icons, damage numbers, rarities and reward categories are easier to tell apart, and in a quest a letter beside your blade gives its sharpness. Switch it in game in the START menu's Whetstone entry.
