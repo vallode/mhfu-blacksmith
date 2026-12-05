@@ -424,6 +424,7 @@ static void scan_new(void) {
     }
     for (u32 id = 1; id < n; id++) {
       if (!bit(tree.owned_bits, id)) continue;
+      set_at(seen, seen_index(id)); /* had: not new again if it's sold or improved away */
       const u16 *t = targets(id);
       for (u32 k = 0; k < 5; k++) {
         if (t[k]) set_at(available, seen_index(t[k]));
@@ -865,8 +866,13 @@ static u32 next_new_class(u32 k, u32 step) {
 /* SELECT: the new weapons only, or the whole tree again. */
 static void toggle_new(void) {
   if (only_new) {
+    /* The whole tree, the cursor on the row it was on. */
+    const u32 r = shown_count ? tree.shown[cursor] : 0;
     only_new = 0;
     list_rows();
+    for (u32 k = 0; k < shown_count; k++) {
+      if (tree.shown[k] == r) cursor = k;
+    }
     sound(SFX_BACK);
     return;
   }
@@ -1216,6 +1222,14 @@ static void draw_list(void) {
   l.title_x = (u16)(list_x + 8), l.title_y = LIST_Y + 8;
   rf_call8(rf_box, (u32)hud, (u32)&l, 0, shown_count ? cursor - top : (u32)-1, ALPHA, 0, 0, 0);
   put(class_names[klass]);
+  /* The cursor's on it: seen, though its badge stays until the tree's built again. */
+  if (shown_count) {
+    const struct row *at = &tree.rows[tree.shown[cursor]];
+    if ((at->flags & ROW_NEW) && !bit_at(seen_bits(), seen_index(at->id))) {
+      see(at->id);
+      scan_new(); /* the class's title loses its mark with its last new weapon */
+    }
+  }
   const s32 title_end = l.title_x + (s32)used * ADVANCE;
   print(l.title_x, l.title_y, YELLOW);
   if (new_on() && ((new_classes >> klass) & 1)) rf_new_badge(hud, title_end + 6, l.title_y + 1);
@@ -1225,8 +1239,6 @@ static void draw_list(void) {
     print(TREE_X, ROWS_Y, GREY);
     return;
   }
-  /* The cursor's on it: seen, though its badge stays until the tree's built again. */
-  if (tree.rows[tree.shown[cursor]].flags & ROW_NEW) see(tree.rows[tree.shown[cursor]].id);
   for (u32 n = 0; n < ROWS && top + n < shown_count; n++) {
     const u32 r = tree.shown[top + n];
     const struct row *row = &tree.rows[r];

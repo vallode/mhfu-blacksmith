@@ -76,6 +76,7 @@ static struct rf_save_data *data(void) { return (struct rf_save_data *)(save + R
 #define NEW_ROW PARTS /* the sixth */
 #define L_BYTES 16
 #define L_PRICE 0
+#define L_NAME 4
 #define L_ENTRY 14
 #define LIST_ROWS 8
 #define SLID_IN 6
@@ -326,11 +327,25 @@ static void row_badge(u32 row) {
   rf_new_badge(hud, BAR_X + BAR_W - RF_NEW_BADGE_W - 6, BAR_Y + (s32)row * BAR_STEP + (BAR_H - RF_NEW_BADGE_H) / 2);
 }
 
-/* The armor list's rows: 8 from y 48, 16 apart, the price right-aligned to x 460. */
+/*
+ * The armor list's rows: 8 from y 48, 16 apart, the name from x 265 and the
+ * price right-aligned to x 460, each column 7 wide (a Japanese character's
+ * two bytes are two).
+ */
 #define ROWS_Y 48
 #define ROW_H 16
+#define NAME_X 265
 #define PRICE_RIGHT 460
 #define ADVANCE 7
+/* Where a row's name ends, from its text. */
+static s32 name_end(const u8 *row) {
+  const u32 at = *(const u32 *)(row + L_NAME);
+  if (at < 0x08800000 || at >= 0x0a000000) return NAME_X;
+  const char *name = (const char *)at;
+  s32 n = 0;
+  while (n < 64 && name[n]) n++;
+  return NAME_X + n * ADVANCE;
+}
 static void list_badges(u8 *object) {
   const s32 count = *(const s32 *)(object + S_COUNT);
   const s32 page = *(const s16 *)(object + S_LIST_PAGE);
@@ -348,7 +363,10 @@ static void list_badges(u8 *object) {
     if (seen(*(const u16 *)(row + L_ENTRY))) continue;
     u32 price = *(const u32 *)(row + L_PRICE), digits = 1;
     while (price >= 10) price /= 10, digits++;
-    rf_new_badge(hud, PRICE_RIGHT - (s32)(digits + 1) * ADVANCE - RF_NEW_BADGE_W - 4, ROWS_Y + r * ROW_H + 1);
+    /* Left of the price, or after a long name. */
+    s32 x = PRICE_RIGHT - (s32)(digits + 1) * ADVANCE - RF_NEW_BADGE_W - 4;
+    if (x < name_end(row) + 2) x = name_end(row) + 2;
+    rf_new_badge(hud, x, ROWS_Y + r * ROW_H + 1);
   }
 }
 

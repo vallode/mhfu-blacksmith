@@ -271,7 +271,7 @@ function smithy(
     /** Colour-blind mode's setting, when it's in the blob. */
     colourBlind?: number;
     /** New gear in the blob: the armor's create entries, and its save byte saying what's seeded. */
-    newGear?: { armor?: Armor[]; seeded?: number };
+    newGear?: { armor?: Armor[]; seeded?: number; tree?: boolean };
     /** Create entries the game doesn't list (yet), by table (0 armor, 1 weapons). */
     unlisted?: (table: number, entry: number) => boolean;
   } = {},
@@ -285,7 +285,7 @@ function smithy(
   const blob = linkBlob(
     [
       ...decodeObjects(RUNTIME_OBJECTS),
-      ...weaponTreeObjects(),
+      ...(options.newGear?.tree === false ? [] : weaponTreeObjects()),
       ...(options.newGear ? newGearObjects() : []),
     ],
     BLOB,
@@ -401,6 +401,7 @@ function smithy(
   // The hunter, a man, as the object's first word has it.
   cpu.setU32(OBJECT, HUNTER);
   const armor = options.newGear?.armor ?? [];
+  const armorNames = armor.map((a) => string(a.name));
   armor.forEach((a, k) => {
     const entry = NEW_GEAR_EXTERNS.rf_new_armor_create + k * 26;
     cpu.setU8(entry, a.kind);
@@ -579,6 +580,10 @@ function smithy(
         .filter((a) => a.kind === kind && !options.unlisted?.(0, a.entry))
         .filter((a) => ((a.wearers ?? 15) & who) !== 0 && ((a.wearers ?? 15) & 1) !== 0),
     );
+    // Each row's name, as the game's text.
+    for (let k = 0; k < cpu.u32(OBJECT + 0x48); k++) {
+      cpu.setU32(LIST + k * 16 + 4, armorNames[cpu.u16(LIST + k * 16 + 14)]!);
+    }
     cpu.setU16(OBJECT + 0x34, Math.ceil(cpu.u32(OBJECT + 0x48) / 8));
   };
   cpu.native.set(EXTERNS.rf_tree_creatable, () => {
@@ -1495,8 +1500,8 @@ const ARMOR: Armor[] = [
 ];
 
 /** The smithy at Armorcraft's part menu, Blademaster's armor, with everything listed new. */
-function armorcraft(seeded = 3) {
-  const s = smithy({ newGear: { armor: ARMOR, seeded } });
+function armorcraft(seeded = 3, newGear: { armor?: Armor[]; tree?: boolean } = {}) {
+  const s = smithy({ newGear: { armor: ARMOR, seeded, ...newGear } });
   s.cpu.setU8(OBJECT + 0x24, 1);
   const f = s.frame();
   s.cpu.setU8(OBJECT + 0x21, 3);
@@ -1633,4 +1638,66 @@ test("new gear: back from New Armor once its last piece is seen, the cursor's on
     f.placed.filter((p) => p.text === "New Armor").map((p) => p.colour),
     [10],
   );
+});
+
+test("new gear: SELECT back to the whole tree keeps the cursor on its weapon", () => {
+  const s = smithy({ newGear: { seeded: 3 } });
+  s.frame(CROSS);
+  s.frame(SELECT);
+  s.frame(B.down);
+  s.frame(B.down);
+  const f = s.frame(SELECT);
+  // Iron Sword, Buster Sword, Steel Sword, Dark Long, Bone Blade: the fifth row.
+  assert.equal(f.drawn.find((d) => d.name === "rf_box")!.args[2], 4);
+});
+
+test("new gear: a weapon in the box is seen, so it isn't new once it's gone", () => {
+  const s = smithy({ newGear: {} });
+  // Dark Long (8): no create entry, and Steel Sword, which improves into it, isn't in the box.
+  s.cpu.setU8(SAVE + 0x548 + 12, 1);
+  s.cpu.setU8(SAVE + 0x548 + 13, KIND_MELEE);
+  s.cpu.setU16(SAVE + 0x548 + 14, 8);
+  s.frame();
+  assert.equal(seenBit(s, NEW_WEAPONS, 8), 1);
+});
+
+test("new gear: the class's title loses its NEW with its last new weapon seen", () => {
+  const s = smithy({
+    newGear: { seeded: 3 },
+    melee: [
+      { id: 1, name: "Iron Sword", type: GS, rarity: 0, create: [[100, 1]] },
+      { id: 9, name: "Lone Blade", type: GS, rarity: 1, create: [[100, 1]] },
+    ],
+  });
+  let f = s.frame(CROSS);
+  assert.equal(f.prints.filter((p) => p === "NEW").length, 2, "Lone Blade's and the class's");
+  f = s.frame(B.down);
+  assert.equal(
+    f.prints.filter((p) => p === "NEW").length,
+    1,
+    "Lone Blade's, until the tree's built again",
+  );
+});
+
+test("new gear: in the armor list, NEW is after a long name", () => {
+  const { s } = armorcraft(3, {
+    armor: [
+      { kind: 1, id: 1, name: "Dark Ukanlos Hessian" },
+      { kind: 1, id: 2, name: "Cap" },
+    ],
+  });
+  s.frame();
+  const f = s.frame(CROSS);
+  // 500z: three digits and the z, right-aligned at 460; the long name ends at 265 + 20 x 7.
+  assert.deepEqual(badges(f.placed), [
+    [265 + 20 * 7 + 2 + 1, 49],
+    [460 - 4 * 7 - 25 - 4 + 1, 65],
+  ]);
+});
+
+test("new gear without the weapon tree: Armorcraft's marks, none on Weaponcraft", () => {
+  const { s, first } = armorcraft(3, { tree: false });
+  assert.deepEqual(badges(first.placed), [rowBadge(1)]);
+  const f = s.frame();
+  assert.deepEqual(badges(f.placed), [rowBadge(0), rowBadge(1), rowBadge(4), rowBadge(5)]);
 });

@@ -189,7 +189,8 @@ materials bring new gear, and the badges show where:
 
 - On the first menu's Weaponcraft and Armorcraft, Armorcraft's Create Armor,
   and each part (Helmet to Leggings), while something there is new.
-- In the armor lists, on each new piece, left of its price. It's seen once
+- In the armor lists, on each new piece, left of its price (after the name
+  when that's long). It's seen once
   the cursor has been on it and moved off (or left the list).
 - Armorcraft's part menu has a sixth row, New Armor: one list of every
   part's new pieces, its title the part of the piece under the cursor. ○
@@ -199,7 +200,10 @@ materials bring new gear, and the badges show where:
   to the next class with any ("Nothing new" when none are); SELECT again
   shows the whole tree. A weapon is new when it's listed to create, or one
   in the box improves into it, and it isn't in the box; it's seen once the
-  cursor's been on it. Without the tree there are no weapon badges.
+  cursor's been on it, or once it's been in the box (so it isn't new again
+  after it's sold or improved). The class's mark goes with its last new
+  weapon seen; SELECT back to the whole tree keeps the cursor on its weapon.
+  Without the tree there are no weapon badges.
 
 New means newly listed, whether or not the hunter can make it yet. Armor
 counts only what the list would show: the hunter's sex, and the type the
@@ -236,8 +240,9 @@ the signature):
 - The list's 16-byte rows are at the object's `+0x6C` (pointed to by
   `+0x10`), its count at `+0x48`, the cursor at `+0x40`, the page and its
   row at `+0x32` and `+0x3C`, the pages at `+0x34`; `+0x50` set keeps
-  `list` quiet. The list draws 8 rows from y 48, 16 apart, the price
-  right-aligned at about x 460; its windows have slid in when `+0x18` is 6.
+  `list` quiet. A row's name is the pointer at its `+4`, the game's text.
+  The list draws 8 rows from y 48, 16 apart, the name from x 265 (7 a
+  column, a Japanese character two), the price right-aligned at about x 460; its windows have slid in when `+0x18` is 6.
 - The menus' rows are title bars 140 × 24, 36 apart from (312, 32), their
   count at `+0x27`, where the cursor wraps. New Armor's row is a sixth bar
   the blob draws; it sets the count to 6 before the task runs and back to 5
