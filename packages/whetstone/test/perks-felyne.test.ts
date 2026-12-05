@@ -278,6 +278,7 @@ function felyne({ found = true } = {}) {
   /** A frame of the pad hook, which writes the Kitchen's tables. */
   const frame = (buttons = 0) => {
     cpu.setU32(CTRL + 4, buttons);
+    cpu.setU16(CTRL + 8, 0x8080); // the stick at rest
     return cpu.call(hooks.stubs[0]!, [CTRL]) >>> 0;
   };
 

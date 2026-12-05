@@ -14,9 +14,17 @@ dotted routes across the sea: red wax when owned, an inked ring when one can
 be bought (one it links from is owned), a faint ring otherwise. The Guild
 Hall at the root is the Guild's pennant, furled until the first perk is
 bought, when it unfurls. Keystones are scalloped wax and the other perks
-cushions, sized so the icon sits on the face. The D-pad moves to the nearest perk that way,
-one a route joins first. The chart glides on a spring once
-the cursor leaves the box round the middle (it speeds up and slows down,
+cushions, sized so the icon sits on the face. The analog stick moves the
+cursor freely, faster zoomed out; the perk under it is the chosen one, and let
+go, it glides onto that perk or one within a few pixels of it (out at sea
+there is no panel). The D-pad jumps to the nearest perk that way,
+one a route joins first. L zooms out and R back in, through full, half, a
+quarter and an eighth size, easing between them; zoomed out the chart is drawn
+plainer to stay within the fills a frame takes: from half size the land is its
+coast and land only, without marks, and the seals are rings round their icons,
+from a quarter the land is plain shapes and the seals dots. The chart glides on
+a spring as the cursor pushes at the box round the middle (or centres on it
+after a D-pad jump out of the box or a zoom; it speeds up and slows down,
 without overshooting), seals sliding in at the sheet's edge and their icons
 fading in. The chart runs on under the header and the panel, which are on
 paler paper it shows through; the panel names the chosen one, what it does and what it costs. × buys it, △ refunds one at the tree's

@@ -146,6 +146,7 @@ function hall({ gates = true, board = false, vitals = false } = {}) {
 
   const frame = (buttons = 0) => {
     cpu.setU32(CTRL + 4, buttons);
+    cpu.setU16(CTRL + 8, 0x8080); // the stick at rest
     cpu.call(hooks.stubs[0]!, [CTRL]);
     lines.length = 0;
     return cpu.call(hooks.calls[0]!, [TALK]) >>> 0;

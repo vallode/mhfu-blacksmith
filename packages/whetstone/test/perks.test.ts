@@ -274,9 +274,13 @@ function hall({ points = 5000, board = false, felyne = false, poogie = false, pa
     return ((cpu.u32(PERKS + (at(name) >> 5) * 4) >>> (at(name) & 31)) & 1) === 1;
   };
 
+  /** The stick, as it rests (the system's 128 each way) until `tilt` moves it. */
+  let stick = [128, 128];
   /** A frame: the pad, then the talk (if one runs), and what it returned. */
-  const frame = (buttons = 0, talking = true) => {
+  const frame = (buttons = 0, talking = true, [sx, sy] = stick) => {
     cpu.setU32(CTRL + 4, buttons);
+    cpu.setU8(CTRL + 8, sx!);
+    cpu.setU8(CTRL + 9, sy!);
     cpu.call(hooks.stubs[0]!, [CTRL]);
     if (!talking) return null;
     messages.length = 0;
@@ -308,6 +312,10 @@ function hall({ points = 5000, board = false, felyne = false, poogie = false, pa
   return {
     cpu,
     frame,
+    /** Holds the stick at (x, y), 0 to 255 each way; 128 is at rest. */
+    tilt: (x = 128, y = 128) => {
+      stick = [x, y];
+    },
     open,
     press,
     text,
@@ -413,7 +421,8 @@ test("the chart: islands round the Guild Hall, and the chosen perk's panel", () 
   const s = h.shown();
   assert.equal(s[0], "Guild Perks");
   assert.equal(s[1], "Guild Points 400");
-  assert.equal(s.length, 2, "on the Guild Hall: no panel, only the header");
+  assert.equal(s.length, 3, "on the Guild Hall: no panel, only the header");
+  assert.equal(s[2], " Zoom", "L and R zoom");
   assert.ok(
     h.icons.some(([item]) => item === 940),
     "the Bestiary's seal beside it",
@@ -487,7 +496,7 @@ test("the pennant unfurls once the first perk is bought, and furls when it's ref
   );
   assert.equal(h.chosen(), "Bestiary");
   h.press(DOWN);
-  assert.equal(h.shown().length, 2, "the Guild Hall: no panel");
+  assert.equal(h.shown().length, 3, "the Guild Hall: no panel");
   h.press(UP);
   h.press(TRIANGLE);
   for (let k = 0; k < 20; k++) h.frame();
@@ -650,6 +659,116 @@ test("the camera glides: it speeds up, slows down, and settles without overshoot
   assert.ok(Math.max(...steps) < 40, `no jump: ${steps.join()}`);
 });
 
+const L = 0x100;
+const R = 0x200;
+/** The cursor's corners (blue ink, 6 by 2): their box's middle and half width, if drawn. */
+const reticle = (fills: number[][]) => {
+  const c = fills.filter(
+    ([, , w, hh, r, g, b]) => w === 6 && hh === 2 && r === 0x2a && g === 0x6a && b === 0xb0,
+  );
+  if (c.length < 4) return undefined;
+  const x0 = Math.min(...c.map((f) => f[0]!)),
+    x1 = Math.max(...c.map((f) => f[0]! + 6));
+  const y0 = Math.min(...c.map((f) => f[1]!));
+  return { x: (x0 + x1) / 2, y: y0 + (x1 - x0) / 2, half: (x1 - x0) / 2 };
+};
+
+test("the stick moves the cursor freely; let go, it snaps to a perk near it", () => {
+  const h = hall();
+  h.open();
+  h.press(CROSS);
+  const home = reticle(h.fills)!;
+  // Straight up from the Guild Hall: out at sea there's no panel, and small corners at the cursor.
+  h.tilt(128, 0);
+  for (let k = 0; k < 6; k++) h.frame();
+  assert.equal(h.shown().length, 3, "at sea: the header only");
+  const free = reticle(h.fills)!;
+  assert.ok(free.y < home.y - 20, `it moved up: ${home.y} to ${free.y}`);
+  assert.equal(free.x, home.x, "straight up");
+  for (let k = 0; k < 4; k++) h.frame();
+  // About 22 pixels left of the Bestiary: let go, it glides onto it.
+  h.tilt();
+  h.frame();
+  assert.equal(h.chosen(), "Bestiary", "snapped to the perk beside it");
+  const xs: number[] = [];
+  for (let k = 0; k < 12; k++) (h.frame(), xs.push(reticle(h.fills)!.x));
+  assert.ok(
+    xs.every((x, k) => k === 0 || x >= xs[k - 1]!),
+    `the corners glide right onto it: ${xs.join()}`,
+  );
+  assert.equal(new Set(xs.slice(-3)).size, 1, "and settle");
+  // The D-pad still jumps from it, the stick held or not.
+  h.press(UP);
+  assert.equal(h.chosen(), "Field Guide: 1 Star");
+  const g = hall();
+  g.open();
+  g.press(CROSS);
+  for (const b of [UP, UP, UP]) g.press(b);
+  h.tilt(170, 128);
+  h.press(UP);
+  assert.equal(h.chosen(), g.chosen(), "a D-pad jump with the stick nudged");
+});
+
+test("L and R zoom out and in, the chart drawn plainer zoomed out and within the fill budget", () => {
+  const h = hall();
+  h.open();
+  h.press(CROSS);
+  const seals = () => h.icons.filter(([, , y]) => y! < 190).length;
+  const full = seals();
+  let most = 0;
+  const frames = (n: number) => {
+    // An icon counts as 4 fills (blob/perks.c, ICON_FILLS).
+    for (let k = 0; k < n; k++)
+      (h.frame(), (most = Math.max(most, h.fills.length + 4 * h.icons.length)));
+  };
+  h.press(L);
+  frames(6);
+  const half = seals();
+  assert.ok(half > full, `more seals at half size: ${full} to ${half}`);
+  assert.equal(h.shown().at(-1), " Zoom", "on the Guild Hall still: no panel");
+  h.press(L);
+  frames(6);
+  assert.equal(seals(), 0, "a quarter: the seals are dots, no icons");
+  h.press(L);
+  h.press(L);
+  frames(6);
+  assert.equal(seals(), 0, "an eighth, and no further");
+  // North over the Bestiary, the chart's busiest, and back in through each size: nothing is cut
+  // by the budget (2,500 fills a frame).
+  h.tilt(128, 0);
+  frames(20);
+  h.tilt();
+  for (const step of [R, R, R]) (h.press(step), frames(6));
+  assert.ok(most < 2500, `at most ${most} fills`);
+  assert.ok(seals() > 0, "back at full size");
+});
+
+test("the design board's ruled lines stay put wherever the chart was left", () => {
+  const h = hall({ board: true, points: 100000 });
+  const rules = () =>
+    h.fills
+      .filter(
+        ([, y, w, hh, r, g, b]) =>
+          w === 1 && hh === 264 && y === 4 && r === 0xc4 && g === 0xac && b === 0x80,
+      )
+      .map(([x]) => x);
+  h.open();
+  h.press(CROSS);
+  const before = rules();
+  assert.ok(before.length > 10);
+  h.press(CROSS); // on to the chart
+  h.tilt(255, 200);
+  for (let k = 0; k < 20; k++) h.frame();
+  h.tilt();
+  h.press(0x100);
+  for (let k = 0; k < 10; k++) h.frame();
+  h.press(CIRCLE);
+  h.frame(0, false);
+  h.open();
+  h.press(CROSS);
+  assert.deepEqual(rules(), before);
+});
+
 test("the design board: the seals, the gates' marks, and a page of fills; × goes on to the chart", () => {
   const h = hall({ board: true, points: 100000 });
   h.open();
@@ -746,7 +865,7 @@ test("Poogie's Pen: its perks open by Bonded, and need Poogie's luck", () => {
   };
   const h = hall({ poogie: true, points: 1000000 });
   toPen(h);
-  assert.deepEqual(h.shown().slice(2, 5), [
+  assert.deepEqual(h.shown().slice(3, 6), [
     "Poogie's Pen",
     "Bonded 0/20  1,000 GP",
     "Poogie's lucky draws roll one more time.",
@@ -757,11 +876,16 @@ test("Poogie's Pen: its perks open by Bonded, and need Poogie's luck", () => {
   h.cpu.setU16(BONDED, 20);
   h.press(CROSS);
   assert.ok(h.perks().includes("Poogie's Pen"));
-  assert.deepEqual(h.shown().slice(1, 4), ["Guild Points 999,000", "Poogie's Pen", "Owned"]);
+  assert.deepEqual(h.shown().slice(1, 5), [
+    "Guild Points 999,000",
+    " Zoom",
+    "Poogie's Pen",
+    "Owned",
+  ]);
 
   const without = hall({ points: 1000000 });
   toPen(without);
-  assert.deepEqual(without.shown().slice(2, 4), ["Poogie's Pen", "Bonded 0/20  Not in yet"]);
+  assert.deepEqual(without.shown().slice(3, 5), ["Poogie's Pen", "Bonded 0/20  Not in yet"]);
 });
 
 /** Each perk's place and the one it links from (`blob/perks-chart.h`), in order. */
