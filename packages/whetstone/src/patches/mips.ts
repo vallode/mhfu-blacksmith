@@ -107,7 +107,10 @@ export function findUnique(
   return found.map((vaddr, s) => (ambiguous[s] ? null : vaddr));
 }
 
-/** Signatures written with the words of one disc, as `findUnique` compares them with `maskImmediates`. */
+/**
+ * A signature's words with `maskImmediates` applied, for `findUnique(…, maskImmediates)`.
+ * `boot.ts` has a `masked` of its own, with another mask.
+ */
 export const masked = (words: readonly number[]): number[] => words.map(maskImmediates);
 
 /** The vaddrs of the `jal`s to `target` in the segment's code. */
