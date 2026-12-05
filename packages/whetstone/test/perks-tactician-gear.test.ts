@@ -177,6 +177,7 @@ function world() {
   /** One frame's pad read: the buttons the game is then left with. */
   const pad = (buttons: number) => {
     cpu.setU32(CTRL + 4, buttons);
+    cpu.setU16(CTRL + 8, 0x8080); // the stick at rest
     cpu.call(hooks.stubs[0]!, [CTRL]);
     return cpu.u32(CTRL + 4);
   };
