@@ -1,0 +1,41 @@
+# A pull request that changes what goes on the disc leaves a note for the next
+# release (packages/whetstone/README.md, "Versions and release notes"), or has
+# the "no-note" label when players won't notice. Apart from ci.yml so that a
+# label reruns only this.
+name: Change note
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  pull-requests: read
+
+concurrency:
+  group: change-note-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  change-note:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Look for a change note
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          NO_NOTE: ${{ contains(github.event.pull_request.labels.*.name, 'no-note') }}
+        run: |
+          set -euo pipefail
+          files="$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" \
+            --jq '.[] | "\(.status) \(.filename)"')"
+          if ! grep -qE ' packages/whetstone/(src|blob)/' <<<"$files"; then
+            echo "Nothing on the disc changed."
+          elif grep -qE '^(added|modified|renamed|copied) packages/whetstone/changes/[^/]+\.md$' <<<"$files"; then
+            echo "Has a change note."
+          elif [ "$NO_NOTE" = true ]; then
+            echo "Labelled no-note."
+          else
+            echo "::error::This changes Whetstone's disc but has no change note. Add packages/whetstone/changes/<name>.md with a short line such as 'fix: Silent title screen with Straight to Press START.' (feature, change, fix or misc), or label the pull request no-note if players won't notice."
+            exit 1
+          fi

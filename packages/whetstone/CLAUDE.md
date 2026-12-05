@@ -10,7 +10,11 @@ the loader's design.
 A PR that players will notice, or that makes the same settings give a
 different disc, adds `changes/<name>.md` with a line per change:
 `feature|change|fix|misc: note`, with a `!` before the colon only if saves don't
-carry over. The note is for players. Don't edit either
+carry over. The note is for players, and goes into the release as written, to
+be posted on Discord: keep it to one short line (`fix: Silent title screen
+with Straight to Press START.`), without the how or why. CI fails a PR that changes `src/` or
+`blob/` without a note; one players won't notice (a refactor) gets the
+`no-note` label instead. Don't edit either
 `releases.ts` or pick a version: `pnpm release:whetstone` does that, when the
 user asks for a release (README, "Versions and release notes").
 

@@ -14,7 +14,7 @@ import {
 } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { RELEASES } from "../src/releases.js";
-import { nextVersion, parseChanges, toRelease } from "./changes.js";
+import { nextVersion, parseChanges, releaseNotes, toRelease } from "./changes.js";
 
 const path = (relative: string) => fileURLToPath(new URL(relative, import.meta.url));
 const root = path("../../../");
@@ -65,6 +65,9 @@ for (const f of files) rmSync(changesDir + f);
 console.log(
   `Whetstone ${release.version}: ${release.changes.length} changes${release.savesCarryOver ? "" : ", saves don't carry over"}.`,
 );
-// For release.yml's commit message.
+// For release.yml's commit message and GitHub release.
 if (process.env.GITHUB_OUTPUT)
-  appendFileSync(process.env.GITHUB_OUTPUT, `version=${release.version}\n`);
+  appendFileSync(
+    process.env.GITHUB_OUTPUT,
+    `version=${release.version}\nnotes<<END_OF_NOTES\n${releaseNotes(release)}\nEND_OF_NOTES\n`,
+  );

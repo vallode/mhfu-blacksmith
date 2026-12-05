@@ -55,3 +55,21 @@ export function toRelease(version: string, changes: readonly Change[]): Release 
     ),
   };
 }
+
+const HEADINGS: Record<ChangeKind, string> = {
+  feature: "New",
+  change: "Changed",
+  fix: "Fixed",
+  misc: "Other",
+};
+
+/** `release`'s notes for its GitHub release, in Markdown that Discord reads too. */
+export function releaseNotes(release: Release): string {
+  const sections = CHANGE_KINDS.flatMap((kind) => {
+    const lines = release.changes.filter((c) => c.kind === kind).map((c) => `- ${c.text}`);
+    return lines.length ? [`## ${HEADINGS[kind]}\n${lines.join("\n")}`] : [];
+  });
+  if (!release.savesCarryOver)
+    sections.unshift("**Saves from the last release don't carry over.**");
+  return sections.join("\n\n");
+}

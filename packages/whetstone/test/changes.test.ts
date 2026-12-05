@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
-import { nextVersion, parseChanges, toRelease } from "../scripts/changes.js";
+import { nextVersion, parseChanges, releaseNotes, toRelease } from "../scripts/changes.js";
 
 test("every change file parses", () => {
   const dir = new URL("../changes/", import.meta.url);
@@ -40,4 +40,12 @@ test("a second release in a day is .2", () => {
   assert.equal(nextVersion("2026.12.04", "2026.12.04"), "2026.12.04.2");
   assert.equal(nextVersion("2026.12.04.9", "2026.12.04"), "2026.12.04.10");
   assert.equal(nextVersion("2026.12.04", "2026.12.03"), "2026.12.04.2");
+});
+
+test("a release's notes are listed by kind", () => {
+  const release = toRelease("2026.12.04", parseChanges("a.md", "fix: Fixed.\nfeature!: New.\n"));
+  assert.equal(
+    releaseNotes(release),
+    "**Saves from the last release don't carry over.**\n\n## New\n- New.\n\n## Fixed\n- Fixed.",
+  );
 });
