@@ -41,6 +41,7 @@ export interface WhetstoneSettings {
   "hud.monsterHp": "off" | "painted" | "always";
   "hud.damageNumbers": "off" | "total" | "split";
   "hud.attackHitboxes": boolean;
+  "hud.silhouette": "off" | "white" | "blue" | "green" | "gold" | "red";
   "hud.size": "100" | "75" | "50";
   "hud.minimapSize": "100" | "75" | "50";
   "elites.enabled": boolean;
@@ -379,6 +380,25 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     inGame: true,
     type: { kind: "boolean" },
     default: false,
+  },
+  {
+    key: "hud.silhouette",
+    section: "HUD",
+    label: "Hunter silhouette",
+    help: "In a quest, your hunter shows faintly through whatever hides them, most often a monster, in the colour chosen.",
+    inGame: true,
+    type: {
+      kind: "choice",
+      choices: [
+        { value: "off", label: "Off", help: "Hidden is hidden, as in the original." },
+        { value: "white", label: "White", help: "Neutral, and the faintest on snow." },
+        { value: "blue", label: "Blue", help: "Cool; stands out on desert and lava." },
+        { value: "green", label: "Green", help: "Stands out on snow and rock." },
+        { value: "gold", label: "Gold", help: "Warm; stands out on dark monsters and caves." },
+        { value: "red", label: "Red", help: "Stands out on green and blue." },
+      ],
+    },
+    default: "off",
   },
   {
     key: "hud.size",

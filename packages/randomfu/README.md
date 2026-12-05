@@ -230,7 +230,8 @@ stats are the exception: the presets turn on all four, though only defense has
 been played. Resistances, slots and rarity have only been run over the EU
 disc's tables, and what the game reads armor rarity for hasn't been checked.
 Elite monsters, the Unknown Monster quests and the key quest label are off in
-every preset. Monster health, attack hitboxes and damage numbers are off too,
+every preset. Monster health, attack hitboxes, damage numbers and the hunter
+silhouette are off too,
 but their code goes on every disc so they can be turned on in game
 (Whetstone's START menu entry, in [its
 README](../whetstone/README.md#the-start-menu-entry)). The presets set

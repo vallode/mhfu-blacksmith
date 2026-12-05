@@ -100,6 +100,7 @@ import { lightSensitivity } from "./patches/light-sensitivity.js";
 import { colourBlind } from "./patches/colour-blind.js";
 import { poogieObjects, preparePoogieLuck } from "./patches/poogie-luck.js";
 import { questEnd } from "./patches/quest-end.js";
+import { silhouette } from "./patches/silhouette.js";
 import { sendAll } from "./patches/send-all.js";
 import {
   prepareRewardColors,
@@ -231,6 +232,7 @@ const MENU_FEATURES = {
     faceGender,
     hideHelmet,
     mitigation,
+    silhouette,
   ],
   /** After them, but for the Guild perks' report, which is last. */
   last: [hallMeals, bestiary],
@@ -706,6 +708,8 @@ export function applyMods(
       addCalls(faceGender);
       addCalls(hideHelmet);
       addCalls(mitigation);
+      // silhouette.c knows its call by its target.
+      addCalls(silhouette);
       if (perks) {
         externs.rf_perks_site = FIRST_CALL_SITE + calls.length;
         externs.rf_perks_carves_rewards_site =
