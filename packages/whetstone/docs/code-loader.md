@@ -806,6 +806,10 @@ The blob decides the rest:
   (opening it) and `RF_MENU_RUN` gets the buttons in `$a2`.
 - Draw: `menu.c` makes the game's call, then draws its window.
 
+Once a quest is over, `blob/quest-end.c` takes Abandon Quest's row (10) in the
+same four calls: it's End Quest (README, "Quest end"). Its callback runs before
+`menu.c`'s, making the draw call itself.
+
 Other calls can share the stub (`calls` in `assembleHooks`, sites 8 on:
 `RF_CALL_*` in `blob/rf.h`). Send All to Item Box (`blob/send-all.c`) takes `box()`'s call to the label
 getter (EU 0x0882F8A8, `CALL_SITE.rewardLabel`), and its quest draw callback

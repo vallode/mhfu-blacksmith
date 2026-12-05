@@ -218,6 +218,8 @@ const BOX_WORDS: readonly [number, number][] = [
 ];
 /** The help draw's usual rect: `lui $s0; addiu $s0`. */
 const HELP_RECT = 0x25c;
+/** A window's rect (`rf_rect` in the blob). */
+const RECT_BYTES = 20;
 
 /**
  * The Item Box calls "Send to Item Box" makes (`can_store`, `add_to_box`,
@@ -273,6 +275,19 @@ export function findSoundExterns(
   };
 }
 
+/** The help bar's window rect, extern `rf_help_rect`, for blob code with help of its own; null if it can't be found. */
+export function findHelpRect(vanillaEboot: Buffer, segment: HookSites["segment"]): number | null {
+  const [help] = findUnique(vanillaEboot, segment, [HELP_DRAW_SIGNATURE], maskImmediates);
+  if (help == null) return null;
+  const at = (vaddr: number) => vanillaEboot.readUInt32LE(segment.offset + (vaddr - segment.vaddr));
+  const end = segment.vaddr + segment.size;
+  if (help + HELP_RECT + 8 > end) return null;
+  const [lui, addiu] = [at(help + HELP_RECT), at(help + HELP_RECT + 4)];
+  if (lui >>> 16 !== 0x3c10 || addiu >>> 16 !== 0x2610) return null; // both $s0
+  const rect = hiLo(lui, addiu);
+  return rect >= segment.vaddr && rect + RECT_BYTES <= end ? rect : null;
+}
+
 export interface SendAll {
   externs: Record<string, number>;
   /** The call it adds to hook 8: the first of them all, `RF_CALL_REWARD_LABEL` in `rf.h`. */
@@ -288,14 +303,15 @@ export function prepareSendAll(
   overlays: readonly CodeRange[] = [],
 ): SendAll | string {
   const { segment } = sites;
-  const [update, draw, list, help] = findUnique(
+  const [update, draw, list] = findUnique(
     vanillaEboot,
     segment,
-    [REWARD_UPDATE_SIGNATURE, REWARD_DRAW_SIGNATURE, BOX_SIGNATURE, HELP_DRAW_SIGNATURE],
+    [REWARD_UPDATE_SIGNATURE, REWARD_DRAW_SIGNATURE, BOX_SIGNATURE],
     maskImmediates,
   );
+  const helpRect = findHelpRect(vanillaEboot, segment);
   if (update == null || draw == null) return "this EBOOT's reward screen doesn't match";
-  if (list == null || help == null) return "this EBOOT's list window code doesn't match";
+  if (list == null || helpRect == null) return "this EBOOT's list window code doesn't match";
   const offsetOf = (vaddr: number) => segment.offset + (vaddr - segment.vaddr);
   const inSegment = (vaddr: number) =>
     vaddr >= segment.vaddr && vaddr + 4 <= segment.vaddr + segment.size;
@@ -326,9 +342,8 @@ export function prepareSendAll(
   const template = hiLo(at(draw + DRAW.templateLui), at(draw + DRAW.templateAddiu));
   const rewardNames = hiLo(at(draw + DRAW.rewardLui), at(draw + DRAW.rewardAddiu));
   const comradeNames = hiLo(at(draw + DRAW.comradeLui), at(draw + DRAW.comradeAddiu));
-  const helpRect = hiLo(at(help + HELP_RECT), at(help + HELP_RECT + 4));
   const half = (vaddr: number) => vanillaEboot.readUInt16LE(offsetOf(vaddr));
-  if (![template + TEMPLATE_ROWS, rewardNames + 6, comradeNames + 6, helpRect].every(inSegment)) {
+  if (![template + TEMPLATE_ROWS, rewardNames + 6, comradeNames + 6].every(inSegment)) {
     return "this EBOOT's reward menu wasn't found";
   }
   const templateLui = 0x3c020000 | hi16(template);
