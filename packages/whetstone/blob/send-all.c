@@ -2,7 +2,9 @@
  * Send All to Item Box: a row in the reward screen's menu, between "Send to
  * Item Box" and "End", that sends every reward the Item Box can take in one
  * go, as "Send to Item Box" does item by item, and ends the screen as End
- * does. What doesn't fit stays in the rewards, and the menu with it. See src/patches/send-all.ts, which finds the game's addresses
+ * does. What doesn't fit stays in the rewards, and the menu with it. On the
+ * screen of an endless hunt with more than 32 kinds it sends the hunt's whole
+ * pile (endless.c), not just the box. See src/patches/send-all.ts, which finds the game's addresses
  * below on each disc and makes the game's menu four rows long, the new row
  * reading "End" (so a disc whose blob didn't load has two that end).
  *
@@ -83,7 +85,11 @@ typedef void (*seen_fn)(u8 *, u32);
  */
 static void send_all(void) {
   u16 *slot = (u16 *)(save + REWARDS);
-  const u32 slots = hud[COMRADE] ? COMRADE_SLOTS : SLOTS;
+  u32 slots = hud[COMRADE] ? COMRADE_SLOTS : SLOTS;
+  /* An endless hunt's pile, past the box's 32: all of it, and the box follows. */
+  u16 *pile = 0;
+  const u32 piled = !hud[COMRADE] && rf_endless_pile ? rf_endless_pile(&pile) : 0;
+  if (piled) slot = pile, slots = piled;
   u32 sent = 0, left = 0;
   for (u32 k = 0; k < slots; k++, slot += 2) {
     const u32 item = slot[0];
@@ -106,8 +112,14 @@ static void send_all(void) {
       slot[0] = slot[1] = 0;
     }
   }
+  if (piled && rf_endless_pile_changed) rf_endless_pile_changed();
   if (left) {
     sound(SOUND_REFUSED);
+    return;
+  }
+  if (piled) {
+    sound(SOUND_SENT);
+    hud[STATE] = DONE;
     return;
   }
   /* As End's check, which adds up the amounts of the slots with an item. */

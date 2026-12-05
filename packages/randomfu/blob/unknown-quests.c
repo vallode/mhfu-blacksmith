@@ -310,7 +310,9 @@ static void on_load(u8 *arg) {
 static void add_to_boards(const struct data *d) {
   for (u32 k = 0; k < d->slots && k < MAX_SLOTS; k++) {
     const struct slot *s = AT(struct slot, d->slot_off) + k;
-    const u16 *from = (const u16 *)s->board_list;
+    /* Another feature's copy (Whetstone's endless hunts) is kept; ours from before, or a stale one, isn't. */
+    const u16 *from = rf_uq_lists[s->list];
+    if (from == lists[k] || !from || !from[0]) from = (const u16 *)s->board_list;
     u32 n = 0;
     for (u32 i = 0; from[i] && n < MAX_LIST - 1; i++) {
       if (from[i] != s->id) lists[k][n++] = from[i];

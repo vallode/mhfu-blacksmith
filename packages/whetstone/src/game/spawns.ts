@@ -4,7 +4,8 @@
  * (from `quest.hexpat`):
  *
  *   LargeMonTable[] @ header.largeMonPtr, 16 bytes, until a u16 0:
- *     +8  u32 emLgIDLPTR, the preload list: { u16 emID, u16 0 } until -1
+ *     +8  u32 emLgIDLPTR, the preload list: four { u16 emID, u16 0 }, -1
+ *         where unused (the game reads all four)
  *     +12 u32 emLgDataPTR: LargeMonData[], 60 bytes, until emID -1
  *   SmallMonIndex[] @ header.smallMonPtr: u32 pointers, until a u16 0,
  *     each to SmallMonTable[] (16 bytes, until a u32 0) whose +12 points

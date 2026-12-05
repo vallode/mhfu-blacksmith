@@ -75,6 +75,7 @@ __attribute__((weak)) void rf_weapon_tree_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_gather_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_favorites_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_intro_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_endless_init(u32 reason, u8 *save);
 
 static struct rf_save_data *save_data;
 
@@ -147,6 +148,8 @@ void rf_init(u32 reason, u8 *save, u8 *blob) {
   if (rf_quest_end_init) rf_quest_end_init(reason, save);
   /* Before perks, whose capture/break picker call it observes without handling. */
   if (rf_reward_colors_init) rf_reward_colors_init(reason, save);
+  /* Before the Hunter's Pact and the Guild perks, whose rewards hooks add to what it rolls. */
+  if (rf_endless_init) rf_endless_init(reason, save);
   /* Before the features, which add their settings to it. */
   if (rf_menu_init) rf_menu_init(reason, save);
   if (rf_ratio_init) rf_ratio_init(reason, save);

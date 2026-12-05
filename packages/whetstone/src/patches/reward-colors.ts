@@ -32,7 +32,15 @@ import { REWARD_COLORS_OBJECTS } from "../blob/reward-colors-object.js";
 import type { Report } from "../report.js";
 import type { HookCall, HookSites } from "./game-hooks.js";
 import { FILL_SIGNATURE, WINDOW_SIGNATURE } from "./hud-text.js";
-import { findUnique, hiLo, jumpTarget, luiLwAddress, maskImmediates, maskWord } from "./mips.js";
+import {
+  findUnique,
+  hiLo,
+  jumpTarget,
+  luiLwAddress,
+  maskImmediates,
+  maskWord,
+  type Segment,
+} from "./mips.js";
 import { PICKER_SIGNATURE, QUEST_REWARD_SIGNATURE } from "./poogie-luck.js";
 import { REWARD_DRAW_SIGNATURE } from "./send-all.js";
 
@@ -192,8 +200,42 @@ export function prepareRewardColors(
     return "this EBOOT's capture/break picker call doesn't match";
   }
 
-  const gridTargets = DRAW_GRID_CALLS.map((off) => {
-    const pc = draw + off;
+  const found = findRewardGrid(vanillaEboot, segment, draw);
+  if (typeof found === "string") return found;
+  const { grid } = found;
+
+  const gridCall = grid + GRID.iconsCall;
+  return {
+    externs: {
+      rf_game_task: gameTask.loadBase,
+      rf_fill: fill,
+      rf_window: windowFn,
+      rf_reward_quest: quest1,
+      rf_reward_cap_prob: capProb,
+    },
+    calls: {
+      roll: { call: rollCall, target: jumpTarget(at(rollCall), rollCall) },
+      capBreak: { call: capBreakCall, target: capBreak },
+      capPick: { call: capPickCall, target: picker },
+      grid: { call: gridCall, target: jumpTarget(at(gridCall), gridCall) },
+    },
+  };
+}
+
+/**
+ * `reward_grid` (EU 0x0882545C), from its four calls in `reward_draw` (`draw`,
+ * found by `REWARD_DRAW_SIGNATURE`), with its layout checked; or why not.
+ */
+export function findRewardGrid(
+  vanillaEboot: Buffer,
+  segment: Segment,
+  draw: number,
+): { grid: number; calls: number[] } | string {
+  const inSegment = (vaddr: number) =>
+    vaddr >= segment.vaddr && vaddr + 4 <= segment.vaddr + segment.size;
+  const at = (vaddr: number) => vanillaEboot.readUInt32LE(segment.offset + (vaddr - segment.vaddr));
+  const calls = DRAW_GRID_CALLS.map((off) => draw + off);
+  const gridTargets = calls.map((pc) => {
     if (!inSegment(pc)) return null;
     const w = at(pc);
     return w >>> 26 === 0x03 ? jumpTarget(w, pc) : null;
@@ -214,23 +256,7 @@ export function prepareRewardColors(
   ) {
     return "this EBOOT's reward grid layout doesn't match";
   }
-
-  const gridCall = grid + GRID.iconsCall;
-  return {
-    externs: {
-      rf_game_task: gameTask.loadBase,
-      rf_fill: fill,
-      rf_window: windowFn,
-      rf_reward_quest: quest1,
-      rf_reward_cap_prob: capProb,
-    },
-    calls: {
-      roll: { call: rollCall, target: jumpTarget(at(rollCall), rollCall) },
-      capBreak: { call: capBreakCall, target: capBreak },
-      capPick: { call: capPickCall, target: picker },
-      grid: { call: gridCall, target: jumpTarget(at(gridCall), gridCall) },
-    },
-  };
+  return { grid, calls };
 }
 
 export const rewardColorsObjects = () => decodeObjects(REWARD_COLORS_OBJECTS);

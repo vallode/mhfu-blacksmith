@@ -49,6 +49,7 @@ export interface WhetstoneSettings {
   "elites.chance": number;
   "pact.enabled": boolean;
   "quests.keyLabel": boolean;
+  "quests.endless": boolean;
   "rewards.sendAll": boolean;
   "smithy.improvePips": boolean;
   "smithy.weaponTree": boolean;
@@ -497,6 +498,18 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     help: "A yellow ★ on the Village Chief's quest cards marks the key quests that unlock the Urgent Quest.",
     type: { kind: "boolean" },
     default: false,
+  },
+  {
+    key: "quests.endless",
+    section: "Endless hunts",
+    label: "Endless hunts",
+    help: "A quest for each rank on the Guild's boards where monsters keep coming until you end it: Wild Turf War (5★), Stampede!! (8★) and Apex Gathering (G★3). Each hunt adds to the rewards, paid at the end in one pile; the clock gets shorter and supplies run out.",
+    points: [
+      "A two-minute break after each kill, with supplies early on",
+      "End Quest between hunts keeps it all; three faints, Time Over or leaving mid-fight keep a third",
+    ],
+    type: { kind: "boolean" },
+    default: true,
   },
   {
     key: "rewards.sendAll",
