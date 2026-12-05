@@ -45,7 +45,6 @@ const query: SearchQuery = {
   skills: ["Attack Up (Small)"],
   hunterType: "Blademaster",
   sex: "Male",
-  rank: "g-rank",
   weaponSlots: 0,
   allowBadSkills: false,
   limit: 3,

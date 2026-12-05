@@ -25,7 +25,6 @@ const query = (skills: string[], extra: Partial<SearchQuery> = {}): SearchQuery 
   skills,
   hunterType: "Blademaster",
   sex: "Male",
-  rank: "g-rank",
   weaponSlots: 1,
   allowBadSkills: false,
   ...extra,
@@ -38,7 +37,7 @@ const cases: SearchQuery[] = [
   query(["Evade +2", "Sharpness +1", "Attack Up (Small)"], { weaponSlots: 3 }),
   query(["Sharpness +1", "Art of Unsheathing", "Dragon Res +10"], { weaponSlots: 3 }),
   query(["Health +50", "Guard +2", "Auto-Guard", "Earplug"], {
-    rank: "high-rank",
+    armorRank: "high-rank",
     weaponSlots: 2,
   }),
   query(["Reloading Speed +3", "Recoil Reduction +1"], { hunterType: "Gunner", sex: "Female" }),
@@ -46,8 +45,10 @@ const cases: SearchQuery[] = [
     hunterType: "Gunner",
     weaponSlots: 2,
   }),
-  query(["Earplug", "Guard +1"], { rank: "high-rank" }),
-  query(["Attack Up (Large)", "ESP", "Evade +2", "Guard +2", "Earplug"], { rank: "low-rank" }),
+  query(["Earplug", "Guard +1"], { armorRank: "high-rank" }),
+  query(["Attack Up (Large)", "ESP", "Evade +2", "Guard +2", "Earplug"], {
+    armorRank: "low-rank",
+  }),
 ];
 
 const { data } = loadShippedSetData();
@@ -73,7 +74,7 @@ const rows = cases.map((q) => {
   const reach = reachableSkills(data, q);
   const reachMs = Date.now() - reachStarted;
   return {
-    search: `${q.skills.join(" + ")} (${q.hunterType}, ${q.rank}, ${q.weaponSlots} slots${q.allowBadSkills ? ", bad skills" : ""})`,
+    search: `${q.skills.join(" + ")} (${q.hunterType}, ${q.armorRank ?? "g-rank"}, ${q.weaponSlots} slots${q.allowBadSkills ? ", bad skills" : ""})`,
     ms: result.elapsedMs,
     "4 workers": parallelMs,
     sets: result.sets.length,

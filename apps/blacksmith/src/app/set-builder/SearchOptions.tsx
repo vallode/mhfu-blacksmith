@@ -1,12 +1,11 @@
 "use client";
 
 /**
- * The set search's form and its options: the hunter, rank and weapon slots,
- * the sort, the toggles and the owned armor choice (SearchOptions, shown in a
+ * The set search's form and its options: the hunter and weapon slots,
+ * the sort, the Village and Guild quests to search up to, the toggles and the owned armor choice (SearchOptions, shown in a
  * sheet), and all of it as one line (OptionsSummary). The locked and excluded
  * pieces show under the skills (PieceChips).
  */
-import Link from "next/link";
 import Icon from "@/components/Icon";
 import SlotMark from "@/components/SlotMark";
 import {
@@ -20,9 +19,10 @@ import {
 } from "@/components/SettingRows";
 import { useT } from "@/context/LanguageContext";
 import { cn } from "@/lib/cn";
-import { ARMOR_RANKS, type ArmorRank, type WeaponType } from "@/lib/constants";
+import type { ArmorRank, WeaponType } from "@/lib/constants";
 import type { Messages } from "@/lib/i18n/messages";
 import type { Tier } from "@/lib/min-rank";
+import { GUILD_STAGES, progressLimit, VILLAGE_STAGES } from "@/lib/quest-progress";
 import { MAX_WEAPON_SLOTS } from "@/lib/set-build";
 import type { SearchQuery, SortKey } from "@/lib/set-search";
 import { chip, chipOff, chipOn } from "@/styles/set-builder";
@@ -35,14 +35,15 @@ export interface Form {
   skills: string[];
   hunterType: SearchQuery["hunterType"];
   sex: SearchQuery["sex"];
-  rank: ArmorRank;
   weaponSlots: number;
   /** The weapon class the result's weapon suggestions show; null for the last browsed. */
   weaponClass: WeaponType | null;
   allowBadSkills: boolean;
   ownedArmor: OwnedArmorMode;
-  /** Search armor beyond the quest progress set on the Options page. */
-  ignoreQuestProgress: boolean;
+  /** The latest Village quests to use armor and decorations from (`VILLAGE_STAGES`); null for all. */
+  villageProgress: Tier | null;
+  /** The latest Guild quests to use armor and decorations from (`GUILD_STAGES`); null for all. */
+  guildProgress: Tier | null;
   sort: SortKey;
   /** Pieces (by page link, which survives data updates) in every set. */
   locked: string[];
@@ -54,16 +55,20 @@ export const DEFAULT_FORM: Form = {
   skills: [],
   hunterType: "Blademaster",
   sex: "Male",
-  rank: "g-rank",
   weaponSlots: 0,
   weaponClass: null,
   allowBadSkills: false,
   ownedArmor: "off",
-  ignoreQuestProgress: false,
+  villageProgress: null,
+  guildProgress: null,
   sort: "defence",
   locked: [],
   excluded: [],
 };
+
+/** The form's quest progress as the search's filter: null when neither board is limited. */
+export const formProgress = (f: Form) =>
+  progressLimit({ village: f.villageProgress, guild: f.guildProgress });
 
 export const weaponIconFor = (hunterType: string) =>
   hunterType === "Gunner" ? "heavy-bowgun" : "great-sword";
@@ -105,18 +110,21 @@ function choicesFor(t: Messages) {
     label: text.sexes[value],
     icon: choiceText(SEX_SIGNS[value]),
   }));
-  const ranks: IconChoice<ArmorRank>[] = ARMOR_RANKS.map((value) => ({
-    value,
-    label: t.common.ranks[value],
-    icon: choiceText(text.form.rankShort[value], "text-sub"),
-  }));
   const slots: IconChoice<number>[] = Array.from({ length: MAX_WEAPON_SLOTS + 1 }, (_, n) => ({
     value: n,
     label: text.form.slotCount(n),
     icon:
       n === 0 ? choiceText("-", "text-sub") : () => <SlotMarks count={n} className="text-sub" />,
   }));
-  return { hunterTypes, sexes, ranks, slots };
+  const village: Choice<Tier | null>[] = [
+    { value: null, label: text.form.allQuests },
+    ...VILLAGE_STAGES.map((stage) => ({ value: stage, label: t.equipment.villageStage(stage) })),
+  ];
+  const guild: Choice<Tier | null>[] = [
+    { value: null, label: text.form.allQuests },
+    ...GUILD_STAGES.map((stage) => ({ value: stage, label: t.equipment.tierLabel(stage) })),
+  ];
+  return { hunterTypes, sexes, slots, village, guild };
 }
 
 /** The owned armor choices, labelled in the site's language. */
@@ -148,13 +156,15 @@ type Update = <K extends keyof Form>(key: K, value: Form[K]) => void;
 export function SearchOptions({
   form,
   update,
-  questProgress,
   canUseOwned,
+  armorRank,
+  onClearArmorRank,
 }: {
   form: Form;
   update: Update;
-  /** The quest progress set on the Options page, if any. */
-  questProgress: Tier | null;
+  /** A search link's "armor up to", while it applies. */
+  armorRank: ArmorRank | null;
+  onClearArmorRank: () => void;
   /** A hunter's save is loaded, so owned armor can apply. */
   canUseOwned: boolean;
 }) {
@@ -184,12 +194,6 @@ export function SearchOptions({
         />
       </ChoiceRow>
       <IconChoiceRow
-        label={text.rank}
-        choices={choices.ranks}
-        value={form.rank}
-        onChange={(v) => update("rank", v)}
-      />
-      <IconChoiceRow
         label={text.weaponSlots}
         choices={choices.slots}
         value={form.weaponSlots}
@@ -206,19 +210,27 @@ export function SearchOptions({
         value={form.allowBadSkills}
         onChange={(v) => update("allowBadSkills", v)}
       />
-      {questProgress && (
+      {armorRank && (
         <ToggleRow
-          label={text.ignoreProgress}
-          note={text.ignoreProgressNote(
-            t.equipment.tierLabel(questProgress),
-            <Link className="underline hover:text-white" href="/options/">
-              {t.common.sections.options}
-            </Link>,
-          )}
-          value={form.ignoreQuestProgress}
-          onChange={(v) => update("ignoreQuestProgress", v)}
+          label={text.armorUpTo(t.common.ranks[armorRank])}
+          note={text.armorUpToNote}
+          value
+          onChange={(on) => !on && onClearArmorRank()}
         />
       )}
+      <SelectorRow
+        label={text.villageProgress}
+        choices={choices.village}
+        value={form.villageProgress}
+        onChange={(v) => update("villageProgress", v)}
+      />
+      <SelectorRow
+        label={text.guildProgress}
+        note={text.progressNote}
+        choices={choices.guild}
+        value={form.guildProgress}
+        onChange={(v) => update("guildProgress", v)}
+      />
       {canUseOwned && (
         <SelectorRow
           label={text.ownedArmor}
@@ -256,13 +268,25 @@ function SortChips({ value, onChange }: { value: SortKey; onChange: (v: SortKey)
   );
 }
 
-/** The options in a line or two: class and sex, rank, weapon slots, sort, then the rest. */
-export function OptionsSummary({ form, ownedArmor }: { form: Form; ownedArmor: OwnedArmorMode }) {
-  const text = useT().setBuilder;
+/** The options in a line or two: class and sex, weapon slots, sort, then the rest. */
+export function OptionsSummary({
+  form,
+  ownedArmor,
+  armorRank,
+}: {
+  form: Form;
+  ownedArmor: OwnedArmorMode;
+  /** A search link's "armor up to", while it applies. */
+  armorRank: ArmorRank | null;
+}) {
+  const t = useT();
+  const text = t.setBuilder;
   const summary = text.form.summary;
+  const progress = formProgress(form);
   const extras = [
+    armorRank && summary.armorUpTo(t.common.ranks[armorRank]),
+    progress && summary.upTo(t.equipment.progressLabel(progress)),
     form.allowBadSkills && summary.badSkills,
-    form.ignoreQuestProgress && summary.allQuests,
     ownedArmor === "prefer" && summary.ownedArmorPreferred,
     ownedArmor === "only" && summary.ownedArmorOnly,
   ].filter(Boolean);
@@ -276,10 +300,6 @@ export function OptionsSummary({ form, ownedArmor }: { form: Form; ownedArmor: O
           <Icon type={weaponIconFor(form.hunterType)} size="mini" className="mr-0" />
           <span className="sr-only">{text.hunterTypes[form.hunterType]}</span>
           <span aria-label={text.sexes[form.sex]}>{SEX_SIGNS[form.sex]}</span>
-        </span>
-        <span className={item}>
-          <span className={key}>{summary.rank}</span>
-          {text.form.rankShort[form.rank]}
         </span>
         <span className={item}>
           <span className={key}>{summary.weapon}</span>

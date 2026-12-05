@@ -19,11 +19,10 @@ import Loading from "@/components/Loading";
 import Tabs from "@/components/Tabs";
 import { useHunterProgress } from "@/context/HunterProgressContext";
 import { useGameText, useLocale, useT } from "@/context/LanguageContext";
-import { usePreferences } from "@/context/PreferencesContext";
 import { useSave } from "@/context/SaveContext";
 import { useToast } from "@/context/ToastContext";
 import { useSetSearch, type SetSearchError } from "@/hooks/useSetSearch";
-import type { ArmorSlot } from "@/lib/constants";
+import type { ArmorRank, ArmorSlot } from "@/lib/constants";
 import { useSkillReach } from "@/hooks/useSkillReach";
 import { cn } from "@/lib/cn";
 import { useEquipmentIds } from "@/lib/equipment";
@@ -56,6 +55,8 @@ import {
   parseSearchLink,
   withoutSearchLink,
 } from "@/lib/search-link";
+import { readPreferences } from "@/lib/preferences";
+import { savedProgress } from "@/lib/quest-progress";
 import { currentArmorHref } from "@/lib/renamed-gear";
 import { codeFromPath, sharePath } from "@/lib/set-link";
 import {
@@ -83,7 +84,13 @@ import SetModel from "./SetModel";
 import SetNameForm from "./SetNameForm";
 import { LockNote, LockRows, withLock } from "./LockedArmor";
 import { PiecePicker } from "./Pickers";
-import { DEFAULT_FORM, OptionsSummary, SearchOptions, type Form } from "./SearchOptions";
+import {
+  DEFAULT_FORM,
+  formProgress,
+  OptionsSummary,
+  SearchOptions,
+  type Form,
+} from "./SearchOptions";
 import SetEditor from "./SetEditor";
 import Sheet from "./Sheet";
 import { SkillBrowser, SkillChips } from "./SkillPicker";
@@ -132,9 +139,15 @@ function searchErrorText(t: Messages, e: SetSearchError): string {
 function readForm(): Form {
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null") as
-      (Partial<Form> & { ownedOnly?: boolean }) | null;
-    const { ownedOnly, ...rest } = saved ?? {};
+      | (Partial<Form> & { ownedOnly?: boolean; ignoreQuestProgress?: boolean; rank?: string })
+      | null;
+    // `rank` was the "Armor up to" choice, now the quest rows' job.
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    const { ownedOnly, ignoreQuestProgress, rank, ...rest } = saved ?? {};
     const form = { ...DEFAULT_FORM, ...rest };
+    const quests = savedProgress({ ...rest, ignoreQuestProgress }, readPreferences().questProgress);
+    form.villageProgress = quests.village;
+    form.guildProgress = quests.guild;
     form.skills = form.skills.map(currentSkillName);
     form.locked = form.locked.map(currentArmorHref);
     form.excluded = form.excluded.map(currentArmorHref);
@@ -195,8 +208,7 @@ export default function SetBuilderClient() {
     setForm((f) => ({ ...f, [key]: value }));
 
   const ownedArmor = progress.active ? form.ownedArmor : "off";
-  const { questProgress } = usePreferences().prefs;
-  const questLimit = form.ignoreQuestProgress ? null : questProgress;
+  const questLimit = formProgress(form);
   const byHref = useMemo(() => new Map(data?.pieces.map((p) => [p.href, p]) ?? []), [data]);
   // Locked and excluded pieces the data no longer has (renamed or removed):
   // drop them, so the lists show what the search uses.
@@ -226,7 +238,13 @@ export default function SetBuilderClient() {
    * The search the form asks for; null until the data loads or, unless
    * `noSkills`, with no skills.
    */
-  const queryFor = (f: Form, noSkills = false): SearchQuery | null => {
+  // A search link's "armor up to": kept for its search until turned off in the options.
+  const [linkRank, setLinkRank] = useState<ArmorRank | null>(null);
+  const queryFor = (
+    f: Form,
+    noSkills = false,
+    armorRank: ArmorRank | null = linkRank,
+  ): SearchQuery | null => {
     if (!data || (f.skills.length === 0 && !noSkills)) return null;
     const ownedArmor = progress.active ? f.ownedArmor : "off";
     const owned =
@@ -240,16 +258,16 @@ export default function SetBuilderClient() {
       skills: f.skills,
       hunterType: f.hunterType,
       sex: f.sex,
-      rank: f.rank,
       weaponSlots: f.weaponSlots,
       allowBadSkills: f.allowBadSkills,
-      progress: f.ignoreQuestProgress ? null : questProgress,
+      progress: formProgress(f),
+      ...(armorRank && { armorRank }),
       onlyPieces: ownedArmor === "only" ? owned : undefined,
       preferPieces: ownedArmor === "prefer" ? owned : undefined,
     };
   };
-  const runSearch = (f: Form = form) => {
-    const query = queryFor(f);
+  const runSearch = (f: Form = form, armorRank: ArmorRank | null = linkRank) => {
+    const query = queryFor(f, false, armorRank);
     if (!query) return;
     if (searching) cancel();
     search(query);
@@ -314,7 +332,6 @@ export default function SetBuilderClient() {
       ...form,
       ...hunter,
       skills: link.skills,
-      rank: link.rank ?? form.rank,
       weaponSlots: link.weaponSlots ?? 0,
       // A link can lock a piece per sex; only the one this hunter wears stays.
       locked: link.lock.filter((h) => {
@@ -327,7 +344,8 @@ export default function SetBuilderClient() {
     };
     linkSearched.current = true;
     setForm(next);
-    runSearch(next);
+    setLinkRank(link.rank ?? null);
+    runSearch(next, link.rank ?? null);
     // Only once, with the form as restored.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [restored, data]);
@@ -693,6 +711,7 @@ export default function SetBuilderClient() {
           !!searched?.lockPieces?.length,
           !!searched?.excludePieces?.length,
           !!searched?.onlyPieces,
+          !!searched?.armorRank,
         )}
       </p>
     );
@@ -789,7 +808,7 @@ export default function SetBuilderClient() {
                 aria-haspopup="dialog"
                 onClick={() => setSheet("options")}
               >
-                <OptionsSummary form={form} ownedArmor={ownedArmor} />
+                <OptionsSummary form={form} ownedArmor={ownedArmor} armorRank={linkRank} />
                 <span className="flex-none text-white/50" aria-hidden="true">
                   {text.form.options}
                 </span>
@@ -818,7 +837,6 @@ export default function SetBuilderClient() {
                         weaponSlots={searched?.weaponSlots ?? 0}
                         hunterType={searched?.hunterType ?? form.hunterType}
                         sex={searched?.sex ?? form.sex}
-                        rank={searched?.rank ?? form.rank}
                         progress={searched ? (searched.progress ?? null) : questLimit}
                         pieces={data?.pieces ?? []}
                         wantedTrees={searchedWanted}
@@ -875,7 +893,6 @@ export default function SetBuilderClient() {
                           set={build}
                           onChange={editBuild}
                           wanted={wanted}
-                          rank={form.rank}
                           questLimit={questLimit}
                           ownedArmor={ownedArmor}
                           isOwned={isOwned}
@@ -967,7 +984,6 @@ export default function SetBuilderClient() {
             pieces={data?.pieces ?? []}
             current={lockedPieces.find((p) => p.slot === lockSlot) ?? null}
             hunter={form}
-            rank={form.rank}
             wanted={wanted}
             questLimit={questLimit}
             ownedArmor={ownedArmor}
@@ -995,8 +1011,9 @@ export default function SetBuilderClient() {
         <SearchOptions
           form={form}
           update={update}
-          questProgress={questProgress}
           canUseOwned={progress.active}
+          armorRank={linkRank}
+          onClearArmorRank={() => setLinkRank(null)}
         />
       </Sheet>
     </>

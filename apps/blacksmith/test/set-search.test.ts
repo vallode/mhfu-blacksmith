@@ -29,8 +29,21 @@ import {
   type SkillTreeData,
 } from "../src/lib/set-search";
 import { DATA_DIR } from "../src/lib/paths";
+import type { GuildRank } from "../src/lib/min-rank";
+import {
+  canMake,
+  GUILD_STAGES,
+  VILLAGE_STAGES,
+  type QuestProgress,
+} from "../src/lib/quest-progress";
 import { loadShippedSetData } from "./helpers/set-data";
 import { readData } from "game-data";
+
+/** As far as this on the Guild, and nothing on the Village. */
+const guildUpTo = (rank: GuildRank, stars: number): QuestProgress => ({
+  village: VILLAGE_STAGES[0],
+  guild: { rank, stars },
+});
 
 const dataDir = DATA_DIR;
 const readJson = <T>(file: string): T => readData(dataDir, file) as T;
@@ -119,7 +132,8 @@ function assertSetValid(
   for (const p of set.pieces) {
     assert.ok(p.sex === "Both" || p.sex === query.sex);
     assert.ok(p.hunterType === "Both" || p.hunterType === query.hunterType);
-    assert.ok(ARMOR_RANKS.indexOf(p.rank) <= ARMOR_RANKS.indexOf(query.rank));
+    assert.ok(ARMOR_RANKS.indexOf(p.rank) <= ARMOR_RANKS.indexOf(query.armorRank ?? "g-rank"));
+    assert.ok(canMake(p.reach, query.progress ?? null));
   }
 }
 
@@ -168,7 +182,7 @@ function piece(slot: ArmorSlot, name: string, extra: Partial<ArmorInput> = {}): 
     name,
     slug: slugify(name),
     defence: 1,
-    minRank: { rank: "low-rank", stars: 1 },
+    reach: { village: { rank: "low-rank", stars: 1 }, guild: { rank: "low-rank", stars: 1 } },
     ...extra,
   };
 }
@@ -182,7 +196,6 @@ const query = (skills: string[], extra: Partial<SearchQuery> = {}): SearchQuery 
   skills,
   hunterType: "Blademaster",
   sex: "Male",
-  rank: "g-rank",
   weaponSlots: 0,
   allowBadSkills: true,
   ...extra,
@@ -287,12 +300,12 @@ describe("searchSets (hand-made)", () => {
       ...filler(0).filter((p) => p.slot !== "helmet"),
       piece("helmet", "Early Helm", {
         skills: [{ name: "Attack", amount: 10 }],
-        minRank: { rank: "low-rank", stars: 2 },
+        reach: { guild: { rank: "low-rank", stars: 2 } },
       }),
       piece("helmet", "Late Helm", {
         defence: 50,
         skills: [{ name: "Attack", amount: 10 }],
-        minRank: { rank: "high-rank", stars: 6 },
+        reach: { guild: { rank: "high-rank", stars: 6 } },
       }),
     ];
     const data = prepareSearchData(tiny, armor, []);
@@ -302,9 +315,33 @@ describe("searchSets (hand-made)", () => {
         ...s.alternatives[0].map((p) => p.name),
       ]);
     assert.deepEqual(names(null), ["Late Helm", "Early Helm"]);
-    assert.deepEqual(names({ rank: "high-rank", stars: 6 }), ["Late Helm", "Early Helm"]);
-    assert.deepEqual(names({ rank: "low-rank", stars: 3 }), ["Early Helm"]);
-    assert.deepEqual(names({ rank: "low-rank", stars: 1 }), []);
+    assert.deepEqual(names(guildUpTo("high-rank", 6)), ["Late Helm", "Early Helm"]);
+    assert.deepEqual(names(guildUpTo("low-rank", 3)), ["Early Helm"]);
+    assert.deepEqual(names(guildUpTo("low-rank", 1)), []);
+  });
+
+  test("checks each board against its own progress", () => {
+    const armor = [
+      ...filler(0).filter((p) => p.slot !== "helmet"),
+      piece("helmet", "Village Helm", {
+        skills: [{ name: "Attack", amount: 10 }],
+        reach: { village: { rank: "high-rank", stars: 7 }, guild: { rank: "g-rank", stars: 9 } },
+      }),
+    ];
+    const data = prepareSearchData(tiny, armor, []);
+    const found = (progress: SearchQuery["progress"]) =>
+      searchSets(data, query(["Attack Up (Small)"], { progress })).sets.length;
+    const village7 = VILLAGE_STAGES[6];
+    const village6 = VILLAGE_STAGES[5];
+    const guild = (rank: GuildRank, stars: number) =>
+      GUILD_STAGES.find((s) => s.rank === rank && s.stars === stars)!;
+    // Far along the Village, early in the Guild: the Village makes it.
+    assert.equal(found({ village: village7, guild: guild("low-rank", 3) }), 1);
+    assert.equal(found({ village: village6, guild: guild("high-rank", 9) }), 0);
+    // Early in the Village, into G-Rank in the Guild: the Guild makes it.
+    assert.equal(found({ village: VILLAGE_STAGES[0], guild: guild("g-rank", 9) }), 1);
+    // No limit on the Village: it can make it.
+    assert.equal(found({ village: null, guild: guild("low-rank", 1) }), 1);
   });
 
   test("leaves out decorations beyond the quest progress", () => {
@@ -314,15 +351,15 @@ describe("searchSets (hand-made)", () => {
         slug: "late-jewel",
         slots: 1,
         skills: ["Attack +10"],
-        minRank: { rank: "g-rank", stars: 8 },
+        reach: { guild: { rank: "g-rank", stars: 8 } },
       },
     ];
     const data = prepareSearchData(tiny, filler(1), decos);
     const found = (progress: SearchQuery["progress"]) =>
       searchSets(data, query(["Attack Up (Small)"], { progress })).sets.length;
     assert.equal(found(null), 1);
-    assert.equal(found({ rank: "g-rank", stars: 8 }), 1);
-    assert.equal(found({ rank: "high-rank", stars: 9 }), 0);
+    assert.equal(found(guildUpTo("g-rank", 8)), 1);
+    assert.equal(found(guildUpTo("high-rank", 9)), 0);
   });
 
   test("keeps a higher-defence piece with fewer points that still does the job", () => {
@@ -424,6 +461,7 @@ describe("searchSets (hand-made)", () => {
       piece("helmet", "Late Helm", {
         defence: 5,
         rank: "g-rank",
+        reach: { guild: { rank: "g-rank", stars: 9 } },
         skills: [{ name: "Attack", amount: 10 }],
       }),
     ];
@@ -437,9 +475,15 @@ describe("searchSets (hand-made)", () => {
     assert.deepEqual(helms({}), ["Sturdy Helm", "Late Helm", "Sharp Helm"]);
     assert.deepEqual(helms({ excludePieces: [id("Sturdy Helm")] }), ["Late Helm", "Sharp Helm"]);
     assert.deepEqual(helms({ lockPieces: [id("Sharp Helm")] }), ["Sharp Helm"]);
-    // A locked piece is used whatever the rank.
-    assert.deepEqual(helms({ lockPieces: [id("Late Helm")], rank: "low-rank" }), ["Late Helm"]);
-    assert.deepEqual(helms({ rank: "low-rank" }), ["Sturdy Helm", "Sharp Helm"]);
+    // A locked piece is used whatever the rank or quest progress.
+    const lowRank = { village: VILLAGE_STAGES[0], guild: GUILD_STAGES[0] };
+    assert.deepEqual(helms({ lockPieces: [id("Late Helm")], armorRank: "low-rank" }), [
+      "Late Helm",
+    ]);
+    assert.deepEqual(helms({ lockPieces: [id("Late Helm")], progress: lowRank }), ["Late Helm"]);
+    // A search link's "armor up to" keeps to the armor's own rank.
+    assert.deepEqual(helms({ armorRank: "low-rank" }), ["Sturdy Helm", "Sharp Helm"]);
+    assert.deepEqual(helms({ armorRank: "g-rank" }), ["Sturdy Helm", "Late Helm", "Sharp Helm"]);
   });
 
   test("says why a hunter can't wear a piece", () => {
@@ -739,11 +783,11 @@ describe("searchSets (data/)", () => {
       sex: "Female",
       limit: 50,
     }),
-    query(["Earplug", "Guard +1"], { rank: "high-rank", allowBadSkills: false, limit: 50 }),
+    query(["Earplug", "Guard +1"], { armorRank: "high-rank", allowBadSkills: false, limit: 50 }),
   ];
 
   for (const q of cases) {
-    test(`${q.skills.join(" + ")} (${q.hunterType}, ${q.rank})`, () => {
+    test(`${q.skills.join(" + ")} (${q.hunterType}, ${q.armorRank ?? "g-rank"})`, () => {
       const result = searchSets(data, q);
       assert.equal(result.timedOut, false, "timed out");
       assert.deepEqual(result.unknownSkills, []);
@@ -818,7 +862,7 @@ describe("searchSets (data/)", () => {
 
   test("an impossible request finds nothing quickly", () => {
     const q = query(["Attack Up (Large)", "ESP", "Evade +2", "Guard +2", "Earplug"], {
-      rank: "low-rank",
+      armorRank: "low-rank",
     });
     const result = searchSets(data, q);
     assert.equal(result.timedOut, false);

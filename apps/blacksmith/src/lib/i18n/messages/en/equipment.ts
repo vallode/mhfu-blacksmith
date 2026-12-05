@@ -1,5 +1,7 @@
 import { createElement, Fragment, type ReactNode } from "react";
 import { tierLabel, type Tier } from "../../../min-rank";
+import type { AvailabilityTrack } from "../../../availability";
+import { villageStars, type QuestProgress } from "../../../quest-progress";
 import type { DecorationFilterId } from "../../../decoration-filter";
 
 /**
@@ -121,6 +123,23 @@ export const equipment = {
    * Also used by the Options page and the set builder.
    */
   tierLabel: (tier: Tier): string => tierLabel(tier),
+  /** A Village stage on its own board's stars (`VILLAGE_STAGES`): "★7". */
+  villageStage: (stage: Tier): string => `★${villageStars(stage)}`,
+  /** The quest progress on both boards: "Village ★7, Guild High Rank ★8". */
+  progressLabel: ({ village, guild }: QuestProgress): string =>
+    [village && `Village ★${villageStars(village)}`, guild && `Guild ${tierLabel(guild)}`]
+      .filter(Boolean)
+      .join(", "),
+  /**
+   * Where gear is first made (`firstRoute`): "Village ★7", "Guild G-Rank ★1",
+   * or for both boards together and the Event Quests, "High Rank ★8".
+   */
+  routeLabel: (track: AvailabilityTrack, tier: Tier): string =>
+    track === "village"
+      ? `Village ★${Math.min(tier.stars, 9)}`
+      : track === "guild"
+        ? `Guild ${tierLabel(tier)}`
+        : tierLabel(tier),
   /** A star level read out (`StarMarks`): "3 stars", "G 1 star". */
   stars: (count: number, g: boolean) =>
     `${g ? "G " : ""}${count} ${count === 1 ? "star" : "stars"}`,

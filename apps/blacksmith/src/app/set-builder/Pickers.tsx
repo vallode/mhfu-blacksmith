@@ -14,7 +14,7 @@ import { cn } from "@/lib/cn";
 import { ARMOR_RANKS, type ArmorRank, type ArmorSlot } from "@/lib/constants";
 import type { GameText } from "@/lib/i18n/game-text";
 import { LOCALE_TAGS } from "@/lib/i18n/locales";
-import { isAvailable, type Tier } from "@/lib/min-rank";
+import { canMake, topRank, type QuestProgress } from "@/lib/quest-progress";
 import { suitsHunter, type BuildSet } from "@/lib/set-build";
 import { TORSO_UP_TREE, type DecoBin, type Deco, type Piece } from "@/lib/set-search";
 import * as ui from "@/styles/settings";
@@ -114,7 +114,6 @@ export function PiecePicker({
   pieces,
   current,
   hunter,
-  rank,
   wanted,
   questLimit,
   ownedArmor: ownedArmorDefault,
@@ -128,11 +127,9 @@ export function PiecePicker({
   pieces: Piece[];
   current: Piece | null;
   hunter: Pick<BuildSet, "hunterType" | "sex">;
-  /** The form's rank: the picker starts on it. */
-  rank: ArmorRank;
   /** Wanted skill trees, for the skill sort and highlighting. */
   wanted: string[];
-  questLimit: Tier | null;
+  questLimit: QuestProgress | null;
   ownedArmor: OwnedArmorMode;
   /** Only with a save loaded. */
   isOwned?: (p: Piece) => boolean;
@@ -145,7 +142,7 @@ export function PiecePicker({
   embedded?: boolean;
 }) {
   const [query, setQuery] = useState("");
-  const [rankFilter, setRankFilter] = useState<RankFilter>(rank);
+  const [rankFilter, setRankFilter] = useState<RankFilter>(() => topRank(questLimit));
   const [sort, setSort] = useState<PieceSort>(wanted.length > 0 ? "skills" : "defence");
   const [ownedArmor, setOwnedArmor] = useState<OwnedArmorMode>(isOwned ? ownedArmorDefault : "off");
   const t = useT();
@@ -169,7 +166,7 @@ export function PiecePicker({
         p.slot === slot &&
         (rankFilter === "all" || p.rank === rankFilter) &&
         suitsHunter(p, hunter.hunterType, hunter.sex) &&
-        isAvailable(p.minRank, questLimit) &&
+        canMake(p.reach, questLimit) &&
         (ownedArmor !== "only" || isOwned?.(p)) &&
         (!q || matches(game, "armor", p, q)),
     );
@@ -311,7 +308,7 @@ export function DecorationPicker({
   free: number;
   decorations: Deco[];
   wanted: string[];
-  questLimit: Tier | null;
+  questLimit: QuestProgress | null;
   onPick: (d: Deco) => void;
   onClose: () => void;
 }) {
@@ -327,7 +324,7 @@ export function DecorationPicker({
       .filter(
         (d) =>
           d.slots <= free &&
-          isAvailable(d.minRank, questLimit) &&
+          canMake(d.reach, questLimit) &&
           (!q || matches(game, "decoration", d, q)),
       )
       .sort(

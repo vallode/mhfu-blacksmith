@@ -1,6 +1,7 @@
 import { createElement, Fragment, type ReactNode } from "react";
 import type { Messages } from "../en";
 import { tierStars } from "../../../min-rank";
+import { villageStars } from "../../../quest-progress";
 import { common } from "./common";
 
 export const equipment: Messages["equipment"] = {
@@ -91,6 +92,19 @@ export const equipment: Messages["equipment"] = {
     "within-one": "Falta 1 material",
   },
   tierLabel: (tier) => `${common.ranks[tier.rank]} ★${tierStars(tier)}`,
+  villageStage: (stage) => `★${villageStars(stage)}`,
+  progressLabel: ({ village, guild }) =>
+    [
+      village && `Aldea ★${villageStars(village)}`,
+      guild && `Gremio ${common.ranks[guild.rank]} ★${tierStars(guild)}`,
+    ]
+      .filter(Boolean)
+      .join(", "),
+  routeLabel: (track, tier) => {
+    const label = `${common.ranks[tier.rank]} ★${tierStars(tier)}`;
+    if (track === "village") return `Aldea ★${Math.min(tier.stars, 9)}`;
+    return track === "guild" ? `Gremio ${label}` : label;
+  },
   stars: (count: number, g: boolean) =>
     `${g ? "G " : ""}${count} ${count === 1 ? "estrella" : "estrellas"}`,
   availability: {

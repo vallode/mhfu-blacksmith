@@ -12,7 +12,6 @@ const query = (skills: string[], extra: Partial<SearchQuery> = {}): SearchQuery 
   skills,
   hunterType: "Blademaster",
   sex: "Male",
-  rank: "g-rank",
   weaponSlots: 3,
   allowBadSkills: false,
   ...extra,
@@ -68,7 +67,7 @@ describe("skill reach", () => {
   test("nothing is within reach of skills no set activates", () => {
     const { data } = loadShippedSetData();
     const q = query(["Health +50", "Guard +2", "Auto-Guard", "Earplug"], {
-      rank: "high-rank",
+      armorRank: "high-rank",
       weaponSlots: 2,
     });
     assert.ok(!hasSet(q, q.skills));
@@ -77,7 +76,7 @@ describe("skill reach", () => {
 
   test("with no skills chosen, lists what any set can activate", () => {
     const { data } = loadShippedSetData();
-    const reach = reachableSkills(data, query([], { rank: "low-rank", weaponSlots: 0 }));
+    const reach = reachableSkills(data, query([], { armorRank: "low-rank", weaponSlots: 0 }));
     assert.equal(reach.base, "ok");
     assert.ok(reach.trees.some((t) => t.skills.includes("Attack Up (Small)")));
   });

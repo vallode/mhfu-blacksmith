@@ -3,7 +3,7 @@
 /**
  * The weapon row's sheet on a search result: weapons with room for the
  * jewels the search put in the weapon (at least its weapon slots), that the
- * hunter can make at the search's rank and quest progress, strongest first,
+ * hunter can make at the search's quest progress, strongest first,
  * one weapon class at a time. Owned weapons have gold names, as in the
  * weapon trees. A search finds any weapon of the class by name, with why the
  * ones that don't fit weren't suggested. A result's rows open the weapon's
@@ -18,9 +18,9 @@ import { IconChoices, type IconChoice } from "@/components/SettingRows";
 import { useHunterProgress } from "@/context/HunterProgressContext";
 import { useGameText, useLocale, useT } from "@/context/LanguageContext";
 import { useWeaponList } from "@/lib/client-data";
-import type { ArmorRank, WeaponType } from "@/lib/constants";
+import type { WeaponType } from "@/lib/constants";
 import { weaponHref } from "@/lib/equipment-ref";
-import type { Tier } from "@/lib/min-rank";
+import type { QuestProgress } from "@/lib/quest-progress";
 import type { BuildWeapon } from "@/lib/set-build";
 import type { Weapon } from "@/lib/types";
 import {
@@ -41,7 +41,6 @@ export default function WeaponSuggestions({
   onType,
   hunterType,
   slots,
-  rank,
   progress,
   current,
   onPick,
@@ -52,10 +51,9 @@ export default function WeaponSuggestions({
   type: WeaponType;
   onType: (type: WeaponType) => void;
   hunterType: string;
-  /** The slots the result's weapon jewels take, and the search's rank and quest progress. */
+  /** The slots the result's weapon jewels take, and the search's quest progress. */
   slots: number;
-  rank: ArmorRank;
-  progress: Tier | null;
+  progress: QuestProgress | null;
   /** The editor's chosen weapon. */
   current?: BuildWeapon | null;
   /** Choose a weapon (or none) rather than open its page. */
@@ -121,18 +119,13 @@ export default function WeaponSuggestions({
       />
       {!query.trim() && (
         <p className={ui.note}>
-          {t.setBuilder.weapons.note(
-            slots,
-            t.common.ranks[rank],
-            progress && t.equipment.tierLabel(progress),
-          )}
+          {t.setBuilder.weapons.note(slots, progress && t.equipment.progressLabel(progress))}
         </p>
       )}
       {open && (
         <WeaponList
           type={type}
           slots={slots}
-          rank={rank}
           progress={progress}
           query={query}
           current={current}
@@ -152,7 +145,6 @@ export default function WeaponSuggestions({
 function WeaponList({
   type,
   slots,
-  rank,
   progress,
   query,
   current,
@@ -160,8 +152,7 @@ function WeaponList({
 }: {
   type: WeaponType;
   slots: number;
-  rank: ArmorRank;
-  progress: Tier | null;
+  progress: QuestProgress | null;
   /** A name search: every weapon of the class it matches, not only suggestions. */
   query: string;
   current?: BuildWeapon | null;
@@ -175,7 +166,7 @@ function WeaponList({
   const q = query.trim().toLowerCase();
   const found = useMemo(() => {
     if (!weapons) return [];
-    const fit = { slots, rank, progress };
+    const fit = { slots, progress };
     if (!q) return suggestWeapons(weapons, fit).map((weapon) => ({ weapon, misfit: null }));
     return findWeapons(
       weapons,
@@ -183,7 +174,7 @@ function WeaponList({
       (w) =>
         w.name.toLowerCase().includes(q) || game.name("weapon", w.name).toLowerCase().includes(q),
     );
-  }, [weapons, slots, rank, progress, q, game]);
+  }, [weapons, slots, progress, q, game]);
   if (loading || !weapons) return <Loading>{text.loading}</Loading>;
   if (found.length === 0) return <p className={ui.note}>{q ? text.noMatch : text.none}</p>;
   return (
@@ -248,7 +239,7 @@ function MisfitNote({ misfit }: { misfit: WeaponMisfit }) {
         ? text.fewerSlots(misfit.slots)
         : misfit.kind === "noRoute"
           ? text.noRoute
-          : text.needs(t.equipment.tierLabel(misfit.needs))}
+          : text.needs(t.equipment.routeLabel(misfit.track, misfit.needs))}
     </span>
   );
 }

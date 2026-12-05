@@ -10,7 +10,11 @@ import {
   weaponMisfit,
   weaponTypesFor,
 } from "../src/lib/weapon-suggest";
+import { GUILD_STAGES, VILLAGE_STAGES } from "../src/lib/quest-progress";
 import { loadShippedSetData } from "./helpers/set-data";
+
+/** Up to the end of High Rank on both boards. */
+const HIGH_RANK = { village: VILLAGE_STAGES[7], guild: GUILD_STAGES[9] };
 
 const weapon = (name: string, attack: number, extra: Partial<Weapon> = {}): Weapon => ({
   name,
@@ -42,12 +46,12 @@ describe("findWeapons", () => {
   const bone = (w: Weapon) => w.name.toLowerCase().includes("bone");
 
   it("finds the matches whether they fit or not, fitting ones first, with why the others don't", () => {
-    const found = findWeapons(weapons, { slots: 1, rank: "high-rank" }, bone);
+    const found = findWeapons(weapons, { slots: 1, progress: HIGH_RANK }, bone);
     assert.deepEqual(
       found.map((f) => [f.weapon.name, f.misfit]),
       [
         ["Bone Slasher", null],
-        ["Bone Blade G", { kind: "later", needs: { rank: "g-rank", stars: 1 } }],
+        ["Bone Blade G", { kind: "later", track: "both", needs: { rank: "g-rank", stars: 1 } }],
         ["Bone Blade", { kind: "slots", slots: 0 }],
       ],
     );
@@ -67,7 +71,7 @@ describe("suggestWeapons", () => {
   const names = (ws: Weapon[]) => ws.map((w) => w.name);
 
   it("keeps weapons with room for the search's weapon slots, strongest first", () => {
-    assert.deepEqual(names(suggestWeapons(weapons, { slots: 2, rank: "g-rank" })), [
+    assert.deepEqual(names(suggestWeapons(weapons, { slots: 2 })), [
       "G Rank",
       "High Rank",
       "Two Slots",
@@ -75,8 +79,8 @@ describe("suggestWeapons", () => {
     ]);
   });
 
-  it("keeps to the search's rank and quest progress", () => {
-    assert.deepEqual(names(suggestWeapons(weapons, { slots: 2, rank: "high-rank" })), [
+  it("keeps to the search's quest progress", () => {
+    assert.deepEqual(names(suggestWeapons(weapons, { slots: 2, progress: HIGH_RANK })), [
       "High Rank",
       "Two Slots",
       "Three Slots",
@@ -85,8 +89,7 @@ describe("suggestWeapons", () => {
       names(
         suggestWeapons(weapons, {
           slots: 2,
-          rank: "g-rank",
-          progress: { rank: "high-rank", stars: 6 },
+          progress: { village: null, guild: { rank: "high-rank", stars: 6 } },
         }),
       ),
       ["Two Slots", "Three Slots"],
@@ -95,9 +98,9 @@ describe("suggestWeapons", () => {
 
   it("leaves out weapons with no known route once a quest progress is set", () => {
     const ws = [weapon("Black Belt", 2000, { min_rank: undefined }), weapon("Plain", 500)];
-    const query = { slots: 0, rank: "g-rank" } as const;
+    const query = { slots: 0 } as const;
     assert.deepEqual(names(suggestWeapons(ws, query)), ["Black Belt", "Plain"]);
-    const progress = { rank: "low-rank", stars: 1 } as const;
+    const progress = { village: null, guild: { rank: "low-rank", stars: 1 } } as const;
     assert.deepEqual(names(suggestWeapons(ws, { ...query, progress })), ["Plain"]);
     assert.deepEqual(weaponMisfit(ws[0], { ...query, progress }), { kind: "noRoute" });
   });
@@ -107,7 +110,7 @@ describe("suggestWeapons", () => {
       weapon("Green", 1296, { sharpness: [5, 5, 5, 10] }),
       weapon("White", 1248, { sharpness: [5, 5, 5, 5, 5, 5] }),
     ];
-    assert.deepEqual(names(suggestWeapons(ws, { slots: 0, rank: "g-rank" })), ["White", "Green"]);
+    assert.deepEqual(names(suggestWeapons(ws, { slots: 0 })), ["White", "Green"]);
   });
 
   it("breaks attack ties on affinity, then more slots", () => {
@@ -116,11 +119,7 @@ describe("suggestWeapons", () => {
       weapon("Sharp", 500, { slots: 1, affinity: "10%" }),
       weapon("Roomy", 500, { slots: 3 }),
     ];
-    assert.deepEqual(names(suggestWeapons(tied, { slots: 1, rank: "g-rank" })), [
-      "Sharp",
-      "Roomy",
-      "Plain",
-    ]);
+    assert.deepEqual(names(suggestWeapons(tied, { slots: 1 })), ["Sharp", "Roomy", "Plain"]);
   });
 
   it("finds 3-slot G-rank weapons for every class in the shipped data", () => {
@@ -134,7 +133,7 @@ describe("suggestWeapons", () => {
         fs.readFileSync(path.join(dir, `weapon-${type}.json`), "utf-8"),
       ) as WeaponBundle;
       const all = b.items.map((w) => decodeWeapon(dict, w, b.type));
-      const found = suggestWeapons(all, { slots: 3, rank: "g-rank" });
+      const found = suggestWeapons(all, { slots: 3 });
       assert.ok(found.length > 0, type);
       assert.ok(
         found.every((w) => w.slots === 3 && !w.name.startsWith("dummy")),
