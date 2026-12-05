@@ -43,6 +43,8 @@ const BLOBS = {
   chefBubble: [["chef-bubble.c"], "src/blob"],
   // The Peddling Granny's backpack in her stock's color.
   peddlerPack: [["peddler-pack.c"], "src/blob"],
+  // More weapons and armor at the weapon merchant.
+  merchantGear: [["merchant-gear.c"], "src/blob"],
   // The monster book that replaces the Monster List.
   bestiary: [["bestiary.c"], "src/blob"],
   // The smithy's weapon tree.

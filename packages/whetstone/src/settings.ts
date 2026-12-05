@@ -73,6 +73,7 @@ export interface WhetstoneSettings {
   "hall.smithy": boolean;
   "house.stayInBed": boolean;
   "house.chefBubbles": boolean;
+  "smithy.merchantGear": boolean;
   "monsterList.bestiary": boolean;
   "boot.skip": "normal" | "title" | "village";
 }
@@ -689,6 +690,14 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     section: "Smithy menus",
     label: "Weapon tree",
     help: "The smithy's Weaponcraft opens a tree of every weapon, like the Blacksmith site's, in place of Create and Improve: each weapon under the one it improves from, its stats, sharpness and materials, and which you own or can make now. Press × to create or improve a weapon, △ to change how it's made when there's more than one way, and □ for its full info and the materials by name. Ancient and Rusted shards are at the end of their class.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "smithy.merchantGear",
+    section: "Smithy menus",
+    label: "Merchant sells more gear",
+    help: "The weapon merchant also sells Low and High Rank gear from monsters well behind you, for four times its list price. More arrives as you clear urgent quests. Nothing from the toughest monsters, tickets or coins, and no G Rank.",
     type: { kind: "boolean" },
     default: true,
   },
