@@ -245,7 +245,7 @@ static void load(u32 set) {
     }
     const u32 keep = p[k].item == items[k] ? amounts[k] : 0;
     if ((u32)p[k].amount > keep) put(&p[k], (u32)p[k].amount - keep);
-    if (p[k].item && p[k].item != items[k]) kept++;
+    if (p[k].item && (u32)p[k].amount > keep) kept++;
   }
   for (u32 k = 0; k < SLOTS; k++) {
     short_by[k] = 0;

@@ -87,6 +87,7 @@ const POTION = 7;
 const MEGA_POTION = 8;
 const WHETSTONE = 153;
 const HERB = 13;
+const FILLER = 1000;
 const ITEM_NAMES: Record<number, string> = {
   [POTION]: "Potion",
   [MEGA_POTION]: "Mega Potion",
@@ -123,14 +124,18 @@ function itemBox(
     at += 0x20;
   }
 
-  const boxSlots = o.boxSlots ?? 1000;
+  // A box with fewer slots: the rest are full of an item nothing else uses.
+  for (let k = o.boxSlots ?? 1000; k < 1000; k++) {
+    cpu.setU16(BOX + k * 4, FILLER);
+    cpu.setU16(BOX + k * 4 + 2, 99);
+  }
   cpu.native.set(EXTERNS.rf_can_store, () => (o.refused?.includes(arg(1)) ? 0 : 1));
-  // The game's add_to_box: stacks of 99 in the first `boxSlots` slots; what didn't fit.
+  // The game's add_to_box: stacks of 99 in the box's 1000 slots; what didn't fit.
   cpu.native.set(EXTERNS.rf_add_to_box, () => {
     assert.equal(arg(0), SAVE);
     const item = arg(1);
     let left = arg(2);
-    for (let k = 0; k < boxSlots && left; k++) {
+    for (let k = 0; k < 1000 && left; k++) {
       const slot = BOX + k * 4;
       const have = cpu.u16(slot);
       if (have && have !== item) continue;
@@ -758,4 +763,18 @@ test("copies stuck in another slot count against the carry limit in the red mark
     [POTION, 8],
   ]);
   assert.ok(b.drawn.includes("~C0210~C00"));
+});
+
+test("a load says items stay when the box can't take the excess of a slot's own item", () => {
+  const b = itemBox({ boxSlots: 1 });
+  b.put(0, POTION, 2);
+  b.open();
+  b.frame(B.triangle);
+  b.put(0, POTION, 10);
+  b.store(0, MEGA_POTION, 99); // the box's only slot, full
+  b.open();
+  b.frame(0);
+  b.frame(B.confirm);
+  assert.deepEqual(b.slot(0), [POTION, 10]);
+  assert.ok(b.drawn.some((d) => d.endsWith("Set 1\nSome items stay.")));
 });
