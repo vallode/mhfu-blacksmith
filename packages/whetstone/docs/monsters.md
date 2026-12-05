@@ -185,11 +185,12 @@ where it decides what to do next. Doing that again whenever it went back to
 the fight kept Diablos, Rajang and Copper Blangonga from ever leaving: their
 state 2 starts a fight, and they leave from further on.
 
-That every movable large monster then changes area, on every multi-area map
-the quests put it on, was checked by running the EU disc's AI code with the
-blob, actions ending at once or after 1.5 seconds, not in a test (the tests
-have no game data). In the same runs without a bomb, most never left a
-fight.
+That large monsters then change area on the multi-area maps the quests put
+them on, apart from some that stay put on certain maps even without a fight
+(Plesioth and Basarios, say), was checked by running the EU disc's AI code
+with the blob, actions ending at once or after 1.5 seconds, not in a test
+(the tests have no game data). In the same runs without a bomb, most never
+left a fight.
 
 ## Elite monsters
 
