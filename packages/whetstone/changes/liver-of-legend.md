@@ -1,1 +1,3 @@
-change: Liver of Legend! is no longer a key quest, and Cephalos come at you and carve twice.
+change: Liver of Legend!: no longer a key quest
+change: Cephalos: are more aggressive
+change: Cephalos: have two carves
