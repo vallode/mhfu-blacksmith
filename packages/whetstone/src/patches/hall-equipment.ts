@@ -34,7 +34,7 @@
 import type { Edits } from "../edits.js";
 import type { LoadedOverlay } from "../game/load.js";
 import type { Report } from "../report.js";
-import { hiLo } from "./mips.js";
+import { hiLo, imm, op, rs, rt } from "./mips.js";
 
 /** The hunter's point: `lw $x, 0x554($hunter)`, then `lhu $y, 2($x)` and `sltiu $at, $y, n`. */
 const POINT = 0x554;
@@ -47,11 +47,6 @@ export const HALL_STAGE = 0x55;
 /** The town's states for each box. */
 const HOUSE_STATE = 0x17;
 const OTHER_STATE = 0x19;
-
-const op = (w: number) => w >>> 26;
-const rs = (w: number) => (w >>> 21) & 31;
-const rt = (w: number) => (w >>> 16) & 31;
-const imm = (w: number) => w & 0xffff;
 
 /** A box case: `addiu $a0, $s, 0x2890; addiu $a0, $a0, 0x7ff8; jal init; li $a1, farm; li $v1, state; sw $v1, 0($s); li $v1, 1; b out; sb $v1, 8($s)`. */
 function caseWords(at: (vaddr: number) => number, pc: number, farm: number, state: number) {

@@ -78,12 +78,18 @@ import { HALL_MEALS_OBJECTS } from "../blob/hall-meals-object.js";
 import type { LoadedOverlay } from "../game/load.js";
 import type { LoaderFeature } from "../mods.js";
 import type { HookCall } from "./game-hooks.js";
-import { codeSegment, hiLo, jumpTarget, luiLwAddress, maskImmediates, signed16 } from "./mips.js";
-
-const op = (w: number) => w >>> 26;
-const rt = (w: number) => (w >>> 16) & 31;
-const rs = (w: number) => (w >>> 21) & 31;
-const imm = (w: number) => w & 0xffff;
+import {
+  codeSegment,
+  hiLo,
+  imm,
+  jumpTarget,
+  luiLwAddress,
+  maskImmediates,
+  op,
+  rs,
+  rt,
+  signed16,
+} from "./mips.js";
 
 /** The actions' switch: `move $a0, $s3; jal seated; li $a1, 15` and the same with 16. */
 const SIT_DOWN = 15;

@@ -30,13 +30,12 @@ import type { LoadedOverlay } from "../game/load.js";
 import type { HookCall } from "./game-hooks.js";
 import { findHitSite } from "./game-hooks.js";
 import { findRendererGlobal } from "./hitboxes.js";
-import { jumpTarget, type Segment } from "./mips.js";
+import { jumpTarget, type Segment, word } from "./mips.js";
 
 /** Trap Master's activation value. */
 export const TRAP_MASTER = 0xc2;
 /** The barrel bombs the game excludes from Trap Master's speed-up. */
 const BOMBS = [84, 85, 88, 89];
-const word = (buf: Buffer, at: number) => buf.readUInt32LE(at);
 const stores = (w: number, off: number) => w >>> 26 === 0x28 && (w & 0xffff) === off;
 
 /**

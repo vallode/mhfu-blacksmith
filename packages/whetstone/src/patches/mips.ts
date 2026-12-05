@@ -107,6 +107,51 @@ export function findUnique(
   return found.map((vaddr, s) => (ambiguous[s] ? null : vaddr));
 }
 
+/**
+ * A signature's words with `maskImmediates` applied, for `findUnique(…, maskImmediates)`.
+ * `boot.ts` has a `masked` of its own, with another mask.
+ */
+export const masked = (words: readonly number[]): number[] => words.map(maskImmediates);
+
+/** The vaddrs of the `jal`s to `target` in the segment's code. */
+export function jalsTo(buf: Buffer, segment: Segment, target: number): number[] {
+  const found: number[] = [];
+  const jal = jalTo(target);
+  const end = segment.offset + segment.size;
+  for (let at = segment.offset; at + 4 <= end; at += 4) {
+    if (buf.readUInt32LE(at) !== jal) continue;
+    const pc = segment.vaddr + (at - segment.offset);
+    if (jumpTarget(jal, pc) === target) found.push(pc);
+  }
+  return found;
+}
+
+/**
+ * The start of the function holding `vaddr`: the nearest `addiu $sp, $sp, -n`
+ * at or before it, at most `limit` bytes back, or null.
+ */
+export function functionStart(
+  buf: Buffer,
+  segment: Segment,
+  vaddr: number,
+  limit = 0x800,
+): number | null {
+  for (let at = vaddr; at >= vaddr - limit && at >= segment.vaddr; at -= 4) {
+    const w = word(buf, segment.offset + (at - segment.vaddr));
+    if (w >>> 16 === 0x27bd && w & 0x8000) return at;
+  }
+  return null;
+}
+
+/** The word at an offset into `buf`. */
+export const word = (buf: Buffer, at: number): number => buf.readUInt32LE(at);
+
+/** An instruction's fields: its opcode, its two registers and its immediate, unsigned. */
+export const op = (w: number): number => w >>> 26;
+export const rs = (w: number): number => (w >>> 21) & 31;
+export const rt = (w: number): number => (w >>> 16) & 31;
+export const imm = (w: number): number => w & 0xffff;
+
 export const signed16 = (value: number): number => (value << 16) >> 16;
 
 /** The address a `lui reg, hi` + `lw reg2, lo(reg)` pair loads from. */
@@ -233,9 +278,16 @@ export const BLTZ = 0x00;
 export const jalTo = (target: number): number =>
   ((0x03 << 26) | ((target >>> 2) & 0x03ffffff)) >>> 0;
 
+/** `j target`, as a word. */
+export const jTo = (target: number): number => ((0x02 << 26) | ((target >>> 2) & 0x03ffffff)) >>> 0;
+
 /** The target of a `jal` or `j` at `pc`. */
 export const jumpTarget = (word: number, pc: number): number =>
   (((pc + 4) & 0xf0000000) | ((word & 0x03ffffff) << 2)) >>> 0;
+
+/** The target of a branch at `pc`. */
+export const branchTarget = (word: number, pc: number): number =>
+  (pc + 4 + signed16(word & 0xffff) * 4) >>> 0;
 
 /** The high half for a `lui` that a sign-extended low half completes. */
 export const hi16 = (value: number): number => ((value + 0x8000) >>> 16) & 0xffff;

@@ -25,7 +25,7 @@
 import type { LoadedOverlay } from "../game/load.js";
 import type { HookCall } from "./game-hooks.js";
 import { HAND_GATHER_SIGNATURE } from "./perks-gathering.js";
-import { findUnique, hiLo, jumpTarget, maskImmediates, type Segment } from "./mips.js";
+import { findUnique, hiLo, jumpTarget, maskImmediates, type Segment, word } from "./mips.js";
 
 const NO_SITE = 0xffff;
 
@@ -81,7 +81,6 @@ export function prepareSurveys(
   hasMap: number,
 ): Surveys | string {
   const mismatch = "this game's minimap code doesn't match";
-  const word = (buf: Buffer, at: number) => buf.readUInt32LE(at);
 
   const [dispatch] = findUnique(vanillaEboot, segment, [SURVEYS_MINIMAP_SIGNATURE], maskImmediates);
   if (dispatch == null) return mismatch;

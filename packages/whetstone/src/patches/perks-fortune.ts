@@ -51,15 +51,16 @@ import type { HookCall } from "./game-hooks.js";
 import { PICKER_SIGNATURE } from "./poogie-luck.js";
 import {
   findUnique,
+  functionStart,
   hiLo,
+  jalsTo,
   jumpTarget,
   luiLwAddress,
+  masked,
   maskImmediates,
   type Segment,
+  word,
 } from "./mips.js";
-
-const masked = (words: readonly number[]) => words.map(maskImmediates);
-const word = (buf: Buffer, at: number) => buf.readUInt32LE(at);
 
 /**
  * `find_spot(quest, hunter)` (EU 0x0886CEA8), immediates masked: it walks
@@ -93,30 +94,6 @@ export interface Fortune {
   externs: Record<string, number>;
   /** The carve pointer number's species (`blob/perks-fortune.c`). */
   data: Record<string, Buffer>;
-}
-
-/** The `jal` target `target` in `buf` (code at `base`): their vaddrs. */
-function jalsTo(buf: Buffer, base: number, target: number): number[] {
-  const found: number[] = [];
-  for (let at = 0; at + 4 <= buf.length; at += 4) {
-    const w = word(buf, at);
-    if (w >>> 26 === 0x03 && jumpTarget(w, base + at) === target) found.push(base + at);
-  }
-  return found;
-}
-
-/** The start of the function holding `vaddr`: the nearest `addiu $sp, $sp, -n` before it. */
-function functionStart(
-  eboot: Buffer,
-  segment: Segment,
-  vaddr: number,
-  limit = 0x800,
-): number | null {
-  for (let at = vaddr; at >= vaddr - limit && at >= segment.vaddr; at -= 4) {
-    const w = word(eboot, segment.offset + (at - segment.vaddr));
-    if (w >>> 16 === 0x27bd && w & 0x8000) return at;
-  }
-  return null;
 }
 
 /** The carve pointer-number to species table (`blob/perks-fortune.c`). */
@@ -155,16 +132,10 @@ function findCarve(
 ): { call: number; start: number } | string {
   const game = gameTask.ovl.reader.buf;
   const base = gameTask.ovl.loadBase;
-  const sites: number[] = [];
-  for (let at = segment.offset; at + 4 <= segment.offset + segment.size; at += 4) {
-    const vaddr = segment.vaddr + (at - segment.offset);
-    const w = word(vanillaEboot, at);
-    if (w >>> 26 === 0x03 && jumpTarget(w, vaddr) === findSpot) sites.push(vaddr);
-  }
-  for (const site of sites) {
+  for (const site of jalsTo(vanillaEboot, segment, findSpot)) {
     const start = functionStart(vanillaEboot, segment, site);
     if (start == null) continue;
-    const calls = jalsTo(game, base, start);
+    const calls = jalsTo(game, { offset: 0, vaddr: base, size: game.length }, start);
     if (calls.length !== 1) continue;
     const rollAt = start + CARVE_ROLL;
     if (rollAt + 8 > segment.vaddr + segment.size) continue;

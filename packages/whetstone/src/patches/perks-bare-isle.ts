@@ -24,9 +24,7 @@
  */
 import type { LoadedOverlay } from "../game/load.js";
 import type { HookCall, HookSites } from "./game-hooks.js";
-import { findUnique, jumpTarget, maskImmediates } from "./mips.js";
-
-const masked = (words: readonly number[]) => words.map(maskImmediates);
+import { findUnique, jalsTo, masked, maskImmediates, type Segment, word } from "./mips.js";
 
 /** `has_skill(hunter, skill)` (EU 0x088D6A1C), immediates masked. */
 export const HAS_SKILL_SIGNATURE = masked([
@@ -46,16 +44,6 @@ export const ROLL_SIGNATURE = masked([
 /** The skills the Bare Isle perks grant: Runner, Adrenaline +1 and Evade +2. */
 export const BARE_ISLE_SKILLS: readonly number[] = [0xa8, 0xa3, 0xa2];
 
-/** The `jal`s to `target` in `buf` (code loaded at `base`, from file offset `from`): their offsets. */
-function callsTo(buf: Buffer, base: number, target: number, from = 0, size = buf.length): number[] {
-  const calls: number[] = [];
-  for (let at = from; at + 4 <= from + size; at += 4) {
-    const word = buf.readUInt32LE(at);
-    if (word >>> 26 === 0x03 && jumpTarget(word, base + (at - from)) === target) calls.push(at);
-  }
-  return calls;
-}
-
 export interface BareIsle {
   calls: HookCall[];
   externs: Record<string, number>;
@@ -73,55 +61,34 @@ export function prepareBareIsle(
 
   const game = gameTask.ovl.reader.buf;
   const gameBase = gameTask.ovl.loadBase;
-  const [roll] = findUnique(
-    game,
-    { offset: 0, vaddr: gameBase, size: game.length },
-    [ROLL_SIGNATURE],
-    maskImmediates,
-  );
+  const gameCode = { offset: 0, vaddr: gameBase, size: game.length };
+  const [roll] = findUnique(game, gameCode, [ROLL_SIGNATURE], maskImmediates);
   if (roll == null) return "this game's roll invincibility code doesn't match";
 
   // The has_skill calls that ask one of our skills (the skill in the delay slot).
   const skills = new Set<number>();
   const skillCalls: HookCall[] = [];
-  const addSkills = (
-    buf: Buffer,
-    calls: readonly number[],
-    vaddrOf: (offset: number) => number,
-    overlay?: LoadedOverlay,
-  ) => {
-    for (const at of calls) {
-      const delay = buf.readUInt32LE(at + 4);
+  const addSkills = (buf: Buffer, code: Segment, overlay?: LoadedOverlay) => {
+    for (const call of jalsTo(buf, code, hasSkill)) {
+      const delay = word(buf, code.offset + (call - code.vaddr) + 4);
       const skill = delay & 0xffff;
       if ((delay & 0xffff0000) !== 0x24050000 || !BARE_ISLE_SKILLS.includes(skill)) continue;
       skills.add(skill);
-      skillCalls.push({ call: vaddrOf(at), target: hasSkill, ...(overlay ? { overlay } : {}) });
+      skillCalls.push({ call, target: hasSkill, ...(overlay ? { overlay } : {}) });
     }
   };
-  addSkills(
-    vanillaEboot,
-    callsTo(vanillaEboot, segment.vaddr, hasSkill, segment.offset, segment.size),
-    (at) => segment.vaddr + (at - segment.offset),
-  );
-  addSkills(
-    game,
-    callsTo(game, gameBase, hasSkill, 0, game.length),
-    (at) => gameBase + at,
-    gameTask,
-  );
+  addSkills(vanillaEboot, segment);
+  addSkills(game, gameCode, gameTask);
   if (BARE_ISLE_SKILLS.some((skill) => !skills.has(skill))) {
     return "this game's stamina, potential or evade skill checks don't match";
   }
 
   // The roll's calls: the blob makes each, then raises the timer for Skin and Bone.
-  const rollCalls = callsTo(game, gameBase, roll, 0, game.length);
+  const rollCalls = jalsTo(game, gameCode, roll);
   if (rollCalls.length === 0) return "this game's roll invincibility code isn't called";
 
   return {
-    calls: [
-      ...skillCalls,
-      ...rollCalls.map((at) => ({ call: gameBase + at, target: roll, overlay: gameTask })),
-    ],
+    calls: [...skillCalls, ...rollCalls.map((call) => ({ call, target: roll, overlay: gameTask }))],
     externs: {
       rf_has_skill: hasSkill,
       rf_roll: roll,

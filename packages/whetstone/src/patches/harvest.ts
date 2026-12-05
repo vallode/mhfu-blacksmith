@@ -50,7 +50,17 @@ import { decodeObjects } from "../blob/link.js";
 import { HARVEST_OBJECTS } from "../blob/harvest-object.js";
 import type { LoadedOverlay } from "../game/load.js";
 import type { LoaderCall, LoaderFeature } from "../mods.js";
-import { codeSegment, findUnique, hiLo, jumpTarget, luiLwAddress, signed16 } from "./mips.js";
+import {
+  codeSegment,
+  findUnique,
+  hiLo,
+  jumpTarget,
+  luiLwAddress,
+  op,
+  rs,
+  rt,
+  signed16,
+} from "./mips.js";
 import { findBoxCalls } from "./send-all.js";
 
 /** The farm's offset in the save, as `lui $at, 6; ori $at, $at, 0xa238`. */
@@ -100,10 +110,6 @@ export interface Harvest {
   /** Its call of hook 8: the farm box prompt's text. */
   calls: LoaderCall[];
 }
-
-const op = (w: number) => w >>> 26;
-const rt = (w: number) => (w >>> 16) & 31;
-const rs = (w: number) => (w >>> 21) & 31;
 
 /** `vaddr`'s word in the EBOOT's code, or 0 outside it. */
 const ebootReader =

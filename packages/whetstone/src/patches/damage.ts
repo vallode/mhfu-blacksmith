@@ -38,7 +38,7 @@ import { DAMAGE_OBJECTS } from "../blob/damage-object.js";
 import { decodeObjects } from "../blob/link.js";
 import type { LoaderFeature } from "../mods.js";
 import { findHitSite, type HookSites } from "./game-hooks.js";
-import { findUnique, hiLo, jumpTarget } from "./mips.js";
+import { findUnique, hiLo, jumpTarget, word } from "./mips.js";
 import { findMonsterExterns } from "./monster-hp.js";
 import { findTextExterns } from "./hud-text.js";
 
@@ -57,7 +57,6 @@ export const JOINT_POS_SIGNATURE = [
   0x27bdfff0, 0xafbf0000, 0xafb00000, 0x00a08021, 0x7c062e20, 0x0c000000, 0x24840080, 0xc4400100,
   0xe6000000, 0xc4400104, 0xe6000004, 0xc4400108, 0xe6000008, 0x8fbf0000, 0x8fb00000, 0x03e00008,
 ];
-const word = (buf: Buffer, at: number) => buf.readUInt32LE(at);
 
 /** The camera's global: what `lui r, hi; lw $a0, lo(r)` loads just before the `jal project`s. */
 function findCamera(vanillaEboot: Buffer, sites: HookSites, project: number): number | null {

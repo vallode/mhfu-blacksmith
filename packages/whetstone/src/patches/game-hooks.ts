@@ -136,12 +136,16 @@ import {
   SW,
   codeSegment,
   findUnique,
+  functionStart,
   hi16,
   hiLo,
+  jalsTo,
   jalTo,
+  jTo,
   jumpTarget,
   maskImmediates,
   type Segment,
+  word,
 } from "./mips.js";
 
 export const HOOK = {
@@ -250,7 +254,6 @@ export const ELEMENT_ADD_SIGNATURE = [0x4600d00d, 0x33c300ff, 0x44040000, 0x0224
 
 /** `mfc1 $rt, $fs`, with rt and fs zero. */
 const MFC1 = 0x44000000;
-const word = (buf: Buffer, at: number) => buf.readUInt32LE(at);
 const isJalTo = (w: number, pc: number, target: number) =>
   w >>> 26 === 0x03 && jumpTarget(w, pc) === target;
 
@@ -281,20 +284,6 @@ export interface HookSites extends PadSites {
   rewards: number;
 }
 
-/** The start of the function holding `vaddr`: the nearest `addiu $sp, $sp, -n` before it. */
-function functionStart(
-  eboot: Buffer,
-  segment: Segment,
-  vaddr: number,
-  limit = 0x800,
-): number | null {
-  for (let at = vaddr; at >= vaddr - limit && at >= segment.vaddr; at -= 4) {
-    const w = word(eboot, segment.offset + (at - segment.vaddr));
-    if (w >>> 16 === 0x27bd && w & 0x8000) return at;
-  }
-  return null;
-}
-
 export interface QuestLoadSites {
   loader: number;
   /** Where the loader decrypts with `buf` 0. */
@@ -303,14 +292,6 @@ export interface QuestLoadSites {
   lobby: number;
   game: number;
 }
-
-const jalsTo = (ovl: Buffer, base: number, target: number) => {
-  const found: number[] = [];
-  for (let at = 0; at + 4 <= ovl.length; at += 4) {
-    if (isJalTo(word(ovl, at), base + at, target)) found.push(at);
-  }
-  return found;
-};
 
 /** The quest loader and its two calls (hook 3), or why they can't be found. */
 export function findQuestLoadSites(
@@ -331,10 +312,19 @@ export function findQuestLoadSites(
   if (lui! >>> 16 !== 0x3c11 || addiu! >>> 16 !== 0x2631) {
     return "this EBOOT's quest loader doesn't match";
   }
-  const lobby = jalsTo(lobbyTask, lobbyTaskBase, loader);
-  const game = jalsTo(gameTask, gameTaskBase, loader);
+  const lobby = jalsTo(
+    lobbyTask,
+    { offset: 0, vaddr: lobbyTaskBase, size: lobbyTask.length },
+    loader,
+  );
+  const game = jalsTo(gameTask, { offset: 0, vaddr: gameTaskBase, size: gameTask.length }, loader);
   if (lobby.length !== 1 || game.length !== 1) return "this game's quest loading calls don't match";
-  return { loader, defaultBuffer: hiLo(lui!, addiu!), lobby: lobby[0]!, game: game[0]! };
+  return {
+    loader,
+    defaultBuffer: hiLo(lui!, addiu!),
+    lobby: lobby[0]! - lobbyTaskBase,
+    game: game[0]! - gameTaskBase,
+  };
 }
 
 /** The pad hook's site (hook 2), or why it can't be found. */
@@ -578,10 +568,11 @@ export function findHookSites(
       pad.push(vaddr);
     }
   }
-  const questFrame: number[] = [];
-  for (let at = 0; at + 4 <= gameTask.length; at += 4) {
-    if (isJalTo(word(gameTask, at), gameTaskBase + at, hudUpdate)) questFrame.push(at);
-  }
+  const questFrame = jalsTo(
+    gameTask,
+    { offset: 0, vaddr: gameTaskBase, size: gameTask.length },
+    hudUpdate,
+  ).map((vaddr) => vaddr - gameTaskBase);
   if (hud.length !== 1 || questFrame.length !== 2) return "this game's HUD calls don't match";
   if (pad.length !== 1) return "this EBOOT's main loop doesn't match";
   if (rewards.length !== 1) return "this EBOOT's quest reward code doesn't match";
@@ -896,7 +887,7 @@ export function writeMenuCalls(
 /** Points the picker's first two words at hook 5's stub. */
 export function writePickHook(eboot: Buffer, segment: Segment, site: PickSite, stub: number): void {
   const offset = segment.offset + (site.picker - segment.vaddr);
-  eboot.writeUInt32LE(((0x02 << 26) | ((stub >>> 2) & 0x03ffffff)) >>> 0, offset);
+  eboot.writeUInt32LE(jTo(stub), offset);
   eboot.writeUInt32LE(0, offset + 4);
 }
 
