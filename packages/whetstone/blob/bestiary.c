@@ -23,11 +23,13 @@
  * game's. The table (rf_bestiary) is built
  * per disc by src/patches/bestiary.ts: hitzones and tolerances from the
  * disc's game_task (only in memory during a quest), names and descriptions
- * from the disc, and the cutaways from src/bestiary-art.ts. Everything is
+ * from the disc, and the cutaways from src/bestiary-art.ts. Cut, impact and
+ * shot show as icons (bestiary-icons.h). Everything is
  * drawn with fills (the HUD's draw list takes about 3,600 a frame; this draws
- * about 900 at most) and the code-reading print.
+ * about 1,200 at most, on the hitzones) and the code-reading print.
  */
 #include "rf.h"
+#include "bestiary-icons.h"
 
 /* Found per disc (src/patches/menu.ts). */
 extern const u8 rf_fill[];     /* fill(hud, x, y, w, h, r, g, b, [sp] alpha) */
@@ -196,6 +198,14 @@ static void frame(s32 x, s32 y, s32 w, s32 h, s32 t, u32 rgb) {
 static u32 shade(u32 rgb, u32 n) {
   return ((((rgb >> 16) & 0xff) * n / 8) << 16) | ((((rgb >> 8) & 0xff) * n / 8) << 8) |
          ((rgb & 0xff) * n / 8);
+}
+
+/* The icon of a physical damage column (cut, impact, shot), its top left at (x, y). */
+static void icon(u32 column, s32 x, s32 y, u32 alpha) {
+  for (u32 k = icon_starts[column]; k < icon_starts[column + 1]; k++) {
+    const struct icon_rect *q = &icon_rects[k];
+    fill(x + q->x, y + q->y, q->w, q->h, q->rgb, alpha);
+  }
 }
 
 /*
@@ -518,7 +528,7 @@ static void draw_overview(const struct entry *e) {
     }
   }
   /* Its weak spot: the part cut goes in best. */
-  y += 30;
+  y += 28;
   u32 best = 0;
   for (u32 p = 1; p < e->parts; p++) {
     if (e->part[p].values[0] > e->part[best].values[0]) best = p;
@@ -526,17 +536,20 @@ static void draw_overview(const struct entry *e) {
   if (e->parts) {
     put("Weak spot " C_INK);
     put(str(e->part[best].name));
-    put(C_TAUPE " (cut ");
-    number(e->part[best].values[0]);
-    put(")");
     print(PAGE_IN, y, TAUPE);
+    /* After the name, the cut icon and the value. */
+    const s32 x = PAGE_IN + (10 + (s32)length(str(e->part[best].name))) * COL + 6;
+    icon(0, x, y - 2, 0xff);
+    number(e->part[best].values[0]);
+    print(x + ICON_SIZE + 4, y, INK);
   }
 }
 
 /* The table's columns left to right: physical, the elements in the game's order, KO. */
 static const u8 shown[COLUMNS] = {0, 1, 2, 3, 4, 6, 5, 7, 8};
-static const char *const column_heads[COLUMNS] = {" Cut", " Imp", " Sht", " Fir", " Wtr",
+static const char *const column_heads[COLUMNS] = {"", "", "", " Fir", " Wtr",
                                                   " Ice", " Thn", " Drg", "  KO"};
+#define PHYSICAL 3 /* cut, impact and shot: the first columns, headed by icons */
 #define NAME_COLUMNS 11
 static void draw_hitzones(const struct entry *e) {
   const u32 column = kinds[kind];
@@ -546,10 +559,18 @@ static void draw_hitzones(const struct entry *e) {
   frame(ax - 4, ay - 3, ART_W * CELL + 8, ART_H * CELL + 6, 1, 0xc4ac80);
   cutaway(e, ax, ay);
   /* Under it, the kind of damage shown (△ changes it) and the key, tough to weak. */
-  const s32 ky = ay + ART_H * CELL + 5;
-  put("~B02 ");
-  put(kind_names[kind]);
-  print(PAGE_IN, ky, CRIMSON);
+  const s32 ky = ay + ART_H * CELL + 4;
+  if (column < PHYSICAL) {
+    put("~B02");
+    print(PAGE_IN, ky, CRIMSON);
+    icon(column, PAGE_IN + 16, ky - 2, 0xff);
+    put(kind_names[kind]);
+    print(PAGE_IN + 35, ky, CRIMSON);
+  } else {
+    put("~B02 ");
+    put(kind_names[kind]);
+    print(PAGE_IN, ky, CRIMSON);
+  }
   put("Tough");
   print(PAGE_IN + 96, ky, TAUPE);
   for (u32 t = 0; t < 5; t++) box(PAGE_IN + 130 + (s32)t * 13, ky + 2, 11, 8, tiers[t]);
@@ -560,15 +581,28 @@ static void draw_hitzones(const struct entry *e) {
    * The table: a part a row, one line each, its values in columns of 4, the chosen kind's in
    * crimson (its head) and coloured by tier (its values).
    */
-  s32 y = ky + 15;
+  s32 y = ky + 14;
   put("Part       ");
   for (u32 c = 0; c < COLUMNS; c++) {
+    if (c < PHYSICAL) {
+      put("    ");
+      continue;
+    }
     if (shown[c] == column) put(C_CRIMSON);
     put(column_heads[shown[c]]);
     if (shown[c] == column) put(C_TAUPE);
   }
-  print(PAGE_IN, y, TAUPE);
-  y += 13;
+  print(PAGE_IN, y + 2, TAUPE);
+  for (u32 c = 0; c < PHYSICAL; c++) {
+    /* Over its values' right end; the chosen kind's on a tab. */
+    const s32 x = PAGE_IN + (NAME_COLUMNS + 4 * (s32)c + 4) * COL - ICON_SIZE;
+    if (shown[c] == column) {
+      box(x - 2, y - 1, ICON_SIZE + 4, ICON_SIZE + 1, TAB);
+      box(x - 2, y + ICON_SIZE - 1, ICON_SIZE + 4, 1, 0xc02418);
+    }
+    icon(shown[c], x, y - 1, 0xff);
+  }
+  y += 16;
   for (u32 p = 0; p < e->parts; p++, y += 13) {
     if (p & 1) box(PAGE_IN - 2, y - 1, PAGE_W - 16, 13, BAND);
     const struct part *part = &e->part[p];

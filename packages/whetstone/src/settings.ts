@@ -26,7 +26,6 @@ export interface WhetstoneSettings {
   "weapons.elementMotionFrom": number;
   "monsterAi.aggression": "off" | "more" | "relentless";
   "monsterAi.reach": "off" | "less" | "rarely";
-  "monsterAi.combos": boolean;
   "monsterAi.scent": boolean;
   "mods.buttonIcons": "psp" | "xbox" | "nintendo" | "playstation" | "keyboard";
   "mods.lightSensitivity": boolean;
@@ -142,14 +141,6 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
       ],
     },
     default: "off",
-  },
-  {
-    key: "monsterAi.combos",
-    section: "Monster stats",
-    label: "Combos",
-    help: "Tigrex chains its moves into combos that punish what you do after the first one: a charge that brakes into a spin, three bites in a row, a spin into a pounce, rocks or a roar into a charge, a charge that follows up by how far you got away, and more. A combo's moves follow each other without the usual recovery, about a third of its attacks are combos (half when it's enraged), and its bite, lunge, spin, rocks and pounce wind up a quarter faster. Its own moves all stay.",
-    type: { kind: "boolean" },
-    default: false,
   },
   {
     key: "monsterAi.scent",
@@ -777,10 +768,15 @@ export const EXTRA_MOD_OPTIONS: readonly OptionDef<keyof ExtraModSettings>[] = [
 /**
  * Options that were Whetstone's, dropped from older settings (randomfu's
  * too): `monsterList.slainCaptured`, whose counts the Bestiary
- * (`monsterList.bestiary`) shows, and `quest.endWait`, as every disc lets
- * the player end a quest (`patches/quest-end.ts`).
+ * (`monsterList.bestiary`) shows, `quest.endWait`, as every disc lets the
+ * player end a quest (`patches/quest-end.ts`), and `monsterAi.combos`,
+ * Tigrex's combos, taken out after play.
  */
-export const RETIRED_OPTIONS: readonly string[] = ["monsterList.slainCaptured", "quest.endWait"];
+export const RETIRED_OPTIONS: readonly string[] = [
+  "monsterList.slainCaptured",
+  "quest.endWait",
+  "monsterAi.combos",
+];
 
 /**
  * Keys older Whetstone settings strings and files carry, dropped: those of

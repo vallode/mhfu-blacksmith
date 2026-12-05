@@ -331,8 +331,7 @@ Mapped on the EU disc (2026-12-01) by running Tigrex's action runner (em75
 decoding its scripts with the game's instruction-length routine (game_task
 0x09AB7758). `em75.ovl`'s class code is shared with Akantor, Nargacuga and
 Ukanlos (spawn case 0x09AB2794), so many action ids are theirs: an action
-whose motions aren't in Tigrex's bank isn't Tigrex's. Monster combos
-(`monsterAi.combos`) is built on this.
+whose motions aren't in Tigrex's bank isn't Tigrex's.
 
 **Actions** (slots are motion records, `+0x324` - 1000):
 
