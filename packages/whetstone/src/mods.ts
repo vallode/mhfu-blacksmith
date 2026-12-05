@@ -70,6 +70,7 @@ import { type Perks, perksObjects, perksReport, preparePerks } from "./patches/p
 import { hallMeals } from "./patches/hall-meals.js";
 import { hallSmithy } from "./patches/hall-smithy.js";
 import { stayInBed } from "./patches/stay-in-bed.js";
+import { chefBubbles } from "./patches/chef-bubble.js";
 import { attackHitboxes } from "./patches/hitboxes.js";
 import { bestiary } from "./patches/bestiary.js";
 import { intro } from "./patches/intro.js";
@@ -255,7 +256,7 @@ const MENU_FEATURES = {
     intro,
   ],
   /** After them, but for the Guild perks' report, which is last. */
-  last: [hallMeals, hallSmithy, stayInBed, bestiary],
+  last: [hallMeals, hallSmithy, stayInBed, chefBubbles, bestiary],
 } satisfies Record<string, readonly LoaderFeature[]>;
 type MenuGroup = keyof typeof MENU_FEATURES;
 
@@ -691,6 +692,8 @@ export function applyMods(
       // talk's begin, the cursor's two sounds and the exit's camera.
       addCalls(hallSmithy);
       addCalls(stayInBed);
+      // chef-bubble.c knows its call by its target.
+      addCalls(chefBubbles);
       addCalls(harvestAll);
       addCalls(bulkCombine);
       // weapon-tree.c knows its calls by their target.
