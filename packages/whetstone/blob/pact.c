@@ -1284,7 +1284,8 @@ static int unlocked(void) {
 }
 
 static void new_quest(u8 *q, u8 *header) {
-  if (!unlocked()) {
+  /* An endless hunt's pay is its own (endless.c). */
+  if (!unlocked() || (rf_endless_on && rf_endless_on())) {
     state = SKIPPED;
     return;
   }

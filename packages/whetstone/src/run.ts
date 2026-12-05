@@ -33,6 +33,8 @@ export interface RunOptions {
   perksBoard?: boolean;
   /** For testing in game: the Hunter's Pact's milestones and Guild Points start high. */
   pactTest?: boolean;
+  /** For testing in game: the endless hunts are first on the Village Chief's 6★ board. */
+  endlessTest?: boolean;
 }
 
 export interface RunResult {
@@ -96,6 +98,7 @@ export async function runWhetstone(
     poogieBonded: options.poogieBonded,
     perksBoard: options.perksBoard,
     pactTest: options.pactTest,
+    endlessTest: options.endlessTest,
   });
   // Testing options that only show once applied (the loader can be skipped).
   for (const line of result.testing) log(line);

@@ -108,6 +108,7 @@ import { poogieObjects, preparePoogieLuck } from "./patches/poogie-luck.js";
 import { questEnd } from "./patches/quest-end.js";
 import { sharpnessEdge } from "./patches/sharpness-edge.js";
 import { silhouette } from "./patches/silhouette.js";
+import { endlessHunt } from "./patches/endless.js";
 import { sendAll } from "./patches/send-all.js";
 import {
   prepareRewardColors,
@@ -163,6 +164,8 @@ export interface LoaderPart {
 /** What `applyMods` has found on the disc when it prepares a feature. */
 export interface FeatureContext {
   game: GameData;
+  /** The disc's files as the shuffles and the mods so far left them. */
+  edits: Edits;
   settings: WhetstoneSettings;
   /** The game hooks' sites, or why they weren't found. */
   sites: HookSites | string;
@@ -174,6 +177,8 @@ export interface FeatureContext {
   box: number;
   /** For what a feature that goes in has to say before the loader's report. */
   reports: Report[];
+  /** `ModsOptions.endlessTest`. */
+  endlessTest: boolean;
 }
 
 /**
@@ -231,6 +236,7 @@ const MENU_FEATURES = {
   /** Before the Guild perks. */
   middle: [
     questEnd,
+    endlessHunt,
     weaponTree,
     improvePips,
     favorites,
@@ -273,6 +279,8 @@ export interface ModsOptions {
   pactRng?: Rng;
   /** For testing in game: the Hunter's Pact's milestones and Guild Points start high. */
   pactTest?: boolean;
+  /** For testing in game: the endless hunts are first on the Village Chief's 6★ board (easier to reach than the Guild's), roll their rewards four times and every monster's once. */
+  endlessTest?: boolean;
   /** A randomizer's own late patches (randomfu's guides), run before the area map, paint, Monster List and button icons. */
   late?: () => Report[];
 }
@@ -333,6 +341,7 @@ export function applyMods(
   const testing: string[] = [];
   // Whether the Hunter's Pact went in, for its test note.
   let pactIn = false;
+  let endlessIn = false;
   // Whether aggression's shorter pauses went in with the blob, or why not.
   let pausesWhy: string | null = "the code loader didn't go in";
   // Why its quicker recoveries didn't go in where the shorter pauses did.
@@ -370,12 +379,14 @@ export function applyMods(
       if (!isOn(feature) && !feature.inGame) return null;
       const part = feature.prepare({
         game,
+        edits,
         settings,
         sites,
         pause,
         menus,
         box: externs.rf_box ?? 0,
         reports,
+        endlessTest: options.endlessTest ?? false,
       });
       if (typeof part === "string") {
         if (isOn(feature)) reports.push(notApplied(feature.title, part));
@@ -450,7 +461,6 @@ export function applyMods(
         parts.push(part);
       }
     }
-    const questLoad = parts.find((p) => p.questLoad)?.questLoad;
     // Elites and aggression only need game_task's monster manager & species table, not HUD gauges.
     const monsterBase =
       settings["elites.enabled"] || aggression !== "off"
@@ -636,6 +646,10 @@ export function applyMods(
       }
     }
     addMenuFeatures("middle");
+    if (menuParts.has(endlessHunt)) {
+      externs.rf_endless_test = options.endlessTest ? 2 : 1;
+      endlessIn = true;
+    }
     // Guild perks: calls of the menu's hook, so they go in (and out) with them.
     let perks: Perks | null = null;
     if (menus && perksOn && typeof sites !== "string") {
@@ -732,6 +746,8 @@ export function applyMods(
       addCalls(sharpnessEdge);
       addCalls(favorites);
       addCalls(intro);
+      // endless.c knows the reward grid's calls by their target, the clock's by its site.
+      addCalls(endlessHunt);
       if (perks) {
         externs.rf_perks_site = FIRST_CALL_SITE + calls.length;
         externs.rf_perks_carves_rewards_site =
@@ -788,6 +804,10 @@ export function applyMods(
       }
       const install = (lean: boolean) => {
         const all = lean ? objects : [...objects, ...optional];
+        // The quest loader's calls: a randomizer's feature's, or the endless hunts' (with the menu).
+        const questLoad =
+          parts.find((p) => p.questLoad)?.questLoad ??
+          (lean ? undefined : [...menuParts.values()].find((p) => p.questLoad)?.questLoad);
         const withRatio = ratio !== null && (!lean || ratioWanted);
         const standalone = [...standaloneParts]
           .filter(([feature]) => !lean || isOn(feature))
@@ -1103,6 +1123,11 @@ export function applyMods(
   const buttonIcons = settings["mods.buttonIcons"];
   if (buttonIcons !== "psp") reports.push(addButtonIcons(game, edits, buttonIcons));
 
+  if (options.endlessTest && endlessIn) {
+    testing.push(
+      "Endless test: the endless hunts are first on the Village Chief's 6★ board and roll their rewards four times, and every monster's once. This disc is not for play.",
+    );
+  }
   if (pactIn && options.pactTest) {
     testing.push(
       "Pact test: the Hunter's Pact's marks (600), kept jackpots (10) and Guild Points (1,000,000) start high. This disc is not for play.",

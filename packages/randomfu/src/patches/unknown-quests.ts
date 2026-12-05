@@ -42,7 +42,8 @@ import { parseQuest, type RewardTable } from "mhfu-extract/src/quests/parser.js"
 import { decodeObjects } from "whetstone/src/blob/link.js";
 import { UNKNOWN_QUESTS_OBJECTS } from "../blob/unknown-quests-object.js";
 import type { Edits } from "whetstone/src/edits.js";
-import { addBoardRecord } from "../game/board-add.js";
+import { addBoardRecord } from "whetstone/src/game/board-add.js";
+import { boardList, listIndex } from "whetstone/src/patches/quest-lists.js";
 import { RECORD_HEADER_SIZE, RECORD_QUEST_ID, align } from "whetstone/src/game/board.js";
 import type { GameData, LoadedQuest } from "whetstone/src/game/load.js";
 import {
@@ -69,13 +70,7 @@ import {
 } from "../shuffles/quest-monsters.js";
 import { findImports, SYSTEM_TIME_LOW_NID } from "whetstone/src/patches/code-loader.js";
 import { findQuestLoadSites, type QuestLoadSites } from "whetstone/src/patches/game-hooks.js";
-import {
-  codeSegment,
-  findUnique,
-  hiLo,
-  maskWord,
-  type Segment,
-} from "whetstone/src/patches/mips.js";
+import { codeSegment } from "whetstone/src/patches/mips.js";
 
 export interface UnknownSlot {
   band: Band;
@@ -94,25 +89,7 @@ export const UNKNOWN_SLOTS: readonly UnknownSlot[] = [
   { band: "g", id: 3234, board: "guild", star: 11, stars: 11, level: "mission_jpn/level11.mib" },
 ];
 
-/** The list pointer table's groups: per board file, Guild per star, Village per star. */
-const LIST_GROUP = { guild: 11, village: 22 } as const;
-export const listIndex = (slot: UnknownSlot) => LIST_GROUP[slot.board] + slot.star - 1;
-
-/**
- * The board lists' count function (EU 0x088552E0), masked, up to the `lui`
- * of the pointer table; the `addiu` follows, then `LIST_COUNT_TAIL`.
- */
-export const LIST_COUNT_SIGNATURE = [
-  0x27bdffe0, 0xafbf0000, 0xafb30000, 0xafb20000, 0xafb10000, 0xafb00000, 0x00809821, 0x00008021,
-  0x00009021, 0x324200ff, 0x00021880, 0x3c020000,
-];
-const LIST_COUNT_TAIL = [
-  0x00431021, 0x8c510000, 0x96250000, 0x50a00022, 0x26420001, 0x24020000, 0x50a2001b, 0x26310002,
-  0x24020000, 0x10a20017,
-];
-const LIST_TABLE_ENTRIES = 33;
-/** The town copies at most 80 quests of a star's list. */
-const BOARD_MAX = 80;
+export { listIndex };
 
 /** questType bits (the decomp's MissionFlag). */
 const SLAYING = 1 << 0;
@@ -395,33 +372,6 @@ export function unknownTables(
   });
 }
 
-/** The board's list pointer table, or why it can't be found. */
-export function findListTable(vanillaEboot: Buffer, segment: Segment): number | string {
-  const [count] = findUnique(vanillaEboot, segment, [LIST_COUNT_SIGNATURE]);
-  if (count == null) return "this EBOOT's quest board lists don't match";
-  const at = segment.offset + (count - segment.vaddr);
-  const words = (from: number, n: number) =>
-    Array.from({ length: n }, (_, k) => vanillaEboot.readUInt32LE(at + (from + k) * 4));
-  const [lui, addiu] = words(LIST_COUNT_SIGNATURE.length - 1, 2);
-  const tail = words(LIST_COUNT_SIGNATURE.length + 1, LIST_COUNT_TAIL.length).map(maskWord);
-  if (addiu! >>> 16 !== 0x2442 || tail.some((w, k) => w !== LIST_COUNT_TAIL[k])) {
-    return "this EBOOT's quest board lists don't match";
-  }
-  return hiLo(lui!, addiu!);
-}
-
-/** A u16 list at `vaddr` in the EBOOT, up to its 0. */
-function readList(eboot: Buffer, segment: Segment, vaddr: number): number[] | null {
-  if (vaddr < segment.vaddr || vaddr >= segment.vaddr + segment.size) return null;
-  const ids: number[] = [];
-  for (let at = segment.offset + (vaddr - segment.vaddr); ; at += 2) {
-    const id = eboot.readUInt16LE(at);
-    if (id === 0) return ids;
-    ids.push(id);
-    if (ids.length > 1000) return null;
-  }
-}
-
 const SLOT_BYTES = 36;
 const DATA_MAGIC = 0x31445155;
 
@@ -613,18 +563,13 @@ export function prepareUnknownQuests(
   const vanillaEboot = game.eboot;
   const segment = vanillaEboot ? codeSegment(vanillaEboot) : null;
   if (!vanillaEboot || !segment) return "the EBOOT wasn't loaded";
-  const table = findListTable(vanillaEboot, segment);
-  if (typeof table === "string") return table;
-  const entry = (k: number) =>
-    vanillaEboot.readUInt32LE(segment.offset + (table - segment.vaddr) + k * 4);
-  const lists = UNKNOWN_SLOTS.map((slot) => entry(listIndex(slot)));
-  for (const [k, slot] of UNKNOWN_SLOTS.entries()) {
-    const ids =
-      listIndex(slot) < LIST_TABLE_ENTRIES ? readList(vanillaEboot, segment, lists[k]!) : null;
-    if (!ids) return "this EBOOT's quest board lists don't match";
-    if (ids.includes(slot.id)) return `quest ${slot.id} is already on its board`;
-    // The town shows the first 80 quests of a star; the blob adds one.
-    if (ids.length >= BOARD_MAX) return `the board list for quest ${slot.id} is full`;
+  let table = 0;
+  const lists: number[] = [];
+  for (const slot of UNKNOWN_SLOTS) {
+    const found = boardList(vanillaEboot, segment, slot);
+    if (typeof found === "string") return found;
+    table = found.table;
+    lists.push(found.list);
   }
 
   const { gameTask, lobbyTask } = game;
@@ -647,16 +592,19 @@ export function prepareUnknownQuests(
   if (empty) return `no quest of the ${empty.slot.band} rank can be a template`;
   const data = encodeTables(tables, lists, names);
 
-  const boardFiles: { index: number; data: Buffer }[] = [];
+  // Board records go in at the end, onto the files as they are then: other
+  // features (Whetstone's endless hunts) add records to the same files.
+  const boardFiles: { index: number; record: ReturnType<typeof boardRecord> }[] = [];
   for (const t of tables) {
     const board = game.boards.find((b) => b.path === t.slot.level);
     if (!board) return `${t.slot.level} wasn't read`;
     if (board.records.some((r) => r.questId === t.slot.id)) {
       return `${t.slot.level} already has quest ${t.slot.id}`;
     }
-    const out = addBoardRecord(edits.dataFileNow(board.index), boardRecord(t));
+    const record = boardRecord(t);
+    const out = addBoardRecord(edits.dataFileNow(board.index), record);
     if (typeof out === "string") return `${t.slot.level}: ${out}`;
-    boardFiles.push({ index: board.index, data: out });
+    boardFiles.push({ index: board.index, record });
   }
 
   return {
@@ -676,7 +624,11 @@ export function prepareUnknownQuests(
           summary: `${TITLE}: not applied (no code loader)`,
         };
       }
-      for (const { index, data: file } of boardFiles) file.copy(edits.dataFile(index));
+      for (const { index, record } of boardFiles) {
+        const out = addBoardRecord(edits.dataFileNow(index), record);
+        if (typeof out === "string") throw new Error(`board file ${index}: ${out}`);
+        out.copy(edits.dataFile(index));
+      }
       return {
         title: TITLE,
         notes: [`${data.length} bytes of tables in the blob.`],

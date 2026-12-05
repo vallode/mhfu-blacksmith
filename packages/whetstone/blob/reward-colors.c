@@ -166,6 +166,33 @@ void rf_reward_tag(u32 slot, u8 category) {
   active = 1;
 }
 
+u8 rf_reward_category(u32 slot) { return slot < SLOTS ? cat[slot] : 0; }
+
+static const struct rf_reward_grid stock_grid = {GRID_X, GRID_Y, GRID_STEP_X, GRID_STEP_Y, GRID_CELL, 8};
+
+void rf_reward_tint(u8 *hud, const struct rf_reward_grid *g, const u8 *cats, const u16 *slots, u32 n,
+                    s32 hovered) {
+  const u8(*tint_rgb)[3] = tints[rf_colour_blind ? rf_colour_blind() : 0];
+  const u32 state = hud[HUD_STATE];
+  const int dim = state == STATE_SWAP;
+  const u32 alpha = dim ? TINT_ALPHA_DIM : TINT_ALPHA;
+  for (u32 k = 0; k < n; k++) {
+    const u8 c = cats[k];
+    if (!slots[k * 2] || !c || c > RF_REWARD_PACT) continue;
+    const u32 x = g->x + (k % g->cols) * g->step_x;
+    const u32 y = g->y + (k / g->cols) * g->step_y;
+    rf_call9(rf_fill, (u32)hud, x, y, g->cell, g->cell, tint_rgb[c][0], tint_rgb[c][1],
+             tint_rgb[c][2], alpha);
+  }
+  if (hovered < 0 || (u32)hovered >= n || state < STATE_TAKE || state > STATE_SWAP) return;
+  const u8 c = cats[hovered];
+  if (!slots[hovered * 2] || !c || c > RF_REWARD_PACT || !labels[c]) return;
+  const u32 la = dim ? LABEL_ALPHA_DIM : LABEL_ALPHA;
+  ((void (*)(u8 *, const rf_rect *, const char *, u32))rf_window)(hud, &label_rect, labels[c], la);
+  rf_call9(rf_fill, (u32)hud, SWATCH_X, SWATCH_Y, SWATCH_SIZE, SWATCH_SIZE, tint_rgb[c][0],
+           tint_rgb[c][1], tint_rgb[c][2], la);
+}
+
 static void draw_grid(u8 *hud) {
   if (!active || !save || !hud) return;
   if (!game_task_loaded()) {
@@ -173,41 +200,12 @@ static void draw_grid(u8 *hud) {
     return;
   }
   if (hud[HUD_COMRADE]) return;
-
-  const u8(*tint_rgb)[3] = tints[rf_colour_blind ? rf_colour_blind() : 0];
-  const u32 state = hud[HUD_STATE];
-  const int dim = state == STATE_SWAP;
-  const u32 alpha = dim ? TINT_ALPHA_DIM : TINT_ALPHA;
   const u16 *box = (const u16 *)(save + REWARD_BOX);
-
+  /* A tag holds while its slot keeps the item it was given. */
   for (u32 k = 0; k < SLOTS; k++) {
-    const u16 item = box[k * 2];
-    if (!item) continue;
-    if (slot_item[k] && item != slot_item[k]) {
-      cat[k] = 0;
-      continue;
-    }
-    const u8 c = cat[k];
-    if (!c || c > RF_REWARD_PACT) continue;
-    const u32 x = GRID_X + (k & 7) * GRID_STEP_X;
-    const u32 y = GRID_Y + (k >> 3) * GRID_STEP_Y;
-    rf_call9(rf_fill, (u32)hud, x, y, GRID_CELL, GRID_CELL, tint_rgb[c][0], tint_rgb[c][1],
-             tint_rgb[c][2], alpha);
+    if (box[k * 2] && slot_item[k] && box[k * 2] != slot_item[k]) cat[k] = 0;
   }
-
-  if (state >= STATE_TAKE && state <= STATE_SWAP) {
-    const u32 cursor = hud[HUD_CURSOR];
-    if (cursor < SLOTS && box[cursor * 2]) {
-      const u8 c = cat[cursor];
-      if (c && c <= RF_REWARD_PACT && labels[c]) {
-        const u32 la = dim ? LABEL_ALPHA_DIM : LABEL_ALPHA;
-        ((void (*)(u8 *, const rf_rect *, const char *, u32))rf_window)(hud, &label_rect,
-                                                                        labels[c], la);
-        rf_call9(rf_fill, (u32)hud, SWATCH_X, SWATCH_Y, SWATCH_SIZE, SWATCH_SIZE, tint_rgb[c][0],
-                 tint_rgb[c][1], tint_rgb[c][2], la);
-      }
-    }
-  }
+  rf_reward_tint(hud, &stock_grid, cat, box, SLOTS, hud[HUD_CURSOR]);
 }
 
 static void menu(u8 *arg) {

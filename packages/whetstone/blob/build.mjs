@@ -52,6 +52,7 @@ const BLOBS = {
   ratio: [["ratio.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
   targetCamera: [["target-camera.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
   questEnd: [["quest-end.c"], "src/blob"],
+  endless: [["endless.c"], "src/blob"],
   photo: [["photo.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
   lightSensitivity: [["light-sensitivity.c"], "src/blob"],
   twoComrades: [["two-comrades.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
