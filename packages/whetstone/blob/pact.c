@@ -53,6 +53,13 @@ extern const u8 rf_pact_drops[];
 extern const u8 rf_pact_materials[];
 #define PIECE_MATERIALS 4 /* as src/patches/pact.ts */
 #define GATHERED 0x8000
+/*
+ * Made per disc (src/game/part-breaks.ts): the parts Break asks for, up to
+ * an emID of 0: { u8 emID, u8 bit, u8 flinches, u8 all, u16 parts, u16 the
+ * name's offset from the start }.
+ */
+extern const u8 rf_pact_breaks[] __attribute__((aligned(2)));
+extern u8 *const rf_monsters[]; /* the global holding the monster manager */
 /* Areas on each map (src/patches/pact.ts, encodeMapAreas): the length of a quest's list of gathering points. */
 extern const u8 rf_pact_areas[];
 #define GATHER_MAPS 32
@@ -126,6 +133,26 @@ __attribute__((weak)) extern const u8 rf_spawn_record[];
 #define HUD_HUNTER 0x530
 #define HUD_LAYER 0x534 /* the layer the HUD draws into: 9 to 14, drawn in order */
 #define TOP_LAYER 14
+/*
+ * Break: the quest object's second goal, which the game itself knows as a
+ * part to break (flags 0x4004: met once bit `count` of the species' byte at
+ * quest +0x5C2 + emID is set, which a break sets), and how many of the two
+ * goals must be met. The goals themselves are Q_GOALS_LEFT and _SET.
+ */
+#define Q_GOALS_LEFT 0x1948
+#define Q_GOALS_SET 0x1958
+#define Q_GOAL_COUNT 0x189c /* u8 */
+#define Q_BROKEN 0x17e2     /* u8 per emID */
+#define GOAL_USED 0x10
+#define GOAL_HUNT 1
+#define GOAL_BREAK 0x4004
+#define MANAGER_SLOTS 0x1220
+#define PARTS 9
+#define PART_COUNTER 0x580 /* s16 per part, 8 apart: damage until it flinches */
+#define BREAK_HP_SHARE 2   /* Break's part needs at most 1/this of the monster's health */
+#define BREAK_LESS 25      /* percent of health it takes off, as far as that share allows */
+#define BREAK_GRACE 15     /* frames down with the part whole before the pact says so */
+#define BREAK_WAIT 90      /* and before the quest fails: the game hides the HUD, and the notice, once it does */
 /* The quest file's header (packages/randomfu/src/game/quest-fields.ts, spawns.ts). */
 #define H_SUPPLIES 0x08
 #define H_REWARDS 0x0c /* the reward tables: u16, u16, u32 items; until a u16 0xFFFF */
@@ -270,6 +297,7 @@ enum {
   DELIVER_DOUBLE,
   HUNTED,
   UNSEEN,
+  BREAK,
   /* The jackpots: never drawn with the rest (new_quest). */
   GLASS,
   EXHAUSTED,
@@ -290,6 +318,7 @@ enum {
 #define NEEDS_TOP 32     /* its best colour is at least 1/DULL_SHARE of the bar */
 #define NEEDS_SUPPLIES 64 /* a supply box with more than the quest's key items; not a treasure hunt's */
 #define NEEDS_POUCH 128   /* items in the pouch, and the hunter's copy of it found (u16 from here on) */
+#define NEEDS_BREAK 1024 /* one monster to hunt, with a part to break and the health for it */
 #define DULL_SHARE 8
 #define NEEDS_ROAM 256   /* a large monster that can follow, on a map with somewhere to follow to */
 /* A quest won without a large monster, from Base Camp, on a map with ways around: Unseen. */
@@ -330,6 +359,7 @@ static const struct {
     {"Deliver twice as many", 3, 7, NEEDS_DELIVERY},
     {"Hunted: monsters follow you", 2, 10, NEEDS_ROAM},
     {"Unseen: being noticed fails", 2, 10, NEEDS_SNEAK},
+    {"", 2, 11, NEEDS_BREAK}, /* named for its part (penalty_name) */
     {"Glass: 1 health, a faint fails", JACKPOT_WEIGHT, 8, NEEDS_LARGE},
     {"Exhausted: a quarter stamina", JACKPOT_WEIGHT, 8, NEEDS_LARGE},
     {"Bleeding: health drains to 1", JACKPOT_WEIGHT, 8, NEEDS_LARGE},
@@ -338,8 +368,14 @@ static const struct {
     {"Broken blade: red sharpness", JACKPOT_WEIGHT, 8, NEEDS_LARGE | NEEDS_BLADE},
 };
 #define BIT(p) (1u << (p))
-/* The groups a penalty keeps out of its window: its own; Unseen the monsters' health and attack, idle on one never fought. */
-static u32 bars(u32 p) { return BIT(penalty[p].group) | (p == UNSEEN ? BIT(0) | BIT(1) : 0); }
+/*
+ * The groups a penalty keeps out of its window: its own; Unseen the
+ * monsters' health and attack, idle on one never fought; Break their health,
+ * as it takes some off.
+ */
+static u32 bars(u32 p) {
+  return BIT(penalty[p].group) | (p == UNSEEN ? BIT(0) | BIT(1) : p == BREAK ? BIT(0) : 0);
+}
 /*
  * Each jackpot's zenny (a percent of what the quest pays, and of the rank's
  * jackpot floor, out of 1000), how many times a hard pact's amount of its
@@ -466,8 +502,15 @@ static u8 hunted;
 static u8 unseen;
 /* Hunted, per monster slot: the hunter's area it's after, and the frames it's been apart from them. */
 static u16 sought[HUNT_SLOTS], apart[HUNT_SLOTS];
-static u8 noticed;       /* frames left of Unseen's broken notice */
+static u8 noticed;       /* frames left of the notice of why the quest is failing */
+static const char *notice;
+/* Break: the part asked for, the health it takes off, and its name on the card. */
+static u8 break_em, break_bit, break_less;
+static char break_name[40];
+static u8 breaking; /* sealed, the part not yet broken or the quest failed */
+static u8 whole_for; /* frames its monster has been down with the part whole */
 #define NOTICE_FRAMES 150
+#define NOTICE_RED "~C02" /* C_SOFT_RED */
 static s16 weary;  /* the stamina cap, or 0 */
 static u8 sealing; /* asked for by the pad hook, done on the next quest frame */
 static u8 jackpot;        /* the jackpot taken (its penalty), or 0 */
@@ -823,6 +866,9 @@ static u32 kinds_of(u8 *header) {
   return k;
 }
 
+static int find_break(u8 *q);
+static const char *penalty_name(u32 p);
+
 static u32 rank_band(u8 *header) {
   const u32 rank = header[H_RANK];
   return rank == 2 ? 1 : rank == 5 ? 2 : 0;
@@ -1139,6 +1185,7 @@ static void forget(void) {
   hp_up = atk_up = frail = 0;
   hunted = 0;
   unseen = noticed = 0;
+  breaking = whole_for = 0;
   for (u32 k = 0; k < HUNT_SLOTS; k++) apart[k] = 0;
   weary = 0;
   jackpot = jackpot_lost = jackpot_timed = 0;
@@ -1204,6 +1251,7 @@ static void new_quest(u8 *q, u8 *header) {
     /* Dull blade only where the best colour is a fair share of the bar, so it costs something. */
     if (best && (max - top_below(hunter, best)) * DULL_SHARE >= max) kinds |= NEEDS_TOP;
   }
+  if (find_break(q)) kinds |= NEEDS_BREAK;
   rewards_main = main_table(q);
   const u32 draws = rewards_main ? rewards_main[TABLE_DRAWS] : MAX_DRAWS;
   room = draws < MAX_DRAWS ? (u8)(MAX_DRAWS - draws) : 0;
@@ -1366,8 +1414,6 @@ static u32 more(u32 n, u32 percent) { return (n * (100 + percent) + 99) / 100; }
  * less what's been delivered, and the goal is met at 0; the quest's
  * progress shows both. So the count as set is what a delivery asks for.
  */
-#define Q_GOALS_LEFT 0x1948
-#define Q_GOALS_SET 0x1958
 #define GOALS 2
 #define GOAL_DELIVERY 0x12 /* in use (0x10), and a delivery (2) */
 #define S_GOAL 4 /* the goal line's offset in a StringPTRs block */
@@ -1544,6 +1590,79 @@ static u32 item_amount(const rf_offer *o, const rf_entry *e) {
   return n > STACK ? STACK : n;
 }
 
+/*
+ * The damage a part's break takes: its flinches, each the counter's worth
+ * (refills can be bigger, which BREAK_HP_SHARE allows for). 0 if unknown.
+ */
+static u32 break_damage(const u8 *m, const u8 *b) {
+  const u32 parts = *(const u16 *)(b + 4), all = b[3];
+  u32 need = 0;
+  for (u32 p = 0; p < PARTS; p++) {
+    if (!((parts >> p) & 1)) continue;
+    const s32 c = *(const s16 *)(m + PART_COUNTER + p * 8);
+    if (c <= 0) {
+      if (all) return 0;
+      continue;
+    }
+    const u32 d = (u32)c * b[2];
+    if (all) need += d;
+    else if (!need || d < need) need = d;
+  }
+  return need;
+}
+
+/*
+ * Break: on a hunt of one monster with a goal to spare, one of its parts at
+ * random, of those its health leaves ample room for as it spawned. Sets the
+ * part, the health taken off and the penalty's name; 0 if there's none.
+ */
+static int find_break(u8 *q) {
+  const u32 flags = *(u32 *)(q + Q_GOALS_LEFT);
+  if ((flags & (GOAL_USED | 3)) != (GOAL_USED | GOAL_HUNT) || *(s16 *)(q + Q_GOALS_LEFT + 6) != 1) return 0;
+  if (*(u32 *)(q + Q_GOALS_LEFT + 8) || q[Q_GOAL_COUNT] != 1) return 0;
+  const u32 em = *(u16 *)(q + Q_GOALS_LEFT + 4);
+  u8 *manager = *rf_monsters;
+  if (!valid(manager)) return 0;
+  const u8 *m = 0;
+  for (u32 s = 0; s < HUNT_SLOTS && !m; s++) {
+    const u8 *e = *(u8 **)(manager + MANAGER_SLOTS + s * 4);
+    if (valid(e) && (e[4] & 1) && e[EM_ID] == em && *(const s16 *)(e + HP) > 0) m = e;
+  }
+  if (!m || rf_monster_is_siege(m)) return 0;
+  const u32 hp = (u32) * (const s16 *)(m + HP_MAX);
+  const u8 *pick = 0;
+  u32 found = 0, less = 0;
+  for (const u8 *b = rf_pact_breaks; b[0]; b += 8) {
+    if (b[0] != em) continue;
+    const u32 need = break_damage(m, b);
+    if (!need || need * BREAK_HP_SHARE > hp || random(++found)) continue;
+    pick = b;
+    const u32 floor = (need * BREAK_HP_SHARE * 100 + hp - 1) / hp; /* percent of health it must keep */
+    less = 100 - floor < BREAK_LESS ? 100 - floor : BREAK_LESS;
+  }
+  if (!pick) return 0;
+  break_em = (u8)em;
+  break_bit = pick[1];
+  break_less = (u8)less;
+  at = 0;
+  put("Break ");
+  put((const char *)rf_pact_breaks + *(const u16 *)(pick + 6));
+  put(" or fail");
+  if (less) {
+    put(", -");
+    put_number(less);
+    put("% HP");
+  }
+  u32 n = 0;
+  while (n < at && n < sizeof break_name - 1) break_name[n] = line[n], n++;
+  break_name[n] = 0;
+  at = 0;
+  line[0] = 0;
+  return 1;
+}
+
+static const char *penalty_name(u32 p) { return p == BREAK ? break_name : penalty[p].name; }
+
 static void put_reward(u8 *q, const rf_offer *o) {
   switch (o->reward) {
   case R_ZENNY:
@@ -1597,7 +1716,7 @@ static void list_line(void) {
  * Before seal() pays it: bonus() reads what the quest pays.
  */
 static void list_offer(u8 *q, const rf_offer *o) {
-  put(penalty[o->penalty].name);
+  put(penalty_name(o->penalty));
   list_line();
   put(STAR " ");
   put_reward(q, o);
@@ -1698,6 +1817,8 @@ static void seal(u8 *q) {
     if ((penalty[offer[k].penalty].needs & NEEDS_BLADE) && hunter && !blade(hunter)) continue;
     /* Nor Lost pouch's, where the pouch the game uses isn't the one that was offered for. */
     if (offer[k].penalty == LOST_POUCH && !live_pouch(hunter)) continue;
+    /* Nor Break's, where the goal it would take is no longer free. */
+    if (offer[k].penalty == BREAK && *(u32 *)(q + Q_GOALS_LEFT + 8)) continue;
     sealed |= (u8)(1u << k);
     list_offer(q, &offer[k]);
     switch (offer[k].penalty) {
@@ -1739,6 +1860,15 @@ static void seal(u8 *q) {
     case FRAIL: frail = 1; break;
     case HUNTED: hunted = 1; break;
     case UNSEEN: unseen = 1; break;
+    case BREAK:
+      for (u32 g = Q_GOALS_LEFT; g <= Q_GOALS_SET; g += Q_GOALS_SET - Q_GOALS_LEFT) {
+        *(u32 *)(q + g + 8) = GOAL_USED | GOAL_BREAK;
+        *(u16 *)(q + g + 12) = break_em;
+        *(s16 *)(q + g + 14) = break_bit;
+      }
+      q[Q_GOAL_COUNT] = 2;
+      breaking = 1;
+      break;
     case GLASS: one_cart = 1; break;
     case EXHAUSTED: {
       if (!hunter) break;
@@ -2003,6 +2133,36 @@ static void hunt(u8 *m, u32 slot) {
   }
 }
 
+/* Why the quest is failing, on the notice strip. */
+static void say(const char *why) {
+  notice = why;
+  noticed = NOTICE_FRAMES;
+}
+
+/* Ends the quest: its clock is run down to its last tick, so it fails as time over does. */
+static void run_out(void) {
+  if (*(s32 *)(quest_seen + Q_TIME) > 1) *(s32 *)(quest_seen + Q_TIME) = 1;
+}
+
+/*
+ * Break: its monster is down, slain or captured, and the part still whole.
+ * The game can't complete the quest without it (the second goal), so it
+ * fails.
+ */
+static void watch_break(u8 *m) {
+  if (m[EM_ID] != break_em || (*(s16 *)(m + HP) > 0 && !captured(m))) return;
+  if ((quest_seen[Q_BROKEN + break_em] >> break_bit) & 1) {
+    breaking = 0;
+    return;
+  }
+  /* A moment first, for a break the last hit brings; then the notice, while there's a HUD to show it. */
+  if (++whole_for == BREAK_GRACE) say(NOTICE_RED "It fell unbroken: the pact fails the quest");
+  if (whole_for >= BREAK_WAIT) {
+    breaking = 0;
+    run_out();
+  }
+}
+
 /*
  * Unseen: a large monster engaged with the hunter (it has seen them, or
  * been hit) ends the quest: its clock is run down to its last tick, so it
@@ -2013,8 +2173,8 @@ static void watch(u8 *m) {
   if (!valid(h) || *(s16 *)(m + HP) <= 0 || captured(m)) return;
   if (!(m[ENGAGED] & (1u << (*(u16 *)(h + HUNTER_INDEX) & (MAX_HUNTERS - 1))))) return;
   unseen = 0;
-  noticed = NOTICE_FRAMES;
-  if (*(s32 *)(quest_seen + Q_TIME) > 1) *(s32 *)(quest_seen + Q_TIME) = 1;
+  say(NOTICE_RED "You were noticed: the pact fails the quest");
+  run_out();
 }
 
 /* Whether Hunted keeps monsters out of `area`, Base Camp: elite.c's chase asks. */
@@ -2027,6 +2187,13 @@ int rf_pact_safe_area(u32 area) {
 static void boost(u8 *m, u32 slot, rf_boost *b) {
   rf_boost_by(&b->hp, hp_up);
   rf_boost_by(&b->attack, atk_up);
+  if (state == SEALED && quest_seen) {
+    /* Break's health, taken off its monster for the whole quest. */
+    for (u32 k = 0; k < OFFERS; k++) {
+      if (((sealed >> k) & 1) && offer[k].penalty == BREAK && m[EM_ID] == break_em) b->less = break_less;
+    }
+    if (breaking && !closing && !quest_seen[Q_STATE]) watch_break(m);
+  }
   if (hunted && state == SEALED && quest_seen && !quest_seen[Q_STATE]) hunt(m, slot);
   /* Not while the sealing shows: the clock is held then, and would be put back. */
   if (unseen && state == SEALED && !closing && quest_seen && !quest_seen[Q_STATE]) watch(m);
@@ -2391,7 +2558,7 @@ static void card(u8 *q, u32 k, u32 fading, u32 alpha) {
   put_reward(q, o);
   block(cx, y + NAME_Y, on ? C_YELLOW : C_WHITE);
   fill(q, x + 14, y + RULE_Y, CARD_W - 28, 1, BRONZE, 0x70);
-  put(penalty[o->penalty].name);
+  put(penalty_name(o->penalty));
   block(cx, y + PENALTY_Y, jack ? C_BRIGHT : C_SOFT_RED);
   if (closing && on) {
     frame(q, x + 2, y + 2, CARD_W - 4, CARD_H - 4, 1, GOLD_EDGE, 0xff);
@@ -2411,7 +2578,7 @@ static void broken_notice(u8 *q, u8 *printer) {
   q[HUD_LAYER] = TOP_LAYER;
   printer[PRINTER_LAYER] = TOP_TEXT_LAYER;
   window(q, PX, HEAD_Y, PW, HEAD_H, 0xff);
-  put(C_SOFT_RED "You were noticed: the pact fails the quest");
+  put(notice);
   text_centre(PX + PW / 2, HEAD_Y + TEXT_PAD);
   put(C_WHITE);
   q[HUD_LAYER] = hud_layer;

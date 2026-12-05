@@ -31,6 +31,7 @@
  */
 typedef struct {
   u16 hp, attack, defense, idle, speed, haste;
+  u16 less; /* percent of its health taken off, after what's added */
 } rf_boost;
 
 /*
