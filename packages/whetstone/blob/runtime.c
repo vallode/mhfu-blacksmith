@@ -66,6 +66,7 @@ __attribute__((weak)) void rf_light_sensitivity_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_helmet_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_two_comrades_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_colour_blind_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_weapon_tree_init(u32 reason, u8 *save);
 
 static struct rf_save_data *save_data;
 
@@ -167,4 +168,5 @@ void rf_init(u32 reason, u8 *save, u8 *blob) {
   if (rf_helmet_init) rf_helmet_init(reason, save);
   if (rf_two_comrades_init) rf_two_comrades_init(reason, save);
   if (rf_colour_blind_init) rf_colour_blind_init(reason, save);
+  if (rf_weapon_tree_init) rf_weapon_tree_init(reason, save);
 }
