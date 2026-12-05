@@ -39,7 +39,7 @@ import { SCENT_OBJECTS } from "../blob/scent-object.js";
 import type { LoadedOverlay } from "../game/load.js";
 import type { Report } from "../report.js";
 import type { HookCall } from "./game-hooks.js";
-import { findUnique, hiLo, jalsTo, jumpTarget } from "./mips.js";
+import { findUnique, hiLo, jalsTo, jumpTarget, maskWord } from "./mips.js";
 import { findMonsterExterns } from "./monster-hp.js";
 
 /**
@@ -73,6 +73,12 @@ export const CLOUDS_SIGNATURE_JP = [
   0x8c4a0000, 0x51400028, 0x258c0001, 0x95490018, 0x9482029a, 0x15220023, 0x00000000, 0x91420016,
   0x30420002, 0x1040001f, 0x00000000, 0x90820280,
 ];
+/** `maskWord`, with the JP form's words read as the other's: one search for both forms. */
+function eitherRegister(w: number): number {
+  const m = maskWord(w);
+  const k = CLOUDS_SIGNATURE_JP.indexOf(m);
+  return k < 0 ? m : CLOUDS_SIGNATURE[k]!;
+}
 const CLOUD_LIST = 0x108;
 
 export interface ScentSites {
@@ -90,19 +96,14 @@ export function findScentSites(gameTask: LoadedOverlay): ScentSites | string {
     vaddr: ovl.loadBase + OVL_HEADER_SIZE,
     size: (task.length - OVL_HEADER_SIZE) & ~3,
   };
-  const [body, hits, ...dung] = findUnique(task, code, [
-    MERGE_SIGNATURE,
-    HITS_SIGNATURE,
-    CLOUDS_SIGNATURE,
-    CLOUDS_SIGNATURE_JP,
-  ]);
+  const [body, hits] = findUnique(task, code, [MERGE_SIGNATURE, HITS_SIGNATURE]);
+  const [clouds] = findUnique(task, code, [CLOUDS_SIGNATURE], eitherRegister);
   const merge = (body ?? 0) - 16;
   if (body == null || hits == null || MERGE_START.some((w, k) => word(merge + k * 4) !== w)) {
     return "game_task's monster senses don't match";
   }
-  // One build's form or the other; `lw` offsets are masked in both.
-  const [clouds, other] = dung.filter((at) => at != null);
-  if (clouds == null || other != null || (word(clouds) & 0xffff) !== CLOUD_LIST) {
+  // `lw` offsets are masked in the signature.
+  if (clouds == null || (word(clouds) & 0xffff) !== CLOUD_LIST) {
     return "game_task's Dung Bomb code doesn't match";
   }
   const calls: HookCall[] = jalsTo(task, code, merge).map((call) => ({

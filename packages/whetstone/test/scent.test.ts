@@ -420,6 +420,11 @@ test("where the code differs, it says which part and nothing is patched", () => 
     [/Dung Bomb/, (put) => put(AT.clouds, [0x8c4b0188])],
     [/Dung Bomb/, (put) => (jpClouds(put), put(AT.clouds, [0x8c4a0188]))],
     [/Dung Bomb/, (put) => jpClouds(put, AT.clouds + 0x100)],
+    // Two of one form don't make room for the other.
+    [
+      /Dung Bomb/,
+      (put) => (put(AT.clouds + 0x100, CLOUDS_SIGNATURE), jpClouds(put, AT.clouds + 0x200)),
+    ],
     [/monster update/, (put) => put(AT.call, [0])],
     [/monster update/, (put) => put(AT.call + 0x100, [jalTo(AT.merge)])],
     [/monster list/, (put) => put(AT.manager + 20, [0x8c421224])],
