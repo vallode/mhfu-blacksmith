@@ -48,6 +48,23 @@ test("an item is unlikely when no list gives it more than a Rathalos Plate's tai
   assert.deepEqual(unlikelyDrops(drops), [551, 675]);
 });
 
+test("an item that only shows up at 0% isn't a drop", () => {
+  assert.deepEqual(unlikelyDrops([drop(551, 3), drop(900, 0, "break")]), [551]);
+});
+
+test("a likely find at a gathering point isn't rare, and gathering alone doesn't make an item rare", () => {
+  const drops = [drop(210, 8), drop(217, 10), drop(551, 3)];
+  const gathers = [
+    { itemId: 210, chance: 14 }, // Firestone: mined at 14%
+    { itemId: 217, chance: 5 }, // Purecrystal: mined at 5%
+    { itemId: 300, chance: 2 }, // never from a monster
+  ];
+  assert.deepEqual(unlikelyDrops(drops, gathers), [217, 551]);
+  const buf = eboot({ 210: 5, 217: 5, 300: 5, 551: 5 });
+  assert.deepEqual(setRareSounds(buf, TABLE, drops, gathers), [217, 551]);
+  assert.equal(buf.readUInt16LE(at(210) + SOUND_FIELD), SOUND.everyday);
+});
+
 test("rare items get the egg's sound; common, low-rarity and Ruststone-sounding ones keep theirs", () => {
   const buf = eboot({ 551: 5, 675: 5, 300: 5, 356: 4, 819: 5, 876: 4 });
   const before = Buffer.from(buf);

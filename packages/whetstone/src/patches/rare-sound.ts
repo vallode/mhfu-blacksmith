@@ -21,15 +21,18 @@
  * screen none, so neither changes.
  *
  * The game's rarity doesn't tell a rare item: more than half of what can be
- * picked up is Rare 5. Rare here is Rare 5 or up and never a likely drop: at
- * most `RARE_CHANCE` in every carve, shiny, capture and break list it's in.
- * The lists are the disc's as a randomizer left them.
+ * picked up is Rare 5. Rare here is a monster's Rare 5 or up and never a
+ * likely find: at most `RARE_CHANCE` in every carve, shiny, capture and break
+ * list it's in, and in every gathering point's table (mining, gathering, bug
+ * catching), which gives what it gives with the same sound. The lists and
+ * tables are the disc's as a randomizer left them.
  */
+import { readGatheringItems } from "mhfu-extract/src/quests/gathering.js";
 import { ITEM_ENTRY_SIZE } from "mhfu-extract/src/tables/offsets.js";
 import type { Edits } from "../edits.js";
 import { findItemTable, type ItemTable } from "../game/item-table.js";
 import type { GameData } from "../game/load.js";
-import { readMonsterDrops, type MonsterDrop } from "../game/monster-rewards.js";
+import { readMonsterDrops } from "../game/monster-rewards.js";
 import { itemName } from "../names.js";
 import { notApplied, type Report } from "../report.js";
 
@@ -56,11 +59,48 @@ export const KNOWN_SOUNDS: readonly [number, number][] = [
   [163, SOUND.everyday],
 ];
 
-/** The items in `drops` with no chance over `RARE_CHANCE`, in order. */
-export function unlikelyDrops(drops: readonly MonsterDrop[]): number[] {
+/** An item and its chance, in percent, in one list or gathering table. */
+export interface ItemChance {
+  itemId: number;
+  chance: number;
+}
+
+/**
+ * Each gathering point table's items and chances, in every quest, as the
+ * edits so far left them. A table's values add up to 100: each is a chance.
+ */
+export function readGatherChances(game: GameData, edits: Edits): ItemChance[] {
+  const out: ItemChance[] = [];
+  for (const quest of game.quests) {
+    const { slots } = readGatheringItems(edits.questNow(quest), quest.parsed);
+    const tables = new Map<number, Map<number, number>>();
+    for (const { table, itemId, value } of slots) {
+      const items = tables.get(table) ?? new Map<number, number>();
+      items.set(itemId, (items.get(itemId) ?? 0) + value);
+      tables.set(table, items);
+    }
+    for (const items of tables.values()) {
+      for (const [itemId, chance] of items) out.push({ itemId, chance });
+    }
+  }
+  return out;
+}
+
+/**
+ * The items `drops` gives at some chance, never over `RARE_CHANCE` there or
+ * in `gathers`, in order.
+ */
+export function unlikelyDrops(
+  drops: readonly ItemChance[],
+  gathers: readonly ItemChance[] = [],
+): number[] {
   const best = new Map<number, number>();
   for (const { itemId, chance } of drops) {
-    best.set(itemId, Math.max(best.get(itemId) ?? 0, chance));
+    if (chance > 0) best.set(itemId, Math.max(best.get(itemId) ?? 0, chance));
+  }
+  for (const { itemId, chance } of gathers) {
+    const known = best.get(itemId);
+    if (known !== undefined) best.set(itemId, Math.max(known, chance));
   }
   return [...best]
     .filter(([, chance]) => chance <= RARE_CHANCE)
@@ -72,14 +112,15 @@ export function unlikelyDrops(drops: readonly MonsterDrop[]): number[] {
 export function setRareSounds(
   eboot: Buffer,
   table: ItemTable,
-  drops: readonly MonsterDrop[],
+  drops: readonly ItemChance[],
+  gathers: readonly ItemChance[] = [],
 ): number[] | string {
   const record = (id: number) => table.base + id * ITEM_ENTRY_SIZE;
   const sound = (id: number) => eboot.readUInt16LE(record(id) + SOUND_FIELD);
   if (!KNOWN_SOUNDS.every(([id, known]) => sound(id) === known)) {
     return "this EBOOT's item sounds don't match";
   }
-  const rare = unlikelyDrops(drops).filter(
+  const rare = unlikelyDrops(drops, gathers).filter(
     (id) =>
       id < table.count &&
       eboot.readUInt8(record(id) + RARITY_FIELD) + 1 >= RARE_RARITY &&
@@ -92,12 +133,17 @@ export function setRareSounds(
 export function addRareSound(game: GameData, edits: Edits): Report {
   const table = findItemTable(game);
   if (!table) return notApplied(TITLE, "this EBOOT's item table doesn't match");
-  const rare = setRareSounds(edits.eboot(), table, readMonsterDrops(game, edits));
+  const rare = setRareSounds(
+    edits.eboot(),
+    table,
+    readMonsterDrops(game, edits),
+    readGatherChances(game, edits),
+  );
   if (typeof rare === "string") return notApplied(TITLE, rare);
   return {
     title: TITLE,
     notes: [
-      `Picking up one of these plays the sound an egg does. Each is at most a ${RARE_CHANCE}% drop wherever monsters give it. Ruststones and Ancient Stones keep their own.`,
+      `Picking up one of these plays the sound an egg does. Each is at most a ${RARE_CHANCE}% drop wherever monsters give it, and at most ${RARE_CHANCE}% at any gathering point. Ruststones and Ancient Stones keep their own.`,
     ],
     lines: rare.map((id) => ({ where: "Rare items", text: itemName(id) })),
     summary: `${TITLE}: ${rare.length} items`,

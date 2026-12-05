@@ -205,15 +205,17 @@ What it found (the EBOOT, EU; US, JP and FUC have the same code and table):
   rare fish or quest reward doesn't change.
 
 The game's rarity doesn't single out a rare item: more than half of what
-monsters give is Rare 5. Rare here is Rare 5 or up and at most 12% (a
-Rathalos Plate's best, from a High Rank tail) in every Low, High and G Rank
-carve, shiny, capture and break list the item is in, as the disc's lists are
-after a randomizer's shuffles. On every disc that's the same 73 items:
-plates, rubies, gems and jewels, heavenly scales, Wyvern Stones, the armor
-spheres past Hard, the Monoblos Heart and Diablos Thoracics, Dragonmoss and
-Dragonwood, the Silver and Golden Eggs. Items that are a likely carve or
-break anywhere (Fatalis horns, Akantor's fangs) are left out, as is
-anything with a sound of its own. Seen on EU headless, from a savestate at a
+monsters give is Rare 5. Rare here is a monster's Rare 5 or up and at most 12%
+(a Rathalos Plate's best, from a High Rank tail) in every Low, High and G Rank
+carve, shiny, capture and break list the item is in, and in every gathering
+point's table (mining, gathering and bug catching give it with the same
+sound), as the disc's lists and tables are after a randomizer's shuffles. On
+every disc that's the same 71 items: plates, rubies, gems and jewels,
+heavenly scales, Wyvern Stones, the armor spheres past Hard, the Monoblos
+Heart and Diablos Thoracics, Dragonmoss and Dragonwood, the Silver and Golden
+Eggs. Items that are a likely carve, break or gather anywhere (Fatalis horns,
+Akantor's fangs, the Master's Skull from bone piles, the Lapis Lazuli Jewel)
+are left out, as is anything with a sound of its own. Seen on EU headless, from a savestate at a
 mining vein with the mined item made a Rathalos Plate: the vanilla disc
 played 0x18F6, the patched one 0x18F7, and a Ruststone 0x18F8.
 
