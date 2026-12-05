@@ -262,8 +262,8 @@ turns it on or off.
 - It's mostly the ground's own colour: it brightens what's drawn there by it,
   so it takes on the snow's, sand's or rock's. A faint grey is added on top,
   which is what shows on ground in deep shadow.
-- Its outlines hold 3000 vertices: the code loader's room (512 KiB) is nearly
-  full with every option's code in (28 KB spare on EU).
+- Its outlines hold 3000 vertices, enough for the lit side of seven zones, an
+  area's most.
 - It's strongest near the edge, dims with distance, and breathes slowly.
 - It lies on the floor's collision, 10 units above it, and tapers off where
   there's no floor within the zone's heights. Ground drawn higher than the

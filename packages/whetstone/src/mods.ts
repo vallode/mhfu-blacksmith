@@ -766,6 +766,8 @@ export function applyMods(
         calls.push(...perks.motion);
         externs.rf_perks_starter_site = next(perks.starter);
         calls.push(...perks.starter);
+        externs.rf_perks_apothecary_site = next(perks.apothecary);
+        calls.push(...perks.apothecary);
         externs.rf_comrades_site = next(perks.comrades);
         calls.push(...perks.comrades);
       }
@@ -854,6 +856,7 @@ export function applyMods(
                 rf_perks_surveys_site: NO_SITE,
                 rf_perks_motion_site: NO_SITE,
                 rf_perks_starter_site: NO_SITE,
+                rf_perks_apothecary_site: NO_SITE,
                 rf_comrades_site: NO_SITE,
                 rf_perks_tactician_items_site: NO_SITE,
                 rf_perks_tactician_items_tactician_site: NO_SITE,

@@ -119,8 +119,7 @@ static const u8 shine[RAILS] = {0, 90, 255, 255, 0};
 #define FACING 0.4f         /* the glow is whole where a side faces into the area this much */
 #define SETTLE 30           /* frames after an area's change before it's laid again */
 #define MAX_RUNS 96
-/* Seven zones, an area's most, with half of each outline drawn. The blob's room is
- * nearly full (code-loader.ts), so this holds no more. */
+/* Seven zones, an area's most, with half of each outline drawn. */
 #define MAX_VERTICES 3000
 #define UNCACHED 0x40000000
 

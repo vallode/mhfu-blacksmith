@@ -62,6 +62,7 @@ import { prepareVitals, VITALS_OFF } from "./perks-vitals.js";
 import { prepareTacticianGear } from "./perks-tactician-gear.js";
 import { prepareMotion } from "./perks-motion.js";
 import { prepareStarter } from "./perks-starter.js";
+import { prepareApothecary } from "./perks-apothecary.js";
 import { BARE_ISLE_OFF, prepareBareIsle } from "./perks-bare-isle.js";
 import {
   FELYNE_COMRADE_OFF,
@@ -227,6 +228,8 @@ export interface Perks {
   motion: HookCall[];
   /** Pack Mule's calls, the carry drain's (`rf_perks_starter_site`). */
   starter: HookCall[];
+  /** The Apothecary's calls, the flex's dispatcher call and rate check (`rf_perks_apothecary_site`). */
+  apothecary: HookCall[];
   /** The Bare Isle's calls (`rf_perks_bare_isle_site`). */
   bareIsle: HookCall[];
   /** The Comrade's Bell's and Kitchen's calls (`rf_perks_felyne_site`). */
@@ -529,6 +532,21 @@ export function preparePerks(
   if (typeof starter === "string") notes.push(`Pack Mule isn't in: ${starter}.`);
   Object.assign(externs, typeof starter === "string" ? { rf_perks_starter: 0 } : starter.externs);
 
+  // The Apothecary: the flex after drinking.
+  const apothecary = prepareApothecary(gameTask, hasSkill);
+  if (typeof apothecary === "string") notes.push(`The Apothecary isn't in: ${apothecary}.`);
+  Object.assign(
+    externs,
+    typeof apothecary === "string"
+      ? {
+          rf_perks_apothecary: 0,
+          rf_perks_apothecary_end: 0,
+          rf_perks_apothecary_state: 0,
+          rf_perks_apothecary_rate: 0,
+        }
+      : apothecary.externs,
+  );
+
   // The Bare Isle: skills with no armor on.
   const bare = prepareBareIsle(vanillaEboot, gameTask, sites);
   const bareIsle = typeof bare === "string" ? [] : bare.calls;
@@ -616,6 +634,7 @@ export function preparePerks(
     tacticianGear,
     motion: motionCalls,
     starter: typeof starter === "string" ? [] : starter.calls,
+    apothecary: typeof apothecary === "string" ? [] : apothecary.calls,
     bareIsle,
     felyne,
     comrades: typeof comrades === "string" ? [] : comrades.calls,

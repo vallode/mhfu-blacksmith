@@ -52,6 +52,11 @@ static const char *const starter_names[STARTER_PERKS] = {
     [ST_SHARPENING] = "Field Sharpening",  [ST_CONNECTIONS] = "Connections",
     [ST_INSURANCE] = "Guild Insurance",    [ST_RESILIENCE] = "Resilience",
     [ST_EARLY] = "Early Delivery",
+    /* The Apothecary's (perks-apothecary.c) */
+    [ST_AP_HUB] = "Apothecary",          [ST_AP_SWIG] = "Quick Swig",
+    [ST_AP_SWIG_ROLL] = "Swig and Roll", [ST_AP_DOWN_IN_ONE] = "Down in One",
+    [ST_AP_POTIONS] = "Quick Potions",   [ST_AP_POTION_ROLL] = "Potion Roll",
+    [ST_AP_BOTTOMS_UP] = "Bottoms Up",
 };
 
 static s8 starter_at[PERKS];

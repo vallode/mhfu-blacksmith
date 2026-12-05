@@ -131,14 +131,18 @@ struct rf_save_data {
   /* The welcome window (intro.c): RF_INTRO_DUE until it's closed */
   u8 intro;
   /* The Guild perks' starter islet and Early Delivery (perks-starter.c): a bit per perk owned */
-  u16 starter_perks;
+  u16 starter_perks; /* and the Apothecary's (perks-apothecary.c), from bit 9 */
   /* New gear (new-gear.c, weapon-tree.c): a bit per piece the smithy lists that the hunter has
    * looked at, and the RF_NEW_* bits once what it listed on the first visit was taken as seen */
   u8 new_seeded;
   u8 new_weapons[192]; /* by weapon-tree.c's seen_index: melee, then ranged, each with its shards */
   u8 new_armor[272];   /* by armor create entry */
-  /* Area exit lines (area-exits.c): off 0 or on 1, + 1 */
+  /* Area exit glow (area-exits.c): off 0 or on 1, + 1 */
   u8 area_exits;
+  /* The Apothecary's gates (perks-apothecary.c): uses counted from now on, tonics, juices and
+   * cures together, and heals */
+  u16 gate_drinks;
+  u16 gate_heals;
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /*
