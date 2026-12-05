@@ -532,9 +532,9 @@ test("while it's open the game gets no buttons, no stick, and the clock stands s
   assert.equal(q.cpu.u32(QUEST + 0x10), 90000);
 });
 
-/** Moves from row `from` to the last row ("Seal the pact" / "Hunt without a pact") and presses it. */
-function seal(q: Quest, from: number) {
-  q.press(from === 0 ? B.up : B.down);
+/** Moves down from a card to the foot ("Seal the pact" / "Hunt without a pact") and presses it. */
+function seal(q: Quest) {
+  q.press(B.down);
   q.press(B.cross);
 }
 
@@ -553,7 +553,7 @@ test("taking no penalty changes nothing", () => {
   q.frame(B.start);
   assert.deepEqual(q.pad(), [0, 0]);
   assert.equal(q.frame()[0], "Hunter's Pact");
-  seal(q, 0);
+  seal(q);
   // Circle is held back until it's let go; then the game gets the pad again.
   for (let k = 0; k < 5; k++) q.frame();
   q.frame(B.circle);
@@ -569,10 +569,10 @@ test("taking no penalty changes nothing", () => {
 function take(q: Quest, wanted: (o: { penalty: string; reward: string }) => boolean) {
   const list = offers(q.frame());
   list.forEach((o, k) => {
-    if (k > 0) q.press(B.down);
+    if (k > 0) q.press(B.right);
     if (wanted(o)) q.press(B.cross);
   });
-  seal(q, 2);
+  seal(q);
   closeWindow(q);
   return list;
 }
@@ -986,7 +986,7 @@ test("the details list only the pacts taken, and stay as they were without one",
   const before = questText(none).details();
   assert.equal(before[1], "It seems that");
   none.frame();
-  seal(none, 0);
+  seal(none);
   none.frame();
   assert.deepEqual(questText(none).details(), before);
 });
@@ -1140,8 +1140,8 @@ test("a jackpot shows its item's icon and no more words; zenny alone where the r
     q.icons().some(([id]) => id === 204),
     "Dragonite Ore's icon",
   );
-  q.press(B.down);
-  const on = q.press(B.down); // the cursor on the jackpot, the last pact
+  q.press(B.right);
+  const on = q.press(B.right); // the cursor on the jackpot, the last pact
   assert.ok(!on.some((line) => /faster/i.test(line)), "no rule");
   assert.equal(
     on.filter((line) => /faint/.test(line)).length,
@@ -1922,7 +1922,7 @@ test("a failed quest pays nothing: the next quest forgets the pact", () => {
   q.setUpQuest(30000);
   q.settle();
   q.frame();
-  seal(q, 0);
+  seal(q);
   q.frame();
   q.complete();
   assert.equal(q.cpu.u32(EQUIPMENT_BOX), 0);
@@ -1947,7 +1947,7 @@ test("the next quest starts afresh, and a hidden HUD lets go of the pad", () => 
   const q = quest();
   q.frame();
   q.press(B.cross);
-  seal(q, 0);
+  seal(q);
   closeWindow(q);
   q.setUpQuest(90000);
   // The new quest's clock is full again.
@@ -2089,6 +2089,8 @@ test("sounds: the cursor ticks, a pact is taken and put back, and each card chim
   q.frame(B.down);
   assert.deepEqual(q.sounds(), [9]);
   q.frame();
+  q.frame(B.up); // back to the card
+  q.frame();
   q.frame(B.cross);
   assert.deepEqual(q.sounds(), [0x13], "taken");
   q.frame();
@@ -2097,9 +2099,7 @@ test("sounds: the cursor ticks, a pact is taken and put back, and each card chim
   q.frame();
   q.frame(B.cross);
   q.frame();
-  q.frame(B.up);
-  q.frame();
-  q.frame(B.up); // to the seal row, past the third
+  q.frame(B.down); // to the seal row
   q.frame();
   q.frame(B.cross); // sealed this frame: the first card's chime with it
   let chimes = q.sounds().filter((s) => s === 25).length;
@@ -2158,8 +2158,14 @@ test("left and right go along the cards, round the ends; from the foot, to the e
   q.frame();
   assert.equal(lifted(), 1);
   q.press(B.down);
-  q.press(B.down);
   assert.equal(lifted(), -1, "on the foot");
+  q.press(B.up);
+  assert.equal(lifted(), 1, "back to the card left");
+  q.press(B.up);
+  assert.equal(lifted(), -1, "up reaches the foot too");
+  q.press(B.down);
+  assert.equal(lifted(), 1);
+  q.press(B.down);
   q.press(B.right);
   assert.equal(lifted(), 0);
   q.press(B.up);
@@ -2171,8 +2177,8 @@ test("sealing: the rest fall away, a gleam crosses each taken card in turn, the 
   const q = quest();
   q.frame();
   q.press(B.cross);
-  q.press(B.down);
-  q.press(B.down);
+  q.press(B.right);
+  q.press(B.right);
   q.press(B.cross); // the first and third
   assert.equal(ticks(q).length, 2, "two ticked");
   q.press(B.down);
@@ -2352,7 +2358,7 @@ test("the game's input lock holds while the window is open, and is handed back a
 
 test("a lock the game holds itself is left alone", () => {
   const q = quest();
-  seal(q, 0);
+  seal(q);
   q.frame();
   assert.equal(q.cpu.u8(PAD + 0x17), 0);
   q.cpu.setU8(PAD + 0x17, 1); // say, a dialogue, as the next quest starts
@@ -2802,11 +2808,11 @@ test("a blade pact the hunter can't be read for at its seal holds, and takes onc
   const q = bladeQuestOffering(brittleZenny);
   const list = offers(q.frame());
   list.forEach((o, k) => {
-    if (k > 0) q.press(B.down);
+    if (k > 0) q.press(B.right);
     if (brittleZenny(o)) q.press(B.cross);
   });
   q.cpu.setU32(HUD + 0x530, 0); // the HUD's hunter, gone for the seal
-  seal(q, 2);
+  seal(q);
   q.frame();
   q.cpu.setU32(HUD + 0x530, HUNTER);
   q.frame(); // the first frame it can be read
@@ -3269,7 +3275,7 @@ test("a completed quest counts its pacts: marks by weight, a kept jackpot 6 and 
   q.frame();
   q.complete();
   next(q, n + 1);
-  seal(q, 0);
+  seal(q);
   closeWindow(q);
   q.complete();
   assert.deepEqual([q.cpu.u16(MARKS), q.cpu.u16(JACKPOTS_KEPT)], [marks + 6, kept]);
@@ -3400,12 +3406,12 @@ test("Unseen waits for the sealing to end before it fails the quest", () => {
   const m = q.monster(0, 3000, 1.5);
   const list = offers(q.frame());
   list.forEach((o, k) => {
-    if (k > 0) q.press(B.down);
+    if (k > 0) q.press(B.right);
     if (UNSEEN.test(o.penalty)) q.press(B.cross);
   });
   q.cpu.setU8(m + 0x503, 1);
   const time = q.cpu.u32(QUEST + 0x10);
-  seal(q, 2);
+  seal(q);
   assert.equal(q.cpu.u32(QUEST + 0x10), time, "sealing: the clock held, the pact not yet broken");
   assert.ok(!q.frame().some((l) => /You were noticed/.test(l)));
   // Once the cards are gone it breaks, and the clock stays run down.
