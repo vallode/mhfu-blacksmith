@@ -280,7 +280,11 @@ village), part names from mhfu-extract's monster overlay, names and
 descriptions from the disc's messages, and the cutaways from
 `src/bestiary-art.ts`, which `scripts/bestiary-art.mjs` draws from the
 site's monster models in their bind pose, each cell taking the hitzone
-row of the nearest hitbox capsule. Everything is drawn with the HUD's fills and the code-reading print.
+row of the nearest hitbox capsule. Cut, impact and shot show as icons, over their columns, beside the
+cutaway's kind and at the weak spot: the site's great sword, hammer and light
+bowgun sprites, written into `blob/bestiary-icons.h` as rectangles by
+`scripts/bestiary-icons.mjs`. Everything is drawn with the HUD's fills and
+the code-reading print.
 
 What it found (the EBOOT, EU addresses; the JP code is the same elsewhere):
 
