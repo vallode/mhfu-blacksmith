@@ -110,9 +110,10 @@ it in `whetstone`; `pnpm release:whetstone` writes it.
 
 All of them are defined once, in `src/settings.ts` (`WHETSTONE_OPTIONS`),
 which the web apps' pages, settings files and settings strings read. No
-online play and ending a quest from the START menu aren't options: every disc
-gets the first, and every disc with the START menu entry the second (see "No
-online play" and "Quest end").
+online play, ending a quest from the START menu and the damage mitigation in
+Status aren't options: every disc gets the first, and every disc with the
+START menu entry the other two (see "No online play", "Quest end" and "Damage
+mitigation").
 Several mods run as blob code on the code loader (see "Code loader").
 
 | Setting                     | Default  | What it does                                                                                                                     |
@@ -2322,6 +2323,41 @@ hidden (the loader builds Load Game's hunters too, before a save is loaded;
 the game's model() answers then). A change in the window sets a flag, and the village START menu's next call asks for the
 rebuild when the queue has a free request; a quest menu's call drops the
 flag, since the hunter is built again back in town.
+
+## Damage mitigation
+
+The first page of Status in the START menu says under Defense how much of a
+hit's damage it takes off, as "DMG Mit : 78.9%". It's blob code
+(`blob/mitigation.c`) on the START menu's hook, so every disc with the START
+menu entry has it. The site's set builder shows the same figure
+(`apps/blacksmith/src/lib/defense.ts`).
+
+The formula is `defense / (defense + 160)`, with the defense Status shows
+(skills, items and meals included). The elemental resistance's percentage
+comes on top:
+
+| Defense | Damage taken off |
+| ------- | ---------------- |
+| 100     | 38.5%            |
+| 160     | 50.0%            |
+| 300     | 65.2%            |
+| 500     | 75.8%            |
+| 700     | 81.4%            |
+
+What it found (EBOOT and `game_sub.ovl`, EU; `src/patches/mitigation.ts`
+finds the EBOOT's on EU, US, JP and FUC):
+
+- The stat refresh writes the shown defense to the hunter's u16 `+0x422`,
+  and half of it, at least 1, to the float `+0x384`. With 597 shown, it's
+  298.5.
+- A hit on the hunter (0x09C431C8) takes `damage * d / (d + 80)` off, with
+  `d` that float, before the elemental resistance.
+- Status (0x0881AAA4) prints its labels from a table of message IDs, whose
+  row under Defense is 0xFFFF, none. The line goes there.
+- The page's call that prints the Weapon row's value
+  (`weapon(hud, x, y, hunter + 0x4E8)`, at 0x0881ADA4) goes through hook 8.
+  The blob makes the call, then prints its line ten rows further down with
+  the page's own print, and puts the printer's glyph width and colour back.
 
 ## Guild perks
 

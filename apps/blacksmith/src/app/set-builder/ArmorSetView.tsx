@@ -16,6 +16,7 @@ import SelectorArrow from "@/components/SelectorArrow";
 import { useGameText, useLocale, useT } from "@/context/LanguageContext";
 import { cn } from "@/lib/cn";
 import { ARMOR_SLOTS } from "@/lib/constants";
+import { damageMitigation } from "@/lib/defense";
 import type { Messages } from "@/lib/i18n/messages";
 import { MAX_WEAPON_SLOTS, type SetProblem, type SetWarning } from "@/lib/set-build";
 import type { ArmorSet, DecoBin, Piece, PlacedDeco } from "@/lib/set-search";
@@ -481,7 +482,7 @@ export function PanelTitle({ children }: { children: React.ReactNode }) {
   );
 }
 
-/** The game's Status panel for a set: defence and resistances. */
+/** The game's Status panel for a set: defence, the damage it takes off, and resistances. */
 export function SetStatus({
   set,
 }: {
@@ -492,6 +493,7 @@ export function SetStatus({
   const res = [text.fireRes, text.waterRes, text.thunderRes, text.iceRes, text.dragonRes];
   const rows: [string, React.ReactNode][] = [
     [text.defense, set ? formatNumber(set.defence) : "-"],
+    [text.mitigation, set ? text.percent(formatNumber(damageMitigation(set.defence))) : "-"],
     ...res.map((label, i): [string, React.ReactNode] => [label, set ? set.res[i] : "-"]),
     [text.freeSlots, set?.freeSlots ?? "-"],
   ];
@@ -500,7 +502,7 @@ export function SetStatus({
       {rows.map(([label, value], i) => (
         <div
           key={label}
-          className={cn("contents", (i === 1 || i === rows.length - 1) && "[&>*]:mt-[1.2rem]")}
+          className={cn("contents", (i === 2 || i === rows.length - 1) && "[&>*]:mt-[1.2rem]")}
         >
           <dt className="text-stat">{label}</dt>
           <dd className="m-0 text-stat">:</dd>

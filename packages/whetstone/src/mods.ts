@@ -70,6 +70,7 @@ import { type Perks, perksObjects, perksReport, preparePerks } from "./patches/p
 import { hallMeals } from "./patches/hall-meals.js";
 import { attackHitboxes } from "./patches/hitboxes.js";
 import { bestiary } from "./patches/bestiary.js";
+import { mitigation } from "./patches/mitigation.js";
 import { improvePips } from "./patches/improve-pips.js";
 import { findKeyQuestSites, keyQuestsObjects, keyQuestsReport } from "./patches/key-quests.js";
 import { weaponTree } from "./patches/weapon-tree.js";
@@ -229,6 +230,7 @@ const MENU_FEATURES = {
     itemSets,
     faceGender,
     hideHelmet,
+    mitigation,
   ],
   /** After them, but for the Guild perks' report, which is last. */
   last: [hallMeals, bestiary],
@@ -703,6 +705,7 @@ export function applyMods(
       addCalls(bestiary);
       addCalls(faceGender);
       addCalls(hideHelmet);
+      addCalls(mitigation);
       if (perks) {
         externs.rf_perks_site = FIRST_CALL_SITE + calls.length;
         externs.rf_perks_carves_rewards_site =

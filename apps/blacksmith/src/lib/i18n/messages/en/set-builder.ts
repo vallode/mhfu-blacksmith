@@ -318,6 +318,9 @@ export const setBuilder = {
   /** The Status panel. */
   status: {
     defense: "Defense",
+    /** How much of a hit's damage the defense takes off ("DMG Mit: 78.9%"). */
+    mitigation: "DMG Mit",
+    percent: (n: string) => `${n}%`,
     fireRes: "Fire Res",
     waterRes: "Water Res",
     thunderRes: "Thundr Res",
