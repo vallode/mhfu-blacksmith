@@ -33,6 +33,7 @@ const BLOBS = {
   faceGender: [["face-gender.c"], "src/blob"],
   helmet: [["helmet.c"], "src/blob"],
   mitigation: [["mitigation.c"], "src/blob"],
+  intro: [["intro.c"], "src/blob"],
   gather: [["gather.c"], "src/blob"],
   sharpnessEdge: [["sharpness-edge.c"], "src/blob"],
   hallMeals: [["hall-meals.c"], "src/blob"],

@@ -74,6 +74,7 @@ import { hallSmithy } from "./patches/hall-smithy.js";
 import { stayInBed } from "./patches/stay-in-bed.js";
 import { attackHitboxes } from "./patches/hitboxes.js";
 import { bestiary } from "./patches/bestiary.js";
+import { intro } from "./patches/intro.js";
 import { mitigation } from "./patches/mitigation.js";
 import { improvePips } from "./patches/improve-pips.js";
 import { findKeyQuestSites, keyQuestsObjects, keyQuestsReport } from "./patches/key-quests.js";
@@ -241,6 +242,7 @@ const MENU_FEATURES = {
     silhouette,
     easyGathering,
     sharpnessEdge,
+    intro,
   ],
   /** After them, but for the Guild perks' report, which is last. */
   last: [hallMeals, hallSmithy, stayInBed, bestiary],
@@ -728,6 +730,7 @@ export function applyMods(
       // sharpness-edge.c knows its call by its target.
       addCalls(sharpnessEdge);
       addCalls(favorites);
+      addCalls(intro);
       if (perks) {
         externs.rf_perks_site = FIRST_CALL_SITE + calls.length;
         externs.rf_perks_carves_rewards_site =

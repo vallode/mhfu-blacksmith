@@ -185,6 +185,8 @@ const GAME_PICKER_CODE = [
 /** Poogie's Pen in `struct rf_save_data` (blob/rf.h): Bonded, then carry, seeded and the perks' bits. */
 const BONDED_OFFSET = 2048;
 const POOGIE_OWNED_OFFSET = BONDED_OFFSET + 4;
+/** The welcome window's `intro`, after At Ease's byte. */
+const INTRO_OFFSET = 0x8d5;
 const PEN = 0;
 const RARE = 1;
 const TRUFFLE = 2;
@@ -541,9 +543,13 @@ test("Whetstone's save data is cleared on first use and kept after", () => {
   assert.equal(m.cpu.u16(DATA), 0, "an empty Guild Card slot to the game");
   assert.equal(m.cpu.u32(DATA + 4), MAGIC);
   assert.equal(m.cpu.u32(DATA), 0);
-  // All zero, but Poogie's Pen's mark that Bonded has started from the happy hunts.
-  const seeded = BONDED_OFFSET + 3;
-  assert.ok(m.cpu.bytes(DATA + 8, 4208).every((b, k) => b === (k + 8 === seeded ? 1 : 0)));
+  // All zero, but Poogie's Pen's mark that Bonded has started from the happy hunts, and the
+  // welcome window, due (`intro`).
+  const set = new Map([
+    [BONDED_OFFSET + 3, 1],
+    [INTRO_OFFSET, 1],
+  ]);
+  assert.ok(m.cpu.bytes(DATA + 8, 4208).every((b, k) => b === (set.get(k + 8) ?? 0)));
   assert.equal(m.cpu.u32(DATA + 4216), 0x12345678);
   m.setHappy(12);
   m.init(1);

@@ -74,6 +74,7 @@ __attribute__((weak)) void rf_silhouette_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_weapon_tree_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_gather_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_favorites_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_intro_init(u32 reason, u8 *save);
 
 static struct rf_save_data *save_data;
 
@@ -138,6 +139,8 @@ void rf_init(u32 reason, u8 *save, u8 *blob) {
     volatile u32 *word = (volatile u32 *)save_data;
     for (u32 k = 0; k < RF_SAVE_DATA_BYTES / 4; k++) word[k] = 0;
     save_data->magic = RF_SAVE_DATA_MAGIC;
+    /* A save new to Whetstone: the welcome window shows (intro.c). */
+    save_data->intro = RF_INTRO_DUE;
   }
   /* Before the menu, whose draw they make the game's call ahead of. */
   if (rf_send_all_init) rf_send_all_init(reason, save);
@@ -184,4 +187,5 @@ void rf_init(u32 reason, u8 *save, u8 *blob) {
   if (rf_sharpness_edge_init) rf_sharpness_edge_init(reason, save);
   /* After the improve pips, which draw the smithy's grid first. */
   if (rf_favorites_init) rf_favorites_init(reason, save);
+  if (rf_intro_init) rf_intro_init(reason, save);
 }

@@ -112,11 +112,12 @@ it in `whetstone`; `pnpm release:whetstone` writes it.
 
 All of them are defined once, in `src/settings.ts` (`WHETSTONE_OPTIONS`),
 which the web apps' pages, settings files and settings strings read. No
-online play, ending a quest from the START menu and the damage mitigation in
-Status aren't options: every disc gets the first, and every disc with the
-START menu entry the other two (see [No online
-play](docs/boot.md#no-online-play), [Quest end](docs/quests.md#quest-end) and
-[Damage mitigation](docs/hunter.md#damage-mitigation)).
+online play, ending a quest from the START menu, the damage mitigation in
+Status and the welcome window aren't options: every disc gets the first, and
+every disc with the START menu entry the other three (see [No online
+play](docs/boot.md#no-online-play), [Quest end](docs/quests.md#quest-end),
+[Damage mitigation](docs/hunter.md#damage-mitigation) and [Welcome
+window](docs/start-menu.md#welcome-window)).
 Several mods run as blob code on the code loader (see "Code loader").
 
 | Setting                                                               | Default  | What it does                                                                                                                                               |
@@ -194,7 +195,7 @@ was found in the game files for it. The pages, and the sections on them:
 
 - [Camera](docs/camera.md): Target camera; Photo mode
 - [HUD and area map](docs/hud.md): Monster health; Damage numbers; HUD size; Minimap size; Attack hitboxes; Hunter silhouette; Sharpness edge; Nodes on the map; Paint
-- [START menu, buttons and accessibility](docs/start-menu.md): The START menu entry; Button icons; Light sensitivity mode; Colour-blind mode
+- [START menu, buttons and accessibility](docs/start-menu.md): The START menu entry; Welcome window; Button icons; Light sensitivity mode; Colour-blind mode
 - [The hunter](docs/hunter.md): Element by motion value; Damage mitigation; Face, gender and voice; Hide helmet
 - [Monsters](docs/monsters.md): Monster aggression; Monster reach; Monster combos; Khezu hunts by scent; Elite monsters; Monster List; Bestiary
 - [Quests and rewards](docs/quests.md): Key quests; Quest end; Send All to Item Box; Reward screen categories

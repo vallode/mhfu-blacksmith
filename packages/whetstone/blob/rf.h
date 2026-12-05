@@ -128,8 +128,17 @@ struct rf_save_data {
   u8 at_ease;
   /* Favorite equipment (favorites.c): a bit per slot of the equipment box */
   u8 favorites[125];
+  /* The welcome window (intro.c): RF_INTRO_DUE until it's closed */
+  u8 intro;
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
+/*
+ * The welcome window's `intro`: due when rf_init sets the data up (a new
+ * character, or a save new to Whetstone), seen once closed. 0 is a save that
+ * had the data before the field, which intro.c takes as seen.
+ */
+#define RF_INTRO_DUE 1
+#define RF_INTRO_SEEN 2
 
 /*
  * Poogie's Pen, the Guild perks chart's Poogie island: its eight perks are
