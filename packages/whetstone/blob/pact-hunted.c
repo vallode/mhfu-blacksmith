@@ -1,0 +1,137 @@
+/*
+ * The monsters (included by pact.c): Hunted and Unseen, Break, Capture or
+ * nothing, and the pact's share of the monster boosts.
+ */
+static int captured(u8 *m) {
+  if (!rf_quest || !rf_spawn_record) return 0;
+  u8 *q = *rf_quest;
+  if (!q) return 0;
+  u8 *record = ((u8 * (*)(u8 *, u8 *)) rf_spawn_record)(q, m);
+  return record && (*(s16 *)(record + RECORD_STATE) & CAPTURED);
+}
+
+/*
+ * Hunted: the monster always knows where the hunter is. It's kept aware and
+ * engaged, as the game leaves one that has seen them; in another area, its
+ * area time is run out so it leaves, and where its script then names an area
+ * to walk to (route mode 3) the hunter's is named (elite.c's chase); once
+ * with them, its area time is held up so it stays. Base Camp is safe: no
+ * monster is sent there. One that hasn't got to them in HUNT_GIVE_UP frames
+ * (an area its species can't enter) is left to itself until they move.
+ */
+static void hunt(u8 *m, u32 slot) {
+  u8 *h = *(u8 **)(quest_seen + HUD_HUNTER);
+  if (!valid(h) || *(s16 *)(m + HP) <= 0 || rf_monster_is_siege(m) || captured(m)) return;
+  const u16 goal = *(u16 *)(h + AREA);
+  u16 camp;
+  if (goal >= MAX_AREA || !map_areas(&camp) || goal == camp || slot >= HUNT_SLOTS) return;
+  if (rf_monster_is_new(slot) || sought[slot] != goal || *(u16 *)(m + AREA) == goal) {
+    sought[slot] = goal;
+    apart[slot] = 0;
+  }
+  if (apart[slot] >= HUNT_GIVE_UP) return;
+  if (*(u16 *)(m + AREA) != goal) apart[slot]++;
+  const u32 hi = *(u16 *)(h + HUNTER_INDEX) & (MAX_HUNTERS - 1);
+  const u8 *chunk = rf_em_chunks + m[EM_ID] * CHUNK_BYTES;
+  if (m[AWARE] != 1) {
+    *(s16 *)(m + AWARE_TIMER) = *(const s16 *)(chunk + CHUNK_AWARE);
+    m[AWARE] = 1;
+    m[AWARE_FLAGS] &= 0xc0;
+  }
+  m[ENGAGED] |= (u8)(1u << hi);
+  *(s16 *)(m + ENGAGE_TIMER + hi * 2) = *(const s16 *)(chunk + CHUNK_ENGAGE);
+  s16 *stay = (s16 *)(m + AREA_TIMER);
+  if (*(u16 *)(m + AREA) == goal) {
+    if (*stay < HUNT_STAY) *stay = HUNT_STAY;
+    return;
+  }
+  if (*stay > 0) *stay = 0;
+  const u16 mode = *(u16 *)(m + ROUTE_MODE);
+  const u8 group = m[ACTION_GROUP];
+  /* Only on the way: moves with a speed of their own (attacks, flinches) keep it. */
+  if ((mode == MODE_STEP || mode == MODE_AREA) && (group == 1 || group == 2) &&
+      m[SPEED_BONUS] < HUNT_SPEED) {
+    m[SPEED_BONUS] = HUNT_SPEED;
+  }
+  if (mode == MODE_AREA && *(u16 *)(m + ROUTE_AREA) != goal) {
+    *(u16 *)(m + ROUTE_AREA) = goal;
+    *(u16 *)(m + ROUTE_AREA2) = goal;
+    *(u16 *)(m + DEST_AREA) = goal;
+    *(u16 *)(m + ROUTE_GOAL) = 0xffff;
+  }
+}
+
+/* Why the quest is failing, on the notice strip. */
+static void say(const char *why) {
+  notice = why;
+  noticed = NOTICE_FRAMES;
+}
+
+/* Ends the quest: its clock is run down to its last tick, so it fails as time over does. */
+static void run_out(void) {
+  if (*(s32 *)(quest_seen + Q_TIME) > 1) *(s32 *)(quest_seen + Q_TIME) = 1;
+}
+
+/*
+ * Break: its monster is down, slain or captured, and the part still whole.
+ * The game can't complete the quest without it (the second goal), so it
+ * fails.
+ */
+static void watch_break(u8 *m) {
+  if (m[EM_ID] != break_em || (*(s16 *)(m + HP) > 0 && !captured(m))) return;
+  if ((quest_seen[Q_BROKEN + break_em] >> break_bit) & 1) {
+    breaking = 0;
+    return;
+  }
+  /* A moment first, for a break the last hit brings; then the notice, while there's a HUD to show it. */
+  if (++whole_for == BREAK_GRACE) say(NOTICE_RED "It fell unbroken: the pact fails the quest");
+  if (whole_for >= BREAK_WAIT) {
+    breaking = 0;
+    run_out();
+  }
+}
+
+/*
+ * Unseen: a large monster engaged with the hunter (it has seen them, or
+ * been hit) ends the quest: its clock is run down to its last tick, so it
+ * fails as time over does.
+ */
+static void watch(u8 *m) {
+  u8 *h = *(u8 **)(quest_seen + HUD_HUNTER);
+  if (!valid(h) || *(s16 *)(m + HP) <= 0 || captured(m)) return;
+  if (!(m[ENGAGED] & (1u << (*(u16 *)(h + HUNTER_INDEX) & (MAX_HUNTERS - 1))))) return;
+  unseen = 0;
+  say(NOTICE_RED "You were noticed: the pact fails the quest");
+  run_out();
+}
+
+/* Whether Hunted keeps monsters out of `area`, Base Camp: elite.c's chase asks. */
+int rf_pact_safe_area(u32 area) {
+  u16 camp;
+  return hunted && map_areas(&camp) && area == camp;
+}
+
+/* The pact's share of the monster boosts (monsters.c). */
+static void boost(u8 *m, u32 slot, rf_boost *b) {
+  rf_boost_by(&b->hp, hp_up);
+  rf_boost_by(&b->attack, atk_up);
+  if (state == SEALED && quest_seen) {
+    /* Break's health, taken off its monster for the whole quest. */
+    for (u32 k = 0; k < OFFERS; k++) {
+      if (((sealed >> k) & 1) && offer[k].penalty == BREAK && m[EM_ID] == break_em) b->less = break_less;
+    }
+    if (breaking && !closing && !quest_seen[Q_STATE]) watch_break(m);
+  }
+  if (hunted && state == SEALED && quest_seen && !quest_seen[Q_STATE]) hunt(m, slot);
+  /* Not while the sealing shows: the clock is held then, and would be put back. */
+  if (unseen && state == SEALED && !closing && quest_seen && !quest_seen[Q_STATE]) watch(m);
+  /*
+   * Capture or nothing: a large monster that was alive and is dead (a
+   * captured one keeps its health) loses the jackpot, while the quest is
+   * under way.
+   */
+  if (jackpot != CAPTURE_ONLY || state != SEALED || !quest_seen || slot >= 32) return;
+  if (rf_monster_is_new(slot)) seen_alive &= ~BIT(slot);
+  if (*(s16 *)(m + HP) > 0) seen_alive |= BIT(slot);
+  else if ((seen_alive & BIT(slot)) && !quest_seen[Q_STATE]) lose_jackpot(quest_seen);
+}

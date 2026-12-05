@@ -1,0 +1,374 @@
+/*
+ * Reading the quest (included by pact.c): the loaded quest file, its supplies,
+ * monsters and rewards, the hunter's pouch and blade, and the items a quest
+ * ties its rewards to.
+ */
+/* A pointer into the PSP's user memory, aligned for its words. */
+static int valid(const void *p) {
+  const u32 a = (u32)p;
+  return a >= 0x08800000 && a < 0x0a000000 && !(a & 3);
+}
+
+static int game_task_loaded(void) {
+  const u32 *name = (const u32 *)(rf_game_task + 0x20);
+  return name[0] == 0x656d6167 && name[1] == 0x7361745f; /* "game_tas" */
+}
+
+/* The loaded quest file, if it's there. */
+/* An offset into the loaded quest file. */
+static int in_file(u32 off) { return off >= 0x80 && off < QUEST_BYTES; }
+
+static u8 *header_of(u8 *q) {
+  u8 *header = *(u8 **)(q + Q_HEADER);
+  return valid(header) ? header : 0;
+}
+
+/* The supply box's list: { u16 item, u16 amount } up to an item of 0. */
+#define MAX_SUPPLIES 64
+static u16 *supplies(u8 *header) {
+  const u32 at = *(u32 *)(header + H_SUPPLIES);
+  return at >= 0x80 && at < 0x10000 && !(at & 3) ? (u16 *)(header + at) : 0;
+}
+
+static int in_supplies(u8 *header, u32 item) {
+  u16 *s = supplies(header);
+  for (u32 k = 0; s && k < MAX_SUPPLIES && s[0]; k++, s += 2) {
+    if (s[0] == item) return 1;
+  }
+  return 0;
+}
+
+/* Whether the quest has a large monster: its tables (16 bytes, until a u16 0) list them. */
+static int has_large(u8 *header) {
+  const u32 at = *(u32 *)(header + H_LARGE);
+  if (at < 0x80 || at >= 0x10000 || (at & 3)) return 0;
+  const u8 *table = header + at;
+  for (u32 t = 0; t < 8 && *(const u16 *)table; t++, table += 16) {
+    const u32 data = *(const u32 *)(table + 12);
+    if (data < 0x80 || data >= 0x10000 || (data & 1)) continue;
+    const u8 *m = header + data;
+    for (u32 k = 0; k < 8 && *(const u16 *)m != 0xffff; k++, m += 60) {
+      if (*(const u16 *)m) return 1;
+    }
+  }
+  return 0;
+}
+
+/* The quest's main reward table, if it has one. */
+static u8 *main_table(u8 *q) {
+  u8 *t = *(u8 **)(q + Q_TABLES);
+  if ((u32)t < 0x08800000 || (u32)t >= 0x0a000000 || ((u32)t & 1)) return 0;
+  for (u32 k = 0; k < MAX_TABLES && *(u16 *)t != 0xffff; k++, t += TABLE_BYTES) {
+    if (*(u16 *)t == TABLE_MAIN) return t;
+  }
+  return 0;
+}
+
+static int capturable(u32 em) { return em < 96 && (rf_pact_capturable[em >> 3] >> (em & 7)) & 1; }
+
+/* Whether every large monster the quest's tables list can be captured. */
+static int all_capturable(u8 *header) {
+  const u32 at = *(u32 *)(header + H_LARGE);
+  if (at < 0x80 || at >= 0x10000 || (at & 3)) return 0;
+  const u8 *table = header + at;
+  for (u32 t = 0; t < 8 && *(const u16 *)table; t++, table += 16) {
+    const u32 data = *(const u32 *)(table + 12);
+    if (data < 0x80 || data >= 0x10000 || (data & 1)) continue;
+    const u8 *m = header + data;
+    for (u32 k = 0; k < 8 && *(const u16 *)m != 0xffff; k++, m += 60) {
+      if (*(const u16 *)m && !capturable(*(const u16 *)m)) return 0;
+    }
+  }
+  return 1;
+}
+
+/* The colour `sharpness` is on the hunter's weapon's bar. */
+static u32 colour(u8 *hunter, s32 sharpness) {
+  return ((u32(*)(u8 *, s32))rf_pact_level_fn[0])(hunter, sharpness) & 0xff;
+}
+
+/* Whether the hunter's weapon has sharpness, and the level function was found. */
+static int blade(u8 *hunter) { return hunter && rf_pact_level_fn[0] && hunter[WEAPON_KIND] == MELEE; }
+
+/* The most sharpness may be and still be below colour `below`: the top of the colour under it. */
+static s16 top_below(u8 *hunter, u32 below) {
+  s32 lo = 0, hi = *(s16 *)(hunter + SHARPNESS_MAX);
+  if (hi < 0) hi = 0;
+  while (lo < hi) { /* colour rises with sharpness; colour(lo) < below */
+    const s32 mid = (lo + hi + 1) / 2;
+    if (colour(hunter, mid) < below) lo = mid;
+    else hi = mid - 1;
+  }
+  return (s16)lo;
+}
+
+/* Whether the quest's large monster tables list `em`. */
+static int lists_large(u8 *header, u32 em) {
+  const u32 at = *(u32 *)(header + H_LARGE);
+  if (at < 0x80 || at >= 0x10000 || (at & 3)) return 0;
+  const u8 *table = header + at;
+  for (u32 t = 0; t < 8 && *(const u16 *)table; t++, table += 16) {
+    const u32 data = *(const u32 *)(table + 12);
+    if (data < 0x80 || data >= 0x10000 || (data & 1)) continue;
+    const u8 *m = header + data;
+    for (u32 k = 0; k < 8 && *(const u16 *)m != 0xffff; k++, m += 60) {
+      if (*(const u16 *)m == em) return 1;
+    }
+  }
+  return 0;
+}
+
+/*
+ * The quest map's areas: how many it lists, and its first, the Base Camp.
+ * 0 where Hunted's externs weren't found, or the map has no list.
+ */
+static u32 map_areas(u16 *camp) {
+  if ((u32)rf_pact_hunt < 2) return 0;
+  u8 *manager = *rf_pact_stage_manager;
+  if (!valid(manager)) return 0;
+  const u32 map = *(u32 *)(manager + STAGE_MAP);
+  if (!map || map >= MAPS) return 0;
+  const u8 *list = rf_pact_stage_lists + map * 8;
+  const u16 *stages = *(u16 *const *)list;
+  const u32 n = *(const u32 *)(list - 4);
+  if ((u32)stages < 0x08800000 || (u32)stages >= 0x0a000000 || n > 32) return 0;
+  *camp = stages[0];
+  return n;
+}
+
+/* Whether any large monster the quest's tables list isn't a fortress siege's. */
+static int has_follower(u8 *header) {
+  const u32 at = *(u32 *)(header + H_LARGE);
+  if (at < 0x80 || at >= 0x10000 || (at & 3)) return 0;
+  const u8 *table = header + at;
+  for (u32 t = 0; t < 8 && *(const u16 *)table; t++, table += 16) {
+    const u32 data = *(const u32 *)(table + 12);
+    if (data < 0x80 || data >= 0x10000 || (data & 1)) continue;
+    const u8 *m = header + data;
+    for (u32 k = 0; k < 8 && *(const u16 *)m != 0xffff; k++, m += 60) {
+      const u32 em = *(const u16 *)m;
+      if (em && em != 7 && em != 50 && em != 55) return 1;
+    }
+  }
+  return 0;
+}
+
+/*
+ * Whether the quest can be won without a large monster: a delivery (but one
+ * time over wins can't be failed by it), or a slaying of something none of
+ * its large monsters is. Hunts name their monster in the header only.
+ */
+static int sneakable(u8 *header, u32 kinds) {
+  if (header[H_TYPE] == DELIVERY) return (kinds & NEEDS_DELIVERY) != 0;
+  if (header[H_TYPE] != SLAY || *(u32 *)(header + H_OBJECTIVES) != OBJECTIVE_MONSTER) return 0;
+  for (u32 k = 0; k < 2; k++) {
+    const u8 *o = header + H_OBJECTIVES + k * 8;
+    if (*(const u32 *)o == OBJECTIVE_MONSTER && lists_large(header, *(const u16 *)(o + 4))) return 0;
+  }
+  return 1;
+}
+/*
+ * The supply box's key items, which No supply box leaves: the quest's item
+ * objectives, the Paw Passes, and the siege weapons' shot. (A delivery whose
+ * item is in the box is a gathering quest, which No supply box isn't for.)
+ */
+#define PAW_PASS 927
+#define LIMITED_PAW_PASS 928
+#define BALLISTA_S 873
+#define CANNON_S 874
+static int key_item(u8 *header, u32 item) {
+  if (item == PAW_PASS || item == LIMITED_PAW_PASS || item == BALLISTA_S || item == CANNON_S) return 1;
+  for (u32 k = 0; k < 2; k++) {
+    const u8 *o = header + H_OBJECTIVES + k * 8;
+    if (*(const u32 *)o == OBJECTIVE_ITEM && *(const u16 *)(o + 4) == item) return 1;
+  }
+  return 0;
+}
+
+/*
+ * Whether the supply box has something No supply box would take. Not where
+ * the game hands out supplies later (SupplyCond) and the box has key items:
+ * keeping them moves them up the list, and which part of it comes later
+ * isn't known.
+ */
+static int has_supplies(u8 *header) {
+  u16 *s = supplies(header);
+  int take = 0, keep = 0;
+  for (u32 k = 0; s && k < MAX_SUPPLIES && s[0]; k++, s += 2) {
+    if (key_item(header, s[0])) keep = 1;
+    else take = 1;
+  }
+  return take && !(keep && header[H_SUPPLY_COND]);
+}
+
+/*
+ * The supply box's slots `{ item, amount }` up to `slots` (or, with
+ * `to_end`, an item of 0), the key items kept in order at the front and the
+ * rest emptied; returns how many were kept.
+ */
+static u32 keep_key_items(u8 *header, u16 *s, u32 slots, int to_end) {
+  u32 kept = 0, k = 0;
+  for (; k < slots && (!to_end || s[k * 2]); k++) {
+    if (!s[k * 2] || !key_item(header, s[k * 2])) continue;
+    s[kept * 2] = s[k * 2];
+    s[kept * 2 + 1] = s[k * 2 + 1];
+    kept++;
+  }
+  for (u32 j = kept; j < k; j++) s[j * 2] = s[j * 2 + 1] = 0;
+  return kept;
+}
+
+/* Whether the pouch at `at` (u16-aligned) holds what the save's does. */
+static int same_pouch(const u16 *at) {
+  const u16 *b = (const u16 *)(save + SAVE_POUCH);
+  for (u32 k = 0; k < POUCH_SLOTS * 2; k++) {
+    if (at[k] != b[k]) return 0;
+  }
+  return 1;
+}
+/*
+ * The pouch the game uses in the quest: the hunter's copy at +0x568, if it
+ * holds what the save's does; else 0 (a disc where it's elsewhere).
+ */
+static u16 *live_pouch(u8 *hunter) {
+  if (!save || !hunter) return 0;
+  u16 *at = (u16 *)(hunter + HUNTER_POUCH);
+  return same_pouch(at) ? at : 0;
+}
+
+/* How many of the pouch's slots hold something. */
+static u32 pouch_items(void) {
+  const u32 *p = (const u32 *)(save + SAVE_POUCH);
+  u32 n = 0;
+  for (u32 k = 0; k < POUCH_SLOTS; k++) n += (p[k] >> 16) != 0;
+  return n;
+}
+/* The filled slots the HUD's copy must match for Lost pouch to change it. */
+#define BAR_MATCH 3
+
+static u32 kinds_of(u8 *header) {
+  u32 k = NEEDS_TIME;
+  if (header[H_TYPE] != TREASURE && has_supplies(header)) k |= NEEDS_SUPPLIES;
+  if (has_large(header)) k |= NEEDS_LARGE;
+  if ((k & NEEDS_LARGE) && all_capturable(header)) k |= NEEDS_CAPTURE;
+  u16 camp;
+  /* Two areas are a camp and an arena: nowhere to follow to. */
+  if (has_follower(header) && map_areas(&camp) > 2) k |= NEEDS_ROAM;
+  if (header[H_TYPE] == DELIVERY && *(u16 *)(header + H_TARGET_NUM)) {
+    /* The gathering quests' Paw Pass Ticket comes in the box; they're won by time over too. */
+    if (in_supplies(header, *(u16 *)(header + H_TARGET_ID))) k &= ~NEEDS_TIME;
+    else k |= NEEDS_DELIVERY;
+  }
+  if ((k & NEEDS_ROAM) && header[H_SPAWN] == SPAWN_BASE_CAMP && sneakable(header, k)) k |= NEEDS_SNEAK;
+  /* The gathering pacts (tie_gathered has read the points). */
+  if (points) {
+    k |= NEEDS_GATHER;
+    if (quota >= QUOTA_LEAST) k |= NEEDS_QUOTA;
+  }
+  if (k & (NEEDS_LARGE | NEEDS_GATHER)) k |= NEEDS_FIELD;
+  return k;
+}
+
+static int find_break(u8 *q);
+static const char *penalty_name(u32 p);
+
+static u32 rank_band(u8 *header) {
+  const u32 rank = header[H_RANK];
+  return rank == 2 ? 1 : rank == 5 ? 2 : 0;
+}
+
+static void tie(u32 item) {
+  if (item && item < TIED_ITEMS) tied[item >> 5] |= 1u << (item & 31);
+}
+static int is_tied(u32 item) { return item < TIED_ITEMS && (tied[item >> 5] >> (item & 31)) & 1; }
+
+static int is_gathered(u32 item) { return item < TIED_ITEMS && (gathered[item >> 5] >> (item & 31)) & 1; }
+
+/* A gathering quest's own items: what the points on its map can give. */
+static void tie_gathered(u8 *header) {
+  for (u32 w = 0; w < TIED_ITEMS / 32; w++) gathered[w] = 0;
+  gathering = 0;
+  points = quota = 0;
+  u32 total = 0;
+  const u32 areas = *(u32 *)(header + H_GATHER_AREAS), tables = *(u32 *)(header + H_GATHER_ITEMS);
+  if (header[H_TYPE] != DELIVERY || header[H_MAP] >= GATHER_MAPS) return;
+  if (!in_file(areas) || (areas & 3) || !in_file(tables) || (tables & 3)) return;
+  for (u32 a = 0; a < rf_pact_areas[header[H_MAP]]; a++) {
+    u32 at = *(u32 *)(header + areas + a * 4);
+    if (at & 3) continue;
+    for (; in_file(at) && *(u32 *)(header + at) != 0xbf800000u; at += 24) {
+      const u32 left = *(u16 *)(header + at + NODE_COUNT);
+      if (points < MAX_POINTS) {
+        point[points++] = header + at;
+        if (left < NODE_ENDLESS) total += left;
+      }
+      const u32 table = tables + (*(u16 *)(header + at + 16) & 0x7fff) * 4;
+      if (!in_file(table)) continue;
+      u32 i = *(u32 *)(header + table);
+      if (i & 1) continue;
+      for (u32 j = 0; j < 64 && in_file(i) && *(u16 *)(header + i) != 0xffff; j++, i += 4) {
+        const u32 item = *(u16 *)(header + i + 2);
+        if (!item || item >= TIED_ITEMS) continue;
+        gathered[item >> 5] |= 1u << (item & 31);
+        tie(item);
+        gathering = 1;
+      }
+    }
+  }
+  if (!gathering) points = 0;
+  else quota = (u16)(total * QUOTA_SHARE / 100 / 5 * 5);
+}
+
+/* Whether this card pays only what the gathering quest's points give, and pieces made from it. */
+static int only_gathered(void) { return gathering && from != FROM_ANY; }
+/* Whether the pool's item entry `v` is the quest's to pay. */
+static int item_fits(u32 v) {
+  const rf_entry e = entry(v);
+  if (e.amount > MOST_RARE && !piles && v >= span(band, 2)->first) return 0;
+  return only_gathered() ? is_gathered(e.id) : is_tied(e.id);
+}
+
+/*
+ * What the quest is about: what its large monsters drop at its rank, and
+ * what its own reward tables give, as the shuffles left them. A Tigrex hunt
+ * pays Tigrex parts, where the pool has any that fit (pick()).
+ */
+static void tie_quest(u8 *header) {
+  for (u32 w = 0; w < TIED_ITEMS / 32; w++) tied[w] = own[w] = 0;
+  tie_gathered(header);
+  piles = gathering;
+  /* A slaying of something else isn't about the large monster that happens to be there. */
+  const int hunt = header[H_TYPE] != DELIVERY && !sneakable(header, 0);
+  const u32 at = *(u32 *)(header + H_LARGE);
+  if (in_file(at) && !(at & 3)) {
+    const u8 *table = header + at;
+    for (u32 t = 0; t < 8 && *(const u16 *)table; t++, table += 16) {
+      const u32 data = *(const u32 *)(table + 12);
+      if (!in_file(data) || (data & 1)) continue;
+      const u8 *m = header + data;
+      for (u32 k = 0; k < 8 && *(const u16 *)m != 0xffff; k++, m += 60) {
+        const u32 em = *(const u16 *)m;
+        if (!em || em >= SPECIES) continue;
+        const rf_span *s = (const rf_span *)rf_pact_drops + band * SPECIES + em;
+        const u16 *items = (const u16 *)(rf_pact_drops + BANDS * SPECIES * sizeof(rf_span));
+        for (u32 j = 0; j < s->count; j++) {
+          const u32 item = items[s->first + j] & ~OWN;
+          tie(item);
+          if (hunt && (items[s->first + j] & OWN)) own[item >> 5] |= 1u << (item & 31);
+        }
+      }
+    }
+  }
+  const u32 rewards = *(u32 *)(header + H_REWARDS);
+  if (!in_file(rewards) || (rewards & 3)) return;
+  const u8 *t = header + rewards;
+  for (u32 k = 0; k < MAX_TABLES && *(const u16 *)t != 0xffff; k++, t += TABLE_BYTES) {
+    const u32 items = *(const u32 *)(t + 4);
+    if (!in_file(items) || (items & 1)) continue;
+    /* { u16 chance, u16 item, u16 amount }, until a chance of 0xFFFF */
+    const u16 *i = (const u16 *)(header + items);
+    for (u32 j = 0; j < 64 && in_file(items + j * 6 + 6) && i[0] != 0xffff; j++, i += 3) {
+      tie(i[1]);
+    }
+  }
+}

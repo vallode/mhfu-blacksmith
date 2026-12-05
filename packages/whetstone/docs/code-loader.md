@@ -467,10 +467,10 @@ walk in the interpreter.
 
 ## Hunter's Pact
 
-randomfu's `packages/randomfu/blob/pact.c` on hooks 0, 1, 2 and 4, with
-`monsters.c`, and a reward pool made per seed (`pactPool` in
-`packages/randomfu/src/patches/pact.ts`, handed to `applyMods` as a
-`LoaderFeature`), linked in as
+`blob/pact.c` (with the parts it includes, `blob/pact-*.c`) on hooks 0, 1,
+2 and 4, with `monsters.c`, and a reward pool made per seed (`pactPool` in
+`src/patches/pact-pool.ts`; `pactFeature` in `src/patches/pact.ts` hands it
+to `applyMods` as a `LoaderFeature`), linked in as
 `rf_pact_pool` (`linkBlob`'s `data`).
 
 - **Quest start.** Hook 0 sees a new quest when hook 2 saw `game_task`
@@ -556,7 +556,7 @@ randomfu's `packages/randomfu/blob/pact.c` on hooks 0, 1, 2 and 4, with
   quest left unfinished never reaches the hook, and the next quest forgets
   the pact.
 
-`packages/randomfu/test/pact.test.ts` runs it in the interpreter against a fake quest, HUD,
+`packages/whetstone/test/pact-*.test.ts` run it in the interpreter against a fake quest, HUD,
 hunter, pad, printer and save.
 
 ## Elite monsters
