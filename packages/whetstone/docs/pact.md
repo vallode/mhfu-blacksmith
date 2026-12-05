@@ -50,6 +50,7 @@ quest. Page 3's fail conditions have room for one more line only.
 | Deliver 50% more / twice as many     | 2/3    |
 | Hunted: monsters follow you          | 2      |
 | Unseen: being noticed fails          | 2      |
+| Break a part, or fail                | 2      |
 
 Hunted keeps every large monster in the quest after the hunter: it knows of
 them without seeing them, comes to their area, quicker on the way, and stays
@@ -64,6 +65,16 @@ without one: a delivery (not a gathering quest) or a slaying of other
 monsters, with a large monster about, starting in Base Camp, on a map of
 more than a camp and one area. No window holds it with Hunted, monsters'
 health or attack, or Capture or nothing.
+
+Break names a part of the monster to break; the hunt can't complete until
+it is, and a monster slain or captured with it whole fails the quest, as
+time over does. It also takes up to 25% of the monster's health. It's only
+offered on a hunt or capture of one monster, for a part whose break takes at
+most half its health as it spawned, and the health taken off never goes past
+that: a part breaks after a few flinches, each a set amount of damage to it,
+and that damage is health too. Breaks that need dragon damage, low health or
+an event aren't asked for, nor are Shogun Ceanataur's shells or severed
+tails. No window holds it with monsters' health.
 
 Two of the same kind (health +30% and +60%) are never offered together,
 and only penalties that mean something for the quest are, read from the

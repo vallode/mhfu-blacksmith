@@ -37,6 +37,7 @@ import {
   WINDOW_SIGNATURE,
 } from "../src/patches/hud-text.js";
 import { PAUSE_AT, UNPAUSE_AT, type PauseSites } from "../src/patches/photo.js";
+import { encodePartBreaks, type PartBreak } from "../src/game/part-breaks.js";
 import { Rng } from "../src/rng.js";
 import { Cpu } from "./mips-cpu.js";
 
@@ -144,6 +145,9 @@ type Printed = { x: number; y: number; raw: string; text: string };
 /** What each frame printed, where, with its codes: by the lines `frame` returned. */
 const PRINTED = new WeakMap<string[], Printed[]>();
 
+/** The parts Break may ask for in the next quests built. */
+let partBreakList: PartBreak[] = [];
+
 function quest(
   pool: PactPool = POOL,
   capturable: number[] = [LARGE],
@@ -161,6 +165,7 @@ function quest(
     rf_pact_pool: encodePactPool(pool),
     rf_pact_materials: encodePieceMaterials(pool),
     rf_pact_areas: encodeMapAreas(),
+    rf_pact_breaks: encodePartBreaks(partBreakList),
     rf_pact_capturable: encodeCapturable(capturable),
     rf_pact_levels: levels,
     rf_pact_drops: drops,
@@ -3417,4 +3422,80 @@ test("Unseen waits for the sealing to end before it fails the quest", () => {
   // Once the cards are gone it breaks, and the clock stays run down.
   for (let k = 0; k < 100; k++) q.frame();
   assert.equal(q.cpu.u32(QUEST + 0x10), 1);
+});
+
+const BREAK = /^Break/;
+/** A hunt of one monster whose head (part 6) breaks on its second flinch, 300 damage each. */
+function breakQuest(q: Quest, n: number, hp: number) {
+  q.setUpQuest(90000 + n);
+  // The quest object's goals: a hunt of one, which alone completes it.
+  for (const at of [0x728, 0x738]) q.cpu.load(QUEST + at, [0x11, LARGE | (1 << 16), 0, 0]);
+  q.cpu.setU8(QUEST + 0x67c, 1);
+  q.cpu.setU8(QUEST + 0x5c2 + LARGE, 0);
+  const m = q.monster(0, hp, 1.5);
+  q.cpu.setU16(m + 0x580 + 6 * 8, 300);
+  q.settle();
+  return { m, list: offers(q.frame()) };
+}
+
+function breaking(hp: number) {
+  partBreakList = [{ emId: LARGE, bit: 1, flinches: 2, all: false, parts: [6], name: "head" }];
+  const q = quest();
+  partBreakList = [];
+  let n = 1;
+  let at = breakQuest(q, n, hp);
+  while (!at.list.some(penalty(BREAK))) {
+    assert.ok(++n < 300, "offered");
+    at = breakQuest(q, n, hp);
+  }
+  return { q, ...at };
+}
+
+test("Break adds the part as a goal and takes health off, and the part broken keeps the quest", () => {
+  const { q, m, list } = breaking(3000);
+  assert.equal(list.find(penalty(BREAK))!.penalty, "Break head or fail, -25% HP");
+  assert.ok(!list.some(penalty(/^Monsters' health/)));
+  take(q, penalty(BREAK));
+  q.frame();
+  assert.equal(q.cpu.u32(QUEST + 0x730), 0x4014);
+  assert.equal(q.cpu.u32(QUEST + 0x734), LARGE | (1 << 16));
+  assert.equal(q.cpu.u32(QUEST + 0x740), 0x4014);
+  assert.equal(q.cpu.u8(QUEST + 0x67c), 2);
+  assert.equal(q.cpu.u16(m + 0x41e), 2250);
+  assert.equal(q.cpu.u16(m + 0x2e4), 2250);
+  const time = q.cpu.u32(QUEST + 0x10);
+  q.cpu.setU8(QUEST + 0x5c2 + LARGE, 2);
+  q.cpu.setU16(m + 0x2e4, 0);
+  for (let k = 0; k < 60; k++) q.frame();
+  assert.equal(q.cpu.u32(QUEST + 0x10), time);
+});
+
+test("Break fails the quest when its monster falls with the part whole", () => {
+  const { q, m } = breaking(3000);
+  take(q, penalty(BREAK));
+  q.frame();
+  const time = q.cpu.u32(QUEST + 0x10);
+  q.cpu.setU16(m + 0x2e4, 0);
+  q.frame();
+  assert.equal(q.cpu.u32(QUEST + 0x10), time, "a moment's grace");
+  let lines: string[] = [];
+  for (let k = 0; k < 30; k++) lines = q.frame();
+  assert.ok(
+    lines.some((l) => /fell unbroken/.test(l)),
+    "said while the HUD is up",
+  );
+  assert.equal(q.cpu.u32(QUEST + 0x10), time);
+  for (let k = 0; k < 70; k++) q.frame();
+  assert.equal(q.cpu.u32(QUEST + 0x10), 1);
+});
+
+test("Break takes only the health its part can spare, and isn't offered without room", () => {
+  const { q, m } = breaking(1300);
+  take(q, penalty(BREAK));
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x41e), 1209, "7%: the part's 600 stays within half");
+  partBreakList = [{ emId: LARGE, bit: 1, flinches: 2, all: false, parts: [6], name: "head" }];
+  const small = quest();
+  partBreakList = [];
+  for (let n = 1; n < 100; n++) assert.ok(!breakQuest(small, n, 1199).list.some(penalty(BREAK)));
 });
