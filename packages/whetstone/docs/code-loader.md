@@ -226,7 +226,8 @@ and the "96 − used" count are bounded at 95 (`KEPT_CARDS`), so the game leaves
 it alone. It's at the same offset whatever features a build has, so what
 features keep there carries over to a disc from another seed or settings.
 `rf_init` checks its magic (`RFS1`) before any feature's init and
-clears the slot when it isn't there (old Guild Card bytes, or a first load);
+clears the slot when it isn't there (old Guild Card bytes, or a first load), marking the
+[welcome window](start-menu.md#welcome-window) due;
 a new character's memset clears it too. Its first word stays 0, the magic
 is the second: the game takes a slot whose first halfword isn't 0 as a
 received card, so on a disc without the loader the slot reads as empty, not

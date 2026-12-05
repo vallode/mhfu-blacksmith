@@ -35,6 +35,39 @@ The menu entry has been played in PPSSPP on EU, in the village. The game's
 help bar for the placeholder is empty, so the entry clears it
 (`docs/code-loader.md`).
 
+## Welcome window
+
+Not an option: on every disc with the START menu entry, the first time a save
+is played with Whetstone (a new hunter, or a save copied over from the
+unmodified game), a window opens over the town once it has faded in. It says
+what Whetstone is and where its settings are (START, then Whetstone), with
+the disc's Whetstone version and the close button at its foot. Confirm, back or
+START closes it; the hunter keeps still while it shows. It opens once a save:
+closing it marks the save, so it stays shut once the game has been saved.
+It's drawn like the harvest card, in the frame of the game's help bar.
+
+How it knows (`blob/intro.c`, `src/patches/intro.ts`):
+
+- Whetstone's save data (`docs/code-loader.md`, "Save data") gets a byte,
+  `intro`: `rf_init` sets it due when it sets the data up, which is when the
+  save has none (a new character's memset, or a save from a disc without the
+  loader). A save that had the data before the byte has a 0 there, which
+  `intro.c` takes as seen, so a hunter already playing Whetstone isn't shown
+  it. Closing the window sets it seen.
+- It's drawn on a call of hook 8: the town HUD's update (EU 0x0883433C on)
+  draws its layers every frame, each from a call with the HUD in `$a0`
+  (`move $a0, $s1` in the delay slot): layer 10 (0x08834664), which draws the
+  village START menu (hook 8's village draw site is in it), then layer 11
+  (0x088346D8), whose call (EU 0x088343DC) is this one's. `intro.ts` finds
+  layer 10 from the menu's draw site, its one call, and the call after it,
+  checking layer 11 sets the HUD's layer to 11 first.
+- It waits for 45 frames of calm in a row: the town's HUD drawn, the village
+  START menu shut (HUD `+0x111D`) and the pad's input lock (`+0x17`) clear,
+  which the game's dialogues, shops and menus set. So it waits out the
+  fade-in and a new hunter's first talks. While it shows it sets the lock
+  itself and reads the buttons on the pad hook, as the Guild perks' chart
+  does, until every button is up after it closes.
+
 ## Button icons
 
 **Button icons** (`mods.buttonIcons`, `src/patches/button-icons.ts`)

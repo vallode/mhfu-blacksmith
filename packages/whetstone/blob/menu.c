@@ -66,6 +66,9 @@ void rf_add_setting(const struct rf_setting *setting) {
   if (count < MAX_SETTINGS && setting && setting->count) settings[count++] = setting;
 }
 
+/* How many settings the window has: none, and the menu has no Whetstone entry (intro.c). */
+u32 rf_menu_settings(void) { return count; }
+
 static const char label[] = "Whetstone";
 
 /* Whether the menu still has the entry open (the game can close it under us). */
