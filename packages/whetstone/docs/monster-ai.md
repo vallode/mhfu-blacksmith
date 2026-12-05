@@ -398,7 +398,9 @@ inside an if-block doesn't end the script; a dump that stops at the first
   `51 00`, moves underground with 2.3, 2.4 and 2.27-2.29 and surfaces with
   2.2.
 - Cephadrome and Cephalos (one `game_task` root) dive with 2.16, mostly
-  outside choices, so nothing is weighted for them.
+  outside choices, so nothing is weighted for them. How far a Cephalos is
+  from the hunter decides whether it swims off
+  ([Liver of Legend!](quests.md#liver-of-legend)).
 
 The classifier walks each choice entry's body, following `81`, `82`, `0F`
 and `17` into sub-scripts with a stack of the posture guards it's under,

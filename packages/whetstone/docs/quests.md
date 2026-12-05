@@ -34,6 +34,54 @@ Tried in PPSSPP on EU at the Village Chief with "Key Quest!" in the same
 corner; the star itself hasn't been seen in game yet. Not yet tried: the
 Guild's counters, and JP.
 
+## Liver of Legend!
+
+`quests.liverOfLegend` (on by default; off in randomfu) eases the Village 2★
+Liver of Legend! (quest 10117, deliver 3 Piscine Livers), which Cephalos
+carve:
+
+- It's no longer a key quest: the 2★ Urgent Quest needs the other three
+  (10105, 10110 and 10111). The Guild's 3★ Liver of Legend! (1018) was never
+  one.
+- Cephalos come at the hunter from any distance rather than swimming off to
+  other sand. This is every Cephalos, on every quest; Cephadrome is unchanged.
+- Cephalos carve twice (once in the game), or as often as a randomizer left
+  it if that's more.
+
+It's all data (`src/patches/liver-of-legend.ts`). What it found (EU; the same
+data on US, JP and FUC):
+
+- Key quests aren't read from the quest type's key bit (bit 26). An Urgent
+  Quest shows once every quest of a hard-coded list is cleared:
+  `keys_cleared(hub, star)` (`game_sub`, EU 0x09C1A820) takes the star's list
+  from one of two EBOOT tables of eleven pointers (Guild EU 0x089B1EE8,
+  Village EU 0x089B1F14) and walks it with `quest_cleared` until a 0;
+  `lobby_task` reads the same tables for the boards. Village 2★'s list is
+  10105, 10110, 10111, 10117, 0, so Whetstone writes 0 over 10117. The key
+  bit is cleared too, in the quest file and its board record, for
+  [Key quests](#key-quests) and the Guild perks' key quest count.
+- Op `83 00 N` in a monster's AI picks one of N + 1 cases by the distance to
+  its target against N thresholds (monster `+0x648`), nearest first; with no
+  target, or past the last threshold, it takes the last case, and a negative
+  threshold counts as passed. `bands(monster, set)` (EU 0x09AC73B0) copies
+  them from `emChunk +0xA0 + set × 0x20`. Every action start loads set 0,
+  and nine of Cephalos's and Cephadrome's group 0 actions load set 1.
+  Cephalos's set 0 is 300, 700, 2500 and 4000; set 1 is all -1, so while it's
+  loaded every distance reads as the farthest.
+- Cephalos and Cephadrome share an AI root. In the sand (`j81[4]` calm,
+  `j81[5]` enraged) every choice but one aims at the target (`13`) and swims
+  at it (action 2.3) to attack. The other, action 2.10, swims to the area's
+  next sand point after the nearest (a list per species at `emChunk` pointer
+  0's `+8`) and surfaces there. The farthest case takes it 24 times in 32 and
+  a ranged move (2.14) the rest; the two nearest take it 0 to 4 times in 32.
+- Whetstone sets Cephalos's last two thresholds, in both sets, to 1,000,000:
+  past 700 it chooses as at mid range, which swims off 6 times in 32 calm and
+  8 enraged. Cephadrome's bands are its own.
+- A body carve spot's count is the u8 at `+0x2A` of the monster's 52-byte
+  `bodytailshiny` row in `game_sub` (mhfu-extract `monsters/rewards.ts`).
+
+Not yet seen in game.
+
 ## Endless hunts
 
 `quests.endless` adds an endless hunt to the Guild's boards for each rank:

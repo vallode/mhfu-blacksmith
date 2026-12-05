@@ -1728,6 +1728,7 @@ const OWN_DEFAULTS: Partial<Record<keyof WhetstoneSettings, boolean | number | s
   "camera.target": "off",
   "guild.perks": false,
   "quests.endless": false,
+  "quests.liverOfLegend": false,
 };
 
 /**

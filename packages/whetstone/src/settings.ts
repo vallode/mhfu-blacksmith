@@ -49,6 +49,7 @@ export interface WhetstoneSettings {
   "pact.enabled": boolean;
   "quests.keyLabel": boolean;
   "quests.endless": boolean;
+  "quests.liverOfLegend": boolean;
   "rewards.sendAll": boolean;
   "smithy.improvePips": boolean;
   "smithy.weaponTree": boolean;
@@ -499,6 +500,19 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     points: [
       "A two-minute break after each kill, with supplies early on",
       "End Quest between hunts keeps it all; three faints, Time Over or leaving mid-fight keep a third",
+    ],
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "quests.liverOfLegend",
+    section: "Key quests",
+    label: "Easier Liver of Legend!",
+    help: "The Village 2★ delivery of Piscine Livers stops being a chore.",
+    points: [
+      "It's no longer a key quest: the 2★ Urgent Quest needs the other three",
+      "Cephalos come at you from any distance instead of swimming off to other sand, on every quest",
+      "Cephalos carve twice",
     ],
     type: { kind: "boolean" },
     default: true,
