@@ -25,7 +25,7 @@ const QUEST = 0x09b20000;
 const RECORD = 0x09b21000;
 const SPAWN_RECORD = 0x09a7b000;
 /** `struct rf_save_data`'s at_ease (`blob/rf.h`). */
-const AT_EASE = SAVE + 0x666e0 + 0x856;
+const AT_EASE = SAVE + 0x666e0 + 0x857;
 
 const EXTERNS = {
   ...PERKS_OFF,

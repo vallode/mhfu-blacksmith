@@ -78,7 +78,7 @@ const DOWN = 0x40;
 const LEFT = 0x80;
 const UP = 0x10;
 const TRIANGLE = 0x1000;
-const AT_EASE = SAVE + 0x666e0 + 0x856;
+const AT_EASE = SAVE + 0x666e0 + 0x857;
 
 /** A Hall whose cleared-quest answer comes from `cleared`, and the reward hook's stub. */
 function hall({ gates = true, board = false, vitals = false } = {}) {

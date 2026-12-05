@@ -41,6 +41,7 @@ export interface WhetstoneSettings {
   "hud.monsterHp": "off" | "painted" | "always";
   "hud.damageNumbers": "off" | "total" | "split";
   "hud.attackHitboxes": boolean;
+  "hud.sharpnessEdge": boolean;
   "hud.silhouette": "off" | "white" | "blue" | "green" | "gold" | "red";
   "hud.size": "100" | "75" | "50";
   "hud.minimapSize": "100" | "75" | "50";
@@ -62,6 +63,7 @@ export interface WhetstoneSettings {
   "guild.perks": boolean;
   "hall.meals": boolean;
   "hall.equipment": boolean;
+  "hall.smithy": boolean;
   "monsterList.bestiary": boolean;
   "boot.skip": "normal" | "title" | "village";
 }
@@ -402,6 +404,15 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     default: "off",
   },
   {
+    key: "hud.sharpnessEdge",
+    section: "HUD",
+    label: "Sharpness edge",
+    help: "The cutting edge of the quest's blade shows how much of the current sharpness colour is left. It drains from the tip as you hit, and starts full again in the colour below.",
+    inGame: true,
+    type: { kind: "boolean" },
+    default: false,
+  },
+  {
     key: "hud.size",
     section: "HUD",
     label: "HUD size",
@@ -578,6 +589,14 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     section: "Guild Hall",
     label: "Change Equipment in the hall",
     help: "The Gathering Hall's Item Box gets the house's Change Equipment, so weapon and armor can be changed without going home.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "hall.smithy",
+    section: "Guild Hall",
+    label: "Smithy in the hall",
+    help: "The crate at the front of the Gathering Hall, by the big table, opens the smithy's menu (Weaponcraft, Armorcraft, Decorations) so you can craft and improve without going to the village. Its button prompt reads as the Item Box's. The hall's Item Box is as it was.",
     type: { kind: "boolean" },
     default: true,
   },

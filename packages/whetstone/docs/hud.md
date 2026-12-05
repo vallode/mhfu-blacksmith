@@ -245,6 +245,20 @@ menu turns it on or off.
 How it draws is in `docs/code-loader.md` ("Hunter silhouette"), and what it
 found in the game in `src/patches/silhouette.ts`.
 
+## Sharpness edge
+
+`hud.sharpnessEdge` ("Sharpness edge" in the START menu), after Monster Hunter
+Wilds: in a quest, the cutting edge of the HUD's blade shows how much of the
+current sharpness colour is left. It's in that colour, drains from the tip as
+hits wear the weapon, and starts full again in the colour below. Only a
+Blademaster has it, and it hides and shrinks with the blade.
+
+The blob (`blob/sharpness-edge.c`) fills over the sprite's edge, and the
+outline under it, after the game draws the blade. It asks the game's own routine which colour a sharpness is,
+and searches it for where the current colour starts and ends under the bar's
+length (`hunter+0x60C`), so each weapon's curve and Sharpness+1 count. See
+`src/patches/sharpness-edge.ts`.
+
 ## Nodes on the map
 
 **Nodes on the map** (`mods.nodeMap`, randomfu only, `src/patches/node-map.ts`) draws a
