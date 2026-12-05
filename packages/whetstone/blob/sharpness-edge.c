@@ -29,12 +29,20 @@ __attribute__((weak)) void rf_add_setting(const struct rf_setting *setting);
 
 #define SPENT 0x383838
 
-/* The edge of the blade's sprite, hilt to tip, in screen pixels: its columns in each row. */
+#define OUTLINE 0x000000
+
+/*
+ * The edge of the blade's sprite, hilt to tip, in screen pixels: runs of
+ * columns with the rows the edge takes in them. The outline under it is drawn
+ * too: on a smaller HUD the sprite's rows and ours can round differently, and
+ * its edge showed under the bar.
+ */
 #define FROM 70
 #define TO 101
-static const struct row {
-  u8 x, end, y;
-} rows[] = {{70, 91, 38}, {70, 95, 37}, {90, 97, 36}, {95, 99, 35}, {97, 100, 34}, {99, 101, 33}};
+static const struct run {
+  u8 x, end, top, bottom;
+} runs[] = {{70, 90, 37, 39}, {90, 91, 36, 39},  {91, 95, 36, 38},  {95, 97, 35, 37},
+            {97, 99, 34, 36}, {99, 100, 33, 35}, {100, 101, 33, 34}};
 
 static u32 level_of(u8 *hunter, s32 sharpness) {
   return ((u32(*)(u8 *, s32))rf_edge_level_fn[0])(hunter, sharpness) & 0xff;
@@ -77,11 +85,13 @@ static void draw(u8 *hud) {
   const s32 span = top_below(hunter, max, level + 1) - from;
   /* Rounded up: the last point of a colour still shows. */
   const s32 end = FROM + (span > 0 ? ((left - from) * (TO - FROM) + span - 1) / span : 0);
-  for (u32 k = 0; k < sizeof rows / sizeof rows[0]; k++) {
-    const struct row *r = &rows[k];
+  for (u32 k = 0; k < sizeof runs / sizeof runs[0]; k++) {
+    const struct run *r = &runs[k];
     const s32 cut = end < r->x ? r->x : end < r->end ? end : r->end;
-    if (cut > r->x) fill(hud, r->x, r->y, cut - r->x, 1, rf_edge_colours[level]);
-    if (cut < r->end) fill(hud, cut, r->y, r->end - cut, 1, SPENT);
+    const s32 h = r->bottom - r->top;
+    if (cut > r->x) fill(hud, r->x, r->top, cut - r->x, h, rf_edge_colours[level]);
+    if (cut < r->end) fill(hud, cut, r->top, r->end - cut, h, SPENT);
+    fill(hud, r->x, r->bottom, r->end - r->x, 1, OUTLINE);
   }
 }
 

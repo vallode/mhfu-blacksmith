@@ -27,7 +27,6 @@ const HUNTER = 0x09310000;
 const FILL = 0x09320000;
 const LEVEL = 0x09330000;
 const COLOURS = 0x09340000;
-const DRAWN = 0x09350000;
 const BLADE = 0x09360000;
 const MENU = 0x09370000;
 /** `args` and `game` in `struct rf_menu` (`blob/rf.h`). */
@@ -50,7 +49,6 @@ function edge(sharpness: number, { max = 350, kind = 5, flags = 0, mode = 2 } = 
   cpu.fill(SAVE, 0x6af40, 0);
   cpu.fill(HUD, 0x2000, 0);
   cpu.fill(HUNTER, 0x2000, 0);
-  cpu.fill(DRAWN, 0x40, 0);
   cpu.setU32(HUD + 0x530, HUNTER);
   cpu.setU32(HUD + 0x1194, flags);
   cpu.setU8(HUNTER + 0x4e9, kind);
@@ -63,18 +61,21 @@ function edge(sharpness: number, { max = 350, kind = 5, flags = 0, mode = 2 } = 
     [0x24a2ffff, 0x0040082a, 0x0001100b, 0x24030064, 0x0043001b, 0x03e00008, 0x00001012],
   );
   for (let k = 0; k < 7; k++) cpu.setU32(COLOURS + k * 4, 0xff102030 + k);
-  // Adds the call's width (a3) to the spent pixels if its red (t1) is the spent grey, else to
-  // the filled ones, keeping that colour.
-  // lui v0; li v1, 0x38; bne t1, v1, +4; nop; lw v1, 4(v0); addu v1, a3; jr ra; sw v1, 4(v0)
-  // lw v1, 0(v0); addu v1, a3; sw v1, 0(v0); sw t1, 8(v0); sw t2, 12(v0); jr ra; sw t3, 16(v0)
-  cpu.load(
-    FILL,
-    [
-      0x3c020935, 0x24030038, 0x15230005, 0x00000000, 0x8c430004, 0x00671821, 0x03e00008,
-      0xac430004, 0x8c430000, 0x00671821, 0xac430000, 0xac490008, 0xac4a000c, 0x03e00008,
-      0xac4b0010,
-    ],
-  );
+  const reg = (k: number) => cpu.reg[k]! >>> 0;
+  let filled = 0;
+  let spent = 0;
+  let rgb: number[] = [];
+  // fill(hud, x, y, w, h, r, g, b, alpha): w in a3, h and the colour from t0.
+  cpu.native.set(FILL, () => {
+    const area = reg(7) * reg(8);
+    const colour = [reg(9), reg(10), reg(11)];
+    if (colour.every((c) => c === 0x38)) spent += area;
+    else if (colour.some((c) => c !== 0)) {
+      filled += area;
+      rgb = colour;
+    }
+    return 0;
+  });
   cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
   cpu.load(BLADE, [0x03e00008, 0]); // jr ra
   // struct rf_menu: the call's game routine and its arguments.
@@ -82,7 +83,6 @@ function edge(sharpness: number, { max = 350, kind = 5, flags = 0, mode = 2 } = 
   cpu.setU32(MENU + MENU_GAME, BLADE);
   cpu.setU32(MENU + MENU_ARGS, HUD);
   cpu.call(blob.symbols.get("rf_hook8")!, [MENU]);
-  const [filled, spent, ...rgb] = [0, 1, 2, 3, 4].map((k) => cpu.u32(DRAWN + k * 4));
   return { filled, spent, rgb };
 }
 
