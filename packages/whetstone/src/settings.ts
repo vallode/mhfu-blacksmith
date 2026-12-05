@@ -64,6 +64,7 @@ export interface WhetstoneSettings {
   "hall.meals": boolean;
   "hall.equipment": boolean;
   "hall.smithy": boolean;
+  "house.stayInBed": boolean;
   "monsterList.bestiary": boolean;
   "boot.skip": "normal" | "title" | "village";
 }
@@ -557,6 +558,14 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     section: "House",
     label: "Enter house on a quest",
     help: "After taking a village quest, the hunter can still walk into their house (and the Felyne Kitchen) and back out to Pokke Village, to change equipment, grab items or eat without cancelling the quest.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "house.stayInBed",
+    section: "House",
+    label: "Stay in bed",
+    help: "After resting in your house's bed, your hunter stays lying with the house's music playing, until you press △, ○, × or □ to get up.",
     type: { kind: "boolean" },
     default: true,
   },
