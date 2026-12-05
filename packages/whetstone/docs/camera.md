@@ -1,0 +1,309 @@
+# Camera
+
+`camera.aspect`, `camera.fov`, `camera.distance`, `camera.tilt` and
+`camera.target` (Modifications → Camera in randomfu's web app), and the Screen
+ratio, Field of view, Camera distance, Camera tilt and Target camera settings
+in Whetstone's START menu entry ([The START menu entry](start-menu.md#the-start-menu-entry)). The option
+picks what a disc starts with; the menu changes it in game, and the save keeps
+it. Like the HUD options, the code goes on every disc. Played on EU at `wider`
+and `farther` (PPSSPP, 2026-11-21): wider and further back in the village and
+in quests, through area changes and a save reload, with no popping at the
+screen's edges, and both settings changed from the START menu. Smooth tilt was
+played on EU (PPSSPP, 2026-11-21), with `wider` and `farther`: smooth while
+held, as the game's left and right turns are.
+
+What the game does:
+
+- Its renderer (EU `*0x089CBBE4`) holds the near and far planes
+  (30, 65000), the aspect ratio and the vertical field of view in radians
+  (+0xC, 50°: 79° across). The camera eases +0xC towards a target, and
+  the projection update (EU 0x08815348, JP 0x08816108) rebuilds the
+  projection (+0xC00) and its inverse (+0xD00, which the frustum comes
+  from) only when +0xC differs from +0x10, the angle it was last built
+  with.
+- The camera follows the hunter with presets from a block the renderer
+  points to (+0x1BC). Each stage file (`stage/*.pac`, 239 on both discs)
+  brings one, in pac entry 4 at +0x50; stages whose data says so use the
+  EBOOT's own (EU 0x08933AE0). A block is the field of view, seven zeros,
+  then five presets of `{?, eye height, distance, 0, look height, 0, ?, 0}`.
+  On EU and JP, 219 stage files' blocks are 50° and 20 are 50° or 51° to a
+  few bits (st012's is 0x3F63DEC4); 23 have no entry 4.
+  The usual quest camera is eye 270, distance 490, looking at 170 (above
+  the ground under the hunter). The camera reads the block's field of view
+  once, when it's set up, and the presets as it follows, so writing them
+  moves the camera at once; an area change loads the block again.
+- The presets are the steps D-pad up and down tilt the camera through
+  (seen live on EU). The renderer keeps the step at +0x14 as a level: 0 is
+  the highest (preset 4: eye 400, distance 220, look 195, 45° down), then
+  presets 0 (36°, only 160 back), 1 (the usual, 11.5°), 2 (a little
+  upwards) and 3 (eye 60, look 210: 18° up). Down moves a level higher, up
+  a level lower, one a press, however long it's held; a level written to
+  +0x14 sticks, and the camera eases towards its preset. The game sometimes
+  uses a camera that isn't in the block (EU 0x08933BE0: eye 280, distance
+  500, look 170), seen for a few seconds walking towards a monster; what
+  picks it isn't known, and Whetstone leaves it alone. 258 stage blocks were
+  read: 201 have the EBOOT's presets with preset 2's first word -501.3, 50
+  the EBOOT's with preset 4 200 back, and preset 1 is 270, 490, 170 in all
+  but st227.
+
+How Whetstone does it (`src/patches/camera.ts`, `blob/camera.c`):
+
+- **Field of view:** the projection update's first eleven words record the
+  angle in +0x10 as the game has it (so it still rebuilds only on a
+  change), multiply it by a float kept in the function's last word and the
+  aspect by one kept in the word before, and tail-call the perspective
+  builder. Every view the game builds that way widens the same. The disc
+  sets the floats for its options, so they work without the blob too; the
+  blob sets them to the save's choices and zeroes +0x10 to have the
+  projection rebuilt. The code never changes at run time.
+- **The Hunter's House** (stage 0x42) keeps the game's field of view. It's
+  built like a stage set, in the village's own map pack (`st066.pac` is
+  `st139.pac`, byte for byte): its walls stop where the game's camera
+  doesn't look, with the village's sky behind them, which a wider view
+  showed past the wall by the bed (FUC, Wider, 2026-12-01). Once a frame,
+  on the pad hook, the blob reads the stage of the hunter the camera
+  follows (the renderer's +0xA84, its u16 +0x29A; the same on EU, US and
+  JP, seen in EU and JP savestates in the Gathering Hall, the Felyne
+  Kitchen, the farm and the village). In the House it sets the angle's
+  float to the game's own field of view (still grown for a narrower screen
+  ratio), and to the save's choice outside, zeroing +0x10 on each change
+  to have the projection rebuilt. A field of view chosen in the House
+  shows on the way out. The Felyne Kitchen (0x0D) and the Gathering Hall
+  (0x55) have their own map packs and keep the wider view. A disc without
+  the code loader keeps its field of view in the House too.
+- **Screen ratio:** the PSP's frame stays 480 × 272, so another ratio is a
+  frame to be stretched to a screen of that shape (an emulator's display
+  setting). The aspect factor is the ratio over 480/272, so the scene comes
+  out in proportion once stretched. On a narrower screen the angle's factor
+  also grows it to the one that sees as far across as the field of view does
+  on 16:9, exactly at the usual 50°: 54.4° high at 16:10, 57.5° at 3:2,
+  63.4° at 4:3. On a wider screen the height stays, and 86° is seen across
+  at 18:9, 90.6° at 19.5:9, 92° at 20:9, 96° at 21:9 (43:18, as 3440 × 1440),
+  118° at 32:9. The save keeps a ratio's place in `SCREEN_RATIOS`, so new
+  ones go at the end; the START menu lists them narrow to wide. The frustum comes from the
+  projection's inverse, so culling follows.
+- **The HUD's shape** (`src/patches/ratio.ts`, `blob/ratio.c`): what's drawn
+  flat is "through" vertices in screen pixels, in blocks of GE commands that
+  one routine, `link(lists, commands, words, layer)` (EU 0x088596C8),
+  chains into the frame's display list: the HUD, the menus, text, in the
+  EBOOT and the overlays. Its first two words jump to
+  the blob, which squashes each block's vertices and scissor towards the
+  screen's middle by the aspect factor (down on a narrower screen, across on
+  a wider one), so the stretch restores them: the HUD sits in from the
+  stretched edges by half the difference (5% at 16:10). A block whose
+  vertices span the whole screen (backgrounds, fades) still stretches, as
+  does one that sets another frame buffer, and only vertices in the frame's
+  own list buffer are written. What the game draws over the world goes
+  through its projection (EU 0x08814674), whose end the blob also takes,
+  moving the point out by as much, and three of the game's checks that a
+  point is on screen get wider bounds to match. The sound's panning, which
+  projects too (EU 0x08884F6C), gets the point as it is. The target
+  camera's mark is squashed about its own point, damage numbers are printed
+  moved out to where the squash brings them back, and attack hitboxes aren't
+  squashed, as they lie on the scene. It's blob code, so the title screens,
+  drawn before a save loads, stretch.
+- **HUD at the edges** (`camera.hudEdges`, on by default; "HUD at edges" in
+  the START menu): on a narrower screen, the quest HUD sits at its top and
+  bottom instead of in a 16:9 area in the middle. The HUD's update draws it a
+  routine at a time, and the blob takes some of those calls: the hunter's
+  panel (EU 0x0883F84C) and the minimap (0x0883FBB4, 0x0883FD18) go to the
+  top, the item bar (0x0883FD20) to the bottom. What the panel's routine
+  draws elsewhere is taken too and stays in the middle: the names over the
+  world (0x0883FA80), a bowgun's scope (0x0883FA44) and the shots drawn in
+  it (0x0883FABC, 0x08841190), as does the Hunter's Pact's window. While a call
+  runs, flat draws are squashed towards its edge. Text is only queued then
+  (the printer's strings and button icons, a list a layer) and drawn at the
+  end of the frame, so what the call queued is moved to land by the edge too.
+  Menus, messages and the village's prompts stay in the middle. Wider screens
+  keep the HUD within 16:9.
+- **Distance:** once a frame, on the pad hook (the village too), the blob
+  checks the block the camera uses. A block it hasn't scaled, or one the
+  game loaded again, is copied, then written back with each preset's
+  distance, and its eye's height above the look height, scaled, so the
+  camera moves back down the same line. A changed setting scales again from
+  the copy, and words the game writes over the block replace the copy's.
+  The blob marks a block it scaled, in the last of the zeros after its
+  field of view, with the choice: it loads again after every save load,
+  knowing nothing, and works the game's values back out from the mark
+  rather than scaling twice. It writes nothing unless the block has a
+  block's shape: an angle between 0.3 and 1.6 radians, the zeros, and
+  distances between 0 and 5000.
+- **Tilt:** smooth tilt writes every preset as one camera: preset 1's
+  distance from what it looks at (times the distance's scale, so the two
+  are one transform of the same copy) and look height, at a pitch the save
+  keeps (`camera_pitch`, the sine × 32000). It puts the game's level back on
+  the middle one each frame, so every step looks the same and the game's
+  own step is the input. A step of one level, in the frame of a press of up
+  or down or the frame after (the game steps after the pad hook), tilts the
+  camera that way: for a frame if the button is already up, and on while
+  it's held and the pad object's input lock (+0x17, shops and dialogues)
+  stays off. A level the game moves by more, or while the button was held
+  all along (an area loading), only goes back to the middle. The game
+  doesn't step while a menu has the D-pad. It turns at 30, 50 or 80° a
+  second, timed by `sceKernelGetSystemTimeLow` (a gap over 0.1 s counts as
+  1/30 s), between 55° down and 20° up, with the eye kept 40 above the
+  ground under the hunter, and starts at the angle of the step the game was
+  on. A tilted block's mark has a second bit, and preset 1's eye height and
+  distance as the game had them go in two more of the zeros after the field
+  of view (words 5 and 6). The save keeps a copy of the block's presets as
+  the game had them, and the block's address (`camera_block`,
+  `camera_presets`): a blob loaded again takes that copy when it's the
+  block's and preset 1 agrees with what the block kept, else preset 1 from
+  the block and the others from the EBOOT's own presets (`game_presets` in
+  `blob/camera.c`), exact again once the game loads the block again; the
+  pitch comes from the save or, if it has none, from the block. The level
+  at +0x14 (`rf_camera_level`) was seen in EU's RAM; the code that steps it
+  and picks the preset from it, in the EBOOT and game_task, is the same on
+  the US and JP discs, struct offsets and all, so tilt is on every disc.
+
+## Target camera
+
+`camera.target` turns the camera to face a large monster from behind the
+hunter, as the newer games' target camera does. In MH4U and Generations
+Ultimate, with Target Cam on, L turns to the monster and L twice resets
+the camera behind you; Rise locks on with a press of R3 and cycles with the
+next. Whetstone keeps the game's own buttons:
+
+- **L** faces the target: the large monster in the hunter's area nearest
+  the middle of the screen (or the one already targeted). With no large
+  monster there (or none standing), L is the game's: behind the hunter.
+- **L twice** within 0.4 s is the game's L, behind the hunter.
+- **Hold L, D-pad left or right:** the next large monster to that side.
+- **D-pad left or right** alone turns the camera as ever and lets go.
+
+`tap` turns until the camera faces the target (within 1.4°, 3 s at most),
+following it as it moves, then leaves the camera; `follow` keeps facing it
+until L twice, a D-pad turn, or the target leaves the area or falls.
+
+While the camera has a target it's marked on screen with a small reticle,
+and for 0.6 s after, fading, the same size at any distance, in amber in the
+HUD's translucent fill on the HUD hook. The START menu's Target mark setting
+picks it (`camera_mark` in Whetstone's save data; a save from before the
+shapes, ON, keeps the brackets):
+
+- **BRACKETS** (the default): four corner brackets, 20 pixels square.
+- **TICKS**: four ticks pointing in from the same square's sides.
+- **DOT**: a 4-pixel square.
+- **GROUND**: a bracket, ⌊ ⌋, 26 pixels wide on the ground under the monster.
+- **OFF**.
+
+The first three sit where the monster stands, raised to its body's height,
+the middle of its joints' heights, eased slowly (4% a frame), so they hold
+still while the monster swings its head and tail; GROUND sits where it
+stands, which holds still on its own. A monster's joints
+are `+0x190` (0x250 bytes each, the world matrix at +0xD0) and their count
+is the u32 at `+0x1A4` (48 for a Rathalos, 16 for a Velocidrome, in
+savestates). An arrow over the monster and a ring at its middle were tried
+too, and a reticle round the box its joints cover, which wobbled with
+every move.
+
+The code goes on every disc with the START menu entry (`off` starts it off),
+EU and JP. Played on EU (PPSSPP, 2026-11-22): Tap, Follow and the reticle.
+JP builds but hasn't been played; nor has it with photo mode.
+
+What the game does (EU; JP's code is the same words):
+
+- The follow camera (EU 0x08886E50) keeps its yaw in the renderer's
+  +0x150 sub-object: +0x80 the yaw it turns to, +0x82 the yaw it has (s16,
+  the angle of the eye seen from the hunter, atan2(x, z) in 65536ths of a
+  turn: behind a hunter facing f, its u16 at +0x1F4, is f + 0x8000), and
+  +0x84 and +0x86 the buttons it sees, held and pressed (the renderer's
+  +0xA70 and +0xA72, cleared in menus).
+- Each frame whatever turns the camera sets +0x80: L's recentre (the
+  renderer's +0xA81, set from `game_task` by EU 0x08813188) behind the
+  hunter, D-pad left and right ±0x47E a frame, a forced view. Every path
+  then meets one ease (EU 0x08887614, JP 0x08887318) that moves +0x82 a
+  quarter of the way.
+- Monsters are in the manager's 20 slots (`*rf_monsters + 0x1220`); a
+  monster's +4 bit 0 is set while it's active in the hunter's area, +0x29A
+  is its area (the hunter's is at the same place), +0x1E8 its species and
+  +0x2E4 its HP. A species is large when its stat set in `game_task`'s
+  table (+0x14F of its 0x1D0-byte entry) isn't 0.
+
+How Whetstone does it (`src/patches/target-camera.ts`,
+`blob/target-camera.c`): the ease's read of +0x80 becomes a call through
+game hook 8's shared stub, which the blob answers with the yaw to the
+target (or lets the game's read go on). The game then turns to the monster
+as smoothly as it turns behind the hunter, and nothing of the game's
+fights it: the recentre and the D-pad still write +0x80, and the blob
+reads the buttons the camera sees. The game's own read is two words in the
+projection update that the field of view patch leaves unreached, so this
+always goes in with the camera's EBOOT patch.
+
+## Photo mode
+
+`camera.photoMode` (Modifications → Camera in randomfu's web app), and the
+Photo mode setting in Whetstone's START menu entry ([The START menu entry](start-menu.md#the-start-menu-entry)). In a quest, hold L and R and press START: the game stops as it does
+for its own pause, but with no dimming and no PAUSE box, the HUD and
+Whetstone's HUD drawing go, and the camera is the player's. The stick moves it
+along the ground as it faces, as fast as it's pushed; the D-pad turns it round
+what it looks at (left and right orbit, up and down pitch); △ and × raise and
+lower it, □ and ○ bring it nearer and further, L and R narrow and widen the
+field of view, and SELECT puts it back where it started. START again ends it:
+the camera, its field of view and the game go back exactly as they were, and
+the buttons stay cleared until they're all let go, so the START doesn't open
+the menu. The rain stays still round the camera, as everything else does. The
+camera goes through walls and the ground. The option picks what a disc starts
+with; the menu changes it in game, and the save keeps it (`photo_mode`). It's
+blob code. It doesn't start in the village, online, with a menu open, while
+the game is paused or the pad is locked (shops, dialogues).
+
+Tried on EU in PPSSPP (2026-11-21), with input sent through the debugger:
+entering stops the quest's clock, hides the HUD and doesn't dim; the stick orbits round the hunter as the scene draws again; SELECT
+resets; START ends with the eye back to the bit and the HUD back, and the
+menu stays shut; the game's own pause still dims. Not yet played by hand,
+with a monster in view, mid-attack, or on JP (it builds; its code is found
+by the same signatures).
+
+What the game does (EU addresses):
+
+- The save's byte `+0x6AF1A` is the pause. `isPaused(save)` (EU
+  0x088567B4) is it not being 0; `pause` (EU 0x088567C8) sets it to 1 and
+  stops the sound (single player only: the system's flag at
+  `*0x08A631A0+0xF7A57C`); `unpause` (EU 0x0885683C) sets it to 4 and
+  starts the sound again, and `game_task` clears the 4 the next frame.
+  `noPause(save, mode)` (EU 0x0884FA5C) checks the game mode (`+0x2E`).
+- `game_task`'s frame (EU 0x09A62640) runs the play update (hunters,
+  monsters, and the camera's update, EU 0x08812BD0) only when not paused.
+  Paused, it runs the HUD's update (so hook 0 still runs) and the dimming
+  (EU 0x0885658C: the screen in black at alpha 0xA0), and skips the quest's
+  frame (its clock). The HUD's update skips its layers 9 (the gauges, and
+  hook 1) and 11 (the map, the item bar) when paused; layer 10 is the menu
+  and the PAUSE box. Paused, ×, ○ and START unpause, and START opens the
+  menu.
+- The camera's update copies its eye and target to the renderer's (EU
+  `*0x089CBBE4`) `+0x20`/`+0x30` and `+0xB40`/`+0xB50` and its field of view
+  to `+0xC`; `look(renderer)` (EU 0x08815384) rebuilds the projection if
+  `+0xC` changed and the view (`+0xB80`) from `+0xB40`/`+0xB50`. While
+  paused nothing writes them, and the frozen scene draws from whatever view
+  they hold.
+- The stage's ambient effects have a manager (EU `*0x09A4F060`, set up at
+  EU 0x088C3138) whose update (EU 0x088C33E8, in the play update) runs each
+  effect's (a list at +0xA2E0, next at +0x14, the update at vtable +0x1C).
+  The rain is one (type 0xD, at +0x18): a texture on a mesh at the camera.
+  Its update copies the camera's position to +0x50 and scrolls the
+  texture's layers (+0x7C and +0x88 on, at speeds from a table in its
+  definition), which is the rain falling. Paused, the rain stays where the
+  camera was, so turning away from there leaves none in view. Running its
+  update with the speeds at 0 (tried live) keeps it round the moved camera
+  and still. In a rainy swamp area the list held that and two animated
+  textures (type 0x13, frame counters); the hunters', monsters' and attacks'
+  effects are other managers'.
+
+How Whetstone does it (`src/patches/photo.ts`, `blob/photo.c`): on the pad
+hook, the blob calls `pause`, then sets the byte to 2. The dimming's first
+eight words are patched to test the byte for 1 instead of calling
+`isPaused` (the frame set-up rearranged round the test), so 2 pauses
+without dimming; with the byte at 2 the game's own unpause buttons do
+nothing, as the HUD tests for 1. Each frame the blob clears the pad's
+buttons and centres the stick, sets the pad's input lock (`+0x17`), moves
+its own camera from the real buttons and writes the four vectors and the
+field of view before calling `look`, then runs the update of each ambient
+effect of the rain's type and puts its scroll (+0x64 to +0x94) back after,
+so the rain follows the camera without falling; the other ambient effects
+aren't updated. Ending writes back the 16 words and the field of view it
+kept, calls `look`, puts back the camera angles the rain's effects keep
+(+0x60, so the game's next update doesn't scroll them by the photo
+camera's turn), lets the input lock go, and calls `unpause`; the buttons
+stay cleared until every one is up. If the game leaves the pause by itself
+(the byte isn't 2), or the renderer or pad goes, photo mode ends too.

@@ -1,0 +1,215 @@
+# The hunter
+
+## Element by motion value
+
+`weapons.elementMotion` (`src/patches/element-motion.ts`) patches
+`game_task` and `game_sub` so a Blademaster hit carries its weapon's
+element times `(mv / t)^1.5`, `t` being `weapons.elementMotionFrom`, and
+its status times `mv / t`, when that's more than 1. In the game, element
+and status never depend on the move: a Dual Blades slash (motion value 7)
+carries as much as a charged Great Sword slash (110), so slow weapons'
+elements barely count. Raw damage already grows in step with the motion
+value, so a straight `mv / t` would put an elemental weapon the same share
+ahead on every hit; the curve puts it ahead on every swing and further on
+the heavy ones. At the default 26, a Great Sword's side slash (36) carries
+1.6 times its element, its draw slash (48) 2.5 times, its level 1 to 3
+charges (65, 80, 110) 4, 5.4 and 8.7 times; the Hammer's golf swing (100)
+7.5 times, a Long Sword or Lance hit up to 1.9 times, and Dual Blades and
+Sword and Shield hits (6 to 25) stay as they were. Against a monster's
+weak element (median over large monsters' best cut part, 410 element
+against a raw weapon with a quarter more attack at rarity 8), that's a
+Great Sword about 15% ahead on a side slash, 21% on a draw and 42% on a
+level 3 charge, where the game has it 13% behind. An element has no cap;
+status is capped at 2550 shown a hit, and still applies only on every third
+swing, as in the game, now with more on a heavy one.
+
+What it found (EU and JP; the patch has the details): each melee swing
+builds an attack in `game_task` that copies the move's row from the motion
+value table (EU 0x09BFBEF8; the motion value at `+0x1E`), then asks an
+EBOOT getter (EU 0x088DA398) for the equipped weapon's fire, water,
+thunder, dragon and ice, and every third swing for poison, paralysis and
+sleep, putting the value in `+0x2A` (u8, a tenth of what's shown) and a
+flag in `+0x28`. Then it rolls affinity, a critical multiplying the motion
+value by 1.25. When the attack hits a monster, game_sub's hit function (EU
+0x09C43458) turns `+0x2A` into a float for the attack's element and
+multiplies it by the hit part's elemental hitzone over 100 (and a factor
+not yet traced), summed into the hit's element damage; no motion value
+enters into it. Status goes to the monster's buildup counters (EU
+0x09C44F08) as it is.
+
+The patch scales an element in game_sub, as the float (`value × f × √f`,
+`f = mv / threshold`, by the motion value before any critical, worked back
+from the critical flags in `+0x2B`, so affinity leaves the element alone as
+in the game, and before the 1.35 the swing builder then applies in one hunter
+state, probably the Long Sword's spirit, which marks the attack `+0x31` 0 and
+`+0x32` 0x12), for a weapon's motion row only (types 0 to 3 at `+0x1F`: the
+hit function deals type 0xB as fixed damage, its `+0x1E` the damage), when the attack's
+owner is a hunter with a Blademaster weapon (`+0x4E9` is 5, the getter's
+own test). It scales status in game_task: it rewrites the affinity code with
+integer maths (the same results for every input) and uses the room it
+frees to scale `+0x2A` first, `min(255, round(value × mv / threshold))` by
+the motion value before any critical, when the attack has no element. Both
+are checked against the game's code in `packages/randomfu/test/element-motion.test.ts`.
+Element skills multiply first, as before. Kicks, Felyne comrades and Gunner
+shots don't change. Seen in game (EU, the patch written into RAM, a thunder
+220 Great Sword): each hit's element damage was `22 × (mv / 26)^1.5 ×
+hitzone`, as the tests have it (a level 2 charge on a 25% part 29 against
+the game's 5), and the monster lost raw plus element (`+0x2E4`, 145 HP for
+three hits). With every swing made a critical (a test-only change), a
+critical's element was a plain hit's (a level 2 charge on the same 25% part
+29.69 either way) while its raw still grew by 1.25. Negative affinity and
+fixed-damage (type 0xB) attacks are checked only in the tests.
+
+## Damage mitigation
+
+The first page of Status in the START menu says under Defense how much of a
+hit's damage it takes off, as "DMG Mit : 78.9%". It's blob code
+(`blob/mitigation.c`) on the START menu's hook, so every disc with the START
+menu entry has it. The site's set builder shows the same figure
+(`apps/blacksmith/src/lib/defense.ts`).
+
+The formula is `defense / (defense + 160)`, with the defense Status shows
+(skills, items and meals included). The elemental resistance's percentage
+comes on top:
+
+| Defense | Damage taken off |
+| ------- | ---------------- |
+| 100     | 38.5%            |
+| 160     | 50.0%            |
+| 300     | 65.2%            |
+| 500     | 75.8%            |
+| 700     | 81.4%            |
+
+What it found (EBOOT and `game_sub.ovl`, EU; `src/patches/mitigation.ts`
+finds the EBOOT's on EU, US, JP and FUC):
+
+- The stat refresh writes the shown defense to the hunter's u16 `+0x422`,
+  and half of it, at least 1, to the float `+0x384`. With 597 shown, it's
+  298.5.
+- A hit on the hunter (0x09C431C8) takes `damage * d / (d + 80)` off, with
+  `d` that float, before the elemental resistance.
+- Status (0x0881AAA4) prints its labels from a table of message IDs, whose
+  row under Defense is 0xFFFF, none. The line goes there.
+- The page's call that prints the Weapon row's value
+  (`weapon(hud, x, y, hunter + 0x4E8)`, at 0x0881ADA4) goes through hook 8.
+  The blob makes the call, then prints its line ten rows further down with
+  the page's own print, and puts the printer's glyph width and colour back.
+
+## Face, gender and voice
+
+`house.look`: the house's Hair & Clothes menu gets Change Face,
+Change Gender and Change Voice rows after Change Hairstyle and Change
+Clothing, so the face, gender and voice picked when the hunter was made
+can be changed later. Change Face lists the creator's 32 faces and Change
+Voice its 17 voices, 8 a page (left and right turn the page); Change
+Gender lists Male and Female. Each list opens on the hunter's own choice,
+in `~C05`. The confirm button applies the highlighted one and the hunter
+is rebuilt in front of the mirror; picking the one the hunter has is
+refused. The rest of the look stays as it is. The save has no skin tone
+of its own (creation writes the sex, voice, clothing, face, hair and hair
+colour), and some of the creator's faces are darker. While
+the other gender is highlighted, the help says how many of the armor
+pieces taken off for the menu that gender can't wear; those stay in the
+Item Box when the menu closes, and the rest go back on. Change Voice
+doesn't play the voices, as the creator does. A change waits, with a
+refused sound, while the game's rebuild requests are all taken. It's blob
+code (`blob/face-gender.c`) on the START menu's hook, so it goes in with
+the START menu entry.
+
+What it found (`lobby_task.ovl` and the EBOOT, EU, US and JP (FUC), the
+same code at other addresses; `src/patches/face-gender.ts` has the
+details):
+
+- The hunter's look is in the save's character block (`+0x4A0`): sex at
+  `+0x13` (0 male, 1 female), voice `+0x14`, clothing `+0x15`, face
+  `+0x16`, hair `+0x17`. The hunter object keeps copies, which the game
+  takes from the save when it rebuilds the hunter: `reload(queue)` (EU
+  0x09A7D290) queues that rebuild, as Change Clothing does after a pick,
+  and `busy(queue)` is nonzero until it's done. It takes the first free of
+  the queue's 8 requests (0x84 bytes each, 0 while free) and does nothing
+  when they're all taken, so the blob checks for one first.
+- The rebuild, a step a frame, picks the body's models by the hunter
+  object's copy of the sex (`+0x4E0`, the hunter from `hunter(*players,
+0)`, EU 0x088DCEBC), and copies the save's look into the object only
+  after them. So a change of gender alone kept the old body until the next
+  rebuild: the blob writes the object's copy as well as the save's.
+- Hair & Clothes is the house menu's page 1. Opening it sets its rows to 2,
+  takes the hunter's armor off (stashing the five pieces' box slots in the
+  menu object) and puts it back on as the menu closes, through an EBOOT
+  check that drops each piece whose armor row's HunterType byte (male 1,
+  female 2) doesn't have the hunter's gender, the one the hunter has by
+  then. So the blob leaves the stash alone and only counts those pieces
+  for the help: a change of gender and back keeps them all on.
+- The menu's list is `box()` from a template of 2 rows whose names are
+  lobby message IDs (box()'s names 5, a text getter call in the EBOOT);
+  the list has room for two more IDs after its own, and box() reads IDs
+  until the row count or an ID of 0xFFFF.
+- box() sets the text colour to the title's (`~C05`) and prints the title,
+  then the rows: a title that doesn't end with `~C00` leaves the rows in
+  the title's colour.
+
+In `lobby_task`, the page's rows and the template's become 5, the list's
+third and fourth IDs are Change Hairstyle's and Change Clothing's (its
+fifth is the next list's first), and the confirm sends rows 2 to 4 to
+Change Clothing's case. Hook 8 takes box()'s message lookup (the new rows'
+names), the caption's lookup (their help), and Change Clothing's run and
+draw calls (the blob runs the new rows when they're open and calls the
+game's otherwise). The finder matches the EU, US and FUC discs.
+
+## Hide helmet
+
+`hunter.hideHelmet`: the hunter is drawn with their hair in place of their
+helmet. The helmet stays equipped, its defense and skills with it; only
+the model changes. The option picks how a disc starts, and the START
+menu's Whetstone window switches it (Helmet: Shown, Hidden), kept in
+Whetstone's save data (`helmet`). In town the hunter is rebuilt as soon as
+it's switched; in a quest it changes the next time the hunter is built,
+back in town. It hides every hunter's helmet, and a hood or other head
+piece the same way. It's blob code (`blob/helmet.c`) on a call of the
+START menu's hook, so it goes in with the START menu entry, on or off.
+
+What it found (the EBOOT and `lobby_task.ovl`, EU, US, JP and FUC; EU
+addresses, `src/patches/helmet.ts` has the details):
+
+- `model(players, n, part)` (EU 0x0885187C) gives hunter n's model ID for
+  each of six parts, from the equipped piece's armor row (its male or
+  female model). The head is 0 when there's no helmet. The parts are
+  numbered in the order of the hunter's resource slots, not the order the
+  game lists armor in:
+
+  | Part | Piece | Armor table (EU) | Rows                                       |
+  | ---- | ----- | ---------------- | ------------------------------------------ |
+  | 0    | Legs  | 0x08973834       | the last table, `data/armor/leggings.json` |
+  | 1    | Face  | none             | the hunter's face, from the character      |
+  | 2    | Head  | 0x08963254       | 436, `data/armor/helmet.json`              |
+  | 3    | Chest | 0x08967674       | 420, `data/armor/plate.json`               |
+  | 4    | Arms  | 0x0896B814       | 411, `data/armor/gauntlets.json`           |
+  | 5    | Waist | 0x0896F84C       | 409, `data/armor/waist.json`               |
+
+  The tables are model()'s jump table cases (EU 0x089313C0), matched to
+  the pieces by their row counts (40-byte rows, one more than the
+  highest ID in `data/armor`).
+
+- The part loader (EU 0x088DBBBC) builds the hunter a part a step: it calls
+  model() once (EU 0x088DBC64) and turns the ID into a DATA.BIN file (EU
+  0x08866E10). For the head, 0 becomes the hunter's hairstyle in its
+  colour (EU 0x088D6388), from the same files as the helmets. model()'s
+  other callers keep the IDs in the hunter object (`+0x536` on, the
+  head's at `+0x53A`).
+- In town, `lobby_task` builds the hunter itself (EU 0x09A7D900 on), from
+  the save rather than the hunter object: `saved_model(save, part)` (EU
+  0x08851A68) gives the same IDs from the save's character (`+0x4A0`). The
+  builder calls it four times with the part in a register (EU 0x09A7D9F4,
+  0x09A7DB68, 0x09A7DCEC, 0x09A7DE1C; JP and FUC 0x09A78C64 on), and once
+  more for the head alone (EU 0x09A7E0BC), whose ID it keeps at
+  `+0x53A`.
+- In town, `reload(queue)` (EU 0x09A7D290 on `*0x09B23690`) has the game
+  rebuild the hunter from the save, as Change Clothing does (see "Face,
+  gender and voice").
+
+Hook 8 takes the loader's model() call and the town builder's five
+saved_model() calls: the blob answers 0 for the head while the helmet is
+hidden (the loader builds Load Game's hunters too, before a save is loaded;
+the game's model() answers then). A change in the window sets a flag, and the village START menu's next call asks for the
+rebuild when the queue has a free request; a quest menu's call drops the
+flag, since the hunter is built again back in town.

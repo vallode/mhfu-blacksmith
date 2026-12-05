@@ -654,7 +654,7 @@ loader.
 
 ## Key quests
 
-`blob/key-quests.c` on hook 6 (`README.md` has what it does for the
+`blob/key-quests.c` on hook 6 ([Key quests](quests.md#key-quests) has what it does for the
 player). The hook wraps `lobby_task`'s one call of the quest counter's
 card function, so it runs every frame the card shows, after the card is
 drawn. The blob reads the shown quest's type from the record copy the
@@ -744,7 +744,7 @@ from an open file) and `sceKernelStartModule`, plus
 
 ## Damage numbers
 
-`blob/damage.c` on hooks 7, 0 and 1 (`README.md` has what it does for the
+`blob/damage.c` on hooks 7, 0 and 1 ([Damage numbers](hud.md#damage-numbers) has what it does for the
 player; `src/patches/damage.ts` finds the addresses).
 
 **The hit.** `game_sub` works a hit on a monster out in one function (EU
@@ -849,7 +849,7 @@ The blob decides the rest:
 - Draw: `menu.c` makes the game's call, then draws its window.
 
 Once a quest is over, `blob/quest-end.c` takes Abandon Quest's row (10) in the
-same four calls: it's End Quest (README, "Quest end"). Its callback runs before
+same four calls: it's End Quest ([Quest end](quests.md#quest-end)). Its callback runs before
 `menu.c`'s, making the draw call itself.
 
 Other calls can share the stub (`calls` in `assembleHooks`, sites 8 on:

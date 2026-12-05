@@ -1,0 +1,302 @@
+# HUD and area map
+
+## Monster health
+
+`hud.monsterHp` (`painted` or `always`) draws a short gauge for each large
+monster in the hunter's area, on the left edge under the name plate: up to
+three, stacked. It's drawn by the HUD's own routines, so it looks like the
+stamina gauge: the same frame, its end cap on both ends (the left one
+mirrored), a 2-pixel fill in the hunter's health red, and a yellow trail that
+drains a pixel a frame after a hit, as the hunter's red recoverable health
+does. It runs as blob code on the [code loader](../README.md#code-loader). Its code goes on every
+disc, off or not: the option picks the mode a disc starts in, and the START
+menu's Whetstone entry ([The START menu entry](start-menu.md#the-start-menu-entry)) changes it in game.
+
+- **`painted`** shows a monster's gauge while the map shows its icon: the
+  game's own test, so from a Paintball hit until the mark wears off (18000
+  frames).
+- **`always`** shows every large monster in the area.
+
+A monster whose size makes a crown gets one over its gauge's right end
+(on the end cap, centred on the bar), whenever the gauge shows: the HUD's
+own gold or silver crown, and for a mini crown the gold one drawn smaller
+(the HUD has no mini crown). It's the crown the Guild Card would record if
+the monster were killed or captured now: its size against its species'
+entry in the crown table, so a subspecies uses its base monster's
+thresholds (mhfu-extract's README, "Monster size"). On a disc where the
+crown code isn't found, the gauges show without crowns.
+
+A captured monster's gauge goes once it's captured, though it lies asleep
+with health left until the quest ends. On a disc where the capture code
+isn't found, it keeps its gauge.
+
+What it found (EU and JP; `src/patches/monster-hp.ts` has the details):
+
+- A monster is an entity like the hunter: species `+0x1E8`, HP `+0x2E4`
+  (s16), max HP `+0x41E`, area `+0x29A`, and bit 0 of `+4` set while it's
+  active in the hunter's area. A Paintball sets `+0x3D0` and a timer at
+  `+0x3D2`.
+- `game_task` keeps every monster of the quest, large and small, in a
+  manager behind a global (20 pointers at `+0x1220`). One that leaves the
+  area stays in it, so the gauge checks the active bit and the area; a
+  dead one's HP is 0.
+- A species is large when its multiplier set in `game_task`'s monster
+  table (`+0x14F`) isn't 0.
+- The HUD draws the hunter's gauges in one EBOOT function, only when they
+  show (not in cutscenes, nor with the HUD hidden). The monster gauges are
+  drawn right after it, from a hook on that call, so they show and hide
+  with it.
+- A monster's size in percent is a u16 at `+0x274`. `game_task` copies it
+  from the quest's monster record (`+0x30`, where the size roll puts it)
+  when the monster spawns, scales the model by it, and a kill or capture
+  writes it to the quest's largest and smallest records (EBOOT
+  `0x0886AC48`). Read live on EU: a Yian Kut-Ku's record and entity both
+  held 98.
+- The Guild Card's check (EU `0x08853F84`) gives a mini crown at most the
+  entry's `mini`, gold at least `gold`, else silver at least `silver`. The
+  blob finds the crown table through that check and the emID groups
+  through their lookup (`0x0884FC74`); both match once on EU and JP.
+- The quest object (`*0x08A62C7C`) keeps a 60-byte record per spawn, which
+  an EBOOT lookup `(quest, monster)` (`0x0886DD3C`) finds or returns 0. The
+  capture code (`0x0886AD58`, called from 7 places in `game_task`) sets 8
+  in the record's state (`+0x2E`, s16), and the gauge hides a monster
+  whose record has it. The blob finds the lookup through the capture code
+  and the global through `game_task`'s calls to it; both match on EU and
+  JP.
+- The HUD texture (0x8001, in RAM while in a quest) has a silver and a gold
+  crown, 16×12: sprites 31 and 32 of its sprite table. Seen in EU's
+  texture and in game; JP's sprite table has the same records, but its
+  texture wasn't looked at.
+
+Tried in PPSSPP on EU: the gauge tracks damage, goes when the monster
+dies or leaves the area, and `painted` shows it once a Paintball hits. Not
+yet tried: JP in game, the gauge going on a capture, and two large
+monsters in one area.
+
+## Damage numbers
+
+`hud.damageNumbers` (`total` or `split`), after World's damage numbers: each
+of your hits on a monster, large or small, pops a number at the part it
+struck, in the game's own font, made bold (printed twice, a pixel apart, with
+its glyphs stretched an eighth wider) over a black drop shadow. It lands big
+in a flash (bright yellow, or white for a coloured number) for three frames,
+settles to its size in a few, then rises and shrinks away in a little over a
+second; a weak point's number shakes as it lands. Bigger hits get bigger text.
+The number is the health the hit takes: raw and element after the monster's
+defense multiplier. It's white, or orange on a weak point: a melee hit whose
+hitzone × sharpness is 0.45 or more (the test the game itself uses to pick its
+bigger hit sparks), or a shot at a part whose shot hitzone is 45 or more.
+`split` shows the element's share as a second, smaller number beside it, in
+its colour: red fire, blue water, yellow thunder, cyan ice, magenta dragon. A
+critical hit's number is one size (2 pixels) bigger and ends in a "!": it
+slams in far bigger, squashes under its size, bounces back, strobes bright
+yellow and red for six frames, hops up and comes back down, throws four "+"
+sparks from its corners that fly out and shrink, and stays ten frames longer.
+At 100 or more (the biggest text's hits) it ends in "!!", slams in 4 pixels
+bigger and throws six sparks; it's otherwise the same, so big criticals stand
+out without small ones losing theirs. The 100 is the whole hit's, element and
+all, in either mode. At most four criticals throw sparks at once, as the
+game's printer keeps 128 runs of text a layer a frame. Light sensitivity mode
+holds the strobe at yellow. A negative critical's is light grey (`~C09`),
+doesn't flash and sinks instead of rising. In `split`, only the raw number
+celebrates, as a critical doesn't grow the element, but the two move together.
+Other hunters' and Felynes' hits show nothing. The numbers are drawn with the
+HUD, so they hide with it, under the map and the item bar. It runs as blob
+code on the [code loader](../README.md#code-loader) and only reads game state. Like monster
+health, its code goes on every disc.
+
+The option picks the mode a disc starts in, and the [START menu
+entry](start-menu.md#the-start-menu-entry) changes it in game.
+
+What it found (EU, and the same code on JP; `src/patches/damage.ts` and
+`docs/code-loader.md` have the details):
+
+- `game_sub` works out a hit in one function: raw (the attack's power ×
+  motion value × hitzone × sharpness × the hunter's attack multiplier)
+  plus the element's share, added to the monster's damage for the frame at
+  its part (`+0x3B8`, an s16 per part). The monster's update takes that
+  times its defense multiplier (`+0x384`) off its HP. A game hook on the
+  call right after (the status buildup) hands the blob the hit.
+- A melee hit's quality (hitzone × sharpness: 3 at 1.0, 2 at 0.45, then 1
+  and 0) is written to the attack (`+0x74`); the attack's `+0x28` flags
+  say which element it carries.
+- Affinity's roll is on the attack too (`+0x2B`: 0x80 a critical, 0x40 a
+  negative one; see [Element by motion value](hunter.md#element-by-motion-value)). Fixed-damage attacks
+  (type 0xB at `+0x1F`) never show one.
+- The number goes at the hitbox's joint (a game function gives its world
+  position), put on screen by the game's projection with the camera its
+  name tags use, and printed with the code-aware print at the size set in
+  the printer (`+0x12C`, `+0x12D`).
+
+Not yet tried in game: any of it. Then, in particular, the text's size and
+spacing at sizes other than the game's 14 pixels, how the bold and the
+black shadow (`~C01`, unused on the HUD by the game) look, the clock's rate
+(numbers age by the quest clock, taken as about 30 ticks a second).
+
+## HUD size
+
+`hud.size` (`75` or `50`; "HUD size" in the START menu) draws the hunter's
+panel and the item bar smaller in a quest. It's the same code as the minimap's
+size (below): the HUD's calls to the panel (EU 0x0883F84C) and the item bar
+(0x0883FD20) already go through `blob/ratio.c`, and what they draw flat moves
+towards the part's own corner, (8, 8) and (472, 260).
+
+- Text isn't drawn in the call but queued on the printer, which keeps each
+  string's place, glyph size and line height (12 bytes: x, y, width, height,
+  colour, line height, characters) and each button icon's place and size (8).
+  After the call the blob shrinks what it queued. Narrow characters step half
+  a glyph in whole pixels, so a string's width is only near the size asked
+  for; it keeps its middle, so an item's name stays centred on its plate.
+- What the panel's routine draws elsewhere keeps its size: the names over the
+  world, a bowgun's scope and the shots in it. The loaded shots in the panel
+  shrink with it.
+- Features that draw on the HUD hook are inside the panel's call. The monster
+  health, Vitals and comrade gauges sit under the name plate, so they shrink
+  with it. Damage numbers and the quest end's prompt wrap themselves in
+  `rf_ratio_full`, the pact's window in `rf_ratio_middle`, and the target
+  mark, the gathering cue and the hitboxes are covered by `rf_ratio_about`
+  and `rf_ratio_hold`.
+- The shrunk parts' vertices, the minimap's too, become floats, so they keep
+  fractions of a pixel. Rounded to whole ones, the health gauge's fill sat half
+  a pixel below its frame at 50% and was too thin at 75%, plain to see on an
+  emulator that renders at several times the PSP's resolution. They need more
+  room than the game's own, so the blob keeps 16 KB for each of the display
+  list's two buffers, of which a quest's HUD takes about 6, and what doesn't
+  fit stays whole pixels. Each flat block of the game's sets a base and an
+  address for its vertices, and both are changed. The game writes the whole
+  data cache back before it starts the list. A textured sprite's coordinates are
+  floats too, 3/16 of a texel in from its edges: where an edge fell on a
+  pixel's middle, the pixel came from the next sprite on the sheet. Text keeps
+  whole pixels.
+- Textures keep their filter (nearest), so 50% is hard to read at the PSP's
+  own resolution; an emulator rendering at 2× or more has the pixels for it.
+
+## Minimap size
+
+`hud.minimapSize` (`75` or `50`; "Minimap size" in the START menu) draws the
+quest's minimap smaller, with its top right corner where it was. It's part of
+the code that keeps the HUD's shape on another screen ratio
+(`src/patches/ratio.ts`, `blob/ratio.c`; [Camera](camera.md)), which already has
+what it needs: the HUD's two calls to the minimap (EU 0x0883FBB4, 0x0883FD18)
+and every flat draw made during them.
+
+- The minimap's routine (EU 0x08842EE8) draws the map 152 × 152 at (316, 32),
+  in the normal view and the zoomed one (□). Its icons, the hunter's arrow,
+  the monsters' marks and an owned Survey's points are drawn in the same
+  call, as "through" vertices with s16 positions; it prints no text.
+- While a call runs, each vertex moves towards (468, 32) by the size, then is
+  squashed for the screen ratio like the rest, so the two work together. At
+  100% on a 16:9 screen nothing is touched.
+- The map's texture keeps its filter (nearest), so at the PSP's own
+  resolution a smaller map drops pixels; an emulator rendering at 2× or more
+  shows it whole at 50%.
+
+## Attack hitboxes
+
+`hud.attackHitboxes` shades, in translucent red, every monster attack that can
+hit the hunter right now: each sphere and capsule filled in where it falls on
+screen, with the HUD's translucent fill in strips 2 pixels tall. It shows
+exactly what the game tests against the hunter, frame by frame, so an attack's
+shading appears when it becomes able to hit and goes when it stops. (A first
+version drew opaque red outlines with the HUD's line routine; they were too
+loud.) It runs as blob code on the [code loader](../README.md#code-loader)'s HUD hook and hides
+with the hunter's gauges. Like monster health, its code goes on every disc:
+the option picks whether a disc starts with it on, and Whetstone's [START menu
+entry](start-menu.md#the-start-menu-entry) turns it on or off in game.
+
+What it found (EU and JP; `src/patches/hitboxes.ts` has the details):
+
+- Attacks are attack objects in a list behind a `game_task` global. Each
+  frame `game_sub` tests those whose `+0x14` is 2 against the hunters, one
+  shape at a time: the hurtboxes' 0x28-byte records, placed on the owning
+  monster's joint matrices (`*(m + 0x190) + joint × 0x250 + 0xD0`) and
+  scaled by its model scale. Projectiles carry their own two points
+  instead.
+- The camera's view matrix and the 3D projection sit in the renderer, at
+  `+0xB80` and `+0xC00`. The GE itself never sees the view: the game
+  multiplies it into every model's matrix.
+- The HUD has a translucent fill (the Hunter's Pact shades the screen
+  with it), and an opaque line routine next to the gauges' fill.
+
+Projected from savestates of a Yian Kut-Ku fight, the fireball's shape
+sits on the fireball and the monsters' hurtboxes on their bodies. Not
+drawn: shapes the monster's own code places (joint 0x7D), and hunters'
+attacks. The outline version was played on the EU disc in PPSSPP and worked; the
+shading hasn't been played yet, nor JP.
+
+## Hunter silhouette
+
+`hud.silhouette` (`white`, `blue`, `green`, `gold` or `red`; "Hunter
+silhouette" in the START menu) shows the player's own hunter in a quest where
+a monster, a wall or anything else solid hides them, as a flat shape in that
+colour. It's meant to be subtle: the colour is 19% of the mix (`ALPHA` in
+`blob/silhouette.c`), and a hunter in plain view is drawn exactly as the game
+draws them. Other hunters and Comrades have none, and photo mode's pictures
+go without. Like attack hitboxes, its code goes on every disc, and the START
+menu turns it on or off.
+
+- Only what's 60 units or more in front of the hunter counts as hiding them,
+  so the ground and grass at their feet don't tint them.
+- Grass, water and effects are drawn after the silhouette, over it.
+- The hunter's meshes go through the GE three times instead of once while it's
+  on, so it costs about as much as two more hunters in the quest. How that does
+  on a real PSP isn't known.
+
+How it draws is in `docs/code-loader.md` ("Hunter silhouette"), and what it
+found in the game in `src/patches/silhouette.ts`.
+
+## Sharpness edge
+
+`hud.sharpnessEdge` ("Sharpness edge" in the START menu), after Monster Hunter
+Wilds: in a quest, the cutting edge of the HUD's blade shows how much of the
+current sharpness colour is left. It's in that colour, drains from the tip as
+hits wear the weapon, and starts full again in the colour below. Only a
+Blademaster has it, and it hides and shrinks with the blade.
+
+The blob (`blob/sharpness-edge.c`) fills over the sprite's edge after the game
+draws the blade. It asks the game's own routine which colour a sharpness is,
+and searches it for where the current colour starts and ends under the bar's
+length (`hunter+0x60C`), so each weapon's curve and Sharpness+1 count. See
+`src/patches/sharpness-edge.ts`.
+
+## Nodes on the map
+
+**Nodes on the map** (`mods.nodeMap`, randomfu only, `src/patches/node-map.ts`) draws a
+3x3 marker for every gathering (green), mining (orange) and bug catching
+(yellow) node onto the map screen's textures (`cockpit/map<N>.tmh`, 160x160,
+8-bit swizzled, RGBA8888 palette). Positions come from the quests' node
+tables through the map screen's own formula (mhfu-extract README, "Area
+maps"), so they need the EBOOT and the EU or JP disc (JP's table addresses
+were found by searching for the EU tables' contents). A texture is shared by every
+quest on the map, and nodes sit in the same places in all of them, so a
+texture gets the union. The markers use palette entries the art leaves
+unused (every map has over 200), so nothing else recolours and file sizes
+are unchanged. Checked in PPSSPP on the Snowy Mountains map.
+
+## Paint
+
+`paint.stays` (randomfu only; Whetstone's discs have it as a Guild perk) keeps a
+Paintball's mark for the rest of the quest: the
+painted monster stays on the area map, where the game drops it after ten
+minutes. It's a one-word patch of `game_task` (`src/patches/paint.ts`), no
+blob.
+
+What it found (`game_task.ovl`, statically on EU and matched on JP):
+
+- A Paintball hit sets the monster's paint flag (`+0x3D0`, u8) to 1 and its
+  timer (`+0x3D2`, s16) to 18000 frames. The map draws a monster's icon
+  while the flag is set (the map's test, EU 0x08844578, see "Monster
+  health").
+- Each frame the monster's update counts the timer down while the flag is
+  set and isn't 0xFF, and clears the flag at 0 (EU 0x09AC74E8, JP
+  0x09AC27B8). That's the only countdown; the flag is otherwise cleared
+  when a monster is set up (spawned, or reset) and by the ad hoc sync, which
+  every Whetstone disc turns off ([No online play](boot.md#no-online-play)).
+- A monster that leaves the area stays in the quest's monster list with its
+  fields, paint included, so the mark follows it to the next area. Each
+  monster has its own flag and timer.
+
+The patch turns the countdown's decrement into a `nop`, so the timer is
+written back unchanged. Not yet seen in game: the mark across area changes
+and with two monsters painted are what the code says, not what's been
+played.

@@ -2,7 +2,22 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { decodeObjects, linkBlob } from "../src/blob/link.js";
 import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { sharpnessEdgeObjects } from "../src/patches/sharpness-edge.js";
+import {
+  findSharpnessEdge,
+  findBlade,
+  sharpnessEdgeObjects,
+} from "../src/patches/sharpness-edge.js";
+import { TABLES } from "../src/patches/colour-blind.js";
+import type { HookSites } from "../src/patches/game-hooks.js";
+import {
+  EQUIPMENT_ICON_SIGNATURE,
+  FILL_SIGNATURE,
+  ITEM_ICON_SIGNATURE,
+  ITEM_ICON_SIGNATURE_AT,
+  TEXT_SETTERS,
+  WINDOW_SIGNATURE,
+} from "../src/patches/hud-text.js";
+import { codeSegment, jalTo } from "../src/patches/mips.js";
 import { Cpu } from "./mips-cpu.js";
 
 const BLOB = 0x09d65500;
@@ -19,7 +34,7 @@ const MENU = 0x09370000;
 const MENU_ARGS = 0;
 const MENU_GAME = 0x1c;
 
-/** What a HUD frame fills of the edge: how many pixels in the colour, how many spent. */
+/** What drawing the blade once fills of the edge: how many pixels in the colour, how many spent. */
 function edge(sharpness: number, { max = 350, kind = 5, flags = 0, mode = 2 } = {}) {
   const level = Buffer.alloc(4);
   level.writeUInt32LE(LEVEL);
@@ -48,7 +63,7 @@ function edge(sharpness: number, { max = 350, kind = 5, flags = 0, mode = 2 } = 
     [0x24a2ffff, 0x0040082a, 0x0001100b, 0x24030064, 0x0043001b, 0x03e00008, 0x00001012],
   );
   for (let k = 0; k < 7; k++) cpu.setU32(COLOURS + k * 4, 0xff102030 + k);
-  // Adds the call's width (a3) to the spent columns if its red (t1) is the spent grey, else to
+  // Adds the call's width (a3) to the spent pixels if its red (t1) is the spent grey, else to
   // the filled ones, keeping that colour.
   // lui v0; li v1, 0x38; bne t1, v1, +4; nop; lw v1, 4(v0); addu v1, a3; jr ra; sw v1, 4(v0)
   // lw v1, 0(v0); addu v1, a3; sw v1, 0(v0); sw t1, 8(v0); sw t2, 12(v0); jr ra; sw t3, 16(v0)
@@ -90,5 +105,95 @@ test("a Gunner, a hidden HUD or the setting off has no bar", () => {
   for (const options of [{ kind: 1 }, { flags: 0x10 }, { mode: 1 }]) {
     const { filled, spent } = edge(300, options);
     assert.deepEqual([filled, spent], [0, 0]);
+  }
+});
+
+// --- Finding the game's code ---
+
+const VADDR = 0x08804000;
+const CODE = 0x100;
+const SIZE = 0x8000;
+const AT = {
+  setters: VADDR + 0x1000,
+  fill: VADDR + 0x1400,
+  window: VADDR + 0x1800,
+  itemIcon: VADDR + 0x1c00,
+  equipmentIcon: VADDR + 0x2000,
+  print: VADDR + 0x2400,
+  pad: VADDR + 0x2800,
+  level: VADDR + 0x2c00,
+  colours: VADDR + 0x3000,
+  blade: VADDR + 0x4000,
+  call: VADDR + 0x5000,
+};
+/** EU's blade routine's start (0x08841100). */
+const BLADE_WORDS = [
+  0x27bdffd0, 0xafbf001c, 0xafb20018, 0xafb10014, 0xafb00010, 0x8c831194, 0x30630010, 0x146000fa,
+  0x00808821, 0x8e300530,
+];
+/** EU's `level(hunter, sharpness)` (0x088DAB94). */
+const LEVEL_WORDS = [
+  0x27bdfff0, 0xafbf000c, 0xafb10008, 0xafb00004, 0x908304e9, 0x24020005, 0x00a08021, 0x10620003,
+  0x00808821, 0x10000022, 0x00001021, 0x3c0208a6, 0x8c442c54, 0x0e21733a, 0x262504e8, 0x304200ff,
+  0x00022880, 0x3c020898, 0x2442923c, 0x00451021, 0x962304ea, 0x8c460000, 0x7c102620, 0x00031040,
+  0x00431021, 0x000218c0, 0x3c020896, 0x24429fd4, 0x00431021, 0x90450000, 0x000518c0, 0x00651823,
+  0x00031840, 0x00001021, 0x00c32821, 0x84a30000, 0x0064082a, 0x10200006, 0x00000000, 0x24420001,
+  0x304200ff, 0x28430007, 0x1460fff8, 0x24a50002, 0x8fbf000c, 0x8fb10008, 0x8fb00004, 0x03e00008,
+];
+
+function eboot(
+  change: (put: (vaddr: number, words: readonly number[]) => void) => void = () => {},
+) {
+  const elf = Buffer.alloc(CODE + SIZE);
+  elf.writeUInt32LE(0x464c457f, 0);
+  elf.writeUInt32LE(0x34, 0x1c);
+  elf.writeUInt16LE(1, 0x2c);
+  elf.writeUInt32LE(1, 0x34);
+  elf.writeUInt32LE(CODE, 0x38);
+  elf.writeUInt32LE(VADDR, 0x3c);
+  elf.writeUInt32LE(SIZE, 0x44);
+  const put = (vaddr: number, words: readonly number[]) =>
+    words.forEach((w, k) => elf.writeUInt32LE(w >>> 0, CODE + vaddr - VADDR + k * 4));
+  put(AT.setters, TEXT_SETTERS);
+  put(AT.fill, FILL_SIGNATURE);
+  put(AT.window, WINDOW_SIGNATURE);
+  put(AT.window + 0xfc, [jalTo(AT.print)]);
+  put(AT.itemIcon, [0x27bdffb0]);
+  put(AT.itemIcon + ITEM_ICON_SIGNATURE_AT, ITEM_ICON_SIGNATURE);
+  put(AT.equipmentIcon, EQUIPMENT_ICON_SIGNATURE);
+  put(AT.pad - 4, [0x3c0208a6, jalTo(AT.print), 0x8c442c64]);
+  put(AT.pad + 8, [0x3c0208a6, jalTo(AT.print), 0x8c4431a8]);
+  put(AT.level, LEVEL_WORDS);
+  Buffer.from(TABLES.sharpness.bytes, "hex").copy(elf, CODE + AT.colours - VADDR);
+  put(AT.blade, BLADE_WORDS);
+  put(AT.call, [jalTo(AT.blade)]);
+  change(put);
+  return elf;
+}
+
+const sitesOf = (elf: Buffer) =>
+  ({ segment: codeSegment(elf)!, pad: AT.pad }) as unknown as HookSites;
+
+test("the blade routine and its one call are found, and handed to hook 8", () => {
+  const elf = eboot();
+  const found = findSharpnessEdge(elf, sitesOf(elf), true);
+  assert.ok(typeof found !== "string", String(found));
+  assert.deepEqual(found.calls, [{ call: AT.call, target: AT.blade }]);
+  assert.equal(found.externs.rf_edge_blade, AT.blade);
+  assert.equal(found.externs.rf_edge_colours, AT.colours);
+  assert.equal(found.externs.rf_edge_mode, 2);
+});
+
+test("a blade with no call, two calls or other fields is left alone", () => {
+  const changes: Parameters<typeof eboot>[0][] = [
+    (put) => put(AT.call, [0]),
+    (put) => put(AT.call + 8, [jalTo(AT.blade)]),
+    (put) => put(AT.blade + 0x14, [0x8c831198]),
+    (put) => put(AT.blade + 0x24, [0x8e300534]),
+  ];
+  for (const change of changes) {
+    const elf = eboot(change);
+    assert.equal(findBlade(elf, sitesOf(elf)), null);
+    assert.match(String(findSharpnessEdge(elf, sitesOf(elf), true)), /blade drawing/);
   }
 });

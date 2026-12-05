@@ -22,7 +22,7 @@ import { LIGHT_SENSITIVITY_OBJECTS } from "../blob/light-sensitivity-object.js";
 import type { LoaderFeature } from "../mods.js";
 import { notApplied, type Report } from "../report.js";
 import { HOOK, type EntryHook } from "./game-hooks.js";
-import { codeSegment, findUnique, maskWord, type Segment } from "./mips.js";
+import { codeSegment, findUnique, jTo, maskWord, type Segment } from "./mips.js";
 
 /** The stage flashbang draw routine (EU 0x088CBD20), masked. */
 export const FLASH_DRAW_SIGNATURE = [
@@ -46,14 +46,13 @@ export function findLightSensitivitySites(
   if (flashDraw == null) return "this EBOOT's flashbang draw code doesn't match";
   const offsetOf = (vaddr: number) => segment.offset + (vaddr - segment.vaddr);
   const at = (vaddr: number) => vanillaEboot.readUInt32LE(offsetOf(vaddr));
-  const j = (target: number) => ((0x02 << 26) | ((target >>> 2) & 0x03ffffff)) >>> 0;
   return {
     hooks: [
       {
         hook: HOOK.flash,
         site: flashDraw,
         words: 2,
-        resume: [at(flashDraw), j(flashDraw + 8), at(flashDraw + 4)],
+        resume: [at(flashDraw), jTo(flashDraw + 8), at(flashDraw + 4)],
       },
     ],
     externs: { rf_light_sensitivity: on ? 2 : 1 },

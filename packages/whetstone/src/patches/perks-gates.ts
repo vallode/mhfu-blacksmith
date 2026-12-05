@@ -29,9 +29,7 @@
  *   equipped armour the five 12-byte records from +0x4CC (ID at +2).
  */
 import type { HookCall } from "./game-hooks.js";
-import { codeSegment, findUnique, maskImmediates } from "./mips.js";
-
-const masked = (words: readonly number[]) => words.map(maskImmediates);
+import { codeSegment, findUnique, masked, maskImmediates, word } from "./mips.js";
 
 /**
  * `quest_cleared(save, id)` (EU 0x0884FE80), every immediate masked. The
@@ -43,8 +41,6 @@ export const CLEARED_SIGNATURE = masked([
 ]);
 /** Where the signature's `lw $4, 0x4428($2)` is, in bytes. */
 const CLEARED_BITS = 0x30;
-
-const word = (buf: Buffer, at: number) => buf.readUInt32LE(at);
 
 export interface Gates {
   externs: Record<string, number>;

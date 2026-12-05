@@ -18,7 +18,8 @@ workspace:
   disc with mods only (camera, HUD, quality of life, monster behaviour), a
   library run by `apps/whetstone`. It holds the disc and DATA.BIN code, game
   loading, the option machinery, the code loader and its C blob (`blob/`).
-  Its own `CLAUDE.md` covers the blob's HUD text.
+  Its options are documented in its `docs/`, a page per area, which its
+  `README.md` indexes. Its own `CLAUDE.md` covers the blob's HUD text.
 - `packages/randomfu`: the randomizer, built on Whetstone: its shuffles run
   first, then Whetstone's `applyMods` adds the mods and links randomfu's own
   blob features. A library with no front end of its own; `apps/randomfu` is

@@ -42,7 +42,7 @@
 import { decodeObjects } from "../blob/link.js";
 import { KEY_QUESTS_OBJECTS } from "../blob/key-quests-object.js";
 import type { Report } from "../report.js";
-import { codeSegment, findUnique, hiLo, jumpTarget, maskImmediates } from "./mips.js";
+import { codeSegment, findUnique, hiLo, jalsTo, jumpTarget, maskImmediates, word } from "./mips.js";
 
 /** The card's first words, from its `addiu $sp, $sp, -n`, every immediate masked (`maskImmediates`). */
 export const QUEST_CARD_SIGNATURE = [
@@ -69,8 +69,6 @@ const LAYOUT_CLEAR_Y = 0x3e;
 
 /** The label's width: ★, two columns of half the card's 14-pixel glyphs. */
 export const LABEL_WIDTH = 2 * 7;
-
-const word = (buf: Buffer, at: number) => buf.readUInt32LE(at);
 
 const DELAY = {
   /** `move $a2, $a1`: the glyph size setter's (printer, w, h) with w = h. */
@@ -193,11 +191,7 @@ export function findKeyQuestSites(
     return "this game's glyph size setter doesn't match";
   }
 
-  const calls: number[] = [];
-  for (let at = 0; at + 4 <= lobbyTask.length; at += 4) {
-    const w = word(lobbyTask, at);
-    if (w >>> 26 === 0x03 && jumpTarget(w, base + at) === card) calls.push(at);
-  }
+  const calls = jalsTo(lobbyTask, lobby, card);
   if (calls.length !== 1) return "this game's quest counter doesn't match";
 
   const x = cardRight - inset - LABEL_WIDTH;
@@ -205,7 +199,7 @@ export function findKeyQuestSites(
   if (inset < 0 || x <= field(LAYOUT_CLEAR_X) || x >= SCREEN_WIDTH || y <= 0) return mismatch;
   return {
     card,
-    call: calls[0]!,
+    call: offsetOf(calls[0]!),
     externs: {
       rf_card_record: record,
       rf_card_printer: glyph.global,

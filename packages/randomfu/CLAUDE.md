@@ -3,8 +3,8 @@
 The randomizer, built on Whetstone (`packages/whetstone`), which holds the
 disc code, the option machinery, the code loader and every mod. `README.md`
 documents randomfu's own options and what it found in the game files;
-Whetstone's `README.md` documents its options. Read the section for the
-option you're changing.
+Whetstone's are in its `docs/`, a page per area, which its `README.md`
+indexes by option. Read the section for the option you're changing.
 
 ## Text written into the game
 

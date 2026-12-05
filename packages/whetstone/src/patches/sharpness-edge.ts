@@ -21,7 +21,7 @@ import type { Report } from "../report.js";
 import { findSharpnessColours } from "./colour-blind.js";
 import type { HookCall, HookSites } from "./game-hooks.js";
 import { findTextExterns } from "./hud-text.js";
-import { findUnique, jalTo, maskImmediates } from "./mips.js";
+import { findUnique, jalsTo, masked, maskImmediates, word } from "./mips.js";
 import { encodeOptionalFn, findSharpnessLevel } from "./pact.js";
 
 /** The blade's routine from its start, immediates masked: it leaves if the HUD's flags hide it. */
@@ -38,14 +38,11 @@ const BLADE_WORDS: readonly [number, number][] = [
 
 /** The blade routine and its one call, or null. */
 export function findBlade(vanillaEboot: Buffer, { segment }: HookSites): HookCall | null {
-  const [target] = findUnique(vanillaEboot, segment, [BLADE_SIGNATURE], maskImmediates);
+  const [target] = findUnique(vanillaEboot, segment, [masked(BLADE_SIGNATURE)], maskImmediates);
   if (target == null) return null;
-  const at = (vaddr: number) => vanillaEboot.readUInt32LE(segment.offset + (vaddr - segment.vaddr));
-  if (BLADE_WORDS.some(([offset, w]) => at(target + offset) !== w)) return null;
-  const calls: number[] = [];
-  for (let vaddr = segment.vaddr; vaddr < segment.vaddr + segment.size; vaddr += 4) {
-    if (at(vaddr) === jalTo(target)) calls.push(vaddr);
-  }
+  const start = segment.offset + (target - segment.vaddr);
+  if (BLADE_WORDS.some(([offset, w]) => word(vanillaEboot, start + offset) !== w)) return null;
+  const calls = jalsTo(vanillaEboot, segment, target);
   return calls.length === 1 ? { call: calls[0]!, target } : null;
 }
 
@@ -56,7 +53,7 @@ export interface SharpnessEdgeSites {
   data: Record<string, Buffer>;
 }
 
-/** The line's externs and data, from the vanilla EBOOT, or why not. */
+/** The edge's call, externs and data, from the vanilla EBOOT, or why not. */
 export function findSharpnessEdge(
   vanillaEboot: Buffer,
   sites: HookSites,

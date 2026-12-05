@@ -1,0 +1,345 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
+import { decodeObjects, linkBlob } from "../src/blob/link.js";
+import { FIRST_CALL_SITE, HOOK, assembleHooks } from "../src/patches/game-hooks.js";
+import { gatherObjects } from "../src/patches/gather.js";
+import { Cpu } from "./mips-cpu.js";
+
+const BLOB = 0x09d65500;
+const HOOKS = 0x08901d38;
+const SAVE = 0x09999c60;
+const SAVE_GLOBAL = 0x089cc438;
+const POUCH = 0x6aea6;
+const HUD = 0x09a04ba0;
+const HUNTER = 0x09b30000;
+const QUEST_GLOBAL = 0x09b90000;
+const QUEST = 0x09b91000;
+const NODES = 0x09b50000;
+const CTRL = 0x09b70000;
+const NODES_FN = 0x0890f000;
+const FINDER = 0x0890f100;
+const BLOCKED = 0x0890f200;
+const BLOCKED2 = 0x0890f300;
+const ZONE = 0x0890f400;
+const USE = 0x0890f500;
+const FRAME_FN = 0x0890e000;
+const PAD_FN = 0x0890e120;
+const REWARDS_FN = 0x0890e200;
+/** `use_at_spot` and ○'s calls of it (EU). */
+const SPOT = 0x09aa6d70;
+const CALLS = [0x09aa5384, 0x09aa5be8, 0x09aa9530];
+const CIRCLE = 0x2000;
+const SQUARE = 0x8000;
+const KIND = { hand: 0, mine: 3, bug: 4 };
+const USUAL = 0x400ccccd;
+const FAST = 0x40333333;
+
+/** The blob with Easier gathering on a small MIPS CPU. */
+function gathering() {
+  const blob = linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...gatherObjects()], BLOB, {
+    rf_gather_site: FIRST_CALL_SITE,
+    rf_gather_calls: CALLS.length,
+    rf_gather_finder: FINDER,
+    rf_gather_blocked: BLOCKED,
+    rf_gather_blocked2: BLOCKED2,
+    rf_gather_save: SAVE_GLOBAL,
+    rf_gather_pouch: POUCH,
+    rf_gather_nodes: NODES_FN,
+    rf_gather_quest: QUEST_GLOBAL,
+    rf_gather_zone: ZONE,
+    rf_gather_use: USE,
+  });
+  const cpu = new Cpu();
+  cpu.write(BLOB, blob.image);
+  const hooks = assembleHooks(
+    HOOKS,
+    BLOB,
+    [
+      { hook: HOOK.questFrame, target: FRAME_FN },
+      { hook: HOOK.pad, target: PAD_FN },
+      { hook: HOOK.rewards, target: REWARDS_FN },
+    ],
+    undefined,
+    undefined,
+    [],
+    CALLS.map((call) => ({ call, target: SPOT })),
+  );
+  cpu.load(HOOKS, hooks.code);
+  for (const target of [FRAME_FN, PAD_FN, REWARDS_FN]) cpu.native.set(target, () => 0);
+  const arg = (k: number) => cpu.reg[k]! >>> 0;
+
+  let point = -1;
+  let blocked = 0;
+  /** `use_at_spot`'s calls: the mode, and the item in hand at the time. */
+  const used: { mode: number; item: number }[] = [];
+  const slotItem = (k: number) => cpu.u16(SAVE + POUCH + k * 4);
+  cpu.native.set(SPOT, () => {
+    used.push({ mode: arg(5), item: slotItem(cpu.u16(HUNTER + 0x648)) });
+    return 7;
+  });
+  cpu.native.set(FINDER, () => {
+    if (point < 0) return 0xffff;
+    cpu.setU16(arg(5), point);
+    return 1;
+  });
+  let zone = 0;
+  /** `item_use`'s calls. */
+  const cast: { mode: number; item: number }[] = [];
+  cpu.native.set(ZONE, () => zone);
+  cpu.native.set(USE, () => {
+    cast.push({ mode: arg(5), item: slotItem(cpu.u16(HUNTER + 0x648)) });
+    return 0;
+  });
+  cpu.native.set(BLOCKED, () => blocked);
+  cpu.native.set(BLOCKED2, () => 0);
+  cpu.native.set(NODES_FN, () => NODES);
+
+  cpu.setU32(SAVE_GLOBAL, SAVE);
+  cpu.setU32(QUEST_GLOBAL, QUEST);
+  cpu.setU32(HUD + 0x530, HUNTER);
+  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+
+  const pouch = (...slots: [item: number, count: number][]) => {
+    cpu.fill(SAVE + POUCH, 25 * 4, 0);
+    slots.forEach(([item, count], k) => {
+      cpu.setU16(SAVE + POUCH + k * 4, item);
+      cpu.setU16(SAVE + POUCH + k * 4 + 2, count);
+    });
+  };
+  const frame = () => cpu.call(hooks.stubs[0]!, [HUD]);
+  const pad = (buttons: number) => {
+    cpu.setU32(CTRL + 4, buttons);
+    cpu.call(blob.symbols.get("rf_hook2")!, [CTRL]);
+    return cpu.u32(CTRL + 4);
+  };
+  return {
+    cpu,
+    pouch,
+    frame,
+    pad,
+    used,
+    cast,
+    zone: (kind: number) => (zone = kind),
+    rewards: () => cpu.call(hooks.stubs[2]!, [0]),
+    at: (kind: number) => (point = kind),
+    block: () => (blocked = 1),
+    /** ○'s call `k`, with `mode`. */
+    press: (mode = 0, k = 0) => cpu.call(hooks.calls[k]!, [HUNTER, mode]) >>> 0,
+    node: (count: number) => {
+      cpu.fill(NODES, 24, 0);
+      cpu.setU32(NODES, 0x41200000);
+      cpu.setU16(NODES + 0x12, count);
+      cpu.setU32(NODES + 24, 0xbf800000);
+    },
+  };
+}
+
+test("○ at a mining or bug point uses the best tool carried, then puts the selection back", () => {
+  for (const [kind, tools] of [
+    [KIND.mine, [0x4c9, 0x90, 0x91, 0x92]],
+    [KIND.bug, [0x4ca, 0x94, 0x95, 0x96]],
+  ] as const) {
+    const g = gathering();
+    g.at(kind);
+    for (let n = 1; n <= tools.length; n++) {
+      g.pouch([0x5, 3], ...tools.slice(0, n).map((item): [number, number] => [item, 1]));
+      g.cpu.setU16(HUNTER + 0x648, 0);
+      assert.equal(g.press(n % 2, n % 3), 7, "the game's own result");
+      assert.deepEqual(g.used.at(-1), { mode: 2, item: tools[n - 1] });
+      assert.equal(g.cpu.u16(HUNTER + 0x648), 0);
+    }
+  }
+});
+
+test("○ is left as it was at a hand point, away from one, or while items are barred", () => {
+  const g = gathering();
+  g.pouch([0x5, 3], [0x90, 1]);
+  g.press(0);
+  g.at(KIND.hand);
+  g.press(1);
+  g.at(KIND.mine);
+  g.cpu.setU8(HUNTER + 0x641, 1);
+  g.press(0);
+  g.cpu.setU8(HUNTER + 0x641, 0);
+  g.cpu.setU32(HUNTER + 0x614, 1);
+  g.press(0);
+  g.cpu.setU32(HUNTER + 0x614, 0);
+  g.block();
+  g.press(0);
+  assert.deepEqual(
+    g.used.map((u) => u.mode),
+    [0, 1, 0, 0, 0],
+  );
+});
+
+test("○ at a fishing spot casts with the best bait carried, never a Frog", () => {
+  const g = gathering();
+  g.zone(0x17);
+  g.pouch([0x5, 3], [0x8b, 4], [0x88, 1], [0x8f, 1]);
+  g.press(0);
+  assert.deepEqual(g.cast, [{ mode: 0, item: 0x8f }]);
+  assert.deepEqual(g.used, []);
+  assert.equal(g.cpu.u16(HUNTER + 0x648), 0);
+  g.pouch([0x5, 3], [0x8b, 4]);
+  g.press(0);
+  g.zone(0x16);
+  g.pouch([0x88, 1]);
+  g.press(0);
+  assert.equal(g.cast.length, 1);
+  assert.equal(g.used.length, 2, "the game's own call");
+});
+
+test("with no tool carried the call is still made, for a kit to answer", () => {
+  const g = gathering();
+  g.pouch([0x5, 3], [0x94, 1]);
+  g.at(KIND.mine);
+  g.press(0);
+  assert.deepEqual(g.used, [{ mode: 2, item: 0x5 }]);
+});
+
+/** A hand gather that took one of a point's gathers, leaving `left`. */
+function grabbed(left: number) {
+  const g = gathering();
+  g.node(left + 1);
+  g.frame();
+  g.cpu.setU8(HUNTER + 0x299, 71);
+  g.node(left);
+  g.frame();
+  given(g, 0x195);
+  return g;
+}
+/** The gather has given its item: the motion still runs. */
+function given(g: ReturnType<typeof gathering>, motion: number) {
+  g.cpu.setU8(HUNTER + 0x1d5, 1);
+  g.cpu.setU8(HUNTER + 0x1d6, 1);
+  g.cpu.setU32(HUNTER + 0x414, 0);
+  g.cpu.setU16(HUNTER + 0x324, motion);
+  g.cpu.setU32(HUNTER + 0x614, 0x180);
+}
+const run = (g: ReturnType<typeof gathering>, buttons: number) => {
+  for (let k = 0; k < 30; k++) {
+    g.frame();
+    assert.equal(g.pad(buttons), buttons, "the pad is left alone");
+  }
+};
+const timer = (g: ReturnType<typeof gathering>) => g.cpu.u32(HUNTER + 0x414);
+
+test("holding ○ starts a hand gather over from the crouch, once an item", () => {
+  const g = grabbed(2);
+  run(g, CIRCLE);
+  assert.equal(g.cpu.u16(HUNTER + 0x324), 0x195);
+  assert.equal(g.cpu.u16(HUNTER + 0x326), 0x1f9);
+  assert.equal(g.cpu.u16(HUNTER + 0x32c), 36);
+  assert.equal(g.cpu.u16(HUNTER + 0x32e), 36);
+  assert.equal(g.cpu.u16(HUNTER + 0x334), 0xfff9);
+  assert.equal(g.cpu.u32(HUNTER + 0x614), 0, "the motion is loaded again");
+  assert.equal(timer(g), 60);
+  assert.equal(g.cpu.u16(HUNTER + 0x1d6), 0);
+  // Without a gather taken since, nothing starts it again.
+  given(g, 0x195);
+  run(g, CIRCLE);
+  assert.equal(timer(g), 0);
+});
+
+test("a gather ends when the point ran out, the button is up or it was □ by hand", () => {
+  for (const [left, buttons] of [
+    [0, CIRCLE],
+    [1, 0],
+    [1, SQUARE],
+  ] as const) {
+    const g = grabbed(left);
+    run(g, buttons);
+    assert.equal(timer(g), 0);
+  }
+});
+
+test("a hand repeat comes sooner when the motion runs faster", () => {
+  const reads = (rate: number) => {
+    const g = grabbed(2);
+    g.cpu.setU32(HUNTER + 0x94, rate);
+    let n = 0;
+    while (timer(g) === 0 && n < 40) {
+      g.frame();
+      g.pad(CIRCLE);
+      n++;
+    }
+    return n;
+  };
+  assert.equal(reads(USUAL), 22);
+  assert.equal(reads(FAST), 9);
+});
+
+test("nothing repeats once the quest frames stop or the rewards come", () => {
+  const stale = grabbed(2);
+  for (let k = 0; k < 40; k++) stale.pad(CIRCLE);
+  assert.equal(timer(stale), 0);
+  const done = grabbed(2);
+  done.rewards();
+  for (let k = 0; k < 40; k++) done.pad(CIRCLE);
+  assert.equal(timer(done), 0);
+});
+
+/** A mine or net with an Iron tool: the pouch before the item, and after. */
+function swung(
+  action: 81 | 82,
+  before: [number, number][],
+  after: [number, number][],
+  { rate = USUAL, button = SQUARE } = {},
+) {
+  const motion = action === 81 ? 0x19f : 0x1a2;
+  const g = gathering();
+  g.node(3);
+  g.frame();
+  g.cpu.setU8(HUNTER + 0x299, action);
+  g.cpu.setU16(HUNTER + 0x694, action === 81 ? 0x91 : 0x95);
+  g.cpu.setU32(HUNTER + 0x94, rate);
+  g.pouch(...before);
+  g.cpu.setU8(HUNTER + 0x1d5, 1);
+  g.cpu.setU32(HUNTER + 0x414, 5);
+  g.frame();
+  g.pad(button);
+  g.node(2);
+  g.pouch(...after);
+  given(g, motion);
+  run(g, button);
+  return g;
+}
+
+test("a mine or net repeats from standing, with □ or ○", () => {
+  for (const [action, motion, item] of [
+    [81, 0x19f, 0x91],
+    [82, 0x1a2, 0x95],
+  ] as const) {
+    const g = swung(action, [[item, 2]], [[item, 2]]);
+    assert.equal(g.cpu.u16(HUNTER + 0x324), motion);
+    assert.equal(g.cpu.u16(HUNTER + 0x326), motion + 100);
+    assert.equal(g.cpu.u16(HUNTER + 0x32c), 0);
+    assert.equal(timer(g), 60);
+    assert.equal(timer(swung(action, [[item, 2]], [[item, 2]], { rate: FAST })), 40);
+    assert.equal(timer(swung(action, [[item, 2]], [[item, 2]], { button: CIRCLE })), 60);
+    assert.equal(timer(swung(action, [[item, 2]], [[item, 2]], { button: 0 })), 0);
+  }
+});
+
+test("a broken stack is followed by the next best tool, until none is left", () => {
+  const next = swung(
+    81,
+    [
+      [0x91, 1],
+      [0x92, 1],
+      [0x90, 1],
+    ],
+    [
+      [0, 0],
+      [0x92, 1],
+      [0x90, 1],
+    ],
+  );
+  assert.equal(timer(next), 60);
+  assert.equal(next.cpu.u16(HUNTER + 0x694), 0x92);
+  assert.equal(timer(swung(81, [[0x91, 1]], [[0x95, 3]])), 0, "the last pickaxe broke");
+  const kit = swung(81, [], []);
+  assert.equal(timer(kit), 60, "a kit's tool was never in the pouch");
+  assert.equal(kit.cpu.u16(HUNTER + 0x694), 0x91);
+});

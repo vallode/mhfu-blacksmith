@@ -51,7 +51,15 @@ import type { WhetstoneSettings } from "../settings.js";
 import { PROJECT_SIGNATURE } from "./damage.js";
 import { HOOK, type EntryHook, type HookCall, type HookSites } from "./game-hooks.js";
 import { findPrinter } from "./hud-text.js";
-import { codeSegment, findUnique, jumpTarget, maskWord, type Segment } from "./mips.js";
+import {
+  codeSegment,
+  findUnique,
+  jalsTo,
+  jTo,
+  jumpTarget,
+  maskWord,
+  type Segment,
+} from "./mips.js";
 
 /** The linking routine, whole: exact words. */
 export const LINK_SIGNATURE = [
@@ -138,14 +146,8 @@ export const MAP_SIGNATURE = [
 function findPins(eboot: Buffer, segment: Segment, gauges: number): HookCall[] | string {
   const at = (vaddr: number) => eboot.readUInt32LE(segment.offset + (vaddr - segment.vaddr));
   const isCall = (word: number) => word >>> 26 === 0x03;
-  const callsTo = (target: number) => {
-    const calls: HookCall[] = [];
-    const jal = (0x0c000000 | ((target >>> 2) & 0x03ffffff)) >>> 0;
-    for (let k = segment.vaddr; k < segment.vaddr + segment.size; k += 4) {
-      if (at(k) === jal) calls.push({ call: k, target });
-    }
-    return calls;
-  };
+  const callsTo = (target: number): HookCall[] =>
+    jalsTo(eboot, segment, target).map((call) => ({ call, target }));
   const panel = gauges - PANEL_GAUGES;
   const names = gauges + GAUGES_NAMES;
   const call = (vaddr: number): HookCall => ({
@@ -217,11 +219,10 @@ export function findRatioSites(
   if (typeof calls === "string") return calls;
   const printer = findPrinter(vanillaEboot, { segment, pad: hud.pad });
   if (printer == null) return "this EBOOT's main loop doesn't match";
-  const j = (target: number) => ((0x02 << 26) | ((target >>> 2) & 0x03ffffff)) >>> 0;
   return {
     hooks: [
       // The two words it loses run in the stub, which goes on at the third.
-      { hook: HOOK.draw, site: link, words: 2, resume: [at(link), j(link + 8), at(link + 4)] },
+      { hook: HOOK.draw, site: link, words: 2, resume: [at(link), jTo(link + 8), at(link + 4)] },
       // Its delay slot stays; the stub returns for it.
       { hook: HOOK.project, site: end, words: 1, resume: [JR_RA, 0], caller: true },
     ],

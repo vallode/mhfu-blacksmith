@@ -3,8 +3,8 @@
  * blade is a bar of how much of the current sharpness colour is left. It's in
  * that colour, drains from the tip as hits wear the weapon, and starts full
  * again in the colour below. The blade's one call goes through the menu hook's
- * stub (known by its `game`), so the edge is filled over the sprite. See src/patches/sharpness-edge.ts, which finds
- * the addresses below on each disc.
+ * stub (known by its `game`), so the edge is filled over the sprite. See
+ * src/patches/sharpness-edge.ts, which finds the addresses below on each disc.
  */
 #include "rf.h"
 

@@ -61,7 +61,7 @@ import { decodeObjects } from "../blob/link.js";
 import { MONSTERS_OBJECTS } from "../blob/monsters-object.js";
 import { ELITE_IDLE_FRAMES, idleCapProblem } from "./aggression.js";
 import { findRendererGlobal } from "./hitboxes.js";
-import { hiLo, jumpTarget, type Segment } from "./mips.js";
+import { hiLo, jumpTarget, type Segment, word } from "./mips.js";
 
 /**
  * The game's `rand(object, k)` (EU 0x088900C4): `sll v0,a1,1; lui at,hi;
@@ -84,8 +84,6 @@ export const APPLY_SIZE_SIGNATURE = [
   0x94830274, 0x04620004, 0x00032842, 0x44830000, 0x10000006, 0x46800060, 0x30630001, 0x00a32825,
   0x44850000, 0x46800060, 0x46010840, 0x3c0342c8, 0x44830000, 0x46000843, 0xc4800270, 0x46010002,
 ];
-
-const word = (buf: Buffer, at: number) => buf.readUInt32LE(at);
 
 function matchesAt(
   buf: Buffer,

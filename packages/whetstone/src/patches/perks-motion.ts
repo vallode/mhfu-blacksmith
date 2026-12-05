@@ -57,8 +57,6 @@ import type { HookCall } from "./game-hooks.js";
 import { findRendererGlobal } from "./hitboxes.js";
 import { findUnique, jumpTarget, maskWord, type Segment } from "./mips.js";
 
-const word = (buf: Buffer, at: number) => buf.readUInt32LE(at);
-
 /** High Speed Gathering's activation value (`has_skill`). */
 export const HIGH_SPEED_GATHERING = 0x8b;
 

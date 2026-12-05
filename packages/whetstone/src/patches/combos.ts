@@ -78,7 +78,7 @@ const byBand = (bodies: readonly (readonly number[])[]) => [
 
 export interface Combo {
   name: string;
-  /** What it punishes, for the README and the report. */
+  /** What it punishes, for the docs and the report. */
   punishes: string;
   /** Bands (1 nearest, 5 farthest) whose choices pick it. */
   bands: readonly number[];

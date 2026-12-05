@@ -39,6 +39,7 @@ import type { LoaderCall } from "../mods.js";
 import {
   codeSegment,
   findUnique,
+  jalsTo,
   jumpTarget,
   luiLwAddress,
   maskImmediates,
@@ -180,12 +181,7 @@ const isJal = (word: number) => word >>> 26 === 3;
 
 /** The one `jal` to `target` in `code`, or null. */
 function onlyCall(code: Code, target: number): number | null {
-  const found: number[] = [];
-  const { vaddr, size } = code.segment;
-  for (let pc = vaddr; pc + 4 <= vaddr + size; pc += 4) {
-    const w = at(code, pc);
-    if (isJal(w) && jumpTarget(w, pc) === target) found.push(pc);
-  }
+  const found = jalsTo(code.buf, code.segment, target);
   return found.length === 1 ? found[0]! : null;
 }
 

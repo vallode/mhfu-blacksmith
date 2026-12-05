@@ -32,9 +32,15 @@
  */
 import type { LoadedOverlay } from "../game/load.js";
 import type { HookCall } from "./game-hooks.js";
-import { findUnique, hiLo, jumpTarget, maskImmediates, type Segment } from "./mips.js";
-
-const masked = (words: readonly number[]) => words.map(maskImmediates);
+import {
+  findUnique,
+  hiLo,
+  jumpTarget,
+  masked,
+  maskImmediates,
+  type Segment,
+  word,
+} from "./mips.js";
 
 /**
  * The hand gather completion (EU 0x09AAAA40), every immediate masked: its
@@ -74,8 +80,6 @@ export const ZONE_TEST_SIGNATURE = masked([
 /** In it: the stage manager global's `lui` and `lw`. */
 const ZONE_STAGE_LUI = 0x1c;
 const ZONE_STAGE_LW = 0x20;
-
-const word = (buf: Buffer, at: number) => buf.readUInt32LE(at);
 
 /** The track's externs on a disc without its code: the blob has the track either way. */
 export const GATHERING_OFF: Record<string, number> = {

@@ -48,7 +48,7 @@ import type { HookCall, HookSites } from "./game-hooks.js";
 import { findTextExterns } from "./hud-text.js";
 import { prepareAcclimation } from "./perks-acclimation.js";
 import { prepareClimate } from "./perks-climate.js";
-import { findUnique, hiLo, jumpTarget, maskImmediates } from "./mips.js";
+import { findUnique, hiLo, jalsTo, jumpTarget, masked, maskImmediates, word } from "./mips.js";
 import { prepareCarvesRewards } from "./perks-carves-rewards.js";
 import { CHARTS_OFF, prepareCharts } from "./perks-charts.js";
 import { FORTUNE_OFF, prepareFortune } from "./perks-fortune.js";
@@ -76,8 +76,6 @@ import { prepareTwoComrades } from "./two-comrades.js";
 
 /** The Guild Hall Felyne's talk ID (`blob/perks.c`'s `FELYNE`). */
 export const PERKS_NPC = 0x14;
-
-const masked = (words: readonly number[]) => words.map(maskImmediates);
 
 /** The chat NPC talk (EU 0x09A95B70), every immediate masked. */
 export const CHAT_TALK_SIGNATURE = masked([
@@ -183,8 +181,6 @@ const NERVE_CALL = 4;
 /** How far before a `jal show_message` its `$a0`'s `lw` and `lui` may be. */
 const HUD_WINDOW = 8;
 
-const word = (buf: Buffer, at: number) => buf.readUInt32LE(at);
-
 /** The global a `jal` at `at` loads its `$a0` from: `lui r, hi` then `lw $a0, lo(r)` before it. */
 function argGlobal(buf: Buffer, at: number): number | null {
   for (let lw = at; lw >= Math.max(0, at - HUD_WINDOW * 4); lw -= 4) {
@@ -198,16 +194,6 @@ function argGlobal(buf: Buffer, at: number): number | null {
     return null;
   }
   return null;
-}
-
-/** The `jal`s to `target` in `buf` (code loaded at `base`): their offsets. */
-function callsTo(buf: Buffer, base: number, target: number, from = 0, size = buf.length): number[] {
-  const calls: number[] = [];
-  for (let at = from; at + 4 <= from + size; at += 4) {
-    const w = word(buf, at);
-    if (w >>> 26 === 0x03 && jumpTarget(w, base + (at - from)) === target) calls.push(at);
-  }
-  return calls;
 }
 
 export interface Perks {
@@ -267,12 +253,8 @@ export function preparePerks(
   const mismatch = "this game's town talk code doesn't match";
   const { reader, loadBase: base } = lobbyTask.ovl;
   const lobby = reader.buf;
-  const [talk] = findUnique(
-    lobby,
-    { offset: 0, vaddr: base, size: lobby.length },
-    [CHAT_TALK_SIGNATURE],
-    maskImmediates,
-  );
+  const lobbyCode = { offset: 0, vaddr: base, size: lobby.length };
+  const [talk] = findUnique(lobby, lobbyCode, [CHAT_TALK_SIGNATURE], maskImmediates);
   if (talk == null) return mismatch;
   const start = talk - base;
   if (word(lobby, start + CHAT_TALK_STEP[0]) !== CHAT_TALK_STEP[1]) return mismatch;
@@ -281,7 +263,7 @@ export function preparePerks(
   const setup = jumpTarget(setupCall, talk + CHAT_TALK_SETUP_CALL) - base;
   if (setup < 0 || setup + 0x40 > lobby.length) return mismatch;
   if (SETUP_WORDS.some(([at, w]) => word(lobby, setup + at) !== w)) return mismatch;
-  const talkCalls = callsTo(lobby, base, talk);
+  const talkCalls = jalsTo(lobby, lobbyCode, talk);
   if (talkCalls.length !== 1) return mismatch;
 
   const { segment } = sites;
@@ -302,7 +284,7 @@ export function preparePerks(
   ) {
     return "this EBOOT's map check doesn't match";
   }
-  const mapCalls = callsTo(vanillaEboot, segment.vaddr, hasMap, segment.offset, segment.size);
+  const mapCalls = jalsTo(vanillaEboot, segment, hasMap);
   if (mapCalls.length !== 1) return "this EBOOT's map check doesn't match";
 
   const game = gameTask.ovl.reader.buf;
@@ -338,9 +320,9 @@ export function preparePerks(
 
   // The HUD: what `lobby_task` loads `$a0` from before its calls to `show_message`.
   const huds = new Map<number, number>();
-  for (const at of callsTo(lobby, base, showMessage)) {
+  for (const call of jalsTo(lobby, lobbyCode, showMessage)) {
     // The `lw` may be in the delay slot.
-    const hud = argGlobal(lobby, at + 4);
+    const hud = argGlobal(lobby, call - base + 4);
     if (hud != null) huds.set(hud, (huds.get(hud) ?? 0) + 1);
   }
   const [[hud, uses] = [0, 0]] = [...huds].sort((a, b) => b[1] - a[1]);
@@ -354,8 +336,8 @@ export function preparePerks(
     rf_town_hud: hud,
   };
   const calls: HookCall[] = [
-    { call: base + talkCalls[0]!, target: talk, overlay: lobbyTask },
-    { call: segment.vaddr + (mapCalls[0]! - segment.offset), target: hasMap },
+    { call: talkCalls[0]!, target: talk, overlay: lobbyTask },
+    { call: mapCalls[0]!, target: hasMap },
     ...nerveCalls,
   ];
   const notes: string[] = [];

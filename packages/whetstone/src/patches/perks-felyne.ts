@@ -66,9 +66,16 @@
  */
 import type { LoadedOverlay } from "../game/load.js";
 import type { HookCall } from "./game-hooks.js";
-import { codeSegment, findUnique, hiLo, jumpTarget, luiLwAddress, maskImmediates } from "./mips.js";
-
-const word = (buf: Buffer, at: number) => buf.readUInt32LE(at);
+import {
+  codeSegment,
+  findUnique,
+  hiLo,
+  jumpTarget,
+  luiLwAddress,
+  masked,
+  maskImmediates,
+  word,
+} from "./mips.js";
 
 /**
  * The meal's per-chef roll (EU 0x09C1DBA0), masked: the prologue, the five
@@ -126,8 +133,6 @@ const FAINT_WORDS = [
   [0x10, 0xa20015cb],
   [0x14, 0xa20015d0],
 ] as const;
-
-const masked = (words: readonly number[]) => words.map(maskImmediates);
 
 /** The comrade's init record fetch (EU 0x09A7419C), masked. */
 export const COMRADE_RECORD_SIGNATURE = masked([

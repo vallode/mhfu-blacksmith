@@ -88,8 +88,10 @@ import {
   SW,
   codeSegment,
   hi16,
+  jalTo,
   jumpTarget,
   type Segment,
+  word,
 } from "./mips.js";
 
 /** The blob's file on the disc, and the path the loader opens. */
@@ -126,7 +128,6 @@ const RETRY_DELAY = 10_000;
  */
 export const STATUS = { runs: 0, reason: 4, open: 8, read: 12 } as const;
 const STATUS_WORDS = 4;
-const word = (buf: Buffer, at: number) => buf.readUInt32LE(at);
 
 /** `sceKernelGetSystemTimeLow`'s NID: the microsecond clock blob code seeds and times with. */
 export const SYSTEM_TIME_LOW_NID = 0x369ed59d;
@@ -497,10 +498,9 @@ export function addCodeLoader(
 
   const out = edits.eboot();
   out.writeUInt32LE(blobAddress + room - segment.vaddr, segment.header + P_MEMSZ);
-  const jal = (target: number) => ((0x03 << 26) | ((target >>> 2) & 0x03ffffff)) >>> 0;
-  for (const site of sites.boot) out.writeUInt32LE(jal(loader.afterBoot), site);
-  for (const site of sites.loads) out.writeUInt32LE(jal(loader.afterLoad), site);
-  for (const site of sites.newGame) out.writeUInt32LE(jal(loader.afterNewGame), site);
+  for (const site of sites.boot) out.writeUInt32LE(jalTo(loader.afterBoot), site);
+  for (const site of sites.loads) out.writeUInt32LE(jalTo(loader.afterLoad), site);
+  for (const site of sites.newGame) out.writeUInt32LE(jalTo(loader.afterNewGame), site);
   edits.discFile(BLOB_ISO_PATH, blob.image);
 
   const hex = (n: number) => `0x${n.toString(16)}`;
@@ -513,7 +513,7 @@ export function addCodeLoader(
     writeHookCalls(out, gameTask, hooks.sites, stubs);
     if (hooks.questCard) {
       const lobbyTask = edits.overlay(hooks.questCard.lobbyTask);
-      lobbyTask.writeUInt32LE(jal(stubs[calls.length - 1]!), hooks.questCard.call);
+      lobbyTask.writeUInt32LE(jalTo(stubs[calls.length - 1]!), hooks.questCard.call);
     }
     if (hooks.questLoad && questLoad) {
       if (!gameTask) throw new Error("The quest load hook needs game_task");
@@ -530,9 +530,9 @@ export function addCodeLoader(
       const entry = callEntries[k]!;
       if (call.overlay) {
         const file = edits.overlay(call.overlay);
-        file.writeUInt32LE(jal(entry), call.call - call.overlay.ovl.loadBase);
+        file.writeUInt32LE(jalTo(entry), call.call - call.overlay.ovl.loadBase);
       } else {
-        out.writeUInt32LE(jal(entry), segment.offset + (call.call - segment.vaddr));
+        out.writeUInt32LE(jalTo(entry), segment.offset + (call.call - segment.vaddr));
       }
     }
     if (hooks.pick && pick !== undefined) writePickHook(out, segment, hooks.pick, pick);

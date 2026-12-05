@@ -1,0 +1,116 @@
+# START menu, buttons and accessibility
+
+## The START menu entry
+
+START opens the game's menu, in a quest or in the village, and its last
+entry (on its second page, where the game keeps a greyed `--------`
+placeholder) is now **Whetstone**: a window of settings that can be changed
+in game, drawn like the game's Options with the setting's help to its left:
+monster health (Off, On map, Always), damage numbers (Off, Total, Split),
+attack hitboxes (Off, On), screen ratio (16:9, 16:10, 3:2, 4:3, 18:9, 19.5:9, 20:9, 21:9, 32:9),
+field of view (Normal, Wide, Wider, Widest), camera distance (Normal, Far,
+Farther, Farthest), camera tilt (Steps, Slow, Smooth, Fast), the target
+camera (Off, Tap, Follow), its mark (Off, On), photo mode (Off, On), the
+helmet (Shown, Hidden), the hunter silhouette (Off, White, Blue, Green, Gold,
+Red) and the sharpness edge (Off, On). The disc's Whetstone version is at the right end of its title bar.
+Up and down pick a setting; left, right and × change it; ○ goes back to the
+menu and START closes it. The choice is kept in Whetstone's save data, so it
+lasts across saves and holds over the disc's mode, on discs from other seeds
+too (`monster_hp`, `damage_numbers`, `hitboxes`, `camera_aspect`,
+`camera_fov`, `camera_distance`, `camera_tilt`,
+`camera_target`, `camera_mark`, `photo_mode`, `helmet`, `silhouette` and
+`sharpness_edge` in `struct rf_save_data`).
+Other Modifications can add their settings to the same window
+(`rf_add_setting`, `blob/menu.c`).
+
+What it found (EU, and the same code on JP; `src/patches/menu.ts` and
+`docs/code-loader.md` have the details):
+
+- The quest and village START menus are EBOOT code on the HUD object (12
+  entries in pages of six, and 14 in pages of seven), the last a placeholder
+  that's always greyed and refused. Game hook 8 takes their label, choose,
+  run and draw calls for Whetstone's entry (`docs/code-loader.md`).
+
+The menu entry has been played in PPSSPP on EU, in the village. The game's
+help bar for the placeholder is empty, so the entry clears it
+(`docs/code-loader.md`).
+
+## Button icons
+
+**Button icons** (`mods.buttonIcons`, `src/patches/button-icons.ts`)
+redraws the PSP's ○ × △ □ L R START SELECT, wherever the game draws them
+(its text's `~B` icons and the HUD), as another set's. `xbox` is the buttons
+PPSSPP maps them to by default: B A Y X, LB RB, Menu and View. `nintendo` keeps
+the Xbox's places with a Switch's letters (A ○, B ×, X △, Y □) and L R + −.
+`playstation` draws coloured shapes (blue ×, red ○, pink □, green △), L1 R1,
+Options (≡) and a touchpad rectangle. `keyboard` draws outlined keycaps with
+PPSSPP's default keys: X ○, Z ×, S △, A □, Q W, Space (START) and Enter (SELECT); its keys are
+drawn from scratch (outline 1, white top, 200 shade, 148/117 front, letters in
+73 grey) rather than on the painted-out button, and take the nearest palette
+entries too. START and SELECT exist only on the HUD sheet. They are sprites 50-58 of the HUD
+sprite table (EU 0x089391A8, 12-byte rows of u16 u, v, w, h, texture, set),
+all on texture 0x8001: the second image of `system/resides.tmh` (256x256,
+8-bit swizzled, RGBA8888 palette; JP file 18, EU files 30-34, one per
+language). The stick (56) and d-pad (59) stay. `system/demo.tmh`'s fourth
+image (JP 17, EU 25-29) repeats the faces, L and R from (104, 144) in the
+same art; what draws those isn't known, and they're redrawn too. Every
+palette entry of the HUD sheet is in use, so nothing is added: each button
+is the PSP one with its symbol painted out in its own body colour, and the
+letters take the palette's nearest green, red, blue and yellow. A sheet is
+drawn on only if its icons hash to the EU or FUC art (`PSP_ART`). The EU
+file list's best fit for the system files (`filelist-eu.json`) names EU
+33 and 34 `connect` and `demo`, but both hold `resides.tmh`, like 30-32.
+Not yet seen in game.
+
+## Light sensitivity mode
+
+**Light sensitivity mode** (`mods.lightSensitivity`,
+`src/patches/light-sensitivity.ts`, `blob/light-sensitivity.c`) hides
+full-screen whiteout flashes such as Flash Bombs and Gypceros's head-crest
+flash while leaving their gameplay effects unchanged, and can be switched
+in game from the START menu's Whetstone entry.
+
+- The stage object keeps a 16-bit flashbang state at `+0x3A0` (0 off, 1 fade
+  in, 2 solid white, 3 fade out over 90 frames at `+0x3A2`), updated in
+  `EBOOT.BIN` (EU `0x088CB004`).
+- Its post-scene draw routine (EU `0x088CBD20`) checks `+0x3A0` at its second
+  word and returns at once when it is 0; otherwise it emits GE commands for a
+  480×272 white quad over the scene.
+- `RF_HOOK_FLASH` (`11`) hooks the entry of that draw routine and clears
+  `+0x3A0` when the setting is on.
+
+## Colour-blind mode
+
+**Colour-blind mode** (`mods.colourBlind`, `src/patches/colour-blind.ts`,
+`blob/colour-blind.c`) is for colour-blind players. What the game tells by
+colour alone gets colours further apart, for red-green (`redGreen`) or
+blue-yellow (`blueYellow`) colour blindness: the sharpness bar and the glow on
+the quest's blade, item and equipment icons, and the text colours of damage
+numbers and rarities. The reward screen's categories have their own sets
+(`blob/reward-colors.c`), and so do the gathering nodes on the area map
+(`mods.nodeMap`), which are pictures: they keep the disc's setting whatever is
+chosen in game. Monsters, maps and effects keep their colours.
+
+In a quest a letter beside the blade gives its sharpness: R, O, Y, G, B, W
+or P. The game draws one blade for yellow to purple, and only its glow
+differs.
+
+- The EBOOT reads these colours from tables as it draws: the sharpness bar's
+  seven (EU `0x0893AC9C`), the blade's glow (`0x08938860`), eleven item tints
+  (`0x0893AA5C`), the equipment icons' tints by rarity, then dimmed
+  (`0x0893AECC`), and the text's `~C` colours (`0x08931B3C`). They're the same
+  bytes on EU, US, JP and FUC, which is how they're found.
+- The text printer copies the `~C` colours when it's made, to `+0x168`, red
+  first, so the blob changes both.
+- The blob writes the chosen set over the tables when a save is loaded and
+  when the setting changes. `off` writes the disc's own colours back.
+- A Gunlance's shells and a Hunting Horn's notes start 12 pixels right of the
+  blade; the letter fits in the gap.
+- Every colour keeps its name: it stays near its own hue and is told apart
+  mostly by how light it is. `test/colour-blind.test.ts` simulates each kind
+  (Machado et al. 2009) and requires an OKLab distance (× 100) of 12 between
+  any two colours seen together, 8 for the reward categories' see-through
+  tints. It also requires contrast with black, the sharpness bar's background
+  and near the windows': 3 for sharpness, 4 for icons and 4.5 for text, or the
+  game's own for water's blue. The game's own sharpness blue and purple are 0.9 apart to a
+  red-blind player.

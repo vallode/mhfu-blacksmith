@@ -1,9 +1,16 @@
 # Whetstone
 
 The mods, the disc code and the code loader that randomfu builds on.
-`README.md` documents every option and what it found in the game files;
-read the section for the option you're changing. `docs/code-loader.md` has
-the loader's design.
+`docs/` documents every option and what it found in the game files, a page
+per area; the table in `README.md` ("Options") links each option to its
+section. Read the section for the option you're changing.
+`docs/code-loader.md` has the loader's design.
+
+A new option gets a row in that table, linked to a section of its own on the
+page for its area in `docs/`, not in `README.md`. If no page fits, or the
+page would pass about 600 lines, start a new one and add it to the README's
+list of pages. Link to sections on other pages
+(`[Monster health](hud.md#monster-health)`).
 
 ## Releases
 
@@ -31,12 +38,12 @@ its own `~C` colour codes. These aren't the bookshelf rules in
 - Damage numbers' black drop shadow (`~C01`, which the game doesn't use on
   the HUD) is deliberate, as are their colours: white, orange (`~C11`) on a
   weak point, and the element colours red fire, blue water, yellow thunder,
-  cyan ice, magenta dragon (README, "Damage numbers"). A critical strobes
+  cyan ice, magenta dragon (`docs/hud.md`, "Damage numbers"). A critical strobes
   bright yellow (`~C18`) and red (`~C19`); a negative one is light grey
   (`~C09`).
 - The START menu window is drawn like the game's Options: its title on the
   light bar, each value in `~C05`, the setting's help left of the list
-  (README, "The START menu entry").
+  (`docs/start-menu.md`, "The START menu entry").
 - Only the code-reading print (`window`'s, `rf_print`) reads `~C` colours and
   `~B` button icons; the plain one doesn't.
 - Text the blob writes is English on every disc.

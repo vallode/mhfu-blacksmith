@@ -16,8 +16,8 @@ code loader and its blob, the START menu entry, and every camera, HUD,
 quality-of-life and monster behaviour mod (element by motion value, monster
 aggression and reach, nodes on the map, button icons, monster health,
 damage numbers, photo mode, Send All to Item Box, a faster start and the
-rest), as well as no online play. Its README documents those options and
-what was found for them. This README covers what randomfu adds: the
+rest), as well as no online play. Its README lists those options and links
+each to what was found for it. This README covers what randomfu adds: the
 shuffles and randomizers, the bookshelf guides, the AI reroll, the Unknown
 Monster quests, the presets and the spoiler log.
 
@@ -234,7 +234,7 @@ every preset. Monster health, attack hitboxes, damage numbers and the hunter
 silhouette are off too,
 but their code goes on every disc so they can be turned on in game
 (Whetstone's START menu entry, in [its
-README](../whetstone/README.md#the-start-menu-entry)). The presets set
+docs](../whetstone/docs/start-menu.md#the-start-menu-entry)). The presets set
 Whetstone's options too.
 
 | Preset       | Does                | What it turns on                                                                                                                                                                                                                                                                                                                   |
@@ -506,8 +506,8 @@ the weapon stats, which read the new amounts for the site's affinity
 bonus. Neither mode has been seen in game yet.
 
 `weapons.elementMotion`, which scales a Blademaster hit's element and status
-with its motion value, is Whetstone's (its README, "Element by motion
-value").
+with its motion value, is Whetstone's ([Element by motion
+value](../whetstone/docs/hunter.md#element-by-motion-value)).
 
 `gathering` changes the pairs (value, item) in the gathering item tables of
 Village and Guild quests. Tables keep their length and the quest file its
@@ -938,7 +938,8 @@ known about it.
 - The scripts are read with Whetstone's `readScripts`
   (`packages/whetstone/src/patches/monster-ai.ts`), and the rerolled weights
   go on to its monster aggression and reach, which lean them further
-  (Whetstone's README, "Monster aggression" and "Monster reach").
+  ([Monster aggression](../whetstone/docs/monsters.md#monster-aggression) and
+  [Monster reach](../whetstone/docs/monsters.md#monster-reach)).
 
 Not yet tried in game.
 
@@ -1050,8 +1051,9 @@ first, and the spoiler says how many.
   are skipped and the spoiler says so.
 
 Nodes on the map (`mods.nodeMap`) and button icons (`mods.buttonIcons`),
-which redraw other area map and HUD textures, are Whetstone's (its README,
-"Nodes on the map" and "Button icons").
+which redraw other area map and HUD textures, are Whetstone's
+([Nodes on the map](../whetstone/docs/hud.md#nodes-on-the-map) and
+[Button icons](../whetstone/docs/start-menu.md#button-icons)).
 
 `supplies` changes what each quest's supply box holds. The box is a list
 of `{ u16 item, u16 amount }` at the header's `SuppliesPTR`, ending at item
@@ -1274,7 +1276,7 @@ sets a clear flag the game keeps for that ID, unused on the disc.
 It runs as blob code on Whetstone's code loader (its README, "Code
 loader"). Only the hunter who accepts rolls, so
 in ad-hoc play the others would get a different quest; discs are offline
-for now anyway (Whetstone's README, "No online play"). How it works:
+for now anyway ([No online play](../whetstone/docs/boot.md#no-online-play)). How it works:
 
 - Each board star has a 0-terminated list of quest IDs in the EBOOT,
   reached through one pointer table. After every load the blob copies the

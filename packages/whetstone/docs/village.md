@@ -1,0 +1,182 @@
+# Village and Gathering Hall
+
+## Hall meals
+
+`hall.meals`: sitting down at the Gathering Hall's big table opens the Felyne
+Kitchen's meal menu, the kitchen's own: the same ingredients (their tier by
+the chefs hired, how many by the first chef's level) and the same price, so
+the chefs are still worth hiring. It opens only when there's a chef, the
+hunter hasn't eaten since the last quest and has the zenny; × leaves it and
+the hunter stays seated. Once a meal's chosen and paid for, the hunter takes
+the table's drink (as ○ does there), and a few lines show as it's drunk: the
+stats the meal gave, whether a kitchen skill took effect and which chef
+reached a new level. They're Whetstone's own, in English, not the kitchen's:
+the hall's text doesn't hold the kitchen's, and showing it crashed the game.
+The hunter keeps drinking until the last one is closed; then the table's
+actions work as usual. The name plates are hidden from the menu until then, so
+they don't cover it, and START, SELECT, △ and □ are held back while the menu
+is up. The menu, here and in the kitchen, shows each ingredient's category as
+an item's icon left of its name, as the site's kitchen page does: Raw Meat
+(meat), Herb (vegetables), Speartuna (fish), Yellow Seed (bran), Armor Seed
+(fruit), Cool Drink (milk) and Armorskin (drinks). It's blob code
+(`blob/hall-meals.c`) on the START menu's hook, so it goes in with the START
+menu entry.
+
+What it found (EU, US and JP (FUC), the same code at other addresses;
+`src/patches/hall-meals.ts` has the details):
+
+- The kitchen is an object in `game_sub.ovl` (EU `*0x09CFB898`), there in
+  every town area, the hall too. lobby_task's kitchen calls `open(k)` (EU
+  0x09C1CAF0), which starts the menu with the tier at `k+0x80` (chefs less
+  one), then `run(k)` (EU 0x09C1CB38) every frame: it reads the buttons,
+  draws the menu and pays, and gives 1 once a meal's chosen, -1 when the
+  menu is left. Before it, `chefs(k)` and `price(k, chefs)` against the save's zenny.
+- After the choice: `server(k)` picks the chef who serves, `rolls(k)` and
+  `mark(k)` roll and mark the chefs' kitchen skills, `meal(k, player)`
+  finds the meal the ingredients make (`k+0xD0`); `finish(k)` makes five
+  calls: the meal's message, `effects(k)` (the meal's stats into the save
+  at `+0x69938`, which the next quest takes), `skills(k)` (the kitchen
+  skills, a byte a chef at `+0x69942`), the skills' messages, and the chefs'
+  part (`xp(k, chef, 10)` for each who cooked, `+5` mood, the count of
+  meals by how many cooked, and the level-ups' messages); `eaten(k)`
+  sets the save's eaten flag (`+0x69936`, cleared by a quest); `unmark(k)`
+  clears the marks.
+- At the table the hunter's town action (category `+0x298`, sub-action
+  `+0x299`, step `+0x1D5`) is 0/15 sitting down and 0/16 seated; the
+  actions' switch in `lobby_task` calls `seated(hunter, sub)` (EU
+  0x09AABFA8) for both, and at step 2 it reads the buttons: ○ drinks
+  (`set(hunter, 0, 18)`), 0x8000 stands up, the rest are gestures. The
+  message box's open byte is the HUD's (`*0x089CBBEC`) `+0x10F8`.
+- The drink (EU 0x09AAC358, the switch's case for 18) plays motion 611 with
+  `play(hunter, 611, 6, 0)` (EU 0x088D5C74) and, once the hunter's motion
+  flags (`+0xBC`) have bit 0 clear, plays the seated motion and sets 16.
+- The town HUD (EU 0x088351F0) draws every hunter's name plate (the name
+  and its shadow, through the HUD's printer) with `names(hud, 0)` (EU
+  0x08835470), from one call for each of its modes. Found by tracing the
+  printer's calls in PPSSPP while the name showed.
+- `run(k)` draws the menu: the list with `box(hud, list, title, cursor,
+0xFF, 1)` (EU 0x0882F580; the list's rect EU 0x09CCFF38 has no names),
+  then each row's name with the HUD printer at the rect's text x (`+0xC`),
+  its text y (`+0xE`) plus the row times its line height (`+0x10`); then
+  the two picks' windows, `window(hud, rect, title, 0xFF)` (EU 0x0882FC50,
+  rects EU 0x09CCFF60 and 0x09CCFF74), each pick's name a line below the
+  title, at the same text x. The rows are the ingredients `k+0x8C` (s32 ×
+  16, eight a page, the page `k+0x7C`), as many as the first chef's level
+  offers (s8 by level, 1-based, EU 0x09CCFA1F; that level is the save's
+  `+0x696FF`); the picks `k+0x74` and `k+0x78` (-1 for none). An
+  ingredient's category is `categories[tier * 16 + ingredient]` (EU
+  0x09CCF9D0, the table `meal(k)` reads).
+
+Hook 8 takes the switch's calls to `seated` and the drink, and the HUD's
+four calls of the name plates, and `run(k)`'s calls of the list's box and the picks'
+windows. There the blob
+makes the game's call, draws the icons with `item_icon` and moves the
+rect's text x 18 pixels right for the names the game prints next (back
+first, for the box and the windows' titles); a window with no pick keeps
+its dashes where they were. The blob runs the menu in place of step 2's
+buttons and starts the drink; at its first frame of step 1 it finishes the
+meal, with `finish(k)`'s parts but the messages (`effects`, `skills`, the
+chefs' XP and mood: the hall's text isn't the kitchen's, and showing the
+kitchen's crashed the game) and says its own lines with the message box's
+call; and while a message is up it plays motion 611 again each time it
+ends, in place of the drink's return to the seat. The name plates are
+skipped from the menu until the table's buttons are back. The drink waits
+20 frames after each message closes, for the next one. If the hunter's
+action leaves the table (0/15 to 0/18) some other way, the blob lets go: a
+meal already paid for still takes hold, and the name plates come back.
+
+## Hall equipment
+
+`hall.equipment`: the Gathering Hall's Item Box opens as the house's does,
+with Change Equipment, so weapon and armor can be changed in the hall. The
+rest comes with it: the camera turns to the hunter, the window beside the
+list, and START hiding the menu. The farm's Item Box stays as it is. The
+hall is offline on every Whetstone disc ([No online play](boot.md#no-online-play)), so no other
+hunter sees the change. It's a change to `lobby_task`, with no blob code.
+
+What it found (`lobby_task.ovl`, EU, US, JP and FUC, the same code at other
+addresses; `src/patches/hall-equipment.ts` has the details):
+
+- Opening an interaction point switches on its type (`+2` of the point at
+  the hunter's `+0x554`, EU 0x09AAD950): 6 is the house's Item Box, 7 one
+  without Change Equipment, the farm's and the Gathering Hall's.
+- Both cases call `init(menu, farm)` (EU 0x09ADC998) on the town's menu
+  object and set the town's state, 0x17 for the house's box and 0x19 for
+  the other; each waits a frame and runs the same menu task. `farm`, kept at
+  the menu's `+0x34`, is all that differs: it refuses Change Equipment
+  (row 3) with a sound, has the list take the farm's row names, and leaves out the camera and
+  screen effect on opening and closing, the window beside the list and
+  START hiding the menu. Change Equipment's own code doesn't read it.
+- The hunter's stage is its u16 `+0x29A`: 0x55 the Gathering Hall, 0x2E
+  Pokke Farm (see [Harvest all](items.md#harvest-all)).
+
+The patch rewrites the type 7 case: `farm` is whether the hunter's stage
+isn't the hall's (`lhu`, `addiu -0x55`, `sltu`), and the case branches into
+the house case's tail with the state 0x19. Seen in PPSSPP on the EU disc,
+from a savestate in the hall: the box opened as the house's, Change
+Equipment swapped the weapon (the save and the hunter object both took the
+new one) and the menu closed back to the hall.
+
+## Enter house on a quest
+
+`house.onQuest`: after taking a village quest, the hunter can still walk
+into their House (and from there into the Felyne Kitchen) and back out to
+Pokke Village without cancelling the quest. It's a 12-word in-place patch
+of `lobby_task` (`src/patches/house-quest.ts`), with no blob code.
+
+What it found (`lobby_task.ovl`, EU, US, JP and FUC):
+
+- Interaction type 1 (area doors) looks up the destination entry (`+0` u16
+  destination stage, `+2` bit 0 Gathering Hall online/offline flag) right
+  before the main switch (EU 0x09AAD950).
+- Pressing □ on a non-online door (EU 0x09AAD888) calls `isQuestAccepted`
+  (EU 0x09A7BFA8) and shows "Quest under contract." (`showToast(town, 0)`)
+  when a quest is contracted.
+- Offline stage warps (EU 0x09A71338) only swap the stage overlay and map
+  pack and update the save's stage ID; `lobby_task` stays resident and the
+  contracted quest state remains intact.
+
+The patch rewrites those 12 words so doors entering or leaving the House
+(`stage == 0x42`: Village ↔ House and House ↔ Felyne Kitchen) bypass
+`isQuestAccepted` and go straight to `startWarp`, while Pokke Farm,
+Gathering Hall and Training School doors keep the existing check. Verified
+in PPSSPP on the EU disc.
+
+## Pokke Village Item Box
+
+`village.chest`: places a full Item Box (with Change Equipment, `farm = 0`)
+in Pokke Village square against the eastern wall opposite the Gathering
+Hall (`(10220, -704, 9100)`, facing west), between the Village Chief stairs
+and the Peddling Granny. No blob code and no `DATA.BIN` file size growth
+(`src/patches/village-chest.ts`, matched across EU, US, JP and FUC).
+
+- `stage/st139.pac` (Pokke Village) and `stage/st066.pac` (Hunter's House)
+  ship with identical contents: one map pack with the village and the House
+  interior, including the House Item Box as `mesh[19]` group 1 (168
+  vertices, 105 triangles, texture already in the pack's `.TMH`) and the
+  House's walls in `entry[5]`'s `HITS` collision sub-file.
+- The Village → House and House → Village doors keep whichever pack is
+  loaded: bit 3 of their `lobby_task` door entries (20-byte entries, `+0`
+  destination stage, `+2` flags; EU 0x09B03F78, entries 2 and 3 on every
+  disc; a stage overlay's door point names its entry at `+0x16`) skips both
+  unloading the old pack (EU 0x09A71614) and loading the new one
+  (EU 0x09A6D1DC). So after walking in from the village, the House draws
+  from `st139.pac`. The patch clears that bit on both doors, so each stage
+  loads its own pack like the Gathering Hall and Pokke Farm doors do, and
+  the House meshes and walls in `st139.pac` are free to change. Without
+  this, the House lost its Item Box, a wall's textures and its collision
+  once the hunter came in from the village (seen on FUC, 2026-12-01).
+- The patch narrows `mesh[19]` to draw only group 1, rotates and translates
+  its vertices to the village square, mirrors its wood-textured front/side
+  body panels plus a back lid closure into `mesh[19]` group 0's unused
+  display-list space (`193` vertices, `119` triangles) so every side is
+  solid, and repurposes 6 unused House wall triangles and 2 unused House
+  spatial-grid donor cells in `HITS` into a 3-sided solid collision box in
+  cells `(20, 17)` and `(20, 18)`.
+- `overlay/stage139.ovl` shifts its 4 emitters, dynamic PMO transforms and
+  5 dynamic render entries into the 96-byte zero slack before the static
+  constructor (`+0x7A0..+0x7FF`), leaving `.text`, `StageInfo` and
+  `RenderInfo` in place, to add a 7th interaction point (`type = 6` at
+  `(10120, -704, 9100)`, `radius = 100`, facing east `0x4000`) and a 16th
+  static mesh render entry for `mesh[19]` (`0x13800001`). Verified in
+  PPSSPP on the EU disc.

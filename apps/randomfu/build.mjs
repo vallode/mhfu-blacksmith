@@ -36,12 +36,12 @@ import {
   MARKER_SIZE,
   ON_ART_ALPHA,
 } from "whetstone/src/patches/node-map.js";
+import { browser, shimmed } from "./bundle.ts";
 import { nodeMapPoints } from "./node-map-preview.ts";
 
 const web = path.dirname(fileURLToPath(import.meta.url));
 const site = path.resolve(web, "..", "blacksmith");
 const dist = path.join(web, "dist");
-const shim = (name) => path.join(web, "shims", name);
 const dataDir = path.resolve(web, "..", "..", "data");
 
 // The Quality of life step's gathering-node map preview (NODE_MAP_PREVIEW in app.ts): the Great Forest.
@@ -68,11 +68,8 @@ function buildId() {
 mkdirSync(dist, { recursive: true });
 const buildIdJson = JSON.stringify(buildId());
 const browserBuild = {
+  ...browser,
   outdir: dist,
-  bundle: true,
-  format: "iife",
-  platform: "browser",
-  target: "es2022",
   minify: true,
   sourcemap: true,
   legalComments: "linked",
@@ -88,21 +85,12 @@ await build({
 await build({
   ...browserBuild,
   entryPoints: { app: path.join(web, "app.ts"), worker: path.join(web, "worker.ts") },
-  inject: [shim("buffer-global.ts")],
-  // The shared code finds its vendored files relative to its own module; any path will do,
-  // since the fs shim serves them by name.
+  ...shimmed,
   define: {
-    "import.meta.url": JSON.stringify("file:///randomfu/bundle.js"),
+    ...shimmed.define,
     NODE_MAP_PREVIEW: JSON.stringify(nodeMapPreview),
     BUILD_ID: buildIdJson,
   },
-  alias: {
-    "node:crypto": shim("crypto.ts"),
-    "node:fs": shim("fs.ts"),
-    "node:path": shim("path.ts"),
-    "node:url": shim("url.ts"),
-  },
-  loader: { ".csv": "text" },
 });
 
 // ---------------------------------------------------------------- the site's look
