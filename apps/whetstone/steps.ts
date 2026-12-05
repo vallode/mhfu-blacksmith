@@ -145,7 +145,7 @@ export const PRESETS: readonly Preset[] = [
     name: "Recommended",
     points: [
       "Every mod Whetstone has, from Guild perks and hall meals to the Bestiary, and a ★ on the key quests",
-      "More aggressive monsters that spend less time out of reach, with combos, elites and the Hunter's Pact",
+      "More aggressive monsters that spend less time out of reach, with elites and the Hunter's Pact",
       "Heavy hits carry more element",
       "Straight to the title screen",
     ],
@@ -153,7 +153,6 @@ export const PRESETS: readonly Preset[] = [
       "quests.keyLabel": true,
       "monsterAi.aggression": "more",
       "monsterAi.reach": "less",
-      "monsterAi.combos": true,
       "monsterAi.scent": true,
       "elites.enabled": true,
       "pact.enabled": true,
