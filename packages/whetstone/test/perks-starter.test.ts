@@ -1,0 +1,230 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
+import { decodeObjects, linkBlob } from "../src/blob/link.js";
+import { FIRST_CALL_SITE } from "../src/patches/game-hooks.js";
+import { perksObjects } from "../src/patches/perks.js";
+import { PERKS_OFF } from "./perks-externs.js";
+import { Cpu } from "./mips-cpu.js";
+
+const BLOB = 0x09d65500;
+const SAVE = 0x09999c60;
+const CTRL = 0x09fff000;
+const MENU = 0x09d10000;
+const HUNTER = 0x09d30000;
+const HUD = 0x09a04ba0;
+const HEADER = 0x09b40000;
+const QUEST = 0x09b50000;
+const LOAD = 0x09b51000;
+const STARTER_SITE = FIRST_CALL_SITE + 10;
+const TACTICIAN_SITE = FIRST_CALL_SITE + 20;
+const EXTERNS = {
+  ...PERKS_OFF,
+  rf_perks_site: 0xffffffff,
+  rf_perks_starter: 1,
+  rf_perks_starter_site: STARTER_SITE,
+  rf_perks_tactician: 1,
+  rf_perks_tactician_site: TACTICIAN_SITE,
+  rf_perks_tactician_calls: 3,
+  rf_chat_talk: 0x09a95b70,
+  rf_town_hud: 0x089cbbec,
+  rf_show_message: 0x0883095c,
+  rf_pad: 0,
+  rf_printer: 0x08a631a8,
+  rf_print: 0x088920a8,
+  rf_window: 0x0882fc50,
+  rf_fill: 0x0882d8dc,
+  rf_item_icon: 0x0882e2c0,
+  rf_sound: 0x08883988,
+  rf_sound_object: 0x08a62d8c,
+  rf_reward_confirm: 0x4000,
+  rf_perks_board: 1,
+};
+/** `struct rf_save_data`'s starter_perks (`blob/rf.h`), and each perk's bit (`blob/perks.c`). */
+const STARTER_PERKS = SAVE + 0x666e0 + 0x8d6;
+const BIT = {
+  provisions: 0,
+  packMule: 1,
+  connections: 5,
+  insurance: 6,
+  resilience: 7,
+  early: 8,
+};
+const GUILD_POINTS = SAVE + 0x696ec;
+/** The supply box's copy in the save: 32 slots of { u16 item, u16 amount }. */
+const BOX = SAVE + 0x390;
+/** The quest's fields, HUD-relative (the quest object is HUD + 0x1220). */
+const STATE = HUD + 0x1220;
+const TIME = HUD + 0x1230;
+const REWARD = HUD + 0x1234;
+const PENALTY = HUD + 0x1238;
+const LATE = HUD + 0x134d;
+const RATION = 865;
+const FIRST_AID = 864;
+
+function game() {
+  const blob = linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...perksObjects()], BLOB, EXTERNS);
+  const cpu = new Cpu();
+  cpu.write(BLOB, blob.image);
+  cpu.setU32(CTRL + 4, 0);
+  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  const hook = (n: number, arg: number) => cpu.call(blob.symbols.get(`rf_hook${n}`)!, [arg]);
+  const own = (...bits: number[]) =>
+    cpu.setU16(
+      STARTER_PERKS,
+      bits.reduce((m, b) => m | (1 << b), 0),
+    );
+  /** A hook-8 call at `site` with the hunter in $a0: whether the blob took it. */
+  const call = (site: number) => {
+    cpu.setU32(MENU, HUNTER);
+    cpu.setU32(MENU + 4, 0xffffffff);
+    cpu.setU32(MENU + 24, site);
+    cpu.setU32(MENU + 28, 0);
+    cpu.setU32(MENU + 32, 0);
+    hook(8, MENU);
+    return cpu.u32(MENU + 32);
+  };
+  let time = 60 * 30 * 50;
+  /** A quest departs: the loader's hook, then `frames` quest frames, the clock counting down. */
+  const depart = ({ reward = 1200, penalty = 400, cond = 0, frames = 10 } = {}) => {
+    cpu.setU32(LOAD + 16, 1); // RF_LOAD_DEPART
+    hook(3, LOAD);
+    cpu.setU32(HUD + 0x126c, HEADER);
+    cpu.setU8(HEADER + 0x46, cond);
+    cpu.setU8(LATE, cond);
+    cpu.setU8(STATE, 0);
+    cpu.setU32(REWARD, reward);
+    cpu.setU32(PENALTY, penalty);
+    time = 60 * 30 * 50;
+    for (let k = 0; k < frames; k++) frame();
+  };
+  const frame = () => {
+    cpu.setU32(TIME, time--);
+    hook(0, HUD);
+  };
+  const faint = () => {
+    cpu.setU32(REWARD, Math.max(0, cpu.u32(REWARD) - cpu.u32(PENALTY)));
+    frame();
+  };
+  const end = () => {
+    cpu.setU8(STATE, 1);
+    frame();
+  };
+  return { cpu, own, call, depart, frame, faint, end, hook };
+}
+
+test("Pack Mule skips one of every five carry drain calls; the game's own without it", () => {
+  const g = game();
+  const taken = (site: number) => Array.from({ length: 10 }, () => g.call(site)).filter(Boolean);
+  assert.equal(taken(STARTER_SITE).length, 0, "not owned");
+  g.own(BIT.packMule);
+  assert.equal(taken(STARTER_SITE).length, 2, "the every-other-frame drain");
+  assert.equal(taken(STARTER_SITE + 2).length, 2, "stamina_use");
+  assert.equal(g.call(STARTER_SITE + 3), 0, "past its three calls");
+});
+
+test("Guild Provisions adds 2 Rations and 2 First-aid Meds to the supply box", () => {
+  const g = game();
+  g.own(BIT.provisions);
+  // The box has 1 Ration; First-aid Meds go in the first free slot.
+  g.cpu.setU16(BOX, 1);
+  g.cpu.setU16(BOX + 2, 5);
+  g.cpu.setU16(BOX + 4, RATION);
+  g.cpu.setU16(BOX + 6, 1);
+  g.depart({ frames: 9 });
+  assert.equal(g.cpu.u16(BOX + 6), 1, "not before the quest settles");
+  g.frame();
+  assert.deepEqual([g.cpu.u16(BOX + 4), g.cpu.u16(BOX + 6)], [RATION, 3]);
+  assert.deepEqual([g.cpu.u16(BOX + 8), g.cpu.u16(BOX + 10)], [FIRST_AID, 2]);
+  for (let k = 0; k < 30; k++) g.frame();
+  assert.equal(g.cpu.u16(BOX + 6), 3, "once a quest");
+  // A quest with no supply box gets none.
+  for (let k = 0; k < 32 * 4; k += 2) g.cpu.setU16(BOX + k, 0);
+  g.depart();
+  assert.equal(g.cpu.u16(BOX), 0);
+});
+
+test("Early Delivery: supplies that come later are in the box from the start", () => {
+  const g = game();
+  g.depart({ cond: 1 });
+  assert.equal(g.cpu.u8(LATE), 1, "not owned");
+  g.own(BIT.early);
+  g.depart({ cond: 2 });
+  assert.equal(g.cpu.u8(LATE), 0);
+});
+
+test("Connections: a tenth more zenny, the faint's share the same", () => {
+  const g = game();
+  g.own(BIT.connections);
+  g.depart({ reward: 1200, penalty: 400 });
+  assert.equal(g.cpu.u32(REWARD), 1320);
+  assert.equal(g.cpu.u32(PENALTY), 440);
+  g.depart({ reward: 999000, penalty: 333000 });
+  assert.equal(g.cpu.u32(REWARD), 999999, "six digits at most");
+});
+
+test("Guild Insurance: the first faint's cut comes back on a cleared quest; three still fail", () => {
+  const g = game();
+  g.own(BIT.insurance);
+  g.depart({ reward: 1200, penalty: 400 });
+  g.faint();
+  assert.equal(g.cpu.u32(REWARD), 800, "the game's cut, while the quest is on");
+  g.faint();
+  g.end();
+  assert.equal(g.cpu.u32(REWARD), 800, "one faint back");
+  g.depart({ reward: 1200, penalty: 400 });
+  g.faint();
+  g.faint();
+  g.faint();
+  g.end();
+  assert.equal(g.cpu.u32(REWARD), 0, "three faints: failed");
+  // A pact jackpot lost lowers the reward and the penalty alike: not a faint.
+  g.depart({ reward: 1200, penalty: 400 });
+  g.cpu.setU32(REWARD, 900);
+  g.cpu.setU32(PENALTY, 100);
+  g.frame();
+  g.faint();
+  g.end();
+  assert.equal(g.cpu.u32(REWARD), 900);
+  // Not owned: the game's own.
+  g.own();
+  g.depart({ reward: 1200, penalty: 400 });
+  g.faint();
+  g.end();
+  assert.equal(g.cpu.u32(REWARD), 800);
+});
+
+test("Resilience: once a quest, a blow that would kill leaves 1 health", () => {
+  const g = game();
+  const hit = (hp: number, damage: number) => {
+    g.cpu.setU16(HUNTER + 0x2e4, hp);
+    g.cpu.setU16(HUNTER + 0x3b8, damage);
+    g.call(TACTICIAN_SITE);
+    return g.cpu.u16(HUNTER + 0x3b8);
+  };
+  g.depart();
+  assert.equal(hit(50, 80), 80, "not owned");
+  g.own(BIT.resilience);
+  assert.equal(hit(50, 30), 30, "not a killing blow");
+  assert.equal(hit(50, 80), 49);
+  assert.equal(hit(50, 80), 80, "once a quest");
+  g.depart();
+  assert.equal(hit(1, 80), 80, "at 1 health already");
+  assert.equal(hit(100, 100), 99, "a new quest");
+});
+
+test("a cleared Village quest pays half its Pokke points in Guild Points", () => {
+  const g = game();
+  g.cpu.setU32(GUILD_POINTS, 1000);
+  const clear = (id: number, pokke: number) => {
+    g.cpu.setU32(QUEST + 0x68, HEADER + 0x4c);
+    g.cpu.setU16(HEADER + 0x64, id);
+    g.cpu.setU32(HEADER + 0x3c, pokke);
+    g.hook(4, QUEST);
+    return g.cpu.u32(GUILD_POINTS);
+  };
+  assert.equal(clear(10004, 40), 1020, "Village 1★");
+  assert.equal(clear(11999, 301), 1170);
+  assert.equal(clear(1004, 400), 1170, "a Guild quest pays its own");
+  assert.equal(clear(60010, 400), 1170, "an event quest");
+});

@@ -25,10 +25,15 @@ perk's price is about half the Guild Points the quests its conditions take
 would pay (Low Rank quests pay about 140 to 960, High Rank 900 to 1,640, G
 Rank 1,600 to 2,100): a monster's perks by its hunts at the rank it comes
 in, an area's by its quests there, the rest 15, 30 or 60 quests (small,
-notable, keystone) at the rank its gates ask. A road's first perk does
-something small and has no conditions, so its price is its gate: 15,000 to
-200,000. The whole tree costs about 6.5 million, a monster's island 70,000
-to 490,000, so Guild Points run out long before the tree does. On the Guild Hall the panel is
+notable, keystone) at the rank its gates ask. The early tree is cheaper, so a new hunter
+buys a first perk within a few quests: the hubs off the Guild Hall cost 500
+(Poogie's Pen 1,000), a road's first perk 1,500 and its second 4,000 to
+8,000, and the Bestiary's 1-star row a third of the rest's rate and its
+2-star row half. The whole tree costs about 6.7 million (7.1 million with
+the Hunter's Pact), a monster's island 16,000 to 330,000 in hunt perks, so
+Guild Points run out long before the tree does. With `guild.perks` on, a
+cleared Village quest pays Guild Points too: half its Pokke points (the
+quest file's clear points, `+0x3C`), on top of them, at the rewards hook. On the Guild Hall the panel is
 gone and the chart fills the sheet. Owned perks are
 bits in the save's Whetstone data (`struct rf_save_data`'s `perks`), so they carry over
 to another disc made with it.
@@ -45,14 +50,15 @@ gives back the Guild Points, not the deposit. A secret perk shows as a
 locked seal with a question mark, its name and effect hidden until its
 conditions are met.
 
-The tree holds 262 perks, 274 with the Hunter's Pact. Perks change how a hunt goes rather than add to
+The tree holds 271 perks, 283 with the Hunter's Pact. Perks change how a hunt goes rather than add to
 a stat:
 
 - The Bestiary (north): five field guides up a spine, in the order the
   Guild's quests bring the monsters (1 star, 2 stars, 3 to 5 stars, High
   Rank from HR 4, G Rank from HR 7), each with a row of islands, one a
   monster, no two the same shape. A monster's perks open as that monster is
-  hunted: Sighting (Psychoserum on it for the first 10 seconds) at 15,
+  hunted: Sighting (Psychoserum on it for the first 10 seconds) at 15 (5
+  on the 1-star row, 8 on the 2-star row),
   Captor (its map icon pulses when it can be captured) at 30, Tracks (Psychoserum
   all quest) and Nerve (its roars, wind and tremors don't stop you) at 50,
   Fortune (its rare rewards more common) at 75 and its Trophy (one more
@@ -61,7 +67,7 @@ a stat:
   get no Psychoserum: Lore (quicker carves), Nerve, Fortune, Trophy and
   Hoard (one more quest reward) at 10 to 80 hunts.
 - The Chart Room (west): an island per area. Its Chart (the map there, no
-  Map needed) opens after 10 quests there, its Survey (gathering points on
+  Map needed) opens after 3 quests there, its Survey (gathering points on
   the map) after 25; in a hot or cold area, Acclimation (the drink lasts
   twice as long there) after 30, then Native (no drink needed) after 50.
   Master Surveyor, past them, wants every Survey: gathering points refill
@@ -78,10 +84,13 @@ a stat:
 - The Felyne island (west): Kitchen Hand is its hub, off the Guild Hall;
   the chef route runs west of it and the comrade route south-west.
 - Poogie's Pen (south-east): Poogie's luck (`poogie.enabled`), stronger and
-  more often, gated by Bonded: hunts cleared after a happy pet, from 150 to
+  more often, gated by Bonded: hunts cleared after a happy pet, from 20 to
   1,000. See [Poogie's Pen](poogie.md#poogies-pen) under Poogie's luck.
 - The Pact island (south, below Poogie's Pen), only on a disc with Hunter's
   Pact on: the pact's rewards, gated by pact marks and jackpots kept.
+- The starter islet (north-east, beside the Guild Hall): eight small perks
+  for a new hunter, 300 to 1,500, each bought straight from the Guild Hall.
+  See [The starter islet](guild-perks-starter.md).
 
 Notables are larger seals, keystones larger still. A perk that isn't in
 yet shows "Not in yet" and can't be bought; every perk is in now. The Bestiary's keystone is
@@ -180,7 +189,8 @@ Potions, Antidotes and Whetstones 5 more, Knife Belt throwing knives 10 more,
 Powder Kegs barrel bombs 2 more, Trapper's Pouch 2 of each trap, Tool Belt
 pickaxes and bug nets to 10, Chart Table Hot and Cool Drinks 5 more. Fresh
 Paint makes paint last twice as long and Lasting Paint all quest. Sturdy
-Picks and Sturdy Nets break half as often. The Pickaxe Kit and Bugnet Kit
+Picks and Sturdy Nets break half as often. Early Delivery (HR 4) puts the
+supplies a quest hands out later in the box from the start. The Pickaxe Kit and Bugnet Kit
 let the gather button mine or net with no tool in the pouch, as an Iron
 pickaxe or bug net would (a break takes nothing from the pouch); the Mega
 kits mine and net as a Mega tool and never break.
@@ -202,32 +212,32 @@ Sticky Paws, Cat Burglar, Blast Paws, Big Barrel, Watchful Eye and Second Comrad
 
 | Perk               | Gate                              | Guild Points | What it does                                                     |
 | ------------------ | --------------------------------- | -----------: | ---------------------------------------------------------------- |
-| Kitchen Hand       |                                   |       20,000 | A meal's Felyne skills trigger 1.5 times as often                |
-| Sous Chef          | 10 meals, HR 2                    |        7,500 | A meal's Felyne skills trigger twice as often                    |
-| Fast Learners      | 25 meals, HR 3                    |        7,500 | A chef earns twice the experience from a meal                    |
-| Better BBQ         | 50 meals, HR 4                    |       20,000 | The chefs' gifts come from two rows better                       |
+| Kitchen Hand       |                                   |          500 | A meal's Felyne skills trigger 1.5 times as often                |
+| Sous Chef          | 10 meals, HR 2                    |        1,500 | A meal's Felyne skills trigger twice as often                    |
+| Fast Learners      | 25 meals, HR 3                    |        1,500 | A chef earns twice the experience from a meal                    |
+| Better BBQ         | 50 meals, HR 4                    |        6,000 | The chefs' gifts come from two rows better                       |
 | Head Chef          | 75 meals, HR 5                    |       39,000 | A meal's Felyne skills always trigger                            |
 | Leftovers          | 100 meals, HR 6                   |       39,000 | A meal's boosts and skills last one more quest                   |
 | Second Helpings    | 150 meals, HR 7                   |       78,000 | A meal's boosts and skills last two more quests                  |
 | Full Pantry        | 3 max-level chefs, HR 6           |       78,000 | Every ingredient is on offer, whatever the chefs' levels         |
 | Banquet            | 5 max-level chefs, 200 meals      |      120,000 | A meal's boosts are the best its tier can cook                   |
-| Comrade's Bell     | Village 2 stars                   |        7,500 | A fainted comrade gets up at once                                |
-| Drill Sergeant     | Comrade level 5, Village 3 stars  |       20,000 | At-home comrades earn twice the training's XP and Comrade Points |
-| Comrade Attack Up  | Village 4 stars                   |        7,500 | The comrade has +40 attack                                       |
-| Sharp Claws        | Comrade level 8                   |        7,500 | The comrade lands critical hits more often                       |
+| Comrade's Bell     | Village 2 stars                   |        1,500 | A fainted comrade gets up at once                                |
+| Drill Sergeant     | Comrade level 5, Village 3 stars  |        6,000 | At-home comrades earn twice the training's XP and Comrade Points |
+| Comrade Attack Up  | Village 4 stars                   |        1,500 | The comrade has +40 attack                                       |
+| Sharp Claws        | Comrade level 8                   |        1,500 | The comrade lands critical hits more often                       |
 | Elemental Claws    | Comrade level 12, Village 6 stars |       39,000 | The comrade hits with its target's weakest element               |
-| Element Attack Up  | Comrade level 15                  |       20,000 | The comrade's element is 1.125 times as strong                   |
+| Element Attack Up  | Comrade level 15                  |        6,000 | The comrade's element is 1.125 times as strong                   |
 | Status Claws       | Comrade level 12, Village 6 stars |       39,000 | The comrade inflicts the status its target resists least         |
-| Abnormal Status Up | Comrade level 15                  |       20,000 | The comrade's status buildup is 1.125 times as strong            |
+| Abnormal Status Up | Comrade level 15                  |        6,000 | The comrade's status buildup is 1.125 times as strong            |
 | Partner in Arms    | Comrade level 20, Village 9 stars |       78,000 | The comrade hits with the hunter's weapon element or status      |
-| Comrade Defense Up | Village 4 stars                   |        7,500 | The comrade has +60 defense                                      |
-| Thick Fur          | Comrade level 8                   |        7,500 | The comrade has 1.2 times the health                             |
-| Hyperdrive         | Comrade level 10                  |       20,000 | The comrade moves 1.25 times as fast and gathers faster          |
-| Sticky Paws        | Comrade level 10                  |       20,000 | The comrade sometimes steals from a monster it hits              |
+| Comrade Defense Up | Village 4 stars                   |        1,500 | The comrade has +60 defense                                      |
+| Thick Fur          | Comrade level 8                   |        1,500 | The comrade has 1.2 times the health                             |
+| Hyperdrive         | Comrade level 10                  |        6,000 | The comrade moves 1.25 times as fast and gathers faster          |
+| Sticky Paws        | Comrade level 10                  |        6,000 | The comrade sometimes steals from a monster it hits              |
 | Cat Burglar        | Comrade level 16, HR 4            |       39,000 | The comrade steals, its chance doubled, up to 90%                |
-| Blast Paws         | Comrade level 10                  |        7,500 | The comrade's bombs hit harder                                   |
-| Big Barrel         | Comrade level 12                  |       20,000 | The comrade's small bombs sometimes come out large               |
-| Watchful Eye       | Comrade level 10                  |       20,000 | A health line under the comrade's name plate                     |
+| Blast Paws         | Comrade level 10                  |        1,500 | The comrade's bombs hit harder                                   |
+| Big Barrel         | Comrade level 12                  |        6,000 | The comrade's small bombs sometimes come out large               |
+| Watchful Eye       | Comrade level 10                  |        6,000 | A health line under the comrade's name plate                     |
 | Second Comrade     | Comrade level 12, Village 6 stars |       78,000 | Two comrades come on quests                                      |
 
 The chef route changes the Kitchen. The game rolls each working chef once
@@ -292,15 +302,15 @@ hard 3, a jackpot 6), and some jackpots kept too:
 | Perk          | Gate                   | Effect                                                   |
 | ------------- | ---------------------- | -------------------------------------------------------- |
 | Hunter's Pact |                        | zenny a pact pays a quarter higher                       |
-| Lucky Star    | 40 marks               | jackpots one window in 8, not 10                         |
+| Lucky Star    | 10 marks               | jackpots one window in 8, not 10                         |
 | Four-Leaf     | 200 marks, 3 jackpots  | jackpots one window in 6                                 |
 | Second Wind   | 350 marks, 5 jackpots  | a jackpot outlasts the first faint; its speed bonus goes |
 | Fate's Favour | 600 marks, 10 jackpots | a jackpot in every window with a large monster           |
-| Heavy Haul    | 40 marks               | an item pact or jackpot gives one more                   |
+| Heavy Haul    | 10 marks               | an item pact or jackpot gives one more                   |
 | Deep Pockets  | 100 marks              | more quest rewards draw one more                         |
 | Armory        | 200 marks              | pacts pay a weapon or armor piece more often             |
 | Master's Due  | 600 marks              | every pact pays a grade up, a hard one twice over        |
-| Second Look   | 40 marks               | □ draws the chosen card again, once a quest              |
+| Second Look   | 10 marks               | □ draws the chosen card again, once a quest              |
 | Gambler's Eye | 200 marks, 1 jackpot   | a card drawn again can be a jackpot                      |
 | Your Terms    | 500 marks              | R turns a card's reward to another, never equipment      |
 
@@ -347,7 +357,7 @@ progress, kind, flag)` (EU 0x0883095C): 22 columns a line, `~C` colours
 - The HUD draws about 3,600 fills a frame (`fill`, EU 0x0882D8DC): 3,588
   drew on the design board's fill page and 3,838 crashed the game. Text and
   the game's own HUD share the list, so the tree stops at 2,500; its busiest
-  frame draws about 1,460.
+  frame draws about 1,740.
 - The quest's minimap asks `has_map(_, hunter)` (EU 0x08844654), from one
   place (EU 0x08843260), whether to draw: the Map skill (skill value 0x33 at
   0x85) or a Map (item 0x35F) in the pouch.

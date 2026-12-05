@@ -50,8 +50,8 @@ after about 250.
 
 | Perk              | Bonded | Guild Points | What it does                                                                  |
 | ----------------- | -----: | -----------: | ----------------------------------------------------------------------------- |
-| Poogie's Pen      |    150 |       22,500 | A lucky pick rolls once more                                                  |
-| Belly Rub         |    200 |       30,000 | A tumble brings luck too, a roll less than a happy pet                        |
+| Poogie's Pen      |     20 |        1,000 | A lucky pick rolls once more                                                  |
+| Belly Rub         |    200 |        8,000 | A tumble brings luck too, a roll less than a happy pet                        |
 | Rare Scent        |    250 |       37,500 | On a lucky pick, the list's rare entries (as Fortune names them) weigh double |
 | Lingering Luck    |    300 |       45,000 | A happy hunt's luck carries to the next cleared hunt                          |
 | Faithful Friend   |    350 |       52,500 | A hunt cleared after a happy pet counts twice for Bonded                      |

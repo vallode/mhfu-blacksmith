@@ -286,17 +286,17 @@ test("G_VILLAGE is each star's key quests, found from the Village urgents", () =
 
 test("hunts are the save's lifetime captures plus kills for a monster and its variants", () => {
   const h = hall();
-  // Bulldrome (68): 14 alive, then one more kill.
-  h.cpu.setU16(CAPTURED + 68 * 2, 9);
-  h.cpu.setU16(SLAIN + 68 * 2, 5);
+  // Bulldrome (68): 4 alive, then one more kill.
+  h.cpu.setU16(CAPTURED + 68 * 2, 3);
+  h.cpu.setU16(SLAIN + 68 * 2, 1);
   h.open();
   h.press(CROSS);
-  h.go([0x10, 0x10, 0x10]); // Bulldrome Sighting: Hunted 15
+  h.go([0x10, 0x10, 0x10]); // Bulldrome Sighting: Hunted 5
   assert.equal(h.chosen(), "Bulldrome Sighting");
-  assert.match(h.shown().at(-3)!, /^Hunted 14\/15  /);
-  h.cpu.setU16(SLAIN + 68 * 2, 6);
+  assert.match(h.shown().at(-3)!, /^Hunted 4\/5  /);
+  h.cpu.setU16(SLAIN + 68 * 2, 2);
   h.press(0);
-  assert.match(h.shown().at(-3)!, /^Hunted 15\/15  /);
+  assert.match(h.shown().at(-3)!, /^Hunted 5\/5  /);
 });
 
 test("CT_CAPTURED sums every species' captures", () => {
@@ -306,7 +306,7 @@ test("CT_CAPTURED sums every species' captures", () => {
   h.cpu.setU16(CAPTURED + 49 * 2, 5);
   h.open();
   h.press(CROSS);
-  h.go([DOWN, RIGHT, RIGHT]); // Quick Trapper: Captured 20
+  h.go([RIGHT, DOWN, RIGHT]); // Quick Trapper: Captured 20
   assert.equal(h.chosen(), "Quick Trapper");
   assert.match(h.shown().at(-3)!, /^Captured 20\/20  /);
 });
@@ -347,7 +347,7 @@ test("G_DEPOSIT reads the real Item Box off the board", () => {
   for (const id of [1104, 1201, 1218, 2120]) h.cleared.add(id);
   h.open();
   h.press(CROSS);
-  h.go([RIGHT, DOWN, RIGHT]); // Lasting Paint: HR 4, 99 Paintballs
+  h.go([RIGHT, RIGHT, RIGHT, RIGHT, RIGHT, DOWN]); // Lasting Paint: HR 4, 99 Paintballs
   assert.equal(h.chosen(), "Lasting Paint");
   assert.match(h.shown().at(-3)!, /120\/99/);
 });
