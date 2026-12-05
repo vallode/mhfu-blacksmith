@@ -43,7 +43,7 @@ import type { LoaderFeature } from "../mods.js";
 import type { Report } from "../report.js";
 import type { HookSites } from "./game-hooks.js";
 import { findRendererGlobal } from "./hitboxes.js";
-import { codeSegment, findUnique, hiLo, jumpTarget, maskWord } from "./mips.js";
+import { codeSegment, findUnique, hiLo, jumpTarget, maskWord, word } from "./mips.js";
 
 /** `isPaused`, `pause` and `unpause`, one after another (EU 0x088567B4), masked. */
 export const PAUSE_SIGNATURE = [
@@ -138,8 +138,6 @@ export interface PhotoSites extends PauseSites {
   ambientNext: number;
   ambientSlot: number;
 }
-
-const word = (buf: Buffer, at: number) => buf.readUInt32LE(at);
 
 /** The game's pause in a vanilla EBOOT, or why not. */
 export function findPauseSites(vanillaEboot: Buffer): PauseSites | string {

@@ -65,7 +65,15 @@ import { locateMonsterChunks } from "mhfu-extract/src/monsters/hitzones.js";
 import { decodeObjects } from "../blob/link.js";
 import { MONSTER_HP_OBJECTS } from "../blob/monster-hp-object.js";
 import type { LoaderFeature } from "../mods.js";
-import { findUnique, hiLo, jumpTarget, maskImmediates, maskWord, type Segment } from "./mips.js";
+import {
+  findUnique,
+  hiLo,
+  jumpTarget,
+  maskImmediates,
+  maskWord,
+  type Segment,
+  word,
+} from "./mips.js";
 
 export const MONSTER_HP_MODES = ["off", "painted", "always"] as const;
 export type MonsterHpMode = (typeof MONSTER_HP_MODES)[number];
@@ -153,8 +161,6 @@ const CAPTURE_WORDS: readonly [number, number][] = [
   [0x34, 0x922201e8],
 ];
 const CAPTURE_LOOKUP_CALL = 0x18;
-
-const word = (buf: Buffer, at: number) => buf.readUInt32LE(at);
 
 function findAll(buf: Buffer, from: number, signature: readonly number[], masked: boolean) {
   const found: number[] = [];

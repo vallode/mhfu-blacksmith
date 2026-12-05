@@ -51,6 +51,7 @@ import {
   hiLo,
   jalTo,
   type Segment,
+  word,
 } from "./mips.js";
 
 /** Received Guild Cards in the save, and the game's count of them. */
@@ -79,8 +80,6 @@ export const COMPACT_WORDS = 351;
 export const SAVE_INIT_SIGNATURE = [
   0x27bdfff0, 0xafbf0000, 0xafb00000, 0x00808021, 0x3c020000, 0xac500000, 0x3c020000, 0x00821021,
 ];
-
-const word = (buf: Buffer, at: number) => buf.readUInt32LE(at);
 
 /**
  * `slti`/`sltiu` against the game's card count, one or two words before a

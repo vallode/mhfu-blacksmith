@@ -39,7 +39,7 @@ import { SCENT_OBJECTS } from "../blob/scent-object.js";
 import type { LoadedOverlay } from "../game/load.js";
 import type { Report } from "../report.js";
 import type { HookCall } from "./game-hooks.js";
-import { findUnique, hiLo, jumpTarget } from "./mips.js";
+import { findUnique, hiLo, jalsTo, jumpTarget } from "./mips.js";
 import { findMonsterExterns } from "./monster-hp.js";
 
 /**
@@ -96,13 +96,11 @@ export function findScentSites(gameTask: LoadedOverlay): ScentSites | string {
   if (clouds == null || (word(clouds) & 0xffff) !== CLOUD_LIST) {
     return "game_task's Dung Bomb code doesn't match";
   }
-  const calls: HookCall[] = [];
-  for (let pc = code.vaddr; pc < code.vaddr + code.size; pc += 4) {
-    const w = word(pc);
-    if (w >>> 26 === 0x03 && jumpTarget(w, pc) === merge) {
-      calls.push({ call: pc, target: merge, overlay: gameTask });
-    }
-  }
+  const calls: HookCall[] = jalsTo(task, code, merge).map((call) => ({
+    call,
+    target: merge,
+    overlay: gameTask,
+  }));
   if (calls.length !== 1) return "game_task's monster update doesn't match";
   const monsters = findMonsterExterns(task, ovl);
   if (typeof monsters === "string") return monsters;

@@ -57,7 +57,7 @@ import type { LoaderCall, LoaderFeature } from "../mods.js";
 import type { Report } from "../report.js";
 import { type MenuSites, NO_SITE } from "./game-hooks.js";
 import { findFarmLog } from "./harvest.js";
-import { codeSegment, hiLo, jumpTarget, luiLwAddress } from "./mips.js";
+import { codeSegment, hiLo, jumpTarget, luiLwAddress, op, rs, rt } from "./mips.js";
 import { findBoxCalls } from "./send-all.js";
 
 /** The pouch's Combine, in both menus' run jump tables. */
@@ -93,10 +93,6 @@ const BOX_TAKE_WORDS = 0x20;
 const BOX_RUN_WORDS = 0x200;
 const RUN_WORDS = 0x400;
 const COMBINE_WORDS = 0x80;
-
-const op = (w: number) => w >>> 26;
-const rt = (w: number) => (w >>> 16) & 31;
-const rs = (w: number) => (w >>> 21) & 31;
 
 export interface Combine {
   externs: Record<string, number>;

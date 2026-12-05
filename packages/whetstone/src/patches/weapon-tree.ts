@@ -83,7 +83,15 @@ import type { GameData, LoadedOverlay } from "../game/load.js";
 import type { LoaderFeature } from "../mods.js";
 import type { HookCall } from "./game-hooks.js";
 import { EQUIPMENT_ICON_SIGNATURE } from "./hud-text.js";
-import { codeSegment, findUnique, jumpTarget, luiLwAddress, maskImmediates } from "./mips.js";
+import {
+  codeSegment,
+  findUnique,
+  jalsTo,
+  jumpTarget,
+  luiLwAddress,
+  maskImmediates,
+  op,
+} from "./mips.js";
 
 /** The smithy's task (EU 0x09AA1A18), its first 32 words: the state switch and the start. */
 export const TASK_CODE = [
@@ -203,7 +211,6 @@ const RUN_END_CALLS = { draw: 1, drawOver: 4 } as const;
 /** The class list's first four rows, two classes each (WepTypeID); the fifth is every ranged weapon. */
 export const CLASS_ROWS = [0, 7, 4, 6, 2, 8, 3, 9];
 
-const op = (w: number) => w >>> 26;
 /** A word without a call's target, which moves between discs. */
 const maskCall = (w: number) => (op(w) === 3 ? 0x0c000000 : w >>> 0);
 
@@ -242,10 +249,7 @@ export function findWeaponTreeSites(
     return "this game's smithy doesn't match";
   }
   // The town's one call of the task.
-  const calls: number[] = [];
-  for (let pc = base; pc + 4 <= end; pc += 4) {
-    if (op(at(pc)) === 3 && jumpTarget(at(pc), pc) === task) calls.push(pc);
-  }
+  const calls = jalsTo(code, { offset: 0, vaddr: base, size: code.length }, task);
   if (calls.length !== 1) return "this game's town doesn't run the smithy as expected";
   // What the steps call to make a weapon.
   for (const { at: offset, words } of Object.values(STEP_CODE)) {

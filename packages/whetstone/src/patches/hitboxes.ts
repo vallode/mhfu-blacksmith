@@ -42,7 +42,7 @@ import { HITBOXES_OBJECTS } from "../blob/hitboxes-object.js";
 import type { LoaderFeature } from "../mods.js";
 import { findMonsterExterns } from "./monster-hp.js";
 import { FILL_SIGNATURE } from "./hud-text.js";
-import { findUnique, hiLo, maskWord, type Segment } from "./mips.js";
+import { findUnique, hiLo, maskWord, type Segment, word } from "./mips.js";
 
 /** The attack list's offset in the pool. */
 const ATTACK_LIST = 0x502c;
@@ -76,8 +76,6 @@ const PLACE_WORDS: readonly [number, number][] = [
   [0x08, 0x2403007f], // li v1, 0x7F: the joint placed by the object
   [0x28, 0x8c830190], // lw v1, 0x190(a0): the joints
 ];
-
-const word = (buf: Buffer, at: number) => buf.readUInt32LE(at);
 
 /** Every offset in an overlay where the masked signature starts. */
 function findInOverlay(buf: Buffer, signature: readonly number[]): number[] {

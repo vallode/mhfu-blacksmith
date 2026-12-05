@@ -19,9 +19,7 @@
  *   hunter at `+0x530`.
  */
 import { AMBIENT_SET_SIGNATURE } from "./photo.js";
-import { codeSegment, findUnique, hiLo } from "./mips.js";
-
-const word = (buf: Buffer, at: number) => buf.readUInt32LE(at);
+import { codeSegment, findUnique, hiLo, word } from "./mips.js";
 
 export interface Climate {
   calls: [];

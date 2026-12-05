@@ -21,7 +21,16 @@
  */
 import type { LoadedOverlay } from "../game/load.js";
 import type { HookCall } from "./game-hooks.js";
-import { codeSegment, findUnique, hiLo, jumpTarget, maskImmediates } from "./mips.js";
+import {
+  codeSegment,
+  findUnique,
+  functionStart,
+  hiLo,
+  jalsTo,
+  jumpTarget,
+  maskImmediates,
+  word,
+} from "./mips.js";
 
 /**
  * A reader of the item table: `lui; addiu` its address, then `addu` an item's
@@ -57,27 +66,6 @@ export const BREAK_SIGNATURE = [
 /** The `jal` in `BREAK_SIGNATURE`, in words from its start. */
 const BREAK_CALL = 2;
 
-const word = (buf: Buffer, at: number) => buf.readUInt32LE(at);
-
-/** The start of the function holding `vaddr`: the nearest `addiu $sp, $sp, -n` before it. */
-function functionStart(buf: Buffer, base: number, vaddr: number, limit = 0x1000): number | null {
-  for (let at = vaddr; at >= vaddr - limit && at >= base; at -= 4) {
-    const w = word(buf, at - base);
-    if (w >>> 16 === 0x27bd && w & 0x8000) return at;
-  }
-  return null;
-}
-
-/** The `jal`s to `target` in an overlay loaded at `base`. */
-function callsTo(buf: Buffer, base: number, target: number): number[] {
-  const found: number[] = [];
-  for (let at = 0; at + 4 <= buf.length; at += 4) {
-    const w = word(buf, at);
-    if (w >>> 26 === 0x03 && jumpTarget(w, base + at) === target) found.push(base + at);
-  }
-  return found;
-}
-
 /** The track's externs on a disc without its code: the blob has the track either way. */
 export const TOOLS_POUCH_OFF: Record<string, number> = {
   rf_perks_tools_pouch: 0,
@@ -104,28 +92,19 @@ export function prepareToolsPouch(
 
   const { reader: ovl, loadBase: base } = gameTask.ovl;
   const code = ovl.buf;
-  const [countdown] = findUnique(
-    code,
-    { offset: 0, vaddr: base, size: code.length },
-    [PAINT_COUNTDOWN],
-    (w) => w >>> 0,
-  );
+  const task = { offset: 0, vaddr: base, size: code.length };
+  const [countdown] = findUnique(code, task, [PAINT_COUNTDOWN], (w) => w >>> 0);
   if (countdown == null) return "this game's paint countdown doesn't match";
-  const update = functionStart(code, base, countdown);
+  const update = functionStart(code, task, countdown, 0x1000);
   if (update == null) return "this game's paint countdown doesn't match";
-  const calls = callsTo(code, base, update);
+  const calls = jalsTo(code, task, update);
   if (calls.length !== 1) return "this game's monster update calls don't match";
   const call = calls[0]!;
   // The call's delay slot puts the monster ($16) in $a0, as the pointer the countdown uses.
   if (word(code, call - base + 4) !== 0x02002021)
     return "this game's monster update calls don't match";
 
-  const [roll] = findUnique(
-    code,
-    { offset: 0, vaddr: base, size: code.length },
-    [BREAK_SIGNATURE],
-    maskImmediates,
-  );
+  const [roll] = findUnique(code, task, [BREAK_SIGNATURE], maskImmediates);
   if (roll == null) return "this game's pickaxe and bug net code doesn't match";
   const rollCall = roll + BREAK_CALL * 4;
   const atRoll = rollCall - base;

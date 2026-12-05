@@ -22,12 +22,10 @@
  */
 import type { LoadedOverlay } from "../game/load.js";
 import type { HookCall, HookSites } from "./game-hooks.js";
-import { findUnique, jumpTarget, maskImmediates } from "./mips.js";
+import { findUnique, jumpTarget, maskImmediates, word } from "./mips.js";
 
 /** A site no call has, for a track whose call didn't go in (`mods.ts`'s NO_SITE). */
 const NO_SITE = 0xffff;
-
-const word = (buf: Buffer, at: number) => buf.readUInt32LE(at);
 
 /** combine()'s start (EU 0x0885B82C), every immediate masked. */
 export const COMBINE_SIGNATURE = [

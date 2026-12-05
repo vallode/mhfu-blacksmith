@@ -66,7 +66,7 @@ import { decodeObjects } from "../blob/link.js";
 import { FACE_GENDER_OBJECTS } from "../blob/face-gender-object.js";
 import type { LoadedOverlay } from "../game/load.js";
 import type { LoaderCall, LoaderFeature } from "../mods.js";
-import { codeSegment, hiLo, jumpTarget, luiLwAddress, maskImmediates } from "./mips.js";
+import { codeSegment, hiLo, jumpTarget, luiLwAddress, maskImmediates, op, rs, rt } from "./mips.js";
 
 /** The open function: `sb $zero, 9($a0); li $v0, 2; sb $v0, 0xa($a0); sb $zero, 0x3f($a0)`. */
 const OPEN_WORDS = [0xa0800009, 0x24020002, 0xa082000a, 0xa080003f] as const;
@@ -151,10 +151,6 @@ const UNEQUIP = 0x3400ffff; // ori $r, $zero, 0xffff, any $r
 const ARMOR_PIECES = 5;
 /** `move $t3, $zero`: sound()'s last register argument, in its call's delay slot. */
 const SOUND_SLOT = 0x00005821;
-
-const op = (w: number) => w >>> 26;
-const rt = (w: number) => (w >>> 16) & 31;
-const rs = (w: number) => (w >>> 21) & 31;
 
 export interface FaceGender {
   externs: Record<string, number>;

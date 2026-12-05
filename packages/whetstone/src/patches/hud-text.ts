@@ -5,7 +5,7 @@
  * randomfu describes what each does in the game.
  */
 import type { HookSites } from "./game-hooks.js";
-import { findUnique, hiLo, jumpTarget, maskWord } from "./mips.js";
+import { findUnique, hiLo, jumpTarget, maskWord, word } from "./mips.js";
 
 /**
  * The printer's setters, exact: position (`+0x120`, `+0x122`), layer
@@ -70,8 +70,6 @@ export const EQUIPMENT_ICON_SIGNATURE = [
   0x8c440000, 0x00e0a821, 0x0100a021, 0x01409021, 0x01608821, 0x30a500ff, 0x0c000000, 0x30c6ffff,
   0x93a70040, 0x02203021, 0x304500ff, 0x0c000000, 0x02c02021, 0x02003021, 0xafa20000, 0x02c02021,
 ];
-
-const word = (buf: Buffer, at: number) => buf.readUInt32LE(at);
 
 /**
  * The global holding the text printer, from the main loop: after `jal
