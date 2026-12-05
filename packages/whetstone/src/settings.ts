@@ -41,6 +41,7 @@ export interface WhetstoneSettings {
   "hud.damageNumbers": "off" | "total" | "split";
   "hud.attackHitboxes": boolean;
   "hud.sharpnessEdge": boolean;
+  "hud.areaExits": boolean;
   "hud.silhouette": "off" | "white" | "blue" | "green" | "gold" | "red";
   "hud.size": "100" | "75" | "50";
   "hud.minimapSize": "100" | "75" | "50";
@@ -376,6 +377,15 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     section: "HUD",
     label: "Attack hitboxes",
     help: "A faint red shading over every monster attack that can hit you right now, fireballs and other projectiles too. A few attacks aren't drawn.",
+    inGame: true,
+    type: { kind: "boolean" },
+    default: false,
+  },
+  {
+    key: "hud.areaExits",
+    section: "HUD",
+    label: "Area exit glow",
+    help: "In a quest, the ground glows where you pass into the next area, so you don't leave by accident.",
     inGame: true,
     type: { kind: "boolean" },
     default: false,

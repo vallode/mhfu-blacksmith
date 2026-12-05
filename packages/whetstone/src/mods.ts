@@ -107,6 +107,7 @@ import { colourBlind } from "./patches/colour-blind.js";
 import { poogieObjects, preparePoogieLuck } from "./patches/poogie-luck.js";
 import { questEnd } from "./patches/quest-end.js";
 import { sharpnessEdge } from "./patches/sharpness-edge.js";
+import { areaExits } from "./patches/area-exits.js";
 import { silhouette } from "./patches/silhouette.js";
 import { endlessHunt } from "./patches/endless.js";
 import { sendAll } from "./patches/send-all.js";
@@ -248,6 +249,7 @@ const MENU_FEATURES = {
     hideHelmet,
     mitigation,
     silhouette,
+    areaExits,
     easyGathering,
     sharpnessEdge,
     intro,
@@ -702,6 +704,8 @@ export function applyMods(
       addCalls(mitigation);
       // silhouette.c knows its call by its target.
       addCalls(silhouette);
+      // area-exits.c knows it by its target too: the same call.
+      addCalls(areaExits);
       addCalls(easyGathering);
       // sharpness-edge.c knows its call by its target.
       addCalls(sharpnessEdge);

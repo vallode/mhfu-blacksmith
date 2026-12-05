@@ -137,6 +137,8 @@ struct rf_save_data {
   u8 new_seeded;
   u8 new_weapons[192]; /* by weapon-tree.c's seen_index: melee, then ranged, each with its shards */
   u8 new_armor[272];   /* by armor create entry */
+  /* Area exit glow (area-exits.c): off 0 or on 1, + 1 */
+  u8 area_exits;
   /* The Apothecary's gates (perks-apothecary.c): uses counted from now on, tonics, juices and
    * cures together, and heals */
   u16 gate_drinks;
