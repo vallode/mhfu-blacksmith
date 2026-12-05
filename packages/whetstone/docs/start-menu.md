@@ -4,8 +4,8 @@
 
 START opens the game's menu, in a quest or in the village, and its last
 entry (on its second page, where the game keeps a greyed `--------`
-placeholder) is now **Whetstone**: a window of settings that can be changed
-in game, drawn like the game's Options with the setting's help to its left:
+placeholder) is now **Whetstone**, described in the menu's help bar. It
+opens a window of settings that can be changed in game, drawn like the game's Options with the setting's help to its left:
 monster health (Off, On map, Always), damage numbers (Off, Total, Split),
 attack hitboxes (Off, On), screen ratio (16:9, 16:10, 3:2, 4:3, 18:9, 19.5:9, 20:9, 21:9, 32:9),
 field of view (Normal, Wide, Wider, Widest), camera distance (Normal, Far,
@@ -14,7 +14,9 @@ camera (Off, Tap, Follow), its mark (Off, On), photo mode (Off, On), the
 helmet (Shown, Hidden), the hunter silhouette (Off, White, Blue, Green, Gold,
 Red) and the sharpness edge (Off, On). The disc's Whetstone version is at the right end of its title bar.
 Up and down pick a setting; left, right and × change it; ○ goes back to the
-menu and START closes it. The choice is kept in Whetstone's save data, so it
+menu and START closes it. A page holds 12 settings: L and R turn the pages,
+up and down run on into them, and the title bar shows which one is open
+(L 1/2 R). The choice is kept in Whetstone's save data, so it
 lasts across saves and holds over the disc's mode, on discs from other seeds
 too (`monster_hp`, `damage_numbers`, `hitboxes`, `camera_aspect`,
 `camera_fov`, `camera_distance`, `camera_tilt`,

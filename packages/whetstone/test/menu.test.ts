@@ -82,7 +82,17 @@ const FIELDS = [
   { open: 0x52d, state: 0x57c, cursor: 0x57d },
   { open: 0x111d, state: 0x1118, cursor: 0x111c },
 ];
-const B = { right: 0x20, left: 0x80, down: 0x40, cross: 0x4000, circle: 0x2000, start: 0x8 };
+const B = {
+  right: 0x20,
+  left: 0x80,
+  up: 0x10,
+  down: 0x40,
+  l: 0x100,
+  r: 0x200,
+  cross: 0x4000,
+  circle: 0x2000,
+  start: 0x8,
+};
 
 /** The blob (with damage numbers, unless `bare`, and monster health), the hooks and a HUD in a CPU, for `menu`. */
 function game(menu: number, o: { bare?: boolean; loaded?: boolean; hp?: boolean } = {}) {
@@ -335,4 +345,69 @@ both("each feature's setting is a row; up and down move the arrows and the help"
     g.prints.some((p) => p.startsWith("Show the damage")),
     "with its help",
   );
+});
+
+both("the entry's help bar describes it, while the bar shows", (menu) => {
+  const g = game(menu);
+  const fields = FIELDS[menu]!;
+  const draw = (cursor: number, bar: number) => {
+    g.cpu.setU8(HUD + fields.open, 1);
+    g.cpu.setU8(HUD + fields.state, 0);
+    g.cpu.setU8(HUD + fields.cursor, cursor);
+    g.cpu.setU8(HUD + 0x5e8, bar);
+    g.prints.length = 0;
+    g.cpu.call(g.hooks.menus[menu]!.draw, [HUD]);
+    return g.prints.length;
+  };
+  assert.equal(draw(g.entry, 0x4), 2);
+  assert.equal(draw(g.entry, 0x1), 0, "no bar, no text");
+  assert.equal(draw(g.entry - 1, 0x4), 0, "other entries have the game's");
+});
+
+both("closing the window puts the help bar back for the list only", (menu) => {
+  const g = game(menu);
+  const close = (bar: number, button: number) => {
+    g.cpu.setU8(HUD + 0x5e8, bar);
+    g.select(g.entry);
+    g.open();
+    g.run(g.entry, button);
+    return g.cpu.u8(HUD + 0x5e8);
+  };
+  assert.equal(close(0x5, B.circle), 0x5);
+  assert.equal(close(0x1, B.circle), 0x1, "it wasn't showing");
+  assert.equal(close(0x5, B.start), 0x1, "the menu's closing");
+});
+
+both("settings past 12 go on a second page, turned with L and R", (menu) => {
+  const g = game(menu);
+  // Fill to 18 settings with copies of the one the blob has.
+  const add = g.blob.symbols.get("rf_add_setting")!;
+  g.select(g.entry);
+  g.open();
+  g.run(g.entry, 0);
+  const SETTING = 0x09b10000;
+  const name = SETTING + 0x40;
+  for (let k = 1; k < 18; k++) {
+    const at = SETTING + 0x100 + k * 0x40;
+    g.cpu.write(at + 0x20, Buffer.from(`Row ${k}\0`));
+    g.cpu.write(name, Buffer.from("ON\0"));
+    g.cpu.setU32(name + 8, name);
+    // struct rf_setting: name, help, choices, count, get, set.
+    [at + 0x20, 0, name + 8, 1, SETTING, SETTING].forEach((v, i) => g.cpu.setU32(at + i * 4, v));
+    g.cpu.call(add, [at]);
+  }
+  g.cpu.native.set(SETTING, () => 0);
+  /** The page's first and last row names, and the arrows' row, after `buttons`. */
+  const page = (buttons: number) => {
+    g.run(g.entry, buttons);
+    const names = g.prints.filter((p) => p === "Damage numbers" || p.startsWith("Row "));
+    return [names[0], names.at(-1), g.rows.indexOf(g.arrows[0]!)];
+  };
+  assert.deepEqual(page(0), ["Damage numbers", "Row 11", 0]);
+  assert.deepEqual(page(B.r), ["Row 12", "Row 17", 0]);
+  assert.deepEqual(page(B.l), ["Damage numbers", "Row 11", 0]);
+  assert.deepEqual(page(B.up), ["Row 12", "Row 17", 5], "up wraps to the last");
+  assert.deepEqual(page(B.down), ["Damage numbers", "Row 11", 0]);
+  for (let k = 0; k < 9; k++) page(B.down);
+  assert.deepEqual(page(B.r), ["Row 12", "Row 17", 5], "a short page's last row");
 });
