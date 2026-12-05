@@ -155,6 +155,7 @@ Several mods run as blob code on the code loader (see "Code loader").
 | [`pouch.easyGathering`](docs/items.md#easier-gathering)               | on       | ○ mines and nets with the best tool carried, and holding the button keeps gathering                                                                        |
 | [`box.favorites`](docs/items.md#favorite-equipment)                   | on       | △ at the Item Box stars a weapon or armor piece, Sort puts those first and Sell refuses them; SELECT filters the box; pieces in an Equipment Set show an S |
 | [`pouch.itemSets`](docs/items.md#item-sets)                           | on       | An Item Sets row in the Item Box's menu: 16 pouch loadouts to register and load in one press                                                               |
+| [`pouch.rareSound`](docs/items.md#rare-item-sound)                    | on       | Picking up a rare monster material (a plate, a ruby, a Monoblos Heart) plays the egg's sound; Ruststones keep theirs                                       |
 | [`house.look`](docs/hunter.md#face-gender-and-voice)                  | on       | Change Face, Gender and Voice rows in the house's Hair & Clothes                                                                                           |
 | [`hunter.hideHelmet`](docs/hunter.md#hide-helmet)                     | off      | The hunter shows their hair instead of their helmet, which stays worn; switched in game too                                                                |
 | [`house.onQuest`](docs/village.md#enter-house-on-a-quest)             | on       | Enter the house (and Felyne Kitchen) and walk back out to Pokke Village while a village quest is contracted                                                |
@@ -203,7 +204,7 @@ was found in the game files for it. The pages, and the sections on them:
 - [Guild perks](docs/guild-perks.md): Second Comrade
 - [Poogie's luck](docs/poogie.md): Poogie's Pen
 - [Smithy](docs/smithy.md): Improve pips; Weapon tree
-- [Items and the farm](docs/items.md): Harvest all; Bulk combine; Item sets; Easier gathering; Favorite equipment
+- [Items and the farm](docs/items.md): Harvest all; Bulk combine; Item sets; Easier gathering; Rare item sound; Favorite equipment
 - [Village and Gathering Hall](docs/village.md): Hall meals; Hall equipment; Enter house on a quest; Pokke Village Item Box
 - [Boot, saves and online play](docs/boot.md): Faster start; Save folder; No online play
 

@@ -149,15 +149,15 @@ export interface MonsterDrop {
 
 /**
  * Every carve, tail, shiny, capture and break entry of the Low, High and G
- * Rank reward lists, with the item `game_sub.ovl` now holds there.
+ * Rank reward lists, with the item and chance `game_sub.ovl` now holds there.
  */
 export function readMonsterDrops(game: GameData, edits: Edits): MonsterDrop[] {
   const sub = edits.dataFileNow(game.gameSub.index);
   const out: MonsterDrop[] = [];
   for (const list of collectRewardLists(game.gameSub.ovl)) {
-    const items = list.entries.map((entry, i) => ({
+    const items = list.entries.map((_, i) => ({
       itemId: sub.readUInt16LE(list.offset + i * list.stride + 2),
-      chance: entry.chance,
+      chance: sub.readUInt16LE(list.offset + i * list.stride),
     }));
     for (const ref of list.refs) {
       const band = rewardRankBand(ref.rank);
