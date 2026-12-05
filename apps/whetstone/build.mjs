@@ -1,6 +1,7 @@
 /**
  * Builds the Whetstone web app into dist/: its pages (index.html, the about
- * page; faq.html; and build.html, the builder), each with style.css inlined,
+ * page; faq.html; patch-notes.html, the releases' notes, from whetstone's
+ * RELEASES; and build.html, the builder), each with style.css inlined,
  * the builder's app.js and worker.js, and the few images and the font it
  * shares with the MHFU Blacksmith site. The masthead's wordmark
  * (whetstone.png) spells WHETSTONE from the game's title-screen alphabet, and
@@ -27,7 +28,9 @@ import postcss from "postcss";
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { RELEASES } from "whetstone/src/releases.ts";
 import { shimmed } from "./bundle.ts";
+import { patchNotesHtml } from "./patch-notes.ts";
 
 const web = path.dirname(fileURLToPath(import.meta.url));
 const site = path.resolve(web, "..", "blacksmith");
@@ -112,7 +115,7 @@ const masthead = readFileSync(path.join(web, "masthead.html"), "utf8");
 const withoutComment = (partial) => partial.replace(/^<!--[\s\S]*?-->\s*/, "");
 
 /**
- * The pages: the about page, the FAQ, the builder, and the invite gate the
+ * The pages: the about page, the FAQ, the patch notes, the builder, and the invite gate the
  * Worker serves in place of the builder until a visitor unlocks it. Each gets
  * head.html and masthead.html in place of its <!--HEAD--> and <!--MASTHEAD-->,
  * and its own link in the masthead marked as the current page. They sit side
@@ -121,6 +124,7 @@ const withoutComment = (partial) => partial.replace(/^<!--[\s\S]*?-->\s*/, "");
 const pages = {
   "index.html": "./",
   "faq.html": "faq.html",
+  "patch-notes.html": "patch-notes.html",
   "build.html": "build.html",
   "invite.html": "build.html",
 };
@@ -144,7 +148,11 @@ for (const [page, href] of Object.entries(pages)) {
   if (page === "invite.html" || page === "build.html" || !production) {
     pageHead += '\n<meta name="robots" content="noindex" />';
   }
+  // The patch notes page's releases, written out at build time (patch-notes.ts).
+  if (page === "patch-notes.html" && !source.includes("<!--RELEASES-->"))
+    throw new Error(`${page} has no <!--RELEASES-->`);
   const html = source
+    .replace("<!--RELEASES-->", () => patchNotesHtml(RELEASES))
     .replace("<!--HEAD-->", pageHead)
     .replace("<!--MASTHEAD-->", withoutComment(masthead))
     .replace(link, `<a href="${href}" aria-current="page">`)
@@ -176,6 +184,8 @@ const assets = [
   "images/helmet.png",
   "images/scroll.png",
   "images/ko.png",
+  // The patch notes' change kinds (patch-notes.ts).
+  "images/cog.png",
   "images/fire.png",
   "images/egg.png",
   "images/cycle.png",
@@ -208,7 +218,7 @@ copyFileSync(
 // The link-preview picture (og:image), drawn by social-card.mts.
 copyFileSync(path.join(web, "social-card.png"), path.join(dist, "images", "social-card.png"));
 copyFileSync(path.join(web, "LICENSE"), path.join(dist, "LICENSE.txt"));
-// What crawlers may fetch: the about page and FAQ. The builder sits behind the invite gate.
+// What crawlers may fetch: the about page, FAQ and patch notes. The builder sits behind the invite gate.
 writeFileSync(
   path.join(dist, "robots.txt"),
   production
@@ -220,6 +230,7 @@ writeFileSync(
   `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${[
     "/",
     "/faq",
+    "/patch-notes",
   ]
     .map((p) => `  <url><loc>${siteUrl}${p}</loc></url>\n`)
     .join("")}</urlset>\n`,

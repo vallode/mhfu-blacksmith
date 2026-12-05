@@ -1,1 +1,1 @@
-change: The Bestiary shows cut, impact and shot as icons.
+change: Bestiary: cut, impact and shot are shown as icons.

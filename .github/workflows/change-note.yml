@@ -36,6 +36,6 @@ jobs:
           elif [ "$NO_NOTE" = true ]; then
             echo "Labelled no-note."
           else
-            echo "::error::This changes Whetstone's disc but has no change note. Add packages/whetstone/changes/<name>.md with a short line such as 'fix: Silent title screen with Straight to Press START.' (feature, change, fix or misc), or label the pull request no-note if players won't notice."
+            echo "::error::This changes Whetstone's disc but has no change note. Add packages/whetstone/changes/<name>.md with a short line such as 'fix: Straight to Press START: the title screen is no longer silent.' (feature, change, fix or misc; see the README's 'Versions and release notes'), or label the pull request no-note if players won't notice."
             exit 1
           fi

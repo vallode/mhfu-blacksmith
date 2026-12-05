@@ -59,18 +59,40 @@ a different disc, adds a file to `changes/`, named after the change
 (`changes/khezu-scent.md`), with a line per change:
 
 ```
-feature: Khezu hunts by scent, and a Dung Bomb takes its nose away.
-fix: The Gallery's monster scenes play from the title screen again.
-misc!: Guild perks moved in the save, so start a new one.
+feature: Khezu: hunts by scent, and a Dung Bomb takes its nose away.
+feature: New guild perk: At Ease keeps your stamina full until a large monster spots you.
+change: Hunter's Pact: unlocks after your first urgent quest.
+fix: Gallery: monster scenes play from the title screen again.
+misc!: Guild perks: moved in the save, so start a new one.
 ```
 
 The kind is `feature` (something new), `change` (something that was there
 works differently, or is gone), `fix` or `misc`; `!` before the colon means a save
 from the release before doesn't carry over. Notes are for players: one short
-line, saying what changed and no more. A file per PR
-keeps PRs from conflicting. The PR doesn't touch either `releases.ts` for
-this. CI ("Change note") fails a PR that changes `src/` or `blob/` and has no
-note, unless it's labelled `no-note`.
+line, saying what changed and no more.
+
+Notes are worded as Dota 2's patch notes are, so a release reads the same
+throughout:
+
+- **Subject first.** A note starts with what it's about and a colon, by the
+  name a player knows it by (at most 40 characters): an option's label (`Hide helmet:`), a place
+  (`Item Box:`), a monster (`Khezu:`). A release lists a subject's notes
+  together, its name picked out.
+- **Guild perks and pacts have set subjects.** A new perk starts `New guild
+perk:`, a changed one `Guild perk: <its name>` (`Guild perk: Second Look
+now works on every quest.`), and one about the chart or all perks `Guild
+perks:`. Likewise `New pact:`, `Pact: <its name>` and `Hunter's Pact:`. A
+  new one is a `feature`, a changed one never is, and a new one never goes
+  under `Guild perks:` or `Hunter's Pact:`. A note that says "perk" or
+  "pact", or names one (the names are read from the blob's own tables),
+  without one of these subjects is refused.
+- **One thing a note.** Two new pacts are two notes.
+- **Plain present tense.** Say what it does now: "now …", "no longer …",
+  "again", numbers "from 3 to 5". A fix says what works now
+  (`Gathering Hall: eating no longer crashes the game.`), not the bug. A file per PR
+  keeps PRs from conflicting. The PR doesn't touch either `releases.ts` for
+  this. CI ("Change note") fails a PR that changes `src/` or `blob/` and has no
+  note, unless it's labelled `no-note`.
 
 To release, run the "Release Whetstone" workflow from main
 (`.github/workflows/release.yml`). It runs `pnpm release:whetstone`, which
@@ -78,7 +100,9 @@ moves the notes to the top of `src/releases.ts` under today's version, adds
 a randomfu release naming it and deletes the files; then it commits that to
 main and deploys Whetstone. Once it's live it publishes a
 GitHub release, `whetstone-<version>`, with the notes under New, Changed,
-Fixed and Other, ready to post on Discord. The deploy workflow won't put it
+Fixed and Other, ready to post on Discord. The same deploy puts them on the
+site's patch notes page (`apps/whetstone/patch-notes.html`), which lists
+every release made from change notes. The deploy workflow won't put it
 in production with notes unreleased, a randomfu-only fix included: asked for
 "all", it skips it and deploys the rest.
 

@@ -1,1 +1,1 @@
-feature: The Apothecary, an island of Guild perks that shorten the flex after drinking, up to none after a Potion.
+feature: New guild perk: the Apothecary, an island of perks that shorten the flex after drinking, down to none after a Potion.

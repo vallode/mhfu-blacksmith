@@ -1,1 +1,1 @@
-feature: A welcome window the first time a save is played on Whetstone.
+feature: Welcome window: shown the first time a save is played on Whetstone.
