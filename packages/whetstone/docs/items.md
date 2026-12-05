@@ -179,3 +179,40 @@ details):
   0x195, 0x19F and 0x1A2. A repeat writes the motion, its start frame and
   blend, the item timer and the given flag once the item has arrived: the
   game's own restart of the animation, from the crouch for a hand gather.
+
+## Rare item sound
+
+`pouch.rareSound`: carving, mining or picking up a rare monster material
+plays the sound the game keeps for eggs, in place of the everyday one. Few
+players hear it otherwise, and the Ruststones' and Ancient Stones' fanfare
+stays theirs. It's a data patch of the EBOOT's item table
+(`src/patches/rare-sound.ts`), no blob.
+
+What it found (the EBOOT, EU; US, JP and FUC have the same code and table):
+
+- Every carve, gather and dropped item goes through one function (EU
+  0x08831FF8), which adds it to the pouch and calls `got(sound, item)` (EU
+  0x088860A0); the pouch's swap, when it's full, calls the same one.
+- `got` plays a track by the u16 at `+0xA` of the item's 24-byte record: 0
+  the everyday sound (EU 0x18F6), 2 the one for what's carried in both
+  hands (0x18F7: the three eggs, the Powderstone, the Khezu Whelp, Sootstone
+  and Quartz Ore and some treasures) and 3 the Ruststones' and Ancient
+  Stones' (0x18F8, which some treasures share). Nothing else reads the
+  field.
+- The three tracks are among the sound object's first six slots, loaded in
+  quests, the town and the title alike, so each plays anywhere.
+- Fishing plays the everyday sound itself, and the reward screen none: a
+  rare fish or quest reward doesn't change.
+
+The game's rarity doesn't single out a rare item: more than half of what
+monsters give is Rare 5. Rare here is Rare 5 or up and at most 12% (a
+Rathalos Plate's best, from a High Rank tail) in every Low, High and G Rank
+carve, shiny, capture and break list the item is in, as the disc's lists are
+after a randomizer's shuffles. On every disc that's the same 73 items:
+plates, rubies, gems and jewels, heavenly scales, Wyvern Stones, the armor
+spheres past Hard, the Monoblos Heart and Diablos Thoracics, Dragonmoss and
+Dragonwood, the Silver and Golden Eggs. Items that are a likely carve or
+break anywhere (Fatalis horns, Akantor's fangs) are left out, as is
+anything with a sound of its own. Seen on EU headless, from a savestate at a
+mining vein with the mined item made a Rathalos Plate: the vanilla disc
+played 0x18F6, the patched one 0x18F7, and a Ruststone 0x18F8.

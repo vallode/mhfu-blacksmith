@@ -56,6 +56,7 @@ export interface WhetstoneSettings {
   "pouch.bulkCombine": boolean;
   "pouch.itemSets": boolean;
   "pouch.easyGathering": boolean;
+  "pouch.rareSound": boolean;
   "house.look": boolean;
   "hunter.hideHelmet": boolean;
   "house.onQuest": boolean;
@@ -525,6 +526,14 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     section: "Item pouch",
     label: "Item sets",
     help: "The Item Box gets an Item Sets row: 16 pouch loadouts. Register the pouch as a set, name it, then load it in one press: the pouch goes to the box and the set's items come back out.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "pouch.rareSound",
+    section: "Item pouch",
+    label: "Rare item sound",
+    help: "Carving or picking up a rare monster material, like a plate, a ruby or a Monoblos Heart, plays the sound an egg does. Ruststones keep their own.",
     type: { kind: "boolean" },
     default: true,
   },
