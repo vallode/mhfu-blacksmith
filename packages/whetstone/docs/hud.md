@@ -245,6 +245,27 @@ menu turns it on or off.
 How it draws is in `docs/code-loader.md` ("Hunter silhouette"), and what it
 found in the game in `src/patches/silhouette.ts`.
 
+## Area exit glow
+
+`hud.areaExits` ("Area exit glow" in the START menu) makes the ground glow
+faintly in a quest wherever walking on takes the hunter to another area. Photo
+mode's pictures go without. Its code goes on every disc, and the START menu
+turns it on or off.
+
+- The glow follows the edge of the game's own exit zone, a circle or a
+  corridor (`src/patches/area-exits.ts`), not a guess from the map. It's
+  brightest on the edge, where the area changes, and fades a few steps into
+  the zone.
+- It has no colour of its own: it brightens what's drawn there by its own
+  colour, so it takes on the snow's, sand's or rock's.
+- It's strongest near the edge, dims with distance, and breathes slowly.
+- It lies on the floor's collision, 10 units above it, and tapers off where
+  there's no floor within the zone's heights. Ground drawn higher than the
+  collision hides that bit.
+- Walls and monsters in front of it hide it. Grass, water and effects are
+  drawn after it.
+- Doors opened with □ (the village, the House) aren't zones, and have none.
+
 ## Sharpness edge
 
 `hud.sharpnessEdge` ("Sharpness edge" in the START menu), after Monster Hunter

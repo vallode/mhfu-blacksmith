@@ -132,6 +132,8 @@ struct rf_save_data {
   u8 intro;
   /* The Guild perks' starter islet and Early Delivery (perks-starter.c): a bit per perk owned */
   u16 starter_perks;
+  /* Area exit lines (area-exits.c): off 0 or on 1, + 1 */
+  u8 area_exits;
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /*
