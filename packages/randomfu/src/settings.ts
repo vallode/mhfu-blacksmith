@@ -1889,7 +1889,7 @@ export const PRESETS: readonly Preset[] = [
     name: "QoL only",
     points: [
       "Shuffles and randomizes nothing: items, monsters, equipment and numbers stay as on the disc",
-      "Adds Send All to Item Box, the smithy's improve pips, harvest all at Pokke Farm, bulk combine, photo mode, key quest marks and gathering nodes on the area map",
+      "Adds Send All to Item Box, the smithy's weapon tree, harvest all at Pokke Farm, bulk combine, photo mode, key quest marks and gathering nodes on the area map",
       "Leaves out Poogie's luck and the bookshelf guides",
       "Turn on camera, HUD and quest extras in the later steps; the settings then show as custom, still with nothing shuffled",
       "Hunter's Pact, if you turn it on, draws its rewards from the seed",

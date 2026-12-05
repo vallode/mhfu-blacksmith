@@ -273,6 +273,8 @@ export const setBuilder: Messages["setBuilder"] = {
 
   status: {
     defense: "Defensa",
+    mitigation: "Red. daño",
+    percent: (n: string) => `${n}%`,
     fireRes: "Res. Fuego",
     waterRes: "Res. Agua",
     thunderRes: "Res. Trueno",

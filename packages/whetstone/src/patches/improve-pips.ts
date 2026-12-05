@@ -46,6 +46,7 @@ import {
   maskWord,
 } from "./mips.js";
 import { FILL_SIGNATURE } from "./hud-text.js";
+import { weaponTree } from "./weapon-tree.js";
 
 /** The grid's first 40 words (JP 0x09AE74D8), masked. */
 export const GRID_SIGNATURE = [
@@ -185,6 +186,8 @@ export const improvePipsObjects = () => decodeObjects(IMPROVE_PIPS_OBJECTS);
 export const improvePips: LoaderFeature = {
   title: "Improve pips",
   on: (settings) => settings["smithy.improvePips"],
+  // Improve can't be reached with the tree in its place.
+  replacedBy: weaponTree,
   prepare: ({ game }) => {
     const found = prepareImprovePips(game.eboot!, game.lobbyTask);
     if (typeof found === "string") return found;

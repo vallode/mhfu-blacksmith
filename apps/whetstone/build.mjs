@@ -198,6 +198,11 @@ for (const image of [
 ]) {
   copyFileSync(path.join(web, image), path.join(dist, "images", image));
 }
+// The icon patched into the user's disc, which the worker fetches.
+copyFileSync(
+  fileURLToPath(import.meta.resolve("whetstone/assets/ICON0.PNG")),
+  path.join(dist, "images", "ICON0.PNG"),
+);
 // The link-preview picture (og:image), drawn by social-card.mts.
 copyFileSync(path.join(web, "social-card.png"), path.join(dist, "images", "social-card.png"));
 copyFileSync(path.join(web, "LICENSE"), path.join(dist, "LICENSE.txt"));

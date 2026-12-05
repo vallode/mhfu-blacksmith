@@ -11,6 +11,7 @@ import { DataBin } from "whetstone/src/disc/databin.js";
 import { DATA_BIN_PATH, checkDisc } from "whetstone/src/game/load.js";
 import { runWhetstone } from "whetstone/src/run.js";
 import { applyWhetstoneSettings, defaultWhetstoneSettings } from "whetstone/src/settings.js";
+import { provideFile } from "./shims/fs.js";
 import type { Request, Response, Segment } from "./protocol.js";
 
 interface WorkerScope {
@@ -97,8 +98,16 @@ async function check(iso: File): Promise<Response> {
   return { type: "checked", ...disc, fuc };
 }
 
+/** Fetches the build's cover art for the shared code, which reads it as a file. */
+async function loadCoverArt(): Promise<void> {
+  const response = await fetch("images/ICON0.PNG");
+  if (!response.ok) throw new Error("Couldn't load the cover art. Reload the page and try again.");
+  provideFile("assets/ICON0.PNG", new Uint8Array(await response.arrayBuffer()));
+}
+
 async function run(request: Extract<Request, { type: "run" }>): Promise<Response> {
   const settings = applyWhetstoneSettings(defaultWhetstoneSettings(), { ...request.settings });
+  await loadCoverArt();
   const result = await runWhetstone(
     new BlobSource(request.iso),
     settings,

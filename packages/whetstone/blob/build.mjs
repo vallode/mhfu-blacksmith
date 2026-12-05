@@ -31,9 +31,12 @@ const BLOBS = {
   itemSets: [["item-sets.c"], "src/blob"],
   faceGender: [["face-gender.c"], "src/blob"],
   helmet: [["helmet.c"], "src/blob"],
+  mitigation: [["mitigation.c"], "src/blob"],
   hallMeals: [["hall-meals.c"], "src/blob"],
   // The monster book that replaces the Monster List.
   bestiary: [["bestiary.c"], "src/blob"],
+  // The smithy's weapon tree.
+  weaponTree: [["weapon-tree.c"], "src/blob"],
   // The Hunter's Pact: its window, pacts and jackpots.
   pact: [["pact.c"], "src/blob"],
   // Projects 3D shapes: Allegrex's FPU, single precision only.

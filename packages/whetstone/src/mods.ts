@@ -70,8 +70,10 @@ import { type Perks, perksObjects, perksReport, preparePerks } from "./patches/p
 import { hallMeals } from "./patches/hall-meals.js";
 import { attackHitboxes } from "./patches/hitboxes.js";
 import { bestiary } from "./patches/bestiary.js";
+import { mitigation } from "./patches/mitigation.js";
 import { improvePips } from "./patches/improve-pips.js";
 import { findKeyQuestSites, keyQuestsObjects, keyQuestsReport } from "./patches/key-quests.js";
+import { weaponTree } from "./patches/weapon-tree.js";
 import { menuObjects, prepareMenu } from "./patches/menu.js";
 import { keepMonstersInReach, makeMonstersAggressive, readScripts } from "./patches/monster-ai.js";
 import { hallEquipmentReport, patchHallEquipment } from "./patches/hall-equipment.js";
@@ -83,6 +85,7 @@ import {
   villageChestReport,
 } from "./patches/village-chest.js";
 import { disableOnline, offlineReport } from "./patches/no-online.js";
+import { patchCoverArt } from "./patches/icon.js";
 import { patchSaveFolder, saveFolderReport } from "./patches/save-folder.js";
 import { addNodeMap } from "./patches/node-map.js";
 import { paintReport, patchPaintStays } from "./patches/paint.js";
@@ -188,6 +191,8 @@ export interface LoaderFeature {
    * of `MENU_FEATURES`; left out, "the START menu entry".
    */
   goesWith?: string;
+  /** One listed before it that leaves it nothing to do, when that goes in, for a feature of `MENU_FEATURES`. */
+  replacedBy?: LoaderFeature;
   /** Its part for the loader, or why it can't go in. */
   prepare(context: FeatureContext): LoaderPart | string;
 }
@@ -216,7 +221,17 @@ const MENU_FEATURES = {
   /** Before Reward screen categories. */
   first: [sendAll],
   /** Before the Guild perks. */
-  middle: [questEnd, improvePips, harvestAll, bulkCombine, itemSets, faceGender, hideHelmet],
+  middle: [
+    questEnd,
+    weaponTree,
+    improvePips,
+    harvestAll,
+    bulkCombine,
+    itemSets,
+    faceGender,
+    hideHelmet,
+    mitigation,
+  ],
   /** After them, but for the Guild perks' report, which is last. */
   last: [hallMeals, bestiary],
 } satisfies Record<string, readonly LoaderFeature[]>;
@@ -590,6 +605,7 @@ export function applyMods(
     const addMenuFeatures = (group: MenuGroup) => {
       if (!menus) return;
       for (const feature of MENU_FEATURES[group]) {
+        if (feature.replacedBy && menuParts.has(feature.replacedBy)) continue;
         const part = addFeature(feature, optional, menus);
         if (part) menuParts.set(feature, part);
       }
@@ -683,10 +699,13 @@ export function applyMods(
       addCalls(hallMeals);
       addCalls(harvestAll);
       addCalls(bulkCombine);
+      // weapon-tree.c knows its calls by their target.
+      addCalls(weaponTree);
       addCalls(itemSets);
       addCalls(bestiary);
       addCalls(faceGender);
       addCalls(hideHelmet);
+      addCalls(mitigation);
       if (perks) {
         externs.rf_perks_site = FIRST_CALL_SITE + calls.length;
         externs.rf_perks_carves_rewards_site =
@@ -1028,6 +1047,9 @@ export function applyMods(
       game.eboot ? patchSaveFolder(game.eboot, game.discId, edits) : "the EBOOT wasn't loaded",
     ),
   );
+
+  // Whetstone's own cover art, so PPSSPP's game list tells the disc apart.
+  reports.push(patchCoverArt(edits));
 
   // A randomizer's late patches (randomfu's guides), before the data patches below.
   if (options.late) reports.push(...options.late());
