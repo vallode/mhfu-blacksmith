@@ -110,8 +110,9 @@ it in `whetstone`; `pnpm release:whetstone` writes it.
 
 All of them are defined once, in `src/settings.ts` (`WHETSTONE_OPTIONS`),
 which the web apps' pages, settings files and settings strings read. No
-online play and ending a quest by holding SELECT aren't options: every disc
-gets them (see "No online play" and "Quest end").
+online play and ending a quest from the START menu aren't options: every disc
+gets the first, and every disc with the START menu entry the second (see "No
+online play" and "Quest end").
 Several mods run as blob code on the code loader (see "Code loader").
 
 | Setting                     | Default  | What it does                                                                                                                     |
@@ -927,13 +928,14 @@ stay cleared until every one is up. If the game leaves the pause by itself
 
 ## Quest end
 
-Once a quest is completed or runs out of time, the hunter has two minutes to
-carve, mine and gather, and the player ends it when they like: a window under
-the top right corner says "Hold SELECT End quest" with the time left, and
-holding SELECT for a second, as a bar fills the window, goes on to the
-rewards. It's on every disc, with no option. It replaced `quest.endWait` and
-the START menu's After a quest setting (Normal, Short or Instant), which older
-settings may still carry (`RETIRED_OPTIONS`).
+Once a quest is completed, the hunter has two minutes to carve, mine and
+gather, and the player ends it when they like: the START menu's Abandon Quest
+row, no use by then, is End Quest, which asks Yes or No (from No, as Abandon Quest
+does) and goes on to the rewards. The menu opens on it, and a window under the top
+right corner says "START End Quest" with the time left. It's on every disc with
+the START menu entry, with no option; without the entry, the wait is the game's.
+It replaced `quest.endWait` and the START menu's After a quest setting (Normal,
+Short or Instant), which older settings may still carry (`RETIRED_OPTIONS`).
 
 What the game does (EU addresses; JP's code is the same, 8 bytes earlier,
 JP 0x0886B31C):
@@ -942,10 +944,13 @@ JP 0x0886B31C):
   machine once a frame (EU 0x0886B0E0, from `game_task`): byte +0 is the
   state, +1 the step within it, and +0x710 a countdown in frames (30 a
   second). +0x10 is the time left (90000 frames for 50 minutes).
-- State 0 is the hunt. A quest that is completed or runs out of time goes
-  to state 1 (seen for both). One failed by fainting (byte +6 set to 6, by
-  the code at EU 0x0886F0F0) doesn't: state 0 returns -1 and the game goes
-  back to town its own way, so Whetstone doesn't change it. State 1:
+- State 0 is the hunt. A quest that is completed goes to state 1. One failed
+  by fainting (byte +6 set to 6, by the code at EU 0x0886F0F0) doesn't: state 0
+  returns -1 and the game goes back to town its own way, so Whetstone doesn't
+  change it. Nor does a hunt that runs out of time: a two-monster hunt showed
+  "Time's up!" and stayed in state 0 (EU 0x0886F0A8 sets byte +6 and the game's
+  state to 5). Running out of time has been seen to lead to state 1 on another
+  quest, as it does in Treasure Hunting; which others is unknown. State 1:
   - step 0 (EU 0x0886B324) shows the end message and sets the countdown to
     150: the 5 s "Quest Complete" banner;
   - step 1 counts it down, then picks the wait from the quest's flags
@@ -963,6 +968,10 @@ JP 0x0886B31C):
 - The hunter keeps control through both countdowns: that is the time to
   carve and gather. Cutting both to a frame live (writing +0x710) went
   straight to a working reward screen.
+- The START menu works through both, but Abandon Quest (its row 10) is greyed
+  and refused: its list draw, select (EU 0x08849B6C) and run (EU 0x08849BCC) all
+  ask EU 0x0884FA5C, which goes by the game's state (save `+0x2E`). Both of the
+  menu's pages are full, so there's no row to add.
 - The start of a quest has nothing like it: from departing to having
   control in base camp is about 4 s of loading and a fade, with no timer or
   intro behind it, and the trip back after the reward screen is loading
@@ -975,21 +984,29 @@ the EBOOT's steps as they are:
   frames left, so the two minutes include the banner's 5 s and the game's
   "Returning to village" message, which would give another time, never shows.
 - With the HUD off the prompt can't show, so the quest isn't moved on: it gets
-  the game's message and wait (a minute, or 20 s). Holding SELECT still ends
+  the game's message and wait (a minute, or 20 s). End Quest still ends
   it. The game skips the HUD hook then, so the blob goes by when that last ran,
   and takes over if the HUD comes back during the banner.
 - A Treasure Hunting quest isn't moved on: it gets the game's 20 s and its
   messages. It can still be ended early.
 - Ending it leaves a frame of step 2, and the game goes on as when the time is
   up.
-- SELECT is the kick. While the wait is on, the pad hook keeps a press from the
-  game until it's let go, and gives one that didn't end the quest back as 2
-  frames of SELECT, so it still kicks. A press from before the quest ended
-  isn't counted.
+- End Quest is on the menu's hook (hook 8), which has the row's label, choosing
+  it, its run and the menu's layer draw. Choosing it opens it as an entry, whose
+  run is its question: Yes closes the menu and ends the quest, No and the back
+  button go back to the list. The draw makes the game's call with no help message
+  (HUD `+0x5FC`), and with the question up, in a menu state the layer draws nothing
+  for (HUD `+0x57C` 2), so neither Abandon Quest's help nor its question shows; then
+  it draws its own. An Abandon Quest question that was open as the quest ended is
+  the game's to close.
+- The menu keeps its cursor (HUD `+0x57D`) between opens. While the wait is on,
+  it's put on End Quest whenever the menu is closed, as the prompt says, and then
+  back where the player last had it, so the next quest's START doesn't open on
+  Abandon Quest.
 - The START menu doesn't pause the game here, so while it's open (HUD `+0x52D`),
   the game is paused (save `+0x6AF1A`, photo mode too) or a screen hides the
   gauges (HUD `+0x1194` bit 1: the red box's Account Item Delivery), the prompt
-  is hidden and SELECT is the game's. It's drawn in the gauges' layer, under the
+  is hidden. It's drawn in the gauges' layer, under the
   boxes' windows.
 
 ## Damage numbers

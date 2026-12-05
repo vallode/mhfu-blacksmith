@@ -19,7 +19,7 @@ feature: Second Comrade perk brings two comrades on quests.
 feature: Bestiary monsters stay hidden until you buy their Info book.
 feature: Bestiary descriptions on JP discs, in English.
 feature: New Recommended preset in the builder.
-change: Hold SELECT to end a finished quest early.
+change: End a finished quest early with End Quest in the START menu.
 change: The game keeps 95 received Guild Cards.
 change: Each disc now saves in its own folder.
 change: Heavy hits carry at most 4x element.
