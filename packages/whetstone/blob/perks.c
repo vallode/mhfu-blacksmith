@@ -197,7 +197,8 @@ static s32 poogie_perk(u32 p);
 static s32 felyne_perk(u32 p);
 static int at_ease(u32 p); /* blob/perks-calm.c */
 static s32 starter_perk(u32 p); /* blob/perks-starter.c */
-/* The islet's perks, in the order of their bits in starter_perks: append only. */
+/* The islet's perks, then the Apothecary's, in the order of their bits in starter_perks: append
+ * only. */
 enum {
   ST_PROVISIONS,
   ST_PACK_MULE,
@@ -208,6 +209,13 @@ enum {
   ST_INSURANCE,
   ST_RESILIENCE,
   ST_EARLY,
+  ST_AP_HUB,
+  ST_AP_SWIG,
+  ST_AP_SWIG_ROLL,
+  ST_AP_DOWN_IN_ONE,
+  ST_AP_POTIONS,
+  ST_AP_POTION_ROLL,
+  ST_AP_BOTTOMS_UP,
   STARTER_PERKS
 };
 static int owned(u32 p) {
@@ -293,6 +301,7 @@ static int calm_built(u32 p); /* blob/perks-calm.c */
 static int pact_built(u32 p); /* blob/perks-pact.c */
 static int poogie_built(u32 p); /* blob/perks-poogie.c */
 static int starter_built(u32 p); /* blob/perks-starter.c */
+static int apothecary_built(u32 p); /* blob/perks-apothecary.c */
 static void starter_resilience(u8 *h, s16 *dmg);
 static int starter_has(u32 bit);
 static int built(u32 p) {
@@ -302,7 +311,7 @@ static int built(u32 p) {
          bare_isle_built(p) || felyne_built(p) || gates_built(p) || kits_built(p) ||
          fortune_built(p) || surveys_built(p) || acclimation_built(p) || tactician_gear_built(p) || motion_built(p) ||
          pact_built(p) || calm_built(p) ||
-         poogie_built(p) || starter_built(p);
+         poogie_built(p) || starter_built(p) || apothecary_built(p);
 }
 /* Whether an owned Nerve perk covers `species`. */
 static int nerve_covers(u32 species) {
@@ -337,6 +346,7 @@ static int nerve_covers(u32 species) {
 #include "perks-poogie.c"
 #include "perks-calm.c"
 #include "perks-starter.c"
+#include "perks-apothecary.c"
 /* The design board's disc (a test build: src/patches/perks.ts): 2, else 1. */
 static int board_disc(void) { return (u32)rf_perks_board == 2; }
 static int for_sale(u32 p) { return built(p) || board_disc(); }
@@ -368,6 +378,7 @@ static u16 *box_slot(u32 item) {
 }
 static int poogie_progress(const gate_t *g, u32 *out); /* blob/perks-poogie.c */
 static int felyne_progress(const gate_t *g, u32 *out); /* blob/perks-felyne.c */
+static int apothecary_progress(const gate_t *g, u32 *out); /* blob/perks-apothecary.c */
 static u32 progress(const gate_t *g) {
   u32 pact;
   if (!board_disc() && pact_progress(g, &pact)) return pact;
@@ -384,6 +395,7 @@ static u32 progress(const gate_t *g) {
     u32 n;
     if (poogie_progress(g, &n)) return n;
     if (felyne_progress(g, &n)) return n;
+    if (apothecary_progress(g, &n)) return n;
     return gates_progress(g, &n) ? n : 0;
   }
   if (g->kind == G_HR) return BOARD_HR;
@@ -1534,6 +1546,8 @@ static s32 step(void) {
  * has_skill calls. */
 static void call(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
+  /* First: its rate check needs a rate even when another feature took the call. */
+  if (apothecary_call(m)) return;
   if (m->handled || !save) return;
   if (gathering_call(arg)) return;
   if (surveys_call(m)) return;
@@ -1620,6 +1634,7 @@ void rf_perks_init(u32 reason, u8 *s) {
   motion_init();
   calm_init();
   starter_init();
+  apothecary_init();
   rf_on(RF_HOOK_REWARDS, gates_rewards);
   kits_init(reason, s);
 }

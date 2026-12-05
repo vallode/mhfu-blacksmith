@@ -352,3 +352,19 @@ test("G_DEPOSIT reads the real Item Box off the board", () => {
   assert.equal(h.chosen(), "Lasting Paint");
   assert.match(h.shown().at(-3)!, /120\/99/);
 });
+
+test("the Apothecary's gates read drinks and heals taken", () => {
+  const h = hall();
+  const drinks = SAVE + 0x666e0 + 0xaaa;
+  const heals = SAVE + 0x666e0 + 0xaac;
+  h.cpu.setU16(drinks, 39);
+  h.cpu.setU16(heals, 100);
+  h.open();
+  h.press(CROSS);
+  h.go([RIGHT, RIGHT, RIGHT, DOWN, RIGHT, RIGHT, RIGHT, RIGHT]);
+  assert.equal(h.chosen(), "Quick Swig");
+  assert.match(chip(h), /^~C19Drinks taken 39\/40 /, "one short: unmet");
+  h.press(DOWN);
+  assert.equal(h.chosen(), "Quick Potions");
+  assert.match(chip(h), /^~C01Heals taken 100\/100 /, "met");
+});
