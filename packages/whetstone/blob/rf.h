@@ -122,6 +122,8 @@ struct rf_save_data {
   u8 colour_blind;
   /* Hunter silhouette (silhouette.c): its choice + 1 */
   u8 silhouette;
+  /* Favorite equipment (favorites.c): a bit per slot of the equipment box */
+  u8 favorites[125];
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 

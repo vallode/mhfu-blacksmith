@@ -48,6 +48,7 @@ import { addCodeLoader } from "./patches/code-loader.js";
 import { bulkCombine } from "./patches/combine.js";
 import { itemSets } from "./patches/item-sets.js";
 import { faceGender } from "./patches/face-gender.js";
+import { favorites } from "./patches/favorites.js";
 import { twoComradesObjects } from "./patches/two-comrades.js";
 import { hideHelmet } from "./patches/helmet.js";
 import { easyGathering } from "./patches/gather.js";
@@ -227,6 +228,7 @@ const MENU_FEATURES = {
     questEnd,
     weaponTree,
     improvePips,
+    favorites,
     harvestAll,
     bulkCombine,
     itemSets,
@@ -691,6 +693,8 @@ export function applyMods(
       const calls: HookCall[] = [];
       const addCalls = (feature: LoaderFeature) => {
         for (const call of menuParts.get(feature)?.calls ?? []) {
+          // Two features can take the same call (the smithy's box grid): it goes in once.
+          if (calls.some((other) => other.call === call.call)) continue;
           if (call.site) externs[call.site] = FIRST_CALL_SITE + calls.length;
           calls.push(call);
         }
@@ -713,6 +717,7 @@ export function applyMods(
       // silhouette.c knows its call by its target.
       addCalls(silhouette);
       addCalls(easyGathering);
+      addCalls(favorites);
       if (perks) {
         externs.rf_perks_site = FIRST_CALL_SITE + calls.length;
         externs.rf_perks_carves_rewards_site =

@@ -57,13 +57,13 @@ export const GRID_SIGNATURE = [
   0x10000000, 0x24020000, 0x24020000, 0x30550000, 0x8fa20000, 0x30420000, 0x14400000, 0xafa20000,
 ];
 /** Words of the grid that load what the pips need, from its start. */
-const GRID = {
+export const GRID = {
   layoutsLui: 0x1d4, // lui $v1, hi(layouts)
   layoutsAddiu: 0x1dc, // addiu $v1, $v1, lo(layouts)
   hudLui: 0x128, // lui $v0, hi(hud)
   hudLw: 0x12c, // lw $a0, lo(hud)($v0)
 } as const;
-const GRID_WORDS: readonly [number, number][] = [
+export const GRID_WORDS: readonly [number, number][] = [
   [GRID.layoutsLui, 0x3c030000],
   [GRID.layoutsAddiu, 0x24630000],
   [GRID.hudLui, 0x3c020000],
