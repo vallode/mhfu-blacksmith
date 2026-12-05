@@ -10,8 +10,8 @@
  * - `model(players, n, part)` (EU 0x0885187C, players `*0x089CC438`) gives
  *   hunter n's model ID for each of six parts: 0 the legs, 1 the face, 2 the
  *   head, 3 the chest, 4 the arms, 5 the waist, the order of the hunter's
- *   resource slots (README, "Hide helmet", has each part's armor table and
- *   how it was matched). For armor it reads the equipped piece and the sex,
+ *   resource slots (docs/hunter.md, "Hide helmet", has each part's armor
+ *   table and how it was matched). For armor it reads the equipped piece and the sex,
  *   and returns that armor row's male or female model; a head with no helmet
  *   has model 0.
  * - The part loader (EU 0x088DBBBC), a state machine a part a step, calls it
