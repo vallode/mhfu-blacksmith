@@ -8,7 +8,7 @@
  *
  * With `edit`, the same screen edits the set: a row opens the piece picker,
  * decorations come off with ×, "+ Jewel" adds one where slots are free, and
- * the weapon row sets the weapon's slots.
+ * the weapon row picks a weapon or, without one, sets the weapon's slots.
  */
 import Link from "next/link";
 import Icon from "@/components/Icon";
@@ -40,6 +40,8 @@ export function useProblemText(): (p: SetProblem) => string {
     switch (p.kind) {
       case "weapon-slots":
         return w.weaponSlots(p.max, p.slots);
+      case "weapon-type":
+        return w.weaponType(game.name("weapon", p.weapon), t.setBuilder.hunterTypes[p.hunterType]);
       case "wrong-slot":
         return w.wrongSlot(piece(p.piece), binLabel(t, p.is), binLabel(t, p.slot));
       case "hunter-type":
@@ -59,6 +61,7 @@ export function useProblemText(): (p: SetProblem) => string {
 /** Editing callbacks; without them the view is read-only. */
 export interface SetEditing {
   onPickPiece: (slot: (typeof ARMOR_SLOTS)[number]) => void;
+  onPickWeapon: () => void;
   onAddDecoration: (bin: DecoBin) => void;
   /** `index` is into the set's `decorations`. */
   onRemoveDecoration: (index: number) => void;
@@ -69,7 +72,7 @@ export interface SetEditing {
   isOwned?: (piece: Piece) => boolean;
 }
 
-/** A specific weapon to show in the weapon row (a save set's, not a search's slots). */
+/** A specific weapon to show in the weapon row (a save set's or the editor's). */
 export interface SetWeapon {
   name: string;
   /** Weapon type, for its icon. */
@@ -80,6 +83,9 @@ export interface SetWeapon {
 
 const smallButton =
   "cursor-pointer border-none bg-transparent p-0 font-[inherit] text-fine text-white/50 hover:text-white focus-visible:text-white";
+
+const nameButton =
+  "w-full cursor-pointer truncate border-none bg-transparent p-0 text-left font-[inherit] text-[inherit] text-white hover:text-gold focus-visible:text-gold mobile:whitespace-normal";
 
 function Decorations({
   decos,
@@ -295,7 +301,7 @@ function PieceName({
   return (
     <button
       type="button"
-      className="w-full cursor-pointer truncate border-none bg-transparent p-0 text-left font-[inherit] text-[inherit] text-white hover:text-gold focus-visible:text-gold mobile:whitespace-normal"
+      className={nameButton}
       aria-label={piece ? text.pieceLabel(label, name) : text.emptyLabel(label)}
       onClick={() => edit.onPickPiece(slot)}
     >
@@ -306,6 +312,33 @@ function PieceName({
       {piece?.torsoUp && (
         <span className="ml-[0.8rem] text-fine text-white/50">{text.torsoUp}</span>
       )}
+    </button>
+  );
+}
+
+function WeaponName({ weapon, edit }: { weapon?: SetWeapon | null; edit?: SetEditing }) {
+  const t = useT();
+  const game = useGameText();
+  const text = t.setBuilder.setView;
+  const name = weapon ? game.name("weapon", weapon.name) : "";
+  if (!edit) {
+    return weapon ? (
+      <Link href={weapon.href} prefetch={false} className="hover:text-gold">
+        {name}
+      </Link>
+    ) : (
+      <span className="text-white/60">{text.weapon}</span>
+    );
+  }
+  return (
+    <button
+      type="button"
+      className={nameButton}
+      aria-haspopup="dialog"
+      aria-label={weapon ? text.pieceLabel(text.weapon, name) : text.chooseWeapon}
+      onClick={edit.onPickWeapon}
+    >
+      {weapon ? name : <span className="text-white/40">{text.choose}</span>}
     </button>
   );
 }
@@ -350,16 +383,15 @@ export default function ArmorSetView({
           icon={
             <Icon type={weapon?.icon ?? weaponIcon} rarity={weapon?.rarity} size="mini" alt="" />
           }
-          name={
-            weapon ? (
-              <Link href={weapon.href} prefetch={false} className="hover:text-gold">
-                {game.name("weapon", weapon.name)}
-              </Link>
-            ) : (
-              <span className="text-white/60">{text.weapon}</span>
-            )
+          name={<WeaponName weapon={weapon} edit={edit} />}
+          slots={
+            <WeaponSlots
+              count={weaponSlots}
+              decorations={set.decorations}
+              // A chosen weapon's slots are its own.
+              edit={weapon ? undefined : edit}
+            />
           }
-          slots={<WeaponSlots count={weaponSlots} decorations={set.decorations} edit={edit} />}
           decos={decosIn("weapon")}
           edit={edit}
           warnings={warningsFor("weapon")}

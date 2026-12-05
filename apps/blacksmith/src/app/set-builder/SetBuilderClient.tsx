@@ -105,11 +105,11 @@ function openWarningText(t: Messages, w: OpenWarning): string {
   const text = t.setBuilder.open;
   if (w.kind === "ids-unavailable") return text.idsUnavailable;
   if (w.kind === "dropped") {
-    const list = w.dropped.map((d) =>
-      d.kind === "piece"
-        ? text.droppedPiece(t.common.armorSlots[d.slot], d.gameId)
-        : text.droppedDecoration(d.itemId, !d.bin),
-    );
+    const list = w.dropped.map((d) => {
+      if (d.kind === "weapon") return text.droppedWeapon(d.gameId);
+      if (d.kind === "piece") return text.droppedPiece(t.common.armorSlots[d.slot], d.gameId);
+      return text.droppedDecoration(d.itemId, !d.bin);
+    });
     return text.dropped(list.join(", "), list.length);
   }
   switch (w.error.kind) {
@@ -461,7 +461,7 @@ export default function SetBuilderClient() {
       setSavedId(draft.savedId ?? null);
       setOrigin(draft.origin ?? "new");
       setLinkName(typeof draft.name === "string" ? draft.name : null);
-      if (!linked && (r.set.pieces.some(Boolean) || r.set.decorations.length > 0)) {
+      if (!linked && (r.set.weapon || r.set.pieces.some(Boolean) || r.set.decorations.length > 0)) {
         setView("editor");
       }
     }
@@ -880,6 +880,7 @@ export default function SetBuilderClient() {
                           ownedArmor={ownedArmor}
                           isOwned={isOwned}
                           weaponIcon={editorWeaponIcon}
+                          weaponClass={form.weaponClass}
                           extraWarnings={openWarnings.map((w) => openWarningText(t, w))}
                           title={editorTitle}
                         />
