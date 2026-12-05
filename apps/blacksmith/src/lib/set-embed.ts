@@ -25,7 +25,7 @@ import {
   THEME_COLOR,
   tintFor,
 } from "./embed-format";
-import { BIN_LABELS, evaluateBuild, type BuildSet } from "./set-build";
+import { BIN_LABELS, evaluateBuild, type BuildSet, type BuildWeapon } from "./set-build";
 import { decodeSet, type CodecTables } from "./set-codec";
 import {
   TORSO_UP_TREE,
@@ -52,6 +52,8 @@ export interface SetEmbedData {
   pieces: Record<string, EmbedPiece>;
   /** Item ID -> decoration. */
   decorations: Record<string, EmbedDeco>;
+  /** "<table>:<equipment ID>" (as CodecTables.weaponByGameId) -> weapon. */
+  weapons: Record<string, Omit<BuildWeapon, "href">>;
 }
 
 /** The embed data from the search data and its codec tables. */
@@ -65,7 +67,11 @@ export function setEmbedData(data: SearchData, tables: CodecTables, version: str
   for (const [itemId, d] of tables.decoByItemId) {
     decorations[itemId] = { name: d.name, slots: d.slots, points: d.points, color: d.color };
   }
-  return { version, trees: data.trees, pieces, decorations };
+  const weapons: SetEmbedData["weapons"] = {};
+  for (const [key, { name, type, rarity }] of tables.weaponByGameId) {
+    weapons[key] = { name, type, rarity };
+  }
+  return { version, trees: data.trees, pieces, decorations, weapons };
 }
 
 /**
@@ -92,7 +98,16 @@ export function embedCodecTables(data: SetEmbedData): CodecTables {
   for (const [itemId, d] of Object.entries(data.decorations)) {
     decoByItemId.set(Number(itemId), { ...d, id: -1, slug: "", href: "", itemId: Number(itemId) });
   }
-  return { pieceGameId: new Map(), pieceByGameId, decoByItemId };
+  const weaponByGameId: CodecTables["weaponByGameId"] = new Map(
+    Object.entries(data.weapons).map(([key, w]) => [key, { ...w, href: "" }]),
+  );
+  return {
+    pieceGameId: new Map(),
+    pieceByGameId,
+    decoByItemId,
+    weaponGameId: new Map(),
+    weaponByGameId,
+  };
 }
 
 export interface SetEmbed {
@@ -139,7 +154,7 @@ export function buildSetEmbed(
   name?: string,
 ): SetEmbed | null {
   const pieces = set.pieces.filter((p): p is Piece => p !== null);
-  if (pieces.length === 0 && set.decorations.length === 0) return null;
+  if (pieces.length === 0 && set.decorations.length === 0 && !set.weapon) return null;
   const stats = evaluateBuild({ trees, pieces: [], decorations: [] }, set);
 
   const good = stats.skills.filter((s) => s.threshold > 0).map((s) => s.name);
@@ -162,6 +177,7 @@ export function buildSetEmbed(
     `${setLabel(set)}: ${good.length > 0 ? good.join(", ") : "no skills"}`,
     bad.length > 0 && `Bad skills: ${bad.join(", ")}`,
     `Defense ${stats.defence} · ${res}`,
+    set.weapon && `Weapon: ${set.weapon.name}`,
     ...pieceLines,
     set.weaponSlots > 0 && `Weapon slots: ${slotGlyphs(set.weaponSlots)}`,
     jewels && `Jewels: ${jewels}`,
@@ -194,7 +210,8 @@ export function setReader(data: SetEmbedData): SetReader {
   const tables = embedCodecTables(data);
   return (code) => {
     const r = decodeSet(code, tables);
-    if (!r.ok || (!r.set.pieces.some(Boolean) && r.set.decorations.length === 0)) return null;
+    if (!r.ok) return null;
+    if (!r.set.weapon && !r.set.pieces.some(Boolean) && r.set.decorations.length === 0) return null;
     return { set: r.set, name: r.name, canonical: r.canonical };
   };
 }

@@ -4,7 +4,7 @@
  * decorations looked up by the game's IDs, and the weapon that was registered.
  * Pure, so the Save file tab and the tests share it.
  */
-import { ARMOR_SLOTS, type ArmorSlot } from "./constants";
+import { ARMOR_SLOTS, type ArmorSlot, type WeaponType } from "./constants";
 import { resolveEquip, type ResolvedEquip } from "./equipment-ref";
 import type { EquipSlot, SaveEquipmentSet } from "./save-store";
 import type { EquipmentIds } from "./schema";
@@ -101,7 +101,11 @@ export function buildFromSaveSet(
   hunterType: BuildSet["hunterType"],
   sex: BuildSet["sex"],
 ): BuildSet {
+  const ref = set.weapon?.ref;
   return {
+    weapon: ref
+      ? { name: ref.name, type: ref.category as WeaponType, href: ref.href, rarity: ref.rarity }
+      : null,
     pieces: set.armor,
     decorations: set.decorations,
     weaponSlots,

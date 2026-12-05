@@ -180,6 +180,7 @@ export const setBuilder: Messages["setBuilder"] = {
         : `Se han omitido ${list}: no existen en esta versión del sitio.`,
     droppedPiece: (slot: string, id: number) =>
       `una pieza de ${slot.toLowerCase()} desconocida (ID ${id})`,
+    droppedWeapon: (id: number) => `un arma desconocida (ID ${id})`,
     droppedDecoration: (item: number, unknownSlot: boolean) =>
       `un adorno desconocido (objeto ${item})${unknownSlot ? " en una ranura desconocida" : ""}`,
     idsUnavailable:
@@ -189,6 +190,7 @@ export const setBuilder: Messages["setBuilder"] = {
   setView: {
     weapon: "Arma",
     addJewel: "+ Adorno",
+    chooseWeapon: "Arma: ninguna. Elegir un arma",
     addJewelLabel: (bin: string) => `Añadir un adorno a las ranuras de ${bin.toLowerCase()}`,
     remove: (name: string) => `Quitar ${name}`,
     weaponSlots: "Ranuras del arma",
@@ -264,6 +266,7 @@ export const setBuilder: Messages["setBuilder"] = {
     attack: (attack: string) => `ATQ ${attack}`,
     search: "Buscar entre todas las armas de este tipo",
     searchPlaceholder: "Buscar armas",
+    remove: "Quitar arma",
     matches: (n: number) => (n === 1 ? "1 arma coincide." : `${n} armas coinciden.`),
     noMatch: "Ninguna arma de este tipo coincide.",
     fewerSlots: (n: number) => (n === 1 ? "Solo 1 ranura" : `Solo ${n} ranuras`),

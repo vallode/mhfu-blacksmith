@@ -4,7 +4,7 @@
  * slots, and the hunter it's for. Pure helpers to edit and check one; the
  * stats come from evaluateSet (set-search.ts), like the search's results.
  */
-import { ARMOR_SLOTS, type ArmorSlot } from "./constants";
+import { ARMOR_SLOTS, type ArmorSlot, type WeaponType } from "./constants";
 import {
   evaluateSet,
   type ArmorSet,
@@ -15,10 +15,21 @@ import {
   type SearchData,
   type SearchQuery,
 } from "./set-search";
+import { weaponTypesFor } from "./weapon-suggest";
 
 export const MAX_WEAPON_SLOTS = 3;
 
+/** The weapon chosen for a set. Its slots are the set's `weaponSlots`. */
+export interface BuildWeapon {
+  name: string;
+  type: WeaponType;
+  href: string;
+  rarity: number | null;
+}
+
 export interface BuildSet {
+  /** Absent or null: no particular weapon, only a number of slots. */
+  weapon?: BuildWeapon | null;
   /** One entry per slot, in ARMOR_SLOTS order; null = nothing equipped. */
   pieces: (Piece | null)[];
   decorations: PlacedDeco[];
@@ -102,6 +113,15 @@ export function withWeaponSlots(set: BuildSet, weaponSlots: number): BuildSet {
   return fitDecorations({ ...set, weaponSlots });
 }
 
+/** Equip `weapon`, with its slots; null keeps the slots without a weapon. */
+export function withWeapon(
+  set: BuildSet,
+  weapon: BuildWeapon | null,
+  slots = set.weaponSlots,
+): BuildSet {
+  return fitDecorations({ ...set, weapon, weaponSlots: slots });
+}
+
 /** Add a decoration to a bin; unchanged if it doesn't fit. */
 export function withDecoration(set: BuildSet, bin: DecoBin, deco: Deco): BuildSet {
   if (freeSlotsIn(set, bin) < deco.slots) return set;
@@ -142,6 +162,8 @@ export function suitsHunter(
  */
 export type SetProblem =
   | { kind: "weapon-slots"; max: number; slots: number }
+  /** `hunterType` is the one that uses the weapon. */
+  | { kind: "weapon-type"; weapon: string; hunterType: BuildSet["hunterType"] }
   | { kind: "wrong-slot"; piece: string; is: ArmorSlot; slot: ArmorSlot }
   | { kind: "hunter-type"; piece: string; hunterType: BuildSet["hunterType"] }
   | { kind: "sex"; piece: string; sex: BuildSet["sex"] }
@@ -163,6 +185,8 @@ function describeProblem(p: SetProblem): string {
   switch (p.kind) {
     case "weapon-slots":
       return `A weapon has at most ${p.max} slots, not ${p.slots}.`;
+    case "weapon-type":
+      return `${p.weapon} is a ${p.hunterType} weapon.`;
     case "wrong-slot":
       return `${p.piece} is ${BIN_LABELS[p.is].toLowerCase()} armor, not ${BIN_LABELS[p.slot].toLowerCase()}.`;
     case "hunter-type":
@@ -189,6 +213,13 @@ export function validateBuild(set: BuildSet): SetWarning[] {
     warnings.push({ bin, problem, message: describeProblem(problem) });
   if (set.weaponSlots < 0 || set.weaponSlots > MAX_WEAPON_SLOTS) {
     warn("weapon", { kind: "weapon-slots", max: MAX_WEAPON_SLOTS, slots: set.weaponSlots });
+  }
+  if (set.weapon && !weaponTypesFor(set.hunterType).includes(set.weapon.type)) {
+    warn("weapon", {
+      kind: "weapon-type",
+      weapon: set.weapon.name,
+      hunterType: set.hunterType === "Gunner" ? "Blademaster" : "Gunner",
+    });
   }
   ARMOR_SLOTS.forEach((slot, i) => {
     const p = set.pieces[i];

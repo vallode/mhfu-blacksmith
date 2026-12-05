@@ -9,7 +9,7 @@
  * sprites are made by scripts/generate-embeds.ts, since satori can't draw a
  * 9-slice frame or tint an image. Pure: no fs, no process.env.
  */
-import { ARMOR_SLOTS } from "./constants";
+import { ARMOR_SLOTS, WEAPON_TYPES } from "./constants";
 import {
   CARD,
   CARD_FONT,
@@ -81,7 +81,7 @@ export function cardSpriteSources(): { name: string; file: string; tint?: string
       file: `${ICONS.decoration}-mini.png`,
       tint,
     })),
-    ...Object.values(ICONS.weapons).map((w) => ({ name: `${w}-plain`, file: `${w}-mini.png` })),
+    ...WEAPON_TYPES.map((w) => ({ name: `${w}-plain`, file: `${w}-mini.png` })),
     ...ICONS.elements.map((e) => ({ name: `${e}-plain`, file: `${e}.png` })),
     { name: "slot-empty", file: "slot-empty.png" },
   ];
@@ -199,12 +199,15 @@ export function setCardTree(
 ): CardNode {
   const stats = evaluateBuild({ trees, pieces: [], decorations: [] }, set);
 
-  const showWeapon = set.weaponSlots > 0 || set.decorations.some((d) => d.bin === "weapon");
+  const showWeapon =
+    !!set.weapon || set.weaponSlots > 0 || set.decorations.some((d) => d.bin === "weapon");
   const rows = [
     showWeapon &&
       equipRow(
-        img(sprites, `${ICONS.weapons[set.hunterType]}-plain`),
-        text({ color: "rgba(255,255,255,0.6)", fontSize: 32 }, "Weapon"),
+        img(sprites, `${set.weapon?.type ?? ICONS.weapons[set.hunterType]}-plain`),
+        set.weapon
+          ? text({ color: COLOR.white, fontSize: 32 }, set.weapon.name)
+          : text({ color: "rgba(255,255,255,0.6)", fontSize: 32 }, "Weapon"),
         set.weaponSlots,
         decoLine(set, "weapon", sprites),
         sprites,

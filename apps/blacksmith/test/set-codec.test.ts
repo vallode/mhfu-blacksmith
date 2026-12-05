@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { ARMOR_SLOTS } from "../src/lib/constants";
+import fs from "node:fs";
+import { ARMOR_SLOTS, WEAPON_TYPES } from "../src/lib/constants";
+import { weaponHref } from "../src/lib/equipment-ref";
 import {
   emptyBuild,
   evaluateBuild,
@@ -46,6 +48,7 @@ const shape = (s: BuildSet) => ({
   pieces: s.pieces.map((p) => p?.href ?? null),
   decorations: s.decorations.map((d) => `${d.deco.href}@${d.bin}`),
   weaponSlots: s.weaponSlots,
+  weapon: s.weapon?.href ?? null,
   hunterType: s.hunterType,
   sex: s.sex,
 });
@@ -421,5 +424,46 @@ describe("set validation", () => {
       ["Attack Jewel"],
     );
     assert.deepEqual(validateBuild(set), []);
+  });
+});
+
+describe("set codec weapons", () => {
+  const withIt = (slots: number, weapon: BuildSet["weapon"]) => ({
+    ...emptyBuild(),
+    weapon,
+    weaponSlots: slots,
+  });
+
+  it("gives every weapon on the site an equipment ID that decodes back to it", () => {
+    for (const type of WEAPON_TYPES) {
+      const file = `public/data/weapon-${type}.json`;
+      const { items } = JSON.parse(fs.readFileSync(file, "utf-8")) as { items: { s: string }[] };
+      for (const w of items) {
+        const href = weaponHref(type, w.s);
+        const id = tables.weaponGameId.get(href);
+        assert.ok(id, href);
+        assert.equal(tables.weaponByGameId.get(`${id.table}:${id.id}`)?.href, href);
+      }
+    }
+  });
+
+  it("round-trips a chosen weapon, melee and ranged", () => {
+    for (const table of [0, 1]) {
+      const weapon = [...tables.weaponByGameId].find(([k]) => k.startsWith(`${table}:`))?.[1];
+      assert.ok(weapon);
+      roundTrip(withIt(2, weapon));
+    }
+  });
+
+  it("drops a weapon ID it doesn't know, keeping the slots", () => {
+    const bytes = encodeRaw({
+      armor: ARMOR_SLOTS.map(() => 0),
+      weaponSlots: 2,
+      weapon: { table: 0, id: 100000 },
+      decorations: [{ itemId: deco("Attack Jewel").itemId!, bin: 0 }],
+    });
+    const r = ok(decodeSet(toBase64Url(bytes), tables));
+    assert.deepEqual(r.dropped, [{ kind: "weapon", gameId: 100000 }]);
+    assert.equal(r.set.weaponSlots, 2);
   });
 });
