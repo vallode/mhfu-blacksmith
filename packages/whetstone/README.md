@@ -126,7 +126,6 @@ Several mods run as blob code on the code loader (see "Code loader").
 | [`weapons.elementMotionFrom`](docs/hunter.md#element-by-motion-value) | 26       | The motion value they start growing from (10 to 40; lower is stronger)                                                                                     |
 | [`monsterAi.aggression`](docs/monsters.md#monster-aggression)         | `off`    | `off`, `more` (attacks ×2, idle ≤ 1 s, recoveries 50% faster) or `relentless` (×4, ⅓ s, recoveries ×2)                                                     |
 | [`monsterAi.reach`](docs/monsters.md#monster-reach)                   | `off`    | `off`, `less` (takeoffs and burrows ÷3, area and lost-hunter times ×2) or `rarely` (÷8, ×4)                                                                |
-| [`monsterAi.combos`](docs/monsters.md#monster-combos)                 | off      | Tigrex chains its moves into combos, cuts the recovery between them and winds its big attacks up faster                                                    |
 | [`monsterAi.scent`](docs/monsters.md#khezu-hunts-by-scent)            | off      | Khezu smells hunters from any side, Smoke Bombs don't hide them and a Dung Bomb takes its nose away                                                        |
 | [`mods.buttonIcons`](docs/start-menu.md#button-icons)                 | `psp`    | `xbox`, `nintendo`, `playstation` or `keyboard` draws that set's icons                                                                                     |
 | [`camera.aspect`](docs/camera.md)                                     | `16:9`   | Draws the world for a `16:10`, `3:2`, `4:3`, `18:9`, `19.5:9`, `20:9`, `21:9` or `32:9` screen, the picture stretched to fill it                           |
@@ -199,7 +198,7 @@ was found in the game files for it. The pages, and the sections on them:
 - [HUD and area map](docs/hud.md): Monster health; Damage numbers; HUD size; Minimap size; Attack hitboxes; Hunter silhouette; Sharpness edge; Nodes on the map; Paint
 - [START menu, buttons and accessibility](docs/start-menu.md): The START menu entry; Welcome window; Button icons; Light sensitivity mode; Colour-blind mode
 - [The hunter](docs/hunter.md): Element by motion value; Damage mitigation; Face, gender and voice; Hide helmet
-- [Monsters](docs/monsters.md): Monster aggression; Monster reach; Monster combos; Khezu hunts by scent; Elite monsters; Monster List; Bestiary
+- [Monsters](docs/monsters.md): Monster aggression; Monster reach; Khezu hunts by scent; Elite monsters; Monster List; Bestiary
 - [Quests and rewards](docs/quests.md): Key quests; Endless hunts; Quest end; Send All to Item Box; Reward screen categories
 - [Hunter's Pact](docs/pact.md)
 - [Guild perks](docs/guild-perks.md): Second Comrade
