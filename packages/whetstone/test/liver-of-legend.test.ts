@@ -43,6 +43,16 @@ test("a key list that isn't there, or is there twice, changes nothing", () => {
   assert.deepEqual(twice, copy);
 });
 
+test("the key list is found on a u16 boundary past a stray match at an odd offset", () => {
+  const list = eboot();
+  const stray = Buffer.concat([Buffer.alloc(1), list.subarray(0x40 + 8, 0x40 + 18)]);
+  const buf = Buffer.concat([stray, Buffer.alloc(1), list]);
+  const at = dropKeyQuest(buf);
+  assert.equal(at, stray.length + 1 + 0x40 + 8);
+  assert.equal(buf.readUInt16LE((at as number) + 6), 0);
+  assert.equal(buf.readUInt16LE(1 + 6), 10117, "the stray copy stays");
+});
+
 /** A monster table with Cephalos's distance bands as the game has them. */
 function gameTask(tableAt = 0x80): Buffer {
   const buf = Buffer.alloc(tableAt + 90 * MONSTER_CHUNK_SIZE);

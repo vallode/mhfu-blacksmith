@@ -21,7 +21,8 @@
  *   thresholds at monster `+0x648`, nearest first; with no target, or past
  *   the last, it takes the last. A negative threshold counts as passed.
  *   `bands(monster, set)` (EU 0x09AC73B0) copies them from `emChunk`
- *   `+0xA0 + set * 0x20`: every action start loads set 0, and Cephalos's and
+ *   `+0xA0 + set * 0x20`: their action starter (EU 0x09AE8180) loads set 0
+ *   unless its fourth argument's low byte is 3 or 4, and Cephalos's and
  *   Cephadrome's own code loads set 1 in nine of their group 0 actions.
  *   Cephalos's set 0 is 300, 700, 2500 and 4000, and set 1 is all -1, so
  *   while set 1 is loaded it acts as if the hunter were out of reach.
@@ -31,7 +32,7 @@
  *   attack; the other, action 2.10, swims to the next of the area's sand
  *   points after the nearest (a per-species list, `emChunk` pointer 0's
  *   `+8`), then surfaces. The farthest case picks it 24 times in 32 and a
- *   ranged move (2.14) the rest; the nearest cases pick it 0 to 2 times in 32.
+ *   ranged move (2.14) the rest; the two nearest pick it 0 to 4 times in 32.
  *   So far off, or after a set 1 action, a Cephalos swims away.
  * - Whetstone sets Cephalos's last two thresholds, in both sets, to
  *   `NEVER_FAR`: past 700 it chooses as it does at mid range (2.10 six times
@@ -50,7 +51,7 @@ import type { Edits } from "../edits.js";
 import { questRecords } from "../game/board.js";
 import type { GameData } from "../game/load.js";
 import { QUEST_TYPE } from "../game/quest-fields.js";
-import { notApplied, type Report } from "../report.js";
+import { notApplied, type Report, type ReportLine } from "../report.js";
 
 const TITLE = "Liver of Legend!";
 
@@ -85,15 +86,18 @@ function keyListBytes(): Buffer {
 
 /**
  * Takes Liver of Legend! out of the EBOOT's Village 2★ key quest list: the
- * list's file offset, or why not. It's found by its contents, which are
- * there once on every disc.
+ * list's file offset, or why not. It's found by its contents, on a u16
+ * boundary, which are there once on every disc.
  */
 export function dropKeyQuest(eboot: Buffer): number | string {
   const pattern = keyListBytes();
-  const at = eboot.indexOf(pattern);
-  if (at < 0 || at % 2 !== 0) return "this EBOOT's Village 2★ key quests don't match";
-  if (eboot.indexOf(pattern, at + 1) >= 0)
-    return "this EBOOT's Village 2★ key quests show up twice";
+  const found: number[] = [];
+  for (let at = eboot.indexOf(pattern); at >= 0; at = eboot.indexOf(pattern, at + 1)) {
+    if (at % 2 === 0) found.push(at);
+  }
+  if (found.length === 0) return "this EBOOT's Village 2★ key quests don't match";
+  if (found.length > 1) return "this EBOOT's Village 2★ key quests show up twice";
+  const at = found[0]!;
   eboot.writeUInt16LE(0, at + 3 * 2);
   return at;
 }
@@ -127,43 +131,64 @@ export function carveCephalosTwice(
 }
 
 export function easierLiverOfLegend(game: GameData, edits: Edits): Report {
+  const notes: string[] = [];
+  const lines: ReportLine[] = [];
+  const failed: string[] = [];
+  const skip = (what: string, why: string) => {
+    notes.push(`${what} isn't in this image: ${why}.`);
+    failed.push(what);
+  };
+
+  // Each part goes in on its own; a part is checked on a copy before it changes anything.
   const quest = game.quests.find((q) => q.parsed.header.questId === LIVER_OF_LEGEND);
-  if (!quest) return notApplied(TITLE, "this disc has no Liver of Legend! quest");
-  const tableAt = locateMonsterChunks(game.gameTask.ovl)?.offset;
-  if (tableAt === undefined) return notApplied(TITLE, "this game's monster table wasn't found");
-  const rewards = locateRewardTables(game.gameSub.ovl);
-  if (!rewards) return notApplied(TITLE, "this game's carve tables weren't found");
-
-  // Check everything before changing anything, so it goes in whole or not at all.
-  const eboot = edits.eboot();
-  const probe = Buffer.from(eboot);
-  const key = dropKeyQuest(probe);
-  if (typeof key === "string") return notApplied(TITLE, key);
-  const task = edits.overlay(game.gameTask);
-  const bands = bringCephalosCloser(Buffer.from(task), tableAt);
-  if (bands) return notApplied(TITLE, bands);
-  const sub = edits.overlay(game.gameSub);
-  const counts = readCarveCounts(game.gameSub.ovl, rewards.carves);
-  const carves = carveCephalosTwice(Buffer.from(sub), counts);
-  if (typeof carves === "string") return notApplied(TITLE, carves);
-
-  dropKeyQuest(eboot);
-  bringCephalosCloser(task, tableAt);
-  carveCephalosTwice(sub, counts);
-  // The type's key bit, in the quest file and each board record.
-  const payload = edits.quest(quest);
-  payload.writeUInt32LE((payload.readUInt32LE(QUEST_TYPE) & ~KEY_QUEST_BIT) >>> 0, QUEST_TYPE);
-  for (const { board, record } of questRecords(game.boards, LIVER_OF_LEGEND)) {
-    const data = edits.dataFile(board.index);
-    data.writeUInt32LE((data.readUInt32LE(record.offset) & ~KEY_QUEST_BIT) >>> 0, record.offset);
+  const key = quest ? dropKeyQuest(Buffer.from(edits.eboot())) : "this disc has no such quest";
+  if (typeof key === "string") skip("Not a key quest", key);
+  else {
+    dropKeyQuest(edits.eboot());
+    // The type's key bit, in the quest file and each board record.
+    const payload = edits.quest(quest!);
+    payload.writeUInt32LE((payload.readUInt32LE(QUEST_TYPE) & ~KEY_QUEST_BIT) >>> 0, QUEST_TYPE);
+    for (const { board, record } of questRecords(game.boards, LIVER_OF_LEGEND)) {
+      const data = edits.dataFile(board.index);
+      data.writeUInt32LE((data.readUInt32LE(record.offset) & ~KEY_QUEST_BIT) >>> 0, record.offset);
+    }
+    notes.push(
+      "The Village 2★ Liver of Legend! is no longer a key quest: the 2★ Urgent Quest needs the other three.",
+    );
   }
 
+  const tableAt = locateMonsterChunks(game.gameTask.ovl)?.offset;
+  const bands =
+    tableAt === undefined
+      ? "this game's monster table wasn't found"
+      : bringCephalosCloser(Buffer.from(edits.dataFileNow(game.gameTask.index)), tableAt);
+  if (bands) skip("Cephalos come at you", bands);
+  else {
+    bringCephalosCloser(edits.overlay(game.gameTask), tableAt!);
+    notes.push(
+      "Cephalos everywhere come at you from any distance instead of swimming off to other sand.",
+    );
+  }
+
+  const rewards = locateRewardTables(game.gameSub.ovl);
+  const counts = rewards ? readCarveCounts(game.gameSub.ovl, rewards.carves) : [];
+  const carves = rewards
+    ? carveCephalosTwice(Buffer.from(edits.dataFileNow(game.gameSub.index)), counts)
+    : "this game's carve tables weren't found";
+  if (typeof carves === "string") skip("Cephalos carve twice", carves);
+  else {
+    carveCephalosTwice(edits.overlay(game.gameSub), counts);
+    notes.push("Cephalos carve twice.");
+    lines.push({ where: "Cephalos", text: `body carves x${carves.after} (was x${carves.before})` });
+  }
+
+  if (failed.length === 3) return notApplied(TITLE, "none of its parts match this game");
   return {
     title: TITLE,
-    notes: [
-      "The Village 2★ Liver of Legend! is no longer a key quest: the 2★ Urgent Quest needs the other three.",
-      "Cephalos everywhere come at you from any distance instead of swimming off to other sand, and carve twice.",
-    ],
-    lines: [{ where: "Cephalos", text: `body carves x${carves.after} (was x${carves.before})` }],
+    notes,
+    lines,
+    summary: failed.length
+      ? `${TITLE}: applied, but not: ${failed.join(", ")}`
+      : `${TITLE}: applied`,
   };
 }

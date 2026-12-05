@@ -64,7 +64,8 @@ data on US, JP and FUC):
   its target against N thresholds (monster `+0x648`), nearest first; with no
   target, or past the last threshold, it takes the last case, and a negative
   threshold counts as passed. `bands(monster, set)` (EU 0x09AC73B0) copies
-  them from `emChunk +0xA0 + set × 0x20`. Every action start loads set 0,
+  them from `emChunk +0xA0 + set × 0x20`. Their action starter (EU
+  0x09AE8180) loads set 0 unless its fourth argument's low byte is 3 or 4,
   and nine of Cephalos's and Cephadrome's group 0 actions load set 1.
   Cephalos's set 0 is 300, 700, 2500 and 4000; set 1 is all -1, so while it's
   loaded every distance reads as the farthest.
@@ -79,8 +80,6 @@ data on US, JP and FUC):
   8 enraged. Cephadrome's bands are its own.
 - A body carve spot's count is the u8 at `+0x2A` of the monster's 52-byte
   `bodytailshiny` row in `game_sub` (mhfu-extract `monsters/rewards.ts`).
-
-Not yet seen in game.
 
 ## Endless hunts
 
