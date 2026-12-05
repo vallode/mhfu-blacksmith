@@ -42,6 +42,8 @@ const BLOBS = {
   stayInBed: [["stay-in-bed.c"], "src/blob"],
   // A speech bubble on a Felyne Kitchen chef with a present.
   chefBubble: [["chef-bubble.c"], "src/blob"],
+  // The Peddling Granny's backpack in her stock's color.
+  peddlerPack: [["peddler-pack.c"], "src/blob"],
   // More weapons and armor at the weapon merchant.
   merchantGear: [["merchant-gear.c"], "src/blob"],
   // The monster book that replaces the Monster List.
