@@ -44,6 +44,8 @@ const BLOBS = {
   bestiary: [["bestiary.c"], "src/blob"],
   // The smithy's weapon tree.
   weaponTree: [["weapon-tree.c"], "src/blob"],
+  // NEW badges and New Armor in the smithy.
+  newGear: [["new-gear.c"], "src/blob"],
   // The Hunter's Pact: its window, pacts and jackpots.
   pact: [["pact.c"], "src/blob"],
   // Projects 3D shapes: Allegrex's FPU, single precision only.
