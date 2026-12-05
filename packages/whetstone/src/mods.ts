@@ -23,6 +23,7 @@ import {
   tailSpeedProblem,
 } from "./patches/aggression.js";
 import { bootReport, patchBoot } from "./patches/boot.js";
+import { dungObjects, dungReport } from "./patches/dung.js";
 import { findScentSites, scentObjects, scentReport, type ScentSites } from "./patches/scent.js";
 import { addButtonIcons } from "./patches/button-icons.js";
 import { addCueArt } from "./patches/gather-cue-art.js";
@@ -531,6 +532,18 @@ export function applyMods(
         scent = found;
       }
     }
+    // Dung Bombs drive monsters off: scent's call, found the same way.
+    let dung: ScentSites | null = null;
+    if (settings["monsterAi.dung"]) {
+      const found = typeof sites === "string" ? sites : findScentSites(game.gameTask);
+      if (typeof found === "string")
+        reports.push(notApplied("Dung Bombs drive monsters off", found));
+      else {
+        objects.push(...dungObjects());
+        Object.assign(externs, found.externs);
+        dung = found;
+      }
+    }
     if (motionTails) data.rf_motion_tails = encodeMotionTails();
     // Poogie only needs the pad hook, so it doesn't wait on the HUD and reward code matching.
     const hookSites =
@@ -678,6 +691,7 @@ export function applyMods(
         elites ||
         aggressionIdle ||
         scent ||
+        dung ||
         luck ||
         keys ||
         camera ||
@@ -825,12 +839,12 @@ export function applyMods(
               ...(shareCapPick ? [] : [rewardColors.calls.capPick]),
             ]
           : [];
-        // scent.c knows its call by its target.
+        // scent.c and dung.c know their call, which they share, by its target.
         const allCalls = [
           ...menuCalls,
           ...(withRatio ? ratio!.calls : []),
           ...rewardCalls,
-          ...(scent?.calls ?? []),
+          ...((scent ?? dung)?.calls ?? []),
         ];
         return addCodeLoader(game.eboot, game.gameSub, edits, {
           // Elites and the pact both bring the shared monster boosts: link them once.
@@ -922,6 +936,12 @@ export function applyMods(
         }
       }
       if (aggressionIdle && loader.applied) pausesWhy = null;
+      if (dung)
+        reports.push(
+          loader.applied
+            ? dungReport()
+            : notApplied("Dung Bombs drive monsters off", "the code loader didn't go in"),
+        );
       if (scent)
         reports.push(
           loader.applied
