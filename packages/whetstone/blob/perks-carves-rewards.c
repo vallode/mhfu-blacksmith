@@ -61,6 +61,16 @@ static int trophy_covers(u32 species) {
   return 0;
 }
 
+/* The small monsters' emIDs (data/monsters), a bit each. */
+static const u32 small_mask[3] = {
+    (1u << 3) | (1u << 4) | (1u << 5) | (1u << 9) | (1u << 12) | (1u << 13) | (1u << 16) |
+        (1u << 19) | (1u << 23) | (1u << 24) | (1u << 25) | (1u << 30),
+    (1u << (34 - 32)) | (1u << (35 - 32)) | (1u << (56 - 32)) | (1u << (57 - 32)) |
+        (1u << (61 - 32)) | (1u << (62 - 32)) | (1u << (63 - 32)),
+    (1u << (66 - 64)) | (1u << (69 - 64)) | (1u << (70 - 64)) | (1u << (73 - 64)),
+};
+static int small_species(u32 em) { return em < 96 && (small_mask[em >> 5] >> (em & 31)) & 1; }
+
 /*
  * A carves-rewards call: before the game registers a carve spot, add one
  * carve if a Trophy perk covers its monster, then make the game's call.
@@ -75,9 +85,10 @@ static int carves_rewards_call(struct rf_menu *m) {
     if (spot && *(const u16 *)(spot + SPOT_KIND) == CARVE_SPOT) {
       const u16 pointer = *(const u16 *)(spot + SPOT_POINTER);
       const u8 species = pointer < 1088 ? rf_perks_carves_species[pointer] : 0;
-      if (species && trophy_covers(species)) {
-        *(u16 *)(spot + SPOT_COUNT) = (u16)(*(const u16 *)(spot + SPOT_COUNT) + 1);
-      }
+      u32 more = species && trophy_covers(species);
+      /* Efficient Carving (perks-starter.c): one more from a small monster. */
+      if (species && small_species(species) && starter_has(ST_CARVING)) more++;
+      if (more) *(u16 *)(spot + SPOT_COUNT) = (u16)(*(const u16 *)(spot + SPOT_COUNT) + more);
     }
   }
   const u32 *a = m->args;

@@ -240,21 +240,51 @@ test("paint perks unowned, or no paint on the monster: the game's countdown", ()
   assert.equal(h.cpu.u8(MONSTER + 0x3d0), 0);
 });
 
-test("Sturdy Picks and Nets halve the break chance, a frame in two", () => {
+/** `struct rf_save_data`'s starter_perks (`blob/rf.h`); Careful Hand is bit 2 (`blob/perks.c`). */
+const STARTER_PERKS = SAVE + 0x666e0 + 0x8d6;
+const CAREFUL_HAND = 2;
+
+/** Of the next 8 frames, how many the hook answers a tool's break roll with a success. */
+function spared(g: ReturnType<typeof game>, tool: number) {
+  let n = 0;
+  for (let k = 0; k < 8; k++) {
+    g.frame();
+    n += g.roll(tool).handled;
+  }
+  return n;
+}
+
+test("Sturdy Picks and Nets halve the break chance, 4 frames in 8", () => {
   const g = game();
   g.own("Sturdy Picks");
-  g.frame(); // the roll succeeds on this frame
-  assert.deepEqual(g.roll(0x90), { handled: 1, result: 2, rngCalls: 1 }, "Old Pickaxe: no break");
-  assert.deepEqual(g.roll(0x91), { handled: 1, result: 9, rngCalls: 1 }, "Iron: no break");
-  assert.deepEqual(g.roll(0x92), { handled: 1, result: 14, rngCalls: 1 }, "Mega: no break");
-  g.frame(); // the next frame is the game's roll
-  assert.deepEqual(g.roll(0x90), { handled: 0, result: 0xdead, rngCalls: 0 }, "the game's roll");
-  // A net isn't a pick: Sturdy Picks leaves it alone.
+  assert.equal(spared(g, 0x90), 4, "Old Pickaxe");
+  // A success advances the RNG and answers with a remainder no break roll breaks on.
+  for (let k = 0; k < 8; k++) {
+    g.frame();
+    const r = g.roll(0x92);
+    if (r.handled) assert.deepEqual(r, { handled: 1, result: 14, rngCalls: 1 }, "Mega: no break");
+    else assert.deepEqual(r, { handled: 0, result: 0xdead, rngCalls: 0 }, "the game's roll");
+  }
   g.frame();
-  assert.equal(g.roll(0x94).handled, 0, "a net, without Sturdy Nets");
+  if (!g.roll(0x91).handled) g.frame();
+  assert.deepEqual(g.roll(0x91), { handled: 1, result: 9, rngCalls: 1 }, "Iron: no break");
+  // A net isn't a pick: Sturdy Picks leaves it alone.
+  assert.equal(spared(g, 0x94), 0, "a net, without Sturdy Nets");
   g.own("Sturdy Nets");
-  assert.deepEqual(g.roll(0x94), { handled: 1, result: 2, rngCalls: 1 }, "Old Bugnet: no break");
-  assert.equal(g.roll(0x4ca).result, 2, "Bugnet Fish too");
+  assert.equal(spared(g, 0x94), 4, "Old Bugnet");
+  assert.equal(spared(g, 0x4ca), 4, "Bugnet Fish too");
+});
+
+test("Careful Hand: 2 frames in 8, 5 with a Sturdy perk", () => {
+  const g = game();
+  g.cpu.setU16(STARTER_PERKS, 1 << CAREFUL_HAND);
+  assert.equal(spared(g, 0x90), 2, "a pick");
+  assert.equal(spared(g, 0x4c9), 2, "a fish pick");
+  assert.equal(spared(g, 0x96), 2, "a net");
+  g.own("Sturdy Picks");
+  assert.equal(spared(g, 0x90), 5, "with Sturdy Picks");
+  assert.equal(spared(g, 0x96), 2, "a net still");
+  assert.equal(spared(g, 0x10), 0, "not a tool");
 });
 
 test("no Sturdy perk owned: the game's break roll runs", () => {

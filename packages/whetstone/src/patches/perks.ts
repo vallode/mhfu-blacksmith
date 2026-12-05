@@ -61,6 +61,7 @@ import { prepareTacticianMoves } from "./perks-tactician-moves.js";
 import { prepareVitals, VITALS_OFF } from "./perks-vitals.js";
 import { prepareTacticianGear } from "./perks-tactician-gear.js";
 import { prepareMotion } from "./perks-motion.js";
+import { prepareStarter } from "./perks-starter.js";
 import { BARE_ISLE_OFF, prepareBareIsle } from "./perks-bare-isle.js";
 import {
   FELYNE_COMRADE_OFF,
@@ -224,6 +225,8 @@ export interface Perks {
   tacticianGear: HookCall[];
   /** The Lores', the guides' and Forager's calls (`rf_perks_motion_site`). */
   motion: HookCall[];
+  /** Pack Mule's calls, the carry drain's (`rf_perks_starter_site`). */
+  starter: HookCall[];
   /** The Bare Isle's calls (`rf_perks_bare_isle_site`). */
   bareIsle: HookCall[];
   /** The Comrade's Bell's and Kitchen's calls (`rf_perks_felyne_site`). */
@@ -521,6 +524,11 @@ export function preparePerks(
     notes.push(...motion.notes);
   }
 
+  // The starter islet's Pack Mule: the carry drain's stamina calls.
+  const starter = prepareStarter(gameTask);
+  if (typeof starter === "string") notes.push(`Pack Mule isn't in: ${starter}.`);
+  Object.assign(externs, typeof starter === "string" ? { rf_perks_starter: 0 } : starter.externs);
+
   // The Bare Isle: skills with no armor on.
   const bare = prepareBareIsle(vanillaEboot, gameTask, sites);
   const bareIsle = typeof bare === "string" ? [] : bare.calls;
@@ -607,6 +615,7 @@ export function preparePerks(
     acclimation: acclimationCalls,
     tacticianGear,
     motion: motionCalls,
+    starter: typeof starter === "string" ? [] : starter.calls,
     bareIsle,
     felyne,
     comrades: typeof comrades === "string" ? [] : comrades.calls,

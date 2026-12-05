@@ -130,6 +130,8 @@ struct rf_save_data {
   u8 favorites[125];
   /* The welcome window (intro.c): RF_INTRO_DUE until it's closed */
   u8 intro;
+  /* The Guild perks' starter islet and Early Delivery (perks-starter.c): a bit per perk owned */
+  u16 starter_perks;
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /*
