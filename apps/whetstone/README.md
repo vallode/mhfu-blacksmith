@@ -60,9 +60,11 @@ Cloudflare, it's deployed as a Worker configured by `wrangler.jsonc` here
 (`app.js`, `worker.js` and their source maps) and `/invite`.
 Response headers for static assets are in `_headers`, which `build.mjs`
 copies into `dist/`. `head.html` sets every page's Content-Security-Policy:
-the builder loads only its own scripts, styles and images and connects
-nowhere; the invite page (`invite.html`) runs no script and only posts its
-form to `/invite`.
+the builder loads only its own scripts, styles and images; the invite page
+(`invite.html`) runs none of them and only posts its form to `/invite`. The
+one exception on every page is Cloudflare Web Analytics, whose beacon
+Cloudflare injects as it serves the page: the policy lets it load and report,
+and nothing else.
 
 ## Invite gate
 

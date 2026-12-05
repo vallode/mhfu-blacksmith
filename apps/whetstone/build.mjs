@@ -135,7 +135,9 @@ for (const [page, href] of Object.entries(pages)) {
   if (page === "invite.html") {
     // The invite page runs no script and posts its form to the Worker (/invite).
     pageHead = pageHead
-      .replace("script-src 'self'; worker-src 'self'", "script-src 'none'; worker-src 'none'")
+      // Only the analytics beacon, none of the site's own scripts.
+      .replace("script-src 'self' ", "script-src ")
+      .replace("worker-src 'self'", "worker-src 'none'")
       .replace("form-action 'none'", "form-action 'self'");
   }
   // The invite gate and previews stay out of search; the about page and FAQ are what to find.
