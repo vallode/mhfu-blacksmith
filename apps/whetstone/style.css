@@ -8,6 +8,13 @@
  * As on the site: the root font size is 62.5% (1rem = 10px), text comes in
  * four sizes (--text-main/sub/small/fine), and BIZ UDGothic sits on the
  * game's character pitch (--tracking-game).
+ *
+ * Letter-spacing trails the last letter too, so text looks off centre in a
+ * box or centred line by that much. --trail is the letter-spacing in force
+ * (set beside every letter-spacing here), and text whose edges show gives it
+ * back: less padding on the right of a box, a negative end margin on a
+ * label, as much padding on the left of a centred line, or a nudge right for
+ * right-aligned text.
  */
 
 @font-face {
@@ -67,6 +74,7 @@ body {
   font-family: "BIZ UDGothic", ui-monospace, monospace;
   font-size: var(--text-small);
   letter-spacing: 0.14em;
+  --trail: 0.14em;
   @supports (letter-spacing: 1%) {
     letter-spacing: var(--tracking-game);
   }
@@ -148,6 +156,7 @@ code {
 
 .masthead-sub {
   margin: 0.4rem 0 0;
+  padding-inline-start: var(--trail);
   font-size: var(--text-small);
   color: var(--color-parchment);
   text-shadow: 0.15rem 0.15rem 0 black;
@@ -242,6 +251,7 @@ code {
   cursor: pointer;
   text-align: left;
   letter-spacing: 0.2em;
+  --trail: 0.2em;
   text-transform: uppercase;
   color: var(--color-stat);
   text-shadow: 0.15rem 0.15rem 0 black;
@@ -276,6 +286,7 @@ code {
   flex: none;
   font-size: var(--text-small);
   letter-spacing: var(--tracking-game);
+  --trail: 0.14em;
   text-transform: none;
   color: var(--color-parchment);
 }
@@ -377,6 +388,7 @@ code {
 .step-number {
   width: 2ch;
   text-align: right;
+  translate: var(--trail) 0;
   font-size: var(--text-small);
   color: var(--color-parchment);
 }
@@ -438,6 +450,7 @@ code {
   font-size: var(--text-small);
   font-weight: normal;
   letter-spacing: 0.1ch;
+  --trail: 0.1ch;
   text-transform: uppercase;
   color: var(--color-stat);
 
@@ -535,7 +548,7 @@ code {
   align-items: center;
   justify-content: center;
   gap: 0.8rem;
-  padding: 0.6rem 1.4rem;
+  padding: 0.6rem calc(1.4rem - var(--trail)) 0.6rem 1.4rem;
   border: 1px solid var(--color-hr);
   background: transparent;
   cursor: pointer;
@@ -573,11 +586,12 @@ code {
   }
 
   &.primary {
-    padding: 1rem 2.4rem;
+    padding: 1rem calc(2.4rem - var(--trail)) 1rem 2.4rem;
     border: 3px solid var(--color-positive);
     background: var(--color-accent);
     font-size: var(--text-sub);
     letter-spacing: 0.2em;
+    --trail: 0.2em;
     text-transform: uppercase;
     color: white;
     text-shadow: 0.15rem 0.15rem 0 black;
@@ -629,6 +643,7 @@ textarea.text-input {
   word-break: break-all;
   font-size: var(--text-fine);
   letter-spacing: 0.04em;
+  --trail: 0.04em;
 }
 
 /* A file picker drawn as the site's standard card frame, glowing on hover
@@ -815,7 +830,7 @@ textarea.text-input {
 .badge {
   display: inline-block;
   margin-left: 0.6rem;
-  padding: 0 0.4rem;
+  padding: 0 calc(0.4rem - var(--trail)) 0 0.4rem;
   font-size: var(--text-fine);
   line-height: 1.5;
   text-shadow: none;
@@ -951,11 +966,16 @@ textarea.text-input {
   border: 3px solid rgb(255 255 255 / 0.35);
   font-size: var(--text-small);
   letter-spacing: var(--tracking-game);
+  --trail: 0.14em;
   text-transform: uppercase;
   color: rgb(255 255 255 / 0.55);
   background: rgb(0 0 0 / 0.35);
   box-shadow: 0.2rem 0.2rem 0 black;
   user-select: none;
+
+  & span {
+    margin-inline-end: calc(-1 * var(--trail));
+  }
 
   & .toggle-on {
     display: none;
@@ -998,6 +1018,7 @@ textarea.text-input {
   & output {
     width: 6.4rem;
     text-align: right;
+    translate: var(--trail) 0;
     font-size: var(--text-sub);
     color: var(--color-stat);
     text-shadow: 0.15rem 0.15rem 0 black;
@@ -1023,6 +1044,10 @@ textarea.text-input {
 
   &.next img {
     transform: scaleX(-1);
+  }
+
+  & span {
+    margin-inline-end: calc(-1 * var(--trail));
   }
 
   &:focus-visible {
@@ -1116,6 +1141,7 @@ input[type="range"] {
 
   & .note {
     flex-basis: 100%;
+    padding-inline-start: var(--trail);
     text-align: center;
   }
 }
@@ -1203,7 +1229,7 @@ input[type="range"] {
   display: inline-flex;
   align-items: center;
   gap: 0.6rem;
-  padding: 0.2rem 0.4rem;
+  padding: 0.2rem calc(0.4rem - var(--trail)) 0.2rem 0.4rem;
   border: 0;
   background: none;
   font: inherit;
@@ -1265,6 +1291,7 @@ input[type="range"] {
   font-size: var(--text-fine);
   line-height: 1.45;
   letter-spacing: 0.02em;
+  --trail: 0.02em;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   color: rgb(255 255 255 / 0.85);
@@ -1318,6 +1345,7 @@ input[type="range"] {
   cursor: pointer;
   font-size: var(--text-main);
   letter-spacing: 0.2em;
+  --trail: 0.2em;
   text-transform: uppercase;
   color: var(--color-parchment);
   text-shadow: 0.15rem 0.15rem 0 black;
@@ -1361,7 +1389,7 @@ input[type="range"] {
 .footer {
   max-width: 96rem;
   margin: 2.4rem auto 0;
-  padding: 1.2rem 1.6rem;
+  padding: 1.2rem 1.6rem 1.2rem calc(1.6rem + var(--trail));
   background: rgb(0 0 0 / 0.55);
   font-size: var(--text-fine);
   line-height: 1.5;
@@ -1395,6 +1423,7 @@ input[type="range"] {
   text-shadow: 0.15rem 0.15rem 0 black;
 
   & a {
+    margin-inline-end: calc(-1 * var(--trail));
     color: rgb(255 255 255 / 0.75);
     text-decoration: none;
 
@@ -1430,6 +1459,7 @@ input[type="range"] {
   font-size: var(--text-main);
   font-weight: normal;
   letter-spacing: 0.2em;
+  --trail: 0.2em;
   text-transform: uppercase;
   color: var(--color-stat);
   text-shadow: 0.15rem 0.15rem 0 black;
@@ -1488,6 +1518,7 @@ input[type="range"] {
   font-size: var(--text-main);
   font-weight: normal;
   letter-spacing: 0.2em;
+  --trail: 0.2em;
   text-transform: uppercase;
   color: var(--color-stat);
   text-shadow: 0.15rem 0.15rem 0 black;
@@ -1570,6 +1601,12 @@ input[type="range"] {
 .compat-list {
   list-style-type: none;
   padding: 0;
+}
+
+.compat .subheading,
+.compat .note,
+.compat-separator {
+  padding-inline-start: var(--trail);
 }
 
 .compat-item {
@@ -1720,6 +1757,7 @@ a.button {
   font-size: var(--text-main);
   font-weight: normal;
   letter-spacing: 0.2em;
+  --trail: 0.2em;
   color: var(--color-stat);
   text-shadow: 0.15rem 0.15rem 0 black;
 
@@ -1741,21 +1779,21 @@ a.button {
   }
 }
 
-/* The newest release's tag, the green of the main button. Letter-spacing
-   trails the last letter too, so the right padding gives that back. */
+/* The newest release's tag, the green of the main button. */
 .release-latest {
-  padding: 0.1rem calc(0.8rem - 0.2em) 0.1rem 0.8rem;
+  padding: 0.1rem calc(0.8rem - var(--trail)) 0.1rem 0.8rem;
   border: 2px solid var(--color-positive);
   background: var(--color-accent);
   font-size: var(--text-fine);
   letter-spacing: 0.2em;
+  --trail: 0.2em;
   text-transform: uppercase;
   color: white;
   box-shadow: 0.2rem 0.2rem 0 black;
 }
 
 .release-date {
-  margin: 0 0 0 auto;
+  margin: 0 calc(-1 * var(--trail)) 0 auto;
   font-size: var(--text-small);
   color: var(--color-parchment);
   text-shadow: 0.15rem 0.15rem 0 black;
@@ -1772,7 +1810,7 @@ a.button {
 }
 
 .release-count {
-  padding: 0 0.8rem;
+  padding: 0 calc(0.8rem - var(--trail)) 0 0.8rem;
   border-left: 3px solid var(--kind);
   background: rgb(0 0 0 / 0.4);
   font-size: var(--text-fine);
@@ -1824,6 +1862,7 @@ a.button {
   font-size: var(--text-small);
   font-weight: normal;
   letter-spacing: 0.1ch;
+  --trail: 0.1ch;
   text-transform: uppercase;
   color: var(--kind);
   text-shadow: 0.15rem 0.15rem 0 black;
@@ -1890,6 +1929,10 @@ a.button {
   & img {
     width: 5.1rem;
     height: 5.1rem;
+  }
+
+  & span {
+    margin-inline-end: calc(-1 * var(--trail));
   }
 }
 

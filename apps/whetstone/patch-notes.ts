@@ -110,6 +110,6 @@ function releaseHtml(release: Release, latest: boolean): string {
 export function patchNotesHtml(releases: readonly Release[]): string {
   const listed = patchNoteReleases(releases);
   if (!listed.length)
-    return `<p class="release-empty"><img src="images/whetstone-icon.png" alt="" width="17" height="17" />The first patch notes arrive with Whetstone's next release.</p>`;
+    return `<p class="release-empty"><img src="images/whetstone-icon.png" alt="" width="17" height="17" /><span>The first patch notes arrive with Whetstone's next release.</span></p>`;
   return listed.map((r, i) => releaseHtml(r, i === 0)).join("\n");
 }
