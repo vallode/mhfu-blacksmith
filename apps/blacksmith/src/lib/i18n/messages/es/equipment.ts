@@ -100,6 +100,11 @@ export const equipment: Messages["equipment"] = {
     ]
       .filter(Boolean)
       .join(", "),
+  routeLabel: (track, tier) => {
+    const label = `${common.ranks[tier.rank]} ★${tierStars(tier)}`;
+    if (track === "village") return `Aldea ★${Math.min(tier.stars, 9)}`;
+    return track === "guild" ? `Gremio ${label}` : label;
+  },
   stars: (count: number, g: boolean) =>
     `${g ? "G " : ""}${count} ${count === 1 ? "estrella" : "estrellas"}`,
   availability: {

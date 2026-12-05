@@ -6,7 +6,8 @@
  */
 import { WEAPON_TYPES, type WeaponType } from "./constants";
 import type { Tier } from "./min-rank";
-import { canMake, reachOf, reachOfTier, type QuestProgress } from "./quest-progress";
+import type { AvailabilityTrack } from "./availability";
+import { canMake, firstRoute, reachOf, reachOfTier, type QuestProgress } from "./quest-progress";
 import type { Weapon } from "./types";
 import { SHARPNESS_MULTIPLIERS } from "./motion-values";
 
@@ -71,15 +72,20 @@ const strongestFirst = (a: Weapon, b: Weapon) =>
  * allows, or no known way to make it (Training School gear).
  */
 export type WeaponMisfit =
-  { kind: "slots"; slots: number } | { kind: "later"; needs: Tier } | { kind: "noRoute" };
+  | { kind: "slots"; slots: number }
+  /** Its first route: on the Village, the Guild, both together or the Event Quests. */
+  | { kind: "later"; track: AvailabilityTrack; needs: Tier }
+  | { kind: "noRoute" };
 
 export function weaponMisfit(w: Weapon, query: WeaponSuggestQuery): WeaponMisfit | null {
   if ((w.slots ?? 0) < query.slots) return { kind: "slots", slots: w.slots ?? 0 };
   // No progress means no filter, as for armor (`canMake`).
   if (!w.min_rank) return query.progress ? { kind: "noRoute" } : null;
   const reach = reachOf(w.availability) ?? reachOfTier(w.min_rank);
+  const first = firstRoute(reach);
+  if (!first) return { kind: "noRoute" };
   if (!canMake(reach, query.progress ?? null)) {
-    return { kind: "later", needs: w.min_rank };
+    return { kind: "later", track: first.track, needs: first.tier };
   }
   return null;
 }

@@ -239,7 +239,7 @@ function MisfitNote({ misfit }: { misfit: WeaponMisfit }) {
         ? text.fewerSlots(misfit.slots)
         : misfit.kind === "noRoute"
           ? text.noRoute
-          : text.needs(t.equipment.tierLabel(misfit.needs))}
+          : text.needs(t.equipment.routeLabel(misfit.track, misfit.needs))}
     </span>
   );
 }

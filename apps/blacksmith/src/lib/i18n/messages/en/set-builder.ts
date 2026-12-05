@@ -57,11 +57,17 @@ export const setBuilder = {
       badSkills: "bad skills allowed",
       /** `progress`: "Village ★7, Guild High Rank ★8". */
       upTo: (progress: string) => `up to ${progress}`,
+      /** A search link's rank: "High Rank". */
+      armorUpTo: (rank: string) => `armor up to ${rank}`,
       ownedArmorPreferred: "owned armor preferred",
       ownedArmorOnly: "owned armor only",
     },
     allowBadSkills: "Allow bad skills",
     allowBadSkillsNote: "Keep sets that also activate a negative skill, such as Defense -20.",
+    /** A search link's rank: "High Rank". */
+    armorUpTo: (rank: string) => `Armor up to ${rank}`,
+    armorUpToNote:
+      "From the search link you opened: only armor of this rank or lower. Turn off to use armor of every rank.",
     villageProgress: "Village quests",
     guildProgress: "Guild quests",
     /** The choice for no limit on a board's quests. */
@@ -131,9 +137,16 @@ export const setBuilder = {
     addSkills: "Add skills",
     /**
      * `progress`: the search was limited by quest progress; `locked` and
-     * `excluded`: it had always used or never used pieces.
+     * `excluded`: it had always used or never used pieces; `armorRank`: a
+     * search link kept it to a rank's armor.
      */
-    noSets: (progress: boolean, locked: boolean, excluded: boolean, ownedOnly: boolean): string => {
+    noSets: (
+      progress: boolean,
+      locked: boolean,
+      excluded: boolean,
+      ownedOnly: boolean,
+      armorRank: boolean,
+    ): string => {
       const tips = [
         "fewer skills",
         "more weapon slots",
@@ -142,6 +155,7 @@ export const setBuilder = {
         ...(excluded ? ["removing excluded pieces"] : []),
         ...(ownedOnly ? ["using armor you don't own"] : []),
         ...(progress ? ["searching later quests"] : []),
+        ...(armorRank ? ["using armor of every rank"] : []),
       ];
       const last = tips.pop();
       return `No set activates all of these skills. Try ${tips.join(", ")}, or ${last}.`;

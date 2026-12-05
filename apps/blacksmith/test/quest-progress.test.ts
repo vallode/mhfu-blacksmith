@@ -3,10 +3,11 @@ import { describe, test } from "node:test";
 import { compareTiers, type Tier } from "../src/lib/min-rank";
 import {
   canMake,
-  earlierProgress,
+  firstRoute,
   fromSingleTier,
+  GUILD_STAGES,
   progressLimit,
-  rankCap,
+  savedProgress,
   topRank,
   VILLAGE_STAGES,
   villageStars,
@@ -70,10 +71,61 @@ test("the Village's stages are its board's ★1-★9, in order", () => {
     assert.ok(compareTiers(VILLAGE_STAGES[i - 1], VILLAGE_STAGES[i]) < 0);
 });
 
-test("the old single progress keeps the Guild and the Village no later", () => {
+test("the old single progress keeps the Guild, and the Village at the same board stars", () => {
   assert.deepEqual(fromSingleTier(null), { village: null, guild: null });
-  assert.deepEqual(fromSingleTier(high(7)), { village: village(7), guild: high(7) });
   assert.deepEqual(fromSingleTier(low(3)), { village: village(3), guild: low(3) });
+  assert.deepEqual(fromSingleTier(low(6)), { village: village(6), guild: low(6) });
+  assert.deepEqual(fromSingleTier(high(7)), { village: village(7), guild: high(7) });
+  assert.deepEqual(fromSingleTier(high(9)), { village: village(8), guild: high(9) });
+  assert.deepEqual(fromSingleTier(g(10)), { village: village(9), guild: g(10) });
+});
+
+describe("savedProgress", () => {
+  const guildStage = (t: Tier) =>
+    GUILD_STAGES.find((s) => s.rank === t.rank && s.stars === t.stars);
+
+  test("reads the stored rows as the selectors' own stages", () => {
+    const p = savedProgress({ villageProgress: high(7), guildProgress: g(10) }, null);
+    assert.equal(p.village, village(7));
+    assert.equal(p.guild, guildStage(g(10)));
+  });
+
+  test("a row of no stage (All, or nonsense) is no limit", () => {
+    assert.deepEqual(savedProgress({ villageProgress: null, guildProgress: "x" }, low(3)), {
+      village: null,
+      guild: null,
+    });
+    // The Guild's G-Rank isn't a Village stage.
+    assert.equal(savedProgress({ villageProgress: g(9) }, null).village, null);
+  });
+
+  test("a form from before the rows starts from the Options page's progress", () => {
+    const p = savedProgress({}, high(7));
+    assert.equal(p.village, village(7));
+    assert.equal(p.guild, guildStage(high(7)));
+    assert.deepEqual(savedProgress({}, null), { village: null, guild: null });
+  });
+
+  test("unless it ignored that progress", () => {
+    assert.deepEqual(savedProgress({ ignoreQuestProgress: true }, high(7)), {
+      village: null,
+      guild: null,
+    });
+  });
+});
+
+test("firstRoute is the earliest board, and the Event Quests only when nothing else", () => {
+  assert.equal(firstRoute(undefined), undefined);
+  assert.deepEqual(firstRoute({ village: high(7), guild: g(9) }), {
+    track: "village",
+    tier: high(7),
+  });
+  assert.deepEqual(firstRoute({ village: high(8), guild: high(7), both: high(6) }), {
+    track: "both",
+    tier: high(6),
+  });
+  assert.deepEqual(firstRoute({ guild: g(11), dlc: low(1) }), { track: "guild", tier: g(11) });
+  assert.deepEqual(firstRoute({ dlc: low(1) }), { track: "dlc", tier: low(1) });
 });
 
 test("Village ★9 takes every piece and jewel the Village makes", () => {
@@ -82,23 +134,6 @@ test("Village ★9 takes every piece and jewel the Village makes", () => {
   const tiers = [...data.pieces, ...data.decorations].flatMap((x) => x.reach?.village ?? []);
   assert.ok(tiers.length > 100);
   for (const t of tiers) assert.ok(compareTiers(t, last) <= 0, JSON.stringify(t));
-});
-
-test("a rank's cap is each board's last stage within it", () => {
-  assert.deepEqual(rankCap("low-rank"), { village: village(5), guild: low(6) });
-  assert.deepEqual(rankCap("high-rank"), { village: village(8), guild: high(9) });
-  assert.deepEqual(rankCap("g-rank"), { village: null, guild: null });
-});
-
-test("earlierProgress keeps the less advanced stage on each board", () => {
-  assert.deepEqual(earlierProgress({ village: null, guild: g(10) }, rankCap("high-rank")), {
-    village: village(8),
-    guild: high(9),
-  });
-  assert.deepEqual(earlierProgress({ village: village(3), guild: low(2) }, rankCap("high-rank")), {
-    village: village(3),
-    guild: low(2),
-  });
 });
 
 test("topRank is the highest rank either board reaches", () => {

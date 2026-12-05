@@ -6,7 +6,6 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { prepareSearch, SEARCH_ROUNDS, searchSets, type SearchQuery } from "../src/lib/set-search";
 import { reachableSkills, reachCandidates } from "../src/lib/skill-reach";
-import { rankCap } from "../src/lib/quest-progress";
 import { loadShippedSetData } from "./helpers/set-data";
 
 const query = (skills: string[], extra: Partial<SearchQuery> = {}): SearchQuery => ({
@@ -68,7 +67,7 @@ describe("skill reach", () => {
   test("nothing is within reach of skills no set activates", () => {
     const { data } = loadShippedSetData();
     const q = query(["Health +50", "Guard +2", "Auto-Guard", "Earplug"], {
-      progress: rankCap("high-rank"),
+      armorRank: "high-rank",
       weaponSlots: 2,
     });
     assert.ok(!hasSet(q, q.skills));
@@ -77,10 +76,7 @@ describe("skill reach", () => {
 
   test("with no skills chosen, lists what any set can activate", () => {
     const { data } = loadShippedSetData();
-    const reach = reachableSkills(
-      data,
-      query([], { progress: rankCap("low-rank"), weaponSlots: 0 }),
-    );
+    const reach = reachableSkills(data, query([], { armorRank: "low-rank", weaponSlots: 0 }));
     assert.equal(reach.base, "ok");
     assert.ok(reach.trees.some((t) => t.skills.includes("Attack Up (Small)")));
   });

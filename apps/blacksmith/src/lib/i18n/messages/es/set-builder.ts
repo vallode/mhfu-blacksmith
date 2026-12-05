@@ -43,12 +43,16 @@ export const setBuilder: Messages["setBuilder"] = {
       weapon: "Arma",
       badSkills: "habilidades negativas permitidas",
       upTo: (progress: string) => `hasta ${progress}`,
+      armorUpTo: (rank: string) => `armadura hasta ${rank}`,
       ownedArmorPreferred: "armadura obtenida preferida",
       ownedArmorOnly: "solo armadura obtenida",
     },
     allowBadSkills: "Permitir habilidades negativas",
     allowBadSkillsNote:
       "Conservar conjuntos que también activan una habilidad negativa, como Defensa -20.",
+    armorUpTo: (rank: string) => `Armadura hasta ${rank}`,
+    armorUpToNote:
+      "Del enlace de búsqueda que abriste: solo armadura de este rango o inferior. Desactívalo para usar armadura de cualquier rango.",
     villageProgress: "Misiones de la aldea",
     guildProgress: "Misiones del gremio",
     allQuests: "Todas",
@@ -106,7 +110,13 @@ export const setBuilder: Messages["setBuilder"] = {
     intro:
       "Añade las habilidades que quieras y busca: todos los conjuntos de armadura con adornos que las activan. Los mejores conjuntos aparecen primero: por defensa o por el orden que elijas.",
     addSkills: "Añadir habilidades",
-    noSets: (progress: boolean, locked: boolean, excluded: boolean, ownedOnly: boolean) => {
+    noSets: (
+      progress: boolean,
+      locked: boolean,
+      excluded: boolean,
+      ownedOnly: boolean,
+      armorRank: boolean,
+    ) => {
       const tips = [
         "menos habilidades",
         "más ranuras de arma",
@@ -115,6 +125,7 @@ export const setBuilder: Messages["setBuilder"] = {
         ...(excluded ? ["quitar piezas excluidas"] : []),
         ...(ownedOnly ? ["usar armadura que no tienes"] : []),
         ...(progress ? ["buscar en misiones posteriores"] : []),
+        ...(armorRank ? ["usar armadura de cualquier rango"] : []),
       ];
       const last = tips.pop();
       return `Ningún conjunto activa todas estas habilidades. Prueba con ${tips.join(", ")} o ${last}.`;

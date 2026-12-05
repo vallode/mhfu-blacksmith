@@ -10,11 +10,11 @@ import {
   weaponMisfit,
   weaponTypesFor,
 } from "../src/lib/weapon-suggest";
-import { rankCap } from "../src/lib/quest-progress";
+import { GUILD_STAGES, VILLAGE_STAGES } from "../src/lib/quest-progress";
 import { loadShippedSetData } from "./helpers/set-data";
 
 /** Up to the end of High Rank on both boards. */
-const HIGH_RANK = rankCap("high-rank");
+const HIGH_RANK = { village: VILLAGE_STAGES[7], guild: GUILD_STAGES[9] };
 
 const weapon = (name: string, attack: number, extra: Partial<Weapon> = {}): Weapon => ({
   name,
@@ -51,7 +51,7 @@ describe("findWeapons", () => {
       found.map((f) => [f.weapon.name, f.misfit]),
       [
         ["Bone Slasher", null],
-        ["Bone Blade G", { kind: "later", needs: { rank: "g-rank", stars: 1 } }],
+        ["Bone Blade G", { kind: "later", track: "both", needs: { rank: "g-rank", stars: 1 } }],
         ["Bone Blade", { kind: "slots", slots: 0 }],
       ],
     );

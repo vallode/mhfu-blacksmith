@@ -10,14 +10,7 @@
  * Quests, need both boards: they're checked against the less advanced one.
  */
 import { TRACKS, type Availability, type AvailabilityTrack } from "./availability";
-import {
-  compareTiers,
-  GUILD_RANKS,
-  isAvailable,
-  STAGES,
-  type GuildRank,
-  type Tier,
-} from "./min-rank";
+import { compareTiers, GUILD_RANKS, STAGES, type GuildRank, type Tier } from "./min-rank";
 
 /** When gear can first be made on each track; tracks it can't be made on are absent. */
 export type Reach = Partial<Record<AvailabilityTrack, Tier>>;
@@ -99,33 +92,53 @@ export function canMake(reach: Reach | undefined, progress: QuestProgress | null
 export const reachOfTier = (tier: Tier | undefined): Reach | undefined => tier && { both: tier };
 
 /**
- * The old single Quest progress (one tier on a ladder of both boards): the
- * Guild at that tier, and the Village at its last stage no later than it.
+ * The old single Quest progress (one tier on a ladder of both boards, where
+ * Village quests counted as Low Rank): the Guild at that tier, and the
+ * Village at the same board stars, ★9 only for G Rank.
  */
 export function fromSingleTier(tier: Tier | null): QuestProgress {
   if (!tier) return NO_LIMIT;
-  const village = [...VILLAGE_STAGES].reverse().find((s) => isAvailable(s, tier));
-  return { village: village ?? VILLAGE_STAGES[0], guild: tier };
+  const stars = tier.rank === "g-rank" ? 9 : Math.min(tier.stars, tier.rank === "low-rank" ? 6 : 8);
+  return { village: VILLAGE_STAGES[stars - 1], guild: stageOf(GUILD_STAGES, tier) };
 }
 
-/** The earlier of two limits on one board (null: no limit). */
-const earlierLimit = (a: Tier | null, b: Tier | null): Tier | null =>
-  !a ? b : !b ? a : compareTiers(a, b) <= 0 ? a : b;
-
-/** The less advanced of two progresses, board by board. */
-export const earlierProgress = (a: QuestProgress, b: QuestProgress): QuestProgress => ({
-  village: earlierLimit(a.village, b.village),
-  guild: earlierLimit(a.guild, b.guild),
-});
+/** One of `stages` equal to a stored tier (so a selector finds it among its choices), or null. */
+export function stageOf(stages: readonly Tier[], value: unknown): Tier | null {
+  const t = value as Partial<Tier> | null;
+  return stages.find((s) => s.rank === t?.rank && s.stars === t?.stars) ?? null;
+}
 
 /**
- * Each board's last stage within an armor rank: what "armor up to High
- * Rank" (a search link's `rank`) allows. G Rank allows everything.
+ * The quest rows of a stored set search form. A form from before the rows
+ * starts from the Options page's Quest progress, or no limit if it ignored it.
  */
-export function rankCap(rank: GuildRank): QuestProgress {
-  if (rank === "g-rank") return NO_LIMIT;
-  const guild = [...GUILD_STAGES].reverse().find((s) => s.rank === rank)!;
-  return fromSingleTier(guild);
+export function savedProgress(
+  saved: { villageProgress?: unknown; guildProgress?: unknown; ignoreQuestProgress?: unknown },
+  optionsProgress: Tier | null,
+): QuestProgress {
+  if (!("villageProgress" in saved) && !("guildProgress" in saved)) {
+    return saved.ignoreQuestProgress ? NO_LIMIT : fromSingleTier(optionsProgress);
+  }
+  return {
+    village: stageOf(VILLAGE_STAGES, saved.villageProgress),
+    guild: stageOf(GUILD_STAGES, saved.guildProgress),
+  };
+}
+
+/**
+ * Where gear is first made, as a hunter short of it would want to hear: its
+ * earliest point on the Village, the Guild or both together, and on the
+ * Event Quests only when nothing else makes it.
+ */
+export function firstRoute(
+  reach: Reach | undefined,
+): { track: AvailabilityTrack; tier: Tier } | undefined {
+  let best: { track: AvailabilityTrack; tier: Tier } | undefined;
+  for (const track of ["village", "guild", "both"] as const) {
+    const tier = reach?.[track];
+    if (tier && (!best || compareTiers(tier, best.tier) < 0)) best = { track, tier };
+  }
+  return best ?? (reach?.dlc && { track: "dlc", tier: reach.dlc });
 }
 
 /** The highest armor rank a progress reaches: where the piece picker starts. */

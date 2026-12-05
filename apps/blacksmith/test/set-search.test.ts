@@ -33,7 +33,6 @@ import type { GuildRank } from "../src/lib/min-rank";
 import {
   canMake,
   GUILD_STAGES,
-  rankCap,
   VILLAGE_STAGES,
   type QuestProgress,
 } from "../src/lib/quest-progress";
@@ -133,6 +132,7 @@ function assertSetValid(
   for (const p of set.pieces) {
     assert.ok(p.sex === "Both" || p.sex === query.sex);
     assert.ok(p.hunterType === "Both" || p.hunterType === query.hunterType);
+    assert.ok(ARMOR_RANKS.indexOf(p.rank) <= ARMOR_RANKS.indexOf(query.armorRank ?? "g-rank"));
     assert.ok(canMake(p.reach, query.progress ?? null));
   }
 }
@@ -475,10 +475,15 @@ describe("searchSets (hand-made)", () => {
     assert.deepEqual(helms({}), ["Sturdy Helm", "Late Helm", "Sharp Helm"]);
     assert.deepEqual(helms({ excludePieces: [id("Sturdy Helm")] }), ["Late Helm", "Sharp Helm"]);
     assert.deepEqual(helms({ lockPieces: [id("Sharp Helm")] }), ["Sharp Helm"]);
-    // A locked piece is used whatever the quest progress.
-    const lowRank = rankCap("low-rank");
+    // A locked piece is used whatever the rank or quest progress.
+    const lowRank = { village: VILLAGE_STAGES[0], guild: GUILD_STAGES[0] };
+    assert.deepEqual(helms({ lockPieces: [id("Late Helm")], armorRank: "low-rank" }), [
+      "Late Helm",
+    ]);
     assert.deepEqual(helms({ lockPieces: [id("Late Helm")], progress: lowRank }), ["Late Helm"]);
-    assert.deepEqual(helms({ progress: lowRank }), ["Sturdy Helm", "Sharp Helm"]);
+    // A search link's "armor up to" keeps to the armor's own rank.
+    assert.deepEqual(helms({ armorRank: "low-rank" }), ["Sturdy Helm", "Sharp Helm"]);
+    assert.deepEqual(helms({ armorRank: "g-rank" }), ["Sturdy Helm", "Late Helm", "Sharp Helm"]);
   });
 
   test("says why a hunter can't wear a piece", () => {
@@ -778,24 +783,18 @@ describe("searchSets (data/)", () => {
       sex: "Female",
       limit: 50,
     }),
-    query(["Earplug", "Guard +1"], {
-      progress: rankCap("high-rank"),
-      allowBadSkills: false,
-      limit: 50,
-    }),
+    query(["Earplug", "Guard +1"], { armorRank: "high-rank", allowBadSkills: false, limit: 50 }),
   ];
 
   for (const q of cases) {
-    test(`${q.skills.join(" + ")} (${q.hunterType}${q.progress ? ", up to High Rank" : ""})`, () => {
-      // Quest progress needs the shipped data: the raw files don't say when gear can be made.
-      const searched = q.progress ? loadShippedSetData().data : data;
-      const result = searchSets(searched, q);
+    test(`${q.skills.join(" + ")} (${q.hunterType}, ${q.armorRank ?? "g-rank"})`, () => {
+      const result = searchSets(data, q);
       assert.equal(result.timedOut, false, "timed out");
       assert.deepEqual(result.unknownSkills, []);
       assert.ok(result.sets.length > 0, "found no sets");
-      for (const set of result.sets) assertValid(searched, set, q);
+      for (const set of result.sets) assertValid(data, set, q);
       const shards = [0, 1, 2, 3].map((index) =>
-        searchSets(searched, q, { shard: { index, count: 4 } }),
+        searchSets(data, q, { shard: { index, count: 4 } }),
       );
       assert.deepEqual(
         mergeResults(shards, q.limit).sets.map((s) => s.defence),
@@ -863,9 +862,9 @@ describe("searchSets (data/)", () => {
 
   test("an impossible request finds nothing quickly", () => {
     const q = query(["Attack Up (Large)", "ESP", "Evade +2", "Guard +2", "Earplug"], {
-      progress: rankCap("low-rank"),
+      armorRank: "low-rank",
     });
-    const result = searchSets(loadShippedSetData().data, q);
+    const result = searchSets(data, q);
     assert.equal(result.timedOut, false);
     assert.equal(result.sets.length, 0);
   });

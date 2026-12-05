@@ -19,7 +19,7 @@ import {
 } from "@/components/SettingRows";
 import { useT } from "@/context/LanguageContext";
 import { cn } from "@/lib/cn";
-import type { WeaponType } from "@/lib/constants";
+import type { ArmorRank, WeaponType } from "@/lib/constants";
 import type { Messages } from "@/lib/i18n/messages";
 import type { Tier } from "@/lib/min-rank";
 import { GUILD_STAGES, progressLimit, VILLAGE_STAGES } from "@/lib/quest-progress";
@@ -157,9 +157,14 @@ export function SearchOptions({
   form,
   update,
   canUseOwned,
+  armorRank,
+  onClearArmorRank,
 }: {
   form: Form;
   update: Update;
+  /** A search link's "armor up to", while it applies. */
+  armorRank: ArmorRank | null;
+  onClearArmorRank: () => void;
   /** A hunter's save is loaded, so owned armor can apply. */
   canUseOwned: boolean;
 }) {
@@ -205,6 +210,14 @@ export function SearchOptions({
         value={form.allowBadSkills}
         onChange={(v) => update("allowBadSkills", v)}
       />
+      {armorRank && (
+        <ToggleRow
+          label={text.armorUpTo(t.common.ranks[armorRank])}
+          note={text.armorUpToNote}
+          value
+          onChange={(on) => !on && onClearArmorRank()}
+        />
+      )}
       <SelectorRow
         label={text.villageProgress}
         choices={choices.village}
@@ -256,12 +269,22 @@ function SortChips({ value, onChange }: { value: SortKey; onChange: (v: SortKey)
 }
 
 /** The options in a line or two: class and sex, weapon slots, sort, then the rest. */
-export function OptionsSummary({ form, ownedArmor }: { form: Form; ownedArmor: OwnedArmorMode }) {
+export function OptionsSummary({
+  form,
+  ownedArmor,
+  armorRank,
+}: {
+  form: Form;
+  ownedArmor: OwnedArmorMode;
+  /** A search link's "armor up to", while it applies. */
+  armorRank: ArmorRank | null;
+}) {
   const t = useT();
   const text = t.setBuilder;
   const summary = text.form.summary;
   const progress = formProgress(form);
   const extras = [
+    armorRank && summary.armorUpTo(t.common.ranks[armorRank]),
     progress && summary.upTo(t.equipment.progressLabel(progress)),
     form.allowBadSkills && summary.badSkills,
     ownedArmor === "prefer" && summary.ownedArmorPreferred,

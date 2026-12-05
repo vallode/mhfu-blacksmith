@@ -29,7 +29,7 @@
  *    (deco-solver.ts). A decoration has to fit in one piece's slots; the
  *    torso's decorations count once more per Torso Up piece.
  */
-import { ARMOR_SLOTS, type ArmorRank, type ArmorSlot } from "./constants";
+import { ARMOR_RANKS, ARMOR_SLOTS, type ArmorRank, type ArmorSlot } from "./constants";
 import { DecoSolver, type SolverBin } from "./deco-solver";
 import { canMake, type QuestProgress, type Reach } from "./quest-progress";
 
@@ -245,6 +245,11 @@ export interface SearchQuery {
   hunterType: "Blademaster" | "Gunner";
   sex: "Male" | "Female";
   weaponSlots: number;
+  /**
+   * Highest rank to use armor from, by the armor's own rank: what a search
+   * link's "armor up to" asks for. Omitted for armor of every rank.
+   */
+  armorRank?: ArmorRank;
   /** Keep sets that also activate a negative skill. */
   allowBadSkills: boolean;
   /** Only use these pieces (e.g. the hunter's equipment box). */
@@ -264,7 +269,7 @@ export interface SearchQuery {
   excludePieces?: number[];
   /**
    * Always use these pieces (one per slot; the last one wins). A locked
-   * piece is used whatever the quest progress, owned and excluded
+   * piece is used whatever the rank, quest progress, owned and excluded
    * pieces say, as long as the hunter can wear it.
    */
   lockPieces?: number[];
@@ -288,6 +293,7 @@ const SAME_QUERY_KEYS = [
   "skills",
   "hunterType",
   "sex",
+  "armorRank",
   "weaponSlots",
   "allowBadSkills",
   "sort",
@@ -488,6 +494,7 @@ export function cantWear(
 
 /** Pieces a query may use, before pruning. */
 export function eligiblePieces(data: SearchData, query: SearchQuery): Piece[] {
+  const maxRank = query.armorRank ? ARMOR_RANKS.indexOf(query.armorRank) : ARMOR_RANKS.length;
   const only = query.onlyPieces ? new Set(query.onlyPieces) : null;
   const excluded = new Set(query.excludePieces ?? []);
   const wearable = (p: Piece) => cantWear(p, query) === null;
@@ -501,6 +508,7 @@ export function eligiblePieces(data: SearchData, query: SearchQuery): Piece[] {
     if (lock) return p === lock;
     return (
       wearable(p) &&
+      ARMOR_RANKS.indexOf(p.rank) <= maxRank &&
       (!only || only.has(p.id)) &&
       !excluded.has(p.id) &&
       canMake(p.reach, query.progress ?? null)

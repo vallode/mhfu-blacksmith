@@ -22,7 +22,7 @@ import { useGameText, useLocale, useT } from "@/context/LanguageContext";
 import { useSave } from "@/context/SaveContext";
 import { useToast } from "@/context/ToastContext";
 import { useSetSearch, type SetSearchError } from "@/hooks/useSetSearch";
-import type { ArmorSlot } from "@/lib/constants";
+import type { ArmorRank, ArmorSlot } from "@/lib/constants";
 import { useSkillReach } from "@/hooks/useSkillReach";
 import { cn } from "@/lib/cn";
 import { useEquipmentIds } from "@/lib/equipment";
@@ -55,16 +55,8 @@ import {
   parseSearchLink,
   withoutSearchLink,
 } from "@/lib/search-link";
-import type { Tier } from "@/lib/min-rank";
 import { readPreferences } from "@/lib/preferences";
-import {
-  earlierProgress,
-  fromSingleTier,
-  GUILD_STAGES,
-  rankCap,
-  VILLAGE_STAGES,
-  type QuestProgress,
-} from "@/lib/quest-progress";
+import { savedProgress } from "@/lib/quest-progress";
 import { currentArmorHref } from "@/lib/renamed-gear";
 import { codeFromPath, sharePath } from "@/lib/set-link";
 import {
@@ -105,18 +97,6 @@ import { SkillBrowser, SkillChips } from "./SkillPicker";
 import SkillReach from "./SkillReach";
 
 const STORAGE_KEY = "set-builder";
-
-/** The form's quest rows, no further than `cap` on either board. */
-function capProgress(f: Form, cap: QuestProgress): Pick<Form, "villageProgress" | "guildProgress"> {
-  const p = earlierProgress({ village: f.villageProgress, guild: f.guildProgress }, cap);
-  return { villageProgress: p.village, guildProgress: p.guild };
-}
-
-/** One of `stages` equal to a stored tier, or null. */
-function stageOf(stages: readonly Tier[], value: unknown): Tier | null {
-  const t = value as Partial<Tier> | null;
-  return stages.find((s) => s.rank === t?.rank && s.stars === t?.stars) ?? null;
-}
 
 type View = "results" | "editor" | "sets";
 
@@ -165,15 +145,9 @@ function readForm(): Form {
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     const { ownedOnly, ignoreQuestProgress, rank, ...rest } = saved ?? {};
     const form = { ...DEFAULT_FORM, ...rest };
-    // The stages themselves, so the selectors find them among their choices.
-    form.villageProgress = stageOf(VILLAGE_STAGES, rest.villageProgress);
-    form.guildProgress = stageOf(GUILD_STAGES, rest.guildProgress);
-    // The search used to keep to the Options page's quest progress, unless told to ignore it.
-    if (!("villageProgress" in rest) && !("guildProgress" in rest) && !ignoreQuestProgress) {
-      const old = fromSingleTier(readPreferences().questProgress);
-      form.villageProgress = old.village;
-      form.guildProgress = old.guild;
-    }
+    const quests = savedProgress({ ...rest, ignoreQuestProgress }, readPreferences().questProgress);
+    form.villageProgress = quests.village;
+    form.guildProgress = quests.guild;
     form.skills = form.skills.map(currentSkillName);
     form.locked = form.locked.map(currentArmorHref);
     form.excluded = form.excluded.map(currentArmorHref);
@@ -264,7 +238,13 @@ export default function SetBuilderClient() {
    * The search the form asks for; null until the data loads or, unless
    * `noSkills`, with no skills.
    */
-  const queryFor = (f: Form, noSkills = false): SearchQuery | null => {
+  // A search link's "armor up to": kept for its search until turned off in the options.
+  const [linkRank, setLinkRank] = useState<ArmorRank | null>(null);
+  const queryFor = (
+    f: Form,
+    noSkills = false,
+    armorRank: ArmorRank | null = linkRank,
+  ): SearchQuery | null => {
     if (!data || (f.skills.length === 0 && !noSkills)) return null;
     const ownedArmor = progress.active ? f.ownedArmor : "off";
     const owned =
@@ -281,12 +261,13 @@ export default function SetBuilderClient() {
       weaponSlots: f.weaponSlots,
       allowBadSkills: f.allowBadSkills,
       progress: formProgress(f),
+      ...(armorRank && { armorRank }),
       onlyPieces: ownedArmor === "only" ? owned : undefined,
       preferPieces: ownedArmor === "prefer" ? owned : undefined,
     };
   };
-  const runSearch = (f: Form = form) => {
-    const query = queryFor(f);
+  const runSearch = (f: Form = form, armorRank: ArmorRank | null = linkRank) => {
+    const query = queryFor(f, false, armorRank);
     if (!query) return;
     if (searching) cancel();
     search(query);
@@ -351,8 +332,6 @@ export default function SetBuilderClient() {
       ...form,
       ...hunter,
       skills: link.skills,
-      // "Armor up to" a rank: no further on either board than that rank's quests.
-      ...(link.rank && capProgress(form, rankCap(link.rank))),
       weaponSlots: link.weaponSlots ?? 0,
       // A link can lock a piece per sex; only the one this hunter wears stays.
       locked: link.lock.filter((h) => {
@@ -365,7 +344,8 @@ export default function SetBuilderClient() {
     };
     linkSearched.current = true;
     setForm(next);
-    runSearch(next);
+    setLinkRank(link.rank ?? null);
+    runSearch(next, link.rank ?? null);
     // Only once, with the form as restored.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [restored, data]);
@@ -731,6 +711,7 @@ export default function SetBuilderClient() {
           !!searched?.lockPieces?.length,
           !!searched?.excludePieces?.length,
           !!searched?.onlyPieces,
+          !!searched?.armorRank,
         )}
       </p>
     );
@@ -827,7 +808,7 @@ export default function SetBuilderClient() {
                 aria-haspopup="dialog"
                 onClick={() => setSheet("options")}
               >
-                <OptionsSummary form={form} ownedArmor={ownedArmor} />
+                <OptionsSummary form={form} ownedArmor={ownedArmor} armorRank={linkRank} />
                 <span className="flex-none text-white/50" aria-hidden="true">
                   {text.form.options}
                 </span>
@@ -1027,7 +1008,13 @@ export default function SetBuilderClient() {
         title={text.form.options}
         footer={searchFooter}
       >
-        <SearchOptions form={form} update={update} canUseOwned={progress.active} />
+        <SearchOptions
+          form={form}
+          update={update}
+          canUseOwned={progress.active}
+          armorRank={linkRank}
+          onClearArmorRank={() => setLinkRank(null)}
+        />
       </Sheet>
     </>
   );
