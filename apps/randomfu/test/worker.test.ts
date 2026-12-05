@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import vm from "node:vm";
 import { build } from "esbuild";
@@ -21,7 +22,8 @@ async function bundled(entry: string, globalName?: string): Promise<string> {
 }
 
 // A run only reads the files its settings and disc call for, so this goes by the code: every
-// file the worker's bundle can read has to be one the fs shim serves.
+// file the worker's bundle can read has to be one the fs shim serves, from what it embeds or
+// from what the worker hands it (`provideFile`).
 test("the fs shim has every file the worker can read", async () => {
   const code = await bundled("worker.ts");
   const fs = vm.runInNewContext(`${await bundled("shims/fs.ts", "fs")};fs`, {}) as {
@@ -29,13 +31,17 @@ test("the fs shim has every file the worker can read", async () => {
   };
   const reads = [...code.matchAll(/(?<!function )\breadFileSync\)?\(([^,)]*)/g)].map((m) => m[1]!);
   assert.ok(reads.length > 0, "found no reads in the bundle");
+  const provided = [...code.matchAll(/provideFile\d*\("([^"]+)"/g)].map((m) => m[1]!);
   for (const read of reads) {
     // The path has to be a constant built from the module's folder, as `NAMES_PATH` is.
     const value = code.match(new RegExp(`var ${read} = ([^;]*);`))?.[1];
     assert.ok(value, `can't tell which file readFileSync(${read}) reads`);
     const parts = [...value.matchAll(/"([^"]*)"/g)].map((m) => m[1]!);
     const file = parts.filter((part) => !part.startsWith("file:")).join("/");
-    assert.ok(fs.existsSync(`/randomfu/${file}`), `shims/fs.ts doesn't serve ${file} (${read})`);
+    assert.ok(
+      fs.existsSync(`/randomfu/${file}`) || provided.some((suffix) => file.endsWith(suffix)),
+      `shims/fs.ts doesn't serve ${file} (${read})`,
+    );
   }
 });
 
@@ -59,6 +65,12 @@ test("the built worker loads and patches a disc without Node", async () => {
   // A bare context: none of Node's globals, only these of a browser worker's.
   vm.runInNewContext(code, {
     self,
+    // The worker fetches the build's cover art, which build.mjs copies from the package.
+    fetch: async (url: string) => {
+      assert.equal(url, "images/ICON0.PNG");
+      const art = readFileSync(new URL(import.meta.resolve("whetstone/assets/ICON0.PNG")));
+      return { ok: true, arrayBuffer: async () => new Uint8Array(art).buffer };
+    },
     FileReaderSync: class {
       readAsArrayBuffer = (slice: ArrayBuffer) => slice;
     },
