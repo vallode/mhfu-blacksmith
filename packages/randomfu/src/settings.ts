@@ -1729,6 +1729,7 @@ const OWN_DEFAULTS: Partial<Record<keyof WhetstoneSettings, boolean | number | s
   "guild.perks": false,
   "quests.endless": false,
   "quests.liverOfLegend": false,
+  "quests.overrun": false,
 };
 
 /**

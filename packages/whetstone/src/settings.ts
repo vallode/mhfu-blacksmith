@@ -51,6 +51,7 @@ export interface WhetstoneSettings {
   "quests.keyLabel": boolean;
   "quests.endless": boolean;
   "quests.liverOfLegend": boolean;
+  "quests.overrun": boolean;
   "rewards.sendAll": boolean;
   "smithy.improvePips": boolean;
   "smithy.weaponTree": boolean;
@@ -525,6 +526,15 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
       "Cephalos come at you from any distance instead of swimming off to other sand, on every quest",
       "Cephalos carve twice",
     ],
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "quests.overrun",
+    section: "Challenge quests",
+    label: "Snappy Litter!",
+    help: "A High Rank quest on the Guild's 6★ board: a pack of eight Velocidromes out at once, all of them to hunt.",
+    points: ["The pack moves from area to area together"],
     type: { kind: "boolean" },
     default: true,
   },
