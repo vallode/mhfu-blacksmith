@@ -61,9 +61,16 @@ export const HITS_SIGNATURE = [
   0x3c020000, 0x8c440000, 0x0c000000, 0x02202821, 0x50400010, 0x26310001, 0x86040482, 0x8603048a,
   0x1064000b, 0x00000000,
 ];
-/** In the dung check (0x09AD24A0), masked: `lw t3,0x108(v0)`, then a cloud's area and kind. */
+/**
+ * In the dung check (EU 0x09AD24A0, JP 0x09ACD768), masked: `lw t3,0x108(v0)`,
+ * then a cloud's area and kind. JP and FUC were compiled with the cloud in `t2`.
+ */
 export const CLOUDS_SIGNATURE = [
   0x8c4b0000, 0x51600028, 0x258c0001, 0x95690018, 0x9482029a, 0x15220023, 0x00000000, 0x91620016,
+  0x30420002, 0x1040001f, 0x00000000, 0x90820280,
+];
+export const CLOUDS_SIGNATURE_JP = [
+  0x8c4a0000, 0x51400028, 0x258c0001, 0x95490018, 0x9482029a, 0x15220023, 0x00000000, 0x91420016,
   0x30420002, 0x1040001f, 0x00000000, 0x90820280,
 ];
 const CLOUD_LIST = 0x108;
@@ -83,17 +90,19 @@ export function findScentSites(gameTask: LoadedOverlay): ScentSites | string {
     vaddr: ovl.loadBase + OVL_HEADER_SIZE,
     size: (task.length - OVL_HEADER_SIZE) & ~3,
   };
-  const [body, hits, clouds] = findUnique(task, code, [
+  const [body, hits, ...dung] = findUnique(task, code, [
     MERGE_SIGNATURE,
     HITS_SIGNATURE,
     CLOUDS_SIGNATURE,
+    CLOUDS_SIGNATURE_JP,
   ]);
   const merge = (body ?? 0) - 16;
   if (body == null || hits == null || MERGE_START.some((w, k) => word(merge + k * 4) !== w)) {
     return "game_task's monster senses don't match";
   }
-  // `lw` offsets are masked in the signature.
-  if (clouds == null || (word(clouds) & 0xffff) !== CLOUD_LIST) {
+  // One build's form or the other; `lw` offsets are masked in both.
+  const [clouds, other] = dung.filter((at) => at != null);
+  if (clouds == null || other != null || (word(clouds) & 0xffff) !== CLOUD_LIST) {
     return "game_task's Dung Bomb code doesn't match";
   }
   const calls: HookCall[] = jalsTo(task, code, merge).map((call) => ({

@@ -147,6 +147,9 @@ What the game does (EU disc; `docs/monster-ai.md`, "Senses"):
   Then it ends the script, and the AI picks a state anew: the fight, with
   the hunter in range. A turn or step of the fight's ends it too, so the
   attack that would follow doesn't come.
+- All of this holds on US, JP and FUC at their own addresses
+  (`findScentSites` finds them by the code). JP and FUC's Dung Bomb check
+  keeps the cloud in another register, so it has a signature of its own.
 
 The search's script is the same bytes for both Khezus on the EU, US, JP and
 FUC discs. That the AI stays in it, and goes back to the fight after, was

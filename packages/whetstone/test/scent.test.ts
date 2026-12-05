@@ -6,6 +6,7 @@ import { hi16, jalTo } from "../src/patches/mips.js";
 import { MANAGER_SIGNATURE } from "../src/patches/monster-hp.js";
 import {
   CLOUDS_SIGNATURE,
+  CLOUDS_SIGNATURE_JP,
   HITS_SIGNATURE,
   MERGE_SIGNATURE,
   MERGE_START,
@@ -393,12 +394,32 @@ test("the call and the blob's addresses are found by their code", () => {
   });
 });
 
+/** The Dung Bomb check as JP and FUC have it, at `at`. */
+const jpClouds = (put: (at: number, words: readonly number[]) => void, at = AT.clouds) => {
+  put(at, CLOUDS_SIGNATURE_JP);
+  put(at, [0x8c4a0108]);
+};
+
+test("JP and FUC's Dung Bomb code, with the cloud in another register, is found too", () => {
+  const found = findScentSites(gameTask(jpClouds));
+  const western = findScentSites(gameTask());
+  assert.ok(typeof found !== "string", String(found));
+  assert.ok(typeof western !== "string", String(western));
+  assert.deepEqual(found.externs, western.externs);
+  assert.deepEqual(
+    found.calls.map((c) => [c.call, c.target]),
+    [[AT.call, AT.merge]],
+  );
+});
+
 test("where the code differs, it says which part and nothing is patched", () => {
   const cases: [RegExp, Parameters<typeof gameTask>[0]][] = [
     [/monster senses/, (put) => put(AT.merge, [0])],
     [/monster senses/, (put) => put(AT.merge + 0x20, [0])],
     [/monster senses/, (put) => put(AT.hits + 0x18, [0])],
     [/Dung Bomb/, (put) => put(AT.clouds, [0x8c4b0188])],
+    [/Dung Bomb/, (put) => (jpClouds(put), put(AT.clouds, [0x8c4a0188]))],
+    [/Dung Bomb/, (put) => jpClouds(put, AT.clouds + 0x100)],
     [/monster update/, (put) => put(AT.call, [0])],
     [/monster update/, (put) => put(AT.call + 0x100, [jalTo(AT.merge)])],
     [/monster list/, (put) => put(AT.manager + 20, [0x8c421224])],
