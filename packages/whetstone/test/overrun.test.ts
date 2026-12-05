@@ -160,8 +160,11 @@ const ACCEPT = 0;
 const DEPART = 1;
 const AFTER = 2;
 
+// 2006's text room on the EU disc: its strings, from 128 to 1780.
+const TEMPLATE_TEXT_ROOM = 1780 - 128;
+
 test("the quest's text fits in the template's", () => {
-  assert.ok(textBytes(QUEST.text) < 0x700);
+  assert.ok(textBytes(QUEST.text) <= TEMPLATE_TEXT_ROOM, `${textBytes(QUEST.text)} bytes`);
   for (const line of Object.values(QUEST.text).flatMap((s) => s.split("\n"))) {
     assert.ok(line.length <= 28, line);
   }

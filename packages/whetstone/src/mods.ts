@@ -1115,7 +1115,7 @@ export function applyMods(
   }
   if (options.overrunTest && overrunIn) {
     testing.push(
-      "Snappy Litter! test: Snappy Litter! is first on the Village Chief's 6★ board. This disc is not for play.",
+      "Snappy Litter! test: the quest is first on the Village Chief's 6★ board. This disc is not for play.",
     );
   }
   if (pactIn && options.pactTest) {

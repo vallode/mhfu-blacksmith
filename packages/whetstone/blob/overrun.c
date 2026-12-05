@@ -280,9 +280,10 @@ static void keep_list(u8 *q) {
 /* Tries for a free slot, a frame each, before giving the rest up. */
 #define MAX_TRIES 600
 
-/* One of the pack, as tough as the first: from a copy of its record the
- * spawn gives another row (on EU, 920 health to the first's 839), and works
- * the health out once, at the spawn. */
+/* One of the pack, as tough as the first: the game takes a unit's row from
+ * its record only in the tracks' slots (EBOOT EU 0x08872FB8); past them it
+ * is the quest's default (quest +0x7C0), another row. The health is worked
+ * out once, at the spawn. */
 static void match_first(u8 *extra, u8 *rec, const u8 *first) {
   const u8 *one = unit(first[R_SLOT]);
   if (!one) return;

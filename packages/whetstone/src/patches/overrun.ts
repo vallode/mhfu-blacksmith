@@ -41,6 +41,7 @@ export const VELOCIDROME = 27;
 const JUNGLE = new Set([6, 20]);
 /** The pack: the template's Velocidrome and seven more (`MAX_EXTRAS` in overrun.c). */
 export const PACK = 8;
+const QUEST_REWARD = 20000;
 
 export const QUEST = {
   id: 2014,
@@ -51,9 +52,9 @@ export const QUEST = {
   /** The template on an unshuffled disc; another Velocidrome hunt otherwise. */
   template: 2006,
   fee: 1200,
-  reward: 20000,
+  reward: QUEST_REWARD,
   /** A third of the reward, as the game's. */
-  penalty: 6700,
+  penalty: Math.round(QUEST_REWARD / 3 / 100) * 100,
   text: {
     title: "Snappy Litter!",
     goal: `Hunt ${PACK} Velocidrome`,
@@ -62,7 +63,8 @@ export const QUEST = {
       "Meow! I was minding my own\npurr-sonal business when I\nturned a corner and saw not\n" +
       "one but EIGHT Velocidromes!\nThere must be a real alpha\namongst them. Culling this\n" +
       "herd is your purr-ogative,\nHunter!",
-    monsters: `${PACK} Velocidrome\nVelociprey`,
+    /** As the template's card has it ("2 Velocidrome"): its quarry only. */
+    monsters: `${PACK} Velocidrome`,
     client: "Terrified Felyne",
   } satisfies QuestText,
 } as const;

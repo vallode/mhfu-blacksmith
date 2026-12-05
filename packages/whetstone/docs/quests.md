@@ -205,9 +205,17 @@ spawn on the disc and adds the quest's board record.
 - Their toughness: a unit's attack, defense and health come from its
   difficulty row (unit +0x4BC, s8; `hp(unit, 0)`, EU 0x09AC9020, reads the
   row in the quest's table, health once at the spawn into +0x2E4 and the
-  maximum +0x41E). The spawn gives the others another row than the first's
-  (920 health to its 839 on the first, Low Rank version), so each takes the first one's row and
-  health once it's out.
+  maximum +0x41E). The game takes the row from the unit's record (its
+  power, +5) only in the tracks' slots, below 2 (EBOOT EU 0x08872FB8,
+  matching the unit's index over quest +0x768); a unit past them gets the
+  quest's default row (quest +0x7C0, from header byte 0x4B), which isn't
+  the template's Velocidrome's. So each of the pack takes the first one's
+  row and health once it's out.
+- Bit 0x4000 of the quest type (header 76, kept at quest +0x28) fixes the
+  rows: without it the game moves the quest's stat table and each track
+  monster's row up or down at random within its band of eight (EBOOT EU
+  0x08872BFC). 2006 has it, so the first's row is its record's power, 20,
+  and the pack's with it; the quest keeps the bit.
 - If some of the pack find no free unit slot within 600 frames, the rest are
   given up and the goal (quest +0x72E left, +0x73E as set) is lowered by as
   many, so the quest can still be cleared.
