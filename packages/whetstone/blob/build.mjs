@@ -33,6 +33,7 @@ const BLOBS = {
   helmet: [["helmet.c"], "src/blob"],
   mitigation: [["mitigation.c"], "src/blob"],
   gather: [["gather.c"], "src/blob"],
+  sharpnessEdge: [["sharpness-edge.c"], "src/blob"],
   hallMeals: [["hall-meals.c"], "src/blob"],
   // The smithy at the Gathering Hall's front crate.
   hallSmithy: [["hall-smithy.c"], "src/blob", ["-mhard-float", "-msingle-float"]],

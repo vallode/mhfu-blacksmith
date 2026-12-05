@@ -66,6 +66,7 @@ __attribute__((weak)) void rf_bestiary_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_light_sensitivity_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_helmet_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_mitigation_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_sharpness_edge_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_two_comrades_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_colour_blind_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_silhouette_init(u32 reason, u8 *save);
@@ -177,4 +178,5 @@ void rf_init(u32 reason, u8 *save, u8 *blob) {
   if (rf_colour_blind_init) rf_colour_blind_init(reason, save);
   if (rf_weapon_tree_init) rf_weapon_tree_init(reason, save);
   if (rf_silhouette_init) rf_silhouette_init(reason, save);
+  if (rf_sharpness_edge_init) rf_sharpness_edge_init(reason, save);
 }
