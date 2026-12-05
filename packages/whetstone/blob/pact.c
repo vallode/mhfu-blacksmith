@@ -421,7 +421,6 @@ static rf_entry entry(u32 index) {
 }
 
 #define OFFERS 3
-#define ROWS (OFFERS + 1)
 typedef struct {
   u8 penalty;
   u8 reward;
@@ -446,6 +445,7 @@ static u8 *rewards_main; /* that table, found when the offers were made */
 static rf_offer offer[OFFERS];
 static u8 taken; /* bit k: offer[k] */
 static u8 cursor;
+static u8 card_left; /* the card the cursor last went down or up from */
 static u16 held;      /* the buttons last frame */
 static u8 swallow;    /* keep the buttons from the game until they're all up */
 static u8 locked;     /* the pact set the game's input lock */
@@ -1135,6 +1135,7 @@ static void forget(void) {
   taken = 0;
   paying = 0;
   cursor = 0;
+  card_left = 0;
   hp_up = atk_up = frail = 0;
   hunted = 0;
   unseen = noticed = 0;
@@ -2515,12 +2516,14 @@ static void pad(u8 *ctrl) {
   }
   const u16 pressed = buttons & ~held;
   if (state == OPEN) {
-    if (pressed & B_UP) {
-      cursor = cursor ? cursor - 1 : ROWS - 1;
-      sound(SOUND_MOVE);
-    }
-    if (pressed & B_DOWN) {
-      cursor = cursor == ROWS - 1 ? 0 : cursor + 1;
+    /* Up and down go between the cards and the foot, and back to the card left. */
+    if (pressed & (B_UP | B_DOWN)) {
+      if (cursor < OFFERS) {
+        card_left = cursor;
+        cursor = OFFERS;
+      } else {
+        cursor = card_left;
+      }
       sound(SOUND_MOVE);
     }
     /* Left and right go along the cards, round from one end to the other; from the foot, to the end they face. */
