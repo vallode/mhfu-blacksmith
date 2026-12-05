@@ -1,4 +1,11 @@
+import type { Metadata } from "next";
+import { SITE_NAME } from "@/lib/seo";
 import { DefaultWeaponPage } from "./blacksmith/LastWeaponRedirect";
+
+export const metadata: Metadata = {
+  title: `${SITE_NAME} — Monster Hunter Freedom Unite database`,
+  alternates: { canonical: "/" },
+};
 
 /**
  * The site has no main page: `/` opens the weapon type you last viewed. It is
