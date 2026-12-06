@@ -37,6 +37,12 @@ export interface RunOptions {
   endlessTest?: boolean;
   /** For testing in game: Snappy Litter! is first on the Village Chief's 6★ board. */
   overrunTest?: boolean;
+  /** For testing in game: a copy of the hunter goes on every quest in the fifth player slot. */
+  extraHunter?: boolean;
+  online?: boolean;
+  sixHunters?: boolean;
+  villageGhosts?: boolean;
+  hallMarks?: boolean;
 }
 
 export interface RunResult {
@@ -102,6 +108,11 @@ export async function runWhetstone(
     pactTest: options.pactTest,
     endlessTest: options.endlessTest,
     overrunTest: options.overrunTest,
+    extraHunter: options.extraHunter,
+    online: options.online,
+    sixHunters: options.sixHunters,
+    villageGhosts: options.villageGhosts,
+    hallMarks: options.hallMarks,
   });
   // Testing options that only show once applied (the loader can be skipped).
   for (const line of result.testing) log(line);

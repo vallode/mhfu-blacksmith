@@ -83,6 +83,9 @@ __attribute__((weak)) void rf_favorites_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_intro_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_endless_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_overrun_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_extra_hunter_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_village_ghosts_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_hall_marks_init(u32 reason, u8 *save);
 
 static struct rf_save_data *save_data;
 
@@ -207,4 +210,7 @@ void rf_init(u32 reason, u8 *save, u8 *blob) {
   /* After the improve pips, which draw the smithy's grid first. */
   if (rf_favorites_init) rf_favorites_init(reason, save);
   if (rf_intro_init) rf_intro_init(reason, save);
+  if (rf_extra_hunter_init) rf_extra_hunter_init(reason, save);
+  if (rf_village_ghosts_init) rf_village_ghosts_init(reason, save);
+  if (rf_hall_marks_init) rf_hall_marks_init(reason, save);
 }

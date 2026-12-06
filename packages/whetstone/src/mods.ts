@@ -73,6 +73,10 @@ import { hallSmithy } from "./patches/hall-smithy.js";
 import { stayInBed } from "./patches/stay-in-bed.js";
 import { chefBubbles } from "./patches/chef-bubble.js";
 import { merchantGear } from "./patches/merchant-gear.js";
+import { extraHunter } from "./patches/extra-hunter.js";
+import { villageGhosts } from "./patches/village-ghosts.js";
+import { hallMarks } from "./patches/hall-marks.js";
+import { applySixHunters } from "./patches/six-hunters.js";
 import { attackHitboxes } from "./patches/hitboxes.js";
 import { bestiary } from "./patches/bestiary.js";
 import { intro } from "./patches/intro.js";
@@ -297,6 +301,16 @@ export interface ModsOptions {
   endlessTest?: boolean;
   /** For testing in game: Snappy Litter! is first on the Village Chief's 6★ board. */
   overrunTest?: boolean;
+  /** For testing in game: a copy of the hunter goes on every quest in the fifth player slot (`src/patches/extra-hunter.ts`). */
+  extraHunter?: boolean;
+  /** For testing more than four hunters online: the network isn't cut off (`src/patches/no-online.ts`). */
+  online?: boolean;
+  /** For testing: up to six hunters in a Gathering Hall room (`src/patches/six-hunters.ts`); implies `online`. */
+  sixHunters?: boolean;
+  /** For testing: players on the same gateway as see-through hunters in Pokke Village (`src/patches/village-ghosts.ts`). */
+  villageGhosts?: boolean;
+  /** For testing: the Online Gathering Hall's list marks the halls with hunters in them (`src/patches/hall-marks.ts`); implies `online`. */
+  hallMarks?: boolean;
   /** A randomizer's own late patches (randomfu's guides), run before the area map, paint, Monster List and button icons. */
   late?: () => Report[];
 }
@@ -468,14 +482,24 @@ export function applyMods(
     addStandalone("middle");
     // A randomizer's own blob features (`LoaderFeature`), linked with these.
     const parts: LoaderPart[] = [];
+    let ghostCalls: readonly LoaderCall[] = [];
+    let hallCalls: readonly LoaderCall[] = [];
     // The Hunter's Pact goes after a randomizer's own, as it always has.
     const pact = settings["pact.enabled"]
       ? pactFeature(game, edits, { rng: options.pactRng, pause, test: options.pactTest })
       : null;
-    for (const feature of [...(options.features ?? []), ...(pact ? [pact] : [])].filter(isOn)) {
+    for (const feature of [
+      ...(options.features ?? []),
+      ...(options.extraHunter ? [extraHunter] : []),
+      ...(options.villageGhosts ? [villageGhosts] : []),
+      ...(options.hallMarks ? [hallMarks] : []),
+      ...(pact ? [pact] : []),
+    ].filter(isOn)) {
       const part = addFeature(feature, objects);
       if (part) {
         if (feature === pact) pactIn = true;
+        if (feature === villageGhosts) ghostCalls = part.calls ?? [];
+        if (feature === hallMarks) hallCalls = part.calls ?? [];
         parts.push(part);
       }
     }
@@ -850,6 +874,10 @@ export function applyMods(
           ...(withRatio ? ratio!.calls : []),
           ...rewardCalls,
           ...((scent ?? dung)?.calls ?? []),
+          // Village ghosts' name tag knows its calls by their target.
+          ...ghostCalls,
+          // So does the hall list's name call.
+          ...hallCalls,
         ];
         return addCodeLoader(game.eboot, game.gameSub, edits, {
           // Elites and the pact both bring the shared monster boosts: link them once.
@@ -1087,14 +1115,31 @@ export function applyMods(
     if (pausesWhy !== null) aggressionReport.summary += `; pauses not shortened (${pausesWhy})`;
   }
 
-  // Every disc is offline, after the other patches so none of them reads it.
-  reports.push(
-    offlineReport(
-      game.eboot
-        ? disableOnline(game.eboot, game.region, game.dataBin.fileCount, edits)
-        : "the EBOOT wasn't loaded",
-    ),
-  );
+  if (options.sixHunters) reports.push(applySixHunters(game, edits));
+  // Every disc is offline, after the other patches so none of them reads it
+  // (but for testing more than four hunters online, `options.online`, six hunters, village ghosts
+  // and hall marks, which keep it whether or not they go in on this disc).
+  const keptOnline = [
+    options.online && "online",
+    options.sixHunters && "sixHunters",
+    options.villageGhosts && "villageGhosts",
+    options.hallMarks && "hallMarks",
+  ].filter((name): name is string => !!name);
+  if (keptOnline.length > 0)
+    reports.push({
+      title: "Online play (testing)",
+      notes: [`The network is kept, for testing (${keptOnline.join(", ")}).`],
+      lines: [],
+      summary: "Online play: kept (testing)",
+    });
+  else
+    reports.push(
+      offlineReport(
+        game.eboot
+          ? disableOnline(game.eboot, game.region, game.dataBin.fileCount, edits)
+          : "the EBOOT wasn't loaded",
+      ),
+    );
 
   // Every disc saves in a folder of its own.
   reports.push(

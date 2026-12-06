@@ -1,0 +1,305 @@
+# More hunters and village ghosts
+
+Five testing options, none of them settings players can pick: they are
+`ModsOptions` (`online`, `sixHunters`, `extraHunter`, `villageGhosts`,
+`hallMarks`, also in `RunOptions`), so only a test build turns them on, as
+`pactTest` and `endlessTest` are. They're EU only for now. Every other disc is
+offline ([No online play](boot.md#no-online-play)); all but `extraHunter` keep
+the network, and say so in the report, even on a disc they don't go in on.
+
+## Online
+
+`online` keeps the network that every disc otherwise cuts off: `applyMods`
+leaves `src/patches/no-online.ts` out, so the Gathering Hall and the Training
+School list and join rooms as on a vanilla disc. `sixHunters`,
+`villageGhosts` and `hallMarks` imply it. Seen on EU: Whetstone discs list and join halls
+over PPSSPP's ad hoc, six instances at once.
+
+## Six hunters in a hall room
+
+`sixHunters` (`src/patches/six-hunters.ts`, implies `online`): up to six hunters
+in one Gathering Hall room, not four. What the game does (EU addresses):
+
+- Joining a room, the game counts the group's other members
+  (`sceNetAdhocctlGetPeerList`, EU 0x088B0604) and, with four there already,
+  leaves with error 0x8052, "room is full" (`sltiu ,4` at EU 0x088AE324).
+- The host's answer to a join request (EU 0x088AF55C, `slti ,4`) refuses a
+  fifth with 0x8072, "communications error", and the net manager's add-member
+  bounds (EU 0x0889C9A4 and 0x0889CB30) keep the members already in at four.
+- The session (EU 0x09A1FDE0) holds the members at `+0xB8`, four records of
+  0xC8 bytes (MAC, name), and the net manager (EU 0x09997048, pointer at
+  `*0x09A0B544`) copies them to `+0x57C` and keeps a second list at `+0x89C`.
+  Their fields follow the tables at once, so they can't grow in place.
+- The hall object (EU `*0x09A0FDC4`) maps player to member MAC in four 8-byte
+  entries at `+0x50`, with flags after them, so that map moves too, into a
+  larger object.
+
+The patch raises each of those gates to six, and moves the session's table
+and the manager's two lists to the top 4 KB of the HUD printer's text pool,
+right below the manager. The manager's offsets reach only 32 KB, and nothing
+else that near is free. The pool (EU 0x09993FB8, 0x3000 bytes at the printer
+0x099712C0 + 0x22CF8) holds the frame's text, and its two copy loops (EU
+0x08891250, 0x088912A0, 0x088947F0, 0x08894844, `slti , 0x3000`, and the
+offset they then set) now stop at 0x2000, 4,096 characters a frame. The
+patch changes 13 `lui`/`addiu` pairs and the loops' bounds, 97 offsets from the manager in
+the EBOOT and 22 in `lobby_task`, each checked against its word. The hall's
+player map and the lobby's lookups (EU 0x0883B4CC, 0x09AAD47C) follow it, and
+the hall's model pool gets templates for players 5 and 6. A site missed
+crashes far from itself, in a lobby leaf that searches the old table, so the
+sites were found with a register tracker over the EBOOT and overlays rather
+than only with traces.
+
+Seen on EU, six PPSSPP instances in Hall 01 at 60 fps: all six drawn, six
+names in the roster window. Quests aren't done: monsters ignore hunters 5 and
+6 (below), and their textures are borrowed.
+
+## A fifth hunter on a quest
+
+`extraHunter` (`src/patches/extra-hunter.ts`, `blob/extra-hunter.c`): a copy
+of the hunter goes on every quest in the fifth player slot, offline. It is
+the prototype for more than four hunters on a quest. What the game does (EU):
+
+- The players table (`*0x089CC438`) holds six records of 0x8C bytes from
+  `+0x30`; the quest's start (`game_task`, EU 0x09A62878) runs two loaders
+  over them (EU 0x088DBEE0 and 0x088DC16C, `slti ,4`) and then spawns a hunter
+  for each present record into the unit manager's six slots (`+0xC`).
+- Each player's equipment loads into fixed buffers cut from one pool
+  (`setPool(area, 0xA6000, 0x6A000)`, EU 0x09A5F310) by a template of 48
+  entries (EU 0x09BB7180) whose last 16 are empty; a slot without an entry
+  loads to address 0.
+- A hunter that isn't the local one is hidden each frame unless `+0x111C`
+  bit 1 is set (EU 0x09A66198).
+- Each player's textures have a slice of a VRAM pool sized for four (texture
+  address function EU 0x08866B8C).
+
+The patch raises both loaders' bounds to six, shows a hunter that isn't the
+local one, gives the fifth player the first's eight template entries (in
+`lobby_task` and `game_task`, since the town sets the pool up and the quest
+skips it) and lets it use the second's texture slice, so textures are right
+only while the equipment matches. The blob copies the player's record to
+the fifth on departing and places that hunter beside the real one.
+
+Seen on EU headless: two hunters drawn in base camp, frames keep going.
+Monsters don't see the fifth hunter: their presence and aggro loops (EU
+0x09ACCAF8 and about 60 more) go over players 0 to 3, and their per-hunter
+fields from `+0x53C` are four wide. Growing the VRAM texture pool freezes the
+town at boot, so a real fifth hunter needs textures a new home.
+
+## Village ghosts
+
+`villageGhosts` (`src/patches/village-ghosts.ts`, `blob/village-ghosts.c`,
+with the code loader): players on the same ad hoc gateway run around Pokke
+Village as see-through, bare hunters. It adds a **Village ghosts** row (Off,
+On) to the START menu's Whetstone window ([START menu](start-menu.md)). On
+joins an ad hoc group of its own, `POKKE`, with the game's own net code (the
+bring-up, then the system's connect dialog), opens a PDP socket on port 20100
+and broadcasts the hunter's state (position, heading, speed, sex, what it's
+doing, name; 56 bytes): every other frame while it moves, twice a second
+while it stands, and at once when it starts, stops or changes place. Each
+frame it reads up to 128 packets, so 63 peers' (about 32 a frame at most)
+never back up. Peers are known by MAC, up to 63, and everyone in the same
+place is drawn, as a crowd (below). Off sends
+a goodbye, closes the socket and leaves the group. The row is a blob setting,
+so it isn't in the settings string. Going into the Gathering Hall hands the
+network back to the game: the blob tears its own session down when it sees the
+game's online flag.
+
+What the game does (EU addresses):
+
+- The village runs the hall's hunter machinery: a spawn queue (`*0x09B23690`,
+  a FIFO of 0x84-byte entries) worked through each frame by EU 0x09A7C8C8, and
+  a players table flag (`+0x6AF14` is 1 in the village) that makes the hunters
+  the lobby's class.
+- A spawn is a queue entry: type 1 at `+0`, the player at `+4`, the record's
+  bytes `+0x10` to `+0x88` at `+8`, state `+0x420` zero. The unit appears in
+  about half a second in unit slot `p` (the manager at `*0x09A4F0C4`, units at
+  `+0xC`). Despawn is type 2, and only for a unit that exists: EU 0x088DBA0C
+  reads the slot unchecked, and the game despawns remote units itself when the
+  village's area changes.
+- A remote unit starts hidden (`+4` bit 2) and fades to opaque; the draw
+  (EU 0x088CEC84) blends when alpha (`+0x230`) isn't 0xFF. The blob clears the
+  bit and pins alpha at 0x70 each frame, since the fade adds 0x10 a frame.
+- A remote unit's movement isn't integrated, so the blob sets its position
+  (`+0x40`, `+0x200`, `+0x210`, floats) each frame. Its heading and animation
+  come from the follow code (EU 0x09AAE308) toward a target (`+0x650` x,
+  `+0x658` z): the blob puts it ahead of the peer, 0 away to stand (action
+  `0x400`, then idle), 80 to walk (`0x100`) or 300 to run (`0x200`). The
+  follow code goes by the unit's action byte (`+0x299`) and the distance: from
+  idle, walk past 20 and run past 150; a walk stops under 1 and runs past 150;
+  a run only stops, under 1, so a walk after a run takes a frame with the
+  target on the unit. Each packet carries what the sender's own unit is doing
+  (its `+0x299`); the local hunter in the village moves at 5.5 a frame, as a
+  walk.
+- Every hunter's name tag in the village is the save's own hunter name (the
+  players table's `+0x4A0`, 8 UTF-16 characters): the tag loop (EU 0x08835560,
+  the unit slot in `$s2`) prints it with EU 0x088912BC from two calls (EU
+  0x08835874 and 0x088359B8), which hook 8 takes so a ghost's prints its
+  peer's name, sent in each packet. The crowd's tags are the nearest copies'
+  (below); the templates' are left out.
+- The place is the hunter unit's `+0x29A` (u16): 0x8B Pokke Village, 0x42 the
+  House, 0x0D the Felyne Kitchen, 0x2E the Farm, 0x55 the offline Gathering
+  Hall; the players flag stays 1 in all of them. Changing place, the game
+  takes every unit away, the hunter's own too, for about a second. A ghost
+  shows only to players in the same place: the village, the Farm or the
+  offline hall. The House and its Kitchen are each player's own: a hunter
+  there is gone from everyone else's village and sees no one.
+- The village's equipment loader has buffers for players 0 to 3 only (the
+  `lobby_task` pool): a spawn for player 4 never finishes, holds the spawn
+  queue, and its loads go to address 0 (a crash in the file loader, EU
+  0x0884E998). The unit heap has room for about 8 hunters. So no peer gets a
+  unit of its own: see the crowd, below.
+- A bare look is a record with sex at `+0x10`, weapon class 5 id 0 at `+0x30`
+  and the armour slots (`+0x3C` to `+0x77`) zero: inner wear, and the shared
+  model keeps the shared textures right.
+- The net: begin (EU 0x088ACC60, ad hoc, with the product code at 0x089B2840),
+  tick (0x088ACB1C: 1 up, 2 connected, 3 failed, 5 torn down), connect
+  (0x088ACCE8, which pumps `sceUtilityNetconf`), leave (0x088ACD38). The
+  game's net ticks only while its online flag is set, so the blob ticks it
+  itself. Going into the hall, the game's own begin clears the net state, so
+  the blob drops its session at once (PDP delete, disconnect, term calls).
+
+### The crowd
+
+Every peer is drawn as a copy of a shared mesh, not as a unit of its own.
+PPSSPP charges the emulated GE a fixed number of cycles per vertex index
+drawn (20, 30 with lighting, 7 more per light), and the game waits on that,
+so a hunter costs the same skinned or not: the cost is in the mesh, and a copy
+is a world matrix and a call.
+
+- Three templates, players 1 to 3 (the local hunter's sex, bare), are spawned
+  while anyone is here and kept where the local hunter is, idling, walking and
+  running (the follow code's target 0, 80 and 300 away), so the game animates
+  them.
+- The templates are hidden (`+4` bit 2), so the game leaves them out of its
+  shadows and effects: shown, three hunters stood on the local one, their
+  shadows stacked under it and the walking ones' footsteps kicked up dust at
+  its feet. A hidden hunter isn't queued to draw either (the queueing loop, EU
+  0x08866700, queues units in view and not hidden through EU 0x0884C9B8), so
+  the local hunter's draw (layer 5) queues them itself, in the see-through
+  layer 7 that draws after it: `add(layers, 7, unit, position, 1)` (EU
+  0x0884CBD8, the layers' global 0x089CBFFC; the last argument queues it
+  wherever the camera looks).
+- The lobby hunter class's draw (its vtable slot, EU 0x089BAF48, the game's
+  draw EU 0x088CEC84) goes through the blob. After a template's draw, its 21
+  joints (its model, `+0x190`; each at `+0x90 + j × 0x250`, rows: the axes,
+  then the translation) are kept, the last 16 frames of the walk and 10 of the
+  run, and what the draw put in the GE list (the write pointer at 0x089CC000)
+  is turned to NOPs, so the templates aren't seen.
+- After the local hunter's own draw, the blob skins the poses that copies in
+  view use (idle; walk now and 15 frames ago; run now and 9 frames ago), for
+  each sex, on the CPU into vertex buffers (u16 UV, s8 normal, s16 position:
+  14 bytes a vertex). The two sexes' skeletons are the same to 2 units, so
+  either mesh takes the templates' joints.
+- Each peer in view gets its pose's buffer with its own world matrix: its
+  heading, its place and the camera's view (the camera's global 0x089CBBE4,
+  the matrix at `+0xBC0`). The nearest 16 get the whole mesh, the rest a far
+  one (about 600 triangles, a quarter of the indices), within 110,000 indices
+  a frame. They're drawn farthest first, so a nearer ghost blends over a
+  farther one: triangle strips, lit by one light, with the game's lighting
+  and material otherwise, and the alpha 0x80. A peer outside the view isn't
+  drawn: the GE would charge for it anyway.
+- A peer is drawn where its last packet said, plus its speed along its way
+  for each frame since (6 at most), eased half the way there each frame, so
+  it moves smoothly between packets.
+- The nearest 8 copies get name tags like the game's: in the tag loop's first
+  print call each frame (hook 8), each one's head (190 above its feet) is put
+  on the screen with the camera's own projection (EU 0x08814674, which
+  `camera.aspect` adjusts), and its name printed with the game's printer (EU
+  0x088912BC) with a shadow, in the colour the loop picks. A tag is 2 of the
+  printer's 128 runs a layer. Close-packed copies' tags overlap.
+- The meshes come from the player's own disc when it's patched
+  (`src/patches/ghost-mesh.ts`): each sex's bare hunter (1641 and 1727
+  vertices, 2289 and 2509 triangles), its weights, normals and inverse binds,
+  its seven textures in one 256 × 128 8-bit atlas, and its far mesh: 599
+  triangles by half-edge collapse (vertices merged into a neighbour, by
+  quadric error), so it indexes the same skinned vertices. The table is
+  198 KB, and with the vertex buffers (252 KB) the blob is about 962 KB of its
+  1 MB (`BLOB_ROOM`).
+- The game's GE engine object (`*0x08A62C40`) has the two 256 KB lists at
+  `+0x198` and `+0x40198`; the blob stops adding copies short of the list's
+  end (the game doesn't check it there). The village uses about 20% of a list,
+  and 63 copies add about 5%, mostly the templates' NOPs.
+- The game writes the whole data cache back (`sceKernelDcacheWritebackAll`,
+  EU 0x0885914C) right before it kicks each frame's list, so what the blob
+  writes is in RAM by then. It kicks a list just before the units' draw of the
+  next frame: PPSSPP runs a list whole when it's kicked, but a PSP's GE may
+  still be reading the last frame's poses while the blob skins the next, and
+  draw one a frame early or torn. Waiting for the GE first cost PPSSPP a third
+  of its frames with 63 copies, and a second set of buffers doesn't fit.
+- The game's own meshes are display lists it calls, once deep from the lists
+  (the lists are joined by jumps), and a copy's call of its strips is as deep.
+
+Seen on EU headless with 63 fake peers (written into the box), half male and
+half female: all 63 in front of the camera at 30 frames a second, 16 whole and
+47 far, about 5M GE cycles a frame. (Before the far mesh, every copy whole,
+the same took 9.7M and ran at 20.) The peers stood, walked and ran each in
+their own phase and facing, lit and see-through, the nearest 8 named. Two
+instances over the relay each drew the other as a copy, walking as it walked,
+and one with the crowd up took a quest and departed (its templates gone, the
+other's copy of it gone).
+
+A peer goes after 120 frames without news, and the templates some time after
+the last peer; their records clear on accepting a quest and on leaving the
+village, and they're forgotten when the hunter changes place. It keeps
+the disc online, so no-online's patches aren't applied.
+
+Seen on EU, two headless instances on one ad hoc relay: both join `POKKE` in
+about 5 seconds, each shows the other's ghost running and standing as it does,
+a ghost goes 0.1 seconds after Off, Off then On rejoins, and both reach Hall
+01 together with ghosts on and come back. A ghost walks as its player walks,
+its tag shows its player's name, and it goes when its player goes into the
+House and comes back when they return.
+
+Before the crowd (when the nearest three were real units), sixteen headless
+instances on one relay, all in the village with ghosts on, held 60 vblanks a
+second each: all joined, each heard the other fifteen and showed the nearest
+three, a player moved up close took the farthest ghost's place, and none
+crashed. With five, the nearest player turning ghosts off was
+replaced by the next nearest within a second.
+
+In the Training School (a village door at (8314, -700, 9748)) the players
+flag is 8 and the hunter's unit is gone, so a player there is gone from
+everyone else's village until they leave it; its Group Training turns the
+game's online flag on, which hands the network back to the game. Seen with
+five instances: a player who went into the school was gone from another's
+village, and back when they left it.
+
+## Occupied hall marks
+
+`hallMarks` (`src/patches/hall-marks.ts`, `blob/hall-marks.c`, implies
+`online`): the Online Gathering Hall's list of halls puts a "●" after the name
+of each hall with hunters in it, and "● Hunters inside" under the list. It
+shows which halls are in use, not how many hunters each has: no ad hoc server
+tells a client that (below). What the game does (EU addresses):
+
+- Choosing Online Gathering Hall runs a state machine (`lobby_task`, EU
+  0x09A70730, state at `+0x1C`): the net's bring-up, a scan
+  (`sceNetAdhocctlScan`, an op of the net manager started by EU 0x08899874),
+  and only when that's done the list (state 5). The game doesn't scan again
+  while the list is up.
+- The scan's end (EU 0x088B0724) fills the table of the 24 halls (EU
+  0x09A28950, 16 bytes each): the group's name, "MHP2Q0" and the hall's
+  number from 00, then `+0xC` set for each group the scan listed. A group
+  exists while anyone is in it.
+- The list's draw (EU 0x09A78F30) gets each row's name with
+  `name(hud, row, text)` (EU 0x08832884, "%s %s" of the label and the number)
+  into a 32-byte buffer and prints it (EU 0x08891474). The window (x 0x4D, width 0x146) and
+  the columns' x (halfwords at EU 0x09B03E74-0x09B03E7E, read only by this
+  draw) leave no room after a left-column name before the right column's
+  cursor arrow.
+
+The blob takes the draw's name call through hook 8, adds " ●" to the name of a
+hall the scan found, and prints the legend under the last row. The window
+grows to x 64-416 and the columns move 8 further apart each way.
+
+Counts: a scan entry (`SceNetAdhocctlScanInfo`) holds a group's name, a
+channel, a BSSID and a mode, and PPSSPP's ad hoc server (and the Whetstone
+server in `apps/adhoc-server`) sends only the name and a BSSID for it. A count
+would take a server change, such as carrying it in the BSSID, which PPSSPP
+passes to the game as it is and the game never reads (its one
+`GetScanInfo` reader compares names only).
+
+Seen on EU headless, three instances: with hunters in Halls 01 and 02 the
+third's list marked both; after the one in Hall 02 left, reopening the list
+marked only Hall 01; the right column's cursor clears the left column's marks,
+and joining from the list still works.
