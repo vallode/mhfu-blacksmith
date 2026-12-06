@@ -27,6 +27,7 @@ export interface WhetstoneSettings {
   "monsterAi.aggression": "off" | "more" | "relentless";
   "monsterAi.reach": "off" | "less" | "rarely";
   "monsterAi.scent": boolean;
+  "monsterAi.dung": boolean;
   "mods.buttonIcons": "psp" | "xbox" | "nintendo" | "playstation" | "keyboard";
   "mods.lightSensitivity": boolean;
   "mods.colourBlind": "off" | "redGreen" | "blueYellow";
@@ -158,6 +159,20 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
       "Smoke Bombs do nothing to them",
       "A Dung Bomb that bursts near one takes its nose away, even mid-fight: it finishes its move, then searches for you for 10 seconds. Hitting it gives you away",
       "Each Dung Bomb after that works half as long, down to 2.5 seconds",
+    ],
+    type: { kind: "boolean" },
+    default: false,
+  },
+  {
+    key: "monsterAi.dung",
+    section: "Monster stats",
+    label: "Dung Bombs drive monsters off",
+    help: "A Dung Bomb sends a large monster running, whether or not it has noticed you.",
+    points: [
+      "It loses track of you and leaves the area, even mid-fight",
+      "Works on nearly every large monster that moves between areas",
+      "Hitting it gets its attention again",
+      "Nothing in arenas, or against Fatalis, Lao-Shan Lung, Shen Gaoren, Yama Tsukami, Akantor and Ukanlos",
     ],
     type: { kind: "boolean" },
     default: false,

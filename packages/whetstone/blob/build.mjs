@@ -17,6 +17,7 @@ const BLOBS = {
   elite: [["elite.c"], "src/blob"],
   aggression: [["aggression.c"], "src/blob"],
   scent: [["scent.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
+  dung: [["dung.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
   poogie: [["poogie.c"], "src/blob"],
   keyQuests: [["key-quests.c"], "src/blob"],
   damage: [["damage.c"], "src/blob"],
