@@ -3,7 +3,9 @@
  * menu's last entry, a greyed placeholder, becomes "Whetstone", which opens a window
  * of the settings features add with rf_add_setting (damage numbers, so
  * far), with Whetstone's version on its title bar. Up and down pick a setting; left, right and × change it; ○ goes
- * back to the menu and START closes it, as the game's Options do. A
+ * back to the menu and START closes it, as the game's Options do. Settings
+ * past a window's rows go on further pages: L and R turn them, and the title
+ * bar counts them. On the entry, the menu's help bar says what it is. A
  * setting keeps its choice in Whetstone's save data, through its own get and
  * set. See ../docs/code-loader.md (hook 8) and src/patches/menu.ts, which
  * finds the game's addresses below on each disc.
@@ -54,13 +56,13 @@ static u32 back_button(void) {
 
 /* test/blob-link.test.ts checks the features' settings fit. */
 #define MAX_SETTINGS 24
-#define VISIBLE_ROWS 12 /* the window fits 12 rows above the screen's bottom */
+#define PAGE_ROWS 12 /* the window fits 12 rows above the screen's bottom */
 static const struct rf_setting *settings[MAX_SETTINGS];
 static u32 count;
 static u8 *hud; /* while the window is open */
 static u32 which; /* its menu */
-static u8 row;
-static u8 top;
+static u8 row; /* its page is the one shown */
+static u8 helped; /* the help bar's bit when the window opened */
 
 void rf_add_setting(const struct rf_setting *setting) {
   if (count < MAX_SETTINGS && setting && setting->count) settings[count++] = setting;
@@ -78,6 +80,16 @@ static int showing(const u8 *q) {
 }
 
 static void draw(u8 *q);
+static void describe(const u8 *q, u32 menu);
+
+static u32 pages(void) { return (count + PAGE_ROWS - 1) / PAGE_ROWS; }
+
+/* To the page `by` on, round, on the same line or the last page's last. */
+static void turn(s32 by) {
+  const u32 page = (row / PAGE_ROWS + pages() + (u32)by) % pages();
+  const u32 to = page * PAGE_ROWS + row % PAGE_ROWS;
+  row = (u8)(to < count ? to : count - 1);
+}
 
 static void step(const struct rf_setting *s, s32 by) {
   u32 now = s->get();
@@ -102,6 +114,7 @@ static void menu(u8 *arg) {
       m->result =
           (s32)rf_call8(m->game, m->args[0], m->args[1], m->args[2], m->args[3], 0, 0, 0, 0);
     }
+    describe((u8 *)m->args[0], menu);
     if (menu == which) draw((u8 *)m->args[0]);
   } else {
     if ((m->args[1] & 0xff) != menus[menu].entry) return;
@@ -109,8 +122,8 @@ static void menu(u8 *arg) {
       hud = (u8 *)m->args[0];
       which = menu;
       row = 0;
-      top = 0;
-      hud[MENU_HELP] &= (u8)~HELP_BAR; /* its help is the placeholder's: none */
+      helped = hud[MENU_HELP] & HELP_BAR;
+      hud[MENU_HELP] &= (u8)~HELP_BAR; /* the entry's description, under the list */
       m->result = 0;
     } else {
       const u32 b = m->args[2];
@@ -118,12 +131,14 @@ static void menu(u8 *arg) {
       const u32 confirm = confirm_button();
       m->result = (s32)(b & (back | RF_BUTTON_START));
       if (m->result) {
+        /* Back to the list, its help bar as it was; START closes the menu. */
+        if (!(b & RF_BUTTON_START)) hud[MENU_HELP] |= helped;
         hud = 0;
       } else {
         if (b & RF_BUTTON_UP) row = row ? row - 1 : (u8)(count - 1);
         if (b & RF_BUTTON_DOWN) row = row + 1 < count ? row + 1 : 0;
-        if (row < top) top = row;
-        if (row >= top + VISIBLE_ROWS) top = (u8)(row - VISIBLE_ROWS + 1);
+        if (b & RF_BUTTON_L) turn(-1);
+        if (b & RF_BUTTON_R) turn(1);
         if (b & (RF_BUTTON_RIGHT | confirm)) step(settings[row], 1);
         if (b & RF_BUTTON_LEFT) step(settings[row], -1);
       }
@@ -179,6 +194,7 @@ typedef struct {
  */
 static const rf_rect help_rect = {8, LIST_Y, 216, 112, GLYPH, GLYPH, 0, 0, 16, LIST_Y + 9, 16, {0}};
 
+#define PAGES_W 56 /* the page count's width and the gap after it, left of the version */
 #define NAME_ROOM 24
 /* Names copied 4-aligned: box() stops at a u16 0xFFFF in the pointer array. */
 static char names[MAX_SETTINGS][NAME_ROOM] __attribute__((aligned(4)));
@@ -186,11 +202,34 @@ static const char *name_list[MAX_SETTINGS];
 static const char title[] = " Whetstone~C00";
 static const char value_format[] = "~C05%s~C00";
 static const char version_format[] = "%s";
+static const char pages_format[] = "~B04%d/%d~B05";
 
 static u32 length(const char *s) {
   u32 n = 0;
   while (s[n]) n++;
   return n;
+}
+
+/* The entry's help, in the bar under the START menu (its rect is EU 0x08938654). */
+#define ENTRY_HELP_X 224
+#define ENTRY_HELP_Y 213
+#define ENTRY_HELP_LINE 16
+static const char *const entry_help[] = {"Change Whetstone's settings:",
+                                         "the HUD, the camera and more."};
+static const char help_format[] = "%s";
+
+/* While the list's cursor is on the entry (the game's help for it is empty). */
+static void describe(const u8 *q, u32 menu) {
+  if (!q || !q[menus[menu].open] || q[menus[menu].state] ||
+      q[menus[menu].cursor] != menus[menu].entry || !(q[MENU_HELP] & HELP_BAR)) {
+    return;
+  }
+  u8 *printer = *rf_printer;
+  if (!printer) return;
+  for (u32 k = 0; k < sizeof entry_help / sizeof *entry_help; k++) {
+    rf_call8(rf_print, (u32)printer, ENTRY_HELP_X, ENTRY_HELP_Y + k * ENTRY_HELP_LINE,
+             (u32)help_format, (u32)entry_help[k], 0, 0, 0);
+  }
 }
 
 static void draw(u8 *q) {
@@ -205,8 +244,10 @@ static void draw(u8 *q) {
   q[HUD_LAYER] = TOP_LAYER;
   printer[PRINTER_LAYER] = TOP_TEXT_LAYER;
 
-  const u32 shown = count > VISIBLE_ROWS ? VISIBLE_ROWS : count;
-  if (top + shown > count) top = (u8)(count - shown);
+  /* The window keeps its height from page to page. */
+  const u32 top = row - row % PAGE_ROWS;
+  const u32 tall = count > PAGE_ROWS ? PAGE_ROWS : count;
+  const u32 shown = count - top > PAGE_ROWS ? PAGE_ROWS : count - top;
   for (u32 k = 0; k < shown; k++) {
     const char *from = settings[top + k]->name;
     u32 n = 0;
@@ -220,7 +261,7 @@ static void draw(u8 *q) {
   l.glyph_w = l.glyph_h = GLYPH;
   l.colour = 5, l.style = 3;
   l.w = (u16)(((GLYPH * LIST_COLUMNS) / 2 + 0x17) & 0x7ff8);
-  l.h = (u16)(line * (shown + 1) + 0x10);
+  l.h = (u16)(line * (tall + 1) + 0x10);
   l.text_x = (s16)(l.x + 8), l.text_y = (s16)(l.y + 0x19);
   l.line_height = line, l.rows = (u16)shown;
   l.names = name_list;
@@ -230,8 +271,13 @@ static void draw(u8 *q) {
   l.title_x = (u16)(l.x + 8), l.title_y = (u16)(l.y + 7);
   rf_call8(rf_box, (u32)q, (u32)&l, (u32)title, (u32)-1, ALPHA, NAMES_STRINGS, 0, 0);
   /* The disc's version at the title bar's right end. */
-  rf_call8(rf_print, (u32)printer, (u32)(l.x + l.w - 8 - length(rf_version) * GLYPH_ADVANCE),
+  const u32 version_x = l.x + l.w - 8 - length(rf_version) * GLYPH_ADVANCE;
+  rf_call8(rf_print, (u32)printer, version_x,
            l.title_y, (u32)version_format, (u32)rf_version, 0, 0, 0);
+  if (pages() > 1) {
+    rf_call8(rf_print, (u32)printer, version_x - PAGES_W, l.title_y, (u32)pages_format,
+             top / PAGE_ROWS + 1, pages(), 0, 0);
+  }
 
   for (u32 k = 0; k < shown; k++) {
     const struct rf_setting *s = settings[top + k];

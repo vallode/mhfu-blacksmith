@@ -7,7 +7,7 @@ import WeaponTreeListClient from "./[type]/WeaponTreeListClient";
 export const metadata: Metadata = pageMetadata({
   title: "Weapon Trees",
   description:
-    "Monster Hunter Freedom Unite weapon trees. 11 types of weapons in the Blademaster and Gunner categories.",
+    "Monster Hunter Freedom Unite weapon trees for all 11 weapon types, with every upgrade path, attack, sharpness, elements and materials.",
   path: "/blacksmith/",
 });
 

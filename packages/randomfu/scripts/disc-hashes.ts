@@ -4,6 +4,10 @@
  * checkouts and compares; it may run in an older one, so it imports only the
  * two packages' entry points. Nothing is written.
  *
+ * A disc that leaves out something it shouldn't also has its log's lines on it
+ * in `dropped`: anything on a disc with Whetstone's defaults, and on any disc
+ * whatever didn't fit in the blob's room or the cave.
+ *
  *   tsx scripts/disc-hashes.ts <disc.iso> [--only <text>]
  */
 import { createHash } from "node:crypto";
@@ -24,6 +28,13 @@ type Changes = Record<string, OptionValue>;
 type Case = [name: string, run: () => Promise<{ log: string; segments: ImageSegment[] | null }>];
 
 const SECTOR = 2048;
+/** The case whose disc must have everything in it. */
+const DEFAULTS = "whetstone: defaults";
+/** How the logs word a feature, or a part of one, that was left out. */
+const LEFT_OUT =
+  /(isn't|aren't) (in(:| this image| on this image)|shown:|shortened:|quicker:|marked:|counted:)|cue doesn't show/;
+/** The code loader's reasons when something is too big for it. */
+const NO_ROOM = /the blob is \d+ bytes, and \d+ are free|the loader needs \d+ cave words/;
 
 const [iso, flag, only = ""] = process.argv.slice(2);
 if (!iso || (flag !== undefined && flag !== "--only")) {
@@ -169,12 +180,18 @@ try {
   process.exit(1);
 }
 
-const out: Record<string, { disc: string; log: string }> = {};
+const out: Record<string, { disc: string; log: string; dropped?: string[] }> = {};
 for (const [name, run] of cases) {
   if (!name.includes(only)) continue;
   try {
     const { log, segments } = await run();
-    out[name] = { disc: hashImage(segments!), log: createHash("sha256").update(log).digest("hex") };
+    const wrong = name === DEFAULTS ? LEFT_OUT : NO_ROOM;
+    const dropped = log.split("\n").filter((line) => wrong.test(line));
+    out[name] = {
+      disc: hashImage(segments!),
+      log: createHash("sha256").update(log).digest("hex"),
+      ...(dropped.length > 0 && { dropped: dropped.map((line) => line.trim()) }),
+    };
   } catch (error) {
     // Settings that can't be made into a disc must keep failing the same way.
     out[name] = { disc: `error: ${(error as Error).message}`, log: "" };

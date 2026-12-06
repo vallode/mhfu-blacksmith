@@ -1,0 +1,42 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { RELEASES, type Release } from "whetstone/src/releases.js";
+import { patchNoteReleases, patchNotesHtml, releaseDay, releaseId } from "../patch-notes.js";
+
+const next: Release = {
+  version: "2026.12.08.2",
+  savesCarryOver: false,
+  changes: [
+    { kind: "feature", text: "Guild perks: zoom the <Guild> chart & more." },
+    { kind: "fix", text: "Gathering Hall: eating no longer crashes." },
+  ],
+};
+
+test("only releases made from change notes are listed, so the page starts empty", () => {
+  assert.deepEqual(patchNoteReleases(RELEASES.filter((r) => r.changes.some((c) => !c.kind))), []);
+  assert.match(
+    patchNotesHtml([{ version: "2026.12.01", savesCarryOver: true, changes: [{ text: "Old." }] }]),
+    /release-empty/,
+  );
+  assert.deepEqual(patchNoteReleases([next, ...RELEASES]).slice(0, 1), [next]);
+});
+
+test("a release shows its day, its notes by kind, escaped, and a fresh-save warning", () => {
+  assert.equal(releaseDay("2026.12.08.2"), "2026-12-08");
+  assert.equal(releaseDay("2026.12.08"), "2026-12-08");
+  assert.equal(releaseId("2026.12.08.2"), "v2026-12-08-2");
+  assert.throws(() => releaseDay("v3"));
+
+  const html = patchNotesHtml([next]);
+  assert.match(html, /id="v2026-12-08-2"/);
+  assert.match(html, /<time datetime="2026-12-08">8 December 2026<\/time>/);
+  assert.match(html, /release-latest/);
+  assert.match(html, /Start a new save/);
+  assert.match(
+    html,
+    /<span class="note-subject">Guild perks:<\/span> zoom the &lt;Guild&gt; chart &amp; more\./,
+  );
+  assert.ok(html.indexOf(">New<") < html.indexOf(">Fixed<"), "New comes before Fixed");
+  assert.doesNotMatch(html, />Changed</, "kinds with no notes are left out");
+  assert.match(html, /1 new<\/li><li class="release-count kind-fix">1 fixed/);
+});

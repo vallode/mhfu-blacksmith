@@ -59,18 +59,40 @@ a different disc, adds a file to `changes/`, named after the change
 (`changes/khezu-scent.md`), with a line per change:
 
 ```
-feature: Khezu hunts by scent, and a Dung Bomb takes its nose away.
-fix: The Gallery's monster scenes play from the title screen again.
-misc!: Guild perks moved in the save, so start a new one.
+feature: Khezu: hunts by scent, and a Dung Bomb takes its nose away.
+feature: New guild perk: At Ease keeps your stamina full until a large monster spots you.
+change: Hunter's Pact: unlocks after your first urgent quest.
+fix: Gallery: monster scenes play from the title screen again.
+misc!: Guild perks: moved in the save, so start a new one.
 ```
 
 The kind is `feature` (something new), `change` (something that was there
 works differently, or is gone), `fix` or `misc`; `!` before the colon means a save
 from the release before doesn't carry over. Notes are for players: one short
-line, saying what changed and no more. A file per PR
-keeps PRs from conflicting. The PR doesn't touch either `releases.ts` for
-this. CI ("Change note") fails a PR that changes `src/` or `blob/` and has no
-note, unless it's labelled `no-note`.
+line, saying what changed and no more.
+
+Notes are worded as Dota 2's patch notes are, so a release reads the same
+throughout:
+
+- **Subject first.** A note starts with what it's about and a colon, by the
+  name a player knows it by (at most 40 characters): an option's label (`Hide helmet:`), a place
+  (`Item Box:`), a monster (`Khezu:`). A release lists a subject's notes
+  together, its name picked out.
+- **Guild perks and pacts have set subjects.** A new perk starts `New guild
+perk:`, a changed one `Guild perk: <its name>` (`Guild perk: Second Look
+now works on every quest.`), and one about the chart or all perks `Guild
+perks:`. Likewise `New pact:`, `Pact: <its name>` and `Hunter's Pact:`. A
+  new one is a `feature`, a changed one never is, and a new one never goes
+  under `Guild perks:` or `Hunter's Pact:`. A note that says "perk" or
+  "pact", or names one (the names are read from the blob's own tables),
+  without one of these subjects is refused.
+- **One thing a note.** Two new pacts are two notes.
+- **Plain present tense.** Say what it does now: "now …", "no longer …",
+  "again", numbers "from 3 to 5". A fix says what works now
+  (`Gathering Hall: eating no longer crashes the game.`), not the bug. A file per PR
+  keeps PRs from conflicting. The PR doesn't touch either `releases.ts` for
+  this. CI ("Change note") fails a PR that changes `src/` or `blob/` and has no
+  note, unless it's labelled `no-note`.
 
 To release, run the "Release Whetstone" workflow from main
 (`.github/workflows/release.yml`). It runs `pnpm release:whetstone`, which
@@ -78,7 +100,9 @@ moves the notes to the top of `src/releases.ts` under today's version, adds
 a randomfu release naming it and deletes the files; then it commits that to
 main and deploys Whetstone. Once it's live it publishes a
 GitHub release, `whetstone-<version>`, with the notes under New, Changed,
-Fixed and Other, ready to post on Discord. The deploy workflow won't put it
+Fixed and Other, ready to post on Discord. The same deploy puts them on the
+site's patch notes page (`apps/whetstone/patch-notes.html`), which lists
+every release made from change notes. The deploy workflow won't put it
 in production with notes unreleased, a randomfu-only fix included: asked for
 "all", it skips it and deploys the rest.
 
@@ -126,8 +150,8 @@ Several mods run as blob code on the code loader (see "Code loader").
 | [`weapons.elementMotionFrom`](docs/hunter.md#element-by-motion-value) | 26       | The motion value they start growing from (10 to 40; lower is stronger)                                                                                     |
 | [`monsterAi.aggression`](docs/monsters.md#monster-aggression)         | `off`    | `off`, `more` (attacks ×2, idle ≤ 1 s, recoveries 50% faster) or `relentless` (×4, ⅓ s, recoveries ×2)                                                     |
 | [`monsterAi.reach`](docs/monsters.md#monster-reach)                   | `off`    | `off`, `less` (takeoffs and burrows ÷3, area and lost-hunter times ×2) or `rarely` (÷8, ×4)                                                                |
-| [`monsterAi.combos`](docs/monsters.md#monster-combos)                 | off      | Tigrex chains its moves into combos, cuts the recovery between them and winds its big attacks up faster                                                    |
 | [`monsterAi.scent`](docs/monsters.md#khezu-hunts-by-scent)            | off      | Khezu smells hunters from any side, Smoke Bombs don't hide them and a Dung Bomb takes its nose away                                                        |
+| [`monsterAi.dung`](docs/monsters.md#dung-bombs-drive-monsters-off)    | off      | A Dung Bomb makes a large monster leave the area, even mid-fight                                                                                           |
 | [`mods.buttonIcons`](docs/start-menu.md#button-icons)                 | `psp`    | `xbox`, `nintendo`, `playstation` or `keyboard` draws that set's icons                                                                                     |
 | [`camera.aspect`](docs/camera.md)                                     | `16:9`   | Draws the world for a `16:10`, `3:2`, `4:3`, `18:9`, `19.5:9`, `20:9`, `21:9` or `32:9` screen, the picture stretched to fill it                           |
 | [`camera.hudEdges`](docs/camera.md)                                   | `true`   | On a narrower screen, keeps the quest HUD at the top and bottom of it                                                                                      |
@@ -140,6 +164,7 @@ Several mods run as blob code on the code loader (see "Code loader").
 | [`hud.damageNumbers`](docs/hud.md#damage-numbers)                     | off      | Numbers at the part each of your hits strikes: `total` or `split` element                                                                                  |
 | [`hud.attackHitboxes`](docs/hud.md#attack-hitboxes)                   | off      | Shade every monster attack that can hit right now, over the scene                                                                                          |
 | [`hud.silhouette`](docs/hud.md#hunter-silhouette)                     | `off`    | Your hunter shows faintly where something solid hides them: `white`, `blue`, `green`, `gold` or `red`                                                      |
+| [`hud.areaExits`](docs/hud.md#area-exit-glow)                         | `false`  | The ground glows where you pass into the next area                                                                                                         |
 | [`hud.sharpnessEdge`](docs/hud.md#sharpness-edge)                     | `false`  | The blade's edge shows how much of the current sharpness colour is left                                                                                    |
 | [`hud.size`](docs/hud.md#hud-size)                                    | `100`    | The quest's health, sharpness, name and item bar at `75` or `50` percent of their size                                                                     |
 | [`hud.minimapSize`](docs/hud.md#minimap-size)                         | `100`    | The quest's minimap at `75` or `50` percent of its size, in the top right corner                                                                           |
@@ -148,9 +173,13 @@ Several mods run as blob code on the code loader (see "Code loader").
 | [`pact.enabled`](docs/pact.md)                                        | off      | Hunter's Pact: penalties at each quest's start, each paying a reward                                                                                       |
 | [`quests.keyLabel`](docs/quests.md#key-quests)                        | off      | A yellow ★ in the quest counter's card's top right corner when it shows a key quest                                                                        |
 | [`quests.endless`](docs/quests.md#endless-hunts)                      | on       | Endless hunts on the Guild's 5★, 8★ and G★3 boards: monsters keep coming until you end it, the rewards paid in one pile; off in randomfu                   |
+| [`quests.liverOfLegend`](docs/quests.md#liver-of-legend)              | on       | The Village 2★ Liver of Legend! is no longer a key quest; Cephalos come at you instead of swimming off, and carve twice; off in randomfu                   |
+| [`quests.overrun`](docs/quests.md#snappy-litter)                      | on       | Snappy Litter! on the Guild's 6★ board: eight High Rank Velocidromes out at once, all of them to hunt; off in randomfu                                     |
 | [`rewards.sendAll`](docs/quests.md#send-all-to-item-box)              | on       | A Send All to Item Box row in the reward screen's menu                                                                                                     |
 | [`smithy.improvePips`](docs/smithy.md#improve-pips)                   | on       | A pip on each weapon the smithy's Improve can improve now (with `smithy.weaponTree` off)                                                                   |
 | [`smithy.weaponTree`](docs/smithy.md#weapon-tree)                     | on       | The smithy's Weaponcraft is a weapon tree like the website's, with stats and materials, in place of Create and Improve                                     |
+| [`smithy.newGear`](docs/smithy.md#new-gear)                           | on       | A yellow NEW on what the smithy has newly listed, and a New Armor list of only that                                                                        |
+| [`smithy.merchantGear`](docs/smithy.md#merchant-sells-more-gear)      | on       | The weapon merchant also sells Low and High Rank gear from monsters well behind you, at four times its list price                                          |
 | [`farm.harvestAll`](docs/items.md#harvest-all)                        | on       | △ at the farm's Item Box sends everything the farm holds to the Item Box                                                                                   |
 | [`pouch.bulkCombine`](docs/items.md#bulk-combine)                     | on       | The pouch's Combine and the Item Box's ask how many at "Combine?" and make them all at once                                                                |
 | [`pouch.easyGathering`](docs/items.md#easier-gathering)               | on       | ○ mines and nets with the best tool carried, and holding the button keeps gathering                                                                        |
@@ -160,6 +189,8 @@ Several mods run as blob code on the code loader (see "Code loader").
 | [`house.look`](docs/hunter.md#face-gender-and-voice)                  | on       | Change Face, Gender and Voice rows in the house's Hair & Clothes                                                                                           |
 | [`hunter.hideHelmet`](docs/hunter.md#hide-helmet)                     | off      | The hunter shows their hair instead of their helmet, which stays worn; switched in game too                                                                |
 | [`house.onQuest`](docs/village.md#enter-house-on-a-quest)             | on       | Enter the house (and Felyne Kitchen) and walk back out to Pokke Village while a village quest is contracted                                                |
+| [`village.peddlerStraps`](docs/village.md#peddlers-strap-colors)      | on       | The Peddling Granny's straps are colored by her stock                                                                                                      |
+| [`house.chefBubbles`](docs/village.md#chef-present-bubbles)           | on       | A kitchen chef with a present for you has a speech bubble                                                                                                  |
 | [`house.stayInBed`](docs/village.md#stay-in-bed)                      | on       | Your hunter stays in bed after resting until you press △, ○, × or □                                                                                        |
 | [`village.chest`](docs/village.md#pokke-village-item-box)             | on       | Places a full Item Box (with Change Equipment) in Pokke Village square opposite the Gathering Hall                                                         |
 | [`guild.perks`](docs/guild-perks.md)                                  | on       | The Guild Hall Felyne keeps a tree of perks that Guild Points will buy for good; off in randomfu                                                           |
@@ -196,16 +227,17 @@ Each option links to its section, which says what it does in detail and what
 was found in the game files for it. The pages, and the sections on them:
 
 - [Camera](docs/camera.md): Target camera; Photo mode
-- [HUD and area map](docs/hud.md): Monster health; Damage numbers; HUD size; Minimap size; Attack hitboxes; Hunter silhouette; Sharpness edge; Nodes on the map; Paint
+- [HUD and area map](docs/hud.md): Monster health; Damage numbers; HUD size; Minimap size; Attack hitboxes; Hunter silhouette; Area exit glow; Sharpness edge; Nodes on the map; Paint
 - [START menu, buttons and accessibility](docs/start-menu.md): The START menu entry; Welcome window; Button icons; Light sensitivity mode; Colour-blind mode
 - [The hunter](docs/hunter.md): Element by motion value; Damage mitigation; Face, gender and voice; Hide helmet
-- [Monsters](docs/monsters.md): Monster aggression; Monster reach; Monster combos; Khezu hunts by scent; Elite monsters; Monster List; Bestiary
-- [Quests and rewards](docs/quests.md): Key quests; Endless hunts; Quest end; Send All to Item Box; Reward screen categories
+- [Monsters](docs/monsters.md): Monster aggression; Monster reach; Khezu hunts by scent; Elite monsters; Monster List; Bestiary
+- [Quests and rewards](docs/quests.md): Key quests; Liver of Legend!; Endless hunts; Quest end; Send All to Item Box; Reward screen categories
 - [Hunter's Pact](docs/pact.md)
 - [Guild perks](docs/guild-perks.md): Second Comrade
 - [The starter islet](docs/guild-perks-starter.md)
+- [The Apothecary](docs/guild-perks-apothecary.md)
 - [Poogie's luck](docs/poogie.md): Poogie's Pen
-- [Smithy](docs/smithy.md): Improve pips; Weapon tree
+- [Smithy](docs/smithy.md): Improve pips; Weapon tree; New gear
 - [Items and the farm](docs/items.md): Harvest all; Bulk combine; Item sets; Easier gathering; Rare item sound; Favorite equipment
 - [Village and Gathering Hall](docs/village.md): Hall meals; Hall equipment; Enter house on a quest; Pokke Village Item Box
 - [Boot, saves and online play](docs/boot.md): Faster start; Save folder; No online play
@@ -223,7 +255,7 @@ toolchain and what else was tried.
 - **Room.** The EBOOT's program header says how much memory the game gets at
   boot. The loader raises it by the blob's size, so the blob sits right after
   the game's own memory at a fixed address per region: EU `0x09D65500`. It can
-  be up to 512 KB (`BLOB_ROOM`).
+  be up to 1 MB (`BLOB_ROOM`).
 - **Cave.** The loader itself needs room in the EBOOT's code.
   `src/patches/guild-card-space.ts` rewrites the game's Guild Card compaction
   in 75 of its 351 words; the rest is a code cave (`allocateCave`).

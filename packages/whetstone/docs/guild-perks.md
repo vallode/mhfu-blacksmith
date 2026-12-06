@@ -14,9 +14,17 @@ dotted routes across the sea: red wax when owned, an inked ring when one can
 be bought (one it links from is owned), a faint ring otherwise. The Guild
 Hall at the root is the Guild's pennant, furled until the first perk is
 bought, when it unfurls. Keystones are scalloped wax and the other perks
-cushions, sized so the icon sits on the face. The D-pad moves to the nearest perk that way,
-one a route joins first. The chart glides on a spring once
-the cursor leaves the box round the middle (it speeds up and slows down,
+cushions, sized so the icon sits on the face. The analog stick moves the
+cursor freely, faster zoomed out; the perk under it is the chosen one, and let
+go, it glides onto that perk or one within a few pixels of it (out at sea
+there is no panel). The D-pad jumps to the nearest perk that way,
+one a route joins first. L zooms out and R back in, through full, half, a
+quarter and an eighth size, easing between them; zoomed out the chart is drawn
+plainer to stay within the fills a frame takes: from half size the land is its
+coast and land only, without marks, and the seals are rings round their icons,
+from a quarter the land is plain shapes and the seals dots. The chart glides on
+a spring as the cursor pushes at the box round the middle (or centres on it
+after a D-pad jump out of the box or a zoom; it speeds up and slows down,
 without overshooting), seals sliding in at the sheet's edge and their icons
 fading in. The chart runs on under the header and the panel, which are on
 paler paper it shows through; the panel names the chosen one, what it does and what it costs. × buys it, △ refunds one at the tree's
@@ -44,7 +52,7 @@ in the panel: a Guild Hunter
 Rank, the Village Elder's key quests of a star, a deposit of items from the
 Item Box, or a milestone (a monster hunted, quests in an area, area charts
 owned, monsters captured, pickaxes or bug nets broken, quests done with no
-armor), whose count shows beside it in the panel ("Hunted 12/15"). × on a perk with a deposit opens a slip saying
+armor, meals eaten, drinks or heals taken, and more), whose count shows beside it in the panel ("Hunted 12/15"). × on a perk with a deposit opens a slip saying
 what it takes and what's left in the box; × there pays and buys. A refund
 gives back the Guild Points, not the deposit. A secret perk shows as a
 locked seal with a question mark, its name and effect hidden until its
@@ -91,6 +99,9 @@ a stat:
 - The starter islet (north-east, beside the Guild Hall): eight small perks
   for a new hunter, 300 to 1,500, each bought straight from the Guild Hall.
   See [The starter islet](guild-perks-starter.md).
+- The Apothecary (south-east of the Field Pouch): a shorter flex after
+  drinking, on a road for tonics, juices and cures and one for heals, gated
+  by drinks and heals taken. See [The Apothecary](guild-perks-apothecary.md).
 
 Notables are larger seals, keystones larger still. A perk that isn't in
 yet shows "Not in yet" and can't be bought; every perk is in now. The Bestiary's keystone is

@@ -245,7 +245,7 @@ static void load(u32 set) {
     }
     const u32 keep = p[k].item == items[k] ? amounts[k] : 0;
     if ((u32)p[k].amount > keep) put(&p[k], (u32)p[k].amount - keep);
-    if (p[k].item && p[k].item != items[k]) kept++;
+    if (p[k].item && (u32)p[k].amount > keep) kept++;
   }
   for (u32 k = 0; k < SLOTS; k++) {
     short_by[k] = 0;
@@ -388,7 +388,8 @@ static void naming(void) {
  * up the room in the box's stacks of each item and then its free slots: a
  * pouch stack the box can't take (can_store refuses it, or the room ran
  * out) stays where it is, so it blocks its slot unless it's the slot's
- * item, and what stays isn't there for the set's other slots.
+ * item, what stays isn't there for the set's other slots, and it counts
+ * against what they can carry of its item.
  */
 static u32 totals[ITEM_IDS];
 
@@ -422,9 +423,8 @@ static void check(void) {
   for (u32 set = 0; set < SETS; set++) {
     const u16 *items = set_items(set);
     const u8 *amounts = set_amounts(set);
-    u32 have[SLOTS]; /* what's left of each slot's item, at the set's first slot with it */
+    u32 left[SLOTS]; /* what the box has of each slot's item, at the set's first slot with it */
     u8 first[SLOTS];
-    u8 blocked[SLOTS];
     u32 room[SLOTS]; /* each pouch stack's room in the box's stacks of its item, as the sends use it */
     u8 sim_storable[SLOTS];
     slot_t sim[SLOTS];
@@ -436,8 +436,6 @@ static void check(void) {
           break;
         }
       }
-      have[j] = first[j] == j && items[j] < ITEM_IDS ? totals[items[j]] : 0;
-      blocked[j] = 0;
       room[j] = stack_room[j];
       sim_storable[j] = storable[j];
       sim[j] = p[j];
@@ -465,9 +463,7 @@ static void check(void) {
      * The load's sends, in slot order: what the set doesn't want there (all
      * of another item, or the excess of its own). Each send uses up the room
      * the later stacks of its item would have, and a new stack in a free
-     * slot adds room. What doesn't go in stays in the pouch: it blocks its
-     * slot unless it's the slot's item, and it isn't there for the slots
-     * that want its item.
+     * slot adds room. What doesn't go in stays in the pouch.
      */
     u32 free = free_slots;
     for (u32 j = 0; j < SLOTS; j++) {
@@ -484,25 +480,41 @@ static void check(void) {
           if (sim[i].item == sim[j].item) room[i] = (u32)((s32)room[i] + more);
         }
       }
-      if (!sent) continue;
-      if (sim[j].item != items[j]) blocked[j] = 1;
-      for (u32 k = 0; k < SLOTS; k++) {
-        if (items[k] != sim[j].item || first[k] != k) continue;
-        have[k] -= sent < have[k] ? sent : have[k];
-        break;
+      sim[j].amount = (s16)(keep + sent);
+      if (!sim[j].amount) sim[j].item = 0;
+    }
+    /* The box then has all of an item but what's still in the pouch. */
+    for (u32 k = 0; k < SLOTS; k++) {
+      left[k] = first[k] == k && items[k] < ITEM_IDS ? totals[items[k]] : 0;
+      for (u32 j = 0; first[k] == k && j < SLOTS; j++) {
+        if (sim[j].item != items[k] || !sim[j].amount) continue;
+        left[k] -= (u32)sim[j].amount < left[k] ? (u32)sim[j].amount : left[k];
       }
     }
+    /* The takes, as load() makes them. */
     lacks[set] = 0;
     for (u32 j = 0; j < SLOTS; j++) {
       lacking[set][j] = 0;
       if (!items[j] || !amounts[j]) continue;
-      u32 want = amounts[j];
-      if (want > limit(items[j])) want = limit(items[j]);
-      u32 *left = &have[first[j]];
-      const u32 can = blocked[j] ? 0 : *left;
-      const u32 got = can < want ? can : want;
-      *left -= got;
-      if (got < want) lacking[set][j] = 1, lacks[set] = 1;
+      const u32 cap = limit(items[j]);
+      const u32 want = amounts[j] < cap ? amounts[j] : cap;
+      if (sim[j].item && sim[j].item != items[j]) {
+        if (want) lacking[set][j] = 1, lacks[set] = 1;
+        continue;
+      }
+      u32 elsewhere = 0;
+      for (u32 i = 0; i < SLOTS; i++) {
+        if (i != j && sim[i].item == items[j]) elsewhere += (u32)sim[i].amount;
+      }
+      const u32 room_here = cap > elsewhere ? cap - elsewhere : 0;
+      const u32 target = want < room_here ? want : room_here;
+      const u32 here = sim[j].item ? (u32)sim[j].amount : 0;
+      u32 *box = &left[first[j]];
+      u32 got = here < target ? target - here : 0;
+      if (got > *box) got = *box;
+      *box -= got;
+      if (here + got) sim[j].item = items[j], sim[j].amount = (s16)(here + got);
+      if (here + got < want) lacking[set][j] = 1, lacks[set] = 1;
     }
   }
   stale = 0;

@@ -1,8 +1,9 @@
 # Whetstone web app
 
 Whetstone's front end: the overhaul (`packages/whetstone`) as a static web
-app that runs entirely in the browser. It has three pages: an about page
-(`index.html`), a FAQ (`faq.html`), and the builder (`build.html`). The
+app that runs entirely in the browser. It has four pages: an about page
+(`index.html`), a FAQ (`faq.html`), the patch notes (`patch-notes.html`)
+and the builder (`build.html`). The
 builder goes step by step: pick your ISO, pick a preset (a first visit
 starts on Recommended) or load a shared settings string or file, go through
 the mods a group at a time (Quests, Village & hall, Guild perks, Monsters,
@@ -28,14 +29,17 @@ Whetstone window.
 The pages are styled after the MHFU Blacksmith site: `build.mjs` reads the
 site's design tokens and in-game frames from
 `apps/blacksmith/src/app/globals.css` and copies its font and sprites from
-`apps/blacksmith/public/`, and `style.css` uses them. Every page starts its
+`apps/blacksmith/public/`, and `style.css` uses them. The patch notes page's
+releases are written in at build time by `patch-notes.ts`, from Whetstone's
+`RELEASES`: only those made from change notes, so it begins with the first
+release after they came in. Every page starts its
 `<head>` with `head.html` and its body with `masthead.html` (the wordmark
 and the links between the pages), which `build.mjs` puts in place of
 `<!--HEAD-->` and `<!--MASTHEAD-->`.
 
 ```bash
 # from apps/whetstone, or `pnpm --filter whetstone-web <script>` from the root
-pnpm build          # builds dist/: the three pages, app.js, worker.js
+pnpm build          # builds dist/: the four pages, app.js, worker.js
 pnpm test           # unit tests (steps and presets, the browser shims)
 pnpm social-card    # builds, then redraws social-card.png (needs Chromium)
 ```

@@ -1,50 +1,51 @@
-feature: Hunter's Pact is now a Whetstone option.
-feature: Two new pacts, Hunted and Unseen.
-feature: The Monster List is now a Bestiary.
-feature: Enter your House after taking a village quest.
-feature: Item Box in Pokke Village.
-feature: US disc support.
-feature: Hide your helmet.
-feature: Light sensitivity mode hides flashbang whiteouts.
-feature: Khezu hunts by scent.
-feature: Smaller quest HUD and minimap sizes.
-feature: Reward screen colors items by source.
-feature: Bigger, flashier critical hit numbers.
-feature: Watchful Eye perk shows your comrade's health.
-feature: Gathering spots show an icon over your head.
-feature: More target mark styles.
-feature: Bulk combine at the Item Box.
-feature: Colour-blind mode.
-feature: Second Comrade perk brings two comrades on quests.
-feature: Bestiary monsters stay hidden until you buy their Info book.
-feature: Bestiary descriptions on JP discs, in English.
-feature: New Recommended preset in the builder.
-change: End a finished quest early with End Quest in the START menu.
-change: The game keeps 95 received Guild Cards.
-change: Each disc now saves in its own folder.
-change: Heavy hits carry at most 4x element.
-change: Aggression only affects large monsters.
-change: Elites chase you between areas.
-change: Harvest all shows a summary card.
-change: The Slain and captured option is gone.
-change: Pacts pay weapons and armor less often, mostly tied to the quest.
-change: Gathering quest pacts mostly pay gathered items.
-change: Pacts unlock after your first urgent quest.
-change: Pacts favor weapons and armor you don't own.
-change: Elites no longer affect crowns, and siege monsters are never elite.
-change: JP discs use the official English monster and equipment names.
-change: The web builder now needs an invite code.
-change: Clearer ON/OFF buttons in the web builder.
-fix: Crash after eating in the Gathering Hall.
-fix: Crash playing Gallery monster scenes before loading a save.
-fix: Silent title screen with Straight to Press START.
-fix: Sky showing through House walls with a wider field of view.
-fix: Options missing from discs with Key quests on.
-fix: Frog fishing with changed monster reach.
-fix: Wrong weak point marks and frozen damage numbers.
-fix: Item sets with a full Item Box.
-fix: Second Look perk doing nothing on some quests.
-fix: Sighting and Provoker timers running while paused.
-fix: Confirm and back buttons in the START menu on JP discs.
-fix: Smaller problems with Bulk combine, hitbox overlay and camera.
-misc: Versions are now dates, shown in the START menu.
+feature: Hunter's Pact: now a Whetstone option.
+feature: New pact: Hunted, monsters follow you.
+feature: New pact: Unseen, being noticed fails the quest.
+feature: Bestiary: replaces the Monster List.
+feature: House: enter it after taking a village quest.
+feature: Pokke Village: an Item Box.
+feature: Discs: the US disc works too.
+feature: Hide helmet: hide your helmet.
+feature: Light sensitivity mode: hides flashbang whiteouts.
+feature: Khezu: hunts by scent.
+feature: HUD size and Minimap size: the quest HUD and minimap can be drawn smaller.
+feature: Reward screen: items are colored by where they came from.
+feature: Damage numbers: bigger, flashier critical hits.
+feature: New guild perk: Watchful Eye shows your comrade's health.
+feature: Gathering: an icon over your head at a gathering spot.
+feature: Target camera: more mark styles.
+feature: Bulk combine: combine many at once at the Item Box.
+feature: Colour-blind mode: palettes for colour-blind players.
+feature: New guild perk: Second Comrade brings two comrades on quests.
+feature: Bestiary: monsters stay hidden until you buy their Info book.
+feature: Bestiary: descriptions in English on JP discs.
+feature: Web builder: a Recommended preset.
+change: START menu: End Quest ends a finished quest early.
+change: Guild Cards: the game keeps 95 received cards.
+change: Saves: each disc saves in its own folder.
+change: Heavy hits carry more element: at most 4x element.
+change: Aggression: only affects large monsters.
+change: Elite monsters: chase you between areas.
+change: Harvest all: shows a summary card.
+change: Slain and captured: the option is gone.
+change: Hunter's Pact: pays weapons and armor less often, mostly ones tied to the quest.
+change: Hunter's Pact: mostly pays gathered items on gathering quests.
+change: Hunter's Pact: unlocks after your first urgent quest.
+change: Hunter's Pact: favors weapons and armor you don't own.
+change: Elite monsters: no longer affect crowns, and siege monsters are never elite.
+change: JP discs: official English monster and equipment names.
+change: Web builder: needs an invite code.
+change: Web builder: clearer ON/OFF buttons.
+fix: Gathering Hall: eating no longer crashes the game.
+fix: Gallery: monster scenes no longer crash before a save is loaded.
+fix: Straight to Press START: the title screen is no longer silent.
+fix: Field of view: the sky no longer shows through House walls.
+fix: Key quests: options are no longer missing from discs with them on.
+fix: Time out of reach: frog fishing works again.
+fix: Damage numbers: no longer freeze, and weak point marks are right again.
+fix: Item sets: work with a full Item Box.
+fix: Guild perk: Second Look now works on every quest.
+fix: Guild perk: Sighting and Provoker no longer count down while paused.
+fix: START menu: confirm and back buttons are right on JP discs.
+fix: Smaller fixes: Bulk combine, the hitbox overlay and the camera.
+misc: Versions: now dates, shown in the START menu.

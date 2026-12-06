@@ -16,8 +16,8 @@ const BLOBS = {
   monsters: [["monsters.c"], "src/blob"],
   elite: [["elite.c"], "src/blob"],
   aggression: [["aggression.c"], "src/blob"],
-  combos: [["combos.c"], "src/blob"],
   scent: [["scent.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
+  dung: [["dung.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
   poogie: [["poogie.c"], "src/blob"],
   keyQuests: [["key-quests.c"], "src/blob"],
   damage: [["damage.c"], "src/blob"],
@@ -40,10 +40,18 @@ const BLOBS = {
   // The smithy at the Gathering Hall's front crate.
   hallSmithy: [["hall-smithy.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
   stayInBed: [["stay-in-bed.c"], "src/blob"],
+  // A speech bubble on a Felyne Kitchen chef with a present.
+  chefBubble: [["chef-bubble.c"], "src/blob"],
+  // The Peddling Granny's backpack in her stock's color.
+  peddlerPack: [["peddler-pack.c"], "src/blob"],
+  // More weapons and armor at the weapon merchant.
+  merchantGear: [["merchant-gear.c"], "src/blob"],
   // The monster book that replaces the Monster List.
   bestiary: [["bestiary.c"], "src/blob"],
   // The smithy's weapon tree.
   weaponTree: [["weapon-tree.c"], "src/blob"],
+  // NEW badges and New Armor in the smithy.
+  newGear: [["new-gear.c"], "src/blob"],
   // The Hunter's Pact: its window, pacts and jackpots.
   pact: [["pact.c"], "src/blob"],
   // Projects 3D shapes: Allegrex's FPU, single precision only.
@@ -53,10 +61,13 @@ const BLOBS = {
   targetCamera: [["target-camera.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
   questEnd: [["quest-end.c"], "src/blob"],
   endless: [["endless.c"], "src/blob"],
+  // The pack's ring of start points takes floats.
+  overrun: [["overrun.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
   photo: [["photo.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
   lightSensitivity: [["light-sensitivity.c"], "src/blob"],
   twoComrades: [["two-comrades.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
   colourBlind: [["colour-blind.c"], "src/blob"],
+  areaExits: [["area-exits.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
   silhouette: [["silhouette.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
   linkTest: [["link-test.c"], "test"],
   demo: [["test/demo.c"], "test"],

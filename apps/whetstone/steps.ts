@@ -51,9 +51,9 @@ const optionSteps: Step[] = [
     title: "Quests",
     icon: "ticket",
     tint: "var(--color-gem-green)",
-    sections: ["Endless hunts", "Reward screen", "Key quests", "Monster List"],
+    sections: ["Endless hunts", "Challenge quests", "Reward screen", "Key quests", "Monster List"],
     intro:
-      "Endless hunts on the Guild's boards, rewards sent home in one press, a ★ on the key quests, and the Bestiary.",
+      "Endless hunts and a pack of Velocidromes on the Guild's boards, rewards sent home in one press, a ★ on the key quests, and the Bestiary.",
   },
   {
     id: "village",
@@ -67,7 +67,7 @@ const optionSteps: Step[] = [
       "Item pouch",
       "Item Box",
       "Pokke Farm",
-      "Weapon tree",
+      "Smithy menus",
       "Hair & Clothes",
     ],
     intro: "Fewer trips home and fewer menus between hunts.",
@@ -112,6 +112,7 @@ export const OPTION_STEPS: readonly Step[] = optionSteps;
 /** The sprite beside each option section's heading, in steps of more than one section. */
 export const SECTION_ICONS: Record<string, Sprite> = {
   "Endless hunts": { icon: "monsters/elder-dragon", tint: "var(--color-gem-pink)" },
+  "Challenge quests": { icon: "fire", tint: "var(--color-gem-orange)" },
   "Reward screen": { icon: "sac", tint: "var(--color-gem-orange)" },
   "Pokke Village": { icon: "sac", tint: "var(--color-gem-yellow)" },
   "Pokke Farm": { icon: "ore", tint: "var(--color-gem-blue)" },
@@ -120,7 +121,7 @@ export const SECTION_ICONS: Record<string, Sprite> = {
   "Item Box": { icon: "star", tint: "var(--color-gem-yellow)" },
   House: { icon: "sac", tint: "var(--color-gem-yellow)" },
   "Hair & Clothes": { icon: "helmet", tint: "var(--color-gem-pink)" },
-  "Weapon tree": { icon: "great-sword", tint: "var(--color-gem-orange)" },
+  "Smithy menus": { icon: "great-sword", tint: "var(--color-gem-orange)" },
   "Key quests": { icon: "star", tint: "var(--color-gem-yellow)" },
   "Monster List": { icon: "scroll", tint: "var(--color-gem-orange)" },
   "Monster stats": { icon: "ko" },
@@ -145,7 +146,7 @@ export const PRESETS: readonly Preset[] = [
     name: "Recommended",
     points: [
       "Every mod Whetstone has, from Guild perks and hall meals to the Bestiary, and a ★ on the key quests",
-      "More aggressive monsters that spend less time out of reach, with combos, elites and the Hunter's Pact",
+      "More aggressive monsters that spend less time out of reach, with elites and the Hunter's Pact",
       "Heavy hits carry more element",
       "Straight to the title screen",
     ],
@@ -153,8 +154,8 @@ export const PRESETS: readonly Preset[] = [
       "quests.keyLabel": true,
       "monsterAi.aggression": "more",
       "monsterAi.reach": "less",
-      "monsterAi.combos": true,
       "monsterAi.scent": true,
+      "monsterAi.dung": true,
       "elites.enabled": true,
       "pact.enabled": true,
       "weapons.elementMotion": true,

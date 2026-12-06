@@ -69,8 +69,11 @@ extern const u8 rf_perks_board[];   /* 2 on the design board's disc, else 1 */
 /* The reaction handlers' has_skill calls after the map draw's (src/patches/perks.ts). */
 #define NERVE_CALLS 7
 
-/* Input: the raw SceCtrlData, and the pad object's input lock. */
+/* Input: the raw SceCtrlData (its stick's bytes after the buttons), and the pad object's input
+ * lock. */
 #define CTRL_BUTTONS 4
+#define CTRL_STICK_X 8
+#define CTRL_STICK_Y 9
 #define PAD_LOCK 0x17
 #define B_TRIANGLE 0x1000
 
@@ -174,7 +177,10 @@ static u32 now;  /* frames, counted by the pad hook */
 static u32 seen; /* the frame the talk last ran */
 static u8 open;
 static u8 view;
+/* The perk at the cursor, or NONE when it's out at sea. */
+#define NONE 0xffff
 static u16 cursor;
+static u8 stick_x = 128, stick_y = 128; /* the stick this frame, while she talks */
 static u16 held;
 static u16 pressed;
 static u8 swallow;
@@ -191,7 +197,8 @@ static s32 poogie_perk(u32 p);
 static s32 felyne_perk(u32 p);
 static int at_ease(u32 p); /* blob/perks-calm.c */
 static s32 starter_perk(u32 p); /* blob/perks-starter.c */
-/* The islet's perks, in the order of their bits in starter_perks: append only. */
+/* The islet's perks, then the Apothecary's, in the order of their bits in starter_perks: append
+ * only. */
 enum {
   ST_PROVISIONS,
   ST_PACK_MULE,
@@ -202,6 +209,13 @@ enum {
   ST_INSURANCE,
   ST_RESILIENCE,
   ST_EARLY,
+  ST_AP_HUB,
+  ST_AP_SWIG,
+  ST_AP_SWIG_ROLL,
+  ST_AP_DOWN_IN_ONE,
+  ST_AP_POTIONS,
+  ST_AP_POTION_ROLL,
+  ST_AP_BOTTOMS_UP,
   STARTER_PERKS
 };
 static int owned(u32 p) {
@@ -287,6 +301,7 @@ static int calm_built(u32 p); /* blob/perks-calm.c */
 static int pact_built(u32 p); /* blob/perks-pact.c */
 static int poogie_built(u32 p); /* blob/perks-poogie.c */
 static int starter_built(u32 p); /* blob/perks-starter.c */
+static int apothecary_built(u32 p); /* blob/perks-apothecary.c */
 static void starter_resilience(u8 *h, s16 *dmg);
 static int starter_has(u32 bit);
 static int built(u32 p) {
@@ -296,7 +311,7 @@ static int built(u32 p) {
          bare_isle_built(p) || felyne_built(p) || gates_built(p) || kits_built(p) ||
          fortune_built(p) || surveys_built(p) || acclimation_built(p) || tactician_gear_built(p) || motion_built(p) ||
          pact_built(p) || calm_built(p) ||
-         poogie_built(p) || starter_built(p);
+         poogie_built(p) || starter_built(p) || apothecary_built(p);
 }
 /* Whether an owned Nerve perk covers `species`. */
 static int nerve_covers(u32 species) {
@@ -331,6 +346,7 @@ static int nerve_covers(u32 species) {
 #include "perks-poogie.c"
 #include "perks-calm.c"
 #include "perks-starter.c"
+#include "perks-apothecary.c"
 /* The design board's disc (a test build: src/patches/perks.ts): 2, else 1. */
 static int board_disc(void) { return (u32)rf_perks_board == 2; }
 static int for_sale(u32 p) { return built(p) || board_disc(); }
@@ -362,6 +378,7 @@ static u16 *box_slot(u32 item) {
 }
 static int poogie_progress(const gate_t *g, u32 *out); /* blob/perks-poogie.c */
 static int felyne_progress(const gate_t *g, u32 *out); /* blob/perks-felyne.c */
+static int apothecary_progress(const gate_t *g, u32 *out); /* blob/perks-apothecary.c */
 static u32 progress(const gate_t *g) {
   u32 pact;
   if (!board_disc() && pact_progress(g, &pact)) return pact;
@@ -378,6 +395,7 @@ static u32 progress(const gate_t *g) {
     u32 n;
     if (poogie_progress(g, &n)) return n;
     if (felyne_progress(g, &n)) return n;
+    if (apothecary_progress(g, &n)) return n;
     return gates_progress(g, &n) ? n : 0;
   }
   if (g->kind == G_HR) return BOARD_HR;
@@ -451,6 +469,8 @@ static void append_number(char *buf, u32 *len, u32 cap, u32 n) {
 static const char *confirm_icon(void) { return confirm_button() == RF_BUTTON_CROSS ? "~B01" : "~B00"; }
 static const char *back_icon(void) { return confirm_button() == RF_BUTTON_CROSS ? "~B00" : "~B01"; }
 #define I_TRIANGLE "~B02"
+#define I_L "~B04"
+#define I_R "~B05"
 
 /* Her greeting, in her dialogue box (22 columns a line). */
 static char text[192];
@@ -540,12 +560,19 @@ static void line_print_right(s32 right, s32 y) { line_print(right - (s32)(line_c
 /*
  * Fills this frame. The HUD's draw list takes about 3,600 a frame (the design board's fill page,
  * EU in PPSSPP: 3,588 drew, 3,838 crashed the game), text and the game's own HUD sharing it, so
- * past FILL_BUDGET the tree draws no more (the fill page excepted).
+ * past FILL_BUDGET the tree draws no more (the fill page excepted). An item icon (a textured
+ * sprite, not measured) counts as ICON_FILLS; zoomed out to half size up to about 80 are in view.
  */
 #define FILL_BUDGET 2500
+#define ICON_FILLS 4
 static u32 drawn;
+/* Takes `n` from the budget: whether there was room. */
+static int spend(u32 n) {
+  drawn += n;
+  return drawn <= FILL_BUDGET || view == BOARD;
+}
 static void fill(u8 *hud, s32 x, s32 y, u32 w, u32 h, u32 r, u32 g, u32 b, u32 alpha) {
-  if (++drawn > FILL_BUDGET && view != BOARD) return;
+  if (!spend(1)) return;
   rf_call9(rf_fill, (u32)hud, (u32)x, (u32)y, w, h, r, g, b, alpha);
 }
 /* A frame `t` pixels thick inside the box. */
@@ -636,16 +663,36 @@ static void restore(u8 *hud, u8 *printer) {
 #define FAINT 0xb8, 0xa0, 0x7a
 #define CURSOR 0x2a, 0x6a, 0xb0
 
-/* The view: the chart point at the tree area's middle, in pixels from the Guild Hall. */
-static s32 view_x, view_y;
+/*
+ * The view: the chart point at the tree area's middle, in 1/256 pixels from the Guild Hall (SUB
+ * bits), and the zoom, in screen pixels a chart pixel (256ths). L and R step it through ZOOMS,
+ * and it eases there. Zoomed out, the chart is drawn in less detail to keep within the fills a
+ * frame takes (FILL_BUDGET): at full size the land's four rings, its marks and the seals'
+ * designs; from half size the coast and land only, and the seals as rings round their icons;
+ * from a quarter, the land as plain shapes and the seals as dots.
+ */
+#define SUB 8
+static s32 at_x, at_y;
+static const u16 zooms[] = {256, 128, 64, 32};
+#define ZOOMS (sizeof zooms / sizeof zooms[0])
+static u8 zoom_step;
+static s32 chart_zoom = 256;
+enum { FULL, MID, LOW };
+static int chart_detail(void) { return chart_zoom >= 240 ? FULL : chart_zoom >= 96 ? MID : LOW; }
+static s32 scaled(s32 v) { return (v * chart_zoom) >> 8; }
 /* The pennant: 0 furled to UNFURL flying, a step a frame towards what owning a perk says. */
 #define UNFURL 16
 static u8 unfurl;
 
 #define MID_X (AX + AW / 2)
 #define MID_Y (AY + AH / 2)
-static s32 px(u32 p) { return MID_X + perks[p].x - view_x; }
-static s32 py(u32 p) { return MID_Y + perks[p].y - view_y; }
+/* On screen: a chart point in 1/256 pixels, and one in pixels. */
+static s32 screen_x_sub(s32 x) { return MID_X + (((x - at_x) * chart_zoom) >> (2 * SUB)); }
+static s32 screen_y_sub(s32 y) { return MID_Y + (((y - at_y) * chart_zoom) >> (2 * SUB)); }
+static s32 screen_x(s32 x) { return screen_x_sub(x << SUB); }
+static s32 screen_y(s32 y) { return screen_y_sub(y << SUB); }
+static s32 px(u32 p) { return screen_x(perks[p].x); }
+static s32 py(u32 p) { return screen_y(perks[p].y); }
 /*
  * The seals' designs (perks-chart.h): the keystones' scalloped wax, then the small and notable
  * perks' cushions, sized so the icon sits on the face with a pixel to spare.
@@ -653,6 +700,13 @@ static s32 py(u32 p) { return MID_Y + perks[p].y - view_y; }
 static u32 design_of(u32 p) { return perks[p].kind == KEYSTONE ? 0 : perks[p].kind == SMALL ? 1 : 2; }
 /* A seal's size: the pennant 36 tall, the others their design's. */
 static s32 seal_size(u32 p) { return p == ROOT ? 36 : designs[design_of(p)].size; }
+/* Its size as drawn at this zoom: a ring round its icon from half size, a dot from a quarter. */
+static s32 seal_drawn(u32 p) {
+  const int d = chart_detail();
+  if (p == ROOT || d == FULL) return seal_size(p);
+  if (d == MID) return perks[p].kind == KEYSTONE ? 24 : 20;
+  return (chart_zoom >= 48 ? 6 : 4) + (perks[p].kind == KEYSTONE ? 2 : 0);
+}
 
 /* A fill clipped to the sheet. */
 static u8 unclipped; /* drawing the panel, a note or a slip: the whole sheet */
@@ -690,19 +744,29 @@ static void blob(u8 *hud, s32 x, s32 y, s32 w, s32 h, s32 e, u32 r, u32 g, u32 b
 }
 static void octagon(u8 *hud, s32 x, s32 y, s32 s, u32 r, u32 g, u32 b) { blob(hud, x, y, s, s, 0, r, g, b); }
 
-/* The islands: blobs of land in a shore ring (the sea's ripple), a coastline, and an inland tone. */
+/* The islands: blobs of land in a shore ring (the sea's ripple), a coastline, and an inland tone;
+ * zoomed out, the coast and land only, from a quarter as plain shapes. */
 #define BLOBS (sizeof blobs / sizeof blobs[0])
 #define INLAND 7 /* how far in from the coast the inland tone starts */
 static void land(u8 *hud) {
   static const s8 rings[4][4] = {{5, 0xc4, 0xac, 0x80}, {1, 0x9c, 0x80, 0x58}, {0, 0xe6, 0xd6, 0xac},
                                  {-INLAND, 0xdc, 0xca, 0x9a}};
+  const int d = chart_detail();
   for (u32 r = 0; r < 4; r++) {
+    if (d != FULL && (r == 0 || r == 3)) continue;
+    const s32 e = rings[r][0];
     for (u32 k = 0; k < BLOBS; k++) {
       if (k >= PACT_BLOBS_FIRST && !pact_on()) break;
-      const s32 x = MID_X + blobs[k].x - view_x, y = MID_Y + blobs[k].y - view_y;
-      if (!near(x, y, blobs[k].w / 2 + 6, blobs[k].h / 2 + 6)) continue;
-      if (r == 3 && (blobs[k].w < 3 * INLAND || blobs[k].h < 3 * INLAND)) continue;
-      blob(hud, x, y, blobs[k].w, blobs[k].h, rings[r][0], (u8)rings[r][1], (u8)rings[r][2], (u8)rings[r][3]);
+      const s32 x = screen_x(blobs[k].x), y = screen_y(blobs[k].y);
+      const s32 w = scaled(blobs[k].w), h = scaled(blobs[k].h);
+      if (!near(x, y, w / 2 + 6, h / 2 + 6)) continue;
+      if (r == 3 && (w < 3 * INLAND || h < 3 * INLAND)) continue;
+      if (d == LOW) {
+        clipped(hud, x - w / 2 - e, y - h / 2 - e, w + 2 * e, h + 2 * e, (u8)rings[r][1], (u8)rings[r][2],
+                (u8)rings[r][3]);
+      } else {
+        blob(hud, x, y, w, h, e, (u8)rings[r][1], (u8)rings[r][2], (u8)rings[r][3]);
+      }
     }
   }
 }
@@ -747,10 +811,12 @@ static char *digits(char *buf, u32 n) {
   return e;
 }
 
+/* The marks, at full size only. */
 static void land_marks(u8 *hud) {
+  if (chart_detail() != FULL) return;
   for (u32 k = 0; k < MARKS; k++) {
     if (k >= PACT_MARKS_FIRST && !pact_on()) break;
-    const s32 x = MID_X + marks[k].x - view_x, y = MID_Y + marks[k].y - view_y, r = sprites[marks[k].sprite].r;
+    const s32 x = screen_x(marks[k].x), y = screen_y(marks[k].y), r = sprites[marks[k].sprite].r;
     if (near(x, y, r, r)) sprite(hud, x, y, marks[k].sprite);
   }
 }
@@ -779,7 +845,7 @@ static void dots(u8 *hud, s32 x0, s32 y0, s32 s0, s32 x1, s32 y1, s32 s1, u32 r,
 static void route(u8 *hud, u32 p) {
   const u32 f = (u32)perks[p].from;
   const int both = owned(p) && owned(f), open = open_to_buy(p);
-  dots(hud, px(f), py(f), seal_size(f), px(p), py(p), seal_size(p), both ? 0xa0 : open ? 0x7a : 0xb8,
+  dots(hud, px(f), py(f), seal_drawn(f), px(p), py(p), seal_drawn(p), both ? 0xa0 : open ? 0x7a : 0xb8,
        both ? 0x28 : open ? 0x5a : 0xa0, both ? 0x1c : open ? 0x38 : 0x7a);
 }
 
@@ -795,8 +861,6 @@ static void marks_at(u8 *hud, s32 x, s32 y, s32 ox, s32 oy) {
   clipped(hud, x + ox - l, y + oy - 2, l, 2, CURSOR);
   clipped(hud, x + ox - 2, y + oy - l, 2, l, CURSOR);
 }
-/* Around a seal `s` across. */
-static void corners(u8 *hud, s32 x, s32 y, s32 s) { marks_at(hud, x, y, s / 2 + 4, s / 2 + 4); }
 
 /* An item's icon, faded in over its last FADE pixels into the tree area (an icon can't be cut). */
 static void item_icon(u8 *hud, s32 x, s32 y, u32 item, u32 alpha) {
@@ -806,6 +870,7 @@ static void item_icon(u8 *hud, s32 x, s32 y, u32 item, u32 alpha) {
   if (CY1 - (y + ICON / 2) < in) in = CY1 - (y + ICON / 2);
   if (in < 0) return;
   if (in < FADE) alpha = alpha * (u32)(in + 1) / (FADE + 1);
+  if (!spend(ICON_FILLS)) return;
   rf_call8(rf_item_icon, (u32)hud, item, (u32)(x - ICON / 2), (u32)(y - ICON / 2), ICON, ICON, 0, alpha);
 }
 
@@ -855,12 +920,28 @@ static void gate_mark(u8 *hud, s32 x, s32 y, s32 s, const gate_t *g) {
 }
 
 static void seal(u8 *hud, u32 p) {
-  const s32 s = seal_size(p), x = px(p), y = py(p);
+  const s32 s = seal_drawn(p), x = px(p), y = py(p);
   if (!near(x, y, s / 2 + 6, s / 2 + 6)) return;
-  if (p == cursor) corners(hud, x, y, s);
   const u32 state = owned(p) ? SEALED : open_to_buy(p) ? OPEN : LOCKED;
   if (p == ROOT) {
     pennant(hud, x, y, s, unfurl);
+    return;
+  }
+  const int d = chart_detail();
+  if (d != FULL) {
+    /* Zoomed out: a ring in the design's rim and face colours, round its icon from half size, a
+     * dot from a quarter. */
+    const u8 *rim = design_colours[state][0], *face = design_colours[state][1];
+    if (d == LOW) {
+      clipped(hud, x - s / 2, y - s / 2, s, s, rim[0], rim[1], rim[2]);
+      clipped(hud, x - s / 2 + 1, y - s / 2 + 1, s - 2, s - 2, face[0], face[1], face[2]);
+      return;
+    }
+    octagon(hud, x, y, s, rim[0], rim[1], rim[2]);
+    octagon(hud, x, y, s - 2, face[0], face[1], face[2]);
+    if (!hidden(p)) item_icon(hud, x, y, perks[p].icon, state == LOCKED ? 0x60 : 0xff);
+    else if (state == LOCKED) sprite_ink(hud, x, y, M_QMARK, FAINT);
+    else sprite_ink(hud, x, y, M_QMARK, INK);
     return;
   }
   design_at(hud, x, y, design_of(p), state, hidden(p) ? 0 : perks[p].icon);
@@ -871,10 +952,12 @@ static void seal(u8 *hud, u32 p) {
   if (!owned(p) && first_unmet(p)) gate_mark(hud, x, y, s, first_unmet(p));
 }
 
-/* The sheet: parchment, its ruled lines (which move with the view) and the frame. */
-static void sheet(u8 *hud) {
+/* The sheet: parchment, its ruled lines (which move with the chart's view, and stay put on the
+ * design board) and the frame. */
+static void sheet(u8 *hud, int chart) {
   fill(hud, BX, BY, BW, BH, PARCHMENT, 0xff);
-  const s32 ox = ((-view_x % RULE) + RULE) % RULE, oy = ((-view_y % RULE) + RULE) % RULE;
+  const s32 ox = chart ? ((screen_x(0) - BX) % RULE + RULE) % RULE : 0;
+  const s32 oy = chart ? ((screen_y(0) - BY) % RULE + RULE) % RULE : 0;
   for (s32 x = BX + ox; x < BX + BW; x += RULE) fill(hud, x, BY, 1, BH, RULED, 0xff);
   for (s32 y = BY + oy; y < BY + BH; y += RULE) fill(hud, BX, y, BW, 1, RULED, 0xff);
   frame(hud, BX, BY, BW, BH, 3, LEATHER);
@@ -901,12 +984,99 @@ static void compass(u8 *hud) {
 }
 
 /*
- * The view glides on a spring (critically damped: it speeds up and slows down, and doesn't
- * overshoot), in 1/256 pixels, towards its goal. The goal moves only when the cursor leaves the
- * box round it, an axis at a time, and then centres on the cursor, kept to the chart's extent.
+ * The cursor: a point on the chart (1/256 pixels) the stick moves freely, faster zoomed out. The
+ * perk under it is the chosen one (`cursor`; NONE at sea). Let go, it snaps to the chosen perk,
+ * or to one near it, gliding there; the D-pad jumps to the nearest perk that way (move()).
  */
-#define SUB 8
-static s32 goal_x, goal_y, at_x, at_y, speed_x, speed_y;
+static s32 cur_x, cur_y;
+static u8 jumped;  /* the D-pad jumped this frame: the view may centre on the perk */
+static u8 refocus; /* the zoom changed: the view centres on the cursor */
+#define STICK_DEAD 28    /* of the stick's 128 */
+#define STICK_RANGE 99   /* past the dead zone */
+#define STICK_SPEED 6    /* screen pixels a frame at full stick */
+#define PICK 2           /* pixels round a seal that still pick it */
+#define SNAP 14          /* pixels further from a seal that snap to it when the stick lets go */
+#define FREE_RETICLE 7   /* the cursor's corners, out at sea */
+/* The stick's axis past its dead zone: -STICK_RANGE to STICK_RANGE. */
+static s32 stick_axis(u8 raw) {
+  s32 v = (s32)raw - 128;
+  const s32 sign = v < 0 ? -1 : 1;
+  v = v * sign - STICK_DEAD;
+  if (v <= 0) return 0;
+  return sign * (v > STICK_RANGE ? STICK_RANGE : v);
+}
+/* The chart's extent: the perks shown. */
+static s32 lo_x, hi_x, lo_y, hi_y;
+static void extent(void) {
+  lo_x = hi_x = lo_y = hi_y = 0;
+  for (u32 p = 0; p < PERKS; p++) {
+    if (!shown(p)) continue;
+    if (perks[p].x < lo_x) lo_x = perks[p].x;
+    if (perks[p].x > hi_x) hi_x = perks[p].x;
+    if (perks[p].y < lo_y) lo_y = perks[p].y;
+    if (perks[p].y > hi_y) hi_y = perks[p].y;
+  }
+}
+/* How big a seal is to the cursor: as drawn, but the Guild Hall's pennant zoomed out only as big
+ * as a perk's seal, so it doesn't take the cursor from the perks round it. */
+static s32 seal_picked(u32 p) {
+  if (p != ROOT || chart_detail() == FULL) return seal_drawn(p);
+  return chart_detail() == MID ? 24 : chart_zoom >= 48 ? 8 : 6;
+}
+/* The nearest perk shown whose seal, `reach` pixels round it on screen, holds the cursor. */
+static u16 under_cursor(s32 reach) {
+  u16 best = NONE;
+  s32 best_d = 0;
+  for (u32 q = 0; q < PERKS; q++) {
+    if (!shown(q)) continue;
+    const s32 dx = (((perks[q].x << SUB) - cur_x) * chart_zoom) >> (2 * SUB);
+    const s32 dy = (((perks[q].y << SUB) - cur_y) * chart_zoom) >> (2 * SUB);
+    const s32 r = seal_picked(q) / 2 + reach;
+    if (dx > r || dx < -r || dy > r || dy < -r) continue;
+    const s32 d = dx * dx + dy * dy;
+    if (d > r * r || (best != NONE && d >= best_d)) continue;
+    best = (u16)q, best_d = d;
+  }
+  return best;
+}
+/* A frame of the stick, or of the cursor gliding to its perk once it's let go. */
+static void steer(void) {
+  const s32 ax = stick_axis(stick_x), ay = stick_axis(stick_y);
+  if (jumped) {
+    /* The D-pad jumped this frame: the cursor goes with it, the stick going on from there. */
+    cur_x = perks[cursor].x << SUB, cur_y = perks[cursor].y << SUB;
+    return;
+  }
+  if (ax || ay) {
+    /* Finer near the middle: half linear, half squared, in 1/256 screen pixels, then chart. */
+    const s32 ux = ax + ax * (ax < 0 ? -ax : ax) / STICK_RANGE, uy = ay + ay * (ay < 0 ? -ay : ay) / STICK_RANGE;
+    cur_x += ux * (STICK_SPEED << SUB) / (2 * STICK_RANGE) * 256 / chart_zoom;
+    cur_y += uy * (STICK_SPEED << SUB) / (2 * STICK_RANGE) * 256 / chart_zoom;
+    if (cur_x < lo_x << SUB) cur_x = lo_x << SUB;
+    if (cur_x > hi_x << SUB) cur_x = hi_x << SUB;
+    if (cur_y < lo_y << SUB) cur_y = lo_y << SUB;
+    if (cur_y > hi_y << SUB) cur_y = hi_y << SUB;
+    /* The chosen perk holds a little past its edge, so the panel doesn't flicker on it. */
+    if (cursor == NONE || under_cursor(PICK + 3) != cursor) cursor = under_cursor(PICK);
+    return;
+  }
+  if (cursor == NONE) cursor = under_cursor(PICK + SNAP);
+  if (cursor == NONE) return;
+  const s32 dx = (perks[cursor].x << SUB) - cur_x, dy = (perks[cursor].y << SUB) - cur_y;
+  if (dx < 1 << SUB && dx > -(1 << SUB) && dy < 1 << SUB && dy > -(1 << SUB)) {
+    cur_x = perks[cursor].x << SUB, cur_y = perks[cursor].y << SUB;
+  } else {
+    cur_x += dx / 4, cur_y += dy / 4;
+  }
+}
+
+/*
+ * The view glides on a spring (critically damped: it speeds up and slows down, and doesn't
+ * overshoot), in 1/256 pixels, towards its goal. The goal follows the cursor: pushed along by it
+ * at the edge of the box round the middle, or, when the D-pad jumps out of the box or the zoom
+ * changes, centred on it; kept to the chart's extent.
+ */
+static s32 goal_x, goal_y, speed_x, speed_y;
 static void spring(s32 *at, s32 *speed, s32 goal) {
   const s32 g = goal << SUB;
   *speed += ((g - *at) >> 3) - ((*speed * 150) >> 8);
@@ -917,21 +1087,32 @@ static s32 clamp(s32 v, s32 lo, s32 hi, s32 margin) {
   if (hi - lo < 2 * margin) return (lo + hi) / 2; /* a small tree stays put */
   return v < lo + margin ? lo + margin : v > hi - margin ? hi - margin : v;
 }
-/* The view each frame (or `snap`ped to the cursor); the pennant a step towards its state. */
+/* Keeps the goal within `box` of `v`: centred on it when `centre`, else pushed. */
+static s32 keep(s32 goal, s32 v, s32 box, int centre) {
+  if (v - goal > box || goal - v > box) return centre ? v : v - goal > box ? v - box : v + box;
+  return goal;
+}
+/* The view each frame (or `snap`ped to the cursor); the zoom and the pennant a step towards
+ * theirs. */
 static void follow(int snap) {
-  s32 lo_x = 0, hi_x = 0, lo_y = 0, hi_y = 0;
-  for (u32 p = 0; p < PERKS; p++) {
-    if (!shown(p)) continue;
-    if (perks[p].x < lo_x) lo_x = perks[p].x;
-    if (perks[p].x > hi_x) hi_x = perks[p].x;
-    if (perks[p].y < lo_y) lo_y = perks[p].y;
-    if (perks[p].y > hi_y) hi_y = perks[p].y;
+  const s32 zoom_goal = zooms[zoom_step], dz = zoom_goal - chart_zoom;
+  chart_zoom = snap ? zoom_goal : chart_zoom + (dz + (dz > 0 ? 3 : dz < 0 ? -3 : 0)) / 4;
+  /* What it follows: the chosen perk while the stick's let go (the cursor glides there), else the
+   * cursor. */
+  const int still = !stick_axis(stick_x) && !stick_axis(stick_y);
+  const s32 kx = cursor != NONE && still ? perks[cursor].x : cur_x >> SUB;
+  const s32 ky = cursor != NONE && still ? perks[cursor].y : cur_y >> SUB;
+  const s32 bx = ((AW / 2 - 64) << 8) / chart_zoom, by = ((AH / 2 - 34) << 8) / chart_zoom;
+  if (snap || refocus) {
+    goal_x = kx, goal_y = ky;
+  } else {
+    goal_x = keep(goal_x, kx, bx, jumped);
+    goal_y = keep(goal_y, ky, by, jumped);
   }
   /* Only as far as keeps the chart's edge at the sheet's. */
-  const s32 tx = clamp(perks[cursor].x, lo_x, hi_x, AW / 2 - 48), ty = clamp(perks[cursor].y, lo_y, hi_y, AH / 2 - 36);
-  const s32 cx = perks[cursor].x - goal_x, cy = perks[cursor].y - goal_y;
-  if (snap || cx > AW / 2 - 64 || cx < -(AW / 2 - 64)) goal_x = tx;
-  if (snap || cy > AH / 2 - 34 || cy < -(AH / 2 - 34)) goal_y = ty;
+  goal_x = clamp(goal_x, lo_x, hi_x, ((AW / 2 - 48) << 8) / chart_zoom);
+  goal_y = clamp(goal_y, lo_y, hi_y, ((AH / 2 - 36) << 8) / chart_zoom);
+  jumped = refocus = 0;
   const u32 flag = owned_count() ? UNFURL : 0;
   if (snap) {
     at_x = goal_x << SUB, at_y = goal_y << SUB, speed_x = speed_y = 0;
@@ -939,14 +1120,35 @@ static void follow(int snap) {
   }
   spring(&at_x, &speed_x, goal_x);
   spring(&at_y, &speed_y, goal_y);
-  view_x = (at_x + (1 << (SUB - 1))) >> SUB;
-  view_y = (at_y + (1 << (SUB - 1))) >> SUB;
   if (unfurl < flag) unfurl++;
   else if (unfurl > flag) unfurl--;
 }
 
-/* An item's icon, its top left at (x, y), anywhere on the sheet. */
+/* The cursor's corners: round the chosen seal, or small at the cursor out at sea, easing from
+ * where they were when that changes. */
+static u16 reticle_of = NONE;
+static s32 reticle_x, reticle_y, reticle_dx, reticle_dy, reticle_h;
+static s32 halve(s32 v) { return (v + (v > 0) - (v < 0)) / 2; }
+static void reticle(u8 *hud, int snap) {
+  const int on = cursor != NONE;
+  const s32 tx = on ? px(cursor) : screen_x_sub(cur_x), ty = on ? py(cursor) : screen_y_sub(cur_y);
+  const s32 th = on ? seal_drawn(cursor) / 2 + 4 : FREE_RETICLE;
+  if (snap) {
+    reticle_dx = reticle_dy = 0, reticle_h = th;
+  } else if (reticle_of != cursor) {
+    reticle_dx = reticle_x - tx, reticle_dy = reticle_y - ty;
+  }
+  reticle_of = cursor;
+  reticle_dx /= 2, reticle_dy /= 2;
+  reticle_h += halve(th - reticle_h);
+  reticle_x = tx + reticle_dx, reticle_y = ty + reticle_dy;
+  marks_at(hud, reticle_x, reticle_y, reticle_h, reticle_h);
+}
+
+/* An item's icon, its top left at (x, y), anywhere on the sheet: the panel's and the slip's, so
+ * counted but drawn whatever the chart took. */
 static void icon_at(u8 *hud, s32 x, s32 y, u32 item) {
+  spend(ICON_FILLS);
   rf_call8(rf_item_icon, (u32)hud, item, (u32)x, (u32)y, ICON, ICON, 0, 0xff);
 }
 /* The perk's state. */
@@ -1050,7 +1252,7 @@ static void tree(u8 *hud, int opened) {
   window(hud, BX, BY, BW, BH);
   drawn = 0;
   follow(opened);
-  sheet(hud);
+  sheet(hud, 1);
   const s32 x = BX + PAD;
   land(hud);
   land_marks(hud);
@@ -1061,9 +1263,9 @@ static void tree(u8 *hud, int opened) {
   for (u32 p = 0; p < PERKS; p++) {
     if (shown(p)) seal(hud, p);
   }
+  reticle(hud, opened);
 
   const u32 p = cursor;
-  const int gated = p != ROOT && !owned(p) && gate_count(p);
   unclipped = 1;
   /* The header and the panel on paler paper, the chart showing through. */
   fill(hud, CX0, CY0, CX1 - CX0, AY - 5 - CY0, PAPER, 0xc0);
@@ -1073,13 +1275,17 @@ static void tree(u8 *hud, int opened) {
   line_put(C_FADED "Guild Points " C_INK);
   line_number(*guild_points());
   line_print_right(RIGHT, BY + 9);
+  line_put(I_L I_R C_FADED " Zoom");
+  line_print(x + 112, BY + 9);
 
-  /* The panel: the chosen perk, what it does, and what it costs; none on the Guild Hall. */
-  if (p == ROOT) {
+  /* The panel: the chosen perk, what it does, and what it costs; none on the Guild Hall or at
+   * sea. */
+  if (p == ROOT || p == NONE) {
     unclipped = 0;
     restore(hud, printer);
     return;
   }
+  const int gated = !owned(p) && gate_count(p);
   fill(hud, CX0, PANEL_Y, CX1 - CX0, CY1 - PANEL_Y, PAPER, 0xc0);
   fill(hud, CX0, PANEL_Y, CX1 - CX0, 1, ROUTE, 0xff);
   line_put(C_HEAD);
@@ -1129,9 +1335,8 @@ static void board(u8 *hud) {
   if (!printer) return;
   top(hud, printer);
   window(hud, BX, BY, BW, BH);
-  view_x = view_y = 0;
   drawn = 0;
-  sheet(hud);
+  sheet(hud, 0);
   const s32 x0 = BX + PAD;
   line_put(C_HEAD "Seals");
   line_print(x0, BY + 9);
@@ -1218,24 +1423,33 @@ static int board_input(u32 p) {
   return p & confirm_button() && page != FILL_PAGE;
 }
 
-/* The D-pad: the nearest perk that way (within a cone either side), along it before across. */
+/* The D-pad: the nearest perk that way (within a cone either side) from the chosen one, or from
+ * the cursor at sea, along it before across. */
 static void move(u32 p) {
   s32 dx = p & RF_BUTTON_RIGHT ? 1 : p & RF_BUTTON_LEFT ? -1 : 0;
   s32 dy = p & RF_BUTTON_DOWN ? 1 : p & RF_BUTTON_UP ? -1 : 0;
   if (!dx && !dy) return;
+  const s32 ox = cursor != NONE ? perks[cursor].x : cur_x >> SUB;
+  const s32 oy = cursor != NONE ? perks[cursor].y : cur_y >> SUB;
   s32 best = -1, best_cost = 0;
   for (u32 q = 0; q < PERKS; q++) {
     if (q == cursor || !shown(q)) continue;
-    const s32 ax = perks[q].x - perks[cursor].x, ay = perks[q].y - perks[cursor].y;
+    const s32 ax = perks[q].x - ox, ay = perks[q].y - oy;
     const s32 along = ax * dx + ay * dy;
     if (along <= 0) continue;
     const s32 across = dx ? (ay < 0 ? -ay : ay) : (ax < 0 ? -ax : ax);
     if (across > along * 2) continue;
     s32 c = along + across * 2;
-    if (perks[q].from == (s16)cursor || perks[cursor].from == (s16)q) c /= 2; /* along a route first */
+    if (cursor != NONE && (perks[q].from == (s16)cursor || perks[cursor].from == (s16)q)) c /= 2; /* along a route first */
     if (best < 0 || c < best_cost) best = (s32)q, best_cost = c;
   }
-  if (best >= 0) cursor = (u16)best;
+  if (best >= 0) cursor = (u16)best, jumped = 1;
+}
+
+/* L zooms out a step, R in. */
+static void zoom_input(u32 p) {
+  if (p & RF_BUTTON_L && zoom_step + 1u < ZOOMS) zoom_step++, refocus = 1;
+  if (p & RF_BUTTON_R && zoom_step > 0) zoom_step--, refocus = 1;
 }
 
 static void buy(void) {
@@ -1263,7 +1477,12 @@ static void tree_input(u32 p) {
     return;
   }
   move(p);
+  zoom_input(p);
   if (p & confirm_button()) {
+    if (cursor == NONE) {
+      sound(SOUND_REFUSED);
+      return;
+    }
     const u32 cost = perks[cursor].cost;
     if (!open_to_buy(cursor) || !for_sale(cursor) || *guild_points() < cost || !gates_met(cursor)) {
       sound(SOUND_REFUSED);
@@ -1275,7 +1494,7 @@ static void tree_input(u32 p) {
     }
     buy();
   } else if (p & B_TRIANGLE) {
-    if (!at_edge(cursor)) {
+    if (cursor == NONE || !at_edge(cursor)) {
       sound(SOUND_REFUSED);
       return;
     }
@@ -1300,7 +1519,15 @@ static s32 step(void) {
     view = TREE;
     opened = 1;
   } else if (view == TREE) {
+    extent();
     tree_input(p);
+    if (!slip) steer();
+  }
+  if (opened && view == TREE) {
+    /* The cursor on the chosen perk, or the Guild Hall's. */
+    extent();
+    if (cursor == NONE) cursor = ROOT;
+    cur_x = perks[cursor].x << SUB, cur_y = perks[cursor].y << SUB;
   }
   if (!hud) return TALK_ON;
   if (view == TREE) {
@@ -1319,6 +1546,8 @@ static s32 step(void) {
  * has_skill calls. */
 static void call(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
+  /* First: its rate check needs a rate even when another feature took the call. */
+  if (apothecary_call(m)) return;
   if (m->handled || !save) return;
   if (gathering_call(arg)) return;
   if (surveys_call(m)) return;
@@ -1377,6 +1606,9 @@ static void pad(u8 *ctrl) {
   if (open) {
     pressed |= buttons & ~held;
     swallow = 1;
+    stick_x = ctrl[CTRL_STICK_X], stick_y = ctrl[CTRL_STICK_Y];
+  } else {
+    stick_x = stick_y = 128;
   }
   held = buttons;
   /* Held until every button is up, so the one that ended the talk doesn't reach the hunter. */
@@ -1402,6 +1634,7 @@ void rf_perks_init(u32 reason, u8 *s) {
   motion_init();
   calm_init();
   starter_init();
+  apothecary_init();
   rf_on(RF_HOOK_REWARDS, gates_rewards);
   kits_init(reason, s);
 }

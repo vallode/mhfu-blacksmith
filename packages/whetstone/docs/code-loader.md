@@ -30,8 +30,49 @@ Addresses are EU / JP (FUC).
 
 The room is the game's from boot, so nothing has to be asked for in game, and
 the modules the game loads later go elsewhere. It's zero until the loader
-reads the blob into it at boot. A blob can be up to 512 KB
-(`BLOB_ROOM`), which is what was tried.
+reads the blob into it at boot. A blob can be up to 1 MB (`BLOB_ROOM`; it was
+512 KB until every option on outgrew it). The memory only grows by the blob's
+own size, and a 1 MB blob would end at 0x09E65500 on EU, inside the free
+block the [PRX alternative](#prx-alternative-not-built) found in a PPSSPP
+savestate (up to 0x09FE1C00), with about 1.5 MB left above it. That's
+PPSSPP only: real hardware, and the modules the game may load later (DLC
+download's `sceHttp`/`sceSsl`), are open questions there.
+
+### Room
+
+A blob over `BLOB_ROOM` still makes a disc, and only the run's log says so.
+The loader goes in without the START menu entry and everything that goes with
+it. It's left out altogether if that's still too big, or if every part of the
+blob goes with the menu. Two checks catch it:
+
+- `packages/randomfu/test/blob-room.test.ts` (in CI) adds up every committed
+  object and requires 256 KB to be left for what's built per disc.
+- `pnpm check:discs` fails on any disc with something that didn't fit, and on
+  a disc with the defaults that leaves anything out.
+
+What takes the room, in bytes. Measured 2026-12-05 on `main` at #598 with the
+area exit glow (#596, not merged then) added on top:
+
+| Blob                      |  EU, US |      JP |     FUC |
+| ------------------------- | ------: | ------: | ------: |
+| Defaults                  | 499,236 | 496,912 | 496,912 |
+| Every Whetstone option on | 581,092 | 573,588 | 573,588 |
+| Every randomfu option on  | 607,112 | 578,540 | 587,696 |
+
+Of EU's 607,112 with every randomfu option on:
+
+- code, 258 KB: 257,664;
+- zeroed buffers, 118 KB: 118,402, mostly `ratio.c` (32,828) and the area
+  exits (29,964), then the weapon tree, item sets, new gear, favorites and
+  elites (4 to 10 KB each);
+- read-only data, 75 KB: 74,898, of which the Guild perks' is 62,713;
+- per-disc tables, 152 KB: 152,160, of which the Bestiary's is 83 KB, then
+  the Unknown Monster quests' (26 KB) and the pact's (23 KB);
+- hook code, header and padding, 4 KB.
+
+The zeroed buffers are in `WHTSTN.BIN` and count against the room like the
+rest. If the room runs short again, they, the perks' read-only data and the
+Bestiary's table are the places to look.
 
 ## The cave
 
@@ -864,9 +905,13 @@ the blob knows its call by that address, since its site number depends on
 whether Send All is on.
 
 `menu.c` gives the label "Whetstone" only when a feature has added a
-setting, takes the entry (clearing the help bar, whose text for the
-placeholder is empty), moves its cursor and changes settings from the
-buttons, and returns `buttons & 0x2008` like Options. The game draws
+setting. While the list's cursor is on it and the help bar shows (`+0x5E8`
+bit 2), whose text for the placeholder is empty, the draw prints a
+description in it, at (224, 213), where the bar's rect (EU 0x08938654) puts
+text. It takes the entry (clearing the bar's bit, and setting it back on
+the way back to the list), moves its cursor, changes settings and turns
+their pages (12 rows each, L and R) from the buttons, and returns
+`buttons & 0x2008` like Options. The game draws
 nothing for an entry it has no draw for, so the window is drawn on the
 menu's draw while that menu has the entry open, in the HUD's top layer (14)
 above the rest, the way the village's Options draws (EU 0x08839824):

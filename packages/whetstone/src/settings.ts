@@ -26,8 +26,8 @@ export interface WhetstoneSettings {
   "weapons.elementMotionFrom": number;
   "monsterAi.aggression": "off" | "more" | "relentless";
   "monsterAi.reach": "off" | "less" | "rarely";
-  "monsterAi.combos": boolean;
   "monsterAi.scent": boolean;
+  "monsterAi.dung": boolean;
   "mods.buttonIcons": "psp" | "xbox" | "nintendo" | "playstation" | "keyboard";
   "mods.lightSensitivity": boolean;
   "mods.colourBlind": "off" | "redGreen" | "blueYellow";
@@ -42,6 +42,7 @@ export interface WhetstoneSettings {
   "hud.damageNumbers": "off" | "total" | "split";
   "hud.attackHitboxes": boolean;
   "hud.sharpnessEdge": boolean;
+  "hud.areaExits": boolean;
   "hud.silhouette": "off" | "white" | "blue" | "green" | "gold" | "red";
   "hud.size": "100" | "75" | "50";
   "hud.minimapSize": "100" | "75" | "50";
@@ -50,9 +51,12 @@ export interface WhetstoneSettings {
   "pact.enabled": boolean;
   "quests.keyLabel": boolean;
   "quests.endless": boolean;
+  "quests.liverOfLegend": boolean;
+  "quests.overrun": boolean;
   "rewards.sendAll": boolean;
   "smithy.improvePips": boolean;
   "smithy.weaponTree": boolean;
+  "smithy.newGear": boolean;
   "farm.harvestAll": boolean;
   "pouch.bulkCombine": boolean;
   "pouch.itemSets": boolean;
@@ -63,11 +67,14 @@ export interface WhetstoneSettings {
   "hunter.hideHelmet": boolean;
   "house.onQuest": boolean;
   "village.chest": boolean;
+  "village.peddlerStraps": boolean;
   "guild.perks": boolean;
   "hall.meals": boolean;
   "hall.equipment": boolean;
   "hall.smithy": boolean;
   "house.stayInBed": boolean;
+  "house.chefBubbles": boolean;
+  "smithy.merchantGear": boolean;
   "monsterList.bestiary": boolean;
   "boot.skip": "normal" | "title" | "village";
 }
@@ -143,14 +150,6 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     default: "off",
   },
   {
-    key: "monsterAi.combos",
-    section: "Monster stats",
-    label: "Combos",
-    help: "Tigrex chains its moves into combos that punish what you do after the first one: a charge that brakes into a spin, three bites in a row, a spin into a pounce, rocks or a roar into a charge, a charge that follows up by how far you got away, and more. A combo's moves follow each other without the usual recovery, about a third of its attacks are combos (half when it's enraged), and its bite, lunge, spin, rocks and pounce wind up a quarter faster. Its own moves all stay.",
-    type: { kind: "boolean" },
-    default: false,
-  },
-  {
     key: "monsterAi.scent",
     section: "Monster stats",
     label: "Khezu hunts by scent",
@@ -160,6 +159,20 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
       "Smoke Bombs do nothing to them",
       "A Dung Bomb that bursts near one takes its nose away, even mid-fight: it finishes its move, then searches for you for 10 seconds. Hitting it gives you away",
       "Each Dung Bomb after that works half as long, down to 2.5 seconds",
+    ],
+    type: { kind: "boolean" },
+    default: false,
+  },
+  {
+    key: "monsterAi.dung",
+    section: "Monster stats",
+    label: "Dung Bombs drive monsters off",
+    help: "A Dung Bomb sends a large monster running, whether or not it has noticed you.",
+    points: [
+      "It loses track of you and leaves the area, even mid-fight",
+      "Works on nearly every large monster that moves between areas",
+      "Hitting it gets its attention again",
+      "Nothing in arenas, or against Fatalis, Lao-Shan Lung, Shen Gaoren, Yama Tsukami, Akantor and Ukanlos",
     ],
     type: { kind: "boolean" },
     default: false,
@@ -389,6 +402,15 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     default: false,
   },
   {
+    key: "hud.areaExits",
+    section: "HUD",
+    label: "Area exit glow",
+    help: "In a quest, the ground glows where you pass into the next area, so you don't leave by accident.",
+    inGame: true,
+    type: { kind: "boolean" },
+    default: false,
+  },
+  {
     key: "hud.silhouette",
     section: "HUD",
     label: "Hunter silhouette",
@@ -512,6 +534,28 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     default: true,
   },
   {
+    key: "quests.liverOfLegend",
+    section: "Key quests",
+    label: "Easier Liver of Legend!",
+    help: "The Village 2★ delivery of Piscine Livers stops being a chore.",
+    points: [
+      "It's no longer a key quest: the 2★ Urgent Quest needs the other three",
+      "Cephalos come at you from any distance instead of swimming off to other sand, on every quest",
+      "Cephalos carve twice",
+    ],
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "quests.overrun",
+    section: "Challenge quests",
+    label: "Snappy Litter!",
+    help: "A High Rank quest on the Guild's 6★ board: a pack of eight Velocidromes out at once, all of them to hunt.",
+    points: ["The pack moves from area to area together"],
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "rewards.sendAll",
     section: "Reward screen",
     label: "Send All to Item Box",
@@ -601,10 +645,26 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     default: true,
   },
   {
+    key: "house.chefBubbles",
+    section: "House",
+    label: "Chef present bubbles",
+    help: "A Felyne Kitchen chef with a present for you has a speech bubble over them, as people in the village do when they have something for you.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "village.chest",
     section: "Pokke Village",
     label: "Item Box in Pokke Village",
     help: "Places a full Item Box in Pokke Village square opposite the Gathering Hall (between the Village Chief and Peddling Granny), so you can manage items and change equipment right after taking a quest without walking back to the house.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "village.peddlerStraps",
+    section: "Pokke Village",
+    label: "Peddler's strap colors",
+    help: "The straps of the Peddling Granny's backpack are woven in a different pattern of colors for each of her five stocks. Their main color is white for stock 1, red for 2, blue for 3, yellow for 4 and black for 5, which stay apart with color blindness too.",
     type: { kind: "boolean" },
     default: true,
   },
@@ -642,15 +702,31 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
   },
   {
     key: "smithy.weaponTree",
-    section: "Weapon tree",
+    section: "Smithy menus",
     label: "Weapon tree",
     help: "The smithy's Weaponcraft opens a tree of every weapon, like the Blacksmith site's, in place of Create and Improve: each weapon under the one it improves from, its stats, sharpness and materials, and which you own or can make now. Press × to create or improve a weapon, △ to change how it's made when there's more than one way, and □ for its full info and the materials by name. Ancient and Rusted shards are at the end of their class.",
     type: { kind: "boolean" },
     default: true,
   },
   {
+    key: "smithy.merchantGear",
+    section: "Smithy menus",
+    label: "Merchant sells more gear",
+    help: "The weapon merchant also sells Low and High Rank gear from monsters well behind you, for four times its list price. More arrives as you clear urgent quests. Nothing from the toughest monsters, tickets or coins, and no G Rank.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "smithy.newGear",
+    section: "Smithy menus",
+    label: "New gear",
+    help: "A yellow NEW on what the smithy lists that you haven't looked at yet: Armorcraft, Create Armor, each armor part and piece, and with Weapon tree on, Weaponcraft and each new weapon and its class in the tree. Armorcraft's parts end with New Armor, a list of only the new pieces; in the weapon tree SELECT shows only the new weapons. The game lists gear once you've found its key materials, so new materials bring new gear.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "smithy.improvePips",
-    section: "Weapon tree",
+    section: "Smithy menus",
     label: "Mark weapons you can improve",
     help: "Shows a small orange dot in the smithy's Improve on each weapon you have the materials and zenny to improve. Only with Weapon tree off, which replaces Improve.",
     type: { kind: "boolean" },
@@ -768,10 +844,15 @@ export const EXTRA_MOD_OPTIONS: readonly OptionDef<keyof ExtraModSettings>[] = [
 /**
  * Options that were Whetstone's, dropped from older settings (randomfu's
  * too): `monsterList.slainCaptured`, whose counts the Bestiary
- * (`monsterList.bestiary`) shows, and `quest.endWait`, as every disc lets
- * the player end a quest (`patches/quest-end.ts`).
+ * (`monsterList.bestiary`) shows, `quest.endWait`, as every disc lets the
+ * player end a quest (`patches/quest-end.ts`), and `monsterAi.combos`,
+ * Tigrex's combos, taken out after play.
  */
-export const RETIRED_OPTIONS: readonly string[] = ["monsterList.slainCaptured", "quest.endWait"];
+export const RETIRED_OPTIONS: readonly string[] = [
+  "monsterList.slainCaptured",
+  "quest.endWait",
+  "monsterAi.combos",
+];
 
 /**
  * Keys older Whetstone settings strings and files carry, dropped: those of

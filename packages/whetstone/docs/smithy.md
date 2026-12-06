@@ -179,3 +179,112 @@ id)`: group 1 is the items' names, 3 the melee weapons', 5 the ranged
 
 It's blob code (`blob/weapon-tree.c`) on the START menu's hook, so it goes
 in with the START menu entry.
+
+## New gear
+
+`smithy.newGear` marks what the smithy has newly listed with a yellow
+"NEW", until the hunter has looked at it. The game lists a piece to create
+once the hunter has found each of its key materials, so a new monster's
+materials bring new gear, and the badges show where:
+
+- On the first menu's Weaponcraft and Armorcraft, Armorcraft's Create Armor,
+  and each part (Helmet to Leggings), while something there is new.
+- In the armor lists, on each new piece, left of its price (after the name
+  when that's long). It's seen once
+  the cursor has been on it and moved off (or left the list).
+- Armorcraft's part menu has a sixth row, New Armor: one list of every
+  part's new pieces, its title the part of the piece under the cursor. ○
+  goes back to it. Grey, and out of the cursor's reach, with nothing new.
+- With `smithy.weaponTree`, in the tree: a badge on each new weapon and on
+  its class's title. SELECT shows only the new weapons, L and R then going
+  to the next class with any ("Nothing new" when none are); SELECT again
+  shows the whole tree. A weapon is new when it's listed to create, or one
+  in the box improves into it, and it isn't in the box; it's seen once the
+  cursor's been on it, or once it's been in the box (so it isn't new again
+  after it's sold or improved). The class's mark goes with its last new
+  weapon seen; SELECT back to the whole tree keeps the cursor on its weapon.
+  Without the tree there are no weapon badges.
+
+New means newly listed, whether or not the hunter can make it yet. Armor
+counts only what the list would show: the hunter's sex, and the type the
+list is showing (Blademaster or Gunner). On the first visit with the option,
+everything listed then is taken as seen, so an old save starts with no
+badges.
+
+The save keeps a bit per weapon (by the tree's order: melee, then ranged,
+each with its shards) and per armor create entry, in Whetstone's save data
+(`new_weapons`, `new_armor`), and `new_seeded`'s bits once each was seeded.
+
+What it found (EU; matched on US, JP and FUC; `src/patches/new-gear.ts` has
+the signature):
+
+- `creatable(_, table, entry, where)` (EU 0x0885DFA0; table 0 armor, 1
+  weapons, 2 decorations) is 2 when the hunter has the materials, 1 when
+  it's only listed and 0 when it isn't. An entry is listed when its byte at
+  `+1` is set (2 adds G rank's gate), or when the hunter has found each
+  material its bytes at `+20` to `+23` flag as key. `where` picks the
+  materials counted: 0 the pouch and Item Box, 1 the pouch only, 2 the box
+  only. The blob asks with 1, which doesn't walk the box, and with 0 only
+  for an entry the pouch and box hold enough for (one listed only once it
+  can be made).
+- The armor's create entries are 2,156 of 26 bytes in the EBOOT, the box
+  kind at `+0` (0 legs, 1 head, 2 chest, 3 arms, 4 waist), the ID at `+2`,
+  four materials at `+4`.
+- Armorcraft's list builder (EU 0x09AA29B8, called by `list(object)` at its
+  `+0xD0`) maps the part menu's row (`+0x26`) to a kind with a byte table
+  (EU 0x09B078F8: 1, 2, 3, 4, 0), walks that kind's entries and lists those
+  `creatable` lists whose wearers match. `armorFlags(_, piece)` (EU
+  0x0885DC30) has bits 1 and 2 for the sexes (the hunter's is at `+0x4E0` of
+  what the object's first word points at) and 4 and 8 for Blademaster and
+  Gunner (the object's `+0x30`: 0 both, 1 Blademaster, 2 Gunner).
+- The list's 16-byte rows are at the object's `+0x6C` (pointed to by
+  `+0x10`), its count at `+0x48`, the cursor at `+0x40`, the page and its
+  row at `+0x32` and `+0x3C`, the pages at `+0x34`; `+0x50` set keeps
+  `list` quiet. A row's name is the pointer at its `+4`, the game's text.
+  The list draws 8 rows from y 48, 16 apart, the name from x 265 (7 a
+  column, a Japanese character two), the price right-aligned at about x 460; its windows have slid in when `+0x18` is 6.
+- The menus' rows are title bars 140 × 24, 36 apart from (312, 32), their
+  count at `+0x27`, where the cursor wraps. New Armor's row is a sixth bar
+  the blob draws; it sets the count to 6 before the task runs and back to 5
+  before the game draws. × on it opens Helmet's list, which the blob
+  replaces before it's drawn with every part's `list` merged.
+
+It's blob code (`blob/new-gear.c`, with the tree's in `blob/weapon-tree.c`)
+on the weapon tree's calls of hook 8; the "NEW" marks are printed on layer 3
+(HUD layer 12),
+over the smithy's windows.
+
+## Merchant sells more gear
+
+`smithy.merchantGear`: the Felyne weapon merchant also sells equipment made
+from monsters well behind the hunter, for four times its list price, which is
+eight times the smithy's fee and no materials. The blob code is
+`blob/merchant-gear.c` (hook 8); what the game does is in
+`src/patches/merchant-gear.ts`, and what's sold in `src/game/merchant-stock.ts`,
+worked out from the disc's recipes and monster drops (so a randomizer's
+changes carry over).
+
+A piece is sold when one way of making it (from scratch, upgrades included)
+takes only materials that can be had at its rank: what the rank's (or Low
+Rank's) gathering points give, whichever monsters drop it too (ores, mostly),
+small monsters' parts and the parts of the monsters below. Anything else keeps
+it off: the other large monsters (Rathalos, Rathian, Diablos, Gravios, Tigrex,
+the elder dragons and so on), a part they give 3% of the time at best, tickets,
+coins, items with no price, and higher ranks' parts. Rarities 1 to 4 count as
+Low Rank and 6 to 8 as High Rank; rarity 5, 9 and 10 aren't sold. Rarity 3
+waits for the third gate at least and rarity 4 for the fourth.
+
+| Gate | Opens                                     | Large monsters' parts                           |
+| ---- | ----------------------------------------- | ----------------------------------------------- |
+| 0    | 2★ urgent cleared (or Hunter Rank as far) | None                                            |
+| 1    | 3★ urgent                                 | Bulldrome and the drome leaders                 |
+| 2    | 4★ urgent                                 | Yian Kut-Ku, Cephadrome, Congalala              |
+| 3    | 5★ urgent                                 | Khezu, Gypceros, Plesioth, Daimyo Hermitaur     |
+| 4    | 6★ urgent                                 | Blangonga, Monoblos, Shogun Ceanataur, Basarios |
+| 5    | Guild 2120 or Village 11107 cleared       | High Rank, from the monsters of gates 0 to 2    |
+| 6    | Guild 2201 or Village 11201 cleared       | High Rank, from those of gates 3 and 4          |
+
+Gates 0 to 4 are the story's steps 2 to 6, which the merchant's own stock
+grows by. On the EU disc the stock is 972 pieces and weapons (87, 15, 137,
+125, 84, 260 and 264 by gate), after what the merchant sells anyway. His list
+takes 1,260 rows; a disc whose stock wouldn't fit leaves the option out.

@@ -331,8 +331,7 @@ Mapped on the EU disc (2026-12-01) by running Tigrex's action runner (em75
 decoding its scripts with the game's instruction-length routine (game_task
 0x09AB7758). `em75.ovl`'s class code is shared with Akantor, Nargacuga and
 Ukanlos (spawn case 0x09AB2794), so many action ids are theirs: an action
-whose motions aren't in Tigrex's bank isn't Tigrex's. Monster combos
-(`monsterAi.combos`) is built on this.
+whose motions aren't in Tigrex's bank isn't Tigrex's.
 
 **Actions** (slots are motion records, `+0x324` - 1000):
 
@@ -399,7 +398,9 @@ inside an if-block doesn't end the script; a dump that stops at the first
   `51 00`, moves underground with 2.3, 2.4 and 2.27-2.29 and surfaces with
   2.2.
 - Cephadrome and Cephalos (one `game_task` root) dive with 2.16, mostly
-  outside choices, so nothing is weighted for them.
+  outside choices, so nothing is weighted for them. How far a Cephalos is
+  from the hunter decides whether it swims off
+  ([Liver of Legend!](quests.md#liver-of-legend)).
 
 The classifier walks each choice entry's body, following `81`, `82`, `0F`
 and `17` into sub-scripts with a stack of the posture guards it's under,
@@ -504,7 +505,9 @@ Khezu's states: 2 decides, 3 is the fight and 5 the search with nobody to go
 for: up to three moves (1.3 turns, 0.13 looks about, 2.16 on the ceiling),
 back to the fight if it's engaged after one, else it takes off and leaves.
 `monsterAi.scent` ([Khezu hunts by scent](monsters.md#khezu-hunts-by-scent)) is built on
-this.
+this. `monsterAi.dung`
+([Dung Bombs drive monsters off](monsters.md#dung-bombs-drive-monsters-off))
+sends any large monster out of the area for one.
 
 ## Other things found on the way
 

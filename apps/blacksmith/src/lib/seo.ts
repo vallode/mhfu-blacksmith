@@ -11,6 +11,7 @@ import {
   titleCase,
 } from "./embed-format";
 import { CARD } from "./card-tree";
+import { questHubLabel, questStarLevel } from "./quests";
 import type { ArmorPiece, Decoration, Monster, Weapon } from "./types";
 
 export {
@@ -33,7 +34,7 @@ export {
  */
 export const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || "https://mhfu.vallode.com";
 export const SITE_DESCRIPTION =
-  "Every Monster Hunter Freedom Unite weapon, armor piece, decoration, item, monster and quest, with recipes, skills, hitzones and drops. Build armor sets, plan a wishlist, and load your save file to track your hunter.";
+  "Monster Hunter Freedom Unite database: weapon trees, armor, monster hitzones and drops, quests, items, an armor set builder and a damage calculator.";
 /** Thumbnail for pages without a better one. */
 export const DEFAULT_IMAGE = {
   url: "/images/favicons/felyne-icon-512.png",
@@ -240,6 +241,14 @@ export function decorationDescription(d: Decoration): string {
     d.slots ? `Uses ${slotGlyphs(d.slots).replace(/—/g, "")}` : "",
     d.skills?.length && `Skills: ${d.skills.map((s) => s.replace(/ -(\d)/, " −$1")).join(", ")}`,
   );
+}
+
+/** "Village ★3 quest in Monster Hunter Freedom Unite: Hunt a Yian Kut-Ku." */
+export function questDescription(q: { hub: string; stars: number; goal: string | null }): string {
+  const { g, stars } = questStarLevel(q.hub, q.stars);
+  const quest = `${questHubLabel(q.hub)} ${g ? "G★" : "★"}${stars} quest in Monster Hunter Freedom Unite`;
+  const goal = q.goal?.replace(/\s+/g, " ").trim().replace(/\.$/, "");
+  return goal ? `${quest}: ${goal}.` : `${quest}.`;
 }
 
 export function itemDescription(name: string): string {

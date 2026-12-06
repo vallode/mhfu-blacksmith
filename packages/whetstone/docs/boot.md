@@ -115,6 +115,22 @@ that load the ID's string point there. The patch finds the padding and the
 pairs itself; the ID's string is left for `PRELOAD.BIN` to overwrite. Found
 on all four discs; not played.
 
+## Game ID
+
+Every disc Whetstone writes has `DISC_ID` `WHST00001` in its `PARAM.SFO`
+(not an option; `applyMods` always does it, randomfu's discs too), where
+the unmodified game says `ULES01213`, `ULUS10391` or `ULJM05500`. PPSSPP
+keys a game's cheats, savestates, per-game settings and textures by that
+ID, so a patched disc doesn't share them with the unmodified game, or
+FUComplete (also `ULJM05500`) with JP. One ID covers every region on
+purpose: players patch the disc they play, and a cheat or savestate is
+only good for the build it was made on. The ID no longer says the region,
+so it goes in the field's spare bytes after the ID's NUL
+(`WHST00001\0eu\0`; the field holds 16), and `loadGame` reads it back, so
+a Whetstone disc still loads. `src/patches/disc-id.ts` rewrites the field
+in place; the save folder (above) is the game's own copy of the ID and is
+patched separately.
+
 ## No online play
 
 Every disc Whetstone writes is offline, whatever the settings, and so is

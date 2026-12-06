@@ -110,65 +110,6 @@ frames }` pairs, then `{ -1, default }`), plus 0 to 3 minutes the game
   hash to what the data was made from; the EU and FUC discs both match. The
   area times and engagement time change on any disc where they read.
 
-## Monster combos
-
-**Monster combos** (`monsterAi.combos`, `src/patches/combos.ts` and
-`blob/combos.c`) gives Tigrex combos: chains of its own moves that punish
-what a hunter does after the first one. It's blob code.
-
-| Combo                    | Moves                                                                               | Punishes                         |
-| ------------------------ | ----------------------------------------------------------------------------------- | -------------------------------- |
-| Brake spin               | charge, slide cut short, spin                                                       | chasing the end of a charge      |
-| Bite chain               | bite, bite, the lunging bite that steers                                            | staying at its head after a bite |
-| Landing spin             | pounce, spin                                                                        | running in when a pounce lands   |
-| Spin, then pounce        | spin, turn, pounce                                                                  | backing off after a spin         |
-| Rocks, then charge       | the big rocks, the fast charge, slide                                               | sidestepping the rocks           |
-| Roar, then charge        | roar, the fast charge, slide                                                        | a hunter held by the roar        |
-| Charge that reads you    | charge; then by distance: slide and spin, lunge and bites, or turn and charge again | every way out of a charge        |
-| Leap back, double charge | leap back, charge, U-turn, the fast charge, slide                                   | closing in as it leaps away      |
-
-What the game does (EU disc; `docs/monster-ai.md`, "Tigrex"):
-
-- Tigrex's fight is two combat scripts, enraged and not, that its root's
-  op `81` table lists (entries 3 and 4). Each switches on the hunter's
-  distance (op `83`: 450, 1000, 2700 and 5000 units) and in each of the
-  five bands makes one weighted choice of an attack sub-script (`82 3 n`),
-  in two sets picked by the quest's G-rank bit. An attack sub-script turns
-  to the hunter and runs one to six actions.
-- Op `05` starts an action and stops the AI until the action's code sets
-  `+0x4B5`; the AI then goes on from where it stopped, which the game keeps
-  at `+0x4CC` (or `+0x4D0`, `+0x4D4`, `+0x4D8` by the flags at `+0x4C1`).
-- The em overlays share one load address and `em75.ovl` has no room for
-  more script, so the new scripts are in the blob. On every quest frame a
-  Tigrex is out, the blob checks the root's `+4` table pointer and entries
-  3 and 4, and root `+0x50` (op `82` group 5, which Tigrex doesn't use):
-  where they're the disc's words it points them at copies of the combat
-  scripts and at a table of five pickers, one per band. The overlay is
-  read anew for each quest, so it's written again then. On another
-  overlay, or words that are neither the disc's nor its own, it writes
-  nothing. Without the blob, Tigrex is the game's own.
-- The copies are the disc's scripts, as a randomizer's reroll left them,
-  with each band's choice rebuilt: the moves it picks keep their
-  proportions (weight-0 ones are dropped, every other keeps at least 1) in
-  21 of the 32 (16 when enraged), and one more entry, `82 5 k`, takes the
-  rest: band k's picker, an even choice between that band's combos. A
-  choice can't list every combo itself: the game's instruction lengths know
-  entries up to 13, and some bands have 10 already.
-- In a combo, once a move's motion (`+0x324` - 1000) is past the frame
-  `TIGREX_CANCELS` gives (a few frames past its last hit, or halfway
-  through the slide), the blob sets `+0x4B5`, as the idle cap does, and the
-  combo's next move starts there. A combo is where the AI goes on from
-  being inside the pickers' bytes; once per move, and never in a reaction
-  (action group above 3).
-- Combo or not, Tigrex's bite, lunge, spin, rocks and pounce play 25%
-  faster up to their first hit (`TIGREX_WINDUPS`), through the speed bonus
-  `+0x769` the shared monster boosts keep (`haste` in `monsters.h`).
-
-Every new script decodes with the game's own instruction-length routine
-(EU `game_task` 0x09AB7758) and its choices add up to 32; that was checked
-on the EU disc, not in a test (the tests have no game data). On other
-discs the same reading of the scripts finds the words the blob checks.
-
 ## Khezu hunts by scent
 
 **Khezu hunts by scent** (`monsterAi.scent`, `src/patches/scent.ts` and
@@ -206,11 +147,50 @@ What the game does (EU disc; `docs/monster-ai.md`, "Senses"):
   Then it ends the script, and the AI picks a state anew: the fight, with
   the hunter in range. A turn or step of the fight's ends it too, so the
   attack that would follow doesn't come.
+- US, JP and FUC have Khezu's sight records unchanged and the code at their
+  own addresses (`findScentSites` finds it). JP and FUC's Dung Bomb check
+  keeps the cloud in another register, which the search reads as the same.
 
 The search's script is the same bytes for both Khezus on the EU, US, JP and
 FUC discs. That the AI stays in it, and goes back to the fight after, was
 checked by running the EU disc's AI code with the blob, not in a test (the
 tests have no game data).
+
+## Dung Bombs drive monsters off
+
+**Dung Bombs drive monsters off** (`monsterAi.dung`, `src/patches/dung.ts`
+and `blob/dung.c`) has a large monster caught in a Dung Bomb's cloud leave
+the area, whether or not it has noticed anyone. It's blob code.
+
+- It loses every hunter and sets off for another area, in a few seconds to
+  about 20 (some up to 40 while unaware). A hunter who hits it is found
+  again. If it can't get out (Plesioth in its lake, say), it gives up after
+  45 seconds.
+- It works on every large monster that moves between areas. Not in the
+  arenas (Fortress, Castle Schrade, the Arenas, Battleground, Moat Arena,
+  the Peak), nor on Fatalis, Lao-Shan Lung, Shen Gaoren, Yama Tsukami,
+  Akantor, Ukanlos, King Shakalaka or the Vespoid Queen.
+- With [Khezu hunts by scent](#khezu-hunts-by-scent) on, the Khezus keep
+  that option's Dung Bomb.
+
+What the game does (EU disc; `docs/monster-ai.md`, "Senses"): only the
+Rathians, Rathaloses, Kut-Kus and Gypceroses test for the cloud, and act on
+it only while unaware (`+0x4B9`), by running the flight at their AI root's
+`+0x38`. A monster that has noticed a hunter never leaves for dung.
+
+The blob takes the same call as scent. While a monster is repelled it clears
+the hunters it senses and zeroes its time in the area (`+0x550`), and once,
+after any reaction, it sends the AI to state 2 of the root's first table,
+where it decides what to do next. Doing that again whenever it went back to
+the fight kept Diablos, Rajang and Copper Blangonga from ever leaving: their
+state 2 starts a fight, and they leave from further on.
+
+That large monsters then change area on the multi-area maps the quests put
+them on, apart from some that stay put on certain maps even without a fight
+(Plesioth and Basarios, say), was checked by running the EU disc's AI code
+with the blob, actions ending at once or after 1.5 seconds, not in a test
+(the tests have no game data). In the same runs without a bomb, most never
+left a fight.
 
 ## Elite monsters
 
@@ -339,7 +319,11 @@ village), part names from mhfu-extract's monster overlay, names and
 descriptions from the disc's messages, and the cutaways from
 `src/bestiary-art.ts`, which `scripts/bestiary-art.mjs` draws from the
 site's monster models in their bind pose, each cell taking the hitzone
-row of the nearest hitbox capsule. Everything is drawn with the HUD's fills and the code-reading print.
+row of the nearest hitbox capsule. Cut, impact and shot show as icons, over their columns, beside the
+cutaway's kind and at the weak spot: the site's great sword, hammer and light
+bowgun sprites, written into `blob/bestiary-icons.h` as rectangles by
+`scripts/bestiary-icons.mjs`. Everything is drawn with the HUD's fills and
+the code-reading print.
 
 What it found (the EBOOT, EU addresses; the JP code is the same elsewhere):
 

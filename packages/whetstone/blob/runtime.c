@@ -39,8 +39,8 @@ __attribute__((weak)) void rf_pact_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_monsters_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_elite_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_aggression_init(u32 reason, u8 *save);
-__attribute__((weak)) void rf_combos_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_scent_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_dung_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_unknown_quests_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_poogie_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_key_quests_init(u32 reason, u8 *save);
@@ -62,6 +62,9 @@ __attribute__((weak)) void rf_face_gender_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_hall_meals_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_hall_smithy_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_stay_in_bed_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_chef_bubble_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_peddler_pack_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_merchant_gear_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_perks_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_bestiary_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_light_sensitivity_init(u32 reason, u8 *save);
@@ -71,11 +74,14 @@ __attribute__((weak)) void rf_sharpness_edge_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_two_comrades_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_colour_blind_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_silhouette_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_new_gear_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_area_exits_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_weapon_tree_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_gather_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_favorites_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_intro_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_endless_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_overrun_init(u32 reason, u8 *save);
 
 static struct rf_save_data *save_data;
 
@@ -150,6 +156,8 @@ void rf_init(u32 reason, u8 *save, u8 *blob) {
   if (rf_reward_colors_init) rf_reward_colors_init(reason, save);
   /* Before the Hunter's Pact and the Guild perks, whose rewards hooks add to what it rolls. */
   if (rf_endless_init) rf_endless_init(reason, save);
+  /* After the endless hunts, whose board copy it keeps when testing puts both first on one. */
+  if (rf_overrun_init) rf_overrun_init(reason, save);
   /* Before the features, which add their settings to it. */
   if (rf_menu_init) rf_menu_init(reason, save);
   if (rf_ratio_init) rf_ratio_init(reason, save);
@@ -158,8 +166,8 @@ void rf_init(u32 reason, u8 *save, u8 *blob) {
   if (rf_monsters_init) rf_monsters_init(reason, save);
   if (rf_elite_init) rf_elite_init(reason, save);
   if (rf_aggression_init) rf_aggression_init(reason, save);
-  if (rf_combos_init) rf_combos_init(reason, save);
   if (rf_scent_init) rf_scent_init(reason, save);
+  if (rf_dung_init) rf_dung_init(reason, save);
   if (rf_unknown_quests_init) rf_unknown_quests_init(reason, save);
   if (rf_poogie_init) rf_poogie_init(reason, save);
   if (rf_key_quests_init) rf_key_quests_init(reason, save);
@@ -179,14 +187,20 @@ void rf_init(u32 reason, u8 *save, u8 *blob) {
   if (rf_hall_meals_init) rf_hall_meals_init(reason, save);
   if (rf_hall_smithy_init) rf_hall_smithy_init(reason, save);
   if (rf_stay_in_bed_init) rf_stay_in_bed_init(reason, save);
+  if (rf_chef_bubble_init) rf_chef_bubble_init(reason, save);
+  if (rf_peddler_pack_init) rf_peddler_pack_init(reason, save);
+  if (rf_merchant_gear_init) rf_merchant_gear_init(reason, save);
   if (rf_bestiary_init) rf_bestiary_init(reason, save);
   if (rf_light_sensitivity_init) rf_light_sensitivity_init(reason, save);
   if (rf_helmet_init) rf_helmet_init(reason, save);
   if (rf_mitigation_init) rf_mitigation_init(reason, save);
   if (rf_two_comrades_init) rf_two_comrades_init(reason, save);
   if (rf_colour_blind_init) rf_colour_blind_init(reason, save);
+  /* Before the weapon tree, whose callbacks take the smithy's calls. */
+  if (rf_new_gear_init) rf_new_gear_init(reason, save);
   if (rf_weapon_tree_init) rf_weapon_tree_init(reason, save);
   if (rf_silhouette_init) rf_silhouette_init(reason, save);
+  if (rf_area_exits_init) rf_area_exits_init(reason, save);
   if (rf_sharpness_edge_init) rf_sharpness_edge_init(reason, save);
   /* After the improve pips, which draw the smithy's grid first. */
   if (rf_favorites_init) rf_favorites_init(reason, save);
