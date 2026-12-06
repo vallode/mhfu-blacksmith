@@ -387,6 +387,15 @@ export default function QuestHubShell({
                           <p className={cn("truncate", q.urgent && "text-negative")}>
                             {game.quest(q.id, "title", q.title)}
                             {q.urgent && <span className="sr-only">{t.board.urgent}</span>}
+                            {q.key && (
+                              <>
+                                {" "}
+                                <span aria-hidden className="text-stat">
+                                  ★
+                                </span>
+                                <span className="sr-only">{t.board.key}</span>
+                              </>
+                            )}
                           </p>
                           {q.japanOnly && (
                             <span

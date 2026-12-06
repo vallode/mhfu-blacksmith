@@ -24,6 +24,8 @@ export const quests = {
   board: {
     /** Read after an urgent quest's title, which only its red colour marks on screen. */
     urgent: " (urgent quest)",
+    /** Read after a key quest's title, which only its star marks on screen. */
+    key: " (key quest)",
     /** Marks a Japan-only quest in the list, short to leave its title room. */
     japanOnlyTag: "JP",
     /** The board's screen-reader heading: "Guild High Rank quests". */

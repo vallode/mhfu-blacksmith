@@ -21,6 +21,7 @@ export const quests: Messages["quests"] = {
   notFound: "No encontrada.",
   board: {
     urgent: " (misión urgente)",
+    key: " (misión clave)",
     japanOnlyTag: "JP",
     title: (hub: string) => `Misiones: ${hub}`,
     selectQuest: "Elige una misión.",

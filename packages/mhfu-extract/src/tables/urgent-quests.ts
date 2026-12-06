@@ -1,9 +1,11 @@
 /**
  * Quest IDs of the Urgent Quests, the ones that unlock the next star level.
- * The disc's flag for this isn't decoded, so the list is hand-entered from
+ * The list is hand-entered from
  * the Monster Hunter Wiki's "MHFU Urgent Quests" category (22 pages,
  * https://monsterhunterwiki.org/wiki/Category:MHFU_Urgent_Quests), each
- * matched to a quest by title, fee and reward. Two needed more than that:
+ * matched to a quest by title, fee and reward. It agrees with the disc's own
+ * flag, bit 25 of the header's quest type (the same 22 quests). Two needed
+ * more than that:
  *  - `11107` "Secret Request: 2 Monoblos!" is the wiki's "Secret Requests:
  *    2 Monoblos" (same fee, reward, map and client).
  *  - `3009` "Hypno, Hypno!": the wiki gives 13100z, the disc 13200z. Fee and
