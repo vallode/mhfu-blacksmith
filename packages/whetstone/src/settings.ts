@@ -65,6 +65,7 @@ export interface WhetstoneSettings {
   "box.favorites": boolean;
   "house.look": boolean;
   "hunter.hideHelmet": boolean;
+  "hunter.leftHanded": boolean;
   "house.onQuest": boolean;
   "village.chest": boolean;
   "village.peddlerStraps": boolean;
@@ -625,6 +626,15 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     section: "Hair & Clothes",
     label: "Hide helmet",
     help: "Your hunter shows their hair instead of their helmet. The helmet is still worn, with its defense and skills; only how it looks changes.",
+    inGame: true,
+    type: { kind: "boolean" },
+    default: false,
+  },
+  {
+    key: "hunter.leftHanded",
+    section: "Hair & Clothes",
+    label: "Left-handed",
+    help: "Your hunter is drawn mirrored, in town and in a quest, holding their weapon in the other hand. Only how it looks changes: moves, hits and the controls are as before.",
     inGame: true,
     type: { kind: "boolean" },
     default: false,

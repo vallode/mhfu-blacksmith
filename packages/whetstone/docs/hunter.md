@@ -213,3 +213,37 @@ hidden (the loader builds Load Game's hunters too, before a save is loaded;
 the game's model() answers then). A change in the window sets a flag, and the village START menu's next call asks for the
 rebuild when the queue has a free request; a quest menu's call drops the
 flag, since the hunter is built again back in town.
+
+## Left-handed
+
+`hunter.leftHanded`: the hunter is drawn mirrored, left to right, in town and
+in a quest, so a sword or a shield is held in the other hand. Only how it looks changes:
+attacks, hits and the controls are as before. The option picks how a disc
+starts, and the START menu's Whetstone window switches it (Hunter hand: Right,
+Left), kept in Whetstone's save data (`left_handed`). It's blob code in
+`blob/silhouette.c`, which holds the hunter's place in the scene for the
+[silhouette](hud.md#hunter-silhouette) too, so it goes in with the START menu
+entry whichever of the two is on.
+
+What it found (EU; `src/patches/silhouette.ts` finds the scene's draw on each
+disc):
+
+- A hunter's draw makes GE commands that upload the bones (`0x2A` number, `0x2B`
+  data, 12 words a bone, in the model's own space) and each mesh's world
+  matrix (`0x3A`, then 12 `0x3B` words: x, y and z axes and the position). The
+  commands are all in the frame's list, with no calls or jumps among them.
+- Turning round the first three words of each world matrix (a word is the top
+  24 bits of a float, so its sign is bit 23) mirrors the whole hunter about their own
+  middle, the weapon on its joint with them. Textures and the game's lighting hold.
+- A mirror turns triangles inside out, so the blob sets the GE's front face
+  (`0x9B`, 1) before the hunter's commands and puts it back (0) after. The game
+  never sets it, so 0 is its own.
+- The silhouette's copies of the hunter's commands are mirrored already; it
+  sets the front face the same way round them.
+- The quest gives the hunter node from the HUD's update (the HUD's `+0x530`),
+  as the silhouette does. In town the same field holds the hunter, and the
+  welcome window's call of the town HUD's layer-11 draw (`src/patches/intro.ts`)
+  gives it every frame there, in the village, the house and the Gathering Hall.
+  The silhouette stays for quests.
+- Not mirrored: the menus' hunters (equipment and the like), which the town's scene
+  doesn't draw.
