@@ -44,6 +44,51 @@ const POLL_WORDS = [
 /** How far ahead of the poll the motion is. */
 const MOTION_WITHIN = 0x60;
 
+/** Where the overlays' code begins; the EBOOT's is below. */
+const OVERLAYS = 0x09000000;
+
+/**
+ * What a quest's end does for the village, in `game_task`: three calls that
+ * take a global each (the third restocks the farm), then the village's roll
+ * (`roll(save)`) with the save's global. Four `lui $v0; jal; lw $a0` in a row.
+ */
+export interface VillageRoll {
+  roll: number;
+  save: number;
+  /** The third call: the farm's restock, and the global holding its object. */
+  farm: number;
+  farmObject: number;
+}
+
+export function findVillageRoll(gameTask: LoadedOverlay): VillageRoll | string {
+  const { reader, loadBase: base } = gameTask.ovl;
+  const code = reader.buf;
+  const at = (vaddr: number) =>
+    vaddr >= base && vaddr + 4 <= base + code.length ? code.readUInt32LE(vaddr - base) : 0;
+  const step = (pc: number) =>
+    at(pc) >>> 16 === 0x3c02 && op(at(pc + 4)) === 3 && at(pc + 8) >>> 16 === 0x8c44;
+  const found: VillageRoll[] = [];
+  for (let pc = base; pc + 0x30 <= base + code.length; pc += 4) {
+    // Not the fifth: the roll's four come after a check, not another call.
+    if (!step(pc) || !step(pc + 12) || !step(pc + 24) || !step(pc + 36) || step(pc + 48)) continue;
+    if (step(pc - 12)) continue;
+    const last = pc + 36;
+    // The first three are the overlay's (`game_sub`), the roll the EBOOT's.
+    const target = (call: number) => jumpTarget(at(call + 4), call + 4);
+    if (target(last) >= OVERLAYS || [pc, pc + 12, pc + 24].some((c) => target(c) < OVERLAYS)) {
+      continue;
+    }
+    const global = (call: number) => ((at(call) << 16) + ((at(call + 8) << 16) >> 16)) >>> 0;
+    found.push({
+      roll: target(last),
+      save: global(last),
+      farm: target(pc + 24),
+      farmObject: global(pc + 24),
+    });
+  }
+  return found.length === 1 ? found[0]! : "this game's village roll doesn't match";
+}
+
 export function prepareStayInBed(
   lobbyTask: LoadedOverlay,
 ): { externs: Record<string, number>; calls: HookCall[] } | string {
@@ -73,21 +118,66 @@ export function prepareStayInBed(
 
 export const stayInBedObjects = () => decodeObjects(STAY_IN_BED_OBJECTS);
 
-export const stayInBedReport = (): Report => ({
-  title: "Stay in bed",
+export const stayInBedReport = (stay = true, cycle = false, missed?: string): Report => ({
+  title: stay ? "Stay in bed" : "Resting moves the village on",
   notes: [
-    "After resting in your House's bed, your hunter stays lying with the house's music playing. Press △, ○, × or □ to get up.",
+    ...(stay
+      ? [
+          "After resting in your House's bed, your hunter stays lying with the house's music playing. Press △, ○, × or □ to get up.",
+        ]
+      : []),
+    ...(cycle
+      ? [
+          "Resting in your House's bed moves the village on as clearing a quest does: the Peddling Granny's stock and who is about in town change, and the farm's spots are restocked.",
+        ]
+      : []),
+    ...(missed ? [`Resting moves the village on is not applied: ${missed}.`] : []),
   ],
   lines: [],
-  summary: "Stay in bed: lie on after resting, until a button",
+  summary: [
+    stay && "Stay in bed: lie on after resting, until a button",
+    cycle && "Resting moves the village on",
+  ]
+    .filter(Boolean)
+    .join("; "),
 });
 
 export const stayInBed: LoaderFeature = {
-  title: "Stay in bed",
-  on: (settings) => settings["house.stayInBed"],
-  prepare: ({ game }) => {
+  title: "The House's bed",
+  on: (settings) => settings["house.stayInBed"] || settings["house.bedCycle"],
+  prepare: ({ game, settings }) => {
     const found = prepareStayInBed(game.lobbyTask);
     if (typeof found === "string") return found;
-    return { ...found, objects: stayInBedObjects(), report: stayInBedReport() };
+    const stay = settings["house.stayInBed"];
+    let cycle = settings["house.bedCycle"];
+    let roll = { roll: 1, save: 1, farm: 1, farmObject: 1 };
+    let missed: string | undefined;
+    if (cycle) {
+      const village = findVillageRoll(game.gameTask);
+      if (typeof village === "string") {
+        // Stay in bed doesn't need it: it goes in alone, and the cycle says why not.
+        if (!stay) return village;
+        cycle = false;
+        missed = village;
+      } else {
+        roll = village;
+      }
+    }
+    // The modes' places are 1 for off and 2 for on: an extern is never 0.
+    const externs = {
+      ...found.externs,
+      rf_bed_roll: roll.roll,
+      rf_bed_save: roll.save,
+      rf_bed_farm: roll.farm,
+      rf_bed_farm_object: roll.farmObject,
+      rf_bed_stay: stay ? 2 : 1,
+      rf_bed_cycle: cycle ? 2 : 1,
+    };
+    return {
+      externs,
+      calls: found.calls,
+      objects: stayInBedObjects(),
+      report: stayInBedReport(stay, cycle, missed),
+    };
   },
 };

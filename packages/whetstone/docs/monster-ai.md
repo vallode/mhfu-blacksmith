@@ -505,7 +505,9 @@ Khezu's states: 2 decides, 3 is the fight and 5 the search with nobody to go
 for: up to three moves (1.3 turns, 0.13 looks about, 2.16 on the ceiling),
 back to the fight if it's engaged after one, else it takes off and leaves.
 `monsterAi.scent` ([Khezu hunts by scent](monsters.md#khezu-hunts-by-scent)) is built on
-this.
+this. `monsterAi.dung`
+([Dung Bombs drive monsters off](monsters.md#dung-bombs-drive-monsters-off))
+sends any large monster out of the area for one.
 
 ## Other things found on the way
 

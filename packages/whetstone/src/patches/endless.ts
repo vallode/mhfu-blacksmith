@@ -681,6 +681,7 @@ export function endlessRecord(t: EndlessTables): NewRecord {
   return { header, strings: textStrings(t.quest.text) };
 }
 
+const GRID_TITLE = "Bigger reward grid";
 const TITLE = "Endless hunts";
 
 const starName = (q: { star: number }) => (q.star > 8 ? `G★${q.star - 8}` : `${q.star}★`);
@@ -828,6 +829,8 @@ export function prepareEndless(
   sites: HookSites,
   menus: Parameters<typeof prepareCombine>[1],
   test = false,
+  /** Without them, only the bigger reward grid goes in, for the Guild perks' rewards. */
+  quests = true,
 ) {
   const { eboot } = game;
   const { segment } = sites;
@@ -862,7 +865,7 @@ export function prepareEndless(
   const names = monsterNames(game);
   const skipped: string[] = [];
   let table: number | undefined;
-  const placed = QUESTS.flatMap((quest) => {
+  const placed = (quests ? QUESTS : []).flatMap((quest) => {
     const slot = { ...quest, ...(test ? TEST_SLOT : {}) };
     const fail = (why: string) => (skipped.push(`${quest.text.title}: ${why}`), []);
     const problem = textProblem(quest);
@@ -881,7 +884,8 @@ export function prepareEndless(
       { t, list: { list: list.list, index: listIndex(slot) }, board, record: endlessRecord(t) },
     ];
   });
-  if (placed.length === 0 || table === undefined) return skipped.join("; ");
+  if (!quests) table = 0;
+  if ((quests && placed.length === 0) || table === undefined) return skipped.join("; ");
 
   /** The board files with the records added, from the files as `e` has them by then. */
   const withRecords = (e: Edits) => {
@@ -895,10 +899,20 @@ export function prepareEndless(
   };
   const checked = withRecords(edits);
   if (typeof checked === "string") return checked;
-  const sheet = typeof border === "string" ? border : cardSheet(game, edits);
+  const sheet = !quests
+    ? "no endless hunts"
+    : typeof border === "string"
+      ? border
+      : cardSheet(game, edits);
   const data = encodeEndless(typeof sheet === "string" ? placed.map(withoutArt) : placed);
   const where = (t: EndlessTables) =>
     `${t.quest.text.title} (Guild ${starName(t.quest)}, quest ${t.quest.id})`;
+  const gridOnly: Report = {
+    title: GRID_TITLE,
+    notes: ["Rewards past 32 kinds of item are shown on a grid of smaller cells."],
+    lines: [],
+    summary: `${GRID_TITLE}: on`,
+  };
   const report: Report = {
     title: TITLE,
     notes: [
@@ -924,13 +938,13 @@ export function prepareEndless(
     data: { rf_endless_data: data, rf_endless_grid: grid.code },
     calls: [
       ...grid.calls,
-      ...(typeof label === "string" ? [] : [label.call]),
-      ...(typeof border === "string" ? [] : [border.call]),
+      ...(typeof label === "string" || !quests ? [] : [label.call]),
+      ...(typeof border === "string" || !quests ? [] : [border.call]),
     ],
     externs: {
       ...grid.externs,
-      ...(typeof label === "string" ? {} : { rf_endless_card_record: label.record }),
-      ...(typeof border === "string" ? {} : border.externs),
+      ...(typeof label === "string" || !quests ? {} : { rf_endless_card_record: label.record }),
+      ...(typeof border === "string" || !quests ? {} : border.externs),
       rf_sound: menuSound.rf_sound!,
       rf_sound_object: menuSound.rf_sound_object!,
       rf_game_task: game.gameTask.ovl.loadBase,
@@ -946,7 +960,7 @@ export function prepareEndless(
       sceKernelGetSystemTimeLow: time,
     },
     questLoad,
-    report,
+    report: quests ? report : gridOnly,
     /** Adds the board records onto the board files as they are by then. */
     patch: (e: Edits) => {
       const files = withRecords(e);
@@ -964,11 +978,13 @@ export const endlessObjects = () => decodeObjects(ENDLESS_OBJECTS);
 
 export const endlessHunt: LoaderFeature = {
   title: TITLE,
-  on: (settings) => settings["quests.endless"],
+  // The Guild perks' Victory Spoils shows its rewards on the endless hunts' bigger grid.
+  on: (settings) => settings["quests.endless"] || settings["guild.perks"],
   goesWith: "the START menu entry (its End Quest row)",
-  prepare: ({ game, edits, sites, menus, endlessTest }) => {
+  prepare: ({ game, settings, edits, sites, menus, endlessTest }) => {
     if (typeof sites === "string") return sites;
-    const found = prepareEndless(game, edits, sites, menus, endlessTest);
+    const quests = settings["quests.endless"];
+    const found = prepareEndless(game, edits, sites, menus, endlessTest, quests);
     if (typeof found === "string") return found;
     return { objects: endlessObjects(), ...found };
   },

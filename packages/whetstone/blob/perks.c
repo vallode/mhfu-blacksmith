@@ -205,6 +205,7 @@ static u32 back_button(void) { return confirm_button() == RF_BUTTON_CROSS ? RF_B
 static s32 poogie_perk(u32 p);
 static s32 felyne_perk(u32 p);
 static int at_ease(u32 p); /* blob/perks-calm.c */
+static int victory_spoils(u32 p); /* blob/perks-spoils.c */
 static s32 starter_perk(u32 p); /* blob/perks-starter.c */
 /* The starter perks, then the Apothecary's, in the order of their bits in starter_perks: append
  * only. */
@@ -229,6 +230,7 @@ enum {
 };
 static int owned(u32 p) {
   if (at_ease(p)) return data->at_ease;
+  if (victory_spoils(p)) return data->victory_spoils;
   const s32 st = starter_perk(p);
   if (st >= 0) return (data->starter_perks >> st) & 1;
   const s32 k = poogie_perk(p);
@@ -240,6 +242,10 @@ static int owned(u32 p) {
 static void set_owned(u32 p, int on) {
   if (at_ease(p)) {
     data->at_ease = (u8)on;
+    return;
+  }
+  if (victory_spoils(p)) {
+    data->victory_spoils = (u8)on;
     return;
   }
   const s32 st = starter_perk(p);
@@ -307,6 +313,7 @@ int kits_built(u32 p);
 static int acclimation_built(u32 p);
 static int motion_built(u32 p);
 static int calm_built(u32 p); /* blob/perks-calm.c */
+static int spoils_built(u32 p); /* blob/perks-spoils.c */
 static int pact_built(u32 p); /* blob/perks-pact.c */
 static int poogie_built(u32 p); /* blob/perks-poogie.c */
 static int starter_built(u32 p); /* blob/perks-starter.c */
@@ -319,7 +326,7 @@ static int built(u32 p) {
          climate_built(p) || tactician_items_built(p) || tactician_moves_built(p) ||
          bare_isle_built(p) || felyne_built(p) || gates_built(p) || kits_built(p) ||
          fortune_built(p) || surveys_built(p) || acclimation_built(p) || tactician_gear_built(p) || motion_built(p) ||
-         pact_built(p) || calm_built(p) ||
+         pact_built(p) || calm_built(p) || spoils_built(p) ||
          poogie_built(p) || starter_built(p) || apothecary_built(p);
 }
 /* Whether an owned Nerve perk covers `species`. */
@@ -354,6 +361,7 @@ static int nerve_covers(u32 species) {
 #include "perks-pact.c"
 #include "perks-poogie.c"
 #include "perks-calm.c"
+#include "perks-spoils.c"
 #include "perks-starter.c"
 #include "perks-apothecary.c"
 /* The design board's disc (a test build: src/patches/perks.ts): 2, else 1. */
@@ -1747,5 +1755,6 @@ void rf_perks_init(u32 reason, u8 *s) {
   starter_init();
   apothecary_init();
   rf_on(RF_HOOK_REWARDS, gates_rewards);
+  spoils_init();
   kits_init(reason, s);
 }

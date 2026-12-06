@@ -68,7 +68,7 @@ gives back the Guild Points, not the deposit. A secret perk shows as a
 locked seal with a question mark, its name and effect hidden until its
 conditions are met.
 
-The tree holds 271 perks, 283 with the Hunter's Pact. Perks change how a hunt goes rather than add to
+The tree holds 272 perks, 284 with the Hunter's Pact. Perks change how a hunt goes rather than add to
 a stat:
 
 - The Bestiary (north): five field guides up a spine, in the order the
@@ -109,9 +109,9 @@ a stat:
   1,000. See [Poogie's Pen](poogie.md#poogies-pen) under Poogie's luck.
 - The Pact island (south-east, past Poogie's Pen), only on a disc with Hunter's
   Pact on: the pact's rewards, gated by pact marks and jackpots kept.
-- The starter perks (on the Guild Hall's island, Connections on the quest
-  rewards' island north-east of it): eight small perks for a new hunter, 300 to
-  1,500, each bought straight from the Guild Hall.
+- The starter perks (on the Guild Hall's island; Connections and Victory
+  Spoils on the quest rewards' island north-east of it): nine small perks
+  for a new hunter, 300 to 1,500, each bought straight from the Guild Hall.
   See [The starter perks](guild-perks-starter.md).
 - The Apothecary (south-east of the Field Pouch): a shorter flex after
   drinking, on a road for tonics, juices and cures and one for heals, gated

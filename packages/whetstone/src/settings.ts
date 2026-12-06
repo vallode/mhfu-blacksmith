@@ -27,6 +27,7 @@ export interface WhetstoneSettings {
   "monsterAi.aggression": "off" | "more" | "relentless";
   "monsterAi.reach": "off" | "less" | "rarely";
   "monsterAi.scent": boolean;
+  "monsterAi.dung": boolean;
   "mods.buttonIcons": "psp" | "xbox" | "nintendo" | "playstation" | "keyboard";
   "mods.lightSensitivity": boolean;
   "mods.colourBlind": "off" | "redGreen" | "blueYellow";
@@ -51,6 +52,7 @@ export interface WhetstoneSettings {
   "quests.keyLabel": boolean;
   "quests.endless": boolean;
   "quests.liverOfLegend": boolean;
+  "quests.overrun": boolean;
   "rewards.sendAll": boolean;
   "smithy.improvePips": boolean;
   "smithy.weaponTree": boolean;
@@ -63,14 +65,18 @@ export interface WhetstoneSettings {
   "box.favorites": boolean;
   "house.look": boolean;
   "hunter.hideHelmet": boolean;
+  "hunter.leftHanded": boolean;
   "house.onQuest": boolean;
   "village.chest": boolean;
+  "village.peddlerStraps": boolean;
   "guild.perks": boolean;
   "hall.meals": boolean;
   "hall.equipment": boolean;
   "hall.smithy": boolean;
   "house.stayInBed": boolean;
+  "house.bedCycle": boolean;
   "house.chefBubbles": boolean;
+  "smithy.merchantGear": boolean;
   "monsterList.bestiary": boolean;
   "boot.skip": "normal" | "title" | "village";
 }
@@ -155,6 +161,20 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
       "Smoke Bombs do nothing to them",
       "A Dung Bomb that bursts near one takes its nose away, even mid-fight: it finishes its move, then searches for you for 10 seconds. Hitting it gives you away",
       "Each Dung Bomb after that works half as long, down to 2.5 seconds",
+    ],
+    type: { kind: "boolean" },
+    default: false,
+  },
+  {
+    key: "monsterAi.dung",
+    section: "Monster stats",
+    label: "Dung Bombs drive monsters off",
+    help: "A Dung Bomb sends a large monster running, whether or not it has noticed you.",
+    points: [
+      "It loses track of you and leaves the area, even mid-fight",
+      "Works on nearly every large monster that moves between areas",
+      "Hitting it gets its attention again",
+      "Nothing in arenas, or against Fatalis, Lao-Shan Lung, Shen Gaoren, Yama Tsukami, Akantor and Ukanlos",
     ],
     type: { kind: "boolean" },
     default: false,
@@ -529,6 +549,15 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     default: true,
   },
   {
+    key: "quests.overrun",
+    section: "Challenge quests",
+    label: "Snappy Litter!",
+    help: "A High Rank quest on the Guild's 6★ board: a pack of eight Velocidromes out at once, all of them to hunt.",
+    points: ["The pack moves from area to area together"],
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "rewards.sendAll",
     section: "Reward screen",
     label: "Send All to Item Box",
@@ -602,6 +631,15 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     default: false,
   },
   {
+    key: "hunter.leftHanded",
+    section: "Hair & Clothes",
+    label: "Left-handed",
+    help: "Your hunter is drawn mirrored, in town and in a quest, holding their weapon in the other hand. Only how it looks changes: moves, hits and the controls are as before.",
+    inGame: true,
+    type: { kind: "boolean" },
+    default: false,
+  },
+  {
     key: "house.onQuest",
     section: "House",
     label: "Enter house on a quest",
@@ -618,6 +656,14 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     default: true,
   },
   {
+    key: "house.bedCycle",
+    section: "House",
+    label: "Resting moves the village on",
+    help: "Resting in your house's bed moves the village on as clearing a quest does: the Peddling Granny's stock, who is about in town and the farm's spots change, so you needn't take a gathering quest and turn in its ticket. Anything left on the farm is lost when its spots are restocked: empty it first.",
+    type: { kind: "boolean" },
+    default: false,
+  },
+  {
     key: "house.chefBubbles",
     section: "House",
     label: "Chef present bubbles",
@@ -630,6 +676,14 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     section: "Pokke Village",
     label: "Item Box in Pokke Village",
     help: "Places a full Item Box in Pokke Village square opposite the Gathering Hall (between the Village Chief and Peddling Granny), so you can manage items and change equipment right after taking a quest without walking back to the house.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "village.peddlerStraps",
+    section: "Pokke Village",
+    label: "Peddler's strap colors",
+    help: "The straps of the Peddling Granny's backpack are woven in a different pattern of colors for each of her five stocks. Their main color is white for stock 1, red for 2, blue for 3, yellow for 4 and black for 5, which stay apart with color blindness too.",
     type: { kind: "boolean" },
     default: true,
   },
@@ -670,6 +724,14 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     section: "Smithy menus",
     label: "Weapon tree",
     help: "The smithy's Weaponcraft opens a tree of every weapon, like the Blacksmith site's, in place of Create and Improve: each weapon under the one it improves from, its stats, sharpness and materials, and which you own or can make now. Press × to create or improve a weapon, △ to change how it's made when there's more than one way, and □ for its full info and the materials by name. Ancient and Rusted shards are at the end of their class.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "smithy.merchantGear",
+    section: "Smithy menus",
+    label: "Merchant sells more gear",
+    help: "The weapon merchant also sells Low and High Rank gear from monsters well behind you, for four times its list price. More arrives as you clear urgent quests. Nothing from the toughest monsters, tickets or coins, and no G Rank.",
     type: { kind: "boolean" },
     default: true,
   },

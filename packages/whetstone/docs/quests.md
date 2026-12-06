@@ -146,7 +146,8 @@ and the others go in.
 - Three faints, Time Over or abandoning mid-fight end it as a failure,
   which keeps a third of the rewards.
 - The rewards are one pile on the game's reward screen, with no time limit.
-  Up to 32 kinds of item show in the game's 8 × 4 grid; past that (up to 91)
+  Up to 32 kinds of item show in the game's 8 × 4 grid; past that (up to 91,
+  as for the Guild perks' [Victory Spoils](guild-perks-starter.md#victory-spoils))
   the same screen shows 13 × 7 smaller cells, its name and price lines lower
   (`src/patches/endless-grid.ts`, a copy of the game's grid function with
   its layout's numbers changed). Send All to Item Box sends the whole pile,
@@ -170,6 +171,64 @@ What it found (EU; the same code on US, JP and FUC):
 For testing, `endlessTest` puts the three first on the Village Chief's 6★
 board (`level6.mib`), rolls their rewards four times as often and rolls
 every monster's rewards once more at the end, to fill the big grid.
+
+## Snappy Litter!
+
+`quests.overrun` adds Snappy Litter! to the Guild's High Rank 6★ board
+(quest ID 2014): a pack of eight Velocidromes in the Jungle by day, out at
+once, and the goal is to hunt all eight. The fee is 1,200z, the reward
+20,000z and the penalty 6,700z, a third of the reward.
+
+Blob code runs it on the code loader (`blob/overrun.c`);
+`src/patches/overrun.ts` picks the quest it starts from, finds the game's
+spawn on the disc and adds the quest's board record.
+
+- The quest: an ID no quest uses but the game keeps a clear flag for, as
+  with Stampede!! ([Endless hunts](#endless-hunts)), so clearing it is
+  remembered. It loads a High Rank Guild hunt of Velocidromes in the
+  Jungle, whose text it has (the template: 2006, Flanked by Velocidrome, on
+  an unshuffled disc), and rewrites it: its ID, text, money and the goal's
+  count, 8. The text goes in the template's own. 2006 has two Velocidromes,
+  one after the other on a track; its list is ended after the first (the
+  second record's emID made 0xFFFF), so the second doesn't come as a ninth.
+- The pack: the game has two tracks of large monsters, which is why a quest
+  has at most two out at once. Their waves come out through one routine,
+  `spawn(monsters, record)` (EU `game_task` 0x09AB2958, US 0x09AB2A58,
+  JP and FUC 0x09AADC28): it sets up a unit for the record's monster in a free
+  slot, gives it a slot (the slots up to the tracks' count are kept for
+  them, and any after takes a large monster too) and places it from the
+  record. Once the template's Velocidrome is out, the blob calls it for
+  seven more, one a frame, with copies of its record set 700 units apart in
+  a ring around where it starts. A Velocidrome of the same species shares
+  its model, so seven more take little memory. Every Whetstone disc is
+  offline ([No online play](boot.md#no-online-play)), so only the one game
+  lets them out.
+- Their toughness: a unit's attack, defense and health come from its
+  difficulty row (unit +0x4BC, s8; `hp(unit, 0)`, EU 0x09AC9020, reads the
+  row in the quest's table, health once at the spawn into +0x2E4 and the
+  maximum +0x41E). The game takes the row from the unit's record (its
+  power, +5) only in the tracks' slots, below 2 (EBOOT EU 0x08872FB8,
+  matching the unit's index over quest +0x768); a unit past them gets the
+  quest's default row (quest +0x7C0, from header byte 0x4B), which isn't
+  the template's Velocidrome's. So each of the pack takes the first one's
+  row and health once it's out.
+- Bit 0x4000 of the quest type (header 76, kept at quest +0x28) fixes the
+  rows: without it the game moves the quest's stat table and each track
+  monster's row up or down at random within its band of eight (EBOOT EU
+  0x08872BFC). 2006 has it, so the first's row is its record's power, 20,
+  and the pack's with it; the quest keeps the bit.
+- If some of the pack find no free unit slot within 600 frames, the rest are
+  given up and the goal (quest +0x72E left, +0x73E as set) is lowered by as
+  many, so the quest can still be cleared.
+- The kills: the game finds a dead monster's record by the index in it
+  (+0x2C) through the quest's load list (quest +0x71C: 16-byte entries of
+  the file's small and large monster tables), and marks it slain. The
+  pack's records each have an index of their own (from 0x40), and the load
+  list is copied with an entry for them added; if the game sets another,
+  the copy is made again. Every kill counts for the goal: the game counts a
+  Velocidrome down whichever record it came from.
+- The pack moves between areas together: the others follow the template's
+  Velocidrome as it changes area.
 
 ## Quest end
 

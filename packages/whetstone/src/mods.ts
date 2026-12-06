@@ -23,6 +23,7 @@ import {
   tailSpeedProblem,
 } from "./patches/aggression.js";
 import { bootReport, patchBoot } from "./patches/boot.js";
+import { dungObjects, dungReport } from "./patches/dung.js";
 import { findScentSites, scentObjects, scentReport, type ScentSites } from "./patches/scent.js";
 import { addButtonIcons } from "./patches/button-icons.js";
 import { addCueArt } from "./patches/gather-cue-art.js";
@@ -71,6 +72,7 @@ import { hallMeals } from "./patches/hall-meals.js";
 import { hallSmithy } from "./patches/hall-smithy.js";
 import { stayInBed } from "./patches/stay-in-bed.js";
 import { chefBubbles } from "./patches/chef-bubble.js";
+import { merchantGear } from "./patches/merchant-gear.js";
 import { attackHitboxes } from "./patches/hitboxes.js";
 import { bestiary } from "./patches/bestiary.js";
 import { intro } from "./patches/intro.js";
@@ -106,12 +108,14 @@ import {
 } from "./patches/photo.js";
 import { lightSensitivity } from "./patches/light-sensitivity.js";
 import { colourBlind } from "./patches/colour-blind.js";
+import { peddlerPack } from "./patches/peddler-pack.js";
 import { poogieObjects, preparePoogieLuck } from "./patches/poogie-luck.js";
 import { questEnd } from "./patches/quest-end.js";
 import { sharpnessEdge } from "./patches/sharpness-edge.js";
 import { areaExits } from "./patches/area-exits.js";
 import { silhouette } from "./patches/silhouette.js";
 import { endlessHunt } from "./patches/endless.js";
+import { overrun } from "./patches/overrun.js";
 import { sendAll } from "./patches/send-all.js";
 import {
   prepareRewardColors,
@@ -182,6 +186,8 @@ export interface FeatureContext {
   reports: Report[];
   /** `ModsOptions.endlessTest`. */
   endlessTest: boolean;
+  /** `ModsOptions.overrunTest`. */
+  overrunTest: boolean;
 }
 
 /**
@@ -222,7 +228,7 @@ const STANDALONE_FEATURES = {
   /** Before the camera. */
   first: [monsterHp, attackHitboxes],
   /** After it and the screen ratio. */
-  middle: [photoMode, lightSensitivity, colourBlind],
+  middle: [photoMode, lightSensitivity, colourBlind, peddlerPack],
   /** Last before the START menu entry. */
   last: [damageNumbers],
 } satisfies Record<string, readonly LoaderFeature[]>;
@@ -240,6 +246,7 @@ const MENU_FEATURES = {
   middle: [
     questEnd,
     endlessHunt,
+    overrun,
     weaponTree,
     newGear,
     improvePips,
@@ -257,7 +264,7 @@ const MENU_FEATURES = {
     intro,
   ],
   /** After them, but for the Guild perks' report, which is last. */
-  last: [hallMeals, hallSmithy, stayInBed, chefBubbles, bestiary],
+  last: [hallMeals, hallSmithy, stayInBed, chefBubbles, merchantGear, bestiary],
 } satisfies Record<string, readonly LoaderFeature[]>;
 type MenuGroup = keyof typeof MENU_FEATURES;
 
@@ -286,6 +293,8 @@ export interface ModsOptions {
   pactTest?: boolean;
   /** For testing in game: the endless hunts are first on the Village Chief's 6★ board (easier to reach than the Guild's), roll their rewards four times and every monster's once. */
   endlessTest?: boolean;
+  /** For testing in game: Snappy Litter! is first on the Village Chief's 6★ board. */
+  overrunTest?: boolean;
   /** A randomizer's own late patches (randomfu's guides), run before the area map, paint, Monster List and button icons. */
   late?: () => Report[];
 }
@@ -347,6 +356,7 @@ export function applyMods(
   // Whether the Hunter's Pact went in, for its test note.
   let pactIn = false;
   let endlessIn = false;
+  let overrunIn = false;
   // Whether aggression's shorter pauses went in with the blob, or why not.
   let pausesWhy: string | null = "the code loader didn't go in";
   // Why its quicker recoveries didn't go in where the shorter pauses did.
@@ -392,6 +402,7 @@ export function applyMods(
         box: externs.rf_box ?? 0,
         reports,
         endlessTest: options.endlessTest ?? false,
+        overrunTest: options.overrunTest ?? false,
       });
       if (typeof part === "string") {
         if (isOn(feature)) reports.push(notApplied(feature.title, part));
@@ -522,6 +533,18 @@ export function applyMods(
         scent = found;
       }
     }
+    // Dung Bombs drive monsters off: scent's call, found the same way.
+    let dung: ScentSites | null = null;
+    if (settings["monsterAi.dung"]) {
+      const found = typeof sites === "string" ? sites : findScentSites(game.gameTask);
+      if (typeof found === "string")
+        reports.push(notApplied("Dung Bombs drive monsters off", found));
+      else {
+        objects.push(...dungObjects());
+        Object.assign(externs, found.externs);
+        dung = found;
+      }
+    }
     if (motionTails) data.rf_motion_tails = encodeMotionTails();
     // Poogie only needs the pad hook, so it doesn't wait on the HUD and reward code matching.
     const hookSites =
@@ -610,6 +633,10 @@ export function applyMods(
       }
     }
     addMenuFeatures("middle");
+    if (menuParts.has(overrun)) {
+      externs.rf_overrun_test = options.overrunTest ? 2 : 1;
+      overrunIn = true;
+    }
     if (menuParts.has(endlessHunt)) {
       externs.rf_endless_test = options.endlessTest ? 2 : 1;
       endlessIn = true;
@@ -665,6 +692,7 @@ export function applyMods(
         elites ||
         aggressionIdle ||
         scent ||
+        dung ||
         luck ||
         keys ||
         camera ||
@@ -695,6 +723,8 @@ export function applyMods(
       addCalls(stayInBed);
       // chef-bubble.c knows its call by its target.
       addCalls(chefBubbles);
+      // merchant-gear.c knows its calls by their targets.
+      addCalls(merchantGear);
       addCalls(harvestAll);
       addCalls(bulkCombine);
       // weapon-tree.c knows its calls by their target.
@@ -810,12 +840,12 @@ export function applyMods(
               ...(shareCapPick ? [] : [rewardColors.calls.capPick]),
             ]
           : [];
-        // scent.c knows its call by its target.
+        // scent.c and dung.c know their call, which they share, by its target.
         const allCalls = [
           ...menuCalls,
           ...(withRatio ? ratio!.calls : []),
           ...rewardCalls,
-          ...(scent?.calls ?? []),
+          ...((scent ?? dung)?.calls ?? []),
         ];
         return addCodeLoader(game.eboot, game.gameSub, edits, {
           // Elites and the pact both bring the shared monster boosts: link them once.
@@ -907,6 +937,12 @@ export function applyMods(
         }
       }
       if (aggressionIdle && loader.applied) pausesWhy = null;
+      if (dung)
+        reports.push(
+          loader.applied
+            ? dungReport()
+            : notApplied("Dung Bombs drive monsters off", "the code loader didn't go in"),
+        );
       if (scent)
         reports.push(
           loader.applied
@@ -1099,6 +1135,11 @@ export function applyMods(
   if (options.endlessTest && endlessIn) {
     testing.push(
       "Endless test: the endless hunts are first on the Village Chief's 6★ board and roll their rewards four times, and every monster's once. This disc is not for play.",
+    );
+  }
+  if (options.overrunTest && overrunIn) {
+    testing.push(
+      "Snappy Litter! test: the quest is first on the Village Chief's 6★ board. This disc is not for play.",
     );
   }
   if (pactIn && options.pactTest) {

@@ -156,6 +156,42 @@ FUC discs. That the AI stays in it, and goes back to the fight after, was
 checked by running the EU disc's AI code with the blob, not in a test (the
 tests have no game data).
 
+## Dung Bombs drive monsters off
+
+**Dung Bombs drive monsters off** (`monsterAi.dung`, `src/patches/dung.ts`
+and `blob/dung.c`) has a large monster caught in a Dung Bomb's cloud leave
+the area, whether or not it has noticed anyone. It's blob code.
+
+- It loses every hunter and sets off for another area, in a few seconds to
+  about 20 (some up to 40 while unaware). A hunter who hits it is found
+  again. If it can't get out (Plesioth in its lake, say), it gives up after
+  45 seconds.
+- It works on every large monster that moves between areas. Not in the
+  arenas (Fortress, Castle Schrade, the Arenas, Battleground, Moat Arena,
+  the Peak), nor on Fatalis, Lao-Shan Lung, Shen Gaoren, Yama Tsukami,
+  Akantor, Ukanlos, King Shakalaka or the Vespoid Queen.
+- With [Khezu hunts by scent](#khezu-hunts-by-scent) on, the Khezus keep
+  that option's Dung Bomb.
+
+What the game does (EU disc; `docs/monster-ai.md`, "Senses"): only the
+Rathians, Rathaloses, Kut-Kus and Gypceroses test for the cloud, and act on
+it only while unaware (`+0x4B9`), by running the flight at their AI root's
+`+0x38`. A monster that has noticed a hunter never leaves for dung.
+
+The blob takes the same call as scent. While a monster is repelled it clears
+the hunters it senses and zeroes its time in the area (`+0x550`), and once,
+after any reaction, it sends the AI to state 2 of the root's first table,
+where it decides what to do next. Doing that again whenever it went back to
+the fight kept Diablos, Rajang and Copper Blangonga from ever leaving: their
+state 2 starts a fight, and they leave from further on.
+
+That large monsters then change area on the multi-area maps the quests put
+them on, apart from some that stay put on certain maps even without a fight
+(Plesioth and Basarios, say), was checked by running the EU disc's AI code
+with the blob, actions ending at once or after 1.5 seconds, not in a test
+(the tests have no game data). In the same runs without a bomb, most never
+left a fight.
+
 ## Elite monsters
 
 `elites.enabled` makes some large monsters elites, in the spirit of

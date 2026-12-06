@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { QUEST_HUB_SLUGS, type QuestHubSlug } from "@/lib/quests";
 import { getQuestSummaries, getQuestSummary } from "@/lib/quests-data";
+import { pageMetadata, questDescription } from "@/lib/seo";
 import QuestDetailClient from "./QuestDetailClient";
 
 interface Props {
@@ -15,10 +16,12 @@ export function generateStaticParams() {
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { hub, id } = await params;
   const quest = getQuestSummary(hub, Number(id));
-  return {
-    title: quest ? `${quest.title} — MHFU Blacksmith` : "Quest",
-    description: quest?.goal?.replace(/\s+/g, " ") ?? undefined,
-  };
+  if (!quest) return {};
+  return pageMetadata({
+    title: quest.title,
+    description: questDescription(quest),
+    path: `/quests/${hub}/${id}/`,
+  });
 }
 
 export default async function QuestDetailPage({ params }: Props) {

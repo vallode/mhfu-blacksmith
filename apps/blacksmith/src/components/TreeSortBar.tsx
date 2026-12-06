@@ -182,7 +182,7 @@ function SortMenu({
                   {...props}
                   href={href}
                   prefetch={false}
-                  onClick={(event) => {
+                  onClick={(event: React.MouseEvent<HTMLAnchorElement>) => {
                     // Opening it in a new tab leaves this page as it is.
                     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
                     setCursor(i);
