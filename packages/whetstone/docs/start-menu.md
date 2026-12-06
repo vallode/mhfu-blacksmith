@@ -21,7 +21,7 @@ lasts across saves and holds over the disc's mode, on discs from other seeds
 too (`monster_hp`, `damage_numbers`, `hitboxes`, `camera_aspect`,
 `camera_fov`, `camera_distance`, `camera_tilt`,
 `camera_target`, `camera_mark`, `photo_mode`, `helmet`, `silhouette`,
-`area_exits` and `sharpness_edge` in `struct rf_save_data`).
+`left_handed`, `area_exits` and `sharpness_edge` in `struct rf_save_data`).
 Other Modifications can add their settings to the same window
 (`rf_add_setting`, `blob/menu.c`).
 

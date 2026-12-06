@@ -30,6 +30,7 @@ import { SILHOUETTE_OBJECTS } from "../blob/silhouette-object.js";
 import type { LoaderCall, LoaderFeature } from "../mods.js";
 import type { WhetstoneSettings } from "../settings.js";
 import { PROJECTION_SIGNATURE, findRendererGlobal } from "./hitboxes.js";
+import { prepareIntro } from "./intro.js";
 import { codeSegment, findUnique, hiLo, jalsTo, maskImmediates } from "./mips.js";
 
 export type Silhouette = WhetstoneSettings["hud.silhouette"];
@@ -82,6 +83,7 @@ export interface SilhouetteSites {
 export function prepareSilhouette(
   vanillaEboot: Buffer,
   setting: Silhouette,
+  leftHanded = false,
 ): SilhouetteSites | string {
   const segment = codeSegment(vanillaEboot);
   if (!segment) return "the EBOOT isn't an ELF";
@@ -123,6 +125,8 @@ export function prepareSilhouette(
       rf_silhouette_draw: draw,
       // The choice, + 1: an extern's address is never 0 (`blob/silhouette.c`).
       rf_silhouette_mode: SILHOUETTES.indexOf(setting) + 1,
+      // The hand, right 0 or left 1, + 1.
+      rf_silhouette_hand: leftHanded ? 2 : 1,
     },
     calls: [{ call: calls[0]!, target: draw }],
   };
@@ -132,25 +136,43 @@ export const silhouetteObjects = () => decodeObjects(SILHOUETTE_OBJECTS);
 
 export const silhouette: LoaderFeature = {
   title: "Hunter silhouette",
-  on: (settings) => settings["hud.silhouette"] !== "off",
+  on: (settings) => settings["hud.silhouette"] !== "off" || settings["hunter.leftHanded"],
   inGame: true,
-  prepare: ({ game, settings }) => {
+  prepare: ({ game, settings, sites, menus }) => {
     const setting = settings["hud.silhouette"];
-    const found = prepareSilhouette(game.eboot!, setting);
+    const leftHanded = settings["hunter.leftHanded"];
+    const found = prepareSilhouette(game.eboot!, setting, leftHanded);
     if (typeof found === "string") return found;
+    // Left-handed in town: the town HUD's draw gives the hunter, as the welcome window finds it
+    // (its call, with its site, so it works whichever of the two takes the call first). Without
+    // it the town's hunter is as the game draws them.
+    const town = typeof sites === "string" ? undefined : prepareIntro(game.eboot!, sites, menus);
+    const townCall = typeof town === "string" ? undefined : town?.calls[0];
     return {
       ...found,
+      externs: { ...found.externs, rf_silhouette_town: townCall?.target ?? 1 },
+      calls: townCall ? [...found.calls, townCall] : found.calls,
       objects: silhouetteObjects(),
-      ...(setting !== "off" && {
-        report: {
-          title: "Hunter silhouette",
-          notes: [
-            `Where something solid hides your hunter in a quest, they show faintly in ${setting}; START → Whetstone → Hunter silhouette changes the colour or turns it off.`,
-          ],
-          lines: [],
-          summary: `Hunter silhouette: ${setting} (change it in game)`,
-        },
-      }),
+      report: {
+        title: leftHanded && setting === "off" ? "Left-handed" : "Hunter silhouette",
+        notes: [
+          ...(setting === "off"
+            ? []
+            : [
+                `Where something solid hides your hunter in a quest, they show faintly in ${setting}; START → Whetstone → Hunter silhouette changes the colour or turns it off.`,
+              ]),
+          ...(leftHanded
+            ? [
+                "Your hunter is left-handed, mirrored left to right; START → Whetstone → Hunter hand changes it.",
+              ]
+            : []),
+        ],
+        lines: [],
+        summary: [
+          ...(setting === "off" ? [] : [`Hunter silhouette: ${setting} (change it in game)`]),
+          ...(leftHanded ? ["Left-handed hunter (change it in game)"] : []),
+        ].join("; "),
+      },
     };
   },
 };
