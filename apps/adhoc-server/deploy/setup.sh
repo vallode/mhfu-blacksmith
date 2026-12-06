@@ -12,7 +12,8 @@
 # It installs Node and curl from the system's packages, makes two users
 # (adhoc runs the server and owns nothing; deploy receives releases and can
 # only run receive.sh, and restart the service through sudo), installs the
-# systemd unit, and opens 27312 and 27313 in ufw if ufw is on.
+# systemd unit, lets deploy log in if sshd has an AllowUsers list, and opens
+# 27312 and 27313 in ufw if ufw is on.
 set -eu
 
 KEY="${1:-}"
@@ -54,6 +55,21 @@ install -d -o deploy -g deploy -m 700 /home/deploy/.ssh
 printf 'command="/usr/local/bin/adhoc-server-receive",restrict %s\n' "$KEY" > /home/deploy/.ssh/authorized_keys
 chown deploy:deploy /home/deploy/.ssh/authorized_keys
 chmod 600 /home/deploy/.ssh/authorized_keys
+
+# If sshd only lets some users in (AllowUsers), let deploy in too: AllowUsers
+# lines add up, wherever they are. Without any, everyone may log in already,
+# and adding one would shut the others out.
+dropin=/etc/ssh/sshd_config.d/adhoc-server.conf
+if sshd -T 2> /dev/null | grep -qi '^allowusers ' && ! sshd -T 2> /dev/null | grep -qix 'allowusers deploy'; then
+  echo 'AllowUsers deploy' > "$dropin"
+  if sshd -t; then
+    systemctl reload ssh 2> /dev/null || systemctl reload sshd
+  else
+    rm -f "$dropin"
+    echo "sshd didn't accept $dropin; left it out" >&2
+    exit 1
+  fi
+fi
 
 systemctl daemon-reload
 systemctl enable adhoc-server

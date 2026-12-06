@@ -10,7 +10,7 @@
  * dist/server.mjs) under plain Node 18 or later; see deploy/.
  *
  * Settings come from the environment:
- *   HOST              address to listen on (default 0.0.0.0)
+ *   HOST              address to listen on (default ::, which takes IPv4 too)
  *   CTL_PORT          PRO ad hoc control port (default 27312)
  *   PO_PORT           aemu_postoffice relay port (default 27313)
  *   STATS_HOST        stats address (default 127.0.0.1)
@@ -134,7 +134,7 @@ function fromEnv(): ServerOptions {
   const env = process.env;
   const nearest = Number(env.INTEREST_NEAREST ?? 0);
   return {
-    host: env.HOST ?? "0.0.0.0",
+    host: env.HOST ?? "::",
     ctlPort: Number(env.CTL_PORT ?? 27312),
     poPort: Number(env.PO_PORT ?? 27313),
     statsHost: env.STATS_HOST ?? "127.0.0.1",

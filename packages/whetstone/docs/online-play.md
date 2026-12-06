@@ -14,7 +14,7 @@ in, join a group, learn who's in it) and, in relay mode, aemu_postoffice (TCP
 matters. Stock PPSSPP has relay mode from 1.20.
 
 `apps/adhoc-server` is both, as one Node process, on a Hetzner CX33. Players
-use any PPSSPP from 1.20 on, with the server's host name added as an ad hoc
+use any PPSSPP from 1.20 on, with `adhoc.vallode.com` added as an ad hoc
 server with relay mode ticked; no special build. MHFU's EU, US and JP codes
 share groups, so EU, US, JP and FUC players meet.
 
@@ -31,5 +31,5 @@ around the clock would go over, at €1 a TB.
 
 ## Pointing PPSSPP at it
 
-Settings › Networking: turn networking on, add the server's host with **Relay
-server mode** ticked and pick it, and set a nickname.
+Settings › Networking: turn networking on, add `adhoc.vallode.com` as an ad
+hoc server with **Relay server mode** ticked and pick it, and set a nickname.

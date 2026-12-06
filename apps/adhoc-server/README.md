@@ -37,9 +37,9 @@ listeners around it (`test/server.test.ts` runs two clients through it).
 In PPSSPP 1.20 or later, Settings › Networking:
 
 1. Turn on networking (WLAN).
-2. Change the ad hoc server: add the server's host name with **Relay server
-   mode** ticked, and pick it. (Or type the host and set the relay setting to
-   always on.)
+2. Change the ad hoc server: add `adhoc.vallode.com` with **Relay server
+   mode** ticked, and pick it. (Or type it as the server and set the relay
+   setting to always on.)
 3. Pick a nickname.
 
 Relay mode matters: without it PPSSPP sends the game's packets straight to
@@ -51,7 +51,7 @@ the other players, which most home routers stop.
 pnpm --filter adhoc-server start
 ```
 
-listens on 0.0.0.0:27312 and 27313 (`HOST`, `CTL_PORT`, `PO_PORT` change
+listens on 27312 and 27313, IPv4 and IPv6 (`HOST`, `CTL_PORT`, `PO_PORT` change
 that). Point PPSSPP at `127.0.0.1` with relay mode on. To load it without
 PPSSPP:
 
@@ -66,7 +66,8 @@ counters and CPU.
 
 ## Deploy
 
-Nothing is deployed yet. Once set up, every push to main that changes
+It runs on the Hetzner CX33 at `adhoc.vallode.com`, as a systemd service
+beside the machine's Dokku, which it doesn't touch. Every push to main that changes
 `apps/adhoc-server` deploys itself
 (`.github/workflows/adhoc-server-deploy.yml`; Actions › Deploy the ad hoc
 server › Run workflow does it on demand). The job tests the server, bundles it
@@ -93,11 +94,13 @@ a user that owns nothing.
 
 2. Set up the CX33 (Ubuntu 22.04 or later, or Debian 12), as root. It installs
    Node and curl from the system's packages, the users, the systemd unit and
-   the key, and prints the machine's host key:
+   the key; if sshd only lets listed users in (`AllowUsers`, as on the CX33),
+   it adds `deploy` to the list; and it prints the machine's host key. With
+   root logins off, through sudo:
 
    ```bash
-   scp -r apps/adhoc-server/deploy root@<server>:adhoc-deploy
-   ssh root@<server> sh adhoc-deploy/setup.sh "$(cat adhoc-server-deploy.pub)"
+   scp -r apps/adhoc-server/deploy <you>@<server>:adhoc-deploy
+   ssh -t <you>@<server> "sudo sh adhoc-deploy/setup.sh '$(cat adhoc-server-deploy.pub)'"
    ```
 
 3. In GitHub, Settings › Environments, make an environment named
@@ -108,13 +111,14 @@ a user that owns nothing.
    Then delete the private key from your machine.
 4. Open TCP 27312 and 27313 in the Hetzner Cloud firewall, if it has one
    (setup.sh opens them in `ufw` if that's on). Keep 8888 closed:
-   `ssh -L 8888:127.0.0.1:8888 root@<server>` reads the stats.
+   `ssh -L 8888:127.0.0.1:8888 <you>@<server>` reads the stats.
 5. Run the workflow once (Actions › Deploy the ad hoc server › Run workflow).
-6. Give it a name: an `A` record such as `adhoc.<domain>` to the server's IP.
-   On Cloudflare DNS it must be **DNS only** (grey cloud): Cloudflare's proxy
+6. Give it a name: `adhoc.vallode.com` has an `A` record to the server's IPv4
+   and an `AAAA` to its IPv6 (Hetzner's `/64` with `::1` on the end). On
+   Cloudflare DNS they must be **DNS only** (grey cloud): Cloudflare's proxy
    carries HTTP, not these ports.
-7. Check from another machine: `nc -vz adhoc.<domain> 27312`, then two PPSSPPs
-   on different networks joining the village.
+7. Check from another machine: `nc -vz adhoc.vallode.com 27312` (and with
+   `-6`), then two PPSSPPs on different networks joining the village.
 
 Settings such as `INTEREST_NEAREST=16` go in `/etc/adhoc-server.env` on the
 server, then `systemctl restart adhoc-server`. `journalctl -u adhoc-server`
