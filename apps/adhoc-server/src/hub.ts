@@ -1,18 +1,17 @@
 /**
- * The gateway's core: one game's ad hoc server and relay, over connections
- * that each carry one of PPSSPP's streams (see protocol.ts). It knows nothing
- * of WebSockets or Durable Objects: gateway.ts feeds it messages, and the
- * tests feed it bytes.
+ * The server's core: the PRO ad hoc server and aemu_postoffice relay, over
+ * connections that each carry one of PPSSPP's streams (see protocol.ts). It
+ * knows nothing of sockets: server.ts feeds it what each TCP connection
+ * reads, and the tests feed it bytes.
  *
- * What it adds to a stock PRO server + aemu_postoffice pair:
- * - Fan-out: a PDP datagram sent to the broadcast MAC (ff:ff:ff:ff:ff:ff)
- *   goes to everyone else in the sender's group who has that port open. A
- *   stock PPSSPP sends a broadcast as one datagram per peer; the fork's
- *   WebSocket transport sends it once.
+ * Groups belong to a game (protocol.ts's gameKey: MHFU's EU, US and JP codes
+ * are one game), as on a stock PRO server. What it adds to a stock pair:
  * - Interest (optional): Whetstone's village ghost packets go to each player
  *   at full rate only from its nearest peers; the rest at most every so often.
- * - Batching (optional): what a connection is sent within flushMs goes out as
- *   one message.
+ * - Batching: what a connection is sent within flushMs goes out in one write.
+ * - A PDP datagram sent to the broadcast MAC (ff:ff:ff:ff:ff:ff) goes to
+ *   everyone else in the sender's group with that port open. PPSSPP sends a
+ *   broadcast as a copy per peer, so this only matters to other clients.
  */
 
 import {
@@ -47,27 +46,15 @@ import {
   pdpHeader,
   ptpConnectPacket,
   scanPacket,
+  gameKey,
 } from "./protocol.js";
 import { type Ghost, readGhost, ghostSignature } from "./ghost.js";
 
 /** One connection's transport, as the hub sees it. */
 export interface Link {
   send(data: Uint8Array): void;
-  close(code: number, reason: string): void;
-  /** Keeps what the hub needs to rebuild this connection after the object sleeps. */
-  save(state: Saved): void;
+  close(reason: string): void;
 }
-
-export type Saved =
-  | { kind: "ctl"; mac?: string; name?: string; product?: string; ip?: number; group?: string }
-  | {
-      kind: "po";
-      mode: PoMode;
-      mac?: string;
-      port?: number;
-      dmac?: string;
-      dport?: number;
-    };
 
 type PoMode = "init" | "pdp" | "listen" | "connect" | "ptp";
 
@@ -96,6 +83,8 @@ export interface Counters {
 }
 
 interface Group {
+  key: string;
+  game: string;
   name: Uint8Array;
   text: string;
   bssid: Uint8Array;
@@ -174,48 +163,7 @@ export class Hub {
   }
 
   open(kind: "ctl" | "po", link: Link): void {
-    const conn = new Conn(kind, link);
-    this.conns.set(link, conn);
-    link.save(kind === "ctl" ? { kind } : { kind, mode: "init" });
-  }
-
-  /** Rebuilds a connection the object had before it slept. */
-  restore(link: Link, saved: Saved): void {
-    const conn = new Conn(saved.kind, link);
-    this.conns.set(link, conn);
-    if (saved.kind === "ctl") {
-      if (!saved.mac || !saved.name || !saved.product) return;
-      this.login(conn, saved.mac, hexBytes(saved.name), saved.product, saved.ip);
-      if (saved.group) this.join(conn, saved.group, false);
-      return;
-    }
-    conn.mode = saved.mode;
-    if (saved.mode === "init" || !saved.mac) return;
-    conn.mac = saved.mac;
-    conn.macRaw = macBytes(saved.mac);
-    conn.port = saved.port ?? 0;
-    conn.dmac = saved.dmac;
-    conn.dport = saved.dport ?? 0;
-    const key = `${conn.mac}:${conn.port}`;
-    if (conn.mode === "pdp") this.pdps.set(key, conn);
-    else if (conn.mode === "listen") this.listeners.set(key, conn);
-    else if (conn.mode === "connect") this.connects.set(this.connectKey(conn), conn);
-    else if (conn.mode === "ptp") {
-      // Either end of a pair: find the other by its keys.
-      for (const other of this.conns.values()) {
-        if (
-          other !== conn &&
-          other.mode === "ptp" &&
-          other.mac === conn.dmac &&
-          other.port === conn.dport &&
-          other.dmac === conn.mac &&
-          other.dport === conn.port
-        ) {
-          conn.peer = other;
-          other.peer = conn;
-        }
-      }
-    }
+    this.conns.set(link, new Conn(kind, link));
   }
 
   data(link: Link, data: Uint8Array): void {
@@ -265,7 +213,6 @@ export class Hub {
             return this.kick(conn, "bad login");
           }
           this.login(conn, mac, name, product);
-          this.saveCtl(conn);
           break;
         }
         case OPCODE_CONNECT: {
@@ -278,19 +225,19 @@ export class Hub {
             if (!ok) return this.kick(conn, "bad group name");
           }
           if (conn.group) return this.kick(conn, "already in a group");
-          this.join(conn, fieldText(packet, 1, GROUP_LEN), true);
-          this.saveCtl(conn);
+          this.join(conn, fieldText(packet, 1, GROUP_LEN));
           break;
         }
         case OPCODE_DISCONNECT:
           if (!conn.group) return this.kick(conn, "not in a group");
           this.leave(conn);
-          this.saveCtl(conn);
           break;
         case OPCODE_SCAN:
           if (conn.group) return this.kick(conn, "scan in a group");
-          for (const group of this.groups.values())
-            this.queue(conn, scanPacket(group.name, group.bssid));
+          for (const group of this.groups.values()) {
+            if (group.game === gameKey(conn.product!))
+              this.queue(conn, scanPacket(group.name, group.bssid));
+          }
           this.queue(conn, Uint8Array.of(OPCODE_SCAN_COMPLETE));
           break;
         case OPCODE_CHAT:
@@ -306,34 +253,33 @@ export class Hub {
     }
   }
 
-  private login(conn: Conn, mac: string, name: Uint8Array, product: string, ip?: number): void {
+  private login(conn: Conn, mac: string, name: Uint8Array, product: string): void {
     conn.mac = mac;
     conn.macRaw = macBytes(mac);
     conn.name = name;
     conn.product = product;
-    conn.ip = ip ?? 0x0a000000 | this.nextIp++;
-    this.nextIp = Math.max(this.nextIp, (conn.ip & 0xffffff) + 1);
+    conn.ip = 0x0a000000 | (this.nextIp++ & 0xffffff);
     // A stock server keeps both and warns; the newer login is the one that's reachable.
     this.users.set(mac, conn);
   }
 
-  private join(conn: Conn, text: string, announce: boolean): void {
-    let group = this.groups.get(text);
+  private join(conn: Conn, text: string): void {
+    const game = gameKey(conn.product!);
+    const key = `${game}/${text}`;
+    let group = this.groups.get(key);
     if (!group) {
       const name = new Uint8Array(GROUP_LEN);
       name.set(new TextEncoder().encode(text).subarray(0, GROUP_LEN));
-      group = { name, text, bssid: groupBssid(text), members: new Set() };
-      this.groups.set(text, group);
+      group = { key, game, name, text, bssid: groupBssid(key), members: new Set() };
+      this.groups.set(key, group);
     }
-    if (announce) {
-      for (const peer of group.members) {
-        this.queue(peer, connectPacket(conn.name!, conn.macRaw!, conn.ip));
-        this.queue(conn, connectPacket(peer.name!, peer.macRaw!, peer.ip));
-      }
+    for (const peer of group.members) {
+      this.queue(peer, connectPacket(conn.name!, conn.macRaw!, conn.ip));
+      this.queue(conn, connectPacket(peer.name!, peer.macRaw!, peer.ip));
     }
     group.members.add(conn);
     conn.group = group;
-    if (announce) this.queue(conn, bssidPacket(group.bssid));
+    this.queue(conn, bssidPacket(group.bssid));
   }
 
   private leave(conn: Conn): void {
@@ -342,18 +288,7 @@ export class Hub {
     group.members.delete(conn);
     conn.group = undefined;
     for (const peer of group.members) this.queue(peer, disconnectPacket(conn.ip));
-    if (group.members.size === 0) this.groups.delete(group.text);
-  }
-
-  private saveCtl(conn: Conn): void {
-    conn.link.save({
-      kind: "ctl",
-      mac: conn.mac,
-      name: conn.name && bytesHex(conn.name.subarray(0, conn.name.indexOf(0) + 1 || undefined)),
-      product: conn.product,
-      ip: conn.ip,
-      group: conn.group?.text,
-    });
+    if (group.members.size === 0) this.groups.delete(group.key);
   }
 
   // aemu_postoffice's relay protocol.
@@ -391,7 +326,6 @@ export class Hub {
         default:
           return this.kick(conn, `bad init type ${type}`);
       }
-      this.savePo(conn);
     }
     if (conn.mode === "pdp") this.pdp(conn);
     else if (conn.mode === "ptp" && conn.peer && conn.inbuf.length) {
@@ -423,7 +357,6 @@ export class Hub {
       return this.kick(conn, "no listener");
     }
     this.replace(this.connects, this.connectKey(conn), conn);
-    this.savePo(conn);
     this.queue(listener, ptpConnectPacket(conn.macRaw!, conn.port));
     conn.timer = this.setTimer(() => {
       if (conn.mode === "connect") this.kick(conn, "not accepted");
@@ -442,23 +375,11 @@ export class Hub {
     other.peer = conn;
     this.queue(other, ptpConnectPacket(conn.macRaw!, conn.port));
     this.queue(conn, ptpConnectPacket(other.macRaw!, other.port));
-    this.savePo(other);
     // What the connecting end sent before it was accepted.
     if (other.inbuf.length) {
       this.queue(conn, other.inbuf);
       other.inbuf = EMPTY;
     }
-  }
-
-  private savePo(conn: Conn): void {
-    conn.link.save({
-      kind: "po",
-      mode: conn.mode,
-      mac: conn.mac,
-      port: conn.port,
-      dmac: conn.dmac,
-      dport: conn.dport,
-    });
   }
 
   private pdp(conn: Conn): void {
@@ -591,7 +512,7 @@ export class Hub {
     this.flush(conn);
     this.drop(conn);
     try {
-      conn.link.close(1008, reason.slice(0, 120));
+      conn.link.close(reason);
     } catch {
       // Already gone.
     }
@@ -648,20 +569,9 @@ export class Hub {
       at: this.now(),
       connections: this.conns.size,
       users: this.users.size,
-      groups: [...this.groups.values()].map((g) => ({ name: g.text, members: g.members.size })),
+      groups: [...this.groups.values()].map((g) => ({ name: g.key, members: g.members.size })),
       totals: { ...this.totals },
       clients,
     };
   }
-}
-
-function bytesHex(bytes: Uint8Array): string {
-  return [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-function hexBytes(hex: string): Uint8Array {
-  const out = new Uint8Array(NICKNAME_LEN);
-  for (let k = 0; k * 2 < hex.length && k < NICKNAME_LEN; k++)
-    out[k] = parseInt(hex.slice(k * 2, k * 2 + 2), 16);
-  return out;
 }

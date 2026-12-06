@@ -1,0 +1,145 @@
+/**
+ * The ad hoc server as a Node process: a PRO ad hoc server on TCP 27312 and
+ * an aemu_postoffice relay on TCP 27313, which is what PPSSPP 1.20 and later
+ * talk to with relay mode on. Both feed one Hub (hub.ts). Its counters are
+ * served as JSON on 127.0.0.1:8888/stats.
+ *
+ *   pnpm --filter adhoc-server start
+ *
+ * Settings come from the environment:
+ *   HOST              address to listen on (default 0.0.0.0)
+ *   CTL_PORT          PRO ad hoc control port (default 27312)
+ *   PO_PORT           aemu_postoffice relay port (default 27313)
+ *   STATS_HOST        stats address (default 127.0.0.1)
+ *   STATS_PORT        stats port (default 8888; 0 turns it off)
+ *   FLUSH_MS          batch what a connection is sent for this many ms (default 2; 0: each at once)
+ *   INTEREST_NEAREST  village ghost interest: full rate from the nearest N peers (default 0: off)
+ *   INTEREST_FAR_MS   ... and a packet every this many ms from the others (default 500)
+ */
+
+import http from "node:http";
+import net from "node:net";
+import { pathToFileURL } from "node:url";
+import { Hub, type HubOptions, type Link } from "./hub.js";
+
+export interface ServerOptions extends HubOptions {
+  host: string;
+  ctlPort: number;
+  poPort: number;
+  statsHost: string;
+  /** Undefined: no stats; 0: any free port. */
+  statsPort?: number;
+}
+
+export interface Server {
+  hub: Hub;
+  ctlPort: number;
+  poPort: number;
+  statsPort: number;
+  close(): Promise<void>;
+}
+
+/** A control connection that says nothing for this long is dropped (PPSSPP pings every few seconds). */
+const CTL_IDLE_MS = 60_000;
+/** A connection that won't read what it's sent is dropped past this much. */
+const OUT_LIMIT = 1 << 20;
+
+export async function startServer(options: ServerOptions): Promise<Server> {
+  const hub = new Hub(options);
+  const sockets = new Set<net.Socket>();
+
+  const accept = (kind: "ctl" | "po") => (socket: net.Socket) => {
+    sockets.add(socket);
+    socket.setNoDelay(true);
+    socket.setKeepAlive(true, 30_000);
+    if (kind === "ctl") socket.setTimeout(CTL_IDLE_MS, () => socket.destroy());
+    const link: Link = {
+      send(data) {
+        if (socket.writableLength > OUT_LIMIT) {
+          socket.destroy();
+          return;
+        }
+        socket.write(data);
+      },
+      close() {
+        socket.end();
+        socket.destroySoon();
+      },
+    };
+    hub.open(kind, link);
+    socket.on("data", (chunk) => hub.data(link, chunk));
+    socket.on("error", () => {});
+    socket.on("close", () => {
+      sockets.delete(socket);
+      hub.closed(link);
+    });
+  };
+
+  const listen = (server: net.Server | http.Server, port: number, host: string) =>
+    new Promise<number>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(port, host, () => resolve((server.address() as net.AddressInfo).port));
+    });
+
+  const ctl = net.createServer(accept("ctl"));
+  const po = net.createServer(accept("po"));
+  const ctlPort = await listen(ctl, options.ctlPort, options.host);
+  const poPort = await listen(po, options.poPort, options.host);
+
+  let stats: http.Server | undefined;
+  let statsPort = 0;
+  if (options.statsPort !== undefined) {
+    stats = http.createServer((req, res) => {
+      if (req.url !== "/stats") {
+        res.writeHead(404).end();
+        return;
+      }
+      res.setHeader("Content-Type", "application/json");
+      res.end(
+        JSON.stringify({ ...hub.stats(), cpu: process.cpuUsage(), rss: process.memoryUsage.rss() }),
+      );
+    });
+    statsPort = await listen(stats, options.statsPort, options.statsHost);
+  }
+
+  return {
+    hub,
+    ctlPort,
+    poPort,
+    statsPort,
+    async close() {
+      for (const socket of sockets) socket.destroy();
+      await Promise.all(
+        [ctl, po, stats].map(
+          (s) => new Promise<void>((resolve) => (s ? s.close(() => resolve()) : resolve())),
+        ),
+      );
+    },
+  };
+}
+
+function fromEnv(): ServerOptions {
+  const env = process.env;
+  const nearest = Number(env.INTEREST_NEAREST ?? 0);
+  return {
+    host: env.HOST ?? "0.0.0.0",
+    ctlPort: Number(env.CTL_PORT ?? 27312),
+    poPort: Number(env.PO_PORT ?? 27313),
+    statsHost: env.STATS_HOST ?? "127.0.0.1",
+    statsPort: env.STATS_PORT === "0" ? undefined : Number(env.STATS_PORT ?? 8888),
+    flushMs: Number(env.FLUSH_MS ?? 2),
+    interest: nearest > 0 ? { nearest, farEveryMs: Number(env.INTEREST_FAR_MS ?? 500) } : undefined,
+  };
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+  const options = fromEnv();
+  const server = await startServer(options);
+  console.log(
+    `ad hoc server on ${options.host}: control ${server.ctlPort}, relay ${server.poPort}` +
+      (server.statsPort ? `; stats on http://${options.statsHost}:${server.statsPort}/stats` : ""),
+  );
+  for (const signal of ["SIGINT", "SIGTERM"] as const) {
+    process.on(signal, () => void server.close().then(() => process.exit(0)));
+  }
+}

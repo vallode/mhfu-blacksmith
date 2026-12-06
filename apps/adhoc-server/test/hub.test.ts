@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Hub, type Link, type Saved } from "../src/hub.js";
+import { Hub, type Link } from "../src/hub.js";
 import { ghostPacket } from "../src/ghost.js";
 import {
   INIT_PDP,
@@ -18,15 +18,11 @@ import {
 class FakeLink implements Link {
   got: Uint8Array[] = [];
   closedWith?: string;
-  saved?: Saved;
   send(data: Uint8Array) {
     this.got.push(data);
   }
-  close(_code: number, reason: string) {
+  close(reason: string) {
     this.closedWith = reason;
-  }
-  save(state: Saved) {
-    this.saved = state;
   }
   take(): Uint8Array {
     const all = Buffer.concat(this.got);
@@ -96,10 +92,10 @@ function datagrams(bytes: Uint8Array): [number, number, Uint8Array][] {
 
 const BROADCAST = new Uint8Array(6).fill(0xff);
 
-function player(hub: Hub, n: number, group = "POKKE", port = 20100) {
+function player(hub: Hub, n: number, group = "POKKE", port = 20100, product = "ULES01213") {
   const ctl = new FakeLink();
   hub.open("ctl", ctl);
-  hub.data(ctl, login(mac(n), `P${n}`));
+  hub.data(ctl, login(mac(n), `P${n}`, product));
   hub.data(ctl, connect(group));
   const po = new FakeLink();
   hub.open("po", po);
@@ -130,17 +126,29 @@ test("players in a group are told of each other, with the group's BSSID last", (
   assert.deepEqual(gone.subarray(1, 5), toA.subarray(135, 139));
 });
 
-test("a scan lists the game's groups, then completes", () => {
+test("a scan lists the game's groups only, then completes", () => {
   const hub = new Hub({ flushMs: 0 });
   player(hub, 1, "HALL01");
+  player(hub, 2, "OTHER", 20100, "ULUS10000");
   const ctl = new FakeLink();
   hub.open("ctl", ctl);
-  hub.data(ctl, login(mac(9), "Scanner"));
+  hub.data(ctl, login(mac(9), "Scanner", "ULJM05500")); // MHFU's JP code: the same game
   hub.data(ctl, Uint8Array.of(OPCODE_SCAN));
   const got = ctl.take();
   assert.equal(got[0], OPCODE_SCAN);
   assert.equal(new TextDecoder().decode(got.subarray(1, 7)), "HALL01");
   assert.equal(got[15], OPCODE_SCAN_COMPLETE);
+  assert.equal(got.length, 16);
+});
+
+test("a group of the same name in another game is another group", () => {
+  const hub = new Hub({ flushMs: 0 });
+  const a = player(hub, 1);
+  const b = player(hub, 2, "POKKE", 20100, "ULUS10000");
+  // Each hears only its own BSSID: neither is told of the other.
+  assert.equal(a.ctl.take().length, 7);
+  assert.equal(b.ctl.take().length, 7);
+  assert.equal(hub.stats().groups.length, 2);
 });
 
 test("a broadcast goes once to everyone else in the group with the port open", () => {
@@ -250,23 +258,6 @@ test("interest: far ghosts come through only every so often, or when they change
     datagrams(me.po.take()).map(([from]) => from),
     [3],
   );
-});
-
-test("a hub rebuilt from what it saved routes as before", () => {
-  const hub = new Hub({ flushMs: 0 });
-  const a = player(hub, 1);
-  const b = player(hub, 2);
-  const again = new Hub({ flushMs: 0 });
-  for (const link of [a.ctl, a.po, b.ctl, b.po]) again.restore(link, link.saved!);
-  b.po.take();
-  again.data(a.po, pdp(BROADCAST, 20100, Uint8Array.of(5)));
-  assert.deepEqual(datagrams(b.po.take()), [[1, 20100, Uint8Array.of(5)]]);
-  const c = player(again, 3);
-  const toC = c.ctl.take();
-  assert.equal(toC.filter((x, k) => k % 139 === 0 && x === OPCODE_CONNECT).length, 2);
-  // New logins don't reuse the restored ones' IPs.
-  const ips = new Set([a.ctl.saved, b.ctl.saved, c.ctl.saved].map((s) => (s as { ip: number }).ip));
-  assert.equal(ips.size, 3);
 });
 
 test("bad logins and protocol errors close the connection", () => {

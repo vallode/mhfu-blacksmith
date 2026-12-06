@@ -1,0 +1,23 @@
+# systemd unit for the ad hoc server. Install as /etc/systemd/system/adhoc-server.service
+# (see ../README.md, "Deploy"). It runs the checkout in /opt/mhfu as the adhoc user.
+[Unit]
+Description=Whetstone ad hoc server (PRO ad hoc + aemu_postoffice relay)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=adhoc
+WorkingDirectory=/opt/mhfu/apps/adhoc-server
+ExecStart=/opt/mhfu/apps/adhoc-server/node_modules/.bin/tsx src/server.ts
+Environment=NODE_ENV=production
+# Environment=INTEREST_NEAREST=16
+Restart=always
+RestartSec=2
+LimitNOFILE=65536
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

@@ -175,5 +175,5 @@ server could check, and a visible one (on the Guild Card, say) or a separate
 save folder hasn't been done. randomfu's FAQ (`apps/randomfu/faq.html`)
 asks players not to.
 
-How online play could come back, through a gateway only Whetstone players
-reach, is in [Online play through a gateway](online-gateway.md).
+How online play could come back, through a server only Whetstone players
+use, is in [Online play](online-play.md).

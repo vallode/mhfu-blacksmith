@@ -1,7 +1,7 @@
 /**
- * The two protocols PPSSPP speaks to an ad hoc server, as the gateway reads
- * and writes them. Both are byte streams (TCP on a stock server); here each
- * WebSocket carries one stream, split into messages anywhere.
+ * The two protocols PPSSPP speaks to an ad hoc server, as the server reads
+ * and writes them. Both are byte streams over TCP, read in whatever pieces
+ * they arrive.
  *
  * - The PRO ad hoc control protocol ("adhocctl", TCP 27312 on a stock
  *   server): log in with a MAC, nickname and product code, join a group, get
@@ -54,7 +54,7 @@ export const PDP_BLOCK_MAX = 10 * 1024;
 
 export const BROADCAST = "ffffffffffff";
 
-/** A MAC as 12 lowercase hex digits, the gateway's key for it. */
+/** A MAC as 12 lowercase hex digits, the server's key for it. */
 export function macKey(bytes: Uint8Array, at = 0): string {
   let s = "";
   for (let k = 0; k < 6; k++) s += bytes[at + k].toString(16).padStart(2, "0");
@@ -88,7 +88,7 @@ export function concat(parts: Uint8Array[], total?: number): Uint8Array {
 /**
  * S2C CONNECT: a peer in the group (opcode, name[128], mac[6], ip). The IP
  * is in network order, as a stock server copies it from the socket; the
- * gateway's are made up (10.x.y.z), one per login, since in relay mode
+ * server's are made up (10.x.y.z), one per login, since in relay mode
  * PPSSPP only uses them to tell peers apart.
  */
 export function connectPacket(name: Uint8Array, mac: Uint8Array, ip: number): Uint8Array {
@@ -162,7 +162,7 @@ export function groupBssid(key: string): Uint8Array {
 
 /**
  * Product codes that play together, as a PRO server's crosslinks do: the
- * gateway keeps one Durable Object per entry. MHFU's EU and US discs and
+ * server keeps a game's groups apart from other games'. MHFU's EU and US discs and
  * MHP2G (the JP disc, and the FUC translation of it) are one game online.
  */
 export const CROSSLINKS: Record<string, string> = {

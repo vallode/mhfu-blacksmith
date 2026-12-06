@@ -1,6 +1,6 @@
 /**
  * Whetstone's village ghost packet (packages/whetstone/blob/village-ghosts.c,
- * `struct packet`), as far as the gateway reads it for interest management.
+ * `struct packet`), as far as the server reads it for interest management.
  * 56 bytes, little endian: magic 'GHS1', seq u32, in_village u8, sex u8,
  * stage u8 (the hunter's place), move u8 (0 unknown, 1 idle, 2 walk, 3 run),
  * x y z f32, dx dz speed f32, name u16[10].
