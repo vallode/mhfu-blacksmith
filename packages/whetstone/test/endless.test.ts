@@ -177,7 +177,8 @@ function harness(testMode = false, card = true) {
     return { handled: cpu.u32(MENU + 32) !== 0, result: cpu.u32(MENU + 36) };
   };
   const init = () => cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
-  return { cpu, t: ts[1]!, load, boardList, hook8, externs, init };
+  const symbol = (name: string) => blob.symbols.get(name)!;
+  return { cpu, t: ts[1]!, load, boardList, hook8, externs, init, symbol };
 }
 
 /** A struct rf_menu: args, s0, s2, site (+24), game, handled (+32), result (+36). */
@@ -363,4 +364,34 @@ test("an init between accepting and departing keeps the monsters picked", () => 
   const accepted = first(ACCEPT);
   init();
   assert.deepEqual(first(DEPART), accepted);
+});
+
+test("rewards added after the roll fill the box, and past 32 kinds go on the bigger grid", () => {
+  const { cpu, symbol } = harness();
+  const BOX = SAVE + 0x390;
+  const EXTRA = 0x09350000;
+  const slot = (k: number) => [cpu.u16(BOX + k * 4), cpu.u16(BOX + k * 4 + 2)];
+  const add = (pairs: [number, number][]) => {
+    pairs.forEach(([item, amount], k) => {
+      cpu.setU16(EXTRA + k * 4, item);
+      cpu.setU16(EXTRA + k * 4 + 2, amount);
+    });
+    cpu.call(symbol("rf_endless_add_rewards"), [EXTRA, pairs.length, 2]);
+  };
+  const piled = () => cpu.call(symbol("rf_endless_pile"), [0x09360000]);
+  for (let k = 0; k < 30; k++) {
+    cpu.setU16(BOX + k * 4, 100 + k);
+    cpu.setU16(BOX + k * 4 + 2, 1);
+  }
+  add([
+    [500, 3],
+    [501, 1],
+  ]);
+  assert.deepEqual(slot(30), [500, 3]);
+  assert.equal(piled(), 0);
+  add([
+    [100, 2],
+    [600, 1],
+  ]);
+  assert.equal(piled(), 33, "30 + 2 + the new kind, the repeat merged");
 });

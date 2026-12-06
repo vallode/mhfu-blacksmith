@@ -400,6 +400,7 @@ export function preparePerks(
   if (typeof carves === "string") {
     notes.push(`The Trophy perks aren't in: ${carves}.`);
     externs.rf_perks_carves_rewards = 0;
+    externs.rf_perks_spoils_spots = 0;
   } else {
     carvesRewards = calls.length;
     Object.assign(externs, carves.externs, { rf_perks_carves_rewards: 1 });
