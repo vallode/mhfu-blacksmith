@@ -117,7 +117,13 @@ typedef struct {
 typedef struct {
   s16 x, y;
   u8 w, h;
+  u8 style; /* its land_styles entry */
 } blob_t;
+/* A region: islands apart from the others, its name in the island list and the perk it goes to. */
+typedef struct {
+  const char *name;
+  u16 entry;
+} region_t;
 typedef struct {
   s8 x, y;
   u8 w, h, c;
@@ -180,6 +186,9 @@ static u8 view;
 /* The perk at the cursor, or NONE when it's out at sea. */
 #define NONE 0xffff
 static u16 cursor;
+/* The island list (SELECT): open, and its chosen row, a region. */
+static u8 listing;
+static u8 list_row;
 static u8 stick_x = 128, stick_y = 128; /* the stick this frame, while she talks */
 static u16 held;
 static u16 pressed;
@@ -198,7 +207,7 @@ static s32 felyne_perk(u32 p);
 static int at_ease(u32 p); /* blob/perks-calm.c */
 static int victory_spoils(u32 p); /* blob/perks-spoils.c */
 static s32 starter_perk(u32 p); /* blob/perks-starter.c */
-/* The islet's perks, then the Apothecary's, in the order of their bits in starter_perks: append
+/* The starter perks, then the Apothecary's, in the order of their bits in starter_perks: append
  * only. */
 enum {
   ST_PROVISIONS,
@@ -479,6 +488,7 @@ static const char *back_icon(void) { return confirm_button() == RF_BUTTON_CROSS 
 #define I_TRIANGLE "~B02"
 #define I_L "~B04"
 #define I_R "~B05"
+#define I_SELECT "~B07"
 
 /* Her greeting, in her dialogue box (22 columns a line). */
 static char text[192];
@@ -757,23 +767,24 @@ static void octagon(u8 *hud, s32 x, s32 y, s32 s, u32 r, u32 g, u32 b) { blob(hu
 #define BLOBS (sizeof blobs / sizeof blobs[0])
 #define INLAND 7 /* how far in from the coast the inland tone starts */
 static void land(u8 *hud) {
-  static const s8 rings[4][4] = {{5, 0xc4, 0xac, 0x80}, {1, 0x9c, 0x80, 0x58}, {0, 0xe6, 0xd6, 0xac},
-                                 {-INLAND, 0xdc, 0xca, 0x9a}};
+  /* How far out each ring is; the shore's colour is the sea's, the others the island's style. */
+  static const s8 rings[4] = {5, 1, 0, -INLAND};
+  static const u8 shore[3] = {0xc4, 0xac, 0x80};
   const int d = chart_detail();
   for (u32 r = 0; r < 4; r++) {
     if (d != FULL && (r == 0 || r == 3)) continue;
-    const s32 e = rings[r][0];
+    const s32 e = rings[r];
     for (u32 k = 0; k < BLOBS; k++) {
+      const u8 *c = r ? land_styles[blobs[k].style][r - 1] : shore;
       if (k >= PACT_BLOBS_FIRST && !pact_on()) break;
       const s32 x = screen_x(blobs[k].x), y = screen_y(blobs[k].y);
       const s32 w = scaled(blobs[k].w), h = scaled(blobs[k].h);
       if (!near(x, y, w / 2 + 6, h / 2 + 6)) continue;
       if (r == 3 && (w < 3 * INLAND || h < 3 * INLAND)) continue;
       if (d == LOW) {
-        clipped(hud, x - w / 2 - e, y - h / 2 - e, w + 2 * e, h + 2 * e, (u8)rings[r][1], (u8)rings[r][2],
-                (u8)rings[r][3]);
+        clipped(hud, x - w / 2 - e, y - h / 2 - e, w + 2 * e, h + 2 * e, c[0], c[1], c[2]);
       } else {
-        blob(hud, x, y, w, h, e, (u8)rings[r][1], (u8)rings[r][2], (u8)rings[r][3]);
+        blob(hud, x, y, w, h, e, c[0], c[1], c[2]);
       }
     }
   }
@@ -838,22 +849,29 @@ static u32 isqrt(u32 n) {
   return r;
 }
 
-/* A dotted route from a seal at (x0, y0), `s0` across, to one at (x1, y1). */
-static void dots(u8 *hud, s32 x0, s32 y0, s32 s0, s32 x1, s32 y1, s32 s1, u32 r, u32 g, u32 b) {
+/* A dotted route from a seal at (x0, y0), `s0` across, to one at (x1, y1); with `stub`, only that
+ * far out from each seal (a route to another region, leaving its island). */
+static void dots(u8 *hud, s32 x0, s32 y0, s32 s0, s32 x1, s32 y1, s32 s1, s32 stub, u32 r, u32 g, u32 b) {
   const s32 dx = x1 - x0, dy = y1 - y0;
   const s32 lx = x0 < x1 ? x0 : x1, ly = y0 < y1 ? y0 : y1;
   if (!near(lx + (dx < 0 ? -dx : dx) / 2, ly + (dy < 0 ? -dy : dy) / 2, (dx < 0 ? -dx : dx) / 2 + 2,
             (dy < 0 ? -dy : dy) / 2 + 2))
     return;
   const s32 len = (s32)isqrt((u32)(dx * dx + dy * dy));
-  for (s32 d = s0 / 2 + 4; d < len - s1 / 2 - 2; d += DOT) {
+  const s32 a = s0 / 2 + 4, z = len - s1 / 2 - 2;
+  for (s32 d = a; d < z; d += DOT) {
+    if (stub && d > a + stub && d < z - stub) continue;
     clipped(hud, x0 + dx * d / len - 1, y0 + dy * d / len - 1, 2, 2, r, g, b);
   }
 }
+#define STUB 30 /* chart pixels of a route to another region, at each end */
 static void route(u8 *hud, u32 p) {
   const u32 f = (u32)perks[p].from;
   const int both = owned(p) && owned(f), open = open_to_buy(p);
-  dots(hud, px(f), py(f), seal_drawn(f), px(p), py(p), seal_drawn(p), both ? 0xa0 : open ? 0x7a : 0xb8,
+  const s32 far = STUB * chart_zoom >> 8;
+  const s32 stub = perk_region[p] == perk_region[f] ? 0 : far < DOT ? DOT : far;
+  dots(hud, px(f), py(f), seal_drawn(f), px(p), py(p), seal_drawn(p), stub,
+       both ? 0xa0 : open ? 0x7a : 0xb8,
        both ? 0x28 : open ? 0x5a : 0xa0, both ? 0x1c : open ? 0x38 : 0x7a);
 }
 
@@ -872,6 +890,7 @@ static void marks_at(u8 *hud, s32 x, s32 y, s32 ox, s32 oy) {
 
 /* An item's icon, faded in over its last FADE pixels into the tree area (an icon can't be cut). */
 static void item_icon(u8 *hud, s32 x, s32 y, u32 item, u32 alpha) {
+  if (listing) return; /* the chart behind the island list: a sprite could show through it */
   s32 in = x - ICON / 2 - CX0;
   if (CX1 - (x + ICON / 2) < in) in = CX1 - (x + ICON / 2);
   if (y - ICON / 2 - CY0 < in) in = y - ICON / 2 - CY0;
@@ -1252,6 +1271,46 @@ static void deposit_slip(u8 *hud, u32 p) {
   line_print_right(sx + w - 12, sy + 84);
 }
 
+/* The island list (SELECT, list_input()). */
+static int region_shown(u32 r) { return shown(regions[r].entry); }
+#define LIST_W 232
+#define LIST_ROW 14
+static void island_list(u8 *hud) {
+  u32 rows = 0;
+  for (u32 r = 0; r < REGIONS; r++) rows += region_shown(r);
+  const s32 w = LIST_W, h = 30 + (s32)rows * LIST_ROW, sx = BX + (BW - w) / 2, sy = AY;
+  fill(hud, sx + 3, sy + 3, (u32)w, (u32)h, RULED, 0xff);
+  fill(hud, sx, sy, (u32)w, (u32)h, PAPER, 0xff);
+  frame(hud, sx, sy, (u32)w, (u32)h, 2, LEATHER);
+  line_put(C_HEAD "Islands");
+  line_print(sx + 12, sy + 6);
+  s32 y = sy + 24;
+  for (u32 r = 0; r < REGIONS; r++) {
+    if (!region_shown(r)) continue;
+    u32 have = 0, all = 0;
+    for (u32 q = 0; q < PERKS; q++) {
+      if (perk_region[q] != r || !shown(q) || q == ROOT) continue;
+      all++;
+      have += owned(q) ? 1 : 0;
+    }
+    if (r == list_row) {
+      fill(hud, sx + 6, y - 1, (u32)(w - 12), LIST_ROW, RULED, 0xff);
+      marks_at(hud, sx + w / 2, y + LIST_ROW / 2 - 1, w / 2 - 6, LIST_ROW / 2 + 1);
+    }
+    line_put(r == list_row ? C_HEAD : C_INK);
+    line_put(regions[r].name);
+    line_print(sx + 16, y);
+    if (all) {
+      line_put(C_INK);
+      line_number(have);
+      line_put(C_FADED "/");
+      line_number(all);
+      line_print_right(sx + w - 12, y);
+    }
+    y += LIST_ROW;
+  }
+}
+
 static void tree(u8 *hud, int opened) {
   u8 *printer = *rf_printer;
   if (!printer) return;
@@ -1283,8 +1342,20 @@ static void tree(u8 *hud, int opened) {
   line_put(C_FADED "Guild Points " C_INK);
   line_number(*guild_points());
   line_print_right(RIGHT, BY + 9);
-  line_put(I_L I_R C_FADED " Zoom");
+  line_put(I_L I_R C_FADED " Zoom  " I_SELECT C_FADED " Islands");
   line_print(x + 112, BY + 9);
+
+  if (listing) {
+    island_list(hud);
+    line_put(confirm_icon());
+    line_put(C_INK " Go  ");
+    line_put(back_icon());
+    line_put(C_INK " Back");
+    line_print_right(RIGHT, BY + BH - 26);
+    unclipped = 0;
+    restore(hud, printer);
+    return;
+  }
 
   /* The panel: the chosen perk, what it does, and what it costs; none on the Guild Hall or at
    * sea. */
@@ -1432,7 +1503,8 @@ static int board_input(u32 p) {
 }
 
 /* The D-pad: the nearest perk that way (within a cone either side) from the chosen one, or from
- * the cursor at sea, along it before across. */
+ * the cursor at sea, along it before across. It keeps to the chosen perk's region while that has
+ * a perk that way; past its last, off the coast, it goes on to the next region that way. */
 static void move(u32 p) {
   s32 dx = p & RF_BUTTON_RIGHT ? 1 : p & RF_BUTTON_LEFT ? -1 : 0;
   s32 dy = p & RF_BUTTON_DOWN ? 1 : p & RF_BUTTON_UP ? -1 : 0;
@@ -1440,18 +1512,49 @@ static void move(u32 p) {
   const s32 ox = cursor != NONE ? perks[cursor].x : cur_x >> SUB;
   const s32 oy = cursor != NONE ? perks[cursor].y : cur_y >> SUB;
   s32 best = -1, best_cost = 0;
-  for (u32 q = 0; q < PERKS; q++) {
-    if (q == cursor || !shown(q)) continue;
-    const s32 ax = perks[q].x - ox, ay = perks[q].y - oy;
-    const s32 along = ax * dx + ay * dy;
-    if (along <= 0) continue;
-    const s32 across = dx ? (ay < 0 ? -ay : ay) : (ax < 0 ? -ax : ax);
-    if (across > along * 2) continue;
-    s32 c = along + across * 2;
-    if (cursor != NONE && (perks[q].from == (s16)cursor || perks[cursor].from == (s16)q)) c /= 2; /* along a route first */
-    if (best < 0 || c < best_cost) best = (s32)q, best_cost = c;
+  /* At sea, any perk; else its region's first (pass 0), then the others'. */
+  for (int pass = cursor == NONE; pass < 2 && best < 0; pass++) {
+    for (u32 q = 0; q < PERKS; q++) {
+      if (q == cursor || !shown(q)) continue;
+      if (cursor != NONE && (perk_region[q] == perk_region[cursor]) == pass) continue;
+      const s32 ax = perks[q].x - ox, ay = perks[q].y - oy;
+      const s32 along = ax * dx + ay * dy;
+      if (along <= 0) continue;
+      const s32 across = dx ? (ay < 0 ? -ay : ay) : (ax < 0 ? -ax : ax);
+      if (across > along * 2) continue;
+      s32 c = along + across * 2;
+      if (cursor != NONE && (perks[q].from == (s16)cursor || perks[cursor].from == (s16)q)) c /= 2; /* along a route first */
+      if (best < 0 || c < best_cost) best = (s32)q, best_cost = c;
+    }
   }
   if (best >= 0) cursor = (u16)best, jumped = 1;
+}
+
+/*
+ * The island list (SELECT): the regions, each with how many of its perks are owned; ○/× goes to
+ * the chosen one's first perk, the view centred on it.
+ */
+static void list_open(void) {
+  list_row = cursor != NONE ? perk_region[cursor] : R_HOME;
+  listing = 1;
+}
+static void list_input(u32 p) {
+  if (p & (back_button() | RF_BUTTON_SELECT)) {
+    listing = 0;
+    return;
+  }
+  const s32 d = p & RF_BUTTON_DOWN ? 1 : p & RF_BUTTON_UP ? -1 : 0;
+  if (d) {
+    u32 r = list_row;
+    do r = (r + REGIONS + (u32)d) % REGIONS;
+    while (!region_shown(r));
+    list_row = (u8)r;
+  }
+  if (p & confirm_button()) {
+    cursor = regions[list_row].entry;
+    jumped = refocus = 1;
+    listing = 0;
+  }
 }
 
 /* L zooms out a step, R in. */
@@ -1467,6 +1570,14 @@ static void buy(void) {
 }
 
 static void tree_input(u32 p) {
+  if (listing) {
+    list_input(p);
+    return;
+  }
+  if (p & RF_BUTTON_SELECT) {
+    list_open();
+    return;
+  }
   if (slip) {
     /* The deposit slip: × pays the items (from the Item Box) and buys; back closes it. */
     if (p & confirm_button()) {
@@ -1518,7 +1629,7 @@ static s32 step(void) {
   const u32 p = pressed;
   pressed = 0;
   u8 *hud = *rf_town_hud;
-  if (p & back_button() && !(view == TREE && slip)) return TALK_END;
+  if (p & back_button() && !(view == TREE && (slip || listing))) return TALK_END;
   int opened = 0;
   if (view == GREET && p & confirm_button()) {
     view = board_disc() ? BOARD : TREE;
@@ -1529,7 +1640,7 @@ static s32 step(void) {
   } else if (view == TREE) {
     extent();
     tree_input(p);
-    if (!slip) steer();
+    if (!slip && !listing) steer();
   }
   if (opened && view == TREE) {
     /* The cursor on the chosen perk, or the Guild Hall's. */

@@ -57,6 +57,24 @@ function findClang() {
 }
 
 /**
+ * Compiles C source text as the blob's own sources compile (its includes from
+ * blob/), to an object's bytes: the editor's pact simulator builds edited C so.
+ */
+export function compileSource(text, name, extra = []) {
+  const clang = findClang();
+  const work = mkdtempSync(path.join(tmpdir(), "whetstone-blob-"));
+  try {
+    const input = path.join(work, name);
+    const out = path.join(work, name.replace(/\.c$/, ".o"));
+    writeFileSync(input, text);
+    execFileSync(clang, [...FLAGS, ...extra, "-c", input, "-o", out], { stdio: "pipe" });
+    return readFileSync(out);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
+/**
  * Builds (or with --check, checks) `blobs`, by name: the sources in
  * `packageDir`/blob, where in the package the object's TS goes, and extra flags.
  */

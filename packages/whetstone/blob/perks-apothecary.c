@@ -7,7 +7,7 @@
  * all. The hub takes it off a Cool or Hot Drink; the keystone, Bottoms Up,
  * off a Potion or Mega Potion, whose health then comes in over a few
  * seconds (Max and Ancient Potions keep the roll). Its perks are owned by
- * their bit in starter_perks (rf.h), after the starter islet's, found in the
+ * their bit in starter_perks (rf.h), after the starter perks', found in the
  * chart by name in perks-starter.c's list, and each road's uses are counted
  * for its gates.
  *

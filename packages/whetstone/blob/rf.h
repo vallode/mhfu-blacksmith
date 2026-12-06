@@ -130,7 +130,7 @@ struct rf_save_data {
   u8 favorites[125];
   /* The welcome window (intro.c): RF_INTRO_DUE until it's closed */
   u8 intro;
-  /* The Guild perks' starter islet and Early Delivery (perks-starter.c): a bit per perk owned */
+  /* The Guild perks' starter perks and Early Delivery (perks-starter.c): a bit per perk owned */
   u16 starter_perks; /* and the Apothecary's (perks-apothecary.c), from bit 9 */
   /* New gear (new-gear.c, weapon-tree.c): a bit per piece the smithy lists that the hunter has
    * looked at, and the RF_NEW_* bits once what it listed on the first visit was taken as seen */

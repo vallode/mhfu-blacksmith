@@ -6,7 +6,7 @@ after drinking something (`blob/perks-apothecary.c`). Its hub links from the
 Field Pouch, and two roads run east from it: one for tonics, juices and
 cures, one for heals. Each goes from a faster flex to rolling out of it to
 none at all. They're owned by their bit in `starter_perks`, after the
-starter islet's, found in the chart by name as those are.
+starter perks', found in the chart by name as those are.
 
 | Perk          | Guild Points | Gate             | What it does                                                                  |
 | ------------- | -----------: | ---------------- | ----------------------------------------------------------------------------- |

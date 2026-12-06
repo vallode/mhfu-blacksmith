@@ -274,6 +274,9 @@ importers:
       '@types/node':
         specifier: ^22
         version: 22.19.19
+      game-data:
+        specifier: workspace:*
+        version: link:../game-data
       sharp:
         specifier: 0.34.5
         version: 0.34.5

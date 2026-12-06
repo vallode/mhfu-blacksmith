@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { pathTo, perkIndex } from "./perks-route.js";
 import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
 import { decodeObjects, linkBlob } from "../src/blob/link.js";
 import { PERKS_OFF } from "./perks-externs.js";
@@ -73,10 +74,6 @@ const at = (name: string) => {
 };
 const CROSS = 0x4000;
 const CIRCLE = 0x2000;
-const RIGHT = 0x20;
-const DOWN = 0x40;
-const LEFT = 0x80;
-const UP = 0x10;
 const TRIANGLE = 0x1000;
 const AT_EASE = SAVE + 0x666e0 + 0x857;
 
@@ -233,7 +230,7 @@ test("G_HR is the game's Hunter Rank, and is off when the gates' code isn't foun
   const h = hall();
   h.open();
   h.press(CROSS);
-  h.go([DOWN, DOWN, DOWN]); // Demolitionist: HR 5
+  h.go(pathTo("Demolitionist")); // HR 5
   assert.equal(h.chosen(), "Demolitionist");
   assert.match(chip(h), /^~C19HR 5 /, "HR 1: the rank's gate isn't met");
   for (const id of [1104, 1201, 1218, 2120]) h.cleared.add(id);
@@ -244,7 +241,7 @@ test("G_HR is the game's Hunter Rank, and is off when the gates' code isn't foun
   for (const id of [1104, 1201, 1218, 2120]) off.cleared.add(id);
   off.open();
   off.press(CROSS);
-  off.go([DOWN, DOWN, DOWN]);
+  off.go(pathTo("Demolitionist"));
   assert.match(chip(off), /^~C19HR 5 /, "no gates' code: nothing counts");
 });
 
@@ -255,7 +252,7 @@ test("At Ease is bought into its own save byte, past the perks' bits, and refund
   for (const id of [1104, 1201, 1218, 2120]) h.cleared.add(id);
   h.open();
   h.press(CROSS);
-  h.go([DOWN, LEFT, LEFT, UP]);
+  h.go(pathTo("At Ease"));
   assert.equal(h.chosen(), "At Ease");
   const perks = () => Array.from({ length: 8 }, (_, w) => h.cpu.u32(PERKS + w * 4));
   const before = perks();
@@ -273,7 +270,7 @@ test("G_VILLAGE is each star's key quests, found from the Village urgents", () =
   const h = hall();
   h.open();
   h.press(CROSS);
-  h.go([LEFT, DOWN, LEFT, DOWN]); // Drill Sergeant: Village 3★
+  h.go(pathTo("Drill Sergeant")); // Village 3★
   assert.equal(h.chosen(), "Drill Sergeant");
   assert.match(h.shown().at(-3)!, /Comrade level 0\/5    3  /);
   assert.match(chip(h), /~C19  3  /, "the 3★ gate isn't met yet");
@@ -292,7 +289,7 @@ test("hunts are the save's lifetime captures plus kills for a monster and its va
   h.cpu.setU16(SLAIN + 68 * 2, 1);
   h.open();
   h.press(CROSS);
-  h.go([0x10, 0x10, 0x10]); // Bulldrome Sighting: Hunted 5
+  h.go(pathTo("Bulldrome Sighting")); // Hunted 5
   assert.equal(h.chosen(), "Bulldrome Sighting");
   assert.match(h.shown().at(-3)!, /^Hunted 4\/5  /);
   h.cpu.setU16(SLAIN + 68 * 2, 2);
@@ -307,7 +304,7 @@ test("CT_CAPTURED sums every species' captures", () => {
   h.cpu.setU16(CAPTURED + 49 * 2, 5);
   h.open();
   h.press(CROSS);
-  h.go([RIGHT, DOWN, RIGHT]); // Quick Trapper: Captured 20
+  h.go(pathTo("Quick Trapper")); // Captured 20
   assert.equal(h.chosen(), "Quick Trapper");
   assert.match(h.shown().at(-3)!, /^Captured 20\/20  /);
 });
@@ -335,7 +332,7 @@ test("RF_HOOK_REWARDS counts area clears, key quests and unarmored clears once",
   h.cleared.add(10401);
   h.open();
   h.press(CROSS);
-  h.go([DOWN, LEFT, LEFT, DOWN, LEFT]); // Light Feet
+  h.go(pathTo("Light Feet"));
   assert.equal(h.chosen(), "Light Feet");
   assert.match(h.shown().at(-3)!, /^Unarmored 1\/5  /);
 });
@@ -348,7 +345,7 @@ test("G_DEPOSIT reads the real Item Box off the board", () => {
   for (const id of [1104, 1201, 1218, 2120]) h.cleared.add(id);
   h.open();
   h.press(CROSS);
-  h.go([RIGHT, RIGHT, RIGHT, RIGHT, RIGHT, DOWN]); // Lasting Paint: HR 4, 99 Paintballs
+  h.go(pathTo("Lasting Paint")); // HR 4, 99 Paintballs
   assert.equal(h.chosen(), "Lasting Paint");
   assert.match(h.shown().at(-3)!, /120\/99/);
 });
@@ -361,10 +358,10 @@ test("the Apothecary's gates read drinks and heals taken", () => {
   h.cpu.setU16(heals, 100);
   h.open();
   h.press(CROSS);
-  h.go([RIGHT, RIGHT, RIGHT, DOWN, RIGHT, RIGHT, RIGHT, RIGHT]);
+  h.go(pathTo("Quick Swig"));
   assert.equal(h.chosen(), "Quick Swig");
   assert.match(chip(h), /^~C19Drinks taken 39\/40 /, "one short: unmet");
-  h.press(DOWN);
+  h.go(pathTo("Quick Potions", { from: perkIndex("Quick Swig") }));
   assert.equal(h.chosen(), "Quick Potions");
   assert.match(chip(h), /^~C01Heals taken 100\/100 /, "met");
 });
