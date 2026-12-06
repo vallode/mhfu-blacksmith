@@ -18,6 +18,21 @@ importers:
         specifier: ^4.3.3
         version: 4.3.3
 
+  apps/adhoc-server:
+    devDependencies:
+      '@types/node':
+        specifier: ^22
+        version: 22.19.19
+      esbuild:
+        specifier: 0.25.10
+        version: 0.25.10
+      tsx:
+        specifier: ^4.22.4
+        version: 4.22.4
+      typescript:
+        specifier: ^5
+        version: 5.9.3
+
   apps/blacksmith:
     dependencies:
       '@ducanh2912/next-pwa':
@@ -259,6 +274,9 @@ importers:
       '@types/node':
         specifier: ^22
         version: 22.19.19
+      game-data:
+        specifier: workspace:*
+        version: link:../game-data
       sharp:
         specifier: 0.34.5
         version: 0.34.5

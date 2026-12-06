@@ -400,6 +400,7 @@ export function preparePerks(
   if (typeof carves === "string") {
     notes.push(`The Trophy perks aren't in: ${carves}.`);
     externs.rf_perks_carves_rewards = 0;
+    externs.rf_perks_spoils_spots = 0;
   } else {
     carvesRewards = calls.length;
     Object.assign(externs, carves.externs, { rf_perks_carves_rewards: 1 });
@@ -527,7 +528,7 @@ export function preparePerks(
     notes.push(...motion.notes);
   }
 
-  // The starter islet's Pack Mule: the carry drain's stamina calls.
+  // The starter perks' Pack Mule: the carry drain's stamina calls.
   const starter = prepareStarter(gameTask);
   if (typeof starter === "string") notes.push(`Pack Mule isn't in: ${starter}.`);
   Object.assign(externs, typeof starter === "string" ? { rf_perks_starter: 0 } : starter.externs);

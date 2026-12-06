@@ -1,5 +1,5 @@
 /**
- * Guild perks: the starter islet (`blob/perks-starter.c`). Most of its perks
+ * Guild perks: the starter perks (`blob/perks-starter.c`). Most of its perks
  * act on the quest object each quest frame or ride on other tracks' calls;
  * this finds Pack Mule's: the carry drain's stamina calls.
  *

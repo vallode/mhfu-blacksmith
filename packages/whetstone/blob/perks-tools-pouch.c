@@ -23,7 +23,7 @@
  *   The blob takes that RNG call (hook 8) and, on 4 frames of 8, answers
  *   with a remainder that always succeeds, so the break chance is halved;
  *   the tool used is the hunter's +0x694 ($s2 in the break code). Careful
- *   Hand (the starter islet) spares 2 of 8, or 5 of 8 with a Sturdy perk.
+ *   Hand (a starter perk) spares 2 of 8, or 5 of 8 with a Sturdy perk.
  *
  * The kits aren't built: their trigger and the tool they substitute are
  * inline in the use-at-spot code, with no call of their own to take

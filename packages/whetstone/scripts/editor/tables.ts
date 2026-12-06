@@ -1,0 +1,544 @@
+/**
+ * Reads the Guild perks chart (`blob/perks-chart.h`) and the Hunter's Pact's
+ * tables (`blob/pact.c`) into plain models for the editor, and writes a model
+ * back by replacing only the values that changed, in place: the rest of the
+ * file (its layout, comments, every other table) stays byte for byte.
+ *
+ * Entries are never added, removed or reordered: a perk's index is its bit
+ * in the save, and a penalty's its place in the enum the code names.
+ */
+
+/** A value in a C initializer: a list `{...}` or one leaf (its source span). */
+export type Node = List | Leaf;
+export interface List {
+  kind: "list";
+  items: Node[];
+}
+export interface Leaf {
+  kind: "leaf";
+  start: number;
+  end: number;
+  /** A string literal's text, a decimal or hex integer, or `null` for any other expression. */
+  value: string | number | null;
+  text: string;
+}
+
+const unescapeC = (s: string) =>
+  s.replace(/\\(["\\'nt0])/g, (_, c: string) => ({ n: "\n", t: "\t", "0": "\0" })[c] ?? c);
+export const cString = (s: string) =>
+  `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n")}"`;
+
+/** Parses the initializer list that opens at `open` (a `{`). */
+export function parseInitializer(src: string, open: number): { root: List; end: number } {
+  if (src[open] !== "{") throw new Error(`no { at ${open}`);
+  const stack: List[] = [];
+  let root: List | null = null;
+  let leafStart = -1;
+  let leafEnd = -1;
+  let depth = 0; // parentheses inside a leaf
+  const finish = () => {
+    if (leafStart < 0) return;
+    const text = src.slice(leafStart, leafEnd);
+    let value: Leaf["value"] = null;
+    if (/^"(?:[^"\\]|\\.)*"$/.test(text)) value = unescapeC(text.slice(1, -1));
+    else if (/^-?\d+$/.test(text)) value = Number(text);
+    else if (/^0x[0-9a-f]+$/i.test(text)) value = Number(text);
+    stack.at(-1)!.items.push({ kind: "leaf", start: leafStart, end: leafEnd, value, text });
+    leafStart = -1;
+  };
+  for (let i = open; i < src.length; i++) {
+    const c = src[i]!;
+    if (c === "/" && src[i + 1] === "*") {
+      i = src.indexOf("*/", i + 2) + 1;
+      continue;
+    }
+    if (c === "/" && src[i + 1] === "/") {
+      i = src.indexOf("\n", i);
+      continue;
+    }
+    if (c === '"') {
+      let j = i + 1;
+      while (src[j] !== '"') j += src[j] === "\\" ? 2 : 1;
+      if (leafStart < 0) leafStart = i;
+      leafEnd = j + 1;
+      i = j;
+      continue;
+    }
+    if (depth === 0 && c === "{") {
+      const list: List = { kind: "list", items: [] };
+      if (stack.length) stack.at(-1)!.items.push(list);
+      else root = list;
+      stack.push(list);
+      continue;
+    }
+    if (depth === 0 && c === "}") {
+      finish();
+      stack.pop();
+      if (!stack.length) return { root: root!, end: i + 1 };
+      continue;
+    }
+    if (depth === 0 && c === ",") {
+      finish();
+      continue;
+    }
+    if (c === "(") depth++;
+    if (c === ")") depth--;
+    if (/\s/.test(c)) continue;
+    if (leafStart < 0) leafStart = i;
+    leafEnd = i + 1;
+  }
+  throw new Error("unclosed initializer");
+}
+
+/** The initializer of the array `name` (`name[...] = {`). */
+export function table(src: string, name: string): List {
+  const m = new RegExp(`\\b${name}\\s*(?:\\[[^\\]]*\\]\\s*)+=\\s*\\{`).exec(src);
+  if (!m) throw new Error(`no table ${name}`);
+  return parseInitializer(src, m.index + m[0].length - 1).root;
+}
+
+/** The names of the enum whose last member is `last`, or that contains `member`. */
+export function enumMembers(src: string, member: string): string[] {
+  for (const m of src.matchAll(/enum\s*\{([^}]*)\}/g)) {
+    const names = m[1]!
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/\/\/.*$/gm, "")
+      .split(",")
+      .map((s) => s.trim().split(/\s*=/)[0]!)
+      .filter(Boolean);
+    if (names.includes(member)) return names;
+  }
+  throw new Error(`no enum with ${member}`);
+}
+
+export interface Define {
+  name: string;
+  value: number;
+  comment: string;
+}
+const DEFINE =
+  /^#define ([A-Z_][A-Z0-9_]*) (-?(?:0x[0-9a-fA-F]+|\d+))\b[ \t]*(?:\/\*\s*(.*?)\s*\*\/)?/gm;
+export function defines(src: string): Map<string, Define> {
+  const out = new Map<string, Define>();
+  for (const m of src.matchAll(DEFINE)) {
+    out.set(m[1]!, { name: m[1]!, value: Number(m[2]), comment: m[3] ?? "" });
+  }
+  return out;
+}
+
+const leaf = (n: Node | undefined): Leaf => {
+  if (n?.kind !== "leaf") throw new Error("expected a value");
+  return n;
+};
+const list = (n: Node | undefined): List => {
+  if (n?.kind !== "list") throw new Error("expected a list");
+  return n;
+};
+const num = (n: Node | undefined): number => {
+  const v = leaf(n).value;
+  if (typeof v !== "number") throw new Error(`expected a number, got ${leaf(n).text}`);
+  return v;
+};
+const str = (n: Node | undefined): string => {
+  const v = leaf(n).value;
+  if (typeof v !== "string") throw new Error(`expected a string, got ${leaf(n).text}`);
+  return v;
+};
+/** A number or a symbol (`CT_NAKED`, `JACKPOT_WEIGHT`). */
+const numOrSym = (n: Node | undefined): number | string => {
+  const l = leaf(n);
+  return typeof l.value === "number" ? l.value : l.text;
+};
+/** `A | B` (or `0`) as its parts. */
+const flags = (n: Node | undefined): string[] =>
+  leaf(n).text === "0"
+    ? []
+    : leaf(n)
+        .text.split("|")
+        .map((s) => s.trim());
+const bits = (n: Node | undefined): string[] =>
+  flags(n).map((s) => s.replace(/^BIT\((\w+)\)$/, "$1"));
+const numbers = (n: Node): unknown => (n.kind === "list" ? n.items.map(numbers) : num(n));
+
+// ---------------------------------------------------------------------------
+// The models.
+
+export interface Gate {
+  kind: string; // G_NONE, G_HR, G_VILLAGE, G_DEPOSIT, G_MILESTONE
+  n: number;
+  what: number | string; // a deposit's item, or a CT_ counter
+  label: string | null;
+}
+export interface Perk {
+  name: string;
+  effect: string;
+  icon: number;
+  x: number;
+  y: number;
+  from: number;
+  kind: string; // SMALL, NOTABLE, KEYSTONE
+  soon: number;
+  cost: number;
+  gates: Gate[];
+  secret: number;
+}
+export interface Blob {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Its land style, an S_ name. */
+  style: string;
+}
+export interface Region {
+  name: string;
+  /** The perk the island list goes to. */
+  entry: number;
+}
+export interface Mark {
+  x: number;
+  y: number;
+  sprite: string;
+}
+export interface Chart {
+  perks: Perk[];
+  blobs: Blob[];
+  marks: Mark[];
+  /** Each perk's region, an index into regions. */
+  perkRegion: number[];
+  regions: Region[];
+  /** The land styles' names and [coast, land, inland] colours. */
+  styles: { name: string; colours: number[][] }[];
+  /** Read only: what the page needs to draw the marks and seals. */
+  sprites: { name: string; first: number; count: number; r: number }[];
+  pieces: { x: number; y: number; w: number; h: number; c: number }[];
+  markColours: number[][];
+  designs: { name: string; size: number }[];
+  counters: string[];
+  boardCounters: number[];
+  pactFirst: number;
+  pactPerks: number;
+  pactBlobsFirst: number;
+  pactMarksFirst: number;
+}
+
+export function readChart(src: string): Chart {
+  const d = defines(src);
+  const def = (name: string) => d.get(name)?.value ?? NaN;
+  const spriteNames = enumMembers(src, "M_HILL");
+  const has = (name: string) => new RegExp(`static const \\w+ ${name}\\[`).test(src);
+  return {
+    perks: table(src, "perks").items.map((n) => {
+      const e = list(n).items;
+      return {
+        name: str(e[0]),
+        effect: str(e[1]),
+        icon: num(e[2]),
+        x: num(e[3]),
+        y: num(e[4]),
+        from: num(e[5]),
+        kind: leaf(e[6]).text,
+        soon: num(e[7]),
+        cost: num(e[8]),
+        gates: list(e[9]).items.map((g) => {
+          const [kind, n, what, label] = list(g).items;
+          const k = leaf(kind);
+          return {
+            kind: k.value === 0 ? "G_NONE" : k.text,
+            n: num(n),
+            what: numOrSym(what),
+            label: typeof leaf(label).value === "string" ? str(label) : null,
+          };
+        }),
+        secret: num(e[10]),
+      };
+    }),
+    blobs: table(src, "blobs").items.map((n) => {
+      const e = list(n).items;
+      return {
+        x: num(e[0]),
+        y: num(e[1]),
+        w: num(e[2]),
+        h: num(e[3]),
+        style: e[4] ? leaf(e[4]).text : "S_HOME",
+      };
+    }),
+    // Older charts, before regions and styles: none.
+    perkRegion: has("perk_region") ? table(src, "perk_region").items.map(num) : [],
+    regions: has("regions")
+      ? table(src, "regions").items.map((n) => {
+          const e = list(n).items;
+          return { name: str(e[0]), entry: num(e[1]) };
+        })
+      : [],
+    styles: (() => {
+      if (!has("land_styles")) return [];
+      const names = enumMembers(src, "STYLES").filter((s) => s !== "STYLES");
+      return table(src, "land_styles").items.map((n, i) => ({
+        name: names[i] ?? `#${i}`,
+        colours: list(n).items.map((c) => list(c).items.map(num)),
+      }));
+    })(),
+    marks: table(src, "marks").items.map((n) => {
+      const e = list(n).items;
+      return { x: num(e[0]), y: num(e[1]), sprite: leaf(e[2]).text };
+    }),
+    sprites: table(src, "sprites").items.map((n, i) => {
+      const [first, count, r] = list(n).items.map(num) as [number, number, number];
+      return { name: spriteNames[i] ?? `#${i}`, first, count, r };
+    }),
+    pieces: table(src, "pieces").items.map((n) => {
+      const [x, y, w, h, c] = list(n).items.map(num) as [number, number, number, number, number];
+      return { x, y, w, h, c };
+    }),
+    markColours: table(src, "mark_colours").items.map((n) => list(n).items.map(num)),
+    designs: table(src, "designs").items.map((n) => {
+      const e = list(n).items;
+      return { name: str(e[0]), size: num(e[3]) };
+    }),
+    counters: enumMembers(src, "COUNTERS").filter((c) => c !== "COUNTERS"),
+    boardCounters: table(src, "board_counters").items.map(num),
+    pactFirst: def("PACT_FIRST"),
+    pactPerks: def("PACT_PERKS"),
+    pactBlobsFirst: def("PACT_BLOBS_FIRST"),
+    pactMarksFirst: def("PACT_MARKS_FIRST"),
+  };
+}
+
+export interface Penalty {
+  id: string;
+  name: string;
+  weight: number | string; // 1 to 3, or JACKPOT_WEIGHT
+  group: number;
+  needs: string[];
+}
+export interface Jackpot {
+  id: string;
+  percent: number;
+  amount: number;
+  leavesOut: string[];
+}
+export interface Pact {
+  penalties: Penalty[];
+  jackpots: Jackpot[];
+  /** The NEEDS_ flags, with what each means. */
+  needs: Define[];
+  /** Tuning numbers: name -> nested arrays of numbers. */
+  tables: Record<string, unknown>;
+  /** Tuning #defines. */
+  tuning: Define[];
+  cardColumns: number;
+  jackpotWeight: number;
+}
+/** The pact.c tables of plain numbers the editor offers. */
+export const PACT_NUMBER_TABLES = ["bonus_percent", "zenny_floor", "piece_percent"] as const;
+/** The pact.c #defines the editor offers. */
+export const PACT_TUNING = [
+  "JACKPOT_ODDS",
+  "LUCKY_ODDS",
+  "CLOVER_ODDS",
+  "JACKPOT_MARKS",
+  "BLEED_FRAMES",
+  "DULL_SHARE",
+  "BREAK_HP_SHARE",
+  "BREAK_LESS",
+] as const;
+
+export function readPact(src: string): Pact {
+  const ids = enumMembers(src, "PENALTIES").filter((p) => p !== "PENALTIES");
+  const d = defines(src);
+  const first = ids.indexOf("GLASS");
+  const cardW = d.get("CARD_W")?.value ?? 148;
+  // pact.c defines COLUMN after CARD_W's users; the first one is the card's.
+  const column = d.get("COLUMN")?.value ?? 7;
+  return {
+    penalties: table(src, "penalty").items.map((n, i) => {
+      const e = list(n).items;
+      return {
+        id: ids[i] ?? `#${i}`,
+        name: str(e[0]),
+        weight: numOrSym(e[1]),
+        group: num(e[2]),
+        needs: flags(e[3]),
+      };
+    }),
+    jackpots: table(src, "jackpots").items.map((n, i) => {
+      const e = list(n).items;
+      return {
+        id: ids[first + i] ?? `#${i}`,
+        percent: num(e[0]),
+        amount: num(e[1]),
+        leavesOut: bits(e[2]),
+      };
+    }),
+    needs: [...d.values()].filter((x) => x.name.startsWith("NEEDS_")),
+    tables: Object.fromEntries(PACT_NUMBER_TABLES.map((t) => [t, numbers(table(src, t))])),
+    tuning: PACT_TUNING.flatMap((t) => (d.has(t) ? [d.get(t)!] : [])),
+    cardColumns: Math.floor((cardW - 10) / column),
+    jackpotWeight: d.get("JACKPOT_WEIGHT")?.value ?? 4,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Writing: collect replacements, then apply them from the end.
+
+interface Replacement {
+  start: number;
+  end: number;
+  text: string;
+}
+class Writer {
+  readonly edits: Replacement[] = [];
+  constructor(readonly src: string) {}
+  /** Sets a leaf to `text` if it reads differently now. */
+  put(n: Node | undefined, text: string, same: boolean) {
+    const l = leaf(n);
+    if (!same) this.edits.push({ start: l.start, end: l.end, text });
+  }
+  str(n: Node | undefined, v: string) {
+    this.put(n, cString(v), leaf(n).value === v);
+  }
+  num(n: Node | undefined, v: number) {
+    if (!Number.isInteger(v)) throw new Error(`not a whole number: ${v}`);
+    this.put(n, String(v), leaf(n).value === v);
+  }
+  sym(n: Node | undefined, v: string) {
+    if (!/^[A-Za-z_][\w ()|]*$/.test(v)) throw new Error(`not a symbol: ${v}`);
+    this.put(n, v, leaf(n).text === v);
+  }
+  numOrSym(n: Node | undefined, v: number | string) {
+    if (typeof v === "number") this.num(n, v);
+    else this.sym(n, v);
+  }
+  flags(n: Node | undefined, v: readonly string[], wrap = (s: string) => s) {
+    for (const f of v) if (!/^[A-Z_][A-Z0-9_]*$/.test(f)) throw new Error(`not a flag: ${f}`);
+    const text = v.length ? v.map(wrap).join(" | ") : "0";
+    this.put(n, text, leaf(n).text.replace(/\s+/g, " ") === text);
+  }
+  numbers(n: Node, v: unknown) {
+    if (n.kind === "list") {
+      if (!Array.isArray(v) || v.length !== n.items.length)
+        throw new Error("a table's shape changed");
+      n.items.forEach((m, i) => this.numbers(m, v[i]));
+    } else this.num(n, v as number);
+  }
+  define(name: string, v: number) {
+    if (!Number.isInteger(v)) throw new Error(`not a whole number: ${v}`);
+    const m = new RegExp(`^#define ${name} (-?(?:0x[0-9a-fA-F]+|\\d+))\\b`, "m").exec(this.src);
+    if (!m) throw new Error(`no #define ${name}`);
+    if (Number(m[1]) === v) return;
+    const start = m.index + m[0].length - m[1]!.length;
+    this.edits.push({ start, end: start + m[1]!.length, text: String(v) });
+  }
+  result(): string {
+    let out = this.src;
+    for (const e of [...this.edits].sort((a, b) => b.start - a.start)) {
+      out = out.slice(0, e.start) + e.text + out.slice(e.end);
+    }
+    return out;
+  }
+}
+
+const sameLength = (what: string, a: unknown[], b: unknown[]) => {
+  if (a.length !== b.length)
+    throw new Error(`${what}: ${b.length} entries, the file has ${a.length}`);
+};
+
+/** The chart's source with `chart`'s perks, land and marks. */
+export function writeChart(
+  src: string,
+  chart: Pick<Chart, "perks" | "blobs" | "marks"> & Partial<Pick<Chart, "perkRegion">>,
+): string {
+  const w = new Writer(src);
+  const perks = table(src, "perks").items;
+  sameLength("perks", perks, chart.perks);
+  perks.forEach((n, i) => {
+    const p = chart.perks[i]!;
+    const e = list(n).items;
+    w.str(e[0], p.name);
+    w.str(e[1], p.effect);
+    w.num(e[2], p.icon);
+    w.num(e[3], p.x);
+    w.num(e[4], p.y);
+    w.num(e[5], p.from);
+    w.sym(e[6], p.kind);
+    w.num(e[7], p.soon);
+    w.num(e[8], p.cost);
+    const gates = list(e[9]).items;
+    sameLength("gates", gates, p.gates);
+    gates.forEach((g, k) => {
+      const [kind, gn, what, label] = list(g).items;
+      const v = p.gates[k]!;
+      if (v.kind === "G_NONE")
+        w.put(kind, "0", leaf(kind).value === 0 || leaf(kind).text === "G_NONE");
+      else w.sym(kind, v.kind);
+      w.num(gn, v.n);
+      w.numOrSym(what, v.what);
+      if (v.label === null) w.put(label, "0", leaf(label).value === 0);
+      else w.str(label, v.label);
+    });
+    w.num(e[10], p.secret);
+  });
+  const blobs = table(src, "blobs").items;
+  sameLength("blobs", blobs, chart.blobs);
+  blobs.forEach((n, i) => {
+    const b = chart.blobs[i]!;
+    const e = list(n).items;
+    w.num(e[0], b.x);
+    w.num(e[1], b.y);
+    w.num(e[2], b.w);
+    w.num(e[3], b.h);
+    if (e[4]) w.sym(e[4], b.style);
+  });
+  if (chart.perkRegion) {
+    const regions = table(src, "perk_region").items;
+    sameLength("perk_region", regions, chart.perkRegion);
+    regions.forEach((n, i) => w.num(n, chart.perkRegion![i]!));
+  }
+  const marks = table(src, "marks").items;
+  sameLength("marks", marks, chart.marks);
+  marks.forEach((n, i) => {
+    const m = chart.marks[i]!;
+    const e = list(n).items;
+    w.num(e[0], m.x);
+    w.num(e[1], m.y);
+    w.sym(e[2], m.sprite);
+  });
+  return w.result();
+}
+
+/** pact.c with `pact`'s penalties, jackpots and tuning. */
+export function writePact(
+  src: string,
+  pact: Pick<Pact, "penalties" | "jackpots" | "tables" | "tuning">,
+): string {
+  const w = new Writer(src);
+  const penalties = table(src, "penalty").items;
+  sameLength("penalties", penalties, pact.penalties);
+  penalties.forEach((n, i) => {
+    const p = pact.penalties[i]!;
+    const e = list(n).items;
+    w.str(e[0], p.name);
+    w.numOrSym(e[1], p.weight);
+    w.num(e[2], p.group);
+    w.flags(e[3], p.needs);
+  });
+  const jackpots = table(src, "jackpots").items;
+  sameLength("jackpots", jackpots, pact.jackpots);
+  jackpots.forEach((n, i) => {
+    const j = pact.jackpots[i]!;
+    const e = list(n).items;
+    w.num(e[0], j.percent);
+    w.num(e[1], j.amount);
+    w.flags(e[2], j.leavesOut, (s) => `BIT(${s})`);
+  });
+  for (const t of PACT_NUMBER_TABLES) {
+    if (t in pact.tables) w.numbers(table(src, t), pact.tables[t]);
+  }
+  for (const d of pact.tuning) {
+    if (!(PACT_TUNING as readonly string[]).includes(d.name))
+      throw new Error(`not tuning: ${d.name}`);
+    w.define(d.name, d.value);
+  }
+  return w.result();
+}
