@@ -199,7 +199,19 @@ relative; the server is one Node thread):
 | 128 in 2 groups |                   | 119,866        | 8,391    | 65 KB/s       | 66 KB/s         | 5 / 16 ms       | 24% |
 | 300 in 5 groups |                   | 264,114        | 18,462   | 61 KB/s       | 62 KB/s         | 7 / 22 ms       | 64% |
 
-One core carries a few hundred moving players; past that the server would
-need a process per group of games or ports. Memory stayed under 140 MB.
+The load generator writes a player's copies for a tick in one go, so the
+server reads them in one piece; a real PPSSPP writes each datagram on its own,
+and that costs the server far more per datagram (below). Memory stayed under
+140 MB.
 
-**Estimated:** the traffic table above, from these rates.
+**Measured, live:** 8 headless PPSSPPs on this Mac through
+`adhoc.vallode.com` (the CX33, Node 26), all moving: all 8 joined `POKKE`
+and each heard the other 7; the server relayed 839 datagrams a second at 4.6%
+of one core (0.03% idle), 77 MB.
+
+**Estimated:** at that cost, about 55 µs a datagram, one core relays about
+18,000 datagrams a second from real PPSSPPs: about 35 players moving at once in
+one village, more when some stand. Past that the server needs to do less per
+datagram or run a process per group.
+
+**Estimated:** the traffic table above, from the measured rates.
