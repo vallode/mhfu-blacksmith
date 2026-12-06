@@ -9,7 +9,9 @@
 # each release; nothing else needs doing on the machine. Running it again is
 # safe, and is how a new receive.sh, unit or key gets there.
 #
-# It installs Node and curl from the system's packages, makes two users
+# It installs Node 26 (the active LTS) from NodeSource's apt repository, so
+# it updates with the system's other packages (Debian and Ubuntu ship older
+# ones), and curl; makes two users
 # (adhoc runs the server and owns nothing; deploy receives releases and can
 # only run receive.sh, and restart the service through sudo), installs the
 # systemd unit, lets deploy log in if sshd has an AllowUsers list, and opens
@@ -30,11 +32,30 @@ esac
 }
 here="$(cd "$(dirname "$0")" && pwd)"
 
+NODE_MAJOR=26
+export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
-DEBIAN_FRONTEND=noninteractive apt-get install -y -q nodejs curl sudo
+apt-get install -y -q ca-certificates curl sudo
+install -d -m 755 /etc/apt/keyrings
+curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key -o /etc/apt/keyrings/nodesource.asc
+cat > /etc/apt/sources.list.d/nodesource.sources << EOF
+Types: deb
+URIs: https://deb.nodesource.com/node_$NODE_MAJOR.x
+Suites: nodistro
+Components: main
+Signed-By: /etc/apt/keyrings/nodesource.asc
+EOF
+# NodeSource's nodejs over the distribution's, whatever their versions.
+cat > /etc/apt/preferences.d/nodesource << EOF
+Package: nodejs
+Pin: origin deb.nodesource.com
+Pin-Priority: 600
+EOF
+apt-get update -q
+apt-get install -y -q nodejs
 major="$(node -p 'process.versions.node.split(".")[0]')"
-if [ "$major" -lt 18 ]; then
-  echo "Node $major is too old: the server needs 18 or later" >&2
+if [ "$major" != "$NODE_MAJOR" ]; then
+  echo "Node $major got installed, not $NODE_MAJOR" >&2
   exit 1
 fi
 

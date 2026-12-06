@@ -72,7 +72,7 @@ beside the machine's Dokku, which it doesn't touch. Every push to main that chan
 (`.github/workflows/adhoc-server-deploy.yml`; Actions › Deploy the ad hoc
 server › Run workflow does it on demand). The job tests the server, bundles it
 into one file (`pnpm --filter adhoc-server build`: `dist/server.mjs`, which
-needs only Node 18 or later) and sends it over SSH to the CX33. There
+needs only Node 26) and sends it over SSH to the CX33. There
 `deploy/receive.sh` puts it in `/opt/adhoc-server/releases/<commit>`, points
 `current` at it, restarts the service and waits for the new release to answer;
 if it doesn't within 15 s, it switches back to the last one and the job fails
@@ -93,7 +93,7 @@ a user that owns nothing.
    ```
 
 2. Set up the CX33 (Ubuntu 22.04 or later, or Debian 12), as root. It installs
-   Node and curl from the system's packages, the users, the systemd unit and
+   Node 26 from NodeSource's apt repository and curl, the users, the systemd unit and
    the key; if sshd only lets listed users in (`AllowUsers`, as on the CX33),
    it adds `deploy` to the list; and it prints the machine's host key. With
    root logins off, through sudo:

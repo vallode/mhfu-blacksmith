@@ -7,7 +7,7 @@
  *   pnpm --filter adhoc-server start
  *
  * In production it runs as one bundled file (pnpm --filter adhoc-server build:
- * dist/server.mjs) under plain Node 18 or later; see deploy/.
+ * dist/server.mjs) under plain Node 26; see deploy/.
  *
  * Settings come from the environment:
  *   HOST              address to listen on (default ::, which takes IPv4 too)

@@ -48,7 +48,8 @@ jobs:
 
       - uses: actions/setup-node@v5
         with:
-          node-version: 22
+          # What the server runs (deploy/setup.sh installs it).
+          node-version: 26
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile --filter adhoc-server
