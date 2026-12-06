@@ -503,6 +503,7 @@ static void hand_over(void) {
   progress = 0;
   rf_ghost_box.net = NET_OFF;
   rf_ghost_box.want = 0;
+  trouble = FINE; /* the game's own net is up, so an earlier failure is over */
   for (u32 k = 0; k < PEERS; k++) rf_ghost_box.peers[k].active = 0;
 }
 

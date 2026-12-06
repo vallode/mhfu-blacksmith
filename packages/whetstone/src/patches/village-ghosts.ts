@@ -217,7 +217,9 @@ export function onlinePartReport(
   inMenu: boolean,
 ): Report {
   if (!applied) return notApplied(title, "the code loader isn't on this disc");
-  if (!inMenu) return notApplied(title, "it goes in with the START menu entry, which didn't fit");
+  // Not "didn't fit": `inMenu` is also false where the START menu's sites weren't found.
+  if (!inMenu)
+    return notApplied(title, "it goes in with the START menu entry, which isn't on this disc");
   return { title, notes: [note], lines: [], summary: `${title}: on` };
 }
 
