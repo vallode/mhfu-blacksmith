@@ -27,15 +27,25 @@ extern const u8 rf_print[];    /* print(printer, x, y, format, ...): reads ~C an
 extern const u8 rf_quest_menu_id[];   /* the quest placeholder's label ID */
 extern const u8 rf_village_menu_id[]; /* where the village placeholder's ID is */
 extern const char rf_version[];       /* data: Whetstone's version, "2026.12.01" */
+/* The menus' cursor moves (src/patches/menu-pages.ts; weak: without them, two pages). */
+__attribute__((weak)) extern const u8 rf_nav_quest_site[];
+__attribute__((weak)) extern const u8 rf_nav_village_site[];
+__attribute__((weak)) extern const u8 rf_menu_sound[];       /* sound(object, 0, id, ...) */
+__attribute__((weak)) extern u8 *const rf_menu_sound_object[]; /* the global holding its object */
 
 /* The HUD object: each menu's open flag, state (0 the list, 1 an entry running) and cursor. */
 static const struct {
   u16 open, state, cursor;
   u8 entry; /* the last entry, the placeholder */
+  u8 page;  /* the rows a page has: two pages of them are the game's entries */
 } menus[2] = {
-    {0x52d, 0x57c, 0x57d, 11},   /* RF_MENU_QUEST: 12 entries */
-    {0x111d, 0x1118, 0x111c, 13}, /* RF_MENU_VILLAGE: 14 */
+    {0x52d, 0x57c, 0x57d, 11, 6},   /* RF_MENU_QUEST: 12 entries */
+    {0x111d, 0x1118, 0x111c, 13, 7}, /* RF_MENU_VILLAGE: 14 */
 };
+#define HELP_ID 0x5fc /* the HUD's help bar message: the game sets it to the cursor */
+#define SOUND_PAGE 0x11
+#define SOUND_MOVE 0x17
+#define MAX_ENTRIES 7
 #define MENU_HELP 0x5e8 /* bit 2: the help bar under the menu */
 #define HELP_BAR 4
 #define HUD_LAYER 0x534 /* the layer the HUD draws into: 9 to 14, drawn in order */
@@ -55,7 +65,7 @@ static u32 back_button(void) {
 }
 
 /* test/blob-link.test.ts checks the features' settings fit. */
-#define MAX_SETTINGS 24
+#define MAX_SETTINGS 36
 #define PAGE_ROWS 12 /* the window fits 12 rows above the screen's bottom */
 static const struct rf_setting *settings[MAX_SETTINGS];
 static u32 count;
@@ -97,18 +107,97 @@ static void step(const struct rf_setting *s, s32 by) {
   s->set((now + s->count + (u32)by) % s->count);
 }
 
+/* --- The third page: entries features add, past the game's two. --- */
+
+static const struct rf_entry *entries[2][MAX_ENTRIES];
+static u32 entry_count[2];
+static u8 *listed;  /* the HUD whose list is being drawn */
+static u32 labelled; /* label calls so far in this draw: the row */
+
+void rf_add_entry(u32 menu, const struct rf_entry *entry) {
+  if (menu < 2 && entry && entry_count[menu] < MAX_ENTRIES) {
+    entries[menu][entry_count[menu]++] = entry;
+  }
+}
+
+/* The cursor's place on the third page (a row of it), or -1. */
+static s32 third(const u8 *q, u32 menu, u32 cursor) {
+  (void)q;
+  const u32 page = menus[menu].page, first = 2 * page;
+  if (!entry_count[menu] || cursor < first) return -1;
+  return (s32)(cursor - first);
+}
+
+static void sound(u32 id) {
+  if (rf_menu_sound && rf_menu_sound_object) {
+    rf_call9(rf_menu_sound, (u32)*rf_menu_sound_object, 0, id, 0, 0, 0, 0, 0, 0);
+  }
+}
+
+/*
+ * The menu's cursor move, `nav(list, &cursor, buttons, entries)`: the game's
+ * has two pages of half the entries, so the third's moves are ours: left
+ * and right turn the three pages, and up and down go round the third's rows.
+ */
+static void navigate(struct rf_menu *m, u32 menu) {
+  const u32 n = entry_count[menu], size = menus[menu].page;
+  u8 *cursor = (u8 *)m->args[1];
+  const u32 buttons = m->args[2] & 0xffff;
+  if (!n) return;
+  const u32 now = *cursor, page = now / size, row = now % size;
+  if (buttons & (RF_BUTTON_LEFT | RF_BUTTON_RIGHT)) {
+    const u32 to = (page + ((buttons & RF_BUTTON_RIGHT) ? 1 : 2)) % 3;
+    const u32 rows = to == 2 ? n : size;
+    *cursor = (u8)(to * size + (row < rows ? row : rows - 1));
+    sound(SOUND_PAGE);
+  } else if (page == 2) {
+    u32 to = row;
+    if (buttons & RF_BUTTON_UP) to = row ? row - 1 : n - 1;
+    if (buttons & RF_BUTTON_DOWN) to = row + 1 < n ? row + 1 : 0;
+    if (to >= n) to = n - 1;
+    *cursor = (u8)(2 * size + to);
+    if (to != row) sound(SOUND_MOVE);
+  } else {
+    return; /* the game's: up and down within its page */
+  }
+  m->result = 0;
+  m->handled = 1;
+}
+
 static void menu(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
+  if (rf_nav_quest_site && m->site == (u32)rf_nav_quest_site) return navigate(m, RF_MENU_QUEST);
+  if (rf_nav_village_site && m->site == (u32)rf_nav_village_site) {
+    return navigate(m, RF_MENU_VILLAGE);
+  }
   const u32 menu = m->site >> 2, call = m->site & 3;
-  /* With nothing to set, the placeholder stays the game's. */
-  if (!count || menu > RF_MENU_VILLAGE) return;
+  /* With nothing to set or run, the placeholder stays the game's. */
+  if ((!count && !(menu <= RF_MENU_VILLAGE && entry_count[menu])) || menu > RF_MENU_VILLAGE) {
+    return;
+  }
   if (call == RF_MENU_LABEL) {
-    const int ours = menu == RF_MENU_QUEST ? m->args[1] == (u32)rf_quest_menu_id
-                                           : m->s2 == (u32)rf_village_menu_id;
+    const u32 row = listed ? labelled++ : 0;
+    if (entry_count[menu] && listed &&
+        third(listed, menu, listed[menus[menu].cursor]) >= 0) {
+      /* A row of the third page: its entry's name, or none. */
+      *m->s0 = 0;
+      m->result = (s32)(row < entry_count[menu] ? entries[menu][row]->name : "");
+      m->handled = 1;
+      return;
+    }
+    const int ours = count && (menu == RF_MENU_QUEST ? m->args[1] == (u32)rf_quest_menu_id
+                                                     : m->s2 == (u32)rf_village_menu_id);
     if (!ours) return;
     *m->s0 = 0; /* not greyed */
     m->result = (s32)label;
   } else if (call == RF_MENU_DRAW) {
+    u8 *q = (u8 *)m->args[0];
+    listed = q;
+    labelled = 0;
+    /* On the third page the help bar says nothing of its own (the placeholder's message). */
+    if (q && entry_count[menu] && third(q, menu, q[menus[menu].cursor]) >= 0) {
+      *(u16 *)(q + HELP_ID) = menus[menu].entry;
+    }
     /* Unless a callback before this one made the game's call (send-all.c). */
     if (!m->handled) {
       m->result =
@@ -116,8 +205,17 @@ static void menu(u8 *arg) {
     }
     describe((u8 *)m->args[0], menu);
     if (menu == which) draw((u8 *)m->args[0]);
+  } else if (entry_count[menu] && (m->args[1] & 0xff) >= 2u * menus[menu].page) {
+    /* Choosing a third-page entry opens it (0), and it runs once and closes the menu (8). */
+    const u32 k = (m->args[1] & 0xff) - 2u * menus[menu].page;
+    if (call == RF_MENU_SELECT) {
+      m->result = k < entry_count[menu] ? 0 : 1;
+    } else {
+      if (k < entry_count[menu]) entries[menu][k]->run();
+      m->result = RF_BUTTON_START;
+    }
   } else {
-    if ((m->args[1] & 0xff) != menus[menu].entry) return;
+    if (!count || (m->args[1] & 0xff) != menus[menu].entry) return;
     if (call == RF_MENU_SELECT) {
       hud = (u8 *)m->args[0];
       which = menu;
@@ -220,15 +318,29 @@ static const char help_format[] = "%s";
 
 /* While the list's cursor is on the entry (the game's help for it is empty). */
 static void describe(const u8 *q, u32 menu) {
-  if (!q || !q[menus[menu].open] || q[menus[menu].state] ||
-      q[menus[menu].cursor] != menus[menu].entry || !(q[MENU_HELP] & HELP_BAR)) {
-    return;
-  }
+  if (!q || !q[menus[menu].open] || q[menus[menu].state] || !(q[MENU_HELP] & HELP_BAR)) return;
+  const u32 cursor = q[menus[menu].cursor];
+  const s32 k = third(q, menu, cursor);
+  if (cursor != menus[menu].entry && !(k >= 0 && (u32)k < entry_count[menu])) return;
   u8 *printer = *rf_printer;
   if (!printer) return;
-  for (u32 k = 0; k < sizeof entry_help / sizeof *entry_help; k++) {
-    rf_call8(rf_print, (u32)printer, ENTRY_HELP_X, ENTRY_HELP_Y + k * ENTRY_HELP_LINE,
-             (u32)help_format, (u32)entry_help[k], 0, 0, 0);
+  if (k < 0) {
+    for (u32 j = 0; j < sizeof entry_help / sizeof *entry_help; j++) {
+      rf_call8(rf_print, (u32)printer, ENTRY_HELP_X, ENTRY_HELP_Y + j * ENTRY_HELP_LINE,
+               (u32)help_format, (u32)entry_help[j], 0, 0, 0);
+    }
+    return;
+  }
+  /* The entry's two lines, each printed on its own. */
+  char line[48];
+  const char *from = entries[menu][k]->help;
+  for (u32 j = 0; from && *from && j < 2; j++) {
+    u32 n = 0;
+    while (*from && *from != '\n' && n < sizeof line - 1) line[n++] = *from++;
+    line[n] = 0;
+    if (*from == '\n') from++;
+    rf_call8(rf_print, (u32)printer, ENTRY_HELP_X, ENTRY_HELP_Y + j * ENTRY_HELP_LINE,
+             (u32)help_format, (u32)line, 0, 0, 0);
   }
 }
 
@@ -304,5 +416,7 @@ void rf_menu_init(u32 reason, u8 *save) {
   (void)save;
   count = 0;
   hud = 0;
+  entry_count[0] = entry_count[1] = 0;
+  listed = 0;
   rf_on(RF_HOOK_MENU, menu);
 }

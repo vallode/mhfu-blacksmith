@@ -519,6 +519,21 @@ struct rf_setting {
 };
 void rf_add_setting(const struct rf_setting *setting);
 
+/*
+ * An entry on the third page of a START menu (menu.c): the quest's has up to
+ * 6, the village's up to 7. Choosing it closes the menu and calls `run`.
+ * `help` is two lines of up to 38 columns, split by '\n', in the menu's help
+ * bar while the cursor's on it. A feature adds its entries from its init;
+ * menu.c is only linked in when a disc has the menu hook, so call it through
+ * a weak declaration and check it. `menu` is RF_MENU_QUEST or RF_MENU_VILLAGE.
+ */
+struct rf_entry {
+  const char *name; /* up to 20 columns */
+  const char *help;
+  void (*run)(void);
+};
+void rf_add_entry(u32 menu, const struct rf_entry *entry);
+
 struct rf_hit {
   u8 *monster;
   u8 *attack; /* the attack record (RF_ATTACK_*) */
