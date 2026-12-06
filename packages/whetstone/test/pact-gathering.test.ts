@@ -1,0 +1,166 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  QUEST,
+  HEADER,
+  HUNTER,
+  REWARD_BOX,
+  POUCH,
+  HUNTER_POUCH,
+  quest,
+  Quest,
+  offers,
+  take,
+  next,
+  penalty,
+  reward,
+  FIND,
+  POINTS_AT,
+  left,
+  gather,
+} from "./pact-harness.js";
+
+/** A gathering point: its gathers left. */
+type Point = { left: number };
+
+const HAND = (left: number): Point => ({ left });
+
+/** A gathering quest (the Paw Pass in the box) on map 11, its area 1 holding `points`. */
+function gatheringQuest(q: Quest, n: number, points: Point[]) {
+  q.setUpQuest(90000 + n, 1, "gathering");
+  q.cpu.setU8(HEADER + 0x68, 11);
+  q.cpu.setU32(HEADER + 0x1c, 0x200);
+  q.cpu.setU32(HEADER + 0x24, 0x380);
+  q.cpu.setU32(HEADER + 0x204, POINTS_AT);
+  points.forEach((p, k) => {
+    q.cpu.setU16(HEADER + POINTS_AT + k * 24 + 0x12, p.left);
+  });
+  q.cpu.setU32(HEADER + POINTS_AT + points.length * 24, 0xbf800000);
+  q.cpu.load(HEADER + 0x380, [0x390]);
+  q.cpu.load(HEADER + 0x390, [(FIND << 16) | 100, 0xffff]);
+  q.settle();
+  return offers(q.frame());
+}
+
+/** Six points of 10 by hand: 60 gathers, a quota of 15. */
+const SIX = Array.from({ length: 6 }, () => HAND(10));
+
+/** A gathering quest offering `wanted`, on `points`; its offers. */
+function gatheringOffering(
+  wanted: (o: { penalty: string; reward: string }) => boolean,
+  points = SIX,
+) {
+  const q = quest();
+  for (let n = 1; n < 2000; n++) {
+    if (gatheringQuest(q, n, points).some(wanted)) return q;
+  }
+  throw new Error("no offer matched");
+}
+
+test("gathering points bring the gathering pacts, and the jackpots that need no monster", () => {
+  const seen = (points: Point[]) => {
+    const q = quest();
+    const out = new Set<string>();
+    for (let n = 1; n < 600; n++) {
+      const list = gatheringQuest(q, n, points);
+      for (const o of list) out.add(o.penalty.split(/[:]/)[0]!);
+    }
+    return out;
+  };
+  const hand = seen(SIX);
+  for (const p of ["Quota", "Butterfingers", "Glass", "Exhausted", "Lost pouch"]) {
+    assert.ok(hand.has(p), `${p} in ${[...hand].join(", ")}`);
+  }
+  for (const p of ["Bleeding", "Capture or nothing", "Monsters' health +30%"]) {
+    assert.ok(!hand.has(p), p);
+  }
+  // A third of 12 gathers is under 10: no quota.
+  assert.ok(!seen([HAND(6), HAND(6)]).has("Quota"));
+});
+
+test("Quota asks for a third of the points' gathers, in fives, and says so on its card", () => {
+  const q = gatheringOffering(penalty(/^Quota/));
+  const card = offers(q.frame()).find(penalty(/^Quota/))!;
+  assert.equal(card.penalty, "Quota: 15 gathers, or no pay");
+});
+
+test("Quota: each gather counts and shows; short of it when the quest ends, no pay", () => {
+  const q = gatheringOffering(penalty(/^Quota/));
+  const list = take(q, penalty(/^Quota/));
+  const pays = q.cpu.u32(QUEST + 0x14);
+  // The strip shows the count once the sealing has gone.
+  assert.ok(q.frame().includes("Quota 0/15"));
+  gather(q, 0);
+  assert.ok(q.frame().includes("Quota 1/15"));
+  // A refill (a perk's) isn't a gather, nor is it taken back.
+  q.cpu.setU16(HEADER + POINTS_AT + 0x12, 10);
+  q.frame();
+  gather(q, 1);
+  q.frame();
+  // A point that runs dry, emptied at once, is one gather.
+  q.cpu.setU16(HEADER + POINTS_AT + 2 * 24 + 0x12, 0);
+  assert.ok(q.frame().includes("Quota 3/15"));
+  q.cpu.setU8(QUEST, 1); // the quest ends: time over
+  assert.ok(q.frame().includes("Quota missed: no pay"));
+  assert.ok(pays >= 900, "the quest paid");
+  assert.equal(q.cpu.u32(QUEST + 0x14), 0);
+  q.complete();
+  const box = [...Array(32).keys()].map((k) => q.cpu.u16(REWARD_BOX + k * 4)).filter(Boolean);
+  assert.deepEqual(box, [], list.find(penalty(/^Quota/))!.reward + " isn't paid");
+});
+
+test("Quota met: the strip says so, and the quest pays", () => {
+  const q = gatheringOffering(penalty(/^Quota/));
+  take(q, penalty(/^Quota/));
+  const pays = q.cpu.u32(QUEST + 0x14);
+  for (let k = 0; k < 15; k++) {
+    gather(q, k % 6);
+    q.frame();
+  }
+  assert.ok(q.frame().includes("Quota met"));
+  q.cpu.setU8(QUEST, 1);
+  q.frame();
+  assert.equal(q.cpu.u32(QUEST + 0x14), pays);
+});
+
+test("Butterfingers: a hit drops a find; never what was carried in, nor at a scratch", () => {
+  const q = gatheringOffering(penalty(/^Butterfingers/));
+  // Carried in: 10 Potions and 2 of the find.
+  for (const at of [POUCH, HUNTER_POUCH]) q.cpu.load(at, [0x000a_0001, 0x0002_0000 | FIND]);
+  take(q, penalty(/^Butterfingers/));
+  const finds = () => [POUCH, HUNTER_POUCH].map((at) => q.cpu.u16(at + 6));
+  const hit = (by: number) => {
+    q.cpu.setU16(HUNTER + 0x2e4, q.cpu.u16(HUNTER + 0x2e4) - by);
+    return q.frame();
+  };
+  for (let k = 0; k < 40; k++) q.frame();
+  assert.deepEqual(finds(), [2, 2], "only the find's own");
+  hit(20);
+  assert.deepEqual(finds(), [2, 2], "nothing found yet");
+  // Three more found.
+  for (const at of [POUCH, HUNTER_POUCH]) q.cpu.setU16(at + 6, 5);
+  q.frame();
+  assert.ok(
+    hit(2).every((l) => !/Butterfingers/.test(l)),
+    "a scratch (poison, heat) drops nothing",
+  );
+  const lines = hit(10);
+  assert.deepEqual(finds(), [4, 4]);
+  assert.ok(lines.includes("Butterfingers: dropped"));
+  assert.ok(
+    q.icons().some((i) => i[0] === FIND),
+    "with the find's icon",
+  );
+  hit(10);
+  assert.deepEqual(finds(), [4, 4], "a moment before the next");
+  for (let k = 0; k < 30; k++) q.frame();
+  hit(10);
+  hit(0);
+  for (let k = 0; k < 30; k++) q.frame();
+  hit(10);
+  assert.deepEqual(finds(), [2, 2], "down to what was carried in, and no further");
+  for (let k = 0; k < 30; k++) q.frame();
+  hit(10);
+  assert.deepEqual(finds(), [2, 2]);
+  assert.equal(q.cpu.u16(POUCH + 2), 10, "the Potions stay");
+});

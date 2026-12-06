@@ -1,47 +1,70 @@
-/** The pact's blob run on the test CPU with a quest round it: pact.test.ts's, and the editor's simulator's. */
+/**
+ * What the Hunter's Pact's tests (`pact-*.test.ts`) and the editor's simulator
+ * (`scripts/editor/simulate.ts`) share: the EU addresses, a test pool, and
+ * `quest`, which runs the blob, the hooks and a quest in a CPU; and the
+ * helpers that open, read and seal the pact window.
+ */
 import assert from "node:assert/strict";
 import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
 import { linkBlob } from "../src/blob/link.js";
 import { HOOK, assembleHooks } from "../src/patches/game-hooks.js";
+import { encodeOptionalFn, encodePause, pactObjects } from "../src/patches/pact.js";
+import { type PactPool } from "../src/patches/pact-pool.js";
 import {
   encodeCapturable,
   encodeDrops,
-  encodeOptionalFn,
   encodeMapAreas,
   encodePactPool,
   encodePieceMaterials,
-  encodePause,
-  pactObjects,
-  type PactPool,
-} from "../src/patches/pact.js";
+} from "../src/patches/pact-tables.js";
 import { PAUSE_AT, UNPAUSE_AT, type PauseSites } from "../src/patches/photo.js";
 import { encodePartBreaks, type PartBreak } from "../src/game/part-breaks.js";
 import { Cpu } from "./mips-cpu.js";
 
 export const BLOB = 0x09d65500;
+
 export const HOOKS = 0x08901d38;
+
 export const HUD_UPDATE = 0x0883f270;
+
 export const GAUGES = 0x088405e4;
+
 export const CTRL_READ = 0x0890e120;
+
 export const REWARD_ROLL = 0x0886f894;
+
 export const CTRL = 0x09fffe00;
+
 export const HUD = 0x09a04ba0;
+
 export const QUEST = HUD + 0x1220;
+
 export const HEADER = 0x08a5c440;
+
 export const HUNTER = 0x090b3440;
+
 export const MANAGER = 0x09c10f20;
+
 /** A test map's Base Camp, its first area. */
 export const CAMP = 21;
+
 export const PAD = 0x08b206dc;
+
 export const TABLES = HEADER + 0x780;
+
 export const PRINTER = 0x099712c0;
+
 export const SAVE = 0x09999c60;
+
 export const REWARD_BOX = SAVE + 0x390;
+
 export const EQUIPMENT_BOX = SAVE + 0x548;
+
 export const POUCH = SAVE + 0x43c8;
-export const ITEM_BOX = SAVE + 0x3428;
+
 /** The hunter's copy of the pouch, which the game uses in a quest. */
 export const HUNTER_POUCH = HUNTER + 0x568;
+
 export const EXTERNS = {
   rf_game_task: 0x09a5f200,
   rf_monsters: 0x09c121b0,
@@ -62,24 +85,35 @@ export const EXTERNS = {
   rf_pact_stage_manager: 0x08a4f060,
   rf_pact_stage_lists: 0x09ce470c,
 };
+
 export const SOUND_OBJECT = 0x09b00000;
+
 export const FREE_SLOT_FN = 0x088506a4;
+
 export const CLEARED_FN = 0x0884fe80;
+
 /** The game's pause, as photo mode finds it on EU, and its byte in the save. */
 export const PAUSE_SITES: PauseSites = { paused: 0x088567b4, dim: 0x0885658c, noPause: 0x0884fa5c };
+
 export const PAUSE = SAVE + 0x6af1a;
+
 /** The EBOOT's box size, pages × 100, which `freeSlot` calls. */
 export const BOX_SLOTS_FN = 0x08850ec4;
+
 /** freeSlot(save) as the EU EBOOT has it (EU 0x088506A4, FUC 0x088505E8). */
 export const FREE_SLOT_EU = [
   0x27bdfff0, 0xafbf000c, 0xafb00008, 0x0e2143b1, 0x249004a0, 0x7c021e20, 0x1860000c, 0x00002821,
   0x00002021, 0x02041021, 0x904200a8, 0x54400003, 0x24a20001, 0x10000006, 0x30a2ffff, 0x7c022e20,
   0x00a3102a, 0x1440fff7, 0x2484000c, 0x3402ffff, 0x8fbf000c, 0x8fb00008, 0x03e00008, 0x27bd0010,
 ];
+
 export const LARGE = 77;
+
 /** The EBOOT's sharpness level function, and the test weapon's bar: red to 50, orange to 100 ... white to 400. */
 export const LEVEL_FN = 0x088dab94;
+
 export const CURVE = [50, 100, 150, 200, 250, 400, 400];
+
 export const SETTLE = 20;
 
 export const B = {
@@ -119,6 +153,7 @@ export const runtime = () =>
 export const ANY_LEVEL = Buffer.alloc(3 * 16, 0xf0);
 
 export type Printed = { x: number; y: number; raw: string; text: string };
+
 /** What each frame printed, where, with its codes: by the lines `frame` returned. */
 export const PRINTED = new WeakMap<string[], Printed[]>();
 
@@ -444,7 +479,9 @@ export type Quest = ReturnType<typeof quest>;
 
 /** The cards' layout, as pact.c draws them. */
 export const CARD = { x: 12, y: 68, w: 148, gap: 6, h: 128, penaltyFrom: 80 } as const;
+
 export const FOOT_Y = CARD.y + CARD.h + 6;
+
 /**
  * The window's offers, a card each: its reward's name (in yellow once it's
  * taken), then its penalty, each on one line or two.
@@ -508,3 +545,102 @@ export function next(q: Quest, n: number, rank = 1, kind: Kind = "hunt", hrp = 5
   q.settle();
   return offers(q.frame());
 }
+
+/** As `questOffering`, in a quest already set up (its own pool, say). */
+export function questOfferingIn(
+  q: Quest,
+  wanted: (o: { penalty: string; reward: string }) => boolean,
+) {
+  for (let n = 1; n < 3000; n++) {
+    if (next(q, n).some(wanted)) return { q, time: 90000 + n };
+  }
+  throw new Error("no offer matched");
+}
+
+/** A quest whose offers include one matching `wanted` (the draw is random); its clock. */
+export function questOffering(
+  wanted: (o: { penalty: string; reward: string }) => boolean,
+  rank = 1,
+  kind: Kind = "hunt",
+  q = quest(),
+) {
+  for (let n = 1; n < 2000; n++) {
+    if (next(q, n, rank, kind).some(wanted)) return { q, time: 90000 + n };
+  }
+  throw new Error("no offer matched");
+}
+
+export const penalty = (re: RegExp) => (o: { penalty: string }) => re.test(o.penalty);
+
+export const reward = (re: RegExp) => (o: { reward: string }) => re.test(o.reward);
+
+/** What a zenny or draws offer shows: the amount it adds. */
+export const amount = (o: { reward: string }) => Number(o.reward.match(/\d+/)![0]);
+
+/** The penalty's weight, from the names in pact.c. */
+export const weightOf = (o: { penalty: string }) =>
+  JACKPOT.test(o.penalty)
+    ? 4
+    : /\+30%|No supply|Weary|Brittle/.test(o.penalty)
+      ? 1
+      : /\+100%|One cart|twice/.test(o.penalty)
+        ? 3
+        : 2;
+
+/** The quest's goals: [flags, id, count] left (quest +0x728) and as set (+0x738). */
+export const goals = (q: Quest) =>
+  [0x728, 0x738].map((at) =>
+    [0, 8].map((k) => [
+      q.cpu.u32(QUEST + at + k),
+      q.cpu.u16(QUEST + at + k + 4),
+      q.cpu.u16(QUEST + at + k + 6),
+    ]),
+  );
+
+export const glass = penalty(/^Glass: 1 health, a faint fails$/);
+
+export const JACKPOT =
+  /^(Glass: 1 health, a faint fails|Exhausted: a quarter stamina|Bleeding: health drains to 1|Capture or nothing: no kills|Lost pouch: items to the box)$/;
+
+export const jackpot = penalty(JACKPOT);
+
+/** Each jackpot's reward on the Low Rank test quest (900z): its share of the floor, its amount of Dragonite Ore (2 a hard pact). */
+export const JACKPOT_REWARDS: Record<string, string> = {
+  Glass: "Dragonite Ore x10 +30000z",
+  Exhausted: "Dragonite Ore x6 +15000z",
+  Bleeding: "Dragonite Ore x8 +21000z",
+  Capture: "Dragonite Ore x6 +18000z",
+  Lost: "Dragonite Ore x8 +24000z",
+};
+
+/** The game's coin (Tigrex Coin's icon, gold) for zenny, and its "?" (Khezu Whelp Ice Cream's, white) for more rewards. */
+export const COIN_ITEM = 890;
+
+export const sharpness = (q: Quest) => [q.cpu.u16(HUNTER + 0x10f2), q.cpu.u16(HUNTER + 0x60c)];
+
+/** The pact's Guild perks (whetstone's rf.h, RF_PACT_*): bit k of rf_pact_perks(). */
+export const PERK = {
+  head: 1 << 0,
+  lucky: 1 << 1,
+  clover: 1 << 2,
+  wind: 1 << 3,
+  fate: 1 << 4,
+  haul: 1 << 5,
+  pockets: 1 << 6,
+  armory: 1 << 7,
+  due: 1 << 8,
+  look: 1 << 9,
+  gambler: 1 << 10,
+  terms: 1 << 11,
+} as const;
+
+/** The gathered item. */
+export const FIND = 300;
+
+/** The points' list in the file (area 1 of map 11), each giving FIND. */
+export const POINTS_AT = 0x400;
+
+export const left = (q: Quest, k: number) => q.cpu.u16(HEADER + POINTS_AT + k * 24 + 0x12);
+
+export const gather = (q: Quest, k: number) =>
+  q.cpu.setU16(HEADER + POINTS_AT + k * 24 + 0x12, left(q, k) - 1);
