@@ -1,25 +1,17 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { linkBlob } from "../src/blob/link.js";
-import { HOOK, assembleHooks } from "../src/patches/game-hooks.js";
 import { codeSegment } from "../src/patches/mips.js";
 import {
   findFreeSlot,
   GATHERED,
   OWN,
   demandCaps,
-  encodeCapturable,
   encodeDrops,
-  encodeOptionalFn,
-  encodeMapAreas,
   encodePactPool,
   encodePieceMaterials,
-  encodePause,
   findSharpnessLevel,
   pactLevels,
-  pactObjects,
   packNames,
   pactPool,
   RANK_PIECES,
@@ -36,455 +28,42 @@ import {
   TEXT_SETTERS,
   WINDOW_SIGNATURE,
 } from "../src/patches/hud-text.js";
-import { PAUSE_AT, UNPAUSE_AT, type PauseSites } from "../src/patches/photo.js";
-import { encodePartBreaks, type PartBreak } from "../src/game/part-breaks.js";
 import { Rng } from "../src/rng.js";
-import { Cpu } from "./mips-cpu.js";
-
-const BLOB = 0x09d65500;
-const HOOKS = 0x08901d38;
-const HUD_UPDATE = 0x0883f270;
-const GAUGES = 0x088405e4;
-const CTRL_READ = 0x0890e120;
-const REWARD_ROLL = 0x0886f894;
-const CTRL = 0x09fffe00;
-const HUD = 0x09a04ba0;
-const QUEST = HUD + 0x1220;
-const HEADER = 0x08a5c440;
-const HUNTER = 0x090b3440;
-const MANAGER = 0x09c10f20;
-/** A test map's Base Camp, its first area. */
-const CAMP = 21;
-const PAD = 0x08b206dc;
-const TABLES = HEADER + 0x780;
-const PRINTER = 0x099712c0;
-const SAVE = 0x09999c60;
-const REWARD_BOX = SAVE + 0x390;
-const EQUIPMENT_BOX = SAVE + 0x548;
-const POUCH = SAVE + 0x43c8;
-const ITEM_BOX = SAVE + 0x3428;
-/** The hunter's copy of the pouch, which the game uses in a quest. */
-const HUNTER_POUCH = HUNTER + 0x568;
-const EXTERNS = {
-  rf_game_task: 0x09a5f200,
-  rf_monsters: 0x09c121b0,
-  rf_em_chunks: 0x09bb89b0,
-  rf_window: 0x0882fc50,
-  rf_fill: 0x0882d8dc,
-  rf_item_icon: 0x0882e2c0,
-  rf_equipment_icon: 0x08831338,
-  rf_pad: 0x08a62c64,
-  rf_printer: 0x08a631a8,
-  rf_print: 0x088920a8,
-  rf_sound: 0x08872c40,
-  rf_sound_object: 0x08a63300,
-  rf_reward_confirm: 0x4000,
-  rf_pact_test: 1,
-  rf_pact_perks: 0x08a70000,
-  rf_pact_hunt: 2,
-  rf_pact_stage_manager: 0x08a4f060,
-  rf_pact_stage_lists: 0x09ce470c,
-};
-const SOUND_OBJECT = 0x09b00000;
-const FREE_SLOT_FN = 0x088506a4;
-const CLEARED_FN = 0x0884fe80;
-/** The game's pause, as photo mode finds it on EU, and its byte in the save. */
-const PAUSE_SITES: PauseSites = { paused: 0x088567b4, dim: 0x0885658c, noPause: 0x0884fa5c };
-const PAUSE = SAVE + 0x6af1a;
-/** The EBOOT's box size, pages × 100, which `freeSlot` calls. */
-const BOX_SLOTS_FN = 0x08850ec4;
-/** freeSlot(save) as the EU EBOOT has it (EU 0x088506A4, FUC 0x088505E8). */
-const FREE_SLOT_EU = [
-  0x27bdfff0, 0xafbf000c, 0xafb00008, 0x0e2143b1, 0x249004a0, 0x7c021e20, 0x1860000c, 0x00002821,
-  0x00002021, 0x02041021, 0x904200a8, 0x54400003, 0x24a20001, 0x10000006, 0x30a2ffff, 0x7c022e20,
-  0x00a3102a, 0x1440fff7, 0x2484000c, 0x3402ffff, 0x8fbf000c, 0x8fb00008, 0x03e00008, 0x27bd0010,
-];
-const LARGE = 77;
-/** The EBOOT's sharpness level function, and the test weapon's bar: red to 50, orange to 100 ... white to 400. */
-const LEVEL_FN = 0x088dab94;
-const CURVE = [50, 100, 150, 200, 250, 400, 400];
-const SETTLE = 20;
-
-const B = {
-  start: 0x8,
-  up: 0x10,
-  right: 0x20,
-  down: 0x40,
-  left: 0x80,
-  circle: 0x2000,
-  cross: 0x4000,
-  r: 0x200,
-  square: 0x8000,
-} as const;
-
-/** Low Rank has one of each kind; High Rank only equipment; G Rank nothing. */
-const POOL: PactPool = [
-  [
-    [{ id: 202, type: 0xff, amount: 10, name: "Iron Ore" }],
-    [{ id: 203, type: 0xff, amount: 5, name: "Machalite Ore" }],
-    [{ id: 204, type: 0xff, amount: 2, name: "Dragonite Ore" }],
-    [{ id: 40, type: 5, amount: 1, name: "Bone Kris" }],
-  ],
-  [[], [], [], [{ id: 300, type: 1, amount: 1, name: "Rathalos Cap" }]],
-  [[], [], [], []],
-];
-
-/** What the test hunt's monster drops: the pool's Low Rank items. */
-const DEFAULT_DROPS = encodeDrops(
-  [202, 203, 204].map((itemId) => ({ band: "low" as const, emId: LARGE, itemId })),
-);
-
-const runtime = () =>
-  RUNTIME_OBJECTS.map((o) => ({ name: o.name, data: Buffer.from(o.base64, "base64") }));
-
-/** The blob, the hooks and a quest in a CPU; the printer records the lines drawn. */
-/** Every rarity at every rank and star level: the pool's test pieces have none. */
-const ANY_LEVEL = Buffer.alloc(3 * 16, 0xf0);
-
-type Printed = { x: number; y: number; raw: string; text: string };
-/** What each frame printed, where, with its codes: by the lines `frame` returned. */
-const PRINTED = new WeakMap<string[], Printed[]>();
-
-/** The parts Break may ask for in the next quests built. */
-let partBreakList: PartBreak[] = [];
-
-function quest(
-  pool: PactPool = POOL,
-  capturable: number[] = [LARGE],
-  levels: Buffer = ANY_LEVEL,
-  drops: Buffer = DEFAULT_DROPS,
-  levelFn: number | null = LEVEL_FN,
-  boxSlots = 800,
-  freeSlotFn: number | null = FREE_SLOT_FN,
-  externs: typeof EXTERNS = EXTERNS,
-  cleared: ((id: number) => number) | null = null,
-  /** The game's pause: found, and whether the game can't pause (online). Not found by default. */
-  pause: { online: boolean } | null = null,
-) {
-  const blob = linkBlob([...runtime(), ...pactObjects()], BLOB, externs, Infinity, {
-    rf_pact_pool: encodePactPool(pool),
-    rf_pact_materials: encodePieceMaterials(pool),
-    rf_pact_areas: encodeMapAreas(),
-    rf_pact_breaks: encodePartBreaks(partBreakList),
-    rf_pact_capturable: encodeCapturable(capturable),
-    rf_pact_levels: levels,
-    rf_pact_drops: drops,
-    rf_pact_level_fn: encodeOptionalFn(levelFn),
-    rf_pact_free_slot_fn: encodeOptionalFn(freeSlotFn),
-    rf_pact_cleared_fn: encodeOptionalFn(cleared ? CLEARED_FN : null),
-    rf_pact_pause_fns: encodePause(pause ? PAUSE_SITES : null),
-  });
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
-  const hooks = assembleHooks(HOOKS, BLOB, [
-    { hook: HOOK.questFrame, target: HUD_UPDATE },
-    { hook: HOOK.hud, target: GAUGES },
-    { hook: HOOK.pad, target: CTRL_READ },
-    { hook: HOOK.rewards, target: REWARD_ROLL },
-  ]);
-  cpu.load(HOOKS, hooks.code);
-  // The game's own free-slot routine, over a box of `boxSlots`.
-  cpu.load(FREE_SLOT_FN, FREE_SLOT_EU);
-  cpu.native.set(BOX_SLOTS_FN, () => boxSlots);
-  // quest_cleared(save, id), where a test gives it.
-  if (cleared) cpu.native.set(CLEARED_FN, () => cleared(cpu.reg[5]! >>> 0));
-  const arg = (k: number) => cpu.reg[4 + k]! >>> 0;
-
-  let lines: string[] = [];
-  let printed: Printed[] = [];
-  let windows: number[][] = [];
-  let fills: number[][] = [];
-  let icons: number[][] = [];
-  let pieces: number[][] = [];
-  let sounds: number[] = [];
-  let buttons = 0;
-  let stickY = 0x80;
-  let stickX = 0x80;
-  const layers = () => [cpu.u8(HUD + 0x534), cpu.u8(PRINTER + 0x12f)];
-  cpu.native.set(HUD_UPDATE, () => 0);
-  cpu.native.set(GAUGES, () => 0);
-  cpu.native.set(REWARD_ROLL, () => 0);
-  // The game's pause: noPause(save, 0), pause(save) (the byte 1), unpause(save) (4; the game clears it).
-  const pauses: string[] = [];
-  cpu.native.set(PAUSE_SITES.noPause, () => (pause?.online ? 1 : 0));
-  cpu.native.set(PAUSE_SITES.paused + PAUSE_AT, () => {
-    assert.equal(arg(0), SAVE);
-    pauses.push("pause");
-    cpu.setU8(PAUSE, 1);
-    return 0;
-  });
-  cpu.native.set(PAUSE_SITES.paused + UNPAUSE_AT, () => {
-    assert.equal(arg(0), SAVE);
-    assert.equal(cpu.u8(PAUSE), 1, "the game's own pause, which its unpause ends");
-    pauses.push("unpause");
-    cpu.setU8(PAUSE, 4);
-    return 0;
-  });
-  // The pact's Guild perks owned (perks-pact.c's rf_pact_perks): none until a test buys some.
-  let owned = 0;
-  cpu.native.set(EXTERNS.rf_pact_perks, () => owned);
-  // level(hunter, sharpness): 0 for a gunner, else the colour on the test curve.
-  cpu.native.set(LEVEL_FN, () => {
-    if (cpu.u8(arg(0) + 0x4e9) !== 5) return 0;
-    const v = arg(1) | 0;
-    let c = 0;
-    while (c < 7 && CURVE[c]! < v) c++;
-    return c;
-  });
-  // The system's controller read, into a SceCtrlData: buttons at +4, the stick at +8.
-  cpu.native.set(CTRL_READ, () => {
-    cpu.setU32(arg(0) + 4, buttons);
-    cpu.setU8(arg(0) + 8, stickX);
-    cpu.setU8(arg(0) + 9, stickY);
-    return 1;
-  });
-  cpu.native.set(EXTERNS.rf_window, () => {
-    assert.equal(arg(0), HUD);
-    assert.equal(arg(2), 0, "no text of its own");
-    assert.deepEqual(layers(), [14, 5], "on top of the HUD");
-    const r = arg(1);
-    windows.push([
-      cpu.u16(r),
-      cpu.u16(r + 2),
-      cpu.u16(r + 4),
-      cpu.u16(r + 6),
-      cpu.u8(r + 8),
-      cpu.u8(r + 11),
-    ]);
-    return 0;
-  });
-  // fill(hud, x, y, w, h, r, g, b, alpha): the ninth on the stack.
-  cpu.native.set(EXTERNS.rf_fill, () => {
-    assert.equal(arg(0), HUD);
-    assert.deepEqual(layers(), [14, 5]);
-    fills.push([...[1, 2, 3, 4, 5, 6, 7].map(arg), cpu.u32(cpu.reg[29]! >>> 0)]);
-    return 0;
-  });
-  // itemIcon(hud, item, x, y, w, h, marks, alpha)
-  cpu.native.set(EXTERNS.rf_item_icon, () => {
-    assert.equal(arg(0), HUD);
-    assert.deepEqual(layers(), [14, 5]);
-    icons.push([1, 2, 3, 4, 5, 6, 7].map(arg));
-    return 0;
-  });
-  // equipmentIcon(hud, type, id, x, y, w, h, alpha, dim): the ninth on the stack.
-  cpu.native.set(EXTERNS.rf_equipment_icon, () => {
-    assert.equal(arg(0), HUD);
-    assert.deepEqual(layers(), [14, 5]);
-    pieces.push([...[1, 2, 3, 4, 5, 6, 7].map(arg), cpu.u32(cpu.reg[29]! >>> 0)]);
-    return 0;
-  });
-  // sound(object, 0, id, 0, 0, 0, 0, 0, [sp] 0)
-  cpu.native.set(EXTERNS.rf_sound, () => {
-    assert.equal(arg(0), SOUND_OBJECT);
-    sounds.push(arg(2));
-    return 0;
-  });
-  cpu.native.set(EXTERNS.rf_print, () => {
-    assert.equal(arg(0), PRINTER);
-    assert.equal(cpu.string(arg(3)), "%s");
-    assert.deepEqual(layers(), [14, 5]);
-    const raw = Buffer.from(cpu.bytes(cpu.reg[8]! >>> 0, 96))
-      .toString("utf8")
-      .split("\0")[0]!;
-    // Without the colour (~Cnn) and button icon (~Bnn) codes.
-    const text = raw.replace(/~[CB]\d\d/g, "");
-    lines.push(text);
-    printed.push({ x: arg(1) | 0, y: arg(2) | 0, raw, text });
-    return 0;
-  });
-
-  cpu.write(EXTERNS.rf_game_task + 0x20, Buffer.from("game_task\0"));
-  cpu.setU32(EXTERNS.rf_printer, PRINTER);
-  cpu.setU32(EXTERNS.rf_pad, PAD);
-  cpu.setU32(EXTERNS.rf_sound_object, SOUND_OBJECT);
-  cpu.setU32(EXTERNS.rf_monsters, MANAGER);
-  cpu.setU8(EXTERNS.rf_em_chunks + LARGE * 0x1d0 + 0x14f, 1);
-  cpu.setU32(HUD + 0x530, HUNTER);
-  cpu.setU8(HUD + 0x534, 9);
-  cpu.setU8(PRINTER + 0x12f, 1);
-  cpu.setU16(HUNTER + 0x2e4, 100);
-  cpu.setU16(HUNTER + 0x41e, 100);
-  cpu.setU16(HUNTER + 0x41c, 100);
-  cpu.setU16(HUNTER + 0x55a, 300);
-  cpu.setU16(HUNTER + 0x62e, 300);
-  // Full sharpness, white on the test curve; the weapon's kind (+0x4E9) is a gunner's until a test says.
-  cpu.setU16(HUNTER + 0x60c, 300);
-  cpu.setU16(HUNTER + 0x10f2, 300);
-  // The pouch, and the hunter's copy of it: 10 Potions (item 1).
-  cpu.load(POUCH, [0x000a_0001]);
-  cpu.load(HUNTER_POUCH, [0x000a_0001]);
-
-  /**
-   * The quest: 50 minutes, 900z (300z a faint), 50 HRP, a supply box, Low
-   * Rank, and a large monster to hunt. `kind` makes it a delivery of 10 of
-   * item 300 with no large monster, or a gathering quest: deliver the Paw
-   * Pass Ticket (item 101) from the supply box.
-   */
-  const setUpQuest = (
-    time = 90000,
-    rank = 1,
-    kind: "hunt" | "delivery" | "gathering" = "hunt",
-    hrp = 50,
-  ) => {
-    cpu.write(HEADER, Buffer.alloc(0x900));
-    cpu.write(QUEST + 0x728, Buffer.alloc(0x20));
-    cpu.setU32(QUEST + 0x10, time);
-    cpu.setU32(QUEST + 0x14, 900);
-    cpu.setU32(QUEST + 0x18, 300);
-    cpu.setU32(QUEST + 0x4c, HEADER);
-    // The reward tables, as the quest object points at them: the main one draws 3 times.
-    cpu.setU32(QUEST + 0x5c, TABLES);
-    cpu.load(TABLES, [0x0300_8000, 0x7a0, 0x0000_ffff]);
-    cpu.setU16(QUEST + 0x714, 0x13be);
-    cpu.setU32(HEADER + 0x08, 0x700);
-    cpu.setU32(HEADER + 0x3c, hrp);
-    cpu.setU8(HEADER + 0x44, rank);
-    cpu.load(HEADER + 0x700, [0x0002_0064, 0x000a_0065, 0x01f4_0000]); // 2× 100, 10× 101, end (quest 500)
-    if (kind === "hunt") {
-      // One large monster table, its list: emID 77, then the end.
-      cpu.setU32(HEADER + 0x14, 0x600);
-      cpu.setU16(HEADER + 0x600, 1);
-      cpu.setU32(HEADER + 0x60c, 0x640);
-      cpu.setU16(HEADER + 0x640, LARGE);
-      cpu.setU16(HEADER + 0x640 + 60, 0xffff);
-      cpu.setU8(HEADER + 0x4c, 4);
-    } else {
-      const item = kind === "delivery" ? 300 : 101;
-      const count = kind === "delivery" ? 10 : 1;
-      cpu.setU8(HEADER + 0x4c, 2);
-      cpu.setU16(HEADER + 0x70, item);
-      cpu.setU16(HEADER + 0x72, count);
-      cpu.load(HEADER + 0x28, [2, item | (count << 16)]);
-      cpu.setU32(HEADER + 0x6c, 2); // the goal: a delivery, its item and count at +0x70
-      // The game's goals in the quest object, left and as set, as it copies them at the start:
-      // the delivery, then a hunt's (another kind, which a delivery pact leaves).
-      for (const at of [0x728, 0x738]) {
-        cpu.load(QUEST + at, [0x12, item | (count << 16), 0x11, LARGE | (1 << 16)]);
-      }
-    }
-  };
-  setUpQuest();
-
-  const monster = (slot: number, hp: number, attack: number) => {
-    const at = 0x090bd2e0 + slot * 0x53b0;
-    cpu.setU32(MANAGER + 0x1220 + slot * 4, at);
-    cpu.setU32(at + 4, 3);
-    cpu.setU8(at + 0x1e8, LARGE);
-    cpu.setU16(at + 0x2e4, hp);
-    cpu.setU16(at + 0x41e, hp);
-    const f = Buffer.alloc(4);
-    f.writeFloatLE(attack);
-    cpu.setU32(at + 0x380, f.readUInt32LE());
-    return at;
-  };
-  const attackOf = (at: number) => {
-    const f = Buffer.alloc(4);
-    f.writeUInt32LE(cpu.u32(at + 0x380));
-    return f.readFloatLE();
-  };
-
-  /** A frame: the pad, then game_task's HUD update and the gauges inside it. */
-  const frame = (pressed = 0, hud = true, stick = 0x80, stickAcross = 0x80) => {
-    lines = [];
-    printed = [];
-    windows = [];
-    fills = [];
-    icons = [];
-    pieces = [];
-    sounds = [];
-    buttons = pressed;
-    stickY = stick;
-    stickX = stickAcross;
-    cpu.call(hooks.stubs[2]!, [CTRL]);
-    if (pause) {
-      // The HUD's update draws the gauges (and so hook 1) only while the game isn't paused.
-      if (hud && !cpu.u8(PAUSE)) cpu.call(hooks.stubs[1]!, [HUD]);
-      cpu.call(hooks.stubs[0]!, [HUD]);
-      if (cpu.u8(PAUSE) === 4) cpu.setU8(PAUSE, 0);
-    } else {
-      cpu.call(hooks.stubs[0]!, [HUD]);
-      if (hud) cpu.call(hooks.stubs[1]!, [HUD]);
-    }
-    PRINTED.set(lines, printed);
-    return lines;
-  };
-  /** Presses a button for a frame, then lets go. */
-  const press = (button: number) => {
-    frame(button);
-    return frame();
-  };
-  /** The frames a new quest waits before it draws its pacts. */
-  const settle = () => {
-    for (let k = 0; k < SETTLE; k++) frame();
-  };
-  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
-  settle();
-  return {
-    settle,
-    cpu,
-    frame,
-    press,
-    monster,
-    attackOf,
-    setUpQuest,
-    windows: () => windows,
-    fills: () => fills,
-    icons: () => icons,
-    pieces: () => pieces,
-    sounds: () => sounds,
-    /** What the pact asked of the game's pause, in order. */
-    pauses,
-    layers,
-    /** Owns the pact's Guild perks in `mask` (bit RF_PACT_*), from the next quest. */
-    perks: (mask: number) => {
-      owned = mask;
-    },
-    /** Puts the quest on a map of `areas` stages, from `CAMP`, as the stage manager has it. */
-    roam: (areas = 4) => {
-      const manager = 0x09b10000;
-      const stages = 0x09b11000;
-      cpu.setU32(EXTERNS.rf_pact_stage_manager, manager);
-      cpu.setU32(manager + 0x284, 2);
-      cpu.setU32(EXTERNS.rf_pact_stage_lists + 2 * 8 - 4, areas);
-      cpu.setU32(EXTERNS.rf_pact_stage_lists + 2 * 8, stages);
-      for (let k = 0; k < areas; k++) cpu.setU16(stages + k * 2, CAMP + k);
-    },
-    /** The quest is completed: the game rolls its rewards. */
-    complete: () => cpu.call(hooks.stubs[3]!, [0x09a10000]),
-    /** What the game gets: nothing while its input lock (`+0x17`) is set. */
-    pad: () => (cpu.u8(PAD + 0x17) ? [0, 0] : [buttons, stickY]),
-  };
-}
-
-type Quest = ReturnType<typeof quest>;
-
-/** The cards' layout, as pact.c draws them. */
-const CARD = { x: 12, y: 68, w: 148, gap: 6, h: 128, penaltyFrom: 80 } as const;
-const FOOT_Y = CARD.y + CARD.h + 6;
-/**
- * The window's offers, a card each: its reward's name (in yellow once it's
- * taken), then its penalty, each on one line or two.
- */
-function offers(lines: string[]) {
-  const cards = [0, 1, 2].map(() => ({
-    reward: [] as string[],
-    penalty: [] as string[],
-    taken: false,
-  }));
-  for (const { x, y, raw, text } of PRINTED.get(lines) ?? []) {
-    if (y < CARD.y - 10 || y >= FOOT_Y) continue;
-    const card = cards[Math.floor((x - CARD.x) / (CARD.w + CARD.gap))]!;
-    if (y >= CARD.y + CARD.penaltyFrom) card.penalty.push(text);
-    else {
-      card.reward.push(text);
-      card.taken ||= raw.startsWith("~C05");
-    }
-  }
-  return cards
-    .filter((c) => c.reward.length)
-    .map((c) => ({ penalty: c.penalty.join(" "), reward: c.reward.join(" "), taken: c.taken }));
-}
+import {
+  HUD,
+  QUEST,
+  HEADER,
+  HUNTER,
+  CAMP,
+  PAD,
+  TABLES,
+  SAVE,
+  REWARD_BOX,
+  EQUIPMENT_BOX,
+  POUCH,
+  ITEM_BOX,
+  HUNTER_POUCH,
+  EXTERNS,
+  FREE_SLOT_FN,
+  PAUSE,
+  FREE_SLOT_EU,
+  LARGE,
+  LEVEL_FN,
+  SETTLE,
+  B,
+  POOL,
+  DEFAULT_DROPS,
+  ANY_LEVEL,
+  setPartBreaks,
+  quest,
+  type Quest,
+  offers,
+  seal,
+  take,
+  closeWindow,
+  type Kind,
+  next,
+} from "./pact-harness.js";
 
 test("the pact waits for the Guild's first urgent quest or the Village's", () => {
   const offered = (done: number[]) => {
@@ -537,12 +116,6 @@ test("while it's open the game gets no buttons, no stick, and the clock stands s
   assert.equal(q.cpu.u32(QUEST + 0x10), 90000);
 });
 
-/** Moves down from a card to the foot ("Seal the pact" / "Hunt without a pact") and presses it. */
-function seal(q: Quest) {
-  q.press(B.down);
-  q.press(B.cross);
-}
-
 test("taking no penalty changes nothing", () => {
   const q = quest();
   const m = q.monster(0, 3000, 1.5);
@@ -569,40 +142,6 @@ test("taking no penalty changes nothing", () => {
   assert.equal(q.attackOf(m), 1.5);
   assert.deepEqual(q.frame(), [], "the window is closed");
 });
-
-/** Takes the offers that match, then seals; returns the offers. */
-function take(q: Quest, wanted: (o: { penalty: string; reward: string }) => boolean) {
-  const list = offers(q.frame());
-  list.forEach((o, k) => {
-    if (k > 0) q.press(B.right);
-    if (wanted(o)) q.press(B.cross);
-  });
-  seal(q);
-  closeWindow(q);
-  return list;
-}
-
-/**
- * Frames until the sealing is shown and the window (its frames the last to
- * fade) closes: its strips, the width of the pact, are gone (a gathering
- * pact's own strip after it is narrower).
- */
-function closeWindow(q: Quest) {
-  for (let k = 0; k < 100; k++) {
-    q.frame();
-    if (!q.windows().some((w) => w[2] === 456)) return;
-  }
-  throw new Error("the window stayed open");
-}
-
-type Kind = "hunt" | "delivery" | "gathering";
-
-/** A new quest (its clock is fuller than the last one's), and its offers. */
-function next(q: Quest, n: number, rank = 1, kind: Kind = "hunt", hrp = 50) {
-  q.setUpQuest(90000 + n, rank, kind, hrp);
-  q.settle();
-  return offers(q.frame());
-}
 
 /** As `questOffering`, in a quest already set up (its own pool, say). */
 function questOfferingIn(q: Quest, wanted: (o: { penalty: string; reward: string }) => boolean) {
@@ -3446,9 +2985,9 @@ function breakQuest(q: Quest, n: number, hp: number) {
 }
 
 function breaking(hp: number) {
-  partBreakList = [{ emId: LARGE, bit: 1, flinches: 2, all: false, parts: [6], name: "head" }];
+  setPartBreaks([{ emId: LARGE, bit: 1, flinches: 2, all: false, parts: [6], name: "head" }]);
   const q = quest();
-  partBreakList = [];
+  setPartBreaks([]);
   let n = 1;
   let at = breakQuest(q, n, hp);
   while (!at.list.some(penalty(BREAK))) {
@@ -3501,9 +3040,9 @@ test("Break takes only the health its part can spare, and isn't offered without 
   take(q, penalty(BREAK));
   q.frame();
   assert.equal(q.cpu.u16(m + 0x41e), 1209, "7%: the part's 600 stays within half");
-  partBreakList = [{ emId: LARGE, bit: 1, flinches: 2, all: false, parts: [6], name: "head" }];
+  setPartBreaks([{ emId: LARGE, bit: 1, flinches: 2, all: false, parts: [6], name: "head" }]);
   const small = quest();
-  partBreakList = [];
+  setPartBreaks([]);
   for (let n = 1; n < 100; n++) assert.ok(!breakQuest(small, n, 1199).list.some(penalty(BREAK)));
 });
 

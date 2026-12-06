@@ -527,7 +527,7 @@ export function preparePerks(
     notes.push(...motion.notes);
   }
 
-  // The starter islet's Pack Mule: the carry drain's stamina calls.
+  // The starter perks' Pack Mule: the carry drain's stamina calls.
   const starter = prepareStarter(gameTask);
   if (typeof starter === "string") notes.push(`Pack Mule isn't in: ${starter}.`);
   Object.assign(externs, typeof starter === "string" ? { rf_perks_starter: 0 } : starter.externs);

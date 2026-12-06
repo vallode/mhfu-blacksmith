@@ -1,7 +1,10 @@
-# The starter islet
+# The starter perks
 
-Part of [Guild perks](guild-perks.md) (`guild.perks`): eight perks beside
-the Guild Hall, north-east of it, for a new hunter's first few quests.
+Part of [Guild perks](guild-perks.md) (`guild.perks`): eight perks for a new
+hunter's first few quests. Seven stand on the Guild Hall's own island, each
+alone on a headland of it; Connections, the first of the quest rewards, is on
+an island of its own north-east of it, with room for more. Careful Hand, on the
+east, leads on to the Field Pouch's Tool Belt.
 Each is linked from the Guild Hall, with no gate
 (`blob/perks-starter.c`). They're owned by their bit in `starter_perks`, a
 field at the end of the save's Whetstone data, found in the chart by name,

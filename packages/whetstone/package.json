@@ -10,13 +10,15 @@
     "release": "tsx scripts/release.ts",
     "blob:check": "node blob/build.mjs --check",
     "test": "tsx --test test/**/*.test.ts",
-    "typecheck": "tsc --noEmit -p ."
+    "typecheck": "tsc --noEmit -p .",
+    "editor": "tsx scripts/editor/server.ts"
   },
   "dependencies": {
     "mhfu-extract": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^22",
+    "game-data": "workspace:*",
     "sharp": "0.34.5",
     "three": "^0.169.0",
     "tsx": "^4.22.4",

@@ -230,13 +230,53 @@ was found in the game files for it. The pages, and the sections on them:
 - [Quests and rewards](docs/quests.md): Key quests; Liver of Legend!; Endless hunts; Quest end; Send All to Item Box; Reward screen categories
 - [Hunter's Pact](docs/pact.md)
 - [Guild perks](docs/guild-perks.md): Second Comrade
-- [The starter islet](docs/guild-perks-starter.md)
+- [The starter perks](docs/guild-perks-starter.md)
 - [The Apothecary](docs/guild-perks-apothecary.md)
 - [Poogie's luck](docs/poogie.md): Poogie's Pen
 - [Smithy](docs/smithy.md): Improve pips; Weapon tree; New gear
 - [Items and the farm](docs/items.md): Harvest all; Bulk combine; Item sets; Easier gathering; Rare item sound; Favorite equipment
 - [Village and Gathering Hall](docs/village.md): Hall meals; Hall equipment; Enter house on a quest; Pokke Village Item Box
 - [Boot, saves and online play](docs/boot.md): Faster start; Save folder; No online play
+
+## Editing Guild perks and pacts
+
+`blob/perks-chart.h` (the Guild perks chart: perks, land, marks) and the
+tables in `blob/pact.c` (penalties, jackpots, rewards) have an editor:
+
+```bash
+pnpm --filter whetstone editor   # then open http://localhost:4319/
+```
+
+It draws the chart as the game does, with each perk's route, gates and
+issues (a broken route, overlapping seals, a seal at sea, text longer than
+the panel holds), and the pacts as group lanes, a table and a matrix of
+which pacts can share a window. A perk's region (the D-pad keeps to it, and
+the in-game island list names it) and a piece of land's style are fields
+there too; a route between regions is drawn faint, as the game draws only
+its ends. Drag seals, land and marks; edit any field;
+undo with Ctrl+Z. **Save** writes only the values that changed, in place
+(`scripts/editor/tables.ts`); **Check** rebuilds the blob objects and runs
+the perk and pact tests. It drafts change notes from your edits, and after
+a rename lists where the old name still turns up. Perks and pacts can't be
+added, removed or reordered there: an index is a save bit or an enum value
+the code names.
+
+**Economy** prices the chart in quests: Guild Points per quest come from
+the quests' clear points (`data/quests/`, a Village quest pays half), and
+it shows how many quests the whole tree, each island and each island's
+longest route take, the order a hunter buying the cheapest open perk would
+go, and the change against the saved chart. An island's costs can be edited
+or scaled there.
+
+**Odds, from the code** (Hunter's Pact tab) compiles `blob/pact.c` as
+edited and runs it on the pact tests' CPU (`test/pact-harness.ts`) for a few
+hundred or thousand quests of each kind (Low, High and G Rank hunts,
+Blademaster and Gunner, a delivery, a gathering quest), with any of the
+pact's Guild perks owned. It counts how often each pact is offered, the
+jackpots, the empty windows and the zenny each weight pays. Pin a run as
+the baseline to compare an edit against it. The rewards come from the
+tests' small item pool, so their kinds and zenny are real but their items
+aren't the game's.
 
 ## Code loader
 
