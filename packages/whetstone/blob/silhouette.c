@@ -1,4 +1,8 @@
 /*
+ * Left-handed (the hunter.leftHanded option, and a setting in Whetstone's START
+ * menu entry) shares this file's hold on the hunter's draw: when it's on, the
+ * hunter is drawn mirrored, left to right, in the quest. See "Left-handed" below.
+ *
  * Hunter silhouette (the hud.silhouette option, and a setting in Whetstone's
  * START menu entry): in a quest, the part of the player's own hunter that's
  * hidden behind a monster, a wall or anything else solid is tinted faintly
@@ -33,6 +37,10 @@ extern u8 *const rf_silhouette_camera[];  /* the global holding the renderer: it
 extern const u8 rf_silhouette_draw[];     /* the scene's draw, draw(scene): hook 8's `game` */
 /* A constant, not an address: the disc's choice + 1 (an extern's address is never 0). */
 extern const u8 rf_silhouette_mode[];
+/* The same for the hand: the disc's choice, right 0 or left 1, + 1. */
+extern const u8 rf_silhouette_hand[];
+/* The town HUD's layer-11 draw, the target of the call that gives us the town's hunter (1 for none). */
+extern const u8 rf_silhouette_town[];
 
 /* The colours, as the GE takes them: blue, green, red. */
 #define CHOICES 6
@@ -104,10 +112,19 @@ struct node {
 /* A hunter's commands are some 2500 words. */
 #define MAX_WORDS 0x2000
 
-static struct node *seen;   /* the hunter, from the quest's frame to its scene */
+static struct node *seen;   /* the hunter, from the quest's (or town's) frame to its scene */
+static u32 in_quest;        /* whether that frame is a quest's: the silhouette is for those */
 static struct node *hunter; /* the one our objects draw */
 /* Their commands this frame, from the first object's draw to the last's. */
 static const u32 *commands, *commands_end;
+
+/* Left-handed: 1 when the hunter is drawn mirrored. */
+#define HANDS 2
+static u32 left_handed(void) {
+  const struct rf_save_data *d = rf_save_data();
+  const u32 c = d ? d->left_handed : 0;
+  return (c && c <= HANDS ? c : (u32)rf_silhouette_hand) - 1;
+}
 
 static u32 chosen(void) {
   const struct rf_save_data *d = rf_save_data();
@@ -183,11 +200,47 @@ static u32 *copy(u32 *out) {
  * in $a0). They take none: O32 code may keep arguments in its caller's frame,
  * where the game's has none to spare.
  */
+/* The GE's front-face command: 0 the game's winding, 1 the other way round. */
+#define FRONT_FACE 0x9b000000
+#define WORLD_NUMBER 0x3a000000
+#define WORLD_DATA 0x3b
+#define SIGN 0x800000 /* a matrix word is a float's top 24 bits: its sign is the highest of those */
+
+/* Whether the commands recorded last were mirrored, so the silhouette's copies are too. */
+static u32 mirrored;
+
+/*
+ * Left-handed: the hunter's own commands are what the game would make, with the
+ * x axis of each world matrix (its first three words, in a matrix's 12) turned
+ * round: the bones are in the model's space, so the whole hunter, with the
+ * weapon on its joint, is mirrored about their own middle. A mirror turns
+ * triangles inside out, so the front face is the other way round for them.
+ */
+static void mirror(u32 *from, u32 *to) {
+  for (u32 *c = from; c < to; c++) {
+    if (*c != WORLD_NUMBER) continue;
+    u32 *d = c + 1;
+    for (u32 k = 0; k < 3 && d < to && *d >> 24 == WORLD_DATA; k++, d++) *d ^= SIGN;
+  }
+}
+
 static void draw_hunter(void) {
   struct node *h = hunter;
+  mirrored = left_handed();
+  if (mirrored) {
+    u32 *out = *rf_silhouette_list;
+    *out++ = FRONT_FACE | 1;
+    *rf_silhouette_list = out;
+  }
   commands = *rf_silhouette_list;
   ((void (*)(struct node *))h->vtable[DRAW])(h);
   commands_end = *rf_silhouette_list;
+  if (mirrored) {
+    mirror((u32 *)commands, (u32 *)commands_end);
+    u32 *out = *rf_silhouette_list;
+    *out++ = FRONT_FACE;
+    *rf_silhouette_list = out;
+  }
 }
 
 static void draw_silhouette(void) {
@@ -201,9 +254,11 @@ static void draw_silhouette(void) {
     left[command] = *c;
   }
 
+  if (!in_quest || !chosen()) return; /* town, or only the hand: nothing to tint */
   const u32 colour = colours[chosen()];
   const float term = *(const float *)(*rf_silhouette_camera + PROJECTION_DEPTH);
   u32 *out = *rf_silhouette_list;
+  if (mirrored) *out++ = FRONT_FACE | 1;
   /* One colour: what the material gives off, with nothing of the lights or the vertices. */
   *out++ = LIGHTING | 1;
   *out++ = FOG;
@@ -241,6 +296,7 @@ static void draw_silhouette(void) {
   *out++ = PROJECTION_NUMBER | 14;
   *out++ = depth_term(term);
   *out++ = STENCIL;
+  if (mirrored) *out++ = FRONT_FACE;
   for (u32 k = 0; k < USUAL; k++) *out++ = left[usual[k] >> 24];
   *rf_silhouette_list = out;
 }
@@ -253,6 +309,17 @@ static struct node last = {last_vtable, 0, 0, 0.0f};
 /* The scene's draw: puts our objects among the solid things, in the hunter's place and last. */
 static void scene(u8 *arg) {
   const struct rf_menu *m = (const struct rf_menu *)arg;
+  if (m->game == rf_silhouette_town) {
+    /*
+     * Every frame in town (the village, the house, the Gathering Hall), from the town HUD's
+     * layer-11 draw: the hunter is the HUD's, as in a quest. It only observes: the game's call
+     * goes on.
+     */
+    if (!left_handed()) return;
+    in_quest = 0;
+    seen = *(struct node **)(m->args[0] + HUD_HUNTER);
+    return;
+  }
   if (m->game != rf_silhouette_draw) return;
   struct node *const h = seen;
   seen = 0;
@@ -280,7 +347,8 @@ static void scene(u8 *arg) {
 
 /* Every frame of a quest, before its scene is drawn; photo mode's pictures go without. */
 static void frame(u8 *hud) {
-  if (chosen() && !(rf_photo_on && rf_photo_on())) seen = *(struct node **)(hud + HUD_HUNTER);
+  in_quest = 1;
+  if ((chosen() || left_handed()) && !(rf_photo_on && rf_photo_on())) seen = *(struct node **)(hud + HUD_HUNTER);
 }
 
 /* --- The setting, in Whetstone's START menu entry (menu.c), when the disc has it. --- */
@@ -300,10 +368,28 @@ static const struct rf_setting setting = {
     set,
 };
 
+/* Left-handed's own row. */
+static const char *const hand_names[HANDS] = {"RIGHT", "LEFT"};
+static void set_hand(u32 choice) {
+  struct rf_save_data *d = rf_save_data();
+  if (d && choice < HANDS) d->left_handed = (u8)(choice + 1);
+}
+static const struct rf_setting hand_setting = {
+    "Hunter hand",
+    "Your hunter holds their\nweapon in the other hand:\nthe hunter is drawn\nmirrored in a quest.",
+    hand_names,
+    HANDS,
+    left_handed,
+    set_hand,
+};
+
 void rf_silhouette_init(u32 reason, u8 *save) {
   (void)reason;
   (void)save;
   rf_on(RF_HOOK_QUEST_FRAME, frame);
   rf_on(RF_HOOK_MENU, scene);
-  if (rf_add_setting) rf_add_setting(&setting);
+  if (rf_add_setting) {
+    rf_add_setting(&setting);
+    rf_add_setting(&hand_setting);
+  }
 }

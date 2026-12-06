@@ -145,6 +145,8 @@ struct rf_save_data {
   u16 gate_heals;
   /* Victory Spoils (perks-spoils.c): 1 once owned, found in the chart by name */
   u8 victory_spoils;
+  /* Left-handed (silhouette.c): right 0 or left 1, + 1; 0 for the disc's default */
+  u8 left_handed;
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /*
