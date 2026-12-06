@@ -6,6 +6,9 @@
  *
  *   pnpm --filter adhoc-server start
  *
+ * In production it runs as one bundled file (pnpm --filter adhoc-server build:
+ * dist/server.mjs) under plain Node 18 or later; see deploy/.
+ *
  * Settings come from the environment:
  *   HOST              address to listen on (default 0.0.0.0)
  *   CTL_PORT          PRO ad hoc control port (default 27312)
@@ -17,8 +20,10 @@
  *   INTEREST_FAR_MS   ... and a packet every this many ms from the others (default 500)
  */
 
+import { realpathSync } from "node:fs";
 import http from "node:http";
 import net from "node:net";
+import { basename, dirname } from "node:path";
 import { pathToFileURL } from "node:url";
 import { Hub, type HubOptions, type Link } from "./hub.js";
 
@@ -29,6 +34,8 @@ export interface ServerOptions extends HubOptions {
   statsHost: string;
   /** Undefined: no stats; 0: any free port. */
   statsPort?: number;
+  /** What's running, for the stats: a release's commit. */
+  release?: string;
 }
 
 export interface Server {
@@ -96,7 +103,12 @@ export async function startServer(options: ServerOptions): Promise<Server> {
       }
       res.setHeader("Content-Type", "application/json");
       res.end(
-        JSON.stringify({ ...hub.stats(), cpu: process.cpuUsage(), rss: process.memoryUsage.rss() }),
+        JSON.stringify({
+          release: options.release,
+          ...hub.stats(),
+          cpu: process.cpuUsage(),
+          rss: process.memoryUsage.rss(),
+        }),
       );
     });
     statsPort = await listen(stats, options.statsPort, options.statsHost);
@@ -127,12 +139,15 @@ function fromEnv(): ServerOptions {
     poPort: Number(env.PO_PORT ?? 27313),
     statsHost: env.STATS_HOST ?? "127.0.0.1",
     statsPort: env.STATS_PORT === "0" ? undefined : Number(env.STATS_PORT ?? 8888),
+    // deploy/receive.sh puts each release in a directory named after its commit.
+    release: basename(dirname(realpathSync(process.argv[1]!))),
     flushMs: Number(env.FLUSH_MS ?? 2),
     interest: nearest > 0 ? { nearest, farEveryMs: Number(env.INTEREST_FAR_MS ?? 500) } : undefined,
   };
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+// Run as the entry point (tsx src/server.ts, or node server.mjs through the release symlink).
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   const options = fromEnv();
   const server = await startServer(options);
   console.log(

@@ -7,15 +7,15 @@
   "type": "module",
   "scripts": {
     "start": "tsx src/server.ts",
+    "build": "esbuild src/server.ts --bundle --platform=node --target=node18 --format=esm --outfile=dist/server.mjs",
     "typecheck": "tsc --noEmit -p .",
     "test": "tsx --test test/**/*.test.ts",
     "load": "tsx scripts/load.ts"
   },
-  "dependencies": {
-    "tsx": "^4.22.4"
-  },
   "devDependencies": {
     "@types/node": "^22",
+    "esbuild": "0.25.10",
+    "tsx": "^4.22.4",
     "typescript": "^5"
   }
 }

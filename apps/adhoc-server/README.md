@@ -66,33 +66,61 @@ counters and CPU.
 
 ## Deploy
 
-Nothing is deployed yet. On the Hetzner CX33 (Ubuntu or Debian), as root:
+Nothing is deployed yet. Once set up, every push to main that changes
+`apps/adhoc-server` deploys itself
+(`.github/workflows/adhoc-server-deploy.yml`; Actions › Deploy the ad hoc
+server › Run workflow does it on demand). The job tests the server, bundles it
+into one file (`pnpm --filter adhoc-server build`: `dist/server.mjs`, which
+needs only Node 18 or later) and sends it over SSH to the CX33. There
+`deploy/receive.sh` puts it in `/opt/adhoc-server/releases/<commit>`, points
+`current` at it, restarts the service and waits for the new release to answer;
+if it doesn't within 15 s, it switches back to the last one and the job fails
+with the release's log. It keeps the last five. Players in a session drop and
+rejoin when it restarts.
 
-1. Install Node 22 or later and pnpm: `apt install nodejs npm` is too old on
-   most releases, so use NodeSource or `fnm`, then `corepack enable pnpm`.
-2. Get the code into `/opt/mhfu` and install the server's dependencies:
+The job's key can do nothing else: its `authorized_keys` line forces
+`receive.sh` and turns off shells, port forwarding and the rest, and the
+deploy user's only sudo is restarting the service. The server itself runs as
+a user that owns nothing.
+
+### Setting it up, once
+
+1. Make the deploy key, on your own machine:
 
    ```bash
-   git clone https://github.com/vallode/mhfu-blacksmith.git /opt/mhfu
-   cd /opt/mhfu && pnpm install --filter adhoc-server --prod
+   ssh-keygen -t ed25519 -N "" -C adhoc-server-deploy -f adhoc-server-deploy
    ```
 
-3. `useradd --system adhoc`, copy `deploy/adhoc-server.service` to
-   `/etc/systemd/system/`, then `systemctl enable --now adhoc-server`.
-   `journalctl -u adhoc-server` shows its log.
-4. Open TCP 27312 and 27313 in the Hetzner firewall (and `ufw`, if it's on).
-   Keep 8888 closed: `ssh -L 8888:127.0.0.1:8888 <server>` reads the stats.
-5. Give it a name: an `A` record such as `adhoc.<domain>` to the server's IP.
+2. Set up the CX33 (Ubuntu 22.04 or later, or Debian 12), as root. It installs
+   Node and curl from the system's packages, the users, the systemd unit and
+   the key, and prints the machine's host key:
+
+   ```bash
+   scp -r apps/adhoc-server/deploy root@<server>:adhoc-deploy
+   ssh root@<server> sh adhoc-deploy/setup.sh "$(cat adhoc-server-deploy.pub)"
+   ```
+
+3. In GitHub, Settings › Environments, make an environment named
+   `adhoc-server`, limited to the `main` branch, with three secrets:
+   `ADHOC_SERVER_HOST` (the server's IP or name), `ADHOC_SERVER_SSH_KEY` (the
+   contents of `adhoc-server-deploy`, the private half) and
+   `ADHOC_SERVER_HOST_KEY` (the `ssh-ed25519 AAAA...` line setup.sh printed).
+   Then delete the private key from your machine.
+4. Open TCP 27312 and 27313 in the Hetzner Cloud firewall, if it has one
+   (setup.sh opens them in `ufw` if that's on). Keep 8888 closed:
+   `ssh -L 8888:127.0.0.1:8888 root@<server>` reads the stats.
+5. Run the workflow once (Actions › Deploy the ad hoc server › Run workflow).
+6. Give it a name: an `A` record such as `adhoc.<domain>` to the server's IP.
    On Cloudflare DNS it must be **DNS only** (grey cloud): Cloudflare's proxy
    carries HTTP, not these ports.
-6. Check from another machine: `nc -vz adhoc.<domain> 27312`, then two PPSSPPs
+7. Check from another machine: `nc -vz adhoc.<domain> 27312`, then two PPSSPPs
    on different networks joining the village.
 
-To update (players in a session drop and rejoin):
-
-```bash
-cd /opt/mhfu && git pull && pnpm install --filter adhoc-server --prod && systemctl restart adhoc-server
-```
+Settings such as `INTEREST_NEAREST=16` go in `/etc/adhoc-server.env` on the
+server, then `systemctl restart adhoc-server`. `journalctl -u adhoc-server`
+shows its log; `ssh -i adhoc-server-deploy deploy@<server> status`, with the
+deploy key, shows the running release and its stats. Running setup.sh again
+is safe, and is how a changed `receive.sh` or unit, or a new key, gets there.
 
 ## Where it can run
 
