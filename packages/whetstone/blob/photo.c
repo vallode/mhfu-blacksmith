@@ -111,6 +111,7 @@ static u32 quest_at; /* the frame hook 0 last ran */
 
 static int on;           /* photo mode */
 static int locking;      /* the input lock is ours, until every button is up */
+static u32 want;         /* the START menu's Photo mode: frames left to start it in */
 static u32 ignored;      /* buttons held when it started, ignored until let go */
 static u32 last;         /* the buttons it acted on last frame */
 static u32 previous;     /* the buttons last frame, as the pad gave them */
@@ -363,6 +364,15 @@ static void pad_hook(u8 *ctrl) {
       /* The rain to the camera just built, whichever of the two hooks runs first. */
       at_camera(to_camera);
     }
+  } else if (want) {
+    /* From the quest START menu's third page: when the menu has closed and nothing has the game. */
+    want--;
+    if (frames - quest_at <= 2 && in_ram(hud) && r && p && !save[PAUSE] && !hud[MENU_OPEN] &&
+        !p[PAD_LOCK]) {
+      want = 0;
+      begin(r, p, now);
+      if (on) write_camera(r);
+    }
   } else if (setting() && (now & (L | R)) == (L | R) && (now & START)) {
     /*
      * L, R and START: START is kept from the game (no menu) whether or not photo mode can
@@ -413,6 +423,17 @@ static const struct rf_setting photo_setting = {
     set,
 };
 
+/* The quest START menu's Photo mode (menu.c's third page). */
+__attribute__((weak)) void rf_add_entry(u32 menu, const struct rf_entry *entry);
+
+static void menu_run(void) { want = 120; }
+
+static const struct rf_entry photo_entry = {
+    "Photo mode",
+    "Time stops and the camera flies:\nSTART ends it.",
+    menu_run,
+};
+
 void rf_photo_init(u32 reason, u8 *s) {
   (void)reason;
   save = s;
@@ -420,9 +441,11 @@ void rf_photo_init(u32 reason, u8 *s) {
   frames = 0;
   quest_at = (u32)-100;
   on = locking = 0;
+  want = 0;
   last = ignored = previous = 0;
   kept_count = 0;
   rf_on(RF_HOOK_QUEST_FRAME, quest_frame);
   rf_on(RF_HOOK_PAD, pad_hook);
   if (rf_add_setting) rf_add_setting(&photo_setting);
+  if (rf_add_entry) rf_add_entry(RF_MENU_QUEST, &photo_entry);
 }
