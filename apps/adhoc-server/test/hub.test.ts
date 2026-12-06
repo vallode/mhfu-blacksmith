@@ -13,6 +13,7 @@ import {
   OPCODE_LOGIN,
   OPCODE_SCAN,
   OPCODE_SCAN_COMPLETE,
+  BEACON,
 } from "../src/protocol.js";
 
 class FakeLink implements Link {
@@ -139,6 +140,26 @@ test("a scan lists the game's groups only, then completes", () => {
   assert.equal(new TextDecoder().decode(got.subarray(1, 7)), "HALL01");
   assert.equal(got[15], OPCODE_SCAN_COMPLETE);
   assert.equal(got.length, 16);
+});
+
+test("a Whetstone disc's scan ends with the beacon, and nobody can join it", () => {
+  const hub = new Hub({ flushMs: 0 });
+  player(hub, 1, "POKKE", 20100, "WHST00001");
+  player(hub, 2, "HALL01"); // MHFU's EU code: another game
+  const ctl = new FakeLink();
+  hub.open("ctl", ctl);
+  hub.data(ctl, login(mac(9), "Scanner", "WHST00001"));
+  hub.data(ctl, Uint8Array.of(OPCODE_SCAN));
+  const got = ctl.take();
+  const name = (at: number) =>
+    new TextDecoder().decode(got.subarray(at, at + 8)).replace(/\0+$/, "");
+  assert.equal(got.length, 15 * 2 + 1);
+  assert.equal(name(1), "POKKE");
+  assert.equal(got[15], OPCODE_SCAN);
+  assert.equal(name(16), BEACON);
+  assert.equal(got[30], OPCODE_SCAN_COMPLETE);
+  hub.data(ctl, connect(BEACON));
+  assert.equal(ctl.closedWith, "the beacon isn't a group");
 });
 
 test("a group of the same name in another game is another group", () => {

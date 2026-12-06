@@ -96,6 +96,12 @@ import {
   villageChestReport,
 } from "./patches/village-chest.js";
 import { disableOnline, offlineReport } from "./patches/no-online.js";
+import {
+  onlineElsewhereReport,
+  onlineRegion,
+  onlineReport,
+  patchProduct,
+} from "./patches/online.js";
 import { patchCoverArt } from "./patches/icon.js";
 import { discIdReport, patchDiscId } from "./patches/disc-id.js";
 import { patchSaveFolder, saveFolderReport } from "./patches/save-folder.js";
@@ -305,10 +311,6 @@ export interface ModsOptions {
   online?: boolean;
   /** For testing: up to six hunters in a Gathering Hall room (`src/patches/six-hunters.ts`); implies `online`. */
   sixHunters?: boolean;
-  /** For testing: players on the same gateway as see-through hunters in Pokke Village (`src/patches/village-ghosts.ts`). */
-  villageGhosts?: boolean;
-  /** For testing: the Online Gathering Hall's list marks the halls with hunters in them (`src/patches/hall-marks.ts`); implies `online`. */
-  hallMarks?: boolean;
   /** A randomizer's own late patches (randomfu's guides), run before the area map, paint, Monster List and button icons. */
   late?: () => Report[];
 }
@@ -326,6 +328,8 @@ export function applyMods(
   options: ModsOptions = {},
 ): ModsResult {
   const reports: Report[] = [];
+  /** Whether online play went in: village ghosts and the hall's server check, with the START menu entry. */
+  let onlineIn = false;
   // Whetstone's own settings leave out the extras: Poogie's luck is in, nodes and paint are perks.
   const poogieOn = settings["poogie.enabled"] ?? true;
   const monsterName = monsterNames(game);
@@ -480,8 +484,8 @@ export function applyMods(
     addStandalone("middle");
     // A randomizer's own blob features (`LoaderFeature`), linked with these.
     const parts: LoaderPart[] = [];
-    let ghostCalls: readonly LoaderCall[] = [];
-    let hallCalls: readonly LoaderCall[] = [];
+    let ghostCalls: readonly LoaderCall[] | null = null;
+    let hallCalls: readonly LoaderCall[] | null = null;
     // The Hunter's Pact goes after a randomizer's own, as it always has.
     const pact = settings["pact.enabled"]
       ? pactFeature(game, edits, { rng: options.pactRng, pause, test: options.pactTest })
@@ -489,8 +493,8 @@ export function applyMods(
     for (const feature of [
       ...(options.features ?? []),
       ...(options.extraHunter ? [extraHunter] : []),
-      ...(options.villageGhosts ? [villageGhosts] : []),
-      ...(options.hallMarks ? [hallMarks] : []),
+      // Online play (`src/patches/online.ts`): both or neither, on the EU disc.
+      ...(onlineRegion(game.region) ? [villageGhosts, hallMarks] : []),
       ...(pact ? [pact] : []),
     ].filter(isOn)) {
       const part = addFeature(feature, objects);
@@ -871,9 +875,9 @@ export function applyMods(
           ...rewardCalls,
           ...((scent ?? dung)?.calls ?? []),
           // Village ghosts' name tag knows its calls by their target.
-          ...ghostCalls,
-          // So does the hall list's name call.
-          ...hallCalls,
+          ...(ghostCalls ?? []),
+          // So do the hall's calls.
+          ...(hallCalls ?? []),
         ];
         return addCodeLoader(game.eboot, game.gameSub, edits, {
           // Elites and the pact both bring the shared monster boosts: link them once.
@@ -1053,6 +1057,7 @@ export function applyMods(
         }
       }
       for (const part of parts) if (part.finish) reports.push(part.finish(loader.applied, inMenu));
+      onlineIn = loader.applied && inMenu && ghostCalls !== null && hallCalls !== null;
       if (keys) reports.push(keyQuestsReport(loader.applied));
       if (luck) {
         reports.push(luck.finish(loader.applied));
@@ -1112,16 +1117,18 @@ export function applyMods(
   }
 
   if (options.sixHunters) reports.push(applySixHunters(game, edits));
-  // Every disc is offline, after the other patches so none of them reads it
-  // (but for testing more than four hunters online, `options.online`, six hunters, village ghosts
-  // and hall marks, which keep it whether or not they go in on this disc).
-  const keptOnline = [
-    options.online && "online",
-    options.sixHunters && "sixHunters",
-    options.villageGhosts && "villageGhosts",
-    options.hallMarks && "hallMarks",
-  ].filter((name): name is string => !!name);
-  if (keptOnline.length > 0)
+  // Every disc is offline, after the other patches so none of them reads it,
+  // but with online play (Whetstone's server only), or for testing more than
+  // four hunters online (`options.online`, six hunters), which keep it
+  // whether or not they go in on this disc.
+  const keptOnline = [options.online && "online", options.sixHunters && "sixHunters"].filter(
+    (name): name is string => !!name,
+  );
+  const productWhy = onlineIn ? patchProduct(game, edits) : null;
+  if (productWhy !== null) reports.push(notApplied("Online play", productWhy));
+  if (settings["online.play"] && !onlineRegion(game.region)) reports.push(onlineElsewhereReport());
+  if (onlineIn && productWhy === null) reports.push(onlineReport());
+  else if (keptOnline.length > 0)
     reports.push({
       title: "Online play (testing)",
       notes: [`The network is kept, for testing (${keptOnline.join(", ")}).`],

@@ -6,6 +6,8 @@
  *
  * Groups belong to a game (protocol.ts's gameKey: MHFU's EU, US and JP codes
  * are one game), as on a stock PRO server. What it adds to a stock pair:
+ * - The beacon: a Whetstone disc's scan ends with the group BEACON, which
+ *   tells the disc it's on Whetstone's server; it won't go online elsewhere.
  * - Interest (optional): Whetstone's village ghost packets go to each player
  *   at full rate only from its nearest peers; the rest at most every so often.
  * - Batching: what a connection is sent within flushMs goes out in one write.
@@ -48,6 +50,9 @@ import {
   ptpConnectPacket,
   scanPacket,
   gameKey,
+  BEACON,
+  BEACON_BSSID,
+  WHETSTONE_PRODUCT,
 } from "./protocol.js";
 import { type Ghost, readGhost, ghostSignature } from "./ghost.js";
 
@@ -231,6 +236,8 @@ export class Hub {
             if (!ok) return this.kick(conn, "bad group name");
           }
           if (conn.group) return this.kick(conn, "already in a group");
+          if (fieldText(packet, 1, GROUP_LEN) === BEACON)
+            return this.kick(conn, "the beacon isn't a group");
           this.join(conn, fieldText(packet, 1, GROUP_LEN));
           break;
         }
@@ -244,6 +251,9 @@ export class Hub {
             if (group.game === gameKey(conn.product!))
               this.queue(conn, scanPacket(group.name, group.bssid));
           }
+          // Last, so it's first in the scan's list: PPSSPP puts each new group in front.
+          if (WHETSTONE_PRODUCT.test(conn.product!))
+            this.queue(conn, scanPacket(new TextEncoder().encode(BEACON), BEACON_BSSID));
           this.queue(conn, Uint8Array.of(OPCODE_SCAN_COMPLETE));
           break;
         case OPCODE_CHAT:

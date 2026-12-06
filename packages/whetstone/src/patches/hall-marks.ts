@@ -1,8 +1,9 @@
 /**
- * Occupied hall marks (for testing, `ModsOptions.hallMarks`): the Online
- * Gathering Hall's list of halls marks each hall that has hunters in it with
- * a "●" after its name, with a line under the list saying what it means. The
- * blob code is `blob/hall-marks.c`, on a call of hook 8.
+ * The Online Gathering Hall, with the Online setting (`online.play`): it
+ * opens only on Whetstone's ad hoc server, and its list of halls marks each
+ * hall that has hunters in it with a "●" after its name, with a line under
+ * the list saying what it means. The blob code is `blob/hall-marks.c`, on
+ * calls of hook 8.
  *
  * What the game does (EU addresses):
  *
@@ -26,7 +27,15 @@
  *   left), 0x09B03E7A (arrow, left), 0x09B03E7C (text, right) and 0x09B03E7E
  *   (arrow, right), which only this draw reads.
  *
- * The blob takes the name call and adds the mark to the name of a hall whose
+ * - Each frame `lobby_task` checks the net manager's failure byte (`+0x1AFC`,
+ *   the manager at `*0x09A0B544`): set, it shows the communication error,
+ *   `message(texts, id)` (EU 0x09A7B790, the id at EU 0x09B052F2), and walks
+ *   the hunter out of the hall.
+ *
+ * The blob takes the scan's `sceNetAdhocctlGetScanInfo`: a scan that doesn't
+ * list Whetstone's beacon group (`docs/online-play.md`) lists no halls and
+ * sets the failure byte, and the error's text says to pick Whetstone's server.
+ * It takes the name call and adds the mark to the name of a hall whose
  * group was found. The list is too tight for it (the left column's names end
  * just short of the right column's arrow), so the window grows to 64-416 and
  * the columns move 8 apart each way.
@@ -40,6 +49,7 @@ import type { Edits } from "../edits.js";
 import type { LoaderFeature } from "../mods.js";
 import type { Report } from "../report.js";
 import type { HookCall } from "./game-hooks.js";
+import { findImports } from "./code-loader.js";
 import { codeSegment, jalTo } from "./mips.js";
 
 /** `name(hud, row, text)`, by its first words. */
@@ -78,6 +88,21 @@ const COLUMNS = [
   [0x09b03e7e, 0xee, 0xf6], // right arrow
 ] as const;
 
+/** The scan's end's `jal sceNetAdhocctlGetScanInfo`. */
+const SCAN_INFO_CALL = 0x088b07f8;
+const SCAN_INFO_NID = 0x81aee1be;
+/** The net manager's global, as `lobby_task` reads its failure byte: `lui $v0, 0x9A1; lw $a0, -0x4ABC($v0); lbu $v0, 0x1AFC($a0)`. */
+const NET = 0x09a0b544;
+const NET_FAILED = [
+  [0x09a707cc, 0x3c0209a1],
+  [0x09a707d0, 0x8c44b544],
+  [0x09a707d4, 0x90821afc],
+] as const;
+/** `message(texts, id)`, and its call for the communication error (`lhu $a1, 0x52F2($v0)` in its slot). */
+const MESSAGE = 0x09a7b790;
+const MESSAGE_CALL = 0x09a70814;
+const MESSAGE_ID = [0x09a70818, 0x944552f2] as const;
+
 export function findHallMarks(
   game: GameData,
 ): { externs: Record<string, number>; calls: HookCall[] } | string {
@@ -97,14 +122,27 @@ export function findHallMarks(
   if (!WINDOW.every(([at, w]) => lobby(at) === w)) return "the list's window doesn't match";
   if (!COLUMNS.every(([at, x]) => reader.buf.readInt16LE(at - loadBase) === x))
     return "the list's columns don't match";
+  const scanInfo = findImports(elf, segment).get(SCAN_INFO_NID);
+  if (scanInfo === undefined || word(SCAN_INFO_CALL) !== jalTo(scanInfo))
+    return "the scan's list call doesn't match";
+  if (!NET_FAILED.every(([at, w]) => lobby(at) === w)) return "the hall's net check doesn't match";
+  if (lobby(MESSAGE_CALL) !== jalTo(MESSAGE) || lobby(MESSAGE_ID[0]) !== MESSAGE_ID[1])
+    return "the hall's error message doesn't match";
   return {
     externs: {
       rf_hall_name: NAME,
       rf_hall_table: TABLE,
       rf_hall_print: PRINT,
       rf_hall_printer: PRINTER,
+      rf_hall_scan_info: scanInfo,
+      rf_hall_message: MESSAGE,
+      rf_hall_net: NET,
     },
-    calls: [{ call: NAME_CALL, target: NAME, overlay: game.lobbyTask }],
+    calls: [
+      { call: NAME_CALL, target: NAME, overlay: game.lobbyTask },
+      { call: SCAN_INFO_CALL, target: scanInfo },
+      { call: MESSAGE_CALL, target: MESSAGE, overlay: game.lobbyTask },
+    ],
   };
 }
 
@@ -117,18 +155,21 @@ function widen(game: GameData, edits: Edits): void {
 }
 
 const report = (applied: boolean, why?: string): Report => ({
-  title: "Occupied hall marks (testing)",
+  title: "Online Gathering Hall",
   notes: [
     applied
-      ? "The Online Gathering Hall's list marks each hall with hunters in it with a ●."
+      ? "The Online Gathering Hall opens only on Whetstone's ad hoc server, and its list marks each hall with hunters in it with a ●."
       : `Not on this disc: ${why ?? "the code loader isn't on it"}.`,
   ],
   lines: [],
-  summary: applied ? "Occupied hall marks: on (testing)" : "Occupied hall marks: not applied",
+  summary: applied
+    ? "Online Gathering Hall: Whetstone's server only"
+    : "Online Gathering Hall: not applied",
 });
 
 export const hallMarks: LoaderFeature = {
-  title: "Occupied hall marks (testing)",
+  title: "Online Gathering Hall",
+  on: (settings) => settings["online.play"],
   prepare: ({ game, edits }) => {
     const found = findHallMarks(game);
     if (typeof found === "string") return found;

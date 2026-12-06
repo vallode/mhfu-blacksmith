@@ -1,7 +1,7 @@
 /*
- * Occupied hall marks (for testing, ModsOptions.hallMarks): the Online
- * Gathering Hall's list of halls marks each one that has hunters in it with
- * a "●" after its name, and says so under the list.
+ * The Online Gathering Hall (the Online setting, online.play): it opens only
+ * on Whetstone's ad hoc server, and its list of halls marks each one that
+ * has hunters in it with a "●" after its name, and says so under the list.
  * src/patches/hall-marks.ts finds the addresses below and widens the list's
  * window to make room.
  *
@@ -10,9 +10,16 @@
  * anyone is in it) in its table of halls. No ad hoc server says how many
  * players a group has, so the mark is all there is to show.
  *
- * Hooks: the menu hook's call of name(hud, row, text), which writes a row's
- * name ("Gathering Hall 01") into the list's 32-byte buffer just before the
- * list prints it.
+ * Whetstone's server lists a group of its own, BEACON, to a Whetstone disc
+ * (apps/adhoc-server). A scan without it lists no halls, and sets the net
+ * manager's failure byte, so the hall says why (its communication error's
+ * text, swapped) and walks the hunter out, as when the net fails.
+ *
+ * Hooks: the menu hook's calls of
+ * - name(hud, row, text), which writes a row's name ("Gathering Hall 01")
+ *   into the list's 32-byte buffer just before the list prints it;
+ * - sceNetAdhocctlGetScanInfo(&length, entries), at the scan's end;
+ * - message(texts, id), the communication error's text.
  */
 #include "rf.h"
 
@@ -21,6 +28,9 @@ extern const u8 rf_hall_name[];  /* name(hud, row, text): a row of the list's na
 extern const u8 rf_hall_table[]; /* the halls: 16 bytes each, its group's name, then FOUND */
 extern const u8 rf_hall_print[]; /* print(printer, x, y, format, ...) */
 extern u8 *const rf_hall_printer[]; /* the global holding the printer the list prints with */
+extern const u8 rf_hall_scan_info[]; /* sceNetAdhocctlGetScanInfo */
+extern const u8 rf_hall_message[];   /* message(texts, id): a lobby message's text */
+extern u8 *const rf_hall_net[];      /* the net manager's global */
 
 #define HALLS 24
 #define HALL_BYTES 16
@@ -29,15 +39,57 @@ extern u8 *const rf_hall_printer[]; /* the global holding the printer the list p
 #define PEN 0x12e     /* the printer's colour, a byte */
 #define PLAIN 0       /* the list's colour for a row the cursor isn't on */
 
+#define NET_FAILED 0x1afc /* the net manager's byte: the hall says so and walks the hunter out */
+#define BEACON "WHTSTN01"
+#define SCAN_BYTES 28 /* an entry: next, channel, the group's 8-byte name, BSSID, mode */
+#define SCAN_NAME 8
+
 #define MARK " \xe2\x97\x8f" /* " ●" */
 static const char legend[] = "\xe2\x97\x8f Hunters inside";
 /* Under the list's last row (y 232) and right of its middle: the window is 64-416 wide. */
 #define LEGEND_X 280
 #define LEGEND_Y 249
 
+static const char refusal[] =
+    "This isn't Whetstone's ad hoc server.\nIn PPSSPP's Settings, Networking, set the\nad hoc server to adhoc.vallode.com,\nwith relay mode on.";
+static u32 refused; /* the last scan didn't list BEACON */
+
+static u32 has_beacon(const u8 *at, s32 length) {
+  for (s32 k = 0; k < length / SCAN_BYTES; k++, at += SCAN_BYTES) {
+    u32 same = 1;
+    for (u32 c = 0; c < 8; c++) same &= at[SCAN_NAME + c] == (u8)BEACON[c];
+    if (same) return 1;
+  }
+  return 0;
+}
+
+static void scanned(struct rf_menu *call) {
+  s32 *length = (s32 *)call->args[0];
+  const u8 *entries = (const u8 *)call->args[1];
+  call->handled = 1;
+  call->result = (s32)rf_call8(call->game, (u32)length, (u32)entries, 0, 0, 0, 0, 0, 0);
+  if (call->result < 0) return;
+  refused = !has_beacon(entries, *length);
+  if (!refused) return;
+  *length = 0;
+  u8 *net = *rf_hall_net;
+  if (net) net[NET_FAILED] = 1;
+}
+
 static void hook(u8 *arg) {
   struct rf_menu *call = (struct rf_menu *)arg;
-  if (call->handled || call->game != rf_hall_name) return;
+  if (call->handled) return;
+  if (call->game == rf_hall_scan_info) {
+    scanned(call);
+    return;
+  }
+  if (call->game == rf_hall_message) {
+    if (!refused) return;
+    call->handled = 1;
+    call->result = (s32)refusal;
+    return;
+  }
+  if (call->game != rf_hall_name) return;
   const u32 row = call->args[1];
   char *text = (char *)call->args[2];
   call->handled = 1;
@@ -62,5 +114,6 @@ static void hook(u8 *arg) {
 void rf_hall_marks_init(u32 reason, u8 *save) {
   (void)reason;
   (void)save;
+  refused = 0;
   rf_on(RF_HOOK_MENU, hook);
 }

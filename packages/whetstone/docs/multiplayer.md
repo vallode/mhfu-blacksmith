@@ -1,19 +1,55 @@
-# More hunters and village ghosts
+# Online play, more hunters and village ghosts
 
-Five testing options, none of them settings players can pick: they are
-`ModsOptions` (`online`, `sixHunters`, `extraHunter`, `villageGhosts`,
-`hallMarks`, also in `RunOptions`), so only a test build turns them on, as
-`pactTest` and `endlessTest` are. They're EU only for now. Every other disc is
-offline ([No online play](boot.md#no-online-play)); all but `extraHunter` keep
-the network, and say so in the report, even on a disc they don't go in on.
+One setting, **Online** (`online.play`, on by default, EU only), and three
+testing options, none of them settings players can pick: `ModsOptions`
+(`online`, `sixHunters`, `extraHunter`, also in `RunOptions`), so only a test
+build turns them on, as `pactTest` and `endlessTest` are. Every other disc is
+offline ([No online play](boot.md#no-online-play)); `online` and `sixHunters`
+keep the network, and say so in the report, even on a disc they don't go in on.
+
+## Online play
+
+`online.play` (`src/patches/online.ts`): a disc that plays online only with
+other Whetstone discs, and only on Whetstone's ad hoc server
+(`adhoc.vallode.com`, [Online play](online-play.md)). It brings two parts,
+[Village ghosts](#village-ghosts) (the START menu's **Online** row) and the
+[Online Gathering Hall](#online-gathering-hall), and keeps the network only
+when both go in with the START menu entry; otherwise, and on every disc but
+EU's, the disc is offline as before. randomfu doesn't offer it: a randomized
+disc stays offline.
+
+- **Product code.** The game brings its network up with the product code at
+  EU 0x089B2840 ("ULES01213"), read only by the net code's `begin(1,
+product)` (EU 0x088ADD9C); PPSSPP logs in to the ad hoc server with it, and
+  servers keep each code's groups apart. Online play writes `WHST00001`
+  ("WHST" and a version) over it, so a Whetstone disc never meets a vanilla
+  disc, or one of another Whetstone online version, on any server.
+- **The beacon.** Whetstone's server ends every scan by a `WHST` disc with a
+  group of its own, `WHTSTN01` (`apps/adhoc-server`'s `BEACON`), which nobody
+  can join. Both parts scan first and go on only when it's listed, so no other
+  server (PPSSPP's own, a public one) works, even one that keeps `WHST` discs
+  together. PPSSPP puts each group a scan lists in front, so the beacon, sent
+  last, is first in the list.
+- **The row.** Online is OFF at each boot. ON shows JOINING until the village's
+  group is joined; a scan without the beacon shows BAD SERVER and a failed
+  bring-up or join FAILED, with help saying to pick `adhoc.vallode.com` with
+  relay mode on, until the row is set again.
+
+Seen on EU headless: on PPSSPP's built-in server, Online scanned, went down
+and joined nothing, and the Online Gathering Hall showed the refusal and
+walked the hunter out; on `apps/adhoc-server` run locally, two instances
+joined `WHST00001/POKKE` and saw each other, and the hall's list opened and
+marked the hall one of them was in. The BAD SERVER row itself, and the
+Training School's Group Training (which may share the hall's scan), weren't
+looked at.
 
 ## Online
 
-`online` keeps the network that every disc otherwise cuts off: `applyMods`
+`online` (testing) keeps the network that every disc otherwise cuts off: `applyMods`
 leaves `src/patches/no-online.ts` out, so the Gathering Hall and the Training
-School list and join rooms as on a vanilla disc. `sixHunters`,
-`villageGhosts` and `hallMarks` imply it. Seen on EU: Whetstone discs list and join halls
-over PPSSPP's ad hoc, six instances at once.
+School list and join rooms as on a vanilla disc, with the game's own product
+code unless online play is in too. `sixHunters` implies it. Seen on EU:
+Whetstone discs list and join halls over PPSSPP's ad hoc, six instances at once.
 
 ## Six hunters in a hall room
 
@@ -87,12 +123,14 @@ town at boot, so a real fifth hunter needs textures a new home.
 
 ## Village ghosts
 
-`villageGhosts` (`src/patches/village-ghosts.ts`, `blob/village-ghosts.c`,
-with the code loader): players on the same ad hoc gateway run around Pokke
-Village as see-through, bare hunters. It adds a **Village ghosts** row (Off,
-On) to the START menu's Whetstone window ([START menu](start-menu.md)). On
-joins an ad hoc group of its own, `POKKE`, with the game's own net code (the
-bring-up, then the system's connect dialog), opens a PDP socket on port 20100
+Part of [online play](#online-play) (`src/patches/village-ghosts.ts`,
+`blob/village-ghosts.c`, with the code loader): players on Whetstone's ad hoc
+server run around Pokke Village as see-through, bare hunters. It adds the
+**Online** row to the START menu's Whetstone window ([START
+menu](start-menu.md)). On brings the game's own net code up, scans
+(`sceNetAdhocctlScan`, then `sceNetAdhocctlGetScanInfo` each frame, up to 5
+seconds) for the beacon, then joins an ad hoc group of its own, `POKKE` (the
+system's connect dialog), opens a PDP socket on port 20100
 and broadcasts the hunter's state (position, heading, speed, sex, what it's
 doing, name; 56 bytes): every other frame while it moves, twice a second
 while it stands, and at once when it starts, stops or changes place. Each
@@ -213,8 +251,8 @@ is a world matrix and a call.
   its seven textures in one 256 × 128 8-bit atlas, and its far mesh: 599
   triangles by half-edge collapse (vertices merged into a neighbour, by
   quadric error), so it indexes the same skinned vertices. The table is
-  198 KB, and with the vertex buffers (252 KB) the blob is about 962 KB of its
-  1 MB (`BLOB_ROOM`).
+  198 KB, and with the vertex buffers (252 KB) the ghosts take about 460 KB of the blob, which is about 1,030 KB of its
+  1.25 MB (`BLOB_ROOM`) with the defaults.
 - The game's GE engine object (`*0x08A62C40`) has the two 256 KB lists at
   `+0x198` and `+0x40198`; the blob stops adding copies short of the list's
   end (the game doesn't check it there). The village uses about 20% of a list,
@@ -264,10 +302,11 @@ game's online flag on, which hands the network back to the game. Seen with
 five instances: a player who went into the school was gone from another's
 village, and back when they left it.
 
-## Occupied hall marks
+## Online Gathering Hall
 
-`hallMarks` (`src/patches/hall-marks.ts`, `blob/hall-marks.c`, implies
-`online`): the Online Gathering Hall's list of halls puts a "●" after the name
+Part of [online play](#online-play) (`src/patches/hall-marks.ts`,
+`blob/hall-marks.c`): the Online Gathering Hall opens only on Whetstone's
+server, and its list of halls puts a "●" after the name
 of each hall with hunters in it, and "● Hunters inside" under the list. It
 shows which halls are in use, not how many hunters each has: no ad hoc server
 tells a client that (below). What the game does (EU addresses):
@@ -288,7 +327,17 @@ tells a client that (below). What the game does (EU addresses):
   draw) leave no room after a left-column name before the right column's
   cursor arrow.
 
-The blob takes the draw's name call through hook 8, adds " ●" to the name of a
+Each frame `lobby_task` checks the net manager's failure byte (`+0x1AFC` of
+`*0x09A0B544`, EU 0x09A707D4): set, with the WLAN switch on, it shows the
+communication error, its text from `message(texts, id)` (EU 0x09A7B790, called
+at EU 0x09A70814 with the id at EU 0x09B052F2), in a window that waits for ×,
+and walks the hunter back out into the offline hall.
+
+The blob takes the scan's `sceNetAdhocctlGetScanInfo` call (EU 0x088B07F8)
+through hook 8: a list without the beacon becomes an empty one and sets the
+failure byte, and the error's text becomes "This isn't Whetstone's ad hoc
+server", with where to set it. The game's message window takes `\n` line
+breaks. It takes the draw's name call too, adds " ●" to the name of a
 hall the scan found, and prints the legend under the last row. The window
 grows to x 64-416 and the columns move 8 further apart each way.
 

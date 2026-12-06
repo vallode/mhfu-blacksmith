@@ -1,6 +1,6 @@
 /*
- * Village ghosts (for testing, ModsOptions.villageGhosts): other players on
- * the same ad hoc gateway run around Pokke Village as translucent, bare
+ * Village ghosts (the Online setting, online.play): other players on
+ * Whetstone's ad hoc server run around Pokke Village as translucent, bare
  * hunters. src/patches/village-ghosts.ts finds the addresses below.
  *
  * The village runs the Gathering Hall's own hunter machinery: a spawn queue
@@ -15,10 +15,12 @@
  * Peers come in through rf_ghost_box's peers: the network fills them, or
  * a debugger does. The local hunter's own state is its self, each frame.
  *
- * The network: "Village ghosts" in the START menu's Whetstone window joins
- * an ad hoc group of its own (GROUP) with the game's own net code, the way
- * the Gathering Hall does (bring-up, then the system's connect dialog), and
- * opens a PDP socket on PORT. Each player broadcasts its self (every other
+ * The network: "Online" in the START menu's Whetstone window joins an ad
+ * hoc group of its own (GROUP) with the game's own net code, the way the
+ * Gathering Hall does (bring-up, then the system's connect dialog), and
+ * opens a PDP socket on PORT. Between the two it scans: Whetstone's server
+ * lists a group of its own, BEACON, to a Whetstone disc, and on any other
+ * server the row says BAD SERVER and the net goes down again. Each player broadcasts its self (every other
  * frame while it moves, twice a second while it stands) and reads everyone
  * else's; a peer is known by its MAC. Off leaves
  * the group and shuts the net down again.
@@ -46,6 +48,8 @@ extern const u8 rf_ghost_del_handler[];
 extern const u8 rf_ghost_ctl_term[];   /* sceNetAdhocctlTerm */
 extern const u8 rf_ghost_adhoc_term[]; /* sceNetAdhocTerm */
 extern const u8 rf_ghost_net_term[];   /* sceNetTerm */
+extern const u8 rf_ghost_scan[];       /* sceNetAdhocctlScan */
+extern const u8 rf_ghost_scan_info[];  /* sceNetAdhocctlGetScanInfo */
 extern const u8 rf_ghost_print[];      /* print(hud, x, y, string): queues a UTF-16 string; the name tags' calls */
 extern const u8 rf_ghost_project[];    /* project(camera, float out[4], const float in[4]): a world point to the screen */
 __attribute__((weak)) void rf_add_setting(const struct rf_setting *setting);
@@ -246,6 +250,12 @@ static void take_name(u16 *to, const u16 *from) {
 #define IDLE_EVERY 15     /* ... and while it stands still */
 #define READS 128         /* packets a frame, at most: every peer's, twice */
 #define GIVE_UP 1800       /* frames for a step before it's dropped */
+#define BEACON "WHTSTN01"  /* the group Whetstone's server lists last (apps/adhoc-server) */
+#define SCAN_WAIT 300      /* frames for the scan to list it */
+#define SCAN_SETTLE 15     /* frames after it's listed for the scan to end, before joining */
+#define SCAN_ENTRIES 8
+#define SCAN_BYTES 28      /* an entry: next, channel, the group's 8-byte name, BSSID, mode */
+#define SCAN_NAME 8
 
 typedef void (*begin_fn)(u32, const u8 *);
 typedef s32 (*tick_fn)(void);
@@ -263,7 +273,12 @@ struct packet {
   u16 name[NAME_WORDS]; /* the sender's hunter name */
 };
 
-enum { NET_OFF, NET_UP, NET_JOIN, NET_ON, NET_DOWN };
+enum { NET_OFF, NET_UP, NET_SCAN, NET_JOIN, NET_ON, NET_DOWN };
+/* Why the net went down by itself, for the row: none, not Whetstone's server, or no connection. */
+enum { FINE, BAD_SERVER, FAILED };
+static u32 trouble;
+static u32 listed; /* frames since the scan listed BEACON; 0 before */
+static u32 scan_info[SCAN_ENTRIES * SCAN_BYTES / 4];
 static u32 net_frames;
 /* What the net code had up, kept each frame: the hall's bring-up clears it. */
 static u32 progress;
@@ -488,7 +503,28 @@ static void hand_over(void) {
   for (u32 k = 0; k < PEERS; k++) rf_ghost_box.peers[k].active = 0;
 }
 
-/* The net, a step a frame: up, join, on, and down again. */
+/* Whether the scan has listed BEACON so far. */
+static u32 beacon_listed(void) {
+  s32 len = sizeof scan_info;
+  if (((s32(*)(s32 *, u32 *))rf_ghost_scan_info)(&len, scan_info) < 0) return 0;
+  const u8 *at = (const u8 *)scan_info;
+  for (s32 k = 0; k < len / SCAN_BYTES && k < SCAN_ENTRIES; k++, at += SCAN_BYTES) {
+    u32 same = 1;
+    for (u32 c = 0; c < 8; c++) same &= at[SCAN_NAME + c] == (u8)BEACON[c];
+    if (same) return 1;
+  }
+  return 0;
+}
+
+/* The net goes down by itself: why, for the row. */
+static void give_up(u32 why) {
+  if (rf_ghost_link[0] != PHASE_DOWN) ((leave_fn)rf_ghost_leave)();
+  trouble = why;
+  rf_ghost_box.net = NET_DOWN;
+  net_frames = 0;
+}
+
+/* The net, a step a frame: up, scan, join, on, and down again. */
 static void network(void) {
   net_frames++;
   switch (rf_ghost_box.net) {
@@ -501,26 +537,48 @@ static void network(void) {
   case NET_UP: {
     s32 r = ((tick_fn)rf_ghost_tick)();
     if (r == TICK_UP) {
-      ((join_fn)rf_ghost_join)(GROUP "\0\0");
-      rf_ghost_box.net = NET_JOIN;
+      if (((call_fn)rf_ghost_scan)() < 0) {
+        give_up(FAILED);
+        return;
+      }
+      rf_ghost_box.net = NET_SCAN;
+      listed = 0;
       net_frames = 0;
     } else if (rf_ghost_link[0] == PHASE_DOWN || net_frames > GIVE_UP) {
+      trouble = FAILED;
       rf_ghost_box.net = NET_DOWN;
     }
     return;
   }
+  case NET_SCAN:
+    if (!rf_ghost_box.want) {
+      give_up(FINE);
+      return;
+    }
+    if (!listed) {
+      if (beacon_listed()) listed = 1;
+      else if (net_frames > SCAN_WAIT) give_up(BAD_SERVER);
+      return;
+    }
+    if (++listed > SCAN_SETTLE) {
+      ((join_fn)rf_ghost_join)(GROUP "\0\0");
+      rf_ghost_box.net = NET_JOIN;
+      net_frames = 0;
+    }
+    return;
   case NET_JOIN: {
     s32 r = ((tick_fn)rf_ghost_tick)();
     if (r == TICK_JOINED) {
       ((ether_fn)rf_ghost_ether)(own_mac);
       socket = ((create_fn)rf_ghost_pdp_create)(own_mac, PORT, PDP_BUFFER, 0);
-      rf_ghost_box.net = socket >= 0 ? NET_ON : NET_DOWN;
-      if (rf_ghost_box.net == NET_DOWN) ((leave_fn)rf_ghost_leave)();
+      if (socket < 0) {
+        give_up(FAILED);
+        return;
+      }
+      rf_ghost_box.net = NET_ON;
       net_frames = 0;
     } else if (r == TICK_FAILED || net_frames > GIVE_UP) {
-      if (rf_ghost_link[0] != PHASE_DOWN) ((leave_fn)rf_ghost_leave)();
-      rf_ghost_box.net = NET_DOWN;
-      net_frames = 0;
+      give_up(FAILED);
     }
     return;
   }
@@ -546,17 +604,37 @@ static void network(void) {
   }
 }
 
-static const char *const on_off[] = {"OFF", "ON"};
-static u32 get_on(void) { return rf_ghost_box.want; }
-static void set_on(u32 choice) { rf_ghost_box.want = choice; }
-static const struct rf_setting setting = {
-    "Village ghosts",
-    "Other players on the same\nad hoc gateway run around\nthe village as ghosts.",
-    on_off,
+/*
+ * The row: OFF, or ON as JOINING until the net's up, and after it went down
+ * by itself, BAD SERVER or FAILED with help saying what to do, until it's
+ * set again.
+ */
+static const char *values[] = {"OFF", "ON"};
+static const char help_off[] = "Meet other Whetstone\nhunters: they run around\nthe village. Needs PPSSPP's\nad hoc server set to\nadhoc.vallode.com.";
+static const char help_bad[] = "PPSSPP's ad hoc server\nisn't Whetstone's. Set it\nto adhoc.vallode.com, with\nrelay mode on (Settings,\nNetworking).";
+static const char help_failed[] = "Couldn't connect. Turn on\nnetworking in PPSSPP and\nset its ad hoc server to\nadhoc.vallode.com, with\nrelay mode on.";
+static u32 get_on(void);
+static void set_on(u32 choice) {
+  rf_ghost_box.want = choice;
+  trouble = FINE;
+}
+static struct rf_setting setting = {
+    "Online",
+    help_off,
+    (const char *const *)values,
     2,
     get_on,
     set_on,
 };
+static u32 get_on(void) {
+  const u32 net = rf_ghost_box.net;
+  values[1] = trouble == BAD_SERVER ? "BAD SERVER"
+              : trouble == FAILED   ? "FAILED"
+              : net == NET_ON       ? "ON"
+                                    : "JOINING";
+  setting.help = trouble == BAD_SERVER ? help_bad : trouble == FAILED ? help_failed : help_off;
+  return rf_ghost_box.want || trouble != FINE;
+}
 
 /* Whether peer `k` is to be seen here: heard from lately, in the village, in the same place. */
 static u32 here(u32 k) {
@@ -1240,6 +1318,7 @@ void rf_village_ghosts_init(u32 reason, u8 *save) {
   for (u32 k = 0; k < PEERS; k++) shown[k].known = 0;
   rf_ghost_box.net = NET_OFF;
   rf_ghost_box.want = 0;
+  trouble = FINE;
   socket = -1;
   rf_ghost_draw_slot[0] = (u32)draw; /* the hunter class's draw goes through the crowd's */
   if (rf_add_setting) rf_add_setting(&setting);

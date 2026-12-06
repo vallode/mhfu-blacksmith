@@ -1,7 +1,7 @@
 /**
- * Village ghosts (for testing, `ModsOptions.villageGhosts`): other players
- * on the same ad hoc gateway run around Pokke Village as translucent, bare
- * hunters. The blob code is `blob/village-ghosts.c`.
+ * Village ghosts, the Online setting's START menu row (`online.play`): other
+ * players on Whetstone's ad hoc server run around Pokke Village as
+ * translucent, bare hunters. The blob code is `blob/village-ghosts.c`.
  *
  * What the game does (EU addresses):
  *
@@ -34,6 +34,10 @@
  * Going online (the Gathering Hall) starts the net code over without
  * taking the ghosts' net down, so the blob takes it down itself first, with
  * the imports the net code's way down uses.
+ *
+ * - Before it joins, the blob scans (`sceNetAdhocctlScan`, then
+ *   `sceNetAdhocctlGetScanInfo` each frame) for Whetstone's beacon group
+ *   (`docs/online-play.md`), and goes no further on a server without it.
  *
  * The network needs the game's net code, so the disc isn't made offline
  * (`src/patches/no-online.ts`) with this option.
@@ -73,6 +77,8 @@ const IMPORTS = {
   rf_ghost_ctl_term: 0x9d689e13, // sceNetAdhocctlTerm
   rf_ghost_adhoc_term: 0xa62c6f57, // sceNetAdhocTerm
   rf_ghost_net_term: 0x281928a9, // sceNetTerm
+  rf_ghost_scan: 0x08fff7a0, // sceNetAdhocctlScan
+  rf_ghost_scan_info: 0x81aee1be, // sceNetAdhocctlGetScanInfo
 } as const;
 const NET = 0x08a631a0;
 /**
@@ -200,18 +206,19 @@ export function findVillageGhosts(game: GameData): Record<string, number> | stri
 }
 
 const report = (applied: boolean, why?: string): Report => ({
-  title: "Village ghosts (testing)",
+  title: "Village ghosts",
   notes: [
     applied
-      ? "Village ghosts in the START menu's Whetstone window joins the other players on the same ad hoc gateway; they run around Pokke Village as see-through hunters."
+      ? "Online in the START menu's Whetstone window joins the other players on Whetstone's ad hoc server; they run around Pokke Village as see-through hunters."
       : `Not on this disc: ${why ?? "the code loader isn't on it"}.`,
   ],
   lines: [],
-  summary: applied ? "Village ghosts: on (testing)" : "Village ghosts: not applied",
+  summary: applied ? "Village ghosts: on" : "Village ghosts: not applied",
 });
 
 export const villageGhosts: LoaderFeature = {
-  title: "Village ghosts (testing)",
+  title: "Village ghosts",
+  on: (settings) => settings["online.play"],
   prepare: ({ game, sites }) => {
     const externs = findVillageGhosts(game);
     if (typeof externs === "string") return externs;
@@ -234,7 +241,11 @@ export const villageGhosts: LoaderFeature = {
       questLoad,
       // Appended to the loader's other calls, so none of their sites move: the blob knows these by their target.
       calls: TAG_CALLS.map((call) => ({ call, target: PRINT })),
-      finish: (applied) => report(applied),
+      finish: (applied, inMenu) =>
+        report(
+          applied && inMenu,
+          applied ? "its row goes in with the START menu entry, which didn't fit" : undefined,
+        ),
     };
   },
 };

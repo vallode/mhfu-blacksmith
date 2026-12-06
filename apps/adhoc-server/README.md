@@ -3,8 +3,7 @@
 Whetstone's ad hoc server: the PRO ad hoc server and the aemu_postoffice relay
 that PPSSPP talks to for ad hoc play, as one Node process. Any PPSSPP from 1.20
 on reaches it with relay mode on, so players need no special build. It carries
-Whetstone's village ghosts today and is built to carry the Gathering Hall's own
-online play later; [Online play](../../packages/whetstone/docs/online-play.md)
+Whetstone's online play: village ghosts and the Online Gathering Hall; [Online play](../../packages/whetstone/docs/online-play.md)
 is the short version.
 
 | Port           | Stream                                                                         |
@@ -18,7 +17,11 @@ can stand in for them. On top:
 
 - **Groups per game.** A group belongs to its game, as on a stock PRO server;
   MHFU's EU, US and JP product codes (FUC uses the JP one) are one game, so
-  their players meet.
+  their players meet. Whetstone's online discs log in as `WHST` and a version
+  (`WHST00001`), each a game of its own.
+- **The beacon.** A scan by a `WHST` disc ends with the group `WHTSTN01`
+  (`BEACON`), which nobody can join: Whetstone's village ghosts and Online
+  Gathering Hall go online only where a scan lists it, so only here.
 - **Interest** (`INTEREST_NEAREST`, off by default). Each player gets every
   village ghost packet of their nearest N peers in the same place, and one
   every `INTEREST_FAR_MS` (500 ms) from the rest, or at once when they start,

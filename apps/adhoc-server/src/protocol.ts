@@ -181,6 +181,16 @@ export const CROSSLINKS: Record<string, string> = {
   ULJM05500: "MHFU",
 };
 
+/** Whetstone's product codes, "WHST" and a version (`packages/whetstone/docs/online-play.md`): each its own game. */
+export const WHETSTONE_PRODUCT = /^WHST\d{5}$/;
+
+/**
+ * The group a Whetstone disc's scan ends with: the disc goes online only
+ * where it's listed, so only on this server. Nobody can join it.
+ */
+export const BEACON = "WHTSTN01";
+export const BEACON_BSSID = groupBssid(`WHST/${BEACON}`);
+
 export function gameKey(product: string): string {
   const code = product
     .toUpperCase()

@@ -1724,6 +1724,9 @@ const RANDOMIZER_OPTIONS: readonly OptionDef[] = [
  * changed: a settings string leaves defaults out, so changing one would
  * change what the strings already shared make.
  */
+/** Whetstone's options randomfu doesn't offer: a randomized disc is a game of its own, so it stays offline. */
+export const NOT_OFFERED: ReadonlySet<keyof WhetstoneSettings> = new Set(["online.play"]);
+
 const OWN_DEFAULTS: Partial<Record<keyof WhetstoneSettings, boolean | number | string>> = {
   "camera.target": "off",
   "guild.perks": false,
@@ -1741,7 +1744,7 @@ const OWN_DEFAULTS: Partial<Record<keyof WhetstoneSettings, boolean | number | s
  */
 export const OPTIONS: readonly OptionDef[] = [
   ...RANDOMIZER_OPTIONS,
-  ...WHETSTONE_OPTIONS.map((o) =>
+  ...WHETSTONE_OPTIONS.filter((o) => !NOT_OFFERED.has(o.key)).map((o) =>
     o.key in OWN_DEFAULTS ? { ...o, default: OWN_DEFAULTS[o.key]! } : o,
   ),
   ...EXTRA_MOD_OPTIONS,
