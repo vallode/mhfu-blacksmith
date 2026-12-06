@@ -1,0 +1,26 @@
+# The ad hoc server as a systemd service, installed by setup.sh. It runs the
+# release that /opt/adhoc-server/current points at (receive.sh switches it).
+# Settings (src/server.ts: HOST, INTEREST_NEAREST, ...) go in
+# /etc/adhoc-server.env, as NAME=value lines.
+[Unit]
+Description=Whetstone ad hoc server (PRO ad hoc + aemu_postoffice relay)
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/opt/adhoc-server/current/server.mjs
+
+[Service]
+User=adhoc
+WorkingDirectory=/opt/adhoc-server
+ExecStart=/usr/bin/node /opt/adhoc-server/current/server.mjs
+EnvironmentFile=-/etc/adhoc-server.env
+Restart=always
+RestartSec=2
+LimitNOFILE=65536
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+
+[Install]
+WantedBy=multi-user.target

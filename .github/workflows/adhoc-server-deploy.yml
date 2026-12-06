@@ -1,0 +1,84 @@
+# Deploy the ad hoc server (apps/adhoc-server) to its machine, a Hetzner CX33,
+# whenever main changes it, or on demand: Actions > Deploy the ad hoc server >
+# Run workflow.
+#
+# The job tests and bundles the server into one file (dist/server.mjs) and
+# sends it over SSH to the deploy user, whose key can only run
+# deploy/receive.sh: it switches to the new release, restarts the service and
+# checks it answers, switching back if not. Players in a session drop and
+# rejoin when it restarts.
+#
+# The machine is set up once with apps/adhoc-server/deploy/setup.sh (see the
+# app's README, "Deploy"). The job runs in the adhoc-server environment, which
+# only main may use, with its secrets:
+# - ADHOC_SERVER_HOST: the machine's host name or IP.
+# - ADHOC_SERVER_SSH_KEY: the deploy key's private half.
+# - ADHOC_SERVER_HOST_KEY: the machine's SSH host key ("ssh-ed25519 AAAA..."),
+#   which setup.sh prints, so the job can't be talked to by another machine.
+name: Deploy the ad hoc server
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - apps/adhoc-server/**
+      - .github/workflows/adhoc-server-deploy.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deploy at a time, in order: a newer push waits for the one running.
+concurrency:
+  group: adhoc-server-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref_name == 'main'
+    runs-on: ubuntu-latest
+    environment: adhoc-server
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v5
+        with:
+          # What the server runs (deploy/setup.sh installs it).
+          node-version: 26
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile --filter adhoc-server
+
+      - name: Test and bundle
+        run: |
+          pnpm --filter adhoc-server typecheck
+          pnpm --filter adhoc-server test
+          pnpm --filter adhoc-server build
+
+      - name: Send the release
+        env:
+          HOST: ${{ secrets.ADHOC_SERVER_HOST }}
+          SSH_KEY: ${{ secrets.ADHOC_SERVER_SSH_KEY }}
+          HOST_KEY: ${{ secrets.ADHOC_SERVER_HOST_KEY }}
+        run: |
+          for name in HOST SSH_KEY HOST_KEY; do
+            if [ -z "${!name}" ]; then
+              echo "::error::The adhoc-server environment's ADHOC_SERVER_$name secret isn't set."
+              exit 1
+            fi
+          done
+          dir="$RUNNER_TEMP/ssh"
+          mkdir -m 700 "$dir"
+          printf '%s\n' "$SSH_KEY" > "$dir/key"
+          chmod 600 "$dir/key"
+          printf '%s %s\n' "$HOST" "$HOST_KEY" > "$dir/known_hosts"
+          ssh -i "$dir/key" -o IdentitiesOnly=yes -o UserKnownHostsFile="$dir/known_hosts" \
+            -o StrictHostKeyChecking=yes -o ConnectTimeout=20 -o BatchMode=yes \
+            "deploy@$HOST" "release $GITHUB_SHA" < apps/adhoc-server/dist/server.mjs
+          rm -rf "$dir"
+          echo "Deployed the ad hoc server at $GITHUB_SHA to $HOST" >> "$GITHUB_STEP_SUMMARY"

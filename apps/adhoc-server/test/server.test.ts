@@ -1,0 +1,86 @@
+import assert from "node:assert/strict";
+import net from "node:net";
+import { test } from "node:test";
+import { startServer } from "../src/server.js";
+
+function connect(port: number): Promise<net.Socket> {
+  return new Promise((resolve, reject) => {
+    const socket = net.connect(port, "127.0.0.1", () => resolve(socket));
+    socket.once("error", reject);
+  });
+}
+
+/** Resolves with the first `size` bytes the socket reads. */
+function read(socket: net.Socket, size: number): Promise<Buffer> {
+  return new Promise((resolve) => {
+    let got = Buffer.alloc(0);
+    const on = (chunk: Buffer) => {
+      got = Buffer.concat([got, chunk]);
+      if (got.length >= size) {
+        socket.off("data", on);
+        resolve(got.subarray(0, size));
+      }
+    };
+    socket.on("data", on);
+  });
+}
+
+function mac(n: number): Buffer {
+  return Buffer.of(0x02, 0, 0, 0, 0, n);
+}
+
+async function player(ctlPort: number, poPort: number, n: number) {
+  const ctl = await connect(ctlPort);
+  const login = Buffer.alloc(144);
+  login[0] = 1;
+  mac(n).copy(login, 1);
+  login.write(`P${n}`, 7);
+  login.write("ULES01213", 135);
+  const join = Buffer.alloc(9);
+  join[0] = 2;
+  join.write("POKKE", 1);
+  ctl.write(Buffer.concat([login, join]));
+  const po = await connect(poPort);
+  const init = Buffer.alloc(24);
+  mac(n).copy(init, 4);
+  init.writeUInt16LE(20100, 12);
+  po.write(init);
+  return { ctl, po };
+}
+
+test("two stock clients over TCP: joined, told of each other, a datagram relayed", async () => {
+  const server = await startServer({
+    host: "127.0.0.1",
+    ctlPort: 0,
+    poPort: 0,
+    statsHost: "127.0.0.1",
+    statsPort: 0,
+    flushMs: 2,
+  });
+  try {
+    const a = await player(server.ctlPort, server.poPort, 1);
+    assert.equal((await read(a.ctl, 7))[0], 6); // BSSID
+    const heard = read(a.ctl, 139);
+    const b = await player(server.ctlPort, server.poPort, 2);
+    assert.equal((await heard)[0], 2); // B joined
+    // Wait for B's PDP socket to be open at the server.
+    while (server.hub.stats().connections < 4) await new Promise((r) => setTimeout(r, 5));
+    const datagram = Buffer.alloc(14 + 3);
+    mac(2).copy(datagram, 0);
+    datagram.writeUInt16LE(20100, 8);
+    datagram.writeUInt32LE(3, 10);
+    datagram.set([7, 8, 9], 14);
+    a.po.write(datagram);
+    const got = await read(b.po, 17);
+    assert.deepEqual([...got.subarray(0, 6)], [...mac(1)]);
+    assert.equal(got.readUInt16LE(8), 20100);
+    assert.deepEqual([...got.subarray(14)], [7, 8, 9]);
+    const stats = await fetch(`http://127.0.0.1:${server.statsPort}/stats`).then(
+      (r) => r.json() as Promise<{ groups: unknown }>,
+    );
+    assert.deepEqual(stats.groups, [{ name: "MHFU/POKKE", members: 2 }]);
+    for (const s of [a.ctl, a.po, b.ctl, b.po]) s.destroy();
+  } finally {
+    await server.close();
+  }
+});
