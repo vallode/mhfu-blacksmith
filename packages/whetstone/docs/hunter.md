@@ -95,6 +95,39 @@ finds the EBOOT's on EU, US, JP and FUC):
   The blob makes the call, then prints its line ten rows further down with
   the page's own print, and puts the printer's glyph width and colour back.
 
+## True raw and element
+
+`hunter.trueValues` (`src/patches/true-values.ts`, `blob/true-values.c`):
+the game's menus show a weapon's raw times its class's multiplier, and its
+element and status ten times over, so a Great Sword with 60 raw says 288 and
+a Fire 24 says 240. With this on they show 60 and 24, the values the damage
+uses. It's blob code on the START menu's hook, switched from the START menu's
+Whetstone entry, and the windows that show it are Status, the weapon window
+(the smithy, the Item Box and the shop) and the weapon tree.
+
+| Class                         | Multiplier |
+| ----------------------------- | ---------- |
+| Great Sword, Long Sword       | 4.8        |
+| Hammer, Hunting Horn          | 5.2        |
+| Lance, Gunlance               | 2.3        |
+| Sword and Shield, Dual Blades | 1.4        |
+| Light and Heavy Bowgun, Bow   | 1.2        |
+
+What it found (EBOOT, EU; `src/patches/true-values.ts` finds the addresses on
+EU, US, JP and FUC):
+
+- A weapon's 24-byte record holds the true raw at `+10` and the element and
+  status values at `+15` and `+17`. The hit and the hunter's true attack
+  (`+0x380`) use those.
+- The class multipliers are eleven u32 percents (0x0893ABBC), read by
+  Status (0x0881B098) and the weapon window (0x0881F144 on), and by nothing
+  that hits. The blob writes 100 over them while this is on and the disc's own
+  back when it's off, which the weapon tree's card picks up too.
+- The weapon window's element and status lines are `sprintf`s (0x08823784,
+  0x08823858) of the getter's true value, with a message whose format ends in
+  a literal `0` (`~C%02d%3d0`): the ten times is text. The blob makes the call
+  and takes that `0` off the buffer.
+
 ## Face, gender and voice
 
 `house.look`: the house's Hair & Clothes menu gets Change Face,
