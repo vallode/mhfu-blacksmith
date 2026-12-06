@@ -53,12 +53,22 @@ export const PTP_CONNECT_SIZE = 10;
 export const PDP_BLOCK_MAX = 10 * 1024;
 
 export const BROADCAST = "ffffffffffff";
+/** The broadcast MAC as macNumber gives it. */
+export const BROADCAST_NUMBER = 0xffffffffffff;
 
 /** A MAC as 12 lowercase hex digits, the server's key for it. */
 export function macKey(bytes: Uint8Array, at = 0): string {
   let s = "";
   for (let k = 0; k < 6; k++) s += bytes[at + k].toString(16).padStart(2, "0");
   return s;
+}
+
+/** A MAC as a number (48 bits fit a double exactly), the relay's key for it. */
+export function macNumber(bytes: Uint8Array, at = 0): number {
+  const high = bytes[at] * 0x100 + bytes[at + 1];
+  const low =
+    ((bytes[at + 2] << 24) | (bytes[at + 3] << 16) | (bytes[at + 4] << 8) | bytes[at + 5]) >>> 0;
+  return high * 0x100000000 + low;
 }
 
 export function macBytes(key: string): Uint8Array {

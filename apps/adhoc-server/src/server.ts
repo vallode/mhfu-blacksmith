@@ -15,7 +15,7 @@
  *   PO_PORT           aemu_postoffice relay port (default 27313)
  *   STATS_HOST        stats address (default 127.0.0.1)
  *   STATS_PORT        stats port (default 8888; 0 turns it off)
- *   FLUSH_MS          batch what a connection is sent for this many ms (default 2; 0: each at once)
+ *   FLUSH_MS          batch what a connection is sent for this many ms (default 10; 0: each at once)
  *   INTEREST_NEAREST  village ghost interest: full rate from the nearest N peers (default 0: off)
  *   INTEREST_FAR_MS   ... and a packet every this many ms from the others (default 500)
  */
@@ -141,7 +141,7 @@ function fromEnv(): ServerOptions {
     statsPort: env.STATS_PORT === "0" ? undefined : Number(env.STATS_PORT ?? 8888),
     // deploy/receive.sh puts each release in a directory named after its commit.
     release: basename(dirname(realpathSync(process.argv[1]!))),
-    flushMs: Number(env.FLUSH_MS ?? 2),
+    flushMs: Number(env.FLUSH_MS ?? 10),
     interest: nearest > 0 ? { nearest, farEveryMs: Number(env.INTEREST_FAR_MS ?? 500) } : undefined,
   };
 }

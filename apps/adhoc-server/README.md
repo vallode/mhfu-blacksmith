@@ -25,7 +25,7 @@ can stand in for them. On top:
   stop or change place. It reads Whetstone's 56-byte ghost packet
   (`src/ghost.ts`) and nothing else. It cuts what each player downloads, not
   what they upload.
-- **Batching.** What a player is sent within `FLUSH_MS` (2 ms) goes out in one
+- **Batching.** What a player is sent within `FLUSH_MS` (10 ms) goes out in one
   write.
 
 `src/hub.ts` is the protocol and routing, with no sockets in it
@@ -185,33 +185,38 @@ by the server and by `nettop` (each PPSSPP's TCP bytes), which agreed.
 A datagram through the relay is 70 bytes (56 of ghost packet, 14 of relay
 header). A moving player sends 15 a second to each peer, a standing one 2.
 
-**Measured, load generator** (`scripts/load.ts`, synthetic ghosts sending a
-copy per peer, against the server on the same Mac; CPU as a share of one core
-of this Mac, whose cores are faster than a CX33's shared vCPU, so take it as
-relative; the server is one Node thread):
-
-| Players         | Settings          | Datagrams in/s | Out KB/s | Up per player | Down per player | Delay p50 / p99 | CPU |
-| --------------- | ----------------- | -------------- | -------- | ------------- | --------------- | --------------- | --- |
-| 16              |                   | 3,576          | 250      | 15.6 KB/s     | 15.6 KB/s       | 3 / 9 ms        | 1%  |
-| 64              |                   | 59,693         | 4,185    | 65 KB/s       | 65 KB/s         | 3 / 12 ms       | 8%  |
-| 64              | half standing     | 34,064         | 2,379    | 37 KB/s       | 37 KB/s         | 3 / 7 ms        | 6%  |
-| 64              | interest, 16 near | 60,191         | 1,460    | 65 KB/s       | 23 KB/s         | 3 / 10 ms       | 12% |
-| 128 in 2 groups |                   | 119,866        | 8,391    | 65 KB/s       | 66 KB/s         | 5 / 16 ms       | 24% |
-| 300 in 5 groups |                   | 264,114        | 18,462   | 61 KB/s       | 62 KB/s         | 7 / 22 ms       | 64% |
-
-The load generator writes a player's copies for a tick in one go, so the
-server reads them in one piece; a real PPSSPP writes each datagram on its own,
-and that costs the server far more per datagram (below). Memory stayed under
-140 MB.
-
 **Measured, live:** 8 headless PPSSPPs on this Mac through
 `adhoc.vallode.com` (the CX33, Node 26), all moving: all 8 joined `POKKE`
 and each heard the other 7; the server relayed 839 datagrams a second at 4.6%
 of one core (0.03% idle), 77 MB.
 
-**Estimated:** at that cost, about 55 µs a datagram, one core relays about
-18,000 datagrams a second from real PPSSPPs: about 35 players moving at once in
-one village, more when some stand. Past that the server needs to do less per
-datagram or run a process per group.
+**Measured, load generator** (`scripts/load.ts`: synthetic ghosts, each
+datagram in its own write as PPSSPP sends them, everyone moving, one village).
+CPU is a share of one core; the server is one Node thread. Per datagram the
+cost is mostly reading and writing sockets, so the server batches its writes
+(`FLUSH_MS`, 10 ms) and does as little else as it can per datagram.
+
+| Where                                  | Players | Datagrams in/s | Reads/s | Writes/s | CPU   | Per datagram | Delay p50 / p99 |
+| -------------------------------------- | ------- | -------------- | ------- | -------- | ----- | ------------ | --------------- |
+| CX33, load on the same machine, before | 32      | 15,030         | 2,104   | 7,389    | 27.1% | 18.1 µs      | 3 / 5 ms        |
+| CX33, load on the same machine, now    | 32      | 15,024         | 5,278   | 2,456    | 21.6% | 14.4 µs      | 7 / 13 ms       |
+| CX33, load on the same machine, before | 64      | 60,486         | 7,416   | 22,286   | 73.4% | 12.1 µs      | 3 / 10 ms       |
+| CX33, load on the same machine, now    | 64      | 60,802         | 24,228  | 5,869    | 52.7% | 8.7 µs       | 8 / 14 ms       |
+| CX33 from this Mac, before             | 48      | 35,225         | 2,405   | 9,723    | 56.2% | 15.9 µs      | 186 / 279 ms    |
+| This Mac, now                          | 64      | 60,348         | 12,495  | 2,983    | 14.5% | 2.4 µs       | 8 / 13 ms       |
+
+"Before" is the first release (2 ms batches, a header allocated and a hex MAC
+key built per datagram). Writes fell to a quarter; what's left is mostly
+Node's cost per read, and reads go up as the server gets less busy (it reads
+sooner, so each read holds fewer datagrams). The delay over the internet is
+the round trip between this Mac and Falkenstein. With interest on (16 near),
+each player's download at 64 fell from 65 to 23 KB/s. Memory stayed under
+140 MB.
+
+**Estimated:** one core of the CX33 carries one village of 64 moving players
+at about half its time; players on many networks send reads less merged than
+one load generator does, so leave room. Past that, groups can run in a
+process each; one village past about 90 moving players would need a relay
+that costs less per read than Node does.
 
 **Estimated:** the traffic table above, from the measured rates.

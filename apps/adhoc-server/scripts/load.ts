@@ -9,9 +9,12 @@
  *   ... --moving 0.5    the share of clients that move (default 1)
  *   ... --groups 5      spread the clients over POKKE0..POKKE4
  *   ... --host 127.0.0.1 --stats-port 8888
+ *   ... --stats-host 127.0.0.1 --stats-port 18888   the stats through an SSH tunnel
+ *   ... --batched       a client's copies for a tick in one write
  *
- * A client's copies for one tick go out in one write; PPSSPP writes each
- * datagram, which TCP may or may not merge on the way.
+ * Each datagram goes out in its own write, with Nagle off, as PPSSPP sends
+ * them; that costs the server a read for nearly every one. --batched is the
+ * cheap case, one write a tick.
  */
 
 import net from "node:net";
@@ -24,6 +27,8 @@ const { values } = parseArgs({
     "ctl-port": { type: "string", default: "27312" },
     "po-port": { type: "string", default: "27313" },
     "stats-port": { type: "string", default: "8888" },
+    "stats-host": { type: "string" },
+    batched: { type: "boolean", default: false },
     clients: { type: "string", default: "16" },
     seconds: { type: "string", default: "15" },
     warmup: { type: "string", default: "3" },
@@ -151,11 +156,21 @@ function send(c: Client, x: number, z: number, move: number) {
     parts.push(head, payload);
   }
   if (!parts.length) return;
-  const message = Buffer.concat(parts);
-  c.po.write(message);
+  let bytes = 0;
+  if (values.batched) {
+    const message = Buffer.concat(parts);
+    c.po.write(message);
+    bytes = message.length;
+  } else {
+    for (let k = 0; k < parts.length; k += 2) {
+      const datagram = Buffer.concat([parts[k], parts[k + 1]]);
+      c.po.write(datagram);
+      bytes += datagram.length;
+    }
+  }
   if (measuring) {
     c.sentDatagrams += parts.length / 2;
-    c.sentBytes += message.length;
+    c.sentBytes += bytes;
   }
 }
 
@@ -166,7 +181,7 @@ interface Stats {
 }
 
 function stats(): Promise<Stats | undefined> {
-  return fetch(`http://${HOST}:${values["stats-port"]}/stats`, {
+  return fetch(`http://${values["stats-host"] ?? HOST}:${values["stats-port"]}/stats`, {
     signal: AbortSignal.timeout(10000),
   })
     .then((r) => r.json() as Promise<Stats>)

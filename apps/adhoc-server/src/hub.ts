@@ -16,6 +16,7 @@
 
 import {
   BROADCAST,
+  BROADCAST_NUMBER,
   CTL_C2S_SIZE,
   GROUP_LEN,
   INIT_PDP,
@@ -43,7 +44,7 @@ import {
   groupBssid,
   macBytes,
   macKey,
-  pdpHeader,
+  macNumber,
   ptpConnectPacket,
   scanPacket,
   gameKey,
@@ -100,12 +101,16 @@ const RADIUS_MS = 250;
 
 class Conn {
   inbuf: Uint8Array = EMPTY;
-  out: Uint8Array[] = [];
-  outBytes = 0;
+  /** What's waiting to be sent, in one buffer: out[0..outLen). */
+  out?: Uint8Array;
+  outLen = 0;
+  /** How big the last flush was, to size the next buffer. */
+  outHint = 1024;
   counters: Counters = { msgsIn: 0, bytesIn: 0, msgsOut: 0, bytesOut: 0 };
   closed = false;
   // ctl
   mac?: string;
+  macNum = 0;
   macRaw?: Uint8Array;
   name?: Uint8Array;
   product?: string;
@@ -134,7 +139,8 @@ export class Hub {
   private conns = new Map<Link, Conn>();
   private users = new Map<string, Conn>();
   private groups = new Map<string, Group>();
-  private pdps = new Map<string, Conn>();
+  /** PDP sockets by MAC, then port: the relay's lookup for every datagram. */
+  private pdps = new Map<number, Map<number, Conn>>();
   private listeners = new Map<string, Conn>();
   private connects = new Map<string, Conn>();
   private pending = new Set<Conn>();
@@ -256,6 +262,7 @@ export class Hub {
   private login(conn: Conn, mac: string, name: Uint8Array, product: string): void {
     conn.mac = mac;
     conn.macRaw = macBytes(mac);
+    conn.macNum = macNumber(conn.macRaw);
     conn.name = name;
     conn.product = product;
     conn.ip = 0x0a000000 | (this.nextIp++ & 0xffffff);
@@ -302,16 +309,22 @@ export class Hub {
       const type = view.getInt32(0, true);
       conn.mac = macKey(init, 4);
       conn.macRaw = macBytes(conn.mac);
+      conn.macNum = macNumber(init, 4);
       conn.port = view.getUint16(12, true);
       conn.dmac = macKey(init, 14);
       conn.dport = view.getUint16(22, true);
       const key = `${conn.mac}:${conn.port}`;
       switch (type) {
         case INIT_PDP:
-        case INIT_PDP_UNRELIABLE:
-          this.replace(this.pdps, key, conn);
+        case INIT_PDP_UNRELIABLE: {
+          let ports = this.pdps.get(conn.macNum);
+          if (!ports) this.pdps.set(conn.macNum, (ports = new Map()));
+          const old = ports.get(conn.port);
+          ports.set(conn.port, conn);
+          if (old && old !== conn) this.kick(old, "replaced");
           conn.mode = "pdp";
           break;
+        }
         case INIT_PTP_LISTEN:
           this.replace(this.listeners, key, conn);
           conn.mode = "listen";
@@ -383,32 +396,36 @@ export class Hub {
   }
 
   private pdp(conn: Conn): void {
-    while (conn.inbuf.length >= PDP_HEADER && !conn.closed) {
-      const view = new DataView(conn.inbuf.buffer, conn.inbuf.byteOffset, PDP_HEADER);
-      const size = view.getUint32(10, true);
+    let buf = conn.inbuf;
+    let at = 0;
+    while (buf.length - at >= PDP_HEADER && !conn.closed) {
+      // The header, read by hand: this runs for every datagram.
+      const size =
+        (buf[at + 10] | (buf[at + 11] << 8) | (buf[at + 12] << 16) | (buf[at + 13] << 24)) >>> 0;
       if (size > PDP_BLOCK_MAX * 2) return this.kick(conn, `datagram of ${size} bytes`);
-      if (conn.inbuf.length < PDP_HEADER + size) return;
-      const dmac = macKey(conn.inbuf, 0);
-      const dport = view.getUint16(8, true);
-      const payload = conn.inbuf.subarray(PDP_HEADER, PDP_HEADER + size);
-      conn.inbuf = conn.inbuf.subarray(PDP_HEADER + size);
+      if (buf.length - at < PDP_HEADER + size) break;
+      const dmac = macNumber(buf, at);
+      const dport = buf[at + 8] | (buf[at + 9] << 8);
+      const payload = buf.subarray(at + PDP_HEADER, at + PDP_HEADER + size);
+      at += PDP_HEADER + size;
       this.totals.pdpIn++;
       const ghost = this.options.interest ? readGhost(payload) : undefined;
       if (ghost) conn.ghost = ghost;
-      if (dmac === BROADCAST) {
+      if (dmac === BROADCAST_NUMBER) {
         this.totals.pdpBroadcasts++;
         const group = this.users.get(conn.mac!)?.group;
         if (!group) continue;
         for (const member of group.members) {
-          if (member.mac === conn.mac) continue;
-          const target = this.pdps.get(`${member.mac}:${dport}`);
+          if (member.macNum === conn.macNum) continue;
+          const target = this.pdps.get(member.macNum)?.get(dport);
           if (target) this.deliver(conn, target, payload, ghost);
         }
       } else {
-        const target = this.pdps.get(`${dmac}:${dport}`);
+        const target = this.pdps.get(dmac)?.get(dport);
         if (target) this.deliver(conn, target, payload, ghost);
       }
     }
+    conn.inbuf = at === buf.length ? EMPTY : buf.subarray(at);
   }
 
   private deliver(from: Conn, to: Conn, payload: Uint8Array, ghost: Ghost | undefined): void {
@@ -416,8 +433,24 @@ export class Hub {
       this.totals.pdpSkipped++;
       return;
     }
+    if (to.closed) return;
     this.totals.pdpDelivered++;
-    this.queue(to, pdpHeader(from.macRaw!, from.port, payload.length), payload);
+    // The receiver's header (who sent it, from which port) and the payload,
+    // written straight into its output.
+    const size = payload.length;
+    const at = this.reserve(to, PDP_HEADER + size);
+    const out = to.out!;
+    out.set(from.macRaw!, at);
+    out[at + 6] = 0;
+    out[at + 7] = 0;
+    out[at + 8] = from.port & 0xff;
+    out[at + 9] = from.port >>> 8;
+    out[at + 10] = size & 0xff;
+    out[at + 11] = (size >>> 8) & 0xff;
+    out[at + 12] = (size >>> 16) & 0xff;
+    out[at + 13] = size >>> 24;
+    out.set(payload, at + PDP_HEADER);
+    this.schedule(to);
   }
 
   /** Whether `to` should get this ghost packet of `from`'s now. */
@@ -453,7 +486,7 @@ export class Hub {
     if (group) {
       for (const member of group.members) {
         if (member.mac === to.mac) continue;
-        const peer = this.pdps.get(`${member.mac}:${to.port}`)?.ghost;
+        const peer = this.pdps.get(member.macNum)?.get(to.port)?.ghost;
         if (!peer || peer.stage !== mine.stage || !peer.inVillage) continue;
         const dx = peer.x - mine.x;
         const dz = peer.z - mine.z;
@@ -473,9 +506,25 @@ export class Hub {
   private queue(conn: Conn, ...parts: Uint8Array[]): void {
     if (conn.closed) return;
     for (const part of parts) {
-      conn.out.push(part);
-      conn.outBytes += part.length;
+      const at = this.reserve(conn, part.length);
+      conn.out!.set(part, at);
     }
+    this.schedule(conn);
+  }
+
+  /** Makes room for n more bytes in conn's output; where they go. */
+  private reserve(conn: Conn, n: number): number {
+    const at = conn.outLen;
+    if (!conn.out || at + n > conn.out.length) {
+      const grown = new Uint8Array(Math.max(conn.outHint, 2 * (at + n)));
+      if (conn.out) grown.set(conn.out.subarray(0, at));
+      conn.out = grown;
+    }
+    conn.outLen = at + n;
+    return at;
+  }
+
+  private schedule(conn: Conn): void {
     if (this.options.flushMs <= 0) {
       this.flush(conn);
       return;
@@ -491,10 +540,13 @@ export class Hub {
   }
 
   private flush(conn: Conn): void {
-    if (!conn.out.length || conn.closed) return;
-    const message = concat(conn.out, conn.outBytes);
-    conn.out = [];
-    conn.outBytes = 0;
+    if (!conn.outLen || conn.closed) return;
+    // The link may keep what it's given until it's written, so the next
+    // output gets a buffer of its own, sized from this one.
+    const message = conn.out!.subarray(0, conn.outLen);
+    conn.outHint = Math.max(256, Math.min(1 << 16, conn.outLen + (conn.outLen >>> 1)));
+    conn.out = undefined;
+    conn.outLen = 0;
     conn.counters.msgsOut++;
     conn.counters.bytesOut += message.length;
     this.totals.msgsOut++;
@@ -530,7 +582,11 @@ export class Hub {
       return;
     }
     const key = `${conn.mac}:${conn.port}`;
-    if (this.pdps.get(key) === conn) this.pdps.delete(key);
+    const ports = this.pdps.get(conn.macNum);
+    if (ports?.get(conn.port) === conn) {
+      ports.delete(conn.port);
+      if (!ports.size) this.pdps.delete(conn.macNum);
+    }
     if (this.listeners.get(key) === conn) this.listeners.delete(key);
     if (this.connects.get(this.connectKey(conn)) === conn)
       this.connects.delete(this.connectKey(conn));

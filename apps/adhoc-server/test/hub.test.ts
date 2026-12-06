@@ -191,6 +191,29 @@ test("batching sends what a connection gets in a flush as one message", () => {
   assert.equal(datagrams(b.po.take()).length, 3);
 });
 
+test("a flush bigger than the output buffer arrives whole and in order", () => {
+  const timers: (() => void)[] = [];
+  const hub = new Hub({ flushMs: 10, setTimer: (fn) => timers.push(fn), clearTimer: () => {} });
+  const a = player(hub, 1);
+  const b = player(hub, 2);
+  timers.splice(0).forEach((fn) => fn());
+  b.po.take();
+  // 300 datagrams of 200 bytes in one read, past the first buffer's size.
+  const parts = [];
+  for (let k = 0; k < 300; k++) parts.push(pdp(mac(2), 20100, new Uint8Array(200).fill(k & 0xff)));
+  hub.data(a.po, Buffer.concat(parts));
+  timers.splice(0).forEach((fn) => fn());
+  assert.equal(b.po.got.length, 1);
+  const got = datagrams(b.po.take());
+  assert.equal(got.length, 300);
+  got.forEach(([from, port, payload], k) => {
+    assert.equal(from, 1);
+    assert.equal(port, 20100);
+    assert.equal(payload.length, 200);
+    assert.ok(payload.every((x) => x === (k & 0xff)));
+  });
+});
+
 test("PTP: connect reaches the listener, accept pairs them, data goes both ways", () => {
   const hub = new Hub({ flushMs: 0 });
   const listen = new FakeLink();
