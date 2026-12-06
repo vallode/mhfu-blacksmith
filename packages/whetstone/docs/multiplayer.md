@@ -13,9 +13,11 @@ keep the network, and say so in the report, even on a disc they don't go in on.
 other Whetstone discs, and only on Whetstone's ad hoc server
 (`adhoc.vallode.com`, [Online play](online-play.md)). It brings two parts,
 [Village ghosts](#village-ghosts) (the START menu's **Online** row) and the
-[Online Gathering Hall](#online-gathering-hall), and keeps the network only
-when both go in with the START menu entry; otherwise, and on every disc but
-EU's, the disc is offline as before. randomfu doesn't offer it: a randomized
+[Online Gathering Hall](#online-gathering-hall). Both are linked with the
+START menu entry (left out with it when the blob is too big), and only
+together: if either isn't found on the disc, neither goes in. The network is
+kept only when both are in; otherwise, and on every disc but EU's, the disc is
+offline as before. randomfu doesn't offer it: a randomized
 disc stays offline.
 
 - **Product code.** The game brings its network up with the product code at
@@ -25,23 +27,31 @@ product)` (EU 0x088ADD9C); PPSSPP logs in to the ad hoc server with it, and
   ("WHST" and a version) over it, so a Whetstone disc never meets a vanilla
   disc, or one of another Whetstone online version, on any server.
 - **The beacon.** Whetstone's server ends every scan by a `WHST` disc with a
-  group of its own, `WHTSTN01` (`apps/adhoc-server`'s `BEACON`), which nobody
-  can join. Both parts scan first and go on only when it's listed, so no other
-  server (PPSSPP's own, a public one) works, even one that keeps `WHST` discs
-  together. PPSSPP puts each group a scan lists in front, so the beacon, sent
-  last, is first in the list.
+  group of its own, `WHTSTN01` with a fixed BSSID (`apps/adhoc-server`'s
+  `BEACON` and `BEACON_BSSID`, `blob/beacon.h`), which nobody can join. Both
+  parts scan first and go on only when it's listed with that BSSID, so no
+  other server (PPSSPP's own, a public one) works, even one that keeps `WHST`
+  discs together; a group of that name made there has its creator's MAC as
+  its BSSID. It's a gate, not security: a player who sets PPSSPP's MAC to the
+  beacon's could still make one. PPSSPP puts each group a scan lists in front,
+  so the beacon, sent last, is first in the list.
 - **The row.** Online is OFF at each boot. ON shows JOINING until the village's
   group is joined; a scan without the beacon shows BAD SERVER and a failed
   bring-up or join FAILED, with help saying to pick `adhoc.vallode.com` with
-  relay mode on, until the row is set again.
+  relay mode on, until the row is set again. The row is the village's: the
+  Online Gathering Hall works without it, as picking it is going online, and
+  the row's help says so.
 
 Seen on EU headless: on PPSSPP's built-in server, Online scanned, went down
-and joined nothing, and the Online Gathering Hall showed the refusal and
-walked the hunter out; on `apps/adhoc-server` run locally, two instances
-joined `WHST00001/POKKE` and saw each other, and the hall's list opened and
-marked the hall one of them was in. The BAD SERVER row itself, and the
-Training School's Group Training (which may share the hall's scan), weren't
-looked at.
+and joined nothing; the Online Gathering Hall showed the refusal and walked
+the hunter out, twice in a row, the failure byte back at 0 in between (the
+net's teardown clears it, so the next try scans again); and the Training
+School's Group Training, whose scan is the same, showed the game's own
+"A communications error has occurred." and went back to the school's menu
+(its message isn't one of the four `lobby_task` calls the hall swaps). On
+`apps/adhoc-server` run locally, two instances joined `WHST00001/POKKE` and
+saw each other, and the hall's list opened and marked the hall one of them
+was in. The BAD SERVER row itself wasn't looked at.
 
 ## Online
 
@@ -128,8 +138,10 @@ Part of [online play](#online-play) (`src/patches/village-ghosts.ts`,
 server run around Pokke Village as see-through, bare hunters. It adds the
 **Online** row to the START menu's Whetstone window ([START
 menu](start-menu.md)). On brings the game's own net code up, scans
-(`sceNetAdhocctlScan`, then `sceNetAdhocctlGetScanInfo` each frame, up to 5
-seconds) for the beacon, then joins an ad hoc group of its own, `POKKE` (the
+for the beacon (`sceNetAdhocctlScan`, with an adhocctl handler of the blob's
+own, `sceNetAdhocctlAddHandler`, that hears the scan's end: PPSSPP leaves the
+scanning state only with that event, about a second in, and a connect before
+it is refused as busy; then `sceNetAdhocctlGetScanInfo`, up to 10 seconds), then joins an ad hoc group of its own, `POKKE` (the
 system's connect dialog), opens a PDP socket on port 20100
 and broadcasts the hunter's state (position, heading, speed, sex, what it's
 doing, name; 56 bytes): every other frame while it moves, twice a second
@@ -330,13 +342,16 @@ tells a client that (below). What the game does (EU addresses):
 Each frame `lobby_task` checks the net manager's failure byte (`+0x1AFC` of
 `*0x09A0B544`, EU 0x09A707D4): set, with the WLAN switch on, it shows the
 communication error, its text from `message(texts, id)` (EU 0x09A7B790, called
-at EU 0x09A70814 with the id at EU 0x09B052F2), in a window that waits for ×,
-and walks the hunter back out into the offline hall.
+at EU 0x09A70814 with the id at EU 0x09B052F2; `lobby_task` has four such calls,
+at EU 0x09A6DEF0, 0x09A6FEBC, 0x09A70814 and 0x09A70A30), in a window that
+waits for ×, and walks the hunter back out into the offline hall. The net's
+teardown clears the byte (EU 0x08898904).
 
 The blob takes the scan's `sceNetAdhocctlGetScanInfo` call (EU 0x088B07F8)
 through hook 8: a list without the beacon becomes an empty one and sets the
-failure byte, and the error's text becomes "This isn't Whetstone's ad hoc
-server", with where to set it. The game's message window takes `\n` line
+failure byte, and the error's text at the four calls becomes "This isn't
+Whetstone's ad hoc server", with where to set it (only after a scan that came
+back without the beacon: a failed call leaves the game's own error and text). The game's message window takes `\n` line
 breaks. It takes the draw's name call too, adds " ●" to the name of a
 hall the scan found, and prints the legend under the last row. The window
 grows to x 64-416 and the columns move 8 further apart each way.

@@ -36,7 +36,8 @@
  * the imports the net code's way down uses.
  *
  * - Before it joins, the blob scans (`sceNetAdhocctlScan`, then
- *   `sceNetAdhocctlGetScanInfo` each frame) for Whetstone's beacon group
+ *   `sceNetAdhocctlGetScanInfo` once its own adhocctl handler hears the scan
+ *   end) for Whetstone's beacon group
  *   (`docs/online-play.md`), and goes no further on a server without it.
  *
  * The network needs the game's net code, so the disc isn't made offline
@@ -48,7 +49,7 @@ import { decodeObjects } from "../blob/link.js";
 import { VILLAGE_GHOSTS_OBJECTS } from "../blob/village-ghosts-object.js";
 import type { GameData } from "../game/load.js";
 import type { LoaderFeature } from "../mods.js";
-import type { Report } from "../report.js";
+import { notApplied, type Report } from "../report.js";
 import { findImports } from "./code-loader.js";
 import { findQuestLoadSites } from "./game-hooks.js";
 import { codeSegment } from "./mips.js";
@@ -79,6 +80,7 @@ const IMPORTS = {
   rf_ghost_net_term: 0x281928a9, // sceNetTerm
   rf_ghost_scan: 0x08fff7a0, // sceNetAdhocctlScan
   rf_ghost_scan_info: 0x81aee1be, // sceNetAdhocctlGetScanInfo
+  rf_ghost_add_handler: 0x20b317a0, // sceNetAdhocctlAddHandler
 } as const;
 const NET = 0x08a631a0;
 /**
@@ -205,19 +207,22 @@ export function findVillageGhosts(game: GameData): Record<string, number> | stri
   };
 }
 
-const report = (applied: boolean, why?: string): Report => ({
-  title: "Village ghosts",
-  notes: [
-    applied
-      ? "Online in the START menu's Whetstone window joins the other players on Whetstone's ad hoc server; they run around Pokke Village as see-through hunters."
-      : `Not on this disc: ${why ?? "the code loader isn't on it"}.`,
-  ],
-  lines: [],
-  summary: applied ? "Village ghosts: on" : "Village ghosts: not applied",
-});
+const TITLE = "Village ghosts";
+
+/** Online play's parts go in with the START menu entry, or not at all. */
+export function onlinePartReport(
+  title: string,
+  note: string,
+  applied: boolean,
+  inMenu: boolean,
+): Report {
+  if (!applied) return notApplied(title, "the code loader isn't on this disc");
+  if (!inMenu) return notApplied(title, "it goes in with the START menu entry, which didn't fit");
+  return { title, notes: [note], lines: [], summary: `${title}: on` };
+}
 
 export const villageGhosts: LoaderFeature = {
-  title: "Village ghosts",
+  title: TITLE,
   on: (settings) => settings["online.play"],
   prepare: ({ game, sites }) => {
     const externs = findVillageGhosts(game);
@@ -242,9 +247,11 @@ export const villageGhosts: LoaderFeature = {
       // Appended to the loader's other calls, so none of their sites move: the blob knows these by their target.
       calls: TAG_CALLS.map((call) => ({ call, target: PRINT })),
       finish: (applied, inMenu) =>
-        report(
-          applied && inMenu,
-          applied ? "its row goes in with the START menu entry, which didn't fit" : undefined,
+        onlinePartReport(
+          TITLE,
+          "Online in the START menu's Whetstone window joins the other players on Whetstone's ad hoc server; they run around Pokke Village as see-through hunters.",
+          applied,
+          inMenu,
         ),
     };
   },

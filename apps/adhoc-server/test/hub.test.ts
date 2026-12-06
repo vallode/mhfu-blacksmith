@@ -14,6 +14,7 @@ import {
   OPCODE_SCAN,
   OPCODE_SCAN_COMPLETE,
   BEACON,
+  BEACON_BSSID,
 } from "../src/protocol.js";
 
 class FakeLink implements Link {
@@ -157,6 +158,7 @@ test("a Whetstone disc's scan ends with the beacon, and nobody can join it", () 
   assert.equal(name(1), "POKKE");
   assert.equal(got[15], OPCODE_SCAN);
   assert.equal(name(16), BEACON);
+  assert.deepEqual(got.subarray(24, 30), BEACON_BSSID);
   assert.equal(got[30], OPCODE_SCAN_COMPLETE);
   hub.data(ctl, connect(BEACON));
   assert.equal(ctl.closedWith, "the beacon isn't a group");

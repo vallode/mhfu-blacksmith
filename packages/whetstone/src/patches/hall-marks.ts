@@ -30,7 +30,8 @@
  * - Each frame `lobby_task` checks the net manager's failure byte (`+0x1AFC`,
  *   the manager at `*0x09A0B544`): set, it shows the communication error,
  *   `message(texts, id)` (EU 0x09A7B790, the id at EU 0x09B052F2), and walks
- *   the hunter out of the hall.
+ *   the hunter out of the hall (or back to the Training School's menu). The
+ *   net's teardown clears the byte, so the next try scans again.
  *
  * The blob takes the scan's `sceNetAdhocctlGetScanInfo`: a scan that doesn't
  * list Whetstone's beacon group (`docs/online-play.md`) lists no halls and
@@ -47,10 +48,10 @@ import { HALL_MARKS_OBJECTS } from "../blob/hall-marks-object.js";
 import type { GameData } from "../game/load.js";
 import type { Edits } from "../edits.js";
 import type { LoaderFeature } from "../mods.js";
-import type { Report } from "../report.js";
 import type { HookCall } from "./game-hooks.js";
 import { findImports } from "./code-loader.js";
 import { codeSegment, jalTo } from "./mips.js";
+import { onlinePartReport } from "./village-ghosts.js";
 
 /** `name(hud, row, text)`, by its first words. */
 const NAME = 0x08832884;
@@ -98,10 +99,15 @@ const NET_FAILED = [
   [0x09a707d0, 0x8c44b544],
   [0x09a707d4, 0x90821afc],
 ] as const;
-/** `message(texts, id)`, and its call for the communication error (`lhu $a1, 0x52F2($v0)` in its slot). */
+/**
+ * `message(texts, id)`, and `lobby_task`'s calls of it for the communication
+ * error, each with `lhu $a1, 0x52F2($v0)` in its slot: the Online Gathering
+ * Hall's (EU 0x09A70814, 0x09A70A30) and the Training School's Group
+ * Training's among them.
+ */
 const MESSAGE = 0x09a7b790;
-const MESSAGE_CALL = 0x09a70814;
-const MESSAGE_ID = [0x09a70818, 0x944552f2] as const;
+const MESSAGE_CALLS = [0x09a6def0, 0x09a6febc, 0x09a70814, 0x09a70a30] as const;
+const MESSAGE_ID = 0x944552f2;
 
 export function findHallMarks(
   game: GameData,
@@ -126,7 +132,7 @@ export function findHallMarks(
   if (scanInfo === undefined || word(SCAN_INFO_CALL) !== jalTo(scanInfo))
     return "the scan's list call doesn't match";
   if (!NET_FAILED.every(([at, w]) => lobby(at) === w)) return "the hall's net check doesn't match";
-  if (lobby(MESSAGE_CALL) !== jalTo(MESSAGE) || lobby(MESSAGE_ID[0]) !== MESSAGE_ID[1])
+  if (!MESSAGE_CALLS.every((at) => lobby(at) === jalTo(MESSAGE) && lobby(at + 4) === MESSAGE_ID))
     return "the hall's error message doesn't match";
   return {
     externs: {
@@ -141,7 +147,7 @@ export function findHallMarks(
     calls: [
       { call: NAME_CALL, target: NAME, overlay: game.lobbyTask },
       { call: SCAN_INFO_CALL, target: scanInfo },
-      { call: MESSAGE_CALL, target: MESSAGE, overlay: game.lobbyTask },
+      ...MESSAGE_CALLS.map((call) => ({ call, target: MESSAGE, overlay: game.lobbyTask })),
     ],
   };
 }
@@ -154,21 +160,10 @@ function widen(game: GameData, edits: Edits): void {
   for (const [at, , x] of COLUMNS) lobby.writeInt16LE(x, at - base);
 }
 
-const report = (applied: boolean, why?: string): Report => ({
-  title: "Online Gathering Hall",
-  notes: [
-    applied
-      ? "The Online Gathering Hall opens only on Whetstone's ad hoc server, and its list marks each hall with hunters in it with a ●."
-      : `Not on this disc: ${why ?? "the code loader isn't on it"}.`,
-  ],
-  lines: [],
-  summary: applied
-    ? "Online Gathering Hall: Whetstone's server only"
-    : "Online Gathering Hall: not applied",
-});
+const TITLE = "Online Gathering Hall";
 
 export const hallMarks: LoaderFeature = {
-  title: "Online Gathering Hall",
+  title: TITLE,
   on: (settings) => settings["online.play"],
   prepare: ({ game, edits }) => {
     const found = findHallMarks(game);
@@ -178,9 +173,14 @@ export const hallMarks: LoaderFeature = {
       externs: found.externs,
       // Appended to the loader's other calls, so none of their sites move: the blob knows it by its target.
       calls: found.calls,
-      finish: (applied) => {
-        if (applied) widen(game, edits);
-        return report(applied);
+      finish: (applied, inMenu) => {
+        if (applied && inMenu) widen(game, edits);
+        return onlinePartReport(
+          TITLE,
+          "The Online Gathering Hall opens only on Whetstone's ad hoc server, and its list marks each hall with hunters in it with a ●.",
+          applied,
+          inMenu,
+        );
       },
     };
   },

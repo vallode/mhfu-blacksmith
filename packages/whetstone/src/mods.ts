@@ -404,13 +404,8 @@ export function applyMods(
      * Finds a feature that's on or can be turned on in game, and adds its part
      * to what's linked, its objects to `to`, or reports why not if it's on.
      */
-    const addFeature = (
-      feature: LoaderFeature,
-      to: BlobObject[],
-      menus: readonly MenuSites[] = [],
-    ): LoaderPart | null => {
-      if (!isOn(feature) && !feature.inGame) return null;
-      const part = feature.prepare({
+    const prepareFeature = (feature: LoaderFeature, menus: readonly MenuSites[] = []) =>
+      feature.prepare({
         game,
         edits,
         settings,
@@ -422,15 +417,26 @@ export function applyMods(
         endlessTest: options.endlessTest ?? false,
         overrunTest: options.overrunTest ?? false,
       });
-      if (typeof part === "string") {
-        if (isOn(feature)) reports.push(notApplied(feature.title, part));
-        return null;
-      }
+    /** Adds a prepared part to what's linked, its objects to `to`. */
+    const link = (part: LoaderPart, to: BlobObject[]): LoaderPart => {
       to.push(...part.objects);
       Object.assign(externs, part.externs);
       Object.assign(data, part.data);
       if (to === optional) for (const name in part.data) optionalData.add(name);
       return part;
+    };
+    const addFeature = (
+      feature: LoaderFeature,
+      to: BlobObject[],
+      menus: readonly MenuSites[] = [],
+    ): LoaderPart | null => {
+      if (!isOn(feature) && !feature.inGame) return null;
+      const part = prepareFeature(feature, menus);
+      if (typeof part === "string") {
+        if (isOn(feature)) reports.push(notApplied(feature.title, part));
+        return null;
+      }
+      return link(part, to);
     };
     const standaloneParts = new Map<LoaderFeature, LoaderPart>();
     const addStandalone = (group: keyof typeof STANDALONE_FEATURES) => {
@@ -484,8 +490,16 @@ export function applyMods(
     addStandalone("middle");
     // A randomizer's own blob features (`LoaderFeature`), linked with these.
     const parts: LoaderPart[] = [];
-    let ghostCalls: readonly LoaderCall[] | null = null;
-    let hallCalls: readonly LoaderCall[] | null = null;
+    // Online play (`src/patches/online.ts`), on the EU disc: both parts or
+    // neither, and only with the START menu entry (`optional`), whose row
+    // turns the village's on.
+    const onlineParts = new Map<LoaderFeature, LoaderPart>();
+    if (settings["online.play"] && onlineRegion(game.region)) {
+      const prepared = [villageGhosts, hallMarks].map((f) => [f, prepareFeature(f)] as const);
+      const failed = prepared.find(([, part]) => typeof part === "string");
+      if (failed) reports.push(notApplied("Online play", `${failed[0].title}: ${failed[1]}`));
+      else for (const [f, part] of prepared) onlineParts.set(f, link(part as LoaderPart, optional));
+    }
     // The Hunter's Pact goes after a randomizer's own, as it always has.
     const pact = settings["pact.enabled"]
       ? pactFeature(game, edits, { rng: options.pactRng, pause, test: options.pactTest })
@@ -493,15 +507,11 @@ export function applyMods(
     for (const feature of [
       ...(options.features ?? []),
       ...(options.extraHunter ? [extraHunter] : []),
-      // Online play (`src/patches/online.ts`): both or neither, on the EU disc.
-      ...(onlineRegion(game.region) ? [villageGhosts, hallMarks] : []),
       ...(pact ? [pact] : []),
     ].filter(isOn)) {
       const part = addFeature(feature, objects);
       if (part) {
         if (feature === pact) pactIn = true;
-        if (feature === villageGhosts) ghostCalls = part.calls ?? [];
-        if (feature === hallMarks) hallCalls = part.calls ?? [];
         parts.push(part);
       }
     }
@@ -838,7 +848,9 @@ export function applyMods(
         // The quest loader's calls: a randomizer's feature's, or the endless hunts' (with the menu).
         const questLoad =
           parts.find((p) => p.questLoad)?.questLoad ??
-          (lean ? undefined : [...menuParts.values()].find((p) => p.questLoad)?.questLoad);
+          (lean
+            ? undefined
+            : [...menuParts.values(), ...onlineParts.values()].find((p) => p.questLoad)?.questLoad);
         const withRatio = ratio !== null && (!lean || ratioWanted);
         const standalone = [...standaloneParts]
           .filter(([feature]) => !lean || isOn(feature))
@@ -874,10 +886,8 @@ export function applyMods(
           ...(withRatio ? ratio!.calls : []),
           ...rewardCalls,
           ...((scent ?? dung)?.calls ?? []),
-          // Village ghosts' name tag knows its calls by their target.
-          ...(ghostCalls ?? []),
-          // So do the hall's calls.
-          ...(hallCalls ?? []),
+          // Online play's calls, with the menu: its parts know them by their target.
+          ...(lean ? [] : [...onlineParts.values()].flatMap((p) => p.calls ?? [])),
         ];
         return addCodeLoader(game.eboot, game.gameSub, edits, {
           // Elites and the pact both bring the shared monster boosts: link them once.
@@ -1057,7 +1067,8 @@ export function applyMods(
         }
       }
       for (const part of parts) if (part.finish) reports.push(part.finish(loader.applied, inMenu));
-      onlineIn = loader.applied && inMenu && ghostCalls !== null && hallCalls !== null;
+      for (const part of onlineParts.values()) reports.push(part.finish!(loader.applied, inMenu));
+      onlineIn = loader.applied && inMenu && onlineParts.size === 2;
       if (keys) reports.push(keyQuestsReport(loader.applied));
       if (luck) {
         reports.push(luck.finish(loader.applied));

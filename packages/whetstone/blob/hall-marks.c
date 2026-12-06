@@ -10,8 +10,8 @@
  * anyone is in it) in its table of halls. No ad hoc server says how many
  * players a group has, so the mark is all there is to show.
  *
- * Whetstone's server lists a group of its own, BEACON, to a Whetstone disc
- * (apps/adhoc-server). A scan without it lists no halls, and sets the net
+ * Whetstone's server lists a group of its own, the beacon (beacon.h), to a
+ * Whetstone disc (apps/adhoc-server). A scan without it lists no halls, and sets the net
  * manager's failure byte, so the hall says why (its communication error's
  * text, swapped) and walks the hunter out, as when the net fails.
  *
@@ -21,7 +21,7 @@
  * - sceNetAdhocctlGetScanInfo(&length, entries), at the scan's end;
  * - message(texts, id), the communication error's text.
  */
-#include "rf.h"
+#include "beacon.h"
 
 /* Found per disc (src/patches/hall-marks.ts). */
 extern const u8 rf_hall_name[];  /* name(hud, row, text): a row of the list's name */
@@ -40,9 +40,6 @@ extern u8 *const rf_hall_net[];      /* the net manager's global */
 #define PLAIN 0       /* the list's colour for a row the cursor isn't on */
 
 #define NET_FAILED 0x1afc /* the net manager's byte: the hall says so and walks the hunter out */
-#define BEACON "WHTSTN01"
-#define SCAN_BYTES 28 /* an entry: next, channel, the group's 8-byte name, BSSID, mode */
-#define SCAN_NAME 8
 
 #define MARK " \xe2\x97\x8f" /* " ●" */
 static const char legend[] = "\xe2\x97\x8f Hunters inside";
@@ -52,24 +49,15 @@ static const char legend[] = "\xe2\x97\x8f Hunters inside";
 
 static const char refusal[] =
     "This isn't Whetstone's ad hoc server.\nIn PPSSPP's Settings, Networking, set the\nad hoc server to adhoc.vallode.com,\nwith relay mode on.";
-static u32 refused; /* the last scan didn't list BEACON */
-
-static u32 has_beacon(const u8 *at, s32 length) {
-  for (s32 k = 0; k < length / SCAN_BYTES; k++, at += SCAN_BYTES) {
-    u32 same = 1;
-    for (u32 c = 0; c < 8; c++) same &= at[SCAN_NAME + c] == (u8)BEACON[c];
-    if (same) return 1;
-  }
-  return 0;
-}
+static u32 refused; /* the last scan didn't list the beacon */
 
 static void scanned(struct rf_menu *call) {
   s32 *length = (s32 *)call->args[0];
   const u8 *entries = (const u8 *)call->args[1];
   call->handled = 1;
   call->result = (s32)rf_call8(call->game, (u32)length, (u32)entries, 0, 0, 0, 0, 0, 0);
-  if (call->result < 0) return;
-  refused = !has_beacon(entries, *length);
+  /* Only this scan's answer counts: a failed call's error is the game's own. */
+  refused = call->result >= 0 && !rf_beacon_listed(entries, *length);
   if (!refused) return;
   *length = 0;
   u8 *net = *rf_hall_net;
