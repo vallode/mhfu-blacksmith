@@ -35,8 +35,13 @@ in one Gathering Hall room, not four. What the game does (EU addresses):
   larger object.
 
 The patch raises each of those gates to six, and moves the session's table
-and the manager's two lists to memory below the manager that nothing uses:
-13 `lui`/`addiu` pairs and the loops' bounds, 97 offsets from the manager in
+and the manager's two lists to the top 4 KB of the HUD printer's text pool,
+right below the manager. The manager's offsets reach only 32 KB, and nothing
+else that near is free. The pool (EU 0x09993FB8, 0x3000 bytes at the printer
+0x099712C0 + 0x22CF8) holds the frame's text, and its two copy loops (EU
+0x08891250, 0x088912A0, 0x088947F0, 0x08894844, `slti , 0x3000`, and the
+offset they then set) now stop at 0x2000, 4,096 characters a frame. The
+patch changes 13 `lui`/`addiu` pairs and the loops' bounds, 97 offsets from the manager in
 the EBOOT and 22 in `lobby_task`, each checked against its word. The hall's
 player map and the lobby's lookups (EU 0x0883B4CC, 0x09AAD47C) follow it, and
 the hall's model pool gets templates for players 5 and 6. A site missed

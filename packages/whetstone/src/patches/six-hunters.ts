@@ -24,11 +24,17 @@
  *   immediate offsets from the manager's address plus `n * 0xC8`, and loop
  *   to the count.
  *
+ * - The HUD's printer (EU 0x099712C0, `*0x08A631A8`, at the same address
+ *   from the title screen on) copies each frame's text into a 0x3000-byte
+ *   pool at `+0x22CF8` (0x09993FB8-0x09996FB8), right below the net
+ *   manager. Its two copy loops stop at 0x3000 (`slti , 0x3000`, then the
+ *   offset is set to 0x2FFE).
+ *
  * The patch lets in up to five others, and moves the three tables, six
- * records each, to memory below the net manager that nothing uses
- * (watched in the Gathering Hall): the session's pairs get the new table's
- * address and their loops a bound of six, and the manager's offsets the
- * new tables' distance from it. EU only, at fixed addresses each checked
+ * records each, to the pool's top 4 KB, whose loops now stop at 0x2000: the
+ * manager's offsets only reach 32 KB, and nothing else near it is free. The
+ * session's pairs get the new table's address and their loops a bound of
+ * six, and the manager's offsets the new tables' distance from it. EU only, at fixed addresses each checked
  * against its word, for now: found with memory watches in PPSSPP while
  * five hunters joined a room.
  */
@@ -54,13 +60,33 @@ const ROOM_FULL_TEST = 2;
 const ROOM_FULL_ERROR = 0x34038052;
 const FOUR = 0x2c630004;
 
-/** The net manager, and the new home of the three tables (zero, unused). */
+/** The net manager. */
 const NET = 0x09997048;
 const RECORD = 0xc8;
 const MEMBERS = RECORD * HUNTERS;
-const SESSION_MEMBERS = 0x09994400;
+/** The printer's text pool, and how much of it the printer keeps: the rest holds the three tables. */
+const POOL = 0x099712c0 + 0x22cf8;
+const POOL_SIZE = 0x3000;
+const POOL_KEPT = 0x2000;
+/** The pool's copy loops' `slti , 0x3000` and `addiu , $zero, 0x2FFE`. */
+const POOL_CAPS: readonly (readonly [number, number])[] = [
+  [0x08891250, 0x28c63000],
+  [0x088912a0, 0x28633000],
+  [0x088947f0, 0x28633000],
+  [0x08894844, 0x28633000],
+];
+const POOL_CLAMPS: readonly (readonly [number, number])[] = [
+  [0x08891234, 0x24072ffe],
+  [0x088912ac, 0x24032ffe],
+  [0x088947fc, 0x24032ffe],
+  [0x08894850, 0x24032ffe],
+];
+/** The table, after room for the session's fields below it (its pairs' `-0x220` base is `0xB8` under it). */
+const SESSION_MEMBERS = POOL + POOL_KEPT + 0xb8;
 const NET_MEMBERS = SESSION_MEMBERS + MEMBERS + 0x50;
 const NET_SECOND = NET_MEMBERS + MEMBERS;
+if (NET_SECOND + MEMBERS > POOL + POOL_SIZE)
+  throw new Error("the member tables don't fit in the pool's top");
 /** Where the old tables are, as offsets from their bases. */
 const SESSION_AT = 0xb8;
 const NET_AT = 0x57c;
@@ -318,6 +344,8 @@ export function findSixHunters(game: GameData): SixHuntersSites | string {
     ...UNROLLED_WORDS.map((w, k): [number, number] => [UNROLLED + k * 4, w]),
     ...NET_SITES.map(([a, w]): [number, number] => [a, w]),
     ...HALL_EBOOT.map(([a, w]): [number, number] => [a, w]),
+    ...POOL_CAPS.map(([a, w]): [number, number] => [a, w]),
+    ...POOL_CLAMPS.map(([a, w]): [number, number] => [a, w]),
   ];
   const lobby = game.lobbyTask.ovl;
   const wrong = [
@@ -376,6 +404,8 @@ export function applySixHunters(game: GameData, edits: Edits): Report {
   const lobby = edits.overlay(game.lobbyTask);
   for (const [a, w] of LOBBY_SITES) lobby.writeUInt32LE(moved(w), a - game.lobbyTask.ovl.loadBase);
   for (const [a, , w] of HALL_EBOOT) put(a, w);
+  for (const [a, w] of POOL_CAPS) put(a, (w & 0xffff0000) | POOL_KEPT);
+  for (const [a, w] of POOL_CLAMPS) put(a, (w & 0xffff0000) | (POOL_KEPT - 2));
   for (const [a, , w] of HALL_LOBBY) lobby.writeUInt32LE(w >>> 0, a - game.lobbyTask.ovl.loadBase);
   addPlayers(
     lobby,
@@ -384,7 +414,7 @@ export function applySixHunters(game: GameData, edits: Edits): Report {
   );
   shareTextures(eboot, found.texture);
   report.notes.push(
-    `A Gathering Hall room takes up to ${HUNTERS} hunters; its member tables are moved to 0x${SESSION_MEMBERS.toString(16)}.`,
+    `A Gathering Hall room takes up to ${HUNTERS} hunters; its member tables are moved to 0x${SESSION_MEMBERS.toString(16)}, the top of the HUD's text pool, which keeps ${POOL_KEPT} of its ${POOL_SIZE} bytes.`,
     "The hall draws all of them; the fifth and sixth borrow the second's textures.",
   );
   report.summary = "Six hunters: on (testing)";
