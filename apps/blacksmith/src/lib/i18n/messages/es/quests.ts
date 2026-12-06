@@ -21,6 +21,7 @@ export const quests: Messages["quests"] = {
   notFound: "No encontrada.",
   board: {
     urgent: " (misión urgente)",
+    key: " (misión clave)",
     japanOnlyTag: "JP",
     title: (hub: string) => `Misiones: ${hub}`,
     selectQuest: "Elige una misión.",
@@ -49,6 +50,7 @@ export const quests: Messages["quests"] = {
     type: "Tipo",
     allTypes: "Todos los tipos",
     urgent: "Urgente",
+    key: "Misiones clave",
     hunter: "Cazador",
     hunterFilters: {
       all: "Todas las misiones",

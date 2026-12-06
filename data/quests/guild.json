@@ -9671,6 +9671,7 @@
       ],
       "requires": null,
       "urgent": false,
+      "key": true,
       "scales_flinch": false
     },
     {
@@ -14922,6 +14923,7 @@
       ],
       "requires": null,
       "urgent": false,
+      "key": true,
       "scales_flinch": false
     },
     {
@@ -15437,6 +15439,7 @@
       ],
       "requires": null,
       "urgent": false,
+      "key": true,
       "scales_flinch": false
     },
     {
@@ -18384,6 +18387,7 @@
       ],
       "requires": null,
       "urgent": false,
+      "key": true,
       "scales_flinch": false
     },
     {
@@ -22391,6 +22395,7 @@
       ],
       "requires": null,
       "urgent": false,
+      "key": true,
       "scales_flinch": false
     },
     {
@@ -24379,6 +24384,7 @@
       ],
       "requires": null,
       "urgent": false,
+      "key": true,
       "scales_flinch": false
     },
     {
@@ -25350,6 +25356,7 @@
       ],
       "requires": null,
       "urgent": false,
+      "key": true,
       "scales_flinch": false
     },
     {
@@ -26401,6 +26408,7 @@
       ],
       "requires": null,
       "urgent": false,
+      "key": true,
       "scales_flinch": false
     },
     {
@@ -27324,6 +27332,7 @@
       ],
       "requires": null,
       "urgent": false,
+      "key": true,
       "scales_flinch": false
     },
     {
@@ -32128,6 +32137,7 @@
       ],
       "requires": null,
       "urgent": false,
+      "key": true,
       "scales_flinch": false
     },
     {
@@ -33089,6 +33099,7 @@
       ],
       "requires": null,
       "urgent": false,
+      "key": true,
       "scales_flinch": false
     },
     {
@@ -34105,6 +34116,7 @@
       ],
       "requires": null,
       "urgent": false,
+      "key": true,
       "scales_flinch": false
     },
     {
@@ -35169,6 +35181,7 @@
       ],
       "requires": null,
       "urgent": false,
+      "key": true,
       "scales_flinch": false
     },
     {
@@ -42176,6 +42189,7 @@
       ],
       "requires": null,
       "urgent": false,
+      "key": true,
       "scales_flinch": false
     },
     {
@@ -42734,6 +42748,7 @@
       ],
       "requires": null,
       "urgent": false,
+      "key": true,
       "scales_flinch": false
     },
     {
@@ -43011,6 +43026,7 @@
       ],
       "requires": null,
       "urgent": false,
+      "key": true,
       "scales_flinch": false
     },
     {
@@ -43273,6 +43289,7 @@
       ],
       "requires": null,
       "urgent": false,
+      "key": true,
       "scales_flinch": false
     },
     {
@@ -45645,6 +45662,7 @@
       ],
       "requires": null,
       "urgent": false,
+      "key": true,
       "scales_flinch": false
     },
     {
@@ -46703,6 +46721,7 @@
       ],
       "requires": null,
       "urgent": false,
+      "key": true,
       "scales_flinch": false
     },
     {
@@ -48249,6 +48268,7 @@
       ],
       "requires": null,
       "urgent": false,
+      "key": true,
       "scales_flinch": false
     },
     {
@@ -49752,6 +49772,7 @@
       ],
       "requires": null,
       "urgent": false,
+      "key": true,
       "scales_flinch": false
     },
     {
@@ -50428,6 +50449,7 @@
       ],
       "requires": null,
       "urgent": false,
+      "key": true,
       "scales_flinch": false
     },
     {
@@ -56491,6 +56513,7 @@
       ],
       "requires": null,
       "urgent": false,
+      "key": true,
       "scales_flinch": false
     },
     {
@@ -58046,6 +58069,7 @@
       ],
       "requires": null,
       "urgent": false,
+      "key": true,
       "scales_flinch": false
     },
     {
@@ -58632,6 +58656,7 @@
       ],
       "requires": null,
       "urgent": false,
+      "key": true,
       "scales_flinch": false
     },
     {
@@ -59440,6 +59465,7 @@
       ],
       "requires": null,
       "urgent": false,
+      "key": true,
       "scales_flinch": false
     },
     {
@@ -59682,6 +59708,7 @@
       ],
       "requires": null,
       "urgent": false,
+      "key": true,
       "scales_flinch": false
     },
     {
@@ -71220,6 +71247,7 @@
       ],
       "requires": null,
       "urgent": false,
+      "key": true,
       "scales_flinch": true
     },
     {
@@ -71989,6 +72017,7 @@
       ],
       "requires": null,
       "urgent": false,
+      "key": true,
       "scales_flinch": true
     },
     {
@@ -73067,6 +73096,7 @@
       ],
       "requires": null,
       "urgent": false,
+      "key": true,
       "scales_flinch": true
     },
     {
@@ -74389,6 +74419,7 @@
       ],
       "requires": null,
       "urgent": false,
+      "key": true,
       "scales_flinch": true
     },
     {
@@ -75457,6 +75488,7 @@
       "small_monsters": [],
       "requires": null,
       "urgent": false,
+      "key": true,
       "scales_flinch": true
     },
     {
@@ -78663,6 +78695,7 @@
       ],
       "requires": null,
       "urgent": false,
+      "key": true,
       "scales_flinch": true
     },
     {
@@ -80368,6 +80401,7 @@
       ],
       "requires": null,
       "urgent": false,
+      "key": true,
       "scales_flinch": true
     },
     {
@@ -81216,6 +81250,7 @@
       ],
       "requires": null,
       "urgent": false,
+      "key": true,
       "scales_flinch": true
     },
     {
@@ -82078,6 +82113,7 @@
       ],
       "requires": null,
       "urgent": false,
+      "key": true,
       "scales_flinch": true
     },
     {
@@ -84525,6 +84561,7 @@
       ],
       "requires": null,
       "urgent": false,
+      "key": true,
       "scales_flinch": true
     },
     {
@@ -87450,6 +87487,7 @@
       ],
       "requires": null,
       "urgent": false,
+      "key": true,
       "scales_flinch": true
     },
     {
@@ -88871,6 +88909,7 @@
       ],
       "requires": null,
       "urgent": false,
+      "key": true,
       "scales_flinch": true
     },
     {
@@ -89293,6 +89332,7 @@
       ],
       "requires": null,
       "urgent": false,
+      "key": true,
       "scales_flinch": true
     },
     {
@@ -90156,6 +90196,7 @@
       "small_monsters": [],
       "requires": null,
       "urgent": false,
+      "key": true,
       "scales_flinch": true
     },
     {
@@ -90276,6 +90317,7 @@
       "small_monsters": [],
       "requires": null,
       "urgent": false,
+      "key": true,
       "scales_flinch": true
     },
     {
@@ -96532,6 +96574,7 @@
       ],
       "requires": null,
       "urgent": false,
+      "key": true,
       "scales_flinch": true
     },
     {

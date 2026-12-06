@@ -344,6 +344,24 @@ describe("encodeQuestBundle / decodeQuests", () => {
     );
   });
 
+  test("keeps the key quest flag, beside the Japan-only one", () => {
+    const { bundle } = encode([
+      quest({ id: 10105, key: true }),
+      quest({ id: 60008, hub: "event", japan_only: true, key: true }),
+      quest({ id: 60009, hub: "event", japan_only: true }),
+      quest({ id: 109 }),
+    ]);
+    assert.deepEqual(
+      decodeQuests(bundle).map((q) => [q.key, q.japanOnly]),
+      [
+        [true, false],
+        [true, true],
+        [false, true],
+        [false, false],
+      ],
+    );
+  });
+
   test("keeps the urgent flag", () => {
     const { bundle } = encode([quest({ id: 10203, urgent: true }), quest({ id: 109 })]);
     assert.deepEqual(
