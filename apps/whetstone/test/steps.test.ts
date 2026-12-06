@@ -62,6 +62,7 @@ test("Recommended turns on every mod the page offers, and the harder monsters", 
   const preferences = new Set<string>([
     "hunter.hideHelmet",
     "hunter.leftHanded",
+    "hunter.trueValues",
     "mods.lightSensitivity",
     "house.bedCycle",
   ]);
