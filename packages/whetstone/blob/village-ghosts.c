@@ -20,7 +20,7 @@
  * Gathering Hall does (bring-up, then the system's connect dialog), and
  * opens a PDP socket on PORT. Between the two it scans: Whetstone's server
  * lists a group of its own, the beacon (beacon.h), to a Whetstone disc, and on any other
- * server the row says BAD SERVER and the net goes down again. Each player broadcasts its self (every other
+ * server the row says REFUSED and the net goes down again. Each player broadcasts its self (every other
  * frame while it moves, twice a second while it stands) and reads everyone
  * else's; a peer is known by its MAC. Off leaves
  * the group and shuts the net down again.
@@ -279,6 +279,8 @@ static u32 trouble;
 /* The scan's end, as the blob's own adhocctl handler hears it: 0 not yet, else EVENT_SCAN + 1 or EVENT_ERROR + 1. */
 static volatile u32 scanned;
 static s32 scan_handler = -1;
+/* The game is online (the Gathering Hall), as pad last read it: the ghosts' net stays off. */
+static u32 hall_online;
 static u32 scan_info[SCAN_ENTRIES * RF_SCAN_BYTES / 4];
 static u32 net_frames;
 /* What the net code had up, kept each frame: the hall's bring-up clears it. */
@@ -510,6 +512,7 @@ static void hand_over(void) {
 static u32 beacon_listed(void) {
   s32 len = sizeof scan_info;
   if (((s32(*)(s32 *, u32 *))rf_ghost_scan_info)(&len, scan_info) < 0) return 0;
+  if (len > (s32)sizeof scan_info) len = sizeof scan_info; /* never read past what it filled */
   return rf_beacon_listed((const u8 *)scan_info, len);
 }
 
@@ -543,6 +546,7 @@ static void give_up(u32 why) {
   drop_scan_handler();
   if (rf_ghost_link[0] != PHASE_DOWN) ((leave_fn)rf_ghost_leave)();
   trouble = why;
+  rf_ghost_box.want = 0; /* set again while it goes down, it comes up again once down */
   rf_ghost_box.net = NET_DOWN;
   net_frames = 0;
 }
@@ -553,6 +557,10 @@ static void network(void) {
   switch (rf_ghost_box.net) {
   case NET_OFF:
     if (!rf_ghost_box.want) return;
+    if (hall_online) {
+      rf_ghost_box.want = 0; /* the hall's net is the game's: the row waits for the village */
+      return;
+    }
     ((begin_fn)rf_ghost_begin)(AD_HOC, rf_ghost_product);
     rf_ghost_box.net = NET_UP;
     net_frames = 0;
@@ -567,8 +575,7 @@ static void network(void) {
       rf_ghost_box.net = NET_SCAN;
       net_frames = 0;
     } else if (rf_ghost_link[0] == PHASE_DOWN || net_frames > GIVE_UP) {
-      trouble = FAILED;
-      rf_ghost_box.net = NET_DOWN;
+      give_up(FAILED);
     }
     return;
   }
@@ -624,8 +631,7 @@ static void network(void) {
   case NET_DOWN:
     if (((tick_fn)rf_ghost_tick)() == TICK_DOWN || net_frames > GIVE_UP) {
       progress = 0;
-      rf_ghost_box.net = NET_OFF;
-      rf_ghost_box.want = 0;
+      rf_ghost_box.net = NET_OFF; /* `want` is the row's: set again meanwhile, it comes up again */
       for (u32 k = 0; k < PEERS; k++) rf_ghost_box.peers[k].active = 0;
     }
     return;
@@ -634,7 +640,7 @@ static void network(void) {
 
 /*
  * The row: OFF, or ON as JOINING until the net's up, and after it went down
- * by itself, BAD SERVER or FAILED with help saying what to do, until it's
+ * by itself, REFUSED or FAILED with help saying what to do, until it's
  * set again.
  */
 static const char *values[] = {"OFF", "ON"};
@@ -656,7 +662,7 @@ static struct rf_setting setting = {
 };
 static u32 get_on(void) {
   const u32 net = rf_ghost_box.net;
-  values[1] = trouble == BAD_SERVER ? "BAD SERVER"
+  values[1] = trouble == BAD_SERVER ? "REFUSED" /* up to 8 letters fit between the arrows */
               : trouble == FAILED   ? "FAILED"
               : net == NET_ON       ? "ON"
                                     : "JOINING";
@@ -1219,7 +1225,7 @@ static void pad(u8 *ctrl) {
    * comes up or scans: the row forgets an earlier failure, even one long gone
    * down, and the hall says how its own try went.
    */
-  const u32 hall_online = *rf_ghost_net && (*(u32 *)(*rf_ghost_net + ONLINE) & 1);
+  hall_online = *rf_ghost_net && (*(u32 *)(*rf_ghost_net + ONLINE) & 1);
   if (hall_online) trouble = FINE;
   if (rf_ghost_box.net != NET_OFF) {
     if (hall_online) {
@@ -1354,6 +1360,7 @@ void rf_village_ghosts_init(u32 reason, u8 *save) {
   rf_ghost_box.net = NET_OFF;
   rf_ghost_box.want = 0;
   trouble = FINE;
+  hall_online = 0;
   socket = -1;
   scan_handler = -1;
   rf_ghost_draw_slot[0] = (u32)draw; /* the hunter class's draw goes through the crowd's */

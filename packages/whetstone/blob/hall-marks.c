@@ -19,7 +19,9 @@
  * - name(hud, row, text), which writes a row's name ("Gathering Hall 01")
  *   into the list's 32-byte buffer just before the list prints it;
  * - sceNetAdhocctlGetScanInfo(&length, entries), at the scan's end;
- * - message(texts, id), the communication error's text.
+ * - message(texts, id), the communication error's text;
+ * and the pad hook, which forgets a refusal once the net's teardown clears
+ * the failure byte.
  */
 #include "beacon.h"
 
@@ -49,19 +51,33 @@ static const char legend[] = "\xe2\x97\x8f Hunters inside";
 
 static const char refusal[] =
     "This isn't Whetstone's ad hoc server.\nIn PPSSPP's Settings, Networking, set the\nad hoc server to adhoc.vallode.com,\nwith relay mode on.";
-static u32 refused; /* the last scan didn't list the beacon */
+static u32 refused; /* this try's scan didn't list the beacon, and its error hasn't been shown */
 
 static void scanned(struct rf_menu *call) {
   s32 *length = (s32 *)call->args[0];
   const u8 *entries = (const u8 *)call->args[1];
+  const s32 room = *length;
   call->handled = 1;
   call->result = (s32)rf_call8(call->game, (u32)length, (u32)entries, 0, 0, 0, 0, 0, 0);
   /* Only this scan's answer counts: a failed call's error is the game's own. */
-  refused = call->result >= 0 && !rf_beacon_listed(entries, *length);
+  refused = call->result >= 0 && !rf_beacon_listed(entries, *length < room ? *length : room);
   if (!refused) return;
   *length = 0;
   u8 *net = *rf_hall_net;
   if (net) net[NET_FAILED] = 1;
+}
+
+/*
+ * A refusal is its own try's: the hall asks for the error's text once, a
+ * frame or two after the scan, and the net's teardown clears the failure
+ * byte after that. Once the byte is clear the refusal is over, so a later
+ * try that fails before it scans (no WLAN, no server), or Group Training's,
+ * whose text isn't one of these, never shows a stale one.
+ */
+static void pad(u8 *ctrl) {
+  (void)ctrl;
+  const u8 *net = *rf_hall_net;
+  if (refused && (!net || !net[NET_FAILED])) refused = 0;
 }
 
 static void hook(u8 *arg) {
@@ -73,6 +89,7 @@ static void hook(u8 *arg) {
   }
   if (call->game == rf_hall_message) {
     if (!refused) return;
+    refused = 0; /* shown once */
     call->handled = 1;
     call->result = (s32)refusal;
     return;
@@ -104,4 +121,5 @@ void rf_hall_marks_init(u32 reason, u8 *save) {
   (void)save;
   refused = 0;
   rf_on(RF_HOOK_MENU, hook);
+  rf_on(RF_HOOK_PAD, pad);
 }

@@ -24,16 +24,22 @@ const GAME_PRODUCT = "ULES01213";
 /** "WHST" and a version: a disc of one version only meets discs of the same version. */
 export const WHETSTONE_PRODUCT = "WHST00001";
 
-/** Writes Whetstone's product code over the game's, or says why not. */
-export function patchProduct(game: GameData, edits: Edits): string | null {
+/**
+ * Where the game's product code is in the EBOOT, or why it isn't: checked
+ * before online play's parts are linked, so a disc it doesn't match gets none.
+ */
+export function findProduct(game: GameData): number | string {
   const segment = codeSegment(game.eboot);
   if (!segment) return "the EBOOT isn't an ELF";
   const at = segment.offset + (PRODUCT - segment.vaddr);
-  const eboot = edits.eboot();
-  if (eboot.toString("latin1", at, at + 9) !== GAME_PRODUCT)
+  if (game.eboot.toString("latin1", at, at + 9) !== GAME_PRODUCT)
     return "the product code doesn't match";
-  eboot.write(WHETSTONE_PRODUCT, at, "latin1");
-  return null;
+  return at;
+}
+
+/** Writes Whetstone's product code over the game's, at `findProduct`'s offset. */
+export function patchProduct(edits: Edits, at: number): void {
+  edits.eboot().write(WHETSTONE_PRODUCT, at, "latin1");
 }
 
 /** The discs online play is known on: EU's only, for now. */

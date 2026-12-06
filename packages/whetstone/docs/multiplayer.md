@@ -36,7 +36,7 @@ product)` (EU 0x088ADD9C); PPSSPP logs in to the ad hoc server with it, and
   beacon's could still make one. PPSSPP puts each group a scan lists in front,
   so the beacon, sent last, is first in the list.
 - **The row.** Online is OFF at each boot. ON shows JOINING until the village's
-  group is joined; a scan without the beacon shows BAD SERVER and a failed
+  group is joined; a scan without the beacon shows REFUSED and a failed
   bring-up or join FAILED, with help saying to pick `adhoc.vallode.com` with
   relay mode on, until the row is set again. The row is the village's: the
   Online Gathering Hall works without it, as picking it is going online, and
@@ -51,7 +51,7 @@ School's Group Training, whose scan is the same, showed the game's own
 (its message isn't one of the four `lobby_task` calls the hall swaps). On
 `apps/adhoc-server` run locally, two instances joined `WHST00001/POKKE` and
 saw each other, and the hall's list opened and marked the hall one of them
-was in. The BAD SERVER row itself wasn't looked at.
+was in. The REFUSED row itself wasn't looked at.
 
 ## Online
 
@@ -351,7 +351,12 @@ The blob takes the scan's `sceNetAdhocctlGetScanInfo` call (EU 0x088B07F8)
 through hook 8: a list without the beacon becomes an empty one and sets the
 failure byte, and the error's text at the four calls becomes "This isn't
 Whetstone's ad hoc server", with where to set it (only after a scan that came
-back without the beacon: a failed call leaves the game's own error and text). The game's message window takes `\n` line
+back without the beacon: a failed call leaves the game's own error and text). A
+refusal lasts only for its own try: the hall asks for the text once, about
+27 ms after the scan, and the blob forgets the refusal then, or at the latest
+once the net's teardown clears the failure byte, so a later try that fails
+before it scans shows the game's own error. (The game's online flag is no
+guide: it rises after the first try's scan and stays set after the walk-out.) The game's message window takes `\n` line
 breaks. It takes the draw's name call too, adds " ●" to the name of a
 hall the scan found, and prints the legend under the last row. The window
 grows to x 64-416 and the columns move 8 further apart each way.
