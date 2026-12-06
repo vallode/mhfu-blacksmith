@@ -503,7 +503,6 @@ static void hand_over(void) {
   progress = 0;
   rf_ghost_box.net = NET_OFF;
   rf_ghost_box.want = 0;
-  trouble = FINE; /* the game's own net is up, so an earlier failure is over */
   for (u32 k = 0; k < PEERS; k++) rf_ghost_box.peers[k].active = 0;
 }
 
@@ -1215,9 +1214,12 @@ static void pad(u8 *ctrl) {
   if (!table) return;
   u32 village = in_village(table);
   publish(table, village);
+  /* The game's own net (the Gathering Hall) is up: an earlier failure is over, even one long gone down. */
+  const u32 hall_online = *rf_ghost_net && (*(u32 *)(*rf_ghost_net + ONLINE) & 1);
+  if (hall_online) trouble = FINE;
   if (rf_ghost_box.net != NET_OFF) {
-    if (*rf_ghost_net && (*(u32 *)(*rf_ghost_net + ONLINE) & 1)) {
-      hand_over(); /* the game's own net (the Gathering Hall) takes over */
+    if (hall_online) {
+      hand_over(); /* it takes over */
     } else {
       progress = rf_ghost_link[PROGRESS];
       handler = *(s32 *)(rf_ghost_link + HANDLER);
