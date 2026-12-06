@@ -20,6 +20,7 @@
  * not a value disagreement.
  */
 import { existsSync } from "node:fs";
+import { assertMhfuExtraction } from "./extract-mhp2.js";
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { canonicalDecorationSkill, canonicalSkillName } from "../overlay/skill-name-aliases.js";
@@ -199,6 +200,7 @@ function named(file: string, content: unknown, names: Names): unknown {
 }
 
 export async function runDiff(options: DiffOptions): Promise<DiffReport> {
+  await assertMhfuExtraction(options.extracted);
   const extractedFiles = await listJsonFiles(options.extracted);
   // Schemas and string tables have no extracted counterpart; records are
   // compared in their named view (readData), as extract writes them.
