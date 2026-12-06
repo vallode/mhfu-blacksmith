@@ -261,6 +261,8 @@ export interface EmittedQuest {
   requires: number | null;
   /** An Urgent Quest: the one that unlocks the next star level. Hand-entered, not on the disc. */
   urgent: boolean;
+  /** A key quest: bit 26 of the header's quest type, as the game marks it. */
+  key: boolean;
   /** The quest scales flinch thresholds by its monsters' `multipliers.status` (`FLINCH_SCALING_FLAG`). */
   scales_flinch: boolean;
   /** A download only Japan got; its English text is translated by hand. Left out on other quests. */
@@ -280,6 +282,13 @@ export interface EmittedQuest {
  * Read from EU savestates: the manager's word matched quest 10004's header.
  */
 export const FLINCH_SCALING_FLAG = 0x20000000;
+
+/**
+ * The header's `questType` bit 26 (the same word): a key quest, one the
+ * game's counter marks and that its star needs cleared. Bit 25 is the
+ * Urgent Quest bit, which is hand-entered here (`urgent`) instead.
+ */
+export const KEY_QUEST_FLAG = 1 << 26;
 
 /**
  * The quest's monster size, in percent of each monster's base size (see
@@ -600,6 +609,7 @@ export function emitQuest(
     client: parsed.strings?.client ?? null,
     requires: QUEST_PREREQUISITES[header.questId] ?? null,
     urgent: URGENT_QUESTS.has(header.questId),
+    key: (header.questType & KEY_QUEST_FLAG) !== 0,
     scales_flinch: (header.questType & FLINCH_SCALING_FLAG) !== 0,
     ...(JAPAN_ONLY_QUESTS.has(header.questId) ? { japan_only: true as const } : {}),
   };

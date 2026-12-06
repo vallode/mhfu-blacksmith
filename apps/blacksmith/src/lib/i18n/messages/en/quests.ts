@@ -64,6 +64,7 @@ export const quests = {
     type: "Type",
     allTypes: "All types",
     urgent: "Urgent",
+    key: "Key quests",
     hunter: "Hunter",
     hunterFilters: {
       all: "All quests",

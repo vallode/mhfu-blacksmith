@@ -244,6 +244,10 @@
           "type": "boolean",
           "$comment": "An Urgent Quest, which unlocks the next star level. Not decoded from the disc: hand-entered in mhfu-extract's src/tables/urgent-quests.ts."
         },
+        "key": {
+          "type": "boolean",
+          "$comment": "A key quest, as the game marks it on the quest counter: bit 26 of the header's quest type (u32 at 0x4C). A star needs its key quests cleared before its Urgent Quest shows."
+        },
         "scales_flinch": {
           "type": "boolean",
           "$comment": "The game scales the large monsters' flinch thresholds by their multipliers.status in this quest: a flag in the header's quest type, set on the Guild's G-rank quests and some others. Without it only a few species' own parts are scaled. See mhfu-extract's src/emit/quests.ts FLINCH_SCALING_FLAG."

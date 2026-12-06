@@ -256,7 +256,7 @@ export default function QuestHubShell({
   };
 
   const typeLabel = (type: QuestTypeFilter) =>
-    type === "urgent" ? t.filters.urgent : t.types[type];
+    type === "urgent" ? t.filters.urgent : type === "key" ? t.filters.key : t.types[type];
   /** A map of the ground, whose name in the site's language the ground goes by. */
   const groundMap = (ground: string) =>
     onHub.find((q) => q.map !== null && mapGround(q.map) === ground)?.map ?? ground;

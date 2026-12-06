@@ -49,6 +49,7 @@ export const quests: Messages["quests"] = {
     type: "Tipo",
     allTypes: "Todos los tipos",
     urgent: "Urgente",
+    key: "Misiones clave",
     hunter: "Cazador",
     hunterFilters: {
       all: "Todas las misiones",

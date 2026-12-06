@@ -565,6 +565,7 @@
       ],
       "requires": null,
       "urgent": false,
+      "key": false,
       "scales_flinch": false
     },
     {
@@ -1222,6 +1223,7 @@
       ],
       "requires": null,
       "urgent": false,
+      "key": false,
       "scales_flinch": false
     },
     {
@@ -1821,6 +1823,7 @@
       ],
       "requires": null,
       "urgent": false,
+      "key": false,
       "scales_flinch": false
     },
     {
@@ -2429,6 +2432,7 @@
       ],
       "requires": null,
       "urgent": false,
+      "key": false,
       "scales_flinch": false
     },
     {
@@ -3009,6 +3013,7 @@
       ],
       "requires": null,
       "urgent": false,
+      "key": false,
       "scales_flinch": false
     },
     {
@@ -3591,6 +3596,7 @@
       ],
       "requires": null,
       "urgent": false,
+      "key": false,
       "scales_flinch": false
     },
     {
@@ -4185,6 +4191,7 @@
       ],
       "requires": null,
       "urgent": false,
+      "key": false,
       "scales_flinch": false
     }
   ]
