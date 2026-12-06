@@ -234,10 +234,13 @@ test("Change Face: the list opens on the face the hunter has, and another one is
   h.frame(B.down);
   assert.deepEqual(h.sounds, [9]);
   assert.match(h.drawn[0]!, /, >Type 18,/);
+  h.frame();
+  assert.equal(h.face(), 17, "tried on");
+  assert.deepEqual(h.reloads, [QUEUE]);
   h.setBusy(1);
   h.frame(B.confirm);
   assert.equal(h.face(), 17);
-  assert.deepEqual(h.reloads, [QUEUE]);
+  assert.deepEqual(h.reloads, [QUEUE], "one rebuild for the face tried on and kept");
   assert.equal(h.caption(), "Changing...");
   h.frame();
   assert.equal(h.caption(), "Changing...", "until the hunter is rebuilt");
@@ -248,6 +251,25 @@ test("Change Face: the list opens on the face the hunter has, and another one is
   assert.equal(h.caption(), "Select the face you would like\nto change to.", "back to the list");
   assert.match(h.drawn[0]!, />~C05Type 18~C00/);
   assert.equal(h.frame(B.back), 3, "back goes to the menu");
+});
+
+test("Change Face: browsing tries each face on, waiting for the last rebuild, and back restores", () => {
+  const h = house();
+  h.open(2);
+  h.frame();
+  h.frame(B.down);
+  h.setBusy(1);
+  h.frame(B.down);
+  h.frame();
+  assert.equal(h.face(), 16, "not while the last rebuild is going");
+  h.setBusy(0);
+  h.frame();
+  assert.equal(h.face(), 18);
+  assert.deepEqual(h.reloads, [QUEUE]);
+  assert.match(h.drawn.at(-1)!, /^Face List 3\/4~C00: >?~C05Type 17~C00, Type 18, >Type 19/);
+  h.frame(B.back);
+  assert.equal(h.face(), 16, "back puts the own face back");
+  assert.deepEqual(h.reloads, [QUEUE, QUEUE]);
 });
 
 test("Change Face: up wraps to the last face, left and right turn a page", () => {

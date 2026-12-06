@@ -110,8 +110,11 @@ of its own (creation writes the sex, voice, clothing, face, hair and hair
 colour), and some of the creator's faces are darker. While
 the other gender is highlighted, the help says how many of the armor
 pieces taken off for the menu that gender can't wear; those stay in the
-Item Box when the menu closes, and the rest go back on. Change Voice
-doesn't play the voices, as the creator does. A change waits, with a
+Item Box when the menu closes, and the rest go back on. Moving the
+cursor in Change Face tries the face on the hunter (a rebuild once the
+last one is done; back puts the own face back). Change Voice doesn't play
+the voices, as the creator does: their sound data is only loaded there,
+and `sound(object, 3, line, voice + 17 * sex, ...)` is silent in the House. A change waits, with a
 refused sound, while the game's rebuild requests are all taken. It's blob
 code (`blob/face-gender.c`) on the START menu's hook, so it goes in with
 the START menu entry.

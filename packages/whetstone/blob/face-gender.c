@@ -104,6 +104,8 @@ enum { OPENING, LIST, CHANGING, CHANGED };
 static u8 *save;
 static const char *caption;
 static u32 dropped; /* armor pieces the change of gender leaves off */
+static u32 original; /* the face the hunter had when Change Face opened (or was last confirmed) */
+static u32 shown;    /* the face the hunter is wearing now: the cursor's, once the rebuild is queued */
 
 static u8 *character(void) { return save + CHARACTER; }
 
@@ -195,6 +197,7 @@ static u32 run(u8 *q) {
   const u32 b = ((u32(*)(u8 *))rf_look_buttons)(save) & 0xffff;
   const u32 confirm = (u32)rf_look_confirm, back = (u32)rf_look_back;
   const int gender = q[ROW] == GENDER_ROW;
+  const int face = q[ROW] == FACE_ROW;
   const u32 count = choices(q);
   u8 *c = character();
   q[CAPTION_FLAGS] = 1;
@@ -203,6 +206,7 @@ static u32 run(u8 *q) {
     q[STEP] = LIST;
     q[CURSOR] = c[field(q)];
     if (q[CURSOR] >= count) q[CURSOR] = 0;
+    original = shown = q[CURSOR];
     caption = help(q);
     return RUN_STAY;
   case CHANGING:
@@ -230,7 +234,18 @@ static u32 run(u8 *q) {
   /* The list. */
   if (b & back) {
     sound(SOUND_BACK);
+    /* Back from a face preview puts the hunter's own face back. */
+    if (face && c[FACE] != original) {
+      c[FACE] = (u8)original;
+      if (room()) ((void (*)(u8 *))rf_look_reload)(*rf_look_queue);
+    }
     return RUN_DONE;
+  }
+  /* The face under the cursor is tried on once the last rebuild is done. */
+  if (face && shown != q[CURSOR] && room() && !((u32(*)(u8 *))rf_look_busy)(*rf_look_queue)) {
+    c[FACE] = q[CURSOR];
+    shown = q[CURSOR];
+    ((void (*)(u8 *))rf_look_reload)(*rf_look_queue);
   }
   /* Left and right turn the page, on the same row or the last page's last. */
   const u32 pages = (count + PAGE_ROWS - 1) / PAGE_ROWS;
@@ -249,7 +264,7 @@ static u32 run(u8 *q) {
     return RUN_STAY;
   }
   if (!(b & confirm)) return RUN_STAY;
-  if (q[CURSOR] == c[field(q)]) {
+  if (q[CURSOR] == (face ? original : c[field(q)])) {
     sound(SOUND_REFUSED);
     caption = q[ROW] == FACE_ROW ? same_face : gender ? same_gender : same_voice;
     return RUN_STAY;
@@ -272,7 +287,9 @@ static u32 run(u8 *q) {
     hunter[(u32)rf_look_hunter_sex] = q[CURSOR];
   }
   c[field(q)] = q[CURSOR];
-  ((void (*)(u8 *))rf_look_reload)(*rf_look_queue);
+  /* A face on show already has its rebuild queued. */
+  if (!face || shown != q[CURSOR]) ((void (*)(u8 *))rf_look_reload)(*rf_look_queue);
+  original = shown = q[CURSOR];
   q[STEP] = CHANGING;
   caption = changing;
   return RUN_STAY;
@@ -303,7 +320,7 @@ static void draw(u8 *q) {
   u8 *hud = *rf_town_hud;
   if (!hud || q[STEP] == OPENING) return;
   const int gender = q[ROW] == GENDER_ROW;
-  const u32 now = character()[field(q)];
+  const u32 now = q[ROW] == FACE_ROW ? original : character()[field(q)];
   const u32 count = choices(q);
   const u32 first = q[CURSOR] / PAGE_ROWS * PAGE_ROWS;
   const u32 left = count - first;
@@ -395,5 +412,6 @@ void rf_face_gender_init(u32 reason, u8 *s) {
   save = s;
   caption = 0;
   dropped = 0;
+  original = shown = 0;
   rf_on(RF_HOOK_MENU, menu);
 }
