@@ -139,6 +139,8 @@ randomized disc plays a different game from anyone else's, so for now it
 doesn't meet other hunters ad hoc (the Gathering Hall, the Training School)
 or reach the download servers. It isn't an option; `applyMods` always runs
 it. `src/patches/no-online.ts` does it.
+Test builds can keep the network ([More hunters and village
+ghosts](multiplayer.md#online)).
 
 What the game does (EU addresses; found statically on the EU and JP discs):
 
