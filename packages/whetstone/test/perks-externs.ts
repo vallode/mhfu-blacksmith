@@ -12,6 +12,7 @@ const NO_SITE = 0xffff;
 export const PERKS_OFF: Record<string, number> = {
   ...CHARTS_OFF,
   rf_perks_carves_rewards: 0,
+  rf_perks_spoils_spots: 0,
   rf_perks_carves_rewards_site: NO_SITE,
   rf_perks_climate: 0,
   rf_stage: 0,

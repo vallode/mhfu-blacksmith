@@ -39,7 +39,7 @@ import {
 import type { OvlFile } from "mhfu-extract/src/container/ovl.js";
 import type { LoadedOverlay } from "../game/load.js";
 import type { HookCall } from "./game-hooks.js";
-import { findUnique, jalsTo, masked, maskImmediates, type Segment, word } from "./mips.js";
+import { findUnique, hiLo, jalsTo, masked, maskImmediates, type Segment, word } from "./mips.js";
 
 /** `register_spot(quest, spot, position)` (EU 0x0886CC24), immediates masked. */
 export const REGISTER_SPOT_SIGNATURE = masked([
@@ -87,6 +87,45 @@ function speciesTable(ovl: OvlFile): Buffer | string {
   return table;
 }
 
+/** Rank slots whose carves aren't kept: Treasure Hunting's and the training school's. */
+const UNKEPT_RANKS: readonly string[] = ["treasure", "training"];
+
+/**
+ * Victory Spoils' table (`blob/perks-spoils.c`): the emID of every list a
+ * dead monster's body or severed tail is carved from. Shiny drops and the
+ * carves of a living monster aren't in it, nor is Shen Gaoren's second carve,
+ * which the game registers as it does a living monster's.
+ */
+function spoilsTable(ovl: OvlFile): Buffer | string {
+  const tables = locateRewardTables(ovl);
+  if (!tables) return "this game's carve reward tables don't match";
+  const table = Buffer.alloc(CARVE_POINTER_COUNT);
+  const shared = new Set<number>();
+  const set = (pointer: number, emId: number) => {
+    if (pointer >= CARVE_POINTER_COUNT) return;
+    if (table[pointer] && table[pointer] !== emId) shared.add(pointer);
+    table[pointer] = emId;
+  };
+  const kept = REWARD_RANKS.flatMap((rank, r) => (UNKEPT_RANKS.includes(rank) ? [] : [r]));
+  for (let i = 0; i < CARVE_INDEX_COUNT; i++) {
+    for (const kind of [CARVE_KINDS.indexOf("body"), CARVE_KINDS.indexOf("tail")]) {
+      for (const r of kept) {
+        const at =
+          tables.carves.index + i * CARVE_INDEX_SIZE + (kind * REWARD_RANKS.length + r) * 2;
+        set(ovl.reader.u16(at), i + 1);
+      }
+    }
+  }
+  for (const carve of CODE_CARVES) {
+    if (carve.source === "body") for (const r of kept) set(carve.pointers[r]!, carve.emId);
+  }
+  for (const carve of CODE_CARVES) {
+    if (carve.source !== "body") for (const pointer of carve.pointers) shared.add(pointer);
+  }
+  for (const pointer of shared) table[pointer] = 0;
+  return table;
+}
+
 /** The `jal register_spot` calls in one loaded overlay, as absolute addresses. */
 function spotCalls(overlay: LoadedOverlay, registerSpot: number): number[] {
   const buf = overlay.ovl.reader.buf;
@@ -126,10 +165,13 @@ export function prepareCarvesRewards(
 
   const table = speciesTable(gameSub.ovl);
   if (typeof table === "string") return table;
+  const spoils = spoilsTable(gameSub.ovl);
+  if (typeof spoils === "string") return spoils;
+  const spots = hiLo(word(vanillaEboot, at + 0x1c), word(vanillaEboot, at + 0x20));
 
   return {
     calls,
-    externs: {},
-    data: { rf_perks_carves_species: table },
+    externs: { rf_perks_spoils_spots: spots },
+    data: { rf_perks_carves_species: table, rf_perks_spoils_species: spoils },
   };
 }
