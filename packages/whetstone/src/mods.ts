@@ -1067,8 +1067,17 @@ export function applyMods(
         }
       }
       for (const part of parts) if (part.finish) reports.push(part.finish(loader.applied, inMenu));
-      for (const part of onlineParts.values()) reports.push(part.finish!(loader.applied, inMenu));
-      onlineIn = loader.applied && inMenu && onlineParts.size === 2;
+      // Whetstone's product code goes in with both parts, or the disc is offline and neither is on.
+      const productWhy =
+        loader.applied && inMenu && onlineParts.size === 2 ? patchProduct(game, edits) : null;
+      if (productWhy !== null) reports.push(notApplied("Online play", productWhy));
+      for (const part of onlineParts.values()) {
+        const report = part.finish!(loader.applied, inMenu);
+        reports.push(
+          productWhy === null ? report : notApplied(report.title, "online play isn't on this disc"),
+        );
+      }
+      onlineIn = loader.applied && inMenu && onlineParts.size === 2 && productWhy === null;
       if (keys) reports.push(keyQuestsReport(loader.applied));
       if (luck) {
         reports.push(luck.finish(loader.applied));
@@ -1135,10 +1144,8 @@ export function applyMods(
   const keptOnline = [options.online && "online", options.sixHunters && "sixHunters"].filter(
     (name): name is string => !!name,
   );
-  const productWhy = onlineIn ? patchProduct(game, edits) : null;
-  if (productWhy !== null) reports.push(notApplied("Online play", productWhy));
   if (settings["online.play"] && !onlineRegion(game.region)) reports.push(onlineElsewhereReport());
-  if (onlineIn && productWhy === null) reports.push(onlineReport());
+  if (onlineIn) reports.push(onlineReport());
   else if (keptOnline.length > 0)
     reports.push({
       title: "Online play (testing)",

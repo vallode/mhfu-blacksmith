@@ -102,8 +102,9 @@ const NET_FAILED = [
 /**
  * `message(texts, id)`, and `lobby_task`'s calls of it for the communication
  * error, each with `lhu $a1, 0x52F2($v0)` in its slot: the Online Gathering
- * Hall's (EU 0x09A70814, 0x09A70A30) and the Training School's Group
- * Training's among them.
+ * Hall's (EU 0x09A70814, 0x09A70A30) and two others of `lobby_task`'s. The
+ * Training School's Group Training shows its error another way, so it keeps
+ * the game's own text (`docs/multiplayer.md`).
  */
 const MESSAGE = 0x09a7b790;
 const MESSAGE_CALLS = [0x09a6def0, 0x09a6febc, 0x09a70814, 0x09a70a30] as const;

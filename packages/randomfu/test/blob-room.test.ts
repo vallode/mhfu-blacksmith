@@ -21,7 +21,7 @@ const PER_DISC = 256 * 1024;
  * Objects only a test build links (Whetstone's testing `ModsOptions`), never
  * a player's disc: such a build's own log says whether its blob fit.
  */
-const TESTING_ONLY = new Set(["village-ghosts.o", "extra-hunter.o", "hall-marks.o"]);
+const TESTING_ONLY = new Set(["extra-hunter.o"]);
 
 const SHT_PROGBITS = 1;
 const SHT_NOBITS = 8;
