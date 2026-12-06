@@ -1,10 +1,10 @@
 /**
- * What the Hunter's Pact's tests (`pact-*.test.ts`) share: the EU addresses,
- * a test pool, and `quest`, which runs the blob, the hooks and a quest in a
- * CPU; and the helpers that open, read and seal the pact window.
+ * What the Hunter's Pact's tests (`pact-*.test.ts`) and the editor's simulator
+ * (`scripts/editor/simulate.ts`) share: the EU addresses, a test pool, and
+ * `quest`, which runs the blob, the hooks and a quest in a CPU; and the
+ * helpers that open, read and seal the pact window.
  */
 import assert from "node:assert/strict";
-import { test } from "node:test";
 import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
 import { linkBlob } from "../src/blob/link.js";
 import { HOOK, assembleHooks } from "../src/patches/game-hooks.js";
@@ -159,7 +159,8 @@ export const PRINTED = new WeakMap<string[], Printed[]>();
 
 /** The parts Break may ask for in the next quests built. */
 let partBreakList: PartBreak[] = [];
-export const setPartBreakList = (list: PartBreak[]) => {
+/** The parts Break may ask for in the quests built next. */
+export const setPartBreaks = (list: PartBreak[]) => {
   partBreakList = list;
 };
 
@@ -175,8 +176,10 @@ export function quest(
   cleared: ((id: number) => number) | null = null,
   /** The game's pause: found, and whether the game can't pause (online). Not found by default. */
   pause: { online: boolean } | null = null,
+  /** The pact's objects: the committed ones, or ones built from edited C (the editor's simulator). */
+  objects: { name: string; data: Buffer }[] = pactObjects(),
 ) {
-  const blob = linkBlob([...runtime(), ...pactObjects()], BLOB, externs, Infinity, {
+  const blob = linkBlob([...runtime(), ...objects], BLOB, externs, Infinity, {
     rf_pact_pool: encodePactPool(pool),
     rf_pact_materials: encodePieceMaterials(pool),
     rf_pact_areas: encodeMapAreas(),

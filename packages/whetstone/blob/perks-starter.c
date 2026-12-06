@@ -1,5 +1,5 @@
 /*
- * Guild perks: the starter islet beside the Guild Hall, and Early Delivery
+ * Guild perks: the starter perks round the Guild Hall, and Early Delivery
  * on the Field Pouch's island (guild.perks). Its perks are owned by their
  * bit in starter_perks (rf.h), found in the chart by name, as the Felyne
  * island's are. Here too: Guild Points for a cleared Village quest.
@@ -78,7 +78,7 @@ static s32 starter_perk(u32 p) {
   }
   return starter_at[p];
 }
-/* An islet perk owned, by its bit. */
+/* A starter perk owned, by its bit. */
 static int starter_has(u32 bit) { return data && (data->starter_perks >> bit) & 1; }
 
 static int starter_built(u32 p) {

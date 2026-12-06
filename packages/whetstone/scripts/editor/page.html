@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Guild perks and Hunter's Pact editor</title>
+    <link rel="stylesheet" href="/page.css" />
+    <script type="module" src="/page.js"></script>
+  </head>
+  <body>
+    <header>
+      <h1>Whetstone editor</h1>
+      <nav id="tabs">
+        <button data-tab="perks" class="on">Guild perks</button>
+        <button data-tab="economy">Economy</button>
+        <button data-tab="pact">Hunter's Pact</button>
+      </nav>
+      <span id="status"></span>
+      <span class="grow"></span>
+      <button id="undo" title="Undo (Ctrl+Z)">Undo</button>
+      <button id="redo" title="Redo (Ctrl+Shift+Z)">Redo</button>
+      <button id="revert" title="Drop every unsaved change">Revert</button>
+      <button id="save" class="primary" title="Write blob/perks-chart.h and blob/pact.c (Ctrl+S)">
+        Save
+      </button>
+      <button id="check" title="Rebuild the blob objects and run the perk and pact tests">
+        Check
+      </button>
+    </header>
+    <main>
+      <section id="perks-view">
+        <aside id="list">
+          <input id="search" type="search" placeholder="Find a perk (name, effect, #index)" />
+          <div class="filters">
+            <label><input type="checkbox" id="only-issues" /> With issues</label>
+            <label><input type="checkbox" id="only-changed" /> Changed</label>
+          </div>
+          <ol id="perk-list"></ol>
+        </aside>
+        <div id="chart-wrap">
+          <div id="toolbar">
+            <span class="group">
+              Show
+              <label><input type="checkbox" data-layer="land" checked /> Land</label>
+              <label><input type="checkbox" data-layer="marks" checked /> Marks</label>
+              <label><input type="checkbox" data-layer="routes" checked /> Routes</label>
+              <label><input type="checkbox" data-layer="labels" checked /> Names</label>
+              <label><input type="checkbox" data-layer="costs" /> Costs</label>
+            </span>
+            <span class="group">
+              Edit
+              <label title="Click and drag islands; resize from the corner handle"
+                ><input type="checkbox" data-unlock="land" /> Land</label
+              >
+              <label title="Click and drag hills, trees, huts, waves"
+                ><input type="checkbox" data-unlock="marks" /> Marks</label
+              >
+            </span>
+            <button id="fit">Fit</button>
+            <span class="hint"
+              >Drag to move · Shift-drag a box to select an island · Arrows nudge (Shift ×10) ·
+              Wheel zooms</span
+            >
+          </div>
+          <div id="stage">
+            <canvas id="ground"></canvas>
+            <svg id="chart" xmlns="http://www.w3.org/2000/svg"></svg>
+          </div>
+          <div id="pick-banner" hidden>Click the perk this one links from · Esc cancels</div>
+        </div>
+        <aside id="inspector"></aside>
+      </section>
+      <section id="economy-view" hidden></section>
+      <section id="pact-view" hidden></section>
+    </main>
+    <footer id="drawer">
+      <div class="drawer-head">
+        <button id="drawer-toggle">Changes</button>
+        <span id="drawer-summary"></span>
+      </div>
+      <div id="drawer-body" hidden></div>
+    </footer>
+  </body>
+</html>

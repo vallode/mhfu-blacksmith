@@ -130,7 +130,7 @@ struct rf_save_data {
   u8 favorites[125];
   /* The welcome window (intro.c): RF_INTRO_DUE until it's closed */
   u8 intro;
-  /* The Guild perks' starter islet and Early Delivery (perks-starter.c): a bit per perk owned */
+  /* The Guild perks' starter perks and Early Delivery (perks-starter.c): a bit per perk owned */
   u16 starter_perks; /* and the Apothecary's (perks-apothecary.c), from bit 9 */
   /* New gear (new-gear.c, weapon-tree.c): a bit per piece the smithy lists that the hunter has
    * looked at, and the RF_NEW_* bits once what it listed on the first visit was taken as seen */
@@ -143,6 +143,10 @@ struct rf_save_data {
    * cures together, and heals */
   u16 gate_drinks;
   u16 gate_heals;
+  /* Victory Spoils (perks-spoils.c): 1 once owned, found in the chart by name */
+  u8 victory_spoils;
+  /* Left-handed (silhouette.c): right 0 or left 1, + 1; 0 for the disc's default */
+  u8 left_handed;
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /*
@@ -219,6 +223,13 @@ __attribute__((weak)) u32 rf_endless_on(void);
 __attribute__((weak)) const struct rf_quest_row *rf_quest_row(void);
 __attribute__((weak)) u32 rf_endless_pile(u16 **slots);
 __attribute__((weak)) void rf_endless_pile_changed(void);
+/*
+ * Rewards added after the roll, `n` {u16 item, u16 amount} pairs tagged
+ * `category`: into the reward box's free slots, and past its 32 into the
+ * bigger grid. In every blob with the Guild perks, endless hunts or not. A
+ * lost endless hunt gets none.
+ */
+__attribute__((weak)) void rf_endless_add_rewards(const u16 *items, u32 n, u8 category);
 
 /* poogie.c, when it's in the blob (weak: 0 otherwise): a bit per Poogie perk it can do. */
 __attribute__((weak)) u32 rf_poogie_can(void);

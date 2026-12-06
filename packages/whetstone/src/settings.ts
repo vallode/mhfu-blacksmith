@@ -65,6 +65,7 @@ export interface WhetstoneSettings {
   "box.favorites": boolean;
   "house.look": boolean;
   "hunter.hideHelmet": boolean;
+  "hunter.leftHanded": boolean;
   "house.onQuest": boolean;
   "village.chest": boolean;
   "village.peddlerStraps": boolean;
@@ -73,6 +74,7 @@ export interface WhetstoneSettings {
   "hall.equipment": boolean;
   "hall.smithy": boolean;
   "house.stayInBed": boolean;
+  "house.bedCycle": boolean;
   "house.chefBubbles": boolean;
   "smithy.merchantGear": boolean;
   "monsterList.bestiary": boolean;
@@ -629,6 +631,15 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     default: false,
   },
   {
+    key: "hunter.leftHanded",
+    section: "Hair & Clothes",
+    label: "Left-handed",
+    help: "Your hunter is drawn mirrored, in town and in a quest, holding their weapon in the other hand. Only how it looks changes: moves, hits and the controls are as before.",
+    inGame: true,
+    type: { kind: "boolean" },
+    default: false,
+  },
+  {
     key: "house.onQuest",
     section: "House",
     label: "Enter house on a quest",
@@ -643,6 +654,14 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     help: "After resting in your house's bed, your hunter stays lying with the house's music playing, until you press △, ○, × or □ to get up.",
     type: { kind: "boolean" },
     default: true,
+  },
+  {
+    key: "house.bedCycle",
+    section: "House",
+    label: "Resting moves the village on",
+    help: "Resting in your house's bed moves the village on as clearing a quest does: the Peddling Granny's stock, who is about in town and the farm's spots change, so you needn't take a gathering quest and turn in its ticket. Anything left on the farm is lost when its spots are restocked: empty it first.",
+    type: { kind: "boolean" },
+    default: false,
   },
   {
     key: "house.chefBubbles",

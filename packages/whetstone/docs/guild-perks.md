@@ -5,20 +5,30 @@ an award, buy perks that last. The Guild Hall Felyne keeps them: talking to
 her, she greets the hunter in her dialogue box ("× See the perks", "○
 Leave"; ○ and × swap on JP), then opens the tree, drawn as a sea chart: a
 parchment sheet in a stitched leather frame, ruled like the area map, with a
-compass in its corner. Each branch is an island, with a keystone often on an
-islet of its own; inland the islands carry hills, trees and rocks to suit
+compass in its corner. Each branch is a region of its own, apart from the
+others across open sea: its hub on an islet, its roads on islands round it,
+a keystone often on an islet of its own. The land has a style to suit it:
+parchment at the Guild Hall, meadow, jungle, swamp, desert, snow or volcanic
+rock for an area's island or a monster's home, a dusky red on the pact's;
+inland the islands carry hills, trees and rocks to suit
 their branch (huts on the Guild Hall's, a volcano on the bombs' islet), and
 waves and ships mark the sea, and the game's monster icons hide in it, faint
 off-beige. Perks are seals on them with the game's 16-pixel item icons, joined by
 dotted routes across the sea: red wax when owned, an inked ring when one can
 be bought (one it links from is owned), a faint ring otherwise. The Guild
 Hall at the root is the Guild's pennant, furled until the first perk is
-bought, when it unfurls. Keystones are scalloped wax and the other perks
+bought, when it unfurls; it stands on a round island of its own with the
+starter perks. A route from one region to another is drawn only where it
+leaves each island, not across the sea. Keystones are scalloped wax and the other perks
 cushions, sized so the icon sits on the face. The analog stick moves the
 cursor freely, faster zoomed out; the perk under it is the chosen one, and let
 go, it glides onto that perk or one within a few pixels of it (out at sea
 there is no panel). The D-pad jumps to the nearest perk that way,
-one a route joins first. L zooms out and R back in, through full, half, a
+one a route joins first, keeping to the chosen perk's region; past its last
+perk that way, off the coast, it goes on to the nearest region that way.
+SELECT lists the regions (Islands), each with how many of its perks are
+owned: × or ○ goes to the chosen one's hub, the chart centred on it, and the
+back button or SELECT closes the list. L zooms out and R back in, through full, half, a
 quarter and an eighth size, easing between them; zoomed out the chart is drawn
 plainer to stay within the fills a frame takes: from half size the land is its
 coast and land only, without marks, and the seals are rings round their icons,
@@ -58,7 +68,7 @@ gives back the Guild Points, not the deposit. A secret perk shows as a
 locked seal with a question mark, its name and effect hidden until its
 conditions are met.
 
-The tree holds 271 perks, 283 with the Hunter's Pact. Perks change how a hunt goes rather than add to
+The tree holds 272 perks, 284 with the Hunter's Pact. Perks change how a hunt goes rather than add to
 a stat:
 
 - The Bestiary (north): five field guides up a spine, in the order the
@@ -86,19 +96,23 @@ a stat:
   hunting with no armor (a weapon is fine), gated by quests done that way;
   its keystone, a true Evade +3, is secret.
 - The Field Pouch (east): stacks, paint (twice as long, then all quest),
-  tool belts, sturdier picks and nets and the gathering kits, gated by tools
+  tool belts (after the starter perks' Careful Hand), sturdier picks and nets
+  and the gathering kits, gated by tools
   broken and deposits. The Forager, past them: gathering by hand, gated by
   points gathered that way (quicker, rarer finds, more gathers).
-- The Felyne island (west): Kitchen Hand is its hub, off the Guild Hall;
-  the chef route runs west of it and the comrade route south-west.
+- The Felyne islands (south-west): Kitchen Hand is their hub, on an islet of
+  its own; the kitchen's island lies west of it, and the comrades'
+  south-west: the Comrade's Bell's islet, then the claws' island and the
+  fur's.
 - Poogie's Pen (south-east): Poogie's luck (`poogie.enabled`), stronger and
   more often, gated by Bonded: hunts cleared after a happy pet, from 20 to
   1,000. See [Poogie's Pen](poogie.md#poogies-pen) under Poogie's luck.
-- The Pact island (south, below Poogie's Pen), only on a disc with Hunter's
+- The Pact island (south-east, past Poogie's Pen), only on a disc with Hunter's
   Pact on: the pact's rewards, gated by pact marks and jackpots kept.
-- The starter islet (north-east, beside the Guild Hall): eight small perks
+- The starter perks (on the Guild Hall's island; Connections and Victory
+  Spoils on the quest rewards' island north-east of it): nine small perks
   for a new hunter, 300 to 1,500, each bought straight from the Guild Hall.
-  See [The starter islet](guild-perks-starter.md).
+  See [The starter perks](guild-perks-starter.md).
 - The Apothecary (south-east of the Field Pouch): a shorter flex after
   drinking, on a road for tonics, juices and cures and one for heals, gated
   by drinks and heals taken. See [The Apothecary](guild-perks-apothecary.md).

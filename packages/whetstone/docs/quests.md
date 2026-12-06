@@ -146,7 +146,8 @@ and the others go in.
 - Three faints, Time Over or abandoning mid-fight end it as a failure,
   which keeps a third of the rewards.
 - The rewards are one pile on the game's reward screen, with no time limit.
-  Up to 32 kinds of item show in the game's 8 × 4 grid; past that (up to 91)
+  Up to 32 kinds of item show in the game's 8 × 4 grid; past that (up to 91,
+  as for the Guild perks' [Victory Spoils](guild-perks-starter.md#victory-spoils))
   the same screen shows 13 × 7 smaller cells, its name and price lines lower
   (`src/patches/endless-grid.ts`, a copy of the game's grid function with
   its layout's numbers changed). Send All to Item Box sends the whole pile,

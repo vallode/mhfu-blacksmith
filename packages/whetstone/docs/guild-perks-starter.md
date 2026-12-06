@@ -1,7 +1,10 @@
-# The starter islet
+# The starter perks
 
-Part of [Guild perks](guild-perks.md) (`guild.perks`): eight perks beside
-the Guild Hall, north-east of it, for a new hunter's first few quests.
+Part of [Guild perks](guild-perks.md) (`guild.perks`): nine perks for a new
+hunter's first few quests. Seven stand on the Guild Hall's own island, each
+alone round the Hall; Connections and Victory Spoils, the first of the quest
+rewards, are on an island of their own north-east of it, with room for more.
+Careful Hand leads on to the Field Pouch's Tool Belt.
 Each is linked from the Guild Hall, with no gate
 (`blob/perks-starter.c`). They're owned by their bit in `starter_perks`, a
 field at the end of the save's Whetstone data, found in the chart by name,
@@ -17,6 +20,7 @@ as Early Delivery's is.
 | Connections       |          800 | Quests pay a tenth more zenny                                     |
 | Guild Insurance   |        1,000 | The first faint of a quest doesn't cut the reward                 |
 | Resilience        |        1,500 | Once a quest, a blow that would kill leaves 1 health              |
+| Victory Spoils    |        1,500 | Cleared quests reward the carves left on large monsters           |
 
 What they go by (EU addresses):
 
@@ -41,3 +45,31 @@ What they go by (EU addresses):
 - Resilience is in the hurt code's call Hold the Line takes (`game_sub`, EU
   0x09C43268): damage that would take the last of the health (`+0x2E4`)
   leaves 1. Damage over time doesn't go through it.
+
+## Victory Spoils
+
+Winning is enough: when a quest is cleared, whether by End Quest or the time
+running out, every body and severed tail carve still on its large monsters is
+rolled and added to the rewards (tagged as bonus rewards), with the game's
+picker on the monster's own list, Fortune's better odds and any extra carves
+included. Bodies gone before the quest ended count too. Shiny drops, the
+carves of a living monster and Shen Gaoren's second carve don't, nor do
+Treasure Hunting and training school lists. Past the reward screen's 32 kinds,
+the rewards go on the [endless hunts'](quests.md#endless-hunts) grid of smaller
+cells, which goes in with the Guild perks even with the endless hunts off; a
+lost endless hunt gets none.
+
+How (`blob/perks-spoils.c`, owned by the save's `victory_spoils`):
+
+- The 20 carve spots are 0x20 bytes each, after the first word of the block
+  `register_spot` reads from a global (EU `*0x09A4F060`). A spot is freed by
+  writing 0xFFFF over its pointer number alone (EU 0x0886CE10), whether it was
+  emptied or its timer ran out, so its count still reads after.
+- Fatalis, Lao-Shan Lung, Shen Gaoren and Yama Tsukami register spots from
+  their own `emXX.ovl`, past the Trophy perks' hooked calls, so the blob looks
+  at the spots every quest frame instead and keeps what a freed or retaken
+  slot had left.
+- A monster-held carve (Lao-Shan Lung's while it lives, `em07.ovl` EU 0x09D1E7F8,
+  and Shen Gaoren's second) takes its count from a byte on the monster; those
+  lists are left out of the species table
+  (`src/patches/perks-carves-rewards.ts`).

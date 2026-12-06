@@ -17,7 +17,7 @@ import {
   B,
   POOL,
   ANY_LEVEL,
-  setPartBreakList,
+  setPartBreaks,
   quest,
   Quest,
   offers,
@@ -547,9 +547,9 @@ function breakQuest(q: Quest, n: number, hp: number) {
 }
 
 function breaking(hp: number) {
-  setPartBreakList([{ emId: LARGE, bit: 1, flinches: 2, all: false, parts: [6], name: "head" }]);
+  setPartBreaks([{ emId: LARGE, bit: 1, flinches: 2, all: false, parts: [6], name: "head" }]);
   const q = quest();
-  setPartBreakList([]);
+  setPartBreaks([]);
   let n = 1;
   let at = breakQuest(q, n, hp);
   while (!at.list.some(penalty(BREAK))) {
@@ -602,8 +602,8 @@ test("Break takes only the health its part can spare, and isn't offered without 
   take(q, penalty(BREAK));
   q.frame();
   assert.equal(q.cpu.u16(m + 0x41e), 1209, "7%: the part's 600 stays within half");
-  setPartBreakList([{ emId: LARGE, bit: 1, flinches: 2, all: false, parts: [6], name: "head" }]);
+  setPartBreaks([{ emId: LARGE, bit: 1, flinches: 2, all: false, parts: [6], name: "head" }]);
   const small = quest();
-  setPartBreakList([]);
+  setPartBreaks([]);
   for (let n = 1; n < 100; n++) assert.ok(!breakQuest(small, n, 1199).list.some(penalty(BREAK)));
 });

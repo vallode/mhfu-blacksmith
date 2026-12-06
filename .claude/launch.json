@@ -33,6 +33,12 @@
         "pnpm --filter whetstone-web build && cd apps/whetstone && exec pnpx wrangler@4.152.0 dev --port 3461 --ip 127.0.0.1"
       ],
       "port": 3461
+    },
+    {
+      "name": "perk-editor",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["--filter", "whetstone", "editor"],
+      "port": 4319
     }
   ]
 }

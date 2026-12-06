@@ -8,6 +8,7 @@ import { FIRST_CALL_SITE, HOOK, assembleHooks } from "../src/patches/game-hooks.
 import { PERKS_NPC, perksObjects } from "../src/patches/perks.js";
 import { poogieObjects } from "../src/patches/poogie-luck.js";
 import { Cpu } from "./mips-cpu.js";
+import { CHART, REGION_OF, pactPerk, pathTo, perkIndex, route, step } from "./perks-route.js";
 
 const BLOB = 0x09d65500;
 const HOOKS = 0x08901d38;
@@ -141,6 +142,9 @@ const UP = 0x10;
 const RIGHT = 0x20;
 const LEFT = 0x80;
 const DOWN = 0x40;
+const SELECT = 0x1;
+/** The header's line: L and R zoom, SELECT lists the islands (their icons dropped). */
+const HEADER = " Zoom   Islands";
 
 /** The Guild Hall: the Felyne's talk and the map's check through hook 8, and the pad. */
 function hall({ points = 5000, board = false, felyne = false, poogie = false, pact = false } = {}) {
@@ -391,6 +395,11 @@ const walk = (h: ReturnType<typeof hall>, button: number, name: string) => {
   for (let k = 0; k < 40 && h.chosen() !== name; k++) h.press(button);
   assert.equal(h.chosen(), name);
 };
+/** The D-pad from the perk `from` to the perk `name`, as move() goes (test/perks-route.ts). */
+const goTo = (h: ReturnType<typeof hall>, name: string, from = "Guild Hall", pact = false) => {
+  for (const button of pathTo(name, { from: perkIndex(from), pact })) h.press(button);
+  assert.equal(h.chosen(), name);
+};
 
 /** An icon's distance inside the sheet, where the chart shows (x 11 to 469, y 9 to 263). */
 const inside = ([, x, y]: number[]) => Math.min(x! - 11, 469 - x! - 16, y! - 9, 263 - y! - 16);
@@ -422,11 +431,12 @@ test("the chart: islands round the Guild Hall, and the chosen perk's panel", () 
   assert.equal(s[0], "Guild Perks");
   assert.equal(s[1], "Guild Points 400");
   assert.equal(s.length, 3, "on the Guild Hall: no panel, only the header");
-  assert.equal(s[2], " Zoom", "L and R zoom");
+  assert.equal(s[2], HEADER, "L and R zoom, SELECT for the islands");
   assert.ok(
-    h.icons.some(([item]) => item === 940),
-    "the Bestiary's seal beside it",
+    h.icons.some(([item]) => item === 864),
+    "Guild Provisions' seal on the Guild Hall's island",
   );
+  assert.ok(!h.icons.some(([item]) => item === 940), "the Bestiary's seal off in its own region");
   assert.ok(
     h.fills.some(([, , , , r, g, b]) => r === 0xe6 && g === 0xd6 && b === 0xac),
     "land",
@@ -438,7 +448,10 @@ test("the chart: islands round the Guild Hall, and the chosen perk's panel", () 
   assert.equal(cloth(h.fills), 4, "the pennant furled: no perk yet");
   assert.equal(h.cpu.u8(PAD + 0x17), 1);
 
-  // The Bestiary's keystone: a gateway, for sale, its panel saying what it opens.
+  // Up: Guild Provisions, on the island; up again, off its coast, the Bestiary's keystone: a
+  // gateway, for sale, its panel saying what it opens.
+  h.press(UP);
+  assert.equal(h.shown().at(-4), "Guild Provisions");
   h.press(UP);
   assert.equal(h.shown().at(-4), "Bestiary");
   assert.ok(
@@ -494,7 +507,7 @@ test("the pennant unfurls once the first perk is bought, and furls when it's ref
     widths.slice(-3).every((w) => w >= 20),
     "flying",
   );
-  assert.equal(h.chosen(), "Bestiary");
+  assert.equal(h.chosen(), "Guild Provisions");
   h.press(DOWN);
   assert.equal(h.shown().length, 3, "the Guild Hall: no panel");
   h.press(UP);
@@ -515,8 +528,7 @@ test("the Felyne perks are for sale once their code is found", () => {
   const h = hall({ felyne: true });
   h.open();
   h.press(CROSS);
-  for (const button of [LEFT, DOWN, DOWN]) h.press(button);
-  assert.equal(h.chosen(), "Comrade's Bell");
+  goTo(h, "Comrade's Bell");
   assert.deepEqual(h.shown().slice(-4, -2), ["Comrade's Bell", "  2  1,500 GP"]);
 });
 
@@ -608,14 +620,14 @@ test("Master Surveyor wants every survey; bought, a refund gives its price back"
 });
 
 test("too few points: refused, the cost in red", () => {
-  const h = hall({ board: true, points: 499 });
+  const h = hall({ board: true, points: 299 });
   h.open();
   h.press(CROSS);
   h.press(CROSS);
   h.press(UP);
-  assert.equal(h.raw().at(-3), "~C19500 GP~C00", "the cost in red");
+  assert.equal(h.raw().at(-3), "~C19300 GP~C00", "the cost in red");
   h.press(CROSS);
-  assert.equal(h.points(), 499);
+  assert.equal(h.points(), 299);
   assert.deepEqual(h.perks(), []);
   assert.deepEqual(h.sounds, [21]);
   assert.equal(h.shown().at(-1), " Buy   Leave");
@@ -636,7 +648,7 @@ test("the camera glides: it speeds up, slows down, and settles without overshoot
   const h = hall();
   h.open();
   h.press(CROSS);
-  h.press(UP);
+  goTo(h, "Bestiary");
   for (let k = 0; k < 60; k++) h.frame();
   const bestiary = () => h.icons.find(([item]) => item === 940)?.[2];
   const start = bestiary()!;
@@ -678,35 +690,111 @@ test("the stick moves the cursor freely; let go, it snaps to a perk near it", ()
   h.open();
   h.press(CROSS);
   const home = reticle(h.fills)!;
-  // Straight up from the Guild Hall: out at sea there's no panel, and small corners at the cursor.
-  h.tilt(128, 0);
+  // Straight left from the Guild Hall: off its seal there's no panel, and small corners at the
+  // cursor.
+  h.tilt(0, 128);
   for (let k = 0; k < 6; k++) h.frame();
-  assert.equal(h.shown().length, 3, "at sea: the header only");
+  assert.equal(h.shown().length, 3, "off a seal: the header only");
   const free = reticle(h.fills)!;
-  assert.ok(free.y < home.y - 20, `it moved up: ${home.y} to ${free.y}`);
-  assert.equal(free.x, home.x, "straight up");
-  for (let k = 0; k < 4; k++) h.frame();
-  // About 22 pixels left of the Bestiary: let go, it glides onto it.
+  assert.ok(free.x < home.x - 20, `it moved left: ${home.x} to ${free.x}`);
+  assert.equal(free.y, home.y, "straight left");
+  for (let k = 0; k < 7; k++) h.frame();
+  // About 20 pixels right of Resilience: let go, it glides onto it.
   h.tilt();
   h.frame();
-  assert.equal(h.chosen(), "Bestiary", "snapped to the perk beside it");
+  assert.equal(h.chosen(), "Resilience", "snapped to the perk beside it");
   const xs: number[] = [];
   for (let k = 0; k < 12; k++) (h.frame(), xs.push(reticle(h.fills)!.x));
   assert.ok(
-    xs.every((x, k) => k === 0 || x >= xs[k - 1]!),
-    `the corners glide right onto it: ${xs.join()}`,
+    xs.every((x, k) => k === 0 || x <= xs[k - 1]!),
+    `the corners glide left onto it: ${xs.join()}`,
   );
   assert.equal(new Set(xs.slice(-3)).size, 1, "and settle");
   // The D-pad still jumps from it, the stick held or not.
+  const next = CHART[step(perkIndex("Resilience"), 0, -1)]!.name;
   h.press(UP);
-  assert.equal(h.chosen(), "Field Guide: 1 Star");
+  assert.equal(h.chosen(), next);
   const g = hall();
   g.open();
   g.press(CROSS);
-  for (const b of [UP, UP, UP]) g.press(b);
+  goTo(g, next);
+  g.press(UP);
   h.tilt(170, 128);
   h.press(UP);
   assert.equal(h.chosen(), g.chosen(), "a D-pad jump with the stick nudged");
+});
+
+test("the D-pad keeps to a region; past its last perk that way, off the coast, to the next", () => {
+  const h = hall();
+  h.open();
+  h.press(CROSS);
+  h.press(UP);
+  assert.equal(h.chosen(), "Guild Provisions");
+  h.press(UP);
+  assert.equal(h.chosen(), "Bestiary", "off the Guild Hall's island, north");
+  assert.notEqual(REGION_OF[perkIndex("Bestiary")], REGION_OF[perkIndex("Guild Provisions")]);
+  // Every perk is in reach of the D-pad from the Guild Hall, the pact's with Hunter's Pact.
+  const seen = new Set([0]);
+  const queue = [0];
+  while (queue.length) {
+    const at = queue.shift()!;
+    for (const [dx, dy] of [
+      [0, -1],
+      [0, 1],
+      [-1, 0],
+      [1, 0],
+    ] as const) {
+      const q = step(at, dx, dy, true);
+      if (q >= 0 && !seen.has(q)) (seen.add(q), queue.push(q));
+    }
+  }
+  const missed = CHART.filter((_, q) => !seen.has(q)).map((p) => p.name);
+  assert.deepEqual(missed, [], "every perk reached");
+});
+
+test("SELECT lists the islands; ○ or × goes to one's first perk, back closes the list", () => {
+  const h = hall({ points: 1000 });
+  h.open();
+  h.press(CROSS);
+  h.press(SELECT);
+  const s = h.shown();
+  assert.equal(s[2], HEADER);
+  assert.equal(s[3], "Islands");
+  assert.deepEqual(s.slice(4, 8), [
+    "Guild Hall",
+    "0/7",
+    "Bestiary",
+    `0/${REGION_OF.filter((r) => r === 1).length}`,
+  ]);
+  assert.ok(!s.includes("Hunter's Pact"), "the Pact's only with Hunter's Pact");
+  assert.ok(s.includes("Quest Rewards"));
+  assert.equal(h.icons.length, 0, "no seal's icon over the list");
+  assert.equal(s.at(-1), " Go   Back");
+  // Down past the Guild Hall to the Field Pouch (the list's fourth), and there.
+  for (const b of [DOWN, DOWN, DOWN]) h.press(b);
+  h.press(CROSS);
+  assert.equal(h.chosen(), "Field Pouch");
+  assert.ok(!h.shown().includes("Islands"), "the list closed");
+  // Back closes the list, not the talk; SELECT does too. Up from the top wraps to the last.
+  h.press(SELECT);
+  assert.equal(h.press(CIRCLE), 2, "the talk goes on");
+  assert.ok(!h.shown().includes("Islands"));
+  h.press(SELECT);
+  for (const b of [UP, UP, UP, UP]) h.press(b);
+  h.press(SELECT);
+  assert.equal(h.chosen(), "Field Pouch", "closed without going");
+  h.press(SELECT);
+  h.press(UP);
+  h.press(UP);
+  h.press(UP);
+  h.press(UP);
+  h.press(CROSS);
+  assert.equal(h.chosen(), "Connections", "past the top, the last: Quest Rewards");
+  const pact = hall({ pact: true, points: 1000 });
+  pact.open();
+  pact.press(CROSS);
+  pact.press(SELECT);
+  assert.ok(pact.shown().includes("Hunter's Pact"), "with Hunter's Pact, its island");
 });
 
 test("L and R zoom out and in, the chart drawn plainer zoomed out and within the fill budget", () => {
@@ -725,7 +813,7 @@ test("L and R zoom out and in, the chart drawn plainer zoomed out and within the
   frames(6);
   const half = seals();
   assert.ok(half > full, `more seals at half size: ${full} to ${half}`);
-  assert.equal(h.shown().at(-1), " Zoom", "on the Guild Hall still: no panel");
+  assert.equal(h.shown().at(-1), HEADER, "on the Guild Hall still: no panel");
   h.press(L);
   frames(6);
   assert.equal(seals(), 0, "a quarter: the seals are dots, no icons");
@@ -817,7 +905,7 @@ test("the design board: the seals, the gates' marks, and a page of fills; × goe
   assert.equal(h.shown()[0], "Guild Perks");
   // On the board's disc every perk is for sale, those not in yet too, to see the wax, and the
   // gates' progress is made up: HR 4, 120 Paintballs in the box.
-  walk(h, RIGHT, "Field Pouch");
+  goTo(h, "Field Pouch");
   assert.deepEqual(
     h.shown().slice(-4, -2),
     ["Field Pouch", "HR 1  500 GP"],
@@ -825,14 +913,13 @@ test("the design board: the seals, the gates' marks, and a page of fills; × goe
   );
   h.press(CROSS);
   assert.deepEqual(h.perks(), ["Field Pouch"]);
-  h.press(RIGHT);
-  walk(h, DOWN, "Fresh Paint");
+  goTo(h, "Fresh Paint", "Field Pouch");
   h.press(CROSS);
   assert.deepEqual(h.perks(), ["Field Pouch", "Fresh Paint"]);
   assert.equal(h.points(), 98000);
 
   // Lasting Paint wants 99 Paintballs: the deposit slip first; back closes it, × pays.
-  walk(h, DOWN, "Lasting Paint");
+  goTo(h, "Lasting Paint", "Fresh Paint");
   assert.equal(h.shown().at(-3), "HR 4     120/99  39,000 GP", "the item's icon in the gap");
   assert.ok(h.icons.some(([item]) => item === 64));
   h.press(CROSS);
@@ -860,8 +947,7 @@ test("Poogie's Pen: its perks open by Bonded, and need Poogie's luck", () => {
   const toPen = (h: ReturnType<typeof hall>) => {
     h.open();
     h.press(CROSS);
-    for (const b of [DOWN, RIGHT, DOWN, RIGHT, DOWN, LEFT]) h.press(b);
-    assert.equal(h.chosen(), "Poogie's Pen");
+    goTo(h, "Poogie's Pen");
   };
   const h = hall({ poogie: true, points: 1000000 });
   toPen(h);
@@ -878,7 +964,7 @@ test("Poogie's Pen: its perks open by Bonded, and need Poogie's luck", () => {
   assert.ok(h.perks().includes("Poogie's Pen"));
   assert.deepEqual(h.shown().slice(1, 5), [
     "Guild Points 999,000",
-    " Zoom",
+    HEADER,
     "Poogie's Pen",
     "Owned",
   ]);
@@ -888,68 +974,13 @@ test("Poogie's Pen: its perks open by Bonded, and need Poogie's luck", () => {
   assert.deepEqual(without.shown().slice(3, 5), ["Poogie's Pen", "Bonded 0/20  Not in yet"]);
 });
 
-/** Each perk's place and the one it links from (`blob/perks-chart.h`), in order. */
-const PLACES = [
-  ...readFileSync(new URL("../blob/perks-chart.h", import.meta.url), "utf8").matchAll(
-    /^ {4}\{"[^"]+", "(?:[^"\\]|\\.)*", \d+, (-?\d+), (-?\d+), (-?\d+),/gm,
-  ),
-].map((m) => ({ x: Number(m[1]), y: Number(m[2]), from: Number(m[3]) }));
-const PACT_FIRST = NAMES.indexOf("Hunter's Pact");
-/** Hunter's Pact's island's perks, PACT_FIRST on (`blob/perks-chart.h`). */
-const PACT_PERKS = 12;
-const pactPerk = (q: number) => q >= PACT_FIRST && q < PACT_FIRST + PACT_PERKS;
-
-/** The buttons (a direction or two) that take the cursor from the Guild Hall to `to`, as move() goes. */
-const route = (to: number, pact: boolean) => {
-  const shown = (q: number) => pact || !pactPerk(q);
-  const step = (from: number, dx: number, dy: number) => {
-    let best = -1;
-    let bestCost = 0;
-    PLACES.forEach((p, q) => {
-      if (q === from || !shown(q)) return;
-      const ax = p.x - PLACES[from]!.x;
-      const ay = p.y - PLACES[from]!.y;
-      const along = ax * dx + ay * dy;
-      if (along <= 0) return;
-      const across = dx ? Math.abs(ay) : Math.abs(ax);
-      if (across > along * 2) return;
-      let c = along + across * 2;
-      if (p.from === from || PLACES[from]!.from === q) c = Math.trunc(c / 2);
-      if (best < 0 || c < bestCost) [best, bestCost] = [q, c];
-    });
-    return best;
-  };
-  const ways = [
-    [UP, 0, -1],
-    [DOWN, 0, 1],
-    [LEFT, -1, 0],
-    [RIGHT, 1, 0],
-  ] as const;
-  const back = new Map<number, [number, number]>([[0, [-1, 0]]]);
-  const queue = [0];
-  while (queue.length) {
-    const at = queue.shift()!;
-    if (at === to) break;
-    for (const [button, dx, dy] of ways) {
-      const q = step(at, dx, dy);
-      if (q >= 0 && !back.has(q)) (back.set(q, [at, button]), queue.push(q));
-    }
-  }
-  const path: number[] = [];
-  for (let k = to; back.get(k)?.[0] !== -1; k = back.get(k)![0]) {
-    if (!back.has(k)) return null;
-    path.unshift(back.get(k)![1]);
-  }
-  return path;
-};
-
 test("the Pact island: there only with Hunter's Pact, its perks gated by pact marks and jackpots", () => {
   const terms = NAMES.indexOf("Your Terms");
-  assert.equal(route(terms, false), null, "no way there without it");
+  assert.equal(route(terms, { pact: false }), null, "no way there without it");
   const hidden = hall({ points: 1000000 });
   hidden.open();
   hidden.press(CROSS);
-  for (const button of route(terms, true)!) {
+  for (const button of route(terms, { pact: true })!) {
     hidden.press(button);
     assert.ok(!pactPerk(NAMES.indexOf(hidden.chosen() ?? "Guild Hall")), hidden.chosen());
     assert.ok(!hidden.icons.some(([item]) => item === 902), "Hunter's Pact's seal");
@@ -959,14 +990,13 @@ test("the Pact island: there only with Hunter's Pact, its perks gated by pact ma
   const h = hall({ points: 1000000, pact: true });
   h.open();
   h.press(CROSS);
-  for (const button of route(at("Hunter's Pact"), true)!) h.press(button);
+  for (const button of route(at("Hunter's Pact"), { pact: true })!) h.press(button);
   assert.equal(h.chosen(), "Hunter's Pact");
   assert.equal(h.shown().at(-3), "500 GP", "no gate");
   h.press(CROSS);
   assert.equal(h.pactPerks(), 1);
   // Lucky Star: 10 marks.
-  h.press(RIGHT);
-  assert.equal(h.chosen(), "Lucky Star");
+  goTo(h, "Lucky Star", "Hunter's Pact", true);
   assert.match(h.shown().at(-3)!, /^Pact marks 0\/10  /);
   h.press(CROSS);
   assert.deepEqual(h.sounds.at(-1), 21, "not yet");
@@ -975,7 +1005,7 @@ test("the Pact island: there only with Hunter's Pact, its perks gated by pact ma
   assert.ok(h.perks().includes("Lucky Star"));
   assert.equal(h.pactPerks(), 0b11);
   // Four-Leaf: marks and jackpots kept.
-  walk(h, RIGHT, "Four-Leaf");
+  goTo(h, "Four-Leaf", "Lucky Star", true);
   h.cpu.setU16(PACT_MARKS, 200);
   h.press(0);
   assert.match(h.shown().join(" | "), /Jackpots kept 0\/3/);

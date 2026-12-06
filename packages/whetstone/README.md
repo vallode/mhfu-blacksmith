@@ -188,10 +188,12 @@ Several mods run as blob code on the code loader (see "Code loader").
 | [`pouch.rareSound`](docs/items.md#rare-item-sound)                    | on       | Picking up a rare monster material (a plate, a ruby, a Monoblos Heart) plays the egg's sound; Ruststones keep theirs                                       |
 | [`house.look`](docs/hunter.md#face-gender-and-voice)                  | on       | Change Face, Gender and Voice rows in the house's Hair & Clothes                                                                                           |
 | [`hunter.hideHelmet`](docs/hunter.md#hide-helmet)                     | off      | The hunter shows their hair instead of their helmet, which stays worn; switched in game too                                                                |
+| [`hunter.leftHanded`](docs/hunter.md#left-handed)                     | off      | The hunter is drawn mirrored, in town and in a quest, and holds their weapon in the other hand; switched in game too                                       |
 | [`house.onQuest`](docs/village.md#enter-house-on-a-quest)             | on       | Enter the house (and Felyne Kitchen) and walk back out to Pokke Village while a village quest is contracted                                                |
 | [`village.peddlerStraps`](docs/village.md#peddlers-strap-colors)      | on       | The Peddling Granny's straps are colored by her stock                                                                                                      |
 | [`house.chefBubbles`](docs/village.md#chef-present-bubbles)           | on       | A kitchen chef with a present for you has a speech bubble                                                                                                  |
 | [`house.stayInBed`](docs/village.md#stay-in-bed)                      | on       | Your hunter stays in bed after resting until you press △, ○, × or □                                                                                        |
+| [`house.bedCycle`](docs/village.md#resting-moves-the-village-on)      | off      | Resting in your house's bed moves the village on like clearing a quest: the Peddling Granny's stock, who is about and the farm change                      |
 | [`village.chest`](docs/village.md#pokke-village-item-box)             | on       | Places a full Item Box (with Change Equipment) in Pokke Village square opposite the Gathering Hall                                                         |
 | [`guild.perks`](docs/guild-perks.md)                                  | on       | The Guild Hall Felyne keeps a tree of perks that Guild Points will buy for good; off in randomfu                                                           |
 | [`hall.meals`](docs/village.md#hall-meals)                            | on       | Sitting at the Gathering Hall's big table opens the Felyne Kitchen's meal menu, by the chefs hired                                                         |
@@ -229,18 +231,58 @@ was found in the game files for it. The pages, and the sections on them:
 - [Camera](docs/camera.md): Target camera; Photo mode
 - [HUD and area map](docs/hud.md): Monster health; Damage numbers; HUD size; Minimap size; Attack hitboxes; Hunter silhouette; Area exit glow; Sharpness edge; Nodes on the map; Paint
 - [START menu, buttons and accessibility](docs/start-menu.md): The START menu entry; Welcome window; Button icons; Light sensitivity mode; Colour-blind mode
-- [The hunter](docs/hunter.md): Element by motion value; Damage mitigation; Face, gender and voice; Hide helmet
+- [The hunter](docs/hunter.md): Element by motion value; Damage mitigation; Face, gender and voice; Hide helmet; Left-handed
 - [Monsters](docs/monsters.md): Monster aggression; Monster reach; Khezu hunts by scent; Elite monsters; Monster List; Bestiary
 - [Quests and rewards](docs/quests.md): Key quests; Liver of Legend!; Endless hunts; Quest end; Send All to Item Box; Reward screen categories
 - [Hunter's Pact](docs/pact.md)
 - [Guild perks](docs/guild-perks.md): Second Comrade
-- [The starter islet](docs/guild-perks-starter.md)
+- [The starter perks](docs/guild-perks-starter.md)
 - [The Apothecary](docs/guild-perks-apothecary.md)
 - [Poogie's luck](docs/poogie.md): Poogie's Pen
 - [Smithy](docs/smithy.md): Improve pips; Weapon tree; New gear
 - [Items and the farm](docs/items.md): Harvest all; Bulk combine; Item sets; Easier gathering; Rare item sound; Favorite equipment
 - [Village and Gathering Hall](docs/village.md): Hall meals; Hall equipment; Enter house on a quest; Pokke Village Item Box
 - [Boot, saves and online play](docs/boot.md): Faster start; Save folder; No online play
+
+## Editing Guild perks and pacts
+
+`blob/perks-chart.h` (the Guild perks chart: perks, land, marks) and the
+tables in `blob/pact.c` (penalties, jackpots, rewards) have an editor:
+
+```bash
+pnpm --filter whetstone editor   # then open http://localhost:4319/
+```
+
+It draws the chart as the game does, with each perk's route, gates and
+issues (a broken route, overlapping seals, a seal at sea, text longer than
+the panel holds), and the pacts as group lanes, a table and a matrix of
+which pacts can share a window. A perk's region (the D-pad keeps to it, and
+the in-game island list names it) and a piece of land's style are fields
+there too; a route between regions is drawn faint, as the game draws only
+its ends. Drag seals, land and marks; edit any field;
+undo with Ctrl+Z. **Save** writes only the values that changed, in place
+(`scripts/editor/tables.ts`); **Check** rebuilds the blob objects and runs
+the perk and pact tests. It drafts change notes from your edits, and after
+a rename lists where the old name still turns up. Perks and pacts can't be
+added, removed or reordered there: an index is a save bit or an enum value
+the code names.
+
+**Economy** prices the chart in quests: Guild Points per quest come from
+the quests' clear points (`data/quests/`, a Village quest pays half), and
+it shows how many quests the whole tree, each island and each island's
+longest route take, the order a hunter buying the cheapest open perk would
+go, and the change against the saved chart. An island's costs can be edited
+or scaled there.
+
+**Odds, from the code** (Hunter's Pact tab) compiles `blob/pact.c` as
+edited and runs it on the pact tests' CPU (`test/pact-harness.ts`) for a few
+hundred or thousand quests of each kind (Low, High and G Rank hunts,
+Blademaster and Gunner, a delivery, a gathering quest), with any of the
+pact's Guild perks owned. It counts how often each pact is offered, the
+jackpots, the empty windows and the zenny each weight pays. Pin a run as
+the baseline to compare an edit against it. The rewards come from the
+tests' small item pool, so their kinds and zenny are real but their items
+aren't the game's.
 
 ## Code loader
 

@@ -1206,22 +1206,56 @@ static void screen_call(u8 *arg) {
   m->handled = 1;
 }
 
-static void rewards(u8 *q) {
-  if (run.phase != FINISHED || q != run.q) return;
-  kinds = 0;
-  lost_items = 0;
-  roll_all(q);
-  if (run.lost) cut_pile();
+/* The pile, sorted, onto the reward screen. */
+static void show_pile(void) {
   sort_pile();
   big = kinds > BOX_SLOTS;
-  rewards_live = 1;
   cur = 0;
   paid = 0;
   nav_held = 0;
   screen = 0;
   if (big) load_box();
   else fill_box();
+}
+
+static void rewards(u8 *q) {
+  if (run.phase != FINISHED || q != run.q) return;
+  kinds = 0;
+  lost_items = 0;
+  roll_all(q);
+  if (run.lost) cut_pile();
+  show_pile();
+  rewards_live = 1;
   run.phase = OFF;
+}
+
+void rf_endless_add_rewards(const u16 *items, u32 n, u8 category) {
+  slot_t *box = (slot_t *)(save + REWARD_BOX);
+  const u8 live = rewards_live;
+  if (live && run.lost) return;
+  if (!live) {
+    u32 room = 0;
+    for (u32 b = 0; b < BOX_SLOTS; b++) room += !box[b].item;
+    if (n <= room) {
+      for (u32 k = 0, b = 0; k < n; k++) {
+        while (box[b].item) b++;
+        box[b].item = items[k * 2];
+        box[b].amount = (s16)items[k * 2 + 1];
+        if (rf_reward_tag) rf_reward_tag(b, category);
+      }
+      return;
+    }
+    kinds = 0;
+    lost_items = 0;
+    for (u32 b = 0; b < BOX_SLOTS; b++) {
+      const u8 c = rf_reward_category ? rf_reward_category(b) : 0;
+      add_to_pile(box[b].item, box[b].amount, c ? c : RF_REWARD_QUEST);
+    }
+  }
+  for (u32 k = 0; k < n; k++) add_to_pile(items[k * 2], items[k * 2 + 1], category);
+  show_pile();
+  /* Merged into 32 or fewer, another quest's screen is the game's own. */
+  rewards_live = live || big;
 }
 
 u32 rf_endless_pile(u16 **slots) {
@@ -1241,15 +1275,18 @@ void rf_endless_init(u32 reason, u8 *s) {
   run.phase = OFF;
   run.pending = 0;
   rewards_live = big = 0;
-  if (!quests() || !quest(0)) return;
-  /* Kept from before: an init between accepting and departing mustn't pick the monsters again. */
-  if (!loaded) loaded = quest(0);
+  run.lost = 0;
   finish_grid();
-  add_to_boards();
-  rf_on(RF_HOOK_QUEST_LOAD, on_load);
-  rf_on(RF_HOOK_QUEST_FRAME, quest_frame);
-  rf_on(RF_HOOK_HUD, draw);
-  rf_on(RF_HOOK_REWARDS, rewards);
+  /* Without the endless quests (the Guild perks alone), only the bigger reward grid. */
+  if (quests() && quest(0)) {
+    /* Kept from before: an init between accepting and departing mustn't pick the monsters again. */
+    if (!loaded) loaded = quest(0);
+    add_to_boards();
+    rf_on(RF_HOOK_QUEST_LOAD, on_load);
+    rf_on(RF_HOOK_QUEST_FRAME, quest_frame);
+    rf_on(RF_HOOK_HUD, draw);
+    rf_on(RF_HOOK_REWARDS, rewards);
+  }
   rf_on(RF_HOOK_PAD, screen_pad);
   rf_on(RF_HOOK_MENU, screen_call);
 }

@@ -34,11 +34,16 @@ const MONSTER = 0x090bdc90;
 const OTHER = 0x090c8000;
 const LIST = 0x09100000;
 const CALL = 0x0888fdb0;
+/** The town HUD's layer-11 draw and the call of it (the welcome window's). */
+const TOWN = 0x0884cc00;
+const TOWN_CALL = 0x0888fe00;
 const EXTERNS = {
   rf_silhouette_list: 0x089cc000,
   rf_silhouette_camera: 0x089cbbe4,
   rf_silhouette_draw: 0x0884bb58,
   rf_silhouette_mode: 3, // blue (+ 1)
+  rf_silhouette_hand: 1, // right (+ 1)
+  rf_silhouette_town: TOWN,
 };
 const DEPTH = 660;
 const TERM = -60;
@@ -62,10 +67,11 @@ const COMMANDS = [
 const TRIANGLES = 0x04030030;
 
 /** A quest's scene: the monster nearer than the hunter, another thing in the hunter's bucket. */
-function quest(commands: readonly number[] = COMMANDS, setting: Silhouette = "blue") {
+function quest(commands: readonly number[] = COMMANDS, setting: Silhouette = "blue", hand = 1) {
   const blob = linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...silhouetteObjects()], BLOB, {
     ...EXTERNS,
     rf_silhouette_mode: SILHOUETTES.indexOf(setting) + 1,
+    rf_silhouette_hand: hand,
     rf_photo_on: PHOTO_ON,
   });
   const cpu = new Cpu();
@@ -77,13 +83,17 @@ function quest(commands: readonly number[] = COMMANDS, setting: Silhouette = "bl
     undefined,
     undefined,
     [],
-    [{ call: CALL, target: EXTERNS.rf_silhouette_draw }],
+    [
+      { call: CALL, target: EXTERNS.rf_silhouette_draw },
+      { call: TOWN_CALL, target: TOWN },
+    ],
   );
   cpu.load(HOOKS, hooks.code);
   let photo = 0;
   cpu.native.set(PHOTO_ON, () => photo);
   cpu.native.set(HUD_UPDATE, () => 0);
   cpu.native.set(EXTERNS.rf_silhouette_draw, () => 0);
+  cpu.native.set(TOWN, () => 0);
   cpu.native.set(HUNTER_DRAW, () => {
     assert.equal(cpu.reg[4]! >>> 0, HUNTER);
     const at = cpu.u32(EXTERNS.rf_silhouette_list);
@@ -111,14 +121,14 @@ function quest(commands: readonly number[] = COMMANDS, setting: Silhouette = "bl
     cpu,
     photo: (on: number) => (photo = on),
     /** A frame: the update, then the scene's draw. Returns the objects in it. */
-    frame: (update = true) => {
+    frame: (update = true, town = false) => {
       cpu.fill(BUCKETS, 32 * 4, 0);
       cpu.setU32(BUCKETS + 4 * 4, OTHER);
       cpu.setU32(OTHER + 8, HUNTER);
       cpu.setU32(HUNTER + 8, 0);
       cpu.setU32(BUCKETS + 31 * 4, MONSTER);
       cpu.setU32(MONSTER + 8, 0);
-      if (update) cpu.call(hooks.stubs[0]!, [HUD]);
+      if (update) cpu.call(town ? hooks.calls[1]! : hooks.stubs[0]!, [HUD]);
       cpu.call(hooks.calls[0]!, [SCENE]);
       return objects();
     },
@@ -247,6 +257,58 @@ test("off, in photo mode and out of a quest, the scene is the game's", () => {
   assert.ok(q.run(q.frame()).silhouette.includes(0x544040ff), "red in the START menu");
 });
 
+/** A hunter's world matrix: the number, then its 12 words (x, y, z axes and the position). */
+const WORLD = [
+  0x3a000000,
+  ...[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((v) => 0x3b000000 | (bits(v) >>> 8)),
+];
+const FRONT_FACE = 0x9b000000;
+const FLIPPED = (FRONT_FACE | 1) >>> 0;
+
+test("left-handed: the hunter's x axes are turned round, with the front face the other way", () => {
+  const mirrored = (q: ReturnType<typeof quest>) => q.run(q.frame()).hunter;
+  const mirror = mirrored(quest([...COMMANDS, ...WORLD, ...WORLD], "off", 2));
+  assert.equal(mirror[0], FLIPPED, "the other winding first");
+  assert.equal(mirror.at(-1), FRONT_FACE >>> 0, "the game's again after");
+  const body = mirror.slice(1, -1);
+  assert.equal(body.length, COMMANDS.length + WORLD.length * 2);
+  // Each matrix's first three words change sign (the highest bit of the 24), the rest are as they were.
+  for (let m = 0; m < 2; m++)
+    WORLD.forEach((w, k) => {
+      const got = body[COMMANDS.length + m * WORLD.length + k]!;
+      assert.equal(got, k >= 1 && k <= 3 ? (w ^ 0x800000) >>> 0 : w >>> 0, `word ${k}`);
+    });
+  // The commands before them are as they were, but COMMANDS' own one-word matrix is turned round too.
+  assert.deepEqual(
+    body.slice(0, COMMANDS.length),
+    COMMANDS.map((c) => (c === 0x3b3f8000 ? (c ^ 0x800000) >>> 0 : c)),
+  );
+  // Right-handed and no silhouette: the scene is the game's. With one, the commands are as they were.
+  assert.deepEqual(quest(COMMANDS, "off", 1).frame(), [OTHER, HUNTER, MONSTER]);
+  assert.deepEqual(mirrored(quest([...COMMANDS, ...WORLD], "blue", 1)), [...COMMANDS, ...WORLD]);
+});
+
+test("left-handed in town: the hunter is mirrored, with no silhouette", () => {
+  const q = quest([...COMMANDS, ...WORLD], "blue", 2);
+  const drawn = q.frame(true, true);
+  assert.equal(drawn.length, 4);
+  const { hunter, silhouette } = q.run(drawn);
+  assert.equal(hunter[0], FLIPPED);
+  assert.equal(hunter.at(-1), FRONT_FACE >>> 0);
+  assert.deepEqual(silhouette, [], "the silhouette is for quests");
+  // Right-handed, the town's scene is the game's, though the silhouette is on.
+  assert.deepEqual(quest(COMMANDS, "blue", 1).frame(true, true), [OTHER, HUNTER, MONSTER]);
+});
+
+test("left-handed with the silhouette: its copies are mirrored too", () => {
+  const q = quest([...COMMANDS, ...WORLD], "blue", 2);
+  const { silhouette } = q.run(q.frame());
+  assert.equal(silhouette[0], FLIPPED);
+  assert.ok(silhouette.includes(FRONT_FACE >>> 0), "put back at the end");
+  // -1 (as COMMANDS' matrix and WORLD's first word) in each of the two copies.
+  assert.equal(silhouette.filter((c) => c === 0x3bbf8000).length, 4);
+});
+
 // --- Finding it on a disc ---
 
 const VADDR = 0x08804000;
@@ -295,6 +357,7 @@ test("finds the scene's draw, its one call and the globals", () => {
       rf_silhouette_camera: 0x089bbbe4,
       rf_silhouette_draw: DRAW,
       rf_silhouette_mode: 5,
+      rf_silhouette_hand: 1,
     },
     calls: [{ call: SITE, target: DRAW }],
   });
