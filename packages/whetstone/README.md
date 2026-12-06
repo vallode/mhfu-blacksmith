@@ -241,6 +241,7 @@ was found in the game files for it. The pages, and the sections on them:
 - [Items and the farm](docs/items.md): Harvest all; Bulk combine; Item sets; Easier gathering; Rare item sound; Favorite equipment
 - [Village and Gathering Hall](docs/village.md): Hall meals; Hall equipment; Enter house on a quest; Pokke Village Item Box
 - [Boot, saves and online play](docs/boot.md): Faster start; Save folder; No online play
+- [More hunters and village ghosts](docs/multiplayer.md): testing options (not settings): Online; Six hunters in a hall room; A fifth hunter on a quest; Village ghosts; Occupied hall marks
 
 ## Code loader
 
