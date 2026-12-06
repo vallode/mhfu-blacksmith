@@ -347,3 +347,35 @@ What it found (`lobby_task.ovl`, EU addresses):
   frame: 1 gets the hunter up (0/11, motion 429), 2 leaves the game.
 - 0/10's step (`+0x1D5`) is 0 to start and 1 after; any other value runs as
   1, so 2 marks a hunter resting.
+
+## Resting moves the village on
+
+`house.bedCycle` (off by default): resting in the House's bed rolls the
+village as clearing a quest does, so the Peddling Granny's stock, who is
+about in town and the farm's spots change without a gathering quest and its
+ticket
+(`blob/stay-in-bed.c`, which it shares with
+[Stay in bed](#stay-in-bed); `src/patches/stay-in-bed.ts`). It rolls once,
+when the bed's save dialogs are done and the game would stand the hunter up,
+with or without Stay in bed. The farm's restock writes over whatever is left
+in its spots, as after a quest, so harvest first. If a disc's quest end isn't
+found, Stay in bed still goes in and the log says the cycle didn't.
+
+What it found (`game_task.ovl`, EU addresses):
+
+- A quest's end (`game_task` 0x09A61C20, after a quest that wasn't aborted,
+  unless the save's stage byte `+0x2E` is 7) calls three `game_sub`
+  routines (0x09C1ADE0, 0x09C1F6B8, 0x09C28BE8: they reset the quest's own
+  state and read its ID, save `+0x6AF12`) and then the village's roll,
+  `roll(save)` at EBOOT 0x08855428. The save is the global at 0x089CC438.
+  The third, 0x09C28BE8, is the farm's restock: it rolls the stock of every
+  spot and table at `+0x6A238` and on (seen in game: a zeroed farm was filled
+  again), with the quest's own ID gating a second table. The first and
+  second only reset quest state.
+- The roll sets or clears town flags (0x35 to 0x38, 0x1B9 to 0x1BE and more)
+  each from `rand() % 10`, then rolls the Peddling Granny's stock
+  (0x08856B24, see [Peddler's strap colors](#peddlers-strap-colors)).
+  Resting calls the roll and the farm's restock, as the other quest-end
+  resets belong to a quest.
+- It finds them as the third and fourth of four `lui; jal; lw $a0` in a row in
+  `game_task`, the first three into the overlay and the fourth the EBOOT's.

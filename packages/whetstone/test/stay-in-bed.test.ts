@@ -4,7 +4,12 @@ import { parseOvl } from "mhfu-extract/src/container/ovl.js";
 import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
 import { decodeObjects, linkBlob } from "../src/blob/link.js";
 import { HOOK, assembleHooks } from "../src/patches/game-hooks.js";
-import { prepareStayInBed, stayInBedObjects } from "../src/patches/stay-in-bed.js";
+import {
+  findVillageRoll,
+  prepareStayInBed,
+  stayInBed,
+  stayInBedObjects,
+} from "../src/patches/stay-in-bed.js";
 import { jalTo } from "../src/patches/mips.js";
 import { Cpu } from "./mips-cpu.js";
 
@@ -59,11 +64,60 @@ test("stay in bed: the finder takes the lying action's poll, and says why not", 
   assert.equal(prepare(broken), "this game's bed doesn't match");
 });
 
-function bed() {
+const ROLL = 0x08855428;
+const FARM = 0x09c28be8;
+const FARM_GLOBAL = 0x09cfbbf0;
+const FARM_OBJECT = 0x09d12340;
+const SAVE_GLOBAL = 0x089cc438;
+
+/** A game_task with the quest's end: three overlay calls, then the village's roll. */
+function gameTask(): Buffer {
+  const base = 0x09a5f200;
+  const buf = Buffer.alloc(0x200);
+  buf.write("MWo3", 0, "latin1");
+  buf.writeUInt32LE(base, 0x08);
+  buf.write("game_task.ovl", 0x20, "latin1");
+  const words: number[] = [];
+  const call = (target: number, global: number) =>
+    words.push(
+      0x3c020000 | (((global + 0x8000) >>> 16) & 0xffff),
+      jalTo(target),
+      0x8c440000 | (global & 0xffff),
+    );
+  call(0x09c1ade0, 0x09cfb898);
+  call(0x09c1f6b8, 0x09cfbbc8);
+  call(FARM, FARM_GLOBAL);
+  call(ROLL, SAVE_GLOBAL);
+  words.push(0x3c0209a6, 0x8c420000);
+  words.forEach((w, k) => buf.writeUInt32LE(w >>> 0, 0x40 + k * 4));
+  return buf;
+}
+
+test("bed cycle: the finder takes the quest end's village roll and the save's global", () => {
+  const found = findVillageRoll({ index: 0, ovl: parseOvl(gameTask()) });
+  assert.deepEqual(found, {
+    roll: ROLL,
+    save: SAVE_GLOBAL,
+    farm: FARM,
+    farmObject: FARM_GLOBAL,
+  });
+  assert.equal(
+    findVillageRoll({ index: 0, ovl: parseOvl(lobbyTask()) }),
+    "this game's village roll doesn't match",
+  );
+});
+
+function bed(modes: { stay: boolean; cycle: boolean } = { stay: true, cycle: false }) {
   const found = prepare(lobbyTask());
   assert.ok(typeof found !== "string");
   const blob = linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...stayInBedObjects()], BLOB, {
     ...found.externs,
+    rf_bed_roll: ROLL,
+    rf_bed_save: SAVE_GLOBAL,
+    rf_bed_farm: FARM,
+    rf_bed_farm_object: FARM_GLOBAL,
+    rf_bed_stay: modes.stay ? 2 : 1,
+    rf_bed_cycle: modes.cycle ? 2 : 1,
   });
   const cpu = new Cpu();
   cpu.write(BLOB, blob.image);
@@ -78,7 +132,17 @@ function bed() {
   );
   cpu.load(HOOKS, hooks.code);
   cpu.native.set(PAD_READ, () => 0);
-  const game = { polls: 0, answer: 0 };
+  cpu.setU32(SAVE_GLOBAL, SAVE);
+  cpu.setU32(FARM_GLOBAL, FARM_OBJECT);
+  const game = { polls: 0, answer: 0, rolls: [] as number[], farms: [] as number[] };
+  cpu.native.set(FARM, (c) => {
+    game.farms.push(c.reg[4]! >>> 0);
+    return 0;
+  });
+  cpu.native.set(ROLL, (c) => {
+    game.rolls.push(c.reg[4]! >>> 0);
+    return 0;
+  });
   cpu.native.set(POLL, (c) => {
     assert.equal(c.reg[4]! >>> 0, HUNTER);
     game.polls++;
@@ -125,4 +189,57 @@ test("stay in bed: Exit game still leaves, and the next sleep starts over", () =
     assert.equal(b.frame(), 0);
     assert.equal(b.frame(button), 1);
   }
+});
+
+test("bed cycle: resting rolls the village once with the save, lying on or not", () => {
+  const lying = bed({ stay: true, cycle: true });
+  lying.frame(0);
+  assert.deepEqual(lying.game.rolls, [], "not while the dialogs are up");
+  lying.game.answer = 1;
+  lying.frame(0);
+  assert.deepEqual(lying.game.rolls, [SAVE]);
+  assert.deepEqual(lying.game.farms, [FARM_OBJECT], "the farm too, with its object");
+  lying.frame(0);
+  lying.frame(0x4000);
+  assert.deepEqual(lying.game.rolls, [SAVE], "once");
+
+  const plain = bed({ stay: false, cycle: true });
+  plain.game.answer = 0;
+  assert.equal(plain.frame(0), 0);
+  assert.deepEqual(plain.game.rolls, []);
+  plain.game.answer = 1;
+  assert.equal(plain.frame(0), 1, "the game gets the hunter up as it does");
+  assert.deepEqual(plain.game.rolls, [SAVE]);
+  plain.game.answer = 2;
+  assert.equal(plain.frame(0), 2, "Exit game is the game's");
+  assert.deepEqual(plain.game.rolls, [SAVE]);
+
+  const off = bed();
+  off.game.answer = 1;
+  off.frame(0);
+  assert.deepEqual(off.game.rolls, [], "off, nothing rolls");
+  assert.deepEqual(off.game.farms, []);
+});
+
+test("bed cycle: Stay in bed still goes in when the village roll isn't found", () => {
+  const settings = { "house.stayInBed": true, "house.bedCycle": true } as never;
+  const part = stayInBed.prepare({
+    game: {
+      lobbyTask: { index: 0, ovl: parseOvl(lobbyTask()) },
+      gameTask: { index: 0, ovl: parseOvl(lobbyTask()) },
+    },
+    settings,
+  } as never);
+  assert.ok(typeof part !== "string", String(part));
+  assert.equal(part.externs?.rf_bed_cycle, 1);
+  assert.equal(part.externs?.rf_bed_stay, 2);
+  assert.match(part.report!.notes.join(" "), /not applied: this game's village roll/);
+  const alone = stayInBed.prepare({
+    game: {
+      lobbyTask: { index: 0, ovl: parseOvl(lobbyTask()) },
+      gameTask: { index: 0, ovl: parseOvl(lobbyTask()) },
+    },
+    settings: { "house.stayInBed": false, "house.bedCycle": true },
+  } as never);
+  assert.equal(alone, "this game's village roll doesn't match");
 });

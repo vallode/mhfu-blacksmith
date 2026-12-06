@@ -57,11 +57,13 @@ test("the camera and HUD are left to the game: the page shows none, and settings
 
 test("Recommended turns on every mod the page offers, and the harder monsters", () => {
   const recommended = presetSettings(PRESETS.find((p) => p.name === "Recommended")!);
-  // How the hunter looks and what the player needs to see are their own calls, not mods to recommend.
+  // How the hunter looks, what the player needs to see and a shortcut that empties the farm are
+  // their own calls, not mods to recommend.
   const preferences = new Set<string>([
     "hunter.hideHelmet",
     "hunter.leftHanded",
     "mods.lightSensitivity",
+    "house.bedCycle",
   ]);
   for (const o of PAGE_OPTIONS.filter((o) => o.type.kind === "boolean")) {
     assert.equal(recommended[o.key], !preferences.has(o.key), o.key);
