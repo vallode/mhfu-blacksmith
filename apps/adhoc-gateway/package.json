@@ -1,0 +1,19 @@
+{
+  "name": "adhoc-gateway",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Whetstone's ad hoc gateway: PPSSPP's PRO ad hoc server and aemu_postoffice relay as a Cloudflare Durable Object over WebSockets.",
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "scripts": {
+    "dev": "pnpx wrangler@4.152.0 dev",
+    "typecheck": "tsc --noEmit -p .",
+    "test": "tsx --test test/**/*.test.ts",
+    "load": "tsx scripts/load.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "tsx": "^4.22.4",
+    "typescript": "^5"
+  }
+}
