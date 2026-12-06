@@ -6,7 +6,7 @@
 #include "rf.h"
 
 /* Callbacks a hook can take: test/blob-link.test.ts checks the features' rf_on calls fit. */
-#define PER_HOOK 32
+#define PER_HOOK 40
 
 /* Zeroed data comes zeroed from the file, so every load starts empty. */
 static rf_hook_fn hooks[RF_HOOKS][PER_HOOK];
@@ -76,6 +76,7 @@ __attribute__((weak)) void rf_colour_blind_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_silhouette_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_new_gear_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_area_exits_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_true_values_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_weapon_tree_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_gather_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_favorites_init(u32 reason, u8 *save);
@@ -201,6 +202,7 @@ void rf_init(u32 reason, u8 *save, u8 *blob) {
   if (rf_weapon_tree_init) rf_weapon_tree_init(reason, save);
   if (rf_silhouette_init) rf_silhouette_init(reason, save);
   if (rf_area_exits_init) rf_area_exits_init(reason, save);
+  if (rf_true_values_init) rf_true_values_init(reason, save);
   if (rf_sharpness_edge_init) rf_sharpness_edge_init(reason, save);
   /* After the improve pips, which draw the smithy's grid first. */
   if (rf_favorites_init) rf_favorites_init(reason, save);

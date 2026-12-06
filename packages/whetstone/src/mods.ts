@@ -77,6 +77,7 @@ import { attackHitboxes } from "./patches/hitboxes.js";
 import { bestiary } from "./patches/bestiary.js";
 import { intro } from "./patches/intro.js";
 import { mitigation } from "./patches/mitigation.js";
+import { trueValues } from "./patches/true-values.js";
 import { improvePips } from "./patches/improve-pips.js";
 import { findKeyQuestSites, keyQuestsObjects, keyQuestsReport } from "./patches/key-quests.js";
 import { weaponTree } from "./patches/weapon-tree.js";
@@ -257,6 +258,7 @@ const MENU_FEATURES = {
     faceGender,
     hideHelmet,
     mitigation,
+    trueValues,
     silhouette,
     areaExits,
     easyGathering,
@@ -736,6 +738,8 @@ export function applyMods(
       addCalls(faceGender);
       addCalls(hideHelmet);
       addCalls(mitigation);
+      // true-values.c knows its calls by their target.
+      addCalls(trueValues);
       // silhouette.c knows its call by its target.
       addCalls(silhouette);
       // area-exits.c knows it by its target too: the same call.

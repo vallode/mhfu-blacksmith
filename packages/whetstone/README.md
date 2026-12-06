@@ -188,6 +188,7 @@ Several mods run as blob code on the code loader (see "Code loader").
 | [`pouch.rareSound`](docs/items.md#rare-item-sound)                    | on       | Picking up a rare monster material (a plate, a ruby, a Monoblos Heart) plays the egg's sound; Ruststones keep theirs                                       |
 | [`house.look`](docs/hunter.md#face-gender-and-voice)                  | on       | Change Face, Gender and Voice rows in the house's Hair & Clothes                                                                                           |
 | [`hunter.hideHelmet`](docs/hunter.md#hide-helmet)                     | off      | The hunter shows their hair instead of their helmet, which stays worn; switched in game too                                                                |
+| [`hunter.trueValues`](docs/hunter.md#true-raw-and-element)            | off      | Weapon raw, element and status as the damage uses them, not the menus' multiplied ones; switched in game too                                               |
 | [`hunter.leftHanded`](docs/hunter.md#left-handed)                     | off      | The hunter is drawn mirrored, in town and in a quest, and holds their weapon in the other hand; switched in game too                                       |
 | [`house.onQuest`](docs/village.md#enter-house-on-a-quest)             | on       | Enter the house (and Felyne Kitchen) and walk back out to Pokke Village while a village quest is contracted                                                |
 | [`village.peddlerStraps`](docs/village.md#peddlers-strap-colors)      | on       | The Peddling Granny's straps are colored by her stock                                                                                                      |
@@ -231,7 +232,7 @@ was found in the game files for it. The pages, and the sections on them:
 - [Camera](docs/camera.md): Target camera; Photo mode
 - [HUD and area map](docs/hud.md): Monster health; Damage numbers; HUD size; Minimap size; Attack hitboxes; Hunter silhouette; Area exit glow; Sharpness edge; Nodes on the map; Paint
 - [START menu, buttons and accessibility](docs/start-menu.md): The START menu entry; Welcome window; Button icons; Light sensitivity mode; Colour-blind mode
-- [The hunter](docs/hunter.md): Element by motion value; Damage mitigation; Face, gender and voice; Hide helmet; Left-handed
+- [The hunter](docs/hunter.md): Element by motion value; Damage mitigation; True raw and element; Face, gender and voice; Hide helmet; Left-handed
 - [Monsters](docs/monsters.md): Monster aggression; Monster reach; Khezu hunts by scent; Elite monsters; Monster List; Bestiary
 - [Quests and rewards](docs/quests.md): Key quests; Liver of Legend!; Endless hunts; Quest end; Send All to Item Box; Reward screen categories
 - [Hunter's Pact](docs/pact.md)

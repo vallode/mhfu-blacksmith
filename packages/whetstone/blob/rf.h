@@ -147,6 +147,8 @@ struct rf_save_data {
   u8 victory_spoils;
   /* Left-handed (silhouette.c): right 0 or left 1, + 1; 0 for the disc's default */
   u8 left_handed;
+  /* True raw and element (true-values.c): off 0 or on 1, + 1 */
+  u8 true_values;
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /*
@@ -177,6 +179,7 @@ enum {
 };
 /* light-sensitivity.c, when it's in the blob (weak: 0 otherwise): whether the mode is on. */
 __attribute__((weak)) u32 rf_light_sensitivity_on(void);
+__attribute__((weak)) u32 rf_true_values_on(void);
 
 /*
  * colour-blind.c, when it's in the blob (weak: 0 otherwise): 0 for the game's

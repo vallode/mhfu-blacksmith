@@ -66,6 +66,7 @@ export interface WhetstoneSettings {
   "house.look": boolean;
   "hunter.hideHelmet": boolean;
   "hunter.leftHanded": boolean;
+  "hunter.trueValues": boolean;
   "house.onQuest": boolean;
   "village.chest": boolean;
   "village.peddlerStraps": boolean;
@@ -635,6 +636,15 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     section: "Hair & Clothes",
     label: "Left-handed",
     help: "Your hunter is drawn mirrored, in town and in a quest, holding their weapon in the other hand. Only how it looks changes: moves, hits and the controls are as before.",
+    inGame: true,
+    type: { kind: "boolean" },
+    default: false,
+  },
+  {
+    key: "hunter.trueValues",
+    section: "Smithy menus",
+    label: "True raw and element",
+    help: "Weapon raw, element and status show the values the damage uses, not the game's multiplied ones: a Great Sword's raw is a fifth of what the menus say (288 shows as 60), and an element or status is a tenth (240 shows as 24). In Status, the smithy, the Item Box and the shop, and the weapon tree.",
     inGame: true,
     type: { kind: "boolean" },
     default: false,
