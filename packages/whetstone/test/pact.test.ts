@@ -231,6 +231,7 @@ test("a gathering quest offers no monster, delivery or time penalties", () => {
   }
   assert.deepEqual([...seen].sort(), [
     "Frail: health capped at 50",
+    "No combines: only what's crafted",
     "One cart: a faint fails",
     "Weary: stamina capped at half",
   ]);
@@ -2787,7 +2788,7 @@ test("Second Look: □ draws a card again, once a quest", () => {
   assert.deepEqual(offers(none.frame()), before, "without the perk, □ does nothing");
 });
 
-test("Second Look on a gunner's gathering quest, with no other penalty: the same one, another reward", () => {
+test("Second Look on a gunner's gathering quest: the same penalty with another reward, or the spare one", () => {
   const q = perked(PERK.look);
   let changed = 0;
   for (let n = 1; n < 100; n++) {
@@ -2811,7 +2812,13 @@ test("Second Look on a gunner's gathering quest, with no other penalty: the same
       continue;
     }
     changed++;
-    assert.equal(after[0]!.penalty, before[0]!.penalty);
+    // Such a quest has a fourth penalty to draw: the one the other cards don't show.
+    if (after[0]!.penalty !== before[0]!.penalty) {
+      assert.ok(!before.some((o) => o.penalty === after[0]!.penalty), "a penalty not shown");
+      assert.ok(!after[0]!.taken, "untaken");
+      assert.deepEqual(after.slice(1), before.slice(1), "the others as they were");
+      continue;
+    }
     assert.notEqual(after[0]!.reward, before[0]!.reward);
     assert.ok(!after[0]!.taken, "untaken");
     assert.deepEqual(after.slice(1), before.slice(1), "the others as they were");
@@ -3388,4 +3395,34 @@ test("No Flash and No Traps aren't offered where the hunter's copy of the pouch 
     q.cpu.load(HUNTER_POUCH, [0x000a_0001]);
     assert.ok(!next(q, n).some(penalty(/^No Flash|^No Traps/)));
   }
+test("No combines: the START menu's Combine closes as it opens; other entries and other pacts leave it", () => {
+  const MENU_OPEN = HUD + 0x52d,
+    MENU_STATE = HUD + 0x57c,
+    MENU_CURSOR = HUD + 0x57d;
+  const open = (q: Quest, entry: number) => {
+    q.cpu.setU8(MENU_OPEN, 1);
+    q.cpu.setU8(MENU_STATE, 1);
+    q.cpu.setU8(MENU_CURSOR, entry);
+    q.sounds();
+    q.frame();
+  };
+  const { q } = questOffering(penalty(/^No combines/));
+  take(q, penalty(/^No combines/));
+  for (let k = 0; k < 5; k++) q.frame();
+  open(q, 0);
+  assert.equal(q.cpu.u8(MENU_STATE), 1, "another entry runs");
+  open(q, 1);
+  assert.equal(q.cpu.u8(MENU_STATE), 0, "Combine goes back to the list");
+  assert.deepEqual(q.sounds(), [21], "refused");
+  q.cpu.setU8(MENU_OPEN, 0);
+  q.cpu.setU8(MENU_STATE, 1);
+  q.frame();
+  assert.equal(q.cpu.u8(MENU_STATE), 1, "the menu shut: left alone");
+
+  // Without the pact, Combine runs.
+  const other = questOffering((o) => !/^No combines/.test(o.penalty));
+  take(other.q, (o) => !/^No combines/.test(o.penalty));
+  for (let k = 0; k < 5; k++) other.q.frame();
+  open(other.q, 1);
+  assert.equal(other.q.cpu.u8(MENU_STATE), 1);
 });

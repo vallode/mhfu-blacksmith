@@ -304,6 +304,7 @@ enum {
   FUMBLE,
   NO_FLASH,
   NO_TRAPS,
+  NO_COMBINE,
   /* The jackpots: never drawn with the rest (new_quest). */
   GLASS,
   EXHAUSTED,
@@ -373,8 +374,9 @@ static const struct {
     {"", 2, 11, NEEDS_BREAK}, /* named for its part (penalty_name) */
     {"Quota: gathers, or no pay", 2, 12, NEEDS_QUOTA}, /* put_penalty() writes the number in */
     {"Butterfingers: a hit drops a find", 2, 13, NEEDS_GATHER},
-    {"No Flash: a flash bomb fails", 2, 14, NEEDS_LARGE | NEEDS_FLASH},
-    {"No Traps: a trap fails", 2, 15, NEEDS_LARGE | NEEDS_TRAPS},
+    {"No Flash: a flash bomb fails", 2, 15, NEEDS_LARGE | NEEDS_FLASH},
+    {"No Traps: a trap fails", 2, 16, NEEDS_LARGE | NEEDS_TRAPS},
+    {"No combines: only what's crafted", 2, 14, 0},
     {"Glass: 1 health, a faint fails", JACKPOT_WEIGHT, 8, NEEDS_FIELD},
     {"Exhausted: a quarter stamina", JACKPOT_WEIGHT, 8, NEEDS_FIELD},
     {"Bleeding: health drains to 1", JACKPOT_WEIGHT, 8, NEEDS_LARGE},
@@ -532,7 +534,7 @@ static u8 whole_for; /* frames its monster has been down with the part whole */
  * each hit.
  */
 #define MAX_POINTS 192 /* a quest's gathering points, the most kept (tie_gathered) */
-static u8 quota_on, quota_judged, fumble;
+static u8 quota_on, quota_judged, fumble, no_combine;
 /* Flash bombs, and traps, the pouch's ids of them (flash_items, trap_items). */
 #define FLASH_ITEMS 2
 #define TRAP_ITEMS 4
@@ -1341,7 +1343,7 @@ static void forget(void) {
   blade_due = 0;
   sealed = counted = 0;
   winded = down = 0;
-  quota_on = quota_judged = fumble = 0;
+  quota_on = quota_judged = fumble = no_combine = 0;
   no_flash = no_traps = 0;
   for (u32 k = 0; k < FLASH_ITEMS + TRAP_ITEMS; k++) item_seen[k] = -1;
   gathers = 0;
@@ -2059,10 +2061,27 @@ static void fumbles(u8 *q, u8 *hunter) {
   take_one(q, hunter, pick);
 }
 
+/*
+ * No combines: the START menu's Combine (entry 1 of the quest menu, the only
+ * way to combine in a quest) is sent back to the list as it opens.
+ */
+#define SOUND_REFUSED 21
+static void sound(u32 id);
+#define MENU_OPEN 0x52d
+#define MENU_STATE 0x57c
+#define MENU_CURSOR 0x57d
+#define MENU_COMBINE 1
+static void refuse_combine(u8 *q) {
+  if (!q[MENU_OPEN] || q[MENU_STATE] != 1 || q[MENU_CURSOR] != MENU_COMBINE) return;
+  q[MENU_STATE] = 0;
+  sound(SOUND_REFUSED);
+}
+
 static void watch_items(u8 *q, u8 *hunter);
 
 /* The gathering pacts and the item pacts, every quest frame once the others have had their say (Glass's and Frail's caps). */
 static void keep_gathering(u8 *q) {
+  if (no_combine) refuse_combine(q);
   u8 *hunter = *(u8 **)(q + HUD_HUNTER);
   if (!valid(hunter)) hunter = 0;
   const int under_way = !q[Q_STATE];
@@ -2169,6 +2188,7 @@ static void seal(u8 *q) {
     case FUMBLE: fumble = 1; break;
     case NO_FLASH: no_flash = 1; break;
     case NO_TRAPS: no_traps = 1; break;
+    case NO_COMBINE: no_combine = 1; break;
     case GLASS: one_cart = 1; break;
     case EXHAUSTED: {
       if (!hunter) break;
@@ -2675,7 +2695,6 @@ static const char percent_s[] = "%s";
 #define SOUND_CHOOSE 0x13
 #define SOUND_BACK 0x14
 #define SOUND_SEAL 25
-#define SOUND_REFUSED 21
 
 /*
  * Sealing, in frames: a gleam crosses a taken card every STAGGER, each taking
