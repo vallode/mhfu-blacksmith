@@ -284,19 +284,25 @@ the Bestiary reads:
 
 `monsterList.bestiary` guts the Monster List (START, Reference) and puts a
 monster book in its place, in quests and in the village, drawn full screen
-over the menu (`blob/bestiary.c`): the families and their monsters down a
-leather panel on the left, and on the right a stack of pages, the ones
-behind askew. The front page is the chosen monster's, one of three:
+over the menu (`blob/bestiary.c`): the families and their monsters in MHFU's
+notched window frame (`rf_window`) on the left, and on the right a Guild Hall
+folio page on native `0x8001` quest parchment (falling back to a leather
+panel and flat page stack when the window or HUD sprite externs aren't
+linked). The page is the chosen monster's, one of three:
 
 - Overview: its name and family, the game's own description (read from
-  EU and US discs, built in for JP), how many the hunter slew and captured
-  (the save's counts above), what it's weak to (up to three marks per
-  element) and its weakest spot to cutting.
-- Hitzones: a cutaway of the monster seen side on, each part coloured from
-  grey to red by how well the chosen kind of damage goes in (cut, impact,
-  shot or an element), and every part's values for all nine kinds.
+  EU and US discs, built in for JP), its large stylized monster sprite
+  (36×36 cell on cockpit texture `0x8002` set 11, framed on the `0x8001`
+  dark hide plaque), how many the hunter slew and captured (the save's
+  counts above), what it's weak to (up to three native `0x8001` gold stars
+  per element) and its weakest spot to cutting.
+- Hitzones: a cutaway of the monster seen side on inside a dark translucent
+  inset, each part coloured from grey to red by how well the chosen kind of
+  damage goes in (cut, impact, shot or an element), and every part's values
+  for all nine kinds.
 - Status: the poison, paralysis, sleep and KO build-up that sets each one
-  off, how much more it takes each time after, how long it lasts, and the
+  off, how much more it takes each time after, how long it lasts (with
+  native `0x8001` status icons and colour-coded tolerance bars), and the
   monster's base HP.
 
 A monster's pages open once its Info book is bought (Lynian Info to

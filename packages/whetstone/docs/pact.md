@@ -2,22 +2,25 @@
 
 `pact.enabled` (Monsters → Hunter's Pact in the web app) offers pacts at the
 start of every quest, as Hades' Pact of Punishment does: penalties taken
-for rewards. In base camp the screen darkens and three cards open above the
-rest of the HUD, under the hunter's gauges, each in the frame of the game's
-"item received" card, between a strip with the title and what the quest
-pays and a strip to seal. A card is a pact drawn at random: its reward's
-icon large in a slot (an item or piece of equipment with its own, as the
-pouch and equipment box show it at twice the size; zenny the game's coin
-icon, Tigrex Coin's in gold, and more quest rewards its "?", item 883's in
-white; item IDs are the same on every disc), the reward's name, a
-rule, and the penalty in soft red. Text too long for a card breaks into two
+for rewards. In base camp the screen darkens and three parchment warrants
+(using the HUD's own quest-parchment texture on `0x8001`, or its dark
+weathered hide edged in gold for a jackpot) open above the rest of the HUD,
+under the hunter's gauges, under a floating title and live payout row and
+above a notched foot strip. A card is
+a pact drawn at random: its tier at the top (1 to 3 gold stars by weight, or
+the HUD's gold crown for a jackpot), its reward's icon directly on the
+parchment (an item or piece of equipment with its own, as the pouch and
+equipment box show it at twice the size; zenny the game's coin icon, Tigrex
+Coin's in gold, and more quest rewards its "?", item 883's in white; item
+IDs are the same on every disc), the reward's name, a rule, and the penalty
+in soft red. Text too long for a card breaks into two
 lines where its phrase does: after a colon or comma, else before a value
 ("Monsters' attack" over "+60%"). Left and right (or the stick) go along
 the cards, round from one end to the other, and from the bottom strip to
 the end they face; up and down go from any card to the strip, and from the
 strip back to the card last left.
 The cursor is a pulsing yellow frame that lifts its card; the disc's confirm button (Cross on EU, Circle on JP) takes
-a pact, which warms its card to red, ticks its box and turns its reward
+a pact, which slams the HUD's crimson paw stamp onto its corner, updates the header's payout and marks, and turns its reward
 yellow, or puts it back. The bottom strip seals them ("Hunt without a
 pact" with none taken). The menu's sounds play as the cursor moves and a
 pact is taken or put back. Sealing lets the cards not taken fall away,
