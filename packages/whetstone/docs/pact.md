@@ -185,6 +185,13 @@ the quest:
 Glass, Lost pouch and Exhausted fit a quest with gathering points and no
 large monster too; the others need one.
 
+A capture must stay possible. Capture or nothing, and Lost pouch on a quest
+with a capture goal (a kill fails it), add to the supply box (the game's copy
+in the save, after No supply box has emptied it) a trap each large monster
+takes, a Portable Shock Trap or a Supply Pitfall Trap or both, and 2
+Tranq Bombs for each different large monster. They stack onto what's there, up to 99,
+and go in a free slot; a full box gets nothing.
+
 Each pays an item of the rank's hardest grade, that many times what a hard
 pact gives (Rathalos Plate ×5 rather than ×1 for Glass, at most 99), and
 that many times the quest's zenny, at least its share of 30000 / 100000 /
