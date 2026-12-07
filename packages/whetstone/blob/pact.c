@@ -316,6 +316,8 @@ enum {
   FUMBLE,
   FRENZY,
   FRENZY2,
+  NO_FLASH,
+  NO_TRAPS,
   NO_COMBINE,
   /* The jackpots: never drawn with the rest (new_quest). */
   GLASS,
@@ -346,6 +348,9 @@ enum {
 #define NEEDS_FIELD 4096  /* a large monster or gathering points: what the jackpots that fit any quest need */
 #define NEEDS_QUOTA 8192  /* points enough for a quota of at least QUOTA_LEAST */
 #define NEEDS_RAGE 16384  /* a large monster of a species that enrages */
+#define NEEDS_FLASH 65536 /* a large monster, and a flash bomb in the pouch */
+#define NEEDS_TRAPS 131072 /* a large monster, and a trap in the pouch */
+
 /*
  * The jackpot: about one window in JACKPOT_ODDS, on a quest with a large
  * monster, its last pact is one of the jackpots, which pay far more than
@@ -363,7 +368,7 @@ static const struct {
   const char *name;
   u8 weight;
   u8 group; /* one penalty per group in an offer */
-  u16 needs;
+  u32 needs;
 } penalty[PENALTIES] = {
     {"Monsters' health +30%", 1, 0, NEEDS_LARGE},
     {"Monsters' health +60%", 2, 0, NEEDS_LARGE},
@@ -387,6 +392,8 @@ static const struct {
     {"Butterfingers: a hit drops a find", 2, 13, NEEDS_GATHER},
     {"Frenzied: rage comes sooner", 2, 15, NEEDS_RAGE},
     {"Frenzied: rage comes at once", 3, 15, NEEDS_RAGE},
+    {"No Flash: a flash bomb fails", 2, 16, NEEDS_LARGE | NEEDS_FLASH},
+    {"No Traps: a trap fails", 2, 17, NEEDS_LARGE | NEEDS_TRAPS},
     {"No combines: only what's crafted", 2, 14, 0},
     {"Glass: 1 health, a faint fails", JACKPOT_WEIGHT, 8, NEEDS_FIELD},
     {"Exhausted: a quarter stamina", JACKPOT_WEIGHT, 8, NEEDS_FIELD},
@@ -418,7 +425,7 @@ static const struct {
     {500, 3, BIT(WEARY)},                  /* Exhausted is Weary, worse */
     {700, 4, BIT(FRAIL)},                  /* Bleeding takes health down further than Frail */
     {600, 3, BIT(UNSEEN)},                /* Capture or nothing costs nothing on a monster never fought */
-    {800, 4, 0},
+    {800, 4, BIT(NO_FLASH) | BIT(NO_TRAPS)}, /* Lost pouch leaves no bombs or traps to use */
     {1000, 5, BIT(DULL) | BIT(BRITTLE)}, /* Broken blade is as low as sharpness goes */
 };
 /* Bleeding: a point of health every this many quest frames (30 a second). */
@@ -503,7 +510,7 @@ static u8 state;
 static u8 settle;
 static u8 band;  /* the quest's rank: 0 Low, 1 High, 2 G */
 static u8 level; /* the rarities a piece may have for the quest's stars (rf_pact_levels) */
-static u16 kinds; /* what the quest has (NEEDS_*) */
+static u32 kinds; /* what the quest has (NEEDS_*) */
 static u8 room;          /* draws the main reward table can still take */
 static u8 *rewards_main; /* that table, found when the offers were made */
 static rf_offer offer[OFFERS];
@@ -551,6 +558,11 @@ static u8 whole_for; /* frames its monster has been down with the part whole */
  */
 #define MAX_POINTS 192 /* a quest's gathering points, the most kept (tie_gathered) */
 static u8 quota_on, quota_judged, fumble, no_combine;
+/* Flash bombs, and traps, the pouch's ids of them (flash_items, trap_items). */
+#define FLASH_ITEMS 2
+#define TRAP_ITEMS 4
+static u8 no_flash, no_traps;
+static s16 item_seen[FLASH_ITEMS + TRAP_ITEMS]; /* each item's count last frame; -1 not yet read */
 static u16 gathers;
 static u8 counts_seen[MAX_POINTS]; /* each point's gathers left, last frame */
 static s16 hp_seen;               /* the hunter's health last frame; -1 not yet read */

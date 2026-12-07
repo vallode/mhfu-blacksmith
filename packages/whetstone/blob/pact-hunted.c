@@ -138,6 +138,32 @@ static void watch(u8 *m) {
   run_out();
 }
 
+/*
+ * No Flash and No Traps: one fewer of them in the hunter's pouch than the
+ * frame before is one thrown or set, and ends the quest as Unseen does.
+ */
+static void watch_items(u8 *q, u8 *hunter) {
+  /* The game uses up the hunter's copy alone: it matches the save's only until the first item goes. */
+  const u16 *live = item_seen[0] < 0 ? live_pouch(hunter) : (const u16 *)(hunter + HUNTER_POUCH);
+  if (!live) return;
+  int flashed = 0, trapped = 0;
+  for (u32 k = 0; k < FLASH_ITEMS + TRAP_ITEMS; k++) {
+    const u32 id = k < FLASH_ITEMS ? flash_items[k] : trap_items[k - FLASH_ITEMS];
+    const s32 now = (s32)held_in(live, id);
+    /* Each item on its own: one gained the same frame doesn't hide one used. */
+    if (item_seen[k] >= 0 && now < item_seen[k]) {
+      if (k < FLASH_ITEMS) flashed = no_flash;
+      else trapped = no_traps;
+    }
+    item_seen[k] = (s16)now;
+  }
+  if (!flashed && !trapped) return;
+  no_flash = no_traps = 0;
+  say(flashed ? NOTICE_RED "A flash bomb was used: the pact fails the quest"
+              : NOTICE_RED "A trap was set: the pact fails the quest");
+  run_out();
+}
+
 /* Whether Hunted keeps monsters out of `area`, Base Camp: elite.c's chase asks. */
 int rf_pact_safe_area(u32 area) {
   u16 camp;

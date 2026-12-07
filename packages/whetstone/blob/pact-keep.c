@@ -165,7 +165,9 @@ static void refuse_combine(u8 *q) {
   sound(SOUND_REFUSED);
 }
 
-/* The gathering pacts, every quest frame once the others have had their say (Glass's and Frail's caps). */
+static void watch_items(u8 *q, u8 *hunter);
+
+/* The gathering pacts and the item pacts, every quest frame once the others have had their say (Glass's and Frail's caps). */
 static void keep_gathering(u8 *q) {
   if (no_combine) refuse_combine(q);
   u8 *hunter = *(u8 **)(q + HUD_HUNTER);
@@ -176,6 +178,7 @@ static void keep_gathering(u8 *q) {
   if (quota_on && !under_way && !quota_judged) judge_quota(q);
   if (!save || !hunter || !under_way) return;
   if (fumble) fumbles(q, hunter);
+  if (no_flash || no_traps) watch_items(q, hunter);
 }
 
 /* Sharpness held at the top of the colour under `below` (Dull and Broken blade). */
@@ -273,6 +276,8 @@ static void seal(u8 *q) {
       toast(TOAST_COUNT, 0, 120);
       break;
     case FUMBLE: fumble = 1; break;
+    case NO_FLASH: no_flash = 1; break;
+    case NO_TRAPS: no_traps = 1; break;
     case NO_COMBINE: no_combine = 1; break;
     case GLASS: one_cart = 1; break;
     case EXHAUSTED: {

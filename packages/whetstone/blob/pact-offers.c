@@ -241,6 +241,8 @@ static void forget(void) {
   sealed = counted = 0;
   winded = down = 0;
   quota_on = quota_judged = fumble = no_combine = 0;
+  no_flash = no_traps = 0;
+  for (u32 k = 0; k < FLASH_ITEMS + TRAP_ITEMS; k++) item_seen[k] = -1;
   gathers = 0;
   hp_seen = -1;
   fumble_wait = 0;
@@ -289,10 +291,15 @@ static void new_quest(u8 *q, u8 *header) {
   level = rf_pact_levels[band * LEVEL_STARS + stars];
   tie_quest(header);
   find_had();
-  kinds = (u16)kinds_of(header);
+  kinds = kinds_of(header);
   u8 *hunter = *(u8 **)(q + HUD_HUNTER);
   /* Not where the hunter can't be read yet: sealed, it would pay with the pouch kept. */
   if (valid(hunter) && save && pouch_items() && live_pouch(hunter)) kinds |= NEEDS_POUCH;
+  /* No Flash and No Traps watch the hunter's copy, so only where it's found, and holds one to give up. */
+  if (valid(hunter) && (kinds & NEEDS_LARGE) && live_pouch(hunter)) {
+    if (held_of((const u16 *)(hunter + HUNTER_POUCH), flash_items, FLASH_ITEMS)) kinds |= NEEDS_FLASH;
+    if (held_of((const u16 *)(hunter + HUNTER_POUCH), trap_items, TRAP_ITEMS)) kinds |= NEEDS_TRAPS;
+  }
   if (valid(hunter) && blade(hunter)) {
     const s32 max = *(s16 *)(hunter + SHARPNESS_MAX);
     const u32 best = colour(hunter, max);

@@ -325,6 +325,19 @@ static u32 pouch_items(void) {
 /* The filled slots the HUD's copy must match for Lost pouch to change it. */
 #define BAR_MATCH 3
 
+static u32 held_in(const u16 *p, u32 item);
+
+/* Flash bombs (and the supply box's), and traps (pitfall, shock, and theirs). */
+static const u16 flash_items[] = {65, 869};
+static const u16 trap_items[] = {78, 79, 868, 871};
+
+/* How many of `items` the pouch holds. */
+static u32 held_of(const u16 *pouch, const u16 *items, u32 n) {
+  u32 total = 0;
+  for (u32 i = 0; i < n; i++) total += held_in(pouch, items[i]);
+  return total;
+}
+
 static u32 rank_band(u8 *header);
 static u32 kinds_of(u8 *header) {
   u32 k = NEEDS_TIME;
