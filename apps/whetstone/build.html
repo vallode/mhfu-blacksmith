@@ -108,19 +108,21 @@
         <p class="intro">Check your choices, then patch. Select a step to change it.</p>
         <dl class="summary" id="summary"></dl>
 
-        <h3 class="subheading">Share</h3>
-        <label class="field">
-          <span class="label">Settings string</span>
-          <textarea id="share" class="text-input" rows="3" readonly></textarea>
-          <span class="note"
-            >Every mod in one line. Load it in the Preset step to get the same disc again.</span
-          >
-        </label>
-        <div class="row">
-          <button type="button" class="button" id="copy">Copy</button>
-          <button type="button" class="button" id="export">Save settings file</button>
+        <div id="share-block">
+          <h3 class="subheading">Share</h3>
+          <label class="field">
+            <span class="label">Settings string</span>
+            <textarea id="share" class="text-input" rows="3" readonly></textarea>
+            <span class="note"
+              >Every mod in one line. Load it in the Preset step to get the same disc again.</span
+            >
+          </label>
+          <div class="row">
+            <button type="button" class="button" id="copy">Copy</button>
+            <button type="button" class="button" id="export">Save settings file</button>
+          </div>
+          <p class="status" id="copy-status" role="status"></p>
         </div>
-        <p class="status" id="copy-status" role="status"></p>
 
         <div class="go">
           <button type="button" class="button primary" id="run">

@@ -7,6 +7,7 @@ import {
   encodeWhetstoneSettings,
 } from "whetstone/src/settings.js";
 import {
+  EVERYTHING_ON,
   IN_GAME_SECTIONS,
   OPTION_STEPS,
   PAGE_OPTIONS,
@@ -57,8 +58,8 @@ test("the camera and HUD are left to the game: the page shows none, and settings
 
 test("Recommended turns on every mod the page offers, and the harder monsters", () => {
   const recommended = presetSettings(PRESETS.find((p) => p.name === "Recommended")!);
-  // How the hunter looks, what the player needs to see and a shortcut that empties the farm are
-  // their own calls, not mods to recommend.
+  // How the hunter looks, what the player needs to see and when the village moves on are their
+  // own calls, not mods to recommend.
   const preferences = new Set<string>([
     "hunter.hideHelmet",
     "hunter.leftHanded",
@@ -92,4 +93,15 @@ test("the presets are all different, so the page can tell which one the settings
   const strings = PRESETS.map((p) => encodeWhetstoneSettings(presetSettings(p)));
   assert.equal(new Set(strings).size, PRESETS.length);
   for (const s of strings) assert.match(s, /^WS/);
+});
+
+test("with no toggles on the page, every mod is on and the in-game options keep their defaults", () => {
+  const defaults = defaultWhetstoneSettings();
+  for (const o of WHETSTONE_OPTIONS.filter((o) => o.type.kind === "boolean")) {
+    assert.equal(EVERYTHING_ON[o.key], o.inGame ? defaults[o.key] : true, o.key);
+  }
+  for (const o of WHETSTONE_OPTIONS.filter((o) => o.inGame)) {
+    assert.equal(EVERYTHING_ON[o.key], defaults[o.key], o.key);
+  }
+  assert.equal(EVERYTHING_ON["monsterAi.aggression"], "more");
 });
