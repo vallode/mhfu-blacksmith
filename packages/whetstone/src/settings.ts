@@ -670,7 +670,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     key: "house.bedCycle",
     section: "House",
     label: "Resting moves the village on",
-    help: "Resting in your house's bed moves the village on as clearing a quest does: the Peddling Granny's stock, who is about in town and the farm's spots change, so you needn't take a gathering quest and turn in its ticket. Anything left on the farm is lost when its spots are restocked: empty it first.",
+    help: "Resting in your house's bed moves the village on as clearing a quest does: the Peddling Granny's stock, who is about in town and the farm's spots are restocked, so you needn't take a gathering quest and turn in its ticket.",
     type: { kind: "boolean" },
     default: false,
   },

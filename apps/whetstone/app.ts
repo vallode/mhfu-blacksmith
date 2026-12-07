@@ -24,10 +24,12 @@ import {
 import { WHETSTONE_VERSION, formatWhetstoneVersion } from "whetstone/src/version.js";
 import type { Request, Response, Segment } from "./protocol.js";
 import {
+  EVERYTHING_ON,
   OPTION_STEPS,
   PAGE_OPTIONS,
   PRESETS,
   SECTION_ICONS,
+  SHOW_OPTIONS,
   pageSettings,
   presetSettings,
   type Preset,
@@ -40,8 +42,12 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getEleme
 
 const STEPS: Step[] = [
   { id: "game", title: "Your game", icon: "binoculars" },
-  { id: "start", title: "Preset", icon: "star", tint: "var(--color-gem-yellow)" },
-  ...OPTION_STEPS,
+  ...(SHOW_OPTIONS
+    ? [
+        { id: "start", title: "Preset", icon: "star", tint: "var(--color-gem-yellow)" },
+        ...OPTION_STEPS,
+      ]
+    : []),
   { id: "review", title: "Review", icon: "ticket", tint: "var(--color-parchment)" },
   { id: "run", title: "Patch", icon: "max" },
 ];
@@ -185,6 +191,10 @@ function save(): void {
 /** The settings the player had last time, or on a first visit the first preset's. */
 function restore(): void {
   settings = presetSettings(PRESETS[0]!);
+  if (!SHOW_OPTIONS) {
+    settings = EVERYTHING_ON;
+    return;
+  }
   try {
     const stored = JSON.parse(localStorage.getItem(STORE) ?? "{}") as {
       settings?: Record<string, unknown>;
@@ -508,6 +518,16 @@ function renderSummary(preset: Preset | undefined): void {
       off: !iso,
     },
   ]);
+  if (!SHOW_OPTIONS) {
+    $("summary").replaceChildren(...groups);
+    const all = el(
+      "dd",
+      {},
+      "Every mod is on. Camera, HUD and accessibility are switched in game.",
+    );
+    $("summary").append(el("div", { class: "summary-group" }, all));
+    return;
+  }
   group(byId("start"), [{ text: `Preset: ${preset ? preset.name : "none (custom settings)"}` }]);
   for (const step of OPTION_STEPS) {
     const lines: { text: string; off?: boolean }[] = [];
@@ -776,6 +796,7 @@ async function run(dryRun: boolean): Promise<void> {
 
 function init(): void {
   restore();
+  if (!SHOW_OPTIONS) $("share-block").hidden = true;
   buildOptionPanels();
   buildPresets();
   droppable();
