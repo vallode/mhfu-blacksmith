@@ -601,7 +601,7 @@ export const weightOf = (o: { penalty: string }) =>
     ? 4
     : /\+30%|No supply|Weary|Brittle|^Solo/.test(o.penalty)
       ? 1
-      : /\+100%|One cart|twice|at once/.test(o.penalty)
+      : /\+100%|One cart|twice|at once|^Dry/.test(o.penalty)
         ? 3
         : 2;
 

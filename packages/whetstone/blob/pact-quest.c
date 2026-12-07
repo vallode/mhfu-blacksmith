@@ -391,6 +391,7 @@ static u32 kinds_of(u8 *header) {
 }
 
 static int find_break(u8 *q);
+static int has_healing(u8 *header);
 static const char *penalty_name(u32 p);
 
 static u32 rank_band(u8 *header) {

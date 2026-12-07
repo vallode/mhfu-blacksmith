@@ -62,6 +62,70 @@ static void toast(u32 kind, u32 item, u32 frames) {
 }
 
 /*
+ * Dry: Potions of every kind, Herbs and Lifepowder. At the seal they go to
+ * the item box as Lost pouch's do; what the box has no room for stays, as
+ * much as there was in that slot (dry_keep), and no more. After it, whatever
+ * the hunter picks up or is handed from the supply box is gone as soon as
+ * it's in the pouch, with a notice.
+ */
+static const u16 healing[] = {7, 8, 31, 32, 37, 163, 870};
+static int is_healing(u32 item) {
+  for (u32 k = 0; k < sizeof healing / sizeof healing[0]; k++) {
+    if (healing[k] == item) return 1;
+  }
+  return 0;
+}
+static u16 dry_last; /* the item the sweep last deleted this frame, for the notice */
+/* The pouch `p`'s healing items beyond what stayed at the seal, gone. */
+static void dry_slots(u16 *p) {
+  for (u32 k = 0; k < POUCH_SLOTS * 2; k += 2) {
+    if (!is_healing(p[k])) continue;
+    if (p[k] == dry_keep[k] && dry_keep[k + 1]) {
+      if (p[k + 1] <= dry_keep[k + 1]) continue;
+      dry_last = p[k];
+      p[k + 1] = dry_keep[k + 1];
+      continue;
+    }
+    dry_last = p[k];
+    p[k] = p[k + 1] = 0;
+  }
+}
+static void dry_seal(u8 *q, u8 *hunter) {
+  u16 *live = live_pouch(hunter); /* there: seal() checked */
+  u16 *bar = (u16 *)(q + HUD_POUCH);
+  dry_bar = pouch_items() >= BAR_MATCH && same_pouch(bar);
+  u16 *pouch = (u16 *)(save + SAVE_POUCH);
+  for (u32 k = 0; k < POUCH_SLOTS * 2; k += 2) {
+    if (!is_healing(pouch[k])) continue;
+    if (pouch[k + 1]) stash(pouch + k);
+    else pouch[k] = 0;
+    dry_keep[k] = pouch[k], dry_keep[k + 1] = pouch[k + 1];
+    live[k] = pouch[k], live[k + 1] = pouch[k + 1];
+    if (dry_bar) bar[k] = pouch[k], bar[k + 1] = pouch[k + 1];
+  }
+}
+static void dry_frame(u8 *q, u8 *hunter) {
+  dry_last = 0;
+  dry_slots((u16 *)(save + SAVE_POUCH));
+  dry_slots((u16 *)(hunter + HUNTER_POUCH));
+  if (dry_bar) dry_slots((u16 *)(q + HUD_POUCH));
+  if (dry_last) toast(TOAST_DRY, dry_last, 60);
+}
+
+/* Whether the pouch, or the quest's supply box, has a healing item (Dry's cost). */
+static int has_healing(u8 *header) {
+  const u16 *pouch = (const u16 *)(save + SAVE_POUCH);
+  for (u32 k = 0; k < POUCH_SLOTS * 2; k += 2) {
+    if (pouch[k + 1] && is_healing(pouch[k])) return 1;
+  }
+  u16 *sup = supplies(header);
+  for (u32 k = 0; sup && k < MAX_SUPPLIES && sup[0]; k++, sup += 2) {
+    if (is_healing(sup[0])) return 1;
+  }
+  return 0;
+}
+
+/*
  * One of the pouch's slot `s` gone: from the save's pouch, the hunter's
  * copy where it holds the same item, and the item bar's where it holds the
  * same slot (as lose_pouch).
@@ -304,7 +368,7 @@ static void seal(u8 *q) {
      */
     if ((penalty[offer[k].penalty].needs & NEEDS_BLADE) && hunter && !blade(hunter)) continue;
     /* Nor Lost pouch's, where the pouch the game uses isn't the one that was offered for. */
-    if (offer[k].penalty == LOST_POUCH && !live_pouch(hunter)) continue;
+    if ((offer[k].penalty == LOST_POUCH || offer[k].penalty == DRY) && !live_pouch(hunter)) continue;
     /* The gunner pacts on a hunter who isn't a bowgunner: neither. Light pack and No rapid fire need the hunter's pouch. */
     if (offer[k].penalty == LIGHT_PACK || offer[k].penalty == JAMMED || offer[k].penalty == NO_SHOTS) {
       if (hunter && !bowgun(hunter)) continue;
@@ -369,6 +433,10 @@ static void seal(u8 *q) {
       toast(TOAST_COUNT, 0, 120);
       break;
     case FUMBLE: fumble = 1; break;
+    case DRY:
+      dry_seal(q, hunter);
+      dry = 1;
+      break;
     case NO_FLASH: no_flash = 1; break;
     case NO_TRAPS: no_traps = 1; break;
     case NO_COMBINE: no_combine = 1; break;
@@ -525,6 +593,7 @@ static void keep(u8 *q) {
     clamp(hunter, HP, 50);
     clamp(hunter, HP_RED, 50);
   }
+  if (dry && save && !q[Q_STATE]) dry_frame(q, hunter);
   if (jammed) jam_frame(hunter);
   if (no_shots && save && !q[Q_STATE]) no_shots_frame(q, hunter);
   if (weary) {

@@ -7,6 +7,7 @@ import {
   HUNTER,
   REWARD_BOX,
   POUCH,
+  ITEM_BOX,
   HUNTER_POUCH,
   quest,
   Quest,
@@ -166,6 +167,126 @@ test("Butterfingers: a hit drops a find; never what was carried in, nor at a scr
   assert.deepEqual(finds(), [2, 2]);
   assert.equal(q.cpu.u16(POUCH + 2), 10, "the Potions stay");
 });
+const DRY_HUD_POUCH = HUD - 0x9a;
+/** A quest on which Dry is offered, its pouch (in the save, the hunter's copy and the item bar's) as given. */
+function dryQuest(pouch: number[], box: number[] = []) {
+  const q = quest();
+  q.cpu.load(POUCH, pouch);
+  q.cpu.load(HUNTER_POUCH, pouch);
+  pouch.forEach((v, k) => {
+    q.cpu.setU16(DRY_HUD_POUCH + k * 4, v & 0xffff);
+    q.cpu.setU16(DRY_HUD_POUCH + k * 4 + 2, v >>> 16);
+  });
+  q.cpu.load(ITEM_BOX, box);
+  return questOffering(penalty(/^Dry/), 1, "hunt", q).q;
+}
+// Potion (7) x10, Antidote (3) x2, Herb (163) x5, Lifepowder (37) x3, Whetstone (5) x4.
+const DRY_POUCH = [0x000a_0007, 0x0002_0003, 0x0005_00a3, 0x0003_0025, 0x0004_0005];
+
+test("Dry: healing items go to the box at the seal, and none stay in the pouch after", () => {
+  const dry = penalty(/^Dry/);
+  const q = dryQuest(DRY_POUCH, [0x0005_0007]);
+  take(q, dry);
+  const left = [0, 0x0002_0003, 0, 0, 0x0004_0005];
+  for (const at of [POUCH, HUNTER_POUCH]) {
+    assert.deepEqual(
+      left.map((_, k) => q.cpu.u32(at + k * 4)),
+      left,
+      at.toString(16),
+    );
+  }
+  assert.deepEqual(
+    left.map((_, k) => q.cpu.u16(DRY_HUD_POUCH + k * 4)),
+    [0, 3, 0, 0, 5],
+    "the item bar's copy follows",
+  );
+  const box = (k: number) => [q.cpu.u16(ITEM_BOX + k * 4), q.cpu.u16(ITEM_BOX + k * 4 + 2)];
+  assert.deepEqual(
+    [box(0), box(1), box(2)],
+    [
+      [7, 15],
+      [163, 5],
+      [37, 3],
+    ],
+  );
+  // A herb picked up on the way, or handed out from the supply box: gone the next frame, with a notice.
+  q.cpu.setU32(HUNTER_POUCH + 4 * 5, 0x0001_00a3);
+  q.cpu.setU32(POUCH + 4 * 5, 0x0001_00a3);
+  const lines = q.frame();
+  assert.equal(q.cpu.u32(HUNTER_POUCH + 4 * 5), 0);
+  assert.equal(q.cpu.u32(POUCH + 4 * 5), 0);
+  assert.equal(q.cpu.u32(HUNTER_POUCH + 4 * 1), 0x0002_0003, "other items stay");
+  assert.ok(lines.includes("Dry: no healing items"));
+  assert.ok(
+    q.icons().some((i) => i[0] === 163),
+    "with the herb's icon",
+  );
+  // Once the quest is completed, nothing is taken.
+  q.cpu.setU8(QUEST, 1);
+  q.cpu.setU32(HUNTER_POUCH + 4 * 5, 0x0001_00a3);
+  q.frame();
+  assert.equal(q.cpu.u32(HUNTER_POUCH + 4 * 5), 0x0001_00a3);
+});
+
+test("Dry: what the item box has no room for stays, as much as there was and no more", () => {
+  const dry = penalty(/^Dry/);
+  // A full box: 99 Antidotes (item 3) in every slot but one of 95 Potions (item 7).
+  const box = Array.from({ length: 1000 }, (_, k) => (k ? 0x0063_0003 : 0x005f_0007));
+  const q = dryQuest(DRY_POUCH, box);
+  take(q, dry);
+  // 4 Potions fit the stack; 6 stay, and the herbs and Lifepowder with them.
+  const want = [0x0006_0007, 0x0002_0003, 0x0005_00a3, 0x0003_0025, 0x0004_0005];
+  for (const at of [POUCH, HUNTER_POUCH]) {
+    assert.deepEqual(
+      want.map((_, k) => q.cpu.u32(at + k * 4)),
+      want,
+    );
+  }
+  // More Potions picked up on the same stack: back down to what stayed. Fewer (a drink) is left alone.
+  q.cpu.setU16(HUNTER_POUCH + 2, 9);
+  q.frame();
+  assert.equal(q.cpu.u16(HUNTER_POUCH + 2), 6);
+  q.cpu.setU16(HUNTER_POUCH + 2, 4);
+  q.frame();
+  assert.equal(q.cpu.u16(HUNTER_POUCH + 2), 4);
+  // A new stack elsewhere isn't what stayed.
+  q.cpu.setU32(HUNTER_POUCH + 4 * 5, 0x0002_0007);
+  q.frame();
+  assert.equal(q.cpu.u32(HUNTER_POUCH + 4 * 5), 0);
+});
+
+test("Dry isn't offered with an empty pouch, a pouch without healing items, or a pouch copy that differs", () => {
+  const never = (q: Quest) => {
+    for (let n = 1; n < 300; n++) {
+      assert.ok(!next(q, n).some(penalty(/^Dry/)), `offered at ${n}`);
+    }
+  };
+  never(quest());
+  const bare = quest();
+  bare.cpu.load(POUCH, [0x0002_0003, 0x0004_0005]);
+  bare.cpu.load(HUNTER_POUCH, [0x0002_0003, 0x0004_0005]);
+  never(bare);
+  const odd = quest();
+  odd.cpu.load(POUCH, DRY_POUCH);
+  odd.cpu.load(HUNTER_POUCH, [0x0001_0001]);
+  never(odd);
+});
+
+test("Dry: sealing with no pact taken, or with the pouch copy changed since, leaves the healing items", () => {
+  const dry = penalty(/^Dry/);
+  const q = dryQuest(DRY_POUCH);
+  take(q, () => false);
+  q.frame();
+  assert.equal(q.cpu.u32(HUNTER_POUCH), 0x000a_0007);
+  const r = dryQuest(DRY_POUCH);
+  // The hunter's copy differs when the pact is sealed: it neither holds nor pays.
+  r.cpu.setU16(HUNTER_POUCH + 2, 9);
+  take(r, dry);
+  r.frame();
+  assert.equal(r.cpu.u16(HUNTER_POUCH + 2), 9);
+  assert.equal(r.cpu.u16(POUCH + 2), 10);
+});
+
 /** A hunt whose offers include `re`, with `held` (pouch words) carried in both pouches. */
 function carrying(re: RegExp, held: number[]) {
   const q = quest();

@@ -338,6 +338,7 @@ enum {
   BREAK,
   QUOTA,
   FUMBLE,
+  DRY,
   FRENZY,
   FRENZY2,
   NO_FLASH,
@@ -378,6 +379,7 @@ enum {
 #define NEEDS_RAGE 16384  /* a large monster of a species that enrages */
 #define NEEDS_FLASH 65536 /* a large monster, and a flash bomb in the pouch */
 #define NEEDS_TRAPS 131072 /* a large monster, and a trap in the pouch */
+#define NEEDS_BAG 32768   /* the hunter's own copy of the pouch is found and holds something, and a healing item is to be had (u16 from here on) */
 
 /* A bowgunner (u32 from here on; the hunter's weapon kind is 6). */
 #define NEEDS_CLIP 0x40000  /* a clip of more than one shot loaded */
@@ -423,6 +425,7 @@ static const struct {
     {"", 2, 11, NEEDS_BREAK}, /* named for its part (penalty_name) */
     {"Quota: gathers, or no pay", 2, 12, NEEDS_QUOTA}, /* put_penalty() writes the number in */
     {"Butterfingers: a hit drops a find", 2, 13, NEEDS_GATHER},
+    {"Dry: no healing items", 3, 19, NEEDS_BAG},
     {"Frenzied: rage comes sooner", 2, 15, NEEDS_RAGE},
     {"Frenzied: rage comes at once", 3, 15, NEEDS_RAGE},
     {"No Flash: a flash bomb fails", 2, 16, NEEDS_LARGE | NEEDS_FLASH},
@@ -604,6 +607,9 @@ static u32 rapid_was;         /* and what they were */
 #define TRAP_ITEMS 4
 static u8 no_flash, no_traps;
 static s16 item_seen[FLASH_ITEMS + TRAP_ITEMS]; /* each item's count last frame; -1 not yet read */
+/* Per pouch slot, item and amount: what stayed at the seal because the item box was full. */
+static u16 dry_keep[POUCH_SLOTS * 2];
+static u8 dry, dry_bar; /* Dry: no healing items in the pouch; the item bar's copy is found too */
 #define COMRADE_SLOTS 3
 static u8 *benched[COMRADE_SLOTS]; /* Solo: the Comrades' units, kept home (keep_home) */
 static u16 gathers;
@@ -615,7 +621,7 @@ static u8 fumble_wait;            /* frames until a hit drops another find */
 /* The pouch at the seal: a find is what it holds more of now. */
 static u16 sealed_pouch[POUCH_SLOTS * 2];
 /* A small strip at the top, for what a gathering pact just did. */
-enum { TOAST_COUNT = 1, TOAST_MET, TOAST_MISSED, TOAST_DROPPED };
+enum { TOAST_COUNT = 1, TOAST_MET, TOAST_MISSED, TOAST_DROPPED, TOAST_DRY };
 static u8 toast_kind, toast_frames;
 static u16 toast_item;
 static u8 tally_due; /* Quota's tally (or its "met"), held back while a drop shows: its kind */

@@ -337,9 +337,10 @@ static void toast_strip(u8 *q, u8 *printer) {
     break;
   case TOAST_MET: put(C_YELLOW "Quota met"); break;
   case TOAST_MISSED: put(C_SOFT_RED "Quota missed: no pay"); break;
+  case TOAST_DRY: put(C_SOFT_RED "Dry: no healing items"); break;
   default: put(C_SOFT_RED "Butterfingers: dropped"); break;
   }
-  const int icon = toast_kind == TOAST_DROPPED;
+  const int icon = toast_kind == TOAST_DROPPED || toast_kind == TOAST_DRY;
   const s32 tw = (s32)(columns() * COLUMN), w = tw + 24 + (icon ? TOAST_ICON + 4 : 0);
   const s32 x = SCREEN_W / 2 - w / 2;
   if (rf_ratio_middle) rf_ratio_middle();

@@ -35,6 +35,7 @@ import {
   JACKPOT_REWARDS,
   PERK,
   left,
+  HUNTER_POUCH,
 } from "./pact-harness.js";
 
 /** The save's Whetstone data (rf.h's RF_SAVE_DATA), its pact milestones and the Guild Points. */
@@ -252,6 +253,8 @@ test("Second Look on a gunner's gathering quest: the same penalty with another r
     // Its reward table gives the pool's three ores, so each card has an item it could pay.
     q.cpu.setU32(HEADER + 0x0c, 0x680);
     q.cpu.load(HEADER + 0x680, [0x0003_8000, 0x6a0, 0x0000_ffff]);
+    // A pouch copy that isn't the save's: Dry isn't offered, so only three penalties fit.
+    q.cpu.load(HUNTER_POUCH, [0x0001_0001]);
     const ores = [0, 1, 2].flatMap((g) => [33, POOL[0]![g]![0]!.id, 1]);
     [...ores, 0xffff].forEach((v, k) => q.cpu.setU16(HEADER + 0x6a0 + k * 2, v));
     q.settle();
