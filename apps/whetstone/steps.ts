@@ -164,6 +164,24 @@ export const PRESETS: readonly Preset[] = [
   },
 ];
 
+/**
+ * Whether the builder shows the option steps, presets and shared settings. It
+ * doesn't for now: every disc gets `EVERYTHING_ON`, and the player switches
+ * the camera, HUD, left-handed and accessibility options in game. Set it to
+ * true to bring the toggles back.
+ */
+export const SHOW_OPTIONS = false;
+
 export function presetSettings(preset: Preset): WhetstoneSettings {
   return applyWhetstoneSettings(defaultWhetstoneSettings(), preset.changes);
 }
+
+/**
+ * Every mod on: the Recommended preset, and the shortcuts it leaves to the
+ * player's own call. The in-game options (camera, HUD, left-handed,
+ * accessibility) keep their defaults, as the player switches those in game.
+ */
+export const EVERYTHING_ON: WhetstoneSettings = applyWhetstoneSettings(
+  presetSettings(PRESETS[0]!),
+  { "house.bedCycle": true },
+);

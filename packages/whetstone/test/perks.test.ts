@@ -98,7 +98,7 @@ const BONDED = SAVE + 0x666e0 + 2048;
 /** `struct rf_save_data`'s perks (`blob/rf.h`): a bit per perk owned. */
 const PERKS = SAVE + 0x666e0 + 0x7c4;
 /** The regions whose fog has lifted: a bit a region (blob/rf.h, regions_seen). */
-const REGIONS_SEEN = SAVE + 0x666e0 + 2738;
+const REGIONS_SEEN = SAVE + 0x666e0 + 3010;
 /** Its pact milestones, after the gates' counters. */
 const PACT_MARKS = SAVE + 0x666e0 + 0x7fc;
 const PACT_JACKPOTS = PACT_MARKS + 2;

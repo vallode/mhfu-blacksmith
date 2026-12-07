@@ -288,6 +288,20 @@ What it found (`lobby_task.ovl`, EU addresses):
   that roll when the bubble is asked for, with the same odds, and sets the
   flag the talk then follows.
 
+## Rename Felyne Comrades
+
+`house.renameComrades`: in the Comrade list (Comrade Board, Active/Reserve,
+SelComrade), SELECT on a Comrade whose Fondness is full opens the game's
+keyboard, for up to 12 characters. An empty name gives the game's own back. A
+dismissed Comrade's name goes with it. It's blob code (`blob/felyne-rename.c`);
+`src/patches/felyne-rename.ts` has what it found in the game.
+
+Names are kept in Whetstone's save data by the record's name byte. The town
+looks every Comrade's name up in its text file, so the blob points that one
+message at the new name. Another hunter's Guild Card showing a Comrade with the
+same original name shows yours on your screen, and theirs shows your Comrade's
+original name.
+
 ## Peddler's strap colors
 
 `village.peddlerStraps`: the straps of the Peddling Granny's backpack are a
@@ -383,8 +397,8 @@ ticket
 (`blob/stay-in-bed.c`, which it shares with
 [Stay in bed](#stay-in-bed); `src/patches/stay-in-bed.ts`). It rolls once,
 when the bed's save dialogs are done and the game would stand the hunter up,
-with or without Stay in bed. The farm's restock writes over whatever is left
-in its spots, as after a quest, so harvest first. If a disc's quest end isn't
+with or without Stay in bed. The farm's spots are refilled, as after a
+quest. If a disc's quest end isn't
 found, Stay in bed still goes in and the log says the cycle didn't.
 
 What it found (`game_task.ovl`, EU addresses):

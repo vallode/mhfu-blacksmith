@@ -141,6 +141,47 @@ export interface ItemSets {
   patch: (lobbyTask: Buffer) => void;
 }
 
+/** The game's keyboard (`blob/keyboard.h`'s externs), as a town name's edit uses it, or why not. */
+export function findKeyboard(
+  lobbyTask: LoadedOverlay,
+  vanillaEboot: Buffer,
+): Record<string, number> | string {
+  const segment = codeSegment(vanillaEboot);
+  if (!segment) return "the EBOOT isn't an ELF";
+  const { reader, loadBase: base } = lobbyTask.ovl;
+  const code = reader.buf;
+  const at = (vaddr: number) =>
+    vaddr >= base && vaddr + 4 <= base + code.length ? code.readUInt32LE(vaddr - base) : 0;
+  // null is a jal.
+  let edit = 0;
+  for (let pc = base; pc + 0x20 <= base + code.length && !edit; pc += 4) {
+    if (
+      KEYBOARD_WORDS.every((w, k) =>
+        w == null ? op(at(pc + k * 4)) === 3 : (k ? at(pc + k * 4) : maskImmediates(at(pc))) === w,
+      ) &&
+      op(at(pc - 12)) === 0x0f &&
+      rt(at(pc - 12)) === 2
+    ) {
+      edit = pc;
+    }
+  }
+  if (!edit) return "this game's keyboard call wasn't found";
+  const keyboard = jumpTarget(at(edit + 16), edit + 16);
+  let busy = -1;
+  for (let pc = edit + 24; pc < edit + 0x60 && busy < 0; pc += 4) {
+    if (maskImmediates(at(pc)) === KEYBOARD_BUSY && at(pc - 4) === at(edit) - 0x00020000) {
+      busy = at(pc) & 0xffff;
+    }
+  }
+  const inEboot = keyboard >= segment.vaddr && keyboard < segment.vaddr + segment.size;
+  if (busy < 0 || !inEboot) return "this game's keyboard call doesn't match";
+  return {
+    rf_keyboard: keyboard,
+    rf_keyboard_object: luiLwAddress(at(edit - 12), at(edit)),
+    rf_keyboard_busy: busy,
+  };
+}
+
 /** The Item Box menu's sites, the blob's externs and the changes, or why they can't be found. */
 export function prepareItemSets(
   vanillaEboot: Buffer,
@@ -395,21 +436,8 @@ export function prepareItemSets(
     return "this EBOOT's item icon code doesn't match";
   }
 
-  // The game's keyboard, as a town name's edit opens it and waits for it.
-  const edits = find(KEYBOARD_WORDS).filter(
-    (pc) => op(at(pc - 12)) === 0x0f && rt(at(pc - 12)) === 2,
-  );
-  const edit = edits[0];
-  if (edit == null) return "this game's keyboard call wasn't found";
-  const keyboard = jumpTarget(at(edit + 16), edit + 16);
-  const keyboardObject = luiLwAddress(at(edit - 12), at(edit));
-  let keyboardBusy = -1;
-  for (let pc = edit + 24; pc < edit + 0x60 && keyboardBusy < 0; pc += 4) {
-    if (maskImmediates(at(pc)) === KEYBOARD_BUSY && at(pc - 4) === at(edit) - 0x00020000) {
-      keyboardBusy = at(pc) & 0xffff;
-    }
-  }
-  if (keyboardBusy < 0 || !ebootAt(keyboard)) return "this game's keyboard call doesn't match";
+  const keyboard = findKeyboard(lobbyTask, vanillaEboot);
+  if (typeof keyboard === "string") return keyboard;
 
   const branchTo = (from: number, to: number, w: number) =>
     ((w & 0xffff0000) | (((to - (from + 4)) >> 2) & 0xffff)) >>> 0;
@@ -434,9 +462,7 @@ export function prepareItemSets(
       rf_item_bar: barCall,
       rf_sound: sound,
       rf_sound_object: soundObject,
-      rf_keyboard: keyboard,
-      rf_keyboard_object: keyboardObject,
-      rf_keyboard_busy: keyboardBusy,
+      ...keyboard,
     },
     calls: [
       { call: label, target: jumpTarget(ebootAt(label), label), site: "rf_item_sets_label_site" },

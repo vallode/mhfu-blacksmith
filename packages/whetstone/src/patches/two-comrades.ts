@@ -191,6 +191,14 @@ const call = (code: Code, pc: number): LoaderCall => ({
   ...(code.overlay && { overlay: code.overlay }),
 });
 
+/** The global holding the unit manager (`rf_comrades_units`), found in the quest load, or null. */
+export function findUnitManager(gameTask: LoadedOverlay): number | null {
+  const task = overlayCode(gameTask);
+  const spawn = find(task, SPAWN_SIGNATURE);
+  if (spawn === null) return null;
+  return luiLwAddress(at(task, spawn + SPAWN_UNITS_LUI * 4), at(task, spawn + SPAWN_UNITS_LW * 4));
+}
+
 /** The game's calls and addresses on this disc, or why not. */
 export function prepareTwoComrades(
   game: Pick<GameData, "eboot" | "gameTask" | "gameSub">,

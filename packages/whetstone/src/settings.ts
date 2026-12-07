@@ -78,6 +78,7 @@ export interface WhetstoneSettings {
   "house.bedCycle": boolean;
   "village.saveAnywhere": boolean;
   "house.chefBubbles": boolean;
+  "house.renameComrades": boolean;
   "smithy.merchantGear": boolean;
   "monsterList.bestiary": boolean;
   "boot.skip": "normal" | "title" | "village";
@@ -670,7 +671,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     key: "house.bedCycle",
     section: "House",
     label: "Resting moves the village on",
-    help: "Resting in your house's bed moves the village on as clearing a quest does: the Peddling Granny's stock, who is about in town and the farm's spots change, so you needn't take a gathering quest and turn in its ticket. Anything left on the farm is lost when its spots are restocked: empty it first.",
+    help: "Resting in your house's bed moves the village on as clearing a quest does: the Peddling Granny's stock, who is about in town and the farm's spots are restocked, so you needn't take a gathering quest and turn in its ticket.",
     type: { kind: "boolean" },
     default: false,
   },
@@ -687,6 +688,14 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     section: "House",
     label: "Chef present bubbles",
     help: "A Felyne Kitchen chef with a present for you has a speech bubble over them, as people in the village do when they have something for you.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "house.renameComrades",
+    section: "House",
+    label: "Rename Felyne Comrades",
+    help: "A Felyne Comrade whose Fondness is full can be renamed: press SELECT on it in the Comrade list. Clearing the name gives its own back.",
     type: { kind: "boolean" },
     default: true,
   },

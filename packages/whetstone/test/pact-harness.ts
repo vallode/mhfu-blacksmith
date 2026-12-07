@@ -30,6 +30,10 @@ export const QUEST = HUD + 0x1220;
 export const HEADER = 0x08a5c440;
 export const HUNTER = 0x090b3440;
 export const MANAGER = 0x09c10f20;
+/** The global holding the unit manager, its slot 1 (+0x10) the Comrade's unit, and a test unit. */
+export const UNITS = 0x08a70100;
+export const UNIT_MANAGER = 0x09c20000;
+export const COMRADE_UNIT = 0x09c30000;
 /** A test map's Base Camp, its first area. */
 export const CAMP = 21;
 export const PAD = 0x08b206dc;
@@ -80,7 +84,7 @@ export const LARGE = 77;
 /** The EBOOT's sharpness level function, and the test weapon's bar: red to 50, orange to 100 ... white to 400. */
 export const LEVEL_FN = 0x088dab94;
 export const CURVE = [50, 100, 150, 200, 250, 400, 400];
-export const SETTLE = 20;
+export const SETTLE = 2; // SETTLE_MIN in pact.c
 
 export const B = {
   start: 0x8,
@@ -122,6 +126,15 @@ export type Printed = { x: number; y: number; raw: string; text: string };
 /** What each frame printed, where, with its codes: by the lines `frame` returned. */
 export const PRINTED = new WeakMap<string[], Printed[]>();
 
+/** The game's rapid fire table, as findRapidFire gives it (EU's address): weapon 10 and 12 have some, 11 has none. */
+export const RAPID_FIRE = 0x08979488;
+export const RAPID_TABLE = [10, 5, 11, 0, 12, 0x100, 999, 0];
+let rapidFound = true;
+/** Whether the quests built next have the rapid fire table found. */
+export const setRapidFound = (found: boolean) => {
+  rapidFound = found;
+};
+
 /** The parts Break may ask for in the next quests built. */
 let partBreakList: PartBreak[] = [];
 /** The parts Break may ask for in the quests built next. */
@@ -154,6 +167,8 @@ export function quest(
     rf_pact_drops: drops,
     rf_pact_level_fn: encodeOptionalFn(levelFn),
     rf_pact_free_slot_fn: encodeOptionalFn(freeSlotFn),
+    rf_pact_units: encodeOptionalFn(UNITS),
+    rf_pact_rapid_fire: encodeOptionalFn(rapidFound ? RAPID_FIRE : null),
     rf_pact_cleared_fn: encodeOptionalFn(cleared ? CLEARED_FN : null),
     rf_pact_pause_fns: encodePause(pause ? PAUSE_SITES : null),
   });
@@ -282,6 +297,7 @@ export function quest(
   cpu.setU32(EXTERNS.rf_pad, PAD);
   cpu.setU32(EXTERNS.rf_sound_object, SOUND_OBJECT);
   cpu.setU32(EXTERNS.rf_monsters, MANAGER);
+  cpu.setU32(UNITS, UNIT_MANAGER); // its slots empty: no Comrade along
   cpu.setU8(EXTERNS.rf_em_chunks + LARGE * 0x1d0 + 0x14f, 1);
   cpu.setU32(HUD + 0x530, HUNTER);
   cpu.setU8(HUD + 0x534, 9);
@@ -297,6 +313,7 @@ export function quest(
   // The pouch, and the hunter's copy of it: 10 Potions (item 1).
   cpu.load(POUCH, [0x000a_0001]);
   cpu.load(HUNTER_POUCH, [0x000a_0001]);
+  cpu.load(RAPID_FIRE, RAPID_TABLE);
 
   /**
    * The quest: 50 minutes, 900z (300z a faint), 50 HRP, a supply box, Low

@@ -18,7 +18,7 @@
  * calls (rf_item_sets_run_site and rf_item_sets_draw_site) run and draw the
  * sets while the row is open, and go on to Sell's otherwise.
  */
-#include "rf.h"
+#include "keyboard.h"
 
 /* Found per disc (src/patches/item-sets.ts). */
 extern const u8 rf_item_sets_label_site[];
@@ -54,10 +54,6 @@ extern const u8 rf_window[]; /* window(hud, rect, text, alpha) */
 extern const u8 rf_box[];    /* box(hud, list, title, cursor, alpha, names) */
 extern u8 *const rf_printer[];
 extern const u8 rf_print[]; /* print(printer, x, y, format, ...) */
-/* keyboard(object, kind, title, text, out, out_chars, lines): the game's keyboard */
-extern const u8 rf_keyboard[];
-extern u8 *const rf_keyboard_object[];
-extern const u8 rf_keyboard_busy[]; /* the object's byte, 1 while the keyboard is up */
 
 /* The Item Box menu's object: its cursor, state (1 a row open) and the row's step. */
 #define CURSOR 0x36
@@ -85,11 +81,6 @@ extern const u8 rf_keyboard_busy[]; /* the object's byte, 1 while the keyboard i
 #define BUTTON_TRIANGLE 0x1000
 #define BUTTON_SQUARE 0x8000
 
-/* The keyboard: Latin letters (the kind the town's names use), one line. */
-#define KEYBOARD_LATIN 2
-#define KEYBOARD_PARAMS_DATA 0x34 /* SceUtilityOskParams: its SceUtilityOskData */
-#define KEYBOARD_DATA_RESULT 0x2c /* SceUtilityOskData: 2 when the text changed */
-#define KEYBOARD_CHANGED 2
 #define NAME_CHARS 12
 
 /* The game's sounds, as the Item Box's: a cursor move, a choice, back, refused, items moved. */
@@ -319,62 +310,21 @@ static int pouch_empty(void) {
   return 1;
 }
 
-/* UTF-8 into UCS-2, up to `chars` characters, then 0. */
-static void to_ucs2(u16 *out, const char *s, u32 chars) {
-  u32 n = 0;
-  while (*s && n < chars) {
-    const u8 c = (u8)*s++;
-    u32 u = c;
-    if (c >= 0xe0 && s[0] && s[1]) u = (c & 0xf) << 12 | (s[0] & 0x3f) << 6 | (s[1] & 0x3f), s += 2;
-    else if (c >= 0xc0 && s[0]) u = (c & 0x1f) << 6 | (s[0] & 0x3f), s += 1;
-    out[n++] = (u16)u;
-  }
-  out[n] = 0;
-}
-
-/* The keyboard's text as the set's name: UTF-8, without spaces at either end. */
-static void take_name(u32 set, const u16 *text) {
-  u32 first = 0, end = 0;
-  while (first < NAME_CHARS && text[first] == ' ') first++;
-  for (u32 k = first; k < NAME_CHARS && text[k]; k++) {
-    if (text[k] != ' ') end = k + 1;
-  }
-  char *p = set_name(set), *const last = p + RF_ITEM_SET_NAME - 1;
-  for (u32 k = first; k < end; k++) {
-    const u32 u = text[k];
-    const u32 bytes = u < 0x80 ? 1 : u < 0x800 ? 2 : 3;
-    if (u < 0x20 || p + bytes > last) break;
-    if (bytes == 1) *p++ = (char)u;
-    else if (bytes == 2) *p++ = (char)(0xc0 | u >> 6), *p++ = (char)(0x80 | (u & 0x3f));
-    else
-      *p++ = (char)(0xe0 | u >> 12), *p++ = (char)(0x80 | (u >> 6 & 0x3f)),
-      *p++ = (char)(0x80 | (u & 0x3f));
-  }
-  *p = 0;
-}
-
 /* Opens the keyboard on the set's name; 0 if the game's keyboard is busy or missing. */
 static int start_naming(u32 set) {
-  u8 *keyboard = *rf_keyboard_object;
-  if (!keyboard || keyboard[(u32)rf_keyboard_busy]) return 0;
   char heading[RF_ITEM_SET_NAME + 8];
   *name_of(copy(heading, set_name(set)[0] ? "Rename " : "Name "), set) = 0;
   to_ucs2(keyboard_title, heading, sizeof keyboard_title / 2 - 1);
   to_ucs2(keyboard_text, set_name(set), NAME_CHARS);
-  for (u32 k = 0; k <= NAME_CHARS; k++) keyboard_out[k] = 0;
-  rf_call8(rf_keyboard, (u32)keyboard, KEYBOARD_LATIN, (u32)keyboard_title, (u32)keyboard_text,
-           (u32)keyboard_out, NAME_CHARS + 1, 1, 0);
-  return 1;
+  return keyboard_open(keyboard_title, keyboard_text, keyboard_out, NAME_CHARS);
 }
 
 /* While the keyboard is up: when it's done, the name it gave, if it changed. */
 static void naming(void) {
-  u8 *keyboard = *rf_keyboard_object;
-  if (keyboard && keyboard[(u32)rf_keyboard_busy]) return;
+  if (keyboard_up()) return;
   view = LIST;
-  const u8 *data = keyboard ? *(u8 **)(keyboard + KEYBOARD_PARAMS_DATA) : 0;
-  if (!data || *(const s32 *)(data + KEYBOARD_DATA_RESULT) != KEYBOARD_CHANGED) return;
-  take_name(cursor, keyboard_out);
+  if (!keyboard_changed()) return;
+  from_ucs2(set_name(cursor), RF_ITEM_SET_NAME, keyboard_out, NAME_CHARS);
   say(cursor, "Named.");
   sound(SOUND_MOVED);
 }
