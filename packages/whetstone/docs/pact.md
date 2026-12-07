@@ -97,7 +97,8 @@ everything but the quest's key items (the Paw Pass Ticket and Limited Paw
 Pass, Ballista S and Cannon S, and any item its objectives ask for), both
 the quest file's list, the kept items moved to its front, and the copy the
 game hands out (the save's reward box, all 32 slots, where EU 0x08851078
-copies the list when the quest loads); it isn't offered on
+copies the list when the quest loads); it isn't offered in High or G
+Rank (hunters there bring their own loadout), nor on
 the gathering quests or Treasure Hunting (quest type 16), whose tools come
 in the box, nor where the box holds only key items, nor where
 the game hands out supplies later (header +0x46, SupplyCond) and the box

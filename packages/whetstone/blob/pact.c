@@ -320,7 +320,7 @@ enum {
 #define NEEDS_CAPTURE 8  /* large monsters, every one of which can be captured */
 #define NEEDS_BLADE 16   /* a Blademaster: the hunter's weapon has sharpness above red */
 #define NEEDS_TOP 32     /* its best colour is at least 1/DULL_SHARE of the bar */
-#define NEEDS_SUPPLIES 64 /* a supply box with more than the quest's key items; not a treasure hunt's */
+#define NEEDS_SUPPLIES 64 /* a supply box with more than the quest's key items; not a treasure hunt's or High/G Rank's */
 #define NEEDS_POUCH 128   /* items in the pouch, and the hunter's copy of it found (u16 from here on) */
 #define NEEDS_BREAK 1024 /* one monster to hunt, with a part to break and the health for it */
 #define DULL_SHARE 8
@@ -913,9 +913,11 @@ static u32 held_of(const u16 *pouch, const u16 *items, u32 n) {
   return total;
 }
 
+static u32 rank_band(u8 *header);
 static u32 kinds_of(u8 *header) {
   u32 k = NEEDS_TIME;
-  if (header[H_TYPE] != TREASURE && has_supplies(header)) k |= NEEDS_SUPPLIES;
+  /* Low Rank only: later ranks bring their own loadout, and the box costs them next to nothing. */
+  if (header[H_TYPE] != TREASURE && !rank_band(header) && has_supplies(header)) k |= NEEDS_SUPPLIES;
   if (has_large(header)) k |= NEEDS_LARGE;
   if ((k & NEEDS_LARGE) && all_capturable(header)) k |= NEEDS_CAPTURE;
   u16 camp;
