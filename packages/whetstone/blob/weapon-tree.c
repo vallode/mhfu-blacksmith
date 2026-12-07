@@ -901,9 +901,13 @@ u32 rf_weapon_tree_new(void) {
   return new_classes != 0;
 }
 u32 rf_weapon_tree_open(void) { return open; }
-/* Back to the smithy's first menu, as ○ on its second does. */
+/*
+ * Back to the smithy's first menu, as ○ on its second does; with Weapon
+ * Records there, the second menu stays, which the tree was opened from.
+ */
 static void close_tree(u8 *object) {
   open = 0;
+  if (rf_weapon_temper) return;
   step(rf_tree_first, object);
   *(u32 *)(object + S_FLAGS) &= ~(u32)FLAG_MENU2;
   object[S_STEP] = STEP_MENU1;
@@ -1559,7 +1563,7 @@ static void hook(u8 *arg) {
   if (!object || !save) return;
   if (m->game == rf_tree_draw || m->game == rf_tree_draw_over) {
     /* × on Weaponcraft has just gone to its menu: the tree, from this frame. */
-    if (!open && weaponcraft(object)) {
+    if (!open && !rf_weapon_temper && weaponcraft(object)) {
       open_tree();
       draw_tree();
     }
@@ -1583,6 +1587,14 @@ static void hook(u8 *arg) {
       made(object);
       draw_tree();
     }
+    return;
+  }
+  /* Weaponcraft kept its menu (weapon-rite.c): its Create and Improve open the tree. */
+  if (!open && rf_weapon_temper && weaponcraft(object) && object[S_MENU2] < 2 &&
+      buttons() & confirm_button()) {
+    sound(SFX_CONFIRM);
+    open_tree();
+    draw_tree();
     return;
   }
   if (open && weaponcraft(object)) {

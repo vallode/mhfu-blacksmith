@@ -57,6 +57,7 @@ export interface WhetstoneSettings {
   "smithy.improvePips": boolean;
   "smithy.weaponTree": boolean;
   "smithy.newGear": boolean;
+  "smithy.weaponNames": boolean;
   "farm.harvestAll": boolean;
   "pouch.bulkCombine": boolean;
   "pouch.itemSets": boolean;
@@ -768,6 +769,14 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     section: "Smithy menus",
     label: "New gear",
     help: "A yellow NEW on what the smithy lists that you haven't looked at yet: Armorcraft, Create Armor, each armor part and piece, and with Weapon tree on, Weaponcraft and each new weapon and its class in the tree. Armorcraft's parts end with New Armor, a list of only the new pieces; in the weapon tree SELECT shows only the new weapons. The game lists gear once you've found its key materials, so new materials bring new gear.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "smithy.weaponNames",
+    section: "Smithy menus",
+    label: "Weapon names",
+    help: "A weapon you've taken on ten hunts of large monsters, of its rank or higher, can be named at Temper Weapon, under the smithy's Weaponcraft; its info card then shows the name. It can also take boons: a material it's made from and zenny for a little more attack, affinity or element. The name and boons stay when you improve the weapon.",
     type: { kind: "boolean" },
     default: true,
   },

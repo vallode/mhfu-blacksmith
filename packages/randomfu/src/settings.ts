@@ -1731,6 +1731,7 @@ const OWN_DEFAULTS: Partial<Record<keyof WhetstoneSettings, boolean | number | s
   "quests.liverOfLegend": false,
   "quests.overrun": false,
   "smithy.merchantGear": false,
+  "smithy.weaponNames": false,
 };
 
 /**
