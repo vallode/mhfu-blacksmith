@@ -397,8 +397,8 @@ ticket
 (`blob/stay-in-bed.c`, which it shares with
 [Stay in bed](#stay-in-bed); `src/patches/stay-in-bed.ts`). It rolls once,
 when the bed's save dialogs are done and the game would stand the hunter up,
-with or without Stay in bed. The farm's restock writes over whatever is left
-in its spots, as after a quest, so harvest first. If a disc's quest end isn't
+with or without Stay in bed. The farm's spots are refilled, as after a
+quest. If a disc's quest end isn't
 found, Stay in bed still goes in and the log says the cycle didn't.
 
 What it found (`game_task.ovl`, EU addresses):

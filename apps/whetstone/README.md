@@ -4,11 +4,11 @@ Whetstone's front end: the overhaul (`packages/whetstone`) as a static web
 app that runs entirely in the browser. It has four pages: an about page
 (`index.html`), a FAQ (`faq.html`), the patch notes (`patch-notes.html`)
 and the builder (`build.html`). The
-builder goes step by step: pick your ISO, pick a preset (a first visit
-starts on Recommended) or load a shared settings string or file, go through
-the mods a group at a time (Quests, Village & hall, Guild perks, Monsters,
-Boot & buttons) or skip them, review, and download the patched ISO and its
-log. Nothing is uploaded.
+builder goes step by step: pick your ISO, review, and download the patched
+ISO and its log. Nothing is uploaded. For now there are no option toggles:
+`SHOW_OPTIONS` in `steps.ts` is false and every disc gets `EVERYTHING_ON`
+(the Recommended preset plus `house.bedCycle`); set it to true to bring back
+the preset step, the option steps and shared settings.
 
 The option steps and presets are in `steps.ts`: each step lists
 `OptionDef.section`s of `PAGE_OPTIONS`, and a section no step lists
