@@ -119,7 +119,7 @@ export const LEVEL_FN = 0x088dab94;
 
 export const CURVE = [50, 100, 150, 200, 250, 400, 400];
 
-export const SETTLE = 20;
+export const SETTLE = 2; // SETTLE_MIN in pact.c
 
 export const B = {
   start: 0x8,

@@ -76,7 +76,7 @@ test("a quest opens the window: three pacts, each a penalty and its reward, and 
   for (const { reward } of o) {
     assert.match(
       reward,
-      /^(Zenny \+\d+z|Quest rewards \+[123]|Iron Ore x10|Machalite Ore x5|Dragonite Ore x(2|10 \+\d+z)|Bone Kris)$/,
+      /^(Zenny \+\d+z|Quest rewards \+[123]|Iron Ore x(10|20)|Machalite Ore x(5|10)|Dragonite Ore x(2|10 \+\d+z)|Bone Kris)$/,
     );
   }
   assert.ok(lines.includes("Hunt without a pact"));

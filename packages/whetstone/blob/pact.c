@@ -545,7 +545,8 @@ typedef struct {
  * so this quest has none.
  */
 enum { IDLE, SETTLING, PENDING, OPEN, SEALED, SKIPPED };
-#define SETTLE_FRAMES 20
+#define SETTLE_FRAMES 20 /* the most it waits for the hunter */
+#define SETTLE_MIN 2     /* the fewest: the window opens during the quest's fade in from black */
 static u8 state;
 static u8 settle;
 static u8 band;  /* the quest's rank: 0 Low, 1 High, 2 G */
@@ -781,10 +782,11 @@ static void quest_frame(u8 *q) {
     state = SETTLING;
     settle = 0;
   }
-  if (state == SETTLING && ++settle >= SETTLE_FRAMES) {
+  if (state == SETTLING && ++settle >= SETTLE_MIN) {
     u8 *header = header_of(q);
-    if (header) new_quest(q, header);
-    else settle = SETTLE_FRAMES; /* not loaded yet: try again next frame */
+    /* The hunter's pouch and blade feed the offers: wait for them, up to SETTLE_FRAMES. */
+    if (header && (valid(*(u8 **)(q + HUD_HUNTER)) || settle >= SETTLE_FRAMES)) new_quest(q, header);
+    else if (settle >= SETTLE_FRAMES) settle = SETTLE_FRAMES - 1; /* no file yet: try again next frame */
   }
   if (state == OPEN || closing) *(s32 *)(q + Q_TIME) = t = held_time;
   if (state == OPEN && sealing) {
