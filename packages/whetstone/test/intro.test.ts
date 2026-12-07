@@ -39,7 +39,7 @@ const EXTERNS = {
   rf_version: VERSION,
 };
 const CROSS = 0x4000;
-const CALM = 45;
+const CALM = 3;
 
 /** A town drawing its HUD, over a save with (`magic`) or without Whetstone's data. */
 function town({ magic = false, intro = 0 } = {}) {
@@ -153,7 +153,7 @@ test("it waits for the game's dialogues and menus", () => {
 
 test("frames without the town's HUD start the wait again", () => {
   const t = town();
-  t.frames(CALM - 5);
+  t.frames(CALM - 1);
   for (let k = 0; k < 10; k++) t.frame(0, false);
   t.frames(CALM);
   assert.equal(t.windows.length, 0);

@@ -65,6 +65,8 @@ export interface QuestRecord {
   client: string | null;
   requires?: number | null;
   urgent?: boolean;
+  /** A key quest, as the game marks it (data/schemas/quest.schema.json). */
+  key?: boolean;
   /** The game scales flinch thresholds by `multipliers.status` (data/schemas/quest.schema.json). */
   scales_flinch?: boolean;
   /** A download only Japan got (data/schemas/quest.schema.json). */
@@ -376,7 +378,9 @@ export function encodeQuestBundle({
       GUILD_POINT_HUBS.has(q.hub) ? (q.clear_points ?? null) : null,
       mapSpawns(q),
     ];
-    if (q.japan_only) row.push(1);
+    // Trailing and optional, in order: japanOnly, then keyQuest (so a key quest pads japanOnly with 0).
+    if (q.japan_only || q.key) row.push(q.japan_only ? 1 : 0);
+    if (q.key) row.push(1);
     items.push(row);
   }
 

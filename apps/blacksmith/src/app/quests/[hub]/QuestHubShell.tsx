@@ -256,7 +256,7 @@ export default function QuestHubShell({
   };
 
   const typeLabel = (type: QuestTypeFilter) =>
-    type === "urgent" ? t.filters.urgent : t.types[type];
+    type === "urgent" ? t.filters.urgent : type === "key" ? t.filters.key : t.types[type];
   /** A map of the ground, whose name in the site's language the ground goes by. */
   const groundMap = (ground: string) =>
     onHub.find((q) => q.map !== null && mapGround(q.map) === ground)?.map ?? ground;
@@ -387,6 +387,15 @@ export default function QuestHubShell({
                           <p className={cn("truncate", q.urgent && "text-negative")}>
                             {game.quest(q.id, "title", q.title)}
                             {q.urgent && <span className="sr-only">{t.board.urgent}</span>}
+                            {q.key && (
+                              <>
+                                {" "}
+                                <span aria-hidden className="text-stat">
+                                  ★
+                                </span>
+                                <span className="sr-only">{t.board.key}</span>
+                              </>
+                            )}
                           </p>
                           {q.japanOnly && (
                             <span

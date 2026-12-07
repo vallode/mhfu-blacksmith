@@ -348,6 +348,32 @@ What it found (`lobby_task.ovl`, EU addresses):
 - 0/10's step (`+0x1D5`) is 0 to start and 1 after; any other value runs as
   1, so 2 marks a hunter resting.
 
+## Save anywhere
+
+`village.saveAnywhere` (on by default): the village's START menu gets a third
+page ([START menu pages](start-menu.md#start-menu-pages)) with **Save game**,
+which closes the menu and opens the game's own save prompt wherever the
+hunter stands, so saving doesn't mean a walk to the House's bed. Yes saves as
+the bed's does; the prompt is left as it is answered, without the bed's Exit
+game question after it (`blob/save-anywhere.c`,
+`src/patches/save-anywhere.ts`).
+
+What it found (`lobby_task.ovl`, EU addresses; the same finder as
+[Stay in bed](#stay-in-bed)):
+
+- The bed's save and Exit game dialogs are one routine, `poll(hunter)`, run
+  every frame. It keeps its step at `hunter+0x1114`, the tick it last ran at
+  `+0x1118` (it does nothing twice in a tick) and a byte at `+0x111C`;
+  nothing else of the hunter is read in its first four steps. Step 0 opens
+  the game's save prompt (a message dialog, EU global 0x09A44C60, `0x88BA760`
+  with 0x19), step 1 polls it (`0x88BA870`) and saves on Yes, then step 3 asks
+  Exit game.
+- The blob gives it a small block of its own, placed so those three fields
+  land in it, polls it from the town HUD's layer-11 draw (the welcome
+  window's call, every frame the town draws, so the dialog's own drawing has
+  a display list) through the Exit game question. The pad's input lock holds
+  the hunter meanwhile; Yes to Exit game calls the bed's own exit.
+
 ## Resting moves the village on
 
 `house.bedCycle` (off by default): resting in the House's bed rolls the

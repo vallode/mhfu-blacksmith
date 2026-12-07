@@ -70,6 +70,8 @@ import { harvestAll } from "./patches/harvest.js";
 import { type Perks, perksObjects, perksReport, preparePerks } from "./patches/perks.js";
 import { hallMeals } from "./patches/hall-meals.js";
 import { hallSmithy } from "./patches/hall-smithy.js";
+import { menuPages } from "./patches/menu-pages.js";
+import { saveAnywhere } from "./patches/save-anywhere.js";
 import { stayInBed } from "./patches/stay-in-bed.js";
 import { chefBubbles } from "./patches/chef-bubble.js";
 import { merchantGear } from "./patches/merchant-gear.js";
@@ -81,6 +83,7 @@ import { attackHitboxes } from "./patches/hitboxes.js";
 import { bestiary } from "./patches/bestiary.js";
 import { intro } from "./patches/intro.js";
 import { mitigation } from "./patches/mitigation.js";
+import { trueValues } from "./patches/true-values.js";
 import { improvePips } from "./patches/improve-pips.js";
 import { findKeyQuestSites, keyQuestsObjects, keyQuestsReport } from "./patches/key-quests.js";
 import { weaponTree } from "./patches/weapon-tree.js";
@@ -255,6 +258,7 @@ const MENU_FEATURES = {
   first: [sendAll],
   /** Before the Guild perks. */
   middle: [
+    menuPages,
     questEnd,
     endlessHunt,
     overrun,
@@ -268,6 +272,7 @@ const MENU_FEATURES = {
     faceGender,
     hideHelmet,
     mitigation,
+    trueValues,
     silhouette,
     areaExits,
     easyGathering,
@@ -275,7 +280,7 @@ const MENU_FEATURES = {
     intro,
   ],
   /** After them, but for the Guild perks' report, which is last. */
-  last: [hallMeals, hallSmithy, stayInBed, chefBubbles, merchantGear, bestiary],
+  last: [hallMeals, hallSmithy, stayInBed, saveAnywhere, chefBubbles, merchantGear, bestiary],
 } satisfies Record<string, readonly LoaderFeature[]>;
 type MenuGroup = keyof typeof MENU_FEATURES;
 
@@ -779,6 +784,8 @@ export function applyMods(
       addCalls(faceGender);
       addCalls(hideHelmet);
       addCalls(mitigation);
+      // true-values.c knows its calls by their target.
+      addCalls(trueValues);
       // silhouette.c knows its call by its target.
       addCalls(silhouette);
       // area-exits.c knows it by its target too: the same call.
@@ -788,6 +795,8 @@ export function applyMods(
       addCalls(sharpnessEdge);
       addCalls(favorites);
       addCalls(intro);
+      // menu.c knows the START menus' cursor moves by their sites.
+      addCalls(menuPages);
       // endless.c knows the reward grid's calls by their target, the clock's by its site.
       addCalls(endlessHunt);
       if (perks) {

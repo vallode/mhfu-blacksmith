@@ -12,12 +12,13 @@ import {
 } from "../src/lib/quest-filter";
 import type { Quest } from "../src/lib/quests";
 
-type Row = Pick<Quest, "id" | "rank" | "type" | "urgent" | "map">;
+type Row = Pick<Quest, "id" | "rank" | "type" | "urgent" | "key" | "map">;
 const quest = (id: number, row: Partial<Row>): Row => ({
   id,
   rank: "low-rank",
   type: "hunting",
   urgent: false,
+  key: false,
   map: "Jungle (Day)",
   ...row,
 });
@@ -25,7 +26,7 @@ const quest = (id: number, row: Partial<Row>): Row => ({
 const quests = [
   quest(1, {}),
   quest(2, { map: "Jungle (Night)", type: "gathering" }),
-  quest(3, { map: "Old Swamp", rank: "high-rank", urgent: true }),
+  quest(3, { map: "Old Swamp", rank: "high-rank", urgent: true, key: true }),
   quest(4, { map: null, rank: "high-rank", type: "slaying" }),
 ];
 const cleared = new Set([1, 3]);
@@ -38,7 +39,7 @@ describe("questFilterOptions", () => {
   test("lists the values present, with day and night as one location", () => {
     assert.deepEqual(questFilterOptions(quests, cleared), {
       rank: ["low-rank", "high-rank"],
-      type: ["hunting", "slaying", "gathering", "urgent"],
+      type: ["hunting", "slaying", "gathering", "urgent", "key"],
       ground: ["Jungle", "Old Swamp"],
       hunter: ["uncleared", "cleared"],
     });
@@ -55,6 +56,7 @@ describe("matchesQuestFilters", () => {
     assert.deepEqual(ids({ rank: "high-rank" }), [3, 4]);
     assert.deepEqual(ids({ type: "gathering" }), [2]);
     assert.deepEqual(ids({ type: "urgent" }), [3]);
+    assert.deepEqual(ids({ type: "key" }), [3]);
     assert.deepEqual(ids({ ground: "Jungle" }), [1, 2]);
     assert.deepEqual(ids({ hunter: "cleared" }), [1, 3]);
     assert.deepEqual(ids({ hunter: "uncleared" }), [2, 4]);

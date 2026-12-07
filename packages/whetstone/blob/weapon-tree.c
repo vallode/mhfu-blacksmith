@@ -1405,7 +1405,7 @@ static void attribute(u32 code, s32 value) {
   if (code >= ELEMENTS || value <= 0) return;
   put(element_names[code]);
   put(" Attrib: ");
-  number((u32)value * 10);
+  number((u32)value * (rf_true_values_on && rf_true_values_on() ? 1 : 10));
   print(INFO_IN, card_y, ATTRIBUTE);
   card_y += ROW_H;
 }

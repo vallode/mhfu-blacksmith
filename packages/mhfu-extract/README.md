@@ -1369,9 +1369,14 @@ the game scales flinch thresholds by the large monsters' `multipliers.status`
 Village's and Training School's, not on the Guild's high-rank quests.
 
 **`urgent`** marks the 22 Urgent Quests, which unlock the next star level.
-Their flag on the disc isn't decoded, so they are hand-entered in
-`src/tables/urgent-quests.ts` from the Monster Hunter Wiki's "MHFU Urgent
-Quests" category, matched to quest IDs by title, fee and reward.
+They are hand-entered in `src/tables/urgent-quests.ts` from the Monster
+Hunter Wiki's "MHFU Urgent Quests" category, matched to quest IDs by title,
+fee and reward; the disc's own flag, bit 25 of the header's quest type, marks
+the same 22.
+
+**`key`** marks the key quests (77 on the EU disc), bit 26 of the header's
+quest type: the ones the quest counter's card marks, and that a star needs
+cleared before its Urgent Quest shows. Left out on other quests.
 
 **The `rank` is `questHeader.Rank`'s tier**: 1/2/5 are low/high/G rank,
 and 0, 3 and 4 have none (except the Guild's rank-0 ★1/★2 quests, emitted
