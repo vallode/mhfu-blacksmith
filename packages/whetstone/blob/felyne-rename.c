@@ -40,6 +40,7 @@ void sceKernelIcacheInvalidateAll(void);
 #define SAVE_NAME 0x6a210 /* the chosen Comrade's name */
 #define LIST_STATE 0x152  /* 0 while the list is browsed */
 #define LIST_CURSOR 0x154
+#define LIST_SHOWN 0x157  /* bit 2: the buttons' box is drawn */
 #define LIST_ASKING 0x160 /* a window over the list */
 #define CHARS 12
 
@@ -56,6 +57,7 @@ static u8 *save;
 static u16 pointed[RF_FELYNES];  /* the name byte + 1 each entry's message was pointed for */
 static u32 original[RF_FELYNES]; /* and the offset it had */
 static u8 hint;                  /* the cursor is on a Comrade that can be named */
+static u8 listed;                /* the list ran this frame */
 static s32 naming = -1;          /* the record the keyboard is up for */
 static u16 title[24], text[CHARS + 1], out[CHARS + 1];
 static char row[96]; /* the buttons' text, with SELECT's */
@@ -148,6 +150,18 @@ static void start(u8 *group, u32 i) {
   if (keyboard_open(title, text, out, CHARS)) naming = (s32)i;
 }
 
+/*
+ * Drops `%` and `~`: the game prints a Comrade's name as the format itself,
+ * where they ask for arguments that aren't there, or start a colour or icon.
+ */
+static void plain(u16 *s) {
+  u32 n = 0;
+  for (u32 k = 0; k < CHARS && s[k]; k++) {
+    if (s[k] != '%' && s[k] != '~') s[n++] = s[k];
+  }
+  s[n] = 0;
+}
+
 /* The keyboard is down: the name it gave, or the game's own for an empty one. */
 static void finish(u8 *group) {
   const u32 i = (u32)naming;
@@ -157,6 +171,7 @@ static void finish(u8 *group) {
   const s32 e = find(id);
   if (id >= NAMES || e < 0) return;
   char name[RF_FELYNE_NAME];
+  plain(out);
   from_ucs2(name, sizeof name, out, CHARS);
   data->felyne_ids[e] = id;
   copy_name((u8 *)data->felyne_names[e], name);
@@ -167,7 +182,8 @@ static void finish(u8 *group) {
 /*
  * The box over the list with its buttons, shared with other screens: while the
  * cursor is on a Comrade that can be named, it's wider and lists SELECT too.
- * The overlay is read again each visit to town, so this is set as it's drawn.
+ * The overlay is read again each visit to town. Its instructions are set as the
+ * list runs, before the frame's draw, and put back once the list stops.
  */
 static void row_layout(u32 wider) {
   const u32 words[3] = {ADDIU_A1 | (ROW_X - wider), ADDIU_A3 | (ROW_W + wider),
@@ -183,10 +199,7 @@ static void row_layout(u32 wider) {
 }
 
 static void row_text(struct rf_menu *m) {
-  const u32 wider = hint ? WIDER : 0;
-  hint = 0; /* the list's next frame sets it again; other screens never do */
-  row_layout(wider);
-  if (!wider) return;
+  if (!hint) return;
   const char *s = ((const char *(*)(u32, u32))m->game)(m->args[0], m->args[1]);
   u32 n = 0;
   while (s && s[n] && n < sizeof row - 16) row[n] = s[n], n++;
@@ -196,36 +209,50 @@ static void row_text(struct rf_menu *m) {
   m->result = (s32)row;
 }
 
-static void call(u8 *arg) {
-  struct rf_menu *m = (struct rf_menu *)arg;
-  if (!save) return;
-  if (m->site == (u32)rf_rename_row_site) {
-    row_text(m);
-    return;
+/* The record the list's cursor is on, if it can be named, else -1. */
+static s32 nameable(const u8 *list) {
+  const u32 i = list[LIST_CURSOR];
+  if (list[LIST_STATE] || list[LIST_ASKING] || !(list[LIST_SHOWN] & 4) || i >= ACTIVE ||
+      !record(i)[0] || *(const s16 *)(record(i) + FONDNESS) < FONDNESS_FULL) {
+    return -1;
   }
-  if (m->site != (u32)rf_rename_list_site) return;
-  hint = 0;
-  const u8 *list = (const u8 *)m->args[0];
+  return (s32)i;
+}
+
+/* A frame of the list: the game's update, then what its cursor is left on. */
+static void list_frame(struct rf_menu *m) {
   u8 *group = messages();
   if (!group) return;
+  listed = 1;
+  m->handled = 1;
   if (naming >= 0) {
-    m->handled = 1;
     m->result = 2; /* what the list's update answers on a frame it stays open */
     if (!keyboard_up()) finish(group);
     return;
   }
-  const u32 i = list[LIST_CURSOR];
-  if (list[LIST_STATE] || list[LIST_ASKING] || i >= ACTIVE || !record(i)[0] ||
-      *(const s16 *)(record(i) + FONDNESS) < FONDNESS_FULL) {
-    return;
-  }
-  hint = 1;
-  if (((u32 (*)(u8 *))rf_rename_pressed)(save) & RF_BUTTON_SELECT) start(group, i);
+  m->result = (s32)((u32 (*)(u32))m->game)(m->args[0]);
+  const s32 i = nameable((const u8 *)m->args[0]);
+  hint = i >= 0;
+  row_layout(hint ? WIDER : 0);
+  if (hint && (((u32 (*)(u8 *))rf_rename_pressed)(save) & RF_BUTTON_SELECT)) start(group, (u32)i);
+}
+
+static void call(u8 *arg) {
+  struct rf_menu *m = (struct rf_menu *)arg;
+  if (!save) return;
+  if (m->site == (u32)rf_rename_row_site) row_text(m);
+  if (m->site == (u32)rf_rename_list_site) list_frame(m);
 }
 
 static void frame(u8 *pad) {
   (void)pad;
   if (!save) return;
+  if (!listed) {
+    hint = 0;
+    /* Only over our own word: the overlay may be gone. */
+    if (rf_rename_row_x == (ADDIU_A1 | (ROW_X - WIDER))) row_layout(0);
+  }
+  listed = 0;
   u8 *group = messages();
   if (group) apply(group);
 }
@@ -236,6 +263,7 @@ void rf_felyne_rename_init(u32 reason, u8 *s) {
   save = data ? s : 0;
   for (u32 e = 0; e < RF_FELYNES; e++) pointed[e] = 0, original[e] = 0;
   hint = 0;
+  listed = 0;
   naming = -1;
   rf_on(RF_HOOK_MENU, call);
   rf_on(RF_HOOK_PAD, frame);

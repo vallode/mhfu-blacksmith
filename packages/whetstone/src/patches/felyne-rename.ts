@@ -19,6 +19,8 @@
  *   0x09C25DA0) takes its place from instructions and its text from one
  *   lookup, which is hooked: for a Comrade that can be named, the blob widens
  *   the box and adds SELECT to the text.
+ * - Hiring rolls a name byte again while a Comrade or candidate has it (EU
+ *   0x09C1E9F8), so a name is one Comrade's.
  */
 import { decodeObjects } from "../blob/link.js";
 import { FELYNE_RENAME_OBJECTS } from "../blob/felyne-rename-object.js";

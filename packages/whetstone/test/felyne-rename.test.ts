@@ -125,6 +125,7 @@ function setup() {
   const list = (cursor = 0, press = 0) => {
     buttons = press;
     cpu.setU8(LIST + 0x154, cursor);
+    cpu.setU8(LIST + 0x157, 4);
     const result = cpu.call(hooks.calls[0]!, [LIST]);
     const drawn = row();
     return { result, hint: String(drawn[3]).endsWith("~B07Rename"), box: drawn.slice(0, 3) };
@@ -176,8 +177,26 @@ test("SELECT at full Fondness opens the keyboard on the name, and the town shows
 test("the buttons' box is wider with SELECT, and as the game has it on other screens", () => {
   const { list, row } = setup();
   assert.deepEqual(list(0).box, [248, 224, 258]);
-  // The frame's draw used the list's mark, so a later one is another screen's.
+  // Off a Comrade, the box is the game's.
+  assert.deepEqual(row(), [248, 224, 258, "~B01Select ~B00Cancel ~B07Rename"]);
+  assert.deepEqual(list(3).box, [312, 160, 322]);
+});
+
+test("once the list stops running, the box is the game's again", () => {
+  const { list, row, frame } = setup();
+  list(0);
+  frame(); // the list ran in the frame before
+  assert.deepEqual(row(), [248, 224, 258, "~B01Select ~B00Cancel ~B07Rename"]);
+  frame();
   assert.deepEqual(row(), [312, 160, 322, "~B01Select ~B00Cancel"]);
+});
+
+test("a name keeps no % or ~, which the game would read as its own", () => {
+  const { rename, shown } = setup();
+  rename(0, "%s~C05Tom%");
+  assert.equal(shown(0), "sC05Tom");
+  rename(0, "%~");
+  assert.equal(shown(0), "Wanamaker");
 });
 
 test("no hint or keyboard short of full Fondness, off a Comrade, or over a window", () => {
