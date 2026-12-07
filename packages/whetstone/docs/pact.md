@@ -28,8 +28,9 @@ straight away. While the window is open the game is paused, so a monster
 beside the hunter's start waits too: the pact uses the game's own pause, as
 photo mode does (with the same patch, so without its dimming; [Photo mode](camera.md#photo-mode)),
 and the gauges, map and item bar are hidden until it closes. It also holds
-the game's input lock, as shops and dialogues do. The window waits about
-half a second into the quest, until the quest file is loaded. Penalties last
+the game's input lock, as shops and dialogues do. The window opens
+as the quest fades in from black, the second frame the quest file and the
+hunter are loaded (up to a third of a second for the hunter). Penalties last
 the quest; the next one draws again. Once sealed, the pacts taken (each
 penalty, then its reward after a ★, as the window showed them; text can't
 show the item icons) take the place of the quest's description, in every language, so the quest's info (Start, View
