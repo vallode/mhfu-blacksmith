@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import net from "node:net";
 import { test } from "node:test";
-import { startServer } from "../src/server.js";
+import { startServer, type Server } from "../src/server.js";
 
 function connect(port: number): Promise<net.Socket> {
   return new Promise((resolve, reject) => {
@@ -11,12 +11,14 @@ function connect(port: number): Promise<net.Socket> {
 }
 
 /** Resolves with the first `size` bytes the socket reads. */
-function read(socket: net.Socket, size: number): Promise<Buffer> {
-  return new Promise((resolve) => {
+function read(socket: net.Socket, size: number, ms = 5000): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
     let got = Buffer.alloc(0);
+    const timer = setTimeout(() => reject(new Error(`read ${size}: got ${got.length}`)), ms);
     const on = (chunk: Buffer) => {
       got = Buffer.concat([got, chunk]);
       if (got.length >= size) {
+        clearTimeout(timer);
         socket.off("data", on);
         resolve(got.subarray(0, size));
       }
@@ -29,7 +31,8 @@ function mac(n: number): Buffer {
   return Buffer.of(0x02, 0, 0, 0, 0, n);
 }
 
-async function player(ctlPort: number, poPort: number, n: number) {
+async function player(server: Server, n: number) {
+  const { ctlPort, poPort } = server;
   const ctl = await connect(ctlPort);
   const login = Buffer.alloc(144);
   login[0] = 1;
@@ -40,6 +43,8 @@ async function player(ctlPort: number, poPort: number, n: number) {
   join[0] = 2;
   join.write("POKKE", 1);
   ctl.write(Buffer.concat([login, join]));
+  // As PPSSPP: the relay sockets come once the control server has taken the player in.
+  while (server.hub.stats().users < n) await new Promise((r) => setTimeout(r, 2));
   const po = await connect(poPort);
   const init = Buffer.alloc(24);
   mac(n).copy(init, 4);
@@ -58,10 +63,10 @@ test("two stock clients over TCP: joined, told of each other, a datagram relayed
     flushMs: 2,
   });
   try {
-    const a = await player(server.ctlPort, server.poPort, 1);
+    const a = await player(server, 1);
     assert.equal((await read(a.ctl, 7))[0], 6); // BSSID
     const heard = read(a.ctl, 139);
-    const b = await player(server.ctlPort, server.poPort, 2);
+    const b = await player(server, 2);
     assert.equal((await heard)[0], 2); // B joined
     // Wait for B's PDP socket to be open at the server.
     while (server.hub.stats().connections < 4) await new Promise((r) => setTimeout(r, 5));
@@ -70,11 +75,15 @@ test("two stock clients over TCP: joined, told of each other, a datagram relayed
     datagram.writeUInt16LE(20100, 8);
     datagram.writeUInt32LE(3, 10);
     datagram.set([7, 8, 9], 14);
+    // Datagrams are unreliable: B's relay socket may not be registered yet, so send until it is.
+    const got = read(b.po, 17);
+    const resend = setInterval(() => a.po.write(datagram), 20);
     a.po.write(datagram);
-    const got = await read(b.po, 17);
-    assert.deepEqual([...got.subarray(0, 6)], [...mac(1)]);
-    assert.equal(got.readUInt16LE(8), 20100);
-    assert.deepEqual([...got.subarray(14)], [7, 8, 9]);
+    await got.finally(() => clearInterval(resend));
+    const first = await got;
+    assert.deepEqual([...first.subarray(0, 6)], [...mac(1)]);
+    assert.equal(first.readUInt16LE(8), 20100);
+    assert.deepEqual([...first.subarray(14)], [7, 8, 9]);
     const stats = await fetch(`http://127.0.0.1:${server.statsPort}/stats`).then(
       (r) => r.json() as Promise<{ groups: unknown }>,
     );
