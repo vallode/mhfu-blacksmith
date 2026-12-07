@@ -1695,11 +1695,11 @@ test("a quest after the village starts afresh even with less time on its clock",
   assert.equal(q.cpu.u32(QUEST + 0x10), 30000);
 });
 
-test("the window is three cards between two strips, the game's windows over a shaded screen, above the HUD", () => {
+test("the window is three parchment cards under a floating header and above a foot strip", () => {
   const q = quest();
   const lines = q.frame();
   const windows = q.windows();
-  assert.equal(windows.length, 5, "the header, three cards, the foot");
+  assert.equal(windows.length, 1, "the foot strip");
   for (const [x, y, w, h, glyph, style] of windows) {
     assert.equal(glyph, 14);
     assert.equal(style, 0, "the card's frame");
@@ -1708,15 +1708,24 @@ test("the window is three cards between two strips, the game's windows over a sh
       "on screen, under the gauges",
     );
   }
-  const cards = windows.slice(1, 4);
+  const cards = q.sprites().filter(([, , w, h]) => w === 144 && h === 144);
   assert.deepEqual(
     cards.map(([x, y, w, h]) => [x, y, w, h]),
     [
-      [12, 65, 148, 128], // under the cursor: lifted
-      [166, 68, 148, 128],
-      [320, 68, 148, 128],
+      [12, 59, 144, 144], // under the cursor: lifted
+      [168, 64, 144, 144],
+      [324, 64, 144, 144],
     ],
   );
+  assert.ok(
+    cards.every(
+      ([, , , , u, v, , , tex]) =>
+        tex === 0x8001 && ((u === 89 && v === 97) || (u === 140 && v === 224)),
+    ),
+    "drawn from the HUD's parchment or dark hide sprite",
+  );
+  const stars = q.sprites().filter(([, , , , u, v]) => u === 122 && v === 1);
+  assert.ok(stars.length >= 3, "gold weight stars on the cards");
   const fills = q.fills();
   assert.deepEqual(fills[0], [0, 0, 480, 272, 0, 0, 0, 0x70], "the screen, darkened");
   for (const [fx, fy, fw, fh] of fills) {
@@ -1727,11 +1736,25 @@ test("the window is three cards between two strips, the game's windows over a sh
   const marks = fills.filter(([, , , , r, g, b]) => r === 0xf0 && g === 0xd0 && b === 0x40);
   assert.equal(marks.length, 4);
   assert.ok(
-    marks.every(([mx, , mw]) => mx! >= 10 && mx! + mw! <= 162),
+    marks.every(([mx, , mw]) => mx! >= 10 && mx! + mw! <= 158),
     "round the first card",
   );
   assert.ok(lines.at(-1)!.includes("Choose"), "the controls");
   assert.deepEqual(q.layers(), [9, 1], "the HUD's own layers back after");
+});
+
+test("taking a zenny pact updates the header payout live", () => {
+  const { q } = questOffering(reward(/^Zenny \+(\d+)z$/));
+  const before = q.frame();
+  assert.ok(before.includes("Quest pays 900z"));
+  const index = offers(before).findIndex(reward(/^Zenny \+(\d+)z$/));
+  for (let k = 0; k < index; k++) q.press(B.right);
+  q.press(B.cross);
+  const after = q.frame();
+  assert.ok(
+    after.some((l) => /^Quest pays \d+z \(\+\d+z\)$/.test(l)),
+    `live payout in ${after}`,
+  );
 });
 
 test("a card's text breaks where its phrase does: after a colon or comma, before a value", () => {
@@ -1745,9 +1768,8 @@ test("a card's text breaks where its phrase does: after a colon or comma, before
   assert.ok(g.includes("Glass: 1 health,") && g.includes("a faint fails"));
 });
 
-/** The red of a taken card's tick box. */
-const ticks = (q: Quest) =>
-  q.fills().filter(([, , , , r, g, b]) => r === 0xb8 && g === 0x28 && b === 0x1c);
+/** The crimson paw stamp on a taken card (HUD texture 0x8001, u=0 v=94). */
+const stamps = (q: Quest) => q.sprites().filter(([, , , , u, v]) => u === 0 && v === 94);
 /** The light that crosses a card as it's sealed. */
 const shine = (q: Quest) =>
   q.fills().filter(([, , , , r, g, b]) => r === 0xff && g === 0xf4 && b === 0xc0);
@@ -1812,9 +1834,9 @@ test("left and right go along the cards, round the ends; from the foot, to the e
   q.frame();
   const lifted = () =>
     q
-      .windows()
-      .slice(1, 4)
-      .findIndex(([, y]) => y === 65);
+      .sprites()
+      .filter(([, , w, h]) => w === 144 && h === 144)
+      .findIndex(([, y]) => y === 59);
   assert.equal(lifted(), 0);
   q.press(B.right);
   assert.equal(lifted(), 1);
@@ -1849,7 +1871,7 @@ test("sealing: the rest fall away, a gleam crosses each taken card in turn, the 
   q.press(B.right);
   q.press(B.right);
   q.press(B.cross); // the first and third
-  assert.equal(ticks(q).length, 2, "two ticked");
+  assert.equal(stamps(q).length, 2, "two stamped");
   q.press(B.down);
   q.frame(B.cross);
   const time = q.cpu.u32(QUEST + 0x10);
@@ -1971,7 +1993,7 @@ test("the game stops while the window is open, and goes on once it's closed", ()
   // Stopped, the game skips the HUD hook: the window is drawn all the same, once a frame.
   for (let k = 0; k < 5; k++) {
     assert.equal(offers(q.frame()).length, 3);
-    assert.equal(q.windows().length, 5);
+    assert.equal(q.windows().length, 1);
   }
   q.press(B.cross);
   q.press(B.up);
@@ -2002,7 +2024,7 @@ test("without a pact the game goes on at once", () => {
 test("where the game can't pause, the window opens all the same", () => {
   const q = pausingQuest(true);
   assert.equal(offers(q.frame()).length, 3);
-  assert.equal(q.windows().length, 5);
+  assert.equal(q.windows().length, 1);
   assert.equal(q.cpu.u8(PAUSE), 0);
   q.press(B.up);
   q.press(B.cross);

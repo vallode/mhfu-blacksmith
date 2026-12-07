@@ -117,14 +117,13 @@ import type { TableAddressResolver } from "mhfu-extract/src/tables/resolver.js";
 import { decodeObjects } from "../blob/link.js";
 import { MONSTERS_OBJECTS } from "../blob/monsters-object.js";
 import { PACT_OBJECTS } from "../blob/pact-object.js";
-import { findCaptureExterns } from "./monster-hp.js";
+import { findCaptureExterns, findMonsterExterns, findSpriteExterns } from "./monster-hp.js";
 import { prepareCharts } from "./perks-charts.js";
 import type { HookSites } from "./game-hooks.js";
 import { prepareGates } from "./perks-gates.js";
 import { PAUSE_AT, UNPAUSE_AT, type PauseSites } from "./photo.js";
 import { findUnique, maskImmediates, maskWord, type Segment, word } from "./mips.js";
 import { findTextExterns } from "./hud-text.js";
-import { findMonsterExterns } from "./monster-hp.js";
 import { findUnitManager } from "./two-comrades.js";
 import { findSoundExterns } from "./send-all.js";
 import { isNeverDrawn } from "../game/quest-fields.js";
@@ -286,7 +285,14 @@ export function findPactExterns(
   // The menus' sounds and the button that chooses, as the reward screen has them.
   const sound = findSoundExterns(vanillaEboot, sites.segment);
   if (typeof sound === "string") return sound;
-  return { ...text, ...monsters, ...sound, ...findHuntExterns(vanillaEboot, sites, gameTask, ovl) };
+  const sprite = findSpriteExterns(vanillaEboot, sites.segment);
+  return {
+    ...text,
+    ...monsters,
+    ...sound,
+    ...(sprite ?? {}),
+    ...findHuntExterns(vanillaEboot, sites, gameTask, ovl),
+  };
 }
 
 /** The pact's objects, with the monster boosts (`blob/monsters.c`) it registers with. */
