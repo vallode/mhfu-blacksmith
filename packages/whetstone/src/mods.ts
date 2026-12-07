@@ -76,6 +76,7 @@ import { stayInBed } from "./patches/stay-in-bed.js";
 import { chefBubbles } from "./patches/chef-bubble.js";
 import { merchantGear } from "./patches/merchant-gear.js";
 import { extraHunter } from "./patches/extra-hunter.js";
+import { weaponHistory } from "./patches/weapon-history.js";
 import { villageGhosts } from "./patches/village-ghosts.js";
 import { hallMarks } from "./patches/hall-marks.js";
 import { applySixHunters } from "./patches/six-hunters.js";
@@ -259,6 +260,7 @@ const MENU_FEATURES = {
     newGear,
     improvePips,
     favorites,
+    weaponHistory,
     harvestAll,
     bulkCombine,
     itemSets,
@@ -775,6 +777,8 @@ export function applyMods(
       // sharpness-edge.c knows its call by its target.
       addCalls(sharpnessEdge);
       addCalls(favorites);
+      // Weapon names take favorites' swap and sort and the tree's smithy calls, known by their targets.
+      addCalls(weaponHistory);
       addCalls(intro);
       // menu.c knows the START menus' cursor moves by their sites.
       addCalls(menuPages);

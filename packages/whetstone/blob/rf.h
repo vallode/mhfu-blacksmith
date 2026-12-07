@@ -203,6 +203,19 @@ __attribute__((weak)) void rf_new_badge(u8 *hud, s32 x, s32 y);
 __attribute__((weak)) u32 rf_weapon_tree_new(void);
 __attribute__((weak)) u32 rf_weapon_tree_open(void);
 
+/*
+ * weapon-history.c, when it's in the blob (weak: 0 otherwise): around the
+ * box's Sort, for what makes its call (favorites.c).
+ */
+__attribute__((weak)) void rf_history_tag(void);
+__attribute__((weak)) void rf_history_follow(u8 *list, int apply);
+
+/*
+ * weapon-rite.c, when it's in the blob (weak: 0 otherwise): its presence adds
+ * Weapon Records to Weaponcraft's menu, which the weapon tree then keeps.
+ */
+__attribute__((weak)) u32 rf_weapon_temper(void);
+
 /* photo.c, when it's in the blob (weak: 0 otherwise): whether photo mode has the game stopped. */
 __attribute__((weak)) u32 rf_photo_on(void);
 /*

@@ -81,6 +81,9 @@ __attribute__((weak)) void rf_true_values_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_weapon_tree_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_gather_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_favorites_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_weapon_history_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_weapon_rite_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_weapon_boon_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_intro_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_endless_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_overrun_init(u32 reason, u8 *save);
@@ -204,6 +207,8 @@ void rf_init(u32 reason, u8 *save, u8 *blob) {
   if (rf_colour_blind_init) rf_colour_blind_init(reason, save);
   /* Before the weapon tree, whose callbacks take the smithy's calls. */
   if (rf_new_gear_init) rf_new_gear_init(reason, save);
+  /* Before the weapon tree, which takes every call of the smithy's task. */
+  if (rf_weapon_rite_init) rf_weapon_rite_init(reason, save);
   if (rf_weapon_tree_init) rf_weapon_tree_init(reason, save);
   if (rf_silhouette_init) rf_silhouette_init(reason, save);
   if (rf_area_exits_init) rf_area_exits_init(reason, save);
@@ -211,6 +216,9 @@ void rf_init(u32 reason, u8 *save, u8 *blob) {
   if (rf_sharpness_edge_init) rf_sharpness_edge_init(reason, save);
   /* After the improve pips, which draw the smithy's grid first. */
   if (rf_favorites_init) rf_favorites_init(reason, save);
+  /* After favorites, which makes Sort's call first. */
+  if (rf_weapon_history_init) rf_weapon_history_init(reason, save);
+  if (rf_weapon_boon_init) rf_weapon_boon_init(reason, save);
   if (rf_intro_init) rf_intro_init(reason, save);
   if (rf_extra_hunter_init) rf_extra_hunter_init(reason, save);
   if (rf_village_ghosts_init) rf_village_ghosts_init(reason, save);

@@ -261,10 +261,11 @@ reloaded. It belongs in Whetstone's save data (below).
 ## Save data
 
 The save struct (0x6AF40 bytes) has no spare room, so Whetstone takes the last
-of its 96 received Guild Card slots (95, save `+0x666E0`, 4216 bytes;
-`SAVE_DATA`). Every loop over the cards (7 in the EBOOT, 1 in `game_sub.ovl`)
-and the "96 − used" count are bounded at 95 (`KEPT_CARDS`), so the game leaves
-it alone. It's at the same offset whatever features a build has, so what
+two of its 96 received Guild Card slots, 4216 bytes each: slot 95 (save
+`+0x666E0`; `SAVE_DATA`) for its save data, and slot 94 (`+0x65668`;
+`WEAPON_HISTORY`) for the [weapon histories](smithy.md#weapon-names). Every loop
+over the cards (7 in the EBOOT, 1 in `game_sub.ovl`) and the "96 − used" count
+are bounded at 94 (`KEPT_CARDS`), so the game leaves them alone. It's at the same offset whatever features a build has, so what
 features keep there carries over to a disc from another seed or settings.
 `rf_init` checks its magic (`RFS1`) before any feature's init and
 clears the slot when it isn't there (old Guild Card bytes, or a first load), marking the
@@ -948,7 +949,7 @@ them on; rows are in the order the features' inits add them.
 
 - On hardware, at all: that a real PSP's kernel gives the larger block as
   PPSSPP does, and that the network modules still fit after it.
-- Receiving Guild Cards (exchange), up to the 95th.
+- Receiving Guild Cards (exchange), up to the 94th.
 - Damage numbers, in game at all: the text's size and advance at glyph
   sizes other than 14 (the blob assumes digits are half as wide as high),
   and the clock's rate (taken as 30 ticks a second).

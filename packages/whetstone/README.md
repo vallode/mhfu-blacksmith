@@ -179,6 +179,7 @@ Several mods run as blob code on the code loader (see "Code loader").
 | [`smithy.improvePips`](docs/smithy.md#improve-pips)                   | on       | A pip on each weapon the smithy's Improve can improve now (with `smithy.weaponTree` off)                                                                   |
 | [`smithy.weaponTree`](docs/smithy.md#weapon-tree)                     | on       | The smithy's Weaponcraft is a weapon tree like the website's, with stats and materials, in place of Create and Improve                                     |
 | [`smithy.newGear`](docs/smithy.md#new-gear)                           | on       | A yellow NEW on what the smithy has newly listed, and a New Armor list of only that                                                                        |
+| [`smithy.weaponNames`](docs/smithy.md#weapon-names)                   | on       | After ten hunts of their rank, weapons can be named and given small boons at the smithy                                                                    |
 | [`smithy.merchantGear`](docs/smithy.md#merchant-sells-more-gear)      | on       | The weapon merchant also sells Low and High Rank gear from monsters well behind you, at four times its list price                                          |
 | [`farm.harvestAll`](docs/items.md#harvest-all)                        | on       | △ at the farm's Item Box sends everything the farm holds to the Item Box                                                                                   |
 | [`pouch.bulkCombine`](docs/items.md#bulk-combine)                     | on       | The pouch's Combine and the Item Box's ask how many at "Combine?" and make them all at once                                                                |
@@ -241,7 +242,7 @@ was found in the game files for it. The pages, and the sections on them:
 - [The starter perks](docs/guild-perks-starter.md)
 - [The Apothecary](docs/guild-perks-apothecary.md)
 - [Poogie's luck](docs/poogie.md): Poogie's Pen
-- [Smithy](docs/smithy.md): Improve pips; Weapon tree; New gear
+- [Smithy](docs/smithy.md): Improve pips; Weapon tree; New gear; Weapon names
 - [Items and the farm](docs/items.md): Harvest all; Bulk combine; Item sets; Easier gathering; Rare item sound; Favorite equipment
 - [Village and Gathering Hall](docs/village.md): Hall meals; Hall equipment; Enter house on a quest; Pokke Village Item Box
 - [Boot, saves and online play](docs/boot.md): Faster start; Save folder; No online play
@@ -304,8 +305,8 @@ toolchain and what else was tried.
 - **Cave.** The loader itself needs room in the EBOOT's code.
   `src/patches/guild-card-space.ts` rewrites the game's Guild Card compaction
   in 75 of its 351 words; the rest is a code cave (`allocateCave`).
-- **Guild Cards.** The game keeps 95 received Guild Cards, not 96: the last
-  slot is Whetstone's save data. Discs from before 2026.12.03.12 kept 3 and
+- **Guild Cards.** The game keeps 94 received Guild Cards, not 96: the last
+  two slots are Whetstone's save data. Discs from before 2026.12.03.12 kept 3 and
   loaded the blob into the other slots; the first load of such a save clears
   what it left there (`blob/runtime.c`).
 - **Loading.** A call in the game's setup at boot, the EBOOT's two save-load

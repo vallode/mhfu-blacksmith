@@ -541,7 +541,7 @@ export function addCodeLoader(
     applied: true,
     title: TITLE,
     notes: [
-      `A ${blob.image.length}-byte blob from ${BLOB_ISO_PATH} is loaded at ${hex(blobAddress)}, after the game's own memory, at boot and again after every save load and new game. The game keeps up to ${KEPT_CARDS} received Guild Cards: the last of its ${GAME_CARDS} slots holds Whetstone's save data.`,
+      `A ${blob.image.length}-byte blob from ${BLOB_ISO_PATH} is loaded at ${hex(blobAddress)}, after the game's own memory, at boot and again after every save load and new game. The game keeps up to ${KEPT_CARDS} received Guild Cards: the last ${GAME_CARDS - KEPT_CARDS} of its ${GAME_CARDS} slots hold Whetstone's save data.`,
     ],
     lines: [],
     summary: `${TITLE}: on (blob ${blob.image.length} of ${BLOB_ROOM} bytes at ${hex(blobAddress)}, loader ${hex(at)}, status ${hex(loader.status)}, build ${hex(blob.build)}, cave ${words} of ${caveFree} words)`,
