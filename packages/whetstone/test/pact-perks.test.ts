@@ -244,7 +244,7 @@ test("Second Look: □ draws a card again, once a quest", () => {
   assert.deepEqual(offers(none.frame()), before, "without the perk, □ does nothing");
 });
 
-test("Second Look on a gunner's gathering quest, with no other penalty: the same one, another reward", () => {
+test("Second Look on a gunner's gathering quest: the same penalty with another reward, or the spare one", () => {
   const q = perked(PERK.look);
   let changed = 0;
   for (let n = 1; n < 100; n++) {
@@ -268,7 +268,13 @@ test("Second Look on a gunner's gathering quest, with no other penalty: the same
       continue;
     }
     changed++;
-    assert.equal(after[0]!.penalty, before[0]!.penalty);
+    // Such a quest has a fourth penalty to draw: the one the other cards don't show.
+    if (after[0]!.penalty !== before[0]!.penalty) {
+      assert.ok(!before.some((o) => o.penalty === after[0]!.penalty), "a penalty not shown");
+      assert.ok(!after[0]!.taken, "untaken");
+      assert.deepEqual(after.slice(1), before.slice(1), "the others as they were");
+      continue;
+    }
     assert.notEqual(after[0]!.reward, before[0]!.reward);
     assert.ok(!after[0]!.taken, "untaken");
     assert.deepEqual(after.slice(1), before.slice(1), "the others as they were");

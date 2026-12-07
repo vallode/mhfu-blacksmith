@@ -68,7 +68,6 @@ static const char percent_s[] = "%s";
 #define SOUND_CHOOSE 0x13
 #define SOUND_BACK 0x14
 #define SOUND_SEAL 25
-#define SOUND_REFUSED 21
 
 /*
  * Sealing, in frames: a gleam crosses a taken card every STAGGER, each taking

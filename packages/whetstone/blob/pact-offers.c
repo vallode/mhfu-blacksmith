@@ -237,7 +237,7 @@ static void forget(void) {
   blade_due = 0;
   sealed = counted = 0;
   winded = down = 0;
-  quota_on = quota_judged = fumble = 0;
+  quota_on = quota_judged = fumble = no_combine = 0;
   gathers = 0;
   hp_seen = -1;
   fumble_wait = 0;

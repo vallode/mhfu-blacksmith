@@ -175,6 +175,7 @@ test("a gathering quest offers no monster, delivery or time penalties", () => {
   }
   assert.deepEqual([...seen].sort(), [
     "Frail: health capped at 50",
+    "No combines: only what's crafted",
     "One cart: a faint fails",
     "Weary: stamina capped at half",
   ]);

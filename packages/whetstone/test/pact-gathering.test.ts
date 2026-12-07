@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  HUD,
   QUEST,
   HEADER,
   HUNTER,
@@ -12,6 +13,7 @@ import {
   offers,
   take,
   next,
+  questOffering,
   penalty,
   reward,
   FIND,
@@ -163,4 +165,35 @@ test("Butterfingers: a hit drops a find; never what was carried in, nor at a scr
   hit(10);
   assert.deepEqual(finds(), [2, 2]);
   assert.equal(q.cpu.u16(POUCH + 2), 10, "the Potions stay");
+});
+test("No combines: the START menu's Combine closes as it opens; other entries and other pacts leave it", () => {
+  const MENU_OPEN = HUD + 0x52d,
+    MENU_STATE = HUD + 0x57c,
+    MENU_CURSOR = HUD + 0x57d;
+  const open = (q: Quest, entry: number) => {
+    q.cpu.setU8(MENU_OPEN, 1);
+    q.cpu.setU8(MENU_STATE, 1);
+    q.cpu.setU8(MENU_CURSOR, entry);
+    q.sounds();
+    q.frame();
+  };
+  const { q } = questOffering(penalty(/^No combines/));
+  take(q, penalty(/^No combines/));
+  for (let k = 0; k < 5; k++) q.frame();
+  open(q, 0);
+  assert.equal(q.cpu.u8(MENU_STATE), 1, "another entry runs");
+  open(q, 1);
+  assert.equal(q.cpu.u8(MENU_STATE), 0, "Combine goes back to the list");
+  assert.deepEqual(q.sounds(), [21], "refused");
+  q.cpu.setU8(MENU_OPEN, 0);
+  q.cpu.setU8(MENU_STATE, 1);
+  q.frame();
+  assert.equal(q.cpu.u8(MENU_STATE), 1, "the menu shut: left alone");
+
+  // Without the pact, Combine runs.
+  const other = questOffering((o) => !/^No combines/.test(o.penalty));
+  take(other.q, (o) => !/^No combines/.test(o.penalty));
+  for (let k = 0; k < 5; k++) other.q.frame();
+  open(other.q, 1);
+  assert.equal(other.q.cpu.u8(MENU_STATE), 1);
 });

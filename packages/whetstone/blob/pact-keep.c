@@ -149,8 +149,25 @@ static void fumbles(u8 *q, u8 *hunter) {
   take_one(q, hunter, pick);
 }
 
+/*
+ * No combines: the START menu's Combine (entry 1 of the quest menu, the only
+ * way to combine in a quest) is sent back to the list as it opens.
+ */
+#define SOUND_REFUSED 21
+static void sound(u32 id);
+#define MENU_OPEN 0x52d
+#define MENU_STATE 0x57c
+#define MENU_CURSOR 0x57d
+#define MENU_COMBINE 1
+static void refuse_combine(u8 *q) {
+  if (!q[MENU_OPEN] || q[MENU_STATE] != 1 || q[MENU_CURSOR] != MENU_COMBINE) return;
+  q[MENU_STATE] = 0;
+  sound(SOUND_REFUSED);
+}
+
 /* The gathering pacts, every quest frame once the others have had their say (Glass's and Frail's caps). */
 static void keep_gathering(u8 *q) {
+  if (no_combine) refuse_combine(q);
   u8 *hunter = *(u8 **)(q + HUD_HUNTER);
   if (!valid(hunter)) hunter = 0;
   const int under_way = !q[Q_STATE];
@@ -254,6 +271,7 @@ static void seal(u8 *q) {
       toast(TOAST_COUNT, 0, 120);
       break;
     case FUMBLE: fumble = 1; break;
+    case NO_COMBINE: no_combine = 1; break;
     case GLASS: one_cart = 1; break;
     case EXHAUSTED: {
       if (!hunter) break;

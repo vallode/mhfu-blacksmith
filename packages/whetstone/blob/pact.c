@@ -309,6 +309,7 @@ enum {
   BREAK,
   QUOTA,
   FUMBLE,
+  NO_COMBINE,
   /* The jackpots: never drawn with the rest (new_quest). */
   GLASS,
   EXHAUSTED,
@@ -376,6 +377,7 @@ static const struct {
     {"", 2, 11, NEEDS_BREAK}, /* named for its part (penalty_name) */
     {"Quota: gathers, or no pay", 2, 12, NEEDS_QUOTA}, /* put_penalty() writes the number in */
     {"Butterfingers: a hit drops a find", 2, 13, NEEDS_GATHER},
+    {"No combines: only what's crafted", 2, 14, 0},
     {"Glass: 1 health, a faint fails", JACKPOT_WEIGHT, 8, NEEDS_FIELD},
     {"Exhausted: a quarter stamina", JACKPOT_WEIGHT, 8, NEEDS_FIELD},
     {"Bleeding: health drains to 1", JACKPOT_WEIGHT, 8, NEEDS_LARGE},
@@ -533,7 +535,7 @@ static u8 whole_for; /* frames its monster has been down with the part whole */
  * each hit.
  */
 #define MAX_POINTS 192 /* a quest's gathering points, the most kept (tie_gathered) */
-static u8 quota_on, quota_judged, fumble;
+static u8 quota_on, quota_judged, fumble, no_combine;
 static u16 gathers;
 static u8 counts_seen[MAX_POINTS]; /* each point's gathers left, last frame */
 static s16 hp_seen;               /* the hunter's health last frame; -1 not yet read */
