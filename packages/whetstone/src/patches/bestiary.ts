@@ -53,6 +53,7 @@ import {
   MONSTER_NAME_INDEXES_US,
 } from "mhfu-extract/src/strings/monster-names.js";
 import { JP_BASE_ADDRESS } from "mhfu-extract/src/tables/offsets.js";
+import { CROWN_CHECK_SIGNATURE, CROWN_GROUPS_SIGNATURE, findSpriteExterns } from "./monster-hp.js";
 import { BESTIARY_ART, BESTIARY_FAMILIES } from "../bestiary-art.js";
 import { BESTIARY_TEXT } from "../bestiary-text.js";
 import { BESTIARY_OBJECTS } from "../blob/bestiary-object.js";
@@ -60,7 +61,7 @@ import { decodeObjects } from "../blob/link.js";
 import type { GameData } from "../game/load.js";
 import type { LoaderCall, LoaderFeature } from "../mods.js";
 import { monsterNames } from "../names.js";
-import { codeSegment, findUnique, jumpTarget, maskImmediates } from "./mips.js";
+import { codeSegment, findUnique, hiLo, jumpTarget, maskImmediates } from "./mips.js";
 
 /**
  * The Info books (items 831 Lynian Info to 859 Fatalis Info, bought in the
@@ -139,7 +140,7 @@ export const BESTIARY_BOOKS: Readonly<Record<number, readonly number[]>> = Objec
 );
 
 /** `struct entry` in `blob/bestiary.c`: its size and fields' offsets. */
-export const ENTRY_SIZE = 244;
+export const ENTRY_SIZE = 248;
 export const MAX_PARTS = 8;
 export const ZONE_ROWS = 8;
 const PART_SIZE = 16;
@@ -282,6 +283,45 @@ export interface Bestiary {
   described: number;
 }
 
+/**
+ * Reads each monster's stylized icon cell `(u, v)` on cockpit texture `0x8002`
+ * (set 11, 36×36 cells) from the EBOOT's crown-group and Monster List tables.
+ * Returns an empty map if the EBOOT doesn't carry those tables (e.g. unit-test
+ * fixtures).
+ */
+function readMonsterIconUvs(eboot: Buffer): Map<number, readonly [number, number]> {
+  const out = new Map<number, readonly [number, number]>();
+  const segment = codeSegment(eboot);
+  if (!segment) return out;
+  const at32 = (vaddr: number) => eboot.readUInt32LE(segment.offset + (vaddr - segment.vaddr));
+  const [groupsSite, checkSite] = findUnique(
+    eboot,
+    segment,
+    [CROWN_GROUPS_SIGNATURE, CROWN_CHECK_SIGNATURE],
+    maskImmediates,
+  );
+  if (groupsSite == null || checkSite == null) return out;
+  const groupsTbl = hiLo(at32(groupsSite + 8), at32(groupsSite + 12));
+  const crownTbl = hiLo(at32(checkSite + 4), at32(checkSite + 8));
+  const primaryToUv = new Map<number, readonly [number, number]>();
+  const CROWN_ENTRIES = 62;
+  const segEnd = segment.vaddr + segment.size;
+  if (crownTbl < segment.vaddr || crownTbl + CROWN_ENTRIES * 14 > segEnd) return out;
+  for (let i = 0; i < CROWN_ENTRIES; i++) {
+    const off = segment.offset + (crownTbl - segment.vaddr) + i * 14;
+    primaryToUv.set(eboot[off + 3]!, [eboot[off + 1]!, eboot[off + 2]!]);
+  }
+  for (const { id } of BESTIARY_ART) {
+    const ptrAt = groupsTbl + id * 4;
+    if (ptrAt < segment.vaddr || ptrAt + 4 > segEnd) continue;
+    const ptr = at32(ptrAt);
+    if (ptr < segment.vaddr || ptr >= segEnd) continue;
+    const uv = primaryToUv.get(eboot[segment.offset + (ptr - segment.vaddr)]!);
+    if (uv) out.set(id, uv);
+  }
+  return out;
+}
+
 /** Builds `rf_bestiary` from the disc, or says why it can't. */
 export function prepareBestiary(game: GameData): Bestiary | string {
   const calls = findMonsterListCalls(game.eboot);
@@ -292,6 +332,7 @@ export function prepareBestiary(game: GameData): Bestiary | string {
   const chunks = readMonsterChunks(ovl, located.offset);
   const names = monsterNames(game);
   const descriptions = readDescriptions(game);
+  const iconUvs = readMonsterIconUvs(game.eboot);
   const overlay = new Map(MONSTER_OVERLAY.map((m) => [m.id, m]));
 
   type Monster = { id: number; family: number; art: Buffer; chunk: MonsterChunk };
@@ -350,6 +391,13 @@ export function prepareBestiary(game: GameData): Bestiary | string {
     e.writeUInt16LE(Math.min(m.chunk.baseHp, 0xffff), 16);
     // 114: the Info books that open it (0 for none).
     (BESTIARY_BOOKS[m.id] ?? []).forEach((book, j) => e.writeUInt8(book, 114 + j));
+    // 116: stylized monster icon UV on texture 0x8002 (set 11, 36×36).
+    const iconUv = iconUvs.get(m.id);
+    if (iconUv) {
+      e.writeUInt8(iconUv[0], 116);
+      e.writeUInt8(iconUv[1], 117);
+      e.writeUInt8(1, 118);
+    }
     // Tolerances: poison, paralysis, sleep, KO; each initial, increase, and duration (poison: damage).
     const t = m.chunk.tolerances;
     const status = [
@@ -363,9 +411,9 @@ export function prepareBestiary(game: GameData): Bestiary | string {
     tables[0]!.slice(0, ZONE_ROWS).forEach((row, r) => {
       HITZONE_COLUMNS.forEach((c, j) => e.writeUInt8(row.values[c], 42 + r * 9 + j));
     });
-    // 116: the parts.
+    // 120: the parts.
     parts.forEach(([name, table, row], j) => {
-      const at = 116 + j * PART_SIZE;
+      const at = 120 + j * PART_SIZE;
       e.writeUInt32LE(text(name), at);
       e.writeUInt8(row, at + 4);
       e.writeUInt8(table, at + 5);
@@ -382,13 +430,15 @@ export const bestiary: LoaderFeature = {
   title: "Bestiary",
   on: (settings) => settings["monsterList.bestiary"],
   goesWith: "the START menu's hook calls",
-  prepare: ({ game }) => {
+  prepare: ({ game, sites }) => {
     const found = prepareBestiary(game);
     if (typeof found === "string") return found;
     const { data, calls, monsters, described } = found;
+    const sprites =
+      typeof sites === "string" ? null : findSpriteExterns(game.eboot!, sites.segment);
     return {
       objects: bestiaryObjects(),
-      externs: {},
+      externs: { ...(sprites ?? {}) },
       data: { rf_bestiary: data },
       calls,
       report: {

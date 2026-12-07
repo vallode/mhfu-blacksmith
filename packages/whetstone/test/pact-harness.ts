@@ -83,6 +83,8 @@ export const EXTERNS = {
   rf_print: 0x088920a8,
   rf_sound: 0x08872c40,
   rf_sound_object: 0x08a63300,
+  rf_hud_sprite: 0x0882af70,
+  rf_hud_sprites: 0x089391a8,
   rf_reward_confirm: 0x4000,
   rf_pact_test: 1,
   rf_pact_perks: 0x08a70000,
@@ -227,6 +229,7 @@ export function quest(
   let lines: string[] = [];
   let printed: Printed[] = [];
   let windows: number[][] = [];
+  let sprites: number[][] = [];
   let fills: number[][] = [];
   let icons: number[][] = [];
   let pieces: number[][] = [];
@@ -287,6 +290,25 @@ export function quest(
     ]);
     return 0;
   });
+  // sprite(hud, x, y, w, h, index): index × 12 into rf_hud_sprites (12-byte {u, v, w, h, tex, set}).
+  cpu.native.set(EXTERNS.rf_hud_sprite, () => {
+    assert.equal(arg(0), HUD);
+    assert.deepEqual(layers(), [14, 5]);
+    const rec = (EXTERNS.rf_hud_sprites + Math.imul(arg(5), 12)) >>> 0;
+    const s16 = (a: number) => (cpu.u16(a) << 16) >> 16;
+    sprites.push([
+      arg(1) | 0,
+      arg(2) | 0,
+      arg(3) | 0,
+      arg(4) | 0,
+      s16(rec),
+      s16(rec + 2),
+      s16(rec + 4),
+      s16(rec + 6),
+      cpu.u16(rec + 8),
+    ]);
+    return 0;
+  });
   // fill(hud, x, y, w, h, r, g, b, alpha): the ninth on the stack.
   cpu.native.set(EXTERNS.rf_fill, () => {
     assert.equal(arg(0), HUD);
@@ -321,14 +343,22 @@ export function quest(
     const raw = Buffer.from(cpu.bytes(cpu.reg[8]! >>> 0, 96))
       .toString("utf8")
       .split("\0")[0]!;
-    // Without the colour (~Cnn) and button icon (~Bnn) codes.
+    // Without the colour (~Cnn) and button icon (~Bnn) codes; skip ~C01 drop shadows from logical lines.
     const text = raw.replace(/~[CB]\d\d/g, "");
-    lines.push(text);
+    if (!raw.startsWith("~C01")) lines.push(text);
     printed.push({ x: arg(1) | 0, y: arg(2) | 0, raw, text });
     return 0;
   });
 
   cpu.write(EXTERNS.rf_game_task + 0x20, Buffer.from("game_task\0"));
+  // Sprite 32 of the HUD's sprite table: the gold crown (232, 52, 16, 12, 0x8001).
+  const crown = Buffer.alloc(12);
+  crown.writeInt16LE(232, 0);
+  crown.writeInt16LE(52, 2);
+  crown.writeInt16LE(16, 4);
+  crown.writeInt16LE(12, 6);
+  crown.writeUInt16LE(0x8001, 8);
+  cpu.write(EXTERNS.rf_hud_sprites + 32 * 12, crown);
   cpu.setU32(EXTERNS.rf_printer, PRINTER);
   cpu.setU32(EXTERNS.rf_pad, PAD);
   cpu.setU32(EXTERNS.rf_sound_object, SOUND_OBJECT);
@@ -425,6 +455,7 @@ export function quest(
     lines = [];
     printed = [];
     windows = [];
+    sprites = [];
     fills = [];
     icons = [];
     pieces = [];
@@ -465,6 +496,7 @@ export function quest(
     attackOf,
     setUpQuest,
     windows: () => windows,
+    sprites: () => sprites,
     fills: () => fills,
     icons: () => icons,
     pieces: () => pieces,
@@ -496,8 +528,7 @@ export function quest(
 export type Quest = ReturnType<typeof quest>;
 
 /** The cards' layout, as pact.c draws them. */
-export const CARD = { x: 12, y: 68, w: 148, gap: 6, h: 128, penaltyFrom: 80 } as const;
-
+export const CARD = { x: 12, y: 64, w: 144, gap: 12, h: 144, penaltyFrom: 95 } as const;
 export const FOOT_Y = CARD.y + CARD.h + 6;
 
 /**
@@ -511,7 +542,7 @@ export function offers(lines: string[]) {
     taken: false,
   }));
   for (const { x, y, raw, text } of PRINTED.get(lines) ?? []) {
-    if (y < CARD.y - 10 || y >= FOOT_Y) continue;
+    if (y < CARD.y - 10 || y >= FOOT_Y || raw.startsWith("~C01")) continue;
     const card = cards[Math.floor((x - CARD.x) / (CARD.w + CARD.gap))]!;
     if (y >= CARD.y + CARD.penaltyFrom) card.penalty.push(text);
     else {

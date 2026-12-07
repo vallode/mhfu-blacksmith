@@ -41,6 +41,8 @@ typedef signed char s8;
 #define RF_SAVE_DATA_MAGIC 0x31534652 /* "RFS1" */
 #define RF_ITEM_SETS 16
 #define RF_POUCH_SLOTS 24
+#define RF_FELYNES 13     /* Comrade records */
+#define RF_FELYNE_NAME 20 /* as the game's own copy of a Comrade's name */
 #define RF_ITEM_SET_NAME 40 /* a set's name: UTF-8, up to 12 characters (3 bytes each), then 0 */
 struct rf_save_data {
   u32 empty; /* always 0: an empty Guild Card slot to the game */
@@ -149,6 +151,10 @@ struct rf_save_data {
   u8 left_handed;
   /* True raw and element (true-values.c): off 0 or on 1, + 1 */
   u8 true_values;
+  /* Renamed Felyne Comrades (felyne-rename.c): each name, empty for a free entry, and the
+   * record's name byte it replaces */
+  u8 felyne_ids[RF_FELYNES];
+  char felyne_names[RF_FELYNES][RF_FELYNE_NAME];
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /*
@@ -202,6 +208,19 @@ __attribute__((weak)) u32 rf_colour_blind(void);
 __attribute__((weak)) void rf_new_badge(u8 *hud, s32 x, s32 y);
 __attribute__((weak)) u32 rf_weapon_tree_new(void);
 __attribute__((weak)) u32 rf_weapon_tree_open(void);
+
+/*
+ * weapon-history.c, when it's in the blob (weak: 0 otherwise): around the
+ * box's Sort, for what makes its call (favorites.c).
+ */
+__attribute__((weak)) void rf_history_tag(void);
+__attribute__((weak)) void rf_history_follow(u8 *list, int apply);
+
+/*
+ * weapon-rite.c, when it's in the blob (weak: 0 otherwise): its presence adds
+ * Weapon Records to Weaponcraft's menu, which the weapon tree then keeps.
+ */
+__attribute__((weak)) u32 rf_weapon_temper(void);
 
 /* photo.c, when it's in the blob (weak: 0 otherwise): whether photo mode has the game stopped. */
 __attribute__((weak)) u32 rf_photo_on(void);

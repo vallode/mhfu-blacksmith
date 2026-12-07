@@ -1,0 +1,36 @@
+/*
+ * Whetstone's beacon: the group Whetstone's ad hoc server lists last in a
+ * scan by a Whetstone disc (apps/adhoc-server, BEACON and BEACON_BSSID), which
+ * nobody can join. Online play goes on only where a scan lists it, with its
+ * BSSID, so a group of the same name made on another server doesn't pass.
+ */
+#ifndef RF_BEACON_H
+#define RF_BEACON_H
+#include "rf.h"
+
+/*
+ * The product code online play brings the network up with, on every disc,
+ * in place of the game's own (ULES01213, ULUS10391 or ULJM05500): the ad hoc
+ * server keeps players apart by it, so Whetstone discs meet only each other,
+ * whatever their region. "WHST" and a version: src/patches/online.ts's
+ * WHETSTONE_PRODUCT.
+ */
+#define RF_ONLINE_PRODUCT "WHST00001"
+
+#define RF_SCAN_BYTES 28 /* a scan entry: next, channel, the group's 8-byte name, BSSID (6 + 2), mode */
+#define RF_SCAN_NAME 8
+#define RF_SCAN_BSSID 16
+
+/* Whether `length` bytes of scan entries list the beacon. */
+static inline u32 rf_beacon_listed(const u8 *entries, s32 length) {
+  static const u8 name[8] = {'W', 'H', 'T', 'S', 'T', 'N', '0', '1'};
+  static const u8 bssid[6] = {0x3e, 0x5d, 0x1a, 0xbe, 0x7b, 0xd8};
+  for (s32 k = 0; k < length / RF_SCAN_BYTES; k++, entries += RF_SCAN_BYTES) {
+    u32 same = 1;
+    for (u32 c = 0; c < 8; c++) same &= entries[RF_SCAN_NAME + c] == name[c];
+    for (u32 c = 0; c < 6; c++) same &= entries[RF_SCAN_BSSID + c] == bssid[c];
+    if (same) return 1;
+  }
+  return 0;
+}
+#endif

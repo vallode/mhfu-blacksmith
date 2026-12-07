@@ -42,7 +42,7 @@ test("the compaction frees most of the game's 351 words", () => {
 for (const kept of [10, KEPT_CARDS]) {
   test(`compaction packs used cards, summaries and table entries into the first ${kept} slots`, () => {
     const { cpu } = machine(kept);
-    const used = kept === 10 ? [1, 4, 5, 9] : [0, 1, 4, 40, 94];
+    const used = kept === 10 ? [1, 4, 5, 9] : [0, 1, 4, 40, 93];
     for (const slot of used) {
       cpu.fill(card(slot), CARD_BYTES, slot + 1);
       cpu.fill(summary(slot), CARD_SUMMARY_BYTES, slot + 101);
@@ -117,6 +117,6 @@ test("the cave is handed out in order, and never twice", () => {
 });
 
 test("Whetstone's save data is the last slot, the only one not kept", () => {
-  assert.equal(KEPT_CARDS, GAME_CARDS - 1);
+  assert.equal(KEPT_CARDS, GAME_CARDS - 2);
   assert.equal(SAVE_DATA, 0x666e0, "RF_SAVE_DATA in blob/rf.h");
 });

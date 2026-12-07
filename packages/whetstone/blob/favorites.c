@@ -73,7 +73,7 @@ enum { SITE_CHANGE, SITE_ARRANGE, SITE_SELL, SITE_SWAP, SITE_SORT, SITE_SORT_PRE
 #define BOX 0x548
 #define SLOTS 1000
 #define SLOT_BYTES 12
-#define TAG 2 /* a favorite's used byte, while `sorted` runs */
+#define TAG 2 /* a bit of a favorite's used byte, while `sorted` runs */
 
 #define EQUIPPED 0x44c0 /* six slots, 0xFFFF for none */
 #define EQUIPPED_PIECES 6
@@ -618,21 +618,22 @@ static void copy_slot(u16 *to, const u16 *from) {
 static void sorted(struct rf_menu *call) {
   if (!(call->args[1] & 0xff)) return; /* the items */
   for (u32 slot = 0; slot < SLOTS; slot++) {
-    if (is_favorite(slot) && *box_slot(slot)) *box_slot(slot) = TAG;
+    if (is_favorite(slot) && *box_slot(slot)) *box_slot(slot) |= TAG;
   }
+  if (rf_history_tag) rf_history_tag();
   call->result = (s32)rf_call8(call->game, call->args[0], call->args[1], call->args[2],
                                call->args[3], 0, 0, 0, 0);
   call->handled = 1;
   for (u32 slot = 0; slot < SLOTS; slot++) {
-    if (*box_slot(slot) == TAG) *box_slot(slot) = 1;
+    if (*box_slot(slot) & TAG) *box_slot(slot) &= (u8)~TAG;
   }
   u8 *list = (u8 *)call->result;
   u32 count = 0;
   for (u32 k = 0; k < SLOTS; k++) {
     u8 *slot = list + k * SLOT_BYTES;
     if (!*slot) break;
-    if (*slot != TAG) continue;
-    *slot = 1;
+    if (!(*slot & TAG)) continue;
+    *slot &= (u8)~TAG;
     u16 piece[SLOT_BYTES / 2];
     copy_slot(piece, (const u16 *)slot);
     for (u32 j = k; j > count; j--) {
@@ -642,6 +643,8 @@ static void sorted(struct rf_menu *call) {
     count++;
   }
   sorted_favorites = count;
+  /* The weapons' histories follow their pieces to where they are now. */
+  if (rf_history_follow) rf_history_follow(list, call->site - (u32)rf_favorites_site == SITE_SORT);
   if (call->site - (u32)rf_favorites_site != SITE_SORT) return;
   /* The list goes over the box now. */
   for (u32 slot = 0; slot < SLOTS; slot++) set_favorite(slot, slot < count);

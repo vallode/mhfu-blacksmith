@@ -288,3 +288,80 @@ Gates 0 to 4 are the story's steps 2 to 6, which the merchant's own stock
 grows by. On the EU disc the stock is 972 pieces and weapons (87, 15, 137,
 125, 84, 260 and 264 by gate), after what the merchant sells anyway. His list
 takes 1,260 rows; a disc whose stock wouldn't fit leaves the option out.
+
+## Weapon names
+
+`smithy.weaponNames`: a weapon keeps a record of the large monsters hunted
+with it, and earns a notch for each cleared quest with one slain or captured
+whose rank is at least its own. Rarity 1 to 3 weapons are Low Rank, 4 to 7
+High and 8 to 10 G. Weaponcraft's menu has a third row, Temper Weapon, drawn
+as Improve Weapon was: it lists the weapons with ten notches, and names one
+with the game's keyboard or gives it a boon
+(`src/patches/weapon-history.ts`, `blob/weapon-history.c`,
+`blob/weapon-rite.c`). The hunts and monsters are recorded, but no screen
+shows them.
+
+- Notches stop at what the weapon's boons need (10, 30 or 60), so hunting with
+  it before an improvement doesn't open the next rank's boons.
+- The quest's rank is its file's `+0x44` (2 High, 5 G, else Low). Treasure
+  Hunting, the Training School and Challenges count for nothing.
+- The first time a weapon has ten, the smith has a speech bubble (their check
+  by person, 3, on hook 8, then the bubble [chef present
+  bubbles](village.md#chef-present-bubbles) use) and says so in place of their
+  greeting: the talk's message is pointed at five pages in the blob, and back
+  after.
+- Equipment Details and the Status screen's equipment list show the given name:
+  the list's lookup and its card's call are hooked, for the equipped weapon.
+- The counts are the quest object's `+0x29C` slain and `+0x350` captured, u16
+  per emID: the whole party's. Large monsters are those the disc's quests list
+  as large.
+- A weapon has no identity but its equipment box slot, so a record is of a
+  slot: it follows Arrange's swap and Sort ([favorite
+  equipment](items.md)'s calls), stays through Improve, and goes once the slot
+  is empty or holds armor.
+- 50 records of 84 bytes in the [slot before Whetstone's save
+  data](code-loader.md#save-data), each with its name and its 24 most hunted
+  monsters (up to 255 each). When all are in use, a new weapon takes the one
+  with the fewest hunts among those under ten notches, and none if all have ten.
+- The smithy screen is on the weapon tree's calls of the smithy's task and of
+  its two draws. Its callback is before the tree's, which takes every call of
+  the task.
+- The third row is added as [New gear](#new-gear) adds one. With it, the
+  [weapon tree](#weapon-tree) keeps Weaponcraft's menu: Create Weapon and
+  Improve Weapon open the tree, and its back returns to the menu.
+- The weapon card (EU 0x0881EE84) keeps its piece in `$s3`, and looks the name
+  up with `equipment_name(object, type, id)` (EU 0x0885C968), which has no
+  slot. The blob takes the card's call before that, whose second argument is
+  the piece, and then the lookup, answering with the given name when the piece
+  is a box slot with one. Other lists keep the game's name.
+
+### Boons
+
+At ten notches a weapon can also take boons from Temper Weapon: a material and
+zenny for good (`src/patches/weapon-boon.ts`, `blob/weapon-rite.c`,
+`blob/weapon-boon.c`).
+
+| Row         | Boon                                          |
+| ----------- | --------------------------------------------- |
+| Attack Up   | Attack +4%                                    |
+| Affinity Up | Affinity +15%, to at most 100%                |
+| Element Up  | Element or status +15%, if the weapon has one |
+
+- The material is one the weapon is made from, in its create recipe or the
+  improvement into it: a rare drop (plates, rubies, marrow and the like) if
+  there is one, else the one of the highest rarity, then the one asked least
+  of; a ticket, coin or Commendation only if there is nothing else. A weapon with no recipe takes no boon.
+- The first, second and third boon take 1, 2 and 3 of a rare drop, or 3, 5 and
+  8 of anything else, from the Item Box and then the pouch.
+- Rarity 1 to 3 weapons hold one boon, 4 to 7 two and 8 to 10 three, opening at
+  10, 30 and 60 notches, for 5,000z, 15,000z and 30,000z. The same boon can be
+  taken again. Boons stay through Improve, as the record does.
+- Attack is the hunter's own method (EU 0x088D8ED4), reached through five
+  vtables, which the blob points at itself: it sets the attack (`+0x420`) and
+  that over 100 (`+0x380`) from the start each time, for the player's hunter
+  only.
+- Affinity is the weapon getter (EU 0x088DA398) asked for kind 8, and element
+  and status the routine after it that applies skills (EU 0x088DA740), each on
+  hook 8 in the EBOOT and `game_task`.
+- The Status screen's attack includes the boons. A weapon's info card shows the
+  weapon's own figures.

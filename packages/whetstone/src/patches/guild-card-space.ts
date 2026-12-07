@@ -1,7 +1,7 @@
 /**
  * Guild Card space: rewrites the received Guild Cards' compaction so it frees
- * a code cave in the EBOOT, and keeps the last card slot for Whetstone's own
- * save data.
+ * a code cave in the EBOOT, and keeps the last two card slots for Whetstone's
+ * own save data.
  *
  * What the game does (found on the EU and JP discs; the save layout is the
  * same in both):
@@ -18,11 +18,11 @@
  *   every card after an empty slot down by one and clears slot 95, until no
  *   gap is left.
  *
- * The patch bounds every loop and the free count at 95 cards (`KEPT_CARDS`),
- * so the game leaves slot 95 alone, and rewrites the compaction as one pass
+ * The patch bounds every loop and the free count at 94 cards (`KEPT_CARDS`),
+ * so the game leaves slots 94 and 95 alone, and rewrites the compaction as one pass
  * over the kept slots, which needs 75 of its 351 words. What's left of the
  * routine is a code cave, which features share with `allocateCave`. A card in
- * the last slot is lost.
+ * the last two slots is lost.
  *
  * Everything is found by code signatures, which match the EU and JP (FUC)
  * EBOOTs, and nothing is patched if one doesn't match.
@@ -58,10 +58,12 @@ import {
 export const CARDS = 0x4a58;
 export const CARD_BYTES = 4216;
 export const GAME_CARDS = 96;
-/** Guild Cards kept: all but the last, whose slot is Whetstone's save data. */
-export const KEPT_CARDS = GAME_CARDS - 1;
+/** Guild Cards kept: all but the last two, whose slots are Whetstone's. */
+export const KEPT_CARDS = GAME_CARDS - 2;
+/** The weapons' histories (`blob/weapon-history.c`): the slot after the kept cards. */
+export const WEAPON_HISTORY = CARDS + KEPT_CARDS * CARD_BYTES;
 /** Whetstone's own save data (`blob/rf.h`, `RF_SAVE_DATA`): the last slot, as a save offset. */
-export const SAVE_DATA = CARDS + KEPT_CARDS * CARD_BYTES;
+export const SAVE_DATA = CARDS + (GAME_CARDS - 1) * CARD_BYTES;
 /** Per card: a 40-byte summary and a 4-byte entry, compacted with the cards. */
 export const CARD_SUMMARIES = 0x687d0;
 export const CARD_SUMMARY_BYTES = 40;

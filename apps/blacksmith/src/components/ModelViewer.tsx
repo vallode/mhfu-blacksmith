@@ -5,6 +5,13 @@ import Loading from "@/components/Loading";
 import MotionControls, { type MotionList } from "@/components/MotionControls";
 import { capsuleBone } from "@/lib/capsule-bone";
 import {
+  capsuleHitsSphere,
+  HURT_JOINTS,
+  HURT_RADIUS,
+  hurtSpheres,
+  type Vec3,
+} from "@/lib/hunter-hit";
+import {
   fetchHunterClips,
   fetchHunterIdle,
   HUNTER_BARE_FEMALE_MODEL,
@@ -52,6 +59,8 @@ import {
   type RootPath,
 } from "@/lib/motions";
 import { useT } from "@/context/LanguageContext";
+import { cn } from "@/lib/cn";
+import { modelPanel } from "@/styles/model";
 import type { Messages } from "@/lib/i18n/messages";
 
 /** A capsule drawn over the model, in the model's space: a sphere of `radius` swept from `start` to `end`. */
@@ -75,6 +84,8 @@ export interface ModelAttack {
   to: number;
   /** Its capsules' colour, a CSS colour or `var(…)`; `var(--color-attack)` if unset. */
   color?: string;
+  /** It deals no damage (a roar, wind), which the hit notice says. */
+  harmless?: boolean;
   /** Each on the model's `bone_<joint>`, placed in the bind pose like `ModelCapsule`. */
   capsules: (Pick<ModelCapsule, "start" | "end" | "radius"> & { joint: number })[];
 }
@@ -146,6 +157,13 @@ interface Props {
   sizeHunter?: number;
   /** Whether that hunter shows (default true); toggling it keeps the camera. */
   showSizeHunter?: boolean;
+}
+
+/** An attack of the motion shown that reaches the size hunter, from `frame`. */
+interface HunterHit {
+  frame: number;
+  /** It deals no damage (a roar, wind). */
+  harmless: boolean;
 }
 
 type Three = typeof import("three");
@@ -420,8 +438,6 @@ function animate3d(
 /** Angle of each blade of a pair from the centre line. */
 const PAIR_OFFSET = (32 * Math.PI) / 180;
 
-type Vec3 = [number, number, number];
-
 /**
  * A lance or gunlance shown alone, as the game's equipment view lays it out
  * (by eye from a capture of a lance, Long Tusk): the weapon tilted 27 degrees
@@ -547,6 +563,7 @@ export default function ModelViewer({
   const playerRef = useRef<MotionPlayer | null>(null);
   /** Shows a frame on the motion controls' counter, each frame rather than through React. */
   const showFrameRef = useRef<((frame: number) => void) | null>(null);
+  const [hit, setHit] = useState<HunterHit | null>(null);
   /** The motion last shown in each group, to come back to it. */
   const [lastInGroup, setLastInGroup] = useState<Partial<Record<MotionGroup, number>>>({});
   // The effect below re-runs on the list's contents, not its identity.
@@ -1609,12 +1626,13 @@ export default function ModelViewer({
   }, [capsules, capsuleStyle, status]);
 
   // Attack capsules are all built up front, hidden, and shown each frame
-  // while the motion playing is within an attack's frames.
+  // while the motion playing is within an attack's frames. Each is also
+  // tested against the size hunter, as the game tests it (hunter-hit.ts).
   useEffect(() => {
     const target = sceneRef.current;
     const container = containerRef.current;
-    if (status !== "ready" || !target || !container || !showAttacks || !attacks?.length) return;
-    const { THREE, jointMount, frameHooks, now } = target;
+    if (status !== "ready" || !target || !container || !attacks?.length) return;
+    const { THREE, scene, jointMount, frameHooks, now, sizeHunter: hunterModel } = target;
     const colors = new Map<string, string>();
     const colorOf = (css: string) => {
       let color = colors.get(css);
@@ -1635,22 +1653,103 @@ export default function ModelViewer({
         );
         shape.visible = false;
         mountShape(shape, mounted);
-        return [shape];
+        return [{ shape, capsule, mounted }];
       }),
     }));
+
+    // The hunter's two hurt spheres, drawn while an attack is in them.
+    const joints = HURT_JOINTS.map((joint) => hunterModel?.getObjectByName(`bone_${joint}`));
+    const radius = HURT_RADIUS * (hunterModel?.scale.x ?? 1);
+    const spheres =
+      hunterModel && joints.every(Boolean)
+        ? [0, 1].map(() => {
+            const sphere = capsuleShape(
+              THREE,
+              { start: [0, 0, 0], end: [0, 0, 0], radius },
+              colorOf("var(--color-attack)"),
+              1,
+              capsuleStyle,
+            );
+            sphere.visible = false;
+            scene.add(sphere);
+            return sphere;
+          })
+        : [];
+    const point = new THREE.Vector3();
+    const jointAt = (object: import("three").Object3D) =>
+      object.getWorldPosition(point).toArray() as Vec3;
+    const onBone = (at: Vec3, { parent, inverse }: CapsuleMount) =>
+      point
+        .set(...at)
+        .applyMatrix4(inverse)
+        .applyMatrix4(parent.matrixWorld)
+        .toArray() as Vec3;
+
+    // The hit found in this motion, kept as it loops until another motion
+    // plays or the hunter moves. Playback pauses as a damaging one starts;
+    // playing on runs through it, and pauses again the next time round.
+    let found: HunterHit | null = null;
+    let struck = false;
+    let slot = -1;
+    const stoodAt = new THREE.Vector3();
     const update = () => {
       const at = now();
-      for (const { attack, shapes } of shown) {
-        const active =
-          at !== null && at.slot === attack.slot && at.frame >= attack.from && at.frame < attack.to;
-        for (const shape of shapes) shape.visible = active;
+      const active = at
+        ? shown.filter(
+            ({ attack }) =>
+              at.slot === attack.slot && at.frame >= attack.from && at.frame < attack.to,
+          )
+        : [];
+      for (const entry of shown)
+        for (const { shape } of entry.shapes) shape.visible = showAttacks && active.includes(entry);
+
+      if (!at || spheres.length === 0) return;
+      const before = found;
+      if (at.slot !== slot || !hunterModel!.visible || !stoodAt.equals(hunterModel!.position))
+        found = null;
+      if (at.slot !== slot) struck = false;
+      slot = at.slot;
+      stoodAt.copy(hunterModel!.position);
+
+      let centers: Vec3[] = [];
+      let hitting: (typeof active)[number] | undefined;
+      if (hunterModel!.visible && active.length > 0) {
+        scene.updateMatrixWorld(true);
+        const [left, right, head] = joints.map((joint) => jointAt(joint!)) as [Vec3, Vec3, Vec3];
+        centers = hurtSpheres(left, right, head, radius);
+        const reaches = ({ shapes }: (typeof active)[number]) =>
+          shapes.some(({ capsule, mounted }) => {
+            const start = onBone(capsule.start, mounted);
+            const end = onBone(capsule.end, mounted);
+            const size = capsule.radius * mounted.parent.matrixWorld.getMaxScaleOnAxis();
+            return centers.some((center) => capsuleHitsSphere(start, end, size, center, radius));
+          });
+        // One that does damage over a roar or wind at the same time.
+        const reaching = active.filter(reaches);
+        hitting = reaching.find(({ attack }) => !attack.harmless) ?? reaching[0];
       }
+      spheres.forEach((sphere, i) => {
+        sphere.visible = hitting !== undefined;
+        if (hitting) sphere.position.set(...centers[i]!);
+      });
+      const damaged = hitting !== undefined && !hitting.attack.harmless;
+      const frame = Math.floor(at.frame);
+      if (damaged && !struck) {
+        found = { frame, harmless: false };
+        playerRef.current?.setPlaying(false);
+      } else if (hitting && !found) {
+        found = { frame, harmless: !damaged };
+      }
+      struck = damaged;
+      if (found !== before) setHit(found);
     };
     frameHooks.add(update);
     target.requestRender();
     return () => {
       frameHooks.delete(update);
-      for (const { shapes } of shown) for (const shape of shapes) disposeShape(shape);
+      for (const { shapes } of shown) for (const { shape } of shapes) disposeShape(shape);
+      for (const sphere of spheres) disposeShape(sphere);
+      setHit(null);
       target.requestRender();
     };
   }, [attacks, showAttacks, capsuleStyle, status]);
@@ -1715,6 +1814,25 @@ export default function ModelViewer({
   return (
     <div className="relative h-full min-h-48 w-full">
       <div ref={containerRef} className="absolute inset-0" role="img" aria-label={m.label(label)} />
+      {/* Always there, so screen readers hear it fill. */}
+      <p
+        role="status"
+        className="pointer-events-none absolute inset-x-14 top-2 z-10 flex justify-center text-center"
+      >
+        {hit && (
+          <span
+            className={cn(
+              modelPanel,
+              "min-w-0 whitespace-normal",
+              hit.harmless ? "text-parchment" : "text-negative",
+            )}
+          >
+            {hit.harmless
+              ? t.monsters.hitzones.affectsHunter(hit.frame)
+              : t.monsters.hitzones.hitsHunter(hit.frame)}
+          </span>
+        )}
+      </p>
       {status === "loading" && (
         <Loading className="absolute inset-0 justify-center opacity-70">{m.loading}</Loading>
       )}

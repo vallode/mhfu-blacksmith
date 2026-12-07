@@ -220,6 +220,7 @@ static void forget(void) {
   sealing = 0;
   closing = 0;
   taken = 0;
+  for (u32 k = 0; k < OFFERS; k++) stamp_age[k] = flash_age[k] = 0xff;
   paying = 0;
   cursor = 0;
   card_left = 0;

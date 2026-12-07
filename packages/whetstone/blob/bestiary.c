@@ -2,16 +2,20 @@
  * The Bestiary (setting monsterList.bestiary): the game's Monster List
  * (START, Reference, Monster List), gutted and made a monster book, in a
  * quest as in the village. It's drawn full screen over the menu: the
- * families and their monsters down a leather panel on the left, and on the
- * right a stack of pages, the ones behind askew, the front one the chosen
- * monster's:
+ * families and their monsters in MHFU's notched window frame on the left
+ * (falling back to a leather panel if rf_window isn't linked), and on the
+ * right a Guild Hall folio page on native 0x8001 quest parchment (falling
+ * back to a flat stack of pages if HUD sprites aren't linked):
  *
- * - Overview: its name and family, the game's own description, how many
- *   the hunter slew and captured (the save's counts), and what it's weak to.
+ * - Overview: its name and family, the game's own description, its large
+ *   stylized monster icon (36x36 cell of texture 0x8002 set 11 framed on
+ *   0x8001 dark hide), how many the hunter slew and captured (the save's
+ *   counts), what it's weak to (native 0x8001 gold stars), and its weak spot.
  * - Hitzones: a cutaway of the monster seen side on, each part coloured by
- *   how well the chosen kind of damage goes in there (cut, impact, shot or
- *   an element), and the table of every part's values.
- * - Status: its poison, paralysis, sleep and KO tolerances, and base HP.
+ *   how well the chosen kind of damage goes in (cut, impact, shot or an
+ *   element), and the table of every part's values.
+ * - Status: its poison, paralysis, sleep and KO tolerances with native
+ *   0x8001 status icons and visual tolerance bars, and base HP.
  *
  * Up and down pick a monster, left and right jump a family, L and R turn the
  * page, △ and □ change the kind of damage the cutaway shows. ○ goes back to
@@ -20,23 +24,25 @@
  *
  * It runs on hook 8's calls of the list's run and draw (rf_bestiary_site:
  * Reference's `run(menu, buttons)` and `draw(menu)` of it), in place of the
- * game's. The table (rf_bestiary) is built
- * per disc by src/patches/bestiary.ts: hitzones and tolerances from the
- * disc's game_task (only in memory during a quest), names and descriptions
- * from the disc, and the cutaways from src/bestiary-art.ts. Cut, impact and
- * shot show as icons (bestiary-icons.h). Everything is
- * drawn with fills (the HUD's draw list takes about 3,600 a frame; this draws
- * about 1,200 at most, on the hitzones) and the code-reading print.
+ * game's. The table (rf_bestiary) is built per disc by
+ * src/patches/bestiary.ts: hitzones and tolerances from the disc's
+ * game_task (only in memory during a quest), names, descriptions and
+ * stylized monster icon UVs from the disc, and the cutaways from
+ * src/bestiary-art.ts. Cut, impact and shot show as icons
+ * (bestiary-icons.h). The HUD's draw list takes about 3,600 fills a frame;
+ * this stays well below 2,500 on every page.
  */
 #include "rf.h"
 #include "bestiary-icons.h"
 
-/* Found per disc (src/patches/menu.ts). */
+/* Found per disc (src/patches/menu.ts, src/patches/bestiary.ts). */
 extern const u8 rf_fill[];     /* fill(hud, x, y, w, h, r, g, b, [sp] alpha) */
 extern u8 *const rf_printer[]; /* the global holding the text printer */
 extern const u8 rf_print[];    /* print(printer, x, y, format, ...): reads ~C and ~B codes */
-/* This disc's back button (weak: EU/US ○); JP discs back out with ×. */
-__attribute__((weak)) extern const u8 rf_menu_back[];
+/* Weak: menu.ts provides rf_window; bestiary.ts provides rf_hud_sprite/sprites (fallback if absent). */
+__attribute__((weak)) extern const u8 rf_window[];      /* window(hud, rect, text, alpha) */
+__attribute__((weak)) extern const u8 rf_hud_sprite[];  /* sprite(hud, x, y, w, h, index): 0x8001 sprite */
+__attribute__((weak)) extern const u8 rf_hud_sprites[]; /* HUD sprite table */
 /* Built per disc (src/patches/bestiary.ts). */
 extern const u8 rf_bestiary[];
 /* Hook 8's site for the list's run call; its draw call's follows. */
@@ -58,10 +64,11 @@ struct entry {
   u16 status[4][3]; /* poison, paralysis, sleep, KO: initial, increase, duration (poison: damage) */
   u8 zone[ZONE_ROWS][COLUMNS];
   u8 book[2]; /* the Info books that unlock it: item ID - 830 (Lynian Info is 1), 0 for none; either opens it */
+  u8 icon_u, icon_v, icon_has, pad; /* stylized 36x36 monster icon cell on texture 0x8002 set 11 */
   struct part part[MAX_PARTS];
 };
 _Static_assert(sizeof(struct part) == 16, "part");
-_Static_assert(sizeof(struct entry) == 244, "entry");
+_Static_assert(sizeof(struct entry) == 248, "entry");
 struct header {
   u16 count, families;
   u32 family_name[FAMILIES];
@@ -208,10 +215,49 @@ static void icon(u32 column, s32 x, s32 y, u32 alpha) {
   }
 }
 
+/* Native 0x8001 HUD texture sprites (system/resides.tmh), resident in village and quests. */
+typedef struct {
+  s16 u, v, w, h;
+  u16 texture, set;
+} rf_sprite;
+#define HUD_TEX 0x8001
+#define MON_ICON_TEX 0x8002
+static const rf_sprite spr_parchment __attribute__((aligned(4))) = {89, 97, 130, 126, HUD_TEX, 0};
+static const rf_sprite spr_hide __attribute__((aligned(4))) = {140, 224, 80, 32, HUD_TEX, 0};
+static const rf_sprite spr_star __attribute__((aligned(4))) = {122, 1, 13, 14, HUD_TEX, 0};
+static const rf_sprite spr_poison __attribute__((aligned(4))) = {216, 37, 12, 13, HUD_TEX, 0};
+static const rf_sprite spr_para __attribute__((aligned(4))) = {204, 20, 12, 15, HUD_TEX, 0};
+static const rf_sprite spr_sleep __attribute__((aligned(4))) = {192, 20, 12, 15, HUD_TEX, 0};
+static const rf_sprite spr_ko __attribute__((aligned(4))) = {228, 37, 12, 14, HUD_TEX, 0};
+static rf_sprite spr_monster __attribute__((aligned(4))) = {0, 0, 36, 36, MON_ICON_TEX, 11};
+
+static int has_sprites(void) { return rf_hud_sprite && rf_hud_sprites; }
+static u32 sprite_index(const void *record) {
+  return (((u32)record - (u32)rf_hud_sprites) >> 2) * 0xaaaaaaabu;
+}
+static void hud_sprite(s32 x, s32 y, s32 w, s32 h, const void *record) {
+  if (w > 0 && h > 0) rf_call8(rf_hud_sprite, (u32)hud, (u32)x, (u32)y, (u32)w, (u32)h, sprite_index(record), 0, 0);
+}
+
+typedef struct {
+  u16 x, y, w, h;
+  u8 glyph_w, glyph_h, colour, style;
+  s16 text_x, text_y;
+  u8 line_height, pad[3];
+} rf_rect;
+
+static void mh_window(s32 x, s32 y, s32 w, s32 h) {
+  rf_rect r;
+  r.x = (u16)x, r.y = (u16)y, r.w = (u16)w, r.h = (u16)h;
+  r.glyph_w = r.glyph_h = 14;
+  r.colour = 0, r.style = 0;
+  r.text_x = r.text_y = 0;
+  r.line_height = 16;
+  ((void (*)(u8 *, rf_rect *, const char *, u32))rf_window)(hud, &r, 0, 0xff);
+}
+
 /*
- * A sheet turned a little: the rectangle of half sizes hw x hh about (cx, cy)
- * turned by the angle whose sine and cosine are s and c (x 1024), filled in
- * strips 2 pixels tall.
+ * A sheet turned a little: fallback backer when 0x8001 sprites aren't linked.
  */
 #define STRIP 2
 static void sheet(s32 cx, s32 cy, s32 hw, s32 hh, s32 s, s32 c, u32 rgb) {
@@ -294,6 +340,27 @@ static void print_in(s32 x, s32 y, u32 colour, u32 size) {
   line[0] = 0;
 }
 static void print(s32 x, s32 y, u32 colour) { print_in(x, y, colour, SMALL); }
+/* Print with a 1px black drop shadow (for crisp legibility over weathered 0x8001 parchment). */
+static char shadow_buf[sizeof line];
+static void print_shadow_in(s32 x, s32 y, u32 colour, u32 size) {
+  if (has_sprites()) {
+    u32 n = 0;
+    for (u32 k = 0; k < used; k++) {
+      if (line[k] == '~' && k + 3 < used && line[k + 1] == 'C') {
+        k += 3;
+        continue;
+      }
+      shadow_buf[n++] = line[k];
+    }
+    shadow_buf[n] = 0;
+    u8 *printer = *rf_printer;
+    printer[PRINTER_GLYPH_W] = printer[PRINTER_GLYPH_H] = (u8)size;
+    printer[PRINTER_COLOUR] = 1; /* black drop shadow (INK) */
+    rf_call8(rf_print, (u32)printer, (u32)(x + 1), (u32)(y + 1), (u32)percent_s, (u32)shadow_buf, 0, 0, 0);
+  }
+  print_in(x, y, colour, size);
+}
+static void print_shadow(s32 x, s32 y, u32 colour) { print_shadow_in(x, y, colour, SMALL); }
 static u32 length(const char *s) {
   u32 n = 0;
   while (s[n]) n++;
@@ -306,6 +373,8 @@ static u32 length(const char *s) {
 #define LEATHER_DARK 0x2e1e12
 #define TRIM 0x8a6a40
 #define BAR 0x7a5430
+#define MENU_SEL 0x226834
+#define MOTIF_OLIVE 0x2d4a18
 #define PAPER 0xefe0bc
 #define PAPER_BACK 0xdcc89e
 #define PAPER_BACKER 0xc8b086
@@ -324,7 +393,10 @@ static u32 length(const char *s) {
 #define TAUPE 12
 #define CRIMSON 13
 #define RED 19
+#define C_WHITE "~C00"
 #define C_INK "~C01"
+#define C_YELLOW "~C05"
+#define C_PEACH "~C06"
 #define C_GREY "~C10"
 #define C_TAUPE "~C12"
 #define C_CRIMSON "~C13"
@@ -344,13 +416,17 @@ static u32 length(const char *s) {
 #define PAGE_H 250
 #define PAGE_IN (PAGE_X + 10)
 
-/* --- The list. --- */
+/* --- The list: MHFU's notched rf_window frame (fallback to leather without rf_window). --- */
 static void draw_list(void) {
-  box(LIST_X, LIST_Y, LIST_W, LIST_H, LEATHER);
-  frame(LIST_X, LIST_Y, LIST_W, LIST_H, 2, TRIM);
-  frame(LIST_X + 4, LIST_Y + 4, LIST_W - 8, LIST_H - 8, 1, LEATHER_DARK);
-  /* Stitching down the spine side. */
-  for (s32 y = LIST_Y + 10; y < LIST_Y + LIST_H - 10; y += 8) box(LIST_X + LIST_W - 8, y, 1, 4, TRIM);
+  const int notched = rf_window != 0;
+  if (notched) {
+    mh_window(LIST_X, LIST_Y, LIST_W, LIST_H);
+  } else {
+    box(LIST_X, LIST_Y, LIST_W, LIST_H, LEATHER);
+    frame(LIST_X, LIST_Y, LIST_W, LIST_H, 2, TRIM);
+    frame(LIST_X + 4, LIST_Y + 4, LIST_W - 8, LIST_H - 8, 1, LEATHER_DARK);
+    for (s32 y = LIST_Y + 10; y < LIST_Y + LIST_H - 10; y += 8) box(LIST_X + LIST_W - 8, y, 1, 4, TRIM);
+  }
   put("Bestiary");
   print_in(LIST_X + 12, LIST_Y + 8, YELLOW, LARGE);
   box(LIST_X + 10, LIST_Y + 25, LIST_W - 22, 1, TRIM);
@@ -385,8 +461,8 @@ static void draw_list(void) {
       if (row < top || row >= top + LIST_ROWS) continue;
       const s32 y = LIST_TOP + (s32)(row - top) * LIST_ROW;
       if (k == cursor) {
-        box(LIST_X + 6, y - 1, LIST_W - 18, LIST_ROW, BAR);
-        box(LIST_X + 6, y - 1, 2, LIST_ROW, 0xe8b840);
+        box(LIST_X + 6, y - 1, LIST_W - 14, LIST_ROW, notched ? MENU_SEL : BAR);
+        box(LIST_X + 6, y - 1, 2, LIST_ROW, 0xf0d040);
       }
       if (visible(k)) {
         put(str(entry(order[k])->name));
@@ -402,37 +478,51 @@ static void draw_list(void) {
   if (top + LIST_ROWS < rows) box(LIST_X + LIST_W / 2 - 6, LIST_TOP + LIST_ROWS * LIST_ROW, 12, 2, TRIM);
 }
 
-/* --- The pages. --- */
+/* --- The pages: native 0x8001 quest parchment with olive quest-sheet motifs (fallback to flat stack). --- */
 static void draw_stack(void) {
+  if (has_sprites()) {
+    fill(PAGE_X + 3, PAGE_Y + 4, PAGE_W, PAGE_H, 0x000000, 0x68);
+    hud_sprite(PAGE_X, PAGE_Y, PAGE_W, PAGE_H, &spr_parchment);
+    /* Olive-green MHFU quest-sheet trident motifs along the bottom edge. */
+    for (s32 mx = PAGE_X + 12; mx <= PAGE_X + PAGE_W - 22; mx += 19) {
+      fill(mx, PAGE_Y + PAGE_H - 13, 2, 6, MOTIF_OLIVE, 0x88);
+      fill(mx + 4, PAGE_Y + PAGE_H - 13, 2, 9, MOTIF_OLIVE, 0x88);
+      fill(mx + 8, PAGE_Y + PAGE_H - 13, 2, 6, MOTIF_OLIVE, 0x88);
+      fill(mx, PAGE_Y + PAGE_H - 8, 10, 2, MOTIF_OLIVE, 0x88);
+    }
+    return;
+  }
   const s32 cx = PAGE_X + PAGE_W / 2, cy = PAGE_Y + PAGE_H / 2;
-  /* Two sheets behind, turned either way (about 5 and 3 degrees), each with an edge. */
   sheet(cx + 4, cy + 3, PAGE_W / 2 + 1, PAGE_H / 2 + 1, 89, 1020, PAPER_EDGE);
   sheet(cx + 4, cy + 3, PAGE_W / 2 - 1, PAGE_H / 2 - 1, 89, 1020, PAPER_BACKER);
   sheet(cx - 3, cy + 1, PAGE_W / 2 + 1, PAGE_H / 2 + 1, -54, 1023, PAPER_EDGE);
   sheet(cx - 3, cy + 1, PAGE_W / 2 - 1, PAGE_H / 2 - 1, -54, 1023, PAPER_BACK);
-  /* The front page, with a shadow under its right and bottom edges. */
   fill(PAGE_X + 3, PAGE_Y + 3, PAGE_W, PAGE_H, 0x000000, 0x60);
   box(PAGE_X, PAGE_Y, PAGE_W, PAGE_H, PAPER);
   frame(PAGE_X, PAGE_Y, PAGE_W, PAGE_H, 1, PAPER_EDGE);
-  /* The ruled margin. */
   box(PAGE_X + 6, PAGE_Y + 22, 1, PAGE_H - 28, 0xd8b8a0);
 }
 
 static const char *const page_names[PAGES] = {"Overview", "Hitzones", "Status"};
 static void draw_tabs(void) {
-  /* L and R either side, the pages' names between, the open one on a tab. */
+  const int spr = has_sprites();
   s32 x = PAGE_X + 34;
   for (u32 p = 0; p < PAGES; p++) {
     const s32 w = (s32)length(page_names[p]) * COL + 12;
     if (p == page) {
-      box(x - 6, PAGE_Y + 3, w, 15, TAB);
-      box(x - 6, PAGE_Y + 3, w, 1, PAPER_EDGE);
+      if (spr) {
+        fill(x - 6, PAGE_Y + 3, w, 15, 0x261a10, 0xa8);
+        fill(x - 6, PAGE_Y + 17, w, 2, 0xf0d040, 0xff);
+      } else {
+        box(x - 6, PAGE_Y + 3, w, 15, TAB);
+        box(x - 6, PAGE_Y + 3, w, 1, PAPER_EDGE);
+      }
     }
     put(page_names[p]);
-    print(x, PAGE_Y + 5, p == page ? CRIMSON : TAUPE);
+    print_shadow(x, PAGE_Y + 5, p == page ? (spr ? YELLOW : CRIMSON) : (spr ? WHITE : TAUPE));
     x += w + 10;
   }
-  box(PAGE_X + 6, PAGE_Y + 18, PAGE_W - 12, 1, PAPER_EDGE);
+  fill(PAGE_X + 8, PAGE_Y + 19, PAGE_W - 16, 1, spr ? 0x3b2c1e : PAPER_EDGE, spr ? 0x90 : 0xff);
   put("~B04");
   print(PAGE_X + 8, PAGE_Y + 4, WHITE);
   put("~B05");
@@ -478,12 +568,20 @@ static u32 stars(const struct entry *e, u32 column) {
 }
 
 static void draw_overview(const struct entry *e) {
+  const int spr = has_sprites();
+  const u32 title_c = spr ? YELLOW : CRIMSON;
+  const u32 body_c = spr ? WHITE : INK;
+  const u32 label_c = spr ? PEACH : TAUPE;
+  const u32 dim_c = spr ? TAUPE : GREY;
+  const char *c_body = spr ? C_WHITE : C_INK;
+  const char *c_label = spr ? C_PEACH : C_TAUPE;
+
   s32 y = PAGE_Y + 24;
   put(str(e->name));
-  print_in(PAGE_IN, y, CRIMSON, LARGE);
+  print_shadow_in(PAGE_IN, y, title_c, LARGE);
   const char *family = str(table()->family_name[e->family]);
   put(family);
-  print(PAGE_X + PAGE_W - 10 - (s32)length(family) * COL, y + 2, TAUPE);
+  print_shadow(PAGE_X + PAGE_W - 10 - (s32)length(family) * COL, y + 2, label_c);
   y += 20;
   /* The game's description, a line at a time. */
   if (e->desc) {
@@ -492,39 +590,63 @@ static void draw_overview(const struct entry *e) {
       while (*s && *s != '\n' && used < sizeof line - 1) line[used++] = *s++;
       line[used] = 0;
       if (*s == '\n') s++;
-      print(PAGE_IN, y, INK);
+      print_shadow(PAGE_IN, y, body_c);
       y += 14;
     }
   } else {
     put("The Guild has no notes on it.");
-    print(PAGE_IN, y, GREY);
+    print_shadow(PAGE_IN, y, dim_c);
+    y += 14;
   }
-  y = PAGE_Y + PAGE_H - 72;
-  box(PAGE_IN, y - 4, PAGE_W - 20, 1, PAPER_EDGE);
+
+  /* Large stylized monster sprite (0x8002 set 11) framed on MHFU's dark hide plaque. */
+  const s32 stats_y = PAGE_Y + PAGE_H - 72;
+  const s32 avail = stats_y - 6 - y;
+  if (spr && e->icon_has && avail >= 40) {
+    const s32 sz = avail >= 66 ? 54 : avail >= 56 ? 48 : avail - 10;
+    const s32 pw = sz + 26, ph = sz + 10;
+    const s32 px = PAGE_X + (PAGE_W - pw) / 2;
+    const s32 py = y + (avail - ph) / 2;
+    hud_sprite(px, py, pw, ph, &spr_hide);
+    frame(px, py, pw, ph, 1, 0x3b2c1e);
+    spr_monster.u = (s16)e->icon_u;
+    spr_monster.v = (s16)e->icon_v;
+    hud_sprite(px + (pw - sz) / 2, py + (ph - sz) / 2, sz, sz, &spr_monster);
+  }
+
+  y = stats_y;
+  fill(PAGE_IN, y - 4, PAGE_W - 20, 1, spr ? 0x3b2c1e : PAPER_EDGE, spr ? 0x90 : 0xff);
   /* Hunts: the save's counts for this monster. */
   const u32 slain = save ? *(const u16 *)(save + SAVE_SLAIN + e->em * 2) : 0;
   const u32 captured = save ? *(const u16 *)(save + SAVE_CAPTURED + e->em * 2) : 0;
-  put("Slain " C_INK);
+  put("Slain ");
+  put(c_body);
   number(slain);
-  put(C_TAUPE "   Captured " C_INK);
+  put(c_label);
+  put("   Captured ");
+  put(c_body);
   number(captured);
-  print(PAGE_IN, y, TAUPE);
+  print_shadow(PAGE_IN, y, label_c);
   /* Weak to: the elements' stars, from the part each goes in best. */
   y += 16;
   put("Weak to");
-  print(PAGE_IN, y, TAUPE);
+  print_shadow(PAGE_IN, y, label_c);
   static const char *const short_names[5] = {"Fire", "Water", "Thunder", "Ice", "Dragon"};
   for (u32 k = 0; k < 5; k++) {
     const u32 column = kinds[3 + k], n = stars(e, column);
     const s32 x = PAGE_IN + 56 + (s32)(k % 3) * 76, sy = y + (s32)(k / 3) * 14;
     put(short_names[k]);
-    print(x, sy, n ? INK : GREY);
-    /* Stars as small diamonds of fill, after the name. */
+    print_shadow(x, sy, n ? body_c : dim_c);
     const s32 sx = x + (s32)length(short_names[k]) * COL + 4;
     for (u32 j = 0; j < 3; j++) {
-      const u32 rgb = j < n ? 0xc02418 : 0xc8b490;
-      box(sx + (s32)j * 7 + 1, sy + 2, 2, 8, rgb);
-      box(sx + (s32)j * 7, sy + 4, 4, 4, rgb);
+      if (spr) {
+        if (j < n) hud_sprite(sx + (s32)j * 9, sy + 1, 8, 9, &spr_star);
+        else fill(sx + (s32)j * 9 + 2, sy + 4, 4, 4, 0x3b2c1e, 0x60);
+      } else {
+        const u32 rgb = j < n ? 0xc02418 : 0xc8b490;
+        box(sx + (s32)j * 7 + 1, sy + 2, 2, 8, rgb);
+        box(sx + (s32)j * 7, sy + 4, 4, 4, rgb);
+      }
     }
   }
   /* Its weak spot: the part cut goes in best. */
@@ -534,14 +656,15 @@ static void draw_overview(const struct entry *e) {
     if (e->part[p].values[0] > e->part[best].values[0]) best = p;
   }
   if (e->parts) {
-    put("Weak spot " C_INK);
+    put("Weak spot ");
+    put(c_body);
     put(str(e->part[best].name));
-    print(PAGE_IN, y, TAUPE);
+    print_shadow(PAGE_IN, y, label_c);
     /* After the name, the cut icon and the value. */
     const s32 x = PAGE_IN + (10 + (s32)length(str(e->part[best].name))) * COL + 6;
     icon(0, x, y - 2, 0xff);
     number(e->part[best].values[0]);
-    print(x + ICON_SIZE + 4, y, INK);
+    print_shadow(x + ICON_SIZE + 4, y, spr ? YELLOW : INK);
   }
 }
 
@@ -552,34 +675,41 @@ static const char *const column_heads[COLUMNS] = {"", "", "", " Fir", " Wtr",
 #define PHYSICAL 3 /* cut, impact and shot: the first columns, headed by icons */
 #define NAME_COLUMNS 11
 static void draw_hitzones(const struct entry *e) {
+  const int spr = has_sprites();
   const u32 column = kinds[kind];
   /* The cutaway, framed, centred under the tabs. */
   const s32 ax = PAGE_X + (PAGE_W - ART_W * CELL) / 2, ay = PAGE_Y + 25;
-  box(ax - 4, ay - 3, ART_W * CELL + 8, ART_H * CELL + 6, BAND);
-  frame(ax - 4, ay - 3, ART_W * CELL + 8, ART_H * CELL + 6, 1, 0xc4ac80);
+  if (spr) {
+    fill(ax - 4, ay - 3, ART_W * CELL + 8, ART_H * CELL + 6, 0x1c1610, 0x88);
+    frame(ax - 4, ay - 3, ART_W * CELL + 8, ART_H * CELL + 6, 1, 0x4a3824);
+  } else {
+    box(ax - 4, ay - 3, ART_W * CELL + 8, ART_H * CELL + 6, BAND);
+    frame(ax - 4, ay - 3, ART_W * CELL + 8, ART_H * CELL + 6, 1, 0xc4ac80);
+  }
   cutaway(e, ax, ay);
   /* Under it, the kind of damage shown (△ changes it) and the key, tough to weak. */
   const s32 ky = ay + ART_H * CELL + 4;
+  const u32 kind_c = spr ? YELLOW : CRIMSON;
+  const u32 label_c = spr ? PEACH : TAUPE;
+  put("~B02");
+  print(PAGE_IN, ky, kind_c);
   if (column < PHYSICAL) {
-    put("~B02");
-    print(PAGE_IN, ky, CRIMSON);
     icon(column, PAGE_IN + 16, ky - 2, 0xff);
     put(kind_names[kind]);
-    print(PAGE_IN + 35, ky, CRIMSON);
+    print_shadow(PAGE_IN + 35, ky, kind_c);
   } else {
-    put("~B02 ");
     put(kind_names[kind]);
-    print(PAGE_IN, ky, CRIMSON);
+    print_shadow(PAGE_IN + 16, ky, kind_c);
   }
   put("Tough");
-  print(PAGE_IN + 96, ky, TAUPE);
+  print_shadow(PAGE_IN + 96, ky, label_c);
   for (u32 t = 0; t < 5; t++) box(PAGE_IN + 130 + (s32)t * 13, ky + 2, 11, 8, tiers[t]);
   put("Weak");
-  print(PAGE_IN + 198, ky, TAUPE);
+  print_shadow(PAGE_IN + 198, ky, label_c);
 
   /*
    * The table: a part a row, one line each, its values in columns of 4, the chosen kind's in
-   * crimson (its head) and coloured by tier (its values).
+   * yellow/crimson (its head) and coloured by tier (its values).
    */
   s32 y = ky + 14;
   put("Part       ");
@@ -588,23 +718,23 @@ static void draw_hitzones(const struct entry *e) {
       put("    ");
       continue;
     }
-    if (shown[c] == column) put(C_CRIMSON);
+    if (shown[c] == column) put(spr ? C_YELLOW : C_CRIMSON);
     put(column_heads[shown[c]]);
-    if (shown[c] == column) put(C_TAUPE);
+    if (shown[c] == column) put(spr ? C_PEACH : C_TAUPE);
   }
-  print(PAGE_IN, y + 2, TAUPE);
+  print_shadow(PAGE_IN, y + 2, label_c);
   for (u32 c = 0; c < PHYSICAL; c++) {
     /* Over its values' right end; the chosen kind's on a tab. */
     const s32 x = PAGE_IN + (NAME_COLUMNS + 4 * (s32)c + 4) * COL - ICON_SIZE;
     if (shown[c] == column) {
-      box(x - 2, y - 1, ICON_SIZE + 4, ICON_SIZE + 1, TAB);
-      box(x - 2, y + ICON_SIZE - 1, ICON_SIZE + 4, 1, 0xc02418);
+      fill(x - 2, y - 1, ICON_SIZE + 4, ICON_SIZE + 1, spr ? 0x261a10 : TAB, spr ? 0xa0 : 0xff);
+      box(x - 2, y + ICON_SIZE - 1, ICON_SIZE + 4, 1, spr ? 0xf0d040 : 0xc02418);
     }
     icon(shown[c], x, y - 1, 0xff);
   }
   y += 16;
   for (u32 p = 0; p < e->parts; p++, y += 13) {
-    if (p & 1) box(PAGE_IN - 2, y - 1, PAGE_W - 16, 13, BAND);
+    if (p & 1) fill(PAGE_IN - 2, y - 1, PAGE_W - 16, 13, spr ? 0x18120c : BAND, spr ? 0x48 : 0xff);
     const struct part *part = &e->part[p];
     const char *name = str(part->name);
     u32 n = 0;
@@ -615,14 +745,15 @@ static void draw_hitzones(const struct entry *e) {
       const u32 col = shown[c], v = part->values[col];
       if (col == column) {
         const u32 t = tier(col, v);
-        put(t >= 4 ? C_RED : t >= 3 ? C_CRIMSON : t >= 2 ? C_INK : C_TAUPE);
+        if (spr) put(t >= 4 ? C_RED : t >= 3 ? C_YELLOW : t >= 2 ? C_WHITE : C_TAUPE);
+        else put(t >= 4 ? C_RED : t >= 3 ? C_CRIMSON : t >= 2 ? C_INK : C_TAUPE);
         number_in(v, 4);
-        if (c + 1 < COLUMNS) put(C_INK);
+        if (c + 1 < COLUMNS) put(spr ? C_WHITE : C_INK);
       } else {
         number_in(v, 4);
       }
     }
-    print(PAGE_IN, y, INK);
+    print_shadow(PAGE_IN, y, spr ? WHITE : INK);
   }
 }
 
@@ -636,22 +767,31 @@ static void seconds(u32 frames) {
 }
 
 static void draw_status(const struct entry *e) {
+  const int spr = has_sprites();
+  const u32 body_c = spr ? WHITE : INK;
+  const u32 label_c = spr ? PEACH : TAUPE;
+  const u32 head_c = spr ? YELLOW : CRIMSON;
+  const u32 dim_c = spr ? TAUPE : GREY;
   static const char *const names[4] = {"Poison", "Paralysis", "Sleep", "KO"};
+  static const rf_sprite *const status_spr[4] = {&spr_poison, &spr_para, &spr_sleep, &spr_ko};
   s32 y = PAGE_Y + 26;
   put("The build-up that sets each one off, and\nhow much more it takes each time after.");
-  print(PAGE_IN, y, INK);
-  y += 36;
+  print_shadow(PAGE_IN, y, body_c);
+  y += 34;
+  const s32 col_off = spr ? 20 : 0;
   put("            First   More  Lasts");
-  print(PAGE_IN, y, TAUPE);
+  print_shadow(PAGE_IN + col_off, y, label_c);
   y += 15;
-  for (u32 k = 0; k < 4; k++, y += 17) {
-    if (k & 1) box(PAGE_IN - 2, y - 2, PAGE_W - 16, 16, BAND);
+  const s32 row_h = spr ? 25 : 17;
+  for (u32 k = 0; k < 4; k++, y += row_h) {
+    if (k & 1) fill(PAGE_IN - 2, y - 2, PAGE_W - 16, row_h - 1, spr ? 0x18120c : BAND, spr ? 0x48 : 0xff);
     const u16 *s = e->status[k];
+    if (spr) hud_sprite(PAGE_IN + 2, y, status_spr[k]->w, status_spr[k]->h, status_spr[k]);
     put(names[k]);
-    print(PAGE_IN, y, CRIMSON);
+    print_shadow(PAGE_IN + col_off, y, head_c);
     if (s[0] == IMMUNE) {
       put("Immune");
-      print(PAGE_IN + 12 * COL, y, GREY);
+      print_shadow(PAGE_IN + col_off + 12 * COL, y, dim_c);
       continue;
     }
     number_in(s[0], 5);
@@ -664,23 +804,23 @@ static void draw_status(const struct entry *e) {
     } else {
       seconds(s[2]);
     }
-    print(PAGE_IN + 12 * COL, y, INK);
+    print_shadow(PAGE_IN + col_off + 12 * COL, y, body_c);
+    /* Visual vulnerability bar: shorter initial threshold = easier to trigger = longer bar. */
+    if (spr) {
+      const s32 bx = PAGE_IN + col_off + 12 * COL, by = y + 14, bw = 120;
+      fill(bx, by, bw, 4, 0x1a140e, 0x90);
+      u32 w = s[0] <= 100 ? (u32)bw : s[0] >= 400 ? 18 : (u32)((400 - s[0]) * (bw - 18) / 300 + 18);
+      const u32 bar_rgb = s[0] <= 150 ? 0x58c850 : s[0] <= 220 ? 0xe8b438 : 0xd84838;
+      fill(bx + 1, by + 1, (s32)w - 2, 2, bar_rgb, 0xf0);
+    }
   }
   y += 6;
-  box(PAGE_IN, y, PAGE_W - 20, 1, PAPER_EDGE);
+  fill(PAGE_IN, y, PAGE_W - 20, 1, spr ? 0x3b2c1e : PAPER_EDGE, spr ? 0x90 : 0xff);
   y += 8;
-  put("Base HP " C_INK);
+  put("Base HP ");
+  put(spr ? C_WHITE : C_INK);
   number(e->hp);
-  print(PAGE_IN, y, TAUPE);
-  put("Quests scale it by their rank and stars.");
-  print(PAGE_IN, y + 14, GREY);
-}
-
-static void draw_help(void) {
-  const u32 back = rf_menu_back ? (u32)rf_menu_back : RF_BUTTON_CIRCLE;
-  put(back == RF_BUTTON_CROSS ? "~B04~B05 Page   ~B01 Back"
-                              : "~B04~B05 Page   ~B00 Back");
-  print(PAGE_X + 86, PAGE_Y + PAGE_H - 15, TAUPE);
+  print_shadow(PAGE_IN, y, label_c);
 }
 
 /* The HUD's layers (menu.c's): the book goes over the menu's windows. */
@@ -703,17 +843,17 @@ static void draw(u8 *q) {
   draw_tabs();
   settle();
   if (total && !visible(cursor)) {
+    const u32 note_c = has_sprites() ? WHITE : GREY;
     put("Buy monster Info books in the village");
-    print(PAGE_IN, 40, GREY);
+    print_shadow(PAGE_IN, 40, note_c);
     put("to fill the Bestiary.");
-    print(PAGE_IN, 54, GREY);
+    print_shadow(PAGE_IN, 54, note_c);
   } else if (total) {
     const struct entry *e = entry(order[cursor]);
     if (page == PAGE_OVERVIEW) draw_overview(e);
     else if (page == PAGE_HITZONES) draw_hitzones(e);
     else draw_status(e);
   }
-  if (page != PAGE_HITZONES) draw_help();
   printer[PRINTER_GLYPH_W] = gw, printer[PRINTER_GLYPH_H] = gh, printer[PRINTER_COLOUR] = colour;
   q[HUD_LAYER] = hud_layer;
   printer[PRINTER_LAYER] = text_layer;

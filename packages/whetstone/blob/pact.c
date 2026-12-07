@@ -41,6 +41,9 @@ extern const u8 rf_print[];     /* print(printer, x, y, format, ...): reads ~C a
 extern const u8 rf_sound[];     /* sound(object, 0, id, 0, 0, 0, 0, 0, [sp] 0): the menus' sounds */
 extern u8 *const rf_sound_object[];
 extern const u8 rf_reward_confirm[]; /* the button that chooses on this disc (× EU, ○ JP) */
+/* Weak: left out on a disc whose HUD sprite code isn't found, and then cards fall back to window(). */
+__attribute__((weak)) extern const u8 rf_hud_sprite[];  /* sprite(hud, x, y, w, h, index): stretched 0x8001 sprite */
+__attribute__((weak)) extern const u8 rf_hud_sprites[]; /* the HUD's sprite table that `sprite` indexes */
 /* Made per seed (src/patches/pact-pool.ts, pactPool). */
 extern const u8 rf_pact_pool[];
 /* Made per disc (src/patches/pact-tables.ts, encodeCapturable): bit n, emID n can be captured. */
@@ -211,6 +214,8 @@ __attribute__((weak)) extern const u8 rf_spawn_record[];
 #define MAX_DRAWS 9
 
 /* The printer: its text layer, 0 to 5 for the HUD's layers 9 to 14. */
+#define PRINTER_GLYPH_W 0x12c
+#define PRINTER_GLYPH_H 0x12d
 #define PRINTER_LAYER 0x12f
 #define TOP_TEXT_LAYER 5
 
@@ -555,6 +560,8 @@ static u32 kinds; /* what the quest has (NEEDS_*) */
 static u8 room;          /* draws the main reward table can still take */
 static u8 *rewards_main; /* that table, found when the offers were made */
 static rf_offer offer[OFFERS];
+static u8 stamp_age[OFFERS]; /* frames since offer[k] was stamped (0xff = idle) */
+static u8 flash_age[OFFERS]; /* frames since offer[k] was redrawn / retargeted (0xff = idle) */
 static u8 taken; /* bit k: offer[k] */
 static u8 cursor;
 static u8 card_left; /* the card the cursor last went down or up from */
@@ -858,16 +865,26 @@ static void pad(u8 *ctrl) {
     if ((pressed & B_SQUARE) && cursor < OFFERS && redraws) {
       if (redraw(cursor)) {
         redraws--;
+        flash_age[cursor] = 0;
+        stamp_age[cursor] = 0xff;
         sound(SOUND_CHOOSE);
       } else {
         sound(SOUND_REFUSED);
       }
     }
-    if ((pressed & B_R) && cursor < OFFERS && HAS(RF_PACT_TERMS)) sound(terms(cursor) ? SOUND_MOVE : SOUND_REFUSED);
+    if ((pressed & B_R) && cursor < OFFERS && HAS(RF_PACT_TERMS)) {
+      if (terms(cursor)) {
+        flash_age[cursor] = 0;
+        sound(SOUND_MOVE);
+      } else {
+        sound(SOUND_REFUSED);
+      }
+    }
     /* Only the disc's confirm button (× EU, ○ JP) takes, puts back and seals; the other does nothing here. */
     if (pressed & (u32)rf_reward_confirm) {
       if (cursor < OFFERS) {
         taken ^= 1u << cursor;
+        if ((taken >> cursor) & 1) stamp_age[cursor] = 0;
         sound((taken >> cursor) & 1 ? SOUND_CHOOSE : SOUND_BACK);
       } else {
         sealing = 1;

@@ -258,6 +258,23 @@ export function findCaptureExterns(
   return { rf_quest: [...quests][0]!, rf_spawn_record: lookup };
 }
 
+/** The HUD's stretched-sprite routine and its sprite table (texture 0x8001), or null if not found. */
+export function findSpriteExterns(
+  vanillaEboot: Buffer,
+  segment: Segment,
+): { rf_hud_sprite: number; rf_hud_sprites: number } | null {
+  const [iconPanel] = findUnique(vanillaEboot, segment, [ICON_PANEL_SIGNATURE]);
+  if (iconPanel == null) return null;
+  const at32 = (vaddr: number) => word(vanillaEboot, segment.offset + (vaddr - segment.vaddr));
+  const sprite = jumpTarget(
+    at32(iconPanel + ICON_PANEL_SPRITE_CALL),
+    iconPanel + ICON_PANEL_SPRITE_CALL,
+  );
+  const [lui, addiu] = SPRITE_TABLE_WORDS.sprite;
+  const sprites = hiLo(at32(sprite + lui), at32(sprite + addiu));
+  return { rf_hud_sprite: sprite, rf_hud_sprites: sprites };
+}
+
 /** The blob's externs for monster HP, or why they can't be found. */
 export function findMonsterHpExterns(
   vanillaEboot: Buffer,
@@ -270,18 +287,14 @@ export function findMonsterHpExterns(
   const calls = findGaugeRoutines(vanillaEboot, segment, gauges);
   if (typeof calls === "string") return calls;
 
-  const [mapShows, iconPanel] = findUnique(vanillaEboot, segment, [
-    MAP_SHOWS_SIGNATURE,
-    ICON_PANEL_SIGNATURE,
-  ]);
+  const [mapShows] = findUnique(vanillaEboot, segment, [MAP_SHOWS_SIGNATURE]);
   if (mapShows == null) return "this EBOOT's map code doesn't match";
-  if (iconPanel == null) return "this EBOOT's sprite code doesn't match";
+  const foundSprite = findSpriteExterns(vanillaEboot, segment);
+  if (foundSprite == null) return "this EBOOT's sprite code doesn't match";
+  const { rf_hud_sprite: sprite, rf_hud_sprites: sprites } = foundSprite;
   const at32 = (vaddr: number) => word(vanillaEboot, segment.offset + (vaddr - segment.vaddr));
-  const callAt = (vaddr: number) => jumpTarget(at32(vaddr), vaddr);
-  const sprite = callAt(iconPanel + ICON_PANEL_SPRITE_CALL);
   const tableIn = (fn: number, [lui, addiu]: readonly number[]) =>
     hiLo(at32(fn + lui!), at32(fn + addiu!));
-  const sprites = tableIn(sprite, SPRITE_TABLE_WORDS.sprite);
   if (tableIn(calls.cap, SPRITE_TABLE_WORDS.cap) !== sprites) {
     return "this EBOOT's HUD sprite code doesn't match";
   }
