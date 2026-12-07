@@ -15,6 +15,7 @@ the response as the reply, so there's no gateway process to keep running.
 | `/sets request:`      | A plain-English request as a set builder search: a link that opens with it filled in    |
 | `/playtest`           | Gives you the playtest queue role, or takes it back                                     |
 | `/color color:`       | Gives your name a color, in place of the one it has, or takes it back                   |
+| `/bug`                | Opens a Whetstone bug report form and posts it to the bug channel and/or GitHub Issues  |
 | Look up in Blacksmith | On any message (right-click › Apps): the monsters, items, weapons and quests it names   |
 
 Each reply is an embed with the site's card as its image, the game icon in

@@ -13,6 +13,7 @@ export const InteractionType = {
   /** A press of a reply's button, or a pick from its menu. */
   MessageComponent: 3,
   Autocomplete: 4,
+  ModalSubmit: 5,
 } as const;
 
 /** An application command's kind: a slash command or a message's right-click menu. */
@@ -28,12 +29,19 @@ export const ResponseType = {
   /** Edits the message whose button was pressed. */
   UpdateMessage: 7,
   AutocompleteResult: 8,
+  Modal: 9,
 } as const;
 
 export const ComponentType = {
   ActionRow: 1,
   Button: 2,
   StringSelect: 3,
+  TextInput: 4,
+} as const;
+
+export const TextInputStyle = {
+  Short: 1,
+  Paragraph: 2,
 } as const;
 
 export const ButtonStyle = {
@@ -74,6 +82,11 @@ export interface Interaction {
     custom_id?: string;
     component_type?: number;
     values?: string[];
+    /** A modal submission: action rows holding text inputs. */
+    components?: {
+      type: number;
+      components: { type?: number; custom_id: string; value?: string }[];
+    }[];
   };
   guild_id?: string;
   channel_id?: string;
@@ -134,9 +147,27 @@ export interface StringSelect {
   placeholder?: string;
 }
 
+export interface TextInput {
+  type: typeof ComponentType.TextInput;
+  custom_id: string;
+  style: number;
+  label: string;
+  min_length?: number;
+  max_length?: number;
+  required?: boolean;
+  value?: string;
+  placeholder?: string;
+}
+
 export interface ActionRow {
   type: typeof ComponentType.ActionRow;
-  components: (Button | StringSelect)[];
+  components: (Button | StringSelect | TextInput)[];
+}
+
+export interface ModalData {
+  custom_id: string;
+  title: string;
+  components: ActionRow[];
 }
 
 export interface MessageData {
@@ -156,7 +187,8 @@ export type InteractionResponse =
   | {
       type: typeof ResponseType.AutocompleteResult;
       data: { choices: { name: string; value: string }[] };
-    };
+    }
+  | { type: typeof ResponseType.Modal; data: ModalData };
 
 /** Discord's limits on what a reply holds. */
 export const LIMITS = {
@@ -196,6 +228,15 @@ export function optionValue(interaction: Interaction, name: string): string | un
 /** The option being typed in an autocomplete interaction. */
 export function focusedOption(interaction: Interaction): CommandOption | undefined {
   return interaction.data?.options?.find((o) => o.focused);
+}
+
+/** The value of a modal's text input by custom_id. */
+export function modalValue(interaction: Interaction, customId: string): string | undefined {
+  for (const row of interaction.data?.components ?? []) {
+    const field = row.components.find((c) => c.custom_id === customId);
+    if (field !== undefined) return field.value;
+  }
+  return undefined;
 }
 
 export function userOf(interaction: Interaction): DiscordUser | undefined {

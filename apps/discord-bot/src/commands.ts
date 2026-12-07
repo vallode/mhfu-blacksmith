@@ -3,6 +3,7 @@
  * them (bot.ts) and scripts/register-commands.ts sends this list to Discord.
  * Descriptions are what Discord shows under each command.
  */
+import { BUG_COMMAND } from "./bug-report.js";
 import { CommandType, OptionType } from "./discord.js";
 import { MESSAGE_LOOKUP } from "./message-lookup.js";
 import { COLOR_COMMAND, COLOR_ROLES, PLAYTEST_COMMAND } from "./roles.js";
@@ -83,6 +84,11 @@ export const COMMANDS = [
         choices: [...COLOR_ROLES.keys()].map((color) => ({ name: color, value: color })),
       },
     ],
+  },
+  {
+    name: BUG_COMMAND,
+    description: "Report a Whetstone bug",
+    ...IN_SERVERS,
   },
   {
     // Right-click a message > Apps: what it names, looked up (message-lookup.ts).
