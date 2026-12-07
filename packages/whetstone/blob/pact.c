@@ -251,6 +251,11 @@ __attribute__((weak)) extern const u8 rf_spawn_record[];
 #define CHUNK_BYTES 0x1d0
 #define CHUNK_ENGAGE 0x146 /* s16 */
 #define CHUNK_AWARE 0x148  /* s16 */
+#define CHUNK_RAGE 0x1ac   /* the species' rage parameters, or 0: s16 threshold first */
+#define RAGE_LEFT 0x56c    /* s16: frames of rage left */
+#define RAGE_NEEDED 0x570  /* s16: the rage meter's threshold */
+#define FLAGS 0x638        /* u32 */
+#define ENRAGED 0x20
 #define HUNTER_INDEX 0x1e6
 #define MAX_HUNTERS 4
 #define MAX_AREA 268 /* an area at or past this isn't one (0xFFFF between areas) */
@@ -303,6 +308,11 @@ enum {
   QUOTA,
   FUMBLE,
   DRY,
+  FRENZY,
+  FRENZY2,
+  NO_FLASH,
+  NO_TRAPS,
+  NO_COMBINE,
   /* The jackpots: never drawn with the rest (new_quest). */
   GLASS,
   EXHAUSTED,
@@ -331,7 +341,10 @@ enum {
 #define NEEDS_GATHER 2048 /* gathering points on the map: a delivery's or a gathering quest's (tie_gathered) */
 #define NEEDS_FIELD 4096  /* a large monster or gathering points: what the jackpots that fit any quest need */
 #define NEEDS_QUOTA 8192  /* points enough for a quota of at least QUOTA_LEAST */
-#define NEEDS_BAG 16384   /* the hunter's own copy of the pouch is found and holds something, and a healing item is to be had (u16 from here on) */
+#define NEEDS_RAGE 16384  /* a large monster of a species that enrages */
+#define NEEDS_FLASH 65536 /* a large monster, and a flash bomb in the pouch */
+#define NEEDS_TRAPS 131072 /* a large monster, and a trap in the pouch */
+#define NEEDS_BAG 32768   /* the hunter's own copy of the pouch is found and holds something, and a healing item is to be had (u16 from here on) */
 /*
  * The jackpot: about one window in JACKPOT_ODDS, on a quest with a large
  * monster, its last pact is one of the jackpots, which pay far more than
@@ -349,7 +362,7 @@ static const struct {
   const char *name;
   u8 weight;
   u8 group; /* one penalty per group in an offer */
-  u16 needs;
+  u32 needs;
 } penalty[PENALTIES] = {
     {"Monsters' health +30%", 1, 0, NEEDS_LARGE},
     {"Monsters' health +60%", 2, 0, NEEDS_LARGE},
@@ -371,7 +384,12 @@ static const struct {
     {"", 2, 11, NEEDS_BREAK}, /* named for its part (penalty_name) */
     {"Quota: gathers, or no pay", 2, 12, NEEDS_QUOTA}, /* put_penalty() writes the number in */
     {"Butterfingers: a hit drops a find", 2, 13, NEEDS_GATHER},
-    {"Dry: no healing items", 3, 14, NEEDS_BAG},
+    {"Dry: no healing items", 3, 18, NEEDS_BAG},
+    {"Frenzied: rage comes sooner", 2, 15, NEEDS_RAGE},
+    {"Frenzied: rage comes at once", 3, 15, NEEDS_RAGE},
+    {"No Flash: a flash bomb fails", 2, 16, NEEDS_LARGE | NEEDS_FLASH},
+    {"No Traps: a trap fails", 2, 17, NEEDS_LARGE | NEEDS_TRAPS},
+    {"No combines: only what's crafted", 2, 14, 0},
     {"Glass: 1 health, a faint fails", JACKPOT_WEIGHT, 8, NEEDS_FIELD},
     {"Exhausted: a quarter stamina", JACKPOT_WEIGHT, 8, NEEDS_FIELD},
     {"Bleeding: health drains to 1", JACKPOT_WEIGHT, 8, NEEDS_LARGE},
@@ -402,7 +420,7 @@ static const struct {
     {500, 3, BIT(WEARY)},                  /* Exhausted is Weary, worse */
     {700, 4, BIT(FRAIL)},                  /* Bleeding takes health down further than Frail */
     {600, 3, BIT(UNSEEN)},                /* Capture or nothing costs nothing on a monster never fought */
-    {800, 4, 0},
+    {800, 4, BIT(NO_FLASH) | BIT(NO_TRAPS)}, /* Lost pouch leaves no bombs or traps to use */
     {1000, 5, BIT(DULL) | BIT(BRITTLE)}, /* Broken blade is as low as sharpness goes */
 };
 /* Bleeding: a point of health every this many quest frames (30 a second). */
@@ -487,7 +505,7 @@ static u8 state;
 static u8 settle;
 static u8 band;  /* the quest's rank: 0 Low, 1 High, 2 G */
 static u8 level; /* the rarities a piece may have for the quest's stars (rf_pact_levels) */
-static u16 kinds; /* what the quest has (NEEDS_*) */
+static u32 kinds; /* what the quest has (NEEDS_*) */
 static u8 room;          /* draws the main reward table can still take */
 static u8 *rewards_main; /* that table, found when the offers were made */
 static rf_offer offer[OFFERS];
@@ -512,6 +530,11 @@ static u8 *save;
 static u8 hp_up, atk_up, frail;
 static u8 hunted;
 static u8 unseen;
+/* Frenzied: the percent of its rage meter's threshold a monster needs, and of its rage's length it keeps (0: off). */
+static u8 frenzy_needs;
+static u16 frenzy_longer;
+static u32 frenzied;   /* per monster slot: it was enraged last frame */
+static u32 frenzy_seen; /* per monster slot: frenzy() has looked at it */
 /* Hunted, per monster slot: the hunter's area it's after, and the frames it's been apart from them. */
 static u16 sought[HUNT_SLOTS], apart[HUNT_SLOTS];
 static u8 noticed;       /* frames left of the notice of why the quest is failing */
@@ -529,7 +552,12 @@ static u8 whole_for; /* frames its monster has been down with the part whole */
  * each hit.
  */
 #define MAX_POINTS 192 /* a quest's gathering points, the most kept (tie_gathered) */
-static u8 quota_on, quota_judged, fumble;
+static u8 quota_on, quota_judged, fumble, no_combine;
+/* Flash bombs, and traps, the pouch's ids of them (flash_items, trap_items). */
+#define FLASH_ITEMS 2
+#define TRAP_ITEMS 4
+static u8 no_flash, no_traps;
+static s16 item_seen[FLASH_ITEMS + TRAP_ITEMS]; /* each item's count last frame; -1 not yet read */
 /* Per pouch slot, item and amount: what stayed at the seal because the item box was full. */
 static u16 dry_keep[POUCH_SLOTS * 2];
 static u8 dry, dry_bar; /* Dry: no healing items in the pouch; the item bar's copy is found too */
@@ -866,6 +894,23 @@ static int has_follower(u8 *header) {
   return 0;
 }
 
+/* Whether any large monster the quest's tables list is of a species that enrages (a rage chunk). */
+static int has_enrager(u8 *header) {
+  const u32 at = *(u32 *)(header + H_LARGE);
+  if (at < 0x80 || at >= 0x10000 || (at & 3)) return 0;
+  const u8 *table = header + at;
+  for (u32 t = 0; t < 8 && *(const u16 *)table; t++, table += 16) {
+    const u32 data = *(const u32 *)(table + 12);
+    if (data < 0x80 || data >= 0x10000 || (data & 1)) continue;
+    const u8 *m = header + data;
+    for (u32 k = 0; k < 8 && *(const u16 *)m != 0xffff; k++, m += 60) {
+      const u32 em = *(const u16 *)m;
+      if (em && *(const u32 *)(rf_em_chunks + em * CHUNK_BYTES + CHUNK_RAGE)) return 1;
+    }
+  }
+  return 0;
+}
+
 /*
  * Whether the quest can be won without a large monster: a delivery (but one
  * time over wins can't be failed by it), or a slaying of something none of
@@ -959,6 +1004,19 @@ static u32 pouch_items(void) {
 /* The filled slots the HUD's copy must match for Lost pouch to change it. */
 #define BAR_MATCH 3
 
+static u32 held_in(const u16 *p, u32 item);
+
+/* Flash bombs (and the supply box's), and traps (pitfall, shock, and theirs). */
+static const u16 flash_items[] = {65, 869};
+static const u16 trap_items[] = {78, 79, 868, 871};
+
+/* How many of `items` the pouch holds. */
+static u32 held_of(const u16 *pouch, const u16 *items, u32 n) {
+  u32 total = 0;
+  for (u32 i = 0; i < n; i++) total += held_in(pouch, items[i]);
+  return total;
+}
+
 static u32 rank_band(u8 *header);
 static u32 kinds_of(u8 *header) {
   u32 k = NEEDS_TIME;
@@ -966,6 +1024,7 @@ static u32 kinds_of(u8 *header) {
   if (header[H_TYPE] != TREASURE && !rank_band(header) && has_supplies(header)) k |= NEEDS_SUPPLIES;
   if (has_large(header)) k |= NEEDS_LARGE;
   if ((k & NEEDS_LARGE) && all_capturable(header)) k |= NEEDS_CAPTURE;
+  if ((k & NEEDS_LARGE) && has_enrager(header)) k |= NEEDS_RAGE;
   u16 camp;
   /* Two areas are a camp and an arena: nowhere to follow to. */
   if (has_follower(header) && map_areas(&camp) > 2) k |= NEEDS_ROAM;
@@ -1313,6 +1372,9 @@ static void forget(void) {
   hp_up = atk_up = frail = 0;
   hunted = 0;
   unseen = noticed = 0;
+  frenzy_needs = 0;
+  frenzy_longer = 0;
+  frenzied = frenzy_seen = 0;
   breaking = whole_for = 0;
   for (u32 k = 0; k < HUNT_SLOTS; k++) apart[k] = 0;
   weary = 0;
@@ -1324,7 +1386,10 @@ static void forget(void) {
   blade_due = 0;
   sealed = counted = 0;
   winded = down = 0;
-  quota_on = quota_judged = fumble = dry = dry_bar = 0;
+  quota_on = quota_judged = fumble = no_combine = 0;
+  no_flash = no_traps = 0;
+  for (u32 k = 0; k < FLASH_ITEMS + TRAP_ITEMS; k++) item_seen[k] = -1;
+  dry = dry_bar = 0;
   for (u32 k = 0; k < POUCH_SLOTS * 2; k++) dry_keep[k] = 0;
   gathers = 0;
   hp_seen = -1;
@@ -1374,10 +1439,15 @@ static void new_quest(u8 *q, u8 *header) {
   level = rf_pact_levels[band * LEVEL_STARS + stars];
   tie_quest(header);
   find_had();
-  kinds = (u16)kinds_of(header);
+  kinds = kinds_of(header);
   u8 *hunter = *(u8 **)(q + HUD_HUNTER);
   /* Not where the hunter can't be read yet: sealed, it would pay with the pouch kept. */
   if (valid(hunter) && save && pouch_items() && live_pouch(hunter)) kinds |= NEEDS_POUCH;
+  /* No Flash and No Traps watch the hunter's copy, so only where it's found, and holds one to give up. */
+  if (valid(hunter) && (kinds & NEEDS_LARGE) && live_pouch(hunter)) {
+    if (held_of((const u16 *)(hunter + HUNTER_POUCH), flash_items, FLASH_ITEMS)) kinds |= NEEDS_FLASH;
+    if (held_of((const u16 *)(hunter + HUNTER_POUCH), trap_items, TRAP_ITEMS)) kinds |= NEEDS_TRAPS;
+  }
   if (valid(hunter) && blade(hunter)) {
     const s32 max = *(s16 *)(hunter + SHARPNESS_MAX);
     const u32 best = colour(hunter, max);
@@ -2102,8 +2172,27 @@ static void fumbles(u8 *q, u8 *hunter) {
   take_one(q, hunter, pick);
 }
 
-/* The gathering pacts, every quest frame once the others have had their say (Glass's and Frail's caps). */
+/*
+ * No combines: the START menu's Combine (entry 1 of the quest menu, the only
+ * way to combine in a quest) is sent back to the list as it opens.
+ */
+#define SOUND_REFUSED 21
+static void sound(u32 id);
+#define MENU_OPEN 0x52d
+#define MENU_STATE 0x57c
+#define MENU_CURSOR 0x57d
+#define MENU_COMBINE 1
+static void refuse_combine(u8 *q) {
+  if (!q[MENU_OPEN] || q[MENU_STATE] != 1 || q[MENU_CURSOR] != MENU_COMBINE) return;
+  q[MENU_STATE] = 0;
+  sound(SOUND_REFUSED);
+}
+
+static void watch_items(u8 *q, u8 *hunter);
+
+/* The gathering pacts and the item pacts, every quest frame once the others have had their say (Glass's and Frail's caps). */
 static void keep_gathering(u8 *q) {
+  if (no_combine) refuse_combine(q);
   u8 *hunter = *(u8 **)(q + HUD_HUNTER);
   if (!valid(hunter)) hunter = 0;
   const int under_way = !q[Q_STATE];
@@ -2112,6 +2201,7 @@ static void keep_gathering(u8 *q) {
   if (quota_on && !under_way && !quota_judged) judge_quota(q);
   if (!save || !hunter || !under_way) return;
   if (fumble) fumbles(q, hunter);
+  if (no_flash || no_traps) watch_items(q, hunter);
 }
 
 /* Sharpness held at the top of the colour under `below` (Dull and Broken blade). */
@@ -2193,6 +2283,8 @@ static void seal(u8 *q) {
     case FRAIL: frail = 1; break;
     case HUNTED: hunted = 1; break;
     case UNSEEN: unseen = 1; break;
+    case FRENZY: frenzy_needs = 50; frenzy_longer = 150; break;
+    case FRENZY2: frenzy_needs = 25; frenzy_longer = 200; break;
     case BREAK:
       for (u32 g = Q_GOALS_LEFT; g <= Q_GOALS_SET; g += Q_GOALS_SET - Q_GOALS_LEFT) {
         *(u32 *)(q + g + 8) = GOAL_USED | GOAL_BREAK;
@@ -2211,6 +2303,9 @@ static void seal(u8 *q) {
       dry_seal(q, hunter);
       dry = 1;
       break;
+    case NO_FLASH: no_flash = 1; break;
+    case NO_TRAPS: no_traps = 1; break;
+    case NO_COMBINE: no_combine = 1; break;
     case GLASS: one_cart = 1; break;
     case EXHAUSTED: {
       if (!hunter) break;
@@ -2488,6 +2583,39 @@ static void hunt(u8 *m, u32 slot) {
   }
 }
 
+/*
+ * Frenzied: the rage meter fills sooner and the rage lasts longer, as an
+ * elite's does (elite.c): the species' threshold (from its game_task entry)
+ * is cut once, where the monster still holds the original, and the frames
+ * of rage left are stretched when it starts.
+ */
+static void frenzy(u8 *m, u32 slot) {
+  if (slot >= 32 || *(s16 *)(m + HP) <= 0) return;
+  if (rf_monster_is_new(slot)) frenzy_seen &= ~BIT(slot);
+  const u8 *rage = *(const u8 *const *)(rf_em_chunks + m[EM_ID] * CHUNK_BYTES + CHUNK_RAGE);
+  if (!rage) return;
+  /*
+   * Only ever lower it, from a value at most the species': an elite's cut
+   * (elite.c) may have come first, and the lower of the two stands.
+   */
+  const s16 needed = *(const s16 *)rage;
+  const s16 now = *(s16 *)(m + RAGE_NEEDED);
+  const s16 goal = (s16)(needed * frenzy_needs / 100);
+  if (needed > 0 && now <= needed && now > goal) *(s16 *)(m + RAGE_NEEDED) = goal;
+  const u32 on = (*(u32 *)(m + FLAGS) & ENRAGED) != 0;
+  /* A rage already under way when first seen isn't stretched: its start is unknown. */
+  if (on && (frenzy_seen & BIT(slot)) && !(frenzied & BIT(slot))) {
+    const s32 left = *(s16 *)(m + RAGE_LEFT);
+    if (left > 0) {
+      const s32 more = left * frenzy_longer / 100;
+      *(s16 *)(m + RAGE_LEFT) = (s16)(more > 0x7fff ? 0x7fff : more);
+    }
+  }
+  frenzy_seen |= BIT(slot);
+  if (on) frenzied |= BIT(slot);
+  else frenzied &= ~BIT(slot);
+}
+
 /* Why the quest is failing, on the notice strip. */
 static void say(const char *why) {
   notice = why;
@@ -2532,6 +2660,32 @@ static void watch(u8 *m) {
   run_out();
 }
 
+/*
+ * No Flash and No Traps: one fewer of them in the hunter's pouch than the
+ * frame before is one thrown or set, and ends the quest as Unseen does.
+ */
+static void watch_items(u8 *q, u8 *hunter) {
+  /* The game uses up the hunter's copy alone: it matches the save's only until the first item goes. */
+  const u16 *live = item_seen[0] < 0 ? live_pouch(hunter) : (const u16 *)(hunter + HUNTER_POUCH);
+  if (!live) return;
+  int flashed = 0, trapped = 0;
+  for (u32 k = 0; k < FLASH_ITEMS + TRAP_ITEMS; k++) {
+    const u32 id = k < FLASH_ITEMS ? flash_items[k] : trap_items[k - FLASH_ITEMS];
+    const s32 now = (s32)held_in(live, id);
+    /* Each item on its own: one gained the same frame doesn't hide one used. */
+    if (item_seen[k] >= 0 && now < item_seen[k]) {
+      if (k < FLASH_ITEMS) flashed = no_flash;
+      else trapped = no_traps;
+    }
+    item_seen[k] = (s16)now;
+  }
+  if (!flashed && !trapped) return;
+  no_flash = no_traps = 0;
+  say(flashed ? NOTICE_RED "A flash bomb was used: the pact fails the quest"
+              : NOTICE_RED "A trap was set: the pact fails the quest");
+  run_out();
+}
+
 /* Whether Hunted keeps monsters out of `area`, Base Camp: elite.c's chase asks. */
 int rf_pact_safe_area(u32 area) {
   u16 camp;
@@ -2550,6 +2704,7 @@ static void boost(u8 *m, u32 slot, rf_boost *b) {
     if (breaking && !closing && !quest_seen[Q_STATE]) watch_break(m);
   }
   if (hunted && state == SEALED && quest_seen && !quest_seen[Q_STATE]) hunt(m, slot);
+  if (frenzy_needs && state == SEALED && quest_seen && !quest_seen[Q_STATE]) frenzy(m, slot);
   /* Not while the sealing shows: the clock is held then, and would be put back. */
   if (unseen && state == SEALED && !closing && quest_seen && !quest_seen[Q_STATE]) watch(m);
   /*
@@ -2692,7 +2847,6 @@ static const char percent_s[] = "%s";
 #define SOUND_CHOOSE 0x13
 #define SOUND_BACK 0x14
 #define SOUND_SEAL 25
-#define SOUND_REFUSED 21
 
 /*
  * Sealing, in frames: a gleam crosses a taken card every STAGGER, each taking

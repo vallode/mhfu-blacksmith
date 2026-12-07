@@ -188,7 +188,7 @@ const weightOf = (o: { penalty: string }) =>
     ? 4
     : /\+30%|No supply|Weary|Brittle/.test(o.penalty)
       ? 1
-      : /\+100%|One cart|twice|^Dry/.test(o.penalty)
+      : /\+100%|One cart|twice|at once|^Dry/.test(o.penalty)
         ? 3
         : 2;
 
@@ -231,6 +231,7 @@ test("a gathering quest offers no monster, delivery or time penalties", () => {
   }
   assert.deepEqual([...seen].sort(), [
     "Frail: health capped at 50",
+    "No combines: only what's crafted",
     "One cart: a faint fails",
     "Weary: stamina capped at half",
   ]);
@@ -2787,7 +2788,7 @@ test("Second Look: □ draws a card again, once a quest", () => {
   assert.deepEqual(offers(none.frame()), before, "without the perk, □ does nothing");
 });
 
-test("Second Look on a gunner's gathering quest, with no other penalty: the same one, another reward", () => {
+test("Second Look on a gunner's gathering quest: the same penalty with another reward, or the spare one", () => {
   const q = perked(PERK.look);
   let changed = 0;
   for (let n = 1; n < 100; n++) {
@@ -2813,7 +2814,13 @@ test("Second Look on a gunner's gathering quest, with no other penalty: the same
       continue;
     }
     changed++;
-    assert.equal(after[0]!.penalty, before[0]!.penalty);
+    // Such a quest has a fourth penalty to draw: the one the other cards don't show.
+    if (after[0]!.penalty !== before[0]!.penalty) {
+      assert.ok(!before.some((o) => o.penalty === after[0]!.penalty), "a penalty not shown");
+      assert.ok(!after[0]!.taken, "untaken");
+      assert.deepEqual(after.slice(1), before.slice(1), "the others as they were");
+      continue;
+    }
     assert.notEqual(after[0]!.reward, before[0]!.reward);
     assert.ok(!after[0]!.taken, "untaken");
     assert.deepEqual(after.slice(1), before.slice(1), "the others as they were");
@@ -3044,6 +3051,69 @@ test("Unseen fails the quest once a large monster is engaged with the hunter", (
   const lines = q.frame();
   assert.equal(q.cpu.u32(QUEST + 0x10), 1);
   assert.ok(lines.some((l) => /You were noticed/.test(l)));
+});
+
+const FRENZY_RAGE = HEADER + 0x700;
+/** A hunt of the large monster with rage parameters (threshold 1000), offering a Frenzied of `weight`. */
+function frenzyQuest(weight: 2 | 3, enraged = false) {
+  const q = quest();
+  q.cpu.setU32(EXTERNS.rf_em_chunks + LARGE * 0x1d0 + 0x1ac, FRENZY_RAGE);
+  const tier = weight === 3 ? /^Frenzied: rage comes at once/ : /^Frenzied: rage comes sooner/;
+  questOffering(penalty(tier), weight, "hunt", q);
+  q.cpu.setU16(FRENZY_RAGE, 1000); // the quest's header memory, after it was written
+  const m = q.monster(0, 3000, 1.5);
+  q.cpu.setU16(m + 0x570, 1000);
+  if (enraged) {
+    q.cpu.setU32(m + 0x638, q.cpu.u32(m + 0x638) | 0x20);
+    q.cpu.setU16(m + 0x56c, 900);
+  }
+  take(q, penalty(tier));
+  return { q, m };
+}
+
+for (const [weight, needs, longer] of [
+  [2, 500, 1350],
+  [3, 250, 1800],
+] as const) {
+  test(`Frenzied (weight ${weight}) cuts the rage threshold once and stretches a rage as it starts`, () => {
+    const { q, m } = frenzyQuest(weight);
+    q.frame();
+    assert.equal(q.cpu.u16(m + 0x570), needs);
+    q.frame();
+    assert.equal(q.cpu.u16(m + 0x570), needs, "cut once");
+    q.cpu.setU32(m + 0x638, q.cpu.u32(m + 0x638) | 0x20);
+    q.cpu.setU16(m + 0x56c, 900);
+    q.frame();
+    assert.equal(q.cpu.u16(m + 0x56c), longer);
+    q.frame();
+    assert.equal(q.cpu.u16(m + 0x56c), longer, "stretched once");
+  });
+}
+
+test("Frenzied lowers a threshold an elite already cut, never raises it", () => {
+  const { q, m } = frenzyQuest(2);
+  q.cpu.setU16(m + 0x570, 600);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x570), 500);
+  q.cpu.setU16(m + 0x570, 300);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x570), 300);
+});
+
+test("Frenzied leaves a rage already under way when first seen, and a dead monster, alone", () => {
+  const { q, m } = frenzyQuest(3, true);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x56c), 900);
+  const dead = frenzyQuest(3);
+  dead.q.cpu.setU16(dead.m + 0x2e4, 0);
+  dead.q.cpu.setU16(dead.m + 0x570, 1000);
+  dead.q.frame();
+  assert.equal(dead.q.cpu.u16(dead.m + 0x570), 1000);
+});
+
+test("Frenzied isn't offered where no large monster enrages", () => {
+  const q = quest();
+  for (let n = 1; n < 300; n++) assert.ok(!next(q, n).some(penalty(/^Frenzied/)));
 });
 
 test("Hunted leaves off after a while apart, until the hunter changes area", () => {
@@ -3428,4 +3498,118 @@ test("Dry: sealing with no pact taken, or with the pouch copy changed since, lea
   r.frame();
   assert.equal(r.cpu.u16(HUNTER_POUCH + 2), 9);
   assert.equal(r.cpu.u16(POUCH + 2), 10);
+});
+
+/** A hunt whose offers include `re`, with `held` (pouch words) carried in both pouches. */
+function carrying(re: RegExp, held: number[]) {
+  const q = quest();
+  for (let n = 1; n < 2000; n++) {
+    for (const at of [POUCH, HUNTER_POUCH]) q.cpu.load(at, [0x000a_0001, ...held]);
+    if (next(q, n).some(penalty(re))) return q;
+  }
+  throw new Error("no offer matched");
+}
+
+const FLASH_BOMB = 65;
+const PITFALL = 78;
+
+test("No Flash and No Traps are only offered to a hunter carrying one", () => {
+  const q = quest();
+  for (let n = 1; n < 300; n++) {
+    assert.ok(
+      !next(q, n).some(penalty(/^No Flash|^No Traps/)),
+      "an empty pouch has none to give up",
+    );
+  }
+  carrying(/^No Flash/, [0x0003_0000 | FLASH_BOMB]);
+  carrying(/^No Traps/, [0x0001_0000 | PITFALL]);
+});
+
+test("No Flash: a flash bomb used fails the quest; other items don't", () => {
+  const q = carrying(/^No Flash/, [0x0003_0000 | FLASH_BOMB]);
+  take(q, penalty(/^No Flash/));
+  const time = q.cpu.u32(QUEST + 0x10);
+  for (let k = 0; k < 40; k++) q.frame();
+  q.cpu.setU16(HUNTER_POUCH + 2, 9); // a Potion used
+  q.frame();
+  assert.ok(q.cpu.u32(QUEST + 0x10) > 1, "a potion is fine: " + time);
+  q.cpu.setU16(HUNTER_POUCH + 6, 2);
+  const lines = q.frame();
+  assert.equal(q.cpu.u32(QUEST + 0x10), 1);
+  assert.ok(lines.some((l) => /flash bomb was used/.test(l)));
+});
+
+test("No Traps: a trap set fails the quest; flash bombs don't", () => {
+  const q = carrying(/^No Traps/, [0x0001_0000 | PITFALL, 0x0002_0000 | FLASH_BOMB]);
+  take(q, penalty(/^No Traps/));
+  for (let k = 0; k < 40; k++) q.frame();
+  q.cpu.setU16(HUNTER_POUCH + 10, 1); // a flash bomb thrown
+  q.frame();
+  assert.ok(q.cpu.u32(QUEST + 0x10) > 1, "not a trap");
+  q.cpu.setU16(HUNTER_POUCH + 6, 0);
+  const lines = q.frame();
+  assert.equal(q.cpu.u32(QUEST + 0x10), 1);
+  assert.ok(lines.some((l) => /trap was set/.test(l)));
+});
+
+test("No Flash and No Traps watch each item: one gained the same frame doesn't hide one used", () => {
+  const q = carrying(/^No Flash/, [0x0003_0000 | FLASH_BOMB, 0x0001_0000 | 869]);
+  take(q, penalty(/^No Flash/));
+  for (let k = 0; k < 40; k++) q.frame();
+  q.cpu.setU16(HUNTER_POUCH + 6, 2); // a Flash Bomb thrown
+  q.cpu.setU16(HUNTER_POUCH + 10, 2); // a Supply Flash Bomb picked up
+  q.frame();
+  assert.equal(q.cpu.u32(QUEST + 0x10), 1);
+});
+
+test("No Traps counts a Shock Trap and a supply Pitfall Trap", () => {
+  for (const id of [79, 868, 871]) {
+    const q = carrying(/^No Traps/, [0x0002_0000 | id]);
+    take(q, penalty(/^No Traps/));
+    for (let k = 0; k < 40; k++) q.frame();
+    q.cpu.setU16(HUNTER_POUCH + 6, 1);
+    q.frame();
+    assert.equal(q.cpu.u32(QUEST + 0x10), 1, `item ${id}`);
+  }
+});
+
+test("No Flash and No Traps aren't offered where the hunter's copy of the pouch isn't the save's", () => {
+  const q = quest();
+  for (let n = 1; n < 300; n++) {
+    q.cpu.load(POUCH, [0x000a_0001, 0x0003_0000 | FLASH_BOMB, 0x0001_0000 | PITFALL]);
+    q.cpu.load(HUNTER_POUCH, [0x000a_0001]);
+    assert.ok(!next(q, n).some(penalty(/^No Flash|^No Traps/)));
+  }
+});
+
+test("No combines: the START menu's Combine closes as it opens; other entries and other pacts leave it", () => {
+  const MENU_OPEN = HUD + 0x52d,
+    MENU_STATE = HUD + 0x57c,
+    MENU_CURSOR = HUD + 0x57d;
+  const open = (q: Quest, entry: number) => {
+    q.cpu.setU8(MENU_OPEN, 1);
+    q.cpu.setU8(MENU_STATE, 1);
+    q.cpu.setU8(MENU_CURSOR, entry);
+    q.sounds();
+    q.frame();
+  };
+  const { q } = questOffering(penalty(/^No combines/));
+  take(q, penalty(/^No combines/));
+  for (let k = 0; k < 5; k++) q.frame();
+  open(q, 0);
+  assert.equal(q.cpu.u8(MENU_STATE), 1, "another entry runs");
+  open(q, 1);
+  assert.equal(q.cpu.u8(MENU_STATE), 0, "Combine goes back to the list");
+  assert.deepEqual(q.sounds(), [21], "refused");
+  q.cpu.setU8(MENU_OPEN, 0);
+  q.cpu.setU8(MENU_STATE, 1);
+  q.frame();
+  assert.equal(q.cpu.u8(MENU_STATE), 1, "the menu shut: left alone");
+
+  // Without the pact, Combine runs.
+  const other = questOffering((o) => !/^No combines/.test(o.penalty));
+  take(other.q, (o) => !/^No combines/.test(o.penalty));
+  for (let k = 0; k < 5; k++) other.q.frame();
+  open(other.q, 1);
+  assert.equal(other.q.cpu.u8(MENU_STATE), 1);
 });

@@ -36,24 +36,34 @@ show the item icons) take the place of the quest's description, in every languag
 Quest Details, page 4, "Quest Details:") shows them for the rest of the
 quest. Page 3's fail conditions have room for one more line only.
 
-| Penalty                              | Weight |
-| ------------------------------------ | ------ |
-| Monsters' health +30% / +60% / +100% | 1/2/3  |
-| Monsters' attack +30% / +60% / +100% | 1/2/3  |
-| Half the time                        | 2      |
-| One cart: a faint fails              | 3      |
-| No supply box                        | 1      |
-| Frail: health capped at 50           | 2      |
-| Weary: stamina capped at half        | 1      |
-| Dull blade: a colour lower           | 2      |
-| Brittle blade: twice the wear        | 1      |
-| Deliver 50% more / twice as many     | 2/3    |
-| Hunted: monsters follow you          | 2      |
-| Unseen: being noticed fails          | 2      |
-| Break a part, or fail                | 2      |
-| Quota: N gathers, or no pay          | 2      |
-| Butterfingers: a hit drops a find    | 2      |
-| Dry: no healing items                | 3      |
+| Penalty                               | Weight |
+| ------------------------------------- | ------ |
+| Monsters' health +30% / +60% / +100%  | 1/2/3  |
+| Monsters' attack +30% / +60% / +100%  | 1/2/3  |
+| Half the time                         | 2      |
+| One cart: a faint fails               | 3      |
+| No supply box                         | 1      |
+| Frail: health capped at 50            | 2      |
+| Weary: stamina capped at half         | 1      |
+| Dull blade: a colour lower            | 2      |
+| Brittle blade: twice the wear         | 1      |
+| Deliver 50% more / twice as many      | 2/3    |
+| Hunted: monsters follow you           | 2      |
+| Unseen: being noticed fails           | 2      |
+| Frenzied: rage comes sooner / at once | 2/3    |
+| Break a part, or fail                 | 2      |
+| Quota: N gathers, or no pay           | 2      |
+| Butterfingers: a hit drops a find     | 2      |
+| Dry: no healing items                 | 3      |
+| No Flash: a flash bomb fails          | 2      |
+| No Traps: a trap fails                | 2      |
+| No combines: only what's crafted      | 2      |
+
+No combines closes the START menu's Combine, the only way to combine in a
+quest (HUD `+0x52D` open, `+0x57C` state 1 for an entry running, `+0x57D`
+the cursor, entry 1), the moment it opens, with the refused sound; the
+pouch is as it was. Gunners can't make ammo, nor Blademasters Max Potions,
+traps or flashes. It is offered on any quest.
 
 Dry takes the healing items away: at the seal every Potion, Mega Potion, Max
 Potion, Ancient Potion, Supply Max Potion, Herb and Lifepowder in the pouch
@@ -73,12 +83,26 @@ monster that hasn't reached them in a minute and a half (an area it can't get
 into) leaves off until they change area. It isn't offered on a map that's only
 a camp and one area, nor against the fortress siege monsters.
 
+Frenzied makes every large monster that enrages do so sooner and stay enraged
+longer, as an elite's rage does (`monsters.md`, "Elite monsters"): its rage
+meter needs half (2) or a quarter (3) of its usual threshold, and the rage
+lasts half again (2) or twice (3) as long. Monsters that don't enrage are
+unchanged, and it's only offered where one is in the quest. With an elite, the
+lower threshold stands and the rage lengths multiply. No window holds two
+Frenzied.
+
 Unseen fails the quest, as time over does, the moment a large monster knows
 of the hunter, by sight or a hit. It's only offered where the quest is won
 without one: a delivery (not a gathering quest) or a slaying of other
 monsters, with a large monster about, starting in Base Camp, on a map of
 more than a camp and one area. No window holds it with Hunted, monsters'
 health or attack, or Capture or nothing.
+
+No Flash and No Traps fail the quest, as time over does, when the hunter
+throws a flash bomb (or a supply box's) or sets a pitfall or shock trap
+(or a supply box's): one fewer in the pouch than a frame before. They're only
+offered on a quest with a large monster, to a hunter carrying one, and no
+window holds either with Lost pouch.
 
 Break names a part of the monster to break; the hunt can't complete until
 it is, and a monster slain or captured with it whole fails the quest, as
