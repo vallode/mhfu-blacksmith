@@ -338,6 +338,32 @@ static u32 held_of(const u16 *pouch, const u16 *items, u32 n) {
   return total;
 }
 
+static int is_shot(u32 item) { return item >= SHOT_ITEM && item < SHOT_ITEM + SHOT_ITEMS; }
+static int is_crag_clust(u32 item) { return item >= SHOT_ITEM + CRAG_FIRST && item <= SHOT_ITEM + CLUST_LAST; }
+static int bowgun(u8 *hunter) { return hunter && hunter[WEAPON_KIND] == BOWGUN; }
+
+/* The flags of the rapid fire table's entry for the hunter's weapon, where it has one that does something. */
+static u32 *rapid_flags(u8 *hunter) {
+  u32 *e = (u32 *)rf_pact_rapid_fire[0];
+  if (!e) return 0;
+  const u32 id = *(u16 *)(hunter + WEAPON_ID);
+  for (u32 k = 0; k < RAPID_ENTRIES && e[0] != RAPID_END; k++, e += 2) {
+    if (e[0] == id) return e[1] ? e + 1 : 0;
+  }
+  return 0;
+}
+
+/* Whether the save's pouch holds shots to halve (a stack of two or more), and Crag or Clust S. */
+static void pouch_shots(u32 *halvable, u32 *spread) {
+  const u16 *p = (const u16 *)(save + SAVE_POUCH);
+  *halvable = *spread = 0;
+  for (u32 k = 0; k < POUCH_SLOTS * 2; k += 2) {
+    if (!p[k + 1]) continue;
+    *halvable |= is_shot(p[k]) && p[k + 1] > 1;
+    *spread |= is_crag_clust(p[k]);
+  }
+}
+
 static u32 rank_band(u8 *header);
 static u32 kinds_of(u8 *header) {
   u32 k = NEEDS_TIME;

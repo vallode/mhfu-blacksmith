@@ -241,6 +241,9 @@ static void forget(void) {
   sealed = counted = 0;
   winded = down = 0;
   quota_on = quota_judged = fumble = no_combine = 0;
+  jammed = jam_clip = no_shots = shots_bar = 0;
+  if (rapid_at) *rapid_at = rapid_was; /* the game's table is its own again */
+  rapid_at = 0;
   no_flash = no_traps = 0;
   for (u32 k = 0; k < FLASH_ITEMS + TRAP_ITEMS; k++) item_seen[k] = -1;
   gathers = 0;
@@ -307,6 +310,13 @@ static void new_quest(u8 *q, u8 *header) {
     if (best) kinds |= NEEDS_BLADE;
     /* Dull blade only where the best colour is a fair share of the bar, so it costs something. */
     if (best && (max - top_below(hunter, best)) * DULL_SHARE >= max) kinds |= NEEDS_TOP;
+  }
+  if (valid(hunter) && bowgun(hunter)) {
+    if (hunter[CLIP] > 1) kinds |= NEEDS_CLIP;
+    u32 halvable = 0, spread = 0;
+    if (save && live_pouch(hunter)) pouch_shots(&halvable, &spread);
+    if (halvable) kinds |= NEEDS_AMMO;
+    if (spread || rapid_flags(hunter)) kinds |= NEEDS_SHOTS;
   }
   if (find_break(q)) kinds |= NEEDS_BREAK;
   rewards_main = main_table(q);

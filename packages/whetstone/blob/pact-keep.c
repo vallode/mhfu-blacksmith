@@ -188,6 +188,94 @@ static void cap_edge(u8 *hunter, u32 below) {
   edge_capped = 1;
 }
 
+/*
+ * The gunner pacts. A bowgun's shots are items in the pouch (SHOT_ITEM on),
+ * read from the hunter's copy of it (HUNTER_POUCH), and its clip is the
+ * hunter's CLIP, which the game sets from the weapon's shot table whenever
+ * the shot changes or the gun reloads.
+ */
+
+/* The HUD's copy of the pouch where it holds what the save's does (Lost pouch's rule), else 0. */
+static u16 *bar_copy(u8 *q) {
+  u16 *bar = (u16 *)(q + HUD_POUCH);
+  return pouch_items() >= BAR_MATCH && same_pouch(bar) ? bar : 0;
+}
+
+/*
+ * Light pack: each stack of shots keeps its upper half; the lower half goes
+ * to the item box (what the box has no room for stays). The save's pouch,
+ * the hunter's copy and the HUD's all hold the result.
+ */
+static void light_pack(u8 *q, u8 *hunter) {
+  u16 *live = live_pouch(hunter); /* there: seal() checked */
+  u16 *bar = bar_copy(q);
+  u16 *pouch = (u16 *)(save + SAVE_POUCH);
+  for (u32 k = 0; k < POUCH_SLOTS * 2; k += 2) {
+    if (!is_shot(pouch[k]) || pouch[k + 1] < 2) continue;
+    const u16 half = (u16)(pouch[k + 1] / 2);
+    u16 away[2] = {pouch[k], half};
+    stash(away);
+    pouch[k + 1] = (u16)(pouch[k + 1] - (half - away[1]));
+    live[k] = pouch[k], live[k + 1] = pouch[k + 1];
+    if (bar) bar[k] = pouch[k], bar[k + 1] = pouch[k + 1];
+  }
+}
+
+/* The pouch `p`'s Crag and Clust S, gone. */
+static void drop_spread(u16 *p) {
+  for (u32 k = 0; k < POUCH_SLOTS * 2; k += 2) {
+    if (is_crag_clust(p[k])) p[k] = p[k + 1] = 0;
+  }
+}
+
+/* No rapid fire, Crag or Clust: the weapon's rapid fire off, and those shots to the item box. */
+static void no_shots_seal(u8 *q, u8 *hunter) {
+  u16 *live = live_pouch(hunter);
+  u16 *bar = bar_copy(q);
+  shots_bar = bar != 0;
+  u16 *pouch = (u16 *)(save + SAVE_POUCH);
+  for (u32 k = 0; k < POUCH_SLOTS * 2; k += 2) {
+    if (!is_crag_clust(pouch[k])) continue;
+    if (pouch[k + 1]) stash(pouch + k);
+    else pouch[k] = 0;
+    live[k] = pouch[k], live[k + 1] = pouch[k + 1];
+    if (bar) bar[k] = pouch[k], bar[k + 1] = pouch[k + 1];
+  }
+  u32 *flags = rapid_at ? 0 : rapid_flags(hunter);
+  if (flags) {
+    rapid_at = flags;
+    rapid_was = *flags;
+    *flags = 0;
+  }
+  no_shots = 1;
+}
+
+/* Each frame: what's picked up or handed out is gone, and so is a loaded Crag or Clust S. */
+static void no_shots_frame(u8 *q, u8 *hunter) {
+  if (!bowgun(hunter)) return;
+  drop_spread((u16 *)(save + SAVE_POUCH));
+  drop_spread((u16 *)(hunter + HUNTER_POUCH));
+  if (shots_bar) drop_spread((u16 *)(q + HUD_POUCH));
+  if (hunter[SHOT] >= CRAG_FIRST && hunter[SHOT] <= CLUST_LAST) {
+    hunter[LOADED] = 0;
+    *(s16 *)(hunter + RESERVE) = 0;
+  }
+}
+
+/*
+ * Jammed: the clip one shot short, down to one. The game sets the clip when
+ * the shot changes and at a reload, so a value other than the one set here
+ * is the game's, and loses a shot in its turn.
+ */
+static void jam_frame(u8 *hunter) {
+  if (!bowgun(hunter)) return;
+  if (hunter[CLIP] != jam_clip) {
+    jam_clip = hunter[CLIP] > 1 ? (u8)(hunter[CLIP] - 1) : 1;
+    hunter[CLIP] = jam_clip;
+  }
+  if (hunter[LOADED] > hunter[CLIP]) hunter[LOADED] = hunter[CLIP];
+}
+
 /* A blade pact's penalty, on a hunter that can be read. */
 static void blade_penalty(u8 *hunter, u32 p) {
   if (!blade(hunter)) return;
@@ -217,6 +305,11 @@ static void seal(u8 *q) {
     if ((penalty[offer[k].penalty].needs & NEEDS_BLADE) && hunter && !blade(hunter)) continue;
     /* Nor Lost pouch's, where the pouch the game uses isn't the one that was offered for. */
     if (offer[k].penalty == LOST_POUCH && !live_pouch(hunter)) continue;
+    /* The gunner pacts on a hunter who isn't a bowgunner: neither. Light pack and No rapid fire need the hunter's pouch. */
+    if (offer[k].penalty == LIGHT_PACK || offer[k].penalty == JAMMED || offer[k].penalty == NO_SHOTS) {
+      if (hunter && !bowgun(hunter)) continue;
+      if (offer[k].penalty != JAMMED && !live_pouch(hunter)) continue;
+    }
     /* Nor Break's, where the goal it would take is no longer free. */
     if (offer[k].penalty == BREAK && *(u32 *)(q + Q_GOALS_LEFT + 8)) continue;
     sealed |= (u8)(1u << k);
@@ -279,6 +372,9 @@ static void seal(u8 *q) {
     case NO_FLASH: no_flash = 1; break;
     case NO_TRAPS: no_traps = 1; break;
     case NO_COMBINE: no_combine = 1; break;
+    case LIGHT_PACK: light_pack(q, hunter); break;
+    case JAMMED: jammed = 1; break;
+    case NO_SHOTS: no_shots_seal(q, hunter); break;
     case GLASS: one_cart = 1; break;
     case EXHAUSTED: {
       if (!hunter) break;
@@ -428,6 +524,8 @@ static void keep(u8 *q) {
     clamp(hunter, HP, 50);
     clamp(hunter, HP_RED, 50);
   }
+  if (jammed) jam_frame(hunter);
+  if (no_shots && save && !q[Q_STATE]) no_shots_frame(q, hunter);
   if (weary) {
     clamp(hunter, STAMINA_MAX, weary);
     clamp(hunter, STAMINA, weary);

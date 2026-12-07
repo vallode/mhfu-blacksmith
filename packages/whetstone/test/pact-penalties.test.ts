@@ -8,9 +8,9 @@ import {
   HEADER,
   HUNTER,
   CAMP,
-  SAVE,
   REWARD_BOX,
   POUCH,
+  ITEM_BOX,
   HUNTER_POUCH,
   EXTERNS,
   LARGE,
@@ -36,8 +36,6 @@ import {
   PRTBL_SHOCK,
   TRANQ_BOMB,
 } from "./pact-harness.js";
-
-const ITEM_BOX = SAVE + 0x3428;
 
 test("half the time", () => {
   const { q, time } = questOffering(penalty(/^Half the time$/));

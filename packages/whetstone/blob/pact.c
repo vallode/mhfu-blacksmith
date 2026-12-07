@@ -84,6 +84,14 @@ extern const u32 rf_pact_level_fn[];
  */
 extern const u32 rf_pact_free_slot_fn[];
 /*
+ * Made per disc (src/patches/pact.ts, findRapidFire): the address of the
+ * game's rapid fire table, { u32 weapon ID, u32 flags } up to an ID of 999,
+ * or 0 where it wasn't found (then No rapid fire leaves rapid fire be).
+ */
+extern const u32 rf_pact_rapid_fire[];
+#define RAPID_END 999
+#define RAPID_ENTRIES 354
+/*
  * Made per disc (src/patches/pact.ts, pactFeature): the EBOOT's
  * quest_cleared(save, id), 1 when the quest is cleared; 0 where it wasn't
  * found (then every quest offers pacts).
@@ -234,6 +242,16 @@ __attribute__((weak)) extern const u8 rf_spawn_record[];
 #define STAMINA_MAX 0x62e
 #define WEAPON_KIND 0x4e9 /* u8: the equipped weapon's box type, 5 melee */
 #define MELEE 5
+#define BOWGUN 6          /* the same byte for a bowgun; a bow is another */
+#define WEAPON_ID 0x4ea   /* u16: the equipped weapon's ID in its class (the rapid fire table's key) */
+#define SHOT 0x55c        /* u8: the loaded shot, a ShotCoat bit: item SHOT_ITEM + it */
+#define RESERVE 0x646     /* s16: what the game counts of that shot to reload from */
+#define LOADED 0x67c      /* u8: shots in the gun */
+#define CLIP 0x67d        /* u8: how many a clip holds, set from the weapon's shot table */
+#define SHOT_ITEM 96      /* Normal S Lv1; the 32 shots follow, to Armor S (127) */
+#define SHOT_ITEMS 32
+#define CRAG_FIRST 9      /* Crag S Lv1..3, Clust S Lv1..3 are bits 9 to 14 */
+#define CLUST_LAST 14
 #define SHARPNESS 0x10f2     /* s16: what's left; a hit's wear takes some off (game_task's sharpen) */
 #define SHARPNESS_MAX 0x60c  /* s16: the bar's length; set at the quest's start and after a cart */
 
@@ -319,6 +337,9 @@ enum {
   NO_FLASH,
   NO_TRAPS,
   NO_COMBINE,
+  LIGHT_PACK,
+  JAMMED,
+  NO_SHOTS,
   /* The jackpots: never drawn with the rest (new_quest). */
   GLASS,
   EXHAUSTED,
@@ -351,6 +372,10 @@ enum {
 #define NEEDS_FLASH 65536 /* a large monster, and a flash bomb in the pouch */
 #define NEEDS_TRAPS 131072 /* a large monster, and a trap in the pouch */
 
+/* A bowgunner (u32 from here on; the hunter's weapon kind is 6). */
+#define NEEDS_CLIP 0x40000  /* a clip of more than one shot loaded */
+#define NEEDS_AMMO 0x80000  /* shots in the pouch, and the hunter's copy of it found, a stack of two or more */
+#define NEEDS_SHOTS 0x100000 /* a weapon with rapid fire, or Crag or Clust S in the pouch */
 /*
  * The jackpot: about one window in JACKPOT_ODDS, on a quest with a large
  * monster, its last pact is one of the jackpots, which pay far more than
@@ -395,6 +420,9 @@ static const struct {
     {"No Flash: a flash bomb fails", 2, 16, NEEDS_LARGE | NEEDS_FLASH},
     {"No Traps: a trap fails", 2, 17, NEEDS_LARGE | NEEDS_TRAPS},
     {"No combines: only what's crafted", 2, 14, 0},
+    {"Light pack: half the ammo", 2, 18, NEEDS_AMMO},
+    {"Jammed: a shot less a clip", 2, 18, NEEDS_CLIP},
+    {"No rapid fire, Crag or Clust", 2, 18, NEEDS_SHOTS},
     {"Glass: 1 health, a faint fails", JACKPOT_WEIGHT, 8, NEEDS_FIELD},
     {"Exhausted: a quarter stamina", JACKPOT_WEIGHT, 8, NEEDS_FIELD},
     {"Bleeding: health drains to 1", JACKPOT_WEIGHT, 8, NEEDS_LARGE},
@@ -558,6 +586,10 @@ static u8 whole_for; /* frames its monster has been down with the part whole */
  */
 #define MAX_POINTS 192 /* a quest's gathering points, the most kept (tie_gathered) */
 static u8 quota_on, quota_judged, fumble, no_combine;
+static u8 jammed, jam_clip;   /* Jammed; the clip it set, to tell the game's own writes */
+static u8 no_shots, shots_bar; /* No rapid fire, Crag or Clust; the HUD's copy of the pouch is found too */
+static u32 *rapid_at;         /* the flags of the table's entry for the hunter's weapon, zeroed, */
+static u32 rapid_was;         /* and what they were */
 /* Flash bombs, and traps, the pouch's ids of them (flash_items, trap_items). */
 #define FLASH_ITEMS 2
 #define TRAP_ITEMS 4
