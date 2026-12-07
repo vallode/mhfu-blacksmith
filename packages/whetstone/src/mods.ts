@@ -46,6 +46,7 @@ import {
 import { addCodeLoader } from "./patches/code-loader.js";
 import { bulkCombine } from "./patches/combine.js";
 import { itemSets } from "./patches/item-sets.js";
+import { felyneRename } from "./patches/felyne-rename.js";
 import { faceGender } from "./patches/face-gender.js";
 import { favorites } from "./patches/favorites.js";
 import { twoComradesObjects } from "./patches/two-comrades.js";
@@ -264,6 +265,7 @@ const MENU_FEATURES = {
     harvestAll,
     bulkCombine,
     itemSets,
+    felyneRename,
     faceGender,
     hideHelmet,
     mitigation,
@@ -763,6 +765,7 @@ export function applyMods(
       // new-gear.c takes the weapon tree's calls, before weapon-tree.c (its init is first).
       addCalls(newGear);
       addCalls(itemSets);
+      addCalls(felyneRename);
       addCalls(bestiary);
       addCalls(faceGender);
       addCalls(hideHelmet);

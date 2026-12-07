@@ -31,6 +31,7 @@ const BLOBS = {
   perks: [["perks.c"], "src/blob"],
   combine: [["combine.c"], "src/blob"],
   itemSets: [["item-sets.c"], "src/blob"],
+  felyneRename: [["felyne-rename.c"], "src/blob"],
   faceGender: [["face-gender.c"], "src/blob"],
   helmet: [["helmet.c"], "src/blob"],
   mitigation: [["mitigation.c"], "src/blob"],

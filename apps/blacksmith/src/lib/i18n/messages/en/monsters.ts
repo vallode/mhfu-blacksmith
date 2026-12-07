@@ -290,6 +290,10 @@ export const monsters = {
     },
     /** Shows a hunter beside the monster, to scale. */
     hunter: "Hunter",
+    /** Over the model: the attack playing reaches that hunter, first at this frame. */
+    hitsHunter: (frame: number) => `Hits the hunter at frame ${frame}`,
+    /** The same for one that deals no damage (a roar, wind). */
+    affectsHunter: (frame: number) => `Reaches the hunter at frame ${frame} (no damage)`,
     legend: "Hitzone parts",
   },
   breaks: {

@@ -178,7 +178,12 @@ export default function MonsterDetailClient({ category, slug }: Props) {
   const [showAttacks, setShowAttacks] = useState(true);
   // Each attack in its element's colour (`attacks` stays undefined while loading, null if none).
   const coloredAttacks = useMemo(
-    () => attacks && attacks.map((a): ModelAttack => ({ ...a, color: attackColor(attackKind(a)) })),
+    () =>
+      attacks &&
+      attacks.map((a): ModelAttack => {
+        const kind = attackKind(a);
+        return { ...a, color: attackColor(kind), harmless: kind === "harmless" };
+      }),
     [attacks],
   );
   // The attack colours this monster uses, in the legend's order. Built from

@@ -79,6 +79,7 @@ export interface WhetstoneSettings {
   "house.bedCycle": boolean;
   "village.saveAnywhere": boolean;
   "house.chefBubbles": boolean;
+  "house.renameComrades": boolean;
   "smithy.merchantGear": boolean;
   "monsterList.bestiary": boolean;
   "boot.skip": "normal" | "title" | "village";
@@ -688,6 +689,14 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     section: "House",
     label: "Chef present bubbles",
     help: "A Felyne Kitchen chef with a present for you has a speech bubble over them, as people in the village do when they have something for you.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "house.renameComrades",
+    section: "House",
+    label: "Rename Felyne Comrades",
+    help: "A Felyne Comrade whose Fondness is full can be renamed: press SELECT on it in the Comrade list. Clearing the name gives its own back.",
     type: { kind: "boolean" },
     default: true,
   },

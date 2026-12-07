@@ -14,6 +14,7 @@
  * draw, with the third drawn after. On the card, two calls: one with the piece
  * the card is of, then the one that looks its name up.
  */
+#include "keyboard.h"
 #include "weapon-history.h"
 
 extern const u8 rf_tree_smithy[];    /* smithy(object): the smithy's task */
@@ -34,9 +35,6 @@ extern u8 *const rf_tree_pad[];
 extern const u8 rf_tree_sfx[];       /* sfx(town, event) */
 extern u8 *const rf_tree_hud[];
 extern u8 *const rf_printer[];
-extern const u8 rf_keyboard[];       /* keyboard(object, kind, title, text, out, out_chars, lines) */
-extern u8 *const rf_keyboard_object[];
-extern const u8 rf_keyboard_busy[];
 extern const u8 rf_card_piece[];     /* the card's call with its piece as the second argument */
 extern const u8 rf_card_name[];      /* equipment_name(object, type, id) */
 extern u8 *const rf_card_name_object[];
@@ -102,10 +100,6 @@ __attribute__((weak)) extern const u8 rf_menu_back[];
 #define PRINTER_LAYER 0x12f
 #define TOP_TEXT_LAYER 4
 
-#define KEYBOARD_LATIN 2
-#define KEYBOARD_PARAMS_DATA 0x34
-#define KEYBOARD_DATA_RESULT 0x2c
-#define KEYBOARD_CHANGED 2
 #define NAME_CHARS 12
 
 #define SOUND_MOVE 9
@@ -496,53 +490,25 @@ static void draw_row(void) {
   printer[PRINTER_GLYPH_W] = w, printer[PRINTER_GLYPH_H] = h, printer[PRINTER_COLOUR] = colour;
 }
 
-static void to_ucs2(u16 *out, const char *s, u32 chars) {
-  u32 n = 0;
-  while (*s && n < chars) {
-    const u8 c = (u8)*s++;
-    u32 u = c;
-    if (c >= 0xe0 && s[0] && s[1]) u = (c & 0xf) << 12 | (s[0] & 0x3f) << 6 | (s[1] & 0x3f), s += 2;
-    else if (c >= 0xc0 && s[0]) u = (c & 0x1f) << 6 | (s[0] & 0x3f), s += 1;
-    out[n++] = (u16)u;
-  }
-  out[n] = 0;
-}
-
 /*
- * The keyboard's text as the weapon's name: UTF-8, without spaces at either
- * end, or '~' and '%', which the printer would read. Nothing left takes the
- * name off.
+ * The keyboard's text as the weapon's name, without '~' and '%', which the
+ * printer would read. Nothing left takes the name off.
  */
-static void take_name(char *name, const u16 *text) {
-  u32 first = 0, end = 0;
-  while (first < NAME_CHARS && text[first] == ' ') first++;
-  for (u32 k = first; k < NAME_CHARS && text[k]; k++) {
-    if (text[k] != ' ') end = k + 1;
+static void take_name(char *name) {
+  char typed[WEAPON_NAME];
+  from_ucs2(typed, sizeof typed, keyboard_out, NAME_CHARS);
+  char *p = name;
+  for (const char *s = typed; *s; s++) {
+    if (*s != '~' && *s != '%') *p++ = *s;
   }
-  char *p = name, *const last = name + WEAPON_NAME - 1;
-  for (u32 k = first; k < end; k++) {
-    const u32 u = text[k];
-    const u32 bytes = u < 0x80 ? 1 : u < 0x800 ? 2 : 3;
-    if (u < 0x20 || u == '~' || u == '%') continue;
-    if (p + bytes > last) break;
-    if (bytes == 1) *p++ = (char)u;
-    else if (bytes == 2) *p++ = (char)(0xc0 | u >> 6), *p++ = (char)(0x80 | (u & 0x3f));
-    else
-      *p++ = (char)(0xe0 | u >> 12), *p++ = (char)(0x80 | (u >> 6 & 0x3f)),
-      *p++ = (char)(0x80 | (u & 0x3f));
-  }
+  while (p > name && p[-1] == ' ') p--;
   *p = 0;
 }
 
 static int start_naming(const weapon_record *r) {
-  u8 *keyboard = *rf_keyboard_object;
-  if (!keyboard || keyboard[(u32)rf_keyboard_busy]) return 0;
   to_ucs2(keyboard_title, "Name your weapon", sizeof keyboard_title / 2 - 1);
   to_ucs2(keyboard_text, r->name, NAME_CHARS);
-  for (u32 k = 0; k <= NAME_CHARS; k++) keyboard_out[k] = 0;
-  rf_call8(rf_keyboard, (u32)keyboard, KEYBOARD_LATIN, (u32)keyboard_title, (u32)keyboard_text,
-           (u32)keyboard_out, NAME_CHARS + 1, 1, 0);
-  return 1;
+  return keyboard_open(keyboard_title, keyboard_text, keyboard_out, NAME_CHARS);
 }
 
 /* In the chosen weapon's rows, or asking about an offering. */
@@ -595,13 +561,11 @@ static void run_weapon(u8 *object, u32 buttons) {
 
 static void run(u8 *object, u32 buttons) {
   if (view == NAMING) {
-    u8 *keyboard = *rf_keyboard_object;
-    if (keyboard && keyboard[(u32)rf_keyboard_busy]) return;
+    if (keyboard_up()) return;
     view = CHOOSE;
-    const u8 *d = keyboard ? *(u8 **)(keyboard + KEYBOARD_PARAMS_DATA) : 0;
-    if (!d || *(const s32 *)(d + KEYBOARD_DATA_RESULT) != KEYBOARD_CHANGED) return;
+    if (!keyboard_changed()) return;
     sort();
-    if (count) take_name(data()->records[order[cursor]].name, keyboard_out);
+    if (count) take_name(data()->records[order[cursor]].name);
     return;
   }
   sort();

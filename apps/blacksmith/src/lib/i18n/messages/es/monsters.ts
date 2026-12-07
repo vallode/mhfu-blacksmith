@@ -225,6 +225,8 @@ export const monsters: Messages["monsters"] = {
       harmless: "Sin daño",
     },
     hunter: "Cazador",
+    hitsHunter: (frame: number) => `Golpea al cazador en el fotograma ${frame}`,
+    affectsHunter: (frame: number) => `Alcanza al cazador en el fotograma ${frame} (sin daño)`,
     legend: "Partes del monstruo",
   },
   breaks: {

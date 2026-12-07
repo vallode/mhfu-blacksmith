@@ -168,7 +168,7 @@ export const weaponHistory: LoaderFeature = {
     if (typeof boxes === "string") return boxes;
     const smithy = prepareWeaponTree(game);
     if (typeof smithy === "string") return smithy;
-    const keyboard = findKeyboard(eboot, game.lobbyTask);
+    const keyboard = findKeyboard(game.lobbyTask, eboot);
     if (typeof keyboard === "string") return keyboard;
     const card = findWeaponCard(eboot);
     if (typeof card === "string") return card;

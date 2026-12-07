@@ -58,6 +58,7 @@ __attribute__((weak)) void rf_improve_pips_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_harvest_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_combine_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_item_sets_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_felyne_rename_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_face_gender_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_hall_meals_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_hall_smithy_init(u32 reason, u8 *save);
@@ -190,6 +191,7 @@ void rf_init(u32 reason, u8 *save, u8 *blob) {
   /* After send-all and the menu, which make the menus' draw call first. */
   if (rf_combine_init) rf_combine_init(reason, save);
   if (rf_item_sets_init) rf_item_sets_init(reason, save);
+  if (rf_felyne_rename_init) rf_felyne_rename_init(reason, save);
   if (rf_face_gender_init) rf_face_gender_init(reason, save);
   if (rf_gather_init) rf_gather_init(reason, save);
   if (rf_hall_meals_init) rf_hall_meals_init(reason, save);
