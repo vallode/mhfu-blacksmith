@@ -249,6 +249,11 @@ __attribute__((weak)) extern const u8 rf_spawn_record[];
 #define CHUNK_BYTES 0x1d0
 #define CHUNK_ENGAGE 0x146 /* s16 */
 #define CHUNK_AWARE 0x148  /* s16 */
+#define CHUNK_RAGE 0x1ac   /* the species' rage parameters, or 0: s16 threshold first */
+#define RAGE_LEFT 0x56c    /* s16: frames of rage left */
+#define RAGE_NEEDED 0x570  /* s16: the rage meter's threshold */
+#define FLAGS 0x638        /* u32 */
+#define ENRAGED 0x20
 #define HUNTER_INDEX 0x1e6
 #define MAX_HUNTERS 4
 #define MAX_AREA 268 /* an area at or past this isn't one (0xFFFF between areas) */
@@ -300,6 +305,8 @@ enum {
   BREAK,
   QUOTA,
   FUMBLE,
+  FRENZY,
+  FRENZY2,
   /* The jackpots: never drawn with the rest (new_quest). */
   GLASS,
   EXHAUSTED,
@@ -328,6 +335,7 @@ enum {
 #define NEEDS_GATHER 2048 /* gathering points on the map: a delivery's or a gathering quest's (tie_gathered) */
 #define NEEDS_FIELD 4096  /* a large monster or gathering points: what the jackpots that fit any quest need */
 #define NEEDS_QUOTA 8192  /* points enough for a quota of at least QUOTA_LEAST */
+#define NEEDS_RAGE 16384  /* a large monster of a species that enrages */
 /*
  * The jackpot: about one window in JACKPOT_ODDS, on a quest with a large
  * monster, its last pact is one of the jackpots, which pay far more than
@@ -367,6 +375,8 @@ static const struct {
     {"", 2, 11, NEEDS_BREAK}, /* named for its part (penalty_name) */
     {"Quota: gathers, or no pay", 2, 12, NEEDS_QUOTA}, /* put_penalty() writes the number in */
     {"Butterfingers: a hit drops a find", 2, 13, NEEDS_GATHER},
+    {"Frenzied: rage comes sooner", 2, 14, NEEDS_RAGE},
+    {"Frenzied: rage comes at once", 3, 14, NEEDS_RAGE},
     {"Glass: 1 health, a faint fails", JACKPOT_WEIGHT, 8, NEEDS_FIELD},
     {"Exhausted: a quarter stamina", JACKPOT_WEIGHT, 8, NEEDS_FIELD},
     {"Bleeding: health drains to 1", JACKPOT_WEIGHT, 8, NEEDS_LARGE},
@@ -507,6 +517,11 @@ static u8 *save;
 static u8 hp_up, atk_up, frail;
 static u8 hunted;
 static u8 unseen;
+/* Frenzied: the percent of its rage meter's threshold a monster needs, and of its rage's length it keeps (0: off). */
+static u8 frenzy_needs;
+static u16 frenzy_longer;
+static u32 frenzied;   /* per monster slot: it was enraged last frame */
+static u32 frenzy_seen; /* per monster slot: frenzy() has looked at it */
 /* Hunted, per monster slot: the hunter's area it's after, and the frames it's been apart from them. */
 static u16 sought[HUNT_SLOTS], apart[HUNT_SLOTS];
 static u8 noticed;       /* frames left of the notice of why the quest is failing */
@@ -796,6 +811,23 @@ static int has_follower(u8 *header) {
   return 0;
 }
 
+/* Whether any large monster the quest's tables list is of a species that enrages (a rage chunk). */
+static int has_enrager(u8 *header) {
+  const u32 at = *(u32 *)(header + H_LARGE);
+  if (at < 0x80 || at >= 0x10000 || (at & 3)) return 0;
+  const u8 *table = header + at;
+  for (u32 t = 0; t < 8 && *(const u16 *)table; t++, table += 16) {
+    const u32 data = *(const u32 *)(table + 12);
+    if (data < 0x80 || data >= 0x10000 || (data & 1)) continue;
+    const u8 *m = header + data;
+    for (u32 k = 0; k < 8 && *(const u16 *)m != 0xffff; k++, m += 60) {
+      const u32 em = *(const u16 *)m;
+      if (em && *(const u32 *)(rf_em_chunks + em * CHUNK_BYTES + CHUNK_RAGE)) return 1;
+    }
+  }
+  return 0;
+}
+
 /*
  * Whether the quest can be won without a large monster: a delivery (but one
  * time over wins can't be failed by it), or a slaying of something none of
@@ -894,6 +926,7 @@ static u32 kinds_of(u8 *header) {
   if (header[H_TYPE] != TREASURE && has_supplies(header)) k |= NEEDS_SUPPLIES;
   if (has_large(header)) k |= NEEDS_LARGE;
   if ((k & NEEDS_LARGE) && all_capturable(header)) k |= NEEDS_CAPTURE;
+  if ((k & NEEDS_LARGE) && has_enrager(header)) k |= NEEDS_RAGE;
   u16 camp;
   /* Two areas are a camp and an arena: nowhere to follow to. */
   if (has_follower(header) && map_areas(&camp) > 2) k |= NEEDS_ROAM;
@@ -1240,6 +1273,9 @@ static void forget(void) {
   hp_up = atk_up = frail = 0;
   hunted = 0;
   unseen = noticed = 0;
+  frenzy_needs = 0;
+  frenzy_longer = 0;
+  frenzied = frenzy_seen = 0;
   breaking = whole_for = 0;
   for (u32 k = 0; k < HUNT_SLOTS; k++) apart[k] = 0;
   weary = 0;
@@ -2053,6 +2089,8 @@ static void seal(u8 *q) {
     case FRAIL: frail = 1; break;
     case HUNTED: hunted = 1; break;
     case UNSEEN: unseen = 1; break;
+    case FRENZY: frenzy_needs = 50; frenzy_longer = 150; break;
+    case FRENZY2: frenzy_needs = 25; frenzy_longer = 200; break;
     case BREAK:
       for (u32 g = Q_GOALS_LEFT; g <= Q_GOALS_SET; g += Q_GOALS_SET - Q_GOALS_LEFT) {
         *(u32 *)(q + g + 8) = GOAL_USED | GOAL_BREAK;
@@ -2337,6 +2375,39 @@ static void hunt(u8 *m, u32 slot) {
   }
 }
 
+/*
+ * Frenzied: the rage meter fills sooner and the rage lasts longer, as an
+ * elite's does (elite.c): the species' threshold (from its game_task entry)
+ * is cut once, where the monster still holds the original, and the frames
+ * of rage left are stretched when it starts.
+ */
+static void frenzy(u8 *m, u32 slot) {
+  if (slot >= 32 || *(s16 *)(m + HP) <= 0) return;
+  if (rf_monster_is_new(slot)) frenzy_seen &= ~BIT(slot);
+  const u8 *rage = *(const u8 *const *)(rf_em_chunks + m[EM_ID] * CHUNK_BYTES + CHUNK_RAGE);
+  if (!rage) return;
+  /*
+   * Only ever lower it, from a value at most the species': an elite's cut
+   * (elite.c) may have come first, and the lower of the two stands.
+   */
+  const s16 needed = *(const s16 *)rage;
+  const s16 now = *(s16 *)(m + RAGE_NEEDED);
+  const s16 goal = (s16)(needed * frenzy_needs / 100);
+  if (needed > 0 && now <= needed && now > goal) *(s16 *)(m + RAGE_NEEDED) = goal;
+  const u32 on = (*(u32 *)(m + FLAGS) & ENRAGED) != 0;
+  /* A rage already under way when first seen isn't stretched: its start is unknown. */
+  if (on && (frenzy_seen & BIT(slot)) && !(frenzied & BIT(slot))) {
+    const s32 left = *(s16 *)(m + RAGE_LEFT);
+    if (left > 0) {
+      const s32 more = left * frenzy_longer / 100;
+      *(s16 *)(m + RAGE_LEFT) = (s16)(more > 0x7fff ? 0x7fff : more);
+    }
+  }
+  frenzy_seen |= BIT(slot);
+  if (on) frenzied |= BIT(slot);
+  else frenzied &= ~BIT(slot);
+}
+
 /* Why the quest is failing, on the notice strip. */
 static void say(const char *why) {
   notice = why;
@@ -2399,6 +2470,7 @@ static void boost(u8 *m, u32 slot, rf_boost *b) {
     if (breaking && !closing && !quest_seen[Q_STATE]) watch_break(m);
   }
   if (hunted && state == SEALED && quest_seen && !quest_seen[Q_STATE]) hunt(m, slot);
+  if (frenzy_needs && state == SEALED && quest_seen && !quest_seen[Q_STATE]) frenzy(m, slot);
   /* Not while the sealing shows: the clock is held then, and would be put back. */
   if (unseen && state == SEALED && !closing && quest_seen && !quest_seen[Q_STATE]) watch(m);
   /*

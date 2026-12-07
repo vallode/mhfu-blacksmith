@@ -188,7 +188,7 @@ const weightOf = (o: { penalty: string }) =>
     ? 4
     : /\+30%|No supply|Weary|Brittle/.test(o.penalty)
       ? 1
-      : /\+100%|One cart|twice/.test(o.penalty)
+      : /\+100%|One cart|twice|at once/.test(o.penalty)
         ? 3
         : 2;
 
@@ -2930,6 +2930,69 @@ test("Unseen fails the quest once a large monster is engaged with the hunter", (
   const lines = q.frame();
   assert.equal(q.cpu.u32(QUEST + 0x10), 1);
   assert.ok(lines.some((l) => /You were noticed/.test(l)));
+});
+
+const FRENZY_RAGE = HEADER + 0x700;
+/** A hunt of the large monster with rage parameters (threshold 1000), offering a Frenzied of `weight`. */
+function frenzyQuest(weight: 2 | 3, enraged = false) {
+  const q = quest();
+  q.cpu.setU32(EXTERNS.rf_em_chunks + LARGE * 0x1d0 + 0x1ac, FRENZY_RAGE);
+  const tier = weight === 3 ? /^Frenzied: rage comes at once/ : /^Frenzied: rage comes sooner/;
+  questOffering(penalty(tier), weight, "hunt", q);
+  q.cpu.setU16(FRENZY_RAGE, 1000); // the quest's header memory, after it was written
+  const m = q.monster(0, 3000, 1.5);
+  q.cpu.setU16(m + 0x570, 1000);
+  if (enraged) {
+    q.cpu.setU32(m + 0x638, q.cpu.u32(m + 0x638) | 0x20);
+    q.cpu.setU16(m + 0x56c, 900);
+  }
+  take(q, penalty(tier));
+  return { q, m };
+}
+
+for (const [weight, needs, longer] of [
+  [2, 500, 1350],
+  [3, 250, 1800],
+] as const) {
+  test(`Frenzied (weight ${weight}) cuts the rage threshold once and stretches a rage as it starts`, () => {
+    const { q, m } = frenzyQuest(weight);
+    q.frame();
+    assert.equal(q.cpu.u16(m + 0x570), needs);
+    q.frame();
+    assert.equal(q.cpu.u16(m + 0x570), needs, "cut once");
+    q.cpu.setU32(m + 0x638, q.cpu.u32(m + 0x638) | 0x20);
+    q.cpu.setU16(m + 0x56c, 900);
+    q.frame();
+    assert.equal(q.cpu.u16(m + 0x56c), longer);
+    q.frame();
+    assert.equal(q.cpu.u16(m + 0x56c), longer, "stretched once");
+  });
+}
+
+test("Frenzied lowers a threshold an elite already cut, never raises it", () => {
+  const { q, m } = frenzyQuest(2);
+  q.cpu.setU16(m + 0x570, 600);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x570), 500);
+  q.cpu.setU16(m + 0x570, 300);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x570), 300);
+});
+
+test("Frenzied leaves a rage already under way when first seen, and a dead monster, alone", () => {
+  const { q, m } = frenzyQuest(3, true);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x56c), 900);
+  const dead = frenzyQuest(3);
+  dead.q.cpu.setU16(dead.m + 0x2e4, 0);
+  dead.q.cpu.setU16(dead.m + 0x570, 1000);
+  dead.q.frame();
+  assert.equal(dead.q.cpu.u16(dead.m + 0x570), 1000);
+});
+
+test("Frenzied isn't offered where no large monster enrages", () => {
+  const q = quest();
+  for (let n = 1; n < 300; n++) assert.ok(!next(q, n).some(penalty(/^Frenzied/)));
 });
 
 test("Hunted leaves off after a while apart, until the hunter changes area", () => {
