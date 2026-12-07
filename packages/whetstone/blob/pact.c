@@ -300,6 +300,8 @@ enum {
   BREAK,
   QUOTA,
   FUMBLE,
+  NO_FLASH,
+  NO_TRAPS,
   /* The jackpots: never drawn with the rest (new_quest). */
   GLASS,
   EXHAUSTED,
@@ -328,6 +330,8 @@ enum {
 #define NEEDS_GATHER 2048 /* gathering points on the map: a delivery's or a gathering quest's (tie_gathered) */
 #define NEEDS_FIELD 4096  /* a large monster or gathering points: what the jackpots that fit any quest need */
 #define NEEDS_QUOTA 8192  /* points enough for a quota of at least QUOTA_LEAST */
+#define NEEDS_FLASH 16384 /* a large monster, and a flash bomb in the pouch */
+#define NEEDS_TRAPS 32768 /* a large monster, and a trap in the pouch */
 /*
  * The jackpot: about one window in JACKPOT_ODDS, on a quest with a large
  * monster, its last pact is one of the jackpots, which pay far more than
@@ -367,6 +371,8 @@ static const struct {
     {"", 2, 11, NEEDS_BREAK}, /* named for its part (penalty_name) */
     {"Quota: gathers, or no pay", 2, 12, NEEDS_QUOTA}, /* put_penalty() writes the number in */
     {"Butterfingers: a hit drops a find", 2, 13, NEEDS_GATHER},
+    {"No Flash: a flash bomb fails", 2, 14, NEEDS_LARGE | NEEDS_FLASH},
+    {"No Traps: a trap fails", 2, 15, NEEDS_LARGE | NEEDS_TRAPS},
     {"Glass: 1 health, a faint fails", JACKPOT_WEIGHT, 8, NEEDS_FIELD},
     {"Exhausted: a quarter stamina", JACKPOT_WEIGHT, 8, NEEDS_FIELD},
     {"Bleeding: health drains to 1", JACKPOT_WEIGHT, 8, NEEDS_LARGE},
@@ -397,7 +403,7 @@ static const struct {
     {500, 3, BIT(WEARY)},                  /* Exhausted is Weary, worse */
     {700, 4, BIT(FRAIL)},                  /* Bleeding takes health down further than Frail */
     {600, 3, BIT(UNSEEN)},                /* Capture or nothing costs nothing on a monster never fought */
-    {800, 4, 0},
+    {800, 4, BIT(NO_FLASH) | BIT(NO_TRAPS)}, /* Lost pouch leaves no bombs or traps to use */
     {1000, 5, BIT(DULL) | BIT(BRITTLE)}, /* Broken blade is as low as sharpness goes */
 };
 /* Bleeding: a point of health every this many quest frames (30 a second). */
@@ -525,6 +531,11 @@ static u8 whole_for; /* frames its monster has been down with the part whole */
  */
 #define MAX_POINTS 192 /* a quest's gathering points, the most kept (tie_gathered) */
 static u8 quota_on, quota_judged, fumble;
+/* Flash bombs, and traps, the pouch's ids of them (flash_items, trap_items). */
+#define FLASH_ITEMS 2
+#define TRAP_ITEMS 4
+static u8 no_flash, no_traps;
+static s16 item_seen[FLASH_ITEMS + TRAP_ITEMS]; /* each item's count last frame; -1 not yet read */
 static u16 gathers;
 static u8 counts_seen[MAX_POINTS]; /* each point's gathers left, last frame */
 static s16 hp_seen;               /* the hunter's health last frame; -1 not yet read */
@@ -889,6 +900,19 @@ static u32 pouch_items(void) {
 /* The filled slots the HUD's copy must match for Lost pouch to change it. */
 #define BAR_MATCH 3
 
+static u32 held_in(const u16 *p, u32 item);
+
+/* Flash bombs (and the supply box's), and traps (pitfall, shock, and theirs). */
+static const u16 flash_items[] = {65, 869};
+static const u16 trap_items[] = {78, 79, 868, 871};
+
+/* How many of `items` the pouch holds. */
+static u32 held_of(const u16 *pouch, const u16 *items, u32 n) {
+  u32 total = 0;
+  for (u32 i = 0; i < n; i++) total += held_in(pouch, items[i]);
+  return total;
+}
+
 static u32 kinds_of(u8 *header) {
   u32 k = NEEDS_TIME;
   if (header[H_TYPE] != TREASURE && has_supplies(header)) k |= NEEDS_SUPPLIES;
@@ -1252,6 +1276,8 @@ static void forget(void) {
   sealed = counted = 0;
   winded = down = 0;
   quota_on = quota_judged = fumble = 0;
+  no_flash = no_traps = 0;
+  for (u32 k = 0; k < FLASH_ITEMS + TRAP_ITEMS; k++) item_seen[k] = -1;
   gathers = 0;
   hp_seen = -1;
   fumble_wait = 0;
@@ -1304,6 +1330,11 @@ static void new_quest(u8 *q, u8 *header) {
   u8 *hunter = *(u8 **)(q + HUD_HUNTER);
   /* Not where the hunter can't be read yet: sealed, it would pay with the pouch kept. */
   if (valid(hunter) && save && pouch_items() && live_pouch(hunter)) kinds |= NEEDS_POUCH;
+  /* No Flash and No Traps watch the hunter's copy, so only where it's found, and holds one to give up. */
+  if (valid(hunter) && (kinds & NEEDS_LARGE) && live_pouch(hunter)) {
+    if (held_of((const u16 *)(hunter + HUNTER_POUCH), flash_items, FLASH_ITEMS)) kinds |= NEEDS_FLASH;
+    if (held_of((const u16 *)(hunter + HUNTER_POUCH), trap_items, TRAP_ITEMS)) kinds |= NEEDS_TRAPS;
+  }
   if (valid(hunter) && blade(hunter)) {
     const s32 max = *(s16 *)(hunter + SHARPNESS_MAX);
     const u32 best = colour(hunter, max);
@@ -1962,7 +1993,9 @@ static void fumbles(u8 *q, u8 *hunter) {
   take_one(q, hunter, pick);
 }
 
-/* The gathering pacts, every quest frame once the others have had their say (Glass's and Frail's caps). */
+static void watch_items(u8 *q, u8 *hunter);
+
+/* The gathering pacts and the item pacts, every quest frame once the others have had their say (Glass's and Frail's caps). */
 static void keep_gathering(u8 *q) {
   u8 *hunter = *(u8 **)(q + HUD_HUNTER);
   if (!valid(hunter)) hunter = 0;
@@ -1972,6 +2005,7 @@ static void keep_gathering(u8 *q) {
   if (quota_on && !under_way && !quota_judged) judge_quota(q);
   if (!save || !hunter || !under_way) return;
   if (fumble) fumbles(q, hunter);
+  if (no_flash || no_traps) watch_items(q, hunter);
 }
 
 /* Sharpness held at the top of the colour under `below` (Dull and Broken blade). */
@@ -2067,6 +2101,8 @@ static void seal(u8 *q) {
       toast(TOAST_COUNT, 0, 120);
       break;
     case FUMBLE: fumble = 1; break;
+    case NO_FLASH: no_flash = 1; break;
+    case NO_TRAPS: no_traps = 1; break;
     case GLASS: one_cart = 1; break;
     case EXHAUSTED: {
       if (!hunter) break;
@@ -2378,6 +2414,32 @@ static void watch(u8 *m) {
   if (!(m[ENGAGED] & (1u << (*(u16 *)(h + HUNTER_INDEX) & (MAX_HUNTERS - 1))))) return;
   unseen = 0;
   say(NOTICE_RED "You were noticed: the pact fails the quest");
+  run_out();
+}
+
+/*
+ * No Flash and No Traps: one fewer of them in the hunter's pouch than the
+ * frame before is one thrown or set, and ends the quest as Unseen does.
+ */
+static void watch_items(u8 *q, u8 *hunter) {
+  /* The game uses up the hunter's copy alone: it matches the save's only until the first item goes. */
+  const u16 *live = item_seen[0] < 0 ? live_pouch(hunter) : (const u16 *)(hunter + HUNTER_POUCH);
+  if (!live) return;
+  int flashed = 0, trapped = 0;
+  for (u32 k = 0; k < FLASH_ITEMS + TRAP_ITEMS; k++) {
+    const u32 id = k < FLASH_ITEMS ? flash_items[k] : trap_items[k - FLASH_ITEMS];
+    const s32 now = (s32)held_in(live, id);
+    /* Each item on its own: one gained the same frame doesn't hide one used. */
+    if (item_seen[k] >= 0 && now < item_seen[k]) {
+      if (k < FLASH_ITEMS) flashed = no_flash;
+      else trapped = no_traps;
+    }
+    item_seen[k] = (s16)now;
+  }
+  if (!flashed && !trapped) return;
+  no_flash = no_traps = 0;
+  say(flashed ? NOTICE_RED "A flash bomb was used: the pact fails the quest"
+              : NOTICE_RED "A trap was set: the pact fails the quest");
   run_out();
 }
 

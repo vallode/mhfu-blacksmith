@@ -53,6 +53,8 @@ quest. Page 3's fail conditions have room for one more line only.
 | Break a part, or fail                | 2      |
 | Quota: N gathers, or no pay          | 2      |
 | Butterfingers: a hit drops a find    | 2      |
+| No Flash: a flash bomb fails         | 2      |
+| No Traps: a trap fails               | 2      |
 
 Hunted keeps every large monster in the quest after the hunter: it knows of
 them without seeing them, comes to their area, quicker on the way, and stays
@@ -67,6 +69,12 @@ without one: a delivery (not a gathering quest) or a slaying of other
 monsters, with a large monster about, starting in Base Camp, on a map of
 more than a camp and one area. No window holds it with Hunted, monsters'
 health or attack, or Capture or nothing.
+
+No Flash and No Traps fail the quest, as time over does, when the hunter
+throws a flash bomb (or a supply box's) or sets a pitfall or shock trap
+(or a supply box's): one fewer in the pouch than a frame before. They're only
+offered on a quest with a large monster, to a hunter carrying one, and no
+window holds either with Lost pouch.
 
 Break names a part of the monster to break; the hunt can't complete until
 it is, and a monster slain or captured with it whole fails the quest, as
