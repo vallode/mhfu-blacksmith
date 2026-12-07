@@ -118,6 +118,12 @@ extern const u8 rf_pact_test[];
  */
 extern const u8 rf_pact_hunt[];
 extern u8 *const rf_pact_stage_manager[];
+/*
+ * Made per disc (src/patches/pact.ts, encodeOptionalFn): the address of the
+ * global holding the unit manager, whose slot 1 (+0x10) is the Felyne
+ * Comrade's unit (two-comrades.c); 0 where it wasn't found (no Solo).
+ */
+extern const u32 rf_pact_units[];
 extern const u8 rf_pact_stage_lists[];
 /* game_task's per-species table, 0x1D0 bytes each (monsters.c's). */
 extern const u8 rf_em_chunks[] __attribute__((aligned(4)));
@@ -334,6 +340,7 @@ enum {
   LIGHT_PACK,
   JAMMED,
   NO_SHOTS,
+  SOLO,
   /* The jackpots: never drawn with the rest (new_quest). */
   GLASS,
   EXHAUSTED,
@@ -371,6 +378,7 @@ enum {
 #define NEEDS_CLIP 0x40000  /* a clip of more than one shot loaded */
 #define NEEDS_AMMO 0x80000  /* shots in the pouch, and the hunter's copy of it found, a stack of two or more */
 #define NEEDS_SHOTS 0x100000 /* a weapon with rapid fire, or Crag or Clust S in the pouch */
+#define NEEDS_COMRADE 0x200000 /* a Felyne Comrade along, its unit in slot 1, 2 or 3 */
 /*
  * The jackpot: about one window in JACKPOT_ODDS, on a quest with a large
  * monster, its last pact is one of the jackpots, which pay far more than
@@ -419,6 +427,7 @@ static const struct {
     {"Light pack: half the ammo", 2, 18, NEEDS_AMMO},
     {"Jammed: a shot less a clip", 2, 18, NEEDS_CLIP},
     {"No rapid fire, Crag or Clust", 2, 18, NEEDS_SHOTS},
+    {"Solo: your Comrade stays home", 1, 19, NEEDS_COMRADE},
     {"Glass: 1 health, a faint fails", JACKPOT_WEIGHT, 8, NEEDS_FIELD},
     {"Exhausted: a quarter stamina", JACKPOT_WEIGHT, 8, NEEDS_FIELD},
     {"Bleeding: health drains to 1", JACKPOT_WEIGHT, 8, NEEDS_LARGE},
@@ -594,6 +603,8 @@ static s16 item_seen[FLASH_ITEMS + TRAP_ITEMS]; /* each item's count last frame;
 /* Per pouch slot, item and amount: what stayed at the seal because the item box was full. */
 static u16 dry_keep[POUCH_SLOTS * 2];
 static u8 dry, dry_bar; /* Dry: no healing items in the pouch; the item bar's copy is found too */
+#define COMRADE_SLOTS 3
+static u8 *benched[COMRADE_SLOTS]; /* Solo: the Comrades' units, kept home (keep_home) */
 static u16 gathers;
 static u8 counts_seen[MAX_POINTS]; /* each point's gathers left, last frame */
 static s16 hp_seen;               /* the hunter's health last frame; -1 not yet read */
@@ -1453,6 +1464,7 @@ static void forget(void) {
   for (u32 k = 0; k < FLASH_ITEMS + TRAP_ITEMS; k++) item_seen[k] = -1;
   dry = dry_bar = 0;
   for (u32 k = 0; k < POUCH_SLOTS * 2; k++) dry_keep[k] = 0;
+  for (u32 k = 0; k < COMRADE_SLOTS; k++) benched[k] = 0;
   gathers = 0;
   hp_seen = -1;
   fumble_wait = 0;
@@ -1482,6 +1494,58 @@ static int unlocked(void) {
   if ((u32)rf_pact_test == 2 || !rf_pact_cleared_fn[0] || !save) return 1;
   u32 (*cleared)(u8 *, u32) = (u32(*)(u8 *, u32))rf_pact_cleared_fn[0];
   return cleared(save, GATE_GUILD_URGENT) || cleared(save, GATE_VILLAGE_URGENT);
+}
+
+/*
+ * Solo: a Comrade's unit is in the unit manager's slot 1, or 2 too with the
+ * Second Comrade perk (slots 0 to 3 are the hunters', online). The game
+ * updates and draws its units from a list of its own, so emptying the slot
+ * only hides the Comrade from the monsters' choice of target, and it goes on
+ * following the hunter. So the units are kept far off the map, each frame
+ * (home, where the quest can't reach), out of the slots too. Nothing else of
+ * the quest changes, the Comrade's bit in the save included, so the quest's
+ * end still counts the roster's Comrade (its award and name). The units go
+ * with the quest.
+ */
+#define UNITS_SLOTS 0x0c
+#define FIRST_COMRADE_SLOT 1 /* slot 2 is the Second Comrade perk's; 3 is free offline */
+#define UNIT_TYPE 0x1e8
+#define TYPE_COMRADE 12
+#define HOME 30000.0f
+static const u16 unit_positions[] = {0x40, 0x200, 0x210}; /* each an x, y, z of floats */
+/* Slot `i` (from 1) if it holds a Comrade's unit, else 0. */
+static u8 **comrade_slot(u32 i) {
+  if (!rf_pact_units[0]) return 0;
+  u8 *units = *(u8 **)rf_pact_units[0];
+  if (!valid(units)) return 0;
+  u8 **slot = (u8 **)(units + UNITS_SLOTS) + i;
+  return valid(*slot) && (*slot)[UNIT_TYPE] == TYPE_COMRADE ? slot : 0;
+}
+static int comrade_along(void) {
+  for (u32 i = FIRST_COMRADE_SLOT; i < FIRST_COMRADE_SLOT + COMRADE_SLOTS; i++) {
+    if (comrade_slot(i)) return 1;
+  }
+  return 0;
+}
+static void bench(void) {
+  for (u32 i = 0; i < COMRADE_SLOTS; i++) {
+    u8 **slot = comrade_slot(FIRST_COMRADE_SLOT + i);
+    if (!slot) continue;
+    benched[i] = *slot;
+    *slot = 0;
+  }
+}
+/* Each frame, while the quest lasts. */
+static void keep_home(void) {
+  for (u32 i = 0; i < COMRADE_SLOTS; i++) {
+    if (!valid(benched[i])) continue;
+    for (u32 k = 0; k < 3; k++) {
+      float *at = (float *)(benched[i] + unit_positions[k]);
+      at[0] = HOME;
+      at[1] = -HOME;
+      at[2] = HOME;
+    }
+  }
 }
 
 static void new_quest(u8 *q, u8 *header) {
@@ -1528,6 +1592,7 @@ static void new_quest(u8 *q, u8 *header) {
     if (spread || rapid_flags(hunter)) kinds |= NEEDS_SHOTS;
   }
   if (find_break(q)) kinds |= NEEDS_BREAK;
+  if (comrade_along()) kinds |= NEEDS_COMRADE;
   rewards_main = main_table(q);
   const u32 draws = rewards_main ? rewards_main[TABLE_DRAWS] : MAX_DRAWS;
   room = draws < MAX_DRAWS ? (u8)(MAX_DRAWS - draws) : 0;
@@ -2471,6 +2536,7 @@ static void seal(u8 *q) {
     case LIGHT_PACK: light_pack(q, hunter); break;
     case JAMMED: jammed = 1; break;
     case NO_SHOTS: no_shots_seal(q, hunter); break;
+    case SOLO: bench(); break;
     case GLASS: one_cart = 1; break;
     case EXHAUSTED: {
       if (!hunter) break;
@@ -2938,6 +3004,7 @@ static void quest_frame(u8 *q) {
     }
   }
   if (state == SEALED && taken) {
+    keep_home();
     keep(q);
     keep_gathering(q);
   }

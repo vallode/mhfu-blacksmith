@@ -61,6 +61,7 @@ quest. Page 3's fail conditions have room for one more line only.
 | Light pack: half the ammo             | 2      |
 | Jammed: a shot less a clip            | 2      |
 | No rapid fire, Crag or Clust          | 2      |
+| Solo: your Comrade stays home         | 1      |
 
 No combines closes the START menu's Combine, the only way to combine in a
 quest (HUD `+0x52D` open, `+0x57C` state 1 for an entry running, `+0x57D`
@@ -104,6 +105,15 @@ flags }`, to ID 999; EU 0x08979488, found from the sharpness table's address
   pouch as they arrive (a supply box's); one loaded is emptied, with nothing
   left to reload from. Offered with rapid fire on the weapon, or those shots
   in the pouch.
+
+Solo keeps the Felyne Comrade home, both with Second Comrade: it's only
+offered with a Comrade along. The game updates and draws its units from a
+list of its own, so taking a Comrade out of the unit table (slot 1, and 2 with
+the perk; the hunters' are 0 to 3) only stops the monsters choosing it as a
+target, and it goes on following the hunter (seen in PPSSPP). So the pact does
+that and puts its unit far off the map every frame, where it can't be seen or
+reach anything. The save's roster is left as it is, so the quest's end counts
+the Comrades chosen as usual, awards included.
 
 Hunted keeps every large monster in the quest after the hunter: it knows of
 them without seeing them, comes to their area, quicker on the way, and stays
