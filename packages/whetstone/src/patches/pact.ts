@@ -124,6 +124,7 @@ import { PAUSE_AT, UNPAUSE_AT, type PauseSites } from "./photo.js";
 import { findUnique, maskImmediates, maskWord, type Segment, word } from "./mips.js";
 import { findTextExterns } from "./hud-text.js";
 import { findMonsterExterns } from "./monster-hp.js";
+import { findUnitManager } from "./two-comrades.js";
 import { findSoundExterns } from "./send-all.js";
 import { isNeverDrawn } from "../game/quest-fields.js";
 import { questTier, type Band, type Tier } from "../game/tiers.js";
@@ -1112,6 +1113,14 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
       }
       const freeSlot = typeof sites === "string" ? null : findFreeSlot(game.eboot!, sites.segment);
       data.rf_pact_free_slot_fn = encodeOptionalFn(freeSlot);
+      // The unit manager, whose slot 1 is the Comrade's (Solo); without it Solo isn't offered.
+      const units = findUnitManager(game.gameTask);
+      data.rf_pact_units = encodeOptionalFn(units);
+      if (units === null) {
+        reports.push(
+          notApplied("Hunter's Pact Solo", "this game's quest Comrade code doesn't match"),
+        );
+      }
       // The game's pause; without it monsters go on behind the window.
       const pause = typeof options.pause === "string" ? null : options.pause;
       data.rf_pact_pause_fns = encodePause(pause);
