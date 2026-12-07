@@ -15,7 +15,7 @@
  * game's call, then draws the window over it in the top layer. It opens once
  * the town has been calm for a while: the HUD drawn, the START menu shut and
  * the pad not locked by the game (its dialogues, shops and menus lock it), so
- * it waits out the fade-in and a new hunter's first talk. The pad hook counts
+ * it skips a new hunter's first talk, and otherwise opens at once. The pad hook counts
  * frames, reads the buttons and keeps them from the game with the pad's input
  * lock while it shows.
  */
@@ -42,8 +42,9 @@ __attribute__((weak)) u32 rf_menu_settings(void);
 #define PRINTER_LAYER 0x12f /* 0 to 5: the HUD's layers 9 to 14 */
 #define TOP_TEXT_LAYER 5
 
-/* Frames of calm before it opens: the fade-in is about 20. */
-#define CALM 45
+/* Frames of calm before it opens: only enough to skip a dialogue or menu
+ * opening on the same frame. The hunter can move until it opens. */
+#define CALM 3
 
 typedef struct {
   u16 x, y, w, h;

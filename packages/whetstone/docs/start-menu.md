@@ -12,16 +12,16 @@ field of view (Normal, Wide, Wider, Widest), camera distance (Normal, Far,
 Farther, Farthest), camera tilt (Steps, Slow, Smooth, Fast), the target
 camera (Off, Tap, Follow), its mark (Off, On), photo mode (Off, On), the
 helmet (Shown, Hidden), the hunter silhouette (Off, White, Blue, Green, Gold,
-Red), the area exit glow (Off, On) and the sharpness edge (Off, On). The disc's Whetstone version is at the right end of its title bar.
+Red), the true raw and element (Off, On), the area exit glow (Off, On) and the sharpness edge (Off, On). The disc's Whetstone version is at the right end of its title bar.
 Up and down pick a setting; left, right and × change it; ○ goes back to the
-menu and START closes it. A page holds 12 settings: L and R turn the pages,
+menu and START closes it. A page holds 12 settings, and the window has room for 36 (three pages): L and R turn the pages,
 up and down run on into them, and the title bar shows which one is open
 (L 1/2 R). The choice is kept in Whetstone's save data, so it
 lasts across saves and holds over the disc's mode, on discs from other seeds
 too (`monster_hp`, `damage_numbers`, `hitboxes`, `camera_aspect`,
 `camera_fov`, `camera_distance`, `camera_tilt`,
 `camera_target`, `camera_mark`, `photo_mode`, `helmet`, `silhouette`,
-`left_handed`, `area_exits` and `sharpness_edge` in `struct rf_save_data`).
+`left_handed`, `true_values`, `area_exits` and `sharpness_edge` in `struct rf_save_data`).
 Other Modifications can add their settings to the same window
 (`rf_add_setting`, `blob/menu.c`).
 
@@ -36,6 +36,39 @@ What it found (EU, and the same code on JP; `src/patches/menu.ts` and
 The menu entry has been played in PPSSPP on EU, in the village. The game's
 help bar for the placeholder is empty, so the entry clears it
 (`docs/code-loader.md`).
+
+## START menu pages
+
+Both START menus have a third page of entries features add (`rf_add_entry`,
+`blob/menu.c`), past the game's two: **Save game** on the village's
+([Save anywhere](village.md#save-anywhere)) and **Photo mode** on a quest's
+(it starts [photo mode](camera.md) without the L+R+START chord, once the menu
+has closed). Choosing one closes the menu and runs it. Left and right turn
+the three pages and up and down go round the third's rows. The pages are
+there when a feature has an entry for the menu: a disc without Save anywhere
+has the village's two, and the quest's third page is always on.
+
+What it found (`src/patches/menu-pages.ts`, EU addresses, the same code on
+every disc):
+
+- The menus are two pages of the same size, the quest's 12 entries in pages
+  of 6 and the village's 14 in pages of 7, and the cursor moves in
+  `nav(list, &cursor, buttons, count)` (EU 0x0881BF80), called from each
+  menu's input (EU 0x08848E3C, 0x08834B64): it treats half of `count` as the
+  page size, so it can't have three pages. Hook 8 takes the call: the cursor
+  moves on the first two pages are the game's, the rest are the blob's, with
+  its page-change sound (`sound(object, 0, 0x11, ...)`, EU 0x08883988).
+- The list's draw gets its page count as a literal, `li $a3, 2`, before the
+  page counter's call (EU 0x08818DA4, 0x0883496C): the loader writes 3
+  there. Its rows' labels come from the label call hook 8 already has: on the
+  third page the blob names each row by its place in the draw, and the
+  unused rows have none.
+- The help bar shows the message at the HUD's `+0x5FC`, which the cursor's
+  move sets to the cursor: on the third page the blob sets it to the
+  placeholder's, which is empty, and prints the entry's own help in the bar.
+- Choosing an entry (`select` 0) and running it (`run` returns 8 to close the
+  menu) never reach the game's jump tables, which stop at 12 and 13 entries;
+  the layer draws' tables are bounded too.
 
 ## Welcome window
 

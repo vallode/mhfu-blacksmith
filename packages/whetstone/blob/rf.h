@@ -147,6 +147,8 @@ struct rf_save_data {
   u8 victory_spoils;
   /* Left-handed (silhouette.c): right 0 or left 1, + 1; 0 for the disc's default */
   u8 left_handed;
+  /* True raw and element (true-values.c): off 0 or on 1, + 1 */
+  u8 true_values;
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /*
@@ -177,6 +179,7 @@ enum {
 };
 /* light-sensitivity.c, when it's in the blob (weak: 0 otherwise): whether the mode is on. */
 __attribute__((weak)) u32 rf_light_sensitivity_on(void);
+__attribute__((weak)) u32 rf_true_values_on(void);
 
 /*
  * colour-blind.c, when it's in the blob (weak: 0 otherwise): 0 for the game's
@@ -515,6 +518,21 @@ struct rf_setting {
   void (*set)(u32 choice);
 };
 void rf_add_setting(const struct rf_setting *setting);
+
+/*
+ * An entry on the third page of a START menu (menu.c): the quest's has up to
+ * 6, the village's up to 7. Choosing it closes the menu and calls `run`.
+ * `help` is two lines of up to 38 columns, split by '\n', in the menu's help
+ * bar while the cursor's on it. A feature adds its entries from its init;
+ * menu.c is only linked in when a disc has the menu hook, so call it through
+ * a weak declaration and check it. `menu` is RF_MENU_QUEST or RF_MENU_VILLAGE.
+ */
+struct rf_entry {
+  const char *name; /* up to 20 columns */
+  const char *help;
+  void (*run)(void);
+};
+void rf_add_entry(u32 menu, const struct rf_entry *entry);
 
 struct rf_hit {
   u8 *monster;

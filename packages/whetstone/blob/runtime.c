@@ -6,7 +6,7 @@
 #include "rf.h"
 
 /* Callbacks a hook can take: test/blob-link.test.ts checks the features' rf_on calls fit. */
-#define PER_HOOK 32
+#define PER_HOOK 40
 
 /* Zeroed data comes zeroed from the file, so every load starts empty. */
 static rf_hook_fn hooks[RF_HOOKS][PER_HOOK];
@@ -62,6 +62,7 @@ __attribute__((weak)) void rf_face_gender_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_hall_meals_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_hall_smithy_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_stay_in_bed_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_save_anywhere_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_chef_bubble_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_peddler_pack_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_merchant_gear_init(u32 reason, u8 *save);
@@ -76,12 +77,16 @@ __attribute__((weak)) void rf_colour_blind_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_silhouette_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_new_gear_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_area_exits_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_true_values_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_weapon_tree_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_gather_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_favorites_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_intro_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_endless_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_overrun_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_extra_hunter_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_village_ghosts_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_hall_marks_init(u32 reason, u8 *save);
 
 static struct rf_save_data *save_data;
 
@@ -187,6 +192,7 @@ void rf_init(u32 reason, u8 *save, u8 *blob) {
   if (rf_hall_meals_init) rf_hall_meals_init(reason, save);
   if (rf_hall_smithy_init) rf_hall_smithy_init(reason, save);
   if (rf_stay_in_bed_init) rf_stay_in_bed_init(reason, save);
+  if (rf_save_anywhere_init) rf_save_anywhere_init(reason, save);
   if (rf_chef_bubble_init) rf_chef_bubble_init(reason, save);
   if (rf_peddler_pack_init) rf_peddler_pack_init(reason, save);
   if (rf_merchant_gear_init) rf_merchant_gear_init(reason, save);
@@ -201,8 +207,12 @@ void rf_init(u32 reason, u8 *save, u8 *blob) {
   if (rf_weapon_tree_init) rf_weapon_tree_init(reason, save);
   if (rf_silhouette_init) rf_silhouette_init(reason, save);
   if (rf_area_exits_init) rf_area_exits_init(reason, save);
+  if (rf_true_values_init) rf_true_values_init(reason, save);
   if (rf_sharpness_edge_init) rf_sharpness_edge_init(reason, save);
   /* After the improve pips, which draw the smithy's grid first. */
   if (rf_favorites_init) rf_favorites_init(reason, save);
   if (rf_intro_init) rf_intro_init(reason, save);
+  if (rf_extra_hunter_init) rf_extra_hunter_init(reason, save);
+  if (rf_village_ghosts_init) rf_village_ghosts_init(reason, save);
+  if (rf_hall_marks_init) rf_hall_marks_init(reason, save);
 }

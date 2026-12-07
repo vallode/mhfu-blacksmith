@@ -66,6 +66,7 @@ export interface WhetstoneSettings {
   "house.look": boolean;
   "hunter.hideHelmet": boolean;
   "hunter.leftHanded": boolean;
+  "hunter.trueValues": boolean;
   "house.onQuest": boolean;
   "village.chest": boolean;
   "village.peddlerStraps": boolean;
@@ -75,6 +76,7 @@ export interface WhetstoneSettings {
   "hall.smithy": boolean;
   "house.stayInBed": boolean;
   "house.bedCycle": boolean;
+  "village.saveAnywhere": boolean;
   "house.chefBubbles": boolean;
   "smithy.merchantGear": boolean;
   "monsterList.bestiary": boolean;
@@ -640,6 +642,15 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     default: false,
   },
   {
+    key: "hunter.trueValues",
+    section: "Smithy menus",
+    label: "True raw and element",
+    help: "Weapon raw, element and status show the values the damage uses, not the game's multiplied ones: a Great Sword's raw is a fifth of what the menus say (288 shows as 60), and an element or status is a tenth (240 shows as 24). In Status, the smithy, the Item Box and the shop, and the weapon tree.",
+    inGame: true,
+    type: { kind: "boolean" },
+    default: false,
+  },
+  {
     key: "house.onQuest",
     section: "House",
     label: "Enter house on a quest",
@@ -662,6 +673,14 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     help: "Resting in your house's bed moves the village on as clearing a quest does: the Peddling Granny's stock, who is about in town and the farm's spots change, so you needn't take a gathering quest and turn in its ticket. Anything left on the farm is lost when its spots are restocked: empty it first.",
     type: { kind: "boolean" },
     default: false,
+  },
+  {
+    key: "village.saveAnywhere",
+    section: "Pokke Village",
+    label: "Save anywhere",
+    help: "Adds a third page to the village's START menu with Save game on it. It saves your game wherever you stand, with the game's own save prompt, so you needn't walk to your house's bed.",
+    type: { kind: "boolean" },
+    default: true,
   },
   {
     key: "house.chefBubbles",

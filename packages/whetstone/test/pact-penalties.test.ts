@@ -135,6 +135,20 @@ test("no supply box isn't offered where the box holds only key items, or key ite
     assert.equal(seen, box.offered, JSON.stringify(box));
   }
 });
+test("no supply box isn't offered in High or G Rank", () => {
+  const q = quest();
+  for (const rank of [2, 5]) {
+    let seen = false;
+    for (let n = 1; n < 200; n++) {
+      q.setUpQuest(95000 + rank * 1000 + n);
+      q.cpu.load(HEADER + 0x700, [0x0002_0064, 0x01f4_0000]);
+      q.cpu.setU8(HEADER + 0x44, rank);
+      q.settle();
+      if (offers(q.frame()).some((o) => o.penalty === "No supply box")) seen = true;
+    }
+    assert.equal(seen, false, `rank ${rank}`);
+  }
+});
 
 test("frail and weary cap the hunter's health and stamina", () => {
   const { q } = questOffering(penalty(/^Frail/));

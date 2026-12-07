@@ -1,0 +1,1249 @@
+/*
+ * Village ghosts (for testing, ModsOptions.villageGhosts): other players on
+ * the same ad hoc gateway run around Pokke Village as translucent, bare
+ * hunters. src/patches/village-ghosts.ts finds the addresses below.
+ *
+ * The village runs the Gathering Hall's own hunter machinery: a spawn queue
+ * (a static FIFO of 0x84-byte entries) that the hall object works through
+ * each frame, and a players table whose records 1-5 are free offline. A
+ * ghost is player p's record and unit: spawned through the queue with a bare
+ * look (inner wear, no weapon), shown (the game hides a remote hunter), kept
+ * translucent (the game fades alpha up to opaque each frame), placed where
+ * its peer is, and turned and animated by the game's own follow code, which
+ * walks or runs a remote hunter towards a target point by its distance.
+ *
+ * Peers come in through rf_ghost_box's peers: the network fills them, or
+ * a debugger does. The local hunter's own state is its self, each frame.
+ *
+ * The network: "Village ghosts" in the START menu's Whetstone window joins
+ * an ad hoc group of its own (GROUP) with the game's own net code, the way
+ * the Gathering Hall does (bring-up, then the system's connect dialog), and
+ * opens a PDP socket on PORT. Each player broadcasts its self (every other
+ * frame while it moves, twice a second while it stands) and reads everyone
+ * else's; a peer is known by its MAC. Off leaves
+ * the group and shuts the net down again.
+ */
+#include "rf.h"
+
+/* Found per disc. */
+extern u8 *const rf_ghost_players[]; /* the players table's global */
+extern u8 *const rf_ghost_units[];   /* the unit manager's global */
+extern u8 *const rf_ghost_queue[];   /* the spawn queue's global */
+extern u8 *const rf_ghost_net[];    /* the network state's global; its ONLINE word's bit 0 is set online */
+extern u8 rf_ghost_link[];          /* the net code's state: +0 phase, +8 error */
+extern const u8 rf_ghost_begin[];   /* begin(type, product): bring-up, type 1 ad hoc */
+extern const u8 rf_ghost_tick[];    /* tick(): a step of the phase under way */
+extern const u8 rf_ghost_join[];    /* join(name8): connect to a group */
+extern const u8 rf_ghost_leave[];   /* leave(): disconnect and shut the net down */
+extern const u8 rf_ghost_product[]; /* the game's product code */
+extern const u8 rf_ghost_ether[];   /* sceNetGetLocalEtherAddr */
+extern const u8 rf_ghost_pdp_create[];
+extern const u8 rf_ghost_pdp_delete[];
+extern const u8 rf_ghost_pdp_send[];
+extern const u8 rf_ghost_pdp_recv[];
+extern const u8 rf_ghost_disconnect[]; /* sceNetAdhocctlDisconnect */
+extern const u8 rf_ghost_del_handler[];
+extern const u8 rf_ghost_ctl_term[];   /* sceNetAdhocctlTerm */
+extern const u8 rf_ghost_adhoc_term[]; /* sceNetAdhocTerm */
+extern const u8 rf_ghost_net_term[];   /* sceNetTerm */
+extern const u8 rf_ghost_print[];      /* print(hud, x, y, string): queues a UTF-16 string; the name tags' calls */
+extern const u8 rf_ghost_project[];    /* project(camera, float out[4], const float in[4]): a world point to the screen */
+__attribute__((weak)) void rf_add_setting(const struct rf_setting *setting);
+
+#define PLAYERS 0x30 /* the first record, in the table */
+#define PLAYER_BYTES 0x8c
+#define OWN 0x28        /* the players table's own index (u32) */
+#define VILLAGE 0x6af14 /* the players table's flags word: 1 in the village */
+#define UNIT_SLOTS 0x0c
+#define STAGE 0x29a /* a hunter unit's place, a u16: 0x8B Pokke Village, 0x42 House, 0x0D Kitchen, 0x2E Farm, 0x55 Gathering Hall */
+#define ONLINE 0xf7a57c
+
+/* A queue entry: +0 type, +4 player, +8.. the record's bytes from +0x10. */
+#define Q_TYPE 0
+#define Q_PLAYER 4
+#define Q_RECORD 8
+#define Q_STATE 0x420
+#define Q_SPAWN 1
+#define Q_DESPAWN 2
+#define RECORD_FROM 0x10
+#define RECORD_TO 0x88
+#define SEX 0x10
+#define WEAPON 0x30 /* 12 bytes: class, id, ... */
+#define ARMOUR 0x3c /* five armour slots, to 0x78 */
+#define ARMOUR_END 0x78
+#define BARE_CLASS 5
+
+/*
+ * A name tag: the village prints each hunter's name over its head from the
+ * players table's own hunter record (+0x4A0, the save's: the name is 8
+ * UTF-16 characters and an end, 0x12 bytes) whoever the hunter is, since
+ * only the Gathering Hall's real players have a name of their own. The
+ * tag's two print calls (print_name, EU 0x08835874 and 0x088359B8) are
+ * taken by hook 8 (src/patches/village-ghosts.ts): a ghost's gets its
+ * peer's name instead.
+ *
+ * The crowd's copies get tags too (copy_tags, below), queued in the tag
+ * loop's first print call each frame.
+ */
+#define OWN_HUNTER 0x4a0
+#define NAME_CHARS 8
+#define NAME_WORDS 10 /* u16s a name takes in the box and the packet, the end and a pad included */
+#define TAG_COLOUR 0x44bc /* the players table's byte the tag loop picks its text colour by, offline */
+#define TAG_HEAD 190.0f   /* the tag is this far above the unit's origin, its feet */
+#define TAG_PEN 0x12e     /* the printer's current colour, a byte; 1 is the shadow's */
+#define TAGS 8            /* copies named: the nearest drawn (a tag is two of the printer's 128 runs a layer) */
+
+/* A unit. */
+#define FLAGS 0x04
+#define HIDDEN 0x4
+#define QUEUED 0x2            /* FLAGS: queued to draw this frame */
+#define SEE_THROUGH_LAYER 7   /* the draw layer of see-through hunters */
+#define ALPHA 0x230
+#define FADE_STEP 0x10
+#define TARGET 0x650
+#define POSITIONS 3
+static const u16 positions[POSITIONS] = {0x40, 0x200, 0x210}; /* x, y, z floats */
+
+/*
+ * Players heard: up to 63 others. None of them gets a unit of its own (the
+ * village's equipment loader has buffers for players 0-3 only, and its unit
+ * heap room for about 8 hunters). Instead three hidden template hunters,
+ * players 1-3, idle, walk and run where the local hunter is, and every peer
+ * is drawn from them: the crowd, below.
+ */
+#define PEERS 63
+#define TEMPLATES 3
+#define GHOST_ALPHA 0x80
+#define TIMEOUT 120     /* frames without news before a ghost goes */
+#define SPAWN_WAIT 180  /* frames a queued spawn has to show up */
+#define SETTLE 20       /* frames in a new place before ghosts are queued there */
+#define WALK_REACH 80.0f
+#define RUN_REACH 300.0f
+#define IDLE_BELOW 0.3f /* units a frame */
+#define RUN_FROM 8.0f   /* the local hunter moves 5.5 a frame at any tilt past half, in action 0x100 */
+
+/*
+ * The follow code (EU 0x09AAE308) picks an action from the unit's action byte
+ * (+0x299: 0 idle, 1 walk, 2 run, 4 stop) and the distance to its target:
+ * idle or stop go to walk past 20 and run past 150; walk goes to run past
+ * 150 and to stop under 1; run only goes to stop, under 1, and a nearer target
+ * (even 10) leaves it running. So walk after run takes a frame of target on
+ * the unit (distance 0) in between.
+ */
+#define ACTION 0x299
+#define ACT_WALK 1
+#define ACT_RUN 2
+/* A peer's `move`: 0 unknown (a debugger's: go by speed), then the action. */
+#define MOVE_IDLE 1
+#define MOVE_WALK 2
+#define MOVE_RUN 3
+
+/*
+ * A peer, as the network (or a debugger) writes it. `seq` changes with each
+ * update; `sex` 0 male, 1 female; `dx`/`dz` the way it last moved, with
+ * `speed` the distance it moved a frame. `move` is what its unit was doing:
+ * 0 unknown (a debugger's: go by `speed`), 1 idle, 2 walk, 3 run (the
+ * local hunter's stick is a walk at any tilt past half).
+ */
+struct rf_ghost_peer {
+  u32 seq;
+  u8 active, sex, stage, move;
+  float x, y, z;
+  float dx, dz, speed;
+};
+
+/* rf_ghost_self: the local hunter's own state, for the network to send. */
+struct rf_ghost_self {
+  u32 seq;
+  u8 in_village, sex, stage, move;
+  float x, y, z;
+  float dx, dz, speed;
+};
+
+/*
+ * A debugger finds these by the magic and writes peers directly: self at +4,
+ * net +0x24, want +0x28, peers +0x2C (0x20 each), names +0x80C (0x14 each).
+ */
+struct rf_ghost_box {
+  u32 magic; /* 'GHST' */
+  struct rf_ghost_self self;
+  u32 net;  /* NET_* */
+  u32 want; /* the START menu's setting: 1 on */
+  struct rf_ghost_peer peers[PEERS];
+  u16 names[PEERS][NAME_WORDS]; /* each peer's name, UTF-16, ended by a 0 */
+  u32 copies;                   /* the crowd's copies drawn last frame (+0xCF8) */
+  u32 poses;                    /* the poses skinned, a bit each */
+  u32 frames;                   /* the crowd's draws */
+  u32 seen, behind, room;       /* last frame: peers here, copies behind the camera, list words left */
+  u32 fars;                     /* last frame: copies drawn with the far mesh */
+};
+
+struct rf_ghost_box rf_ghost_box = {0x54534847};
+
+/* What's been heard of each peer: its last seq, and frames since it changed. */
+struct news {
+  u32 seq, quiet;
+};
+static struct news news[PEERS];
+
+/* A template: player `slot + 1`, idle, walking or running where the local hunter is. */
+struct template {
+  u32 waiting; /* frames since the spawn was queued, while there's no unit yet */
+  u32 frames;  /* its draws whose joints are kept, so far */
+  u8 spawned;
+};
+static struct template templates[TEMPLATES];
+static u32 wanted; /* frames the crowd is still wanted for, after its last peer */
+static float last_x, last_z, last_dx, last_dz = 1.0f, last_speed;
+static u32 was_village;
+/*
+ * The places ghosts show in: the village, the Farm and the offline hall. The
+ * House and its Felyne Kitchen (0x42, 0x0D) are each player's own: a hunter
+ * in them is gone from everyone else's village, and sees no one.
+ */
+static const u8 places[] = {0x8b, 0x2e, 0x55};
+static u32 my_stage = 0xffff; /* the local hunter's place; 0xffff while it's between places */
+static u32 settle;
+
+static u8 *record(u8 *table, u32 n) { return table + PLAYERS + n * PLAYER_BYTES; }
+
+static u8 *unit(u32 n) {
+  u8 *units = *rf_ghost_units;
+  return units ? ((u8 **)(units + UNIT_SLOTS))[n] : 0;
+}
+
+/* The local hunter's name, ended, into `to`. */
+static void own_name(u16 *to) {
+  const u8 *table = *rf_ghost_players;
+  const u16 *from = (const u16 *)(table + OWN_HUNTER);
+  u32 k = 0;
+  for (; k < NAME_CHARS && from[k]; k++) to[k] = from[k];
+  for (; k < NAME_WORDS; k++) to[k] = 0;
+}
+
+/* A peer's name from a packet: no control characters get to the game's text printer. */
+static void take_name(u16 *to, const u16 *from) {
+  u32 k = 0;
+  for (; k < NAME_CHARS && from[k] >= 0x20; k++) to[k] = from[k];
+  for (; k < NAME_WORDS; k++) to[k] = 0;
+}
+
+/* The network. */
+#define GROUP "POKKE"
+#define PORT 20100
+#define PDP_BUFFER 0x4000 /* a frame's packets from 63 peers fit many times over */
+#define AD_HOC 1
+#define PHASE_DOWN 2
+#define PROGRESS 5 /* the net code's state: 1 net up, 2 ad hoc, 3 adhocctl, 4 its handler */
+#define HANDLER 0xc
+#define TICK_UP 1        /* bring-up done */
+#define TICK_JOINED 2
+#define TICK_FAILED 3
+#define TICK_DOWN 5
+#define WOULD_BLOCK 0x80410709
+#define PACKET_MAGIC 0x31534847 /* 'GHS1' */
+#define SEND_EVERY 2      /* frames between packets while the hunter moves */
+#define IDLE_EVERY 15     /* ... and while it stands still */
+#define READS 128         /* packets a frame, at most: every peer's, twice */
+#define GIVE_UP 1800       /* frames for a step before it's dropped */
+
+typedef void (*begin_fn)(u32, const u8 *);
+typedef s32 (*tick_fn)(void);
+typedef void (*join_fn)(const char *);
+typedef void (*leave_fn)(void);
+typedef s32 (*ether_fn)(u8 *);
+typedef s32 (*create_fn)(const u8 *, u32, u32, u32);
+typedef s32 (*delete_fn)(s32, u32);
+typedef s32 (*call_fn)(void);
+typedef s32 (*handler_fn)(s32);
+
+struct packet {
+  u32 magic;
+  struct rf_ghost_self self;
+  u16 name[NAME_WORDS]; /* the sender's hunter name */
+};
+
+enum { NET_OFF, NET_UP, NET_JOIN, NET_ON, NET_DOWN };
+static u32 net_frames;
+/* What the net code had up, kept each frame: the hall's bring-up clears it. */
+static u32 progress;
+static s32 handler;
+static s32 socket = -1;
+static u8 own_mac[6];
+static u8 macs[PEERS][6];
+static const u8 everyone[6] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
+
+static float root(float v) {
+  float r;
+  __asm__("sqrt.s %0, %1" : "=f"(r) : "f"(v));
+  return r;
+}
+
+/* A place the lobby's hunter machinery runs in. */
+static u32 lobby_place(u32 stage) {
+  for (u32 k = 0; k < sizeof places; k++) {
+    if (places[k] == stage) return 1;
+  }
+  return 0;
+}
+
+static u32 in_village(u8 *table) {
+  u8 *state = *rf_ghost_net;
+  if (!*rf_ghost_queue || !state || (*(u32 *)(state + ONLINE) & 1)) return 0; /* online, the hall's are real */
+  return *(u32 *)(table + VILLAGE) == 1;
+}
+
+/* The queue's head is free: nothing is being spawned or despawned. */
+static u32 queue_free(void) { return *(u32 *)(*rf_ghost_queue + Q_TYPE) == 0; }
+
+static void spawn(u8 *table, u32 p, u8 sex) {
+  u8 *q = *rf_ghost_queue;
+  const u8 *own = record(table, *(u32 *)(table + OWN));
+  for (u32 k = RECORD_FROM; k < RECORD_TO; k += 4) {
+    *(u32 *)(q + Q_RECORD + k - RECORD_FROM) = *(const u32 *)(own + k);
+  }
+  u8 *r = q + Q_RECORD - RECORD_FROM;
+  r[SEX] = sex;
+  for (u32 k = WEAPON; k < ARMOUR_END; k++) r[k] = 0;
+  r[WEAPON + 1] = BARE_CLASS;
+  *(u32 *)(q + Q_PLAYER) = p;
+  *(u32 *)(q + Q_STATE) = 0;
+  *(u32 *)(q + Q_TYPE) = Q_SPAWN;
+}
+
+static void despawn(u32 p) {
+  u8 *q = *rf_ghost_queue;
+  *(u32 *)(q + Q_PLAYER) = p;
+  *(u32 *)(q + Q_STATE) = 0;
+  *(u32 *)(q + Q_TYPE) = Q_DESPAWN;
+}
+
+/*
+ * A template, kept where the local hunter is and moving as its kind does.
+ * Hidden, so the game leaves it out of its shadows and effects (a walking
+ * template's footsteps kicked up dust at the hunter's feet): the hunter's
+ * draw queues it itself (queue_templates).
+ */
+static void hold(u8 *g, u32 kind, const float *at) {
+  *(u32 *)(g + FLAGS) |= HIDDEN;
+  g[ALPHA] = GHOST_ALPHA - FADE_STEP; /* the game's fade adds a step before drawing */
+  for (u32 k = 0; k < POSITIONS; k++) {
+    float *to = (float *)(g + positions[k]);
+    to[0] = at[0];
+    to[1] = at[1];
+    to[2] = at[2];
+  }
+  float reach = kind == 0 ? 0.0f : kind == 1 ? WALK_REACH : RUN_REACH;
+  float *target = (float *)(g + TARGET);
+  target[0] = at[0] + reach;
+  target[1] = at[1];
+  target[2] = at[2];
+}
+
+/* The local hunter's state, into rf_ghost_self. */
+static void publish(u8 *table, u32 village) {
+  struct rf_ghost_self *self = &rf_ghost_box.self;
+  u32 own = *(u32 *)(table + OWN);
+  u8 *h = village ? unit(own) : 0;
+  if (h && !lobby_place(*(const u16 *)(h + STAGE) & 0xff)) h = 0; /* a quest's, or the House's: not shared */
+  self->in_village = h != 0;
+  if (h) {
+    self->stage = (u8)*(const u16 *)(h + STAGE);
+    const float *at = (const float *)(h + 0x200);
+    float dx = at[0] - last_x, dz = at[2] - last_z;
+    float moved = root(dx * dx + dz * dz);
+    if (moved > IDLE_BELOW) {
+      last_dx = dx / moved;
+      last_dz = dz / moved;
+    }
+    /* Smoothed, so a frame the game doesn't move the hunter doesn't stop it. */
+    float speed = last_speed = last_speed * 0.75f + moved * 0.25f;
+    last_x = at[0];
+    last_z = at[2];
+    self->sex = record(table, own)[SEX];
+    self->move = h[ACTION] == ACT_WALK ? MOVE_WALK : h[ACTION] == ACT_RUN ? MOVE_RUN : MOVE_IDLE;
+    self->x = at[0];
+    self->y = at[1];
+    self->z = at[2];
+    self->dx = last_dx;
+    self->dz = last_dz;
+    self->speed = speed;
+  }
+  self->seq++;
+}
+
+static void forget(void) {
+  for (u32 k = 0; k < TEMPLATES; k++) {
+    templates[k].spawned = 0;
+    templates[k].frames = 0;
+  }
+}
+
+/* Out of the village: the templates' records go, so nothing else loads them. */
+static void leave(u8 *table) {
+  for (u32 k = 0; k < TEMPLATES; k++) {
+    if (templates[k].spawned) record(table, k + 1)[0] = 0;
+  }
+  forget();
+}
+
+static u32 same_mac(const u8 *a, const u8 *b) {
+  for (u32 k = 0; k < 6; k++) {
+    if (a[k] != b[k]) return 0;
+  }
+  return 1;
+}
+
+static void close_socket(void) {
+  if (socket >= 0) ((delete_fn)rf_ghost_pdp_delete)(socket, 0);
+  socket = -1;
+}
+
+/* A peer's packet: into its slot, or a free one. */
+static void heard(const u8 *mac, const struct packet *p) {
+  if (p->magic != PACKET_MAGIC || same_mac(mac, own_mac)) return;
+  s32 slot = -1, free = -1;
+  for (u32 k = 0; k < PEERS; k++) {
+    const struct rf_ghost_peer *peer = &rf_ghost_box.peers[k];
+    if (same_mac(macs[k], mac)) slot = (s32)k;
+    else if (free < 0 && (!peer->active || news[k].quiet >= TIMEOUT)) free = (s32)k;
+  }
+  if (slot < 0) {
+    if (free < 0 || !p->self.in_village) return;
+    slot = free;
+    for (u32 k = 0; k < 6; k++) macs[slot][k] = mac[k];
+  }
+  struct rf_ghost_peer *peer = &rf_ghost_box.peers[slot];
+  peer->seq = p->self.seq;
+  peer->active = p->self.in_village;
+  peer->sex = p->self.sex;
+  peer->stage = p->self.stage;
+  peer->move = p->self.move;
+  peer->x = p->self.x;
+  peer->y = p->self.y;
+  peer->z = p->self.z;
+  peer->dx = p->self.dx;
+  peer->dz = p->self.dz;
+  peer->speed = p->self.speed;
+  take_name(rf_ghost_box.names[slot], p->name);
+}
+
+/* The local hunter's self to everyone; `here` 0 says it's gone. */
+static void send(u32 here) {
+  struct packet out;
+  out.magic = PACKET_MAGIC;
+  const u32 *from = (const u32 *)&rf_ghost_box.self;
+  u32 *to = (u32 *)&out.self;
+  for (u32 k = 0; k < sizeof out.self / 4; k++) to[k] = from[k];
+  if (!here) out.self.in_village = 0;
+  own_name(out.name);
+  rf_call8(rf_ghost_pdp_send, (u32)socket, (u32)everyone, PORT, (u32)&out, sizeof out, 0, 1, 0);
+}
+
+/*
+ * A packet every other frame while the hunter moves, and twice a second
+ * while it stands (or when it stops or starts): 63 peers' packets are then
+ * about 32 a frame at most, read until there are none.
+ */
+static void talk(void) {
+  static u32 since, last_state;
+  const struct rf_ghost_self *self = &rf_ghost_box.self;
+  u32 moving = self->move != MOVE_IDLE || self->speed >= IDLE_BELOW;
+  u32 state = self->move | self->stage << 8 | self->in_village << 16;
+  if (++since >= (moving ? SEND_EVERY : IDLE_EVERY) || state != last_state) {
+    send(1);
+    since = 0;
+    last_state = state;
+  }
+  for (u32 n = 0; n < READS; n++) {
+    struct packet in;
+    u8 mac[6];
+    u16 port;
+    s32 length = sizeof in;
+    s32 r = (s32)rf_call8(rf_ghost_pdp_recv, (u32)socket, (u32)mac, (u32)&port, (u32)&in,
+                          (u32)&length, 0, 1, 0);
+    if (r < 0 || length != sizeof in) return; /* WOULD_BLOCK: nothing more */
+    heard(mac, &in);
+  }
+}
+
+/*
+ * The Gathering Hall's own bring-up (online) starts over the ghosts' net,
+ * clearing the net code's state; its sceNetInit is a tick or more later, so
+ * a pad frame comes between. Everything the ghosts brought up goes down at
+ * once here, so the hall's bring-up finds it down.
+ */
+static void hand_over(void) {
+  close_socket();
+  if (progress >= 4) {
+    ((call_fn)rf_ghost_disconnect)();
+    ((handler_fn)rf_ghost_del_handler)(handler);
+  }
+  if (progress >= 3) ((call_fn)rf_ghost_ctl_term)();
+  if (progress >= 2) ((call_fn)rf_ghost_adhoc_term)();
+  if (progress >= 1) ((call_fn)rf_ghost_net_term)();
+  progress = 0;
+  rf_ghost_box.net = NET_OFF;
+  rf_ghost_box.want = 0;
+  for (u32 k = 0; k < PEERS; k++) rf_ghost_box.peers[k].active = 0;
+}
+
+/* The net, a step a frame: up, join, on, and down again. */
+static void network(void) {
+  net_frames++;
+  switch (rf_ghost_box.net) {
+  case NET_OFF:
+    if (!rf_ghost_box.want) return;
+    ((begin_fn)rf_ghost_begin)(AD_HOC, rf_ghost_product);
+    rf_ghost_box.net = NET_UP;
+    net_frames = 0;
+    return;
+  case NET_UP: {
+    s32 r = ((tick_fn)rf_ghost_tick)();
+    if (r == TICK_UP) {
+      ((join_fn)rf_ghost_join)(GROUP "\0\0");
+      rf_ghost_box.net = NET_JOIN;
+      net_frames = 0;
+    } else if (rf_ghost_link[0] == PHASE_DOWN || net_frames > GIVE_UP) {
+      rf_ghost_box.net = NET_DOWN;
+    }
+    return;
+  }
+  case NET_JOIN: {
+    s32 r = ((tick_fn)rf_ghost_tick)();
+    if (r == TICK_JOINED) {
+      ((ether_fn)rf_ghost_ether)(own_mac);
+      socket = ((create_fn)rf_ghost_pdp_create)(own_mac, PORT, PDP_BUFFER, 0);
+      rf_ghost_box.net = socket >= 0 ? NET_ON : NET_DOWN;
+      if (rf_ghost_box.net == NET_DOWN) ((leave_fn)rf_ghost_leave)();
+      net_frames = 0;
+    } else if (r == TICK_FAILED || net_frames > GIVE_UP) {
+      if (rf_ghost_link[0] != PHASE_DOWN) ((leave_fn)rf_ghost_leave)();
+      rf_ghost_box.net = NET_DOWN;
+      net_frames = 0;
+    }
+    return;
+  }
+  case NET_ON:
+    if (!rf_ghost_box.want) {
+      send(0);
+      close_socket();
+      ((leave_fn)rf_ghost_leave)();
+      rf_ghost_box.net = NET_DOWN;
+      net_frames = 0;
+      return;
+    }
+    talk();
+    return;
+  case NET_DOWN:
+    if (((tick_fn)rf_ghost_tick)() == TICK_DOWN || net_frames > GIVE_UP) {
+      progress = 0;
+      rf_ghost_box.net = NET_OFF;
+      rf_ghost_box.want = 0;
+      for (u32 k = 0; k < PEERS; k++) rf_ghost_box.peers[k].active = 0;
+    }
+    return;
+  }
+}
+
+static const char *const on_off[] = {"OFF", "ON"};
+static u32 get_on(void) { return rf_ghost_box.want; }
+static void set_on(u32 choice) { rf_ghost_box.want = choice; }
+static const struct rf_setting setting = {
+    "Village ghosts",
+    "Other players on the same\nad hoc gateway run around\nthe village as ghosts.",
+    on_off,
+    2,
+    get_on,
+    set_on,
+};
+
+/* Whether peer `k` is to be seen here: heard from lately, in the village, in the same place. */
+static u32 here(u32 k) {
+  const struct rf_ghost_peer *peer = &rf_ghost_box.peers[k];
+  return peer->active && news[k].quiet < TIMEOUT && peer->stage == my_stage;
+}
+
+/*
+ * The crowd. Every peer is drawn as a copy of one of a few shared meshes,
+ * not a unit of its own: the GE's cost (PPSSPP charges a fixed number of
+ * cycles per vertex index drawn, and a skinned hunter is no dearer than a
+ * still one) is in the mesh, and a copy is only a world matrix and a call.
+ *
+ * - The templates (players 1-3: idle, walk, run) are real hunter units, kept
+ *   where the local hunter is so the game animates and draws them. Their
+ *   draw (the hunter class's, through its vtable slot, rf_ghost_draw_slot)
+ *   computes their joints (model +0x90, 0x250 apart, rows: the axes, then
+ *   the translation); those are kept, a ring of frames, and what the draw
+ *   put in the GE list is turned to NOPs, so the templates aren't seen.
+ * - After the local hunter's own draw, each peer in view is drawn from a
+ *   pose's vertex buffer (a template's joints, now or some frames ago: a
+ *   second phase of the same walk or run; its sex's bare mesh, from the
+ *   disc, rf_ghost_meshes): its own world matrix (its heading, its place,
+ *   the camera's view), then a call of the mesh's strips, the whole mesh's
+ *   for the nearest and the far one's for the rest. The poses drawn are
+ *   skinned on the CPU first, once a frame.
+ */
+extern const u8 rf_ghost_meshes[];      /* the bare hunters, male and female (src/patches/ghost-mesh.ts) */
+extern u32 rf_ghost_draw_slot[];         /* the lobby hunter class's draw, in its vtable */
+extern const u8 rf_ghost_hunter_draw[]; /* the game's own: draw(unit) */
+extern u32 rf_ghost_list[];             /* the GE list's write pointer */
+extern u8 *const rf_ghost_engine[];     /* the game's GE engine object's global: its two 256 KB lists at +0x198 and +0x40198 */
+extern u8 *const rf_ghost_camera[];     /* the camera's global; its view matrix at +0xBC0 */
+extern u8 *const rf_ghost_layers[];     /* the draw layers' global */
+extern const u8 rf_ghost_layer_add[];   /* add(layers, layer, unit, position, always): queue a unit to draw */
+
+#define UNIT_SLOT 0x1e4 /* a unit's slot, a u8 */
+#define MODEL 0x190
+#define JOINT_AT 0x90
+#define JOINT_BYTES 0x250
+#define JOINTS 21
+#define VIEW 0xbc0
+#define LIST_BYTES 0x40000
+#define LISTS_AT 0x198 /* the engine object's first list */
+#define SEXES 2
+#define MAX_VERTS 1800
+#define MAX_STRIPS 1024
+#define MAX_LOD_STRIPS 512
+#define RECORD_BYTES 32
+/* A skinned vertex: u16 u, v; s8 normal and a pad; s16 position, 1/128 of a model unit. */
+#define VERTEX_BYTES 14
+#define VERTEX_TYPE 0x1122
+#define TO_S16 128.0f
+#define FROM_S16 256.0f /* the GE reads an s16 position as 1/32768 */
+#define COPY_WORDS 15
+#define NEAREST -60.0f /* a copy in front of the camera, which looks down -z */
+/* Outside the view's sides (a little wider than the game's, and a hunter's size more): not drawn. */
+#define SIDE 1.0f
+#define UP 0.7f
+#define HUNTER 200.0f
+/*
+ * The GE's time: PPSSPP charges about 20 cycles an index, more lit; the
+ * village leaves about 5M of a 30 fps frame's 7.4M. The nearest copies get
+ * the whole mesh (about 3,500 indices), the rest the far one (LOD) while the
+ * frame has room.
+ */
+#define FULL_NEAR 16
+#define INDEX_BUDGET 110000
+/* A peer drawn between its packets: on along its way, eased to where it said it was. */
+#define AHEAD_FRAMES 6
+#define SNAP 400.0f
+
+typedef void (*draw_fn)(u8 *);
+
+/* rf_ghost_meshes: a mesh a sex (male, female), then their far ones. */
+struct mesh {
+  u32 nv, nstrips, nindices, verts, lens, indices, inv, clut, tex;
+};
+struct lod {
+  u32 nstrips, nindices, lens, indices;
+};
+#define LOD_AT 18 /* words */
+
+/* A pose: a template's joints, `delay` of its frames ago. */
+struct pose {
+  u8 template, delay;
+};
+#define POSES 5
+static const struct pose poses[POSES] = {{0, 0}, {1, 0}, {1, 15}, {2, 0}, {2, 9}};
+/* Each template's frames of joints kept: enough for its poses' delays. */
+static const u8 ring_size[TEMPLATES] = {1, 16, 10};
+static const u8 ring_at[TEMPLATES] = {0, 1, 17};
+#define RING_FRAMES 27
+static float ring[RING_FRAMES][JOINTS][12];
+
+/* A sex's mesh: its strips' calls (the whole mesh's, then the far one's), its indices drawn. */
+struct look {
+  const struct mesh *mesh;
+  u32 *full, *far;
+  u32 full_indices, far_indices;
+};
+static struct look looks[SEXES];
+static u32 calls[SEXES][(MAX_STRIPS + MAX_LOD_STRIPS) * 2 + 2];
+static u8 buffers[SEXES][POSES][MAX_VERTS * VERTEX_BYTES] __attribute__((aligned(16)));
+static u32 looks_made;
+static u32 crowd; /* the crowd is drawn this frame */
+static u32 ntags; /* the nearest copies drawn this frame, for copy_tags to name */
+static u8 tag_peer[TAGS];
+static u32 own_slot;
+
+/* Where each peer is drawn: eased between its packets. */
+struct shown {
+  float x, y, z, hx, hz;
+  u8 known;
+};
+static struct shown shown[PEERS];
+
+static u32 cmd(u32 c, u32 v) { return c << 24 | (v & 0xffffff); }
+static u32 fcmd(u32 c, float f) {
+  union {
+    float f;
+    u32 u;
+  } x;
+  x.f = f;
+  return c << 24 | x.u >> 8;
+}
+static u32 base_of(u32 at) { return cmd(0x10, (at >> 8) & 0x0f0000); }
+
+/* A strip list's calls: IADDR and PRIM each, then RET. */
+static u32 *strip_calls(u32 *to, u32 n, u32 lens_at, u32 indices_at) {
+  const u16 *lens = (const u16 *)(rf_ghost_meshes + lens_at);
+  u32 at = (u32)(rf_ghost_meshes + indices_at);
+  for (u32 k = 0; k < n; k++) {
+    *to++ = cmd(0x02, at);                 /* IADDR */
+    *to++ = cmd(0x04, 4u << 16 | lens[k]); /* PRIM: a triangle strip */
+    at += lens[k] * 2;
+  }
+  *to++ = cmd(0x0b, 0); /* RET */
+  return to;
+}
+
+/* Both sexes' strip calls, and their vertex buffers' UVs, which don't change. */
+static void make_looks(void) {
+  looks_made = 1;
+  for (u32 sex = 0; sex < SEXES; sex++) {
+    struct look *l = &looks[sex];
+    const struct mesh *m = (const struct mesh *)rf_ghost_meshes + sex;
+    const struct lod *f = (const struct lod *)((const u32 *)rf_ghost_meshes + LOD_AT) + sex;
+    l->mesh = 0;
+    if (m->nv > MAX_VERTS || m->nstrips > MAX_STRIPS || f->nstrips > MAX_LOD_STRIPS) continue;
+    l->full = calls[sex];
+    l->far = strip_calls(l->full, m->nstrips, m->lens, m->indices);
+    strip_calls(l->far, f->nstrips, f->lens, f->indices);
+    l->full_indices = m->nindices;
+    l->far_indices = f->nindices;
+    const u8 *from = rf_ghost_meshes + m->verts;
+    for (u32 p = 0; p < POSES; p++) {
+      for (u32 i = 0; i < m->nv; i++) {
+        const u16 *uv = (const u16 *)(from + i * RECORD_BYTES + 18);
+        u16 *to = (u16 *)(buffers[sex][p] + i * VERTEX_BYTES);
+        to[0] = uv[0];
+        to[1] = uv[1];
+      }
+    }
+    l->mesh = m;
+  }
+}
+
+/* A template drew: its joints into the ring, and its commands out of the list. */
+static void keep(u32 t, u8 *g, u32 p0, u32 p1) {
+  const u8 *model = *(const u8 **)(g + MODEL);
+  if (!model) return;
+  struct template *tp = &templates[t];
+  float(*to)[12] = ring[ring_at[t] + tp->frames % ring_size[t]];
+  for (u32 j = 0; j < JOINTS; j++) {
+    const float *w = (const float *)(model + JOINT_AT + j * JOINT_BYTES);
+    for (u32 r = 0; r < 4; r++) {
+      for (u32 c = 0; c < 3; c++) to[j][r * 3 + c] = w[r * 4 + c];
+    }
+  }
+  tp->frames++;
+  u32 *seg = (u32 *)p0;
+  u32 words = ((p1 - p0) & (LIST_BYTES - 1)) / 4;
+  for (u32 k = 0; k < words; k++) seg[k] = 0; /* NOP */
+}
+
+/*
+ * A pose's skinning matrices: each joint's inverse bind, then its pose (row
+ * vectors). The templates are the local hunter's sex; the two sexes'
+ * skeletons are the same to 2 units (the arms), so either mesh takes them.
+ */
+static void skinning(const struct mesh *m, const struct pose *pose, float S[JOINTS][12]) {
+  const struct template *tp = &templates[pose->template];
+  u32 back = pose->delay < tp->frames ? pose->delay : tp->frames - 1;
+  u32 t = pose->template;
+  float(*W)[12] = ring[ring_at[t] + (tp->frames - 1 - back) % ring_size[t]];
+  const float *inv = (const float *)(rf_ghost_meshes + m->inv);
+  for (u32 j = 0; j < JOINTS; j++) {
+    const float *a = inv + j * 16;
+    const float *w = W[j];
+    for (u32 r = 0; r < 4; r++) {
+      for (u32 c = 0; c < 3; c++) {
+        S[j][r * 3 + c] =
+            a[r * 4] * w[c] + a[r * 4 + 1] * w[3 + c] + a[r * 4 + 2] * w[6 + c] + a[r * 4 + 3] * w[9 + c];
+      }
+    }
+  }
+}
+
+static s8 to_s8(float v) {
+  v *= 127.0f / 32767.0f;
+  return (s8)(v > 127.0f ? 127.0f : v < -127.0f ? -127.0f : v);
+}
+
+static s16 to_s16(float v) {
+  v *= TO_S16;
+  v += v < 0 ? -0.5f : 0.5f;
+  return (s16)(v > 32767.0f ? 32767.0f : v < -32767.0f ? -32767.0f : v);
+}
+
+/* A mesh in a pose, into a vertex buffer. Most vertices follow one joint. */
+static void skin(const struct mesh *m, const struct pose *pose, u8 *vb) {
+  float S[JOINTS][12];
+  skinning(m, pose, S);
+  const u8 *rec = rf_ghost_meshes + m->verts;
+  u8 *o = vb;
+  for (u32 i = 0; i < m->nv; i++, rec += RECORD_BYTES, o += VERTEX_BYTES) {
+    const float *p = (const float *)rec;
+    const s16 *n = (const s16 *)(rec + 12);
+    const u8 *joint = rec + 22, *weight = rec + 26;
+    float px = p[0], py = p[1], pz = p[2], nx = n[0], ny = n[1], nz = n[2];
+    float ox, oy, oz, mx, my, mz;
+    if (weight[0] == 255) {
+      const float *a = S[joint[0] < JOINTS ? joint[0] : 0];
+      ox = px * a[0] + py * a[3] + pz * a[6] + a[9];
+      oy = px * a[1] + py * a[4] + pz * a[7] + a[10];
+      oz = px * a[2] + py * a[5] + pz * a[8] + a[11];
+      mx = nx * a[0] + ny * a[3] + nz * a[6];
+      my = nx * a[1] + ny * a[4] + nz * a[7];
+      mz = nx * a[2] + ny * a[5] + nz * a[8];
+    } else {
+      ox = oy = oz = mx = my = mz = 0;
+      for (u32 k = 0; k < 4 && weight[k]; k++) {
+        float w = weight[k] * (1.0f / 255.0f);
+        const float *a = S[joint[k] < JOINTS ? joint[k] : 0];
+        ox += w * (px * a[0] + py * a[3] + pz * a[6] + a[9]);
+        oy += w * (px * a[1] + py * a[4] + pz * a[7] + a[10]);
+        oz += w * (px * a[2] + py * a[5] + pz * a[8] + a[11]);
+        mx += w * (nx * a[0] + ny * a[3] + nz * a[6]);
+        my += w * (nx * a[1] + ny * a[4] + nz * a[7]);
+        mz += w * (nx * a[2] + ny * a[5] + nz * a[8]);
+      }
+    }
+    s8 *on = (s8 *)(o + 4);
+    on[0] = to_s8(mx);
+    on[1] = to_s8(my);
+    on[2] = to_s8(mz);
+    s16 *op = (s16 *)(o + 8);
+    op[0] = to_s16(ox);
+    op[1] = to_s16(oy);
+    op[2] = to_s16(oz);
+  }
+}
+
+/* Which pose a peer is drawn in. */
+static u32 pose_of(u32 k) {
+  const struct rf_ghost_peer *peer = &rf_ghost_box.peers[k];
+  u32 move = peer->move;
+  if (!move) move = peer->speed < IDLE_BELOW ? MOVE_IDLE : peer->speed < RUN_FROM ? MOVE_WALK : MOVE_RUN;
+  if (move == MOVE_WALK && peer->speed < IDLE_BELOW / 3) move = MOVE_IDLE; /* walking into a wall */
+  if (move == MOVE_IDLE) return 0;
+  return (move == MOVE_WALK ? 1 : 3) + (k & 1);
+}
+
+/* Each peer here, eased towards where it is by now: on its way since its last packet. */
+static void ease(void) {
+  for (u32 k = 0; k < PEERS; k++) {
+    struct shown *s = &shown[k];
+    if (!here(k)) {
+      s->known = 0;
+      continue;
+    }
+    const struct rf_ghost_peer *peer = &rf_ghost_box.peers[k];
+    float on = peer->speed * (float)(news[k].quiet < AHEAD_FRAMES ? news[k].quiet : AHEAD_FRAMES);
+    float x = peer->x + peer->dx * on, z = peer->z + peer->dz * on;
+    float dx = x - s->x, dz = z - s->z;
+    if (!s->known || dx * dx + dz * dz > SNAP * SNAP) {
+      s->x = x;
+      s->y = peer->y;
+      s->z = z;
+      s->hx = peer->dx;
+      s->hz = peer->dz;
+      s->known = 1;
+      continue;
+    }
+    s->x += dx * 0.5f;
+    s->y += (peer->y - s->y) * 0.5f;
+    s->z += dz * 0.5f;
+    s->hx += (peer->dx - s->hx) * 0.3f;
+    s->hz += (peer->dz - s->hz) * 0.3f;
+  }
+}
+
+/* A copy in view this frame. */
+struct copy {
+  float t[3], ahead;
+  u8 peer, sex, pose, far;
+};
+static struct copy copies[PEERS];
+static u8 order[PEERS]; /* the copies, nearest first */
+
+/* Copy `c`'s world matrix (its heading, its place, the view), buffer and strips. */
+static u32 *copy_out(u32 *o, const struct copy *c, const float *V) {
+  const struct shown *s = &shown[c->peer];
+  float dx = s->hx, dz = s->hz, l = root(dx * dx + dz * dz);
+  if (l < 0.01f) {
+    dx = 0;
+    dz = FROM_S16;
+  } else {
+    dx *= FROM_S16 / l;
+    dz *= FROM_S16 / l;
+  }
+  /* Model +z faces the way the peer moves: rows x = (dz, 0, -dx), y, z = (dx, 0, dz), scaled from s16. */
+  *o++ = cmd(0x3a, 0);
+  for (u32 r = 0; r < 3; r++) *o++ = fcmd(0x3b, dz * V[r] - dx * V[8 + r]);
+  for (u32 r = 0; r < 3; r++) *o++ = fcmd(0x3b, FROM_S16 * V[4 + r]);
+  for (u32 r = 0; r < 3; r++) *o++ = fcmd(0x3b, dx * V[r] + dz * V[8 + r]);
+  for (u32 r = 0; r < 3; r++) *o++ = fcmd(0x3b, c->t[r]);
+  const struct look *look = &looks[c->sex];
+  *o++ = cmd(0x01, (u32)buffers[c->sex][c->pose]);          /* VADDR */
+  *o++ = cmd(0x0a, (u32)(c->far ? look->far : look->full)); /* CALL */
+  return o;
+}
+
+/* A sex's texture: the atlas in the mesh table. */
+static u32 *texture_out(u32 *o, const struct mesh *m) {
+  const u32 clut = (u32)(rf_ghost_meshes + m->clut), tex = (u32)(rf_ghost_meshes + m->tex);
+  *o++ = cmd(0xa0, tex);
+  *o++ = cmd(0xa8, (tex >> 8 & 0xff0000) | 256);
+  *o++ = cmd(0xb0, clut);
+  *o++ = cmd(0xb1, clut >> 8 & 0xff0000);
+  *o++ = cmd(0xc4, 0x20); /* load the palette */
+  *o++ = cmd(0xcb, 0);    /* texture flush */
+  return o;
+}
+
+/*
+ * The crowd, after the local hunter's own draw (`seg`, `words` of it): its
+ * lighting and material, then each peer's copy, farthest first, so a nearer
+ * ghost blends over a farther one.
+ */
+static void draw_crowd(const u32 *seg, u32 words, u32 *out) {
+  ntags = 0;
+  u32 first = 0;
+  while (first < words && seg[first] >> 24 != 0x3a) first++; /* its world matrix */
+  if (first + 13 >= words) return;
+  u32 tail = first + 13, tail_end = tail;
+  while (tail_end < words && seg[tail_end] >> 24 != 0x1e) tail_end++;
+  const u32 lists = (u32)*rf_ghost_engine + LISTS_AT;
+  u32 *end = (u32 *)(((u32)out - lists & ~(LIST_BYTES - 1)) + lists + LIST_BYTES);
+  const float *V = (const float *)(*rf_ghost_camera + VIEW);
+  rf_ghost_box.frames++;
+  /* The copies in view, nearest first. */
+  u32 n = 0, seen = 0, behind = 0;
+  for (u32 k = 0; k < PEERS; k++) {
+    if (!here(k) || !shown[k].known) continue;
+    seen++;
+    const struct rf_ghost_peer *peer = &rf_ghost_box.peers[k];
+    u32 sex = peer->sex ? 1 : 0, pose = pose_of(k);
+    if (!looks[sex].mesh || !templates[poses[pose].template].frames) continue;
+    const struct shown *s = &shown[k];
+    struct copy *c = &copies[n];
+    for (u32 r = 0; r < 3; r++) c->t[r] = s->x * V[r] + s->y * V[4 + r] + s->z * V[8 + r] + V[12 + r];
+    float ax = c->t[0] < 0 ? -c->t[0] : c->t[0], ay = c->t[1] < 0 ? -c->t[1] : c->t[1];
+    c->ahead = -c->t[2];
+    if (c->ahead < -NEAREST || ax > c->ahead * SIDE + HUNTER || ay > c->ahead * UP + HUNTER) {
+      behind++; /* not in view: the GE would charge for it all the same */
+      continue;
+    }
+    c->peer = (u8)k;
+    c->sex = (u8)sex;
+    c->pose = (u8)pose;
+    u32 at = n;
+    while (at && copies[order[at - 1]].ahead > c->ahead) {
+      order[at] = order[at - 1];
+      at--;
+    }
+    order[at] = (u8)n++;
+  }
+  /* Whole meshes for the nearest, far ones after, while the GE has time. */
+  u32 indices = 0, used = 0, fars = 0, drawn = 0;
+  for (; drawn < n; drawn++) {
+    struct copy *c = &copies[order[drawn]];
+    const struct look *l = &looks[c->sex];
+    c->far = drawn >= FULL_NEAR || indices + l->full_indices > INDEX_BUDGET;
+    u32 cost = c->far ? l->far_indices : l->full_indices;
+    if (indices + cost > INDEX_BUDGET) break;
+    indices += cost;
+    fars += c->far;
+    used |= 1u << (c->sex * POSES + c->pose);
+  }
+  rf_ghost_box.seen = seen;
+  rf_ghost_box.behind = behind;
+  rf_ghost_box.poses = used;
+  rf_ghost_box.copies = drawn;
+  rf_ghost_box.fars = fars;
+  ntags = drawn < TAGS ? drawn : TAGS; /* `order` is nearest first */
+  for (u32 i = 0; i < ntags; i++) tag_peer[i] = copies[order[i]].peer;
+  if (!drawn) return;
+  u32 *o = out;
+  if (o + first + (tail_end - tail) + 64 + drawn * (COPY_WORDS + 8) >= end) return;
+  /*
+   * The game kicks a frame's list (its cache written back first) just before
+   * the units' draw of the next. PPSSPP runs a list whole when it's kicked,
+   * so the buffers are free again by now; a PSP's GE may still be reading
+   * the last frame's copies from them, and draw a pose a frame early or torn.
+   * Waiting for it (the game's wait, EU 0x088597BC, about a millisecond
+   * later) and skinning then cost PPSSPP a third of its frames with 63
+   * copies, and a second set of buffers doesn't fit the blob's room.
+   */
+  for (u32 b = 0; b < SEXES * POSES; b++) {
+    if (used & 1u << b) skin(looks[b / POSES].mesh, &poses[b % POSES], buffers[b / POSES][b % POSES]);
+  }
+  for (u32 k = 0; k < first; k++) *o++ = seg[k]; /* its lights and the rest */
+  *o++ = base_of((u32)buffers);
+  *o++ = cmd(0x13, 0); /* OFFSET */
+  *o++ = cmd(0x18, 1); /* light 0 on, 1 and 2 off: one is enough to look lit */
+  *o++ = cmd(0x19, 0);
+  *o++ = cmd(0x1a, 0);
+  *o++ = cmd(0x22, 0); /* no alpha test: the game's would drop a see-through mesh */
+  *o++ = cmd(0x1d, 0); /* no culling: strips wind both ways */
+  *o++ = cmd(0x23, 1); /* depth test, less or equal, depth written */
+  *o++ = cmd(0xde, 5);
+  *o++ = cmd(0xe7, 0);
+  for (u32 k = tail; k < tail_end; k++) *o++ = seg[k]; /* its material */
+  *o++ = cmd(0x17, 1); /* lighting */
+  *o++ = cmd(0x21, 1); /* blending: source alpha, one minus source alpha */
+  *o++ = cmd(0xdf, 0x32);
+  *o++ = cmd(0x58, GHOST_ALPHA);
+  *o++ = cmd(0x1e, 1);
+  *o++ = cmd(0xc2, 0);
+  *o++ = cmd(0xc3, 5);      /* 8-bit indexed */
+  *o++ = cmd(0xb8, 0x0708); /* 256 x 128 */
+  *o++ = cmd(0xc5, 0x00ff01); /* the palette: RGBA5551 */
+  *o++ = cmd(0xc9, 0x100); /* modulate, with the texture's alpha */
+  *o++ = cmd(0xc6, 0x0101);
+  *o++ = cmd(0xc7, 0x0101);
+  *o++ = fcmd(0x48, 1.0f);
+  *o++ = fcmd(0x49, 1.0f);
+  *o++ = cmd(0x4a, 0);
+  *o++ = cmd(0x4b, 0);
+  *o++ = cmd(0x12, VERTEX_TYPE);
+  for (u32 sex = 0; sex < SEXES; sex++) {
+    u32 any = 0;
+    for (u32 k = drawn; k-- > 0;) {
+      const struct copy *c = &copies[order[k]];
+      if (c->sex != sex) continue;
+      if (!any++) o = texture_out(o, looks[sex].mesh);
+      o = copy_out(o, c, V);
+    }
+  }
+  /* What the game's own hunter draw ends with. */
+  *o++ = cmd(0x21, 0);
+  *o++ = cmd(0x17, 0);
+  *o++ = cmd(0x55, 0x7f7f7f);
+  *o++ = cmd(0x58, 0xff);
+  *o++ = cmd(0x10, 0x080000);
+  rf_ghost_list[0] = (u32)o;
+  rf_ghost_box.room = (u32)(end - o);
+}
+
+/*
+ * The game queues only hunters in view and not hidden (EU 0x08866700, by
+ * EU 0x0884C9B8: layer 5, or 7 if see-through), then draws the layers in
+ * order. The local hunter draws in layer 5, so the hidden templates queued
+ * here, in layer 7, draw this frame, wherever the camera looks.
+ */
+static void queue_templates(void) {
+  for (u32 t = 0; t < TEMPLATES; t++) {
+    u8 *g = unit(t + 1);
+    if (!templates[t].spawned || !g) continue;
+    if (rf_call8(rf_ghost_layer_add, (u32)*rf_ghost_layers, SEE_THROUGH_LAYER, (u32)g, (u32)(g + 0x200),
+                 1, 0, 0, 0) == 1) {
+      *(u32 *)(g + FLAGS) |= QUEUED; /* as the game marks the hunters it queues */
+    }
+  }
+}
+
+/* The hunter class's draw, for every hunter unit in the village. */
+static void draw(u8 *g) {
+  draw_fn game = (draw_fn)rf_ghost_hunter_draw;
+  if (!crowd) {
+    ntags = 0;
+    game(g);
+    return;
+  }
+  u32 slot = g[UNIT_SLOT];
+  u32 p0 = rf_ghost_list[0];
+  game(g);
+  u32 p1 = rf_ghost_list[0];
+  if (slot >= 1 && slot <= TEMPLATES && templates[slot - 1].spawned && unit(slot) == g) {
+    keep(slot - 1, g, p0, p1);
+  } else if (slot == own_slot) {
+    queue_templates();
+    draw_crowd((const u32 *)p0, ((p1 - p0) & (LIST_BYTES - 1)) / 4, (u32 *)p1);
+  }
+}
+
+/* The templates, while anyone is here; they go some time after the last. */
+static void crowd_frame(u8 *table, u8 *own) {
+  u32 any = 0;
+  for (u32 k = 0; k < PEERS; k++) any |= here(k);
+  if (any) wanted = TIMEOUT;
+  else if (wanted) wanted--;
+  u32 sex = record(table, own_slot)[SEX];
+  const float *at = (const float *)(own + 0x200);
+  for (u32 t = 0; t < TEMPLATES; t++) {
+    struct template *tp = &templates[t];
+    u32 p = t + 1;
+    u8 *g = unit(p);
+    if (tp->spawned && !g && ++tp->waiting > SPAWN_WAIT) tp->spawned = 0; /* it never came, or went */
+    if (!wanted) {
+      if (g && queue_free()) despawn(p);
+      if (g || !tp->spawned) {
+        tp->spawned = 0;
+        tp->frames = 0;
+      }
+      continue;
+    }
+    if (!g) {
+      if (!tp->spawned && queue_free()) {
+        spawn(table, p, (u8)sex);
+        tp->spawned = 1;
+        tp->waiting = 0;
+        tp->frames = 0;
+      }
+      continue;
+    }
+    hold(g, t, at);
+  }
+  if (!looks_made) make_looks();
+  ease();
+  crowd = wanted != 0;
+}
+
+static void pad(u8 *ctrl) {
+  (void)ctrl;
+  u8 *table = *rf_ghost_players;
+  if (!table) return;
+  u32 village = in_village(table);
+  publish(table, village);
+  if (rf_ghost_box.net != NET_OFF) {
+    if (*rf_ghost_net && (*(u32 *)(*rf_ghost_net + ONLINE) & 1)) {
+      hand_over(); /* the game's own net (the Gathering Hall) takes over */
+    } else {
+      progress = rf_ghost_link[PROGRESS];
+      handler = *(s32 *)(rf_ghost_link + HANDLER);
+    }
+  }
+  network();
+  crowd = 0;
+  if (!village) {
+    if (was_village) leave(table); /* the village's units went with it */
+    was_village = 0;
+    return;
+  }
+  was_village = 1;
+  u8 *own = unit(*(u32 *)(table + OWN));
+  if (own && !lobby_place(*(const u16 *)(own + STAGE) & 0xff)) own = 0;
+  if (!own) {
+    /* Between places the game has taken every unit and record away, and queued despawns have nothing to act on. */
+    if (my_stage != 0xffff) forget();
+    my_stage = 0xffff;
+    settle = SETTLE;
+    return;
+  }
+  u32 stage = *(const u16 *)(own + STAGE) & 0xff;
+  if (stage != my_stage) {
+    forget(); /* a new place: its units are not the old ones */
+    my_stage = stage;
+    settle = SETTLE;
+  }
+  if (settle) {
+    settle--;
+    return;
+  }
+  for (u32 k = 0; k < PEERS; k++) {
+    if (rf_ghost_box.peers[k].seq != news[k].seq) {
+      news[k].seq = rf_ghost_box.peers[k].seq;
+      news[k].quiet = 0;
+    } else if (news[k].quiet < TIMEOUT) {
+      news[k].quiet++;
+    }
+  }
+  own_slot = *(u32 *)(table + OWN);
+  crowd_frame(table, own);
+}
+
+/*
+ * The nearest copies' name tags, as the game's own: a shadow a pixel down
+ * and right, then the name in the colour the tag loop picks (offline, the
+ * same for every hunter), centred (a character is 8 wide) on the screen
+ * point of the head, 190 above the feet, where the game's `project` puts it.
+ * `hud` is the printer, as the tag loop's call has it: its layer, font and
+ * size are the tag layer's. The loop skips what's behind the camera or past
+ * -368..1168, -72..624; a copy's is skipped past the screen's own edge.
+ */
+#define TAG_FROM_X -40.0f
+#define TAG_TO_X 520.0f
+#define TAG_FROM_Y -16.0f
+#define TAG_TO_Y 288.0f
+static void copy_tags(u8 *hud) {
+  const u32 n = ntags;
+  ntags = 0; /* once a frame: draw_crowd makes the next list */
+  const u8 *table = *rf_ghost_players;
+  u8 *const camera = *rf_ghost_camera;
+  if (!n || !hud || !table || !camera) return;
+  static const u8 colours[9] = {5, 6, 7, 7, 2, 2, 0x18, 0x18, 0x17};
+  const u32 pick = table[TAG_COLOUR];
+  const u8 colour = pick < 9 ? colours[pick] : 1;
+  const u8 pen = hud[TAG_PEN];
+  float in[4] __attribute__((aligned(16)));
+  float out[4] __attribute__((aligned(16)));
+  for (u32 i = 0; i < n; i++) {
+    const u32 k = tag_peer[i];
+    const u16 *name = rf_ghost_box.names[k];
+    s32 length = 0;
+    while (length < NAME_CHARS && name[length]) length++;
+    if (!length || !shown[k].known) continue;
+    in[0] = shown[k].x;
+    in[1] = shown[k].y + TAG_HEAD;
+    in[2] = shown[k].z;
+    in[3] = 1.0f;
+    rf_call8(rf_ghost_project, (u32)camera, (u32)out, (u32)in, 0, 0, 0, 0, 0);
+    if (!(out[3] > 0.0f) || out[0] < TAG_FROM_X || out[0] >= TAG_TO_X || out[1] < TAG_FROM_Y ||
+        out[1] >= TAG_TO_Y)
+      continue; /* behind the camera, or off the screen */
+    const s32 x = (s32)out[0] - length * 4, y = (s32)out[1];
+    hud[TAG_PEN] = 1;
+    rf_call8(rf_ghost_print, (u32)hud, (u32)(x + 1), (u32)(y + 1), (u32)name, 0, 0, 0, 0);
+    hud[TAG_PEN] = colour;
+    rf_call8(rf_ghost_print, (u32)hud, (u32)x, (u32)y, (u32)name, 0, 0, 0, 0);
+  }
+  hud[TAG_PEN] = pen;
+}
+
+/* Hook 8: the copies get name tags, and the templates' tags aren't printed. */
+static void tag(u8 *arg) {
+  struct rf_menu *m = (struct rf_menu *)arg;
+  if (m->game != rf_ghost_print) return;
+  copy_tags((u8 *)m->args[0]);
+  u8 *table = *rf_ghost_players;
+  const u32 p = m->s2; /* the tag loop's unit slot, $s2 */
+  if (!table || m->args[3] != (u32)(table + OWN_HUNTER) || p < 1 || p > TEMPLATES) return;
+  if (!templates[p - 1].spawned) return;
+  m->handled = 1;
+  m->result = 0;
+}
+
+/* A quest loads every present record: take the templates' away first. */
+static void load(u8 *arg) {
+  const struct rf_load *l = (const struct rf_load *)arg;
+  if (l->phase != RF_LOAD_ACCEPT) return;
+  u8 *table = *rf_ghost_players;
+  if (!table) return;
+  for (u32 k = 0; k < TEMPLATES; k++) {
+    if (templates[k].spawned) record(table, k + 1)[0] = 0;
+  }
+  crowd = 0;
+}
+
+void rf_village_ghosts_init(u32 reason, u8 *save) {
+  (void)reason;
+  (void)save;
+  forget();
+  was_village = 0;
+  my_stage = 0xffff;
+  settle = 0;
+  wanted = 0;
+  crowd = 0;
+  for (u32 k = 0; k < PEERS; k++) shown[k].known = 0;
+  rf_ghost_box.net = NET_OFF;
+  rf_ghost_box.want = 0;
+  socket = -1;
+  rf_ghost_draw_slot[0] = (u32)draw; /* the hunter class's draw goes through the crowd's */
+  if (rf_add_setting) rf_add_setting(&setting);
+  rf_on(RF_HOOK_PAD, pad);
+  rf_on(RF_HOOK_QUEST_LOAD, load);
+  rf_on(RF_HOOK_MENU, tag);
+}

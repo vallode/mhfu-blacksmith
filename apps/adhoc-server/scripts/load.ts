@@ -93,6 +93,8 @@ async function start(n: number): Promise<Client> {
   // The control stream: CONNECT (139 bytes) adds a peer, DISCONNECT (5) drops one by IP.
   const ips = new Map<number, string>();
   let cbuf = Buffer.alloc(0);
+  let joined!: () => void;
+  const bssid = new Promise<void>((resolve) => (joined = resolve));
   ctl.on("data", (chunk) => {
     cbuf = Buffer.concat([cbuf, chunk]);
     for (;;) {
@@ -106,6 +108,8 @@ async function start(n: number): Promise<Client> {
       } else if (op === 3) {
         const key = ips.get(cbuf.readUInt32BE(1));
         if (key) c.peers.delete(key);
+      } else if (op === 6) {
+        joined(); // the group's BSSID: the player is in
       }
       cbuf = cbuf.subarray(size);
     }
@@ -122,6 +126,8 @@ async function start(n: number): Promise<Client> {
   ctl.write(Buffer.concat([login, join]));
   setInterval(() => ctl.write(Buffer.of(0)), 5000); // PING, as PPSSPP does
 
+  // As PPSSPP: relay sockets open once the control server has taken the player in.
+  await Promise.race([bssid, new Promise((r) => setTimeout(r, 5000))]);
   const init = Buffer.alloc(24);
   c.mac.copy(init, 4);
   init.writeUInt16LE(PORT, 12);

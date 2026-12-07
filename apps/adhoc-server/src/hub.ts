@@ -53,13 +53,28 @@ import { type Ghost, readGhost, ghostSignature } from "./ghost.js";
 
 /** One connection's transport, as the hub sees it. */
 export interface Link {
+  /** Where it came from, for the per-address limit. */
+  ip?: string;
   send(data: Uint8Array): void;
   close(reason: string): void;
 }
 
 type PoMode = "init" | "pdp" | "listen" | "connect" | "ptp";
 
+export interface Limits {
+  /** Connections in all (aemu_postoffice: `max_num_sessions`). */
+  conns: number;
+  /** Connections from one address; a LAN or a carrier's NAT shares one. */
+  perIp: number;
+  /** Relay sockets of one MAC (aemu_postoffice: `max_num_sessions_per_mac`). */
+  perMac: number;
+}
+
+export const DEFAULT_LIMITS: Limits = { conns: 4000, perIp: 256, perMac: 20 };
+
 export interface HubOptions {
+  /** What one server, address and player may hold; DEFAULT_LIMITS when undefined. */
+  limits?: Limits;
   /** Batch what a connection is sent for this long (0: send each at once). */
   flushMs: number;
   /** Village ghost interest management; off when undefined. */
@@ -93,11 +108,26 @@ interface Group {
 }
 
 const EMPTY = new Uint8Array(0);
-const PTP_CONNECT_RETRIES = 8;
+/**
+ * A PTP connect has this long, from its init, to find a listener and be
+ * accepted; aemu_postoffice's default (`connect_time_limit_ms`), checked
+ * against it by scripts/differential.ts.
+ */
+const PTP_CONNECT_LIMIT_MS = 5000;
 const PTP_CONNECT_RETRY_MS = 250;
-const PTP_ACCEPT_WAIT_MS = 20000;
+/** A relay socket has this long to send its init (aemu_postoffice: `session_init_time_limit_ms`). */
+const INIT_LIMIT_MS = 5000;
+/** What a relay socket may have sent that nothing is reading yet: a PTP connect's bytes before its accept. */
+const PTP_EARLY_MAX = 64 * 1024;
 /** How often a player's nearest-peers radius is worked out again. */
 const RADIUS_MS = 250;
+
+/** The stock server's default chat interval and its slow-down line. */
+const CHAT_MIN_INTERVAL_MS = 1000;
+const SERVER_NAME = new Uint8Array(128).map((_, i) => "Server".charCodeAt(i) || 0);
+const CHAT_SLOW_DOWN = new Uint8Array(64).map(
+  (_, i) => "You are sending messages too often, please slow down :)".charCodeAt(i) || 0,
+);
 
 class Conn {
   inbuf: Uint8Array = EMPTY;
@@ -116,14 +146,25 @@ class Conn {
   product?: string;
   ip = 0;
   group?: Group;
+  /** The address it came from. */
+  addr?: string;
+  /** Whether it counts against its MAC's relay sockets. */
+  counted = false;
+  /** When this client's last accepted chat message came in (hub clock). */
+  lastChatAt = -Infinity;
   // po
   mode: PoMode = "init";
   port = 0;
   dmac?: string;
   dport = 0;
   peer?: Conn;
-  retries = 0;
+  /** When a PTP connect began (hub clock). */
+  connectAt?: number;
   timer?: unknown;
+  /** Drops a relay socket that never sends its init, or whose player never logs in. */
+  initTimer?: unknown;
+  /** The MAC a relay socket's init names, while its player has not logged in yet. */
+  waitingFor?: string;
   ghost?: Ghost;
   radius2 = Infinity;
   radiusAt = -Infinity;
@@ -144,6 +185,10 @@ export class Hub {
   private listeners = new Map<string, Conn>();
   private connects = new Map<string, Conn>();
   private pending = new Set<Conn>();
+  /** Relay sockets whose init came before their player's control login, by MAC. */
+  private waiting = new Map<string, Set<Conn>>();
+  private perIp = new Map<string, number>();
+  private perMac = new Map<string, number>();
   private flushTimer: unknown;
   private nextIp = 1;
   private readonly now: () => number;
@@ -159,6 +204,7 @@ export class Hub {
     pdpBroadcasts: 0,
     pdpDelivered: 0,
     pdpSkipped: 0,
+    refused: 0,
   };
 
   constructor(private readonly options: HubOptions) {
@@ -169,7 +215,31 @@ export class Hub {
   }
 
   open(kind: "ctl" | "po", link: Link): void {
-    this.conns.set(link, new Conn(kind, link));
+    const limits = this.options.limits ?? DEFAULT_LIMITS;
+    const addr = link.ip;
+    if (
+      this.conns.size >= limits.conns ||
+      (addr !== undefined && (this.perIp.get(addr) ?? 0) >= limits.perIp)
+    ) {
+      this.totals.refused++;
+      try {
+        link.close("too many connections");
+      } catch {
+        // Already gone.
+      }
+      return;
+    }
+    const conn = new Conn(kind, link);
+    if (addr !== undefined) {
+      conn.addr = addr;
+      this.perIp.set(addr, (this.perIp.get(addr) ?? 0) + 1);
+    }
+    this.conns.set(link, conn);
+    if (kind === "po") {
+      conn.initTimer = this.setTimer(() => {
+        if (conn.mode === "init") this.kick(conn, conn.waitingFor ? "not logged in" : "no init");
+      }, INIT_LIMIT_MS);
+    }
   }
 
   data(link: Link, data: Uint8Array): void {
@@ -247,9 +317,21 @@ export class Hub {
           this.queue(conn, Uint8Array.of(OPCODE_SCAN_COMPLETE));
           break;
         case OPCODE_CHAT:
-          if (conn.group) {
-            const message = packet.slice(1, 65);
-            message[63] = 0;
+          {
+            // As the stock server: one message a second per client, answered
+            // by a line from "Server" to the sender; no filter, no mute list.
+            const now = this.now();
+            if (now - conn.lastChatAt < CHAT_MIN_INTERVAL_MS) {
+              this.queue(conn, chatPacket(CHAT_SLOW_DOWN, SERVER_NAME));
+              break;
+            }
+            conn.lastChatAt = now;
+            if (!conn.group) break;
+            // The text ends at its first NUL (the rest is zeroed) or at 63 bytes.
+            const message = new Uint8Array(64);
+            const text = packet.subarray(1, 64);
+            const end = text.indexOf(0);
+            message.set(end < 0 ? text : text.subarray(0, end));
             for (const peer of conn.group.members) {
               if (peer !== conn) this.queue(peer, chatPacket(message, conn.name!));
             }
@@ -268,6 +350,15 @@ export class Hub {
     conn.ip = 0x0a000000 | (this.nextIp++ & 0xffffff);
     // A stock server keeps both and warns; the newer login is the one that's reachable.
     this.users.set(mac, conn);
+    // Relay sockets that came first (PPSSPP may open them while its login is still on the way).
+    const waiting = this.waiting.get(mac);
+    if (waiting) {
+      this.waiting.delete(mac);
+      for (const socket of waiting) {
+        socket.waitingFor = undefined;
+        if (!socket.closed) this.po(socket);
+      }
+    }
   }
 
   private join(conn: Conn, text: string): void {
@@ -303,6 +394,17 @@ export class Hub {
   private po(conn: Conn): void {
     if (conn.mode === "init") {
       if (conn.inbuf.length < INIT_SIZE) return;
+      // As the stock relay's strict mode, only a player the control server has logged in; but
+      // the stock relay waits for a login that is on its way, and so do we, within the init limit.
+      const wanted = macKey(conn.inbuf, 4);
+      if (!this.users.has(wanted)) {
+        if (conn.inbuf.length > PTP_EARLY_MAX) return this.kick(conn, "too much before login");
+        conn.waitingFor = wanted;
+        let sockets = this.waiting.get(wanted);
+        if (!sockets) this.waiting.set(wanted, (sockets = new Set()));
+        sockets.add(conn);
+        return;
+      }
       const init = conn.inbuf.subarray(0, INIT_SIZE);
       conn.inbuf = conn.inbuf.subarray(INIT_SIZE);
       const view = new DataView(init.buffer, init.byteOffset, INIT_SIZE);
@@ -313,7 +415,19 @@ export class Hub {
       conn.port = view.getUint16(12, true);
       conn.dmac = macKey(init, 14);
       conn.dport = view.getUint16(22, true);
+      if (conn.initTimer !== undefined) this.clearTimer(conn.initTimer);
+      conn.initTimer = undefined;
       const key = `${conn.mac}:${conn.port}`;
+      // A socket that takes the place of one the player already has needs no room.
+      const replaces =
+        ((type === INIT_PDP || type === INIT_PDP_UNRELIABLE) &&
+          this.pdps.get(conn.macNum)?.has(conn.port)) ||
+        (type === INIT_PTP_LISTEN && this.listeners.has(key));
+      const sockets = (this.perMac.get(conn.mac) ?? 0) + 1;
+      if (sockets > (this.options.limits ?? DEFAULT_LIMITS).perMac && !replaces)
+        return this.kick(conn, "too many sockets for one player");
+      this.perMac.set(conn.mac, sockets);
+      conn.counted = true;
       switch (type) {
         case INIT_PDP:
         case INIT_PDP_UNRELIABLE: {
@@ -332,7 +446,8 @@ export class Hub {
         case INIT_PTP_CONNECT:
           conn.mode = "connect";
           this.ptpConnect(conn);
-          return;
+          if (conn.closed) return;
+          break; // bytes sent with the init count against the early limit below
         case INIT_PTP_ACCEPT:
           this.ptpAccept(conn);
           break;
@@ -341,6 +456,10 @@ export class Hub {
       }
     }
     if (conn.mode === "pdp") this.pdp(conn);
+    else if (conn.mode === "listen")
+      conn.inbuf = EMPTY; // a listener has nothing to say
+    else if (conn.mode === "connect" && conn.inbuf.length > PTP_EARLY_MAX)
+      return this.kick(conn, "too much before accept");
     else if (conn.mode === "ptp" && conn.peer && conn.inbuf.length) {
       // PTP data goes through as it came: the client frames its blocks.
       this.queue(conn.peer, conn.inbuf);
@@ -360,10 +479,12 @@ export class Hub {
 
   private ptpConnect(conn: Conn): void {
     if (conn.closed) return;
+    conn.connectAt ??= this.now();
+    const left = PTP_CONNECT_LIMIT_MS - (this.now() - conn.connectAt);
     const listener = this.listeners.get(`${conn.dmac}:${conn.dport}`);
     if (!listener) {
-      // A stock server waits up to 2 s for the listener.
-      if (conn.retries++ < PTP_CONNECT_RETRIES) {
+      // Like the stock relay: wait for the listener, up to the limit.
+      if (left > 0) {
         conn.timer = this.setTimer(() => this.ptpConnect(conn), PTP_CONNECT_RETRY_MS);
         return;
       }
@@ -371,9 +492,12 @@ export class Hub {
     }
     this.replace(this.connects, this.connectKey(conn), conn);
     this.queue(listener, ptpConnectPacket(conn.macRaw!, conn.port));
-    conn.timer = this.setTimer(() => {
-      if (conn.mode === "connect") this.kick(conn, "not accepted");
-    }, PTP_ACCEPT_WAIT_MS);
+    conn.timer = this.setTimer(
+      () => {
+        if (conn.mode === "connect") this.kick(conn, "not accepted");
+      },
+      Math.max(left, 0),
+    );
   }
 
   private ptpAccept(conn: Conn): void {
@@ -575,7 +699,23 @@ export class Hub {
     conn.closed = true;
     this.conns.delete(conn.link);
     this.pending.delete(conn);
+    if (conn.addr !== undefined) {
+      const n = (this.perIp.get(conn.addr) ?? 1) - 1;
+      if (n > 0) this.perIp.set(conn.addr, n);
+      else this.perIp.delete(conn.addr);
+    }
+    if (conn.counted && conn.mac) {
+      const n = (this.perMac.get(conn.mac) ?? 1) - 1;
+      if (n > 0) this.perMac.set(conn.mac, n);
+      else this.perMac.delete(conn.mac);
+    }
     if (conn.timer !== undefined) this.clearTimer(conn.timer);
+    if (conn.initTimer !== undefined) this.clearTimer(conn.initTimer);
+    if (conn.waitingFor) {
+      const sockets = this.waiting.get(conn.waitingFor);
+      sockets?.delete(conn);
+      if (sockets && !sockets.size) this.waiting.delete(conn.waitingFor);
+    }
     if (conn.kind === "ctl") {
       this.leave(conn);
       if (conn.mac && this.users.get(conn.mac) === conn) this.users.delete(conn.mac);

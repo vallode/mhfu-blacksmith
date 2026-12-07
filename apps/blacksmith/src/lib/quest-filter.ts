@@ -15,9 +15,9 @@ import {
   type QuestType,
 } from "./quests";
 
-/** A quest type, or the Urgent Quests of any type. */
-export const QUEST_TYPE_FILTERS = [...QUEST_TYPES, "urgent"] as const;
-export type QuestTypeFilter = QuestType | "urgent";
+/** A quest type, or the Urgent or key quests of any type. */
+export const QUEST_TYPE_FILTERS = [...QUEST_TYPES, "urgent", "key"] as const;
+export type QuestTypeFilter = QuestType | "urgent" | "key";
 
 export const QUEST_HUNTER_FILTERS = ["uncleared", "cleared"] as const;
 export type QuestHunterFilter = (typeof QUEST_HUNTER_FILTERS)[number];
@@ -37,7 +37,7 @@ export const NO_QUEST_FILTERS: QuestFilters = {
   hunter: "all",
 };
 
-type FilteredQuest = Pick<Quest, "id" | "rank" | "type" | "urgent" | "map">;
+type FilteredQuest = Pick<Quest, "id" | "rank" | "type" | "urgent" | "key" | "map">;
 type Cleared = ReadonlySet<number> | null;
 
 /** What each filter can be set to, besides "all". */
@@ -52,7 +52,11 @@ export interface QuestFilterOptions {
 export function questFilterOptions(quests: FilteredQuest[], cleared: Cleared): QuestFilterOptions {
   return {
     rank: questRanksIn(quests),
-    type: [...questTypesIn(quests), ...(quests.some((q) => q.urgent) ? ["urgent" as const] : [])],
+    type: [
+      ...questTypesIn(quests),
+      ...(quests.some((q) => q.urgent) ? ["urgent" as const] : []),
+      ...(quests.some((q) => q.key) ? ["key" as const] : []),
+    ],
     ground: [...new Set(quests.flatMap((q) => (q.map ? [mapGround(q.map)] : [])))].sort(),
     hunter: cleared ? [...QUEST_HUNTER_FILTERS] : [],
   };
@@ -77,7 +81,9 @@ export function activeQuestFilters(chosen: QuestFilters, board: QuestFilterOptio
 function passes(quest: FilteredQuest, f: QuestFilters, cleared: Cleared) {
   return {
     rank: f.rank === "all" || quest.rank === f.rank,
-    type: f.type === "all" || (f.type === "urgent" ? quest.urgent : quest.type === f.type),
+    type:
+      f.type === "all" ||
+      (f.type === "urgent" ? quest.urgent : f.type === "key" ? quest.key : quest.type === f.type),
     ground: f.ground === "all" || (quest.map !== null && mapGround(quest.map) === f.ground),
     hunter: f.hunter === "all" || !cleared || cleared.has(quest.id) === (f.hunter === "cleared"),
   };

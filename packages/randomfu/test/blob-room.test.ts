@@ -17,6 +17,12 @@ import { BLOB_ROOM } from "whetstone/src/patches/code-loader.js";
 /** For the tables built per disc and the hook code: 156 KB at most when measured. */
 const PER_DISC = 256 * 1024;
 
+/**
+ * Objects only a test build links (Whetstone's testing `ModsOptions`), never
+ * a player's disc: such a build's own log says whether its blob fit.
+ */
+const TESTING_ONLY = new Set(["village-ghosts.o", "extra-hunter.o", "hall-marks.o"]);
+
 const SHT_PROGBITS = 1;
 const SHT_NOBITS = 8;
 const SHF_ALLOC = 0x2;
@@ -56,7 +62,7 @@ test("every blob object fits the room, with an allowance for the per-disc tables
   const objects = [
     ...(await objectsOf(createRequire(import.meta.url).resolve("whetstone/package.json"))),
     ...(await objectsOf(fileURLToPath(new URL("../package.json", import.meta.url)))),
-  ];
+  ].filter((object) => !TESTING_ONLY.has(object.name));
   assert.ok(objects.length > 40, `only ${objects.length} objects found`);
   const bytes = objects.reduce((sum, object) => sum + loadedBytes(object.data), 0);
   assert.ok(

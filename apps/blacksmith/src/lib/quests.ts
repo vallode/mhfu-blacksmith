@@ -207,7 +207,8 @@ export type CompactQuest = [
   rank: number | null, // index into QUEST_RANKS; null without a rank tier
   guildPoints: number | null, // null off GUILD_POINT_HUBS
   spawns: CompactSpawn[], // monster markers on the area map
-  japanOnly?: 1, // a download only Japan got
+  japanOnly?: 0 | 1, // a download only Japan got
+  keyQuest?: 1, // a key quest, as the game marks it (after japanOnly)
 ];
 
 export interface QuestsBundle {
@@ -342,6 +343,8 @@ export interface Quest {
   urgent: boolean;
   /** A download only Japan got, whose English text is a translation, not the game's. */
   japanOnly: boolean;
+  /** A key quest: the game marks it on the quest counter, and its star needs it cleared before the Urgent Quest shows. */
+  key: boolean;
   /** Whether area-maps.json places this quest's gathering points. */
   hasAreaMap: boolean;
   /** Monsters' spawn markers on the area map; empty without the map tables. */
@@ -394,6 +397,7 @@ export function decodeQuests(b: QuestsBundle): Quest[] {
       gp,
       sp,
       jo,
+      kq,
     ]) => ({
       id,
       hub: QUEST_HUBS[hub]?.slug ?? "village",
@@ -431,6 +435,7 @@ export function decodeQuests(b: QuestsBundle): Quest[] {
       requires: rq ?? null,
       urgent: ur === 1,
       japanOnly: jo === 1,
+      key: kq === 1,
       hasAreaMap: am === 1,
       // `?? []`: a bundle cached before spawn markers were added has none.
       spawns: (sp ?? []).map(([m, kind, area, x, y, quantity, endless]) => ({
