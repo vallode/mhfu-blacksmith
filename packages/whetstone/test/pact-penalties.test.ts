@@ -32,6 +32,9 @@ import {
   jackpot,
   sharpness,
   left,
+  supplyBox,
+  PRTBL_SHOCK,
+  TRANQ_BOMB,
 } from "./pact-harness.js";
 
 const ITEM_BOX = SAVE + 0x3428;
@@ -155,6 +158,32 @@ test("frail and weary cap the hunter's health and stamina", () => {
   take(q, penalty(/^Frail|^Weary/));
   assert.equal(q.cpu.u16(HUNTER + 0x41e), 50);
   assert.equal(q.cpu.u16(HUNTER + 0x2e4), 50);
+});
+
+test("lost pouch on a quest that asks for a capture stocks the traps; on any other it doesn't", () => {
+  const lost = penalty(/^Lost pouch/);
+  for (const goal of [0x101, 0x1]) {
+    const { q } = questOffering(lost);
+    q.cpu.setU32(HEADER + 0x6c, goal);
+    q.cpu.load(POUCH, [0x000a_0001]);
+    q.cpu.load(HUNTER_POUCH, [0x000a_0001]);
+    q.cpu.load(REWARD_BOX, [0x0002_0064]);
+    take(q, lost);
+    assert.deepEqual(
+      supplyBox(q).map(([item]) => item),
+      goal === 0x101 ? [100, PRTBL_SHOCK, TRANQ_BOMB] : [100],
+    );
+  }
+  // The second goal slot counts too.
+  const { q } = questOffering(lost);
+  q.cpu.setU32(HEADER + 0x74, 0x101);
+  q.cpu.load(POUCH, [0x000a_0001]);
+  q.cpu.load(HUNTER_POUCH, [0x000a_0001]);
+  take(q, lost);
+  assert.deepEqual(
+    supplyBox(q).map(([item]) => item),
+    [PRTBL_SHOCK, TRANQ_BOMB],
+  );
 });
 
 test("lost pouch: everything in it goes to the item box, onto its stacks first", () => {

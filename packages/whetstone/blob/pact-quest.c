@@ -64,7 +64,17 @@ static u8 *main_table(u8 *q) {
   return 0;
 }
 
+/* rf_pact_capturable: 12 bytes of bits by emID: can be captured, then a pitfall trap works, then a shock trap. */
 static int capturable(u32 em) { return em < 96 && (rf_pact_capturable[em >> 3] >> (em & 7)) & 1; }
+static int trap_works(u32 em, u32 kind) { return em < 96 && (rf_pact_capturable[12 * (kind + 1) + (em >> 3)] >> (em & 7)) & 1; }
+
+/* Whether a goal asks for a capture: a kill fails the quest. */
+static int capture_goal(u8 *header) {
+  for (u32 k = 0; k < 2; k++) {
+    if (*(u32 *)(header + H_GOALS + k * 8) & GOAL_CAPTURE) return 1;
+  }
+  return 0;
+}
 
 /* Whether every large monster the quest's tables list can be captured. */
 static int all_capturable(u8 *header) {
@@ -80,6 +90,58 @@ static int all_capturable(u8 *header) {
     }
   }
   return 1;
+}
+
+/*
+ * What a capture needs in the supply box, which a pouch lost or a supply box
+ * taken away must not cost: the traps the quest's large monsters take (the
+ * box's own, as a capture quest gives) and tranquilizer bombs.
+ */
+#define PRTBL_SHOCK_TRAP 868
+#define SPLY_PITFALL_TRAP 871
+#define TRANQ_BOMB 74
+#define TRANQ_PER_MONSTER 2
+
+/* Adds `amount` of `item` to the supply copy: onto its stack, else a free slot. */
+static void add_supply(u32 item, u32 amount) {
+  u16 *box = (u16 *)(save + SAVE_REWARDS), *free_at = 0;
+  for (u32 s = 0; s < REWARD_SLOTS; s++, box += 2) {
+    if (box[0] == item) {
+      box[1] = (u16)(box[1] + amount > 99 ? 99 : box[1] + amount);
+      return;
+    }
+    if (!box[0] && !free_at) free_at = box;
+  }
+  if (free_at) {
+    free_at[0] = (u16)item;
+    free_at[1] = (u16)amount;
+  }
+}
+
+static void stock_capture(u8 *header) {
+  const u32 at = *(u32 *)(header + H_LARGE);
+  if (!save || at < 0x80 || at >= 0x10000 || (at & 3)) return;
+  const u8 *table = header + at;
+  u32 pit = 0, shock = 0, monsters = 0, seen[3] = {0, 0, 0}; /* a monster listed twice counts once */
+  for (u32 t = 0; t < 8 && *(const u16 *)table; t++, table += 16) {
+    const u32 data = *(const u32 *)(table + 12);
+    if (data < 0x80 || data >= 0x10000 || (data & 1)) continue;
+    const u8 *m = header + data;
+    for (u32 k = 0; k < 8 && *(const u16 *)m != 0xffff; k++, m += 60) {
+      const u32 em = *(const u16 *)m;
+      if (!em || em >= 96 || (seen[em >> 5] >> (em & 31) & 1)) continue;
+      seen[em >> 5] |= 1u << (em & 31);
+      monsters++;
+      pit |= trap_works(em, 0);
+      shock |= trap_works(em, 1);
+    }
+  }
+  if (!monsters) return;
+  /* Neither works on a monster the table doesn't know: both. */
+  if (!pit && !shock) pit = shock = 1;
+  if (pit) add_supply(SPLY_PITFALL_TRAP, 1);
+  if (shock) add_supply(PRTBL_SHOCK_TRAP, 1);
+  add_supply(TRANQ_BOMB, TRANQ_PER_MONSTER * monsters);
 }
 
 /* The colour `sharpness` is on the hunter's weapon's bar. */

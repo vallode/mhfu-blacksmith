@@ -4,6 +4,12 @@ import {
   QUEST,
   HUNTER,
   REWARD_BOX,
+  HEADER,
+  LARGE,
+  supplyBox,
+  PRTBL_SHOCK,
+  SPLY_PITFALL,
+  TRANQ_BOMB,
   B,
   POOL,
   quest,
@@ -193,7 +199,8 @@ test("capture or nothing: a kill loses the jackpot, a capture keeps it", () => {
   q.frame();
   assert.equal(q.cpu.u32(QUEST + 0x14), 900);
   q.complete();
-  assert.equal(q.cpu.u16(REWARD_BOX), 0);
+  // Nothing paid beyond the traps and bombs the box was stocked with.
+  assert.equal(q.cpu.u16(REWARD_BOX + 8), 0);
 
   // A monster already dead when first seen isn't a kill of the hunter's.
   const again = questOffering(capture).q;
@@ -202,6 +209,66 @@ test("capture or nothing: a kill loses the jackpot, a capture keeps it", () => {
   again.frame();
   assert.equal(again.cpu.u32(QUEST + 0x14), 900 + 18000);
   assert.ok(dead);
+});
+const PIT_ONLY = 20; // a Rathian-sized monster the shock trap doesn't work on
+
+test("capture or nothing stocks the supply box with the trap its monster takes and tranquilizer bombs", () => {
+  const capture = penalty(/^Capture/);
+  // The shock-only monster of the harness (77), then a pitfall-only one (20), then both listed (77 and 20).
+  for (const [ems, want] of [
+    [[LARGE], [PRTBL_SHOCK]],
+    [[PIT_ONLY], [SPLY_PITFALL]],
+    [
+      [LARGE, PIT_ONLY],
+      [SPLY_PITFALL, PRTBL_SHOCK],
+    ],
+  ] as const) {
+    const { q } = questOffering(capture, 1, "hunt", quest(POOL, [LARGE, PIT_ONLY]));
+    ems.forEach((em, k) => q.cpu.setU16(HEADER + 0x640 + k * 60, em));
+    q.cpu.setU16(HEADER + 0x640 + ems.length * 60, 0xffff);
+    q.cpu.load(REWARD_BOX, [0x0002_0064]);
+    take(q, capture);
+    assert.deepEqual(supplyBox(q), [
+      [100, 2],
+      ...want.map((i) => [i, 1]),
+      [TRANQ_BOMB, 2 * ems.length],
+    ]);
+  }
+});
+
+test("capture or nothing counts a monster listed in two tables once", () => {
+  const capture = penalty(/^Capture/);
+  const { q } = questOffering(capture);
+  // A second table, with the same emID, after the first's.
+  q.cpu.setU16(HEADER + 0x600 + 16, 1);
+  q.cpu.setU32(HEADER + 0x600 + 16 + 12, 0x680);
+  q.cpu.setU16(HEADER + 0x680, LARGE);
+  q.cpu.setU16(HEADER + 0x680 + 60, 0xffff);
+  take(q, capture);
+  assert.deepEqual(
+    supplyBox(q).find(([item]) => item === TRANQ_BOMB),
+    [TRANQ_BOMB, 2],
+  );
+});
+
+test("capture or nothing stacks onto what the box has, up to 99, and leaves a full box be", () => {
+  const capture = penalty(/^Capture/);
+  const a = questOffering(capture).q;
+  a.cpu.load(REWARD_BOX, [(98 << 16) | PRTBL_SHOCK, (1 << 16) | TRANQ_BOMB]);
+  take(a, capture);
+  assert.deepEqual(supplyBox(a), [
+    [PRTBL_SHOCK, 99],
+    [TRANQ_BOMB, 3],
+  ]);
+  // Every slot filled with something else: nothing is added.
+  const b = questOffering(capture).q;
+  b.cpu.load(
+    REWARD_BOX,
+    Array.from({ length: 32 }, (_, k) => (1 << 16) | (200 + k)),
+  );
+  take(b, capture);
+  assert.equal(supplyBox(b).length, 32);
+  assert.ok(supplyBox(b).every(([item]) => item! >= 200));
 });
 
 test("the jackpot's zenny keeps the reward within six digits, the speed bonus too", () => {

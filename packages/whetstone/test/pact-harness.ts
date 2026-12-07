@@ -644,3 +644,13 @@ export const left = (q: Quest, k: number) => q.cpu.u16(HEADER + POINTS_AT + k * 
 
 export const gather = (q: Quest, k: number) =>
   q.cpu.setU16(HEADER + POINTS_AT + k * 24 + 0x12, left(q, k) - 1);
+
+/** The supply copy's { item, amount } pairs that are filled. */
+export const supplyBox = (q: Quest) =>
+  Array.from({ length: 32 }, (_, k) => [
+    q.cpu.u16(REWARD_BOX + k * 4),
+    q.cpu.u16(REWARD_BOX + k * 4 + 2),
+  ]).filter(([item]) => item);
+export const PRTBL_SHOCK = 868;
+export const SPLY_PITFALL = 871;
+export const TRANQ_BOMB = 74;

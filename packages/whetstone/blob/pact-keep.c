@@ -185,7 +185,7 @@ static void seal(u8 *q) {
   u8 *header = header_of(q);
   u8 *hunter = *(u8 **)(q + HUD_HUNTER);
   if (!valid(hunter)) hunter = 0;
-  u32 zenny = 0, draws = 0, one_cart = 0;
+  u32 zenny = 0, draws = 0, one_cart = 0, stock = 0;
   at = listed_at = 0;
   for (u32 k = 0; k < OFFERS; k++) {
     if (!(taken & (1u << k))) continue;
@@ -261,7 +261,11 @@ static void seal(u8 *q) {
       weary = (s16)((a > b ? a : b) / 4);
       break;
     }
-    case LOST_POUCH: lose_pouch(q, hunter); break;
+    case LOST_POUCH:
+      lose_pouch(q, hunter);
+      if (header && capture_goal(header)) stock = 1;
+      break;
+    case CAPTURE_ONLY: stock = 1; break;
     case DULL:
     case BROKEN:
     case BRITTLE:
@@ -287,6 +291,8 @@ static void seal(u8 *q) {
     default: paying |= (u8)(1u << k); break;
     }
   }
+  /* After No supply box: a capture still has its traps. */
+  if (stock && header) stock_capture(header);
   /*
    * The game pays the reward zenny only for a completed quest. A
    * faint costs the same share of the new reward as of the old.

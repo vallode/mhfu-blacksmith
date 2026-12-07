@@ -58,16 +58,29 @@ export function encodeDrops(drops: readonly TiedItem[]): Buffer {
 
 /**
  * The large monsters that can be captured, as `blob/pact.c` reads them
- * (`rf_pact_capturable`): bit n for emID n. Capture or nothing is offered
- * only where every large monster of the quest is one.
+ * (`rf_pact_capturable`): bit n for emID n, then the same bits for a pitfall
+ * trap working, then a shock trap. Capture or nothing is offered only where
+ * every large monster of the quest is one.
  */
 export function encodeCapturable(monsters: Iterable<number>): Buffer {
-  const out = Buffer.alloc(CAPTURABLE_BITS / 8);
+  const bytes = CAPTURABLE_BITS / 8;
+  const out = Buffer.alloc(bytes * 3);
   for (const em of monsters) {
-    if (em > 0 && em < CAPTURABLE_BITS) out[em >> 3]! |= 1 << (em & 7);
+    if (em <= 0 || em >= CAPTURABLE_BITS) continue;
+    out[em >> 3]! |= 1 << (em & 7);
+    if (!SHOCK_ONLY.has(em)) out[bytes + (em >> 3)]! |= 1 << (em & 7);
+    if (!PITFALL_ONLY.has(em)) out[bytes * 2 + (em >> 3)]! |= 1 << (em & 7);
   }
   return out;
 }
+
+/**
+ * Large monsters only one of the two traps works on (`item_effects` in
+ * `data/monsters`): a Capture or nothing quest's supply box gets the one
+ * that works.
+ */
+const SHOCK_ONLY = new Set([8, 14, 26, 27, 28, 31, 43, 44, 48, 67, 68, 77, 86, 87]);
+const PITFALL_ONLY = new Set([20, 39, 54, 60, 64, 65]);
 
 /** Strings in the names' dictionary, at most: the bytes from 0x80. */
 const DICTIONARY_STRINGS = 128;

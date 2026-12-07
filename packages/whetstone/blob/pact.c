@@ -171,6 +171,8 @@ __attribute__((weak)) extern const u8 rf_spawn_record[];
 #define H_RANK 0x44 /* 2 High Rank, 5 G Rank, else Low */
 #define H_STARS 0x66
 #define H_TYPE 0x4c /* 2: a delivery */
+#define H_GOALS 0x6c /* two of { u32 flags, u16 id, u16 count } */
+#define GOAL_CAPTURE 0x100 /* a goal a kill fails (quest-goals.ts) */
 #define H_STRINGS 0x60 /* LangPTRs: 7 offsets of StringPTRs blocks (src/game/quest-text.ts) */
 #define H_TARGET_ID 0x70
 #define H_TARGET_NUM 0x72
