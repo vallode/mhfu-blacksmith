@@ -410,7 +410,7 @@ static const struct {
     {"", 2, 11, NEEDS_BREAK}, /* named for its part (penalty_name) */
     {"Quota: gathers, or no pay", 2, 12, NEEDS_QUOTA}, /* put_penalty() writes the number in */
     {"Butterfingers: a hit drops a find", 2, 13, NEEDS_GATHER},
-    {"Dry: no healing items", 3, 18, NEEDS_BAG},
+    {"Dry: no healing items", 3, 19, NEEDS_BAG},
     {"Frenzied: rage comes sooner", 2, 15, NEEDS_RAGE},
     {"Frenzied: rage comes at once", 3, 15, NEEDS_RAGE},
     {"No Flash: a flash bomb fails", 2, 16, NEEDS_LARGE | NEEDS_FLASH},
