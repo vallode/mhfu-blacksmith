@@ -45,6 +45,44 @@ In PPSSPP 1.20 or later, Settings › Networking:
 Relay mode matters: without it PPSSPP sends the game's packets straight to
 the other players, which most home routers stop.
 
+## Limits
+
+As the stock relay's strict mode: a relay socket is only taken from a player
+the control port has logged in, and a relay socket has 5 s to send its init.
+Connections are limited in all (`MAX_CONNS`, 4000), per address
+(`MAX_PER_IP`, 256: a LAN or a carrier NAT shares one) and relay sockets per
+player (`MAX_PER_MAC`, 20); the extra ones are closed and counted as
+`refused` in `/stats`. A PTP connect has 5 s to find a listener and be
+accepted, and a socket that stops reading is dropped past 1 MB of output.
+
+## Testing
+
+- `pnpm --filter adhoc-server test`: the hub's unit tests, seeded fuzzing of
+  the hub (`test/fuzz.test.ts`) and of the real TCP layer
+  (`test/tcp-fuzz.test.ts`).
+- `differential`, below, against the stock server.
+- `pnpm --filter adhoc-server soak --seconds 1800 --players 60`
+  (`scripts/soak.ts`): a server started apart, under churning players who
+  leave politely, by close, by reset or by going quiet, with hostile sockets
+  beside them; it prints what the server holds beside what the players hold
+  and checks the server empties at the end. Its header says how to start the
+  server.
+
+## Checking it against the stock server
+
+`pnpm --filter adhoc-server differential` runs the same scripted PPSSPP
+sessions (logins, groups, scans, PDP, PTP, protocol errors) against this
+server and a running aemu_postoffice, and diffs what each sends back. Build
+the stock server apart from this tree (it is GPL-3.0): clone
+`github.com/Kethen/aemu_postoffice`, build `server_cpp`, and run it with
+`config.json` set to ports 37312/37313, `"ip_addr": "::FFFF:127.0.0.1"` and
+`"enable_enet": false`. `REF_CTL` and `REF_PO` name its ports. Chat is off in
+stock's default config: run it with `"adhocctl_enable_chat": true` for the
+chat scenarios (`REF_CHAT=on`, the default), and with the default config under
+`REF_CHAT=off` for the disabled-chat one. Differences
+that are intended are listed, with reasons, in `KNOWN` in
+`scripts/differential.ts`; anything else fails the run.
+
 ## Run it locally
 
 ```bash

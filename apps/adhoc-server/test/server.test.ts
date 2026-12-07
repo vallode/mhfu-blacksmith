@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import net from "node:net";
 import { test } from "node:test";
-import { startServer } from "../src/server.js";
+import { startServer, type Server } from "../src/server.js";
 
 function connect(port: number): Promise<net.Socket> {
   return new Promise((resolve, reject) => {
@@ -29,7 +29,8 @@ function mac(n: number): Buffer {
   return Buffer.of(0x02, 0, 0, 0, 0, n);
 }
 
-async function player(ctlPort: number, poPort: number, n: number) {
+async function player(server: Server, n: number) {
+  const { ctlPort, poPort } = server;
   const ctl = await connect(ctlPort);
   const login = Buffer.alloc(144);
   login[0] = 1;
@@ -40,6 +41,8 @@ async function player(ctlPort: number, poPort: number, n: number) {
   join[0] = 2;
   join.write("POKKE", 1);
   ctl.write(Buffer.concat([login, join]));
+  // As PPSSPP: the relay sockets come once the control server has taken the player in.
+  while (server.hub.stats().users < n) await new Promise((r) => setTimeout(r, 2));
   const po = await connect(poPort);
   const init = Buffer.alloc(24);
   mac(n).copy(init, 4);
@@ -58,10 +61,10 @@ test("two stock clients over TCP: joined, told of each other, a datagram relayed
     flushMs: 2,
   });
   try {
-    const a = await player(server.ctlPort, server.poPort, 1);
+    const a = await player(server, 1);
     assert.equal((await read(a.ctl, 7))[0], 6); // BSSID
     const heard = read(a.ctl, 139);
-    const b = await player(server.ctlPort, server.poPort, 2);
+    const b = await player(server, 2);
     assert.equal((await heard)[0], 2); // B joined
     // Wait for B's PDP socket to be open at the server.
     while (server.hub.stats().connections < 4) await new Promise((r) => setTimeout(r, 5));

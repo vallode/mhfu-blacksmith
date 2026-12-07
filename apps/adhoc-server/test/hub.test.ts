@@ -7,6 +7,7 @@ import {
   INIT_PTP_ACCEPT,
   INIT_PTP_CONNECT,
   INIT_PTP_LISTEN,
+  OPCODE_CHAT,
   OPCODE_CONNECT,
   OPCODE_CONNECT_BSSID,
   OPCODE_DISCONNECT,
@@ -91,6 +92,16 @@ function datagrams(bytes: Uint8Array): [number, number, Uint8Array][] {
 }
 
 const BROADCAST = new Uint8Array(6).fill(0xff);
+
+/** Control logins for these players, as a PPSSPP does before it opens relay sockets. */
+function logIn(hub: Hub, ...ns: number[]): FakeLink[] {
+  return ns.map((n) => {
+    const ctl = new FakeLink();
+    hub.open("ctl", ctl);
+    hub.data(ctl, login(mac(n), `P${n}`));
+    return ctl;
+  });
+}
 
 function player(hub: Hub, n: number, group = "POKKE", port = 20100, product = "ULES01213") {
   const ctl = new FakeLink();
@@ -216,6 +227,7 @@ test("a flush bigger than the output buffer arrives whole and in order", () => {
 
 test("PTP: connect reaches the listener, accept pairs them, data goes both ways", () => {
   const hub = new Hub({ flushMs: 0 });
+  logIn(hub, 1, 2);
   const listen = new FakeLink();
   hub.open("po", listen);
   hub.data(listen, init(INIT_PTP_LISTEN, mac(1), 30));
@@ -241,13 +253,24 @@ test("PTP: connect reaches the listener, accept pairs them, data goes both ways"
 
 test("PTP connect with no listener waits, then gives up", () => {
   const timers: (() => void)[] = [];
-  const hub = new Hub({ flushMs: 0, setTimer: (fn) => timers.push(fn), clearTimer: () => {} });
+  let now = 0;
+  const hub = new Hub({
+    flushMs: 0,
+    now: () => now,
+    setTimer: (fn) => timers.push(fn),
+    clearTimer: () => {},
+  });
+  logIn(hub, 2);
   const conn = new FakeLink();
   hub.open("po", conn);
   hub.data(conn, init(INIT_PTP_CONNECT, mac(2), 4000, mac(1), 30));
-  // As a stock server: the first try and 8 more, 250 ms apart.
-  for (let k = 0; k < 7; k++) timers.shift()!();
-  assert.equal(conn.closedWith, undefined);
+  // As the stock relay: it tries every 250 ms for 5 s.
+  while (now < 4750) {
+    now += 250;
+    timers.shift()!();
+    assert.equal(conn.closedWith, undefined);
+  }
+  now += 250;
   timers.shift()!();
   assert.equal(conn.closedWith, "no listener");
 });
@@ -293,4 +316,121 @@ test("bad logins and protocol errors close the connection", () => {
   hub.open("ctl", bad);
   hub.data(bad, login(mac(1), "X", "ules01213"));
   assert.equal(bad.closedWith, "bad login");
+});
+
+test("chat: text ends at its first NUL, one message a second, a slow-down line from Server", () => {
+  let now = 0;
+  const hub = new Hub({ flushMs: 0, now: () => now });
+  const a = player(hub, 1);
+  const b = player(hub, 2);
+  a.ctl.take();
+  b.ctl.take();
+  const chatIn = (bytes: number[]) => {
+    const out = new Uint8Array(65);
+    out[0] = OPCODE_CHAT;
+    out.set(bytes, 1);
+    return out;
+  };
+  hub.data(a.ctl, chatIn([0x68, 0x69, 0, 0x5a, 0x5a]));
+  const got = b.ctl.take();
+  assert.equal(got.length, 1 + 64 + 128);
+  assert.deepEqual([...got.subarray(1, 6)], [0x68, 0x69, 0, 0, 0]); // nothing after the NUL
+  assert.equal(new TextDecoder().decode(got.subarray(65, 67)), "P1");
+  // Too soon: the sender hears from Server, the group hears nothing.
+  now = 400;
+  hub.data(a.ctl, chatIn([0x78]));
+  assert.equal(b.ctl.take().length, 0);
+  const slow = a.ctl.take();
+  assert.equal(slow[0], OPCODE_CHAT);
+  assert.equal(new TextDecoder().decode(slow.subarray(65, 71)), "Server");
+  // The rejected one didn't restart the clock.
+  now = 1000;
+  hub.data(a.ctl, chatIn([0x79]));
+  assert.equal(b.ctl.take()[1], 0x79);
+  // Outside a group chat goes nowhere.
+  const c = new FakeLink();
+  hub.open("ctl", c);
+  hub.data(c, login(mac(9), "P9"));
+  c.take();
+  hub.data(c, chatIn([0x7a]));
+  assert.equal(c.take().length, 0);
+});
+
+test("a relay socket is refused until its player has logged in", () => {
+  const hub = new Hub({ flushMs: 0 });
+  const stranger = new FakeLink();
+  hub.open("po", stranger);
+  hub.data(stranger, init(INIT_PDP, mac(1), 20100));
+  assert.equal(stranger.closedWith, "not logged in");
+  logIn(hub, 1);
+  const known = new FakeLink();
+  hub.open("po", known);
+  hub.data(known, init(INIT_PDP, mac(1), 20100));
+  assert.equal(known.closedWith, undefined);
+});
+
+test("one player may hold 20 relay sockets, and closing one makes room", () => {
+  const hub = new Hub({ flushMs: 0 });
+  logIn(hub, 1);
+  const open = (port: number) => {
+    const link = new FakeLink();
+    hub.open("po", link);
+    hub.data(link, init(INIT_PDP, mac(1), port));
+    return link;
+  };
+  const links = Array.from({ length: 20 }, (_, k) => open(20100 + k));
+  assert.ok(links.every((l) => l.closedWith === undefined));
+  assert.equal(open(30000).closedWith, "too many sockets for one player");
+  hub.closed(links[0]);
+  assert.equal(open(30001).closedWith, undefined);
+});
+
+test("connections are limited in all and per address, and a closed one frees its place", () => {
+  const hub = new Hub({ flushMs: 0, limits: { conns: 5, perIp: 2, perMac: 20 } });
+  const at = (ip: string) => {
+    const link = new FakeLink() as FakeLink & { ip?: string };
+    link.ip = ip;
+    hub.open("ctl", link);
+    return link;
+  };
+  const a1 = at("1.1.1.1");
+  const a2 = at("1.1.1.1");
+  assert.equal(at("1.1.1.1").closedWith, "too many connections");
+  assert.equal(a1.closedWith, undefined);
+  hub.closed(a1);
+  assert.equal(at("1.1.1.1").closedWith, undefined);
+  at("2.2.2.2");
+  at("3.3.3.3");
+  assert.equal(at("4.4.4.4").closedWith, undefined); // the fifth
+  assert.equal(at("5.5.5.5").closedWith, "too many connections");
+  assert.equal(hub.stats().connections, 5);
+  assert.equal(hub.totals.refused, 2);
+  void a2;
+});
+
+test("bytes sent with a PTP connect's init count against the early limit", () => {
+  const hub = new Hub({ flushMs: 0 });
+  logIn(hub, 2);
+  const conn = new FakeLink();
+  hub.open("po", conn);
+  const early = new Uint8Array(200_000);
+  hub.data(conn, new Uint8Array([...init(INIT_PTP_CONNECT, mac(2), 4000, mac(1), 30), ...early]));
+  assert.equal(conn.closedWith, "too much before accept");
+});
+
+test("a socket that replaces one of the player's own needs no room at the cap", () => {
+  const hub = new Hub({ flushMs: 0 });
+  logIn(hub, 1);
+  const open = (type: number, port: number) => {
+    const link = new FakeLink();
+    hub.open("po", link);
+    hub.data(link, init(type, mac(1), port));
+    return link;
+  };
+  const links = Array.from({ length: 20 }, (_, k) => open(INIT_PDP, 20100 + k));
+  const again = open(INIT_PDP, 20105);
+  assert.equal(again.closedWith, undefined);
+  assert.equal(links[5].closedWith, "replaced");
+  const listener = open(INIT_PTP_LISTEN, 30);
+  assert.equal(listener.closedWith, "too many sockets for one player"); // a new one still needs room
 });

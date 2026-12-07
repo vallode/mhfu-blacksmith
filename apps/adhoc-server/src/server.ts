@@ -18,6 +18,9 @@
  *   FLUSH_MS          batch what a connection is sent for this many ms (default 10; 0: each at once)
  *   INTEREST_NEAREST  village ghost interest: full rate from the nearest N peers (default 0: off)
  *   INTEREST_FAR_MS   ... and a packet every this many ms from the others (default 500)
+ *   MAX_CONNS         connections in all (default 4000)
+ *   MAX_PER_IP        connections from one address (default 256)
+ *   MAX_PER_MAC       relay sockets of one player (default 20)
  */
 
 import { realpathSync } from "node:fs";
@@ -25,7 +28,7 @@ import http from "node:http";
 import net from "node:net";
 import { basename, dirname } from "node:path";
 import { pathToFileURL } from "node:url";
-import { Hub, type HubOptions, type Link } from "./hub.js";
+import { DEFAULT_LIMITS, Hub, type HubOptions, type Link } from "./hub.js";
 
 export interface ServerOptions extends HubOptions {
   host: string;
@@ -61,6 +64,7 @@ export async function startServer(options: ServerOptions): Promise<Server> {
     socket.setKeepAlive(true, 30_000);
     if (kind === "ctl") socket.setTimeout(CTL_IDLE_MS, () => socket.destroy());
     const link: Link = {
+      ip: socket.remoteAddress,
       send(data) {
         if (socket.writableLength > OUT_LIMIT) {
           socket.destroy();
@@ -142,6 +146,11 @@ function fromEnv(): ServerOptions {
     // deploy/receive.sh puts each release in a directory named after its commit.
     release: basename(dirname(realpathSync(process.argv[1]!))),
     flushMs: Number(env.FLUSH_MS ?? 10),
+    limits: {
+      conns: Number(env.MAX_CONNS ?? DEFAULT_LIMITS.conns),
+      perIp: Number(env.MAX_PER_IP ?? DEFAULT_LIMITS.perIp),
+      perMac: Number(env.MAX_PER_MAC ?? DEFAULT_LIMITS.perMac),
+    },
     interest: nearest > 0 ? { nearest, farEveryMs: Number(env.INTEREST_FAR_MS ?? 500) } : undefined,
   };
 }
