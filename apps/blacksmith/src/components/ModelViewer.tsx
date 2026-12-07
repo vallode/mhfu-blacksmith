@@ -1128,10 +1128,16 @@ export default function ModelViewer({
          * Stands the size hunter beside the model as posed, on `floor` (the
          * model's lowest point if not given), past its widest reach on +X.
          */
+        let hunterMoved = false;
         const placeStandIn = (floor?: number) => {
           if (!standIn || !sizeHunter) return;
           const own = bounds(new THREE.Box3());
           const hunter = bounds(new THREE.Box3(), [standIn]);
+          if (hunterMoved) {
+            // Where the visitor put it: only the floor follows the pose.
+            standIn.position.y += (floor ?? own.min.y) - hunter.min.y;
+            return;
+          }
           const ownCenter = own.getCenter(new THREE.Vector3());
           const hunterCenter = hunter.getCenter(new THREE.Vector3());
           standIn.position.x += own.max.x + SIZE_HUNTER_GAP / sizeHunter - hunter.min.x;
@@ -1139,6 +1145,74 @@ export default function ModelViewer({
           standIn.position.z += ownCenter.z - hunterCenter.z;
         };
         placeStandIn();
+        // The visitor can drag the size hunter along the ground.
+        if (standIn) {
+          const canvas = renderer.domElement;
+          const raycaster = new THREE.Raycaster();
+          const pointer = new THREE.Vector2();
+          const hit = new THREE.Vector3();
+          const grab = new THREE.Vector3();
+          const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+          const box = new THREE.Box3();
+          let dragId: number | null = null;
+          const aim = (event: PointerEvent) => {
+            const rect = canvas.getBoundingClientRect();
+            pointer.set(
+              ((event.clientX - rect.left) / rect.width) * 2 - 1,
+              -((event.clientY - rect.top) / rect.height) * 2 + 1,
+            );
+            raycaster.setFromCamera(pointer, camera);
+          };
+          const overHunter = (event: PointerEvent) => {
+            if (!standIn?.visible) return false;
+            aim(event);
+            return raycaster.ray.intersectBox(bounds(box, [standIn!]), hit) !== null;
+          };
+          canvas.addEventListener(
+            "pointerdown",
+            (event) => {
+              if (!overHunter(event)) return;
+              event.stopImmediatePropagation();
+              plane.constant = -bounds(box, [standIn!]).min.y;
+              if (!raycaster.ray.intersectPlane(plane, hit)) return;
+              grab.set(standIn!.position.x - hit.x, 0, standIn!.position.z - hit.z);
+              dragId = event.pointerId;
+              canvas.setPointerCapture(event.pointerId);
+              canvas.style.cursor = "grabbing";
+              hunterMoved = true;
+              interacted = true;
+              controls.autoRotate = false;
+              dragging = true;
+              requestRender();
+            },
+            { capture: true, signal: abort.signal },
+          );
+          canvas.addEventListener(
+            "pointermove",
+            (event) => {
+              if (dragId === null) {
+                canvas.style.cursor = overHunter(event) ? "grab" : "";
+                return;
+              }
+              if (event.pointerId !== dragId) return;
+              aim(event);
+              if (!raycaster.ray.intersectPlane(plane, hit)) return;
+              standIn!.position.x = hit.x + grab.x;
+              standIn!.position.z = hit.z + grab.z;
+              requestRender();
+            },
+            { signal: abort.signal },
+          );
+          const release = (event: PointerEvent) => {
+            if (event.pointerId !== dragId) return;
+            dragId = null;
+            dragging = false;
+            canvas.style.cursor = overHunter(event) ? "grab" : "";
+            requestRender();
+          };
+          canvas.addEventListener("pointerup", release, { signal: abort.signal });
+          canvas.addEventListener("pointercancel", release, { signal: abort.signal });
+        }
         /** Measures what the camera frames, as posed or as `swept` (a motion's whole path). */
         const measure = (swept?: import("three").Box3) => {
           if (swept) box.copy(swept);
