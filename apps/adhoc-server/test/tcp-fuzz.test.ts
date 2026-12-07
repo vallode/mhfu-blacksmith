@@ -111,9 +111,12 @@ async function healthy(server: Server, base: number) {
     pos.push(po);
   }
   await sleep(50);
+  // Datagrams are unreliable: the receiver's socket may not be registered yet, so send until it is.
   const got = read(pos[1], 14 + 2);
-  pos[0].write(pdp(mac(ids[1]), 20100, Buffer.from([7, 8])));
-  const data = await got;
+  const datagram = pdp(mac(ids[1]), 20100, Buffer.from([7, 8]));
+  const resend = setInterval(() => pos[0].write(datagram), 20);
+  pos[0].write(datagram);
+  const data = await got.finally(() => clearInterval(resend));
   assert.deepEqual([...data.subarray(14)], [7, 8]);
   for (const s of [...ctls, ...pos]) s.destroy();
 }

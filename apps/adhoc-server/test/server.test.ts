@@ -11,12 +11,14 @@ function connect(port: number): Promise<net.Socket> {
 }
 
 /** Resolves with the first `size` bytes the socket reads. */
-function read(socket: net.Socket, size: number): Promise<Buffer> {
-  return new Promise((resolve) => {
+function read(socket: net.Socket, size: number, ms = 5000): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
     let got = Buffer.alloc(0);
+    const timer = setTimeout(() => reject(new Error(`read ${size}: got ${got.length}`)), ms);
     const on = (chunk: Buffer) => {
       got = Buffer.concat([got, chunk]);
       if (got.length >= size) {
+        clearTimeout(timer);
         socket.off("data", on);
         resolve(got.subarray(0, size));
       }
@@ -73,11 +75,15 @@ test("two stock clients over TCP: joined, told of each other, a datagram relayed
     datagram.writeUInt16LE(20100, 8);
     datagram.writeUInt32LE(3, 10);
     datagram.set([7, 8, 9], 14);
+    // Datagrams are unreliable: B's relay socket may not be registered yet, so send until it is.
+    const got = read(b.po, 17);
+    const resend = setInterval(() => a.po.write(datagram), 20);
     a.po.write(datagram);
-    const got = await read(b.po, 17);
-    assert.deepEqual([...got.subarray(0, 6)], [...mac(1)]);
-    assert.equal(got.readUInt16LE(8), 20100);
-    assert.deepEqual([...got.subarray(14)], [7, 8, 9]);
+    await got.finally(() => clearInterval(resend));
+    const first = await got;
+    assert.deepEqual([...first.subarray(0, 6)], [...mac(1)]);
+    assert.equal(first.readUInt16LE(8), 20100);
+    assert.deepEqual([...first.subarray(14)], [7, 8, 9]);
     const stats = await fetch(`http://127.0.0.1:${server.statsPort}/stats`).then(
       (r) => r.json() as Promise<{ groups: unknown }>,
     );
