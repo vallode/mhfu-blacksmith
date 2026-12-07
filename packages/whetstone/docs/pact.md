@@ -98,7 +98,8 @@ everything but the quest's key items (the Paw Pass Ticket and Limited Paw
 Pass, Ballista S and Cannon S, and any item its objectives ask for), both
 the quest file's list, the kept items moved to its front, and the copy the
 game hands out (the save's reward box, all 32 slots, where EU 0x08851078
-copies the list when the quest loads); it isn't offered on
+copies the list when the quest loads); it isn't offered in High or G
+Rank (hunters there bring their own loadout), nor on
 the gathering quests or Treasure Hunting (quest type 16), whose tools come
 in the box, nor where the box holds only key items, nor where
 the game hands out supplies later (header +0x46, SupplyCond) and the box
@@ -185,6 +186,13 @@ the quest:
 
 Glass, Lost pouch and Exhausted fit a quest with gathering points and no
 large monster too; the others need one.
+
+A capture must stay possible. Capture or nothing, and Lost pouch on a quest
+with a capture goal (a kill fails it), add to the supply box (the game's copy
+in the save, after No supply box has emptied it) a trap each large monster
+takes, a Portable Shock Trap or a Supply Pitfall Trap or both, and 2
+Tranq Bombs for each different large monster. They stack onto what's there, up to 99,
+and go in a free slot; a full box gets nothing.
 
 Each pays an item of the rank's hardest grade, that many times what a hard
 pact gives (Rathalos Plate ×5 rather than ×1 for Glass, at most 99), and
