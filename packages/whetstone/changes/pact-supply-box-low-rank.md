@@ -1,1 +1,1 @@
-fix: Hunter's Pact no longer offers No supply box in High or G Rank, where the box costs next to nothing.
+change: Hunter's Pact: No supply box is only offered in Low Rank; later ranks bring their own loadout, so it cost next to nothing.
