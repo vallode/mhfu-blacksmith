@@ -302,6 +302,7 @@ enum {
   BREAK,
   QUOTA,
   FUMBLE,
+  DRY,
   /* The jackpots: never drawn with the rest (new_quest). */
   GLASS,
   EXHAUSTED,
@@ -330,6 +331,7 @@ enum {
 #define NEEDS_GATHER 2048 /* gathering points on the map: a delivery's or a gathering quest's (tie_gathered) */
 #define NEEDS_FIELD 4096  /* a large monster or gathering points: what the jackpots that fit any quest need */
 #define NEEDS_QUOTA 8192  /* points enough for a quota of at least QUOTA_LEAST */
+#define NEEDS_BAG 16384   /* the hunter's own copy of the pouch is found and holds something, and a healing item is to be had (u16 from here on) */
 /*
  * The jackpot: about one window in JACKPOT_ODDS, on a quest with a large
  * monster, its last pact is one of the jackpots, which pay far more than
@@ -369,6 +371,7 @@ static const struct {
     {"", 2, 11, NEEDS_BREAK}, /* named for its part (penalty_name) */
     {"Quota: gathers, or no pay", 2, 12, NEEDS_QUOTA}, /* put_penalty() writes the number in */
     {"Butterfingers: a hit drops a find", 2, 13, NEEDS_GATHER},
+    {"Dry: no healing items", 3, 14, NEEDS_BAG},
     {"Glass: 1 health, a faint fails", JACKPOT_WEIGHT, 8, NEEDS_FIELD},
     {"Exhausted: a quarter stamina", JACKPOT_WEIGHT, 8, NEEDS_FIELD},
     {"Bleeding: health drains to 1", JACKPOT_WEIGHT, 8, NEEDS_LARGE},
@@ -527,6 +530,9 @@ static u8 whole_for; /* frames its monster has been down with the part whole */
  */
 #define MAX_POINTS 192 /* a quest's gathering points, the most kept (tie_gathered) */
 static u8 quota_on, quota_judged, fumble;
+/* Per pouch slot, item and amount: what stayed at the seal because the item box was full. */
+static u16 dry_keep[POUCH_SLOTS * 2];
+static u8 dry, dry_bar; /* Dry: no healing items in the pouch; the item bar's copy is found too */
 static u16 gathers;
 static u8 counts_seen[MAX_POINTS]; /* each point's gathers left, last frame */
 static s16 hp_seen;               /* the hunter's health last frame; -1 not yet read */
@@ -536,7 +542,7 @@ static u8 fumble_wait;            /* frames until a hit drops another find */
 /* The pouch at the seal: a find is what it holds more of now. */
 static u16 sealed_pouch[POUCH_SLOTS * 2];
 /* A small strip at the top, for what a gathering pact just did. */
-enum { TOAST_COUNT = 1, TOAST_MET, TOAST_MISSED, TOAST_DROPPED };
+enum { TOAST_COUNT = 1, TOAST_MET, TOAST_MISSED, TOAST_DROPPED, TOAST_DRY };
 static u8 toast_kind, toast_frames;
 static u16 toast_item;
 static u8 tally_due; /* Quota's tally (or its "met"), held back while a drop shows: its kind */
@@ -979,6 +985,7 @@ static u32 kinds_of(u8 *header) {
 }
 
 static int find_break(u8 *q);
+static int has_healing(u8 *header);
 static const char *penalty_name(u32 p);
 
 static u32 rank_band(u8 *header) {
@@ -1317,7 +1324,8 @@ static void forget(void) {
   blade_due = 0;
   sealed = counted = 0;
   winded = down = 0;
-  quota_on = quota_judged = fumble = 0;
+  quota_on = quota_judged = fumble = dry = dry_bar = 0;
+  for (u32 k = 0; k < POUCH_SLOTS * 2; k++) dry_keep[k] = 0;
   gathers = 0;
   hp_seen = -1;
   fumble_wait = 0;
@@ -1378,6 +1386,8 @@ static void new_quest(u8 *q, u8 *header) {
     /* Dull blade only where the best colour is a fair share of the bar, so it costs something. */
     if (best && (max - top_below(hunter, best)) * DULL_SHARE >= max) kinds |= NEEDS_TOP;
   }
+  /* A pouch with something in it, so the copy's match means something, and a healing item that Dry would take. */
+  if (valid(hunter) && save && pouch_items() && live_pouch(hunter) && has_healing(header)) kinds |= NEEDS_BAG;
   if (find_break(q)) kinds |= NEEDS_BREAK;
   rewards_main = main_table(q);
   const u32 draws = rewards_main ? rewards_main[TABLE_DRAWS] : MAX_DRAWS;
@@ -1941,6 +1951,70 @@ static void toast(u32 kind, u32 item, u32 frames) {
 }
 
 /*
+ * Dry: Potions of every kind, Herbs and Lifepowder. At the seal they go to
+ * the item box as Lost pouch's do; what the box has no room for stays, as
+ * much as there was in that slot (dry_keep), and no more. After it, whatever
+ * the hunter picks up or is handed from the supply box is gone as soon as
+ * it's in the pouch, with a notice.
+ */
+static const u16 healing[] = {7, 8, 31, 32, 37, 163, 870};
+static int is_healing(u32 item) {
+  for (u32 k = 0; k < sizeof healing / sizeof healing[0]; k++) {
+    if (healing[k] == item) return 1;
+  }
+  return 0;
+}
+static u16 dry_last; /* the item the sweep last deleted this frame, for the notice */
+/* The pouch `p`'s healing items beyond what stayed at the seal, gone. */
+static void dry_slots(u16 *p) {
+  for (u32 k = 0; k < POUCH_SLOTS * 2; k += 2) {
+    if (!is_healing(p[k])) continue;
+    if (p[k] == dry_keep[k] && dry_keep[k + 1]) {
+      if (p[k + 1] <= dry_keep[k + 1]) continue;
+      dry_last = p[k];
+      p[k + 1] = dry_keep[k + 1];
+      continue;
+    }
+    dry_last = p[k];
+    p[k] = p[k + 1] = 0;
+  }
+}
+static void dry_seal(u8 *q, u8 *hunter) {
+  u16 *live = live_pouch(hunter); /* there: seal() checked */
+  u16 *bar = (u16 *)(q + HUD_POUCH);
+  dry_bar = pouch_items() >= BAR_MATCH && same_pouch(bar);
+  u16 *pouch = (u16 *)(save + SAVE_POUCH);
+  for (u32 k = 0; k < POUCH_SLOTS * 2; k += 2) {
+    if (!is_healing(pouch[k])) continue;
+    if (pouch[k + 1]) stash(pouch + k);
+    else pouch[k] = 0;
+    dry_keep[k] = pouch[k], dry_keep[k + 1] = pouch[k + 1];
+    live[k] = pouch[k], live[k + 1] = pouch[k + 1];
+    if (dry_bar) bar[k] = pouch[k], bar[k + 1] = pouch[k + 1];
+  }
+}
+static void dry_frame(u8 *q, u8 *hunter) {
+  dry_last = 0;
+  dry_slots((u16 *)(save + SAVE_POUCH));
+  dry_slots((u16 *)(hunter + HUNTER_POUCH));
+  if (dry_bar) dry_slots((u16 *)(q + HUD_POUCH));
+  if (dry_last) toast(TOAST_DRY, dry_last, 60);
+}
+
+/* Whether the pouch, or the quest's supply box, has a healing item (Dry's cost). */
+static int has_healing(u8 *header) {
+  const u16 *pouch = (const u16 *)(save + SAVE_POUCH);
+  for (u32 k = 0; k < POUCH_SLOTS * 2; k += 2) {
+    if (pouch[k + 1] && is_healing(pouch[k])) return 1;
+  }
+  u16 *sup = supplies(header);
+  for (u32 k = 0; sup && k < MAX_SUPPLIES && sup[0]; k++, sup += 2) {
+    if (is_healing(sup[0])) return 1;
+  }
+  return 0;
+}
+
+/*
  * One of the pouch's slot `s` gone: from the save's pouch, the hunter's
  * copy where it holds the same item, and the item bar's where it holds the
  * same slot (as lose_pouch).
@@ -2075,7 +2149,7 @@ static void seal(u8 *q) {
      */
     if ((penalty[offer[k].penalty].needs & NEEDS_BLADE) && hunter && !blade(hunter)) continue;
     /* Nor Lost pouch's, where the pouch the game uses isn't the one that was offered for. */
-    if (offer[k].penalty == LOST_POUCH && !live_pouch(hunter)) continue;
+    if ((offer[k].penalty == LOST_POUCH || offer[k].penalty == DRY) && !live_pouch(hunter)) continue;
     /* Nor Break's, where the goal it would take is no longer free. */
     if (offer[k].penalty == BREAK && *(u32 *)(q + Q_GOALS_LEFT + 8)) continue;
     sealed |= (u8)(1u << k);
@@ -2133,6 +2207,10 @@ static void seal(u8 *q) {
       toast(TOAST_COUNT, 0, 120);
       break;
     case FUMBLE: fumble = 1; break;
+    case DRY:
+      dry_seal(q, hunter);
+      dry = 1;
+      break;
     case GLASS: one_cart = 1; break;
     case EXHAUSTED: {
       if (!hunter) break;
@@ -2282,6 +2360,7 @@ static void keep(u8 *q) {
     clamp(hunter, HP, 50);
     clamp(hunter, HP_RED, 50);
   }
+  if (dry && save && !q[Q_STATE]) dry_frame(q, hunter);
   if (weary) {
     clamp(hunter, STAMINA_MAX, weary);
     clamp(hunter, STAMINA, weary);
@@ -2883,9 +2962,10 @@ static void toast_strip(u8 *q, u8 *printer) {
     break;
   case TOAST_MET: put(C_YELLOW "Quota met"); break;
   case TOAST_MISSED: put(C_SOFT_RED "Quota missed: no pay"); break;
+  case TOAST_DRY: put(C_SOFT_RED "Dry: no healing items"); break;
   default: put(C_SOFT_RED "Butterfingers: dropped"); break;
   }
-  const int icon = toast_kind == TOAST_DROPPED;
+  const int icon = toast_kind == TOAST_DROPPED || toast_kind == TOAST_DRY;
   const s32 tw = (s32)(columns() * COLUMN), w = tw + 24 + (icon ? TOAST_ICON + 4 : 0);
   const s32 x = SCREEN_W / 2 - w / 2;
   if (rf_ratio_middle) rf_ratio_middle();

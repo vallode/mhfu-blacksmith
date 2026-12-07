@@ -53,6 +53,18 @@ quest. Page 3's fail conditions have room for one more line only.
 | Break a part, or fail                | 2      |
 | Quota: N gathers, or no pay          | 2      |
 | Butterfingers: a hit drops a find    | 2      |
+| Dry: no healing items                | 3      |
+
+Dry takes the healing items away: at the seal every Potion, Mega Potion, Max
+Potion, Ancient Potion, Supply Max Potion, Herb and Lifepowder in the pouch
+goes to the item box (as Lost pouch's items do); what the box has no room for
+stays, as much as there was in that slot and no more. Any that turn up after
+(picked up, or handed out from the supply box) are gone the next frame, from
+the save's pouch, the hunter's copy and the item bar's, with a strip at the
+top showing the item's icon. The Hunting Horn's healing, the bed in Base Camp
+and the red bar coming back still work. It's offered where the pouch isn't
+empty, its hunter's copy is found and the pouch or the quest's supply box
+holds a healing item; sealed, it holds only while the copy still matches.
 
 Hunted keeps every large monster in the quest after the hunter: it knows of
 them without seeing them, comes to their area, quicker on the way, and stays
