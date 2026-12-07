@@ -54,6 +54,13 @@ quest. Page 3's fail conditions have room for one more line only.
 | Break a part, or fail                 | 2      |
 | Quota: N gathers, or no pay           | 2      |
 | Butterfingers: a hit drops a find     | 2      |
+| No combines: only what's crafted      | 2      |
+
+No combines closes the START menu's Combine, the only way to combine in a
+quest (HUD `+0x52D` open, `+0x57C` state 1 for an entry running, `+0x57D`
+the cursor, entry 1), the moment it opens, with the refused sound; the
+pouch is as it was. Gunners can't make ammo, nor Blademasters Max Potions,
+traps or flashes. It is offered on any quest.
 
 Hunted keeps every large monster in the quest after the hunter: it knows of
 them without seeing them, comes to their area, quicker on the way, and stays
