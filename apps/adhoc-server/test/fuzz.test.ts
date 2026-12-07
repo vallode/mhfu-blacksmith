@@ -76,6 +76,7 @@ function rig() {
           "pending",
           "perIp",
           "perMac",
+          "waiting",
         ].map((k) => [k, inside[k].size]),
       );
     },
@@ -93,6 +94,7 @@ const NOTHING = {
   pending: 0,
   perIp: 0,
   perMac: 0,
+  waiting: 0,
 };
 
 function mac(n: number): Uint8Array {

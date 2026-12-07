@@ -48,7 +48,9 @@ the other players, which most home routers stop.
 ## Limits
 
 As the stock relay's strict mode: a relay socket is only taken from a player
-the control port has logged in, and a relay socket has 5 s to send its init.
+the control port has logged in (one that opens first waits for its login, as
+stock does, and is dropped after 5 s), and a relay socket has 5 s to send its
+init.
 Connections are limited in all (`MAX_CONNS`, 4000), per address
 (`MAX_PER_IP`, 256: a LAN or a carrier NAT shares one) and relay sockets per
 player (`MAX_PER_MAC`, 20); the extra ones are closed and counted as

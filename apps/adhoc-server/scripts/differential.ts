@@ -337,6 +337,26 @@ const scenarios: Record<string, Scenario> = {
     a2.end();
   },
 
+  async "pdp: relay socket opened before its player's login"(t, seen) {
+    // PPSSPP may open relay sockets while its control login is still on the way.
+    const [b] = await members(t, 16, "EARLY", 2);
+    const bp = await open(t.po);
+    bp.send(init(0, mac(2, 16), 20100));
+    const ap = await open(t.po);
+    ap.send(init(0, mac(1, 16), 20100));
+    await sleep(300);
+    const ac = await open(t.ctl);
+    ac.send(login(mac(1, 16), "P1"), join("EARLY"));
+    await sleep(1200);
+    seen["early socket after the login"] = state(ap);
+    ap.send(pdp(mac(2, 16), 20100, Buffer.from("hi")));
+    bp.send(pdp(mac(1, 16), 20100, Buffer.from("yo")));
+    await sleep(SETTLE_MS);
+    seen["a got"] = plain(ap.take());
+    seen["b got"] = plain(bp.take());
+    for (const p of [b, ap, bp, ac]) p.end();
+  },
+
   async "pdp: oversized and bad init"(t, seen) {
     const ctls = await members(t, 8, "BIG", 1, 2);
     const big = await open(t.po);

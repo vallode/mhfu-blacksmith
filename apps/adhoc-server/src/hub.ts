@@ -161,8 +161,10 @@ class Conn {
   /** When a PTP connect began (hub clock). */
   connectAt?: number;
   timer?: unknown;
-  /** Drops a relay socket that never sends its init. */
+  /** Drops a relay socket that never sends its init, or whose player never logs in. */
   initTimer?: unknown;
+  /** The MAC a relay socket's init names, while its player has not logged in yet. */
+  waitingFor?: string;
   ghost?: Ghost;
   radius2 = Infinity;
   radiusAt = -Infinity;
@@ -183,6 +185,8 @@ export class Hub {
   private listeners = new Map<string, Conn>();
   private connects = new Map<string, Conn>();
   private pending = new Set<Conn>();
+  /** Relay sockets whose init came before their player's control login, by MAC. */
+  private waiting = new Map<string, Set<Conn>>();
   private perIp = new Map<string, number>();
   private perMac = new Map<string, number>();
   private flushTimer: unknown;
@@ -233,7 +237,7 @@ export class Hub {
     this.conns.set(link, conn);
     if (kind === "po") {
       conn.initTimer = this.setTimer(() => {
-        if (conn.mode === "init") this.kick(conn, "no init");
+        if (conn.mode === "init") this.kick(conn, conn.waitingFor ? "not logged in" : "no init");
       }, INIT_LIMIT_MS);
     }
   }
@@ -346,6 +350,15 @@ export class Hub {
     conn.ip = 0x0a000000 | (this.nextIp++ & 0xffffff);
     // A stock server keeps both and warns; the newer login is the one that's reachable.
     this.users.set(mac, conn);
+    // Relay sockets that came first (PPSSPP may open them while its login is still on the way).
+    const waiting = this.waiting.get(mac);
+    if (waiting) {
+      this.waiting.delete(mac);
+      for (const socket of waiting) {
+        socket.waitingFor = undefined;
+        if (!socket.closed) this.po(socket);
+      }
+    }
   }
 
   private join(conn: Conn, text: string): void {
@@ -381,6 +394,17 @@ export class Hub {
   private po(conn: Conn): void {
     if (conn.mode === "init") {
       if (conn.inbuf.length < INIT_SIZE) return;
+      // As the stock relay's strict mode, only a player the control server has logged in; but
+      // the stock relay waits for a login that is on its way, and so do we, within the init limit.
+      const wanted = macKey(conn.inbuf, 4);
+      if (!this.users.has(wanted)) {
+        if (conn.inbuf.length > PTP_EARLY_MAX) return this.kick(conn, "too much before login");
+        conn.waitingFor = wanted;
+        let sockets = this.waiting.get(wanted);
+        if (!sockets) this.waiting.set(wanted, (sockets = new Set()));
+        sockets.add(conn);
+        return;
+      }
       const init = conn.inbuf.subarray(0, INIT_SIZE);
       conn.inbuf = conn.inbuf.subarray(INIT_SIZE);
       const view = new DataView(init.buffer, init.byteOffset, INIT_SIZE);
@@ -393,8 +417,6 @@ export class Hub {
       conn.dport = view.getUint16(22, true);
       if (conn.initTimer !== undefined) this.clearTimer(conn.initTimer);
       conn.initTimer = undefined;
-      // As the stock relay's strict mode: only a player the control server has logged in.
-      if (!this.users.has(conn.mac)) return this.kick(conn, "not logged in");
       const key = `${conn.mac}:${conn.port}`;
       // A socket that takes the place of one the player already has needs no room.
       const replaces =
@@ -689,6 +711,11 @@ export class Hub {
     }
     if (conn.timer !== undefined) this.clearTimer(conn.timer);
     if (conn.initTimer !== undefined) this.clearTimer(conn.initTimer);
+    if (conn.waitingFor) {
+      const sockets = this.waiting.get(conn.waitingFor);
+      sockets?.delete(conn);
+      if (sockets && !sockets.size) this.waiting.delete(conn.waitingFor);
+    }
     if (conn.kind === "ctl") {
       this.leave(conn);
       if (conn.mac && this.users.get(conn.mac) === conn) this.users.delete(conn.mac);

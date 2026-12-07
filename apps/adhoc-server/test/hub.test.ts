@@ -356,17 +356,30 @@ test("chat: text ends at its first NUL, one message a second, a slow-down line f
   assert.equal(c.take().length, 0);
 });
 
-test("a relay socket is refused until its player has logged in", () => {
-  const hub = new Hub({ flushMs: 0 });
+test("a relay socket waits for its player's login, and is dropped if none comes", () => {
+  const timers: (() => void)[] = [];
+  const hub = new Hub({ flushMs: 0, setTimer: (fn) => timers.push(fn), clearTimer: () => {} });
+  logIn(hub, 2);
+  const early = new FakeLink();
+  hub.open("po", early);
+  hub.data(early, init(INIT_PDP, mac(1), 20100));
+  assert.equal(early.closedWith, undefined);
+  const bp = new FakeLink();
+  hub.open("po", bp);
+  hub.data(bp, init(INIT_PDP, mac(2), 20100));
+  logIn(hub, 1); // the login that was on its way
+  assert.equal(early.closedWith, undefined);
+  hub.data(bp, pdp(mac(1), 20100, Uint8Array.of(2)));
+  assert.deepEqual(
+    datagrams(early.take()).map((d) => [...d[2]]),
+    [[2]],
+  );
+  // A player that never logs in loses its socket when the init limit passes.
   const stranger = new FakeLink();
   hub.open("po", stranger);
-  hub.data(stranger, init(INIT_PDP, mac(1), 20100));
+  hub.data(stranger, init(INIT_PDP, mac(9), 20100));
+  for (const fire of timers.splice(0)) fire();
   assert.equal(stranger.closedWith, "not logged in");
-  logIn(hub, 1);
-  const known = new FakeLink();
-  hub.open("po", known);
-  hub.data(known, init(INIT_PDP, mac(1), 20100));
-  assert.equal(known.closedWith, undefined);
 });
 
 test("one player may hold 20 relay sockets, and closing one makes room", () => {

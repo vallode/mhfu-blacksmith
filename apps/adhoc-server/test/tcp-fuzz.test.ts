@@ -233,17 +233,14 @@ test("tcp: the per-address and total limits close the extra sockets, and a close
   }
 });
 
-test("tcp: a relay socket is closed unless its player has logged in on the control port", async () => {
+test("tcp: a relay socket waits for its player's login on the control port", async () => {
   const server = await start();
   try {
     const stranger = await connect(server.poPort);
     stranger.on("error", () => {});
-    const gone = new Promise((r) => stranger.once("close", r));
     stranger.write(init(0, mac(1), 20100));
-    await Promise.race([
-      gone,
-      sleep(1000).then(() => assert.fail("a stranger's relay socket stayed open")),
-    ]);
+    await sleep(300);
+    assert.equal(stranger.destroyed, false, "it waits for a login that may be on its way");
     const ctl = await connect(server.ctlPort);
     ctl.write(login(mac(1), "P1"));
     await sleep(50);
