@@ -3380,6 +3380,88 @@ test("Butterfingers: a hit drops a find; never what was carried in, nor at a scr
   assert.equal(q.cpu.u16(POUCH + 2), 10, "the Potions stay");
 });
 
+/** A hunt whose offers include `re`, with `held` (pouch words) carried in both pouches. */
+function carrying(re: RegExp, held: number[]) {
+  const q = quest();
+  for (let n = 1; n < 2000; n++) {
+    for (const at of [POUCH, HUNTER_POUCH]) q.cpu.load(at, [0x000a_0001, ...held]);
+    if (next(q, n).some(penalty(re))) return q;
+  }
+  throw new Error("no offer matched");
+}
+
+const FLASH_BOMB = 65;
+const PITFALL = 78;
+
+test("No Flash and No Traps are only offered to a hunter carrying one", () => {
+  const q = quest();
+  for (let n = 1; n < 300; n++) {
+    assert.ok(
+      !next(q, n).some(penalty(/^No Flash|^No Traps/)),
+      "an empty pouch has none to give up",
+    );
+  }
+  carrying(/^No Flash/, [0x0003_0000 | FLASH_BOMB]);
+  carrying(/^No Traps/, [0x0001_0000 | PITFALL]);
+});
+
+test("No Flash: a flash bomb used fails the quest; other items don't", () => {
+  const q = carrying(/^No Flash/, [0x0003_0000 | FLASH_BOMB]);
+  take(q, penalty(/^No Flash/));
+  const time = q.cpu.u32(QUEST + 0x10);
+  for (let k = 0; k < 40; k++) q.frame();
+  q.cpu.setU16(HUNTER_POUCH + 2, 9); // a Potion used
+  q.frame();
+  assert.ok(q.cpu.u32(QUEST + 0x10) > 1, "a potion is fine: " + time);
+  q.cpu.setU16(HUNTER_POUCH + 6, 2);
+  const lines = q.frame();
+  assert.equal(q.cpu.u32(QUEST + 0x10), 1);
+  assert.ok(lines.some((l) => /flash bomb was used/.test(l)));
+});
+
+test("No Traps: a trap set fails the quest; flash bombs don't", () => {
+  const q = carrying(/^No Traps/, [0x0001_0000 | PITFALL, 0x0002_0000 | FLASH_BOMB]);
+  take(q, penalty(/^No Traps/));
+  for (let k = 0; k < 40; k++) q.frame();
+  q.cpu.setU16(HUNTER_POUCH + 10, 1); // a flash bomb thrown
+  q.frame();
+  assert.ok(q.cpu.u32(QUEST + 0x10) > 1, "not a trap");
+  q.cpu.setU16(HUNTER_POUCH + 6, 0);
+  const lines = q.frame();
+  assert.equal(q.cpu.u32(QUEST + 0x10), 1);
+  assert.ok(lines.some((l) => /trap was set/.test(l)));
+});
+
+test("No Flash and No Traps watch each item: one gained the same frame doesn't hide one used", () => {
+  const q = carrying(/^No Flash/, [0x0003_0000 | FLASH_BOMB, 0x0001_0000 | 869]);
+  take(q, penalty(/^No Flash/));
+  for (let k = 0; k < 40; k++) q.frame();
+  q.cpu.setU16(HUNTER_POUCH + 6, 2); // a Flash Bomb thrown
+  q.cpu.setU16(HUNTER_POUCH + 10, 2); // a Supply Flash Bomb picked up
+  q.frame();
+  assert.equal(q.cpu.u32(QUEST + 0x10), 1);
+});
+
+test("No Traps counts a Shock Trap and a supply Pitfall Trap", () => {
+  for (const id of [79, 868, 871]) {
+    const q = carrying(/^No Traps/, [0x0002_0000 | id]);
+    take(q, penalty(/^No Traps/));
+    for (let k = 0; k < 40; k++) q.frame();
+    q.cpu.setU16(HUNTER_POUCH + 6, 1);
+    q.frame();
+    assert.equal(q.cpu.u32(QUEST + 0x10), 1, `item ${id}`);
+  }
+});
+
+test("No Flash and No Traps aren't offered where the hunter's copy of the pouch isn't the save's", () => {
+  const q = quest();
+  for (let n = 1; n < 300; n++) {
+    q.cpu.load(POUCH, [0x000a_0001, 0x0003_0000 | FLASH_BOMB, 0x0001_0000 | PITFALL]);
+    q.cpu.load(HUNTER_POUCH, [0x000a_0001]);
+    assert.ok(!next(q, n).some(penalty(/^No Flash|^No Traps/)));
+  }
+});
+
 test("No combines: the START menu's Combine closes as it opens; other entries and other pacts leave it", () => {
   const MENU_OPEN = HUD + 0x52d,
     MENU_STATE = HUD + 0x57c,
