@@ -35,6 +35,9 @@ import {
   supplyBox,
   PRTBL_SHOCK,
   TRANQ_BOMB,
+  UNIT_MANAGER,
+  UNITS,
+  COMRADE_UNIT,
 } from "./pact-harness.js";
 
 test("half the time", () => {
@@ -709,4 +712,76 @@ test("Break takes only the health its part can spare, and isn't offered without 
   const small = quest();
   setPartBreaks([]);
   for (let n = 1; n < 100; n++) assert.ok(!breakQuest(small, n, 1199).list.some(penalty(BREAK)));
+});
+
+test("Solo: offered with a Comrade along, and takes its unit out of the table", () => {
+  const solo = penalty(/^Solo/);
+  const q = quest();
+  // No Comrade in unit slot 1: never offered.
+  for (let n = 1; n < 150; n++) assert.ok(!next(q, n, 1, "hunt").some(solo));
+  // Not a Comrade's unit (type 12): nor.
+  const slot = UNIT_MANAGER + 0x10;
+  q.cpu.setU32(UNIT_MANAGER + 0xc, HUNTER);
+  q.cpu.setU32(slot, COMRADE_UNIT);
+  q.cpu.setU32(COMRADE_UNIT + 0x1e8, 5);
+  for (let n = 1; n < 150; n++) assert.ok(!next(q, n, 1, "hunt").some(solo));
+  q.cpu.setU32(COMRADE_UNIT + 0x1e8, 12);
+  let n = 1;
+  while (!next(q, n, 1, "hunt").some(solo)) assert.ok(++n < 400, "offered");
+  assert.equal(q.cpu.u32(slot), COMRADE_UNIT, "offering it leaves the Comrade be");
+  const list = take(q, solo);
+  assert.equal(list.find(solo)!.penalty, "Solo: your Comrade stays home");
+  q.frame();
+  assert.equal(q.cpu.u32(slot), 0, "the Comrade's slot is empty once sealed");
+  // It follows the hunter on its own list, so it is kept far off, each frame.
+  const bits = (f: number) => {
+    const b = Buffer.alloc(4);
+    b.writeFloatLE(f);
+    return b.readUInt32LE();
+  };
+  q.cpu.setU32(COMRADE_UNIT + 0x200, bits(5));
+  q.frame();
+  assert.equal(q.cpu.u32(COMRADE_UNIT + 0x200), bits(30000));
+  assert.equal(q.cpu.u32(COMRADE_UNIT + 0x204), bits(-30000));
+  assert.equal(q.cpu.u32(COMRADE_UNIT + 0x208), bits(30000));
+  assert.equal(q.cpu.u32(COMRADE_UNIT + 0x40), bits(30000));
+  assert.equal(q.cpu.u32(COMRADE_UNIT + 0x44), bits(-30000));
+  assert.equal(q.cpu.u32(COMRADE_UNIT + 0x210), bits(30000));
+  assert.equal(q.cpu.u32(UNIT_MANAGER + 0xc), HUNTER, "the hunter's stays");
+});
+
+test("Solo leaves the Comrade where it is when the pact isn't taken", () => {
+  const solo = penalty(/^Solo/);
+  const q = quest();
+  const slot = UNIT_MANAGER + 0x10;
+  q.cpu.setU32(UNIT_MANAGER + 0xc, HUNTER);
+  q.cpu.setU32(slot, COMRADE_UNIT);
+  q.cpu.setU32(COMRADE_UNIT + 0x1e8, 12);
+  let n = 1;
+  while (!next(q, n, 1, "hunt").some(solo)) assert.ok(++n < 400, "offered");
+  seal(q);
+  q.frame();
+  assert.equal(q.cpu.u32(slot), COMRADE_UNIT);
+});
+
+test("Solo benches a second Comrade too, and isn't offered without the unit manager", () => {
+  const solo = penalty(/^Solo/);
+  const q = quest();
+  const slots = [UNIT_MANAGER + 0x10, UNIT_MANAGER + 0x14];
+  const units = [COMRADE_UNIT, COMRADE_UNIT + 0x1000];
+  q.cpu.setU32(UNIT_MANAGER + 0xc, HUNTER);
+  for (const [k, u] of units.entries()) {
+    q.cpu.setU32(slots[k]!, u);
+    q.cpu.setU32(u + 0x1e8, 12);
+  }
+  let n = 1;
+  while (!next(q, n, 1, "hunt").some(solo)) assert.ok(++n < 400, "offered");
+  take(q, solo);
+  q.frame();
+  for (const s of slots) assert.equal(q.cpu.u32(s), 0);
+  assert.equal(q.cpu.u32(UNIT_MANAGER + 0xc), HUNTER);
+  // A manager pointer that isn't an address: no Comrade found, so never offered.
+  const none = quest();
+  none.cpu.setU32(UNITS, 0);
+  for (let m = 1; m < 150; m++) assert.ok(!next(none, m, 1, "hunt").some(solo));
 });

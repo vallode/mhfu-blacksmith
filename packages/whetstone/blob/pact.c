@@ -125,6 +125,12 @@ extern const u8 rf_pact_test[];
  */
 extern const u8 rf_pact_hunt[];
 extern u8 *const rf_pact_stage_manager[];
+/*
+ * Made per disc (src/patches/pact.ts, encodeOptionalFn): the address of the
+ * global holding the unit manager, whose slot 1 (+0x10) is the Felyne
+ * Comrade's unit (two-comrades.c); 0 where it wasn't found (no Solo).
+ */
+extern const u32 rf_pact_units[];
 extern const u8 rf_pact_stage_lists[];
 /* game_task's per-species table, 0x1D0 bytes each (monsters.c's). */
 extern const u8 rf_em_chunks[] __attribute__((aligned(4)));
@@ -340,6 +346,7 @@ enum {
   LIGHT_PACK,
   JAMMED,
   NO_SHOTS,
+  SOLO,
   /* The jackpots: never drawn with the rest (new_quest). */
   GLASS,
   EXHAUSTED,
@@ -376,6 +383,7 @@ enum {
 #define NEEDS_CLIP 0x40000  /* a clip of more than one shot loaded */
 #define NEEDS_AMMO 0x80000  /* shots in the pouch, and the hunter's copy of it found, a stack of two or more */
 #define NEEDS_SHOTS 0x100000 /* a weapon with rapid fire, or Crag or Clust S in the pouch */
+#define NEEDS_COMRADE 0x200000 /* a Felyne Comrade along, its unit in slot 1, 2 or 3 */
 /*
  * The jackpot: about one window in JACKPOT_ODDS, on a quest with a large
  * monster, its last pact is one of the jackpots, which pay far more than
@@ -423,6 +431,7 @@ static const struct {
     {"Light pack: half the ammo", 2, 18, NEEDS_AMMO},
     {"Jammed: a shot less a clip", 2, 18, NEEDS_CLIP},
     {"No rapid fire, Crag or Clust", 2, 18, NEEDS_SHOTS},
+    {"Solo: your Comrade stays home", 1, 19, NEEDS_COMRADE},
     {"Glass: 1 health, a faint fails", JACKPOT_WEIGHT, 8, NEEDS_FIELD},
     {"Exhausted: a quarter stamina", JACKPOT_WEIGHT, 8, NEEDS_FIELD},
     {"Bleeding: health drains to 1", JACKPOT_WEIGHT, 8, NEEDS_LARGE},
@@ -595,6 +604,8 @@ static u32 rapid_was;         /* and what they were */
 #define TRAP_ITEMS 4
 static u8 no_flash, no_traps;
 static s16 item_seen[FLASH_ITEMS + TRAP_ITEMS]; /* each item's count last frame; -1 not yet read */
+#define COMRADE_SLOTS 3
+static u8 *benched[COMRADE_SLOTS]; /* Solo: the Comrades' units, kept home (keep_home) */
 static u16 gathers;
 static u8 counts_seen[MAX_POINTS]; /* each point's gathers left, last frame */
 static s16 hp_seen;               /* the hunter's health last frame; -1 not yet read */
@@ -781,6 +792,7 @@ static void quest_frame(u8 *q) {
     }
   }
   if (state == SEALED && taken) {
+    keep_home();
     keep(q);
     keep_gathering(q);
   }

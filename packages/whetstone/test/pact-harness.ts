@@ -45,6 +45,10 @@ export const HUNTER = 0x090b3440;
 
 export const MANAGER = 0x09c10f20;
 
+/** The global holding the unit manager, its slot 1 (+0x10) the Comrade's unit, and a test unit. */
+export const UNITS = 0x08a70100;
+export const UNIT_MANAGER = 0x09c20000;
+export const COMRADE_UNIT = 0x09c30000;
 /** A test map's Base Camp, its first area. */
 export const CAMP = 21;
 
@@ -199,6 +203,7 @@ export function quest(
     rf_pact_drops: drops,
     rf_pact_level_fn: encodeOptionalFn(levelFn),
     rf_pact_free_slot_fn: encodeOptionalFn(freeSlotFn),
+    rf_pact_units: encodeOptionalFn(UNITS),
     rf_pact_rapid_fire: encodeOptionalFn(rapidFound ? RAPID_FIRE : null),
     rf_pact_cleared_fn: encodeOptionalFn(cleared ? CLEARED_FN : null),
     rf_pact_pause_fns: encodePause(pause ? PAUSE_SITES : null),
@@ -328,6 +333,7 @@ export function quest(
   cpu.setU32(EXTERNS.rf_pad, PAD);
   cpu.setU32(EXTERNS.rf_sound_object, SOUND_OBJECT);
   cpu.setU32(EXTERNS.rf_monsters, MANAGER);
+  cpu.setU32(UNITS, UNIT_MANAGER); // its slots empty: no Comrade along
   cpu.setU8(EXTERNS.rf_em_chunks + LARGE * 0x1d0 + 0x14f, 1);
   cpu.setU32(HUD + 0x530, HUNTER);
   cpu.setU8(HUD + 0x534, 9);
@@ -593,7 +599,7 @@ export const amount = (o: { reward: string }) => Number(o.reward.match(/\d+/)![0
 export const weightOf = (o: { penalty: string }) =>
   JACKPOT.test(o.penalty)
     ? 4
-    : /\+30%|No supply|Weary|Brittle/.test(o.penalty)
+    : /\+30%|No supply|Weary|Brittle|^Solo/.test(o.penalty)
       ? 1
       : /\+100%|One cart|twice|at once/.test(o.penalty)
         ? 3
