@@ -58,6 +58,9 @@ quest. Page 3's fail conditions have room for one more line only.
 | No Flash: a flash bomb fails          | 2      |
 | No Traps: a trap fails                | 2      |
 | No combines: only what's crafted      | 2      |
+| Light pack: half the ammo             | 2      |
+| Jammed: a shot less a clip            | 2      |
+| No rapid fire, Crag or Clust          | 2      |
 
 No combines closes the START menu's Combine, the only way to combine in a
 quest (HUD `+0x52D` open, `+0x57C` state 1 for an entry running, `+0x57D`
@@ -75,6 +78,32 @@ top showing the item's icon. The Hunting Horn's healing, the bed in Base Camp
 and the red bar coming back still work. It's offered where the pouch isn't
 empty, its hunter's copy is found and the pouch or the quest's supply box
 holds a healing item; sealed, it holds only while the copy still matches.
+
+The three gunner pacts are for a bowgun (the hunter's `+0x4E9` is 6; a bow
+has no clip, and shoots from coatings), one of them a window (one group), and a pact
+whose hunter at the seal isn't a bowgunner pays nothing. A bowgun's shots are
+items in the pouch (96 Normal S Lv1 to 127 Armor S, bit `+0x55C` of the
+shot loaded); the pouch's copy the game uses in the quest is the hunter's
+(`+0x568`, as Lost pouch finds it), `+0x67D` is a clip's size, which the
+game sets from the weapon's shot table (`BGShotTable`) when the shot changes
+or the gun reloads, `+0x67C` the shots loaded, and `+0x646` what a reload
+takes from.
+
+- Light pack keeps the upper half of each stack of shots, in the save's
+  pouch, the hunter's copy and the HUD's, and puts the lower half in the item
+  box (what the box can't take stays). Offered with a stack of two or more.
+- Jammed holds the clip a shot short (at least one) every frame, and the
+  loaded shots to it. The game's own writes to the clip (a change of shot, a
+  reload) are told from Jammed's by their value: another one is the game's,
+  and loses its shot in turn. Offered with a clip of two or more.
+- No rapid fire, Crag or Clust turns off the weapon's rapid fire by zeroing
+  the flags of its entry in the game's rapid fire table (`{ u32 weapon ID, u32
+flags }`, to ID 999; EU 0x08979488, found from the sharpness table's address
+  like the extractor does), put back when the next quest starts. Crag S and
+  Clust S (items 105 to 110) go to the item box, and are taken out of the
+  pouch as they arrive (a supply box's); one loaded is emptied, with nothing
+  left to reload from. Offered with rapid fire on the weapon, or those shots
+  in the pouch.
 
 Hunted keeps every large monster in the quest after the hunter: it knows of
 them without seeing them, comes to their area, quicker on the way, and stays

@@ -112,6 +112,7 @@ import {
   readEquipmentUpgrade,
   type CraftMaterial,
 } from "mhfu-extract/src/tables/recipes.js";
+import { rapidFireTableOffset, RAPID_FIRE_END } from "mhfu-extract/src/tables/gunner.js";
 import type { TableAddressResolver } from "mhfu-extract/src/tables/resolver.js";
 import { decodeObjects } from "../blob/link.js";
 import { MONSTERS_OBJECTS } from "../blob/monsters-object.js";
@@ -192,6 +193,37 @@ export function findSharpnessLevel(vanillaEboot: Buffer, segment: Segment): numb
   if (found == null) return null;
   const at = (vaddr: number) => word(vanillaEboot, segment.offset + (vaddr - segment.vaddr));
   return SHARPNESS_LEVEL_FIELDS.every(([k, w]) => at(found + k) === w) ? found : null;
+}
+
+/**
+ * The rapid fire table's address in memory (EU 0x08979488), as `blob/pact.c`
+ * reads it (`rf_pact_rapid_fire`): `{ u32 weapon ID, u32 flags }` entries
+ * the game's rapid fire check looks the equipped bowgun's ID up in, up to an
+ * ID of 999. Null where the table isn't where it should be: no entry ends it
+ * in range, or it lies outside the code's segment.
+ */
+const RAPID_FIRE_ENTRIES = 354;
+export function findRapidFire(
+  eboot: Buffer,
+  segment: Segment,
+  resolver: TableAddressResolver | undefined,
+): number | null {
+  try {
+    const reader = new BinaryReader(eboot);
+    const start = rapidFireTableOffset(reader, resolver);
+    let end = -1;
+    for (let k = 0; k < RAPID_FIRE_ENTRIES; k++) {
+      if (reader.u32(start + k * 8) === RAPID_FIRE_END) {
+        end = k;
+        break;
+      }
+    }
+    const inside =
+      start >= segment.offset && start + 8 * (end + 1) <= segment.offset + segment.size;
+    return end > 0 && inside ? segment.vaddr + (start - segment.offset) : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -1123,6 +1155,10 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
           notApplied("Hunter's Pact blade pacts", "this EBOOT's sharpness code doesn't match"),
         );
       }
+      // The rapid fire table, for No rapid fire; without it that pact leaves rapid fire be.
+      data.rf_pact_rapid_fire = encodeOptionalFn(
+        typeof sites === "string" ? null : findRapidFire(game.eboot!, sites.segment, game.resolver),
+      );
       const freeSlot = typeof sites === "string" ? null : findFreeSlot(game.eboot!, sites.segment);
       data.rf_pact_free_slot_fn = encodeOptionalFn(freeSlot);
       // The game's pause; without it monsters go on behind the window.

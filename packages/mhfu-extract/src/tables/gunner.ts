@@ -120,6 +120,14 @@ export function readBowgunModTable(
   return out;
 }
 
+/** File offset of the rapid fire table's first entry. */
+export function rapidFireTableOffset(
+  reader: BinaryReader,
+  resolver?: TableAddressResolver,
+): number {
+  return bowgunModTableOffset(reader, resolver) + RAPID_FIRE_TABLE_OFFSET;
+}
+
 /**
  * Light bowgun rapid fire: `{ u32 WeaponID, u32 flags }` pairs, ending at
  * `WeaponID` 999. `WeaponID` is the `WepGunID` index; the flag bits are
@@ -132,7 +140,7 @@ export function readRapidFireTable(
   resolver?: TableAddressResolver,
 ): Map<number, number> {
   const out = new Map<number, number>();
-  let off = bowgunModTableOffset(reader, resolver) + RAPID_FIRE_TABLE_OFFSET;
+  let off = rapidFireTableOffset(reader, resolver);
   for (let i = 0; i < RAPID_FIRE_MAX_ENTRIES && off + 8 <= reader.buf.length; i++, off += 8) {
     const weapon = reader.u32(off);
     if (weapon === RAPID_FIRE_END) break;
