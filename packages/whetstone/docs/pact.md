@@ -36,24 +36,63 @@ show the item icons) take the place of the quest's description, in every languag
 Quest Details, page 4, "Quest Details:") shows them for the rest of the
 quest. Page 3's fail conditions have room for one more line only.
 
-| Penalty                              | Weight |
-| ------------------------------------ | ------ |
-| Monsters' health +30% / +60% / +100% | 1/2/3  |
-| Monsters' attack +30% / +60% / +100% | 1/2/3  |
-| Half the time                        | 2      |
-| One cart: a faint fails              | 3      |
-| No supply box                        | 1      |
-| Frail: health capped at 50           | 2      |
-| Weary: stamina capped at half        | 1      |
-| Dull blade: a colour lower           | 2      |
-| Brittle blade: twice the wear        | 1      |
-| Deliver 50% more / twice as many     | 2/3    |
-| Hunted: monsters follow you          | 2      |
-| Unseen: being noticed fails          | 2      |
-| Break a part, or fail                | 2      |
-| Quota: N gathers, or no pay          | 2      |
-| Butterfingers: a hit drops a find    | 2      |
-| Solo: your Comrade stays home        | 1      |
+| Penalty                               | Weight |
+| ------------------------------------- | ------ |
+| Monsters' health +30% / +60% / +100%  | 1/2/3  |
+| Monsters' attack +30% / +60% / +100%  | 1/2/3  |
+| Half the time                         | 2      |
+| One cart: a faint fails               | 3      |
+| No supply box                         | 1      |
+| Frail: health capped at 50            | 2      |
+| Weary: stamina capped at half         | 1      |
+| Dull blade: a colour lower            | 2      |
+| Brittle blade: twice the wear         | 1      |
+| Deliver 50% more / twice as many      | 2/3    |
+| Hunted: monsters follow you           | 2      |
+| Unseen: being noticed fails           | 2      |
+| Frenzied: rage comes sooner / at once | 2/3    |
+| Break a part, or fail                 | 2      |
+| Quota: N gathers, or no pay           | 2      |
+| Butterfingers: a hit drops a find     | 2      |
+| No Flash: a flash bomb fails          | 2      |
+| No Traps: a trap fails                | 2      |
+| No combines: only what's crafted      | 2      |
+| Light pack: half the ammo             | 2      |
+| Jammed: a shot less a clip            | 2      |
+| No rapid fire, Crag or Clust          | 2      |
+| Solo: your Comrade stays home         | 1      |
+
+No combines closes the START menu's Combine, the only way to combine in a
+quest (HUD `+0x52D` open, `+0x57C` state 1 for an entry running, `+0x57D`
+the cursor, entry 1), the moment it opens, with the refused sound; the
+pouch is as it was. Gunners can't make ammo, nor Blademasters Max Potions,
+traps or flashes. It is offered on any quest.
+
+The three gunner pacts are for a bowgun (the hunter's `+0x4E9` is 6; a bow
+has no clip, and shoots from coatings), one of them a window (one group), and a pact
+whose hunter at the seal isn't a bowgunner pays nothing. A bowgun's shots are
+items in the pouch (96 Normal S Lv1 to 127 Armor S, bit `+0x55C` of the
+shot loaded); the pouch's copy the game uses in the quest is the hunter's
+(`+0x568`, as Lost pouch finds it), `+0x67D` is a clip's size, which the
+game sets from the weapon's shot table (`BGShotTable`) when the shot changes
+or the gun reloads, `+0x67C` the shots loaded, and `+0x646` what a reload
+takes from.
+
+- Light pack keeps the upper half of each stack of shots, in the save's
+  pouch, the hunter's copy and the HUD's, and puts the lower half in the item
+  box (what the box can't take stays). Offered with a stack of two or more.
+- Jammed holds the clip a shot short (at least one) every frame, and the
+  loaded shots to it. The game's own writes to the clip (a change of shot, a
+  reload) are told from Jammed's by their value: another one is the game's,
+  and loses its shot in turn. Offered with a clip of two or more.
+- No rapid fire, Crag or Clust turns off the weapon's rapid fire by zeroing
+  the flags of its entry in the game's rapid fire table (`{ u32 weapon ID, u32
+flags }`, to ID 999; EU 0x08979488, found from the sharpness table's address
+  like the extractor does), put back when the next quest starts. Crag S and
+  Clust S (items 105 to 110) go to the item box, and are taken out of the
+  pouch as they arrive (a supply box's); one loaded is emptied, with nothing
+  left to reload from. Offered with rapid fire on the weapon, or those shots
+  in the pouch.
 
 Solo keeps the Felyne Comrade home, both with Second Comrade: it's only
 offered with a Comrade along. The game updates and draws its units from a
@@ -71,12 +110,26 @@ monster that hasn't reached them in a minute and a half (an area it can't get
 into) leaves off until they change area. It isn't offered on a map that's only
 a camp and one area, nor against the fortress siege monsters.
 
+Frenzied makes every large monster that enrages do so sooner and stay enraged
+longer, as an elite's rage does (`monsters.md`, "Elite monsters"): its rage
+meter needs half (2) or a quarter (3) of its usual threshold, and the rage
+lasts half again (2) or twice (3) as long. Monsters that don't enrage are
+unchanged, and it's only offered where one is in the quest. With an elite, the
+lower threshold stands and the rage lengths multiply. No window holds two
+Frenzied.
+
 Unseen fails the quest, as time over does, the moment a large monster knows
 of the hunter, by sight or a hit. It's only offered where the quest is won
 without one: a delivery (not a gathering quest) or a slaying of other
 monsters, with a large monster about, starting in Base Camp, on a map of
 more than a camp and one area. No window holds it with Hunted, monsters'
 health or attack, or Capture or nothing.
+
+No Flash and No Traps fail the quest, as time over does, when the hunter
+throws a flash bomb (or a supply box's) or sets a pitfall or shock trap
+(or a supply box's): one fewer in the pouch than a frame before. They're only
+offered on a quest with a large monster, to a hunter carrying one, and no
+window holds either with Lost pouch.
 
 Break names a part of the monster to break; the hunt can't complete until
 it is, and a monster slain or captured with it whole fails the quest, as
@@ -99,7 +152,8 @@ everything but the quest's key items (the Paw Pass Ticket and Limited Paw
 Pass, Ballista S and Cannon S, and any item its objectives ask for), both
 the quest file's list, the kept items moved to its front, and the copy the
 game hands out (the save's reward box, all 32 slots, where EU 0x08851078
-copies the list when the quest loads); it isn't offered on
+copies the list when the quest loads); it isn't offered in High or G
+Rank (hunters there bring their own loadout), nor on
 the gathering quests or Treasure Hunting (quest type 16), whose tools come
 in the box, nor where the box holds only key items, nor where
 the game hands out supplies later (header +0x46, SupplyCond) and the box
@@ -186,6 +240,13 @@ the quest:
 
 Glass, Lost pouch and Exhausted fit a quest with gathering points and no
 large monster too; the others need one.
+
+A capture must stay possible. Capture or nothing, and Lost pouch on a quest
+with a capture goal (a kill fails it), add to the supply box (the game's copy
+in the save, after No supply box has emptied it) a trap each large monster
+takes, a Portable Shock Trap or a Supply Pitfall Trap or both, and 2
+Tranq Bombs for each different large monster. They stack onto what's there, up to 99,
+and go in a free slot; a full box gets nothing.
 
 Each pays an item of the rank's hardest grade, that many times what a hard
 pact gives (Rathalos Plate ×5 rather than ×1 for Glass, at most 99), and
