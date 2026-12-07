@@ -355,8 +355,11 @@ back without the beacon: a failed call leaves the game's own error and text). A
 refusal lasts only for its own try: the hall asks for the text once, about
 27 ms after the scan, and the blob forgets the refusal then, or at the latest
 once the net's teardown clears the failure byte, so a later try that fails
-before it scans shows the game's own error. (The game's online flag is no
-guide: it rises after the first try's scan and stays set after the walk-out.) The game's message window takes `\n` line
+before it scans shows the game's own error. (The game's online flag isn't
+used for this: it's set while the game is online and 0 again once the hunter
+walks out, in the hall and in the village, but forgetting the refusal when it
+went on lost the first try's refusal headless, so it doesn't mark where a try
+starts.) The game's message window takes `\n` line
 breaks. It takes the draw's name call too, adds " ●" to the name of a
 hall the scan found, and prints the legend under the last row. The window
 grows to x 64-416 and the columns move 8 further apart each way.

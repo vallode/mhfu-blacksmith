@@ -1221,9 +1221,9 @@ static void pad(u8 *ctrl) {
   u32 village = in_village(table);
   publish(table, village);
   /*
-   * The game has gone online (the Gathering Hall), set before its own net
-   * comes up or scans: the row forgets an earlier failure, even one long gone
-   * down, and the hall says how its own try went.
+   * The game is online (the Gathering Hall; 0 again once the hunter walks
+   * out, seen in the hall and the village): the row forgets an earlier
+   * failure, even one long gone down, and the hall says how its own try went.
    */
   hall_online = *rf_ghost_net && (*(u32 *)(*rf_ghost_net + ONLINE) & 1);
   if (hall_online) trouble = FINE;
