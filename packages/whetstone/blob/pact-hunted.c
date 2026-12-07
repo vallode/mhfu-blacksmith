@@ -61,6 +61,39 @@ static void hunt(u8 *m, u32 slot) {
   }
 }
 
+/*
+ * Frenzied: the rage meter fills sooner and the rage lasts longer, as an
+ * elite's does (elite.c): the species' threshold (from its game_task entry)
+ * is cut once, where the monster still holds the original, and the frames
+ * of rage left are stretched when it starts.
+ */
+static void frenzy(u8 *m, u32 slot) {
+  if (slot >= 32 || *(s16 *)(m + HP) <= 0) return;
+  if (rf_monster_is_new(slot)) frenzy_seen &= ~BIT(slot);
+  const u8 *rage = *(const u8 *const *)(rf_em_chunks + m[EM_ID] * CHUNK_BYTES + CHUNK_RAGE);
+  if (!rage) return;
+  /*
+   * Only ever lower it, from a value at most the species': an elite's cut
+   * (elite.c) may have come first, and the lower of the two stands.
+   */
+  const s16 needed = *(const s16 *)rage;
+  const s16 now = *(s16 *)(m + RAGE_NEEDED);
+  const s16 goal = (s16)(needed * frenzy_needs / 100);
+  if (needed > 0 && now <= needed && now > goal) *(s16 *)(m + RAGE_NEEDED) = goal;
+  const u32 on = (*(u32 *)(m + FLAGS) & ENRAGED) != 0;
+  /* A rage already under way when first seen isn't stretched: its start is unknown. */
+  if (on && (frenzy_seen & BIT(slot)) && !(frenzied & BIT(slot))) {
+    const s32 left = *(s16 *)(m + RAGE_LEFT);
+    if (left > 0) {
+      const s32 more = left * frenzy_longer / 100;
+      *(s16 *)(m + RAGE_LEFT) = (s16)(more > 0x7fff ? 0x7fff : more);
+    }
+  }
+  frenzy_seen |= BIT(slot);
+  if (on) frenzied |= BIT(slot);
+  else frenzied &= ~BIT(slot);
+}
+
 /* Why the quest is failing, on the notice strip. */
 static void say(const char *why) {
   notice = why;
@@ -123,6 +156,7 @@ static void boost(u8 *m, u32 slot, rf_boost *b) {
     if (breaking && !closing && !quest_seen[Q_STATE]) watch_break(m);
   }
   if (hunted && state == SEALED && quest_seen && !quest_seen[Q_STATE]) hunt(m, slot);
+  if (frenzy_needs && state == SEALED && quest_seen && !quest_seen[Q_STATE]) frenzy(m, slot);
   /* Not while the sealing shows: the clock is held then, and would be put back. */
   if (unseen && state == SEALED && !closing && quest_seen && !quest_seen[Q_STATE]) watch(m);
   /*

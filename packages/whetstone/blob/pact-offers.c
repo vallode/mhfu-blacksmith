@@ -226,6 +226,9 @@ static void forget(void) {
   hp_up = atk_up = frail = 0;
   hunted = 0;
   unseen = noticed = 0;
+  frenzy_needs = 0;
+  frenzy_longer = 0;
+  frenzied = frenzy_seen = 0;
   breaking = whole_for = 0;
   for (u32 k = 0; k < HUNT_SLOTS; k++) apart[k] = 0;
   weary = 0;

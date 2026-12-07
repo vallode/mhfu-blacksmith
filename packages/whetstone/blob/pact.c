@@ -258,6 +258,11 @@ __attribute__((weak)) extern const u8 rf_spawn_record[];
 #define CHUNK_BYTES 0x1d0
 #define CHUNK_ENGAGE 0x146 /* s16 */
 #define CHUNK_AWARE 0x148  /* s16 */
+#define CHUNK_RAGE 0x1ac   /* the species' rage parameters, or 0: s16 threshold first */
+#define RAGE_LEFT 0x56c    /* s16: frames of rage left */
+#define RAGE_NEEDED 0x570  /* s16: the rage meter's threshold */
+#define FLAGS 0x638        /* u32 */
+#define ENRAGED 0x20
 #define HUNTER_INDEX 0x1e6
 #define MAX_HUNTERS 4
 #define MAX_AREA 268 /* an area at or past this isn't one (0xFFFF between areas) */
@@ -309,6 +314,8 @@ enum {
   BREAK,
   QUOTA,
   FUMBLE,
+  FRENZY,
+  FRENZY2,
   NO_COMBINE,
   /* The jackpots: never drawn with the rest (new_quest). */
   GLASS,
@@ -338,6 +345,7 @@ enum {
 #define NEEDS_GATHER 2048 /* gathering points on the map: a delivery's or a gathering quest's (tie_gathered) */
 #define NEEDS_FIELD 4096  /* a large monster or gathering points: what the jackpots that fit any quest need */
 #define NEEDS_QUOTA 8192  /* points enough for a quota of at least QUOTA_LEAST */
+#define NEEDS_RAGE 16384  /* a large monster of a species that enrages */
 /*
  * The jackpot: about one window in JACKPOT_ODDS, on a quest with a large
  * monster, its last pact is one of the jackpots, which pay far more than
@@ -377,6 +385,8 @@ static const struct {
     {"", 2, 11, NEEDS_BREAK}, /* named for its part (penalty_name) */
     {"Quota: gathers, or no pay", 2, 12, NEEDS_QUOTA}, /* put_penalty() writes the number in */
     {"Butterfingers: a hit drops a find", 2, 13, NEEDS_GATHER},
+    {"Frenzied: rage comes sooner", 2, 15, NEEDS_RAGE},
+    {"Frenzied: rage comes at once", 3, 15, NEEDS_RAGE},
     {"No combines: only what's crafted", 2, 14, 0},
     {"Glass: 1 health, a faint fails", JACKPOT_WEIGHT, 8, NEEDS_FIELD},
     {"Exhausted: a quarter stamina", JACKPOT_WEIGHT, 8, NEEDS_FIELD},
@@ -518,6 +528,11 @@ static u8 *save;
 static u8 hp_up, atk_up, frail;
 static u8 hunted;
 static u8 unseen;
+/* Frenzied: the percent of its rage meter's threshold a monster needs, and of its rage's length it keeps (0: off). */
+static u8 frenzy_needs;
+static u16 frenzy_longer;
+static u32 frenzied;   /* per monster slot: it was enraged last frame */
+static u32 frenzy_seen; /* per monster slot: frenzy() has looked at it */
 /* Hunted, per monster slot: the hunter's area it's after, and the frames it's been apart from them. */
 static u16 sought[HUNT_SLOTS], apart[HUNT_SLOTS];
 static u8 noticed;       /* frames left of the notice of why the quest is failing */
