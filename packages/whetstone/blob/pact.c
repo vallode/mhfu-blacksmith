@@ -77,6 +77,14 @@ extern const u32 rf_pact_level_fn[];
  */
 extern const u32 rf_pact_free_slot_fn[];
 /*
+ * Made per disc (src/patches/pact.ts, findRapidFire): the address of the
+ * game's rapid fire table, { u32 weapon ID, u32 flags } up to an ID of 999,
+ * or 0 where it wasn't found (then No rapid fire leaves rapid fire be).
+ */
+extern const u32 rf_pact_rapid_fire[];
+#define RAPID_END 999
+#define RAPID_ENTRIES 354
+/*
  * Made per disc (src/patches/pact.ts, pactFeature): the EBOOT's
  * quest_cleared(save, id), 1 when the quest is cleared; 0 where it wasn't
  * found (then every quest offers pacts).
@@ -227,6 +235,16 @@ __attribute__((weak)) extern const u8 rf_spawn_record[];
 #define STAMINA_MAX 0x62e
 #define WEAPON_KIND 0x4e9 /* u8: the equipped weapon's box type, 5 melee */
 #define MELEE 5
+#define BOWGUN 6          /* the same byte for a bowgun; a bow is another */
+#define WEAPON_ID 0x4ea   /* u16: the equipped weapon's ID in its class (the rapid fire table's key) */
+#define SHOT 0x55c        /* u8: the loaded shot, a ShotCoat bit: item SHOT_ITEM + it */
+#define RESERVE 0x646     /* s16: what the game counts of that shot to reload from */
+#define LOADED 0x67c      /* u8: shots in the gun */
+#define CLIP 0x67d        /* u8: how many a clip holds, set from the weapon's shot table */
+#define SHOT_ITEM 96      /* Normal S Lv1; the 32 shots follow, to Armor S (127) */
+#define SHOT_ITEMS 32
+#define CRAG_FIRST 9      /* Crag S Lv1..3, Clust S Lv1..3 are bits 9 to 14 */
+#define CLUST_LAST 14
 #define SHARPNESS 0x10f2     /* s16: what's left; a hit's wear takes some off (game_task's sharpen) */
 #define SHARPNESS_MAX 0x60c  /* s16: the bar's length; set at the quest's start and after a cart */
 
@@ -310,6 +328,9 @@ enum {
   FRENZY,
   FRENZY2,
   NO_COMBINE,
+  LIGHT_PACK,
+  JAMMED,
+  NO_SHOTS,
   /* The jackpots: never drawn with the rest (new_quest). */
   GLASS,
   EXHAUSTED,
@@ -339,6 +360,10 @@ enum {
 #define NEEDS_FIELD 4096  /* a large monster or gathering points: what the jackpots that fit any quest need */
 #define NEEDS_QUOTA 8192  /* points enough for a quota of at least QUOTA_LEAST */
 #define NEEDS_RAGE 16384  /* a large monster of a species that enrages */
+/* A bowgunner (u32 from here on; the hunter's weapon kind is 6). */
+#define NEEDS_CLIP 0x10000  /* a clip of more than one shot loaded */
+#define NEEDS_AMMO 0x20000  /* shots in the pouch, and the hunter's copy of it found, a stack of two or more */
+#define NEEDS_SHOTS 0x40000 /* a weapon with rapid fire, or Crag or Clust S in the pouch */
 /*
  * The jackpot: about one window in JACKPOT_ODDS, on a quest with a large
  * monster, its last pact is one of the jackpots, which pay far more than
@@ -356,7 +381,7 @@ static const struct {
   const char *name;
   u8 weight;
   u8 group; /* one penalty per group in an offer */
-  u16 needs;
+  u32 needs;
 } penalty[PENALTIES] = {
     {"Monsters' health +30%", 1, 0, NEEDS_LARGE},
     {"Monsters' health +60%", 2, 0, NEEDS_LARGE},
@@ -381,6 +406,9 @@ static const struct {
     {"Frenzied: rage comes sooner", 2, 15, NEEDS_RAGE},
     {"Frenzied: rage comes at once", 3, 15, NEEDS_RAGE},
     {"No combines: only what's crafted", 2, 14, 0},
+    {"Light pack: half the ammo", 2, 16, NEEDS_AMMO},
+    {"Jammed: a shot less a clip", 2, 16, NEEDS_CLIP},
+    {"No rapid fire, Crag or Clust", 2, 16, NEEDS_SHOTS},
     {"Glass: 1 health, a faint fails", JACKPOT_WEIGHT, 8, NEEDS_FIELD},
     {"Exhausted: a quarter stamina", JACKPOT_WEIGHT, 8, NEEDS_FIELD},
     {"Bleeding: health drains to 1", JACKPOT_WEIGHT, 8, NEEDS_LARGE},
@@ -496,7 +524,7 @@ static u8 state;
 static u8 settle;
 static u8 band;  /* the quest's rank: 0 Low, 1 High, 2 G */
 static u8 level; /* the rarities a piece may have for the quest's stars (rf_pact_levels) */
-static u16 kinds; /* what the quest has (NEEDS_*) */
+static u32 kinds; /* what the quest has (NEEDS_*) */
 static u8 room;          /* draws the main reward table can still take */
 static u8 *rewards_main; /* that table, found when the offers were made */
 static rf_offer offer[OFFERS];
@@ -544,6 +572,10 @@ static u8 whole_for; /* frames its monster has been down with the part whole */
  */
 #define MAX_POINTS 192 /* a quest's gathering points, the most kept (tie_gathered) */
 static u8 quota_on, quota_judged, fumble, no_combine;
+static u8 jammed, jam_clip;   /* Jammed; the clip it set, to tell the game's own writes */
+static u8 no_shots, shots_bar; /* No rapid fire, Crag or Clust; the HUD's copy of the pouch is found too */
+static u32 *rapid_at;         /* the flags of the table's entry for the hunter's weapon, zeroed, */
+static u32 rapid_was;         /* and what they were */
 static u16 gathers;
 static u8 counts_seen[MAX_POINTS]; /* each point's gathers left, last frame */
 static s16 hp_seen;               /* the hunter's health last frame; -1 not yet read */
@@ -987,6 +1019,32 @@ static u32 pouch_items(void) {
 /* The filled slots the HUD's copy must match for Lost pouch to change it. */
 #define BAR_MATCH 3
 
+static int is_shot(u32 item) { return item >= SHOT_ITEM && item < SHOT_ITEM + SHOT_ITEMS; }
+static int is_crag_clust(u32 item) { return item >= SHOT_ITEM + CRAG_FIRST && item <= SHOT_ITEM + CLUST_LAST; }
+static int bowgun(u8 *hunter) { return hunter && hunter[WEAPON_KIND] == BOWGUN; }
+
+/* The flags of the rapid fire table's entry for the hunter's weapon, where it has one that does something. */
+static u32 *rapid_flags(u8 *hunter) {
+  u32 *e = (u32 *)rf_pact_rapid_fire[0];
+  if (!e) return 0;
+  const u32 id = *(u16 *)(hunter + WEAPON_ID);
+  for (u32 k = 0; k < RAPID_ENTRIES && e[0] != RAPID_END; k++, e += 2) {
+    if (e[0] == id) return e[1] ? e + 1 : 0;
+  }
+  return 0;
+}
+
+/* Whether the save's pouch holds shots to halve (a stack of two or more), and Crag or Clust S. */
+static void pouch_shots(u32 *halvable, u32 *spread) {
+  const u16 *p = (const u16 *)(save + SAVE_POUCH);
+  *halvable = *spread = 0;
+  for (u32 k = 0; k < POUCH_SLOTS * 2; k += 2) {
+    if (!p[k + 1]) continue;
+    *halvable |= is_shot(p[k]) && p[k + 1] > 1;
+    *spread |= is_crag_clust(p[k]);
+  }
+}
+
 static u32 rank_band(u8 *header);
 static u32 kinds_of(u8 *header) {
   u32 k = NEEDS_TIME;
@@ -1356,6 +1414,9 @@ static void forget(void) {
   sealed = counted = 0;
   winded = down = 0;
   quota_on = quota_judged = fumble = no_combine = 0;
+  jammed = jam_clip = no_shots = shots_bar = 0;
+  if (rapid_at) *rapid_at = rapid_was; /* the game's table is its own again */
+  rapid_at = 0;
   gathers = 0;
   hp_seen = -1;
   fumble_wait = 0;
@@ -1404,7 +1465,7 @@ static void new_quest(u8 *q, u8 *header) {
   level = rf_pact_levels[band * LEVEL_STARS + stars];
   tie_quest(header);
   find_had();
-  kinds = (u16)kinds_of(header);
+  kinds = kinds_of(header);
   u8 *hunter = *(u8 **)(q + HUD_HUNTER);
   /* Not where the hunter can't be read yet: sealed, it would pay with the pouch kept. */
   if (valid(hunter) && save && pouch_items() && live_pouch(hunter)) kinds |= NEEDS_POUCH;
@@ -1415,6 +1476,13 @@ static void new_quest(u8 *q, u8 *header) {
     if (best) kinds |= NEEDS_BLADE;
     /* Dull blade only where the best colour is a fair share of the bar, so it costs something. */
     if (best && (max - top_below(hunter, best)) * DULL_SHARE >= max) kinds |= NEEDS_TOP;
+  }
+  if (valid(hunter) && bowgun(hunter)) {
+    if (hunter[CLIP] > 1) kinds |= NEEDS_CLIP;
+    u32 halvable = 0, spread = 0;
+    if (save && live_pouch(hunter)) pouch_shots(&halvable, &spread);
+    if (halvable) kinds |= NEEDS_AMMO;
+    if (spread || rapid_flags(hunter)) kinds |= NEEDS_SHOTS;
   }
   if (find_break(q)) kinds |= NEEDS_BREAK;
   rewards_main = main_table(q);
@@ -2102,6 +2170,94 @@ static void cap_edge(u8 *hunter, u32 below) {
   edge_capped = 1;
 }
 
+/*
+ * The gunner pacts. A bowgun's shots are items in the pouch (SHOT_ITEM on),
+ * read from the hunter's copy of it (HUNTER_POUCH), and its clip is the
+ * hunter's CLIP, which the game sets from the weapon's shot table whenever
+ * the shot changes or the gun reloads.
+ */
+
+/* The HUD's copy of the pouch where it holds what the save's does (Lost pouch's rule), else 0. */
+static u16 *bar_copy(u8 *q) {
+  u16 *bar = (u16 *)(q + HUD_POUCH);
+  return pouch_items() >= BAR_MATCH && same_pouch(bar) ? bar : 0;
+}
+
+/*
+ * Light pack: each stack of shots keeps its upper half; the lower half goes
+ * to the item box (what the box has no room for stays). The save's pouch,
+ * the hunter's copy and the HUD's all hold the result.
+ */
+static void light_pack(u8 *q, u8 *hunter) {
+  u16 *live = live_pouch(hunter); /* there: seal() checked */
+  u16 *bar = bar_copy(q);
+  u16 *pouch = (u16 *)(save + SAVE_POUCH);
+  for (u32 k = 0; k < POUCH_SLOTS * 2; k += 2) {
+    if (!is_shot(pouch[k]) || pouch[k + 1] < 2) continue;
+    const u16 half = (u16)(pouch[k + 1] / 2);
+    u16 away[2] = {pouch[k], half};
+    stash(away);
+    pouch[k + 1] = (u16)(pouch[k + 1] - (half - away[1]));
+    live[k] = pouch[k], live[k + 1] = pouch[k + 1];
+    if (bar) bar[k] = pouch[k], bar[k + 1] = pouch[k + 1];
+  }
+}
+
+/* The pouch `p`'s Crag and Clust S, gone. */
+static void drop_spread(u16 *p) {
+  for (u32 k = 0; k < POUCH_SLOTS * 2; k += 2) {
+    if (is_crag_clust(p[k])) p[k] = p[k + 1] = 0;
+  }
+}
+
+/* No rapid fire, Crag or Clust: the weapon's rapid fire off, and those shots to the item box. */
+static void no_shots_seal(u8 *q, u8 *hunter) {
+  u16 *live = live_pouch(hunter);
+  u16 *bar = bar_copy(q);
+  shots_bar = bar != 0;
+  u16 *pouch = (u16 *)(save + SAVE_POUCH);
+  for (u32 k = 0; k < POUCH_SLOTS * 2; k += 2) {
+    if (!is_crag_clust(pouch[k])) continue;
+    if (pouch[k + 1]) stash(pouch + k);
+    else pouch[k] = 0;
+    live[k] = pouch[k], live[k + 1] = pouch[k + 1];
+    if (bar) bar[k] = pouch[k], bar[k + 1] = pouch[k + 1];
+  }
+  u32 *flags = rapid_at ? 0 : rapid_flags(hunter);
+  if (flags) {
+    rapid_at = flags;
+    rapid_was = *flags;
+    *flags = 0;
+  }
+  no_shots = 1;
+}
+
+/* Each frame: what's picked up or handed out is gone, and so is a loaded Crag or Clust S. */
+static void no_shots_frame(u8 *q, u8 *hunter) {
+  if (!bowgun(hunter)) return;
+  drop_spread((u16 *)(save + SAVE_POUCH));
+  drop_spread((u16 *)(hunter + HUNTER_POUCH));
+  if (shots_bar) drop_spread((u16 *)(q + HUD_POUCH));
+  if (hunter[SHOT] >= CRAG_FIRST && hunter[SHOT] <= CLUST_LAST) {
+    hunter[LOADED] = 0;
+    *(s16 *)(hunter + RESERVE) = 0;
+  }
+}
+
+/*
+ * Jammed: the clip one shot short, down to one. The game sets the clip when
+ * the shot changes and at a reload, so a value other than the one set here
+ * is the game's, and loses a shot in its turn.
+ */
+static void jam_frame(u8 *hunter) {
+  if (!bowgun(hunter)) return;
+  if (hunter[CLIP] != jam_clip) {
+    jam_clip = hunter[CLIP] > 1 ? (u8)(hunter[CLIP] - 1) : 1;
+    hunter[CLIP] = jam_clip;
+  }
+  if (hunter[LOADED] > hunter[CLIP]) hunter[LOADED] = hunter[CLIP];
+}
+
 /* A blade pact's penalty, on a hunter that can be read. */
 static void blade_penalty(u8 *hunter, u32 p) {
   if (!blade(hunter)) return;
@@ -2131,6 +2287,11 @@ static void seal(u8 *q) {
     if ((penalty[offer[k].penalty].needs & NEEDS_BLADE) && hunter && !blade(hunter)) continue;
     /* Nor Lost pouch's, where the pouch the game uses isn't the one that was offered for. */
     if (offer[k].penalty == LOST_POUCH && !live_pouch(hunter)) continue;
+    /* The gunner pacts on a hunter who isn't a bowgunner: neither. Light pack and No rapid fire need the hunter's pouch. */
+    if (offer[k].penalty == LIGHT_PACK || offer[k].penalty == JAMMED || offer[k].penalty == NO_SHOTS) {
+      if (hunter && !bowgun(hunter)) continue;
+      if (offer[k].penalty != JAMMED && !live_pouch(hunter)) continue;
+    }
     /* Nor Break's, where the goal it would take is no longer free. */
     if (offer[k].penalty == BREAK && *(u32 *)(q + Q_GOALS_LEFT + 8)) continue;
     sealed |= (u8)(1u << k);
@@ -2191,6 +2352,9 @@ static void seal(u8 *q) {
       break;
     case FUMBLE: fumble = 1; break;
     case NO_COMBINE: no_combine = 1; break;
+    case LIGHT_PACK: light_pack(q, hunter); break;
+    case JAMMED: jammed = 1; break;
+    case NO_SHOTS: no_shots_seal(q, hunter); break;
     case GLASS: one_cart = 1; break;
     case EXHAUSTED: {
       if (!hunter) break;
@@ -2340,6 +2504,8 @@ static void keep(u8 *q) {
     clamp(hunter, HP, 50);
     clamp(hunter, HP_RED, 50);
   }
+  if (jammed) jam_frame(hunter);
+  if (no_shots && save && !q[Q_STATE]) no_shots_frame(q, hunter);
   if (weary) {
     clamp(hunter, STAMINA_MAX, weary);
     clamp(hunter, STAMINA, weary);
