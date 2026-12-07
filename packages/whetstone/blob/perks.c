@@ -123,6 +123,8 @@ typedef struct {
 typedef struct {
   const char *name;
   u16 entry;
+  gate_t reveal; /* under fog until this gate is met (G_NONE: none)... */
+  s16 perk;      /* ...and this perk is owned (-1: none) */
 } region_t;
 typedef struct {
   s8 x, y;
@@ -367,6 +369,20 @@ static int nerve_covers(u32 species) {
 /* The design board's disc (a test build: src/patches/perks.ts): 2, else 1. */
 static int board_disc(void) { return (u32)rf_perks_board == 2; }
 static int for_sale(u32 p) { return built(p) || board_disc(); }
+/*
+ * Fog of war: a region with a reveal (regions[].reveal and .perk, in perks-chart.h) is hidden under
+ * fog until it's met. fog[r] is 255 while it hides, then the fog thinning out, 0 gone. The
+ * fog lifting is kept in the save (regions_seen), so it stays lifted; a fogged region's perks
+ * aren't shown: no land, marks, seals or routes, the cursor doesn't stop on them and the island
+ * list leaves it out.
+ */
+#define FOG 255
+#define NO_REGION 0xff
+static u8 fog[REGIONS];
+static u8 reveal_wait; /* frames until the next region's fog lifts */
+static int fogged(u32 r) { return r != NO_REGION && fog[r] == FOG; }
+/* Whether the chart shows perk `p`. */
+static int shown(u32 p) { return pact_shown(p) && !fogged(perk_region[p]); }
 static u32 owned_count(void) {
   u32 n = 0;
   for (u32 p = 1; p < PERKS; p++) n += owned(p);
@@ -728,16 +744,19 @@ static s32 seal_drawn(u32 p) {
 
 /* A fill clipped to the sheet. */
 static u8 unclipped; /* drawing the panel, a note or a slip: the whole sheet */
-static void clipped(u8 *hud, s32 x, s32 y, s32 w, s32 h, u32 r, u32 g, u32 b) {
+static void clipped_a(u8 *hud, s32 x, s32 y, s32 w, s32 h, u32 r, u32 g, u32 b, u32 a) {
   if (unclipped) {
-    if (w > 0 && h > 0) fill(hud, x, y, (u32)w, (u32)h, r, g, b, 0xff);
+    if (w > 0 && h > 0) fill(hud, x, y, (u32)w, (u32)h, r, g, b, a);
     return;
   }
   if (x < CX0) w -= CX0 - x, x = CX0;
   if (y < CY0) h -= CY0 - y, y = CY0;
   if (x + w > CX1) w = CX1 - x;
   if (y + h > CY1) h = CY1 - y;
-  if (w > 0 && h > 0) fill(hud, x, y, (u32)w, (u32)h, r, g, b, 0xff);
+  if (w > 0 && h > 0) fill(hud, x, y, (u32)w, (u32)h, r, g, b, a);
+}
+static void clipped(u8 *hud, s32 x, s32 y, s32 w, s32 h, u32 r, u32 g, u32 b) {
+  clipped_a(hud, x, y, w, h, r, g, b, 0xff);
 }
 /* Does the box (centre, half sizes) reach the sheet? */
 static int near(s32 x, s32 y, s32 hw, s32 hh) {
@@ -766,6 +785,7 @@ static void octagon(u8 *hud, s32 x, s32 y, s32 s, u32 r, u32 g, u32 b) { blob(hu
  * zoomed out, the coast and land only, from a quarter as plain shapes. */
 #define BLOBS (sizeof blobs / sizeof blobs[0])
 #define INLAND 7 /* how far in from the coast the inland tone starts */
+static u8 blob_region[BLOBS]; /* each piece of land's region (fog_assign) */
 static void land(u8 *hud) {
   /* How far out each ring is; the shore's colour is the sea's, the others the island's style. */
   static const s8 rings[4] = {5, 1, 0, -INLAND};
@@ -777,6 +797,7 @@ static void land(u8 *hud) {
     for (u32 k = 0; k < BLOBS; k++) {
       const u8 *c = r ? land_styles[blobs[k].style][r - 1] : shore;
       if (k >= PACT_BLOBS_FIRST && !pact_on()) break;
+      if (fogged(blob_region[k])) continue;
       const s32 x = screen_x(blobs[k].x), y = screen_y(blobs[k].y);
       const s32 w = scaled(blobs[k].w), h = scaled(blobs[k].h);
       if (!near(x, y, w / 2 + 6, h / 2 + 6)) continue;
@@ -831,14 +852,188 @@ static char *digits(char *buf, u32 n) {
 }
 
 /* The marks, at full size only. */
+static u8 mark_region[MARKS];
 static void land_marks(u8 *hud) {
   if (chart_detail() != FULL) return;
   for (u32 k = 0; k < MARKS; k++) {
     if (k >= PACT_MARKS_FIRST && !pact_on()) break;
+    if (fogged(mark_region[k])) continue;
     const s32 x = screen_x(marks[k].x), y = screen_y(marks[k].y), r = sprites[marks[k].sprite].r;
     if (near(x, y, r, r)) sprite(hud, x, y, marks[k].sprite);
   }
 }
+
+/*
+ * Fog of war's drawing. Each piece of land and mark belongs to a region: land to the region of
+ * its nearest perk, a mark to its nearest perk's if one's within MARK_REACH, else it's at sea.
+ * Worked out once, as the chart first opens, together with each region's box.
+ */
+#define MARK_REACH 120
+static s16 fog_box[REGIONS][4]; /* x0, y0, x1, y1 on the chart */
+/* Each region's fog is clouds, one in each cell of a grid over it that holds a perk or a piece of
+ * land: its cell size grows until there are no more than FOG_PUFFS. */
+#define FOG_PUFFS 32
+static s16 fog_at[REGIONS][FOG_PUFFS][2];
+static u8 fog_n[REGIONS];
+static u8 fog_cell[REGIONS];
+static u8 fog_ready;
+static void fog_grow(u32 r, s32 x0, s32 y0, s32 x1, s32 y1) {
+  s16 *b = fog_box[r];
+  if (x0 < b[0]) b[0] = (s16)x0;
+  if (y0 < b[1]) b[1] = (s16)y0;
+  if (x1 > b[2]) b[2] = (s16)x1;
+  if (y1 > b[3]) b[3] = (s16)y1;
+}
+static u32 nearest_perk(s32 x, s32 y, u32 *dist) {
+  u32 best = 0, best_d = 0xffffffff;
+  for (u32 q = 0; q < PERKS; q++) {
+    const s32 dx = perks[q].x - x, dy = perks[q].y - y;
+    const u32 d = (u32)(dx * dx + dy * dy);
+    if (d < best_d) best = q, best_d = d;
+  }
+  *dist = best_d;
+  return best;
+}
+static void fog_assign(void) {
+  if (fog_ready) return;
+  fog_ready = 1;
+  for (u32 r = 0; r < REGIONS; r++) fog_box[r][0] = fog_box[r][1] = 32767, fog_box[r][2] = fog_box[r][3] = -32768;
+  for (u32 q = 0; q < PERKS; q++) fog_grow(perk_region[q], perks[q].x - 16, perks[q].y - 16, perks[q].x + 16, perks[q].y + 16);
+  for (u32 k = 0; k < BLOBS; k++) {
+    u32 d;
+    const u32 r = perk_region[nearest_perk(blobs[k].x, blobs[k].y, &d)];
+    blob_region[k] = (u8)r;
+    fog_grow(r, blobs[k].x - blobs[k].w / 2, blobs[k].y - blobs[k].h / 2, blobs[k].x + blobs[k].w / 2,
+             blobs[k].y + blobs[k].h / 2);
+  }
+  for (u32 k = 0; k < MARKS; k++) {
+    u32 d;
+    const u32 q = nearest_perk(marks[k].x, marks[k].y, &d);
+    mark_region[k] = d <= MARK_REACH * MARK_REACH ? perk_region[q] : NO_REGION;
+  }
+  for (u32 r = 0; r < REGIONS; r++) {
+    const s32 x0 = fog_box[r][0], y0 = fog_box[r][1], w = fog_box[r][2] - x0 + 1, h = fog_box[r][3] - y0 + 1;
+    if (w <= 0 || h <= 0) continue;
+    static u8 occ[24 * 24];
+    s32 c = 40, cols = 0;
+    for (;; c += 10) {
+      cols = (w + c - 1) / c;
+      const s32 rows = (h + c - 1) / c;
+      if (cols > 24 || rows > 24) continue;
+      for (s32 k = 0; k < cols * rows; k++) occ[k] = 0;
+      u32 n = 0;
+      for (u32 q = 0; q < PERKS; q++) {
+        if (perk_region[q] != r) continue;
+        const s32 k = (perks[q].y - y0) / c * cols + (perks[q].x - x0) / c;
+        n += !occ[k], occ[k] = 1;
+      }
+      for (u32 k = 0; k < BLOBS; k++) {
+        if (blob_region[k] != r) continue;
+        const s32 i = (blobs[k].y - y0) / c * cols + (blobs[k].x - x0) / c;
+        if (i >= 0 && i < cols * rows) n += !occ[i], occ[i] = 1;
+      }
+      if (n <= FOG_PUFFS || c >= 200) break;
+    }
+    const s32 rows = (h + c - 1) / c;
+    for (s32 k = 0; k < cols * rows && fog_n[r] < FOG_PUFFS; k++) {
+      if (!occ[k]) continue;
+      fog_at[r][fog_n[r]][0] = (s16)(x0 + k % cols * c + c / 2);
+      fog_at[r][fog_n[r]][1] = (s16)(y0 + k / cols * c + c / 2);
+      fog_n[r]++;
+    }
+    fog_cell[r] = (u8)c;
+  }
+}
+
+/* A triangle wave about 0, `amp` either way, over 128 ticks: the fog's slow drift. */
+static s32 drift(u32 t, s32 amp) {
+  t &= 127;
+  return ((s32)(t < 64 ? t : 128 - t) - 32) * amp / 32;
+}
+static u32 mix(u32 a) {
+  a ^= a >> 15, a *= 0x2c1b3c6du, a ^= a >> 12, a *= 0x297a2d39u, a ^= a >> 15;
+  return a;
+}
+/* A cloud: a round shape in overlapping rects, so it thickens to its middle. */
+static void cloud(u8 *hud, s32 x, s32 y, s32 w, s32 h, u32 r, u32 g, u32 b, u32 a) {
+  x -= w / 2, y -= h / 2;
+  if (chart_detail() == LOW) {
+    clipped_a(hud, x, y, w, h, r, g, b, a);
+    return;
+  }
+  const s32 c = w / 3; /* a round shape in four steps, thickest in the middle */
+  clipped_a(hud, x + c, y, w - 2 * c, h, r, g, b, a);
+  clipped_a(hud, x + c * 2 / 3, y + c / 3, w - c * 4 / 3, h - c * 2 / 3, r, g, b, a);
+  clipped_a(hud, x + c / 3, y + c * 2 / 3, w - c * 2 / 3, h - c * 4 / 3, r, g, b, a);
+  clipped_a(hud, x, y + c, w, h - 2 * c, r, g, b, a);
+}
+/* A little map drawing in the fog, in ink: a coast, hills, waves, a ship, a "?". */
+static void doodle(u8 *hud, s32 x, s32 y, u32 kind, u32 a) {
+  const u32 r = 0x7a, g = 0x5a, b = 0x38;
+  switch (kind) {
+    case 0:
+      for (s32 j = 0; j < 6; j++) clipped_a(hud, x + j * 3 - 7, y + (j - 2) * (j - 3) / 2, 2, 2, r, g, b, a);
+      break;
+    case 1:
+      clipped_a(hud, x, y - 3, 1, 1, r, g, b, a);
+      clipped_a(hud, x - 1, y - 2, 3, 1, r, g, b, a);
+      clipped_a(hud, x - 2, y - 1, 5, 1, r, g, b, a);
+      clipped_a(hud, x + 5, y - 1, 1, 1, r, g, b, a);
+      clipped_a(hud, x + 4, y, 3, 1, r, g, b, a);
+      clipped_a(hud, x + 3, y + 1, 5, 1, r, g, b, a);
+      break;
+    case 2:
+      for (s32 j = 0; j < 2; j++) {
+        clipped_a(hud, x - 5 + j * 3, y + j * 4, 3, 1, r, g, b, a);
+        clipped_a(hud, x - 2 + j * 3, y + j * 4 - 1, 3, 1, r, g, b, a);
+        clipped_a(hud, x + 1 + j * 3, y + j * 4, 3, 1, r, g, b, a);
+      }
+      break;
+    case 3:
+      clipped_a(hud, x - 4, y + 3, 9, 2, r, g, b, a);
+      clipped_a(hud, x, y - 5, 1, 8, r, g, b, a);
+      clipped_a(hud, x + 2, y - 4, 3, 5, r, g, b, a);
+      break;
+    default:
+      clipped_a(hud, x - 2, y - 5, 5, 1, r, g, b, a);
+      clipped_a(hud, x + 2, y - 4, 1, 3, r, g, b, a);
+      clipped_a(hud, x, y - 1, 3, 1, r, g, b, a);
+      clipped_a(hud, x, y, 1, 2, r, g, b, a);
+      clipped_a(hud, x, y + 4, 1, 1, r, g, b, a);
+  }
+}
+/* Each region's fog: its clouds, drifting, each a thick core in a thinner body, and the drawings. */
+#define FOG_DOODLES 6
+static void fog_draw(u8 *hud) {
+  for (u32 r = 1; r < REGIONS; r++) {
+    if (!fog[r] || !fog_n[r]) continue;
+    const u32 a = fog[r];
+    const s32 cx = screen_x((fog_box[r][0] + fog_box[r][2]) / 2), cy = screen_y((fog_box[r][1] + fog_box[r][3]) / 2);
+    if (!near(cx, cy, scaled(fog_box[r][2] - fog_box[r][0]) / 2 + 16, scaled(fog_box[r][3] - fog_box[r][1]) / 2 + 16)) continue;
+    const s32 c = fog_cell[r];
+    for (int pass = 0; pass < 2; pass++) {
+      u32 doodles = 0;
+      for (u32 j = 0; j < fog_n[r]; j++) {
+        /* Each cloud off its cell's middle, and its own size, so the grid doesn't show. */
+        const u32 k = mix(j + r * 131);
+        const s32 jx = ((s32)(k & 31) - 16) * c / 64, jy = ((s32)((k >> 5) & 31) - 16) * c / 64;
+        const s32 ox = scaled(drift(now / 3 + j * 17, 6)), oy = scaled(drift(now / 4 + j * 29 + 40, 4));
+        const s32 x = screen_x(fog_at[r][j][0] + jx), y = screen_y(fog_at[r][j][1] + jy);
+        const s32 w = scaled(c) * (12 + (s32)((k >> 10) & 7)) / 14;
+        if (!near(x, y, w, w)) continue;
+        if (pass == 0) {
+          cloud(hud, x + ox, y + oy, w * 16 / 10, w * 16 / 10, 0xc8, 0xcc, 0xd0, 0x70 * a / 255);
+          cloud(hud, x - ox, y - oy, w * 11 / 10, w * 11 / 10, 0xe6, 0xe8, 0xe6, 0x58 * a / 255);
+        } else if (chart_detail() == FULL && j % 4 == 3 && doodles < FOG_DOODLES) {
+          const u32 h32 = mix(j + r * 977);
+          doodle(hud, x + (s32)(h32 & 15) - 8, y + (s32)((h32 >> 4) & 15) - 8, (h32 >> 8) % 5, 0x6a * a / 255);
+          doodles++;
+        }
+      }
+    }
+  }
+}
+
 
 static u32 isqrt(u32 n) {
   u32 r = 0;
@@ -1042,6 +1237,14 @@ static void extent(void) {
     if (perks[p].x > hi_x) hi_x = perks[p].x;
     if (perks[p].y < lo_y) lo_y = perks[p].y;
     if (perks[p].y > hi_y) hi_y = perks[p].y;
+  }
+  /* The fog's too, so it shows at the chart's edge. */
+  for (u32 r = 0; r < REGIONS; r++) {
+    if (!fogged(r) || fog_box[r][0] > fog_box[r][2]) continue;
+    if (fog_box[r][0] < lo_x) lo_x = fog_box[r][0];
+    if (fog_box[r][2] > hi_x) hi_x = fog_box[r][2];
+    if (fog_box[r][1] < lo_y) lo_y = fog_box[r][1];
+    if (fog_box[r][3] > hi_y) hi_y = fog_box[r][3];
   }
 }
 /* How big a seal is to the cursor: as drawn, but the Guild Hall's pennant zoomed out only as big
@@ -1311,6 +1514,49 @@ static void island_list(u8 *hud) {
   }
 }
 
+/* The fog as the chart opens: a region is clear when it has no reveal, its fog has lifted before (or
+ * a perk in it is owned: a save from before the fog), or this is the design board's disc. */
+static int reveal_met(u32 r) {
+  const region_t *g = &regions[r];
+  return gate_met(&g->reveal) && (g->perk < 0 || owned((u32)g->perk));
+}
+static void fog_open(void) {
+  fog_assign();
+  u8 kept[REGIONS] = {0};
+  for (u32 q = 1; q < PERKS; q++) kept[perk_region[q]] |= (u8)owned(q);
+  for (u32 r = 0; r < REGIONS; r++) {
+    const region_t *g = &regions[r];
+    const int none = g->reveal.kind == G_NONE && g->perk < 0;
+    const int clear = none || board_disc() || !gate_on() || kept[r] || (data->regions_seen >> r) & 1;
+    if (clear && !none) data->regions_seen |= (u16)(1u << r);
+    fog[r] = clear ? 0 : FOG;
+  }
+  reveal_wait = 30;
+}
+/* Each frame: the fog thinning where it's lifting, and the next region whose reveal is met: its fog
+ * lifts, with a sound, and the view glides there. */
+#define SOUND_FOG SOUND_BOUGHT
+static void fog_step(void) {
+  for (u32 r = 0; r < REGIONS; r++) {
+    if (fog[r] && fog[r] != FOG) fog[r] = fog[r] > 6 ? (u8)(fog[r] - 6) : 0;
+  }
+  if (reveal_wait) {
+    reveal_wait--;
+    return;
+  }
+  if (slip || listing) return;
+  for (u32 r = 0; r < REGIONS; r++) {
+    if (fog[r] != FOG || !reveal_met(r)) continue;
+    data->regions_seen |= (u16)(1u << r);
+    fog[r] = FOG - 1;
+    sound(SOUND_FOG);
+    cursor = regions[r].entry;
+    jumped = refocus = 1;
+    reveal_wait = 120;
+    return;
+  }
+}
+
 static void tree(u8 *hud, int opened) {
   u8 *printer = *rf_printer;
   if (!printer) return;
@@ -1330,6 +1576,7 @@ static void tree(u8 *hud, int opened) {
   for (u32 p = 0; p < PERKS; p++) {
     if (shown(p)) seal(hud, p);
   }
+  fog_draw(hud);
   reticle(hud, opened);
 
   const u32 p = cursor;
@@ -1567,6 +1814,7 @@ static void buy(void) {
   *guild_points() -= perks[cursor].cost;
   set_owned(cursor, 1);
   sound(SOUND_BOUGHT);
+  reveal_wait = 40;
 }
 
 static void tree_input(u32 p) {
@@ -1638,12 +1886,14 @@ static s32 step(void) {
     view = TREE;
     opened = 1;
   } else if (view == TREE) {
+    fog_step();
     extent();
     tree_input(p);
     if (!slip && !listing) steer();
   }
   if (opened && view == TREE) {
     /* The cursor on the chosen perk, or the Guild Hall's. */
+    fog_open();
     extent();
     if (cursor == NONE) cursor = ROOT;
     cur_x = perks[cursor].x << SUB, cur_y = perks[cursor].y << SUB;

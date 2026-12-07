@@ -140,6 +140,8 @@ function hall({ gates = true, board = false, vitals = false } = {}) {
   cpu.setU32(GUILD_POINTS, 500000);
   cpu.setU32(HUNTER + 0x2f4, 0);
   cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  // The fog of war has lifted from every region (blob/rf.h, regions_seen).
+  cpu.setU16(SAVE + 0x666e0 + 2738, 0xffff);
 
   const frame = (buttons = 0) => {
     cpu.setU32(CTRL + 4, buttons);

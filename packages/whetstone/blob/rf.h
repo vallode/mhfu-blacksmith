@@ -149,6 +149,8 @@ struct rf_save_data {
   u8 left_handed;
   /* True raw and element (true-values.c): off 0 or on 1, + 1 */
   u8 true_values;
+  /* The Guild chart's fog (perks.c): a bit a region once its fog has lifted */
+  u16 regions_seen;
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /*

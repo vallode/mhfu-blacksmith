@@ -97,6 +97,8 @@ const POOGIE_EXTERNS = {
 const BONDED = SAVE + 0x666e0 + 2048;
 /** `struct rf_save_data`'s perks (`blob/rf.h`): a bit per perk owned. */
 const PERKS = SAVE + 0x666e0 + 0x7c4;
+/** The regions whose fog has lifted: a bit a region (blob/rf.h, regions_seen). */
+const REGIONS_SEEN = SAVE + 0x666e0 + 2738;
 /** Its pact milestones, after the gates' counters. */
 const PACT_MARKS = SAVE + 0x666e0 + 0x7fc;
 const PACT_JACKPOTS = PACT_MARKS + 2;
@@ -147,7 +149,14 @@ const SELECT = 0x1;
 const HEADER = " Zoom   Islands";
 
 /** The Guild Hall: the Felyne's talk and the map's check through hook 8, and the pad. */
-function hall({ points = 5000, board = false, felyne = false, poogie = false, pact = false } = {}) {
+function hall({
+  points = 5000,
+  board = false,
+  felyne = false,
+  poogie = false,
+  pact = false,
+  fog = false,
+} = {}) {
   const blob = linkBlob(
     [...decodeObjects(RUNTIME_OBJECTS), ...perksObjects(), ...(poogie ? poogieObjects() : [])],
     BLOB,
@@ -260,6 +269,8 @@ function hall({ points = 5000, board = false, felyne = false, poogie = false, pa
   cpu.setU32(GUILD_POINTS, points);
   cpu.setU32(HUNTER + 0x2f4, 0);
   cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  // The fog of war has lifted from every region, unless the test is about the fog.
+  if (!fog) cpu.setU16(REGIONS_SEEN, 0xffff);
   // Poogie's Pen's perks are owned by their bit in poogie_perks, not `perks` (blob/rf.h).
   const own = (...names: string[]) => {
     for (const n of names) {
@@ -795,6 +806,60 @@ test("SELECT lists the islands; ○ or × goes to one's first perk, back closes 
   pact.press(CROSS);
   pact.press(SELECT);
   assert.ok(pact.shown().includes("Hunter's Pact"), "with Hunter's Pact, its island");
+});
+
+const FOGGED = ["Bestiary", "Chart Room", "Tactician", "Poogie's Pen", "Quest Rewards"];
+const islands = (h: ReturnType<typeof hall>) => {
+  h.press(SELECT);
+  const rows = h.shown();
+  h.press(SELECT);
+  return rows;
+};
+
+test("fog of war: regions with a reveal stay hidden, off the island list, until it's met", () => {
+  const h = hall({ fog: true });
+  h.open();
+  h.press(CROSS);
+  const rows = islands(h);
+  for (const r of ["Guild Hall", "Field Pouch", "Felyne"]) assert.ok(rows.includes(r), r);
+  for (const r of FOGGED) assert.ok(!rows.includes(r), `${r} under fog`);
+  assert.equal(h.cpu.u16(REGIONS_SEEN), 0, "nothing lifted yet");
+  // Fog is drawn: translucent fills (alpha under 0xff) on the chart.
+  assert.ok(
+    h.fills.some((f) => f[7]! < 0xff),
+    "the fog's clouds are translucent",
+  );
+  assert.ok(h.fills.length + 4 * h.icons.length < 2500, "within the fill budget");
+});
+
+test("fog of war: a save from before it has the regions it owns perks in clear, without ceremony", () => {
+  const h = hall({ fog: true });
+  h.own("Daimyo Sighting");
+  h.open();
+  h.press(CROSS);
+  assert.ok(islands(h).includes("Bestiary"), "its perk's owned: no fog");
+  assert.equal((h.cpu.u16(REGIONS_SEEN) >> 1) & 1, 1, "kept in the save");
+});
+
+test("fog of war: a met reveal lifts the fog with a sound, and the view goes there", () => {
+  const h = hall({ fog: true });
+  h.own("Chart Room"); // Tactician wants it owned
+  h.open();
+  h.press(CROSS);
+  assert.ok(islands(h).includes("Chart Room"));
+  assert.ok(!islands(h).includes("Tactician"), "not yet: the first frames wait");
+  const before = h.sounds.length;
+  for (let k = 0; k < 40; k++) h.frame();
+  assert.equal(h.sounds.length, before + 1, "one sound");
+  assert.equal(h.chosen(), "Tactician", "the cursor on the region's first perk");
+  assert.equal((h.cpu.u16(REGIONS_SEEN) >> 4) & 1, 1, "kept in the save");
+  assert.ok(islands(h).includes("Tactician"));
+  // Reopened, still lifted.
+  const again = hall({ fog: true });
+  again.cpu.setU16(REGIONS_SEEN, h.cpu.u16(REGIONS_SEEN));
+  again.open();
+  again.press(CROSS);
+  assert.ok(islands(again).includes("Tactician"));
 });
 
 test("L and R zoom out and in, the chart drawn plainer zoomed out and within the fill budget", () => {

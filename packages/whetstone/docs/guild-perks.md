@@ -28,7 +28,7 @@ one a route joins first, keeping to the chosen perk's region; past its last
 perk that way, off the coast, it goes on to the nearest region that way.
 SELECT lists the regions (Islands), each with how many of its perks are
 owned: × or ○ goes to the chosen one's hub, the chart centred on it, and the
-back button or SELECT closes the list. L zooms out and R back in, through full, half, a
+back button or SELECT closes the list. A region can start under fog (below). L zooms out and R back in, through full, half, a
 quarter and an eighth size, easing between them; zoomed out the chart is drawn
 plainer to stay within the fills a frame takes: from half size the land is its
 coast and land only, without marks, and the seals are rings round their icons,
@@ -555,6 +555,40 @@ back, and otherwise makes the game's call. The stacks, the Natives,
 Provoker, Vitals, Hoard, Weighted Knives, Remote Detonation, the carve,
 run and sheathe rates and the gates' counts run on the pad, HUD, quest
 frame, hit and rewards hooks.
+
+## Fog of war
+
+Regions with a reveal in `regions[]` (`blob/perks-chart.h`) start hidden: a
+gate (Hunter Rank, Village stars or a milestone counter) and/or a perk to own.
+Under fog a region has no land, marks, seals or routes, the cursor and the
+D-pad never stop on it, the Guild Hall's stub toward it isn't drawn, SELECT's
+list leaves it out and the camera can't leave the chart for it (its fog is
+inside the chart's edge, so it shows there). Its place is a bank of pale
+clouds, one in each cell of a grid over the region that holds a perk or land
+(the cell grows until there are 32 or fewer), each off its cell's middle and of
+its own size, drifting; ink drawings of a coast, hills, waves, a ship and a "?"
+show faintly in it. It is about 150 to 250 fills a region in view at full size
+and half that zoomed out, and a fogged region skips its land and marks, which
+are most of a frame.
+
+| Region                          | Reveal                                               |
+| ------------------------------- | ---------------------------------------------------- |
+| Guild Hall, Field Pouch, Felyne | Always clear                                         |
+| Chart Room                      | Hunter Rank 2                                        |
+| Tactician                       | Chart Room's first perk owned                        |
+| Bestiary                        | One hunt (`CT_HUNTS`: every hunt the counters count) |
+| Quest Rewards                   | Hunter Rank 4                                        |
+| Poogie's Pen                    | Bonded 20                                            |
+| Hunter's Pact                   | Only with the pact (as before); no fog               |
+
+The fog lifts for good: its bit is in `rf_save_data.regions_seen`, set when the
+reveal is met. When the chart is open and one is met (a purchase, or on opening
+after the quest that earned it), the next region's fog thins out over about a
+second with the purchase sound, and the view glides to its first perk and
+chooses it. One region at a time, a couple of seconds apart. A save from before
+the fog that already owns a perk in a region (and the design board's disc, and a
+disc without the gates) has no fog there, with no ceremony. The editor's Fog
+box previews it, and its inspector sets each region's reveal.
 
 ## Second Comrade
 
