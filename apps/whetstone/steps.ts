@@ -69,8 +69,9 @@ const optionSteps: Step[] = [
       "Pokke Farm",
       "Smithy menus",
       "Hair & Clothes",
+      "Online",
     ],
-    intro: "Fewer trips home and fewer menus between hunts.",
+    intro: "Fewer trips home and fewer menus between hunts, and other hunters online.",
   },
   {
     id: "perks",
@@ -117,6 +118,7 @@ export const SECTION_ICONS: Record<string, Sprite> = {
   "Pokke Village": { icon: "sac", tint: "var(--color-gem-yellow)" },
   "Pokke Farm": { icon: "ore", tint: "var(--color-gem-blue)" },
   "Guild Hall": { icon: "coin", tint: "var(--color-gem-yellow)" },
+  Online: { icon: "binoculars", tint: "var(--color-gem-blue)" },
   "Item pouch": { icon: "fluid", tint: "var(--color-gem-green)" },
   "Item Box": { icon: "star", tint: "var(--color-gem-yellow)" },
   House: { icon: "sac", tint: "var(--color-gem-yellow)" },

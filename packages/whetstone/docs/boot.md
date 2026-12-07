@@ -133,14 +133,14 @@ patched separately.
 
 ## No online play
 
-Every disc Whetstone writes is offline, whatever the settings, and so is
+Every disc Whetstone writes is offline but for [online
+play](multiplayer.md#online-play) (EU, Whetstone's server only), and so is
 every randomfu disc, which goes through Whetstone's mods: a modded or
-randomized disc plays a different game from anyone else's, so for now it
-doesn't meet other hunters ad hoc (the Gathering Hall, the Training School)
-or reach the download servers. It isn't an option; `applyMods` always runs
-it. `src/patches/no-online.ts` does it.
-Test builds can keep the network ([More hunters and village
-ghosts](multiplayer.md#online)).
+randomized disc plays a different game from anyone else's, so it doesn't
+meet other hunters ad hoc (the Gathering Hall, the Training School) or reach
+the download servers. It isn't an option; `applyMods` runs it on every disc
+without online play. `src/patches/no-online.ts` does it.
+Test builds can keep the network too ([Online](multiplayer.md#online)).
 
 What the game does (EU addresses; found statically on the EU and JP discs):
 

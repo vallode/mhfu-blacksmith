@@ -11,7 +11,7 @@ page for its area in `docs/`, not in `README.md`. If no page fits, or the
 page would pass about 600 lines, start a new one and add it to the README's
 list of pages. Link to sections on other pages
 (`[Monster health](hud.md#monster-health)`).
-Testing-only `ModsOptions` (`pactTest`, `villageGhosts` and the like) aren't in
+Testing-only `ModsOptions` (`pactTest`, `extraHunter` and the like) aren't in
 `src/settings.ts` and get no row: a section on their page and a mention in
 the README's list of pages.
 

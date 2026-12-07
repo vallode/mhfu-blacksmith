@@ -41,8 +41,6 @@ export interface RunOptions {
   extraHunter?: boolean;
   online?: boolean;
   sixHunters?: boolean;
-  villageGhosts?: boolean;
-  hallMarks?: boolean;
 }
 
 export interface RunResult {
@@ -111,8 +109,6 @@ export async function runWhetstone(
     extraHunter: options.extraHunter,
     online: options.online,
     sixHunters: options.sixHunters,
-    villageGhosts: options.villageGhosts,
-    hallMarks: options.hallMarks,
   });
   // Testing options that only show once applied (the loader can be skipped).
   for (const line of result.testing) log(line);

@@ -30,11 +30,12 @@ Addresses are EU / JP (FUC).
 
 The room is the game's from boot, so nothing has to be asked for in game, and
 the modules the game loads later go elsewhere. It's zero until the loader
-reads the blob into it at boot. A blob can be up to 1 MB (`BLOB_ROOM`; it was
-512 KB until every option on outgrew it). The memory only grows by the blob's
-own size, and a 1 MB blob would end at 0x09E65500 on EU, inside the free
+reads the blob into it at boot. A blob can be up to 1.25 MB (`BLOB_ROOM`; it was
+512 KB until every option on outgrew it, then 1 MB until online play's village
+ghosts went in with the defaults). The memory only grows by the blob's
+own size, and a 1.25 MB blob would end at 0x09EA5500 on EU, inside the free
 block the [PRX alternative](#prx-alternative-not-built) found in a PPSSPP
-savestate (up to 0x09FE1C00), with about 1.5 MB left above it. That's
+savestate (up to 0x09FE1C00), with about 1.25 MB left above it. That's
 PPSSPP only: real hardware, and the modules the game may load later (DLC
 download's `sceHttp`/`sceSsl`), are open questions there.
 
