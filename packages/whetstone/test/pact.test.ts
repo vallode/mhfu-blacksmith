@@ -3395,6 +3395,8 @@ test("No Flash and No Traps aren't offered where the hunter's copy of the pouch 
     q.cpu.load(HUNTER_POUCH, [0x000a_0001]);
     assert.ok(!next(q, n).some(penalty(/^No Flash|^No Traps/)));
   }
+});
+
 test("No combines: the START menu's Combine closes as it opens; other entries and other pacts leave it", () => {
   const MENU_OPEN = HUD + 0x52d,
     MENU_STATE = HUD + 0x57c,
