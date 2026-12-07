@@ -1,6 +1,6 @@
 # Online play, more hunters and village ghosts
 
-One setting, **Online** (`online.play`, on by default, EU only), and three
+One setting, **Online** (`online.play`, on by default, every disc), and three
 testing options, none of them settings players can pick: `ModsOptions`
 (`online`, `sixHunters`, `extraHunter`, also in `RunOptions`), so only a test
 build turns them on, as `pactTest` and `endlessTest` are. Every other disc is
@@ -16,16 +16,22 @@ other Whetstone discs, and only on Whetstone's ad hoc server
 [Online Gathering Hall](#online-gathering-hall). Both are linked with the
 START menu entry (left out with it when the blob is too big), and only
 together: if either isn't found on the disc, neither goes in. The network is
-kept only when both are in; otherwise, and on every disc but EU's, the disc is
-offline as before. randomfu doesn't offer it: a randomized
+kept only when both are in; otherwise the disc is offline as before. EU, US,
+JP and FUC discs all play together: each part's addresses are found per disc
+(US is EU's build with its data 0x120 on, FUC is JP's), and every one logs in
+with the same product code. randomfu doesn't offer it: a randomized
 disc stays offline.
 
-- **Product code.** The game brings its network up with the product code at
-  EU 0x089B2840 ("ULES01213"), read only by the net code's `begin(1,
-product)` (EU 0x088ADD9C); PPSSPP logs in to the ad hoc server with it, and
-  servers keep each code's groups apart. Online play writes `WHST00001`
-  ("WHST" and a version) over it, so a Whetstone disc never meets a vanilla
-  disc, or one of another Whetstone online version, on any server.
+- **Product code.** The game brings its network up with its product code
+  (EU 0x089B2840, "ULES01213"; US "ULUS10391"; JP "ULJM05500"), passed by
+  the hall's `begin(1, product)` (EU 0x088ACC60, called at EU 0x088ADD98);
+  PPSSPP logs in to the ad hoc server with it, and servers keep each code's
+  groups apart. The blob passes `WHST00001` ("WHST" and a version,
+  `blob/beacon.h`) instead, from that call (hook 8) and from the ghosts' own,
+  so a Whetstone disc of any region meets every other and never a vanilla
+  disc, or one of another Whetstone online version, on any server. The string
+  isn't written over the game's: on FUC the boot copies the US and EU codes
+  over JP's, the net's among them.
 - **The beacon.** Whetstone's server ends every scan by a `WHST` disc with a
   group of its own, `WHTSTN01` with a fixed BSSID (`apps/adhoc-server`'s
   `BEACON` and `BEACON_BSSID`, `blob/beacon.h`), which nobody can join. Both
@@ -41,6 +47,11 @@ product)` (EU 0x088ADD9C); PPSSPP logs in to the ad hoc server with it, and
   relay mode on, until the row is set again. The row is the village's: the
   Online Gathering Hall works without it, as picking it is going online, and
   the row's help says so.
+
+Seen headless across discs, on a local copy of Whetstone's server: an EU and
+a FUC disc each showed the other's ghost and name in the village; FUC's
+Online Gathering Hall listed EU's Hall 01 with its mark, and the two stood in
+it together; a US disc's Online reached ON.
 
 Seen on EU headless: on PPSSPP's built-in server, Online scanned, went down
 and joined nothing; the Online Gathering Hall showed the refusal and walked
@@ -201,7 +212,7 @@ What the game does (EU addresses):
 - A bare look is a record with sex at `+0x10`, weapon class 5 id 0 at `+0x30`
   and the armour slots (`+0x3C` to `+0x77`) zero: inner wear, and the shared
   model keeps the shared textures right.
-- The net: begin (EU 0x088ACC60, ad hoc, with the product code at 0x089B2840),
+- The net: begin (EU 0x088ACC60, ad hoc, with Whetstone's product code),
   tick (0x088ACB1C: 1 up, 2 connected, 3 failed, 5 torn down), connect
   (0x088ACCE8, which pumps `sceUtilityNetconf`), leave (0x088ACD38). The
   game's net ticks only while its online flag is set, so the blob ticks it
@@ -362,7 +373,10 @@ went on lost the first try's refusal headless, so it doesn't mark where a try
 starts.) The game's message window takes `\n` line
 breaks. It takes the draw's name call too, adds " ●" to the name of a
 hall the scan found, and prints the legend under the last row. The window
-grows to x 64-416 and the columns move 8 further apart each way.
+grows 13 each way (EU, US and FUC to x 64-416; JP's list is narrower, x 0x70
+width 0x100, and grows from that) and the columns move 8 further apart each
+way; the legend sits 136 left of the window's right edge and 17 above its
+bottom.
 
 Counts: a scan entry (`SceNetAdhocctlScanInfo`) holds a group's name, a
 channel, a BSSID and a mode, and PPSSPP's ad hoc server (and the Whetstone

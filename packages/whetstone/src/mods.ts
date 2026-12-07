@@ -99,13 +99,7 @@ import {
   villageChestReport,
 } from "./patches/village-chest.js";
 import { disableOnline, offlineReport } from "./patches/no-online.js";
-import {
-  findProduct,
-  onlineElsewhereReport,
-  onlineRegion,
-  onlineReport,
-  patchProduct,
-} from "./patches/online.js";
+import { onlineReport } from "./patches/online.js";
 import { patchCoverArt } from "./patches/icon.js";
 import { discIdReport, patchDiscId } from "./patches/disc-id.js";
 import { patchSaveFolder, saveFolderReport } from "./patches/save-folder.js";
@@ -336,8 +330,6 @@ export function applyMods(
   const reports: Report[] = [];
   /** Whether online play went in: village ghosts and the hall's server check, with the START menu entry. */
   let onlineIn = false;
-  /** Where the EBOOT's product code is, or why online play can't have it. */
-  let product: number | string = "online play is off";
   // Whetstone's own settings leave out the extras: Poogie's luck is in, nodes and paint are perks.
   const poogieOn = settings["poogie.enabled"] ?? true;
   const monsterName = monsterNames(game);
@@ -498,16 +490,14 @@ export function applyMods(
     addStandalone("middle");
     // A randomizer's own blob features (`LoaderFeature`), linked with these.
     const parts: LoaderPart[] = [];
-    // Online play (`src/patches/online.ts`), on the EU disc: both parts or
+    // Online play (`src/patches/online.ts`), on every disc: both parts or
     // neither, and only with the START menu entry (`optional`), whose row
     // turns the village's on.
     const onlineParts = new Map<LoaderFeature, LoaderPart>();
-    if (settings["online.play"] && onlineRegion(game.region)) {
-      product = findProduct(game);
+    if (settings["online.play"]) {
       const prepared = [villageGhosts, hallMarks].map((f) => [f, prepareFeature(f)] as const);
       const failed = prepared.find(([, part]) => typeof part === "string");
-      if (typeof product === "string") reports.push(notApplied("Online play", product));
-      else if (failed) reports.push(notApplied("Online play", `${failed[0].title}: ${failed[1]}`));
+      if (failed) reports.push(notApplied("Online play", `${failed[0].title}: ${failed[1]}`));
       else for (const [f, part] of prepared) onlineParts.set(f, link(part as LoaderPart, optional));
     }
     // The Hunter's Pact goes after a randomizer's own, as it always has.
@@ -1082,9 +1072,8 @@ export function applyMods(
       }
       for (const part of parts) if (part.finish) reports.push(part.finish(loader.applied, inMenu));
       for (const part of onlineParts.values()) reports.push(part.finish!(loader.applied, inMenu));
-      // Whetstone's product code goes in with both parts (`findProduct` matched before they were linked).
+      // Whetstone's product code goes in with both parts (the hall's part passes it to the net code).
       onlineIn = loader.applied && inMenu && onlineParts.size === 2;
-      if (onlineIn) patchProduct(edits, product as number);
       if (keys) reports.push(keyQuestsReport(loader.applied));
       if (luck) {
         reports.push(luck.finish(loader.applied));
@@ -1151,7 +1140,6 @@ export function applyMods(
   const keptOnline = [options.online && "online", options.sixHunters && "sixHunters"].filter(
     (name): name is string => !!name,
   );
-  if (settings["online.play"] && !onlineRegion(game.region)) reports.push(onlineElsewhereReport());
   if (onlineIn) reports.push(onlineReport());
   else if (keptOnline.length > 0)
     reports.push({

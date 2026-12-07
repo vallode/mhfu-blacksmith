@@ -20,6 +20,8 @@
  *   into the list's 32-byte buffer just before the list prints it;
  * - sceNetAdhocctlGetScanInfo(&length, entries), at the scan's end;
  * - message(texts, id), the communication error's text;
+ * - begin(1, product), the net's ad hoc bring-up, which gets Whetstone's
+ *   product code (beacon.h) in place of the disc's;
  * and the pad hook, which forgets a refusal once the net's teardown clears
  * the failure byte.
  */
@@ -33,6 +35,9 @@ extern u8 *const rf_hall_printer[]; /* the global holding the printer the list p
 extern const u8 rf_hall_scan_info[]; /* sceNetAdhocctlGetScanInfo */
 extern const u8 rf_hall_message[];   /* message(texts, id): a lobby message's text */
 extern u8 *const rf_hall_net[];      /* the net manager's global */
+extern const u8 rf_hall_begin[];     /* begin(type, product): the net's bring-up */
+extern const u8 rf_hall_legend_x[];  /* the legend's place, numbers: under the list's last row, right of its middle */
+extern const u8 rf_hall_legend_y[];
 
 #define HALLS 24
 #define HALL_BYTES 16
@@ -45,9 +50,10 @@ extern u8 *const rf_hall_net[];      /* the net manager's global */
 
 #define MARK " \xe2\x97\x8f" /* " ●" */
 static const char legend[] = "\xe2\x97\x8f Hunters inside";
-/* Under the list's last row (y 232) and right of its middle: the window is 64-416 wide. */
-#define LEGEND_X 280
-#define LEGEND_Y 249
+#define LEGEND_X ((u32)rf_hall_legend_x) /* EU 280 */
+#define LEGEND_Y ((u32)rf_hall_legend_y) /* EU 249 */
+#define AD_HOC 1
+static const char product[] = RF_ONLINE_PRODUCT;
 
 static const char refusal[] =
     "This isn't Whetstone's ad hoc server.\nIn PPSSPP's Settings, Networking, set the\nad hoc server to adhoc.vallode.com,\nwith relay mode on.";
@@ -83,6 +89,13 @@ static void pad(u8 *ctrl) {
 static void hook(u8 *arg) {
   struct rf_menu *call = (struct rf_menu *)arg;
   if (call->handled) return;
+  if (call->game == rf_hall_begin) {
+    /* The hall's ad hoc bring-up, as Whetstone. */
+    if (call->args[0] == AD_HOC) call->args[1] = (u32)product;
+    call->handled = 1;
+    call->result = (s32)rf_call8(call->game, call->args[0], call->args[1], 0, 0, 0, 0, 0, 0);
+    return;
+  }
   if (call->game == rf_hall_scan_info) {
     scanned(call);
     return;

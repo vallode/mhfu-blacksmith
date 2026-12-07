@@ -37,7 +37,7 @@ extern const u8 rf_ghost_begin[];   /* begin(type, product): bring-up, type 1 ad
 extern const u8 rf_ghost_tick[];    /* tick(): a step of the phase under way */
 extern const u8 rf_ghost_join[];    /* join(name8): connect to a group */
 extern const u8 rf_ghost_leave[];   /* leave(): disconnect and shut the net down */
-extern const u8 rf_ghost_product[]; /* the game's product code */
+extern const u8 rf_ghost_online[]; /* the network state's online word's offset, a number */
 extern const u8 rf_ghost_ether[];   /* sceNetGetLocalEtherAddr */
 extern const u8 rf_ghost_pdp_create[];
 extern const u8 rf_ghost_pdp_delete[];
@@ -61,7 +61,7 @@ __attribute__((weak)) void rf_add_setting(const struct rf_setting *setting);
 #define VILLAGE 0x6af14 /* the players table's flags word: 1 in the village */
 #define UNIT_SLOTS 0x0c
 #define STAGE 0x29a /* a hunter unit's place, a u16: 0x8B Pokke Village, 0x42 House, 0x0D Kitchen, 0x2E Farm, 0x55 Gathering Hall */
-#define ONLINE 0xf7a57c
+#define ONLINE ((u32)rf_ghost_online) /* EU and US 0xF7A57C, JP 0xF7A3BC */
 
 /* A queue entry: +0 type, +4 player, +8.. the record's bytes from +0x10. */
 #define Q_TYPE 0
@@ -238,6 +238,7 @@ static void take_name(u16 *to, const u16 *from) {
 #define PORT 20100
 #define PDP_BUFFER 0x4000 /* a frame's packets from 63 peers fit many times over */
 #define AD_HOC 1
+static const char product[] = RF_ONLINE_PRODUCT;
 #define PHASE_DOWN 2
 #define PROGRESS 5 /* the net code's state: 1 net up, 2 ad hoc, 3 adhocctl, 4 its handler */
 #define HANDLER 0xc
@@ -561,7 +562,7 @@ static void network(void) {
       rf_ghost_box.want = 0; /* the hall's net is the game's: the row waits for the village */
       return;
     }
-    ((begin_fn)rf_ghost_begin)(AD_HOC, rf_ghost_product);
+    ((begin_fn)rf_ghost_begin)(AD_HOC, (const u8 *)product);
     rf_ghost_box.net = NET_UP;
     net_frames = 0;
     return;

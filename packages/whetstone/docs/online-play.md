@@ -1,7 +1,7 @@
 # Online play
 
 A Whetstone disc goes online only with [online
-play](multiplayer.md#online-play) (EU), and only on an ad hoc server that only
+play](multiplayer.md#online-play) (EU, US, JP and FUC together), and only on an ad hoc server that only
 Whetstone players use: village ghosts and the Online Gathering Hall refuse any
 other. This page is about that server;
 [`apps/adhoc-server`](../../../apps/adhoc-server/README.md) has the server,

@@ -8,6 +8,15 @@
 #define RF_BEACON_H
 #include "rf.h"
 
+/*
+ * The product code online play brings the network up with, on every disc,
+ * in place of the game's own (ULES01213, ULUS10391 or ULJM05500): the ad hoc
+ * server keeps players apart by it, so Whetstone discs meet only each other,
+ * whatever their region. "WHST" and a version: src/patches/online.ts's
+ * WHETSTONE_PRODUCT.
+ */
+#define RF_ONLINE_PRODUCT "WHST00001"
+
 #define RF_SCAN_BYTES 28 /* a scan entry: next, channel, the group's 8-byte name, BSSID (6 + 2), mode */
 #define RF_SCAN_NAME 8
 #define RF_SCAN_BSSID 16
