@@ -61,6 +61,7 @@ import {
   rt,
   signed16,
 } from "./mips.js";
+import { findBoxStock } from "./combine.js";
 import { findBoxCalls } from "./send-all.js";
 
 /** The farm's offset in the save, as `lui $at, 6; ori $at, $at, 0xa238`. */
@@ -338,6 +339,7 @@ export function prepareHarvest(vanillaEboot: Buffer, lobbyTask: LoadedOverlay): 
   if (!format || tailJals.length !== 3) return "this game's interaction prompt doesn't match";
   const [width, banner, icon] = tailJals as [number, number, number];
 
+  const stock = findBoxStock(lobbyTask);
   return {
     externs: {
       ...box,
@@ -355,6 +357,8 @@ export function prepareHarvest(vanillaEboot: Buffer, lobbyTask: LoadedOverlay): 
       rf_log_object: logObject,
       rf_item_sound: itemSound,
       rf_item_sound_object: soundObject,
+      rf_box_count: stock?.count ?? 0,
+      rf_box_take: stock?.take ?? 0,
     },
     calls: [{ call: labelCall, target: getter, site: "rf_harvest_site" }],
   };
@@ -374,7 +378,7 @@ export const harvestAll: LoaderFeature = {
       report: {
         title: "Harvest all",
         notes: [
-          "At the farm's Item Box, its prompt has a second line, \"△ :Harvest All to Item Box\": △ sends everything the farm holds (the field, Mining Points, Insect Thickets, Mushroom Tree and Bee Hive) to the Item Box and shows a card of what went; × closes it. What doesn't fit stays on the farm.",
+          "At the farm's Item Box, its prompt has a second line, \"△ :Harvest All to Item Box\": △ sends everything the farm holds (the field, Mining Points, Insect Thickets, Mushroom Tree and Bee Hive) to the Item Box, replants each emptied field plot with its last planted seed from the Item Box if one is there, and shows a card of what went; × closes it. What doesn't fit stays on the farm.",
         ],
         lines: [],
         summary: "Harvest all: △ at the farm's Item Box",

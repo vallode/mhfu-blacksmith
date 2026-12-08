@@ -39,6 +39,8 @@ const EXTERNS = {
   rf_item_sound_object: 0x08a62d90,
   rf_harvest_hunter: 0x088dcebc,
   rf_harvest_players: 0x09a4f0c4,
+  rf_box_count: 0x0885c33c,
+  rf_box_take: 0x0885bb00,
 };
 const PLAYERS = 0x09a20000;
 const HUNTER = 0x09a30000;
@@ -140,6 +142,22 @@ function farm(boxRoom = Infinity) {
   });
   const seen: number[] = [];
   cpu.native.set(EXTERNS.rf_item_seen, () => (seen.push(reg(5)), 0));
+  cpu.native.set(EXTERNS.rf_box_count, () => {
+    assert.equal(reg(4), 0);
+    return box.get(reg(5)) ?? 0;
+  });
+  cpu.native.set(EXTERNS.rf_box_take, () => {
+    assert.equal(reg(4), 0);
+    assert.equal(reg(7), 0xffff);
+    const item = reg(5);
+    const amount = reg(6);
+    const have = box.get(item) ?? 0;
+    const took = Math.min(have, amount);
+    if (took === have) box.delete(item);
+    else box.set(item, have - took);
+    room += took;
+    return amount - took;
+  });
   // The card: its window's title, each row's icon, and each print's text.
   const card: (string | number)[] = [];
   /** Each icon's and print's place. */
@@ -200,18 +218,27 @@ function farm(boxRoom = Infinity) {
       cpu.setU16(FARM + 0xb4 + k * 40 + j * 2, it);
       cpu.setU8(FARM + 0xcc + k * 40 + j, n);
     });
+  const seed = (k: number, item?: number) => {
+    const addr = FARM + 0xb0 + k * 40;
+    if (item !== undefined) cpu.setU16(addr, item);
+    return cpu.u16(addr);
+  };
   return {
     cpu,
     levels,
     list,
     read,
     plot,
+    seed,
     box,
     seen,
     card,
     places,
     sounds,
     drawn,
+    pad: () => {
+      cpu.call(blob.symbols.get("rf_hook2")!, [0]);
+    },
     /** A frame of the farm box's prompt, with `buttons` pressed: what its lookup gave. */
     prompt: (buttons = 0) => {
       pressed = buttons;
@@ -377,4 +404,52 @@ test("more kinds than the card holds: two columns of nine, the rest counted", ()
   assert.deepEqual(at("...and 2 more kinds"), [28, 225]);
   assert.deepEqual(at("~B01 :Close"), [28, 241]);
   assert.deepEqual(at("~C02Item Box full, 2 left~C00"), [240, 241]);
+});
+
+test("replants each emptied field plot with its last planted seed from the Item Box", () => {
+  const f = farm();
+  f.levels(1, 0, 0, 0, 0); // plots 0 and 1 built; plot 2 not built
+  // Player plants seeds at the field: pad records them.
+  f.seed(0, 140);
+  f.seed(1, 145);
+  f.seed(2, 149); // unbuilt: ignored
+  f.pad();
+
+  // After a quest, the farm's restock grows crops and clears the seed slots.
+  f.seed(0, 0);
+  f.seed(1, 0);
+  f.seed(2, 0);
+  f.plot(0, [
+    [140, 3],
+    [141, 1],
+  ]);
+  f.plot(1, [[142, 2]]);
+  // Plot 1's seed (145) is not in the box; plot 0's (140) comes from the harvest itself.
+  f.prompt(TRIANGLE);
+  assert.equal(f.seed(0), 140, "plot 0 replanted using a seed from the box");
+  assert.equal(f.box.get(140), 2, "one seed taken from the box");
+  assert.equal(f.seed(1), 0, "plot 1 stays empty without its seed in the box");
+  assert.equal(f.seed(2), 0, "unbuilt plot stays untouched");
+
+  // Switching seed on plot 1 updates what's remembered; an already-planted plot isn't charged twice.
+  f.box.set(146, 5);
+  f.seed(1, 146);
+  f.pad();
+  f.list(FARM + 0x08, [100]); // something else to harvest while plot 1 already has a seed
+  f.prompt(TRIANGLE);
+  assert.equal(f.seed(1), 146);
+  assert.equal(f.box.get(146), 5, "already-planted plot does not take another seed");
+});
+
+test("a partially harvested plot is not replanted until it is empty", () => {
+  const f = farm(3);
+  f.levels(0, 0, 0, 0, 0);
+  f.box.set(140, 2);
+  f.seed(0, 140);
+  f.pad();
+  f.seed(0, 0);
+  f.plot(0, [[141, 4]]);
+  f.prompt(TRIANGLE);
+  assert.equal(f.seed(0), 0, "still has 1 item left, so not replanted");
+  assert.equal(f.box.get(140), 2);
 });
