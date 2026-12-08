@@ -26,9 +26,14 @@
 import { createHash } from "node:crypto";
 import { isTmh, locateIndexedImage, swizzle, unswizzle } from "mhfu-extract/src/models/tmh.js";
 import type { Region } from "mhfu-extract/src/container/sfo.js";
+import { BUTTON_ICONS_OBJECTS } from "../blob/button-icons-object.js";
+import { decodeObjects } from "../blob/link.js";
 import type { Edits } from "../edits.js";
 import type { GameData } from "../game/load.js";
+import type { LoaderFeature } from "../mods.js";
 import type { Report } from "../report.js";
+import { findUnique, maskWord } from "./mips.js";
+import { LINK_SIGNATURE } from "./ratio.js";
 
 type Icon = "circle" | "cross" | "triangle" | "square" | "l" | "r" | "start" | "select";
 
@@ -52,6 +57,9 @@ export interface Sheet {
 
 /** The button sets `mods.buttonIcons` can draw besides the PSP's own. */
 export type ButtonSet = "xbox" | "nintendo" | "playstation" | "keyboard";
+
+/** All button icon sets in menu/save order (`blob/button-icons.c`). */
+export const BUTTON_ICON_SETS = ["psp", "xbox", "nintendo", "playstation", "keyboard"] as const;
 
 const FACES: readonly Icon[] = ["circle", "cross", "triangle", "square"];
 
@@ -678,7 +686,12 @@ const NOTES: Record<ButtonSet, { name: string; note: string }> = {
 export const buttonIconsTitle = (set: ButtonSet) => `${NOTES[set].name} button icons`;
 
 /** Redraws the button icons on every sheet that has them. */
-export function addButtonIcons(game: GameData, edits: Edits, set: ButtonSet): Report {
+export function addButtonIcons(
+  game: GameData,
+  edits: Edits,
+  set: ButtonSet,
+  inGame = false,
+): Report {
   const TITLE = buttonIconsTitle(set);
   const drawn: string[] = [];
   const files = SHEET_FILES[game.region] ?? Array.from({ length: SCAN_FILES }, (_, index) => index);
@@ -696,8 +709,73 @@ export function addButtonIcons(game: GameData, edits: Edits, set: ButtonSet): Re
     };
   return {
     title: TITLE,
-    notes: [NOTES[set].note, `Drawn on DATA.BIN files ${drawn.join(", ")}.`],
+    notes: [
+      NOTES[set].note,
+      `Drawn on DATA.BIN files ${drawn.join(", ")}.`,
+      ...(inGame ? ["Switchable in game from the START menu's Whetstone entry."] : []),
+    ],
     lines: [],
     summary: `${TITLE}: ${drawn.length} textures`,
   };
 }
+
+const TOP_W = 104;
+const BOT_W = 40;
+const ICON_H = 16;
+export const ICON_SET_BYTES = (TOP_W + BOT_W) * ICON_H;
+
+function packIconPixels(image: SheetImage): Buffer {
+  const out = Buffer.alloc(ICON_SET_BYTES);
+  let off = 0;
+  for (let y = 0; y < ICON_H; y++) {
+    for (let x = 0; x < TOP_W; x++) out[off++] = image.get(x, y);
+  }
+  for (let y = ICON_H; y < ICON_H * 2; y++) {
+    for (let x = 0; x < BOT_W; x++) out[off++] = image.get(x, y);
+  }
+  return out;
+}
+
+/**
+ * Extracts all five icon sets' pixel indices from the disc's vanilla HUD sheet
+ * (`system/resides.tmh`), packed in `BUTTON_ICON_SETS` order for `blob/button-icons.c`.
+ */
+export function buildButtonIconData(game: GameData): Buffer | null {
+  const hudSheet = SHEETS.find((s) => s.name === "HUD")!;
+  const files = SHEET_FILES[game.region] ?? Array.from({ length: SCAN_FILES }, (_, index) => index);
+  for (const index of files.filter((index) => index < game.dataBin.fileCount)) {
+    const vanilla = game.dataBin.read(index);
+    for (const { image } of sheetImages(vanilla)) {
+      if (!PSP_ART.HUD!.includes(iconsHash(image, hudSheet))) continue;
+      const out = Buffer.alloc(BUTTON_ICON_SETS.length * ICON_SET_BYTES);
+      BUTTON_ICON_SETS.forEach((set, i) => {
+        const copy = new SheetImage(Buffer.from(image.pixels), image.width, image.palette);
+        if (set !== "psp") drawSet(copy, hudSheet, set);
+        packIconPixels(copy).copy(out, i * ICON_SET_BYTES);
+      });
+      return out;
+    }
+  }
+  return null;
+}
+
+export const buttonIconsObjects = () => decodeObjects(BUTTON_ICONS_OBJECTS);
+
+export const buttonIconsFeature: LoaderFeature = {
+  title: "Button icons",
+  on: () => false,
+  inGame: true,
+  prepare: ({ game, settings, sites }) => {
+    if (typeof sites === "string") return sites;
+    const [link] = findUnique(game.eboot!, sites.segment, [LINK_SIGNATURE.map(maskWord)]);
+    if (link == null) return "this EBOOT's draw code doesn't match";
+    const data = buildButtonIconData(game);
+    if (!data) return "no texture has the PSP button icons this knows";
+    const choice = BUTTON_ICON_SETS.indexOf(settings["mods.buttonIcons"]);
+    return {
+      objects: buttonIconsObjects(),
+      externs: { rf_button_icons_mode: (choice >= 0 ? choice : 0) + 1 },
+      data: { rf_button_icons_data: data },
+    };
+  },
+};

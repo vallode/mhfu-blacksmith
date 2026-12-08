@@ -157,6 +157,8 @@ struct rf_save_data {
   char felyne_names[RF_FELYNES][RF_FELYNE_NAME];
   /* The Guild chart's fog (perks.c): a bit a region once its fog has lifted */
   u16 regions_seen;
+  /* Button icons (button-icons.c): its choice + 1, 0 for the disc's default */
+  u8 button_icons;
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /*

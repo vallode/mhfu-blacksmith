@@ -189,6 +189,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     section: "Buttons",
     label: "Button icons",
     help: "The buttons the game draws in its text and HUD, for playing with a controller in PPSSPP.",
+    inGame: true,
     type: {
       kind: "choice",
       choices: [
@@ -415,7 +416,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     help: "In a quest, the ground glows where you pass into the next area, so you don't leave by accident.",
     inGame: true,
     type: { kind: "boolean" },
-    default: false,
+    default: true,
   },
   {
     key: "hud.silhouette",
@@ -434,7 +435,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
         { value: "red", label: "Red", help: "Stands out on green and blue." },
       ],
     },
-    default: "off",
+    default: "white",
   },
   {
     key: "hud.sharpnessEdge",
@@ -443,7 +444,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     help: "The cutting edge of the quest's blade shows how much of the current sharpness color is left. It drains from the tip as you hit, and starts full again in the color below.",
     inGame: true,
     type: { kind: "boolean" },
-    default: false,
+    default: true,
   },
   {
     key: "hud.size",

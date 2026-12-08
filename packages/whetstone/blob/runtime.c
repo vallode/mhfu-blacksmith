@@ -75,6 +75,7 @@ __attribute__((weak)) void rf_mitigation_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_sharpness_edge_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_two_comrades_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_colour_blind_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_button_icons_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_silhouette_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_new_gear_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_area_exits_init(u32 reason, u8 *save);
@@ -207,6 +208,7 @@ void rf_init(u32 reason, u8 *save, u8 *blob) {
   if (rf_mitigation_init) rf_mitigation_init(reason, save);
   if (rf_two_comrades_init) rf_two_comrades_init(reason, save);
   if (rf_colour_blind_init) rf_colour_blind_init(reason, save);
+  if (rf_button_icons_init) rf_button_icons_init(reason, save);
   /* Before the weapon tree, whose callbacks take the smithy's calls. */
   if (rf_new_gear_init) rf_new_gear_init(reason, save);
   /* Before the weapon tree, which takes every call of the smithy's task. */
