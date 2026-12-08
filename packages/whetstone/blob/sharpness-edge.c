@@ -39,10 +39,29 @@ __attribute__((weak)) void rf_add_setting(const struct rf_setting *setting);
  */
 #define FROM 70
 #define TO 101
-static const struct run {
+struct run {
   u8 x, end, top, bottom;
-} runs[] = {{70, 90, 37, 39}, {90, 91, 36, 39},  {91, 95, 36, 38},  {95, 97, 35, 37},
-            {97, 99, 34, 36}, {99, 100, 33, 35}, {100, 101, 33, 34}};
+};
+#define RUNS 7
+static const struct run sharp_runs[RUNS] = {{70, 90, 37, 39},  {90, 91, 36, 39}, {91, 95, 36, 38},
+                                            {95, 97, 35, 37},  {97, 99, 34, 36}, {99, 100, 33, 35},
+                                            {100, 101, 33, 34}};
+/* Red's sprite is a row shorter: its edge is a row higher, short of the tip. */
+static const struct run red_runs[RUNS] = {{70, 90, 36, 38},  {90, 91, 35, 38}, {91, 95, 35, 37},
+                                          {95, 97, 34, 36},  {97, 99, 33, 35}, {99, 100, 33, 34},
+                                          {100, 101, 33, 34}};
+
+/*
+ * The game draws red (level 0) and orange (1) with chipped sprites (EU's table
+ * of a sprite a level is at 0x08938858): their edge is a zigzag, whose points
+ * rise a row over the bar, one every `step` columns from TOOTH. The points are
+ * the bar's too; its bottom stays straight.
+ */
+#define TOOTH 72
+static const struct blade {
+  const struct run *runs;
+  u8 teeth_y, step;
+} blades[] = {{red_runs, 35, 5}, {sharp_runs, 36, 4}, {sharp_runs, 0, 0}};
 
 static u32 level_of(u8 *hunter, s32 sharpness) {
   return ((u32(*)(u8 *, s32))rf_edge_level_fn[0])(hunter, sharpness) & 0xff;
@@ -85,14 +104,18 @@ static void draw(u8 *hud) {
   const s32 span = top_below(hunter, max, level + 1) - from;
   /* Rounded up: the last point of a colour still shows. */
   const s32 end = FROM + (span > 0 ? ((left - from) * (TO - FROM) + span - 1) / span : 0);
-  for (u32 k = 0; k < sizeof runs / sizeof runs[0]; k++) {
-    const struct run *r = &runs[k];
+  const struct blade *b = &blades[level < 2 ? level : 2];
+  const u32 colour = rf_edge_colours[level];
+  for (u32 k = 0; k < RUNS; k++) {
+    const struct run *r = &b->runs[k];
     const s32 cut = end < r->x ? r->x : end < r->end ? end : r->end;
     const s32 h = r->bottom - r->top;
-    if (cut > r->x) fill(hud, r->x, r->top, cut - r->x, h, rf_edge_colours[level]);
+    if (cut > r->x) fill(hud, r->x, r->top, cut - r->x, h, colour);
     if (cut < r->end) fill(hud, cut, r->top, r->end - cut, h, SPENT);
     fill(hud, r->x, r->bottom, r->end - r->x, 1, OUTLINE);
   }
+  for (s32 x = TOOTH; b->step && x < sharp_runs[0].end; x += b->step)
+    fill(hud, x, b->teeth_y, 1, 1, x < end ? colour : SPENT);
 }
 
 static void blade(u8 *arg) {

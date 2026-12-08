@@ -315,7 +315,8 @@ original name.
 
 `village.peddlerStraps`: the straps of the Peddling Granny's backpack are a
 color for the stock she has (`blob/peddler-pack.c`,
-`src/patches/peddler-pack.ts`, the pad hook).
+`src/patches/peddler-pack.ts`, a call of hook 8 and the pad hook). The Felyne
+Granny, whose backpack comes from the same file, keeps the disc's straps.
 
 | Stock | Band   | Edges, stitches | Items | Only it sells (of her five)                      |
 | ----: | ------ | --------------- | ----: | ------------------------------------------------ |
@@ -348,8 +349,12 @@ What it found (EU addresses):
   alone. The disc's weave has three parts, the middle stitches
   (texel column 12), the red edge stitching and the teal band, and each stock has
   a color for each, every entry keeping its lightness and alpha.
-- The town draws from the file in place, so the blob writes the new pixels
-  and the stock's palette there.
+- Both grannies' model is that file, so it is left as it is. A person's setup
+  (0x09ADB550, one call for the town's people, 0x09ABB6E4) gives each their
+  own texture descriptors at `+0x74`, 8 GE command words an image, drawn from
+  the file in place. Their `+0x480` says who they are (the Peddling Granny 4,
+  the Felyne Granny 5) and `+0x1E8` which model file. The blob points the
+  Peddling Granny's backpack descriptor at its own pixels and palette.
 
 ## Stay in bed
 
@@ -377,20 +382,25 @@ What it found (`lobby_task.ovl`, EU addresses):
 page ([START menu pages](start-menu.md#start-menu-pages)) with **Save game**,
 which closes the menu and opens the game's own save prompt wherever the
 hunter stands, so saving doesn't mean a walk to the House's bed. Yes saves as
-the bed's does; the prompt is left as it is answered, without the bed's Exit
-game question after it (`blob/save-anywhere.c`,
-`src/patches/save-anywhere.ts`).
+the bed's does, and the bed's Exit game question follows
+(`blob/save-anywhere.c`, `src/patches/save-anywhere.ts`). While the dialogs
+are up, only the arrows, × and ○ reach the game: the pad's input lock alone
+let □ enter a house behind them, and START open the menu over them.
 
 What it found (`lobby_task.ovl`, EU addresses; the same finder as
 [Stay in bed](#stay-in-bed)):
 
 - The bed's save and Exit game dialogs are one routine, `poll(hunter)`, run
   every frame. It keeps its step at `hunter+0x1114`, the tick it last ran at
-  `+0x1118` (it does nothing twice in a tick) and a byte at `+0x111C`;
+  `+0x1118` (it does nothing twice in a tick) and a byte at `+0x111C`, which
+  holds the Exit game question back while set (the bed's action zeroes it
+  before each call);
   nothing else of the hunter is read in its first four steps. Step 0 opens
   the game's save prompt (a message dialog, EU global 0x09A44C60, `0x88BA760`
   with 0x19), step 1 polls it (`0x88BA870`) and saves on Yes, then step 3 asks
   Exit game.
+- Yes to Exit game with nothing saved leads to step 4, which asks again and
+  can reopen the save prompt (back to step 1 or 2) before leaving.
 - The blob gives it a small block of its own, placed so those three fields
   land in it, polls it from the town HUD's layer-11 draw (the welcome
   window's call, every frame the town draws, so the dialog's own drawing has

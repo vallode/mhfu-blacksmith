@@ -338,10 +338,9 @@ static void despawn(u32 p) {
 }
 
 /*
- * A template, kept where the local hunter is and moving as its kind does.
- * Hidden, so the game leaves it out of its shadows and effects (a walking
- * template's footsteps kicked up dust at the hunter's feet): the hunter's
- * draw queues it itself (queue_templates).
+ * A template, kept out of view (out_of_view) and moving as its kind does.
+ * Hidden, so the game doesn't queue it to draw: the hunter's draw queues it
+ * itself (queue_templates).
  */
 static void hold(u8 *g, u32 kind, const float *at) {
   *(u32 *)(g + FLAGS) |= HIDDEN;
@@ -353,6 +352,8 @@ static void hold(u8 *g, u32 kind, const float *at) {
     to[2] = at[2];
   }
   float reach = kind == 0 ? 0.0f : kind == 1 ? WALK_REACH : RUN_REACH;
+  /* The follow code never walks a running hunter (one spawned far off runs to it): it stops first. */
+  if (kind == 1 && g[ACTION] == ACT_RUN) reach = 0.0f;
   float *target = (float *)(g + TARGET);
   target[0] = at[0] + reach;
   target[1] = at[1];
@@ -1178,6 +1179,30 @@ static void draw(u8 *g) {
   }
 }
 
+/*
+ * Where the templates stand: on the ground behind the camera, out of view.
+ * Hidden, they still kick up dust and cast their shadows where they are, and
+ * where the local hunter is that showed at their feet. Their joints are the
+ * model's own, so where they stand doesn't change the copies.
+ */
+#define BEHIND 600.0f /* past the camera, along the ground: behind it for any pitch it takes */
+static void out_of_view(const float *own, float *at) {
+  at[0] = own[0];
+  at[1] = own[1];
+  at[2] = own[2];
+  const u8 *camera = *rf_ghost_camera;
+  if (!camera) return;
+  const float *V = (const float *)(camera + VIEW);
+  /* The view is the world turned and moved (row vectors): the camera's place, and its back along the ground. */
+  float back_x = V[2], back_z = V[10], l = root(back_x * back_x + back_z * back_z);
+  if (l < 0.01f) return; /* looking straight down */
+  for (u32 i = 0; i < 3; i += 2) {
+    at[i] = -(V[12] * V[4 * i] + V[13] * V[4 * i + 1] + V[14] * V[4 * i + 2]);
+  }
+  at[0] += back_x / l * BEHIND;
+  at[2] += back_z / l * BEHIND;
+}
+
 /* The templates, while anyone is here; they go some time after the last. */
 static void crowd_frame(u8 *table, u8 *own) {
   u32 any = 0;
@@ -1185,7 +1210,8 @@ static void crowd_frame(u8 *table, u8 *own) {
   if (any) wanted = TIMEOUT;
   else if (wanted) wanted--;
   u32 sex = record(table, own_slot)[SEX];
-  const float *at = (const float *)(own + 0x200);
+  float at[3];
+  out_of_view((const float *)(own + 0x200), at);
   for (u32 t = 0; t < TEMPLATES; t++) {
     struct template *tp = &templates[t];
     u32 p = t + 1;

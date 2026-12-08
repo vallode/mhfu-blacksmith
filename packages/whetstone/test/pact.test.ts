@@ -3039,10 +3039,57 @@ test("Hunted keeps a monster on the hunter, and out of Base Camp", () => {
   assert.equal(q.cpu.u16(m + 0x540), 0xffff);
   assert.equal(q.cpu.u8(m + 0x769), 60);
 
-  // With them: it stays.
+  assert.equal(q.cpu.u8(m + 0x53d), 0xff, "no call to move on while it's after them");
+
+  // With them: it stays, whatever call to move on the game made (Bulldrome out of its areas, limping).
   q.cpu.setU16(m + 0x29a, CAMP + 2);
+  q.cpu.setU8(m + 0x544, 1);
+  q.cpu.setU8(m + 0x545, 1);
+  q.cpu.setU8(m + 0x53d, 0x80);
   q.frame();
   assert.equal(q.cpu.u16(m + 0x550), 900);
+  assert.deepEqual([q.cpu.u8(m + 0x544), q.cpu.u8(m + 0x545), q.cpu.u8(m + 0x53d)], [0, 0, 0xff]);
+
+  // Between areas: still held, until the hunter is in the next.
+  q.cpu.setU16(HUNTER + 0x29a, 0xffff);
+  q.frame();
+  assert.equal(q.cpu.u8(m + 0x53d), 0xff, "the hunter between areas");
+  q.cpu.setU16(HUNTER + 0x29a, CAMP + 2);
+
+  // Back in camp: the calls are the game's again.
+  q.cpu.setU16(HUNTER + 0x29a, CAMP);
+  q.frame();
+  assert.equal(q.cpu.u8(m + 0x53d), 0);
+  q.cpu.setU8(m + 0x544, 1);
+  q.cpu.setU8(m + 0x53d, 0x80);
+  q.frame();
+  assert.deepEqual(
+    [q.cpu.u8(m + 0x544), q.cpu.u8(m + 0x53d)],
+    [1, 0x80],
+    "a call of the game's own stands",
+  );
+});
+
+test("Hunted gives a monster's calls to move on back once it's down, or the quest is over", () => {
+  const q = quest();
+  q.roam();
+  questOffering(penalty(HUNTED), 1, "hunt", q);
+  const down = q.monster(0, 3000, 1.5);
+  const other = q.monster(1, 3000, 1.5);
+  q.cpu.setU16(HUNTER + 0x29a, CAMP + 2);
+  for (const m of [down, other]) q.cpu.setU16(m + 0x29a, CAMP + 2);
+  take(q, penalty(HUNTED));
+  q.frame();
+  for (const m of [down, other]) assert.equal(q.cpu.u8(m + 0x53d), 0xff, "after the hunter");
+
+  q.cpu.setU16(down + 0x2e4, 0);
+  q.frame();
+  assert.equal(q.cpu.u8(down + 0x53d), 0, "down");
+  assert.equal(q.cpu.u8(other + 0x53d), 0xff, "the other still after them");
+
+  q.cpu.setU8(QUEST, 1);
+  q.frame();
+  assert.equal(q.cpu.u8(other + 0x53d), 0, "the quest over");
 });
 
 const UNSEEN = /^Unseen/;
@@ -3155,9 +3202,70 @@ test("Hunted leaves off after a while apart, until the hunter changes area", () 
   q.cpu.setU16(m + 0x550, 500);
   q.frame();
   assert.equal(q.cpu.u16(m + 0x550), 500, "given up");
+  assert.equal(q.cpu.u8(m + 0x53d), 0, "its calls to move on given back");
+  q.cpu.setU16(HUNTER + 0x29a, 0xffff);
+  q.frame();
+  assert.equal(q.cpu.u8(m + 0x53d), 0, "not held again while the hunter is between areas");
+  q.cpu.setU16(HUNTER + 0x29a, CAMP + 2);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x550), 500, "still given up in the same area");
   q.cpu.setU16(HUNTER + 0x29a, CAMP + 3);
   q.frame();
   assert.equal(q.cpu.u16(m + 0x550), 0, "after them again");
+});
+
+test("Hunted goes after a new monster in a given-up one's slot, even if it shows up between areas", () => {
+  const q = quest();
+  q.roam();
+  questOffering(penalty(HUNTED), 1, "hunt", q);
+  const m = q.monster(0, 3000, 1.5);
+  q.cpu.setU16(HUNTER + 0x29a, CAMP + 2);
+  q.cpu.setU16(m + 0x29a, CAMP + 1);
+  take(q, penalty(HUNTED));
+  for (let k = 0; k <= 2700; k++) q.frame(0, false);
+  // Slain, and another comes into its slot while the hunter is between areas.
+  q.cpu.setU16(m + 0x2e4, 0);
+  q.frame();
+  q.cpu.setU16(HUNTER + 0x29a, 0xffff);
+  q.cpu.setU16(m + 0x2e4, 3000);
+  q.frame();
+  q.cpu.setU16(HUNTER + 0x29a, CAMP + 2);
+  q.cpu.setU16(m + 0x550, 500);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x550), 0, "after them, not given up");
+  assert.equal(q.cpu.u8(m + 0x53d), 0xff);
+});
+
+test("Hunted gives a captured monster's calls to move on back", () => {
+  const RF_QUEST = 0x08a62c7c;
+  const SPAWN_RECORD = 0x0886dd3c;
+  const RECORD = 0x09f80000;
+  // The capture code's externs, as monster-hp.c finds them.
+  const capture = { rf_quest: RF_QUEST, rf_spawn_record: SPAWN_RECORD };
+  const externs = { ...EXTERNS, ...capture };
+  const q = quest(
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    externs,
+  );
+  q.cpu.setU32(RF_QUEST, QUEST);
+  q.cpu.native.set(SPAWN_RECORD, () => RECORD);
+  q.roam();
+  questOffering(penalty(HUNTED), 1, "hunt", q);
+  const m = q.monster(0, 3000, 1.5);
+  q.cpu.setU16(HUNTER + 0x29a, CAMP + 2);
+  q.cpu.setU16(m + 0x29a, CAMP + 2);
+  take(q, penalty(HUNTED));
+  q.frame();
+  assert.equal(q.cpu.u8(m + 0x53d), 0xff, "after the hunter");
+  q.cpu.setU16(RECORD + 0x2e, 8); // captured: it keeps its health
+  q.frame();
+  assert.equal(q.cpu.u8(m + 0x53d), 0, "captured");
 });
 
 test("Unseen waits for the sealing to end before it fails the quest", () => {
@@ -3525,6 +3633,68 @@ test("Dry: sealing with no pact taken, or with the pouch copy changed since, lea
   r.frame();
   assert.equal(r.cpu.u16(HUNTER_POUCH + 2), 9);
   assert.equal(r.cpu.u16(POUCH + 2), 10);
+});
+
+test("Dry removes healing items from the supply box and catches First-Aid Med, Health Flute and Herbal Medicine", () => {
+  const dry = penalty(/^Dry/);
+  // Non-healing pouch (Whetstones, Antidotes, Paintballs) + First-Aid Meds (864) in the supply box: Dry is offered.
+  const pouch = [0x0004_0005, 0x0002_0003, 0x0005_00b9];
+  const supplies = [0x0001_035f, 0x0003_0360, 0x0002_0361, 0x0001_0366];
+  const q = quest();
+  for (const at of [POUCH, HUNTER_POUCH]) q.cpu.load(at, pouch);
+  pouch.forEach((v, k) => {
+    q.cpu.setU16(DRY_HUD_POUCH + k * 4, v & 0xffff);
+    q.cpu.setU16(DRY_HUD_POUCH + k * 4 + 2, v >>> 16);
+  });
+  let found = false;
+  for (let n = 1; n < 2000; n++) {
+    q.setUpQuest(90000 + n, 1, "hunt", 50);
+    q.cpu.load(HEADER + 0x700, [...supplies, 0x01f4_0000]);
+    q.settle();
+    if (offers(q.frame()).some(dry)) {
+      found = true;
+      break;
+    }
+  }
+  assert.ok(found, "Dry is offered when only the supply box has First-Aid Meds");
+  q.cpu.load(REWARD_BOX, supplies);
+  take(q, dry);
+  const words = (at: number, n: number) =>
+    Array.from({ length: n }, (_, k) => q.cpu.u32(at + k * 4));
+  // Healing items are stripped from both the quest's supply list and the save's copy, keeping Map and Rations.
+  assert.deepEqual(words(HEADER + 0x700, 3), [0x0001_035f, 0x0002_0361, 0x01f4_0000]);
+  assert.deepEqual(words(REWARD_BOX, 4), [0x0001_035f, 0x0002_0361, 0, 0]);
+  // First-Aid Med (864), Health Flute (157) and Herbal Medicine (30) are also caught in the pouch.
+  for (const id of [864, 157, 30]) {
+    q.cpu.setU32(HUNTER_POUCH + 4 * 3, (1 << 16) | id);
+    q.cpu.setU32(POUCH + 4 * 3, (1 << 16) | id);
+    const lines = q.frame();
+    assert.equal(q.cpu.u32(HUNTER_POUCH + 4 * 3), 0, `item ${id} removed from hunter pouch`);
+    assert.equal(q.cpu.u32(POUCH + 4 * 3), 0, `item ${id} removed from save pouch`);
+    assert.ok(lines.includes("Dry: no healing items"), `toast shown for item ${id}`);
+  }
+});
+
+test("Dry leaves the quest's supply list unshifted when SupplyCond hands out supplies later", () => {
+  const dry = penalty(/^Dry/);
+  const q = dryQuest(DRY_POUCH);
+  const supplies = [0x0001_035f, 0x0003_0360, 0x0002_0361];
+  q.cpu.setU8(HEADER + 0x46, 1); // SupplyCond
+  q.cpu.load(HEADER + 0x700, [...supplies, 0x01f4_0000]);
+  q.cpu.load(REWARD_BOX, supplies);
+  take(q, dry);
+  const words = (at: number, n: number) =>
+    Array.from({ length: n }, (_, k) => q.cpu.u32(at + k * 4));
+  assert.deepEqual(
+    words(REWARD_BOX, 3),
+    [0x0001_035f, 0x0002_0361, 0],
+    "save's copy is still stripped",
+  );
+  assert.deepEqual(
+    words(HEADER + 0x700, 4),
+    [...supplies, 0x01f4_0000],
+    "quest list stays unshifted",
+  );
 });
 
 /** A hunt whose offers include `re`, with `held` (pouch words) carried in both pouches. */
