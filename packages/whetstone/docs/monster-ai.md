@@ -448,6 +448,18 @@ or 4) names the area in `+0x504`/`+0x508` and sets the walk's destination
 `+0x2E0`, clearing `+0x540`; mode 2 is the step. Elites are given the
 hunter's area there (`chase` in `blob/elite.c`).
 
+### Off the floor
+
+`+0x292` (u16) says what floor is under a monster, in the air too: 0, or
+with bit 15 set, for none. A grounded Yian Kut-Ku like that gets an
+interrupt (0x09AD3128; `+0x4BB` bit 0x80) that runs the script in the AI
+root's `+0x34`: take off, hover, land. Where a chased monster's species
+doesn't go, the place it arrives at can be off the floor (seen on FUC in
+Forest and Hills, 750 above the hunter's ground), and it did that on the
+spot over and over. While a chased monster is in the air with its hunter's
+area and no floor, it's slid towards the hunter (`rf_monster_to_floor` in
+`blob/monsters.c`), for elites and the Hunted pact.
+
 ### Leaving mid-fight
 
 Engaged or not, a monster leaves an area when its area time runs out.
