@@ -177,7 +177,11 @@ export interface LoaderPart {
   hit?: HitSite;
   /** The quest loader's calls, for a feature that hooks them (hook 3). */
   questLoad?: QuestLoadSites;
-  /** Its calls of hook 8, for a feature of `MENU_FEATURES`, and photo mode's. */
+  /**
+   * Its calls of hook 8, for a feature of `MENU_FEATURES`, photo mode's, or one
+   * listed in `features` or the pact, whose code knows them by their target
+   * (they go in a lean loader too).
+   */
   calls?: readonly LoaderCall[];
   /** Its changes to the game's own files, made when it went in, for a feature of `MENU_FEATURES`. */
   patch?: (edits: Edits) => void;
@@ -977,6 +981,8 @@ export function applyMods(
           ...(calmSites?.calls ?? []),
           // Online play's calls, with the menu: its parts know them by their target.
           ...(lean ? [] : [...onlineParts.values()].flatMap((p) => p.calls ?? [])),
+          // The pact's and a randomizer's features' calls: they know them by their target.
+          ...parts.flatMap((p) => p.calls ?? []),
         ];
         return addCodeLoader(game.eboot, game.gameSub, edits, {
           // Elites and the pact both bring the shared monster boosts: link them once.

@@ -35,6 +35,10 @@ export const MANAGER = 0x09c10f20;
 export const UNITS = 0x08a70100;
 export const UNIT_MANAGER = 0x09c20000;
 export const COMRADE_UNIT = 0x09c30000;
+/** The Comrade's despawn, `despawn(units)`, whose quest-end call comes through hook 8. */
+export const DESPAWN = 0x088dc8dc;
+/** A `struct rf_menu` for that call (`blob/rf.h`). */
+const MENU_CALL = 0x09c40000;
 /** A test map's Base Camp, its first area. */
 export const CAMP = 21;
 export const PAD = 0x08b206dc;
@@ -186,6 +190,7 @@ export function quest(
     rf_pact_level_fn: encodeOptionalFn(levelFn),
     rf_pact_free_slot_fn: encodeOptionalFn(freeSlotFn),
     rf_pact_units: encodeOptionalFn(UNITS),
+    rf_pact_despawn: encodeOptionalFn(DESPAWN),
     rf_pact_rapid_fire: encodeOptionalFn(rapidFound ? RAPID_FIRE : null),
     rf_pact_cleared_fn: encodeOptionalFn(cleared ? CLEARED_FN : null),
     rf_pact_pause_fns: encodePause(pause ? PAUSE_SITES : null),
@@ -480,9 +485,18 @@ export function quest(
   };
   cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
   settle();
+  /** A hook-8 call of the game's to `game` (with $a0 `a0`), as the loader makes it; whether it was handled. */
+  const call = (game: number, a0 = 0) => {
+    for (let k = 0; k < 0x30; k += 4) cpu.setU32(MENU_CALL + k, 0);
+    cpu.setU32(MENU_CALL, a0);
+    cpu.setU32(MENU_CALL + 28, game);
+    cpu.call(blob.symbols.get("rf_hook8")!, [MENU_CALL]);
+    return cpu.u32(MENU_CALL + 32) !== 0;
+  };
   return {
     settle,
     cpu,
+    call,
     frame,
     press,
     monster,

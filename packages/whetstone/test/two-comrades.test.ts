@@ -1,9 +1,15 @@
 import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
+import { parseOvl } from "mhfu-extract/src/container/ovl.js";
 import { decodeObjects, linkBlob } from "../src/blob/link.js";
 import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
 import { FIRST_CALL_SITE, HOOK, assembleHooks } from "../src/patches/game-hooks.js";
-import { twoComradesObjects } from "../src/patches/two-comrades.js";
+import { OverlaySource, PatchableImage } from "../src/disc/image.js";
+import { loadGame } from "../src/game/load.js";
+import { codeSegment } from "../src/patches/mips.js";
+import { findComradeDespawn, twoComradesObjects } from "../src/patches/two-comrades.js";
+import { memorySource } from "./fixtures.js";
 import { Cpu } from "./mips-cpu.js";
 
 const BLOB = 0x09d65500;
@@ -297,3 +303,82 @@ test("the list's name box has a line for each, over windows moved down", () => {
   assert.deepEqual([without.rows, without.list, without.help], [1, 102, 62]);
   assert.deepEqual(without.lines, [[32, "Wanamaker"]]);
 });
+
+const DISCS = {
+  EU: "/Applications/Games/PSP/Monster Hunter Freedom Unite (Europe) (En,Fr,De,Es,It).iso",
+  US: "/Applications/Games/PSP/Monster Hunter Freedom Unite (USA) (En,Fr,De,Es,It).iso",
+  JP: "/Applications/Games/PSP/Monster Hunter Portable 2nd G (Japan, Asia).iso",
+  FUC: "/Applications/Games/PSP/Monster Hunter Portable 2nd G_FUC.iso",
+};
+/** The quest end's call of the Comrade's despawn, and the despawn, per disc. */
+const DESPAWNS = {
+  EU: [0x09a61d6c, 0x088dc8dc],
+  US: [0x09a61e6c, 0x088dc8dc],
+  JP: [0x09a5d0dc, 0x088df224],
+  FUC: [0x09a5d0dc, 0x088df224],
+} as const;
+
+const loadDisc = async (path: string) => {
+  const source = new OverlaySource(memorySource(readFileSync(path)));
+  return loadGame(source, new PatchableImage(source).iso);
+};
+
+for (const [name, path] of Object.entries(DISCS) as [keyof typeof DISCS, string][]) {
+  test(
+    `${name}: the quest end's Comrade despawn is found`,
+    { skip: !existsSync(path) },
+    async () => {
+      const game = await loadDisc(path);
+      const found = findComradeDespawn(game);
+      assert.deepEqual(found && [found.call, found.target], [...DESPAWNS[name]]);
+      assert.equal(found!.overlay, game.gameTask);
+    },
+  );
+}
+
+test(
+  "the Comrade despawn isn't found on code that doesn't match",
+  { skip: !existsSync(DISCS.EU) },
+  async () => {
+    const game = await loadDisc(DISCS.EU);
+    const [call, despawn] = DESPAWNS.EU;
+    const segment = codeSegment(game.eboot)!;
+    const ebootAt = (vaddr: number) => segment.offset + vaddr - segment.vaddr;
+    const taskAt = (vaddr: number) => game.gameTask.ovl.vaddrToOffset(vaddr);
+    const withEboot = (edit: (b: Buffer) => void) => {
+      const eboot = Buffer.from(game.eboot);
+      edit(eboot);
+      return findComradeDespawn({ ...game, eboot });
+    };
+    const withTask = (edit: (b: Buffer) => void) => {
+      const buf = Buffer.from(game.gameTask.ovl.reader.buf);
+      edit(buf);
+      const ovl = parseOvl(buf);
+      return findComradeDespawn({ ...game, gameTask: { ...game.gameTask, ovl } });
+    };
+    assert.equal(findComradeDespawn({ ...game, eboot: Buffer.alloc(0) }), null, "no EBOOT code");
+    assert.equal(
+      withEboot((b) => b.writeUInt32LE(0, ebootAt(despawn))),
+      null,
+      "another routine",
+    );
+    // Its slot: `lw $s0, 0x14($a0)` reads another one.
+    assert.equal(
+      withEboot((b) => b.writeUInt32LE(0x8c900014, ebootAt(despawn + 16))),
+      null,
+      "slot 2",
+    );
+    assert.equal(
+      withTask((b) => b.writeUInt32LE(0, taskAt(call))),
+      null,
+      "no call",
+    );
+    // A second call: which is the quest end's isn't known.
+    const jal = game.gameTask.ovl.reader.buf.readUInt32LE(taskAt(call));
+    assert.equal(
+      withTask((b) => b.writeUInt32LE(jal, taskAt(call + 0x100))),
+      null,
+      "two calls",
+    );
+  },
+);

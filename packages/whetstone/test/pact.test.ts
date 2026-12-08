@@ -67,6 +67,7 @@ import {
   UNIT_MANAGER,
   UNITS,
   COMRADE_UNIT,
+  DESPAWN,
   next,
 } from "./pact-harness.js";
 
@@ -4131,6 +4132,55 @@ test("Solo: offered with a Comrade along, and takes its unit out of the table", 
   assert.equal(q.cpu.u32(COMRADE_UNIT + 0x44), bits(-30000));
   assert.equal(q.cpu.u32(COMRADE_UNIT + 0x210), bits(30000));
   assert.equal(q.cpu.u32(UNIT_MANAGER + 0xc), HUNTER, "the hunter's stays");
+  // Another call of hook 8's leaves it benched.
+  assert.equal(q.call(DESPAWN + 4, UNIT_MANAGER), false);
+  assert.equal(q.cpu.u32(slot), 0);
+  // The quest end's despawn reads slot 1's unit with no test: it's put back first.
+  assert.equal(q.call(DESPAWN, UNIT_MANAGER), false, "the game's despawn still runs");
+  assert.equal(q.cpu.u32(slot), COMRADE_UNIT);
+  // And no longer kept far off, nor put back again.
+  q.cpu.setU32(COMRADE_UNIT + 0x200, bits(5));
+  q.cpu.setU32(slot, 0);
+  q.frame();
+  q.call(DESPAWN, UNIT_MANAGER);
+  assert.equal(q.cpu.u32(COMRADE_UNIT + 0x200), bits(5));
+  assert.equal(q.cpu.u32(slot), 0);
+});
+
+test("Solo's despawn call puts back no unit when none was benched, nor over one in the slot", () => {
+  const solo = penalty(/^Solo/);
+  const q = quest();
+  const slot = UNIT_MANAGER + 0x10;
+  q.cpu.setU32(UNIT_MANAGER + 0xc, HUNTER);
+  q.cpu.setU32(slot, COMRADE_UNIT);
+  q.cpu.setU32(COMRADE_UNIT + 0x1e8, 12);
+  let n = 1;
+  while (!next(q, n, 1, "hunt").some(solo)) assert.ok(++n < 400, "offered");
+  // Not taken: nothing benched, the slot as it is.
+  seal(q);
+  q.frame();
+  q.cpu.setU32(slot, 0);
+  q.call(DESPAWN, UNIT_MANAGER);
+  assert.equal(q.cpu.u32(slot), 0, "nothing benched");
+  // Taken, then the slot holds another unit by the quest's end: that one stays.
+  q.cpu.setU32(slot, COMRADE_UNIT);
+  while (!next(q, ++n, 1, "hunt").some(solo)) assert.ok(n < 800, "offered again");
+  take(q, solo);
+  q.frame();
+  assert.equal(q.cpu.u32(slot), 0);
+  q.cpu.setU32(slot, COMRADE_UNIT + 0x2000);
+  q.call(DESPAWN, UNIT_MANAGER);
+  assert.equal(q.cpu.u32(slot), COMRADE_UNIT + 0x2000);
+  // The unit manager gone by then: benched is forgotten, nothing written.
+  q.cpu.setU32(slot, COMRADE_UNIT);
+  while (!next(q, ++n, 1, "hunt").some(solo)) assert.ok(n < 1200, "offered a third time");
+  take(q, solo);
+  q.frame();
+  q.cpu.setU32(UNITS, 0);
+  q.call(DESPAWN, UNIT_MANAGER);
+  q.cpu.setU32(UNITS, UNIT_MANAGER);
+  q.call(DESPAWN, UNIT_MANAGER);
+  assert.equal(q.cpu.u32(slot), 0, "forgotten, not put back later");
 });
 
 test("Solo leaves the Comrade where it is when the pact isn't taken", () => {
