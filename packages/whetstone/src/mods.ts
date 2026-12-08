@@ -93,19 +93,14 @@ import { findKeyQuestSites, keyQuestsObjects, keyQuestsReport } from "./patches/
 import { weaponTree } from "./patches/weapon-tree.js";
 import { newGear } from "./patches/new-gear.js";
 import { menuObjects, prepareMenu } from "./patches/menu.js";
+import { keepMonstersInReach, makeMonstersAggressive, readScripts } from "./patches/monster-ai.js";
 import {
-  REACH_FACTOR,
-  keepMonstersInReach,
-  leanTowardsReach,
-  makeMonstersAggressive,
-  matchesAttackData,
-  readScripts,
-} from "./patches/monster-ai.js";
-import { MONSTER_REACH } from "./patches/monster-reach.js";
-import {
+  calmCephalosNote,
   calmChoiceTable,
   calmSmallsObjects,
   findCalmSites,
+  keepReachInCalm,
+  linkCalmSmalls,
   type CalmSites,
 } from "./patches/calm-smalls.js";
 import { hallEquipmentReport, patchHallEquipment } from "./patches/hall-equipment.js";
@@ -391,11 +386,7 @@ export function applyMods(
     const tableAt = locateMonsterChunks(game.gameTask.ovl)?.offset;
     if (aggression !== "off" && tableAt !== undefined) {
       // Reach stays in them: only Aggression's part is undone.
-      const task = scripts.files.find((f) => f.file === game.gameTask);
-      const known = MONSTER_REACH["game_task.ovl"];
-      if (reach !== "off" && task && known && matchesAttackData(task.choices, known)) {
-        leanTowardsReach(task.choices, calm, known, REACH_FACTOR[reach]);
-      }
+      keepReachInCalm(scripts.files, game.gameTask, calm, reach);
       const raised = edits.dataFileNow(game.gameTask.index);
       calmChoices = calmChoiceTable(scripts.files, game.gameTask, tableAt, calm, raised);
     }
@@ -429,6 +420,13 @@ export function applyMods(
   // Likewise whether small monsters go back to normal near a large one.
   let calmSites: CalmSites | null = null;
   let calmWhy: string | null = "the code loader didn't go in";
+  // Liver of Legend! goes in at the end; this asks whether its Cephalos will.
+  const liverTableAt = settings["quests.liverOfLegend"]
+    ? locateMonsterChunks(game.gameTask.ovl)?.offset
+    : undefined;
+  const cephalos =
+    liverTableAt !== undefined &&
+    bringCephalosCloser(Buffer.from(edits.dataFileNow(game.gameTask.index)), liverTableAt) === null;
   // Why its quicker recoveries didn't go in where the shorter pauses did.
   let tailsWhy: string | null = null;
   // The blob's features and the code loader they go in.
@@ -636,28 +634,15 @@ export function applyMods(
       }
     }
     // Small monsters near a large one, without what Aggression and Liver of Legend! added.
-    const liverTableAt = settings["quests.liverOfLegend"]
-      ? locateMonsterChunks(game.gameTask.ovl)?.offset
-      : undefined;
-    // Liver of Legend! goes in at the end; this asks whether its Cephalos will.
-    const cephalos =
-      liverTableAt !== undefined &&
-      bringCephalosCloser(Buffer.from(edits.dataFileNow(game.gameTask.index)), liverTableAt) ===
-        null;
     if (calmChoices || cephalos) {
       const found = typeof sites === "string" ? sites : findCalmSites(game.gameTask);
       if (typeof found === "string") calmWhy = found;
       else {
         objects.push(...calmSmallsObjects());
-        // The choice's call and table only with Aggression, the bands only with the Cephalos.
-        const { rf_calm_choose, ...monsters } = found.externs;
-        Object.assign(externs, monsters);
-        if (calmChoices) {
-          externs.rf_calm_choose = rf_calm_choose!;
-          data.rf_calm_choices = calmChoices;
-        }
-        if (cephalos) externs.rf_calm_cephalos = 1;
-        calmSites = { calls: calmChoices ? found.calls : [], externs: found.externs };
+        const linked = linkCalmSmalls(found, calmChoices, cephalos);
+        Object.assign(externs, linked.externs);
+        Object.assign(data, linked.data);
+        calmSites = { calls: linked.calls, externs: linked.externs };
       }
     }
     if (motionTails) data.rf_motion_tails = encodeMotionTails();
@@ -1291,9 +1276,7 @@ export function applyMods(
   if (settings["quests.liverOfLegend"]) {
     const report = easierLiverOfLegend(game, edits);
     reports.push(report);
-    if (calmWhy === null) {
-      report.notes.push("While a large monster is in the area, they swim off as in the game.");
-    }
+    if (cephalos) report.notes.push(calmCephalosNote(calmWhy));
   }
   if (settings["hall.equipment"]) {
     reports.push(hallEquipmentReport(patchHallEquipment(game.lobbyTask, edits)));

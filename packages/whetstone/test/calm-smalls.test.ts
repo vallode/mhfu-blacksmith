@@ -8,15 +8,27 @@ import {
   CHOOSE_START,
   ROLL_AT,
   ROLL_SIGNATURE,
+  calmCephalosNote,
   calmChoiceTable,
   calmSmallsObjects,
   findCalmSites,
+  keepReachInCalm,
+  linkCalmSmalls,
 } from "../src/patches/calm-smalls.js";
-import { CEPHALOS_BANDS, NEW_BANDS } from "../src/patches/liver-of-legend.js";
+import {
+  BAND_SET_SIZE,
+  BANDS_OFFSET,
+  CEPHALOS_BANDS,
+  NEW_BANDS,
+} from "../src/patches/liver-of-legend.js";
 import { hi16, jalTo } from "../src/patches/mips.js";
-import { findChoices } from "../src/patches/monster-ai.js";
+import { findChoices, weightHash } from "../src/patches/monster-ai.js";
 import { MANAGER_SIGNATURE } from "../src/patches/monster-hp.js";
-import { TASK_LOAD, buildGameTask } from "./fixtures.js";
+import { Edits } from "../src/edits.js";
+import { loadGame, type GameData } from "../src/game/load.js";
+import { applyMods } from "../src/mods.js";
+import { defaultWhetstoneSettings } from "../src/settings.js";
+import { TASK_LOAD, buildFixtureDisc, buildGameTask, patchInMemory } from "./fixtures.js";
 import { Cpu } from "./mips-cpu.js";
 
 const BLOB = 0x09d65500;
@@ -251,4 +263,89 @@ test("the table has the small monsters' choices that Aggression changed", () => 
   assert.equal(calmChoiceTable(files([CEPHADROME]), task, tableAt, buf, raised), null);
   assert.equal(calmChoiceTable(files([CEPHALOS]), task, tableAt, buf, buf), null);
   assert.equal(calmChoiceTable([], task, tableAt, buf, raised), null);
+});
+
+const SITES = {
+  calls: [{ call: AT.call, target: AT.choose }],
+  externs: { ...EXTERNS },
+};
+
+test("the choice's call and table link with Aggression, the distances with Liver of Legend!", () => {
+  const { rf_calm_choose, ...monsters } = EXTERNS;
+  assert.deepEqual(linkCalmSmalls(SITES, table, false), {
+    externs: EXTERNS,
+    data: { rf_calm_choices: table },
+    calls: SITES.calls,
+  });
+  assert.deepEqual(linkCalmSmalls(SITES, null, true), {
+    externs: { ...monsters, rf_calm_cephalos: 1 },
+    data: {},
+    calls: [],
+  });
+  assert.deepEqual(linkCalmSmalls(SITES, table, true), {
+    externs: { ...monsters, rf_calm_choose, rf_calm_cephalos: 1 },
+    data: { rf_calm_choices: table },
+    calls: SITES.calls,
+  });
+});
+
+test("Monster reach's lean stays in the weights small monsters go back to", () => {
+  const task = gameTask();
+  const choice = { offset: 0x6000, weightAt: [0x6005, 0x6008], weights: [16, 16] };
+  const files = [
+    {
+      file: task,
+      name: "game_task.ovl",
+      roots: [],
+      emIds: [],
+      rootsBy: new Map(),
+      choices: [choice],
+    },
+  ];
+  const data = { "game_task.ovl": { choices: 1, hash: weightHash([choice]), mixed: "0:L-" } };
+  const lean = (reach: "off" | "less", from = data, scripts = files) => {
+    const calm = Buffer.alloc(0x7000);
+    choice.weightAt.forEach((at) => (calm[at] = 16));
+    keepReachInCalm(scripts, task, calm, reach, from);
+    return choice.weightAt.map((at) => calm[at]);
+  };
+  assert.deepEqual(lean("less"), [8, 24]);
+  assert.deepEqual(lean("off"), [16, 16]);
+  assert.deepEqual(
+    lean("less", { "game_task.ovl": { ...data["game_task.ovl"], hash: "0" } }),
+    [16, 16],
+  );
+  assert.deepEqual(lean("less", {} as typeof data), [16, 16]);
+  assert.deepEqual(lean("less", data, []), [16, 16]);
+});
+
+/** The fixture's game, with Cephalos's distances as the game has them but none of its code. */
+async function cephalosGame(): Promise<GameData> {
+  const image = patchInMemory(buildFixtureDisc());
+  const game = await loadGame(image.source, image.iso);
+  const buf = Buffer.from(game.gameTask.ovl.reader.buf);
+  const base =
+    GAME_TASK_JP.monsterChunks -
+    GAME_TASK_JP.loadBase +
+    CEPHALOS * MONSTER_CHUNK_SIZE +
+    BANDS_OFFSET;
+  CEPHALOS_BANDS.forEach((set, s) =>
+    set.forEach((v, i) => buf.writeFloatLE(v, base + s * BAND_SET_SIZE + i * 4)),
+  );
+  const gameTask = { ...game.gameTask, ovl: parseOvl(buf) };
+  const dataBin = Object.create(game.dataBin, {
+    read: { value: (index: number) => (index === gameTask.index ? buf : game.dataBin.read(index)) },
+  }) as GameData["dataBin"];
+  return { ...game, gameTask, dataBin };
+}
+
+test("Liver of Legend!'s report says when its Cephalos can't go back near a large monster", async () => {
+  const game = await cephalosGame();
+  const { reports } = applyMods(game, new Edits(game), defaultWhetstoneSettings());
+  const notes = reports.find((r) => r.title === "Liver of Legend!")!.notes;
+  assert.ok(
+    notes.some((n) => n.startsWith("Cephalos still come at you while a large monster is there: ")),
+    notes.join("\n"),
+  );
+  assert.match(calmCephalosNote(null), /swim off as in the game/);
 });

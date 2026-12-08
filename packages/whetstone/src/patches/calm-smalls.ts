@@ -20,9 +20,19 @@ import { MONSTER_CHUNK_SIZE } from "mhfu-extract/src/monsters/hitzones.js";
 import { CALM_SMALLS_OBJECTS } from "../blob/calm-smalls-object.js";
 import { decodeObjects } from "../blob/link.js";
 import type { LoadedOverlay } from "../game/load.js";
+import type { WhetstoneSettings } from "../settings.js";
 import type { HookCall } from "./game-hooks.js";
 import { findUnique, jalsTo } from "./mips.js";
-import { findChoices, type Choice, type ScriptChoices } from "./monster-ai.js";
+import {
+  REACH_FACTOR,
+  findChoices,
+  leanTowardsReach,
+  matchesAttackData,
+  type Choice,
+  type ScriptChoices,
+} from "./monster-ai.js";
+import type { AttackData } from "./monster-attacks.js";
+import { MONSTER_REACH } from "./monster-reach.js";
 import { findMonsterExterns } from "./monster-hp.js";
 
 /**
@@ -70,6 +80,45 @@ export function findCalmSites(gameTask: LoadedOverlay): CalmSites | string {
   if (typeof monsters === "string") return monsters;
   return { calls, externs: { ...monsters, rf_calm_choose: choose } };
 }
+
+/**
+ * `calm` (`game_task` before Aggression) with Monster reach's lean, which
+ * stays near a large monster: leans it in place, where `reach` is on and the
+ * disc's choices are the ones its data was made from.
+ */
+export function keepReachInCalm(
+  files: readonly ScriptChoices[],
+  gameTask: LoadedOverlay,
+  calm: Buffer,
+  reach: WhetstoneSettings["monsterAi.reach"],
+  data: Readonly<Record<string, AttackData>> = MONSTER_REACH,
+): void {
+  const scripts = files.find((f) => f.file === gameTask);
+  const known = data["game_task.ovl"];
+  if (reach === "off" || !scripts || !known || !matchesAttackData(scripts.choices, known)) return;
+  leanTowardsReach(scripts.choices, calm, known, REACH_FACTOR[reach]);
+}
+
+/**
+ * What the blob links with: the choice's call and table only with Aggression's
+ * `choices`, the Cephalos's distances only where Liver of Legend! changes them.
+ */
+export function linkCalmSmalls(found: CalmSites, choices: Buffer | null, cephalos: boolean) {
+  const { rf_calm_choose, ...externs } = found.externs;
+  const data: Record<string, Buffer> = {};
+  if (choices) {
+    externs.rf_calm_choose = rf_calm_choose!;
+    data.rf_calm_choices = choices;
+  }
+  if (cephalos) externs.rf_calm_cephalos = 1;
+  return { externs, data, calls: choices ? found.calls : [] };
+}
+
+/** Liver of Legend!'s report line on its Cephalos near a large monster: `why` null if they go back. */
+export const calmCephalosNote = (why: string | null) =>
+  why === null
+    ? "While a large monster is in the area, they swim off as in the game."
+    : `Cephalos still come at you while a large monster is there: ${why}.`;
 
 /**
  * The choices a small monster can make whose weights differ between `calm`
