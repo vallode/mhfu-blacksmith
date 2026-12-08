@@ -710,9 +710,22 @@ export function assembleHooks(
     // rf_menu` at sp+16: the call's $a0-$a3, $s0 and $s2 (the label loops'
     // row), the site, the game's function, and `handled` and `result`. The
     // blob does the rest, the game's call included; unless it sets
-    // `handled`, the stub jumps to the game's function as if called.
-    const f = { args: 16, s0: 32, s2: 36, site: 40, game: 44, handled: 48, result: 52, ra: 60 };
-    const size = 64;
+    // `handled`, the stub jumps to the game's function as if called. The
+    // game passes arguments five to eight in $t0-$t3 (Equipment Details'
+    // card takes its page there), so the stub keeps those too, past the struct.
+    const f = {
+      args: 16,
+      s0: 32,
+      s2: 36,
+      site: 40,
+      game: 44,
+      handled: 48,
+      result: 52,
+      t: 56,
+      ra: 72,
+    };
+    const size = 80;
+    const moreArgs = [R.t0, R.t1, R.t2, R.t3];
     const [s0, , s2] = S;
     const { t5, t6, a3 } = R;
     for (const [k, menu] of menus.entries()) {
@@ -731,6 +744,7 @@ export function assembleHooks(
     a.i(ADDIU, SP, SP, -size);
     a.i(SW, SP, RA, f.ra);
     for (const [k, reg] of [a0, a1, a2, a3].entries()) a.i(SW, SP, reg, f.args + k * 4);
+    for (const [k, reg] of moreArgs.entries()) a.i(SW, SP, reg, f.t + k * 4);
     a.i(SW, SP, s0, f.s0);
     a.i(SW, SP, s2, f.s2);
     a.i(SW, SP, t4, f.site);
@@ -751,6 +765,7 @@ export function assembleHooks(
     a.i(ADDIU, SP, SP, size);
     a.label("menuGame0");
     for (const [k, reg] of [a0, a1, a2, a3].entries()) a.i(LW, SP, reg, f.args + k * 4);
+    for (const [k, reg] of moreArgs.entries()) a.i(LW, SP, reg, f.t + k * 4);
     a.i(LW, SP, t5, f.game);
     a.i(LW, SP, RA, f.ra);
     a.r(t5, zero, zero, 0, JR);
