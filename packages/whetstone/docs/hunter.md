@@ -231,12 +231,15 @@ addresses, `src/patches/helmet.ts` has the details):
   model() once (EU 0x088DBC64) and turns the ID into a DATA.BIN file (EU
   0x08866E10): a piece with a model from the armor's files (EU
   0x089B650C), a head without one from the hairstyles' (EU 0x089B6524).
-  model()'s other callers keep the IDs in the hunter object (`+0x536` on,
-  the head's at `+0x53A`).
+  model()'s other callers (four more in the EBOOT, one in `arcade_task`)
+  keep the IDs in the hunter object (`+0x536` on, the head's at `+0x53A`).
+  Without a head model, the game looks up the hairstyle's moving strands and
+  its meshes by that ID, so all of them are hooked: with only the loader's,
+  the hair file was right but moved and drew as the helmet's number's.
 - Whether a piece has a model is `has_model(players, part, sex, id)` (EU
   0x08851D3C), called from one getter for the equipped piece and one for the
   saved one. The part loader, the town builder and the hunter object's
-  per-helmet tables all ask it.
+  per-helmet and per-hairstyle tables all ask it.
 - In town, `lobby_task` builds the hunter itself (EU 0x09A7D900 on), from
   the save rather than the hunter object: `saved_model(save, part)` (EU
   0x08851A68) gives the same IDs from the save's character (`+0x4A0`). The

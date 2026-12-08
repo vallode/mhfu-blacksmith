@@ -24,8 +24,11 @@
  *   (EU 0x08866E10): a piece with a model from the armor's files (EU
  *   0x089B650C), a head without one from the hairstyles' (EU 0x089B6524), in
  *   the hair's colour (EU 0x088D6388). The hunter object keeps the IDs
- *   (`+0x536` on; the head's at `+0x53A`), and reads its per-helmet tables
- *   only for a head with a model.
+ *   (`+0x536` on; the head's at `+0x53A`) from model()'s other callers (four
+ *   in the EBOOT, one in arcade_task), and looks up its per-helmet tables by
+ *   the head's for a head with a model (EU 0x088CE7A0, 0x088D2CF4), its
+ *   per-hairstyle ones (which strands move, which meshes show) for one
+ *   without.
  * - In town, `lobby_task` builds the hunter itself (EU 0x09A7D900 on), from
  *   the save: `saved_model(save, part)` (EU 0x08851A68) gives the same IDs
  *   from the save's character (`+0x4A0`). Its builder calls it four times
@@ -37,11 +40,12 @@
  *   a pick (`face-gender.ts`). It takes the first free of the queue's 8
  *   requests (0x84 bytes, each 0 while free).
  *
- * Hook 8 takes the loader's call, the town builder's five and has_model()'s
+ * Hook 8 takes model()'s six calls, the town builder's five and has_model()'s
  * two, so the blob can answer for the head as the game does with nothing on
  * it: the hairstyle, and no model. Answering the ID alone isn't enough: the
  * game would still load it from the armor's files, which shows another
- * helmet. The loader builds Load Game's hunters too, before a save is loaded:
+ * helmet. Nor is hooking only the call that loads the file: the hunter would
+ * keep the helmet's ID and move the hair by another hairstyle's strands. The loader builds Load Game's hunters too, before a save is loaded:
  * then the game answers. After a change in the
  * START menu's window in town, the blob asks for a rebuild; in a quest, the
  * next build is back in town.
@@ -88,6 +92,15 @@ const SAVED_MODEL_WORDS = [0x2ca10006, 0x248304a0, null, 0x2402ffff] as const;
 const BEQZ_AT = 0x1020;
 const JR_RA = 0x03e00008;
 /**
+ * model()'s calls that can ask for the head, by their delay slot: `move $a2,
+ * $sN`, the part in a register, or `li $a2, 2`. The EBOOT has five (the part
+ * loader's among them), arcade_task one.
+ */
+const MODEL_PART = (w: number) =>
+  ((w & 0xfc1fffff) >>> 0 === 0x00003021 && rs(w) >= 16 && rs(w) <= 23) || w === 0x24060002;
+const EBOOT_CALLS = 5;
+const ARCADE_CALLS = 1;
+/**
  * A town builder call's delay slot: `move $a1, $sN` (`addu $a1, $sN, $zero`),
  * the part in a register, or `li $a1, 2`, the head.
  */
@@ -97,16 +110,17 @@ const TOWN_PART = (w: number) =>
 export interface Helmet {
   externs: Record<string, number>;
   /**
-   * Hook 8's calls: the part loader's model() call, the town builder's
-   * saved_model() calls, then has_model()'s.
+   * Hook 8's calls: the model() calls (the part loader's first), the town
+   * builder's saved_model() calls, then has_model()'s.
    */
   calls: LoaderCall[];
 }
 
-/** The part loader's call, town's reload() and its queue, or why they can't be found. */
+/** The model() calls, town's reload() and its queue, or why they can't be found. */
 export function prepareHelmet(
   vanillaEboot: Buffer,
   lobbyTask: LoadedOverlay,
+  arcadeTask: LoadedOverlay | null,
   hidden: boolean,
 ): Helmet | string {
   const segment = codeSegment(vanillaEboot);
@@ -133,6 +147,32 @@ export function prepareHelmet(
       savedModels.push(pc);
   if (savedModels.length !== 1) return "this EBOOT's saved hunter model lookup doesn't match";
   const savedModel = savedModels[0]!;
+
+  // model()'s other callers, which keep the head's ID in the hunter.
+  const others: HookCall[] = [];
+  for (let pc = segment.vaddr; pc + 8 <= segment.vaddr + segment.size; pc += 4) {
+    const w = ebootAt(pc);
+    if (pc !== call && op(w) === 3 && jumpTarget(w, pc) === model && MODEL_PART(ebootAt(pc + 4)))
+      others.push({ call: pc, target: model });
+  }
+  if (others.length !== EBOOT_CALLS - 1) return "this EBOOT's hunter model callers don't match";
+  const arcadeCalls: LoaderCall[] = [];
+  if (arcadeTask) {
+    const { reader, loadBase } = arcadeTask.ovl;
+    for (let at = 0; at + 8 <= reader.buf.length; at += 4) {
+      const w = reader.buf.readUInt32LE(at);
+      const pc = loadBase + at;
+      if (op(w) !== 3 || jumpTarget(w, pc) !== model) continue;
+      if (MODEL_PART(reader.buf.readUInt32LE(at + 4)))
+        arcadeCalls.push({ call: pc, target: model, overlay: arcadeTask });
+    }
+  }
+  if (arcadeCalls.length !== ARCADE_CALLS) return "this game's arena hunter doesn't match";
+  const modelCalls: LoaderCall[] = [
+    { call, target: model, site: "rf_helmet_site" },
+    ...others,
+    ...arcadeCalls,
+  ];
 
   // has_model(): the last call the part loader's question of the equipped piece makes.
   const asks = call + HAS_MODEL_AFTER * 4;
@@ -191,9 +231,10 @@ export function prepareHelmet(
       rf_helmet_queue: [...queues][0]!,
       // Shown or hidden, + 1: an extern's address is never 0 (`blob/helmet.c`).
       rf_helmet_mode: hidden ? 2 : 1,
-      rf_helmet_calls: 1 + townCalls.length,
+      rf_helmet_models: modelCalls.length,
+      rf_helmet_calls: modelCalls.length + townCalls.length,
     },
-    calls: [{ call, target: model, site: "rf_helmet_site" }, ...townCalls, ...hasModelCalls],
+    calls: [...modelCalls, ...townCalls, ...hasModelCalls],
   };
 }
 
@@ -205,7 +246,7 @@ export const hideHelmet: LoaderFeature = {
   inGame: true,
   prepare: ({ game, settings }) => {
     const hidden = settings["hunter.hideHelmet"];
-    const found = prepareHelmet(game.eboot!, game.lobbyTask, hidden);
+    const found = prepareHelmet(game.eboot!, game.lobbyTask, game.arcadeTask ?? null, hidden);
     if (typeof found === "string") return found;
     return {
       ...found,
