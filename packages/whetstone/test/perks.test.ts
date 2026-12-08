@@ -34,6 +34,8 @@ const EXTERNS = {
   rf_window: 0x0882fc50,
   rf_fill: 0x0882d8dc,
   rf_item_icon: 0x0882e2c0,
+  rf_hud_sprite: 0x0882d500,
+  rf_hud_sprites: 0x08982000,
   rf_sound: 0x08883988,
   rf_sound_object: 0x08a62d8c,
   rf_reward_confirm: 0x4000,
@@ -97,6 +99,8 @@ const POOGIE_EXTERNS = {
 const BONDED = SAVE + 0x666e0 + 2048;
 /** `struct rf_save_data`'s perks (`blob/rf.h`): a bit per perk owned. */
 const PERKS = SAVE + 0x666e0 + 0x7c4;
+/** The regions whose fog has lifted: a bit a region (blob/rf.h, regions_seen). */
+const REGIONS_SEEN = SAVE + 0x666e0 + 3010;
 /** Its pact milestones, after the gates' counters. */
 const PACT_MARKS = SAVE + 0x666e0 + 0x7fc;
 const PACT_JACKPOTS = PACT_MARKS + 2;
@@ -147,7 +151,14 @@ const SELECT = 0x1;
 const HEADER = " Zoom   Islands";
 
 /** The Guild Hall: the Felyne's talk and the map's check through hook 8, and the pad. */
-function hall({ points = 5000, board = false, felyne = false, poogie = false, pact = false } = {}) {
+function hall({
+  points = 5000,
+  board = false,
+  felyne = false,
+  poogie = false,
+  pact = false,
+  fog = false,
+} = {}) {
   const blob = linkBlob(
     [...decodeObjects(RUNTIME_OBJECTS), ...perksObjects(), ...(poogie ? poogieObjects() : [])],
     BLOB,
@@ -237,12 +248,46 @@ function hall({ points = 5000, board = false, felyne = false, poogie = false, pa
     icons.push([5, 6, 7, 8, 11].map(arg));
     return 0;
   });
+  const sprites: {
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    u: number;
+    v: number;
+    sw: number;
+    sh: number;
+    tex: number;
+  }[] = [];
+  cpu.native.set(EXTERNS.rf_hud_sprite, () => {
+    assert.equal(arg(4), HUD);
+    assert.deepEqual(layers(), [14, 5]);
+    const idx = arg(9);
+    const rec = (EXTERNS.rf_hud_sprites + idx * 12) >>> 0;
+    sprites.push({
+      x: arg(5),
+      y: arg(6),
+      w: arg(7),
+      h: arg(8),
+      u: cpu.u16(rec),
+      v: cpu.u16(rec + 2),
+      sw: cpu.u16(rec + 4),
+      sh: cpu.u16(rec + 6),
+      tex: cpu.u16(rec + 8),
+    });
+    return 0;
+  });
   const lines: string[] = [];
+  const shadows: string[] = [];
   cpu.native.set(EXTERNS.rf_print, () => {
     assert.equal(arg(4), PRINTER);
     assert.equal(cpu.string(arg(7)), "%s");
     assert.deepEqual(layers(), [14, 5]);
-    lines.push(cpu.string(arg(8)));
+    const text = cpu.string(arg(8));
+    if (text.startsWith("~C01")) {
+      assert.ok(!text.includes("~B"), `shadow pass must not duplicate button icons: ${text}`);
+      shadows.push(text);
+    } else lines.push(text);
     return 0;
   });
   const sounds: number[] = [];
@@ -260,6 +305,8 @@ function hall({ points = 5000, board = false, felyne = false, poogie = false, pa
   cpu.setU32(GUILD_POINTS, points);
   cpu.setU32(HUNTER + 0x2f4, 0);
   cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  // The fog of war has lifted from every region, unless the test is about the fog.
+  if (!fog) cpu.setU16(REGIONS_SEEN, 0xffff);
   // Poogie's Pen's perks are owned by their bit in poogie_perks, not `perks` (blob/rf.h).
   const own = (...names: string[]) => {
     for (const n of names) {
@@ -291,7 +338,9 @@ function hall({ points = 5000, board = false, felyne = false, poogie = false, pa
     windows.length = 0;
     fills.length = 0;
     icons.length = 0;
+    sprites.length = 0;
     lines.length = 0;
+    shadows.length = 0;
     const v0 = cpu.call(hooks.calls[0]!, [TALK]) >>> 0;
     assert.deepEqual(layers(), [11, 0], "the layers as they were");
     assert.equal(cpu.u8(PRINTER + 0x12c), 12, "the printer as it was");
@@ -325,9 +374,11 @@ function hall({ points = 5000, board = false, felyne = false, poogie = false, pa
     text,
     shown,
     raw: () => [...lines],
+    shadows: () => [...shadows],
     windows,
     fills,
     icons,
+    sprites,
     sounds,
     gameTalks: () => gameTalks,
     /** The map draw's check: what has_map gave. */
@@ -402,11 +453,11 @@ const goTo = (h: ReturnType<typeof hall>, name: string, from = "Guild Hall", pac
 };
 
 /** An icon's distance inside the sheet, where the chart shows (x 11 to 469, y 9 to 263). */
-const inside = ([, x, y]: number[]) => Math.min(x! - 11, 469 - x! - 16, y! - 9, 263 - y! - 16);
+const inside = ([, x, y]: number[]) => Math.min(x! - 8, 472 - x! - 16, y! - 31, 266 - y! - 16);
 /** The pennant's top row of cloth, right of its pole (2 by 32, in ink): how wide. */
 const cloth = (fills: number[][]) => {
   const pole = fills.find(
-    ([, , w, hh, r, g, b]) => w === 2 && hh === 32 && r === 0x5a && g === 0x3a && b === 0x18,
+    ([, , w, hh, r, g, b]) => w === 2 && hh === 32 && r === 0x4e && g === 0x32 && b === 0x16,
   );
   if (!pole) return undefined;
   return fills
@@ -415,7 +466,7 @@ const cloth = (fills: number[][]) => {
         x === pole[0]! + 2 &&
         y === pole[1]! + 1 &&
         hh === 2 &&
-        r === 0xa0 &&
+        r === 0xa8 &&
         g === 0x28 &&
         b === 0x1c,
     )
@@ -426,7 +477,22 @@ test("the chart: islands round the Guild Hall, and the chosen perk's panel", () 
   const h = hall({ points: 400 });
   h.open();
   h.press(CROSS);
-  assert.deepEqual(h.windows, [[6, 4, 468, 264]], "the game's window, under the chart");
+  assert.deepEqual(h.windows, [[6, 4, 468, 24]], "the notched header window above the chart");
+  assert.ok(
+    h.sprites.some(
+      (sp) => sp.tex === 0x8001 && sp.u === 0 && sp.v === 208 && sp.sw === 6 && sp.sh === 6,
+    ),
+    "native 0x8001 crenellated card border drawn on top of the chart",
+  );
+  assert.ok(
+    h.fills.some(([, , , , r, g, b]) => r === 0x1b && g === 0x36 && b === 0x48),
+    "opaque deep azure ocean surface",
+  );
+  assert.ok(
+    h.fills.some(([, , , , r, g, b]) => r === 0x38 && g === 0x86 && b === 0x98),
+    "turquoise coastal shoals",
+  );
+  assert.ok(h.shadows().length >= 3, "header lines drawn with drop shadows");
   const s = h.shown();
   assert.equal(s[0], "Guild Perks");
   assert.equal(s[1], "Guild Points 400");
@@ -438,11 +504,11 @@ test("the chart: islands round the Guild Hall, and the chosen perk's panel", () 
   );
   assert.ok(!h.icons.some(([item]) => item === 940), "the Bestiary's seal off in its own region");
   assert.ok(
-    h.fills.some(([, , , , r, g, b]) => r === 0xe6 && g === 0xd6 && b === 0xac),
+    h.fills.some(([, , , , r, g, b]) => r === 0xe2 && g === 0xcb && b === 0x8c),
     "land",
   );
   assert.ok(
-    h.fills.some(([, , , , r, g, b]) => r === 0x9c && g === 0x80 && b === 0x58),
+    h.fills.some(([, , , , r, g, b]) => r === 0x9e && g === 0x7c && b === 0x44),
     "coast",
   );
   assert.equal(cloth(h.fills), 4, "the pennant furled: no perk yet");
@@ -468,21 +534,17 @@ test("the chart: islands round the Guild Hall, and the chosen perk's panel", () 
     ["Field Guide: 1 Star", "5,000 GP"],
     "one it links from not owned: its price faded",
   );
-  assert.equal(h.raw().at(-3), "~C125,000 GP~C00");
+  assert.equal(h.raw().at(-3), "~C105,000 GP~C00");
 
-  // Exploring: seals slide in at the chart's edge, their icons fading in, and nothing is drawn
+  // Exploring: seals stay at full opacity all the way to the card border, and nothing is drawn
   // past it.
   const walk = [UP, UP, LEFT, LEFT, DOWN, DOWN, DOWN, DOWN, RIGHT, RIGHT, RIGHT, RIGHT, UP, UP];
-  let faded = 0;
   for (const button of walk) {
     for (const buttons of [button, 0, 0, 0]) {
       h.frame(buttons);
-      // The chart runs on under the header and the panel; the panel's icons (a deposit's item)
-      // are over it.
       for (const icon of h.icons.filter(([, , y]) => y! < 190 || y! > 200)) {
-        assert.ok(inside(icon) >= 0, "an icon is drawn only wholly inside");
-        if (inside(icon) >= 12) assert.ok([0xff, 0x60].includes(icon[4]!), "full well inside");
-        else (assert.ok(icon[4]! < 0xff, "faded at the edge"), faded++);
+        assert.ok(inside(icon) >= 0, "an icon is drawn only inside the card border");
+        assert.ok([0xff, 0x60].includes(icon[4]!), "no early fade before reaching the edge");
       }
       assert.ok(
         h.fills.every(([x, y, w, hh]) => x! >= 6 && y! >= 4 && x! + w! <= 474 && y! + hh! <= 268),
@@ -490,7 +552,6 @@ test("the chart: islands round the Guild Hall, and the chosen perk's panel", () 
       assert.ok(runsClosed(h.raw()), `runs closed: ${h.raw().join(" | ")}`);
     }
   }
-  assert.ok(faded > 0, "some icons came in at the edge");
 });
 
 test("the pennant unfurls once the first perk is bought, and furls when it's refunded", () => {
@@ -578,7 +639,11 @@ test("Master Surveyor wants every survey; bought, a refund gives its price back"
   h.own(SURVEYS[0]!);
   h.press(0);
   assert.deepEqual(h.shown().slice(-4, -2), ["Master Surveyor", "Surveys 7/7  200,000 GP"]);
-  assert.equal(h.raw().at(-3), "~C01Surveys 7/7  ~C00~C01200,000 GP~C00", "each run closed");
+  assert.equal(
+    h.raw().at(-3),
+    "~C00Surveys 7/7  ~C00200,000 GP",
+    "white met gate and affordable cost",
+  );
   assert.equal(h.shown().at(-1), " Buy   Leave");
   h.press(CROSS);
   assert.equal(h.points(), 50000);
@@ -625,7 +690,7 @@ test("too few points: refused, the cost in red", () => {
   h.press(CROSS);
   h.press(CROSS);
   h.press(UP);
-  assert.equal(h.raw().at(-3), "~C19300 GP~C00", "the cost in red");
+  assert.equal(h.raw().at(-3), "~C02300 GP~C00", "the cost in soft red");
   h.press(CROSS);
   assert.equal(h.points(), 299);
   assert.deepEqual(h.perks(), []);
@@ -673,10 +738,10 @@ test("the camera glides: it speeds up, slows down, and settles without overshoot
 
 const L = 0x100;
 const R = 0x200;
-/** The cursor's corners (blue ink, 6 by 2): their box's middle and half width, if drawn. */
+/** The cursor's corners (gold, 6 by 2): their box's middle and half width, if drawn. */
 const reticle = (fills: number[][]) => {
   const c = fills.filter(
-    ([, , w, hh, r, g, b]) => w === 6 && hh === 2 && r === 0x2a && g === 0x6a && b === 0xb0,
+    ([, , w, hh, r, g, b]) => w === 6 && hh === 2 && r === 0xf8 && g === 0xd4 && b === 0x4c,
   );
   if (c.length < 4) return undefined;
   const x0 = Math.min(...c.map((f) => f[0]!)),
@@ -797,6 +862,60 @@ test("SELECT lists the islands; ○ or × goes to one's first perk, back closes 
   assert.ok(pact.shown().includes("Hunter's Pact"), "with Hunter's Pact, its island");
 });
 
+const FOGGED = ["Bestiary", "Chart Room", "Tactician", "Poogie's Pen", "Quest Rewards"];
+const islands = (h: ReturnType<typeof hall>) => {
+  h.press(SELECT);
+  const rows = h.shown();
+  h.press(SELECT);
+  return rows;
+};
+
+test("fog of war: regions with a reveal stay hidden, off the island list, until it's met", () => {
+  const h = hall({ fog: true });
+  h.open();
+  h.press(CROSS);
+  const rows = islands(h);
+  for (const r of ["Guild Hall", "Field Pouch", "Felyne"]) assert.ok(rows.includes(r), r);
+  for (const r of FOGGED) assert.ok(!rows.includes(r), `${r} under fog`);
+  assert.equal(h.cpu.u16(REGIONS_SEEN), 0, "nothing lifted yet");
+  // Fog is drawn: translucent fills (alpha under 0xff) on the chart.
+  assert.ok(
+    h.fills.some((f) => f[7]! < 0xff),
+    "the fog's clouds are translucent",
+  );
+  assert.ok(h.fills.length + 4 * h.icons.length < 2500, "within the fill budget");
+});
+
+test("fog of war: a save from before it has the regions it owns perks in clear, without ceremony", () => {
+  const h = hall({ fog: true });
+  h.own("Daimyo Sighting");
+  h.open();
+  h.press(CROSS);
+  assert.ok(islands(h).includes("Bestiary"), "its perk's owned: no fog");
+  assert.equal((h.cpu.u16(REGIONS_SEEN) >> 1) & 1, 1, "kept in the save");
+});
+
+test("fog of war: a met reveal lifts the fog with a sound, and the view goes there", () => {
+  const h = hall({ fog: true });
+  h.own("Chart Room"); // Tactician wants it owned
+  h.open();
+  h.press(CROSS);
+  assert.ok(islands(h).includes("Chart Room"));
+  assert.ok(!islands(h).includes("Tactician"), "not yet: the first frames wait");
+  const before = h.sounds.length;
+  for (let k = 0; k < 40; k++) h.frame();
+  assert.equal(h.sounds.length, before + 1, "one sound");
+  assert.equal(h.chosen(), "Tactician", "the cursor on the region's first perk");
+  assert.equal((h.cpu.u16(REGIONS_SEEN) >> 4) & 1, 1, "kept in the save");
+  assert.ok(islands(h).includes("Tactician"));
+  // Reopened, still lifted.
+  const again = hall({ fog: true });
+  again.cpu.setU16(REGIONS_SEEN, h.cpu.u16(REGIONS_SEEN));
+  again.open();
+  again.press(CROSS);
+  assert.ok(islands(again).includes("Tactician"));
+});
+
 test("L and R zoom out and in, the chart drawn plainer zoomed out and within the fill budget", () => {
   const h = hall();
   h.open();
@@ -837,7 +956,7 @@ test("the design board's ruled lines stay put wherever the chart was left", () =
     h.fills
       .filter(
         ([, y, w, hh, r, g, b]) =>
-          w === 1 && hh === 264 && y === 4 && r === 0xc4 && g === 0xac && b === 0x80,
+          w === 1 && hh === 233 && y === 32 && r === 0x82 && g === 0xc3 && b === 0xdc,
       )
       .map(([x]) => x);
   h.open();
@@ -861,7 +980,10 @@ test("the design board: the seals, the gates' marks, and a page of fills; × goe
   const h = hall({ board: true, points: 100000 });
   h.open();
   h.press(CROSS);
-  assert.deepEqual(h.windows, [[6, 4, 468, 264]]);
+  assert.deepEqual(h.windows, [
+    [6, 4, 468, 24],
+    [8, 194, 464, 74],
+  ]);
   const s = h.shown();
   assert.equal(s[0], "Seals");
   assert.equal(s[1], "Left and right turn the page  1 of 3");
