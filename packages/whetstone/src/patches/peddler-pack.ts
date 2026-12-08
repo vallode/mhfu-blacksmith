@@ -2,8 +2,8 @@
  * The Peddling Granny's strap colors (`village.peddlerStraps`): her backpack's
  * shoulder straps are a color for each of her five stocks, so a player can
  * learn them and see which she has today. The blob code is
- * `blob/peddler-pack.c`, on the pad hook; this finds the game's addresses per
- * disc and makes the texture and its colors.
+ * `blob/peddler-pack.c`, on a call of hook 8 and on the pad hook; this finds
+ * the game's addresses per disc and makes the texture and its colors.
  *
  * What the game does (`lobby_task.ovl`, EU addresses; US, JP and FUC have the
  * same code elsewhere):
@@ -16,6 +16,9 @@
  *   `.pac` whose third entry is her textures; the sixth of those nine covers
  *   her backpack and nothing else, with a 256-color palette of its own, and
  *   her straps are a corner of it.
+ * - The Felyne Granny comes from the same file. Each person in town gets their
+ *   own texture descriptors from a setup routine (EU 0x09ADB550, called at
+ *   0x09ABB6E4), which the blob follows for the Peddling Granny alone.
  */
 import { readPac } from "mhfu-extract/src/models/pac.js";
 import { locateIndexedImage, swizzle, unswizzle } from "mhfu-extract/src/models/tmh.js";
@@ -23,7 +26,9 @@ import { decodeObjects } from "../blob/link.js";
 import { PEDDLER_PACK_OBJECTS } from "../blob/peddler-pack-object.js";
 import type { GameData } from "../game/load.js";
 import type { LoaderFeature } from "../mods.js";
-import { notApplied, type Report } from "../report.js";
+import type { Report } from "../report.js";
+import type { HookCall } from "./game-hooks.js";
+import { jalTo, jumpTarget, op } from "./mips.js";
 
 /**
  * The stocks' strap weaves, as 0xRRGGBB, in the shop's order. The disc's strap
@@ -56,17 +61,21 @@ const RGBA5551 = 1;
 const MISMATCH = "this game's Peddling Granny doesn't match";
 
 /**
- * Finds the town's loader of its five people's models: it adds the first
- * one's file to the person's number, and she's the second.
+ * Finds the town's loader of its five people's models, which adds the first
+ * one's file to the person's number (the grannies are the second), the shop's
+ * read of her stock, and the one call that sets a person's model up with their
+ * `+0x1E8`.
  */
 export function findPeddler(
   buf: Buffer,
-): { models: number; save: number; stock: number; file: number } | null {
+  base: number,
+): { save: number; stock: number; file: number; setup: number; call: number } | null {
   const word = (at: number) => (at + 4 <= buf.length ? buf.readUInt32LE(at) : 0);
   const high = (at: number) => word(at) >>> 16;
   const global = (at: number) => ((word(at) << 16) + ((word(at + 4) << 16) >> 16)) >>> 0;
-  const loaders: { models: number; file: number }[] = [];
+  const files: number[] = [];
   const stocks: { save: number; stock: number }[] = [];
+  const setups: { setup: number; call: number }[] = [];
   for (let at = 0; at + 0x40 <= buf.length; at += 4) {
     // addiu $sp; andi $a0, $a1, 0xff; li $v1, 4; sw $ra; bne; addiu $a1, $a0, 0x10; addiu $v0, $a0, first
     if (
@@ -76,13 +85,7 @@ export function findPeddler(
       word(at + 20) === 0x24850010 &&
       high(at + 24) === 0x2482
     ) {
-      // lui $v0; lw $a0, lo($v0); jal load; move $a3, $zero
-      for (let p = at + 28; p < at + 0xa0; p += 4) {
-        if (high(p) === 0x3c02 && high(p + 4) === 0x8c44 && word(p + 12) === 0x00003821) {
-          loaders.push({ models: global(p), file: (word(at + 24) & 0xffff) + 1 });
-          break;
-        }
-      }
+      files.push((word(at + 24) & 0xffff) + 1);
     }
     // The shop's list: lui; lw $v0; lbu $v0, stock($v0); slti $at, $v0, 5; …; lui; addiu; addu
     if (
@@ -95,9 +98,20 @@ export function findPeddler(
     ) {
       stocks.push({ save: global(at), stock: word(at + 8) & 0xffff });
     }
+    // lbu $a2, 0x1e8($sN); jal setup; move $a1, $sN
+    const npc = (word(at) >>> 21) & 31;
+    const call = word(at + 4);
+    if (
+      (word(at) & 0xfc1fffff) >>> 0 === 0x900601e8 &&
+      op(call) === 3 &&
+      word(at + 8) === ((npc << 21) | 0x2821) >>> 0
+    ) {
+      const setup = jumpTarget(call, base + at + 4);
+      if (call === jalTo(setup)) setups.push({ setup, call: base + at + 4 });
+    }
   }
-  if (loaders.length !== 1 || stocks.length !== 1) return null;
-  return { ...loaders[0]!, ...stocks[0]! };
+  if (files.length !== 1 || stocks.length !== 1 || setups.length !== 1) return null;
+  return { file: files[0]!, ...stocks[0]!, ...setups[0]! };
 }
 
 const channels = (c: number) => [c & 31, (c >> 5) & 31, (c >> 10) & 31] as const;
@@ -249,14 +263,16 @@ export function peddlerData(model: Buffer, file: number, stock: number): Buffer 
 
 export function preparePeddlerPack(
   game: Pick<GameData, "lobbyTask" | "dataBin">,
-): { externs: Record<string, number>; data: Record<string, Buffer> } | string {
-  const found = findPeddler(game.lobbyTask.ovl.reader.buf);
+): { externs: Record<string, number>; data: Record<string, Buffer>; calls: HookCall[] } | string {
+  const { reader, loadBase } = game.lobbyTask.ovl;
+  const found = findPeddler(reader.buf, loadBase);
   if (!found || found.file >= game.dataBin.fileCount) return MISMATCH;
   const data = peddlerData(game.dataBin.read(found.file), found.file, found.stock);
   if (!data) return MISMATCH;
   return {
-    externs: { rf_peddler_models: found.models, rf_peddler_save: found.save },
+    externs: { rf_peddler_setup: found.setup, rf_peddler_save: found.save },
     data: { rf_peddler_pack: data },
+    calls: [{ call: found.call, target: found.setup, overlay: game.lobbyTask }],
   };
 }
 
@@ -279,13 +295,6 @@ export const peddlerPack: LoaderFeature = {
   prepare: ({ game }) => {
     const found = preparePeddlerPack(game);
     if (typeof found === "string") return found;
-    return {
-      ...found,
-      objects: peddlerPackObjects(),
-      finish: (applied) =>
-        applied
-          ? peddlerPackReport()
-          : notApplied("Peddling Granny's straps", "the code loader isn't on this disc"),
-    };
+    return { ...found, objects: peddlerPackObjects(), report: peddlerPackReport() };
   },
 };
