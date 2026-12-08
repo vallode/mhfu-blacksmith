@@ -8,9 +8,12 @@
  * in `dropped`: anything on a disc with Whetstone's defaults, and on any disc
  * whatever didn't fit in the blob's room or the cave.
  *
- *   tsx scripts/disc-hashes.ts <disc.iso> [--only <text>]
+ * `--fit` makes only the discs with the defaults and with everything on.
+ *
+ *   tsx scripts/disc-hashes.ts <disc.iso> [--only <text>] [--fit]
  */
 import { createHash } from "node:crypto";
+import { parseArgs } from "node:util";
 import { FileSource } from "mhfu-extract/src/container/source.js";
 import type { ImageSegment } from "whetstone/src/disc/image.js";
 import type { OptionDef, OptionValue } from "whetstone/src/options.js";
@@ -35,10 +38,18 @@ const LEFT_OUT =
   /(isn't|aren't) (in(:| this image| on this image)|shown:|shortened:|quicker:|marked:|counted:)|cue doesn't show|^\s*Left out: |The quest card keeps /;
 /** The code loader's reasons when something is too big for it. */
 const NO_ROOM = /the blob is \d+ bytes, and \d+ are free|the loader needs \d+ cave words/;
+/** The cases `--fit` makes: the defaults, and the fullest discs. */
+const FIT = /^(whetstone: (defaults$|everything on,)|randomfu: everything on,)/;
 
-const [iso, flag, only = ""] = process.argv.slice(2);
-if (!iso || (flag !== undefined && flag !== "--only")) {
-  console.error("usage: tsx scripts/disc-hashes.ts <disc.iso> [--only <text>]");
+const {
+  values: { only, fit },
+  positionals: [iso],
+} = parseArgs({
+  allowPositionals: true,
+  options: { only: { type: "string", default: "" }, fit: { type: "boolean", default: false } },
+});
+if (!iso) {
+  console.error("usage: tsx scripts/disc-hashes.ts <disc.iso> [--only <text>] [--fit]");
   process.exit(2);
 }
 const source = new FileSource(iso);
@@ -182,7 +193,7 @@ try {
 
 const out: Record<string, { disc: string; log: string; dropped?: string[] }> = {};
 for (const [name, run] of cases) {
-  if (!name.includes(only)) continue;
+  if (!name.includes(only) || (fit && !FIT.test(name))) continue;
   try {
     const { log, segments } = await run();
     const wrong = name === DEFAULTS ? LEFT_OUT : NO_ROOM;

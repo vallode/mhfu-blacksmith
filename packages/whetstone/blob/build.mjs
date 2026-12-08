@@ -13,7 +13,8 @@ import { buildBlobs } from "./compile.mjs";
 const BLOBS = {
   runtime: [["runtime.c"], "src/blob"],
   monsterHp: [["monster-hp.c"], "src/blob"],
-  monsters: [["monsters.c"], "src/blob"],
+  // A chased monster is slid back over the floor with the FPU.
+  monsters: [["monsters.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
   elite: [["elite.c"], "src/blob"],
   aggression: [["aggression.c"], "src/blob"],
   scent: [["scent.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
