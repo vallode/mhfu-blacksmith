@@ -59,6 +59,24 @@ played. The shorter pauses were played against Tigrex on the EU disc at
 which the quicker recoveries are for). With the quicker recoveries too,
 Tigrex's turns felt much better.
 
+## Small monsters near a large one
+
+What Whetstone adds to small monsters' aggression is undone while a living
+large monster is in their area (`src/patches/calm-smalls.ts`,
+`blob/calm-smalls.c`):
+
+- Monster aggression changes the choices of Cephalos, Vespoids, Hornetaurs,
+  Blangos, Congas and Shakalakas, which run a large monster's AI script. The
+  large monster and the small one read the same bytes, so the blob takes the
+  one call the AI makes for a weighted choice, and for a small monster near a
+  large one writes the old weights in for that pick. Monster reach's part of
+  the weights stays.
+- Liver of Legend!'s Cephalos get the game's distance bands back in the
+  species table while a large monster is in the hunter's area, and swim off
+  from their next move on.
+
+Velociprey, Bullfango and the other small monsters are never changed.
+
 ## Monster reach
 
 **Monster reach** (`monsterAi.reach`, `keepMonstersInReach` in

@@ -17,6 +17,7 @@ const BLOBS = {
   monsters: [["monsters.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
   elite: [["elite.c"], "src/blob"],
   aggression: [["aggression.c"], "src/blob"],
+  calmSmalls: [["calm-smalls.c"], "src/blob"],
   scent: [["scent.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
   dung: [["dung.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
   poogie: [["poogie.c"], "src/blob"],

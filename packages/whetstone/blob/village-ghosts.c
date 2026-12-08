@@ -1250,7 +1250,15 @@ static void draw(u8 *g) {
  * where the local hunter is that showed at their feet. Their joints are the
  * model's own, so where they stand doesn't change the copies.
  */
-#define BEHIND 600.0f /* past the camera, along the ground: behind it for any pitch it takes */
+/*
+ * Past the camera, along the ground. The village's camera looks down 23° at
+ * most, or 55° with smooth tilt (camera.c's HIGHEST): from the camera, the
+ * spot is then some 70° or more below where it looks, even 1.5 times as far
+ * back, and the widest field of view is 35° each way up and down. Photo
+ * mode's camera looks anywhere, but it stops the town: nothing moves to kick
+ * up dust.
+ */
+#define BEHIND 600.0f
 static void out_of_view(const float *own, float *at) {
   at[0] = own[0];
   at[1] = own[1];
@@ -1260,7 +1268,7 @@ static void out_of_view(const float *own, float *at) {
   const float *V = (const float *)(camera + VIEW);
   /* The view is the world turned and moved (row vectors): the camera's place, and its back along the ground. */
   float back_x = V[2], back_z = V[10], l = root(back_x * back_x + back_z * back_z);
-  if (l < 0.01f) return; /* looking straight down */
+  if (l < 0.01f) return; /* looking straight down: only photo mode's does */
   for (u32 i = 0; i < 3; i += 2) {
     at[i] = -(V[12] * V[4 * i] + V[13] * V[4 * i + 1] + V[14] * V[4 * i + 2]);
   }

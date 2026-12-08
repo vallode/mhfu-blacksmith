@@ -115,7 +115,10 @@ a stat:
   Pact on: the pact's rewards, gated by pact marks and jackpots kept.
 - The starter perks (on the Guild Hall's island; Connections and Victory
   Spoils on the quest rewards' island north-east of it): nine small perks
-  for a new hunter, 300 to 1,500, each bought straight from the Guild Hall.
+  for a new hunter, 300 to 1,500, each bought straight from the Guild Hall
+  but Resilience, which comes after Thick Skull.
+  [Thick Skull and Iron Skull](guild-perks-starter.md#thick-skull-and-iron-skull)
+  raise the stun it takes to get dizzy.
   See [The starter perks](guild-perks-starter.md).
 - The Apothecary (south-east of the Field Pouch): a shorter flex after
   drinking, on a road for tonics, juices and cures and one for heals, gated
