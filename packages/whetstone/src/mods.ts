@@ -853,6 +853,8 @@ export function applyMods(
         calls.push(...perks.surveys);
         externs.rf_perks_acclimation_site = next(perks.acclimation);
         calls.push(...perks.acclimation);
+        externs.rf_perks_mithridatism_site = next(perks.mithridatism);
+        calls.push(...perks.mithridatism);
         externs.rf_perks_tactician_gear_site = next(perks.tacticianGear);
         calls.push(...perks.tacticianGear);
         externs.rf_perks_motion_site = next(perks.motion);
@@ -962,6 +964,7 @@ export function applyMods(
                 rf_perks_kits_site: NO_SITE,
                 rf_perks_fortune_site: NO_SITE,
                 rf_perks_acclimation_site: NO_SITE,
+                rf_perks_mithridatism_site: NO_SITE,
                 rf_perks_tactician_gear_site: NO_SITE,
               }),
           },

@@ -90,7 +90,8 @@ a stat:
 - The Chart Room (west): an island per area. Its Chart (the map there, no
   Map needed) opens after 3 quests there, its Survey (gathering points on
   the map) after 25; in a hot or cold area, Acclimation (the drink lasts
-  twice as long there) after 30, then Native (no drink needed) after 50.
+  twice as long there) after 30, then Native (no drink needed) after 50;
+  in the Swamp, Mithridatism (Poison Negated there) after 30.
   Master Surveyor, past them, wants every Survey: gathering points refill
   once each quest.
 - The Tactician (south): throwing knives, barrel bombs up to remote

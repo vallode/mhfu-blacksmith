@@ -159,6 +159,8 @@ struct rf_save_data {
   u16 regions_seen;
   /* Button icons (button-icons.c): its choice + 1, 0 for the disc's default */
   u8 button_icons;
+  /* Mithridatism (perks-mithridatism.c): 1 once owned. Its place in the chart is past perks' bits */
+  u8 mithridatism;
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /*
