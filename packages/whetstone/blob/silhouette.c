@@ -66,6 +66,12 @@ struct node {
 
 #define HUD_HUNTER 0x530
 
+/* Hunter fields for detecting roll/evade animations (perks-bare-isle.c, perks-motion.c). */
+#define HUNTER_RUNNING 0xbc  /* u16, bit 0: the animator is playing a motion */
+#define HUNTER_GROUP 0x298   /* u8: action group */
+#define HUNTER_ACTION 0x299  /* u8: action id */
+#define HUNTER_IFRAMES 0x35e /* u16: roll/evade invincibility frames */
+
 /* The projection, 4 × 4: the term its depth comes from, with the point's own. */
 #define PROJECTION_DEPTH 0xc38
 /*
@@ -210,6 +216,37 @@ static u32 *copy(u32 *out) {
 static u32 mirrored;
 
 /*
+ * Roll / evade animations (rolls, side-rolls, sidesteps, dives) move or tilt the
+ * hunter sideways in model space; mirroring them flips left and right. Skip
+ * mirroring while a roll is playing: the game sets HUNTER_IFRAMES when one
+ * starts, and the same (group, action) keeps running until the motion ends.
+ */
+static const struct node *roll_hunter;
+static u8 roll_group, roll_action;
+
+static u32 rolling(const struct node *h) {
+  if (!in_quest) {
+    roll_hunter = 0;
+    return 0;
+  }
+  const u8 *p = (const u8 *)h;
+  if (*(const u16 *)(p + HUNTER_IFRAMES)) {
+    roll_hunter = h;
+    roll_group = p[HUNTER_GROUP];
+    roll_action = p[HUNTER_ACTION];
+    return 1;
+  }
+  if (h == roll_hunter) {
+    if (p[HUNTER_GROUP] == roll_group && p[HUNTER_ACTION] == roll_action &&
+        (*(const u16 *)(p + HUNTER_RUNNING) & 1)) {
+      return 1;
+    }
+    roll_hunter = 0;
+  }
+  return 0;
+}
+
+/*
  * Left-handed: the hunter's own commands are what the game would make, with the
  * x axis of each world matrix (its first three words, in a matrix's 12) turned
  * round: the bones are in the model's space, so the whole hunter, with the
@@ -226,7 +263,7 @@ static void mirror(u32 *from, u32 *to) {
 
 static void draw_hunter(void) {
   struct node *h = hunter;
-  mirrored = left_handed();
+  mirrored = left_handed() && !rolling(h);
   if (mirrored) {
     u32 *out = *rf_silhouette_list;
     *out++ = FRONT_FACE | 1;
