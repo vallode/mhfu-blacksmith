@@ -699,7 +699,15 @@ export function applyMods(
     // Guild perks: calls of the menu's hook, so they go in (and out) with them.
     let perks: Perks | null = null;
     if (menus && perksOn && typeof sites !== "string") {
-      const found = preparePerks(game.eboot!, game.lobbyTask, game.gameTask, game.gameSub, sites);
+      // The EBOOT as the disc gets it: the stack perks put its carry limits back, randomfu's too.
+      const found = preparePerks(
+        game.eboot!,
+        game.lobbyTask,
+        game.gameTask,
+        game.gameSub,
+        sites,
+        edits.eboot(),
+      );
       if (typeof found === "string") reports.push(notApplied("Guild perks", found));
       else {
         optional.push(...perksObjects());
