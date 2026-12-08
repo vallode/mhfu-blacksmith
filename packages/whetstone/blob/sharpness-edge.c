@@ -44,6 +44,14 @@ static const struct run {
 } runs[] = {{70, 90, 37, 39}, {90, 91, 36, 39},  {91, 95, 36, 38},  {95, 97, 35, 37},
             {97, 99, 34, 36}, {99, 100, 33, 35}, {100, 101, 33, 34}};
 
+/*
+ * The row over the first run. The sharp blade's sprite has its outline there,
+ * but the orange and red ones nick the edge, and the tops of their white teeth
+ * showed above the bar: the outline goes over them.
+ */
+#define TEETH_Y 36
+#define TEETH_END 89
+
 static u32 level_of(u8 *hunter, s32 sharpness) {
   return ((u32(*)(u8 *, s32))rf_edge_level_fn[0])(hunter, sharpness) & 0xff;
 }
@@ -93,6 +101,7 @@ static void draw(u8 *hud) {
     if (cut < r->end) fill(hud, cut, r->top, r->end - cut, h, SPENT);
     fill(hud, r->x, r->bottom, r->end - r->x, 1, OUTLINE);
   }
+  fill(hud, FROM, TEETH_Y, TEETH_END - FROM, 1, OUTLINE);
 }
 
 static void blade(u8 *arg) {
