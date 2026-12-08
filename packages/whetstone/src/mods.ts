@@ -47,6 +47,7 @@ import { addCodeLoader } from "./patches/code-loader.js";
 import { bulkCombine } from "./patches/combine.js";
 import { itemSets } from "./patches/item-sets.js";
 import { felyneRename } from "./patches/felyne-rename.js";
+import { quickEquip } from "./patches/quick-equip.js";
 import { faceGender } from "./patches/face-gender.js";
 import { favorites } from "./patches/favorites.js";
 import { twoComradesObjects } from "./patches/two-comrades.js";
@@ -267,6 +268,7 @@ const MENU_FEATURES = {
     bulkCombine,
     itemSets,
     felyneRename,
+    quickEquip,
     faceGender,
     hideHelmet,
     mitigation,
@@ -785,6 +787,7 @@ export function applyMods(
       addCalls(newGear);
       addCalls(itemSets);
       addCalls(felyneRename);
+      addCalls(quickEquip);
       addCalls(bestiary);
       addCalls(faceGender);
       addCalls(hideHelmet);
