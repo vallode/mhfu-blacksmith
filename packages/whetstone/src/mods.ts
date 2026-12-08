@@ -165,6 +165,25 @@ export interface LoaderCall extends HookCall {
   site?: string;
 }
 
+/**
+ * Hook 8's calls with `more` after `calls`: one already there (the same
+ * call, in the same overlay) is shared, not hooked twice. `sites` gives
+ * each of `more`'s `site` externs its call's number.
+ */
+export function addPartCalls(
+  calls: readonly HookCall[],
+  more: readonly LoaderCall[],
+): { calls: HookCall[]; sites: Record<string, number> } {
+  const all = [...calls];
+  const sites: Record<string, number> = {};
+  for (const call of more) {
+    let k = all.findIndex((c) => c.call === call.call && c.overlay?.index === call.overlay?.index);
+    if (k < 0) k = all.push(call) - 1;
+    if (call.site) sites[call.site] = FIRST_CALL_SITE + k;
+  }
+  return { calls: all, sites };
+}
+
 /** What a feature's blob code brings to the code loader, found on this disc. */
 export interface LoaderPart {
   objects: readonly BlobObject[];
@@ -972,7 +991,7 @@ export function applyMods(
             ]
           : [];
         // scent.c and dung.c know their call, which they share, by its target.
-        const allCalls = [
+        const ownCalls: HookCall[] = [
           ...menuCalls,
           ...(withRatio ? ratio!.calls : []),
           ...rewardCalls,
@@ -981,9 +1000,12 @@ export function applyMods(
           ...(calmSites?.calls ?? []),
           // Online play's calls, with the menu: its parts know them by their target.
           ...(lean ? [] : [...onlineParts.values()].flatMap((p) => p.calls ?? [])),
-          // The pact's and a randomizer's features' calls: they know them by their target.
-          ...parts.flatMap((p) => p.calls ?? []),
         ];
+        // The pact's and a randomizer's features' calls, in a lean loader too.
+        const { calls: allCalls, sites: partSites } = addPartCalls(
+          ownCalls,
+          parts.flatMap((p) => p.calls ?? []),
+        );
         return addCodeLoader(game.eboot, game.gameSub, edits, {
           // Elites and the pact both bring the shared monster boosts: link them once.
           objects: all.filter((o, k) => all.findIndex((x) => x.name === o.name) === k),
@@ -1003,6 +1025,7 @@ export function applyMods(
           },
           externs: {
             ...externs,
+            ...partSites,
             ...(withRatio && { rf_ratio_pins: FIRST_CALL_SITE + menuCalls.length }),
             ...(rewardColors && {
               rf_reward_roll_site: rewardBase,

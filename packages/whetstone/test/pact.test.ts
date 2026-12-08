@@ -68,6 +68,7 @@ import {
   UNITS,
   COMRADE_UNIT,
   DESPAWN,
+  setDespawnFound,
   next,
 } from "./pact-harness.js";
 
@@ -4213,10 +4214,27 @@ test("Solo benches a second Comrade too, and isn't offered without the unit mana
   q.frame();
   for (const s of slots) assert.equal(q.cpu.u32(s), 0);
   assert.equal(q.cpu.u32(UNIT_MANAGER + 0xc), HUNTER);
+  // The quest end's despawn: both go back, each in its own slot.
+  q.call(DESPAWN, UNIT_MANAGER);
+  for (const [k, s] of slots.entries()) assert.equal(q.cpu.u32(s), units[k]);
   // A manager pointer that isn't an address: no Comrade found, so never offered.
   const none = quest();
   none.cpu.setU32(UNITS, 0);
   for (let m = 1; m < 150; m++) assert.ok(!next(none, m, 1, "hunt").some(solo));
+});
+
+test("Solo isn't offered where the quest end's despawn wasn't found", () => {
+  setDespawnFound(false);
+  try {
+    const solo = penalty(/^Solo/);
+    const q = quest();
+    q.cpu.setU32(UNIT_MANAGER + 0xc, HUNTER);
+    q.cpu.setU32(UNIT_MANAGER + 0x10, COMRADE_UNIT);
+    q.cpu.setU32(COMRADE_UNIT + 0x1e8, 12);
+    for (let n = 1; n < 400; n++) assert.ok(!next(q, n, 1, "hunt").some(solo));
+  } finally {
+    setDespawnFound(true);
+  }
 });
 
 test("online quests skip pacts until multiplayer voting and shared effects exist", () => {

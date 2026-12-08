@@ -121,7 +121,14 @@ the perk; the hunters' are 0 to 3) only stops the monsters choosing it as a
 target, and it goes on following the hunter (seen in PPSSPP). So the pact does
 that and puts its unit far off the map every frame, where it can't be seen or
 reach anything. The save's roster is left as it is, so the quest's end counts
-the Comrades chosen as usual, awards included.
+the Comrades chosen as usual, awards included. At the quest's end `game_task`
+calls the Comrade's despawn, `despawn(units)` (EBOOT, EU 0x088DC8DC; the call
+EU 0x09A61D6C), which reads slot 1's unit without testing for one, so an empty
+slot crashed the game. That call comes through hook 8 (`findComradeDespawn`
+in `src/patches/two-comrades.ts`), and the pact puts each Comrade's unit back
+in its slot first, still far off, so the game takes it out as without Solo.
+Solo is only offered where the unit manager and that call are both found
+(they are on EU, US, JP and FUC).
 
 Hunted keeps every large monster in the quest after the hunter: it knows of
 them without seeing them, comes to their area, quicker on the way, and stays

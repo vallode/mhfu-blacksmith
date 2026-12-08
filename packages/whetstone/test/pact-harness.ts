@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
 import { linkBlob } from "../src/blob/link.js";
-import { HOOK, assembleHooks } from "../src/patches/game-hooks.js";
+import { FIRST_CALL_SITE, HOOK, assembleHooks } from "../src/patches/game-hooks.js";
 import {
   encodeCapturable,
   encodeDrops,
@@ -37,8 +37,9 @@ export const UNIT_MANAGER = 0x09c20000;
 export const COMRADE_UNIT = 0x09c30000;
 /** The Comrade's despawn, `despawn(units)`, whose quest-end call comes through hook 8. */
 export const DESPAWN = 0x088dc8dc;
-/** A `struct rf_menu` for that call (`blob/rf.h`). */
+/** A `struct rf_menu` for that call (`blob/rf.h`), 0x38 bytes. */
 const MENU_CALL = 0x09c40000;
+const MENU_CALL_BYTES = 0x38;
 /** A test map's Base Camp, its first area. */
 export const CAMP = 21;
 export const PAD = 0x08b206dc;
@@ -151,6 +152,11 @@ export const PRINTED = new WeakMap<string[], Printed[]>();
 /** The game's rapid fire table, as findRapidFire gives it (EU's address): weapon 10 and 12 have some, 11 has none. */
 export const RAPID_FIRE = 0x08979488;
 export const RAPID_TABLE = [10, 5, 11, 0, 12, 0x100, 999, 0];
+let despawnFound = true;
+/** Whether the quests built next have the Comrade's despawn found (without it, no Solo). */
+export const setDespawnFound = (found: boolean) => {
+  despawnFound = found;
+};
 let rapidFound = true;
 /** Whether the quests built next have the rapid fire table found. */
 export const setRapidFound = (found: boolean) => {
@@ -190,7 +196,7 @@ export function quest(
     rf_pact_level_fn: encodeOptionalFn(levelFn),
     rf_pact_free_slot_fn: encodeOptionalFn(freeSlotFn),
     rf_pact_units: encodeOptionalFn(UNITS),
-    rf_pact_despawn: encodeOptionalFn(DESPAWN),
+    rf_pact_despawn: encodeOptionalFn(despawnFound ? DESPAWN : null),
     rf_pact_rapid_fire: encodeOptionalFn(rapidFound ? RAPID_FIRE : null),
     rf_pact_cleared_fn: encodeOptionalFn(cleared ? CLEARED_FN : null),
     rf_pact_pause_fns: encodePause(pause ? PAUSE_SITES : null),
@@ -485,10 +491,15 @@ export function quest(
   };
   cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
   settle();
-  /** A hook-8 call of the game's to `game` (with $a0 `a0`), as the loader makes it; whether it was handled. */
+  /**
+   * A hook-8 call of the game's to `game` (with $a0 `a0`), as the loader
+   * makes it for a call that isn't a START menu's (its site from
+   * FIRST_CALL_SITE on); whether it was handled.
+   */
   const call = (game: number, a0 = 0) => {
-    for (let k = 0; k < 0x30; k += 4) cpu.setU32(MENU_CALL + k, 0);
+    for (let k = 0; k < MENU_CALL_BYTES; k += 4) cpu.setU32(MENU_CALL + k, 0);
     cpu.setU32(MENU_CALL, a0);
+    cpu.setU32(MENU_CALL + 24, FIRST_CALL_SITE);
     cpu.setU32(MENU_CALL + 28, game);
     cpu.call(blob.symbols.get("rf_hook8")!, [MENU_CALL]);
     return cpu.u32(MENU_CALL + 32) !== 0;

@@ -7,7 +7,7 @@ import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
 import { FIRST_CALL_SITE, HOOK, assembleHooks } from "../src/patches/game-hooks.js";
 import { OverlaySource, PatchableImage } from "../src/disc/image.js";
 import { loadGame } from "../src/game/load.js";
-import { codeSegment } from "../src/patches/mips.js";
+import { jalTo } from "../src/patches/mips.js";
 import { findComradeDespawn, twoComradesObjects } from "../src/patches/two-comrades.js";
 import { memorySource } from "./fixtures.js";
 import { Cpu } from "./mips-cpu.js";
@@ -304,11 +304,22 @@ test("the list's name box has a line for each, over windows moved down", () => {
   assert.deepEqual(without.lines, [[32, "Wanamaker"]]);
 });
 
+const PSP = "/Applications/Games/PSP/";
+/** The EU disc: `MHFU_DISC`, or the one the extract cache was unpacked from, or the usual place. */
+function euDisc(): string {
+  if (process.env.MHFU_DISC) return process.env.MHFU_DISC;
+  const manifest = new URL("../../mhfu-extract/.cache/mhfu/manifest.json", import.meta.url);
+  if (existsSync(manifest)) {
+    const { isoPath } = JSON.parse(readFileSync(manifest, "utf8")) as { isoPath?: string };
+    if (isoPath && /Europe|ULES/i.test(isoPath)) return isoPath;
+  }
+  return PSP + "Monster Hunter Freedom Unite (Europe) (En,Fr,De,Es,It).iso";
+}
 const DISCS = {
-  EU: "/Applications/Games/PSP/Monster Hunter Freedom Unite (Europe) (En,Fr,De,Es,It).iso",
-  US: "/Applications/Games/PSP/Monster Hunter Freedom Unite (USA) (En,Fr,De,Es,It).iso",
-  JP: "/Applications/Games/PSP/Monster Hunter Portable 2nd G (Japan, Asia).iso",
-  FUC: "/Applications/Games/PSP/Monster Hunter Portable 2nd G_FUC.iso",
+  EU: euDisc(),
+  US: PSP + "Monster Hunter Freedom Unite (USA) (En,Fr,De,Es,It).iso",
+  JP: PSP + "Monster Hunter Portable 2nd G (Japan, Asia).iso",
+  FUC: PSP + "Monster Hunter Portable 2nd G_FUC.iso",
 };
 /** The quest end's call of the Comrade's despawn, and the despawn, per disc. */
 const DESPAWNS = {
@@ -336,49 +347,58 @@ for (const [name, path] of Object.entries(DISCS) as [keyof typeof DISCS, string]
   );
 }
 
-test(
-  "the Comrade despawn isn't found on code that doesn't match",
-  { skip: !existsSync(DISCS.EU) },
-  async () => {
-    const game = await loadDisc(DISCS.EU);
-    const [call, despawn] = DESPAWNS.EU;
-    const segment = codeSegment(game.eboot)!;
-    const ebootAt = (vaddr: number) => segment.offset + vaddr - segment.vaddr;
-    const taskAt = (vaddr: number) => game.gameTask.ovl.vaddrToOffset(vaddr);
-    const withEboot = (edit: (b: Buffer) => void) => {
-      const eboot = Buffer.from(game.eboot);
-      edit(eboot);
-      return findComradeDespawn({ ...game, eboot });
-    };
-    const withTask = (edit: (b: Buffer) => void) => {
-      const buf = Buffer.from(game.gameTask.ovl.reader.buf);
-      edit(buf);
-      const ovl = parseOvl(buf);
-      return findComradeDespawn({ ...game, gameTask: { ...game.gameTask, ovl } });
-    };
-    assert.equal(findComradeDespawn({ ...game, eboot: Buffer.alloc(0) }), null, "no EBOOT code");
-    assert.equal(
-      withEboot((b) => b.writeUInt32LE(0, ebootAt(despawn))),
-      null,
-      "another routine",
-    );
-    // Its slot: `lw $s0, 0x14($a0)` reads another one.
-    assert.equal(
-      withEboot((b) => b.writeUInt32LE(0x8c900014, ebootAt(despawn + 16))),
-      null,
-      "slot 2",
-    );
-    assert.equal(
-      withTask((b) => b.writeUInt32LE(0, taskAt(call))),
-      null,
-      "no call",
-    );
-    // A second call: which is the quest end's isn't known.
-    const jal = game.gameTask.ovl.reader.buf.readUInt32LE(taskAt(call));
-    assert.equal(
-      withTask((b) => b.writeUInt32LE(jal, taskAt(call + 0x100))),
-      null,
-      "two calls",
-    );
-  },
-);
+/** EU's despawn, its first words (DESPAWN_SIGNATURE unmasked). */
+const DESPAWN_CODE = [
+  0x27bdfff0, 0xafbf000c, 0xafb10008, 0xafb00004, 0x8c900010, 0x00808821, 0x0e236d27, 0x02002821,
+  0x02202021, 0x02002821, 0x0e2371db, 0xae200010, 0x3c0208a6, 0x8e0501c4, 0x8e0401c8, 0x14a0000d,
+];
+const EBOOT_VADDR = 0x08804000;
+const EBOOT_CODE = 0x100;
+const DESPAWN_AT = EBOOT_VADDR + 0x800;
+const TASK_BASE = 0x09a00000;
+const QUEST_END = TASK_BASE + 0x200;
+
+/** An EBOOT with `code` at DESPAWN_AT and a game_task with a `jal` to it at each of `calls`. */
+function despawnGame(
+  code: readonly number[] = DESPAWN_CODE,
+  calls: readonly number[] = [QUEST_END],
+) {
+  const eboot = Buffer.alloc(EBOOT_CODE + 0x1000);
+  eboot.writeUInt32LE(0x464c457f, 0);
+  eboot.writeUInt32LE(0x34, 0x1c); // program headers
+  eboot.writeUInt16LE(1, 0x2c);
+  eboot.writeUInt32LE(1, 0x34); // PT_LOAD
+  eboot.writeUInt32LE(EBOOT_CODE, 0x38);
+  eboot.writeUInt32LE(EBOOT_VADDR, 0x3c);
+  eboot.writeUInt32LE(0x1000, 0x44);
+  code.forEach((w, k) =>
+    eboot.writeUInt32LE(w >>> 0, EBOOT_CODE + DESPAWN_AT - EBOOT_VADDR + k * 4),
+  );
+  const ovl = Buffer.alloc(0x400);
+  ovl.write("MWo3", 0, "latin1");
+  ovl.writeUInt32LE(TASK_BASE, 0x08);
+  ovl.writeUInt32LE(TASK_BASE + ovl.length, 0x1c);
+  ovl.write("game_task.ovl", 0x20, "latin1");
+  for (const at of calls) ovl.writeUInt32LE(jalTo(DESPAWN_AT), at - TASK_BASE);
+  return { eboot, gameTask: { index: 1, ovl: parseOvl(ovl) } };
+}
+
+test("the Comrade despawn's call is found where the code matches", () => {
+  const game = despawnGame();
+  const found = findComradeDespawn(game);
+  assert.deepEqual(found, { call: QUEST_END, target: DESPAWN_AT, overlay: game.gameTask });
+});
+
+test("the Comrade despawn isn't found on code that doesn't match", () => {
+  const { gameTask } = despawnGame();
+  assert.equal(findComradeDespawn({ eboot: null as never, gameTask }), null, "no EBOOT");
+  assert.equal(findComradeDespawn({ eboot: Buffer.alloc(0x40), gameTask }), null, "no code in it");
+  const other = DESPAWN_CODE.map((w, k) => (k === 5 ? 0x00a08821 : w));
+  assert.equal(findComradeDespawn(despawnGame(other)), null, "another routine");
+  // `lw $s0, 0x14($a0)`: slot 2's.
+  const slot2 = DESPAWN_CODE.map((w, k) => (k === 4 ? 0x8c900014 : w));
+  assert.equal(findComradeDespawn(despawnGame(slot2)), null, "another slot");
+  assert.equal(findComradeDespawn(despawnGame(DESPAWN_CODE, [])), null, "no call");
+  // Two calls: which is the quest end's isn't known.
+  assert.equal(findComradeDespawn(despawnGame(DESPAWN_CODE, [QUEST_END, QUEST_END + 0x40])), null);
+});
