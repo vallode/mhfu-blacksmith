@@ -234,7 +234,10 @@ let spoilerLines: string[] = [];
 const urls: string[] = [];
 
 const visibleSteps = () => STEPS.filter((s) => !s.when || s.when());
-const discOk = () => disc?.supported === true;
+const discOk = () => disc?.supported === true && !disc.patched;
+
+const PATCHED_DISC =
+  "That disc is already patched. Choose your original, unpatched disc image instead.";
 
 // ---------------------------------------------------------------- analytics
 
@@ -765,6 +768,7 @@ function blocker(step: string): string | null {
     if (!iso) return "Choose your disc image first.";
     if (checking) return "Still checking your disc…";
     if (checkError) return checkError;
+    if (disc?.patched) return PATCHED_DISC;
     if (!discOk()) return "That disc isn't supported: use the EU or JP disc.";
   }
   if (step === "start" && !$<HTMLInputElement>("seed").value.trim()) return "Enter a seed.";
@@ -896,16 +900,16 @@ async function checkFiles(): Promise<void> {
   track("disc", {
     region: r.region ?? "",
     discId: r.discId ?? "",
-    ok: r.supported,
+    ok: discOk(),
     ...timing,
   });
   const region = r.region ? ` (${r.region.toUpperCase()})` : "";
-  checked(
-    r.supported
-      ? `${r.discId}${region} is supported. Ready when you are!`
-      : `${r.discId ?? "This disc"}${region} isn't supported yet (the EU and JP discs are).`,
-    r.supported ? "ok" : "err",
-  );
+  if (r.patched) checked(PATCHED_DISC, "err");
+  else if (r.supported) checked(`${r.discId}${region} is supported. Ready when you are!`, "ok");
+  else {
+    const name = `${r.discId ?? "This disc"}${region}`;
+    checked(`${name} isn't supported yet (the EU and JP discs are).`, "err");
+  }
   render();
 }
 

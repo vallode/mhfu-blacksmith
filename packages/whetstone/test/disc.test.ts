@@ -225,8 +225,43 @@ test("checkDisc knows the EU, US and JP discs, and no other", () => {
     checkDisc(
       patchInMemory(buildIso([{ path: "PSP_GAME/PARAM.SFO", data: buildSfo(discId) }])).iso,
     );
-  assert.deepEqual(check("ULES01213"), { region: "eu", discId: "ULES01213", supported: true });
-  assert.deepEqual(check("ULUS10391"), { region: "us", discId: "ULUS10391", supported: true });
-  assert.deepEqual(check("ULJM05500"), { region: "jp", discId: "ULJM05500", supported: true });
-  assert.deepEqual(check("ULES01500"), { region: null, discId: "ULES01500", supported: false });
+  assert.deepEqual(check("ULES01213"), {
+    region: "eu",
+    discId: "ULES01213",
+    supported: true,
+    patched: false,
+  });
+  assert.deepEqual(check("ULUS10391"), {
+    region: "us",
+    discId: "ULUS10391",
+    supported: true,
+    patched: false,
+  });
+  assert.deepEqual(check("ULJM05500"), {
+    region: "jp",
+    discId: "ULJM05500",
+    supported: true,
+    patched: false,
+  });
+  assert.deepEqual(check("ULES01500"), {
+    region: null,
+    discId: "ULES01500",
+    supported: false,
+    patched: false,
+  });
+});
+
+test("checkDisc spots a disc Whetstone or randomfu already patched", () => {
+  const sfo = (discId: string) => ({ path: "PSP_GAME/PARAM.SFO", data: buildSfo(discId) });
+  const patched = (files: Parameters<typeof buildIso>[0]) =>
+    checkDisc(patchInMemory(buildIso(files)).iso).patched;
+  // An EBOOT with and without a Whetstone save folder's name.
+  const eboot = (text: string) => ({ path: "PSP_GAME/SYSDIR/EBOOT.BIN", data: Buffer.from(text) });
+  assert.equal(patched([sfo("ULES01213"), eboot("ULES01213\0MHP2NDG.BIN")]), false);
+  assert.equal(patched([sfo("ULES01213"), eboot("WHSTONE_EU\0\0MHP2NDG.BIN")]), true);
+  // The game ID of its own, then each place the loader's file has been.
+  assert.equal(patched([sfo("WHST00001")]), true);
+  for (const path of ["WHTSTN.BIN", "PSP_GAME/USRDIR/WHTSTN.BIN", "PSP_GAME/USRDIR/RANDOMFU.BIN"]) {
+    assert.equal(patched([sfo("ULES01213"), { path, data: Buffer.alloc(4) }]), true, path);
+  }
 });
