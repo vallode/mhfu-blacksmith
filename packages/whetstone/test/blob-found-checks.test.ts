@@ -3,10 +3,13 @@
  * blob tests for 0 before using them. Clang takes a plain extern's address as
  * never 0 and drops such a test, so these are weak (`blob/rf.h`); here each
  * object must still compare the symbol's address with 0 at least as often as
- * its C does.
+ * its C does. A weak extern nothing gives a value links as 0 without an
+ * error, so each must also be set by name somewhere in `src/`.
  */
 import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
+import { AGGRESSION_OBJECTS } from "../src/blob/aggression-object.js";
 import { decodeObjects } from "../src/blob/link.js";
 import { HARVEST_OBJECTS } from "../src/blob/harvest-object.js";
 import { PERKS_OBJECTS } from "../src/blob/perks-object.js";
@@ -16,6 +19,8 @@ const CHECKS: {
   objects: readonly { name: string; base64: string }[];
   tests: Record<string, number>;
 }[] = [
+  // booster(): rf_boost_idle's `frames &&`
+  { objects: AGGRESSION_OBJECTS, tests: { rf_aggression_idle: 1 } },
   // replant()
   { objects: HARVEST_OBJECTS, tests: { rf_box_count: 1, rf_box_take: 1 } },
   // gentle_found(), in rf_poogie_can() and gentle()
@@ -112,6 +117,12 @@ function zeroTests(data: Buffer): { weak: Set<string>; tests: Map<string, number
           tests.set(name, (tests.get(name) ?? 0) + 1);
           break;
         }
+        // Past an instruction that writes the register, it no longer holds the address.
+        const loads = op >= 0x20 && op <= 0x27;
+        const immediate = op >= 0x08 && op <= 0x0f;
+        const special = op === 0 && ![0x08, 0x18, 0x19, 0x1a, 0x1b].includes(funct); // not jr, mult, div
+        if (((loads || immediate) && rt === reg) || (special && ((w >>> 11) & 31) === reg)) break;
+        if (op === 0x03 && reg === 31) break; // jal
       }
     }
   }
@@ -132,3 +143,18 @@ for (const { objects, tests } of CHECKS) {
     });
   }
 }
+
+/** The TypeScript that links the blob, where each extern's value is given by name. */
+const SOURCES = readdirSync(new URL("../src", import.meta.url), { recursive: true })
+  .map(String)
+  .filter((file) => file.endsWith(".ts") && !file.endsWith("-object.ts"))
+  .map((file) => readFileSync(new URL(`../src/${file}`, import.meta.url), "utf8"))
+  .join("\n");
+
+test("each extern that can be 0 is given a value by name", () => {
+  for (const { tests } of CHECKS) {
+    for (const symbol of Object.keys(tests)) {
+      assert.match(SOURCES, new RegExp(`\\b${symbol}\\s*:`), `${symbol} is set in src/`);
+    }
+  }
+});

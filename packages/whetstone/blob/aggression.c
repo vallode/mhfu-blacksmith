@@ -11,7 +11,7 @@
 #include "monsters.h"
 
 /* A constant: the most frames a monster idles (30 a second). */
-extern const u8 rf_aggression_idle[];
+extern const u8 rf_aggression_idle[] __attribute__((weak));
 /* A constant: percent faster past a move's last hit, and through a turn. */
 extern const u8 rf_aggression_speed[];
 
