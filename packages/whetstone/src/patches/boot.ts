@@ -137,9 +137,15 @@ export const SOUNDS_WORDS = 12;
 /**
  * Press START's entry, with the sound groups' loads stepped first (they're
  * done within a second; a call after that returns at once). Takes `$a0`'s
- * and `$ra`'s place on the stack around it.
+ * and `$ra`'s place on the stack around it, then runs Press START's first
+ * two words (the second after `addiu $sp, $sp, -0x40` so a stack save like
+ * `sw $ra, 0x1c($sp)` lands in Press START's own frame, not the caller's).
  */
-export function soundsWords(trio: readonly number[], pressStart: number): number[] {
+export function soundsWords(
+  trio: readonly number[],
+  pressStart: number,
+  secondWord: number,
+): number[] {
   return [
     0x27bdfff0, // addiu $sp, $sp, -16
     0xafbf0000, // sw $ra, 0($sp)
@@ -149,8 +155,8 @@ export function soundsWords(trio: readonly number[], pressStart: number): number
     0x8fbf0000, // lw $ra, 0($sp)
     0x27bd0010, // addiu $sp, $sp, 16
     PRESS_START_ENTRY, // Press START's first word
-    jTo(pressStart + 4), // j on
-    NOP,
+    jTo(pressStart + 8), // j on (past both patched words)
+    secondWord, // Press START's second word, now safely inside its frame
   ].map((w) => w >>> 0);
 }
 
@@ -741,8 +747,9 @@ export function patchBoot(
   demo.writeUInt32LE(d.pressStart, at(o, d.next + 8));
   if (cont) cont();
   if (soundsCave !== null && d.sounds) {
-    writeWords(demo, o, soundsCave, soundsWords(d.sounds, d.pressStart));
-    writeWords(demo, o, d.pressStart, [jTo(soundsCave)]);
+    const secondWord = demo.readUInt32LE(at(o, d.pressStart + 4));
+    writeWords(demo, o, soundsCave, soundsWords(d.sounds, d.pressStart, secondWord));
+    writeWords(demo, o, d.pressStart, [jTo(soundsCave), NOP]);
   }
   return { language: d.language !== null };
 }
