@@ -288,6 +288,18 @@ __attribute__((weak)) extern const u8 rf_spawn_record[];
 #define ENGAGE_TIMER 0x514 /* s16 per hunter: frames until it gives up if it can't see them */
 #define ROUTE_GOAL 0x540   /* u16: the step op's remembered goal, 0xFFFF none */
 #define AREA_TIMER 0x550   /* s16: frames it stays in this area while aware; at 0 it leaves */
+/*
+ * The game's calls for a monster to move on to another area (limping off to
+ * rest, another monster in its area, damage taken, by species), which its
+ * script answers by walking off (op 1b): a call is made only above the
+ * priority of the one standing, and a priority of 0x80 or more stops the
+ * check altogether (EU 0x09AD0CF8, run before its AI each frame). The
+ * game's own top 0x90.
+ */
+#define MOVE_CALL 0x544     /* u8: 1, a call standing */
+#define MOVE_REASON 0x545   /* u8: the species' reason for it */
+#define MOVE_PRIORITY 0x53d /* u8: the standing call's priority */
+#define MOVE_HELD 0xff
 #define SPEED_BONUS 0x769  /* u8: % added to its animation speed; moves set and clear it */
 #define MODE_STEP 2
 #define MODE_AREA 3

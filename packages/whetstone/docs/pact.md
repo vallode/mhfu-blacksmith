@@ -129,6 +129,20 @@ monster that hasn't reached them in a minute and a half (an area it can't get
 into) leaves off until they change area. It isn't offered on a map that's only
 a camp and one area, nor against the fortress siege monsters.
 
+While it's after the hunter, the game's calls for a monster to move on to
+another area are held off: its call priority (`+0x53D`) is kept at 0xFF,
+above the game's highest (0x90), so the check before its AI (EU 0x09AD0CF8)
+makes none, and a standing call (`+0x544`, reason `+0x545`) is cleared. The
+species' scripts answer a call by walking off (op `1b 00 01`, then a jump to
+an area). Without this, Bulldrome, which fights only in three areas of its
+own (`emChunk` `+0x1A8`: stages 0x60, 0x74, 0x9F) and is called away from
+any other once it limps, or any monster another calls away, walked off as
+soon as it reached the hunter, was sent back, and walked off again. So a
+Hunted monster doesn't limp off to rest while the hunter is about. The
+priority is given back once Hunted leaves the monster be (the hunter in Base
+Camp, after it gave up, the monster down, or the quest over), and kept while
+the hunter is between areas.
+
 Frenzied makes every large monster that enrages do so sooner and stay enraged
 longer, as an elite's rage does (`monsters.md`, "Elite monsters"): its rage
 meter needs half (2) or a quarter (3) of its usual threshold, and the rage
