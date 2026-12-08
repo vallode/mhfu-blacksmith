@@ -754,7 +754,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     key: "smithy.weaponTree",
     section: "Smithy menus",
     label: "Weapon tree",
-    help: "The smithy's Weaponcraft opens a tree of every weapon, like the Blacksmith site's, in place of Create and Improve: each weapon under the one it improves from, its stats, sharpness and materials, and which you own or can make now. Press × (○ on JP/FUC) to create or improve a weapon, △ to change how it's made when there's more than one way, and □ for its full info and the materials by name. Ancient and Rusted shards are at the end of their class.",
+    help: "The smithy's Weaponcraft opens a weapon tree, like the Blacksmith site's, in place of Create and Improve, with the weapons the game has revealed to you: each under the one it improves from, its stats, sharpness and materials, and which you own or can make now. Press × (○ on JP/FUC) to create or improve a weapon, △ to change how it's made when there's more than one way, and □ for its full info and the materials by name. Ancient and Rusted shards are at the end of their class.",
     type: { kind: "boolean" },
     default: true,
   },

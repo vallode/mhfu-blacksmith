@@ -1,8 +1,9 @@
 /*
  * The weapon tree (setting smithy.weaponTree): the smithy's Weaponcraft opens
- * a tree of every weapon of a class in place of its menu (Create Weapon,
- * Improve Weapon), laid out as the Blacksmith site's weapon trees (each weapon
- * under the one it improves from) and drawn as the game's Create screen: its
+ * a tree of a class's weapons in place of its menu (Create Weapon, Improve
+ * Weapon), laid out as the Blacksmith site's weapon trees (each weapon under
+ * the one it improves from), with only the weapons revealed to the hunter, and
+ * drawn as the game's Create screen: its
  * title bar and zenny box, the list window with the class as its title and
  * the green cursor bar, each weapon's icon in its rarity's colour, and its
  * name white when the hunter can make it now, green when it's in the box,
@@ -221,9 +222,10 @@ static struct {
   struct row rows[MAX_ROWS];
   u16 shown[MAX_ROWS]; /* the rows not inside a folded branch, in order */
   u16 roots[MAX_ROWS]; /* while it's built: the weapons at the top */
-  u8 folded[MAX_ROWS / 8]; /* by row: its branch is folded */
   u8 counts[MAX_ITEMS];    /* pouch and box, up to 255: no weapon takes a hundred of anything */
   /* By weapon ID: */
+  u8 folded[MAX_WEAPONS / 8]; /* its branch is folded */
+  u8 below[MAX_WEAPONS / 8];  /* a revealed weapon is somewhere above it */
   u8 owned_bits[MAX_WEAPONS / 8];
   u8 has_parent[MAX_WEAPONS / 8]; /* some weapon improves into it */
   u8 under[MAX_WEAPONS / 8];      /* and one of the tree's classes does */
@@ -362,12 +364,16 @@ static s32 create_entry(u32 id) {
 }
 
 /*
- * --- What's new (with new-gear.c): a weapon the smithy lists, to create or
- * to improve from one in the box, that isn't in the box and the hunter hasn't
- * had the cursor on. The game lists a create entry once the hunter has
- * found each of its key materials (or always, for some), and the tree lists
- * what a weapon in the box improves into. A bit per weapon in the save says
- * it's been seen; on the first visit everything listed then is taken as seen.
+ * --- What's revealed: a weapon the smithy lists, to create or to improve
+ * from one in the box, or has been seen: had, or listed once. The game lists a
+ * create entry once the hunter has found each of its key materials (or
+ * always, for some). A bit per weapon in the save says it's been seen. The
+ * tree has only these.
+ *
+ * With new gear (new-gear.c), a weapon listed now that isn't in the box and
+ * isn't seen is new, and is seen once the cursor's been on it; on the first
+ * visit everything listed then is taken as seen. Without it, all that's
+ * listed is seen at once.
  * ---
  */
 #define SEEN_MELEE (MELEE_WEAPONS + SHARDS) /* the melee weapons', then their shards' */
@@ -389,6 +395,10 @@ static void set_at(u8 *bits, u32 k) {
   if (k < SEEN_ALL) bits[k >> 3] |= (u8)(1 << (k & 7));
 }
 static void see(u32 id) { set_at(seen_bits(), seen_index(id)); }
+static u32 revealed(u32 id) {
+  const u32 k = seen_index(id);
+  return bit_at(available, k) || bit_at(seen_bits(), k);
+}
 static u32 is_new(u32 id) {
   const u32 k = seen_index(id);
   return bit_at(available, k) && !bit_at(seen_bits(), k) && !bit(tree.owned_bits, id);
@@ -404,15 +414,14 @@ static u32 class_index(u32 type) {
   return k;
 }
 /*
- * What's listed now, in both tables, and which classes have something new;
- * on the first visit, all of it taken as seen. Leaves the owned bits the
- * shown class's table's.
+ * What's listed now, in both tables, and with new gear which classes have
+ * something new; on its first visit, all of it taken as seen. Leaves the owned
+ * bits the shown class's table's.
  */
-static void scan_new(void) {
-  if (!new_on()) return;
+static void scan(void) {
   u8 *seen = seen_bits();
   struct rf_save_data *data = (struct rf_save_data *)(save + RF_SAVE_DATA);
-  const u32 seeding = !(data->new_seeded & RF_NEW_WEAPONS);
+  const u32 seeding = !new_on() || !(data->new_seeded & RF_NEW_WEAPONS);
   const u32 was = ranged;
   clear(available, sizeof available);
   new_classes = 0;
@@ -446,7 +455,7 @@ static void scan_new(void) {
   }
   ranged = was;
   count_owned(); /* the shown class's table's again, for what reads them before it's built */
-  data->new_seeded |= RF_NEW_WEAPONS;
+  if (new_on()) data->new_seeded |= RF_NEW_WEAPONS;
 }
 
 /* --- The class's tree, built when it's shown. --- */
@@ -507,32 +516,72 @@ static u32 flags_of(u32 id) {
   return f;
 }
 
-static void visit(u32 id, u32 depth, u32 last) {
+/* Whether a revealed weapon can be at the top: the class's, or the sibling's that improves into one. */
+static u32 can_head(u32 id) {
+  return revealed(id) && (type_of(id) == shown_type || improves_into(id, shown_type));
+}
+static void mark_below(u32 id) {
+  u16 children[5];
+  const u32 n = children_of(id, children);
+  for (u32 k = 0; k < n; k++) {
+    if (bit(tree.below, children[k])) continue;
+    set_bit(tree.below, children[k]);
+    mark_below(children[k]);
+  }
+}
+
+/*
+ * Adds a weapon and what it improves into. One that isn't revealed has no row:
+ * what's revealed past it goes under the nearest revealed weapon above, or at
+ * the top with none, unless it's under one elsewhere.
+ */
+#define AT_ROOT 0  /* one of the tree's roots */
+#define PAST_ROOT 1 /* reached from one through weapons with no row */
+#define UNDER 2    /* under a row */
+static void visit(u32 id, u32 depth, u32 from) {
+  const u32 under = from == UNDER;
+  if (!under && (bit(tree.placed, id) || (bit(tree.below, id) && !(from == AT_ROOT && can_head(id))))) return;
+  u16 children[5];
+  const u32 n = children_of(id, children);
+  if (under ? !revealed(id) : !can_head(id)) {
+    if (bit(tree.placed, id)) return; /* walked once: some improve back into each other */
+    set_bit(tree.placed, id);
+    for (u32 k = 0; k < n; k++) visit(children[k], depth, under ? UNDER : PAST_ROOT);
+    return;
+  }
   if (row_count >= MAX_ROWS) return;
   struct row *row = &tree.rows[row_count++];
   row->id = (u16)id;
   row->depth = (u8)(depth < MAX_DEPTH ? depth : MAX_DEPTH - 1);
-  row->flags = (u8)((last ? ROW_LAST : 0) | flags_of(id));
+  row->flags = (u8)flags_of(id);
   if (bit(tree.placed, id)) {
     row->flags = (u8)((row->flags & ~ROW_NEW) | ROW_ALIAS);
     return;
   }
   set_bit(tree.placed, id);
-  u16 children[5];
-  const u32 n = children_of(id, children);
-  if (n) row->flags |= ROW_CHILDREN;
-  for (u32 k = 0; k < n; k++) visit(children[k], depth + 1, k + 1 == n);
+  for (u32 k = 0; k < n; k++) visit(children[k], depth + 1, UNDER);
+}
+
+/* Which rows have rows under them, and which are the last under their parent. */
+static void join_rows(void) {
+  for (u32 r = 0; r < row_count; r++) {
+    struct row *row = &tree.rows[r];
+    if (r + 1 < row_count && tree.rows[r + 1].depth > row->depth) row->flags |= ROW_CHILDREN;
+    u32 k = r + 1;
+    while (k < row_count && tree.rows[k].depth > row->depth) k++;
+    if (k == row_count || tree.rows[k].depth < row->depth) row->flags |= ROW_LAST;
+  }
 }
 
 /* The class's shards, at its end. */
 static void list_shards(void) {
   for (s32 k = creates_from(); k < creates_end() && row_count < MAX_ROWS; k++) {
     const u32 id = created(k);
-    if (!is_shard(id) || (call(rf_tree_class, 0, kind(), id) & 0xff) != shown_type) continue;
+    if (!is_shard(id) || !revealed(id) || (call(rf_tree_class, 0, kind(), id) & 0xff) != shown_type) continue;
     struct row *row = &tree.rows[row_count++];
     row->id = (u16)id;
     row->depth = 0;
-    row->flags = (u8)(ROW_LAST | flags_of(id));
+    row->flags = (u8)flags_of(id);
   }
 }
 
@@ -543,7 +592,8 @@ static void list_shards(void) {
  * improves into of either class. A weapon with two parents is under the
  * first it's met under; under the other it's an alias, with nothing under it.
  * One that only improves from another class's (a randomfu disc's) is a root
- * of its own class's, so every weapon is in its class's tree.
+ * of its own class's, so every weapon has a place in its class's tree. Only
+ * the revealed ones are in it.
  */
 static void build(u32 klass) {
   shown_type = class_type[klass];
@@ -555,6 +605,7 @@ static void build(u32 klass) {
   clear(tree.under, sizeof tree.under);
   clear(tree.from_owned, sizeof tree.from_owned);
   clear(tree.placed, sizeof tree.placed);
+  clear(tree.below, sizeof tree.below);
   const u32 n = weapons();
   for (u32 id = 1; id < n; id++) {
     if (!exists(id)) continue;
@@ -566,6 +617,9 @@ static void build(u32 klass) {
       if (above) set_bit(tree.under, t[k]);
       if (bit(tree.owned_bits, id)) set_bit(tree.from_owned, t[k]);
     }
+  }
+  for (u32 id = 1; id < n; id++) {
+    if (in_tree(id) && can_head(id)) mark_below(id);
   }
   /* The roots, sorted (stably) by whether they lead anywhere, then rarity. */
   u32 count = 0;
@@ -589,9 +643,10 @@ static void build(u32 klass) {
   }
   row_count = 0;
   for (u32 k = 0; k < count; k++) {
-    if (!bit(tree.placed, tree.roots[k])) visit(tree.roots[k], 0, 1);
+    visit(tree.roots[k], 0, AT_ROOT);
   }
   list_shards();
+  join_rows();
 }
 
 /* --- The tree's state. --- */
@@ -604,11 +659,13 @@ static u32 page;   /* the info window's page */
 static u32 shown_count;
 static u8 only_new; /* SELECT's view: the class's new weapons only, in a flat list */
 
-static u32 is_folded(u32 r) { return r < MAX_ROWS && ((tree.folded[r >> 3] >> (r & 7)) & 1); }
+/* A row's branch, folded by its weapon: the rows change when more is revealed. */
+static u32 is_folded(u32 r) { return bit(tree.folded, tree.rows[r].id); }
 static void set_folded(u32 r, u32 on) {
-  if (r >= MAX_ROWS) return;
-  if (on) tree.folded[r >> 3] |= (u8)(1 << (r & 7));
-  else tree.folded[r >> 3] &= (u8) ~(1 << (r & 7));
+  const u32 id = tree.rows[r].id;
+  if (id >= MAX_WEAPONS) return;
+  if (on) tree.folded[id >> 3] |= (u8)(1 << (id & 7));
+  else tree.folded[id >> 3] &= (u8) ~(1 << (id & 7));
 }
 
 static void list_rows(void) {
@@ -819,10 +876,17 @@ static u32 ask(u8 *object, u32 r, s32 way) {
 static void made(u8 *object) {
   making = 0;
   copy_menu(object, 1);
+  const struct row *was = &tree.rows[tree.shown[cursor]];
+  const u32 id = was->id, alias = was->flags & ROW_ALIAS;
   count_items();
-  scan_new();
+  scan();
   build(klass);
   list_rows();
+  /* The cursor stays on its weapon: more may be revealed above it. */
+  for (u32 k = 0; k < shown_count; k++) {
+    const struct row *row = &tree.rows[tree.shown[k]];
+    if (row->id == id && (u32)(row->flags & ROW_ALIAS) == alias) cursor = k;
+  }
 }
 
 /* A weapon of the class's table as a box slot has it, with nothing in its slots. */
@@ -851,7 +915,7 @@ static void open_tree(void) {
   picked = NO_WAY;
   only_new = 0;
   count_items();
-  scan_new();
+  scan();
   show_class(klass < CLASSES ? klass : 0);
 }
 
@@ -876,7 +940,7 @@ static void toggle_new(void) {
     sound(SFX_BACK);
     return;
   }
-  scan_new();
+  scan();
   const u32 here = (new_classes >> klass) & 1;
   if (!new_classes) {
     note = "Nothing new";
@@ -897,7 +961,7 @@ static void toggle_new(void) {
 u32 rf_weapon_tree_new(void) {
   if (!save || !new_on()) return 0;
   count_items();
-  scan_new();
+  scan();
   return new_classes != 0;
 }
 u32 rf_weapon_tree_open(void) { return open; }
@@ -930,7 +994,7 @@ static void press(u8 *object, u32 b) {
   }
   if (b & (RF_BUTTON_L | RF_BUTTON_R)) {
     const u32 step = (b & RF_BUTTON_R) ? 1 : CLASSES - 1;
-    scan_new();
+    scan();
     show_class(only_new ? next_new_class(klass, step) : (klass + step) % CLASSES);
     sound(SFX_CURSOR);
     return;
@@ -1231,7 +1295,7 @@ static void draw_list(void) {
     const struct row *at = &tree.rows[tree.shown[cursor]];
     if ((at->flags & ROW_NEW) && !bit_at(seen_bits(), seen_index(at->id))) {
       see(at->id);
-      scan_new(); /* the class's title loses its mark with its last new weapon */
+      scan(); /* the class's title loses its mark with its last new weapon */
     }
   }
   const s32 title_end = l.title_x + (s32)used * ADVANCE;
