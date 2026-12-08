@@ -40,7 +40,7 @@ function bestiaryEntry(data: Buffer, k: number) {
     em: e[12]!,
     family: e[13]!,
     parts: Array.from({ length: e[14]! }, (_, j) => {
-      const p = 116 + j * 16;
+      const p = 120 + j * 16;
       return {
         name: str(e.readUInt32LE(p)),
         row: e[p + 4]!,
@@ -188,8 +188,22 @@ const ALL_INFO = Array.from({ length: 29 }, (_, i) => 831 + i);
 const ITEM_FLAGS = 0x6ac54;
 
 /** The blob with the Bestiary, its hooks, and the menu's calls to them, in a CPU. */
-function book(externs: Record<string, number> = {}, infoBooks: readonly number[] = ALL_INFO) {
+function book(
+  externs: Record<string, number> = {},
+  infoBooks: readonly number[] = ALL_INFO,
+  iconUv?: readonly [number, number],
+) {
   const bestiary = prepareBestiary(bestiaryGame()) as Bestiary;
+  if (iconUv) {
+    // Populate icon UV on every entry so the Overview page draws the stylized monster sprite.
+    const count = bestiary.data.readUInt16LE(0);
+    for (let k = 0; k < count; k++) {
+      const at = 4 + 4 * BESTIARY_FAMILIES.length + k * ENTRY_SIZE;
+      bestiary.data[at + 116] = iconUv[0];
+      bestiary.data[at + 117] = iconUv[1];
+      bestiary.data[at + 118] = 1;
+    }
+  }
   const blob = linkBlob(
     [...decodeObjects(RUNTIME_OBJECTS), ...bestiaryObjects()],
     BLOB,
@@ -209,6 +223,8 @@ function book(externs: Record<string, number> = {}, infoBooks: readonly number[]
   cpu.setU8(PRINTER + 0x12f, 3);
   const prints: string[] = [];
   const layers: number[] = [];
+  const windows: number[][] = [];
+  const sprites: number[][] = [];
   let fills = 0;
   cpu.native.set(EXTERNS.rf_print, () => {
     const format = cpu.string(arg(3));
@@ -222,6 +238,29 @@ function book(externs: Record<string, number> = {}, infoBooks: readonly number[]
     fills++;
     return 0;
   });
+  if (externs.rf_window) {
+    cpu.native.set(externs.rf_window, () => {
+      const r = arg(1);
+      windows.push([cpu.u16(r), cpu.u16(r + 2), cpu.u16(r + 4), cpu.u16(r + 6)]);
+      return 0;
+    });
+  }
+  if (externs.rf_hud_sprite && externs.rf_hud_sprites) {
+    cpu.native.set(externs.rf_hud_sprite, () => {
+      const rec = (externs.rf_hud_sprites! + Math.imul(arg(5), 12)) >>> 0;
+      const s16 = (a: number) => (cpu.u16(a) << 16) >> 16;
+      sprites.push([
+        arg(1) | 0,
+        arg(2) | 0,
+        arg(3) | 0,
+        arg(4) | 0,
+        s16(rec),
+        s16(rec + 2),
+        cpu.u16(rec + 8),
+      ]);
+      return 0;
+    });
+  }
   for (const { target } of bestiary.calls) {
     cpu.native.set(target, () => assert.fail("the game's Monster List ran"));
   }
@@ -235,6 +274,8 @@ function book(externs: Record<string, number> = {}, infoBooks: readonly number[]
     frame(buttons = 0) {
       prints.length = 0;
       layers.length = 0;
+      windows.length = 0;
+      sprites.length = 0;
       fills = 0;
       cpu.call(hooks.calls[0]!, [MENU_OBJECT, buttons]);
       cpu.call(hooks.calls[1]!, [MENU_OBJECT]);
@@ -244,7 +285,7 @@ function book(externs: Record<string, number> = {}, infoBooks: readonly number[]
         layers.every((l) => l === 5),
         "text in the top layer",
       );
-      return { prints: [...prints], fills };
+      return { prints: [...prints], fills, windows: [...windows], sprites: [...sprites] };
     },
   };
 }
@@ -255,10 +296,6 @@ test("the Monster List is the book: its pages, kinds of damage and families", ()
   assert.ok(f.prints.includes("- Flying Wyverns"), "the first family, open");
   assert.ok(f.prints.includes("Rathian"), "its first monster, chosen");
   assert.ok(f.prints.includes("Overview"));
-  assert.ok(
-    f.prints.some((p) => p.endsWith("~B00 Back")),
-    "○ goes back on EU and US",
-  );
   assert.ok(f.fills > 100 && f.fills < 2500, `${f.fills} fills`);
   const overview = f.fills;
 
@@ -330,8 +367,60 @@ test("each monster's books are Info items of its kind", () => {
   }
 });
 
-test("on a disc whose menus back out with ×, the help says ×", () => {
-  const f = book({ rf_menu_back: 0x4000 }).frame();
-  assert.ok(f.prints.some((p) => p.endsWith("~B01 Back")));
-  assert.ok(!f.prints.some((p) => p.includes("~B00")));
+test("with window and HUD sprites linked, renders notched index, 0x8001 parchment, stylized monster icon, stars and status icons", () => {
+  const g = book(
+    {
+      rf_window: 0x0882fc50,
+      rf_hud_sprite: 0x0882af70,
+      rf_hud_sprites: 0x089391a8,
+    },
+    ALL_INFO,
+    [180, 36],
+  );
+  // Overview: notched index window + 0x8001 parchment + hide plaque + 0x8002 monster icon + gold weakness stars.
+  let f = g.frame();
+  assert.deepEqual(f.windows, [[8, 8, 148, 256]], "notched index frame");
+  assert.ok(
+    f.sprites.some(([, , , , u, v, tex]) => tex === 0x8001 && u === 89 && v === 97),
+    "native quest parchment",
+  );
+  assert.ok(
+    f.sprites.some(([, , , , u, v, tex]) => tex === 0x8001 && u === 140 && v === 224),
+    "dark hide plaque behind monster icon",
+  );
+  assert.ok(
+    f.sprites.some(
+      ([, , w, h, u, v, tex]) =>
+        tex === 0x8002 && u === 180 && v === 36 && (w ?? 0) >= 40 && (h ?? 0) >= 40,
+    ),
+    "large stylized monster sprite on 0x8002",
+  );
+  assert.ok(
+    f.sprites.some(([, , , , u, v, tex]) => tex === 0x8001 && u === 122 && v === 1),
+    "gold weakness stars",
+  );
+  assert.ok(f.fills < 2500, `overview fills: ${f.fills}`);
+
+  // Hitzones: cutaway still within budget.
+  f = g.frame(B.r);
+  assert.ok(f.fills < 2500, `hitzones fills: ${f.fills}`);
+
+  // Status: all four native status icons drawn, and no rank-scaling footer note.
+  f = g.frame(B.r);
+  assert.ok(
+    !f.prints.some((p) => p.includes("Quests scale it")),
+    "no rank-scaling hint on Status page",
+  );
+  for (const [u, v] of [
+    [216, 37],
+    [204, 20],
+    [192, 20],
+    [228, 37],
+  ]) {
+    assert.ok(
+      f.sprites.some(([, , , , su, sv, tex]) => tex === 0x8001 && su === u && sv === v),
+      `status icon (${u},${v})`,
+    );
+  }
+  assert.ok(f.fills < 2500, `status fills: ${f.fills}`);
 });

@@ -30,11 +30,12 @@ Addresses are EU / JP (FUC).
 
 The room is the game's from boot, so nothing has to be asked for in game, and
 the modules the game loads later go elsewhere. It's zero until the loader
-reads the blob into it at boot. A blob can be up to 1 MB (`BLOB_ROOM`; it was
-512 KB until every option on outgrew it). The memory only grows by the blob's
-own size, and a 1 MB blob would end at 0x09E65500 on EU, inside the free
+reads the blob into it at boot. A blob can be up to 1.25 MB (`BLOB_ROOM`; it was
+512 KB until every option on outgrew it, then 1 MB until online play's village
+ghosts went in with the defaults). The memory only grows by the blob's
+own size, and a 1.25 MB blob would end at 0x09EA5500 on EU, inside the free
 block the [PRX alternative](#prx-alternative-not-built) found in a PPSSPP
-savestate (up to 0x09FE1C00), with about 1.5 MB left above it. That's
+savestate (up to 0x09FE1C00), with about 1.25 MB left above it. That's
 PPSSPP only: real hardware, and the modules the game may load later (DLC
 download's `sceHttp`/`sceSsl`), are open questions there.
 
@@ -261,10 +262,11 @@ reloaded. It belongs in Whetstone's save data (below).
 ## Save data
 
 The save struct (0x6AF40 bytes) has no spare room, so Whetstone takes the last
-of its 96 received Guild Card slots (95, save `+0x666E0`, 4216 bytes;
-`SAVE_DATA`). Every loop over the cards (7 in the EBOOT, 1 in `game_sub.ovl`)
-and the "96 − used" count are bounded at 95 (`KEPT_CARDS`), so the game leaves
-it alone. It's at the same offset whatever features a build has, so what
+two of its 96 received Guild Card slots, 4216 bytes each: slot 95 (save
+`+0x666E0`; `SAVE_DATA`) for its save data, and slot 94 (`+0x65668`;
+`WEAPON_HISTORY`) for the [weapon histories](smithy.md#weapon-names). Every loop
+over the cards (7 in the EBOOT, 1 in `game_sub.ovl`) and the "96 − used" count
+are bounded at 94 (`KEPT_CARDS`), so the game leaves them alone. It's at the same offset whatever features a build has, so what
 features keep there carries over to a disc from another seed or settings.
 `rf_init` checks its magic (`RFS1`) before any feature's init and
 clears the slot when it isn't there (old Guild Card bytes, or a first load), marking the
@@ -948,7 +950,7 @@ them on; rows are in the order the features' inits add them.
 
 - On hardware, at all: that a real PSP's kernel gives the larger block as
   PPSSPP does, and that the network modules still fit after it.
-- Receiving Guild Cards (exchange), up to the 95th.
+- Receiving Guild Cards (exchange), up to the 94th.
 - Damage numbers, in game at all: the text's size and advance at glyph
   sizes other than 14 (the blob assumes digits are half as wide as high),
   and the clock's rate (taken as 30 ticks a second).

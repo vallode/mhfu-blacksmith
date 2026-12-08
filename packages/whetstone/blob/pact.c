@@ -34,6 +34,9 @@ extern const u8 rf_print[];     /* print(printer, x, y, format, ...): reads ~C a
 extern const u8 rf_sound[];     /* sound(object, 0, id, 0, 0, 0, 0, 0, [sp] 0): the menus' sounds */
 extern u8 *const rf_sound_object[];
 extern const u8 rf_reward_confirm[]; /* the button that chooses on this disc (× EU, ○ JP) */
+/* Weak: left out on a disc whose HUD sprite code isn't found, and then cards fall back to window(). */
+__attribute__((weak)) extern const u8 rf_hud_sprite[];  /* sprite(hud, x, y, w, h, index): stretched 0x8001 sprite */
+__attribute__((weak)) extern const u8 rf_hud_sprites[]; /* the HUD's sprite table that `sprite` indexes */
 /* Made per seed (src/patches/pact.ts, pactPool). */
 extern const u8 rf_pact_pool[];
 /* Made per disc (src/patches/pact.ts, encodeCapturable): bit n, emID n can be captured. */
@@ -204,6 +207,8 @@ __attribute__((weak)) extern const u8 rf_spawn_record[];
 #define MAX_DRAWS 9
 
 /* The printer: its text layer, 0 to 5 for the HUD's layers 9 to 14. */
+#define PRINTER_GLYPH_W 0x12c
+#define PRINTER_GLYPH_H 0x12d
 #define PRINTER_LAYER 0x12f
 #define TOP_TEXT_LAYER 5
 
@@ -548,6 +553,8 @@ static u32 kinds; /* what the quest has (NEEDS_*) */
 static u8 room;          /* draws the main reward table can still take */
 static u8 *rewards_main; /* that table, found when the offers were made */
 static rf_offer offer[OFFERS];
+static u8 stamp_age[OFFERS]; /* frames since offer[k] was stamped (0xff = idle) */
+static u8 flash_age[OFFERS]; /* frames since offer[k] was redrawn / retargeted (0xff = idle) */
 static u8 taken; /* bit k: offer[k] */
 static u8 cursor;
 static u8 card_left; /* the card the cursor last went down or up from */
@@ -1437,6 +1444,7 @@ static void forget(void) {
   sealing = 0;
   closing = 0;
   taken = 0;
+  for (u32 k = 0; k < OFFERS; k++) stamp_age[k] = flash_age[k] = 0xff;
   paying = 0;
   cursor = 0;
   card_left = 0;
@@ -3020,15 +3028,15 @@ static void quest_frame(u8 *q) {
 static const char percent_s[] = "%s";
 
 /*
- * The window: three cards, each a game window of its own, between a header
- * strip (the title, what the quest pays) and a foot strip (seal, or hunt
- * without a pact, and the controls). A card shows its reward's icon large
- * in a slot (the game's coin for zenny, its "?" for more rewards), the
- * reward's name, a rule, and the penalty in soft red. A taken card warms to
- * red with a tick in its corner; the cursor lifts its card in a pulsing
- * yellow frame. A jackpot's card has a gold edge with a gleam crossing it.
- * Sealing: the cards not taken fall away, the taken ones rise and a gleam
- * crosses each in turn, then the windows fade.
+ * The window: three parchment warrants (native 0x8001 quest parchment with
+ * quest-sheet border motifs, or dark weathered hide edged in gold for a
+ * jackpot) under a floating title/payout row and above a notched foot strip.
+ * Each card shows its tier at the top (1 to 3 gold stars, or the gold crown
+ * for a jackpot), its reward's icon directly on the parchment, the reward's
+ * name, a rule, and the penalty in shadowed red. Taking a pact slams the
+ * game's crimson paw stamp onto its top-right corner; the cursor lifts its
+ * card in a pulsing yellow frame. Sealing drops untaken cards away, lifts the
+ * taken ones and sweeps a gleam across each in turn, then fades out.
  */
 #define SCREEN_W 480
 #define SCREEN_H 272
@@ -3038,37 +3046,73 @@ static const char percent_s[] = "%s";
 #define LINE 14 /* between a card's two lines */
 #define PX 12   /* the pact's left edge */
 #define PW 456
-#define HEAD_Y 38 /* under the hunter's gauges */
+#define HEAD_Y 34 /* under the hunter's gauges */
 #define HEAD_H 24
 #define CARD_Y (HEAD_Y + HEAD_H + 6)
-#define CARD_W 148
-#define CARD_H 128
-#define CARD_GAP 6
+#define CARD_W 144
+#define CARD_H 144
+#define CARD_GAP 12
 #define CARD_COLUMNS ((CARD_W - 10) / COLUMN)
-#define SLOT 40 /* the icon's slot */
-#define ICON 32 /* the item's icon, drawn twice the pouch's size */
-#define NAME_Y 56 /* the reward's name: two lines' room */
-#define RULE_Y 88
-#define PENALTY_Y 95 /* the penalty: two lines' room */
-#define LIFT 3       /* the card under the cursor */
+#define STAR_Y 9
+#define STAR_W 10
+#define STAR_H 11
+#define STAR_GAP 2
+#define CROWN_W 16
+#define CROWN_H 12
+#define ICON 32 /* the item's icon, drawn twice the pouch's size, directly on the parchment */
+#define ICON_Y 25
+#define NAME_Y 63 /* the reward's name: two lines' room */
+#define RULE_Y 95
+#define PENALTY_Y 103 /* the penalty: two lines' room */
+#define PAW_SIZE 30
+#define PAW_X_PAD 22
+#define PAW_Y_PAD 24
+#define LIFT 5 /* the card under the cursor */
 #define FOOT_Y (CARD_Y + CARD_H + 6)
 #define FOOT_H 28
 #define TEXT_PAD 5 /* a strip's text, centred in it */
 
+/* Native 0x8001 HUD texture sprites (system/resides.tmh), matching monster-hp.c's 12-byte table format. */
+typedef struct {
+  s16 u, v, w, h;
+  u16 texture, set;
+} rf_sprite;
+#define HUD_TEX 0x8001
+#define GOLD_CROWN_SPRITE 32
+static const rf_sprite spr_parchment __attribute__((aligned(4))) = {89, 97, 130, 126, HUD_TEX, 0};
+static const rf_sprite spr_dark_hide __attribute__((aligned(4))) = {140, 224, 80, 32, HUD_TEX, 0};
+static const rf_sprite spr_paw __attribute__((aligned(4))) = {0, 94, 58, 57, HUD_TEX, 0};
+static const rf_sprite spr_star __attribute__((aligned(4))) = {122, 1, 13, 14, HUD_TEX, 0};
+
+static int has_sprites(void) { return rf_hud_sprite && rf_hud_sprites; }
+static u32 sprite_index(const void *record) {
+  return (((u32)record - (u32)rf_hud_sprites) >> 2) * 0xaaaaaaabu;
+}
+static void hud_sprite(u8 *q, s32 x, s32 y, s32 w, s32 h, u32 index) {
+  if (w > 0 && h > 0) rf_call8(rf_hud_sprite, (u32)q, (u32)x, (u32)y, (u32)w, (u32)h, index, 0, 0);
+}
+static int calm_ui(void) { return rf_light_sensitivity_on && rf_light_sensitivity_on(); }
+
 /* The HUD's colours (src/hints/style.ts). */
 #define C_WHITE "~C00"
+#define C_BLACK "~C01"
 #define C_SOFT_RED "~C02"
 #define C_YELLOW "~C05"
 #define C_PEACH "~C06"
 #define C_GREY "~C10"
 #define C_BRIGHT "~C18"
+#define C_RED "~C19"
 #define I_DPAD "~B09"
 #define I_SQUARE "~B03"
 #define I_R "~B05"
 #define SHADE 0x70
-#define WARM 0x4a1a10 /* a taken card */
+#define WARM 0x4a1a10 /* fallback tint when sprites aren't present */
+#define MOTIF_LIGHT 0x2d4a18  /* MHFU gathering olive-green Ψ */
+#define MOTIF_MEDIUM 0x6c2c4e /* MHFU hunt maroon-plum ▲ */
+#define MOTIF_HARD 0x7a1a1a   /* MHFU slaying crimson ▼ */
+#define MOTIF_JACKPOT 0xd8a838
+#define RULE_SEPIA 0x3b2c1e
 #define BRONZE 0xc27c32
-#define SLOT_EDGE 0x8a6a40
 #define BOX_EDGE 0x8a7a5a
 #define TICK_RED 0xb8281c
 #define TICK_EDGE 0xf0a090
@@ -3152,19 +3196,26 @@ static u32 split(const char *s, u32 n, u32 most) {
   return best < n ? best : late; /* no break fits both: the first line as full as it goes */
 }
 
-/* The text built in `line`, centred on cx in two lines' room from `top`, in `colour`. */
+/* The text built in `line`, centred on cx in two lines' room from `top`, in `colour` (with 1px drop shadow on parchment). */
 static char src[sizeof line];
-static void block(s32 cx, s32 top, const char *colour) {
+static void block(s32 cx, s32 top, const char *colour, int shadow) {
   const u32 n = at;
   for (u32 k = 0; k <= n; k++) src[k] = line[k];
   const u32 cut = split(src, n, CARD_COLUMNS);
   at = 0;
   for (u32 part = 0, from = 0; from < n; part++) {
     const u32 to = part ? n : cut;
+    const s32 ly = top + (cut < n ? (s32)part * LINE : LINE / 2);
+    if (shadow) {
+      put(C_BLACK);
+      for (u32 i = from; i < to && at < sizeof line - 1; i++) line[at++] = src[i];
+      line[at] = 0;
+      text_centre(cx + 1, ly + 1);
+    }
     put(colour);
     while (from < to && at < sizeof line - 1) line[at++] = src[from++];
     line[at] = 0;
-    text_centre(cx, top + (cut < n ? (s32)part * LINE : LINE / 2));
+    text_centre(cx, ly);
     from = to + 1;
   }
 }
@@ -3274,40 +3325,131 @@ static void gleam(u8 *q, s32 gx, s32 x, s32 y, s32 w, s32 h, u32 rgb, u32 streng
   }
 }
 
+/* One MHFU quest-sheet border motif (10x10) at (mx, my), translucent so the parchment grain shows through. */
+static void motif(u8 *q, s32 mx, s32 my, u32 weight, u32 jack) {
+  const u32 a = jack ? 0xa0 : 0x96;
+  if (jack || weight >= 3) {
+    /* Slaying / Jackpot bold V-chevron (▼) */
+    const u32 rgb = jack ? MOTIF_JACKPOT : MOTIF_HARD;
+    fill(q, mx, my, 3, 3, rgb, a);
+    fill(q, mx + 7, my, 3, 3, rgb, a);
+    fill(q, mx + 1, my + 3, 3, 3, rgb, a);
+    fill(q, mx + 6, my + 3, 3, 3, rgb, a);
+    fill(q, mx + 3, my + 6, 4, 3, rgb, a);
+  } else if (weight == 2) {
+    /* Medium hunt stepped A-chevron (▲) */
+    const u32 rgb = MOTIF_MEDIUM;
+    fill(q, mx + 3, my, 4, 3, rgb, a);
+    fill(q, mx + 1, my + 3, 3, 3, rgb, a);
+    fill(q, mx + 6, my + 3, 3, 3, rgb, a);
+    fill(q, mx, my + 6, 10, 3, rgb, a);
+  } else {
+    /* Light gathering olive-green trident (Ψ) */
+    const u32 rgb = MOTIF_LIGHT;
+    fill(q, mx, my, 2, 6, rgb, a);
+    fill(q, mx + 4, my, 2, 9, rgb, a);
+    fill(q, mx + 8, my, 2, 6, rgb, a);
+    fill(q, mx, my + 5, 10, 2, rgb, a);
+  }
+}
+
+/* MHFU quest-sheet motifs flanking the top stars/crown and running along the bottom edge. */
+static void card_motifs(u8 *q, s32 x, s32 y, u32 weight, u32 jack) {
+  /* Top row: 2 motifs on each side, leaving a clean bay in the middle for stars / crown. */
+  motif(q, x + 10, y + 6, weight, jack);
+  motif(q, x + 26, y + 6, weight, jack);
+  motif(q, x + CARD_W - 36, y + 6, weight, jack);
+  motif(q, x + CARD_W - 20, y + 6, weight, jack);
+  /* Bottom row: full rhythmic border across the foot of the parchment. */
+  for (s32 mx = x + 10; mx <= x + CARD_W - 20; mx += 19) {
+    motif(q, mx, y + CARD_H - 14, weight, jack);
+  }
+}
+
 static void card(u8 *q, u32 k, u32 fading, u32 alpha) {
   const rf_offer *o = &offer[k];
   const u32 on = (taken >> k) & 1, jack = o->reward == R_JACKPOT;
-  const s32 x = PX + (s32)k * (CARD_W + CARD_GAP), cx = x + CARD_W / 2;
+  const int sprites = has_sprites();
+  s32 x = PX + (s32)k * (CARD_W + CARD_GAP);
   s32 y = CARD_Y;
   if (!closing) {
     if (cursor == k) y -= LIFT;
+    else if (on) y -= 2;
+    if (stamp_age[k] < 4 && !calm_ui()) {
+      const s32 amp = (s32)(4 - stamp_age[k]) / 2;
+      x += (stamp_age[k] & 1) ? amp : -amp;
+    }
   } else if (on) {
     y -= since < RISE ? (s32)since : RISE;
   } else {
-    /* Falling away: its frame only, as print can't fade. */
+    /* Falling away: dropped cleanly off-screen. */
     if (since >= DROP) return;
-    window(q, x, CARD_Y + (s32)since * 3, CARD_W, CARD_H, 0xff - since * 0xff / DROP);
+    if (sprites) {
+      const s32 dy = CARD_Y + (s32)since * 6;
+      hud_sprite(q, x, dy, CARD_W, CARD_H, sprite_index(jack ? &spr_dark_hide : &spr_parchment));
+    } else {
+      window(q, x, CARD_Y + (s32)since * 3, CARD_W, CARD_H, 0xff - since * 0xff / DROP);
+    }
     return;
   }
-  window(q, x, y, CARD_W, CARD_H, alpha);
-  if (fading) return;
-  if (on) fill(q, x + 3, y + 3, CARD_W - 6, CARD_H - 6, WARM, 0xa0);
+  const s32 cx = x + CARD_W / 2;
+  if (fading) {
+    /* Sprites can't fade with alpha: drop them with the text while the notched strips fade out. */
+    if (!sprites) window(q, x, y, CARD_W, CARD_H, alpha);
+    return;
+  }
+  if (sprites) {
+    /* Soft drop shadow under the parchment warrant; no full-card red tint when taken. */
+    fill(q, x + 4, y + 5, CARD_W - 2, CARD_H - 2, 0x000000, 0x60);
+    hud_sprite(q, x, y, CARD_W, CARD_H, sprite_index(jack ? &spr_dark_hide : &spr_parchment));
+    card_motifs(q, x, y, penalty[o->penalty].weight, jack);
+  } else {
+    window(q, x, y, CARD_W, CARD_H, alpha);
+    if (on) fill(q, x + 3, y + 3, CARD_W - 6, CARD_H - 6, WARM, 0xa0);
+  }
   if (jack) {
-    frame(q, x + 3, y + 3, CARD_W - 6, CARD_H - 6, 1, GOLD_OUTER, 0xff);
-    frame(q, x + 4, y + 4, CARD_W - 8, CARD_H - 8, 1, GOLD_EDGE, 0xff);
+    frame(q, x + 2, y + 2, CARD_W - 4, CARD_H - 4, 1, GOLD_OUTER, 0xff);
+    frame(q, x + 3, y + 3, CARD_W - 6, CARD_H - 6, 1, GOLD_EDGE, 0xff);
     gleam(q, (s32)((now * 5) % (CARD_W + 160)) - 80 + x, x + 4, y + 5, CARD_W - 8, CARD_H - 10, GLEAM, 10);
   }
-  /* While sealing, its turn: the tick flashes and a gleam crosses it. */
+  /* Tier indicator at the top: MHFU gold crown for jackpots, 1 to 3 gold stars by penalty weight. */
+  if (sprites) {
+    if (jack) {
+      hud_sprite(q, cx - CROWN_W / 2, y + STAR_Y, CROWN_W, CROWN_H, GOLD_CROWN_SPRITE);
+    } else {
+      const u32 w = penalty[o->penalty].weight;
+      const s32 total_w = (s32)(w * STAR_W + (w > 1 ? (w - 1) * STAR_GAP : 0));
+      for (u32 s = 0; s < w; s++) {
+        hud_sprite(q, cx - total_w / 2 + (s32)(s * (STAR_W + STAR_GAP)), y + STAR_Y, STAR_W, STAR_H,
+                   sprite_index(&spr_star));
+      }
+    }
+  }
+  /* While sealing, its turn: the stamp flashes and a gleam crosses it. */
   const s32 turn = closing ? (s32)since - (s32)(taken_before(k) * STAGGER) : -1;
-  tick(q, x + CARD_W - 18, y + 7, on, turn >= 0 && turn < 6 ? 200 - (u32)turn * 30 : 0);
-  fill(q, cx - SLOT / 2, y + 10, SLOT, SLOT, 0x000000, 0x90);
-  frame(q, cx - SLOT / 2, y + 10, SLOT, SLOT, 1, jack ? GOLD_EDGE : SLOT_EDGE, 0xff);
-  reward_icon(q, o, cx - ICON / 2, y + 10 + (SLOT - ICON) / 2, ICON);
+  const s32 icon_pop = flash_age[k] < 6 ? -(s32)(6 - flash_age[k]) / 2 : 0;
+  reward_icon(q, o, cx - ICON / 2, y + ICON_Y + icon_pop, ICON);
   put_reward(q, o);
-  block(cx, y + NAME_Y, on ? C_YELLOW : C_WHITE);
-  fill(q, x + 14, y + RULE_Y, CARD_W - 28, 1, BRONZE, 0x70);
+  block(cx, y + NAME_Y, on ? C_YELLOW : C_WHITE, sprites);
+  fill(q, x + 16, y + RULE_Y, CARD_W - 32, 1, jack ? GOLD_EDGE : sprites ? RULE_SEPIA : BRONZE,
+       jack ? 0x90 : 0x70);
   put_penalty(o->penalty);
-  block(cx, y + PENALTY_Y, jack ? C_BRIGHT : C_SOFT_RED);
+  block(cx, y + PENALTY_Y, jack ? C_BRIGHT : sprites ? C_RED : C_SOFT_RED, sprites);
+  /* Taken mark: slam the game's crimson paw stamp onto the top-right corner, clear of the penalty text. */
+  u32 card_flash = flash_age[k] < 5 ? (5 - flash_age[k]) * 20 : 0;
+  if (sprites) {
+    if (on) {
+      const u32 sa = stamp_age[k] < 5 ? stamp_age[k] : 5;
+      const s32 sz = PAW_SIZE + (s32)(5 - sa) * 3;
+      const s32 px = x + CARD_W - PAW_X_PAD - sz / 2, py = y + PAW_Y_PAD - sz / 2;
+      hud_sprite(q, px, py, sz, sz, sprite_index(&spr_paw));
+      const u32 sf = turn >= 0 && turn < 6 ? (6 - (u32)turn) * 20 : sa < 4 ? (4 - sa) * 24 : 0;
+      if (sf > card_flash) card_flash = sf;
+    }
+  } else {
+    tick(q, x + CARD_W - 18, y + 7, on, turn >= 0 && turn < 6 ? 200 - (u32)turn * 30 : 0);
+  }
+  if (card_flash && !calm_ui()) fill(q, x + 3, y + 3, CARD_W - 6, CARD_H - 6, SHINE, card_flash);
   if (closing && on) {
     frame(q, x + 2, y + 2, CARD_W - 4, CARD_H - 4, 1, GOLD_EDGE, 0xff);
     if (turn == 0) sound(SOUND_SEAL);
@@ -3323,14 +3465,18 @@ static void broken_notice(u8 *q, u8 *printer) {
   noticed--;
   if (rf_ratio_middle) rf_ratio_middle();
   const u8 hud_layer = q[HUD_LAYER], text_layer = printer[PRINTER_LAYER];
+  const u8 glyph_w = printer[PRINTER_GLYPH_W], glyph_h = printer[PRINTER_GLYPH_H];
   q[HUD_LAYER] = TOP_LAYER;
   printer[PRINTER_LAYER] = TOP_TEXT_LAYER;
+  printer[PRINTER_GLYPH_W] = printer[PRINTER_GLYPH_H] = GLYPH;
   window(q, PX, HEAD_Y, PW, HEAD_H, 0xff);
   put(notice);
   text_centre(PX + PW / 2, HEAD_Y + TEXT_PAD);
   put(C_WHITE);
   q[HUD_LAYER] = hud_layer;
   printer[PRINTER_LAYER] = text_layer;
+  printer[PRINTER_GLYPH_W] = glyph_w;
+  printer[PRINTER_GLYPH_H] = glyph_h;
   if (rf_ratio_middle_done) rf_ratio_middle_done();
 }
 
@@ -3360,8 +3506,10 @@ static void toast_strip(u8 *q, u8 *printer) {
   const s32 x = SCREEN_W / 2 - w / 2;
   if (rf_ratio_middle) rf_ratio_middle();
   const u8 hud_layer = q[HUD_LAYER], text_layer = printer[PRINTER_LAYER];
+  const u8 glyph_w = printer[PRINTER_GLYPH_W], glyph_h = printer[PRINTER_GLYPH_H];
   q[HUD_LAYER] = TOP_LAYER;
   printer[PRINTER_LAYER] = TOP_TEXT_LAYER;
+  printer[PRINTER_GLYPH_W] = printer[PRINTER_GLYPH_H] = GLYPH;
   window(q, x, HEAD_Y, w, HEAD_H, 0xff);
   if (icon) {
     rf_call8(rf_item_icon, (u32)q, toast_item, (u32)(x + 12), (u32)(HEAD_Y + (HEAD_H - TOAST_ICON) / 2),
@@ -3370,6 +3518,8 @@ static void toast_strip(u8 *q, u8 *printer) {
   text(x + 12 + (icon ? TOAST_ICON + 4 : 0), HEAD_Y + TEXT_PAD);
   q[HUD_LAYER] = hud_layer;
   printer[PRINTER_LAYER] = text_layer;
+  printer[PRINTER_GLYPH_W] = glyph_w;
+  printer[PRINTER_GLYPH_H] = glyph_h;
   if (rf_ratio_middle_done) rf_ratio_middle_done();
 }
 
@@ -3382,25 +3532,68 @@ static void draw(u8 *q) {
   if (rf_ratio_middle) rf_ratio_middle();
   /* Above the rest of the HUD: its last layer, for the shapes and the text. */
   const u8 hud_layer = q[HUD_LAYER], text_layer = printer[PRINTER_LAYER];
+  const u8 glyph_w = printer[PRINTER_GLYPH_W], glyph_h = printer[PRINTER_GLYPH_H];
   q[HUD_LAYER] = TOP_LAYER;
   printer[PRINTER_LAYER] = TOP_TEXT_LAYER;
+  printer[PRINTER_GLYPH_W] = printer[PRINTER_GLYPH_H] = GLYPH;
 
   /* The last frames of the sealing fade the windows; print can't fade, so the text goes first. */
   const u32 end = closing ? close_frames() : 0, fading = closing && since + FADE >= end;
   const u32 alpha = fading ? 0xff * (end - since) / FADE : 0xff;
   fill(q, 0, 0, SCREEN_W, SCREEN_H, 0x000000, SHADE * alpha / 0xff);
 
-  window(q, PX, HEAD_Y, PW, HEAD_H, alpha);
+  /* Floating header (no box): drop-shadowed title on the left, live payout on the right. */
   if (!fading) {
+    put(C_BLACK "Hunter's Pact");
+    text(PX + 13, HEAD_Y + TEXT_PAD + 1);
     put(C_YELLOW "Hunter's Pact");
     text(PX + 12, HEAD_Y + TEXT_PAD);
-    put(C_PEACH "Quest pays " C_WHITE);
-    put_number(pays > 0 ? (u32)pays : 0);
-    put("z");
+    u32 extra = 0, marks = 0;
+    for (u32 k = 0; k < OFFERS; k++) {
+      if (!((taken >> k) & 1)) continue;
+      if (offer[k].reward == R_ZENNY || offer[k].reward == R_JACKPOT) extra += bonus(q, &offer[k]);
+      marks += offer[k].reward == R_JACKPOT ? JACKPOT_MARKS : penalty[offer[k].penalty].weight;
+    }
+    const u32 base = pays > 0 ? (u32)pays : 0;
+    if (base + extra > ZENNY_MAX) extra = base < ZENNY_MAX ? ZENNY_MAX - base : 0;
+    if (marks && has_sprites()) {
+      hud_sprite(q, PX + 114, HEAD_Y + 6, STAR_W, STAR_H, sprite_index(&spr_star));
+      put(C_BLACK "+");
+      put_number(marks);
+      text(PX + 127, HEAD_Y + TEXT_PAD + 1);
+      put(C_YELLOW "+");
+      put_number(marks);
+      text(PX + 126, HEAD_Y + TEXT_PAD);
+    }
+    if (extra) {
+      put(C_BLACK "Quest pays ");
+      put_number(base + extra);
+      put("z (+");
+      put_number(extra);
+      put("z)");
+      text_right(PX + PW - 11, HEAD_Y + TEXT_PAD + 1);
+      put(C_PEACH "Quest pays " C_YELLOW);
+      put_number(base + extra);
+      put("z (+");
+      put_number(extra);
+      put("z)");
+    } else {
+      put(C_BLACK "Quest pays ");
+      put_number(base);
+      put("z");
+      text_right(PX + PW - 11, HEAD_Y + TEXT_PAD + 1);
+      put(C_PEACH "Quest pays " C_WHITE);
+      put_number(base);
+      put("z");
+    }
     text_right(PX + PW - 12, HEAD_Y + TEXT_PAD);
   }
 
-  for (u32 k = 0; k < OFFERS; k++) card(q, k, fading, alpha);
+  for (u32 k = 0; k < OFFERS; k++) {
+    card(q, k, fading, alpha);
+    if (stamp_age[k] < 0xff) stamp_age[k]++;
+    if (flash_age[k] < 0xff) flash_age[k]++;
+  }
 
   window(q, PX, FOOT_Y, PW, FOOT_H, alpha);
   if (!fading) {
@@ -3428,6 +3621,8 @@ static void draw(u8 *q) {
 
   q[HUD_LAYER] = hud_layer;
   printer[PRINTER_LAYER] = text_layer;
+  printer[PRINTER_GLYPH_W] = glyph_w;
+  printer[PRINTER_GLYPH_H] = glyph_h;
   if (rf_ratio_middle_done) rf_ratio_middle_done();
   if (closing && ++since >= end) closing = 0;
 }
@@ -3494,16 +3689,26 @@ static void pad(u8 *ctrl) {
     if ((pressed & B_SQUARE) && cursor < OFFERS && redraws) {
       if (redraw(cursor)) {
         redraws--;
+        flash_age[cursor] = 0;
+        stamp_age[cursor] = 0xff;
         sound(SOUND_CHOOSE);
       } else {
         sound(SOUND_REFUSED);
       }
     }
-    if ((pressed & B_R) && cursor < OFFERS && HAS(RF_PACT_TERMS)) sound(terms(cursor) ? SOUND_MOVE : SOUND_REFUSED);
+    if ((pressed & B_R) && cursor < OFFERS && HAS(RF_PACT_TERMS)) {
+      if (terms(cursor)) {
+        flash_age[cursor] = 0;
+        sound(SOUND_MOVE);
+      } else {
+        sound(SOUND_REFUSED);
+      }
+    }
     /* Only the disc's confirm button (× EU, ○ JP) takes, puts back and seals; the other does nothing here. */
     if (pressed & (u32)rf_reward_confirm) {
       if (cursor < OFFERS) {
         taken ^= 1u << cursor;
+        if ((taken >> cursor) & 1) stamp_age[cursor] = 0;
         sound((taken >> cursor) & 1 ? SOUND_CHOOSE : SOUND_BACK);
       } else {
         sealing = 1;

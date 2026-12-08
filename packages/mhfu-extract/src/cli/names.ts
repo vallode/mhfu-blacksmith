@@ -10,7 +10,7 @@ import { buildNames, serializeNames } from "../strings/build-names.js";
 import { discMonsterNames, MONSTER_NAME_FILE } from "../strings/monster-names.js";
 import { NAMES_PATH, type NameTables } from "../strings/names.js";
 import { loadMessageFile } from "./extract.js";
-import type { UnpackManifest } from "./unpack.js";
+import { assertMhfuUnpack, type UnpackManifest } from "./unpack.js";
 
 export interface NamesOptions {
   unpacked: string;
@@ -23,6 +23,8 @@ export async function runNames(options: NamesOptions): Promise<NameTables> {
   const manifest: UnpackManifest = JSON.parse(
     await readFile(path.join(options.unpacked, "manifest.json"), "utf-8"),
   );
+  // An EU MHF2 unpack would otherwise pass, and its names overwrite MHFU's.
+  assertMhfuUnpack(manifest, options.unpacked);
   if (manifest.region !== "eu")
     throw new Error(`names are read from an EU disc, not a "${manifest.region}" one`);
   const messages = await loadMessageFile(options.unpacked, manifest.region, MONSTER_NAME_FILE);

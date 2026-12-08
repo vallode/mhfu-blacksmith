@@ -52,7 +52,7 @@ import {
 } from "./extract.js";
 import { KITCHEN_TEXT_FILES, type KitchenLanguage, type KitchenText } from "../strings/kitchen.js";
 import { AWARD_TEXT_FILES, type AwardLanguage } from "../strings/awards.js";
-import { assertCurrentFileNames, type UnpackManifest } from "./unpack.js";
+import { assertMhfuUnpack, type UnpackManifest } from "./unpack.js";
 
 export interface LocalesOptions {
   unpacked: string;
@@ -128,7 +128,7 @@ async function readManifest(unpacked: string): Promise<UnpackManifest> {
   const manifest: UnpackManifest = JSON.parse(
     await readFile(path.join(unpacked, "manifest.json"), "utf-8"),
   );
-  assertCurrentFileNames(manifest, unpacked);
+  assertMhfuUnpack(manifest, unpacked);
   return manifest;
 }
 

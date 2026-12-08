@@ -57,6 +57,7 @@ export interface WhetstoneSettings {
   "smithy.improvePips": boolean;
   "smithy.weaponTree": boolean;
   "smithy.newGear": boolean;
+  "smithy.weaponNames": boolean;
   "farm.harvestAll": boolean;
   "pouch.bulkCombine": boolean;
   "pouch.itemSets": boolean;
@@ -81,6 +82,7 @@ export interface WhetstoneSettings {
   "house.renameComrades": boolean;
   "smithy.merchantGear": boolean;
   "monsterList.bestiary": boolean;
+  "online.play": boolean;
   "boot.skip": "normal" | "title" | "village";
 }
 
@@ -772,10 +774,26 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     default: true,
   },
   {
+    key: "smithy.weaponNames",
+    section: "Smithy menus",
+    label: "Weapon names",
+    help: "A weapon you've taken on ten hunts of large monsters, of its rank or higher, can be named at Temper Weapon, under the smithy's Weaponcraft; its info card then shows the name. It can also take boons: a material it's made from and zenny for a little more attack, affinity or element. The name and boons stay when you improve the weapon.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "smithy.improvePips",
     section: "Smithy menus",
     label: "Mark weapons you can improve",
     help: "Shows a small orange dot in the smithy's Improve on each weapon you have the materials and zenny to improve. Only with Weapon tree off, which replaces Improve.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "online.play",
+    section: "Online",
+    label: "Online",
+    help: "An Online row in the START menu's Whetstone window: on, the other Whetstone players online run around Pokke Village as see-through hunters. The Online Gathering Hall opens too, and marks each hall with hunters in it. Both work only on Whetstone's ad hoc server: in PPSSPP's Settings, Networking, set the ad hoc server to adhoc.vallode.com, with relay mode on. Any other server is refused, so you only meet Whetstone players. Every disc, EU, US, JP or FUC, plays with every other.",
     type: { kind: "boolean" },
     default: true,
   },

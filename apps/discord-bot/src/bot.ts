@@ -16,6 +16,7 @@
  *   longer than the 3 seconds Discord waits, edited into the answer once
  *   the request is translated. Each user gets a few per minute (SET_LIMITER).
  */
+import { BUG_COMMAND, bugModal, bugModalSubmit } from "./bug-report.js";
 import { claudeTranslator } from "./claude.js";
 import type { ColorLimiterNamespace } from "./color-limit.js";
 import { DEEPSEEK_MODEL, deepseekTranslator } from "./deepseek.js";
@@ -79,6 +80,12 @@ export interface Env {
   SET_LIMITER?: { limit(options: { key: string }): Promise<{ success: boolean }> };
   /** Durable Objects counting each user's /color changes (color-limit.ts). */
   COLOR_LIMITER?: ColorLimiterNamespace;
+  /** Discord channel or forum ID where /bug posts reports. */
+  BUG_REPORT_CHANNEL_ID?: string;
+  /** GitHub token (issues:write) for /bug to open issues on GITHUB_REPO. */
+  GITHUB_TOKEN?: string;
+  /** Repository for /bug GitHub issues (owner/name); defaults to vallode/mhfu-blacksmith. */
+  GITHUB_REPO?: string;
 }
 
 export interface ExecutionContext {
@@ -226,6 +233,14 @@ export function createBot(index: BotIndex, options: BotOptions = {}) {
     const looked = messageLookup(index, interaction, siteUrlOf(env), assetUrlOf(env));
     if (looked) return looked;
 
+    const bugSubmitted = bugModalSubmit(
+      interaction,
+      env,
+      (work) => ctx.waitUntil(work),
+      options.fetcher,
+    );
+    if (bugSubmitted) return bugSubmitted;
+
     if (interaction.type === InteractionType.MessageComponent) {
       const asked = parseMonsterComponent(
         interaction.data?.custom_id ?? "",
@@ -270,6 +285,10 @@ export function createBot(index: BotIndex, options: BotOptions = {}) {
       options.fetcher,
     );
     if (role) return role;
+
+    if (name === BUG_COMMAND) {
+      return bugModal();
+    }
 
     if (name === "sets") {
       const request = (optionValue(interaction, "request") ?? "").trim();

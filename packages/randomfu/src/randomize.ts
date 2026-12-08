@@ -953,21 +953,27 @@ export function randomize(
       },
     });
   }
-  const mods = applyMods(game, edits, settings, {
-    poogieTest: options.poogieTest,
-    // The Hunter's Pact's reward pool, drawn from the seed.
-    pactRng: rng.fork("pact-pool"),
-    pactTest: options.pactTest,
-    scripts,
-    quests: questsAfter,
-    features,
-    // Last of randomfu's, so the guides show the monsters, drops, recipes and shops as the shuffles left them.
-    late: () =>
-      writeGuides(game, questsAfter, settings.seed, edits, {
-        bestiary: settings["hints.bookshelf"],
-        almanac: settings["hints.almanac"],
-      }),
-  });
+  // Every randomized disc is offline (`NOT_OFFERED`).
+  const mods = applyMods(
+    game,
+    edits,
+    { ...settings, "online.play": false },
+    {
+      poogieTest: options.poogieTest,
+      // The Hunter's Pact's reward pool, drawn from the seed.
+      pactRng: rng.fork("pact-pool"),
+      pactTest: options.pactTest,
+      scripts,
+      quests: questsAfter,
+      features,
+      // Last of randomfu's, so the guides show the monsters, drops, recipes and shops as the shuffles left them.
+      late: () =>
+        writeGuides(game, questsAfter, settings.seed, edits, {
+          bestiary: settings["hints.bookshelf"],
+          almanac: settings["hints.almanac"],
+        }),
+    },
+  );
   reports.push(...mods.reports);
 
   return {

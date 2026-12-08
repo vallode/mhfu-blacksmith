@@ -1,8 +1,9 @@
 # Online play
 
-Every Whetstone disc is offline today ([No online play](boot.md#no-online-play)).
-Village ghosts, and later the Gathering Hall, need an ad hoc server that only
-Whetstone players use. This page is the plan for one;
+A Whetstone disc goes online only with [online
+play](multiplayer.md#online-play) (EU, US, JP and FUC together), and only on an ad hoc server that only
+Whetstone players use: village ghosts and the Online Gathering Hall refuse any
+other. This page is about that server;
 [`apps/adhoc-server`](../../../apps/adhoc-server/README.md) has the server,
 the measurements and how to deploy it.
 
@@ -15,8 +16,15 @@ matters. Stock PPSSPP has relay mode from 1.20.
 
 `apps/adhoc-server` is both, as one Node process, on a Hetzner CX33. Players
 use any PPSSPP from 1.20 on, with `adhoc.vallode.com` added as an ad hoc
-server with relay mode ticked; no special build. MHFU's EU, US and JP codes
-share groups, so EU, US, JP and FUC players meet.
+server with relay mode ticked; no special build. A Whetstone disc online logs in as
+`WHST00001` ("WHST" and a version) rather than the game's own code, so it meets
+only Whetstone discs of the same online version; the server keeps each code's
+groups apart (vanilla MHFU's EU, US and JP codes share theirs).
+
+Only this server lists the beacon: every scan by a `WHST` disc ends with a
+group named `WHTSTN01` that nobody can join. A disc that scans without finding
+it doesn't go online, so PPSSPP's own server and public ones don't work, even
+with other Whetstone players on them.
 
 A stock PPSSPP sends a broadcast as a copy per peer, so a moving player
 uploads about 16 KB/s with 15 others in the village and about 65 KB/s with 63.
