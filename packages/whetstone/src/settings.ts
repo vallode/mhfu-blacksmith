@@ -691,7 +691,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     key: "village.saveAnywhere",
     section: "Pokke Village",
     label: "Save anywhere",
-    help: "Adds a third page to the village's START menu with Save game on it. It saves your game wherever you stand, with the game's own save prompt and its Exit game question after it, so you needn't walk to your house's bed.",
+    help: "Adds a third page to the village's START menu with Save game on it. It saves your game wherever you stand, with the game's own save window and its Exit game question after it, so you needn't walk to your house's bed.",
     type: { kind: "boolean" },
     default: true,
   },
