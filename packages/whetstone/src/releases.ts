@@ -35,6 +35,15 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2026.12.08.2",
+    savesCarryOver: true,
+    changes: [
+      { kind: "fix", text: "Pact: Hunted: monsters no longer walk off as soon as they reach you." },
+      { kind: "fix", text: "Online: hunters no longer kick up dust at your feet." },
+      { kind: "fix", text: "Online: a walking hunter now walks instead of running." },
+    ],
+  },
+  {
     version: "2026.12.08",
     savesCarryOver: true,
     changes: [
@@ -71,9 +80,6 @@ export const RELEASES: readonly Release[] = [
         kind: "fix",
         text: "Sharpness edge: on an orange or red blade, the bar now has the chipped blade's zigzag points.",
       },
-      { kind: "fix", text: "Pact: Hunted: monsters no longer walk off as soon as they reach you." },
-      { kind: "fix", text: "Online: hunters no longer kick up dust at your feet." },
-      { kind: "fix", text: "Online: a walking hunter now walks instead of running." },
     ],
   },
   {
