@@ -189,6 +189,7 @@ __attribute__((weak)) extern const u8 rf_spawn_record[];
 #define H_STARS 0x66
 #define H_TYPE 0x4c /* 2: a delivery */
 #define H_GOALS 0x6c /* two of { u32 flags, u16 id, u16 count } */
+#define GOAL_DELIVERY_FILE 2 /* the file's flags for a delivery */
 #define GOAL_CAPTURE 0x100 /* a goal a kill fails (quest-goals.ts) */
 #define H_STRINGS 0x60 /* LangPTRs: 7 offsets of StringPTRs blocks (src/game/quest-text.ts) */
 #define H_TARGET_ID 0x70
@@ -204,7 +205,6 @@ __attribute__((weak)) extern const u8 rf_spawn_record[];
 #define OBJECTIVE_MONSTER 1
 #define H_SPAWN 0x45 /* where the hunter starts: 0 Base Camp (quest-fields.ts) */
 #define SPAWN_BASE_CAMP 0
-#define TREASURE 16 /* Treasure Hunting: its tools and Limited Paw Pass come in the supply box */
 
 /* The main reward table, which the reward screen draws from `draws` times (at most 9). */
 #define TABLE_MAIN 0x8000
@@ -378,8 +378,7 @@ enum {
 #define JACKPOTS (PENALTIES - FIRST_JACKPOT)
 /* What a penalty needs of the quest to mean anything. */
 #define NEEDS_LARGE 1    /* a large monster */
-#define NEEDS_DELIVERY 2 /* an item to deliver, other than a Paw Pass Ticket from the box */
-#define NEEDS_TIME 4     /* not a quest won by surviving until time over */
+#define NEEDS_DELIVERY 2 /* an item to deliver */
 #define NEEDS_CAPTURE 8  /* large monsters, every one of which can be captured */
 #define NEEDS_BLADE 16   /* a Blademaster: the hunter's weapon has sharpness above red */
 #define NEEDS_TOP 32     /* its best colour is at least 1/DULL_SHARE of the bar */
@@ -428,9 +427,9 @@ static const struct {
     {"Monsters' attack +30%", 1, 1, NEEDS_LARGE},
     {"Monsters' attack +60%", 2, 1, NEEDS_LARGE},
     {"Monsters' attack +100%", 3, 1, NEEDS_LARGE},
-    {"Half the time", 2, 2, NEEDS_TIME},
+    {"Half the time", 2, 2, 0},
     {"One cart: a faint fails", 3, 3, 0},
-    {"No supply box", 1, 4, NEEDS_SUPPLIES | NEEDS_TIME},
+    {"No supply box", 1, 4, NEEDS_SUPPLIES},
     {"Frail: health capped at 50", 2, 5, 0},
     {"Weary: stamina capped at half", 1, 6, 0},
     {"Dull blade: a color lower", 2, 9, NEEDS_BLADE | NEEDS_TOP},
@@ -998,8 +997,7 @@ static int sneakable(u8 *header, u32 kinds) {
 }
 /*
  * The supply box's key items, which No supply box leaves: the quest's item
- * objectives, the Paw Passes, and the siege weapons' shot. (A delivery whose
- * item is in the box is a gathering quest, which No supply box isn't for.)
+ * objectives, the Paw Passes, and the siege weapons' shot.
  */
 #define PAW_PASS 927
 #define LIMITED_PAW_PASS 928
@@ -1138,20 +1136,16 @@ static void pouch_shots(u32 *halvable, u32 *spread) {
 
 static u32 rank_band(u8 *header);
 static u32 kinds_of(u8 *header) {
-  u32 k = NEEDS_TIME;
+  u32 k = 0;
   /* Low Rank only: later ranks bring their own loadout, and the box costs them next to nothing. */
-  if (header[H_TYPE] != TREASURE && !rank_band(header) && has_supplies(header)) k |= NEEDS_SUPPLIES;
+  if (!rank_band(header) && has_supplies(header)) k |= NEEDS_SUPPLIES;
   if (has_large(header)) k |= NEEDS_LARGE;
   if ((k & NEEDS_LARGE) && all_capturable(header)) k |= NEEDS_CAPTURE;
   if ((k & NEEDS_LARGE) && has_enrager(header)) k |= NEEDS_RAGE;
   u16 camp;
   /* Two areas are a camp and an arena: nowhere to follow to. */
   if (has_follower(header) && map_areas(&camp) > 2) k |= NEEDS_ROAM;
-  if (header[H_TYPE] == DELIVERY && *(u16 *)(header + H_TARGET_NUM)) {
-    /* The gathering quests' Paw Pass Ticket comes in the box; they're won by time over too. */
-    if (in_supplies(header, *(u16 *)(header + H_TARGET_ID))) k &= ~NEEDS_TIME;
-    else k |= NEEDS_DELIVERY;
-  }
+  if (header[H_TYPE] == DELIVERY && *(u16 *)(header + H_TARGET_NUM)) k |= NEEDS_DELIVERY;
   if ((k & NEEDS_ROAM) && header[H_SPAWN] == SPAWN_BASE_CAMP && sneakable(header, k)) k |= NEEDS_SNEAK;
   /* The gathering pacts (tie_gathered has read the points). */
   if (points) {
@@ -1605,9 +1599,19 @@ static void keep_home(void) {
   }
 }
 
+/*
+ * A delivery of what the supply box holds (the gathering quests' Paw Pass
+ * Ticket, Treasure Hunting's Limited Paw Pass): turned in at once, it would
+ * pay a pact for nothing.
+ */
+static int has_ticket(u8 *header) {
+  const u32 target = *(u16 *)(header + H_TARGET_ID);
+  return *(u32 *)(header + H_GOALS) == GOAL_DELIVERY_FILE && in_supplies(header, target);
+}
+
 static void new_quest(u8 *q, u8 *header) {
   /* An endless hunt's pay is its own (endless.c), and multiplayer has no shared pacts yet. */
-  if (!unlocked() || is_online() || (rf_endless_on && rf_endless_on())) {
+  if (!unlocked() || is_online() || (rf_endless_on && rf_endless_on()) || has_ticket(header)) {
     state = SKIPPED;
     return;
   }
@@ -1652,7 +1656,8 @@ static void new_quest(u8 *q, u8 *header) {
   if (comrade_along()) kinds |= NEEDS_COMRADE;
   rewards_main = main_table(q);
   const u32 draws = rewards_main ? rewards_main[TABLE_DRAWS] : MAX_DRAWS;
-  room = draws < MAX_DRAWS ? (u8)(MAX_DRAWS - draws) : 0;
+  /* None on a gathering quest, which pays for what was gathered. */
+  room = !gathering && draws < MAX_DRAWS ? (u8)(MAX_DRAWS - draws) : 0;
   /* Rarely, a jackpot that fits the quest: then nothing it holds already or overrides. */
   u32 rare = 0, leaves_out = 0;
   if ((kinds & NEEDS_FIELD) && !random(jackpot_odds())) {
