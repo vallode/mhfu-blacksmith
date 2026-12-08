@@ -283,7 +283,7 @@ static int kits_has_bait(u8 *s, int frog);
 #define KIND_BUG 4
 #define CUE_ITEM_HAND 163 /* Herb */
 #define CUE_ITEM_MINE 145 /* Iron Pickaxe */
-#define CUE_ITEM_BUG 76   /* Net */
+#define CUE_ITEM_BUG 149  /* Bugnet */
 #define CUE_ITEM_FISH 137 /* Worm */
 #define ZONE_FISHING 0x17
 #define CUE_ACTION_GROUP 0x298 /* 0: the weapon sheathed */
