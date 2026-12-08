@@ -210,3 +210,13 @@ test("without the track's code, nothing is substituted or counted", () => {
   g.call(SITE + 4, [HUNTER]);
   assert.equal(g.cpu.u16(GATE_PICKS), 0);
 });
+
+test("without the pouch's offset, the kits don't stand in", () => {
+  const g = game({ rf_perks_kits_pouch: 0 });
+  g.own("Pickaxe Kit");
+  g.own("Bugnet Kit");
+  // The broken code would read the save's start as the pouch.
+  g.cpu.setU16(SAVE, 0x1234);
+  assert.equal(g.call(SITE, [SAVE]).handled, 0, "no Iron Pickaxe stand-in");
+  assert.equal(g.call(SITE + 2, [SAVE]).handled, 0, "no Iron Bugnet stand-in");
+});
