@@ -37,6 +37,8 @@ export const RELEASES: readonly Release[] = [
   {
     version: "2026.12.07",
     savesCarryOver: true,
+    intro:
+      "Hey Hunters! Thank you for putting up with me while I work on this release, still lots and lots of rough edges but I think we're headed in the right direction. This is still very much in early phases and I plan to polish things off so much more. I appreciate the playtesters who will find bugs, crashes, and inconsistencies. I appreciate all your ideas and inputs.",
     changes: [
       {
         kind: "feature",
@@ -296,7 +298,10 @@ export const RELEASES: readonly Release[] = [
       { kind: "change", text: "Liver of Legend!: no longer a key quest" },
       { kind: "change", text: "Cephalos: are more aggressive" },
       { kind: "change", text: "Cephalos: have two carves" },
-      { kind: "change", text: "Tigrex: fights as it does in the game again; its new, annoying combos are gone." },
+      {
+        kind: "change",
+        text: "Tigrex: fights as it does in the game again; its new, annoying combos are gone.",
+      },
       { kind: "change", text: "Whetstone UI: text now uses American spelling consistently." },
       { kind: "fix", text: "Gathering Hall: eating no longer crashes the game." },
       { kind: "fix", text: "Gallery: monster scenes no longer crash before a save is loaded." },
