@@ -552,11 +552,44 @@ test("the report says what the disc starts with", () => {
   );
 });
 
-test("Press START steps the sound groups' loads first, then runs as ever", () => {
-  const trio = [0x3c0209c2, 0x0e706490, 0x8c44b720];
-  const words = soundsWords(trio, 0x09a60258);
+test("Press START steps the sound groups' loads first, then runs as ever without clobbering caller stack", () => {
+  const stepAt = 0x09c19240;
+  const loaderPtr = 0x09c1b720; // lui 0x09c2 + lw -0x48e0($v0)
+  const trio = [0x3c0209c2, 0x0c000000 | ((stepAt >>> 2) & 0x03ffffff), 0x8c44b720];
+  const pressStart = 0x09a60258;
+  const cave = 0x09a60400;
+  const swRa = 0xafbf001c; // sw $ra, 0x1c($sp)
+  const words = soundsWords(trio, pressStart, swRa);
   assert.equal(words.length, SOUNDS_WORDS);
   assert.deepEqual(words.slice(3, 6), trio);
   assert.equal(words[9], 0x27bdffc0, "Press START's first word");
-  assert.equal(words[10], 0x08000000 | ((0x09a6025c >>> 2) & 0x03ffffff));
+  assert.equal(words[10], 0x08000000 | (((pressStart + 8) >>> 2) & 0x03ffffff));
+  assert.equal(words[11], swRa, "Press START's second word in the jump's delay slot");
+
+  const cpu = new Cpu();
+  cpu.setU32(loaderPtr, 0x09123456);
+  cpu.native.set(stepAt, () => 0);
+  cpu.load(cave, words);
+  // Patched Press START: j cave; nop; then epilogue reading $ra back from 0x1c($sp).
+  cpu.load(pressStart, [
+    0x08000000 | ((cave >>> 2) & 0x03ffffff),
+    0x00000000,
+    0x8fbf001c, // lw $ra, 0x1c($sp)
+    0x03e00008, // jr $ra
+    0x27bd0040, // addiu $sp, $sp, 0x40
+  ]);
+  const callerSp = 0x09fff650;
+  const savedS0 = 0x08a8c500;
+  cpu.reg[29] = callerSp;
+  cpu.setU32(callerSp + 0x1c, savedS0); // caller's saved $s0 slot above $sp
+  cpu.call(pressStart, [0x09133868]);
+  assert.equal(cpu.calls.length, 1);
+  assert.equal(cpu.calls[0]!.address, stepAt);
+  assert.equal(cpu.calls[0]!.args[0], 0x09123456);
+  assert.equal(
+    cpu.u32(callerSp + 0x1c),
+    savedS0,
+    "sw $ra, 0x1c($sp) must not execute in j's delay slot before addiu $sp, -0x40",
+  );
+  assert.equal(cpu.reg[29] >>> 0, callerSp);
 });
