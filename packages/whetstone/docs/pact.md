@@ -42,7 +42,6 @@ quest. Page 3's fail conditions have room for one more line only.
 
 | Penalty                               | Weight |
 | ------------------------------------- | ------ |
-| Monsters' health +30% / +60% / +100%  | 1/2/3  |
 | Monsters' attack +30% / +60% / +100%  | 1/2/3  |
 | Half the time                         | 2      |
 | One cart: a faint fails               | 3      |
@@ -156,7 +155,7 @@ of the hunter, by sight or a hit. It's only offered where the quest is won
 without one: a delivery (not a gathering quest) or a slaying of other
 monsters, with a large monster about, starting in Base Camp, on a map of
 more than a camp and one area. No window holds it with Hunted, monsters'
-health or attack, or Capture or nothing.
+attack, or Capture or nothing.
 
 No Flash and No Traps fail the quest, as time over does, when the hunter
 throws a flash bomb (or a supply box's) or sets a pitfall or shock trap
@@ -172,9 +171,10 @@ most half its health as it spawned, and the health taken off never goes past
 that: a part breaks after a few flinches, each a set amount of damage to it,
 and that damage is health too. Breaks that need dragon damage, low health or
 an event aren't asked for, nor are Shogun Ceanataur's shells or severed
-tails. No window holds it with monsters' health.
+tails.
 
-Two of the same kind (health +30% and +60%) are never offered together,
+Monsters' health isn't a pact: more health made a hunt longer, not harder.
+Two of the same kind (attack +30% and +60%) are never offered together,
 and only penalties that mean something for the quest are, read from the
 loaded quest file: monster penalties need a large monster in the quest,
 delivery ones a delivery whose item isn't in the supply box (they raise
@@ -400,6 +400,32 @@ something gathered, worth at least a third of the grade's value
 quests pay those. Its jackpots pay a gathered item too, of the middle grade where
 none is in the hardest. On the FUC disc every one of Low Rank Tigrex's parts
 is in the pool, and none of its hunts offers another monster's.
+
+A Training School quest (IDs 20000 to 22999, header `+0x64`) is played over
+and over for its coins and tickets, with the School's own gear and pouch, so
+its pacts pay only in what it's played for:
+
+- Items are its own reward tables' (Kut-Ku Coin, Legend Coin G, Small
+  Goldenfish), never its monster's parts, and no equipment.
+- Zenny is the share of its own pay with no rank floor (half its 150z, not
+  600z), a jackpot's too (Glass 10 times its pay, not at least 30000z).
+- Jackpots come as on any quest, and pay one of the tickets or pickaxes it
+  gives (`rf_pact_tokens`: Blackbelt and Expert Ticket, the Veggie Elder's
+  tickets, Expand Pickaxe), that jackpot's amount of them (Glass ×5,
+  Exhausted ×3), within the recipes' share; zenny alone where it gives none.
+  Only a training quest's jackpot pays one of these, never a card that isn't a
+  jackpot, nor another quest.
+- Lost pouch, Dry and Light pack aren't offered: they put the pouch's items in
+  the item box, and a training pouch is the School's loadout.
+
+More quest rewards are offered as on any quest, and kept pacts count their
+marks. The blob reads these quests as Low Rank (their rank is 0, or 4 for
+Subjugation Training), so their reward items are in Low Rank's pool
+(`trainingRewards`) and graded as any other: Kut-Ku Coin ×3 for a light
+penalty, Tigrex Coin ×3 or Legend Coin G ×1 for a hard one. What they give
+with no price that stacks (`trainingTokens`) can't be graded, so it's in Low
+Rank's hardest grade, one at a time, for the jackpots. Eggs are never a
+pact's item.
 
 Equipment comes from the quest's rank (Low, High or G), drawn per seed on
 a randomfu disc (one fixed draw on Whetstone's own, `pactFeature`):

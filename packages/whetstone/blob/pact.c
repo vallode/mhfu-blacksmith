@@ -42,6 +42,12 @@ extern const u8 rf_pact_pool[];
 /* Made per disc (src/patches/pact.ts, encodeCapturable): bit n, emID n can be captured. */
 extern const u8 rf_pact_capturable[];
 /*
+ * Made per disc (src/patches/pact.ts, encodeTokens): bit n, item n is a
+ * Training School reward with no price (its tickets, the Expand Pickaxe), in
+ * Low Rank's hardest grade of the pool. Only a training quest's jackpot pays one.
+ */
+extern const u8 rf_pact_tokens[];
+/*
  * Made per seed (src/patches/pact.ts, encodeDrops): what each large monster
  * drops at each rank, a span per rank and species, then u16 item IDs.
  */
@@ -205,6 +211,10 @@ __attribute__((weak)) extern const u8 rf_spawn_record[];
 #define H_SPAWN 0x45 /* where the hunter starts: 0 Base Camp (quest-fields.ts) */
 #define SPAWN_BASE_CAMP 0
 #define TREASURE 16 /* Treasure Hunting: its tools and Limited Paw Pass come in the supply box */
+#define H_QUEST_ID 0x64
+/* The Training School's quests (src/game/tiers.ts, questHub): repeated for their coins and tickets. */
+#define TRAINING_FIRST 20000
+#define TRAINING_END 23000
 
 /* The main reward table, which the reward screen draws from `draws` times (at most 9). */
 #define TABLE_MAIN 0x8000
@@ -335,9 +345,6 @@ __attribute__((weak)) extern const u8 rf_spawn_record[];
 
 /* The penalties. Weight (1 to 3) is how hard each is, and picks its reward. */
 enum {
-  HP_UP,
-  HP_UP2,
-  HP_UP3,
   ATK_UP,
   ATK_UP2,
   ATK_UP3,
@@ -422,9 +429,6 @@ static const struct {
   u8 group; /* one penalty per group in an offer */
   u32 needs;
 } penalty[PENALTIES] = {
-    {"Monsters' health +30%", 1, 0, NEEDS_LARGE},
-    {"Monsters' health +60%", 2, 0, NEEDS_LARGE},
-    {"Monsters' health +100%", 3, 0, NEEDS_LARGE},
     {"Monsters' attack +30%", 1, 1, NEEDS_LARGE},
     {"Monsters' attack +60%", 2, 1, NEEDS_LARGE},
     {"Monsters' attack +100%", 3, 1, NEEDS_LARGE},
@@ -462,12 +466,10 @@ static const struct {
 #define BIT(p) (1u << (p))
 /*
  * The groups a penalty keeps out of its window: its own; Unseen the
- * monsters' health and attack, idle on one never fought; Break their health,
- * as it takes some off.
+ * monsters' attack, idle on one never fought. Group 0 is free: it was the
+ * monsters' health, which made hunts long rather than hard.
  */
-static u32 bars(u32 p) {
-  return BIT(penalty[p].group) | (p == UNSEEN ? BIT(0) | BIT(1) : p == BREAK ? BIT(0) : 0);
-}
+static u32 bars(u32 p) { return BIT(penalty[p].group) | (p == UNSEEN ? BIT(1) : 0); }
 /*
  * Each jackpot's zenny (a percent of what the quest pays, and of the rank's
  * jackpot floor, out of 1000), how many times a hard pact's amount of its
@@ -567,6 +569,9 @@ enum { IDLE, SETTLING, PENDING, OPEN, SEALED, SKIPPED };
 static u8 state;
 static u8 settle;
 static u8 band;  /* the quest's rank: 0 Low, 1 High, 2 G */
+/* A Training School quest: its pacts pay its own zenny and rewards, its jackpots its tickets; no pieces. */
+static u8 training;
+static u8 tokens; /* a training quest's jackpot is drawn: only tokens (rf_pact_tokens) fit */
 static u8 level; /* the rarities a piece may have for the quest's stars (rf_pact_levels) */
 static u32 kinds; /* what the quest has (NEEDS_*) */
 static u8 room;          /* draws the main reward table can still take */
@@ -592,7 +597,7 @@ static u32 seed;
 static u8 *save;
 
 /* What the sealed pact does every frame, and pays at the end. */
-static u8 hp_up, atk_up, frail;
+static u8 atk_up, frail;
 static u8 hunted;
 static u8 unseen;
 /* Frenzied: the percent of its rage meter's threshold a monster needs, and of its rage's length it keeps (0: off). */
@@ -748,7 +753,7 @@ static u32 draws_of(u32 p) { return grade(p) + HAS(RF_PACT_POCKETS); }
  * worth several hunts' materials.
  */
 static const u8 piece_percent[2][3] = {{1, 3, 20}, {2, 8, 25}};
-static int pays_piece(u32 p) { return piece_roll < piece_percent[HAS(RF_PACT_ARMORY)][penalty[p].weight - 1]; }
+static int pays_piece(u32 p) { return !training && piece_roll < piece_percent[HAS(RF_PACT_ARMORY)][penalty[p].weight - 1]; }
 static u32 jackpot_odds(void) {
   return HAS(RF_PACT_FATE) ? 1 : HAS(RF_PACT_CLOVER) ? CLOVER_ODDS : HAS(RF_PACT_LUCKY) ? LUCKY_ODDS : JACKPOT_ODDS;
 }
@@ -1175,6 +1180,7 @@ static void tie(u32 item) {
   if (item && item < TIED_ITEMS) tied[item >> 5] |= 1u << (item & 31);
 }
 static int is_tied(u32 item) { return item < TIED_ITEMS && (tied[item >> 5] >> (item & 31)) & 1; }
+static int is_token(u32 item) { return item < TIED_ITEMS && (rf_pact_tokens[item >> 3] >> (item & 7)) & 1; }
 
 static int is_gathered(u32 item) { return item < TIED_ITEMS && (gathered[item >> 5] >> (item & 31)) & 1; }
 
@@ -1219,6 +1225,7 @@ static int only_gathered(void) { return gathering && from != FROM_ANY; }
 static int item_fits(u32 v) {
   const rf_entry e = entry(v);
   if (e.amount > MOST_RARE && !piles && v >= span(band, 2)->first) return 0;
+  if (is_token(e.id) != tokens) return 0;
   return only_gathered() ? is_gathered(e.id) : is_tied(e.id);
 }
 
@@ -1234,7 +1241,8 @@ static void tie_quest(u8 *header) {
   /* A slaying of something else isn't about the large monster that happens to be there. */
   const int hunt = header[H_TYPE] != DELIVERY && !sneakable(header, 0);
   const u32 at = *(u32 *)(header + H_LARGE);
-  if (in_file(at) && !(at & 3)) {
+  /* A training quest's are its rewards alone: what it's played for, not its monster's parts. */
+  if (!training && in_file(at) && !(at & 3)) {
     const u8 *table = header + at;
     for (u32 t = 0; t < 8 && *(const u16 *)table; t++, table += 16) {
       const u32 data = *(const u32 *)(table + 12);
@@ -1274,7 +1282,8 @@ static u32 bonus(u8 *q, const rf_offer *o) {
   const u32 base = pays > 0 ? (u32)pays : 0;
   const int big = o->reward == R_JACKPOT;
   const u32 percent = big ? jackpots[o->penalty - FIRST_JACKPOT].percent : bonus_percent[g] * twice(o->penalty);
-  const u32 floor = big ? zenny_floor[band][3] * percent / 1000 : zenny_floor[band][g - 1] * twice(o->penalty);
+  /* A training quest's is a share of its own pay: it pays little, and is quick to play again. */
+  const u32 floor = training ? 0 : big ? zenny_floor[band][3] * percent / 1000 : zenny_floor[band][g - 1] * twice(o->penalty);
   const u32 n = base > 1000000 ? 0 : base * percent / 100;
   u32 b = n > floor ? n : floor;
   if (HAS(RF_PACT_HEAD)) b += b / 4; /* the island's head: a quarter more */
@@ -1489,7 +1498,7 @@ static void forget(void) {
   paying = 0;
   cursor = 0;
   card_left = 0;
-  hp_up = atk_up = frail = 0;
+  atk_up = frail = 0;
   hunted = 0;
   unseen = noticed = 0;
   frenzy_needs = 0;
@@ -1528,6 +1537,14 @@ static void forget(void) {
  */
 static rf_offer draw_jackpot(u32 k, u32 p) {
   rf_offer o = {(u8)p, R_JACKPOT, NO_ITEM};
+  if (training) {
+    /* A training quest's: one of the tickets or pickaxes it gives, else zenny alone. */
+    tokens = 1;
+    const u32 v = draw_entry(k, span(band, 2), FROM_ANY);
+    tokens = 0;
+    if (v != NONE) o.value = (u16)v;
+    return o;
+  }
   from = FROM_PARTS;
   piles = 0;
   u32 v = draw_entry(k, span(band, 2), FROM_ANY);
@@ -1618,6 +1635,8 @@ static void new_quest(u8 *q, u8 *header) {
   perked = rf_pact_perks ? rf_pact_perks() : 0;
   redraws = HAS(RF_PACT_LOOK);
   band = (u8)rank_band(header);
+  const u32 id = *(u16 *)(header + H_QUEST_ID);
+  training = id >= TRAINING_FIRST && id < TRAINING_END;
   const u32 stars = header[H_STARS] < LEVEL_STARS ? header[H_STARS] : LEVEL_STARS - 1;
   level = rf_pact_levels[band * LEVEL_STARS + stars];
   tie_quest(header);
@@ -1650,6 +1669,8 @@ static void new_quest(u8 *q, u8 *header) {
   }
   if (find_break(q)) kinds |= NEEDS_BREAK;
   if (comrade_along()) kinds |= NEEDS_COMRADE;
+  /* Lost pouch, Dry and Light pack put the pouch's items in the box: on a training quest, the School's loadout. */
+  if (training) kinds &= ~(NEEDS_POUCH | NEEDS_BAG | NEEDS_AMMO);
   rewards_main = main_table(q);
   const u32 draws = rewards_main ? rewards_main[TABLE_DRAWS] : MAX_DRAWS;
   room = draws < MAX_DRAWS ? (u8)(MAX_DRAWS - draws) : 0;
@@ -2531,9 +2552,6 @@ static void seal(u8 *q) {
     sealed |= (u8)(1u << k);
     list_offer(q, &offer[k]);
     switch (offer[k].penalty) {
-    case HP_UP: hp_up = 30; break;
-    case HP_UP2: hp_up = 60; break;
-    case HP_UP3: hp_up = 100; break;
     case ATK_UP: atk_up = 30; break;
     case ATK_UP2: atk_up = 60; break;
     case ATK_UP3: atk_up = 100; break;
@@ -2993,7 +3011,6 @@ int rf_pact_safe_area(u32 area) {
 
 /* The pact's share of the monster boosts (monsters.c). */
 static void boost(u8 *m, u32 slot, rf_boost *b) {
-  rf_boost_by(&b->hp, hp_up);
   rf_boost_by(&b->attack, atk_up);
   if (state == SEALED && quest_seen) {
     /* Break's health, taken off its monster for the whole quest. */
