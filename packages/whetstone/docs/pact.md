@@ -16,8 +16,8 @@ IDs are the same on every disc), the reward's name, a rule, and the penalty
 in soft red. Text too long for a card breaks into two
 lines where its phrase does: after a colon or comma, else before a value
 ("Monsters' attack" over "+60%"). Left and right (or the stick) go along
-the cards, round from one end to the other, and from the bottom strip to
-the end they face; up and down go from any card to the strip, and from the
+the cards, round from one end to the other, and do nothing on the bottom
+strip; up and down go from any card to the strip, and from the
 strip back to the card last left.
 The cursor is a pulsing yellow frame that lifts its card; the disc's confirm button (Cross on EU, Circle on JP) takes
 a pact, which slams the HUD's crimson paw stamp onto its corner, updates the header's payout and marks, and turns its reward
