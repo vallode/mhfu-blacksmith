@@ -223,6 +223,7 @@ test("prepareHallMeals finds the table's, the drink's, the kitchen's and the nam
     rf_kitchen_counts: COUNTS,
     rf_kitchen_level: 0x696ff,
     rf_kitchen_categories: CATEGORIES,
+    rf_kitchen_meal_table: CATEGORIES + 0x60,
     rf_kitchen_box: BOX,
     rf_kitchen_list: LIST,
     rf_kitchen_list_x: 0x13a,
