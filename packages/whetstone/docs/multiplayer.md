@@ -228,13 +228,16 @@ so a hunter costs the same skinned or not: the cost is in the mesh, and a copy
 is a world matrix and a call.
 
 - Three templates, players 1 to 3 (the local hunter's sex, bare), are spawned
-  while anyone is here and kept where the local hunter is, idling, walking and
-  running (the follow code's target 0, 80 and 300 away), so the game animates
-  them.
-- The templates are hidden (`+4` bit 2), so the game leaves them out of its
-  shadows and effects: shown, three hunters stood on the local one, their
-  shadows stacked under it and the walking ones' footsteps kicked up dust at
-  its feet. A hidden hunter isn't queued to draw either (the queueing loop, EU
+  while anyone is here and kept on the ground 600 units behind the camera,
+  idling, walking and running (the follow code's target 0, 80 and 300 away),
+  so the game animates them. A template spawns away from there and runs to
+  it, and the follow code never walks a running hunter, so the walking one
+  gets a target of 0 (a stop) while it runs.
+- Their joints are the model's own, so where they stand doesn't change the
+  copies. Behind the camera, they're out of view: kept where the local hunter
+  was, their footsteps kicked up dust at its feet even hidden (seen in
+  PPSSPP, windowed and headless).
+- The templates are hidden (`+4` bit 2). A hidden hunter isn't queued to draw (the queueing loop, EU
   0x08866700, queues units in view and not hidden through EU 0x0884C9B8), so
   the local hunter's draw (layer 5) queues them itself, in the see-through
   layer 7 that draws after it: `add(layers, 7, unit, position, 1)` (EU
