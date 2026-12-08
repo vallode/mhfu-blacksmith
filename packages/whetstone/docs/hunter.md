@@ -251,14 +251,17 @@ addresses, `src/patches/helmet.ts` has the details):
   rebuild the hunter from the save, as Change Clothing does (see "Face,
   gender and voice").
 
-Hook 8 takes the loader's model() call, the town builder's five
-saved_model() calls and has_model()'s two. While the helmet is hidden the
+Hook 8 takes model()'s six calls (the loader's, four more in the EBOOT and
+`arcade_task`'s), the town builder's five saved_model() calls and
+has_model()'s two. While the helmet is hidden the
 blob answers for the head as with nothing on it: the hairstyle, and no
 model. Answering model ID 0 alone loads an armor file, which shows another
 helmet. The loader builds Load Game's hunters too, before a save is loaded;
 the game answers then. A change in the window sets a flag, and the village START menu's next call asks for the
 rebuild when the queue has a free request; a quest menu's call drops the
-flag, since the hunter is built again back in town.
+flag, since the hunter is built again back in town. Until town's next
+saved_model() call the hooks keep answering with the old setting, which is
+what the hunter on screen was built with.
 
 ## Left-handed
 

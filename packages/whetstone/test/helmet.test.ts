@@ -204,8 +204,10 @@ test("the START menu's Helmet switches it, the save keeps it, and town rebuilds 
   const g = game();
   g.press(MENU.village, B.right);
   assert.equal(g.cpu.u8(SAVED), 2, "hidden, + 1");
-  assert.equal(g.model(HEAD), 7);
+  assert.equal(g.model(HEAD), gameModel(0, HEAD), "not until town builds the hunter");
+  assert.equal(g.hasModel(HEAD), 1);
   assert.equal(g.saved(HEAD), 7);
+  assert.equal(g.model(HEAD), 7);
   assert.equal(g.hasModel(HEAD), 0);
   // The rebuild is asked for on the village menu's next call, once.
   g.frame(MENU.village);
@@ -214,6 +216,7 @@ test("the START menu's Helmet switches it, the save keeps it, and town rebuilds 
   assert.deepEqual(g.reloads, [QUEUE]);
   g.press(MENU.village, B.cross);
   assert.equal(g.cpu.u8(SAVED), 1, "shown, + 1");
+  assert.equal(g.saved(0), savedModel(0), "town builds the hunter");
   assert.equal(g.model(HEAD), gameModel(0, HEAD));
   g.frame(MENU.village);
   assert.equal(g.reloads.length, 2);
@@ -242,7 +245,13 @@ test("in a quest, no rebuild: the hunter is built again back in town", () => {
   g.frame(MENU.quest);
   g.frame(MENU.village);
   assert.deepEqual(g.reloads, []);
-  assert.equal(g.model(HEAD), 7, "the next build hides it");
+  assert.equal(g.model(HEAD), gameModel(0, HEAD), "the quest's hunter stays as built");
+  for (let k = 0; k < HAS_MODEL_CALLS.length; k++) assert.equal(g.hasModel(HEAD, k), 1);
+  g.press(MENU.quest, B.cross);
+  g.press(MENU.quest, B.right);
+  assert.equal(g.model(HEAD), gameModel(0, HEAD), "switching back and forth too");
+  g.saved(0);
+  assert.equal(g.model(HEAD), 7, "town's build hides it");
 });
 
 // --- The finder, on a stand-in EBOOT and lobby_task. ---

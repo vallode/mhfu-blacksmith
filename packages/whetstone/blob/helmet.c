@@ -18,7 +18,9 @@
  * callers have to agree: the hunter keeps the head's ID, and without a model
  * the game looks up that hairstyle's moving strands and meshes by it.
  *
- * A change in the window takes effect when the hunter's model is next built.
+ * A change in the window takes effect when town next builds the hunter. Until
+ * then the hooks keep answering as before: the hunter on screen has that
+ * build's head file and head ID.
  * In town (the village's START menu) the blob asks for that at once, with
  * lobby_task's reload(queue), as Change Clothing does; in a quest, the next
  * build is back in town.
@@ -54,6 +56,10 @@ static u32 hidden(void) {
 
 /* 1 while a change in the window waits for the hunter to be rebuilt. */
 static u8 pending;
+/* What the built hunter was answered, + 1, while the setting has changed since; else 0. */
+static u8 built;
+
+static u32 drawn(void) { return built ? (u32)built - 1 : hidden(); }
 
 /* Whether reload() has a free request to queue the rebuild in. */
 static int room(void) {
@@ -71,7 +77,8 @@ static void call(u8 *arg) {
     /* model(players, n, part), then saved_model(save, part) and has_model(players, part, ...) */
     const int model = k < (u32)rf_helmet_models;
     const u32 part = model ? m->args[2] : m->args[1];
-    if (part == HEAD && hidden()) {
+    if (!model && k < (u32)rf_helmet_calls) built = 0; /* town is building the hunter */
+    if (part == HEAD && drawn()) {
       const u8 *from = (const u8 *)m->args[0];
       if (model)
         m->result = from[m->args[1] * PLAYER_BYTES + PLAYER_HAIR];
@@ -102,7 +109,10 @@ static const char *const mode_names[MODES] = {"OFF", "ON"};
 static void set_mode(u32 choice) {
   struct rf_save_data *d = rf_save_data();
   if (!d || choice >= MODES) return;
-  if (choice != hidden()) pending = 1;
+  if (choice != hidden()) {
+    if (!built) built = (u8)(hidden() + 1);
+    pending = 1;
+  }
   d->helmet = (u8)(choice + 1);
 }
 static const struct rf_setting setting = {
@@ -118,6 +128,7 @@ void rf_helmet_init(u32 reason, u8 *save) {
   (void)reason;
   (void)save;
   pending = 0;
+  built = 0;
   rf_on(RF_HOOK_MENU, call);
   if (rf_add_setting) rf_add_setting(&setting);
 }
