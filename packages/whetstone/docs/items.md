@@ -32,9 +32,11 @@ What it found (EU and JP (FUC), the same code at other addresses;
   the items.
 - A plot takes a fertiliser level of 2 at most: Dung (item 67) gives one plot
   2, Wyvern Droppings (68) give every plot 2 and a Worm (137) one plot 1.
-  Whetstone notes the item on each plot as the field's screen uses it, and its
-  level while the plot is planted; a replanted plot gets the same from the
-  box, and what was remembered is kept if the box runs short.
+  The screen takes a Dung or Worm for a plot below 2, planted or not.
+  Whetstone notes the item on each plot its use raised, and the level while the
+  plot is planted; a replanted plot gets the same from the box. What was
+  remembered is kept if the box runs short, and what another plot's Wyvern
+  Droppings add isn't remembered.
 - The prompt at an interaction point switches on the point's type (6 the
   house's Item Box, 7 one without Change Equipment: the farm's, and the
   Gathering Hall's too): each prints its button's " :" message and its text,

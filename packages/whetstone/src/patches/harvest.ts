@@ -44,7 +44,8 @@
  * - The field screen's use of a fertiliser (`lobby_task`, EU 0x09A92118, two
  *   callers: Wyvern Droppings', and the one after a plot is picked) takes the screen: its plot `+2`, its row `+3`, each row's item a
  *   u16 at `+0x50 + row * 6`. Dung (67) and Wyvern Droppings (68, every plot)
- *   add 2 to a plot's level, a Worm (137) 1, to 2 at most.
+ *   add 2 to a plot's level, a Worm (137) 1, to 2 at most. A Dung or Worm's
+ *   plot must be built and below 2, planted or not.
  *
  * Hook 8 also takes those calls, to note each plot's fertiliser.
  *

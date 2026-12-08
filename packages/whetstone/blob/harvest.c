@@ -77,8 +77,7 @@ extern const u8 rf_box_take[] __attribute__((weak)); /* take(0, item, amount, sl
 #define WORM 137         /* 1 on one plot */
 #define FERTILISED 2
 
-/* The field's screen, as it uses a fertiliser: its plot, its row and the rows' items. */
-#define SCREEN_PLOT 2
+/* The field's screen, as it uses a fertiliser: its row and the rows' items. */
 #define SCREEN_ROW 3
 #define SCREEN_ITEMS 0x50
 #define SCREEN_ITEM_BYTES 6
@@ -343,7 +342,10 @@ static void record_seeds(void) {
   for (u32 k = 0; k <= last; k++) {
     const u8 *plot = farm + FIELD + k * PLOT_BYTES;
     const u16 seed = *(const u16 *)plot;
-    if (!seed) continue;
+    if (!seed) {
+      data->farm_held &= ~(1u << k); /* the next planting's level is its own */
+      continue;
+    }
     data->farm_seeds[k] = seed;
     if (!(data->farm_held & 1u << k)) data->farm_levels[k] = *(const u16 *)(plot + PLOT_FERTILISER);
   }
@@ -364,54 +366,68 @@ static u32 spend(u32 item) {
   return 1;
 }
 
+static u32 level_of(u32 k) {
+  return *(const u16 *)(save + (u32)rf_farm + FIELD + k * PLOT_BYTES + PLOT_FERTILISER);
+}
+
 static void raise(u8 *plot, u32 by) {
   u16 *level = (u16 *)(plot + PLOT_FERTILISER);
   *level = *level + by < FERTILISED ? *level + by : FERTILISED;
 }
 
-/* `item` was put on `plot`; Wyvern Droppings go on every plot. */
-static void note_fertiliser(u32 item, u32 plot) {
+/*
+ * The field screen's use of the fertiliser in its row: noted on each plot it
+ * raised (Wyvern Droppings go on every one that isn't full).
+ */
+static void screen_fertilises(struct rf_menu *m) {
+  const u8 *screen = (const u8 *)m->args[0];
+  const u32 row = screen[SCREEN_ROW];
+  const u32 item = *(const u16 *)(screen + SCREEN_ITEMS + row * SCREEN_ITEM_BYTES);
+  u32 before[PLOTS];
+  for (u32 k = 0; k < PLOTS; k++) before[k] = level_of(k);
+  m->result = (s32)rf_forward(m, m->args[0], m->args[1], m->args[2], m->args[3]);
+  m->handled = 1;
+  if (item != DUNG && item != DROPPINGS && item != WORM) return;
   struct rf_save_data *data = rf_save_data();
   for (u32 k = 0; k < PLOTS; k++) {
-    if (item != DROPPINGS && k != plot) continue;
+    if (level_of(k) <= before[k]) continue;
     data->farm_fert[k] = item;
     data->farm_held &= ~(1u << k);
   }
 }
 
-/* The field screen is about to use the fertiliser in its row. */
-static void screen_fertilises(const u8 *screen) {
-  const u32 row = screen[SCREEN_ROW];
-  const u32 item = *(const u16 *)(screen + SCREEN_ITEMS + row * SCREEN_ITEM_BYTES);
-  if (item == DUNG || item == DROPPINGS || item == WORM) note_fertiliser(item, screen[SCREEN_PLOT]);
-}
-
 /*
  * Fertilises the plots just planted (a bit each in `planted`) as they last
- * were, from the box. One Wyvern Droppings does every plot, so it goes first.
+ * were, from the box. One Wyvern Droppings does every plot, so it goes first;
+ * what it adds elsewhere isn't remembered there.
  */
 static void fertilise(u32 planted) {
   struct rf_save_data *data = rf_save_data();
   u8 *field = save + (u32)rf_farm + FIELD;
+  /* Put on the plot while it was empty: that's its level now. */
   for (u32 k = 0; k < PLOTS; k++) {
-    if (!(planted & 1u << k) || !data->farm_levels[k] || data->farm_fert[k] != DROPPINGS) continue;
+    if (planted & 1u << k && level_of(k)) data->farm_levels[k] = level_of(k);
+  }
+  for (u32 k = 0; k < PLOTS; k++) {
+    if (!(planted & 1u << k) || data->farm_fert[k] != DROPPINGS) continue;
+    if (level_of(k) >= data->farm_levels[k]) continue;
     if (!spend(DROPPINGS)) break;
     for (u32 j = 0; j < PLOTS; j++) {
       u8 *plot = field + j * PLOT_BYTES;
       if (!*(u16 *)plot) continue;
       raise(plot, 2);
-      note_fertiliser(DROPPINGS, j);
+      if (level_of(j) != data->farm_levels[j]) data->farm_held |= 1u << j;
     }
     break;
   }
   for (u32 k = 0; k < PLOTS; k++) {
     if (!(planted & 1u << k)) continue;
     u8 *plot = field + k * PLOT_BYTES;
-    const u16 *level = (const u16 *)(plot + PLOT_FERTILISER);
     const u32 item = data->farm_fert[k], want = data->farm_levels[k];
-    if (item == DUNG && *level < want && spend(DUNG)) raise(plot, 2);
-    while (item == WORM && *level < want && spend(WORM)) raise(plot, 1);
-    if (item && *level < want) data->farm_held |= 1u << k;
+    if (item == DUNG && level_of(k) < want && spend(DUNG)) raise(plot, 2);
+    while (item == WORM && level_of(k) < want && spend(WORM)) raise(plot, 1);
+    /* Short of what it had, or more from another plot's Droppings: keep what it had. */
+    if (level_of(k) != want) data->farm_held |= 1u << k;
     else data->farm_held &= ~(1u << k);
   }
 }
@@ -452,9 +468,7 @@ static void menu(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
   if (m->handled) return;
   if (m->site == (u32)rf_fertilise_site || m->site == (u32)rf_fertilise_picked_site) {
-    screen_fertilises((const u8 *)m->args[0]);
-    m->result = (s32)rf_forward(m, m->args[0], m->args[1], m->args[2], m->args[3]);
-    m->handled = 1;
+    screen_fertilises(m);
     return;
   }
   if (m->site != (u32)rf_harvest_site) return;

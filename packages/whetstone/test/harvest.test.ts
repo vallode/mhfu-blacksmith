@@ -621,3 +621,62 @@ test("a planting left unfertilised is replanted unfertilised", () => {
   assert.deepEqual(f.levels(), [0, 0, 0]);
   assert.deepEqual(f.left(DUNG), [3]);
 });
+
+test("a plot short of fertiliser, then planted by hand without, takes none", () => {
+  const f = planted();
+  f.apply(0, DUNG);
+  f.harvest();
+  assert.deepEqual(f.levels(), [0, 0, 0]);
+  // The player harvests by hand, then plants again without fertiliser.
+  f.seed(0, 0);
+  f.pad();
+  f.seed(0, 140);
+  f.box.set(DUNG, 3);
+  f.harvest();
+  assert.deepEqual(f.levels(), [0, 0, 0]);
+  assert.deepEqual(f.left(DUNG), [3]);
+});
+
+test("replanting's Wyvern Droppings don't change what the other plots remember", () => {
+  const f = planted();
+  f.apply(0, DROPPINGS);
+  // Plot 1 is planted again with one Worm.
+  f.fertiliser(1, 0);
+  f.apply(1, WORM);
+  f.box.set(DROPPINGS, 1);
+  f.box.set(WORM, 5);
+  f.harvest();
+  assert.deepEqual(f.levels(), [2, 2, 2]);
+  assert.deepEqual(f.left(DROPPINGS, WORM), [0, 5]);
+  f.harvest();
+  assert.deepEqual(f.levels(), [0, 1, 0]);
+  assert.deepEqual(f.left(WORM), [4]);
+});
+
+test("a use that raises nothing on a plot isn't noted there", () => {
+  const f = planted();
+  f.apply(0, DUNG);
+  f.apply(0, WORM);
+  f.apply(1, DROPPINGS);
+  f.box.set(DUNG, 2);
+  f.harvest();
+  assert.deepEqual(f.levels(), [2, 0, 0], "plot 0 still remembers its Dung");
+  assert.deepEqual(f.left(DUNG), [1]);
+});
+
+test("fertiliser put on an empty plot isn't spent again when it's replanted", () => {
+  const f = planted();
+  f.pad();
+  f.seed(0, 0);
+  f.apply(0, DUNG);
+  f.box.set(DUNG, 2);
+  f.list(FARM + 0x08, [100]);
+  f.box.set(140, 1);
+  f.prompt(TRIANGLE);
+  assert.equal(f.seed(0), 140);
+  assert.deepEqual(f.levels(), [2, 0, 0]);
+  assert.deepEqual(f.left(DUNG), [2]);
+  f.harvest();
+  assert.deepEqual(f.levels(), [2, 0, 0]);
+  assert.deepEqual(f.left(DUNG), [1]);
+});
