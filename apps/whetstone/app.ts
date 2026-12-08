@@ -58,7 +58,7 @@ let settings: WhetstoneSettings = defaultWhetstoneSettings();
 let current = "game";
 /** Steps the player has been to: the step bar lets them go back to any of these. */
 const reached = new Set<string>(["game"]);
-/** A run (or preview) has started, so the run step has something to show. */
+/** A run has started, so the run step has something to show. */
 let ranOnce = false;
 let busy = false;
 /** What the last run was made from, to tell when its results no longer match. */
@@ -618,7 +618,7 @@ function downloadNow(): void {
     }
   }
   reached.add("review");
-  void run(false);
+  void run();
 }
 
 // ---------------------------------------------------------------- files
@@ -721,7 +721,7 @@ function outputName(file: File): string {
   return `${file.name.replace(/\.iso$/i, "")} (Whetstone).iso`;
 }
 
-async function run(dryRun: boolean): Promise<void> {
+async function run(): Promise<void> {
   if (busy) return;
   const reason = blocker("game");
   if (reason || !iso) return say($("nav-status"), reason ?? "Choose your disc image first.", "err");
@@ -729,21 +729,21 @@ async function run(dryRun: boolean): Promise<void> {
   ranWith = { settings: encodeWhetstoneSettings(settings), iso: file };
   busy = true;
   ranOnce = true;
-  for (const id of ["run", "dry-run"]) $<HTMLButtonElement>(id).disabled = true;
+  $<HTMLButtonElement>("run").disabled = true;
   for (const url of urls.splice(0)) URL.revokeObjectURL(url);
   $("downloads").replaceChildren();
   $("log").textContent = "";
   $<HTMLDetailsElement>("log-wrap").open = false;
   $("report-wrap").hidden = true;
   go("run");
-  say($("run-status"), dryRun ? "Reading the disc…" : "Patching… this takes a moment.", "busy");
+  say($("run-status"), "Patching… this takes a moment.", "busy");
   onLog = (line) => {
     const log = $("log");
     log.textContent += `${line}\n`;
     log.scrollTop = log.scrollHeight;
   };
   try {
-    const r = await ask({ type: "run", iso: file, settings, options: { ...testing, dryRun } });
+    const r = await ask({ type: "run", iso: file, settings, options: testing });
     if (r.type === "error") throw new Error(r.message);
     if (r.type !== "done") throw new Error("The run stopped without finishing.");
     $("report").textContent = r.report;
@@ -757,15 +757,6 @@ async function run(dryRun: boolean): Promise<void> {
       const link = download(outputName(file), blob, "Download patched ISO");
       link.prepend(icon({ icon: "max" }));
       links.push(link);
-    } else {
-      const now = el(
-        "button",
-        { type: "button", class: "button primary", id: "run-now" },
-        icon({ icon: "max" }),
-        "Patch my disc",
-      );
-      now.addEventListener("click", () => void run(false));
-      links.push(now);
     }
     const logLink = download(
       `${outputName(file).replace(/\.iso$/, "")} log.txt`,
@@ -775,18 +766,14 @@ async function run(dryRun: boolean): Promise<void> {
     logLink.className = "button";
     links.push(logLink);
     $("downloads").replaceChildren(...links);
-    say(
-      $("run-status"),
-      dryRun ? "Preview ready. Happy with it?" : "Done! Download your ISO and good hunting.",
-      "ok",
-    );
+    say($("run-status"), "Done! Download your ISO and good hunting.", "ok");
   } catch (error) {
     $("log").textContent += `\nError: ${(error as Error).message}\n`;
     $<HTMLDetailsElement>("log-wrap").open = true;
     say($("run-status"), (error as Error).message, "err");
   } finally {
     busy = false;
-    for (const id of ["run", "dry-run"]) $<HTMLButtonElement>(id).disabled = false;
+    $<HTMLButtonElement>("run").disabled = false;
     renderSteps();
     renderStale();
   }
@@ -868,8 +855,7 @@ function init(): void {
     ).click();
   });
 
-  $("run").addEventListener("click", () => void run(false));
-  $("dry-run").addEventListener("click", () => void run(true));
+  $("run").addEventListener("click", () => void run());
 }
 
 init();
