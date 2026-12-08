@@ -414,7 +414,7 @@ static const struct {
     {"No supply box", 1, 4, NEEDS_SUPPLIES | NEEDS_TIME},
     {"Frail: health capped at 50", 2, 5, 0},
     {"Weary: stamina capped at half", 1, 6, 0},
-    {"Dull blade: a colour lower", 2, 9, NEEDS_BLADE | NEEDS_TOP},
+    {"Dull blade: a color lower", 2, 9, NEEDS_BLADE | NEEDS_TOP},
     {"Brittle blade: twice the wear", 1, 9, NEEDS_BLADE},
     {"Deliver 50% more", 2, 7, NEEDS_DELIVERY},
     {"Deliver twice as many", 3, 7, NEEDS_DELIVERY},

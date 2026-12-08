@@ -1,8 +1,7 @@
 /**
  * /bug for Whetstone playtesters: opens a modal for the bug summary, steps to
- * reproduce, platform/disc region, and optional build/options info, then posts
- * the report to the configured Discord channel (or forum) and/or opens a
- * GitHub issue.
+ * reproduce, and optional build/options info, then posts the report to the
+ * configured Discord channel (or forum) and/or opens a GitHub issue.
  *
  * Posting to Discord takes DISCORD_BOT_TOKEN and BUG_REPORT_CHANNEL_ID.
  * Opening a GitHub issue takes GITHUB_TOKEN (with issues:write on GITHUB_REPO,
@@ -33,6 +32,19 @@ export const DEFAULT_GITHUB_REPO = "vallode/mhfu-blacksmith";
 
 const GUILD_FORUM = 15;
 const GUILD_MEDIA = 16;
+const REQUIRE_TAG = 1 << 4;
+
+interface ForumTag {
+  id: string;
+  name: string;
+  moderated?: boolean;
+}
+
+interface DiscordChannel {
+  type: number;
+  flags?: number;
+  available_tags?: ForumTag[];
+}
 
 export interface BugReportEnv {
   DISCORD_BOT_TOKEN?: string;
@@ -44,7 +56,6 @@ export interface BugReportEnv {
 interface BugFields {
   summary: string;
   details: string;
-  platform: string;
   build: string;
 }
 
@@ -78,14 +89,6 @@ export function bugModal(): InteractionResponse {
           max_length: 2000,
         }),
         textField({
-          custom_id: "platform",
-          style: TextInputStyle.Short,
-          label: "Platform & disc region",
-          placeholder: "e.g. PPSSPP 1.18.1 (Windows), ULES01213",
-          required: true,
-          max_length: 100,
-        }),
-        textField({
           custom_id: "build",
           style: TextInputStyle.Short,
           label: "Whetstone build / options (optional)",
@@ -102,7 +105,6 @@ function readFields(interaction: Interaction): BugFields {
   return {
     summary: (modalValue(interaction, "summary") ?? "").trim(),
     details: (modalValue(interaction, "details") ?? "").trim(),
-    platform: (modalValue(interaction, "platform") ?? "").trim(),
     build: (modalValue(interaction, "build") ?? "").trim(),
   };
 }
@@ -116,7 +118,6 @@ async function createGitHubIssue(
   const repo = env.GITHUB_REPO || DEFAULT_GITHUB_REPO;
   const sections = [
     `**Reporter:** ${reporter}`,
-    `**Platform & disc region:** ${fields.platform}`,
     ...(fields.build ? [`**Whetstone build / options:**\n\`\`\`\n${fields.build}\n\`\`\``] : []),
     `### Details\n${fields.details}`,
   ];
@@ -148,7 +149,6 @@ function bugEmbed(
 ): Embed {
   const embedFields: NonNullable<Embed["fields"]> = [
     { name: "Reporter", value: `<@${reporter.id}> (${reporter.username})`, inline: true },
-    { name: "Platform & disc", value: clip(fields.platform, LIMITS.fieldValue), inline: true },
   ];
   if (fields.build) {
     embedFields.push({
@@ -171,6 +171,27 @@ function bugEmbed(
   };
 }
 
+async function discordError(prefix: string, res: Response): Promise<Error> {
+  try {
+    const body = (await res.json()) as { code?: number; message?: string };
+    const detail = [body.code !== undefined ? `code ${body.code}` : "", body.message]
+      .filter(Boolean)
+      .join(": ");
+    if (detail) return new Error(`${prefix} ${res.status} (${detail})`);
+  } catch {
+    // Ignore non-JSON error bodies.
+  }
+  return new Error(`${prefix} ${res.status}`);
+}
+
+function pickForumTag(channel: DiscordChannel): string | undefined {
+  if (((channel.flags ?? 0) & REQUIRE_TAG) === 0 || !channel.available_tags?.length) {
+    return undefined;
+  }
+  const tag = channel.available_tags.find((t) => !t.moderated) ?? channel.available_tags[0];
+  return tag?.id;
+}
+
 async function postToDiscordChannel(
   fields: BugFields,
   reporter: { id: string; username: string },
@@ -190,21 +211,23 @@ async function postToDiscordChannel(
 
   const infoRes = await fetcher(`${API}/channels/${channelId}`, { headers });
   if (!infoRes.ok) {
-    throw new Error(`Discord channel lookup answered ${infoRes.status}`);
+    throw await discordError("Discord channel lookup answered", infoRes);
   }
-  const channel = (await infoRes.json()) as { type: number };
+  const channel = (await infoRes.json()) as DiscordChannel;
   const threadName = clip(fields.summary, 100);
 
   if (channel.type === GUILD_FORUM || channel.type === GUILD_MEDIA) {
+    const tagId = pickForumTag(channel);
     const res = await fetcher(`${API}/channels/${channelId}/threads`, {
       method: "POST",
       headers,
       body: JSON.stringify({
         name: threadName,
+        ...(tagId ? { applied_tags: [tagId] } : {}),
         message: { embeds: [embed], allowed_mentions: { parse: [] } },
       }),
     });
-    if (!res.ok) throw new Error(`Discord forum post answered ${res.status}`);
+    if (!res.ok) throw await discordError("Discord forum post answered", res);
     const thread = (await res.json()) as { id: string };
     return { url: channelUrl(thread.id), threadCreated: true };
   }
@@ -214,7 +237,7 @@ async function postToDiscordChannel(
     headers,
     body: JSON.stringify({ embeds: [embed], allowed_mentions: { parse: [] } }),
   });
-  if (!msgRes.ok) throw new Error(`Discord post answered ${msgRes.status}`);
+  if (!msgRes.ok) throw await discordError("Discord post answered", msgRes);
   const posted = (await msgRes.json()) as { id: string };
 
   // Start a thread on the message so the reporter can drop screenshots or logs.
@@ -324,11 +347,11 @@ export function bugModalSubmit(
   }
 
   const fields = readFields(interaction);
-  if (!fields.summary || !fields.details || !fields.platform) {
+  if (!fields.summary || !fields.details) {
     return {
       type: ResponseType.ChannelMessage,
       data: {
-        content: "Please fill in the summary, details, and platform.",
+        content: "Please fill in both the summary and details.",
         flags: EPHEMERAL,
         allowed_mentions: { parse: [] },
       },

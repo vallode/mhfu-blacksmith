@@ -177,7 +177,7 @@ export const hideHelmet: LoaderFeature = {
       report: {
         title: "Hide helmet",
         notes: [
-          `The hunter's helmet starts ${hidden ? "hidden" : "shown"}; START → Whetstone → Helmet switches it. A hidden helmet is still worn: only the hair shows in its place.`,
+          `The hunter's helmet starts ${hidden ? "hidden" : "shown"}; START → Whetstone → Hide helmet switches it. A hidden helmet is still worn: only the hair shows in its place.`,
         ],
         lines: [],
         summary: `Hide helmet: helmet ${hidden ? "hidden" : "shown"} (switch it in game)`,

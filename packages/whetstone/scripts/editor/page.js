@@ -23,7 +23,7 @@ let tab = "perks";
 let sel = new Set(); // "p:12", "b:3", "m:40"
 let pactSel = -1;
 let picking = false;
-const layers = { land: true, marks: true, routes: true, labels: true, costs: false };
+const layers = { land: true, marks: true, routes: true, labels: true, costs: false, fog: false };
 const unlocked = { land: false, marks: false };
 let view = { x: -700, y: -1300, w: 1400, h: 1500 };
 let itemsById = new Map();
@@ -37,6 +37,7 @@ const editable = (d) => ({
     blobs: d.chart.blobs,
     marks: d.chart.marks,
     perkRegion: d.chart.perkRegion,
+    regions: d.chart.regions,
   },
   pact: {
     penalties: d.pact.penalties,
@@ -214,6 +215,18 @@ function chartIssues() {
     if (regionOf(r.entry) !== k)
       add(r.entry, "error", `The island list goes here for ${r.name}, but it's in another region.`);
   });
+  // Fog: the Guild Hall is never under it, and a perk a reveal wants can't be in its own region.
+  cur.chart.regions.forEach((r, k) => {
+    if (!hasReveal(k)) return;
+    if (k === regionOf(ROOT))
+      add(r.entry, "error", `${r.name} holds the Guild Hall and can't be under fog.`);
+    if (r.perk >= 0 && regionOf(r.perk) === k)
+      add(r.entry, "error", `${r.name}'s reveal wants a perk in ${r.name}, which is under fog.`);
+    if (r.reveal.kind === "G_MILESTONE" && !String(r.reveal.what).startsWith("CT_"))
+      add(r.entry, "error", `${r.name}'s reveal needs a counter.`);
+    if (r.reveal.kind === "G_DEPOSIT")
+      add(r.entry, "error", `${r.name}'s reveal can't be a deposit.`);
+  });
   const pactRegion = regionOf(data.chart.pactFirst);
   perks.forEach((p, i) => {
     if (isPact(i) !== (regionOf(i) === pactRegion))
@@ -256,6 +269,11 @@ const ringColour = (style, r) => {
 };
 /** A perk's region, by index. */
 const regionOf = (i) => cur.chart.perkRegion?.[i] ?? 0;
+/** Whether a region starts under fog: it has a reveal. */
+const hasReveal = (r) => {
+  const g = cur.chart.regions?.[r];
+  return !!g && (g.reveal.kind !== "G_NONE" || g.perk >= 0);
+};
 const SEAL_COLOURS = {
   KEYSTONE: { rim: "#6a1810", face: "#a0281c" },
   NOTABLE: { rim: "#5a3a18", face: "#e8c878" },
@@ -303,7 +321,7 @@ let groundBox = { x: 0, y: 0, w: 0, h: 0 };
 let groundKey = null;
 let groundQueued = false;
 function drawGround(force = false) {
-  const key = `${layers.land}${layers.marks}${JSON.stringify(cur.chart.blobs)}${JSON.stringify(cur.chart.marks)}`;
+  const key = `${layers.land}${layers.marks}${layers.fog}${layers.fog ? JSON.stringify([cur.chart.regions, cur.chart.perkRegion, cur.chart.perks.map((p) => [p.x, p.y])]) : ""}${JSON.stringify(cur.chart.blobs)}${JSON.stringify(cur.chart.marks)}`;
   if (!force && key === groundKey) return;
   groundKey = key;
   const { blobs, marks } = cur.chart;
@@ -330,9 +348,11 @@ function drawGround(force = false) {
   groundBox = { x: x0, y: y0, w, h };
   const g = ground.getContext("2d");
   g.clearRect(0, 0, w, h);
+  const fog = layers.fog ? fogPlan() : null;
   if (layers.land) {
     for (const [r, e] of LAND_RINGS.entries()) {
-      for (const b of blobs) {
+      for (const [bi, b] of blobs.entries()) {
+        if (fog?.hidden(fog.blobRegion[bi])) continue;
         if (e < 0 && (b.w < 21 || b.h < 21)) continue;
         g.fillStyle = ringColour(b.style, r);
         for (const [x, y, rw, rh] of stepped(b.x - x0, b.y - y0, b.w, b.h, e))
@@ -343,7 +363,8 @@ function drawGround(force = false) {
   if (layers.marks) {
     const { pieces, markColours } = data.chart;
     const colours = markColours.map((c) => hex(c));
-    for (const m of marks) {
+    for (const [mi, m] of marks.entries()) {
+      if (fog?.hidden(fog.markRegion[mi])) continue;
       const s = sprites.get(m.sprite);
       if (!s) continue;
       for (let k = 0; k < s.count; k++) {
@@ -353,7 +374,141 @@ function drawGround(force = false) {
       }
     }
   }
+  if (fog) drawFog(g, fog, x0, y0);
   placeGround();
+}
+/** The fog's plan, as blob/perks.c works it out: each piece of land's region by its nearest perk, a mark's too within 120, and each region's clouds: one in each cell of a grid over it that holds a perk or land, the cell growing until there are at most 32. */
+function fogPlan() {
+  const { blobs, marks, perks, perkRegion, regions } = cur.chart;
+  const nearest = (x, y) => {
+    let best = 0;
+    let bd = Infinity;
+    perks.forEach((p, q) => {
+      const d = (p.x - x) ** 2 + (p.y - y) ** 2;
+      if (d < bd) ((best = q), (bd = d));
+    });
+    return [best, bd];
+  };
+  const blobRegion = blobs.map((b) => perkRegion[nearest(b.x, b.y)[0]]);
+  const markRegion = marks.map((m) => {
+    const [q, d] = nearest(m.x, m.y);
+    return d <= 120 * 120 ? perkRegion[q] : null;
+  });
+  const clouds = regions.map((_, r) => {
+    const mine = [
+      ...perks.filter((_, q) => perkRegion[q] === r).map((p) => [p.x, p.y, 16]),
+      ...blobs.filter((_, k) => blobRegion[k] === r).map((b) => [b.x, b.y, b.w / 2]),
+    ];
+    if (!mine.length) return { c: 40, at: [] };
+    const x0 = Math.min(...mine.map(([x, , e]) => x - e));
+    const y0 = Math.min(...mine.map(([, y, e]) => y - e));
+    const w = Math.max(...mine.map(([x, , e]) => x + e)) - x0 + 1;
+    const h = Math.max(...mine.map(([, y, e]) => y + e)) - y0 + 1;
+    const cells = (c) => {
+      const cols = Math.ceil(w / c);
+      const set = new Set();
+      for (const [x, y] of mine)
+        set.add(Math.trunc((y - y0) / c) * cols + Math.trunc((x - x0) / c));
+      return { cols, set };
+    };
+    let c = 40;
+    for (; c < 200; c += 10) {
+      if (Math.ceil(w / c) > 24 || Math.ceil(h / c) > 24) continue;
+      if (cells(c).set.size <= 32) break;
+    }
+    const { cols, set } = cells(c);
+    return {
+      c,
+      at: [...set]
+        .sort((a, b) => a - b)
+        .slice(0, 32)
+        .map((k) => [x0 + (k % cols) * c + c / 2, y0 + Math.floor(k / cols) * c + c / 2]),
+    };
+  });
+  return {
+    hidden: (r) => r !== null && r !== undefined && hasReveal(r) && r !== regionOf(ROOT),
+    blobRegion,
+    markRegion,
+    clouds,
+  };
+}
+/** Fog over each hidden region, as the game draws it standing still: clouds, and little map drawings. */
+function drawFog(g, fog, x0, y0) {
+  const mix = (a) => {
+    a ^= a >>> 15;
+    a = Math.imul(a, 0x2c1b3c6d);
+    a ^= a >>> 12;
+    a = Math.imul(a, 0x297a2d39);
+    a ^= a >>> 15;
+    return a >>> 0;
+  };
+  const cloud = (x, y, w, colour, alpha) => {
+    g.fillStyle = colour;
+    g.globalAlpha = alpha;
+    const c = Math.trunc(w / 3);
+    const left = x - x0 - w / 2;
+    const top = y - y0 - w / 2;
+    for (const [rx, ry, rw, rh] of [
+      [c, 0, w - 2 * c, w],
+      [(c * 2) / 3, c / 3, w - (c * 4) / 3, w - (c * 2) / 3],
+      [c / 3, (c * 2) / 3, w - (c * 2) / 3, w - (c * 4) / 3],
+      [0, c, w, w - 2 * c],
+    ])
+      g.fillRect(left + rx, top + ry, rw, rh);
+  };
+  const doodle = (x, y, kind) => {
+    g.fillStyle = "#7a5a38";
+    g.globalAlpha = 0.42;
+    const r = (rx, ry, rw, rh) => g.fillRect(x - x0 + rx, y - y0 + ry, rw, rh);
+    if (kind === 0)
+      for (let j = 0; j < 6; j++) r(j * 3 - 7, Math.trunc(((j - 2) * (j - 3)) / 2), 2, 2);
+    else if (kind === 1)
+      [
+        [0, -3, 1, 1],
+        [-1, -2, 3, 1],
+        [-2, -1, 5, 1],
+        [5, -1, 1, 1],
+        [4, 0, 3, 1],
+        [3, 1, 5, 1],
+      ].forEach((a) => r(...a));
+    else if (kind === 2)
+      for (let j = 0; j < 2; j++)
+        (r(-5 + j * 3, j * 4, 3, 1), r(-2 + j * 3, j * 4 - 1, 3, 1), r(1 + j * 3, j * 4, 3, 1));
+    else if (kind === 3)
+      [
+        [-4, 3, 9, 2],
+        [0, -5, 1, 8],
+        [2, -4, 3, 5],
+      ].forEach((a) => r(...a));
+    else
+      [
+        [-2, -5, 5, 1],
+        [2, -4, 1, 3],
+        [0, -1, 3, 1],
+        [0, 0, 1, 2],
+        [0, 4, 1, 1],
+      ].forEach((a) => r(...a));
+  };
+  cur.chart.regions.forEach((_, r) => {
+    if (!fog.hidden(r)) return;
+    const { c, at } = fog.clouds[r];
+    at.forEach(([x, y], j) => {
+      const k = mix(j + r * 131);
+      const jx = Math.trunc((((k & 31) - 16) * c) / 64);
+      const jy = Math.trunc(((((k >>> 5) & 31) - 16) * c) / 64);
+      const size = (12 + ((k >>> 10) & 7)) / 14;
+      cloud(x + jx, y + jy, c * 1.6 * size, "#c8ccd0", 0.44);
+      cloud(x + jx, y + jy, c * 1.1 * size, "#e6e8e6", 0.35);
+    });
+    let n = 0;
+    at.forEach(([x, y], j) => {
+      if (j % 4 !== 3 || n >= 6) return;
+      const h = mix(j + r * 977);
+      doodle(x + (h & 15) - 8, y + ((h >>> 4) & 15) - 8, ((h >>> 8) >>> 0) % 5);
+      n++;
+    });
+  });
+  g.globalAlpha = 1;
 }
 /** Redraws the ground at the next frame (while land or marks are dragged). */
 function queueGround() {
@@ -467,7 +622,8 @@ function sealsHtml() {
       const c = SEAL_COLOURS[i === ROOT ? "ROOT" : p.kind];
       const item = itemsById.get(p.icon);
       const level = issueLevels.get(`p:${i}`);
-      let g = `<g class="seal" data-k="p:${i}" data-perk="${i}" transform="translate(${p.x},${p.y})">`;
+      const fogged = layers.fog && hasReveal(regionOf(i)) && regionOf(i) !== regionOf(ROOT);
+      let g = `<g class="seal" data-k="p:${i}" data-perk="${i}" transform="translate(${p.x},${p.y})"${fogged ? ' opacity="0.3"' : ""}>`;
       if (isPact(i)) g += `<path d="${octagon(s + 6)}" fill="#c8983a"/>`;
       g += `<path d="${octagon(s)}" fill="${c.rim}"/><path d="${octagon(s - 4)}" fill="${c.face}"/>`;
       if (item && i !== ROOT) {
@@ -542,7 +698,7 @@ function renderChart() {
   );
   paint(
     "seals",
-    `${layers.labels}${layers.costs}${iconsLoaded}${perksKey}${issuesMemo.key}`,
+    `${layers.labels}${layers.costs}${layers.fog}${JSON.stringify(cur.chart.regions)}${iconsLoaded}${perksKey}${issuesMemo.key}`,
     sealsHtml,
   );
   paint("sel", `${selKey}${perksKey}${groundKey}${unlocked.land}`, selectionHtml);
@@ -767,6 +923,78 @@ const field = (label, html) =>
 const count = (s, max) =>
   `<span class="count ${s.length > max ? "over" : ""}">${s.length}/${max}</span>`;
 
+/** The regions' fog: a region with a gate and/or a perk to own starts hidden, and its fog lifts, for good, once both are met. */
+function fogHtml() {
+  const kinds = {
+    G_NONE: "None",
+    G_HR: "Hunter Rank",
+    G_VILLAGE: "Village key quests (stars)",
+    G_MILESTONE: "Milestone",
+  };
+  const rows = cur.chart.regions
+    .map((r, k) => {
+      const g = r.reveal;
+      const perk = cur.chart.perks[r.perk];
+      return (
+        `<div class="gate"><b>${esc(r.name)}</b>${k === regionOf(ROOT) ? ' <span class="muted">(the Guild Hall: always clear)</span>' : ""}` +
+        field(
+          "Reveal",
+          `<select data-region="${k}" data-rf="kind">${Object.entries(kinds)
+            .map(([v, l]) => `<option value="${v}" ${v === g.kind ? "selected" : ""}>${l}</option>`)
+            .join("")}</select>`,
+        ) +
+        (g.kind !== "G_NONE"
+          ? field(
+              "Amount",
+              `<input type="number" min="1" data-region="${k}" data-rf="n" value="${g.n}">`,
+            )
+          : "") +
+        (g.kind === "G_MILESTONE"
+          ? field(
+              "Counts",
+              `<select data-region="${k}" data-rf="counter">${data.chart.counters
+                .map(
+                  (c) =>
+                    `<option value="${c}" ${c === g.what ? "selected" : ""}>${counterName(c)}</option>`,
+                )
+                .join("")}</select>`,
+            ) +
+            field(
+              "Label",
+              `<input type="text" data-region="${k}" data-rf="label" value="${esc(g.label ?? "")}" placeholder="what the chip says">`,
+            )
+          : "") +
+        field(
+          "Owns perk",
+          `<input list="perk-names" data-region="${k}" data-rf="perk" value="${esc(perk ? `#${r.perk} ${perk.name}` : "")}" placeholder="none" style="flex:1">`,
+        ) +
+        "</div>"
+      );
+    })
+    .join("");
+  return `<h3>Fog of war</h3><p class="muted">A region with a reveal starts hidden under fog (turn on Fog above to preview it); its islands and perks aren't shown until the hunter meets it, once, for good. A save that already owns a perk there skips the fog.</p>${rows}`;
+}
+function regionChange(t) {
+  const r = cur.chart.regions[Number(t.dataset.region)];
+  const g = r.reveal;
+  const f = t.dataset.rf;
+  if (f === "kind")
+    return mutate(() => {
+      g.kind = t.value;
+      if (t.value === "G_NONE") Object.assign(g, { n: 0, what: 0, label: null });
+      if (t.value === "G_HR" || t.value === "G_VILLAGE")
+        Object.assign(g, { what: 0, label: null, n: g.n || 1 });
+      if (t.value === "G_MILESTONE" && !String(g.what).startsWith("CT_"))
+        Object.assign(g, { what: data.chart.counters[0], label: "Count", n: g.n || 1 });
+    });
+  if (f === "n") return mutate(() => (g.n = Math.max(1, Math.round(Number(t.value) || 1))));
+  if (f === "counter") return mutate(() => (g.what = t.value));
+  if (f === "label") return mutate(() => (g.label = t.value || null));
+  if (f === "perk") {
+    const id = t.value.trim() === "" ? -1 : parseId(t.value);
+    return Number.isInteger(id) ? mutate(() => (r.perk = id)) : render();
+  }
+}
 function renderInspector(issues) {
   const el = $("#inspector");
   const perkKeys = [...sel].filter((k) => k.startsWith("p:"));
@@ -781,7 +1009,8 @@ function renderInspector(issues) {
           (i) =>
             `<li class="${i.level}"><a data-goto="${i.key}">#${i.key.slice(2)} ${esc(cur.chart.perks[i.key.slice(2)].name)}</a>: ${esc(i.msg)}</li>`,
         )
-        .join("")}</ul>`;
+        .join("")}</ul>` +
+      fogHtml();
     return;
   }
   if (sel.size > 1 || !perkKeys.length) {
@@ -966,6 +1195,7 @@ $("#inspector").addEventListener("input", (e) => {
 });
 $("#inspector").addEventListener("change", (e) => {
   const t = e.target;
+  if (t.dataset.region !== undefined) return regionChange(t);
   const [kind, n] = ([...sel][0] ?? "").split(":");
   const i = Number(n);
   if (t.id === "bulk-scale") return;
@@ -1755,7 +1985,7 @@ const PACT_PERKS = [
   "Lucky Star",
   "Four-Leaf",
   "Second Wind",
-  "Fate's Favour",
+  "Fate's Favor",
   "Heavy Haul",
   "Deep Pockets",
   "Armory",

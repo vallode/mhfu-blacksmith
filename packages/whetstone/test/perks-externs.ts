@@ -10,6 +10,8 @@ import { TOOLS_POUCH_OFF } from "../src/patches/perks-tools-pouch.js";
 const NO_SITE = 0xffff;
 
 export const PERKS_OFF: Record<string, number> = {
+  rf_hud_sprite: 0,
+  rf_hud_sprites: 0,
   ...CHARTS_OFF,
   rf_perks_carves_rewards: 0,
   rf_perks_spoils_spots: 0,

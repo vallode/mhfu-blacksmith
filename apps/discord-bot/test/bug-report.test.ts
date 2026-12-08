@@ -42,8 +42,12 @@ interface Recorded {
 
 function stubFetch(handlers: {
   channelType?: number;
+  channelFlags?: number;
+  availableTags?: Array<{ id: string; name: string; moderated?: boolean }>;
   githubStatus?: number;
   discordPostStatus?: number;
+  forumPostStatus?: number;
+  forumPostBody?: unknown;
 }): { fetcher: typeof fetch; calls: Recorded[]; reply: () => MessageData | undefined } {
   const calls: Recorded[] = [];
   let editedReply: MessageData | undefined;
@@ -69,7 +73,16 @@ function stubFetch(handlers: {
       );
     }
     if (url.endsWith("/channels/999") && method === "GET") {
-      return new Response(JSON.stringify({ type: handlers.channelType ?? 0 }), { status: 200 });
+      return new Response(
+        JSON.stringify({
+          type: handlers.channelType ?? 0,
+          ...(handlers.channelFlags !== undefined ? { flags: handlers.channelFlags } : {}),
+          ...(handlers.availableTags !== undefined
+            ? { available_tags: handlers.availableTags }
+            : {}),
+        }),
+        { status: 200 },
+      );
     }
     if (url.endsWith("/channels/999/messages") && method === "POST") {
       const status = handlers.discordPostStatus ?? 200;
@@ -79,7 +92,8 @@ function stubFetch(handlers: {
       return new Response(JSON.stringify({ id: "666" }), { status: 200 });
     }
     if (url.endsWith("/channels/999/threads") && method === "POST") {
-      return new Response(JSON.stringify({ id: "777" }), { status: 200 });
+      const status = handlers.forumPostStatus ?? 200;
+      return new Response(JSON.stringify(handlers.forumPostBody ?? { id: "777" }), { status });
     }
     return new Response("not found", { status: 404 });
   }) as typeof fetch;
@@ -98,16 +112,14 @@ describe("/bug", () => {
     const res = await call(interaction(InteractionType.ApplicationCommand, BUG_COMMAND));
     assert.equal(res.type, ResponseType.Modal);
     assert.equal(res.data.custom_id, BUG_MODAL_ID);
-    assert.equal(res.data.components.length, 4);
+    assert.equal(res.data.components.length, 3);
+    const ids = res.data.components.map((row) => row.components[0]?.custom_id);
+    assert.deepEqual(ids, ["summary", "details", "build"]);
   });
 
   it("tells the user when bug reporting is not configured", async () => {
     const res = await call(
-      modalSubmit({
-        summary: "Freeze in Pokke",
-        details: "Opened the farm box",
-        platform: "PPSSPP 1.18, ULES01213",
-      }),
+      modalSubmit({ summary: "Freeze in Pokke", details: "Opened the farm box" }),
     );
     assert.equal(res.type, ResponseType.ChannelMessage);
     assert.equal(res.data.flags, EPHEMERAL);
@@ -115,10 +127,9 @@ describe("/bug", () => {
   });
 
   it("validates required fields on modal submit", async () => {
-    const res = await call(
-      modalSubmit({ summary: "  ", details: "Something broke", platform: "PSP" }),
-      { GITHUB_TOKEN: "ghp_test" },
-    );
+    const res = await call(modalSubmit({ summary: "  ", details: "Something broke" }), {
+      GITHUB_TOKEN: "ghp_test",
+    });
     assert.equal(res.type, ResponseType.ChannelMessage);
     assert.equal(res.data.flags, EPHEMERAL);
     assert.match(res.data.content ?? "", /summary/i);
@@ -131,7 +142,6 @@ describe("/bug", () => {
       modalSubmit({
         summary: "Crash on quest depart",
         details: "Departing on Rathalos quest crashes.",
-        platform: "PPSSPP 1.18.1, ULES01213",
         build: "commit abc1234, FOV + HUD",
       }),
       {
@@ -171,7 +181,6 @@ describe("/bug", () => {
       modalSubmit({
         summary: "Missing texture on Greatsword",
         details: "Bone Blade looks untextured.",
-        platform: "PS Vita Adrenaline, ULUS10391",
       }),
       {
         DISCORD_BOT_TOKEN: "bot_tok",
@@ -190,15 +199,64 @@ describe("/bug", () => {
     assert.match(reply.content ?? "", /https:\/\/discord\.com\/channels\/100\/777/);
   });
 
+  it("applies a non-moderated tag when a forum channel requires tags", async () => {
+    const stub = stubFetch({
+      channelType: 15,
+      channelFlags: 1 << 4,
+      availableTags: [
+        { id: "tag_mod", name: "Triaged", moderated: true },
+        { id: "tag_open", name: "Bug", moderated: false },
+      ],
+    });
+    const ctx = context();
+    await call(
+      modalSubmit({ summary: "Audio crackle", details: "Crackles in guild hall." }),
+      {
+        DISCORD_BOT_TOKEN: "bot_tok",
+        BUG_REPORT_CHANNEL_ID: "999",
+      },
+      { fetcher: stub.fetcher },
+      ctx,
+    );
+    await ctx.done();
+
+    const forumPost = stub.calls.find((c) => c.url.endsWith("/channels/999/threads"));
+    assert.ok(forumPost);
+    const body = forumPost.body as { applied_tags?: string[] };
+    assert.deepEqual(body.applied_tags, ["tag_open"]);
+  });
+
+  it("surfaces Discord error details when forum post fails", async () => {
+    const stub = stubFetch({
+      channelType: 15,
+      forumPostStatus: 400,
+      forumPostBody: { code: 50035, message: "Invalid Form Body" },
+    });
+    const ctx = context();
+    await call(
+      modalSubmit({ summary: "Audio crackle", details: "Crackles in guild hall." }),
+      {
+        DISCORD_BOT_TOKEN: "bot_tok",
+        BUG_REPORT_CHANNEL_ID: "999",
+      },
+      { fetcher: stub.fetcher },
+      ctx,
+    );
+    await ctx.done();
+
+    const reply = stub.reply();
+    assert.ok(reply);
+    assert.match(
+      reply.content ?? "",
+      /Discord forum post answered 400 \(code 50035: Invalid Form Body\)/,
+    );
+  });
+
   it("reports partial success if GitHub fails but Discord succeeds", async () => {
     const stub = stubFetch({ channelType: 0, githubStatus: 500 });
     const ctx = context();
     await call(
-      modalSubmit({
-        summary: "Audio glitch",
-        details: "BGM loops weirdly.",
-        platform: "PPSSPP, ULES01213",
-      }),
+      modalSubmit({ summary: "Audio glitch", details: "BGM loops weirdly." }),
       {
         DISCORD_BOT_TOKEN: "bot_tok",
         BUG_REPORT_CHANNEL_ID: "999",

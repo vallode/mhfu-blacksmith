@@ -46,6 +46,7 @@ import type { LoadedOverlay } from "../game/load.js";
 import type { Report } from "../report.js";
 import type { HookCall, HookSites } from "./game-hooks.js";
 import { findTextExterns } from "./hud-text.js";
+import { findSpriteExterns } from "./monster-hp.js";
 import { prepareAcclimation } from "./perks-acclimation.js";
 import { prepareClimate } from "./perks-climate.js";
 import { findUnique, hiLo, jalsTo, jumpTarget, masked, maskImmediates, word } from "./mips.js";
@@ -323,6 +324,10 @@ export function preparePerks(
   if (typeof text === "string") return text;
   const sound = findSoundExterns(vanillaEboot, segment);
   if (typeof sound === "string") return sound;
+  const sprites = findSpriteExterns(vanillaEboot, segment) ?? {
+    rf_hud_sprite: 0,
+    rf_hud_sprites: 0,
+  };
 
   // The HUD: what `lobby_task` loads `$a0` from before its calls to `show_message`.
   const huds = new Map<number, number>();
@@ -337,6 +342,7 @@ export function preparePerks(
   const externs: Record<string, number> = {
     ...text,
     ...sound,
+    ...sprites,
     rf_chat_talk: talk,
     rf_show_message: showMessage,
     rf_town_hud: hud,
