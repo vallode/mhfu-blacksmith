@@ -233,7 +233,7 @@ always goes in with the camera's EBOOT patch.
 ## Photo mode
 
 `camera.photoMode` (Modifications → Camera in randomfu's web app), and the
-Photo mode setting in Whetstone's START menu entry ([The START menu entry](start-menu.md#the-start-menu-entry)). In a quest, hold L and R and press START: the game stops as it does
+Photo mode setting in Whetstone's START menu entry ([The START menu entry](start-menu.md#the-start-menu-entry)). In a quest or in town, hold L and R and press START: the game stops as it does
 for its own pause, but with no dimming and no PAUSE box, the HUD and
 Whetstone's HUD drawing go, and the camera is the player's. The stick moves it
 along the ground as it faces, as fast as it's pushed; the D-pad turns it round
@@ -245,15 +245,20 @@ the buttons stay cleared until they're all let go, so the START doesn't open
 the menu. The rain stays still round the camera, as everything else does. The
 camera goes through walls and the ground. The option picks what a disc starts
 with; the menu changes it in game, and the save keeps it (`photo_mode`). It's
-blob code. It doesn't start in the village, online, with a menu open, while
-the game is paused or the pad is locked (shops, dialogues).
+blob code. It doesn't start online, with a menu open, while the game is
+paused or the pad is locked (shops, dialogues), or in town while anything but
+walking about is going on. In town the camera can turn to where a stage has
+nothing built, which the game's own camera never shows. Town needs the START
+menu entry on the disc; without it photo mode is the quests' alone.
 
 Tried on EU in PPSSPP (2026-11-21), with input sent through the debugger:
 entering stops the quest's clock, hides the HUD and doesn't dim; the stick orbits round the hunter as the scene draws again; SELECT
 resets; START ends with the eye back to the bit and the HUD back, and the
 menu stays shut; the game's own pause still dims. Not yet played by hand,
 with a monster in view, mid-attack, or on JP (it builds; its code is found
-by the same signatures).
+by the same signatures). Town was tried on EU in headless PPSSPP
+(2026-12-08): the village and the House stop, the camera flies, START and the
+village START menu's row both work.
 
 What the game does (EU addresses):
 
@@ -307,3 +312,26 @@ kept, calls `look`, puts back the camera angles the rain's effects keep
 camera's turn), lets the input lock go, and calls `unpause`; the buttons
 stay cleared until every one is up. If the game leaves the pause by itself
 (the byte isn't 2), or the renderer or pad goes, photo mode ends too.
+
+Town is `lobby_task`, whose play update (EU 0x09A6C180) every state of the
+village, House, Farm, kitchen and hall runs each frame, and which never tests
+the pause byte. Skipping it whole leaves a black screen, since it also queues
+the scene. These are its calls (EU addresses), all in one function found whole
+by signature on EU, US, JP and FUC:
+
+| Skipped                                    | Kept (they draw)            |
+| ------------------------------------------ | --------------------------- |
+| Spawn queue 0x09A7C8C8                     | Hunters 0x088DB0A0          |
+| Hunters 0x088DB068, 0x088DB338, 0x088DB39C | Townsfolk 0x09ADB240        |
+| Townsfolk 0x09ADB208, and 0x09A79A60       | Markers 0x09C2D418          |
+| The town's frame 0x09A7A578                | Ambient effects 0x088C3364, |
+| Camera 0x08812BD0                          | 0x088C32E8 and the stage's  |
+| 0x088607F8, 0x09C2D2E0, ambient 0x088C33E8 | 0x088C3324                  |
+| HUD and name tags 0x08834304, 0x088351F0   |                             |
+| 0x09C2B278                                 |                             |
+
+Hook 8 takes the skipped calls. The town's frame gets the town object, whose
+state (its first word) is 0 while the hunter walks about (12 in the START
+menu): photo mode starts only then. It still calls `pause`, for the sound and
+for the refusal online, and on leaving writes 0 over `unpause`'s 4, which only
+`game_task` clears.
