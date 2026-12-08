@@ -74,6 +74,7 @@ import { hallMeals } from "./patches/hall-meals.js";
 import { hallSmithy } from "./patches/hall-smithy.js";
 import { menuPages } from "./patches/menu-pages.js";
 import { saveAnywhere } from "./patches/save-anywhere.js";
+import { contractFee } from "./patches/contract-fee.js";
 import { stayInBed } from "./patches/stay-in-bed.js";
 import { chefBubbles } from "./patches/chef-bubble.js";
 import { merchantGear } from "./patches/merchant-gear.js";
@@ -285,6 +286,7 @@ const MENU_FEATURES = {
     hallSmithy,
     stayInBed,
     saveAnywhere,
+    contractFee,
     chefBubbles,
     merchantGear,
     peddlerPack,
@@ -776,6 +778,8 @@ export function applyMods(
       // talk's begin, the cursor's two sounds and the exit's camera.
       addCalls(hallSmithy);
       addCalls(stayInBed);
+      // contract-fee.c knows its calls by their target and size.
+      addCalls(contractFee);
       // chef-bubble.c knows its call by its target.
       addCalls(chefBubbles);
       // merchant-gear.c knows its calls by their targets.

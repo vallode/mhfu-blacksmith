@@ -234,6 +234,30 @@ The patch rewrites those 12 words so doors entering or leaving the House
 Gathering Hall and Training School doors keep the existing check. Verified
 in PPSSPP on the EU disc.
 
+The bed is reachable with a quest taken, so a disc with this goes in with
+[contract fees in saves](#contract-fees-in-saves).
+
+## Contract fees in saves
+
+With [Save anywhere](#save-anywhere) or
+[Enter house on a quest](#enter-house-on-a-quest), a save can be made while a
+quest is taken. The save doesn't keep the quest, and the game has already
+taken its contract fee, so the file gets the fee back in its zenny
+(`blob/contract-fee.c`, `src/patches/contract-fee.ts`). The zenny in play
+doesn't change: canceling still gives the fee back, once. No setting of its
+own.
+
+What it found (EBOOT, EU addresses):
+
+- Taking a quest keeps the fee at the save's `+0x47C` (`lobby_task` EU
+  0x09A88AD0). Canceling or abandoning gives it back and zeroes it
+  (`refund(save)`, EU 0x088553DC). Setting off leaves it there, so it's only
+  added while the town object's `+0x12D91` says a quest is taken.
+- A save file holds the save's `+0x4A0` to `+0x6ADD8`: the zenny (`+0x696F0`),
+  not the fee or the quest. Two save dialogs copy that range into the file
+  with `memcpy(slot, save + 0x4A0, 0x6A938)` (EU 0x088BB390 and 0x088BC46C),
+  which hook 8 takes.
+
 ## Pokke Village Item Box
 
 `village.chest`: places a full Item Box (with Change Equipment, `farm = 0`)
