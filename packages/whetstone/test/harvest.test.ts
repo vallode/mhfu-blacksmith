@@ -226,6 +226,11 @@ function farm(boxRoom = Infinity, externs: Record<string, number> = {}) {
     if (item !== undefined) cpu.setU16(addr, item);
     return cpu.u16(addr);
   };
+  const fertiliser = (k: number, level?: number) => {
+    const addr = FARM + 0xb2 + k * 40;
+    if (level !== undefined) cpu.setU16(addr, level);
+    return cpu.u16(addr);
+  };
   return {
     cpu,
     levels,
@@ -233,6 +238,7 @@ function farm(boxRoom = Infinity, externs: Record<string, number> = {}) {
     read,
     plot,
     seed,
+    fertiliser,
     box,
     seen,
     card,
@@ -418,10 +424,8 @@ test("replants each emptied field plot with its last planted seed from the Item 
   f.seed(2, 149); // unbuilt: ignored
   f.pad();
 
-  // After a quest, the farm's restock grows crops and clears the seed slots.
-  f.seed(0, 0);
-  f.seed(1, 0);
-  f.seed(2, 0);
+  // After a quest, the farm's restock grows crops; the seeds stay in the plots.
+  f.fertiliser(0, 2);
   f.plot(0, [
     [140, 3],
     [141, 1],
@@ -431,8 +435,9 @@ test("replants each emptied field plot with its last planted seed from the Item 
   f.prompt(TRIANGLE);
   assert.equal(f.seed(0), 140, "plot 0 replanted using a seed from the box");
   assert.equal(f.box.get(140), 2, "one seed taken from the box");
+  assert.equal(f.fertiliser(0), 0, "the new seed isn't fertilised");
   assert.equal(f.seed(1), 0, "plot 1 stays empty without its seed in the box");
-  assert.equal(f.seed(2), 0, "unbuilt plot stays untouched");
+  assert.equal(f.seed(2), 149, "unbuilt plot stays untouched");
 
   // Switching seed on plot 1 updates what's remembered; an already-planted plot isn't charged twice.
   f.box.set(146, 5);
@@ -449,11 +454,25 @@ test("a partially harvested plot is not replanted until it is empty", () => {
   f.levels(0, 0, 0, 0, 0);
   f.box.set(140, 2);
   f.seed(0, 140);
+  f.fertiliser(0, 2);
   f.pad();
-  f.seed(0, 0);
   f.plot(0, [[141, 4]]);
   f.prompt(TRIANGLE);
-  assert.equal(f.seed(0), 0, "still has 1 item left, so not replanted");
+  assert.equal(f.seed(0), 140, "still has 1 item left, so the planting stays");
+  assert.equal(f.fertiliser(0), 2);
+  assert.equal(f.box.get(140), 2, "and not replanted");
+});
+
+test("a planted plot with nothing grown keeps its seed and fertiliser", () => {
+  const f = farm();
+  f.levels(0, 0, 0, 0, 0);
+  f.seed(0, 140);
+  f.fertiliser(0, 2);
+  f.box.set(140, 2);
+  f.list(FARM + 0x08, [100]);
+  f.prompt(TRIANGLE);
+  assert.equal(f.seed(0), 140);
+  assert.equal(f.fertiliser(0), 2);
   assert.equal(f.box.get(140), 2);
 });
 

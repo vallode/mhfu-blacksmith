@@ -59,6 +59,7 @@ extern const u8 rf_box_take[] __attribute__((weak)); /* take(0, item, amount, sl
 #define LEVELS 3
 #define FIELD 0xb0 /* 3 plots of 40 bytes */
 #define PLOT_BYTES 40
+#define PLOT_FERTILISER 2 /* u16, after the seed (u16 at 0) */
 #define PLOT_ITEMS 4 /* 12 items, u16 */
 #define PLOT_AMOUNTS 0x1c /* and their amounts, u8 */
 #define PLOT_SLOTS 12
@@ -133,14 +134,19 @@ static void take(u16 *list, u32 n) {
   while (keep < n) list[keep++] = 0;
 }
 
-/* A field plot: items with amounts. */
+/*
+ * A field plot: items with amounts. A plot sent whole loses its seed and
+ * fertiliser, as in the game's own field harvest: the farm's restock regrows
+ * any plot with a seed and no items.
+ */
 static void take_plot(u8 *plot) {
   u16 *list = (u16 *)(plot + PLOT_ITEMS);
   u8 *amount = plot + PLOT_AMOUNTS;
-  u32 keep = 0;
+  u32 keep = 0, had = 0;
   for (u32 k = 0; k < PLOT_SLOTS; k++) {
     const u32 item = list[k], n = amount[k];
     if (!item || !n) continue;
+    had = 1;
     const u32 over = send(item, n);
     if (over) {
       list[keep] = item;
@@ -148,6 +154,7 @@ static void take_plot(u8 *plot) {
       left += over;
     }
   }
+  if (had && !keep) *(u16 *)plot = *(u16 *)(plot + PLOT_FERTILISER) = 0;
   for (; keep < PLOT_SLOTS; keep++) list[keep] = amount[keep] = 0;
 }
 
