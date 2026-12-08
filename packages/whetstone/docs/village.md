@@ -378,7 +378,9 @@ page ([START menu pages](start-menu.md#start-menu-pages)) with **Save game**,
 which closes the menu and opens the game's own save prompt wherever the
 hunter stands, so saving doesn't mean a walk to the House's bed. Yes saves as
 the bed's does, and the bed's Exit game question follows
-(`blob/save-anywhere.c`, `src/patches/save-anywhere.ts`).
+(`blob/save-anywhere.c`, `src/patches/save-anywhere.ts`). While the dialogs
+are up, only the arrows, × and ○ reach the game: the pad's input lock alone
+let □ enter a house behind them, and START open the menu over them.
 
 What it found (`lobby_task.ovl`, EU addresses; the same finder as
 [Stay in bed](#stay-in-bed)):
@@ -392,6 +394,8 @@ What it found (`lobby_task.ovl`, EU addresses; the same finder as
   the game's save prompt (a message dialog, EU global 0x09A44C60, `0x88BA760`
   with 0x19), step 1 polls it (`0x88BA870`) and saves on Yes, then step 3 asks
   Exit game.
+- Yes to Exit game with nothing saved leads to step 4, which asks again and
+  can reopen the save prompt (back to step 1 or 2) before leaving.
 - The blob gives it a small block of its own, placed so those three fields
   land in it, polls it from the town HUD's layer-11 draw (the welcome
   window's call, every frame the town draws, so the dialog's own drawing has

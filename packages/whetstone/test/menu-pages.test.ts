@@ -25,6 +25,8 @@ const NAV = 0x0881bf80;
 const SOUND = 0x08883988;
 const SOUND_OBJECT = 0x08a62d8c;
 const POLL = 0x09ab13c0;
+const PAD_READ = 0x08856000;
+const CTRL = 0x09ff0100;
 const INTRO_SITE = 0x08834c80;
 const PLACEHOLDER = [11, 13];
 const PAGE = [6, 7];
@@ -113,7 +115,10 @@ function game() {
   const hooks = assembleHooks(
     HOOKS,
     BLOB,
-    [{ hook: HOOK.questFrame, target: HUD_UPDATE }],
+    [
+      { hook: HOOK.questFrame, target: HUD_UPDATE },
+      { hook: HOOK.pad, target: PAD_READ },
+    ],
     undefined,
     STATUS_BUILDUP,
     SITES,
@@ -128,6 +133,7 @@ function game() {
   const sounds: number[] = [];
   const navs: number[][] = [];
   cpu.native.set(HUD_UPDATE, () => 0);
+  cpu.native.set(PAD_READ, () => 1);
   cpu.native.set(SOUND, () => {
     sounds.push(arg(2));
     return 0;
@@ -172,7 +178,13 @@ function game() {
   };
   /** A frame of the town HUD's layer-11 draw, where Save game polls its dialogs. */
   const frame = () => cpu.call(hooks.calls[2]!, [HUD]);
-  return { cpu, stubs, cursor, nav, rows, frame, sounds, navs };
+  /** A pad read with `buttons` held: the buttons the game is left with. */
+  const pad = (buttons: number) => {
+    cpu.setU32(CTRL + 4, buttons);
+    cpu.call(hooks.stubs[1]!, [CTRL]);
+    return cpu.u32(CTRL + 4);
+  };
+  return { cpu, stubs, cursor, nav, rows, frame, pad, sounds, navs };
 }
 
 test("the village's third page: Save game, with the cursor going round three pages", () => {
@@ -253,6 +265,22 @@ test("Save game: the save prompt then the Exit game question, every time it's ch
   g.cpu.call(g.stubs(village).run, [HUD, 14, 0]);
   for (let k = 0; k < 6; k++) g.frame();
   assert.deepEqual(exits, [0x09a10000], "Yes runs the bed's exit on the town object, once");
+});
+
+test("Save game: only the dialogs' buttons reach the game while they're up", () => {
+  const g = game();
+  g.cpu.native.set(POLL, () => (g.cpu.u32((g.cpu.reg[4]! >>> 0) + 0x1114) ? 1 : 0));
+  g.cpu.native.set(0x08834c90, () => 0);
+  const all = 0xf3f9; // every face button, shoulder, arrow, START and SELECT
+  const dialogs = 0x60f0; // the arrows, × and ○
+  assert.equal(g.pad(all), all, "before Save game, the pad is the game's");
+  g.cpu.call(g.stubs(MENU.village).run, [HUD, 14, 0]);
+  assert.equal(g.pad(all), dialogs, "asked for");
+  g.frame();
+  assert.equal(g.pad(all), dialogs, "no □ at a door, no START over the dialog");
+  g.cpu.native.set(POLL, () => 1);
+  g.frame();
+  assert.equal(g.pad(all), all, "and the game's again once answered");
 });
 
 test("the quest's third page: Photo mode, six rows a page", () => {

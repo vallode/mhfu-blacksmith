@@ -16,7 +16,9 @@
  *
  * Hooks: the menu hook's call of the town HUD's layer-11 draw
  * (rf_intro_site), made every frame the town HUD draws, as the dialog draws
- * as it polls. The pad's input lock keeps the hunter still meanwhile.
+ * as it polls. The pad's input lock keeps the hunter still meanwhile, but
+ * not from □ at a door or villager, or from START, so the pad hook keeps the
+ * buttons the dialogs don't use from the game.
  */
 #include "rf.h"
 
@@ -31,6 +33,11 @@ __attribute__((weak)) void rf_add_entry(u32 menu, const struct rf_entry *entry);
 
 #define PAD_LOCK 0x17
 #define STEP_OFFSET 0x1114
+#define CTRL_BUTTONS 4 /* SceCtrlData's buttons */
+/* What the dialogs don't read, and the pad lock doesn't hold back. */
+#define KEPT_FROM_GAME                                                                       \
+  (RF_BUTTON_SQUARE | RF_BUTTON_TRIANGLE | RF_BUTTON_START | RF_BUTTON_SELECT | RF_BUTTON_L | \
+   RF_BUTTON_R)
 
 /* The fields poll reads at +0x1114, +0x1118 and +0x111C of its argument. */
 static struct {
@@ -64,6 +71,10 @@ static void lock(int on) {
   }
 }
 
+static void pad(u8 *ctrl) {
+  if (phase && ctrl) *(u32 *)(ctrl + CTRL_BUTTONS) &= ~(u32)KEPT_FROM_GAME;
+}
+
 static void hook(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
   /* Not handled: the intro's callback, or the game, makes the call. */
@@ -94,4 +105,5 @@ void rf_save_anywhere_init(u32 reason, u8 *save) {
   phase = locked = 0;
   if (rf_add_entry) rf_add_entry(RF_MENU_VILLAGE, &entry);
   rf_on(RF_HOOK_MENU, hook);
+  rf_on(RF_HOOK_PAD, pad);
 }
