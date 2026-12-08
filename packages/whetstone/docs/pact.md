@@ -16,8 +16,8 @@ IDs are the same on every disc), the reward's name, a rule, and the penalty
 in soft red. Text too long for a card breaks into two
 lines where its phrase does: after a colon or comma, else before a value
 ("Monsters' attack" over "+60%"). Left and right (or the stick) go along
-the cards, round from one end to the other, and from the bottom strip to
-the end they face; up and down go from any card to the strip, and from the
+the cards, round from one end to the other, and do nothing on the bottom
+strip; up and down go from any card to the strip, and from the
 strip back to the card last left.
 The cursor is a pulsing yellow frame that lifts its card; the disc's confirm button (Cross on EU, Circle on JP) takes
 a pact, which slams the HUD's crimson paw stamp onto its corner, updates the header's payout and marks, and turns its reward
@@ -67,11 +67,12 @@ quest. Page 3's fail conditions have room for one more line only.
 | No rapid fire, Crag or Clust          | 2      |
 | Solo: your Comrade stays home         | 1      |
 
-No combines closes the START menu's Combine, the only way to combine in a
-quest (HUD `+0x52D` open, `+0x57C` state 1 for an entry running, `+0x57D`
-the cursor, entry 1), the moment it opens, with the refused sound; the
-pouch is as it was. Gunners can't make ammo, nor Blademasters Max Potions,
-traps or flashes. It is offered on any quest.
+No combines disables the START menu's Combine, the only way to combine in a
+quest: hook 8 greys its row (label ID the second in the quest menu's table)
+and refuses it when chosen (entry 1), as the game refuses its placeholder. A
+Combine already open when the pact is sealed closes the menu. Gunners can't
+make ammo, nor Blademasters Max Potions, traps or flashes. It is offered on
+any quest on a disc with the START menu's hook.
 
 Dry takes the healing items away: at the seal every Potion, Mega Potion, Max
 Potion, Ancient Potion, Supply Max Potion, First-Aid Med, Herbal Medicine,
@@ -153,7 +154,7 @@ Frenzied.
 
 Unseen fails the quest, as time over does, the moment a large monster knows
 of the hunter, by sight or a hit. It's only offered where the quest is won
-without one: a delivery (not a gathering quest) or a slaying of other
+without one: a delivery or a slaying of other
 monsters, with a large monster about, starting in Base Camp, on a map of
 more than a camp and one area. No window holds it with Hunted, monsters'
 health or attack, or Capture or nothing.
@@ -174,30 +175,30 @@ and that damage is health too. Breaks that need dragon damage, low health or
 an event aren't asked for, nor are Shogun Ceanataur's shells or severed
 tails. No window holds it with monsters' health.
 
+A quest won by turning in what its supply box holds (the gathering quests'
+Paw Pass Ticket, Treasure Hunting's Limited Paw Pass: the file's first goal
+is a delivery of a supply item) has no pact window, since it can be turned in
+at once.
+
 Two of the same kind (health +30% and +60%) are never offered together,
 and only penalties that mean something for the quest are, read from the
 loaded quest file: monster penalties need a large monster in the quest,
-delivery ones a delivery whose item isn't in the supply box (they raise
-the number to deliver, rounding up, and the goal line shows the new one),
-and half the time isn't offered on the
-gathering quests, which time over wins. No supply box empties the box of
+delivery ones a delivery (they raise
+the number to deliver, rounding up, and the goal line shows the new one).
+No supply box empties the box of
 everything but the quest's key items (the Paw Pass Ticket and Limited Paw
 Pass, Ballista S and Cannon S, and any item its objectives ask for), both
 the quest file's list, the kept items moved to its front, and the copy the
 game hands out (the save's reward box, all 32 slots, where EU 0x08851078
 copies the list when the quest loads); it isn't offered in High or G
-Rank (hunters there bring their own loadout), nor on
-the gathering quests or Treasure Hunting (quest type 16), whose tools come
-in the box, nor where the box holds only key items, nor where
+Rank (hunters there bring their own loadout), nor where the box holds only key items, nor where
 the game hands out supplies later (header +0x46, SupplyCond) and the box
 holds a key item, since moving it up the list could change which part
 comes later. The blade pacts (Dull and Brittle
 blade, and Broken blade below) are only for a Blademaster, and never two
-in a window. So a gathering quest draws from one cart, frail and weary,
-and the blade pacts, and, where its map has gathering points, the
-gathering pacts below.
+in a window.
 
-The gathering pacts are offered on a delivery or gathering quest whose map
+The gathering pacts are offered on a delivery whose map
 has gathering points (their items are what it pays, "Rewards" below). The
 game counts a point's gathers down in the loaded quest file itself (+0x12
 of each 24-byte point in the area lists at header +0x1C; Guild perks'
@@ -243,6 +244,9 @@ which Master's Due doesn't raise. A window has one piece at most:
 | ----------- | --- | --- | --- |
 | A piece     | 1%  | 3%  | 20% |
 | With Armory | 2%  | 8%  | 25% |
+
+A gathering quest (a delivery whose map has gathering points) never offers
+quest rewards: its pacts pay zenny, items or a piece.
 
 Otherwise items come up twice as often as zenny or quest rewards. No two
 pacts in a window pay zenny or quest rewards alike (the jackpot below aside,

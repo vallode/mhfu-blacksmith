@@ -23,7 +23,8 @@
  * server the row says REFUSED and the net goes down again. Each player broadcasts its self (every other
  * frame while it moves, twice a second while it stands) and reads everyone
  * else's; a peer is known by its MAC. Off leaves
- * the group and shuts the net down again.
+ * the group and shuts the net down again. While it's on, the row's help
+ * counts the others heard, and those of them in the local hunter's place.
  */
 #include "beacon.h"
 
@@ -142,6 +143,8 @@ static const u16 positions[POSITIONS] = {0x40, 0x200, 0x210}; /* x, y, z floats 
 #define MOVE_IDLE 1
 #define MOVE_WALK 2
 #define MOVE_RUN 3
+#define MOVE_GONE 4 /* in a packet with in_village 0: Online is going off */
+#define LIVE 300    /* frames a peer counts as online after its last packet */
 
 /*
  * A peer, as the network (or a debugger) writes it. `seq` changes with each
@@ -185,11 +188,20 @@ struct rf_ghost_box {
 
 struct rf_ghost_box rf_ghost_box = {0x54534847};
 
+/*
+ * Photo mode has stopped the town, as of this frame's pad: the crowd stands
+ * still too. Peers' packets are dropped, nothing eases or times out, and the
+ * templates' kept poses don't move on.
+ */
+static u32 frozen;
+
 /* What's been heard of each peer: its last seq, and frames since it changed. */
 struct news {
   u32 seq, quiet;
 };
 static struct news news[PEERS];
+/* Frames each peer still counts as online for, seen or not. */
+static u16 live[PEERS];
 
 /* A template: player `slot + 1`, idle, walking or running where the local hunter is. */
 struct template {
@@ -202,11 +214,11 @@ static u32 wanted; /* frames the crowd is still wanted for, after its last peer 
 static float last_x, last_z, last_dx, last_dz = 1.0f, last_speed;
 static u32 was_village;
 /*
- * The places ghosts show in: the village, the Farm and the offline hall. The
- * House and its Felyne Kitchen (0x42, 0x0D) are each player's own: a hunter
- * in them is gone from everyone else's village, and sees no one.
+ * The places ghosts show in: the village, the Farm, the offline hall, the
+ * House and its Felyne Kitchen. Everyone's House is the same place, and so
+ * is everyone's Kitchen.
  */
-static const u8 places[] = {0x8b, 0x2e, 0x55};
+static const u8 places[] = {0x8b, 0x2e, 0x55, 0x42, 0x0d};
 static u32 my_stage = 0xffff; /* the local hunter's place; 0xffff while it's between places */
 static u32 settle;
 
@@ -365,7 +377,7 @@ static void publish(u8 *table, u32 village) {
   struct rf_ghost_self *self = &rf_ghost_box.self;
   u32 own = *(u32 *)(table + OWN);
   u8 *h = village ? unit(own) : 0;
-  if (h && !lobby_place(*(const u16 *)(h + STAGE) & 0xff)) h = 0; /* a quest's, or the House's: not shared */
+  if (h && !lobby_place(*(const u16 *)(h + STAGE) & 0xff)) h = 0; /* a quest's: not shared */
   self->in_village = h != 0;
   if (h) {
     self->stage = (u8)*(const u16 *)(h + STAGE);
@@ -419,20 +431,35 @@ static void close_socket(void) {
   socket = -1;
 }
 
-/* A peer's packet: into its slot, or a free one. */
-static void heard(const u8 *mac, const struct packet *p) {
-  if (p->magic != PACKET_MAGIC || same_mac(mac, own_mac)) return;
-  s32 slot = -1, free = -1;
+/* No one's online: the net's down. */
+static void drop_peers(void) {
   for (u32 k = 0; k < PEERS; k++) {
-    const struct rf_ghost_peer *peer = &rf_ghost_box.peers[k];
+    rf_ghost_box.peers[k].active = 0;
+    live[k] = 0;
+  }
+}
+
+/*
+ * A peer's packet: into its slot, or one nobody holds. A peer out of sight
+ * has a slot too, to be counted, and gives it up to one to be seen when
+ * every slot is held.
+ */
+static void heard(const u8 *mac, const struct packet *p) {
+  if (frozen || p->magic != PACKET_MAGIC || same_mac(mac, own_mac)) return;
+  const u32 gone = !p->self.in_village && p->self.move == MOVE_GONE;
+  s32 slot = -1, free = -1, unseen = -1;
+  for (u32 k = 0; k < PEERS; k++) {
     if (same_mac(macs[k], mac)) slot = (s32)k;
-    else if (free < 0 && (!peer->active || news[k].quiet >= TIMEOUT)) free = (s32)k;
+    else if (free < 0 && !live[k]) free = (s32)k;
+    else if (unseen < 0 && !rf_ghost_box.peers[k].active) unseen = (s32)k;
   }
   if (slot < 0) {
-    if (free < 0 || !p->self.in_village) return;
+    if (free < 0 && p->self.in_village) free = unseen;
+    if (free < 0 || gone) return;
     slot = free;
     for (u32 k = 0; k < 6; k++) macs[slot][k] = mac[k];
   }
+  live[slot] = gone ? 0 : LIVE;
   struct rf_ghost_peer *peer = &rf_ghost_box.peers[slot];
   peer->seq = p->self.seq;
   peer->active = p->self.in_village;
@@ -455,7 +482,10 @@ static void send(u32 here) {
   const u32 *from = (const u32 *)&rf_ghost_box.self;
   u32 *to = (u32 *)&out.self;
   for (u32 k = 0; k < sizeof out.self / 4; k++) to[k] = from[k];
-  if (!here) out.self.in_village = 0;
+  if (!here) {
+    out.self.in_village = 0;
+    out.self.move = MOVE_GONE;
+  }
   own_name(out.name);
   rf_call8(rf_ghost_pdp_send, (u32)socket, (u32)everyone, PORT, (u32)&out, sizeof out, 0, 1, 0);
 }
@@ -467,6 +497,9 @@ static void send(u32 here) {
  */
 static void talk(void) {
   static u32 since, last_state;
+  for (u32 k = 0; k < PEERS && !frozen; k++) { /* nothing times out under photo mode */
+    if (live[k]) live[k]--;
+  }
   const struct rf_ghost_self *self = &rf_ghost_box.self;
   u32 moving = self->move != MOVE_IDLE || self->speed >= IDLE_BELOW;
   u32 state = self->move | self->stage << 8 | self->in_village << 16;
@@ -507,7 +540,7 @@ static void hand_over(void) {
   progress = 0;
   rf_ghost_box.net = NET_OFF;
   rf_ghost_box.want = 0;
-  for (u32 k = 0; k < PEERS; k++) rf_ghost_box.peers[k].active = 0;
+  drop_peers();
 }
 
 /* Whether the scan listed the beacon. */
@@ -634,7 +667,7 @@ static void network(void) {
     if (((tick_fn)rf_ghost_tick)() == TICK_DOWN || net_frames > GIVE_UP) {
       progress = 0;
       rf_ghost_box.net = NET_OFF; /* `want` is the row's: set again meanwhile, it comes up again */
-      for (u32 k = 0; k < PEERS; k++) rf_ghost_box.peers[k].active = 0;
+      drop_peers();
     }
     return;
   }
@@ -649,6 +682,25 @@ static const char *values[] = {"OFF", "ON"};
 static const char help_off[] = "Other Whetstone hunters\nrun around the village.\nNeeds PPSSPP's ad hoc\nserver adhoc.vallode.com.\nThe Online Gathering Hall\nworks without this row.";
 static const char help_bad[] = "PPSSPP's ad hoc server\nisn't Whetstone's. Set it\nto adhoc.vallode.com, with\nrelay mode on (Settings,\nNetworking).";
 static const char help_failed[] = "Couldn't connect. Turn on\nnetworking in PPSSPP and\nset its ad hoc server to\nadhoc.vallode.com, with\nrelay mode on.";
+/* While it's on: the others online, and those where the local hunter is. */
+static char help_on[] = "Others online: 00\nHere with you: 00\n\nHunters in the school or\non a quest are hidden.";
+#define ONLINE_AT 15 /* the counts' places in help_on */
+#define HERE_AT 33
+static void put_count(char *to, u32 n) {
+  to[0] = n < 10 ? (char)('0' + n) : (char)('0' + n / 10);
+  to[1] = n < 10 ? ' ' : (char)('0' + n % 10);
+}
+static void count_help(void) {
+  u32 online = 0, with = 0;
+  for (u32 k = 0; k < PEERS; k++) {
+    const struct rf_ghost_peer *peer = &rf_ghost_box.peers[k];
+    if (!live[k]) continue;
+    online++;
+    if (peer->active && peer->stage == my_stage) with++;
+  }
+  put_count(help_on + ONLINE_AT, online);
+  put_count(help_on + HERE_AT, with);
+}
 static u32 get_on(void);
 static void set_on(u32 choice) {
   rf_ghost_box.want = choice;
@@ -668,7 +720,11 @@ static u32 get_on(void) {
               : trouble == FAILED   ? "FAILED"
               : net == NET_ON       ? "ON"
                                     : "JOINING";
-  setting.help = trouble == BAD_SERVER ? help_bad : trouble == FAILED ? help_failed : help_off;
+  if (net == NET_ON) count_help();
+  setting.help = trouble == BAD_SERVER ? help_bad
+                 : trouble == FAILED   ? help_failed
+                 : net == NET_ON && rf_ghost_box.want ? help_on
+                                                      : help_off;
   return rf_ghost_box.want || trouble != FINE;
 }
 
@@ -844,14 +900,17 @@ static void keep(u32 t, u8 *g, u32 p0, u32 p1) {
   const u8 *model = *(const u8 **)(g + MODEL);
   if (!model) return;
   struct template *tp = &templates[t];
-  float(*to)[12] = ring[ring_at[t] + tp->frames % ring_size[t]];
-  for (u32 j = 0; j < JOINTS; j++) {
-    const float *w = (const float *)(model + JOINT_AT + j * JOINT_BYTES);
-    for (u32 r = 0; r < 4; r++) {
-      for (u32 c = 0; c < 3; c++) to[j][r * 3 + c] = w[r * 4 + c];
+  /* Frozen, the poses kept stay apart: the same joints each frame would make them one. */
+  if (!frozen || !tp->frames) {
+    float(*to)[12] = ring[ring_at[t] + tp->frames % ring_size[t]];
+    for (u32 j = 0; j < JOINTS; j++) {
+      const float *w = (const float *)(model + JOINT_AT + j * JOINT_BYTES);
+      for (u32 r = 0; r < 4; r++) {
+        for (u32 c = 0; c < 3; c++) to[j][r * 3 + c] = w[r * 4 + c];
+      }
     }
+    tp->frames++;
   }
-  tp->frames++;
   u32 *seg = (u32 *)p0;
   u32 words = ((p1 - p0) & (LIST_BYTES - 1)) / 4;
   for (u32 k = 0; k < words; k++) seg[k] = 0; /* NOP */
@@ -1132,6 +1191,12 @@ static void draw_crowd(const u32 *seg, u32 words, u32 *out) {
       o = copy_out(o, c, V);
     }
   }
+  /*
+   * The game turns lights 0-2 on once, at boot (EU 0x0884B828), and no draw of
+   * its own sets them again: left off, every character after stays dark.
+   */
+  *o++ = cmd(0x19, 1);
+  *o++ = cmd(0x1a, 1);
   /* What the game's own hunter draw ends with. */
   *o++ = cmd(0x21, 0);
   *o++ = cmd(0x17, 0);
@@ -1237,14 +1302,39 @@ static void crowd_frame(u8 *table, u8 *own) {
     hold(g, t, at);
   }
   if (!looks_made) make_looks();
-  ease();
+  if (!frozen) ease();
   crowd = wanted != 0;
+}
+
+/*
+ * The crowd is drawn from the local hunter's draw, which the game skips when
+ * they're out of view, as they never are until photo mode flies the camera off.
+ * Meanwhile their model's cull radius takes in everything.
+ */
+#define MODEL_DATA 0x50
+#define CULL_RADIUS 0x0c
+#define EVERYWHERE 1.0e9f
+static float *widened; /* the radius made EVERYWHERE, and what it was */
+static float radius_was;
+
+static void keep_drawn(u8 *own) {
+  u8 *data = own ? *(u8 **)(own + MODEL_DATA) : 0;
+  float *radius = data ? (float *)(data + CULL_RADIUS) : 0;
+  if (radius == widened) return;
+  if (widened && *widened == EVERYWHERE) *widened = radius_was;
+  widened = radius;
+  if (radius) {
+    radius_was = *radius;
+    *radius = EVERYWHERE;
+  }
 }
 
 static void pad(u8 *ctrl) {
   (void)ctrl;
   u8 *table = *rf_ghost_players;
   if (!table) return;
+  frozen = rf_photo_on && rf_photo_on();
+  keep_drawn(frozen && crowd ? unit(*(u32 *)(table + OWN)) : 0);
   u32 village = in_village(table);
   publish(table, village);
   /*
@@ -1289,7 +1379,7 @@ static void pad(u8 *ctrl) {
     settle--;
     return;
   }
-  for (u32 k = 0; k < PEERS; k++) {
+  for (u32 k = 0; k < PEERS && !frozen; k++) {
     if (rf_ghost_box.peers[k].seq != news[k].seq) {
       news[k].seq = rf_ghost_box.peers[k].seq;
       news[k].quiet = 0;
@@ -1384,6 +1474,7 @@ void rf_village_ghosts_init(u32 reason, u8 *save) {
   wanted = 0;
   crowd = 0;
   for (u32 k = 0; k < PEERS; k++) shown[k].known = 0;
+  drop_peers();
   rf_ghost_box.net = NET_OFF;
   rf_ghost_box.want = 0;
   trouble = FINE;

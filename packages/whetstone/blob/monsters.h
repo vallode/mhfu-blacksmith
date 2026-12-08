@@ -75,6 +75,13 @@ static inline int rf_monster_is_siege(const u8 *monster) {
   u32 em = monster[0x1e8];
   return em == 7 || em == 50 || em == 55;
 }
+/*
+ * For a monster a chase brought to `hunter`'s area (elites, the Hunted pact),
+ * once a frame: in the air over no floor, it's slid towards the hunter until
+ * it's over some. Where its species doesn't go, the place it arrives at can
+ * be off the floor, and the game then flies it up and down on that spot.
+ */
+void rf_monster_to_floor(u8 *monster, const u8 *hunter);
 /* A positive float's bits times (100 + percent) / 100, without an FPU. */
 u32 rf_scale_float(u32 f, u32 percent);
 /* A positive float's bits times 100 / (100 + percent), without an FPU. */

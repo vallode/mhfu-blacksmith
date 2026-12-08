@@ -39,8 +39,8 @@ extern const u8 rf_item_sound[]; /* item_sound(object, item): the jingle for its
 extern u8 *const rf_item_sound_object[];
 extern const u8 rf_harvest_hunter[]; /* hunter(players, index): the hunter the prompt is for */
 extern u8 *const rf_harvest_players[];
-extern const u8 rf_box_count[]; /* count(0, item): how many the Item Box holds */
-extern const u8 rf_box_take[];  /* take(0, item, amount, slot): from slot, then any */
+extern const u8 rf_box_count[] __attribute__((weak)); /* count(0, item): how many the Item Box holds */
+extern const u8 rf_box_take[] __attribute__((weak)); /* take(0, item, amount, slot): from slot, then any */
 
 /* The farm, from rf_farm: what's there, then each spot's stock (harvest.ts). */
 #define FIELD_LEVEL 0

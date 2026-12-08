@@ -214,6 +214,7 @@ function machine(
     perks?: boolean;
     bonded?: number;
     pet?: boolean;
+    petSite?: number;
   } = {},
 ) {
   const cpu = new Cpu();
@@ -227,7 +228,7 @@ function machine(
       rf_poogie_test_rolls: options.testRolls ?? 1,
       rf_poogie_perks: options.perks ? 1 : 0,
       rf_poogie_test_bonded: options.bonded ?? 0,
-      rf_poogie_pet_site: options.pet ? PET_SITE : 0,
+      rf_poogie_pet_site: options.petSite ?? (options.pet ? PET_SITE : 0),
       rf_poogie_pet_word: options.pet ? PET_WORD : 0,
       rf_poogie_hunter: options.pet ? HUNTER_FN : 0,
       rf_poogie_hunters: options.pet ? HUNTERS_VAR : 0,
@@ -333,6 +334,7 @@ function machine(
   };
   return {
     cpu,
+    blob,
     init,
     frame,
     pick,
@@ -819,6 +821,38 @@ test("Gentle Hands slows the pet's count through a wider happy window", () => {
   plain.forEach((count, k) => assert.equal(count, k + 1));
   const elsewhere = run({ gentle: true, lobby: false });
   elsewhere.forEach((count, k) => assert.equal(count, k + 1), "only with lobby_task loaded");
+});
+
+test("Gentle Hands is offered only when the pet action was found", () => {
+  const can = (options: { pet?: boolean; petSite?: number }) => {
+    const m = machine(options);
+    m.init();
+    return m.cpu.call(m.blob.symbols.get("rf_poogie_can")!) >>> 0;
+  };
+  assert.equal((can({ petSite: 0 }) >> GENTLE) & 1, 0, "no pet action: not offered");
+  assert.equal((can({ pet: true }) >> GENTLE) & 1, 1, "found: offered");
+});
+
+test("without the pet action, Gentle Hands leaves the pet's count alone", () => {
+  const m = machine({ perks: true, pet: true, petSite: 0 });
+  m.init();
+  m.own(GENTLE);
+  // The broken code would read the pet action's word from address 0.
+  m.cpu.setU32(0, PET_WORD);
+  m.cpu.native.set(0, () => {
+    throw new Error("called 0");
+  });
+  m.cpu.setU32(HUNTERS_VAR, HUNTERS);
+  m.cpu.setU8(SAVE_STRUCT + 0x28, 1);
+  m.cpu.native.set(HUNTER_FN, (c) => {
+    assert.equal(c.reg[4]! >>> 0, HUNTERS);
+    return c.reg[5] === 1 ? HUNTER : 0;
+  });
+  m.cpu.setU8(HUNTER + 0x299, 0x1f);
+  m.cpu.setU8(HUNTER + 0x1d5, 1);
+  m.cpu.setU16(HUNTER + 0x698, 250);
+  m.frame();
+  assert.equal(m.cpu.u16(HUNTER + 0x698), 250, "the count stays as it was");
 });
 
 test("Gentle Hands finds the pet action and the hunter lookup", () => {

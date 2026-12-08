@@ -3,6 +3,7 @@
  * them (bot.ts) and scripts/register-commands.ts sends this list to Discord.
  * Descriptions are what Discord shows under each command.
  */
+import { ONLINE_COMMAND } from "./adhoc-status.js";
 import { BUG_COMMAND } from "./bug-report.js";
 import { CommandType, OptionType } from "./discord.js";
 import { MESSAGE_LOOKUP } from "./message-lookup.js";
@@ -65,6 +66,10 @@ export const COMMANDS = [
         max_length: 500,
       },
     ],
+  },
+  {
+    name: ONLINE_COMMAND,
+    description: "Who's on Whetstone's online server right now",
   },
   {
     name: PLAYTEST_COMMAND,

@@ -27,7 +27,7 @@ const RATHALOS = 11;
 const VELOCIPREY = 4; // small
 const FREE = 0xffff;
 
-function harness({ owned = true } = {}) {
+function harness({ owned = true, spots = SPOTS_GLOBAL } = {}) {
   const species = Buffer.alloc(1088);
   species[100] = RATHALOS;
   species[101] = VELOCIPREY;
@@ -53,7 +53,7 @@ function harness({ owned = true } = {}) {
       rf_perks_fortune: 1,
       rf_perks_fortune_carve_pointers: CARVE_POINTERS,
       rf_perks_fortune_picker: PICKER,
-      rf_perks_spoils_spots: SPOTS_GLOBAL,
+      rf_perks_spoils_spots: spots,
     },
     Infinity,
     { rf_perks_fortune_carve_species: species, rf_perks_spoils_species: species },
@@ -96,7 +96,7 @@ function harness({ owned = true } = {}) {
       ([item]) => item,
     );
   const total = () => box().reduce((n, [, amount]) => n + amount!, 0);
-  return { spot, frame, rewards, box, total, rolls: () => rolls };
+  return { spot, frame, rewards, box, total, rolls: () => rolls, cpu };
 }
 
 test("the carves left on a large monster's body are rolled into the rewards", () => {
@@ -190,4 +190,15 @@ test("the next quest starts with nothing noted", () => {
   h.frame();
   h.rewards();
   assert.equal(h.total(), 3);
+});
+
+test("Victory Spoils acts on no spots when the spots global wasn't found", () => {
+  const h = harness({ spots: 0 });
+  // The broken object reads the spots' global from address 0.
+  h.cpu.setU32(0, BLOCK);
+  h.spot(0, 100, 4);
+  h.frame();
+  h.rewards();
+  assert.equal(h.total(), 0, "nothing is added to the rewards");
+  assert.equal(h.rolls(), 0, "no carve is rolled");
 });

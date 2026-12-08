@@ -57,8 +57,11 @@ const TRIANGLE = 0x1000;
 /** × as the blob writes it (UTF-8), read back a byte a character. */
 const TIMES = Buffer.from("\u00d7", "utf8").toString("latin1");
 
-function farm(boxRoom = Infinity) {
-  const blob = linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...harvestObjects()], BLOB, EXTERNS);
+function farm(boxRoom = Infinity, externs: Record<string, number> = {}) {
+  const blob = linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...harvestObjects()], BLOB, {
+    ...EXTERNS,
+    ...externs,
+  });
   const cpu = new Cpu();
   cpu.write(BLOB, blob.image);
   const hooks = assembleHooks(
@@ -452,4 +455,34 @@ test("a partially harvested plot is not replanted until it is empty", () => {
   f.prompt(TRIANGLE);
   assert.equal(f.seed(0), 0, "still has 1 item left, so not replanted");
   assert.equal(f.box.get(140), 2);
+});
+
+test("without the box's count, an emptied plot isn't replanted", () => {
+  const f = farm(Infinity, { rf_box_count: 0 });
+  f.levels(1, 0, 0, 0, 0);
+  f.seed(0, 140);
+  f.pad();
+  f.seed(0, 0);
+  f.plot(0, [[140, 1]]);
+  f.cpu.native.set(0, () => {
+    throw new Error("called 0");
+  });
+  f.prompt(TRIANGLE);
+  assert.equal(f.seed(0), 0, "the plot stays empty");
+  assert.equal(f.box.get(140), 1, "the seed isn't taken");
+});
+
+test("without the box's take, an emptied plot isn't replanted", () => {
+  const f = farm(Infinity, { rf_box_take: 0 });
+  f.levels(1, 0, 0, 0, 0);
+  f.seed(0, 140);
+  f.pad();
+  f.seed(0, 0);
+  f.plot(0, [[140, 1]]);
+  f.cpu.native.set(0, () => {
+    throw new Error("called 0");
+  });
+  f.prompt(TRIANGLE);
+  assert.equal(f.seed(0), 0, "the plot stays empty");
+  assert.equal(f.box.get(140), 1, "the seed isn't taken");
 });

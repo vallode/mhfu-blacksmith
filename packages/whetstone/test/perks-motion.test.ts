@@ -91,11 +91,11 @@ function speciesTable() {
 }
 
 /** The blob and its hooks, the spot array and the hunter set up. */
-function world() {
+function world(extra: Record<string, number> = {}) {
   const blob = linkBlob(
     [...decodeObjects(RUNTIME_OBJECTS), ...perksObjects()],
     BLOB,
-    EXTERNS,
+    { ...EXTERNS, ...extra },
     Infinity,
     { rf_perks_motion_species: speciesTable() },
   );
@@ -394,4 +394,20 @@ test("Sprinter puts its step back after the run code loads again", () => {
   assert.equal(w.runA(), RUN_STEP_ON);
   assert.equal(w.runB(), RUN_STEP_ON);
   assert.equal(w.invalidations(), 2);
+});
+
+test("Sprinter with no first run word writes nothing and raises no rate", () => {
+  const w = world({ rf_perks_motion_run_a: 0 });
+  w.own("Sprinter");
+  w.cpu.setU32(0, 0x12345678);
+  w.cpu.native.set(0, () => {
+    throw new Error("called 0");
+  });
+  w.action(31);
+  w.frame();
+  assert.equal(w.cpu.u32(0), 0x12345678, "nothing written through 0");
+  assert.equal(w.runB(), RUN_STEP_OFF, "the other word stays");
+  assert.equal(w.invalidations(), 0, "no cache dropped");
+  assert.equal(w.rateA(), 2.0, "no rate raised");
+  assert.equal(w.rateB(), 2.0);
 });

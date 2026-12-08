@@ -2,7 +2,8 @@
  * The ad hoc server as a Node process: a PRO ad hoc server on TCP 27312 and
  * an aemu_postoffice relay on TCP 27313, which is what PPSSPP 1.20 and later
  * talk to with relay mode on. Both feed one Hub (hub.ts). Its counters are
- * served as JSON on 127.0.0.1:8888/stats.
+ * served as JSON on 127.0.0.1:8888/stats, and how many hunters are where, for
+ * anyone, on TCP 27314/status (the Discord bot reads it).
  *
  *   pnpm --filter adhoc-server start
  *
@@ -15,6 +16,7 @@
  *   PO_PORT           aemu_postoffice relay port (default 27313)
  *   STATS_HOST        stats address (default 127.0.0.1)
  *   STATS_PORT        stats port (default 8888; 0 turns it off)
+ *   STATUS_PORT       public status port, on HOST (default 27314; 0 turns it off)
  *   FLUSH_MS          batch what a connection is sent for this many ms (default 10; 0: each at once)
  *   INTEREST_NEAREST  village ghost interest: full rate from the nearest N peers (default 0: off)
  *   INTEREST_FAR_MS   ... and a packet every this many ms from the others (default 500)
@@ -37,6 +39,8 @@ export interface ServerOptions extends HubOptions {
   statsHost: string;
   /** Undefined: no stats; 0: any free port. */
   statsPort?: number;
+  /** The public status page's port, on `host`. Undefined: none; 0: any free port. */
+  statusPort?: number;
   /** What's running, for the stats: a release's commit. */
   release?: string;
 }
@@ -46,6 +50,7 @@ export interface Server {
   ctlPort: number;
   poPort: number;
   statsPort: number;
+  statusPort: number;
   close(): Promise<void>;
 }
 
@@ -118,15 +123,35 @@ export async function startServer(options: ServerOptions): Promise<Server> {
     statsPort = await listen(stats, options.statsPort, options.statsHost);
   }
 
+  // Anyone may ask, so it says little and holds few connections, briefly.
+  let status: http.Server | undefined;
+  let statusPort = 0;
+  if (options.statusPort !== undefined) {
+    status = http.createServer((req, res) => {
+      res.shouldKeepAlive = false;
+      if (req.method !== "GET" || req.url !== "/status") {
+        res.writeHead(404).end();
+        return;
+      }
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify(hub.counts()));
+    });
+    status.maxConnections = 64;
+    status.setTimeout(5000, (socket) => socket.destroy());
+    statusPort = await listen(status, options.statusPort, options.host);
+  }
+
   return {
     hub,
     ctlPort,
     poPort,
     statsPort,
+    statusPort,
     async close() {
       for (const socket of sockets) socket.destroy();
+      status?.closeAllConnections();
       await Promise.all(
-        [ctl, po, stats].map(
+        [ctl, po, stats, status].map(
           (s) => new Promise<void>((resolve) => (s ? s.close(() => resolve()) : resolve())),
         ),
       );
@@ -143,6 +168,7 @@ function fromEnv(): ServerOptions {
     poPort: Number(env.PO_PORT ?? 27313),
     statsHost: env.STATS_HOST ?? "127.0.0.1",
     statsPort: env.STATS_PORT === "0" ? undefined : Number(env.STATS_PORT ?? 8888),
+    statusPort: env.STATUS_PORT === "0" ? undefined : Number(env.STATUS_PORT ?? 27314),
     // deploy/receive.sh puts each release in a directory named after its commit.
     release: basename(dirname(realpathSync(process.argv[1]!))),
     flushMs: Number(env.FLUSH_MS ?? 10),
@@ -161,7 +187,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.ar
   const server = await startServer(options);
   console.log(
     `ad hoc server on ${options.host}: control ${server.ctlPort}, relay ${server.poPort}` +
-      (server.statsPort ? `; stats on http://${options.statsHost}:${server.statsPort}/stats` : ""),
+      (server.statsPort ? `; stats on http://${options.statsHost}:${server.statsPort}/stats` : "") +
+      (server.statusPort ? `; status on port ${server.statusPort}` : ""),
   );
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
     process.on(signal, () => void server.close().then(() => process.exit(0)));

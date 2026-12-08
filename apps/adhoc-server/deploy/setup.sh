@@ -15,7 +15,7 @@
 # (adhoc runs the server and owns nothing; deploy receives releases and can
 # only run receive.sh, and restart the service through sudo), installs the
 # systemd unit, lets deploy log in if sshd has an AllowUsers list, and opens
-# 27312 and 27313 in ufw if ufw is on.
+# 27312 to 27314 in ufw if ufw is on.
 set -eu
 
 KEY="${1:-}"
@@ -100,6 +100,7 @@ if [ -e /opt/adhoc-server/current ]; then systemctl restart adhoc-server; fi
 if command -v ufw > /dev/null && ufw status | grep -q "Status: active"; then
   ufw allow 27312/tcp
   ufw allow 27313/tcp
+  ufw allow 27314/tcp
 fi
 
 echo

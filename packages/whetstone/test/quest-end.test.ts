@@ -172,6 +172,13 @@ const externsOf = (elf: Buffer) => {
   return findQuestEndExterns(elf, { segment, pad: AT.pad } as unknown as HookSites, menus);
 };
 
+test("the quest START menu's Combine is its table's second label ID", () => {
+  const elf = eboot(STEPS);
+  const menus = findMenuSites(elf, codeSegment(elf)!);
+  assert.ok(typeof menus !== "string");
+  assert.equal(menus[0]!.combine, MENU_IDS[1]);
+});
+
 test("the quest end steps are found, with Abandon Quest and what the prompt is drawn with, on EU and JP", () => {
   for (const steps of [STEPS, JP_STEPS]) {
     assert.deepEqual(externsOf(eboot(steps)), {
