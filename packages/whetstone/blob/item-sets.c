@@ -83,12 +83,12 @@ extern const u8 rf_print[]; /* print(printer, x, y, format, ...) */
 
 #define NAME_CHARS 12
 
-/* The game's sounds, as the Item Box's: a cursor move, a choice, back, refused, items moved. */
+/* The game's sounds, as the Item Box's and Send All's: move, choose, back, refused, moved. */
 #define SOUND_MOVE 9
 #define SOUND_CHOOSE 0x13
 #define SOUND_BACK 0x14
 #define SOUND_REFUSED 0x15
-#define SOUND_MOVED 0x88
+#define SOUND_MOVED 25
 
 #define SETS RF_ITEM_SETS
 #define SLOTS RF_POUCH_SLOTS
@@ -111,7 +111,7 @@ static u8 lacking[SETS][SLOTS];
 static u8 lacks[SETS];
 static u32 stale; /* the box, the pouch or a set changed since `lacking` */
 static const char *message;
-static char message_line[RF_ITEM_SET_NAME + 32];
+static char message_line[RF_ITEM_SET_NAME + 40];
 static u16 keyboard_title[24]; /* UCS-2, as the keyboard reads and writes */
 static u16 keyboard_text[NAME_CHARS + 1];
 static u16 keyboard_out[NAME_CHARS + 1];
@@ -159,11 +159,11 @@ static char *name_of(char *p, u32 set) {
   return number(copy(p, "Set "), set + 1);
 }
 
-/* The set's name, then `text` on the next line, into the message line. */
-static void say(u32 set, const char *text) {
-  char *p = name_of(message_line, set);
+/* The set's name, then `text` on the next line, in `colour`, into the message line. */
+static void say(u32 set, const char *colour, const char *text) {
+  char *p = name_of(copy(message_line, colour), set);
   *p++ = '\n';
-  *copy(p, text) = 0;
+  *copy(copy(p, text), "~C00") = 0;
   message = message_line;
 }
 
@@ -269,13 +269,13 @@ static void load(u32 set) {
   shown = set + 1;
   stale = 1;
   if (kept) {
-    say(set, "Some items stay.");
+    say(set, "~C02", "Some items stay.");
   } else if (missing) {
     char line[24];
     *copy(number(copy(line, "Loaded, "), missing), " short.") = 0;
-    say(set, line);
+    say(set, "~C02", line);
   } else {
-    say(set, "Loaded.");
+    say(set, "~C03", "Loaded.");
   }
   sound(SOUND_MOVED);
 }
@@ -289,7 +289,7 @@ static void save_pouch(u32 set) {
   }
   shown = 0;
   stale = 1;
-  say(set, "Registered.");
+  say(set, "~C03", "Registered.");
   sound(SOUND_MOVED);
 }
 
@@ -297,7 +297,7 @@ static void delete_set(u32 set) {
   for (u32 k = 0; k < SLOTS; k++) set_items(set)[k] = 0, set_amounts(set)[k] = 0;
   shown = 0;
   stale = 1;
-  say(set, "Deleted.");
+  say(set, "~C03", "Deleted.");
   set_name(set)[0] = 0;
   sound(SOUND_MOVED);
 }
@@ -325,7 +325,7 @@ static void naming(void) {
   view = LIST;
   if (!keyboard_changed()) return;
   from_ucs2(set_name(cursor), RF_ITEM_SET_NAME, keyboard_out, NAME_CHARS);
-  say(cursor, "Named.");
+  say(cursor, "~C03", "Named.");
   sound(SOUND_MOVED);
 }
 
@@ -518,7 +518,7 @@ static u32 run(u8 *q, u32 b) {
     if (has) {
       load(cursor);
     } else if (pouch_empty()) {
-      message = "The pouch is empty.";
+      message = "~C02The pouch is empty.~C00";
       sound(SOUND_REFUSED);
     } else {
       view = ASK_REGISTER;
@@ -527,7 +527,7 @@ static u32 run(u8 *q, u32 b) {
     }
   } else if (b & BUTTON_TRIANGLE) {
     if (pouch_empty()) {
-      message = "The pouch is empty.";
+      message = "~C02The pouch is empty.~C00";
       sound(SOUND_REFUSED);
     } else if (has) {
       view = ASK_REGISTER;
@@ -694,7 +694,9 @@ static void draw(u8 *q) {
   }
 
   /* The highlighted set's items, in two columns, short ones (after a load) in red. */
-  *copy(name_of(copy(items_title, "~C05"), cursor), "~C00") = 0;
+  char *it = name_of(copy(items_title, "~C05"), cursor);
+  if (shown == cursor + 1) it = copy(it, " ~C03(Loaded)");
+  *copy(it, "~C00") = 0;
   ((void (*)(u8 *, const rf_rect *, const char *, u32))rf_window)(hud, &items_rect, items_title,
                                                                   ALPHA);
   const u16 *items = set_items(cursor);
