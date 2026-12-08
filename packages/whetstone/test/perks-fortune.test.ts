@@ -103,11 +103,25 @@ function list3(cpu: Cpu, address: number, entries: readonly (readonly [number, n
 }
 
 /** The blob on the fortune calls, with a game that records the lists it is given. */
-function fortune({ found = 1, hoardItem = 101 } = {}) {
+function fortune({
+  found = 1,
+  hoardItem = 101,
+  carvePointers = CARVE_POINTERS,
+  capPointers = CAP_POINTERS,
+  capIndex = CAP_INDEX,
+  questGlobal = QUEST_GLOBAL,
+} = {}) {
   const blob = linkBlob(
     [...decodeObjects(RUNTIME_OBJECTS), ...perksObjects()],
     BLOB,
-    { ...EXTERNS, rf_perks_fortune: found },
+    {
+      ...EXTERNS,
+      rf_perks_fortune: found,
+      rf_perks_fortune_carve_pointers: carvePointers,
+      rf_perks_fortune_cap_pointers: capPointers,
+      rf_perks_fortune_cap_index: capIndex,
+      rf_perks_fortune_quest: questGlobal,
+    },
     Infinity,
     { rf_perks_fortune_carve_species: speciesTable() },
   );
@@ -374,4 +388,52 @@ test("Hoard rolls the main table with Fortune's bias", () => {
   f.rewards();
   assert.deepEqual(f.pickerSeen().slice(0, 9), [16, 100, 1, 4, 101, 1, 40, 102, 1]);
   assert.deepEqual(f.main(), [16, 2, 40]);
+});
+
+test("Fortune reads no carve pointer table when its own wasn't found", () => {
+  const f = fortune({ carvePointers: 0 });
+  // The broken object reads its pointer table from address 0; there, the list.
+  f.cpu.setU32(100 * 4, CARVE_LIST);
+  f.own("Rathalos Fortune");
+  f.carve();
+  assert.deepEqual(f.carveSeen(), [45, 26, 8, 2, 15], "the game's roll sees the list as it was");
+});
+
+test("Fortune reads no capture pointer table when its own wasn't found", () => {
+  const f = fortune({ capPointers: 0 });
+  // The broken object walks address 0 as the pointer table: its first entry is the list.
+  f.cpu.setU32(0, CAP_LIST);
+  f.cpu.setU16(CAP_INDEX + 2, 0); // its first index entry names pointer 0
+  f.own("Rathalos Fortune");
+  f.cap();
+  assert.deepEqual(
+    f.pickerSeen().slice(0, 12),
+    [36, 10, 1, 52, 11, 2, 10, 12, 1, 2, 13, 1],
+    "the game's roll sees the list as it was",
+  );
+});
+
+test("Fortune reads no capture index when its own wasn't found", () => {
+  const f = fortune({ capIndex: 0 });
+  // The broken object reads the index entry from address 0: Rathalos, naming pointer 5.
+  f.cpu.setU8(0, 11);
+  f.cpu.setU16(2, 5);
+  f.cpu.setU8(14, 0xff);
+  f.own("Rathalos Fortune");
+  f.cap();
+  assert.deepEqual(
+    f.pickerSeen().slice(0, 12),
+    [36, 10, 1, 52, 11, 2, 10, 12, 1, 2, 13, 1],
+    "the game's roll sees the list as it was",
+  );
+});
+
+test("Fortune's quest frame reads no quest global when its own wasn't found", () => {
+  const f = fortune({ questGlobal: 0 });
+  // The broken object reads the quest object from address 0.
+  f.cpu.setU32(0, QUEST);
+  f.own("Rathalos Fortune");
+  f.cpu.setU16(QUEST + 0x29c + 11 * 2, 1); // Rathalos slain
+  f.frame();
+  assert.deepEqual(f.main(), [16, 2, 40], "the quest's rewards are left alone");
 });
