@@ -317,7 +317,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     key: "camera.photoMode",
     section: "Camera",
     label: "Photo mode",
-    help: "In a quest, hold L and R and press START: the game freezes, the HUD goes and the camera is yours. START again to play on.",
+    help: "In a quest or in town, hold L and R and press START: the game freezes, the HUD goes and the camera is yours. START again to play on.",
     points: [
       "Stick moves it, D-pad turns it, L and R zoom",
       "△ × up and down, □ ○ nearer and further",
