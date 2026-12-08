@@ -48,6 +48,7 @@ import type { HookCall, HookSites } from "./game-hooks.js";
 import { findTextExterns } from "./hud-text.js";
 import { findSpriteExterns } from "./monster-hp.js";
 import { prepareAcclimation } from "./perks-acclimation.js";
+import { MITHRIDATISM_OFF, prepareMithridatism } from "./perks-mithridatism.js";
 import { prepareClimate } from "./perks-climate.js";
 import { findUnique, hiLo, jalsTo, jumpTarget, masked, maskImmediates, word } from "./mips.js";
 import { prepareCarvesRewards } from "./perks-carves-rewards.js";
@@ -223,6 +224,8 @@ export interface Perks {
   tacticianMoves: HookCall[];
   /** The Acclimation perks' calls (`rf_perks_acclimation_site`). */
   acclimation: HookCall[];
+  /** Mithridatism's calls (`rf_perks_mithridatism_site`). */
+  mithridatism: HookCall[];
   /** Quick Trapper's call (the trap tool's has_skill, `rf_perks_tactician_gear_site`). */
   tacticianGear: HookCall[];
   /** The Lores', the guides' and Forager's calls (`rf_perks_motion_site`). */
@@ -496,6 +499,16 @@ export function preparePerks(
     Object.assign(externs, acclimation.externs);
   }
 
+  // Mithridatism: Poison Negated in the Swamp.
+  const mithridatism = prepareMithridatism(vanillaEboot, gameTask, gameSub, sites, hasSkill);
+  const mithridatismCalls = typeof mithridatism === "string" ? [] : mithridatism.calls;
+  if (typeof mithridatism === "string") {
+    notes.push(`Mithridatism isn't in: ${mithridatism}.`);
+    Object.assign(externs, MITHRIDATISM_OFF);
+  } else {
+    Object.assign(externs, mithridatism.externs);
+  }
+
   // Weighted Knives, Remote Detonation and Quick Trapper.
   const gear = prepareTacticianGear(vanillaEboot, gameTask, gameSub, hasSkill, segment);
   const tacticianGear = typeof gear === "string" ? [] : gear.calls;
@@ -638,6 +651,7 @@ export function preparePerks(
     tacticianItems: { calls: items.calls, sites: items.sites },
     tacticianMoves,
     acclimation: acclimationCalls,
+    mithridatism: mithridatismCalls,
     tacticianGear,
     motion: motionCalls,
     starter: typeof starter === "string" ? [] : starter.calls,
