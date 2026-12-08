@@ -11,12 +11,14 @@
  *   save and Exit game dialogs, called every frame. It keeps its step at
  *   `hunter+0x1114`, the last tick it ran at `+0x1118` and a byte at
  *   `+0x111C`; `begin(hunter)` (EU 0x09AB13A8, the word before) zeroes the
- *   step, sets the byte and the tick to -1.
+ *   step, sets the byte and the tick to -1. Step 3 does nothing while the byte
+ *   is set, and the bed's action zeroes it before every poll.
  * - Step 0 opens the game's save prompt (the message 0x19 dialog, EU global
  *   0x09A44C60), step 1 waits for its answer and, on Yes, saves (the dialog
  *   does it), then step 3 asks Exit game. The poll reads nothing else of the
- *   hunter in steps 0 to 3. It gives 1 to get up and 2 for Exit game, which
- *   the bed's action answers with `exit(town)` (EU 0x09A7B870, the town
+ *   hunter in steps 0 to 3. Yes to Exit game with nothing saved goes to step
+ *   4, which asks again and can reopen the save prompt. It gives 1 to get up
+ *   and 2 for Exit game, which the bed's action answers with `exit(town)` (EU 0x09A7B870, the town
  *   object from the global at 0x09B22D70).
  */
 import { decodeObjects } from "../blob/link.js";
