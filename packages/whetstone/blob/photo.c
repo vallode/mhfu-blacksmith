@@ -75,6 +75,7 @@ extern const void *const rf_photo_town[TOWN_CALLS];
 #define PAUSE RF_SAVE_PAUSE
 #define PAUSED RF_PAUSED
 #define PHOTO RF_STOPPED
+#define UNPAUSING 4
 
 /* The HUD object hook 0 passes: the quest's START menu is open. */
 #define MENU_OPEN 0x52d
@@ -301,8 +302,9 @@ static void end(u8 *r, u8 *p) {
   if (save[PAUSE] == PHOTO) {
     save[PAUSE] = PAUSED;
     ((void (*)(u8 *))rf_unpause)(save);
-    if (in_town) save[PAUSE] = 0;
   }
+  /* Only game_task turns unpause's 4 into 0. */
+  if (in_town && save[PAUSE] == UNPAUSING) save[PAUSE] = 0;
 }
 
 static void fly(u8 *ctrl, u32 buttons) {

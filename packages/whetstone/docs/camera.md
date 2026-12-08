@@ -256,9 +256,7 @@ entering stops the quest's clock, hides the HUD and doesn't dim; the stick orbit
 resets; START ends with the eye back to the bit and the HUD back, and the
 menu stays shut; the game's own pause still dims. Not yet played by hand,
 with a monster in view, mid-attack, or on JP (it builds; its code is found
-by the same signatures). Town was tried on EU in headless PPSSPP
-(2026-12-08): the village and the House stop, the camera flies, START and the
-village START menu's row both work.
+by the same signatures).
 
 What the game does (EU addresses):
 
@@ -335,3 +333,9 @@ state (its first word) is 0 while the hunter walks about (12 in the START
 menu): photo mode starts only then. It still calls `pause`, for the sound and
 for the refusal online, and on leaving writes 0 over `unpause`'s 4, which only
 `game_task` clears.
+
+The village's online ghosts ([Village ghosts](multiplayer.md#village-ghosts)) stand still too:
+`blob/village-ghosts.c` drops their packets and holds their places and poses.
+Their crowd is drawn from the local hunter's draw, so while photo mode is on it
+widens that model's cull radius (`+0xC` of the unit's `+0x50`) for the hunter
+to be drawn wherever the camera is.

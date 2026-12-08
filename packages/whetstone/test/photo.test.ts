@@ -594,6 +594,15 @@ test("photo mode ends if the town's update stops, and a quest's skips nothing th
   assert.deepEqual(g.calls, ["pause", "unpause"]);
   assert.equal(g.cpu.u8(PAUSE), 0);
 
+  // The game unpausing by itself there: its 4 goes too, or photo mode couldn't start again.
+  const u = game();
+  u.town();
+  u.town(L | R | START);
+  u.cpu.setU8(PAUSE, 4);
+  u.town();
+  assert.deepEqual(u.calls, ["pause"]);
+  assert.equal(u.cpu.u8(PAUSE), 0);
+
   // Started in a quest, the same calls run (they're only the town's to skip).
   const h = game();
   h.frame();
