@@ -113,7 +113,7 @@ static void set(u32 choice) {
 static const char *const names[2] = {"OFF", "ON"};
 static const struct rf_setting setting = {
     "Sharpness edge",
-    "The edge of the quest's\nblade shows how much of\nyour sharpness colour is\nleft.",
+    "The edge of the quest's\nblade shows how much of\nyour sharpness color is\nleft.",
     names,
     2,
     chosen,

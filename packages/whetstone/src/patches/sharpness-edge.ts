@@ -62,7 +62,7 @@ export function findSharpnessEdge(
   const level = findSharpnessLevel(vanillaEboot, sites.segment);
   if (level === null) return "this EBOOT's sharpness code doesn't match";
   const colours = findSharpnessColours(vanillaEboot, sites.segment);
-  if (colours === null) return "this EBOOT's sharpness colours don't match";
+  if (colours === null) return "this EBOOT's sharpness colors don't match";
   const draws = findTextExterns(vanillaEboot, sites);
   if (typeof draws === "string") return draws;
   const blade = findBlade(vanillaEboot, sites);
@@ -86,7 +86,7 @@ export function sharpnessEdgeReport(on: boolean): Report {
     title: "Sharpness edge",
     summary: `Sharpness edge: ${on ? "on" : "off"} (switch it in game)`,
     notes: [
-      "In a quest, the blade's edge shows how much of the current sharpness colour is left. It drains from the tip as you hit, and starts full again in the colour below.",
+      "In a quest, the blade's edge shows how much of the current sharpness color is left. It drains from the tip as you hit, and starts full again in the color below.",
       `It starts ${on ? "on" : "off"}; START → Whetstone → Sharpness edge switches it.`,
     ],
     lines: [],

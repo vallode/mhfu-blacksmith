@@ -666,7 +666,7 @@ const NOTES: Record<ButtonSet, { name: string; note: string }> = {
   },
   playstation: {
     name: "PlayStation",
-    note: "The PSP's button icons are drawn as a modern PlayStation controller's: coloured × ○ □ △ shapes, L1 and R1, Options (≡) for START and the touchpad for SELECT.",
+    note: "The PSP's button icons are drawn as a modern PlayStation controller's: colored × ○ □ △ shapes, L1 and R1, Options (≡) for START and the touchpad for SELECT.",
   },
   keyboard: {
     name: "Keyboard",
