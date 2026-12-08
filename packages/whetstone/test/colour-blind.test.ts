@@ -165,14 +165,14 @@ const find = (elf: Buffer, setting = COLOUR_BLIND_MODES[0]!) =>
 
 test("an EBOOT whose colours or text code aren't the game's is left out", () => {
   const items = eboot((elf) => elf.writeUInt8(1, CODE + AT.items - VADDR));
-  assert.match(String(find(items)), /items colours don't match/);
+  assert.match(String(find(items)), /items colors don't match/);
   // Twice: which one the game reads isn't known.
   const twice = eboot((elf) =>
     Buffer.from(TABLES.glow.bytes, "hex").copy(elf, CODE + AT.glow + 0x40 - VADDR),
   );
-  assert.match(String(find(twice)), /glow colours don't match/);
+  assert.match(String(find(twice)), /glow colors don't match/);
   const setter = eboot((elf) => elf.writeUInt32LE(0, CODE + AT.textColour - VADDR));
-  assert.match(String(find(setter)), /text colours don't match/);
+  assert.match(String(find(setter)), /text colors don't match/);
 });
 
 test("without the game's sharpness routine there's no letter, and the report says so", () => {

@@ -211,7 +211,7 @@ export function houseQuestReport(problem: string | null): Report {
   return {
     title: "House on a quest",
     notes: [
-      "The hunter can enter the house (and Felyne Kitchen) and come back out to Pokke Village while a quest is under contract, to change equipment, manage items or eat without cancelling the quest.",
+      "The hunter can enter the house (and Felyne Kitchen) and come back out to Pokke Village while a quest is under contract, to change equipment, manage items or eat without canceling the quest.",
     ],
     lines: [],
     summary: "House on a quest: enter the house and kitchen while a quest is contracted",

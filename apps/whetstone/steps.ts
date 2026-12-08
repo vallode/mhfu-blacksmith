@@ -97,7 +97,7 @@ const optionSteps: Step[] = [
     tint: "var(--color-gem-slate)",
     sections: ["Boot", "Buttons", "Accessibility"],
     intro:
-      "A faster start, the buttons the game draws, and light sensitivity and colour-blind modes.",
+      "A faster start, the buttons the game draws, and light sensitivity and color-blind modes.",
   },
 ];
 

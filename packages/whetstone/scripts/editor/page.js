@@ -1985,7 +1985,7 @@ const PACT_PERKS = [
   "Lucky Star",
   "Four-Leaf",
   "Second Wind",
-  "Fate's Favour",
+  "Fate's Favor",
   "Heavy Haul",
   "Deep Pockets",
   "Armory",

@@ -197,7 +197,7 @@ game's otherwise). The finder matches the EU, US and FUC discs.
 `hunter.hideHelmet`: the hunter is drawn with their hair in place of their
 helmet. The helmet stays equipped, its defense and skills with it; only
 the model changes. The option picks how a disc starts, and the START
-menu's Whetstone window switches it (Helmet: Shown, Hidden), kept in
+menu's Whetstone window switches it (Hide helmet: Off, On), kept in
 Whetstone's save data (`helmet`). In town the hunter is rebuilt as soon as
 it's switched; in a quest it changes the next time the hunter is built,
 back in town. It hides every hunter's helmet, and a hood or other head
@@ -255,8 +255,8 @@ flag, since the hunter is built again back in town.
 `hunter.leftHanded`: the hunter is drawn mirrored, left to right, in town and
 in a quest, so a sword or a shield is held in the other hand. Only how it looks changes:
 attacks, hits and the controls are as before. The option picks how a disc
-starts, and the START menu's Whetstone window switches it (Hunter hand: Right,
-Left), kept in Whetstone's save data (`left_handed`). It's blob code in
+starts, and the START menu's Whetstone window switches it (Left-handed: Off,
+On), kept in Whetstone's save data (`left_handed`). It's blob code in
 `blob/silhouette.c`, which holds the hunter's place in the scene for the
 [silhouette](hud.md#hunter-silhouette) too, so it goes in with the START menu
 entry whichever of the two is on.
