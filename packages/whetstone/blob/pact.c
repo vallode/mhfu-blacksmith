@@ -33,6 +33,9 @@ extern u8 *const rf_printer[];  /* the global holding the text printer */
 extern const u8 rf_print[];     /* print(printer, x, y, format, ...): reads ~C and ~B codes */
 extern const u8 rf_sound[];     /* sound(object, 0, id, 0, 0, 0, 0, 0, [sp] 0): the menus' sounds */
 extern u8 *const rf_sound_object[];
+extern const u8 rf_pact_combine_id[]; /* the quest START menu's Combine's label ID */
+__attribute__((weak)) u32 rf_menu_settings(void);
+#define GREYED 0xa /* a menu row's colour byte */
 extern const u8 rf_reward_confirm[]; /* the button that chooses on this disc (× EU, ○ JP) */
 /* Weak: left out on a disc whose HUD sprite code isn't found, and then cards fall back to window(). */
 __attribute__((weak)) extern const u8 rf_hud_sprite[];  /* sprite(hud, x, y, w, h, index): stretched 0x8001 sprite */
@@ -402,6 +405,7 @@ enum {
 #define NEEDS_AMMO 0x80000  /* shots in the pouch, and the hunter's copy of it found, a stack of two or more */
 #define NEEDS_SHOTS 0x100000 /* a weapon with rapid fire, or Crag or Clust S in the pouch */
 #define NEEDS_COMRADE 0x200000 /* a Felyne Comrade along, its unit in slot 1, 2 or 3 */
+#define NEEDS_MENU 0x400000    /* the START menu's calls (menu.c goes in with them): No combines */
 /*
  * The jackpot: about one window in JACKPOT_ODDS, on a quest with a large
  * monster, its last pact is one of the jackpots, which pay far more than
@@ -446,7 +450,7 @@ static const struct {
     {"Frenzied: rage comes at once", 3, 15, NEEDS_RAGE},
     {"No Flash: a flash bomb fails", 2, 16, NEEDS_LARGE | NEEDS_FLASH},
     {"No Traps: a trap fails", 2, 17, NEEDS_LARGE | NEEDS_TRAPS},
-    {"No combines: only what's crafted", 2, 14, 0},
+    {"No combines: only what's crafted", 2, 14, NEEDS_MENU},
     {"Light pack: half the ammo", 2, 18, NEEDS_AMMO},
     {"Jammed: a shot less a clip", 2, 18, NEEDS_CLIP},
     {"No rapid fire, Crag or Clust", 2, 18, NEEDS_SHOTS},
@@ -1654,6 +1658,7 @@ static void new_quest(u8 *q, u8 *header) {
   }
   if (find_break(q)) kinds |= NEEDS_BREAK;
   if (comrade_along()) kinds |= NEEDS_COMRADE;
+  if (rf_menu_settings) kinds |= NEEDS_MENU;
   rewards_main = main_table(q);
   const u32 draws = rewards_main ? rewards_main[TABLE_DRAWS] : MAX_DRAWS;
   /* None on a gathering quest, which pays for what was gathered. */
@@ -2370,27 +2375,10 @@ static void fumbles(u8 *q, u8 *hunter) {
   take_one(q, hunter, pick);
 }
 
-/*
- * No combines: the START menu's Combine (entry 1 of the quest menu, the only
- * way to combine in a quest) is sent back to the list as it opens.
- */
-#define SOUND_REFUSED 21
-static void sound(u32 id);
-#define MENU_OPEN 0x52d
-#define MENU_STATE 0x57c
-#define MENU_CURSOR 0x57d
-#define MENU_COMBINE 1
-static void refuse_combine(u8 *q) {
-  if (!q[MENU_OPEN] || q[MENU_STATE] != 1 || q[MENU_CURSOR] != MENU_COMBINE) return;
-  q[MENU_STATE] = 0;
-  sound(SOUND_REFUSED);
-}
-
 static void watch_items(u8 *q, u8 *hunter);
 
 /* The gathering pacts and the item pacts, every quest frame once the others have had their say (Glass's and Frail's caps). */
 static void keep_gathering(u8 *q) {
-  if (no_combine) refuse_combine(q);
   u8 *hunter = *(u8 **)(q + HUD_HUNTER);
   if (!valid(hunter)) hunter = 0;
   const int under_way = !q[Q_STATE];
@@ -3190,6 +3178,7 @@ static int calm_ui(void) { return rf_light_sensitivity_on && rf_light_sensitivit
 #define SOUND_CHOOSE 0x13
 #define SOUND_BACK 0x14
 #define SOUND_SEAL 25
+#define SOUND_REFUSED 21
 
 /*
  * Sealing, in frames: a gleam crosses a taken card every STAGGER, each taking
@@ -3791,6 +3780,27 @@ static void pad(u8 *ctrl) {
 #define TEST_JACKPOTS 10
 #define TEST_POINTS 1000000
 
+/*
+ * No combines: the quest START menu's Combine, the only way to combine in a
+ * quest, is greyed, and the game refuses it. Open already when the pact is
+ * sealed, it closes the menu.
+ */
+#define MENU_COMBINE 1
+static void menu_hook(u8 *arg) {
+  struct rf_menu *m = (struct rf_menu *)arg;
+  if (!no_combine || m->handled) return;
+  if (m->site == RF_MENU_QUEST * 4 + RF_MENU_LABEL) {
+    if (m->args[1] == (u32)rf_pact_combine_id) *m->s0 = GREYED;
+  } else if (m->site == RF_MENU_QUEST * 4 + RF_MENU_SELECT && (m->args[1] & 0xff) == MENU_COMBINE) {
+    m->result = 1; /* refused, with the game's buzz */
+    m->handled = 1;
+  } else if (m->site == RF_MENU_QUEST * 4 + RF_MENU_RUN && (m->args[1] & 0xff) == MENU_COMBINE) {
+    sound(SOUND_REFUSED);
+    m->result = RF_BUTTON_START; /* closes the menu */
+    m->handled = 1;
+  }
+}
+
 void rf_pact_init(u32 reason, u8 *s) {
   (void)reason;
   save = s;
@@ -3808,5 +3818,6 @@ void rf_pact_init(u32 reason, u8 *s) {
   rf_on(RF_HOOK_QUEST_FRAME, quest_frame);
   rf_on(RF_HOOK_HUD, hud_hook);
   rf_on(RF_HOOK_REWARDS, rewards);
+  rf_on(RF_HOOK_MENU, menu_hook);
   rf_add_booster(boost);
 }
