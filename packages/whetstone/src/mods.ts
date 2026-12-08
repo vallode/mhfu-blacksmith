@@ -93,7 +93,21 @@ import { findKeyQuestSites, keyQuestsObjects, keyQuestsReport } from "./patches/
 import { weaponTree } from "./patches/weapon-tree.js";
 import { newGear } from "./patches/new-gear.js";
 import { menuObjects, prepareMenu } from "./patches/menu.js";
-import { keepMonstersInReach, makeMonstersAggressive, readScripts } from "./patches/monster-ai.js";
+import {
+  REACH_FACTOR,
+  keepMonstersInReach,
+  leanTowardsReach,
+  makeMonstersAggressive,
+  matchesAttackData,
+  readScripts,
+} from "./patches/monster-ai.js";
+import { MONSTER_REACH } from "./patches/monster-reach.js";
+import {
+  calmChoiceTable,
+  calmSmallsObjects,
+  findCalmSites,
+  type CalmSites,
+} from "./patches/calm-smalls.js";
 import { hallEquipmentReport, patchHallEquipment } from "./patches/hall-equipment.js";
 import { houseQuestReport, patchHouseQuest } from "./patches/house-quest.js";
 import { findMonsterExterns, monsterHp } from "./patches/monster-hp.js";
@@ -110,7 +124,8 @@ import { patchSaveFolder, saveFolderReport } from "./patches/save-folder.js";
 import { addNodeMap } from "./patches/node-map.js";
 import { paintReport, patchPaintStays } from "./patches/paint.js";
 import { addRareSound } from "./patches/rare-sound.js";
-import { easierLiverOfLegend } from "./patches/liver-of-legend.js";
+import { locateMonsterChunks } from "mhfu-extract/src/monsters/hitzones.js";
+import { bringCephalosCloser, easierLiverOfLegend } from "./patches/liver-of-legend.js";
 import {
   dimsPause,
   findPauseSites,
@@ -356,8 +371,12 @@ export function applyMods(
   // Its odds are data; its shorter pauses go in with the blob, below, which notes them here.
   let aggressionReport: Report | null = null;
   const reach = settings["monsterAi.reach"];
+  // Aggression's choices with small monsters in them, as they'd be without it.
+  let calmChoices: Buffer | null = null;
   if (aggression !== "off" || reach !== "off") {
     const scripts = options.scripts ?? readScripts(game.gameTask, loadEmOverlays(game));
+    // game_task before Aggression: what its small monsters go back to near a large one.
+    const calm = Buffer.from(edits.dataFileNow(game.gameTask.index));
     // After a randomizer's reroll, so it leans whatever odds the choices have by then.
     if (aggression !== "off") {
       aggressionReport = makeMonstersAggressive(aggression, edits, scripts, monsterName);
@@ -368,6 +387,17 @@ export function applyMods(
       const quests = options.quests ?? game.quests.map((q) => q.parsed);
       const large = quests.flatMap((q) => q.largeMonsters.map((m) => m.monsterId));
       reports.push(keepMonstersInReach(reach, edits, scripts, game.gameTask, large, monsterName));
+    }
+    const tableAt = locateMonsterChunks(game.gameTask.ovl)?.offset;
+    if (aggression !== "off" && tableAt !== undefined) {
+      // Reach stays in them: only Aggression's part is undone.
+      const task = scripts.files.find((f) => f.file === game.gameTask);
+      const known = MONSTER_REACH["game_task.ovl"];
+      if (reach !== "off" && task && known && matchesAttackData(task.choices, known)) {
+        leanTowardsReach(task.choices, calm, known, REACH_FACTOR[reach]);
+      }
+      const raised = edits.dataFileNow(game.gameTask.index);
+      calmChoices = calmChoiceTable(scripts.files, game.gameTask, tableAt, calm, raised);
     }
   }
 
@@ -396,6 +426,9 @@ export function applyMods(
   let buttonIconsInGame = false;
   // Whether aggression's shorter pauses went in with the blob, or why not.
   let pausesWhy: string | null = "the code loader didn't go in";
+  // Likewise whether small monsters go back to normal near a large one.
+  let calmSites: CalmSites | null = null;
+  let calmWhy: string | null = "the code loader didn't go in";
   // Why its quicker recoveries didn't go in where the shorter pauses did.
   let tailsWhy: string | null = null;
   // The blob's features and the code loader they go in.
@@ -602,6 +635,31 @@ export function applyMods(
         dung = found;
       }
     }
+    // Small monsters near a large one, without what Aggression and Liver of Legend! added.
+    const liverTableAt = settings["quests.liverOfLegend"]
+      ? locateMonsterChunks(game.gameTask.ovl)?.offset
+      : undefined;
+    // Liver of Legend! goes in at the end; this asks whether its Cephalos will.
+    const cephalos =
+      liverTableAt !== undefined &&
+      bringCephalosCloser(Buffer.from(edits.dataFileNow(game.gameTask.index)), liverTableAt) ===
+        null;
+    if (calmChoices || cephalos) {
+      const found = typeof sites === "string" ? sites : findCalmSites(game.gameTask);
+      if (typeof found === "string") calmWhy = found;
+      else {
+        objects.push(...calmSmallsObjects());
+        // The choice's call and table only with Aggression, the bands only with the Cephalos.
+        const { rf_calm_choose, ...monsters } = found.externs;
+        Object.assign(externs, monsters);
+        if (calmChoices) {
+          externs.rf_calm_choose = rf_calm_choose!;
+          data.rf_calm_choices = calmChoices;
+        }
+        if (cephalos) externs.rf_calm_cephalos = 1;
+        calmSites = { calls: calmChoices ? found.calls : [], externs: found.externs };
+      }
+    }
     if (motionTails) data.rf_motion_tails = encodeMotionTails();
     // Poogie only needs the pad hook, so it doesn't wait on the HUD and reward code matching.
     const hookSites =
@@ -758,6 +816,7 @@ export function applyMods(
         aggressionIdle ||
         scent ||
         dung ||
+        calmSites ||
         luck ||
         keys ||
         camera ||
@@ -929,6 +988,8 @@ export function applyMods(
           ...(withRatio ? ratio!.calls : []),
           ...rewardCalls,
           ...((scent ?? dung)?.calls ?? []),
+          // calm-smalls.c knows its call by its target.
+          ...(calmSites?.calls ?? []),
           // Online play's calls, with the menu: its parts know them by their target.
           ...(lean ? [] : [...onlineParts.values()].flatMap((p) => p.calls ?? [])),
         ];
@@ -1023,6 +1084,7 @@ export function applyMods(
         }
       }
       if (aggressionIdle && loader.applied) pausesWhy = null;
+      if (calmSites && loader.applied) calmWhy = null;
       if (dung)
         reports.push(
           loader.applied
@@ -1150,6 +1212,13 @@ export function applyMods(
   }
 
   if (aggressionReport && aggression !== "off") {
+    if (calmChoices) {
+      aggressionReport.notes.push(
+        calmWhy === null
+          ? "While a large monster is in their area, small monsters that share a large monster's AI choose as without this."
+          : `Small monsters that share a large monster's AI stay this way near one: ${calmWhy}.`,
+      );
+    }
     const frames = AGGRESSION_IDLE_FRAMES[aggression];
     const speed = AGGRESSION_TAIL_SPEED[aggression];
     // Where an elite's own is better, it says so.
@@ -1219,7 +1288,13 @@ export function applyMods(
   }
   if (settings["paint.stays"]) reports.push(paintReport(patchPaintStays(game.gameTask, edits)));
   if (settings["pouch.rareSound"]) reports.push(addRareSound(game, edits));
-  if (settings["quests.liverOfLegend"]) reports.push(easierLiverOfLegend(game, edits));
+  if (settings["quests.liverOfLegend"]) {
+    const report = easierLiverOfLegend(game, edits);
+    reports.push(report);
+    if (calmWhy === null) {
+      report.notes.push("While a large monster is in the area, they swim off as in the game.");
+    }
+  }
   if (settings["hall.equipment"]) {
     reports.push(hallEquipmentReport(patchHallEquipment(game.lobbyTask, edits)));
   }

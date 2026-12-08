@@ -39,6 +39,7 @@ __attribute__((weak)) void rf_pact_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_monsters_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_elite_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_aggression_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_calm_smalls_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_scent_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_dung_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_unknown_quests_init(u32 reason, u8 *save);
@@ -178,6 +179,7 @@ void rf_init(u32 reason, u8 *save, u8 *blob) {
   if (rf_monsters_init) rf_monsters_init(reason, save);
   if (rf_elite_init) rf_elite_init(reason, save);
   if (rf_aggression_init) rf_aggression_init(reason, save);
+  if (rf_calm_smalls_init) rf_calm_smalls_init(reason, save);
   if (rf_scent_init) rf_scent_init(reason, save);
   if (rf_dung_init) rf_dung_init(reason, save);
   if (rf_unknown_quests_init) rf_unknown_quests_init(reason, save);
