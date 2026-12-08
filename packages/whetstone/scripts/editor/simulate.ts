@@ -55,9 +55,9 @@ interface Scenario {
   draw: (q: Quest, n: number) => Offer[];
 }
 const blade = (q: Quest) => q.cpu.setU8(HUNTER + 0x4e9, BLADEMASTER);
-/** A gathering quest on map 11 whose area 1 has six points, each left with 10 finds. */
+/** A delivery on map 11 whose area 1 has six points, each left with 10 finds. */
 function gathering(q: Quest, n: number) {
-  q.setUpQuest(90000 + n, 1, "gathering");
+  q.setUpQuest(90000 + n, 1, "delivery");
   q.cpu.setU8(HEADER + 0x68, 11);
   q.cpu.setU32(HEADER + 0x1c, 0x200);
   q.cpu.setU32(HEADER + 0x24, 0x380);
@@ -100,7 +100,7 @@ export const SCENARIOS: Scenario[] = [
     setUp: blade,
     draw: (q, n) => next(q, n, 1, "delivery"),
   },
-  { id: "gathering", label: "Gathering · six points", setUp: blade, draw: gathering },
+  { id: "gathering", label: "Delivery · six gathering points", setUp: blade, draw: gathering },
 ];
 
 /** A reward's kind, from its card (a jackpot's item carries zenny on top: "Ore x10 +240z"). */
