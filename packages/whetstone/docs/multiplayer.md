@@ -312,7 +312,9 @@ about 5 seconds, each shows the other's ghost running and standing as it does,
 a ghost goes 0.1 seconds after Off, Off then On rejoins, and both reach Hall
 01 together with ghosts on and come back. A ghost walks as its player walks,
 its tag shows its player's name, and it goes when its player goes into the
-House and comes back when they return.
+House and comes back when they return. Walking the hunter about the upper and
+lower village and past the hall and the Training School, the templates stood
+where they were put, on the ground, idling, walking and running throughout.
 
 Before the crowd (when the nearest three were real units), sixteen headless
 instances on one relay, all in the village with ghosts on, held 60 vblanks a
