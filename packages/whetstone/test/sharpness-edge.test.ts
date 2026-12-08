@@ -33,7 +33,10 @@ const MENU = 0x09370000;
 const MENU_ARGS = 0;
 const MENU_GAME = 0x1c;
 
-/** What drawing the blade once fills of the edge: how many pixels in the colour, how many spent. */
+/**
+ * What drawing the blade once fills of the edge: how many pixels in the
+ * colour, how many spent, and every fill in order.
+ */
 function edge(sharpness: number, { max = 350, kind = 5, flags = 0, mode = 2 } = {}) {
   const level = Buffer.alloc(4);
   level.writeUInt32LE(LEVEL);
@@ -65,10 +68,12 @@ function edge(sharpness: number, { max = 350, kind = 5, flags = 0, mode = 2 } = 
   let filled = 0;
   let spent = 0;
   let rgb: number[] = [];
+  const fills: { x: number; y: number; w: number; h: number; rgb: number[] }[] = [];
   // fill(hud, x, y, w, h, r, g, b, alpha): w in a3, h and the colour from t0.
   cpu.native.set(FILL, () => {
     const area = reg(7) * reg(8);
     const colour = [reg(9), reg(10), reg(11)];
+    fills.push({ x: reg(5), y: reg(6), w: reg(7), h: reg(8), rgb: colour });
     if (colour.every((c) => c === 0x38)) spent += area;
     else if (colour.some((c) => c !== 0)) {
       filled += area;
@@ -83,22 +88,70 @@ function edge(sharpness: number, { max = 350, kind = 5, flags = 0, mode = 2 } = 
   cpu.setU32(MENU + MENU_GAME, BLADE);
   cpu.setU32(MENU + MENU_ARGS, HUD);
   cpu.call(blob.symbols.get("rf_hook8")!, [MENU]);
-  return { filled, spent, rgb };
+  return { filled, spent, rgb, fills };
 }
 
 test("the edge shows what's left of the current colour, in that colour", () => {
-  assert.deepEqual(edge(300), { filled: 62, spent: 0, rgb: [0x10, 0x20, 0x32] });
-  assert.deepEqual(edge(250), { filled: 32, spent: 30, rgb: [0x10, 0x20, 0x32] });
+  assert.deepEqual(only(edge(300)), { filled: 62, spent: 0, rgb: [0x10, 0x20, 0x32] });
+  assert.deepEqual(only(edge(250)), { filled: 32, spent: 30, rgb: [0x10, 0x20, 0x32] });
   // A colour's last point still shows; losing it starts the one below, full.
   assert.equal(edge(201).filled, 2);
-  assert.deepEqual(edge(200), { filled: 62, spent: 0, rgb: [0x10, 0x20, 0x31] });
-  assert.equal(edge(50).filled, 32);
+  assert.deepEqual(only(edge(200)), { filled: 67, spent: 0, rgb: [0x10, 0x20, 0x31] });
+  // Red: 32 of the bar and three of its points.
+  assert.equal(edge(50).filled, 35);
+});
+
+/** The counts and colour of `edge`'s result, without its fills. */
+const only = ({ filled, spent, rgb }: ReturnType<typeof edge>) => ({ filled, spent, rgb });
+
+/** The one-pixel fills `edge` made before the tip: the zigzag's points. */
+const points = (fills: ReturnType<typeof edge>["fills"]) =>
+  fills
+    .filter((f) => f.w === 1 && f.h === 1 && f.x < 90)
+    .map((f) => [f.x, f.y, f.rgb.every((c) => c === 0x38)]);
+
+test("the chipped blades' zigzag points rise over the bar, in its colours", () => {
+  // Orange, half left: a point every 4 columns on row 36, spent past the bar's end.
+  assert.deepEqual(points(edge(150).fills), [
+    [72, 36, false],
+    [76, 36, false],
+    [80, 36, false],
+    [84, 36, false],
+    [88, 36, true],
+  ]);
+  // Red: every 5 columns on row 35, a row higher like its sprite; none left is all spent.
+  assert.deepEqual(points(edge(0).fills), [
+    [72, 35, true],
+    [77, 35, true],
+    [82, 35, true],
+    [87, 35, true],
+  ]);
+  // From yellow up the blade is smooth.
+  for (const sharpness of [250, 350]) assert.deepEqual(points(edge(sharpness).fills), []);
+});
+
+test("red's bar is a row higher, its outline on the sprite's", () => {
+  const first = (s: number) => edge(s).fills.filter((f) => f.x === 70 && f.w > 1);
+  assert.deepEqual(
+    first(50).map((f) => [f.y, f.h]),
+    [
+      [36, 2],
+      [38, 1],
+    ],
+  );
+  assert.deepEqual(
+    first(150).map((f) => [f.y, f.h]),
+    [
+      [37, 2],
+      [39, 1],
+    ],
+  );
 });
 
 test("the top colour is full at the bar's end, and nothing left is a spent edge", () => {
   assert.equal(edge(350).filled, 62);
   assert.equal(edge(325).filled, 32);
-  assert.deepEqual([edge(0).filled, edge(0).spent], [0, 62]);
+  assert.deepEqual([edge(0).filled, edge(0).spent], [0, 65]);
 });
 
 test("a Gunner, a hidden HUD or the setting off has no bar", () => {
