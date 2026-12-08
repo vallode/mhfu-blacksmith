@@ -228,46 +228,19 @@ test("no HRP, and no two pacts in a window give the same thing", () => {
   assert.ok(ores > 50, "it does come up");
 });
 
-test("a gathering quest offers no monster, delivery or time penalties", () => {
+test("a quest won by turning in the box's ticket offers no pacts", () => {
   const q = quest();
-  const seen = new Set<string>();
-  for (let n = 1; n < 200; n++) {
-    for (const o of next(q, n, 1, "gathering")) seen.add(o.penalty);
-  }
-  assert.deepEqual([...seen].sort(), [
-    "Frail: health capped at 50",
-    "No combines: only what's crafted",
-    "One cart: a faint fails",
-    "Weary: stamina capped at half",
-  ]);
-});
-
-test("a treasure hunt keeps its supply box; half the time is a penalty there", () => {
-  const q = quest();
-  const seen = new Set<string>();
-  for (let n = 1; n < 200; n++) {
+  for (let n = 1; n < 20; n++) {
+    assert.deepEqual(next(q, n, 1, "ticket"), []);
+    // Treasure Hunting: type 16, with its Limited Paw Pass (928) in the box.
     q.setUpQuest(90000 + n);
-    // Type 16, with a large monster: deliver 1 Limited Paw Pass (928), in the box after 2× 100.
     q.cpu.setU8(HEADER + 0x4c, 16);
-    q.cpu.load(HEADER + 0x70, [928 | (1 << 16)]);
+    q.cpu.load(HEADER + 0x6c, [2, 928 | (1 << 16)]);
     q.cpu.load(HEADER + 0x700, [0x0002_0064, 0x0001_03a0, 0x01f4_0000]);
     q.settle();
-    for (const o of offers(q.frame())) seen.add(o.penalty);
+    assert.deepEqual(offers(q.frame()), []);
   }
-  assert.ok(seen.has("Half the time"));
-  for (const p of seen) assert.doesNotMatch(p, /^(No supply box|Deliver)/);
-});
-
-test("a gathering quest's cards are three penalties even where little can be paid", () => {
-  const q = quest();
-  for (let n = 1; n < 300; n++) {
-    q.setUpQuest(90000 + n, 1, "gathering");
-    // The main table draws 8 times: room for one more draw only.
-    q.cpu.load(TABLES, [0x0800_8000, 0x7a0, 0x0000_ffff]);
-    q.settle();
-    const list = offers(q.frame()).map((o) => o.penalty);
-    assert.equal(new Set(list).size, 3, list.join(", "));
-  }
+  assert.equal(next(q, 100, 1, "delivery").length, 3, "a delivery of what's gathered does");
 });
 
 /** The quest's goals: [flags, id, count] left (quest +0x728) and as set (+0x738). */
@@ -688,7 +661,7 @@ test("a jackpot: rarely, on a hunt, the last pact, each leaving out what it alre
   // About one window in 10, and each of the five comes up.
   assert.ok(windows > 90 && windows < 220, `${windows} of 1499`);
   assert.deepEqual([...seen].sort(), ["Bleeding", "Capture", "Exhausted", "Glass", "Lost"]);
-  for (const kind of ["gathering", "delivery"] as const) {
+  for (const kind of ["delivery"] as const) {
     for (let n = 1; n < 300; n++) {
       assert.ok(
         !next(q, 2000 + n, 1, kind).some(jackpot),
@@ -1445,7 +1418,7 @@ test("a gathering quest pays what its points give and pieces made from it, seldo
       const list = offers(q.frame());
       assert.equal(list.length, 3);
       for (const o of list.filter((o) => !JACKPOT.test(o.penalty))) {
-        const what = o.reward.match(/^(Monster|Iron|Earth|Far)/)?.[1];
+        const what = o.reward.match(/^(Monster|Iron|Earth|Far|Quest rewards)/)?.[1];
         if (what) seen[what] = (seen[what] ?? 0) + 1;
       }
     }
@@ -1454,7 +1427,9 @@ test("a gathering quest pays what its points give and pieces made from it, seldo
   const gathering = count(2);
   const own = gathering.Iron! + gathering.Earth!;
   assert.ok(gathering.Monster! > 0 && gathering.Monster! * 5 < own, JSON.stringify(gathering));
+  assert.equal(gathering["Quest rewards"], undefined, "no extra draws on a gathering quest");
   const hunt = count(4);
+  assert.ok(hunt["Quest rewards"]! > 0, "a hunt offers them");
   assert.ok(hunt.Monster! > 5 * (hunt.Iron ?? 0), JSON.stringify(hunt));
   assert.equal(hunt.Earth, undefined, "a hunt's items are its monster's");
 });
@@ -2654,7 +2629,7 @@ test("Fate's Favour: a jackpot in every hunt's window; Lucky Star one in 8, Four
   const fate = perked(PERK.fate);
   for (let n = 1; n < 200; n++) assert.ok(jackpot(next(fate, n)[2]!), "the last pact");
   for (let n = 1; n < 100; n++)
-    assert.ok(!next(fate, 1000 + n, 1, "gathering").some(jackpot), "a hunt's only");
+    assert.ok(!next(fate, 1000 + n, 1, "delivery").some(jackpot), "a hunt's only");
   // About 62 and 83 windows of 500 (50 without either).
   for (const [mask, low, high] of [
     [PERK.lucky, 42, 85],
@@ -2820,7 +2795,7 @@ test("Second Look on a gunner's gathering quest: the same penalty with another r
   const q = perked(PERK.look);
   let changed = 0;
   for (let n = 1; n < 100; n++) {
-    q.setUpQuest(90000 + n, 1, "gathering");
+    q.setUpQuest(90000 + n, 1, "delivery");
     // Its reward table gives the pool's three ores, so each card has an item it could pay.
     q.cpu.setU32(HEADER + 0x0c, 0x680);
     q.cpu.load(HEADER + 0x680, [0x0003_8000, 0x6a0, 0x0000_ffff]);
@@ -3374,9 +3349,9 @@ const HAND = (left: number): Point => ({ left });
 /** The points' list in the file (area 1 of map 11), each giving FIND. */
 const POINTS_AT = 0x400;
 
-/** A gathering quest (the Paw Pass in the box) on map 11, its area 1 holding `points`. */
+/** A delivery on map 11, its area 1 holding `points`. */
 function gatheringQuest(q: Quest, n: number, points: Point[]) {
-  q.setUpQuest(90000 + n, 1, "gathering");
+  q.setUpQuest(90000 + n, 1, "delivery");
   q.cpu.setU8(HEADER + 0x68, 11);
   q.cpu.setU32(HEADER + 0x1c, 0x200);
   q.cpu.setU32(HEADER + 0x24, 0x380);
