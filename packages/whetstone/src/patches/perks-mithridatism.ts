@@ -42,16 +42,24 @@ export function prepareMithridatism(
     }
   };
   addCalls(vanillaEboot, sites.segment);
-  addCalls(gameTask.ovl.reader.buf, {
-    offset: 0,
-    vaddr: gameTask.ovl.loadBase,
-    size: gameTask.ovl.reader.buf.length,
-  }, gameTask);
-  addCalls(gameSub.ovl.reader.buf, {
-    offset: 0,
-    vaddr: gameSub.ovl.loadBase,
-    size: gameSub.ovl.reader.buf.length,
-  }, gameSub);
+  addCalls(
+    gameTask.ovl.reader.buf,
+    {
+      offset: 0,
+      vaddr: gameTask.ovl.loadBase,
+      size: gameTask.ovl.reader.buf.length,
+    },
+    gameTask,
+  );
+  addCalls(
+    gameSub.ovl.reader.buf,
+    {
+      offset: 0,
+      vaddr: gameSub.ovl.loadBase,
+      size: gameSub.ovl.reader.buf.length,
+    },
+    gameSub,
+  );
 
   if (calls.length === 0) return "this game's poison skill check doesn't match";
 

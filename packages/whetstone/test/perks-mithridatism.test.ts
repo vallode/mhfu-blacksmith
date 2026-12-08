@@ -75,9 +75,13 @@ function fakeEboot(withStage = true, withSkill = true): { eboot: Buffer; sites: 
   eboot.writeUInt32LE(vaddr, 0x3c);
   eboot.writeUInt32LE(size, 0x44);
   if (withStage) {
-    const hi = (STAGE >>> 16) + ((STAGE & 0x8000) ? 1 : 0);
+    const hi = (STAGE >>> 16) + (STAGE & 0x8000 ? 1 : 0);
     const lo = STAGE & 0xffff;
-    writeWords(eboot, codeOff + 0x1000, [lui(2, hi), sw(4, 2, lo), ...AMBIENT_SET_SIGNATURE.slice(2)]);
+    writeWords(eboot, codeOff + 0x1000, [
+      lui(2, hi),
+      sw(4, 2, lo),
+      ...AMBIENT_SET_SIGNATURE.slice(2),
+    ]);
   }
   if (withSkill) {
     writeWords(eboot, codeOff + (CALL_EBOOT - vaddr), [
@@ -151,10 +155,18 @@ function quest({ map = 4, built = 1 } = {}) {
   });
   const cpu = new Cpu();
   cpu.write(BLOB, blob.image);
-  const hooks = assembleHooks(HOOKS, BLOB, [], undefined, undefined, [], [
-    { call: CALL_TASK, target: HAS_SKILL },
-    { call: CALL_SUB, target: HAS_SKILL },
-  ]);
+  const hooks = assembleHooks(
+    HOOKS,
+    BLOB,
+    [],
+    undefined,
+    undefined,
+    [],
+    [
+      { call: CALL_TASK, target: HAS_SKILL },
+      { call: CALL_SUB, target: HAS_SKILL },
+    ],
+  );
   cpu.load(HOOKS, hooks.code);
   let gameSkillCalls = 0;
   cpu.native.set(HAS_SKILL, () => {
