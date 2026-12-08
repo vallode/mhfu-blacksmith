@@ -335,7 +335,7 @@ test("register a pouch, then load it after the pouch changed: the rest goes to t
   b.frame();
   assert.ok(b.drawn.some((d) => d.startsWith("~C05Item Sets 1/2~C00: >Set 1, Set 2")));
   b.frame(B.triangle); // an empty set: registered at once
-  assert.deepEqual(b.sounds.slice(-1), [0x88]);
+  assert.deepEqual(b.sounds.slice(-1), [25]);
   assert.ok(b.drawn.includes("Potion") && b.drawn.includes("Whetstone"));
   assert.deepEqual(
     b.icons,
@@ -346,7 +346,7 @@ test("register a pouch, then load it after the pouch changed: the rest goes to t
     ],
     "each item's 16×16 icon (shape, x, y, colour), left of its name",
   );
-  assert.ok(b.drawn.some((d) => d.endsWith("Set 1\nRegistered.")));
+  assert.ok(b.drawn.some((d) => d.endsWith("~C03Set 1\nRegistered.~C00")));
 
   // Out on a hunt: potions used, herbs picked.
   b.put(0, POTION, 2);
@@ -366,7 +366,9 @@ test("register a pouch, then load it after the pouch changed: the rest goes to t
   assert.equal(b.boxed(MEGA_POTION), 0);
   assert.equal(b.boxed(WHETSTONE), 32);
   assert.deepEqual(b.bars, [0x09a60000], "the item bar is refreshed");
-  assert.ok(b.drawn.some((d) => d.endsWith("Set 1\nLoaded, 1 short.")));
+  assert.deepEqual(b.sounds.slice(-1), [25]);
+  assert.ok(b.drawn.includes("~C05Set 1 ~C03(Loaded)~C00"));
+  assert.ok(b.drawn.some((d) => d.endsWith("~C02Set 1\nLoaded, 1 short.~C00")));
   assert.ok(b.drawn.includes("~C025~C00"), "the short one in red");
 });
 
@@ -379,7 +381,7 @@ test("a full box keeps what it can't take, and that slot stays out of the set", 
   b.store(0, MEGA_POTION, 99); // the box's only slot, full
   b.frame(B.confirm);
   assert.deepEqual(b.slot(0), [HERB, 5]);
-  assert.ok(b.drawn.some((d) => d.endsWith("Set 1\nSome items stay.")));
+  assert.ok(b.drawn.some((d) => d.endsWith("~C02Set 1\nSome items stay.~C00")));
 });
 
 test("registering over a set and deleting one ask first; back cancels", () => {
@@ -403,7 +405,7 @@ test("registering over a set and deleting one ask first; back cancels", () => {
   b.frame(B.square);
   assert.ok(b.drawn.some((d) => d.startsWith("Delete this set?")));
   b.frame(B.confirm);
-  assert.ok(b.drawn.some((d) => d.endsWith("Set 1\nDeleted.")));
+  assert.ok(b.drawn.some((d) => d.endsWith("~C03Set 1\nDeleted.~C00")));
   assert.ok(b.drawn.includes("~C10Empty~C00"));
   b.frame(B.square);
   assert.deepEqual(b.sounds.slice(-1), [0x15], "nothing to delete");
@@ -438,7 +440,7 @@ test("SELECT names a set with the game's keyboard; cancel keeps the name, delete
   b.frame();
   assert.ok(b.drawn.some((d) => d.includes(">Hunt kit, Set 2")));
   assert.ok(b.drawn.includes("~C05Hunt kit~C00"), "the items window's title");
-  assert.ok(b.drawn.some((d) => d.endsWith("Hunt kit\nNamed.")));
+  assert.ok(b.drawn.some((d) => d.endsWith("~C03Hunt kit\nNamed.~C00")));
 
   b.frame(B.select);
   assert.deepEqual(b.keyboards[1], {
@@ -527,7 +529,7 @@ test("a set the pouch and the box can't fill is red, and so are the amounts they
     ],
   );
   assert.ok(
-    b.drawn.some((d) => d.endsWith("Set 1\nLoaded.")),
+    b.drawn.some((d) => d.endsWith("~C03Set 1\nLoaded.~C00")),
     "both potion slots fill",
   );
 });
@@ -550,7 +552,7 @@ test("a pouch stack the box can't take blocks its slot, in red before the load",
   assert.ok(b.drawn.includes("~C0210~C00"));
   b.frame(B.confirm);
   assert.deepEqual(b.slot(WHETSTONE_SLOT), [HERB, 3]);
-  assert.ok(b.drawn.some((d) => d.endsWith("Set 1\nSome items stay.")));
+  assert.ok(b.drawn.some((d) => d.endsWith("~C02Set 1\nSome items stay.~C00")));
 
   // A full box with no stack of the item to top up: the same, though the box has the potions.
   const full = itemBox();
@@ -776,5 +778,5 @@ test("a load says items stay when the box can't take the excess of a slot's own 
   b.frame(0);
   b.frame(B.confirm);
   assert.deepEqual(b.slot(0), [POTION, 10]);
-  assert.ok(b.drawn.some((d) => d.endsWith("Set 1\nSome items stay.")));
+  assert.ok(b.drawn.some((d) => d.endsWith("~C02Set 1\nSome items stay.~C00")));
 });
