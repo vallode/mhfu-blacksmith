@@ -3013,7 +3013,7 @@ test("Hunted keeps a monster on the hunter, and out of Base Camp", () => {
   assert.equal(q.cpu.u16(m + 0x550), 0);
   for (const at of [0x504, 0x508, 0x2e0]) assert.equal(q.cpu.u16(m + at), CAMP + 2);
   assert.equal(q.cpu.u16(m + 0x540), 0xffff);
-  assert.equal(q.cpu.u8(m + 0x769), 60);
+  assert.equal(q.cpu.u8(m + 0x769), 84);
 
   assert.equal(q.cpu.u8(m + 0x53d), 0xff, "no call to move on while it's after them");
 

@@ -308,7 +308,7 @@ __attribute__((weak)) extern const u8 rf_spawn_record[];
 #define MAX_HUNTERS 4
 #define MAX_AREA 268 /* an area at or past this isn't one (0xFFFF between areas) */
 #define HUNT_STAY 900  /* frames of area time it's kept at while it's with the hunter */
-#define HUNT_SPEED 60  /* percent added to its animation speed on the way to them */
+#define HUNT_SPEED 84  /* percent added to its animation speed on the way to them: 1.84x, 15% sooner than 1.6x */
 #define HUNT_GIVE_UP 2700 /* quest frames apart before it stops, until the hunter moves: an area it can't get into */
 #define HUNT_SLOTS 20     /* the monster manager's */
 #define CAPTURED 8     /* the quest record's state bit (monster-hp.c) */
