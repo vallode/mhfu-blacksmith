@@ -1142,6 +1142,12 @@ static void draw_crowd(const u32 *seg, u32 words, u32 *out) {
       o = copy_out(o, c, V);
     }
   }
+  /*
+   * The game turns lights 0-2 on once, at boot (EU 0x0884B828), and no draw of
+   * its own sets them again: left off, every character after stays dark.
+   */
+  *o++ = cmd(0x19, 1);
+  *o++ = cmd(0x1a, 1);
   /* What the game's own hunter draw ends with. */
   *o++ = cmd(0x21, 0);
   *o++ = cmd(0x17, 0);
