@@ -435,7 +435,7 @@ test("replants each emptied field plot with its last planted seed from the Item 
   f.prompt(TRIANGLE);
   assert.equal(f.seed(0), 140, "plot 0 replanted using a seed from the box");
   assert.equal(f.box.get(140), 2, "one seed taken from the box");
-  assert.equal(f.fertiliser(0), 0, "the new seed isn't fertilised");
+  assert.equal(f.fertiliser(0), 0, "no fertiliser in the box");
   assert.equal(f.seed(1), 0, "plot 1 stays empty without its seed in the box");
   assert.equal(f.seed(2), 149, "unbuilt plot stays untouched");
 
@@ -504,4 +504,59 @@ test("without the box's take, an emptied plot isn't replanted", () => {
   f.prompt(TRIANGLE);
   assert.equal(f.seed(0), 0, "the plot stays empty");
   assert.equal(f.box.get(140), 1, "the seed isn't taken");
+});
+
+/** A harvest that replants `plots` field plots, with `stock` in the Item Box too. */
+function replanted(plots: number, stock: [number, number][]) {
+  const f = farm();
+  f.levels(2, 0, 0, 0, 0);
+  for (let k = 0; k < plots; k++) {
+    f.seed(k, 140);
+    f.plot(k, [[140, 2]]);
+  }
+  for (const [item, n] of stock) f.box.set(item, n);
+  f.pad();
+  f.prompt(TRIANGLE);
+  return {
+    levels: [0, 1, 2].map((k) => f.fertiliser(k)),
+    left: stock.map(([item]) => f.box.get(item) ?? 0),
+  };
+}
+
+const DUNG = 67;
+const DROPPINGS = 68;
+const WORM = 137;
+
+test("replanted plots are fertilised from the Item Box", () => {
+  // One Wyvern Droppings does every plot, before any Dung or Worm.
+  assert.deepEqual(
+    replanted(3, [
+      [DROPPINGS, 2],
+      [DUNG, 5],
+    ]),
+    { levels: [2, 2, 2], left: [1, 5] },
+  );
+  // A single plot takes a Dung and leaves the Droppings.
+  assert.deepEqual(
+    replanted(1, [
+      [DROPPINGS, 1],
+      [DUNG, 1],
+      [WORM, 4],
+    ]),
+    { levels: [2, 0, 0], left: [1, 0, 4] },
+  );
+  // Dung runs out: Worms, two a plot, and the one left over.
+  assert.deepEqual(
+    replanted(3, [
+      [DUNG, 1],
+      [WORM, 3],
+    ]),
+    { levels: [2, 2, 1], left: [0, 0] },
+  );
+  // Only Droppings: used even for a single plot.
+  assert.deepEqual(replanted(1, [[DROPPINGS, 1]]), { levels: [2, 0, 0], left: [0] });
+});
+
+test("nothing replanted: no fertiliser is spent", () => {
+  assert.deepEqual(replanted(0, [[DUNG, 3]]), { levels: [0, 0, 0], left: [3] });
 });

@@ -378,7 +378,7 @@ export const harvestAll: LoaderFeature = {
       report: {
         title: "Harvest all",
         notes: [
-          "At the farm's Item Box, its prompt has a second line, \"△ :Harvest All to Item Box\": △ sends everything the farm holds (the field, Mining Points, Insect Thickets, Mushroom Tree and Bee Hive) to the Item Box, replants each emptied field plot with its last planted seed from the Item Box if one is there, and shows a card of what went; × closes it. What doesn't fit stays on the farm.",
+          "At the farm's Item Box, its prompt has a second line, \"△ :Harvest All to Item Box\": △ sends everything the farm holds (the field, Mining Points, Insect Thickets, Mushroom Tree and Bee Hive) to the Item Box, replants each emptied field plot with its last planted seed from the Item Box if one is there, fertilizes it with Dung, Wyvern Droppings or Worms from the box, and shows a card of what went; × closes it. What doesn't fit stays on the farm.",
         ],
         lines: [],
         summary: "Harvest all: △ at the farm's Item Box",

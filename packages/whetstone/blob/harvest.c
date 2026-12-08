@@ -66,6 +66,12 @@ extern const u8 rf_box_take[] __attribute__((weak)); /* take(0, item, amount, sl
 #define PLOTS 3
 #define ANY_SLOT 0xffff
 
+/* The field's fertilisers, and the most a plot takes (the field's own screen). */
+#define DUNG 67          /* 2 on one plot */
+#define DROPPINGS 68     /* Wyvern Droppings: 2 on every plot */
+#define WORM 137         /* 1 on one plot */
+#define FERTILISED 2
+
 /* Where the hunter is: the save's player index (u8), the hunter's stage (u16). */
 #define SAVE_PLAYER 0x28
 #define HUNTER_STAGE 0x29a
@@ -338,11 +344,45 @@ static u32 plot_empty(const u8 *plot) {
   return 1;
 }
 
+static u32 spend(u32 item) {
+  if (!boxed(item)) return 0;
+  box_take(item, 1, ANY_SLOT);
+  return 1;
+}
+
+static void raise(u8 *plot, u32 by) {
+  u16 *level = (u16 *)(plot + PLOT_FERTILISER);
+  *level = *level + by < FERTILISED ? *level + by : FERTILISED;
+}
+
+/*
+ * Fertilises the plots just planted (a bit each in `planted`) from the box:
+ * one Wyvern Droppings for two or more, else a Dung each, else two Worms
+ * (or the one there is), else the Droppings after all.
+ */
+static void fertilise(u32 planted) {
+  u8 *field = save + (u32)rf_farm + FIELD;
+  const u32 several = planted & (planted - 1);
+  u32 every = several && spend(DROPPINGS);
+  for (u32 k = 0; k < PLOTS && !every; k++) {
+    u8 *plot = field + k * PLOT_BYTES;
+    if (!(planted & 1u << k)) continue;
+    if (spend(DUNG)) raise(plot, 2);
+    else if (spend(WORM)) raise(plot, 1 + spend(WORM));
+    else every = spend(DROPPINGS);
+  }
+  for (u32 k = 0; k < PLOTS && every; k++) {
+    u8 *plot = field + k * PLOT_BYTES;
+    if (*(u16 *)plot) raise(plot, 2);
+  }
+}
+
 static void replant(void) {
   if (!(u32)rf_box_count || !(u32)rf_box_take) return;
   u8 *farm = save + (u32)rf_farm;
   const struct rf_save_data *data = rf_save_data();
   const u32 last = at_most(farm[FIELD_LEVEL], PLOTS);
+  u32 planted = 0;
   for (u32 k = 0; k <= last; k++) {
     u8 *plot = farm + FIELD + k * PLOT_BYTES;
     if (*(u16 *)plot || !plot_empty(plot)) continue;
@@ -350,7 +390,9 @@ static void replant(void) {
     if (!seed || !boxed(seed)) continue;
     box_take(seed, 1, ANY_SLOT);
     *(u16 *)plot = (u16)seed;
+    planted |= 1u << k;
   }
+  fertilise(planted);
 }
 
 static void harvest(void) {
