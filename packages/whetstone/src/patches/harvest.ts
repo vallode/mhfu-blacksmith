@@ -41,6 +41,13 @@
  *   0x0884FB6C, its update's first call), are this frame's presses, 0 while
  *   input is locked.
  *
+ * - The field screen's use of a fertiliser (`lobby_task`, EU 0x09A92118, two
+ *   callers: Wyvern Droppings', and the one after a plot is picked) takes the screen: its plot `+2`, its row `+3`, each row's item a
+ *   u16 at `+0x50 + row * 6`. Dung (67) and Wyvern Droppings (68, every plot)
+ *   add 2 to a plot's level, a Worm (137) 1, to 2 at most.
+ *
+ * Hook 8 also takes those calls, to note each plot's fertiliser.
+ *
  * Hook 8 takes the type 7 case's last lookup: the blob makes it, then, on
  * the farm's stage, draws its line under the game's (with △, sprite 52) and
  * harvests on △, then draws a card (a game window, item icons, names and
@@ -108,7 +115,7 @@ const HUNTER_WORDS = 0x100;
 
 export interface Harvest {
   externs: Record<string, number>;
-  /** Its call of hook 8: the farm box prompt's text. */
+  /** Its calls of hook 8: the farm box prompt's text, and the field's use of a fertiliser. */
   calls: LoaderCall[];
 }
 
@@ -204,6 +211,41 @@ export function findFarmLog(
   }
   if (!give || !logText) return "this game's farm gathering doesn't match";
   return { give, logText, logObject };
+}
+
+/** In the field's fertiliser use: `lhu $s0, 0x50($a0)`, the row's item, then its compares. */
+const FERTILISER_ITEM = 0x94900050;
+/** `li $v1, item` for Worm, Wyvern Droppings and Dung, as it compares them. */
+const FERTILISER_COMPARES = [0x24030089, 0x24030044, 0x24030043] as const;
+
+/** Each caller's site, in the overlay's order. */
+const FERTILISE_SITES = ["rf_fertilise_site", "rf_fertilise_picked_site"] as const;
+
+/** The two calls of the field's fertiliser use, or null. */
+function findFertiliserCalls(lobbyTask: LoadedOverlay): LoaderCall[] | null {
+  const { reader, loadBase: base } = lobbyTask.ovl;
+  const end = base + (reader.buf.length & ~3);
+  const at = overlayReader(lobbyTask);
+  const uses: number[] = [];
+  for (let pc = base; pc < end; pc += 4) {
+    if (at(pc) !== FERTILISER_ITEM) continue;
+    const near = Array.from({ length: 16 }, (_, k) => at(pc + (k - 8) * 4));
+    if (FERTILISER_COMPARES.every((w) => near.includes(w))) uses.push(pc);
+  }
+  if (uses.length !== 1) return null;
+  let start = uses[0]!;
+  while (start > base && (at(start) >>> 16 !== 0x27bd || !(at(start) & 0x8000))) start -= 4;
+  const calls: number[] = [];
+  for (let pc = base; pc < end; pc += 4) {
+    if (op(at(pc)) === 3 && jumpTarget(at(pc), pc) === start) calls.push(pc);
+  }
+  if (calls.length !== FERTILISE_SITES.length) return null;
+  return FERTILISE_SITES.map((site, k) => ({
+    call: calls[k]!,
+    target: start,
+    overlay: lobbyTask,
+    site,
+  }));
 }
 
 /** The farm's actions in `lobby_task`, the game's addresses and the hook's calls; or why not. */
@@ -339,6 +381,8 @@ export function prepareHarvest(vanillaEboot: Buffer, lobbyTask: LoadedOverlay): 
   if (!format || tailJals.length !== 3) return "this game's interaction prompt doesn't match";
   const [width, banner, icon] = tailJals as [number, number, number];
 
+  const fertiliser = findFertiliserCalls(lobbyTask);
+  if (!fertiliser) return "this game's field fertilising doesn't match";
   const stock = findBoxStock(lobbyTask);
   return {
     externs: {
@@ -360,7 +404,7 @@ export function prepareHarvest(vanillaEboot: Buffer, lobbyTask: LoadedOverlay): 
       rf_box_count: stock?.count ?? 0,
       rf_box_take: stock?.take ?? 0,
     },
-    calls: [{ call: labelCall, target: getter, site: "rf_harvest_site" }],
+    calls: [{ call: labelCall, target: getter, site: "rf_harvest_site" }, ...fertiliser],
   };
 }
 
@@ -378,7 +422,7 @@ export const harvestAll: LoaderFeature = {
       report: {
         title: "Harvest all",
         notes: [
-          "At the farm's Item Box, its prompt has a second line, \"△ :Harvest All to Item Box\": △ sends everything the farm holds (the field, Mining Points, Insect Thickets, Mushroom Tree and Bee Hive) to the Item Box, replants each emptied field plot with its last planted seed from the Item Box if one is there, fertilizes it with Dung, Wyvern Droppings or Worms from the box, and shows a card of what went; × closes it. What doesn't fit stays on the farm.",
+          "At the farm's Item Box, its prompt has a second line, \"△ :Harvest All to Item Box\": △ sends everything the farm holds (the field, Mining Points, Insect Thickets, Mushroom Tree and Bee Hive) to the Item Box, replants each emptied field plot with its last planted seed from the Item Box if one is there, fertilizes it with what was last put on that plot if the box has it, and shows a card of what went; × closes it. What doesn't fit stays on the farm.",
         ],
         lines: [],
         summary: "Harvest all: △ at the farm's Item Box",

@@ -12,12 +12,17 @@
  * then, at the farm, draws the second banner below the game's as an NPC's
  * second choice is drawn, and reads the buttons: on △ it harvests. What
  * doesn't fit in the box stays on the farm.
+ *
+ * Two more calls (rf_fertilise_*_site) are the field screen's use of a
+ * fertiliser, which this notes per plot so a replanted one gets the same.
  */
 #include "rf.h"
 
 /* Found per disc (src/patches/harvest.ts, send-all.ts' findBoxCalls). */
 extern const u8 rf_farm[];       /* the farm's offset in the save */
 extern const u8 rf_harvest_site[]; /* the prompt call's site */
+extern const u8 rf_fertilise_site[]; /* the fertiliser calls' sites */
+extern const u8 rf_fertilise_picked_site[];
 extern const u8 rf_buttons[];      /* buttons(save): this frame's presses, 0 while input is locked */
 extern const u8 rf_prompt_prefix[]; /* u16: the prompt's " :" after the button, a message ID */
 extern const u8 rf_prompt_print[];  /* print(printer, x, y, format, a, b) */
@@ -71,6 +76,12 @@ extern const u8 rf_box_take[] __attribute__((weak)); /* take(0, item, amount, sl
 #define DROPPINGS 68     /* Wyvern Droppings: 2 on every plot */
 #define WORM 137         /* 1 on one plot */
 #define FERTILISED 2
+
+/* The field's screen, as it uses a fertiliser: its plot, its row and the rows' items. */
+#define SCREEN_PLOT 2
+#define SCREEN_ROW 3
+#define SCREEN_ITEMS 0x50
+#define SCREEN_ITEM_BYTES 6
 
 /* Where the hunter is: the save's player index (u8), the hunter's stage (u16). */
 #define SAVE_PLAYER 0x28
@@ -330,8 +341,11 @@ static void record_seeds(void) {
   struct rf_save_data *data = rf_save_data();
   const u32 last = at_most(farm[FIELD_LEVEL], PLOTS);
   for (u32 k = 0; k <= last; k++) {
-    const u16 seed = *(const u16 *)(farm + FIELD + k * PLOT_BYTES);
-    if (seed) data->farm_seeds[k] = seed;
+    const u8 *plot = farm + FIELD + k * PLOT_BYTES;
+    const u16 seed = *(const u16 *)plot;
+    if (!seed) continue;
+    data->farm_seeds[k] = seed;
+    if (!(data->farm_held & 1u << k)) data->farm_levels[k] = *(const u16 *)(plot + PLOT_FERTILISER);
   }
 }
 
@@ -355,25 +369,50 @@ static void raise(u8 *plot, u32 by) {
   *level = *level + by < FERTILISED ? *level + by : FERTILISED;
 }
 
+/* `item` was put on `plot`; Wyvern Droppings go on every plot. */
+static void note_fertiliser(u32 item, u32 plot) {
+  struct rf_save_data *data = rf_save_data();
+  for (u32 k = 0; k < PLOTS; k++) {
+    if (item != DROPPINGS && k != plot) continue;
+    data->farm_fert[k] = item;
+    data->farm_held &= ~(1u << k);
+  }
+}
+
+/* The field screen is about to use the fertiliser in its row. */
+static void screen_fertilises(const u8 *screen) {
+  const u32 row = screen[SCREEN_ROW];
+  const u32 item = *(const u16 *)(screen + SCREEN_ITEMS + row * SCREEN_ITEM_BYTES);
+  if (item == DUNG || item == DROPPINGS || item == WORM) note_fertiliser(item, screen[SCREEN_PLOT]);
+}
+
 /*
- * Fertilises the plots just planted (a bit each in `planted`) from the box:
- * one Wyvern Droppings for two or more, else a Dung each, else two Worms
- * (or the one there is), else the Droppings after all.
+ * Fertilises the plots just planted (a bit each in `planted`) as they last
+ * were, from the box. One Wyvern Droppings does every plot, so it goes first.
  */
 static void fertilise(u32 planted) {
+  struct rf_save_data *data = rf_save_data();
   u8 *field = save + (u32)rf_farm + FIELD;
-  const u32 several = planted & (planted - 1);
-  u32 every = several && spend(DROPPINGS);
-  for (u32 k = 0; k < PLOTS && !every; k++) {
-    u8 *plot = field + k * PLOT_BYTES;
-    if (!(planted & 1u << k)) continue;
-    if (spend(DUNG)) raise(plot, 2);
-    else if (spend(WORM)) raise(plot, 1 + spend(WORM));
-    else every = spend(DROPPINGS);
+  for (u32 k = 0; k < PLOTS; k++) {
+    if (!(planted & 1u << k) || !data->farm_levels[k] || data->farm_fert[k] != DROPPINGS) continue;
+    if (!spend(DROPPINGS)) break;
+    for (u32 j = 0; j < PLOTS; j++) {
+      u8 *plot = field + j * PLOT_BYTES;
+      if (!*(u16 *)plot) continue;
+      raise(plot, 2);
+      note_fertiliser(DROPPINGS, j);
+    }
+    break;
   }
-  for (u32 k = 0; k < PLOTS && every; k++) {
+  for (u32 k = 0; k < PLOTS; k++) {
+    if (!(planted & 1u << k)) continue;
     u8 *plot = field + k * PLOT_BYTES;
-    if (*(u16 *)plot) raise(plot, 2);
+    const u16 *level = (const u16 *)(plot + PLOT_FERTILISER);
+    const u32 item = data->farm_fert[k], want = data->farm_levels[k];
+    if (item == DUNG && *level < want && spend(DUNG)) raise(plot, 2);
+    while (item == WORM && *level < want && spend(WORM)) raise(plot, 1);
+    if (item && *level < want) data->farm_held |= 1u << k;
+    else data->farm_held &= ~(1u << k);
   }
 }
 
@@ -411,7 +450,14 @@ static u32 at_farm(void) {
 
 static void menu(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
-  if (m->handled || m->site != (u32)rf_harvest_site) return;
+  if (m->handled) return;
+  if (m->site == (u32)rf_fertilise_site || m->site == (u32)rf_fertilise_picked_site) {
+    screen_fertilises((const u8 *)m->args[0]);
+    m->result = (s32)rf_forward(m, m->args[0], m->args[1], m->args[2], m->args[3]);
+    m->handled = 1;
+    return;
+  }
+  if (m->site != (u32)rf_harvest_site) return;
   /* The card goes when the prompt was away (the hunter walked off) for a few frames. */
   if (frames - last_frame > 3) card_open = 0;
   last_frame = frames;
