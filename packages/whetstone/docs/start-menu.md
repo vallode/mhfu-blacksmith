@@ -21,7 +21,7 @@ lasts across saves and holds over the disc's mode, on discs from other seeds
 too (`monster_hp`, `damage_numbers`, `hitboxes`, `camera_aspect`,
 `camera_fov`, `camera_distance`, `camera_tilt`,
 `camera_target`, `camera_mark`, `photo_mode`, `helmet`, `silhouette`,
-`left_handed`, `true_values`, `area_exits` and `sharpness_edge` in `struct rf_save_data`).
+`left_handed`, `true_values`, `area_exits`, `sharpness_edge` and `button_icons` in `struct rf_save_data`).
 Other Modifications can add their settings to the same window
 (`rf_add_setting`, `blob/menu.c`).
 
@@ -105,9 +105,11 @@ How it knows (`blob/intro.c`, `src/patches/intro.ts`):
 
 ## Button icons
 
-**Button icons** (`mods.buttonIcons`, `src/patches/button-icons.ts`)
+**Button icons** (`mods.buttonIcons`, `src/patches/button-icons.ts`, `blob/button-icons.c`)
 redraws the PSP's ○ × △ □ L R START SELECT, wherever the game draws them
-(its text's `~B` icons and the HUD), as another set's. `xbox` is the buttons
+(its text's `~B` icons and the HUD), as another set's, and can be switched
+in game from the START menu's Whetstone entry (PSP, Xbox, Nintendo, PS,
+Keyboard). `xbox` is the buttons
 PPSSPP maps them to by default: B A Y X, LB RB, Menu and View. `nintendo` keeps
 the Xbox's places with a Switch's letters (A ○, B ×, X △, Y □) and L R + −.
 `playstation` draws coloured shapes (blue ×, red ○, pink □, green △), L1 R1,
@@ -128,6 +130,9 @@ letters take the palette's nearest green, red, blue and yellow. A sheet is
 drawn on only if its icons hash to the EU or FUC art (`PSP_ART`). The EU
 file list's best fit for the system files (`filelist-eu.json`) names EU
 33 and 34 `connect` and `demo`, but both hold `resides.tmh`, like 30-32.
+At run time, `rf_hook9` (`blob/ratio.c`) watches flat draws for the 256x256
+8-bit swizzled HUD sheet matching one of the five sets' FNV-1a hashes and
+rewrites the 8 icon cells in place when the chosen set differs.
 Not yet seen in game.
 
 ## Light sensitivity mode

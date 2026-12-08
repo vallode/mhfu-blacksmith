@@ -1,0 +1,174 @@
+/*
+ * Button icons (mods.buttonIcons): switches the HUD and text button icons
+ * (~B00-~B09 and HUD sprites 50-58) in game between PSP, Xbox, Nintendo,
+ * PlayStation and Keyboard sets.
+ *
+ * All five sets use the HUD sheet's own palette (system/resides.tmh, texture
+ * 0x8001, 256x256 8-bit swizzled), so only the 8 icon cells' pixel indices
+ * change: (0,0)-(103,15) for circle, cross, triangle, square, L, R and
+ * (0,16)-(39,31) for START and SELECT.
+ *
+ * `rf_hook9` (ratio.c) calls `rf_button_icons_draw` on each flat draw's GE
+ * command block. When a block binds a 256x256 8-bit texture whose icon cells
+ * match one of the five sets' FNV-1a hashes, it caches that texture's address
+ * and writes the chosen set's swizzled pixels into it if needed.
+ */
+#include "rf.h"
+
+#define CHOICES 5
+#define TOP_W 104
+#define BOT_W 40
+#define ICON_H 16
+#define TOP_BYTES (TOP_W * ICON_H)
+#define BOT_BYTES (BOT_W * ICON_H)
+#define SET_BYTES (TOP_BYTES + BOT_BYTES)
+
+/* GE commands, by their top byte. */
+#define GE_PRIM 0x04
+#define GE_TBP0 0xa0
+#define GE_TBW0 0xa8
+#define GE_TSIZE0 0xb8
+#define GE_TPSM 0xc3
+
+/* Swizzle offsets of (8,8) and (24,8) on a 256-wide 8-bit sheet (both 4-byte aligned). */
+#define OFF_8_8 (((1u * 16u + 0u) * 128u) + 8u)
+#define OFF_24_8 (((1u * 16u + 1u) * 128u) + 8u)
+
+/* Found/built per disc (src/patches/button-icons.ts). */
+extern const u8 rf_button_icons_mode[]; /* constant: disc's choice + 1 (1..5) */
+extern const u8 rf_button_icons_data[]; /* CHOICES * SET_BYTES, row-major per region */
+
+__attribute__((weak)) void rf_add_setting(const struct rf_setting *setting);
+void sceKernelDcacheWritebackAll(void);
+
+static u32 set_hashes[CHOICES];
+static u32 set_w0[CHOICES];
+static u32 set_w1[CHOICES];
+static u8 *cached_tbp0;
+
+static u32 swizzle_off(u32 x, u32 y) {
+  return ((y >> 3) * 16u + (x >> 4)) * 128u + (y & 7u) * 16u + (x & 15u);
+}
+
+static u32 read_le32(const u8 *p) {
+  return (u32)p[0] | ((u32)p[1] << 8) | ((u32)p[2] << 16) | ((u32)p[3] << 24);
+}
+
+static u32 fnv1a_step(u32 h, u8 b) { return (h ^ b) * 0x01000193u; }
+
+static u32 hash_set_data(const u8 *src) {
+  u32 h = 0x811c9dc5u;
+  for (u32 i = 0; i < SET_BYTES; i++) h = fnv1a_step(h, src[i]);
+  return h;
+}
+
+static u32 hash_swizzled(const u8 *tex) {
+  u32 h = 0x811c9dc5u;
+  for (u32 y = 0; y < ICON_H; y++) {
+    for (u32 x = 0; x < TOP_W; x++) h = fnv1a_step(h, tex[swizzle_off(x, y)]);
+  }
+  for (u32 y = ICON_H; y < ICON_H * 2; y++) {
+    for (u32 x = 0; x < BOT_W; x++) h = fnv1a_step(h, tex[swizzle_off(x, y)]);
+  }
+  return h;
+}
+
+static void write_icons(u8 *tex, u32 choice) {
+  const u8 *src = rf_button_icons_data + choice * SET_BYTES;
+  for (u32 y = 0; y < ICON_H; y++) {
+    for (u32 x = 0; x < TOP_W; x++) tex[swizzle_off(x, y)] = *src++;
+  }
+  for (u32 y = ICON_H; y < ICON_H * 2; y++) {
+    for (u32 x = 0; x < BOT_W; x++) tex[swizzle_off(x, y)] = *src++;
+  }
+  sceKernelDcacheWritebackAll();
+}
+
+static u32 chosen(void) {
+  const struct rf_save_data *d = rf_save_data();
+  const u8 c = d ? d->button_icons : 0;
+  return c && c <= CHOICES ? c - 1u : (u32)rf_button_icons_mode - 1u;
+}
+
+static void set(u32 choice) {
+  struct rf_save_data *d = rf_save_data();
+  if (!d || choice >= CHOICES) return;
+  d->button_icons = (u8)(choice + 1);
+  if (cached_tbp0) write_icons(cached_tbp0, choice);
+}
+
+static const char *const names[CHOICES] = {"PSP", "XBOX", "NINTENDO", "PS", "KEYBOARD"};
+static const struct rf_setting setting = {
+    "Button icons",
+    "The buttons the game draws\nin its text and HUD, for\nplaying with a controller\nor keyboard in PPSSPP.",
+    names,
+    CHOICES,
+    chosen,
+    set,
+};
+
+static void check_texture(u32 tbp0_lo, u32 tbw0, u32 tsize0, int has_tsize0, u32 tpsm, int has_tpsm) {
+  if ((tbw0 & 0xffffu) != 256u) return;
+  if (has_tsize0 && tsize0 != 0x0808u) return;
+  if (has_tpsm && tpsm != 5u) return;
+  const u32 addr = (tbp0_lo | ((tbw0 & 0xff0000u) << 8)) & 0x0fffffffu;
+  if ((addr < 0x04000000u || addr >= 0x04200000u) && (addr < 0x08800000u || addr >= 0x0c000000u)) {
+    return;
+  }
+  if (addr & 15u) return;
+  u8 *tex = (u8 *)addr;
+  const u32 want = chosen();
+  if (tex == cached_tbp0 && *(const u32 *)(tex + OFF_8_8) == set_w0[want] &&
+      *(const u32 *)(tex + OFF_24_8) == set_w1[want]) {
+    return;
+  }
+  const u32 h = hash_swizzled(tex);
+  for (u32 s = 0; s < CHOICES; s++) {
+    if (h != set_hashes[s]) continue;
+    cached_tbp0 = tex;
+    if (s != want) write_icons(tex, want);
+    return;
+  }
+}
+
+void rf_button_icons_draw(const u32 *commands, u32 words) {
+  u32 tbp0_lo = 0, tbw0 = 0, tsize0 = 0, tpsm = 0;
+  int has_tbp0 = 0, has_tbw0 = 0, has_tsize0 = 0, has_tpsm = 0, checked = 0;
+  for (u32 i = 0; i < words; i++) {
+    const u32 c = commands[i], op = c >> 24;
+    if (op == GE_TBP0) {
+      tbp0_lo = c & 0xffffffu;
+      has_tbp0 = 1;
+      checked = 0;
+    } else if (op == GE_TBW0) {
+      tbw0 = c & 0xffffffu;
+      has_tbw0 = 1;
+      checked = 0;
+    } else if (op == GE_TSIZE0) {
+      tsize0 = c & 0x0f0fu;
+      has_tsize0 = 1;
+    } else if (op == GE_TPSM) {
+      tpsm = c & 0xfu;
+      has_tpsm = 1;
+    } else if (op == GE_PRIM && has_tbp0 && has_tbw0 && !checked) {
+      check_texture(tbp0_lo, tbw0, tsize0, has_tsize0, tpsm, has_tpsm);
+      checked = 1;
+    }
+  }
+  if (has_tbp0 && has_tbw0 && !checked) {
+    check_texture(tbp0_lo, tbw0, tsize0, has_tsize0, tpsm, has_tpsm);
+  }
+}
+
+void rf_button_icons_init(u32 reason, u8 *save) {
+  (void)reason;
+  (void)save;
+  cached_tbp0 = 0;
+  for (u32 s = 0; s < CHOICES; s++) {
+    const u8 *src = rf_button_icons_data + s * SET_BYTES;
+    set_hashes[s] = hash_set_data(src);
+    set_w0[s] = read_le32(src + 8u * TOP_W + 8u);
+    set_w1[s] = read_le32(src + 8u * TOP_W + 24u);
+  }
+  if (rf_add_setting) rf_add_setting(&setting);
+}

@@ -155,6 +155,8 @@ struct rf_save_data {
    * record's name byte it replaces */
   u8 felyne_ids[RF_FELYNES];
   char felyne_names[RF_FELYNES][RF_FELYNE_NAME];
+  /* Button icons (button-icons.c): its choice + 1, 0 for the disc's default */
+  u8 button_icons;
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /*

@@ -25,7 +25,7 @@ import {
 import { bootReport, patchBoot } from "./patches/boot.js";
 import { dungObjects, dungReport } from "./patches/dung.js";
 import { findScentSites, scentObjects, scentReport, type ScentSites } from "./patches/scent.js";
-import { addButtonIcons } from "./patches/button-icons.js";
+import { addButtonIcons, buttonIconsFeature } from "./patches/button-icons.js";
 import { addCueArt } from "./patches/gather-cue-art.js";
 import {
   aspectFactor,
@@ -278,7 +278,16 @@ const MENU_FEATURES = {
     intro,
   ],
   /** After them, but for the Guild perks' report, which is last. */
-  last: [hallMeals, hallSmithy, stayInBed, saveAnywhere, chefBubbles, merchantGear, bestiary],
+  last: [
+    hallMeals,
+    hallSmithy,
+    stayInBed,
+    saveAnywhere,
+    chefBubbles,
+    merchantGear,
+    bestiary,
+    buttonIconsFeature,
+  ],
 } satisfies Record<string, readonly LoaderFeature[]>;
 type MenuGroup = keyof typeof MENU_FEATURES;
 
@@ -379,6 +388,7 @@ export function applyMods(
   let pactIn = false;
   let endlessIn = false;
   let overrunIn = false;
+  let buttonIconsInGame = false;
   // Whether aggression's shorter pauses went in with the blob, or why not.
   let pausesWhy: string | null = "the code loader didn't go in";
   // Why its quicker recoveries didn't go in where the shorter pauses did.
@@ -1081,6 +1091,7 @@ export function applyMods(
       for (const part of onlineParts.values()) reports.push(part.finish!(loader.applied, inMenu));
       // Whetstone's product code goes in with both parts (the hall's part passes it to the net code).
       onlineIn = loader.applied && inMenu && onlineParts.size === 2;
+      buttonIconsInGame = loader.applied && inMenu && menuParts.has(buttonIconsFeature);
       if (keys) reports.push(keyQuestsReport(loader.applied));
       if (luck) {
         reports.push(luck.finish(loader.applied));
@@ -1202,7 +1213,7 @@ export function applyMods(
     }
   }
   const buttonIcons = settings["mods.buttonIcons"];
-  if (buttonIcons !== "psp") reports.push(addButtonIcons(game, edits, buttonIcons));
+  if (buttonIcons !== "psp") reports.push(addButtonIcons(game, edits, buttonIcons, buttonIconsInGame));
 
   if (options.endlessTest && endlessIn) {
     testing.push(
