@@ -712,7 +712,7 @@ export function assembleHooks(
     // blob does the rest, the game's call included; unless it sets
     // `handled`, the stub jumps to the game's function as if called. The
     // game passes arguments five to eight in $t0-$t3 (Equipment Details'
-    // card takes its page there), so the stub keeps those too, past the struct.
+    // card takes its page there), so the struct's `more` carries those too.
     const f = {
       args: 16,
       s0: 32,

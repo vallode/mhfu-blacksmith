@@ -165,9 +165,11 @@ test("a hooked call keeps the game's arguments in $t0-$t3, whatever its callback
   cpu.load(code, hooks.code);
   const callback = 0x09990000;
   cpu.setU32(BLOB + HEADER.hooks + HOOK.menu * 4, callback);
-  const ran: number[] = [];
+  const ran: number[][] = [];
   cpu.native.set(callback, (c) => {
-    ran.push(1);
+    // `struct rf_menu`'s `more` (`blob/rf.h`), for a callback that makes the call itself.
+    const m = c.reg[4]! >>> 0;
+    ran.push([40, 44, 48, 52].map((k) => c.u32(m + k)));
     c.reg.fill(-1, 8, 12);
     return 0;
   });
@@ -178,7 +180,7 @@ test("a hooked call keeps the game's arguments in $t0-$t3, whatever its callback
   });
   cpu.reg.set([0x102, 0, 1, 4], 8);
   cpu.call(hooks.calls[0]!, [1, 2, 3, 4]);
-  assert.equal(ran.length, 1);
+  assert.deepEqual(ran, [[0x102, 0, 1, 4]]);
   assert.deepEqual(got, [0x102, 0, 1, 4]);
 });
 

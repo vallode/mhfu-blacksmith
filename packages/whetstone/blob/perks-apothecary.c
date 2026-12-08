@@ -196,7 +196,7 @@ static void ap_effect(struct rf_menu *m) {
   const u32 stage = flex ? ap_stage(item) : 0;
   s16 *hp = (s16 *)(h + AP_HP), *red = (s16 *)(h + AP_RED);
   const s16 hp0 = *hp, red0 = *red;
-  m->result = (s32)rf_call8(m->game, a[0], a[1], a[2], a[3], 0, 0, 0, 0);
+  m->result = (s32)rf_forward(m, a[0], a[1], a[2], a[3]);
   m->handled = 1;
   if (!flex) return;
   ap_count(ap_kind(item));
@@ -215,7 +215,7 @@ static void ap_effect(struct rf_menu *m) {
 static void ap_rate(struct rf_menu *m) {
   u8 *h = (u8 *)m->args[0];
   const u32 *a = m->args;
-  const s32 skill = (s32)rf_call8(m->game, a[0], a[1], a[2], a[3], 0, 0, 0, 0);
+  const s32 skill = (s32)rf_forward(m, a[0], a[1], a[2], a[3]);
   m->handled = 1;
   m->result = skill;
   if (!ap_code_is(ap_blob_code)) return;

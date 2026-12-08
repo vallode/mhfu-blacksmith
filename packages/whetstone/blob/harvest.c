@@ -322,7 +322,7 @@ static void menu(u8 *arg) {
   /* The card goes when the prompt was away (the hunter walked off) for a few frames. */
   if (frames - last_frame > 3) card_open = 0;
   last_frame = frames;
-  m->result = (s32)rf_call8(m->game, m->args[0], m->args[1], m->args[2], m->args[3], 0, 0, 0, 0);
+  m->result = (s32)rf_forward(m, m->args[0], m->args[1], m->args[2], m->args[3]);
   m->handled = 1;
   if (!at_farm()) return;
   const u32 holds = each(0, 0);

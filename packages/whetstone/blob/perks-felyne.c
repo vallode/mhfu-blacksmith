@@ -403,7 +403,7 @@ static void felyne_comrade_call(struct rf_menu *m, u32 k) {
     rob_chances();
     const u32 bits = granted();
     if (!bits) return;
-    const u8 *record = (const u8 *)rf_call8(m->game, a[0], a[1], a[2], a[3], 0, 0, 0, 0);
+    const u8 *record = (const u8 *)rf_forward(m, a[0], a[1], a[2], a[3]);
     m->handled = 1;
     m->result = (s32)record;
     if (!record) return;
@@ -418,7 +418,7 @@ static void felyne_comrade_call(struct rf_menu *m, u32 k) {
       u16 type;
       s16 value;
       if (partner(c, &type, &value)) {
-        m->result = (s32)rf_call8(m->game, a[0], a[1], a[2], a[3], 0, 0, 0, 0);
+        m->result = (s32)rf_forward(m, a[0], a[1], a[2], a[3]);
         *(u16 *)a[1] = type;
         *(s16 *)a[2] = value;
         m->handled = 1;
@@ -438,7 +438,7 @@ static void felyne_comrade_call(struct rf_menu *m, u32 k) {
     u32 *skills = (u32 *)(c + CM_SKILLS);
     const u32 had = *skills;
     *skills = (had & ~CS_KINDS) | (1u << bit);
-    m->result = (s32)rf_call8(m->game, a[0], a[1], a[2], a[3], 0, 0, 0, 0);
+    m->result = (s32)rf_forward(m, a[0], a[1], a[2], a[3]);
     *skills = had;
     m->handled = 1;
   } else if (k == 2) {
@@ -452,7 +452,7 @@ static void felyne_comrade_call(struct rf_menu *m, u32 k) {
       points[i] = *(u32 *)(comrade(i) + COMRADE_POINTS);
       home[i] = comrade(i)[0] && !(comrade(i)[0] & COMRADE_ALONG);
     }
-    m->result = (s32)rf_call8(m->game, a[0], a[1], a[2], a[3], 0, 0, 0, 0);
+    m->result = (s32)rf_forward(m, a[0], a[1], a[2], a[3]);
     m->handled = 1;
     int more = 0;
     for (u32 i = 0; i < COMRADES; i++) {
@@ -498,7 +498,7 @@ static void felyne_kitchen_call(struct rf_menu *m, u32 k) {
       break;
     }
     if (!felyne_has(FP_FAST_LEARNERS)) return;
-    m->result = (s32)rf_call8(m->game, a[0], a[1], a[2] * 2, a[3], 0, 0, 0, 0);
+    m->result = (s32)rf_forward(m, a[0], a[1], a[2] * 2, a[3]);
     m->handled = 1;
   }
 }
