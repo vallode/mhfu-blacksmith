@@ -21,6 +21,14 @@ import {
   POINTS_AT,
   left,
   gather,
+  EXTERNS,
+  B,
+  POOL,
+  LARGE,
+  ANY_LEVEL,
+  DEFAULT_DROPS,
+  LEVEL_FN,
+  FREE_SLOT_FN,
 } from "./pact-harness.js";
 
 /** A gathering point: its gathers left. */
@@ -431,34 +439,33 @@ test("No Flash and No Traps aren't offered where the hunter's copy of the pouch 
   }
 });
 
-test("No combines: the START menu's Combine closes as it opens; other entries and other pacts leave it", () => {
-  const MENU_OPEN = HUD + 0x52d,
-    MENU_STATE = HUD + 0x57c,
-    MENU_CURSOR = HUD + 0x57d;
-  const open = (q: Quest, entry: number) => {
-    q.cpu.setU8(MENU_OPEN, 1);
-    q.cpu.setU8(MENU_STATE, 1);
-    q.cpu.setU8(MENU_CURSOR, entry);
-    q.sounds();
-    q.frame();
-  };
+test("No combines: the START menu's Combine is greyed and refused; other rows and other pacts leave it", () => {
+  const COMBINE = EXTERNS.rf_pact_combine_id;
   const { q } = questOffering(penalty(/^No combines/));
   take(q, penalty(/^No combines/));
   for (let k = 0; k < 5; k++) q.frame();
-  open(q, 0);
-  assert.equal(q.cpu.u8(MENU_STATE), 1, "another entry runs");
-  open(q, 1);
-  assert.equal(q.cpu.u8(MENU_STATE), 0, "Combine goes back to the list");
+  assert.equal(q.menuRow(COMBINE), 0xa, "greyed");
+  assert.equal(q.menuRow(COMBINE + 1), 0, "another row keeps its colour");
+  assert.equal(q.menuSelect(1), 1, "refused");
+  assert.equal(q.menuSelect(0), 0, "another entry opens");
+  assert.equal(q.menuRun(0), 0, "another entry runs");
+  q.sounds();
+  assert.equal(q.menuRun(1), B.start, "Combine, open already, closes the menu");
   assert.deepEqual(q.sounds(), [21], "refused");
-  q.cpu.setU8(MENU_OPEN, 0);
-  q.cpu.setU8(MENU_STATE, 1);
-  q.frame();
-  assert.equal(q.cpu.u8(MENU_STATE), 1, "the menu shut: left alone");
 
-  // Without the pact, Combine runs.
+  // Without the pact, Combine is the game's.
   const other = questOffering((o) => !/^No combines/.test(o.penalty));
   take(other.q, (o) => !/^No combines/.test(o.penalty));
   for (let k = 0; k < 5; k++) other.q.frame();
-  open(other.q, 1);
-  assert.equal(other.q.cpu.u8(MENU_STATE), 1);
+  assert.equal(other.q.menuRow(COMBINE), 0);
+  assert.equal(other.q.menuSelect(1), 0);
+  assert.equal(other.q.menuRun(1), 0);
+});
+
+test("No combines isn't offered without the START menu's calls", () => {
+  const q = quest(POOL, [LARGE], ANY_LEVEL, DEFAULT_DROPS, LEVEL_FN, 800, FREE_SLOT_FN, {
+    ...EXTERNS,
+    rf_menu_settings: 0,
+  });
+  assert.throws(() => questOffering(penalty(/^No combines/), 1, "hunt", q), /no offer matched/);
 });

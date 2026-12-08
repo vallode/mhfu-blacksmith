@@ -117,7 +117,7 @@ import { MONSTERS_OBJECTS } from "../blob/monsters-object.js";
 import { PACT_OBJECTS } from "../blob/pact-object.js";
 import { findCaptureExterns, findMonsterExterns, findSpriteExterns } from "./monster-hp.js";
 import { prepareCharts } from "./perks-charts.js";
-import type { HookSites } from "./game-hooks.js";
+import { findMenuSites, MENU, type HookSites } from "./game-hooks.js";
 import { prepareGates } from "./perks-gates.js";
 import { PAUSE_AT, UNPAUSE_AT, type PauseSites } from "./photo.js";
 import { findUnique, luiLwAddress, maskImmediates, maskWord, type Segment, word } from "./mips.js";
@@ -346,7 +346,12 @@ export function findPactExterns(
   const sound = findSoundExterns(vanillaEboot, sites.segment);
   if (typeof sound === "string") return sound;
   const sprite = findSpriteExterns(vanillaEboot, sites.segment);
+  // No combines greys the START menu's Combine; it's offered only where the menu's hook goes in.
+  const menus = findMenuSites(vanillaEboot, sites.segment);
+  const combine =
+    typeof menus === "string" ? undefined : menus.find((m) => m.menu === MENU.quest)?.combine;
   return {
+    rf_pact_combine_id: combine ?? 0,
     ...text,
     ...monsters,
     ...sound,

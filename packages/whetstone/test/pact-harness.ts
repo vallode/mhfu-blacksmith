@@ -96,8 +96,22 @@ export const EXTERNS = {
   rf_pact_hunt: 2,
   rf_pact_stage_manager: 0x08a4f060,
   rf_pact_stage_lists: 0x09ce470c,
+  rf_pact_combine_id: 111,
+  // menu.c's, never called: there when the START menu's calls are.
+  rf_menu_settings: 0x08a70100,
 };
-
+/** The quest START menu's label getter and × in its list, hook 8's. */
+const MENU_SITES = {
+  menu: 0,
+  entry: 11,
+  placeholder: 120,
+  label: { call: 0x08819000, target: 0x08819100 },
+  select: { call: 0x08849000, target: 0x08849120 },
+  run: { call: 0x08849200, target: 0x08849214 },
+  draw: { call: 0x0883f800, target: 0x0883f900 },
+};
+/** A menu row's colour byte. */
+const ROW_COLOUR = 0x09b0f000;
 export const SOUND_OBJECT = 0x09b00000;
 
 export const FREE_SLOT_FN = 0x088506a4;
@@ -220,13 +234,23 @@ export function quest(
   cpu.write(BLOB, blob.image);
   cpu.setU32(0x08a631a0, 0x09100000);
   cpu.setU32(0x09100100, 0);
-  const hooks = assembleHooks(HOOKS, BLOB, [
-    { hook: HOOK.questFrame, target: HUD_UPDATE },
-    { hook: HOOK.hud, target: GAUGES },
-    { hook: HOOK.pad, target: CTRL_READ },
-    { hook: HOOK.rewards, target: REWARD_ROLL },
-  ]);
+  const hooks = assembleHooks(
+    HOOKS,
+    BLOB,
+    [
+      { hook: HOOK.questFrame, target: HUD_UPDATE },
+      { hook: HOOK.hud, target: GAUGES },
+      { hook: HOOK.pad, target: CTRL_READ },
+      { hook: HOOK.rewards, target: REWARD_ROLL },
+    ],
+    undefined,
+    undefined,
+    [MENU_SITES],
+  );
   cpu.load(HOOKS, hooks.code);
+  cpu.native.set(MENU_SITES.label.target, () => 0);
+  cpu.native.set(MENU_SITES.select.target, () => 0);
+  cpu.native.set(MENU_SITES.run.target, () => 0);
   // The game's own free-slot routine, over a box of `boxSlots`.
   cpu.load(FREE_SLOT_FN, FREE_SLOT_EU);
   cpu.native.set(BOX_SLOTS_FN, () => boxSlots);
@@ -509,6 +533,17 @@ export function quest(
     icons: () => icons,
     pieces: () => pieces,
     sounds: () => sounds,
+    /** The START menu's list drawing the row of label `id`: the colour it's left in. */
+    menuRow: (id: number) => {
+      cpu.setU8(ROW_COLOUR, 0);
+      cpu.reg[16] = ROW_COLOUR; // $s0
+      cpu.call(hooks.menus[0]!.label, [0, id]);
+      return cpu.u8(ROW_COLOUR);
+    },
+    /** × on entry `cursor` of the list: 0 opens it, else it's refused. */
+    menuSelect: (cursor: number) => cpu.call(hooks.menus[0]!.select, [HUD, cursor]),
+    /** A frame of entry `cursor` running: 0 stays in it, 8 closes the menu. */
+    menuRun: (cursor: number) => cpu.call(hooks.menus[0]!.run, [HUD, cursor, 0]),
     /** What the pact asked of the game's pause, in order. */
     pauses,
     layers,

@@ -395,6 +395,7 @@ static void new_quest(u8 *q, u8 *header) {
   }
   if (find_break(q)) kinds |= NEEDS_BREAK;
   if (comrade_along()) kinds |= NEEDS_COMRADE;
+  if (rf_menu_settings) kinds |= NEEDS_MENU;
   rewards_main = main_table(q);
   const u32 draws = rewards_main ? rewards_main[TABLE_DRAWS] : MAX_DRAWS;
   /* None on a gathering quest, which pays for what was gathered. */

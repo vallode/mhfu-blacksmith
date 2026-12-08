@@ -449,6 +449,8 @@ export interface MenuSites {
   placeholder: number;
   /** The quest's Abandon Quest's label ID, the row before. */
   abandon?: number;
+  /** The quest's Combine's label ID, its second row. */
+  combine?: number;
   select: HookCall;
   run: HookCall;
   /** The menu's layer draw, which draws nothing for the placeholder. */
@@ -511,6 +513,7 @@ export function findMenuSites(vanillaEboot: Buffer, segment: Segment): MenuSites
   if (!inSegment(last & ~3)) return "this EBOOT's START menu labels weren't found";
   const id = vanillaEboot.readUInt16LE(segment.offset + (last - segment.vaddr));
   const abandon = vanillaEboot.readUInt16LE(segment.offset + (last - 2 - segment.vaddr));
+  const combine = vanillaEboot.readUInt16LE(segment.offset + (ids + 2 - segment.vaddr));
   // The village's by where its ID is ($s2), in lobby_task's table.
   const villageIds = hiLo(at(vList! + 0x2c), at(vList! + 0x48));
   // Village menu select checks `andi v0, v1, confirm` at vSelect + 8 (0x4000 EU/US, 0x2000 JP).
@@ -521,6 +524,7 @@ export function findMenuSites(vanillaEboot: Buffer, segment: Segment): MenuSites
       ...quest,
       placeholder: id,
       abandon,
+      combine,
       ...(confirmMask !== undefined && { confirm: confirmMask }),
     },
     {

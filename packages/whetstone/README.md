@@ -185,6 +185,7 @@ Several mods run as blob code on the code loader (see "Code loader").
 | [`pouch.bulkCombine`](docs/items.md#bulk-combine)                     | on       | The pouch's Combine and the Item Box's ask how many at "Combine?" and make them all at once                                                                |
 | [`pouch.easyGathering`](docs/items.md#easier-gathering)               | on       | ○ mines and nets with the best tool carried, and holding the button keeps gathering                                                                        |
 | [`box.favorites`](docs/items.md#favorite-equipment)                   | on       | △ at the Item Box stars a weapon or armor piece, Sort puts those first and Sell refuses them; SELECT filters the box; pieces in an Equipment Set show an S |
+| [`box.quickEquip`](docs/items.md#quick-equipment-change)              | on       | Change Equipment puts a piece on without asking, and the hunter's new look loads in a few frames in town                                                   |
 | [`pouch.itemSets`](docs/items.md#item-sets)                           | on       | An Item Sets row in the Item Box's menu: 16 pouch loadouts to register and load in one press                                                               |
 | [`pouch.rareSound`](docs/items.md#rare-item-sound)                    | on       | Picking up a rare monster material (a plate, a ruby, a Monoblos Heart) plays the egg's sound; Ruststones keep theirs                                       |
 | [`house.look`](docs/hunter.md#face-gender-and-voice)                  | on       | Change Face, Gender and Voice rows in the house's Hair & Clothes                                                                                           |
@@ -245,7 +246,7 @@ was found in the game files for it. The pages, and the sections on them:
 - [The Apothecary](docs/guild-perks-apothecary.md)
 - [Poogie's luck](docs/poogie.md): Poogie's Pen
 - [Smithy](docs/smithy.md): Improve pips; Weapon tree; New gear; Weapon names
-- [Items and the farm](docs/items.md): Harvest all; Bulk combine; Item sets; Easier gathering; Rare item sound; Favorite equipment
+- [Items and the farm](docs/items.md): Harvest all; Bulk combine; Item sets; Easier gathering; Rare item sound; Favorite equipment; Quick equipment change
 - [Village and Gathering Hall](docs/village.md): Hall meals; Hall equipment; Enter house on a quest; Pokke Village Item Box
 - [Boot, saves and online play](docs/boot.md): Faster start; Save folder; No online play
 - [Online play, more hunters and village ghosts](docs/multiplayer.md): Online play; Village ghosts; Online Gathering Hall; testing options (not settings): Online; Six hunters in a hall room; A fifth hunter on a quest

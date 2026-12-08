@@ -67,11 +67,12 @@ quest. Page 3's fail conditions have room for one more line only.
 | No rapid fire, Crag or Clust          | 2      |
 | Solo: your Comrade stays home         | 1      |
 
-No combines closes the START menu's Combine, the only way to combine in a
-quest (HUD `+0x52D` open, `+0x57C` state 1 for an entry running, `+0x57D`
-the cursor, entry 1), the moment it opens, with the refused sound; the
-pouch is as it was. Gunners can't make ammo, nor Blademasters Max Potions,
-traps or flashes. It is offered on any quest.
+No combines disables the START menu's Combine, the only way to combine in a
+quest: hook 8 greys its row (label ID the second in the quest menu's table)
+and refuses it when chosen (entry 1), as the game refuses its placeholder. A
+Combine already open when the pact is sealed closes the menu. Gunners can't
+make ammo, nor Blademasters Max Potions, traps or flashes. It is offered on
+any quest on a disc with the START menu's hook.
 
 Dry takes the healing items away: at the seal every Potion, Mega Potion, Max
 Potion, Ancient Potion, Supply Max Potion, First-Aid Med, Herbal Medicine,
