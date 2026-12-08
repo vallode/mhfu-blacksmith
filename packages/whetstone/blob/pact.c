@@ -281,6 +281,18 @@ __attribute__((weak)) extern const u8 rf_spawn_record[];
 #define ENGAGE_TIMER 0x514 /* s16 per hunter: frames until it gives up if it can't see them */
 #define ROUTE_GOAL 0x540   /* u16: the step op's remembered goal, 0xFFFF none */
 #define AREA_TIMER 0x550   /* s16: frames it stays in this area while aware; at 0 it leaves */
+/*
+ * The game's calls for a monster to move on to another area (limping off to
+ * rest, another monster in its area, damage taken, by species), which its
+ * script answers by walking off (op 1b): a call is made only above the
+ * priority of the one standing, and a priority of 0x80 or more stops the
+ * check altogether (EU 0x09AD0CF8, run before its AI each frame). The
+ * game's own top 0x90.
+ */
+#define MOVE_CALL 0x544     /* u8: 1, a call standing */
+#define MOVE_REASON 0x545   /* u8: the species' reason for it */
+#define MOVE_PRIORITY 0x53d /* u8: the standing call's priority */
+#define MOVE_HELD 0xff
 #define SPEED_BONUS 0x769  /* u8: % added to its animation speed; moves set and clear it */
 #define MODE_STEP 2
 #define MODE_AREA 3
@@ -2797,21 +2809,37 @@ static int captured(u8 *m) {
  * engaged, as the game leaves one that has seen them; in another area, its
  * area time is run out so it leaves, and where its script then names an area
  * to walk to (route mode 3) the hunter's is named (elite.c's chase); once
- * with them, its area time is held up so it stays. Base Camp is safe: no
- * monster is sent there. One that hasn't got to them in HUNT_GIVE_UP frames
- * (an area its species can't enter) is left to itself until they move.
+ * with them, its area time is held up so it stays. The game's calls to move
+ * on (MOVE_CALL) are held off all the while, or a monster in an area its
+ * species doesn't fight in (Bulldrome, out of its three), or limping, walks
+ * off as soon as it arrives, is sent back, and walks off again. Base Camp is
+ * safe: no monster is sent there. One that hasn't got to them in
+ * HUNT_GIVE_UP frames (an area its species can't enter) is left to itself
+ * until they move. Returns 0 where the calls to move on are to be given
+ * back.
  */
-static void hunt(u8 *m, u32 slot) {
+static int pursue(u8 *m, u32 slot) {
+  if (slot >= HUNT_SLOTS) return 0;
+  /* A new monster in the slot starts afresh, not with the last one's time apart. */
+  if (rf_monster_is_new(slot)) {
+    sought[slot] = 0xffff;
+    apart[slot] = 0;
+  }
   u8 *h = *(u8 **)(quest_seen + HUD_HUNTER);
-  if (!valid(h) || *(s16 *)(m + HP) <= 0 || rf_monster_is_siege(m) || captured(m)) return;
+  if (!valid(h) || *(s16 *)(m + HP) <= 0 || rf_monster_is_siege(m) || captured(m)) return 0;
   const u16 goal = *(u16 *)(h + AREA);
+  /* The hunter between areas: as it was, held or not, until they're in the next. */
+  if (goal >= MAX_AREA) return 1;
   u16 camp;
-  if (goal >= MAX_AREA || !map_areas(&camp) || goal == camp || slot >= HUNT_SLOTS) return;
-  if (rf_monster_is_new(slot) || sought[slot] != goal || *(u16 *)(m + AREA) == goal) {
+  if (!map_areas(&camp) || goal == camp) return 0;
+  if (sought[slot] != goal || *(u16 *)(m + AREA) == goal) {
     sought[slot] = goal;
     apart[slot] = 0;
   }
-  if (apart[slot] >= HUNT_GIVE_UP) return;
+  if (apart[slot] >= HUNT_GIVE_UP) return 0;
+  m[MOVE_CALL] = 0;
+  m[MOVE_REASON] = 0;
+  m[MOVE_PRIORITY] = MOVE_HELD;
   if (*(u16 *)(m + AREA) != goal) apart[slot]++;
   const u32 hi = *(u16 *)(h + HUNTER_INDEX) & (MAX_HUNTERS - 1);
   const u8 *chunk = rf_em_chunks + m[EM_ID] * CHUNK_BYTES;
@@ -2825,7 +2853,7 @@ static void hunt(u8 *m, u32 slot) {
   s16 *stay = (s16 *)(m + AREA_TIMER);
   if (*(u16 *)(m + AREA) == goal) {
     if (*stay < HUNT_STAY) *stay = HUNT_STAY;
-    return;
+    return 1;
   }
   if (*stay > 0) *stay = 0;
   const u16 mode = *(u16 *)(m + ROUTE_MODE);
@@ -2841,6 +2869,17 @@ static void hunt(u8 *m, u32 slot) {
     *(u16 *)(m + DEST_AREA) = goal;
     *(u16 *)(m + ROUTE_GOAL) = 0xffff;
   }
+  return 1;
+}
+
+/* The calls to move on given back to the game (its own never reach MOVE_HELD). */
+static void let_go(u8 *m) {
+  if (m[MOVE_PRIORITY] == MOVE_HELD) m[MOVE_PRIORITY] = 0;
+}
+
+/* Hunted, each frame: after the hunter, or the calls to move on given back. */
+static void hunt(u8 *m, u32 slot) {
+  if (!pursue(m, slot)) let_go(m);
 }
 
 /*
@@ -2964,6 +3003,7 @@ static void boost(u8 *m, u32 slot, rf_boost *b) {
     if (breaking && !closing && !quest_seen[Q_STATE]) watch_break(m);
   }
   if (hunted && state == SEALED && quest_seen && !quest_seen[Q_STATE]) hunt(m, slot);
+  else let_go(m); /* the quest over, or no Hunted: none held */
   if (frenzy_needs && state == SEALED && quest_seen && !quest_seen[Q_STATE]) frenzy(m, slot);
   /* Not while the sealing shows: the clock is held then, and would be put back. */
   if (unseen && state == SEALED && !closing && quest_seen && !quest_seen[Q_STATE]) watch(m);
