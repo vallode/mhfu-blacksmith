@@ -120,12 +120,12 @@ import { MONSTERS_OBJECTS } from "../blob/monsters-object.js";
 import { PACT_OBJECTS } from "../blob/pact-object.js";
 import { findCaptureExterns, findMonsterExterns, findSpriteExterns } from "./monster-hp.js";
 import { prepareCharts } from "./perks-charts.js";
-import type { HookSites } from "./game-hooks.js";
+import { findMenuSites, MENU, type HookSites } from "./game-hooks.js";
 import { prepareGates } from "./perks-gates.js";
 import { PAUSE_AT, UNPAUSE_AT, type PauseSites } from "./photo.js";
 import { findUnique, luiLwAddress, maskImmediates, maskWord, type Segment, word } from "./mips.js";
 import { findTextExterns } from "./hud-text.js";
-import { findUnitManager } from "./two-comrades.js";
+import { findComradeDespawn, findUnitManager } from "./two-comrades.js";
 import { findSoundExterns } from "./send-all.js";
 import { isNeverDrawn } from "../game/quest-fields.js";
 import { isPlayable, questTier, type Band, type Tier } from "../game/tiers.js";
@@ -328,7 +328,12 @@ export function findPactExterns(
   const sound = findSoundExterns(vanillaEboot, sites.segment);
   if (typeof sound === "string") return sound;
   const sprite = findSpriteExterns(vanillaEboot, sites.segment);
+  // No combines greys the START menu's Combine; it's offered only where the menu's hook goes in.
+  const menus = findMenuSites(vanillaEboot, sites.segment);
+  const combine =
+    typeof menus === "string" ? undefined : menus.find((m) => m.menu === MENU.quest)?.combine;
   return {
+    rf_pact_combine_id: combine ?? 0,
     ...text,
     ...monsters,
     ...sound,
@@ -1253,9 +1258,13 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
       );
       const freeSlot = typeof sites === "string" ? null : findFreeSlot(game.eboot!, sites.segment);
       data.rf_pact_free_slot_fn = encodeOptionalFn(freeSlot);
-      // The unit manager, whose slot 1 is the Comrade's (Solo); without it Solo isn't offered.
-      const units = findUnitManager(game.gameTask);
+      // The unit manager, whose slot 1 is the Comrade's (Solo), and the quest
+      // end's despawn of it, before which Solo puts the units back; without
+      // both Solo isn't offered.
+      const despawn = findComradeDespawn(game);
+      const units = despawn ? findUnitManager(game.gameTask) : null;
       data.rf_pact_units = encodeOptionalFn(units);
+      data.rf_pact_despawn = encodeOptionalFn(units === null ? null : despawn!.target);
       if (units === null) {
         reports.push(
           notApplied("Hunter's Pact Solo", "this game's quest Comrade code doesn't match"),
@@ -1282,6 +1291,7 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
         objects: pactObjects(),
         externs: { ...found, rf_pact_test: options.test ? 2 : 1 },
         data,
+        ...(units !== null && { calls: [despawn!] }),
       };
     },
   };

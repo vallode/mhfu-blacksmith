@@ -5,7 +5,8 @@ hunter's first few quests. Seven stand on the Guild Hall's own island, each
 alone round the Hall; Connections and Victory Spoils, the first of the quest
 rewards, are on an island of their own north-east of it, with room for more.
 Careful Hand leads on to the Field Pouch's Tool Belt.
-Each is linked from the Guild Hall, with no gate
+Each is linked from the Guild Hall, with no gate, but Resilience, which comes
+after [Thick Skull](#thick-skull-and-iron-skull)
 (`blob/perks-starter.c`). They're owned by their bit in `starter_perks`, a
 field at the end of the save's Whetstone data, found in the chart by name,
 as Early Delivery's is.
@@ -45,6 +46,25 @@ What they go by (EU addresses):
 - Resilience is in the hurt code's call Hold the Line takes (`game_sub`, EU
   0x09C43268): damage that would take the last of the health (`+0x2E4`)
   leaves 1. Damage over time doesn't go through it.
+
+## Thick Skull and Iron Skull
+
+Two perks west of the Guild Hall for more stun before the hunter is dizzy:
+Thick Skull is linked from the Hall and leads on to Iron Skull and to
+Resilience. Iron Skull's 25 replaces Thick Skull's 10; they don't add up.
+The Faint skills work as before, Faint Prob Halved's roll at the new mark.
+
+| Perk        | Guild Points | Gate | Dizzy at (the game's is 50) |
+| ----------- | -----------: | ---- | --------------------------: |
+| Thick Skull |        3,000 | none |                          60 |
+| Iron Skull  |       25,000 | HR 4 |                          75 |
+
+They're owned by their bit in the save's `stun_perks`. How
+(`blob/perks-stun.c`): the stun gauge is the hunter's `+0x440`
+([Dizzy](../../mhfu-extract/docs/dizzy.md)), and `game_task` tests it with
+`slti reg, reg, 50` in 13 places (`src/patches/perks-stun.ts`). The blob
+writes the owned threshold into them each quest frame, and 50 back with
+neither owned.
 
 ## Victory Spoils
 

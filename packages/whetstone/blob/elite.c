@@ -393,7 +393,11 @@ static void chase(u8 *m, struct slot *s) {
   u32 hi = *(u16 *)(h + HUNTER_INDEX) & (MAX_HUNTERS - 1);
   if (!(m[ENGAGED] & (1u << hi))) return;
   u16 goal = *(u16 *)(h + AREA);
-  if (goal >= MAX_AREA || *(u16 *)(m + AREA) == goal) return;
+  if (goal >= MAX_AREA) return;
+  if (*(u16 *)(m + AREA) == goal) {
+    rf_monster_to_floor(m, h);
+    return;
+  }
   if (rf_pact_safe_area && rf_pact_safe_area(goal)) return;
   /* Once per change of area: its area time runs out, and the game's own sets it again in the next. */
   u32 key = (u32)*(u16 *)(m + AREA) << 16 | goal;

@@ -52,12 +52,12 @@ extern const u8 rf_perks_fortune[];                 /* 1 when found, else 0 */
 extern const u8 rf_perks_fortune_site[];            /* its first call: the carve roll */
 extern const u8 rf_perks_fortune_calls[];           /* how many: the carve, then capture/break */
 extern const u8 rf_perks_fortune_find_spot[];       /* find_spot(quest, hunter) */
-extern const u8 rf_perks_fortune_carve_pointers[];  /* u32[1088]: a carve pointer number's list */
+extern const u8 rf_perks_fortune_carve_pointers[] __attribute__((weak)); /* u32[1088]: a carve pointer number's list */
 extern const u8 rf_perks_fortune_carve_species[] __attribute__((weak)); /* u8[1088]: its species */
-extern const u8 rf_perks_fortune_cap_pointers[];    /* u32[924]: a cap/break list's address */
-extern const u8 rf_perks_fortune_cap_index[];       /* the cap/break index entries (14 bytes) */
+extern const u8 rf_perks_fortune_cap_pointers[] __attribute__((weak)); /* u32[924]: a cap/break list's address */
+extern const u8 rf_perks_fortune_cap_index[] __attribute__((weak)); /* the cap/break index entries (14 bytes) */
 extern const u8 rf_perks_fortune_picker[];          /* the game's weighted picker */
-extern u8 *const rf_perks_fortune_quest[];          /* the global holding the quest object */
+extern u8 *const rf_perks_fortune_quest[] __attribute__((weak)); /* the global holding the quest object */
 
 /* A list entry's chance at or below this can be rare; the rare ones are within 1.25x of the least. */
 #define FORTUNE_RARE_MAX 20

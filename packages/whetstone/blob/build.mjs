@@ -13,9 +13,11 @@ import { buildBlobs } from "./compile.mjs";
 const BLOBS = {
   runtime: [["runtime.c"], "src/blob"],
   monsterHp: [["monster-hp.c"], "src/blob"],
-  monsters: [["monsters.c"], "src/blob"],
+  // A chased monster is slid back over the floor with the FPU.
+  monsters: [["monsters.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
   elite: [["elite.c"], "src/blob"],
   aggression: [["aggression.c"], "src/blob"],
+  calmSmalls: [["calm-smalls.c"], "src/blob"],
   scent: [["scent.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
   dung: [["dung.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
   poogie: [["poogie.c"], "src/blob"],
@@ -32,6 +34,7 @@ const BLOBS = {
   combine: [["combine.c"], "src/blob"],
   itemSets: [["item-sets.c"], "src/blob"],
   felyneRename: [["felyne-rename.c"], "src/blob"],
+  quickEquip: [["quick-equip.c"], "src/blob"],
   faceGender: [["face-gender.c"], "src/blob"],
   helmet: [["helmet.c"], "src/blob"],
   mitigation: [["mitigation.c"], "src/blob"],
@@ -45,6 +48,8 @@ const BLOBS = {
   stayInBed: [["stay-in-bed.c"], "src/blob"],
   // A Save game row in the START menu, in the village.
   saveAnywhere: [["save-anywhere.c"], "src/blob"],
+  // The contract fee kept in a save made with a quest taken.
+  contractFee: [["contract-fee.c"], "src/blob"],
   // A speech bubble on a Felyne Kitchen chef with a present.
   chefBubble: [["chef-bubble.c"], "src/blob"],
   // The Peddling Granny's backpack in her stock's color.

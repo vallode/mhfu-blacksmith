@@ -17,7 +17,7 @@
 #include "rf.h"
 
 /* Found per disc (src/patches/perks-carves-rewards.ts). */
-extern u8 *const rf_perks_spoils_spots[];                    /* the global before the spots; 0: not found */
+extern u8 *const rf_perks_spoils_spots[] __attribute__((weak)); /* the global before the spots; 0: not found */
 extern const u8 rf_perks_spoils_species[] __attribute__((weak)); /* u8[1088]: a body or tail list's emID */
 
 #define SPOILS_SPOTS 20

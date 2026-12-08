@@ -54,6 +54,7 @@ import {
   type ResolvedRequest,
   type Translator,
 } from "./set-request.js";
+import { ONLINE_COMMAND, postStatus, statusReply, type StatusNamespace } from "./adhoc-status.js";
 import { settingsReply } from "./settings.js";
 import type { BotIndex } from "./types.js";
 
@@ -86,6 +87,12 @@ export interface Env {
   GITHUB_TOKEN?: string;
   /** Repository for /bug GitHub issues (owner/name); defaults to vallode/mhfu-blacksmith. */
   GITHUB_REPO?: string;
+  /** The ad hoc server's public status page (adhoc-status.ts). */
+  ADHOC_STATUS_URL?: string;
+  /** Channel ID the cron keeps the server's status in; without it, none. */
+  STATUS_CHANNEL_ID?: string;
+  /** The Durable Object remembering the status message. */
+  STATUS_MESSAGE?: StatusNamespace;
 }
 
 export interface ExecutionContext {
@@ -93,6 +100,7 @@ export interface ExecutionContext {
 }
 
 const SITE_URL = "https://mhfu.vallode.com";
+const STATUS_URL = "http://adhoc.vallode.com:27314/status";
 
 /** How far a request's signed timestamp may be from now, in seconds. */
 const MAX_AGE_S = 5 * 60;
@@ -286,6 +294,17 @@ export function createBot(index: BotIndex, options: BotOptions = {}) {
     );
     if (role) return role;
 
+    if (name === ONLINE_COMMAND) {
+      const url = env.ADHOC_STATUS_URL ?? STATUS_URL;
+      // The server may take longer than Discord waits.
+      ctx.waitUntil(
+        statusReply(url, options.fetcher).then((reply) =>
+          editOriginal(interaction, reply, options.fetcher),
+        ),
+      );
+      return { type: ResponseType.DeferredChannelMessage };
+    }
+
     if (name === BUG_COMMAND) {
       return bugModal();
     }
@@ -305,6 +324,14 @@ export function createBot(index: BotIndex, options: BotOptions = {}) {
   }
 
   return {
+    /** The cron (wrangler.jsonc), every minute. */
+    async scheduled(_event: unknown, env: Env): Promise<void> {
+      const { STATUS_CHANNEL_ID: channel, DISCORD_BOT_TOKEN: token, STATUS_MESSAGE: store } = env;
+      if (!channel || !token || !store) return;
+      const url = env.ADHOC_STATUS_URL ?? STATUS_URL;
+      await postStatus({ url, channel, token, store }, options.fetcher);
+    },
+
     async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
       if (request.method !== "POST") {
         return new Response(

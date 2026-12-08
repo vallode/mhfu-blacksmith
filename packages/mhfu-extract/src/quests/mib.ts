@@ -85,8 +85,11 @@ export function decryptQuestBlock(buf: Buffer): Buffer {
   ];
   const keystream = new QuestKeyStream(seeds);
   const out = Buffer.alloc(buf.length - 8);
+  // DataViews: the browser's Buffer reads and writes are slow over every quest.
+  const from = new DataView(buf.buffer, buf.byteOffset + 8, out.length);
+  const to = new DataView(out.buffer, out.byteOffset, out.length);
   for (let i = 0; i < out.length; i += 2) {
-    out.writeUInt16LE(buf.readUInt16LE(8 + i) ^ keystream.next(i / 2), i);
+    to.setUint16(i, from.getUint16(i, true) ^ keystream.next(i / 2), true);
   }
   return out;
 }

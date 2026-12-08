@@ -199,6 +199,34 @@ export function findUnitManager(gameTask: LoadedOverlay): number | null {
   return luiLwAddress(at(task, spawn + SPAWN_UNITS_LUI * 4), at(task, spawn + SPAWN_UNITS_LW * 4));
 }
 
+/**
+ * The Comrade's despawn, `despawn(units)` (EBOOT, EU 0x088DC8DC), masked: it
+ * takes slot 1's unit out of the game's unit lists and empties the slot, and
+ * reads the unit with no test that there is one.
+ */
+export const DESPAWN_SIGNATURE = [
+  0x27bd0000, 0xafbf0000, 0xafb10000, 0xafb00000, 0x8c900000, 0x00808821, 0x0c000000, 0x02002821,
+  0x02202021, 0x02002821, 0x0c000000, 0xae200000, 0x3c020000, 0x8e050000, 0x8e040000, 0x14a00000,
+] as const;
+/** Its load of slot 1, `lw $s0, 0x10($a0)`, unmasked. */
+const DESPAWN_SLOT_WORD = 0x8c900010;
+const DESPAWN_SLOT = 4;
+
+/**
+ * The quest end's call of the Comrade's despawn (`game_task`, EU 0x09A61D6C,
+ * the one there is), or null where it isn't found.
+ */
+export function findComradeDespawn(game: Pick<GameData, "eboot" | "gameTask">): LoaderCall | null {
+  const segment = game.eboot && codeSegment(game.eboot);
+  if (!game.eboot || !segment) return null;
+  const eboot: Code = { buf: game.eboot, segment };
+  const despawn = find(eboot, DESPAWN_SIGNATURE);
+  if (despawn === null || at(eboot, despawn + DESPAWN_SLOT * 4) !== DESPAWN_SLOT_WORD) return null;
+  const task = overlayCode(game.gameTask);
+  const pc = onlyCall(task, despawn);
+  return pc === null ? null : call(task, pc);
+}
+
 /** The game's calls and addresses on this disc, or why not. */
 export function prepareTwoComrades(
   game: Pick<GameData, "eboot" | "gameTask" | "gameSub">,

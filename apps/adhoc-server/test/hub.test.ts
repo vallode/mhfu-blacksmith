@@ -470,3 +470,21 @@ test("a socket that replaces one of the player's own needs no room at the cap", 
   const listener = open(INIT_PTP_LISTEN, 30);
   assert.equal(listener.closedWith, "too many sockets for one player"); // a new one still needs room
 });
+
+test("counts: the village and each hall, by number, across disc versions", () => {
+  const hub = new Hub({ flushMs: 0 });
+  player(hub, 1);
+  player(hub, 2, "MHP2Q000");
+  player(hub, 3, "MHP2Q000", 20100, "WHST00001");
+  player(hub, 4, "MHP2Q002", 20100, "WHST00001");
+  player(hub, 5, "ELSEWHER");
+  player(hub, 6, "MHP2Q024"); // past the last hall
+  assert.deepEqual(hub.counts(), {
+    hunters: 6,
+    village: 1,
+    halls: [
+      { hall: 1, hunters: 2 },
+      { hall: 3, hunters: 1 },
+    ],
+  });
+});

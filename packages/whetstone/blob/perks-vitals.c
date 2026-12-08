@@ -32,7 +32,7 @@ extern const u8 rf_perks_vitals_em_chunks[];    /* game_task's per-species table
 extern const u8 rf_perks_vitals_hud_frame[];    /* frame(hud, x, y, w, h, sprite) */
 extern const u8 rf_perks_vitals_hud_cap[];      /* cap(hud, x, y, sprite) */
 extern const u8 rf_perks_vitals_hud_fill[];     /* fill(hud, x, y, w, h, r, g, b) */
-extern const u8 rf_perks_vitals_hud_sprite[];   /* sprite(hud, x, y, w, h, sprite), stretched */
+extern const u8 rf_perks_vitals_hud_sprite[] __attribute__((weak)); /* sprite(hud, x, y, w, h, sprite), stretched */
 extern const u8 rf_perks_vitals_hud_sprites[];  /* the HUD's sprite table that `sprite` indexes */
 extern u8 *const rf_perks_vitals_quest[];       /* the global holding the quest object */
 extern const u8 rf_perks_vitals_spawn_record[]; /* record(quest, monster): its spawn record, or 0 */
