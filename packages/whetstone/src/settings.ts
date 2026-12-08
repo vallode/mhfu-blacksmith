@@ -576,7 +576,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     key: "farm.harvestAll",
     section: "Pokke Farm",
     label: "Harvest all",
-    help: "At the farm's Item Box, △ sends everything the farm holds (field, Mining Points, Insect Thickets, Mushroom Tree, Bee Hive) to the Item Box and replants each emptied field plot with its last planted seed from the Item Box.",
+    help: "At the farm's Item Box, △ sends everything the farm holds (field, Mining Points, Insect Thickets, Mushroom Tree, Bee Hive) to the Item Box and replants each emptied field plot with its last planted seed from the Item Box, with the fertilizer last put on that plot if the box has it.",
     type: { kind: "boolean" },
     default: true,
   },

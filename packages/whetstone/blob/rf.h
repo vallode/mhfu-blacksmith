@@ -171,6 +171,13 @@ struct rf_save_data {
   u8 mithridatism;
   /* Harvest all (harvest.c): the last seed planted in each field plot, to replant from the box */
   u16 farm_seeds[3];
+  /*
+   * And each plot's fertiliser: the item last put on it, the level it gave,
+   * and a bit a plot whose level is kept as the box ran short when replanting.
+   */
+  u8 farm_fert[3];
+  u8 farm_levels[3];
+  u8 farm_held;
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /*
