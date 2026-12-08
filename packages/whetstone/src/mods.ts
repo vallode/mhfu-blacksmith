@@ -47,6 +47,7 @@ import { addCodeLoader } from "./patches/code-loader.js";
 import { bulkCombine } from "./patches/combine.js";
 import { itemSets } from "./patches/item-sets.js";
 import { felyneRename } from "./patches/felyne-rename.js";
+import { quickEquip } from "./patches/quick-equip.js";
 import { faceGender } from "./patches/face-gender.js";
 import { favorites } from "./patches/favorites.js";
 import { twoComradesObjects } from "./patches/two-comrades.js";
@@ -165,7 +166,7 @@ export interface LoaderPart {
   hit?: HitSite;
   /** The quest loader's calls, for a feature that hooks them (hook 3). */
   questLoad?: QuestLoadSites;
-  /** Its calls of hook 8, for a feature of `MENU_FEATURES`. */
+  /** Its calls of hook 8, for a feature of `MENU_FEATURES`, and photo mode's. */
   calls?: readonly LoaderCall[];
   /** Its changes to the game's own files, made when it went in, for a feature of `MENU_FEATURES`. */
   patch?: (edits: Edits) => void;
@@ -267,6 +268,7 @@ const MENU_FEATURES = {
     bulkCombine,
     itemSets,
     felyneRename,
+    quickEquip,
     faceGender,
     hideHelmet,
     mitigation,
@@ -756,8 +758,8 @@ export function applyMods(
     ) {
       // Hook 8's other calls; most features' code knows its own by their sites.
       const calls: HookCall[] = [];
-      const addCalls = (feature: LoaderFeature) => {
-        for (const call of menuParts.get(feature)?.calls ?? []) {
+      const addCalls = (feature: LoaderFeature, parts = menuParts) => {
+        for (const call of parts.get(feature)?.calls ?? []) {
           // Two features can take the same call (the smithy's box grid): it goes in once.
           if (calls.some((other) => other.call === call.call)) continue;
           if (call.site) externs[call.site] = FIRST_CALL_SITE + calls.length;
@@ -788,6 +790,7 @@ export function applyMods(
       addCalls(newGear);
       addCalls(itemSets);
       addCalls(felyneRename);
+      addCalls(quickEquip);
       addCalls(bestiary);
       addCalls(faceGender);
       addCalls(hideHelmet);
@@ -796,6 +799,8 @@ export function applyMods(
       addCalls(trueValues);
       // silhouette.c knows its call by its target.
       addCalls(silhouette);
+      // photo.c knows its town calls by their targets; they share the town's frame with others.
+      addCalls(photoMode, standaloneParts);
       // area-exits.c knows it by its target too: the same call.
       addCalls(areaExits);
       addCalls(easyGathering);

@@ -358,7 +358,7 @@ export function quest(
   const setUpQuest = (
     time = 90000,
     rank = 1,
-    kind: "hunt" | "delivery" | "gathering" = "hunt",
+    kind: "hunt" | "delivery" | "ticket" = "hunt",
     hrp = 50,
   ) => {
     cpu.write(HEADER, Buffer.alloc(0x900));
@@ -555,7 +555,7 @@ export function closeWindow(q: Quest) {
   throw new Error("the window stayed open");
 }
 
-export type Kind = "hunt" | "delivery" | "gathering";
+export type Kind = "hunt" | "delivery" | "ticket";
 
 /** A new quest (its clock is fuller than the last one's), and its offers. */
 export function next(q: Quest, n: number, rank = 1, kind: Kind = "hunt", hrp = 50) {

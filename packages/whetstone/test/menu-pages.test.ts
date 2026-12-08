@@ -10,7 +10,7 @@ import {
   type MenuSites,
 } from "../src/patches/game-hooks.js";
 import { menuObjects, menuVersion } from "../src/patches/menu.js";
-import { photoObjects } from "../src/patches/photo.js";
+import { photoObjects, TOWN_SKIPPED } from "../src/patches/photo.js";
 import { saveAnywhereObjects } from "../src/patches/save-anywhere.js";
 import { Cpu } from "./mips-cpu.js";
 
@@ -59,7 +59,7 @@ const FIRST_SITE = 8;
 const S2 = 18;
 const COLOURS = 0x09ff0020;
 
-function game() {
+function game({ town = false } = {}) {
   const objects = [
     ...decodeObjects(RUNTIME_OBJECTS),
     ...menuObjects(),
@@ -109,7 +109,13 @@ function game() {
     rf_ambient_slot: 8,
     rf_photo_mode: 1,
   };
-  const blob = linkBlob(objects, BLOB, all, Infinity, { rf_version: menuVersion() });
+  const targets = Buffer.alloc(TOWN_SKIPPED.length * 4);
+  if (town) targets.writeUInt32LE(0x09a7a578, 0);
+  const blob = linkBlob(objects, BLOB, all, Infinity, {
+    rf_version: menuVersion(),
+    // Without the town's calls, photo mode has no row in the village.
+    rf_photo_town: targets,
+  });
   const cpu = new Cpu();
   cpu.write(BLOB, blob.image);
   const hooks = assembleHooks(
@@ -220,6 +226,15 @@ test("the village's third page: the rows are Save game and blank, and the help i
     g.rows(village).every((r) => r === "game's"),
     "the other pages are the game's",
   );
+});
+
+test("the village's third page: Photo mode under Save game, where it works in town", () => {
+  const g = game({ town: true });
+  const village = MENU.village;
+  g.pad(0);
+  g.pad(0);
+  g.cursor(village, 14);
+  assert.deepEqual(g.rows(village).slice(0, 3), ["Save game", "Photo mode", ""]);
 });
 
 test("the village's third page: choosing Save game runs it and closes the menu", () => {

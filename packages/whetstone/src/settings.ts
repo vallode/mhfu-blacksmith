@@ -64,6 +64,7 @@ export interface WhetstoneSettings {
   "pouch.easyGathering": boolean;
   "pouch.rareSound": boolean;
   "box.favorites": boolean;
+  "box.quickEquip": boolean;
   "house.look": boolean;
   "hunter.hideHelmet": boolean;
   "hunter.leftHanded": boolean;
@@ -317,7 +318,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     key: "camera.photoMode",
     section: "Camera",
     label: "Photo mode",
-    help: "In a quest, hold L and R and press START: the game freezes, the HUD goes and the camera is yours. START again to play on.",
+    help: "In a quest or in town, hold L and R and press START: the game freezes, the HUD goes and the camera is yours. START again to play on.",
     points: [
       "Stick moves it, D-pad turns it, L and R zoom",
       "△ × up and down, □ ○ nearer and further",
@@ -624,6 +625,14 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     section: "Item Box",
     label: "Favorite equipment",
     help: "△ on a weapon or armor piece in the Item Box (Change Equipment, Arrange or Sell) marks it as a favorite: it gets a star, Sort puts favorites first and Sell won't sell them. SELECT in Change Equipment and Sell shows only weapons, armor or favorites. Pieces in an Equipment Set show an S. Both marks show in the smithy too.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "box.quickEquip",
+    section: "Item Box",
+    label: "Quick equipment change",
+    help: "Change Equipment puts a piece on without asking first (taking one off, or a weapon that takes your armor off, still asks), and your hunter's new look loads in a moment in town, after Equipment Sets and Hair & Clothes too.",
     type: { kind: "boolean" },
     default: true,
   },
