@@ -47,30 +47,34 @@ export async function fetchCounts(
 }
 
 export function statusEmbed(counts: Counts | undefined, now = Date.now()): Embed {
-  const checked = `Checked <t:${Math.floor(now / 1000)}:R>`;
-  const base = { title: "Whetstone online", footer: { text: "adhoc.vallode.com" } };
+  // Subtext in the description: Discord renders no timestamps in a footer.
+  const checked = `-# Checked <t:${Math.floor(now / 1000)}:R> · adhoc.vallode.com`;
+  const base = { author: { name: "Whetstone online" } };
   if (!counts) {
     return {
       ...base,
       color: OFFLINE_COLOR,
-      description: `🔴 **The server isn't answering**\n${checked}`,
+      title: "The server isn't answering",
+      description: checked,
     };
   }
+  const inHalls = counts.halls.reduce((sum, h) => sum + h.hunters, 0);
   const halls = counts.halls.map(
     (h) => `Hall ${String(h.hall).padStart(2, "0")}: **${h.hunters}**`,
   );
-  // Three to a line: all 24 take eight lines.
+  // Quoted under their total, three to a line: all 24 take eight lines.
   const rows = [];
-  for (let i = 0; i < halls.length; i += 3) rows.push(halls.slice(i, i + 3).join(" · "));
+  for (let i = 0; i < halls.length; i += 3) rows.push(`> ${halls.slice(i, i + 3).join(" · ")}`);
   return {
     ...base,
     color: ONLINE_COLOR,
-    description: `🟢 **Server up**\n${checked}`,
-    fields: [
-      { name: "Hunters online", value: `**${counts.hunters}**`, inline: true },
-      { name: "Pokke Village", value: `**${counts.village}**`, inline: true },
-      { name: "Gathering Halls", value: rows.join("\n") || "Empty" },
-    ],
+    title: `${counts.hunters || "No"} ${counts.hunters === 1 ? "hunter" : "hunters"} online`,
+    description: [
+      `🏘️ Pokke Village: **${counts.village}**`,
+      `🏛️ Gathering Halls: **${inHalls}**`,
+      ...rows,
+      checked,
+    ].join("\n"),
   };
 }
 
