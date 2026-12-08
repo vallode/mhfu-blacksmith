@@ -1,1 +1,0 @@
-change: Guild perks: redesigned as an azure sea chart framed beneath MHFU's crenellated card border with turquoise coastal shoals, vibrant biome islands, dark intra-island routes, and notched MHFU windows for the header, perk panel, Island List, and Deposit Slip.
