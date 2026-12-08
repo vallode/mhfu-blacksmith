@@ -671,3 +671,13 @@ test("a lock the game holds itself is left alone", () => {
   q.frame();
   assert.equal(q.cpu.u8(PAD + 0x17), 0, "not set again: the pact was sealed with nothing");
 });
+
+test("online quests skip pacts until multiplayer voting and shared effects exist", () => {
+  const q = quest();
+  q.setOnline(true);
+  assert.deepEqual(next(q, 1), []);
+  assert.deepEqual(q.windows(), []);
+  // Going back offline offers pacts again.
+  q.setOnline(false);
+  assert.equal(next(q, 2).length, 3);
+});

@@ -159,11 +159,11 @@ export const silhouette: LoaderFeature = {
           ...(setting === "off"
             ? []
             : [
-                `Where something solid hides your hunter in a quest, they show faintly in ${setting}; START → Whetstone → Hunter silhouette changes the colour or turns it off.`,
+                `Where something solid hides your hunter in a quest, they show faintly in ${setting}; START → Whetstone → Hunter silhouette changes the color or turns it off.`,
               ]),
           ...(leftHanded
             ? [
-                "Your hunter is left-handed, mirrored left to right; START → Whetstone → Hunter hand changes it.",
+                "Your hunter is left-handed, mirrored left to right; START → Whetstone → Left-handed changes it.",
               ]
             : []),
         ],

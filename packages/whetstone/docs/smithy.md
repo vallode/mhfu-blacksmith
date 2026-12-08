@@ -41,6 +41,13 @@ menu. It's drawn as the game's Create screen with its own routines: the title
 bar, the zenny box, the list window with its green cursor bar and page
 indicator (the class, 1 to 11), the weapons' icons and the window on the left.
 
+The tree has only the weapons revealed to the hunter: those the game lists to
+create (it does once their key materials have been found), those in the box,
+those a weapon in the box improves into, and those the save has as seen: had
+before, or, without `smithy.newGear`, listed before (with it, listed and
+looked at). A weapon revealed past one that isn't goes under the nearest
+revealed weapon above it, or at the top; a class with none says "No weapons".
+
 - One class at a time (L and R change it), in the site's order. Roots are
   the weapons that improve from nothing, and the sibling class's that improve
   into this one (Great Sword and Long Sword, Sword and Shield and Dual
@@ -50,7 +57,7 @@ indicator (the class, 1 to 11), the weapons' icons and the window on the left.
   only improves from another class's weapon (randomfu's any-type shuffle) is
   a root of its own class's tree.
 - Last in a class are the Ancient and Rusted shards that make one of its
-  weapons, each by its shard's name (whatever a randomfu disc's recipes ask
+  weapons (once the game lists them), each by its shard's name (whatever a randomfu disc's recipes ask
   for instead of the shard). Create has them as "??????", for 1,000z:
   the game picks one of three weapons when it's polished, and nothing else
   makes those.
@@ -103,9 +110,12 @@ each improves into, the create table, the class multipliers and dual
 elements) and the game's own text for the names. So the
 tree is the disc's own, a randomfu disc's shuffled recipes included, in its
 language. A weapon this disc names "dummy" (the EU and US discs' Japanese
-collaboration weapons) isn't in it. On the EU disc's tables the blob's tree
-is the site's, row for row, in all 11 classes, with the shards after it, and
-has everything else Create and Improve can make.
+collaboration weapons) isn't in it. On the EU disc's tables, with every weapon
+revealed, the blob's tree is the site's, row for row, in all 11 classes, with
+the shards after it, and has everything else Create and Improve can make.
+
+The seen bits are `new_weapons` in Whetstone's save data (see
+[New gear](#new-gear)).
 
 What it found (`lobby_task.ovl`, EU from RAM in the smithy; matched on US,
 JP and FUC; `src/patches/weapon-tree.ts` has the signatures):

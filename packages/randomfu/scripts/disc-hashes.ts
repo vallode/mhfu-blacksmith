@@ -32,7 +32,7 @@ const SECTOR = 2048;
 const DEFAULTS = "whetstone: defaults";
 /** How the logs word a feature, or a part of one, that was left out. */
 const LEFT_OUT =
-  /(isn't|aren't) (in(:| this image| on this image)|shown:|shortened:|quicker:|marked:|counted:)|cue doesn't show/;
+  /(isn't|aren't) (in(:| this image| on this image)|shown:|shortened:|quicker:|marked:|counted:)|cue doesn't show|^\s*Left out: |The quest card keeps /;
 /** The code loader's reasons when something is too big for it. */
 const NO_ROOM = /the blob is \d+ bytes, and \d+ are free|the loader needs \d+ cave words/;
 

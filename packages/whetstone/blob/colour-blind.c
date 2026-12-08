@@ -63,8 +63,8 @@ static void set(u32 c) {
 }
 
 static const struct rf_setting setting = {
-    "Colour-blind mode",
-    "Colours for red-green or\nblue-yellow colour blindness\nin sharpness, icons and\ndamage numbers. Sharpness\ngets its letter too.",
+    "Color-blind mode",
+    "Colors for red-green or\nblue-yellow color blindness\nin sharpness, icons and\ndamage numbers. Sharpness\ngets its letter too.",
     names,
     CHOICES,
     rf_colour_blind,

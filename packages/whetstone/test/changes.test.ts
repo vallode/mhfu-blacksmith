@@ -91,4 +91,15 @@ test("a release's notes are listed by kind", () => {
     releaseNotes(release),
     "**Saves from the last release don't carry over.**\n\n## New\n- **HUD:** new.\n\n## Fixed\n- **HUD:** fixed.",
   );
+
+  const withIntro = toRelease(
+    "2026.12.04",
+    parseChanges("a.md", "fix: HUD: fixed.\n"),
+    "  A small hotfix for the quest HUD.  ",
+  );
+  assert.equal(withIntro.intro, "A small hotfix for the quest HUD.");
+  assert.equal(
+    releaseNotes(withIntro),
+    "A small hotfix for the quest HUD.\n\n## Fixed\n- **HUD:** fixed.",
+  );
 });

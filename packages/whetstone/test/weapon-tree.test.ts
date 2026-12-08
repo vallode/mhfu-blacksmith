@@ -196,6 +196,8 @@ const NEW_GEAR_EXTERNS = {
 const NEW_SEEDED = 0x8d8;
 const NEW_WEAPONS = NEW_SEEDED + 1;
 const NEW_ARMOR = NEW_WEAPONS + 192;
+/** The ranged weapons' bits follow the melee's 1,150 and their 10 shards'. */
+const RANGED_BITS = 1160;
 interface Armor {
   /** Its box kind: 1 Helmet, 2 Plate, 3 Gauntlets, 4 Waist, 0 Leggings. */
   kind: number;
@@ -272,6 +274,11 @@ function smithy(
     colourBlind?: number;
     /** New gear in the blob: the armor's create entries, and its save byte saying what's seeded. */
     newGear?: { armor?: Armor[]; seeded?: number; tree?: boolean };
+    /**
+     * The weapons the save has as seen, by their bit (a ranged one's from RANGED_BITS): by default
+     * Dark Long and Longbow, which nothing else reveals at the start.
+     */
+    seen?: number[];
     /** Create entries the game doesn't list (yet), by table (0 armor, 1 weapons). */
     unlisted?: (table: number, entry: number) => boolean;
   } = {},
@@ -712,6 +719,10 @@ function smithy(
   cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
   // What new gear's taken as seen (the blob's save data is new, so cleared, at rf_init).
   if (options.newGear) cpu.setU8(SAVE + 0x666e0 + NEW_SEEDED, options.newGear.seeded ?? 0);
+  for (const k of options.seen ?? [8, RANGED_BITS + 4]) {
+    const at = SAVE + 0x666e0 + NEW_WEAPONS + (k >> 3);
+    cpu.setU8(at, cpu.u8(at) | (1 << (k & 7)));
+  }
   return {
     cpu,
     /** The weapons the smithy made. */
@@ -1652,7 +1663,7 @@ test("new gear: SELECT back to the whole tree keeps the cursor on its weapon", (
 });
 
 test("new gear: a weapon in the box is seen, so it isn't new once it's gone", () => {
-  const s = smithy({ newGear: {} });
+  const s = smithy({ newGear: {}, seen: [] });
   // Dark Long (8): no create entry, and Steel Sword, which improves into it, isn't in the box.
   s.cpu.setU8(SAVE + 0x548 + 12, 1);
   s.cpu.setU8(SAVE + 0x548 + 13, KIND_MELEE);
@@ -1700,4 +1711,85 @@ test("new gear without the weapon tree: Armorcraft's marks, none on Weaponcraft"
   assert.deepEqual(badges(first.placed), [rowBadge(1)]);
   const f = s.frame();
   assert.deepEqual(badges(f.placed), [rowBadge(0), rowBadge(1), rowBadge(4), rowBadge(5)]);
+});
+
+const treeRows = (prints: string[], weapons: Weapon[]) =>
+  prints.filter((p) => weapons.some((w) => w.name === p));
+
+test("only revealed weapons are in the tree: listed, in the box, or one improvement from it", () => {
+  const s = smithy({ seen: [] });
+  const f = s.frame(CROSS);
+  // Dark Long improves from Steel Sword, which isn't in the box.
+  assert.deepEqual(treeRows(f.prints, MELEE), [
+    "Iron Sword",
+    "Buster Sword",
+    "Steel Sword",
+    "Bone Blade",
+    "Buster Sword",
+    "Lone Blade",
+  ]);
+});
+
+test("a revealed weapon past one that isn't goes under the one above, or at the top", () => {
+  const chain: Weapon[] = [
+    { id: 1, name: "First", type: GS, rarity: 0, into: [3], create: [[100, 1]] },
+    { id: 3, name: "Second", type: GS, rarity: 1, into: [4] },
+    { id: 4, name: "Third", type: GS, rarity: 2, create: [[100, 1]] },
+  ];
+  // The Iron Sword in the box is ID 1, so take it out: "Second" is hidden.
+  const open = (unlisted?: (table: number, entry: number) => boolean) => {
+    const s = smithy({ melee: chain, seen: [], unlisted });
+    s.cpu.setU8(SAVE + 0x548, 0);
+    return s.frame(CROSS);
+  };
+  const icons = (f: ReturnType<typeof open>) =>
+    f.drawn.filter((d) => d.name === "rf_equipment_icon").map((d) => d.args.slice(1, 3));
+  const both = open();
+  assert.deepEqual(treeRows(both.prints, chain), ["First", "Third"]);
+  assert.deepEqual(icons(both).slice(0, 2), [
+    [1, 226],
+    [4, 236],
+  ]);
+  // Nothing above it revealed: at the top.
+  const last = open((_, entry) => entry === 0);
+  assert.deepEqual(treeRows(last.prints, chain), ["Third"]);
+  assert.deepEqual(icons(last)[0], [4, 226]);
+});
+
+test("a weapon that's been revealed stays in the tree", () => {
+  for (const newGear of [undefined, { seeded: 3 }]) {
+    const s = smithy({ newGear, seen: [] });
+    s.frame(CROSS);
+    s.frame(CIRCLE);
+    // The Iron Sword's gone, and its create entry's no longer one the game would list.
+    s.cpu.setU8(SAVE + 0x548, 0);
+    s.frame();
+    const f = s.frame(CROSS);
+    // What it improves into went with it, unless it was seen: without new gear, all that's listed is.
+    assert.equal(f.prints.includes("Steel Sword"), !newGear, `${!!newGear}`);
+    assert.ok(f.prints.includes("Iron Sword"));
+  }
+});
+
+test("a shard the game doesn't list isn't in the tree", () => {
+  const creates = [
+    { kind: KIND_MELEE, id: 1501, type: GS, create: [[100, 1]] as [number, number][] },
+  ];
+  const listed = smithy({ creates });
+  assert.ok(listed.frame(CROSS).prints.includes("Item 820"));
+  // Its entry follows the six weapons' with one.
+  const unlisted = smithy({ creates, unlisted: (table, entry) => table === 1 && entry === 5 });
+  assert.ok(!unlisted.frame(CROSS).prints.includes("Item 820"));
+});
+
+test("weapons that aren't revealed and improve back into each other don't hang the tree", () => {
+  const loop: Weapon[] = [
+    { id: 1, name: "First", type: GS, rarity: 0, create: [[100, 1]] },
+    { id: 3, name: "Second", type: GS, rarity: 1, into: [4] },
+    { id: 4, name: "Third", type: GS, rarity: 2, into: [3] },
+    { id: 5, name: "Fourth", type: GS, rarity: 0, into: [3] },
+  ];
+  const s = smithy({ melee: loop, seen: [] });
+  s.cpu.setU8(SAVE + 0x548, 0);
+  assert.deepEqual(treeRows(s.frame(CROSS).prints, loop), ["First"]);
 });

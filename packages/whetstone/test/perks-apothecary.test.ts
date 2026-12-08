@@ -113,6 +113,8 @@ function game(externs: Record<string, number> = {}) {
   cpu.native.set(END, record(END));
   cpu.native.set(STATE, record(STATE));
   cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  // The fog of war has lifted from every region (blob/rf.h, regions_seen).
+  cpu.setU16(SAVE + 0x666e0 + 3010, 0xffff);
   const hook = (n: number, arg: number) => cpu.call(blob.symbols.get(`rf_hook${n}`)!, [arg]);
   const own = (...bits: number[]) =>
     cpu.setU16(

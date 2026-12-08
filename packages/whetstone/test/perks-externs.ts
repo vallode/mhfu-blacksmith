@@ -10,6 +10,8 @@ import { TOOLS_POUCH_OFF } from "../src/patches/perks-tools-pouch.js";
 const NO_SITE = 0xffff;
 
 export const PERKS_OFF: Record<string, number> = {
+  rf_hud_sprite: 0,
+  rf_hud_sprites: 0,
   ...CHARTS_OFF,
   rf_perks_carves_rewards: 0,
   rf_perks_spoils_spots: 0,
@@ -60,6 +62,10 @@ export const PERKS_OFF: Record<string, number> = {
   rf_perks_acclimation: 0,
   rf_perks_acclimation_site: NO_SITE,
   rf_perks_acclimation_stage: 0,
+  rf_perks_mithridatism: 0,
+  rf_perks_mithridatism_site: NO_SITE,
+  rf_perks_mithridatism_calls: 0,
+  rf_perks_mithridatism_stage: 0,
   rf_perks_felyne: 0,
   rf_perks_felyne_site: NO_SITE,
   rf_felyne_comrade: 0,

@@ -52,6 +52,7 @@ const EXTERNS = {
   rf_kitchen_counts: 0x09ccfa1f,
   rf_kitchen_level: 0x696ff,
   rf_kitchen_categories: 0x09ccf9d0,
+  rf_kitchen_meal_table: 0x09ccfa30,
   rf_kitchen_box: 0x0882f580,
   rf_kitchen_list: 0x09ccff38,
   rf_kitchen_list_x: 0x13a,
@@ -406,8 +407,12 @@ test("the kitchen's menu draws each ingredient's category icon left of its name"
     return 0;
   });
   cpu.native.set(EXTERNS.rf_kitchen_window, () => {
-    assert.equal(cpu.u16(reg(5) + 0xc), 0x98, "the window's title where the game has it");
-    drawn.push(reg(5) === first ? "first" : "second");
+    if (reg(5) === first || reg(5) === second) {
+      assert.equal(cpu.u16(reg(5) + 0xc), 0x98, "the window's title where the game has it");
+      drawn.push(reg(5) === first ? "first" : "second");
+    } else {
+      drawn.push("effect");
+    }
     return 0;
   });
 
@@ -430,13 +435,104 @@ test("the kitchen's menu draws each ingredient's category icon left of its name"
     assert.deepEqual(icons.length, 1, "no pick, no icon");
     assert.equal(cpu.u16(second + 0xc), 0x98, "and its dashes where the game has them");
   }
-  assert.deepEqual(drawn, ["box", "first", "second", "box", "first", "second"]);
+  assert.deepEqual(drawn, ["box", "first", "second", "effect", "box", "first", "second", "effect"]);
 
   // The second page: none on offer, no icons.
   cpu.setU32(KITCHEN + 0x7c, 1);
   icons.length = 0;
   cpu.call(hooks.calls[4]!, [HUD, list, 0x1234, 3]);
   assert.deepEqual(icons, []);
+});
+
+test("the kitchen's menu previews the meal's stat effects while picking and confirming", () => {
+  const { cpu, hooks, reg } = hall();
+  const {
+    rf_kitchen_second: second,
+    rf_kitchen_categories: cats,
+    rf_kitchen_meal_table: meals,
+  } = EXTERNS;
+  cpu.setU16(second + 0xc, 0x98);
+  cpu.setU16(second + 0xe, 0x31);
+  cpu.setU16(second + 0x10, 16);
+  // Five chefs (tier 4), level 9 -> 16 ingredients on offer.
+  cpu.setU32(KITCHEN + 0x80, 4);
+  cpu.setU32(KITCHEN + 0x7c, 0);
+  cpu.setU8(SAVE + EXTERNS.rf_kitchen_level, 9);
+  cpu.setU8(EXTERNS.rf_kitchen_counts + 9, 16);
+  // Ingredients 0..6 map to categories 0..6 in tier 4; list holds [6, 5, 0, 1].
+  for (let i = 0; i < 7; i++) cpu.setU8(cats + 4 * 16 + i, i);
+  [6, 5, 0, 1].forEach((ing, k) => cpu.setU32(KITCHEN + 0x8c + k * 4, ing));
+  const setMeal = (a: number, b: number, s1: number, v1: number, s2 = 0, v2 = 0) => {
+    const [lo, hi] = a <= b ? [a, b] : [b, a];
+    const pair = (lo * (15 - lo)) / 2 + (hi - lo);
+    const at = meals + (4 * 28 + pair) * 6;
+    cpu.setU8(at, s1);
+    cpu.setU8(at + 1, v1 & 0xff);
+    cpu.setU8(at + 2, s2);
+    cpu.setU8(at + 3, v2 & 0xff);
+  };
+  // Drink (6) + Milk (5): Health +50, Stamina +50.
+  setMeal(5, 6, 3, 50, 4, 50);
+  // Drink (6) + Meat (0): Health -20, Thunder res +10.
+  setMeal(0, 6, 3, -20, 7, 10);
+  // Drink (6) + Vegetable (1): no effect.
+  setMeal(1, 6, 0, 0, 0, 0);
+
+  cpu.native.set(EXTERNS.rf_item_icon, () => 0);
+  let preview: { rect: number[]; text: string } | null = null;
+  cpu.native.set(EXTERNS.rf_kitchen_window, () => {
+    if (reg(5) !== second) {
+      let text = "";
+      for (let a = reg(6); cpu.u8(a); a++) text += String.fromCharCode(cpu.u8(a));
+      preview = {
+        rect: [
+          cpu.u16(reg(5)),
+          cpu.u16(reg(5) + 2),
+          cpu.u16(reg(5) + 4),
+          cpu.u16(reg(5) + 6),
+          cpu.u16(reg(5) + 0xc),
+          cpu.u16(reg(5) + 0xe),
+        ],
+        text,
+      };
+    }
+    return 0;
+  });
+  const draw = () => {
+    preview = null;
+    cpu.call(hooks.calls[6]!, [HUD, second, 0x5678, 0xff]);
+    return preview as { rect: number[]; text: string } | null;
+  };
+
+  // No first pick: no preview.
+  cpu.setU32(KITCHEN + 0x74, -1 >>> 0);
+  cpu.setU32(KITCHEN + 0x78, -1 >>> 0);
+  cpu.setU32(KITCHEN + 0x84, 1);
+  assert.equal(draw(), null);
+
+  // First pick is Drink (6); cursor on Drink (row 0, same ingredient): no preview.
+  cpu.setU32(KITCHEN + 0x74, 6);
+  cpu.setU32(KITCHEN + 0x84, 0);
+  assert.equal(draw(), null);
+
+  // Cursor on Milk (row 1): Drink + Milk (reversed category order) -> Health +50, Stamina +50.
+  cpu.setU32(KITCHEN + 0x84, 1);
+  assert.deepEqual(draw(), {
+    rect: [50, 136, 160, 64, 58, 145],
+    text: "~C05Meal Effect~C00\n~C03Health +50~C00\n~C03Stamina +50~C00",
+  });
+
+  // Cursor on Meat (row 2): negative Health and positive Thunder res.
+  cpu.setU32(KITCHEN + 0x84, 2);
+  assert.equal(draw()?.text, "~C05Meal Effect~C00\n~C02Health -20~C00\n~C03Thunder res +10~C00");
+
+  // Cursor on Vegetable (row 3): no effect.
+  cpu.setU32(KITCHEN + 0x84, 3);
+  assert.equal(draw()?.text, "~C05Meal Effect~C00\n~C10No effect~C00");
+
+  // Both picks chosen (Drink + Milk): shows the chosen pair even with cursor on Vegetable.
+  cpu.setU32(KITCHEN + 0x78, 5);
+  assert.equal(draw()?.text, "~C05Meal Effect~C00\n~C03Health +50~C00\n~C03Stamina +50~C00");
 });
 
 /** The meal takes hold: the table's drink at its first frame of step 1 after the menu's choice. */

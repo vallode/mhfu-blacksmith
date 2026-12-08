@@ -22,6 +22,11 @@ export interface Release {
    */
   savesCarryOver: boolean;
   /**
+   * Optional short intro or context shown at the top of the release's
+   * patch notes.
+   */
+  intro?: string;
+  /**
    * What changed, each with its kind. Releases from before change notes have
    * no kind, and name the option a change is about instead.
    */
@@ -29,6 +34,302 @@ export interface Release {
 }
 
 export const RELEASES: readonly Release[] = [
+  {
+    version: "2026.12.07",
+    savesCarryOver: true,
+    intro:
+      "Hey Hunters! Thank you for putting up with me while I work on this release, still lots and lots of rough edges but I think we're headed in the right direction. This is still very much in early phases and I plan to polish things off so much more. I appreciate the playtesters who will find bugs, crashes, and inconsistencies. I appreciate all your ideas and inputs.",
+    changes: [
+      {
+        kind: "feature",
+        text: "New guild perks: shorten the flex after using items",
+      },
+      {
+        kind: "feature",
+        text: "New guild perk: At Ease keeps your stamina full until a large monster spots you.",
+      },
+      { kind: "feature", text: "New guild perk: Watchful Eye shows your comrade's health." },
+      { kind: "feature", text: "New guild perk: Second Comrade brings two comrades on quests." },
+      { kind: "feature", text: "New guild perk: Mithridatism grants Poison Negated in the Swamp." },
+      {
+        kind: "feature",
+        text: "New guild perks: Eight cheap perks, from extra supplies to surviving one killing blow.",
+      },
+      {
+        kind: "feature",
+        text: "New guild perk: Early Delivery puts late supplies in the box from the start.",
+      },
+      {
+        kind: "feature",
+        text: "New guild perk: Victory Spoils rewards the carves left on large monsters when a quest is cleared.",
+      },
+      {
+        kind: "feature",
+        text: "Area exit glow: the ground glows where you pass into the next area.",
+      },
+      {
+        kind: "feature",
+        text: "Hunter's Pact: Capture or nothing, and Lost pouch on a quest that asks for a capture, add the traps and Tranq Bombs a capture needs to the supply box.",
+      },
+      {
+        kind: "feature",
+        text: "Hunter's Pact: Glass, Lost pouch and Exhausted jackpots can turn up on gathering quests.",
+      },
+      { kind: "feature", text: "New pact: Hunted, large monsters always chase you." },
+      { kind: "feature", text: "New pact: Unseen, being noticed fails the quest." },
+      { kind: "feature", text: "New pact: Quota, a number of gathers or no pay." },
+      { kind: "feature", text: "New pact: Butterfingers, a hit drops one of your finds." },
+      { kind: "feature", text: "New pact: No combines, only what's already crafted." },
+      {
+        kind: "feature",
+        text: "New pact: Dry, potions, herbs and lifepowder can't be carried; they go to the item box.",
+      },
+      {
+        kind: "feature",
+        text: "New pact: Frenzied, rage comes sooner and lasts half again as long.",
+      },
+      { kind: "feature", text: "New pact: Frenzied, rage comes at once and lasts twice as long." },
+      { kind: "feature", text: "New pact: Jammed, a shot less a clip." },
+      { kind: "feature", text: "New pact: Light pack, half the ammo." },
+      { kind: "feature", text: "New pact: No Flash, throwing a flash bomb fails the quest." },
+      { kind: "feature", text: "New pact: No rapid fire, Crag or Clust." },
+      { kind: "feature", text: "New pact: No Traps: setting a trap fails the quest." },
+      {
+        kind: "feature",
+        text: "New pact: Break a part, or fail: kill or capture the monster with the part whole and the quest fails.",
+      },
+      { kind: "feature", text: "New pact: Solo, your Felyne Comrade stays home." },
+      {
+        kind: "feature",
+        text: "House: stay in bed after saving.",
+      },
+      { kind: "feature", text: "Hide helmet: hide your helmet." },
+      { kind: "feature", text: "Light sensitivity mode: hides flashbang whiteouts." },
+      { kind: "feature", text: "Khezu: hunts by scent." },
+      {
+        kind: "feature",
+        text: "HUD size and Minimap size: the quest HUD and minimap can be drawn smaller.",
+      },
+      { kind: "feature", text: "Reward screen: items are colored by where they came from." },
+      { kind: "feature", text: "Damage numbers: bigger, flashier critical hits." },
+      { kind: "feature", text: "Gathering: an icon over your head at a gathering spot." },
+      { kind: "feature", text: "Gathering: ○ mines, nets and fishes without selecting an item." },
+      { kind: "feature", text: "Gathering: hold the gather button to keep gathering." },
+      { kind: "feature", text: "Bulk combine: combine many at once at the Item Box." },
+      { kind: "feature", text: "Colour-blind mode: palettes for colour-blind players." },
+      {
+        kind: "feature",
+        text: "Saving: resting in your house's bed changes the Peddling Granny's stock and restocks the farm.",
+      },
+      {
+        kind: "feature",
+        text: "Button icons: PSP, Xbox, Nintendo, PlayStation and Keyboard icons can now be switched in game from the START menu's Whetstone entry.",
+      },
+      {
+        kind: "feature",
+        text: "Chef present bubbles: a Felyne Kitchen chef with a present for you has a speech bubble.",
+      },
+      {
+        kind: "feature",
+        text: "Disc icon: WHETSTONE under the Freedom Unite logo and the version in the corner, so a patched disc stands apart from the original game.",
+      },
+      { kind: "feature", text: "Status: shows how much damage your defense takes off." },
+      { kind: "feature", text: "Dung Bombs: most large monsters now affected." },
+      {
+        kind: "feature",
+        text: "Endless hunts: one per rank on the Guild's boards (Wild Turf War, Stampede!!, Apex Gathering), where monsters keep coming until you end the quest.",
+      },
+      { kind: "feature", text: "Item Box: star your favorite equipment." },
+      { kind: "feature", text: "Item Box: equipment in a set is marked with an S." },
+      { kind: "feature", text: "Item Box: SELECT shows only weapons, armor or favorites." },
+      { kind: "feature", text: "Item Box: starred equipment can't be sold." },
+      {
+        kind: "feature",
+        text: "Felyne Comrades: press SELECT in the Comrade list to name one whose Fondness is full.",
+      },
+      {
+        kind: "feature",
+        text: "Guild perks: SELECT now lists the perk islands.",
+      },
+      {
+        kind: "feature",
+        text: "Guild perks: zoom the chart with L and R, and move its cursor freely with the analog stick.",
+      },
+      {
+        kind: "feature",
+        text: "Gathering Hall: the crate at the front, by the big table, opens the smithy to craft and improve.",
+      },
+      {
+        kind: "feature",
+        text: "Felyne Kitchen: previews a meal's stat effects once you pick the first ingredient.",
+      },
+      {
+        kind: "feature",
+        text: "Left-handed: change your dominant side.",
+      },
+      {
+        kind: "feature",
+        text: "Face, gender and voice: Change Face now shows each face on your hunter as you browse.",
+      },
+      {
+        kind: "feature",
+        text: "Merchant sells more gear: the weapon merchant sells Low and High Rank gear, as you progress, for a steep price.",
+      },
+      {
+        kind: "feature",
+        text: "Smithy: a yellow NEW on gear it has just listed, and a New Armor list.",
+      },
+      { kind: "feature", text: "Smithy: a tree of revealed weapons replaces Create and Improve." },
+      {
+        kind: "feature",
+        text: "Online: a new START menu row; other Whetstone players run around Pokke Village as see-through hunters.",
+      },
+      {
+        kind: "feature",
+        text: "Online Gathering Hall: open to Whetstone players on adhoc.vallode.com only.",
+      },
+      { kind: "feature", text: "Online Gathering Hall: a ● marks halls with hunters in them." },
+      {
+        kind: "feature",
+        text: "Snappy Litter!: a Guild 6★ quest with a pack of eight Velocidromes out at once.",
+      },
+      {
+        kind: "feature",
+        text: "Peddling Granny's strap colors: her backpack straps are woven mainly white, red, blue, yellow or black for stock 1 to 5, so you can see which stock she has.",
+      },
+      { kind: "feature", text: "Item pickup: rare monster materials play the egg pickup sound." },
+      {
+        kind: "feature",
+        text: "Save anywhere: Save game is on the village START menu's new third page, saving wherever you stand.",
+      },
+      {
+        kind: "feature",
+        text: "Photo mode: it's on the quest START menu's new third page, starting without the button chord.",
+      },
+      {
+        kind: "feature",
+        text: "Sharpness edge: the sharpness blade's edge shows how much of your current sharpness color is left.",
+      },
+      {
+        kind: "feature",
+        text: "Hunter silhouette: a faint silhouette of you behind monsters, in a color you choose.",
+      },
+      {
+        kind: "feature",
+        text: "Guild Points: village quests pay them too, half their Pokke points.",
+      },
+      {
+        kind: "feature",
+        text: "True raw and element: weapon raw, element and status show the values the damage uses, switched in the START menu.",
+      },
+      {
+        kind: "feature",
+        text: "Weapon names: name a weapon at the smithy's Temper Weapon after ten hunts of its rank.",
+      },
+      {
+        kind: "feature",
+        text: "Weapon boons: temper a weapon with its own materials for attack, affinity or element.",
+      },
+      {
+        kind: "feature",
+        text: "Welcome window: shown the first time a save is played on Whetstone.",
+      },
+      { kind: "change", text: "START menu: End Quest ends a finished quest early." },
+      {
+        kind: "change",
+        text: "START menu: Whetstone's settings are split into pages, turned with L and R.",
+      },
+      { kind: "change", text: "START menu: the Whetstone entry has a description." },
+      {
+        kind: "change",
+        text: "START menu: Hunter hand and Helmet are now Left-handed and Hide helmet.",
+      },
+      { kind: "change", text: "Saves: each disc saves in its own folder." },
+      { kind: "change", text: "Elite monsters: chase you between areas." },
+      {
+        kind: "change",
+        text: "Elite monsters: no longer affect crowns, and siege monsters are never elite.",
+      },
+      { kind: "change", text: "Harvest all: shows a summary card." },
+      {
+        kind: "change",
+        text: "Hunter's Pact: pays weapons and armor less often, mostly ones tied to the quest.",
+      },
+      { kind: "change", text: "Hunter's Pact: mostly pays gathered items on gathering quests." },
+      { kind: "change", text: "Hunter's Pact: unlocks after your first urgent quest." },
+      { kind: "change", text: "Hunter's Pact: favors weapons and armor you don't own." },
+      {
+        kind: "change",
+        text: "Hunter's Pact: up and down move between a card and the lock-in button; only left and right move along the cards.",
+      },
+      { kind: "change", text: "Hunter's Pact: online quests no longer offer pacts." },
+      {
+        kind: "change",
+        text: "Hunter's Pact: cards now render on the game's quest parchment with weight stars, a gold crown on jackpots, a red paw stamp when taken, and a live payout header.",
+      },
+      {
+        kind: "change",
+        text: "Hunter's Pact: No supply box is only offered in Low Rank; later ranks bring their own loadout, so it cost next to nothing.",
+      },
+      {
+        kind: "change",
+        text: "Bestiary: redesigned.",
+      },
+      {
+        kind: "change",
+        text: "PPSSPP: keeps a Whetstone disc's cheats, savestates and settings apart from the original game's.",
+      },
+      {
+        kind: "change",
+        text: "Guild perks: islands now have their own ground, from snow and desert to jungle and volcanic rock.",
+      },
+      {
+        kind: "change",
+        text: "Guild perks: the D-pad now keeps to a region, and goes on to the next one off its coast.",
+      },
+      {
+        kind: "change",
+        text: "Guild perks: the early perks cost far less, and the first Sightings, Area Charts, Poogie's Pen and the first pact perks open sooner.",
+      },
+      {
+        kind: "change",
+        text: "Item sets: selecting a set now plays the item-transfer chime and marks the loaded set in green.",
+      },
+      { kind: "change", text: "Liver of Legend!: no longer a key quest" },
+      { kind: "change", text: "Cephalos: are more aggressive" },
+      { kind: "change", text: "Cephalos: have two carves" },
+      {
+        kind: "change",
+        text: "Tigrex: fights as it does in the game again; its new, annoying combos are gone.",
+      },
+      { kind: "change", text: "Whetstone UI: text now uses American spelling consistently." },
+      { kind: "fix", text: "Gathering Hall: eating no longer crashes the game." },
+      { kind: "fix", text: "Gallery: monster scenes no longer crash before a save is loaded." },
+      { kind: "fix", text: "Straight to Press START: the title screen is no longer silent." },
+      { kind: "fix", text: "Field of view: the sky no longer shows through House walls." },
+      { kind: "fix", text: "Key quests: options are no longer missing from discs with them on." },
+      { kind: "fix", text: "Time out of reach: frog fishing works again." },
+      {
+        kind: "fix",
+        text: "Damage numbers: no longer freeze, and weak point marks are right again.",
+      },
+      { kind: "fix", text: "Item sets: work with a full Item Box." },
+      {
+        kind: "fix",
+        text: "Item sets: a set is now red when copies stuck in the pouch stop it from filling.",
+      },
+      {
+        kind: "fix",
+        text: "Item sets: loading now says some items stay when extra copies can't go to the box.",
+      },
+      { kind: "fix", text: "Guild perk: Second Look now works on every quest." },
+      { kind: "fix", text: "Guild perk: Sighting and Provoker no longer count down while paused." },
+      { kind: "fix", text: "Guild perk: Remote Detonation now says to press SELECT twice." },
+      { kind: "fix", text: "START menu: confirm and back buttons are right on JP discs." },
+      { kind: "fix", text: "Smaller fixes: Bulk combine, the hitbox overlay and the camera." },
+      { kind: "misc", text: "Versions: now dates, shown in the START menu." },
+    ],
+  },
   {
     version: "2026.12.03.14",
     savesCarryOver: true,

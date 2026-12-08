@@ -163,6 +163,9 @@ const LI_T0_FF = 0x240800ff;
 const LI_T1_1 = 0x24090001;
 /** The two picks' windows: `lui $a1, hi; addiu $a1, $a1, lo; jal window; li $a3, 0xff`. */
 const LI_A3_FF = 0x240700ff;
+/** The meals table sits 0x60 bytes after the categories table (5 tiers × 28 pairs × 6 bytes). */
+const MEALS_OFFSET = 0x60;
+const MEALS_BYTES = 5 * 28 * 6;
 /** A list's or window's rows' text x (s16), in its rect. */
 const RECT_TEXT_X = 0xc;
 
@@ -457,7 +460,13 @@ export function prepareHallMeals(
   const mealWord = (w: number, k: number) => (k % 2 ? maskImmediates(w) : w);
   if (!MEAL_WORDS.every((w, k) => mealWord(sub.at(meal + k * 4), k) === w)) return menu;
   const categories = hiLo(sub.at(meal + 4), sub.at(meal + 12));
-  if (!sub.inside(counts + 1) || !sub.inside(categories)) return menu;
+  const mealTable = categories + MEALS_OFFSET;
+  if (
+    !sub.inside(counts + 1) ||
+    !sub.inside(categories) ||
+    !sub.inside(mealTable + MEALS_BYTES - 4)
+  )
+    return menu;
   // `lui $a1, hi` and `addiu $a1, $a1, lo` before a call: the rect it passes.
   const rectBefore = (call: number, back: number) => {
     let lo = 0;
@@ -529,6 +538,7 @@ export function prepareHallMeals(
       rf_kitchen_counts: counts,
       rf_kitchen_level: level,
       rf_kitchen_categories: categories,
+      rf_kitchen_meal_table: mealTable,
       rf_kitchen_box: box,
       rf_kitchen_list: list,
       rf_kitchen_list_x: textX(list),
@@ -563,7 +573,7 @@ export const hallMeals: LoaderFeature = {
       report: {
         title: "Hall meals",
         notes: [
-          "Sitting down at the Gathering Hall's big table opens the Felyne Kitchen's meal menu, with the same ingredients and price as the kitchen's (by the chefs hired and the first chef's level). After a meal the hunter drinks, and keeps drinking while the kitchen's messages show; then the hunter's seated, with the table's actions as usual. The name plates are hidden meanwhile. Once a meal's eaten, the table is a table again until the next quest, as the kitchen is. The menu, at the table and in the kitchen, shows each ingredient's category as an item's icon left of its name: Raw Meat for meat, Herb for vegetables, a fish, seeds (yellow for bran, orange for fruit) and drinks (white for milk, orange for drinks).",
+          "Sitting down at the Gathering Hall's big table opens the Felyne Kitchen's meal menu, with the same ingredients and price as the kitchen's (by the chefs hired and the first chef's level). After a meal the hunter drinks, and keeps drinking while the kitchen's messages show; then the hunter's seated, with the table's actions as usual. The name plates are hidden meanwhile. Once a meal's eaten, the table is a table again until the next quest, as the kitchen is. The menu, at the table and in the kitchen, shows each ingredient's category as an item's icon left of its name (Raw Meat for meat, Herb for vegetables, a fish, seeds for bran and fruit, drinks for milk and drinks) and previews the meal's stat effects once the first ingredient is picked.",
         ],
         lines: [],
         summary: "Hall meals: the kitchen's menu at the Gathering Hall's table",

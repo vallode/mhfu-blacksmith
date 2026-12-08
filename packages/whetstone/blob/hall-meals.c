@@ -60,6 +60,7 @@ extern const u8 rf_hall_box_open[];     /* its byte set while a message is up (s
 extern const u8 rf_kitchen_counts[];     /* ingredients on offer by the first chef's level, 1-based (s8) */
 extern const u8 rf_kitchen_level[];      /* that level's offset in the save (u8) */
 extern const u8 rf_kitchen_categories[]; /* each ingredient's category, u8 by tier * 16 + ingredient */
+extern const u8 rf_kitchen_meal_table[]; /* 5 tiers x 28 meals x {stat1, val1, stat2, val2, u16} */
 extern const u8 rf_kitchen_box[];        /* box(hud, list, title, cursor, 0xff, 1): the menu's list */
 extern u8 rf_kitchen_list[];             /* its rect */
 extern const u8 rf_kitchen_list_x[];     /* its rows' text x, as the game has it */
@@ -99,20 +100,109 @@ typedef s32 (*play_fn)(u8 *, s32, s32, s32);
 
 static u8 *kitchen(void) { return *rf_hall_kitchen; }
 
-/* The kitchen's menu state: the picks (an ingredient, -1 for none), the page and the tier. */
+/* The kitchen's menu state: the picks (an ingredient, -1 for none), the page, tier and cursor. */
 #define K_PICKS 0x74
 #define K_PAGE 0x7c
 #define K_TIER 0x80
+#define K_CURSOR 0x84
 #define K_LIST 0x8c /* the ingredients on offer, s32[16] */
 #define TIERS 5
 #define INGREDIENTS 16
 #define PAGE_ROWS 8
+#define CATEGORIES 7
+#define MEAL_PAIRS 28
+#define MEAL_BYTES 6
 /* A rect's rows: text x (s16), y (s16), the line height (u16). */
 #define RECT_TEXT_X 0xc
 #define RECT_TEXT_Y 0xe
 #define RECT_LINE 0x10
 #define ICON 16
 #define NAME_X (ICON + 2)
+
+typedef struct {
+  u16 x, y, w, h;
+  u8 glyph_w, glyph_h, colour, style;
+  s16 text_x, text_y;
+  u16 line_height, pad;
+} rf_rect;
+
+/* The meal's stats in the save, in the order of the effects' kinds: attack, defense, health,
+ * stamina (a s16, three a point), the five resistances. */
+struct stat {
+  const char *name;
+  u32 at;
+  u8 wide;
+};
+static const struct stat stats[] = {
+    {"Attack", 0x6993A, 0},   {"Defense", 0x6993B, 0},   {"Health", 0x6993C, 0},
+    {"Stamina", 0x69938, 1},  {"Fire res", 0x6993D, 0},  {"Water res", 0x6993E, 0},
+    {"Thunder res", 0x6993F, 0}, {"Dragon res", 0x69940, 0}, {"Ice res", 0x69941, 0},
+};
+#define STATS (sizeof stats / sizeof stats[0])
+
+/* Flush left of the Yes/No box (x=210, y=136), aligned with the list's bottom (y=200). */
+static const rf_rect effect_rect = {
+    50, 136, 160, 64, 14, 14, 0, 1, 58, 145, 16, 0,
+};
+
+static char *put(char *p, const char *s) {
+  while (*s) *p++ = *s++;
+  return p;
+}
+
+/* Format one meal effect line into `p`, e.g. "\n~C03Health +50~C00". */
+static char *effect_line(char *p, u8 stat, s8 value) {
+  if (stat == 0 || stat > STATS || value == 0) return p;
+  *p++ = '\n';
+  p = put(p, value < 0 ? "~C02" : "~C03");
+  p = put(p, stats[stat - 1].name);
+  *p++ = ' ';
+  *p++ = value < 0 ? '-' : '+';
+  u32 n = value < 0 ? (u32)-(s32)value : (u32)value;
+  char digits[4];
+  u32 d = 0;
+  do digits[d++] = (char)('0' + n % 10);
+  while (n /= 10);
+  while (d) *p++ = digits[--d];
+  return put(p, "~C00");
+}
+
+/* Preview the meal's effects once the first ingredient is picked: against the second pick once
+ * chosen, or the highlighted ingredient meanwhile. */
+static void meal_preview(u8 *hud, u8 *k) {
+  const s32 tier = *(s32 *)(k + K_TIER);
+  const s32 first = ((s32 *)(k + K_PICKS))[0];
+  if (tier < 0 || tier >= TIERS || first < 0 || first >= INGREDIENTS) return;
+  s32 second = ((s32 *)(k + K_PICKS))[1];
+  if (second < 0) {
+    u8 *save = *rf_hall_save;
+    if (!save) return;
+    const s32 count = ((const s8 *)rf_kitchen_counts)[save[(u32)rf_kitchen_level]];
+    const s32 idx = *(s32 *)(k + K_PAGE) * PAGE_ROWS + *(s32 *)(k + K_CURSOR);
+    if (idx < 0 || idx >= count || idx >= INGREDIENTS) return;
+    second = ((s32 *)(k + K_LIST))[idx];
+    if (second == first) return;
+  }
+  if (second < 0 || second >= INGREDIENTS) return;
+  u32 a = rf_kitchen_categories[tier * INGREDIENTS + first];
+  u32 b = rf_kitchen_categories[tier * INGREDIENTS + second];
+  if (a >= CATEGORIES || b >= CATEGORIES) return;
+  if (b < a) {
+    u32 t = a;
+    a = b;
+    b = t;
+  }
+  const u32 pair = (a * (2 * CATEGORIES + 1 - a)) / 2 + (b - a);
+  const u8 *meal = rf_kitchen_meal_table + ((u32)tier * MEAL_PAIRS + pair) * MEAL_BYTES;
+  char buf[80];
+  char *p = put(buf, "~C05Meal Effect~C00");
+  char *after_title = p;
+  p = effect_line(p, meal[0], (s8)meal[1]);
+  p = effect_line(p, meal[2], (s8)meal[3]);
+  if (p == after_title) p = put(p, "\n~C10No effect~C00");
+  *p = 0;
+  rf_call8(rf_kitchen_window, (u32)hud, (u32)&effect_rect, (u32)buf, 0xff, 0, 0, 0, 0);
+}
 
 /*
  * Each category's icon, an item's (Meat, Vegetable, Fish, Bran, Fruit, Milk, Drink): Raw Meat,
@@ -163,9 +253,11 @@ static void pick(struct rf_menu *call, u8 *k, u8 *rect, s32 which) {
                                call->args[3], 0, 0, 0, 0);
   call->handled = 1;
   const s32 ingredient = ((s32 *)(k + K_PICKS))[which];
-  if (ingredient < 0) return;
-  ingredient_icon((u8 *)call->args[0], k, ingredient, x, row_y(rect, 1));
-  *text_x(rect) = (s16)(x + NAME_X);
+  if (ingredient >= 0) {
+    ingredient_icon((u8 *)call->args[0], k, ingredient, x, row_y(rect, 1));
+    *text_x(rect) = (s16)(x + NAME_X);
+  }
+  if (which == 1) meal_preview((u8 *)call->args[0], k);
 }
 
 /* The kitchen's menu draws, wherever it's open. */
@@ -222,20 +314,6 @@ static u8 *local_hunter(struct rf_menu *call) {
 #define COUNT_MAX 125
 #define SAVE_SKILLS 0x69942 /* the kitchen skills taken for the next quest, a byte a chef */
 #define LINES 4             /* a message's lines, at most (the game's has five) */
-
-/* The meal's stats in the save, in the order of the effects' kinds: attack, defense, health,
- * stamina (a s16, three a point), the five resistances. */
-struct stat {
-  const char *name;
-  u32 at;
-  u8 wide;
-};
-static const struct stat stats[] = {
-    {"Attack", 0x6993A, 0},   {"Defense", 0x6993B, 0},   {"Health", 0x6993C, 0},
-    {"Stamina", 0x69938, 1},  {"Fire res", 0x6993D, 0},  {"Water res", 0x6993E, 0},
-    {"Thunder res", 0x6993F, 0}, {"Dragon res", 0x69940, 0}, {"Ice res", 0x69941, 0},
-};
-#define STATS (sizeof stats / sizeof stats[0])
 
 static char page[160];
 static u32 page_len;

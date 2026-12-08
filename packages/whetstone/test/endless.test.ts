@@ -105,8 +105,8 @@ const CARD_EXTERNS = [
   "rf_endless_sprite_table",
 ];
 
-function harness(testMode = false, card = true) {
-  const ts = QUESTS.map(tables);
+function harness(testMode = false, card = true, quests: readonly EndlessQuest[] = QUESTS) {
+  const ts = quests.map(tables);
   // Testing puts them all on one list.
   const listOf = (k: number) => (testMode ? 0 : k);
   const data = encodeEndless(
@@ -201,6 +201,12 @@ test("each endless hunt goes last on its board's list, or all first on one for t
   ]);
 });
 
+test("without the endless hunts, only the reward grid: no quests on the boards or loads", () => {
+  const { load, boardList } = harness(false, false, []);
+  for (const index of LIST_INDEXES) assert.deepEqual(boardList(index), BOARD_IDS);
+  assert.equal(load(ACCEPT, HR.id), HR.id);
+});
+
 test("each endless hunt loads as itself: its ID, stars, fee and title", () => {
   const { cpu, t, load } = harness();
   for (const q of QUESTS) {
@@ -235,7 +241,8 @@ test("loading the quest loads the template and rewrites it", () => {
   // Five waves in the template's old text, each one large monster.
   const tablesAt = cpu.u32(BUF + 20);
   assert.equal(tablesAt, WAVES_AT);
-  const list = tablesAt + 6 * 16;
+  const list = cpu.u32(BUF + tablesAt + 8);
+  assert.ok(list >= TEMPLATE_BYTES, "the species list is after the template, not in the room");
   const ems = t.species.map((s) => s.em);
   const waves: number[] = [];
   for (let w = 0; w < 5; w++) {

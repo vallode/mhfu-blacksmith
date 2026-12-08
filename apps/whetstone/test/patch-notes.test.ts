@@ -38,5 +38,19 @@ test("a release shows its day, its notes by kind, escaped, and a fresh-save warn
   );
   assert.ok(html.indexOf(">New<") < html.indexOf(">Fixed<"), "New comes before Fixed");
   assert.doesNotMatch(html, />Changed</, "kinds with no notes are left out");
+  assert.doesNotMatch(html, /release-intro/);
   assert.match(html, /1 new<\/li><li class="release-count kind-fix">1 fixed/);
+});
+
+test("a release's optional intro is escaped and rendered as paragraphs", () => {
+  const html = patchNotesHtml([
+    {
+      ...next,
+      intro: "Context <here> & there.\n\nSecond paragraph.",
+    },
+  ]);
+  assert.match(
+    html,
+    /<p class="release-intro">Context &lt;here&gt; &amp; there\.<\/p><p class="release-intro">Second paragraph\.<\/p>/,
+  );
 });

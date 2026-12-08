@@ -214,7 +214,7 @@ export function findColourBlind(
   for (const [name, table] of Object.entries(TABLES)) {
     const bytes = Buffer.from(table.bytes, "hex");
     const at = findTable(vanillaEboot, segment, bytes);
-    if (at === null) return `this EBOOT's ${name} colours don't match`;
+    if (at === null) return `this EBOOT's ${name} colors don't match`;
     if (name === "text") text = at;
     for (const [index, colours] of table.colours) {
       const word = Buffer.from(bytes.subarray(index * 4, index * 4 + 4));
@@ -232,7 +232,7 @@ export function findColourBlind(
     [TEXT_COLOUR_SIGNATURE.map(maskWord)],
     maskWord,
   );
-  if (setter == null) return "this EBOOT's text colours don't match";
+  if (setter == null) return "this EBOOT's text colors don't match";
   const draws = findTextExterns(vanillaEboot, sites);
   if (typeof draws === "string") return draws;
   const level = findSharpnessLevel(vanillaEboot, segment);
@@ -264,10 +264,10 @@ export function colourBlindReport(
 ): Report {
   const kind = setting === "redGreen" ? "red-green" : "blue-yellow";
   return {
-    title: "Colour-blind mode",
-    summary: `Colour-blind mode: ${kind} colours`,
+    title: "Color-blind mode",
+    summary: `Color-blind mode: ${kind} colors`,
     notes: [
-      `Sharpness, item and equipment icons, damage numbers, rarities and reward categories use colours that are easier to tell apart with ${kind} colour blindness.`,
+      `Sharpness, item and equipment icons, damage numbers, rarities and reward categories use colors that are easier to tell apart with ${kind} color blindness.`,
       letter
         ? "In a quest, a letter beside the blade gives its sharpness: R, O, Y, G, B, W or P."
         : "The blade has no sharpness letter in a quest: this EBOOT's sharpness code doesn't match.",
@@ -278,7 +278,7 @@ export function colourBlindReport(
 }
 
 export const colourBlind: LoaderFeature = {
-  title: "Colour-blind mode",
+  title: "Color-blind mode",
   on: (settings) => settings["mods.colourBlind"] !== "off",
   inGame: true,
   prepare: ({ game, settings, sites }) => {
@@ -294,7 +294,7 @@ export const colourBlind: LoaderFeature = {
       finish: (applied, inMenu) =>
         applied
           ? colourBlindReport(setting, { letter, inGame: inMenu })
-          : notApplied("Colour-blind mode", "the code loader isn't on this disc"),
+          : notApplied("Color-blind mode", "the code loader isn't on this disc"),
     };
   },
 };

@@ -120,7 +120,7 @@ import { prepareCharts } from "./perks-charts.js";
 import type { HookSites } from "./game-hooks.js";
 import { prepareGates } from "./perks-gates.js";
 import { PAUSE_AT, UNPAUSE_AT, type PauseSites } from "./photo.js";
-import { findUnique, maskImmediates, maskWord, type Segment, word } from "./mips.js";
+import { findUnique, luiLwAddress, maskImmediates, maskWord, type Segment, word } from "./mips.js";
 import { findTextExterns } from "./hud-text.js";
 import { findUnitManager } from "./two-comrades.js";
 import { findSoundExterns } from "./send-all.js";
@@ -262,6 +262,47 @@ export function encodePause(pause: PauseSites | null): Buffer {
   out.writeUInt32LE(pause.paused + PAUSE_AT, 0);
   out.writeUInt32LE(pause.paused + UNPAUSE_AT, 4);
   out.writeUInt32LE(pause.noPause, 8);
+  return out;
+}
+
+/**
+ * The network state's global (EU 0x08A631A0) and its online word's offset
+ * (EU and US 0xF7A57C, JP 0xF7A3BC), as `village-ghosts.ts` (`STATE_LOAD`)
+ * reads them: `lui v0, hi; lw a0, lo(v0); addiu v1, zero, 1; lui v0, hi;
+ * addu v0, a0, v0; lw v0, lo(v0)`.
+ */
+const ONLINE_STATE_SIGNATURE = [
+  0x3c020000, // lui v0, hi(net)
+  0x8c440000, // lw a0, lo(net)(v0)
+  0x24030001, // addiu v1, zero, 1
+  0x3c020000, // lui v0, hi(online)
+  0x00821021, // addu v0, a0, v0
+  0x8c420000, // lw v0, lo(online)(v0)
+] as const;
+
+export interface OnlineStateSite {
+  net: number;
+  online: number;
+}
+
+/** The network state's global and online-bit offset, or null where it isn't found. */
+export function findOnlineState(vanillaEboot: Buffer, segment: Segment): OnlineStateSite | null {
+  const [found] = findUnique(vanillaEboot, segment, [ONLINE_STATE_SIGNATURE], maskImmediates);
+  if (found == null) return null;
+  const at = (vaddr: number) => word(vanillaEboot, segment.offset + (vaddr - segment.vaddr));
+  if (at(found + 8) !== ONLINE_STATE_SIGNATURE[2]) return null;
+  return {
+    net: luiLwAddress(at(found), at(found + 4)),
+    online: luiLwAddress(at(found + 12), at(found + 20)),
+  };
+}
+
+/** `rf_pact_online_state`: `{ netGlobal, onlineOffset }`, or 0s where it isn't found. */
+export function encodeOnlineState(site: OnlineStateSite | null): Buffer {
+  const out = Buffer.alloc(8);
+  if (!site) return out;
+  out.writeUInt32LE(site.net >>> 0, 0);
+  out.writeUInt32LE(site.online >>> 0, 4);
   return out;
 }
 
@@ -515,6 +556,10 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
       const pause = typeof options.pause === "string" ? null : options.pause;
       data.rf_pact_pause_fns = encodePause(pause);
       if (!pause) reports.push(notApplied("Hunter's Pact pause", options.pause as string));
+      // Online quests skip pacts until multiplayer voting and shared effects are implemented.
+      const onlineState =
+        typeof sites === "string" ? null : findOnlineState(game.eboot!, sites.segment);
+      data.rf_pact_online_state = encodeOnlineState(onlineState);
       // The first urgent quests' gate; where the EBOOT's test isn't found, every quest offers pacts.
       const gates = prepareGates(game.eboot!);
       data.rf_pact_cleared_fn = encodeOptionalFn(

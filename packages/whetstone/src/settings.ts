@@ -189,6 +189,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     section: "Buttons",
     label: "Button icons",
     help: "The buttons the game draws in its text and HUD, for playing with a controller in PPSSPP.",
+    inGame: true,
     type: {
       kind: "choice",
       choices: [
@@ -196,7 +197,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
         {
           value: "xbox",
           label: "Xbox",
-          help: "A B X Y in their colours, LB, RB, Menu and View.",
+          help: "A B X Y in their colors, LB, RB, Menu and View.",
         },
         {
           value: "nintendo",
@@ -206,7 +207,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
         {
           value: "playstation",
           label: "PlayStation",
-          help: "Coloured × ○ □ △, L1, R1, Options and the touchpad.",
+          help: "Colored × ○ □ △, L1, R1, Options and the touchpad.",
         },
         {
           value: "keyboard",
@@ -383,7 +384,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     key: "hud.damageNumbers",
     section: "HUD",
     label: "Damage numbers",
-    help: 'Each hit pops the damage it dealt at the part it struck: white, or orange on a weak point. A critical hit slams in with a "!" and sparks ("!!" for 100 or more); a negative one sinks away in grey.',
+    help: 'Each hit pops the damage it dealt at the part it struck: white, or orange on a weak point. A critical hit slams in with a "!" and sparks ("!!" for 100 or more); a negative one sinks away in gray.',
     inGame: true,
     type: {
       kind: "choice",
@@ -393,7 +394,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
         {
           value: "split",
           label: "Split element",
-          help: "The element's share as a second number in its colour.",
+          help: "The element's share as a second number in its color.",
         },
       ],
     },
@@ -415,13 +416,13 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     help: "In a quest, the ground glows where you pass into the next area, so you don't leave by accident.",
     inGame: true,
     type: { kind: "boolean" },
-    default: false,
+    default: true,
   },
   {
     key: "hud.silhouette",
     section: "HUD",
     label: "Hunter silhouette",
-    help: "In a quest, your hunter shows faintly through whatever hides them, most often a monster, in the colour chosen.",
+    help: "In a quest, your hunter shows faintly through whatever hides them, most often a monster, in the color chosen.",
     inGame: true,
     type: {
       kind: "choice",
@@ -434,16 +435,16 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
         { value: "red", label: "Red", help: "Stands out on green and blue." },
       ],
     },
-    default: "off",
+    default: "white",
   },
   {
     key: "hud.sharpnessEdge",
     section: "HUD",
     label: "Sharpness edge",
-    help: "The cutting edge of the quest's blade shows how much of the current sharpness colour is left. It drains from the tip as you hit, and starts full again in the colour below.",
+    help: "The cutting edge of the quest's blade shows how much of the current sharpness color is left. It drains from the tip as you hit, and starts full again in the color below.",
     inGame: true,
     type: { kind: "boolean" },
-    default: false,
+    default: true,
   },
   {
     key: "hud.size",
@@ -582,7 +583,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     key: "pouch.bulkCombine",
     section: "Item pouch",
     label: "Bulk combine",
-    help: "The item pouch's Combine and the Item Box's ask how many at \"Combine?\": left and right pick up to what the ingredients and the pouch or box allow, and × on Yes combines them all at once.",
+    help: "The item pouch's Combine and the Item Box's ask how many at \"Combine?\": left and right pick up to what the ingredients and the pouch or box allow, and × (○ on JP/FUC) on Yes combines them all at once.",
     type: { kind: "boolean" },
     default: true,
   },
@@ -657,7 +658,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     key: "house.onQuest",
     section: "House",
     label: "Enter house on a quest",
-    help: "After taking a village quest, the hunter can still walk into their house (and the Felyne Kitchen) and back out to Pokke Village, to change equipment, grab items or eat without cancelling the quest.",
+    help: "After taking a village quest, the hunter can still walk into their house (and the Felyne Kitchen) and back out to Pokke Village, to change equipment, grab items or eat without canceling the quest.",
     type: { kind: "boolean" },
     default: true,
   },
@@ -729,7 +730,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     key: "hall.meals",
     section: "Guild Hall",
     label: "Hall meals",
-    help: "Sitting down at the Gathering Hall's big table opens the Felyne Kitchen's meal menu: the kitchen's ingredients and price, by the chefs hired. The hunter drinks while the meal takes hold. One meal a quest, as in the kitchen. The menu (here and in the kitchen) shows each ingredient's type as an icon.",
+    help: "Sitting down at the Gathering Hall's big table opens the Felyne Kitchen's meal menu: the kitchen's ingredients and price, by the chefs hired. The hunter drinks while the meal takes hold. One meal a quest, as in the kitchen. The menu (here and in the kitchen) shows each ingredient's type as an icon and previews the meal's stat effects once the first ingredient is picked.",
     type: { kind: "boolean" },
     default: true,
   },
@@ -753,7 +754,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     key: "smithy.weaponTree",
     section: "Smithy menus",
     label: "Weapon tree",
-    help: "The smithy's Weaponcraft opens a tree of every weapon, like the Blacksmith site's, in place of Create and Improve: each weapon under the one it improves from, its stats, sharpness and materials, and which you own or can make now. Press × to create or improve a weapon, △ to change how it's made when there's more than one way, and □ for its full info and the materials by name. Ancient and Rusted shards are at the end of their class.",
+    help: "The smithy's Weaponcraft opens a weapon tree, like the Blacksmith site's, in place of Create and Improve, with the weapons the game has revealed to you: each under the one it improves from, its stats, sharpness and materials, and which you own or can make now. Press × (○ on JP/FUC) to create or improve a weapon, △ to change how it's made when there's more than one way, and □ for its full info and the materials by name. Ancient and Rusted shards are at the end of their class.",
     type: { kind: "boolean" },
     default: true,
   },
@@ -801,7 +802,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     key: "monsterList.bestiary",
     section: "Monster List",
     label: "Bestiary",
-    help: "The Monster List (START, Reference) becomes a Bestiary: a monster book with each monster's description, hunts and weaknesses, a cutaway of its body coloured by how well each kind of damage goes in, its hitzone table and its status tolerances. Opens in quests and in the village.",
+    help: "The Monster List (START, Reference) becomes a Bestiary: a monster book with each monster's description, hunts and weaknesses, a cutaway of its body colored by how well each kind of damage goes in, its hitzone table and its status tolerances. Opens in quests and in the village.",
     type: { kind: "boolean" },
     default: true,
   },
@@ -844,13 +845,13 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
   {
     key: "mods.colourBlind",
     section: "Accessibility",
-    label: "Colour-blind mode",
-    help: "Sharpness, item and equipment icons, damage numbers, rarities and reward categories in colours that are easier to tell apart, and in a quest a letter beside the blade for its sharpness (R, O, Y, G, B, W or P).",
+    label: "Color-blind mode",
+    help: "Sharpness, item and equipment icons, damage numbers, rarities and reward categories in colors that are easier to tell apart, and in a quest a letter beside the blade for its sharpness (R, O, Y, G, B, W or P).",
     inGame: true,
     type: {
       kind: "choice",
       choices: [
-        { value: "off", label: "Off", help: "The game's own colours." },
+        { value: "off", label: "Off", help: "The game's own colors." },
         {
           value: "redGreen",
           label: "Red-green",
@@ -884,7 +885,7 @@ export const EXTRA_MOD_OPTIONS: readonly OptionDef<keyof ExtraModSettings>[] = [
     key: "mods.nodeMap",
     section: "Area map",
     label: "Gathering nodes on the area map",
-    help: "The map screen marks every gathering (green), mining (orange) and bug catching (yellow) point on the map. In Colour-blind mode they have their own colours, which follow the choice made here: switching the mode in game doesn't change them.",
+    help: "The map screen marks every gathering (green), mining (orange) and bug catching (yellow) point on the map. In Color-blind mode they have their own colors, which follow the choice made here: switching the mode in game doesn't change them.",
     type: { kind: "boolean" },
     default: false,
   },

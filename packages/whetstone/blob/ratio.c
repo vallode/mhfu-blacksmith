@@ -403,8 +403,11 @@ static u32 refine(u32 lists, u32 *commands, u32 words, u32 to) {
   return bytes;
 }
 
+__attribute__((weak)) void rf_button_icons_draw(const u32 *commands, u32 words);
+
 /* The hooks' own entry points: the loader's stubs call them with the game's arguments. */
 void rf_hook9(u32 lists, u32 *commands, u32 words) {
+  if (rf_button_icons_draw) rf_button_icons_draw(commands, words);
   follow(lists);
   if (held || as_drawn() || words > MAX_WORDS) return;
   struct bounds found = {32767, -32768, 32767, -32768};

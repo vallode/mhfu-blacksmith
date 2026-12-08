@@ -194,6 +194,10 @@ export interface Region {
   name: string;
   /** The perk the island list goes to. */
   entry: number;
+  /** The region is under fog until this gate is met (G_NONE: none)... */
+  reveal: Gate;
+  /** ...and this perk is owned (-1: none). */
+  perk: number;
 }
 export interface Mark {
   x: number;
@@ -268,7 +272,20 @@ export function readChart(src: string): Chart {
     regions: has("regions")
       ? table(src, "regions").items.map((n) => {
           const e = list(n).items;
-          return { name: str(e[0]), entry: num(e[1]) };
+          const [kind, gn, what, label] = e[2] ? list(e[2]).items : [];
+          return {
+            name: str(e[0]),
+            entry: num(e[1]),
+            reveal: kind
+              ? {
+                  kind: leaf(kind).value === 0 ? "G_NONE" : leaf(kind).text,
+                  n: num(gn!),
+                  what: numOrSym(what!),
+                  label: typeof leaf(label!).value === "string" ? str(label!) : null,
+                }
+              : { kind: "G_NONE", n: 0, what: 0, label: null },
+            perk: e[3] ? num(e[3]) : -1,
+          };
         })
       : [],
     styles: (() => {
@@ -447,7 +464,7 @@ const sameLength = (what: string, a: unknown[], b: unknown[]) => {
 /** The chart's source with `chart`'s perks, land and marks. */
 export function writeChart(
   src: string,
-  chart: Pick<Chart, "perks" | "blobs" | "marks"> & Partial<Pick<Chart, "perkRegion">>,
+  chart: Pick<Chart, "perks" | "blobs" | "marks"> & Partial<Pick<Chart, "perkRegion" | "regions">>,
 ): string {
   const w = new Writer(src);
   const perks = table(src, "perks").items;
@@ -494,6 +511,24 @@ export function writeChart(
     const regions = table(src, "perk_region").items;
     sameLength("perk_region", regions, chart.perkRegion);
     regions.forEach((n, i) => w.num(n, chart.perkRegion![i]!));
+  }
+  if (chart.regions && /static const region_t regions\[/.test(src)) {
+    const rows = table(src, "regions").items;
+    sameLength("regions", rows, chart.regions);
+    rows.forEach((n, i) => {
+      const r = chart.regions![i]!;
+      const e = list(n).items;
+      if (!e[2] || !e[3]) return; // older chart: no reveal
+      const [kind, gn, what, label] = list(e[2]).items;
+      if (r.reveal.kind === "G_NONE")
+        w.put(kind!, "0", leaf(kind!).value === 0 || leaf(kind!).text === "G_NONE");
+      else w.sym(kind!, r.reveal.kind);
+      w.num(gn!, r.reveal.n);
+      w.numOrSym(what!, r.reveal.what);
+      if (r.reveal.label === null) w.put(label!, "0", leaf(label!).value === 0);
+      else w.str(label!, r.reveal.label);
+      w.num(e[3], r.perk);
+    });
   }
   const marks = table(src, "marks").items;
   sameLength("marks", marks, chart.marks);

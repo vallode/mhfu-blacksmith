@@ -18,9 +18,11 @@ they don't cover it, and START, SELECT, △ and □ are held back while the menu
 is up. The menu, here and in the kitchen, shows each ingredient's category as
 an item's icon left of its name, as the site's kitchen page does: Raw Meat
 (meat), Herb (vegetables), Speartuna (fish), Yellow Seed (bran), Armor Seed
-(fruit), Cool Drink (milk) and Armorskin (drinks). It's blob code
-(`blob/hall-meals.c`) on the START menu's hook, so it goes in with the START
-menu entry.
+(fruit), Cool Drink (milk) and Armorskin (drinks). Once the first ingredient
+is picked, a window beside the Yes/No box previews the meal's stat effects
+against the highlighted second ingredient and, once chosen, the pair. It's
+blob code (`blob/hall-meals.c`) on the START menu's hook, so it goes in with
+the START menu entry.
 
 What it found (EU, US and JP (FUC), the same code at other addresses;
 `src/patches/hall-meals.ts` has the details):
@@ -63,9 +65,11 @@ What it found (EU, US and JP (FUC), the same code at other addresses;
   title, at the same text x. The rows are the ingredients `k+0x8C` (s32 ×
   16, eight a page, the page `k+0x7C`), as many as the first chef's level
   offers (s8 by level, 1-based, EU 0x09CCFA1F; that level is the save's
-  `+0x696FF`); the picks `k+0x74` and `k+0x78` (-1 for none). An
-  ingredient's category is `categories[tier * 16 + ingredient]` (EU
-  0x09CCF9D0, the table `meal(k)` reads).
+  `+0x696FF`); the picks `k+0x74` and `k+0x78` (-1 for none) and the list's
+  cursor `k+0x84`. An ingredient's category is `categories[tier * 16 +
+ingredient]` (EU `0x09CCF9D0`, the table `meal(k)` reads), and the meals
+  table sits `0x60` bytes after it (EU `0x09CCFA30`: 5 tiers of 28 six-byte
+  entries `{ u8 stat1, s8 value1, u8 stat2, s8 value2, u16 taste }`).
 
 Hook 8 takes the switch's calls to `seated` and the drink, and the HUD's
 four calls of the name plates, and `run(k)`'s calls of the list's box and the picks'
@@ -73,7 +77,12 @@ windows. There the blob
 makes the game's call, draws the icons with `item_icon` and moves the
 rect's text x 18 pixels right for the names the game prints next (back
 first, for the box and the windows' titles); a window with no pick keeps
-its dashes where they were. The blob runs the menu in place of step 2's
+its dashes where they were. After the second pick's window, once the first
+ingredient is picked, it draws a Meal Effect window (`x=50, y=136, w=160,
+h=64`, flush left of the Yes/No box and aligned with the list's bottom) with
+the meal's stat effects from the live meals table (positive in green,
+negative in soft red, or "No effect" in grey) for the chosen pair or the
+first pick with the highlighted ingredient. The blob runs the menu in place of step 2's
 buttons and starts the drink; at its first frame of step 1 it finishes the
 meal, with `finish(k)`'s parts but the messages (`effects`, `skills`, the
 chefs' XP and mood: the hall's text isn't the kitchen's, and showing the

@@ -127,7 +127,8 @@ function hall({ gates = true, board = false, vitals = false } = {}) {
   cpu.native.set(EXTERNS.rf_item_icon, () => 0);
   const lines: string[] = [];
   cpu.native.set(EXTERNS.rf_print, () => {
-    lines.push(cpu.string(arg(4)));
+    const text = cpu.string(arg(4));
+    if (!text.startsWith("~C01")) lines.push(text); // not the drop shadow's pass
     return 0;
   });
   cpu.native.set(EXTERNS.rf_sound, () => 0);
@@ -140,6 +141,8 @@ function hall({ gates = true, board = false, vitals = false } = {}) {
   cpu.setU32(GUILD_POINTS, 500000);
   cpu.setU32(HUNTER + 0x2f4, 0);
   cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  // The fog of war has lifted from every region (blob/rf.h, regions_seen).
+  cpu.setU16(SAVE + 0x666e0 + 3010, 0xffff);
 
   const frame = (buttons = 0) => {
     cpu.setU32(CTRL + 4, buttons);
@@ -185,7 +188,7 @@ function hall({ gates = true, board = false, vitals = false } = {}) {
   };
 }
 
-/** Layers' colours: the gate chips draw their met ones in ink (~C01), unmet in red (~C19). */
+/** Layers' colours: the gate chips draw their met ones in white (~C00), unmet in red (~C02). */
 const chip = (h: ReturnType<typeof hall>, row = -3) => h.raw().at(row) ?? "";
 
 test("prepareGates finds the cleared-quest test, and rejects one that doesn't read 0x4428", () => {
@@ -232,17 +235,17 @@ test("G_HR is the game's Hunter Rank, and is off when the gates' code isn't foun
   h.press(CROSS);
   h.go(pathTo("Demolitionist")); // HR 5
   assert.equal(h.chosen(), "Demolitionist");
-  assert.match(chip(h), /^~C19HR 5 /, "HR 1: the rank's gate isn't met");
+  assert.match(chip(h), /^~C02HR 5 /, "HR 1: the rank's gate isn't met");
   for (const id of [1104, 1201, 1218, 2120]) h.cleared.add(id);
   h.press(0);
-  assert.match(chip(h), /^~C01HR 5 /, "four urgents: HR 5");
+  assert.match(chip(h), /^~C00HR 5 /, "four urgents: HR 5");
 
   const off = hall({ gates: false });
   for (const id of [1104, 1201, 1218, 2120]) off.cleared.add(id);
   off.open();
   off.press(CROSS);
   off.go(pathTo("Demolitionist"));
-  assert.match(chip(off), /^~C19HR 5 /, "no gates' code: nothing counts");
+  assert.match(chip(off), /^~C02HR 5 /, "no gates' code: nothing counts");
 });
 
 test("At Ease is bought into its own save byte, past the perks' bits, and refunded", () => {
@@ -273,13 +276,13 @@ test("G_VILLAGE is each star's key quests, found from the Village urgents", () =
   h.go(pathTo("Drill Sergeant")); // Village 3★
   assert.equal(h.chosen(), "Drill Sergeant");
   assert.match(h.shown().at(-3)!, /Comrade level 0\/5    3  /);
-  assert.match(chip(h), /~C19  3  /, "the 3★ gate isn't met yet");
+  assert.match(chip(h), /~C02  3  /, "the 3★ gate isn't met yet");
   h.cleared.add(10203);
   h.press(0);
-  assert.match(chip(h), /~C01  3  /, "the 3★ urgent cleared its key quests");
+  assert.match(chip(h), /~C00  3  /, "the 3★ urgent cleared its key quests");
   h.cleared.add(10302);
   h.press(0);
-  assert.match(chip(h), /~C01  3  /);
+  assert.match(chip(h), /~C00  3  /);
 });
 
 test("hunts are the save's lifetime captures plus kills for a monster and its variants", () => {
@@ -360,8 +363,8 @@ test("the Apothecary's gates read drinks and heals taken", () => {
   h.press(CROSS);
   h.go(pathTo("Quick Swig"));
   assert.equal(h.chosen(), "Quick Swig");
-  assert.match(chip(h), /^~C19Drinks taken 39\/40 /, "one short: unmet");
+  assert.match(chip(h), /^~C02Drinks taken 39\/40 /, "one short: unmet");
   h.go(pathTo("Quick Potions", { from: perkIndex("Quick Swig") }));
   assert.equal(h.chosen(), "Quick Potions");
-  assert.match(chip(h), /^~C01Heals taken 100\/100 /, "met");
+  assert.match(chip(h), /^~C00Heals taken 100\/100 /, "met");
 });

@@ -190,9 +190,12 @@ export const textStrings = (t: QuestText) => [
 /** The card's top line fits in the game's longest ("Epic Hunting Quest" and the like). */
 const LABEL_MAX = 20;
 
-/** The bytes `write_text` in endless.c writes after the template: the strings, six pointers, seven languages. */
+/**
+ * The bytes the blob writes after the template: the strings, six pointers,
+ * seven languages (`write_text` in endless.c), then the waves' species list.
+ */
 export const textBytes = (t: QuestText) =>
-  align(Buffer.byteLength(textStrings(t).join("\0") + "\0", "utf8")) + 6 * 4 + 7 * 4;
+  align(Buffer.byteLength(textStrings(t).join("\0") + "\0", "utf8")) + 6 * 4 + 7 * 4 + 4 * 4;
 
 /** Why a quest's text doesn't fit where the blob puts it, or null. */
 export function textProblem(q: EndlessQuest): string | null {
@@ -222,7 +225,7 @@ const MAIN = 0x8000;
 const EXTRA = 0x8001;
 /** The loader's buffer: the quest, then what the blob adds after it. */
 const QUEST_MAX = 0x6800;
-/** What the blob writes after the template: its text, at most. */
+/** What the blob writes after the template: its text and the waves' species list, at most. */
 const TAIL_BYTES = 1024;
 /** The reward set buffer in the blob (`tables` in endless.c). */
 const SET_ROOM = 1024;
@@ -532,8 +535,8 @@ const DIR_MAGIC = 0x32444845; // "EHD2"
 const DIR_BYTES = 8;
 const DATA_MAGIC = 0x31444845; // "EHD1"
 const DATA_BYTES = 64;
-/** What the blob writes in the template's old text: six tables, a list and five records. */
-export const WAVES_BYTES = 6 * 16 + 16 + 5 * 64;
+/** What the blob writes in the template's old text: six tables and five records. */
+export const WAVES_BYTES = 6 * 16 + 5 * 64;
 const SPECIES_BYTES = 20;
 /** `MAX_QUESTS` in endless.c. */
 const MAX_QUESTS = 3;
@@ -547,12 +550,11 @@ export interface BoardList {
 
 /**
  * The blob's tables (`blob/endless.c`): a count, then a `struct data` per
- * quest, then what they point at, offsets from the start.
+ * quest, then what they point at, offsets from the start. None at all is the
+ * reward grid on its own (Guild perks without the endless hunts).
  */
 export function encodeEndless(quests: readonly { t: EndlessTables; list: BoardList }[]): Buffer {
-  if (quests.length === 0 || quests.length > MAX_QUESTS) {
-    throw new Error(`the blob takes 1 to ${MAX_QUESTS} quests`);
-  }
+  if (quests.length > MAX_QUESTS) throw new Error(`the blob takes up to ${MAX_QUESTS} quests`);
   const w = new Writer();
   w.fill(0, DIR_BYTES + quests.length * DATA_BYTES);
   w.patch32(0, DIR_MAGIC);
@@ -698,6 +700,8 @@ const LABEL_SIGNATURE = [
   0x3c020000, 0x00171840, 0x24420000, 0x00431021, 0x94450000, 0x3c020000, 0x0c000000, 0x8c440000,
 ];
 const LABEL_CALL = 6;
+/** The `sll` of the quest's type, whose source register differs. */
+const LABEL_TYPE = 1;
 /** How far into the card the call is (EU 0x1B0). */
 const LABEL_SCAN = 0x400;
 
@@ -788,10 +792,13 @@ export function findLabelCall(game: GameData): { call: LoaderCall; record: numbe
   const card = findKeyQuestSites(buf, ovl.loadBase, game.eboot);
   if (typeof card === "string") return card;
   const start = card.card - ovl.loadBase;
-  const masked = LABEL_SIGNATURE.map(maskImmediates);
+  // The register with the quest's type is `$s7` on EU and US, `$s6` on JP.
+  const line = (word: number, k: number) =>
+    k === LABEL_TYPE ? (word & ~(0x1f << 16)) >>> 0 : maskImmediates(word);
+  const masked = LABEL_SIGNATURE.map(line);
   const hits: number[] = [];
   for (let at = start; at < start + LABEL_SCAN && at + masked.length * 4 <= buf.length; at += 4) {
-    if (masked.every((w, k) => maskImmediates(buf.readUInt32LE(at + k * 4)) === w)) hits.push(at);
+    if (masked.every((w, k) => line(buf.readUInt32LE(at + k * 4), k) === w)) hits.push(at);
   }
   if (hits.length !== 1) return "this game's quest card type line doesn't match";
   const call = ovl.loadBase + hits[0]! + LABEL_CALL * 4;
