@@ -458,8 +458,9 @@ progress, kind, flag)` (EU 0x0883095C): 22 columns a line, `~C` colours
   the build passes it: the blob is loaded again on every save load and the
   table keeps what it wrote, so it can't read the game's values from RAM.
   Every pouch list draws a count in soft red when it's at the limit, so a
-  full raised stack (15 Potions) is red as 10 is without the perk. The monster
-  update (called from EU 0x09AC5A1C) counts the paint timer (`+0x3D2`)
+  full raised stack (15 Potions) is red as 10 is without the perk. A raised
+  stack holds 99 at most.
+- The monster update (called from EU 0x09AC5A1C) counts the paint timer (`+0x3D2`)
   down; 0xFF stops it. A mine or net's break roll takes the RNG from EU
   0x09AA1108.
 - The Felyne island's Kitchen, found on the EU disc: a meal rolls each chef

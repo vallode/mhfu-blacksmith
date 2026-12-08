@@ -244,6 +244,21 @@ test("the disc's limits are what's put back, not the RAM's", () => {
   assert.equal(g.limit(7), 7);
 });
 
+test("a raised stack holds 99 at most, and a limit already past 99 stays", () => {
+  const limits = Buffer.from(DISC_LIMITS);
+  limits[STACK_ITEMS.indexOf(7)] = 95; // randomfu's spread: Potions 95, so +5 would be 100
+  limits[STACK_ITEMS.indexOf(8)] = 99;
+  limits[STACK_ITEMS.indexOf(11)] = 120;
+  limits[STACK_ITEMS.indexOf(153)] = 94;
+  const g = game({}, { rf_perks_tools_pouch_limits: limits });
+  g.own("Field Pouch");
+  g.frame();
+  assert.equal(g.limit(7), 99, "95 + 5 is held to 99");
+  assert.equal(g.limit(8), 99, "99 stays 99");
+  assert.equal(g.limit(11), 120, "past 99 already: the disc's own");
+  assert.equal(g.limit(153), 99, "94 + 5 is exactly 99");
+});
+
 test("no limits from the build, no item table, or the track not found: the table is left alone", () => {
   const cases: [string, Record<string, number>, Record<string, Buffer>][] = [
     ["no limits", {}, {}],
@@ -254,8 +269,11 @@ test("no limits from the build, no item table, or the track not found: the table
     const g = game(externs, data);
     g.own("Field Pouch");
     g.cpu.setU8(TABLE + 7 * 24 + 3, 0);
+    // Where a table at 0 would have the Potion's limit: a missing check writes there.
+    g.cpu.setU8(7 * 24 + 3, 0xee);
     g.frame();
     assert.equal(g.limit(7), 0, why);
+    assert.equal(g.cpu.u8(7 * 24 + 3), 0xee, `${why}: nothing written near address 0`);
   }
 });
 

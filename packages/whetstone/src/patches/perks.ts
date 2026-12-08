@@ -461,6 +461,7 @@ export function preparePerks(
     Object.assign(externs, tools.externs);
     toolsPouch.push(...tools.calls);
     toolsData = tools.data;
+    if (tools.note) notes.push(tools.note);
   }
 
   // The climate Natives: no heat or cold on their map.

@@ -113,6 +113,8 @@ export interface ToolsPouch {
   calls: HookCall[];
   /** `rf_perks_tools_pouch_limits`: the disc's carry limit of each of `STACK_ITEMS`. */
   data: Record<string, Buffer>;
+  /** Why the stacks aren't in when the disc's limits can't be read; paint and the tools still are. */
+  note?: string;
 }
 
 /**
@@ -131,8 +133,8 @@ export function prepareToolsPouch(
   if (reader == null) return "this EBOOT's item table isn't where it's expected";
   const at = segment.offset + (reader - segment.vaddr);
   const table = hiLo(word(vanillaEboot, at + 8), word(vanillaEboot, at + 12));
+  // Without the disc's limits only the stacks stay out: the blob checks for them.
   const limits = discLimits(discEboot, segment, table);
-  if (typeof limits === "string") return limits;
 
   const { reader: ovl, loadBase: base } = gameTask.ovl;
   const code = ovl.buf;
@@ -161,7 +163,10 @@ export function prepareToolsPouch(
 
   return {
     externs: { rf_item_table: table, rf_perks_tools_pouch: 1 },
-    data: { rf_perks_tools_pouch_limits: limits },
+    data: typeof limits === "string" ? {} : { rf_perks_tools_pouch_limits: limits },
+    ...(typeof limits === "string" && {
+      note: `The Field Pouch's bigger stacks aren't in: ${limits}.`,
+    }),
     // Paint's update call first, then the break roll's RNG: `perks-tools-pouch.c` knows them by
     // the site and the site + 1.
     calls: [

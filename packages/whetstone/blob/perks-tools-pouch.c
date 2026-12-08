@@ -154,11 +154,16 @@ int tools_pouch_built(u32 p) {
   return 0;
 }
 
-/* The carry limit an item has with the owned perks: the game's own, raised. */
+/* The most a raised stack holds: the pouch's two-digit counts. */
+#define STACK_MOST 99
+
+/* The carry limit an item has with the owned perks: the game's own, raised (to 99 at most). */
 static u8 wanted(const stack_t *s, u8 game) {
   if (tool_perk[s->perk] <= 0 || !owned((u32)tool_perk[s->perk])) return game;
   if (s->set) return game < s->n ? s->n : game;
-  return (u8)(game + s->n);
+  if (game >= STACK_MOST) return game;
+  const u32 raised = (u32)game + s->n;
+  return raised > STACK_MOST ? STACK_MOST : (u8)raised;
 }
 
 /* Sets the owned perks' carry limits, and puts the rest back as the disc has them. */
