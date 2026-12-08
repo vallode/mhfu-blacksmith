@@ -168,16 +168,21 @@ their map: the Desert's Hot and Cool Drinks (day and night), the Volcano's
 Cool Drink, the Snowy Mountains' Hot Drink (its peak too).
 
 The gather cue: with `guild.perks` on, whether or not any perk is owned, an
-icon for the spot the hunter stands in (hand, mine, bug or fishing) and ○
-show over their head. What it goes by (EU addresses):
+icon for the spot the hunter stands in (hand, mine, bug or fishing) and the
+button that gathers there show over their head: ○ by hand, and at a mining
+or bug point or a fishing spot ○ with [Easier gathering](items.md#easier-gathering)
+and □ without it. There the button is left out while no pickaxe, net
+(a kit's counts) or bait is carried, a Frog only for □. What it goes by (EU
+addresses):
 
 - The game takes the first of the area's nodes the hunter stands in, in list
   order, and gathers nothing there once its count is 0 (the check, `game_task`
   0x09A6F390, and the gather, 0x09AAAA40).
-- ○ starts a gather from 0x09AA6D70, reached from the sheathed actions
-  (`hunter+0x298` 0) that the dispatcher at 0x09A9A8E0 sends to 0x09AA5170 or
-  0x09AA9148; a hand gather also wants `hunter+0x48C` bit 0x100 clear. The
-  cue shows only then. It doesn't ask for a pickaxe, net or bait.
+- ○ (a hand gather) and □ (the tool or bait in hand) both reach use-at-spot,
+  0x09AA6D70, from the sheathed actions (`hunter+0x298` 0) that the
+  dispatcher at 0x09A9A8E0 sends to 0x09AA5170 or 0x09AA9148; a hand gather
+  also wants `hunter+0x48C` bit 0x100 clear. The cue shows only then. Only
+  □ mines, nets or fishes there, unless Easier gathering makes ○ do it.
 - Fishing spots are the stage's action zones of kind 0x17, asked of the
   game's own test (0x09AA6A18) once the stage manager it follows
   (0x09A4F060) is there.

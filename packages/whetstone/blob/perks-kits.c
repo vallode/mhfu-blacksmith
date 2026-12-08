@@ -63,6 +63,10 @@ enum { KITS_PICK_TEST, KITS_PICK_SET, KITS_NET_TEST, KITS_NET_SET, KITS_BREAK, K
 #define KITS_ID_IRON_NET 0x95
 #define KITS_ID_MEGA_NET 0x96
 #define KITS_ID_FISH_NET 0x4ca
+/* The baits: Cricket to Mega Fishing Fly, the Frog among them. */
+#define KITS_ID_FIRST_BAIT 0x88
+#define KITS_ID_LAST_BAIT 0x8f
+#define KITS_ID_FROG 0x8b
 
 /* A tool's break denominator (Mega 15, Iron 10, Old and the fish tools 3). */
 #define KITS_MEGA_ODDS 15
@@ -109,6 +113,20 @@ static int kits_in_pouch(u8 *s, int net) {
   for (u32 k = 0; k < KITS_POUCH_SLOTS; k++) {
     const u32 item = *(const u16 *)(pouch + k * KITS_POUCH_STRIDE);
     if (net ? kits_is_net(item) : kits_is_pick(item)) return 1;
+  }
+  return 0;
+}
+
+/* Whether the pouch holds a bait, a Frog only if `frog` counts (the gather cue's). */
+static int kits_has_bait(u8 *s, int frog) {
+  if (!s || !(u32)rf_perks_kits_pouch) return 1;
+  const u8 *pouch = s + (u32)rf_perks_kits_pouch;
+  for (u32 k = 0; k < KITS_POUCH_SLOTS; k++) {
+    const u16 *slot = (const u16 *)(pouch + k * KITS_POUCH_STRIDE);
+    if (slot[0] >= KITS_ID_FIRST_BAIT && slot[0] <= KITS_ID_LAST_BAIT && slot[1] &&
+        (frog || slot[0] != KITS_ID_FROG)) {
+      return 1;
+    }
   }
   return 0;
 }
