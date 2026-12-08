@@ -21,7 +21,7 @@ export const EVENTS = [
   "pageview",
   /** A builder step was shown for the first time this visit. `detail` = step id, `stepIndex`. */
   "step",
-  /** The disc was checked. `region`, `discId`, `ok` = supported, `ms`, `sizeMb`. */
+  /** The disc was checked. `region`, `discId`, `ok` = accepted, `ms`, `sizeMb`. */
   "disc",
   /** The disc couldn't be read. `error`, `ms`, `sizeMb`. */
   "disc_error",
