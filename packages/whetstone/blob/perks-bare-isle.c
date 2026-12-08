@@ -103,7 +103,7 @@ static int bare_isle_call(struct rf_menu *m) {
   }
   if (m->site >= first + skills && m->site < first + skills + rolls) {
     if (m->game != rf_roll) return 0;
-    m->result = (s32)rf_call8(m->game, m->args[0], m->args[1], m->args[2], m->args[3], 0, 0, 0, 0);
+    m->result = (s32)rf_forward(m, m->args[0], m->args[1], m->args[2], m->args[3]);
     m->handled = 1;
     bare_isle_names();
     if (unarmored(hunter) && bare_isle_owns(skin_and_bone)) {

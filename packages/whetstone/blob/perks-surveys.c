@@ -296,20 +296,24 @@ static void surveys_draw(u8 *hud, u32 ax, u32 ay, int zoomed) {
 }
 
 /* The game's view with its float scale (1.0 at the minimap's call). */
-static void surveys_view(u32 fn, u32 a0, u32 a1, u32 a2, u32 a3) {
+static void surveys_view(const struct rf_menu *m, u32 a0) {
   register u32 r4 __asm__("$4") = a0;
-  register u32 r5 __asm__("$5") = a1;
-  register u32 r6 __asm__("$6") = a2;
-  register u32 r7 __asm__("$7") = a3;
-  register u32 r8 __asm__("$8") = F32_ONE;
-  register u32 r25 __asm__("$25") = fn;
+  register u32 r5 __asm__("$5") = m->args[1];
+  register u32 r6 __asm__("$6") = m->args[2];
+  register u32 r7 __asm__("$7") = m->args[3];
+  register u32 r8 __asm__("$8") = m->more[0];
+  register u32 r9 __asm__("$9") = m->more[1];
+  register u32 r10 __asm__("$10") = m->more[2];
+  register u32 r11 __asm__("$11") = m->more[3];
+  register u32 r24 __asm__("$24") = F32_ONE;
+  register u32 r25 __asm__("$25") = (u32)m->game;
   /* As rf_call8 (blob/rf.h), with the scale in $f12: the callee may change every caller-saved register. */
-  __asm__ volatile(".set push\n.set hardfloat\n.set noreorder\nmtc1 $8,$f12\njalr $25\nnop\n"
+  __asm__ volatile(".set push\n.set hardfloat\n.set noreorder\nmtc1 $24,$f12\njalr $25\nnop\n"
                    ".set pop"
-                   : "+r"(r4), "+r"(r5), "+r"(r6), "+r"(r7), "+r"(r8), "+r"(r25)
+                   : "+r"(r4), "+r"(r5), "+r"(r6), "+r"(r7), "+r"(r8), "+r"(r9), "+r"(r10),
+                     "+r"(r11), "+r"(r24), "+r"(r25)
                    :
-                   : "$1", "$2", "$3", "$9", "$10", "$11", "$12", "$13", "$14", "$15", "$24",
-                     "$31", "hi", "lo", "memory");
+                   : "$1", "$2", "$3", "$12", "$13", "$14", "$15", "$31", "hi", "lo", "memory");
 }
 
 /* The minimap views' calls (the normal one, then the zoomed one): run the
@@ -320,7 +324,7 @@ static int surveys_call(struct rf_menu *m) {
   const u32 site = (u32)rf_perks_surveys_site;
   if (site == 0xffff || m->site < site || m->site - site >= SURVEYS_CALLS) return 0;
   u8 *hud = (u8 *)m->args[0];
-  surveys_view((u32)m->game, (u32)hud, m->args[1], m->args[2], m->args[3]);
+  surveys_view(m, (u32)hud);
   if (hud) surveys_draw(hud, m->args[1], m->args[2], m->site != site);
   m->handled = 1;
   m->result = 0;

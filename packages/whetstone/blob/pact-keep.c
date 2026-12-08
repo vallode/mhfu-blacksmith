@@ -62,13 +62,14 @@ static void toast(u32 kind, u32 item, u32 frames) {
 }
 
 /*
- * Dry: Potions of every kind, Herbs and Lifepowder. At the seal they go to
- * the item box as Lost pouch's do; what the box has no room for stays, as
- * much as there was in that slot (dry_keep), and no more. After it, whatever
- * the hunter picks up or is handed from the supply box is gone as soon as
- * it's in the pouch, with a notice.
+ * Dry: Potions of every kind, Herbal Medicine, Lifepowder, Health Flute, Herbs,
+ * and First-Aid Meds. At the seal, pouch healing items go to the item box as
+ * Lost pouch's do; what the box has no room for stays, as much as there was in
+ * that slot (dry_keep), and no more. Supply-box healing items are removed from
+ * both the save's copy and the quest's list. After it, whatever the hunter
+ * picks up or combines is gone as soon as it's in the pouch, with a notice.
  */
-static const u16 healing[] = {7, 8, 31, 32, 37, 163, 870};
+static const u16 healing[] = {7, 8, 30, 31, 32, 37, 157, 163, 864, 870};
 static int is_healing(u32 item) {
   for (u32 k = 0; k < sizeof healing / sizeof healing[0]; k++) {
     if (healing[k] == item) return 1;
@@ -90,7 +91,7 @@ static void dry_slots(u16 *p) {
     p[k] = p[k + 1] = 0;
   }
 }
-static void dry_seal(u8 *q, u8 *hunter) {
+static void dry_seal(u8 *q, u8 *header, u8 *hunter) {
   u16 *live = live_pouch(hunter); /* there: seal() checked */
   u16 *bar = (u16 *)(q + HUD_POUCH);
   dry_bar = pouch_items() >= BAR_MATCH && same_pouch(bar);
@@ -103,6 +104,7 @@ static void dry_seal(u8 *q, u8 *hunter) {
     live[k] = pouch[k], live[k + 1] = pouch[k + 1];
     if (dry_bar) bar[k] = pouch[k], bar[k + 1] = pouch[k + 1];
   }
+  strip_supplies(header, 1);
 }
 static void dry_frame(u8 *q, u8 *hunter) {
   dry_last = 0;
@@ -387,27 +389,7 @@ static void seal(u8 *q) {
     case ATK_UP3: atk_up = 100; break;
     case HALF_TIME: *(s32 *)(q + Q_TIME) /= 2; break;
     case ONE_CART: one_cart = 1; break;
-    case NO_SUPPLIES: {
-      if (!header) break;
-      /*
-       * The supplies go and the key items stay (key_item). The game copies
-       * the list into the save's reward box (all 32 slots, EU 0x08851078;
-       * the reward roll fills them later) when the quest loads, and the
-       * supply box hands out that copy, so it goes too.
-       */
-      if (save) keep_key_items(header, (u16 *)(save + SAVE_REWARDS), REWARD_SLOTS, 0);
-      /* The list ends at an item of 0, whose amount is the quest's ID. */
-      u16 *s = supplies(header);
-      if (!s) break;
-      u16 *end = s;
-      for (u32 n = 0; n < MAX_SUPPLIES && end[0]; n++) end += 2;
-      if (end[0]) break;
-      const u16 id = end[1];
-      const u32 kept = keep_key_items(header, s, MAX_SUPPLIES, 1);
-      s[kept * 2] = 0;
-      s[kept * 2 + 1] = id;
-      break;
-    }
+    case NO_SUPPLIES: strip_supplies(header, 0); break;
     case DELIVER_MORE:
       if (header) deliver_more(q, header, 50);
       break;
@@ -434,7 +416,7 @@ static void seal(u8 *q) {
       break;
     case FUMBLE: fumble = 1; break;
     case DRY:
-      dry_seal(q, hunter);
+      dry_seal(q, header, hunter);
       dry = 1;
       break;
     case NO_FLASH: no_flash = 1; break;

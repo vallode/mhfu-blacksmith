@@ -83,7 +83,7 @@ static void menu(u8 *arg) {
   const u32 n = boons((const u8 *)m->args[0], kind);
   if (!n) return;
   const u32 result =
-      rf_call8(m->game, m->args[0], m->args[1], m->args[2], m->args[3], 0, 0, 0, 0);
+      rf_forward(m, m->args[0], m->args[1], m->args[2], m->args[3]);
   m->handled = 1;
   if (kind == BOON_AFFINITY) {
     /* The getter's is a signed byte, and no hit is surer than a critical. */

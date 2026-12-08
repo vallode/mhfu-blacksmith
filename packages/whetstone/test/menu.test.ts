@@ -134,7 +134,10 @@ function game(menu: number, o: { bare?: boolean; loaded?: boolean; hp?: boolean 
     calls.push({ fn: "run", args: [arg(0), arg(1), arg(2)] });
     return 0x2000;
   });
+  /** `$t0`–`$t3` at each draw the game got. */
+  const drawMore: number[][] = [];
   cpu.native.set(sites.draw.target, () => {
+    drawMore.push([...cpu.reg.subarray(R.t0, R.t3 + 1)]);
     calls.push({ fn: "draw", args: [arg(0)] });
     return 0x1234;
   });
@@ -209,7 +212,21 @@ function game(menu: number, o: { bare?: boolean; loaded?: boolean; hp?: boolean 
     cpu.setU8(HUD + fields.cursor, entry);
   };
   return {
-    ...{ cpu, hooks, label, select, run, open, calls, prints, windows, rows, arrows, blob },
+    ...{
+      cpu,
+      hooks,
+      label,
+      select,
+      run,
+      open,
+      calls,
+      prints,
+      windows,
+      rows,
+      arrows,
+      blob,
+      drawMore,
+    },
     entry: sites.entry,
   };
 }
@@ -222,6 +239,13 @@ both("the placeholder entry is Whetstone's: its label, not greyed", (menu) => {
   const g = game(menu);
   assert.deepEqual(g.label(0), { text: "game's", grey: 0xa }, "other rows are the game's");
   assert.deepEqual(g.label(g.entry), { text: "Whetstone", grey: 0 });
+});
+
+both("the draw the blob makes itself gets the game's fifth to eighth arguments", (menu) => {
+  const g = game(menu);
+  g.cpu.reg.set([5, 6, 7, 8], R.t0);
+  g.cpu.call(g.hooks.menus[menu]!.draw, [HUD]);
+  assert.deepEqual(g.drawMore, [[5, 6, 7, 8]]);
 });
 
 both("without the blob, or with nothing to set, the menu is the game's", (menu) => {

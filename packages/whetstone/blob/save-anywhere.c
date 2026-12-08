@@ -7,15 +7,18 @@
  *
  * The dialog is `poll(hunter)`, called every frame: it keeps its state in
  * three fields of the hunter object (`+0x1114` the step, `+0x1118` the tick
- * it last ran, `+0x111C` set while it's open) and takes nothing else from it,
- * so this gives it a small block of its own, placed so those fields land in
- * it. Step 0 opens the game's save prompt, step 1 waits for its answer and
- * saves on Yes, and step 3 on is the Exit game question. It gives 1 when the
+ * it last ran, `+0x111C` a byte that holds the Exit game question back) and
+ * takes nothing else from it, so this gives it a small block of its own,
+ * placed so those fields land in it. Step 0 opens the game's save prompt,
+ * step 1 waits for its answer and saves on Yes, and step 3 on is the Exit
+ * game question. It gives 1 when the
  * hunter should get up (Exit game declined) and 2 for Yes.
  *
  * Hooks: the menu hook's call of the town HUD's layer-11 draw
  * (rf_intro_site), made every frame the town HUD draws, as the dialog draws
- * as it polls. The pad's input lock keeps the hunter still meanwhile.
+ * as it polls. The pad's input lock keeps the hunter still meanwhile, but
+ * not from □ at a door or villager, or from START, so the pad hook keeps the
+ * buttons the dialogs don't use from the game.
  */
 #include "rf.h"
 
@@ -30,8 +33,11 @@ __attribute__((weak)) void rf_add_entry(u32 menu, const struct rf_entry *entry);
 
 #define PAD_LOCK 0x17
 #define STEP_OFFSET 0x1114
-/* Frames to wait for the dialogs' answers before giving them up. */
-#define GIVE_UP (60 * 60 * 10)
+#define CTRL_BUTTONS 4 /* SceCtrlData's buttons */
+/* What the dialogs don't read, and the pad lock doesn't hold back. */
+#define KEPT_FROM_GAME                                                                       \
+  (RF_BUTTON_SQUARE | RF_BUTTON_TRIANGLE | RF_BUTTON_START | RF_BUTTON_SELECT | RF_BUTTON_L | \
+   RF_BUTTON_R)
 
 /* The fields poll reads at +0x1114, +0x1118 and +0x111C of its argument. */
 static struct {
@@ -41,7 +47,6 @@ static struct {
 } dialog;
 
 static u32 phase; /* 0 idle, 1 asked for, 2 running */
-static u32 frames;
 static u32 locked;
 
 static void run(void) {
@@ -66,6 +71,10 @@ static void lock(int on) {
   }
 }
 
+static void pad(u8 *ctrl) {
+  if (phase && ctrl) *(u32 *)(ctrl + CTRL_BUTTONS) &= ~(u32)KEPT_FROM_GAME;
+}
+
 static void hook(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
   /* Not handled: the intro's callback, or the game, makes the call. */
@@ -75,13 +84,14 @@ static void hook(u8 *arg) {
   if (phase == 1) {
     dialog.step = 0;
     dialog.tick = -1;
-    dialog.open = 1;
-    frames = 0;
     phase = 2;
   }
   lock(1);
+  /* As the bed's action does before each poll: the Exit game question waits while it's set. */
+  dialog.open = 0;
   const s32 done = (s32)rf_call8(rf_save_poll, (u32)&dialog - STEP_OFFSET, 0, 0, 0, 0, 0, 0, 0);
-  if (done || ++frames > GIVE_UP) {
+  /* Waits for as long as the answers take, as the bed does. */
+  if (done) {
     phase = 0;
     lock(0);
     /* 2: Yes to the Exit game question, which the bed's action carries out. */
@@ -95,4 +105,5 @@ void rf_save_anywhere_init(u32 reason, u8 *save) {
   phase = locked = 0;
   if (rf_add_entry) rf_add_entry(RF_MENU_VILLAGE, &entry);
   rf_on(RF_HOOK_MENU, hook);
+  rf_on(RF_HOOK_PAD, pad);
 }

@@ -39,6 +39,8 @@ extern const u8 rf_item_sound[]; /* item_sound(object, item): the jingle for its
 extern u8 *const rf_item_sound_object[];
 extern const u8 rf_harvest_hunter[]; /* hunter(players, index): the hunter the prompt is for */
 extern u8 *const rf_harvest_players[];
+extern const u8 rf_box_count[]; /* count(0, item): how many the Item Box holds */
+extern const u8 rf_box_take[];  /* take(0, item, amount, slot): from slot, then any */
 
 /* The farm, from rf_farm: what's there, then each spot's stock (harvest.ts). */
 #define FIELD_LEVEL 0
@@ -61,6 +63,7 @@ extern u8 *const rf_harvest_players[];
 #define PLOT_AMOUNTS 0x1c /* and their amounts, u8 */
 #define PLOT_SLOTS 12
 #define PLOTS 3
+#define ANY_SLOT 0xffff
 
 /* Where the hunter is: the save's player index (u8), the hunter's stage (u16). */
 #define SAVE_PLAYER 0x28
@@ -304,9 +307,50 @@ static void draw_card(u8 *hud, u8 *printer) {
   printer[PRINTER_LAYER] = text_layer;
 }
 
+static u32 boxed(u32 item) { return ((u32(*)(u32, u32))rf_box_count)(0, item) & 0xffff; }
+static void box_take(u32 item, u32 amount, u32 slot) {
+  ((u32(*)(u32, u32, u32, u32))rf_box_take)(0, item, amount, slot);
+}
+
+static void record_seeds(void) {
+  u8 *farm = save + (u32)rf_farm;
+  struct rf_save_data *data = rf_save_data();
+  const u32 last = at_most(farm[FIELD_LEVEL], PLOTS);
+  for (u32 k = 0; k <= last; k++) {
+    const u16 seed = *(const u16 *)(farm + FIELD + k * PLOT_BYTES);
+    if (seed) data->farm_seeds[k] = seed;
+  }
+}
+
+static u32 plot_empty(const u8 *plot) {
+  const u16 *list = (const u16 *)(plot + PLOT_ITEMS);
+  const u8 *amount = plot + PLOT_AMOUNTS;
+  for (u32 j = 0; j < PLOT_SLOTS; j++) {
+    if (list[j] && amount[j]) return 0;
+  }
+  return 1;
+}
+
+static void replant(void) {
+  if (!(u32)rf_box_count || !(u32)rf_box_take) return;
+  u8 *farm = save + (u32)rf_farm;
+  const struct rf_save_data *data = rf_save_data();
+  const u32 last = at_most(farm[FIELD_LEVEL], PLOTS);
+  for (u32 k = 0; k <= last; k++) {
+    u8 *plot = farm + FIELD + k * PLOT_BYTES;
+    if (*(u16 *)plot || !plot_empty(plot)) continue;
+    const u32 seed = data->farm_seeds[k];
+    if (!seed || !boxed(seed)) continue;
+    box_take(seed, 1, ANY_SLOT);
+    *(u16 *)plot = (u16)seed;
+  }
+}
+
 static void harvest(void) {
+  record_seeds();
   kinds = sent = left = 0;
   each(take, take_plot);
+  replant();
   card_open = 1;
   if (sent) ((void (*)(u8 *, u32))rf_item_sound)(*rf_item_sound_object, items[0]);
 }
@@ -322,7 +366,7 @@ static void menu(u8 *arg) {
   /* The card goes when the prompt was away (the hunter walked off) for a few frames. */
   if (frames - last_frame > 3) card_open = 0;
   last_frame = frames;
-  m->result = (s32)rf_call8(m->game, m->args[0], m->args[1], m->args[2], m->args[3], 0, 0, 0, 0);
+  m->result = (s32)rf_forward(m, m->args[0], m->args[1], m->args[2], m->args[3]);
   m->handled = 1;
   if (!at_farm()) return;
   const u32 holds = each(0, 0);
@@ -349,6 +393,7 @@ static void menu(u8 *arg) {
 static void pad(u8 *arg) {
   (void)arg;
   frames++;
+  record_seeds();
 }
 
 void rf_harvest_init(u32 reason, u8 *s) {

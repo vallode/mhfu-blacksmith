@@ -309,6 +309,41 @@ test("left-handed with the silhouette: its copies are mirrored too", () => {
   assert.equal(silhouette.filter((c) => c === 0x3bbf8000).length, 4);
 });
 
+test("left-handed skips mirroring during a roll until the motion ends", () => {
+  const q = quest([...COMMANDS, ...WORLD], "blue", 2);
+  const unmirrored = [...COMMANDS, ...WORLD];
+  const draw = () => q.run(q.frame());
+
+  // Standing: mirrored.
+  assert.equal(draw().hunter[0], FLIPPED);
+
+  // Roll starts: i-frames set, action and running bit active -> unmirrored (and silhouette too).
+  q.cpu.setU16(HUNTER + 0xbc, 1);
+  q.cpu.setU8(HUNTER + 0x298, 1);
+  q.cpu.setU8(HUNTER + 0x299, 8);
+  q.cpu.setU16(HUNTER + 0x35e, 6);
+  let res = draw();
+  assert.deepEqual(res.hunter, unmirrored, "unmirrored while i-frames are active");
+  assert.notEqual(res.silhouette[0], FLIPPED, "silhouette matches unmirrored hunter");
+
+  // I-frames expire, same roll action still running -> still unmirrored.
+  q.cpu.setU16(HUNTER + 0x35e, 0);
+  res = draw();
+  assert.deepEqual(res.hunter, unmirrored, "unmirrored for the rest of the roll animation");
+
+  // Action changes (roll ended) -> mirrored again.
+  q.cpu.setU8(HUNTER + 0x299, 0);
+  assert.equal(draw().hunter[0], FLIPPED, "mirrored again once the action changes");
+
+  // Another roll whose motion stops (running bit clears before action changes).
+  q.cpu.setU8(HUNTER + 0x299, 9);
+  q.cpu.setU16(HUNTER + 0x35e, 6);
+  assert.deepEqual(draw().hunter, unmirrored);
+  q.cpu.setU16(HUNTER + 0x35e, 0);
+  q.cpu.setU16(HUNTER + 0xbc, 0);
+  assert.equal(draw().hunter[0], FLIPPED, "mirrored again once the motion stops");
+});
+
 // --- Finding it on a disc ---
 
 const VADDR = 0x08804000;

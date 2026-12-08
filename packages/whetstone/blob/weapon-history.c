@@ -174,8 +174,7 @@ static void menu(u8 *arg) {
   /* favorites.c, first, makes Sort's call itself and calls the two above. */
   if (call->game != rf_history_sorted || call->handled || !(call->args[1] & 0xff)) return;
   rf_history_tag();
-  call->result = (s32)rf_call8(call->game, call->args[0], call->args[1], call->args[2],
-                               call->args[3], 0, 0, 0, 0);
+  call->result = (s32)rf_forward(call, call->args[0], call->args[1], call->args[2], call->args[3]);
   call->handled = 1;
   rf_history_follow((u8 *)call->result, call->site == (u32)rf_history_site);
 }

@@ -101,7 +101,7 @@ static int acclimation_call(struct rf_menu *m) {
   const u32 at = m->site - (u32)rf_perks_acclimation_site;
   if (at >= ACCLIMATION_CALLS) return 0;
   s32 frames =
-      (s32)rf_call8(m->game, m->args[0], m->args[1], m->args[2], m->args[3], 0, 0, 0, 0);
+      (s32)rf_forward(m, m->args[0], m->args[1], m->args[2], m->args[3]);
   if (acclimation_doubles((int)at)) frames *= 2;
   /* The timers are u16 (read with lhu): a longer drink stops at the most they hold. */
   if (frames > 0xffff) frames = 0xffff;

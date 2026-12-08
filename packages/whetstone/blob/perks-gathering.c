@@ -217,9 +217,12 @@ int gathering_call(u8 *arg) {
 
 /*
  * Gather spot cue: while the hunter stands in a gathering, mining, bug or
- * fishing spot, its icon (a Herb, an Iron Pickaxe, a Net or a Worm) and the □
- * button float above the hunter's head on a hexagon like the item pouch's, the □
- * (the HUD's own sprite, shrunk) over the icon's lower right. It shows only
+ * fishing spot, its icon (a Herb, an Iron Pickaxe, a Net or a Worm) and the
+ * button that gathers there float above the hunter's head on a hexagon like
+ * the item pouch's, the button (the HUD's own sprite, shrunk) over the icon's
+ * lower right. That's ○ by hand; at a mining or bug point or a fishing spot
+ * it's ○ with Easier gathering and □ (the tool or bait in hand) without, and
+ * it's left out when no tool (a kit's too) or bait is carried. It shows only
  * while the hunter is in an action the game takes a gather from (below). Of
  * the points the hunter stands in, the game takes the first in the list: that
  * one shows if it has gathers left, else a fishing spot does. A point's test
@@ -227,7 +230,7 @@ int gathering_call(u8 *arg) {
  * 0x09AAAA40): the hunter's position at +0x200/+0x204/+0x208 against the
  * node's x, y, z and radius, height within y - 200 <= h < y + 100, flat
  * distance within the radius. A fishing spot's is the game's own zone test.
- * It doesn't ask for a pickaxe, net or bait. The head's place on screen is
+ * The head's place on screen is
  * the game's own projection (damage numbers').
  */
 static u32 surveys_mul(u32 a, u32 b);
@@ -239,7 +242,7 @@ static s32 surveys_int(u32 a);
 extern u8 *const rf_camera[] __attribute__((weak));
 extern const u8 rf_project[] __attribute__((weak));
 /* The HUD's stretched sprite, the Vitals track's find (perks-vitals.c): 0 where Vitals is left out,
- * and the cue is then the bare icon, without the hexagon and □. */
+ * and the cue is then the bare icon, without the hexagon and button. */
 extern const u8 rf_perks_vitals_hud_sprite[]; /* sprite(hud, x, y, w, h, sprite) */
 /* The hexagon's art is on the HUD sheet (src/patches/gather-cue-art.ts), weak: 0 where it isn't. */
 extern const u8 rf_gathering_cue_art[] __attribute__((weak));
@@ -250,6 +253,14 @@ extern const u8 rf_fishing_zone[] __attribute__((weak));
 extern const u32 rf_fishing_stage[] __attribute__((weak));
 /* game_task.ovl's load address: the zone test lives in it, and the HUD also draws without it. */
 extern const u8 rf_gathering_game_task[];
+/* Easier gathering's first ○ call (gather.c), weak: 0 where it's left out, and only □ with the tool
+ * or bait in hand mines, nets or fishes. */
+extern const u8 rf_gather_site[] __attribute__((weak));
+/* perks-kits.c, further down perks.c. */
+static int kits_found(void);
+static int kits_in_pouch(u8 *s, int net);
+static u32 kits_tool(int net);
+static int kits_has_bait(u8 *s, int frog);
 
 #define CUE_POS_X 0x200
 #define CUE_POS_Y 0x204
@@ -264,9 +275,10 @@ extern const u8 rf_gathering_game_task[];
 #define CUE_STRIP (CUE_BACK / CUE_STRIPS)
 #define CUE_BACK_SPRITE 36   /* without the art: the item pouch's hexagon, shrunk from its 40 */
 #define CUE_ICON 22          /* the item icon */
-#define CUE_BUTTON 10        /* the □, shrunk from its 16 */
-#define CUE_OVERLAP 8        /* how far the □ sits over the icon's right edge */
-#define CUE_SQUARE_SPRITE 53 /* the HUD's button sprites: 50 ○, 51 ×, 52 △, 53 □ */
+#define CUE_BUTTON 10        /* the button, shrunk from its 16 */
+#define CUE_OVERLAP 8        /* how far the button sits over the icon's right edge */
+#define CUE_CIRCLE_SPRITE 50 /* the HUD's button sprites: 50 ○, 51 ×, 52 △, 53 □ */
+#define CUE_SQUARE_SPRITE 53
 #define KIND_MINE 3
 #define KIND_BUG 4
 #define CUE_ITEM_HAND 163 /* Herb */
@@ -387,6 +399,21 @@ static void cue_back(u8 *hud, s32 x, s32 y) {
   }
 }
 
+/* The button that gathers at the spot, or 0 when nothing there would. */
+static u32 cue_button(u32 kind, int fishing) {
+  const int easy = (u32)rf_gather_site != 0;
+  if (fishing) {
+    /* Easier gathering never casts with a Frog. */
+    if (!kits_has_bait(save, !easy)) return 0;
+  } else if (kind == KIND_MINE || kind == KIND_BUG) {
+    const int net = kind == KIND_BUG;
+    if (!kits_in_pouch(save, net) && !(kits_found() && kits_tool(net))) return 0;
+  } else {
+    return CUE_CIRCLE_SPRITE;
+  }
+  return easy ? CUE_CIRCLE_SPRITE : CUE_SQUARE_SPRITE;
+}
+
 static void gather_cue_draw(u8 *hud, int was_shown);
 
 static void gather_cue(u8 *hud) {
@@ -441,9 +468,10 @@ static void gather_cue_draw(u8 *hud, int was_shown) {
   if ((u32)rf_perks_vitals_hud_sprite) cue_back(hud, x, y);
   rf_call8(rf_item_icon, (u32)hud, item, (u32)left, (u32)(bottom - CUE_ICON), CUE_ICON, CUE_ICON, 0,
            255);
-  if ((u32)rf_perks_vitals_hud_sprite) {
+  const u32 button = cue_button(kind, fishing);
+  if ((u32)rf_perks_vitals_hud_sprite && button) {
     rf_call8(rf_perks_vitals_hud_sprite, (u32)hud, (u32)(left + CUE_ICON - CUE_OVERLAP),
-             (u32)(bottom - CUE_BUTTON + 1), CUE_BUTTON, CUE_BUTTON, CUE_SQUARE_SPRITE, 0, 0);
+             (u32)(bottom - CUE_BUTTON + 1), CUE_BUTTON, CUE_BUTTON, button, 0, 0);
   }
   if (rf_ratio_done) rf_ratio_done();
 }

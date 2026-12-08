@@ -201,7 +201,7 @@ static void menu(u8 *arg) {
     /* Unless a callback before this one made the game's call (send-all.c). */
     if (!m->handled) {
       m->result =
-          (s32)rf_call8(m->game, m->args[0], m->args[1], m->args[2], m->args[3], 0, 0, 0, 0);
+          (s32)rf_forward(m, m->args[0], m->args[1], m->args[2], m->args[3]);
     }
     describe((u8 *)m->args[0], menu);
     if (menu == which) draw((u8 *)m->args[0]);

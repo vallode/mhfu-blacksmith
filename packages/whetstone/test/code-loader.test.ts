@@ -154,6 +154,36 @@ test("at boot rf_init leaves the save and the hooks alone, and its hooks make th
   assert.deepEqual(cpu.calls.at(-1)!.args.slice(0, 3), [7, 8, 9]);
 });
 
+test("a hooked call keeps the game's arguments in $t0-$t3, whatever its callbacks do", () => {
+  const blob = linkBlob(decodeObjects(RUNTIME_OBJECTS), BLOB);
+  const cpu = new Cpu();
+  cpu.reg[29] = 0x09fff000;
+  cpu.write(BLOB, blob.image);
+  const code = 0x099b0000;
+  const call = { call: 0x08810000, target: 0x08840000 };
+  const hooks = assembleHooks(code, BLOB, [], undefined, undefined, [], [call]);
+  cpu.load(code, hooks.code);
+  const callback = 0x09990000;
+  cpu.setU32(BLOB + HEADER.hooks + HOOK.menu * 4, callback);
+  const ran: number[][] = [];
+  cpu.native.set(callback, (c) => {
+    // `struct rf_menu`'s `more` (`blob/rf.h`), for a callback that makes the call itself.
+    const m = c.reg[4]! >>> 0;
+    ran.push([40, 44, 48, 52].map((k) => c.u32(m + k)));
+    c.reg.fill(-1, 8, 12);
+    return 0;
+  });
+  let got: number[] = [];
+  cpu.native.set(call.target, (c) => {
+    got = [...c.reg.subarray(8, 12)];
+    return 0;
+  });
+  cpu.reg.set([0x102, 0, 1, 4], 8);
+  cpu.call(hooks.calls[0]!, [1, 2, 3, 4]);
+  assert.deepEqual(ran, [[0x102, 0, 1, 4]]);
+  assert.deepEqual(got, [0x102, 0, 1, 4]);
+});
+
 test("after a save load the loader copies the save, then loads the blob and runs it", () => {
   const blob = demo();
   const { cpu, loader } = machine(blob.image);

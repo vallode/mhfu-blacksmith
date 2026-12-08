@@ -287,6 +287,68 @@ test("Dry: sealing with no pact taken, or with the pouch copy changed since, lea
   assert.equal(r.cpu.u16(POUCH + 2), 10);
 });
 
+test("Dry removes healing items from the supply box and catches First-Aid Med, Health Flute and Herbal Medicine", () => {
+  const dry = penalty(/^Dry/);
+  // Non-healing pouch (Whetstones, Antidotes, Paintballs) + First-Aid Meds (864) in the supply box: Dry is offered.
+  const pouch = [0x0004_0005, 0x0002_0003, 0x0005_00b9];
+  const supplies = [0x0001_035f, 0x0003_0360, 0x0002_0361, 0x0001_0366];
+  const q = quest();
+  for (const at of [POUCH, HUNTER_POUCH]) q.cpu.load(at, pouch);
+  pouch.forEach((v, k) => {
+    q.cpu.setU16(DRY_HUD_POUCH + k * 4, v & 0xffff);
+    q.cpu.setU16(DRY_HUD_POUCH + k * 4 + 2, v >>> 16);
+  });
+  let found = false;
+  for (let n = 1; n < 2000; n++) {
+    q.setUpQuest(90000 + n, 1, "hunt", 50);
+    q.cpu.load(HEADER + 0x700, [...supplies, 0x01f4_0000]);
+    q.settle();
+    if (offers(q.frame()).some(dry)) {
+      found = true;
+      break;
+    }
+  }
+  assert.ok(found, "Dry is offered when only the supply box has First-Aid Meds");
+  q.cpu.load(REWARD_BOX, supplies);
+  take(q, dry);
+  const words = (at: number, n: number) =>
+    Array.from({ length: n }, (_, k) => q.cpu.u32(at + k * 4));
+  // Healing items are stripped from both the quest's supply list and the save's copy, keeping Map and Rations.
+  assert.deepEqual(words(HEADER + 0x700, 3), [0x0001_035f, 0x0002_0361, 0x01f4_0000]);
+  assert.deepEqual(words(REWARD_BOX, 4), [0x0001_035f, 0x0002_0361, 0, 0]);
+  // First-Aid Med (864), Health Flute (157) and Herbal Medicine (30) are also caught in the pouch.
+  for (const id of [864, 157, 30]) {
+    q.cpu.setU32(HUNTER_POUCH + 4 * 3, (1 << 16) | id);
+    q.cpu.setU32(POUCH + 4 * 3, (1 << 16) | id);
+    const lines = q.frame();
+    assert.equal(q.cpu.u32(HUNTER_POUCH + 4 * 3), 0, `item ${id} removed from hunter pouch`);
+    assert.equal(q.cpu.u32(POUCH + 4 * 3), 0, `item ${id} removed from save pouch`);
+    assert.ok(lines.includes("Dry: no healing items"), `toast shown for item ${id}`);
+  }
+});
+
+test("Dry leaves the quest's supply list unshifted when SupplyCond hands out supplies later", () => {
+  const dry = penalty(/^Dry/);
+  const q = dryQuest(DRY_POUCH);
+  const supplies = [0x0001_035f, 0x0003_0360, 0x0002_0361];
+  q.cpu.setU8(HEADER + 0x46, 1); // SupplyCond
+  q.cpu.load(HEADER + 0x700, [...supplies, 0x01f4_0000]);
+  q.cpu.load(REWARD_BOX, supplies);
+  take(q, dry);
+  const words = (at: number, n: number) =>
+    Array.from({ length: n }, (_, k) => q.cpu.u32(at + k * 4));
+  assert.deepEqual(
+    words(REWARD_BOX, 3),
+    [0x0001_035f, 0x0002_0361, 0],
+    "save's copy is still stripped",
+  );
+  assert.deepEqual(
+    words(HEADER + 0x700, 4),
+    [...supplies, 0x01f4_0000],
+    "quest list stays unshifted",
+  );
+});
+
 /** A hunt whose offers include `re`, with `held` (pouch words) carried in both pouches. */
 function carrying(re: RegExp, held: number[]) {
   const q = quest();
