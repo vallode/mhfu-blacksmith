@@ -267,10 +267,7 @@ export interface OnlineStateSite {
 }
 
 /** The network state's global and online-bit offset, or null where it isn't found. */
-export function findOnlineState(
-  vanillaEboot: Buffer,
-  segment: Segment,
-): OnlineStateSite | null {
+export function findOnlineState(vanillaEboot: Buffer, segment: Segment): OnlineStateSite | null {
   const [found] = findUnique(vanillaEboot, segment, [ONLINE_STATE_SIGNATURE], maskImmediates);
   if (found == null) return null;
   const at = (vaddr: number) => word(vanillaEboot, segment.offset + (vaddr - segment.vaddr));
