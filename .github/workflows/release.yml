@@ -12,6 +12,11 @@ name: Release Whetstone
 
 on:
   workflow_dispatch:
+    inputs:
+      intro:
+        description: "Optional intro shown at the top of the release's patch notes"
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -48,6 +53,8 @@ jobs:
 
       - name: Make the release
         id: release
+        env:
+          RELEASE_INTRO: ${{ inputs.intro }}
         run: pnpm release:whetstone
 
       # CI doesn't run on a commit pushed with the workflow's token, and

@@ -1842,6 +1842,18 @@ a.button {
   }
 }
 
+/* Optional context above a release's changes. */
+.release-intro {
+  margin: 1.4rem 0.8rem 0;
+  font-size: var(--text-small);
+  line-height: 1.6;
+  color: rgb(255 255 255 / 0.85);
+
+  & + .release-intro {
+    margin-top: 0.8rem;
+  }
+}
+
 .release-group {
   display: grid;
   grid-template-columns: 17rem minmax(0, 1fr);

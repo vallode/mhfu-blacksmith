@@ -152,10 +152,12 @@ export function nextVersion(latest: string, day: string): string {
  * `changes` as a release: features first, then changes, fixes and the rest,
  * and within a kind, notes on one subject together, where its first one was.
  */
-export function toRelease(version: string, changes: readonly Change[]): Release {
+export function toRelease(version: string, changes: readonly Change[], intro?: string): Release {
+  const trimmedIntro = intro?.trim();
   return {
     version,
     savesCarryOver: !changes.some((c) => c.breaksSaves),
+    ...(trimmedIntro ? { intro: trimmedIntro } : {}),
     changes: CHANGE_KINDS.flatMap((kind) => {
       const ofKind = changes.filter((c) => c.kind === kind);
       const subjects = [...new Set(ofKind.map((c) => noteSubject(c.text)))];
@@ -183,6 +185,7 @@ export function releaseNotes(release: Release): string {
       });
     return lines.length ? [`## ${CHANGE_HEADINGS[kind]}\n${lines.join("\n")}`] : [];
   });
+  if (release.intro?.trim()) sections.unshift(release.intro.trim());
   if (!release.savesCarryOver)
     sections.unshift("**Saves from the last release don't carry over.**");
   return sections.join("\n\n");
