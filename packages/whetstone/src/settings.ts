@@ -632,7 +632,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     key: "box.quickEquip",
     section: "Item Box",
     label: "Quick equipment change",
-    help: "Change Equipment puts a piece on without asking first (taking one off still asks), and your hunter's new look loads in a moment in town, after Equipment Sets and Hair & Clothes too.",
+    help: "Change Equipment puts a piece on without asking first (taking one off, or a weapon that takes your armor off, still asks), and your hunter's new look loads in a moment in town, after Equipment Sets and Hair & Clothes too.",
     type: { kind: "boolean" },
     default: true,
   },
