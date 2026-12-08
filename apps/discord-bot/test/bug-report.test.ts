@@ -119,10 +119,7 @@ describe("/bug", () => {
 
   it("tells the user when bug reporting is not configured", async () => {
     const res = await call(
-      modalSubmit({
-        summary: "Freeze in Pokke",
-        details: "Opened the farm box",
-      }),
+      modalSubmit({ summary: "Freeze in Pokke", details: "Opened the farm box" }),
     );
     assert.equal(res.type, ResponseType.ChannelMessage);
     assert.equal(res.data.flags, EPHEMERAL);
@@ -130,10 +127,9 @@ describe("/bug", () => {
   });
 
   it("validates required fields on modal submit", async () => {
-    const res = await call(
-      modalSubmit({ summary: "  ", details: "Something broke" }),
-      { GITHUB_TOKEN: "ghp_test" },
-    );
+    const res = await call(modalSubmit({ summary: "  ", details: "Something broke" }), {
+      GITHUB_TOKEN: "ghp_test",
+    });
     assert.equal(res.type, ResponseType.ChannelMessage);
     assert.equal(res.data.flags, EPHEMERAL);
     assert.match(res.data.content ?? "", /summary/i);
@@ -214,10 +210,7 @@ describe("/bug", () => {
     });
     const ctx = context();
     await call(
-      modalSubmit({
-        summary: "Audio crackle",
-        details: "Crackles in guild hall.",
-      }),
+      modalSubmit({ summary: "Audio crackle", details: "Crackles in guild hall." }),
       {
         DISCORD_BOT_TOKEN: "bot_tok",
         BUG_REPORT_CHANNEL_ID: "999",
@@ -241,10 +234,7 @@ describe("/bug", () => {
     });
     const ctx = context();
     await call(
-      modalSubmit({
-        summary: "Audio crackle",
-        details: "Crackles in guild hall.",
-      }),
+      modalSubmit({ summary: "Audio crackle", details: "Crackles in guild hall." }),
       {
         DISCORD_BOT_TOKEN: "bot_tok",
         BUG_REPORT_CHANNEL_ID: "999",
@@ -266,10 +256,7 @@ describe("/bug", () => {
     const stub = stubFetch({ channelType: 0, githubStatus: 500 });
     const ctx = context();
     await call(
-      modalSubmit({
-        summary: "Audio glitch",
-        details: "BGM loops weirdly.",
-      }),
+      modalSubmit({ summary: "Audio glitch", details: "BGM loops weirdly." }),
       {
         DISCORD_BOT_TOKEN: "bot_tok",
         BUG_REPORT_CHANNEL_ID: "999",
