@@ -256,7 +256,10 @@ describe("/bug", () => {
 
     const reply = stub.reply();
     assert.ok(reply);
-    assert.match(reply.content ?? "", /Discord forum post answered 400 \(code 50035: Invalid Form Body\)/);
+    assert.match(
+      reply.content ?? "",
+      /Discord forum post answered 400 \(code 50035: Invalid Form Body\)/,
+    );
   });
 
   it("reports partial success if GitHub fails but Discord succeeds", async () => {
