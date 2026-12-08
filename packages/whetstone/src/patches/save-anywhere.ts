@@ -11,7 +11,8 @@
  *   save and Exit game dialogs, called every frame. It keeps its step at
  *   `hunter+0x1114`, the last tick it ran at `+0x1118` and a byte at
  *   `+0x111C`; `begin(hunter)` (EU 0x09AB13A8, the word before) zeroes the
- *   step, sets the byte and the tick to -1.
+ *   step, sets the byte and the tick to -1. Step 3 does nothing while the byte
+ *   is set, and the bed's action zeroes it before every poll.
  * - Step 0 opens the game's save prompt (the message 0x19 dialog, EU global
  *   0x09A44C60), step 1 waits for its answer and, on Yes, saves (the dialog
  *   does it), then step 3 asks Exit game. The poll reads nothing else of the

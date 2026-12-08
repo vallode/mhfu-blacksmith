@@ -170,7 +170,9 @@ function game() {
     }
     return out;
   };
-  return { cpu, stubs, cursor, nav, rows, sounds, navs };
+  /** A frame of the town HUD's layer-11 draw, where Save game polls its dialogs. */
+  const frame = () => cpu.call(hooks.calls[2]!, [HUD]);
+  return { cpu, stubs, cursor, nav, rows, frame, sounds, navs };
 }
 
 test("the village's third page: Save game, with the cursor going round three pages", () => {
@@ -214,6 +216,43 @@ test("the village's third page: choosing Save game runs it and closes the menu",
   assert.equal(g.cpu.call(g.stubs(village).select, [HUD, 14]) | 0, 0, "it opens");
   assert.equal(g.cpu.call(g.stubs(village).select, [HUD, 15]) | 0, 1, "a blank row buzzes");
   assert.equal(g.cpu.call(g.stubs(village).run, [HUD, 14, 0]) | 0, 8, "and closes at once");
+});
+
+test("Save game: the save prompt then the Exit game question, every time it's chosen", () => {
+  const g = game();
+  const village = MENU.village;
+  let steps: number[] = [];
+  let answer = 1; // No
+  const exits: number[] = [];
+  g.cpu.setU32(0x09b22d70, 0x09a10000); // the town object
+  g.cpu.native.set(0x09a7b870, () => {
+    exits.push(g.cpu.reg[4]! >>> 0);
+    return 0;
+  });
+  // The game's poll as far as the blob can tell: save prompt (0, 1), then Exit
+  // game (3), which waits while the byte at +0x111C is set.
+  g.cpu.native.set(POLL, () => {
+    const hunter = g.cpu.reg[4]! >>> 0;
+    const step = g.cpu.u32(hunter + 0x1114);
+    steps.push(step);
+    if (step < 3) {
+      g.cpu.setU32(hunter + 0x1114, step === 0 ? 1 : 3);
+      return 0;
+    }
+    return g.cpu.u8(hunter + 0x111c) ? 0 : answer;
+  });
+  g.cpu.native.set(0x08834c90, () => 0);
+  for (const time of ["first", "second"]) {
+    steps = [];
+    g.cpu.call(g.stubs(village).run, [HUD, 14, 0]);
+    for (let k = 0; k < 6; k++) g.frame();
+    assert.deepEqual(steps, [0, 1, 3], `the ${time} time, answered and done`);
+  }
+  assert.deepEqual(exits, [], "No stays in the game");
+  answer = 2; // Yes
+  g.cpu.call(g.stubs(village).run, [HUD, 14, 0]);
+  for (let k = 0; k < 6; k++) g.frame();
+  assert.deepEqual(exits, [0x09a10000], "Yes runs the bed's exit on the town object, once");
 });
 
 test("the quest's third page: Photo mode, six rows a page", () => {

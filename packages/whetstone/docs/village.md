@@ -377,16 +377,17 @@ What it found (`lobby_task.ovl`, EU addresses):
 page ([START menu pages](start-menu.md#start-menu-pages)) with **Save game**,
 which closes the menu and opens the game's own save prompt wherever the
 hunter stands, so saving doesn't mean a walk to the House's bed. Yes saves as
-the bed's does; the prompt is left as it is answered, without the bed's Exit
-game question after it (`blob/save-anywhere.c`,
-`src/patches/save-anywhere.ts`).
+the bed's does, and the bed's Exit game question follows
+(`blob/save-anywhere.c`, `src/patches/save-anywhere.ts`).
 
 What it found (`lobby_task.ovl`, EU addresses; the same finder as
 [Stay in bed](#stay-in-bed)):
 
 - The bed's save and Exit game dialogs are one routine, `poll(hunter)`, run
   every frame. It keeps its step at `hunter+0x1114`, the tick it last ran at
-  `+0x1118` (it does nothing twice in a tick) and a byte at `+0x111C`;
+  `+0x1118` (it does nothing twice in a tick) and a byte at `+0x111C`, which
+  holds the Exit game question back while set (the bed's action zeroes it
+  before each call);
   nothing else of the hunter is read in its first four steps. Step 0 opens
   the game's save prompt (a message dialog, EU global 0x09A44C60, `0x88BA760`
   with 0x19), step 1 polls it (`0x88BA870`) and saves on Yes, then step 3 asks

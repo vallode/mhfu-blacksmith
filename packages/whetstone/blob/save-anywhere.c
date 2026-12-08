@@ -7,10 +7,11 @@
  *
  * The dialog is `poll(hunter)`, called every frame: it keeps its state in
  * three fields of the hunter object (`+0x1114` the step, `+0x1118` the tick
- * it last ran, `+0x111C` set while it's open) and takes nothing else from it,
- * so this gives it a small block of its own, placed so those fields land in
- * it. Step 0 opens the game's save prompt, step 1 waits for its answer and
- * saves on Yes, and step 3 on is the Exit game question. It gives 1 when the
+ * it last ran, `+0x111C` a byte that holds the Exit game question back) and
+ * takes nothing else from it, so this gives it a small block of its own,
+ * placed so those fields land in it. Step 0 opens the game's save prompt,
+ * step 1 waits for its answer and saves on Yes, and step 3 on is the Exit
+ * game question. It gives 1 when the
  * hunter should get up (Exit game declined) and 2 for Yes.
  *
  * Hooks: the menu hook's call of the town HUD's layer-11 draw
@@ -30,8 +31,6 @@ __attribute__((weak)) void rf_add_entry(u32 menu, const struct rf_entry *entry);
 
 #define PAD_LOCK 0x17
 #define STEP_OFFSET 0x1114
-/* Frames to wait for the dialogs' answers before giving them up. */
-#define GIVE_UP (60 * 60 * 10)
 
 /* The fields poll reads at +0x1114, +0x1118 and +0x111C of its argument. */
 static struct {
@@ -41,7 +40,6 @@ static struct {
 } dialog;
 
 static u32 phase; /* 0 idle, 1 asked for, 2 running */
-static u32 frames;
 static u32 locked;
 
 static void run(void) {
@@ -75,13 +73,14 @@ static void hook(u8 *arg) {
   if (phase == 1) {
     dialog.step = 0;
     dialog.tick = -1;
-    dialog.open = 1;
-    frames = 0;
     phase = 2;
   }
   lock(1);
+  /* As the bed's action does before each poll: the Exit game question waits while it's set. */
+  dialog.open = 0;
   const s32 done = (s32)rf_call8(rf_save_poll, (u32)&dialog - STEP_OFFSET, 0, 0, 0, 0, 0, 0, 0);
-  if (done || ++frames > GIVE_UP) {
+  /* Waits for as long as the answers take, as the bed does. */
+  if (done) {
     phase = 0;
     lock(0);
     /* 2: Yes to the Exit game question, which the bed's action carries out. */
