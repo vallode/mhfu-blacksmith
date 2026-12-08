@@ -1213,7 +1213,8 @@ export function applyMods(
     }
   }
   const buttonIcons = settings["mods.buttonIcons"];
-  if (buttonIcons !== "psp") reports.push(addButtonIcons(game, edits, buttonIcons, buttonIconsInGame));
+  if (buttonIcons !== "psp")
+    reports.push(addButtonIcons(game, edits, buttonIcons, buttonIconsInGame));
 
   if (options.endlessTest && endlessIn) {
     testing.push(
