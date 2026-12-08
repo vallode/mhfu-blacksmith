@@ -83,6 +83,13 @@ function releaseHtml(release: Release, latest: boolean): string {
   const warning = release.savesCarryOver
     ? ""
     : `<p class="release-warning"><span class="icon" style="--icon: url(images/ko.png)" aria-hidden="true"></span><span><b>Start a new save.</b> Saves from the release before don't carry over.</span></p>`;
+  const intro = release.intro?.trim()
+    ? release.intro
+        .trim()
+        .split(/\n\s*\n/)
+        .map((p) => `<p class="release-intro">${escape(p.trim())}</p>`)
+        .join("")
+    : "";
   const sections = groups
     .map(
       (g) =>
@@ -101,6 +108,7 @@ function releaseHtml(release: Release, latest: boolean): string {
     `<ul class="release-counts" aria-label="In this release">${counts}</ul>` +
     `</header>` +
     warning +
+    intro +
     sections +
     `</article>`
   );

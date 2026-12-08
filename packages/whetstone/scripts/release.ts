@@ -34,7 +34,11 @@ const changes = files.flatMap((f) => parseChanges(f, readFileSync(changesDir + f
 const now = new Date();
 const two = (n: number) => String(n).padStart(2, "0");
 const today = `${now.getFullYear()}.${two(now.getMonth() + 1)}.${two(now.getDate())}`;
-const release = toRelease(nextVersion(RELEASES[0]!.version, today), changes);
+const release = toRelease(
+  nextVersion(RELEASES[0]!.version, today),
+  changes,
+  process.env.RELEASE_INTRO,
+);
 
 /** `file`'s new source, with `entry` at the top of its `RELEASES`, formatted. */
 function prepended(file: string, entry: (source: string) => string) {

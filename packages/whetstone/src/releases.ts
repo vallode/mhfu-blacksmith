@@ -22,6 +22,11 @@ export interface Release {
    */
   savesCarryOver: boolean;
   /**
+   * Optional short intro or context shown at the top of the release's
+   * patch notes.
+   */
+  intro?: string;
+  /**
    * What changed, each with its kind. Releases from before change notes have
    * no kind, and name the option a change is about instead.
    */
