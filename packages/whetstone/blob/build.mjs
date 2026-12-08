@@ -17,6 +17,7 @@ const BLOBS = {
   monsters: [["monsters.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
   elite: [["elite.c"], "src/blob"],
   aggression: [["aggression.c"], "src/blob"],
+  calmSmalls: [["calm-smalls.c"], "src/blob"],
   scent: [["scent.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
   dung: [["dung.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
   poogie: [["poogie.c"], "src/blob"],
@@ -47,6 +48,8 @@ const BLOBS = {
   stayInBed: [["stay-in-bed.c"], "src/blob"],
   // A Save game row in the START menu, in the village.
   saveAnywhere: [["save-anywhere.c"], "src/blob"],
+  // The contract fee kept in a save made with a quest taken.
+  contractFee: [["contract-fee.c"], "src/blob"],
   // A speech bubble on a Felyne Kitchen chef with a present.
   chefBubble: [["chef-bubble.c"], "src/blob"],
   // The Peddling Granny's backpack in her stock's color.

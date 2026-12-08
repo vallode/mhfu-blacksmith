@@ -43,6 +43,17 @@ const GATHER_SITE = FIRST_CALL_SITE + 2 + NERVE_CALLS.length;
 const AREA = 36;
 const KIND_HAND = 0;
 const KIND_MINE = 3;
+const GAME_TASK = 0x09b70000;
+const CAMERA_GLOBAL = 0x09b71000;
+const CAMERA = 0x09b72000;
+const PROJECT = 0x0890f300;
+const VITALS_SPRITE = 0x0890f400;
+/** The game task's name, where the cue looks for it, and a camera and projection for the head. */
+const CUE_EXTERNS = {
+  rf_gathering_game_task: GAME_TASK,
+  rf_camera: CAMERA_GLOBAL,
+  rf_project: PROJECT,
+};
 
 /** The EU addresses `src/patches/perks.ts` and `perks-gathering.ts` find. */
 const EXTERNS = {
@@ -83,11 +94,17 @@ const at = (name: string) => {
 type Entry = [chance: number, item: number];
 
 /** The gathering hooks on a small MIPS CPU: the quest frame, the hand roll and rewards. */
-function gathering({ found = true, owned = [] as string[] } = {}) {
+function gathering({
+  found = true,
+  owned = [] as string[],
+  site = undefined as number | undefined,
+  externs = {} as Record<string, number>,
+} = {}) {
   const blob = linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...perksObjects()], BLOB, {
     ...EXTERNS,
     rf_perks_gathering: found ? 1 : 0,
-    rf_perks_gathering_site: found ? GATHER_SITE : 0xffff,
+    rf_perks_gathering_site: site ?? (found ? GATHER_SITE : 0xffff),
+    ...externs,
   });
   const cpu = new Cpu();
   cpu.write(BLOB, blob.image);
@@ -182,6 +199,7 @@ function gathering({ found = true, owned = [] as string[] } = {}) {
     chances,
     seen: () => seen,
     frame: () => cpu.call(hooks.stubs[0]!, [HUD]),
+    hud: () => cpu.call(hooks.stubs[1]!, [HUD]),
     rewards: () => cpu.call(hooks.stubs[3]!, [0]),
     roll: (index = 0) => cpu.call(hooks.calls[9]!, [QUEST, index]) >>> 0,
     /** A grab: the node drops to 0, then the next frame. */
@@ -190,6 +208,29 @@ function gathering({ found = true, owned = [] as string[] } = {}) {
       return cpu.call(hooks.stubs[0]!, [HUD]);
     },
   };
+}
+
+/** The hunter standing in a hand point, the HUD ready to draw the cue, and a projection. */
+function standingInAHandPoint(g: ReturnType<typeof gathering>) {
+  const { cpu } = g;
+  cpu.setU32(GAME_TASK + 0x20, 0x656d6167); // "game"
+  cpu.setU32(GAME_TASK + 0x24, 0x7361745f); // "tas_"
+  cpu.setU32(CAMERA_GLOBAL, CAMERA);
+  cpu.native.set(PROJECT, () => {
+    const screen = cpu.reg[5]! >>> 0;
+    cpu.setU32(screen, 0x42c80000); // 100.0
+    cpu.setU32(screen + 4, 0x42c80000);
+    cpu.setU32(screen + 8, 0);
+    cpu.setU32(screen + 12, 0x3f800000); // 1.0, in front
+    return 0;
+  });
+  cpu.setU32(HUD + 0x1194, 0);
+  cpu.setU32(HUNTER + 0x200, 0x41200000); // x: the node's 10.0
+  cpu.setU32(HUNTER + 0x204, 0);
+  cpu.setU32(HUNTER + 0x208, 0);
+  cpu.setU16(HUNTER + 0x298, 0); // sheathed
+  cpu.setU8(HUNTER + 0x299, 0); // standing: the game starts a gather
+  cpu.setU32(HUNTER + 0x48c, 0); // no hand-gather block
 }
 
 test("Master Surveyor refills a point once a quest, mining included", () => {
@@ -350,4 +391,50 @@ test("without the fishing zone test the track is in, and a note says what isn't"
   assert.equal(found.externs.rf_fishing_zone, undefined);
   assert.equal(found.notes.length, 1);
   assert.match(found.notes[0]!, /fishing spots/);
+});
+
+test("without the disc's code Master Surveyor doesn't refill a point", () => {
+  const g = gathering({ found: false, owned: ["Master Surveyor"] });
+  g.setNodes([{ count: 3, kind: KIND_HAND, index: 0 }]);
+  g.frame();
+  g.gather(0);
+  assert.equal(g.count(0), 0, "no refill");
+});
+
+test("without the disc's code Keen Eye doesn't bias the hand roll", () => {
+  const g = gathering({ found: false, site: GATHER_SITE, owned: ["Keen Eye"] });
+  g.setNodes([{ count: 3, kind: KIND_HAND, index: 0 }]);
+  g.setTable(0, [
+    [10, 167], // Sleep Herb (rare)
+    [45, 163], // Herb
+  ]);
+  g.roll();
+  assert.deepEqual(g.seen(), [10, 45], "the game's own roll");
+});
+
+test("without the disc's code the gather cue isn't drawn", () => {
+  const g = gathering({
+    found: false,
+    externs: { ...CUE_EXTERNS, rf_perks_vitals_hud_sprite: VITALS_SPRITE },
+  });
+  g.setNodes([{ count: 1, kind: KIND_HAND, index: 0 }]);
+  standingInAHandPoint(g);
+  g.cpu.native.set(VITALS_SPRITE, () => 0);
+  let icons = 0;
+  g.cpu.native.set(EXTERNS.rf_item_icon, () => (icons++, 0));
+  g.hud();
+  assert.equal(icons, 0, "nothing is drawn");
+});
+
+test("the cue leaves out the hexagon when the Vitals sprite wasn't found", () => {
+  const g = gathering({ externs: CUE_EXTERNS });
+  g.setNodes([{ count: 1, kind: KIND_HAND, index: 0 }]);
+  standingInAHandPoint(g);
+  g.cpu.native.set(0, () => {
+    throw new Error("called 0");
+  });
+  let icons = 0;
+  g.cpu.native.set(EXTERNS.rf_item_icon, () => (icons++, 0));
+  g.hud();
+  assert.equal(icons, 1, "the bare icon is drawn");
 });

@@ -44,7 +44,7 @@
 /* Found per disc (src/patches/perks-kits.ts). */
 extern const u8 rf_perks_kits[];       /* 1 when the use-at-spot and break code were found */
 extern const u8 rf_perks_kits_site[];  /* its first call's hook-8 site */
-extern const u8 rf_perks_kits_pouch[]; /* the pouch in the save: 25 slots of u16 item, u16 count */
+extern const u8 rf_perks_kits_pouch[] __attribute__((weak)); /* the pouch in the save: 25 slots of u16 item, u16 count */
 
 /* Our calls, in the order src/mods.ts pushes them. */
 enum { KITS_PICK_TEST, KITS_PICK_SET, KITS_NET_TEST, KITS_NET_SET, KITS_BREAK, KITS_CALLS };

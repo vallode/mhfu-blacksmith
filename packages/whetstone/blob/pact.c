@@ -144,6 +144,13 @@ extern u8 *const rf_pact_stage_manager[];
  * Comrade's unit (two-comrades.c); 0 where it wasn't found (no Solo).
  */
 extern const u32 rf_pact_units[];
+/*
+ * Made per disc (src/patches/pact.ts, encodeOptionalFn): the Comrade's
+ * despawn, `despawn(units)`, whose call at the quest's end (game_task) comes
+ * through hook 8; 0 where it wasn't found (no Solo). It reads slot 1's unit
+ * without testing for one, so Solo puts the units back first.
+ */
+extern const u32 rf_pact_despawn[];
 extern const u8 rf_pact_stage_lists[];
 /* game_task's per-species table, 0x1D0 bytes each (monsters.c's). */
 extern const u8 rf_em_chunks[] __attribute__((aligned(4)));
@@ -929,11 +936,12 @@ static void pad(u8 *ctrl) {
 /*
  * No combines: the quest START menu's Combine, the only way to combine in a
  * quest, is greyed, and the game refuses it. Open already when the pact is
- * sealed, it closes the menu.
+ * sealed, it closes the menu. Solo's put back (unbench) comes the same way.
  */
 #define MENU_COMBINE 1
 static void menu_hook(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
+  unbench(arg);
   if (!no_combine || m->handled) return;
   if (m->site == RF_MENU_QUEST * 4 + RF_MENU_LABEL) {
     if (m->args[1] == (u32)rf_pact_combine_id) *m->s0 = GREYED;

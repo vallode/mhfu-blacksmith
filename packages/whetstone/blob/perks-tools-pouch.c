@@ -7,9 +7,12 @@
  * - The stack perks raise an item's carry limit, the byte at its item record
  *   + 3 (24 bytes each). The game reads the byte wherever it takes, stores or
  *   shows an item, so the blob writes it in RAM: the pad hook sets every
- *   limit the owned perks change and puts the game's own value back for the
- *   rest (it remembers them from before its first write). They apply in
- *   town and in a quest alike.
+ *   limit the owned perks change and puts the disc's own value back for the
+ *   rest. The disc's values come with the build, not from RAM: the blob is
+ *   loaded again on every save load, while the EBOOT's table keeps what it
+ *   wrote, so a value read from RAM would be raised again on a second load
+ *   (and kept by a save without the perk). They apply in town and in a
+ *   quest alike.
  * - Paint: a Paintball hit sets a monster's paint flag (+0x3D0) and its
  *   timer (+0x3D2, 18000 frames). Its update counts the timer down once a
  *   frame and clears the flag at 0. The blob takes the update's call (hook
@@ -32,10 +35,16 @@
  */
 #include "rf.h"
 
-/* Found per disc (src/patches/perks-tools-pouch.ts). */
-extern const u8 rf_perks_tools_pouch[];      /* 1 when the item table, paint and break code were found */
+/*
+ * Found per disc (src/patches/perks-tools-pouch.ts). The flag and the table
+ * are weak so the compiler keeps the checks of their address against 0:
+ * without it clang takes a plain extern's address to be nonzero.
+ */
+extern const u8 rf_perks_tools_pouch[] __attribute__((weak)); /* 1 when the item table, paint and break code were found */
 extern const u8 rf_perks_tools_pouch_site[]; /* the paint update call's site; the break is +1 */
-extern u8 rf_item_table[];                   /* the item records, 24 bytes each */
+extern u8 rf_item_table[] __attribute__((weak)); /* the item records, 24 bytes each */
+/* The disc's own carry limit of each of `stacks`, in its order (src/patches/perks-tools-pouch.ts). */
+extern const u8 rf_perks_tools_pouch_limits[] __attribute__((weak));
 int kits_roll(struct rf_menu *m);            /* perks-kits.c: a Mega kit never breaks */
 
 /* The monster's paint flag and timer (a Paintball hit sets them). */
@@ -72,7 +81,11 @@ static const char *const tool_names[TP_PERKS] = {
     [TP_CAREFUL] = "Careful Hand",
 };
 
-/* An item a stack perk raises: its ID, which perk, and by how much (or to `set`, at least). */
+/*
+ * An item a stack perk raises: its ID, which perk, and by how much (or to
+ * `set`, at least). src/patches/perks-tools-pouch.ts's STACK_ITEMS lists
+ * the same IDs in the same order.
+ */
 typedef struct {
   u16 item;
   u8 perk;
@@ -117,8 +130,6 @@ static const stack_t stacks[] = {
 #define STACKS (sizeof stacks / sizeof stacks[0])
 
 static s32 tool_perk[TP_PERKS];
-static u8 tool_orig[STACKS];
-static u8 tool_captured[STACKS];
 /* Fresh Paint adds back the decrement every other frame. */
 static u8 paint_skip;
 
@@ -143,24 +154,26 @@ int tools_pouch_built(u32 p) {
   return 0;
 }
 
-/* The carry limit an item has with the owned perks: the game's own, raised. */
+/* The most a raised stack holds: the pouch's two-digit counts. */
+#define STACK_MOST 99
+
+/* The carry limit an item has with the owned perks: the game's own, raised (to 99 at most). */
 static u8 wanted(const stack_t *s, u8 game) {
   if (tool_perk[s->perk] <= 0 || !owned((u32)tool_perk[s->perk])) return game;
   if (s->set) return game < s->n ? s->n : game;
-  return (u8)(game + s->n);
+  if (game >= STACK_MOST) return game;
+  const u32 raised = (u32)game + s->n;
+  return raised > STACK_MOST ? STACK_MOST : (u8)raised;
 }
 
-/* Sets the owned perks' carry limits, and puts the rest back as the game had them. */
+/* Sets the owned perks' carry limits, and puts the rest back as the disc has them. */
 static void stacks_now(void) {
   u8 *table = rf_item_table;
-  if (!table || !found()) return;
+  const u8 *game = rf_perks_tools_pouch_limits;
+  if (!table || !found() || !(u32)game) return;
   for (u32 k = 0; k < STACKS; k++) {
     u8 *limit = table + (u32)stacks[k].item * ITEM_RECORD + ITEM_CARRY;
-    if (!tool_captured[k]) {
-      tool_orig[k] = *limit;
-      tool_captured[k] = 1;
-    }
-    const u8 want = wanted(&stacks[k], tool_orig[k]);
+    const u8 want = wanted(&stacks[k], game[k]);
     if (*limit != want) *limit = want;
   }
 }
@@ -220,7 +233,6 @@ void tools_pouch_init(u32 reason, u8 *s) {
   (void)reason;
   (void)s;
   for (u32 k = 0; k < TP_PERKS; k++) tool_perk[k] = perk_named(tool_names[k]);
-  for (u32 k = 0; k < STACKS; k++) tool_captured[k] = 0;
   paint_skip = 0;
   rf_on(RF_HOOK_PAD, tools_pouch_pad);
 }

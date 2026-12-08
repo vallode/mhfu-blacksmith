@@ -79,17 +79,25 @@ test("a server that doesn't answer, or answers nonsense, is down", async () => {
     assert.equal(await fetchCounts("http://x/status", world({ status }).fetcher), undefined);
   const error = (async () => new Response("", { status: 500 })) as typeof fetch;
   assert.equal(await fetchCounts("http://x/status", error), undefined);
-  assert.match(statusEmbed(undefined).description!, /isn't answering/);
+  assert.match(statusEmbed(undefined).title!, /isn't answering/);
 });
 
-test("the embed shows each count, and empty halls as such", () => {
-  const values = (c: Counts) => statusEmbed(c).fields!.map((f) => f.value);
-  assert.deepEqual(values(counts), ["**3**", "**1**", "Hall 01: **2**"]);
-  assert.equal(values({ hunters: 0, village: 0, halls: [] })[2], "Empty");
+test("the embed shows each count, and lists only occupied halls", () => {
+  const lines = (c: Counts) => statusEmbed(c, 5000).description!.split("\n");
+  assert.equal(statusEmbed(counts).title, "3 hunters online");
+  assert.deepEqual(lines(counts), [
+    "🏘️ Pokke Village: **1**",
+    "🏛️ Gathering Halls: **2**",
+    "> Hall 01: **2**",
+    "-# Checked <t:5:R> · adhoc.vallode.com",
+  ]);
+  const empty = { hunters: 0, village: 0, halls: [] };
+  assert.equal(statusEmbed(empty).title, "No hunters online");
+  assert.equal(lines(empty).length, 3);
+  assert.equal(statusEmbed({ ...empty, hunters: 1 }).title, "1 hunter online");
   const halls = Array.from({ length: 24 }, (_, i) => ({ hall: i + 1, hunters: 6 }));
-  const full = values({ hunters: 144, village: 0, halls })[2]!;
-  assert.equal(full.split("\n").length, 8);
-  assert.ok(full.length <= 1024);
+  const full = lines({ hunters: 144, village: 0, halls });
+  assert.equal(full.filter((l) => l.startsWith("> ")).length, 8);
 });
 
 test("/online defers, then answers with the embed", async () => {
@@ -108,5 +116,5 @@ test("/online defers, then answers with the embed", async () => {
   );
   assert.equal(r.type, ResponseType.DeferredChannelMessage);
   await ctx.done();
-  assert.match(reply, /Hunters online/);
+  assert.match(reply, /3 hunters online/);
 });

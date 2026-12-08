@@ -122,7 +122,7 @@ import { prepareGates } from "./perks-gates.js";
 import { PAUSE_AT, UNPAUSE_AT, type PauseSites } from "./photo.js";
 import { findUnique, luiLwAddress, maskImmediates, maskWord, type Segment, word } from "./mips.js";
 import { findTextExterns } from "./hud-text.js";
-import { findUnitManager } from "./two-comrades.js";
+import { findComradeDespawn, findUnitManager } from "./two-comrades.js";
 import { findSoundExterns } from "./send-all.js";
 import { questTier } from "../game/tiers.js";
 import type { GameData } from "../game/load.js";
@@ -549,9 +549,13 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
       );
       const freeSlot = typeof sites === "string" ? null : findFreeSlot(game.eboot!, sites.segment);
       data.rf_pact_free_slot_fn = encodeOptionalFn(freeSlot);
-      // The unit manager, whose slot 1 is the Comrade's (Solo); without it Solo isn't offered.
-      const units = findUnitManager(game.gameTask);
+      // The unit manager, whose slot 1 is the Comrade's (Solo), and the quest
+      // end's despawn of it, before which Solo puts the units back; without
+      // both Solo isn't offered.
+      const despawn = findComradeDespawn(game);
+      const units = despawn ? findUnitManager(game.gameTask) : null;
       data.rf_pact_units = encodeOptionalFn(units);
+      data.rf_pact_despawn = encodeOptionalFn(units === null ? null : despawn!.target);
       if (units === null) {
         reports.push(
           notApplied("Hunter's Pact Solo", "this game's quest Comrade code doesn't match"),
@@ -578,6 +582,7 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
         objects: pactObjects(),
         externs: { ...found, rf_pact_test: options.test ? 2 : 1 },
         data,
+        ...(units !== null && { calls: [despawn!] }),
       };
     },
   };

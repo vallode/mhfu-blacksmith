@@ -111,7 +111,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     key: "monsterAi.aggression",
     section: "Monster stats",
     label: "Aggression",
-    help: "Wherever a large monster's AI picks at random between attacking and something else (walking, turning, waiting, roaring), attacks get likelier, and it stands idle between moves for less time and recovers and turns faster, so it spends less time between attacks. Which attacks it has and when it chooses don't change, and every move stays possible. Small monsters, siege monsters (Lao-Shan Lung and Shen Gaoren), Elder Dragon auras and the light hit a large monster deals just by walking into you are left alone.",
+    help: "Wherever a large monster's AI picks at random between attacking and something else (walking, turning, waiting, roaring), attacks get likelier, and it stands idle between moves for less time and recovers and turns faster, so it spends less time between attacks. Which attacks it has and when it chooses don't change, and every move stays possible. Small monsters that share a large monster's AI (Cephalos, Vespoids, Hornetaurs, Blangos, Congas and Shakalakas) attack more too, except while a large monster is in their area; the other small monsters, siege monsters (Lao-Shan Lung and Shen Gaoren), Elder Dragon auras and the light hit a large monster deals just by walking into you are left alone.",
     type: {
       kind: "choice",
       choices: [
@@ -549,7 +549,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     help: "The Village 2★ delivery of Piscine Livers stops being a chore.",
     points: [
       "It's no longer a key quest: the 2★ Urgent Quest needs the other three",
-      "Cephalos come at you from any distance instead of swimming off to other sand, on every quest",
+      "Cephalos come at you from any distance instead of swimming off to other sand, on every quest, unless a large monster is in the area",
       "Cephalos carve twice",
     ],
     type: { kind: "boolean" },
@@ -576,7 +576,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     key: "farm.harvestAll",
     section: "Pokke Farm",
     label: "Harvest all",
-    help: "At the farm's Item Box, △ sends everything the farm holds (field, Mining Points, Insect Thickets, Mushroom Tree, Bee Hive) to the Item Box and replants each emptied field plot with its last planted seed from the Item Box.",
+    help: "At the farm's Item Box, △ sends everything the farm holds (field, Mining Points, Insect Thickets, Mushroom Tree, Bee Hive) to the Item Box and replants each emptied field plot with its last planted seed from the Item Box, with the fertilizer last put on that plot if the box has it.",
     type: { kind: "boolean" },
     default: true,
   },
@@ -691,7 +691,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     key: "village.saveAnywhere",
     section: "Pokke Village",
     label: "Save anywhere",
-    help: "Adds a third page to the village's START menu with Save game on it. It saves your game wherever you stand, with the game's own save prompt and its Exit game question after it, so you needn't walk to your house's bed.",
+    help: "Adds a third page to the village's START menu with Save game on it. It saves your game wherever you stand, with the game's own save window and its Exit game question after it, so you needn't walk to your house's bed.",
     type: { kind: "boolean" },
     default: true,
   },

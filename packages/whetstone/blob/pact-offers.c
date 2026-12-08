@@ -307,7 +307,7 @@ static int is_online(void) {
 static const u16 unit_positions[] = {0x40, 0x200, 0x210}; /* each an x, y, z of floats */
 /* Slot `i` (from 1) if it holds a Comrade's unit, else 0. */
 static u8 **comrade_slot(u32 i) {
-  if (!rf_pact_units[0]) return 0;
+  if (!rf_pact_units[0] || !rf_pact_despawn[0]) return 0;
   u8 *units = *(u8 **)rf_pact_units[0];
   if (!valid(units)) return 0;
   u8 **slot = (u8 **)(units + UNITS_SLOTS) + i;
@@ -325,6 +325,23 @@ static void bench(void) {
     if (!slot) continue;
     benched[i] = *slot;
     *slot = 0;
+  }
+}
+/*
+ * The game's despawn at the quest's end (hook 8): the benched units go back
+ * in their slots, still far off, so it takes them out as it would have.
+ */
+static void unbench(u8 *arg) {
+  const struct rf_menu *c = (const struct rf_menu *)arg;
+  if (!rf_pact_despawn[0] || c->game != (const void *)rf_pact_despawn[0]) return;
+  u8 *units = rf_pact_units[0] ? *(u8 **)rf_pact_units[0] : 0;
+  for (u32 i = 0; i < COMRADE_SLOTS; i++) {
+    if (!valid(benched[i])) continue;
+    if (valid(units)) {
+      u8 **slot = (u8 **)(units + UNITS_SLOTS) + FIRST_COMRADE_SLOT + i;
+      if (!*slot) *slot = benched[i];
+    }
+    benched[i] = 0;
   }
 }
 /* Each frame, while the quest lasts. */

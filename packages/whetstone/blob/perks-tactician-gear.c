@@ -35,9 +35,9 @@
 
 /* Found per disc (src/patches/perks-tactician-gear.ts). */
 extern const u8 rf_perks_tactician_gear[];       /* 1 when any of its code was found */
-extern const u8 rf_perks_tactician_gear_quick[]; /* 1 when the has_skill call was found */
-extern const u8 rf_perks_tactician_gear_knives[]; /* 1 when the hit hook's code was found */
-extern const u8 rf_perks_tactician_gear_bombs[]; /* 1 when the bomb list was found */
+extern const u8 rf_perks_tactician_gear_quick[] __attribute__((weak)); /* 1 when the has_skill call was found */
+extern const u8 rf_perks_tactician_gear_knives[] __attribute__((weak)); /* 1 when the hit hook's code was found */
+extern const u8 rf_perks_tactician_gear_bombs[] __attribute__((weak)); /* 1 when the bomb list was found */
 extern const u8 rf_perks_tactician_gear_site[];  /* the has_skill call's site */
 extern const u8 rf_perks_tactician_gear_calls[]; /* its call count */
 extern u8 *const rf_perks_tactician_gear_bomb_manager[]; /* the global holding the bomb manager */

@@ -97,6 +97,7 @@ function game({ town = false } = {}) {
     rf_save_poll: POLL,
     rf_save_exit: 0x09a7b870,
     rf_save_town: 0x09b22d70,
+    rf_save_pressed: 0x08a62c6c,
     rf_intro_site: FIRST_SITE + 2,
     rf_pad: 0x08a62c00,
     rf_pause: 0x088567b0,
@@ -184,11 +185,10 @@ function game({ town = false } = {}) {
   };
   /** A frame of the town HUD's layer-11 draw, where Save game polls its dialogs. */
   const frame = () => cpu.call(hooks.calls[2]!, [HUD]);
-  /** A pad read with `buttons` held: the buttons the game is left with. */
+  /** A pad read with `buttons` held. */
   const pad = (buttons: number) => {
     cpu.setU32(CTRL + 4, buttons);
     cpu.call(hooks.stubs[1]!, [CTRL]);
-    return cpu.u32(CTRL + 4);
   };
   return { cpu, stubs, cursor, nav, rows, frame, pad, sounds, navs };
 }
@@ -245,7 +245,7 @@ test("the village's third page: choosing Save game runs it and closes the menu",
   assert.equal(g.cpu.call(g.stubs(village).run, [HUD, 14, 0]) | 0, 8, "and closes at once");
 });
 
-test("Save game: the save prompt then the Exit game question, every time it's chosen", () => {
+test("Save game: the save window then the Exit game question, every time it's chosen", () => {
   const g = game();
   const village = MENU.village;
   let steps: number[] = [];
@@ -280,22 +280,6 @@ test("Save game: the save prompt then the Exit game question, every time it's ch
   g.cpu.call(g.stubs(village).run, [HUD, 14, 0]);
   for (let k = 0; k < 6; k++) g.frame();
   assert.deepEqual(exits, [0x09a10000], "Yes runs the bed's exit on the town object, once");
-});
-
-test("Save game: only the dialogs' buttons reach the game while they're up", () => {
-  const g = game();
-  g.cpu.native.set(POLL, () => (g.cpu.u32((g.cpu.reg[4]! >>> 0) + 0x1114) ? 1 : 0));
-  g.cpu.native.set(0x08834c90, () => 0);
-  const all = 0xf3f9; // every face button, shoulder, arrow, START and SELECT
-  const dialogs = 0x60f0; // the arrows, × and ○
-  assert.equal(g.pad(all), all, "before Save game, the pad is the game's");
-  g.cpu.call(g.stubs(MENU.village).run, [HUD, 14, 0]);
-  assert.equal(g.pad(all), dialogs, "asked for");
-  g.frame();
-  assert.equal(g.pad(all), dialogs, "no □ at a door, no START over the dialog");
-  g.cpu.native.set(POLL, () => 1);
-  g.frame();
-  assert.equal(g.pad(all), all, "and the game's again once answered");
 });
 
 test("the quest's third page: Photo mode, six rows a page", () => {

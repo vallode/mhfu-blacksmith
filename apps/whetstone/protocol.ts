@@ -15,6 +15,8 @@ export type Response =
       discId: string | null;
       region: string | null;
       supported: boolean;
+      /** Already patched by Whetstone or randomfu. */
+      patched: boolean;
       /** A JP disc patched by FUComplete. */
       fuc: boolean;
     }
