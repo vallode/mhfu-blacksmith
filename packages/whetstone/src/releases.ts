@@ -35,6 +35,45 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2026.12.08",
+    savesCarryOver: true,
+    changes: [
+      {
+        kind: "change",
+        text: "Harvest all: replants each emptied Pokke Farm field plot with its last planted seed from the Item Box.",
+      },
+      {
+        kind: "fix",
+        text: "Hunter's Pact: Dry now removes First-Aid Meds, Health Flutes and Herbal Medicine too, and clears healing items from the supply box.",
+      },
+      { kind: "fix", text: "Equipment Details: you can switch the info card's pages again." },
+      {
+        kind: "fix",
+        text: "Peddling Granny's straps: the Felyne Granny keeps her own; only the Peddling Granny's show a stock.",
+      },
+      { kind: "fix", text: "Guild perks: the gather cue shows a bug net at bug spots, not a web." },
+      { kind: "fix", text: "Guild perks: the gather cue now shows the button that gathers." },
+      {
+        kind: "fix",
+        text: "Hide helmet: shows your own hairstyle now, not another helmet or a mangled one.",
+      },
+      {
+        kind: "fix",
+        text: "Left-handed: roll and evade animations are no longer mirrored left to right.",
+      },
+      { kind: "fix", text: "Save anywhere: Save game works more than once again." },
+      { kind: "fix", text: "Save anywhere: the game asks whether to exit after saving." },
+      {
+        kind: "fix",
+        text: "Save anywhere: doors, villagers and START no longer react while saving.",
+      },
+      {
+        kind: "fix",
+        text: "Sharpness edge: on an orange or red blade, the bar now has the chipped blade's zigzag points.",
+      },
+    ],
+  },
+  {
     version: "2026.12.07",
     savesCarryOver: true,
     intro:
