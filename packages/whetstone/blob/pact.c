@@ -137,6 +137,13 @@ extern u8 *const rf_pact_stage_manager[];
  * Comrade's unit (two-comrades.c); 0 where it wasn't found (no Solo).
  */
 extern const u32 rf_pact_units[];
+/*
+ * Made per disc (src/patches/pact.ts, encodeOptionalFn): the Comrade's
+ * despawn, `despawn(units)`, whose call at the quest's end (game_task) comes
+ * through hook 8; 0 where it wasn't found (no Solo). It reads slot 1's unit
+ * without testing for one, so Solo puts the units back first.
+ */
+extern const u32 rf_pact_despawn[];
 extern const u8 rf_pact_stage_lists[];
 /* game_task's per-species table, 0x1D0 bytes each (monsters.c's). */
 extern const u8 rf_em_chunks[] __attribute__((aligned(4)));
@@ -1570,7 +1577,7 @@ static int is_online(void) {
 static const u16 unit_positions[] = {0x40, 0x200, 0x210}; /* each an x, y, z of floats */
 /* Slot `i` (from 1) if it holds a Comrade's unit, else 0. */
 static u8 **comrade_slot(u32 i) {
-  if (!rf_pact_units[0]) return 0;
+  if (!rf_pact_units[0] || !rf_pact_despawn[0]) return 0;
   u8 *units = *(u8 **)rf_pact_units[0];
   if (!valid(units)) return 0;
   u8 **slot = (u8 **)(units + UNITS_SLOTS) + i;
@@ -1588,6 +1595,23 @@ static void bench(void) {
     if (!slot) continue;
     benched[i] = *slot;
     *slot = 0;
+  }
+}
+/*
+ * The game's despawn at the quest's end (hook 8): the benched units go back
+ * in their slots, still far off, so it takes them out as it would have.
+ */
+static void unbench(u8 *arg) {
+  const struct rf_menu *c = (const struct rf_menu *)arg;
+  if (!rf_pact_despawn[0] || c->game != (const void *)rf_pact_despawn[0]) return;
+  u8 *units = rf_pact_units[0] ? *(u8 **)rf_pact_units[0] : 0;
+  for (u32 i = 0; i < COMRADE_SLOTS; i++) {
+    if (!valid(benched[i])) continue;
+    if (valid(units)) {
+      u8 **slot = (u8 **)(units + UNITS_SLOTS) + FIRST_COMRADE_SLOT + i;
+      if (!*slot) *slot = benched[i];
+    }
+    benched[i] = 0;
   }
 }
 /* Each frame, while the quest lasts. */
@@ -3784,11 +3808,12 @@ static void pad(u8 *ctrl) {
 /*
  * No combines: the quest START menu's Combine, the only way to combine in a
  * quest, is greyed, and the game refuses it. Open already when the pact is
- * sealed, it closes the menu.
+ * sealed, it closes the menu. Solo's put back (unbench) comes the same way.
  */
 #define MENU_COMBINE 1
 static void menu_hook(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
+  unbench(arg);
   if (!no_combine || m->handled) return;
   if (m->site == RF_MENU_QUEST * 4 + RF_MENU_LABEL) {
     if (m->args[1] == (u32)rf_pact_combine_id) *m->s0 = GREYED;
