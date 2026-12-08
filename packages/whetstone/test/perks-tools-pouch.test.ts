@@ -6,6 +6,7 @@ import { decodeObjects, linkBlob } from "../src/blob/link.js";
 import { PERKS_OFF } from "./perks-externs.js";
 import { FIRST_CALL_SITE } from "../src/patches/game-hooks.js";
 import { perksObjects } from "../src/patches/perks.js";
+import { discLimits, STACK_ITEMS } from "../src/patches/perks-tools-pouch.js";
 import { Cpu } from "./mips-cpu.js";
 
 const BLOB = 0x09d65500;
@@ -82,8 +83,20 @@ const LIMITS: Record<number, number> = {
   22: 5,
 };
 
-function game() {
-  const blob = linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...perksObjects()], BLOB, EXTERNS);
+/** The disc's limits as the build passes them: `STACK_ITEMS`' order. */
+const DISC_LIMITS = Buffer.from(STACK_ITEMS.map((item) => LIMITS[item]!));
+
+function game(
+  externs: Record<string, number> = {},
+  data: Record<string, Buffer> = { rf_perks_tools_pouch_limits: DISC_LIMITS },
+) {
+  const blob = linkBlob(
+    [...decodeObjects(RUNTIME_OBJECTS), ...perksObjects()],
+    BLOB,
+    { ...EXTERNS, ...externs },
+    Infinity,
+    data,
+  );
   const cpu = new Cpu();
   cpu.write(BLOB, blob.image);
   for (const [item, limit] of Object.entries(LIMITS))
@@ -135,7 +148,12 @@ function game() {
     return { handled: cpu.u32(MENU + 32), result: cpu.u32(MENU + 36), rngCalls: rngCalls - before };
   };
   const limit = (item: number) => cpu.u8(TABLE + item * 24 + 3);
-  return { cpu, own, frame, paint, roll, setRng: (v: number) => (rngValue = v), limit };
+  /** A save load: the code loader reads the blob in again and calls rf_init; RAM keeps the rest. */
+  const reload = () => {
+    cpu.write(BLOB, blob.image);
+    cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  };
+  return { cpu, own, frame, paint, roll, setRng: (v: number) => (rngValue = v), limit, reload };
 }
 
 test("the stack perks raise their items' carry limits, and put the game's back", () => {
@@ -175,6 +193,104 @@ test("the stack perks raise their items' carry limits, and put the game's back",
     g.own(name, false);
   g.frame();
   for (const [item, was] of Object.entries(LIMITS)) assert.equal(g.limit(Number(item)), was);
+});
+
+test("the blob's list of stack items is STACK_ITEMS, in the same order", () => {
+  const c = readFileSync(new URL("../blob/perks-tools-pouch.c", import.meta.url), "utf8");
+  const table = c.slice(c.indexOf("static const stack_t stacks[]"), c.indexOf("#define STACKS"));
+  const ids = [...table.matchAll(/\{(\d+), TP_/g)].map((m) => Number(m[1]));
+  assert.deepEqual(ids, STACK_ITEMS);
+  for (const item of STACK_ITEMS) assert.ok(LIMITS[item], `the test knows ${item}'s limit`);
+});
+
+test("a save load keeps the raised limits as they were: they're never raised twice", () => {
+  const g = game();
+  g.own("Field Pouch");
+  g.own("Tool Belt");
+  g.frame();
+  assert.equal(g.limit(7), 15);
+  assert.equal(g.limit(153), 25);
+  // The table in RAM still has 15 when the blob comes back; the disc's 10 is what's raised.
+  for (let k = 0; k < 3; k++) {
+    g.reload();
+    g.frame();
+    assert.equal(g.limit(7), 15, `load ${k + 2}`);
+    assert.equal(g.limit(153), 25, `load ${k + 2}`);
+    assert.equal(g.limit(144), 10, `load ${k + 2}`);
+  }
+});
+
+test("a save without the perk, loaded after one with it, gets the disc's limits", () => {
+  const g = game();
+  g.own("Field Pouch");
+  g.frame();
+  assert.equal(g.limit(7), 15);
+  g.own("Field Pouch", false);
+  g.reload();
+  g.frame();
+  for (const [item, was] of Object.entries(LIMITS)) assert.equal(g.limit(Number(item)), was);
+});
+
+test("the disc's limits are what's put back, not the RAM's", () => {
+  // randomfu's carry limits: the disc says 7 Potions, so Field Pouch makes 12.
+  const limits = Buffer.from(DISC_LIMITS);
+  limits[STACK_ITEMS.indexOf(7)] = 7;
+  const g = game({}, { rf_perks_tools_pouch_limits: limits });
+  g.own("Field Pouch");
+  g.frame();
+  assert.equal(g.limit(7), 12);
+  g.own("Field Pouch", false);
+  g.frame();
+  assert.equal(g.limit(7), 7);
+});
+
+test("no limits from the build, no item table, or the track not found: the table is left alone", () => {
+  const cases: [string, Record<string, number>, Record<string, Buffer>][] = [
+    ["no limits", {}, {}],
+    ["no item table", { rf_item_table: 0 }, { rf_perks_tools_pouch_limits: DISC_LIMITS }],
+    ["not found", { rf_perks_tools_pouch: 0 }, { rf_perks_tools_pouch_limits: DISC_LIMITS }],
+  ];
+  for (const [why, externs, data] of cases) {
+    const g = game(externs, data);
+    g.own("Field Pouch");
+    g.cpu.setU8(TABLE + 7 * 24 + 3, 0);
+    g.frame();
+    assert.equal(g.limit(7), 0, why);
+  }
+});
+
+/** A made-up ELF: one loadable segment at `vaddr`, `size` bytes from file offset 0x100. */
+function elf(vaddr: number, size: number, offset = 0x100) {
+  const buf = Buffer.alloc(offset + size);
+  buf.writeUInt32LE(0x464c457f, 0);
+  buf.writeUInt32LE(0x34, 0x1c);
+  buf.writeUInt16LE(1, 0x2c);
+  buf.writeUInt32LE(1, 0x34);
+  buf.writeUInt32LE(offset, 0x38);
+  buf.writeUInt32LE(vaddr, 0x3c);
+  buf.writeUInt32LE(size, 0x44);
+  return buf;
+}
+
+test("discLimits reads each stack item's carry limit from the disc's EBOOT", () => {
+  const vaddr = 0x08804000;
+  const size = 0x8000;
+  const segment = { offset: 0x100, vaddr, size };
+  const table = vaddr + 0x20;
+  const disc = elf(vaddr, size);
+  STACK_ITEMS.forEach((item, k) => disc.writeUInt8(k + 1, 0x100 + 0x20 + item * 24 + 3));
+  assert.deepEqual(
+    [...(discLimits(disc, segment, table) as Buffer)],
+    STACK_ITEMS.map((_, k) => k + 1),
+  );
+
+  assert.match(String(discLimits(Buffer.alloc(0x200), segment, table)), /laid out/, "not an ELF");
+  assert.match(String(discLimits(elf(vaddr + 4, size), segment, table)), /laid out/, "moved");
+  assert.match(String(discLimits(elf(vaddr, size, 0x200), segment, table)), /laid out/, "offset");
+  assert.match(String(discLimits(disc, segment, vaddr - 24)), /item table/, "before the code");
+  assert.match(String(discLimits(disc, segment, vaddr + size - 0x100)), /item table/, "past it");
+  const short = elf(vaddr, 0x7000);
+  assert.match(String(discLimits(short, segment, table)), /item table/, "a shorter disc EBOOT");
 });
 
 test("nothing owned: the game's carry limits are left alone", () => {

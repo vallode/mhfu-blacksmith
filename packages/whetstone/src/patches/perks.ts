@@ -252,13 +252,17 @@ export interface Perks {
   notes: string[];
 }
 
-/** The perks' calls and externs, or why they can't be found. */
+/**
+ * The perks' calls and externs, or why they can't be found. `discEboot` is
+ * the EBOOT as the disc gets it, for what the perks put back as the disc has it.
+ */
 export function preparePerks(
   vanillaEboot: Buffer,
   lobbyTask: LoadedOverlay,
   gameTask: LoadedOverlay,
   gameSub: LoadedOverlay,
   sites: HookSites,
+  discEboot: Buffer = vanillaEboot,
 ): Perks | string {
   const mismatch = "this game's town talk code doesn't match";
   const { reader, loadBase: base } = lobbyTask.ovl;
@@ -447,14 +451,16 @@ export function preparePerks(
   }
 
   // The Field Pouch's stacks, paint and sturdier tools.
-  const tools = prepareToolsPouch(vanillaEboot, gameTask);
+  const tools = prepareToolsPouch(vanillaEboot, gameTask, discEboot);
   const toolsPouch: HookCall[] = [];
+  let toolsData: Record<string, Buffer> | undefined;
   if (typeof tools === "string") {
     notes.push(`The Field Pouch's stacks and paint aren't in on this image: ${tools}.`);
     Object.assign(externs, TOOLS_POUCH_OFF);
   } else {
     Object.assign(externs, tools.externs);
     toolsPouch.push(...tools.calls);
+    toolsData = tools.data;
   }
 
   // The climate Natives: no heat or cold on their map.
@@ -645,6 +651,7 @@ export function preparePerks(
     data: {
       ...carvesData,
       ...fortuneData,
+      ...toolsData,
       ...(typeof motion === "string" ? {} : motion.data),
       ...felyneData,
     },
