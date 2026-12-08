@@ -194,7 +194,7 @@ static void menu_draw(struct rf_menu *m, u8 *q) {
   if (state && !chosen) return; /* another entry */
   if (chosen) q[MENU_STATE] = MENU_NEITHER;
   *message = NO_HELP;
-  m->result = (s32)rf_call8(m->game, m->args[0], m->args[1], m->args[2], m->args[3], 0, 0, 0, 0);
+  m->result = (s32)rf_forward(m, m->args[0], m->args[1], m->args[2], m->args[3]);
   m->handled = 1;
   *message = was;
   q[MENU_STATE] = state;

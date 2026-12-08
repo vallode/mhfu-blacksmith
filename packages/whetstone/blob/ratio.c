@@ -547,7 +547,7 @@ static void pin(u8 *arg) {
     next.y = parts[part].y;
   }
   turn(&next);
-  m->result = (s32)rf_call8(m->game, m->args[0], m->args[1], m->args[2], m->args[3], 0, 0, 0, 0);
+  m->result = (s32)rf_forward(m, m->args[0], m->args[1], m->args[2], m->args[3]);
   turn(&was);
   m->handled = 1;
 }

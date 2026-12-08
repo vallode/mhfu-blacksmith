@@ -525,8 +525,7 @@ static void run(struct rf_menu *call, u32 site) {
   } else {
     choosing = 0;
   }
-  call->result = (s32)rf_call8(call->game, call->args[0], b, call->args[2], call->args[3], 0, 0,
-                               0, 0);
+  call->result = (s32)rf_forward(call, call->args[0], b, call->args[2], call->args[3]);
   call->handled = 1;
 }
 
@@ -621,8 +620,7 @@ static void sorted(struct rf_menu *call) {
     if (is_favorite(slot) && *box_slot(slot)) *box_slot(slot) |= TAG;
   }
   if (rf_history_tag) rf_history_tag();
-  call->result = (s32)rf_call8(call->game, call->args[0], call->args[1], call->args[2],
-                               call->args[3], 0, 0, 0, 0);
+  call->result = (s32)rf_forward(call, call->args[0], call->args[1], call->args[2], call->args[3]);
   call->handled = 1;
   for (u32 slot = 0; slot < SLOTS; slot++) {
     if (*box_slot(slot) & TAG) *box_slot(slot) &= (u8)~TAG;

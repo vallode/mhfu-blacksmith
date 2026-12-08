@@ -92,7 +92,7 @@ static int carves_rewards_call(struct rf_menu *m) {
     }
   }
   const u32 *a = m->args;
-  m->result = (s32)rf_call8(m->game, a[0], a[1], a[2], a[3], 0, 0, 0, 0);
+  m->result = (s32)rf_forward(m, a[0], a[1], a[2], a[3]);
   m->handled = 1;
   return 1;
 }

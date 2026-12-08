@@ -418,7 +418,7 @@ struct rf_load {
  *   stays, 0x2000 goes back to the list, 8 closes the menu) or RF_MENU_DRAW
  *   (the menu's layer draw, `draw(hud)`). A callback that sets `handled`
  *   gives back `result` instead of the game's call, which it can make itself
- *   (`game`, with `args`); otherwise the game's call runs as it was. menu.c
+ *   (rf_forward); otherwise the game's call runs as it was. menu.c
  *   uses it (features add settings to its window, rf_add_setting), and
  *   send-all.c, with its own call (RF_CALL_REWARD_LABEL).
  */
@@ -512,6 +512,7 @@ struct rf_menu {
   const void *game; /* the function the game called */
   u32 handled;
   s32 result;
+  u32 more[4]; /* the call's $t0-$t3: its fifth to eighth arguments */
 };
 #define RF_BUTTON_SELECT 0x0001
 #define RF_BUTTON_START 0x0008
@@ -607,6 +608,15 @@ static inline u32 rf_call8(const void *fn, u32 a0, u32 a1, u32 a2, u32 a3, u32 a
                    : "$1", "$3", "$12", "$13", "$14", "$15", "$24", "$31", "hi", "lo",
                      "memory" RF_CALL_FPU_CLOBBERS);
   return r2;
+}
+
+/*
+ * A hooked call's game function, for a callback that makes it itself (and sets
+ * `handled`): the first four arguments as given, usually `m->args`, and the
+ * game's fifth to eighth as they were.
+ */
+static inline u32 rf_forward(const struct rf_menu *m, u32 a0, u32 a1, u32 a2, u32 a3) {
+  return rf_call8(m->game, a0, a1, a2, a3, m->more[0], m->more[1], m->more[2], m->more[3]);
 }
 
 /*

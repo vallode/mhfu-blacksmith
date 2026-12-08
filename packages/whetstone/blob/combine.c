@@ -159,7 +159,7 @@ static void draw_failed(u8 *q);
 
 /* The game's call, with the arguments as they are now. */
 static void call_game(struct rf_menu *m) {
-  m->result = (s32)rf_call8(m->game, m->args[0], m->args[1], m->args[2], m->args[3], 0, 0, 0, 0);
+  m->result = (s32)rf_forward(m, m->args[0], m->args[1], m->args[2], m->args[3]);
   m->handled = 1;
 }
 
