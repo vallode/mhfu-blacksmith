@@ -388,5 +388,7 @@ A refactor shouldn't change a byte of any disc. `pnpm check:discs` makes
 about 100 discs (each mod alone, everything on and off, randomfu's presets on
 two seeds) from each of your own disc images, in this checkout and in the
 commit the branch left `origin/main` at, and compares their hashes and logs.
-It writes no discs and takes a few minutes; `scripts/check-discs.mjs` has its
-options.
+It writes no discs and takes several minutes; `scripts/check-discs.mjs` has its
+options. A change meant to alter the discs runs `pnpm check:discs --fit`
+instead, which only checks that the discs with the defaults and with
+everything on are made, with nothing left out.

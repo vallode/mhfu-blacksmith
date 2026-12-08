@@ -7,14 +7,20 @@
 // fails if one of this checkout's discs with the defaults leaves something
 // out, or any of its discs has something that didn't fit.
 //
+// A change meant to alter discs can't pass that comparison: --fit makes only
+// the discs with the defaults and with everything on, in this checkout alone,
+// and checks that each is made, with nothing left out.
+//
 //   pnpm check:discs                     against the commit this branch left origin/main at
 //   pnpm check:discs --against <ref>     against another commit
 //   pnpm check:discs --only <text>       only the discs with <text> in their name
 //   pnpm check:discs <disc.iso>...       these discs
+//   pnpm check:discs --fit               only that everything still fits
 //
 // Uncommitted changes count. Without discs named, MHFU_DISCS is a folder of
 // them, or else the folder the unpacked disc came from is (pnpm link:cache).
-// The other commit's hashes are kept in node_modules/.cache/disc-hashes.
+// The other commit's hashes are kept in the repository's .git/disc-hashes, which
+// every worktree shares.
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -23,6 +29,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -38,7 +45,11 @@ const MANIFEST = path.join(root, "packages/mhfu-extract/.cache/mhfu/manifest.jso
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
-  options: { against: { type: "string" }, only: { type: "string", default: "" } },
+  options: {
+    against: { type: "string" },
+    fit: { type: "boolean", default: false },
+    only: { type: "string", default: "" },
+  },
 });
 
 function git(...args) {
@@ -74,6 +85,7 @@ async function hashDiscs(checkout, disc) {
   while (running.size >= places) await new Promise((resolve) => waiting.push(resolve));
   const cwd = path.join(checkout, "packages/randomfu");
   const args = ["--import", "tsx", "scripts/disc-hashes.ts", disc, "--only", values.only];
+  if (values.fit) args.push("--fit");
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, args, { cwd, stdio: ["ignore", "pipe", "inherit"] });
     running.add(child);
@@ -108,15 +120,54 @@ function checkOut(commit, dir) {
   writeFileSync(path.join(dir, SCRIPT), readFileSync(path.join(root, SCRIPT)));
 }
 
+function reportLeftOut(disc, name, { dropped }) {
+  console.log(`${path.basename(disc)}\n  ${name}: left out\n    ${dropped.join("\n    ")}`);
+}
+
+/** This checkout's discs alone: each must be made, with nothing left out. */
+async function checkFit() {
+  const results = await Promise.all(
+    discs.map(async (disc) => ({ disc, made: await hashDiscs(root, disc) })),
+  );
+  console.error("");
+  let checked = 0;
+  let wrong = 0;
+  for (const { disc, made } of results) {
+    for (const [name, result] of Object.entries(made)) {
+      checked++;
+      if (result.dropped) reportLeftOut(disc, name, result);
+      else if (result.disc.startsWith("error: ")) {
+        console.log(`${path.basename(disc)}\n  ${name}: no disc, ${result.disc}`);
+      } else continue;
+      wrong++;
+    }
+  }
+  if (!checked) fail(`No disc has "${values.only}" in its name.`);
+  console.log(
+    wrong
+      ? `${wrong} of ${checked} aren't made, or leave out what they shouldn't.`
+      : `All ${checked} discs are made, with nothing left out.`,
+  );
+  return wrong ? 1 : 0;
+}
+
 const discs = findDiscs();
 if (!discs.length) fail("No disc images (.iso) found.");
+for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => process.exit(1));
+process.on("exit", () => {
+  for (const child of running) child.kill("SIGKILL");
+});
+if (values.fit) {
+  if (values.against) fail("--fit compares with no other commit, so it takes no --against.");
+  process.exit(await checkFit());
+}
 const commit = git(
   "rev-parse",
   "--verify",
   `${values.against ?? git("merge-base", "HEAD", "origin/main")}^{commit}`,
 );
 
-const cache = path.join(root, "node_modules/.cache/disc-hashes");
+const cache = path.resolve(root, git("rev-parse", "--git-common-dir"), "disc-hashes");
 const cacheFile = (disc) => {
   const { size, mtimeMs } = statSync(disc);
   const key = JSON.stringify([
@@ -131,12 +182,7 @@ const cacheFile = (disc) => {
 };
 
 const work = mkdtempSync(path.join(tmpdir(), "check-discs-"));
-const cleanUp = () => {
-  for (const child of running) child.kill("SIGKILL");
-  rmSync(work, { recursive: true, force: true, maxRetries: 5 });
-};
-process.on("exit", cleanUp);
-for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => process.exit(1));
+process.on("exit", () => rmSync(work, { recursive: true, force: true, maxRetries: 5 }));
 
 console.error(`Comparing with ${git("log", "-1", "--format=%h %s", commit)}`);
 for (const disc of discs) console.error(`  ${path.basename(disc)}`);
@@ -148,7 +194,9 @@ async function hashBefore(disc) {
   if (existsSync(file)) return JSON.parse(readFileSync(file, "utf8"));
   const before = await hashDiscs(work, disc);
   mkdirSync(cache, { recursive: true });
-  writeFileSync(file, JSON.stringify(before));
+  // Other worktrees' runs read this folder, so a file appears there whole.
+  writeFileSync(`${file}.${process.pid}`, JSON.stringify(before));
+  renameSync(`${file}.${process.pid}`, file);
   return before;
 }
 
@@ -171,7 +219,7 @@ for (const { disc, before, after } of results) {
     const [a, b] = [before[name], after[name]];
     if (b?.dropped) {
       incomplete++;
-      console.log(`${path.basename(disc)}\n  ${name}: left out\n    ${b.dropped.join("\n    ")}`);
+      reportLeftOut(disc, name, b);
     }
     if (!a) lines.push(`${name}: only here`);
     else if (!b) lines.push(`${name}: only in the other commit`);
