@@ -2846,6 +2846,7 @@ static int pursue(u8 *m, u32 slot) {
   s16 *stay = (s16 *)(m + AREA_TIMER);
   if (*(u16 *)(m + AREA) == goal) {
     if (*stay < HUNT_STAY) *stay = HUNT_STAY;
+    rf_monster_to_floor(m, h);
     return 1;
   }
   if (*stay > 0) *stay = 0;
