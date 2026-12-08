@@ -185,6 +185,13 @@ struct rf_ghost_box {
 
 struct rf_ghost_box rf_ghost_box = {0x54534847};
 
+/*
+ * Photo mode has stopped the town, as of this frame's pad: the crowd stands
+ * still too. Peers' packets are dropped, nothing eases or times out, and the
+ * templates' kept poses don't move on.
+ */
+static u32 frozen;
+
 /* What's been heard of each peer: its last seq, and frames since it changed. */
 struct news {
   u32 seq, quiet;
@@ -421,7 +428,7 @@ static void close_socket(void) {
 
 /* A peer's packet: into its slot, or a free one. */
 static void heard(const u8 *mac, const struct packet *p) {
-  if (p->magic != PACKET_MAGIC || same_mac(mac, own_mac)) return;
+  if (frozen || p->magic != PACKET_MAGIC || same_mac(mac, own_mac)) return;
   s32 slot = -1, free = -1;
   for (u32 k = 0; k < PEERS; k++) {
     const struct rf_ghost_peer *peer = &rf_ghost_box.peers[k];
@@ -844,14 +851,17 @@ static void keep(u32 t, u8 *g, u32 p0, u32 p1) {
   const u8 *model = *(const u8 **)(g + MODEL);
   if (!model) return;
   struct template *tp = &templates[t];
-  float(*to)[12] = ring[ring_at[t] + tp->frames % ring_size[t]];
-  for (u32 j = 0; j < JOINTS; j++) {
-    const float *w = (const float *)(model + JOINT_AT + j * JOINT_BYTES);
-    for (u32 r = 0; r < 4; r++) {
-      for (u32 c = 0; c < 3; c++) to[j][r * 3 + c] = w[r * 4 + c];
+  /* Frozen, the poses kept stay apart: the same joints each frame would make them one. */
+  if (!frozen || !tp->frames) {
+    float(*to)[12] = ring[ring_at[t] + tp->frames % ring_size[t]];
+    for (u32 j = 0; j < JOINTS; j++) {
+      const float *w = (const float *)(model + JOINT_AT + j * JOINT_BYTES);
+      for (u32 r = 0; r < 4; r++) {
+        for (u32 c = 0; c < 3; c++) to[j][r * 3 + c] = w[r * 4 + c];
+      }
     }
+    tp->frames++;
   }
-  tp->frames++;
   u32 *seg = (u32 *)p0;
   u32 words = ((p1 - p0) & (LIST_BYTES - 1)) / 4;
   for (u32 k = 0; k < words; k++) seg[k] = 0; /* NOP */
@@ -1237,14 +1247,39 @@ static void crowd_frame(u8 *table, u8 *own) {
     hold(g, t, at);
   }
   if (!looks_made) make_looks();
-  ease();
+  if (!frozen) ease();
   crowd = wanted != 0;
+}
+
+/*
+ * The crowd is drawn from the local hunter's draw, which the game skips when
+ * they're out of view, as they never are until photo mode flies the camera off.
+ * Meanwhile their model's cull radius takes in everything.
+ */
+#define MODEL_DATA 0x50
+#define CULL_RADIUS 0x0c
+#define EVERYWHERE 1.0e9f
+static float *widened; /* the radius made EVERYWHERE, and what it was */
+static float radius_was;
+
+static void keep_drawn(u8 *own) {
+  u8 *data = own ? *(u8 **)(own + MODEL_DATA) : 0;
+  float *radius = data ? (float *)(data + CULL_RADIUS) : 0;
+  if (radius == widened) return;
+  if (widened && *widened == EVERYWHERE) *widened = radius_was;
+  widened = radius;
+  if (radius) {
+    radius_was = *radius;
+    *radius = EVERYWHERE;
+  }
 }
 
 static void pad(u8 *ctrl) {
   (void)ctrl;
   u8 *table = *rf_ghost_players;
   if (!table) return;
+  frozen = rf_photo_on && rf_photo_on();
+  keep_drawn(frozen && crowd ? unit(*(u32 *)(table + OWN)) : 0);
   u32 village = in_village(table);
   publish(table, village);
   /*
@@ -1289,7 +1324,7 @@ static void pad(u8 *ctrl) {
     settle--;
     return;
   }
-  for (u32 k = 0; k < PEERS; k++) {
+  for (u32 k = 0; k < PEERS && !frozen; k++) {
     if (rf_ghost_box.peers[k].seq != news[k].seq) {
       news[k].seq = rf_ghost_box.peers[k].seq;
       news[k].quiet = 0;
