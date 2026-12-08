@@ -377,9 +377,9 @@ function drawGround(force = false) {
   if (fog) drawFog(g, fog, x0, y0);
   placeGround();
 }
-/** The fog's plan, as blob/perks.c works it out: each piece of land's region by its nearest perk, a mark's too within 120, and each region's clouds: one in each cell of a grid over it that holds a perk or land, the cell growing until there are at most 32. */
+/** The fog's plan, as blob/perks.c works it out: each piece of land's region by its nearest perk, and a mark's too within 120. */
 function fogPlan() {
-  const { blobs, marks, perks, perkRegion, regions } = cur.chart;
+  const { blobs, marks, perks, perkRegion } = cur.chart;
   const nearest = (x, y) => {
     let best = 0;
     let bd = Infinity;
@@ -394,45 +394,13 @@ function fogPlan() {
     const [q, d] = nearest(m.x, m.y);
     return d <= 120 * 120 ? perkRegion[q] : null;
   });
-  const clouds = regions.map((_, r) => {
-    const mine = [
-      ...perks.filter((_, q) => perkRegion[q] === r).map((p) => [p.x, p.y, 16]),
-      ...blobs.filter((_, k) => blobRegion[k] === r).map((b) => [b.x, b.y, b.w / 2]),
-    ];
-    if (!mine.length) return { c: 40, at: [] };
-    const x0 = Math.min(...mine.map(([x, , e]) => x - e));
-    const y0 = Math.min(...mine.map(([, y, e]) => y - e));
-    const w = Math.max(...mine.map(([x, , e]) => x + e)) - x0 + 1;
-    const h = Math.max(...mine.map(([, y, e]) => y + e)) - y0 + 1;
-    const cells = (c) => {
-      const cols = Math.ceil(w / c);
-      const set = new Set();
-      for (const [x, y] of mine)
-        set.add(Math.trunc((y - y0) / c) * cols + Math.trunc((x - x0) / c));
-      return { cols, set };
-    };
-    let c = 40;
-    for (; c < 200; c += 10) {
-      if (Math.ceil(w / c) > 24 || Math.ceil(h / c) > 24) continue;
-      if (cells(c).set.size <= 32) break;
-    }
-    const { cols, set } = cells(c);
-    return {
-      c,
-      at: [...set]
-        .sort((a, b) => a - b)
-        .slice(0, 32)
-        .map((k) => [x0 + (k % cols) * c + c / 2, y0 + Math.floor(k / cols) * c + c / 2]),
-    };
-  });
   return {
     hidden: (r) => r !== null && r !== undefined && hasReveal(r) && r !== regionOf(ROOT),
     blobRegion,
     markRegion,
-    clouds,
   };
 }
-/** Fog over each hidden region, as the game draws it standing still: clouds, and little map drawings. */
+/** The fog, as the game draws it at full size standing still (blob/perks.c, and the fog lab's "Cloud puffs"): a bank from the chart's edges in to the revealed islands, over the hidden ones, with round clouds over it. */
 function drawFog(g, fog, x0, y0) {
   const mix = (a) => {
     a ^= a >>> 15;
@@ -442,72 +410,91 @@ function drawFog(g, fog, x0, y0) {
     a ^= a >>> 15;
     return a >>> 0;
   };
-  const cloud = (x, y, w, colour, alpha) => {
+  // A cell every 32 chart pixels takes its nearest land: clear within 48 of revealed land,
+  // thickening over 50 to the bank, which covers land under fog and the sea out of reach;
+  // blurred with its neighbours.
+  const { blobs } = cur.chart;
+  const G = 32;
+  const cols = Math.ceil(g.canvas.width / G);
+  const rows = Math.ceil(g.canvas.height / G);
+  const own = [];
+  for (let j = 0; j < rows; j++)
+    for (let i = 0; i < cols; i++) {
+      const cx = x0 + i * G + G / 2;
+      const cy = y0 + j * G + G / 2;
+      let best = 98 * 98;
+      let region = null;
+      blobs.forEach((b, k) => {
+        const dx = Math.max(0, Math.abs(b.x - cx) - Math.trunc(b.w / 2));
+        const dy = Math.max(0, Math.abs(b.y - cy) - Math.trunc(b.h / 2));
+        const d = dx * dx + dy * dy;
+        if (d < best) ((best = d), (region = fog.blobRegion[k]));
+      });
+      const far = Math.min(255, Math.max(0, ((Math.sqrt(best) - 48) * 255) / 50));
+      own.push(region === null || fog.hidden(region) ? 255 : far);
+    }
+  const at = (i, j) =>
+    own[Math.min(rows - 1, Math.max(0, j)) * cols + Math.min(cols - 1, Math.max(0, i))];
+  const blurred = own.map((o, n) => {
+    const i = n % cols;
+    const j = Math.floor(n / cols);
+    let a = 0;
+    for (let v = -1; v <= 1; v++)
+      for (let u = -1; u <= 1; u++) a += at(i + u, j + v) * (u ? 1 : 2) * (v ? 1 : 2);
+    return o ? Math.min(a / 16, o + 0x50) : 0;
+  });
+  // The fog at a canvas point, between the cells' middles.
+  const sample = (x, y) => {
+    const fx = (x - G / 2) / G;
+    const fy = (y - G / 2) / G;
+    const i = Math.min(cols - 2, Math.max(0, Math.floor(fx)));
+    const j = Math.min(rows - 2, Math.max(0, Math.floor(fy)));
+    const tx = Math.min(1, Math.max(0, fx - i));
+    const ty = Math.min(1, Math.max(0, fy - j));
+    const n = j * cols + i;
+    const top = blurred[n] * (1 - tx) + blurred[n + 1] * tx;
+    const bottom = blurred[n + cols] * (1 - tx) + blurred[n + cols + 1] * tx;
+    return top * (1 - ty) + bottom * ty;
+  };
+  // The bank: past 200, in strips 4 tall.
+  g.fillStyle = "#9cc2d4";
+  g.globalAlpha = 120 / 255;
+  for (let y = 0; y < g.canvas.height; y += 4) {
+    let from = null;
+    for (let x = 0; x <= g.canvas.width; x += 2) {
+      const on = x < g.canvas.width && sample(x, y + 2) >= 200;
+      if (on && from === null) from = x;
+      if (!on && from !== null) (g.fillRect(from, y, x - from, 4), (from = null));
+    }
+  }
+  // The clouds: a staggered lattice 0.7 of a cell apart, each point anywhere in nine tenths of its
+  // place; size and thickness the fog's under it, lit on top past 40%.
+  const disc = (cx, cy, rx, ry, steps, colour, alpha) => {
     g.fillStyle = colour;
     g.globalAlpha = alpha;
-    const c = Math.trunc(w / 3);
-    const left = x - x0 - w / 2;
-    const top = y - y0 - w / 2;
-    for (const [rx, ry, rw, rh] of [
-      [c, 0, w - 2 * c, w],
-      [(c * 2) / 3, c / 3, w - (c * 4) / 3, w - (c * 2) / 3],
-      [c / 3, (c * 2) / 3, w - (c * 2) / 3, w - (c * 4) / 3],
-      [0, c, w, w - 2 * c],
-    ])
-      g.fillRect(left + rx, top + ry, rw, rh);
+    const n = 2 * steps - 1;
+    for (let k = 0; k < n; k++) {
+      const ya = Math.round(cy - ry + (2 * ry * k) / n);
+      const yb = Math.round(cy - ry + (2 * ry * (k + 1)) / n);
+      const t = ((k + 0.5) * 2) / n - 1;
+      const half = rx * Math.sqrt(1 - t * t);
+      if (yb > ya) g.fillRect(cx - half, ya, 2 * half, yb - ya);
+    }
   };
-  const doodle = (x, y, kind) => {
-    g.fillStyle = "#7a5a38";
-    g.globalAlpha = 0.42;
-    const r = (rx, ry, rw, rh) => g.fillRect(x - x0 + rx, y - y0 + ry, rw, rh);
-    if (kind === 0)
-      for (let j = 0; j < 6; j++) r(j * 3 - 7, Math.trunc(((j - 2) * (j - 3)) / 2), 2, 2);
-    else if (kind === 1)
-      [
-        [0, -3, 1, 1],
-        [-1, -2, 3, 1],
-        [-2, -1, 5, 1],
-        [5, -1, 1, 1],
-        [4, 0, 3, 1],
-        [3, 1, 5, 1],
-      ].forEach((a) => r(...a));
-    else if (kind === 2)
-      for (let j = 0; j < 2; j++)
-        (r(-5 + j * 3, j * 4, 3, 1), r(-2 + j * 3, j * 4 - 1, 3, 1), r(1 + j * 3, j * 4, 3, 1));
-    else if (kind === 3)
-      [
-        [-4, 3, 9, 2],
-        [0, -5, 1, 8],
-        [2, -4, 3, 5],
-      ].forEach((a) => r(...a));
-    else
-      [
-        [-2, -5, 5, 1],
-        [2, -4, 1, 3],
-        [0, -1, 3, 1],
-        [0, 0, 1, 2],
-        [0, 4, 1, 1],
-      ].forEach((a) => r(...a));
-  };
-  cur.chart.regions.forEach((_, r) => {
-    if (!fog.hidden(r)) return;
-    const { c, at } = fog.clouds[r];
-    at.forEach(([x, y], j) => {
-      const k = mix(j + r * 131);
-      const jx = Math.trunc((((k & 31) - 16) * c) / 64);
-      const jy = Math.trunc(((((k >>> 5) & 31) - 16) * c) / 64);
-      const size = (12 + ((k >>> 10) & 7)) / 14;
-      cloud(x + jx, y + jy, c * 1.6 * size, "#c8ccd0", 0.44);
-      cloud(x + jx, y + jy, c * 1.1 * size, "#e6e8e6", 0.35);
-    });
-    let n = 0;
-    at.forEach(([x, y], j) => {
-      if (j % 4 !== 3 || n >= 6) return;
-      const h = mix(j + r * 977);
-      doodle(x + (h & 15) - 8, y + ((h >>> 4) & 15) - 8, ((h >>> 8) >>> 0) % 5);
-      n++;
-    });
-  });
+  const s = G * 0.7;
+  for (let j = Math.floor(y0 / s) - 1; j <= Math.floor((y0 + g.canvas.height) / s) + 1; j++)
+    for (let i = Math.floor(x0 / s) - 1; i <= Math.floor((x0 + g.canvas.width) / s) + 1; i++) {
+      const k = mix(((i * 131) ^ (j * 977) ^ 7919) >>> 0);
+      const x = i * s + (((k & 255) - 128) * 0.9 * s) / 256 + (j & 1 ? s / 2 : 0) - x0;
+      const y = j * s + ((((k >>> 8) & 255) - 128) * 0.9 * s) / 256 - y0;
+      const a = sample(x, y);
+      if (a < 40) continue;
+      const r =
+        (s * (0.25 + (2.3 * a) / 255) * (1 + ((((k >>> 16) & 255) - 128) * 0.35) / 256)) / 2;
+      disc(x, y, r, r * 0.8, 4, "#9cc2d4", (70 * a) / 255 / 255);
+      if (a > 102)
+        disc(x - r / 5, y - r / 4, r * 0.6, r * 0.45, 3, "#d4eaf4", (42 * a) / 255 / 255);
+    }
   g.globalAlpha = 1;
 }
 /** Redraws the ground at the next frame (while land or marks are dragged). */

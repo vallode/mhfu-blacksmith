@@ -705,7 +705,7 @@ static void restore(u8 *hud, u8 *printer) {
  * The tree, drawn as an azure sea chart inside MHFU's crenellated card border
  * (0x8001 window-border sprites drawn on top of the map), with translucent
  * latitude/longitude lines, turquoise coastal shoals, vibrant biome islands,
- * drifting fog-of-war clouds over unrevealed regions, and a compass in its
+ * a fog bank rolling in from its edges over unrevealed regions, a compass in its
  * corner. The perks are seals (the game's item icons, 16 pixels) joined within
  * each island by dark dotted routes: crimson wax once owned, deep espresso ink
  * when open to buy, muted slate-brown otherwise. The header bar, chosen perk
@@ -968,16 +968,10 @@ static void land_marks(u8 *hud) {
 /*
  * Fog of war's drawing. Each piece of land and mark belongs to a region: land to the region of
  * its nearest perk, a mark to its nearest perk's if one's within MARK_REACH, else it's at sea.
- * Worked out once, as the chart first opens, together with each region's box.
+ * Worked out once, as the chart first opens, together with each region's box (the camera's reach).
  */
 #define MARK_REACH 120
 static s16 fog_box[REGIONS][4]; /* x0, y0, x1, y1 on the chart */
-/* Each region's fog is clouds, one in each cell of a grid over it that holds a perk or a piece of
- * land: its cell size grows until there are no more than FOG_PUFFS. */
-#define FOG_PUFFS 32
-static s16 fog_at[REGIONS][FOG_PUFFS][2];
-static u8 fog_n[REGIONS];
-static u8 fog_cell[REGIONS];
 static u8 fog_ready;
 static void fog_grow(u32 r, s32 x0, s32 y0, s32 x1, s32 y1) {
   s16 *b = fog_box[r];
@@ -1013,130 +1007,7 @@ static void fog_assign(void) {
     const u32 q = nearest_perk(marks[k].x, marks[k].y, &d);
     mark_region[k] = d <= MARK_REACH * MARK_REACH ? perk_region[q] : NO_REGION;
   }
-  for (u32 r = 0; r < REGIONS; r++) {
-    const s32 x0 = fog_box[r][0], y0 = fog_box[r][1], w = fog_box[r][2] - x0 + 1, h = fog_box[r][3] - y0 + 1;
-    if (w <= 0 || h <= 0) continue;
-    static u8 occ[24 * 24];
-    s32 c = 40, cols = 0;
-    for (;; c += 10) {
-      cols = (w + c - 1) / c;
-      const s32 rows = (h + c - 1) / c;
-      if (cols > 24 || rows > 24) continue;
-      for (s32 k = 0; k < cols * rows; k++) occ[k] = 0;
-      u32 n = 0;
-      for (u32 q = 0; q < PERKS; q++) {
-        if (perk_region[q] != r) continue;
-        const s32 k = (perks[q].y - y0) / c * cols + (perks[q].x - x0) / c;
-        n += !occ[k], occ[k] = 1;
-      }
-      for (u32 k = 0; k < BLOBS; k++) {
-        if (blob_region[k] != r) continue;
-        const s32 i = (blobs[k].y - y0) / c * cols + (blobs[k].x - x0) / c;
-        if (i >= 0 && i < cols * rows) n += !occ[i], occ[i] = 1;
-      }
-      if (n <= FOG_PUFFS || c >= 200) break;
-    }
-    const s32 rows = (h + c - 1) / c;
-    for (s32 k = 0; k < cols * rows && fog_n[r] < FOG_PUFFS; k++) {
-      if (!occ[k]) continue;
-      fog_at[r][fog_n[r]][0] = (s16)(x0 + k % cols * c + c / 2);
-      fog_at[r][fog_n[r]][1] = (s16)(y0 + k / cols * c + c / 2);
-      fog_n[r]++;
-    }
-    fog_cell[r] = (u8)c;
-  }
 }
-
-/* A triangle wave about 0, `amp` either way, over 128 ticks: the fog's slow drift. */
-static s32 drift(u32 t, s32 amp) {
-  t &= 127;
-  return ((s32)(t < 64 ? t : 128 - t) - 32) * amp / 32;
-}
-static u32 mix(u32 a) {
-  a ^= a >> 15, a *= 0x2c1b3c6du, a ^= a >> 12, a *= 0x297a2d39u, a ^= a >> 15;
-  return a;
-}
-/* A cloud: a round stepped shape, keeping rounded corners even when zoomed out. */
-static void cloud(u8 *hud, s32 x, s32 y, s32 w, s32 h, u32 r, u32 g, u32 b, u32 a) {
-  if (chart_detail() == LOW) {
-    blob_a(hud, x, y, w, h, 0, r, g, b, a);
-    return;
-  }
-  x -= w / 2, y -= h / 2;
-  const s32 c = w / 3; /* a round shape in four steps, thickest in the middle */
-  clipped_a(hud, x + c, y, w - 2 * c, h, r, g, b, a);
-  clipped_a(hud, x + c * 2 / 3, y + c / 3, w - c * 4 / 3, h - c * 2 / 3, r, g, b, a);
-  clipped_a(hud, x + c / 3, y + c * 2 / 3, w - c * 2 / 3, h - c * 4 / 3, r, g, b, a);
-  clipped_a(hud, x, y + c, w, h - 2 * c, r, g, b, a);
-}
-/* A little map drawing in the fog, in faint nautical ink: a coast, hills, waves, a ship, a "?". */
-static void doodle(u8 *hud, s32 x, s32 y, u32 kind, u32 a) {
-  const u32 r = 0xd4, g = 0xe8, b = 0xf2;
-  switch (kind) {
-    case 0:
-      for (s32 j = 0; j < 6; j++) clipped_a(hud, x + j * 3 - 7, y + (j - 2) * (j - 3) / 2, 2, 2, r, g, b, a);
-      break;
-    case 1:
-      clipped_a(hud, x, y - 3, 1, 1, r, g, b, a);
-      clipped_a(hud, x - 1, y - 2, 3, 1, r, g, b, a);
-      clipped_a(hud, x - 2, y - 1, 5, 1, r, g, b, a);
-      clipped_a(hud, x + 5, y - 1, 1, 1, r, g, b, a);
-      clipped_a(hud, x + 4, y, 3, 1, r, g, b, a);
-      clipped_a(hud, x + 3, y + 1, 5, 1, r, g, b, a);
-      break;
-    case 2:
-      for (s32 j = 0; j < 2; j++) {
-        clipped_a(hud, x - 5 + j * 3, y + j * 4, 3, 1, r, g, b, a);
-        clipped_a(hud, x - 2 + j * 3, y + j * 4 - 1, 3, 1, r, g, b, a);
-        clipped_a(hud, x + 1 + j * 3, y + j * 4, 3, 1, r, g, b, a);
-      }
-      break;
-    case 3:
-      clipped_a(hud, x - 4, y + 3, 9, 2, r, g, b, a);
-      clipped_a(hud, x, y - 5, 1, 8, r, g, b, a);
-      clipped_a(hud, x + 2, y - 4, 3, 5, r, g, b, a);
-      break;
-    default:
-      clipped_a(hud, x - 2, y - 5, 5, 1, r, g, b, a);
-      clipped_a(hud, x + 2, y - 4, 1, 3, r, g, b, a);
-      clipped_a(hud, x, y - 1, 3, 1, r, g, b, a);
-      clipped_a(hud, x, y, 1, 2, r, g, b, a);
-      clipped_a(hud, x, y + 4, 1, 1, r, g, b, a);
-  }
-}
-/* Each region's fog: its clouds, drifting, each a thick core in a thinner body, and the drawings. */
-#define FOG_DOODLES 6
-static void fog_draw(u8 *hud) {
-  for (u32 r = 1; r < REGIONS; r++) {
-    if (!fog[r] || !fog_n[r]) continue;
-    const u32 a = fog[r];
-    const s32 cx = screen_x((fog_box[r][0] + fog_box[r][2]) / 2), cy = screen_y((fog_box[r][1] + fog_box[r][3]) / 2);
-    if (!near(cx, cy, scaled(fog_box[r][2] - fog_box[r][0]) / 2 + 16, scaled(fog_box[r][3] - fog_box[r][1]) / 2 + 16)) continue;
-    const s32 c = fog_cell[r];
-    for (int pass = 0; pass < 2; pass++) {
-      u32 doodles = 0;
-      for (u32 j = 0; j < fog_n[r]; j++) {
-        /* Each cloud off its cell's middle, and its own size, so the grid doesn't show. */
-        const u32 k = mix(j + r * 131);
-        const s32 jx = ((s32)(k & 31) - 16) * c / 64, jy = ((s32)((k >> 5) & 31) - 16) * c / 64;
-        const s32 ox = scaled(drift(now / 3 + j * 17, 6)), oy = scaled(drift(now / 4 + j * 29 + 40, 4));
-        const s32 x = screen_x(fog_at[r][j][0] + jx), y = screen_y(fog_at[r][j][1] + jy);
-        const s32 w = scaled(c) * (12 + (s32)((k >> 10) & 7)) / 14;
-        if (!near(x, y, w, w)) continue;
-        if (pass == 0) {
-          cloud(hud, x + ox, y + oy, w * 16 / 10, w * 16 / 10, 0x9c, 0xc2, 0xd4, 0x6c * a / 255);
-          if (chart_detail() != LOW)
-            cloud(hud, x - ox, y - oy, w * 11 / 10, w * 11 / 10, 0xd4, 0xea, 0xf4, 0x54 * a / 255);
-        } else if (chart_detail() == FULL && j % 4 == 3 && doodles < FOG_DOODLES) {
-          const u32 h32 = mix(j + r * 977);
-          doodle(hud, x + (s32)(h32 & 15) - 8, y + (s32)((h32 >> 4) & 15) - 8, (h32 >> 8) % 5, 0x6a * a / 255);
-          doodles++;
-        }
-      }
-    }
-  }
-}
-
 
 static u32 isqrt(u32 n) {
   u32 r = 0;
@@ -1146,6 +1017,281 @@ static u32 isqrt(u32 n) {
   }
   return r;
 }
+
+static u32 mix(u32 a) {
+  a ^= a >> 15, a *= 0x2c1b3c6du, a ^= a >> 12, a *= 0x297a2d39u, a ^= a >> 15;
+  return a;
+}
+/*
+ * The fog itself: a bank over the whole chart, rolling in from its edges to the islands. As the
+ * chart opens, a coarse grid over all its land (world_fill) takes, at each node, how far its
+ * nearest piece of land is and that land's region. The view is a grid of cells FOG_G chart pixels
+ * across (doubled zoomed out, till a cell is FOG_MIN on screen), each reading the coarse grid at
+ * its middle: within FOG_CLEAR of revealed land the sea is clear (5/8 of a cell when that's more),
+ * then the fog thickens over FOG_RAMP to a full bank, and land under fog (and the open sea out of
+ * reach of land) is all bank. A region's fog lifting thins its cells to the coast's. The view's
+ * cells are worked out again only when it moves a cell, changes the cells' size or a fog lifts;
+ * each is blurred with the eight round it. Its look was settled in the editor's fog lab
+ * (scripts/editor/fog-lab.html, "Cloud puffs").
+ */
+#define FOG_G 32
+#define FOG_MIN 22
+#define FOG_CLEAR 48
+#define FOG_RAMP 50
+#define FOG_COLS 26
+#define FOG_ROWS 16
+#define WORLD_NODES 3456 /* the coarse grid: 64 chart pixels a node, more if the land's wider */
+#define WORLD_REACH 288  /* chart pixels: past every fog's ramp (FOG_CLEAR or 5/8 of 256, + FOG_RAMP) */
+static u8 world_d[WORLD_NODES]; /* half the distance to the nearest land, 255 out of reach */
+static u8 world_r[WORLD_NODES]; /* that land's region */
+static s32 world_x0, world_y0, world_s, world_cols, world_rows;
+static s8 world_pact = -1;
+static s32 floor_div(s32 a, s32 b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }
+static s32 iabs(s32 v) { return v < 0 ? -v : v; }
+static void world_fill(void) {
+  const u32 last = pact_on() ? BLOBS : PACT_BLOBS_FIRST;
+  s32 x0 = 32767, y0 = 32767, x1 = -32768, y1 = -32768;
+  for (u32 k = 0; k < last; k++) {
+    const s32 hw = blobs[k].w / 2, hh = blobs[k].h / 2;
+    if (blobs[k].x - hw < x0) x0 = blobs[k].x - hw;
+    if (blobs[k].y - hh < y0) y0 = blobs[k].y - hh;
+    if (blobs[k].x + hw > x1) x1 = blobs[k].x + hw;
+    if (blobs[k].y + hh > y1) y1 = blobs[k].y + hh;
+  }
+  x0 -= WORLD_REACH, y0 -= WORLD_REACH, x1 += WORLD_REACH, y1 += WORLD_REACH;
+  s32 s = 64;
+  while (((x1 - x0) / s + 2) * ((y1 - y0) / s + 2) > WORLD_NODES) s <<= 1;
+  world_x0 = x0, world_y0 = y0, world_s = s;
+  world_cols = (x1 - x0) / s + 2, world_rows = (y1 - y0) / s + 2;
+  for (s32 n = 0; n < world_cols * world_rows; n++) world_d[n] = 255, world_r[n] = NO_REGION;
+  for (u32 k = 0; k < last; k++) {
+    const s32 bx = blobs[k].x, by = blobs[k].y, hw = blobs[k].w / 2, hh = blobs[k].h / 2;
+    s32 i0 = (bx - hw - WORLD_REACH - x0) / s, i1 = (bx + hw + WORLD_REACH - x0) / s + 1;
+    s32 j0 = (by - hh - WORLD_REACH - y0) / s, j1 = (by + hh + WORLD_REACH - y0) / s + 1;
+    if (i0 < 0) i0 = 0;
+    if (j0 < 0) j0 = 0;
+    if (i1 > world_cols) i1 = world_cols;
+    if (j1 > world_rows) j1 = world_rows;
+    for (s32 j = j0; j < j1; j++) {
+      s32 dy = iabs(by - (y0 + j * s)) - hh;
+      if (dy < 0) dy = 0;
+      for (s32 i = i0; i < i1; i++) {
+        s32 dx = iabs(bx - (x0 + i * s)) - hw;
+        if (dx < 0) dx = 0;
+        const u32 dd = (u32)(dx * dx + dy * dy), n = (u32)(j * world_cols + i), was = 2 * world_d[n];
+        if (dd >= was * was) continue;
+        const u32 d = isqrt(dd) / 2;
+        world_d[n] = (u8)(d > 254 ? 254 : d), world_r[n] = blob_region[k];
+      }
+    }
+  }
+}
+/* The coarse grid at (x, y): the distance to the nearest land, between the four nodes round it,
+ * and the region of the nearest of them. */
+static u32 world_at(s32 x, s32 y, u32 *region) {
+  const s32 s = world_s, fx = x - world_x0, fy = y - world_y0;
+  const s32 i = fx / s, j = fy / s;
+  *region = NO_REGION;
+  if (fx < 0 || fy < 0 || i + 1 >= world_cols || j + 1 >= world_rows) return 510;
+  const u32 n = (u32)(j * world_cols + i), tx = (u32)(fx - i * s), ty = (u32)(fy - j * s);
+  const u32 a = world_d[n], b = world_d[n + 1], c = world_d[n + world_cols], d = world_d[n + world_cols + 1];
+  u32 best = a, at = n;
+  if (b < best) best = b, at = n + 1;
+  if (c < best) best = c, at = n + world_cols;
+  if (d < best) best = d, at = n + world_cols + 1;
+  *region = world_r[at];
+  const u32 top = a * ((u32)s - tx) + b * tx, bottom = c * ((u32)s - tx) + d * tx;
+  return 2 * (top * ((u32)s - ty) + bottom * ty) / ((u32)(s * s));
+}
+static u8 field_a[FOG_ROWS][FOG_COLS]; /* each cell's fog, blurred with its neighbours' */
+static u8 field_own[FOG_ROWS][FOG_COLS]; /* and as it is */
+static s32 field_g, field_ix, field_iy, field_cols, field_rows;
+static u32 field_fogs = 0xffffffff; /* the regions' fog the cells were worked out for */
+static void field_fill(void) {
+  static u8 far[FOG_ROWS][FOG_COLS], region[FOG_ROWS][FOG_COLS];
+  /* Clear sea round the coast, at least 5/8 of a cell, so no fog reaches it zoomed out. */
+  const s32 g = field_g, clear = g * 5 / 8 > FOG_CLEAR ? g * 5 / 8 : FOG_CLEAR;
+  for (s32 j = 0; j < field_rows; j++) {
+    for (s32 i = 0; i < field_cols; i++) {
+      u32 r;
+      const s32 d = (s32)world_at((field_ix + i) * g + g / 2, (field_iy + j) * g + g / 2, &r) - clear;
+      far[j][i] = r == NO_REGION || d >= FOG_RAMP ? 255 : d <= 0 ? 0 : (u8)(d * 255 / FOG_RAMP);
+      region[j][i] = (u8)r;
+    }
+  }
+  for (s32 j = 0; j < field_rows; j++) {
+    for (s32 i = 0; i < field_cols; i++) {
+      u32 sum = 0, own = 0;
+      for (s32 v = -1; v <= 1; v++) {
+        for (s32 u = -1; u <= 1; u++) {
+          s32 ci = i + u, cj = j + v;
+          ci = ci < 0 ? 0 : ci >= field_cols ? field_cols - 1 : ci;
+          cj = cj < 0 ? 0 : cj >= field_rows ? field_rows - 1 : cj;
+          const u32 f = far[cj][ci], r = region[cj][ci];
+          const u32 a = r == NO_REGION ? 255 : f + (255 - f) * fog[r] / 255;
+          sum += a * (u ? 1 : 2) * (v ? 1 : 2); /* 4 the cell, 2 each side, 1 each corner */
+          if (!u && !v) own = a;
+        }
+      }
+      /* Blurred, but never onto a cell by revealed land, nor much past what the cell has. */
+      sum /= 16;
+      field_own[j][i] = (u8)own;
+      field_a[j][i] = (u8)(!own ? 0 : sum > own + 0x50 ? own + 0x50 : sum);
+    }
+  }
+}
+/* A smooth wave about 0, `amp` either way, over 128 ticks: the clouds' drift. */
+static s32 wave(u32 t, s32 amp) {
+  t &= 127;
+  const s32 x = t < 64 ? (s32)t - 32 : 96 - (s32)t; /* a triangle, -32 to 32 */
+  return x * (64 - iabs(x)) / 32 * amp / 32;
+}
+/* The fog at a chart point, 0 to 255: between the cells' middles, both ways. */
+static u32 fog_sample(s32 x, s32 y) {
+  const s32 g = field_g;
+  const s32 fx = x - field_ix * g - g / 2, fy = y - field_iy * g - g / 2;
+  s32 i = floor_div(fx, g), j = floor_div(fy, g);
+  i = i < 0 ? 0 : i > field_cols - 2 ? field_cols - 2 : i;
+  j = j < 0 ? 0 : j > field_rows - 2 ? field_rows - 2 : j;
+  s32 tx = fx - i * g, ty = fy - j * g;
+  tx = tx < 0 ? 0 : tx > g ? g : tx;
+  ty = ty < 0 ? 0 : ty > g ? g : ty;
+  const u32 top = field_a[j][i] * (u32)(g - tx) + field_a[j][i + 1] * (u32)tx;
+  const u32 bottom = field_a[j + 1][i] * (u32)(g - tx) + field_a[j + 1][i + 1] * (u32)tx;
+  return (top * (u32)(g - ty) + bottom * (u32)ty) / (u32)(g * g);
+}
+/* A round cloud `rx` by `ry`: 2 * steps - 1 bands that don't overlap, so it's one even alpha. */
+static const u8 disc_w[4][7] = {
+    {255}, {190, 255, 190}, {153, 234, 255, 234, 153}, {131, 209, 244, 255, 244, 209, 131}};
+static void disc(u8 *hud, s32 cx, s32 cy, s32 rx, s32 ry, u32 steps, u32 r, u32 g, u32 b, u32 a) {
+  if (rx < 1 || ry < 1 || !a) return;
+  const s32 n = 2 * (s32)steps - 1;
+  for (s32 k = 0; k < n; k++) {
+    const s32 y0 = cy - ry + 2 * ry * k / n, y1 = cy - ry + 2 * ry * (k + 1) / n;
+    const s32 half = rx * disc_w[steps - 1][k] / 255;
+    if (y1 > y0) clipped_a(hud, cx - half, y0, 2 * half, y1 - y0, r, g, b, a);
+  }
+}
+/*
+ * Drawn, the fog is a bank and clouds. The bank: where the fog is past FOG_BANK, strips FOG_STRIP
+ * tall, each a fill from where the fog (between the cells' middles) crosses it to where it crosses
+ * back. The clouds: one on each point of a lattice FOG_SPACING tenths of a cell apart, rows
+ * staggered, each point moved anywhere in nine tenths of its place, so no lattice shows; each
+ * cloud's size and thickness are the fog's under it, its size a little its own, and it drifts.
+ * Lit on top past 40% fog. A cloud is fewer fills the smaller it is on screen (FOG_LOD pixels of
+ * radius a step), and one wholly in the bank one step plainer, its neighbours hiding the steps.
+ * The clouds stop short of FOG_RESERVE before the frame's budget, for what's drawn after them.
+ */
+#define FOG_BANK 200
+#define FOG_BANK_A 120
+#define FOG_STRIP 4
+#define FOG_SPACING 7
+#define FOG_LEAST 40
+#define FOG_CLOUD_A 70
+#define FOG_STEPS 4
+#define FOG_LOD 10
+#define FOG_DRIFT 5
+#define FOG_RESERVE 300
+static void fog_bank(u8 *hud, const s32 *xs) {
+  for (s32 y = CY0; y < CY1; y += FOG_STRIP) {
+    const s32 wy = (at_y >> SUB) + (y + FOG_STRIP / 2 - MID_Y) * 256 / chart_zoom;
+    s32 v[FOG_COLS];
+    for (s32 i = 0; i < field_cols; i++) v[i] = (s32)fog_sample((field_ix + i) * field_g + field_g / 2, wy);
+    int inside = v[0] >= FOG_BANK;
+    s32 x0 = xs[0];
+    for (s32 i = 1; i <= field_cols; i++) {
+      const int in = i < field_cols && v[i] >= FOG_BANK;
+      if (in && !inside) {
+        inside = 1, x0 = xs[i - 1] + (xs[i] - xs[i - 1]) * (FOG_BANK - v[i - 1]) / (v[i] - v[i - 1]);
+      } else if (!in && inside) {
+        const s32 x1 = i == field_cols ? CX1 + 40
+                                       : xs[i - 1] + (xs[i] - xs[i - 1]) * (v[i - 1] - FOG_BANK) / (v[i - 1] - v[i]);
+        clipped_a(hud, x0, y, x1 - x0, FOG_STRIP, 0x9c, 0xc2, 0xd4, FOG_BANK_A);
+        inside = 0;
+      }
+    }
+  }
+}
+/* The clouds in reach of the view, worked out with its cells: where each is, the fog there, its
+ * size, whether it's wholly in the bank, and its drift's phases. */
+#define FOG_PUFFS 768
+typedef struct {
+  s16 x, y, size;
+  u8 a, deep, drift_x, drift_y;
+} puff_t;
+static puff_t puffs[FOG_PUFFS];
+static u32 puffs_n;
+static void puffs_fill(void) {
+  const s32 g = field_g, s = g * FOG_SPACING / 10;
+  const s32 i0 = floor_div(field_ix * g, s) - 1, i1 = floor_div((field_ix + field_cols) * g, s) + 1;
+  const s32 j0 = floor_div(field_iy * g, s) - 1, j1 = floor_div((field_iy + field_rows) * g, s) + 1;
+  puffs_n = 0;
+  for (s32 j = j0; j <= j1; j++) {
+    for (s32 i = i0; i <= i1 && puffs_n < FOG_PUFFS; i++) {
+      const u32 k = mix((u32)(i * 131) ^ (u32)(j * 977) ^ 7919u);
+      const s32 x = i * s + ((s32)(k & 255) - 128) * 9 * s / 2560 + (j & 1 ? s / 2 : 0);
+      const s32 y = j * s + ((s32)((k >> 8) & 255) - 128) * 9 * s / 2560;
+      const u32 a = fog_sample(x, y);
+      if (a < FOG_LEAST) continue;
+      /* A quarter of the lattice's spacing in thin fog to 2.55 in the bank, give or take 17%. */
+      const s32 size =
+          s * (64 + (s32)a * 589 / 255) / 256 * (256 + ((s32)((k >> 16) & 255) - 128) * 35 / 100) / 256;
+      const s32 reach = size / 2;
+      puff_t *q = &puffs[puffs_n++];
+      q->x = (s16)x, q->y = (s16)y, q->size = (s16)size, q->a = (u8)a;
+      q->deep = a >= 250 && fog_sample(x - reach, y) >= 250 && fog_sample(x + reach, y) >= 250 &&
+                fog_sample(x, y - reach) >= 250 && fog_sample(x, y + reach) >= 250;
+      q->drift_x = (u8)(k >> 4), q->drift_y = (u8)((k >> 9) + 40);
+    }
+  }
+}
+static void fog_draw(u8 *hud) {
+  if (world_pact != pact_on()) {
+    world_pact = (s8)pact_on();
+    world_fill();
+    field_g = 0;
+  }
+  s32 g = FOG_G;
+  while (scaled(g) < FOG_MIN) g <<= 1;
+  const s32 left = (at_x >> SUB) + (CX0 - MID_X) * 256 / chart_zoom;
+  const s32 right = (at_x >> SUB) + (CX1 - MID_X) * 256 / chart_zoom;
+  const s32 top = (at_y >> SUB) + (CY0 - MID_Y) * 256 / chart_zoom;
+  const s32 bottom = (at_y >> SUB) + (CY1 - MID_Y) * 256 / chart_zoom;
+  const s32 ix = floor_div(left, g) - 1, iy = floor_div(top, g) - 1;
+  s32 cols = floor_div(right, g) + 2 - ix, rows = floor_div(bottom, g) + 2 - iy;
+  if (cols > FOG_COLS) cols = FOG_COLS;
+  if (rows > FOG_ROWS) rows = FOG_ROWS;
+  u32 fogs = 0;
+  for (u32 r = 0; r < REGIONS; r++) fogs = fogs * 31 + fog[r];
+  if (g != field_g || ix != field_ix || iy != field_iy || cols != field_cols || rows != field_rows ||
+      fogs != field_fogs) {
+    field_g = g, field_ix = ix, field_iy = iy, field_cols = cols, field_rows = rows, field_fogs = fogs;
+    field_fill();
+    puffs_fill();
+  }
+  s32 xs[FOG_COLS];
+  for (s32 i = 0; i < cols; i++) xs[i] = screen_x((ix + i) * g + g / 2);
+  fog_bank(hud, xs);
+  const int lit = chart_detail() != LOW;
+  const u32 dx = now / 3, dy = now / 4;
+  for (u32 n = 0; n < puffs_n; n++) {
+    if (drawn + 2 * (2 * FOG_STEPS - 1) > FILL_BUDGET - FOG_RESERVE) return;
+    const puff_t *q = &puffs[n];
+    const s32 r = scaled(q->size) / 2;
+    const s32 cx = screen_x(q->x) + scaled(wave(dx + q->drift_x, FOG_DRIFT));
+    const s32 cy = screen_y(q->y) + scaled(wave(dy + q->drift_y, FOG_DRIFT * 3 / 5));
+    if (cx + r < CX0 || cx - r > CX1 || cy + r < CY0 || cy - r > CY1) continue;
+    u32 steps = q->deep ? FOG_STEPS - 1 : FOG_STEPS;
+    const u32 lod = (u32)(r + FOG_LOD - 1) / FOG_LOD;
+    if (lod < steps) steps = lod ? lod : 1;
+    const u32 a = q->a;
+    disc(hud, cx, cy, r, r * 4 / 5, steps, 0x9c, 0xc2, 0xd4, FOG_CLOUD_A * a / 255);
+    if (lit && a > 102)
+      disc(hud, cx - r / 5, cy - r / 4, r * 3 / 5, r * 9 / 20, steps > 1 ? steps - 1 : 1, 0xd4, 0xea, 0xf4,
+           FOG_CLOUD_A * 3 / 5 * a / 255);
+  }
+}
+
 
 /* A dotted route from a seal at (x0, y0), `s0` across, to one at (x1, y1); with `stub`, only that
  * far out from each seal (a route to another region, leaving its island). */
