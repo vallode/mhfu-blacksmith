@@ -282,4 +282,7 @@ disc):
   gives it every frame there, in the village, the house and the Gathering Hall.
   The silhouette stays for quests.
 - Not mirrored: the menus' hunters (equipment and the like), which the town's scene
-  doesn't draw.
+  doesn't draw, and roll/evade animations in a quest (detected via
+  `hunter + 0x35E` invincibility frames and tracked until `(group, action)` at
+  `+0x298`/`+0x299` or the running bit at `+0xBC` ends), since mirroring flips
+  side-rolls left to right.
