@@ -750,6 +750,28 @@ export class Hub {
 
   // Measuring.
 
+  /** Who's where, for the public status page: counts only, no names or addresses. */
+  counts() {
+    let village = 0;
+    const halls = new Map<number, number>();
+    for (const { key, members } of this.groups.values()) {
+      const name = key.slice(key.indexOf("/") + 1);
+      if (name === "POKKE") village += members.size;
+      // The Gathering Hall's groups: "MHP2Q0" and the hall's number from 00. The
+      // game has 24; any client may name a group, so others aren't halls.
+      const hall = /^MHP2Q0(\d\d)$/.exec(name);
+      if (hall && Number(hall[1]) < 24) {
+        const number = Number(hall[1]) + 1;
+        halls.set(number, (halls.get(number) ?? 0) + members.size);
+      }
+    }
+    return {
+      hunters: this.users.size,
+      village,
+      halls: [...halls].sort(([a], [b]) => a - b).map(([hall, hunters]) => ({ hall, hunters })),
+    };
+  }
+
   stats() {
     const clients: Record<string, Counters & { name?: string; group?: string; conns: number }> = {};
     for (const conn of this.conns.values()) {

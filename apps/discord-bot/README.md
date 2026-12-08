@@ -15,6 +15,7 @@ the response as the reply, so there's no gateway process to keep running.
 | `/sets request:`      | A plain-English request as a set builder search: a link that opens with it filled in    |
 | `/playtest`           | Gives you the playtest queue role, or takes it back                                     |
 | `/color color:`       | Gives your name a color, in place of the one it has, or takes it back                   |
+| `/online`             | How many hunters are on Whetstone's online server, in the village and each hall         |
 | `/bug`                | Opens a Whetstone bug report form and posts it to the bug channel and/or GitHub Issues  |
 | Look up in Blacksmith | On any message (right-click › Apps): the monsters, items, weapons and quests it names   |
 
@@ -58,6 +59,21 @@ nicknames (`src/nicknames.ts`: "Raja", "Kush", "Fatty"). Large monsters come
 before small ones that match as well. `/quest` also matches the
 large monsters in a quest, after the quests whose titles match: "rajang"
 lists the quests named for it, then the rest it's in, by board and stars.
+
+## The server status
+
+`/online` and a status message read the ad hoc server's counts from
+`ADHOC_STATUS_URL` ([`apps/adhoc-server`](../adhoc-server/README.md)). For the
+message, which a cron edits every minute, make a channel, let the bot View
+Channel, Send Messages and Embed Links there, give the Worker the bot token
+(step 5 below) and the channel's ID:
+
+```sh
+pnpx wrangler@4.152.0 secret put STATUS_CHANNEL_ID
+```
+
+The bot posts the message on the next minute, and posts a new one if it's
+deleted. It's `src/adhoc-status.ts`.
 
 ## How it works
 

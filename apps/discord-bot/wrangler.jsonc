@@ -17,6 +17,8 @@
     // (src/deepseek.ts), or a claude-*
     // model (src/claude.ts). See eval/README.md for how they compare.
     "NL_MODEL": "deepseek-v4.1-flash",
+    // The ad hoc server's counts, for /online and the status message.
+    "ADHOC_STATUS_URL": "http://adhoc.vallode.com:27314/status",
   },
   // Secrets, set with `wrangler secret put`: DISCORD_PUBLIC_KEY and the
   // model's key, OPENCODE_API_KEY (or ANTHROPIC_API_KEY for Claude). Without
@@ -32,9 +34,18 @@
   ],
   // /color changes per Discord user (src/color-limit.ts): the limiter above
   // counts over a minute at most, and these are over an hour.
+  // STATUS_MESSAGE remembers the status message the cron edits (src/adhoc-status.ts).
   "durable_objects": {
-    "bindings": [{ "name": "COLOR_LIMITER", "class_name": "ColorLimiter" }],
+    "bindings": [
+      { "name": "COLOR_LIMITER", "class_name": "ColorLimiter" },
+      { "name": "STATUS_MESSAGE", "class_name": "StatusMessage" },
+    ],
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ColorLimiter"] }],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["ColorLimiter"] },
+    { "tag": "v2", "new_sqlite_classes": ["StatusMessage"] },
+  ],
+  // The status message, every minute: needs the STATUS_CHANNEL_ID secret.
+  "triggers": { "crons": ["* * * * *"] },
   "workers_dev": true,
 }
