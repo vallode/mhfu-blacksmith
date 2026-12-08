@@ -51,6 +51,8 @@ extern const u8 rf_window[];      /* window(hud, rect, text, alpha) */
 extern const u8 rf_fill[];        /* fill(hud, x, y, w, h, r, g, b, [sp] alpha) */
 /* item_icon(hud, item, x, y, w, h, marks, alpha): 16 pixels below a width of 21, else 24 */
 extern const u8 rf_item_icon[];
+__attribute__((weak)) extern const u8 rf_hud_sprite[];  /* sprite(hud, x, y, w, h, index, 0, 0) */
+__attribute__((weak)) extern const u8 rf_hud_sprites[]; /* EBOOT's 12-byte sprite-record table */
 extern const u8 rf_sound[];       /* sound(object, 0, id, 0, 0, 0, 0, 0, [sp] 0) */
 extern u8 *const rf_sound_object[];
 extern const u8 rf_reward_confirm[]; /* the button that chooses on this disc (× or ○) */
@@ -589,7 +591,61 @@ static void line_print(s32 x, s32 y) {
   used = 0;
   line[0] = 0;
 }
-static void line_print_right(s32 right, s32 y) { line_print(right - (s32)(line_columns() * COLUMN), y); }
+/* Prints `line` with a 1px black drop shadow, turning ~B button icons into two spaces on the
+ * shadow pass so native button sprites are never drawn twice. */
+static char shadow[128];
+static void line_print_shadow(s32 x, s32 y) {
+  u32 n = 0;
+  int has_text = 0;
+  shadow[n++] = '~', shadow[n++] = 'C', shadow[n++] = '0', shadow[n++] = '1';
+  for (u32 k = 0; k < used && n < sizeof shadow - 6; k++) {
+    if (line[k] == '~' && k + 3 < used) {
+      if (line[k + 1] == 'B') {
+        shadow[n++] = ' ';
+        shadow[n++] = ' ';
+      }
+      k += 3;
+      continue;
+    }
+    if (line[k] != ' ') has_text = 1;
+    shadow[n++] = line[k];
+  }
+  shadow[n++] = '~', shadow[n++] = 'C', shadow[n++] = '0', shadow[n++] = '0';
+  shadow[n] = 0;
+  if (has_text) {
+    rf_call8(rf_print, (u32)*rf_printer, (u32)(x + 1), (u32)(y + 1), (u32)percent_s, (u32)shadow, 0, 0, 0);
+  }
+  line_print(x, y);
+}
+static void line_print_shadow_right(s32 right, s32 y) {
+  line_print_shadow(right - (s32)(line_columns() * COLUMN), y);
+}
+
+/* Native 0x8001 HUD texture sprites (system/resides.tmh), resident in town and quests. */
+typedef struct {
+  s16 u, v, w, h;
+  u16 texture, set;
+} rf_sprite;
+#define HUD_TEX 0x8001
+static const rf_sprite spr_star __attribute__((aligned(4))) = {122, 1, 13, 14, HUD_TEX, 0};
+/* Exact border slices of MHFU's style-0 crenellated window frame (sprites 64..71 on 0x8001),
+ * drawn on top of the sea chart without darkening its interior. */
+static const rf_sprite spr_win_tl __attribute__((aligned(4))) = {0, 208, 6, 6, HUD_TEX, 0};
+static const rf_sprite spr_win_tr __attribute__((aligned(4))) = {42, 208, 6, 6, HUD_TEX, 0};
+static const rf_sprite spr_win_bl __attribute__((aligned(4))) = {0, 226, 6, 6, HUD_TEX, 0};
+static const rf_sprite spr_win_br __attribute__((aligned(4))) = {42, 226, 6, 6, HUD_TEX, 0};
+static const rf_sprite spr_win_t __attribute__((aligned(4))) = {16, 208, 16, 5, HUD_TEX, 0};
+static const rf_sprite spr_win_b __attribute__((aligned(4))) = {16, 227, 16, 5, HUD_TEX, 0};
+static const rf_sprite spr_win_l __attribute__((aligned(4))) = {0, 216, 4, 8, HUD_TEX, 0};
+static const rf_sprite spr_win_r __attribute__((aligned(4))) = {44, 216, 4, 8, HUD_TEX, 0};
+static int has_sprites(void) { return rf_hud_sprite && rf_hud_sprites; }
+static u32 sprite_index(const void *record) {
+  return (((u32)record - (u32)rf_hud_sprites) >> 2) * 0xaaaaaaabu;
+}
+static void hud_sprite(u8 *hud, s32 x, s32 y, s32 w, s32 h, const void *record) {
+  if (w > 0 && h > 0)
+    rf_call8(rf_hud_sprite, (u32)hud, (u32)x, (u32)y, (u32)w, (u32)h, sprite_index(record), 0, 0);
+}
 
 /*
  * Fills this frame. The HUD's draw list takes about 3,600 a frame (the design board's fill page,
@@ -609,13 +665,6 @@ static void fill(u8 *hud, s32 x, s32 y, u32 w, u32 h, u32 r, u32 g, u32 b, u32 a
   if (!spend(1)) return;
   rf_call9(rf_fill, (u32)hud, (u32)x, (u32)y, w, h, r, g, b, alpha);
 }
-/* A frame `t` pixels thick inside the box. */
-static void frame(u8 *hud, s32 x, s32 y, u32 w, u32 h, u32 t, u32 r, u32 g, u32 b) {
-  fill(hud, x, y, w, t, r, g, b, 0xff);
-  fill(hud, x, y + (s32)(h - t), w, t, r, g, b, 0xff);
-  fill(hud, x, y + (s32)t, t, h - 2 * t, r, g, b, 0xff);
-  fill(hud, x + (s32)(w - t), y + (s32)t, t, h - 2 * t, r, g, b, 0xff);
-}
 
 static void window(u8 *hud, u32 x, u32 y, u32 w, u32 h) {
   rf_rect r;
@@ -633,6 +682,8 @@ static void top(u8 *hud, u8 *printer) {
   saved[0] = printer[PRINTER_GLYPH_W], saved[1] = printer[PRINTER_GLYPH_H];
   saved[2] = printer[PRINTER_COLOUR], saved[3] = printer[PRINTER_LINE_H];
   saved[4] = hud[HUD_LAYER], saved[5] = printer[PRINTER_LAYER];
+  printer[PRINTER_GLYPH_W] = GLYPH, printer[PRINTER_GLYPH_H] = GLYPH;
+  printer[PRINTER_COLOUR] = 0, printer[PRINTER_LINE_H] = ROW;
   hud[HUD_LAYER] = TOP_LAYER;
   printer[PRINTER_LAYER] = TOP_TEXT_LAYER;
 }
@@ -643,17 +694,15 @@ static void restore(u8 *hud, u8 *printer) {
 }
 
 /*
- * The tree, drawn as a sea chart: a parchment sheet in a stitched leather
- * frame, ruled like the area map, with a compass in its corner. The perks are
- * seals (the game's item icons, 16 pixels) on islands, one island to a
- * branch: red wax once owned, an inked ring when one can be bought, a faint
- * one otherwise, joined by dotted routes, across the sea between islands.
- * Keystones are scalloped wax, the other perks cushions, and the islands carry marks
- * (hills, trees, huts), the sea waves and ships. The Guild Hall is the
- * Guild's pennant, furled until the first perk is bought, when it unfurls.
- * The view glides after the cursor and clips the chart at its edge (seals
- * slide in, their icons fading in), so the whole archipelago can be explored.
- * The chosen perk's panel sits at the bottom. The tables are in perks-chart.h.
+ * The tree, drawn as an azure sea chart inside MHFU's crenellated card border
+ * (0x8001 window-border sprites drawn on top of the map), with translucent
+ * latitude/longitude lines, turquoise coastal shoals, vibrant biome islands,
+ * drifting fog-of-war clouds over unrevealed regions, and a compass in its
+ * corner. The perks are seals (the game's item icons, 16 pixels) joined within
+ * each island by dark dotted routes: crimson wax once owned, deep espresso ink
+ * when open to buy, muted slate-brown otherwise. The header bar, chosen perk
+ * panel, Island List and Deposit Slip use MHFU's notched windows with
+ * drop-shadowed typography.
  */
 #define BX 6
 #define BY 4
@@ -664,38 +713,76 @@ static void restore(u8 *hud, u8 *printer) {
 #define RULE 24 /* pixels between the chart's ruled lines */
 #define ICON 16
 #define DOT 7   /* a route's dots, apart */
-#define FADE 12 /* pixels over which an icon fades in at the chart's edge */
 /* The view: between the header and the panel, where the cursor is kept. */
+#define HEADER_H 24
+#define CHART_Y (BY + HEADER_H + 1)
+#define CHART_H (BH - HEADER_H - 1)
 #define AX (BX + 7)
-#define AY (BY + 30)
+#define AY (BY + 56)
 #define AW (BW - 14)
 #define AH 156
 #define PANEL_Y (BY + 190)
-/* The chart shows on the whole sheet inside the frame's trim, under the header and the panel. */
-#define CX0 (BX + 5)
-#define CY0 (BY + 5)
-#define CX1 (BX + BW - 5)
-#define CY1 (BY + BH - 5)
-/* Ink on parchment (packages/randomfu/src/hints/style.ts; seen on the design board). */
-#define C_INK "~C01"
-#define C_HEAD "~C13" /* crimson */
-#define C_FADED "~C12" /* taupe */
-#define C_RED "~C19"
-/* Colours. */
-#define PARCHMENT 0xd8, 0xc4, 0x9a
-#define RULED 0xc4, 0xac, 0x80
-#define LEATHER 0x5a, 0x3a, 0x18
-#define TRIM 0x8a, 0x6a, 0x40
-#define PAPER 0xef, 0xe0, 0xbc
-#define LAND 0xe6, 0xd6, 0xac
-#define COAST 0x9c, 0x80, 0x58
-#define WAX 0xa0, 0x28, 0x1c
+/* The chart extends underneath the crenellated card border (drawn on top after the map). */
+#define CX0 (BX + 3)
+#define CY0 (CHART_Y + 3)
+#define CX1 (BX + BW - 3)
+#define CY1 (CHART_Y + CHART_H - 3)
+/* Palette for notched MHFU windows (packages/randomfu/src/hints/style.ts). */
+#define C_GOLD "~C05"
+#define C_MUTED "~C10"
+#define C_SOFT_RED "~C02"
+/* Azure Sea Chart palette: deep nautical ocean, turquoise shoals, brass bezel. */
+#define SEA 0x1b, 0x36, 0x48
+#define SEA_VIGNETTE 0x0c, 0x18, 0x22
+#define RULED 0x82, 0xc3, 0xdc
+#define LEATHER 0x1c, 0x15, 0x0e
+#define TRIM 0xa8, 0x84, 0x46
+#define WAX 0xa8, 0x28, 0x1c
 #define WAX_RIM 0x6a, 0x18, 0x10
-#define WAX_SHINE 0xd0, 0x58, 0x48
-#define INK 0x5a, 0x3a, 0x18
-#define ROUTE 0x7a, 0x5a, 0x38
-#define FAINT 0xb8, 0xa0, 0x7a
-#define CURSOR 0x2a, 0x6a, 0xb0
+#define WAX_SHINE 0xd8, 0x58, 0x48
+#define INK 0x4e, 0x32, 0x16
+#define ROUTE 0xc8, 0xa0, 0x48
+#define FAINT 0x5a, 0x82, 0x98
+#define CURSOR 0xf8, 0xd4, 0x4c
+#define CURSOR_SH 0x14, 0x10, 0x08
+#define SEL_BG 0x22, 0x68, 0x34
+#define SEL_BAR 0xe8, 0xc0, 0x48
+
+/* Vibrant biome palettes for the Azure Sea Chart (coast, land, inland), indexed by blob.style. */
+static const u8 sea_land_styles[STYLES][3][3] = {
+    {{0x9e, 0x7c, 0x44}, {0xe2, 0xcb, 0x8c}, {0xd2, 0xb6, 0x72}}, /* Guild Hall */
+    {{0x3d, 0x6e, 0x34}, {0x6e, 0xa8, 0x4e}, {0x55, 0x8c, 0x3c}}, /* meadow */
+    {{0x20, 0x52, 0x3c}, {0x38, 0x84, 0x5c}, {0x2a, 0x6a, 0x48}}, /* jungle */
+    {{0x3e, 0x48, 0x3c}, {0x64, 0x72, 0x5a}, {0x50, 0x5d, 0x48}}, /* swamp */
+    {{0xa8, 0x70, 0x30}, {0xe6, 0xb4, 0x5c}, {0xd4, 0x9a, 0x42}}, /* desert */
+    {{0x64, 0x8c, 0xa8}, {0xe4, 0xf2, 0xfc}, {0xc4, 0xde, 0xf0}}, /* snow */
+    {{0x3a, 0x28, 0x26}, {0x5c, 0x46, 0x44}, {0x46, 0x34, 0x34}}, /* volcanic */
+    {{0x6a, 0x24, 0x20}, {0xa8, 0x44, 0x3a}, {0x8a, 0x32, 0x2a}}, /* Hunter's Pact */
+};
+
+/* Richer sprite colours for land marks, volcanic magma, ship sails and cerulean ocean waves. */
+static const u8 sea_mark_colours[20][3] = {
+    {0x4e, 0x34, 0x1c}, /* # outline */
+    {0xe6, 0xd2, 0x98}, /* h hill light */
+    {0xb4, 0x94, 0x5a}, /* d hill dark */
+    {0x4c, 0xb8, 0x52}, /* g foliage light */
+    {0x28, 0x6e, 0x34}, /* G foliage dark */
+    {0x6a, 0x42, 0x20}, /* t trunk */
+    {0xb8, 0xb2, 0xa8}, /* r rock light */
+    {0x6e, 0x68, 0x60}, /* R rock dark */
+    {0xe4, 0xd4, 0xac}, /* w hut wall */
+    {0xe8, 0x5a, 0x24}, /* o roof / lava light */
+    {0xa4, 0x2c, 0x18}, /* O roof / lava dark */
+    {0xf0, 0xc8, 0x40}, /* y gold */
+    {0xc0, 0x88, 0x44}, /* c crate */
+    {0xd0, 0x30, 0x20}, /* X crimson */
+    {0xf4, 0xf0, 0xe4}, /* W sails / foam */
+    {0xa8, 0xb8, 0xc4}, /* s smoke / ash */
+    {0x68, 0x40, 0x20}, /* b ship hull */
+    {0xff, 0xff, 0xff}, /* S shine */
+    {0x64, 0xb4, 0xcc}, /* m ocean wave light */
+    {0x38, 0x84, 0x9e}, /* n ocean wave dark */
+};
 
 /*
  * The view: the chart point at the tree area's middle, in 1/256 pixels from the Guild Hall (SUB
@@ -764,59 +851,66 @@ static int near(s32 x, s32 y, s32 hw, s32 hh) {
 }
 
 /* A diamond, `r` rows each way, of 2-pixel rows (unclipped: the sheet's compass). */
-static void diamond(u8 *hud, s32 x, s32 y, s32 r, u32 cr, u32 cg, u32 cb) {
+static void diamond_a(u8 *hud, s32 x, s32 y, s32 r, u32 cr, u32 cg, u32 cb, u32 a) {
   for (s32 k = -r; k <= r; k += 2) {
     const s32 w = (r - (k < 0 ? -k : k)) * 2 + 2;
-    fill(hud, x - w / 2, y + k - 1, (u32)w, 2, cr, cg, cb, 0xff);
+    fill(hud, x - w / 2, y + k - 1, (u32)w, 2, cr, cg, cb, a);
   }
+}
+static void diamond(u8 *hud, s32 x, s32 y, s32 r, u32 cr, u32 cg, u32 cb) {
+  diamond_a(hud, x, y, r, cr, cg, cb, 0xff);
 }
 
 /* A blob `w` by `h` with stepped corners, `e` pixels wider all round: a seal or a piece of land. */
-static void blob(u8 *hud, s32 x, s32 y, s32 w, s32 h, s32 e, u32 r, u32 g, u32 b) {
+static void blob_a(u8 *hud, s32 x, s32 y, s32 w, s32 h, s32 e, u32 r, u32 g, u32 b, u32 a) {
   const s32 c = (w < h ? w : h) / 4;
   x -= w / 2 + e, y -= h / 2 + e, w += 2 * e, h += 2 * e;
-  clipped(hud, x + c, y, w - 2 * c, h, r, g, b);
-  clipped(hud, x, y + c, w, h - 2 * c, r, g, b);
-  clipped(hud, x + c / 2, y + c / 2, w - c, h - c, r, g, b);
+  clipped_a(hud, x + c, y, w - 2 * c, h, r, g, b, a);
+  clipped_a(hud, x, y + c, w, h - 2 * c, r, g, b, a);
+  clipped_a(hud, x + c / 2, y + c / 2, w - c, h - c, r, g, b, a);
+}
+static void blob(u8 *hud, s32 x, s32 y, s32 w, s32 h, s32 e, u32 r, u32 g, u32 b) {
+  blob_a(hud, x, y, w, h, e, r, g, b, 0xff);
 }
 static void octagon(u8 *hud, s32 x, s32 y, s32 s, u32 r, u32 g, u32 b) { blob(hud, x, y, s, s, 0, r, g, b); }
 
-/* The islands: blobs of land in a shore ring (the sea's ripple), a coastline, and an inland tone;
- * zoomed out, the coast and land only, from a quarter as plain shapes. */
+/* The islands: blobs of land with turquoise coastal shoals, a crisp coastline, vibrant biome land
+ * and an inland tone; zoomed out, a single shoal ring + coast + land to stay within FILL_BUDGET. */
 #define BLOBS (sizeof blobs / sizeof blobs[0])
 #define INLAND 7 /* how far in from the coast the inland tone starts */
 static u8 blob_region[BLOBS]; /* each piece of land's region (fog_assign) */
 static void land(u8 *hud) {
-  /* How far out each ring is; the shore's colour is the sea's, the others the island's style. */
-  static const s8 rings[4] = {5, 1, 0, -INLAND};
-  static const u8 shore[3] = {0xc4, 0xac, 0x80};
+  static const s8 rings[5] = {8, 4, 1, 0, -INLAND};
+  static const u8 shoal_outer[3] = {0x38, 0x86, 0x98};
+  static const u8 shoal_inner[3] = {0x5c, 0xb6, 0xbc};
   const int d = chart_detail();
-  for (u32 r = 0; r < 4; r++) {
-    if (d != FULL && (r == 0 || r == 3)) continue;
-    const s32 e = rings[r];
+  for (u32 r = 0; r < 5; r++) {
+    if (d != FULL && (r == 1 || r == 4)) continue;
+    const s32 e = d == FULL ? rings[r] : r == 0 ? 3 : rings[r];
+    const u32 a = r == 0 ? 0x88 : r == 1 ? 0xb8 : 0xff;
     for (u32 k = 0; k < BLOBS; k++) {
-      const u8 *c = r ? land_styles[blobs[k].style][r - 1] : shore;
+      const u8 *c = r == 0 ? shoal_outer : r == 1 ? shoal_inner : sea_land_styles[blobs[k].style][r - 2];
       if (k >= PACT_BLOBS_FIRST && !pact_on()) break;
       if (fogged(blob_region[k])) continue;
       const s32 x = screen_x(blobs[k].x), y = screen_y(blobs[k].y);
       const s32 w = scaled(blobs[k].w), h = scaled(blobs[k].h);
-      if (!near(x, y, w / 2 + 6, h / 2 + 6)) continue;
-      if (r == 3 && (w < 3 * INLAND || h < 3 * INLAND)) continue;
+      if (!near(x, y, w / 2 + 10, h / 2 + 10)) continue;
+      if (r == 4 && (w < 3 * INLAND || h < 3 * INLAND)) continue;
       if (d == LOW) {
-        clipped(hud, x - w / 2 - e, y - h / 2 - e, w + 2 * e, h + 2 * e, c[0], c[1], c[2]);
+        clipped_a(hud, x - w / 2 - e, y - h / 2 - e, w + 2 * e, h + 2 * e, c[0], c[1], c[2], a);
       } else {
-        blob(hud, x, y, w, h, e, c[0], c[1], c[2]);
+        blob_a(hud, x, y, w, h, e, c[0], c[1], c[2], a);
       }
     }
   }
 }
-/* The marks: hills, trees, huts at home and waves at sea, each a sprite of fills. */
+/* The marks: hills, trees, huts, volcanoes, ships and waves, each a sprite of fills. */
 #define MARKS (sizeof marks / sizeof marks[0])
 static void sprite(u8 *hud, s32 x, s32 y, u32 k) {
   const sprite_t *sp = &sprites[k];
   for (u32 i = 0; i < sp->count; i++) {
     const piece_t *q = &pieces[sp->first + i];
-    const u8 *c = mark_colours[q->c];
+    const u8 *c = sea_mark_colours[q->c];
     clipped(hud, x + q->x, y + q->y, q->w, q->h, c[0], c[1], c[2]);
   }
 }
@@ -954,22 +1048,22 @@ static u32 mix(u32 a) {
   a ^= a >> 15, a *= 0x2c1b3c6du, a ^= a >> 12, a *= 0x297a2d39u, a ^= a >> 15;
   return a;
 }
-/* A cloud: a round shape in overlapping rects, so it thickens to its middle. */
+/* A cloud: a round stepped shape, keeping rounded corners even when zoomed out. */
 static void cloud(u8 *hud, s32 x, s32 y, s32 w, s32 h, u32 r, u32 g, u32 b, u32 a) {
-  x -= w / 2, y -= h / 2;
   if (chart_detail() == LOW) {
-    clipped_a(hud, x, y, w, h, r, g, b, a);
+    blob_a(hud, x, y, w, h, 0, r, g, b, a);
     return;
   }
+  x -= w / 2, y -= h / 2;
   const s32 c = w / 3; /* a round shape in four steps, thickest in the middle */
   clipped_a(hud, x + c, y, w - 2 * c, h, r, g, b, a);
   clipped_a(hud, x + c * 2 / 3, y + c / 3, w - c * 4 / 3, h - c * 2 / 3, r, g, b, a);
   clipped_a(hud, x + c / 3, y + c * 2 / 3, w - c * 2 / 3, h - c * 4 / 3, r, g, b, a);
   clipped_a(hud, x, y + c, w, h - 2 * c, r, g, b, a);
 }
-/* A little map drawing in the fog, in ink: a coast, hills, waves, a ship, a "?". */
+/* A little map drawing in the fog, in faint nautical ink: a coast, hills, waves, a ship, a "?". */
 static void doodle(u8 *hud, s32 x, s32 y, u32 kind, u32 a) {
-  const u32 r = 0x7a, g = 0x5a, b = 0x38;
+  const u32 r = 0xd4, g = 0xe8, b = 0xf2;
   switch (kind) {
     case 0:
       for (s32 j = 0; j < 6; j++) clipped_a(hud, x + j * 3 - 7, y + (j - 2) * (j - 3) / 2, 2, 2, r, g, b, a);
@@ -1022,8 +1116,9 @@ static void fog_draw(u8 *hud) {
         const s32 w = scaled(c) * (12 + (s32)((k >> 10) & 7)) / 14;
         if (!near(x, y, w, w)) continue;
         if (pass == 0) {
-          cloud(hud, x + ox, y + oy, w * 16 / 10, w * 16 / 10, 0xc8, 0xcc, 0xd0, 0x70 * a / 255);
-          cloud(hud, x - ox, y - oy, w * 11 / 10, w * 11 / 10, 0xe6, 0xe8, 0xe6, 0x58 * a / 255);
+          cloud(hud, x + ox, y + oy, w * 16 / 10, w * 16 / 10, 0x9c, 0xc2, 0xd4, 0x6c * a / 255);
+          if (chart_detail() != LOW)
+            cloud(hud, x - ox, y - oy, w * 11 / 10, w * 11 / 10, 0xd4, 0xea, 0xf4, 0x54 * a / 255);
         } else if (chart_detail() == FULL && j % 4 == 3 && doodles < FOG_DOODLES) {
           const u32 h32 = mix(j + r * 977);
           doodle(hud, x + (s32)(h32 & 15) - 8, y + (s32)((h32 >> 4) & 15) - 8, (h32 >> 8) % 5, 0x6a * a / 255);
@@ -1059,20 +1154,26 @@ static void dots(u8 *hud, s32 x0, s32 y0, s32 s0, s32 x1, s32 y1, s32 s1, s32 st
     clipped(hud, x0 + dx * d / len - 1, y0 + dy * d / len - 1, 2, 2, r, g, b);
   }
 }
-#define STUB 30 /* chart pixels of a route to another region, at each end */
 static void route(u8 *hud, u32 p) {
   const u32 f = (u32)perks[p].from;
+  if (perk_region[p] != perk_region[f]) return;
   const int both = owned(p) && owned(f), open = open_to_buy(p);
-  const s32 far = STUB * chart_zoom >> 8;
-  const s32 stub = perk_region[p] == perk_region[f] ? 0 : far < DOT ? DOT : far;
-  dots(hud, px(f), py(f), seal_drawn(f), px(p), py(p), seal_drawn(p), stub,
-       both ? 0xa0 : open ? 0x7a : 0xb8,
-       both ? 0x28 : open ? 0x5a : 0xa0, both ? 0x1c : open ? 0x38 : 0x7a);
+  dots(hud, px(f), py(f), seal_drawn(f), px(p), py(p), seal_drawn(p), 0,
+       both ? 0xb8 : open ? 0x3e : 0x64,
+       both ? 0x24 : open ? 0x28 : 0x52, both ? 0x18 : open ? 0x14 : 0x3c);
 }
 
-/* Blue ink corner marks `ox` and `oy` out from (x, y): the cursor. */
+/* Gold corner marks `ox` and `oy` out from (x, y) with a 1px dark drop shadow: the cursor. */
 static void marks_at(u8 *hud, s32 x, s32 y, s32 ox, s32 oy) {
   const s32 l = 6;
+  clipped(hud, x - ox + 1, y - oy + 1, l, 2, CURSOR_SH);
+  clipped(hud, x - ox + 1, y - oy + 1, 2, l, CURSOR_SH);
+  clipped(hud, x + ox - l + 1, y - oy + 1, l, 2, CURSOR_SH);
+  clipped(hud, x + ox - 1, y - oy + 1, 2, l, CURSOR_SH);
+  clipped(hud, x - ox + 1, y + oy - 1, l, 2, CURSOR_SH);
+  clipped(hud, x - ox + 1, y + oy - l + 1, 2, l, CURSOR_SH);
+  clipped(hud, x + ox - l + 1, y + oy - 1, l, 2, CURSOR_SH);
+  clipped(hud, x + ox - 1, y + oy - l + 1, 2, l, CURSOR_SH);
   clipped(hud, x - ox, y - oy, l, 2, CURSOR);
   clipped(hud, x - ox, y - oy, 2, l, CURSOR);
   clipped(hud, x + ox - l, y - oy, l, 2, CURSOR);
@@ -1083,15 +1184,12 @@ static void marks_at(u8 *hud, s32 x, s32 y, s32 ox, s32 oy) {
   clipped(hud, x + ox - 2, y + oy - l, 2, l, CURSOR);
 }
 
-/* An item's icon, faded in over its last FADE pixels into the tree area (an icon can't be cut). */
+/* An item's icon at full opacity until it passes off the chart edge (card border sits on top). */
 static void item_icon(u8 *hud, s32 x, s32 y, u32 item, u32 alpha) {
   if (listing) return; /* the chart behind the island list: a sprite could show through it */
-  s32 in = x - ICON / 2 - CX0;
-  if (CX1 - (x + ICON / 2) < in) in = CX1 - (x + ICON / 2);
-  if (y - ICON / 2 - CY0 < in) in = y - ICON / 2 - CY0;
-  if (CY1 - (y + ICON / 2) < in) in = CY1 - (y + ICON / 2);
-  if (in < 0) return;
-  if (in < FADE) alpha = alpha * (u32)(in + 1) / (FADE + 1);
+  if (x - ICON / 2 < CX0 - 1 || x + ICON / 2 > CX1 + 1 || y - ICON / 2 < CY0 - 1 ||
+      y + ICON / 2 > CY1 + 1)
+    return;
   if (!spend(ICON_FILLS)) return;
   rf_call8(rf_item_icon, (u32)hud, item, (u32)(x - ICON / 2), (u32)(y - ICON / 2), ICON, ICON, 0, alpha);
 }
@@ -1174,34 +1272,50 @@ static void seal(u8 *hud, u32 p) {
   if (!owned(p) && first_unmet(p)) gate_mark(hud, x, y, s, first_unmet(p));
 }
 
-/* The sheet: parchment, its ruled lines (which move with the chart's view, and stay put on the
- * design board) and the frame. */
+/* The sheet: deep opaque nautical azure ocean, subtle edge vignette, and translucent lat/lon grid
+ * lines that move with the view. The crenellated card border is drawn on top after the map. */
 static void sheet(u8 *hud, int chart) {
-  fill(hud, BX, BY, BW, BH, PARCHMENT, 0xff);
-  const s32 ox = chart ? ((screen_x(0) - BX) % RULE + RULE) % RULE : 0;
-  const s32 oy = chart ? ((screen_y(0) - BY) % RULE + RULE) % RULE : 0;
-  for (s32 x = BX + ox; x < BX + BW; x += RULE) fill(hud, x, BY, 1, BH, RULED, 0xff);
-  for (s32 y = BY + oy; y < BY + BH; y += RULE) fill(hud, BX, y, BW, 1, RULED, 0xff);
-  frame(hud, BX, BY, BW, BH, 3, LEATHER);
-  frame(hud, BX + 4, BY + 4, BW - 8, BH - 8, 1, TRIM);
-  /* Stitching: parchment dots in the leather. */
-  for (s32 x = BX + 14; x < BX + BW - 8; x += 30) {
-    fill(hud, x, BY + 1, 2, 1, PARCHMENT, 0xff);
-    fill(hud, x, BY + BH - 2, 2, 1, PARCHMENT, 0xff);
-  }
-  for (s32 y = BY + 14; y < BY + BH - 8; y += 30) {
-    fill(hud, BX + 1, y, 1, 2, PARCHMENT, 0xff);
-    fill(hud, BX + BW - 2, y, 1, 2, PARCHMENT, 0xff);
-  }
+  const s32 cw = CX1 - CX0, ch = CY1 - CY0;
+  fill(hud, CX0, CY0, (u32)cw, (u32)ch, SEA, 0xff);
+  fill(hud, CX0, CY0, (u32)cw, 8, SEA_VIGNETTE, 0x38);
+  fill(hud, CX0, CY1 - 8, (u32)cw, 8, SEA_VIGNETTE, 0x40);
+  fill(hud, CX0, CY0 + 8, 8, (u32)(ch - 16), SEA_VIGNETTE, 0x30);
+  fill(hud, CX1 - 8, CY0 + 8, 8, (u32)(ch - 16), SEA_VIGNETTE, 0x30);
+  const s32 ox = chart ? ((screen_x(0) - CX0) % RULE + RULE) % RULE : 0;
+  const s32 oy = chart ? ((screen_y(0) - CY0) % RULE + RULE) % RULE : 0;
+  for (s32 x = CX0 + ox; x < CX1; x += RULE) fill(hud, x, CY0, 1, (u32)ch, RULED, 0x26);
+  for (s32 y = CY0 + oy; y < CY1; y += RULE) fill(hud, CX0, y, (u32)cw, 1, RULED, 0x26);
 }
 
-/* The compass, top right, under the points: over the sea's marks (a monster may swim by). */
+/* Draws MHFU's native crenellated card border ON TOP of the sea chart (border-only slices from
+ * 0x8001 sprites 64..71 so the map sits seamlessly underneath without interior darkening). */
+static void card_border(u8 *hud) {
+  if (!has_sprites()) return;
+  const s32 x0 = BX, y0 = CHART_Y, x1 = BX + BW, y1 = CHART_Y + CHART_H;
+  for (s32 x = x0 + 6; x < x1 - 6; x += 16) {
+    const s32 w = x + 16 > x1 - 6 ? x1 - 6 - x : 16;
+    hud_sprite(hud, x, y0, w, 5, &spr_win_t);
+    hud_sprite(hud, x, y1 - 5, w, 5, &spr_win_b);
+  }
+  for (s32 y = y0 + 6; y < y1 - 6; y += 8) {
+    const s32 h = y + 8 > y1 - 6 ? y1 - 6 - y : 8;
+    hud_sprite(hud, x0, y, 4, h, &spr_win_l);
+    hud_sprite(hud, x1 - 4, y, 4, h, &spr_win_r);
+  }
+  hud_sprite(hud, x0, y0, 6, 6, &spr_win_tl);
+  hud_sprite(hud, x1 - 6, y0, 6, 6, &spr_win_tr);
+  hud_sprite(hud, x0, y1 - 6, 6, 6, &spr_win_bl);
+  hud_sprite(hud, x1 - 6, y1 - 6, 6, 6, &spr_win_br);
+}
+
+/* The compass, top right of the chart, over the sea's marks and fog. */
 static void compass(u8 *hud) {
-  const s32 cx = RIGHT - 12, cy = BY + 44, r = 9;
+  const s32 cx = RIGHT - 10, cy = CY0 + 18, r = 9;
+  diamond_a(hud, cx, cy, r + 2, 0x0c, 0x18, 0x22, 0x58);
   diamond(hud, cx, cy, r, ROUTE);
-  diamond(hud, cx, cy, r - 4, PARCHMENT);
-  fill(hud, cx - 1, cy - r - 4, 2, 2 * r + 8, INK, 0xff);
-  fill(hud, cx - r - 4, cy - 1, 2 * r + 8, 2, INK, 0xff);
+  diamond(hud, cx, cy, r - 4, SEA);
+  fill(hud, cx - 1, cy - r - 4, 2, 2 * r + 8, LEATHER, 0xff);
+  fill(hud, cx - r - 4, cy - 1, 2 * r + 8, 2, LEATHER, 0xff);
   fill(hud, cx - 2, cy - r - 6, 4, 3, WAX, 0xff); /* north */
 }
 
@@ -1381,23 +1495,23 @@ static void icon_at(u8 *hud, s32 x, s32 y, u32 item) {
   spend(ICON_FILLS);
   rf_call8(rf_item_icon, (u32)hud, item, (u32)x, (u32)y, ICON, ICON, 0, 0xff);
 }
-/* The perk's state. */
+/* The perk's state, styled for the dark notched detail window. */
 static void status(u32 p) {
   const u32 cost = perks[p].cost;
   if (owned(p)) {
-    line_put(C_FADED "Owned");
+    line_put(C_MUTED "Owned");
   } else if (open_to_buy(p) && !for_sale(p)) {
-    line_put(C_FADED "Not in yet");
+    line_put(C_MUTED "Not in yet");
   } else {
-    /* Faded until one it links from is owned: the routes say which. */
-    line_put(!open_to_buy(p) ? C_FADED : *guild_points() >= cost ? C_INK : C_RED);
+    /* Muted until one it links from is owned: the routes say which. */
+    line_put(!open_to_buy(p) ? C_MUTED : *guild_points() >= cost ? C_WHITE : C_SOFT_RED);
     line_number(cost);
     line_put(" GP");
   }
 }
 
-/* Each gate's progress on the status line, then the state; a star, the
- * deposit's item or a tally drawn in gaps left for them. */
+/* Each gate's progress on the status line, then the state; a native 0x8001 gold star or the
+ * deposit's item drawn in gaps left for them. */
 static void chips(u8 *hud, u32 p, s32 y) {
   u8 gap[2];
   const gate_t *gs[2];
@@ -1405,7 +1519,7 @@ static void chips(u8 *hud, u32 p, s32 y) {
   for (u32 k = 0; k < 2; k++) {
     const gate_t *g = &perks[p].gate[k];
     if (g->kind == G_NONE) continue;
-    line_put(gate_met(g) ? C_INK : C_RED);
+    line_put(gate_met(g) ? C_WHITE : C_SOFT_RED);
     if (g->kind == G_HR) {
       line_put("HR ");
       line_number(g->n);
@@ -1429,65 +1543,68 @@ static void chips(u8 *hud, u32 p, s32 y) {
     line_put("  ");
   }
   status(p);
-  const s32 x0 = RIGHT - (s32)(line_columns() * COLUMN);
-  line_print_right(RIGHT, y);
+  const s32 right = RIGHT - 2;
+  const s32 x0 = right - (s32)(line_columns() * COLUMN);
+  line_print_shadow_right(right, y);
   for (u32 k = 0; k < gaps; k++) {
     const s32 x = x0 + gap[k] * COLUMN;
     if (gs[k]->kind == G_DEPOSIT) icon_at(hud, x + 2, y - 1, gs[k]->what);
+    else if (has_sprites()) hud_sprite(hud, x + 1, y, 13, 14, &spr_star);
     else sprite(hud, x + 6, y + 7, M_STAR);
   }
 }
 
-/* The deposit slip: over the tree, before a perk with a deposit is bought. */
+/* The deposit slip: a native notched MHFU window over a dimmed chart, before a deposit perk is
+ * bought. */
 static u8 slip;
 static void deposit_slip(u8 *hud, u32 p) {
   const gate_t *g = deposit_of(p);
-  const s32 w = 300, h = 106, sx = BX + (BW - w) / 2, sy = BY + 60;
+  const s32 w = 308, h = 110, sx = BX + (BW - w) / 2, sy = CHART_Y + (CHART_H - h) / 2;
   const u32 have = progress(g);
-  fill(hud, sx + 3, sy + 3, (u32)w, (u32)h, RULED, 0xff);
-  fill(hud, sx, sy, (u32)w, (u32)h, PAPER, 0xff);
-  frame(hud, sx, sy, (u32)w, (u32)h, 2, LEATHER);
-  octagon(hud, sx + w / 2, sy + 1, 10, WAX_RIM);
-  octagon(hud, sx + w / 2, sy + 1, 8, WAX);
-  line_put(C_HEAD "Deposit");
-  line_print(sx + 12, sy + 10);
-  icon_at(hud, sx + 12, sy + 29, g->what);
-  line_put(C_INK);
+  fill(hud, CX0 + 1, CY0 + 2, (u32)(CX1 - CX0 - 2), (u32)(CY1 - CY0 - 4), 0, 0, 0, 0x78);
+  window(hud, (u32)sx, (u32)sy, (u32)w, (u32)h);
+  line_put(C_GOLD "Deposit");
+  line_print_shadow(sx + 14, sy + 9);
+  fill(hud, sx + 12, sy + 26, (u32)(w - 24), 1, TRIM, 0xc0);
+  icon_at(hud, sx + 14, sy + 32, g->what);
+  line_put(C_WHITE);
   line_number(g->n);
   line_put(" ");
   line_put(g->label);
-  line_put(C_FADED " and " C_INK);
+  line_put(C_MUTED " and " C_WHITE);
   line_number(perks[p].cost);
   line_put(" GP");
-  line_print(sx + 34, sy + 30);
-  line_put(C_FADED "Item Box " C_INK);
+  line_print_shadow(sx + 36, sy + 33);
+  line_put(C_MUTED "Item Box " C_WHITE);
   line_number(have);
-  line_put(C_FADED ", leaving " C_INK);
+  line_put(C_MUTED ", leaving " C_WHITE);
   line_number(have - g->n);
-  line_print(sx + 12, sy + 48);
-  line_put(C_FADED "A refund doesn't give it back.");
-  line_print(sx + 12, sy + 64);
+  line_print_shadow(sx + 14, sy + 52);
+  line_put(C_MUTED "A refund doesn't give it back.");
+  line_print_shadow(sx + 14, sy + 68);
   line_put(confirm_icon());
-  line_put(C_INK " Deposit and buy  ");
+  line_put(C_WHITE " Deposit and buy  ");
   line_put(back_icon());
-  line_put(C_INK " Back");
-  line_print_right(sx + w - 12, sy + 84);
+  line_put(C_WHITE " Back");
+  line_print_shadow_right(sx + w - 14, sy + 88);
 }
 
-/* The island list (SELECT, list_input()). */
+/* The island list (SELECT, list_input()): a native notched MHFU window with forest-green selection
+ * and gold accent bar, matching the Bestiary index. */
 static int region_shown(u32 r) { return shown(regions[r].entry); }
-#define LIST_W 232
-#define LIST_ROW 14
+#define LIST_W 248
+#define LIST_ROW 15
 static void island_list(u8 *hud) {
   u32 rows = 0;
   for (u32 r = 0; r < REGIONS; r++) rows += region_shown(r);
-  const s32 w = LIST_W, h = 30 + (s32)rows * LIST_ROW, sx = BX + (BW - w) / 2, sy = AY;
-  fill(hud, sx + 3, sy + 3, (u32)w, (u32)h, RULED, 0xff);
-  fill(hud, sx, sy, (u32)w, (u32)h, PAPER, 0xff);
-  frame(hud, sx, sy, (u32)w, (u32)h, 2, LEATHER);
-  line_put(C_HEAD "Islands");
-  line_print(sx + 12, sy + 6);
-  s32 y = sy + 24;
+  const s32 w = LIST_W, h = 52 + (s32)rows * LIST_ROW;
+  const s32 sx = BX + (BW - w) / 2, sy = CHART_Y + (CHART_H - h) / 2;
+  fill(hud, CX0 + 1, CY0 + 2, (u32)(CX1 - CX0 - 2), (u32)(CY1 - CY0 - 4), 0, 0, 0, 0x78);
+  window(hud, (u32)sx, (u32)sy, (u32)w, (u32)h);
+  line_put(C_GOLD "Islands");
+  line_print_shadow(sx + 14, sy + 8);
+  fill(hud, sx + 12, sy + 24, (u32)(w - 24), 1, TRIM, 0xc0);
+  s32 y = sy + 28;
   for (u32 r = 0; r < REGIONS; r++) {
     if (!region_shown(r)) continue;
     u32 have = 0, all = 0;
@@ -1497,21 +1614,26 @@ static void island_list(u8 *hud) {
       have += owned(q) ? 1 : 0;
     }
     if (r == list_row) {
-      fill(hud, sx + 6, y - 1, (u32)(w - 12), LIST_ROW, RULED, 0xff);
-      marks_at(hud, sx + w / 2, y + LIST_ROW / 2 - 1, w / 2 - 6, LIST_ROW / 2 + 1);
+      fill(hud, sx + 10, y - 1, (u32)(w - 20), LIST_ROW, SEL_BG, 0xd8);
+      fill(hud, sx + 10, y - 1, 3, LIST_ROW, SEL_BAR, 0xff);
     }
-    line_put(r == list_row ? C_HEAD : C_INK);
+    line_put(r == list_row ? C_GOLD : C_WHITE);
     line_put(regions[r].name);
-    line_print(sx + 16, y);
+    line_print_shadow(sx + 18, y);
     if (all) {
-      line_put(C_INK);
+      line_put(C_WHITE);
       line_number(have);
-      line_put(C_FADED "/");
+      line_put(C_MUTED "/");
       line_number(all);
-      line_print_right(sx + w - 12, y);
+      line_print_shadow_right(sx + w - 14, y);
     }
     y += LIST_ROW;
   }
+  line_put(confirm_icon());
+  line_put(C_WHITE " Go  ");
+  line_put(back_icon());
+  line_put(C_WHITE " Back");
+  line_print_shadow_right(sx + w - 14, sy + h - 20);
 }
 
 /* The fog as the chart opens: a region is clear when it has no reveal, its fog has lifted before (or
@@ -1561,15 +1683,12 @@ static void tree(u8 *hud, int opened) {
   u8 *printer = *rf_printer;
   if (!printer) return;
   top(hud, printer);
-  /* The game's window first, for its printer set-up; the sheet covers it. */
-  window(hud, BX, BY, BW, BH);
   drawn = 0;
   follow(opened);
   sheet(hud, 1);
   const s32 x = BX + PAD;
   land(hud);
   land_marks(hud);
-  compass(hud);
   for (u32 p = 1; p < PERKS; p++) {
     if (shown(p)) route(hud, p);
   }
@@ -1577,69 +1696,64 @@ static void tree(u8 *hud, int opened) {
     if (shown(p)) seal(hud, p);
   }
   fog_draw(hud);
+  compass(hud);
   reticle(hud, opened);
+  card_border(hud);
 
   const u32 p = cursor;
   unclipped = 1;
-  /* The header and the panel on paler paper, the chart showing through. */
-  fill(hud, CX0, CY0, CX1 - CX0, AY - 5 - CY0, PAPER, 0xc0);
-  fill(hud, CX0, AY - 5, CX1 - CX0, 1, ROUTE, 0xff);
-  line_put(C_HEAD "Guild Perks");
-  line_print(x, BY + 9);
-  line_put(C_FADED "Guild Points " C_INK);
+  /* Top header: native MHFU notched window bar above the sea chart. */
+  window(hud, BX, BY, BW, HEADER_H);
+  line_put(C_GOLD "Guild Perks");
+  line_print_shadow(x, BY + 6);
+  line_put(C_MUTED "Guild Points " C_WHITE);
   line_number(*guild_points());
-  line_print_right(RIGHT, BY + 9);
-  line_put(I_L I_R C_FADED " Zoom  " I_SELECT C_FADED " Islands");
-  line_print(x + 112, BY + 9);
+  line_print_shadow_right(RIGHT, BY + 6);
+  line_put(I_L I_R C_MUTED " Zoom  " I_SELECT C_MUTED " Islands");
+  line_print_shadow(x + 112, BY + 6);
 
   if (listing) {
     island_list(hud);
-    line_put(confirm_icon());
-    line_put(C_INK " Go  ");
-    line_put(back_icon());
-    line_put(C_INK " Back");
-    line_print_right(RIGHT, BY + BH - 26);
     unclipped = 0;
     restore(hud, printer);
     return;
   }
 
-  /* The panel: the chosen perk, what it does, and what it costs; none on the Guild Hall or at
-   * sea. */
+  /* The detail panel: native notched window showing the chosen perk, its gates, effect and
+   * actions; hidden on the Guild Hall or out at sea. */
   if (p == ROOT || p == NONE) {
     unclipped = 0;
     restore(hud, printer);
     return;
   }
   const int gated = !owned(p) && gate_count(p);
-  fill(hud, CX0, PANEL_Y, CX1 - CX0, CY1 - PANEL_Y, PAPER, 0xc0);
-  fill(hud, CX0, PANEL_Y, CX1 - CX0, 1, ROUTE, 0xff);
-  line_put(C_HEAD);
+  window(hud, BX + 2, PANEL_Y, BW - 4, BY + BH - PANEL_Y);
+  line_put(C_GOLD);
   line_put(hidden(p) ? "???" : perks[p].name);
-  line_print(x, PANEL_Y + 6);
+  line_print_shadow(x + 2, PANEL_Y + 8);
   if (gated) {
-    chips(hud, p, PANEL_Y + 6);
+    chips(hud, p, PANEL_Y + 8);
   } else {
     status(p);
-    line_print_right(RIGHT, PANEL_Y + 6);
+    line_print_shadow_right(RIGHT - 2, PANEL_Y + 8);
   }
-  line_put(C_INK);
+  line_put(C_WHITE);
   line_put(hidden(p)    ? "Kept secret until its conditions are met."
            : gateway(p) ? GATEWAY_EFFECT
                         : perks[p].effect);
-  line_print(x, PANEL_Y + 24);
+  line_print_shadow(x + 2, PANEL_Y + 26);
   if (open_to_buy(p) && for_sale(p)) {
     line_put(confirm_icon());
-    line_put(C_INK " Buy  ");
+    line_put(C_WHITE " Buy  ");
   }
   if (at_edge(p)) {
-    line_put(I_TRIANGLE C_INK " Refund ");
+    line_put(I_TRIANGLE C_WHITE " Refund ");
     line_number(perks[p].cost);
     line_put(deposit_of(p) ? " GP, not the deposit  " : " GP  ");
   }
   line_put(back_icon());
-  line_put(C_INK " Leave");
-  line_print_right(RIGHT, BY + BH - 26);
+  line_put(C_WHITE " Leave");
+  line_print_shadow_right(RIGHT - 2, BY + BH - 22);
   if (slip) deposit_slip(hud, p);
   unclipped = 0;
   restore(hud, printer);
@@ -1660,16 +1774,18 @@ static void board(u8 *hud) {
   u8 *printer = *rf_printer;
   if (!printer) return;
   top(hud, printer);
-  window(hud, BX, BY, BW, BH);
   drawn = 0;
   sheet(hud, 0);
+  card_border(hud);
+  window(hud, BX, BY, BW, HEADER_H);
   const s32 x0 = BX + PAD;
-  line_put(C_HEAD "Seals");
-  line_print(x0, BY + 9);
-  line_put(C_FADED "Left and right turn the page  ");
+  line_put(C_GOLD "Seals");
+  line_print_shadow(x0, BY + 6);
+  line_put(C_MUTED "Left and right turn the page  " C_WHITE);
   line_number(page + 1u);
   line_put(" of 3");
-  line_print_right(RIGHT, BY + 9);
+  line_print_shadow_right(RIGHT, BY + 6);
+  window(hud, BX + 2, PANEL_Y, BW - 4, BY + BH - PANEL_Y);
   if (page == GATES_PAGE) {
     /* The gates' marks on a notable seal, open and locked, a kind a column; the secret perk's
      * ???; and the symbols the font may have. */
@@ -1679,66 +1795,66 @@ static void board(u8 *hud) {
     static const char *const states[] = {"Open", "Locked"};
     for (u32 k = 0; k < 5; k++) {
       const s32 x = BX + 130 + (s32)k * 72;
-      line_put(C_FADED);
+      line_put(C_WHITE);
       line_put(kinds[k]);
-      line_print(x - (s32)(line_columns() * COLUMN) / 2, BY + 26);
+      line_print_shadow(x - (s32)(line_columns() * COLUMN) / 2, CY0 + 6);
       for (u32 st = 0; st < 2; st++) {
-        const s32 y = BY + 62 + (s32)st * 48;
+        const s32 y = CY0 + 42 + (s32)st * 48;
         design_at(hud, x, y, 2, k == 4 || st ? LOCKED : OPEN, k == 4 ? 0 : 863);
         if (k == 4) sprite_ink(hud, x, y, M_QMARK, FAINT);
         gate_mark(hud, x, y, 30, &samples[k == 4 ? 3 : k]);
       }
     }
     for (u32 st = 0; st < 2; st++) {
-      line_put(C_FADED);
+      line_put(C_WHITE);
       line_put(states[st]);
-      line_print(x0, BY + 55 + (s32)st * 48);
+      line_print_shadow(x0, CY0 + 35 + (s32)st * 48);
     }
-    line_put(C_FADED "Font: " C_INK "\xe2\x98\x85 \xe2\x98\x86 \xe2\x9c\x93 \xe2\x9c\x97 \xe2\x86\x92 \xe2\x97\x8f \xe2\x97\x86 \xe2\x99\xaa \xc3\x97 \xe2\x80\xa6");
-    line_print(x0, PANEL_Y + 6);
+    line_put(C_MUTED "Font: " C_WHITE "\xe2\x98\x85 \xe2\x98\x86 \xe2\x9c\x93 \xe2\x9c\x97 \xe2\x86\x92 \xe2\x97\x8f \xe2\x97\x86 \xe2\x99\xaa \xc3\x97 \xe2\x80\xa6");
+    line_print_shadow(x0 + 2, PANEL_Y + 8);
     line_put(confirm_icon());
-    line_put(C_INK " The chart  ");
+    line_put(C_WHITE " The chart  ");
   } else if (page == SEALS_PAGE) {
     static const char *const kinds[] = {"Keystone", "Small", "Notable"};
     static const char *const states[] = {"Owned", "Open", "Locked"};
-    static const u8 rows[] = {62, 156, 112}; /* by design: keystone, small, notable */
+    static const u8 rows[] = {68, 156, 114}; /* by design: keystone, small, notable */
     for (u32 st = 0; st < 3; st++) {
       const s32 x = BX + 190 + (s32)st * 90;
-      line_put(C_FADED);
+      line_put(C_WHITE);
       line_put(states[st]);
-      line_print(x - (s32)(line_columns() * COLUMN) / 2, BY + 26);
+      line_print_shadow(x - (s32)(line_columns() * COLUMN) / 2, CY0 + 6);
       for (u32 d = 0; d < DESIGNS; d++) design_at(hud, x, BY + rows[d], d, st, 863);
     }
     for (u32 d = 0; d < DESIGNS; d++) {
-      line_put(C_FADED);
+      line_put(C_WHITE);
       line_put(kinds[d]);
-      line_put(" " C_INK);
+      line_put(" " C_GOLD);
       line_number(designs[d].count);
-      line_put(C_FADED " fills");
-      line_print(x0, BY + rows[d] - 7);
+      line_put(C_WHITE " fills");
+      line_print_shadow(x0, BY + rows[d] - 7);
     }
     line_put(confirm_icon());
-    line_put(C_INK " The chart  ");
+    line_put(C_WHITE " The chart  ");
   } else {
     /* The fill page: 2-pixel squares, 144 a row, each FILL_STEP a colour. */
     board_fills = drawn;
     static const u8 inks[4][3] = {{0x5a, 0x3a, 0x18}, {0xa0, 0x28, 0x1c}, {0x2a, 0x6a, 0xb0}, {0x64, 0x74, 0x3a}};
     for (u32 k = 0; k < test_fills; k++) {
       const u8 *c = inks[k / FILL_STEP % 4];
-      fill(hud, BX + 18 + (s32)(k % 144) * 3, BY + 30 + (s32)(k / 144) * 3, 2, 2, c[0], c[1], c[2], 0xff);
+      fill(hud, BX + 18 + (s32)(k % 144) * 3, CY0 + 6 + (s32)(k / 144) * 3, 2, 2, c[0], c[1], c[2], 0xff);
     }
-    line_put(C_HEAD);
+    line_put(C_GOLD);
     line_number(test_fills);
-    line_put(" fills" C_FADED " and the sheet's ");
+    line_put(" fills" C_MUTED " and the sheet's " C_WHITE);
     line_number(board_fills);
-    line_print(x0, PANEL_Y + 6);
-    line_put(I_TRIANGLE C_INK " ");
+    line_print_shadow(x0 + 2, PANEL_Y + 8);
+    line_put(I_TRIANGLE C_WHITE " ");
     line_number(FILL_STEP);
     line_put(" more  ");
   }
   line_put(back_icon());
-  line_put(C_INK " Leave");
-  line_print_right(RIGHT, BY + BH - 26);
+  line_put(C_WHITE " Leave");
+  line_print_shadow_right(RIGHT - 2, BY + BH - 22);
   restore(hud, printer);
 }
 

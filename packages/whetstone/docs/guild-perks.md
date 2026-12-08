@@ -3,41 +3,44 @@
 `guild.perks`: Guild Points, which the game otherwise only counts towards
 an award, buy perks that last. The Guild Hall Felyne keeps them: talking to
 her, she greets the hunter in her dialogue box ("× See the perks", "○
-Leave"; ○ and × swap on JP), then opens the tree, drawn as a sea chart: a
-parchment sheet in a stitched leather frame, ruled like the area map, with a
+Leave"; ○ and × swap on JP), then opens the tree, drawn as an azure sea chart
+framed underneath MHFU's crenellated card border (0x8001 window-border sprites),
+with translucent latitude/longitude lines, turquoise coastal shoals, and a
 compass in its corner. Each branch is a region of its own, apart from the
 others across open sea: its hub on an islet, its roads on islands round it,
-a keystone often on an islet of its own. The land has a style to suit it:
-parchment at the Guild Hall, meadow, jungle, swamp, desert, snow or volcanic
-rock for an area's island or a monster's home, a dusky red on the pact's;
-inland the islands carry hills, trees and rocks to suit
-their branch (huts on the Guild Hall's, a volcano on the bombs' islet), and
-waves and ships mark the sea, and the game's monster icons hide in it, faint
-off-beige. Perks are seals on them with the game's 16-pixel item icons, joined by
-dotted routes across the sea: red wax when owned, an inked ring when one can
-be bought (one it links from is owned), a faint ring otherwise. The Guild
-Hall at the root is the Guild's pennant, furled until the first perk is
-bought, when it unfurls; it stands on a round island of its own with the
-starter perks. A route from one region to another is drawn only where it
-leaves each island, not across the sea. Keystones are scalloped wax and the other perks
+a keystone often on an islet of its own. The land has a vibrant biome palette
+to suit it: sandstone at the Guild Hall, emerald meadow, deep jungle, marsh
+swamp, golden desert, glacial snow or charcoal volcanic rock for an area's
+island or a monster's home, crimson on the pact's; inland the islands carry
+hills, trees, huts, volcanoes and rocks to suit their branch, and cerulean
+waves and ships mark the sea. Perks are seals on them with the game's 16-pixel
+item icons, joined within each island by high-contrast dotted routes: crimson
+wax when owned, deep espresso ink when open to buy, muted slate-brown
+otherwise. The Guild Hall at the root is the Guild's pennant, furled until the
+first perk is bought, when it unfurls; it stands on a round island of its own
+with the starter perks. Keystones are scalloped wax and the other perks
 cushions, sized so the icon sits on the face. The analog stick moves the
 cursor freely, faster zoomed out; the perk under it is the chosen one, and let
 go, it glides onto that perk or one within a few pixels of it (out at sea
 there is no panel). The D-pad jumps to the nearest perk that way,
 one a route joins first, keeping to the chosen perk's region; past its last
 perk that way, off the coast, it goes on to the nearest region that way.
-SELECT lists the regions (Islands), each with how many of its perks are
-owned: × or ○ goes to the chosen one's hub, the chart centred on it, and the
-back button or SELECT closes the list. A region can start under fog (below). L zooms out and R back in, through full, half, a
-quarter and an eighth size, easing between them; zoomed out the chart is drawn
-plainer to stay within the fills a frame takes: from half size the land is its
-coast and land only, without marks, and the seals are rings round their icons,
-from a quarter the land is plain shapes and the seals dots. The chart glides on
-a spring as the cursor pushes at the box round the middle (or centres on it
-after a D-pad jump out of the box or a zoom; it speeds up and slows down,
-without overshooting), seals sliding in at the sheet's edge and their icons
-fading in. The chart runs on under the header and the panel, which are on
-paler paper it shows through; the panel names the chosen one, what it does and what it costs. × buys it, △ refunds one at the tree's
+SELECT lists the regions (Islands) in a notched window with a forest-green
+highlight, each with how many of its perks are owned: × or ○ goes to the chosen
+one's hub, the chart centred on it, and the back button or SELECT closes the
+list. A region can start under fog (below). L zooms out and R back in, through
+full, half, a quarter and an eighth size, easing between them; zoomed out the
+chart is drawn plainer to stay within the fills a frame takes: from half size
+the land is its shoal, coast and land only, without marks, and the seals are
+rings round their icons, from a quarter the land is plain shapes and the seals
+dots. The chart glides on a spring as the cursor pushes at the box round the
+middle (or centres on it after a D-pad jump out of the box or a zoom; it
+speeds up and slows down, without overshooting), seals keeping full opacity
+until they pass off screen beneath the card border. The header bar, chosen perk
+panel, Island List and Deposit Slip use MHFU's notched windows with
+drop-shadowed typography and native 0x8001 gold stars for Village gates; the
+panel names the chosen perk, what it does and what it costs. × buys it, △
+refunds one at the tree's
 edge (owned, and no owned perk links from it) for its price; ○ leaves. A
 perk's price is about half the Guild Points the quests its conditions take
 would pay (Low Rank quests pay about 140 to 960, High Rank 900 to 1,640, G
