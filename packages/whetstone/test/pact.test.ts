@@ -4023,3 +4023,13 @@ test("Solo benches a second Comrade too, and isn't offered without the unit mana
   none.cpu.setU32(UNITS, 0);
   for (let m = 1; m < 150; m++) assert.ok(!next(none, m, 1, "hunt").some(solo));
 });
+
+test("online quests skip pacts until multiplayer voting and shared effects exist", () => {
+  const q = quest();
+  q.setOnline(true);
+  assert.deepEqual(next(q, 1), []);
+  assert.deepEqual(q.windows(), []);
+  // Going back offline offers pacts again.
+  q.setOnline(false);
+  assert.equal(next(q, 2).length, 3);
+});

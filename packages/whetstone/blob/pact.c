@@ -100,6 +100,13 @@ extern const u32 rf_pact_cleared_fn[];
  */
 extern const u32 rf_pact_pause_fns[];
 /*
+ * Made per disc (src/patches/pact.ts, encodeOnlineState): the network state's
+ * global and its online word's offset (village-ghosts.c); 0s where they weren't
+ * found. Online quests skip pacts until multiplayer voting and shared effects
+ * are implemented.
+ */
+extern const u32 rf_pact_online_state[];
+/*
  * The pact is offered once the hunter has cleared the Guild's first urgent
  * quest (Hunter Rank 2) or the Village's (2 star), whichever comes first.
  */
@@ -1505,6 +1512,13 @@ static int unlocked(void) {
   return cleared(save, GATE_GUILD_URGENT) || cleared(save, GATE_VILLAGE_URGENT);
 }
 
+/* Whether the game is in an online Gathering Hall / multiplayer session. */
+static int is_online(void) {
+  if (!valid((const void *)rf_pact_online_state[0])) return 0;
+  u8 *net = *(u8 **)rf_pact_online_state[0];
+  return valid(net) && (*(u32 *)(net + rf_pact_online_state[1]) & 1) != 0;
+}
+
 /*
  * Solo: a Comrade's unit is in the unit manager's slot 1, or 2 too with the
  * Second Comrade perk (slots 0 to 3 are the hunters', online). The game
@@ -1558,8 +1572,8 @@ static void keep_home(void) {
 }
 
 static void new_quest(u8 *q, u8 *header) {
-  /* An endless hunt's pay is its own (endless.c). */
-  if (!unlocked() || (rf_endless_on && rf_endless_on())) {
+  /* An endless hunt's pay is its own (endless.c), and multiplayer has no shared pacts yet. */
+  if (!unlocked() || is_online() || (rf_endless_on && rf_endless_on())) {
     state = SKIPPED;
     return;
   }

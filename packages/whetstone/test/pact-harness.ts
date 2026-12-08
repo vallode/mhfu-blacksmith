@@ -6,6 +6,7 @@ import { HOOK, assembleHooks } from "../src/patches/game-hooks.js";
 import {
   encodeCapturable,
   encodeDrops,
+  encodeOnlineState,
   encodeOptionalFn,
   encodeMapAreas,
   encodePactPool,
@@ -173,9 +174,12 @@ export function quest(
     rf_pact_rapid_fire: encodeOptionalFn(rapidFound ? RAPID_FIRE : null),
     rf_pact_cleared_fn: encodeOptionalFn(cleared ? CLEARED_FN : null),
     rf_pact_pause_fns: encodePause(pause ? PAUSE_SITES : null),
+    rf_pact_online_state: encodeOnlineState({ net: 0x08a631a0, online: 0x100 }),
   });
   const cpu = new Cpu();
   cpu.write(BLOB, blob.image);
+  cpu.setU32(0x08a631a0, 0x09100000);
+  cpu.setU32(0x09100100, 0);
   const hooks = assembleHooks(HOOKS, BLOB, [
     { hook: HOOK.questFrame, target: HUD_UPDATE },
     { hook: HOOK.hud, target: GAUGES },
@@ -482,6 +486,8 @@ export function quest(
       cpu.setU32(EXTERNS.rf_pact_stage_lists + 2 * 8, stages);
       for (let k = 0; k < areas; k++) cpu.setU16(stages + k * 2, CAMP + k);
     },
+    /** Marks the game as online (1) or offline (0) for the next quest. */
+    setOnline: (on: boolean) => cpu.setU32(0x09100100, on ? 1 : 0),
     /** The quest is completed: the game rolls its rewards. */
     complete: () => cpu.call(hooks.stubs[3]!, [0x09a10000]),
     /** What the game gets: nothing while its input lock (`+0x17`) is set. */
