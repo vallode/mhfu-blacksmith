@@ -81,7 +81,7 @@ static void call(u8 *arg) {
 
 __attribute__((weak)) void rf_add_setting(const struct rf_setting *setting);
 
-static const char *const mode_names[MODES] = {"SHOWN", "HIDDEN"};
+static const char *const mode_names[MODES] = {"OFF", "ON"};
 static void set_mode(u32 choice) {
   struct rf_save_data *d = rf_save_data();
   if (!d || choice >= MODES) return;
@@ -89,7 +89,7 @@ static void set_mode(u32 choice) {
   d->helmet = (u8)(choice + 1);
 }
 static const struct rf_setting setting = {
-    "Helmet",
+    "Hide helmet",
     "Show or hide your helmet.\nIt's still worn: defense\nand skills stay. In a\nquest, it changes when\nyou're back in town.",
     mode_names,
     MODES,

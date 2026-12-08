@@ -16,8 +16,8 @@ __attribute__((weak)) void rf_pact_init(u32 reason, u8 *save);
 static int pact_on(void) { return rf_pact_init != 0; }
 static int pact_perk(u32 p) { return p >= PACT_FIRST && p < PACT_FIRST + PACT_PERKS; }
 static int pact_built(u32 p) { return pact_perk(p) && pact_on(); }
-/* Whether the chart shows perk `p`. */
-static int shown(u32 p) { return !pact_perk(p) || pact_on(); }
+/* Whether the pact's island lets the chart show perk `p` (perks.c's shown adds the fog). */
+static int pact_shown(u32 p) { return !pact_perk(p) || pact_on(); }
 
 /* A pact milestone's count, from the save (the design board makes its own up). */
 static int pact_progress(const gate_t *g, u32 *out) {

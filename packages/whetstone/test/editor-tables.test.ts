@@ -40,6 +40,21 @@ test("the editor changes only the values it's given", () => {
   assert.deepEqual(again.perks.slice(p + 1), readChart(chartSrc).perks.slice(p + 1));
 });
 
+test("the editor reads each region's fog reveal and writes a changed one", () => {
+  const chart = readChart(chartSrc);
+  const by = (name: string) => chart.regions.find((r) => r.name === name)!;
+  assert.equal(by("Guild Hall").reveal.kind, "G_NONE");
+  assert.equal(by("Guild Hall").perk, -1);
+  assert.deepEqual(by("Chart Room").reveal, { kind: "G_HR", n: 2, what: 0, label: null });
+  assert.equal(by("Tactician").perk, 2);
+  assert.equal(by("Bestiary").reveal.what, "CT_HUNTS");
+  by("Quest Rewards").reveal = { kind: "G_MILESTONE", n: 5, what: "CT_HUNTS", label: "Hunts" };
+  by("Quest Rewards").perk = 7;
+  by("Chart Room").reveal = { kind: "G_NONE", n: 0, what: 0, label: null };
+  const again = readChart(writeChart(chartSrc, chart));
+  assert.deepEqual(again.regions, chart.regions);
+});
+
 test("the editor reads pact.c's tables and writes them back", () => {
   const pact = readPact(pactSrc);
   assert.equal(pact.penalties[0]!.id, "HP_UP");

@@ -305,15 +305,15 @@ export function prepareBoxCombine(
 
 export const combineObjects = () => decodeObjects(COMBINE_OBJECTS);
 
-export const combineReport = ({ box }: Combine): Report => ({
+export const combineReport = ({ box }: Combine, confirm = "×"): Report => ({
   title: "Bulk combine",
   notes: box.why
     ? [
-        'In the item pouch\'s Combine, left and right pick how many to make at "Combine?", up to what the ingredients and the pouch allow; × on Yes combines them all at once.',
+        `In the item pouch's Combine, left and right pick how many to make at "Combine?", up to what the ingredients and the pouch allow; ${confirm} on Yes combines them all at once.`,
         `The Item Box's Combine makes one at a time: ${box.why}.`,
       ]
     : [
-        "In the item pouch's Combine and the Item Box's, left and right pick how many to make at \"Combine?\", up to what the ingredients and the pouch or box allow; × on Yes combines them all at once.",
+        `In the item pouch's Combine and the Item Box's, left and right pick how many to make at "Combine?", up to what the ingredients and the pouch or box allow; ${confirm} on Yes combines them all at once.`,
       ],
   lines: [],
   summary: `Bulk combine: pick how many to combine at once${box.why ? ` (not at the Item Box: ${box.why})` : ""}`,
@@ -326,6 +326,7 @@ export const bulkCombine: LoaderFeature = {
     const found = prepareCombine(game.eboot!, menus, game.lobbyTask);
     if (typeof found === "string") return found;
     const { externs, calls, box } = found;
+    const confirm = game.region === "jp" ? "○" : "×";
     return {
       externs,
       objects: combineObjects(),
@@ -333,7 +334,7 @@ export const bulkCombine: LoaderFeature = {
       patch: (edits) => {
         if (!box.why) box.patch(edits.overlay(game.lobbyTask));
       },
-      report: combineReport(found),
+      report: combineReport(found, confirm),
     };
   },
 };

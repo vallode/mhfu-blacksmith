@@ -361,7 +361,7 @@ static void set(u32 choice) {
 }
 static const struct rf_setting setting = {
     "Hunter silhouette",
-    "Your hunter shows faintly,\nin this colour, where a\nmonster or anything else\nsolid hides them.",
+    "Your hunter shows faintly,\nin this color, where a\nmonster or anything else\nsolid hides them.",
     names,
     CHOICES,
     chosen,
@@ -369,13 +369,13 @@ static const struct rf_setting setting = {
 };
 
 /* Left-handed's own row. */
-static const char *const hand_names[HANDS] = {"RIGHT", "LEFT"};
+static const char *const hand_names[HANDS] = {"OFF", "ON"};
 static void set_hand(u32 choice) {
   struct rf_save_data *d = rf_save_data();
   if (d && choice < HANDS) d->left_handed = (u8)(choice + 1);
 }
 static const struct rf_setting hand_setting = {
-    "Hunter hand",
+    "Left-handed",
     "Your hunter holds their\nweapon in the other hand:\nthe hunter is drawn\nmirrored in a quest.",
     hand_names,
     HANDS,

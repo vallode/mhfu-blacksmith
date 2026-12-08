@@ -200,6 +200,12 @@ static int gates_progress(const gate_t *g, u32 *out) {
     *out = hunt_count(g->what);
     return 1;
   }
+  if (g->what == CT_HUNTS) { /* every hunt the counters count */
+    u32 n = 0;
+    for (u32 k = CT_HUNT_BULLDROME; k <= CT_HUNT_UKANLOS; k++) n += hunt_count(k);
+    *out = n;
+    return 1;
+  }
   if (g->what == CT_CAPTURED) {
     *out = captured_all();
     return 1;
