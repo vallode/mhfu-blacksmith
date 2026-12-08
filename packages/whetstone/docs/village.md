@@ -315,7 +315,8 @@ original name.
 
 `village.peddlerStraps`: the straps of the Peddling Granny's backpack are a
 color for the stock she has (`blob/peddler-pack.c`,
-`src/patches/peddler-pack.ts`, the pad hook).
+`src/patches/peddler-pack.ts`, a call of hook 8 and the pad hook). The Felyne
+Granny, whose backpack comes from the same file, keeps the disc's straps.
 
 | Stock | Band   | Edges, stitches | Items | Only it sells (of her five)                      |
 | ----: | ------ | --------------- | ----: | ------------------------------------------------ |
@@ -348,8 +349,12 @@ What it found (EU addresses):
   alone. The disc's weave has three parts, the middle stitches
   (texel column 12), the red edge stitching and the teal band, and each stock has
   a color for each, every entry keeping its lightness and alpha.
-- The town draws from the file in place, so the blob writes the new pixels
-  and the stock's palette there.
+- Both grannies' model is that file, so it is left as it is. A person's setup
+  (0x09ADB550, one call for the town's people, 0x09ABB6E4) gives each their
+  own texture descriptors at `+0x74`, 8 GE command words an image, drawn from
+  the file in place. Their `+0x480` says who they are (the Peddling Granny 4,
+  the Felyne Granny 5) and `+0x1E8` which model file. The blob points the
+  Peddling Granny's backpack descriptor at its own pixels and palette.
 
 ## Stay in bed
 

@@ -238,7 +238,7 @@ const STANDALONE_FEATURES = {
   /** Before the camera. */
   first: [monsterHp, attackHitboxes],
   /** After it and the screen ratio. */
-  middle: [photoMode, lightSensitivity, colourBlind, peddlerPack],
+  middle: [photoMode, lightSensitivity, colourBlind],
   /** Last before the START menu entry. */
   last: [damageNumbers],
 } satisfies Record<string, readonly LoaderFeature[]>;
@@ -285,6 +285,7 @@ const MENU_FEATURES = {
     saveAnywhere,
     chefBubbles,
     merchantGear,
+    peddlerPack,
     bestiary,
     buttonIconsFeature,
   ],
@@ -777,6 +778,8 @@ export function applyMods(
       addCalls(chefBubbles);
       // merchant-gear.c knows its calls by their targets.
       addCalls(merchantGear);
+      // peddler-pack.c knows its call by its target.
+      addCalls(peddlerPack);
       addCalls(harvestAll);
       addCalls(bulkCombine);
       // weapon-tree.c knows its calls by their target.
