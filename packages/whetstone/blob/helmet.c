@@ -6,14 +6,15 @@
  * addresses below on each disc.
  *
  * The game builds the hunter's model a part at a time, asking for each
- * part's model ID; for the head, 0 is no helmet, and the game loads the
- * hunter's hair there instead (as it does with nothing on the head). In a
- * quest, the EBOOT's part loader asks model(players, n, part); in town,
- * lobby_task's builder asks saved_model(save, part), from the save. Parts
- * are numbered 0 the legs, 1 the face, 2 the head, 3 the chest, 4 the arms,
- * 5 the waist. Hook 8 takes both: the loader's call (rf_helmet_site) and the
- * town builder's (the rf_helmet_calls - 1 after it), and answers 0 for the
- * head while the helmet is hidden.
+ * part's model ID and whether the piece has a model at all; a head without
+ * one is no helmet, its ID the hunter's hairstyle. In a quest, the EBOOT's
+ * part loader asks model(players, n, part); in town, lobby_task's builder
+ * asks saved_model(save, part), from the save. Both, and the rest of the
+ * game, ask has_model(players, part, ...) too. Parts are numbered 0 the legs,
+ * 1 the face, 2 the head, 3 the chest, 4 the arms, 5 the waist. Hook 8 takes
+ * all three: the loader's call (rf_helmet_site), the town builder's (the
+ * rf_helmet_calls - 1 after it) and has_model()'s two after those. While the
+ * helmet is hidden, they answer for the head as with nothing on it.
  *
  * A change in the window takes effect when the hunter's model is next built.
  * In town (the village's START menu) the blob asks for that at once, with
@@ -25,6 +26,7 @@
 /* Found per disc (src/patches/helmet.ts). */
 extern const u8 rf_helmet_site[];    /* hook 8's site of the part loader's model() call */
 extern const u8 rf_helmet_calls[];   /* a count: that call and the town builder's saved_model() calls after it */
+/* has_model()'s HAS_MODEL_CALLS calls come after those. */
 extern const u8 rf_helmet_reload[];  /* reload(queue): rebuild the hunter from the save */
 extern u8 *const rf_helmet_queue[];  /* 8 requests of 0x84 bytes, each 0 while free */
 /* A constant, not an address: the disc's default, shown 0 or hidden 1, + 1 (an extern's address is never 0). */
@@ -34,6 +36,11 @@ extern const u8 rf_helmet_mode[];
 #define HEAD 2  /* model()'s parts: 0 legs, 1 face, 2 head, 3 chest, 4 arms, 5 waist */
 #define QUEUE_SLOTS 8
 #define QUEUE_SLOT 0x84
+#define HAS_MODEL_CALLS 2
+/* The hairstyle: in players' record of hunter n (model()), and in the save's character (saved_model()). */
+#define PLAYER_BYTES 0x6c
+#define PLAYER_HAIR (0x30 + 20)
+#define SAVED_HAIR (0x4a0 + 23)
 
 /* Shown 0 or hidden 1: as chosen in game (kept in Whetstone's save data), else the disc's. */
 static u32 hidden(void) {
@@ -57,11 +64,17 @@ static int room(void) {
 static void call(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
   const u32 k = m->site - (u32)rf_helmet_site;
-  if (k < (u32)rf_helmet_calls) {
-    /* model(players, n, part), then saved_model(save, part) */
+  if (k < (u32)rf_helmet_calls + HAS_MODEL_CALLS) {
+    /* model(players, n, part), then saved_model(save, part) and has_model(players, part, ...) */
     const u32 part = k ? m->args[1] : m->args[2];
     if (part == HEAD && hidden()) {
-      m->result = 0;
+      const u8 *from = (const u8 *)m->args[0];
+      if (!k)
+        m->result = from[m->args[1] * PLAYER_BYTES + PLAYER_HAIR];
+      else if (k < (u32)rf_helmet_calls)
+        m->result = from[SAVED_HAIR];
+      else
+        m->result = 0;
       m->handled = 1;
     }
     return;
