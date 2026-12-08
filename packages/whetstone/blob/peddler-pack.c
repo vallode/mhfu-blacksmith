@@ -10,7 +10,8 @@
  * their own, and the stock's palette.
  *
  * Hooks: the menu hook's call of a person's model setup, setup(models, npc,
- * model), and the pad hook, once a frame, as the stock changes with a rest.
+ * model), and the pad hook, once a frame, as the stock changes with a quest or a
+ * rest.
  */
 #include "rf.h"
 
@@ -24,10 +25,8 @@ extern u8 *const rf_peddler_save[]; /* the global holding the save */
 
 /* Made per disc. */
 extern const struct {
-  u16 file;    /* her model's file in DATA.BIN */
-  u16 stock;   /* where the save keeps which stock she has */
-  u32 palette; /* the backpack's palette, from the file's textures */
-  u32 pixels;  /* and its pixels */
+  u32 stock;  /* where the save keeps which stock she has */
+  u32 pixels; /* the backpack's pixels, from the file's textures */
   u32 texels[PIXEL_WORDS];
   u16 colours[STOCKS][COLOURS];
 } rf_peddler_pack;

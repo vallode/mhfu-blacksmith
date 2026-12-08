@@ -28,7 +28,7 @@ import type { GameData } from "../game/load.js";
 import type { LoaderFeature } from "../mods.js";
 import type { Report } from "../report.js";
 import type { HookCall } from "./game-hooks.js";
-import { jalTo, jumpTarget, op } from "./mips.js";
+import { jumpTarget, op } from "./mips.js";
 
 /**
  * The stocks' strap weaves, as 0xRRGGBB, in the shop's order. The disc's strap
@@ -106,8 +106,7 @@ export function findPeddler(
       op(call) === 3 &&
       word(at + 8) === ((npc << 21) | 0x2821) >>> 0
     ) {
-      const setup = jumpTarget(call, base + at + 4);
-      if (call === jalTo(setup)) setups.push({ setup, call: base + at + 4 });
+      setups.push({ setup: jumpTarget(call, base + at + 4), call: base + at + 4 });
     }
   }
   if (files.length !== 1 || stocks.length !== 1 || setups.length !== 1) return null;
@@ -238,10 +237,10 @@ export function tintEntries(
 }
 
 /**
- * `rf_peddler_pack`: u16 file, u16 stock, u32 palette, u32 pixels, then the
- * backpack's pixels (swizzled, as the file has them) and the five palettes.
+ * `rf_peddler_pack`: u32 stock, u32 pixels, then the backpack's pixels
+ * (swizzled, as the file has them) and the five palettes.
  */
-export function peddlerData(model: Buffer, file: number, stock: number): Buffer | null {
+export function peddlerData(model: Buffer, stock: number): Buffer | null {
   const textures = readPac(model)[TEXTURES_ENTRY]?.data;
   const image = textures && locateIndexedImage(textures, BACKPACK_IMAGE);
   if (!textures || !image || image.paletteFormat !== RGBA5551) return null;
@@ -249,11 +248,9 @@ export function peddlerData(model: Buffer, file: number, stock: number): Buffer 
   const palette = Buffer.from(textures.subarray(image.palette, image.palette + COLOURS * 2));
   const pixels = unswizzle(textures.subarray(image.pixels, image.pixels + SIZE * SIZE), SIZE, SIZE);
   const straps = splitStraps(pixels, palette);
-  const header = Buffer.alloc(12);
-  header.writeUInt16LE(file, 0);
-  header.writeUInt16LE(stock, 2);
-  header.writeUInt32LE(image.palette, 4);
-  header.writeUInt32LE(image.pixels, 8);
+  const header = Buffer.alloc(8);
+  header.writeUInt32LE(stock, 0);
+  header.writeUInt32LE(image.pixels, 4);
   return Buffer.concat([
     header,
     swizzle(pixels, SIZE, SIZE),
@@ -267,7 +264,7 @@ export function preparePeddlerPack(
   const { reader, loadBase } = game.lobbyTask.ovl;
   const found = findPeddler(reader.buf, loadBase);
   if (!found || found.file >= game.dataBin.fileCount) return MISMATCH;
-  const data = peddlerData(game.dataBin.read(found.file), found.file, found.stock);
+  const data = peddlerData(game.dataBin.read(found.file), found.stock);
   if (!data) return MISMATCH;
   return {
     externs: { rf_peddler_setup: found.setup, rf_peddler_save: found.save },
