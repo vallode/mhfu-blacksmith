@@ -161,6 +161,8 @@ struct rf_save_data {
   u8 button_icons;
   /* Mithridatism (perks-mithridatism.c): 1 once owned. Its place in the chart is past perks' bits */
   u8 mithridatism;
+  /* Harvest all (harvest.c): the last seed planted in each field plot, to replant from the box */
+  u16 farm_seeds[3];
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /*

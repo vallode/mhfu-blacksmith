@@ -206,6 +206,51 @@ export function prepareCombine(
   };
 }
 
+const only = (found: number[]) => (found.length === 1 ? found[0]! : 0);
+
+function overlayScanner(lobbyTask: LoadedOverlay) {
+  const { reader, loadBase: base } = lobbyTask.ovl;
+  const code = reader.buf;
+  const end = base + (code.length & ~3);
+  const at = (vaddr: number) =>
+    vaddr >= base && vaddr + 4 <= end ? code.readUInt32LE(vaddr - base) : 0;
+  const calls = (match: (pc: number) => boolean) => {
+    const found: number[] = [];
+    for (let pc = base; pc < end; pc += 4) if (op(at(pc)) === 3 && match(pc)) found.push(pc);
+    return found;
+  };
+  return { base, end, at, calls };
+}
+
+/**
+ * The Item Box's stock helpers (`take(0, item, amount, slot)` and
+ * `count(0, item)`), and the Combine calls that reference them in `lobby_task`.
+ */
+export function findBoxStock(
+  lobbyTask: LoadedOverlay,
+  combine?: number,
+): { site: number; counted: number; take: number; count: number } | null {
+  const { at, calls } = overlayScanner(lobbyTask);
+
+  const site = only(
+    calls(
+      (pc) =>
+        (combine == null || jumpTarget(at(pc), pc) === combine) &&
+        at(pc - 4) === BOX_AMOUNT &&
+        at(pc + 4) === BOX_COMBINE_SLOT,
+    ),
+  );
+  const counted = only(calls((pc) => at(pc + 4) === BOX_COUNT_SLOT));
+  if (!site || !counted) return null;
+
+  let take = 0;
+  for (let pc = site + 8; pc < site + BOX_TAKE_WORDS * 4 && !take; pc += 4) {
+    if (op(at(pc)) === 3 && at(pc + 4) === BOX_TAKE_SLOT) take = jumpTarget(at(pc), pc);
+  }
+  if (!take) return null;
+  return { site, counted, take, count: jumpTarget(at(counted), counted) };
+}
+
 /**
  * The Item Box's Combine in `lobby_task`: its calls and the box's functions.
  * Where it doesn't match it has no calls, and the pouch's goes in without it.
@@ -229,17 +274,10 @@ export function prepareBoxCombine(
     patch: () => {},
   };
   if (typeof boxCalls === "string") return { ...out, why: boxCalls };
-  const { reader, loadBase: base } = lobbyTask.ovl;
-  const code = reader.buf;
-  const end = base + (code.length & ~3);
-  const at = (vaddr: number) =>
-    vaddr >= base && vaddr + 4 <= end ? code.readUInt32LE(vaddr - base) : 0;
-  const calls = (match: (pc: number) => boolean) => {
-    const found: number[] = [];
-    for (let pc = base; pc < end; pc += 4) if (op(at(pc)) === 3 && match(pc)) found.push(pc);
-    return found;
-  };
-  const only = (found: number[]) => (found.length === 1 ? found[0]! : 0);
+  const stock = findBoxStock(lobbyTask, combine);
+  if (!stock) return out;
+  const { site, take, count } = stock;
+  const { base, end, at, calls } = overlayScanner(lobbyTask);
   /** The one call of the function `pc` is in. */
   const callOf = (pc: number) => {
     let start = pc;
@@ -247,24 +285,10 @@ export function prepareBoxCombine(
     return { start, call: only(calls((c) => jumpTarget(at(c), c) === start)) };
   };
 
-  const site = only(
-    calls(
-      (pc) =>
-        jumpTarget(at(pc), pc) === combine &&
-        at(pc - 4) === BOX_AMOUNT &&
-        at(pc + 4) === BOX_COMBINE_SLOT,
-    ),
-  );
-  const counted = only(calls((pc) => at(pc + 4) === BOX_COUNT_SLOT));
-  if (!site || !counted) return out;
   const run = callOf(site);
-  const draw = callOf(counted);
+  const draw = callOf(stock.counted);
   if (!run.call || !draw.call || run.start === draw.start) return out;
 
-  let take = 0;
-  for (let pc = site + 8; pc < site + BOX_TAKE_WORDS * 4 && !take; pc += 4) {
-    if (op(at(pc)) === 3 && at(pc + 4) === BOX_TAKE_SLOT) take = jumpTarget(at(pc), pc);
-  }
   let room = 0;
   for (let pc = run.start; pc < run.start + BOX_RUN_WORDS * 4 && !room; pc += 4) {
     if (at(pc) === BOX_ROOM_ARG && op(at(pc + 4)) === 3) room = jumpTarget(at(pc + 4), pc + 4);
@@ -280,13 +304,13 @@ export function prepareBoxCombine(
     }
   }
   const drawnOne = only(drawnOnes);
-  if (!take || !room || !drawnOne) return out;
+  if (!room || !drawnOne) return out;
   return {
     externs: {
       rf_add_to_box: boxCalls.rf_add_to_box!,
       rf_box_take: take,
       rf_box_room: room,
-      rf_box_count: jumpTarget(at(counted), counted),
+      rf_box_count: count,
     },
     calls: [
       {
