@@ -64,6 +64,7 @@ import { prepareVitals, VITALS_OFF } from "./perks-vitals.js";
 import { prepareTacticianGear } from "./perks-tactician-gear.js";
 import { prepareMotion } from "./perks-motion.js";
 import { prepareStarter } from "./perks-starter.js";
+import { prepareStun } from "./perks-stun.js";
 import { prepareApothecary } from "./perks-apothecary.js";
 import { BARE_ISLE_OFF, prepareBareIsle } from "./perks-bare-isle.js";
 import {
@@ -516,6 +517,10 @@ export function preparePerks(
     Object.assign(externs, mithridatism.externs);
   }
 
+  // Thick Skull and Iron Skull: the stun it takes to get dizzy.
+  const stun = prepareStun(gameTask);
+  if (typeof stun === "string") notes.push(`Thick Skull and Iron Skull aren't in: ${stun}.`);
+
   // Weighted Knives, Remote Detonation and Quick Trapper.
   const gear = prepareTacticianGear(vanillaEboot, gameTask, gameSub, hasSkill, segment);
   const tacticianGear = typeof gear === "string" ? [] : gear.calls;
@@ -653,6 +658,7 @@ export function preparePerks(
       ...carvesData,
       ...fortuneData,
       ...toolsData,
+      ...(typeof stun === "string" ? {} : stun.data),
       ...(typeof motion === "string" ? {} : motion.data),
       ...felyneData,
     },

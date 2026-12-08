@@ -178,6 +178,9 @@ struct rf_save_data {
   u8 farm_fert[3];
   u8 farm_levels[3];
   u8 farm_held;
+  /* Thick Skull and Iron Skull (perks-stun.c): bit 0 and bit 1. Their places in the chart are
+   * past `perks`' bits */
+  u8 stun_perks;
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /*
