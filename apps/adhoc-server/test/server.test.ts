@@ -93,3 +93,25 @@ test("two stock clients over TCP: joined, told of each other, a datagram relayed
     await server.close();
   }
 });
+
+test("the status page counts hunters by place, and says nothing else", async () => {
+  const server = await startServer({
+    host: "127.0.0.1",
+    ctlPort: 0,
+    poPort: 0,
+    statsHost: "127.0.0.1",
+    statusPort: 0,
+    flushMs: 0,
+  });
+  const players = [await player(server, 1), await player(server, 2)];
+  const url = `http://127.0.0.1:${server.statusPort}`;
+  const res = await fetch(`${url}/status`);
+  assert.deepEqual(await res.json(), { hunters: 2, village: 2, halls: [] });
+  assert.equal((await fetch(`${url}/stats`)).status, 404);
+  assert.equal((await fetch(`${url}/status`, { method: "POST" })).status, 404);
+  for (const p of players) {
+    p.ctl.destroy();
+    p.po.destroy();
+  }
+  await server.close();
+});
