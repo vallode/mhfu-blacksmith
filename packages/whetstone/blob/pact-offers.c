@@ -340,9 +340,19 @@ static void keep_home(void) {
   }
 }
 
+/*
+ * A delivery of what the supply box holds (the gathering quests' Paw Pass
+ * Ticket, Treasure Hunting's Limited Paw Pass): turned in at once, it would
+ * pay a pact for nothing.
+ */
+static int has_ticket(u8 *header) {
+  const u32 target = *(u16 *)(header + H_TARGET_ID);
+  return *(u32 *)(header + H_GOALS) == GOAL_DELIVERY_FILE && in_supplies(header, target);
+}
+
 static void new_quest(u8 *q, u8 *header) {
   /* An endless hunt's pay is its own (endless.c), and multiplayer has no shared pacts yet. */
-  if (!unlocked() || is_online() || (rf_endless_on && rf_endless_on())) {
+  if (!unlocked() || is_online() || (rf_endless_on && rf_endless_on()) || has_ticket(header)) {
     state = SKIPPED;
     return;
   }
@@ -387,7 +397,8 @@ static void new_quest(u8 *q, u8 *header) {
   if (comrade_along()) kinds |= NEEDS_COMRADE;
   rewards_main = main_table(q);
   const u32 draws = rewards_main ? rewards_main[TABLE_DRAWS] : MAX_DRAWS;
-  room = draws < MAX_DRAWS ? (u8)(MAX_DRAWS - draws) : 0;
+  /* None on a gathering quest, which pays for what was gathered. */
+  room = !gathering && draws < MAX_DRAWS ? (u8)(MAX_DRAWS - draws) : 0;
   /* Rarely, a jackpot that fits the quest: then nothing it holds already or overrides. */
   u32 rare = 0, leaves_out = 0;
   if ((kinds & NEEDS_FIELD) && !random(jackpot_odds())) {

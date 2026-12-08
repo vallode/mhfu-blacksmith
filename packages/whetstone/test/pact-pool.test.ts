@@ -292,7 +292,7 @@ test("a gathering quest pays what its points give and pieces made from it, seldo
       const list = offers(q.frame());
       assert.equal(list.length, 3);
       for (const o of list.filter((o) => !JACKPOT.test(o.penalty))) {
-        const what = o.reward.match(/^(Monster|Iron|Earth|Far)/)?.[1];
+        const what = o.reward.match(/^(Monster|Iron|Earth|Far|Quest rewards)/)?.[1];
         if (what) seen[what] = (seen[what] ?? 0) + 1;
       }
     }
@@ -301,7 +301,9 @@ test("a gathering quest pays what its points give and pieces made from it, seldo
   const gathering = count(2);
   const own = gathering.Iron! + gathering.Earth!;
   assert.ok(gathering.Monster! > 0 && gathering.Monster! * 5 < own, JSON.stringify(gathering));
+  assert.equal(gathering["Quest rewards"], undefined, "no extra draws on a gathering quest");
   const hunt = count(4);
+  assert.ok(hunt["Quest rewards"]! > 0, "a hunt offers them");
   assert.ok(hunt.Monster! > 5 * (hunt.Iron ?? 0), JSON.stringify(hunt));
   assert.equal(hunt.Earth, undefined, "a hunt's items are its monster's");
 });

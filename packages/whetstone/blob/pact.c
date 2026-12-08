@@ -196,6 +196,7 @@ __attribute__((weak)) extern const u8 rf_spawn_record[];
 #define H_STARS 0x66
 #define H_TYPE 0x4c /* 2: a delivery */
 #define H_GOALS 0x6c /* two of { u32 flags, u16 id, u16 count } */
+#define GOAL_DELIVERY_FILE 2 /* the file's flags for a delivery */
 #define GOAL_CAPTURE 0x100 /* a goal a kill fails (quest-goals.ts) */
 #define H_STRINGS 0x60 /* LangPTRs: 7 offsets of StringPTRs blocks (src/game/quest-text.ts) */
 #define H_TARGET_ID 0x70
@@ -211,7 +212,6 @@ __attribute__((weak)) extern const u8 rf_spawn_record[];
 #define OBJECTIVE_MONSTER 1
 #define H_SPAWN 0x45 /* where the hunter starts: 0 Base Camp (quest-fields.ts) */
 #define SPAWN_BASE_CAMP 0
-#define TREASURE 16 /* Treasure Hunting: its tools and Limited Paw Pass come in the supply box */
 
 /* The main reward table, which the reward screen draws from `draws` times (at most 9). */
 #define TABLE_MAIN 0x8000
@@ -385,8 +385,7 @@ enum {
 #define JACKPOTS (PENALTIES - FIRST_JACKPOT)
 /* What a penalty needs of the quest to mean anything. */
 #define NEEDS_LARGE 1    /* a large monster */
-#define NEEDS_DELIVERY 2 /* an item to deliver, other than a Paw Pass Ticket from the box */
-#define NEEDS_TIME 4     /* not a quest won by surviving until time over */
+#define NEEDS_DELIVERY 2 /* an item to deliver */
 #define NEEDS_CAPTURE 8  /* large monsters, every one of which can be captured */
 #define NEEDS_BLADE 16   /* a Blademaster: the hunter's weapon has sharpness above red */
 #define NEEDS_TOP 32     /* its best colour is at least 1/DULL_SHARE of the bar */
@@ -435,9 +434,9 @@ static const struct {
     {"Monsters' attack +30%", 1, 1, NEEDS_LARGE},
     {"Monsters' attack +60%", 2, 1, NEEDS_LARGE},
     {"Monsters' attack +100%", 3, 1, NEEDS_LARGE},
-    {"Half the time", 2, 2, NEEDS_TIME},
+    {"Half the time", 2, 2, 0},
     {"One cart: a faint fails", 3, 3, 0},
-    {"No supply box", 1, 4, NEEDS_SUPPLIES | NEEDS_TIME},
+    {"No supply box", 1, 4, NEEDS_SUPPLIES},
     {"Frail: health capped at 50", 2, 5, 0},
     {"Weary: stamina capped at half", 1, 6, 0},
     {"Dull blade: a color lower", 2, 9, NEEDS_BLADE | NEEDS_TOP},

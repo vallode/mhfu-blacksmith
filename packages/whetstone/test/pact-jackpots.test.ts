@@ -49,7 +49,7 @@ test("a jackpot: rarely, on a hunt, the last pact, each leaving out what it alre
   // About one window in 10, and each of the five comes up.
   assert.ok(windows > 90 && windows < 220, `${windows} of 1499`);
   assert.deepEqual([...seen].sort(), ["Bleeding", "Capture", "Exhausted", "Glass", "Lost"]);
-  for (const kind of ["gathering", "delivery"] as const) {
+  for (const kind of ["delivery"] as const) {
     for (let n = 1; n < 300; n++) {
       assert.ok(
         !next(q, 2000 + n, 1, kind).some(jackpot),

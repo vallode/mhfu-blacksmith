@@ -83,7 +83,7 @@ test("Fate's Favour: a jackpot in every hunt's window; Lucky Star one in 8, Four
   const fate = perked(PERK.fate);
   for (let n = 1; n < 200; n++) assert.ok(jackpot(next(fate, n)[2]!), "the last pact");
   for (let n = 1; n < 100; n++)
-    assert.ok(!next(fate, 1000 + n, 1, "gathering").some(jackpot), "a hunt's only");
+    assert.ok(!next(fate, 1000 + n, 1, "delivery").some(jackpot), "a hunt's only");
   // About 62 and 83 windows of 500 (50 without either).
   for (const [mask, low, high] of [
     [PERK.lucky, 42, 85],
@@ -249,7 +249,7 @@ test("Second Look on a gunner's gathering quest: the same penalty with another r
   const q = perked(PERK.look);
   let changed = 0;
   for (let n = 1; n < 100; n++) {
-    q.setUpQuest(90000 + n, 1, "gathering");
+    q.setUpQuest(90000 + n, 1, "delivery");
     // Its reward table gives the pool's three ores, so each card has an item it could pay.
     q.cpu.setU32(HEADER + 0x0c, 0x680);
     q.cpu.load(HEADER + 0x680, [0x0003_8000, 0x6a0, 0x0000_ffff]);

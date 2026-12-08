@@ -28,9 +28,9 @@ type Point = { left: number };
 
 const HAND = (left: number): Point => ({ left });
 
-/** A gathering quest (the Paw Pass in the box) on map 11, its area 1 holding `points`. */
+/** A delivery on map 11, its area 1 holding `points`. */
 function gatheringQuest(q: Quest, n: number, points: Point[]) {
-  q.setUpQuest(90000 + n, 1, "gathering");
+  q.setUpQuest(90000 + n, 1, "delivery");
   q.cpu.setU8(HEADER + 0x68, 11);
   q.cpu.setU32(HEADER + 0x1c, 0x200);
   q.cpu.setU32(HEADER + 0x24, 0x380);

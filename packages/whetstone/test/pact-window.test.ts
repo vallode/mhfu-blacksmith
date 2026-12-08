@@ -167,46 +167,19 @@ test("no HRP, and no two pacts in a window give the same thing", () => {
   assert.ok(ores > 50, "it does come up");
 });
 
-test("a gathering quest offers no monster, delivery or time penalties", () => {
+test("a quest won by turning in the box's ticket offers no pacts", () => {
   const q = quest();
-  const seen = new Set<string>();
-  for (let n = 1; n < 200; n++) {
-    for (const o of next(q, n, 1, "gathering")) seen.add(o.penalty);
-  }
-  assert.deepEqual([...seen].sort(), [
-    "Frail: health capped at 50",
-    "No combines: only what's crafted",
-    "One cart: a faint fails",
-    "Weary: stamina capped at half",
-  ]);
-});
-
-test("a treasure hunt keeps its supply box; half the time is a penalty there", () => {
-  const q = quest();
-  const seen = new Set<string>();
-  for (let n = 1; n < 200; n++) {
+  for (let n = 1; n < 20; n++) {
+    assert.deepEqual(next(q, n, 1, "ticket"), []);
+    // Treasure Hunting: type 16, with its Limited Paw Pass (928) in the box.
     q.setUpQuest(90000 + n);
-    // Type 16, with a large monster: deliver 1 Limited Paw Pass (928), in the box after 2× 100.
     q.cpu.setU8(HEADER + 0x4c, 16);
-    q.cpu.load(HEADER + 0x70, [928 | (1 << 16)]);
+    q.cpu.load(HEADER + 0x6c, [2, 928 | (1 << 16)]);
     q.cpu.load(HEADER + 0x700, [0x0002_0064, 0x0001_03a0, 0x01f4_0000]);
     q.settle();
-    for (const o of offers(q.frame())) seen.add(o.penalty);
+    assert.deepEqual(offers(q.frame()), []);
   }
-  assert.ok(seen.has("Half the time"));
-  for (const p of seen) assert.doesNotMatch(p, /^(No supply box|Deliver)/);
-});
-
-test("a gathering quest's cards are three penalties even where little can be paid", () => {
-  const q = quest();
-  for (let n = 1; n < 300; n++) {
-    q.setUpQuest(90000 + n, 1, "gathering");
-    // The main table draws 8 times: room for one more draw only.
-    q.cpu.load(TABLES, [0x0800_8000, 0x7a0, 0x0000_ffff]);
-    q.settle();
-    const list = offers(q.frame()).map((o) => o.penalty);
-    assert.equal(new Set(list).size, 3, list.join(", "));
-  }
+  assert.equal(next(q, 100, 1, "delivery").length, 3, "a delivery of what's gathered does");
 });
 
 test("the window waits for the quest to settle, and for its file", () => {

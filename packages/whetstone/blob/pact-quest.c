@@ -248,8 +248,7 @@ static int sneakable(u8 *header, u32 kinds) {
 }
 /*
  * The supply box's key items, which No supply box leaves: the quest's item
- * objectives, the Paw Passes, and the siege weapons' shot. (A delivery whose
- * item is in the box is a gathering quest, which No supply box isn't for.)
+ * objectives, the Paw Passes, and the siege weapons' shot.
  */
 #define PAW_PASS 927
 #define LIMITED_PAW_PASS 928
@@ -388,20 +387,16 @@ static void pouch_shots(u32 *halvable, u32 *spread) {
 
 static u32 rank_band(u8 *header);
 static u32 kinds_of(u8 *header) {
-  u32 k = NEEDS_TIME;
+  u32 k = 0;
   /* Low Rank only: later ranks bring their own loadout, and the box costs them next to nothing. */
-  if (header[H_TYPE] != TREASURE && !rank_band(header) && has_supplies(header)) k |= NEEDS_SUPPLIES;
+  if (!rank_band(header) && has_supplies(header)) k |= NEEDS_SUPPLIES;
   if (has_large(header)) k |= NEEDS_LARGE;
   if ((k & NEEDS_LARGE) && all_capturable(header)) k |= NEEDS_CAPTURE;
   if ((k & NEEDS_LARGE) && has_enrager(header)) k |= NEEDS_RAGE;
   u16 camp;
   /* Two areas are a camp and an arena: nowhere to follow to. */
   if (has_follower(header) && map_areas(&camp) > 2) k |= NEEDS_ROAM;
-  if (header[H_TYPE] == DELIVERY && *(u16 *)(header + H_TARGET_NUM)) {
-    /* The gathering quests' Paw Pass Ticket comes in the box; they're won by time over too. */
-    if (in_supplies(header, *(u16 *)(header + H_TARGET_ID))) k &= ~NEEDS_TIME;
-    else k |= NEEDS_DELIVERY;
-  }
+  if (header[H_TYPE] == DELIVERY && *(u16 *)(header + H_TARGET_NUM)) k |= NEEDS_DELIVERY;
   if ((k & NEEDS_ROAM) && header[H_SPAWN] == SPAWN_BASE_CAMP && sneakable(header, k)) k |= NEEDS_SNEAK;
   /* The gathering pacts (tie_gathered has read the points). */
   if (points) {
