@@ -1833,10 +1833,11 @@ test("left and right go along the cards, round the ends; from the foot, to the e
   assert.equal(lifted(), 1);
   q.press(B.down);
   q.press(B.right);
-  assert.equal(lifted(), 0);
-  q.press(B.up);
+  assert.equal(lifted(), -1, "right stays on the foot");
   q.press(B.left);
-  assert.equal(lifted(), 2);
+  assert.equal(lifted(), -1, "and so does left");
+  q.press(B.up);
+  assert.equal(lifted(), 1);
 });
 
 test("sealing: the rest fall away, a gleam crosses each taken card in turn, the clock held, then it fades", () => {

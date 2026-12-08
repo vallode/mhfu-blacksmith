@@ -3739,13 +3739,10 @@ static void pad(u8 *ctrl) {
       }
       sound(SOUND_MOVE);
     }
-    /* Left and right go along the cards, round from one end to the other; from the foot, to the end they face. */
-    if (pressed & B_LEFT) {
-      cursor = cursor && cursor < OFFERS ? cursor - 1 : OFFERS - 1;
-      sound(SOUND_MOVE);
-    }
-    if (pressed & B_RIGHT) {
-      cursor = cursor < OFFERS - 1 ? cursor + 1 : 0;
+    /* Left and right go along the cards, round from one end to the other; the foot is a row of its own. */
+    if ((pressed & (B_LEFT | B_RIGHT)) && cursor < OFFERS) {
+      if (pressed & B_LEFT) cursor = cursor ? cursor - 1 : OFFERS - 1;
+      if (pressed & B_RIGHT) cursor = cursor < OFFERS - 1 ? cursor + 1 : 0;
       sound(SOUND_MOVE);
     }
     /* □ draws the card again (Second Look); R changes its reward (Your Terms). */
