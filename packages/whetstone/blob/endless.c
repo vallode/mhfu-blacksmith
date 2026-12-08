@@ -300,8 +300,8 @@ static void stamp(u8 *rec, u32 k) {
   rec[R_SMALL] = s->small;
 }
 
-/* One block of the six strings every language slot points at. */
-static void write_text(u8 *quest, u32 at) {
+/* One block of the six strings every language slot points at: where it all ends. */
+static u32 write_text(u8 *quest, u32 at) {
   const u8 *text = rf_endless_data + data()->text_off;
   u32 ptrs[6];
   u32 p = at;
@@ -316,6 +316,7 @@ static void write_text(u8 *quest, u32 at) {
   const u32 langs = p;
   for (u32 k = 0; k < 7; k++, p += 4) put32(quest + p, block);
   put32(quest + F_STRINGS, langs);
+  return p;
 }
 
 #define WAVES 5
@@ -334,12 +335,12 @@ static void patch(u8 *quest) {
   put16(quest + F_TARGET, first->em);
   if (get32(quest + F_GOAL) & 1) put16(quest + F_GOAL + 4, first->em);
 
-  write_text(quest, (d->template_size + 3) & ~3u);
+  /* The species list goes after the text: JP templates' text has no room for it too. */
+  const u32 list = write_text(quest, (d->template_size + 3) & ~3u);
   /* The waves: the first monster, then the largest by model and by sounds, then two more. */
   u8 wave[WAVES] = {run.first, d->pads[0], d->pads[1], run.next, run.first};
   const u32 tables = d->waves_off;
-  const u32 list = tables + (WAVES + 1) * 16;
-  const u32 records = list + LIST_BYTES;
+  const u32 records = tables + (WAVES + 1) * 16;
   /*
    * Every wave names the first monster alone: the game sets up sounds for the
    * species the lists name, and later monsters' load into its room. A list
