@@ -1,9 +1,4 @@
-/**
- * What the Hunter's Pact's tests (`pact-*.test.ts`) and the editor's simulator
- * (`scripts/editor/simulate.ts`) share: the EU addresses, a test pool, and
- * `quest`, which runs the blob, the hooks and a quest in a CPU; and the
- * helpers that open, read and seal the pact window.
- */
+/** The pact's blob run on the test CPU with a quest round it: pact.test.ts's, and the editor's simulator's. */
 import assert from "node:assert/strict";
 import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
 import { linkBlob } from "../src/blob/link.js";
@@ -28,29 +23,17 @@ import { encodePartBreaks, type PartBreak } from "../src/game/part-breaks.js";
 import { Cpu } from "./mips-cpu.js";
 
 export const BLOB = 0x09d65500;
-
 export const HOOKS = 0x08901d38;
-
 export const HUD_UPDATE = 0x0883f270;
-
 export const GAUGES = 0x088405e4;
-
 export const CTRL_READ = 0x0890e120;
-
 export const REWARD_ROLL = 0x0886f894;
-
 export const CTRL = 0x09fffe00;
-
 export const HUD = 0x09a04ba0;
-
 export const QUEST = HUD + 0x1220;
-
 export const HEADER = 0x08a5c440;
-
 export const HUNTER = 0x090b3440;
-
 export const MANAGER = 0x09c10f20;
-
 /** The global holding the unit manager, its slot 1 (+0x10) the Comrade's unit, and a test unit. */
 export const UNITS = 0x08a70100;
 export const UNIT_MANAGER = 0x09c20000;
@@ -62,25 +45,16 @@ const MENU_CALL = 0x09c40000;
 const MENU_CALL_BYTES = 0x38;
 /** A test map's Base Camp, its first area. */
 export const CAMP = 21;
-
 export const PAD = 0x08b206dc;
-
 export const TABLES = HEADER + 0x780;
-
 export const PRINTER = 0x099712c0;
-
 export const SAVE = 0x09999c60;
-
 export const REWARD_BOX = SAVE + 0x390;
-
 export const EQUIPMENT_BOX = SAVE + 0x548;
-
-export const ITEM_BOX = SAVE + 0x3428;
 export const POUCH = SAVE + 0x43c8;
-
+export const ITEM_BOX = SAVE + 0x3428;
 /** The hunter's copy of the pouch, which the game uses in a quest. */
 export const HUNTER_POUCH = HUNTER + 0x568;
-
 export const EXTERNS = {
   rf_game_task: 0x09a5f200,
   rf_monsters: 0x09c121b0,
@@ -121,33 +95,23 @@ const MENU_SITES = {
 /** A menu row's colour byte. */
 const ROW_COLOUR = 0x09b0f000;
 export const SOUND_OBJECT = 0x09b00000;
-
 export const FREE_SLOT_FN = 0x088506a4;
-
 export const CLEARED_FN = 0x0884fe80;
-
 /** The game's pause, as photo mode finds it on EU, and its byte in the save. */
 export const PAUSE_SITES: PauseSites = { paused: 0x088567b4, dim: 0x0885658c, noPause: 0x0884fa5c };
-
 export const PAUSE = SAVE + 0x6af1a;
-
 /** The EBOOT's box size, pages × 100, which `freeSlot` calls. */
 export const BOX_SLOTS_FN = 0x08850ec4;
-
 /** freeSlot(save) as the EU EBOOT has it (EU 0x088506A4, FUC 0x088505E8). */
 export const FREE_SLOT_EU = [
   0x27bdfff0, 0xafbf000c, 0xafb00008, 0x0e2143b1, 0x249004a0, 0x7c021e20, 0x1860000c, 0x00002821,
   0x00002021, 0x02041021, 0x904200a8, 0x54400003, 0x24a20001, 0x10000006, 0x30a2ffff, 0x7c022e20,
   0x00a3102a, 0x1440fff7, 0x2484000c, 0x3402ffff, 0x8fbf000c, 0x8fb00008, 0x03e00008, 0x27bd0010,
 ];
-
 export const LARGE = 77;
-
 /** The EBOOT's sharpness level function, and the test weapon's bar: red to 50, orange to 100 ... white to 400. */
 export const LEVEL_FN = 0x088dab94;
-
 export const CURVE = [50, 100, 150, 200, 250, 400, 400];
-
 export const SETTLE = 2; // SETTLE_MIN in pact.c
 
 export const B = {
@@ -186,35 +150,7 @@ export const runtime = () =>
 /** Every rarity at every rank and star level: the pool's test pieces have none. */
 export const ANY_LEVEL = Buffer.alloc(3 * 16, 0xf0);
 
-/** Each grade has an Ore and a Tigrex part; the Tigrex parts are what the hunt's monster drops. */
-export const TIED_POOL: PactPool = [
-  [
-    [
-      { id: 202, type: 0xff, amount: 10, name: "Iron Ore" },
-      { id: 205, type: 0xff, amount: 5, name: "Tigrex Scale" },
-    ],
-    [
-      { id: 203, type: 0xff, amount: 5, name: "Machalite Ore" },
-      { id: 206, type: 0xff, amount: 3, name: "Tigrex Shell" },
-    ],
-    [
-      { id: 204, type: 0xff, amount: 2, name: "Dragonite Ore" },
-      { id: 207, type: 0xff, amount: 1, name: "Tigrex Claw" },
-    ],
-    [],
-  ],
-  [[], [], [], []],
-  [[], [], [], []],
-];
-
-export const TIGREX_DROPS = [205, 206, 207].map((itemId) => ({
-  band: "low" as const,
-  emId: LARGE,
-  itemId,
-}));
-
 export type Printed = { x: number; y: number; raw: string; text: string };
-
 /** What each frame printed, where, with its codes: by the lines `frame` returned. */
 export const PRINTED = new WeakMap<string[], Printed[]>();
 
@@ -283,6 +219,7 @@ export function quest(
     rf_pact_online_state: encodeOnlineState({ net: 0x08a631a0, online: 0x100 }),
   });
   const cpu = new Cpu();
+  cpu.logCalls = false; // thousands of frames a test, and nothing reads them
   cpu.write(BLOB, blob.image);
   cpu.setU32(0x08a631a0, 0x09100000);
   cpu.setU32(0x09100100, 0);
@@ -322,6 +259,12 @@ export function quest(
   let stickY = 0x80;
   let stickX = 0x80;
   const layers = () => [cpu.u8(HUD + 0x534), cpu.u8(PRINTER + 0x12f)];
+  /** That the drawing is on top of the HUD; deepEqual only to explain a failure, as it runs every draw. */
+  const onTop = (message?: string) => {
+    if (cpu.u8(HUD + 0x534) !== 14 || cpu.u8(PRINTER + 0x12f) !== 5) {
+      assert.deepEqual(layers(), [14, 5], message);
+    }
+  };
   cpu.native.set(HUD_UPDATE, () => 0);
   cpu.native.set(GAUGES, () => 0);
   cpu.native.set(REWARD_ROLL, () => 0);
@@ -362,7 +305,7 @@ export function quest(
   cpu.native.set(EXTERNS.rf_window, () => {
     assert.equal(arg(0), HUD);
     assert.equal(arg(2), 0, "no text of its own");
-    assert.deepEqual(layers(), [14, 5], "on top of the HUD");
+    onTop("on top of the HUD");
     const r = arg(1);
     windows.push([
       cpu.u16(r),
@@ -377,7 +320,7 @@ export function quest(
   // sprite(hud, x, y, w, h, index): index × 12 into rf_hud_sprites (12-byte {u, v, w, h, tex, set}).
   cpu.native.set(EXTERNS.rf_hud_sprite, () => {
     assert.equal(arg(0), HUD);
-    assert.deepEqual(layers(), [14, 5]);
+    onTop();
     const rec = (EXTERNS.rf_hud_sprites + Math.imul(arg(5), 12)) >>> 0;
     const s16 = (a: number) => (cpu.u16(a) << 16) >> 16;
     sprites.push([
@@ -396,21 +339,21 @@ export function quest(
   // fill(hud, x, y, w, h, r, g, b, alpha): the ninth on the stack.
   cpu.native.set(EXTERNS.rf_fill, () => {
     assert.equal(arg(0), HUD);
-    assert.deepEqual(layers(), [14, 5]);
+    onTop();
     fills.push([...[1, 2, 3, 4, 5, 6, 7].map(arg), cpu.u32(cpu.reg[29]! >>> 0)]);
     return 0;
   });
   // itemIcon(hud, item, x, y, w, h, marks, alpha)
   cpu.native.set(EXTERNS.rf_item_icon, () => {
     assert.equal(arg(0), HUD);
-    assert.deepEqual(layers(), [14, 5]);
+    onTop();
     icons.push([1, 2, 3, 4, 5, 6, 7].map(arg));
     return 0;
   });
   // equipmentIcon(hud, type, id, x, y, w, h, alpha, dim): the ninth on the stack.
   cpu.native.set(EXTERNS.rf_equipment_icon, () => {
     assert.equal(arg(0), HUD);
-    assert.deepEqual(layers(), [14, 5]);
+    onTop();
     pieces.push([...[1, 2, 3, 4, 5, 6, 7].map(arg), cpu.u32(cpu.reg[29]! >>> 0)]);
     return 0;
   });
@@ -423,7 +366,7 @@ export function quest(
   cpu.native.set(EXTERNS.rf_print, () => {
     assert.equal(arg(0), PRINTER);
     assert.equal(cpu.string(arg(3)), "%s");
-    assert.deepEqual(layers(), [14, 5]);
+    onTop();
     const raw = Buffer.from(cpu.bytes(cpu.reg[8]! >>> 0, 96))
       .toString("utf8")
       .split("\0")[0]!;
@@ -678,7 +621,6 @@ export type Quest = ReturnType<typeof quest>;
 /** The cards' layout, as pact.c draws them. */
 export const CARD = { x: 12, y: 64, w: 144, gap: 12, h: 144, penaltyFrom: 95 } as const;
 export const FOOT_Y = CARD.y + CARD.h + 6;
-
 /**
  * The window's offers, a card each: its reward's name (in yellow once it's
  * taken), then its penalty, each on one line or two.
@@ -742,161 +684,3 @@ export function next(q: Quest, n: number, rank = 1, kind: Kind = "hunt", hrp = 5
   q.settle();
   return offers(q.frame());
 }
-
-/** A quest whose hunter owns the perks in `mask`, from its next quest. */
-export function perked(mask: number, pool: PactPool = POOL) {
-  const q = quest(pool);
-  q.perks(mask);
-  return q;
-}
-
-/** As `questOffering`, in a quest already set up (its own pool, say). */
-export function questOfferingIn(
-  q: Quest,
-  wanted: (o: { penalty: string; reward: string }) => boolean,
-) {
-  for (let n = 1; n < 3000; n++) {
-    if (next(q, n).some(wanted)) return { q, time: 90000 + n };
-  }
-  throw new Error("no offer matched");
-}
-
-/** A quest whose offers include one matching `wanted` (the draw is random); its clock. */
-export function questOffering(
-  wanted: (o: { penalty: string; reward: string }) => boolean,
-  rank = 1,
-  kind: Kind = "hunt",
-  q = quest(),
-) {
-  for (let n = 1; n < 2000; n++) {
-    if (next(q, n, rank, kind).some(wanted)) return { q, time: 90000 + n };
-  }
-  throw new Error("no offer matched");
-}
-
-export const penalty = (re: RegExp) => (o: { penalty: string }) => re.test(o.penalty);
-
-export const reward = (re: RegExp) => (o: { reward: string }) => re.test(o.reward);
-
-/** What a zenny or draws offer shows: the amount it adds. */
-export const amount = (o: { reward: string }) => Number(o.reward.match(/\d+/)![0]);
-
-/**
- * Quest text: an English block (Japanese, English and Korean point at it,
- * as on the EU disc) and a German one for the rest, with only their fail
- * conditions and details set. Returns each language's details, as the
- * game reads them: the file's start plus the block's offset.
- */
-export function questText(q: Quest) {
-  const strings = { en: 0x800, de: 0x830 };
-  const blocks = { en: 0x860, de: 0x880 };
-  const table = 0x8a0;
-  q.cpu.write(HEADER + strings.en, Buffer.from("Reward Zero\nTime Over\0It seems that\0"));
-  q.cpu.write(HEADER + strings.de, Buffer.from("Belohnung null\0Es scheint\0"));
-  q.cpu.fill(HEADER + blocks.en, 0x40, 0);
-  q.cpu.setU32(HEADER + blocks.en + 8, strings.en);
-  q.cpu.setU32(HEADER + blocks.en + 12, strings.en + 22);
-  q.cpu.setU32(HEADER + blocks.de + 8, strings.de);
-  q.cpu.setU32(HEADER + blocks.de + 12, strings.de + 15);
-  const slots = [blocks.en, blocks.en, blocks.de, blocks.de, blocks.de, blocks.de, blocks.en];
-  slots.forEach((b, k) => q.cpu.setU32(table + HEADER + k * 4, b));
-  q.cpu.setU32(HEADER + 0x60, table);
-  const read = (address: number) => {
-    const bytes = q.cpu.bytes(address, 400);
-    return bytes.subarray(0, bytes.indexOf(0)).toString("utf8");
-  };
-  return {
-    details: () =>
-      slots.map((_, k) => {
-        const block = q.cpu.u32(HEADER + table + k * 4);
-        return read((HEADER + q.cpu.u32(HEADER + block + 12)) >>> 0);
-      }),
-    /** Everything but the details' offsets. */
-    rest: () => [
-      q.cpu.bytes(HEADER + strings.en, 0x60),
-      q.cpu.bytes(HEADER + table, 28),
-      [0, 4, 8, 16, 20].map((at) => q.cpu.u32(HEADER + blocks.en + at)),
-      [0, 4, 8, 16, 20].map((at) => q.cpu.u32(HEADER + blocks.de + at)),
-    ],
-  };
-}
-
-/** The penalty's weight, from the names in pact.c. */
-export const weightOf = (o: { penalty: string }) =>
-  JACKPOT.test(o.penalty)
-    ? 4
-    : /\+30%|No supply|Weary|Brittle|^Solo|^Cursed: (Attack|Defense|Hunger|Recovery|Sharpening|Reloading|Taunt)/.test(
-          o.penalty,
-        )
-      ? 1
-      : /\+100%|One cart|twice|at once|^Dry/.test(o.penalty)
-        ? 3
-        : 2;
-
-/** The quest's goals: [flags, id, count] left (quest +0x728) and as set (+0x738). */
-export const goals = (q: Quest) =>
-  [0x728, 0x738].map((at) =>
-    [0, 8].map((k) => [
-      q.cpu.u32(QUEST + at + k),
-      q.cpu.u16(QUEST + at + k + 4),
-      q.cpu.u16(QUEST + at + k + 6),
-    ]),
-  );
-
-export const glass = penalty(/^Glass: 1 health, a faint fails$/);
-
-export const JACKPOT =
-  /^(Glass: 1 health, a faint fails|Exhausted: a quarter stamina|Bleeding: health drains to 1|Capture or nothing: no kills|Lost pouch: items to the box)$/;
-
-export const jackpot = penalty(JACKPOT);
-
-/** Each jackpot's reward on the Low Rank test quest (900z): its share of the floor, its amount of Dragonite Ore (2 a hard pact). */
-export const JACKPOT_REWARDS: Record<string, string> = {
-  Glass: "Dragonite Ore x10 +30000z",
-  Exhausted: "Dragonite Ore x6 +15000z",
-  Bleeding: "Dragonite Ore x8 +21000z",
-  Capture: "Dragonite Ore x6 +18000z",
-  Lost: "Dragonite Ore x8 +24000z",
-};
-
-/** The game's coin (Tigrex Coin's icon, gold) for zenny, and its "?" (Khezu Whelp Ice Cream's, white) for more rewards. */
-export const COIN_ITEM = 890;
-
-export const sharpness = (q: Quest) => [q.cpu.u16(HUNTER + 0x10f2), q.cpu.u16(HUNTER + 0x60c)];
-
-/** The pact's Guild perks (whetstone's rf.h, RF_PACT_*): bit k of rf_pact_perks(). */
-export const PERK = {
-  head: 1 << 0,
-  lucky: 1 << 1,
-  clover: 1 << 2,
-  wind: 1 << 3,
-  fate: 1 << 4,
-  haul: 1 << 5,
-  pockets: 1 << 6,
-  armory: 1 << 7,
-  due: 1 << 8,
-  look: 1 << 9,
-  gambler: 1 << 10,
-  terms: 1 << 11,
-} as const;
-
-/** The gathered item. */
-export const FIND = 300;
-
-/** The points' list in the file (area 1 of map 11), each giving FIND. */
-export const POINTS_AT = 0x400;
-
-export const left = (q: Quest, k: number) => q.cpu.u16(HEADER + POINTS_AT + k * 24 + 0x12);
-
-export const gather = (q: Quest, k: number) =>
-  q.cpu.setU16(HEADER + POINTS_AT + k * 24 + 0x12, left(q, k) - 1);
-
-/** The supply copy's { item, amount } pairs that are filled. */
-export const supplyBox = (q: Quest) =>
-  Array.from({ length: 32 }, (_, k) => [
-    q.cpu.u16(REWARD_BOX + k * 4),
-    q.cpu.u16(REWARD_BOX + k * 4 + 2),
-  ]).filter(([item]) => item);
-export const PRTBL_SHOCK = 868;
-export const SPLY_PITFALL = 871;
-export const TRANQ_BOMB = 74;

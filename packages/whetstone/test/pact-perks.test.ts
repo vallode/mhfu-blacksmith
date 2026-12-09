@@ -1,15 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type PactPool } from "../src/patches/pact-pool.js";
 import { pactObjects } from "../src/patches/pact.js";
+import { type PactPool } from "../src/patches/pact-pool.js";
 import { encodeDrops } from "../src/patches/pact-tables.js";
 import {
   QUEST,
   HEADER,
   HUNTER,
+  CAMP,
   TABLES,
   SAVE,
   REWARD_BOX,
+  HUNTER_POUCH,
   EXTERNS,
   FREE_SLOT_FN,
   LARGE,
@@ -18,13 +20,16 @@ import {
   POOL,
   DEFAULT_DROPS,
   ANY_LEVEL,
+  setPartBreaks,
   quest,
-  Quest,
+  type Quest,
   offers,
   seal,
   take,
   closeWindow,
   next,
+} from "./pact-harness.js";
+import {
   questOffering,
   penalty,
   reward,
@@ -34,20 +39,16 @@ import {
   JACKPOT,
   jackpot,
   JACKPOT_REWARDS,
-  PERK,
-  HUNTER_POUCH,
   TIED_POOL,
   TIGREX_DROPS,
+  PERK,
   perked,
-} from "./pact-harness.js";
+} from "./pact-helpers.js";
 
 /** The save's Whetstone data (rf.h's RF_SAVE_DATA), its pact milestones and the Guild Points. */
 const MARKS = SAVE + 0x666e0 + 0x7fc;
-
 const JACKPOTS_KEPT = MARKS + 2;
-
 const GUILD_POINTS = SAVE + 0x696ec;
-
 const SOUND_REFUSED = 21;
 
 /** As `questOfferingIn`, its clocks from 90000 + `from`, after an earlier quest's. */
@@ -554,4 +555,372 @@ test("a test disc starts with marks, jackpots and Guild Points for every pact pe
     [q.cpu.u16(MARKS), q.cpu.u16(JACKPOTS_KEPT), q.cpu.u32(GUILD_POINTS)],
     [600, 10, 1000000],
   );
+});
+
+const HUNTED = /^Hunted/;
+
+test("Hunted is only offered where a monster can follow", () => {
+  const never = (q: Quest) => {
+    for (let n = 1; n < 60; n++) assert.ok(!next(q, n).some(penalty(HUNTED)));
+  };
+  never(quest());
+  const arena = quest();
+  arena.roam(2);
+  never(arena);
+});
+
+test("Hunted keeps a monster on the hunter, and out of Base Camp", () => {
+  const q = quest();
+  q.roam();
+  questOffering(penalty(HUNTED), 1, "hunt", q);
+  const m = q.monster(0, 3000, 1.5);
+  const chunk = EXTERNS.rf_em_chunks + LARGE * 0x1d0;
+  q.cpu.setU16(chunk + 0x146, 1800);
+  q.cpu.setU16(chunk + 0x148, 900);
+  q.cpu.setU16(HUNTER + 0x29a, CAMP);
+  q.cpu.setU16(m + 0x29a, CAMP + 1);
+  q.cpu.setU16(m + 0x550, 500);
+  take(q, penalty(HUNTED));
+  q.frame();
+  assert.equal(q.cpu.u8(m + 0x503), 0, "the hunter is in camp");
+  assert.equal(q.cpu.u16(m + 0x550), 500);
+
+  // Out of camp: it knows, and leaves for them.
+  q.cpu.setU16(HUNTER + 0x29a, CAMP + 2);
+  q.cpu.setU16(m + 0x506, 3);
+  q.cpu.setU16(m + 0x504, CAMP + 3);
+  q.cpu.setU8(m + 0x298, 1);
+  q.frame();
+  assert.equal(q.cpu.u8(m + 0x4b9), 1);
+  assert.equal(q.cpu.u16(m + 0x4be), 900);
+  assert.equal(q.cpu.u8(m + 0x503), 1);
+  assert.equal(q.cpu.u16(m + 0x514), 1800);
+  assert.equal(q.cpu.u16(m + 0x550), 0);
+  for (const at of [0x504, 0x508, 0x2e0]) assert.equal(q.cpu.u16(m + at), CAMP + 2);
+  assert.equal(q.cpu.u16(m + 0x540), 0xffff);
+  assert.equal(q.cpu.u8(m + 0x769), 84);
+
+  assert.equal(q.cpu.u8(m + 0x53d), 0xff, "no call to move on while it's after them");
+
+  // With them: it stays, whatever call to move on the game made (Bulldrome out of its areas, limping).
+  q.cpu.setU16(m + 0x29a, CAMP + 2);
+  q.cpu.setU8(m + 0x544, 1);
+  q.cpu.setU8(m + 0x545, 1);
+  q.cpu.setU8(m + 0x53d, 0x80);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x550), 900);
+  assert.deepEqual([q.cpu.u8(m + 0x544), q.cpu.u8(m + 0x545), q.cpu.u8(m + 0x53d)], [0, 0, 0xff]);
+
+  // Between areas: still held, until the hunter is in the next.
+  q.cpu.setU16(HUNTER + 0x29a, 0xffff);
+  q.frame();
+  assert.equal(q.cpu.u8(m + 0x53d), 0xff, "the hunter between areas");
+  q.cpu.setU16(HUNTER + 0x29a, CAMP + 2);
+
+  // Back in camp: the calls are the game's again.
+  q.cpu.setU16(HUNTER + 0x29a, CAMP);
+  q.frame();
+  assert.equal(q.cpu.u8(m + 0x53d), 0);
+  q.cpu.setU8(m + 0x544, 1);
+  q.cpu.setU8(m + 0x53d, 0x80);
+  q.frame();
+  assert.deepEqual(
+    [q.cpu.u8(m + 0x544), q.cpu.u8(m + 0x53d)],
+    [1, 0x80],
+    "a call of the game's own stands",
+  );
+});
+
+test("Hunted gives a monster's calls to move on back once it's down, or the quest is over", () => {
+  const q = quest();
+  q.roam();
+  questOffering(penalty(HUNTED), 1, "hunt", q);
+  const down = q.monster(0, 3000, 1.5);
+  const other = q.monster(1, 3000, 1.5);
+  q.cpu.setU16(HUNTER + 0x29a, CAMP + 2);
+  for (const m of [down, other]) q.cpu.setU16(m + 0x29a, CAMP + 2);
+  take(q, penalty(HUNTED));
+  q.frame();
+  for (const m of [down, other]) assert.equal(q.cpu.u8(m + 0x53d), 0xff, "after the hunter");
+
+  q.cpu.setU16(down + 0x2e4, 0);
+  q.frame();
+  assert.equal(q.cpu.u8(down + 0x53d), 0, "down");
+  assert.equal(q.cpu.u8(other + 0x53d), 0xff, "the other still after them");
+
+  q.cpu.setU8(QUEST, 1);
+  q.frame();
+  assert.equal(q.cpu.u8(other + 0x53d), 0, "the quest over");
+});
+
+const UNSEEN = /^Unseen/;
+/** A delivery with a large monster about, on a map to go round it. */
+function sneakQuest(q: Quest, n: number) {
+  q.setUpQuest(90000 + n, 1, "delivery");
+  q.cpu.setU32(HEADER + 0x14, 0x600);
+  q.cpu.setU16(HEADER + 0x600, 1);
+  q.cpu.setU32(HEADER + 0x60c, 0x640);
+  q.cpu.setU16(HEADER + 0x640, LARGE);
+  q.cpu.setU16(HEADER + 0x640 + 60, 0xffff);
+  q.settle();
+  return offers(q.frame());
+}
+
+test("Unseen fails the quest once a large monster is engaged with the hunter", () => {
+  const q = quest();
+  q.roam();
+  for (let n = 1; n < 40; n++) assert.ok(!next(q, n).some(penalty(UNSEEN)), "not on a hunt");
+  let n = 100;
+  let list = sneakQuest(q, n);
+  while (!list.some(penalty(UNSEEN))) {
+    assert.ok(n < 300, "offered on a delivery");
+    list = sneakQuest(q, ++n);
+  }
+  assert.ok(!list.some(penalty(/^Hunted|^Monsters'|^Capture/)));
+  const m = q.monster(0, 3000, 1.5);
+  take(q, penalty(UNSEEN));
+  const time = q.cpu.u32(QUEST + 0x10);
+  q.frame();
+  assert.equal(q.cpu.u32(QUEST + 0x10), time, "unnoticed: the clock as it was");
+  q.cpu.setU8(m + 0x503, 1);
+  const lines = q.frame();
+  assert.equal(q.cpu.u32(QUEST + 0x10), 1);
+  assert.ok(lines.some((l) => /You were noticed/.test(l)));
+});
+
+const FRENZY_RAGE = HEADER + 0x700;
+/** A hunt of the large monster with rage parameters (threshold 1000), offering a Frenzied of `weight`. */
+function frenzyQuest(weight: 2 | 3, enraged = false) {
+  const q = quest();
+  q.cpu.setU32(EXTERNS.rf_em_chunks + LARGE * 0x1d0 + 0x1ac, FRENZY_RAGE);
+  const tier = weight === 3 ? /^Frenzied: rage comes at once/ : /^Frenzied: rage comes sooner/;
+  questOffering(penalty(tier), weight, "hunt", q);
+  q.cpu.setU16(FRENZY_RAGE, 1000); // the quest's header memory, after it was written
+  const m = q.monster(0, 3000, 1.5);
+  q.cpu.setU16(m + 0x570, 1000);
+  if (enraged) {
+    q.cpu.setU32(m + 0x638, q.cpu.u32(m + 0x638) | 0x20);
+    q.cpu.setU16(m + 0x56c, 900);
+  }
+  take(q, penalty(tier));
+  return { q, m };
+}
+
+for (const [weight, needs, longer] of [
+  [2, 500, 1350],
+  [3, 250, 1800],
+] as const) {
+  test(`Frenzied (weight ${weight}) cuts the rage threshold once and stretches a rage as it starts`, () => {
+    const { q, m } = frenzyQuest(weight);
+    q.frame();
+    assert.equal(q.cpu.u16(m + 0x570), needs);
+    q.frame();
+    assert.equal(q.cpu.u16(m + 0x570), needs, "cut once");
+    q.cpu.setU32(m + 0x638, q.cpu.u32(m + 0x638) | 0x20);
+    q.cpu.setU16(m + 0x56c, 900);
+    q.frame();
+    assert.equal(q.cpu.u16(m + 0x56c), longer);
+    q.frame();
+    assert.equal(q.cpu.u16(m + 0x56c), longer, "stretched once");
+  });
+}
+
+test("Frenzied lowers a threshold an elite already cut, never raises it", () => {
+  const { q, m } = frenzyQuest(2);
+  q.cpu.setU16(m + 0x570, 600);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x570), 500);
+  q.cpu.setU16(m + 0x570, 300);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x570), 300);
+});
+
+test("Frenzied leaves a rage already under way when first seen, and a dead monster, alone", () => {
+  const { q, m } = frenzyQuest(3, true);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x56c), 900);
+  const dead = frenzyQuest(3);
+  dead.q.cpu.setU16(dead.m + 0x2e4, 0);
+  dead.q.cpu.setU16(dead.m + 0x570, 1000);
+  dead.q.frame();
+  assert.equal(dead.q.cpu.u16(dead.m + 0x570), 1000);
+});
+
+test("Frenzied isn't offered where no large monster enrages", () => {
+  const q = quest();
+  for (let n = 1; n < 300; n++) assert.ok(!next(q, n).some(penalty(/^Frenzied/)));
+});
+
+test("Hunted leaves off after a while apart, until the hunter changes area", () => {
+  const q = quest();
+  q.roam();
+  questOffering(penalty(HUNTED), 1, "hunt", q);
+  const m = q.monster(0, 3000, 1.5);
+  q.cpu.setU16(HUNTER + 0x29a, CAMP + 2);
+  q.cpu.setU16(m + 0x29a, CAMP + 1);
+  take(q, penalty(HUNTED));
+  for (let k = 0; k < 2700; k++) q.frame(0, false);
+  q.cpu.setU16(m + 0x550, 500);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x550), 500, "given up");
+  assert.equal(q.cpu.u8(m + 0x53d), 0, "its calls to move on given back");
+  q.cpu.setU16(HUNTER + 0x29a, 0xffff);
+  q.frame();
+  assert.equal(q.cpu.u8(m + 0x53d), 0, "not held again while the hunter is between areas");
+  q.cpu.setU16(HUNTER + 0x29a, CAMP + 2);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x550), 500, "still given up in the same area");
+  q.cpu.setU16(HUNTER + 0x29a, CAMP + 3);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x550), 0, "after them again");
+});
+
+test("Hunted goes after a new monster in a given-up one's slot, even if it shows up between areas", () => {
+  const q = quest();
+  q.roam();
+  questOffering(penalty(HUNTED), 1, "hunt", q);
+  const m = q.monster(0, 3000, 1.5);
+  q.cpu.setU16(HUNTER + 0x29a, CAMP + 2);
+  q.cpu.setU16(m + 0x29a, CAMP + 1);
+  take(q, penalty(HUNTED));
+  for (let k = 0; k <= 2700; k++) q.frame(0, false);
+  // Slain, and another comes into its slot while the hunter is between areas.
+  q.cpu.setU16(m + 0x2e4, 0);
+  q.frame();
+  q.cpu.setU16(HUNTER + 0x29a, 0xffff);
+  q.cpu.setU16(m + 0x2e4, 3000);
+  q.frame();
+  q.cpu.setU16(HUNTER + 0x29a, CAMP + 2);
+  q.cpu.setU16(m + 0x550, 500);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x550), 0, "after them, not given up");
+  assert.equal(q.cpu.u8(m + 0x53d), 0xff);
+});
+
+test("Hunted gives a captured monster's calls to move on back", () => {
+  const RF_QUEST = 0x08a62c7c;
+  const SPAWN_RECORD = 0x0886dd3c;
+  const RECORD = 0x09f80000;
+  // The capture code's externs, as monster-hp.c finds them.
+  const capture = { rf_quest: RF_QUEST, rf_spawn_record: SPAWN_RECORD };
+  const externs = { ...EXTERNS, ...capture };
+  const q = quest(
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    externs,
+  );
+  q.cpu.setU32(RF_QUEST, QUEST);
+  q.cpu.native.set(SPAWN_RECORD, () => RECORD);
+  q.roam();
+  questOffering(penalty(HUNTED), 1, "hunt", q);
+  const m = q.monster(0, 3000, 1.5);
+  q.cpu.setU16(HUNTER + 0x29a, CAMP + 2);
+  q.cpu.setU16(m + 0x29a, CAMP + 2);
+  take(q, penalty(HUNTED));
+  q.frame();
+  assert.equal(q.cpu.u8(m + 0x53d), 0xff, "after the hunter");
+  q.cpu.setU16(RECORD + 0x2e, 8); // captured: it keeps its health
+  q.frame();
+  assert.equal(q.cpu.u8(m + 0x53d), 0, "captured");
+});
+
+test("Unseen waits for the sealing to end before it fails the quest", () => {
+  const q = quest();
+  q.roam();
+  let n = 100;
+  while (!sneakQuest(q, n).some(penalty(UNSEEN))) assert.ok(++n < 300);
+  const m = q.monster(0, 3000, 1.5);
+  const list = offers(q.frame());
+  list.forEach((o, k) => {
+    if (k > 0) q.press(B.right);
+    if (UNSEEN.test(o.penalty)) q.press(B.cross);
+  });
+  q.cpu.setU8(m + 0x503, 1);
+  const time = q.cpu.u32(QUEST + 0x10);
+  seal(q);
+  assert.equal(q.cpu.u32(QUEST + 0x10), time, "sealing: the clock held, the pact not yet broken");
+  assert.ok(!q.frame().some((l) => /You were noticed/.test(l)));
+  // Once the cards are gone it breaks, and the clock stays run down.
+  for (let k = 0; k < 100; k++) q.frame();
+  assert.equal(q.cpu.u32(QUEST + 0x10), 1);
+});
+
+const BREAK = /^Break/;
+/** A hunt of one monster whose head (part 6) breaks on its second flinch, 300 damage each. */
+function breakQuest(q: Quest, n: number, hp: number) {
+  q.setUpQuest(90000 + n);
+  // The quest object's goals: a hunt of one, which alone completes it.
+  for (const at of [0x728, 0x738]) q.cpu.load(QUEST + at, [0x11, LARGE | (1 << 16), 0, 0]);
+  q.cpu.setU8(QUEST + 0x67c, 1);
+  q.cpu.setU8(QUEST + 0x5c2 + LARGE, 0);
+  const m = q.monster(0, hp, 1.5);
+  q.cpu.setU16(m + 0x580 + 6 * 8, 300);
+  q.settle();
+  return { m, list: offers(q.frame()) };
+}
+
+function breaking(hp: number) {
+  setPartBreaks([{ emId: LARGE, bit: 1, flinches: 2, all: false, parts: [6], name: "head" }]);
+  const q = quest();
+  setPartBreaks([]);
+  let n = 1;
+  let at = breakQuest(q, n, hp);
+  while (!at.list.some(penalty(BREAK))) {
+    assert.ok(++n < 300, "offered");
+    at = breakQuest(q, n, hp);
+  }
+  return { q, ...at };
+}
+
+test("Break adds the part as a goal and takes health off, and the part broken keeps the quest", () => {
+  const { q, m, list } = breaking(3000);
+  assert.equal(list.find(penalty(BREAK))!.penalty, "Break head or fail, -25% HP");
+  take(q, penalty(BREAK));
+  q.frame();
+  assert.equal(q.cpu.u32(QUEST + 0x730), 0x4014);
+  assert.equal(q.cpu.u32(QUEST + 0x734), LARGE | (1 << 16));
+  assert.equal(q.cpu.u32(QUEST + 0x740), 0x4014);
+  assert.equal(q.cpu.u8(QUEST + 0x67c), 2);
+  assert.equal(q.cpu.u16(m + 0x41e), 2250);
+  assert.equal(q.cpu.u16(m + 0x2e4), 2250);
+  const time = q.cpu.u32(QUEST + 0x10);
+  q.cpu.setU8(QUEST + 0x5c2 + LARGE, 2);
+  q.cpu.setU16(m + 0x2e4, 0);
+  for (let k = 0; k < 60; k++) q.frame();
+  assert.equal(q.cpu.u32(QUEST + 0x10), time);
+});
+
+test("Break fails the quest when its monster falls with the part whole", () => {
+  const { q, m } = breaking(3000);
+  take(q, penalty(BREAK));
+  q.frame();
+  const time = q.cpu.u32(QUEST + 0x10);
+  q.cpu.setU16(m + 0x2e4, 0);
+  q.frame();
+  assert.equal(q.cpu.u32(QUEST + 0x10), time, "a moment's grace");
+  let lines: string[] = [];
+  for (let k = 0; k < 30; k++) lines = q.frame();
+  assert.ok(
+    lines.some((l) => /fell unbroken/.test(l)),
+    "said while the HUD is up",
+  );
+  assert.equal(q.cpu.u32(QUEST + 0x10), time);
+  for (let k = 0; k < 70; k++) q.frame();
+  assert.equal(q.cpu.u32(QUEST + 0x10), 1);
+});
+
+test("Break takes only the health its part can spare, and isn't offered without room", () => {
+  const { q, m } = breaking(1300);
+  take(q, penalty(BREAK));
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x41e), 1209, "7%: the part's 600 stays within half");
+  setPartBreaks([{ emId: LARGE, bit: 1, flinches: 2, all: false, parts: [6], name: "head" }]);
+  const small = quest();
+  setPartBreaks([]);
+  for (let n = 1; n < 100; n++) assert.ok(!breakQuest(small, n, 1199).list.some(penalty(BREAK)));
 });

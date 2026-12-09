@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
+import { codeSegment } from "../src/patches/mips.js";
+import { findFreeSlot, findSharpnessLevel } from "../src/patches/pact.js";
 import {
   GATHERED,
   OWN,
@@ -17,29 +19,115 @@ import {
   encodeDrops,
   encodePactPool,
   encodePieceMaterials,
-  encodeTokens,
   packNames,
+  encodeTokens,
 } from "../src/patches/pact-tables.js";
+import {
+  EQUIPMENT_ICON_SIGNATURE,
+  FILL_SIGNATURE,
+  findTextExterns,
+  ITEM_ICON_SIGNATURE,
+  ITEM_ICON_SIGNATURE_AT,
+  TEXT_SETTERS,
+  WINDOW_SIGNATURE,
+} from "../src/patches/hud-text.js";
 import { Rng } from "../src/rng.js";
 import {
+  HUD,
+  QUEST,
   HEADER,
+  HUNTER,
+  PAD,
   REWARD_BOX,
   EQUIPMENT_BOX,
+  EXTERNS,
+  FREE_SLOT_FN,
+  PAUSE,
+  FREE_SLOT_EU,
   LARGE,
+  LEVEL_FN,
+  B,
   POOL,
+  DEFAULT_DROPS,
   ANY_LEVEL,
   quest,
+  type Quest,
   offers,
+  seal,
   take,
+  closeWindow,
   next,
+} from "./pact-harness.js";
+import {
   questOfferingIn,
+  questOffering,
+  penalty,
   reward,
   glass,
   JACKPOT,
-  PERK,
+  COIN_ITEM,
   TIED_POOL,
   TIGREX_DROPS,
-} from "./pact-harness.js";
+  PERK,
+} from "./pact-helpers.js";
+
+/** A quest over a box of `boxSlots`, searched by the game's routine, or by the blob where it's null. */
+const boxQuest = (boxSlots = 800, freeSlotFn: number | null = FREE_SLOT_FN) =>
+  quest(POOL, [LARGE], ANY_LEVEL, DEFAULT_DROPS, LEVEL_FN, boxSlots, freeSlotFn);
+const fillBox = (q: Quest, full: number) => {
+  for (let s = 0; s < full; s++) q.cpu.setU32(EQUIPMENT_BOX + s * 12, 0x00030501);
+};
+
+/**
+ * Takes the Bone Kris, then completes the quest with the box's first `full`
+ * slots taken (after the offers, which a full box wouldn't make).
+ */
+function payKris(full: number, box = boxQuest()) {
+  const { q } = questOffering(reward(/^Bone Kris$/), 1, "hunt", box);
+  fillBox(q, full);
+  take(q, reward(/^Bone Kris$/));
+  // The whole of the largest box, and the item box's first bytes past it.
+  const bytes = () => [...q.cpu.bytes(EQUIPMENT_BOX, 1000 * 12 + 24)];
+  const before = bytes();
+  q.complete();
+  return { before, after: bytes(), slot: (s: number) => bytes().slice(s * 12, s * 12 + 4) };
+}
+
+test("an equipment reward goes past slot 400, as far as the hunter's box does", () => {
+  const kris = [1, 5, 40, 0];
+  assert.deepEqual(payKris(400).slot(400), kris);
+  assert.deepEqual(payKris(799).slot(799), kris);
+  assert.deepEqual(payKris(999, boxQuest(1000)).slot(999), kris);
+});
+
+test("with the box full, an equipment reward isn't paid and nothing is overwritten", () => {
+  const { before, after } = payKris(800);
+  assert.deepEqual(after, before);
+});
+
+test("where the game's routine isn't found, the first 800 slots are searched", () => {
+  assert.deepEqual(payKris(400, boxQuest(1000, null)).slot(400), [1, 5, 40, 0]);
+  const { before, after } = payKris(800, boxQuest(1000, null));
+  assert.deepEqual(after, before);
+});
+
+test("equipment is offered only while the box has room for it", () => {
+  for (const freeSlotFn of [FREE_SLOT_FN, null]) {
+    const q = boxQuest(800, freeSlotFn);
+    fillBox(q, 800);
+    const before = [...q.cpu.bytes(EQUIPMENT_BOX, 800 * 12)];
+    for (let n = 1; n < 300; n++) {
+      for (const o of next(q, n)) assert.doesNotMatch(o.reward, /^Bone Kris$/);
+    }
+    // One slot free: offered again, and looking for room leaves the box as it was.
+    q.cpu.setU32(EQUIPMENT_BOX + 799 * 12, 0);
+    let offered = false;
+    for (let n = 300; n < 2000 && !offered; n++) offered = next(q, n).some(reward(/^Bone Kris$/));
+    assert.ok(offered);
+    assert.deepEqual([...q.cpu.bytes(EQUIPMENT_BOX, 799 * 12)], before.slice(0, 799 * 12));
+    assert.equal(q.cpu.u32(EQUIPMENT_BOX + 799 * 12), 0);
+  }
+});
 
 test("a piece the hunter already has comes up far less than a new one", () => {
   const kris = POOL[0]![3]![0]!;
@@ -400,6 +488,520 @@ test("the pool has pieces made from each quest's materials, and tells the blob w
   assert.deepEqual(words, [0, 2, 3, 0, 0, 0, 0, 7, 8, 0, 0, 9, 0, 0, 0]);
 });
 
+test("an item reward goes past the quest's own 16 reward slots when they're full", () => {
+  // Not No supply box's: it empties the save's copy of the box, which is these slots.
+  const item = (o: { penalty: string; reward: string }) =>
+    /x\d+$/.test(o.reward) && !/^No supply box/.test(o.penalty);
+  const { q } = questOffering(item);
+  for (let s = 0; s < 16; s++) q.cpu.setU32(REWARD_BOX + s * 4, 0x0001_00c8);
+  const list = take(q, item);
+  q.complete();
+  const amount = Number(list.find(item)!.reward.match(/x(\d+)$/)![1]);
+  assert.equal(q.cpu.u16(REWARD_BOX + 16 * 4 + 2), amount);
+  assert.notEqual(q.cpu.u16(REWARD_BOX + 16 * 4), 0);
+});
+
+test("the free-slot routine is found by its code, on EU and FUC alike", () => {
+  const segment = { offset: 0, vaddr: 0x08804000, size: 0x400 };
+  const eboot = (...copies: [number, number[]][]) => {
+    const buf = Buffer.alloc(segment.size);
+    for (const [at, words] of copies)
+      words.forEach((w, k) => buf.writeUInt32LE(w >>> 0, at + k * 4));
+    return buf;
+  };
+  // FUC's differs only in where the box size's routine is.
+  const fuc = FREE_SLOT_EU.map((w, k) => (k === 3 ? 0x0e214382 : w));
+  assert.equal(findFreeSlot(eboot([0x100, FREE_SLOT_EU]), segment), 0x08804100);
+  assert.equal(findFreeSlot(eboot([0x40, fuc]), segment), 0x08804040);
+  assert.equal(findFreeSlot(eboot([0x40, FREE_SLOT_EU], [0x200, fuc]), segment), null, "two");
+  const elsewhere = FREE_SLOT_EU.map((w, k) => (k === 10 ? 0x904200b8 : w));
+  assert.equal(findFreeSlot(eboot([0x100, elsewhere]), segment), null, "another box");
+  const otherFull = FREE_SLOT_EU.map((w, k) => (k === 19 ? 0x34027fff : w));
+  assert.equal(findFreeSlot(eboot([0x100, otherFull]), segment), null, "another full value");
+});
+
+test("a failed quest pays nothing: the next quest forgets the pact", () => {
+  const { q } = questOffering(reward(/^Bone Kris$/));
+  take(q, reward(/^Bone Kris$/));
+  // Back to the village without completing it, then another quest.
+  q.cpu.write(EXTERNS.rf_game_task + 0x20, Buffer.from("lobby_task"));
+  q.frame(0, false);
+  q.cpu.write(EXTERNS.rf_game_task + 0x20, Buffer.from("game_task\0"));
+  q.setUpQuest(30000);
+  q.settle();
+  q.frame();
+  seal(q);
+  q.frame();
+  q.complete();
+  assert.equal(q.cpu.u32(EQUIPMENT_BOX), 0);
+});
+
+test("rewards come from the quest's rank", () => {
+  const { q } = questOffering(reward(/^Rathalos Cap$/), 2);
+  for (let n = 1; n < 200; n++) {
+    for (const o of next(q, 3000 + n, 2)) {
+      assert.doesNotMatch(o.reward, /Ore|Bone Kris/, "nothing from Low Rank");
+    }
+  }
+  // G Rank's pool is empty: bonuses only.
+  for (let n = 1; n < 50; n++) {
+    for (const o of next(q, 6000 + n, 5)) {
+      assert.match(o.reward, /^Zenny \+\d+z$|^Quest rewards \+\d$/);
+    }
+  }
+});
+
+test("the next quest starts afresh, and a hidden HUD lets go of the pad", () => {
+  const q = quest();
+  q.frame();
+  q.press(B.cross);
+  seal(q);
+  closeWindow(q);
+  q.setUpQuest(90000);
+  // The new quest's clock is full again.
+  q.cpu.setU32(QUEST + 0x10, 80000);
+  q.frame();
+  q.setUpQuest(90000);
+  q.settle();
+  const lines = q.frame();
+  assert.ok(offers(lines).every((o) => !o.taken));
+  for (let k = 0; k < 4; k++) q.frame(0, false);
+  q.frame(B.circle, false);
+  assert.equal(q.pad()[0], B.circle);
+});
+
+test("the text externs are found in an EBOOT with the game's own words", () => {
+  const VADDR = 0x08804000;
+  const CODE = 0x100;
+  const elf = Buffer.alloc(CODE + 0x2000);
+  elf.writeUInt32LE(0x464c457f, 0);
+  elf.writeUInt32LE(0x34, 0x1c);
+  elf.writeUInt16LE(1, 0x2c);
+  elf.writeUInt32LE(1, 0x34);
+  elf.writeUInt32LE(CODE, 0x38);
+  elf.writeUInt32LE(VADDR, 0x3c);
+  elf.writeUInt32LE(0x2000, 0x44);
+  const put = (vaddr: number, words: readonly number[]) =>
+    words.forEach((w, k) => elf.writeUInt32LE(w >>> 0, CODE + vaddr - VADDR + k * 4));
+  const setters = VADDR + 0x100;
+  const fill = VADDR + 0x400;
+  const pad = VADDR + 0xc00;
+  const print = VADDR + 0x1800;
+  const itemIcon = VADDR + 0x1400;
+  const equipmentIcon = VADDR + 0x1c00;
+  // Unmasked, as on the disc: `li a1, 5` and the stores' offsets are real.
+  put(setters, TEXT_SETTERS);
+  put(fill, FILL_SIGNATURE);
+  put(itemIcon, [0x27bdffb0]);
+  put(itemIcon + ITEM_ICON_SIGNATURE_AT, ITEM_ICON_SIGNATURE);
+  put(equipmentIcon, EQUIPMENT_ICON_SIGNATURE);
+  const window = VADDR + 0x1000;
+  put(window, WINDOW_SIGNATURE);
+  put(window + 0xfc, [0x0c000000 | ((print >>> 2) & 0x3ffffff)]);
+  // `lui v0, hi; jal padRead; lw a0, lo(pad)(v0); lui v0, hi; jal reset; lw a0, lo(printer)(v0)`
+  put(pad - 4, [0x3c020000 | 0x08a6, 0x0c000000, 0x8c440000 | 0x2c64]);
+  put(pad + 8, [0x3c020000 | 0x08a6, 0x0c000000, 0x8c440000 | 0x31a8]);
+  const found = findTextExterns(elf, { segment: codeSegment(elf)!, pad } as never);
+  assert.deepEqual(found, {
+    rf_printer: 0x08a631a8,
+    rf_print: print,
+    rf_window: window,
+    rf_fill: fill,
+    rf_item_icon: itemIcon,
+    rf_equipment_icon: equipmentIcon,
+    rf_pad: 0x08a62c64,
+  });
+});
+
+test("a quest after the village starts afresh even with less time on its clock", () => {
+  const { q } = questOffering(penalty(/^Monsters' attack/));
+  const m = q.monster(0, 3000, 1.5);
+  const list = take(q, penalty(/^Monsters' attack/));
+  const atk = Number(list.find(penalty(/^Monsters' attack/))!.penalty.match(/\+(\d+)%/)![1]);
+  q.frame();
+  const boosted = (1.5 * (100 + atk)) / 100;
+  assert.ok(Math.abs(q.attackOf(m) - boosted) < 1e-5);
+
+  // Back to the village, where lobby_task loads in game_task's place.
+  q.cpu.write(EXTERNS.rf_game_task + 0x20, Buffer.from("lobby_task"));
+  q.frame(0, false);
+  q.cpu.write(EXTERNS.rf_game_task + 0x20, Buffer.from("game_task\0"));
+  // A shorter quest; its monster in the same memory, as fierce as the last one ended.
+  q.setUpQuest(30000);
+  q.settle();
+  assert.equal(offers(q.frame()).length, 3, "the window opens");
+  assert.ok(Math.abs(q.attackOf(m) - boosted) < 1e-5, "no pact yet: left as the game has it");
+  assert.equal(q.cpu.u32(QUEST + 0x10), 30000);
+});
+
+test("the window is three parchment cards under a floating header and above a foot strip", () => {
+  const q = quest();
+  const lines = q.frame();
+  const windows = q.windows();
+  assert.equal(windows.length, 1, "the foot strip");
+  for (const [x, y, w, h, glyph, style] of windows) {
+    assert.equal(glyph, 14);
+    assert.equal(style, 0, "the card's frame");
+    assert.ok(
+      x! >= 0 && y! >= 34 && x! + w! <= 480 && y! + h! <= 272,
+      "on screen, under the gauges",
+    );
+  }
+  const cards = q.sprites().filter(([, , w, h]) => w === 144 && h === 144);
+  assert.deepEqual(
+    cards.map(([x, y, w, h]) => [x, y, w, h]),
+    [
+      [12, 59, 144, 144], // under the cursor: lifted
+      [168, 64, 144, 144],
+      [324, 64, 144, 144],
+    ],
+  );
+  assert.ok(
+    cards.every(
+      ([, , , , u, v, , , tex]) =>
+        tex === 0x8001 && ((u === 89 && v === 97) || (u === 140 && v === 224)),
+    ),
+    "drawn from the HUD's parchment or dark hide sprite",
+  );
+  const stars = q.sprites().filter(([, , , , u, v]) => u === 122 && v === 1);
+  assert.ok(stars.length >= 3, "gold weight stars on the cards");
+  const fills = q.fills();
+  assert.deepEqual(fills[0], [0, 0, 480, 272, 0, 0, 0, 0x70], "the screen, darkened");
+  for (const [fx, fy, fw, fh] of fills) {
+    assert.ok(fx! >= 0 && fy! >= 0 && fx! + fw! <= 480 && fy! + fh! <= 272, "on screen");
+  }
+  assert.ok(fills.length < 2500, "within the HUD's fill budget");
+  // The cursor: a yellow frame round the first card.
+  const marks = fills.filter(([, , , , r, g, b]) => r === 0xf0 && g === 0xd0 && b === 0x40);
+  assert.equal(marks.length, 4);
+  assert.ok(
+    marks.every(([mx, , mw]) => mx! >= 10 && mx! + mw! <= 158),
+    "round the first card",
+  );
+  assert.ok(lines.at(-1)!.includes("Choose"), "the controls");
+  assert.deepEqual(q.layers(), [9, 1], "the HUD's own layers back after");
+});
+
+test("taking a zenny pact updates the header payout live", () => {
+  const { q } = questOffering(reward(/^Zenny \+(\d+)z$/));
+  const before = q.frame();
+  assert.ok(before.includes("Quest pays 900z"));
+  const index = offers(before).findIndex(reward(/^Zenny \+(\d+)z$/));
+  for (let k = 0; k < index; k++) q.press(B.right);
+  q.press(B.cross);
+  const after = q.frame();
+  assert.ok(
+    after.some((l) => /^Quest pays \d+z \(\+\d+z\)$/.test(l)),
+    `live payout in ${after}`,
+  );
+});
+
+test("a card's text breaks where its phrase does: after a colon or comma, before a value", () => {
+  const { q } = questOffering(penalty(/^Monsters' attack \+\d+%$/));
+  const lines = q.frame();
+  const o = offers(lines).find(penalty(/^Monsters'/))!;
+  assert.ok(lines.includes(o.penalty.replace(/ \+\d+%$/, "")), "Monsters' attack, then");
+  assert.ok(lines.includes(o.penalty.match(/\+\d+%$/)![0]), "+60%");
+  const glassQuest = questOffering(glass).q;
+  const g = glassQuest.frame();
+  assert.ok(g.includes("Glass: 1 health,") && g.includes("a faint fails"));
+});
+
+/** The crimson paw stamp on a taken card (HUD texture 0x8001, u=0 v=94). */
+const stamps = (q: Quest) => q.sprites().filter(([, , , , u, v]) => u === 0 && v === 94);
+/** The light that crosses a card as it's sealed. */
+const shine = (q: Quest) =>
+  q.fills().filter(([, , , , r, g, b]) => r === 0xff && g === 0xf4 && b === 0xc0);
+
+test("sounds: the cursor ticks, a pact is taken and put back, and each card chimes as it's sealed", () => {
+  const q = quest();
+  q.frame();
+  q.frame(B.down);
+  assert.deepEqual(q.sounds(), [9]);
+  q.frame();
+  q.frame(B.up); // back to the card
+  q.frame();
+  q.frame(B.cross);
+  assert.deepEqual(q.sounds(), [0x13], "taken");
+  q.frame();
+  q.frame(B.cross);
+  assert.deepEqual(q.sounds(), [0x14], "put back");
+  q.frame();
+  q.frame(B.cross);
+  q.frame();
+  q.frame(B.down); // to the seal row
+  q.frame();
+  q.frame(B.cross); // sealed this frame: the first card's chime with it
+  let chimes = q.sounds().filter((s) => s === 25).length;
+  for (let k = 0; k < 80; k++) {
+    q.frame();
+    chimes += q.sounds().filter((s) => s === 25).length;
+  }
+  assert.equal(chimes, 1, "one card");
+  // Hunting without a pact closes at once, with the choose sound.
+  const none = quest();
+  none.frame();
+  none.frame(B.up);
+  none.frame();
+  none.frame(B.cross);
+  assert.deepEqual(none.sounds(), [0x13]);
+  assert.deepEqual(none.frame(), []);
+  assert.equal(none.windows().length, 0);
+});
+
+test("only the disc's confirm button takes a pact and seals; the other does nothing", () => {
+  const q = quest(); // EU: Cross confirms
+  q.frame();
+  q.press(B.circle);
+  assert.ok(
+    offers(q.frame()).every((o) => !o.taken),
+    "Circle takes nothing",
+  );
+  q.press(B.cross);
+  assert.deepEqual(
+    offers(q.frame()).map((o) => o.taken),
+    [true, false, false],
+  );
+  q.press(B.up);
+  q.press(B.circle);
+  assert.ok(q.frame().includes("Seal the pact"), "Circle doesn't seal");
+  assert.deepEqual(q.sounds(), []);
+});
+
+test("left and right go along the cards, round the ends; from the foot, to the end they face", () => {
+  const q = quest();
+  q.frame();
+  const lifted = () =>
+    q
+      .sprites()
+      .filter(([, , w, h]) => w === 144 && h === 144)
+      .findIndex(([, y]) => y === 59);
+  assert.equal(lifted(), 0);
+  q.press(B.right);
+  assert.equal(lifted(), 1);
+  q.press(B.right);
+  q.press(B.right);
+  assert.equal(lifted(), 0, "round from the last to the first");
+  q.press(B.left);
+  assert.equal(lifted(), 2, "and back");
+  q.frame(0, true, 0x80, 0x10); // the stick, left
+  q.frame();
+  assert.equal(lifted(), 1);
+  q.press(B.down);
+  assert.equal(lifted(), -1, "on the foot");
+  q.press(B.up);
+  assert.equal(lifted(), 1, "back to the card left");
+  q.press(B.up);
+  assert.equal(lifted(), -1, "up reaches the foot too");
+  q.press(B.down);
+  assert.equal(lifted(), 1);
+  q.press(B.down);
+  q.press(B.right);
+  assert.equal(lifted(), -1, "right stays on the foot");
+  q.press(B.left);
+  assert.equal(lifted(), -1, "and so does left");
+  q.press(B.up);
+  assert.equal(lifted(), 1);
+});
+
+test("sealing: the rest fall away, a gleam crosses each taken card in turn, the clock held, then it fades", () => {
+  const q = quest();
+  q.frame();
+  q.press(B.cross);
+  q.press(B.right);
+  q.press(B.right);
+  q.press(B.cross); // the first and third
+  assert.equal(stamps(q).length, 2, "two stamped");
+  q.press(B.down);
+  q.frame(B.cross);
+  const time = q.cpu.u32(QUEST + 0x10);
+  let lines = q.frame();
+  assert.ok(lines.includes("Pact sealed"));
+  assert.ok(!lines.some((l) => l.includes("Choose")), "no controls while it's sealed");
+  const gleams: number[] = [];
+  let frames = 0;
+  let faded = false;
+  while (q.windows().length && frames < 100) {
+    gleams.push(Math.min(...shine(q).map(([x]) => x!)));
+    q.cpu.setU32(QUEST + 0x10, 1); // the game ticks the clock
+    lines = q.frame();
+    if (q.windows().length) assert.equal(q.cpu.u32(QUEST + 0x10), time, "the clock waits");
+    faded ||= q.windows().length > 0 && !lines.length;
+    frames++;
+  }
+  assert.ok(frames > 20 && frames < 60, `about a second: ${frames} frames`);
+  assert.ok(gleams[0]! < 160, "the first card's gleam first");
+  assert.ok(
+    gleams.some((x) => x >= 320 && x < 480),
+    "then the third's",
+  );
+  assert.ok(faded, "the frames fade after the text");
+  q.frame();
+  assert.equal(q.cpu.u8(PAD + 0x17), 0, "the hunter can move");
+
+  const skip = quest();
+  skip.frame();
+  skip.press(B.cross);
+  skip.press(B.up);
+  skip.frame(B.cross);
+  skip.frame();
+  assert.deepEqual(skip.frame(B.cross), [], "closed by the press");
+  assert.equal(skip.windows().length, 0);
+  assert.equal(skip.cpu.u8(PAD + 0x17), 1, "held until the button is up");
+  skip.frame();
+  assert.equal(skip.cpu.u8(PAD + 0x17), 0);
+});
+const UNKNOWN_ITEM = 883;
+
+test("item and equipment rewards show their own icons; zenny the game's coin and more rewards its ?", () => {
+  const item = reward(/ x\d+$/);
+  const piece = reward(/^Bone Kris$/);
+  const { q } = questOffering((o) => item(o));
+  const list = offers(q.frame());
+  const all = q.icons();
+  assert.equal(all.length + q.pieces().length, 3, "an icon on every card");
+  assert.equal(q.pieces().length, list.filter(piece).length);
+  const ids0: Record<string, number> = {
+    "Iron Ore": 202,
+    "Machalite Ore": 203,
+    "Dragonite Ore": 204,
+  };
+  assert.deepEqual(
+    all.map(([id]) => id),
+    list
+      .filter((o) => !piece(o))
+      .map((o) =>
+        /^Zenny/.test(o.reward)
+          ? COIN_ITEM
+          : /^Quest rewards/.test(o.reward)
+            ? UNKNOWN_ITEM
+            : ids0[o.reward.replace(/ x\d+( \+\d+z)?$/, "")],
+      ),
+    "in card order",
+  );
+  const icons = all.filter(([id]) => id !== COIN_ITEM && id !== UNKNOWN_ITEM);
+  const items = list.filter(item);
+
+  // Bone Kris: a melee weapon (type 5), ID 40, by the game's routine in its rarity's colour.
+  const kris = questOffering(piece).q;
+  offers(kris.frame());
+  const [[type, id, x, y, w, h, alpha, dim]] = kris.pieces() as [number[]];
+  assert.deepEqual([type, id, w, h, alpha, dim], [5, 40, 32, 32, 0xff, 0]);
+  assert.ok(x! > 0 && y! > 0 && x! + w! <= 480 && y! + h! <= 272, "on screen");
+  const ids: Record<string, number> = {
+    "Iron Ore": 202,
+    "Machalite Ore": 203,
+    "Dragonite Ore": 204,
+  };
+  items.forEach((o, k) => {
+    const [id, x, y, w, h, marks, alpha] = icons[k]!;
+    assert.equal(id, ids[o.reward.replace(/ x\d+$/, "")]);
+    assert.deepEqual(
+      [w, h, marks, alpha],
+      [32, 32, 0, 0xff],
+      "twice the pouch's icon, without overlays",
+    );
+    assert.ok(x! > 0 && y! > 0 && x! + w! <= 480 && y! + h! <= 272, "on screen");
+  });
+});
+
+/** A quest on a disc whose pause was found, its window just opened. */
+function pausingQuest(online = false) {
+  const q = quest(
+    POOL,
+    [LARGE],
+    ANY_LEVEL,
+    DEFAULT_DROPS,
+    LEVEL_FN,
+    800,
+    FREE_SLOT_FN,
+    EXTERNS,
+    null,
+    { online },
+  );
+  for (let k = 0; k < 3 && !q.cpu.u8(PAD + 0x17); k++) q.frame();
+  return q;
+}
+
+test("the game stops while the window is open, and goes on once it's closed", () => {
+  const q = pausingQuest();
+  assert.equal(q.cpu.u8(PAUSE), 2, "paused, without the game's dimming");
+  assert.deepEqual(q.pauses, ["pause"]);
+  // Stopped, the game skips the HUD hook: the window is drawn all the same, once a frame.
+  for (let k = 0; k < 5; k++) {
+    assert.equal(offers(q.frame()).length, 3);
+    assert.equal(q.windows().length, 1);
+  }
+  q.press(B.cross);
+  q.press(B.up);
+  q.frame(B.cross);
+  assert.equal(q.cpu.u8(PAUSE), 2, "the sealing shows while it's still stopped");
+  let n = 0;
+  while (q.cpu.u8(PAUSE) && n++ < 100) {
+    assert.ok(q.windows().length, "drawn until the game goes on");
+    q.frame();
+  }
+  assert.ok(n > 10 && n < 100);
+  assert.deepEqual(q.pauses, ["pause", "unpause"]);
+  for (let k = 0; k < 5; k++) assert.deepEqual(q.frame(), []);
+  assert.equal(q.cpu.u8(PAD + 0x17), 0);
+  assert.deepEqual(q.pauses, ["pause", "unpause"]);
+});
+
+test("without a pact the game goes on at once", () => {
+  const q = pausingQuest();
+  q.press(B.up);
+  q.frame(B.cross);
+  assert.equal(q.cpu.u8(PAUSE), 0);
+  assert.deepEqual(q.pauses, ["pause", "unpause"]);
+  q.frame();
+  assert.equal(q.cpu.u8(PAD + 0x17), 0);
+});
+
+test("where the game can't pause, the window opens all the same", () => {
+  const q = pausingQuest(true);
+  assert.equal(offers(q.frame()).length, 3);
+  assert.equal(q.windows().length, 1);
+  assert.equal(q.cpu.u8(PAUSE), 0);
+  q.press(B.up);
+  q.press(B.cross);
+  assert.deepEqual(q.frame(), []);
+  assert.deepEqual(q.pauses, []);
+});
+
+test("the game's input lock holds while the window is open, and is handed back after", () => {
+  const q = quest();
+  q.frame();
+  assert.equal(q.cpu.u8(PAD + 0x17), 1);
+  // The stick moves the cursor too: down to the last row, then Cross (the disc's confirm).
+  for (let k = 0; k < 3; k++) {
+    q.frame(0, true, 0xff);
+    q.frame();
+  }
+  q.frame(B.cross);
+  assert.equal(q.cpu.u8(PAD + 0x17), 1, "held while Cross is down");
+  assert.deepEqual(q.frame(), [], "the window is closed");
+  assert.equal(q.cpu.u8(PAD + 0x17), 0);
+});
+
+test("a lock the game holds itself is left alone", () => {
+  const q = quest();
+  seal(q);
+  q.frame();
+  assert.equal(q.cpu.u8(PAD + 0x17), 0);
+  q.cpu.setU8(PAD + 0x17, 1); // say, a dialogue, as the next quest starts
+  q.setUpQuest(95000);
+  q.settle();
+  q.frame();
+  q.frame(B.up);
+  q.frame(B.cross);
+  q.frame();
+  assert.equal(q.cpu.u8(PAD + 0x17), 1);
+  q.cpu.setU8(PAD + 0x17, 0); // the dialogue closes
+  q.frame();
+  assert.equal(q.cpu.u8(PAD + 0x17), 0, "not set again: the pact was sealed with nothing");
+});
+
 test("the pool: items by rank and worth, equipment by rarity, wearable by anyone", () => {
   const values = new Map([
     [1, { price: 300, carry: 99 }], // a handful is worth grade 1, never more
@@ -687,6 +1289,177 @@ test("the Training School's tokens: what it gives with no price that stacks, in 
     [925, 1],
   ]);
   for (let g = 0; g < 3; g++) assert.ok(!ids(1, g).some(([id]) => id === 925 || id === 147));
+});
+
+const BLADE = /^(Dull blade|Brittle blade|Broken blade)/;
+/** A quest for a Blademaster (melee weapon kind 5), its offers until one matches. */
+function bladeQuestOffering(wanted: (o: { penalty: string; reward: string }) => boolean) {
+  const q = quest();
+  q.cpu.setU8(HUNTER + 0x4e9, 5);
+  return questOfferingIn(q, wanted).q;
+}
+const sharpness = (q: Quest) => [q.cpu.u16(HUNTER + 0x10f2), q.cpu.u16(HUNTER + 0x60c)];
+
+test("blade pacts only for a Blademaster, and only where the level function was found", () => {
+  const gunner = quest();
+  const found = new Set<string>();
+  for (let n = 1; n < 200; n++) {
+    for (const o of next(gunner, n))
+      assert.doesNotMatch(o.penalty, BLADE, "a gunner has no sharpness");
+  }
+  const missing = quest(POOL, [LARGE], ANY_LEVEL, encodeDrops([]), null);
+  missing.cpu.setU8(HUNTER + 0x4e9, 5);
+  for (let n = 1; n < 200; n++) {
+    for (const o of next(missing, n)) assert.doesNotMatch(o.penalty, BLADE);
+  }
+  const q = quest();
+  q.cpu.setU8(HUNTER + 0x4e9, 5);
+  for (let n = 1; n < 900; n++) {
+    const list = next(q, n);
+    for (const o of list) {
+      const name = BLADE.exec(o.penalty)?.[1];
+      if (name) found.add(name);
+    }
+    // One sharpness pact a window: Dull and Brittle share a group, and Broken leaves both out.
+    assert.ok(list.filter(penalty(BLADE)).length <= 1, list.map((o) => o.penalty).join(", "));
+  }
+  assert.deepEqual([...found].sort(), ["Brittle blade", "Broken blade", "Dull blade"]);
+});
+
+test("dull blade: the bar ends a colour lower, and a whetstone sharpens only to there", () => {
+  const q = bladeQuestOffering(penalty(/^Dull blade/));
+  take(q, penalty(/^Dull blade/));
+  assert.deepEqual(sharpness(q), [250, 250], "the top of blue, under white");
+  q.cpu.setU16(HUNTER + 0x10f2, 120); // worn to yellow, then a whetstone
+  q.frame();
+  assert.equal(sharpness(q)[0], 120);
+  q.cpu.setU16(HUNTER + 0x10f2, 250);
+  q.frame();
+  assert.equal(sharpness(q)[0], 250);
+  // A cart: the game refills the bar to its full length; it's held again.
+  q.cpu.setU16(HUNTER + 0x60c, 300);
+  q.cpu.setU16(HUNTER + 0x10f2, 300);
+  q.frame();
+  assert.deepEqual(sharpness(q), [250, 250]);
+});
+
+test("brittle blade: hits wear it twice as fast, a whetstone sharpens as ever", () => {
+  const q = bladeQuestOffering(penalty(/^Brittle blade/));
+  take(q, penalty(/^Brittle blade/));
+  assert.deepEqual(sharpness(q), [300, 300]);
+  q.cpu.setU16(HUNTER + 0x10f2, 290); // a hit took 10
+  q.frame();
+  assert.equal(sharpness(q)[0], 280);
+  q.frame();
+  assert.equal(sharpness(q)[0], 280, "once");
+  q.cpu.setU16(HUNTER + 0x10f2, 300); // a whetstone
+  q.frame();
+  assert.equal(sharpness(q)[0], 300);
+  q.cpu.setU16(HUNTER + 0x10f2, 140); // a hit took 160: twice is more than is left
+  q.frame();
+  assert.equal(sharpness(q)[0], 0, "never below nothing");
+});
+
+test("broken blade: a jackpot, sharpness held at red", () => {
+  const broken = penalty(/^Broken blade: red sharpness$/);
+  const q = bladeQuestOffering(broken);
+  const list = take(q, broken);
+  assert.equal(list.findIndex(broken), 2, "the last pact");
+  assert.equal(list[2]!.reward, "Dragonite Ore x10 +30000z", "as much as Glass");
+  assert.ok(!list.slice(0, 2).some(penalty(/^(Dull|Brittle) blade/)));
+  assert.deepEqual(sharpness(q), [50, 50]);
+  q.cpu.setU16(HUNTER + 0x10f2, 300);
+  q.frame();
+  assert.equal(sharpness(q)[0], 50);
+  assert.equal(q.cpu.u32(QUEST + 0x14), 900 + 30000);
+});
+
+/** level(hunter, sharpness) as the EU and FUC EBOOTs have it (EU 0x088DAB94, FUC 0x088DD4DC). */
+const LEVEL_EU = [
+  0x27bdfff0, 0xafbf000c, 0xafb10008, 0xafb00004, 0x908304e9, 0x24020005, 0x00a08021, 0x10620003,
+  0x00808821, 0x10000022, 0x00001021, 0x3c0208a6, 0x8c442c54, 0x0e21733a, 0x262504e8, 0x304200ff,
+  0x00022880, 0x3c020898, 0x2442923c, 0x00451021, 0x962304ea, 0x8c460000, 0x7c102620, 0x00031040,
+  0x00431021, 0x000218c0, 0x3c020896, 0x24429fd4, 0x00431021, 0x90450000, 0x000518c0, 0x00651823,
+  0x00031840, 0x00001021, 0x00c32821, 0x84a30000, 0x0064082a, 0x10200006, 0x00000000, 0x24420001,
+  0x304200ff, 0x28430007, 0x1460fff8, 0x24a50002, 0x8fbf000c, 0x8fb10008, 0x8fb00004, 0x03e00008,
+];
+/** FUC's differs only in the addresses it loads (the item and sharpness tables, a call). */
+const LEVEL_FUC = LEVEL_EU.map(
+  (w, k) =>
+    ({
+      12: 0x8c44dd24,
+      13: 0x0e217338,
+      17: 0x3c020897,
+      18: 0x24426738,
+      26: 0x3c020895,
+      27: 0x244274d0,
+    })[k] ?? w,
+);
+
+test("the sharpness level function is found by its code, on EU and FUC alike", () => {
+  const segment = { offset: 0, vaddr: 0x08804000, size: 0x400 };
+  const eboot = (...copies: [number, number[]][]) => {
+    const buf = Buffer.alloc(segment.size);
+    for (const [at, words] of copies)
+      words.forEach((w, k) => buf.writeUInt32LE(w >>> 0, at + k * 4));
+    return buf;
+  };
+  assert.equal(findSharpnessLevel(eboot([0x100, LEVEL_EU]), segment), 0x08804100);
+  assert.equal(findSharpnessLevel(eboot([0x40, LEVEL_FUC]), segment), 0x08804040);
+  assert.equal(
+    findSharpnessLevel(eboot([0x40, LEVEL_EU], [0x200, LEVEL_FUC]), segment),
+    null,
+    "two",
+  );
+  // The fields the blade pacts rest on: the weapon's kind, melee's 5, its ID.
+  for (const [k, w] of [
+    [4, 0x908304e8],
+    [5, 0x24020006],
+    [20, 0x962304ec],
+  ] as const) {
+    const changed = LEVEL_EU.map((x, j) => (j === k ? w : x));
+    assert.equal(findSharpnessLevel(eboot([0x100, changed]), segment), null, `word ${k}`);
+  }
+});
+
+test("dull blade only where the best colour is a fair share of the bar; none on an all-red one", () => {
+  const sliver = quest();
+  sliver.cpu.setU8(HUNTER + 0x4e9, 5);
+  sliver.cpu.setU16(HUNTER + 0x60c, 260); // white is 250 to 260: a sliver
+  const seen = new Set<string>();
+  for (let n = 1; n < 300; n++) {
+    for (const o of next(sliver, n)) {
+      assert.doesNotMatch(o.penalty, /^Dull blade/);
+      if (/^Brittle blade/.test(o.penalty)) seen.add(o.penalty);
+    }
+  }
+  assert.equal(seen.size, 1, "Brittle still is");
+  const red = quest();
+  red.cpu.setU8(HUNTER + 0x4e9, 5);
+  red.cpu.setU16(HUNTER + 0x60c, 40); // all red
+  for (let n = 1; n < 300; n++) {
+    for (const o of next(red, n)) assert.doesNotMatch(o.penalty, BLADE);
+  }
+});
+
+test("a blade pact the hunter can't be read for at its seal holds, and takes once it can be", () => {
+  const brittleZenny = (o: { penalty: string; reward: string }) =>
+    /^Brittle blade/.test(o.penalty) && /^Zenny/.test(o.reward);
+  const q = bladeQuestOffering(brittleZenny);
+  const list = offers(q.frame());
+  list.forEach((o, k) => {
+    if (k > 0) q.press(B.right);
+    if (brittleZenny(o)) q.press(B.cross);
+  });
+  q.cpu.setU32(HUD + 0x530, 0); // the HUD's hunter, gone for the seal
+  seal(q);
+  q.frame();
+  q.cpu.setU32(HUD + 0x530, HUNTER);
+  q.frame(); // the first frame it can be read
+  assert.ok(q.cpu.u32(QUEST + 0x14) > 900, "its zenny");
+  q.cpu.setU16(HUNTER + 0x10f2, 290);
+  q.frame();
+  assert.equal(sharpness(q)[0], 280, "and double wear");
 });
 
 test("with nothing of the quest's, no item comes, never another quest's own", () => {
