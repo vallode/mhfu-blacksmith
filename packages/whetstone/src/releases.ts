@@ -35,6 +35,108 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2026.12.08.3",
+    savesCarryOver: true,
+    changes: [
+      {
+        kind: "feature",
+        text: "Harvest All: now also casts the casting Machine, spending a Net from the Item Box.",
+      },
+      {
+        kind: "feature",
+        text: "Online: the START menu now counts the other hunters online and those with you.",
+      },
+      {
+        kind: "feature",
+        text: "Photo mode: now works in town too, from L+R+START or the START menu.",
+      },
+      {
+        kind: "feature",
+        text: "Quick equipment change: Change Equipment puts a piece on without asking, and your new look loads almost at once.",
+      },
+      { kind: "feature", text: "New guild perk: Iron Skull, raises your stun threshold by 10." },
+      { kind: "feature", text: "New guild perk: Wyvern Skull, raises your stun threshold by 25." },
+      {
+        kind: "feature",
+        text: "Pokke Village: new option, a 1-in-3 chance of a moonlit village after a quest or rest.",
+      },
+      {
+        kind: "change",
+        text: "Aggression: small monsters are no longer more aggressive while a large monster is in their area.",
+      },
+      {
+        kind: "change",
+        text: "Liver of Legend!: Cephalos behave as before while a large monster is in the area.",
+      },
+      {
+        kind: "change",
+        text: "Pact: Dry: healing items stay in the pouch but can't be used, and nothing heals you, Hunting Horn songs included.",
+      },
+      {
+        kind: "change",
+        text: "Pact: Hunted: monsters get to you about 15% quicker after you change area.",
+      },
+      { kind: "change", text: "Pact: No combines now greys out Combine in the START menu." },
+      { kind: "change", text: "Pact: Removed Monsters' health pacts." },
+      {
+        kind: "change",
+        text: "Harvest all: replanted field plots get their last fertilizer from the Item Box.",
+      },
+      {
+        kind: "change",
+        text: "Online: other hunters now show in the House and the Felyne Kitchen.",
+      },
+      {
+        kind: "change",
+        text: "Hunter's Pact: no longer offered on quests won by turning in a Paw Pass Ticket.",
+      },
+      {
+        kind: "change",
+        text: "Hunter's Pact: delivery quests for gathered items no longer offer extra quest rewards.",
+      },
+      {
+        kind: "change",
+        text: "Hunter's Pact: Training School quests now pay only their own rewards and zenny, and no equipment.",
+      },
+      {
+        kind: "change",
+        text: "Hunter's Pact: Training School jackpots now pay its tickets or Expand Pickaxes.",
+      },
+      { kind: "change", text: "Patcher: an already patched disc is now refused." },
+      { kind: "change", text: "Guild perk: Resilience now comes after Iron Skull." },
+      { kind: "fix", text: "Pact: Hunted: monsters no longer get stuck flying up and down." },
+      {
+        kind: "fix",
+        text: "Pact: Break: Khezu's head/back break now needs its head flinched as well as its back, as the game does, so the pact no longer fails a quest where only the head was broken.",
+      },
+      { kind: "fix", text: "Pact: Solo: quests now end without the game crashing. Oops!" },
+      { kind: "fix", text: "Elite monsters: no longer stuck flying up and down after a chase." },
+      {
+        kind: "fix",
+        text: "Saving: a save made with a quest taken keeps its contract fee, where loading it lost the fee.",
+      },
+      {
+        kind: "fix",
+        text: "Guild perks: the Field Pouch's bigger stacks no longer grow again each time a save is loaded without restarting the game, and a save without them no longer keeps them.",
+      },
+      { kind: "fix", text: "Harvest all: field plots take a new seed after each harvest." },
+      {
+        kind: "fix",
+        text: "Hunter's Pact: a jackpot lost to a cart no longer takes the quest's whole reward.",
+      },
+      { kind: "fix", text: "Save anywhere: confirm no longer talks to villagers while saving." },
+      {
+        kind: "fix",
+        text: "Weapon tree: a bowgun in your box opens the smithy's own Improve list for it, to level it up and fit its parts.",
+      },
+      {
+        kind: "fix",
+        text: "Online: characters in Pokke Village are no longer dark while other hunters are around.",
+      },
+      { kind: "misc", text: "Patching: building the disc is faster, most noticeably on phones." },
+    ],
+  },
+  {
     version: "2026.12.08.2",
     savesCarryOver: true,
     changes: [
