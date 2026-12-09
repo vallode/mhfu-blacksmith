@@ -101,7 +101,7 @@ struct rf_save_data {
   u16 gate_picks;    /* pickaxes broken */
   u16 gate_nets;     /* bug nets broken */
   u16 gate_gathered; /* points gathered */
-  /* Hunter's Pact's milestones (randomfu's pact.c), for its Guild perks (perks-pact.c) */
+  /* Hunter's Pact's milestones (blob/pact.c), for its Guild perks (perks-pact.c) */
   u16 pact_marks;    /* pacts kept, by weight: easy 1, medium 2, hard 3, a jackpot 6 */
   u16 pact_jackpots; /* jackpots kept */
   /* Poogie's Pen (poogie.c): hunts cleared after a happy pet, the Bonded milestone */
@@ -294,7 +294,7 @@ __attribute__((weak)) u32 rf_poogie_can(void);
 
 /*
  * Hunter's Pact's Guild perks, the island's perks in order (perks-pact.c):
- * rf_pact_perks() has bit k set for perk k owned. randomfu's pact.c reads
+ * rf_pact_perks() has bit k set for perk k owned. pact.c reads
  * it; without the Guild perks it isn't linked (weak: 0).
  */
 enum {

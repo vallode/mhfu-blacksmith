@@ -1,8 +1,8 @@
 /*
- * Hunter's Pact's island (included by perks.c): perks for randomfu's pact
+ * Hunter's Pact's island (included by perks.c): perks for the pact
  * (pact.enabled), bought like the rest and gated by what the pact counts in
  * the save's Whetstone data: pacts kept by weight (`pact_marks`) and
- * jackpots kept (`pact_jackpots`). randomfu's pact.c counts them, at a
+ * jackpots kept (`pact_jackpots`). pact.c counts them, at a
  * completed quest's rewards, and reads the owned perks through
  * rf_pact_perks(). What each does is pact.c's.
  *

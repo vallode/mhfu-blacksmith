@@ -181,7 +181,7 @@ static void put_reward(u8 *q, const rf_offer *o) {
   }
 }
 
-/* A symbol the game's font has (src/hints/style.ts). */
+/* A symbol the game's font has (packages/randomfu/src/hints/style.ts). */
 #define STAR "\xe2\x98\x85" /* ★ */
 
 static char listed[OFFERS * 2 * sizeof line];

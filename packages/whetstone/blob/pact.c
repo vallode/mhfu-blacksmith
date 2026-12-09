@@ -210,7 +210,7 @@ __attribute__((weak)) extern const u8 rf_spawn_record[];
 #define BREAK_LESS 25      /* percent of health it takes off, as far as that share allows */
 #define BREAK_GRACE 15     /* frames down with the part whole before the pact says so */
 #define BREAK_WAIT 90      /* and before the quest fails: the game hides the HUD, and the notice, once it does */
-/* The quest file's header (packages/randomfu/src/game/quest-fields.ts, spawns.ts). */
+/* The quest file's header (src/game/quest-fields.ts, spawns.ts). */
 #define H_SUPPLIES 0x08
 #define H_REWARDS 0x0c /* the reward tables: u16, u16, u32 items; until a u16 0xFFFF */
 #define H_LARGE 0x14 /* the large monster tables */

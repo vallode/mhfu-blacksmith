@@ -75,11 +75,12 @@ pnpm dev                    # the site's dev server on http://localhost:3000
 pnpm build                  # regenerate the site's data + static export to apps/blacksmith/out/
 pnpm lint                   # ESLint
 pnpm typecheck              # tsc in every package
-pnpm test                   # every package's tests
+pnpm test                   # every package's tests but randomfu's
+pnpm test:randomfu          # randomfu's tests (not in pnpm test or CI while it isn't worked on)
 pnpm format                 # Prettier, for the whole repository
 pnpm format:check           # Prettier, check only
 pnpm link:cache             # link this worktree to the main checkout's datamining cache
-pnpm check:discs            # check a refactor makes the same discs as main, from your own disc images
+pnpm check:discs            # check a refactor makes the same discs as main, from your own disc images (Whetstone's defaults; --all for every setting and randomfu)
 pnpm check:discs --fit      # check a feature still fits on every disc, without comparing
 pnpm clean:discs            # delete disc images left in Claude Code scratchpads (--dry-run lists them)
 pnpm screenshots:optimize   # oxipng the docs/screenshots captures and check 960x544

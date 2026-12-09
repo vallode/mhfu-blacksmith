@@ -72,17 +72,22 @@ While iterating, run only the affected package's checks:
 `whetstone-web`, `discord-bot`, `mhfu-extract`, `randomfu`, `whetstone`,
 `game-data`), for example
 `pnpm --filter blacksmith test`. The root-wide `pnpm lint`,
-`pnpm typecheck`, `pnpm test` and `pnpm format:check` are all-or-nothing;
-`pnpm test` alone takes about 45 seconds, mostly randomfu's property tests.
+`pnpm typecheck`, `pnpm test` and `pnpm format:check` are all-or-nothing.
 Save the full set for before a PR; CI (`.github/workflows/ci.yml`) runs it
 on every PR, with a check that the blob objects match their C.
+`pnpm test` leaves out randomfu's tests (`randomfu`, `randomfu-web`), as
+randomfu isn't being worked on; `pnpm test:randomfu` runs them, only when
+asked.
 
 CI has no disc images, so changes to Whetstone or randomfu are also checked
 against the local ones. Pick by what the change should do to the discs:
 
 - A refactor, which must change none: `pnpm check:discs` requires the same
-  discs as main (several minutes, so in the background; `--only <text>`
-  narrows it).
+  discs as main. It makes only what players get, Whetstone's defaults on each
+  disc: Whetstone ships everything on and its settings can't be changed yet,
+  and randomfu isn't being worked on. `--all` adds every setting's discs and
+  randomfu's (several minutes, so in the background; `--only <text>` narrows
+  it); run it only when asked.
 - A feature or fix, which changes them: `pnpm check:discs --fit`. Don't run
   the full comparison, which can only report the differences you meant.
 

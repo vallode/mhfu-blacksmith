@@ -70,7 +70,7 @@ static void hud_sprite(u8 *q, s32 x, s32 y, s32 w, s32 h, u32 index) {
 }
 static int calm_ui(void) { return rf_light_sensitivity_on && rf_light_sensitivity_on(); }
 
-/* The HUD's colours (src/hints/style.ts). */
+/* The HUD's colours (packages/randomfu/src/hints/style.ts). */
 #define C_WHITE "~C00"
 #define C_BLACK "~C01"
 #define C_SOFT_RED "~C02"
