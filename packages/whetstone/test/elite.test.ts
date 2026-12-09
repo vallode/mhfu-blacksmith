@@ -841,12 +841,38 @@ test("an elite doesn't follow the hunter into Base Camp, but stays after them an
   assert.equal(q.cpu.u16(m + 0x514), 1800);
   assert.equal(q.cpu.u16(m + 0x550), 0, "out of camp: it leaves at once");
 
-  // A long stay in camp: engaged for 1800 frames, then left to run down as the game has it.
+  // A long stay in camp: engaged for 1800 frames, however often it changes area meanwhile.
   q.cpu.setU16(HUNTER + 0x29a, CAMP);
-  for (let k = 0; k < 1800; k++) q.frame();
-  route();
-  notSent("a long stay in camp", 100);
+  for (let k = 0; k < 1800; k++) {
+    if (k % 600 === 0) q.cpu.setU16(m + 0x29a, 2 + k / 600);
+    q.cpu.setU16(m + 0x514, 100);
+    q.frame();
+    assert.equal(q.cpu.u16(m + 0x514), 1800, `held at frame ${k}`);
+  }
+  // Then it's left to run down as the game has it, wherever it goes.
+  for (const area of [2, 5]) {
+    route();
+    q.cpu.setU16(m + 0x29a, area);
+    q.frame();
+    assert.equal(q.cpu.u16(m + 0x514), 100, `not held in area ${area}`);
+  }
+
+  // Out of camp, still after the hunter (the game's engagement not run down): it follows.
   q.cpu.setU16(HUNTER + 0x29a, 3);
+  route();
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x504), 3);
+  assert.equal(q.cpu.u16(m + 0x550), 0);
+
+  // Out of camp after the game's engagement ran down (its bit cleared): it doesn't.
+  q.cpu.setU16(HUNTER + 0x29a, CAMP);
+  q.frame();
+  route();
+  q.cpu.setU8(m + 0x503, 0);
+  q.cpu.setU16(HUNTER + 0x29a, 3);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x504), 4);
+  assert.equal(q.cpu.u16(m + 0x550), 5000);
 });
 
 test("the chase stops while Base Camp can't be told", () => {
