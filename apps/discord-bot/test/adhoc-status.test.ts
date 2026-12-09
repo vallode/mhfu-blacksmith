@@ -4,11 +4,13 @@ import {
   fetchCounts,
   postStatus,
   statusEmbed,
+  statusReply,
   StatusMessage,
   type Counts,
   type StatusNamespace,
 } from "../src/adhoc-status.js";
-import { InteractionType, ResponseType } from "../src/discord.js";
+import { ComponentType, InteractionType, ResponseType } from "../src/discord.js";
+import { linkButtonRow } from "../src/link.js";
 import { call, context, interaction } from "./helpers.js";
 
 const counts: Counts = { hunters: 3, village: 1, halls: [{ hall: 1, hunters: 2 }] };
@@ -55,6 +57,36 @@ test("the status is posted once, then edited", async () => {
   assert.deepEqual(sent, ["POST /channels/7/messages", "PATCH /channels/7/messages/99"]);
 });
 
+test("the status reply links when linking is set up", async () => {
+  const linked = await statusReply("http://x/status", world().fetcher, true);
+  const row = linked.components?.[0];
+  assert.deepEqual(row, linkButtonRow);
+  const button = row?.components[0];
+  assert.equal(button?.type, ComponentType.Button);
+  assert.equal(button?.type === 2 && button.custom_id, "link:start");
+  assert.equal(button?.type === 2 && button.label, "Link my hunter");
+  const plain = await statusReply("http://x/status", world().fetcher);
+  assert.equal(plain.components, undefined);
+});
+
+test("the status message links when linking is set up", async () => {
+  for (const [linkButton, expected] of [
+    [true, [linkButtonRow]],
+    [false, []],
+    [undefined, []],
+  ] as const) {
+    const bodies: string[] = [];
+    const fetcher = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/status")) return Response.json(counts);
+      bodies.push(String(init?.body));
+      return Response.json({ id: "99" });
+    }) as typeof fetch;
+    await postStatus({ ...post(store()), linkButton }, fetcher);
+    assert.deepEqual(JSON.parse(bodies[0]!).components, expected);
+  }
+});
+
 test("a deleted status is posted again; another refusal is not", async () => {
   const s = store();
   await postStatus(post(s), world().fetcher);
@@ -82,22 +114,26 @@ test("a server that doesn't answer, or answers nonsense, is down", async () => {
   assert.match(statusEmbed(undefined).title!, /isn't answering/);
 });
 
-test("the embed shows each count, and lists only occupied halls", () => {
-  const lines = (c: Counts) => statusEmbed(c, 5000).description!.split("\n");
-  assert.equal(statusEmbed(counts).title, "3 hunters online");
-  assert.deepEqual(lines(counts), [
-    "🏘️ Pokke Village: **1**",
-    "🏛️ Gathering Halls: **2**",
-    "> Hall 01: **2**",
-    "-# Checked <t:5:R> · adhoc.vallode.com",
-  ]);
+test("the embed shows each count and every hall, occupied or not", () => {
+  const e = statusEmbed(counts, 5000);
+  assert.equal(e.title, "3 hunters online");
+  assert.equal(e.description, "🏘️ Pokke Village: **1**\n🏛️ Gathering Halls: **2**");
+  assert.equal(e.fields!.length, 4);
+  assert.deepEqual(
+    e.fields!.slice(0, 3).map((f) => f.name),
+    ["Halls 1–8", "Halls 9–16", "Halls 17–24"],
+  );
+  assert.ok(e.fields!.slice(0, 3).every((f) => f.inline && f.value.split("\n").length === 8));
+  assert.match(e.fields![0].value, /^`01` \*\*2\*\*\n`02` ·/);
+  assert.equal(e.fields![3].value, "-# Checked <t:5:R> · adhoc.vallode.com");
   const empty = { hunters: 0, village: 0, halls: [] };
   assert.equal(statusEmbed(empty).title, "No hunters online");
-  assert.equal(lines(empty).length, 3);
   assert.equal(statusEmbed({ ...empty, hunters: 1 }).title, "1 hunter online");
-  const halls = Array.from({ length: 24 }, (_, i) => ({ hall: i + 1, hunters: 6 }));
-  const full = lines({ hunters: 144, village: 0, halls });
-  assert.equal(full.filter((l) => l.startsWith("> ")).length, 8);
+  // A hall number outside the game's 24 is never shown.
+  assert.doesNotMatch(
+    JSON.stringify(statusEmbed({ ...empty, halls: [{ hall: 30, hunters: 1 }] })),
+    /\*\*1\*\*\\n/,
+  );
 });
 
 test("/online defers, then answers with the embed", async () => {

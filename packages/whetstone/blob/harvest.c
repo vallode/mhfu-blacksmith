@@ -62,6 +62,7 @@ extern const u8 rf_box_take[] __attribute__((weak)); /* take(0, item, amount, sl
 #define HONEY 0x88 /* 3 hives of 6 */
 #define HONEY_ITEMS 6
 #define LEVELS 3
+#define DUNG_PILE 0xac /* 1 Dung or none: the restock's coin flip, gathered like a point */
 #define FIELD 0xb0 /* 3 plots of 40 bytes */
 #define PLOT_BYTES 40
 #define PLOT_FERTILISER 2 /* u16, after the seed (u16 at 0) */
@@ -187,16 +188,17 @@ static u32 each(void (*fn)(u16 *, u32), void (*plots)(u8 *)) {
       for (u32 j = 0; j < PLOT_SLOTS; j++) any |= ((u16 *)(plot + PLOT_ITEMS))[j] && plot[PLOT_AMOUNTS + j];
   }
   struct {
-    u32 offset, size, first, last;
-  } lists[4] = {
-      {MINING, POINT_ITEMS, 0, at_most(farm[MINING_LEVEL], POINTS)},
-      {INSECTS, POINT_ITEMS, 0, at_most(farm[INSECT_LEVEL], POINTS)},
-      {MUSHROOMS, MUSHROOM_ITEMS, farm[MUSHROOM_LEVEL] - 1, farm[MUSHROOM_LEVEL] - 1},
-      {HONEY, HONEY_ITEMS, farm[HONEY_LEVEL] - 1, farm[HONEY_LEVEL] - 1},
+    u32 offset, size, first, last, count;
+  } lists[5] = {
+      {MINING, POINT_ITEMS, 0, at_most(farm[MINING_LEVEL], POINTS), POINTS},
+      {INSECTS, POINT_ITEMS, 0, at_most(farm[INSECT_LEVEL], POINTS), POINTS},
+      {MUSHROOMS, MUSHROOM_ITEMS, farm[MUSHROOM_LEVEL] - 1, farm[MUSHROOM_LEVEL] - 1, LEVELS},
+      {HONEY, HONEY_ITEMS, farm[HONEY_LEVEL] - 1, farm[HONEY_LEVEL] - 1, LEVELS},
+      {DUNG_PILE, 1, 0, 0, 1}, /* always there: its point (type 21) checks nothing */
   };
-  for (u32 l = 0; l < 4; l++) {
-    /* No tree or hive: level 0, so first is past last (or past LEVELS). */
-    for (u32 k = lists[l].first; k <= lists[l].last && k < (l < 2 ? POINTS : LEVELS); k++) {
+  for (u32 l = 0; l < 5; l++) {
+    /* No tree or hive: level 0, so first is past last (or past its count). */
+    for (u32 k = lists[l].first; k <= lists[l].last && k < lists[l].count; k++) {
       u16 *list = (u16 *)(farm + lists[l].offset + k * lists[l].size * 2);
       if (fn) fn(list, lists[l].size);
       else
@@ -450,11 +452,72 @@ static void replant(void) {
   fertilise(planted);
 }
 
+/* The Fishing Pier's Casting Machine, as the game rolls a Net's catch: one cast draws once or
+ * twice from the machine's 19 rows (item, chance in percent, amount), measured in game on EU/FUC. */
+#define NET 76
+#define CASTER_ROWS 19
+static const struct {
+  u16 item;
+  u8 chance, amount;
+} caster[CASTER_ROWS] = {
+    {229, 3, 3}, {229, 5, 1}, {230, 2, 3}, {230, 3, 1}, {231, 4, 1}, {232, 7, 2}, {232, 4, 1},
+    {233, 7, 2}, {233, 4, 1}, {234, 10, 1}, {235, 10, 1}, {236, 10, 1}, {240, 9, 1}, {243, 4, 1},
+    {244, 5, 1}, {239, 2, 1}, {245, 5, 1}, {470, 4, 1}, {476, 2, 1},
+};
+
+static u32 random_state;
+
+static u32 random_next(void) {
+  random_state ^= random_state << 13;
+  random_state ^= random_state >> 17;
+  random_state ^= random_state << 5;
+  return random_state;
+}
+
+/* The catch of one draw: its row. */
+static u32 draw(void) {
+  u32 roll = random_next() % 100;
+  for (u32 k = 0; k < CASTER_ROWS; k++) {
+    if (roll < caster[k].chance) return k;
+    roll -= caster[k].chance;
+  }
+  return 0;
+}
+
+/* One cast with a Net from the box: 1 or 2 draws, all kept or none (a box that can't take the
+ * catch is put back as it was, and the Net stays). */
+static void cast(void) {
+  if (!(u32)rf_box_count || !(u32)rf_box_take || !boxed(NET)) return;
+  random_state = (frames + 1) * 2654435761u ^ (u32)save;
+  random_next();
+  const u32 draws = 1 + (random_next() & 1);
+  u32 rows[2];
+  for (u32 d = 0; d < draws; d++) {
+    rows[d] = draw();
+    const u32 item = caster[rows[d]].item;
+    const u32 amount = caster[rows[d]].amount;
+    const u32 over = ((can_store_fn)rf_can_store)(*rf_can_store_object, item)
+                         ? ((add_fn)rf_add_to_box)(save, item, amount, 0xffff) & 0xffff
+                         : amount;
+    if (over) {
+      if (over < amount) box_take(item, amount - over, ANY_SLOT);
+      while (d--) box_take(caster[rows[d]].item, caster[rows[d]].amount, ANY_SLOT);
+      return;
+    }
+  }
+  box_take(NET, 1, ANY_SLOT);
+  for (u32 d = 0; d < draws; d++) {
+    ((seen_fn)rf_item_seen)(save, caster[rows[d]].item);
+    count(caster[rows[d]].item, caster[rows[d]].amount);
+  }
+}
+
 static void harvest(void) {
   record_seeds();
   kinds = sent = left = 0;
   each(take, take_plot);
   replant();
+  cast();
   card_open = 1;
   if (sent) ((void (*)(u8 *, u32))rf_item_sound)(*rf_item_sound_object, items[0]);
 }
@@ -478,7 +541,7 @@ static void menu(u8 *arg) {
   m->result = (s32)rf_forward(m, m->args[0], m->args[1], m->args[2], m->args[3]);
   m->handled = 1;
   if (!at_farm()) return;
-  const u32 holds = each(0, 0);
+  const u32 holds = each(0, 0) || ((u32)rf_box_count && boxed(NET));
   if (!holds && !card_open) return;
   u8 *hud = *rf_log_object, *printer = *rf_printer;
   if (!hud || !printer) return;

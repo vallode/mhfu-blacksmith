@@ -19,9 +19,16 @@ let table: Record<string, MeshMaterial[]> | undefined;
 
 /**
  * Packages that are byte-for-byte copies of another, which the table lists
- * under the original only: Furious Rajang's em89 is Rajang's em53.
+ * under the original only.
  */
-const COPY_OF: Record<string, string> = { em89: "em53" };
+const COPY_OF: Record<string, string> = {};
+
+/**
+ * Packages that spawn already enraged, so their rage layers stay drawn.
+ * Furious Rajang's em89 is Rajang's em53 (the same file); it spawns with the
+ * golden mane that em53 hides until it enrages.
+ */
+const SPAWNS_ENRAGED = new Set(["em89"]);
 
 /** The (mesh, material) pairs package `emNN` hides at spawn; empty when it hides none. */
 export function spawnHidden(pac: string): MeshMaterial[] {
@@ -31,6 +38,7 @@ export function spawnHidden(pac: string): MeshMaterial[] {
       "utf-8",
     ),
   ) as Record<string, MeshMaterial[]>;
+  if (SPAWNS_ENRAGED.has(pac)) return [];
   return table[pac] ?? table[COPY_OF[pac] ?? ""] ?? [];
 }
 

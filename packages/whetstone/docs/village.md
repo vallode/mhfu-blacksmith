@@ -99,9 +99,11 @@ meal already paid for still takes hold, and the name plates come back.
 `hall.equipment`: the Gathering Hall's Item Box opens as the house's does,
 with Change Equipment, so weapon and armor can be changed in the hall. The
 rest comes with it: the camera turns to the hunter, the window beside the
-list, and START hiding the menu. The farm's Item Box stays as it is. The
-hall is offline on every Whetstone disc ([No online play](boot.md#no-online-play)), so no other
-hunter sees the change. It's a change to `lobby_task`, with no blob code.
+list, and START hiding the menu. The farm's Item Box stays as it is. With
+Whetstone's [online play](multiplayer.md#online-play) the hall can be
+online, and it works there too: unlike FUComplete's own hall box, it doesn't
+check. It's blob code (`blob/hall-equipment.c`) on one
+call in `lobby_task`.
 
 What it found (`lobby_task.ovl`, EU, US, JP and FUC, the same code at other
 addresses; `src/patches/hall-equipment.ts` has the details):
@@ -119,12 +121,26 @@ addresses; `src/patches/hall-equipment.ts` has the details):
 - The hunter's stage is its u16 `+0x29A`: 0x55 the Gathering Hall, 0x2E
   Pokke Farm (see [Harvest all](items.md#harvest-all)).
 
-The patch rewrites the type 7 case: `farm` is whether the hunter's stage
-isn't the hall's (`lhu`, `addiu -0x55`, `sltu`), and the case branches into
-the house case's tail with the state 0x19. Seen in PPSSPP on the EU disc,
-from a savestate in the hall: the box opened as the house's, Change
-Equipment swapped the weapon (the save and the hunter object both took the
-new one) and the menu closed back to the hall.
+Hook 8 takes the type 7 case's `init` call: in the hall (the local hunter's
+stage, from the interaction prompt's `hunter(*players, save[0x28])`) the
+blob makes it with `farm` 0; elsewhere it's the game's call. The case keeps
+the game's words, and the state 0x19. Seen in PPSSPP on the EU disc, from a
+savestate in the hall, with the first version (the same `farm` and state):
+the box opened as the house's, Change Equipment swapped the weapon (the save
+and the hunter object both took the new one) and the menu closed back to the
+hall.
+
+That first version rewrote the case's words on the disc. FUComplete's
+loader writes its own jumps over those words each time `lobby_task` loads,
+when its "Full chest guildhall (offline)" is on (FUComplete/Patch,
+`modloader/fileops.asm` and `mods/guildhall.asm`): `j` to its check over the
+case's first word, which it moves into the delay slot, the fourth word
+cleared, and `j` to its state over the fifth, the sixth cleared. Its check
+sets `farm` and jumps back to the `init` call, and its state jumps on to the
+seventh word. Over the rewritten case those jumps skipped `init`, so the town
+ran the box's menu without it and the game jumped to 0 (the farm's and the
+hall's boxes, on a FUComplete disc with that option). With the hook, either
+way the box opens, and in the hall both pass `farm` 0.
 
 ## Hall smithy
 
@@ -296,6 +312,133 @@ and the Peddling Granny. No blob code and no `DATA.BIN` file size growth
   `(10120, -704, 9100)`, `radius = 100`, facing east `0x4000`) and a 16th
   static mesh render entry for `mesh[19]` (`0x13800001`). Verified in
   PPSSPP on the EU disc.
+
+## Pokke Village at night
+
+`village.night`: gives Pokke Village a 1-in-3 chance to appear at night
+after saving in bed or finishing a quest and returning to town, with zero
+`DATA.BIN` file size growth (`src/patches/village-night.ts`,
+`blob/village-night.c`, same layout across EU, US, JP and FUC):
+
+- `stage/st139.pac` stays untouched (daytime) on disc. Hook 8 on
+  `lobby_task`'s `initStagePac(stageManager, pacBuf, reloadFlag)`
+  (EU `0x09A6D2D0` → `0x088C6DF8`) runs right after `st139.pac` finishes
+  loading into RAM and before the stage parses it or uploads `.TMH`
+  textures to VRAM. When the destination stage is Pokke Village (`0x8b`)
+  and `rf_save_data()->village_night` is 1, the blob transforms `pacBuf`
+  in place:
+  - `entry[3]` (170-byte lighting, fog and glare block): fog the colour of
+    the sky's dark end from well past the hunter (`#040610`, range
+    `500..9000`; vanilla has none to speak of, `0..100000`), so far roofs
+    sink into the dark and not into a blue haze, and cleared daytime sun
+    lens glare alpha. `+0x7a` is where the sun is, for the lens flare and
+    for characters' shadows, which fall away from it at one short length
+    whatever its height; by night it stands far above the stage, so
+    the hard-edged shadows gather under the feet. Nothing in the block sets
+    how dark they are (the 4 bytes at `+0x86` and the eight colours after
+    them are the flare's). The block's character lights are three directions the
+    light travels in (`+0x0e`, `+0x1a`, `+0x26`; the sun is `(-1, -1, 1)`),
+    their colours (`+0x32`, `+0x3e`, `+0x4a`) and three ambient terms the
+    game adds together (`+0x56`, `+0x62`, `+0x6e`). By night the first is a
+    pale silver key coming down from where the moon is drawn, the second a
+    faint fill from the other side, and the ambient is low and close to
+    neutral, so the unlit side of armour is dark and not blue.
+  - `entry[1]` (`.TMH0.14`, 42 indexed `RGBA8888` palettes): a near-black
+    indigo sky dome (`tex[15]`, its own range of brightness mapped onto a
+    few dark steps), clouds barely lighter than it (`tex[40]`), far slopes
+    and peaks as dark shapes a little off the sky (`tex[16..17]`), dimmed
+    sun flare (`tex[38]`), and untouched warm campfire flames (`tex[6]`), sparks
+    (`tex[34]`) and warm glow halos (`tex[35]`). Every other palette goes
+    through one curve (`night_grade`), not a flat blue multiply, which only
+    tints the day scene: colours keep about a third of their saturation,
+    dark colours are crushed towards black much harder than light ones
+    (a tenth of their brightness against a half), and the cool tint grows
+    with brightness, so only snow and pale stone read as moonlit. In
+    `tex[14]`, which holds the campfire's logs beside the foliage, the
+    orange embers stay lit (red well over green); its yellow flowers are
+    graded with the rest. `tex[30]` is the shadows the sun casts off the
+    buildings, a dark texture whose alpha (up to `0x7f`) is their strength:
+    it keeps under a third of it, since moonlight throws a far fainter
+    shadow, and from the other side of the sky.
+  - `entry[0]` (static PMO) and `entry[2]` (dynamic PMO): the vertex
+    colours are the stage's baked daylight, and by night the baked shade
+    deepens (`baked_shade`): a vertex that was dim by day goes to about a
+    third, one in the open stays close to full. On top, ceiling-clipped warm
+    golden light pools (so snowy roofs stay moonlit) at the village
+    campfire, Item Shop, Weapon/Armory Shop, Smithy forge, Gathering Hall
+    doorway, and House doorway, leaving `entry[0]` `mesh[0]` (sky dome) and
+    `entry[2]` additive glow meshes (`0xdf0000a2`) untouched.
+- `blob/village-night.c` (hook 8 on `draw(scene)` and the town HUD draw):
+  while in Pokke Village at night, inserts nodes around Layer 5 (solid
+  moving entities) that enable PSP GE hardware Light 3 (`GU_POINTLIGHT` in
+  view space via `+0xB80`) at whichever warm light source (campfire, shops,
+  doorways) is closest to the hunter, with gentle flicker near fires, then
+  disables it after Layer 5 and draws warm additive halos at the six
+  sources and five flat pools of firelight just above the ground (the
+  campfire, and outside the Item Shop, Armory, Smithy and Gathering Hall):
+  the night palettes leave the ground too dark for its vertex colours alone
+  to show a doorway's light. Last comes the ground mist: a 13 by 13 grid
+  of additive triangles over the square (340 units a cell, a little above
+  the ground), drawn at two heights half a cell apart. Each grid point
+  drifts between two random brightnesses at its own pace, the rim is
+  always clear, and near a fire the pale grey takes the fire's colour. The
+  ground's rises cut through the sheets, so the mist lies in the low
+  parts. Layer 2's tail draws a 3D twinkling starfield (112 stars
+  across 3 magnitudes) and glowing silver moon at sky distance (`62000`)
+  with depth test ON and depth write OFF so mountains, pines, roofs, and
+  the House window frame naturally occlude them.
+- Pokke Farm (`0x2e`), the Felyne Kitchen (`0x0d`) and the Gathering Hall
+  (`0x55`) go into the night through the same hook, each by its own table
+  of what its textures and meshes are (`texture_role`, `mesh_mode`). A pack
+  is known by its mesh and texture counts (`pack_shapes`: 9, 73 and 44 for
+  each of the Farm's 17 packs `st046*.pac`; 7, 47 and 49 for `st013.pac`;
+  4, 9 and 29 for `st085.pac`); only the village and the House, which
+  share a pack, are told apart by the save's stage, which names the stage
+  being entered by the time its pack loads.
+  - The Farm is outdoors: the village's fog (ending at 26000, since its
+    far shore and peaks are much further off), moonlight and palette curve
+    on everything, with its sky dome `tex[1]`, far slopes `tex[19..20]`,
+    clouds `tex[21]` and `tex[33]`, sun flare `tex[38]` and rainbow
+    `tex[36]` (gone by night). The rainbow's alpha goes too, since it is
+    alpha blended. It has no fire, so no glows or mist, and no stars or
+    moon: its sky is overcast, and they don't show through it.
+  - The Kitchen keeps its fire and stays the warmest room. Only the view
+    through its windows is graded (static `mesh[0..1]`: the mountain
+    backdrop `tex[13]` and `tex[20..28]`), the sunbeams `tex[42]` go, the
+    room's vertex colours dim a little towards warm, and the light on the
+    hunter and the chefs dims and turns to firelight.
+  - The Gathering Hall is torchlit by day already, so its fog and lights
+    stay. What goes dark is the daylight: the mountains past its doorways
+    (`tex[1]`, static `mesh[0]`), the snow outside (`tex[20]`), the light
+    shafts (`tex[27..28]`) and the glare in the doorway, which is the
+    first dynamic mesh, an additive sheet whose vertex colors drop to a
+    trace of moonlight.
+- The Training School is not a stage. Behind its menus are five pictures,
+  256 by 256 with a 256-color palette each and stretched over the screen
+  (a room with a view, the armory, the school's front, a doorway, the path
+  up), in one texture file (`system/resides.tmh` in the file list, EU file
+  35). `arcade_task` allocates their buffer (`alloc(heap, 0xf, size)`, EU
+  call `0x09A5F828` → `0x08898694`), asks the file loader for the file, and
+  waits a step for the loader to go idle; the next step's first call (EU
+  `0x09A5F8A0` → `0x08881970`) runs with the file whole. The blob keeps
+  the buffer from the first call and, at night, puts the palettes through
+  the night curve at the second, the rooms less far (gain 1.9) than the
+  two views outdoors (1.25). Both calls are found by the block between
+  them (`findSchoolPictures`); a disc whose `arcade_task` doesn't match
+  keeps the pictures as by day.
+- Rolling night/day: `rf_village_night_roll()` runs on any quest return
+  (completed, failed, or abandoned via `RF_HOOK_QUEST_FRAME`) and when
+  saving in bed (`stay-in-bed.c`'s `rested()`, or `rf_night_bed_poll` when
+  `stay-in-bed` is off), rolling a 1-in-3 chance stored in
+  `rf_save_data()->village_night`.
+- `overlay/lobby_task.ovl`: clears `DOOR_KEEP_MAP_PACK` (`0x08`) on the
+  Village ↔ House doors (reusing `village-chest.ts`'s `findHouseDoors` /
+  `applyHouseDoors`) so stepping outside after sleeping in bed reloads
+  `stage/st139.pac` fresh from `DATA.BIN` and immediately reflects a
+  Day ↔ Night transition, while entering the Hunter's House (`stage == 0x42`)
+  at night keeps the interior warm, darkens only the outdoor window view
+  (`tex[14, 15, 17, 40]` and `mesh[15..17]`), clears daytime window
+  sunrays (`tex[37]`), and draws the 3D starfield through the window.
 
 ## Chef present bubbles
 

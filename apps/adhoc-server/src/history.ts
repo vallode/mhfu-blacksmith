@@ -1,0 +1,188 @@
+/**
+ * The dashboard's minute samples on disk, so its history outlives restarts
+ * and deploys: one JSON sample a line, appended as each minute ends. Opening
+ * the file reads back what's young enough to keep and rewrites it without the
+ * rest (and without any line a crash cut short); that runs before the server
+ * listens, so it may block. After that, every `trimEvery` minutes `record`
+ * trims the file again without blocking the relay: the reads and writes are
+ * asynchronous, each line is judged by its leading "at" alone, and the
+ * minutes recorded meanwhile wait and are appended once the new file is in
+ * place. A minute's line is about 200 bytes, so 30 days is some 9 MB.
+ *
+ * In production the file is $STATE_DIRECTORY/history.jsonl: systemd makes
+ * /var/lib/adhoc-server for the unit's StateDirectory= and says so in that
+ * variable (deploy/adhoc-server.service).
+ */
+
+import { appendFileSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { readFile, rename, writeFile } from "node:fs/promises";
+import type { Sample } from "./monitor.js";
+
+export const KEEP_MS = 30 * 24 * 3_600_000;
+
+const FIELDS = [
+  "at",
+  "hunters",
+  "village",
+  "halls",
+  "connections",
+  "msgsIn",
+  "bytesIn",
+  "bytesOut",
+  "pdpIn",
+  "refused",
+  "cpu",
+  "rss",
+] as const satisfies readonly (keyof Sample)[];
+
+export interface HistoryFile {
+  /** What was kept, oldest first. */
+  samples: Sample[];
+  /** Appends a minute, and every `trimEvery` of them trims the file. */
+  record(sample: Sample): void;
+  /** Drops what's older than the keep window from the file, without blocking. */
+  trim(): Promise<void>;
+  /** Waits for a trim under way, and its waiting minutes, to be written. */
+  close(): Promise<void>;
+}
+
+export interface HistoryOptions {
+  path: string;
+  now?: () => number;
+  /** Default KEEP_MS: 30 days. */
+  keepMs?: number;
+  /** Trim after this many recorded minutes (default 1440: a day). */
+  trimEvery?: number;
+  /** A read or write failed: the server goes on without it. */
+  onError?: (error: unknown) => void;
+}
+
+/** A sample from a line, or undefined if the line isn't one. */
+export function parseLine(line: string): Sample | undefined {
+  let value: unknown;
+  try {
+    value = JSON.parse(line);
+  } catch {
+    return undefined;
+  }
+  if (typeof value !== "object" || value === null) return undefined;
+  const record = value as Record<string, unknown>;
+  const sample = {} as Sample;
+  for (const field of FIELDS) {
+    const n = record[field];
+    if (typeof n !== "number" || !Number.isFinite(n)) return undefined;
+    sample[field] = n;
+  }
+  return sample;
+}
+
+/** A sample as a line, its rates rounded: whole bytes and messages, CPU to 0.01%. */
+export function formatLine(sample: Sample): string {
+  const out: Record<string, number> = {};
+  for (const field of FIELDS) {
+    const n = sample[field];
+    out[field] = field === "cpu" ? Math.round(n * 1e4) / 1e4 : Math.round(n);
+  }
+  return JSON.stringify(out) + "\n";
+}
+
+function read(path: string, since: number): Sample[] {
+  let text: string;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
+  }
+  const byMinute = new Map<number, Sample>();
+  for (const line of text.split("\n")) {
+    const sample = line ? parseLine(line) : undefined;
+    if (sample && sample.at >= since) byMinute.set(sample.at, sample);
+  }
+  return [...byMinute.values()].sort((a, b) => a.at - b.at);
+}
+
+function rewrite(path: string, samples: Sample[]): void {
+  const temp = `${path}.tmp`;
+  writeFileSync(temp, samples.map(formatLine).join(""));
+  renameSync(temp, path);
+}
+
+/** A line's "at", read without parsing the line: lines are written with it first. */
+function lineAt(line: string): number | undefined {
+  const match = /^\{"at":(\d+),/.exec(line);
+  return match ? Number(match[1]) : undefined;
+}
+
+export function openHistory(options: HistoryOptions): HistoryFile {
+  const now = options.now ?? Date.now;
+  const keep = options.keepMs ?? KEEP_MS;
+  const trimEvery = options.trimEvery ?? 1440;
+  const onError = options.onError ?? (() => {});
+  const { path } = options;
+  let samples: Sample[] = [];
+  try {
+    samples = read(path, now() - keep);
+    rewrite(path, samples);
+  } catch (error) {
+    onError(error);
+  }
+
+  let recorded = 0;
+  /** Lines recorded while a trim is rewriting the file. */
+  let waiting: string[] | undefined;
+  let trimming: Promise<void> | undefined;
+
+  const append = (text: string) => {
+    try {
+      appendFileSync(path, text);
+    } catch (error) {
+      onError(error);
+    }
+  };
+
+  const trim = (): Promise<void> => {
+    if (trimming) return trimming;
+    waiting = [];
+    trimming = (async () => {
+      try {
+        let text = "";
+        try {
+          text = await readFile(path, "utf8");
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+        }
+        const since = now() - keep;
+        const kept = text.split("\n").filter((line) => {
+          const at = lineAt(line);
+          return at !== undefined && at >= since;
+        });
+        const temp = `${path}.tmp`;
+        await writeFile(temp, kept.map((line) => line + "\n").join(""));
+        await rename(temp, path);
+      } catch (error) {
+        onError(error);
+      } finally {
+        const lines = waiting!;
+        waiting = undefined;
+        trimming = undefined;
+        if (lines.length) append(lines.join(""));
+      }
+    })();
+    return trimming;
+  };
+
+  return {
+    samples,
+    record(sample) {
+      const line = formatLine(sample);
+      if (waiting) waiting.push(line);
+      else append(line);
+      if (++recorded % trimEvery === 0) void trim();
+    },
+    trim,
+    async close() {
+      await trimming;
+    },
+  };
+}

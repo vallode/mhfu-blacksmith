@@ -103,6 +103,7 @@ import type { OvlFile } from "mhfu-extract/src/container/ovl.js";
 import { BinaryReader } from "mhfu-extract/src/binary/reader.js";
 import { displayRarity, rankFromRarity } from "mhfu-extract/src/emit/common.js";
 import { HUNTER_TYPE_BITS } from "mhfu-extract/src/emit/armor.js";
+import { questHub } from "mhfu-extract/src/emit/quests.js";
 import { MAP_AREAS, readGatheringItems } from "mhfu-extract/src/quests/gathering.js";
 import { parseQuest, readObjectives, type ParsedQuest } from "mhfu-extract/src/quests/parser.js";
 import { ARMOR_SLOTS, type ArmorSlot } from "mhfu-extract/src/tables/armor.js";
@@ -119,16 +120,26 @@ import { MONSTERS_OBJECTS } from "../blob/monsters-object.js";
 import { PACT_OBJECTS } from "../blob/pact-object.js";
 import { findCaptureExterns, findMonsterExterns, findSpriteExterns } from "./monster-hp.js";
 import { prepareCharts } from "./perks-charts.js";
-import { findMenuSites, MENU, type HookSites } from "./game-hooks.js";
+import { findMenuSites, HOOK, MENU, type EntryHook, type HookSites } from "./game-hooks.js";
 import { prepareGates } from "./perks-gates.js";
 import { PAUSE_AT, UNPAUSE_AT, type PauseSites } from "./photo.js";
-import { findUnique, luiLwAddress, maskImmediates, maskWord, type Segment, word } from "./mips.js";
+import {
+  findUnique,
+  jTo,
+  jumpTarget,
+  luiLwAddress,
+  masked,
+  maskImmediates,
+  maskWord,
+  type Segment,
+  word,
+} from "./mips.js";
 import { findTextExterns } from "./hud-text.js";
 import { findComradeDespawn, findUnitManager } from "./two-comrades.js";
 import { findSoundExterns } from "./send-all.js";
 import { isNeverDrawn } from "../game/quest-fields.js";
-import { questTier, type Band, type Tier } from "../game/tiers.js";
-import type { GameData } from "../game/load.js";
+import { isPlayable, questTier, type Band, type Tier } from "../game/tiers.js";
+import type { GameData, LoadedOverlay } from "../game/load.js";
 import { readArmorPieces, pieceName } from "../game/armor.js";
 import { capturableMonsters } from "../game/capturable.js";
 import { readMonsterDrops } from "../game/monster-rewards.js";
@@ -136,7 +147,7 @@ import { encodePartBreaks, readPartBreaks } from "../game/part-breaks.js";
 import { collectRecipeSlots } from "../game/recipes.js";
 import { collectWeaponStats } from "../game/weapons.js";
 import type { Edits } from "../edits.js";
-import type { LoaderFeature } from "../mods.js";
+import type { LoaderCall, LoaderFeature } from "../mods.js";
 import { notApplied } from "../report.js";
 import { itemName } from "../names.js";
 import { Rng } from "../rng.js";
@@ -224,6 +235,38 @@ export function findRapidFire(
   } catch {
     return null;
   }
+}
+
+/**
+ * The EBOOT's `has_skill(hunter, skill)` (EU 0x088D6A1C), whole, immediates
+ * masked: 1 if `skill` is one of the six activation IDs of the hunter's
+ * active armor skills, a byte each from `lbu v0, list(v0)`. Every effect of
+ * a skill asks it, so a curse is its ID written into a free one of them.
+ */
+export const HAS_SKILL_SIGNATURE = [
+  0x30a300ff, 0x00002821, 0x00851021, 0x90420676, 0x54430003, 0x24a50001, 0x10000005, 0x24020001,
+  0x28a20006, 0x5440fff9, 0x00851021, 0x00001021, 0x03e00008,
+];
+/** The words the signature masks that the curses rely on: the list's six slots and its search. */
+const HAS_SKILL_FIELDS: readonly [number, number][] = [
+  [0x00, 0x30a300ff], // andi v1, a1, 0xff
+  [0x20, 0x28a20006], // slti v0, a1, 6
+];
+/** `lbu v0, list(v0)`, the list's offset in the hunter in its immediate. */
+const HAS_SKILL_LIST_AT = 0x0c;
+
+/** Where `has_skill` reads the hunter's active skills, as `blob/pact.c` reads it (`rf_pact_skill_list`), or null. */
+export function findSkillList(vanillaEboot: Buffer, segment: Segment): number | null {
+  const [found] = findUnique(
+    vanillaEboot,
+    segment,
+    [HAS_SKILL_SIGNATURE.map(maskImmediates)],
+    maskImmediates,
+  );
+  if (found == null) return null;
+  const at = (vaddr: number) => word(vanillaEboot, segment.offset + (vaddr - segment.vaddr));
+  if (!HAS_SKILL_FIELDS.every(([k, w]) => at(found + k) === w)) return null;
+  return at(found + HAS_SKILL_LIST_AT) & 0xffff;
 }
 
 /**
@@ -679,7 +722,8 @@ function relatedPieces<T extends { rarity: number; materials: readonly number[];
  * quest gives isn't a gathering quest's. An item can be in more than one grade, in different
  * amounts. The blob offers only the current quest's own tied items
  * (`blob/pact.c`, `tie_quest`), never another quest's nor one no quest is
- * tied to.
+ * tied to. `tokens` (`trainingTokens`) are in Low Rank's hardest grade, one
+ * at a time, for the training quests' jackpots.
  */
 export function pactPool(
   itemValues: ReadonlyMap<number, ItemValue>,
@@ -689,6 +733,7 @@ export function pactPool(
   tied: ReadonlyMap<Band, ReadonlySet<number>> = new Map(),
   quests: readonly PactQuest[] = [],
   dropped: ReadonlySet<number> = new Set(),
+  tokens: ReadonlySet<number> = new Set(),
 ): PactPool {
   const gathered = new Set(quests.flatMap((q) => [...(q.gathered ?? [])]));
   const levels = pactLevels(quests);
@@ -710,7 +755,8 @@ export function pactPool(
         .flatMap((id) => {
           const item = itemValues.get(id);
           const most = demand.get(id);
-          const amount = item && amountOf(id, { ...item, most }, value, g);
+          const token = band === "low" && g === 2 && tokens.has(id);
+          const amount = token ? 1 : item && amountOf(id, { ...item, most }, value, g);
           return amount ? [{ id, amount, most: most ?? 0 }] : [];
         })
         .sort((a, b) => a.id - b.id)
@@ -1103,11 +1149,133 @@ export interface PactOptions {
 const WHETSTONE_POOL_SEED = "whetstone\u0000pact-pool";
 
 /**
+ * Dry's two hooks: the item icon (EU 0x0882E0D0, `icon(hud, item, x, y, w, h,
+ * ..)`, which the item bar and the START menu's pouch draw with), where the
+ * blob marks a healing item with an X, and the item use (EU 0x09AA7480,
+ * `item_use(hunter, mode)`), whose `pouch_slot(save, hunter+0x648)` call it
+ * answers with an empty slot, so the game refuses the item as it does an
+ * empty one. Both masked: the icon routine's first 28 words, the use's first 19.
+ */
+const DRY_ICON_SIGNATURE = masked([
+  0x27bdffb0, 0xafbf003c, 0xafbe0038, 0xafb70034, 0xafb60030, 0xafb5002c, 0xafb40028, 0x00c0a021,
+  0x30a6ffff, 0x00061840, 0x00661821, 0xafb30024, 0xafb20020, 0xafb1001c, 0x0003b0c0, 0x3c03089a,
+  0x2463d19d, 0x0076b821, 0xafb00018, 0x92e60000, 0x240300ff, 0x00e09821, 0x01009021, 0x01208821,
+  0xa3aa004f, 0x10c30056, 0x0080a821, 0x0e209a70,
+]);
+const DRY_USE_SIGNATURE = masked([
+  0x27bdffc0, 0xafbf001c, 0xafb20018, 0xafb10014, 0xafb00010, 0x00a08821, 0x948501e6, 0x00809021,
+  0x3c03089d, 0x8c64c438, 0x90830028, 0x00a31826, 0x2c630001, 0x50600368, 0x8fbf001c, 0x0e215a21,
+  0x96450648, 0x84430002, 0x1c600006,
+]);
+/**
+ * The hunter's health change (EU 0x088D6594, `add_health(hunter, s16 delta)`,
+ * the hunter class's `vtable[0x68]`): every healing effect that isn't an item
+ * use (the Hunting Horn's songs, a Comrade's, a Health Flute or Lifepowder
+ * from another hunter) goes through it with a positive delta. Masked: its
+ * first 20 words.
+ */
+const DRY_HEAL_SIGNATURE = masked([
+  0x27bdfff0, 0xafbf000c, 0xafb10008, 0xafb00004, 0x948301e6, 0x00808821, 0x3c02089d, 0x8c44c438,
+  0x90820028, 0x00621026, 0x2c420001, 0x14400003, 0x00a08021, 0x10000045, 0x00001021, 0x0e213e97,
+  0x00002821, 0x304300ff, 0x24020001, 0x54620007,
+]);
+/** The `jal pouch_slot` in `DRY_USE_SIGNATURE`, in bytes from its start; its delay slot is `lhu $a1, 0x648($s2)`. */
+const DRY_USE_POUCH_CALL = 15 * 4;
+
+export interface DryHooks {
+  entryHooks: EntryHook[];
+  calls: LoaderCall[];
+}
+
+/** Dry's hooks on this disc, or why they can't be had. */
+export function findDryHooks(
+  eboot: Buffer,
+  segment: Segment,
+  gameTask: LoadedOverlay,
+): DryHooks | string {
+  const [icon, heal] = findUnique(
+    eboot,
+    segment,
+    [DRY_ICON_SIGNATURE, DRY_HEAL_SIGNATURE],
+    maskImmediates,
+  );
+  if (icon == null) return "this EBOOT's item icon code doesn't match";
+  if (heal == null) return "this EBOOT's health code doesn't match";
+  const at = (vaddr: number) => word(eboot, segment.offset + (vaddr - segment.vaddr));
+  const { reader, loadBase } = gameTask.ovl;
+  const game = reader.buf;
+  const [use] = findUnique(
+    game,
+    { offset: 0, vaddr: loadBase, size: game.length },
+    [DRY_USE_SIGNATURE],
+    maskImmediates,
+  );
+  if (use == null) return "this game's item use code doesn't match";
+  const call = use + DRY_USE_POUCH_CALL;
+  const jal = word(game, call - loadBase);
+  if (jal >>> 26 !== 0x03) return "this game's item use code doesn't match";
+  return {
+    entryHooks: [
+      {
+        hook: HOOK.icon,
+        site: icon,
+        words: 2,
+        resume: [at(icon), jTo(icon + 8), at(icon + 4)],
+        regs: true,
+      },
+      {
+        hook: HOOK.heal,
+        site: heal,
+        words: 2,
+        resume: [at(heal), jTo(heal + 8), at(heal + 4)],
+        regs: true,
+      },
+    ],
+    calls: [{ call, target: jumpTarget(jal, call), overlay: gameTask, site: "rf_pact_dry_site" }],
+  };
+}
+
+/**
  * The Hunter's Pact as a code loader feature: its game addresses, and its
  * reward pool and tables read from the disc as `edits` leave it (after a
  * randomizer's shuffles, its items, equipment, recipes and rewards as they
  * left them).
  */
+/**
+ * What the Training School's quests give (coins, tickets, Small Goldenfish):
+ * the only items their pacts pay (`blob/pact.c`, `tie_quest`). The blob reads
+ * them as Low Rank, their rank (0, or 4 for Subjugation Training) being none
+ * of High or G Rank's.
+ */
+export function trainingRewards(game: Pick<GameData, "quests">, edits: Pick<Edits, "questNow">) {
+  return game.quests.flatMap((q) => {
+    if (questHub(q.parsed.header.questId) !== "training-school" || !isPlayable(q.parsed)) return [];
+    return parseQuest(edits.questNow(q)).rewards.flatMap((t) => t.items.map((i) => i.itemId));
+  });
+}
+
+/**
+ * What the Training School gives with no price, so no grade of the pool can
+ * hold it: its tickets, which its gear takes, and the Expand Pickaxe. The
+ * training quests' jackpots pay these (`blob/pact.c`, `rf_pact_tokens`).
+ */
+export function trainingTokens(rewards: Iterable<number>, values: ReadonlyMap<number, ItemValue>) {
+  const tokens = new Set<number>();
+  for (const id of rewards) {
+    const item = values.get(id);
+    const drawable = id > 0 && id < TIED_ITEMS && !isNeverDrawn(id);
+    if (drawable && item && item.price <= 0 && item.carry >= 2) tokens.add(id);
+  }
+  return tokens;
+}
+
+/** `rf_pact_tokens`: bit n for item n, a token (`trainingTokens`). */
+export function encodeTokens(tokens: Iterable<number>): Buffer {
+  const out = Buffer.alloc(TIED_ITEMS / 8);
+  for (const id of tokens) if (id > 0 && id < TIED_ITEMS) out[id >> 3]! |= 1 << (id & 7);
+  return out;
+}
+
 export function pactFeature(game: GameData, edits: Edits, options: PactOptions): LoaderFeature {
   return {
     title: "Hunter's Pact",
@@ -1178,12 +1346,15 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
           },
         ];
       });
+      const training = trainingRewards(game, edits);
       const tied = tiedItems([
         ...drops,
         ...quests.flatMap(({ band, items, gathered = [] }) =>
           [...items, ...gathered].map((itemId) => ({ band, itemId })),
         ),
+        ...training.map((itemId) => ({ band: "low" as const, itemId })),
       ]);
+      const tokens = trainingTokens(training, values);
       const rng = options.rng ?? new Rng(WHETSTONE_POOL_SEED);
       const pool = pactPool(
         values,
@@ -1193,8 +1364,10 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
         tied,
         quests,
         new Set(drops.map((d) => d.itemId)),
+        tokens,
       );
       data.rf_pact_pool = encodePactPool(pool);
+      data.rf_pact_tokens = encodeTokens(tokens);
       data.rf_pact_materials = encodePieceMaterials(pool);
       data.rf_pact_areas = encodeMapAreas();
       data.rf_pact_breaks = encodePartBreaks(readPartBreaks(game));
@@ -1212,6 +1385,12 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
       data.rf_pact_rapid_fire = encodeOptionalFn(
         typeof sites === "string" ? null : findRapidFire(game.eboot!, sites.segment, game.resolver),
       );
+      // The hunter's active skills, for the curses; without them no curse is offered.
+      const skills = typeof sites === "string" ? null : findSkillList(game.eboot!, sites.segment);
+      data.rf_pact_skill_list = encodeOptionalFn(skills);
+      if (skills === null) {
+        reports.push(notApplied("Hunter's Pact curses", "this EBOOT's skill check doesn't match"));
+      }
       const freeSlot = typeof sites === "string" ? null : findFreeSlot(game.eboot!, sites.segment);
       data.rf_pact_free_slot_fn = encodeOptionalFn(freeSlot);
       // The unit manager, whose slot 1 is the Comrade's (Solo), and the quest
@@ -1243,11 +1422,27 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
       data.rf_pact_levels = pactLevels(quests);
       // Capture or nothing's monsters: those the disc's own quests hunt.
       data.rf_pact_capturable = encodeCapturable(capturableMonsters(game.quests));
+      // Dry's X and its refusal; without them it isn't offered.
+      const dry =
+        typeof sites === "string"
+          ? "this EBOOT's code isn't known"
+          : findDryHooks(game.eboot!, sites.segment, game.gameTask);
+      if (typeof dry === "string") reports.push(notApplied("Hunter's Pact Dry", dry));
       return {
         objects: pactObjects(),
-        externs: { ...found, rf_pact_test: options.test ? 2 : 1 },
+        externs: {
+          ...found,
+          rf_pact_test: options.test ? 2 : 1,
+          rf_pact_dry: typeof dry === "string" ? 0 : 1,
+        },
         data,
-        ...(units !== null && { calls: [despawn!] }),
+        ...(typeof dry !== "string" && { entryHooks: dry.entryHooks }),
+        ...((units !== null || typeof dry !== "string") && {
+          calls: [
+            ...(units !== null ? [despawn!] : []),
+            ...(typeof dry !== "string" ? dry.calls : []),
+          ],
+        }),
       };
     },
   };

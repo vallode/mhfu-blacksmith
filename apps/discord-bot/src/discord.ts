@@ -26,6 +26,8 @@ export const ResponseType = {
   Pong: 1,
   ChannelMessage: 4,
   DeferredChannelMessage: 5,
+  /** Acknowledges a button press or menu pick, to edit its message later. */
+  DeferredUpdateMessage: 6,
   /** Edits the message whose button was pressed. */
   UpdateMessage: 7,
   AutocompleteResult: 8,
@@ -37,6 +39,8 @@ export const ComponentType = {
   Button: 2,
   StringSelect: 3,
   TextInput: 4,
+  /** A modal's labelled wrapper for one input or menu. */
+  Label: 18,
 } as const;
 
 export const TextInputStyle = {
@@ -65,6 +69,21 @@ export interface CommandOption {
   focused?: boolean;
 }
 
+export interface ModalSubmitField {
+  type?: number;
+  custom_id: string;
+  value?: string;
+  /** A menu's picks. */
+  values?: string[];
+}
+
+export interface ModalSubmitComponent {
+  type: number;
+  components?: ModalSubmitField[];
+  /** A label's one field. */
+  component?: ModalSubmitField;
+}
+
 export interface Interaction {
   id: string;
   application_id: string;
@@ -82,18 +101,15 @@ export interface Interaction {
     custom_id?: string;
     component_type?: number;
     values?: string[];
-    /** A modal submission: action rows holding text inputs. */
-    components?: {
-      type: number;
-      components: { type?: number; custom_id: string; value?: string }[];
-    }[];
+    /** A modal submission: action rows of text inputs, or labels holding one input or menu. */
+    components?: ModalSubmitComponent[];
   };
   guild_id?: string;
   channel_id?: string;
   /** A button press: the message the button is on. */
   message?: DiscordMessage;
   /** In a server: who it is, and the IDs of their roles there. */
-  member?: { user: DiscordUser; roles?: string[] };
+  member?: { user: DiscordUser; roles?: string[]; nick?: string | null };
   /** In a DM. */
   user?: DiscordUser;
 }
@@ -101,6 +117,8 @@ export interface Interaction {
 export interface DiscordUser {
   id: string;
   username: string;
+  /** The name they show, if they set one. */
+  global_name?: string | null;
 }
 
 export interface DiscordMessage {
@@ -164,10 +182,17 @@ export interface ActionRow {
   components: (Button | StringSelect | TextInput)[];
 }
 
+/** A label wrapping a menu in a modal. */
+export interface ModalLabel {
+  type: typeof ComponentType.Label;
+  label: string;
+  component: StringSelect & { required?: boolean };
+}
+
 export interface ModalData {
   custom_id: string;
   title: string;
-  components: ActionRow[];
+  components: (ActionRow | ModalLabel)[];
 }
 
 export interface MessageData {
@@ -183,6 +208,7 @@ export type InteractionResponse =
   | { type: typeof ResponseType.Pong }
   | { type: typeof ResponseType.ChannelMessage; data: MessageData }
   | { type: typeof ResponseType.DeferredChannelMessage; data?: { flags?: number } }
+  | { type: typeof ResponseType.DeferredUpdateMessage }
   | { type: typeof ResponseType.UpdateMessage; data: MessageData }
   | {
       type: typeof ResponseType.AutocompleteResult;
@@ -230,13 +256,23 @@ export function focusedOption(interaction: Interaction): CommandOption | undefin
   return interaction.data?.options?.find((o) => o.focused);
 }
 
-/** The value of a modal's text input by custom_id. */
-export function modalValue(interaction: Interaction, customId: string): string | undefined {
+function modalField(interaction: Interaction, customId: string): ModalSubmitField | undefined {
   for (const row of interaction.data?.components ?? []) {
-    const field = row.components.find((c) => c.custom_id === customId);
-    if (field !== undefined) return field.value;
+    const fields = row.component ? [row.component] : (row.components ?? []);
+    const field = fields.find((c) => c.custom_id === customId);
+    if (field !== undefined) return field;
   }
   return undefined;
+}
+
+/** The value of a modal's text input by custom_id. */
+export function modalValue(interaction: Interaction, customId: string): string | undefined {
+  return modalField(interaction, customId)?.value;
+}
+
+/** The first pick of a modal's menu by custom_id. */
+export function modalChoice(interaction: Interaction, customId: string): string | undefined {
+  return modalField(interaction, customId)?.values?.[0];
 }
 
 export function userOf(interaction: Interaction): DiscordUser | undefined {

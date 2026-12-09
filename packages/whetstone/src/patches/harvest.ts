@@ -16,8 +16,10 @@
  *   - `+4` the Mushroom Tree and `+5` the Bee Hive: 0 none, else 1-3;
  *   - `+0x08` 5 Mining Points and `+0x30` 5 Insect Thickets of 4 u16 items;
  *     `+0x58` 3 Mushroom Trees of 8 and `+0x88` 3 Bee Hives of 6, one per
- *     level; `+0xB0` 3 field plots of 40 bytes: the seed, then 12 u16 items
- *     at `+4` and their u8 amounts at `+0x1C`. An empty slot is item 0.
+ *     level; `+0xAC` the farm's Dung, one u16 item (Dung on `rand() & 1`,
+ *     else 0), gathered as a point's, with no level; `+0xB0` 3 field plots
+ *     of 40 bytes: the seed, then 12 u16 items at `+4` and their u8 amounts
+ *     at `+0x1C`. An empty slot is item 0.
  * - Gathering is one of the hunter's actions in `lobby_task`, one per kind
  *   of spot; the Mining Point's gives its item with the message log's
  *   "obtained" line and logs "nothing" when it's empty, which is where the
@@ -249,6 +251,33 @@ function findFertiliserCalls(lobbyTask: LoadedOverlay): LoaderCall[] | null {
   }));
 }
 
+/**
+ * The interaction prompt's switch in the EBOOT and the hunter it prompts,
+ * `hunter(*players, save[0x28])`: the local hunter, whose stage tells the
+ * farm from the Gathering Hall. Null where it doesn't match.
+ */
+export function findPromptHunter(
+  vanillaEboot: Buffer,
+): { prompt: number; hunter: number; players: number } | null {
+  const segment = codeSegment(vanillaEboot);
+  if (!segment) return null;
+  const ebootAt = ebootReader(vanillaEboot, segment);
+  let prompt = 0;
+  for (let pc = segment.vaddr; pc + 8 < segment.vaddr + segment.size && !prompt; pc += 4) {
+    if (ebootAt(pc) === PROMPT_WORDS[0] && ebootAt(pc + 4) === PROMPT_WORDS[1]) prompt = pc;
+  }
+  if (!prompt) return null;
+  for (let pc = prompt - 4; pc > prompt - HUNTER_WORDS * 4; pc -= 4) {
+    const slot = ebootAt(pc + 4);
+    if (op(ebootAt(pc)) !== 3 || ebootAt(pc - 4) !== HUNTER_INDEX) continue;
+    if (op(slot) !== 0x23 || rt(slot) !== 4) continue;
+    const hi = ebootAt(pc - 8);
+    if (op(hi) !== 0x0f || rt(hi) !== rs(slot)) continue;
+    return { prompt, hunter: jumpTarget(ebootAt(pc), pc), players: luiLwAddress(hi, slot) };
+  }
+  return null;
+}
+
 /** The farm's actions in `lobby_task`, the game's addresses and the hook's calls; or why not. */
 export function prepareHarvest(vanillaEboot: Buffer, lobbyTask: LoadedOverlay): Harvest | string {
   const segment = codeSegment(vanillaEboot);
@@ -316,24 +345,9 @@ export function prepareHarvest(vanillaEboot: Buffer, lobbyTask: LoadedOverlay): 
   if (!buttons) return "this game's Item Box menu doesn't match";
 
   // The prompt: its switch on the point's type, the farm box's case and the banner after it.
-  let prompt = 0;
-  for (let pc = segment.vaddr; pc + 8 < segment.vaddr + segment.size && !prompt; pc += 4) {
-    if (ebootAt(pc) === PROMPT_WORDS[0] && ebootAt(pc + 4) === PROMPT_WORDS[1]) prompt = pc;
-  }
-  if (!prompt) return "this game's interaction prompt doesn't match";
-  // The hunter it prompts, for its stage.
-  let hunter = 0;
-  let players = 0;
-  for (let pc = prompt - 4; pc > prompt - HUNTER_WORDS * 4 && !hunter; pc -= 4) {
-    const slot = ebootAt(pc + 4);
-    if (op(ebootAt(pc)) !== 3 || ebootAt(pc - 4) !== HUNTER_INDEX) continue;
-    if (op(slot) !== 0x23 || rt(slot) !== 4) continue;
-    const hi = ebootAt(pc - 8);
-    if (op(hi) !== 0x0f || rt(hi) !== rs(slot)) continue;
-    hunter = jumpTarget(ebootAt(pc), pc);
-    players = luiLwAddress(hi, slot);
-  }
-  if (!hunter) return "this game's interaction prompt doesn't match";
+  const found = findPromptHunter(vanillaEboot);
+  if (!found) return "this game's interaction prompt doesn't match";
+  const { prompt, hunter, players } = found;
   let farmCase = 0;
   for (let pc = prompt + 8; pc < prompt + 0x20 && !farmCase; pc += 4) {
     const hi = ebootAt(pc);

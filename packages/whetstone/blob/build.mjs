@@ -45,6 +45,8 @@ const BLOBS = {
   hallMeals: [["hall-meals.c"], "src/blob"],
   // The smithy at the Gathering Hall's front crate.
   hallSmithy: [["hall-smithy.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
+  // Change Equipment at the Gathering Hall's Item Box.
+  hallEquipment: [["hall-equipment.c"], "src/blob"],
   stayInBed: [["stay-in-bed.c"], "src/blob"],
   // A Save game row in the START menu, in the village.
   saveAnywhere: [["save-anywhere.c"], "src/blob"],
@@ -80,12 +82,14 @@ const BLOBS = {
   buttonIcons: [["button-icons.c"], "src/blob"],
   areaExits: [["area-exits.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
   silhouette: [["silhouette.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
+  villageNight: [["village-night.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
   // For testing in game: a fifth hunter on a quest.
   extraHunter: [["extra-hunter.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
-  villageGhosts: [["village-ghosts.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
+  villageGhosts: [["village-ghosts.c", "link.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
   hallMarks: [["hall-marks.c"], "src/blob"],
   linkTest: [["link-test.c"], "test"],
   demo: [["test/demo.c"], "test"],
+  siphashTest: [["test/siphash.c"], "test"],
   commonTest: [["test/common-a.c", "test/common-b.c"], "test", ["-fcommon"]],
 };
 

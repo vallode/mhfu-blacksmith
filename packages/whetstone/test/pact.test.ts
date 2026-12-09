@@ -11,12 +11,17 @@ import {
   encodePactPool,
   encodePieceMaterials,
   findSharpnessLevel,
+  findSkillList,
+  HAS_SKILL_SIGNATURE,
   pactLevels,
   packNames,
   pactPool,
   RANK_PIECES,
   RELATED_PIECES,
   tiedItems,
+  pactObjects,
+  encodeTokens,
+  trainingTokens,
   type PactPool,
 } from "../src/patches/pact.js";
 import {
@@ -69,6 +74,8 @@ import {
   COMRADE_UNIT,
   DESPAWN,
   setDespawnFound,
+  setSkillsFound,
+  SKILL_LIST,
   next,
 } from "./pact-harness.js";
 
@@ -193,7 +200,9 @@ const amount = (o: { reward: string }) => Number(o.reward.match(/\d+/)![0]);
 const weightOf = (o: { penalty: string }) =>
   JACKPOT.test(o.penalty)
     ? 4
-    : /\+30%|No supply|Weary|Brittle|^Solo/.test(o.penalty)
+    : /\+30%|No supply|Weary|Brittle|^Solo|^Cursed: (Attack|Defense|Hunger|Recovery|Sharpening|Reloading|Taunt)/.test(
+          o.penalty,
+        )
       ? 1
       : /\+100%|One cart|twice|at once|^Dry/.test(o.penalty)
         ? 3
@@ -228,6 +237,18 @@ test("no HRP, and no two pacts in a window give the same thing", () => {
     assert.equal(new Set(list.map((o) => o.reward.replace(/\d+/g, ""))).size, 3);
   }
   assert.ok(ores > 50, "it does come up");
+});
+
+test("monsters' health is never a pact: their attack is", () => {
+  const q = quest();
+  let attack = 0;
+  for (let n = 1; n < 300; n++) {
+    for (const o of next(q, n)) {
+      assert.doesNotMatch(o.penalty, /health \+/);
+      if (/^Monsters' attack/.test(o.penalty)) attack++;
+    }
+  }
+  assert.ok(attack > 30, `${attack}`);
 });
 
 test("a quest won by turning in the box's ticket offers no pacts", () => {
@@ -520,16 +541,14 @@ test("the details list only the pacts taken, and stay as they were without one",
   assert.deepEqual(questText(none).details(), before);
 });
 
-test("monsters' health and attack go up once each, and attack again after rage resets it", () => {
+test("monsters' attack goes up once, and again after rage resets it; their health is left be", () => {
   const { q } = questOffering(penalty(/^Monsters' attack/));
   const m = q.monster(0, 3000, 1.5);
-  const list = take(q, penalty(/^Monsters' (attack|health)/));
-  const hp = list.find(penalty(/health/))?.penalty.match(/\+(\d+)%/)?.[1];
+  const list = take(q, penalty(/^Monsters' attack/));
   const atk = Number(list.find(penalty(/attack/))!.penalty.match(/\+(\d+)%/)![1]);
   for (let k = 0; k < 3; k++) q.frame();
-  const expectHp = hp ? Math.floor((3000 * (100 + Number(hp))) / 100) : 3000;
-  assert.equal(q.cpu.u16(m + 0x41e), expectHp);
-  assert.equal(q.cpu.u16(m + 0x2e4), expectHp);
+  assert.equal(q.cpu.u16(m + 0x41e), 3000);
+  assert.equal(q.cpu.u16(m + 0x2e4), 3000);
   assert.ok(Math.abs(q.attackOf(m) - (1.5 * (100 + atk)) / 100) < 1e-5);
   // Rage sets the multiplier again.
   const f = Buffer.alloc(4);
@@ -735,6 +754,53 @@ test("a faint loses the jackpot: no item, its zenny off the reward, and no speed
   assert.equal(q.cpu.u32(QUEST + 0x14), 900);
   q.complete();
   assert.equal(q.cpu.u16(REWARD_BOX), 0);
+});
+
+test("a cart that loses a jackpot costs the ordinary penalty, not the quest's reward", () => {
+  const exhausted = penalty(/^Exhausted: a quarter stamina$/);
+  // The game's own cart takes the penalty off the reward: not yet, in the frame health reaches 0, or a frame before.
+  for (const when of ["later", "same frame", "frame before"] as const) {
+    const { q } = questOffering(exhausted);
+    const plain = q.cpu.u32(QUEST + 0x14);
+    const third = q.cpu.u32(QUEST + 0x18);
+    take(q, exhausted);
+    const total = q.cpu.u32(QUEST + 0x14);
+    assert.ok(total > plain * 3, "a jackpot far above this small quest's pay");
+    q.frame();
+    const cart = () =>
+      q.cpu.setU32(QUEST + 0x14, q.cpu.u32(QUEST + 0x14) - q.cpu.u32(QUEST + 0x18));
+    if (when === "frame before") {
+      cart();
+      q.frame();
+    }
+    if (when === "same frame") cart();
+    q.cpu.setU16(HUNTER + 0x2e4, 0);
+    q.frame();
+    if (when === "later") cart();
+    assert.equal(q.cpu.u32(QUEST + 0x14), plain - third, when);
+    assert.equal(q.cpu.u32(QUEST + 0x18), third, "the next cart costs the same");
+  }
+});
+
+test("Second Wind: the cart that keeps the jackpot is refunded the jackpot's share when a second one loses it", () => {
+  const exhausted = penalty(/^Exhausted: a quarter stamina$/);
+  const { q } = questOffering(exhausted, 1, "hunt", perked(PERK.wind | PERK.fate));
+  const plain = q.cpu.u32(QUEST + 0x14);
+  const third = q.cpu.u32(QUEST + 0x18);
+  take(q, exhausted);
+  const cart = () => q.cpu.setU32(QUEST + 0x14, q.cpu.u32(QUEST + 0x14) - q.cpu.u32(QUEST + 0x18));
+  q.frame();
+  cart();
+  q.cpu.setU16(HUNTER + 0x2e4, 0);
+  q.frame();
+  assert.ok(q.cpu.u32(QUEST + 0x14) > plain, "the first faint keeps the jackpot");
+  q.cpu.setU16(HUNTER + 0x2e4, 1); // up again
+  q.frame();
+  cart();
+  q.cpu.setU16(HUNTER + 0x2e4, 0);
+  q.frame();
+  assert.equal(q.cpu.u32(QUEST + 0x14), plain - 2 * third, "two ordinary carts");
+  assert.equal(q.cpu.u32(QUEST + 0x18), third);
 });
 
 test("the speed bonus: the jackpot's zenny again, times the share of the time left", () => {
@@ -1530,11 +1596,14 @@ test("the pool has pieces made from each quest's materials, and tells the blob w
 });
 
 test("an item reward goes past the quest's own 16 reward slots when they're full", () => {
-  const { q } = questOffering(reward(/x\d+$/));
+  // Not No supply box's: it empties the save's copy of the box, which is these slots.
+  const item = (o: { penalty: string; reward: string }) =>
+    /x\d+$/.test(o.reward) && !/^No supply box/.test(o.penalty);
+  const { q } = questOffering(item);
   for (let s = 0; s < 16; s++) q.cpu.setU32(REWARD_BOX + s * 4, 0x0001_00c8);
-  const list = take(q, reward(/x\d+$/));
+  const list = take(q, item);
   q.complete();
-  const amount = Number(list.find(reward(/x\d+$/))!.reward.match(/x(\d+)$/)![1]);
+  const amount = Number(list.find(item)!.reward.match(/x(\d+)$/)![1]);
   assert.equal(q.cpu.u16(REWARD_BOX + 16 * 4 + 2), amount);
   assert.notEqual(q.cpu.u16(REWARD_BOX + 16 * 4), 0);
 });
@@ -1652,23 +1721,23 @@ test("the text externs are found in an EBOOT with the game's own words", () => {
 });
 
 test("a quest after the village starts afresh even with less time on its clock", () => {
-  const { q } = questOffering(penalty(/^Monsters' health/));
+  const { q } = questOffering(penalty(/^Monsters' attack/));
   const m = q.monster(0, 3000, 1.5);
-  const list = take(q, penalty(/^Monsters' health/));
-  const hp = Number(list.find(penalty(/^Monsters' health/))!.penalty.match(/\+(\d+)%/)![1]);
-  const boosted = Math.floor((3000 * (100 + hp)) / 100);
-  assert.equal(q.cpu.u16(m + 0x41e), boosted);
+  const list = take(q, penalty(/^Monsters' attack/));
+  const atk = Number(list.find(penalty(/^Monsters' attack/))!.penalty.match(/\+(\d+)%/)![1]);
+  q.frame();
+  const boosted = (1.5 * (100 + atk)) / 100;
+  assert.ok(Math.abs(q.attackOf(m) - boosted) < 1e-5);
 
   // Back to the village, where lobby_task loads in game_task's place.
   q.cpu.write(EXTERNS.rf_game_task + 0x20, Buffer.from("lobby_task"));
   q.frame(0, false);
   q.cpu.write(EXTERNS.rf_game_task + 0x20, Buffer.from("game_task\0"));
-  // A shorter quest; its monster in the same memory, as tough as the last one ended.
+  // A shorter quest; its monster in the same memory, as fierce as the last one ended.
   q.setUpQuest(30000);
-  q.cpu.setU16(m + 0x2e4, boosted);
   q.settle();
   assert.equal(offers(q.frame()).length, 3, "the window opens");
-  assert.equal(q.cpu.u16(m + 0x41e), boosted, "no pact yet: left as the game has it");
+  assert.ok(Math.abs(q.attackOf(m) - boosted) < 1e-5, "no pact yet: left as the game has it");
   assert.equal(q.cpu.u32(QUEST + 0x10), 30000);
 });
 
@@ -1735,7 +1804,7 @@ test("taking a zenny pact updates the header payout live", () => {
 });
 
 test("a card's text breaks where its phrase does: after a colon or comma, before a value", () => {
-  const { q } = questOffering(penalty(/^Monsters' (attack|health) \+\d+%$/));
+  const { q } = questOffering(penalty(/^Monsters' attack \+\d+%$/));
   const lines = q.frame();
   const o = offers(lines).find(penalty(/^Monsters'/))!;
   assert.ok(lines.includes(o.penalty.replace(/ \+\d+%$/, "")), "Monsters' attack, then");
@@ -2320,6 +2389,44 @@ test("the pool keeps every tied item that fits a grade, whatever rank it's from"
   assert.equal(drops.length, 3 * 96 * 4 + 2 * 2);
 });
 
+test("the Training School's tokens: what it gives with no price that stacks, in Low Rank's hardest grade alone", () => {
+  const values = new Map([
+    [925, { price: 0, carry: 99 }], // Blackbelt Ticket
+    [147, { price: 0, carry: 99 }], // Expand Pickaxe
+    [884, { price: 1000, carry: 99 }], // Kut-Ku Coin: graded as any item
+    [860, { price: 10000, carry: 15 }], // Steel Egg: never drawn
+    [30, { price: 0, carry: 1 }], // doesn't stack
+    [927, { price: 0, carry: 99 }], // a quest item (the Paw Pass Ticket)
+  ]);
+  const tokens = trainingTokens([925, 147, 884, 860, 30, 927, 925, 5000], values);
+  assert.deepEqual(
+    [...tokens].sort((a, b) => a - b),
+    [147, 925],
+  );
+  const bits = encodeTokens(tokens);
+  assert.equal(bits.length, 2048 / 8);
+  assert.equal(bits[925 >> 3]! & (1 << (925 & 7)), 1 << (925 & 7));
+  assert.equal(
+    bits.reduce((n, b) => n + b.toString(2).replace(/0/g, "").length, 0),
+    2,
+  );
+
+  const both = new Set([147, 884, 925]);
+  const tied = new Map([
+    ["low", both],
+    ["high", both],
+  ] as const);
+  const pool = pactPool(values, [], new Rng("tokens"), new Map(), tied, [], new Set(), tokens);
+  const ids = (band: number, g: number) => pool[band]![g]!.map((e) => [e.id, e.amount]);
+  assert.deepEqual(ids(0, 0), [[884, 3]]);
+  assert.deepEqual(ids(0, 1), []);
+  assert.deepEqual(ids(0, 2), [
+    [147, 1],
+    [925, 1],
+  ]);
+  for (let g = 0; g < 3; g++) assert.ok(!ids(1, g).some(([id]) => id === 925 || id === 147));
+});
+
 const BLADE = /^(Dull blade|Brittle blade|Broken blade)/;
 /** A quest for a Blademaster (melee weapon kind 5), its offers until one matches. */
 function bladeQuestOffering(wanted: (o: { penalty: string; reward: string }) => boolean) {
@@ -2632,15 +2739,15 @@ test("Fate's Favour: a jackpot in every hunt's window; Lucky Star one in 8, Four
   for (let n = 1; n < 200; n++) assert.ok(jackpot(next(fate, n)[2]!), "the last pact");
   for (let n = 1; n < 100; n++)
     assert.ok(!next(fate, 1000 + n, 1, "delivery").some(jackpot), "a hunt's only");
-  // About 62 and 83 windows of 500 (50 without either).
+  // About 125 and 167 windows of 1000 (100 without either), within 3.5 standard deviations.
   for (const [mask, low, high] of [
-    [PERK.lucky, 42, 85],
-    [PERK.lucky | PERK.clover, 60, 110],
+    [PERK.lucky, 88, 162],
+    [PERK.lucky | PERK.clover, 125, 209],
   ] as const) {
     const q = perked(mask);
     let windows = 0;
-    for (let n = 1; n <= 500; n++) if (next(q, n).some(jackpot)) windows++;
-    assert.ok(windows > low && windows < high, `${windows} of 500`);
+    for (let n = 1; n <= 1000; n++) if (next(q, n).some(jackpot)) windows++;
+    assert.ok(windows > low && windows < high, `${windows} of 1000`);
   }
 });
 
@@ -2851,6 +2958,140 @@ test("Gambler's Eye: a card drawn again can be a jackpot", () => {
     plain.frame(B.square);
     assert.ok(!jackpot(offers(plain.frame())[2]!), "without it, a pact like any other");
   }
+});
+
+/** Low Rank's tied test pool: a Training School coin among its light items, its ticket in the hardest, and a piece. */
+const TRAINING_POOL: PactPool = [
+  [
+    [...TIED_POOL[0]![0]!, { id: 884, type: 0xff, amount: 3, name: "Kut-Ku Coin" }],
+    TIED_POOL[0]![1]!,
+    [...TIED_POOL[0]![2]!, { id: 925, type: 0xff, amount: 1, name: "Blackbelt Ticket" }],
+    [{ id: 40, type: 5, amount: 1, name: "Bone Kris" }],
+  ],
+  [[], [], [], []],
+  [[], [], [], []],
+];
+const BLACKBELT_TICKET = 925;
+
+/** A quest with the training pool, a Tigrex hunt, Blackbelt Ticket a token, and the pact perks in `mask`. */
+function trainingQuest(mask: number) {
+  const q = quest(
+    TRAINING_POOL,
+    [LARGE],
+    ANY_LEVEL,
+    encodeDrops(TIGREX_DROPS),
+    LEVEL_FN,
+    800,
+    FREE_SLOT_FN,
+    EXTERNS,
+    null,
+    null,
+    pactObjects(),
+    [BLACKBELT_TICKET],
+  );
+  q.perks(mask);
+  return q;
+}
+
+/**
+ * The test hunt, a Training School quest (`id`) or not (0), whose reward
+ * table gives Kut-Ku Coins and Blackbelt Tickets; with `ticket` false, coins alone.
+ */
+function training(q: Quest, n: number, id = 21001, ticket = true) {
+  q.setUpQuest(90000 + n);
+  q.cpu.setU16(HEADER + 0x64, id);
+  q.cpu.setU32(HEADER + 0x0c, 0x680);
+  q.cpu.load(HEADER + 0x680, [0x0003_8000, 0x6a0, 0x0000_ffff]);
+  // { chance, item, amount }: 55 Kut-Ku Coin ×1, 20 Blackbelt Ticket ×1, then the end.
+  q.cpu.load(
+    HEADER + 0x6a0,
+    ticket ? [0x0374_0037, 0x0014_0001, 0x0001_039d, 0x0000_ffff] : [0x0374_0037, 0xffff_0001],
+  );
+  q.settle();
+  return offers(q.frame());
+}
+
+/** Each jackpot's reward on the training quest (900z): its share of that alone, and Blackbelt Tickets. */
+const TRAINING_JACKPOTS: Record<string, string> = {
+  Glass: "Blackbelt Ticket x5 +9000z",
+  Exhausted: "Blackbelt Ticket x3 +4500z",
+  Bleeding: "Blackbelt Ticket x4 +6300z",
+  Capture: "Blackbelt Ticket x3 +5400z",
+};
+
+test("a training quest's pacts pay its own zenny and rewards, no pieces or monster parts", () => {
+  const q = trainingQuest(PERK.armory);
+  const seen = new Set<string>();
+  // Each quest's clock fuller than the last's, so each is a new quest.
+  let n = 0;
+  for (const id of [20001, 21001, 22999]) {
+    for (let k = 1; k < 300; k++) {
+      const list = training(q, ++n, id);
+      assert.equal(list.length, 3);
+      for (const o of list) {
+        assert.doesNotMatch(o.reward, /Tigrex|Ore|Bone Kris/, "only what the training gives");
+        if (jackpot(o)) continue;
+        assert.doesNotMatch(o.reward, /Ticket/, "a ticket is a jackpot's");
+        seen.add(o.reward.replace(/\d+/g, "N"));
+        // Half, all or twice its 900z, without the rank's floor (600, 1200, 2400).
+        if (/^Zenny/.test(o.reward)) assert.equal(amount(o), [450, 900, 1800][weightOf(o) - 1]);
+      }
+    }
+  }
+  assert.ok(seen.has("Kut-Ku Coin xN"), [...seen].join(", "));
+  assert.ok([...seen].some((r) => /^Zenny/.test(r)));
+  assert.ok(
+    [...seen].some((r) => /^Quest rewards/.test(r)),
+    [...seen].join(", "),
+  );
+
+  // The same hunt off the Training School: its monster's parts and pieces, never a ticket.
+  const rewards = new Set<string>();
+  for (const id of [0, 19999, 23000]) {
+    for (let k = 1; k < 300; k++) for (const o of training(q, ++n, id)) rewards.add(o.reward);
+  }
+  assert.ok(
+    [...rewards].some((r) => /^Tigrex/.test(r)),
+    [...rewards].join(", "),
+  );
+  assert.ok(rewards.has("Bone Kris"));
+  assert.ok(![...rewards].some((r) => /Ticket/.test(r)), [...rewards].join(", "));
+});
+
+test("a training quest's jackpots pay its tickets and its own zenny; Lost pouch isn't one", () => {
+  const q = trainingQuest(PERK.fate | PERK.look | PERK.gambler);
+  const seen = new Set<string>();
+  let n = 0;
+  let redrawn = 0;
+  for (let k = 1; k < 300; k++) {
+    const list = training(q, ++n);
+    const jack = list[2]!;
+    assert.ok(jackpot(jack), "Fate's Favour: every window");
+    const name = jack.penalty.split(/[: ]/)[0]!;
+    seen.add(name);
+    assert.equal(jack.reward, TRAINING_JACKPOTS[name]);
+    for (const o of list) assert.doesNotMatch(o.penalty, /^(Lost pouch|Dry|Light pack)/);
+    // Gambler's Eye: the jackpot drawn again is another (where one fits the other cards), paying a ticket too.
+    q.press(B.left);
+    q.frame(B.square);
+    const again = offers(q.frame())[2]!;
+    if (!jackpot(again)) continue;
+    redrawn++;
+    assert.match(again.reward, /^Blackbelt Ticket x\d \+\d+z$/);
+  }
+  assert.ok(redrawn > 200, `${redrawn} of 299`);
+  assert.deepEqual([...seen].sort(), ["Bleeding", "Capture", "Exhausted", "Glass"]);
+
+  // A training quest that gives no ticket: the jackpot pays zenny alone, never a coin.
+  for (let k = 1; k < 100; k++) {
+    const jack = training(q, ++n, 21001, false)[2]!;
+    assert.ok(jackpot(jack));
+    assert.match(jack.reward, /^Zenny \+\d+z$/);
+  }
+  // Off the Training School, the same pouch can lose itself.
+  let lost = 0;
+  for (let k = 1; k < 300; k++) if (training(q, ++n, 0).some(penalty(/^Lost pouch/))) lost++;
+  assert.ok(lost > 0);
 });
 
 test("Your Terms: R turns a card's reward to another it could pay; never a jackpot's", () => {
@@ -3297,7 +3538,6 @@ function breaking(hp: number) {
 test("Break adds the part as a goal and takes health off, and the part broken keeps the quest", () => {
   const { q, m, list } = breaking(3000);
   assert.equal(list.find(penalty(BREAK))!.penalty, "Break head or fail, -25% HP");
-  assert.ok(!list.some(penalty(/^Monsters' health/)));
   take(q, penalty(BREAK));
   q.frame();
   assert.equal(q.cpu.u32(QUEST + 0x730), 0x4014);
@@ -3399,7 +3639,7 @@ test("gathering points bring the gathering pacts, and the jackpots that need no 
   for (const p of ["Quota", "Butterfingers", "Glass", "Exhausted", "Lost pouch"]) {
     assert.ok(hand.has(p), `${p} in ${[...hand].join(", ")}`);
   }
-  for (const p of ["Bleeding", "Capture or nothing", "Monsters' health +30%"]) {
+  for (const p of ["Bleeding", "Capture or nothing", "Monsters' attack +30%"]) {
     assert.ok(!hand.has(p), p);
   }
   // A third of 12 gathers is under 10: no quota.
@@ -3493,95 +3733,88 @@ test("Butterfingers: a hit drops a find; never what was carried in, nor at a scr
   assert.equal(q.cpu.u16(POUCH + 2), 10, "the Potions stay");
 });
 
-const DRY_HUD_POUCH = HUD - 0x9a;
-/** A quest on which Dry is offered, its pouch (in the save, the hunter's copy and the item bar's) as given. */
+/** A quest on which Dry is offered, its pouch (in the save and the hunter's copy) as given. */
 function dryQuest(pouch: number[], box: number[] = []) {
   const q = quest();
   q.cpu.load(POUCH, pouch);
   q.cpu.load(HUNTER_POUCH, pouch);
-  pouch.forEach((v, k) => {
-    q.cpu.setU16(DRY_HUD_POUCH + k * 4, v & 0xffff);
-    q.cpu.setU16(DRY_HUD_POUCH + k * 4 + 2, v >>> 16);
-  });
   q.cpu.load(ITEM_BOX, box);
   return questOffering(penalty(/^Dry/), 1, "hunt", q).q;
 }
 // Potion (7) x10, Antidote (3) x2, Herb (163) x5, Lifepowder (37) x3, Whetstone (5) x4.
 const DRY_POUCH = [0x000a_0007, 0x0002_0003, 0x0005_00a3, 0x0003_0025, 0x0004_0005];
 
-test("Dry: healing items go to the box at the seal, and none stay in the pouch after", () => {
+test("Dry: healing items stay in the pouch, and the game's use of one is refused with a notice", () => {
   const dry = penalty(/^Dry/);
   const q = dryQuest(DRY_POUCH, [0x0005_0007]);
   take(q, dry);
-  const left = [0, 0x0002_0003, 0, 0, 0x0004_0005];
   for (const at of [POUCH, HUNTER_POUCH]) {
     assert.deepEqual(
-      left.map((_, k) => q.cpu.u32(at + k * 4)),
-      left,
-      at.toString(16),
+      DRY_POUCH.map((_, k) => q.cpu.u32(at + k * 4)),
+      DRY_POUCH,
+      "nothing is taken from either copy",
     );
   }
-  assert.deepEqual(
-    left.map((_, k) => q.cpu.u16(DRY_HUD_POUCH + k * 4)),
-    [0, 3, 0, 0, 5],
-    "the item bar's copy follows",
-  );
-  const box = (k: number) => [q.cpu.u16(ITEM_BOX + k * 4), q.cpu.u16(ITEM_BOX + k * 4 + 2)];
-  assert.deepEqual(
-    [box(0), box(1), box(2)],
-    [
-      [7, 15],
-      [163, 5],
-      [37, 3],
-    ],
-  );
-  // A herb picked up on the way, or handed out from the supply box: gone the next frame, with a notice.
-  q.cpu.setU32(HUNTER_POUCH + 4 * 5, 0x0001_00a3);
-  q.cpu.setU32(POUCH + 4 * 5, 0x0001_00a3);
+  assert.equal(q.cpu.u16(ITEM_BOX + 2), 5, "and nothing goes to the item box");
+  // The slot in hand, asked for by item use: a healing one is answered as empty.
+  assert.deepEqual(q.useSlot(0), { item: 7, count: 0 }, "Potion");
+  assert.deepEqual(q.useSlot(2), { item: 163, count: 0 }, "Herb");
+  assert.deepEqual(q.useSlot(3), { item: 37, count: 0 }, "Lifepowder");
+  assert.equal(q.useSlot(1), null, "an Antidote is the game's own");
+  assert.equal(q.useSlot(4), null, "and a Whetstone");
+  assert.equal(q.useSlot(9), null, "and an empty slot");
   const lines = q.frame();
-  assert.equal(q.cpu.u32(HUNTER_POUCH + 4 * 5), 0);
-  assert.equal(q.cpu.u32(POUCH + 4 * 5), 0);
-  assert.equal(q.cpu.u32(HUNTER_POUCH + 4 * 1), 0x0002_0003, "other items stay");
   assert.ok(lines.includes("Dry: no healing items"));
   assert.ok(
-    q.icons().some((i) => i[0] === 163),
-    "with the herb's icon",
+    q.icons().some((i) => i[0] === 37),
+    "with the icon of the last one refused (the Lifepowder)",
   );
-  // Once the quest is completed, nothing is taken.
-  q.cpu.setU8(QUEST, 1);
-  q.cpu.setU32(HUNTER_POUCH + 4 * 5, 0x0001_00a3);
-  q.frame();
-  assert.equal(q.cpu.u32(HUNTER_POUCH + 4 * 5), 0x0001_00a3);
-});
-
-test("Dry: what the item box has no room for stays, as much as there was and no more", () => {
-  const dry = penalty(/^Dry/);
-  // A full box: 99 Antidotes (item 3) in every slot but one of 95 Potions (item 7).
-  const box = Array.from({ length: 1000 }, (_, k) => (k ? 0x0063_0003 : 0x005f_0007));
-  const q = dryQuest(DRY_POUCH, box);
-  take(q, dry);
-  // 4 Potions fit the stack; 6 stay, and the herbs and Lifepowder with them.
-  const want = [0x0006_0007, 0x0002_0003, 0x0005_00a3, 0x0003_0025, 0x0004_0005];
-  for (const at of [POUCH, HUNTER_POUCH]) {
-    assert.deepEqual(
-      want.map((_, k) => q.cpu.u32(at + k * 4)),
-      want,
-    );
+  // What is picked up or combined later is just as unusable.
+  q.cpu.setU32(POUCH + 4 * 5, 0x0001_0008);
+  assert.deepEqual(q.useSlot(5), { item: 8, count: 0 }, "a Mega Potion");
+  for (const id of [864, 157, 30, 31, 32, 870]) {
+    q.cpu.setU32(POUCH + 4 * 5, (1 << 16) | id);
+    assert.deepEqual(q.useSlot(5), { item: id, count: 0 }, `item ${id}`);
   }
-  // More Potions picked up on the same stack: back down to what stayed. Fewer (a drink) is left alone.
-  q.cpu.setU16(HUNTER_POUCH + 2, 9);
-  q.frame();
-  assert.equal(q.cpu.u16(HUNTER_POUCH + 2), 6);
-  q.cpu.setU16(HUNTER_POUCH + 2, 4);
-  q.frame();
-  assert.equal(q.cpu.u16(HUNTER_POUCH + 2), 4);
-  // A new stack elsewhere isn't what stayed.
-  q.cpu.setU32(HUNTER_POUCH + 4 * 5, 0x0002_0007);
-  q.frame();
-  assert.equal(q.cpu.u32(HUNTER_POUCH + 4 * 5), 0);
+  // An item that is out of the pouch's range reads the first slot, as the game's own lookup does.
+  assert.deepEqual(q.useSlot(0xffff), { item: 7, count: 0 });
 });
 
-test("Dry isn't offered with an empty pouch, a pouch without healing items, or a pouch copy that differs", () => {
+test("Dry crosses out a healing item's icon, in the HUD's top layer", () => {
+  const dry = penalty(/^Dry/);
+  const q = dryQuest(DRY_POUCH);
+  assert.deepEqual(q.iconHook(7, 100, 80, 24, 24).fills, [], "before it is sealed");
+  take(q, dry);
+  const x = q.iconHook(7, 100, 80, 24, 24);
+  assert.ok(x.fills.length > 0);
+  assert.equal(x.layer, 9, "the layer the game draws in again afterwards");
+  for (const [fx, fy, fw, fh] of x.fills) {
+    assert.ok(fx! >= 98 && fx! + fw! <= 126 && fy! >= 78 && fy! + fh! <= 106, "inside the icon");
+  }
+  const red = x.fills.filter((f) => f[4] === 0xe8 && f[5] === 0x30 && f[6] === 0x30);
+  assert.ok(red.length >= 24, "red strokes");
+  assert.deepEqual(q.iconHook(3, 100, 80, 24, 24).fills, [], "an Antidote's isn't");
+  assert.deepEqual(q.iconHook(7, 100, 80, 200, 200).fills, [], "an icon of no icon's size isn't");
+  assert.ok(q.iconHook(163, 10, 10, 16, 16).fills.length > 0, "the small icons too");
+});
+
+test("Dry: no heal lands on the hunter, whatever gives it, and every loss and a faint's refill do", () => {
+  const dry = penalty(/^Dry/);
+  const q = dryQuest(DRY_POUCH);
+  assert.equal(q.healHook(20), 20, "before it is sealed");
+  take(q, dry);
+  q.frame();
+  assert.equal(q.healHook(20), 0, "a Horn's song, say");
+  assert.equal(q.healHook(1), 0);
+  assert.equal(q.healHook(-30), -30, "damage is the game's");
+  assert.equal(q.healHook(0), 0);
+  assert.equal(q.healHook(20, 0x09b30000), 20, "nor another hunter's");
+  assert.ok(q.frame().includes("Dry: no healing items"), "with its notice");
+  q.cpu.setU16(HUNTER + 0x2e4, 0);
+  assert.equal(q.healHook(100), 100, "a faint's refill");
+});
+
+test("Dry isn't offered with an empty pouch or without healing items to bar", () => {
   const never = (q: Quest) => {
     for (let n = 1; n < 300; n++) {
       assert.ok(!next(q, n).some(penalty(/^Dry/)), `offered at ${n}`);
@@ -3592,38 +3825,23 @@ test("Dry isn't offered with an empty pouch, a pouch without healing items, or a
   bare.cpu.load(POUCH, [0x0002_0003, 0x0004_0005]);
   bare.cpu.load(HUNTER_POUCH, [0x0002_0003, 0x0004_0005]);
   never(bare);
-  const odd = quest();
-  odd.cpu.load(POUCH, DRY_POUCH);
-  odd.cpu.load(HUNTER_POUCH, [0x0001_0001]);
-  never(odd);
 });
 
-test("Dry: sealing with no pact taken, or with the pouch copy changed since, leaves the healing items", () => {
-  const dry = penalty(/^Dry/);
+test("Dry: without a pact taken, the game's use of a healing item is left alone", () => {
   const q = dryQuest(DRY_POUCH);
   take(q, () => false);
   q.frame();
-  assert.equal(q.cpu.u32(HUNTER_POUCH), 0x000a_0007);
-  const r = dryQuest(DRY_POUCH);
-  // The hunter's copy differs when the pact is sealed: it neither holds nor pays.
-  r.cpu.setU16(HUNTER_POUCH + 2, 9);
-  take(r, dry);
-  r.frame();
-  assert.equal(r.cpu.u16(HUNTER_POUCH + 2), 9);
-  assert.equal(r.cpu.u16(POUCH + 2), 10);
+  assert.equal(q.useSlot(0), null);
+  assert.deepEqual(q.iconHook(7, 100, 80, 24, 24).fills, []);
 });
 
-test("Dry removes healing items from the supply box and catches First-Aid Med, Health Flute and Herbal Medicine", () => {
+test("Dry is offered when only the supply box has healing items, which it leaves be", () => {
   const dry = penalty(/^Dry/);
-  // Non-healing pouch (Whetstones, Antidotes, Paintballs) + First-Aid Meds (864) in the supply box: Dry is offered.
+  // Non-healing pouch (Whetstones, Antidotes, Paintballs) + First-Aid Meds (864) in the supply box.
   const pouch = [0x0004_0005, 0x0002_0003, 0x0005_00b9];
   const supplies = [0x0001_035f, 0x0003_0360, 0x0002_0361, 0x0001_0366];
   const q = quest();
   for (const at of [POUCH, HUNTER_POUCH]) q.cpu.load(at, pouch);
-  pouch.forEach((v, k) => {
-    q.cpu.setU16(DRY_HUD_POUCH + k * 4, v & 0xffff);
-    q.cpu.setU16(DRY_HUD_POUCH + k * 4 + 2, v >>> 16);
-  });
   let found = false;
   for (let n = 1; n < 2000; n++) {
     q.setUpQuest(90000 + n, 1, "hunt", 50);
@@ -3639,40 +3857,11 @@ test("Dry removes healing items from the supply box and catches First-Aid Med, H
   take(q, dry);
   const words = (at: number, n: number) =>
     Array.from({ length: n }, (_, k) => q.cpu.u32(at + k * 4));
-  // Healing items are stripped from both the quest's supply list and the save's copy, keeping Map and Rations.
-  assert.deepEqual(words(HEADER + 0x700, 3), [0x0001_035f, 0x0002_0361, 0x01f4_0000]);
-  assert.deepEqual(words(REWARD_BOX, 4), [0x0001_035f, 0x0002_0361, 0, 0]);
-  // First-Aid Med (864), Health Flute (157) and Herbal Medicine (30) are also caught in the pouch.
-  for (const id of [864, 157, 30]) {
-    q.cpu.setU32(HUNTER_POUCH + 4 * 3, (1 << 16) | id);
-    q.cpu.setU32(POUCH + 4 * 3, (1 << 16) | id);
-    const lines = q.frame();
-    assert.equal(q.cpu.u32(HUNTER_POUCH + 4 * 3), 0, `item ${id} removed from hunter pouch`);
-    assert.equal(q.cpu.u32(POUCH + 4 * 3), 0, `item ${id} removed from save pouch`);
-    assert.ok(lines.includes("Dry: no healing items"), `toast shown for item ${id}`);
-  }
-});
-
-test("Dry leaves the quest's supply list unshifted when SupplyCond hands out supplies later", () => {
-  const dry = penalty(/^Dry/);
-  const q = dryQuest(DRY_POUCH);
-  const supplies = [0x0001_035f, 0x0003_0360, 0x0002_0361];
-  q.cpu.setU8(HEADER + 0x46, 1); // SupplyCond
-  q.cpu.load(HEADER + 0x700, [...supplies, 0x01f4_0000]);
-  q.cpu.load(REWARD_BOX, supplies);
-  take(q, dry);
-  const words = (at: number, n: number) =>
-    Array.from({ length: n }, (_, k) => q.cpu.u32(at + k * 4));
-  assert.deepEqual(
-    words(REWARD_BOX, 3),
-    [0x0001_035f, 0x0002_0361, 0],
-    "save's copy is still stripped",
-  );
-  assert.deepEqual(
-    words(HEADER + 0x700, 4),
-    [...supplies, 0x01f4_0000],
-    "quest list stays unshifted",
-  );
+  assert.deepEqual(words(HEADER + 0x700, 5), [...supplies, 0x01f4_0000].slice(0, 5));
+  assert.deepEqual(words(REWARD_BOX, 4), supplies);
+  // One handed out into the pouch is as unusable as the rest.
+  q.cpu.setU32(POUCH + 4 * 3, (1 << 16) | 864);
+  assert.deepEqual(q.useSlot(3), { item: 864, count: 0 });
 });
 
 /** A hunt whose offers include `re`, with `held` (pouch words) carried in both pouches. */
@@ -4245,4 +4434,285 @@ test("online quests skip pacts until multiplayer voting and shared effects exist
   // Going back offline offers pacts again.
   q.setOnline(false);
   assert.equal(next(q, 2).length, 3);
+});
+
+// ---------------------------------------------------------------------------
+// Cursed: a negative armor skill, written into the hunter's active skills.
+
+const SKILLS = HUNTER + SKILL_LIST;
+const cursed = penalty(/^Cursed: /);
+/** The curse pool, by weight, as blob/pact.c's `curses` names them; their activation IDs. */
+const CURSES: Record<string, { weight: number; skill: number }> = {
+  "Attack Down (Large)": { weight: 1, skill: 0x51 },
+  "Defense -40": { weight: 1, skill: 0x57 },
+  "Hunger Increase Hi": { weight: 1, skill: 0x49 },
+  "Recovery Speed -2": { weight: 1, skill: 0x1a },
+  "Sharpening Half": { weight: 1, skill: 0x27 },
+  "Reloading Speed -3": { weight: 1, skill: 0x34 },
+  Taunt: { weight: 1, skill: 0x10 },
+  "Reckless Abandon -3": { weight: 2, skill: 0x25 },
+  "Constitution -2": { weight: 2, skill: 0xcc },
+  "Flat Footed": { weight: 2, skill: 0xa9 },
+  Worry: { weight: 2, skill: 0xa5 },
+  "Faint Duration x2": { weight: 2, skill: 0x09 },
+};
+const curseOf = (o: { penalty: string }) => CURSES[o.penalty.replace(/^Cursed: /, "")];
+const skills = (q: Quest) => [0, 1, 2, 3, 4, 5].map((k) => q.cpu.u8(SKILLS + k));
+/** A Felyne Comrade along, in unit slot 1 (Solo's test). */
+function comrade(q: Quest) {
+  q.cpu.setU32(UNIT_MANAGER + 0xc, HUNTER);
+  q.cpu.setU32(UNIT_MANAGER + 0x10, COMRADE_UNIT);
+  q.cpu.setU32(COMRADE_UNIT + 0x1e8, 12);
+  return q;
+}
+/** The curses a run of quests offers, by name. */
+function cursesOffered(q: Quest, quests = 600, kind: Kind = "hunt") {
+  const seen = new Set<string>();
+  for (let n = 1; n < quests; n++) {
+    for (const o of next(q, n, 1, kind).filter(cursed))
+      seen.add(o.penalty.replace(/^Cursed: /, ""));
+  }
+  return seen;
+}
+
+test("Cursed names a skill from its weight's pool, and pays as its weight does", () => {
+  const q = comrade(quest());
+  const seen = new Set<string>();
+  for (let n = 1; n < 800; n++) {
+    for (const o of next(q, n).filter(cursed)) {
+      const curse = curseOf(o);
+      assert.ok(curse, `${o.penalty} is in the pool`);
+      seen.add(o.penalty);
+      if (/^Zenny/.test(o.reward)) assert.equal(amount(o), [600, 1200, 2400][curse.weight - 1]);
+    }
+  }
+  // A gunner who isn't a bowgunner: neither the whetstone's nor the reload's.
+  for (const name of Object.keys(CURSES)) {
+    const offered = seen.has(`Cursed: ${name}`);
+    assert.equal(offered, !/Sharpening|Reloading/.test(name), name);
+  }
+});
+
+test("Cursed writes its skill into a free slot of the hunter's skills, and the others stay", () => {
+  const q = quest();
+  q.cpu.load(SKILLS, [0x0000_4e4c]); // two skills of the hunter's own: Attack Up (Small), (Large)
+  const list = take(questOfferingIn(q, penalty(/^Cursed: (?!Attack)/)).q, cursed);
+  const curse = curseOf(list.find(cursed)!)!;
+  assert.deepEqual(skills(q), [0x4c, 0x4e, curse.skill, 0, 0, 0]);
+  q.frame();
+  assert.deepEqual(skills(q), [0x4c, 0x4e, curse.skill, 0, 0, 0], "once");
+});
+
+test("Cursed is written again if the game rebuilds the hunter's skills, and taken out when the quest is over", () => {
+  const { q } = questOffering(cursed);
+  const curse = curseOf(take(q, cursed).find(cursed)!)!;
+  assert.equal(skills(q)[0], curse.skill);
+  q.cpu.load(SKILLS, [0x0000_0052]); // rebuilt from the armor: Defense +20 alone
+  q.frame();
+  assert.deepEqual(skills(q), [0x52, curse.skill, 0, 0, 0, 0]);
+  q.cpu.setU8(QUEST, 1); // completed
+  q.frame();
+  assert.deepEqual(skills(q), [0x52, 0, 0, 0, 0, 0]);
+  q.frame();
+  assert.deepEqual(skills(q), [0x52, 0, 0, 0, 0, 0], "and stays out");
+});
+
+test("Cursed comes out of the hunter's skills when the quest is left before it's over", () => {
+  const { q } = questOffering(cursed);
+  const curse = curseOf(take(q, cursed).find(cursed)!)!;
+  q.frame();
+  assert.equal(skills(q)[0], curse.skill);
+  // Abandoned: back to the village, where lobby_task loads in game_task's place.
+  q.cpu.write(EXTERNS.rf_game_task + 0x20, Buffer.from("lobby_task"));
+  q.frame(0, false);
+  assert.deepEqual(skills(q), [0, 0, 0, 0, 0, 0]);
+  q.cpu.write(EXTERNS.rf_game_task + 0x20, Buffer.from("game_task\0"));
+});
+
+test("Cursed not taken leaves the hunter's skills alone", () => {
+  const { q } = questOffering(cursed);
+  take(q, (o) => !cursed(o));
+  q.frame();
+  assert.deepEqual(skills(q), [0, 0, 0, 0, 0, 0]);
+});
+
+test("the quest's details name the curse", () => {
+  const { q } = questOffering(cursed);
+  const text = questText(q);
+  const list = take(q, cursed);
+  const curse = list.find(cursed)!;
+  assert.match(text.details()[0]!, new RegExp(`^${curse.penalty.replace(/[()+]/g, "\\$&")}\n★ `));
+});
+
+test("Cursed isn't offered where the hunter's skills weren't found, or none is free", () => {
+  setSkillsFound(false);
+  try {
+    assert.deepEqual(cursesOffered(quest(), 300), new Set());
+  } finally {
+    setSkillsFound(true);
+  }
+  const full = quest();
+  full.cpu.load(SKILLS, [0x3d3c_3b3a, 0x0000_3f3e]); // six of the hunter's own
+  assert.deepEqual(cursesOffered(full, 300), new Set());
+});
+
+test("Cursed skips a skill whose tree the hunter's armor already gives, or that another skill the game asks first would beat", () => {
+  const own = (skill: number) => {
+    const q = quest();
+    q.cpu.setU8(SKILLS, skill);
+    return cursesOffered(q);
+  };
+  // Attack Up (Small): no Attack Down; the rest of its weight still come.
+  const attack = own(0x4c);
+  assert.ok(!attack.has("Attack Down (Large)"));
+  assert.ok(attack.has("Defense -40"));
+  // Attack Down of its own: the curse would cost nothing more.
+  assert.ok(!own(0x4f).has("Attack Down (Large)"));
+  // Stellar Hunter, which the attack code asks before Attack Down.
+  assert.ok(!own(0xd1).has("Attack Down (Large)"));
+  // Emboldened, which the attack and defense code ask before Worry.
+  const emboldened = own(0xd3);
+  assert.ok(!emboldened.has("Worry"));
+  assert.ok(emboldened.has("Faint Duration x2"));
+});
+
+test("Cursed's whetstone and reload skills only for a Blademaster and a bowgunner", () => {
+  const blade = quest();
+  blade.cpu.setU8(HUNTER + 0x4e9, 5);
+  const melee = cursesOffered(blade);
+  assert.ok(melee.has("Sharpening Half"));
+  assert.ok(!melee.has("Reloading Speed -3"));
+  const gun = quest();
+  gun.cpu.setU8(HUNTER + 0x4e9, 6);
+  const bowgun = cursesOffered(gun);
+  assert.ok(bowgun.has("Reloading Speed -3"));
+  assert.ok(!bowgun.has("Sharpening Half"));
+});
+
+test("Cursed's Taunt and Faint Duration only with a large monster, and Taunt with a Comrade", () => {
+  const delivery = cursesOffered(comrade(quest()), 600, "delivery");
+  assert.ok(!delivery.has("Taunt"));
+  assert.ok(!delivery.has("Faint Duration x2"));
+  assert.ok(delivery.has("Worry"), [...delivery].join(", "));
+  // Alone, a monster has no one else to go for.
+  const alone = cursesOffered(quest());
+  assert.ok(!alone.has("Taunt"));
+  assert.ok(alone.has("Faint Duration x2"));
+  // Nor beside Solo, which keeps the Comrade home.
+  const q = comrade(quest());
+  let taunts = 0;
+  for (let n = 1; n < 800; n++) {
+    const list = next(q, n);
+    if (!list.some((o) => o.penalty === "Cursed: Taunt")) continue;
+    taunts++;
+    assert.ok(!list.some(penalty(/^Solo/)), `quest ${n}`);
+  }
+  assert.ok(taunts > 0);
+});
+
+test("Cursed's Recovery Speed never comes beside Glass or Bleeding, which leave no red health", () => {
+  const q = perked(PERK.fate); // a jackpot in every hunt's window
+  let beside = 0;
+  for (let n = 1; n < 1500; n++) {
+    const list = next(q, n);
+    const jack = list.find(penalty(/^(Glass|Bleeding)/));
+    if (!jack) continue;
+    const curse = list.find(cursed);
+    if (curse) beside++;
+    assert.notEqual(curse?.penalty, "Cursed: Recovery Speed -2", `quest ${n}`);
+  }
+  assert.ok(beside > 0, "curses still come beside them");
+});
+
+test("Second Look draws a curse again from its weight's pool, and the seal writes the new one", () => {
+  const q = perked(PERK.look);
+  let again = 0;
+  for (let n = 1; n < 1500 && again < 5; n++) {
+    q.cpu.load(SKILLS, [0, 0]); // the game builds the hunter afresh for each quest
+    const before = next(q, n);
+    const k = before.findIndex(cursed);
+    if (k < 0) continue;
+    for (let j = 0; j < k; j++) q.press(B.right);
+    q.frame(B.square);
+    const after = offers(q.frame());
+    if (!cursed(after[k]!)) continue;
+    assert.ok(curseOf(after[k]!), after[k]!.penalty);
+    if (after[k]!.penalty === before[k]!.penalty) continue;
+    again++;
+    q.press(B.cross);
+    seal(q);
+    closeWindow(q);
+    assert.equal(skills(q)[0], curseOf(after[k]!)!.skill);
+  }
+  assert.ok(again > 0, "a curse drawn again as another");
+});
+
+test("Second Look never draws Solo beside a Taunt, nor a curse that names no skill", () => {
+  // Attack Up, Defense +20, Hunger Halved and Recovery Speed +1: Taunt is the only one-star curse left.
+  const own = [0x1746_524c, 0];
+  const q = comrade(perked(PERK.look));
+  let beside = 0;
+  for (let n = 1; n < 4000 && beside < 30; n++) {
+    q.cpu.load(SKILLS, own);
+    const before = next(q, n);
+    // Beside a Taunt, or a Solo, which leaves no one-star curse: another card drawn again.
+    const at = before.findIndex((o) => o.penalty === "Cursed: Taunt" || /^Solo/.test(o.penalty));
+    if (at < 0) continue;
+    const k = at === 0 ? 1 : 0;
+    for (let j = 0; j < k; j++) q.press(B.right);
+    q.frame(B.square);
+    const after = offers(q.frame());
+    beside++;
+    for (const o of after) {
+      if (/^Cursed/.test(o.penalty)) assert.ok(curseOf(o), `quest ${n}: ${o.penalty}`);
+    }
+    assert.ok(
+      !(after.some((o) => o.penalty === "Cursed: Taunt") && after.some(penalty(/^Solo/))),
+      `quest ${n}: ${after.map((o) => o.penalty).join(", ")}`,
+    );
+  }
+  assert.ok(beside >= 30);
+});
+
+test("Gambler's Eye doesn't draw Glass or Bleeding beside Recovery Speed", () => {
+  const q = perked(PERK.fate | PERK.look | PERK.gambler);
+  let beside = 0;
+  for (let n = 1; n < 3000 && beside < 5; n++) {
+    const before = next(q, n);
+    if (!before.some(penalty(/^Cursed: Recovery/))) continue;
+    beside++;
+    q.press(B.left); // the last card, the jackpot
+    q.frame(B.square);
+    const after = offers(q.frame());
+    assert.ok(jackpot(after[2]!), after[2]!.penalty);
+    assert.doesNotMatch(after[2]!.penalty, /^(Glass|Bleeding)/);
+  }
+  assert.ok(beside > 0);
+});
+
+test("the hunter's skill list is found by has_skill's code, its offset read from it", () => {
+  const segment = { offset: 0, vaddr: 0x08804000, size: 0x400 };
+  const eboot = (...copies: [number, number[]][]) => {
+    const buf = Buffer.alloc(segment.size);
+    for (const [at, words] of copies)
+      words.forEach((w, k) => buf.writeUInt32LE(w >>> 0, at + k * 4));
+    return buf;
+  };
+  assert.equal(findSkillList(eboot([0x100, HAS_SKILL_SIGNATURE]), segment), 0x676);
+  const moved = HAS_SKILL_SIGNATURE.map((w, k) => (k === 3 ? 0x90420680 : w));
+  assert.equal(findSkillList(eboot([0x40, moved]), segment), 0x680, "wherever the list is");
+  assert.equal(
+    findSkillList(eboot([0x40, HAS_SKILL_SIGNATURE], [0x200, HAS_SKILL_SIGNATURE]), segment),
+    null,
+    "two",
+  );
+  assert.equal(findSkillList(eboot(), segment), null, "none");
+  // The words the curses rest on: a byte's ID, and six slots.
+  for (const [k, w] of [
+    [0, 0x30a3ffff],
+    [8, 0x28a20005],
+  ] as const) {
+    const changed = HAS_SKILL_SIGNATURE.map((x, j) => (j === k ? w : x));
+    assert.equal(findSkillList(eboot([0x100, changed]), segment), null, `word ${k}`);
+  }
 });

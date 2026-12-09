@@ -722,6 +722,21 @@ function outputName(file: File): string {
   return `${file.name.replace(/\.iso$/i, "")} (Whetstone).iso`;
 }
 
+/** The Play online block under a patched disc, with how many are on now. */
+function showPlayOnline(): void {
+  $("play-online").hidden = false;
+  const count = $("online-count");
+  count.textContent = "";
+  fetch("online.json")
+    .then((res) => (res.ok ? (res.json() as Promise<{ hunters: number | null }>) : null))
+    .then((online) => {
+      const n = online?.hunters;
+      if (typeof n === "number" && n > 0)
+        count.textContent = ` ${n} ${n === 1 ? "hunter is" : "hunters are"} online now.`;
+    })
+    .catch(() => {});
+}
+
 async function run(): Promise<void> {
   if (busy) return;
   const reason = blocker("game");
@@ -733,6 +748,7 @@ async function run(): Promise<void> {
   $<HTMLButtonElement>("run").disabled = true;
   for (const url of urls.splice(0)) URL.revokeObjectURL(url);
   $("downloads").replaceChildren();
+  $("play-online").hidden = true;
   $("log").textContent = "";
   $<HTMLDetailsElement>("log-wrap").open = false;
   $("report-wrap").hidden = true;
@@ -768,6 +784,7 @@ async function run(): Promise<void> {
     links.push(logLink);
     $("downloads").replaceChildren(...links);
     say($("run-status"), "Done! Download your ISO and good hunting.", "ok");
+    if (r.segments) showPlayOnline();
   } catch (error) {
     $("log").textContent += `\nError: ${(error as Error).message}\n`;
     $<HTMLDetailsElement>("log-wrap").open = true;

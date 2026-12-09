@@ -71,6 +71,7 @@ export interface WhetstoneSettings {
   "hunter.trueValues": boolean;
   "house.onQuest": boolean;
   "village.chest": boolean;
+  "village.night": boolean;
   "village.peddlerStraps": boolean;
   "guild.perks": boolean;
   "hall.meals": boolean;
@@ -718,6 +719,14 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     help: "Places a full Item Box in Pokke Village square opposite the Gathering Hall (between the Village Chief and Peddling Granny), so you can manage items and change equipment right after taking a quest without walking back to the house.",
     type: { kind: "boolean" },
     default: true,
+  },
+  {
+    key: "village.night",
+    section: "Pokke Village",
+    label: "Pokke Village at night",
+    help: "Gives Pokke Village a 1-in-3 chance to appear at night after saving in bed or finishing a quest, under a moonlit midnight sky with dark fog, cool moonlight, and warm glowing campfires. Pokke Farm, the Felyne Kitchen, the Gathering Hall and the Training School are in the same night.",
+    type: { kind: "boolean" },
+    default: false,
   },
   {
     key: "village.peddlerStraps",

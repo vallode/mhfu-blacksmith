@@ -217,7 +217,7 @@ int gathering_call(u8 *arg) {
 
 /*
  * Gather spot cue: while the hunter stands in a gathering, mining, bug or
- * fishing spot, its icon (a Herb, an Iron Pickaxe, a Net or a Worm) and the
+ * fishing spot, its icon (a Herb, a mushroom or a Bone, by the point's likeliest item, an Iron Pickaxe, a Net or a Worm) and the
  * button that gathers there float above the hunter's head on a hexagon like
  * the item pouch's, the button (the HUD's own sprite, shrunk) over the icon's
  * lower right. That's ○ by hand; at a mining or bug point or a fishing spot
@@ -282,6 +282,7 @@ static int kits_has_bait(u8 *s, int frog);
 #define KIND_MINE 3
 #define KIND_BUG 4
 #define CUE_ITEM_HAND 163 /* Herb */
+#define CUE_ITEM_BONE 292 /* Bone: a bone pile's */
 #define CUE_ITEM_MINE 145 /* Iron Pickaxe */
 #define CUE_ITEM_BUG 149  /* Bugnet */
 #define CUE_ITEM_FISH 137 /* Worm */
@@ -296,6 +297,19 @@ static int kits_has_bait(u8 *s, int frog);
  * running and the like, not gathering, carving, rolling or being knocked about. */
 static const u8 cue_actions[] = {0,  1,  3,  7,  8,  18, 19, 26, 29, 31,  32,
                                  34, 36, 44, 59, 61, 63, 69, 70, 73, 116, 118};
+
+/* A hand point's icon: its likeliest item's when that's a herb or mushroom, a Bone for a bone pile,
+ * else the Herb. */
+static u32 cue_hand_item(u16 *table) {
+  u16 best = 0, chance = 0;
+  if (!table) return CUE_ITEM_HAND;
+  for (u32 e = 0; e < MAX_TABLE && table[e * 2] != 0xffff; e++) {
+    if (table[e * 2] > chance) chance = table[e * 2], best = table[e * 2 + 1];
+  }
+  if (in_list(best, bone_items, sizeof bone_items / 2)) return CUE_ITEM_BONE;
+  if (in_list(best, herb_items, sizeof herb_items / 2)) return best;
+  return CUE_ITEM_HAND;
+}
 
 static int cue_ready(const u8 *hunter) {
   if (hunter[CUE_ACTION_GROUP]) return 0;
@@ -459,7 +473,8 @@ static void gather_cue_draw(u8 *hud, int was_shown) {
   const u32 item = fishing ? CUE_ITEM_FISH
                    : kind == KIND_MINE ? CUE_ITEM_MINE
                    : kind == KIND_BUG  ? CUE_ITEM_BUG
-                                       : CUE_ITEM_HAND;
+                       : node ? cue_hand_item(node_table(quest, node))
+                              : CUE_ITEM_HAND;
   /* The icon sits in the middle of the hexagon, whose foot is over the head. */
   const s32 inset = (CUE_BACK - CUE_ICON) / 2;
   const s32 left = x - CUE_ICON / 2, bottom = y - inset;

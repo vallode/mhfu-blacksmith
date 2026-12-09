@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { RELEASES, type Release } from "whetstone/src/releases.js";
-import { patchNoteReleases, patchNotesHtml, releaseDay, releaseId } from "../patch-notes.js";
+import {
+  patchNoteReleases,
+  patchNotesHtml,
+  releaseDay,
+  releaseId,
+  releasePage,
+} from "../patch-notes.js";
 
 const next: Release = {
   version: "2026.12.08.2",
@@ -53,4 +59,18 @@ test("a release's optional intro is escaped and rendered as paragraphs", () => {
     html,
     /<p class="release-intro">Context &lt;here&gt; &amp; there\.<\/p><p class="release-intro">Second paragraph\.<\/p>/,
   );
+});
+
+test("each release links to a page of its own, which lists only that release", () => {
+  assert.equal(releasePage("2026.12.08.2"), "patch-notes-2026-12-08-2.html");
+  assert.throws(() => releasePage("v3"));
+  const older: Release = { ...next, version: "2026.12.07" };
+  const html = patchNotesHtml([next, older]);
+  assert.match(html, /<a href="patch-notes-2026-12-08-2\.html">2026\.12\.08\.2<\/a>/);
+  assert.match(html, /<a href="patch-notes-2026-12-07\.html">2026\.12\.07<\/a>/);
+  const only = patchNotesHtml([next, older], "2026.12.07");
+  assert.match(only, /id="v2026-12-07"/);
+  assert.doesNotMatch(only, /v2026-12-08-2/);
+  assert.doesNotMatch(only, /release-title/, "the page title is the version, so the card has none");
+  assert.doesNotMatch(only, /release-latest/, "the latest badge stays with the latest release");
 });

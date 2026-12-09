@@ -3788,7 +3788,10 @@
           "parts": [
             6
           ],
-          "flinches": 2
+          "flinches": 2,
+          "also_flinched": [
+            0
+          ]
         }
       ],
       "flinch_thresholds": [
@@ -4192,7 +4195,10 @@
           "parts": [
             6
           ],
-          "flinches": 2
+          "flinches": 2,
+          "also_flinched": [
+            0
+          ]
         }
       ],
       "flinch_thresholds": [

@@ -29,6 +29,7 @@ static u32 held;   /* this frame's buttons */
 static u32 before; /* the last resting frame's */
 
 static void rested(void) {
+  if (rf_village_night_roll) rf_village_night_roll();
   if ((u32)rf_bed_cycle != 2) return;
   rf_call8(rf_bed_roll, (u32)*rf_bed_save, 0, 0, 0, 0, 0, 0, 0);
   rf_call8(rf_bed_farm, (u32)*rf_bed_farm_object, 0, 0, 0, 0, 0, 0, 0);

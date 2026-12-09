@@ -185,5 +185,5 @@ export function presetSettings(preset: Preset): WhetstoneSettings {
  */
 export const EVERYTHING_ON: WhetstoneSettings = applyWhetstoneSettings(
   presetSettings(PRESETS[0]!),
-  { "house.bedCycle": true },
+  { "house.bedCycle": true, "village.night": true },
 );

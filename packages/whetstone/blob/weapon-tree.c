@@ -714,9 +714,15 @@ static u32 back_button(void) { return rf_menu_back ? (u32)rf_menu_back : RF_BUTT
  */
 #define IMPROVE (-1)
 #define NO_WAY (-2)
+#define UPGRADE (-3) /* a bowgun in the box: the smithy's own Improve, which levels it up and fits its parts */
 static s32 picked; /* △'s, for the row the cursor's on */
+static u32 gunner_owned(u32 id) {
+  const u32 type = type_of(id);
+  return ranged && (type == LBG || type == HBG) && bit(tree.owned_bits, id);
+}
 static s32 way_of(const struct row *row) {
   if (picked != NO_WAY) return picked;
+  if (gunner_owned(row->id)) return UPGRADE;
   if (row->flags & ROW_CAN_IMPROVE) return IMPROVE;
   if (row->flags & ROW_CAN_CREATE) return create_entry(row->id);
   if (row->flags & ROW_IMPROVE) return IMPROVE;
@@ -728,16 +734,20 @@ static s32 way_of(const struct row *row) {
 static s32 next_way(const struct row *row) {
   const s32 way = way_of(row);
   if (way == NO_WAY) return way;
-  const s32 entry = next_entry(row->id, way == IMPROVE ? -1 : way);
+  const s32 entry = next_entry(row->id, way == IMPROVE || way == UPGRADE ? -1 : way);
   if (entry >= 0) return entry;
+  if (gunner_owned(row->id)) return UPGRADE;
   return bit(tree.has_parent, row->id) ? IMPROVE : next_entry(row->id, -1);
 }
 static const u16 *materials_of(u32 id, s32 way) {
+  static const u16 none[8];
+  if (way == UPGRADE) return none;
   return way == IMPROVE ? improve_materials(id) : create_materials(way);
 }
 /* Whether the hunter can make it that way now. */
 static u32 can(const struct row *row, s32 way) {
   if (way == IMPROVE) return (row->flags & ROW_CAN_IMPROVE) != 0;
+  if (way == UPGRADE) return 1;
   return way >= 0 && zenny() >= cost(row->id) && creatable(way);
 }
 
@@ -794,7 +804,7 @@ static s32 slot_of(u32 id) {
  * × on the weapon in its lists does. Its menus' fields are put back when it's
  * done, for the menu under the tree. ---
  */
-static u8 making;
+static u8 making, upgrading;
 static u8 menu[S_END - S_MESSAGE];
 static const char *note; /* why × did nothing, until a button's pressed */
 
@@ -837,12 +847,12 @@ static u32 class_row(u32 type) {
 /* Has the smithy ask whether to make a row's weapon that way; 0, with nothing changed, if it wouldn't. */
 static u32 ask(u8 *object, u32 r, s32 way) {
   const u32 id = tree.rows[r].id;
-  const u32 improve = way == IMPROVE;
-  const s32 slot = improve ? slot_of(parent_of(r)) : 0;
+  const u32 improve = way == IMPROVE, upgrade = way == UPGRADE;
+  const s32 slot = improve ? slot_of(parent_of(r)) : upgrade ? slot_of(id) : 0;
   if (slot < 0) return 0;
   copy_menu(object, 0);
   u32 *flags = (u32 *)(object + S_FLAGS);
-  object[S_MENU2] = (u8)improve;
+  object[S_MENU2] = (u8)(improve | upgrade);
   object[S_CLASS_ROW] = (u8)class_row(is_shard(id) ? shown_type : type_of(id));
   object[S_PAGE] = object[S_NO] = 0;
   object[S_QUIET] = 1;
@@ -854,11 +864,17 @@ static u32 ask(u8 *object, u32 r, s32 way) {
   step(rf_tree_list, object);
   step(rf_tree_viewer, object);
   *(u32 *)(object + S_SLIDE) = 6;
-  if (improve) {
+  if (improve || upgrade) {
     /* The list is the box, its cursor on the slot; then what its weapon improves into. */
     step(rf_tree_choose, object);
     *flags &= ~(u32)FLAG_BOX;
     step(rf_tree_viewer, object);
+  }
+  if (upgrade) {
+    /* What × on the bowgun in Improve's box shows: its own list of upgrades. */
+    object[S_STEP] = STEP_TARGETS;
+    making = upgrading = 1;
+    return 1;
   }
   if (!point_at(object, id, way)) {
     copy_menu(object, 1);
@@ -874,7 +890,7 @@ static u32 ask(u8 *object, u32 r, s32 way) {
 
 /* The smithy's done with it (made, No, or no room for its decorations): back to the tree. */
 static void made(u8 *object) {
-  making = 0;
+  making = upgrading = 0;
   copy_menu(object, 1);
   const struct row *was = &tree.rows[tree.shown[cursor]];
   const u32 id = was->id, alias = was->flags & ROW_ALIAS;
@@ -1011,7 +1027,7 @@ static void press(u8 *object, u32 b) {
       sound(SFX_CONFIRM);
     } else {
       /* The hunter has what it takes: a weapon's only refused for want of a free slot. */
-      if (way != IMPROVE) note = "Your box is full";
+      if (way >= 0) note = "Your box is full";
       sound(SFX_REFUSE);
     }
     return;
@@ -1382,6 +1398,11 @@ static void draw_cost(u32 id, s32 way, s32 y) {
     print(INFO_IN, y, GREY);
     return;
   }
+  if (way == UPGRADE) {
+    put("Upgrade at the smithy");
+    print(INFO_IN, y, WHITE);
+    return;
+  }
   number(cost(id));
   put("z");
   print(INFO_IN, y, zenny() >= cost(id) ? WHITE : RED);
@@ -1566,7 +1587,7 @@ static void draw_help(void) {
   if (shown_count) {
     const struct row *row = &tree.rows[tree.shown[cursor]];
     const s32 way = way_of(row), next = next_way(row);
-    if (next != way) put(next == IMPROVE ? "  ~B02 Improve" : way == IMPROVE ? "  ~B02 Create" : "  ~B02 Materials");
+    if (next != way) put(next == IMPROVE ? "  ~B02 Improve" : next == UPGRADE ? "  ~B02 Upgrade" : way == IMPROVE || way == UPGRADE ? "  ~B02 Create" : "  ~B02 Materials");
   }
   if (!info) put("  ~B03 Info");
   put(back ? "  ~B01 Back" : "  ~B00 Back");
@@ -1614,8 +1635,11 @@ static u32 weaponcraft(const u8 *object) {
          object[S_STEP] == STEP_MENU2 && object[S_MENU1] == 0;
 }
 
-/* The smithy's steps, making a weapon, have gone back to a list. */
+/* The smithy's steps, making a weapon, have gone back to a list (or an upgrade, to the box or the menu). */
 static u32 back_at_list(const u8 *object) {
+  if (upgrading) {
+    return object[S_TASK] == TASK_RUNNING && (object[S_STEP] == STEP_LIST || object[S_STEP] == STEP_MENU2);
+  }
   return object[S_TASK] == TASK_RUNNING &&
          (object[S_STEP] == STEP_LIST || object[S_STEP] == STEP_TARGETS);
 }
@@ -1646,7 +1670,7 @@ static void hook(u8 *arg) {
     /* The smithy's own steps, until they'd go back to a list. */
     m->result = (s32)call(m->game, m->args[0], 0, 0);
     if (object[S_TASK] != TASK_RUNNING) {
-      open = making = 0;
+      open = making = upgrading = 0;
     } else if (back_at_list(object)) {
       made(object);
       draw_tree();
@@ -1674,7 +1698,7 @@ static void hook(u8 *arg) {
 void rf_weapon_tree_init(u32 reason, u8 *s) {
   (void)reason;
   save = s;
-  open = making = info = 0;
+  open = making = upgrading = info = 0;
   note = 0;
   picked = NO_WAY;
   town = 0;

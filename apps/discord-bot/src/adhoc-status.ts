@@ -6,6 +6,7 @@
  * permission to read the channel's history.
  */
 import { API, type Embed, type MessageData } from "./discord.js";
+import { linkButtonRow } from "./link.js";
 
 export const ONLINE_COMMAND = "online";
 
@@ -15,6 +16,8 @@ export interface Counts {
   halls: { hall: number; hunters: number }[];
 }
 
+/** The game has 24 halls. */
+const HALLS_PER_COLUMN = 8;
 const ONLINE_COLOR = 0x57f287;
 const OFFLINE_COLOR = 0xed4245;
 /** How long the server may take to answer, each of the two tries. */
@@ -59,27 +62,41 @@ export function statusEmbed(counts: Counts | undefined, now = Date.now()): Embed
     };
   }
   const inHalls = counts.halls.reduce((sum, h) => sum + h.hunters, 0);
-  const halls = counts.halls.map(
-    (h) => `Hall ${String(h.hall).padStart(2, "0")}: **${h.hunters}**`,
-  );
-  // Quoted under their total, three to a line: all 24 take eight lines.
-  const rows = [];
-  for (let i = 0; i < halls.length; i += 3) rows.push(`> ${halls.slice(i, i + 3).join(" · ")}`);
+  const byHall = new Map(counts.halls.map((h) => [h.hall, h.hunters]));
+  // Every hall, empty or not, in three inline columns of eight: the columns
+  // are what make the embed take the whole width.
+  const columns = [0, 1, 2].map((c) => {
+    const first = c * HALLS_PER_COLUMN + 1;
+    const lines = Array.from({ length: HALLS_PER_COLUMN }, (_, i) => {
+      const hall = first + i;
+      const n = byHall.get(hall) ?? 0;
+      return `\`${String(hall).padStart(2, "0")}\` ${n ? `**${n}**` : "·"}`;
+    });
+    return {
+      name: `Halls ${first}–${first + HALLS_PER_COLUMN - 1}`,
+      value: lines.join("\n"),
+      inline: true,
+    };
+  });
   return {
     ...base,
     color: ONLINE_COLOR,
     title: `${counts.hunters || "No"} ${counts.hunters === 1 ? "hunter" : "hunters"} online`,
-    description: [
-      `🏘️ Pokke Village: **${counts.village}**`,
-      `🏛️ Gathering Halls: **${inHalls}**`,
-      ...rows,
-      checked,
-    ].join("\n"),
+    description: `🏘️ Pokke Village: **${counts.village}**\n🏛️ Gathering Halls: **${inHalls}**`,
+    fields: [...columns, { name: "\u200b", value: checked }],
   };
 }
 
-export async function statusReply(url: string, fetcher?: typeof fetch): Promise<MessageData> {
-  return { embeds: [statusEmbed(await fetchCounts(url, fetcher))] };
+/** /online's reply, with the Link my hunter button when linking is set up. */
+export async function statusReply(
+  url: string,
+  fetcher?: typeof fetch,
+  linkButton = false,
+): Promise<MessageData> {
+  return {
+    embeds: [statusEmbed(await fetchCounts(url, fetcher))],
+    ...(linkButton ? { components: [linkButtonRow] } : {}),
+  };
 }
 
 /** What StatusMessage uses of a Durable Object's state. */
@@ -111,6 +128,8 @@ export interface StatusPost {
   channel: string;
   token: string;
   store: StatusNamespace;
+  /** Put the Link my hunter button under it (linking is set up). */
+  linkButton?: boolean;
 }
 
 /** Edits the channel's status message, posting it first if there's none. */
@@ -119,6 +138,7 @@ export async function postStatus(post: StatusPost, fetcher: typeof fetch = fetch
   const id = await (await store.fetch("https://status/")).text();
   const body = JSON.stringify({
     embeds: [statusEmbed(await fetchCounts(post.url, fetcher))],
+    components: post.linkButton ? [linkButtonRow] : [],
     allowed_mentions: { parse: [] },
   });
   const messages = `${API}/channels/${post.channel}/messages`;

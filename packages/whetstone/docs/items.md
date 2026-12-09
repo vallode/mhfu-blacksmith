@@ -5,13 +5,16 @@
 `farm.harvestAll`: standing at Pokke Farm's Item Box, its prompt ("□ :Open
 Item Box") gets a second line, "△ :Harvest All to Item Box", while the farm
 holds anything. △ sends everything every spot holds (the field, the Mining
-Points, Insect Thickets, Mushroom Tree and Bee Hive) to the Item Box, clears
+Points, Insect Thickets, Mushroom Tree, Bee Hive and the farm's Dung) to the Item Box, clears
 the seed and fertiliser of each field plot it empties, as the game's own
 harvest does, replants each emptied field plot with its last planted seed from
 the Item Box (when one is there), puts each replanted plot's last fertiliser on it from the box,
 and shows a card (a game window) of the items
 sent, in two columns with an icon, name and count for each kind (up to 18, then
-how many more); × closes it, and it goes when the hunter leaves the box. What doesn't fit stays
+how many more); × closes it, and it goes when the hunter leaves the box. With a Net in
+the Item Box, △ also casts the Fishing Pier's Casting Machine once: the Net is spent and
+the catch (one or two draws from the machine's 19 rows, as in the game) goes to the box
+and the card, none of it when the box can't take it all. What doesn't fit stays
 on the farm, at the front of its spot. Gathering at a spot is the game's. It's
 blob code (`blob/harvest.c`) on one call of the START menu's hook in the EBOOT,
 so it goes in with the START menu entry.
@@ -25,7 +28,13 @@ What it found (EU and JP (FUC), the same code at other addresses;
   restock rolls after every quest for every table, built or not, writing
   over whatever was left. A Mining Point or Insect Thicket holds 4 items, a
   tree 8 and a hive 6 (one list per level); a field plot 12 items with
-  amounts.
+  amounts. Between the hives and the field, u16 `+0xAC` is the farm's Dung:
+  the restock (EU 0x08856490) writes one Dung (67) there on `rand() & 1`, else
+  0, and its gathering action (`lobby_task`, EU 0x09AB4E40) gives it as a
+  Mining Point gives an item and clears it. Nothing builds it: its point
+  (type 21, □ in the switch at EU 0x09AAD950) starts the gather with no check,
+  where the other spots' types check what's built. The restock and the gather
+  use `+0xAC` on EU, US, JP and FUC alike.
 - A field plot starts with its seed (u16 `+0`) and fertiliser (u16 `+2`).
   The restock grows any plot with a seed and no items, and keeps both; the
   game's field harvest (`game_sub` 0x09C2A1B8, EU) is what clears them, with
@@ -255,14 +264,14 @@ the refused sound, and the hint says favorites aren't for sale. Take the star
 off to sell it.
 
 SELECT in Change Equipment and Sell Equipment opens a list in the game's own
-window: Sort, which asks how to sort as SELECT did, then All, Weapons, Armor and
-Favorites. A filter shows only those pieces, packed from the first cell in box
+window: Sort, which asks how to sort as SELECT did and is where the cursor
+starts (and what clears a filter), then Weapons, Armor and Favorites. A filter shows only those pieces, packed from the first cell in box
 order, with the game's own colours for what's worn and its own cursor and
 names; the d-pad moves through them and L and R turn their pages, which the
 page number counts (1/1 for a filter of one page). The filter
 shows under the hint in Sell and in the lower card's corner in Change
 Equipment, and it goes when the screen is left. A filter with nothing in it is
-refused, and one emptied (the last favorite unstarred) goes back to All.
+refused, and one emptied (the last favorite unstarred) goes back to showing everything.
 Arrange Equipment keeps SELECT for Sort, since it's about where pieces are.
 
 A favorite is a bit per box slot in Whetstone's save data (`favorites`), since

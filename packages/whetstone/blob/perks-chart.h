@@ -598,9 +598,9 @@ static const perk_t perks[PERKS] = {
      {{0, 0, 0, 0}, {0, 0, 0, 0}}, 0},
     {"Mithridatism", "You have built up an immunity to the lesser poison of the swamp.", 11, -722, -180, 185, NOTABLE, 1, 15000,
      {{G_MILESTONE, 30, CT_AREA_SWAMP, "Quests there"}, {0, 0, 0, 0}}, 0},
-    {"Thick Skull", "Increase your stun threshold by 10.", 336, -67, 3, 0, SMALL, 0, 3000,
+    {"Iron Skull", "Increase your stun threshold by 10.", 336, -67, 3, 0, SMALL, 0, 3000,
      {{0, 0, 0, 0}, {0, 0, 0, 0}}, 0},
-    {"Iron Skull", "Increase your stun threshold by 25.", 291, -129, 0, 296, NOTABLE, 0, 25000,
+    {"Wyvern Skull", "Increase your stun threshold by 25.", 291, -129, 0, 296, NOTABLE, 0, 25000,
      {{G_HR, 4, 0, 0}, {0, 0, 0, 0}}, 0},
 };
 /* Land styles: an island's coast, land and inland tone (its shore ring is the sea's). */

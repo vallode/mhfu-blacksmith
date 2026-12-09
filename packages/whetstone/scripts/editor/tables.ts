@@ -396,6 +396,14 @@ export function readPact(src: string): Pact {
   };
 }
 
+/** Cursed's skills (`curses` in pact.c): the name after "Cursed: " on a card, and its pact's weight. */
+export function readCurses(src: string): { name: string; weight: number }[] {
+  return table(src, "curses").items.map((n) => {
+    const e = list(n).items;
+    return { name: str(e[4]), weight: num(e[1]) };
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Writing: collect replacements, then apply them from the end.
 
