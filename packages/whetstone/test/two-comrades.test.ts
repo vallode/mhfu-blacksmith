@@ -2,20 +2,15 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { parseOvl } from "mhfu-extract/src/container/ovl.js";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { FIRST_CALL_SITE, HOOK, assembleHooks } from "../src/patches/game-hooks.js";
+import { FIRST_CALL_SITE, HOOK } from "../src/patches/game-hooks.js";
 import { OverlaySource, PatchableImage } from "../src/disc/image.js";
 import { loadGame } from "../src/game/load.js";
 import { jalTo } from "../src/patches/mips.js";
 import { findComradeDespawn, twoComradesObjects } from "../src/patches/two-comrades.js";
 import { memorySource } from "./fixtures.js";
-import { Cpu } from "./mips-cpu.js";
+import { BLOB, SAVE, bootBlob } from "./game.js";
 import { realDisc } from "./real-discs.js";
 
-const BLOB = 0x09d65500;
-const HOOKS = 0x08901d38;
-const SAVE = 0x09999c60;
 const ROSTER = SAVE + 0x69bec;
 const NAME = SAVE + 0x6a210;
 const UNITS = 0x09a4f07c;
@@ -53,23 +48,25 @@ const [
 const NAMES = ["Wanamaker", "Remy", "Satin"];
 
 function setup() {
-  const blob = linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...twoComradesObjects()], BLOB, {
-    rf_comrades_site: FIRST_CALL_SITE,
-    rf_comrades_units: UNITS_GLOBAL,
-    rf_comrades_award_tail: TAIL,
-    rf_two_comrades_owned: OWNED,
-    rf_comrades_name_rows: NAME_ROWS,
-    rf_comrades_list_y: LIST_Y,
-    rf_comrades_help_y: HELP_Y,
-    sceKernelDcacheWritebackAll: WRITEBACK,
-    sceKernelIcacheInvalidateAll: INVALIDATE,
-  });
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
   const frameHook = [{ hook: HOOK.questFrame, target: HUD_UPDATE }];
-  const hooks = assembleHooks(HOOKS, BLOB, frameHook, undefined, undefined, [], CALLS);
+  const h = bootBlob({
+    objects: twoComradesObjects(),
+    hooks: { originals: frameHook, calls: CALLS },
+    externs: {
+      rf_comrades_site: FIRST_CALL_SITE,
+      rf_comrades_units: UNITS_GLOBAL,
+      rf_comrades_award_tail: TAIL,
+      rf_two_comrades_owned: OWNED,
+      rf_comrades_name_rows: NAME_ROWS,
+      rf_comrades_list_y: LIST_Y,
+      rf_comrades_help_y: HELP_Y,
+      sceKernelDcacheWritebackAll: WRITEBACK,
+      sceKernelIcacheInvalidateAll: INVALIDATE,
+    },
+  });
+  const { cpu, blob } = h;
+  const hooks = h.hooks!;
   cpu.native.set(HUD_UPDATE, () => 0);
-  cpu.load(HOOKS, hooks.code);
   const arg = (k: number) => cpu.reg[4 + k]! >>> 0;
   const record = (i: number) => ROSTER + i * 0x70;
   const coming = () => [0, 1, 2].filter((i) => cpu.u8(record(i)) & 2);

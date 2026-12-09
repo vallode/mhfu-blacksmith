@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { SAVE_DATA, saveField } from "./save-data.js";
+import { saved } from "./save-data.js";
 import { test } from "node:test";
 import { jalTo } from "../src/patches/mips.js";
 import { KIND_MELEE, KIND_RANGED } from "../src/patches/weapon-tree.js";
@@ -23,7 +23,7 @@ import {
   type Armor,
 } from "./weapon-tree-smithy.js";
 
-const NEW_ARMOR = saveField("new_armor");
+const NEW_ARMOR = saved("new_armor");
 
 const SELECT = 0x0001;
 
@@ -31,13 +31,13 @@ const SELECT = 0x0001;
 const rowBadge = (row: number) => [312 + 140 - 25 - 6 + 1, 32 + row * 36 + 5];
 
 const seenBit = (s: { cpu: Cpu }, at: number, k: number) =>
-  (s.cpu.u8(SAVE + SAVE_DATA + at + (k >> 3)) >> (k & 7)) & 1;
+  (s.cpu.u8(at + (k >> 3)) >> (k & 7)) & 1;
 
 test("new gear: what's listed on the first visit is taken as seen", () => {
   const s = smithy({ newGear: { armor: [{ kind: 1, id: 1, name: "Helm" }] } });
   let f = s.frame();
   assert.deepEqual(badges(f.placed), []);
-  assert.equal(s.cpu.u8(SAVE + SAVE_DATA + NEW_SEEDED), 3);
+  assert.equal(s.cpu.u8(NEW_SEEDED), 3);
   assert.equal(seenBit(s, NEW_ARMOR, 0), 1);
   f = s.frame(CROSS);
   assert.ok(!f.prints.includes("NEW"));
@@ -215,7 +215,7 @@ test("new gear: SELECT's view improves from the weapon in the box, with a ranged
 test("new gear: back from New Armor once its last piece is seen, the cursor's on Leggings", () => {
   const { s } = armorcraft();
   // Only the Helm is new.
-  s.cpu.setU8(SAVE + SAVE_DATA + NEW_ARMOR, 0b1110);
+  s.cpu.setU8(NEW_ARMOR, 0b1110);
   s.frame();
   s.cpu.setU8(OBJECT + 0x26, 5);
   s.frame(CROSS);

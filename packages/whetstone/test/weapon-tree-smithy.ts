@@ -19,7 +19,7 @@ import {
 import { PART_KINDS, newGearObjects } from "../src/patches/new-gear.js";
 import type { LoadedOverlay } from "../src/game/load.js";
 import { BLOB, SAVE, bootBlob, overlayOf } from "./game.js";
-import { SAVE_DATA, saveField } from "./save-data.js";
+import { saved } from "./save-data.js";
 
 /** Where the Create list's builder has the code the finder reads. */
 export const BUILDER = 0x09aa4110;
@@ -126,10 +126,10 @@ export const NEW_GEAR_EXTERNS = {
   rf_new_part_kinds: TABLES + 0x5f000,
 };
 
-/** Where new gear's fields are in Whetstone's save data. */
-export const NEW_SEEDED = saveField("new_seeded");
+/** Where new gear's fields are, in Whetstone's save data. */
+export const NEW_SEEDED = saved("new_seeded");
 
-export const NEW_WEAPONS = saveField("new_weapons");
+export const NEW_WEAPONS = saved("new_weapons");
 
 /** The ranged weapons' bits follow the melee's 1,150 and their 10 shards'. */
 export const RANGED_BITS = 1160;
@@ -653,9 +653,9 @@ export function smithy(
   });
   g.init();
   // What new gear's taken as seen (the blob's save data is new, so cleared, at rf_init).
-  if (options.newGear) cpu.setU8(SAVE + SAVE_DATA + NEW_SEEDED, options.newGear.seeded ?? 0);
+  if (options.newGear) cpu.setU8(NEW_SEEDED, options.newGear.seeded ?? 0);
   for (const k of options.seen ?? [8, RANGED_BITS + 4]) {
-    const at = SAVE + SAVE_DATA + NEW_WEAPONS + (k >> 3);
+    const at = NEW_WEAPONS + (k >> 3);
     cpu.setU8(at, cpu.u8(at) | (1 << (k & 7)));
   }
   return {

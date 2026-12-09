@@ -12,10 +12,9 @@ import {
 } from "../src/blob/link.js";
 import { COMMON_TEST_OBJECTS } from "./common-test-object.js";
 import { LINK_TEST_OBJECTS } from "./link-test-object.js";
+import { BLOB as BASE, SAVE } from "./game.js";
 import { Cpu } from "./mips-cpu.js";
 
-const BASE = 0x09d65500;
-const SAVE = 0x09999c60;
 const SCE_IO_CLOSE = 0x0890de70;
 
 function run(blob: LinkedBlob) {

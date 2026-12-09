@@ -35,6 +35,7 @@ import {
 import { PICKER_SIGNATURE, poogieObjects } from "../src/patches/poogie-luck.js";
 import { VADDR, bootBlob, overlayOf } from "./game.js";
 import { Cpu } from "./mips-cpu.js";
+import { saved } from "./save-data.js";
 import { BLOB, SAVE, syntheticGame } from "./synthetic-game.js";
 
 const ROOM = 0x400;
@@ -579,7 +580,7 @@ test("the cave holds the loader alone, whatever the hooks", () => {
     Object.keys(NIDS).map((name, k) => [name, 0x08900000 + k * 8]),
   ) as unknown as Imports;
   const words = assembleLoader(0, {
-    ...{ saveStruct: 0x09999c60, blob: 0x09d65500, room: 0x60000, build: 1 },
+    ...{ saveStruct: 0x09999c60, blob: BLOB, room: 0x60000, build: 1 },
     ...{ bootSetup: 0x08898590, memcpy: 0x08800000, memset: 0x08800010, imports },
   }).code.length;
   assert.equal(words, 86);
@@ -602,7 +603,7 @@ test("rf_init clears the blob an older disc left in Guild Card slots, and only t
     cpu.fill(SAVE, 0x6af40, 0x5a);
     if (oldBlob) cpu.setU32(SAVE + CARDS + 3 * CARD_BYTES, BLOB_MAGIC);
     if (marked) {
-      cpu.setU32(SAVE + 0x666e0 + 4, 0x31534652);
+      cpu.setU32(saved("magic", SAVE), 0x31534652);
       cpu.setU32(SAVE + MARK, RFC1);
     }
     g.init(REASON.saveLoaded);
@@ -622,6 +623,6 @@ test("rf_init clears the blob an older disc left in Guild Card slots, and only t
     assert.equal(cpu.u32(SAVE + TABLE + 2 * 4), 0x5a5a5a5a, why);
     assert.equal(cpu.u32(SAVE + TABLE + 3 * 4), cleared ? 0 : 0x5a5a5a5a, why);
     assert.equal(cpu.u32(SAVE + TABLE + 95 * 4), 0x5a5a5a5a, `${why}: slot 95's entry`);
-    assert.equal(cpu.u32(SAVE + 0x666e0 + 4), 0x31534652, `${why}: Whetstone's save data`);
+    assert.equal(cpu.u32(saved("magic", SAVE)), 0x31534652, `${why}: Whetstone's save data`);
   }
 });
