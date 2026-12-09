@@ -26,6 +26,10 @@
  * so the quest runs until it's ended here: the START menu's Abandon Quest
  * row (End Quest between hunts), the third faint, or the clock running out.
  * End Quest between hunts keeps every reward; any other end keeps a third.
+ * Before the first monster is hunted there's nothing to keep, and every end
+ * is the game's own failure: its Abandon Quest, Time Over, or the third faint
+ * (the zenny is left at one faint's cost before it, so the game's own count
+ * runs out).
  *
  * The rewards. The game counts no faints: each takes a third of the quest's
  * zenny reward, and none left fails the quest. So the zenny is kept high and
@@ -194,6 +198,7 @@ static const u8 minutes[] = {50, 40, 32, 26, 20, 16, 13, 10, 8};
 #define LAST_TICKS 60          /* the clock this low ends the run: before the game's Time Over */
 #define BANK 900000            /* the quest's zenny while it's under way: faints take from it */
 #define FAINTS 3
+#define FULL_PAY 3 /* hunts: fewer pay that share of the money */
 #define MAX_HUNTS 60
 
 /* Rolls for hunt n (1-based): ×1 for 1-2, ×2 for 3-4, ×3 for 5-6, ×4 from 7. */
@@ -225,6 +230,8 @@ static struct {
   u8 faints;
   u8 lost;    /* the run ended on a faint, the clock or leaving mid-fight */
   u8 supplied; /* what the break brought */
+  u32 bank;    /* the quest's zenny as last set: less is a faint */
+  u32 penalty; /* what a faint takes */
   u16 frames; /* in the break, or since the end */
   s32 held;   /* the clock in the break */
   u8 *q;
@@ -448,12 +455,17 @@ static u8 *unit(void) {
   return m ? *(u8 **)(m + UNIT) : 0;
 }
 
-static void set_goals(u8 *q, u32 flags, u32 count) {
+/*
+ * The goals, left and as set: the first `goals` of the two `flags` with
+ * `count`, the other none (as a quest with one goal has it).
+ */
+static void set_goals(u8 *q, u32 flags, u32 count, u32 goals) {
   for (u32 g = 0; g < 4; g++) {
     u8 *goal = q + Q_GOALS + g * 8;
-    *(u32 *)goal = flags;
-    if (flags == 0x11) *(u16 *)(goal + 4) = 200;
-    *(s16 *)(goal + 6) = (s16)count;
+    const u32 on = (g & 1) < goals;
+    *(u32 *)goal = on ? flags : 0;
+    *(u16 *)(goal + 4) = on && flags == 0x11 ? 200 : 0;
+    *(s16 *)(goal + 6) = on ? (s16)count : 0;
   }
 }
 
@@ -581,10 +593,16 @@ static void note_breaks(u8 *q) {
   q[Q_GIVEN + em] = 0;
 }
 
+/* The money: in full from the third hunt, a third of it for one and two thirds for two. */
 static u32 pay(void) {
   u32 zenny = 0;
   for (u32 k = 0; k < logged; k++) zenny += data()->pay * rolls_for(k + 1);
-  return zenny;
+  return logged >= FULL_PAY ? zenny : zenny * logged / FULL_PAY;
+}
+
+static void set_bank(u8 *q, u32 zenny) {
+  run.bank = zenny;
+  *(u32 *)(q + Q_ZENNY) = zenny;
 }
 
 static void finish(u8 *q, int lost) {
@@ -596,7 +614,7 @@ static void finish(u8 *q, int lost) {
   run.frames = 0;
   const u32 zenny = pay();
   *(u32 *)(q + Q_ZENNY) = lost ? zenny / 3 : zenny;
-  set_goals(q, 0x12, 0);
+  set_goals(q, 0x12, 0, 2);
 }
 
 static void setup(u8 *q) {
@@ -606,11 +624,12 @@ static void setup(u8 *q) {
   run.current = run.first;
   run.hunts = 1;
   run.faints = run.lost = 0;
+  run.penalty = 0;
   logged = 0;
   t[T_CURRENT] = 0;
   queue(run.records[1], run.next);
-  set_goals(q, 0x11, 99);
-  *(u32 *)(q + Q_ZENNY) = BANK;
+  set_goals(q, 0x11, 99, 1);
+  set_bank(q, BANK);
   set_clock(q, limit(1));
   snapshot_pouch();
   run.phase = FIGHT;
@@ -657,12 +676,21 @@ static void quest_frame(u8 *hud) {
     return;
   }
   /* Faints: each takes from the bank. */
-  if (*(u32 *)(q + Q_ZENNY) < BANK) {
-    *(u32 *)(q + Q_ZENNY) = BANK;
+  const u32 zenny = *(u32 *)(q + Q_ZENNY);
+  if (zenny < run.bank) {
+    if (!run.penalty) run.penalty = run.bank - zenny;
     if (++run.faints >= FAINTS) {
+      if (!logged) {
+        /* Nothing hunted: the game's own failure, which the bank left at one faint ran out. */
+        *(u32 *)(q + Q_ZENNY) = 0;
+        run.phase = OFF;
+        return;
+      }
       finish(q, 1);
       return;
     }
+    /* With nothing hunted, the last faint fails the quest as the game's own. */
+    set_bank(q, !logged && run.faints == FAINTS - 1 ? run.penalty : BANK);
   }
   if (rf_paused(save)) return;
   u8 *t = track();
@@ -672,12 +700,15 @@ static void quest_frame(u8 *hud) {
     const s16 state = *(const s16 *)(rec + R_STATE);
     if (state == 1 || state == 4 || state == 8 || t[T_CURRENT] == 1) {
       note(state == 8);
+      if (run.bank != BANK) set_bank(q, BANK);
       run.phase = BREAK;
       run.frames = 0;
       run.held = *(s32 *)(q + Q_TIME);
       resupply(run.hunts + 1u);
     } else if (*(s32 *)(q + Q_TIME) <= LAST_TICKS) {
-      finish(q, 1);
+      /* Nothing hunted: the game's own Time Over. */
+      if (logged) finish(q, 1);
+      else run.phase = OFF;
     }
     return;
   }
@@ -702,7 +733,11 @@ static void head_home(u8 *q) {
   finish(q, run.phase == FIGHT || run.phase == SETUP);
 }
 
-/* Between hunts the row is End Quest, which keeps it all; mid-fight it's Abandon Quest. */
+/*
+ * Between hunts the row is End Quest, which keeps it all; mid-fight it's
+ * Abandon Quest, which keeps a third. Before the first monster is hunted it's
+ * the game's own Abandon Quest: a failure, with nothing to keep.
+ */
 static const struct rf_quest_row row_break = {
     .label = "End Quest",
     .help = "End the quest and collect\nevery reward so far.",
@@ -721,7 +756,7 @@ static const struct rf_quest_row row_fight = {
 u32 rf_endless_on(void) { return run.phase != OFF; }
 
 const struct rf_quest_row *rf_quest_row(void) {
-  if (run.phase == OFF) return 0;
+  if (run.phase == OFF || run.phase == SETUP || (run.phase == FIGHT && !logged)) return 0;
   return run.phase == BREAK || run.phase == LOAD || run.phase == FINISHED ? &row_break
                                                                          : &row_fight;
 }
@@ -985,6 +1020,11 @@ extern u8 *const rf_endless_border_sprites[] CARD; /* the global holding the spr
 extern const u8 rf_endless_border_draw[] CARD; /* draw(sprites, x, y, w, h, r, g, b, alpha, sprite) */
 extern u8 rf_endless_sprite_table[] CARD;      /* draw's records: s16 u, v, w, h, u16 texture, set */
 extern const u8 rf_endless_time_site[];  /* hook 8: the draw's "Time left" window */
+/* The quest info screen (src/patches/endless-info.ts): weak, as a disc where it isn't found goes without. */
+extern const u8 rf_endless_info_name_site[] CARD;  /* the goal's monster: text(table, id) */
+extern const u8 rf_endless_info_count_site[] CARD; /* its count: count(hud, done, total) */
+extern const u8 rf_endless_info_total_site[] CARD; /* TtlReward: number(hud, x, y, zenny) */
+extern const u8 rf_endless_info_left_site[] CARD;  /* RwdRemain: the same */
 extern const u8 rf_game_task[];
 extern const u8 rf_sound[];
 extern u8 *const rf_sound_object[];
@@ -1169,9 +1209,40 @@ static void draw_border(const u8 *sprites) {
   }
 }
 
+/*
+ * The quest info screen while a run is under way: its goal can't be met (99
+ * of monster 200, which has no name) and its zenny counts faints, so the
+ * goal line shows "Large Monsters" and the monsters hunted, in the screen's
+ * one-number style (HUD +0x5E6 bit 0, as for treasure points), and both
+ * money lines what the run pays so far.
+ */
+#define INFO_FLAGS 0x5e6
+#define INFO_ONE_NUMBER 1
+static int is_site(const u8 *site, const struct rf_menu *m) { return site && m->site == (u32)site; }
+
+static int info_call(struct rf_menu *m) {
+  if (run.phase != FIGHT && run.phase != BREAK && run.phase != LOAD) return 0;
+  if (is_site(rf_endless_info_name_site, m)) {
+    m->result = (s32)(u32) "Large Monsters";
+  } else if (is_site(rf_endless_info_count_site, m)) {
+    u8 *hud = (u8 *)m->args[0];
+    const u8 was = hud[INFO_FLAGS];
+    hud[INFO_FLAGS] = (u8)(was | INFO_ONE_NUMBER);
+    m->result = (s32)rf_forward(m, m->args[0], logged, 0, m->args[3]);
+    hud[INFO_FLAGS] = was;
+  } else if (is_site(rf_endless_info_total_site, m) || is_site(rf_endless_info_left_site, m)) {
+    m->result = (s32)rf_forward(m, m->args[0], m->args[1], m->args[2], pay());
+  } else {
+    return 0;
+  }
+  m->handled = 1;
+  return 1;
+}
+
 static void screen_call(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
   if (m->handled) return;
+  if (info_call(m)) return;
   if (rf_endless_border_site && m->site == (u32)rf_endless_border_site) {
     const struct data *d = by_id(get16(rf_endless_card_record + 0x18));
     if (!d) return;

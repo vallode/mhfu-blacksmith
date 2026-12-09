@@ -72,6 +72,7 @@ extern const u8 rf_cast_flag[] __attribute__((weak));  /* the machine's: used si
 #define HONEY 0x88 /* 3 hives of 6 */
 #define HONEY_ITEMS 6
 #define LEVELS 3
+#define DUNG_PILE 0xac /* 1 Dung or none: the restock's coin flip, gathered like a point */
 #define FIELD 0xb0 /* 3 plots of 40 bytes */
 #define PLOT_BYTES 40
 #define PLOT_FERTILISER 2 /* u16, after the seed (u16 at 0) */
@@ -197,16 +198,17 @@ static u32 each(void (*fn)(u16 *, u32), void (*plots)(u8 *)) {
       for (u32 j = 0; j < PLOT_SLOTS; j++) any |= ((u16 *)(plot + PLOT_ITEMS))[j] && plot[PLOT_AMOUNTS + j];
   }
   struct {
-    u32 offset, size, first, last;
-  } lists[4] = {
-      {MINING, POINT_ITEMS, 0, at_most(farm[MINING_LEVEL], POINTS)},
-      {INSECTS, POINT_ITEMS, 0, at_most(farm[INSECT_LEVEL], POINTS)},
-      {MUSHROOMS, MUSHROOM_ITEMS, farm[MUSHROOM_LEVEL] - 1, farm[MUSHROOM_LEVEL] - 1},
-      {HONEY, HONEY_ITEMS, farm[HONEY_LEVEL] - 1, farm[HONEY_LEVEL] - 1},
+    u32 offset, size, first, last, count;
+  } lists[5] = {
+      {MINING, POINT_ITEMS, 0, at_most(farm[MINING_LEVEL], POINTS), POINTS},
+      {INSECTS, POINT_ITEMS, 0, at_most(farm[INSECT_LEVEL], POINTS), POINTS},
+      {MUSHROOMS, MUSHROOM_ITEMS, farm[MUSHROOM_LEVEL] - 1, farm[MUSHROOM_LEVEL] - 1, LEVELS},
+      {HONEY, HONEY_ITEMS, farm[HONEY_LEVEL] - 1, farm[HONEY_LEVEL] - 1, LEVELS},
+      {DUNG_PILE, 1, 0, 0, 1}, /* always there: its point (type 21) checks nothing */
   };
-  for (u32 l = 0; l < 4; l++) {
-    /* No tree or hive: level 0, so first is past last (or past LEVELS). */
-    for (u32 k = lists[l].first; k <= lists[l].last && k < (l < 2 ? POINTS : LEVELS); k++) {
+  for (u32 l = 0; l < 5; l++) {
+    /* No tree or hive: level 0, so first is past last (or past its count). */
+    for (u32 k = lists[l].first; k <= lists[l].last && k < lists[l].count; k++) {
       u16 *list = (u16 *)(farm + lists[l].offset + k * lists[l].size * 2);
       if (fn) fn(list, lists[l].size);
       else

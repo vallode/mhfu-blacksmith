@@ -198,18 +198,22 @@ describe("displayName", () => {
 });
 
 describe("buttonsMessage", () => {
-  it("draws all eight buttons both ways, under a heading", () => {
-    const m = buttonsMessage([0, 1, 2, 3, 4, 5, 6, 7], EXPIRES);
-    assert.ok(m.content?.includes("# △ ○ × □ ↑ → ↓ ←"), m.content);
-    assert.ok(m.content?.includes("With Xbox button icons: Y B A X ↑ → ↓ ←"), m.content);
+  it("draws the d-pad's directions as arrows, under a heading", () => {
+    const m = buttonsMessage([4, 5, 6, 7, 4, 6], EXPIRES);
+    assert.ok(m.content?.includes("press on the d-pad:\n# ↑ → ↓ ← ↑ ↓\n"), m.content);
+    assert.ok(!m.content?.includes("Xbox"), m.content);
     assert.ok(m.content?.includes("<t:1765200123:t>"), m.content);
     assert.deepEqual(m.components, []);
+  });
+
+  it("says d-pad only when every button is a direction", () => {
+    const m = buttonsMessage([0, 4], EXPIRES);
+    assert.ok(m.content?.includes("page 2) and press:\n# △ ↑\n"), m.content);
   });
 
   it("marks a button it doesn't know", () => {
     const m = buttonsMessage([0, 99], EXPIRES);
     assert.ok(m.content?.includes("# △ ?"), m.content);
-    assert.ok(m.content?.includes("With Xbox button icons: Y ?"), m.content);
   });
 });
 
@@ -369,6 +373,17 @@ describe("linkInteraction", () => {
       );
     });
   }
+
+  it("edits in a busy message when the server has no room (503)", async () => {
+    const { seen, fetcher } = world({ link: () => new Response("", { status: 503 }) });
+    const ctx = work();
+    await linkInteraction(command("link"), env(), ctx.waitUntil, fetcher);
+    await ctx.done();
+    assert.equal(
+      edited(seen).content,
+      "Too many hunters are linking right now. Try again in a few minutes.",
+    );
+  });
 
   it("doesn't reject when Discord refuses the edit", async () => {
     const { seen, fetcher } = world({
