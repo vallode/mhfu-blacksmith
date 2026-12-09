@@ -22,9 +22,12 @@
 #define RF_SCAN_BSSID 16
 
 /* Whether `length` bytes of scan entries list the beacon. */
+/* The beacon's BSSID, which is also the MAC link.c's packets go to and come from. */
+#define RF_BEACON_BSSID {0x3e, 0x5d, 0x1a, 0xbe, 0x7b, 0xd8}
+
 static inline u32 rf_beacon_listed(const u8 *entries, s32 length) {
   static const u8 name[8] = {'W', 'H', 'T', 'S', 'T', 'N', '0', '1'};
-  static const u8 bssid[6] = {0x3e, 0x5d, 0x1a, 0xbe, 0x7b, 0xd8};
+  static const u8 bssid[6] = RF_BEACON_BSSID;
   for (s32 k = 0; k < length / RF_SCAN_BYTES; k++, entries += RF_SCAN_BYTES) {
     u32 same = 1;
     for (u32 c = 0; c < 8; c++) same &= entries[RF_SCAN_NAME + c] == name[c];

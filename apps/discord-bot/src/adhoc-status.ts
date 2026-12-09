@@ -6,6 +6,7 @@
  * permission to read the channel's history.
  */
 import { API, type Embed, type MessageData } from "./discord.js";
+import { linkButtonRow } from "./link.js";
 
 export const ONLINE_COMMAND = "online";
 
@@ -86,8 +87,16 @@ export function statusEmbed(counts: Counts | undefined, now = Date.now()): Embed
   };
 }
 
-export async function statusReply(url: string, fetcher?: typeof fetch): Promise<MessageData> {
-  return { embeds: [statusEmbed(await fetchCounts(url, fetcher))] };
+/** /online's reply, with the Link my hunter button when linking is set up. */
+export async function statusReply(
+  url: string,
+  fetcher?: typeof fetch,
+  linkButton = false,
+): Promise<MessageData> {
+  return {
+    embeds: [statusEmbed(await fetchCounts(url, fetcher))],
+    ...(linkButton ? { components: [linkButtonRow] } : {}),
+  };
 }
 
 /** What StatusMessage uses of a Durable Object's state. */
@@ -119,6 +128,8 @@ export interface StatusPost {
   channel: string;
   token: string;
   store: StatusNamespace;
+  /** Put the Link my hunter button under it (linking is set up). */
+  linkButton?: boolean;
 }
 
 /** Edits the channel's status message, posting it first if there's none. */
@@ -127,6 +138,7 @@ export async function postStatus(post: StatusPost, fetcher: typeof fetch = fetch
   const id = await (await store.fetch("https://status/")).text();
   const body = JSON.stringify({
     embeds: [statusEmbed(await fetchCounts(post.url, fetcher))],
+    components: post.linkButton ? [linkButtonRow] : [],
     allowed_mentions: { parse: [] },
   });
   const messages = `${API}/channels/${post.channel}/messages`;

@@ -107,6 +107,24 @@ deleted. It's `src/adhoc-status.ts`.
 See [docs/discord-bot.md](../../docs/discord-bot.md) for why it's built this
 way, the model choice and what it costs.
 
+## Linking hunters
+
+`/link`, the status message's **Link my hunter** button and `/unlink` link a
+Whetstone player's hunter to their Discord account (`src/link.ts`; the plan
+is the repository's `docs/account-linking.md`). `/link` asks the ad hoc
+server's API (`ADHOC_API_URL`) for six buttons and shows them only to the
+caller, in PSP glyphs and Xbox letters; the player presses them in the game's
+**Link to Discord** row, and the server edits the reply to say it's linked.
+`/unlink` lists the caller's hunters in a menu. Calls are signed with a
+secret the server shares (its `LINK_SECRET`); without it these say linking
+isn't set up and the button isn't shown:
+
+```sh
+pnpx wrangler@4.152.0 secret put ADHOC_API_SECRET
+```
+
+`LINK_LIMITER` allows each user 5 of these a minute.
+
 ## Setting it up
 
 1. In the [Discord Developer Portal](https://discord.com/developers/applications),

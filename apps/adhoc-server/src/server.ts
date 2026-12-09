@@ -29,6 +29,11 @@
  *   MAX_PER_MAC       relay sockets of one player (default 20)
  *   WELCOME           chat line to a Whetstone disc as it logs in, once a day
  *                     per player (default: the Discord link; empty turns it off)
+ *   LINK_SECRET       the Discord bot's API secret (api.ts); linking is off without it
+ *   LINK_DB           the links' SQLite file (default $STATE_DIRECTORY/links.db,
+ *                     which systemd's StateDirectory sets, else links.db)
+ *   DISCORD_APPLICATION_ID  the bot's application, to edit its reply once a
+ *                     link is made (none without it)
  */
 
 import { realpathSync } from "node:fs";
@@ -36,10 +41,13 @@ import http from "node:http";
 import net from "node:net";
 import { basename, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { API_PATHS, MAX_BODY, SIGNATURE_HEADER, handleApi, verify } from "./api.js";
 import { DASHBOARD_HTML } from "./dashboard.js";
-import { DEFAULT_LIMITS, Hub, type HubOptions, type Link } from "./hub.js";
 import { type HistoryFile, openHistory } from "./history.js";
+import { DEFAULT_LIMITS, Hub, type HubOptions, type Link } from "./hub.js";
+import { type HunterRow, Linker, type Waiting } from "./link.js";
 import { Monitor } from "./monitor.js";
+import { SqliteStore } from "./store.js";
 
 export interface ServerOptions extends HubOptions {
   host: string;
@@ -52,6 +60,14 @@ export interface ServerOptions extends HubOptions {
   statusPort?: number;
   /** What's running, for the stats: a release's commit. */
   release?: string;
+  /** The bot's API secret: linking is on only with one. */
+  linkSecret?: string;
+  /** The links' SQLite file; ":memory:" for none (the default). */
+  linkDb?: string;
+  /** The bot's application ID, to edit its reply once a link is made. */
+  discordAppId?: string;
+  /** For the tests: what edits the bot's reply. */
+  fetcher?: typeof fetch;
   /** How often the dashboard samples the server (default 1000 ms). */
   sampleMs?: number;
   /** Where the dashboard's minute history is saved (history.ts); undefined: nowhere. */
@@ -73,6 +89,52 @@ export interface Server {
 
 /** The welcome chat line (`WELCOME`): where to find other players. */
 export const DEFAULT_WELCOME = "Welcome! Find hunters on Discord: whetstone.vallode.com/link";
+
+/** What the bot's reply becomes once its buttons are pressed in game. */
+export function linkedMessage(row: HunterRow) {
+  const name = (row.saveName || "your hunter").replace(/[\\*_~`|>]/g, "\\$&");
+  return {
+    content: `✔ Linked **${name}** to your account. Save your game in Whetstone to keep the link.`,
+    embeds: [],
+    components: [],
+  };
+}
+
+/** Edits the bot's reply through the interaction's own webhook: it needs no bot token. */
+export function discordEditor(appId: string, fetcher: typeof fetch = fetch) {
+  return (waiting: Waiting, row: HunterRow) => {
+    const url = `https://discord.com/api/v10/webhooks/${appId}/${waiting.token}/messages/@original`;
+    fetcher(url, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(linkedMessage(row)),
+      signal: AbortSignal.timeout(10_000),
+    }).then(
+      (res) => {
+        if (!res.ok) console.warn(`couldn't edit the link's Discord reply: HTTP ${res.status}`);
+      },
+      (error) =>
+        console.warn(`couldn't edit the link's Discord reply: ${(error as Error).message}`),
+    );
+  };
+}
+
+/** A request's body, up to `max` bytes; undefined past that. */
+function readBody(req: http.IncomingMessage, max: number): Promise<string | undefined> {
+  return new Promise((resolve, reject) => {
+    const parts: Buffer[] = [];
+    let size = 0;
+    req.on("data", (part: Buffer) => {
+      size += part.length;
+      if (size > max) {
+        resolve(undefined);
+        req.destroy();
+      } else parts.push(part);
+    });
+    req.on("end", () => resolve(Buffer.concat(parts).toString("utf8")));
+    req.on("error", reject);
+  });
+}
 
 /** A control connection that says nothing for this long is dropped (PPSSPP pings every few seconds). */
 const CTL_IDLE_MS = 60_000;
@@ -103,7 +165,18 @@ export function eventSender(res: EventSink, limit = OUT_LIMIT) {
 }
 
 export async function startServer(options: ServerOptions): Promise<Server> {
-  const hub = new Hub(options);
+  let store: SqliteStore | undefined;
+  let linker: Linker | undefined;
+  if (options.linkSecret) {
+    store = new SqliteStore(options.linkDb ?? ":memory:");
+    linker = new Linker({
+      store,
+      linked: options.discordAppId
+        ? discordEditor(options.discordAppId, options.fetcher)
+        : undefined,
+    });
+  }
+  const hub = new Hub({ ...options, linker });
   const sockets = new Set<net.Socket>();
 
   const accept = (kind: "ctl" | "po") => (socket: net.Socket) => {
@@ -268,6 +341,29 @@ export async function startServer(options: ServerOptions): Promise<Server> {
   if (options.statusPort !== undefined) {
     status = http.createServer((req, res) => {
       res.shouldKeepAlive = false;
+      if (req.method === "POST" && linker && API_PATHS.has(req.url ?? "")) {
+        const path = req.url!;
+        readBody(req, MAX_BODY).then(
+          (body) => {
+            if (body === undefined) return void res.writeHead(413).end();
+            const header = req.headers[SIGNATURE_HEADER];
+            const signed = verify(
+              options.linkSecret!,
+              typeof header === "string" ? header : undefined,
+              "POST",
+              path,
+              body,
+              Math.floor(Date.now() / 1000),
+            );
+            if (!signed) return void res.writeHead(401).end();
+            const reply = handleApi(linker!, path, body);
+            res.writeHead(reply.status, { "Content-Type": "application/json" });
+            res.end(reply.json === undefined ? "" : JSON.stringify(reply.json));
+          },
+          () => res.writeHead(400).end(),
+        );
+        return;
+      }
       if (req.method !== "GET" || req.url !== "/status") {
         res.writeHead(404).end();
         return;
@@ -300,6 +396,7 @@ export async function startServer(options: ServerOptions): Promise<Server> {
           (s) => new Promise<void>((resolve) => (s ? s.close(() => resolve()) : resolve())),
         ),
       );
+      store?.close();
     },
   };
 }
@@ -327,6 +424,11 @@ function fromEnv(): ServerOptions {
     },
     interest: nearest > 0 ? { nearest, farEveryMs: Number(env.INTEREST_FAR_MS ?? 500) } : undefined,
     welcome: (env.WELCOME ?? DEFAULT_WELCOME) || undefined,
+    linkSecret: env.LINK_SECRET || undefined,
+    linkDb:
+      env.LINK_DB ??
+      (env.STATE_DIRECTORY ? join(env.STATE_DIRECTORY.split(":")[0]!, "links.db") : "links.db"),
+    discordAppId: env.DISCORD_APPLICATION_ID || undefined,
   };
 }
 

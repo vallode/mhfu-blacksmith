@@ -13,9 +13,11 @@ User=adhoc
 WorkingDirectory=/opt/adhoc-server
 ExecStart=/usr/bin/node /opt/adhoc-server/current/server.mjs
 EnvironmentFile=-/etc/adhoc-server.env
-# /var/lib/adhoc-server, the one place it may write: the dashboard's history
-# (src/history.ts), found through $STATE_DIRECTORY.
+# /var/lib/adhoc-server, the one place it may write, found through
+# $STATE_DIRECTORY: the dashboard's history (src/history.ts) and the links'
+# SQLite file (LINK_DB), kept across releases.
 StateDirectory=adhoc-server
+StateDirectoryMode=0700
 Restart=always
 RestartSec=2
 LimitNOFILE=65536

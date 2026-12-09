@@ -11,6 +11,11 @@
  * - Interest (optional): Whetstone's village ghost packets go to each player
  *   at full rate only from its nearest peers; the rest at most every so often.
  * - Batching: what a connection is sent within flushMs goes out in one write.
+ * - Linking (optional): PDP datagrams a Whetstone disc sends to the beacon's
+ *   MAC go to link.ts, never to a player, and its answers come back as
+ *   datagrams from the beacon, on the port they were sent to (the ghosts'
+ *   20100 plus the player's PPSSPP port offset, which the relay sees). A hunter it proves or links is kept on
+ *   the player's control connection for the session.
  * - A PDP datagram sent to the broadcast MAC (ff:ff:ff:ff:ff:ff) goes to
  *   everyone else in the sender's group with that port open. PPSSPP sends a
  *   broadcast as a copy per peer, so this only matters to other clients.
@@ -55,6 +60,7 @@ import {
   WHETSTONE_PRODUCT,
 } from "./protocol.js";
 import { type Ghost, readGhost, ghostSignature } from "./ghost.js";
+import { type Linker } from "./link.js";
 
 /** One connection's transport, as the hub sees it. */
 export interface Link {
@@ -89,6 +95,8 @@ export interface HubOptions {
    * day per player (MAC); none when undefined. At most 63 bytes.
    */
   welcome?: string;
+  /** Links hunters to Discord accounts (link.ts); off when undefined. */
+  linker?: Linker;
   now?: () => number;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (handle: unknown) => void;
@@ -135,7 +143,19 @@ const RADIUS_MS = 250;
 /** The stock server's default chat interval and its slow-down line. */
 const CHAT_MIN_INTERVAL_MS = 1000;
 const SERVER_NAME = new Uint8Array(128).map((_, i) => "Server".charCodeAt(i) || 0);
+/**
+ * The village ghosts' group (packages/whetstone/blob/village-ghosts.c, GROUP),
+ * where Whetstone players link their hunters: the beacon is announced in it as
+ * a peer, since PPSSPP sends a datagram only to a MAC it has been told of.
+ */
+const LINK_GROUP = "POKKE";
+/** The beacon's address as a peer: TEST-NET-1, which no player has and nothing answers. */
+const BEACON_IP = 0xc0000201;
+const BEACON_NAME = new Uint8Array(NICKNAME_LEN).map((_, i) => "Whetstone".charCodeAt(i) || 0);
 const CHAT_SLOW_DOWN = chatText("You are sending messages too often, please slow down :)");
+/** Told to each of two players whose PPSSPPs share a MAC, once they're both linked. */
+const SHARED_MAC = chatText("Another PPSSPP here has your MAC: change it in Networking");
+const BEACON_NUMBER = macNumber(BEACON_BSSID);
 /** How long a player who was welcomed isn't welcomed again. */
 const WELCOME_EVERY_MS = 24 * 60 * 60 * 1000;
 
@@ -169,6 +189,8 @@ class Conn {
   counted = false;
   /** When this client's last accepted chat message came in (hub clock). */
   lastChatAt = -Infinity;
+  /** The linked hunter this player proved to be this session (link.ts), hex. */
+  hunter?: string;
   // po
   mode: PoMode = "init";
   port = 0;
@@ -413,6 +435,9 @@ export class Hub {
       this.queue(peer, connectPacket(conn.name!, conn.macRaw!, conn.ip));
       this.queue(conn, connectPacket(peer.name!, peer.macRaw!, peer.ip));
     }
+    // The beacon, for link packets (link.ts) to reach it.
+    if (this.options.linker && text === LINK_GROUP && WHETSTONE_PRODUCT.test(conn.product!))
+      this.queue(conn, connectPacket(BEACON_NAME, BEACON_BSSID, BEACON_IP));
     group.members.add(conn);
     conn.group = group;
     this.queue(conn, bssidPacket(group.bssid));
@@ -573,6 +598,11 @@ export class Hub {
       this.totals.pdpIn++;
       const ghost = this.options.interest ? readGhost(payload) : undefined;
       if (ghost) conn.ghost = ghost;
+      if (dmac === BEACON_NUMBER) {
+        // The server's own: no player has the beacon's MAC.
+        if (this.options.linker) this.link(conn, dport, payload);
+        continue;
+      }
       if (dmac === BROADCAST_NUMBER) {
         this.totals.pdpBroadcasts++;
         const group = this.users.get(conn.mac!)?.group;
@@ -597,22 +627,45 @@ export class Hub {
     }
     if (to.closed) return;
     this.totals.pdpDelivered++;
-    // The receiver's header (who sent it, from which port) and the payload,
-    // written straight into its output.
+    this.datagram(from.macRaw!, from.port, to, payload);
+  }
+
+  /** A datagram into `to`'s output: the receiver's header (who sent it, from which port), then the payload. */
+  private datagram(mac: Uint8Array, port: number, to: Conn, payload: Uint8Array): void {
     const size = payload.length;
     const at = this.reserve(to, PDP_HEADER + size);
     const out = to.out!;
-    out.set(from.macRaw!, at);
+    out.set(mac, at);
     out[at + 6] = 0;
     out[at + 7] = 0;
-    out[at + 8] = from.port & 0xff;
-    out[at + 9] = from.port >>> 8;
+    out[at + 8] = port & 0xff;
+    out[at + 9] = port >>> 8;
     out[at + 10] = size & 0xff;
     out[at + 11] = (size >>> 8) & 0xff;
     out[at + 12] = (size >>> 16) & 0xff;
     out[at + 13] = size >>> 24;
     out.set(payload, at + PDP_HEADER);
     this.schedule(to);
+  }
+
+  /** A link packet from a player's PDP socket: link.ts answers from the beacon. */
+  private link(conn: Conn, port: number, payload: Uint8Array): void {
+    const answer = this.options.linker!.packet({ mac: conn.macRaw!, addr: conn.addr }, payload);
+    for (const reply of answer.replies) {
+      if (!conn.closed) this.datagram(BEACON_BSSID, port, conn, reply);
+    }
+    if (!answer.hunter) return;
+    const ctl = this.users.get(conn.mac!);
+    if (!ctl) return;
+    ctl.hunter = answer.hunter;
+    // An older login on the same MAC is still open with another hunter: two PPSSPPs that share
+    // a MAC, which the relay can't tell apart (the newer one takes the other's packets).
+    for (const other of this.conns.values()) {
+      if (other === ctl || other.kind !== "ctl" || other.mac !== ctl.mac) continue;
+      if (!other.hunter || other.hunter === answer.hunter) continue;
+      this.queue(other, chatPacket(SHARED_MAC, SERVER_NAME));
+      this.queue(ctl, chatPacket(SHARED_MAC, SERVER_NAME));
+    }
   }
 
   /** Whether `to` should get this ghost packet of `from`'s now. */
