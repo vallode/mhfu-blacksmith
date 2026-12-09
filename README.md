@@ -75,7 +75,8 @@ pnpm dev                    # the site's dev server on http://localhost:3000
 pnpm build                  # regenerate the site's data + static export to apps/blacksmith/out/
 pnpm lint                   # ESLint
 pnpm typecheck              # tsc in every package
-pnpm test                   # every package's tests
+pnpm test                   # every package's tests but randomfu's
+pnpm test:randomfu          # randomfu's tests (not in pnpm test or CI while it isn't worked on)
 pnpm format                 # Prettier, for the whole repository
 pnpm format:check           # Prettier, check only
 pnpm link:cache             # link this worktree to the main checkout's datamining cache
