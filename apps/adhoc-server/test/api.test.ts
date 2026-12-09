@@ -85,6 +85,12 @@ test("handleApi: bad or non-object JSON is a 400", () => {
   }
 });
 
+test("handleApi: /link is a 503 when the linker has no room", () => {
+  const full = { start: () => undefined } as unknown as Linker;
+  const body = json({ discordId: "42", discordName: "Alice", token: "tok" });
+  assert.deepEqual(handleApi(full, "/link", body), { status: 503, json: { error: "busy" } });
+});
+
 test("handleApi: a missing or invalid discordId is a 400", () => {
   const { linker } = makeLinker();
   for (const input of [

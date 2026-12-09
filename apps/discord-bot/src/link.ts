@@ -86,7 +86,14 @@ export async function signature(
   return `t=${t},v1=${hex(mac)}`;
 }
 
-/** A signed POST to the server's API; its JSON answer, or an error. */
+/** The server answered, with an error status. */
+export class ServerError extends Error {
+  constructor(readonly status: number) {
+    super(`The server answered ${status}`);
+  }
+}
+
+/** A signed POST to the server's API; its JSON answer, or an error (ServerError if it answered). */
 export async function callServer<T>(
   env: LinkEnv,
   path: string,
@@ -104,7 +111,7 @@ export async function callServer<T>(
     body,
     signal: AbortSignal.timeout(ANSWER_MS),
   });
-  if (!res.ok) throw new Error(`The server answered ${res.status}`);
+  if (!res.ok) throw new ServerError(res.status);
   return (await res.json()) as T;
 }
 
@@ -117,9 +124,10 @@ export function displayName(interaction: Interaction): string {
 /** The reply with the buttons to press. */
 export function buttonsMessage(buttons: number[], expiresAt: number): MessageData {
   const sequence = buttons.map((b) => PSP_BUTTONS[b] ?? "?").join(" ");
+  const dpad = buttons.every((b) => b >= 4 && b < 8) ? " on the d-pad" : "";
   return {
     content: [
-      "In Whetstone, turn **Online** on, open **Link to Discord** (START › Whetstone, page 2) and press on the d-pad:",
+      `In Whetstone, turn **Online** on, open **Link to Discord** (START › Whetstone, page 2) and press${dpad}:`,
       `# ${sequence}`,
       `-# Works until <t:${Math.floor(expiresAt / 1000)}:t>.`,
     ].join("\n"),
@@ -166,6 +174,10 @@ const NOT_ANSWERING = {
   content: "Whetstone's server isn't answering. Try again in a minute.",
   components: [],
 };
+const BUSY = {
+  content: "Too many hunters are linking right now. Try again in a few minutes.",
+  components: [],
+};
 
 /**
  * /link, the Link my hunter button, /unlink and its menu: the response, or
@@ -195,7 +207,7 @@ export async function linkInteraction(
   const reply = (work: () => Promise<MessageData>) =>
     waitUntil(
       work()
-        .catch(() => NOT_ANSWERING)
+        .catch((e) => (e instanceof ServerError && e.status === 503 ? BUSY : NOT_ANSWERING))
         .then((m) => editOriginal(interaction, m, fetcher))
         .catch(() => {}),
     );
