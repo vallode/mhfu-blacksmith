@@ -1,16 +1,12 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
-import { PERKS_OFF } from "./perks-externs.js";
-import { FIRST_CALL_SITE, HOOK, assembleHooks } from "../src/patches/game-hooks.js";
+import { FIRST_CALL_SITE, HOOK } from "../src/patches/game-hooks.js";
 import { perksObjects } from "../src/patches/perks.js";
-import { Cpu } from "./mips-cpu.js";
+import { bootBlob } from "./game.js";
+import { PERKS_OFF } from "./perks-externs.js";
+import { saved } from "./save-data.js";
 
-const BLOB = 0x09d65500;
-const HOOKS = 0x08901d38;
-const SAVE = 0x09999c60;
 const HAS_SKILL = 0x088d6a1c;
 const STATUS_BUILDUP = 0x09c44f08;
 const QUICK_CALL = 0x08910000;
@@ -29,7 +25,7 @@ const CTRL = 0x09b82000;
 const BOMB1 = 0x09b83000;
 const BOMB2 = 0x09b83100;
 /** `struct rf_save_data`'s perks (`blob/rf.h`): a bit per perk owned. */
-const PERKS = SAVE + 0x666e0 + 0x7c4;
+const PERKS = saved("perks");
 const PART = 2;
 
 const NAMES = [
@@ -71,20 +67,18 @@ const EXTERNS = {
 
 /** The blob on a MIPS CPU, with the trap tool's check and the hit hook. */
 function world() {
-  const blob = linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...perksObjects()], BLOB, EXTERNS);
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
-  const hooks = assembleHooks(
-    HOOKS,
-    BLOB,
-    [{ hook: HOOK.pad, target: PAD_READ }],
-    undefined,
-    STATUS_BUILDUP,
-    [],
-    [{ call: QUICK_CALL, target: HAS_SKILL }],
-  );
-  cpu.load(HOOKS, hooks.code);
-  cpu.native.set(PAD_READ, () => 0);
+  const g = bootBlob({
+    objects: perksObjects(),
+    externs: EXTERNS,
+    hooks: {
+      originals: [{ hook: HOOK.pad, target: PAD_READ }],
+      hit: STATUS_BUILDUP,
+      calls: [{ call: QUICK_CALL, target: HAS_SKILL }],
+    },
+    stubs: [PAD_READ],
+  });
+  const { cpu } = g;
+  const hooks = g.hooks!;
 
   let skillChecks = 0;
   cpu.native.set(HAS_SKILL, () => {
@@ -112,7 +106,7 @@ function world() {
   cpu.setU32(CAMERA + 0xa84, HUNTER);
   cpu.setU32(BOMB_MANAGER + 0x502c, 0);
 
-  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  g.init();
   const own = (name: string) => {
     const k = at(name);
     cpu.setU32(PERKS + (k >> 5) * 4, cpu.u32(PERKS + (k >> 5) * 4) | (1 << (k & 31)));

@@ -1,20 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
 import { FIRST_CALL_SITE } from "../src/patches/game-hooks.js";
 import { perksObjects } from "../src/patches/perks.js";
 import { PERKS_OFF } from "./perks-externs.js";
-import { Cpu } from "./mips-cpu.js";
+import { HUD, QUEST, SAVE, bootBlob } from "./game.js";
+import { saved } from "./save-data.js";
 
-const BLOB = 0x09d65500;
-const SAVE = 0x09999c60;
 const CTRL = 0x09fff000;
 const MENU = 0x09d10000;
 const HUNTER = 0x09d30000;
-const HUD = 0x09a04ba0;
 const HEADER = 0x09b40000;
-const QUEST = 0x09b50000;
+const QUEST_OBJ = 0x09b50000;
 const LOAD = 0x09b51000;
 const STARTER_SITE = FIRST_CALL_SITE + 10;
 const TACTICIAN_SITE = FIRST_CALL_SITE + 20;
@@ -26,6 +22,7 @@ const EXTERNS = {
   rf_perks_tactician: 1,
   rf_perks_tactician_site: TACTICIAN_SITE,
   rf_perks_tactician_calls: 3,
+  rf_perks_camera: 0x09b60000,
   rf_chat_talk: 0x09a95b70,
   rf_town_hud: 0x089cbbec,
   rf_show_message: 0x0883095c,
@@ -41,7 +38,7 @@ const EXTERNS = {
   rf_perks_board: 1,
 };
 /** `struct rf_save_data`'s starter_perks (`blob/rf.h`), and each perk's bit (`blob/perks.c`). */
-const STARTER_PERKS = SAVE + 0x666e0 + 0x8d6;
+const STARTER_PERKS = saved("starter_perks");
 const BIT = {
   provisions: 0,
   packMule: 1,
@@ -54,7 +51,7 @@ const GUILD_POINTS = SAVE + 0x696ec;
 /** The supply box's copy in the save: 32 slots of { u16 item, u16 amount }. */
 const BOX = SAVE + 0x390;
 /** The quest's fields, HUD-relative (the quest object is HUD + 0x1220). */
-const STATE = HUD + 0x1220;
+const STATE = QUEST;
 const TIME = HUD + 0x1230;
 const REWARD = HUD + 0x1234;
 const PENALTY = HUD + 0x1238;
@@ -63,12 +60,11 @@ const RATION = 865;
 const FIRST_AID = 864;
 
 function game() {
-  const blob = linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...perksObjects()], BLOB, EXTERNS);
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
+  const g = bootBlob({ objects: perksObjects(), externs: EXTERNS });
+  const { cpu } = g;
   cpu.setU32(CTRL + 4, 0);
-  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
-  const hook = (n: number, arg: number) => cpu.call(blob.symbols.get(`rf_hook${n}`)!, [arg]);
+  g.init();
+  const hook = (n: number, arg: number) => g.hook(n, arg);
   const own = (...bits: number[]) =>
     cpu.setU16(
       STARTER_PERKS,
@@ -217,10 +213,10 @@ test("a cleared Village quest pays half its Pokke points in Guild Points", () =>
   const g = game();
   g.cpu.setU32(GUILD_POINTS, 1000);
   const clear = (id: number, pokke: number) => {
-    g.cpu.setU32(QUEST + 0x68, HEADER + 0x4c);
+    g.cpu.setU32(QUEST_OBJ + 0x68, HEADER + 0x4c);
     g.cpu.setU16(HEADER + 0x64, id);
     g.cpu.setU32(HEADER + 0x3c, pokke);
-    g.hook(4, QUEST);
+    g.hook(4, QUEST_OBJ);
     return g.cpu.u32(GUILD_POINTS);
   };
   assert.equal(clear(10004, 40), 1020, "Village 1★");

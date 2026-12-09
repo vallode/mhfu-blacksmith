@@ -1,18 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
 import { favoritesObjects } from "../src/patches/favorites.js";
-import { HOOK, assembleHooks } from "../src/patches/game-hooks.js";
+import { HOOK } from "../src/patches/game-hooks.js";
 import { improvePipsObjects } from "../src/patches/improve-pips.js";
-import { Cpu } from "./mips-cpu.js";
+import { BUTTON, HUD, SAVE, bootBlob } from "./game.js";
+import { saved } from "./save-data.js";
 
-const BLOB = 0x09d65500;
-const HOOKS = 0x08901d38;
-const SAVE = 0x09999c60;
 const PAD_READ = 0x0890e120;
 const CTRL = 0x09fff000;
-const HUD = 0x09a04ba0;
 const MENU = 0x09b1a848;
 const BUFFER = MENU + 0xa2;
 const PRINTER = 0x09a00000;
@@ -56,7 +51,7 @@ const FIRST_SITE = 8;
 const BOX = SAVE + 0x548;
 const SETS = SAVE + 0x47d4;
 /** `favorites` in `rf_save_data`. */
-const BITS = SAVE + 0x666e0 + 0x858;
+const BITS = saved("favorites");
 /** Layout 0: Arrange's and Sell's. */
 const CELL = { x0: 274, y0: 40, w: 18, h: 18, dx: 19, dy: 20 };
 const CALL = {
@@ -74,8 +69,8 @@ const CALL = {
 };
 const EQUIPMENT = 0x10;
 const SORTED = 0x100;
-const TRIANGLE = 0x1000;
-const R = 0x200;
+const TRIANGLE = BUTTON.triangle;
+const R = BUTTON.r;
 const GOLD = 0xffd21e;
 const PALE = 0x8cf0ff;
 const ORANGE = 0xff9628;
@@ -84,17 +79,6 @@ const REFUSED = 0x15;
 const GRID_RESULT = 0x77;
 
 function box(options: { pips?: boolean } = {}) {
-  const blob = linkBlob(
-    [
-      ...decodeObjects(RUNTIME_OBJECTS),
-      ...favoritesObjects(),
-      ...(options.pips ? improvePipsObjects() : []),
-    ],
-    BLOB,
-    { ...EXTERNS, ...(options.pips ? PIPS : {}), rf_favorites_site: FIRST_SITE },
-  );
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
   const targets = Object.values(CALL).map((k) =>
     k === CALL.swap
       ? GAME.swap
@@ -108,16 +92,16 @@ function box(options: { pips?: boolean } = {}) {
               ? GAME.pages
               : EXTERNS.rf_grid,
   );
-  const hooks = assembleHooks(
-    HOOKS,
-    BLOB,
-    [{ hook: HOOK.pad, target: PAD_READ }],
-    undefined,
-    undefined,
-    [],
-    targets.map((target, k) => ({ call: 0x09a80000 + k * 0x100, target })),
-  );
-  cpu.load(HOOKS, hooks.code);
+  const g = bootBlob({
+    objects: [...favoritesObjects(), ...(options.pips ? improvePipsObjects() : [])],
+    externs: { ...EXTERNS, ...(options.pips ? PIPS : {}), rf_favorites_site: FIRST_SITE },
+    hooks: {
+      originals: [{ hook: HOOK.pad, target: PAD_READ }],
+      calls: targets.map((target, k) => ({ call: 0x09a80000 + k * 0x100, target })),
+    },
+  });
+  const { cpu } = g;
+  const hooks = g.hooks!;
   const reg = (k: number) => cpu.reg[k]! >>> 0;
   const s16 = (v: number) => (v << 16) >> 16;
   cpu.native.set(PAD_READ, () => 1);
@@ -240,7 +224,7 @@ function box(options: { pips?: boolean } = {}) {
   for (let k = 0; k < 6; k++) cpu.setU16(SAVE + 0x44c0 + k * 2, 0xffff);
   for (let s = 0; s < 20; s++)
     for (let k = 0; k < 6; k++) cpu.setU16(SETS + s * 32 + k * 2, 0xffff);
-  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  g.init();
 
   const call = (which: number, args: number[]) => {
     fills.length = 0;
@@ -463,12 +447,12 @@ test("with the improve pips on, the smithy's grid is drawn once with both", () =
 });
 
 const SELECT = 0x1;
-const UP = 0x10;
-const RIGHT = 0x20;
-const DOWN = 0x40;
-const LEFT = 0x80;
-const CROSS = 0x4000;
-const CIRCLE = 0x2000;
+const UP = BUTTON.up;
+const RIGHT = BUTTON.right;
+const DOWN = BUTTON.down;
+const LEFT = BUTTON.left;
+const CROSS = BUTTON.cross;
+const CIRCLE = BUTTON.circle;
 
 /** A box with armor, and weapons on a far page. */
 function mixed() {

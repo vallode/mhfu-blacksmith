@@ -1,17 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
 import { areaExitObjects, exitWays, type ExitZone } from "../src/patches/area-exits.js";
-import { HOOK, assembleHooks } from "../src/patches/game-hooks.js";
-import { Cpu } from "./mips-cpu.js";
+import { HOOK } from "../src/patches/game-hooks.js";
+import { HUD, HUNTER, bootBlob } from "./game.js";
+import { saved } from "./save-data.js";
 
-const BLOB = 0x09d65500;
-const HOOKS = 0x08901d38;
-const SAVE = 0x09999c60;
 const HUD_UPDATE = 0x0883f270;
-const HUD = 0x09a04ba0;
-const HUNTER = 0x090b3440;
 const RENDERER = 0x09998d30;
 const SCENE = 0x09a10000;
 const BUCKETS = 0x09a11000;
@@ -68,25 +62,17 @@ function quest(zones: Zone[], { depth = 4000, on = true } = {}) {
       arrival ? [[10 + k, [{ dest: 1, x: 0, z: 0, arrival }]] as [number, ExitZone[]]] : [],
     ),
   ]);
-  const blob = linkBlob(
-    [...decodeObjects(RUNTIME_OBJECTS), ...areaExitObjects()],
-    BLOB,
-    { ...EXTERNS, rf_exits_mode: on ? 2 : 1 },
-    Infinity,
-    { rf_exits_ways: exitWays(areas) },
-  );
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
-  const hooks = assembleHooks(
-    HOOKS,
-    BLOB,
-    [{ hook: HOOK.questFrame, target: HUD_UPDATE }],
-    undefined,
-    undefined,
-    [],
-    [{ call: CALL, target: EXTERNS.rf_exits_draw }],
-  );
-  cpu.load(HOOKS, hooks.code);
+  const g = bootBlob({
+    objects: areaExitObjects(),
+    externs: { ...EXTERNS, rf_exits_mode: on ? 2 : 1 },
+    data: { rf_exits_ways: exitWays(areas) },
+    hooks: {
+      originals: [{ hook: HOOK.questFrame, target: HUD_UPDATE }],
+      calls: [{ call: CALL, target: EXTERNS.rf_exits_draw }],
+    },
+  });
+  const { cpu } = g;
+  const hooks = g.hooks!;
   cpu.native.set(HUD_UPDATE, () => 0);
   cpu.native.set(EXTERNS.rf_exits_draw, () => 0);
   cpu.native.set(EXTERNS.rf_exits_zones, () => ZONES);
@@ -130,7 +116,7 @@ function quest(zones: Zone[], { depth = 4000, on = true } = {}) {
       cpu.setU32(at + 4 + j * 4, bits(v)),
     );
   });
-  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  g.init();
 
   /** A frame of the quest: what the glow's object has the GE run, empty without one. */
   const frame = () => {
@@ -285,7 +271,7 @@ test("the GE is left as the game has it, and the START menu turns it off", () =>
   ])
     assert.equal(last.get(command!), value, command!.toString(16));
   // `struct rf_save_data`'s area_exits (`blob/rf.h`).
-  q.cpu.setU8(SAVE + 0x666e0 + 0xaa9, 1);
+  q.cpu.setU8(saved("area_exits"), 1);
   assert.deepEqual(q.frame(), []);
   assert.deepEqual(quest([CIRCLE], { on: false }).frame(), []);
 });

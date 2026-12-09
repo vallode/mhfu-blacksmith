@@ -1,21 +1,15 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
-import { PERKS_OFF } from "./perks-externs.js";
-import { HOOK, assembleHooks } from "../src/patches/game-hooks.js";
+import { HOOK } from "../src/patches/game-hooks.js";
 import { perksObjects } from "../src/patches/perks.js";
-import { Cpu } from "./mips-cpu.js";
+import { GAME_TASK, HUD, bootBlob } from "./game.js";
+import { PERKS_OFF } from "./perks-externs.js";
+import { saved } from "./save-data.js";
 
-const BLOB = 0x09d65500;
-const HOOKS = 0x08901d38;
-const SAVE = 0x09999c60;
-const HUD = 0x09a04ba0;
 const HUNTER = 0x09b30000;
 const MANAGER = 0x09b60000;
 const MANAGER_GLOBAL = 0x08a62c80;
-const GAME_TASK = 0x09a5f200;
 const EM_CHUNKS = 0x09b80000;
 const QUEST = 0x09a05dc0;
 const QUEST_GLOBAL = 0x08a62c7c;
@@ -30,7 +24,7 @@ const RATHALOS = 11;
 const BULLDROME = 68;
 const SMALL = 35;
 /** `struct rf_save_data`'s perks (`blob/rf.h`): a bit per perk owned. */
-const PERKS = SAVE + 0x666e0 + 0x7c4;
+const PERKS = saved("perks");
 /** The tree's perks by name, in their order (`blob/perks-chart.h`). */
 const NAMES = [
   ...readFileSync(new URL("../blob/perks-chart.h", import.meta.url), "utf8").matchAll(
@@ -85,19 +79,17 @@ interface Draw {
 
 /** The blob, the HUD hook and a quest: the gauge routines record what they draw. */
 function quest({ found = true } = {}) {
-  const blob = linkBlob(
-    [...decodeObjects(RUNTIME_OBJECTS), ...perksObjects()],
-    BLOB,
-    found ? EXTERNS : { ...EXTERNS, rf_perks_vitals: 0 },
-  );
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
-  const hooks = assembleHooks(HOOKS, BLOB, [{ hook: HOOK.hud, target: GAUGES }]);
-  cpu.load(HOOKS, hooks.code);
+  const g = bootBlob({
+    objects: perksObjects(),
+    externs: found ? EXTERNS : { ...EXTERNS, rf_perks_vitals: 0 },
+    hooks: { originals: [{ hook: HOOK.hud, target: GAUGES }] },
+    stubs: new Map([[GAUGES, 0x5678]]),
+  });
+  const { cpu } = g;
+  const hooks = g.hooks!;
 
   const arg = (k: number) => cpu.reg[4 + k]! >>> 0;
   const draws: Draw[] = [];
-  cpu.native.set(GAUGES, () => 0x5678);
   cpu.native.set(EXTERNS.rf_perks_vitals_hud_frame, () => {
     assert.equal(arg(0), HUD);
     draws.push({ what: "frame", x: arg(1), y: arg(2), w: arg(3) });
@@ -136,9 +128,9 @@ function quest({ found = true } = {}) {
   }
   cpu.setU8(EM_CHUNKS + SMALL * 0x1d0 + 0x14f, 0);
 
-  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  g.init();
   /** Watchful Eye, by its bit in felyne_perks (`blob/perks-felyne.c`). */
-  const watchful = () => cpu.setU32(SAVE + 0x666e0 + 0x80c, (1 << 25) >>> 0);
+  const watchful = () => cpu.setU32(saved("felyne_perks"), (1 << 25) >>> 0);
   /** The comrade the hunter keeps at +0x1c4: a Felyne, active, with health. */
   const comrade = ({ hp = 65, max = 130, species = 0x0c, active = true } = {}) => {
     const c = 0x09b50000;

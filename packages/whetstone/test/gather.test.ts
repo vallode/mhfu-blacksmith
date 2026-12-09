@@ -1,17 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
-import { FIRST_CALL_SITE, HOOK, assembleHooks } from "../src/patches/game-hooks.js";
+import { FIRST_CALL_SITE, HOOK } from "../src/patches/game-hooks.js";
 import { gatherObjects } from "../src/patches/gather.js";
-import { Cpu } from "./mips-cpu.js";
+import { HUD, SAVE, bootBlob } from "./game.js";
 
-const BLOB = 0x09d65500;
-const HOOKS = 0x08901d38;
-const SAVE = 0x09999c60;
 const SAVE_GLOBAL = 0x089cc438;
 const POUCH = 0x6aea6;
-const HUD = 0x09a04ba0;
 const HUNTER = 0x09b30000;
 const QUEST_GLOBAL = 0x09b90000;
 const QUEST = 0x09b91000;
@@ -37,37 +31,33 @@ const FAST = 0x40333333;
 
 /** The blob with Easier gathering on a small MIPS CPU. */
 function gathering() {
-  const blob = linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...gatherObjects()], BLOB, {
-    rf_gather_site: FIRST_CALL_SITE,
-    rf_gather_calls: CALLS.length,
-    rf_gather_finder: FINDER,
-    rf_gather_blocked: BLOCKED,
-    rf_gather_blocked2: BLOCKED2,
-    rf_gather_save: SAVE_GLOBAL,
-    rf_gather_pouch: POUCH,
-    rf_gather_nodes: NODES_FN,
-    rf_gather_quest: QUEST_GLOBAL,
-    rf_gather_zone: ZONE,
-    rf_gather_use: USE,
+  const g = bootBlob({
+    objects: gatherObjects(),
+    externs: {
+      rf_gather_site: FIRST_CALL_SITE,
+      rf_gather_calls: CALLS.length,
+      rf_gather_finder: FINDER,
+      rf_gather_blocked: BLOCKED,
+      rf_gather_blocked2: BLOCKED2,
+      rf_gather_save: SAVE_GLOBAL,
+      rf_gather_pouch: POUCH,
+      rf_gather_nodes: NODES_FN,
+      rf_gather_quest: QUEST_GLOBAL,
+      rf_gather_zone: ZONE,
+      rf_gather_use: USE,
+    },
+    hooks: {
+      originals: [
+        { hook: HOOK.questFrame, target: FRAME_FN },
+        { hook: HOOK.pad, target: PAD_FN },
+        { hook: HOOK.rewards, target: REWARDS_FN },
+      ],
+      calls: CALLS.map((call) => ({ call, target: SPOT })),
+    },
+    stubs: [FRAME_FN, PAD_FN, REWARDS_FN],
   });
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
-  const hooks = assembleHooks(
-    HOOKS,
-    BLOB,
-    [
-      { hook: HOOK.questFrame, target: FRAME_FN },
-      { hook: HOOK.pad, target: PAD_FN },
-      { hook: HOOK.rewards, target: REWARDS_FN },
-    ],
-    undefined,
-    undefined,
-    [],
-    CALLS.map((call) => ({ call, target: SPOT })),
-  );
-  cpu.load(HOOKS, hooks.code);
-  for (const target of [FRAME_FN, PAD_FN, REWARDS_FN]) cpu.native.set(target, () => 0);
-  const arg = (k: number) => cpu.reg[k]! >>> 0;
+  const { cpu, arg } = g;
+  const hooks = g.hooks!;
 
   let point = -1;
   let blocked = 0;
@@ -75,12 +65,12 @@ function gathering() {
   const used: { mode: number; item: number }[] = [];
   const slotItem = (k: number) => cpu.u16(SAVE + POUCH + k * 4);
   cpu.native.set(SPOT, () => {
-    used.push({ mode: arg(5), item: slotItem(cpu.u16(HUNTER + 0x648)) });
+    used.push({ mode: arg(1), item: slotItem(cpu.u16(HUNTER + 0x648)) });
     return 7;
   });
   cpu.native.set(FINDER, () => {
     if (point < 0) return 0xffff;
-    cpu.setU16(arg(5), point);
+    cpu.setU16(arg(1), point);
     return 1;
   });
   let zone = 0;
@@ -88,7 +78,7 @@ function gathering() {
   const cast: { mode: number; item: number }[] = [];
   cpu.native.set(ZONE, () => zone);
   cpu.native.set(USE, () => {
-    cast.push({ mode: arg(5), item: slotItem(cpu.u16(HUNTER + 0x648)) });
+    cast.push({ mode: arg(1), item: slotItem(cpu.u16(HUNTER + 0x648)) });
     return 0;
   });
   cpu.native.set(BLOCKED, () => blocked);
@@ -98,7 +88,7 @@ function gathering() {
   cpu.setU32(SAVE_GLOBAL, SAVE);
   cpu.setU32(QUEST_GLOBAL, QUEST);
   cpu.setU32(HUD + 0x530, HUNTER);
-  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  g.init();
 
   const pouch = (...slots: [item: number, count: number][]) => {
     cpu.fill(SAVE + POUCH, 25 * 4, 0);
@@ -110,7 +100,7 @@ function gathering() {
   const frame = () => cpu.call(hooks.stubs[0]!, [HUD]);
   const pad = (buttons: number) => {
     cpu.setU32(CTRL + 4, buttons);
-    cpu.call(blob.symbols.get("rf_hook2")!, [CTRL]);
+    g.hook(2, CTRL);
     return cpu.u32(CTRL + 4);
   };
   return {

@@ -1,10 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseOvl } from "mhfu-extract/src/container/ovl.js";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
 import { materialTier, merchantStock, type Drop } from "../src/game/merchant-stock.js";
-import { assembleHooks } from "../src/patches/game-hooks.js";
 import { FIRST_CALL_SITE } from "../src/patches/game-hooks.js";
 import {
   encodeStock,
@@ -13,7 +10,7 @@ import {
   weaponRoutes,
 } from "../src/patches/merchant-gear.js";
 import { jalTo } from "../src/patches/mips.js";
-import { Cpu } from "./mips-cpu.js";
+import { GAME_TASK, SAVE, bootBlob } from "./game.js";
 
 const drop = (emId: number, itemId: number, band: Drop["band"] = "low", chance = 20): Drop => ({
   emId,
@@ -102,7 +99,7 @@ test("merchant gear: a weapon's routes run through what it improves from", () =>
   assert.deepEqual(routes(3), [[100, 200, 300]]);
 });
 
-const LOBBY = 0x09a5f200;
+const LOBBY = GAME_TASK;
 const SUB = 0x09c19000;
 const WEAPONS = LOBBY + 0x100;
 const ARMOR = LOBBY + 0x140;
@@ -113,9 +110,6 @@ const STORY = 0x09c19080;
 const CLEARED = 0x0884fe80;
 const TOWN_AT = 0x09cfb798;
 const SAVE_AT = 0x089cc438;
-const SAVE = 0x09999c60;
-const BLOB = 0x09d65500;
-const HOOKS = 0x08901d38;
 const LIST = 0x09a40000;
 
 function overlay(base: number, parts: [number, number[]][]) {
@@ -175,25 +169,14 @@ test("merchant gear: open stock follows the game's list, at four times the price
     { category: 6, id: 50, gate: 5 },
     { category: 1, id: 60, gate: 6 },
   ];
-  const blob = linkBlob(
-    [...decodeObjects(RUNTIME_OBJECTS), ...merchantGearObjects()],
-    BLOB,
-    { ...found.externs, rf_merchant_price_site: FIRST_CALL_SITE + 2 },
-    Infinity,
-    { rf_merchant_stock: encodeStock(stock) },
-  );
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
-  const hooks = assembleHooks(
-    HOOKS,
-    BLOB,
-    [],
-    undefined,
-    undefined,
-    [],
-    found.calls.map(({ call, target }) => ({ call, target })),
-  );
-  cpu.load(HOOKS, hooks.code);
+  const g = bootBlob({
+    objects: merchantGearObjects(),
+    externs: { ...found.externs, rf_merchant_price_site: FIRST_CALL_SITE + 2 },
+    data: { rf_merchant_stock: encodeStock(stock) },
+    hooks: { calls: found.calls.map(({ call, target }) => ({ call, target })) },
+  });
+  const { cpu } = g;
+  const hooks = g.hooks!;
   const game = { step: 2, cleared: new Set<number>() };
   const vanilla = (category: number, id: number) => () => {
     cpu.setU32(LIST, category | (id << 16));
@@ -206,7 +189,7 @@ test("merchant gear: open stock follows the game's list, at four times the price
   cpu.native.set(CLEARED, (c) => (game.cleared.has(c.reg[5]! >>> 0) ? 1 : 0));
   cpu.native.set(PRICE, () => 1000);
   cpu.setU32(SAVE_AT, SAVE);
-  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  g.init(0, SAVE);
   const rows = (which: number) => {
     const at = cpu.call(hooks.calls[which]!, [0x09a4c000]) >>> 0;
     const out: [number, number][] = [];

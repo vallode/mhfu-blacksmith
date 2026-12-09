@@ -3,9 +3,10 @@ import { test } from "node:test";
 import { parseOvl } from "mhfu-extract/src/container/ovl.js";
 import type { Edits } from "../src/edits.js";
 import { COUNTDOWN, DECREMENT, paintReport, patchPaintStays } from "../src/patches/paint.js";
+import { GAME_TASK } from "./game.js";
 import { Cpu } from "./mips-cpu.js";
 
-const BASE = 0x09a5f200;
+const BASE = GAME_TASK;
 const AT = 0x400;
 const FLAG = 0x3d0;
 const TIMER = 0x3d2;

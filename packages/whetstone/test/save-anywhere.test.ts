@@ -1,12 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import type { LoadedOverlay } from "../src/game/load.js";
 import { findPressed, saveAnywhere, saveAnywhereObjects } from "../src/patches/save-anywhere.js";
 import { WHETSTONE_OPTIONS } from "../src/settings.js";
-import { Cpu } from "./mips-cpu.js";
+import { HUD, bootBlob, overlayOf } from "./game.js";
 
 test("save anywhere: an option, on by default, with its blob's entry on the village menu's third page", () => {
   const option = WHETSTONE_OPTIONS.find((o) => o.key === "village.saveAnywhere");
@@ -17,7 +14,6 @@ test("save anywhere: an option, on by default, with its blob's entry on the vill
   assert.match(c, /rf_add_entry\(RF_MENU_VILLAGE/);
 });
 
-const BLOB = 0x09d65500;
 const POLL = 0x09ab13c0;
 const EXIT = 0x09a7b870;
 const ADD_ENTRY = 0x08800100;
@@ -28,23 +24,24 @@ const PAD = 0x09900000;
 const PRESSED = 0x08a62c6c;
 const CTRL = 0x09901000;
 const MENU = 0x09902000;
-const HUD = 0x09a04ba0;
 const LOCK = PAD + 0x17;
 const [UP, LEFT, START, SQUARE, CIRCLE, CROSS] = [0x10, 0x80, 0x8, 0x8000, 0x2000, 0x4000];
 
 /** The blob with Save game chosen on the START menu, its dialogs a fake that records what it reads. */
 function saving() {
-  const blob = linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...saveAnywhereObjects()], BLOB, {
-    rf_save_poll: POLL,
-    rf_save_exit: EXIT,
-    rf_save_town: TOWN,
-    rf_save_pressed: PRESSED,
-    rf_intro_site: SITE,
-    rf_pad: PAD_GLOBAL,
-    rf_add_entry: ADD_ENTRY,
+  const g = bootBlob({
+    objects: saveAnywhereObjects(),
+    externs: {
+      rf_save_poll: POLL,
+      rf_save_exit: EXIT,
+      rf_save_town: TOWN,
+      rf_save_pressed: PRESSED,
+      rf_intro_site: SITE,
+      rf_pad: PAD_GLOBAL,
+      rf_add_entry: ADD_ENTRY,
+    },
   });
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
+  const { cpu } = g;
   let entry = 0;
   let answer = 0;
   const read: number[] = [];
@@ -61,21 +58,21 @@ function saving() {
   });
   cpu.native.set(EXIT, () => ++exits);
   cpu.setU32(PAD_GLOBAL, PAD);
-  cpu.call(blob.symbols.get("rf_init")!, [0, 0x09999c60, BLOB]);
+  g.init();
   cpu.setU32(MENU, HUD);
   cpu.setU32(MENU + 24, SITE);
 
   /** A pad read; whether the game's lock check, which follows the hook, sees the lock. */
   const pad = (buttons: number) => {
     cpu.setU32(CTRL + 4, buttons);
-    cpu.call(blob.symbols.get("rf_hook2")!, [CTRL]);
+    g.hook(2, CTRL);
     return cpu.u8(LOCK) === 1;
   };
   /** The town HUD's draw; what the dialogs read in it. */
   const draw = (done = 0) => {
     answer = done;
     const polls = read.length;
-    cpu.call(blob.symbols.get("rf_hook8")!, [MENU]);
+    g.hook(8, MENU);
     return read.length > polls ? read.at(-1) : undefined;
   };
   const choose = () => cpu.call(cpu.u32(entry + 8));
@@ -132,7 +129,7 @@ test("save anywhere: finds the pressed buttons the dialogs' poll reads, or says 
   const overlay = (words: number[]) => {
     const buf = Buffer.alloc(words.length * 4);
     words.forEach((w, k) => buf.writeUInt32LE(w >>> 0, k * 4));
-    return { ovl: { loadBase: base, reader: { buf } } } as unknown as LoadedOverlay;
+    return overlayOf(buf, base);
   };
   // lui v0, 0x8a6; lw a0, 0x2c6c(v0); andi v0, a0, 0x80
   const read = [0x3c0208a6, 0x8c442c6c, 0x30820080];

@@ -1,23 +1,17 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
 import { PERKS_OFF } from "./perks-externs.js";
-import { FIRST_CALL_SITE, HOOK, assembleHooks } from "../src/patches/game-hooks.js";
+import { FIRST_CALL_SITE, HOOK } from "../src/patches/game-hooks.js";
 import { perksObjects } from "../src/patches/perks.js";
-import type { LoadedOverlay } from "../src/game/load.js";
 import {
   HAND_GATHER_SIGNATURE,
   ZONE_TEST_SIGNATURE,
   prepareGathering,
 } from "../src/patches/perks-gathering.js";
-import { Cpu } from "./mips-cpu.js";
+import { HUD, bootBlob, overlayOf } from "./game.js";
+import { saved } from "./save-data.js";
 
-const BLOB = 0x09d65500;
-const HOOKS = 0x08901d38;
-const SAVE = 0x09999c60;
-const HUD = 0x09a04ba0;
 const HUNTER = 0x09b30000;
 const QUEST_GLOBAL = 0x09b90000;
 const QUEST = 0x09b91000;
@@ -38,7 +32,7 @@ const HAS_SKILL = 0x088d6a1c;
 const NERVE_CALLS = [
   0x09a6c1fc, 0x09a6c250, 0x09a6bf30, 0x09a6bec4, 0x09a6bee0, 0x09a6bf64, 0x09a6c3d0,
 ];
-const PERKS = SAVE + 0x666e0 + 0x7c4;
+const PERKS = saved("perks");
 const GATHER_SITE = FIRST_CALL_SITE + 2 + NERVE_CALLS.length;
 const AREA = 36;
 const KIND_HAND = 0;
@@ -100,37 +94,32 @@ function gathering({
   site = undefined as number | undefined,
   externs = {} as Record<string, number>,
 } = {}) {
-  const blob = linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...perksObjects()], BLOB, {
-    ...EXTERNS,
-    rf_perks_gathering: found ? 1 : 0,
-    rf_perks_gathering_site: site ?? (found ? GATHER_SITE : 0xffff),
-    ...externs,
+  const g = bootBlob({
+    objects: perksObjects(),
+    externs: {
+      ...EXTERNS,
+      rf_perks_gathering: found ? 1 : 0,
+      rf_perks_gathering_site: site ?? (found ? GATHER_SITE : 0xffff),
+      ...externs,
+    },
+    hooks: {
+      originals: [
+        { hook: HOOK.questFrame, target: FRAME_FN },
+        { hook: HOOK.hud, target: HUD_FN },
+        { hook: HOOK.pad, target: PAD_FN },
+        { hook: HOOK.rewards, target: REWARDS_FN },
+      ],
+      calls: [
+        { call: TALK_CALL, target: EXTERNS.rf_chat_talk },
+        { call: MAP_CALL, target: HAS_MAP },
+        ...NERVE_CALLS.map((call) => ({ call, target: HAS_SKILL })),
+        { call: GATHER_CALL, target: ROLL },
+      ],
+    },
+    stubs: [FRAME_FN, HUD_FN, PAD_FN, REWARDS_FN],
   });
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
-  const hooks = assembleHooks(
-    HOOKS,
-    BLOB,
-    [
-      { hook: HOOK.questFrame, target: FRAME_FN },
-      { hook: HOOK.hud, target: HUD_FN },
-      { hook: HOOK.pad, target: PAD_FN },
-      { hook: HOOK.rewards, target: REWARDS_FN },
-    ],
-    undefined,
-    undefined,
-    [],
-    [
-      { call: TALK_CALL, target: EXTERNS.rf_chat_talk },
-      { call: MAP_CALL, target: HAS_MAP },
-      ...NERVE_CALLS.map((call) => ({ call, target: HAS_SKILL })),
-      { call: GATHER_CALL, target: ROLL },
-    ],
-  );
-  cpu.load(HOOKS, hooks.code);
-  for (const target of [FRAME_FN, HUD_FN, PAD_FN, REWARDS_FN]) {
-    cpu.native.set(target, () => 0);
-  }
+  const { cpu } = g;
+  const hooks = g.hooks!;
   const arg = (k: number) => cpu.reg[k]! >>> 0;
 
   cpu.native.set(NODES_FN, () => {
@@ -152,7 +141,7 @@ function gathering({
   cpu.setU32(QUEST_GLOBAL, QUEST);
   cpu.setU32(HUD + 0x530, HUNTER);
   cpu.setU16(HUNTER + 0x29a, AREA);
-  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  g.init();
 
   const own = (...names: string[]) => {
     for (const n of names) {
@@ -367,11 +356,11 @@ function findGathering(zoneWords: readonly number[]) {
   put(game, 0x200, zoneWords);
   const boot = Buffer.alloc(0x200);
   put(boot, 0x100, [0x27bdffe0, 0, jal(TABLE_FN), 0x30a5ffff]);
-  const found = prepareGathering(
-    boot,
-    { ovl: { loadBase: base, reader: { buf: game } } } as unknown as LoadedOverlay,
-    { offset: 0, vaddr: eboot, size: boot.length },
-  );
+  const found = prepareGathering(boot, overlayOf(game, base), {
+    offset: 0,
+    vaddr: eboot,
+    size: boot.length,
+  });
   assert.ok(typeof found !== "string", String(found));
   return { ...found, zone: base + 0x200 };
 }

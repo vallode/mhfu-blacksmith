@@ -1,14 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { linkBlob } from "../src/blob/link.js";
-import { HOOK, assembleHooks } from "../src/patches/game-hooks.js";
+import { HOOK } from "../src/patches/game-hooks.js";
 import { GLYPH_SETTER, findKeyQuestSites, keyQuestsObjects } from "../src/patches/key-quests.js";
 import { hi16, jalTo } from "../src/patches/mips.js";
-import { Cpu } from "./mips-cpu.js";
+import { GAME_TASK, bootBlob, elfWith } from "./game.js";
 
-const BLOB = 0x09d65500;
-const HOOKS = 0x08901d38;
 const CARD = 0x09a8ca40;
 const COUNTER = 0x09b0ffc0;
 const PRINTER = 0x099712c0;
@@ -25,17 +21,15 @@ const STAR = String.fromCharCode(0xe2, 0x98, 0x85);
 const URGENT = 1 << 25;
 const HUNTING = 1 << 2;
 
-const runtime = () =>
-  RUNTIME_OBJECTS.map((o) => ({ name: o.name, data: Buffer.from(o.base64, "base64") }));
-
 /** The blob and the card hook in a CPU: the card's routines record what they draw. */
 function town() {
-  const blob = linkBlob([...runtime(), ...keyQuestsObjects()], BLOB, EXTERNS);
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
-  const hooks = assembleHooks(HOOKS, BLOB, [{ hook: HOOK.questCard, target: CARD }]);
-  cpu.load(HOOKS, hooks.code);
-  const arg = (k: number) => cpu.reg[4 + k]! >>> 0;
+  const g = bootBlob({
+    objects: keyQuestsObjects(),
+    externs: EXTERNS,
+    hooks: { originals: [{ hook: HOOK.questCard, target: CARD }] },
+  });
+  const { cpu, arg } = g;
+  const hooks = g.hooks!;
   const draws: unknown[] = [];
   cpu.native.set(CARD, () => (assert.equal(arg(0), COUNTER), 0x77));
   cpu.native.set(EXTERNS.rf_card_print, () => {
@@ -49,7 +43,7 @@ function town() {
   cpu.setU32(EXTERNS.rf_card_printer, PRINTER);
   // The card left the printer's glyphs 12 pixels.
   for (const at of [0x12c, 0x12d, 0x15f]) cpu.setU8(PRINTER + at, 12);
-  cpu.call(blob.symbols.get("rf_init")!, [0, 0x09999c60, BLOB]);
+  g.init();
   const frame = (questType: number) => {
     draws.length = 0;
     cpu.setU32(EXTERNS.rf_card_record, questType);
@@ -79,18 +73,7 @@ const SETTER = 0x08890de8;
 
 /** An EBOOT ELF with one code segment holding the glyph size setter. */
 function eboot(setter: readonly number[] = GLYPH_SETTER) {
-  const vaddr = 0x08890000;
-  const offset = 0x100;
-  const elf = Buffer.alloc(offset + 0x1000);
-  elf.writeUInt32LE(0x464c457f, 0);
-  elf.writeUInt32LE(0x34, 0x1c);
-  elf.writeUInt16LE(1, 0x2c);
-  elf.writeUInt32LE(1, 0x34); // PT_LOAD
-  elf.writeUInt32LE(offset, 0x34 + 4);
-  elf.writeUInt32LE(vaddr, 0x34 + 8);
-  elf.writeUInt32LE(0x1000, 0x34 + 16);
-  setter.forEach((w, k) => elf.writeUInt32LE(w >>> 0, offset + (SETTER - vaddr) + k * 4));
-  return elf;
+  return elfWith([[SETTER, setter]], { vaddr: 0x08890000, offset: 0x100, size: 0x1000 });
 }
 
 /**
@@ -102,7 +85,7 @@ function lobby(
   { card = 0x200, between = [] as number[] } = {},
   at = { getter: 0x100, caller: 0x180, layout: 0x600, card },
 ) {
-  const base = 0x09a5f200;
+  const base = GAME_TASK;
   const buf = Buffer.alloc(0x1000);
   const vaddr = (offset: number) => base + offset;
   const lo = (v: number) => v & 0xffff;

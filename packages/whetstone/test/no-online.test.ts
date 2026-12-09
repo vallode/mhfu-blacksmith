@@ -5,8 +5,8 @@ import { Edits } from "../src/edits.js";
 import type { GameData } from "../src/game/load.js";
 import { jalTo } from "../src/patches/mips.js";
 import { OFFLINE_CALLS, disableOnline, offlineReport } from "../src/patches/no-online.js";
+import { VADDR, elfWith } from "./game.js";
 
-const VADDR = 0x08804000;
 const CODE = 0x100;
 const SIZE = 0x1000;
 /** The module info, the import table, its NIDs and stubs (vaddrs in the segment). */
@@ -23,15 +23,7 @@ const at = (vaddr: number) => CODE + vaddr - VADDR;
 
 /** An EBOOT importing the switch, another function and `sceNetInit`, with calls at `code`. */
 function eboot(code: Record<number, number>): Buffer {
-  const elf = Buffer.alloc(CODE + SIZE);
-  elf.writeUInt32LE(0x464c457f, 0);
-  elf.writeUInt32LE(0x34, 0x1c);
-  elf.writeUInt16LE(1, 0x2c);
-  elf.writeUInt32LE(1, 0x34);
-  elf.writeUInt32LE(CODE, 0x38);
-  elf.writeUInt32LE(VADDR, 0x3c);
-  elf.writeUInt32LE(at(INFO), 0x40); // p_paddr: the module info's file offset
-  elf.writeUInt32LE(SIZE, 0x44);
+  const elf = elfWith([], { offset: CODE, size: SIZE, paddr: at(INFO) }); // p_paddr: the module info's file offset
   elf.writeUInt32LE(IMPORTS, at(INFO) + 0x2c);
   elf.writeUInt32LE(IMPORTS + 0x14, at(INFO) + 0x30);
   elf[at(IMPORTS) + 8] = 5; // entry size in words

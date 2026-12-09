@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { swizzle, unswizzle } from "mhfu-extract/src/models/tmh.js";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
 import {
   BUTTON_ICON_SETS,
   ICON_SET_BYTES,
@@ -12,9 +10,9 @@ import {
   drawSet,
   type ButtonSet,
 } from "../src/patches/button-icons.js";
+import { bootBlob } from "./game.js";
 import { Cpu } from "./mips-cpu.js";
 
-const BLOB = 0x09d65500;
 const SAVE = 0x09200000;
 const SAVE_DATA = 0x666e0;
 // Offset of `button_icons` in `struct rf_save_data` (`blob/rf.h`):
@@ -127,20 +125,16 @@ function readIconPixels(cpu: Cpu, texAddr: number): Buffer {
 test("button-icons.c switches the 256x256 swizzled texture in RAM and VRAM and preserves surrounding pixels", () => {
   const base = makeHudSheet();
   const { data, packed } = buildAllSetsData(base);
-  const blob = linkBlob(
-    [...decodeObjects(RUNTIME_OBJECTS), ...buttonIconsObjects()],
-    BLOB,
-    {
+  const g = bootBlob({
+    objects: buttonIconsObjects(),
+    externs: {
       sceKernelDcacheWritebackAll: DCACHE_WB,
       rf_add_setting: ADD_SETTING,
       rf_button_icons_mode: 2, // xbox as disc default
     },
-    undefined,
-    { rf_button_icons_data: data },
-  );
-
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
+    data: { rf_button_icons_data: data },
+  });
+  const { cpu } = g;
   let wbCount = 0;
   cpu.native.set(DCACHE_WB, () => {
     wbCount++;
@@ -158,9 +152,9 @@ test("button-icons.c switches the 256x256 swizzled texture in RAM and VRAM and p
   cpu.write(VRAM_TEX, pspSwizzled);
   cpu.write(OTHER_TEX, Buffer.alloc(256 * 256, 123));
 
-  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  g.init(0, SAVE);
 
-  const drawFn = blob.symbols.get("rf_button_icons_draw")!;
+  const drawFn = g.symbol("rf_button_icons_draw");
   const cmds = geCommands(TEX);
   writeCmds(cpu, CMDS, cmds);
 

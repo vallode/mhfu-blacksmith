@@ -1,21 +1,16 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
 import { PERKS_OFF } from "./perks-externs.js";
-import { FIRST_CALL_SITE, HOOK, assembleHooks } from "../src/patches/game-hooks.js";
+import { FIRST_CALL_SITE, HOOK } from "../src/patches/game-hooks.js";
 import { PERKS_NPC, perksObjects } from "../src/patches/perks.js";
 import { poogieObjects } from "../src/patches/poogie-luck.js";
-import { Cpu } from "./mips-cpu.js";
+import { HUD, SAVE, bootBlob } from "./game.js";
+import { saved } from "./save-data.js";
 import { CHART, REGION_OF, pactPerk, pathTo, perkIndex, route, step } from "./perks-route.js";
 
-const BLOB = 0x09d65500;
-const HOOKS = 0x08901d38;
-const SAVE = 0x09999c60;
 const PAD_READ = 0x0890e120;
 const CTRL = 0x09fff000;
-const HUD = 0x09a04ba0;
 const PRINTER = 0x09b00000;
 const PAD = 0x09b01000;
 const SOUNDS = 0x09b02000;
@@ -96,13 +91,13 @@ const POOGIE_EXTERNS = {
   rf_poogie_hunters: 0x09a4f0c4,
 };
 /** Bonded, Poogie's Pen's milestone, in Whetstone's save data (blob/rf.h). */
-const BONDED = SAVE + 0x666e0 + 2048;
+const BONDED = saved("poogie_bonded");
 /** `struct rf_save_data`'s perks (`blob/rf.h`): a bit per perk owned. */
-const PERKS = SAVE + 0x666e0 + 0x7c4;
+const PERKS = saved("perks");
 /** The regions whose fog has lifted: a bit a region (blob/rf.h, regions_seen). */
-const REGIONS_SEEN = SAVE + 0x666e0 + 3010;
+const REGIONS_SEEN = saved("regions_seen");
 /** Its pact milestones, after the gates' counters. */
-const PACT_MARKS = SAVE + 0x666e0 + 0x7fc;
+const PACT_MARKS = saved("pact_marks");
 const PACT_JACKPOTS = PACT_MARKS + 2;
 const PACT_INIT = 0x09b50000;
 /** Poogie's Pen's perks, in their bits' order in poogie_perks (blob/rf.h, RF_POOGIE_*). */
@@ -159,10 +154,9 @@ function hall({
   pact = false,
   fog = false,
 } = {}) {
-  const blob = linkBlob(
-    [...decodeObjects(RUNTIME_OBJECTS), ...perksObjects(), ...(poogie ? poogieObjects() : [])],
-    BLOB,
-    {
+  const g = bootBlob({
+    objects: [...perksObjects(), ...(poogie ? poogieObjects() : [])],
+    externs: {
       ...EXTERNS,
       rf_perks_board: board ? 2 : 1,
       rf_perks_felyne: felyne ? 1 : 0,
@@ -170,26 +164,19 @@ function hall({
       // randomfu's Hunter's Pact, linked: its init (a stub here) shows the Pact island.
       rf_pact_init: pact ? PACT_INIT : 0,
     },
-    Infinity,
     // The stun tests' table, empty: linked, so the skull perks are for sale.
-    { rf_perks_carves_species: Buffer.alloc(1088), rf_perks_stun_tests: Buffer.alloc(4) },
-  );
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
-  const hooks = assembleHooks(
-    HOOKS,
-    BLOB,
-    [{ hook: HOOK.pad, target: PAD_READ }],
-    undefined,
-    undefined,
-    [],
-    [
-      { call: TALK_CALL, target: EXTERNS.rf_chat_talk },
-      { call: MAP_CALL, target: HAS_MAP },
-      ...NERVE_CALLS.map((call) => ({ call, target: HAS_SKILL })),
-    ],
-  );
-  cpu.load(HOOKS, hooks.code);
+    data: { rf_perks_carves_species: Buffer.alloc(1088), rf_perks_stun_tests: Buffer.alloc(4) },
+    hooks: {
+      originals: [{ hook: HOOK.pad, target: PAD_READ }],
+      calls: [
+        { call: TALK_CALL, target: EXTERNS.rf_chat_talk },
+        { call: MAP_CALL, target: HAS_MAP },
+        ...NERVE_CALLS.map((call) => ({ call, target: HAS_SKILL })),
+      ],
+    },
+  });
+  const { cpu } = g;
+  const hooks = g.hooks!;
   const arg = (k: number) => cpu.reg[k]! >>> 0;
   cpu.native.set(PAD_READ, () => 1);
   cpu.native.set(EXTERNS.rf_gates_cleared, () => 0);
@@ -305,7 +292,7 @@ function hall({
   cpu.setU8(PRINTER + 0x12c, 12);
   cpu.setU32(GUILD_POINTS, points);
   cpu.setU32(HUNTER + 0x2f4, 0);
-  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  g.init();
   // The fog of war has lifted from every region, unless the test is about the fog.
   if (!fog) cpu.setU16(REGIONS_SEEN, 0xffff);
   // Poogie's Pen's perks are owned by their bit in poogie_perks, not `perks` (blob/rf.h).
@@ -408,7 +395,7 @@ function hall({
     /** The chosen perk's name on the panel. */
     chosen: () => shown().at(-4),
     /** What randomfu's pact.c reads: bit k for the Pact island's perk k owned. */
-    pactPerks: () => cpu.call(blob.symbols.get("rf_pact_perks")!, []) >>> 0,
+    pactPerks: () => cpu.call(g.symbol("rf_pact_perks"), []) >>> 0,
   };
 }
 
@@ -1142,7 +1129,7 @@ test("the Pact island: there only with Hunter's Pact, its perks gated by pact ma
 
 test("Iron Skull and Wyvern Skull are bought and refunded as their own save bits", () => {
   // `struct rf_save_data`'s stun_perks (blob/rf.h).
-  const bits = (h: ReturnType<typeof hall>) => h.cpu.u8(SAVE + 0x666e0 + 3027);
+  const bits = (h: ReturnType<typeof hall>) => h.cpu.u8(saved("stun_perks"));
   const h = hall();
   h.open();
   h.press(CROSS);

@@ -5,6 +5,7 @@ import {
   saveFolderReport,
   whetstoneSaveFolder,
 } from "../src/patches/save-folder.js";
+import { VADDR, elfWith } from "./game.js";
 
 /** An EBOOT with the game's copies of `id` and the save's file name after one. */
 function eboot(id: string, extra = ""): Buffer {
@@ -45,7 +46,6 @@ test("FUComplete's EBOOT is told apart from JP's", () => {
   assert.equal(whetstoneSaveFolder("ULJM05500", true), "WHSTONE_FUC");
 });
 
-const VADDR = 0x08804000;
 const CODE = 0x100;
 const at = (vaddr: number) => CODE + vaddr - VADDR;
 const ID_ADDRESS = VADDR + 0x400;
@@ -53,25 +53,23 @@ const PAD_ADDRESS = VADDR + 0x1c;
 
 /** A FUComplete-like EBOOT: a function with padding after it, and code loading the ID's string. */
 function fucEboot(): Buffer {
-  const elf = Buffer.alloc(CODE + 0x600);
-  elf.writeUInt32LE(0x464c457f, 0);
-  elf.writeUInt32LE(0x34, 0x1c);
-  elf.writeUInt16LE(1, 0x2c);
-  elf.writeUInt32LE(1, 0x34);
-  elf.writeUInt32LE(CODE, 0x38);
-  elf.writeUInt32LE(VADDR, 0x3c);
-  elf.writeUInt32LE(0x600, 0x44);
-  elf.writeUInt32LE(0x03e00008, at(VADDR + 0x14)); // jr ra
-  elf.writeUInt32LE(0x27bd0010, at(VADDR + 0x18)); // delay slot
-  elf.writeUInt32LE(0x27bdffe0, at(VADDR + 0x28)); // the next function
+  const parts: [number, readonly number[] | Buffer][] = [
+    [VADDR + 0x14, [0x03e00008]], // jr ra
+    [VADDR + 0x18, [0x27bd0010]], // delay slot
+    [VADDR + 0x28, [0x27bdffe0]], // the next function
+  ];
   // Two places load the ID's string: lui a1, hi; addiu a1, a1, lo.
   for (const site of [0x100, 0x200]) {
-    elf.writeUInt32LE(0x3c050000 | (((ID_ADDRESS + 0x8000) >>> 16) & 0xffff), at(VADDR + site));
-    elf.writeUInt32LE(0x24a50000 | (ID_ADDRESS & 0xffff), at(VADDR + site + 8));
+    parts.push(
+      [VADDR + site, [0x3c050000 | (((ID_ADDRESS + 0x8000) >>> 16) & 0xffff)]],
+      [VADDR + site + 8, [0x24a50000 | (ID_ADDRESS & 0xffff)]],
+    );
   }
-  Buffer.from("ULJM05500\0\0\0\0\0\0\0MHP2NDG.BIN\0").copy(elf, at(ID_ADDRESS));
-  Buffer.from("disc0:/FUC/PRELOAD.BIN\0").copy(elf, at(VADDR + 0x500));
-  return elf;
+  parts.push(
+    [ID_ADDRESS, Buffer.from("ULJM05500\0\0\0\0\0\0\0MHP2NDG.BIN\0")],
+    [VADDR + 0x500, Buffer.from("disc0:/FUC/PRELOAD.BIN\0")],
+  );
+  return elfWith(parts, { size: 0x600 });
 }
 
 test("FUComplete's name goes in padding that the code is pointed at", () => {

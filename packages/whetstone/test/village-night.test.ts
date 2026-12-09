@@ -1,10 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { BinaryReader } from "mhfu-extract/src/binary/reader.js";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
 import type { LoadedOverlay } from "../src/game/load.js";
-import { assembleHooks, HOOK } from "../src/patches/game-hooks.js";
+import { HOOK } from "../src/patches/game-hooks.js";
 import { jalTo } from "../src/patches/mips.js";
 import {
   findInitStagePac,
@@ -13,15 +10,11 @@ import {
   LIGHT_WRITER_SIGNATURES,
   villageNightObjects,
 } from "../src/patches/village-night.js";
-import { Cpu } from "./mips-cpu.js";
+import { GAME_TASK, HUD, HUNTER, SAVE, bootBlob, overlayOf } from "./game.js";
+import type { Cpu } from "./mips-cpu.js";
 
-const BLOB = 0x09d65500;
-const HOOKS = 0x08901d38;
-const SAVE = 0x09999c60;
 const RF_SAVE_DATA = 0x67000;
 const SAVE_STAGE = 0x6af0e;
-const HUD = 0x09a04ba0;
-const HUNTER = 0x090b3440;
 const RENDERER = 0x09998d30;
 const SCENE = 0x09a10000;
 const SKY_BUCKETS = 0x09a10f00;
@@ -66,9 +59,7 @@ const fbits = (v: number) => {
 function makeFakeLobbyTask(loadBase: number, words: number[], atOffset = 0x100): LoadedOverlay {
   const buf = Buffer.alloc(atOffset + words.length * 4 + 0x40);
   words.forEach((w, i) => buf.writeUInt32LE(w >>> 0, atOffset + i * 4));
-  return {
-    ovl: { loadBase, reader: new BinaryReader(buf) },
-  } as unknown as LoadedOverlay;
+  return overlayOf(buf, loadBase);
 }
 
 /** Builds a minimal synthetic PMO with `meshCount` meshes (only populated meshes have vertices). */
@@ -237,10 +228,9 @@ function makeSyntheticSt139Pac(shape = { staticMeshes: 22, dynamicMeshes: 20, te
 }
 
 function setupRuntime() {
-  const blob = linkBlob(
-    [...decodeObjects(RUNTIME_OBJECTS), ...villageNightObjects()],
-    BLOB,
-    {
+  const g = bootBlob({
+    objects: villageNightObjects(),
+    externs: {
       rf_night_list: LIST_GLOBAL,
       rf_night_camera: CAMERA_GLOBAL,
       rf_night_draw: DRAW_TARGET,
@@ -252,33 +242,23 @@ function setupRuntime() {
       rf_night_lights_a: LIGHTS_A_TARGET,
       rf_night_lights_b: LIGHTS_B_TARGET,
     },
-    Infinity,
-  );
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
-  const hooks = assembleHooks(
-    HOOKS,
-    BLOB,
-    [{ hook: HOOK.questFrame, target: QUEST_FRAME_TARGET }],
-    undefined,
-    undefined,
-    [],
-    [
-      { call: CALL_DRAW, target: DRAW_TARGET },
-      { call: CALL_TOWN, target: TOWN_TARGET },
-      { call: CALL_INIT_PAC, target: INIT_PAC_TARGET },
-      { call: CALL_SCHOOL_ALLOC, target: SCHOOL_ALLOC_TARGET },
-      { call: CALL_SCHOOL_READY, target: SCHOOL_READY_TARGET },
-      { call: CALL_LIGHTS_A, target: LIGHTS_A_TARGET },
-      { call: CALL_LIGHTS_B, target: LIGHTS_B_TARGET },
-    ],
-  );
-  cpu.load(HOOKS, hooks.code);
-  for (const t of [DRAW_TARGET, TOWN_TARGET, INIT_PAC_TARGET, QUEST_FRAME_TARGET]) {
-    cpu.native.set(t, () => 0);
-  }
+    hooks: {
+      originals: [{ hook: HOOK.questFrame, target: QUEST_FRAME_TARGET }],
+      calls: [
+        { call: CALL_DRAW, target: DRAW_TARGET },
+        { call: CALL_TOWN, target: TOWN_TARGET },
+        { call: CALL_INIT_PAC, target: INIT_PAC_TARGET },
+        { call: CALL_SCHOOL_ALLOC, target: SCHOOL_ALLOC_TARGET },
+        { call: CALL_SCHOOL_READY, target: SCHOOL_READY_TARGET },
+        { call: CALL_LIGHTS_A, target: LIGHTS_A_TARGET },
+        { call: CALL_LIGHTS_B, target: LIGHTS_B_TARGET },
+      ],
+    },
+    stubs: [DRAW_TARGET, TOWN_TARGET, INIT_PAC_TARGET, QUEST_FRAME_TARGET, SCHOOL_READY_TARGET],
+  });
+  const { cpu, blob } = g;
+  const hooks = g.hooks!;
   cpu.native.set(SCHOOL_ALLOC_TARGET, () => SCHOOL_BUF);
-  cpu.native.set(SCHOOL_READY_TARGET, () => 0);
   for (const t of [LIGHTS_A_TARGET, LIGHTS_B_TARGET]) {
     cpu.native.set(t, (c) => {
       const at = c.u32(LIST_GLOBAL);
@@ -296,14 +276,14 @@ function setupRuntime() {
   cpu.setU32(SCENE + 0x1bc + 5 * 4, BUCKETS);
 
   // Initialize blob runtime with a fresh save (reason 0 = load save).
-  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  g.init();
   const nightFlagOffset = blob.symbols.get("rf_village_night_roll") ? RF_SAVE_DATA : 0;
   assert.ok(nightFlagOffset > 0);
   return { cpu, blob, hooks };
 }
 
 test("findInitStagePac finds lobby_task's stage pack init call across load bases", () => {
-  const loadBase = 0x09a5f200;
+  const loadBase = GAME_TASK;
   const target = 0x088c6df8;
   const words = [
     0x94620000,
@@ -325,7 +305,7 @@ test("findInitStagePac finds lobby_task's stage pack init call across load bases
 });
 
 test("findInitStagePac refuses an overlay whose stage pack init doesn't match", () => {
-  const found = findInitStagePac(makeFakeLobbyTask(0x09a5f200, [0, 0, 0, 0]));
+  const found = findInitStagePac(makeFakeLobbyTask(GAME_TASK, [0, 0, 0, 0]));
   assert.equal(typeof found, "string");
 });
 
@@ -607,7 +587,7 @@ test("village-night.c rolls the night owed after a training quest before grading
 });
 
 test("findSchoolPictures finds arcade_task's buffer and its first call with the pictures loaded", () => {
-  const found = findSchoolPictures(makeFakeLobbyTask(0x09a5f200, SCHOOL_WORDS, 0x618));
+  const found = findSchoolPictures(makeFakeLobbyTask(GAME_TASK, SCHOOL_WORDS, 0x618));
   assert.notEqual(typeof found, "string");
   if (typeof found === "string") return;
   assert.deepEqual(found.alloc, { call: CALL_SCHOOL_ALLOC, target: SCHOOL_ALLOC_TARGET });
@@ -615,13 +595,13 @@ test("findSchoolPictures finds arcade_task's buffer and its first call with the 
 });
 
 test("findSchoolPictures refuses a block that isn't the load, or one whose calls aren't calls", () => {
-  assert.equal(typeof findSchoolPictures(makeFakeLobbyTask(0x09a5f200, [0, 0, 0, 0])), "string");
+  assert.equal(typeof findSchoolPictures(makeFakeLobbyTask(GAME_TASK, [0, 0, 0, 0])), "string");
   const noAlloc = SCHOOL_WORDS.map((w, i) => (i === 4 ? 0 : w));
-  assert.equal(typeof findSchoolPictures(makeFakeLobbyTask(0x09a5f200, noAlloc)), "string");
+  assert.equal(typeof findSchoolPictures(makeFakeLobbyTask(GAME_TASK, noAlloc)), "string");
   const noReady = SCHOOL_WORDS.map((w, i) => (i === 34 ? 0 : w));
-  assert.equal(typeof findSchoolPictures(makeFakeLobbyTask(0x09a5f200, noReady)), "string");
+  assert.equal(typeof findSchoolPictures(makeFakeLobbyTask(GAME_TASK, noReady)), "string");
   const twice = [...SCHOOL_WORDS, ...SCHOOL_WORDS];
-  assert.equal(typeof findSchoolPictures(makeFakeLobbyTask(0x09a5f200, twice)), "string");
+  assert.equal(typeof findSchoolPictures(makeFakeLobbyTask(GAME_TASK, twice)), "string");
 });
 
 test("village-night.c grades the Training School's pictures at night, once, and only those", () => {

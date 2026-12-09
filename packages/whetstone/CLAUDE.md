@@ -139,10 +139,15 @@ Helpers in `test/`:
   DATA.BIN with quests and overlays), for patches and `runWhetstone`.
 - `mips-cpu.ts`: `Cpu`, enough MIPS (and the single-precision FPU) to run
   patch and blob code. Game functions are JavaScript in `cpu.native`;
-  `cpu.calls` records each native call with `$a0`–`$a2`. The usual blob
-  test links `RUNTIME_OBJECTS` plus the feature's objects with `linkBlob`,
-  writes the image at `0x09d65500` and hooks with `assembleHooks`
-  (`test/improve-pips.test.ts`).
+  `cpu.calls` records each native call with `$a0`–`$a2`. `strict` throws on
+  loads and stores below `0x08000000` (VRAM aside) and on division by zero.
+- `game.ts`: the EU addresses (`BLOB`, `HOOKS`, `SAVE`, `HUD`, `HUNTER`,
+  `BUTTON` …) and `bootBlob`, which links `RUNTIME_OBJECTS` plus the
+  feature's objects, loads them at `BLOB`, assembles the hooks, stubs and
+  names the symbols, in strict mode; also `stubAll`, `elfWith` and
+  `overlayWith` for a stand-in EBOOT or overlay (`test/helmet.test.ts`).
+- `save-data.ts`: `saved("<field>")`, a `struct rf_save_data` field's
+  address, read from `blob/rf.h`.
 - `synthetic-game.ts`: a small EBOOT with what the Guild Card cave and
   loader patch look for (`code-loader.test.ts`, `quest-end.test.ts`).
 - `pact-harness.ts`: the pact's blob on the CPU with a quest round it, also
@@ -161,12 +166,17 @@ One file: `pnpm --filter whetstone exec tsx --test test/<name>.test.ts`.
 
 Reading a failure from the CPU:
 
-- `runaway`: past the step limit. Usually a jump to an address with no code
-  and no `native` (unwritten memory is zeros, which run as `nop`s): a game
-  function the test didn't stub, or a wrong extern.
+- `call to unstubbed <address>, from ra <caller>`: a jump to memory nothing
+  wrote: a game function the test didn't stub, or a wrong extern.
+  `ran into zeroed memory at …` is the same from a page that was written.
+- `runaway: N steps at <pc>, ra <caller>`: past the step limit, a loop
+  that never ends.
 - `op …`/`funct …`/`cop1 … at <pc>`: an instruction `Cpu` lacks, or code
-  ran into data. Look `<pc>` up in `linkBlob(...).symbols` to name the
-  function.
+  ran into data. Under `bootBlob` (or `new Cpu({ symbols })`) addresses come
+  named, as `rf_name+0x24`; a static function shows as an offset from the
+  global before it.
+- `load from`/`store from <address> at <pc>` (strict): an access through a null or unset
+  pointer, often an extern passed as 0.
 - `<name> is undefined` from `linkBlob`: an extern the test didn't pass.
 
 ## Which check to run

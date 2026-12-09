@@ -1,16 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
-import { HOOK, assembleHooks } from "../src/patches/game-hooks.js";
+import { HOOK } from "../src/patches/game-hooks.js";
 import { hallMealsObjects } from "../src/patches/hall-meals.js";
+import { BUTTON, HUD, SAVE, bootBlob } from "./game.js";
 import { Cpu } from "./mips-cpu.js";
 
-const BLOB = 0x09d65500;
-const HOOKS = 0x08901d38;
-const SAVE = 0x09999c60;
 const KITCHEN = 0x09a20000;
-const HUD = 0x09a04ba0;
 const HUNTER = 0x09a30000;
 const CTRL = 0x09a40000;
 const PAD_READ = 0x08868f50;
@@ -72,38 +67,35 @@ const LIST_CALL = 0x09c1d160;
 const FIRST_CALL = 0x09c1d294;
 const SECOND_CALL = 0x09c1d380;
 const PRICES = [0, 50, 100, 200, 400];
-const CROSS = 0x4000;
-const START = 0x0008;
-const TRIANGLE = 0x1000;
+const CROSS = BUTTON.cross;
+const START = BUTTON.start;
+const TRIANGLE = BUTTON.triangle;
 
 function hall({
   chefs = 2,
   zenny = 1000,
   effects = (cpu: Cpu) => cpu.setU8(SAVE + 0x6993a, 5),
 }: { chefs?: number; zenny?: number; effects?: (cpu: Cpu) => void } = {}) {
-  const blob = linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...hallMealsObjects()], BLOB, EXTERNS);
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
-  const hooks = assembleHooks(
-    HOOKS,
-    BLOB,
-    [{ hook: HOOK.pad, target: PAD_READ }],
-    undefined,
-    undefined,
-    [],
-    [
-      { call: SIT_DOWN_CALL, target: EXTERNS.rf_hall_seated },
-      { call: SEATED_CALL, target: EXTERNS.rf_hall_seated },
-      { call: DRINK_CALL, target: EXTERNS.rf_hall_drink },
-      { call: NAMES_CALL, target: EXTERNS.rf_hall_names },
-      { call: LIST_CALL, target: EXTERNS.rf_kitchen_box },
-      { call: FIRST_CALL, target: EXTERNS.rf_kitchen_window },
-      { call: SECOND_CALL, target: EXTERNS.rf_kitchen_window },
-    ],
-  );
-  cpu.load(HOOKS, hooks.code);
+  const g = bootBlob({
+    objects: hallMealsObjects(),
+    externs: EXTERNS,
+    hooks: {
+      originals: [{ hook: HOOK.pad, target: PAD_READ }],
+      calls: [
+        { call: SIT_DOWN_CALL, target: EXTERNS.rf_hall_seated },
+        { call: SEATED_CALL, target: EXTERNS.rf_hall_seated },
+        { call: DRINK_CALL, target: EXTERNS.rf_hall_drink },
+        { call: NAMES_CALL, target: EXTERNS.rf_hall_names },
+        { call: LIST_CALL, target: EXTERNS.rf_kitchen_box },
+        { call: FIRST_CALL, target: EXTERNS.rf_kitchen_window },
+        { call: SECOND_CALL, target: EXTERNS.rf_kitchen_window },
+      ],
+    },
+    stubs: [PAD_READ],
+  });
+  const { cpu } = g;
+  const hooks = g.hooks!;
   const reg = (k: number) => cpu.reg[k]! >>> 0;
-  cpu.native.set(PAD_READ, () => 0);
   cpu.setU32(EXTERNS.rf_hall_save, SAVE);
   cpu.setU32(EXTERNS.rf_hall_kitchen, KITCHEN);
   cpu.setU32(EXTERNS.rf_hall_hud, HUD);
@@ -174,7 +166,7 @@ function hall({
   });
   cpu.native.set(EXTERNS.rf_hall_drink, () => (game.drink++, 0));
   cpu.native.set(EXTERNS.rf_hall_names, () => (game.names++, 0));
-  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  g.init();
 
   return {
     cpu,

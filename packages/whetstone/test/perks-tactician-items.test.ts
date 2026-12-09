@@ -1,16 +1,12 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
 import { PERKS_OFF } from "./perks-externs.js";
-import { FIRST_CALL_SITE, HOOK, assembleHooks } from "../src/patches/game-hooks.js";
+import { FIRST_CALL_SITE } from "../src/patches/game-hooks.js";
 import { perksObjects } from "../src/patches/perks.js";
-import { Cpu } from "./mips-cpu.js";
+import { bootBlob } from "./game.js";
+import { saved } from "./save-data.js";
 
-const BLOB = 0x09d65500;
-const HOOKS = 0x08901d38;
-const SAVE = 0x09999c60;
 const RATE = 0x0890e000;
 const HAS_SKILL = 0x0890e100;
 const TACTICIAN_CALL = 0x08910000;
@@ -19,7 +15,7 @@ const BOMB_FLAG_CALL = 0x09b00010;
 const HUNTER = 0x09b30000;
 const INPUT = 0x09b40000;
 /** `struct rf_save_data`'s perks (`blob/rf.h`): a bit per perk owned. */
-const PERKS = SAVE + 0x666e0 + 0x7c4;
+const PERKS = saved("perks");
 
 /** The track's sites: they follow the calls the test assembles. */
 const SITES = {
@@ -64,23 +60,19 @@ const at = (name: string) => {
 
 /** The track's blob on a MIPS CPU, with the game's rate and has_skill counters. */
 function track() {
-  const blob = linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...perksObjects()], BLOB, EXTERNS);
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
-  const hooks = assembleHooks(
-    HOOKS,
-    BLOB,
-    [],
-    undefined,
-    undefined,
-    [],
-    [
-      { call: TACTICIAN_CALL, target: RATE },
-      { call: BOMB_CALL, target: HAS_SKILL },
-      { call: BOMB_FLAG_CALL, target: HAS_SKILL },
-    ],
-  );
-  cpu.load(HOOKS, hooks.code);
+  const g = bootBlob({
+    objects: perksObjects(),
+    externs: EXTERNS,
+    hooks: {
+      calls: [
+        { call: TACTICIAN_CALL, target: RATE },
+        { call: BOMB_CALL, target: HAS_SKILL },
+        { call: BOMB_FLAG_CALL, target: HAS_SKILL },
+      ],
+    },
+  });
+  const { cpu } = g;
+  const hooks = g.hooks!;
 
   let rateCalls = 0;
   const rateArgs: number[] = [];
@@ -97,7 +89,7 @@ function track() {
     return 0;
   });
 
-  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  g.init();
   const own = (name: string) => {
     const k = at(name);
     cpu.setU32(PERKS + (k >> 5) * 4, cpu.u32(PERKS + (k >> 5) * 4) | (1 << (k & 31)));

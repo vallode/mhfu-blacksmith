@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
-import { HOOK, assembleHooks } from "../src/patches/game-hooks.js";
+import { HOOK } from "../src/patches/game-hooks.js";
 import { PROJECTION_SIGNATURE } from "../src/patches/hitboxes.js";
 import { jalTo } from "../src/patches/mips.js";
 import {
@@ -13,23 +11,19 @@ import {
   silhouetteObjects,
   type Silhouette,
 } from "../src/patches/silhouette.js";
-import { Cpu } from "./mips-cpu.js";
+import { BLOB, HUD, HUNTER, SAVE, VADDR, bootBlob, elfWith } from "./game.js";
+import { saved } from "./save-data.js";
 
-const BLOB = 0x09d65500;
-const HOOKS = 0x08901d38;
-const SAVE = 0x09999c60;
 /** `struct rf_save_data`'s silhouette (`blob/rf.h`). */
-const SAVED = SAVE + 0x666e0 + 0x855;
+const SAVED = saved("silhouette");
 /** photo.c's, when it's in the blob. */
 const PHOTO_ON = 0x08801000;
 const HUD_UPDATE = 0x0883f270;
-const HUD = 0x09a04ba0;
 const RENDERER = 0x09998d30;
 const SCENE = 0x09a10000;
 const BUCKETS = 0x09a11000;
 const VTABLE = 0x08930000;
 const HUNTER_DRAW = 0x08870000;
-const HUNTER = 0x090b3440;
 const MONSTER = 0x090bdc90;
 const OTHER = 0x090c8000;
 const LIST = 0x09100000;
@@ -68,27 +62,24 @@ const TRIANGLES = 0x04030030;
 
 /** A quest's scene: the monster nearer than the hunter, another thing in the hunter's bucket. */
 function quest(commands: readonly number[] = COMMANDS, setting: Silhouette = "blue", hand = 1) {
-  const blob = linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...silhouetteObjects()], BLOB, {
-    ...EXTERNS,
-    rf_silhouette_mode: SILHOUETTES.indexOf(setting) + 1,
-    rf_silhouette_hand: hand,
-    rf_photo_on: PHOTO_ON,
+  const g = bootBlob({
+    objects: silhouetteObjects(),
+    externs: {
+      ...EXTERNS,
+      rf_silhouette_mode: SILHOUETTES.indexOf(setting) + 1,
+      rf_silhouette_hand: hand,
+      rf_photo_on: PHOTO_ON,
+    },
+    hooks: {
+      originals: [{ hook: HOOK.questFrame, target: HUD_UPDATE }],
+      calls: [
+        { call: CALL, target: EXTERNS.rf_silhouette_draw },
+        { call: TOWN_CALL, target: TOWN },
+      ],
+    },
   });
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
-  const hooks = assembleHooks(
-    HOOKS,
-    BLOB,
-    [{ hook: HOOK.questFrame, target: HUD_UPDATE }],
-    undefined,
-    undefined,
-    [],
-    [
-      { call: CALL, target: EXTERNS.rf_silhouette_draw },
-      { call: TOWN_CALL, target: TOWN },
-    ],
-  );
-  cpu.load(HOOKS, hooks.code);
+  const { cpu } = g;
+  const hooks = g.hooks!;
   let photo = 0;
   cpu.native.set(PHOTO_ON, () => photo);
   cpu.native.set(HUD_UPDATE, () => 0);
@@ -108,7 +99,7 @@ function quest(commands: readonly number[] = COMMANDS, setting: Silhouette = "bl
   cpu.setU32(VTABLE + 0xc, HUNTER_DRAW);
   for (const node of [HUNTER, MONSTER, OTHER]) cpu.setU32(node, VTABLE);
   cpu.setU32(HUNTER + 0xc, bits(DEPTH));
-  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  g.init(0, SAVE);
 
   /** The scene's objects as the game would draw them. */
   const objects = () => {
@@ -346,7 +337,6 @@ test("left-handed skips mirroring during a roll until the motion ends", () => {
 
 // --- Finding it on a disc ---
 
-const VADDR = 0x08804000;
 const CODE = 0x100;
 const SIZE = 0x2000;
 const DRAW = VADDR + 0x400;
@@ -356,17 +346,6 @@ const COUNTS = VADDR + 0x1800;
 const SITE = VADDR + 0x1000;
 
 function eboot({ buckets = 32, calls = [SITE] } = {}): Buffer {
-  const elf = Buffer.alloc(CODE + SIZE);
-  elf.writeUInt32LE(0x464c457f, 0);
-  elf.writeUInt32LE(0x34, 0x1c);
-  elf.writeUInt16LE(1, 0x2c);
-  elf.writeUInt32LE(1, 0x34);
-  elf.writeUInt32LE(CODE, 0x38);
-  elf.writeUInt32LE(VADDR, 0x3c);
-  elf.writeUInt32LE(SIZE, 0x44);
-  const put = (vaddr: number, words: readonly number[]) =>
-    words.forEach((w, k) => elf.writeUInt32LE(w >>> 0, CODE + vaddr - VADDR + k * 4));
-  put(DRAW, DRAW_WORDS);
   const projection = [...PROJECTION_SIGNATURE];
   projection[0]! |= 0x089d; // lui $v0; lw $a0, -0x4000($v0): the list
   projection[1]! |= 0xc000;
@@ -374,14 +353,23 @@ function eboot({ buckets = 32, calls = [SITE] } = {}): Buffer {
   projection[4]! |= 0xbbe4;
   projection[7] = 0x3c023e00;
   projection[14] = 0x8f240c00;
-  put(PROJECTION, projection);
-  put(LAYER, [
-    0x3c020000 | (COUNTS >>> 16),
-    0x24420000 | (COUNTS & 0xffff),
-    ...LAYER_WORDS.slice(2).map((w) => w!),
-  ]);
+  const elf = elfWith(
+    [
+      [DRAW, DRAW_WORDS],
+      [PROJECTION, projection],
+      [
+        LAYER,
+        [
+          0x3c020000 | (COUNTS >>> 16),
+          0x24420000 | (COUNTS & 0xffff),
+          ...LAYER_WORDS.slice(2).map((w) => w!),
+        ],
+      ],
+      ...calls.map((call): [number, readonly number[]] => [call, [jalTo(DRAW)]]),
+    ],
+    { offset: CODE, size: SIZE },
+  );
   elf[CODE + COUNTS - VADDR + 5] = buckets;
-  for (const call of calls) put(call, [jalTo(DRAW)]);
   return elf;
 }
 
