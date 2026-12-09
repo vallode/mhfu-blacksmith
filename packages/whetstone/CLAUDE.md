@@ -101,7 +101,7 @@ patches for `"area.someName"`. The ones named otherwise:
 | `monsterAi.aggression`                                            | `monster-ai.ts`, `aggression.ts`, `calm-smalls.ts`     | `aggression.c`, `monsters.c`, `calm-smalls.c`                       |
 | `monsterAi.reach`                                                 | `monster-ai.ts`, `monster-reach.ts`, `calm-smalls.ts`  | `calm-smalls.c`                                                     |
 | `elites.enabled`, `elites.chance`                                 | `elite.ts`                                             | `elite.c`, `monsters.c`                                             |
-| `pact.enabled`                                                    | `pact.ts`                                              | `pact.c`                                                            |
+| `pact.enabled`                                                    | `pact.ts`, `pact-pool.ts`, `pact-tables.ts`            | `pact.c`, which `#include`s every `pact-*.c` (one `pact` object)    |
 | `guild.perks`                                                     | `perks.ts`, `perks-*.ts`                               | `perks.c`, which `#include`s every `perks-*.c` (one `perks` object) |
 | `poogie.enabled`                                                  | `poogie-luck.ts`                                       | `poogie.c`                                                          |
 | `quests.keyLabel`                                                 | `key-quests.ts`                                        | `key-quests.c`                                                      |

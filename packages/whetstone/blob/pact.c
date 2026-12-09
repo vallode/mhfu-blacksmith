@@ -43,7 +43,7 @@ extern const u8 rf_pact_pool[];
 /* Made per disc (src/patches/pact-tables.ts, encodeCapturable): bit n, emID n can be captured. */
 extern const u8 rf_pact_capturable[];
 /*
- * Made per disc (src/patches/pact.ts, encodeTokens): bit n, item n is a
+ * Made per disc (src/patches/pact-tables.ts, encodeTokens): bit n, item n is a
  * Training School reward with no price (its tickets, the Expand Pickaxe), in
  * Low Rank's hardest grade of the pool. Only a training quest's jackpot pays one.
  */
@@ -777,6 +777,14 @@ static const struct {
     {0x09, 2, CURSE_LARGE, {0x07, 0x08}, "Faint Duration x2"},
 };
 #define CURSES (sizeof curses / sizeof curses[0])
+
+/*
+ * A card's width and a column of its text: pact-window.c draws with them,
+ * and they're here because the editor reads them from this file
+ * (scripts/editor/tables.ts, the columns a penalty's name wraps at).
+ */
+#define COLUMN 7 /* pixels a column at GLYPH */
+#define CARD_W 144
 
 #include "pact-quest.c"
 

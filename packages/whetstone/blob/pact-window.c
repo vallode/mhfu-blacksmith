@@ -18,7 +18,6 @@ static const char percent_s[] = "%s";
 #define SCREEN_W 480
 #define SCREEN_H 272
 #define GLYPH 14
-#define COLUMN 7 /* pixels a column at GLYPH */
 #define ROW 16
 #define LINE 14 /* between a card's two lines */
 #define PX 12   /* the pact's left edge */
@@ -26,7 +25,6 @@ static const char percent_s[] = "%s";
 #define HEAD_Y 34 /* under the hunter's gauges */
 #define HEAD_H 24
 #define CARD_Y (HEAD_Y + HEAD_H + 6)
-#define CARD_W 144
 #define CARD_H 144
 #define CARD_GAP 12
 #define CARD_COLUMNS ((CARD_W - 10) / COLUMN)
