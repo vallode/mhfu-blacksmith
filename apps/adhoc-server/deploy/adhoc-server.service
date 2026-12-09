@@ -13,6 +13,10 @@ User=adhoc
 WorkingDirectory=/opt/adhoc-server
 ExecStart=/usr/bin/node /opt/adhoc-server/current/server.mjs
 EnvironmentFile=-/etc/adhoc-server.env
+# The links' SQLite file lives here (LINK_DB defaults to $STATE_DIRECTORY/links.db):
+# /var/lib/adhoc-server, owned by the service's user, kept across releases.
+StateDirectory=adhoc-server
+StateDirectoryMode=0700
 Restart=always
 RestartSec=2
 LimitNOFILE=65536
