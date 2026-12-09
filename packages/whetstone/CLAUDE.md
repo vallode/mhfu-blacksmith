@@ -60,17 +60,21 @@ reports as "<title>: not applied (why)" (`notApplied`, `src/report.ts`).
 **(b) A standalone blob feature** (no START menu needed; `lightSensitivity`:
 `src/patches/light-sensitivity.ts`, `blob/light-sensitivity.c`, an entry
 hook): as (a), but on whichever hook it needs, in `STANDALONE_FEATURES`
-(it goes in without the START menu entry), and with no place in `CALL_ORDER` unless
-it takes hook 8 calls too (`photoMode`). A new entry hook takes the next free
+(it goes in without the START menu entry, and the window switches it), or
+in `FIXED_FEATURES` if the window doesn't switch it (it goes in only when
+it's on: `khezuScent`, `src/patches/scent.ts`), and with no place in
+`CALL_ORDER` unless it takes hook 8 calls too (`photoMode`). A new entry hook takes the next free
 `HOOK` number (`src/patches/game-hooks.ts`) and `RF_HOOK_*` define
 (`blob/rf.h`), and the blob defines `rf_hook<N>` (`docs/code-loader.md`,
 "Game hooks").
 
 **(c) A static data patch, no blob** (`pouch.rareSound`:
 `src/patches/rare-sound.ts`): a function from `(game, edits)` to a `Report`,
-called under `if (settings["<key>"])` in `applyMods`, mostly among the data
-patches at its end. Order matters only where patches read what another
-wrote (the comments there say so).
+called from a `StaticMod` entry (`on` from the settings, `apply`) in one of
+`src/mods.ts`' lists: `DATA_MODS`, the data patches at the end, for most;
+`EARLY_MODS` for one the blob's features must see; `DISC_MODS` for one
+every disc gets. Order matters only where patches read what another wrote
+(the comments there say so).
 
 ## Limits
 

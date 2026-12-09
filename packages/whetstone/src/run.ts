@@ -9,7 +9,7 @@
 import type { RandomAccessSource } from "mhfu-extract/src/container/source.js";
 import { OverlaySource, PatchableImage, type ImageSegment } from "./disc/image.js";
 import { loadGame, type GameData } from "./game/load.js";
-import { applyMods, type ModsResult } from "./mods.js";
+import { applyMods, type ModsResult, type TestingOptions } from "./mods.js";
 import { reportLogLine } from "./report.js";
 import {
   describeWhetstoneSettings,
@@ -22,25 +22,10 @@ import { writeEdits } from "./write.js";
 
 export type Log = (line: string) => void;
 
-export interface RunOptions {
+/** The testing options `applyMods` takes (`ModsOptions`), and a dry run. */
+export interface RunOptions extends TestingOptions {
   /** The log only: nothing is written. */
   dryRun?: boolean;
-  /** For testing in game: a happy Poogie always gives the rarest reward. */
-  poogieTest?: boolean;
-  /** For testing in game: Poogie's Pen's Bonded starts at least this high. */
-  poogieBonded?: number;
-  /** For testing in game: the Guild perks' design board (`src/patches/perks.ts`). */
-  perksBoard?: boolean;
-  /** For testing in game: the Hunter's Pact's milestones and Guild Points start high. */
-  pactTest?: boolean;
-  /** For testing in game: the endless hunts are first on the Village Chief's 6★ board. */
-  endlessTest?: boolean;
-  /** For testing in game: Snappy Litter! is first on the Village Chief's 6★ board. */
-  overrunTest?: boolean;
-  /** For testing in game: a copy of the hunter goes on every quest in the fifth player slot. */
-  extraHunter?: boolean;
-  online?: boolean;
-  sixHunters?: boolean;
 }
 
 export interface RunResult {
@@ -99,23 +84,14 @@ export async function runWhetstone(
   for (const line of describeWhetstoneSettings(settings)) log(`  ${line}`);
 
   const edits = new Edits(game);
-  const result = applyMods(game, edits, settings, {
-    poogieTest: options.poogieTest,
-    poogieBonded: options.poogieBonded,
-    perksBoard: options.perksBoard,
-    pactTest: options.pactTest,
-    endlessTest: options.endlessTest,
-    overrunTest: options.overrunTest,
-    extraHunter: options.extraHunter,
-    online: options.online,
-    sixHunters: options.sixHunters,
-  });
+  const { dryRun, ...testing } = options;
+  const result = applyMods(game, edits, settings, testing);
   // Testing options that only show once applied (the loader can be skipped).
   for (const line of result.testing) log(line);
   for (const report of result.reports) log(reportLogLine(report));
 
   let segments: ImageSegment[] | null = null;
-  if (!options.dryRun) {
+  if (!dryRun) {
     const summary = writeEdits(image, game, edits);
     log(
       `Changed ${summary.files} DATA.BIN files${summary.discFiles ? `, added ${summary.discFiles} disc file${summary.discFiles === 1 ? "" : "s"}` : ""}; EBOOT ${summary.eboot}. Read-back check passed.`,
