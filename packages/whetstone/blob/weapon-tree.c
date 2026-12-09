@@ -128,7 +128,6 @@ extern const u8 rf_tree_restore[]; /* restore(hud, hunter): their equipment, put
 #define EQUIPMENT_BYTES 12
 #define EQUIPMENT_DECORATIONS 6 /* three u16 items */
 #define ITEM_BOX_SLOTS 1000
-#define POUCH_SLOTS 24
 #define KIND_MELEE 5
 #define KIND_RANGED 6
 

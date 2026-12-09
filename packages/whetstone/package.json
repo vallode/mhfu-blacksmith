@@ -11,7 +11,7 @@
     "blob:check": "node blob/build.mjs --check",
     "test": "tsx --test test/**/*.test.ts",
     "typecheck": "tsc --noEmit -p .",
-    "lint": "eslint .",
+    "lint": "eslint . --max-warnings 0",
     "editor": "tsx scripts/editor/server.ts"
   },
   "dependencies": {

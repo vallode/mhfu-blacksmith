@@ -127,7 +127,6 @@ import {
   JR,
   LUI,
   LW,
-  ORI,
   R,
   RA,
   S,

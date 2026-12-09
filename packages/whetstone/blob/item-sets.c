@@ -70,11 +70,7 @@ extern const u8 rf_item_bar[]; /* bar(hunter): the item bar, after the pouch cha
 
 #define NAME_CHARS 12
 
-/* The game's sounds, as the Item Box's and Send All's: move, choose, back, refused, moved. */
-#define SOUND_MOVE 9
-#define SOUND_CHOOSE 0x13
-#define SOUND_BACK 0x14
-#define SOUND_REFUSED 0x15
+/* The game's sound as an item moves (the rest are game.h's). */
 #define SOUND_MOVED 25
 
 #define SETS RF_ITEM_SETS

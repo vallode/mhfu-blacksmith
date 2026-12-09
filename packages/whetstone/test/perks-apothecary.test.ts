@@ -70,7 +70,6 @@ const STAMINA = HUNTER + 0x55a;
 const HP = HUNTER + 0x2e4;
 const RED = HUNTER + 0x41c;
 const MAX = HUNTER + 0x41e;
-const RATE_A = HUNTER + 0x94;
 const FLEX = 0x75;
 const ITEMS = { potion: 7, megaPotion: 8, maxPotion: 0x1f, demondrug: 0xf, energyDrink: 0x22 };
 const ITEMS_COOL_DRINK = 0x15;

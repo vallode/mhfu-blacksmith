@@ -84,7 +84,6 @@ extern u8 *const rf_perks_tactician_gear_camera[];       /* the renderer, whose 
 #define BARREL_LAST 87
 /* The renderer's followed entity: the hunter. */
 /* The raw SceCtrlData's buttons, and SELECT. */
-#define CTRL_BUTTONS 4
 #define B_SELECT 0x0001
 
 static int tactician_gear_named(u32 p, const char *name) {
