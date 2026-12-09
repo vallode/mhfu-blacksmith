@@ -25,11 +25,7 @@
     // each optional. Uncomment once the roles exist in Discord.
     // "LIVE_ROLES_GUILD_ID": "",
     // "LINKED_ROLE_ID": "",
-    // "EARLY_ROLE_ID": "",
-    // "EARLY_BEFORE": "2027-01-01",
     // "ONLINE_ROLE_ID": "",
-    // "VILLAGE_ROLE_ID": "",
-    // "HALL_ROLE_ID": "",
   },
   // Secrets, set with `wrangler secret put`: DISCORD_PUBLIC_KEY and the
   // model's key, OPENCODE_API_KEY (or ANTHROPIC_API_KEY for Claude). Without

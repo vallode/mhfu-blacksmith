@@ -279,11 +279,10 @@ Each of these is its own PR once linking ships.
 
 - **Friend pings:** `/notify @user` DMs you when their hunter goes online, at
   most once per few hours per friend.
-- **Live roles** (built, `apps/discord-bot/src/liveroles.ts`): Linked
-  Hunter for every linked account, First Hunters for early ones, and
-  Online, In Pokke Village and In the Gathering Hall for those who turn them
-  on with `/liveroles`, added and removed by the status cron. No role per
-  hall (see `docs/discord-bot.md`).
+- **Live roles** (built, `apps/discord-bot/src/live-roles.ts`): Linked
+  Hunter for every linked account, and Online: In-game for those who turn
+  it on with `/liveroles`, added and removed by the status cron. Roles by
+  place can follow (see `docs/discord-bot.md`).
 - **Names in `/online`** and the status message, opt-in per account.
 - **Invites:** `/invite @friend` makes a window open in their game ("Bravo
   invites you to Hall 03"), and an Invite row in game pings them on Discord.

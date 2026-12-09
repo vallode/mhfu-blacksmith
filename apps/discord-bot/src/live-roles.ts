@@ -2,14 +2,11 @@
  * Live roles: roles in the Discord server for players who link a Whetstone
  * hunter (link.ts, docs/account-linking.md).
  *
- * - Linked (LINKED_ROLE_ID): every account with a linked hunter.
- * - Early (EARLY_ROLE_ID): accounts whose earliest hunter still linked was
- *   linked before EARLY_BEFORE, a date: the first hunters to link.
- * - Online (ONLINE_ROLE_ID), In Pokke Village (VILLAGE_ROLE_ID) and In the
- *   Gathering Hall (HALL_ROLE_ID): while a linked hunter is on the ad hoc
- *   server, for accounts that turned them on with /liveroles. That choice is
+ * - Linked Hunter (LINKED_ROLE_ID): every account with a linked hunter.
+ * - Online: In-game (ONLINE_ROLE_ID): while a linked hunter is on the ad hoc
+ *   server, for accounts that turned it on with /liveroles. That choice is
  *   kept on the server (apps/adhoc-server/src/live.ts), so the server never
- *   tells the bot where anyone else is.
+ *   tells the bot about anyone else.
  *
  * Every minute the cron asks the server who should have which (its signed
  * /linked and /online) and compares that with what it gave last time, which
@@ -43,12 +40,7 @@ export interface LiveRolesEnv extends LinkEnv {
   /** The Discord server the roles are in. */
   LIVE_ROLES_GUILD_ID?: string;
   LINKED_ROLE_ID?: string;
-  EARLY_ROLE_ID?: string;
-  /** Accounts linked before this date (ISO 8601, e.g. 2027-01-01) get EARLY_ROLE_ID. */
-  EARLY_BEFORE?: string;
   ONLINE_ROLE_ID?: string;
-  VILLAGE_ROLE_ID?: string;
-  HALL_ROLE_ID?: string;
 }
 
 /** The roles set up, by what each is for. */
@@ -56,10 +48,7 @@ export interface LiveRoles {
   guild: string;
   token: string;
   linked?: string;
-  early?: { role: string; before: number };
   online?: string;
-  village?: string;
-  hall?: string;
 }
 
 const isSnowflake = (v: string | undefined): v is string => !!v && /^\d{1,24}$/.test(v);
@@ -70,35 +59,27 @@ export function liveRoles(env: LiveRolesEnv): LiveRoles | undefined {
   const token = env.DISCORD_BOT_TOKEN;
   if (!isSnowflake(guild) || !token || !env.ADHOC_API_SECRET) return undefined;
   const id = (v: string | undefined) => (isSnowflake(v) ? v : undefined);
-  const before = env.EARLY_BEFORE ? Date.parse(env.EARLY_BEFORE) : NaN;
   const roles: LiveRoles = {
     guild,
     token,
     linked: id(env.LINKED_ROLE_ID),
-    early:
-      isSnowflake(env.EARLY_ROLE_ID) && Number.isFinite(before)
-        ? { role: env.EARLY_ROLE_ID, before }
-        : undefined,
     online: id(env.ONLINE_ROLE_ID),
-    village: id(env.VILLAGE_ROLE_ID),
-    hall: id(env.HALL_ROLE_ID),
   };
-  return roles.linked || roles.early || presenceRoles(roles).length ? roles : undefined;
+  return roles.linked || roles.online ? roles : undefined;
 }
 
-/** The roles that follow where players are, set up or not. */
-const presenceRoles = (r: LiveRoles) => [r.online, r.village, r.hall].filter(isSnowflake);
-const accountRoles = (r: LiveRoles) => [r.linked, r.early?.role].filter(isSnowflake);
+/** The roles that follow whether players are online, set up or not. */
+const presenceRoles = (r: LiveRoles) => [r.online].filter(isSnowflake);
+const accountRoles = (r: LiveRoles) => [r.linked].filter(isSnowflake);
 
+/** A linked account, from /linked (which also says when it linked, unused here). */
 export interface Account {
   discordId: string;
-  since: number;
 }
 
+/** An opted-in account online, from /online (which also says where, unused here). */
 export interface Place {
   discordId: string;
-  village: boolean;
-  halls: number[];
 }
 
 /** Who has which roles: user ID → role IDs. */
@@ -144,17 +125,10 @@ export function wanted(
       for (const role of has) if (kept.includes(role)) give(user, role);
   };
   if (accounts) {
-    for (const a of accounts) {
-      give(a.discordId, roles.linked);
-      if (roles.early && a.since < roles.early.before) give(a.discordId, roles.early.role);
-    }
+    for (const a of accounts) give(a.discordId, roles.linked);
   } else keep(accountRoles(roles));
   if (online) {
-    for (const p of online) {
-      give(p.discordId, roles.online);
-      if (p.village) give(p.discordId, roles.village);
-      if (p.halls.length) give(p.discordId, roles.hall);
-    }
+    for (const p of online) give(p.discordId, roles.online);
   } else if (state.onlineAt !== undefined && now - state.onlineAt < STALE_MS) {
     keep(presenceRoles(roles));
   }
@@ -327,13 +301,9 @@ export async function syncLiveRoles(
   return { made, left: todo.length - made.length, stopped };
 }
 
-const isAccount = (a: Account) =>
-  typeof a?.discordId === "string" && /^\d{1,24}$/.test(a.discordId) && Number.isFinite(a.since);
-const isPlace = (p: Place) =>
-  typeof p?.discordId === "string" &&
-  /^\d{1,24}$/.test(p.discordId) &&
-  typeof p.village === "boolean" &&
-  Array.isArray(p.halls);
+const isAccount = (a: Account | Place) =>
+  typeof a?.discordId === "string" && /^\d{1,24}$/.test(a.discordId);
+const isPlace = isAccount;
 
 /** The list if it's one of what's expected, all through, or undefined: a server that answers nonsense didn't answer. */
 function valid<T>(list: T[] | undefined, ok: (item: T) => boolean): T[] | undefined {
@@ -384,9 +354,9 @@ export async function liveRolesInteraction(
     if (!r.linked)
       return "Link a hunter first with `/link`: live roles follow your linked hunters.";
     if (on === true)
-      return `Live roles are on. While a linked hunter is online you get ${list}. They change within a minute.`;
+      return `Live roles are on. While a linked hunter is online you get ${list}. It changes within a minute.`;
     if (on === false)
-      return "Live roles are off. Nothing says where you are, and yours come off within a minute.";
+      return "Live roles are off. Nothing says you're online, and the role comes off within a minute.";
     return r.on
       ? `Live roles are on: ${list}. \`/liveroles show:off\` turns them off.`
       : `Live roles are off. \`/liveroles show:on\` shows ${list} while you play.`;

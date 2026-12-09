@@ -8,7 +8,7 @@
  *   POST /presence  {discordId, on?}      → {on, linked}
  *
  * /linked lists every account with a linked hunter, and when its earliest
- * one still linked was linked (ms): the "Linked" role, and the early one. It
+ * one still linked was linked (ms), for the Linked Hunter role. It
  * names no hunter and says nothing about who is online.
  *
  * /online lists the accounts that are online now with a proven hunter, and

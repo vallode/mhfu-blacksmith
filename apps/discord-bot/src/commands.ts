@@ -103,12 +103,12 @@ export const COMMANDS = [
   },
   {
     name: LIVE_ROLES_COMMAND,
-    description: "Show here when your linked hunter is online, and where, as roles",
+    description: "Show the Online: In-game role while your linked hunter plays",
     options: [
       {
         type: OptionType.String,
         name: "show",
-        description: "Turn live roles on or off; leave out to see which you have",
+        description: "Turn it on or off; leave out to see whether it is on",
         choices: [
           { name: "on", value: "on" },
           { name: "off", value: "off" },

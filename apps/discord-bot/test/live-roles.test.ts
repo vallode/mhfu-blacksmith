@@ -28,10 +28,7 @@ import { context, index } from "./helpers.js";
 
 const GUILD = "500";
 const LINKED = "601";
-const EARLY = "602";
 const ONLINE = "603";
-const VILLAGE = "604";
-const HALL = "605";
 const NOW = Date.parse("2027-01-10T00:00:00Z");
 
 const env = (extra: Partial<LiveRolesEnv> = {}): LiveRolesEnv => ({
@@ -39,17 +36,11 @@ const env = (extra: Partial<LiveRolesEnv> = {}): LiveRolesEnv => ({
   DISCORD_BOT_TOKEN: "bot",
   LIVE_ROLES_GUILD_ID: GUILD,
   LINKED_ROLE_ID: LINKED,
-  EARLY_ROLE_ID: EARLY,
-  EARLY_BEFORE: "2027-01-01",
   ONLINE_ROLE_ID: ONLINE,
-  VILLAGE_ROLE_ID: VILLAGE,
-  HALL_ROLE_ID: HALL,
   ...extra,
 });
 
 const roles = liveRoles(env())!;
-const EARLY_AT = Date.parse("2026-12-20");
-const LATE_AT = Date.parse("2027-01-05");
 
 function memory(
   state: LiveState = { given: {} },
@@ -107,11 +98,8 @@ function world(w: World) {
   return { fetcher, changed, signed };
 }
 
-const place = (discordId: string, village = false, halls: number[] = []): Place => ({
-  discordId,
-  village,
-  halls,
-});
+const place = (discordId: string): Place => ({ discordId });
+const account = (discordId: string): Account => ({ discordId });
 
 describe("liveRoles", () => {
   it("needs the server, the bot's token and the API secret", () => {
@@ -122,55 +110,27 @@ describe("liveRoles", () => {
   });
 
   it("needs at least one role", () => {
-    const none = {
-      LINKED_ROLE_ID: undefined,
-      EARLY_ROLE_ID: undefined,
-      ONLINE_ROLE_ID: undefined,
-      VILLAGE_ROLE_ID: undefined,
-      HALL_ROLE_ID: undefined,
-    };
+    const none = { LINKED_ROLE_ID: undefined, ONLINE_ROLE_ID: undefined };
     assert.equal(liveRoles(env(none)), undefined);
-    assert.equal(liveRoles(env({ ...none, HALL_ROLE_ID: HALL }))?.hall, HALL);
+    assert.equal(liveRoles(env({ ...none, ONLINE_ROLE_ID: ONLINE }))?.online, ONLINE);
     assert.equal(liveRoles(env({ ...none, LINKED_ROLE_ID: LINKED }))?.linked, LINKED);
   });
 
-  it("drops a role ID that isn't one, and the early role without a date", () => {
+  it("drops a role ID that isn't one", () => {
     assert.equal(liveRoles(env({ ONLINE_ROLE_ID: "online" }))?.online, undefined);
-    assert.equal(liveRoles(env({ EARLY_BEFORE: undefined }))?.early, undefined);
-    assert.equal(liveRoles(env({ EARLY_BEFORE: "someday" }))?.early, undefined);
-    assert.deepEqual(liveRoles(env())?.early, { role: EARLY, before: Date.parse("2027-01-01") });
+    assert.equal(liveRoles(env({ LINKED_ROLE_ID: "linked" }))?.linked, undefined);
   });
 });
 
 describe("wanted", () => {
-  it("gives Linked to every account, and Early to those linked before the date", () => {
-    const want = wanted(
-      roles,
-      [
-        { discordId: "1", since: EARLY_AT },
-        { discordId: "2", since: LATE_AT },
-      ],
-      [],
-      { given: {} },
-      NOW,
-    );
-    assert.deepEqual(want, { "1": [LINKED, EARLY], "2": [LINKED] });
+  it("gives Linked to every account", () => {
+    const want = wanted(roles, [account("1"), account("2")], [], { given: {} }, NOW);
+    assert.deepEqual(want, { "1": [LINKED], "2": [LINKED] });
   });
 
-  it("gives Online, and Village or Hall where they are", () => {
-    const want = wanted(
-      roles,
-      [],
-      [place("1"), place("2", true), place("3", false, [4]), place("4", true, [1])],
-      { given: {} },
-      NOW,
-    );
-    assert.deepEqual(want, {
-      "1": [ONLINE],
-      "2": [ONLINE, VILLAGE],
-      "3": [ONLINE, HALL],
-      "4": [ONLINE, VILLAGE, HALL],
-    });
+  it("gives Online to every opted-in account online", () => {
+    const want = wanted(roles, [], [place("1"), place("2")], { given: {} }, NOW);
+    assert.deepEqual(want, { "1": [ONLINE], "2": [ONLINE] });
   });
 
   it("keeps the account roles as they are when /linked doesn't answer", () => {
@@ -179,11 +139,11 @@ describe("wanted", () => {
   });
 
   it("keeps presence roles while /online is down a short while, then takes them off", () => {
-    const given = { "1": [LINKED, ONLINE, VILLAGE] };
-    const accounts = [{ discordId: "1", since: LATE_AT }];
+    const given = { "1": [LINKED, ONLINE] };
+    const accounts = [account("1")];
     const fresh = { given, onlineAt: NOW - STALE_MS + 1 };
     assert.deepEqual(wanted(roles, accounts, undefined, fresh, NOW), {
-      "1": [LINKED, ONLINE, VILLAGE],
+      "1": [LINKED, ONLINE],
     });
     const stale = { given, onlineAt: NOW - STALE_MS };
     assert.deepEqual(wanted(roles, accounts, undefined, stale, NOW), { "1": [LINKED] });
@@ -200,12 +160,12 @@ describe("changes", () => {
   });
 
   it("presence roles first, and taking off before giving", () => {
-    const got = changes(roles, { "1": [LINKED, VILLAGE] }, { "1": [HALL], "2": [LINKED] });
+    const got = changes(roles, { "1": [LINKED], "2": [ONLINE] }, { "1": [ONLINE], "3": [LINKED] });
     assert.deepEqual(got, [
-      { user: "1", role: VILLAGE, on: false },
-      { user: "1", role: HALL, on: true },
+      { user: "2", role: ONLINE, on: false },
+      { user: "1", role: ONLINE, on: true },
       { user: "1", role: LINKED, on: false },
-      { user: "2", role: LINKED, on: true },
+      { user: "3", role: LINKED, on: true },
     ]);
   });
 
@@ -227,11 +187,11 @@ describe("syncLiveRoles", () => {
   });
 
   it("asks only for what its roles need, signed", async () => {
-    const accountsOnly = env({ ONLINE_ROLE_ID: "", VILLAGE_ROLE_ID: "", HALL_ROLE_ID: "" });
+    const accountsOnly = env({ ONLINE_ROLE_ID: "" });
     const a = world({});
     await syncLiveRoles(accountsOnly, memory(), a.fetcher, NOW);
     assert.deepEqual(a.signed, ["/linked true"]);
-    const presenceOnly = env({ LINKED_ROLE_ID: "", EARLY_ROLE_ID: "" });
+    const presenceOnly = env({ LINKED_ROLE_ID: "" });
     const b = world({});
     await syncLiveRoles(presenceOnly, memory(), b.fetcher, NOW);
     assert.deepEqual(b.signed, ["/online true"]);
@@ -239,14 +199,14 @@ describe("syncLiveRoles", () => {
 
   it("gives the roles once, then sends nothing while nothing changes", async () => {
     const w = world({
-      accounts: [{ discordId: "1", since: LATE_AT }],
-      online: [place("1", true)],
+      accounts: [account("1")],
+      online: [place("1")],
     });
     const store = memory();
     const first = await syncLiveRoles(env(), store, w.fetcher, NOW);
-    assert.deepEqual(w.changed, [`PUT 1 ${ONLINE}`, `PUT 1 ${VILLAGE}`, `PUT 1 ${LINKED}`]);
+    assert.deepEqual(w.changed, [`PUT 1 ${ONLINE}`, `PUT 1 ${LINKED}`]);
     assert.equal(first?.left, 0);
-    assert.deepEqual(store.state, { given: { "1": [ONLINE, VILLAGE, LINKED] }, onlineAt: NOW });
+    assert.deepEqual(store.state, { given: { "1": [ONLINE, LINKED] }, onlineAt: NOW });
     w.changed.length = 0;
     const saves = store.saves;
     await syncLiveRoles(env(), store, w.fetcher, NOW + 60_000);
@@ -255,20 +215,20 @@ describe("syncLiveRoles", () => {
     assert.equal(store.saves, saves + 1);
   });
 
-  it("an account that turns live roles off loses them, and keeps Linked", async () => {
-    const store = memory({ given: { "1": [LINKED, ONLINE, HALL] }, onlineAt: NOW });
-    const w = world({ accounts: [{ discordId: "1", since: LATE_AT }], online: [] });
+  it("an account that goes offline or turns live roles off loses Online, and keeps Linked", async () => {
+    const store = memory({ given: { "1": [LINKED, ONLINE] }, onlineAt: NOW });
+    const w = world({ accounts: [account("1")], online: [] });
     await syncLiveRoles(env(), store, w.fetcher, NOW);
-    assert.deepEqual(w.changed, [`DELETE 1 ${ONLINE}`, `DELETE 1 ${HALL}`]);
+    assert.deepEqual(w.changed, [`DELETE 1 ${ONLINE}`]);
     assert.deepEqual(store.state.given, { "1": [LINKED] });
   });
 
   it("unlinking the last hunter takes Linked off; a hunter left keeps it", async () => {
-    const store = memory({ given: { "1": [LINKED], "2": [LINKED, EARLY] } });
+    const store = memory({ given: { "1": [LINKED], "2": [LINKED] } });
     // Account 1 still has a hunter; account 2 unlinked its last.
-    const w = world({ accounts: [{ discordId: "1", since: LATE_AT }] });
+    const w = world({ accounts: [account("1")] });
     await syncLiveRoles(env(), store, w.fetcher, NOW);
-    assert.deepEqual(w.changed, [`DELETE 2 ${LINKED}`, `DELETE 2 ${EARLY}`]);
+    assert.deepEqual(w.changed, [`DELETE 2 ${LINKED}`]);
     assert.deepEqual(store.state.given, { "1": [LINKED] });
   });
 
@@ -285,17 +245,14 @@ describe("syncLiveRoles", () => {
   it("a missing permission ends the run, remembers nothing, and the next run tries again", async () => {
     const store = memory();
     const w = world({
-      accounts: [
-        { discordId: "1", since: LATE_AT },
-        { discordId: "2", since: LATE_AT },
-      ],
+      accounts: [account("1"), account("2")],
       discord: fail(403, 50013),
     });
     const r = await syncLiveRoles(env(), store, w.fetcher, NOW);
     assert.equal(r?.stopped, "forbidden");
     assert.deepEqual(w.changed, [`PUT 1 ${LINKED} → 403`]);
     assert.deepEqual(store.state.given, {});
-    const fixed = world({ accounts: [{ discordId: "1", since: LATE_AT }] });
+    const fixed = world({ accounts: [account("1")] });
     await syncLiveRoles(env(), store, fixed.fetcher, NOW);
     assert.deepEqual(fixed.changed, [`PUT 1 ${LINKED}`]);
   });
@@ -315,7 +272,7 @@ describe("syncLiveRoles", () => {
     ];
     for (const [discord, why] of cases) {
       const store = memory();
-      const w = world({ accounts: [{ discordId: "1", since: LATE_AT }], discord });
+      const w = world({ accounts: [account("1")], discord });
       const r = await syncLiveRoles(env(), store, w.fetcher, NOW);
       assert.equal(r?.stopped, why);
       assert.deepEqual(store.state.given, {}, why);
@@ -323,9 +280,9 @@ describe("syncLiveRoles", () => {
   });
 
   it("a member who left, or a role taken off that's gone, counts as done", async () => {
-    const store = memory({ given: { "2": [EARLY] } });
+    const store = memory({ given: { "2": [LINKED] } });
     const w = world({
-      accounts: [{ discordId: "1", since: LATE_AT }],
+      accounts: [account("1")],
       discord: (method) =>
         method === "PUT" ? fail(404, 10007)(method, "", "") : fail(404, 10011)(method, "", ""),
     });
@@ -337,10 +294,7 @@ describe("syncLiveRoles", () => {
   it("an empty rate limit bucket with a long wait leaves the rest for the next run", async () => {
     const store = memory();
     const w = world({
-      accounts: [
-        { discordId: "1", since: LATE_AT },
-        { discordId: "2", since: LATE_AT },
-      ],
+      accounts: [account("1"), account("2")],
       discord: () =>
         new Response(null, {
           status: 204,
@@ -356,7 +310,6 @@ describe("syncLiveRoles", () => {
   it(`makes at most ${MAX_CHANGES} changes a run`, async () => {
     const accounts = Array.from({ length: MAX_CHANGES + 5 }, (_, k) => ({
       discordId: String(k + 1),
-      since: LATE_AT,
     }));
     const store = memory();
     const w = world({ accounts });
@@ -398,18 +351,18 @@ describe("stateStore", () => {
 
 describe("the cron", () => {
   it("gives live roles with no status channel set", async () => {
-    const w = world({ accounts: [{ discordId: "1", since: LATE_AT }] });
+    const w = world({ accounts: [account("1")] });
     const bot = createBot(index, { fetcher: w.fetcher });
     await bot.scheduled(undefined, {
       DISCORD_PUBLIC_KEY: "",
-      ...env({ ONLINE_ROLE_ID: "", VILLAGE_ROLE_ID: "", HALL_ROLE_ID: "", EARLY_ROLE_ID: "" }),
+      ...env({ ONLINE_ROLE_ID: "" }),
       STATUS_MESSAGE: namespace(),
     });
     assert.deepEqual(w.changed, [`PUT 1 ${LINKED}`]);
   });
 
   it("a status message that fails doesn't stop the roles, and still fails the run", async () => {
-    const w = world({ accounts: [{ discordId: "1", since: LATE_AT }] });
+    const w = world({ accounts: [account("1")] });
     const fetcher = (async (input: string | URL | Request, init?: RequestInit) => {
       const url = String(input);
       if (url.endsWith("/status")) return Response.json({ hunters: 0, village: 0, halls: [] });
@@ -420,7 +373,7 @@ describe("the cron", () => {
     await assert.rejects(
       bot.scheduled(undefined, {
         DISCORD_PUBLIC_KEY: "",
-        ...env({ ONLINE_ROLE_ID: "", VILLAGE_ROLE_ID: "", HALL_ROLE_ID: "", EARLY_ROLE_ID: "" }),
+        ...env({ ONLINE_ROLE_ID: "" }),
         STATUS_CHANNEL_ID: "7",
         STATUS_MESSAGE: namespace(),
       }),
@@ -481,10 +434,7 @@ describe("/liveroles", () => {
   });
 
   it("says so when live roles, or their presence roles, aren't set up", async () => {
-    for (const e of [
-      env({ LIVE_ROLES_GUILD_ID: undefined }),
-      env({ ONLINE_ROLE_ID: "", VILLAGE_ROLE_ID: "", HALL_ROLE_ID: "" }),
-    ]) {
+    for (const e of [env({ LIVE_ROLES_GUILD_ID: undefined }), env({ ONLINE_ROLE_ID: "" })]) {
       const { res, sent } = await run(command("on"), () => ({}), e);
       assert.equal(res?.type, ResponseType.ChannelMessage);
       assert.match(JSON.stringify(res), /aren't set up/);
@@ -509,7 +459,7 @@ describe("/liveroles", () => {
     assert.match(on.edited, new RegExp(`<@&${ONLINE}>`));
     const off = await run(command("off"), () => ({ on: false, linked: true }));
     assert.deepEqual(off.sent, [{ discordId: "42", on: false }]);
-    assert.match(off.edited, /are off\. Nothing says where you are/);
+    assert.match(off.edited, /are off\. Nothing says you're online/);
     const readOn = await run(command(), () => ({ on: true, linked: true }));
     assert.deepEqual(readOn.sent, [{ discordId: "42" }]);
     assert.match(readOn.edited, /show:off/);
