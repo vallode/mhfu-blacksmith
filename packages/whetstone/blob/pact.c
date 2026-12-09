@@ -282,8 +282,6 @@ __attribute__((weak)) extern const u8 rf_spawn_record[];
 #define HUNT_GIVE_UP 2700 /* quest frames apart before it stops, until the hunter moves: an area it can't get into */
 #define HUNT_SLOTS 20     /* the monster manager's */
 #define CAPTURED 8     /* the quest record's state bit (monster-hp.c) */
-/* The stage manager's quest map, and the stage lists' {count, u16 *stages} per map. */
-#define MAPS 64
 
 /*
  * Input: the pad hook gets the system's SceCtrlData (buttons a u32 at +4,

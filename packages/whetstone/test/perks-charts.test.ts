@@ -96,6 +96,7 @@ function charts({ found = true } = {}) {
   cpu.setU32(MGR_GLOBAL, MGR);
   for (const [map, camp] of CAMPS) {
     const ptr = STAGES + map * 16;
+    cpu.setU32(LISTS + map * 8 - 4, 8);
     cpu.setU32(LISTS + map * 8, ptr);
     cpu.setU16(ptr, camp);
   }

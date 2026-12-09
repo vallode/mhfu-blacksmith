@@ -114,7 +114,7 @@ export const NIDS = {
 export type Imports = Record<keyof typeof NIDS, number>;
 
 /** The most the blob may take after the game's own memory. */
-export const BLOB_ROOM = 0x140000;
+export const BLOB_ROOM = 0x180000;
 /** The kernel hands out memory in 256-byte units. */
 const BLOCK_ALIGN = 0x100;
 
