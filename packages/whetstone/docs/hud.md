@@ -100,6 +100,12 @@ game's printer keeps 128 runs of text a layer a frame. Light sensitivity mode
 holds the strobe at yellow. A negative critical's is light grey (`~C09`),
 doesn't flash and sinks instead of rising. In `split`, only the raw number
 celebrates, as a critical doesn't grow the element, but the two move together.
+A number starts on screen even when the part it struck is over the top of it
+(a tall monster's head, seen from below) or under the bottom: it starts low
+enough to rise in full view until it shrinks away (a critical a little lower,
+as it shows longer), and no number's text goes past the left or top edge, on
+any screen ratio. `split`'s element number is moved with its raw number, so
+the two don't overlap by the edge. A part far off either side shows nothing.
 Other hunters' and Felynes' hits show nothing. The numbers are drawn with the
 HUD, so they hide with it, under the map and the item bar. It runs as blob
 code on the [code loader](../README.md#code-loader) and only reads game state. Like monster
