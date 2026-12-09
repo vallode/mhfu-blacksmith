@@ -23,12 +23,35 @@ can stand in for them. On top:
 - **The beacon.** A scan by a `WHST` disc ends with the group `WHTSTN01`
   (`BEACON`), which nobody can join: Whetstone's village ghosts and Online
   Gathering Hall go online only where a scan lists it, so only here.
+- **The hub.** Everyone in the village group `POKKE` is told of one more
+  peer, which no player is: MAC `02:57:48:53:54:00`, nickname `Whetstone`,
+  IP 10.255.255.254 (no login is given it). It is told of it first on joining
+  and never told it left. A datagram sent to the hub, on any port, goes to
+  everyone else in the group with that port open, as a broadcast to
+  `ff:ff:ff:ff:ff:ff` does; so a newer disc uploads each packet once, where
+  PPSSPP sends a broadcast as a copy per peer. A released disc's broadcast
+  sends the hub a copy too, which is dropped (the others got theirs). The
+  hub is not a user in `/stats` or `/status`, can't be logged in as, and a
+  PTP connect to it fails at once.
+- **Ghost versions.** Released discs send 56-byte `GHS1` ghost packets, a
+  copy per peer; newer ones send `GHS2` state (24 bytes) and `GHI2` identity
+  (96 bytes: name and equipment) to the hub (`src/ghost.ts` has the
+  layouts). Each relay socket's version is what it last sent, and the server
+  translates for it: a v1 player is given `GHS1` built from a v2 state and
+  that sender's last name; a v2 player is given `GHS2` and, made from the
+  name, a `GHI2` with no equipment. A socket that has sent nothing yet gets
+  what was sent. Identities (`GHI2`) go to each player when they change, the
+  first time, and otherwise at most every 2 s, with or without interest.
 - **Interest** (`INTEREST_NEAREST`, off by default). Each player gets every
   village ghost packet of their nearest N peers in the same place, and one
   every `INTEREST_FAR_MS` (500 ms) from the rest, or at once when they start,
-  stop or change place. It reads Whetstone's 56-byte ghost packet
-  (`src/ghost.ts`) and nothing else. It cuts what each player downloads, not
-  what they upload.
+  stop or change place. `INTEREST_MAX` (off by default) caps it for big
+  crowds: past the nearest that many in the same place, a player gets
+  nothing at all from them (nor their identity), until they come nearer or
+  change place or leave the village, which still goes through so the player
+  forgets them. Set alone, the nearest `INTEREST_MAX` get every packet. It
+  reads Whetstone's ghost packets, either version, and nothing else. It cuts
+  what each player downloads, not what they upload; the hub cuts uploads.
 - **Status.** `GET /status` is counts only, with no names or addresses:
   `{"hunters":3,"village":1,"halls":[{"hall":1,"hunters":2}]}`. The Discord
   bot shows it ([`apps/discord-bot`](../discord-bot/README.md)).

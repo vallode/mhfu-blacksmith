@@ -14,6 +14,12 @@
  * - A PDP datagram sent to the broadcast MAC (ff:ff:ff:ff:ff:ff) goes to
  *   everyone else in the sender's group with that port open. PPSSPP sends a
  *   broadcast as a copy per peer, so this only matters to other clients.
+ * - The hub (protocol.ts's HUB_MAC): a peer everyone in the village group is
+ *   told of, which no player is. A datagram sent to it goes to the group as
+ *   a broadcast does, so a newer disc uploads each packet once.
+ * - Ghost versions: released discs send v1 ghost packets a copy per peer,
+ *   newer ones v2 to the hub (ghost.ts). Each PDP socket's version is what it
+ *   last sent, and what it gets is translated to it.
  */
 
 import {
@@ -53,8 +59,28 @@ import {
   BEACON,
   BEACON_BSSID,
   WHETSTONE_PRODUCT,
+  HUB,
+  HUB_GROUP,
+  HUB_IP,
+  HUB_MAC,
+  HUB_NAME,
+  HUB_NUMBER,
 } from "./protocol.js";
-import { type Ghost, readGhost, ghostSignature } from "./ghost.js";
+import {
+  type Ghost,
+  type Kind,
+  IDENTITY,
+  OPAQUE,
+  STATE,
+  V1,
+  ghostKind,
+  ghostSignature,
+  readGhost,
+  sameV1Name,
+  stateToV1,
+  v1ToIdentity,
+  v1ToState,
+} from "./ghost.js";
 
 /** One connection's transport, as the hub sees it. */
 export interface Link {
@@ -94,6 +120,8 @@ export interface InterestOptions {
   nearest: number;
   /** ... and of the others one every this many ms, or when they change what they do. */
   farEveryMs: number;
+  /** ... and nothing at all of those past the nearest this many; no cap when undefined. */
+  max?: number;
 }
 
 export interface Counters {
@@ -126,6 +154,8 @@ const INIT_LIMIT_MS = 5000;
 const PTP_EARLY_MAX = 64 * 1024;
 /** How often a player's nearest-peers radius is worked out again. */
 const RADIUS_MS = 250;
+/** A sender's identity goes to a player at most this often, unless it changes. */
+const IDENTITY_EVERY_MS = 2000;
 
 /** The stock server's default chat interval and its slow-down line. */
 const CHAT_MIN_INTERVAL_MS = 1000;
@@ -171,7 +201,16 @@ class Conn {
   /** The MAC a relay socket's init names, while its player has not logged in yet. */
   waitingFor?: string;
   ghost?: Ghost;
+  /** The ghost version this PDP socket last sent (1 or 2); undefined: none yet. */
+  version?: 1 | 2;
+  /** Its latest identity (a v2 identity packet; for v1, made from the name), and a count of its changes. */
+  identity?: Uint8Array;
+  identityGen = 0;
+  /** Which of each sender's identities it was last given, and when. */
+  identities?: WeakMap<Conn, { at: number; gen: number }>;
   radius2 = Infinity;
+  /** The squared distance past which it gets nothing from its place (the interest cap). */
+  max2 = Infinity;
   radiusAt = -Infinity;
   sentAt?: Map<Conn, { at: number; sig: number }>;
 
@@ -207,6 +246,7 @@ export class Hub {
     bytesOut: 0,
     pdpIn: 0,
     pdpBroadcasts: 0,
+    pdpHub: 0,
     pdpDelivered: 0,
     pdpSkipped: 0,
     refused: 0,
@@ -288,6 +328,7 @@ export class Hub {
             conn.mac ||
             !/^[A-Z0-9]{9}$/.test(product) ||
             mac === BROADCAST ||
+            mac === HUB ||
             mac === "000000000000" ||
             name[0] === 0
           ) {
@@ -357,7 +398,9 @@ export class Hub {
     conn.macNum = macNumber(conn.macRaw);
     conn.name = name;
     conn.product = product;
-    conn.ip = 0x0a000000 | (this.nextIp++ & 0xffffff);
+    // Made up, 10.x.y.z: never the network's or broadcast address, nor the hub's.
+    do conn.ip = 0x0a000000 | (this.nextIp++ & 0xffffff);
+    while (conn.ip === HUB_IP || (conn.ip & 0xffffff) === 0 || (conn.ip & 0xffffff) === 0xffffff);
     // A stock server keeps both and warns; the newer login is the one that's reachable.
     this.users.set(mac, conn);
     // Relay sockets that came first (PPSSPP may open them while its login is still on the way).
@@ -381,6 +424,8 @@ export class Hub {
       group = { key, game, name, text, bssid: groupBssid(key), members: new Set() };
       this.groups.set(key, group);
     }
+    // The hub first, as if it was there before anyone; it never leaves.
+    if (group.text === HUB_GROUP) this.queue(conn, connectPacket(HUB_NAME, HUB_MAC, HUB_IP));
     for (const peer of group.members) {
       this.queue(peer, connectPacket(conn.name!, conn.macRaw!, conn.ip));
       this.queue(conn, connectPacket(peer.name!, peer.macRaw!, peer.ip));
@@ -491,6 +536,8 @@ export class Hub {
     if (conn.closed) return;
     conn.connectAt ??= this.now();
     const left = PTP_CONNECT_LIMIT_MS - (this.now() - conn.connectAt);
+    // The hub takes no PTP: nothing to wait for.
+    if (conn.dmac === HUB) return this.kick(conn, "no listener");
     const listener = this.listeners.get(`${conn.dmac}:${conn.dport}`);
     if (!listener) {
       // Like the stock relay: wait for the listener, up to the limit.
@@ -543,30 +590,126 @@ export class Hub {
       const payload = buf.subarray(at + PDP_HEADER, at + PDP_HEADER + size);
       at += PDP_HEADER + size;
       this.totals.pdpIn++;
-      const ghost = this.options.interest ? readGhost(payload) : undefined;
-      if (ghost) conn.ghost = ghost;
+      const kind = ghostKind(payload);
+      // Where it is matters only to interest.
+      const ghost =
+        this.options.interest && (kind === V1 || kind === STATE) ? readGhost(payload) : undefined;
+      if (kind !== OPAQUE) this.heard(conn, payload, kind, ghost);
       if (dmac === BROADCAST_NUMBER) {
         this.totals.pdpBroadcasts++;
+        this.fanOut(conn, dport, payload, kind, ghost);
+      } else if (dmac === HUB_NUMBER) {
+        // A released disc's broadcast sends the hub a copy too: the others have theirs.
+        if (kind === V1) continue;
         const group = this.users.get(conn.mac!)?.group;
-        if (!group) continue;
-        for (const member of group.members) {
-          if (member.macNum === conn.macNum) continue;
-          const target = this.pdps.get(member.macNum)?.get(dport);
-          if (target) this.deliver(conn, target, payload, ghost);
-        }
+        if (group?.text !== HUB_GROUP) continue;
+        this.totals.pdpHub++;
+        this.fanOut(conn, dport, payload, kind, ghost);
       } else {
         const target = this.pdps.get(dmac)?.get(dport);
-        if (target) this.deliver(conn, target, payload, ghost);
+        if (target) this.route(conn, target, payload, kind, ghost);
       }
     }
     conn.inbuf = at === buf.length ? EMPTY : buf.subarray(at);
   }
 
-  private deliver(from: Conn, to: Conn, payload: Uint8Array, ghost: Ghost | undefined): void {
-    if (ghost && to.ghost && !this.interested(from, to, ghost)) {
-      this.totals.pdpSkipped++;
-      return;
+  /** What a PDP socket's ghost packet says of it: its version, place and identity. */
+  private heard(conn: Conn, payload: Uint8Array, kind: Kind, ghost: Ghost | undefined): void {
+    conn.version = kind === V1 ? 1 : 2;
+    if (ghost) conn.ghost = ghost;
+    if (kind === V1) {
+      if (conn.identity && sameV1Name(payload, conn.identity)) return;
+      conn.identity = v1ToIdentity(payload);
+      conn.identityGen++;
+    } else if (kind === IDENTITY) {
+      const old = conn.identity;
+      if (old && old.every((b, k) => b === payload[k])) return;
+      conn.identity = payload.slice();
+      conn.identityGen++;
     }
+  }
+
+  /** To everyone else in the sender's group with the port open. */
+  private fanOut(
+    conn: Conn,
+    dport: number,
+    payload: Uint8Array,
+    kind: Kind,
+    ghost: Ghost | undefined,
+  ): void {
+    const group = this.users.get(conn.mac!)?.group;
+    if (!group) return;
+    for (const member of group.members) {
+      if (member.macNum === conn.macNum) continue;
+      const target = this.pdps.get(member.macNum)?.get(dport);
+      if (target) this.route(conn, target, payload, kind, ghost);
+    }
+  }
+
+  /**
+   * One datagram to one PDP socket: in the version it speaks (as sent if it
+   * hasn't said), as interest allows, with the sender's identity when due.
+   */
+  private route(
+    from: Conn,
+    to: Conn,
+    payload: Uint8Array,
+    kind: Kind,
+    ghost: Ghost | undefined,
+  ): void {
+    if (kind === OPAQUE) return this.deliver(from, to, payload);
+    if (kind === IDENTITY) {
+      // A v1 disc reads names from the state packets it's sent.
+      if (to.version === 1 || this.capped(from, to) || !this.identityDue(from, to)) {
+        this.totals.pdpSkipped++;
+        return;
+      }
+      return this.deliver(from, to, payload);
+    }
+    if (this.options.interest && to.ghost && !this.interested(from, to, ghost!)) {
+      this.totals.pdpSkipped++;
+    } else if (kind === V1 && to.version === 2) {
+      this.deliver(from, to, v1ToState(payload));
+    } else if (kind === STATE && to.version === 1) {
+      this.deliver(from, to, stateToV1(payload, from.identity));
+    } else {
+      this.deliver(from, to, payload);
+    }
+    // A v1 sender's identity, made from its name, goes with its state.
+    if (kind === V1 && to.version === 2 && !this.capped(from, to) && this.identityDue(from, to))
+      this.deliver(from, to, from.identity!);
+  }
+
+  /** Whether `to` should be given `from`'s identity now; if so, it's noted as given. */
+  private identityDue(from: Conn, to: Conn): boolean {
+    const now = this.now();
+    to.identities ??= new WeakMap();
+    const last = to.identities.get(from);
+    if (!last) {
+      to.identities.set(from, { at: now, gen: from.identityGen });
+      return true;
+    }
+    if (last.gen === from.identityGen && now - last.at < IDENTITY_EVERY_MS) return false;
+    last.at = now;
+    last.gen = from.identityGen;
+    return true;
+  }
+
+  /** Whether `from` is past `to`'s interest cap: in its place, but not among its nearest `max`. */
+  private capped(from: Conn, to: Conn): boolean {
+    const interest = this.options.interest;
+    const mine = to.ghost;
+    const theirs = from.ghost;
+    if (interest?.max === undefined || !mine || !theirs) return false;
+    if (theirs.stage !== mine.stage || !theirs.inVillage || !mine.inVillage) return false;
+    const now = this.now();
+    if (now - to.radiusAt >= RADIUS_MS) this.radius(to, interest, now);
+    const dx = theirs.x - mine.x;
+    const dz = theirs.z - mine.z;
+    return dx * dx + dz * dz > to.max2;
+  }
+
+  private deliver(from: Conn, to: Conn, payload: Uint8Array): void {
     if (to.closed) return;
     this.totals.pdpDelivered++;
     // The receiver's header (who sent it, from which port) and the payload,
@@ -592,10 +735,12 @@ export class Hub {
     const interest = this.options.interest!;
     const now = this.now();
     const mine = to.ghost!;
+    // Another place, or leaving the village: always through, so the change is heard.
     if (ghost.stage !== mine.stage || !ghost.inVillage || !mine.inVillage) return true;
-    if (now - to.radiusAt >= RADIUS_MS) this.radius(to, interest.nearest, now);
+    if (now - to.radiusAt >= RADIUS_MS) this.radius(to, interest, now);
     const dx = ghost.x - mine.x;
     const dz = ghost.z - mine.z;
+    if (dx * dx + dz * dz > to.max2) return false;
     const sig = ghostSignature(ghost);
     to.sentAt ??= new Map();
     const last = to.sentAt.get(from);
@@ -611,8 +756,11 @@ export class Hub {
     return false;
   }
 
-  /** The squared distance to `to`'s nearest-th peer in its place (Infinity if fewer). */
-  private radius(to: Conn, nearest: number, now: number): void {
+  /**
+   * The squared distances to `to`'s nearest-th and max-th peers in its place
+   * (Infinity if fewer).
+   */
+  private radius(to: Conn, { nearest, max }: InterestOptions, now: number): void {
     to.radiusAt = now;
     const mine = to.ghost!;
     const group = this.users.get(to.mac!)?.group;
@@ -627,12 +775,12 @@ export class Hub {
         d.push(dx * dx + dz * dz);
       }
     }
-    if (d.length <= nearest) {
-      to.radius2 = Infinity;
-      return;
-    }
+    to.radius2 = Infinity;
+    to.max2 = Infinity;
+    if (d.length <= nearest && (max === undefined || d.length <= max)) return;
     d.sort((a, b) => a - b);
-    to.radius2 = d[nearest - 1];
+    if (nearest > 0 && d.length > nearest) to.radius2 = d[nearest - 1];
+    if (max !== undefined && max > 0 && d.length > max) to.max2 = d[max - 1];
   }
 
   // Sending.

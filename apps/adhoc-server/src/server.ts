@@ -20,6 +20,8 @@
  *   FLUSH_MS          batch what a connection is sent for this many ms (default 10; 0: each at once)
  *   INTEREST_NEAREST  village ghost interest: full rate from the nearest N peers (default 0: off)
  *   INTEREST_FAR_MS   ... and a packet every this many ms from the others (default 500)
+ *   INTEREST_MAX      ... and nothing from those past the nearest N in the same place (default 0: no cap;
+ *                     set alone, the nearest N get every packet)
  *   MAX_CONNS         connections in all (default 4000)
  *   MAX_PER_IP        connections from one address (default 256)
  *   MAX_PER_MAC       relay sockets of one player (default 20)
@@ -161,7 +163,8 @@ export async function startServer(options: ServerOptions): Promise<Server> {
 
 function fromEnv(): ServerOptions {
   const env = process.env;
-  const nearest = Number(env.INTEREST_NEAREST ?? 0);
+  const max = Number(env.INTEREST_MAX ?? 0);
+  const nearest = Number(env.INTEREST_NEAREST ?? 0) || max;
   return {
     host: env.HOST ?? "::",
     ctlPort: Number(env.CTL_PORT ?? 27312),
@@ -177,7 +180,14 @@ function fromEnv(): ServerOptions {
       perIp: Number(env.MAX_PER_IP ?? DEFAULT_LIMITS.perIp),
       perMac: Number(env.MAX_PER_MAC ?? DEFAULT_LIMITS.perMac),
     },
-    interest: nearest > 0 ? { nearest, farEveryMs: Number(env.INTEREST_FAR_MS ?? 500) } : undefined,
+    interest:
+      nearest > 0
+        ? {
+            nearest,
+            farEveryMs: Number(env.INTEREST_FAR_MS ?? 500),
+            max: max > 0 ? max : undefined,
+          }
+        : undefined,
   };
 }
 

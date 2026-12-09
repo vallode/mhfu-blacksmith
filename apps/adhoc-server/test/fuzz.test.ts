@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Hub, type Link } from "../src/hub.js";
-import { ghostPacket } from "../src/ghost.js";
+import { ghostPacket, identityPacket, statePacket } from "../src/ghost.js";
+import { HUB_MAC } from "../src/protocol.js";
 
 /** A small seeded PRNG (mulberry32): a failing run replays from its seed. */
 function rng(seed: number) {
@@ -50,7 +51,7 @@ function rig() {
       return id;
     },
     clearTimer: (h) => void timers.delete(h as number),
-    interest: { nearest: 2, farEveryMs: 500 },
+    interest: { nearest: 2, farEveryMs: 500, max: 3 },
   });
   const inside = hub as unknown as Record<string, Map<unknown, unknown> | Set<unknown>>;
   return {
@@ -178,6 +179,13 @@ function corpus(r: Rng): Uint8Array[] {
         ghostPacket(r.int(1000), 1, 2, r.next() * 50, r.next() * 50),
       ),
     );
+    // v2: state and identity to the hub, and a v1 packet to it (a broadcast's copy).
+    out.push(
+      pdp(HUB_MAC, 20100, statePacket(r.int(1000), 1, r.int(4), r.next() * 50, r.next() * 50)),
+    );
+    out.push(pdp(HUB_MAC, 20100, identityPacket(`P${n}`, r.bytes(72))));
+    out.push(pdp(HUB_MAC, 20100, ghostPacket(r.int(1000), 1, 2, r.next() * 50, r.next() * 50)));
+    out.push(pdp(other, 20100, statePacket(r.int(1000), 1, 2, r.next() * 50, r.next() * 50)));
     out.push(ptp(r.bytes(r.int(60))));
   }
   out.push(Uint8Array.of(0), Uint8Array.of(3), Uint8Array.of(4), Uint8Array.of(7, ...r.bytes(64)));
@@ -324,6 +332,19 @@ test("fuzz: well-formed play in random order and with random drops leaves nothin
                     20100,
                     ghostPacket(r.int(1000), 1, r.int(4), r.next() * 50, r.next() * 50),
                   ),
+                  pdp(
+                    r.pick([HUB_MAC, mac(q.n)]),
+                    20100,
+                    ghostPacket(r.int(1000), 1, r.int(4), r.next() * 50, r.next() * 50),
+                  ),
+                  pdp(
+                    HUB_MAC,
+                    20100 + r.int(2),
+                    statePacket(r.int(1000), r.int(2), r.int(4), r.next() * 50, r.next() * 50, {
+                      inVillage: r.next() < 0.9,
+                    }),
+                  ),
+                  pdp(HUB_MAC, 20100, identityPacket(`P${r.int(3)}`)),
                   ptp(r.bytes(r.int(80))),
                 ]),
               );
