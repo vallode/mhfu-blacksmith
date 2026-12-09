@@ -209,7 +209,8 @@ Fly, Arrowana Bait, Tuna Bait, Firefly, Worm, Cricket; never a Frog); □ with
 a tool selected works as before. Holding ○ (or □ for a tool) keeps the hunter
 gathering until the point runs out or the last tool breaks, a broken stack
 followed by the next best. Hand gathers repeat without the hunter getting
-up in between. Points with unlimited gathers don't repeat. It's blob code
+up in between, and points that never run out (Stone, Worm) keep giving
+while the button is held. It's blob code
 (`blob/gather.c`) with calls of the START menu's hook, so it goes in with the
 START menu entry; with a Guild perks kit and no tool carried, ○ uses the kit.
 A carve in reach comes first, as in the game: there ○ carves, and a held

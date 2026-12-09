@@ -72,9 +72,15 @@ function gathering({ carveTest = true } = {}) {
     used.push({ mode: arg(1), item: slotItem(cpu.u16(HUNTER + 0x648)) });
     return 7;
   });
+  /** Where the finder says the point is: the first node's place unless moved. */
+  let pointAt: [number, number, number] | null = null;
   cpu.native.set(FINDER, () => {
     if (point < 0) return 0xffff;
     cpu.setU16(arg(1), point);
+    const [x, y, z] = pointAt ?? [cpu.u32(NODES), cpu.u32(NODES + 4), cpu.u32(NODES + 8)];
+    cpu.setU32(arg(2), x);
+    cpu.setU32(arg(2) + 4, y);
+    cpu.setU32(arg(2) + 8, z);
     return 1;
   });
   let zone = 0;
@@ -126,6 +132,8 @@ function gathering({ carveTest = true } = {}) {
     zone: (kind: number) => (zone = kind),
     rewards: () => cpu.call(hooks.stubs[2]!, [0]),
     at: (kind: number) => (point = kind),
+    /** The finder's point somewhere no node is. */
+    elsewhere: () => (pointAt = [0x42000000, 0, 0]),
     block: () => (blocked = 1),
     /** A carve of `kind` in reach, or none. */
     carve: (kind = 0xffff) => (carve = kind),
@@ -413,4 +421,41 @@ test("a broken stack is followed by the next best tool, until none is left", () 
   const kit = swung(81, [], []);
   assert.equal(timer(kit), 60, "a kit's tool was never in the pouch");
   assert.equal(kit.cpu.u16(HUNTER + 0x694), 0x91);
+});
+
+/** A gather at a point whose count stays `count` (0xFF never runs out). */
+function unending(
+  action: 71 | 81,
+  count: number,
+  { kind = action === 71 ? KIND.hand : KIND.mine, found = true, listed = true, moved = false } = {},
+) {
+  const motion = action === 71 ? 0x195 : 0x19f;
+  const g = gathering();
+  g.node(count);
+  if (!listed) g.cpu.native.set(NODES_FN, () => 0);
+  g.frame();
+  if (found) g.at(kind);
+  if (moved) g.elsewhere();
+  g.cpu.setU8(HUNTER + 0x299, action);
+  g.cpu.setU16(HUNTER + 0x694, 0x91);
+  g.pouch([0x91, 2]);
+  given(g, motion);
+  run(g, action === 71 ? CIRCLE : SQUARE);
+  return g;
+}
+
+test("a held gather repeats at a point that never runs out", () => {
+  assert.equal(timer(unending(71, 0xff)), 60, "by hand");
+  assert.equal(timer(unending(81, 0xff)), 60, "mining");
+  assert.equal(timer(unending(71, 0x100)), 60, "any count past 0xFF");
+});
+
+test("a gather that took nothing repeats only at a point that never runs out", () => {
+  assert.equal(timer(unending(71, 0)), 0, "a dry point");
+  assert.equal(timer(unending(71, 0xfe)), 0, "a point that didn't drop");
+  assert.equal(timer(unending(71, 0xff, { found: false })), 0, "no point stood in");
+  assert.equal(timer(unending(71, 0xff, { kind: KIND.bug })), 0, "another kind of point");
+  assert.equal(timer(unending(81, 0xff, { kind: KIND.hand })), 0, "a hand point for a mine");
+  assert.equal(timer(unending(71, 0xff, { moved: true })), 0, "not one of the area's points");
+  assert.equal(timer(unending(71, 0xff, { listed: false })), 0, "no area list yet");
 });
