@@ -7,7 +7,16 @@ import { PERKS_NPC, perksObjects } from "../src/patches/perks.js";
 import { poogieObjects } from "../src/patches/poogie-luck.js";
 import { HUD, SAVE, bootBlob } from "./game.js";
 import { saved } from "./save-data.js";
-import { CHART, REGION_OF, pactPerk, pathTo, perkIndex, route, step } from "./perks-route.js";
+import {
+  CHART,
+  REGION_OF,
+  pactPerk,
+  pathTo,
+  perkIndex,
+  route,
+  step,
+  unchartedPerk,
+} from "./perks-route.js";
 
 const PAD_READ = 0x0890e120;
 const CTRL = 0x09fff000;
@@ -112,12 +121,17 @@ const POOGIE_PERK_NAMES = [
   "Poogie's Devotion",
 ];
 const POOGIE_OWNED = BONDED + 4;
+/** The uncharted perks found and owned: a bit each, past UNCHARTED_FIRST (blob/rf.h). */
+const UNCHARTED_FOUND = saved("uncharted_found");
+const UNCHARTED_OWNED = saved("uncharted_perks");
 /** The tree's perks by name, in their order (`blob/perks-chart.h`). */
 const NAMES = [
   ...readFileSync(new URL("../blob/perks-chart.h", import.meta.url), "utf8").matchAll(
     /^ {4}\{"([^"]+)"/gm,
   ),
 ].map((m) => m[1]!);
+/** The uncharted perks, out at sea, in their bits' order. */
+const UNCHARTED = NAMES.filter((_, q) => unchartedPerk(q));
 const at = (name: string) => {
   const k = NAMES.indexOf(name);
   assert.ok(k > 0, name);
@@ -153,12 +167,15 @@ function hall({
   poogie = false,
   pact = false,
   fog = false,
+  tools = false,
 } = {}) {
   const g = bootBlob({
     objects: [...perksObjects(), ...(poogie ? poogieObjects() : [])],
     externs: {
       ...EXTERNS,
       rf_perks_board: board ? 2 : 1,
+      // The Field Pouch's code found (the uncharted perks' stacks), its item table not.
+      rf_perks_tools_pouch: tools ? 1 : 0,
       rf_perks_felyne: felyne ? 1 : 0,
       ...(poogie ? POOGIE_EXTERNS : {}),
       // randomfu's Hunter's Pact, linked: its init (a stub here) shows the Pact island.
@@ -303,6 +320,11 @@ function hall({
         cpu.setU8(POOGIE_OWNED, cpu.u8(POOGIE_OWNED) | (1 << pen));
         continue;
       }
+      const sea = UNCHARTED.indexOf(n);
+      if (sea >= 0) {
+        cpu.setU8(UNCHARTED_OWNED, cpu.u8(UNCHARTED_OWNED) | (1 << sea));
+        continue;
+      }
       const k = at(n);
       cpu.setU32(PERKS + (k >> 5) * 4, cpu.u32(PERKS + (k >> 5) * 4) | (1 << (k & 31)));
     }
@@ -310,6 +332,8 @@ function hall({
   const owns = (name: string) => {
     const pen = POOGIE_PERK_NAMES.indexOf(name);
     if (pen >= 0) return ((cpu.u8(POOGIE_OWNED) >> pen) & 1) === 1;
+    const sea = UNCHARTED.indexOf(name);
+    if (sea >= 0) return ((cpu.u8(UNCHARTED_OWNED) >> sea) & 1) === 1;
     return ((cpu.u32(PERKS + (at(name) >> 5) * 4) >>> (at(name) & 31)) & 1) === 1;
   };
 
@@ -777,6 +801,132 @@ test("the stick moves the cursor freely; let go, it snaps to a perk near it", ()
   assert.equal(h.chosen(), g.chosen(), "a D-pad jump with the stick nudged");
 });
 
+test("uncharted perks: unseen at sea until the stick's cursor passes over one, found for good", () => {
+  assert.deepEqual(UNCHARTED, ["Message in a Bottle", "Smuggler's Cache"]);
+  const h = hall({ points: 100000, tools: true });
+  h.open();
+  h.press(CROSS);
+  const bottle = CHART[perkIndex("Message in a Bottle")]!;
+  // Its seal's icon, a Mega Demondrug's (item 16), no other perk's.
+  const drawn = (g: typeof h) => g.icons.some((i) => i[0] === 16);
+  // Up from the Guild Hall at full stick, 6 pixels a frame, to the bottle's row (-160), and let
+  // go: nothing found, nothing drawn there.
+  h.tilt(128, 0);
+  for (let k = 0; k < 27; k++) h.frame();
+  h.tilt();
+  for (let k = 0; k < 20; k++) h.frame();
+  assert.equal(h.cpu.u8(UNCHARTED_FOUND), 0, "not found");
+  assert.notEqual(h.chosen(), bottle.name);
+  assert.ok(!drawn(h), "nothing drawn there");
+  // Left along its row: the cursor passes over it, which finds it, with a sound, chosen.
+  const before = h.sounds.length;
+  h.tilt(0, 128);
+  let frames = 0;
+  while (h.cpu.u8(UNCHARTED_FOUND) === 0 && frames < 40) (h.frame(), frames++);
+  assert.equal(h.cpu.u8(UNCHARTED_FOUND), 1, "found");
+  assert.ok(frames > 15 && frames < 30, `on the way: ${frames} frames`);
+  assert.equal(h.sounds.length, before + 1, "one sound");
+  assert.equal(h.chosen(), bottle.name);
+  // Let go: the cursor glides back onto it; it's for sale like any other perk.
+  h.tilt();
+  for (let k = 0; k < 20; k++) h.frame();
+  assert.equal(h.chosen(), bottle.name);
+  assert.ok(drawn(h), "its seal drawn now");
+  assert.ok(
+    h.shown().some((l) => l.includes("Buy")),
+    "Buy on the panel",
+  );
+  h.press(CROSS);
+  assert.equal(h.points(), 100000 - 20000);
+  assert.ok(h.perks().includes(bottle.name), "owned");
+  assert.equal(h.cpu.u8(UNCHARTED_OWNED), 1, "by its own bit");
+  assert.equal(h.cpu.u8(UNCHARTED_FOUND), 1, "still found");
+
+  // Another time, it's there from the start, and the D-pad goes to it like any other perk.
+  const again = hall();
+  again.cpu.setU8(UNCHARTED_FOUND, 1);
+  again.open();
+  again.press(CROSS);
+  for (let k = 0; k < 12 && again.chosen() !== bottle.name; k++) again.press(k % 2 ? LEFT : UP);
+  assert.equal(again.chosen(), bottle.name, "the D-pad reaches it");
+  for (let k = 0; k < 30; k++) again.frame();
+  assert.ok(drawn(again), "its seal drawn");
+});
+
+test("uncharted perks: found, they're in no island, so the D-pad still goes off the coast", () => {
+  const found = () => {
+    const h = hall();
+    h.cpu.setU8(UNCHARTED_FOUND, 3);
+    h.open();
+    h.press(CROSS);
+    return h;
+  };
+  // Each of these had the cache that way in the Guild Hall's region, across the chart; the D-pad
+  // goes on to the next island as it would without it.
+  for (const [from, button, dx, dy] of [
+    ["Careful Hand", RIGHT, 1, 0],
+    ["Field Sharpening", RIGHT, 1, 0],
+    ["Guild Insurance", DOWN, 0, 1],
+  ] as const) {
+    const h = found();
+    goTo(h, from);
+    h.press(button);
+    const want = CHART[step(perkIndex(from), dx, dy)]!.name;
+    assert.ok(!UNCHARTED.includes(want), `${from}: the mirror's own pick`);
+    assert.equal(h.chosen(), want, `${from}, then ${button}`);
+  }
+  // Off the coast, the bottle is an islet of its own, the nearest that way from Pack Mule.
+  const g = found();
+  goTo(g, "Pack Mule");
+  g.press(UP);
+  assert.equal(g.chosen(), "Message in a Bottle");
+  // The island list's rows count each island's perks only.
+  const h = found();
+  const before = islands(h);
+  h.own(...UNCHARTED);
+  assert.deepEqual(islands(h), before, "owning them doesn't change it");
+});
+
+test("uncharted perks: a cursor that passes just outside one's seal doesn't find it", () => {
+  const h = hall();
+  h.open();
+  h.press(CROSS);
+  // Left 19 frames, 6 pixels each, to x -114, then up past the bottle (-130, -160): 16 pixels
+  // from it, past its seal's 15.
+  h.tilt(0, 128);
+  for (let k = 0; k < 19; k++) h.frame();
+  h.tilt(128, 0);
+  for (let k = 0; k < 40; k++) h.frame();
+  assert.equal(h.cpu.u8(UNCHARTED_FOUND), 0, "missed");
+  // Back down to its row, still held, and a frame left: found.
+  h.tilt(128, 255);
+  for (let k = 0; k < 13; k++) h.frame();
+  assert.equal(h.cpu.u8(UNCHARTED_FOUND), 0, "missed again");
+  h.tilt(0, 128);
+  for (let k = 0; k < 2; k++) h.frame();
+  assert.equal(h.cpu.u8(UNCHARTED_FOUND), 1, "found");
+});
+
+test("uncharted perks: a fast cursor zoomed out doesn't skip one it passes over", () => {
+  const h = hall();
+  h.open();
+  h.press(CROSS);
+  const cache = CHART[perkIndex("Smuggler's Cache")]!;
+  // An eighth: 48 pixels a frame across, 41 down, from the Guild Hall straight at the cache. The
+  // cursor's place each frame is 41 and 22 pixels from it either side, out of its seal (30
+  // across); the line between them passes over it.
+  for (const step of [L, L, L]) h.press(step);
+  for (let k = 0; k < 12; k++) h.frame();
+  h.tilt(255, 246);
+  let frames = 0;
+  while (h.cpu.u8(UNCHARTED_FOUND) === 0 && frames < 30) (h.frame(), frames++);
+  assert.equal(h.cpu.u8(UNCHARTED_FOUND), 2, "found, its bit the second");
+  assert.equal(frames, 16, "between the 15th frame's place and the 16th's");
+  h.tilt();
+  for (let k = 0; k < 30; k++) h.frame();
+  assert.equal(h.chosen(), cache.name, "and the cursor glides back onto it");
+});
+
 test("the D-pad keeps to a region; past its last perk that way, off the coast, to the next", () => {
   const h = hall();
   h.open();
@@ -786,7 +936,8 @@ test("the D-pad keeps to a region; past its last perk that way, off the coast, t
   h.press(UP);
   assert.equal(h.chosen(), "Bestiary", "off the Guild Hall's island, north");
   assert.notEqual(REGION_OF[perkIndex("Bestiary")], REGION_OF[perkIndex("Guild Provisions")]);
-  // Every perk is in reach of the D-pad from the Guild Hall, the pact's with Hunter's Pact.
+  // Every perk is in reach of the D-pad from the Guild Hall, the pact's with Hunter's Pact, but
+  // the uncharted ones out at sea, which only the stick finds.
   const seen = new Set([0]);
   const queue = [0];
   while (queue.length) {
@@ -802,7 +953,7 @@ test("the D-pad keeps to a region; past its last perk that way, off the coast, t
     }
   }
   const missed = CHART.filter((_, q) => !seen.has(q)).map((p) => p.name);
-  assert.deepEqual(missed, [], "every perk reached");
+  assert.deepEqual(missed, UNCHARTED, "every perk reached but the uncharted");
 });
 
 test("SELECT lists the islands; ○ or × goes to one's first perk, back closes the list", () => {

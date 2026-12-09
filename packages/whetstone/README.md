@@ -255,6 +255,7 @@ was found in the game files for it. The pages, and the sections on them:
 - [Guild perks](docs/guild-perks.md): Second Comrade
 - [The starter perks](docs/guild-perks-starter.md)
 - [The Apothecary](docs/guild-perks-apothecary.md)
+- [Uncharted perks](docs/guild-perks-uncharted.md)
 - [Poogie's luck](docs/poogie.md): Poogie's Pen
 - [Smithy](docs/smithy.md): Improve pips; Weapon tree; New gear; Weapon names
 - [Items and the farm](docs/items.md): Harvest all; Bulk combine; Item sets; Easier gathering; Rare item sound; Favorite equipment; Quick equipment change
