@@ -686,13 +686,19 @@ static void apply_kitchen_night_lighting(u8 *lgt) {
 }
 
 static void apply_house_night_lighting(u8 *lgt) {
-  /* Dim indoor ambient so the House is lit primarily by the hearth fire & dresser candles. */
+  /*
+   * The hearth and the candles take lights 0, 1 and 3 on a character
+   * (`emit_light`), which leaves light 2 and the three ambient terms to keep
+   * a hunter asleep across the room from them visible: a soft light from
+   * above, and a little warm ambient.
+   */
+  write_rgb(lgt, 0x26, 0.0f, -1.0f, 0.2f);
   write_rgb(lgt, 0x32, 0.16f, 0.15f, 0.20f);
   write_rgb(lgt, 0x3e, 0.06f, 0.06f, 0.10f);
-  write_rgb(lgt, 0x4a, 0.06f, 0.06f, 0.09f);
-  write_rgb(lgt, 0x56, 0.02f, 0.02f, 0.04f);
-  write_rgb(lgt, 0x62, 0.02f, 0.02f, 0.04f);
-  write_rgb(lgt, 0x6e, 0.02f, 0.02f, 0.04f);
+  write_rgb(lgt, 0x4a, 0.62f, 0.52f, 0.54f);
+  write_rgb(lgt, 0x56, 0.14f, 0.12f, 0.13f);
+  write_rgb(lgt, 0x62, 0.12f, 0.10f, 0.11f);
+  write_rgb(lgt, 0x6e, 0.12f, 0.10f, 0.11f);
 }
 
 /*
