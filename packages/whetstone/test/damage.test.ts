@@ -219,7 +219,7 @@ function quest(mode: number, light = 0, size?: number) {
   /** With ratio.c: camera.c's factor on the aspect, as it passes it. */
   const ratio = (factor: number) => {
     cpu.f[12] = factor;
-    cpu.call(blob.symbols.get("rf_ratio_set")!, []);
+    cpu.call(g.symbol("rf_ratio_set"), []);
   };
   return { cpu, hit, frame, prints, ratio };
 }
