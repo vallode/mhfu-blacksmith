@@ -70,6 +70,8 @@ export const EXTERNS = {
   rf_hud_sprites: 0x089391a8,
   rf_reward_confirm: 0x4000,
   rf_pact_test: 1,
+  rf_pact_dry: 1,
+  rf_pact_dry_site: 20,
   rf_pact_perks: 0x08a70000,
   rf_pact_hunt: 2,
   rf_pact_stage_manager: 0x08a4f060,
@@ -550,6 +552,43 @@ export function quest(
       cpu.setU32(EXTERNS.rf_pact_stage_lists + 2 * 8 - 4, areas);
       cpu.setU32(EXTERNS.rf_pact_stage_lists + 2 * 8, stages);
       for (let k = 0; k < areas; k++) cpu.setU16(stages + k * 2, CAMP + k);
+    },
+    /**
+     * The game's item use looking at the pouch slot in hand (hook 8, the site Dry's call has):
+     * what the blob answered with, or null where it left the game's own call to run.
+     */
+    useSlot: (slot: number) => {
+      const m = 0x09b20000;
+      cpu.write(m, Buffer.alloc(0x38));
+      cpu.setU32(m + 4, slot);
+      cpu.setU32(m + 24, EXTERNS.rf_pact_dry_site);
+      cpu.call(blob.symbols.get("rf_hook8")!, [m]);
+      if (!cpu.u32(m + 32)) return null;
+      const at = cpu.u32(m + 36);
+      return { item: cpu.u16(at), count: cpu.u16(at + 2) };
+    },
+    /**
+     * The item icon routine's entry hook (hook 12) for an icon at (x, y), w by h: the fills it makes
+     * as [x, y, w, h, r, g, b, alpha], and the HUD layer after (the game's own again).
+     */
+    iconHook: (item: number, x: number, y: number, w: number, h: number) => {
+      const regs = 0x09b21000;
+      cpu.load(regs, [HUD, item, x, y, 0, 0, w, h, 0, 0]);
+      fills = [];
+      cpu.setU8(PRINTER + 0x12f, 5);
+      cpu.call(blob.symbols.get("rf_hook12")!, [regs]);
+      cpu.setU8(PRINTER + 0x12f, 1);
+      return { fills: fills.map((f) => f.slice(0, 8)), layer: cpu.u8(HUD + 0x534) };
+    },
+    /**
+     * The hunter's health change (hook 13) of `delta` on `hunter` (the quest's own by default):
+     * the change the game goes on with.
+     */
+    healHook: (delta: number, hunter = HUNTER) => {
+      const regs = 0x09b22000;
+      cpu.load(regs, [hunter, delta >>> 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+      cpu.call(blob.symbols.get("rf_hook13")!, [regs]);
+      return (cpu.u32(regs + 4) << 16) >> 16;
     },
     /** Marks the game as online (1) or offline (0) for the next quest. */
     setOnline: (on: boolean) => cpu.setU32(0x09100100, on ? 1 : 0),

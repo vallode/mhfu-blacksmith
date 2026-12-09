@@ -565,6 +565,7 @@ export function applyMods(
     addStandalone("middle");
     // A randomizer's own blob features (`LoaderFeature`), linked with these.
     const parts: LoaderPart[] = [];
+    let pactPart: LoaderPart | undefined;
     // Online play (`src/patches/online.ts`), on every disc: both parts or
     // neither, and only with the START menu entry (`optional`), whose row
     // turns the village's on.
@@ -586,7 +587,10 @@ export function applyMods(
     ].filter(isOn)) {
       const part = addFeature(feature, objects);
       if (part) {
-        if (feature === pact) pactIn = true;
+        if (feature === pact) {
+          pactIn = true;
+          pactPart = part;
+        }
         parts.push(part);
       }
     }
@@ -972,6 +976,7 @@ export function applyMods(
         const entryHooks = [
           ...(withRatio ? ratio!.hooks : []),
           ...standalone.flatMap((part) => part.entryHooks ?? []),
+          ...(pactPart?.entryHooks ?? []),
         ];
         const hit = standalone.find((part) => part.hit)?.hit;
         // The START menus' calls, then the HUD's that the screen ratio pins it by,
