@@ -50,17 +50,18 @@ reports as "<title>: not applied (why)" (`notApplied`, `src/report.ts`).
    window switches it, `replacedBy`, `prepare` returning a `LoaderPart` with
    `objects`, `externs`, `calls` and `report`).
 5. `src/mods.ts`: import it, add it to a group of `MENU_FEATURES` (link and
-   report order), and an `addCalls(<feature>)` in the list after
-   `const addCalls` (call order, a different list; a call's `site` extern
-   gets its number from where it lands there).
+   report order), and give it a place in `CALL_ORDER` (the order of hook 8's
+   calls, a different list: a call's number, which a `site` extern gets, is
+   its place there). A feature with calls and no place throws;
+   `test/call-sites.test.ts` checks every menu feature has one.
 6. A field it keeps across saves goes at the end of `struct rf_save_data`
    (`blob/rf.h`).
 
 **(b) A standalone blob feature** (no START menu needed; `lightSensitivity`:
 `src/patches/light-sensitivity.ts`, `blob/light-sensitivity.c`, an entry
 hook): as (a), but on whichever hook it needs, in `STANDALONE_FEATURES`
-(it goes in without the START menu entry), and with no `addCalls` unless it
-takes hook 8 calls too (`photoMode`). A new entry hook takes the next free
+(it goes in without the START menu entry), and with no place in `CALL_ORDER` unless
+it takes hook 8 calls too (`photoMode`). A new entry hook takes the next free
 `HOOK` number (`src/patches/game-hooks.ts`) and `RF_HOOK_*` define
 (`blob/rf.h`), and the blob defines `rf_hook<N>` (`docs/code-loader.md`,
 "Game hooks").
@@ -73,18 +74,19 @@ wrote (the comments there say so).
 
 ## Limits
 
-Each is fixed; past most of them something is dropped without a word.
+Each is fixed; past most of them something is dropped without a word. The
+tests count the calls in `blob/*.c` against the define.
 
-| Budget                             | Defined                                            | Past it                                                                  | Shown by                                                 |
-| ---------------------------------- | -------------------------------------------------- | ------------------------------------------------------------------------ | -------------------------------------------------------- |
-| Callbacks per `rf_on` hook         | `PER_HOOK` 48, `blob/runtime.c`                    | the callback is dropped; `RF_HOOK_MENU` had all 48 when this was written | `test/blob-link.test.ts` (counts `rf_on(` in `blob/*.c`) |
-| In-game settings                   | `MAX_SETTINGS` 36, `blob/menu.c`                   | `rf_add_setting` drops it                                                | `test/blob-link.test.ts`                                 |
-| START menu entries (third page)    | `MAX_ENTRIES` 7 a menu, `blob/menu.c`              | `rf_add_entry` drops it                                                  | nothing                                                  |
-| Monster boosters                   | `BOOSTERS` 4, `blob/monsters.c`                    | `rf_add_booster` drops it (elite, aggression, pact use 3)                | nothing                                                  |
-| Hook numbers in the blob header    | `MAX_HOOKS` 16, `src/blob/link.ts` (0–13 taken)    | `rf_hook16`+ isn't in the header; the stubs read past it                 | nothing                                                  |
-| Blob size                          | `BLOB_ROOM` 0x140000, `src/patches/code-loader.ts` | the loader goes in without the START menu entry, or not at all           | the log; `pnpm check:discs --fit`                        |
-| Loader code in the Guild Card cave | `freeCaveWords`, `src/patches/guild-card-space.ts` | the loader isn't applied                                                 | the log; `docs/code-loader.md`, "If the cave runs out"   |
-| Save data                          | `RF_SAVE_DATA_BYTES` 4216, `blob/rf.h`             | the blob doesn't compile (`_Static_assert`); add fields at the end only  | `pnpm --filter whetstone blob`                           |
+| Budget                             | Defined                                                            | Past it                                                                 | Shown by                                                      |
+| ---------------------------------- | ------------------------------------------------------------------ | ----------------------------------------------------------------------- | ------------------------------------------------------------- |
+| Callbacks per `rf_on` hook         | `PER_HOOK`, `blob/runtime.c`                                       | the callback is dropped                                                 | `test/blob-link.test.ts`                                      |
+| In-game settings                   | `MAX_SETTINGS`, `blob/menu.c`                                      | `rf_add_setting` drops it                                               | `test/blob-link.test.ts`                                      |
+| START menu entries (third page)    | `MAX_ENTRIES` a menu, `blob/menu.c`                                | `rf_add_entry` drops it                                                 | `test/blob-link.test.ts`                                      |
+| Monster boosters                   | `BOOSTERS`, `blob/monsters.c`                                      | `rf_add_booster` drops it                                               | `test/blob-link.test.ts` (randomfu's blob too)                |
+| Hook numbers in the blob header    | `MAX_HOOKS`, `src/blob/link.ts`, against `HOOK` in `game-hooks.ts` | `rf_hook<N>` past it isn't in the header; the stubs read past it        | nothing                                                       |
+| Blob size                          | `BLOB_ROOM`, `src/patches/code-loader.ts`                          | the loader goes in without the START menu entry, or not at all          | the log; `pnpm check:discs --fit` (`--all` for everything on) |
+| Loader code in the Guild Card cave | `freeCaveWords`, `src/patches/guild-card-space.ts`                 | the loader isn't applied                                                | the log; `docs/code-loader.md`, "If the cave runs out"        |
+| Save data                          | `RF_SAVE_DATA_BYTES`, `blob/rf.h`                                  | the blob doesn't compile (`_Static_assert`); add fields at the end only | `pnpm --filter whetstone blob`                                |
 
 ## Finding the code for an option
 
@@ -141,6 +143,9 @@ Helpers in `test/`:
   loader patch look for (`code-loader.test.ts`, `quest-end.test.ts`).
 - `pact-harness.ts`: the pact's blob on the CPU with a quest round it, also
   the editor's odds simulator.
+- `pact-helpers.ts`: what the split `pact*.test.ts` files share.
+- `real-discs.ts`: `realDisc(region)`, a local disc image or a reason to
+  skip, for the few tests that read one (CI has none).
 - `perks-externs.ts`: `PERKS_OFF`, every perk track's externs switched off;
   spread it first, then your track's.
 - `perks-route.ts`: the D-pad presses to a perk by name, from
@@ -162,12 +167,14 @@ Reading a failure from the CPU:
 
 ## Which check to run
 
-- `pnpm --filter whetstone typecheck` and `test` (one file while iterating).
+- `pnpm --filter whetstone typecheck`, `lint` and `test` (one file while
+  iterating).
 - After changing `blob/*.c` or `*.h`: `pnpm --filter whetstone blob`, then
   commit the objects; `blob:check` is what CI runs. A header change also
   needs `pnpm --filter randomfu blob`.
 - Discs: a refactor runs `pnpm check:discs`, a feature or fix
-  `pnpm check:discs --fit` (root `CLAUDE.md`, README "Tests").
+  `pnpm check:discs --fit` (root `CLAUDE.md`, README "Tests"). One run goes
+  at a time on the machine; another, from any worktree, waits for it.
 
 ## Releases
 
