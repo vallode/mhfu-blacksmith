@@ -258,14 +258,14 @@ the refused sound, and the hint says favorites aren't for sale. Take the star
 off to sell it.
 
 SELECT in Change Equipment and Sell Equipment opens a list in the game's own
-window: Sort, which asks how to sort as SELECT did, then All, Weapons, Armor and
-Favorites. A filter shows only those pieces, packed from the first cell in box
+window: Sort, which asks how to sort as SELECT did and is where the cursor
+starts (and what clears a filter), then Weapons, Armor and Favorites. A filter shows only those pieces, packed from the first cell in box
 order, with the game's own colours for what's worn and its own cursor and
 names; the d-pad moves through them and L and R turn their pages, which the
 page number counts (1/1 for a filter of one page). The filter
 shows under the hint in Sell and in the lower card's corner in Change
 Equipment, and it goes when the screen is left. A filter with nothing in it is
-refused, and one emptied (the last favorite unstarred) goes back to All.
+refused, and one emptied (the last favorite unstarred) goes back to showing everything.
 Arrange Equipment keeps SELECT for Sort, since it's about where pieces are.
 
 A favorite is a bit per box slot in Whetstone's save data (`favorites`), since

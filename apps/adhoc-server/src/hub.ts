@@ -800,6 +800,11 @@ export class Hub {
     };
   }
 
+  /** The running totals and connection count, without walking the connections: the dashboard's per-second read. */
+  summary() {
+    return { at: this.now(), connections: this.conns.size, totals: { ...this.totals } };
+  }
+
   stats() {
     const clients: Record<string, Counters & { name?: string; group?: string; conns: number }> = {};
     for (const conn of this.conns.values()) {

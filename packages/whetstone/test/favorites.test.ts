@@ -486,8 +486,8 @@ test("SELECT opens a list, and Weapons shows only the weapons, from the box's fi
   b.frame("change", SELECT);
   assert.deepEqual(b.runs.at(-1), 0, "the game doesn't get SELECT");
   assert.deepEqual(b.lists.at(-1), {
-    cursor: 1,
-    names: ["Sort", "~C05All~C00", "Weapons", "Armor", "Favorites"],
+    cursor: 0,
+    names: ["Sort", "Weapons", "Armor", "Favorites"],
   });
   b.frame("change", DOWN);
   b.frame("change", CROSS);
@@ -541,9 +541,8 @@ test("Sort in the list asks as SELECT did, of the whole box", () => {
   b.frame("change", DOWN);
   b.frame("change", CROSS); // Weapons
   b.frame("change", SELECT);
-  assert.equal(b.lists.at(-1)!.cursor, 2, "the list opens on the filter shown");
-  assert.equal(b.lists.at(-1)!.names[2], "~C05Weapons~C00");
-  b.frame("change", UP);
+  assert.equal(b.lists.at(-1)!.cursor, 1, "the list opens on the filter shown");
+  assert.equal(b.lists.at(-1)!.names[1], "~C05Weapons~C00");
   b.frame("change", UP);
   b.frame("change", CROSS);
   assert.equal(b.runs.at(-1), SELECT, "the game gets SELECT");
@@ -554,8 +553,7 @@ test("Sort in the list asks as SELECT did, of the whole box", () => {
 test("a filter with nothing in it is refused, and ○ shuts the list", () => {
   const b = mixed();
   b.frame("change", SELECT);
-  b.frame("change", UP);
-  b.frame("change", UP); // Favorites, from All past Sort
+  b.frame("change", UP); // Favorites, from Sort
   b.sounds.length = 0;
   b.frame("change", CROSS);
   assert.deepEqual(b.sounds, [REFUSED]);
@@ -575,7 +573,6 @@ test("unstarring in Favorites drops the piece from the list", () => {
     b.frame("change");
   }
   b.frame("change", SELECT);
-  b.frame("change", UP);
   b.frame("change", UP);
   b.frame("change", CROSS);
   b.frame("change");

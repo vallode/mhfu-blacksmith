@@ -171,7 +171,7 @@ their map: the Desert's Hot and Cool Drinks (day and night), the Volcano's
 Cool Drink, the Snowy Mountains' Hot Drink (its peak too).
 
 The gather cue: with `guild.perks` on, whether or not any perk is owned, an
-icon for the spot the hunter stands in (hand, mine, bug or fishing) and the
+icon for the spot the hunter stands in (hand gathering shows its likeliest item's herb, mushroom or bone, else a herb; mine, bug or fishing) and the
 button that gathers there show over their head: ○ by hand, and at a mining
 or bug point or a fishing spot ○ with [Easier gathering](items.md#easier-gathering)
 and □ without it. There the button is left out while no pickaxe, net
