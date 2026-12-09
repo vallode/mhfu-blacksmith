@@ -261,7 +261,10 @@ is a world matrix and a call.
   view use (idle; walk now and 15 frames ago; run now and 9 frames ago), for
   each sex, on the CPU into vertex buffers (u16 UV, s8 normal, s16 position:
   14 bytes a vertex). The two sexes' skeletons are the same to 2 units, so
-  either mesh takes the templates' joints.
+  either mesh takes the templates' joints. A pose no near copy (whole mesh)
+  is drawn in is skinned only as far as the far mesh reaches: its vertices
+  come first in the table (618 of the male's 1641, 570 of the female's
+  1727), so that's about a third of the CPU's work for that buffer.
 - Each peer in view gets its pose's buffer with its own world matrix: its
   heading, its place and the camera's view (the camera's global 0x089CBBE4,
   the matrix at `+0xBC0`). The nearest 16 get the whole mesh, the rest a far
@@ -284,7 +287,10 @@ is a world matrix and a call.
   vertices, 2289 and 2509 triangles), its weights, normals and inverse binds,
   its seven textures in one 256 × 128 8-bit atlas, and its far mesh: 599
   triangles by half-edge collapse (vertices merged into a neighbour, by
-  quadric error), so it indexes the same skinned vertices. The table is
+  quadric error), so it indexes the same skinned vertices. Those vertices
+  are moved to the front of the table, in their order, then the rest in
+  theirs, and both meshes' indices renumbered to match; each far entry gives
+  their count (`far_verts`). The table is
   198 KB, and with the vertex buffers (252 KB) the ghosts take about 460 KB of the blob, which is about 1,030 KB of its
   1.25 MB (`BLOB_ROOM`) with the defaults.
 - The game's GE engine object (`*0x08A62C40`) has the two 256 KB lists at

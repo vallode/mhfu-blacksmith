@@ -801,12 +801,15 @@ extern const u8 rf_ghost_layer_add[];   /* add(layers, layer, unit, position, al
 
 typedef void (*draw_fn)(u8 *);
 
-/* rf_ghost_meshes: a mesh a sex (male, female), then their far ones. */
+/*
+ * rf_ghost_meshes: a mesh a sex (male, female), then their far ones. The far
+ * strips index only the first far_verts records, which come first for that.
+ */
 struct mesh {
   u32 nv, nstrips, nindices, verts, lens, indices, inv, clut, tex;
 };
 struct lod {
-  u32 nstrips, nindices, lens, indices;
+  u32 nstrips, nindices, lens, indices, far_verts;
 };
 #define LOD_AT 18 /* words */
 
@@ -822,11 +825,14 @@ static const u8 ring_at[TEMPLATES] = {0, 1, 17};
 #define RING_FRAMES 27
 static float ring[RING_FRAMES][JOINTS][12];
 
-/* A sex's mesh: its strips' calls (the whole mesh's, then the far one's), its indices drawn. */
+/*
+ * A sex's mesh: its strips' calls (the whole mesh's, then the far one's), its
+ * indices drawn, and the vertices the far one needs skinned.
+ */
 struct look {
   const struct mesh *mesh;
   u32 *full, *far;
-  u32 full_indices, far_indices;
+  u32 full_indices, far_indices, far_verts;
 };
 static struct look looks[SEXES];
 static u32 calls[SEXES][(MAX_STRIPS + MAX_LOD_STRIPS) * 2 + 2];
@@ -868,6 +874,17 @@ static u32 *strip_calls(u32 *to, u32 n, u32 lens_at, u32 indices_at) {
   return to;
 }
 
+/* Whether every vertex of `m` follows joints the skeleton has, so skin needn't ask each time. */
+static u32 joints_fit(const struct mesh *m) {
+  const u8 *joint = rf_ghost_meshes + m->verts + 22;
+  for (u32 i = 0; i < m->nv; i++, joint += RECORD_BYTES) {
+    for (u32 k = 0; k < 4; k++) {
+      if (joint[k] >= JOINTS) return 0;
+    }
+  }
+  return 1;
+}
+
 /* Both sexes' strip calls, and their vertex buffers' UVs, which don't change. */
 static void make_looks(void) {
   looks_made = 1;
@@ -877,11 +894,13 @@ static void make_looks(void) {
     const struct lod *f = (const struct lod *)((const u32 *)rf_ghost_meshes + LOD_AT) + sex;
     l->mesh = 0;
     if (m->nv > MAX_VERTS || m->nstrips > MAX_STRIPS || f->nstrips > MAX_LOD_STRIPS) continue;
+    if (f->far_verts > m->nv || !joints_fit(m)) continue;
     l->full = calls[sex];
     l->far = strip_calls(l->full, m->nstrips, m->lens, m->indices);
     strip_calls(l->far, f->nstrips, f->lens, f->indices);
     l->full_indices = m->nindices;
     l->far_indices = f->nindices;
+    l->far_verts = f->far_verts;
     const u8 *from = rf_ghost_meshes + m->verts;
     for (u32 p = 0; p < POSES; p++) {
       for (u32 i = 0; i < m->nv; i++) {
@@ -939,31 +958,40 @@ static void skinning(const struct mesh *m, const struct pose *pose, float S[JOIN
   }
 }
 
+/*
+ * Clamped after the cut to a whole number, not before: integer compares, and
+ * the same result as the float clamps for any value under 2^31 either way,
+ * which a skinned hunter always is.
+ */
 static s8 to_s8(float v) {
-  v *= 127.0f / 32767.0f;
-  return (s8)(v > 127.0f ? 127.0f : v < -127.0f ? -127.0f : v);
+  s32 i = (s32)(v * (127.0f / 32767.0f));
+  return (s8)(i > 127 ? 127 : i < -127 ? -127 : i);
 }
 
 static s16 to_s16(float v) {
   v *= TO_S16;
   v += v < 0 ? -0.5f : 0.5f;
-  return (s16)(v > 32767.0f ? 32767.0f : v < -32767.0f ? -32767.0f : v);
+  s32 i = (s32)v;
+  return (s16)(i > 32767 ? 32767 : i < -32767 ? -32767 : i);
 }
 
-/* A mesh in a pose, into a vertex buffer. Most vertices follow one joint. */
-static void skin(const struct mesh *m, const struct pose *pose, u8 *vb) {
+/*
+ * A mesh's first `nv` vertices in a pose, into a vertex buffer. Most vertices
+ * follow one joint; every joint is one the skeleton has (make_looks saw to it).
+ */
+static void skin(const struct mesh *m, const struct pose *pose, u32 nv, u8 *vb) {
   float S[JOINTS][12];
   skinning(m, pose, S);
   const u8 *rec = rf_ghost_meshes + m->verts;
   u8 *o = vb;
-  for (u32 i = 0; i < m->nv; i++, rec += RECORD_BYTES, o += VERTEX_BYTES) {
+  for (u32 i = 0; i < nv; i++, rec += RECORD_BYTES, o += VERTEX_BYTES) {
     const float *p = (const float *)rec;
     const s16 *n = (const s16 *)(rec + 12);
     const u8 *joint = rec + 22, *weight = rec + 26;
     float px = p[0], py = p[1], pz = p[2], nx = n[0], ny = n[1], nz = n[2];
     float ox, oy, oz, mx, my, mz;
     if (weight[0] == 255) {
-      const float *a = S[joint[0] < JOINTS ? joint[0] : 0];
+      const float *a = S[joint[0]];
       ox = px * a[0] + py * a[3] + pz * a[6] + a[9];
       oy = px * a[1] + py * a[4] + pz * a[7] + a[10];
       oz = px * a[2] + py * a[5] + pz * a[8] + a[11];
@@ -974,7 +1002,7 @@ static void skin(const struct mesh *m, const struct pose *pose, u8 *vb) {
       ox = oy = oz = mx = my = mz = 0;
       for (u32 k = 0; k < 4 && weight[k]; k++) {
         float w = weight[k] * (1.0f / 255.0f);
-        const float *a = S[joint[k] < JOINTS ? joint[k] : 0];
+        const float *a = S[joint[k]];
         ox += w * (px * a[0] + py * a[3] + pz * a[6] + a[9]);
         oy += w * (px * a[1] + py * a[4] + pz * a[7] + a[10]);
         oz += w * (px * a[2] + py * a[5] + pz * a[8] + a[11]);
@@ -1119,8 +1147,11 @@ static void draw_crowd(const u32 *seg, u32 words, u32 *out) {
     }
     order[at] = (u8)n++;
   }
-  /* Whole meshes for the nearest, far ones after, while the GE has time. */
-  u32 indices = 0, used = 0, fars = 0, drawn = 0;
+  /*
+   * Whole meshes for the nearest, far ones after, while the GE has time. A
+   * pose no whole mesh is drawn in is skinned only as far as the far one reaches.
+   */
+  u32 indices = 0, used = 0, whole = 0, fars = 0, drawn = 0;
   for (; drawn < n; drawn++) {
     struct copy *c = &copies[order[drawn]];
     const struct look *l = &looks[c->sex];
@@ -1130,6 +1161,7 @@ static void draw_crowd(const u32 *seg, u32 words, u32 *out) {
     indices += cost;
     fars += c->far;
     used |= 1u << (c->sex * POSES + c->pose);
+    if (!c->far) whole |= 1u << (c->sex * POSES + c->pose);
   }
   rf_ghost_box.seen = seen;
   rf_ghost_box.behind = behind;
@@ -1151,7 +1183,10 @@ static void draw_crowd(const u32 *seg, u32 words, u32 *out) {
    * copies, and a second set of buffers doesn't fit the blob's room.
    */
   for (u32 b = 0; b < SEXES * POSES; b++) {
-    if (used & 1u << b) skin(looks[b / POSES].mesh, &poses[b % POSES], buffers[b / POSES][b % POSES]);
+    if (!(used & 1u << b)) continue;
+    const struct look *l = &looks[b / POSES];
+    u32 nv = whole & 1u << b ? l->mesh->nv : l->far_verts;
+    skin(l->mesh, &poses[b % POSES], nv, buffers[b / POSES][b % POSES]);
   }
   for (u32 k = 0; k < first; k++) *o++ = seg[k]; /* its lights and the rest */
   *o++ = base_of((u32)buffers);
