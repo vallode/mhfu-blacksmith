@@ -5,19 +5,19 @@ Cloudflare Worker set as the application's **Interactions Endpoint URL**:
 Discord POSTs each slash command and autocomplete keystroke to it and takes
 the response as the reply, so there's no gateway process to keep running.
 
-| Command               | Reply                                                                                   |
-| --------------------- | --------------------------------------------------------------------------------------- |
-| `/monster name:`      | The monster page's card, with Hitzones, Drops and Quests buttons and the page link      |
-| `/item name:`         | The item's card: the best monster drops and quest rewards with their chances            |
-| `/weapon name:`       | The weapon's card: stats, sharpness, upgrades and materials; links to its page and tree |
-| `/quest name:`        | The quest's goal, map, time, zenny, monsters with their HP there, main rewards, unlock  |
-| `/settings string:`   | A RandomFU settings string's seed, preset and every option it changes                   |
-| `/sets request:`      | A plain-English request as a set builder search: a link that opens with it filled in    |
-| `/playtest`           | Gives you the playtest queue role, or takes it back                                     |
-| `/color color:`       | Gives your name a color, in place of the one it has, or takes it back                   |
-| `/online`             | How many hunters are on Whetstone's online server, in the village and each hall         |
-| `/bug`                | Opens a Whetstone bug report form and posts it to the bug channel and/or GitHub Issues  |
-| Look up in Blacksmith | On any message (right-click › Apps): the monsters, items, weapons and quests it names   |
+| Command               | Reply                                                                                                                                  |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `/monster name:`      | The monster page's card, with Hitzones, Drops and Quests buttons and the page link                                                     |
+| `/item name:`         | The item's card: the best monster drops and quest rewards with their chances                                                           |
+| `/weapon name:`       | The weapon's card: stats, sharpness, upgrades and materials; links to its page and tree                                                |
+| `/quest name:`        | The quest's goal, map, time, zenny, monsters with their HP there, main rewards, unlock                                                 |
+| `/settings string:`   | A RandomFU settings string's seed, preset and every option it changes                                                                  |
+| `/sets request:`      | A plain-English request as a set builder search: a link that opens with it filled in                                                   |
+| `/playtest`           | Gives you the playtest queue role, or takes it back                                                                                    |
+| `/color color:`       | Gives your name a color, in place of the one it has, or takes it back                                                                  |
+| `/online`             | How many hunters are on Whetstone's online server, in the village and each hall                                                        |
+| `/bug`                | Opens a bug report form (Whetstone, randomfu, website or bot; sets the forum tag) and posts it to the bug channel and/or GitHub Issues |
+| Look up in Blacksmith | On any message (right-click › Apps): the monsters, items, weapons and quests it names                                                  |
 
 Each reply is an embed with the site's card as its image, the game icon in
 its author line and the bar in the rarity's colour. A monster's buttons swap

@@ -181,6 +181,8 @@ struct rf_save_data {
   /* Thick Skull and Iron Skull (perks-stun.c): bit 0 and bit 1. Their places in the chart are
    * past `perks`' bits */
   u8 stun_perks;
+  /* Pokke Village at night (village-night.c): 1 while the village is at night, 0 for day */
+  u8 village_night;
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /*
@@ -211,6 +213,8 @@ enum {
 };
 /* light-sensitivity.c, when it's in the blob (weak: 0 otherwise): whether the mode is on. */
 __attribute__((weak)) u32 rf_light_sensitivity_on(void);
+/* village-night.c, when it's in the blob: roll whether Pokke Village is at night next. */
+__attribute__((weak)) void rf_village_night_roll(void);
 __attribute__((weak)) u32 rf_true_values_on(void);
 
 /*
@@ -452,6 +456,10 @@ struct rf_load {
 #define RF_HOOK_DRAW 9
 #define RF_HOOK_PROJECT 10
 #define RF_HOOK_FLASH 11
+/* The game's item icon routine, with its registers (pact.c's rf_hook12): `rf_hook12(const u32 r[10])`, $a0-$a3, $v0, $ra, $t0-$t3. */
+#define RF_HOOK_ICON 12
+/* The game's health change of a hunter (`rf_hook13(u32 r[10])`, as RF_HOOK_ICON's registers: $a0 the hunter, $a1 the change), which it may rewrite. */
+#define RF_HOOK_HEAL 13
 
 /*
  * Reward screen categories (reward-colors.c): mod-added rewards (Hunter's

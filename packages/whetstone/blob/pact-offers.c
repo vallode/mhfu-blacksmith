@@ -249,8 +249,8 @@ static void forget(void) {
   rapid_at = 0;
   no_flash = no_traps = 0;
   for (u32 k = 0; k < FLASH_ITEMS + TRAP_ITEMS; k++) item_seen[k] = -1;
-  dry = dry_bar = 0;
-  for (u32 k = 0; k < POUCH_SLOTS * 2; k++) dry_keep[k] = 0;
+  dry = 0;
+  dry_hunter = 0;
   for (u32 k = 0; k < COMRADE_SLOTS; k++) benched[k] = 0;
   gathers = 0;
   hp_seen = -1;
@@ -413,8 +413,8 @@ static void new_quest(u8 *q, u8 *header) {
     /* Dull blade only where the best colour is a fair share of the bar, so it costs something. */
     if (best && (max - top_below(hunter, best)) * DULL_SHARE >= max) kinds |= NEEDS_TOP;
   }
-  /* A pouch with something in it, so the copy's match means something, and a healing item that Dry would take. */
-  if (valid(hunter) && save && pouch_items() && live_pouch(hunter) && has_healing(header)) kinds |= NEEDS_BAG;
+  /* A healing item in the pouch or the supplies, for Dry to bar, and the code that bars it. */
+  if ((u32)rf_pact_dry && save && has_healing(header)) kinds |= NEEDS_BAG;
   if (valid(hunter) && bowgun(hunter)) {
     if (hunter[CLIP] > 1) kinds |= NEEDS_CLIP;
     u32 halvable = 0, spread = 0;

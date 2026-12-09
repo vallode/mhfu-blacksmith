@@ -11,7 +11,10 @@ harvest does, replants each emptied field plot with its last planted seed from
 the Item Box (when one is there), puts each replanted plot's last fertiliser on it from the box,
 and shows a card (a game window) of the items
 sent, in two columns with an icon, name and count for each kind (up to 18, then
-how many more); × closes it, and it goes when the hunter leaves the box. What doesn't fit stays
+how many more); × closes it, and it goes when the hunter leaves the box. With a Net in
+the Item Box, △ also casts the Fishing Pier's Casting Machine once: the Net is spent and
+the catch (one or two draws from the machine's 19 rows, as in the game) goes to the box
+and the card, none of it when the box can't take it all. What doesn't fit stays
 on the farm, at the front of its spot. Gathering at a spot is the game's. It's
 blob code (`blob/harvest.c`) on one call of the START menu's hook in the EBOOT,
 so it goes in with the START menu entry.

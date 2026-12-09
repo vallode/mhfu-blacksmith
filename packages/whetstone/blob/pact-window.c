@@ -206,6 +206,40 @@ static void fill(u8 *hud, s32 x, s32 y, s32 w, s32 h, u32 rgb, u32 alpha) {
   rf_call9(rf_fill, (u32)hud, (u32)x, (u32)y, (u32)w, (u32)h, rgb >> 16, (rgb >> 8) & 0xff, rgb & 0xff,
            alpha);
 }
+/*
+ * Entry hook on the game's item icon routine (EU 0x0882E0D0; `icon(hud, item,
+ * x, y, w, h, ..)`, which the item bar and the START menu's pouch draw with):
+ * under Dry a healing item's icon is crossed out. `r` is the routine's saved
+ * registers: $a0-$a3, $v0, $ra, $t0-$t3. It's drawn in the HUD's top layer,
+ * over what the icon's own layer draws after it, and in the call, so the
+ * item bar's size and place carry to it.
+ */
+#define DRY_RED 0xe83030
+#define DRY_MIN 8
+#define DRY_MAX 40
+void rf_hook12(const u32 *r) {
+  if (!dry || !is_healing(r[1] & 0xffff)) return;
+  u8 *hud = (u8 *)r[0];
+  const s32 x = (s32)r[2], y = (s32)r[3], w = (s32)r[6], h = (s32)r[7];
+  if (!valid(hud) || w < DRY_MIN || h < DRY_MIN || w > DRY_MAX || h > DRY_MAX) return;
+  const u8 layer = hud[HUD_LAYER];
+  const u32 used = fills;
+  const s32 n = w < h ? w : h;
+  hud[HUD_LAYER] = TOP_LAYER;
+  fills = 0;
+  /* A dark edge under the red, so it shows on a pale icon. */
+  for (s32 i = 0; i < n; i++) {
+    fill(hud, x + i - 1, y + i - 1, 4, 4, 0x000000, 0xc0);
+    fill(hud, x + n - 1 - i - 1, y + i - 1, 4, 4, 0x000000, 0xc0);
+  }
+  for (s32 i = 0; i < n; i++) {
+    fill(hud, x + i, y + i, 2, 2, DRY_RED, 0xff);
+    fill(hud, x + n - 1 - i, y + i, 2, 2, DRY_RED, 0xff);
+  }
+  fills = used;
+  hud[HUD_LAYER] = layer;
+}
+
 /* A frame `t` pixels thick inside the box. */
 static void frame(u8 *hud, s32 x, s32 y, s32 w, s32 h, s32 t, u32 rgb, u32 alpha) {
   fill(hud, x, y, w, t, rgb, alpha);

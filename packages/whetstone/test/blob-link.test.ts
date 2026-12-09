@@ -84,7 +84,7 @@ test("undefined symbols and blobs too big for their room are errors", () => {
   assert.throws(() => linkBlob(decodeObjects(LINK_TEST_OBJECTS), BASE), /sceIoClose is undefined/);
   assert.throws(
     () => linkBlob(decodeObjects(DEMO_OBJECTS), BASE, {}, BLOB_HEADER_BYTES),
-    /room for 64/,
+    new RegExp(`room for ${BLOB_HEADER_BYTES}`),
   );
 });
 

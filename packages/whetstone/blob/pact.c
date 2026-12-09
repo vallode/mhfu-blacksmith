@@ -33,6 +33,9 @@ extern const u8 rf_window[];    /* window(hud, rect, text, alpha): the card's fr
 extern const u8 rf_fill[];      /* fill(hud, x, y, w, h, r, g, b, alpha) */
 /* item_icon(hud, item, x, y, w, h, marks, alpha): the item's icon in its colour, as the pouch's */
 extern const u8 rf_item_icon[];
+/* Dry (src/patches/pact.ts, findDryHooks): 1 where its X and refusal went in, and the refused call's hook 8 site */
+extern const u8 rf_pact_dry[];
+extern const u8 rf_pact_dry_site[];
 /* equipment_icon(hud, type, id, x, y, w, h, alpha, dim): a piece's icon in its rarity's colour */
 extern const u8 rf_equipment_icon[];
 extern u8 *const rf_pad[];      /* the global holding the game's pad object */
@@ -419,7 +422,7 @@ enum {
 #define NEEDS_RAGE 16384  /* a large monster of a species that enrages */
 #define NEEDS_FLASH 65536 /* a large monster, and a flash bomb in the pouch */
 #define NEEDS_TRAPS 131072 /* a large monster, and a trap in the pouch */
-#define NEEDS_BAG 32768   /* the hunter's own copy of the pouch is found and holds something, and a healing item is to be had (u16 from here on) */
+#define NEEDS_BAG 32768   /* a healing item is to be had, and Dry's code is in (u16 from here on) */
 
 /* A bowgunner (u32 from here on; the hunter's weapon kind is 6). */
 #define NEEDS_CLIP 0x40000  /* a clip of more than one shot loaded */
@@ -649,9 +652,7 @@ static u32 rapid_was;         /* and what they were */
 #define TRAP_ITEMS 4
 static u8 no_flash, no_traps;
 static s16 item_seen[FLASH_ITEMS + TRAP_ITEMS]; /* each item's count last frame; -1 not yet read */
-/* Per pouch slot, item and amount: what stayed at the seal because the item box was full. */
-static u16 dry_keep[POUCH_SLOTS * 2];
-static u8 dry, dry_bar; /* Dry: no healing items in the pouch; the item bar's copy is found too */
+static u8 dry, *dry_hunter; /* Dry: healing items can't be used (dry_call), are marked (rf_hook12), and no heal lands on the hunter (rf_hook13) */
 #define COMRADE_SLOTS 3
 static u8 *benched[COMRADE_SLOTS]; /* Solo: the Comrades' units, kept home (keep_home) */
 static u16 gathers;
@@ -982,5 +983,6 @@ void rf_pact_init(u32 reason, u8 *s) {
   rf_on(RF_HOOK_HUD, hud_hook);
   rf_on(RF_HOOK_REWARDS, rewards);
   rf_on(RF_HOOK_MENU, menu_hook);
+  rf_on(RF_HOOK_MENU, dry_call);
   rf_add_booster(boost);
 }

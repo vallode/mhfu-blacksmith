@@ -80,6 +80,7 @@ __attribute__((weak)) void rf_two_comrades_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_colour_blind_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_button_icons_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_silhouette_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_village_night_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_new_gear_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_area_exits_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_true_values_init(u32 reason, u8 *save);
@@ -221,6 +222,7 @@ void rf_init(u32 reason, u8 *save, u8 *blob) {
   if (rf_weapon_rite_init) rf_weapon_rite_init(reason, save);
   if (rf_weapon_tree_init) rf_weapon_tree_init(reason, save);
   if (rf_silhouette_init) rf_silhouette_init(reason, save);
+  if (rf_village_night_init) rf_village_night_init(reason, save);
   if (rf_area_exits_init) rf_area_exits_init(reason, save);
   if (rf_true_values_init) rf_true_values_init(reason, save);
   if (rf_sharpness_edge_init) rf_sharpness_edge_init(reason, save);

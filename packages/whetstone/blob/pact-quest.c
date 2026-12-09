@@ -279,19 +279,16 @@ static int has_supplies(u8 *header) {
   return take && !(keep && header[H_SUPPLY_COND]);
 }
 
-static int is_healing(u32 item);
-
 /*
  * The supply box's slots `{ item, amount }` up to `slots` (or, with
- * `to_end`, an item of 0), keeping either key items (`!dry_only`) or
- * non-healing items (`dry_only`) in order at the front and emptying the rest;
- * returns how many were kept.
+ * `to_end`, an item of 0), keeping key items in order at the front and
+ * emptying the rest; returns how many were kept.
  */
-static u32 filter_box(u8 *header, u16 *s, u32 slots, int to_end, int dry_only) {
+static u32 filter_box(u8 *header, u16 *s, u32 slots, int to_end) {
   u32 kept = 0, k = 0;
   for (; k < slots && (!to_end || s[k * 2]); k++) {
     if (!s[k * 2]) continue;
-    if (dry_only ? is_healing(s[k * 2]) : !key_item(header, s[k * 2])) continue;
+    if (!key_item(header, s[k * 2])) continue;
     s[kept * 2] = s[k * 2];
     s[kept * 2 + 1] = s[k * 2 + 1];
     kept++;
@@ -301,11 +298,9 @@ static u32 filter_box(u8 *header, u16 *s, u32 slots, int to_end, int dry_only) {
 }
 
 /* Strip the supply box's copy in the save and the quest's own list (preserving its end marker). */
-static void strip_supplies(u8 *header, int dry_only) {
+static void strip_supplies(u8 *header) {
   if (!header) return;
-  if (save) filter_box(header, (u16 *)(save + SAVE_REWARDS), REWARD_SLOTS, 0, dry_only);
-  /* With SupplyCond set, compacting the quest's list would shift later drops' slots; dry_frame still catches them. */
-  if (dry_only && header[H_SUPPLY_COND]) return;
+  if (save) filter_box(header, (u16 *)(save + SAVE_REWARDS), REWARD_SLOTS, 0);
   /* The list ends at an item of 0, whose amount is the quest's ID. */
   u16 *s = supplies(header);
   if (!s) return;
@@ -313,7 +308,7 @@ static void strip_supplies(u8 *header, int dry_only) {
   for (u32 n = 0; n < MAX_SUPPLIES && end[0]; n++) end += 2;
   if (end[0]) return;
   const u16 id = end[1];
-  const u32 kept = filter_box(header, s, MAX_SUPPLIES, 1, dry_only);
+  const u32 kept = filter_box(header, s, MAX_SUPPLIES, 1);
   s[kept * 2] = 0;
   s[kept * 2 + 1] = id;
 }

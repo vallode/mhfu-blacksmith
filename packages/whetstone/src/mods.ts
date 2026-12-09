@@ -111,6 +111,7 @@ import {
   patchVillageChest,
   villageChestReport,
 } from "./patches/village-chest.js";
+import { villageNight } from "./patches/village-night.js";
 import { disableOnline, offlineReport } from "./patches/no-online.js";
 import { onlineReport } from "./patches/online.js";
 import { patchCoverArt } from "./patches/icon.js";
@@ -308,6 +309,7 @@ const MENU_FEATURES = {
     mitigation,
     trueValues,
     silhouette,
+    villageNight,
     areaExits,
     easyGathering,
     sharpnessEdge,
@@ -563,6 +565,7 @@ export function applyMods(
     addStandalone("middle");
     // A randomizer's own blob features (`LoaderFeature`), linked with these.
     const parts: LoaderPart[] = [];
+    let pactPart: LoaderPart | undefined;
     // Online play (`src/patches/online.ts`), on every disc: both parts or
     // neither, and only with the START menu entry (`optional`), whose row
     // turns the village's on.
@@ -584,7 +587,10 @@ export function applyMods(
     ].filter(isOn)) {
       const part = addFeature(feature, objects);
       if (part) {
-        if (feature === pact) pactIn = true;
+        if (feature === pact) {
+          pactIn = true;
+          pactPart = part;
+        }
         parts.push(part);
       }
     }
@@ -880,6 +886,8 @@ export function applyMods(
       addCalls(silhouette);
       // photo.c knows its town calls by their targets; they share the town's frame with others.
       addCalls(photoMode, standaloneParts);
+      // village-night.c knows its calls (draw, town HUD, initStagePac, bed poll) by their targets.
+      addCalls(villageNight);
       // area-exits.c knows it by its target too: the same call.
       addCalls(areaExits);
       addCalls(easyGathering);
@@ -968,6 +976,7 @@ export function applyMods(
         const entryHooks = [
           ...(withRatio ? ratio!.hooks : []),
           ...standalone.flatMap((part) => part.entryHooks ?? []),
+          ...(pactPart?.entryHooks ?? []),
         ];
         const hit = standalone.find((part) => part.hit)?.hit;
         // The START menus' calls, then the HUD's that the screen ratio pins it by,
