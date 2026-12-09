@@ -50,8 +50,8 @@ test("spawnHidden reads the vendored table by package", () => {
   assert.deepEqual(spawnHidden("em99"), []);
 });
 
-test("spawnHidden gives a copied package its original's pairs", () => {
-  // Furious Rajang's package is a copy of Rajang's.
-  assert.deepEqual(spawnHidden("em89"), spawnHidden("em53"));
-  assert.notDeepEqual(spawnHidden("em89"), []);
+test("spawnHidden hides nothing for Furious Rajang, whose package is a copy of Rajang's", () => {
+  // Rajang hides its golden rage layers at spawn; Furious Rajang spawns enraged.
+  assert.notDeepEqual(spawnHidden("em53"), []);
+  assert.deepEqual(spawnHidden("em89"), []);
 });
