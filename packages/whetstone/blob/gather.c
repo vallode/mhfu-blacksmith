@@ -47,7 +47,7 @@ extern const u8 rf_gather_finder[];  /* point(hunter, s16 *kind, float *at): 0xF
 extern const u8 rf_gather_blocked[]; /* two tests of use-at-spot's: only mode 2 goes on when either */
 extern const u8 rf_gather_blocked2[];
 extern u8 *const rf_gather_save[];   /* the global holding the save */
-extern const u8 rf_gather_pouch[];   /* the pouch's offset in it: 25 slots of u16 item, u16 count */
+extern const u8 rf_gather_pouch[];   /* the live pouch's offset in it (EU 0x08856884): 24 slots of u16 item, u16 count */
 extern const u8 rf_gather_nodes[];   /* get_area_nodes(quest, stage) */
 extern u8 *const rf_gather_quest[];  /* the global holding the quest object */
 extern const u8 rf_gather_zone[];    /* zone(hunter, float *at, u16 *id, u8 *): the kind of the zone stood in */
@@ -95,7 +95,6 @@ extern const u8 rf_gather_use[];     /* item_use(hunter, mode): uses the item in
 #define NO_POINT 0xffff
 #define ZONE_FISHING 0x17
 #define USE_MODE 0
-#define SCAN_SLOTS 25
 #define NODE_STRIDE 24
 #define NODE_END 0xbf800000 /* x == -1.0 */
 #define MAX_NODES 96
@@ -117,7 +116,7 @@ static u16 *pouch_at(u32 slot) {
 /* The pouch slot of the best tool carried, or -1. */
 static int best(const u16 *tools, u32 n) {
   for (u32 t = 0; t < n; t++) {
-    for (u32 k = 0; k < SCAN_SLOTS; k++) {
+    for (u32 k = 0; k < POUCH_SLOTS; k++) {
       const u16 *slot = pouch_at(k);
       if (slot && slot[0] == tools[t] && slot[1]) return (int)k;
     }
@@ -127,7 +126,7 @@ static int best(const u16 *tools, u32 n) {
 
 static int carried(u32 item) {
   int n = 0;
-  for (u32 k = 0; k < SCAN_SLOTS; k++) {
+  for (u32 k = 0; k < POUCH_SLOTS; k++) {
     const u16 *slot = pouch_at(k);
     if (slot && slot[0] == item) n += slot[1];
   }
