@@ -86,6 +86,7 @@ import {
 import { prepareGates } from "./perks-gates.js";
 import { prepareKits } from "./perks-kits.js";
 import { findSoundExterns } from "./send-all.js";
+import { findFelyneFlingSites } from "./felyne-fling.js";
 import { prepareTwoComrades } from "./two-comrades.js";
 
 /** The Guild Hall Felyne's talk ID (`blob/perks.c`'s `FELYNE`). */
@@ -225,6 +226,8 @@ export interface Perks {
   gathering: boolean;
   /** Whether Second Comrade went in (its code is linked only then). */
   comrades: boolean;
+  /** Whether Cat Overboard went in (its code is linked only then). */
+  felyneFling: boolean;
   /** Tables the blob needs per disc (the carves-rewards pointer table). */
   data?: Record<string, Buffer>;
   /** Why a track's code wasn't found on this disc, for the report. */
@@ -602,6 +605,11 @@ export function preparePerks(
   if (typeof comrades === "string") notes.push(`Second Comrade isn't in: ${comrades}.`);
   else Object.assign(externs, comrades.externs);
 
+  // Cat Overboard: a hit launches the Comrade. Its code is linked only when found.
+  const fling = findFelyneFlingSites(gameTask, sites);
+  if (typeof fling === "string") notes.push(`Cat Overboard isn't in: ${fling}.`);
+  else Object.assign(externs, fling.externs);
+
   // The kits: the gather button at a mining or bug point, and the gates' tool/gather counts.
   const kits = prepareKits(vanillaEboot, gameTask);
   const kitsCalls = typeof kits === "string" ? [] : kits.calls;
@@ -648,9 +656,12 @@ export function preparePerks(
       callTrack("rf_perks_starter_site", typeof starter === "string" ? [] : starter.calls),
       callTrack("rf_perks_apothecary_site", typeof apothecary === "string" ? [] : apothecary.calls),
       callTrack("rf_comrades_site", typeof comrades === "string" ? [] : comrades.calls),
+      // felyne-fling.c knows its call by its target.
+      { calls: typeof fling === "string" ? [] : fling.calls, share: "address" },
     ],
     gathering: gatheringCalls.length > 0,
     comrades: typeof comrades !== "string" && comrades.calls.length > 0,
+    felyneFling: typeof fling !== "string",
     data: {
       ...carvesData,
       ...fortuneData,

@@ -64,6 +64,7 @@ import { quickEquip } from "./patches/quick-equip.js";
 import { faceGender } from "./patches/face-gender.js";
 import { favorites } from "./patches/favorites.js";
 import { twoComradesObjects } from "./patches/two-comrades.js";
+import { felyneFlingObjects } from "./patches/felyne-fling.js";
 import { hideHelmet } from "./patches/helmet.js";
 import { easyGathering } from "./patches/gather.js";
 import { damageNumbers } from "./patches/damage.js";
@@ -1259,6 +1260,7 @@ function prepareGuildPerks(plan: LoaderPlan) {
   }
   plan.optional.push(...perksObjects());
   if (found.comrades) plan.optional.push(...twoComradesObjects());
+  if (found.felyneFling) plan.optional.push(...felyneFlingObjects());
   Object.assign(plan.externs, found.externs, { rf_perks_board: options.perksBoard ? 2 : 1 });
   Object.assign(plan.data, found.data ?? {});
   plan.perks = found;
