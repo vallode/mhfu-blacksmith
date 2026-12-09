@@ -13,6 +13,9 @@ User=adhoc
 WorkingDirectory=/opt/adhoc-server
 ExecStart=/usr/bin/node /opt/adhoc-server/current/server.mjs
 EnvironmentFile=-/etc/adhoc-server.env
+# /var/lib/adhoc-server, the one place it may write: the dashboard's history
+# (src/history.ts), found through $STATE_DIRECTORY.
+StateDirectory=adhoc-server
 Restart=always
 RestartSec=2
 LimitNOFILE=65536
