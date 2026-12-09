@@ -27,9 +27,9 @@
 #include "rf.h"
 
 /* Found per disc (src/patches/perks-tactician-items.ts). */
-extern const u8 rf_perks_tactician_items[];             /* 1 when any of its calls is on the disc */
-extern const u8 rf_perks_tactician_items_tactician[];   /* 1 when its call is */
-extern const u8 rf_perks_tactician_items_bombs[];       /* 1 when its calls are */
+extern const u8 rf_perks_tactician_items[] __attribute__((weak)); /* 1 when any of its calls is on the disc */
+extern const u8 rf_perks_tactician_items_tactician[] __attribute__((weak)); /* 1 when its call is */
+extern const u8 rf_perks_tactician_items_bombs[] __attribute__((weak)); /* 1 when its calls are */
 extern const u8 rf_perks_tactician_items_site[];        /* the first call's site */
 extern const u8 rf_perks_tactician_items_tactician_site[];
 extern const u8 rf_perks_tactician_items_bombs_site[];

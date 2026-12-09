@@ -171,7 +171,8 @@ function hall({
       rf_pact_init: pact ? PACT_INIT : 0,
     },
     Infinity,
-    { rf_perks_carves_species: Buffer.alloc(1088) },
+    // The stun tests' table, empty: linked, so the skull perks are for sale.
+    { rf_perks_carves_species: Buffer.alloc(1088), rf_perks_stun_tests: Buffer.alloc(4) },
   );
   const cpu = new Cpu();
   cpu.write(BLOB, blob.image);
@@ -763,11 +764,11 @@ test("the stick moves the cursor freely; let go, it snaps to a perk near it", ()
   const free = reticle(h.fills)!;
   assert.ok(free.x < home.x - 20, `it moved left: ${home.x} to ${free.x}`);
   assert.equal(free.y, home.y, "straight left");
-  for (let k = 0; k < 7; k++) h.frame();
-  // About 20 pixels right of Resilience: let go, it glides onto it.
+  for (let k = 0; k < 11; k++) h.frame();
+  // About 20 pixels right of Iron Skull: let go, it glides onto it.
   h.tilt();
   h.frame();
-  assert.equal(h.chosen(), "Resilience", "snapped to the perk beside it");
+  assert.equal(h.chosen(), "Iron Skull", "snapped to the perk beside it");
   const xs: number[] = [];
   for (let k = 0; k < 12; k++) (h.frame(), xs.push(reticle(h.fills)!.x));
   assert.ok(
@@ -776,7 +777,7 @@ test("the stick moves the cursor freely; let go, it snaps to a perk near it", ()
   );
   assert.equal(new Set(xs.slice(-3)).size, 1, "and settle");
   // The D-pad still jumps from it, the stick held or not.
-  const next = CHART[step(perkIndex("Resilience"), 0, -1)]!.name;
+  const next = CHART[step(perkIndex("Iron Skull"), 0, -1)]!.name;
   h.press(UP);
   assert.equal(h.chosen(), next);
   const g = hall();
@@ -827,7 +828,7 @@ test("SELECT lists the islands; ○ or × goes to one's first perk, back closes 
   assert.equal(s[3], "Islands");
   assert.deepEqual(s.slice(4, 8), [
     "Guild Hall",
-    "0/7",
+    "0/9",
     "Bestiary",
     `0/${REGION_OF.filter((r) => r === 1).length}`,
   ]);
@@ -1137,4 +1138,32 @@ test("the Pact island: there only with Hunter's Pact, its perks gated by pact ma
   h.press(CROSS);
   assert.ok(h.perks().includes("Four-Leaf"));
   assert.equal(h.pactPerks(), 0b111);
+});
+
+test("Thick Skull and Iron Skull are bought and refunded as their own save bits", () => {
+  // `struct rf_save_data`'s stun_perks (blob/rf.h).
+  const bits = (h: ReturnType<typeof hall>) => h.cpu.u8(SAVE + 0x666e0 + 3027);
+  const h = hall();
+  h.open();
+  h.press(CROSS);
+  goTo(h, "Thick Skull");
+  h.press(CROSS);
+  assert.equal(bits(h), 1, "for sale on a disc with the dizzy checks");
+  assert.equal(h.points(), 2000);
+
+  // The design board's disc meets Iron Skull's HR gate.
+  const g = hall({ board: true, points: 100000 });
+  g.open();
+  g.press(CROSS);
+  g.press(LEFT);
+  g.press(CROSS);
+  goTo(g, "Thick Skull");
+  g.press(CROSS);
+  goTo(g, "Iron Skull", "Thick Skull");
+  g.press(CROSS);
+  assert.equal(bits(g), 3);
+  assert.equal(g.points(), 72000);
+  g.press(TRIANGLE);
+  assert.equal(bits(g), 1);
+  assert.equal(g.points(), 97000);
 });

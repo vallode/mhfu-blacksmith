@@ -10,6 +10,7 @@ is the short version.
 | -------------- | ------------------------------------------------------------------------------ |
 | TCP 27312      | PRO ad hoc control: log in, join a group, hear who's in it                     |
 | TCP 27313      | aemu_postoffice relay: one connection per PDP socket, PTP listener or PTP link |
+| TCP 27314      | `GET /status`: how many hunters are online and where, for anyone               |
 | 127.0.0.1:8888 | `GET /stats`: the counters, CPU and memory, as JSON (local only)               |
 
 The protocols are the stock servers' byte for byte (`src/protocol.ts`), so it
@@ -28,6 +29,9 @@ can stand in for them. On top:
   stop or change place. It reads Whetstone's 56-byte ghost packet
   (`src/ghost.ts`) and nothing else. It cuts what each player downloads, not
   what they upload.
+- **Status.** `GET /status` is counts only, with no names or addresses:
+  `{"hunters":3,"village":1,"halls":[{"hall":1,"hunters":2}]}`. The Discord
+  bot shows it ([`apps/discord-bot`](../discord-bot/README.md)).
 - **Batching.** What a player is sent within `FLUSH_MS` (10 ms) goes out in one
   write.
 
@@ -152,7 +156,7 @@ a user that owns nothing.
    contents of `adhoc-server-deploy`, the private half) and
    `ADHOC_SERVER_HOST_KEY` (the `ssh-ed25519 AAAA...` line setup.sh printed).
    Then delete the private key from your machine.
-4. Open TCP 27312 and 27313 in the Hetzner Cloud firewall, if it has one
+4. Open TCP 27312, 27313 and 27314 in the Hetzner Cloud firewall, if it has one
    (setup.sh opens them in `ufw` if that's on). Keep 8888 closed:
    `ssh -L 8888:127.0.0.1:8888 <you>@<server>` reads the stats.
 5. Run the workflow once (Actions › Deploy the ad hoc server › Run workflow).

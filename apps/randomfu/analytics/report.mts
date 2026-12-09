@@ -160,7 +160,7 @@ async function funnel(): Promise<Row[]> {
       stage: "opened the builder",
       sessions: await reached(["pageview"], `${c("page")} = 'build'`),
     },
-    { stage: "supported disc", sessions: await reached(["disc"], `${c("ok")} = 1`) },
+    { stage: "accepted disc", sessions: await reached(["disc"], `${c("ok")} = 1`) },
     ...steps.map((s) => ({ stage: `step: ${s.step}`, sessions: Number(s.sessions) })),
     { stage: "previewed", sessions: await reached(["run_done"], `${c("dryRun")} = 1`) },
     { stage: "randomized", sessions: await reached(["run_done"], `${c("dryRun")} = 0`) },
@@ -186,7 +186,7 @@ await table(
 await table(
   "Discs checked",
   sql(
-    `SELECT ${c("region")} AS region, ${c("discId")} AS disc, ${c("ok")} AS supported, ${sessions} AS sessions ${from(["disc"])} GROUP BY region, disc, supported ORDER BY sessions DESC`,
+    `SELECT ${c("region")} AS region, ${c("discId")} AS disc, ${c("ok")} AS accepted, ${sessions} AS sessions ${from(["disc"])} GROUP BY region, disc, accepted ORDER BY sessions DESC`,
   ),
 );
 await table(

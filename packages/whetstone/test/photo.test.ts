@@ -16,9 +16,13 @@ import {
   dimsPause,
   findPauseSites,
   findPhotoSites,
+  findTownSites,
+  TOWN_SKIPPED,
+  TOWN_UPDATE_SIGNATURE,
   patchDim,
   photoObjects,
 } from "../src/patches/photo.js";
+import type { LoadedOverlay } from "../src/game/load.js";
 import { Cpu } from "./mips-cpu.js";
 
 const VADDR = 0x08804000;
@@ -227,7 +231,11 @@ const float = (word: number) => {
   return b.readFloatLE(0);
 };
 
-/** The blob linked, in a quest: the game's pause, unpause and look are JavaScript. */
+const TOWN = 0x09b0ffc0;
+/** What the town's update calls that's skipped: its frame, then the rest. */
+const TOWN_CALLED = TOWN_SKIPPED.map((_, k) => 0x09a70000 + k * 0x20);
+
+/** The blob linked, in a quest or town: the game's pause, unpause and look are JavaScript. */
 function game({ on = true, online = false } = {}) {
   const externs = {
     rf_camera: 0x089cbbe4,
@@ -246,13 +254,33 @@ function game({ on = true, online = false } = {}) {
     name: o.name,
     data: Buffer.from(o.base64, "base64"),
   }));
-  const blob = linkBlob([...runtime, ...photoObjects()], BLOB, externs);
+  const targets = Buffer.alloc(TOWN_CALLED.length * 4);
+  TOWN_CALLED.forEach((target, k) => targets.writeUInt32LE(target, k * 4));
+  const blob = linkBlob([...runtime, ...photoObjects()], BLOB, externs, Infinity, {
+    rf_photo_town: targets,
+  });
   const cpu = new Cpu();
   cpu.write(BLOB, blob.image);
-  const hooks = assembleHooks(HOOKS, BLOB, [
-    { hook: HOOK.questFrame, target: HUD_UPDATE },
-    { hook: HOOK.pad, target: PAD_READ },
-  ]);
+  const hooks = assembleHooks(
+    HOOKS,
+    BLOB,
+    [
+      { hook: HOOK.questFrame, target: HUD_UPDATE },
+      { hook: HOOK.pad, target: PAD_READ },
+    ],
+    undefined,
+    undefined,
+    [],
+    TOWN_CALLED.map((target, k) => ({ call: 0x09a6c000 + k * 12, target })),
+  );
+  /** The town's calls that reached the game. */
+  const ran: number[] = [];
+  TOWN_CALLED.forEach((target, k) =>
+    cpu.native.set(target, () => {
+      ran.push(k);
+      return 0;
+    }),
+  );
   cpu.load(HOOKS, hooks.code);
   cpu.native.set(HUD_UPDATE, () => 0);
   cpu.native.set(PAD_READ, () => 0);
@@ -328,7 +356,14 @@ function game({ on = true, online = false } = {}) {
     if (quest) cpu.call(hooks.stubs[0]!, [HUD]);
     return seen;
   };
-  return { cpu, frame, calls, looks, vec, ambient };
+  /** A frame in town: the pad read, then the town's update's calls. */
+  const town = (buttons = 0, x = 128) => {
+    const seen = frame(buttons, x, 128, false);
+    ran.length = 0;
+    hooks.calls.forEach((stub) => cpu.call(stub, [TOWN]));
+    return { ...seen, ran: ran.length };
+  };
+  return { cpu, frame, town, calls, looks, vec, ambient };
 }
 
 const near = (got: number[], want: number[], message?: string) =>
@@ -509,4 +544,91 @@ test("photo mode ends, the game going on, if the renderer goes", () => {
   assert.equal(seen.lock, 0);
   g.cpu.setU8(PAUSE, 0);
   assert.equal(g.frame(UP).buttons, UP, "the buttons are the game's again");
+});
+
+test("in town it stops the town's update, and leaves the pause byte 0", () => {
+  const g = game();
+  assert.equal(g.town().ran, TOWN_CALLED.length);
+  const first = g.town(L | R | START);
+  assert.deepEqual(g.calls, ["pause"]);
+  assert.equal(g.cpu.u8(PAUSE), 2);
+  assert.equal(first.lock, 1);
+  assert.equal(first.ran, 0, "nothing moves, no HUD");
+  assert.equal(g.town(0, 255).ran, 0);
+  near(g.looks.at(-1)!.target, g.vec(RENDERER + 0x30), "the camera flies");
+  assert.notDeepEqual(g.vec(RENDERER + 0x30), TARGET);
+
+  const ended = g.town(START);
+  assert.deepEqual(g.calls, ["pause", "unpause"]);
+  assert.equal(g.cpu.u8(PAUSE), 0, "nothing in town clears unpause's 4");
+  assert.deepEqual(g.vec(RENDERER + 0x20), EYE);
+  assert.equal(ended.ran, TOWN_CALLED.length, "the town goes on");
+});
+
+test("in town it starts only with the hunter free, and not online", () => {
+  // The town's state isn't 0 (its START menu, a talk), paused already, or the buttons locked.
+  for (const [at, value] of [
+    [TOWN, 12],
+    [PAUSE, 1],
+    [PAD + 0x17, 1],
+  ] as const) {
+    const g = game();
+    g.town();
+    g.cpu.setU8(at, value);
+    assert.equal(g.town(L | R | START).ran, TOWN_CALLED.length);
+    assert.deepEqual(g.calls, [], `${at.toString(16)}`);
+  }
+
+  const g = game({ online: true });
+  g.town();
+  assert.equal(g.town(L | R | START).ran, TOWN_CALLED.length);
+  assert.deepEqual(g.calls, ["pause"]);
+  assert.equal(g.cpu.u8(PAUSE), 0);
+});
+
+test("photo mode ends if the town's update stops, and a quest's skips nothing there", () => {
+  const g = game();
+  g.town();
+  g.town(L | R | START);
+  for (let k = 0; k < 4; k++) g.frame(0, 128, 128, false);
+  assert.deepEqual(g.calls, ["pause", "unpause"]);
+  assert.equal(g.cpu.u8(PAUSE), 0);
+
+  // The game unpausing by itself there: its 4 goes too, or photo mode couldn't start again.
+  const u = game();
+  u.town();
+  u.town(L | R | START);
+  u.cpu.setU8(PAUSE, 4);
+  u.town();
+  assert.deepEqual(u.calls, ["pause"]);
+  assert.equal(u.cpu.u8(PAUSE), 0);
+
+  // Started in a quest, the same calls run (they're only the town's to skip).
+  const h = game();
+  h.frame();
+  h.frame(L | R | START);
+  assert.deepEqual(h.calls, ["pause"]);
+  assert.equal(h.town().ran, TOWN_CALLED.length);
+});
+
+test("the town's calls are found in its update, the town's frame first", () => {
+  const base = 0x09a5f200;
+  const code = Buffer.alloc(0x1000);
+  // The signature with a call of its own at each `jal`.
+  TOWN_UPDATE_SIGNATURE.forEach((w, k) => {
+    code.writeUInt32LE(w >>> 26 === 3 ? jalTo(0x08800000 + k * 4) : w, 0x100 + k * 4);
+  });
+  const lobby = { index: 0, ovl: { loadBase: base, reader: { buf: code } } };
+  const found = findTownSites(lobby as unknown as LoadedOverlay);
+  assert.ok(typeof found !== "string");
+  assert.equal(found.calls.length, TOWN_SKIPPED.length);
+  assert.equal(found.calls[0]!.call, base + 0x100 + 0x78);
+  found.calls.forEach((call, k) => {
+    assert.equal(call.call, base + 0x100 + TOWN_SKIPPED[k]!);
+    assert.equal(call.target, 0x08800000 + TOWN_SKIPPED[k]!);
+    assert.equal(found.targets.readUInt32LE(k * 4), call.target);
+  });
+
+  code.writeUInt32LE(0, 0x100);
+  assert.match(String(findTownSites(lobby as unknown as LoadedOverlay)), /doesn't match/);
 });

@@ -160,7 +160,15 @@ while it stands, and at once when it starts, stops or changes place. Each
 frame it reads up to 128 packets, so 63 peers' (about 32 a frame at most)
 never back up. Peers are known by MAC, up to 63, and everyone in the same
 place is drawn, as a crowd (below). Off sends
-a goodbye, closes the socket and leaves the group. The row is a blob setting,
+a goodbye, closes the socket and leaves the group.
+
+While the row says ON, its help counts the others online (heard in the last 5
+seconds, wherever they are) and those where the local hunter is. A peer in the
+Training School still sends, so it's counted as online but not here. The goodbye's `move` is 4, which takes a peer off the
+count at once; a disc from before the count says goodbye without it, and
+counts for 5 seconds more.
+
+The row is a blob setting,
 so it isn't in the settings string. Going into the Gathering Hall hands the
 network back to the game: the blob tears its own session down when it sees the
 game's online flag.
@@ -201,9 +209,9 @@ What the game does (EU addresses):
   House, 0x0D the Felyne Kitchen, 0x2E the Farm, 0x55 the offline Gathering
   Hall; the players flag stays 1 in all of them. Changing place, the game
   takes every unit away, the hunter's own too, for about a second. A ghost
-  shows only to players in the same place: the village, the Farm or the
-  offline hall. The House and its Kitchen are each player's own: a hunter
-  there is gone from everyone else's village and sees no one.
+  shows only to players in the same place: the village, the Farm, the offline
+  hall, the House or the Kitchen. Everyone's House is one place, and so is
+  everyone's Kitchen.
 - The village's equipment loader has buffers for players 0 to 3 only (the
   `lobby_task` pool): a spawn for player 4 never finishes, holds the spawn
   queue, and its loads go to address 0 (a crash in the file loader, EU
@@ -311,8 +319,11 @@ Seen on EU, two headless instances on one ad hoc relay: both join `POKKE` in
 about 5 seconds, each shows the other's ghost running and standing as it does,
 a ghost goes 0.1 seconds after Off, Off then On rejoins, and both reach Hall
 01 together with ghosts on and come back. A ghost walks as its player walks,
-its tag shows its player's name, and it goes when its player goes into the
-House and comes back when they return.
+its tag shows its player's name, and it goes when its player goes into
+another place and comes back when they return. Walking the hunter about the
+upper and lower village and past the hall and the Training School, the
+templates stood where they were put, on the ground, idling, walking and
+running throughout.
 
 Before the crowd (when the nearest three were real units), sixteen headless
 instances on one relay, all in the village with ghosts on, held 60 vblanks a

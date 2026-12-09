@@ -158,7 +158,7 @@ Several mods run as blob code on the code loader (see "Code loader").
 | [`camera.fov`](docs/camera.md)                                        | `normal` | How wide the camera sees: `wide`, `wider` or `widest`, ×1.15 to ×1.4                                                                                       |
 | [`camera.distance`](docs/camera.md)                                   | `normal` | How far back the camera sits: `far`, `farther` or `farthest`, ×1.15 to ×1.5                                                                                |
 | [`camera.tilt`](docs/camera.md)                                       | `steps`  | D-pad up/down tilt the camera smoothly while held: `slow`, `smooth` or `fast`                                                                              |
-| [`camera.photoMode`](docs/camera.md#photo-mode)                       | off      | L+R+START in a quest stops the game and hides the HUD; the camera flies free                                                                               |
+| [`camera.photoMode`](docs/camera.md#photo-mode)                       | off      | L+R+START in a quest or town stops the game and hides the HUD; the camera flies free                                                                       |
 | [`camera.target`](docs/camera.md#target-camera)                       | `tap`    | L turns the camera to a large monster: `tap` (once) or `follow` (keeps it in view); `off` in randomfu                                                      |
 | [`hud.monsterHp`](docs/hud.md#monster-health)                         | off      | Large monsters' health under your name plate: `painted` or `always`                                                                                        |
 | [`hud.damageNumbers`](docs/hud.md#damage-numbers)                     | off      | Numbers at the part each of your hits strikes: `total` or `split` element                                                                                  |
@@ -185,6 +185,7 @@ Several mods run as blob code on the code loader (see "Code loader").
 | [`pouch.bulkCombine`](docs/items.md#bulk-combine)                     | on       | The pouch's Combine and the Item Box's ask how many at "Combine?" and make them all at once                                                                |
 | [`pouch.easyGathering`](docs/items.md#easier-gathering)               | on       | ○ mines and nets with the best tool carried, and holding the button keeps gathering                                                                        |
 | [`box.favorites`](docs/items.md#favorite-equipment)                   | on       | △ at the Item Box stars a weapon or armor piece, Sort puts those first and Sell refuses them; SELECT filters the box; pieces in an Equipment Set show an S |
+| [`box.quickEquip`](docs/items.md#quick-equipment-change)              | on       | Change Equipment puts a piece on without asking, and the hunter's new look loads in a few frames in town                                                   |
 | [`pouch.itemSets`](docs/items.md#item-sets)                           | on       | An Item Sets row in the Item Box's menu: 16 pouch loadouts to register and load in one press                                                               |
 | [`pouch.rareSound`](docs/items.md#rare-item-sound)                    | on       | Picking up a rare monster material (a plate, a ruby, a Monoblos Heart) plays the egg's sound; Ruststones keep theirs                                       |
 | [`house.look`](docs/hunter.md#face-gender-and-voice)                  | on       | Change Face, Gender and Voice rows in the house's Hair & Clothes                                                                                           |
@@ -197,7 +198,7 @@ Several mods run as blob code on the code loader (see "Code loader").
 | [`house.renameComrades`](docs/village.md#rename-felyne-comrades)      | on       | A Felyne Comrade at full Fondness can be renamed with SELECT in the Comrade list                                                                           |
 | [`house.stayInBed`](docs/village.md#stay-in-bed)                      | on       | Your hunter stays in bed after resting until you press △, ○, × or □                                                                                        |
 | [`house.bedCycle`](docs/village.md#resting-moves-the-village-on)      | off      | Resting in your house's bed moves the village on like clearing a quest: the Peddling Granny's stock, who is about and the farm change                      |
-| [`village.saveAnywhere`](docs/village.md#save-anywhere)               | on       | The village's START menu gets a third page with Save game, which saves wherever you stand, with the game's own save prompt, then asks Exit game            |
+| [`village.saveAnywhere`](docs/village.md#save-anywhere)               | on       | The village's START menu gets a third page with Save game, which saves wherever you stand, with the game's own save window, then asks Exit game            |
 | [`village.chest`](docs/village.md#pokke-village-item-box)             | on       | Places a full Item Box (with Change Equipment) in Pokke Village square opposite the Gathering Hall                                                         |
 | [`guild.perks`](docs/guild-perks.md)                                  | on       | The Guild Hall Felyne keeps a tree of perks that Guild Points will buy for good; off in randomfu                                                           |
 | [`hall.meals`](docs/village.md#hall-meals)                            | on       | Sitting at the Gathering Hall's big table opens the Felyne Kitchen's meal menu, by the chefs hired                                                         |
@@ -245,7 +246,7 @@ was found in the game files for it. The pages, and the sections on them:
 - [The Apothecary](docs/guild-perks-apothecary.md)
 - [Poogie's luck](docs/poogie.md): Poogie's Pen
 - [Smithy](docs/smithy.md): Improve pips; Weapon tree; New gear; Weapon names
-- [Items and the farm](docs/items.md): Harvest all; Bulk combine; Item sets; Easier gathering; Rare item sound; Favorite equipment
+- [Items and the farm](docs/items.md): Harvest all; Bulk combine; Item sets; Easier gathering; Rare item sound; Favorite equipment; Quick equipment change
 - [Village and Gathering Hall](docs/village.md): Hall meals; Hall equipment; Enter house on a quest; Pokke Village Item Box
 - [Boot, saves and online play](docs/boot.md): Faster start; Save folder; No online play
 - [Online play, more hunters and village ghosts](docs/multiplayer.md): Online play; Village ghosts; Online Gathering Hall; testing options (not settings): Online; Six hunters in a hall room; A fifth hunter on a quest
@@ -387,5 +388,7 @@ A refactor shouldn't change a byte of any disc. `pnpm check:discs` makes
 about 100 discs (each mod alone, everything on and off, randomfu's presets on
 two seeds) from each of your own disc images, in this checkout and in the
 commit the branch left `origin/main` at, and compares their hashes and logs.
-It writes no discs and takes a few minutes; `scripts/check-discs.mjs` has its
-options.
+It writes no discs and takes several minutes; `scripts/check-discs.mjs` has its
+options. A change meant to alter the discs runs `pnpm check:discs --fit`
+instead, which only checks that the discs with the defaults and with
+everything on are made, with nothing left out.

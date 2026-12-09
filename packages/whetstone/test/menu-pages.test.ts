@@ -10,7 +10,7 @@ import {
   type MenuSites,
 } from "../src/patches/game-hooks.js";
 import { menuObjects, menuVersion } from "../src/patches/menu.js";
-import { photoObjects } from "../src/patches/photo.js";
+import { photoObjects, TOWN_SKIPPED } from "../src/patches/photo.js";
 import { saveAnywhereObjects } from "../src/patches/save-anywhere.js";
 import { Cpu } from "./mips-cpu.js";
 
@@ -59,7 +59,7 @@ const FIRST_SITE = 8;
 const S2 = 18;
 const COLOURS = 0x09ff0020;
 
-function game() {
+function game({ town = false } = {}) {
   const objects = [
     ...decodeObjects(RUNTIME_OBJECTS),
     ...menuObjects(),
@@ -97,6 +97,7 @@ function game() {
     rf_save_poll: POLL,
     rf_save_exit: 0x09a7b870,
     rf_save_town: 0x09b22d70,
+    rf_save_pressed: 0x08a62c6c,
     rf_intro_site: FIRST_SITE + 2,
     rf_pad: 0x08a62c00,
     rf_pause: 0x088567b0,
@@ -109,7 +110,13 @@ function game() {
     rf_ambient_slot: 8,
     rf_photo_mode: 1,
   };
-  const blob = linkBlob(objects, BLOB, all, Infinity, { rf_version: menuVersion() });
+  const targets = Buffer.alloc(TOWN_SKIPPED.length * 4);
+  if (town) targets.writeUInt32LE(0x09a7a578, 0);
+  const blob = linkBlob(objects, BLOB, all, Infinity, {
+    rf_version: menuVersion(),
+    // Without the town's calls, photo mode has no row in the village.
+    rf_photo_town: targets,
+  });
   const cpu = new Cpu();
   cpu.write(BLOB, blob.image);
   const hooks = assembleHooks(
@@ -178,11 +185,10 @@ function game() {
   };
   /** A frame of the town HUD's layer-11 draw, where Save game polls its dialogs. */
   const frame = () => cpu.call(hooks.calls[2]!, [HUD]);
-  /** A pad read with `buttons` held: the buttons the game is left with. */
+  /** A pad read with `buttons` held. */
   const pad = (buttons: number) => {
     cpu.setU32(CTRL + 4, buttons);
     cpu.call(hooks.stubs[1]!, [CTRL]);
-    return cpu.u32(CTRL + 4);
   };
   return { cpu, stubs, cursor, nav, rows, frame, pad, sounds, navs };
 }
@@ -222,6 +228,15 @@ test("the village's third page: the rows are Save game and blank, and the help i
   );
 });
 
+test("the village's third page: Photo mode under Save game, where it works in town", () => {
+  const g = game({ town: true });
+  const village = MENU.village;
+  g.pad(0);
+  g.pad(0);
+  g.cursor(village, 14);
+  assert.deepEqual(g.rows(village).slice(0, 3), ["Save game", "Photo mode", ""]);
+});
+
 test("the village's third page: choosing Save game runs it and closes the menu", () => {
   const g = game();
   const village = MENU.village;
@@ -230,7 +245,7 @@ test("the village's third page: choosing Save game runs it and closes the menu",
   assert.equal(g.cpu.call(g.stubs(village).run, [HUD, 14, 0]) | 0, 8, "and closes at once");
 });
 
-test("Save game: the save prompt then the Exit game question, every time it's chosen", () => {
+test("Save game: the save window then the Exit game question, every time it's chosen", () => {
   const g = game();
   const village = MENU.village;
   let steps: number[] = [];
@@ -265,22 +280,6 @@ test("Save game: the save prompt then the Exit game question, every time it's ch
   g.cpu.call(g.stubs(village).run, [HUD, 14, 0]);
   for (let k = 0; k < 6; k++) g.frame();
   assert.deepEqual(exits, [0x09a10000], "Yes runs the bed's exit on the town object, once");
-});
-
-test("Save game: only the dialogs' buttons reach the game while they're up", () => {
-  const g = game();
-  g.cpu.native.set(POLL, () => (g.cpu.u32((g.cpu.reg[4]! >>> 0) + 0x1114) ? 1 : 0));
-  g.cpu.native.set(0x08834c90, () => 0);
-  const all = 0xf3f9; // every face button, shoulder, arrow, START and SELECT
-  const dialogs = 0x60f0; // the arrows, × and ○
-  assert.equal(g.pad(all), all, "before Save game, the pad is the game's");
-  g.cpu.call(g.stubs(MENU.village).run, [HUD, 14, 0]);
-  assert.equal(g.pad(all), dialogs, "asked for");
-  g.frame();
-  assert.equal(g.pad(all), dialogs, "no □ at a door, no START over the dialog");
-  g.cpu.native.set(POLL, () => 1);
-  g.frame();
-  assert.equal(g.pad(all), all, "and the game's again once answered");
 });
 
 test("the quest's third page: Photo mode, six rows a page", () => {

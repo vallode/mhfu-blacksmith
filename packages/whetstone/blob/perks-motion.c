@@ -52,9 +52,9 @@
 extern const u8 rf_perks_motion_site[];       /* the first call: a carve's motion start */
 extern const u8 rf_perks_motion[];            /* 1 when its calls were found */
 extern const u8 rf_perks_motion_find_spot[];  /* find_spot(quest, hunter) (the quest is unused) */
-extern u8 rf_perks_motion_run_a[];            /* the run's first 5.0-a-frame `lui` (written) */
-extern u8 rf_perks_motion_run_b[];            /* the run's second (written) */
-extern const u8 rf_perks_motion_camera[];     /* the renderer, whose subject is the hunter */
+extern u8 rf_perks_motion_run_a[] __attribute__((weak)); /* the run's first 5.0-a-frame `lui` (written) */
+extern u8 rf_perks_motion_run_b[] __attribute__((weak)); /* the run's second (written) */
+extern const u8 rf_perks_motion_camera[] __attribute__((weak)); /* the renderer, whose subject is the hunter */
 extern const u8 rf_perks_motion_hunter[];     /* its subject offset */
 extern const u8 rf_perks_motion_species[] __attribute__((weak)); /* pointer number -> species */
 

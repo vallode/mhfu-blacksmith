@@ -234,6 +234,30 @@ The patch rewrites those 12 words so doors entering or leaving the House
 Gathering Hall and Training School doors keep the existing check. Verified
 in PPSSPP on the EU disc.
 
+The bed is reachable with a quest taken, so a disc with this goes in with
+[contract fees in saves](#contract-fees-in-saves).
+
+## Contract fees in saves
+
+With [Save anywhere](#save-anywhere) or
+[Enter house on a quest](#enter-house-on-a-quest), a save can be made while a
+quest is taken. The save doesn't keep the quest, and the game has already
+taken its contract fee, so the file gets the fee back in its zenny
+(`blob/contract-fee.c`, `src/patches/contract-fee.ts`). The zenny in play
+doesn't change: canceling still gives the fee back, once. No setting of its
+own.
+
+What it found (EBOOT, EU addresses):
+
+- Taking a quest keeps the fee at the save's `+0x47C` (`lobby_task` EU
+  0x09A88AD0). Canceling or abandoning gives it back and zeroes it
+  (`refund(save)`, EU 0x088553DC). Setting off leaves it there, so it's only
+  added while the town object's `+0x12D91` says a quest is taken.
+- A save file holds the save's `+0x4A0` to `+0x6ADD8`: the zenny (`+0x696F0`),
+  not the fee or the quest. Two save dialogs copy that range into the file
+  with `memcpy(slot, save + 0x4A0, 0x6A938)` (EU 0x088BB390 and 0x088BC46C),
+  which hook 8 takes.
+
 ## Pokke Village Item Box
 
 `village.chest`: places a full Item Box (with Change Equipment, `farm = 0`)
@@ -380,12 +404,14 @@ What it found (`lobby_task.ovl`, EU addresses):
 
 `village.saveAnywhere` (on by default): the village's START menu gets a third
 page ([START menu pages](start-menu.md#start-menu-pages)) with **Save game**,
-which closes the menu and opens the game's own save prompt wherever the
-hunter stands, so saving doesn't mean a walk to the House's bed. Yes saves as
-the bed's does, and the bed's Exit game question follows
+which closes the menu and saves with the game's own save window wherever the
+hunter stands, so saving doesn't mean a walk to the House's bed. Choosing it
+is the confirmation: the save starts without a "save?" question, which in the
+game is the bed's own, and the bed's Exit game question follows
 (`blob/save-anywhere.c`, `src/patches/save-anywhere.ts`). While the dialogs
-are up, only the arrows, × and ○ reach the game: the pad's input lock alone
-let □ enter a house behind them, and START open the menu over them.
+are up they alone get the arrows, × and ○; the game gets no buttons or stick,
+until the one that answered the last question is up. So ○ or × pressed over
+"Saving..." doesn't talk to the villager behind it.
 
 What it found (`lobby_task.ovl`, EU addresses; the same finder as
 [Stay in bed](#stay-in-bed)):
@@ -396,16 +422,25 @@ What it found (`lobby_task.ovl`, EU addresses; the same finder as
   holds the Exit game question back while set (the bed's action zeroes it
   before each call);
   nothing else of the hunter is read in its first four steps. Step 0 opens
-  the game's save prompt (a message dialog, EU global 0x09A44C60, `0x88BA760`
-  with 0x19), step 1 polls it (`0x88BA870`) and saves on Yes, then step 3 asks
-  Exit game.
+  the game's save window (a message dialog, EU global 0x09A44C60, `0x88BA760`
+  with 0x19, whose bit 0x10 saves without a question), step 1 polls it
+  (`0x88BA870`), then step 3 asks Exit game.
 - Yes to Exit game with nothing saved leads to step 4, which asks again and
   can reopen the save prompt (back to step 1 or 2) before leaving.
+- The dialogs read one input: the menus' newly pressed buttons (EU
+  0x08A62C6C), which `padRead` works out from the pad object. The hunter
+  copies the same word (`+0x484`) and talks on confirm with a villager in
+  reach (EU 0x4000, JP and FUC 0x2000).
+- The pad's input lock (`+0x17`) empties the pad object, and so that word, but
+  the save dialog sets and clears it around its memory stick steps, so a lock
+  taken once is gone by "Saving...".
 - The blob gives it a small block of its own, placed so those three fields
   land in it, polls it from the town HUD's layer-11 draw (the welcome
   window's call, every frame the town draws, so the dialog's own drawing has
-  a display list) through the Exit game question. The pad's input lock holds
-  the hunter meanwhile; Yes to Exit game calls the bed's own exit.
+  a display list) through the Exit game question. Its pad hook, which runs
+  before `padRead` checks the lock, sets the lock on every read, and the
+  presses it saw go into that word for the length of each poll. Yes to Exit
+  game calls the bed's own exit.
 
 ## Resting moves the village on
 
