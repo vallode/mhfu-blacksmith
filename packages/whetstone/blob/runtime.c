@@ -6,7 +6,7 @@
 #include "rf.h"
 
 /* Callbacks a hook can take: test/blob-link.test.ts checks the features' rf_on calls fit. */
-#define PER_HOOK 48
+#define PER_HOOK 56
 
 /* Zeroed data comes zeroed from the file, so every load starts empty. */
 static rf_hook_fn hooks[RF_HOOKS][PER_HOOK];
@@ -42,6 +42,7 @@ __attribute__((weak)) void rf_aggression_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_calm_smalls_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_scent_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_dung_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_felyne_fling_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_unknown_quests_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_poogie_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_key_quests_init(u32 reason, u8 *save);
@@ -183,6 +184,7 @@ void rf_init(u32 reason, u8 *save, u8 *blob) {
   if (rf_calm_smalls_init) rf_calm_smalls_init(reason, save);
   if (rf_scent_init) rf_scent_init(reason, save);
   if (rf_dung_init) rf_dung_init(reason, save);
+  if (rf_felyne_fling_init) rf_felyne_fling_init(reason, save);
   if (rf_unknown_quests_init) rf_unknown_quests_init(reason, save);
   if (rf_poogie_init) rf_poogie_init(reason, save);
   if (rf_key_quests_init) rf_key_quests_init(reason, save);

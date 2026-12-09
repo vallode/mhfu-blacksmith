@@ -77,6 +77,7 @@ import {
 import { prepareGates } from "./perks-gates.js";
 import { prepareKits } from "./perks-kits.js";
 import { findSoundExterns } from "./send-all.js";
+import { findFelyneFlingSites } from "./felyne-fling.js";
 import { prepareTwoComrades } from "./two-comrades.js";
 
 /** The Guild Hall Felyne's talk ID (`blob/perks.c`'s `FELYNE`). */
@@ -241,6 +242,8 @@ export interface Perks {
   felyne: HookCall[];
   /** Second Comrade's calls (`rf_comrades_site`); none when its code wasn't found. */
   comrades: HookCall[];
+  /** Cat Overboard's call, known by its target; none when its code wasn't found. */
+  felyneFling: HookCall[];
   /** The kits' use-at-spot slots and the break consume (`rf_perks_kits_site`). */
   kits: HookCall[];
   /** The Fortune and Hoard calls (`rf_perks_fortune_site`). */
@@ -625,6 +628,11 @@ export function preparePerks(
   if (typeof comrades === "string") notes.push(`Second Comrade isn't in: ${comrades}.`);
   else Object.assign(externs, comrades.externs);
 
+  // Cat Overboard: a hit launches the Comrade. Its code is linked only when found.
+  const fling = findFelyneFlingSites(gameTask, sites);
+  if (typeof fling === "string") notes.push(`Cat Overboard isn't in: ${fling}.`);
+  else Object.assign(externs, fling.externs);
+
   // The kits: the gather button at a mining or bug point, and the gates' tool/gather counts.
   const kits = prepareKits(vanillaEboot, gameTask);
   const kitsCalls = typeof kits === "string" ? [] : kits.calls;
@@ -673,6 +681,7 @@ export function preparePerks(
     bareIsle,
     felyne,
     comrades: typeof comrades === "string" ? [] : comrades.calls,
+    felyneFling: typeof fling === "string" ? [] : fling.calls,
     kits: kitsCalls,
     fortune: fortuneCalls,
 

@@ -130,6 +130,7 @@ import {
   photoMode,
 } from "./patches/photo.js";
 import { lightSensitivity } from "./patches/light-sensitivity.js";
+import { felyneFlingObjects } from "./patches/felyne-fling.js";
 import { colourBlind } from "./patches/colour-blind.js";
 import { peddlerPack } from "./patches/peddler-pack.js";
 import { poogieObjects, preparePoogieLuck } from "./patches/poogie-luck.js";
@@ -786,6 +787,7 @@ export function applyMods(
       else {
         optional.push(...perksObjects());
         if (found.comrades.length > 0) optional.push(...twoComradesObjects());
+        if (found.felyneFling.length > 0) optional.push(...felyneFlingObjects());
         Object.assign(externs, found.externs, { rf_perks_board: options.perksBoard ? 2 : 1 });
         Object.assign(data, found.data ?? {});
         perks = found;
@@ -960,6 +962,8 @@ export function applyMods(
         calls.push(...perks.apothecary);
         externs.rf_comrades_site = next(perks.comrades);
         calls.push(...perks.comrades);
+        // felyne-fling.c knows its call by its target.
+        calls.push(...perks.felyneFling);
       }
       const install = (lean: boolean) => {
         const all = lean ? objects : [...objects, ...optional];

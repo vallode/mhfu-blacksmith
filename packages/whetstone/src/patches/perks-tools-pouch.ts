@@ -75,7 +75,7 @@ const BREAK_CALL = 2;
  */
 export const STACK_ITEMS: readonly number[] = [
   7, 8, 11, 153, 58, 59, 60, 61, 62, 84, 85, 86, 87, 92, 78, 79, 868, 144, 145, 146, 148, 149, 150,
-  1225, 1226, 21, 22,
+  1225, 1226, 21, 22, 15, 16, 18, 19, 31, 37,
 ];
 /** A record of the item table, and its carry limit's byte. */
 const ITEM_RECORD = 24;

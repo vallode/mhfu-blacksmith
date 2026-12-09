@@ -1,15 +1,13 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { test } from "node:test";
 import { parseOvl } from "mhfu-extract/src/container/ovl.js";
 import { decodeObjects, linkBlob } from "../src/blob/link.js";
 import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
 import { FIRST_CALL_SITE, HOOK, assembleHooks } from "../src/patches/game-hooks.js";
-import { OverlaySource, PatchableImage } from "../src/disc/image.js";
-import { loadGame } from "../src/game/load.js";
 import { jalTo } from "../src/patches/mips.js";
 import { findComradeDespawn, twoComradesObjects } from "../src/patches/two-comrades.js";
-import { memorySource } from "./fixtures.js";
+import { DISCS, loadDisc } from "./local-discs.js";
 import { Cpu } from "./mips-cpu.js";
 
 const BLOB = 0x09d65500;
@@ -304,23 +302,6 @@ test("the list's name box has a line for each, over windows moved down", () => {
   assert.deepEqual(without.lines, [[32, "Wanamaker"]]);
 });
 
-const PSP = "/Applications/Games/PSP/";
-/** The EU disc: `MHFU_DISC`, or the one the extract cache was unpacked from, or the usual place. */
-function euDisc(): string {
-  if (process.env.MHFU_DISC) return process.env.MHFU_DISC;
-  const manifest = new URL("../../mhfu-extract/.cache/mhfu/manifest.json", import.meta.url);
-  if (existsSync(manifest)) {
-    const { isoPath } = JSON.parse(readFileSync(manifest, "utf8")) as { isoPath?: string };
-    if (isoPath && /Europe|ULES/i.test(isoPath)) return isoPath;
-  }
-  return PSP + "Monster Hunter Freedom Unite (Europe) (En,Fr,De,Es,It).iso";
-}
-const DISCS = {
-  EU: euDisc(),
-  US: PSP + "Monster Hunter Freedom Unite (USA) (En,Fr,De,Es,It).iso",
-  JP: PSP + "Monster Hunter Portable 2nd G (Japan, Asia).iso",
-  FUC: PSP + "Monster Hunter Portable 2nd G_FUC.iso",
-};
 /** The quest end's call of the Comrade's despawn, and the despawn, per disc. */
 const DESPAWNS = {
   EU: [0x09a61d6c, 0x088dc8dc],
@@ -328,11 +309,6 @@ const DESPAWNS = {
   JP: [0x09a5d0dc, 0x088df224],
   FUC: [0x09a5d0dc, 0x088df224],
 } as const;
-
-const loadDisc = async (path: string) => {
-  const source = new OverlaySource(memorySource(readFileSync(path)));
-  return loadGame(source, new PatchableImage(source).iso);
-};
 
 for (const [name, path] of Object.entries(DISCS) as [keyof typeof DISCS, string][]) {
   test(
