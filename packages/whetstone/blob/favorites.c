@@ -36,7 +36,7 @@
  * Sell refuses a favorite: the confirm button doesn't reach the game on one.
  *
  * SELECT in Change Equipment and Sell opens a list (the game's list window):
- * Sort, which asks as SELECT did, then All, Weapons, Armor and Favorites,
+ * Sort, which asks as SELECT did, then Weapons, Armor and Favorites,
  * which show only those pieces, in box order. The game's cursor stays a box
  * slot, the one under the blob's own cursor in the filtered list, which the
  * d-pad (and L and R, a page) moves in place of the game's. The grid draws a
@@ -111,9 +111,9 @@ enum { SITE_CHANGE, SITE_ARRANGE, SITE_SELL, SITE_SWAP, SITE_SORT, SITE_SORT_PRE
 #define BUTTON_SELECT 0x0001
 #define DIRECTIONS (RF_BUTTON_UP | RF_BUTTON_RIGHT | RF_BUTTON_DOWN | RF_BUTTON_LEFT)
 
-/* The filters, and the list SELECT opens: Sort first. */
+/* The filters, and the list SELECT opens: Sort first (ALL's row, which clears the filter). */
 enum { ALL, WEAPONS, ARMOR, STARRED, FILTERS };
-#define CHOICES (FILTERS + 1)
+#define CHOICES FILTERS
 #define AWAY 4             /* pad reads without the screen's draw: it was left */
 #define REFUSED_SHOWN 60   /* pad reads the refusal stays */
 
@@ -402,10 +402,10 @@ typedef struct {
 #define LIST_COLUMNS 12
 #define LIST_FLAGS 0x8000c040
 
-static const char *const plain_rows[CHOICES] = {"Sort", "All", "Weapons", "Armor", "Favorites"};
+static const char *const plain_rows[CHOICES] = {"Sort", "Weapons", "Armor", "Favorites"};
 /* The filter shown now, in the colour of a setting's value. */
-static const char *const current_rows[CHOICES] = {"Sort", "~C05All~C00", "~C05Weapons~C00",
-                                                  "~C05Armor~C00", "~C05Favorites~C00"};
+static const char *const current_rows[CHOICES] = {"Sort", "~C05Weapons~C00", "~C05Armor~C00",
+                                                  "~C05Favorites~C00"};
 static const char *rows[CHOICES];
 static const char list_title[] = "Show~C00";
 
@@ -413,7 +413,7 @@ static void draw_choices(u32 layout) {
   u8 *hud = *rf_grid_hud;
   if (!hud) return;
   const s16 *g = (const s16 *)(rf_grid_layouts + layout * LAYOUT_BYTES);
-  for (u32 k = 0; k < CHOICES; k++) rows[k] = k == filter + 1u ? current_rows[k] : plain_rows[k];
+  for (u32 k = 0; k < CHOICES; k++) rows[k] = k == filter && filter != ALL ? current_rows[k] : plain_rows[k];
   rf_list l;
   const u16 line = GLYPH + 2;
   l.x = (u16)(g[0] + g[4] * 2), l.y = (u16)(g[1] + g[5]);
@@ -450,7 +450,7 @@ static u32 choose(u8 *menu, u32 b) {
     filter = ALL;
     return BUTTON_SELECT;
   }
-  const u32 f = choice - 1u;
+  const u32 f = choice;
   const u32 n = list(f);
   if (!n) {
     sound(SOUND_REFUSED);
@@ -510,7 +510,7 @@ static void run(struct rf_menu *call, u32 site) {
       b = choose(menu, b);
     } else if (b & BUTTON_SELECT) {
       choosing = 1;
-      choice = (u8)(filter + 1);
+      choice = filter;
       sound(SOUND_CHOSEN);
       b &= ~(u32)BUTTON_SELECT;
     }

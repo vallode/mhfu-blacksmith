@@ -47,7 +47,7 @@ extern const u8 rf_perks_gates[];   /* 1 when this track found the game's code, 
 #define GATE_QUEST_MAP 0x1c  /* header + 0x68 */
 #define GATE_KEY_QUEST (1u << 26)
 
-/* The HR routine's urgent quests, lowest to highest (src/lib/hunter-rank.ts). */
+/* The HR routine's urgent quests, lowest to highest (apps/blacksmith/src/lib/hunter-rank.ts). */
 static const u16 gate_hr[] = {1104, 1201, 1218, 2120, 2201, 3009, 3103, 3228};
 /* The Village star each urgent quest finishes; 6★ and 9★ have more than one. */
 static const u16 gate_village[][2] = {

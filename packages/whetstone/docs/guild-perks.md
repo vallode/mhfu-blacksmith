@@ -116,8 +116,8 @@ a stat:
 - The starter perks (on the Guild Hall's island; Connections and Victory
   Spoils on the quest rewards' island north-east of it): nine small perks
   for a new hunter, 300 to 1,500, each bought straight from the Guild Hall
-  but Resilience, which comes after Thick Skull.
-  [Thick Skull and Iron Skull](guild-perks-starter.md#thick-skull-and-iron-skull)
+  but Resilience, which comes after Iron Skull.
+  [Iron Skull and Wyvern Skull](guild-perks-starter.md#iron-skull-and-wyvern-skull)
   raise the stun it takes to get dizzy.
   See [The starter perks](guild-perks-starter.md).
 - The Apothecary (south-east of the Field Pouch): a shorter flex after
@@ -171,7 +171,7 @@ their map: the Desert's Hot and Cool Drinks (day and night), the Volcano's
 Cool Drink, the Snowy Mountains' Hot Drink (its peak too).
 
 The gather cue: with `guild.perks` on, whether or not any perk is owned, an
-icon for the spot the hunter stands in (hand, mine, bug or fishing) and the
+icon for the spot the hunter stands in (hand gathering shows its likeliest item's herb, mushroom or bone, else a herb; mine, bug or fishing) and the
 button that gathers there show over their head: ○ by hand, and at a mining
 or bug point or a fishing spot ○ with [Easier gathering](items.md#easier-gathering)
 and □ without it. There the button is left out while no pickaxe, net

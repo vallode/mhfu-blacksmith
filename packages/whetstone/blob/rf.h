@@ -101,7 +101,7 @@ struct rf_save_data {
   u16 gate_picks;    /* pickaxes broken */
   u16 gate_nets;     /* bug nets broken */
   u16 gate_gathered; /* points gathered */
-  /* Hunter's Pact's milestones (randomfu's pact.c), for its Guild perks (perks-pact.c) */
+  /* Hunter's Pact's milestones (blob/pact.c), for its Guild perks (perks-pact.c) */
   u16 pact_marks;    /* pacts kept, by weight: easy 1, medium 2, hard 3, a jackpot 6 */
   u16 pact_jackpots; /* jackpots kept */
   /* Poogie's Pen (poogie.c): hunts cleared after a happy pet, the Bonded milestone */
@@ -178,9 +178,14 @@ struct rf_save_data {
   u8 farm_fert[3];
   u8 farm_levels[3];
   u8 farm_held;
-  /* Thick Skull and Iron Skull (perks-stun.c): bit 0 and bit 1. Their places in the chart are
+  /* Iron Skull and Wyvern Skull (perks-stun.c): bit 0 and bit 1. Their places in the chart are
    * past `perks`' bits */
   u8 stun_perks;
+  /* Pokke Village at night (village-night.c): 1 while the village is at night, 0 for day */
+  u8 village_night;
+  /* Linked to Discord (link.c): the hunter's ID and key the ad hoc server gave, zero when not */
+  u8 discord_id[16];
+  u8 discord_key[16];
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /*
@@ -211,6 +216,8 @@ enum {
 };
 /* light-sensitivity.c, when it's in the blob (weak: 0 otherwise): whether the mode is on. */
 __attribute__((weak)) u32 rf_light_sensitivity_on(void);
+/* village-night.c, when it's in the blob: roll whether Pokke Village is at night next. */
+__attribute__((weak)) void rf_village_night_roll(void);
 __attribute__((weak)) u32 rf_true_values_on(void);
 
 /*
@@ -287,7 +294,7 @@ __attribute__((weak)) u32 rf_poogie_can(void);
 
 /*
  * Hunter's Pact's Guild perks, the island's perks in order (perks-pact.c):
- * rf_pact_perks() has bit k set for perk k owned. randomfu's pact.c reads
+ * rf_pact_perks() has bit k set for perk k owned. pact.c reads
  * it; without the Guild perks it isn't linked (weak: 0).
  */
 enum {
@@ -452,6 +459,10 @@ struct rf_load {
 #define RF_HOOK_DRAW 9
 #define RF_HOOK_PROJECT 10
 #define RF_HOOK_FLASH 11
+/* The game's item icon routine, with its registers (pact.c's rf_hook12): `rf_hook12(const u32 r[10])`, $a0-$a3, $v0, $ra, $t0-$t3. */
+#define RF_HOOK_ICON 12
+/* The game's health change of a hunter (`rf_hook13(u32 r[10])`, as RF_HOOK_ICON's registers: $a0 the hunter, $a1 the change), which it may rewrite. */
+#define RF_HOOK_HEAL 13
 
 /*
  * Reward screen categories (reward-colors.c): mod-added rewards (Hunter's
@@ -579,6 +590,20 @@ struct rf_entry {
   void (*run)(void);
 };
 void rf_add_entry(u32 menu, const struct rf_entry *entry);
+
+/*
+ * A window over the Whetstone window (menu.c), which a setting's `set` opens
+ * with rf_menu_panel. While it's open, every button pressed goes to its
+ * `buttons` instead of the settings, until that returns 1; it draws after the
+ * settings, in the top layer, with the printer. Leaving the menu closes it
+ * too. menu.c is only linked in with the menu hook: call it through a weak
+ * declaration and check it.
+ */
+struct rf_panel {
+  void (*draw)(u8 *hud, u8 *printer);
+  u32 (*buttons)(u32 pressed);
+};
+void rf_menu_panel(const struct rf_panel *panel);
 
 struct rf_hit {
   u8 *monster;

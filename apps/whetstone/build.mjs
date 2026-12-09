@@ -30,7 +30,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { RELEASES } from "whetstone/src/releases.ts";
 import { shimmed } from "./bundle.ts";
-import { patchNotesHtml } from "./patch-notes.ts";
+import { patchNoteReleases, patchNotesHtml, releasePage, releaseTitleHtml } from "./patch-notes.ts";
 
 const web = path.dirname(fileURLToPath(import.meta.url));
 const site = path.resolve(web, "..", "blacksmith");
@@ -128,8 +128,38 @@ const pages = {
   "build.html": "build.html",
   "invite.html": "build.html",
 };
-for (const [page, href] of Object.entries(pages)) {
-  const source = readFileSync(path.join(web, page), "utf8");
+/** One more page per release, from the patch notes page: [file, its release's version]. */
+const releasePages = patchNoteReleases(RELEASES).map((r) => [releasePage(r.version), r.version]);
+for (const [page, href, version] of [
+  ...Object.entries(pages).map(([page, href]) => [page, href, undefined]),
+  ...releasePages.map(([page, version]) => [page, "patch-notes.html", version]),
+]) {
+  const source = readFileSync(path.join(web, version ? "patch-notes.html" : page), "utf8")
+    .replace(/Patch notes — Whetstone/g, version ? `${version} — Patch notes — Whetstone` : "$&")
+    .replaceAll(
+      "%SITE_URL%/patch-notes",
+      version ? `%SITE_URL%/${page.replace(/\.html$/, "")}` : "%SITE_URL%/patch-notes",
+    )
+    .replace(
+      /(<meta property="og:description"\s+content=")[^"]*"/,
+      version ? `$1What changed in Whetstone ${version}."` : "$&",
+    )
+    .replace(
+      /(<meta\s+name="description"\s+content=")[^"]*"/,
+      version ? `$1What changed in Whetstone ${version}: new features, changes and fixes."` : "$&",
+    )
+    .replace(
+      '<h2 class="page-title" id="page-title">Patch notes</h2>',
+      version
+        ? () => releaseTitleHtml(RELEASES, version)
+        : '<h2 class="page-title" id="page-title">Patch notes</h2>',
+    )
+    .replace(
+      "</main>",
+      version
+        ? `<p class="page-actions"><a href="patch-notes.html">All patch notes</a></p>\n    </main>`
+        : "</main>",
+    );
   for (const mark of ["<!--HEAD-->", "<!--MASTHEAD-->"]) {
     if (!source.includes(mark)) throw new Error(`${page} has no ${mark}`);
   }
@@ -149,10 +179,10 @@ for (const [page, href] of Object.entries(pages)) {
     pageHead += '\n<meta name="robots" content="noindex" />';
   }
   // The patch notes page's releases, written out at build time (patch-notes.ts).
-  if (page === "patch-notes.html" && !source.includes("<!--RELEASES-->"))
+  if (page.startsWith("patch-notes") && !source.includes("<!--RELEASES-->"))
     throw new Error(`${page} has no <!--RELEASES-->`);
   const html = source
-    .replace("<!--RELEASES-->", () => patchNotesHtml(RELEASES))
+    .replace("<!--RELEASES-->", () => patchNotesHtml(RELEASES, version))
     .replace("<!--HEAD-->", pageHead)
     .replace("<!--MASTHEAD-->", withoutComment(masthead))
     .replace(link, `<a href="${href}" aria-current="page">`)
@@ -231,10 +261,12 @@ writeFileSync(
     "/",
     "/faq",
     "/patch-notes",
+    ...releasePages.map(([page]) => `/${page.replace(/\.html$/, "")}`),
   ]
     .map((p) => `  <url><loc>${siteUrl}${p}</loc></url>\n`)
     .join("")}</urlset>\n`,
 );
-// Response headers for Cloudflare (see the file).
+// Response headers and redirects for Cloudflare (see the files).
 copyFileSync(path.join(web, "_headers"), path.join(dist, "_headers"));
+copyFileSync(path.join(web, "_redirects"), path.join(dist, "_redirects"));
 console.log(`Built ${path.relative(process.cwd(), dist)}`);

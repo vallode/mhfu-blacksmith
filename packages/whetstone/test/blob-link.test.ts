@@ -84,7 +84,7 @@ test("undefined symbols and blobs too big for their room are errors", () => {
   assert.throws(() => linkBlob(decodeObjects(LINK_TEST_OBJECTS), BASE), /sceIoClose is undefined/);
   assert.throws(
     () => linkBlob(decodeObjects(DEMO_OBJECTS), BASE, {}, BLOB_HEADER_BYTES),
-    /room for 64/,
+    new RegExp(`room for ${BLOB_HEADER_BYTES}`),
   );
 });
 
@@ -129,4 +129,42 @@ test("every feature's settings fit the START menu, with all of them linked", () 
   assert.ok(count > 0);
   // rf_add_setting drops a setting past the room without a word.
   assert.ok(count <= room, `${count} of ${room}`);
+});
+
+test("every feature's menu entries fit each START menu, with all of them linked", () => {
+  const blob = new URL("../blob/", import.meta.url);
+  const room = Number(
+    /#define MAX_ENTRIES (\d+)/.exec(readFileSync(new URL("menu.c", blob), "utf8"))![1],
+  );
+  const perMenu = new Map<string, number>();
+  for (const file of readdirSync(blob).filter((f) => f.endsWith(".c"))) {
+    const source = readFileSync(new URL(file, blob), "utf8");
+    for (const [, menu] of source.matchAll(/rf_add_entry\((RF_MENU_\w+)/g)) {
+      perMenu.set(menu!, (perMenu.get(menu!) ?? 0) + 1);
+    }
+  }
+  assert.ok(perMenu.size > 0);
+  // rf_add_entry drops an entry past the room without a word. Each menu has its own room, and
+  // every call site is once per load, so counting the calls is counting the entries.
+  for (const [menu, count] of perMenu) assert.ok(count <= room, `${menu}: ${count} of ${room}`);
+});
+
+test("every feature's monster boosters fit, with all of them linked", () => {
+  const room = Number(
+    /#define BOOSTERS (\d+)/.exec(
+      readFileSync(new URL("../blob/monsters.c", import.meta.url), "utf8"),
+    )![1],
+  );
+  let count = 0;
+  for (const dir of [
+    new URL("../blob/", import.meta.url),
+    new URL("../../randomfu/blob/", import.meta.url),
+  ]) {
+    for (const file of readdirSync(dir).filter((f) => f.endsWith(".c"))) {
+      count += readFileSync(new URL(file, dir), "utf8").match(/rf_add_booster\(\w/g)?.length ?? 0;
+    }
+  }
+  assert.ok(count > 0);
+  // rf_add_booster drops a booster past the room without a word.
+  assert.ok(count <= room, `boosters: ${count} of ${room}`);
 });

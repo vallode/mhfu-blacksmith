@@ -517,9 +517,9 @@ export function preparePerks(
     Object.assign(externs, mithridatism.externs);
   }
 
-  // Thick Skull and Iron Skull: the stun it takes to get dizzy.
+  // Iron Skull and Wyvern Skull: the stun it takes to get dizzy.
   const stun = prepareStun(gameTask);
-  if (typeof stun === "string") notes.push(`Thick Skull and Iron Skull aren't in: ${stun}.`);
+  if (typeof stun === "string") notes.push(`Iron Skull and Wyvern Skull aren't in: ${stun}.`);
 
   // Weighted Knives, Remote Detonation and Quick Trapper.
   const gear = prepareTacticianGear(vanillaEboot, gameTask, gameSub, hasSkill, segment);

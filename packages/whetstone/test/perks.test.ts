@@ -765,10 +765,10 @@ test("the stick moves the cursor freely; let go, it snaps to a perk near it", ()
   assert.ok(free.x < home.x - 20, `it moved left: ${home.x} to ${free.x}`);
   assert.equal(free.y, home.y, "straight left");
   for (let k = 0; k < 11; k++) h.frame();
-  // About 20 pixels right of Iron Skull: let go, it glides onto it.
+  // About 20 pixels right of Wyvern Skull: let go, it glides onto it.
   h.tilt();
   h.frame();
-  assert.equal(h.chosen(), "Iron Skull", "snapped to the perk beside it");
+  assert.equal(h.chosen(), "Wyvern Skull", "snapped to the perk beside it");
   const xs: number[] = [];
   for (let k = 0; k < 12; k++) (h.frame(), xs.push(reticle(h.fills)!.x));
   assert.ok(
@@ -777,7 +777,7 @@ test("the stick moves the cursor freely; let go, it snaps to a perk near it", ()
   );
   assert.equal(new Set(xs.slice(-3)).size, 1, "and settle");
   // The D-pad still jumps from it, the stick held or not.
-  const next = CHART[step(perkIndex("Iron Skull"), 0, -1)]!.name;
+  const next = CHART[step(perkIndex("Wyvern Skull"), 0, -1)]!.name;
   h.press(UP);
   assert.equal(h.chosen(), next);
   const g = hall();
@@ -1140,13 +1140,13 @@ test("the Pact island: there only with Hunter's Pact, its perks gated by pact ma
   assert.equal(h.pactPerks(), 0b111);
 });
 
-test("Thick Skull and Iron Skull are bought and refunded as their own save bits", () => {
+test("Iron Skull and Wyvern Skull are bought and refunded as their own save bits", () => {
   // `struct rf_save_data`'s stun_perks (blob/rf.h).
   const bits = (h: ReturnType<typeof hall>) => h.cpu.u8(SAVE + 0x666e0 + 3027);
   const h = hall();
   h.open();
   h.press(CROSS);
-  goTo(h, "Thick Skull");
+  goTo(h, "Iron Skull");
   h.press(CROSS);
   assert.equal(bits(h), 1, "for sale on a disc with the dizzy checks");
   assert.equal(h.points(), 2000);
@@ -1157,9 +1157,9 @@ test("Thick Skull and Iron Skull are bought and refunded as their own save bits"
   g.press(CROSS);
   g.press(LEFT);
   g.press(CROSS);
-  goTo(g, "Thick Skull");
+  goTo(g, "Iron Skull");
   g.press(CROSS);
-  goTo(g, "Iron Skull", "Thick Skull");
+  goTo(g, "Wyvern Skull", "Iron Skull");
   g.press(CROSS);
   assert.equal(bits(g), 3);
   assert.equal(g.points(), 72000);

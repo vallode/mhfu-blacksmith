@@ -1,0 +1,1726 @@
+/*
+ * Pokke Village at night (village.night): after saving in bed or returning
+ * from a quest (completed, failed, or abandoned), Pokke Village has a 1-in-3
+ * chance to load as a moonlit night scene:
+ *
+ * 1. Runtime in-RAM transform of `st139.pac` (and `st066.pac` window view):
+ *    Hook 8 on `lobby_task`'s `initStagePac(mgr, pac, reload)` transforms the
+ *    loaded pack in place before the stage parses it or uploads `.TMH`
+ *    textures to VRAM:
+ *    - Dark indigo fog the colour of the sky's dark end, from well past the
+ *      hunter (`500..9000`, `#040610`), and `entry[3]`'s character lights: a
+ *      pale silver key down from the moon, a faint fill from the other side
+ *      and a low, near-neutral ambient.
+ *    - Palettes graded on a curve (`night_grade`), not by a flat blue: mostly
+ *      desaturated, dark colours crushed, the cool tint growing with
+ *      brightness so only snow and pale stone read as moonlit. Deep sky dome
+ *      (`tex[15]`), clouds (`tex[40]`), and untouched campfire flames
+ *      (`tex[6]`), sparks (`tex[34]`), glow halos (`tex[35]`) and embers
+ *      (`tex[14]`'s orange only; its yellow flowers are graded).
+ *    - Baked daylight deepened in the vertex colours (`baked_shade`): what
+ *      was dim by day goes much darker than what was in the open.
+ *    - Baked per-vertex warm golden light pools (strictly ceiling-clipped so
+ *      roofs stay dark moonlit blue) at the village campfire, Item Shop,
+ *      Armory/Weapon Shop, Smithy forge, Gathering Hall doorway, and House
+ *      doorway.
+ *    - In the Hunter's House (`0x42`), keeps the interior warm and darkens
+ *      only the outdoor window view while clearing daytime window sunrays
+ *      (`tex[37]`).
+ *    - Pokke Farm (`0x2e`), the Felyne Kitchen (`0x0d`) and the Gathering
+ *      Hall (`0x55`) by their own tables (`texture_role`, `mesh_mode`): the
+ *      Farm as the village without its fires, the Kitchen as a firelit room
+ *      with night at its windows, the Hall with its doorways gone dark.
+ *    - The Training School's menu pictures, by two calls in `arcade_task`
+ *      (`grade_school_pictures`).
+ * 2. Characters are lit by the fires themselves. The GE has four lights. The
+ *    game writes lights 0-2 as directional lights before each character's
+ *    draw (`rf_night_lights_a`/`_b`, EU 0x08860EC0 and 0x08861184: type,
+ *    direction, diffuse and ambient of each), and turned all of them on at
+ *    boot. In Pokke Village and the House at night, each of those calls is
+ *    followed by our own lights 0, 1 and 3: `GU_POINTLIGHT`s in view space
+ *    at the three warm sources nearest the character, once the world matrix
+ *    its draw writes next says where it is (`resolve_pending`). Light 2 stays
+ *    the game's, and carries the moon (`apply_night_lighting`). Light 3, which
+ *    the game never uses, is on through Layer 5. A light fades out as the
+ *    next source comes as near, so nothing pops when the nearest change.
+ *    Each source's level (`flame_level`) moves on smooth noise: fires dance
+ *    and now and then sink in a gust, the forge breathes like bellows,
+ *    lanterns barely waver and once in a while falter. A dimming flame also
+ *    reddens. The Layer 5 tail draws warm additive halos at the sources and
+ *    flat pools of firelight on the ground at the campfire and outside each
+ *    lit doorway at the same levels. Last, two sheets of pale ground mist over
+ *    the square (`emit_mist`).
+ * 3. Real 3D twinkling starfield + glowing silver moon drawn via PSP GE in
+ *    Layer 5 at far sky distance (`62000`) with depth test ON and depth write
+ *    OFF, so mountains, pine trees, roofs, and the Hunter's House window frame
+ *    naturally occlude the stars and moon.
+ *
+ * Built with the FPU (single precision only), like silhouette.c and area-exits.c.
+ */
+#include "rf.h"
+
+/* Found per disc (src/patches/village-night.ts). */
+extern u32 *rf_night_list[];         /* global holding where the next GE command goes */
+extern u8 *const rf_night_camera[];  /* global holding the renderer (view matrix at +0xB80) */
+extern const u8 rf_night_draw[];     /* scene draw(scene): hook 8's `game` */
+extern const u8 rf_night_town[];     /* town HUD layer-11 draw: gives us the town hunter */
+extern const u8 rf_night_init_pac[]; /* lobby_task's initStagePac(mgr, pac, reload) */
+extern const u8 rf_night_bed_poll[]; /* lobby_task's bed poll(hunter) fallback (1 if unused) */
+/* arcade_task's calls around loading the Training School's pictures (1 if not found). */
+extern const u8 rf_night_school_alloc[]; /* alloc(heap, tag, size): their buffer */
+extern const u8 rf_night_school_ready[]; /* the first call once they are loaded */
+/* The game's two writers of lights 0-2 before a character's draw (EU 0x08860EC0, 0x08861184). */
+extern const u8 rf_night_lights_a[];
+extern const u8 rf_night_lights_b[];
+
+#define SCENE_BUCKETS 0x1bc
+#define VIEW_MATRIX 0xb80
+#define SKY_LAYER 2
+#define SOLID 5
+#define BUCKETS 32
+#define HUD_HUNTER 0x530
+#define HUNTER_X 0x200
+#define HUNTER_Y 0x204
+#define HUNTER_Z 0x208
+#define HUNTER_STAGE 0x29a
+#define SAVE_STAGE 0x6af0e
+#define POKKE_STAGE 0x8b
+#define HOUSE_STAGE 0x42
+#define FARM_STAGE 0x2e
+#define KITCHEN_STAGE 0x0d
+#define HALL_STAGE 0x55
+
+#define UNCACHED 0x40000000u
+
+/* How much of the baked building shadows' strength the night keeps, in 256ths. */
+#define SHADOW_KEEP 80u
+/* The ground mist's colour at its thickest: pale and nearly grey, never the fog's blue. */
+#define MIST_R 44u
+#define MIST_G 50u
+#define MIST_B 60u
+/* The fog: the colour of the sky's dark end. */
+#define FOG_R 0x04u
+#define FOG_G 0x06u
+#define FOG_B 0x10u
+#define FOG_NEAR 500.0f
+#define FOG_FAR 9000.0f
+/* The Farm's far shore and peaks are much further off than anything in the village. */
+#define FARM_FOG_FAR 26000.0f
+/* The way the first directional light travels (vanilla's sun: -1, -1, 1): down from the moon in the sky. */
+#define MOON_DIR 0.42f, -0.60f, 0.84f
+/* The second one's: a faint fill from the other side, so a back turned to the moon isn't black. */
+#define FILL_DIR -0.30f, -0.50f, -1.0f
+
+/* PSP GE command opcodes. */
+#define GE_VADDR 0x01u
+#define GE_IADDR 0x02u
+#define GE_PRIM 0x04u
+#define GE_RET 0x0bu
+#define GE_BASE 0x10u
+#define GE_VTYPE 0x12u
+#define GE_OFFSET 0x13u
+#define GE_ORIGIN 0x14u
+#define GE_LIGHTING 0x17u
+#define GE_LTE3 0x1bu
+#define GE_CULL 0x1du
+#define GE_TEXTURE 0x1eu
+#define GE_FOG 0x1fu
+#define GE_BLEND 0x21u
+#define GE_ALPHA_TEST 0x22u
+#define GE_DEPTH_TEST 0x23u
+#define GE_WORLD_NUM 0x3au
+#define GE_WORLD_DATA 0x3bu
+#define GE_SHADE 0x50u
+/* Light n's registers: type, position (x, y, z), attenuation (constant, linear, quadratic), colours. */
+#define GE_LT(n) (0x5fu + (n))
+#define GE_LXP(n) (0x63u + (n) * 3u)
+#define GE_LCA(n) (0x7bu + (n) * 3u)
+#define GE_LAC(n) (0x8fu + (n) * 3u)
+#define GE_POINT_LIGHT 0x000100u
+#define GE_DEPTH_FUNC 0xdeu
+#define GE_BLEND_MODE 0xdfu
+#define GE_BLEND_SRC 0xe0u
+#define GE_BLEND_DST 0xe1u
+#define GE_DEPTH_KEEP 0xe7u
+#define GE_BLEND_ADD 0xdf0000a2u
+
+/* Known texture indices in Pokke Village's 42-image .TMH0.14. */
+#define TEX_CAMPFIRE_FLAMES 6u
+#define TEX_FOLIAGE_AND_EMBERS 14u
+#define TEX_SKY_DOME 15u
+#define TEX_DISTANT_MTN_A 16u
+#define TEX_DISTANT_MTN_B 17u
+#define TEX_CAMPFIRE_SPARKS 34u
+#define TEX_WARM_GLOW 35u
+#define TEX_BUILDING_SHADOWS 30u
+#define TEX_HOUSE_SUNBEAM 37u
+#define TEX_SUN_FLARE 38u
+#define TEX_CLOUDS 40u
+
+/* How a source burns (`flame_level`) and its colour (`kind_rgb`). */
+enum { LIGHT_LANTERN, LIGHT_FIRE, LIGHT_FORGE, LIGHT_CANDLE };
+
+/* Warm light sources: baked into the vertex colours, and the characters' GE lights 0, 1 and 3. */
+struct warm_light {
+  float x, y, z;
+  float radius;
+  float max_y; /* ceiling clip so indoor/ground lights never bleed onto snowy roofs */
+  float intensity;
+  u8 kind;
+  u8 halo;      /* its glow halo's radius, in tens of units (Pokke Village only) */
+  u8 halo_lift; /* and how far above the source it hangs */
+};
+
+#define WARM_LIGHT_COUNT 6u
+static const struct warm_light warm_lights[WARM_LIGHT_COUNT] = {
+    /* Main Pokke Village square campfire (by the Village Chief). */
+    {10509.0f, -720.0f, 8533.0f, 520.0f, -480.0f, 0.85f, LIGHT_FIRE, 19u, 10u},
+    /* Item Shop interior (pushed perpendicular (+X, -Z) deep inside the hut behind the counter). */
+    {10960.0f, -600.0f, 9208.0f, 460.0f, -480.0f, 0.85f, LIGHT_LANTERN, 17u, 45u},
+    /* Weapon / Armory Shop interior (pushed perpendicular (+X, -Z) deep inside the hut). */
+    {11500.0f, -600.0f, 9614.0f, 460.0f, -480.0f, 0.85f, LIGHT_LANTERN, 17u, 45u},
+    /* Smithy forge recess (pushed deep inside the hearth, clipped below rooflines). */
+    {11600.0f, -610.0f, 9240.0f, 400.0f, -480.0f, 0.78f, LIGHT_FORGE, 17u, 45u},
+    /* Gathering Hall entrance (pushed deep inside the wooden doorway). */
+    {8880.0f, -620.0f, 9080.0f, 440.0f, -440.0f, 0.72f, LIGHT_LANTERN, 17u, 45u},
+    /* Hunter's House doorway (pushed back inside the front porch recess). */
+    {10120.0f, -140.0f, 11450.0f, 400.0f, 50.0f, 0.70f, LIGHT_LANTERN, 17u, 45u},
+};
+
+/* Hunter's House indoor night light sources: fireplace hearth & dresser candles. */
+#define HOUSE_LIGHT_COUNT 2u
+static const struct warm_light house_lights[HOUSE_LIGHT_COUNT] = {
+    /* House fireplace hearth (`dyn mesh[14/15]`). */
+    {1926.0f, 50.0f, 781.0f, 520.0f, 350.0f, 0.95f, LIGHT_FIRE, 0u, 0u},
+    /* House red dresser candles (`dyn mesh[17]`). */
+    {1917.0f, 45.0f, 1176.0f, 380.0f, 350.0f, 0.88f, LIGHT_CANDLE, 0u, 0u},
+};
+
+/* 3D Starfield + Moon geometry (ABGR8888 colour + s16 xyz, 12 bytes/vert, VTYPE 0x11c). */
+struct sky_vert {
+  u32 colour;
+  s16 x, y, z;
+  u16 pad;
+};
+
+#define STAR_COUNT 112u
+#define MOON_SEGMENTS 10u
+#define SKY_VERTS (STAR_COUNT * 3u + MOON_SEGMENTS * 6u)
+#define SKY_RADIUS 1000.0f
+
+static struct sky_vert sky_verts[SKY_VERTS] __attribute__((aligned(16)));
+static u8 star_r[STAR_COUNT], star_g[STAR_COUNT], star_b[STAR_COUNT];
+static u8 star_phase[STAR_COUNT], star_speed[STAR_COUNT];
+static u8 sky_built;
+
+/* 3D world-space additive warm lantern glow halos (campfire + shops + doorways). */
+#define HALO_SEGMENTS 10u
+/*
+ * Pools of firelight on the ground: flat additive discs just above it, bright
+ * in the middle and fading to nothing at the rim. The night palettes leave the
+ * ground too dark for its vertex colours alone to show a doorway's light.
+ * Pool i is warm light i's, and burns at its level.
+ */
+struct pool {
+  float x, y, z;
+  float radius;
+  u8 r, g, b;
+};
+#define POOL_COUNT 5u
+static const struct pool pools[POOL_COUNT] = {
+    /* Around the campfire. */
+    {10509.0f, -700.0f, 8533.0f, 480.0f, 120u, 62u, 16u},
+    /* Out of the Item Shop's door. */
+    {10830.0f, -698.0f, 9340.0f, 420.0f, 96u, 58u, 18u},
+    /* Out of the Armory's door. */
+    {11370.0f, -696.0f, 9740.0f, 420.0f, 96u, 58u, 18u},
+    /* In front of the Smithy's forge. */
+    {11480.0f, -696.0f, 9370.0f, 360.0f, 112u, 58u, 14u},
+    /* Out of the Gathering Hall's door. */
+    {8980.0f, -698.0f, 9150.0f, 400.0f, 90u, 56u, 18u},
+};
+#define HALO_VERTS ((WARM_LIGHT_COUNT + POOL_COUNT) * HALO_SEGMENTS * 3u)
+static struct sky_vert halo_verts[HALO_VERTS] __attribute__((aligned(16)));
+
+/*
+ * Ground mist: a sheet of additive triangles a little above the square's
+ * ground, drawn twice at two heights. Each grid point's brightness drifts
+ * between two random levels at its own pace, so soft patches swell and thin;
+ * the rim is always clear, and near a fire the mist takes its colour. The
+ * ground's own rises cut through the sheets, which leaves the mist lying in
+ * the low parts.
+ */
+#define MIST_N 13u
+#define MIST_VERTS (MIST_N * MIST_N)
+#define MIST_INDICES ((MIST_N - 1u) * (MIST_N - 1u) * 6u)
+#define MIST_CELL 340.0f
+#define MIST_X 8200.0f
+#define MIST_Z 7600.0f
+#define MIST_Y -684.0f
+#define MIST_LIFT 46.0f
+static struct sky_vert mist_verts[MIST_VERTS] __attribute__((aligned(16)));
+static u8 mist_index[MIST_INDICES] __attribute__((aligned(4)));
+static u8 mist_low[MIST_VERTS], mist_high[MIST_VERTS], mist_phase[MIST_VERTS];
+static u8 mist_warm[MIST_VERTS];
+static u8 mist_built;
+
+struct node {
+  const void *const *vtable;
+  u32 flags;
+  struct node *next;
+  float depth;
+};
+#define DRAW 3
+
+/* Bitset for deduplicating shared 2-byte-aligned vertex colour offsets in PMO (up to 294,912 B). */
+#define SEEN_WORDS 4608u
+static u32 seen_bits[SEEN_WORDS];
+
+static u8 *game_save;
+static u16 town_stage;
+static float hunter_pos[3];
+static u8 was_in_quest;
+static u32 frame_tick;
+static u32 rng_state;
+/* This frame's stage when its fires light the characters (Pokke Village or the House at night), or 0. */
+static u16 lit_stage;
+
+/* Alignment-safe little-endian helpers (entry[3] floats are 2-byte aligned on MIPS). */
+static u16 get_u16(const u8 *p) { return (u16)((u32)p[0] | ((u32)p[1] << 8)); }
+static s16 get_s16(const u8 *p) { return (s16)get_u16(p); }
+static u32 get_u32(const u8 *p) {
+  return (u32)p[0] | ((u32)p[1] << 8) | ((u32)p[2] << 16) | ((u32)p[3] << 24);
+}
+static float get_f32(const u8 *p) {
+  union {
+    u32 u;
+    float f;
+  } x;
+  x.u = get_u32(p);
+  return x.f;
+}
+static void put_u16(u8 *p, u16 v) {
+  p[0] = (u8)(v & 0xffu);
+  p[1] = (u8)(v >> 8);
+}
+static void put_u32(u8 *p, u32 v) {
+  p[0] = (u8)(v & 0xffu);
+  p[1] = (u8)((v >> 8) & 0xffu);
+  p[2] = (u8)((v >> 16) & 0xffu);
+  p[3] = (u8)(v >> 24);
+}
+static void put_f32(u8 *p, float v) {
+  union {
+    u32 u;
+    float f;
+  } x;
+  x.f = v;
+  put_u32(p, x.u);
+}
+
+static u8 clamp_u8(float v) {
+  if (v <= 0.0f) return 0u;
+  if (v >= 255.0f) return 255u;
+  return (u8)(v + 0.5f);
+}
+
+static u32 clamp_nibble(float v) {
+  if (v <= 0.0f) return 0u;
+  if (v >= 15.0f) return 15u;
+  return (u32)(v + 0.5f);
+}
+
+static s16 clamp_s16(float v) {
+  if (v < -32767.0f) return -32767;
+  if (v > 32767.0f) return 32767;
+  return (s16)v;
+}
+
+static float fsqrt(float x) {
+  if (x <= 0.0f) return 0.0f;
+  float g = x;
+  for (u32 i = 0; i < 8u; i++) g = 0.5f * (g + x / g);
+  return g;
+}
+
+static u32 cmd(u32 op, u32 arg) { return (op << 24) | (arg & 0xffffffu); }
+
+static u32 fcmd(u32 op, float v) {
+  union {
+    float f;
+    u32 u;
+  } x;
+  x.f = v;
+  return (op << 24) | (x.u >> 8);
+}
+
+static u32 is_night(void) {
+  struct rf_save_data *d = rf_save_data();
+  return d && d->village_night != 0;
+}
+
+static float sqrt_f(float x) {
+  float r;
+  __asm__("sqrt.s %0, %1" : "=f"(r) : "f"(x));
+  return r;
+}
+
+/* --- How the fires burn: one level a source a frame, which everything lit by it shares --- */
+
+static float hash01(u32 n) {
+  n = (n << 13) ^ n;
+  n = n * (n * n * 15731u + 789221u) + 1376312589u;
+  return (float)((n >> 8) & 0xffffu) * (1.0f / 65535.0f);
+}
+
+/* Smooth noise in 0..1: a new random value every 2^shift frames, eased into from the last. */
+static float drift(u32 t, u32 shift, u32 seed) {
+  u32 cell = t >> shift;
+  float f = (float)(s32)(t & ((1u << shift) - 1u)) / (float)(s32)(1u << shift);
+  f = f * f * (3.0f - 2.0f * f);
+  float a = hash01(cell * 0x9e3779b1u + seed);
+  float b = hash01((cell + 1u) * 0x9e3779b1u + seed);
+  return a + (b - a) * f;
+}
+
+/*
+ * How bright source i burns this frame, about 1. A fire dances, and now and
+ * then a gust flattens it for a moment; the forge glows up and down like
+ * bellows; a candle shivers; a lantern barely moves, but once in a while it
+ * falters as if something passed in front of it.
+ */
+static float flame_level(u8 kind, u32 i) {
+  u32 t = frame_tick, seed = i * 0x2c1b3c6du + 0x51u;
+  float l;
+  if (kind == LIGHT_FIRE) {
+    l = 0.80f + 0.16f * drift(t, 3, seed) + 0.08f * drift(t, 1, seed + 3u);
+    float gust = drift(t, 6, seed + 11u);
+    if (gust < 0.16f) l *= 0.50f + gust * (0.50f / 0.16f);
+  } else if (kind == LIGHT_FORGE) {
+    float b = drift(t, 5, seed);
+    l = 0.70f + 0.34f * b * b + 0.05f * drift(t, 1, seed + 5u);
+  } else if (kind == LIGHT_CANDLE) {
+    l = 0.84f + 0.12f * drift(t, 2, seed) + 0.04f * drift(t, 1, seed + 7u);
+  } else {
+    l = 0.92f + 0.06f * drift(t, 5, seed);
+    float falter = drift(t, 7, seed + 9u);
+    if (falter < 0.07f) l *= 0.60f + falter * (0.40f / 0.07f);
+  }
+  return l;
+}
+
+/* Each kind's colour at full strength: gold lanterns, orange fire, red coals, pale candlelight. */
+static const float kind_rgb[4][3] = {
+    {1.00f, 0.66f, 0.32f},
+    {1.00f, 0.54f, 0.18f},
+    {1.00f, 0.40f, 0.10f},
+    {1.00f, 0.62f, 0.28f},
+};
+
+/* A flame that dims also reddens: green falls with the square of its level, blue with the cube. */
+static void flame_rgb(u8 kind, float level, float out[3]) {
+  const float *c = kind_rgb[kind & 3u];
+  out[0] = c[0] * level;
+  out[1] = c[1] * level * level;
+  out[2] = c[2] * level * level * level;
+}
+
+/* A GE colour word (0xBBGGRR) from 0..1 floats. */
+static u32 colour_word(float r, float g, float b) {
+  return ((u32)clamp_u8(b * 255.0f) << 16) | ((u32)clamp_u8(g * 255.0f) << 8) | clamp_u8(r * 255.0f);
+}
+
+#define MAX_LIGHTS WARM_LIGHT_COUNT
+static float light_level[MAX_LIGHTS];
+
+static void stage_lights(u16 stage, const struct warm_light **lights, u32 *count) {
+  if (stage == HOUSE_STAGE) {
+    *lights = house_lights;
+    *count = HOUSE_LIGHT_COUNT;
+  } else {
+    *lights = warm_lights;
+    *count = WARM_LIGHT_COUNT;
+  }
+}
+
+static void update_light_levels(u16 stage) {
+  const struct warm_light *lights;
+  u32 count;
+  stage_lights(stage, &lights, &count);
+  for (u32 i = 0; i < count; i++) light_level[i] = flame_level(lights[i].kind, i);
+}
+
+/*
+ * The characters' warm lights: for each character, the three sources nearest
+ * it, in view space (the game's world matrices take in the view, and the GE's
+ * own is the identity). A light's strength fades to nothing as the next
+ * source comes as near, so when the nearest three change, the one that
+ * leaves is already dark. The point light's own ambient is a little of its
+ * colour: firelight thrown back by the snow, close to it only.
+ */
+#define SLOTS 3u
+#define SLOT_FADE 320.0f
+/* 1 / (CA + LA d + QA d²): bright within a couple of metres, a trace across the square. */
+#define ATTEN_C 0.25f
+#define ATTEN_L 0.0006f
+#define ATTEN_Q 0.0000045f
+struct slots {
+  u32 count;
+  float pos[SLOTS][3];
+  u32 diffuse[SLOTS], ambient[SLOTS];
+};
+
+/* This frame's sources in view space, their lift above the flame, and their colour at full. */
+static u32 src_frame = 0xffffffffu;
+static u32 src_count;
+static float src_view[MAX_LIGHTS][3];
+static float src_lift[3];
+static float src_rgb[MAX_LIGHTS][3];
+/* The hunter's three: light 3 for all of Layer 5, and what a character keeps if its own aren't found. */
+static struct slots hunter_slots;
+
+/* The three sources nearest `at` (view space) into `s`, nearest first. */
+static void choose_slots(const float *at, struct slots *s) {
+  u8 order[MAX_LIGHTS];
+  float dist[MAX_LIGHTS];
+  for (u32 i = 0; i < src_count; i++) {
+    float dx = at[0] - src_view[i][0];
+    float dy = at[1] - src_view[i][1];
+    float dz = at[2] - src_view[i][2];
+    dist[i] = sqrt_f(dx * dx + dy * dy + dz * dz);
+    u32 k = i;
+    while (k > 0u && dist[order[k - 1u]] > dist[i]) {
+      order[k] = order[k - 1u];
+      k--;
+    }
+    order[k] = (u8)i;
+  }
+  float next = src_count > SLOTS ? dist[order[SLOTS]] : 1.0e30f;
+  s->count = 0u;
+  for (u32 n = 0; n < SLOTS && n < src_count; n++) {
+    u32 i = order[n];
+    float fade = (next - dist[i]) * (1.0f / SLOT_FADE);
+    if (fade > 1.0f) fade = 1.0f;
+    const float *rgb = src_rgb[i];
+    s->diffuse[n] = colour_word(rgb[0] * fade, rgb[1] * fade, rgb[2] * fade);
+    fade *= 0.14f;
+    s->ambient[n] = colour_word(rgb[0] * fade, rgb[1] * fade, rgb[2] * fade);
+    for (u32 c = 0; c < 3u; c++) s->pos[n][c] = src_view[i][c] + src_lift[c];
+    s->count = n + 1u;
+  }
+}
+
+/* Once a frame: the sources in view space at their levels, and the hunter's three. */
+static void place_sources(void) {
+  if (src_frame == frame_tick) return;
+  src_frame = frame_tick;
+  src_count = 0u;
+  hunter_slots.count = 0u;
+  const u8 *cam = *rf_night_camera;
+  if (!cam || !lit_stage) return;
+  const struct warm_light *lights;
+  u32 count;
+  stage_lights(lit_stage, &lights, &count);
+  const float *V = (const float *)(cam + VIEW_MATRIX);
+  float lift = lit_stage == HOUSE_STAGE ? 40.0f : 70.0f;
+  for (u32 c = 0; c < 3u; c++) src_lift[c] = lift * V[4u + c];
+  for (u32 i = 0; i < count; i++) {
+    const struct warm_light *L = &lights[i];
+    for (u32 c = 0; c < 3u; c++)
+      src_view[i][c] = L->x * V[c] + L->y * V[4u + c] + L->z * V[8u + c] + V[12u + c];
+    flame_rgb(L->kind, light_level[i], src_rgb[i]);
+    for (u32 c = 0; c < 3u; c++) src_rgb[i][c] *= L->intensity;
+  }
+  src_count = count;
+  float h[3];
+  for (u32 c = 0; c < 3u; c++)
+    h[c] = hunter_pos[0] * V[c] + hunter_pos[1] * V[4u + c] + hunter_pos[2] * V[8u + c] + V[12u + c];
+  choose_slots(h, &hunter_slots);
+}
+
+/* GE light n as point light `k` of `s` (dark if it has no such light): always LIGHT_WORDS words. */
+#define LIGHT_WORDS 10u
+static u32 *emit_light(u32 *out, u32 n, const struct slots *s, u32 k) {
+  u32 lit = k < s->count;
+  *out++ = cmd(GE_LT(n), GE_POINT_LIGHT);
+  for (u32 c = 0; c < 3u; c++) *out++ = fcmd(GE_LXP(n) + c, lit ? s->pos[k][c] : 0.0f);
+  *out++ = fcmd(GE_LCA(n), ATTEN_C);
+  *out++ = fcmd(GE_LCA(n) + 1u, ATTEN_L);
+  *out++ = fcmd(GE_LCA(n) + 2u, ATTEN_Q);
+  *out++ = cmd(GE_LAC(n), lit ? s->ambient[k] : 0u);
+  *out++ = cmd(GE_LAC(n) + 1u, lit ? s->diffuse[k] : 0u);
+  *out++ = cmd(GE_LAC(n) + 2u, 0u);
+  return out;
+}
+
+/* Lights 0, 1 and 3 as the three of `s`. */
+#define CHARACTER_WORDS (3u * LIGHT_WORDS)
+static u32 *emit_character_lights(u32 *out, const struct slots *s) {
+  out = emit_light(out, 0u, s, 0u);
+  out = emit_light(out, 1u, s, 1u);
+  return emit_light(out, 3u, s, 2u);
+}
+
+/*
+ * A character's lights are written before its world matrix: the first light
+ * writer's caller emits the matrix next (`0x3a` and twelve `0x3b`), then
+ * the character, then calls the second writer, all before the frame's list
+ * goes to the GE. So the hunter's three go in first, and once the matrix is
+ * in the list, they are written over with the three nearest the character,
+ * where the matrix puts it.
+ */
+static u32 *pending_lights;
+
+static float f24(u32 w) {
+  union {
+    u32 u;
+    float f;
+  } x;
+  x.u = w << 8;
+  return x.f;
+}
+
+static void resolve_pending(void) {
+  u32 *at = pending_lights;
+  pending_lights = 0;
+  if (!at) return;
+  const u32 *end = *rf_night_list;
+  /*
+   * Only lights in the list being built: the character's own draw (bones,
+   * calls) follows them before the second writer, but the frame's other
+   * list is 0x40000 bytes away.
+   */
+  if (end <= at || end - at > 0x4000) return;
+  const u32 *p = at + CHARACTER_WORDS;
+  for (u32 k = 0; k < 16u && p + 13 <= end; k++, p++) {
+    if ((*p >> 24) != GE_WORLD_NUM) continue;
+    for (u32 j = 1; j <= 12u; j++)
+      if ((p[j] >> 24) != GE_WORLD_DATA) return;
+    float where[3] = {f24(p[10]), f24(p[11]), f24(p[12])};
+    struct slots own;
+    choose_slots(where, &own);
+    emit_character_lights(at, &own);
+    return;
+  }
+}
+
+/* Roll a 1-in-3 chance for Pokke Village to be at night next visit. */
+void rf_village_night_roll(void) {
+  struct rf_save_data *d = rf_save_data();
+  if (!d) return;
+  u32 mix = frame_tick ^ (game_save ? get_u32(game_save) : 0u) ^ 0x9e3779b9u;
+  u32 x = (rng_state ? rng_state : 0x2468ace1u) ^ mix;
+  x ^= x << 13;
+  x ^= x >> 17;
+  x ^= x << 5;
+  rng_state = x ? x : 1u;
+  d->village_night = (rng_state % 3u == 0u) ? 1u : 0u;
+}
+
+/* --- Runtime in-place night transform of st139.pac / st066.pac in RAM --- */
+
+static void write_rgb(u8 *lgt, u32 off, float r, float g, float b) {
+  put_f32(lgt + off, r);
+  put_f32(lgt + off + 4u, g);
+  put_f32(lgt + off + 8u, b);
+}
+
+static void apply_night_lighting(u8 *lgt, float fog_far, u32 fires) {
+  /*
+   * Fog the colour of the sky's dark end, starting well past the hunter: far
+   * roofs and pines sink into the dark rather than into a blue haze, and the
+   * lit doorways stay the brightest things in view.
+   */
+  lgt[0x02] = FOG_R;
+  lgt[0x03] = FOG_G;
+  lgt[0x04] = FOG_B;
+  lgt[0x05] = 0xffu;
+  put_f32(lgt + 0x06, FOG_NEAR);
+  put_f32(lgt + 0x0a, fog_far);
+
+  /*
+   * Characters: the three directional lights' colours, then three ambient
+   * terms the game adds together. One pale silver key from the moon carves
+   * hunters and villagers out of the dark ground; the fills and the ambient
+   * stay low and close to neutral, so the unlit side of armour reads as dark
+   * and not as blue.
+   */
+  write_rgb(lgt, 0x0e, MOON_DIR);
+  write_rgb(lgt, 0x32, 0.42f, 0.50f, 0.66f);
+  write_rgb(lgt, 0x1a, FILL_DIR);
+  write_rgb(lgt, 0x3e, 0.14f, 0.17f, 0.23f);
+  write_rgb(lgt, 0x4a, 0.03f, 0.04f, 0.06f);
+  write_rgb(lgt, 0x56, 0.035f, 0.04f, 0.05f);
+  write_rgb(lgt, 0x62, 0.02f, 0.02f, 0.03f);
+  write_rgb(lgt, 0x6e, 0.015f, 0.015f, 0.02f);
+  if (fires) {
+    /*
+     * In Pokke Village the fires take lights 0 and 1 (`emit_light`), so the
+     * moon moves to the third, a little dimmer: away from the fires a hunter
+     * is a cold-edged shape in the dark, close to them warm on one side.
+     */
+    write_rgb(lgt, 0x26, MOON_DIR);
+    write_rgb(lgt, 0x4a, 0.34f, 0.40f, 0.56f);
+  }
+
+  /*
+   * Where the sun is: characters' shadows fall away from it, at one short
+   * length whatever its height. Far above the stage they gather under the
+   * feet, where a hard-edged sun shadow doesn't show; nothing in this block
+   * sets how dark they are.
+   */
+  put_f32(lgt + 0x7e, 1.0e6f);
+  put_u32(lgt + 0x92, 0x00ffffffu);
+  put_u32(lgt + 0x96, 0x00ffffffu);
+}
+
+/*
+ * The Felyne Kitchen keeps its fire, so it stays the warmest room: the light
+ * on the hunter and the chefs dims and turns to firelight, and what shows
+ * through the windows is night.
+ */
+static void apply_kitchen_night_lighting(u8 *lgt) {
+  lgt[0x02] = FOG_R;
+  lgt[0x03] = FOG_G;
+  lgt[0x04] = FOG_B;
+  write_rgb(lgt, 0x32, 0.52f, 0.40f, 0.28f);
+  write_rgb(lgt, 0x3e, 0.36f, 0.27f, 0.18f);
+  write_rgb(lgt, 0x4a, 0.12f, 0.10f, 0.09f);
+  write_rgb(lgt, 0x56, 0.08f, 0.07f, 0.07f);
+  write_rgb(lgt, 0x62, 0.05f, 0.045f, 0.045f);
+  write_rgb(lgt, 0x6e, 0.07f, 0.06f, 0.06f);
+  put_f32(lgt + 0x7e, 1.0e6f);
+}
+
+static void apply_house_night_lighting(u8 *lgt) {
+  /* Dim indoor ambient so the House is lit primarily by the hearth fire & dresser candles. */
+  write_rgb(lgt, 0x32, 0.16f, 0.15f, 0.20f);
+  write_rgb(lgt, 0x3e, 0.06f, 0.06f, 0.10f);
+  write_rgb(lgt, 0x4a, 0.06f, 0.06f, 0.09f);
+  write_rgb(lgt, 0x56, 0.02f, 0.02f, 0.04f);
+  write_rgb(lgt, 0x62, 0.02f, 0.02f, 0.04f);
+  write_rgb(lgt, 0x6e, 0.02f, 0.02f, 0.04f);
+}
+
+/*
+ * One palette colour by night. A flat multiply by a blue only tints the day
+ * scene, so this is a curve: colours lose most of their saturation (the eye
+ * sees little colour in the dark, and day's yellow flowers and green grass
+ * would stand out), dark colours are crushed towards black much harder than
+ * light ones, and the cool silver-blue tint grows with brightness, so only
+ * what would catch moonlight (snow, pale stone) reads as blue.
+ */
+static void night_grade(u8 *p, float gain) {
+  float r = p[0], g = p[1], b = p[2];
+  float l = 0.299f * r + 0.587f * g + 0.114f * b;
+  float t = l * (1.0f / 255.0f);
+  float k = (0.07f + 0.33f * t) * gain;
+  r = (l + (r - l) * 0.35f) * k;
+  g = (l + (g - l) * 0.35f) * k;
+  b = (l + (b - l) * 0.35f) * k;
+  p[0] = clamp_u8(r * (0.84f - 0.22f * t));
+  p[1] = clamp_u8(g * (0.92f - 0.08f * t));
+  p[2] = clamp_u8(b + 2.0f);
+}
+
+/* The campfire's logs share the foliage texture: its orange embers (not the yellow flowers) stay lit. */
+static u32 is_ember(u32 r, u32 g, u32 b) {
+  return r >= 170u && r >= b + 70u && g >= 60u && g * 20u < r * 17u;
+}
+
+/* What a stage's texture is by night. */
+enum {
+  ROLE_KEEP,   /* fire, and anything indoors: as by day */
+  ROLE_GRADE,  /* the night curve */
+  ROLE_SKY,    /* the sky dome: remapped to a near-black indigo */
+  ROLE_FAR,    /* far slopes and peaks: dark shapes against the sky */
+  ROLE_CLOUD,  /* clouds: barely lighter than the sky */
+  ROLE_FLARE,  /* the sun's flare: all but gone */
+  ROLE_BLACK,  /* sunbeams and rainbows: gone */
+  ROLE_SHADOW, /* the buildings' baked sun shadows: faded */
+  ROLE_EMBERS, /* graded, but for its orange embers */
+};
+
+static u32 texture_role(u32 stage, u32 i) {
+  if (stage == POKKE_STAGE) {
+    if (i == TEX_CAMPFIRE_FLAMES || i == TEX_CAMPFIRE_SPARKS || i == TEX_WARM_GLOW) return ROLE_KEEP;
+    if (i == TEX_SKY_DOME) return ROLE_SKY;
+    if (i == TEX_DISTANT_MTN_A || i == TEX_DISTANT_MTN_B) return ROLE_FAR;
+    if (i == TEX_CLOUDS) return ROLE_CLOUD;
+    if (i == TEX_SUN_FLARE) return ROLE_FLARE;
+    if (i == TEX_BUILDING_SHADOWS) return ROLE_SHADOW;
+    if (i == TEX_FOLIAGE_AND_EMBERS) return ROLE_EMBERS;
+    return ROLE_GRADE;
+  }
+  if (stage == HOUSE_STAGE) {
+    /* The same pack as the village's: only what shows through the window, and the sunbeams. */
+    if (i == TEX_SKY_DOME) return ROLE_SKY;
+    if (i == TEX_DISTANT_MTN_B) return ROLE_FAR;
+    if (i == TEX_CLOUDS) return ROLE_CLOUD;
+    if (i == TEX_FOLIAGE_AND_EMBERS) return ROLE_EMBERS;
+    if (i == TEX_HOUSE_SUNBEAM) return ROLE_BLACK;
+    return ROLE_KEEP;
+  }
+  if (stage == FARM_STAGE) {
+    if (i == 1u) return ROLE_SKY;
+    if (i == 19u || i == 20u) return ROLE_FAR;
+    if (i == 21u || i == 33u) return ROLE_CLOUD;
+    if (i == 38u) return ROLE_FLARE;
+    if (i == 36u) return ROLE_BLACK; /* the rainbow */
+    return ROLE_GRADE;
+  }
+  if (stage == HALL_STAGE) {
+    /* Torchlit already: only the mountains and the snow past its doorways, and the daylight falling in. */
+    if (i == 1u) return ROLE_FAR;
+    if (i == 20u) return ROLE_GRADE;
+    if (i == 27u || i == 28u) return ROLE_BLACK;
+    return ROLE_KEEP;
+  }
+  /* The Felyne Kitchen: the view through its windows (13 is the mountain backdrop), and the sunbeams. */
+  if (i == 13u) return ROLE_FAR;
+  if (i >= 20u && i <= 28u) return ROLE_GRADE;
+  if (i == 42u) return ROLE_BLACK;
+  return ROLE_KEEP;
+}
+
+static float luma(const u8 *p) { return 0.299f * p[0] + 0.587f * p[1] + 0.114f * p[2]; }
+
+static void apply_night_palettes(u8 *tmh, u32 tmh_len, u32 stage) {
+  u32 count = get_u32(tmh + 8u);
+  u32 pos = 16u;
+  for (u32 i = 0; i < count; i++) {
+    if (pos + 32u > tmh_len) break;
+    u32 total = get_u32(tmh + pos);
+    u32 has_pal = get_u32(tmh + pos + 12u);
+    if (total < 32u || pos + total > tmh_len) break;
+    u32 role = texture_role(stage, i);
+    u32 pix_off = pos + 16u;
+    u32 pal_off = pix_off + get_u32(tmh + pix_off);
+    pos += total;
+    if (!has_pal || role == ROLE_KEEP) continue;
+    if (pal_off + 16u > pos || get_u32(tmh + pal_off + 8u) != 3u) continue;
+    u32 entries = get_u32(tmh + pal_off + 12u);
+    u8 *pal = tmh + pal_off + 16u;
+    if (pal_off + 16u + entries * 4u > pos) continue;
+
+    /* The sky keeps its shapes but not its brightness: its own range, onto a few dark steps. */
+    float min_l = 255.0f, span = 1.0f;
+    if (role == ROLE_SKY) {
+      float max_l = 0.0f;
+      for (u32 c = 0; c < entries; c++) {
+        float l = luma(pal + c * 4u);
+        if (l < min_l) min_l = l;
+        if (l > max_l) max_l = l;
+      }
+      if (max_l - min_l > 1.0f) span = max_l - min_l;
+    }
+    for (u32 c = 0; c < entries; c++) {
+      u8 *p = pal + c * 4u;
+      float l = luma(p);
+      if (role == ROLE_SKY) {
+        float t = (l - min_l) / span;
+        p[0] = clamp_u8(2.0f + t * 7.0f);
+        p[1] = clamp_u8(3.0f + t * 10.0f);
+        p[2] = clamp_u8(9.0f + t * 16.0f);
+      } else if (role == ROLE_FAR) {
+        /* Mountains go dark at night: a shape a little off the sky, the snow a dim grey-blue. */
+        float k = l * (0.04f + 0.11f * l * (1.0f / 255.0f));
+        p[0] = clamp_u8(k * 0.72f + 1.0f);
+        p[1] = clamp_u8(k * 0.86f + 2.0f);
+        p[2] = clamp_u8(k + 6.0f);
+      } else if (role == ROLE_CLOUD) {
+        p[0] = clamp_u8(l * 0.050f + 2.0f);
+        p[1] = clamp_u8(l * 0.065f + 3.0f);
+        p[2] = clamp_u8(l * 0.095f + 8.0f);
+      } else if (role == ROLE_FLARE) {
+        p[0] = clamp_u8(p[0] * 0.08f);
+        p[1] = clamp_u8(p[1] * 0.12f);
+        p[2] = clamp_u8(p[2] * 0.20f);
+      } else if (role == ROLE_BLACK) {
+        /* Alpha too: the Farm's rainbow is alpha blended, so black alone would show. */
+        p[0] = 0u;
+        p[1] = 0u;
+        p[2] = 0u;
+        p[3] = 0u;
+      } else if (role == ROLE_SHADOW) {
+        /*
+         * The shadows the sun casts off the buildings, baked as a dark texture whose
+         * alpha is its strength (up to a half by day). Moonlight throws a far fainter
+         * one, and from the other side of the sky, so they fade almost out.
+         */
+        p[0] = 2u;
+        p[1] = 3u;
+        p[2] = 6u;
+        p[3] = (u8)((p[3] * SHADOW_KEEP) >> 8);
+      } else if (role != ROLE_EMBERS || !is_ember(p[0], p[1], p[2])) {
+        night_grade(p, 1.0f);
+      }
+    }
+  }
+}
+
+static u32 align_up(u32 v, u32 a) { return a > 1u ? (v + a - 1u) & ~(a - 1u) : v; }
+
+static float warmth_from(const struct warm_light *lights, u32 count, float x, float y, float z,
+                         float y_scale) {
+  float w = 0.0f;
+  for (u32 i = 0; i < count; i++) {
+    const struct warm_light *L = &lights[i];
+    if (y >= L->max_y) continue;
+    float dx = x - L->x;
+    float dy = (y - L->y) * y_scale;
+    float dz = z - L->z;
+    float d2 = dx * dx + dy * dy + dz * dz;
+    float r2 = L->radius * L->radius;
+    if (d2 >= r2) continue;
+    /*
+     * Near the inverse square of a real flame, windowed to nothing at the
+     * radius: a hot core that falls away fast into a long, faint edge, so
+     * each fire lights its own small pool and the dark between them stays.
+     */
+    float q = d2 / r2;
+    float window = (1.0f - q) * (1.0f - q);
+    float contrib = 1.25f * L->intensity * window / (1.0f + 3.0f * q);
+    float headroom = L->max_y - y;
+    if (headroom < 60.0f) contrib *= headroom * (1.0f / 60.0f);
+    w += contrib;
+  }
+  return w > 1.0f ? 1.0f : w;
+}
+
+/*
+ * The stage's vertex colours are its baked daylight. By night the baked
+ * shade deepens: a vertex that was dim by day (under eaves, among the pines,
+ * at the foot of a wall) is dimmed much further than one in the open, which
+ * keeps close to what the palette's curve gives it.
+ */
+static void baked_shade(float r, float g, float b, float unit, float *kr, float *kg, float *kb) {
+  float m = r > g ? r : g;
+  if (b > m) m = b;
+  float k = 0.34f + 0.66f * m * unit;
+  *kr = k * 0.92f;
+  *kg = k * 0.96f;
+  *kb = k;
+}
+
+/*
+ * Firelight on a vertex whose warmth (0..1, from `warmth_from`) is `w`: what
+ * it adds to the shaded colour, as 0..1 of full, and how much of the cool
+ * shade it keeps. The light reddens as it weakens, from pale gold at a fire's
+ * heart to deep ember red at its edge, where the moon's blue is taken out so
+ * the two don't make purple. `mottle` scales the shade only.
+ */
+static void fire_light(float w, float mottle, float *kr, float *kg, float *kb, float add[3]) {
+  float edge = w * 2.0f;
+  if (edge > 1.0f) edge = 1.0f;
+  *kr *= mottle;
+  *kg *= mottle * (1.0f - 0.30f * edge);
+  *kb *= mottle * (1.0f - 0.80f * edge);
+  float r = w * 1.7f;
+  add[0] = r > 1.0f ? 1.0f : r;
+  add[1] = 0.78f * w * (0.25f + 0.75f * w);
+  add[2] = 0.47f * w * w * w;
+}
+
+/* How a mesh's vertex colours go by night. */
+enum {
+  MESH_SKIP,
+  MESH_SHADE,   /* outdoors: the baked shade deepens */
+  MESH_VILLAGE, /* and the village's firelight pools */
+  MESH_HOUSE,   /* the House's room: dim, lit from the hearth and the candles */
+  MESH_ROOM,    /* the Kitchen's room: a little dimmer and warmer */
+  MESH_GLARE,   /* daylight drawn as a glow: down to a trace of moonlight */
+};
+
+static u32 mesh_mode(u32 stage, u32 dynamic, u32 m, u32 blend) {
+  if (dynamic) {
+    /* The Gathering Hall's first is the daylight glaring in at its doorway. */
+    if (stage == HALL_STAGE) return m == 0u ? MESH_GLARE : MESH_SKIP;
+    /* Moving props: outdoors only, and never the additive glows. */
+    if (stage != POKKE_STAGE && stage != FARM_STAGE) return MESH_SKIP;
+    return blend == GE_BLEND_ADD ? MESH_SKIP : MESH_SHADE;
+  }
+  if (stage == POKKE_STAGE) return m == 0u ? MESH_SKIP : MESH_VILLAGE; /* 0 is the sky dome */
+  if (stage == FARM_STAGE) return m == 0u ? MESH_SKIP : MESH_SHADE;
+  if (stage == HOUSE_STAGE) return m < 15u ? MESH_SKIP : m < 18u ? MESH_SHADE : MESH_HOUSE;
+  if (stage == HALL_STAGE) return m == 0u ? MESH_SHADE : MESH_SKIP; /* 0 is the view outside */
+  return m < 2u ? MESH_SHADE : MESH_ROOM; /* the Kitchen: 0 and 1 are the view outside */
+}
+
+static void grade_pmo_vertices(u8 *pmo, u32 pmo_len, u32 stage, u32 dynamic) {
+  static const u8 comp_size[4] = {0, 1, 2, 4};
+  static const u8 col_size[8] = {0, 0, 0, 0, 2, 2, 2, 4};
+  for (u32 i = 0; i < SEEN_WORDS; i++) seen_bits[i] = 0u;
+
+  float sx = get_f32(pmo + 0x10), sy = get_f32(pmo + 0x14), sz = get_f32(pmo + 0x18);
+  u32 mesh_count = get_u16(pmo + 0x1c);
+  u32 mesh_tbl = get_u32(pmo + 0x20);
+  u32 vg_tbl = get_u32(pmo + 0x24);
+  u32 dl_base = get_u32(pmo + 0x34);
+
+  for (u32 m = 0; m < mesh_count; m++) {
+    u32 mo = mesh_tbl + m * 0x18u;
+    if (mo + 0x18u > pmo_len) break;
+    u32 blend = get_u32(pmo + mo + 12u);
+    u32 mode = mesh_mode(stage, dynamic, m, blend);
+    if (mode == MESH_SKIP) continue;
+
+    u32 vg_cnt = get_u16(pmo + mo + 20u);
+    u32 vg_first = get_u16(pmo + mo + 22u);
+    for (u32 g = 0; g < vg_cnt; g++) {
+      u32 go = vg_tbl + (vg_first + g) * 16u;
+      if (go + 16u > pmo_len) break;
+      u32 dl_off = dl_base + get_u32(pmo + go + 4u);
+      u32 origin = dl_off, base = 0u, vaddr = 0xffffffffu, iaddr = 0xffffffffu, vtype = 0xffffffffu;
+
+      for (u32 p = dl_off; p + 4u <= pmo_len; p += 4u) {
+        u32 word = get_u32(pmo + p);
+        u32 op = word >> 24;
+        u32 arg = word & 0xffffffu;
+        if (op == GE_ORIGIN) {
+          origin = p;
+        } else if (op == GE_BASE) {
+          base = (arg & 0xff0000u) << 8;
+        } else if (op == GE_VADDR) {
+          vaddr = origin + (base | arg);
+        } else if (op == GE_IADDR) {
+          iaddr = origin + (base | arg);
+        } else if (op == GE_VTYPE) {
+          vtype = arg;
+        } else if (op == GE_PRIM && vtype != 0xffffffffu && vaddr != 0xffffffffu) {
+          u32 n = arg & 0xffffu;
+          u32 uv_s = comp_size[vtype & 3u];
+          u32 c_fmt = (vtype >> 2) & 7u;
+          u32 n_s = comp_size[(vtype >> 5) & 3u];
+          u32 p_s = comp_size[(vtype >> 7) & 3u];
+          u32 w_s = comp_size[(vtype >> 9) & 3u];
+          u32 i_s = comp_size[(vtype >> 11) & 3u];
+          u32 w_c = w_s ? ((vtype >> 14) & 7u) + 1u : 0u;
+          u32 c_s = col_size[c_fmt];
+          u32 off = w_s * w_c;
+          off = align_up(off, uv_s) + uv_s * 2u;
+          u32 c_off = align_up(off, c_s);
+          off = c_off + c_s;
+          off = align_up(off, n_s) + n_s * 3u;
+          u32 p_off = align_up(off, p_s);
+          off = p_off + p_s * 3u;
+          u32 max_a = w_s;
+          if (uv_s > max_a) max_a = uv_s;
+          if (c_s > max_a) max_a = c_s;
+          if (n_s > max_a) max_a = n_s;
+          if (p_s > max_a) max_a = p_s;
+          u32 stride = align_up(off, max_a);
+
+          if ((c_fmt == 6u || c_fmt == 7u) && stride > 0u) {
+            u32 max_v = n;
+            if (i_s > 0u && iaddr != 0xffffffffu) {
+              max_v = 0u;
+              for (u32 k = 0; k < n; k++) {
+                u32 io = iaddr + k * i_s;
+                if (io + i_s > pmo_len) break;
+                u32 idx = (i_s == 1u) ? (u32)pmo[io] : (u32)get_u16(pmo + io);
+                if (idx + 1u > max_v) max_v = idx + 1u;
+              }
+            }
+            for (u32 v = 0; v < max_v; v++) {
+              u32 vert_at = vaddr + v * stride;
+              u32 col_at = vert_at + c_off;
+              u32 bit = col_at >> 1;
+              if (bit < SEEN_WORDS * 32u) {
+                if (seen_bits[bit >> 5] & (1u << (bit & 31u))) continue;
+                seen_bits[bit >> 5] |= 1u << (bit & 31u);
+              }
+              float warmth = 0.0f, mottle = 1.0f;
+              u32 house_interior = mode == MESH_HOUSE;
+              u32 baked = mode == MESH_SHADE || mode == MESH_VILLAGE;
+              if ((mode == MESH_VILLAGE || house_interior) && p_s == 2u && vert_at + p_off + 6u <= pmo_len) {
+                float x = (float)get_s16(pmo + vert_at + p_off) * (1.0f / 32768.0f) * sx;
+                float y = (float)get_s16(pmo + vert_at + p_off + 2u) * (1.0f / 32768.0f) * sy;
+                float z = (float)get_s16(pmo + vert_at + p_off + 4u) * (1.0f / 32768.0f) * sz;
+                warmth = house_interior ? warmth_from(house_lights, HOUSE_LIGHT_COUNT, x, y, z, 1.0f)
+                                        : warmth_from(warm_lights, WARM_LIGHT_COUNT, x, y, z, 2.0f);
+                /*
+                 * Moonlight through broken cloud: the village's shade is a
+                 * little uneven, a vertex's own few percent darker or
+                 * lighter, so the snow between the fires isn't one flat blue.
+                 */
+                if (!house_interior) {
+                  u32 key = (u32)(s32)get_s16(pmo + vert_at + p_off) * 73856093u ^
+                            (u32)(s32)get_s16(pmo + vert_at + p_off + 4u) * 83492791u;
+                  mottle = 0.90f + 0.18f * hash01(key);
+                }
+              }
+              float kr = 0.34f, kg = 0.35f, kb = 0.44f;
+              if (mode == MESH_GLARE) {
+                kr = 0.03f;
+                kg = 0.04f;
+                kb = 0.07f;
+              } else if (mode == MESH_ROOM) {
+                kr = 0.66f;
+                kg = 0.58f;
+                kb = 0.54f;
+              }
+              if (c_fmt == 6u) {
+                if (col_at + 2u > pmo_len) break;
+                u16 val = get_u16(pmo + col_at);
+                float rc = (float)(val & 0xfu), gc = (float)((val >> 4) & 0xfu);
+                float bc = (float)((val >> 8) & 0xfu);
+                if (baked) baked_shade(rc, gc, bc, 1.0f / 15.0f, &kr, &kg, &kb);
+                float add[3];
+                fire_light(warmth, mottle, &kr, &kg, &kb, add);
+                u32 r = clamp_nibble(rc * kr + add[0] * 15.0f);
+                u32 gr = clamp_nibble(gc * kg + add[1] * 15.0f);
+                u32 b = clamp_nibble(bc * kb + add[2] * 15.0f);
+                u32 a = (val >> 12) & 0xfu;
+                put_u16(pmo + col_at, (u16)(r | (gr << 4) | (b << 8) | (a << 12)));
+              } else {
+                if (col_at + 4u > pmo_len) break;
+                float rc = (float)pmo[col_at], gc = (float)pmo[col_at + 1u];
+                float bc = (float)pmo[col_at + 2u];
+                if (baked) baked_shade(rc, gc, bc, 1.0f / 255.0f, &kr, &kg, &kb);
+                float add[3];
+                fire_light(warmth, mottle, &kr, &kg, &kb, add);
+                pmo[col_at] = clamp_u8(rc * kr + add[0] * 255.0f);
+                pmo[col_at + 1u] = clamp_u8(gc * kg + add[1] * 255.0f);
+                pmo[col_at + 2u] = clamp_u8(bc * kb + add[2] * 255.0f);
+              }
+            }
+          }
+          if (i_s == 0u) vaddr += n * stride;
+          else iaddr += n * i_s;
+        } else if (op == GE_RET) {
+          break;
+        }
+      }
+    }
+  }
+}
+
+/* A stage's pack, as far as it has to match before anything in it is changed. */
+struct pack_shape {
+  u16 stage;
+  u8 static_meshes, dynamic_meshes, textures;
+};
+static const struct pack_shape pack_shapes[] = {
+    {POKKE_STAGE, 22u, 20u, 42u},
+    {FARM_STAGE, 9u, 73u, 44u},   /* every one of the Farm's 17 packs */
+    {KITCHEN_STAGE, 7u, 47u, 49u},
+    {HALL_STAGE, 4u, 9u, 29u},
+};
+
+static void apply_night_pac(u8 *pac, u32 stage) {
+  u32 count = get_u32(pac);
+  if (count < 4u || count > 32u) return;
+  u32 o0 = get_u32(pac + 4u), l0 = get_u32(pac + 8u);
+  u32 o1 = get_u32(pac + 12u), l1 = get_u32(pac + 16u);
+  u32 o2 = get_u32(pac + 20u), l2 = get_u32(pac + 24u);
+  u32 o3 = get_u32(pac + 28u), l3 = get_u32(pac + 32u);
+  if (l0 < 0x40u || get_u32(pac + o0) != 0x006f6d70u) return;
+  if (l1 < 0x20u || get_u32(pac + o1) != 0x484d542eu) return;
+  if (l2 < 0x40u || get_u32(pac + o2) != 0x006f6d70u) return;
+  if (l3 < 0xaau || get_u16(pac + o3) != 2u) return;
+  /*
+   * Which stage the pack is, by its counts. Only the village's and the House's
+   * are the same pack, told apart by the save's stage, which names the stage
+   * being entered by the time its pack loads.
+   */
+  const struct pack_shape *shape = 0;
+  for (u32 i = 0; i < sizeof pack_shapes / sizeof pack_shapes[0]; i++) {
+    const struct pack_shape *s = &pack_shapes[i];
+    if (get_u16(pac + o0 + 0x1c) != s->static_meshes) continue;
+    if (get_u32(pac + o1 + 8u) != s->textures) continue;
+    if (get_u16(pac + o2 + 0x1c) != s->dynamic_meshes) continue;
+    shape = s;
+    break;
+  }
+  if (!shape) return;
+  if (shape->stage != POKKE_STAGE) stage = shape->stage;
+  else if (stage != POKKE_STAGE && stage != HOUSE_STAGE) return;
+
+  if (stage == HOUSE_STAGE) apply_house_night_lighting(pac + o3);
+  else if (stage == KITCHEN_STAGE) apply_kitchen_night_lighting(pac + o3);
+  else if (stage == HALL_STAGE) put_f32(pac + o3 + 0x7e, 1.0e6f); /* its fog and torchlight stay */
+  else if (stage == FARM_STAGE) apply_night_lighting(pac + o3, FARM_FOG_FAR, 0u);
+  else apply_night_lighting(pac + o3, FOG_FAR, 1u);
+  apply_night_palettes(pac + o1, l1, stage);
+  grade_pmo_vertices(pac + o0, l0, stage, 0u);
+  grade_pmo_vertices(pac + o2, l2, stage, 1u);
+}
+
+/* --- 3D Starfield & Moon (drawn in Layer 5 at far sky distance) --- */
+
+static u32 sky_seed;
+static u32 sky_rand(void) {
+  u32 x = sky_seed;
+  x ^= x << 13;
+  x ^= x >> 17;
+  x ^= x << 5;
+  sky_seed = x;
+  return x;
+}
+
+static void build_sky_geometry(void) {
+  static const u8 tint_r[4] = {240, 185, 255, 215};
+  static const u8 tint_g[4] = {246, 215, 232, 222};
+  static const u8 tint_b[4] = {255, 255, 190, 255};
+  /* 10-sided unit circle (cos, sin) for the moon disc & halo. */
+  static const float cx[MOON_SEGMENTS + 1] = {
+      1.0000f,  0.8090f,  0.3090f,  -0.3090f, -0.8090f, -1.0000f,
+      -0.8090f, -0.3090f, 0.3090f,  0.8090f,  1.0000f,
+  };
+  static const float sy[MOON_SEGMENTS + 1] = {
+      0.0000f,  0.5878f,  0.9511f,  0.9511f,  0.5878f,  0.0000f,
+      -0.5878f, -0.9511f, -0.9511f, -0.5878f, 0.0000f,
+  };
+
+  struct sky_vert *out = (struct sky_vert *)((u32)sky_verts | UNCACHED);
+  sky_seed = 0x506f6b6bu; /* "Pokk" */
+
+  for (u32 i = 0; i < STAR_COUNT; i++) {
+    /* Deterministic uniform points on the upper celestial hemisphere (y in [0.10, 0.96]). */
+    float dx = 0.0f, dy = 0.0f, dz = 0.0f, len = 0.0f;
+    for (u32 tries = 0; tries < 16u; tries++) {
+      dx = ((float)(s32)(sky_rand() & 0xffffu) - 32768.0f) * (1.0f / 32768.0f);
+      dy = ((float)(sky_rand() & 0xffffu)) * (0.86f / 65536.0f) + 0.10f;
+      dz = ((float)(s32)(sky_rand() & 0xffffu) - 32768.0f) * (1.0f / 32768.0f);
+      len = fsqrt(dx * dx + dy * dy + dz * dz);
+      if (len > 0.2f && len <= 1.0f) break;
+    }
+    dx /= len;
+    dy /= len;
+    dz /= len;
+
+    /* Tangent basis (u, v) perpendicular to (dx, dy, dz). */
+    float ux = -dz, uy = 0.0f, uz = dx;
+    float ul = fsqrt(ux * ux + uz * uz);
+    if (ul < 0.001f) {
+      ux = 1.0f;
+      uz = 0.0f;
+    } else {
+      ux /= ul;
+      uz /= ul;
+    }
+    float vx = dy * uz - dz * uy;
+    float vy = dz * ux - dx * uz;
+    float vz = dx * uy - dy * ux;
+
+    /* 3 magnitude tiers: 20 hero stars, 40 medium, 52 fine pinpricks. */
+    float sz = (i < 20u) ? 0.0046f : (i < 60u) ? 0.0033f : 0.0024f;
+    float bx = dx * 32000.0f, by = dy * 32000.0f, bz = dz * 32000.0f;
+    float s = sz * 32000.0f;
+
+    /* Equilateral triangle centred on (bx, by, bz). */
+    const float ox[3] = {0.0f, -0.866f, 0.866f};
+    const float oy[3] = {1.0f, -0.5f, -0.5f};
+    for (u32 k = 0; k < 3u; k++) {
+      struct sky_vert *v = &out[i * 3u + k];
+      v->x = clamp_s16(bx + (ux * ox[k] + vx * oy[k]) * s);
+      v->y = clamp_s16(by + (uy * ox[k] + vy * oy[k]) * s);
+      v->z = clamp_s16(bz + (uz * ox[k] + vz * oy[k]) * s);
+      v->pad = 0u;
+    }
+
+    u32 ti = sky_rand() & 3u;
+    u32 mag = (i < 20u) ? 255u : (i < 60u) ? 210u : 155u;
+    star_r[i] = (u8)((tint_r[ti] * mag) >> 8);
+    star_g[i] = (u8)((tint_g[ti] * mag) >> 8);
+    star_b[i] = (u8)((tint_b[ti] * mag) >> 8);
+    star_phase[i] = (u8)(sky_rand() & 63u);
+    star_speed[i] = (u8)(1u + (sky_rand() & 1u));
+  }
+
+  /* Moon high above the Snowy Mountains valley: dir = normalize(-0.42, 0.34, -0.84). */
+  float mx = -0.42f, my = 0.34f, mz = -0.84f;
+  float ml = fsqrt(mx * mx + my * my + mz * mz);
+  mx /= ml;
+  my /= ml;
+  mz /= ml;
+  float ux = -mz, uz = mx;
+  float ul = fsqrt(ux * ux + uz * uz);
+  ux /= ul;
+  uz /= ul;
+  float vx = my * uz, vy = mz * ux - mx * uz, vz = -my * ux;
+  float bx = mx * 32000.0f, by = my * 32000.0f, bz = mz * 32000.0f;
+
+  /* Outer soft moonlight halo (fade from pale blue-white at center to 0 at rim). */
+  u32 base = STAR_COUNT * 3u;
+  float halo_r = 0.060f * 32000.0f;
+  for (u32 k = 0; k < MOON_SEGMENTS; k++) {
+    struct sky_vert *v = &out[base + k * 3u];
+    v[0].colour = 0xff543628u; /* ABGR: subtle cool blue-white center glow */
+    v[0].x = clamp_s16(bx);
+    v[0].y = clamp_s16(by);
+    v[0].z = clamp_s16(bz);
+    v[0].pad = 0u;
+    for (u32 j = 0; j < 2u; j++) {
+      u32 idx = k + j;
+      v[1 + j].colour = 0xff000000u; /* fades to 0 under additive blend */
+      v[1 + j].x = clamp_s16(bx + (ux * cx[idx] + vx * sy[idx]) * halo_r);
+      v[1 + j].y = clamp_s16(by + (vy * sy[idx]) * halo_r);
+      v[1 + j].z = clamp_s16(bz + (uz * cx[idx] + vz * sy[idx]) * halo_r);
+      v[1 + j].pad = 0u;
+    }
+  }
+  /* Crisp silver moon disc. */
+  base += MOON_SEGMENTS * 3u;
+  float disc_r = 0.021f * 32000.0f;
+  for (u32 k = 0; k < MOON_SEGMENTS; k++) {
+    struct sky_vert *v = &out[base + k * 3u];
+    v[0].colour = 0xfff8f0e4u; /* ABGR: bright pale silver-ivory */
+    v[0].x = clamp_s16(bx);
+    v[0].y = clamp_s16(by);
+    v[0].z = clamp_s16(bz);
+    v[0].pad = 0u;
+    for (u32 j = 0; j < 2u; j++) {
+      u32 idx = k + j;
+      v[1 + j].colour = 0xffe4d4c4u;
+      v[1 + j].x = clamp_s16(bx + (ux * cx[idx] + vx * sy[idx]) * disc_r);
+      v[1 + j].y = clamp_s16(by + (vy * sy[idx]) * disc_r);
+      v[1 + j].z = clamp_s16(bz + (uz * cx[idx] + vz * sy[idx]) * disc_r);
+      v[1 + j].pad = 0u;
+    }
+  }
+  sky_built = 1u;
+}
+
+static void update_star_twinkle(void) {
+  struct sky_vert *out = (struct sky_vert *)((u32)sky_verts | UNCACHED);
+  for (u32 i = 0; i < STAR_COUNT; i++) {
+    u32 t = ((frame_tick >> 1) * star_speed[i] + star_phase[i]) & 63u;
+    u32 tri = (t < 32u) ? t : (63u - t); /* 0..31 */
+    u32 scale = 148u + tri * 3u;         /* ~58%..95% smooth twinkle */
+    u32 r = (star_r[i] * scale) >> 8;
+    u32 g = (star_g[i] * scale) >> 8;
+    u32 b = (star_b[i] * scale) >> 8;
+    u32 col = 0xff000000u | (b << 16) | (g << 8) | r;
+    out[i * 3u].colour = col;
+    out[i * 3u + 1u].colour = col;
+    out[i * 3u + 2u].colour = col;
+  }
+}
+
+static void emit_stars(void) {
+  const u8 *cam = *rf_night_camera;
+  if (!cam) return;
+  if (!sky_built) build_sky_geometry();
+  update_star_twinkle();
+
+  const float *V = (const float *)(cam + VIEW_MATRIX);
+  u32 *out = *rf_night_list;
+  *out++ = cmd(GE_OFFSET, 0u);
+  *out++ = cmd(GE_VTYPE, 0x00011cu); /* ABGR8888 colour + s16 xyz */
+  *out++ = cmd(GE_LIGHTING, 0u);
+  *out++ = cmd(GE_TEXTURE, 0u);
+  *out++ = cmd(GE_ALPHA_TEST, 0u);
+  *out++ = cmd(GE_CULL, 0u);
+  *out++ = cmd(GE_FOG, 0u);
+  *out++ = cmd(GE_SHADE, 1u);
+  *out++ = cmd(GE_BLEND, 1u);
+  *out++ = cmd(GE_BLEND_MODE, 0x0000aau); /* src*1 + dst*1 (additive) */
+  *out++ = cmd(GE_BLEND_SRC, 0xffffffu);
+  *out++ = cmd(GE_BLEND_DST, 0xffffffu);
+  *out++ = cmd(GE_DEPTH_TEST, 0u); /* Layer 2 tail: drawn right over sky dome, before terrain/mountains */
+  *out++ = cmd(GE_DEPTH_KEEP, 1u); /* depth write OFF so mountains, pines & roofs occlude stars */
+
+  /* Rotation-only camera matrix scaled to SKY_RADIUS (zero translation = infinite distance). */
+  *out++ = cmd(GE_WORLD_NUM, 0u);
+  for (u32 row = 0; row < 3u; row++) {
+    for (u32 col = 0; col < 3u; col++) {
+      *out++ = fcmd(GE_WORLD_DATA, V[row * 4u + col] * SKY_RADIUS);
+    }
+  }
+  *out++ = fcmd(GE_WORLD_DATA, 0.0f);
+  *out++ = fcmd(GE_WORLD_DATA, 0.0f);
+  *out++ = fcmd(GE_WORLD_DATA, 0.0f);
+
+  u32 at = (u32)sky_verts;
+  *out++ = cmd(GE_BASE, (at >> 8) & 0x0f0000u);
+  *out++ = cmd(GE_VADDR, at & 0xffffffu);
+  *out++ = cmd(GE_PRIM, (3u << 16) | SKY_VERTS); /* GU_TRIANGLES */
+
+  /* Restore GE state as the game expects. */
+  *out++ = cmd(GE_DEPTH_TEST, 1u);
+  *out++ = cmd(GE_LIGHTING, 1u);
+  *out++ = cmd(GE_TEXTURE, 1u);
+  *out++ = cmd(GE_ALPHA_TEST, 1u);
+  *out++ = cmd(GE_FOG, 1u);
+  *out++ = cmd(GE_BLEND, 0u);
+  *out++ = cmd(GE_BLEND_MODE, 0x000032u);
+  *out++ = cmd(GE_BLEND_SRC, 0xffffffu);
+  *out++ = cmd(GE_BLEND_DST, 0xffffffu);
+  *out++ = cmd(GE_DEPTH_KEEP, 0u);
+  *rf_night_list = out;
+}
+
+static void build_mist(void) {
+  struct sky_vert *mv = (struct sky_vert *)((u32)mist_verts | UNCACHED);
+  sky_seed = 0x4d697374u; /* "Mist" */
+  for (u32 j = 0; j < MIST_N; j++) {
+    for (u32 i = 0; i < MIST_N; i++) {
+      u32 n = j * MIST_N + i;
+      float x = MIST_X + (float)i * MIST_CELL, z = MIST_Z + (float)j * MIST_CELL;
+      mv[n].x = clamp_s16(x);
+      mv[n].y = clamp_s16(MIST_Y);
+      mv[n].z = clamp_s16(z);
+      mv[n].pad = 0u;
+      /* How far in from the rim, in grid points: 0 on it, so the sheet has no edge. */
+      u32 in = i < j ? i : j;
+      if (MIST_N - 1u - i < in) in = MIST_N - 1u - i;
+      if (MIST_N - 1u - j < in) in = MIST_N - 1u - j;
+      u32 keep = in >= 3u ? 256u : in * 85u;
+      mist_low[n] = (u8)(((sky_rand() & 0x3fu) * keep) >> 8);
+      mist_high[n] = (u8)(((96u + (sky_rand() & 0x9fu)) * keep) >> 8);
+      mist_phase[n] = (u8)sky_rand();
+      float warm = 0.0f;
+      for (u32 k = 0; k < POOL_COUNT; k++) {
+        float dx = x - pools[k].x, dz = z - pools[k].z;
+        float d = fsqrt(dx * dx + dz * dz);
+        if (d < 900.0f) warm += 1.0f - d * (1.0f / 900.0f);
+      }
+      mist_warm[n] = clamp_u8(warm * 255.0f);
+    }
+  }
+  u8 *ix = mist_index;
+  for (u32 j = 0; j + 1u < MIST_N; j++) {
+    for (u32 i = 0; i + 1u < MIST_N; i++) {
+      u32 a = j * MIST_N + i;
+      *ix++ = (u8)a;
+      *ix++ = (u8)(a + 1u);
+      *ix++ = (u8)(a + MIST_N);
+      *ix++ = (u8)(a + 1u);
+      *ix++ = (u8)(a + MIST_N + 1u);
+      *ix++ = (u8)(a + MIST_N);
+    }
+  }
+  mist_built = 1u;
+}
+
+/* The view matrix moved by (x, y, z), for s16 vertices (scaled by 32768, as in area-exits.c). */
+static u32 *emit_world(u32 *out, const float *V, float x, float y, float z) {
+  *out++ = cmd(GE_WORLD_NUM, 0u);
+  for (u32 row = 0; row < 3u; row++) {
+    for (u32 col = 0; col < 3u; col++) *out++ = fcmd(GE_WORLD_DATA, V[row * 4u + col] * 32768.0f);
+  }
+  for (u32 col = 0; col < 3u; col++) {
+    *out++ = fcmd(GE_WORLD_DATA, x * V[col] + y * V[4u + col] + z * V[8u + col] + V[12u + col]);
+  }
+  return out;
+}
+
+/* In the glows' GE state (additive, unlit, untextured, unfogged, depth tested but not written). */
+static u32 *emit_mist(u32 *out, const float *V) {
+  if (!mist_built) build_mist();
+  struct sky_vert *mv = (struct sky_vert *)((u32)mist_verts | UNCACHED);
+  for (u32 n = 0; n < MIST_VERTS; n++) {
+    u32 t = ((frame_tick >> 2) + mist_phase[n]) & 255u;
+    u32 tri = t < 128u ? t : 255u - t; /* 0..127 */
+    u32 d = (mist_low[n] * (127u - tri) + mist_high[n] * tri) >> 7;
+    d = (d * d) >> 8; /* thin mist thins further: patches, not a flat haze */
+    u32 w = (d * mist_warm[n]) >> 8;
+    u32 r = (d * MIST_R + w * 46u) >> 8, g = (d * MIST_G + w * 16u) >> 8, b = (d * MIST_B) >> 8;
+    if (r > 255u) r = 255u;
+    mv[n].colour = 0xff000000u | (b << 16) | (g << 8) | r;
+  }
+  /* The whole sheet sways a little, and the upper one lies half a cell across the lower. */
+  u32 s = (frame_tick >> 1) & 511u;
+  float sway = (float)(s < 256u ? s : 511u - s) * (120.0f / 255.0f) - 60.0f;
+  u32 vat = (u32)mist_verts, iat = (u32)mist_index;
+  *out++ = cmd(GE_VTYPE, 0x00091cu); /* as the glows', with u8 indices */
+  for (u32 layer = 0; layer < 2u; layer++) {
+    float shift = layer ? MIST_CELL * 0.5f : 0.0f;
+    out = emit_world(out, V, sway + shift, layer ? MIST_LIFT : 0.0f, shift - sway);
+    *out++ = cmd(GE_BASE, (vat >> 8) & 0x0f0000u);
+    *out++ = cmd(GE_VADDR, vat & 0xffffffu);
+    *out++ = cmd(GE_BASE, (iat >> 8) & 0x0f0000u);
+    *out++ = cmd(GE_IADDR, iat & 0xffffffu);
+    *out++ = cmd(GE_PRIM, (3u << 16) | MIST_INDICES);
+  }
+  return out;
+}
+
+/* Draws camera-facing 3D additive warm golden lantern/firelight glow halos in Pokke Village. */
+static void emit_lantern_halos(void) {
+  static const float cx[HALO_SEGMENTS + 1] = {
+      1.0000f,  0.8090f,  0.3090f,  -0.3090f, -0.8090f, -1.0000f,
+      -0.8090f, -0.3090f, 0.3090f,  0.8090f,  1.0000f,
+  };
+  static const float sy[HALO_SEGMENTS + 1] = {
+      0.0000f,  0.5878f,  0.9511f,  0.9511f,  0.5878f,  0.0000f,
+      -0.5878f, -0.9511f, -0.9511f, -0.5878f, 0.0000f,
+  };
+  const u8 *cam = *rf_night_camera;
+  if (!cam) return;
+  const float *V = (const float *)(cam + VIEW_MATRIX);
+  /* Camera right and up vectors in world space (columns 0 and 1 of view matrix). */
+  float rx = V[0], ry = V[4], rz = V[8];
+  float ux = V[1], uy = V[5], uz = V[9];
+
+  struct sky_vert *hv = (struct sky_vert *)((u32)halo_verts | UNCACHED);
+
+  for (u32 i = 0; i < WARM_LIGHT_COUNT; i++) {
+    const struct warm_light *L = &warm_lights[i];
+    /* The campfire's glow nestles down into the logs; the shops' hang at the eaves. */
+    float lx = L->x, ly = L->y + (float)L->halo_lift, lz = L->z;
+    float rad = 10.0f * (float)L->halo;
+    /* At the source's own level, as the characters' light. */
+    float rgb[3];
+    flame_rgb(L->kind, light_level[i], rgb);
+    float glow = 0.58f * L->intensity * (1.0f / 0.85f);
+    u32 center_col = 0xff000000u | colour_word(rgb[0] * glow, rgb[1] * glow, rgb[2] * glow);
+    for (u32 k = 0; k < HALO_SEGMENTS; k++) {
+      struct sky_vert *v = &hv[(i * HALO_SEGMENTS + k) * 3u];
+      v[0].colour = center_col;
+      v[0].x = clamp_s16(lx);
+      v[0].y = clamp_s16(ly);
+      v[0].z = clamp_s16(lz);
+      v[0].pad = 0u;
+      for (u32 j = 0; j < 2u; j++) {
+        u32 idx = k + j;
+        v[1 + j].colour = 0xff000000u; /* fades smoothly to 0 at edge under additive blend */
+        v[1 + j].x = clamp_s16(lx + (rx * cx[idx] + ux * sy[idx]) * rad);
+        v[1 + j].y = clamp_s16(ly + (ry * cx[idx] + uy * sy[idx]) * rad);
+        v[1 + j].z = clamp_s16(lz + (rz * cx[idx] + uz * sy[idx]) * rad);
+        v[1 + j].pad = 0u;
+      }
+    }
+  }
+
+  for (u32 i = 0; i < POOL_COUNT; i++) {
+    const struct pool *P = &pools[i];
+    /* Brighter and darker with its light, and redder as it dims. */
+    float l = light_level[i];
+    u32 center_col = 0xff000000u | ((u32)clamp_u8(P->b * l * l * l) << 16) |
+                     ((u32)clamp_u8(P->g * l * l) << 8) | clamp_u8(P->r * l);
+    for (u32 k = 0; k < HALO_SEGMENTS; k++) {
+      struct sky_vert *v = &hv[((WARM_LIGHT_COUNT + i) * HALO_SEGMENTS + k) * 3u];
+      v[0].colour = center_col;
+      v[0].x = clamp_s16(P->x);
+      v[0].y = clamp_s16(P->y);
+      v[0].z = clamp_s16(P->z);
+      v[0].pad = 0u;
+      for (u32 j = 0; j < 2u; j++) {
+        u32 idx = k + j;
+        v[1 + j].colour = 0xff000000u;
+        v[1 + j].x = clamp_s16(P->x + cx[idx] * P->radius);
+        v[1 + j].y = clamp_s16(P->y);
+        v[1 + j].z = clamp_s16(P->z + sy[idx] * P->radius);
+        v[1 + j].pad = 0u;
+      }
+    }
+  }
+
+  u32 *out = *rf_night_list;
+  *out++ = cmd(GE_OFFSET, 0u);
+  *out++ = cmd(GE_VTYPE, 0x00011cu);
+  *out++ = cmd(GE_LIGHTING, 0u);
+  *out++ = cmd(GE_TEXTURE, 0u);
+  *out++ = cmd(GE_ALPHA_TEST, 0u);
+  *out++ = cmd(GE_CULL, 0u);
+  *out++ = cmd(GE_FOG, 0u); /* warm glows cut cleanly through the cold night fog */
+  *out++ = cmd(GE_SHADE, 1u);
+  *out++ = cmd(GE_BLEND, 1u);
+  *out++ = cmd(GE_BLEND_MODE, 0x0000aau);
+  *out++ = cmd(GE_BLEND_SRC, 0xffffffu);
+  *out++ = cmd(GE_BLEND_DST, 0xffffffu);
+  *out++ = cmd(GE_DEPTH_TEST, 1u);
+  *out++ = cmd(GE_DEPTH_FUNC, 5u);
+  *out++ = cmd(GE_DEPTH_KEEP, 1u);
+
+  out = emit_world(out, V, 0.0f, 0.0f, 0.0f);
+
+  u32 at = (u32)halo_verts;
+  *out++ = cmd(GE_BASE, (at >> 8) & 0x0f0000u);
+  *out++ = cmd(GE_VADDR, at & 0xffffffu);
+  *out++ = cmd(GE_PRIM, (3u << 16) | HALO_VERTS);
+  out = emit_mist(out, V);
+
+  *out++ = cmd(GE_LIGHTING, 1u);
+  *out++ = cmd(GE_TEXTURE, 1u);
+  *out++ = cmd(GE_ALPHA_TEST, 1u);
+  *out++ = cmd(GE_FOG, 1u);
+  *out++ = cmd(GE_BLEND, 0u);
+  *out++ = cmd(GE_BLEND_MODE, 0x000032u);
+  *out++ = cmd(GE_BLEND_SRC, 0xffffffu);
+  *out++ = cmd(GE_BLEND_DST, 0xffffffu);
+  *out++ = cmd(GE_DEPTH_KEEP, 0u);
+  *rf_night_list = out;
+}
+
+/* --- The third-nearest source on GE light 3, which the game never uses, through Layer 5 --- */
+
+static void draw_fire_on(struct node *self) {
+  (void)self;
+  place_sources();
+  if (hunter_slots.count <= 2u) return;
+  u32 *out = emit_light(*rf_night_list, 3u, &hunter_slots, 2u);
+  *out++ = cmd(GE_LTE3, 1u);
+  *rf_night_list = out;
+}
+
+static void draw_fire_off_and_halos(struct node *self) {
+  (void)self;
+  resolve_pending();
+  u32 *out = *rf_night_list;
+  *out++ = cmd(GE_LTE3, 0u);
+  *rf_night_list = out;
+  emit_lantern_halos();
+}
+
+static void draw_stars_only(struct node *self) {
+  (void)self;
+  emit_stars();
+}
+
+static const void *const on_vtable[DRAW + 1] = {0, 0, 0, (const void *)draw_fire_on};
+static const void *const off_halos_vtable[DRAW + 1] = {0, 0, 0, (const void *)draw_fire_off_and_halos};
+static const void *const stars_vtable[DRAW + 1] = {0, 0, 0, (const void *)draw_stars_only};
+static struct node fire_on = {on_vtable, 0, 0, 0.0f};
+static struct node fire_off_halos = {off_halos_vtable, 0, 0, 0.0f};
+static struct node stars_only = {stars_vtable, 0, 0, 0.0f};
+
+/*
+ * The Training School isn't a stage: behind its menus are five pictures, 256
+ * by 256 with a palette each and stretched over the screen (the school's
+ * front, its rooms, the path up to it), in one texture file that arcade_task
+ * loads into a buffer it allocates. They go through the night curve as the
+ * stages' textures do, the rooms less far than the two views outdoors.
+ */
+#define SCHOOL_PICTURES 5u
+static u8 *school_pictures;
+
+static void grade_school_pictures(u8 *tmh) {
+  if (get_u32(tmh) != 0x484d542eu || get_u32(tmh + 8u) != SCHOOL_PICTURES) return;
+  u32 pos = 16u;
+  for (u32 i = 0; i < SCHOOL_PICTURES; i++) {
+    u32 total = get_u32(tmh + pos);
+    u32 pal_at = pos + 16u + get_u32(tmh + pos + 16u);
+    if (total < 32u || total > 0x20000u || pal_at + 16u > pos + total) return;
+    u32 entries = get_u32(tmh + pal_at + 12u);
+    if (!get_u32(tmh + pos + 12u) || get_u32(tmh + pal_at + 8u) != 3u) return;
+    if (entries > 256u || pal_at + 16u + entries * 4u > pos + total) return;
+    float gain = (i == 2u || i == 4u) ? 1.25f : 1.9f; /* the front and the path are outdoors; the file is the same on every disc */
+    for (u32 c = 0; c < entries; c++) night_grade(tmh + pal_at + 16u + c * 4u, gain);
+    pos += total;
+  }
+}
+
+/* The roll owed after a quest, at whichever comes first: a stage's pack or the School's pictures. */
+static void roll_after_quest(void) {
+  if (!was_in_quest) return;
+  was_in_quest = 0;
+  rf_village_night_roll();
+}
+
+static void on_menu(u8 *arg) {
+  struct rf_menu *m = (struct rf_menu *)arg;
+  if (m->game == rf_night_school_alloc) {
+    u32 buf = rf_forward(m, m->args[0], m->args[1], m->args[2], m->args[3]);
+    school_pictures = (u8 *)buf;
+    m->handled = 1;
+    m->result = (s32)buf;
+    return;
+  }
+  if (m->game == rf_night_school_ready) {
+    /* The step after the one that waits for the loader: the file is whole. */
+    if (school_pictures) roll_after_quest(); /* back from a training quest */
+    if (school_pictures && is_night()) grade_school_pictures(school_pictures);
+    school_pictures = 0;
+    return;
+  }
+  if (m->game == rf_night_init_pac) {
+    roll_after_quest();
+    u8 *pac = (u8 *)m->args[1];
+    u32 reload = m->args[2];
+    if (pac && reload && game_save && is_night()) {
+      apply_night_pac(pac, get_u16(game_save + SAVE_STAGE));
+    }
+    return;
+  }
+  if (m->game == rf_night_bed_poll && !m->handled) {
+    m->handled = 1;
+    m->result = (s32)rf_call8(m->game, m->args[0], 0, 0, 0, 0, 0, 0, 0);
+    if (m->result == 1) rf_village_night_roll();
+    return;
+  }
+  if (m->game == rf_night_town) {
+    u8 *hunter = *(u8 **)(m->args[0] + HUD_HUNTER);
+    if (hunter) {
+      town_stage = *(const u16 *)(hunter + HUNTER_STAGE);
+      hunter_pos[0] = *(const float *)(hunter + HUNTER_X);
+      hunter_pos[1] = *(const float *)(hunter + HUNTER_Y);
+      hunter_pos[2] = *(const float *)(hunter + HUNTER_Z);
+    } else {
+      town_stage = 0u;
+    }
+    return;
+  }
+  if (m->game == rf_night_lights_a || m->game == rf_night_lights_b) {
+    /*
+     * After the game's lights 0-2 for a character, lights 0, 1 and 3 become
+     * the nearest fires: the hunter's until the character's own are found.
+     */
+    if (!lit_stage || m->handled) return;
+    resolve_pending();
+    m->result = (s32)rf_forward(m, m->args[0], m->args[1], m->args[2], m->args[3]);
+    m->handled = 1;
+    place_sources();
+    u32 *at = *rf_night_list;
+    *rf_night_list = emit_character_lights(at, &hunter_slots);
+    if (m->game == rf_night_lights_a) pending_lights = at;
+    return;
+  }
+  if (m->game != rf_night_draw) return;
+  frame_tick++;
+  pending_lights = 0;
+  u16 stage = town_stage;
+  town_stage = 0u;
+  lit_stage = 0u;
+  if (!is_night()) return;
+  /* Not the Farm: nothing of these shows through its overcast sky, and it has no fire. */
+  if (stage != POKKE_STAGE && stage != HOUSE_STAGE) return;
+  lit_stage = stage;
+  update_light_levels(stage);
+
+  /* Layer 2 (sky dome): draw twinkling stars + silver moon right behind mountains, pines & roofs. */
+  struct node **sky_buckets = *(struct node ***)(m->args[0] + SCENE_BUCKETS + SKY_LAYER * 4);
+  if (sky_buckets) {
+    struct node **st = &sky_buckets[0];
+    while (*st) st = &(*st)->next;
+    stars_only.next = 0;
+    *st = &stars_only;
+  }
+
+  struct node **buckets = *(struct node ***)(m->args[0] + SCENE_BUCKETS + SOLID * 4);
+  if (!buckets) return;
+  struct node **tail = &buckets[BUCKETS - 1];
+  while (*tail) tail = &(*tail)->next;
+
+  /* The House has two sources, its hearth and its candles: lights 0 and 1 are enough. */
+  if (stage != POKKE_STAGE) return;
+  fire_on.next = buckets[0];
+  buckets[0] = &fire_on;
+  fire_off_halos.next = 0;
+  *tail = &fire_off_halos;
+}
+
+static void on_quest_frame(u8 *arg) {
+  (void)arg;
+  lit_stage = 0u;
+  pending_lights = 0;
+  was_in_quest = 1;
+  frame_tick++;
+}
+
+void rf_village_night_init(u32 reason, u8 *save) {
+  (void)reason;
+  game_save = save;
+  town_stage = 0u;
+  lit_stage = 0u;
+  src_frame = 0xffffffffu;
+  pending_lights = 0;
+  was_in_quest = 0u;
+  sky_built = 0u;
+  mist_built = 0u;
+  rf_on(RF_HOOK_MENU, on_menu);
+  rf_on(RF_HOOK_QUEST_FRAME, on_quest_frame);
+}

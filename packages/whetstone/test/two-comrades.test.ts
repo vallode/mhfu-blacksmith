@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { parseOvl } from "mhfu-extract/src/container/ovl.js";
 import { decodeObjects, linkBlob } from "../src/blob/link.js";
@@ -11,6 +11,7 @@ import { jalTo } from "../src/patches/mips.js";
 import { findComradeDespawn, twoComradesObjects } from "../src/patches/two-comrades.js";
 import { memorySource } from "./fixtures.js";
 import { Cpu } from "./mips-cpu.js";
+import { realDisc } from "./real-discs.js";
 
 const BLOB = 0x09d65500;
 const HOOKS = 0x08901d38;
@@ -304,22 +305,11 @@ test("the list's name box has a line for each, over windows moved down", () => {
   assert.deepEqual(without.lines, [[32, "Wanamaker"]]);
 });
 
-const PSP = "/Applications/Games/PSP/";
-/** The EU disc: `MHFU_DISC`, or the one the extract cache was unpacked from, or the usual place. */
-function euDisc(): string {
-  if (process.env.MHFU_DISC) return process.env.MHFU_DISC;
-  const manifest = new URL("../../mhfu-extract/.cache/mhfu/manifest.json", import.meta.url);
-  if (existsSync(manifest)) {
-    const { isoPath } = JSON.parse(readFileSync(manifest, "utf8")) as { isoPath?: string };
-    if (isoPath && /Europe|ULES/i.test(isoPath)) return isoPath;
-  }
-  return PSP + "Monster Hunter Freedom Unite (Europe) (En,Fr,De,Es,It).iso";
-}
 const DISCS = {
-  EU: euDisc(),
-  US: PSP + "Monster Hunter Freedom Unite (USA) (En,Fr,De,Es,It).iso",
-  JP: PSP + "Monster Hunter Portable 2nd G (Japan, Asia).iso",
-  FUC: PSP + "Monster Hunter Portable 2nd G_FUC.iso",
+  EU: realDisc("EU"),
+  US: realDisc("US"),
+  JP: realDisc("JP"),
+  FUC: realDisc("FUC"),
 };
 /** The quest end's call of the Comrade's despawn, and the despawn, per disc. */
 const DESPAWNS = {
@@ -334,17 +324,16 @@ const loadDisc = async (path: string) => {
   return loadGame(source, new PatchableImage(source).iso);
 };
 
-for (const [name, path] of Object.entries(DISCS) as [keyof typeof DISCS, string][]) {
-  test(
-    `${name}: the quest end's Comrade despawn is found`,
-    { skip: !existsSync(path) },
-    async () => {
-      const game = await loadDisc(path);
-      const found = findComradeDespawn(game);
-      assert.deepEqual(found && [found.call, found.target], [...DESPAWNS[name]]);
-      assert.equal(found!.overlay, game.gameTask);
-    },
-  );
+for (const [name, disc] of Object.entries(DISCS) as [
+  keyof typeof DISCS,
+  ReturnType<typeof realDisc>,
+][]) {
+  test(`${name}: the quest end's Comrade despawn is found`, { skip: disc.skip }, async () => {
+    const game = await loadDisc(disc.path);
+    const found = findComradeDespawn(game);
+    assert.deepEqual(found && [found.call, found.target], [...DESPAWNS[name]]);
+    assert.equal(found!.overlay, game.gameTask);
+  });
 }
 
 /** EU's despawn, its first words (DESPAWN_SIGNATURE unmasked). */

@@ -65,6 +65,42 @@ quest. Page 3's fail conditions have room for one more line only.
 | Jammed: a shot less a clip            | 2      |
 | No rapid fire, Crag or Clust          | 2      |
 | Solo: your Comrade stays home         | 1      |
+| Cursed: a negative armor skill        | 1/2    |
+
+Cursed gives the hunter a negative armor skill for the quest, named on its
+card ("Cursed: Worry"). Its weight is the skill's tier, drawn from that
+tier's pool; the harder and more annoying the skill, the more it pays:
+
+| Weight | Skills                                                                                                              |
+| ------ | ------------------------------------------------------------------------------------------------------------------- |
+| 1      | Attack Down (Large), Defense -40, Hunger Increase Hi, Recovery Speed -2, Sharpening Half, Reloading Speed -3, Taunt |
+| 2      | Reckless Abandon -3, Constitution -2, Flat Footed, Worry, Faint Duration x2                                         |
+
+There's no curse of weight 3 yet.
+
+The game keeps the hunter's active skills as six activation IDs (`hunter`
+`+0x676` on EU, the EBOOT's activation table's IDs), and `has_skill(hunter,
+skill)` (EU 0x088D6A1C, which searches them) is how every effect of a skill
+asks for it: the attack and defense the hunter's stats are worked out from
+as they change (Attack Down, Defense, Worry), the stamina code (Hunger, Flat
+Footed, Constitution), red health's recovery, the whetstone, a bowgun's
+reload, a faint, the monsters' choice of target. So the curse is its ID
+written into a free slot when the pact is sealed; every frame of the quest
+it's written again if the game built the list afresh, and once the quest is
+over it's taken out. `findSkillList` finds `has_skill` by its code and reads
+the list's offset from it; where it isn't found, no curse is offered.
+
+A skill is offered only where it costs something: a slot is free, and no
+skill of its own tree is active (the game asks for the positive ones first,
+so Attack Up would win, and a curse the armor already has would cost
+nothing), nor one the game asks about first from another tree (Stellar
+Hunter's attack before Attack Down, Emboldened before Worry). Sharpening
+Half is a Blademaster's, Reloading Speed a bowgunner's, Faint Duration
+needs a large monster, and Taunt a large monster and a Comrade along, as it
+only sways which of them a monster goes for; it never comes with Solo.
+Recovery Speed never comes with Glass or Bleeding, which leave no red
+health to recover. No window holds two curses. A quest left before it's
+over (abandoned) takes the curse out as well.
 
 No combines disables the START menu's Combine, the only way to combine in a
 quest: hook 8 greys its row (label ID the second in the quest menu's table)
@@ -73,19 +109,37 @@ Combine already open when the pact is sealed closes the menu. Gunners can't
 make ammo, nor Blademasters Max Potions, traps or flashes. It is offered on
 any quest on a disc with the START menu's hook.
 
-Dry takes the healing items away: at the seal every Potion, Mega Potion, Max
-Potion, Ancient Potion, Supply Max Potion, First-Aid Med, Herbal Medicine,
-Health Flute, Herb and Lifepowder in the pouch goes to the item box (as Lost
-pouch's items do); what the box has no room for stays, as much as there was in
-that slot and no more. Healing items in the supply box (both the save's copy
-and the quest's list) are removed at the seal too. Any that turn up after
-(picked up, combined, or handed out from the supply box) are gone the next
-frame, from the save's pouch, the hunter's copy and the item bar's, with a
-strip at the top showing the item's icon. The Hunting Horn's healing, the bed
-in Base Camp and the red bar coming back still work. It's offered where the
-pouch isn't empty, its hunter's copy is found and the pouch or the quest's
-supply box holds a healing item; sealed, it holds only while the copy still
-matches.
+Dry bars the healing items: every Potion, Mega Potion, Max Potion, Ancient
+Potion, Supply Max Potion, First-Aid Med, Herbal Medicine, Health Flute, Herb
+and Lifepowder stays where it is, and can't be used. Its icon is crossed out
+in red wherever the game draws it (the item bar and the START menu's pouch),
+and using one, as the game would an empty slot, plays the refusing sound, with
+a strip at the top showing its icon. Herbs can still be picked up and combined,
+the products just can't be used. No heal lands on the hunter at all: not a
+Hunting Horn's healing songs, a Comrade's heal, another hunter's Health Flute
+or Lifepowder. The bed in Base Camp and the red bar coming back are the game's
+own and still work. It's offered where the pouch or the quest's supply box
+holds a healing item.
+
+What it hooks (`findDryHooks`, found by signature on every disc):
+
+- **Use:** item use `item_use(hunter, mode)` (EU 0x09AA7480) looks up the slot
+  in hand with `pouch_slot(save, hunter+0x648)` first; a count of 0 takes the
+  game's own refusal (sound 0x15, and in mode 1 the hunter's `end` call). Hook 8
+  takes that call and answers a healing item's slot with an empty one. Every
+  use goes through it: drinking and eating (action `+0x299`), and the effect
+  lands later, in the dispatcher (EU 0x09AAB210).
+- **Icon:** the item icon routine (EU 0x0882E0D0, `icon(hud, item, x, y, w, h,
+..)`, whose last arguments are in `$t0`, `$t1`) draws the item bar's icon and
+  the START menu's pouch. An entry hook (with the ten registers its
+  stub saved) draws the X first, in the HUD's top layer; it runs inside the bar's own
+  draw call, so the item bar's size and place carry to it.
+- **Heal:** the hunter's health change (EU 0x088D6594, `add_health(hunter,
+s16 delta)`, `vtable[0x68]` of the hunter class; items' effects call it with
+  their amount, 20 for a Potion) is an entry hook as well; the blob sets the
+  delta to 0 when it's positive on the quest's hunter with health left. The
+  Hunting Horn's songs, a Comrade's heal (also `vtable[0x68]`, with 20 or 40)
+  and another hunter's items reach it. Not seen in game yet for the Horn.
 
 The three gunner pacts are for a bowgun (the hunter's `+0x4E9` is 6; a bow
 has no clip, and shoots from coatings), one of them a window (one group), and a pact

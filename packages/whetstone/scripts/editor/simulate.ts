@@ -9,7 +9,7 @@
  */
 import { compileSource } from "../../blob/compile.mjs";
 import { pactObjects } from "../../src/patches/pact.js";
-import { readPact } from "./tables.js";
+import { readCurses, readPact } from "./tables.js";
 import { HEADER, HUNTER, next, offers, quest, type Quest } from "../../test/pact-harness.js";
 
 export interface SimRequest {
@@ -116,10 +116,17 @@ export const zennyOf = (reward: string) => {
   return z ? Number(z[1]) : null;
 };
 
-/** A card's penalty's id: its name in the table; Quota's carries its number, Break's its part. */
+/**
+ * A card's penalty's id: its name in the table; Quota's carries its number,
+ * Break's its part, Cursed's its skill (whose weight says which Cursed it is).
+ */
 export function penaltyIds(source: string) {
   const { penalties } = readPact(source);
   const exact = new Map(penalties.filter((p) => p.name).map((p) => [p.name, p.id]));
+  for (const c of readCurses(source)) {
+    const p = penalties.find((p) => p.name === "Cursed" && p.weight === c.weight);
+    if (p) exact.set(`Cursed: ${c.name}`, p.id);
+  }
   const byHead = new Map(
     penalties.filter((p) => p.name.includes(":")).map((p) => [p.name.split(":")[0]!, p.id]),
   );

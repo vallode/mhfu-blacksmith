@@ -6,7 +6,7 @@
 #include "rf.h"
 
 /* Callbacks a hook can take: test/blob-link.test.ts checks the features' rf_on calls fit. */
-#define PER_HOOK 48
+#define PER_HOOK 64
 
 /* Zeroed data comes zeroed from the file, so every load starts empty. */
 static rf_hook_fn hooks[RF_HOOKS][PER_HOOK];
@@ -64,6 +64,7 @@ __attribute__((weak)) void rf_quick_equip_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_face_gender_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_hall_meals_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_hall_smithy_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_hall_equipment_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_stay_in_bed_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_save_anywhere_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_contract_fee_init(u32 reason, u8 *save);
@@ -80,6 +81,7 @@ __attribute__((weak)) void rf_two_comrades_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_colour_blind_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_button_icons_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_silhouette_init(u32 reason, u8 *save);
+__attribute__((weak)) void rf_village_night_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_new_gear_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_area_exits_init(u32 reason, u8 *save);
 __attribute__((weak)) void rf_true_values_init(u32 reason, u8 *save);
@@ -202,6 +204,7 @@ void rf_init(u32 reason, u8 *save, u8 *blob) {
   if (rf_gather_init) rf_gather_init(reason, save);
   if (rf_hall_meals_init) rf_hall_meals_init(reason, save);
   if (rf_hall_smithy_init) rf_hall_smithy_init(reason, save);
+  if (rf_hall_equipment_init) rf_hall_equipment_init(reason, save);
   if (rf_stay_in_bed_init) rf_stay_in_bed_init(reason, save);
   if (rf_save_anywhere_init) rf_save_anywhere_init(reason, save);
   if (rf_contract_fee_init) rf_contract_fee_init(reason, save);
@@ -221,6 +224,7 @@ void rf_init(u32 reason, u8 *save, u8 *blob) {
   if (rf_weapon_rite_init) rf_weapon_rite_init(reason, save);
   if (rf_weapon_tree_init) rf_weapon_tree_init(reason, save);
   if (rf_silhouette_init) rf_silhouette_init(reason, save);
+  if (rf_village_night_init) rf_village_night_init(reason, save);
   if (rf_area_exits_init) rf_area_exits_init(reason, save);
   if (rf_true_values_init) rf_true_values_init(reason, save);
   if (rf_sharpness_edge_init) rf_sharpness_edge_init(reason, save);

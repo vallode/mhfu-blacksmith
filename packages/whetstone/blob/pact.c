@@ -26,6 +26,9 @@ extern const u8 rf_window[];    /* window(hud, rect, text, alpha): the card's fr
 extern const u8 rf_fill[];      /* fill(hud, x, y, w, h, r, g, b, alpha) */
 /* item_icon(hud, item, x, y, w, h, marks, alpha): the item's icon in its colour, as the pouch's */
 extern const u8 rf_item_icon[];
+/* Dry (src/patches/pact.ts, findDryHooks): 1 where its X and refusal went in, and the refused call's hook 8 site */
+extern const u8 rf_pact_dry[];
+extern const u8 rf_pact_dry_site[];
 /* equipment_icon(hud, type, id, x, y, w, h, alpha, dim): a piece's icon in its rarity's colour */
 extern const u8 rf_equipment_icon[];
 extern u8 *const rf_pad[];      /* the global holding the game's pad object */
@@ -94,6 +97,13 @@ extern const u32 rf_pact_free_slot_fn[];
  * or 0 where it wasn't found (then No rapid fire leaves rapid fire be).
  */
 extern const u32 rf_pact_rapid_fire[];
+/*
+ * Made per disc (src/patches/pact.ts, findSkillList): where the hunter's
+ * active armor skills are, six activation IDs (0 for none) at hunter +0x676
+ * on EU, which the game's has_skill(hunter, skill) searches; 0 where
+ * has_skill wasn't found (then no curses).
+ */
+extern const u32 rf_pact_skill_list[];
 #define RAPID_END 999
 #define RAPID_ENTRIES 354
 /*
@@ -193,7 +203,7 @@ __attribute__((weak)) extern const u8 rf_spawn_record[];
 #define BREAK_LESS 25      /* percent of health it takes off, as far as that share allows */
 #define BREAK_GRACE 15     /* frames down with the part whole before the pact says so */
 #define BREAK_WAIT 90      /* and before the quest fails: the game hides the HUD, and the notice, once it does */
-/* The quest file's header (packages/randomfu/src/game/quest-fields.ts, spawns.ts). */
+/* The quest file's header (src/game/quest-fields.ts, spawns.ts). */
 #define H_SUPPLIES 0x08
 #define H_REWARDS 0x0c /* the reward tables: u16, u16, u32 items; until a u16 0xFFFF */
 #define H_LARGE 0x14 /* the large monster tables */
@@ -382,6 +392,8 @@ enum {
   JAMMED,
   NO_SHOTS,
   SOLO,
+  CURSE,
+  CURSE2,
   /* The jackpots: never drawn with the rest (new_quest). */
   GLASS,
   EXHAUSTED,
@@ -412,7 +424,7 @@ enum {
 #define NEEDS_RAGE 16384  /* a large monster of a species that enrages */
 #define NEEDS_FLASH 65536 /* a large monster, and a flash bomb in the pouch */
 #define NEEDS_TRAPS 131072 /* a large monster, and a trap in the pouch */
-#define NEEDS_BAG 32768   /* the hunter's own copy of the pouch is found and holds something, and a healing item is to be had (u16 from here on) */
+#define NEEDS_BAG 32768   /* a healing item is to be had, and Dry's code is in (u16 from here on) */
 
 /* A bowgunner (u32 from here on; the hunter's weapon kind is 6). */
 #define NEEDS_CLIP 0x40000  /* a clip of more than one shot loaded */
@@ -420,6 +432,9 @@ enum {
 #define NEEDS_SHOTS 0x100000 /* a weapon with rapid fire, or Crag or Clust S in the pouch */
 #define NEEDS_COMRADE 0x200000 /* a Felyne Comrade along, its unit in slot 1, 2 or 3 */
 #define NEEDS_MENU 0x400000    /* the START menu's calls (menu.c goes in with them): No combines */
+/* A curse of weight 1 or 2 fits the hunter (curse_kinds). */
+#define NEEDS_CURSE1 0x800000
+#define NEEDS_CURSE2 0x1000000
 /*
  * The jackpot: about one window in JACKPOT_ODDS, on a quest with a large
  * monster, its last pact is one of the jackpots, which pay far more than
@@ -466,6 +481,8 @@ static const struct {
     {"Jammed: a shot less a clip", 2, 18, NEEDS_CLIP},
     {"No rapid fire, Crag or Clust", 2, 18, NEEDS_SHOTS},
     {"Solo: your Comrade stays home", 1, 19, NEEDS_COMRADE},
+    {"Cursed", 1, 20, NEEDS_CURSE1}, /* put_penalty() names its skill */
+    {"Cursed", 2, 20, NEEDS_CURSE2},
     {"Glass: 1 health, a faint fails", JACKPOT_WEIGHT, 8, NEEDS_FIELD},
     {"Exhausted: a quarter stamina", JACKPOT_WEIGHT, 8, NEEDS_FIELD},
     {"Bleeding: health drains to 1", JACKPOT_WEIGHT, 8, NEEDS_LARGE},
@@ -642,9 +659,7 @@ static u32 rapid_was;         /* and what they were */
 #define TRAP_ITEMS 4
 static u8 no_flash, no_traps;
 static s16 item_seen[FLASH_ITEMS + TRAP_ITEMS]; /* each item's count last frame; -1 not yet read */
-/* Per pouch slot, item and amount: what stayed at the seal because the item box was full. */
-static u16 dry_keep[POUCH_SLOTS * 2];
-static u8 dry, dry_bar; /* Dry: no healing items in the pouch; the item bar's copy is found too */
+static u8 dry, *dry_hunter; /* Dry: healing items can't be used (dry_call), are marked (rf_hook12), and no heal lands on the hunter (rf_hook13) */
 #define COMRADE_SLOTS 3
 static u8 *benched[COMRADE_SLOTS]; /* Solo: the Comrades' units, kept home (keep_home) */
 static u16 gathers;
@@ -678,7 +693,7 @@ static u8 edge_capped;    /* Dull or Broken blade: sharpness held at edge_cap */
 static s16 edge_cap;
 static u8 brittle;        /* Brittle blade: every bit of wear taken twice */
 static s16 edge_seen;     /* the sharpness last frame */
-static u32 blade_due;     /* bit p: blade penalty p, sealed while the hunter couldn't be read */
+static u32 blade_due;     /* bit p: blade penalty DULL + p, sealed while the hunter couldn't be read */
 static u8 paying;  /* bit k: offer[k]'s item or equipment, until the rewards hook pays it */
 static u8 sealed;  /* bit k: offer[k] was sealed and holds (a blade pact on no blade doesn't) */
 static u8 counted; /* the kept pacts were counted, at the rewards */
@@ -1048,19 +1063,16 @@ static int has_supplies(u8 *header) {
   return take && !(keep && header[H_SUPPLY_COND]);
 }
 
-static int is_healing(u32 item);
-
 /*
  * The supply box's slots `{ item, amount }` up to `slots` (or, with
- * `to_end`, an item of 0), keeping either key items (`!dry_only`) or
- * non-healing items (`dry_only`) in order at the front and emptying the rest;
- * returns how many were kept.
+ * `to_end`, an item of 0), keeping key items in order at the front and
+ * emptying the rest; returns how many were kept.
  */
-static u32 filter_box(u8 *header, u16 *s, u32 slots, int to_end, int dry_only) {
+static u32 filter_box(u8 *header, u16 *s, u32 slots, int to_end) {
   u32 kept = 0, k = 0;
   for (; k < slots && (!to_end || s[k * 2]); k++) {
     if (!s[k * 2]) continue;
-    if (dry_only ? is_healing(s[k * 2]) : !key_item(header, s[k * 2])) continue;
+    if (!key_item(header, s[k * 2])) continue;
     s[kept * 2] = s[k * 2];
     s[kept * 2 + 1] = s[k * 2 + 1];
     kept++;
@@ -1070,11 +1082,9 @@ static u32 filter_box(u8 *header, u16 *s, u32 slots, int to_end, int dry_only) {
 }
 
 /* Strip the supply box's copy in the save and the quest's own list (preserving its end marker). */
-static void strip_supplies(u8 *header, int dry_only) {
+static void strip_supplies(u8 *header) {
   if (!header) return;
-  if (save) filter_box(header, (u16 *)(save + SAVE_REWARDS), REWARD_SLOTS, 0, dry_only);
-  /* With SupplyCond set, compacting the quest's list would shift later drops' slots; dry_frame still catches them. */
-  if (dry_only && header[H_SUPPLY_COND]) return;
+  if (save) filter_box(header, (u16 *)(save + SAVE_REWARDS), REWARD_SLOTS, 0);
   /* The list ends at an item of 0, whose amount is the quest's ID. */
   u16 *s = supplies(header);
   if (!s) return;
@@ -1082,7 +1092,7 @@ static void strip_supplies(u8 *header, int dry_only) {
   for (u32 n = 0; n < MAX_SUPPLIES && end[0]; n++) end += 2;
   if (end[0]) return;
   const u16 id = end[1];
-  const u32 kept = filter_box(header, s, MAX_SUPPLIES, 1, dry_only);
+  const u32 kept = filter_box(header, s, MAX_SUPPLIES, 1);
   s[kept * 2] = 0;
   s[kept * 2 + 1] = id;
 }
@@ -1131,6 +1141,167 @@ static u32 held_of(const u16 *pouch, const u16 *items, u32 n) {
 static int is_shot(u32 item) { return item >= SHOT_ITEM && item < SHOT_ITEM + SHOT_ITEMS; }
 static int is_crag_clust(u32 item) { return item >= SHOT_ITEM + CRAG_FIRST && item <= SHOT_ITEM + CLUST_LAST; }
 static int bowgun(u8 *hunter) { return hunter && hunter[WEAPON_KIND] == BOWGUN; }
+
+/*
+ * Cursed: a negative armor skill for the quest, named on its card. The game
+ * keeps the hunter's active skills as six activation IDs (the EBOOT's
+ * activation table, data/strings' skill_activation), and has_skill(hunter,
+ * skill) is how every effect asks for one: the attack and defense the
+ * hunter's stats are worked out from as they change (Attack Down, Defense,
+ * Worry), the stamina code (Hunger, Flat Footed, Constitution), the faint,
+ * the whetstone, a reload, the monsters' choice of target. So the curse is
+ * its ID written into a free slot, which every one of them then finds.
+ *
+ * The pool, by weight: the harder and more annoying, the more it pays. A
+ * skill is drawn only where it means something: none of its own tree's
+ * activations is active (a skill of the tree would win, or the curse would
+ * cost nothing), nor any other the game asks about first (`blocks`: Stellar
+ * Hunter's attack, Emboldened's Adrenaline), a slot is free, and the hunter
+ * has what it's about (a blade to sharpen, a bowgun to reload, a monster to
+ * stun, a Comrade for a monster to turn from: Taunt only sways its choice of
+ * target).
+ */
+#define SKILL_SLOTS 6
+#define CURSE_BLOCKS 6
+#define CURSE_LARGE 1  /* a large monster */
+#define CURSE_BLADE 2  /* a Blademaster */
+#define CURSE_BOWGUN 4 /* a bowgunner */
+#define CURSE_COMRADE 8 /* a Felyne Comrade along, not kept home by Solo */
+#define NO_CURSE 0xff
+#define RECOVERY_DOWN 0x1a
+#define TAUNT 0x10
+static const struct {
+  u8 skill;  /* its activation ID */
+  u8 weight; /* the pact's */
+  u8 needs;  /* CURSE_* */
+  u8 blocks[CURSE_BLOCKS];
+  const char *name; /* on the card, after "Cursed: " (one line of a card's 19 columns) */
+} curses[] = {
+    {0x51, 1, 0, {0x4c, 0x4d, 0x4e, 0x4f, 0x50, 0xd1}, "Attack Down (Large)"},
+    {0x57, 1, 0, {0x52, 0x53, 0x54, 0x55, 0x56}, "Defense -40"},
+    {0x49, 1, 0, {0x46, 0x47, 0x48}, "Hunger Increase Hi"},
+    {RECOVERY_DOWN, 1, 0, {0x17, 0x18, 0x19}, "Recovery Speed -2"},
+    {0x27, 1, CURSE_BLADE, {0x26}, "Sharpening Half"},
+    {0x34, 1, CURSE_BOWGUN, {0x2f, 0x30, 0x31, 0x32, 0x33}, "Reloading Speed -3"},
+    {TAUNT, 1, CURSE_LARGE | CURSE_COMRADE, {0x0f}, "Taunt"},
+    {0x25, 2, 0, {0x20, 0x21, 0x22, 0x23, 0x24}, "Reckless Abandon -3"},
+    {0xcc, 2, 0, {0xc9, 0xca, 0xcb}, "Constitution -2"},
+    {0xa9, 2, 0, {0xa8}, "Flat Footed"},
+    {0xa5, 2, 0, {0xa3, 0xa4, 0xd3}, "Worry"},
+    {0x09, 2, CURSE_LARGE, {0x07, 0x08}, "Faint Duration x2"},
+};
+#define CURSES (sizeof curses / sizeof curses[0])
+static u8 curse = NO_CURSE; /* the window's curse (one at most: they share a group), an index into curses */
+static u8 cursed;           /* sealed: the skill written into the hunter's list, until the quest is over */
+static u8 *cursed_list;     /* the list it was written into */
+static int comrade_along(void);
+
+static int is_curse(u32 p) { return p == CURSE || p == CURSE2; }
+
+/* The hunter's active skills, where the list is known and the hunter can be read. */
+static u8 *skill_list(u8 *hunter) {
+  return rf_pact_skill_list[0] && valid(hunter) ? hunter + rf_pact_skill_list[0] : 0;
+}
+static int skill_slot(const u8 *list, u32 skill) {
+  for (u32 k = 0; k < SKILL_SLOTS; k++) {
+    if (list[k] == skill) return (int)k;
+  }
+  return -1;
+}
+
+/*
+ * Curse c means something for this hunter and quest, and nothing else drawn
+ * makes it moot: Glass and Bleeding leave no red health to recover, and Solo
+ * no Comrade to turn from.
+ */
+static int curse_fits(u32 c, u8 *hunter, u32 k) {
+  const u8 *list = skill_list(hunter);
+  if (!list || skill_slot(list, 0) < 0 || skill_slot(list, curses[c].skill) >= 0) return 0;
+  for (u32 b = 0; b < CURSE_BLOCKS && curses[c].blocks[b]; b++) {
+    if (skill_slot(list, curses[c].blocks[b]) >= 0) return 0;
+  }
+  const u32 needs = curses[c].needs;
+  if ((needs & CURSE_LARGE) && !(kinds & NEEDS_LARGE)) return 0;
+  if ((needs & CURSE_BLADE) && hunter[WEAPON_KIND] != MELEE) return 0;
+  if ((needs & CURSE_BOWGUN) && !bowgun(hunter)) return 0;
+  if ((needs & CURSE_COMRADE) && !comrade_along()) return 0;
+  for (u32 j = 0; j < OFFERS; j++) {
+    if (j == k || !((drawn_mask >> j) & 1)) continue;
+    const u32 p = offer[j].penalty;
+    if (curses[c].skill == RECOVERY_DOWN && (p == GLASS || p == BLEEDING)) return 0;
+    if ((needs & CURSE_COMRADE) && p == SOLO) return 0;
+  }
+  return 1;
+}
+
+/* NEEDS_CURSE1 and 2: a curse of each weight fits offer k. */
+static u32 curse_kinds(u8 *hunter, u32 k) {
+  u32 fit = 0;
+  for (u32 c = 0; c < CURSES; c++) {
+    if (curse_fits(c, hunter, k)) fit |= NEEDS_CURSE1 << (curses[c].weight - 1);
+  }
+  return fit;
+}
+
+/*
+ * Penalty p can still be drawn for offer k beside the cards drawn: a curse
+ * has a skill of its weight that fits, and Solo isn't beside a Taunt.
+ */
+static int curse_allows(u32 p, u8 *hunter, u32 k) {
+  if (is_curse(p)) return (curse_kinds(hunter, k) & penalty[p].needs) != 0;
+  if (p != SOLO) return 1;
+  for (u32 j = 0; j < OFFERS; j++) {
+    if (j != k && ((drawn_mask >> j) & 1) && is_curse(offer[j].penalty) && curse != NO_CURSE &&
+        curses[curse].skill == TAUNT)
+      return 0;
+  }
+  return 1;
+}
+
+/* Offer k is curse p: one of its weight's skills that fit, at random. */
+static void draw_curse(u32 p, u8 *hunter, u32 k) {
+  u8 fits[CURSES];
+  u32 n = 0;
+  for (u32 c = 0; c < CURSES; c++) {
+    if (curses[c].weight == penalty[p].weight && curse_fits(c, hunter, k)) fits[n++] = (u8)c;
+  }
+  curse = n ? fits[random(n)] : NO_CURSE;
+}
+
+/*
+ * The sealed curse, every quest frame: in the hunter's list while the quest
+ * is under way (written again if the game rebuilt the list), and out of it
+ * once the quest is over.
+ */
+static void curse_frame(u8 *q, u8 *hunter) {
+  u8 *list = skill_list(hunter);
+  if (!list) return;
+  const int at = skill_slot(list, cursed);
+  if (q[Q_STATE]) {
+    if (at >= 0) list[at] = 0;
+    cursed = 0;
+    return;
+  }
+  const int free = skill_slot(list, 0);
+  if (at < 0 && free >= 0) list[free] = cursed;
+  cursed_list = list;
+}
+
+/*
+ * The quest left before it was over (abandoned): the curse comes out of the
+ * list it was written into, where it's still there. The armor gives nothing
+ * of its tree (curse_fits), so the ID there is the curse's. The hunter is
+ * the EBOOT's own object (EU 0x090B3440, below game_task), the same in the
+ * village, so the list is still the hunter's once game_task is gone.
+ */
+static void uncurse(void) {
+  if (cursed && cursed_list) {
+    const int at = skill_slot(cursed_list, cursed);
+    if (at >= 0) cursed_list[at] = 0;
+  }
+  cursed = 0;
+  cursed_list = 0;
+}
 
 /* The flags of the rapid fire table's entry for the hunter's weapon, where it has one that does something. */
 static u32 *rapid_flags(u8 *hunter) {
@@ -1531,8 +1702,10 @@ static void forget(void) {
   rapid_at = 0;
   no_flash = no_traps = 0;
   for (u32 k = 0; k < FLASH_ITEMS + TRAP_ITEMS; k++) item_seen[k] = -1;
-  dry = dry_bar = 0;
-  for (u32 k = 0; k < POUCH_SLOTS * 2; k++) dry_keep[k] = 0;
+  dry = 0;
+  dry_hunter = 0;
+  curse = NO_CURSE;
+  uncurse();
   for (u32 k = 0; k < COMRADE_SLOTS; k++) benched[k] = 0;
   gathers = 0;
   hp_seen = -1;
@@ -1695,8 +1868,8 @@ static void new_quest(u8 *q, u8 *header) {
     /* Dull blade only where the best colour is a fair share of the bar, so it costs something. */
     if (best && (max - top_below(hunter, best)) * DULL_SHARE >= max) kinds |= NEEDS_TOP;
   }
-  /* A pouch with something in it, so the copy's match means something, and a healing item that Dry would take. */
-  if (valid(hunter) && save && pouch_items() && live_pouch(hunter) && has_healing(header)) kinds |= NEEDS_BAG;
+  /* A healing item in the pouch or the supplies, for Dry to bar, and the code that bars it. */
+  if ((u32)rf_pact_dry && save && has_healing(header)) kinds |= NEEDS_BAG;
   if (valid(hunter) && bowgun(hunter)) {
     if (hunter[CLIP] > 1) kinds |= NEEDS_CLIP;
     u32 halvable = 0, spread = 0;
@@ -1727,6 +1900,8 @@ static void new_quest(u8 *q, u8 *header) {
     drawn_mask = 1u << (OFFERS - 1);
     rare = 1;
   }
+  /* The curses that fit the hunter, beside the jackpot. */
+  kinds |= curse_kinds(hunter, OFFERS);
   /* Three penalties from different groups that fit the quest, each with its reward. */
   u8 can[PENALTIES];
   u32 n = 0, used = 0, fit = 0, groups = 0;
@@ -1749,11 +1924,12 @@ static void new_quest(u8 *q, u8 *header) {
     /* Every penalty left has nothing to pay (an empty pool): zenny, if again. */
     if (o.reward == REWARDS) o = (rf_offer){(u8)p, R_ZENNY, 0};
     offer[k] = o;
+    if (is_curse(o.penalty)) draw_curse(o.penalty, hunter, k);
     drawn_mask |= (u8)(1u << k);
     groups |= bars(p);
     u32 m = 0;
     for (u32 j = 0; j < n; j++) {
-      if (!(bars(can[j]) & bars(p))) can[m++] = can[j];
+      if (!(bars(can[j]) & bars(p)) && curse_allows(can[j], hunter, OFFERS)) can[m++] = can[j];
     }
     n = m;
   }
@@ -1799,6 +1975,10 @@ static int redraw(u32 k) {
       u32 clash = 0;
       for (u32 j = 0; j < OFFERS; j++) {
         if (j != k && ((drawn_mask >> j) & 1)) clash |= jackpots[p - FIRST_JACKPOT].leaves_out & BIT(offer[j].penalty);
+        /* A curse of Recovery Speed means nothing beside Glass or Bleeding. */
+        if (j != k && ((drawn_mask >> j) & 1) && is_curse(offer[j].penalty) && curse != NO_CURSE &&
+            curses[curse].skill == RECOVERY_DOWN && (p == GLASS || p == BLEEDING))
+          clash = 1;
       }
       if (!clash) fits[m++] = (u8)p;
     }
@@ -1811,15 +1991,17 @@ static int redraw(u32 k) {
   }
   u8 can[PENALTIES];
   u32 n = 0;
+  u8 *hunter = quest_seen ? *(u8 **)(quest_seen + HUD_HUNTER) : 0;
   for (u32 p = 0; p < FIRST_JACKPOT; p++) {
     if (p == old.penalty || (leaves_out & BIT(p)) || (groups & bars(p))) continue;
-    if ((penalty[p].needs & kinds) == penalty[p].needs) can[n++] = (u8)p;
+    if ((penalty[p].needs & kinds) == penalty[p].needs && curse_allows(p, hunter, k)) can[n++] = (u8)p;
   }
   roll_pieces();
   while (n) {
     const u32 j = random(n);
     const rf_offer o = pick(k, can[j], &used);
     if (o.reward != REWARDS) {
+      if (is_curse(o.penalty)) draw_curse(o.penalty, hunter, k); /* one fits: curse_allows */
       offer[k] = o;
       drawn_mask |= (u8)(1u << k);
       taken &= (u8) ~(1u << k);
@@ -2028,6 +2210,11 @@ static void put_number(u32 n) {
 
 /* A penalty's name: Quota's with its number. */
 static void put_penalty(u32 p) {
+  if (is_curse(p) && curse != NO_CURSE) {
+    put("Cursed: ");
+    put(curses[curse].name);
+    return;
+  }
   if (p != QUOTA) {
     put(penalty_name(p));
     return;
@@ -2167,7 +2354,7 @@ static void put_reward(u8 *q, const rf_offer *o) {
   }
 }
 
-/* A symbol the game's font has (src/hints/style.ts). */
+/* A symbol the game's font has (packages/randomfu/src/hints/style.ts). */
 #define STAR "\xe2\x98\x85" /* ★ */
 
 static char listed[OFFERS * 2 * sizeof line];
@@ -2273,11 +2460,10 @@ static void toast(u32 kind, u32 item, u32 frames) {
 
 /*
  * Dry: Potions of every kind, Herbal Medicine, Lifepowder, Health Flute, Herbs,
- * and First-Aid Meds. At the seal, pouch healing items go to the item box as
- * Lost pouch's do; what the box has no room for stays, as much as there was in
- * that slot (dry_keep), and no more. Supply-box healing items are removed from
- * both the save's copy and the quest's list. After it, whatever the hunter
- * picks up or combines is gone as soon as it's in the pouch, with a notice.
+ * and First-Aid Meds can't be used. They stay where they are: the game's item
+ * use asks for the slot in hand (item_use's `pouch_slot` call, hook 8), and
+ * is answered with an empty one, so it refuses as it does an empty slot, and
+ * the blob puts a notice up. Every icon of one is crossed out (rf_hook12).
  */
 static const u16 healing[] = {7, 8, 30, 31, 32, 37, 157, 163, 864, 870};
 static int is_healing(u32 item) {
@@ -2286,42 +2472,33 @@ static int is_healing(u32 item) {
   }
   return 0;
 }
-static u16 dry_last; /* the item the sweep last deleted this frame, for the notice */
-/* The pouch `p`'s healing items beyond what stayed at the seal, gone. */
-static void dry_slots(u16 *p) {
-  for (u32 k = 0; k < POUCH_SLOTS * 2; k += 2) {
-    if (!is_healing(p[k])) continue;
-    if (p[k] == dry_keep[k] && dry_keep[k + 1]) {
-      if (p[k + 1] <= dry_keep[k + 1]) continue;
-      dry_last = p[k];
-      p[k + 1] = dry_keep[k + 1];
-      continue;
-    }
-    dry_last = p[k];
-    p[k] = p[k + 1] = 0;
-  }
+static u16 dry_empty[2]; /* the empty slot the refused item is answered with */
+#define HUNTER_HEALTH 0x2e4 /* s16 */
+/*
+ * Entry hook on the hunter's health change (EU 0x088D6594, `add_health(hunter,
+ * delta)`; `r` is the routine's saved registers, which it is run with again):
+ * under Dry no positive change lands on the hunter, so neither does a Hunting
+ * Horn's song, a Comrade's heal or another hunter's Health Flute. A hunter at
+ * 0 health (a faint's own refill) and every loss are the game's.
+ */
+void rf_hook13(u32 *r) {
+  if (!dry || !dry_hunter || r[0] != (u32)dry_hunter || (s16)r[1] <= 0) return;
+  if (*(s16 *)(dry_hunter + HUNTER_HEALTH) <= 0) return;
+  r[1] = 0;
+  toast(TOAST_DRY, 7, 60);
 }
-static void dry_seal(u8 *q, u8 *header, u8 *hunter) {
-  u16 *live = live_pouch(hunter); /* there: seal() checked */
-  u16 *bar = (u16 *)(q + HUD_POUCH);
-  dry_bar = pouch_items() >= BAR_MATCH && same_pouch(bar);
-  u16 *pouch = (u16 *)(save + SAVE_POUCH);
-  for (u32 k = 0; k < POUCH_SLOTS * 2; k += 2) {
-    if (!is_healing(pouch[k])) continue;
-    if (pouch[k + 1]) stash(pouch + k);
-    else pouch[k] = 0;
-    dry_keep[k] = pouch[k], dry_keep[k + 1] = pouch[k + 1];
-    live[k] = pouch[k], live[k + 1] = pouch[k + 1];
-    if (dry_bar) bar[k] = pouch[k], bar[k + 1] = pouch[k + 1];
-  }
-  strip_supplies(header, 1);
-}
-static void dry_frame(u8 *q, u8 *hunter) {
-  dry_last = 0;
-  dry_slots((u16 *)(save + SAVE_POUCH));
-  dry_slots((u16 *)(hunter + HUNTER_POUCH));
-  if (dry_bar) dry_slots((u16 *)(q + HUD_POUCH));
-  if (dry_last) toast(TOAST_DRY, dry_last, 60);
+/* Hook 8: item_use's look at the slot in hand. */
+static void dry_call(u8 *arg) {
+  struct rf_menu *m = (struct rf_menu *)arg;
+  if (m->handled || !dry || !save || m->site != (u32)rf_pact_dry_site) return;
+  const u32 slot = m->args[1] & 0xffff;
+  const u16 *pouch = (const u16 *)(save + SAVE_POUCH) + (slot < POUCH_SLOTS ? slot : 0) * 2;
+  if (!pouch[1] || !is_healing(pouch[0])) return;
+  dry_empty[0] = pouch[0];
+  dry_empty[1] = 0;
+  m->result = (s32)(u32)dry_empty;
+  m->handled = 1;
+  toast(TOAST_DRY, pouch[0], 60);
 }
 
 /* Whether the pouch, or the quest's supply box, has a healing item (Dry's cost). */
@@ -2572,7 +2749,7 @@ static void seal(u8 *q) {
      */
     if ((penalty[offer[k].penalty].needs & NEEDS_BLADE) && hunter && !blade(hunter)) continue;
     /* Nor Lost pouch's, where the pouch the game uses isn't the one that was offered for. */
-    if ((offer[k].penalty == LOST_POUCH || offer[k].penalty == DRY) && !live_pouch(hunter)) continue;
+    if (offer[k].penalty == LOST_POUCH && !live_pouch(hunter)) continue;
     /* The gunner pacts on a hunter who isn't a bowgunner: neither. Light pack and No rapid fire need the hunter's pouch. */
     if (offer[k].penalty == LIGHT_PACK || offer[k].penalty == JAMMED || offer[k].penalty == NO_SHOTS) {
       if (hunter && !bowgun(hunter)) continue;
@@ -2580,6 +2757,8 @@ static void seal(u8 *q) {
     }
     /* Nor Break's, where the goal it would take is no longer free. */
     if (offer[k].penalty == BREAK && *(u32 *)(q + Q_GOALS_LEFT + 8)) continue;
+    /* Nor a curse that names no skill. */
+    if (is_curse(offer[k].penalty) && curse == NO_CURSE) continue;
     sealed |= (u8)(1u << k);
     list_offer(q, &offer[k]);
     switch (offer[k].penalty) {
@@ -2588,7 +2767,7 @@ static void seal(u8 *q) {
     case ATK_UP3: atk_up = 100; break;
     case HALF_TIME: *(s32 *)(q + Q_TIME) /= 2; break;
     case ONE_CART: one_cart = 1; break;
-    case NO_SUPPLIES: strip_supplies(header, 0); break;
+    case NO_SUPPLIES: strip_supplies(header); break;
     case DELIVER_MORE:
       if (header) deliver_more(q, header, 50);
       break;
@@ -2615,7 +2794,6 @@ static void seal(u8 *q) {
       break;
     case FUMBLE: fumble = 1; break;
     case DRY:
-      dry_seal(q, header, hunter);
       dry = 1;
       break;
     case NO_FLASH: no_flash = 1; break;
@@ -2625,6 +2803,8 @@ static void seal(u8 *q) {
     case JAMMED: jammed = 1; break;
     case NO_SHOTS: no_shots_seal(q, hunter); break;
     case SOLO: bench(); break;
+    case CURSE:
+    case CURSE2: cursed = curse != NO_CURSE ? curses[curse].skill : 0; break;
     case GLASS: one_cart = 1; break;
     case EXHAUSTED: {
       if (!hunter) break;
@@ -2641,7 +2821,7 @@ static void seal(u8 *q) {
     case BROKEN:
     case BRITTLE:
       if (hunter) blade_penalty(hunter, offer[k].penalty);
-      else blade_due |= BIT(offer[k].penalty);
+      else blade_due |= BIT(offer[k].penalty - DULL);
       break;
     case WEARY: {
       if (!hunter) break;
@@ -2780,12 +2960,12 @@ static void clamp(u8 *e, u32 field, s16 cap) {
 static void keep(u8 *q) {
   u8 *hunter = *(u8 **)(q + HUD_HUNTER);
   if (!valid(hunter)) return;
+  dry_hunter = dry ? hunter : 0;
   if (frail) {
     clamp(hunter, HP_MAX, 50);
     clamp(hunter, HP, 50);
     clamp(hunter, HP_RED, 50);
   }
-  if (dry && save && !q[Q_STATE]) dry_frame(q, hunter);
   if (jammed) jam_frame(hunter);
   if (no_shots && save && !q[Q_STATE]) no_shots_frame(q, hunter);
   if (weary) {
@@ -2793,7 +2973,7 @@ static void keep(u8 *q) {
     clamp(hunter, STAMINA, weary);
   }
   for (u32 p = 0; blade_due; p++) {
-    if (blade_due & BIT(p)) blade_penalty(hunter, p);
+    if (blade_due & BIT(p)) blade_penalty(hunter, DULL + p);
     blade_due &= ~BIT(p);
   }
   /*
@@ -2811,6 +2991,7 @@ static void keep(u8 *q) {
     clamp(hunter, SHARPNESS, edge_cap);
   }
   edge_seen = *edge;
+  if (cursed) curse_frame(q, hunter);
   if (!jackpot) return;
   const int under_way = !q[Q_STATE];
   if (jackpot == GLASS) {
@@ -3213,7 +3394,7 @@ static void hud_sprite(u8 *q, s32 x, s32 y, s32 w, s32 h, u32 index) {
 }
 static int calm_ui(void) { return rf_light_sensitivity_on && rf_light_sensitivity_on(); }
 
-/* The HUD's colours (src/hints/style.ts). */
+/* The HUD's colours (packages/randomfu/src/hints/style.ts). */
 #define C_WHITE "~C00"
 #define C_BLACK "~C01"
 #define C_SOFT_RED "~C02"
@@ -3349,6 +3530,40 @@ static void fill(u8 *hud, s32 x, s32 y, s32 w, s32 h, u32 rgb, u32 alpha) {
   rf_call9(rf_fill, (u32)hud, (u32)x, (u32)y, (u32)w, (u32)h, rgb >> 16, (rgb >> 8) & 0xff, rgb & 0xff,
            alpha);
 }
+/*
+ * Entry hook on the game's item icon routine (EU 0x0882E0D0; `icon(hud, item,
+ * x, y, w, h, ..)`, which the item bar and the START menu's pouch draw with):
+ * under Dry a healing item's icon is crossed out. `r` is the routine's saved
+ * registers: $a0-$a3, $v0, $ra, $t0-$t3. It's drawn in the HUD's top layer,
+ * over what the icon's own layer draws after it, and in the call, so the
+ * item bar's size and place carry to it.
+ */
+#define DRY_RED 0xe83030
+#define DRY_MIN 8
+#define DRY_MAX 40
+void rf_hook12(const u32 *r) {
+  if (!dry || !is_healing(r[1] & 0xffff)) return;
+  u8 *hud = (u8 *)r[0];
+  const s32 x = (s32)r[2], y = (s32)r[3], w = (s32)r[6], h = (s32)r[7];
+  if (!valid(hud) || w < DRY_MIN || h < DRY_MIN || w > DRY_MAX || h > DRY_MAX) return;
+  const u8 layer = hud[HUD_LAYER];
+  const u32 used = fills;
+  const s32 n = w < h ? w : h;
+  hud[HUD_LAYER] = TOP_LAYER;
+  fills = 0;
+  /* A dark edge under the red, so it shows on a pale icon. */
+  for (s32 i = 0; i < n; i++) {
+    fill(hud, x + i - 1, y + i - 1, 4, 4, 0x000000, 0xc0);
+    fill(hud, x + n - 1 - i - 1, y + i - 1, 4, 4, 0x000000, 0xc0);
+  }
+  for (s32 i = 0; i < n; i++) {
+    fill(hud, x + i, y + i, 2, 2, DRY_RED, 0xff);
+    fill(hud, x + n - 1 - i, y + i, 2, 2, DRY_RED, 0xff);
+  }
+  fills = used;
+  hud[HUD_LAYER] = layer;
+}
+
 /* A frame `t` pixels thick inside the box. */
 static void frame(u8 *hud, s32 x, s32 y, s32 w, s32 h, s32 t, u32 rgb, u32 alpha) {
   fill(hud, x, y, w, t, rgb, alpha);
@@ -3776,6 +3991,7 @@ static void pad(u8 *ctrl) {
   /* Out of the quest (the village loads lobby_task where game_task was): the next one is new. */
   if (state != IDLE && !game_task_loaded()) {
     state = IDLE;
+    uncurse();
     swallow = 0;
     closing = 0;
     go_on();
@@ -3889,5 +4105,6 @@ void rf_pact_init(u32 reason, u8 *s) {
   rf_on(RF_HOOK_HUD, hud_hook);
   rf_on(RF_HOOK_REWARDS, rewards);
   rf_on(RF_HOOK_MENU, menu_hook);
+  rf_on(RF_HOOK_MENU, dry_call);
   rf_add_booster(boost);
 }

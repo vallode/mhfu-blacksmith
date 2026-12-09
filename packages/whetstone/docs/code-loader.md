@@ -250,8 +250,8 @@ header's `p_paddr`). This EBOOT's `sceIoClose` NID is 0x810C4BC3.
 | 0x04   | build id: FNV-1a of the image with this field zeroed                  |
 | 0x08   | size in bytes (the whole file)                                        |
 | 0x0C   | `rf_init` address                                                     |
-| 0x10   | `rf_hook0`…`rf_hook11` addresses (0 when not defined), for game hooks |
-| 0x40   | code, read-only data, data, zeroed data, linked at the room's address |
+| 0x10   | `rf_hook0`…`rf_hook15` addresses (0 when not defined), for game hooks |
+| 0x50   | code, read-only data, data, zeroed data, linked at the room's address |
 
 Each region links to its own address, so each has its own build id. A blob
 from another build or region is never run.
@@ -350,14 +350,16 @@ picker's third. The
 picker only calls the RNG, so the temporaries the stub uses are free. One feature defines `rf_hook5` (`blob/poogie.c`).
 
 Hooks 9 and 10 (`blob/ratio.c`) are entry hooks (`EntryHook`): the routine's
-words become a jump to a stub, as hook 5's do. It keeps `$a0`-`$a3`, `$v0`
-and `$ra`, calls the blob's `rf_hookN` (a header entry of its own, not an `rf_on` list) with the
+words become a jump to a stub, as hook 5's do. It keeps `$a0`-`$a3`, `$v0`,
+`$ra` and `$t0`-`$t3`, calls the blob's `rf_hookN` (a header entry of its own, not an `rf_on` list) with the
 routine's arguments, then runs the words and goes on. Hook 9 takes the
 first two words of the routine that links flat draws (EU 0x088596C8, about
 300 calls a frame), hook 10 the `jr $ra` of the world-to-screen projection
 (EU 0x088147C0), whose stub passes the game's `$ra` in `$a3` (`caller`) so
 the sound's panning can be left alone. With them go the wider on-screen
 checks (`src/patches/ratio.ts`, `BOUNDS_CHECKS`).
+
+An entry hook with `regs` (hooks 12 and 13, `blob/pact.c`'s Dry) gets a pointer to the ten registers the stub saved, `u32[10]` in the order above, and the stub loads them back after it: a hook may rewrite the arguments the game's routine goes on with (13 sets a heal's amount to 0), and reads `$t0`-`$t3`, the fifth to eighth.
 
 In the blob, `blob/runtime.c` defines `rf_init` and `rf_hook0`…, and
 features register callbacks with `rf_on(RF_HOOK_*, fn)` from their init
@@ -512,9 +514,9 @@ walk in the interpreter.
 
 ## Hunter's Pact
 
-randomfu's `packages/randomfu/blob/pact.c` on hooks 0, 1, 2 and 4, with
+Whetstone's `blob/pact.c` on hooks 0, 1, 2 and 4, with
 `monsters.c`, and a reward pool made per seed (`pactPool` in
-`packages/randomfu/src/patches/pact.ts`, handed to `applyMods` as a
+`src/patches/pact.ts`, handed to `applyMods` as a
 `LoaderFeature`), linked in as
 `rf_pact_pool` (`linkBlob`'s `data`).
 
@@ -601,7 +603,7 @@ randomfu's `packages/randomfu/blob/pact.c` on hooks 0, 1, 2 and 4, with
   quest left unfinished never reaches the hook, and the next quest forgets
   the pact.
 
-`packages/randomfu/test/pact.test.ts` runs it in the interpreter against a fake quest, HUD,
+`packages/whetstone/test/pact.test.ts` runs it in the interpreter against a fake quest, HUD,
 hunter, pad, printer and save.
 
 ## Elite monsters
@@ -751,8 +753,10 @@ base64 into `src/blob/*-object.ts`; randomfu's `blob/build.mjs` does
 the same for its own, into `packages/randomfu/src/blob/`). Whetstone and
 randomfu run in the browser (`apps/whetstone`, `apps/randomfu`), and
 players shouldn't need a compiler. The objects are
-relocatable, so one object serves both regions. They're a few hundred
-bytes each and diffable as source plus a regenerated file. The catch:
+relocatable, so one object serves all four discs (EU, US, JP, FUC). They're
+regenerated files of single-line base64, from a few KB up to hundreds of KB
+(`perks-object.ts` is about 296 KB), so review the C source, not the diff. The
+catch:
 whoever edits `blob/*.c` (or a header randomfu's C includes) must run the build script with clang installed.
 Clang versions change the bytes, so `blob/compile.mjs` pins one, and CI
 rebuilds the objects with it and compares (`node blob/build.mjs --check`).

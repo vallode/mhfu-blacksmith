@@ -934,3 +934,41 @@ test("malformed or short ghost packets go through untouched, as opaque datagrams
   hub.data(v2.po, pdp(HUB_MAC, 20100, state));
   assert.deepEqual(datagrams(v1.po.take()), [[2, 20100, stateToV1(state)]]);
 });
+
+test("welcome: a chat line from Server to a Whetstone disc as it logs in, once a day", () => {
+  let now = 0;
+  const hub = new Hub({ flushMs: 0, now: () => now, welcome: "Hello there" });
+  const logIn = (n: number, product: string) => {
+    const ctl = new FakeLink();
+    hub.open("ctl", ctl);
+    hub.data(ctl, login(mac(n), `P${n}`, product));
+    return ctl.take();
+  };
+  const first = logIn(1, "WHST00001");
+  assert.equal(first[0], OPCODE_CHAT);
+  assert.equal(first.length, 1 + 64 + 128);
+  assert.equal(new TextDecoder().decode(first.subarray(1, 12)), "Hello there");
+  assert.equal(first[12], 0);
+  assert.equal(new TextDecoder().decode(first.subarray(65, 71)), "Server");
+  // Not again the same day, even on a new login; again a day later.
+  now = 60_000;
+  assert.equal(logIn(1, "WHST00001").length, 0);
+  now = 24 * 60 * 60 * 1000;
+  assert.equal(logIn(1, "WHST00001")[0], OPCODE_CHAT);
+  // Vanilla discs aren't Whetstone's to greet.
+  assert.equal(logIn(2, "ULES01213").length, 0);
+});
+
+test("welcome: none when it isn't set, and a long line is cut at 63 bytes", () => {
+  const quiet = new Hub({ flushMs: 0 });
+  const ctl = new FakeLink();
+  quiet.open("ctl", ctl);
+  quiet.data(ctl, login(mac(1), "P1", "WHST00001"));
+  assert.equal(ctl.take().length, 0);
+  const hub = new Hub({ flushMs: 0, welcome: "x".repeat(100) });
+  const long = new FakeLink();
+  hub.open("ctl", long);
+  hub.data(long, login(mac(1), "P1", "WHST00001"));
+  const got = long.take();
+  assert.equal(got.subarray(1, 65).indexOf(0), 63);
+});

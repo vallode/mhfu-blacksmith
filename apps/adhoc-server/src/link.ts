@@ -1,0 +1,423 @@
+/**
+ * Linking Whetstone hunters to Discord accounts (docs/account-linking.md).
+ *
+ * Discord asks for a link (`start`, from the bot through api.ts) and gets a
+ * sequence of six PSP buttons to show the player. The player presses them in
+ * the game, which sends them to the server in an ENTER packet; a match links
+ * that game's hunter to the account that asked. The game gets a random key
+ * to keep in its save, and from then on proves it holds it each time it goes
+ * online (HELLO, CHALLENGE, PROOF), without sending it again.
+ *
+ * The game talks to the server through PDP datagrams sent to the beacon's
+ * MAC from the village ghosts' socket (LINK_PORT, plus the player's PPSSPP
+ * port offset on the relay); the hub hands those to `packet` instead of relaying them,
+ * and sends what it returns back as datagrams from the beacon. Nothing here
+ * knows about sockets.
+ *
+ * Packets: little endian, an 8-byte header (the magic 'LNK1', a type byte,
+ * three zero bytes), then by type:
+ *
+ *   HELLO      game    hunter ID [16] (zero if none), save name u16[10]
+ *   CHALLENGE  server  nonce [16]
+ *   PROOF      game    hunter ID [16], SipHash-2-4(key, nonce ‖ sender MAC) [8]
+ *   KNOWN      server  Discord name, ASCII [32]
+ *   FORGET     server  hunter ID [16]: unlinked, the game drops its key
+ *   ENTER      game    buttons [6], 0 [2], hunter ID [16] (zero if none), save name u16[10]
+ *   LINKED     server  hunter ID [16], key [16], Discord name, ASCII [32]
+ *   WRONG      server  tries left [1] (0: wait), 0 [3]
+ *
+ * The blob mirrors these in packages/whetstone/blob/link.c.
+ */
+
+import { randomBytes } from "node:crypto";
+import { siphash24 } from "./siphash.js";
+
+/** The port the game's link packets go to, on the beacon's MAC: the village ghosts' own. */
+export const LINK_PORT = 20100;
+export const LINK_MAGIC = 0x314b4e4c; // 'LNK1'
+export const HEADER = 8;
+
+export const HELLO = 1;
+export const CHALLENGE = 2;
+export const PROOF = 3;
+export const KNOWN = 4;
+export const FORGET = 5;
+export const ENTER = 6;
+export const LINKED = 7;
+export const WRONG = 8;
+
+export const ID_LEN = 16;
+export const KEY_LEN = 16;
+export const NONCE_LEN = 16;
+export const TAG_LEN = 8;
+/** The save's hunter name: UTF-16, as the game keeps it. */
+export const NAME_CHARS = 10;
+/** A Discord name as the game can print it. */
+export const DISCORD_NAME_LEN = 32;
+
+export const HELLO_SIZE = HEADER + ID_LEN + NAME_CHARS * 2;
+export const PROOF_SIZE = HEADER + ID_LEN + TAG_LEN;
+export const ENTER_SIZE = HEADER + 8 + ID_LEN + NAME_CHARS * 2;
+
+/**
+ * The buttons by the number the game sends: the face buttons, then the d-pad
+ * clockwise from up. The game takes any of them; a sequence is made of the
+ * d-pad's (DPAD_FIRST on), which look the same in Discord and in game, with
+ * PSP or Xbox button icons alike: 4^6 = 4096 sequences.
+ */
+export const BUTTONS = ["△", "○", "×", "□", "↑", "→", "↓", "←"] as const;
+export const DPAD_FIRST = 4;
+export const SEQUENCE_LEN = 6;
+
+/** How long a sequence waits to be entered. */
+export const SEQUENCE_MS = 10 * 60 * 1000;
+/**
+ * Wrong entries allowed per player (MAC) and per address (an IPv6 address's
+ * /64, addressKey) in TRIES_MS, and from everyone together: the player picks
+ * the MAC and addresses are cheap, so ALL_TRIES is what bounds a guesser.
+ * Past it every entry gets WRONG, right or not, until the window ends.
+ */
+export const TRIES = 5;
+export const ALL_TRIES = 50;
+export const TRIES_MS = 10 * 60 * 1000;
+/** Sequences waiting at once; past it /link is refused (start gives undefined). */
+export const MAX_WAITING = 512;
+/** How long a challenge waits for its proof. */
+const CHALLENGE_MS = 30 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export interface HunterRow {
+  /** The hunter's ID, hex. */
+  id: string;
+  key: Uint8Array;
+  discordId: string;
+  /** The save's hunter name when it was linked. */
+  saveName: string;
+  /** Discord's display name when it was linked, as the game prints it. */
+  discordName: string;
+  /** When it was linked, ms. */
+  linkedAt: number;
+  /** The day it was last seen online (days since 1970). */
+  lastSeen: number;
+}
+
+/** Where links are kept: store.ts's SQLite file, or memory in the tests. */
+export interface LinkStore {
+  get(id: string): HunterRow | undefined;
+  put(row: HunterRow): void;
+  delete(id: string): boolean;
+  byDiscord(discordId: string): HunterRow[];
+  seen(id: string, day: number): void;
+}
+
+export class MemoryStore implements LinkStore {
+  readonly rows = new Map<string, HunterRow>();
+  get(id: string) {
+    return this.rows.get(id);
+  }
+  put(row: HunterRow) {
+    this.rows.set(row.id, row);
+  }
+  delete(id: string) {
+    return this.rows.delete(id);
+  }
+  byDiscord(discordId: string) {
+    return [...this.rows.values()].filter((r) => r.discordId === discordId);
+  }
+  seen(id: string, day: number) {
+    const row = this.rows.get(id);
+    if (row) row.lastSeen = day;
+  }
+}
+
+/** A link Discord asked for, waiting for its buttons. */
+export interface Waiting {
+  discordId: string;
+  discordName: string;
+  /** The interaction's token: the server edits the bot's reply with it. */
+  token: string;
+  expiresAt: number;
+}
+
+/** Who sent a packet: the player's MAC and the address it came from. */
+export interface Sender {
+  mac: Uint8Array;
+  addr?: string;
+}
+
+export interface Answer {
+  /** Packets to send back, each from the beacon. */
+  replies: Uint8Array[];
+  /** The hunter this player is now known to be, hex, if this packet proved or linked it. */
+  hunter?: string;
+}
+
+export interface LinkerOptions {
+  store: LinkStore;
+  now?: () => number;
+  random?: (n: number) => Uint8Array;
+  /** A link was made: tell Discord (server.ts edits the bot's reply). */
+  linked?: (waiting: Waiting, row: HunterRow) => void;
+}
+
+const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex");
+const isZero = (bytes: Uint8Array) => bytes.every((b) => b === 0);
+
+/** A Discord name as the game's font can print it: ASCII, at most 31 characters. */
+export function printableName(name: string): string {
+  const ascii = name
+    .normalize("NFKD")
+    .replace(/[^\x20-\x7e]/g, "")
+    .replace(/[~]/g, "") // the game's HUD codes start with ~
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, DISCORD_NAME_LEN - 1);
+  return ascii || "your account";
+}
+
+/** The save's hunter name in a packet: UTF-16 up to its first 0. */
+function saveNameAt(bytes: Uint8Array, at: number): string {
+  let s = "";
+  for (let k = 0; k < NAME_CHARS; k++) {
+    const c = bytes[at + 2 * k] | (bytes[at + 2 * k + 1] << 8);
+    if (c === 0) break;
+    s += String.fromCharCode(c);
+  }
+  return s;
+}
+
+function packet(type: number, size: number): { out: Uint8Array; view: DataView } {
+  const out = new Uint8Array(size);
+  const view = new DataView(out.buffer);
+  view.setUint32(0, LINK_MAGIC, true);
+  out[4] = type;
+  return { out, view };
+}
+
+function ascii(out: Uint8Array, at: number, text: string): void {
+  for (let k = 0; k < Math.min(text.length, DISCORD_NAME_LEN - 1); k++)
+    out[at + k] = text.charCodeAt(k);
+}
+
+/** The buttons as a key for the waiting map. */
+const sequenceKey = (buttons: ArrayLike<number>) => Array.from(buttons).join("");
+
+/**
+ * What the per-address limit counts an address as: an IPv4 address itself
+ * (IPv4-mapped too), an IPv6 address by its /64, which one subscriber holds.
+ */
+export function addressKey(addr: string): string {
+  const v4 = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(addr);
+  if (v4) return v4[1]!;
+  if (!addr.includes(":")) return addr;
+  const [head = "", tail] = addr.split("%")[0]!.split("::");
+  const left = head ? head.split(":") : [];
+  const right = tail ? tail.split(":") : [];
+  const groups =
+    tail === undefined
+      ? left
+      : [
+          ...left,
+          ...Array<string>(Math.max(0, 8 - left.length - right.length)).fill("0"),
+          ...right,
+        ];
+  return `${groups
+    .slice(0, 4)
+    .map((g) => parseInt(g, 16).toString(16))
+    .join(":")}::/64`;
+}
+
+/** The wrong-entry count of everyone together. */
+const ALL = "all";
+
+export class Linker {
+  private readonly store: LinkStore;
+  private readonly now: () => number;
+  private readonly random: (n: number) => Uint8Array;
+  /** Waiting links by their buttons, and each account's one. */
+  private waiting = new Map<string, Waiting>();
+  private waitingFor = new Map<string, string>();
+  /** Challenges sent, by player (MAC hex). */
+  private challenges = new Map<string, { id: string; nonce: Uint8Array; at: number }>();
+  /** Wrong entries by player (MAC hex) and by address. */
+  private wrong = new Map<string, { count: number; since: number }>();
+
+  constructor(private readonly options: LinkerOptions) {
+    this.store = options.store;
+    this.now = options.now ?? Date.now;
+    this.random = options.random ?? ((n) => new Uint8Array(randomBytes(n)));
+  }
+
+  /**
+   * Discord asks to link: a new sequence for the account, in place of any it
+   * was waiting on. No two waiting sequences are the same. Undefined when
+   * MAX_WAITING are already waiting.
+   */
+  start(
+    discordId: string,
+    discordName: string,
+    token: string,
+  ): { buttons: number[]; expiresAt: number } | undefined {
+    this.expire();
+    const old = this.waitingFor.get(discordId);
+    if (old !== undefined) {
+      this.waiting.delete(old);
+      this.waitingFor.delete(discordId);
+    }
+    if (this.waiting.size >= MAX_WAITING) return undefined;
+    let buttons: number[];
+    do {
+      buttons = Array.from(this.random(SEQUENCE_LEN), (b) => DPAD_FIRST + (b & 3));
+    } while (this.waiting.has(sequenceKey(buttons)));
+    const expiresAt = this.now() + SEQUENCE_MS;
+    const key = sequenceKey(buttons);
+    this.waiting.set(key, { discordId, discordName: printableName(discordName), token, expiresAt });
+    this.waitingFor.set(discordId, key);
+    return { buttons, expiresAt };
+  }
+
+  /** The account's hunters. */
+  hunters(discordId: string): HunterRow[] {
+    return this.store.byDiscord(discordId);
+  }
+
+  /** Unlinks one of the account's hunters; false if it isn't theirs. */
+  unlink(discordId: string, id: string): boolean {
+    const row = this.store.get(id);
+    if (!row || row.discordId !== discordId) return false;
+    return this.store.delete(id);
+  }
+
+  /** A packet a game sent to the beacon: what to answer, if anything. */
+  packet(from: Sender, payload: Uint8Array): Answer {
+    if (payload.length < HEADER) return { replies: [] };
+    const view = new DataView(payload.buffer, payload.byteOffset, payload.length);
+    if (view.getUint32(0, true) !== LINK_MAGIC) return { replies: [] };
+    switch (payload[4]) {
+      case HELLO:
+        return payload.length >= HELLO_SIZE ? this.hello(from, payload) : { replies: [] };
+      case PROOF:
+        return payload.length >= PROOF_SIZE ? this.proof(from, payload) : { replies: [] };
+      case ENTER:
+        return payload.length >= ENTER_SIZE ? this.enter(from, payload) : { replies: [] };
+      default:
+        return { replies: [] };
+    }
+  }
+
+  private hello(from: Sender, payload: Uint8Array): Answer {
+    const idBytes = payload.subarray(HEADER, HEADER + ID_LEN);
+    if (isZero(idBytes)) return { replies: [] };
+    const id = hex(idBytes);
+    if (!this.store.get(id)) return { replies: [this.forget(idBytes)] };
+    const nonce = this.random(NONCE_LEN);
+    this.challenges.set(hex(from.mac), { id, nonce, at: this.now() });
+    const { out } = packet(CHALLENGE, HEADER + NONCE_LEN);
+    out.set(nonce, HEADER);
+    return { replies: [out] };
+  }
+
+  private proof(from: Sender, payload: Uint8Array): Answer {
+    const who = hex(from.mac);
+    const challenge = this.challenges.get(who);
+    this.challenges.delete(who);
+    const id = hex(payload.subarray(HEADER, HEADER + ID_LEN));
+    if (!challenge || challenge.id !== id || this.now() - challenge.at > CHALLENGE_MS)
+      return { replies: [] };
+    const row = this.store.get(id);
+    if (!row) return { replies: [] };
+    const message = new Uint8Array(NONCE_LEN + 6);
+    message.set(challenge.nonce);
+    message.set(from.mac, NONCE_LEN);
+    const want = siphash24(row.key, message);
+    const got = payload.subarray(HEADER + ID_LEN, HEADER + ID_LEN + TAG_LEN);
+    if (!want.every((b, k) => b === got[k])) return { replies: [] };
+    this.store.seen(id, Math.floor(this.now() / DAY_MS));
+    const { out } = packet(KNOWN, HEADER + DISCORD_NAME_LEN);
+    ascii(out, HEADER, row.discordName);
+    return { replies: [out], hunter: id };
+  }
+
+  private enter(from: Sender, payload: Uint8Array): Answer {
+    this.expire();
+    const now = this.now();
+    const keys = [
+      ALL,
+      `mac:${hex(from.mac)}`,
+      ...(from.addr ? [`addr:${addressKey(from.addr)}`] : []),
+    ];
+    const left = Math.min(...keys.map((k) => this.triesLeft(k, now)));
+    const buttons = payload.subarray(HEADER, HEADER + SEQUENCE_LEN);
+    const key = sequenceKey(buttons);
+    const waiting = buttons.every((b) => b < 8) ? this.waiting.get(key) : undefined;
+    if (left <= 0) return { replies: [this.wrongPacket(0)] };
+    if (!waiting) {
+      for (const k of keys) {
+        const w = this.wrong.get(k);
+        if (w && now - w.since < TRIES_MS) w.count++;
+        else this.wrong.set(k, { count: 1, since: now });
+      }
+      return { replies: [this.wrongPacket(left - 1)] };
+    }
+    this.waiting.delete(key);
+    this.waitingFor.delete(waiting.discordId);
+    const saveName = saveNameAt(payload, HEADER + 8 + ID_LEN);
+    // The hunter it was (a linked hunter moving to this account), and this
+    // account's old link of a save with the same name (a link that wasn't saved).
+    const was = payload.subarray(HEADER + 8, HEADER + 8 + ID_LEN);
+    if (!isZero(was)) this.store.delete(hex(was));
+    for (const row of this.store.byDiscord(waiting.discordId))
+      if (row.saveName === saveName) this.store.delete(row.id);
+    const idBytes = this.random(ID_LEN);
+    const keyBytes = this.random(KEY_LEN);
+    const row: HunterRow = {
+      id: hex(idBytes),
+      key: keyBytes,
+      discordId: waiting.discordId,
+      saveName,
+      discordName: waiting.discordName,
+      linkedAt: now,
+      lastSeen: Math.floor(now / DAY_MS),
+    };
+    this.store.put(row);
+    this.options.linked?.(waiting, row);
+    const { out } = packet(LINKED, HEADER + ID_LEN + KEY_LEN + DISCORD_NAME_LEN);
+    out.set(idBytes, HEADER);
+    out.set(keyBytes, HEADER + ID_LEN);
+    ascii(out, HEADER + ID_LEN + KEY_LEN, row.discordName);
+    return { replies: [out], hunter: row.id };
+  }
+
+  private triesLeft(key: string, now: number): number {
+    const tries = key === ALL ? ALL_TRIES : TRIES;
+    const w = this.wrong.get(key);
+    if (!w || now - w.since >= TRIES_MS) return tries;
+    return tries - w.count;
+  }
+
+  private wrongPacket(left: number): Uint8Array {
+    const { out } = packet(WRONG, HEADER + 4);
+    out[HEADER] = Math.max(0, left);
+    return out;
+  }
+
+  private forget(idBytes: Uint8Array): Uint8Array {
+    const { out } = packet(FORGET, HEADER + ID_LEN);
+    out.set(idBytes, HEADER);
+    return out;
+  }
+
+  /** Drops waiting links, challenges and wrong counts that are past their time. */
+  private expire(): void {
+    const now = this.now();
+    for (const [key, w] of this.waiting) {
+      if (w.expiresAt <= now) {
+        this.waiting.delete(key);
+        if (this.waitingFor.get(w.discordId) === key) this.waitingFor.delete(w.discordId);
+      }
+    }
+    for (const [who, c] of this.challenges)
+      if (now - c.at > CHALLENGE_MS) this.challenges.delete(who);
+    for (const [key, w] of this.wrong) if (now - w.since >= TRIES_MS) this.wrong.delete(key);
+  }
+}
