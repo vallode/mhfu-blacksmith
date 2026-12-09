@@ -41,16 +41,13 @@
  * box as usual; more are shown on the same screen in smaller cells (below).
  */
 #include "rf.h"
+#include "rf-util.h"
 
 /* Found or built per disc (src/patches/endless.ts). */
 extern const u8 rf_endless_data[]; /* the tables, linked after the code */
 extern u16 *rf_endless_lists[];   /* the boards' list pointer table */
 extern u8 rf_endless_default_buf[]; /* where the loader decrypts with buf 0 */
 extern const u8 rf_endless_roll[]; /* roll(quest): the quest's rewards into the reward box */
-extern u8 *const rf_monsters[]; /* the monster manager */
-extern const u8 rf_window[];        /* window(hud, rect, text, alpha) */
-extern u8 *const rf_printer[];
-extern const u8 rf_print[];
 extern const u8 rf_endless_test[]; /* 2: testing: first on the Village Chief's board, rewards x4 */
 extern const u8 rf_pouch_slot[]; /* slot(save, k): the pouch's slot k, {u16 item, s16 amount} */
 extern u8 *const rf_save_object[];
@@ -761,12 +758,6 @@ static void print(s32 x, s32 y, const char *format, u32 a, u32 b, u32 c) {
   rf_call8(rf_print, (u32)*rf_printer, (u32)x, (u32)y, (u32)format, a, b, c, 0);
 }
 
-static u32 length(const char *s) {
-  u32 n = 0;
-  while (s[n]) n++;
-  return n;
-}
-
 /*
  * After each kill, a one-line pop-up for a few seconds: who's next and
  * when, and whether supplies came.
@@ -782,7 +773,7 @@ static void draw(u8 *hud) {
   if (hud[HUD_MENU_OPEN] || rf_paused(save)) return;
   const char *name = name_of(run.next);
   const u32 supplies = run.supplied != SUPPLY_NONE;
-  const u32 columns = NEXT_COLUMNS + length(name) + (supplies ? sizeof SUPPLIES - 1 : 0);
+  const u32 columns = NEXT_COLUMNS + rf_length(name) + (supplies ? sizeof SUPPLIES - 1 : 0);
   const u16 w = (u16)(columns * COLUMN + 2 * PAD);
   rf_rect r;
   r.x = (u16)((480 - w) / 2), r.y = Y, r.w = w, r.h = LINE + 10;
@@ -997,9 +988,6 @@ extern const u8 rf_endless_info_name_site[] CARD;  /* the goal's monster: text(t
 extern const u8 rf_endless_info_count_site[] CARD; /* its count: count(hud, done, total) */
 extern const u8 rf_endless_info_total_site[] CARD; /* TtlReward: number(hud, x, y, zenny) */
 extern const u8 rf_endless_info_left_site[] CARD;  /* RwdRemain: the same */
-extern const u8 rf_game_task[];
-extern const u8 rf_sound[];
-extern u8 *const rf_sound_object[];
 void sceKernelDcacheWritebackAll(void);
 void sceKernelIcacheInvalidateAll(void);
 
@@ -1018,11 +1006,6 @@ static u8 cur;     /* the cell under the cursor */
 static u8 *screen; /* the HUD, as the reward screen's calls pass it */
 static u8 paid;    /* the rest of the pile is sold */
 static u32 nav_held, nav_frames;
-
-static int game_task_loaded(void) {
-  const u32 *name = (const u32 *)(rf_game_task + 0x20);
-  return name[0] == 0x656d6167 && name[1] == 0x7361745f; /* "game_tas" */
-}
 
 static u32 price(u32 item) { return *(const u32 *)(rf_endless_prices + item * 24); }
 
@@ -1083,10 +1066,6 @@ static void load_box(void) {
   }
 }
 
-static void sound(u32 id) {
-  rf_call9(rf_sound, (u32)*rf_sound_object, 0, id, 0, 0, 0, 0, 0, 0);
-}
-
 static void navigate(u8 *ctrl) {
   u32 *buttons = (u32 *)(ctrl + 4);
   const u32 dir = *buttons & NAV_BUTTONS;
@@ -1107,12 +1086,12 @@ static void navigate(u8 *ctrl) {
   if (dir & RF_BUTTON_UP) row = row ? row - 1 : ROWS - 1;
   if (dir & RF_BUTTON_DOWN) row = row + 1 < ROWS ? row + 1 : 0;
   cur = (u8)(row * COLS + col);
-  sound(SOUND_MOVE);
+  rf_play_sound(SOUND_MOVE);
 }
 
 static void screen_pad(u8 *ctrl) {
   if (!rewards_live) return;
-  if (!game_task_loaded()) {
+  if (!rf_game_task_loaded()) {
     rewards_live = 0;
     return;
   }

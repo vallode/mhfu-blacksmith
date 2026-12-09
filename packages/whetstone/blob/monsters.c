@@ -5,9 +5,8 @@
  * fighting over the same fields. See monsters.h.
  */
 #include "monsters.h"
+#include "rf-util.h"
 
-extern const u8 rf_game_task[]; /* game_task.ovl's load address */
-extern u8 *const rf_monsters[]; /* the global holding the monster manager */
 extern const u8 rf_em_chunks[]; /* game_task's per-species table */
 /*
  * Where each species' moves are past their last hit (src/patches/
@@ -120,11 +119,6 @@ u32 rf_scale_float_inv(u32 f, u32 percent) {
   return (e << 23) | (m & 0x7fffff);
 }
 
-static int game_task_loaded(void) {
-  const u32 *name = (const u32 *)(rf_game_task + 0x20);
-  return name[0] == 0x656d6167 && name[1] == 0x7361745f; /* "game_tas" */
-}
-
 /* The game's value of a multiplier, scaled by `percent` (inverse for DEFENSE). */
 static void rescale(u8 *m, u32 field, u32 slot, u32 k, u32 percent, int invert) {
   u32 now = *(u32 *)(m + field);
@@ -231,7 +225,7 @@ static void speed_up(u8 *m, u32 slot, u32 percent) {
 
 static void frame(u8 *hud) {
   u8 *manager = *rf_monsters;
-  if (!boosters[0] || !manager || !game_task_loaded()) return;
+  if (!boosters[0] || !manager || !rf_game_task_loaded()) return;
   s32 time = *(s32 *)(hud + HUD_QUEST + QUEST_TIME);
   int new_quest = quest_over || time > last_time;
   int advancing = !new_quest && time < last_time;
@@ -300,7 +294,7 @@ void rf_monster_to_floor(u8 *m, const u8 *hunter) {
 /* Every frame: the village loads lobby_task where game_task was, so a quest ended. */
 static void pad(u8 *p) {
   (void)p;
-  if (!game_task_loaded()) quest_over = 1;
+  if (!rf_game_task_loaded()) quest_over = 1;
 }
 
 void rf_monsters_init(u32 reason, u8 *save) {

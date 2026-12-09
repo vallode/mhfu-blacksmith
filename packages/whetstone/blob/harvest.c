@@ -17,6 +17,7 @@
  * fertiliser, which this notes per plot so a replanted one gets the same.
  */
 #include "rf.h"
+#include "rf-util.h"
 
 /* Found per disc (src/patches/harvest.ts, send-all.ts' findBoxCalls). */
 extern const u8 rf_farm[];       /* the farm's offset in the save */
@@ -30,15 +31,8 @@ extern const u8 rf_prompt_format[]; /* "%s%s" */
 extern const u8 rf_prompt_width[];  /* width(printer, text): its columns */
 extern const u8 rf_prompt_banner[]; /* banner(hud, 0, y, w, h, colour, 0) */
 extern const u8 rf_prompt_icon[];   /* icon(hud, x, y, sprite, blink, 0x14): its button */
-extern u8 *const rf_printer[];
-extern const u8 rf_add_to_box[]; /* add_to_box(save, item, amount, slot): what doesn't fit */
 extern const u8 rf_item_seen[];  /* item_seen(save, item), as the game after a send */
-extern const u8 rf_can_store[];  /* can_store(object, item): 0 for an item the box can't take */
-extern u8 *const rf_can_store_object[];
 extern u8 *const rf_log_object[]; /* the town's HUD */
-extern const u8 rf_window[];     /* window(hud, rect, text, alpha): a framed box */
-extern const u8 rf_print[];      /* print(printer, x, y, format, ...): reads ~C and ~B codes */
-extern const u8 rf_item_icon[];  /* item_icon(hud, item, x, y, w, h, marks, alpha) */
 extern const u8 rf_item_name[];  /* name(save, item): its name, in the game's text */
 extern const u8 rf_item_sound[]; /* item_sound(object, item): the jingle for its rarity */
 extern u8 *const rf_item_sound_object[];
@@ -216,20 +210,6 @@ static u32 each(void (*fn)(u16 *, u32), void (*plots)(u8 *)) {
   return any;
 }
 
-static char *number(char *p, u32 n) {
-  char digits[10];
-  u32 k = 0;
-  do digits[k++] = '0' + n % 10;
-  while (n /= 10);
-  while (k) *p++ = digits[--k];
-  return p;
-}
-
-static char *copy(char *p, const char *s) {
-  while (*s) *p++ = *s++;
-  return p;
-}
-
 /* --- The card: what one harvest sent, as a game window over the town. --- */
 
 typedef struct {
@@ -307,16 +287,16 @@ static void draw_card(u8 *hud, u8 *printer) {
       rf_call8(rf_print, (u32)printer, x + NAME_X, ry, (u32)text_format,
                (u32)cut(names[k], sizeof names[k], name, NAME_COLUMNS), 0, 0, 0);
     }
-    char *p = copy(counts[k], "~C05\xc3\x97");
-    p = number(p, amounts[k]);
-    copy(p, "~C00");
+    char *p = rf_copy(counts[k], "~C05\xc3\x97");
+    p = rf_number(p, amounts[k]);
+    rf_copy(p, "~C00");
     const u32 digits = amounts[k] >= 1000 ? 4 : amounts[k] >= 100 ? 3 : amounts[k] >= 10 ? 2 : 1;
     rf_call8(rf_print, (u32)printer, x + COLUMN_W - 16 - (digits + 2) * ADVANCE, ry,
              (u32)text_format, (u32)counts[k], 0, 0, 0);
   }
   if (more) {
-    char *p = number(copy(more_line, "...and "), more);
-    copy(p, more == 1 ? " more kind" : " more kinds");
+    char *p = rf_number(rf_copy(more_line, "...and "), more);
+    rf_copy(p, more == 1 ? " more kind" : " more kinds");
   }
   if (apart) {
     rf_call8(rf_print, (u32)printer, CARD_X + 8, y + 9 + (rows + 1) * ROW, (u32)text_format,
@@ -326,8 +306,8 @@ static void draw_card(u8 *hud, u8 *printer) {
   const u32 fy = y + 9 + (rows + apart + 1) * ROW;
   rf_call8(rf_print, (u32)printer, CARD_X + 8, fy, (u32)text_format, (u32)close_text, 0, 0, 0);
   if (left) {
-    char *p = number(copy(full_line, "~C02Item Box full, "), left);
-    copy(p, " left~C00");
+    char *p = rf_number(rf_copy(full_line, "~C02Item Box full, "), left);
+    rf_copy(p, " left~C00");
   }
   if (left || more) {
     rf_call8(rf_print, (u32)printer, CARD_X + 8 + COLUMN_W, fy, (u32)text_format,

@@ -6,6 +6,7 @@
  * game's tables and has the colours.
  */
 #include "rf.h"
+#include "rf-util.h"
 
 #define CHOICES 3
 
@@ -20,9 +21,6 @@ extern const struct {
 } rf_colour_rows;
 extern u32 rf_colour_text[];           /* the text's table: the printer has a copy */
 extern const u32 rf_colour_level_fn[]; /* level(hunter, sharpness), or 0 */
-extern u8 *const rf_printer[];         /* the global holding the text printer */
-extern const u8 rf_print[];            /* print(printer, x, y, format, ...) */
-extern const u8 rf_fill[];             /* fill(hud, x, y, w, h, r, g, b, alpha) */
 /* Constant, not an address: the disc's setting + 1. */
 extern const u8 rf_colour_blind_mode[];
 

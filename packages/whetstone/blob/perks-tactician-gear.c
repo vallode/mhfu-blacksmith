@@ -32,6 +32,7 @@
  * Remote Detonation uses the pad hook (free).
  */
 #include "rf.h"
+#include "rf-util.h"
 
 /* Found per disc (src/patches/perks-tactician-gear.ts). */
 extern const u8 rf_perks_tactician_gear[];       /* 1 when any of its code was found */
@@ -85,11 +86,6 @@ extern u8 *const rf_perks_tactician_gear_camera[];       /* the renderer, whose 
 /* The raw SceCtrlData's buttons, and SELECT. */
 #define CTRL_BUTTONS 4
 #define B_SELECT 0x0001
-
-static int tactician_gear_ram(const void *p) {
-  const u32 a = (u32)p;
-  return a >= 0x08800000 && a < 0x0a000000 && !(a & 3);
-}
 
 static int tactician_gear_named(u32 p, const char *name) {
   const char *s = perks[p].name;
@@ -181,12 +177,12 @@ static u32 tactician_gear_replay;
 static u32 tactician_gear_bombs(int fire) {
   u8 *camera = *rf_perks_tactician_gear_camera;
   u8 *manager = *rf_perks_tactician_gear_bomb_manager;
-  if (!tactician_gear_ram(camera) || !tactician_gear_ram(manager)) return 0;
+  if (!rf_in_ram_words(camera) || !rf_in_ram_words(manager)) return 0;
   u8 *hunter = *(u8 **)(camera + CAMERA_SUBJECT);
-  if (!tactician_gear_ram(hunter)) return 0;
+  if (!rf_in_ram_words(hunter)) return 0;
   u32 count = 0;
   u8 *obj = *(u8 **)(manager + BOMB_LIST);
-  for (u32 n = 0; obj && n < 64 && tactician_gear_ram(obj); n++) {
+  for (u32 n = 0; obj && n < 64 && rf_in_ram_words(obj); n++) {
     u8 *next = *(u8 **)(obj + BOMB_NEXT);
     if (obj[BOMB_KIND] == BOMB_KIND_ATTACK && obj[BOMB_ACTIVE] && obj[BOMB_GROUNDED] &&
         *(u8 **)(obj + BOMB_OWNER) == hunter) {

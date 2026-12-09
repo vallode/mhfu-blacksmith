@@ -192,7 +192,7 @@ static u8 *comrade_gauge_entity(u8 *hud) {
   u8 *hunter = *(u8 **)(hud + HUD_HUNTER);
   if (!hunter) return 0;
   u8 *c = *(u8 **)(hunter + COMRADE_OF_HUNTER);
-  if (!c || (u32)c < 0x08800000 || (u32)c >= 0x0a000000) return 0;
+  if (!rf_in_ram(c)) return 0;
   if (c[UNIT_TYPE] != FELYNE_COMRADE || !(c[UNIT_FLAGS] & 1)) return 0;
   return c;
 }

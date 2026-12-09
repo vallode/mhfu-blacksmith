@@ -20,19 +20,13 @@
  *   so it makes the game's call.
  */
 #include "rf.h"
+#include "rf-util.h"
 
 /* Found per disc (src/patches/send-all.ts). */
-extern const u8 rf_add_to_box[]; /* add_to_box(save, item, amount, slot): what doesn't fit */
 extern const u8 rf_item_seen[];  /* item_seen(save, item), as the game after a send */
-extern const u8 rf_can_store[];  /* can_store(object, item): 0 for an item the box can't take */
-extern u8 *const rf_can_store_object[];
-extern const u8 rf_sound[]; /* sound(object, 0, id, 0, 0, 0, 0, 0, [sp] 0) */
-extern u8 *const rf_sound_object[];
 extern const u8 rf_reward_names[];  /* the reward menu's label IDs, u16 a row */
 extern const u8 rf_comrade_names[]; /* the comrade's items' */
-extern const u8 rf_reward_confirm[]; /* the button that chooses on this disc (× or ○) */
 extern const u8 rf_help_rect[];      /* the help bar's window rect */
-extern const u8 rf_window[];         /* window(hud, rect, text, alpha) */
 
 /* The HUD object: the reward screen's state (0 its menu), menu row and whose items. */
 #define ROW 0x120b
@@ -65,10 +59,6 @@ static u8 held;      /* the confirm press we took, until it's let go */
 
 static const char label[] = "Send All to Item Box";
 static const char help[] = "Send every reward to the\nItem Box and finish. Any\nthat don't fit stay here.";
-
-static void sound(u32 id) {
-  rf_call9(rf_sound, (u32)*rf_sound_object, 0, id, 0, 0, 0, 0, 0, 0);
-}
 
 typedef u32 (*can_store_fn)(u8 *, u32);
 typedef u32 (*add_fn)(u8 *, u32, u32, u32);
@@ -109,22 +99,22 @@ static void send_all(void) {
   }
   if (piled && rf_endless_pile_changed) rf_endless_pile_changed();
   if (left) {
-    sound(SOUND_REFUSED);
+    rf_play_sound(SOUND_REFUSED);
     return;
   }
   if (piled) {
-    sound(SOUND_SENT);
+    rf_play_sound(SOUND_SENT);
     hud[HUD_STATE] = DONE;
     return;
   }
   /* As End's check, which adds up the amounts of the slots with an item. */
   for (u32 k = slots; k < SLOTS; k++, slot += 2) {
     if (slot[0] && slot[1]) {
-      sound(SOUND_SENT);
+      rf_play_sound(SOUND_SENT);
       return;
     }
   }
-  sound(sent ? SOUND_SENT : SOUND_END);
+  rf_play_sound(sent ? SOUND_SENT : SOUND_END);
   hud[HUD_STATE] = DONE;
 }
 

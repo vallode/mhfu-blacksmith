@@ -47,6 +47,7 @@
  * which says the filter's while it draws.
  */
 #include "rf.h"
+#include "rf-util.h"
 
 /* Found per disc (src/patches/favorites.ts). */
 extern const u8 rf_grid[];             /* grid(menu, cursor, flags, layout) */
@@ -55,17 +56,10 @@ extern u8 *const rf_grid_hud[];        /* the global holding the HUD it draws wi
 extern const u8 rf_favorites_site[];   /* the first of this feature's own calls (SITE_*) */
 extern const u8 rf_favorites_sound[];  /* sound(object, 0, id, 0, 0, 0, 0, 0, 0) */
 extern u8 *const rf_favorites_sound_object[];
-extern const u8 rf_fill[];             /* fill(hud, x, y, w, h, r, g, b, alpha) */
 extern const u8 rf_favorites_bar[];   /* bar(hud, x, y, w, h, colour, style): the house's control help's */
-extern const u8 rf_window[];           /* window(hud, rect, text, alpha) */
-extern u8 *const rf_printer[];
-extern const u8 rf_print[];            /* print(printer, x, y, format, ...) */
-extern const u8 rf_box[];              /* box(hud, list, title, cursor, alpha, names) */
 extern const u8 rf_favorites_change_run[]; /* run(menu, buttons): Change Equipment's frame */
 extern const u8 rf_favorites_sell_run[];   /* and Sell's */
 extern const u8 rf_favorites_pages[];      /* pages(save): the box's, which the grid numbers */
-__attribute__((weak)) extern const u8 rf_menu_confirm[];
-__attribute__((weak)) extern const u8 rf_menu_back[];
 
 /* The feature's own calls, in order; the smithy's two follow, and may be another feature's. */
 enum { SITE_CHANGE, SITE_ARRANGE, SITE_SELL, SITE_SWAP, SITE_SORT, SITE_SORT_PREVIEW, SITES };
@@ -256,11 +250,6 @@ static void toggle(u32 slot) {
   sound(SOUND_MARKED);
 }
 
-static u32 confirm_button(void) {
-  return rf_menu_confirm ? (u32)rf_menu_confirm : RF_BUTTON_CROSS;
-}
-static u32 back_button(void) { return rf_menu_back ? (u32)rf_menu_back : RF_BUTTON_CIRCLE; }
-
 static int shown_by(u32 f, u32 slot) {
   const u8 *piece = box_slot(slot);
   if (!piece[0]) return 0;
@@ -431,7 +420,7 @@ static void draw_choices(u32 layout) {
 
 /* A frame of the open list: what the game gets of the buttons. */
 static u32 choose(u8 *menu, u32 b) {
-  if (b & back_button()) {
+  if (b & rf_back_button()) {
     choosing = 0;
     sound(SOUND_BACK);
     return 0;
@@ -441,7 +430,7 @@ static u32 choose(u8 *menu, u32 b) {
     sound(SOUND_MOVED);
     return 0;
   }
-  if (!(b & confirm_button())) return 0;
+  if (!(b & rf_confirm_button())) return 0;
   if (!choice) {
     /* Sort: the game asks, as for SELECT, of the whole box. */
     choosing = 0;
@@ -514,9 +503,9 @@ static void run(struct rf_menu *call, u32 site) {
     }
     if (filter != ALL) b = steer(menu, b);
     const u32 slot = *(const u16 *)(menu + CURSOR);
-    if (site == SITE_SELL && b & confirm_button() && slot < SLOTS && is_favorite(slot) &&
+    if (site == SITE_SELL && b & rf_confirm_button() && slot < SLOTS && is_favorite(slot) &&
         *box_slot(slot)) {
-      b &= ~confirm_button();
+      b &= ~rf_confirm_button();
       sound(SOUND_REFUSED);
       refused = REFUSED_SHOWN;
     }

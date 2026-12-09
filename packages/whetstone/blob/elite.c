@@ -16,9 +16,9 @@
  * each field does.
  */
 #include "monsters.h"
+#include "rf-util.h"
 
 /* Found per disc (src/patches/elite.ts). */
-extern const u8 rf_game_task[];    /* game_task.ovl's load address */
 /* game_task's per-species table: word-aligned, so its pointers are read with plain loads. */
 extern const u8 rf_em_chunks[] __attribute__((aligned(4)));
 extern u8 *const rf_quest[];       /* the global holding the quest state */
@@ -135,11 +135,6 @@ static s32 time_left;
 static u8 quest_over;
 static u32 frames, checked = ~0u;
 static u32 seed = 0x2545f491;
-
-static int game_task_loaded(void) {
-  const u32 *name = (const u32 *)(rf_game_task + 0x20);
-  return name[0] == 0x656d6167 && name[1] == 0x7361745f; /* "game_tas" */
-}
 
 static u32 percent(u32 value, u32 pct, u32 cap) {
   u32 out = value * pct / 100;
@@ -341,11 +336,6 @@ static void boost(u8 *m, struct slot *s) {
   tint(m, s);
 }
 
-static int in_ram(const void *p) {
-  u32 a = (u32)p;
-  return a >= 0x08800000 && a < 0x0a000000;
-}
-
 /*
  * An elite engaged with the hunter follows them into another area. The game
  * has its monsters walk off to an area it names (route op mode 3: the area in
@@ -358,9 +348,9 @@ static int in_ram(const void *p) {
 static void chase(u8 *m, struct slot *s) {
   if ((u32)rf_elite_chase < 2) return;
   u8 *r = *rf_elite_renderer;
-  if (!in_ram(r)) return;
+  if (!rf_in_ram(r)) return;
   u8 *h = *(u8 **)(r + CAMERA_SUBJECT);
-  if (!in_ram(h)) return;
+  if (!rf_in_ram(h)) return;
   u32 hi = *(u16 *)(h + HUNTER_INDEX) & (MAX_HUNTERS - 1);
   if (!(m[MONSTER_ENGAGED] & (1u << hi))) return;
   u16 goal = *(u16 *)(h + UNIT_AREA);
@@ -445,7 +435,7 @@ static void booster(u8 *m, u32 slot, rf_boost *b) {
 static void pad(u8 *p) {
   (void)p;
   frames++;
-  if (!game_task_loaded()) quest_over = 1;
+  if (!rf_game_task_loaded()) quest_over = 1;
 }
 
 void rf_elite_init(u32 reason, u8 *save) {

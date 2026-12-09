@@ -328,16 +328,15 @@ static u8 *comrade_target(const u8 *c) {
   }
   return 0;
 }
-static int felyne_ram(const void *p) { return (u32)p >= 0x08800000 && (u32)p < 0x0a000000; }
 /* The element the target's targeted part (or its first) is weakest to, as a skill bit, or -1. */
 static s32 weakest_element(const u8 *c, const u8 *m) {
   const u8 *chunk = rf_felyne_chunks + m[UNIT_TYPE] * EM_CHUNK_BYTES;
   const u8 *const *tables = *(const u8 *const **)(chunk + CHUNK_ZONES);
-  if (!felyne_ram(tables)) return -1;
+  if (!rf_in_ram(tables)) return -1;
   const u8 *rows = tables[(s8)m[MONSTER_ZONES]];
-  if (!felyne_ram(rows)) return -1;
+  if (!rf_in_ram(rows)) return -1;
   const u8 *hitbox = *(const u8 *const *)(c + CM_HITBOX);
-  s32 part = felyne_ram(hitbox) ? *(const s16 *)(hitbox + 4) : 0;
+  s32 part = rf_in_ram(hitbox) ? *(const s16 *)(hitbox + 4) : 0;
   if (part < 0 || part > 31) part = 0;
   const u8 *row = rows + part * ZONE_ROW;
   /* The row's fire, water, ice, thunder, dragon, as skills. */
@@ -369,7 +368,7 @@ static s32 weakest_status(const u8 *m) {
 /* Partner in Arms: the hunter's weapon's element (else its status) as {type, value}, or 0. */
 static int partner(const u8 *c, u16 *type, s16 *value) {
   const u32 hunter = *(const u32 *)(c + CM_OWNER);
-  if (!felyne_ram((const void *)hunter)) return 0;
+  if (!rf_in_ram((const void *)hunter)) return 0;
   /* The getter's kinds and the attack's types: fire, water, thunder, dragon, ice; then poison,
    * paralysis, sleep. */
   static const u16 kinds[8][2] = {

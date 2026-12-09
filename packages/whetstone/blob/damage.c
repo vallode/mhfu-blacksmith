@@ -15,12 +15,9 @@
  * Whetstone's save data; until then it's the disc's.
  */
 #include "rf.h"
+#include "rf-util.h"
 
 /* Found per disc (src/patches/damage.ts). */
-extern const u8 rf_game_task[];      /* game_task.ovl's load address */
-extern u8 *const rf_printer[];       /* the global holding the text printer */
-extern const u8 rf_print[];          /* print(printer, x, y, format, ...): reads ~C codes */
-extern u8 *const rf_camera[];        /* the global holding the camera */
 extern const u8 rf_project[];        /* project(camera, out vec4, in vec3): screen x, y, z, w */
 extern const u8 rf_joint_pos[];      /* joint_pos(entity, out vec3, joint) */
 /* A constant, not an address: the disc's default MODE_* + 1 (an extern's address is never 0). */
@@ -138,11 +135,6 @@ static pop_t pops[POPS];
 static u32 spread;
 
 static u32 screen[4] __attribute__((aligned(16)));
-
-static int game_task_loaded(void) {
-  const u32 *name = (const u32 *)(rf_game_task + 0x20);
-  return name[0] == 0x656d6167 && name[1] == 0x7361745f; /* "game_tas" */
-}
 
 static void clear(void) {
   for (u32 k = 0; k < POPS; k++) pops[k].live = 0;
@@ -265,7 +257,7 @@ static void tick(u32 ticks) {
 }
 
 static void frame(u8 *q) {
-  if (!game_task_loaded()) {
+  if (!rf_game_task_loaded()) {
     hud = 0;
     return;
   }
@@ -284,7 +276,7 @@ static void frame(u8 *q) {
 
 static void pad(u8 *p) {
   (void)p;
-  if (!game_task_loaded()) quest_over = 1;
+  if (!rf_game_task_loaded()) quest_over = 1;
 }
 
 /* --- Drawing (hook 1). --- */
@@ -399,7 +391,7 @@ static void draw_pop(u8 *printer, const pop_t *p) {
 }
 
 static void draw(u8 *q) {
-  if (!hud || q != hud || !game_task_loaded()) return;
+  if (!hud || q != hud || !rf_game_task_loaded()) return;
   if (mode() == MODE_OFF) {
     clear(); /* turned off in game: what's showing goes too */
     return;
