@@ -666,6 +666,10 @@ static u8 jackpot;        /* the jackpot taken (its penalty), or 0 */
 static u8 jackpot_lost;   /* a faint (or a kill) lost it */
 static u8 jackpot_timed;  /* the quest ended: the speed bonus was paid, or there was none */
 static u32 jackpot_zenny; /* the zenny it adds */
+static s32 jackpot_penalty; /* the faint's penalty without it */
+static s32 jackpot_base;    /* the reward without it */
+static s32 reward_seen;     /* the reward as of the last frame: a faint's penalty shows as a drop */
+static u8 carts;            /* the drops seen in it since the seal: the game's faint penalties taken */
 static s32 jackpot_time;  /* the clock when it was sealed */
 static u8 bleed;          /* quest frames since Bleeding last took health */
 static u32 seen_alive;    /* Capture or nothing: bit n, the monster in slot n was seen alive */
@@ -1514,6 +1518,7 @@ static void forget(void) {
   weary = 0;
   jackpot = jackpot_lost = jackpot_timed = 0;
   jackpot_zenny = 0;
+  jackpot_penalty = jackpot_base = reward_seen = carts = 0;
   bleed = 0;
   seen_alive = 0;
   edge_capped = brittle = 0;
@@ -2541,6 +2546,15 @@ static void blade_penalty(u8 *hunter, u32 p) {
   }
 }
 
+/* a * b / c, without the product passing 32 bits (the ratio keeps to within a part in 2^16). */
+static u32 scale(u32 a, u32 b, u32 c) {
+  while (b && a > 0xFFFFFFFFu / b) {
+    a >>= 1;
+    c >>= 1;
+  }
+  return c ? a * b / c : 0;
+}
+
 static void seal(u8 *q) {
   state = SEALED;
   if (!taken) return; /* no pact: nothing changes */
@@ -2659,10 +2673,16 @@ static void seal(u8 *q) {
   if (reward >= 0 && (u32)reward + zenny > ZENNY_MAX) {
     zenny = (u32)reward < ZENNY_MAX ? ZENNY_MAX - (u32)reward : 0;
   }
+  /* What a faint costs without the jackpot, for when it's lost. */
+  if (jackpot_zenny > zenny) jackpot_zenny = zenny; /* the cap above took some of it */
+  const s32 plain = reward + (s32)(zenny - jackpot_zenny);
+  jackpot_base = plain;
+  jackpot_penalty = one_cart ? plain : reward > 0 ? (s32)scale((u32) * (s32 *)(q + Q_PENALTY), (u32)plain, (u32)reward) : 0;
   if (zenny && reward > 0) {
     *(s32 *)(q + Q_PENALTY) = (s32)((u32) * (s32 *)(q + Q_PENALTY) * (reward + zenny) / reward);
   }
   *(s32 *)(q + Q_REWARD) = reward + (s32)zenny;
+  reward_seen = *(s32 *)(q + Q_REWARD);
   if (one_cart) *(s32 *)(q + Q_PENALTY) = *(s32 *)(q + Q_REWARD);
   /* More draws from the main reward table (offered only where they fit). */
   u8 *main = draws ? rewards_main : 0;
@@ -2734,7 +2754,11 @@ static void rewards(u8 *arg) {
 
 /*
  * The jackpot is lost: its item isn't paid and its zenny comes off the
- * reward, and off the faint's penalty, so One cart's stays the whole reward.
+ * reward. The faint's penalty falls back to what it is without the jackpot
+ * (it was a third of the reward with it), and the reward is rebuilt from
+ * what the quest paid without it, less one such penalty for each the game
+ * has taken so far (the reward's drops), so a cart doesn't cost the
+ * jackpot's share of it too.
  */
 static void lose_jackpot(u8 *q) {
   if (!jackpot || jackpot_lost) return;
@@ -2742,9 +2766,10 @@ static void lose_jackpot(u8 *q) {
   for (u32 k = 0; k < OFFERS; k++) {
     if (offer[k].reward == R_JACKPOT) paying &= (u8) ~(1u << k);
   }
-  s32 *reward = (s32 *)(q + Q_REWARD), *penalty = (s32 *)(q + Q_PENALTY);
-  *reward = *reward > (s32)jackpot_zenny ? *reward - (s32)jackpot_zenny : 0;
-  *penalty = *penalty > (s32)jackpot_zenny ? *penalty - (s32)jackpot_zenny : 0;
+  s32 left = jackpot_base;
+  for (u32 n = 0; n < carts && left > 0; n++) left = left > jackpot_penalty ? left - jackpot_penalty : 0;
+  *(s32 *)(q + Q_REWARD) = left;
+  *(s32 *)(q + Q_PENALTY) = jackpot_penalty;
 }
 
 static void clamp(u8 *e, u32 field, s16 cap) {
@@ -2808,12 +2833,14 @@ static void keep(u8 *q) {
    * faint costs nothing.
    */
   const int out = *(s16 *)(hunter + HP) <= 0;
+  if (under_way && *(s32 *)(q + Q_REWARD) < reward_seen && carts < 255) ++carts;
   if (under_way && out && !down) {
     /* Second Wind: the first faint costs the speed bonus, not the jackpot. */
     if (HAS(RF_PACT_WIND) && !winded) winded = 1;
     else lose_jackpot(q);
   }
   down = (u8)out;
+  reward_seen = *(s32 *)(q + Q_REWARD);
   /*
    * The quest ended (completed, or timed out with no time left): the speed
    * bonus, its zenny again times the share of the time that's left.
