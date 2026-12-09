@@ -32,7 +32,12 @@ export function settingsWith(
     // A mode rather than a switch: on means shuffle.
     on[key] = key.endsWith(".mode") ? (enabled ? "shuffle" : "off") : enabled;
   }
-  // The bookshelf guides are on by default; a test asks for them by name.
-  const hints = { "hints.bookshelf": false, "hints.almanac": false };
-  return applySettings(defaultSettings(seed), { ...on, ...hints, ...changes });
+  // The bookshelf guides and monster AI mods are on by default; a test asks for them by name.
+  const defaultsOff = {
+    "hints.bookshelf": false,
+    "hints.almanac": false,
+    "monsterAi.aggression": "off",
+    "monsterAi.reach": "off",
+  };
+  return applySettings(defaultSettings(seed), { ...on, ...defaultsOff, ...changes });
 }
