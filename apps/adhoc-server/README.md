@@ -40,8 +40,11 @@ can stand in for them. On top:
   translates for it: a v1 player is given `GHS1` built from a v2 state and
   that sender's last name; a v2 player is given `GHS2` and, made from the
   name, a `GHI2` with no equipment. A socket that has sent nothing yet gets
-  what was sent. Identities (`GHI2`) go to each player when they change, the
-  first time, and otherwise at most every 2 s, with or without interest.
+  states as they were sent, and no identities: a released disc stops reading
+  at a packet of another size, so only a socket that has sent v2 gets a
+  `GHI2`. Identities go to each player when they change, the first time, and
+  otherwise at most every 2 s, with or without interest; a player that hasn't
+  had a sender's yet gets the last one with that sender's next state.
 - **Interest** (`INTEREST_NEAREST`, off by default). Each player gets every
   village ghost packet of their nearest N peers in the same place, and one
   every `INTEREST_FAR_MS` (500 ms) from the rest, or at once when they start,

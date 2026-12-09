@@ -664,32 +664,98 @@ test("versions: each player gets its own version, or what was sent if it hasn't 
     ],
     [[1, v1Packet]],
   ]);
-  // The v2 player's identity: not to the v1 player, as sent to the quiet one.
+  // The v2 player's identity: to neither the v1 player nor the quiet one, which hasn't said v2.
   const id = identityPacket("Bo", new Uint8Array(72).fill(9));
   hub.data(v2.po, pdp(HUB_MAC, 20100, id));
-  assert.deepEqual(take(), [[], [], [[2, id]]]);
-  // Its state now reaches the v1 player as v1, named from that identity.
+  assert.deepEqual(take(), [[], [], []]);
+  // Its state now reaches the v1 player as v1, named from that identity; the quiet one as sent.
   hub.data(v2.po, pdp(HUB_MAC, 20100, state));
   assert.deepEqual(take(), [[[2, stateToV1(state, id)]], [], [[2, state]]]);
   assert.equal(new TextDecoder("utf-16le").decode(stateToV1(state, id).subarray(36, 40)), "Bo");
-  // A socket's version is what it sent last: the v1 player turns v2.
+  // A socket's version is what it sent last: the v1 player turns v2, and gets the identity it
+  // hasn't had with the next state.
   hub.data(v1.po, pdp(HUB_MAC, 20100, statePacket(1, 0x8b, 1, 0, 0)));
   take();
   hub.data(v2.po, pdp(HUB_MAC, 20100, state));
-  assert.deepEqual(take(), [[[2, state]], [], [[2, state]]]);
+  assert.deepEqual(take(), [
+    [
+      [2, state],
+      [2, id],
+    ],
+    [],
+    [[2, state]],
+  ]);
   void quiet;
+});
+
+test("a v2 sender's last identity comes with the first state a v2 player is sent, once", () => {
+  let now = 0;
+  const hub = new Hub({
+    flushMs: 0,
+    interest: { nearest: 1, farEveryMs: 500, max: 1 },
+    now: () => now,
+  });
+  const me = player(hub, 1);
+  const a = player(hub, 2);
+  const b = player(hub, 3);
+  const got = () => datagrams(me.po.take()).map(([from, , p]) => [from, p.length]);
+  // Before I've said v2: states as sent, no identity.
+  const idA = identityPacket("A");
+  hub.data(a.po, pdp(HUB_MAC, 20100, idA));
+  hub.data(a.po, pdp(HUB_MAC, 20100, statePacket(1, 0x8b, 1, 10, 0)));
+  assert.deepEqual(got(), [[2, 24]]);
+  hub.data(me.po, pdp(HUB_MAC, 20100, statePacket(1, 0x8b, 1, 0, 0)));
+  // b, elsewhere for now, has no identity yet: its state comes alone.
+  hub.data(b.po, pdp(HUB_MAC, 20100, statePacket(1, 0x2e, 1, 20, 0)));
+  assert.deepEqual(got(), [[3, 24]]);
+  // a's next state brings the identity I missed; the one after doesn't.
+  now = 100;
+  hub.data(a.po, pdp(HUB_MAC, 20100, statePacket(2, 0x8b, 1, 10, 0)));
+  assert.deepEqual(
+    datagrams(me.po.take()).map(([from, , p]) => [from, p]),
+    [
+      [2, statePacket(2, 0x8b, 1, 10, 0)],
+      [2, idA],
+    ],
+  );
+  now = 200;
+  hub.data(a.po, pdp(HUB_MAC, 20100, statePacket(3, 0x8b, 1, 10, 0)));
+  assert.deepEqual(got(), [[2, 24]]);
+  // b comes here, past the cap (a is the nearest one): its states and identity don't come,
+  // nor the identity with a state.
+  now = 500; // past the radius refresh
+  hub.data(b.po, pdp(HUB_MAC, 20100, statePacket(2, 0x8b, 2, 20, 0)));
+  hub.data(b.po, pdp(HUB_MAC, 20100, identityPacket("B")));
+  hub.data(b.po, pdp(HUB_MAC, 20100, statePacket(3, 0x8b, 2, 20, 0)));
+  assert.deepEqual(got(), []);
+  // b comes nearer than a: its state, and then its identity.
+  now = 800;
+  hub.data(b.po, pdp(HUB_MAC, 20100, statePacket(4, 0x8b, 2, 5, 0)));
+  assert.deepEqual(got(), [
+    [3, 24],
+    [3, 96],
+  ]);
 });
 
 test("identities: the first time, at once on a change, otherwise at most every 2 s", () => {
   let now = 0;
   const hub = new Hub({ flushMs: 0, now: () => now });
   const { v1, v2, quiet, take } = mixed(hub);
-  hub.data(v2.po, pdp(HUB_MAC, 20100, statePacket(1, 0x8b, 1, 0, 0)));
+  // The quiet one says v2 first; the v2 player's state, with no identity yet, comes alone.
+  hub.data(quiet.po, pdp(HUB_MAC, 20100, statePacket(1, 0x8b, 1, 0, 0)));
   take();
+  hub.data(v2.po, pdp(HUB_MAC, 20100, statePacket(1, 0x8b, 1, 0, 0)));
+  assert.deepEqual(
+    take()[2].map(([, p]) => (p as Uint8Array).length),
+    [24],
+  );
   const id = (name: string) => identityPacket(name);
   const send = (name: string) => hub.data(v2.po, pdp(HUB_MAC, 20100, id(name)));
   send("Bo"); // first
   assert.deepEqual(take()[2], [[2, id("Bo")]]);
+  // Had it: the next state comes alone.
+  hub.data(v2.po, pdp(HUB_MAC, 20100, statePacket(2, 0x8b, 1, 0, 0)));
+  assert.equal(take()[2].length, 1);
   now = 500;
   send("Bo"); // the same, too soon
   assert.deepEqual(take()[2], []);
@@ -735,9 +801,6 @@ test("interest works on v2 state, and identities pass it unless capped", () => {
   const me = player(hub, 1);
   const near = player(hub, 2);
   const far = player(hub, 3);
-  // No ghost of mine yet: everything comes, identities too.
-  hub.data(far.po, pdp(HUB_MAC, 20100, identityPacket("Far")));
-  assert.equal(datagrams(me.po.take()).length, 1);
   const say = (p: { po: FakeLink }, x: number, move = 2) =>
     hub.data(p.po, pdp(HUB_MAC, 20100, statePacket(now, 0x8b, move, x, 0)));
   say(me, 0);
@@ -751,7 +814,12 @@ test("interest works on v2 state, and identities pass it unless capped", () => {
     datagrams(me.po.take()).map(([from]) => from),
     [2],
   );
-  // No cap: a far peer's changed identity comes through at once.
+  // No cap: a far peer's identity, and its change, come through at once.
+  hub.data(far.po, pdp(HUB_MAC, 20100, identityPacket("Far")));
+  assert.deepEqual(
+    datagrams(me.po.take()).map(([from]) => from),
+    [3],
+  );
   hub.data(far.po, pdp(HUB_MAC, 20100, identityPacket("Far2")));
   assert.deepEqual(
     datagrams(me.po.take()).map(([from]) => from),
@@ -776,12 +844,13 @@ test("INTEREST_MAX: nothing at all from past the nearest N, but leaving the plac
   const v1Say = (x: number) =>
     hub.data(v1.po, pdp(mac(1), 20100, ghostPacket(now, 0x8b, 2, x, 0, "Old")));
   const from = () => datagrams(me.po.take()).map(([n]) => n);
-  // Before I've a place, everything comes: state and identity.
+  // I've said v2 (an identity) but have no place yet: everything comes, state and identity.
+  hub.data(me.po, pdp(HUB_MAC, 20100, identityPacket("Me")));
   say(c, 30);
   hub.data(c.po, pdp(HUB_MAC, 20100, identityPacket("C0")));
   assert.deepEqual(from(), [4, 4]);
   say(me, 0);
-  // An identity from one with no place yet comes too.
+  // An identity from one with no place yet comes too, and not again with its state.
   hub.data(a.po, pdp(HUB_MAC, 20100, identityPacket("A")));
   assert.deepEqual(from(), [2]);
   say(a, 10);

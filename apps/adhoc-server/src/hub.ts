@@ -659,8 +659,9 @@ export class Hub {
   ): void {
     if (kind === OPAQUE) return this.deliver(from, to, payload);
     if (kind === IDENTITY) {
-      // A v1 disc reads names from the state packets it's sent.
-      if (to.version === 1 || this.capped(from, to) || !this.identityDue(from, to)) {
+      // A v1 disc reads names from the state packets it's sent, and its read stops at a packet
+      // of another size: only a socket that has spoken v2 is sent one.
+      if (to.version !== 2 || this.capped(from, to) || !this.identityDue(from, to)) {
         this.totals.pdpSkipped++;
         return;
       }
@@ -675,9 +676,11 @@ export class Hub {
     } else {
       this.deliver(from, to, payload);
     }
-    // A v1 sender's identity, made from its name, goes with its state.
-    if (kind === V1 && to.version === 2 && !this.capped(from, to) && this.identityDue(from, to))
-      this.deliver(from, to, from.identity!);
+    // A v1 sender's identity, made from its name, goes with its state; a v2 sender's own are
+    // seconds apart, so a player who hasn't had it yet gets the last one with a state too.
+    if (to.version !== 2 || !from.identity) return;
+    if (kind === STATE && to.identities?.has(from)) return;
+    if (!this.capped(from, to) && this.identityDue(from, to)) this.deliver(from, to, from.identity);
   }
 
   /** Whether `to` should be given `from`'s identity now; if so, it's noted as given. */
