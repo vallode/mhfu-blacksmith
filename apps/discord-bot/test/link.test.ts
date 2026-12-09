@@ -198,10 +198,10 @@ describe("displayName", () => {
 });
 
 describe("buttonsMessage", () => {
-  it("draws all eight buttons both ways, under a heading", () => {
-    const m = buttonsMessage([0, 1, 2, 3, 4, 5, 6, 7], EXPIRES);
-    assert.ok(m.content?.includes("# △ ○ × □ ↑ → ↓ ←"), m.content);
-    assert.ok(m.content?.includes("With Xbox button icons: Y B A X ↑ → ↓ ←"), m.content);
+  it("draws the d-pad's directions as arrows, under a heading", () => {
+    const m = buttonsMessage([4, 5, 6, 7, 4, 6], EXPIRES);
+    assert.ok(m.content?.includes("press on the d-pad:\n# ↑ → ↓ ← ↑ ↓\n"), m.content);
+    assert.ok(!m.content?.includes("Xbox"), m.content);
     assert.ok(m.content?.includes("<t:1765200123:t>"), m.content);
     assert.deepEqual(m.components, []);
   });
@@ -209,7 +209,6 @@ describe("buttonsMessage", () => {
   it("marks a button it doesn't know", () => {
     const m = buttonsMessage([0, 99], EXPIRES);
     assert.ok(m.content?.includes("# △ ?"), m.content);
-    assert.ok(m.content?.includes("With Xbox button icons: Y ?"), m.content);
   });
 });
 

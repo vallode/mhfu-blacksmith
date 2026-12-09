@@ -37,8 +37,6 @@ const ANSWER_MS = 8000;
 
 /** The buttons by the number the server gives (link.ts's BUTTONS), as the game draws them. */
 export const PSP_BUTTONS = ["△", "○", "×", "□", "↑", "→", "↓", "←"] as const;
-/** The same with Xbox button icons on (mods.buttonIcons). */
-export const XBOX_BUTTONS = ["Y", "B", "A", "X", "↑", "→", "↓", "←"] as const;
 
 export interface LinkEnv {
   /** The ad hoc server's API, with no trailing slash. */
@@ -118,13 +116,12 @@ export function displayName(interaction: Interaction): string {
 
 /** The reply with the buttons to press. */
 export function buttonsMessage(buttons: number[], expiresAt: number): MessageData {
-  const psp = buttons.map((b) => PSP_BUTTONS[b] ?? "?").join(" ");
-  const xbox = buttons.map((b) => XBOX_BUTTONS[b] ?? "?").join(" ");
+  const sequence = buttons.map((b) => PSP_BUTTONS[b] ?? "?").join(" ");
   return {
     content: [
-      "In Whetstone, turn **Online** on, open **Link to Discord** (START › Whetstone, page 2) and press:",
-      `# ${psp}`,
-      `-# With Xbox button icons: ${xbox}. Works until <t:${Math.floor(expiresAt / 1000)}:t>.`,
+      "In Whetstone, turn **Online** on, open **Link to Discord** (START › Whetstone, page 2) and press on the d-pad:",
+      `# ${sequence}`,
+      `-# Works until <t:${Math.floor(expiresAt / 1000)}:t>.`,
     ].join("\n"),
     components: [],
   };

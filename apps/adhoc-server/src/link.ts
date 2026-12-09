@@ -60,11 +60,13 @@ export const PROOF_SIZE = HEADER + ID_LEN + TAG_LEN;
 export const ENTER_SIZE = HEADER + 8 + ID_LEN + NAME_CHARS * 2;
 
 /**
- * The buttons a sequence is made of, by the number the game sends: the face
- * buttons, then the d-pad clockwise from up. With Xbox button icons the game
- * draws Y, B, A and X for the first four.
+ * The buttons by the number the game sends: the face buttons, then the d-pad
+ * clockwise from up. The game takes any of them; a sequence is made of the
+ * d-pad's (DPAD_FIRST on), which look the same in Discord and in game, with
+ * PSP or Xbox button icons alike: 4^6 = 4096 sequences.
  */
 export const BUTTONS = ["△", "○", "×", "□", "↑", "→", "↓", "←"] as const;
+export const DPAD_FIRST = 4;
 export const SEQUENCE_LEN = 6;
 
 /** How long a sequence waits to be entered. */
@@ -224,7 +226,7 @@ export class Linker {
     if (old !== undefined) this.waiting.delete(old);
     let buttons: number[];
     do {
-      buttons = Array.from(this.random(SEQUENCE_LEN), (b) => b & 7);
+      buttons = Array.from(this.random(SEQUENCE_LEN), (b) => DPAD_FIRST + (b & 3));
     } while (this.waiting.has(sequenceKey(buttons)));
     const expiresAt = this.now() + SEQUENCE_MS;
     const key = sequenceKey(buttons);

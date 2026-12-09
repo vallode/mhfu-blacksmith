@@ -412,10 +412,11 @@ and joining from the list still works.
 Part of `online.play` (`blob/link.c`, in the village ghosts' part), with no
 option of its own; the plan and what it's for are in the repository's
 `docs/account-linking.md`. In Discord, `/link` or the status message's **Link
-my hunter** button shows the player six buttons, to them only
+my hunter** button shows the player six d-pad directions, to them only
 (`apps/discord-bot/src/link.ts`). The **Link to Discord** row, under Online,
 opens a window over the Whetstone window (`rf_menu_panel`, `blob/menu.c`)
-that takes every button: △ ○ × □ and the d-pad fill six slots, drawn with the
+that takes every button (a face button is just a wrong entry, as the server
+only asks for directions): △ ○ × □ and the d-pad fill six slots, drawn with the
 disc's own icons (`~B` codes, so Xbox icons show as A B X Y) and the font's
 arrows; SELECT takes the last back and START cancels. The sixth press sends
 them to the server, which links the hunter to the account that asked and
