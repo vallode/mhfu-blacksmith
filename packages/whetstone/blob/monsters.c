@@ -19,45 +19,27 @@ extern const u8 rf_em_chunks[]; /* game_task's per-species table */
 extern const u8 rf_motion_tails[] __attribute__((weak));
 
 /* The monster manager: up to 20 monsters, large and small. */
-#define MANAGER_SLOTS 0x1220
 #define SLOTS 20
-#define FLAGS 0x4 /* bit 0: active */
-#define EM_ID 0x1e8
 /* Three copies of its position (f32 x, y, z), moved together. */
 #define PLACE 0x40
-#define POSITION 0x200
 #define LAST_POSITION 0x210
-#define AREA 0x29a      /* u16 (a hunter's too) */
-#define DEST_AREA 0x2e0 /* u16: the area it's walking or flying to */
-#define POSTURE 0x280   /* u8: 2 in the air */
 #define IN_AIR 2
 /* u16: the floor under it, 0 or with the top bit for none: the game then flies it off to find some. */
 #define FLOOR 0x292
 #define NO_FLOOR 0x8000
 /* How far it's slid a frame (a Yian Kut-Ku stranded in Forest and Hills was 1600 from the hunter). */
 #define SLIDE 40
-#define HP 0x2e4
-#define HP_MAX 0x41e
 #define ATTACK 0x380  /* f32, rewritten at spawn and at rage start and end */
-#define DEFENSE 0x384 /* f32, likewise */
 /* What it's doing: its move's group, its body's motion, and its AI's "think now" flag. */
-#define ACTION_GROUP 0x298 /* u8: 0 is standing, turning in place and the like */
-#define MOTION 0x324       /* u16: motion record + 1000 */
 #define IDLE_MOTION 1001   /* record 1: every species' looping idle (except siege) */
 #define RAGE_SPEED 0x4b0   /* f32: animation speed multiplier (1.0 normal, >1.0 enraged) */
 #define THINK 0x4b5        /* u8: the AI picks its next move the next frame */
-#define AWARE 0x4b9        /* u8: aware of a hunter */
-#define ENGAGED 0x503      /* u8: bitmask of hunters engaged with */
 /* Its body's first animation channel: the frame it's at (f32, two a game frame). */
 #define MOTION_FRAME 0x90
 /* u8: % added to its animation speed, read each frame; moves set and clear it. */
-#define SPEED_BONUS 0x769
 /* game_task's species table: 0x1D0 bytes each; its stat set is 0 for small monsters. */
-#define CHUNK_BYTES 0x1d0
-#define CHUNK_SET 0x14f
 #define SPECIES 90
 /* The HUD object hook 0 passes: its quest's clock, ticks left. */
-#define Q_TIME 0x1230
 
 #define BOOSTERS 4
 static rf_booster boosters[BOOSTERS];
@@ -91,8 +73,8 @@ void rf_add_booster(rf_booster fn) {
 int rf_monster_is_new(u32 slot) { return slot < SLOTS && fresh[slot]; }
 
 int rf_monster_is_large(const u8 *m) {
-  u32 em = m[EM_ID];
-  return em > 0 && em < SPECIES && (signed char)rf_em_chunks[em * CHUNK_BYTES + CHUNK_SET] > 0;
+  u32 em = m[UNIT_TYPE];
+  return em > 0 && em < SPECIES && (signed char)rf_em_chunks[em * EM_CHUNK_BYTES + EM_CHUNK_SET] > 0;
 }
 
 u32 rf_scale_float(u32 f, u32 percent) {
@@ -162,9 +144,9 @@ static s16 rescale16(s16 n, u32 from, u32 to) {
 
 /* Ends an aware non-siege monster's idle once it has stood `cap` active frames in it. */
 static void cut_idle(u8 *m, u32 slot, u32 cap, int advancing) {
-  if (!cap || rf_monster_is_siege(m) || m[ACTION_GROUP] != 0 ||
-      *(u16 *)(m + MOTION) != IDLE_MOTION || *(s16 *)(m + HP) <= 0 ||
-      (!m[AWARE] && !m[ENGAGED])) {
+  if (!cap || rf_monster_is_siege(m) || m[UNIT_ACTION_GROUP] != 0 ||
+      *(u16 *)(m + UNIT_MOTION) != IDLE_MOTION || *(s16 *)(m + UNIT_HP) <= 0 ||
+      (!m[MONSTER_AWARE] && !m[MONSTER_ENGAGED])) {
     idled[slot] = 0;
     return;
   }
@@ -200,8 +182,8 @@ static int in_tail(const u8 *m, u32 bonus) {
   if (!rf_motion_tails || rf_monster_is_siege(m)) return 0;
   const u16 *index = (const u16 *)rf_motion_tails;
   const u16 *entries = index + SPECIES + 1;
-  u32 em = m[EM_ID];
-  u32 record = *(const u16 *)(m + MOTION) - 1000u;
+  u32 em = m[UNIT_TYPE];
+  u32 record = *(const u16 *)(m + UNIT_MOTION) - 1000u;
   for (u32 k = index[em]; k < index[em + 1]; k++) {
     u32 r = entries[k] & 0xff;
     if (r < record) continue;
@@ -223,11 +205,11 @@ static int in_tail(const u8 *m, u32 bonus) {
  * seen set 20 or 30).
  */
 static void speed_up(u8 *m, u32 slot, u32 percent) {
-  u8 now = m[SPEED_BONUS];
+  u8 now = m[MONSTER_SPEED_BONUS];
   if (sped[slot] && now != sped[slot]) sped[slot] = 0; /* the game set it again */
   u8 game = sped[slot] ? unsped[slot] : now;
   u32 want = game;
-  if (*(s16 *)(m + HP) > 0) {
+  if (*(s16 *)(m + UNIT_HP) > 0) {
     if (percent > want) {
       int kind = in_tail(m, game);
       if (kind) {
@@ -238,19 +220,19 @@ static void speed_up(u8 *m, u32 slot, u32 percent) {
   }
   if (want > 255) want = 255;
   if (want == game) {
-    if (sped[slot]) m[SPEED_BONUS] = game;
+    if (sped[slot]) m[MONSTER_SPEED_BONUS] = game;
     sped[slot] = 0;
     return;
   }
   unsped[slot] = game;
   sped[slot] = (u8)want;
-  m[SPEED_BONUS] = (u8)want;
+  m[MONSTER_SPEED_BONUS] = (u8)want;
 }
 
 static void frame(u8 *hud) {
   u8 *manager = *rf_monsters;
   if (!boosters[0] || !manager || !game_task_loaded()) return;
-  s32 time = *(s32 *)(hud + Q_TIME);
+  s32 time = *(s32 *)(hud + HUD_QUEST + QUEST_TIME);
   int new_quest = quest_over || time > last_time;
   int advancing = !new_quest && time < last_time;
   if (new_quest) {
@@ -260,15 +242,15 @@ static void frame(u8 *hud) {
   quest_over = 0;
   last_time = time;
   for (u32 slot = 0; slot < SLOTS; slot++) {
-    u8 *m = *(u8 **)(manager + MANAGER_SLOTS + slot * 4);
-    if (!m || !(m[FLAGS] & 1) || !rf_monster_is_large(m)) continue;
-    s16 max = *(s16 *)(m + HP_MAX);
-    int living = *(s16 *)(m + HP) > 0;
-    if (scaled[slot] != m || species[slot] != m[EM_ID] || scaled_max[slot] != max ||
+    u8 *m = *(u8 **)(manager + MANAGER_MONSTERS + slot * 4);
+    if (!m || !(m[UNIT_FLAGS] & 1) || !rf_monster_is_large(m)) continue;
+    s16 max = *(s16 *)(m + UNIT_HP_MAX);
+    int living = *(s16 *)(m + UNIT_HP) > 0;
+    if (scaled[slot] != m || species[slot] != m[UNIT_TYPE] || scaled_max[slot] != max ||
         (living && !alive[slot])) {
       /* A monster not seen yet, or a new one in the same place. */
       scaled[slot] = m;
-      species[slot] = m[EM_ID];
+      species[slot] = m[UNIT_TYPE];
       hp_percent[slot] = 0;
       written[slot][0] = written[slot][1] = 0;
       idled[slot] = 0;
@@ -280,16 +262,16 @@ static void frame(u8 *hud) {
     for (u32 k = 0; k < BOOSTERS && boosters[k]; k++) boosters[k](m, slot, &b);
     fresh[slot] = 0;
     const s16 total = (s16)((100 + b.hp) * (100 - b.less) / 100 - 100);
-    if (total != hp_percent[slot] && max > 0 && *(s16 *)(m + HP) > 0) {
+    if (total != hp_percent[slot] && max > 0 && *(s16 *)(m + UNIT_HP) > 0) {
       s16 n = rescale16(max, hp_percent[slot], total);
-      s16 hp = rescale16(*(s16 *)(m + HP), hp_percent[slot], total);
-      *(s16 *)(m + HP_MAX) = max = n;
-      *(s16 *)(m + HP) = hp > n ? n : hp;
+      s16 hp = rescale16(*(s16 *)(m + UNIT_HP), hp_percent[slot], total);
+      *(s16 *)(m + UNIT_HP_MAX) = max = n;
+      *(s16 *)(m + UNIT_HP) = hp > n ? n : hp;
       hp_percent[slot] = total;
     }
     scaled_max[slot] = max;
     if (b.attack || written[slot][0]) rescale(m, ATTACK, slot, 0, b.attack, 0);
-    if (b.defense || written[slot][1]) rescale(m, DEFENSE, slot, 1, b.defense, 1);
+    if (b.defense || written[slot][1]) rescale(m, MONSTER_DEFENSE, slot, 1, b.defense, 1);
     cut_idle(m, slot, b.idle, advancing);
     speed_up(m, slot, b.speed);
   }
@@ -297,17 +279,17 @@ static void frame(u8 *hud) {
 
 void rf_monster_to_floor(u8 *m, const u8 *hunter) {
   const u16 floor = *(const u16 *)(m + FLOOR);
-  if (m[POSTURE] != IN_AIR || (floor && !(floor & NO_FLOOR))) return;
-  const u16 area = *(const u16 *)(m + AREA);
+  if (m[MONSTER_POSTURE] != IN_AIR || (floor && !(floor & NO_FLOOR))) return;
+  const u16 area = *(const u16 *)(m + UNIT_AREA);
   /* Not on its way out of the area. */
-  if (area != *(const u16 *)(hunter + AREA) || area != *(const u16 *)(m + DEST_AREA)) return;
-  const float *at = (const float *)(m + POSITION), *to = (const float *)(hunter + POSITION);
+  if (area != *(const u16 *)(hunter + UNIT_AREA) || area != *(const u16 *)(m + MONSTER_DEST_AREA)) return;
+  const float *at = (const float *)(m + UNIT_POSITION), *to = (const float *)(hunter + UNIT_POSITION);
   const float x = to[0] - at[0], z = to[2] - at[2];
   const float ax = x < 0 ? -x : x, az = z < 0 ? -z : z;
   const float far = ax > az ? ax : az;
   if (far <= SLIDE) return;
   const float dx = x * SLIDE / far, dz = z * SLIDE / far;
-  static const u16 copies[] = {PLACE, POSITION, LAST_POSITION};
+  static const u16 copies[] = {PLACE, UNIT_POSITION, LAST_POSITION};
   for (u32 k = 0; k < 3; k++) {
     float *p = (float *)(m + copies[k]);
     p[0] += dx;

@@ -20,8 +20,6 @@ extern const u8 rf_hall_box_site[];    /* the init call's site */
 extern const u8 rf_hall_box_hunter[];  /* hunter(players, index): the local hunter */
 extern u8 *const rf_hall_box_players[];
 
-#define SAVE_PLAYER 0x28   /* u8: the local hunter's index */
-#define HUNTER_STAGE 0x29a /* u16 */
 #define HALL_STAGE 0x55
 
 static u8 *save; /* from rf_init, which registers the hook once a save is loaded */
@@ -29,8 +27,8 @@ static u8 *save; /* from rf_init, which registers the hook once a save is loaded
 static void menu(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
   if (m->handled || m->site != (u32)rf_hall_box_site) return;
-  u8 *hunter = ((u8 * (*)(u8 *, u32)) rf_hall_box_hunter)(*rf_hall_box_players, save[SAVE_PLAYER]);
-  if (!hunter || *(u16 *)(hunter + HUNTER_STAGE) != HALL_STAGE) return;
+  u8 *hunter = ((u8 * (*)(u8 *, u32)) rf_hall_box_hunter)(*rf_hall_box_players, save[SAVE_HUNTER]);
+  if (!hunter || *(u16 *)(hunter + UNIT_AREA) != HALL_STAGE) return;
   m->result = (s32)rf_forward(m, m->args[0], 0, m->args[2], m->args[3]);
   m->handled = 1;
 }

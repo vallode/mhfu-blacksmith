@@ -43,7 +43,6 @@ extern const u8 rf_hall_legend_y[];
 #define HALL_BYTES 16
 #define FOUND 0xc     /* u8: the last scan found the hall's group */
 #define TEXT_BYTES 32 /* the list's buffer for a row's name */
-#define PEN 0x12e     /* the printer's colour, a byte */
 #define PLAIN 0       /* the list's colour for a row the cursor isn't on */
 
 #define NET_FAILED 0x1afc /* the net manager's byte: the hall says so and walks the hunter out */
@@ -116,10 +115,10 @@ static void hook(u8 *arg) {
     /* Once a frame, in the list's colour for plain rows. */
     u8 *printer = *rf_hall_printer;
     if (printer) {
-      const u8 pen = printer[PEN];
-      printer[PEN] = PLAIN;
+      const u8 pen = printer[PRINTER_COLOUR];
+      printer[PRINTER_COLOUR] = PLAIN;
       rf_call8(rf_hall_print, (u32)printer, LEGEND_X, LEGEND_Y, (u32)legend, 0, 0, 0, 0);
-      printer[PEN] = pen;
+      printer[PRINTER_COLOUR] = pen;
     }
   }
   if (row >= HALLS || !rf_hall_table[row * HALL_BYTES + FOUND]) return;

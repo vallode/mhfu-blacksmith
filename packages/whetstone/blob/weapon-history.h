@@ -7,7 +7,6 @@
 #define RF_WEAPON_HISTORY_H
 #include "rf.h"
 
-#define BOX 0x548
 #define SLOTS 1000
 #define SLOT_BYTES 12
 #define WEAPON_TYPES 5 /* and up: 5 melee, 6 ranged */

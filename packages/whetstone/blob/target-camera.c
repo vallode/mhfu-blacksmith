@@ -70,26 +70,12 @@ u32 sceKernelGetSystemTimeLow(void);
 #define YAW 0x82      /* s16: the yaw it has */
 #define HELD 0x84     /* u16: the camera's buttons, held */
 #define PRESSED 0x86  /* and pressed this frame */
-#define SUBJECT 0xa84 /* the entity the camera follows: the hunter */
-#define VIEW 0xb80       /* 4×4, row vectors */
-#define PROJECTION 0xc00
-#define HUD_HUNTER 0x530 /* the HUD object's hunter */
 
 /* The monster manager and its monsters (the hunter has the same layout). */
-#define MANAGER_SLOTS 0x1220
 #define SLOTS 20
-#define FLAGS 0x4 /* bit 0: active in the hunter's area */
 #define POSITION 0x40
-#define AREA 0x29a
-#define EM_ID 0x1e8
-#define HP 0x2e4
-#define JOINTS 0x190      /* the joints' array, JOINT_BYTES each */
 #define JOINT_COUNT 0x1a4 /* u32: how many (48 a Rathalos, 16 a Velocidrome) */
-#define JOINT_BYTES 0x250
-#define JOINT_MATRIX 0xd0 /* the joint's world matrix, row vectors: its place at [12..14] */
 #define MAX_JOINTS 96
-#define CHUNK_BYTES 0x1d0
-#define CHUNK_SET 0x14f /* the species' stat set: 0 for small monsters */
 #define SPECIES 90
 
 #define L 0x100
@@ -159,13 +145,13 @@ static int yaw_to(const u8 *hunter, const u8 *monster, s16 *yaw) {
 static u8 *monster(u32 slot, const u8 *hunter) {
   u8 *manager = *rf_monsters;
   if (!in_ram(manager)) return 0;
-  u8 *m = *(u8 **)(manager + MANAGER_SLOTS + slot * 4);
+  u8 *m = *(u8 **)(manager + MANAGER_MONSTERS + slot * 4);
   if (!in_ram(m)) return 0;
-  const u32 em = m[EM_ID];
-  if (em == 0 || em >= SPECIES || (signed char)rf_em_chunks[em * CHUNK_BYTES + CHUNK_SET] <= 0)
+  const u32 em = m[UNIT_TYPE];
+  if (em == 0 || em >= SPECIES || (signed char)rf_em_chunks[em * EM_CHUNK_BYTES + EM_CHUNK_SET] <= 0)
     return 0;
-  if (!(m[FLAGS] & 1) || *(const u16 *)(m + AREA) != *(const u16 *)(hunter + AREA)) return 0;
-  return *(const s16 *)(m + HP) > 0 ? m : 0;
+  if (!(m[UNIT_FLAGS] & 1) || *(const u16 *)(m + UNIT_AREA) != *(const u16 *)(hunter + UNIT_AREA)) return 0;
+  return *(const s16 *)(m + UNIT_HP) > 0 ? m : 0;
 }
 
 #define NONE 0xff
@@ -223,7 +209,7 @@ static void yaw(u8 *arg) {
     state = MODE_OFF;
     return;
   }
-  const u8 *hunter = *(u8 **)(r + SUBJECT);
+  const u8 *hunter = *(u8 **)(r + CAMERA_SUBJECT);
   if (!in_ram(hunter)) {
     state = MODE_OFF;
     return;
@@ -310,7 +296,7 @@ static void rect(s32 x, s32 y, s32 w, s32 h) {
 
 /* A world point on screen; 0 when it's behind the near plane. */
 static int project(const u8 *renderer, const float *p, float *sx, float *sy) {
-  const float *v = (const float *)(renderer + VIEW), *m = (const float *)(renderer + PROJECTION);
+  const float *v = (const float *)(renderer + CAMERA_VIEW), *m = (const float *)(renderer + CAMERA_PROJECTION);
   const float x = p[0] * v[0] + p[1] * v[4] + p[2] * v[8] + v[12];
   const float y = p[0] * v[1] + p[1] * v[5] + p[2] * v[9] + v[13];
   const float z = p[0] * v[2] + p[1] * v[6] + p[2] * v[10] + v[14];
@@ -333,7 +319,7 @@ static u32 lifted_at;
 static float lift;
 
 static float body_height(const u8 *m, u32 now) {
-  const u8 *joints = *(u8 *const *)(m + JOINTS);
+  const u8 *joints = *(u8 *const *)(m + UNIT_JOINTS);
   const u32 count = *(const u32 *)(m + JOINT_COUNT);
   const float ground = ((const float *)(m + POSITION))[1];
   float height = lift;

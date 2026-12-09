@@ -49,19 +49,13 @@ extern u8 *const rf_gather_quest[];  /* the global holding the quest object */
 extern const u8 rf_gather_zone[];    /* zone(hunter, float *at, u16 *id, u8 *): the kind of the zone stood in */
 extern const u8 rf_gather_use[];     /* item_use(hunter, mode): uses the item in hand */
 
-#define HUD_HUNTER 0x530
-#define HUNTER_AREA 0x29a
-#define HUNTER_ACTION 0x299 /* the hunter's action id (a byte) */
 #define ACTION_HAND 71
 #define ACTION_MINE 81
 #define ACTION_NET 82
 /* The gather's step bytes, timer and motion (see above). */
-#define HUNTER_STEP 0x1d5
 #define HUNTER_GIVEN 0x1d6
 #define HUNTER_SHOWN 0x1d7
 #define HUNTER_FRAMES 0x3f4
-#define HUNTER_TIMER 0x414
-#define HUNTER_MOTION 0x324 /* u16 lower body, then upper */
 #define HUNTER_START 0x32c  /* u16 start frame, lower and (+2) upper */
 #define HUNTER_BLEND 0x334  /* s16, lower and (+2) upper */
 #define HUNTER_LOADED 0x614 /* bit 0 also bars the item in hand's use */
@@ -69,7 +63,6 @@ extern const u8 rf_gather_use[];     /* item_use(hunter, mode): uses the item in
 #define ITEM_BARRED 1
 #define HUNTER_NO_ITEM 0x641 /* a byte that bars the item in hand's use */
 #define HUNTER_SLOT 0x648    /* u16 pouch slot in hand */
-#define HUNTER_TOOL 0x694    /* u16 item ID */
 #define HUNTER_RATE 0x94
 #define RATE_USUAL 0x400ccccd /* 2.2f; positive floats order as integers */
 #define MOTION_HAND 0x195
@@ -100,7 +93,6 @@ extern const u8 rf_gather_use[];     /* item_use(hunter, mode): uses the item in
 #define USE_MODE 0
 #define POUCH_SLOTS 25
 #define NODE_STRIDE 24
-#define NODE_COUNT 0x12
 #define NODE_END 0xbf800000 /* x == -1.0 */
 #define MAX_NODES 96
 
@@ -211,14 +203,14 @@ static void frame(u8 *hud) {
   held_hunter = hunter;
   live = LIVE;
   if (!hunter || !quest) return;
-  u8 *node = (u8 *)rf_call8(rf_gather_nodes, (u32)quest, *(u16 *)(hunter + HUNTER_AREA), 0, 0, 0,
+  u8 *node = (u8 *)rf_call8(rf_gather_nodes, (u32)quest, *(u16 *)(hunter + UNIT_AREA), 0, 0, 0,
                             0, 0, 0);
   if (!node) return;
   const int same = node == node_list;
   node_list = node;
   for (u32 k = 0; k < MAX_NODES && *(u32 *)node != NODE_END; k++, node += NODE_STRIDE) {
     const u16 now = *(u16 *)(node + NODE_COUNT);
-    if (same && now < node_counts[k] && motion_of(hunter[HUNTER_ACTION])) held_node = node;
+    if (same && now < node_counts[k] && motion_of(hunter[UNIT_ACTION])) held_node = node;
     node_counts[k] = now;
   }
 }
@@ -226,8 +218,8 @@ static void frame(u8 *hud) {
 /* Back to the start of the gather; a hand gather from the crouch. */
 static void again(u8 *hunter, u32 motion, int fast) {
   const int hand = motion == MOTION_HAND;
-  *(u16 *)(hunter + HUNTER_MOTION) = (u16)motion;
-  *(u16 *)(hunter + HUNTER_MOTION + 2) = (u16)(motion + MOTION_UPPER);
+  *(u16 *)(hunter + UNIT_MOTION) = (u16)motion;
+  *(u16 *)(hunter + UNIT_MOTION + 2) = (u16)(motion + MOTION_UPPER);
   *(u16 *)(hunter + HUNTER_START) = hand ? HAND_START : 0;
   *(u16 *)(hunter + HUNTER_START + 2) = hand ? HAND_START : 0;
   *(u16 *)(hunter + HUNTER_BLEND) = (u16)BLEND;
@@ -254,7 +246,7 @@ static void pad(u8 *ctrl) {
     return;
   }
   live--;
-  const u32 motion = motion_of(hunter[HUNTER_ACTION]);
+  const u32 motion = motion_of(hunter[UNIT_ACTION]);
   if (!motion) {
     held_node = 0;
     wait = 0;
@@ -264,7 +256,7 @@ static void pad(u8 *ctrl) {
   u16 *tool = (u16 *)(hunter + HUNTER_TOOL);
   if (!hand && hunter[HUNTER_STEP] == 1 && hunter[HUNTER_GIVEN] == 0) tools_before = carried(*tool);
   if (hunter[HUNTER_STEP] != 1 || hunter[HUNTER_GIVEN] != 1 ||
-      *(u32 *)(hunter + HUNTER_TIMER) != 0 || *(u16 *)(hunter + HUNTER_MOTION) != motion) {
+      *(u32 *)(hunter + HUNTER_TIMER) != 0 || *(u16 *)(hunter + UNIT_MOTION) != motion) {
     wait = 0;
     return;
   }

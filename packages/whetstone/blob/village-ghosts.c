@@ -64,12 +64,8 @@ void rf_link_frame(void);
 void rf_link_off(void);
 void rf_link_packet(const u8 *in, u32 size);
 
-#define PLAYERS 0x30 /* the first record, in the table */
-#define PLAYER_BYTES 0x8c
 #define OWN 0x28        /* the players table's own index (u32) */
 #define VILLAGE 0x6af14 /* the players table's flags word: 1 in the village */
-#define UNIT_SLOTS 0x0c
-#define STAGE 0x29a /* a hunter unit's place, a u16: 0x8B Pokke Village, 0x42 House, 0x0D Kitchen, 0x2E Farm, 0x55 Gathering Hall */
 #define ONLINE ((u32)rf_ghost_online) /* EU and US 0xF7A57C, JP 0xF7A3BC */
 
 /* A queue entry: +0 type, +4 player, +8.. the record's bytes from +0x10. */
@@ -104,11 +100,9 @@ void rf_link_packet(const u8 *in, u32 size);
 #define NAME_WORDS 10 /* u16s a name takes in the box and the packet, the end and a pad included */
 #define TAG_COLOUR 0x44bc /* the players table's byte the tag loop picks its text colour by, offline */
 #define TAG_HEAD 190.0f   /* the tag is this far above the unit's origin, its feet */
-#define TAG_PEN 0x12e     /* the printer's current colour, a byte; 1 is the shadow's */
 #define TAGS 8            /* copies named: the nearest drawn (a tag is two of the printer's 128 runs a layer) */
 
 /* A unit. */
-#define FLAGS 0x04
 #define HIDDEN 0x4
 #define QUEUED 0x2            /* FLAGS: queued to draw this frame */
 #define SEE_THROUGH_LAYER 7   /* the draw layer of see-through hunters */
@@ -144,7 +138,6 @@ static const u16 positions[POSITIONS] = {0x40, 0x200, 0x210}; /* x, y, z floats 
  * (even 10) leaves it running. So walk after run takes a frame of target on
  * the unit (distance 0) in between.
  */
-#define ACTION 0x299
 #define ACT_WALK 1
 #define ACT_RUN 2
 /* A peer's `move`: 0 unknown (a debugger's: go by speed), then the action. */
@@ -230,11 +223,11 @@ static const u8 places[] = {0x8b, 0x2e, 0x55, 0x42, 0x0d};
 static u32 my_stage = 0xffff; /* the local hunter's place; 0xffff while it's between places */
 static u32 settle;
 
-static u8 *record(u8 *table, u32 n) { return table + PLAYERS + n * PLAYER_BYTES; }
+static u8 *record(u8 *table, u32 n) { return table + PLAYERS_FIRST + n * PLAYER_BYTES; }
 
 static u8 *unit(u32 n) {
   u8 *units = *rf_ghost_units;
-  return units ? ((u8 **)(units + UNIT_SLOTS))[n] : 0;
+  return units ? ((u8 **)(units + UNITS_SLOTS))[n] : 0;
 }
 
 /* The local hunter's name, ended, into `to`. */
@@ -366,7 +359,7 @@ static void despawn(u32 p) {
  * itself (queue_templates).
  */
 static void hold(u8 *g, u32 kind, const float *at) {
-  *(u32 *)(g + FLAGS) |= HIDDEN;
+  *(u32 *)(g + UNIT_FLAGS) |= HIDDEN;
   g[ALPHA] = GHOST_ALPHA - FADE_STEP; /* the game's fade adds a step before drawing */
   for (u32 k = 0; k < POSITIONS; k++) {
     float *to = (float *)(g + positions[k]);
@@ -376,7 +369,7 @@ static void hold(u8 *g, u32 kind, const float *at) {
   }
   float reach = kind == 0 ? 0.0f : kind == 1 ? WALK_REACH : RUN_REACH;
   /* The follow code never walks a running hunter (one spawned far off runs to it): it stops first. */
-  if (kind == 1 && g[ACTION] == ACT_RUN) reach = 0.0f;
+  if (kind == 1 && g[UNIT_ACTION] == ACT_RUN) reach = 0.0f;
   float *target = (float *)(g + TARGET);
   target[0] = at[0] + reach;
   target[1] = at[1];
@@ -388,11 +381,11 @@ static void publish(u8 *table, u32 village) {
   struct rf_ghost_self *self = &rf_ghost_box.self;
   u32 own = *(u32 *)(table + OWN);
   u8 *h = village ? unit(own) : 0;
-  if (h && !lobby_place(*(const u16 *)(h + STAGE) & 0xff)) h = 0; /* a quest's: not shared */
+  if (h && !lobby_place(*(const u16 *)(h + UNIT_AREA) & 0xff)) h = 0; /* a quest's: not shared */
   self->in_village = h != 0;
   if (h) {
-    self->stage = (u8)*(const u16 *)(h + STAGE);
-    const float *at = (const float *)(h + 0x200);
+    self->stage = (u8)*(const u16 *)(h + UNIT_AREA);
+    const float *at = (const float *)(h + UNIT_POSITION);
     float dx = at[0] - last_x, dz = at[2] - last_z;
     float moved = root(dx * dx + dz * dz);
     if (moved > IDLE_BELOW) {
@@ -404,7 +397,7 @@ static void publish(u8 *table, u32 village) {
     last_x = at[0];
     last_z = at[2];
     self->sex = record(table, own)[SEX];
-    self->move = h[ACTION] == ACT_WALK ? MOVE_WALK : h[ACTION] == ACT_RUN ? MOVE_RUN : MOVE_IDLE;
+    self->move = h[UNIT_ACTION] == ACT_WALK ? MOVE_WALK : h[UNIT_ACTION] == ACT_RUN ? MOVE_RUN : MOVE_IDLE;
     self->x = at[0];
     self->y = at[1];
     self->z = at[2];
@@ -797,10 +790,8 @@ extern u8 *const rf_ghost_camera[];     /* the camera's global; its view matrix 
 extern u8 *const rf_ghost_layers[];     /* the draw layers' global */
 extern const u8 rf_ghost_layer_add[];   /* add(layers, layer, unit, position, always): queue a unit to draw */
 
-#define UNIT_SLOT 0x1e4 /* a unit's slot, a u8 */
 #define MODEL 0x190
 #define JOINT_AT 0x90
-#define JOINT_BYTES 0x250
 #define JOINTS 21
 #define VIEW 0xbc0
 #define LIST_BYTES 0x40000
@@ -1251,9 +1242,9 @@ static void queue_templates(void) {
   for (u32 t = 0; t < TEMPLATES; t++) {
     u8 *g = unit(t + 1);
     if (!templates[t].spawned || !g) continue;
-    if (rf_call8(rf_ghost_layer_add, (u32)*rf_ghost_layers, SEE_THROUGH_LAYER, (u32)g, (u32)(g + 0x200),
+    if (rf_call8(rf_ghost_layer_add, (u32)*rf_ghost_layers, SEE_THROUGH_LAYER, (u32)g, (u32)(g + UNIT_POSITION),
                  1, 0, 0, 0) == 1) {
-      *(u32 *)(g + FLAGS) |= QUEUED; /* as the game marks the hunters it queues */
+      *(u32 *)(g + UNIT_FLAGS) |= QUEUED; /* as the game marks the hunters it queues */
     }
   }
 }
@@ -1318,7 +1309,7 @@ static void crowd_frame(u8 *table, u8 *own) {
   else if (wanted) wanted--;
   u32 sex = record(table, own_slot)[SEX];
   float at[3];
-  out_of_view((const float *)(own + 0x200), at);
+  out_of_view((const float *)(own + UNIT_POSITION), at);
   for (u32 t = 0; t < TEMPLATES; t++) {
     struct template *tp = &templates[t];
     u32 p = t + 1;
@@ -1403,7 +1394,7 @@ static void pad(u8 *ctrl) {
   }
   was_village = 1;
   u8 *own = unit(*(u32 *)(table + OWN));
-  if (own && !lobby_place(*(const u16 *)(own + STAGE) & 0xff)) own = 0;
+  if (own && !lobby_place(*(const u16 *)(own + UNIT_AREA) & 0xff)) own = 0;
   if (!own) {
     /* Between places the game has taken every unit and record away, and queued despawns have nothing to act on. */
     if (my_stage != 0xffff) forget();
@@ -1411,7 +1402,7 @@ static void pad(u8 *ctrl) {
     settle = SETTLE;
     return;
   }
-  u32 stage = *(const u16 *)(own + STAGE) & 0xff;
+  u32 stage = *(const u16 *)(own + UNIT_AREA) & 0xff;
   if (stage != my_stage) {
     forget(); /* a new place: its units are not the old ones */
     my_stage = stage;
@@ -1455,7 +1446,7 @@ static void copy_tags(u8 *hud) {
   static const u8 colours[9] = {5, 6, 7, 7, 2, 2, 0x18, 0x18, 0x17};
   const u32 pick = table[TAG_COLOUR];
   const u8 colour = pick < 9 ? colours[pick] : 1;
-  const u8 pen = hud[TAG_PEN];
+  const u8 pen = hud[PRINTER_COLOUR];
   float in[4] __attribute__((aligned(16)));
   float out[4] __attribute__((aligned(16)));
   for (u32 i = 0; i < n; i++) {
@@ -1473,12 +1464,12 @@ static void copy_tags(u8 *hud) {
         out[1] >= TAG_TO_Y)
       continue; /* behind the camera, or off the screen */
     const s32 x = (s32)out[0] - length * 4, y = (s32)out[1];
-    hud[TAG_PEN] = 1;
+    hud[PRINTER_COLOUR] = 1;
     rf_call8(rf_ghost_print, (u32)hud, (u32)(x + 1), (u32)(y + 1), (u32)name, 0, 0, 0, 0);
-    hud[TAG_PEN] = colour;
+    hud[PRINTER_COLOUR] = colour;
     rf_call8(rf_ghost_print, (u32)hud, (u32)x, (u32)y, (u32)name, 0, 0, 0, 0);
   }
-  hud[TAG_PEN] = pen;
+  hud[PRINTER_COLOUR] = pen;
 }
 
 /* Hook 8: the copies get name tags, and the templates' tags aren't printed. */

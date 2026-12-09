@@ -98,26 +98,13 @@ __attribute__((weak)) extern const u8 rf_menu_confirm[];
 __attribute__((weak)) extern const u8 rf_menu_back[];
 
 /* The smithy's object (the town's +0x40). */
-#define SMITHY_OBJECT 0x40
-#define S_TASK 0x20   /* 2 while its menus run */
-#define S_STEP 0x21   /* the menus' step: 2 the second menu */
-#define S_SCREEN 0x23 /* 3 the decorations */
-#define S_MENU1 0x24  /* the first menu's cursor: 0 Weaponcraft */
-#define S_MENU2 0x25  /* the second's: 0 Create, 1 Improve */
 #define S_MESSAGE 0x08   /* where the menus' fields start */
-#define S_LIST 0x10      /* the list shown: 16 bytes a weapon */
-#define S_SLIDE 0x18     /* the windows' slide, in frames */
 #define S_SLOT 0x1c      /* the box slot Improve is on */
 #define S_PAGE 0x22      /* the info window's page */
 #define S_CLASS_ROW 0x26 /* Create's class list's cursor */
 #define S_NO 0x28        /* "make this?" is on No */
 #define S_VIEWER 0x2b    /* the viewer's state, two bytes */
-#define S_LIST_PAGE 0x32
-#define S_LIST_ROW 0x3c
-#define S_CURSOR 0x40 /* into the list */
-#define S_COUNT 0x48
 #define S_FLAGS 0x4c
-#define S_QUIET 0x50 /* no "box full" card */
 #define S_END 0x52   /* where they end */
 #define FLAG_MENU2 1 /* the second menu's, whose choice is the screens' title */
 #define FLAG_BOX 4 /* Improve's box */
@@ -145,14 +132,10 @@ __attribute__((weak)) extern const u8 rf_menu_back[];
 #define SFX_REFUSE 7
 
 /* The save: the equipment box (1,000 slots of 12 bytes: used, kind, u16 ID), the Item Box and the pouch. */
-#define EQUIPMENT 0x548
 #define EQUIPMENT_SLOTS 1000
 #define EQUIPMENT_BYTES 12
 #define EQUIPMENT_DECORATIONS 6 /* three u16 items */
-#define EQUIPPED_WEAPON 0x44c0 /* its slot */
-#define ITEM_BOX 0x3428
 #define ITEM_BOX_SLOTS 1000
-#define POUCH 0x43c8
 #define POUCH_SLOTS 24
 #define KIND_MELEE 5
 #define KIND_RANGED 6
@@ -303,14 +286,14 @@ static void count_slots(const u16 *slot, u32 n) {
 }
 static void count_items(void) {
   clear(tree.counts, sizeof tree.counts);
-  count_slots((const u16 *)(save + ITEM_BOX), ITEM_BOX_SLOTS);
-  count_slots((const u16 *)(save + POUCH), POUCH_SLOTS);
+  count_slots((const u16 *)(save + SAVE_ITEM_BOX), ITEM_BOX_SLOTS);
+  count_slots((const u16 *)(save + SAVE_POUCH), POUCH_SLOTS);
 }
 /* The weapons of the shown class's table in the box. */
 static void count_owned(void) {
   clear(tree.owned_bits, sizeof tree.owned_bits);
   const u32 kind = ranged ? KIND_RANGED : KIND_MELEE;
-  const u8 *slot = save + EQUIPMENT;
+  const u8 *slot = save + SAVE_EQUIPMENT;
   for (u32 k = 0; k < EQUIPMENT_SLOTS; k++, slot += EQUIPMENT_BYTES) {
     if (slot[0] && slot[1] == kind) set_bit(tree.owned_bits, *(const u16 *)(slot + 2));
   }
@@ -784,10 +767,10 @@ static u32 parent_of(u32 r) {
  */
 static s32 slot_of(u32 id) {
   const u32 kind = ranged ? KIND_RANGED : KIND_MELEE;
-  const u32 equipped = *(const u16 *)(save + EQUIPPED_WEAPON);
+  const u32 equipped = *(const u16 *)(save + SAVE_EQUIPPED);
   s32 found = -1;
   u32 best = 0;
-  const u8 *slot = save + EQUIPMENT;
+  const u8 *slot = save + SAVE_EQUIPMENT;
   for (u32 k = 0; k < EQUIPMENT_SLOTS; k++, slot += EQUIPMENT_BYTES) {
     if (!slot[0] || slot[1] != kind || *(const u16 *)(slot + 2) != id) continue;
     const u16 *set = (const u16 *)(slot + EQUIPMENT_DECORATIONS);
@@ -811,7 +794,7 @@ static const char *note; /* why × did nothing, until a button's pressed */
 /* Keeps the menus' fields, or puts them back: all but the task's state and the viewer's. */
 static void copy_menu(u8 *object, u32 put_back) {
   for (u32 k = S_MESSAGE; k < S_END; k++) {
-    if (k == S_TASK || k == S_VIEWER || k == S_VIEWER + 1) continue;
+    if (k == SMITHY_TASK || k == S_VIEWER || k == S_VIEWER + 1) continue;
     if (put_back) object[k] = menu[k - S_MESSAGE];
     else menu[k - S_MESSAGE] = object[k];
   }
@@ -821,15 +804,15 @@ static void step(const u8 *what, u8 *object) { call(what, (u32)object, 0, 0); }
 /* Puts the list's cursor on a weapon (of a create entry, if that's 0 or more); 0 if it can't be picked. */
 static u32 point_at(u8 *object, u32 id, s32 entry) {
   const u32 kind = ranged ? KIND_RANGED : KIND_MELEE;
-  const u8 *l = *(const u8 **)(object + S_LIST);
-  const s32 n = *(const s32 *)(object + S_COUNT);
+  const u8 *l = *(const u8 **)(object + SMITHY_LIST);
+  const s32 n = *(const s32 *)(object + SMITHY_COUNT);
   for (s32 k = 0; k < n; k++, l += L_BYTES) {
     if (*(const u16 *)(l + L_KIND) != kind || *(const u16 *)(l + L_ID) != id) continue;
     if (entry >= 0 && *(const u16 *)(l + L_ENTRY) != entry) continue;
     if (*(const s16 *)(l + L_GREY)) return 0;
-    *(s32 *)(object + S_CURSOR) = k;
-    *(s16 *)(object + S_LIST_ROW) = (s16)(k % LIST_ROWS);
-    *(s16 *)(object + S_LIST_PAGE) = (s16)(k / LIST_ROWS);
+    *(s32 *)(object + SMITHY_CURSOR) = k;
+    *(s16 *)(object + SMITHY_LIST_ROW) = (s16)(k % LIST_ROWS);
+    *(s16 *)(object + SMITHY_LIST_PAGE) = (s16)(k / LIST_ROWS);
     return 1;
   }
   return 0;
@@ -852,18 +835,18 @@ static u32 ask(u8 *object, u32 r, s32 way) {
   if (slot < 0) return 0;
   copy_menu(object, 0);
   u32 *flags = (u32 *)(object + S_FLAGS);
-  object[S_MENU2] = (u8)(improve | upgrade);
+  object[SMITHY_MENU2] = (u8)(improve | upgrade);
   object[S_CLASS_ROW] = (u8)class_row(is_shard(id) ? shown_type : type_of(id));
   object[S_PAGE] = object[S_NO] = 0;
-  object[S_QUIET] = 1;
+  object[SMITHY_QUIET] = 1;
   *(s32 *)(object + S_SLOT) = slot;
-  *(s32 *)(object + S_CURSOR) = 0;
-  *(s16 *)(object + S_LIST_PAGE) = 0;
+  *(s32 *)(object + SMITHY_CURSOR) = 0;
+  *(s16 *)(object + SMITHY_LIST_PAGE) = 0;
   /* FLAG_MENU2 stays on: the title is Create or Improve Weapon. */
   *flags &= ~(u32)FLAG_SKILLS;
   step(rf_tree_list, object);
   step(rf_tree_viewer, object);
-  *(u32 *)(object + S_SLIDE) = 6;
+  *(u32 *)(object + SMITHY_SLIDE) = 6;
   if (improve || upgrade) {
     /* The list is the box, its cursor on the slot; then what its weapon improves into. */
     step(rf_tree_choose, object);
@@ -872,7 +855,7 @@ static u32 ask(u8 *object, u32 r, s32 way) {
   }
   if (upgrade) {
     /* What × on the bowgun in Improve's box shows: its own list of upgrades. */
-    object[S_STEP] = STEP_TARGETS;
+    object[SMITHY_STEP] = STEP_TARGETS;
     making = upgrading = 1;
     return 1;
   }
@@ -883,7 +866,7 @@ static u32 ask(u8 *object, u32 r, s32 way) {
   step(improve ? rf_tree_target : rf_tree_choose, object);
   *flags |= FLAG_ASKING;
   object[S_NO] = 0;
-  object[S_STEP] = STEP_ASK;
+  object[SMITHY_STEP] = STEP_ASK;
   making = 1;
   return 1;
 }
@@ -990,7 +973,7 @@ static void close_tree(u8 *object) {
   if (rf_weapon_temper) return;
   step(rf_tree_first, object);
   *(u32 *)(object + S_FLAGS) &= ~(u32)FLAG_MENU2;
-  object[S_STEP] = STEP_MENU1;
+  object[SMITHY_STEP] = STEP_MENU1;
 }
 
 static void press(u8 *object, u32 b) {
@@ -1127,9 +1110,6 @@ typedef struct {
  * code-reading print, its first colour set on the printer (a leading code
  * would cost an empty run of the printer's 128 a layer a frame).
  */
-#define PRINTER_GLYPH_W 0x12c
-#define PRINTER_GLYPH_H 0x12d
-#define PRINTER_COLOUR 0x12e
 #define GLYPH 14
 #define ADVANCE 7 /* a column of the 14-point font */
 #define SMALL 12
@@ -1351,7 +1331,6 @@ static void draw_list(void) {
   }
 }
 
-#define HUD_HUNTER 0x530 /* the hunter the HUD shows */
 static void put_colour(u32 n) {
   put("~C");
   if (n < 10) put("0");
@@ -1599,9 +1578,7 @@ static void draw_help(void) {
  * draws, and under the game's cards ("Equipment sent to the Item Box"), which
  * are on the top one.
  */
-#define HUD_LAYER 0x534 /* the layer the HUD draws into: 9 to 14, drawn in order */
 #define TREE_LAYER 13
-#define PRINTER_LAYER 0x12f /* 0 to 5: the HUD's layers 9 to 14 */
 #define TREE_TEXT_LAYER 4
 
 static void draw_windows(void) {
@@ -1631,17 +1608,17 @@ static void draw_tree(void) {
 
 /* Where the second menu of Weaponcraft would be: the tree's place. */
 static u32 weaponcraft(const u8 *object) {
-  return object[S_TASK] == TASK_RUNNING && object[S_SCREEN] != SCREEN_DECORATIONS &&
-         object[S_STEP] == STEP_MENU2 && object[S_MENU1] == 0;
+  return object[SMITHY_TASK] == TASK_RUNNING && object[SMITHY_SCREEN] != SCREEN_DECORATIONS &&
+         object[SMITHY_STEP] == STEP_MENU2 && object[SMITHY_MENU1] == 0;
 }
 
 /* The smithy's steps, making a weapon, have gone back to a list (or an upgrade, to the box or the menu). */
 static u32 back_at_list(const u8 *object) {
   if (upgrading) {
-    return object[S_TASK] == TASK_RUNNING && (object[S_STEP] == STEP_LIST || object[S_STEP] == STEP_MENU2);
+    return object[SMITHY_TASK] == TASK_RUNNING && (object[SMITHY_STEP] == STEP_LIST || object[SMITHY_STEP] == STEP_MENU2);
   }
-  return object[S_TASK] == TASK_RUNNING &&
-         (object[S_STEP] == STEP_LIST || object[S_STEP] == STEP_TARGETS);
+  return object[SMITHY_TASK] == TASK_RUNNING &&
+         (object[SMITHY_STEP] == STEP_LIST || object[SMITHY_STEP] == STEP_TARGETS);
 }
 
 static void hook(u8 *arg) {
@@ -1663,13 +1640,13 @@ static void hook(u8 *arg) {
     return;
   }
   if (m->game != rf_tree_smithy) return;
-  town = object - SMITHY_OBJECT;
+  town = object - TOWN_SMITHY;
   m->handled = 1;
   m->result = 0;
   if (open && making) {
     /* The smithy's own steps, until they'd go back to a list. */
     m->result = (s32)call(m->game, m->args[0], 0, 0);
-    if (object[S_TASK] != TASK_RUNNING) {
+    if (object[SMITHY_TASK] != TASK_RUNNING) {
       open = making = upgrading = 0;
     } else if (back_at_list(object)) {
       made(object);
@@ -1678,7 +1655,7 @@ static void hook(u8 *arg) {
     return;
   }
   /* Weaponcraft kept its menu (weapon-rite.c): its Create and Improve open the tree. */
-  if (!open && rf_weapon_temper && weaponcraft(object) && object[S_MENU2] < 2 &&
+  if (!open && rf_weapon_temper && weaponcraft(object) && object[SMITHY_MENU2] < 2 &&
       buttons() & confirm_button()) {
     sound(SFX_CONFIRM);
     open_tree();

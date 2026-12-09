@@ -27,8 +27,6 @@ extern u8 *const rf_chart_stage_manager[]; /* the global holding the stage manag
 /* game_sub's stage-list table, at the map's pointer: {count, u16 *stages} per map. */
 extern const u8 rf_chart_stage_lists[];
 
-#define STAGE_MAP 0x284    /* the stage manager's quest map ID */
-#define HUNTER_STAGE 0x29a /* the hunter's current stage ID */
 #define MAPS 64            /* the stage list's entries; the game's map IDs are below 32 */
 
 /* The seven charted areas, in CT_AREA_* order: their day and night map IDs. */
@@ -76,7 +74,7 @@ static int charts_call(struct rf_menu *m, u32 site) {
           m->handled = 1;
         }
       } else if (chart_room(p) && m->args[1]) {
-        const u16 stage = *(u16 *)((u8 *)m->args[1] + HUNTER_STAGE);
+        const u16 stage = *(u16 *)((u8 *)m->args[1] + UNIT_AREA);
         if (stage == map_camp(map)) {
           m->result = 1;
           m->handled = 1;

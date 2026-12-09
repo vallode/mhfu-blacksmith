@@ -53,21 +53,10 @@ extern u8 *const rf_smithy_sound_object[];  /* the global holding its object */
 #define BOX_STATE_HOUSE 0x17 /* the town's states the box's case sets: the house's, and the farm's */
 #define BOX_STATE_FARM 0x19
 #define H_POINT 0x554 /* the hunter's interaction point */
-#define H_PLAYER 0x1e6
-#define H_STAGE 0x29a
-#define H_X 0x200 /* f32: its position */
-#define H_Z 0x208
 #define HALL_STAGE 0x55
 #define POINT_BOX 7 /* a point's type: the Item Box's */
-#define SMITHY_OBJECT 0x40 /* from the town */
-#define SAVE_HUNTER 0x28   /* u8: the local hunter's index */
-#define HUNTER_TARGET 0x2f4
 #define SFX_CURSOR 1
 #define SOUND_MOVE 9 /* the Item Box menu's cursor sound */
-
-/* The smithy's object. */
-#define S_TASK 0x20 /* 0 start, 1 greeting, 2 running, 3 farewell, 4 exit */
-#define S_STEP 0x21 /* the running task's screen: 0 builds the first menu, 1 runs it, 2 the second */
 
 /*
  * The crate's place: by the table's near end, a little towards the camera
@@ -104,28 +93,28 @@ static void sound(u32 id) {
 
 /* The box's press: the smithy's task at its start, the town in its state. */
 static void open_smithy(u8 *town) {
-  u8 *object = town + SMITHY_OBJECT;
+  u8 *object = town + TOWN_SMITHY;
   set_target();
-  object[S_TASK] = 0;
-  object[S_STEP] = 0;
+  object[SMITHY_TASK] = 0;
+  object[SMITHY_STEP] = 0;
   *(s32 *)town = SMITHY_STATE;
   mode = 1;
 }
 
 static void smithy_frame(u8 *town) {
-  u8 *object = town + SMITHY_OBJECT;
+  u8 *object = town + TOWN_SMITHY;
   if (*(s32 *)town != SMITHY_STATE) {
     /* Done: the game's own exit has run. */
     mode = 0;
     return;
   }
-  if (object[S_TASK] == 1) {
+  if (object[SMITHY_TASK] == 1) {
     /* The greeting waits for a message and a button: on to the running task. */
-    object[S_TASK] = 2;
-    object[S_STEP] = 0;
-  } else if (object[S_TASK] == 3) {
+    object[SMITHY_TASK] = 2;
+    object[SMITHY_STEP] = 0;
+  } else if (object[SMITHY_TASK] == 3) {
     /* The farewell is a message too: on to the exit. */
-    object[S_TASK] = 4;
+    object[SMITHY_TASK] = 4;
   }
 }
 
@@ -135,9 +124,9 @@ static void search(struct rf_menu *call) {
   call->result = (s32)rf_call8(call->game, (u32)h, 0, 0, 0, 0, 0, 0, 0);
   call->handled = 1;
   u8 *save = *rf_smithy_save;
-  if (!h || !save || *(u32 *)(h + H_POINT) || *(u16 *)(h + H_PLAYER) != save[SAVE_HUNTER]) return;
-  if (*(u16 *)(h + H_STAGE) != HALL_STAGE) return;
-  const float dx = *(float *)(h + H_X) - CRATE_X, dz = *(float *)(h + H_Z) - CRATE_Z;
+  if (!h || !save || *(u32 *)(h + H_POINT) || *(u16 *)(h + HUNTER_INDEX) != save[SAVE_HUNTER]) return;
+  if (*(u16 *)(h + UNIT_AREA) != HALL_STAGE) return;
+  const float dx = *(float *)(h + UNIT_X) - CRATE_X, dz = *(float *)(h + UNIT_Z) - CRATE_Z;
   if (dx * dx + dz * dz > CRATE_REACH * CRATE_REACH) return;
   *(u32 *)(h + H_POINT) = (u32)point;
 }

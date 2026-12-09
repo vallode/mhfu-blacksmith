@@ -61,14 +61,10 @@ extern const u8 rf_print[]; /* print(printer, x, y, format, ...) */
 #define STEP 0x39 /* 0 when the row opens: the game clears it */
 #define ROW 6     /* the new row's: after Sell Item */
 /* The HUD's help bar under the box (bit 2), which the game shows for an open row. */
-#define HELP 0x5e8
 #define HELP_BAR 4
 
 /* The save: the Item Box (1000 slots) and the pouch, each slot a u16 item and s16 amount. */
-#define BOX 0x3428
 #define BOX_SLOTS 1000
-#define POUCH 0x43c8
-#define SAVE_HUNTER 0x28 /* u8: the hunter's index, for the item bar */
 #define ITEM_ROW 24
 #define ITEM_IDS 1280 /* the item table's 1261 IDs, rounded up */
 /* From the stack limit in an item's row: its icon's shape and colour. */
@@ -116,8 +112,8 @@ static u16 keyboard_title[24]; /* UCS-2, as the keyboard reads and writes */
 static u16 keyboard_text[NAME_CHARS + 1];
 static u16 keyboard_out[NAME_CHARS + 1];
 
-static slot_t *box_slots(void) { return (slot_t *)(save + BOX); }
-static slot_t *pouch(void) { return (slot_t *)(save + POUCH); }
+static slot_t *box_slots(void) { return (slot_t *)(save + SAVE_ITEM_BOX); }
+static slot_t *pouch(void) { return (slot_t *)(save + SAVE_POUCH); }
 static u16 *set_items(u32 set) { return rf_save_data()->item_set_items[set]; }
 static u8 *set_amounts(u32 set) { return rf_save_data()->item_set_amounts[set]; }
 static char *set_name(u32 set) { return rf_save_data()->item_set_names[set]; }
@@ -473,7 +469,7 @@ static void check(void) {
 /* A frame of the open row: the buttons pressed; what the menu gets back. */
 static u32 run(u8 *q, u32 b) {
   u8 *hud = *rf_town_hud;
-  if (hud) *(u32 *)(hud + HELP) &= ~(u32)HELP_BAR; /* the help is ours */
+  if (hud) *(u32 *)(hud + HUD_HELP) &= ~(u32)HELP_BAR; /* the help is ours */
   if (!q[STEP]) {
     q[STEP] = 1;
     view = LIST;

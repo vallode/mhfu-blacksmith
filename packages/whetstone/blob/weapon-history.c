@@ -25,10 +25,6 @@ extern const u8 rf_history_large0[], rf_history_large1[], rf_history_large2[];
 extern const u8 rf_boon_weapons[];
 extern const u8 rf_boon_melee[]; /* how many of them are Blademasters' */
 
-#define EQUIPPED_WEAPON 0x44c0
-#define QUEST_SLAIN 0x29c /* u16 per emID */
-#define QUEST_CAPTURED 0x350
-#define QUEST_FILE 0x50
 #define FILE_RANK 0x44 /* u8: 2 High Rank, 5 G, else Low */
 #define FILE_ID 0x64   /* u16 */
 
@@ -38,7 +34,7 @@ static u8 *save;
 static u8 gone[RECORDS];
 
 static weapon_history *data(void) { return (weapon_history *)(save + HISTORY); }
-static u8 *box_slot(u32 slot) { return save + BOX + slot * SLOT_BYTES; }
+static u8 *box_slot(u32 slot) { return save + SAVE_EQUIPMENT + slot * SLOT_BYTES; }
 
 static void clear(void *at, u32 bytes) {
   volatile u8 *b = at;
@@ -102,7 +98,7 @@ static void rewards(u8 *quest) {
     hunted += slain[em] + captured[em];
     caught += captured[em];
   }
-  const u32 slot = *(const u16 *)(save + EQUIPPED_WEAPON);
+  const u32 slot = *(const u16 *)(save + SAVE_EQUIPPED);
   if (!hunted || slot >= SLOTS) return;
   const u8 *piece = box_slot(slot);
   if (!piece[0] || piece[1] < WEAPON_TYPES) return;

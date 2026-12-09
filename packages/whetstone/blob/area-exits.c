@@ -53,15 +53,11 @@ extern const u8 rf_exits_mode[];
 #define FLAT 0.3f            /* the least of a floor's normal that points up */
 #define MAX_TRIANGLES 512    /* a cell's, at most */
 
-#define HUD_HUNTER 0x530
-#define HUNTER_AREA 0x29a
 
 /* The scene, as silhouette.c has it. */
-#define SCENE_BUCKETS 0x1bc
 #define SOLID 5
 #define BUCKETS 32
 #define MAX_OBJECTS 256
-#define VIEW 0xb80 /* the renderer's view matrix, 4 × 4, row vectors */
 
 /* GE commands: the number in the top byte. */
 #define VADDR 0x01000000
@@ -449,7 +445,7 @@ static u32 *strip(u32 *out, u32 first, u32 count) {
 
 /* Our object's draw, called by the game with the object in $a0, which it takes none of. */
 static void draw_glow(void) {
-  const float *view = (const float *)(*rf_exits_camera + VIEW);
+  const float *view = (const float *)(*rf_exits_camera + CAMERA_VIEW);
   ticks++;
   light();
   u32 *out = *rf_exits_list;
@@ -510,9 +506,9 @@ static void scene(u8 *arg) {
   if (!hunter) return;
   struct node **buckets = *(struct node ***)(m->args[0] + SCENE_BUCKETS + SOLID * 4);
   if (!buckets) return;
-  hunter_x = *(const float *)(hunter + 0x200);
-  hunter_z = *(const float *)(hunter + 0x208);
-  lay(*(const u16 *)(hunter + HUNTER_AREA));
+  hunter_x = *(const float *)(hunter + UNIT_X);
+  hunter_z = *(const float *)(hunter + UNIT_Z);
+  lay(*(const u16 *)(hunter + UNIT_AREA));
   if (!run_count) return;
   struct node **tail = &buckets[BUCKETS - 1];
   for (u32 k = 0; *tail; k++) {

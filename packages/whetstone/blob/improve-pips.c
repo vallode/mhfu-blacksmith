@@ -50,7 +50,6 @@ extern const u8 rf_fill[];        /* fill(hud, x, y, w, h, r, g, b, alpha) */
 #define WEAPONS 0x400
 #define OTHER_LIST 0x100 /* a list that isn't the box's pages */
 
-#define BOX 0x548
 #define SLOT_BYTES 12
 #define MELEE 5
 #define RANGED 6
@@ -120,7 +119,7 @@ static void pips(u32 cursor, u32 layout) {
   live = 2;
   u8 *hud = *rf_pip_hud;
   const s16 *l = (const s16 *)(rf_pip_layouts + layout * LAYOUT_BYTES);
-  const u8 *slot = save + BOX + first * SLOT_BYTES;
+  const u8 *slot = save + SAVE_EQUIPMENT + first * SLOT_BYTES;
   for (u32 k = 0; k < CELLS; k++, slot += SLOT_BYTES) {
     const u32 type = slot[0] ? slot[1] : 0xff;
     const u32 id = *(const u16 *)(slot + 2);

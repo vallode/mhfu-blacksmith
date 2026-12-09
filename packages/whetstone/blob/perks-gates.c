@@ -31,10 +31,7 @@ extern const u8 rf_gates_cleared[]; /* quest_cleared(save, id): 1 when quest `id
 extern const u8 rf_perks_gates[];   /* 1 when this track found the game's code, else 0 */
 
 /* The save's lifetime hunt counts, and its Item Box and equipped armour. */
-#define GATE_SAVE_CAPTURED 0x44cc
-#define GATE_SAVE_SLAIN 0x46e8
 #define GATE_MONSTERS 90
-#define GATE_SAVE_BOX 0x3428
 #define GATE_BOX_SLOTS 1000
 #define GATE_SAVE_ARMOR 0x4cc
 #define GATE_ARMOR_SLOTS 5
@@ -89,8 +86,8 @@ static u32 hunt_count(u32 what) {
   for (u32 k = 0; k < HUNT_SPECIES; k++) {
     const u32 id = row[k];
     if (!id) continue;
-    n += *(const u16 *)(save + GATE_SAVE_CAPTURED + id * 2);
-    n += *(const u16 *)(save + GATE_SAVE_SLAIN + id * 2);
+    n += *(const u16 *)(save + SAVE_CAPTURED + id * 2);
+    n += *(const u16 *)(save + SAVE_SLAIN + id * 2);
   }
   return n;
 }
@@ -98,7 +95,7 @@ static u32 hunt_count(u32 what) {
 /* Every species' captures. */
 static u32 captured_all(void) {
   u32 n = 0;
-  for (u32 id = 0; id < GATE_MONSTERS; id++) n += *(const u16 *)(save + GATE_SAVE_CAPTURED + id * 2);
+  for (u32 id = 0; id < GATE_MONSTERS; id++) n += *(const u16 *)(save + SAVE_CAPTURED + id * 2);
   return n;
 }
 
@@ -107,7 +104,7 @@ static u32 deposit_count(u32 item) {
   if (!gate_on()) return 0;
   u32 n = 0;
   for (u32 k = 0; k < GATE_BOX_SLOTS; k++) {
-    const u16 *slot = (const u16 *)(save + GATE_SAVE_BOX + k * 4);
+    const u16 *slot = (const u16 *)(save + SAVE_ITEM_BOX + k * 4);
     if (slot[0] == item) n += slot[1];
   }
   return n;
@@ -116,7 +113,7 @@ static u32 deposit_count(u32 item) {
 /* Takes `amount` of `item` from the Item Box, emptying slots it uses up. */
 static void deposit_pay(u32 item, u32 amount) {
   for (u32 k = 0; k < GATE_BOX_SLOTS && amount; k++) {
-    u16 *slot = (u16 *)(save + GATE_SAVE_BOX + k * 4);
+    u16 *slot = (u16 *)(save + SAVE_ITEM_BOX + k * 4);
     if (slot[0] != item) continue;
     const u32 take = slot[1] < amount ? slot[1] : amount;
     slot[1] = (u16)(slot[1] - take);

@@ -73,9 +73,7 @@ extern const u8 rf_add_to_box[];       /* add_to_box(save, item, amount, slot): 
 static const struct {
   u16 open, state, cursor;
 } menus[2] = {{0x52d, 0x57c, 0x57d}, {0x111d, 0x1118, 0x111c}};
-#define HUD_LAYER 0x534
 #define TOP_LAYER 14
-#define PRINTER_LAYER 0x12f
 #define TOP_TEXT_LAYER 5
 
 /*

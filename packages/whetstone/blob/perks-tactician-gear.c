@@ -44,7 +44,6 @@ extern u8 *const rf_perks_tactician_gear_bomb_manager[]; /* the global holding t
 extern u8 *const rf_perks_tactician_gear_camera[];       /* the renderer, whose subject is the hunter */
 
 /* The hunter's tool in use. */
-#define HUNTER_TOOL 0x694
 /* The traps the game can set (data/strings/en.json): Pitfall, Shock, and the
  * two supply variants. */
 #define PITFALL 78
@@ -83,7 +82,6 @@ extern u8 *const rf_perks_tactician_gear_camera[];       /* the renderer, whose 
 #define BARREL_FIRST 84
 #define BARREL_LAST 87
 /* The renderer's followed entity: the hunter. */
-#define CAMERA_HUNTER 0xa84
 /* The raw SceCtrlData's buttons, and SELECT. */
 #define CTRL_BUTTONS 4
 #define B_SELECT 0x0001
@@ -184,7 +182,7 @@ static u32 tactician_gear_bombs(int fire) {
   u8 *camera = *rf_perks_tactician_gear_camera;
   u8 *manager = *rf_perks_tactician_gear_bomb_manager;
   if (!tactician_gear_ram(camera) || !tactician_gear_ram(manager)) return 0;
-  u8 *hunter = *(u8 **)(camera + CAMERA_HUNTER);
+  u8 *hunter = *(u8 **)(camera + CAMERA_SUBJECT);
   if (!tactician_gear_ram(hunter)) return 0;
   u32 count = 0;
   u8 *obj = *(u8 **)(manager + BOMB_LIST);

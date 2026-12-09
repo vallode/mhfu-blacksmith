@@ -39,8 +39,6 @@ static u32 mode(void) {
 }
 
 /* Monsters. */
-#define HP 0x2e4
-#define DEFENSE 0x384 /* float: the part damage's multiplier */
 /* The attack record: element flags, and the hit's quality. */
 #define ATTACK_ELEMENT 0x28 /* u16 */
 #define ATTACK_CRIT 0x2b    /* u8: affinity's roll */
@@ -53,13 +51,6 @@ static u32 mode(void) {
 #define E_DRAGON 0x100
 #define ZONE_SHOT 3
 /* The HUD object (the hooks' argument) and the printer. */
-#define HUD_HUNTER 0x530
-#define Q_TIME 0x1230 /* s32 ticks left, counting down */
-#define GLYPH_W 0x12c
-#define GLYPH_H 0x12d
-#define COLOUR 0x12e /* the ~C code's number */
-#define LAYER 0x12f /* 0 to 5: the HUD's layers 9 to 14 */
-#define LINE_H 0x15f
 
 #define SCREEN_W 480
 #define SCREEN_H 272
@@ -226,14 +217,14 @@ static void hit(u8 *arg) {
   const struct rf_hit *h = (const struct rf_hit *)arg;
   u8 *m = h->monster;
   const u32 shown = mode();
-  if (shown == MODE_OFF || !hud || !m || h->damage <= 0 || *(s16 *)(m + HP) <= 0) return;
+  if (shown == MODE_OFF || !hud || !m || h->damage <= 0 || *(s16 *)(m + UNIT_HP) <= 0) return;
   if (!h->hunter || h->hunter != *(u8 **)(hud + HUD_HUNTER)) return; /* only the hunter's own */
   if (!h->attack || !h->hitbox || !h->zone) return;
   const u32 joint = *(u16 *)(h->hitbox + RF_HITBOX_JOINT);
-  const u32 defense = *(u32 *)(m + DEFENSE);
+  const u32 defense = *(u32 *)(m + MONSTER_DEFENSE);
   const u32 quality = h->attack[RF_ATTACK_QUALITY];
   /* Only Gunner shots (not Blademaster bounces or fixed-damage shells/bombs) use ZONE_SHOT. */
-  const u32 melee = h->hunter[0x4e9] == 5;
+  const u32 melee = h->hunter[HUNTER_WEAPON_KIND] == 5;
   const u32 fixed = h->attack[0x1f] == 0x0b;
   const u32 weak = !fixed && (quality >= 2 || (quality == 0 && !melee && h->zone[ZONE_SHOT] >= 45));
   const u32 roll = h->attack[ATTACK_CRIT];
@@ -278,7 +269,7 @@ static void frame(u8 *q) {
     hud = 0;
     return;
   }
-  s32 time = *(s32 *)(q + Q_TIME);
+  s32 time = *(s32 *)(q + HUD_QUEST + QUEST_TIME);
   if (quest_over || hud != q || time > last_time) clear(); /* a new quest */
   quest_over = 0;
   hud = q;
@@ -319,7 +310,7 @@ static const char percent_s[] = "%s";
 
 /* In the printer's colour, not a leading ~C code, which would cost an empty run (see SPARKING). */
 static void print_at(u8 *printer, s32 x, s32 y, u32 colour, const char *text) {
-  printer[COLOUR] = codes[colour];
+  printer[PRINTER_COLOUR] = codes[colour];
   rf_call8(rf_print, (u32)printer, (u32)x, (u32)y, (u32)percent_s, (u32)text, 0, 0, 0);
 }
 
@@ -331,8 +322,8 @@ static void print_at(u8 *printer, s32 x, s32 y, u32 colour, const char *text) {
 static void print(u8 *printer, s32 x, s32 y, u32 size, u32 colour, const char *text, u32 n) {
   if (size < 4) return;
   const u32 w = size + size / 8;
-  printer[GLYPH_W] = (u8)w;
-  printer[GLYPH_H] = printer[LINE_H] = (u8)size;
+  printer[PRINTER_GLYPH_W] = (u8)w;
+  printer[PRINTER_GLYPH_H] = printer[PRINTER_LINE_H] = (u8)size;
   x -= (s32)(n * w / 4);
   y -= (s32)size / 2;
   if (!rf_ratio_out && (x < 0 || y < 0)) return;
@@ -351,8 +342,8 @@ static void draw_sparks(u8 *printer, s32 x, s32 y, u32 size, u32 n, u32 age, u32
   const s32 out = (s32)(age + 2) * 3, half_w = (s32)(n * size) / 4, half_h = (s32)size / 2;
   const u32 colour = (age & 1) && strobes() ? WHITE : FLASH;
   const u32 spark_size = 12 - age, w = spark_size + spark_size / 8;
-  printer[GLYPH_W] = (u8)w;
-  printer[GLYPH_H] = printer[LINE_H] = (u8)spark_size;
+  printer[PRINTER_GLYPH_W] = (u8)w;
+  printer[PRINTER_GLYPH_H] = printer[PRINTER_LINE_H] = (u8)spark_size;
   for (u32 k = 0; k < sparks; k++) {
     const s32 sx = spark_dir[k][0], sy = spark_dir[k][1];
     const s32 at_x = x + (sx < 0 ? -half_w : sx ? half_w : 0) + sx * out / 3 - (s32)w / 4;
@@ -415,21 +406,21 @@ static void draw(u8 *q) {
   }
   u8 *printer = *rf_printer;
   if (!printer) return;
-  const u8 w = printer[GLYPH_W], h = printer[GLYPH_H], lh = printer[LINE_H],
-           layer = printer[LAYER], colour = printer[COLOUR];
+  const u8 w = printer[PRINTER_GLYPH_W], h = printer[PRINTER_GLYPH_H], lh = printer[PRINTER_LINE_H],
+           layer = printer[PRINTER_LAYER], colour = printer[PRINTER_COLOUR];
   if (rf_ratio_full) rf_ratio_full(); /* over the world, not in the panel */
-  printer[LAYER] = 0; /* under the rest of the HUD */
+  printer[PRINTER_LAYER] = 0; /* under the rest of the HUD */
   for (u32 k = 0; k < POPS; k++) {
     if (pops[k].live) draw_pop(printer, &pops[k]);
   }
-  printer[GLYPH_W] = w;
-  printer[GLYPH_H] = h;
-  printer[LINE_H] = lh;
-  printer[LAYER] = layer;
-  printer[COLOUR] = colour;
+  printer[PRINTER_GLYPH_W] = w;
+  printer[PRINTER_GLYPH_H] = h;
+  printer[PRINTER_LINE_H] = lh;
+  printer[PRINTER_LAYER] = layer;
+  printer[PRINTER_COLOUR] = colour;
   if (rf_ratio_middle_done) rf_ratio_middle_done();
   /*
-   * During Quest Clear, Q_TIME stops while the HUD still draws (unlike pause,
+   * During Quest Clear, QUEST_TIME stops while the HUD still draws (unlike pause,
    * which skips hook 1). Wait 4 consecutive frozen frames (past any 60fps
    * half-frame cadence) before advancing pops so killing-blow numbers animate
    * and fade out instead of freezing for 60 seconds.

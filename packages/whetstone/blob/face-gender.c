@@ -73,7 +73,6 @@ extern const u8 rf_box[]; /* box(hud, list, title, cursor, alpha, names) */
 #define RUN_DONE 3
 
 /* The save's character: its sex (0 male, 1 female), voice and face, and the equipment box. */
-#define CHARACTER 0x4a0
 #define SEX 0x13
 #define VOICE 0x14
 #define FACE 0x16
@@ -107,7 +106,7 @@ static u32 dropped; /* armor pieces the change of gender leaves off */
 static u32 original; /* the face the hunter had when Change Face opened (or was last confirmed) */
 static u32 shown;    /* the face the hunter is wearing now: the cursor's, once the rebuild is queued */
 
-static u8 *character(void) { return save + CHARACTER; }
+static u8 *character(void) { return save + SAVE_FILE; }
 
 /* The open row's: the save byte it changes and how many choices it has. */
 static u32 field(const u8 *q) {

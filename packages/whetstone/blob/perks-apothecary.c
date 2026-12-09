@@ -117,20 +117,13 @@ static u32 ap_stage(u32 item) {
 }
 
 /* The hunter's fields. */
-#define AP_GROUP 0x298
-#define AP_ACTION 0x299
 #define AP_FLEX 0x75
-#define AP_ITEM 0x694       /* u16: the item in use */
 #define AP_FLEX_TIMER 0x3f4 /* cleared by the flex before it ends */
 #define AP_PRESSED 0x484    /* u32: the buttons pressed this frame */
 #define AP_CROSS 0x4000
 #define AP_RUN 0x49e        /* u16: the run held, by the × branch's reckoning */
 #define AP_RUN_HELD 0x55
-#define AP_STAMINA 0x55a    /* s16 */
 #define AP_ROLL_STAMINA 75
-#define AP_HP 0x2e4         /* s16 */
-#define AP_RED 0x41c        /* s16: the red bar, which a heal raises with the health */
-#define AP_MAX 0x41e        /* s16: the most health */
 /* The flex's rates: the game's, without and with Quick Eating, and half as fast again. */
 #define AP_RATE 0x40000000       /* 2.0f */
 #define AP_RATE_EATING 0x4059999a /* 3.4f */
@@ -191,10 +184,10 @@ static int apothecary_progress(const gate_t *g, u32 *out) {
 static void ap_effect(struct rf_menu *m) {
   u8 *h = (u8 *)m->args[0];
   const u32 *a = m->args;
-  const int flex = h[AP_GROUP] == 0 && h[AP_ACTION] == AP_FLEX;
-  const u32 item = *(const u16 *)(h + AP_ITEM);
+  const int flex = h[UNIT_ACTION_GROUP] == 0 && h[UNIT_ACTION] == AP_FLEX;
+  const u32 item = *(const u16 *)(h + HUNTER_TOOL);
   const u32 stage = flex ? ap_stage(item) : 0;
-  s16 *hp = (s16 *)(h + AP_HP), *red = (s16 *)(h + AP_RED);
+  s16 *hp = (s16 *)(h + UNIT_HP), *red = (s16 *)(h + UNIT_HP_RED);
   const s16 hp0 = *hp, red0 = *red;
   m->result = (s32)rf_forward(m, a[0], a[1], a[2], a[3]);
   m->handled = 1;
@@ -220,12 +213,12 @@ static void ap_rate(struct rf_menu *m) {
   m->result = skill;
   if (!ap_code_is(ap_blob_code)) return;
   const int eating = (skill & 0xff) == 1;
-  const u32 stage = h[AP_GROUP] == 0 && h[AP_ACTION] == AP_FLEX ? ap_stage(*(const u16 *)(h + AP_ITEM)) : 0;
+  const u32 stage = h[UNIT_ACTION_GROUP] == 0 && h[UNIT_ACTION] == AP_FLEX ? ap_stage(*(const u16 *)(h + HUNTER_TOOL)) : 0;
   m->result = (s32)(stage ? (eating ? AP_RATE_QUICK_EATING : AP_RATE_QUICK)
                           : (eating ? AP_RATE_EATING : AP_RATE));
   if (stage < 2 || !(*(const u32 *)(h + AP_PRESSED) & AP_CROSS)) return;
   if (*(const u16 *)(h + AP_RUN) >= AP_RUN_HELD) {
-    if (*(const s16 *)(h + AP_STAMINA) < AP_ROLL_STAMINA) return;
+    if (*(const s16 *)(h + HUNTER_STAMINA) < AP_ROLL_STAMINA) return;
     rf_call8(rf_perks_apothecary_state, (u32)h, 0, 0x1c, 4, 0, 0, 0, 0);
   } else {
     rf_call8(rf_perks_apothecary_state, (u32)h, 0, 8, 0, 0, 0, 0, 0);
@@ -261,8 +254,8 @@ static void apothecary_frame(u8 *hud) {
     ap_drip = 0;
     return;
   }
-  s16 *hp = (s16 *)(h + AP_HP), *red = (s16 *)(h + AP_RED);
-  const s16 max = *(const s16 *)(h + AP_MAX);
+  s16 *hp = (s16 *)(h + UNIT_HP), *red = (s16 *)(h + UNIT_HP_RED);
+  const s16 max = *(const s16 *)(h + UNIT_HP_MAX);
   if (*hp <= 0 || *hp >= max) { /* fainted, or full */
     ap_drip = 0;
     return;
