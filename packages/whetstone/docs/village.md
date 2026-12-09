@@ -406,7 +406,10 @@ after saving in bed or finishing a quest and returning to town, with zero
   snow and only near it. Its strength fades to nothing as the next source
   comes within 320 units as near, so the one that leaves when the nearest
   three change is dark already. The House has only its hearth and its
-  candles, on lights 0 and 1.
+  candles, on lights 0 and 1. A hunter in bed is across the room from
+  both, so there light 2 points down as a soft light from above, and the
+  ambient is warmer than the moon alone would leave it
+  (`apply_house_night_lighting`).
 - Each source burns at its own level a frame (`flame_level`), from smooth
   noise: the campfire and the hearth dance, and now and then a gust
   flattens them for a moment; the forge glows up and down like bellows;
