@@ -75,12 +75,21 @@ While iterating, run only the affected package's checks:
 `pnpm typecheck`, `pnpm test` and `pnpm format:check` are all-or-nothing;
 `pnpm test` alone takes about 45 seconds, mostly randomfu's property tests.
 Save the full set for before a PR; CI (`.github/workflows/ci.yml`) runs it
-on every PR, with a check that the blob objects match their C. A refactor of
-Whetstone or randomfu also runs `pnpm check:discs`, which requires the same
-discs as main from the local disc images (a few minutes, so in the
-background; `--only <text>` narrows it). It also fails if a disc with the
-defaults leaves something out, or anything didn't fit in the blob's room. Never commit a disc image or an unpacked
-dump of one (see `.gitignore`).
+on every PR, with a check that the blob objects match their C.
+
+CI has no disc images, so changes to Whetstone or randomfu are also checked
+against the local ones. Pick by what the change should do to the discs:
+
+- A refactor, which must change none: `pnpm check:discs` requires the same
+  discs as main (several minutes, so in the background; `--only <text>`
+  narrows it).
+- A feature or fix, which changes them: `pnpm check:discs --fit`. Don't run
+  the full comparison, which can only report the differences you meant.
+
+Both fail if a disc with the defaults leaves something out, or anything didn't
+fit in the blob's room.
+
+Never commit a disc image or an unpacked dump of one (see `.gitignore`).
 
 Each disc image is close to 1 GB, and nothing clears temp folders or
 session scratchpads for you. Delete every disc you write (randomized

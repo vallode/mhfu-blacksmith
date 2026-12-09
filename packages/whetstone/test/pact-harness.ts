@@ -2,10 +2,11 @@
 import assert from "node:assert/strict";
 import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
 import { linkBlob } from "../src/blob/link.js";
-import { HOOK, assembleHooks } from "../src/patches/game-hooks.js";
+import { FIRST_CALL_SITE, HOOK, assembleHooks } from "../src/patches/game-hooks.js";
 import {
   encodeCapturable,
   encodeDrops,
+  encodeTokens,
   encodeOnlineState,
   encodeOptionalFn,
   encodeMapAreas,
@@ -35,6 +36,11 @@ export const MANAGER = 0x09c10f20;
 export const UNITS = 0x08a70100;
 export const UNIT_MANAGER = 0x09c20000;
 export const COMRADE_UNIT = 0x09c30000;
+/** The Comrade's despawn, `despawn(units)`, whose quest-end call comes through hook 8. */
+export const DESPAWN = 0x088dc8dc;
+/** A `struct rf_menu` for that call (`blob/rf.h`), 0x38 bytes. */
+const MENU_CALL = 0x09c40000;
+const MENU_CALL_BYTES = 0x38;
 /** A test map's Base Camp, its first area. */
 export const CAMP = 21;
 export const PAD = 0x08b206dc;
@@ -68,7 +74,22 @@ export const EXTERNS = {
   rf_pact_hunt: 2,
   rf_pact_stage_manager: 0x08a4f060,
   rf_pact_stage_lists: 0x09ce470c,
+  rf_pact_combine_id: 111,
+  // menu.c's, never called: there when the START menu's calls are.
+  rf_menu_settings: 0x08a70100,
 };
+/** The quest START menu's label getter and × in its list, hook 8's. */
+const MENU_SITES = {
+  menu: 0,
+  entry: 11,
+  placeholder: 120,
+  label: { call: 0x08819000, target: 0x08819100 },
+  select: { call: 0x08849000, target: 0x08849120 },
+  run: { call: 0x08849200, target: 0x08849214 },
+  draw: { call: 0x0883f800, target: 0x0883f900 },
+};
+/** A menu row's colour byte. */
+const ROW_COLOUR = 0x09b0f000;
 export const SOUND_OBJECT = 0x09b00000;
 export const FREE_SLOT_FN = 0x088506a4;
 export const CLEARED_FN = 0x0884fe80;
@@ -132,6 +153,11 @@ export const PRINTED = new WeakMap<string[], Printed[]>();
 /** The game's rapid fire table, as findRapidFire gives it (EU's address): weapon 10 and 12 have some, 11 has none. */
 export const RAPID_FIRE = 0x08979488;
 export const RAPID_TABLE = [10, 5, 11, 0, 12, 0x100, 999, 0];
+let despawnFound = true;
+/** Whether the quests built next have the Comrade's despawn found (without it, no Solo). */
+export const setDespawnFound = (found: boolean) => {
+  despawnFound = found;
+};
 let rapidFound = true;
 /** Whether the quests built next have the rapid fire table found. */
 export const setRapidFound = (found: boolean) => {
@@ -159,6 +185,8 @@ export function quest(
   pause: { online: boolean } | null = null,
   /** The pact's objects: the committed ones, or ones built from edited C (the editor's simulator). */
   objects: { name: string; data: Buffer }[] = pactObjects(),
+  /** The items only a training quest's jackpot pays (`rf_pact_tokens`). */
+  tokens: number[] = [],
 ) {
   const blob = linkBlob([...runtime(), ...objects], BLOB, externs, Infinity, {
     rf_pact_pool: encodePactPool(pool),
@@ -166,11 +194,13 @@ export function quest(
     rf_pact_areas: encodeMapAreas(),
     rf_pact_breaks: encodePartBreaks(partBreakList),
     rf_pact_capturable: encodeCapturable(capturable),
+    rf_pact_tokens: encodeTokens(tokens),
     rf_pact_levels: levels,
     rf_pact_drops: drops,
     rf_pact_level_fn: encodeOptionalFn(levelFn),
     rf_pact_free_slot_fn: encodeOptionalFn(freeSlotFn),
     rf_pact_units: encodeOptionalFn(UNITS),
+    rf_pact_despawn: encodeOptionalFn(despawnFound ? DESPAWN : null),
     rf_pact_rapid_fire: encodeOptionalFn(rapidFound ? RAPID_FIRE : null),
     rf_pact_cleared_fn: encodeOptionalFn(cleared ? CLEARED_FN : null),
     rf_pact_pause_fns: encodePause(pause ? PAUSE_SITES : null),
@@ -180,13 +210,23 @@ export function quest(
   cpu.write(BLOB, blob.image);
   cpu.setU32(0x08a631a0, 0x09100000);
   cpu.setU32(0x09100100, 0);
-  const hooks = assembleHooks(HOOKS, BLOB, [
-    { hook: HOOK.questFrame, target: HUD_UPDATE },
-    { hook: HOOK.hud, target: GAUGES },
-    { hook: HOOK.pad, target: CTRL_READ },
-    { hook: HOOK.rewards, target: REWARD_ROLL },
-  ]);
+  const hooks = assembleHooks(
+    HOOKS,
+    BLOB,
+    [
+      { hook: HOOK.questFrame, target: HUD_UPDATE },
+      { hook: HOOK.hud, target: GAUGES },
+      { hook: HOOK.pad, target: CTRL_READ },
+      { hook: HOOK.rewards, target: REWARD_ROLL },
+    ],
+    undefined,
+    undefined,
+    [MENU_SITES],
+  );
   cpu.load(HOOKS, hooks.code);
+  cpu.native.set(MENU_SITES.label.target, () => 0);
+  cpu.native.set(MENU_SITES.select.target, () => 0);
+  cpu.native.set(MENU_SITES.run.target, () => 0);
   // The game's own free-slot routine, over a box of `boxSlots`.
   cpu.load(FREE_SLOT_FN, FREE_SLOT_EU);
   cpu.native.set(BOX_SLOTS_FN, () => boxSlots);
@@ -358,7 +398,7 @@ export function quest(
   const setUpQuest = (
     time = 90000,
     rank = 1,
-    kind: "hunt" | "delivery" | "gathering" = "hunt",
+    kind: "hunt" | "delivery" | "ticket" = "hunt",
     hrp = 50,
   ) => {
     cpu.write(HEADER, Buffer.alloc(0x900));
@@ -455,9 +495,23 @@ export function quest(
   };
   cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
   settle();
+  /**
+   * A hook-8 call of the game's to `game` (with $a0 `a0`), as the loader
+   * makes it for a call that isn't a START menu's (its site from
+   * FIRST_CALL_SITE on); whether it was handled.
+   */
+  const call = (game: number, a0 = 0) => {
+    for (let k = 0; k < MENU_CALL_BYTES; k += 4) cpu.setU32(MENU_CALL + k, 0);
+    cpu.setU32(MENU_CALL, a0);
+    cpu.setU32(MENU_CALL + 24, FIRST_CALL_SITE);
+    cpu.setU32(MENU_CALL + 28, game);
+    cpu.call(blob.symbols.get("rf_hook8")!, [MENU_CALL]);
+    return cpu.u32(MENU_CALL + 32) !== 0;
+  };
   return {
     settle,
     cpu,
+    call,
     frame,
     press,
     monster,
@@ -469,6 +523,17 @@ export function quest(
     icons: () => icons,
     pieces: () => pieces,
     sounds: () => sounds,
+    /** The START menu's list drawing the row of label `id`: the colour it's left in. */
+    menuRow: (id: number) => {
+      cpu.setU8(ROW_COLOUR, 0);
+      cpu.reg[16] = ROW_COLOUR; // $s0
+      cpu.call(hooks.menus[0]!.label, [0, id]);
+      return cpu.u8(ROW_COLOUR);
+    },
+    /** × on entry `cursor` of the list: 0 opens it, else it's refused. */
+    menuSelect: (cursor: number) => cpu.call(hooks.menus[0]!.select, [HUD, cursor]),
+    /** A frame of entry `cursor` running: 0 stays in it, 8 closes the menu. */
+    menuRun: (cursor: number) => cpu.call(hooks.menus[0]!.run, [HUD, cursor, 0]),
     /** What the pact asked of the game's pause, in order. */
     pauses,
     layers,
@@ -555,7 +620,7 @@ export function closeWindow(q: Quest) {
   throw new Error("the window stayed open");
 }
 
-export type Kind = "hunt" | "delivery" | "gathering";
+export type Kind = "hunt" | "delivery" | "ticket";
 
 /** A new quest (its clock is fuller than the last one's), and its offers. */
 export function next(q: Quest, n: number, rank = 1, kind: Kind = "hunt", hrp = 50) {

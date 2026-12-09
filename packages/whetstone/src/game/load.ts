@@ -4,6 +4,7 @@
  * recipes) and, on EU, the game's monster names.
  */
 import { BinaryReader } from "mhfu-extract/src/binary/reader.js";
+import { BLOB_ISO_PATH } from "../patches/code-loader.js";
 import { WHETSTONE_DISC_ID, whetstoneRegion } from "../patches/disc-id.js";
 import { decryptEboot } from "mhfu-extract/src/container/eboot.js";
 import { loadFileList } from "mhfu-extract/src/container/filelist.js";
@@ -146,6 +147,37 @@ export interface DiscCheck {
   region: Region | null;
   /** MHP2G (JP) or MHFU (EU or US): the discs Whetstone knows. */
   supported: boolean;
+  /** Already patched by Whetstone or randomfu. */
+  patched: boolean;
+}
+
+/**
+ * The file the code loader adds to a disc, under every name it has had.
+ * Discs from before `WHETSTONE_DISC_ID` keep their retail ID, so this is
+ * what tells them apart.
+ */
+const LOADER_BLOB_PATHS = [
+  BLOB_ISO_PATH,
+  "/PSP_GAME/USRDIR/WHTSTN.BIN",
+  "/PSP_GAME/USRDIR/RANDOMFU.BIN",
+];
+
+function hasFile(iso: Iso9660Reader, path: string): boolean {
+  try {
+    iso.stat(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether the EBOOT names a Whetstone save folder (`save-folder.ts`), which
+ * catches a patched disc with its retail ID and no loader file. A retail
+ * EBOOT is encrypted, and FUComplete's has no such name.
+ */
+function hasWhetstoneSaveFolder(iso: Iso9660Reader): boolean {
+  return hasFile(iso, EBOOT_PATH) && iso.readFile(EBOOT_PATH).includes("WHSTONE_");
 }
 
 /** Which game a disc is, from its PARAM.SFO, and whether Whetstone supports it. */
@@ -155,7 +187,11 @@ export function checkDisc(iso: Iso9660Reader): DiscCheck {
   const { discId } = detected;
   // A Whetstone disc's ID is the same for every region; its PARAM.SFO keeps the region.
   const region = discId === WHETSTONE_DISC_ID ? whetstoneRegion(sfo) : detected.region;
-  return { region, discId, supported: region !== null };
+  const patched =
+    discId === WHETSTONE_DISC_ID ||
+    LOADER_BLOB_PATHS.some((path) => hasFile(iso, path)) ||
+    hasWhetstoneSaveFolder(iso);
+  return { region, discId, supported: region !== null, patched };
 }
 
 export async function loadGame(source: RandomAccessSource, iso: Iso9660Reader): Promise<GameData> {

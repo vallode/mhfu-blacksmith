@@ -80,6 +80,7 @@ pnpm format                 # Prettier, for the whole repository
 pnpm format:check           # Prettier, check only
 pnpm link:cache             # link this worktree to the main checkout's datamining cache
 pnpm check:discs            # check a refactor makes the same discs as main, from your own disc images
+pnpm check:discs --fit      # check a feature still fits on every disc, without comparing
 pnpm clean:discs            # delete disc images left in Claude Code scratchpads (--dry-run lists them)
 pnpm screenshots:optimize   # oxipng the docs/screenshots captures and check 960x544
 ```

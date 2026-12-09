@@ -15,6 +15,8 @@ export type Response =
       discId: string | null;
       region: string | null;
       supported: boolean;
+      /** Already patched by Whetstone or randomfu. */
+      patched: boolean;
     }
   | { type: "log"; line: string }
   | { type: "done"; spoiler: string; problems: string[]; segments: Segment[] | null }

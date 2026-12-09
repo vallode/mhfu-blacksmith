@@ -17,6 +17,9 @@ import {
   RANK_PIECES,
   RELATED_PIECES,
   tiedItems,
+  pactObjects,
+  encodeTokens,
+  trainingTokens,
   type PactPool,
 } from "../src/patches/pact.js";
 import {
@@ -67,6 +70,8 @@ import {
   UNIT_MANAGER,
   UNITS,
   COMRADE_UNIT,
+  DESPAWN,
+  setDespawnFound,
   next,
 } from "./pact-harness.js";
 
@@ -228,46 +233,31 @@ test("no HRP, and no two pacts in a window give the same thing", () => {
   assert.ok(ores > 50, "it does come up");
 });
 
-test("a gathering quest offers no monster, delivery or time penalties", () => {
+test("monsters' health is never a pact: their attack is", () => {
   const q = quest();
-  const seen = new Set<string>();
-  for (let n = 1; n < 200; n++) {
-    for (const o of next(q, n, 1, "gathering")) seen.add(o.penalty);
+  let attack = 0;
+  for (let n = 1; n < 300; n++) {
+    for (const o of next(q, n)) {
+      assert.doesNotMatch(o.penalty, /health \+/);
+      if (/^Monsters' attack/.test(o.penalty)) attack++;
+    }
   }
-  assert.deepEqual([...seen].sort(), [
-    "Frail: health capped at 50",
-    "No combines: only what's crafted",
-    "One cart: a faint fails",
-    "Weary: stamina capped at half",
-  ]);
+  assert.ok(attack > 30, `${attack}`);
 });
 
-test("a treasure hunt keeps its supply box; half the time is a penalty there", () => {
+test("a quest won by turning in the box's ticket offers no pacts", () => {
   const q = quest();
-  const seen = new Set<string>();
-  for (let n = 1; n < 200; n++) {
+  for (let n = 1; n < 20; n++) {
+    assert.deepEqual(next(q, n, 1, "ticket"), []);
+    // Treasure Hunting: type 16, with its Limited Paw Pass (928) in the box.
     q.setUpQuest(90000 + n);
-    // Type 16, with a large monster: deliver 1 Limited Paw Pass (928), in the box after 2× 100.
     q.cpu.setU8(HEADER + 0x4c, 16);
-    q.cpu.load(HEADER + 0x70, [928 | (1 << 16)]);
+    q.cpu.load(HEADER + 0x6c, [2, 928 | (1 << 16)]);
     q.cpu.load(HEADER + 0x700, [0x0002_0064, 0x0001_03a0, 0x01f4_0000]);
     q.settle();
-    for (const o of offers(q.frame())) seen.add(o.penalty);
+    assert.deepEqual(offers(q.frame()), []);
   }
-  assert.ok(seen.has("Half the time"));
-  for (const p of seen) assert.doesNotMatch(p, /^(No supply box|Deliver)/);
-});
-
-test("a gathering quest's cards are three penalties even where little can be paid", () => {
-  const q = quest();
-  for (let n = 1; n < 300; n++) {
-    q.setUpQuest(90000 + n, 1, "gathering");
-    // The main table draws 8 times: room for one more draw only.
-    q.cpu.load(TABLES, [0x0800_8000, 0x7a0, 0x0000_ffff]);
-    q.settle();
-    const list = offers(q.frame()).map((o) => o.penalty);
-    assert.equal(new Set(list).size, 3, list.join(", "));
-  }
+  assert.equal(next(q, 100, 1, "delivery").length, 3, "a delivery of what's gathered does");
 });
 
 /** The quest's goals: [flags, id, count] left (quest +0x728) and as set (+0x738). */
@@ -545,16 +535,14 @@ test("the details list only the pacts taken, and stay as they were without one",
   assert.deepEqual(questText(none).details(), before);
 });
 
-test("monsters' health and attack go up once each, and attack again after rage resets it", () => {
+test("monsters' attack goes up once, and again after rage resets it; their health is left be", () => {
   const { q } = questOffering(penalty(/^Monsters' attack/));
   const m = q.monster(0, 3000, 1.5);
-  const list = take(q, penalty(/^Monsters' (attack|health)/));
-  const hp = list.find(penalty(/health/))?.penalty.match(/\+(\d+)%/)?.[1];
+  const list = take(q, penalty(/^Monsters' attack/));
   const atk = Number(list.find(penalty(/attack/))!.penalty.match(/\+(\d+)%/)![1]);
   for (let k = 0; k < 3; k++) q.frame();
-  const expectHp = hp ? Math.floor((3000 * (100 + Number(hp))) / 100) : 3000;
-  assert.equal(q.cpu.u16(m + 0x41e), expectHp);
-  assert.equal(q.cpu.u16(m + 0x2e4), expectHp);
+  assert.equal(q.cpu.u16(m + 0x41e), 3000);
+  assert.equal(q.cpu.u16(m + 0x2e4), 3000);
   assert.ok(Math.abs(q.attackOf(m) - (1.5 * (100 + atk)) / 100) < 1e-5);
   // Rage sets the multiplier again.
   const f = Buffer.alloc(4);
@@ -688,7 +676,7 @@ test("a jackpot: rarely, on a hunt, the last pact, each leaving out what it alre
   // About one window in 10, and each of the five comes up.
   assert.ok(windows > 90 && windows < 220, `${windows} of 1499`);
   assert.deepEqual([...seen].sort(), ["Bleeding", "Capture", "Exhausted", "Glass", "Lost"]);
-  for (const kind of ["gathering", "delivery"] as const) {
+  for (const kind of ["delivery"] as const) {
     for (let n = 1; n < 300; n++) {
       assert.ok(
         !next(q, 2000 + n, 1, kind).some(jackpot),
@@ -1445,7 +1433,7 @@ test("a gathering quest pays what its points give and pieces made from it, seldo
       const list = offers(q.frame());
       assert.equal(list.length, 3);
       for (const o of list.filter((o) => !JACKPOT.test(o.penalty))) {
-        const what = o.reward.match(/^(Monster|Iron|Earth|Far)/)?.[1];
+        const what = o.reward.match(/^(Monster|Iron|Earth|Far|Quest rewards)/)?.[1];
         if (what) seen[what] = (seen[what] ?? 0) + 1;
       }
     }
@@ -1454,7 +1442,9 @@ test("a gathering quest pays what its points give and pieces made from it, seldo
   const gathering = count(2);
   const own = gathering.Iron! + gathering.Earth!;
   assert.ok(gathering.Monster! > 0 && gathering.Monster! * 5 < own, JSON.stringify(gathering));
+  assert.equal(gathering["Quest rewards"], undefined, "no extra draws on a gathering quest");
   const hunt = count(4);
+  assert.ok(hunt["Quest rewards"]! > 0, "a hunt offers them");
   assert.ok(hunt.Monster! > 5 * (hunt.Iron ?? 0), JSON.stringify(hunt));
   assert.equal(hunt.Earth, undefined, "a hunt's items are its monster's");
 });
@@ -1553,11 +1543,14 @@ test("the pool has pieces made from each quest's materials, and tells the blob w
 });
 
 test("an item reward goes past the quest's own 16 reward slots when they're full", () => {
-  const { q } = questOffering(reward(/x\d+$/));
+  // Not No supply box's: it empties the save's copy of the box, which is these slots.
+  const item = (o: { penalty: string; reward: string }) =>
+    /x\d+$/.test(o.reward) && !/^No supply box/.test(o.penalty);
+  const { q } = questOffering(item);
   for (let s = 0; s < 16; s++) q.cpu.setU32(REWARD_BOX + s * 4, 0x0001_00c8);
-  const list = take(q, reward(/x\d+$/));
+  const list = take(q, item);
   q.complete();
-  const amount = Number(list.find(reward(/x\d+$/))!.reward.match(/x(\d+)$/)![1]);
+  const amount = Number(list.find(item)!.reward.match(/x(\d+)$/)![1]);
   assert.equal(q.cpu.u16(REWARD_BOX + 16 * 4 + 2), amount);
   assert.notEqual(q.cpu.u16(REWARD_BOX + 16 * 4), 0);
 });
@@ -1675,23 +1668,23 @@ test("the text externs are found in an EBOOT with the game's own words", () => {
 });
 
 test("a quest after the village starts afresh even with less time on its clock", () => {
-  const { q } = questOffering(penalty(/^Monsters' health/));
+  const { q } = questOffering(penalty(/^Monsters' attack/));
   const m = q.monster(0, 3000, 1.5);
-  const list = take(q, penalty(/^Monsters' health/));
-  const hp = Number(list.find(penalty(/^Monsters' health/))!.penalty.match(/\+(\d+)%/)![1]);
-  const boosted = Math.floor((3000 * (100 + hp)) / 100);
-  assert.equal(q.cpu.u16(m + 0x41e), boosted);
+  const list = take(q, penalty(/^Monsters' attack/));
+  const atk = Number(list.find(penalty(/^Monsters' attack/))!.penalty.match(/\+(\d+)%/)![1]);
+  q.frame();
+  const boosted = (1.5 * (100 + atk)) / 100;
+  assert.ok(Math.abs(q.attackOf(m) - boosted) < 1e-5);
 
   // Back to the village, where lobby_task loads in game_task's place.
   q.cpu.write(EXTERNS.rf_game_task + 0x20, Buffer.from("lobby_task"));
   q.frame(0, false);
   q.cpu.write(EXTERNS.rf_game_task + 0x20, Buffer.from("game_task\0"));
-  // A shorter quest; its monster in the same memory, as tough as the last one ended.
+  // A shorter quest; its monster in the same memory, as fierce as the last one ended.
   q.setUpQuest(30000);
-  q.cpu.setU16(m + 0x2e4, boosted);
   q.settle();
   assert.equal(offers(q.frame()).length, 3, "the window opens");
-  assert.equal(q.cpu.u16(m + 0x41e), boosted, "no pact yet: left as the game has it");
+  assert.ok(Math.abs(q.attackOf(m) - boosted) < 1e-5, "no pact yet: left as the game has it");
   assert.equal(q.cpu.u32(QUEST + 0x10), 30000);
 });
 
@@ -1758,7 +1751,7 @@ test("taking a zenny pact updates the header payout live", () => {
 });
 
 test("a card's text breaks where its phrase does: after a colon or comma, before a value", () => {
-  const { q } = questOffering(penalty(/^Monsters' (attack|health) \+\d+%$/));
+  const { q } = questOffering(penalty(/^Monsters' attack \+\d+%$/));
   const lines = q.frame();
   const o = offers(lines).find(penalty(/^Monsters'/))!;
   assert.ok(lines.includes(o.penalty.replace(/ \+\d+%$/, "")), "Monsters' attack, then");
@@ -1858,10 +1851,11 @@ test("left and right go along the cards, round the ends; from the foot, to the e
   assert.equal(lifted(), 1);
   q.press(B.down);
   q.press(B.right);
-  assert.equal(lifted(), 0);
-  q.press(B.up);
+  assert.equal(lifted(), -1, "right stays on the foot");
   q.press(B.left);
-  assert.equal(lifted(), 2);
+  assert.equal(lifted(), -1, "and so does left");
+  q.press(B.up);
+  assert.equal(lifted(), 1);
 });
 
 test("sealing: the rest fall away, a gleam crosses each taken card in turn, the clock held, then it fades", () => {
@@ -2342,6 +2336,44 @@ test("the pool keeps every tied item that fits a grade, whatever rank it's from"
   assert.equal(drops.length, 3 * 96 * 4 + 2 * 2);
 });
 
+test("the Training School's tokens: what it gives with no price that stacks, in Low Rank's hardest grade alone", () => {
+  const values = new Map([
+    [925, { price: 0, carry: 99 }], // Blackbelt Ticket
+    [147, { price: 0, carry: 99 }], // Expand Pickaxe
+    [884, { price: 1000, carry: 99 }], // Kut-Ku Coin: graded as any item
+    [860, { price: 10000, carry: 15 }], // Steel Egg: never drawn
+    [30, { price: 0, carry: 1 }], // doesn't stack
+    [927, { price: 0, carry: 99 }], // a quest item (the Paw Pass Ticket)
+  ]);
+  const tokens = trainingTokens([925, 147, 884, 860, 30, 927, 925, 5000], values);
+  assert.deepEqual(
+    [...tokens].sort((a, b) => a - b),
+    [147, 925],
+  );
+  const bits = encodeTokens(tokens);
+  assert.equal(bits.length, 2048 / 8);
+  assert.equal(bits[925 >> 3]! & (1 << (925 & 7)), 1 << (925 & 7));
+  assert.equal(
+    bits.reduce((n, b) => n + b.toString(2).replace(/0/g, "").length, 0),
+    2,
+  );
+
+  const both = new Set([147, 884, 925]);
+  const tied = new Map([
+    ["low", both],
+    ["high", both],
+  ] as const);
+  const pool = pactPool(values, [], new Rng("tokens"), new Map(), tied, [], new Set(), tokens);
+  const ids = (band: number, g: number) => pool[band]![g]!.map((e) => [e.id, e.amount]);
+  assert.deepEqual(ids(0, 0), [[884, 3]]);
+  assert.deepEqual(ids(0, 1), []);
+  assert.deepEqual(ids(0, 2), [
+    [147, 1],
+    [925, 1],
+  ]);
+  for (let g = 0; g < 3; g++) assert.ok(!ids(1, g).some(([id]) => id === 925 || id === 147));
+});
+
 const BLADE = /^(Dull blade|Brittle blade|Broken blade)/;
 /** A quest for a Blademaster (melee weapon kind 5), its offers until one matches. */
 function bladeQuestOffering(wanted: (o: { penalty: string; reward: string }) => boolean) {
@@ -2653,16 +2685,16 @@ test("Fate's Favour: a jackpot in every hunt's window; Lucky Star one in 8, Four
   const fate = perked(PERK.fate);
   for (let n = 1; n < 200; n++) assert.ok(jackpot(next(fate, n)[2]!), "the last pact");
   for (let n = 1; n < 100; n++)
-    assert.ok(!next(fate, 1000 + n, 1, "gathering").some(jackpot), "a hunt's only");
-  // About 62 and 83 windows of 500 (50 without either).
+    assert.ok(!next(fate, 1000 + n, 1, "delivery").some(jackpot), "a hunt's only");
+  // About 125 and 167 windows of 1000 (100 without either), within 3.5 standard deviations.
   for (const [mask, low, high] of [
-    [PERK.lucky, 42, 85],
-    [PERK.lucky | PERK.clover, 60, 110],
+    [PERK.lucky, 88, 162],
+    [PERK.lucky | PERK.clover, 125, 209],
   ] as const) {
     const q = perked(mask);
     let windows = 0;
-    for (let n = 1; n <= 500; n++) if (next(q, n).some(jackpot)) windows++;
-    assert.ok(windows > low && windows < high, `${windows} of 500`);
+    for (let n = 1; n <= 1000; n++) if (next(q, n).some(jackpot)) windows++;
+    assert.ok(windows > low && windows < high, `${windows} of 1000`);
   }
 });
 
@@ -2819,7 +2851,7 @@ test("Second Look on a gunner's gathering quest: the same penalty with another r
   const q = perked(PERK.look);
   let changed = 0;
   for (let n = 1; n < 100; n++) {
-    q.setUpQuest(90000 + n, 1, "gathering");
+    q.setUpQuest(90000 + n, 1, "delivery");
     // Its reward table gives the pool's three ores, so each card has an item it could pay.
     q.cpu.setU32(HEADER + 0x0c, 0x680);
     q.cpu.load(HEADER + 0x680, [0x0003_8000, 0x6a0, 0x0000_ffff]);
@@ -2873,6 +2905,140 @@ test("Gambler's Eye: a card drawn again can be a jackpot", () => {
     plain.frame(B.square);
     assert.ok(!jackpot(offers(plain.frame())[2]!), "without it, a pact like any other");
   }
+});
+
+/** Low Rank's tied test pool: a Training School coin among its light items, its ticket in the hardest, and a piece. */
+const TRAINING_POOL: PactPool = [
+  [
+    [...TIED_POOL[0]![0]!, { id: 884, type: 0xff, amount: 3, name: "Kut-Ku Coin" }],
+    TIED_POOL[0]![1]!,
+    [...TIED_POOL[0]![2]!, { id: 925, type: 0xff, amount: 1, name: "Blackbelt Ticket" }],
+    [{ id: 40, type: 5, amount: 1, name: "Bone Kris" }],
+  ],
+  [[], [], [], []],
+  [[], [], [], []],
+];
+const BLACKBELT_TICKET = 925;
+
+/** A quest with the training pool, a Tigrex hunt, Blackbelt Ticket a token, and the pact perks in `mask`. */
+function trainingQuest(mask: number) {
+  const q = quest(
+    TRAINING_POOL,
+    [LARGE],
+    ANY_LEVEL,
+    encodeDrops(TIGREX_DROPS),
+    LEVEL_FN,
+    800,
+    FREE_SLOT_FN,
+    EXTERNS,
+    null,
+    null,
+    pactObjects(),
+    [BLACKBELT_TICKET],
+  );
+  q.perks(mask);
+  return q;
+}
+
+/**
+ * The test hunt, a Training School quest (`id`) or not (0), whose reward
+ * table gives Kut-Ku Coins and Blackbelt Tickets; with `ticket` false, coins alone.
+ */
+function training(q: Quest, n: number, id = 21001, ticket = true) {
+  q.setUpQuest(90000 + n);
+  q.cpu.setU16(HEADER + 0x64, id);
+  q.cpu.setU32(HEADER + 0x0c, 0x680);
+  q.cpu.load(HEADER + 0x680, [0x0003_8000, 0x6a0, 0x0000_ffff]);
+  // { chance, item, amount }: 55 Kut-Ku Coin ×1, 20 Blackbelt Ticket ×1, then the end.
+  q.cpu.load(
+    HEADER + 0x6a0,
+    ticket ? [0x0374_0037, 0x0014_0001, 0x0001_039d, 0x0000_ffff] : [0x0374_0037, 0xffff_0001],
+  );
+  q.settle();
+  return offers(q.frame());
+}
+
+/** Each jackpot's reward on the training quest (900z): its share of that alone, and Blackbelt Tickets. */
+const TRAINING_JACKPOTS: Record<string, string> = {
+  Glass: "Blackbelt Ticket x5 +9000z",
+  Exhausted: "Blackbelt Ticket x3 +4500z",
+  Bleeding: "Blackbelt Ticket x4 +6300z",
+  Capture: "Blackbelt Ticket x3 +5400z",
+};
+
+test("a training quest's pacts pay its own zenny and rewards, no pieces or monster parts", () => {
+  const q = trainingQuest(PERK.armory);
+  const seen = new Set<string>();
+  // Each quest's clock fuller than the last's, so each is a new quest.
+  let n = 0;
+  for (const id of [20001, 21001, 22999]) {
+    for (let k = 1; k < 300; k++) {
+      const list = training(q, ++n, id);
+      assert.equal(list.length, 3);
+      for (const o of list) {
+        assert.doesNotMatch(o.reward, /Tigrex|Ore|Bone Kris/, "only what the training gives");
+        if (jackpot(o)) continue;
+        assert.doesNotMatch(o.reward, /Ticket/, "a ticket is a jackpot's");
+        seen.add(o.reward.replace(/\d+/g, "N"));
+        // Half, all or twice its 900z, without the rank's floor (600, 1200, 2400).
+        if (/^Zenny/.test(o.reward)) assert.equal(amount(o), [450, 900, 1800][weightOf(o) - 1]);
+      }
+    }
+  }
+  assert.ok(seen.has("Kut-Ku Coin xN"), [...seen].join(", "));
+  assert.ok([...seen].some((r) => /^Zenny/.test(r)));
+  assert.ok(
+    [...seen].some((r) => /^Quest rewards/.test(r)),
+    [...seen].join(", "),
+  );
+
+  // The same hunt off the Training School: its monster's parts and pieces, never a ticket.
+  const rewards = new Set<string>();
+  for (const id of [0, 19999, 23000]) {
+    for (let k = 1; k < 300; k++) for (const o of training(q, ++n, id)) rewards.add(o.reward);
+  }
+  assert.ok(
+    [...rewards].some((r) => /^Tigrex/.test(r)),
+    [...rewards].join(", "),
+  );
+  assert.ok(rewards.has("Bone Kris"));
+  assert.ok(![...rewards].some((r) => /Ticket/.test(r)), [...rewards].join(", "));
+});
+
+test("a training quest's jackpots pay its tickets and its own zenny; Lost pouch isn't one", () => {
+  const q = trainingQuest(PERK.fate | PERK.look | PERK.gambler);
+  const seen = new Set<string>();
+  let n = 0;
+  let redrawn = 0;
+  for (let k = 1; k < 300; k++) {
+    const list = training(q, ++n);
+    const jack = list[2]!;
+    assert.ok(jackpot(jack), "Fate's Favour: every window");
+    const name = jack.penalty.split(/[: ]/)[0]!;
+    seen.add(name);
+    assert.equal(jack.reward, TRAINING_JACKPOTS[name]);
+    for (const o of list) assert.doesNotMatch(o.penalty, /^(Lost pouch|Dry|Light pack)/);
+    // Gambler's Eye: the jackpot drawn again is another (where one fits the other cards), paying a ticket too.
+    q.press(B.left);
+    q.frame(B.square);
+    const again = offers(q.frame())[2]!;
+    if (!jackpot(again)) continue;
+    redrawn++;
+    assert.match(again.reward, /^Blackbelt Ticket x\d \+\d+z$/);
+  }
+  assert.ok(redrawn > 200, `${redrawn} of 299`);
+  assert.deepEqual([...seen].sort(), ["Bleeding", "Capture", "Exhausted", "Glass"]);
+
+  // A training quest that gives no ticket: the jackpot pays zenny alone, never a coin.
+  for (let k = 1; k < 100; k++) {
+    const jack = training(q, ++n, 21001, false)[2]!;
+    assert.ok(jackpot(jack));
+    assert.match(jack.reward, /^Zenny \+\d+z$/);
+  }
+  // Off the Training School, the same pouch can lose itself.
+  let lost = 0;
+  for (let k = 1; k < 300; k++) if (training(q, ++n, 0).some(penalty(/^Lost pouch/))) lost++;
+  assert.ok(lost > 0);
 });
 
 test("Your Terms: R turns a card's reward to another it could pay; never a jackpot's", () => {
@@ -3037,7 +3203,7 @@ test("Hunted keeps a monster on the hunter, and out of Base Camp", () => {
   assert.equal(q.cpu.u16(m + 0x550), 0);
   for (const at of [0x504, 0x508, 0x2e0]) assert.equal(q.cpu.u16(m + at), CAMP + 2);
   assert.equal(q.cpu.u16(m + 0x540), 0xffff);
-  assert.equal(q.cpu.u8(m + 0x769), 60);
+  assert.equal(q.cpu.u8(m + 0x769), 84);
 
   assert.equal(q.cpu.u8(m + 0x53d), 0xff, "no call to move on while it's after them");
 
@@ -3319,7 +3485,6 @@ function breaking(hp: number) {
 test("Break adds the part as a goal and takes health off, and the part broken keeps the quest", () => {
   const { q, m, list } = breaking(3000);
   assert.equal(list.find(penalty(BREAK))!.penalty, "Break head or fail, -25% HP");
-  assert.ok(!list.some(penalty(/^Monsters' health/)));
   take(q, penalty(BREAK));
   q.frame();
   assert.equal(q.cpu.u32(QUEST + 0x730), 0x4014);
@@ -3373,9 +3538,9 @@ const HAND = (left: number): Point => ({ left });
 /** The points' list in the file (area 1 of map 11), each giving FIND. */
 const POINTS_AT = 0x400;
 
-/** A gathering quest (the Paw Pass in the box) on map 11, its area 1 holding `points`. */
+/** A delivery on map 11, its area 1 holding `points`. */
 function gatheringQuest(q: Quest, n: number, points: Point[]) {
-  q.setUpQuest(90000 + n, 1, "gathering");
+  q.setUpQuest(90000 + n, 1, "delivery");
   q.cpu.setU8(HEADER + 0x68, 11);
   q.cpu.setU32(HEADER + 0x1c, 0x200);
   q.cpu.setU32(HEADER + 0x24, 0x380);
@@ -3421,7 +3586,7 @@ test("gathering points bring the gathering pacts, and the jackpots that need no 
   for (const p of ["Quota", "Butterfingers", "Glass", "Exhausted", "Lost pouch"]) {
     assert.ok(hand.has(p), `${p} in ${[...hand].join(", ")}`);
   }
-  for (const p of ["Bleeding", "Capture or nothing", "Monsters' health +30%"]) {
+  for (const p of ["Bleeding", "Capture or nothing", "Monsters' attack +30%"]) {
     assert.ok(!hand.has(p), p);
   }
   // A third of 12 gathers is under 10: no quota.
@@ -3779,36 +3944,35 @@ test("No Flash and No Traps aren't offered where the hunter's copy of the pouch 
   }
 });
 
-test("No combines: the START menu's Combine closes as it opens; other entries and other pacts leave it", () => {
-  const MENU_OPEN = HUD + 0x52d,
-    MENU_STATE = HUD + 0x57c,
-    MENU_CURSOR = HUD + 0x57d;
-  const open = (q: Quest, entry: number) => {
-    q.cpu.setU8(MENU_OPEN, 1);
-    q.cpu.setU8(MENU_STATE, 1);
-    q.cpu.setU8(MENU_CURSOR, entry);
-    q.sounds();
-    q.frame();
-  };
+test("No combines: the START menu's Combine is greyed and refused; other rows and other pacts leave it", () => {
+  const COMBINE = EXTERNS.rf_pact_combine_id;
   const { q } = questOffering(penalty(/^No combines/));
   take(q, penalty(/^No combines/));
   for (let k = 0; k < 5; k++) q.frame();
-  open(q, 0);
-  assert.equal(q.cpu.u8(MENU_STATE), 1, "another entry runs");
-  open(q, 1);
-  assert.equal(q.cpu.u8(MENU_STATE), 0, "Combine goes back to the list");
+  assert.equal(q.menuRow(COMBINE), 0xa, "greyed");
+  assert.equal(q.menuRow(COMBINE + 1), 0, "another row keeps its colour");
+  assert.equal(q.menuSelect(1), 1, "refused");
+  assert.equal(q.menuSelect(0), 0, "another entry opens");
+  assert.equal(q.menuRun(0), 0, "another entry runs");
+  q.sounds();
+  assert.equal(q.menuRun(1), B.start, "Combine, open already, closes the menu");
   assert.deepEqual(q.sounds(), [21], "refused");
-  q.cpu.setU8(MENU_OPEN, 0);
-  q.cpu.setU8(MENU_STATE, 1);
-  q.frame();
-  assert.equal(q.cpu.u8(MENU_STATE), 1, "the menu shut: left alone");
 
-  // Without the pact, Combine runs.
+  // Without the pact, Combine is the game's.
   const other = questOffering((o) => !/^No combines/.test(o.penalty));
   take(other.q, (o) => !/^No combines/.test(o.penalty));
   for (let k = 0; k < 5; k++) other.q.frame();
-  open(other.q, 1);
-  assert.equal(other.q.cpu.u8(MENU_STATE), 1);
+  assert.equal(other.q.menuRow(COMBINE), 0);
+  assert.equal(other.q.menuSelect(1), 0);
+  assert.equal(other.q.menuRun(1), 0);
+});
+
+test("No combines isn't offered without the START menu's calls", () => {
+  const q = quest(POOL, [LARGE], ANY_LEVEL, DEFAULT_DROPS, LEVEL_FN, 800, FREE_SLOT_FN, {
+    ...EXTERNS,
+    rf_menu_settings: 0,
+  });
+  assert.throws(() => questOffering(penalty(/^No combines/), 1, "hunt", q), /no offer matched/);
 });
 
 // The gunner pacts: Light pack, Jammed, No rapid fire, Crag or Clust.
@@ -4156,6 +4320,55 @@ test("Solo: offered with a Comrade along, and takes its unit out of the table", 
   assert.equal(q.cpu.u32(COMRADE_UNIT + 0x44), bits(-30000));
   assert.equal(q.cpu.u32(COMRADE_UNIT + 0x210), bits(30000));
   assert.equal(q.cpu.u32(UNIT_MANAGER + 0xc), HUNTER, "the hunter's stays");
+  // Another call of hook 8's leaves it benched.
+  assert.equal(q.call(DESPAWN + 4, UNIT_MANAGER), false);
+  assert.equal(q.cpu.u32(slot), 0);
+  // The quest end's despawn reads slot 1's unit with no test: it's put back first.
+  assert.equal(q.call(DESPAWN, UNIT_MANAGER), false, "the game's despawn still runs");
+  assert.equal(q.cpu.u32(slot), COMRADE_UNIT);
+  // And no longer kept far off, nor put back again.
+  q.cpu.setU32(COMRADE_UNIT + 0x200, bits(5));
+  q.cpu.setU32(slot, 0);
+  q.frame();
+  q.call(DESPAWN, UNIT_MANAGER);
+  assert.equal(q.cpu.u32(COMRADE_UNIT + 0x200), bits(5));
+  assert.equal(q.cpu.u32(slot), 0);
+});
+
+test("Solo's despawn call puts back no unit when none was benched, nor over one in the slot", () => {
+  const solo = penalty(/^Solo/);
+  const q = quest();
+  const slot = UNIT_MANAGER + 0x10;
+  q.cpu.setU32(UNIT_MANAGER + 0xc, HUNTER);
+  q.cpu.setU32(slot, COMRADE_UNIT);
+  q.cpu.setU32(COMRADE_UNIT + 0x1e8, 12);
+  let n = 1;
+  while (!next(q, n, 1, "hunt").some(solo)) assert.ok(++n < 400, "offered");
+  // Not taken: nothing benched, the slot as it is.
+  seal(q);
+  q.frame();
+  q.cpu.setU32(slot, 0);
+  q.call(DESPAWN, UNIT_MANAGER);
+  assert.equal(q.cpu.u32(slot), 0, "nothing benched");
+  // Taken, then the slot holds another unit by the quest's end: that one stays.
+  q.cpu.setU32(slot, COMRADE_UNIT);
+  while (!next(q, ++n, 1, "hunt").some(solo)) assert.ok(n < 800, "offered again");
+  take(q, solo);
+  q.frame();
+  assert.equal(q.cpu.u32(slot), 0);
+  q.cpu.setU32(slot, COMRADE_UNIT + 0x2000);
+  q.call(DESPAWN, UNIT_MANAGER);
+  assert.equal(q.cpu.u32(slot), COMRADE_UNIT + 0x2000);
+  // The unit manager gone by then: benched is forgotten, nothing written.
+  q.cpu.setU32(slot, COMRADE_UNIT);
+  while (!next(q, ++n, 1, "hunt").some(solo)) assert.ok(n < 1200, "offered a third time");
+  take(q, solo);
+  q.frame();
+  q.cpu.setU32(UNITS, 0);
+  q.call(DESPAWN, UNIT_MANAGER);
+  q.cpu.setU32(UNITS, UNIT_MANAGER);
+  q.call(DESPAWN, UNIT_MANAGER);
+  assert.equal(q.cpu.u32(slot), 0, "forgotten, not put back later");
 });
 
 test("Solo leaves the Comrade where it is when the pact isn't taken", () => {
@@ -4188,10 +4401,27 @@ test("Solo benches a second Comrade too, and isn't offered without the unit mana
   q.frame();
   for (const s of slots) assert.equal(q.cpu.u32(s), 0);
   assert.equal(q.cpu.u32(UNIT_MANAGER + 0xc), HUNTER);
+  // The quest end's despawn: both go back, each in its own slot.
+  q.call(DESPAWN, UNIT_MANAGER);
+  for (const [k, s] of slots.entries()) assert.equal(q.cpu.u32(s), units[k]);
   // A manager pointer that isn't an address: no Comrade found, so never offered.
   const none = quest();
   none.cpu.setU32(UNITS, 0);
   for (let m = 1; m < 150; m++) assert.ok(!next(none, m, 1, "hunt").some(solo));
+});
+
+test("Solo isn't offered where the quest end's despawn wasn't found", () => {
+  setDespawnFound(false);
+  try {
+    const solo = penalty(/^Solo/);
+    const q = quest();
+    q.cpu.setU32(UNIT_MANAGER + 0xc, HUNTER);
+    q.cpu.setU32(UNIT_MANAGER + 0x10, COMRADE_UNIT);
+    q.cpu.setU32(COMRADE_UNIT + 0x1e8, 12);
+    for (let n = 1; n < 400; n++) assert.ok(!next(q, n, 1, "hunt").some(solo));
+  } finally {
+    setDespawnFound(true);
+  }
 });
 
 test("online quests skip pacts until multiplayer voting and shared effects exist", () => {

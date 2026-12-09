@@ -45,6 +45,8 @@ carve:
   one.
 - Cephalos come at the hunter from any distance rather than swimming off to
   other sand. This is every Cephalos, on every quest; Cephadrome is unchanged.
+  While a living large monster is in the hunter's area they're as in the game
+  again ([Small monsters near a large one](monsters.md#small-monsters-near-a-large-one)).
 - Cephalos carve twice (once in the game), or as often as a randomizer left
   it if that's more.
 

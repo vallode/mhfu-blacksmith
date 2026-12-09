@@ -16,8 +16,8 @@ IDs are the same on every disc), the reward's name, a rule, and the penalty
 in soft red. Text too long for a card breaks into two
 lines where its phrase does: after a colon or comma, else before a value
 ("Monsters' attack" over "+60%"). Left and right (or the stick) go along
-the cards, round from one end to the other, and from the bottom strip to
-the end they face; up and down go from any card to the strip, and from the
+the cards, round from one end to the other, and do nothing on the bottom
+strip; up and down go from any card to the strip, and from the
 strip back to the card last left.
 The cursor is a pulsing yellow frame that lifts its card; the disc's confirm button (Cross on EU, Circle on JP) takes
 a pact, which slams the HUD's crimson paw stamp onto its corner, updates the header's payout and marks, and turns its reward
@@ -42,7 +42,6 @@ quest. Page 3's fail conditions have room for one more line only.
 
 | Penalty                               | Weight |
 | ------------------------------------- | ------ |
-| Monsters' health +30% / +60% / +100%  | 1/2/3  |
 | Monsters' attack +30% / +60% / +100%  | 1/2/3  |
 | Half the time                         | 2      |
 | One cart: a faint fails               | 3      |
@@ -67,11 +66,12 @@ quest. Page 3's fail conditions have room for one more line only.
 | No rapid fire, Crag or Clust          | 2      |
 | Solo: your Comrade stays home         | 1      |
 
-No combines closes the START menu's Combine, the only way to combine in a
-quest (HUD `+0x52D` open, `+0x57C` state 1 for an entry running, `+0x57D`
-the cursor, entry 1), the moment it opens, with the refused sound; the
-pouch is as it was. Gunners can't make ammo, nor Blademasters Max Potions,
-traps or flashes. It is offered on any quest.
+No combines disables the START menu's Combine, the only way to combine in a
+quest: hook 8 greys its row (label ID the second in the quest menu's table)
+and refuses it when chosen (entry 1), as the game refuses its placeholder. A
+Combine already open when the pact is sealed closes the menu. Gunners can't
+make ammo, nor Blademasters Max Potions, traps or flashes. It is offered on
+any quest on a disc with the START menu's hook.
 
 Dry takes the healing items away: at the seal every Potion, Mega Potion, Max
 Potion, Ancient Potion, Supply Max Potion, First-Aid Med, Herbal Medicine,
@@ -120,7 +120,14 @@ the perk; the hunters' are 0 to 3) only stops the monsters choosing it as a
 target, and it goes on following the hunter (seen in PPSSPP). So the pact does
 that and puts its unit far off the map every frame, where it can't be seen or
 reach anything. The save's roster is left as it is, so the quest's end counts
-the Comrades chosen as usual, awards included.
+the Comrades chosen as usual, awards included. At the quest's end `game_task`
+calls the Comrade's despawn, `despawn(units)` (EBOOT, EU 0x088DC8DC; the call
+EU 0x09A61D6C), which reads slot 1's unit without testing for one, so an empty
+slot crashed the game. That call comes through hook 8 (`findComradeDespawn`
+in `src/patches/two-comrades.ts`), and the pact puts each Comrade's unit back
+in its slot first, still far off, so the game takes it out as without Solo.
+Solo is only offered where the unit manager and that call are both found
+(they are on EU, US, JP and FUC).
 
 Hunted keeps every large monster in the quest after the hunter: it knows of
 them without seeing them, comes to their area, quicker on the way, and stays
@@ -153,10 +160,10 @@ Frenzied.
 
 Unseen fails the quest, as time over does, the moment a large monster knows
 of the hunter, by sight or a hit. It's only offered where the quest is won
-without one: a delivery (not a gathering quest) or a slaying of other
+without one: a delivery or a slaying of other
 monsters, with a large monster about, starting in Base Camp, on a map of
 more than a camp and one area. No window holds it with Hunted, monsters'
-health or attack, or Capture or nothing.
+attack, or Capture or nothing.
 
 No Flash and No Traps fail the quest, as time over does, when the hunter
 throws a flash bomb (or a supply box's) or sets a pitfall or shock trap
@@ -172,32 +179,33 @@ most half its health as it spawned, and the health taken off never goes past
 that: a part breaks after a few flinches, each a set amount of damage to it,
 and that damage is health too. Breaks that need dragon damage, low health or
 an event aren't asked for, nor are Shogun Ceanataur's shells or severed
-tails. No window holds it with monsters' health.
+tails.
 
-Two of the same kind (health +30% and +60%) are never offered together,
+A quest won by turning in what its supply box holds (the gathering quests'
+Paw Pass Ticket, Treasure Hunting's Limited Paw Pass: the file's first goal
+is a delivery of a supply item) has no pact window, since it can be turned in
+at once.
+
+Monsters' health isn't a pact: more health made a hunt longer, not harder.
+Two of the same kind (attack +30% and +60%) are never offered together,
 and only penalties that mean something for the quest are, read from the
 loaded quest file: monster penalties need a large monster in the quest,
-delivery ones a delivery whose item isn't in the supply box (they raise
-the number to deliver, rounding up, and the goal line shows the new one),
-and half the time isn't offered on the
-gathering quests, which time over wins. No supply box empties the box of
+delivery ones a delivery (they raise
+the number to deliver, rounding up, and the goal line shows the new one).
+No supply box empties the box of
 everything but the quest's key items (the Paw Pass Ticket and Limited Paw
 Pass, Ballista S and Cannon S, and any item its objectives ask for), both
 the quest file's list, the kept items moved to its front, and the copy the
 game hands out (the save's reward box, all 32 slots, where EU 0x08851078
 copies the list when the quest loads); it isn't offered in High or G
-Rank (hunters there bring their own loadout), nor on
-the gathering quests or Treasure Hunting (quest type 16), whose tools come
-in the box, nor where the box holds only key items, nor where
+Rank (hunters there bring their own loadout), nor where the box holds only key items, nor where
 the game hands out supplies later (header +0x46, SupplyCond) and the box
 holds a key item, since moving it up the list could change which part
 comes later. The blade pacts (Dull and Brittle
 blade, and Broken blade below) are only for a Blademaster, and never two
-in a window. So a gathering quest draws from one cart, frail and weary,
-and the blade pacts, and, where its map has gathering points, the
-gathering pacts below.
+in a window.
 
-The gathering pacts are offered on a delivery or gathering quest whose map
+The gathering pacts are offered on a delivery whose map
 has gathering points (their items are what it pays, "Rewards" below). The
 game counts a point's gathers down in the loaded quest file itself (+0x12
 of each 24-byte point in the area lists at header +0x1C; Guild perks'
@@ -243,6 +251,9 @@ which Master's Due doesn't raise. A window has one piece at most:
 | ----------- | --- | --- | --- |
 | A piece     | 1%  | 3%  | 20% |
 | With Armory | 2%  | 8%  | 25% |
+
+A gathering quest (a delivery whose map has gathering points) never offers
+quest rewards: its pacts pay zenny, items or a piece.
 
 Otherwise items come up twice as often as zenny or quest rewards. No two
 pacts in a window pay zenny or quest rewards alike (the jackpot below aside,
@@ -400,6 +411,32 @@ something gathered, worth at least a third of the grade's value
 quests pay those. Its jackpots pay a gathered item too, of the middle grade where
 none is in the hardest. On the FUC disc every one of Low Rank Tigrex's parts
 is in the pool, and none of its hunts offers another monster's.
+
+A Training School quest (IDs 20000 to 22999, header `+0x64`) is played over
+and over for its coins and tickets, with the School's own gear and pouch, so
+its pacts pay only in what it's played for:
+
+- Items are its own reward tables' (Kut-Ku Coin, Legend Coin G, Small
+  Goldenfish), never its monster's parts, and no equipment.
+- Zenny is the share of its own pay with no rank floor (half its 150z, not
+  600z), a jackpot's too (Glass 10 times its pay, not at least 30000z).
+- Jackpots come as on any quest, and pay one of the tickets or pickaxes it
+  gives (`rf_pact_tokens`: Blackbelt and Expert Ticket, the Veggie Elder's
+  tickets, Expand Pickaxe), that jackpot's amount of them (Glass ×5,
+  Exhausted ×3), within the recipes' share; zenny alone where it gives none.
+  Only a training quest's jackpot pays one of these, never a card that isn't a
+  jackpot, nor another quest.
+- Lost pouch, Dry and Light pack aren't offered: they put the pouch's items in
+  the item box, and a training pouch is the School's loadout.
+
+More quest rewards are offered as on any quest, and kept pacts count their
+marks. The blob reads these quests as Low Rank (their rank is 0, or 4 for
+Subjugation Training), so their reward items are in Low Rank's pool
+(`trainingRewards`) and graded as any other: Kut-Ku Coin ×3 for a light
+penalty, Tigrex Coin ×3 or Legend Coin G ×1 for a hard one. What they give
+with no price that stacks (`trainingTokens`) can't be graded, so it's in Low
+Rank's hardest grade, one at a time, for the jackpots. Eggs are never a
+pact's item.
 
 Equipment comes from the quest's rank (Low, High or G), drawn per seed on
 a randomfu disc (one fixed draw on Whetstone's own, `pactFeature`):

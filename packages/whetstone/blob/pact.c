@@ -33,6 +33,9 @@ extern u8 *const rf_printer[];  /* the global holding the text printer */
 extern const u8 rf_print[];     /* print(printer, x, y, format, ...): reads ~C and ~B codes */
 extern const u8 rf_sound[];     /* sound(object, 0, id, 0, 0, 0, 0, 0, [sp] 0): the menus' sounds */
 extern u8 *const rf_sound_object[];
+extern const u8 rf_pact_combine_id[]; /* the quest START menu's Combine's label ID */
+__attribute__((weak)) u32 rf_menu_settings(void);
+#define GREYED 0xa /* a menu row's colour byte */
 extern const u8 rf_reward_confirm[]; /* the button that chooses on this disc (× EU, ○ JP) */
 /* Weak: left out on a disc whose HUD sprite code isn't found, and then cards fall back to window(). */
 __attribute__((weak)) extern const u8 rf_hud_sprite[];  /* sprite(hud, x, y, w, h, index): stretched 0x8001 sprite */
@@ -41,6 +44,12 @@ __attribute__((weak)) extern const u8 rf_hud_sprites[]; /* the HUD's sprite tabl
 extern const u8 rf_pact_pool[];
 /* Made per disc (src/patches/pact.ts, encodeCapturable): bit n, emID n can be captured. */
 extern const u8 rf_pact_capturable[];
+/*
+ * Made per disc (src/patches/pact.ts, encodeTokens): bit n, item n is a
+ * Training School reward with no price (its tickets, the Expand Pickaxe), in
+ * Low Rank's hardest grade of the pool. Only a training quest's jackpot pays one.
+ */
+extern const u8 rf_pact_tokens[];
 /*
  * Made per seed (src/patches/pact.ts, encodeDrops): what each large monster
  * drops at each rank, a span per rank and species, then u16 item IDs.
@@ -134,6 +143,13 @@ extern u8 *const rf_pact_stage_manager[];
  * Comrade's unit (two-comrades.c); 0 where it wasn't found (no Solo).
  */
 extern const u32 rf_pact_units[];
+/*
+ * Made per disc (src/patches/pact.ts, encodeOptionalFn): the Comrade's
+ * despawn, `despawn(units)`, whose call at the quest's end (game_task) comes
+ * through hook 8; 0 where it wasn't found (no Solo). It reads slot 1's unit
+ * without testing for one, so Solo puts the units back first.
+ */
+extern const u32 rf_pact_despawn[];
 extern const u8 rf_pact_stage_lists[];
 /* game_task's per-species table, 0x1D0 bytes each (monsters.c's). */
 extern const u8 rf_em_chunks[] __attribute__((aligned(4)));
@@ -189,6 +205,7 @@ __attribute__((weak)) extern const u8 rf_spawn_record[];
 #define H_STARS 0x66
 #define H_TYPE 0x4c /* 2: a delivery */
 #define H_GOALS 0x6c /* two of { u32 flags, u16 id, u16 count } */
+#define GOAL_DELIVERY_FILE 2 /* the file's flags for a delivery */
 #define GOAL_CAPTURE 0x100 /* a goal a kill fails (quest-goals.ts) */
 #define H_STRINGS 0x60 /* LangPTRs: 7 offsets of StringPTRs blocks (src/game/quest-text.ts) */
 #define H_TARGET_ID 0x70
@@ -204,7 +221,10 @@ __attribute__((weak)) extern const u8 rf_spawn_record[];
 #define OBJECTIVE_MONSTER 1
 #define H_SPAWN 0x45 /* where the hunter starts: 0 Base Camp (quest-fields.ts) */
 #define SPAWN_BASE_CAMP 0
-#define TREASURE 16 /* Treasure Hunting: its tools and Limited Paw Pass come in the supply box */
+#define H_QUEST_ID 0x64
+/* The Training School's quests (src/game/tiers.ts, questHub): repeated for their coins and tickets. */
+#define TRAINING_FIRST 20000
+#define TRAINING_END 23000
 
 /* The main reward table, which the reward screen draws from `draws` times (at most 9). */
 #define TABLE_MAIN 0x8000
@@ -308,7 +328,7 @@ __attribute__((weak)) extern const u8 rf_spawn_record[];
 #define MAX_HUNTERS 4
 #define MAX_AREA 268 /* an area at or past this isn't one (0xFFFF between areas) */
 #define HUNT_STAY 900  /* frames of area time it's kept at while it's with the hunter */
-#define HUNT_SPEED 60  /* percent added to its animation speed on the way to them */
+#define HUNT_SPEED 84  /* percent added to its animation speed on the way to them: 1.84x, 15% sooner than 1.6x */
 #define HUNT_GIVE_UP 2700 /* quest frames apart before it stops, until the hunter moves: an area it can't get into */
 #define HUNT_SLOTS 20     /* the monster manager's */
 #define CAPTURED 8     /* the quest record's state bit (monster-hp.c) */
@@ -335,9 +355,6 @@ __attribute__((weak)) extern const u8 rf_spawn_record[];
 
 /* The penalties. Weight (1 to 3) is how hard each is, and picks its reward. */
 enum {
-  HP_UP,
-  HP_UP2,
-  HP_UP3,
   ATK_UP,
   ATK_UP2,
   ATK_UP3,
@@ -378,8 +395,7 @@ enum {
 #define JACKPOTS (PENALTIES - FIRST_JACKPOT)
 /* What a penalty needs of the quest to mean anything. */
 #define NEEDS_LARGE 1    /* a large monster */
-#define NEEDS_DELIVERY 2 /* an item to deliver, other than a Paw Pass Ticket from the box */
-#define NEEDS_TIME 4     /* not a quest won by surviving until time over */
+#define NEEDS_DELIVERY 2 /* an item to deliver */
 #define NEEDS_CAPTURE 8  /* large monsters, every one of which can be captured */
 #define NEEDS_BLADE 16   /* a Blademaster: the hunter's weapon has sharpness above red */
 #define NEEDS_TOP 32     /* its best colour is at least 1/DULL_SHARE of the bar */
@@ -403,6 +419,7 @@ enum {
 #define NEEDS_AMMO 0x80000  /* shots in the pouch, and the hunter's copy of it found, a stack of two or more */
 #define NEEDS_SHOTS 0x100000 /* a weapon with rapid fire, or Crag or Clust S in the pouch */
 #define NEEDS_COMRADE 0x200000 /* a Felyne Comrade along, its unit in slot 1, 2 or 3 */
+#define NEEDS_MENU 0x400000    /* the START menu's calls (menu.c goes in with them): No combines */
 /*
  * The jackpot: about one window in JACKPOT_ODDS, on a quest with a large
  * monster, its last pact is one of the jackpots, which pay far more than
@@ -422,15 +439,12 @@ static const struct {
   u8 group; /* one penalty per group in an offer */
   u32 needs;
 } penalty[PENALTIES] = {
-    {"Monsters' health +30%", 1, 0, NEEDS_LARGE},
-    {"Monsters' health +60%", 2, 0, NEEDS_LARGE},
-    {"Monsters' health +100%", 3, 0, NEEDS_LARGE},
     {"Monsters' attack +30%", 1, 1, NEEDS_LARGE},
     {"Monsters' attack +60%", 2, 1, NEEDS_LARGE},
     {"Monsters' attack +100%", 3, 1, NEEDS_LARGE},
-    {"Half the time", 2, 2, NEEDS_TIME},
+    {"Half the time", 2, 2, 0},
     {"One cart: a faint fails", 3, 3, 0},
-    {"No supply box", 1, 4, NEEDS_SUPPLIES | NEEDS_TIME},
+    {"No supply box", 1, 4, NEEDS_SUPPLIES},
     {"Frail: health capped at 50", 2, 5, 0},
     {"Weary: stamina capped at half", 1, 6, 0},
     {"Dull blade: a color lower", 2, 9, NEEDS_BLADE | NEEDS_TOP},
@@ -447,7 +461,7 @@ static const struct {
     {"Frenzied: rage comes at once", 3, 15, NEEDS_RAGE},
     {"No Flash: a flash bomb fails", 2, 16, NEEDS_LARGE | NEEDS_FLASH},
     {"No Traps: a trap fails", 2, 17, NEEDS_LARGE | NEEDS_TRAPS},
-    {"No combines: only what's crafted", 2, 14, 0},
+    {"No combines: only what's crafted", 2, 14, NEEDS_MENU},
     {"Light pack: half the ammo", 2, 18, NEEDS_AMMO},
     {"Jammed: a shot less a clip", 2, 18, NEEDS_CLIP},
     {"No rapid fire, Crag or Clust", 2, 18, NEEDS_SHOTS},
@@ -462,12 +476,10 @@ static const struct {
 #define BIT(p) (1u << (p))
 /*
  * The groups a penalty keeps out of its window: its own; Unseen the
- * monsters' health and attack, idle on one never fought; Break their health,
- * as it takes some off.
+ * monsters' attack, idle on one never fought. Group 0 is free: it was the
+ * monsters' health, which made hunts long rather than hard.
  */
-static u32 bars(u32 p) {
-  return BIT(penalty[p].group) | (p == UNSEEN ? BIT(0) | BIT(1) : p == BREAK ? BIT(0) : 0);
-}
+static u32 bars(u32 p) { return BIT(penalty[p].group) | (p == UNSEEN ? BIT(1) : 0); }
 /*
  * Each jackpot's zenny (a percent of what the quest pays, and of the rank's
  * jackpot floor, out of 1000), how many times a hard pact's amount of its
@@ -567,6 +579,9 @@ enum { IDLE, SETTLING, PENDING, OPEN, SEALED, SKIPPED };
 static u8 state;
 static u8 settle;
 static u8 band;  /* the quest's rank: 0 Low, 1 High, 2 G */
+/* A Training School quest: its pacts pay its own zenny and rewards, its jackpots its tickets; no pieces. */
+static u8 training;
+static u8 tokens; /* a training quest's jackpot is drawn: only tokens (rf_pact_tokens) fit */
 static u8 level; /* the rarities a piece may have for the quest's stars (rf_pact_levels) */
 static u32 kinds; /* what the quest has (NEEDS_*) */
 static u8 room;          /* draws the main reward table can still take */
@@ -592,7 +607,7 @@ static u32 seed;
 static u8 *save;
 
 /* What the sealed pact does every frame, and pays at the end. */
-static u8 hp_up, atk_up, frail;
+static u8 atk_up, frail;
 static u8 hunted;
 static u8 unseen;
 /* Frenzied: the percent of its rage meter's threshold a monster needs, and of its rage's length it keeps (0: off). */
@@ -748,7 +763,7 @@ static u32 draws_of(u32 p) { return grade(p) + HAS(RF_PACT_POCKETS); }
  * worth several hunts' materials.
  */
 static const u8 piece_percent[2][3] = {{1, 3, 20}, {2, 8, 25}};
-static int pays_piece(u32 p) { return piece_roll < piece_percent[HAS(RF_PACT_ARMORY)][penalty[p].weight - 1]; }
+static int pays_piece(u32 p) { return !training && piece_roll < piece_percent[HAS(RF_PACT_ARMORY)][penalty[p].weight - 1]; }
 static u32 jackpot_odds(void) {
   return HAS(RF_PACT_FATE) ? 1 : HAS(RF_PACT_CLOVER) ? CLOVER_ODDS : HAS(RF_PACT_LUCKY) ? LUCKY_ODDS : JACKPOT_ODDS;
 }
@@ -998,8 +1013,7 @@ static int sneakable(u8 *header, u32 kinds) {
 }
 /*
  * The supply box's key items, which No supply box leaves: the quest's item
- * objectives, the Paw Passes, and the siege weapons' shot. (A delivery whose
- * item is in the box is a gathering quest, which No supply box isn't for.)
+ * objectives, the Paw Passes, and the siege weapons' shot.
  */
 #define PAW_PASS 927
 #define LIMITED_PAW_PASS 928
@@ -1138,20 +1152,16 @@ static void pouch_shots(u32 *halvable, u32 *spread) {
 
 static u32 rank_band(u8 *header);
 static u32 kinds_of(u8 *header) {
-  u32 k = NEEDS_TIME;
+  u32 k = 0;
   /* Low Rank only: later ranks bring their own loadout, and the box costs them next to nothing. */
-  if (header[H_TYPE] != TREASURE && !rank_band(header) && has_supplies(header)) k |= NEEDS_SUPPLIES;
+  if (!rank_band(header) && has_supplies(header)) k |= NEEDS_SUPPLIES;
   if (has_large(header)) k |= NEEDS_LARGE;
   if ((k & NEEDS_LARGE) && all_capturable(header)) k |= NEEDS_CAPTURE;
   if ((k & NEEDS_LARGE) && has_enrager(header)) k |= NEEDS_RAGE;
   u16 camp;
   /* Two areas are a camp and an arena: nowhere to follow to. */
   if (has_follower(header) && map_areas(&camp) > 2) k |= NEEDS_ROAM;
-  if (header[H_TYPE] == DELIVERY && *(u16 *)(header + H_TARGET_NUM)) {
-    /* The gathering quests' Paw Pass Ticket comes in the box; they're won by time over too. */
-    if (in_supplies(header, *(u16 *)(header + H_TARGET_ID))) k &= ~NEEDS_TIME;
-    else k |= NEEDS_DELIVERY;
-  }
+  if (header[H_TYPE] == DELIVERY && *(u16 *)(header + H_TARGET_NUM)) k |= NEEDS_DELIVERY;
   if ((k & NEEDS_ROAM) && header[H_SPAWN] == SPAWN_BASE_CAMP && sneakable(header, k)) k |= NEEDS_SNEAK;
   /* The gathering pacts (tie_gathered has read the points). */
   if (points) {
@@ -1175,6 +1185,7 @@ static void tie(u32 item) {
   if (item && item < TIED_ITEMS) tied[item >> 5] |= 1u << (item & 31);
 }
 static int is_tied(u32 item) { return item < TIED_ITEMS && (tied[item >> 5] >> (item & 31)) & 1; }
+static int is_token(u32 item) { return item < TIED_ITEMS && (rf_pact_tokens[item >> 3] >> (item & 7)) & 1; }
 
 static int is_gathered(u32 item) { return item < TIED_ITEMS && (gathered[item >> 5] >> (item & 31)) & 1; }
 
@@ -1219,6 +1230,7 @@ static int only_gathered(void) { return gathering && from != FROM_ANY; }
 static int item_fits(u32 v) {
   const rf_entry e = entry(v);
   if (e.amount > MOST_RARE && !piles && v >= span(band, 2)->first) return 0;
+  if (is_token(e.id) != tokens) return 0;
   return only_gathered() ? is_gathered(e.id) : is_tied(e.id);
 }
 
@@ -1234,7 +1246,8 @@ static void tie_quest(u8 *header) {
   /* A slaying of something else isn't about the large monster that happens to be there. */
   const int hunt = header[H_TYPE] != DELIVERY && !sneakable(header, 0);
   const u32 at = *(u32 *)(header + H_LARGE);
-  if (in_file(at) && !(at & 3)) {
+  /* A training quest's are its rewards alone: what it's played for, not its monster's parts. */
+  if (!training && in_file(at) && !(at & 3)) {
     const u8 *table = header + at;
     for (u32 t = 0; t < 8 && *(const u16 *)table; t++, table += 16) {
       const u32 data = *(const u32 *)(table + 12);
@@ -1274,7 +1287,8 @@ static u32 bonus(u8 *q, const rf_offer *o) {
   const u32 base = pays > 0 ? (u32)pays : 0;
   const int big = o->reward == R_JACKPOT;
   const u32 percent = big ? jackpots[o->penalty - FIRST_JACKPOT].percent : bonus_percent[g] * twice(o->penalty);
-  const u32 floor = big ? zenny_floor[band][3] * percent / 1000 : zenny_floor[band][g - 1] * twice(o->penalty);
+  /* A training quest's is a share of its own pay: it pays little, and is quick to play again. */
+  const u32 floor = training ? 0 : big ? zenny_floor[band][3] * percent / 1000 : zenny_floor[band][g - 1] * twice(o->penalty);
   const u32 n = base > 1000000 ? 0 : base * percent / 100;
   u32 b = n > floor ? n : floor;
   if (HAS(RF_PACT_HEAD)) b += b / 4; /* the island's head: a quarter more */
@@ -1489,7 +1503,7 @@ static void forget(void) {
   paying = 0;
   cursor = 0;
   card_left = 0;
-  hp_up = atk_up = frail = 0;
+  atk_up = frail = 0;
   hunted = 0;
   unseen = noticed = 0;
   frenzy_needs = 0;
@@ -1528,6 +1542,14 @@ static void forget(void) {
  */
 static rf_offer draw_jackpot(u32 k, u32 p) {
   rf_offer o = {(u8)p, R_JACKPOT, NO_ITEM};
+  if (training) {
+    /* A training quest's: one of the tickets or pickaxes it gives, else zenny alone. */
+    tokens = 1;
+    const u32 v = draw_entry(k, span(band, 2), FROM_ANY);
+    tokens = 0;
+    if (v != NONE) o.value = (u16)v;
+    return o;
+  }
   from = FROM_PARTS;
   piles = 0;
   u32 v = draw_entry(k, span(band, 2), FROM_ANY);
@@ -1572,7 +1594,7 @@ static int is_online(void) {
 static const u16 unit_positions[] = {0x40, 0x200, 0x210}; /* each an x, y, z of floats */
 /* Slot `i` (from 1) if it holds a Comrade's unit, else 0. */
 static u8 **comrade_slot(u32 i) {
-  if (!rf_pact_units[0]) return 0;
+  if (!rf_pact_units[0] || !rf_pact_despawn[0]) return 0;
   u8 *units = *(u8 **)rf_pact_units[0];
   if (!valid(units)) return 0;
   u8 **slot = (u8 **)(units + UNITS_SLOTS) + i;
@@ -1592,6 +1614,23 @@ static void bench(void) {
     *slot = 0;
   }
 }
+/*
+ * The game's despawn at the quest's end (hook 8): the benched units go back
+ * in their slots, still far off, so it takes them out as it would have.
+ */
+static void unbench(u8 *arg) {
+  const struct rf_menu *c = (const struct rf_menu *)arg;
+  if (!rf_pact_despawn[0] || c->game != (const void *)rf_pact_despawn[0]) return;
+  u8 *units = rf_pact_units[0] ? *(u8 **)rf_pact_units[0] : 0;
+  for (u32 i = 0; i < COMRADE_SLOTS; i++) {
+    if (!valid(benched[i])) continue;
+    if (valid(units)) {
+      u8 **slot = (u8 **)(units + UNITS_SLOTS) + FIRST_COMRADE_SLOT + i;
+      if (!*slot) *slot = benched[i];
+    }
+    benched[i] = 0;
+  }
+}
 /* Each frame, while the quest lasts. */
 static void keep_home(void) {
   for (u32 i = 0; i < COMRADE_SLOTS; i++) {
@@ -1605,9 +1644,19 @@ static void keep_home(void) {
   }
 }
 
+/*
+ * A delivery of what the supply box holds (the gathering quests' Paw Pass
+ * Ticket, Treasure Hunting's Limited Paw Pass): turned in at once, it would
+ * pay a pact for nothing.
+ */
+static int has_ticket(u8 *header) {
+  const u32 target = *(u16 *)(header + H_TARGET_ID);
+  return *(u32 *)(header + H_GOALS) == GOAL_DELIVERY_FILE && in_supplies(header, target);
+}
+
 static void new_quest(u8 *q, u8 *header) {
   /* An endless hunt's pay is its own (endless.c), and multiplayer has no shared pacts yet. */
-  if (!unlocked() || is_online() || (rf_endless_on && rf_endless_on())) {
+  if (!unlocked() || is_online() || (rf_endless_on && rf_endless_on()) || has_ticket(header)) {
     state = SKIPPED;
     return;
   }
@@ -1618,6 +1667,8 @@ static void new_quest(u8 *q, u8 *header) {
   perked = rf_pact_perks ? rf_pact_perks() : 0;
   redraws = HAS(RF_PACT_LOOK);
   band = (u8)rank_band(header);
+  const u32 id = *(u16 *)(header + H_QUEST_ID);
+  training = id >= TRAINING_FIRST && id < TRAINING_END;
   const u32 stars = header[H_STARS] < LEVEL_STARS ? header[H_STARS] : LEVEL_STARS - 1;
   level = rf_pact_levels[band * LEVEL_STARS + stars];
   tie_quest(header);
@@ -1650,9 +1701,13 @@ static void new_quest(u8 *q, u8 *header) {
   }
   if (find_break(q)) kinds |= NEEDS_BREAK;
   if (comrade_along()) kinds |= NEEDS_COMRADE;
+  if (rf_menu_settings) kinds |= NEEDS_MENU;
+  /* Lost pouch, Dry and Light pack put the pouch's items in the box: on a training quest, the School's loadout. */
+  if (training) kinds &= ~(NEEDS_POUCH | NEEDS_BAG | NEEDS_AMMO);
   rewards_main = main_table(q);
   const u32 draws = rewards_main ? rewards_main[TABLE_DRAWS] : MAX_DRAWS;
-  room = draws < MAX_DRAWS ? (u8)(MAX_DRAWS - draws) : 0;
+  /* None on a gathering quest, which pays for what was gathered. */
+  room = !gathering && draws < MAX_DRAWS ? (u8)(MAX_DRAWS - draws) : 0;
   /* Rarely, a jackpot that fits the quest: then nothing it holds already or overrides. */
   u32 rare = 0, leaves_out = 0;
   if ((kinds & NEEDS_FIELD) && !random(jackpot_odds())) {
@@ -2365,27 +2420,10 @@ static void fumbles(u8 *q, u8 *hunter) {
   take_one(q, hunter, pick);
 }
 
-/*
- * No combines: the START menu's Combine (entry 1 of the quest menu, the only
- * way to combine in a quest) is sent back to the list as it opens.
- */
-#define SOUND_REFUSED 21
-static void sound(u32 id);
-#define MENU_OPEN 0x52d
-#define MENU_STATE 0x57c
-#define MENU_CURSOR 0x57d
-#define MENU_COMBINE 1
-static void refuse_combine(u8 *q) {
-  if (!q[MENU_OPEN] || q[MENU_STATE] != 1 || q[MENU_CURSOR] != MENU_COMBINE) return;
-  q[MENU_STATE] = 0;
-  sound(SOUND_REFUSED);
-}
-
 static void watch_items(u8 *q, u8 *hunter);
 
 /* The gathering pacts and the item pacts, every quest frame once the others have had their say (Glass's and Frail's caps). */
 static void keep_gathering(u8 *q) {
-  if (no_combine) refuse_combine(q);
   u8 *hunter = *(u8 **)(q + HUD_HUNTER);
   if (!valid(hunter)) hunter = 0;
   const int under_way = !q[Q_STATE];
@@ -2531,9 +2569,6 @@ static void seal(u8 *q) {
     sealed |= (u8)(1u << k);
     list_offer(q, &offer[k]);
     switch (offer[k].penalty) {
-    case HP_UP: hp_up = 30; break;
-    case HP_UP2: hp_up = 60; break;
-    case HP_UP3: hp_up = 100; break;
     case ATK_UP: atk_up = 30; break;
     case ATK_UP2: atk_up = 60; break;
     case ATK_UP3: atk_up = 100; break;
@@ -2853,6 +2888,7 @@ static int pursue(u8 *m, u32 slot) {
   s16 *stay = (s16 *)(m + AREA_TIMER);
   if (*(u16 *)(m + AREA) == goal) {
     if (*stay < HUNT_STAY) *stay = HUNT_STAY;
+    rf_monster_to_floor(m, h);
     return 1;
   }
   if (*stay > 0) *stay = 0;
@@ -2993,7 +3029,6 @@ int rf_pact_safe_area(u32 area) {
 
 /* The pact's share of the monster boosts (monsters.c). */
 static void boost(u8 *m, u32 slot, rf_boost *b) {
-  rf_boost_by(&b->hp, hp_up);
   rf_boost_by(&b->attack, atk_up);
   if (state == SEALED && quest_seen) {
     /* Break's health, taken off its monster for the whole quest. */
@@ -3185,6 +3220,7 @@ static int calm_ui(void) { return rf_light_sensitivity_on && rf_light_sensitivit
 #define SOUND_CHOOSE 0x13
 #define SOUND_BACK 0x14
 #define SOUND_SEAL 25
+#define SOUND_REFUSED 21
 
 /*
  * Sealing, in frames: a gleam crosses a taken card every STAGGER, each taking
@@ -3734,13 +3770,10 @@ static void pad(u8 *ctrl) {
       }
       sound(SOUND_MOVE);
     }
-    /* Left and right go along the cards, round from one end to the other; from the foot, to the end they face. */
-    if (pressed & B_LEFT) {
-      cursor = cursor && cursor < OFFERS ? cursor - 1 : OFFERS - 1;
-      sound(SOUND_MOVE);
-    }
-    if (pressed & B_RIGHT) {
-      cursor = cursor < OFFERS - 1 ? cursor + 1 : 0;
+    /* Left and right go along the cards, round from one end to the other; the foot is a row of its own. */
+    if ((pressed & (B_LEFT | B_RIGHT)) && cursor < OFFERS) {
+      if (pressed & B_LEFT) cursor = cursor ? cursor - 1 : OFFERS - 1;
+      if (pressed & B_RIGHT) cursor = cursor < OFFERS - 1 ? cursor + 1 : 0;
       sound(SOUND_MOVE);
     }
     /* □ draws the card again (Second Look); R changes its reward (Your Terms). */
@@ -3789,6 +3822,28 @@ static void pad(u8 *ctrl) {
 #define TEST_JACKPOTS 10
 #define TEST_POINTS 1000000
 
+/*
+ * No combines: the quest START menu's Combine, the only way to combine in a
+ * quest, is greyed, and the game refuses it. Open already when the pact is
+ * sealed, it closes the menu. Solo's put back (unbench) comes the same way.
+ */
+#define MENU_COMBINE 1
+static void menu_hook(u8 *arg) {
+  struct rf_menu *m = (struct rf_menu *)arg;
+  unbench(arg);
+  if (!no_combine || m->handled) return;
+  if (m->site == RF_MENU_QUEST * 4 + RF_MENU_LABEL) {
+    if (m->args[1] == (u32)rf_pact_combine_id) *m->s0 = GREYED;
+  } else if (m->site == RF_MENU_QUEST * 4 + RF_MENU_SELECT && (m->args[1] & 0xff) == MENU_COMBINE) {
+    m->result = 1; /* refused, with the game's buzz */
+    m->handled = 1;
+  } else if (m->site == RF_MENU_QUEST * 4 + RF_MENU_RUN && (m->args[1] & 0xff) == MENU_COMBINE) {
+    sound(SOUND_REFUSED);
+    m->result = RF_BUTTON_START; /* closes the menu */
+    m->handled = 1;
+  }
+}
+
 void rf_pact_init(u32 reason, u8 *s) {
   (void)reason;
   save = s;
@@ -3806,5 +3861,6 @@ void rf_pact_init(u32 reason, u8 *s) {
   rf_on(RF_HOOK_QUEST_FRAME, quest_frame);
   rf_on(RF_HOOK_HUD, hud_hook);
   rf_on(RF_HOOK_REWARDS, rewards);
+  rf_on(RF_HOOK_MENU, menu_hook);
   rf_add_booster(boost);
 }

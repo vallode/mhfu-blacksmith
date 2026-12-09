@@ -233,10 +233,13 @@ enum {
   STARTER_PERKS
 };
 static int mithridatism_perk(u32 p);
+static s32 stun_perk(u32 p); /* blob/perks-stun.c */
 static int owned(u32 p) {
   if (at_ease(p)) return data->at_ease;
   if (victory_spoils(p)) return data->victory_spoils;
   if (mithridatism_perk(p)) return data->mithridatism;
+  const s32 s = stun_perk(p);
+  if (s >= 0) return (data->stun_perks >> s) & 1;
   const s32 st = starter_perk(p);
   if (st >= 0) return (data->starter_perks >> st) & 1;
   const s32 k = poogie_perk(p);
@@ -256,6 +259,12 @@ static void set_owned(u32 p, int on) {
   }
   if (mithridatism_perk(p)) {
     data->mithridatism = (u8)on;
+    return;
+  }
+  const s32 s = stun_perk(p);
+  if (s >= 0) {
+    if (on) data->stun_perks |= (u8)(1u << s);
+    else data->stun_perks &= (u8)~(1u << s);
     return;
   }
   const s32 st = starter_perk(p);
@@ -329,6 +338,7 @@ static int poogie_built(u32 p); /* blob/perks-poogie.c */
 static int starter_built(u32 p); /* blob/perks-starter.c */
 static int apothecary_built(u32 p); /* blob/perks-apothecary.c */
 static int mithridatism_built(u32 p); /* blob/perks-mithridatism.c */
+static int stun_built(u32 p); /* blob/perks-stun.c */
 static void starter_resilience(u8 *h, s16 *dmg);
 static int starter_has(u32 bit);
 static int built(u32 p) {
@@ -338,7 +348,8 @@ static int built(u32 p) {
          bare_isle_built(p) || felyne_built(p) || gates_built(p) || kits_built(p) ||
          fortune_built(p) || surveys_built(p) || acclimation_built(p) || tactician_gear_built(p) || motion_built(p) ||
          pact_built(p) || calm_built(p) || spoils_built(p) ||
-         poogie_built(p) || starter_built(p) || apothecary_built(p) || mithridatism_built(p);
+         poogie_built(p) || starter_built(p) || apothecary_built(p) || mithridatism_built(p) ||
+         stun_built(p);
 }
 /* Whether an owned Nerve perk covers `species`. */
 static int nerve_covers(u32 species) {
@@ -376,6 +387,7 @@ static int nerve_covers(u32 species) {
 #include "perks-starter.c"
 #include "perks-apothecary.c"
 #include "perks-mithridatism.c"
+#include "perks-stun.c"
 /* The design board's disc (a test build: src/patches/perks.ts): 2, else 1. */
 static int board_disc(void) { return (u32)rf_perks_board == 2; }
 static int for_sale(u32 p) { return built(p) || board_disc(); }
@@ -2129,6 +2141,7 @@ void rf_perks_init(u32 reason, u8 *s) {
   calm_init();
   starter_init();
   apothecary_init();
+  stun_init();
   rf_on(RF_HOOK_REWARDS, gates_rewards);
   spoils_init();
   kits_init(reason, s);

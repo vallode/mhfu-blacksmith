@@ -22,6 +22,8 @@ const EXTERNS = {
   rf_can_store_object: 0x08a62c50,
   rf_farm: 0x6a238,
   rf_harvest_site: FIRST_CALL_SITE,
+  rf_fertilise_site: FIRST_CALL_SITE + 1,
+  rf_fertilise_picked_site: FIRST_CALL_SITE + 2,
   rf_buttons: 0x0884fb6c,
   rf_prompt_prefix: 0x09b04de0,
   rf_prompt_print: 0x08891474,
@@ -54,11 +56,21 @@ const LOOKUP = 0x09a7b790;
 const PREFIX_ID = 0x1e;
 const TEXT_ID = 0x2c;
 const TRIANGLE = 0x1000;
+/** The field screen's use of a fertiliser, its calls, and the screen. */
+const APPLY = 0x09a92118;
+const APPLY_CALL = 0x09a91000;
+const SCREEN = 0x09a40000;
+const DUNG = 67;
+const DROPPINGS = 68;
+const WORM = 137;
 /** × as the blob writes it (UTF-8), read back a byte a character. */
 const TIMES = Buffer.from("\u00d7", "utf8").toString("latin1");
 
-function farm(boxRoom = Infinity) {
-  const blob = linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...harvestObjects()], BLOB, EXTERNS);
+function farm(boxRoom = Infinity, externs: Record<string, number> = {}) {
+  const blob = linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...harvestObjects()], BLOB, {
+    ...EXTERNS,
+    ...externs,
+  });
   const cpu = new Cpu();
   cpu.write(BLOB, blob.image);
   const hooks = assembleHooks(
@@ -68,7 +80,11 @@ function farm(boxRoom = Infinity) {
     undefined,
     undefined,
     [],
-    [{ call: CALL, target: LOOKUP }],
+    [
+      { call: CALL, target: LOOKUP },
+      { call: APPLY_CALL, target: APPLY },
+      { call: APPLY_CALL + 0x154, target: APPLY },
+    ],
   );
   cpu.load(HOOKS, hooks.code);
   const reg = (k: number) => cpu.reg[k]! >>> 0;
@@ -223,13 +239,39 @@ function farm(boxRoom = Infinity) {
     if (item !== undefined) cpu.setU16(addr, item);
     return cpu.u16(addr);
   };
+  const fertiliser = (k: number, level?: number) => {
+    const addr = FARM + 0xb2 + k * 40;
+    if (level !== undefined) cpu.setU16(addr, level);
+    return cpu.u16(addr);
+  };
+  // The game's use: the level it adds, to 2 at most.
+  const screenItem = () => cpu.u16(SCREEN + 0x50 + 6);
+  cpu.native.set(APPLY, () => {
+    assert.equal(reg(4), SCREEN);
+    const item = screenItem();
+    for (let k = 0; k < 3; k++) {
+      if (item !== DROPPINGS && k !== cpu.u8(SCREEN + 2)) continue;
+      fertiliser(k, Math.min(2, fertiliser(k) + (item === WORM ? 1 : 2)));
+    }
+    return 0;
+  });
+  /** The player uses `item` on plot `k` at the field. */
+  const apply = (k: number, item: number) => {
+    cpu.setU8(SCREEN + 2, k);
+    cpu.setU8(SCREEN + 3, 1);
+    cpu.setU16(SCREEN + 0x50 + 6, item);
+    // Wyvern Droppings have their own call; the others' comes after the plot's picked.
+    cpu.call(hooks.calls[item === DROPPINGS ? 1 : 2]!, [SCREEN]);
+  };
   return {
     cpu,
+    apply,
     levels,
     list,
     read,
     plot,
     seed,
+    fertiliser,
     box,
     seen,
     card,
@@ -415,10 +457,8 @@ test("replants each emptied field plot with its last planted seed from the Item 
   f.seed(2, 149); // unbuilt: ignored
   f.pad();
 
-  // After a quest, the farm's restock grows crops and clears the seed slots.
-  f.seed(0, 0);
-  f.seed(1, 0);
-  f.seed(2, 0);
+  // After a quest, the farm's restock grows crops; the seeds stay in the plots.
+  f.fertiliser(0, 2);
   f.plot(0, [
     [140, 3],
     [141, 1],
@@ -428,8 +468,9 @@ test("replants each emptied field plot with its last planted seed from the Item 
   f.prompt(TRIANGLE);
   assert.equal(f.seed(0), 140, "plot 0 replanted using a seed from the box");
   assert.equal(f.box.get(140), 2, "one seed taken from the box");
+  assert.equal(f.fertiliser(0), 0, "never fertilised");
   assert.equal(f.seed(1), 0, "plot 1 stays empty without its seed in the box");
-  assert.equal(f.seed(2), 0, "unbuilt plot stays untouched");
+  assert.equal(f.seed(2), 149, "unbuilt plot stays untouched");
 
   // Switching seed on plot 1 updates what's remembered; an already-planted plot isn't charged twice.
   f.box.set(146, 5);
@@ -446,10 +487,196 @@ test("a partially harvested plot is not replanted until it is empty", () => {
   f.levels(0, 0, 0, 0, 0);
   f.box.set(140, 2);
   f.seed(0, 140);
+  f.fertiliser(0, 2);
   f.pad();
-  f.seed(0, 0);
   f.plot(0, [[141, 4]]);
   f.prompt(TRIANGLE);
-  assert.equal(f.seed(0), 0, "still has 1 item left, so not replanted");
+  assert.equal(f.seed(0), 140, "still has 1 item left, so the planting stays");
+  assert.equal(f.fertiliser(0), 2);
+  assert.equal(f.box.get(140), 2, "and not replanted");
+});
+
+test("a planted plot with nothing grown keeps its seed and fertiliser", () => {
+  const f = farm();
+  f.levels(0, 0, 0, 0, 0);
+  f.seed(0, 140);
+  f.fertiliser(0, 2);
+  f.box.set(140, 2);
+  f.list(FARM + 0x08, [100]);
+  f.prompt(TRIANGLE);
+  assert.equal(f.seed(0), 140);
+  assert.equal(f.fertiliser(0), 2);
   assert.equal(f.box.get(140), 2);
+});
+
+test("without the box's count, an emptied plot isn't replanted", () => {
+  const f = farm(Infinity, { rf_box_count: 0 });
+  f.levels(1, 0, 0, 0, 0);
+  f.seed(0, 140);
+  f.pad();
+  f.seed(0, 0);
+  f.plot(0, [[140, 1]]);
+  f.cpu.native.set(0, () => {
+    throw new Error("called 0");
+  });
+  f.prompt(TRIANGLE);
+  assert.equal(f.seed(0), 0, "the plot stays empty");
+  assert.equal(f.box.get(140), 1, "the seed isn't taken");
+});
+
+test("without the box's take, an emptied plot isn't replanted", () => {
+  const f = farm(Infinity, { rf_box_take: 0 });
+  f.levels(1, 0, 0, 0, 0);
+  f.seed(0, 140);
+  f.pad();
+  f.seed(0, 0);
+  f.plot(0, [[140, 1]]);
+  f.cpu.native.set(0, () => {
+    throw new Error("called 0");
+  });
+  f.prompt(TRIANGLE);
+  assert.equal(f.seed(0), 0, "the plot stays empty");
+  assert.equal(f.box.get(140), 1, "the seed isn't taken");
+});
+
+/** Three field plots planted with seed 140. */
+function planted() {
+  const f = farm();
+  f.levels(2, 0, 0, 0, 0);
+  for (let k = 0; k < 3; k++) f.seed(k, 140);
+  const levels = () => [0, 1, 2].map((k) => f.fertiliser(k));
+  const left = (...items: number[]) => items.map((item) => f.box.get(item) ?? 0);
+  /** The crops grow after a quest, and △ harvests them. */
+  const harvest = () => {
+    f.pad();
+    for (let k = 0; k < 3; k++) f.plot(k, [[140, 2]]);
+    f.prompt(TRIANGLE);
+  };
+  return { ...f, harvest, levels, left };
+}
+
+test("a replanted plot gets what was last put on it", () => {
+  const f = planted();
+  f.apply(0, DUNG);
+  f.apply(1, WORM);
+  f.apply(1, WORM);
+  for (const item of [DUNG, DROPPINGS, WORM]) f.box.set(item, 5);
+  f.harvest();
+  assert.deepEqual(f.levels(), [2, 2, 0]);
+  assert.deepEqual(f.left(DUNG, DROPPINGS, WORM), [4, 5, 3]);
+});
+
+test("one Wyvern Droppings does every replanted plot", () => {
+  const f = planted();
+  f.apply(0, DROPPINGS);
+  f.box.set(DROPPINGS, 3);
+  f.harvest();
+  assert.deepEqual(f.levels(), [2, 2, 2]);
+  assert.deepEqual(f.left(DROPPINGS), [2]);
+});
+
+test("a single Worm stays a single Worm", () => {
+  const f = planted();
+  f.apply(2, WORM);
+  f.box.set(WORM, 5);
+  f.harvest();
+  assert.deepEqual(f.levels(), [0, 0, 1]);
+  assert.deepEqual(f.left(WORM), [4]);
+});
+
+test("no other fertiliser stands in, and a box run short doesn't forget", () => {
+  const f = planted();
+  f.apply(0, DUNG);
+  f.apply(1, WORM);
+  f.apply(1, WORM);
+  f.box.set(DROPPINGS, 2);
+  f.box.set(WORM, 1);
+  f.harvest();
+  assert.deepEqual(f.levels(), [0, 1, 0]);
+  assert.deepEqual(f.left(DUNG, DROPPINGS, WORM), [0, 2, 0]);
+  f.box.set(DUNG, 1);
+  f.box.set(WORM, 2);
+  f.harvest();
+  assert.deepEqual(f.levels(), [2, 2, 0]);
+  assert.deepEqual(f.left(DUNG, DROPPINGS, WORM), [0, 2, 0]);
+});
+
+test("Droppings run out: nothing is spent in their place", () => {
+  const f = planted();
+  f.apply(0, DROPPINGS);
+  f.box.set(DUNG, 3);
+  f.harvest();
+  assert.deepEqual(f.levels(), [0, 0, 0]);
+  assert.deepEqual(f.left(DUNG), [3]);
+});
+
+test("a planting left unfertilised is replanted unfertilised", () => {
+  const f = planted();
+  f.apply(0, DUNG);
+  f.pad();
+  // The player harvests by hand and plants again, without fertiliser.
+  f.fertiliser(0, 0);
+  f.box.set(DUNG, 3);
+  f.harvest();
+  assert.deepEqual(f.levels(), [0, 0, 0]);
+  assert.deepEqual(f.left(DUNG), [3]);
+});
+
+test("a plot short of fertiliser, then planted by hand without, takes none", () => {
+  const f = planted();
+  f.apply(0, DUNG);
+  f.harvest();
+  assert.deepEqual(f.levels(), [0, 0, 0]);
+  // The player harvests by hand, then plants again without fertiliser.
+  f.seed(0, 0);
+  f.pad();
+  f.seed(0, 140);
+  f.box.set(DUNG, 3);
+  f.harvest();
+  assert.deepEqual(f.levels(), [0, 0, 0]);
+  assert.deepEqual(f.left(DUNG), [3]);
+});
+
+test("replanting's Wyvern Droppings don't change what the other plots remember", () => {
+  const f = planted();
+  f.apply(0, DROPPINGS);
+  // Plot 1 is planted again with one Worm.
+  f.fertiliser(1, 0);
+  f.apply(1, WORM);
+  f.box.set(DROPPINGS, 1);
+  f.box.set(WORM, 5);
+  f.harvest();
+  assert.deepEqual(f.levels(), [2, 2, 2]);
+  assert.deepEqual(f.left(DROPPINGS, WORM), [0, 5]);
+  f.harvest();
+  assert.deepEqual(f.levels(), [0, 1, 0]);
+  assert.deepEqual(f.left(WORM), [4]);
+});
+
+test("a use that raises nothing on a plot isn't noted there", () => {
+  const f = planted();
+  f.apply(0, DUNG);
+  f.apply(0, WORM);
+  f.apply(1, DROPPINGS);
+  f.box.set(DUNG, 2);
+  f.harvest();
+  assert.deepEqual(f.levels(), [2, 0, 0], "plot 0 still remembers its Dung");
+  assert.deepEqual(f.left(DUNG), [1]);
+});
+
+test("fertiliser put on an empty plot isn't spent again when it's replanted", () => {
+  const f = planted();
+  f.pad();
+  f.seed(0, 0);
+  f.apply(0, DUNG);
+  f.box.set(DUNG, 2);
+  f.list(FARM + 0x08, [100]);
+  f.box.set(140, 1);
+  f.prompt(TRIANGLE);
+  assert.equal(f.seed(0), 140);
+  assert.deepEqual(f.levels(), [2, 0, 0]);
+  assert.deepEqual(f.left(DUNG), [2]);
+  f.harvest();
+  assert.deepEqual(f.levels(), [2, 0, 0]);
+  assert.deepEqual(f.left(DUNG), [1]);
 });
