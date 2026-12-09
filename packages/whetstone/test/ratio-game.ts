@@ -52,6 +52,11 @@ export const ITEMS_CALL = 0x0883fd20;
 
 export const ITEMS = 0x08845a34;
 
+/** The selection's overlay (the L-held list's cursor and arrows), called after the minimap's. */
+export const SELECTION_CALL = PANEL_CALL + 0x10;
+
+export const SELECTION = 0x0883fd44;
+
 export const SCOPE_CALL = PANEL + 0x4c;
 
 export const SCOPE = 0x0883fdf4;
@@ -106,6 +111,7 @@ export function eboot(): Buffer {
   put(SOUND, SOUND_SIGNATURE);
   put(PANEL, PANEL_PROLOGUE);
   put(PANEL_CALL, [jal(PANEL)]);
+  put(SELECTION_CALL, [jal(SELECTION), 0x02202021]);
   put(NAMES_CALL, [jal(NAMES), 0x02002021]);
   put(SCOPE_CALL, [jal(SCOPE), 0x02002021]);
   put(HIDDEN_CALL, [jal(SHOTS)]);

@@ -21,6 +21,8 @@ import {
   PROJECT_END,
   SCOPE,
   SCOPE_CALL,
+  SELECTION,
+  SELECTION_CALL,
   SHOTS,
   SHOTS_CALL,
   SOUND,
@@ -53,6 +55,7 @@ test("the hooks are found by the routines' code, and what they replace goes on",
     { call: SCOPE_CALL, target: SCOPE },
     { call: HIDDEN_CALL, target: SHOTS },
     { call: SHOTS_CALL, target: SHOTS },
+    { call: SELECTION_CALL, target: SELECTION },
   ]);
   assert.deepEqual(
     sites.hooks.map((h) => [h.site, h.words]),

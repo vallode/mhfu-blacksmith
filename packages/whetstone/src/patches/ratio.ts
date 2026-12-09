@@ -136,6 +136,8 @@ const PANEL_SHOTS = 0xc4;
 const GAUGES_SHARPNESS = 0x08;
 const SHARPNESS_SHOTS = 0x90;
 const MOVE_A0_S1 = 0x02202021;
+/** From the panel's call in the HUD's update to the call after the minimap's: the selection's overlay. */
+const SELECTION_CALL = 0x10;
 /** The menu layer's last two calls, the minimap and the item bar (EU 0x0883FD0C), masked. */
 export const MAP_SIGNATURE = [
   0x92020554, 0x14400005, 0x00000000, 0x0c000000, 0x02002021, 0x0c000000, 0x02002021,
@@ -143,7 +145,7 @@ export const MAP_SIGNATURE = [
 
 /**
  * The calls `blob/ratio.c` pins the HUD by, in its order: the panel, the
- * minimap's two, the item bar, the names, the scope and the shots' two.
+ * minimap's two, the item bar, the names, the scope, the shots' two and the selection's overlay.
  */
 function findPins(eboot: Buffer, segment: Segment, gauges: number): HookCall[] | string {
   const at = segmentWords(eboot, segment);
@@ -176,10 +178,19 @@ function findPins(eboot: Buffer, segment: Segment, gauges: number): HookCall[] |
   ) {
     return "this EBOOT's HUD code doesn't match";
   }
+  // The selection's overlay: the L-held list's cursor, arrows and button icons, called from the HUD's update after the item bar's own call.
+  const selection = panelCalls[0]!.call + SELECTION_CALL;
+  if (!isCall(at(selection))) return "this EBOOT's HUD code doesn't match";
   const maps = callsTo(jumpTarget(at(map + 12), map + 12));
   const items = callsTo(jumpTarget(at(map + 20), map + 20));
   if (maps.length !== 2 || items.length !== 1) return "this EBOOT's HUD code doesn't match";
-  return [panelCalls[0]!, ...maps, items[0]!, ...[names, scope, hidden, shots].map(call)];
+  return [
+    panelCalls[0]!,
+    ...maps,
+    items[0]!,
+    ...[names, scope, hidden, shots].map(call),
+    call(selection),
+  ];
 }
 
 export interface RatioSites {
