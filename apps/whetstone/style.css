@@ -1792,6 +1792,19 @@ a.button {
   box-shadow: 0.2rem 0.2rem 0 black;
 }
 
+/* A release's own page: the title and the day share the page's header bar, the pills under them. */
+.release-head-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem 1.6rem;
+
+  /* The pills on a row of their own, under the title and the day. */
+  & .release-counts {
+    flex-basis: 100%;
+  }
+}
+
 .release-date {
   margin: 0 calc(-1 * var(--trail)) 0 auto;
   font-size: var(--text-small);
@@ -2105,4 +2118,10 @@ a.button {
   font-size: var(--text-fine);
   line-height: 1.4;
   color: rgb(255 255 255 / 0.6);
+}
+
+/* A release's own page: its version is the page title, with the badge beside it. */
+.page-title .release-latest {
+  margin-left: 1rem;
+  vertical-align: middle;
 }
