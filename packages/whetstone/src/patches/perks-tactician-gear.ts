@@ -27,8 +27,7 @@
  *   barrel bomb the hunter owns.
  */
 import type { LoadedOverlay } from "../game/load.js";
-import type { HookCall } from "./game-hooks.js";
-import { findHitSite } from "./game-hooks.js";
+import { findHitSite, type HookCall } from "./game-hooks.js";
 import { findRendererGlobal } from "./hitboxes.js";
 import { jumpTarget, type Segment, word } from "./mips.js";
 

@@ -15,8 +15,6 @@ const SOUND_OBJECT = 0x08a62d8c;
 const POLL = 0x09ab13c0;
 const PAD_READ = 0x08856000;
 const CTRL = 0x09ff0100;
-const INTRO_SITE = 0x08834c80;
-const PLACEHOLDER = [11, 13];
 const PAGE = [6, 7];
 const FIELDS = [
   { open: 0x52d, state: 0x57c, cursor: 0x57d },

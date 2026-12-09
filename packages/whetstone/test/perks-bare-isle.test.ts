@@ -14,7 +14,6 @@ const ROLL = 0x09a8b618;
 /** Our calls of hook 8: three has_skill checks, then two calls to the roll's code. */
 const SKILL_CALLS = 3;
 const ROLL_CALLS = 2;
-const HAS_SKILL_SKILLS = [0xa8, 0xa3, 0xa2] as const;
 
 /** The EU addresses the blob needs (the rest of the tree's externs, unused here). */
 const EXTERNS = {

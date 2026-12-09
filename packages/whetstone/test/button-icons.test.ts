@@ -14,7 +14,6 @@ import { bootBlob } from "./game.js";
 import { Cpu } from "./mips-cpu.js";
 
 const SAVE = 0x09200000;
-const SAVE_DATA = 0x666e0;
 // Offset of `button_icons` in `struct rf_save_data` (`blob/rf.h`):
 // 2064 (light_sensitivity) .. + 1 + 1 + 1 + 1 + 60 + 1 + 1 + 1 + 1 + 125 + 1 + 2 + 1 + 192 + 272 + 1 + 2 + 2 + 1 + 1 + 1 + 13 + 260 = 2792?
 // Rather than hardcoding, we also test via rf_button_icons_mode extern and save_data end.

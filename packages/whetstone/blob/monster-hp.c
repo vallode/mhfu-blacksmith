@@ -39,8 +39,6 @@ static u32 mode(void) {
 /* The monster manager: up to 20 monsters in the hunter's area, large and small. */
 #define SLOTS 20
 /* A monster (and the hunter: the same entity layout). */
-/* game_task's species table: 0x1D0 bytes each, by monster id; its stat set is 0 for small monsters. */
-#define SPECIES 90
 /* A spawn record's state (s16): a capture sets 8 in it, a kill makes it 1 or 4. */
 #define RECORD_CAPTURED 8
 /* The HUD: bit 1 of +0x1194 hides the gauges (the gauge routine checks it too). */
@@ -130,7 +128,7 @@ static u32 crown(u32 em, u32 size) {
     if (!silver && !gold && !mini) continue;
     const u8 *group = rf_crown_groups[entry[CROWN_GROUP]];
     if (!group) continue;
-    for (u32 k = 0; k < SPECIES && group[k] != GROUP_END; k++) {
+    for (u32 k = 0; k < EM_SPECIES && group[k] != GROUP_END; k++) {
       if (group[k] != em) continue;
       if ((s32)size <= mini) return MINI;
       if ((s32)size >= gold) return GOLD;
@@ -146,7 +144,7 @@ static u8 *seen[SLOTS];
 static u16 trail[SLOTS];
 
 static int is_large(u32 em) {
-  return em > 0 && em < SPECIES && (signed char)rf_em_chunks[em * EM_CHUNK_BYTES + EM_CHUNK_SET] > 0;
+  return em > 0 && em < EM_SPECIES && (signed char)rf_em_chunks[em * EM_CHUNK_BYTES + EM_CHUNK_SET] > 0;
 }
 
 typedef u32 (*map_shows_fn)(u8 *hud, u8 *m);

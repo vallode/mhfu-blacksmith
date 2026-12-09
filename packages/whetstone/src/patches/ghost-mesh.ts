@@ -30,8 +30,13 @@
  */
 import { loadFileList } from "mhfu-extract/src/container/filelist.js";
 import { bindMatrices, invertAffine } from "mhfu-extract/src/models/animation.js";
-import { composeHunter, HUNTER_ARMOR, readHunterPiece } from "mhfu-extract/src/models/hunter.js";
-import type { ArmorSlot, HunterModel } from "mhfu-extract/src/models/hunter.js";
+import {
+  composeHunter,
+  HUNTER_ARMOR,
+  readHunterPiece,
+  type ArmorSlot,
+  type HunterModel,
+} from "mhfu-extract/src/models/hunter.js";
 import {
   dyeHair,
   facePath,
@@ -167,7 +172,7 @@ function buildAtlas(textures: readonly TmhImage[], used: readonly number[]) {
   } else {
     // Median cut over the 5-bit colours, weighted by use.
     const channel = (c: number, k: number) => ((c >> (5 * k)) & 31) * 8 + 4;
-    let boxes: [number, number][][] = [[...counts]];
+    const boxes: [number, number][][] = [[...counts]];
     while (boxes.length < 255) {
       let best = -1;
       let bestScore = 0;

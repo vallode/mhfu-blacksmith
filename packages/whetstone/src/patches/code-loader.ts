@@ -443,8 +443,6 @@ export function addCodeLoader(
     ...(hooks ? hookCode(hooks.sites) : []),
     ...(hooks?.questCard ? [{ hook: HOOK.questCard, target: hooks.questCard.card }] : []),
   ];
-  const questLoader = hooks?.questLoad?.sites.loader;
-  const hit = hooks?.hit?.target;
   const entryHooks = hooks?.entryHooks ?? [];
   // The hook code goes in the blob: the linker says where, and the game's
   // calls are pointed at its entries below.

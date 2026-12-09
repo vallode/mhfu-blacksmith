@@ -168,7 +168,6 @@ __attribute__((weak)) extern const u8 rf_spawn_record[];
  * again), so a pact that changed the loaded file clears that index.
  */
 #define Q_LAST_FILE 0x1934
-#define TOP_LAYER 14
 /*
  * Break: the quest object's second goal, which the game itself knows as a
  * part to break (flags 0x4004: met once bit `count` of the species' byte at
@@ -226,9 +225,6 @@ __attribute__((weak)) extern const u8 rf_spawn_record[];
 #define MAX_TABLES 16
 #define MAX_DRAWS 9
 
-/* The printer: its text layer, 0 to 5 for the HUD's layers 9 to 14. */
-#define TOP_TEXT_LAYER 5
-
 /*
  * The save: reward box (32 slots of item and amount, u16 each; the quest's
  * own go in the first 16, captures' and breaks' in the rest) and equipment box.
@@ -241,7 +237,6 @@ __attribute__((weak)) extern const u8 rf_spawn_record[];
 #define EQUIPMENT_SLOTS 1000
 /* The item box and the pouch: { u16 item, u16 amount } a slot (the save file's offsets + 0x4A0). */
 #define BOX_SLOTS 1000
-#define POUCH_SLOTS 24
 #define STACK 99
 /*
  * In a quest the game works from the hunter's own copy of the pouch:
@@ -293,7 +288,6 @@ __attribute__((weak)) extern const u8 rf_spawn_record[];
  * the stick's x and y bytes at +8 and +9). The game ignores input while its pad object's
  * +0x17 is 1.
  */
-#define CTRL_BUTTONS 4
 #define CTRL_STICK_X 8
 #define CTRL_STICK_Y 9
 #define B_UP 0x0010

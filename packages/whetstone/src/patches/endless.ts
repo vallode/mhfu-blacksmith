@@ -42,7 +42,7 @@ import {
 } from "../game/spawns.js";
 import { BAND_NAMES, questTier, type Band } from "../game/tiers.js";
 import { questHub } from "mhfu-extract/src/emit/quests.js";
-import type { LoaderFeature } from "../mods.js";
+import type { LoaderCall, LoaderFeature } from "../mods.js";
 import { monsterNames, type MonsterNames } from "../names.js";
 import type { Report } from "../report.js";
 import { findImports, SYSTEM_TIME_LOW_NID } from "./code-loader.js";
@@ -50,7 +50,6 @@ import { findQuestLoadSites, type HookSites } from "./game-hooks.js";
 import { findTextExterns } from "./hud-text.js";
 import { findUnique, hiLo, jumpTarget, maskImmediates, type Segment } from "./mips.js";
 import { findKeyQuestSites } from "./key-quests.js";
-import type { LoaderCall } from "../mods.js";
 import { findMonsterExterns } from "./monster-hp.js";
 import { prepareCombine } from "./combine.js";
 import { prepareEndlessGrid } from "./endless-grid.js";

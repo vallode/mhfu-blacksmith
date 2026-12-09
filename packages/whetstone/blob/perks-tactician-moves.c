@@ -39,8 +39,6 @@ extern u8 *const rf_perks_camera[];              /* the renderer, whose subject 
 /* The renderer's followed entity: the hunter. */
 #define MAX_HUNTERS 4
 #define AGGRO_KEEP 9000
-/* game_task's species table: 0x1D0 bytes each; 0 at +0x14F for small monsters. */
-#define SPECIES 90
 /* The hunter's damage added up by the hurt code (the has_skill call's delay slot). */
 #define DAMAGE 0x3b8
 #define HOLD_PERCENT 30
@@ -79,7 +77,7 @@ static u8 *large_at(u8 *manager, u32 slot, const u8 *h) {
   u8 *m = *(u8 **)(manager + MANAGER_MONSTERS + slot * 4);
   if (!rf_in_ram_words(m) || !(m[UNIT_FLAGS] & 1)) return 0;
   const u32 em = m[UNIT_TYPE];
-  if (em == 0 || em >= SPECIES || (signed char)rf_perks_em_chunks[em * EM_CHUNK_BYTES + EM_CHUNK_SET] <= 0)
+  if (em == 0 || em >= EM_SPECIES || (signed char)rf_perks_em_chunks[em * EM_CHUNK_BYTES + EM_CHUNK_SET] <= 0)
     return 0;
   if (*(const u16 *)(m + UNIT_AREA) != *(const u16 *)(h + UNIT_AREA)) return 0;
   return *(const s16 *)(m + UNIT_HP) > 0 ? m : 0;

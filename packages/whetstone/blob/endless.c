@@ -100,7 +100,6 @@ u32 sceKernelGetSystemTimeLow(void);
 /* The save: reward box (and the supply box in a quest), Item Box, zenny. */
 #define BOX_SLOTS 32
 #define ITEM_BOX_SLOTS 1000
-#define POUCH_SLOTS 24
 
 /* The tables' layout (src/patches/endless.ts): a count, then a struct data per quest. */
 struct dir {
@@ -965,7 +964,6 @@ enum { S_MENU, S_TAKE, S_SEND, S_SWAP, S_ASK, S_PAY, S_DONE };
 #define NAV_DELAY 15
 #define NAV_EVERY 4
 #define NAV_BUTTONS (RF_BUTTON_UP | RF_BUTTON_DOWN | RF_BUTTON_LEFT | RF_BUTTON_RIGHT)
-#define SOUND_MOVE 9
 
 extern u32 rf_endless_grid[];            /* the copy of reward_grid, finished here */
 extern const u8 rf_endless_grid_fn[];    /* the game's, whose calls are hooked */

@@ -42,11 +42,8 @@ static const struct {
     {0x111d, 0x1118, 0x111c, 13, 7}, /* RF_MENU_VILLAGE: 14 */
 };
 #define SOUND_PAGE 0x11
-#define SOUND_MOVE 0x17
 #define MAX_ENTRIES 7
 #define HELP_BAR 4
-#define TOP_LAYER 14
-#define TOP_TEXT_LAYER 5
 
 /* test/blob-link.test.ts checks the features' settings fit. */
 #define MAX_SETTINGS 36
@@ -145,7 +142,7 @@ static void navigate(struct rf_menu *m, u32 menu) {
     if (buttons & RF_BUTTON_DOWN) to = row + 1 < n ? row + 1 : 0;
     if (to >= n) to = n - 1;
     *cursor = (u8)(2 * size + to);
-    if (to != row) sound(SOUND_MOVE);
+    if (to != row) sound(SOUND_MENU_MOVE);
   } else {
     return; /* the game's: up and down within its page */
   }

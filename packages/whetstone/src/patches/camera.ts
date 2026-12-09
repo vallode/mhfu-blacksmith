@@ -53,11 +53,10 @@ import { decodeObjects } from "../blob/link.js";
 import { CAMERA_OBJECTS } from "../blob/camera-object.js";
 import type { WhetstoneSettings } from "../settings.js";
 import type { Report } from "../report.js";
-import { findImports } from "./code-loader.js";
+import { findImports, SYSTEM_TIME_LOW_NID } from "./code-loader.js";
 import type { HookSites } from "./game-hooks.js";
 import { findRendererGlobal } from "./hitboxes.js";
 import { codeSegment, findUnique, hi16, hiLo, maskWord, segmentWords, floatBits } from "./mips.js";
-import { SYSTEM_TIME_LOW_NID } from "./code-loader.js";
 
 /** The scales of each choice, as `blob/camera.c` has them. */
 export const FOV_SCALES = { normal: 1, wide: 1.15, wider: 1.25, widest: 1.4 } as const;

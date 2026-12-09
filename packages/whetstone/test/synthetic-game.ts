@@ -2,8 +2,6 @@ import { Edits } from "../src/edits.js";
 import type { GameData, LoadedOverlay } from "../src/game/load.js";
 import { NIDS, type Imports } from "../src/patches/code-loader.js";
 import {
-  CARD_BYTES,
-  CARDS,
   COMPACT_SIGNATURE,
   COMPACT_WORDS,
   SAVE_INIT_SIGNATURE,
