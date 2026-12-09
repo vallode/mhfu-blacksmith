@@ -63,18 +63,11 @@ enum {
   SITES
 };
 
-#define ROSTER 0x69bec /* the Comrade records in the save */
-#define RECORD 0x70
 #define ACTIVE 3
 #define COMING 2        /* record +0 */
 #define NAME_ID 1       /* record +1 */
-#define SAVE_NAME 0x6a210 /* the last chosen Comrade's name */
 #define NAME_BYTES 20
 
-#define UNIT_SLOTS 0x0c /* in the unit manager: 6 unit pointers, the hunter's first */
-#define UNIT_POSITION 0x200
-#define UNIT_INDEX 0x1e4
-#define UNIT_TYPE 0x1e8
 #define TYPE_COMRADE 12
 #define UNIT_POSITIONS 3
 static const u16 unit_positions[UNIT_POSITIONS] = {0x40, 0x200, 0x210}; /* x, y, z floats */
@@ -88,7 +81,7 @@ static const u8 *plate;  /* the name to print on the name plate being drawn */
 static u8 before;        /* the coming bits as the list last took input, a bit a record */
 static u8 picked;        /* a Comrade was just chosen */
 
-static u8 *record(u32 i) { return save + ROSTER + RECORD * i; }
+static u8 *record(u32 i) { return save + SAVE_COMRADES + FELYNE_BYTES * i; }
 static u32 coming(void) {
   u32 mask = 0;
   for (u32 i = 0; i < ACTIVE; i++) {
@@ -149,7 +142,7 @@ static u32 active_name(u8 id) {
  * the roster, in the entry that has the id, else one no Active record needs.
  */
 static void keep_name(u32 i) {
-  const u8 *from = save + SAVE_NAME;
+  const u8 *from = save + SAVE_COMRADE_NAME;
   const u8 id = record(i)[NAME_ID];
   u32 at = i;
   for (u32 k = 0; k < ACTIVE; k++) {
@@ -166,7 +159,7 @@ static void name_first(void) {
   const s32 i = lowest(coming());
   const u8 *first = i < 0 ? 0 : kept_name(record((u32)i));
   if (!first) return;
-  for (u32 b = 0; b < NAME_BYTES; b++) save[SAVE_NAME + b] = first[b];
+  for (u32 b = 0; b < NAME_BYTES; b++) save[SAVE_COMRADE_NAME + b] = first[b];
 }
 
 /* --- Choosing, in the Comrade list --- */
@@ -249,7 +242,7 @@ static void spawn(struct rf_menu *m) {
   second = 0;
   const s32 next = other();
   if (next < 0) return;
-  u8 **slots = (u8 **)(m->args[0] + UNIT_SLOTS);
+  u8 **slots = (u8 **)(m->args[0] + UNITS_SLOTS);
   m->handled = 1;
   m->result = (s32)game(m);
   u8 *first = slots[1];
@@ -260,7 +253,7 @@ static void spawn(struct rf_menu *m) {
   slots[1] = first;
   if (!unit) return;
   slots[2] = unit;
-  unit[UNIT_INDEX] = 2;
+  unit[UNIT_SLOT] = 2;
   second = unit;
 }
 
@@ -268,8 +261,8 @@ static void spawn(struct rf_menu *m) {
 static u8 *alive(void) {
   u8 *units = *rf_comrades_units;
   if (!second || !units) return 0;
-  u8 *const *slots = (u8 *const *)(units + UNIT_SLOTS);
-  return slots[2] == second && second[UNIT_TYPE] == TYPE_COMRADE && second[UNIT_INDEX] == 2 ? second
+  u8 *const *slots = (u8 *const *)(units + UNITS_SLOTS);
+  return slots[2] == second && second[UNIT_TYPE] == TYPE_COMRADE && second[UNIT_SLOT] == 2 ? second
                                                                                           : 0;
 }
 
@@ -283,7 +276,7 @@ static void frame(u8 *hud) {
   (void)hud;
   u8 *unit = alive();
   if (!unit || rf_paused(save)) return;
-  u8 *const *slots = (u8 *const *)(*rf_comrades_units + UNIT_SLOTS);
+  u8 *const *slots = (u8 *const *)(*rf_comrades_units + UNITS_SLOTS);
   const u8 *hunter = slots[0], *first = slots[1];
   if (!hunter || !first) return;
   const float *a = (const float *)(first + UNIT_POSITION);

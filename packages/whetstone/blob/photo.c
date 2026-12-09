@@ -77,10 +77,6 @@ extern const void *const rf_photo_town[TOWN_CALLS];
 #define PHOTO RF_STOPPED
 #define UNPAUSING 4
 
-/* The HUD object hook 0 passes: the quest's START menu is open. */
-#define MENU_OPEN 0x52d
-#define PAD_LOCK 0x17 /* the pad object's: 1 while shops and dialogues have the buttons */
-
 /* The renderer. */
 #define FOV 0x0c    /* vertical, radians: the projection is rebuilt when it differs from +0x10 */
 #define EYE 0x20    /* vec4s: the camera, then what it looks at */
@@ -401,7 +397,7 @@ static void town_call(u8 *arg) {
 /* Whether photo mode can start: in a quest or in town, with nothing else having the game. */
 static int ready(const u8 *r, const u8 *p) {
   if (!r || !p || save[PAUSE] || p[PAD_LOCK]) return 0;
-  if (frames - quest_at <= 2) return in_ram(hud) && !hud[MENU_OPEN];
+  if (frames - quest_at <= 2) return in_ram(hud) && !hud[HUD_MENU_OPEN];
   return frames - town_at <= 2 && in_ram(town) && *(const s32 *)town == TOWN_FREE;
 }
 

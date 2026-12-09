@@ -168,35 +168,24 @@ __attribute__((weak)) extern u8 *const rf_quest[];
 __attribute__((weak)) extern const u8 rf_spawn_record[];
 
 /* The quest state: the HUD object (the hooks' argument). */
-#define Q_STATE 0x1220  /* u8: 0 under way, 1 completed or timed out (banner and wait), 2 rewards */
-#define Q_TIME 0x1230   /* s32 ticks left, counting down */
-#define Q_REWARD 0x1234 /* s32 reward zenny; a faint takes Q_PENALTY off it */
-#define Q_PENALTY 0x1238
 /* The reward tables the reward roll reads: u16 kind, u8, u8 draws, u32 items; until a kind of 0xFFFF */
-#define Q_TABLES 0x127c
-#define Q_HEADER 0x126c /* the quest file, loaded */
 /*
  * The quest loader skips reading a file it loaded last (the same quest
  * again), so a pact that changed the loaded file clears that index.
  */
 #define Q_LAST_FILE 0x1934
-#define HUD_HUNTER 0x530
-#define HUD_LAYER 0x534 /* the layer the HUD draws into: 9 to 14, drawn in order */
 #define TOP_LAYER 14
 /*
  * Break: the quest object's second goal, which the game itself knows as a
  * part to break (flags 0x4004: met once bit `count` of the species' byte at
  * quest +0x5C2 + emID is set, which a break sets), and how many of the two
- * goals must be met. The goals themselves are Q_GOALS_LEFT and _SET.
+ * goals must be met. The goals themselves are QUEST_GOALS and _SET.
  */
-#define Q_GOALS_LEFT 0x1948
 #define Q_GOALS_SET 0x1958
 #define Q_GOAL_COUNT 0x189c /* u8 */
-#define Q_BROKEN 0x17e2     /* u8 per emID */
 #define GOAL_USED 0x10
 #define GOAL_HUNT 1
 #define GOAL_BREAK 0x4004
-#define MANAGER_SLOTS 0x1220
 #define PARTS 9
 #define PART_COUNTER 0x580 /* s16 per part, 8 apart: damage until it flinches */
 #define BREAK_HP_SHARE 2   /* Break's part needs at most 1/this of the monster's health */
@@ -244,27 +233,20 @@ __attribute__((weak)) extern const u8 rf_spawn_record[];
 #define MAX_DRAWS 9
 
 /* The printer: its text layer, 0 to 5 for the HUD's layers 9 to 14. */
-#define PRINTER_GLYPH_W 0x12c
-#define PRINTER_GLYPH_H 0x12d
-#define PRINTER_LAYER 0x12f
 #define TOP_TEXT_LAYER 5
 
 /*
  * The save: reward box (32 slots of item and amount, u16 each; the quest's
  * own go in the first 16, captures' and breaks' in the rest) and equipment box.
  */
-#define SAVE_REWARDS 0x390
 #define REWARD_SLOTS 32
-#define SAVE_EQUIPMENT 0x548
 #define EQUIPMENT_SLOT 12
 #define NO_SLOT 0xffff
 /* The fewest slots a hunter's box has, and the most (the save has room for them all). */
 #define SAFE_SLOTS 800
 #define EQUIPMENT_SLOTS 1000
 /* The item box and the pouch: { u16 item, u16 amount } a slot (the save file's offsets + 0x4A0). */
-#define SAVE_BOX 0x3428
 #define BOX_SLOTS 1000
-#define SAVE_POUCH 0x43c8
 #define POUCH_SLOTS 24
 #define STACK 99
 /*
@@ -276,15 +258,8 @@ __attribute__((weak)) extern const u8 rf_spawn_record[];
 #define HUD_POUCH (-0x9a)
 
 /* Entities (monsters and the hunter). */
-#define HP 0x2e4
-#define HP_RED 0x41c
-#define HP_MAX 0x41e
-#define STAMINA 0x55a
-#define STAMINA_MAX 0x62e
-#define WEAPON_KIND 0x4e9 /* u8: the equipped weapon's box type, 5 melee */
 #define MELEE 5
 #define BOWGUN 6          /* the same byte for a bowgun; a bow is another */
-#define WEAPON_ID 0x4ea   /* u16: the equipped weapon's ID in its class (the rapid fire table's key) */
 #define SHOT 0x55c        /* u8: the loaded shot, a ShotCoat bit: item SHOT_ITEM + it */
 #define RESERVE 0x646     /* s16: what the game counts of that shot to reload from */
 #define LOADED 0x67c      /* u8: shots in the gun */
@@ -293,24 +268,9 @@ __attribute__((weak)) extern const u8 rf_spawn_record[];
 #define SHOT_ITEMS 32
 #define CRAG_FIRST 9      /* Crag S Lv1..3, Clust S Lv1..3 are bits 9 to 14 */
 #define CLUST_LAST 14
-#define SHARPNESS 0x10f2     /* s16: what's left; a hit's wear takes some off (game_task's sharpen) */
-#define SHARPNESS_MAX 0x60c  /* s16: the bar's length; set at the quest's start and after a cart */
 
 /* A monster, as Hunted writes it (elite.c's chase, and the game's own noticing). */
-#define EM_ID 0x1e8
-#define AREA 0x29a         /* u16: its area (the hunter's is at the same place) */
-#define ACTION_GROUP 0x298 /* u8: the running action's group: 1 movement, 2 posture */
-#define DEST_AREA 0x2e0    /* u16: the area it's walking or flying to */
-#define AWARE 0x4b9        /* u8: 1 once it has noticed hunters */
 #define AWARE_TIMER 0x4be  /* s16: frames it stays aware once it isn't engaged */
-#define AWARE_FLAGS 0x4c1  /* u8: a change of awareness keeps its two high bits */
-#define ENGAGED 0x503      /* u8: a bit per hunter it's engaged with */
-#define ROUTE_AREA 0x504   /* u16: the area the route op names */
-#define ROUTE_MODE 0x506   /* u16: 2 stepping, 3 an explicit area */
-#define ROUTE_AREA2 0x508  /* u16 */
-#define ENGAGE_TIMER 0x514 /* s16 per hunter: frames until it gives up if it can't see them */
-#define ROUTE_GOAL 0x540   /* u16: the step op's remembered goal, 0xFFFF none */
-#define AREA_TIMER 0x550   /* s16: frames it stays in this area while aware; at 0 it leaves */
 /*
  * The game's calls for a monster to move on to another area (limping off to
  * rest, another monster in its area, damage taken, by species), which its
@@ -323,18 +283,9 @@ __attribute__((weak)) extern const u8 rf_spawn_record[];
 #define MOVE_REASON 0x545   /* u8: the species' reason for it */
 #define MOVE_PRIORITY 0x53d /* u8: the standing call's priority */
 #define MOVE_HELD 0xff
-#define SPEED_BONUS 0x769  /* u8: % added to its animation speed; moves set and clear it */
 #define MODE_STEP 2
 #define MODE_AREA 3
-#define CHUNK_BYTES 0x1d0
-#define CHUNK_ENGAGE 0x146 /* s16 */
 #define CHUNK_AWARE 0x148  /* s16 */
-#define CHUNK_RAGE 0x1ac   /* the species' rage parameters, or 0: s16 threshold first */
-#define RAGE_LEFT 0x56c    /* s16: frames of rage left */
-#define RAGE_NEEDED 0x570  /* s16: the rage meter's threshold */
-#define FLAGS 0x638        /* u32 */
-#define ENRAGED 0x20
-#define HUNTER_INDEX 0x1e6
 #define MAX_HUNTERS 4
 #define MAX_AREA 268 /* an area at or past this isn't one (0xFFFF between areas) */
 #define HUNT_STAY 900  /* frames of area time it's kept at while it's with the hunter */
@@ -342,9 +293,7 @@ __attribute__((weak)) extern const u8 rf_spawn_record[];
 #define HUNT_GIVE_UP 2700 /* quest frames apart before it stops, until the hunter moves: an area it can't get into */
 #define HUNT_SLOTS 20     /* the monster manager's */
 #define CAPTURED 8     /* the quest record's state bit (monster-hp.c) */
-#define RECORD_STATE 0x2e
 /* The stage manager's quest map, and the stage lists' {count, u16 *stages} per map. */
-#define STAGE_MAP 0x284
 #define MAPS 64
 
 /*
@@ -355,7 +304,6 @@ __attribute__((weak)) extern const u8 rf_spawn_record[];
 #define CTRL_BUTTONS 4
 #define CTRL_STICK_X 8
 #define CTRL_STICK_Y 9
-#define PAD_LOCK 0x17
 #define B_UP 0x0010
 #define B_RIGHT 0x0020
 #define B_DOWN 0x0040
@@ -716,7 +664,6 @@ static u8 gathering; /* it's a gathering quest, and gathered has something */
  * each): the game counts a point's gathers down in the loaded file itself,
  * at +0x12 (perks-gathering.c), so Quota reads them there.
  */
-#define NODE_COUNT 0x12 /* u16 gathers left; 0xFF and up: endless */
 #define NODE_ENDLESS 0xff
 static u8 *point[MAX_POINTS];
 static u32 points;
@@ -803,7 +750,7 @@ static int game_task_loaded(void) {
 static int in_file(u32 off) { return off >= 0x80 && off < QUEST_BYTES; }
 
 static u8 *header_of(u8 *q) {
-  u8 *header = *(u8 **)(q + Q_HEADER);
+  u8 *header = *(u8 **)(q + HUD_QUEST + QUEST_HEADER);
   return valid(header) ? header : 0;
 }
 
@@ -840,7 +787,7 @@ static int has_large(u8 *header) {
 
 /* The quest's main reward table, if it has one. */
 static u8 *main_table(u8 *q) {
-  u8 *t = *(u8 **)(q + Q_TABLES);
+  u8 *t = *(u8 **)(q + HUD_QUEST + QUEST_REWARDS);
   if ((u32)t < 0x08800000 || (u32)t >= 0x0a000000 || ((u32)t & 1)) return 0;
   for (u32 k = 0; k < MAX_TABLES && *(u16 *)t != 0xffff; k++, t += TABLE_BYTES) {
     if (*(u16 *)t == TABLE_MAIN) return t;
@@ -934,11 +881,11 @@ static u32 colour(u8 *hunter, s32 sharpness) {
 }
 
 /* Whether the hunter's weapon has sharpness, and the level function was found. */
-static int blade(u8 *hunter) { return hunter && rf_pact_level_fn[0] && hunter[WEAPON_KIND] == MELEE; }
+static int blade(u8 *hunter) { return hunter && rf_pact_level_fn[0] && hunter[HUNTER_WEAPON_KIND] == MELEE; }
 
 /* The most sharpness may be and still be below colour `below`: the top of the colour under it. */
 static s16 top_below(u8 *hunter, u32 below) {
-  s32 lo = 0, hi = *(s16 *)(hunter + SHARPNESS_MAX);
+  s32 lo = 0, hi = *(s16 *)(hunter + HUNTER_SHARPNESS_MAX);
   if (hi < 0) hi = 0;
   while (lo < hi) { /* colour rises with sharpness; colour(lo) < below */
     const s32 mid = (lo + hi + 1) / 2;
@@ -1010,7 +957,7 @@ static int has_enrager(u8 *header) {
     const u8 *m = header + data;
     for (u32 k = 0; k < 8 && *(const u16 *)m != 0xffff; k++, m += 60) {
       const u32 em = *(const u16 *)m;
-      if (em && *(const u32 *)(rf_em_chunks + em * CHUNK_BYTES + CHUNK_RAGE)) return 1;
+      if (em && *(const u32 *)(rf_em_chunks + em * EM_CHUNK_BYTES + EM_CHUNK_RAGE)) return 1;
     }
   }
   return 0;
@@ -1140,7 +1087,7 @@ static u32 held_of(const u16 *pouch, const u16 *items, u32 n) {
 
 static int is_shot(u32 item) { return item >= SHOT_ITEM && item < SHOT_ITEM + SHOT_ITEMS; }
 static int is_crag_clust(u32 item) { return item >= SHOT_ITEM + CRAG_FIRST && item <= SHOT_ITEM + CLUST_LAST; }
-static int bowgun(u8 *hunter) { return hunter && hunter[WEAPON_KIND] == BOWGUN; }
+static int bowgun(u8 *hunter) { return hunter && hunter[HUNTER_WEAPON_KIND] == BOWGUN; }
 
 /*
  * Cursed: a negative armor skill for the quest, named on its card. The game
@@ -1222,7 +1169,7 @@ static int curse_fits(u32 c, u8 *hunter, u32 k) {
   }
   const u32 needs = curses[c].needs;
   if ((needs & CURSE_LARGE) && !(kinds & NEEDS_LARGE)) return 0;
-  if ((needs & CURSE_BLADE) && hunter[WEAPON_KIND] != MELEE) return 0;
+  if ((needs & CURSE_BLADE) && hunter[HUNTER_WEAPON_KIND] != MELEE) return 0;
   if ((needs & CURSE_BOWGUN) && !bowgun(hunter)) return 0;
   if ((needs & CURSE_COMRADE) && !comrade_along()) return 0;
   for (u32 j = 0; j < OFFERS; j++) {
@@ -1277,7 +1224,7 @@ static void curse_frame(u8 *q, u8 *hunter) {
   u8 *list = skill_list(hunter);
   if (!list) return;
   const int at = skill_slot(list, cursed);
-  if (q[Q_STATE]) {
+  if (q[HUD_QUEST + QUEST_STATE]) {
     if (at >= 0) list[at] = 0;
     cursed = 0;
     return;
@@ -1307,7 +1254,7 @@ static void uncurse(void) {
 static u32 *rapid_flags(u8 *hunter) {
   u32 *e = (u32 *)rf_pact_rapid_fire[0];
   if (!e) return 0;
-  const u32 id = *(u16 *)(hunter + WEAPON_ID);
+  const u32 id = *(u16 *)(hunter + HUNTER_WEAPON_ID);
   for (u32 k = 0; k < RAPID_ENTRIES && e[0] != RAPID_END; k++, e += 2) {
     if (e[0] == id) return e[1] ? e + 1 : 0;
   }
@@ -1764,9 +1711,7 @@ static int is_online(void) {
  * end still counts the roster's Comrade (its award and name). The units go
  * with the quest.
  */
-#define UNITS_SLOTS 0x0c
 #define FIRST_COMRADE_SLOT 1 /* slot 2 is the Second Comrade perk's; 3 is free offline */
-#define UNIT_TYPE 0x1e8
 #define TYPE_COMRADE 12
 #define HOME 30000.0f
 static const u16 unit_positions[] = {0x40, 0x200, 0x210}; /* each an x, y, z of floats */
@@ -1861,7 +1806,7 @@ static void new_quest(u8 *q, u8 *header) {
     if (held_of((const u16 *)(hunter + HUNTER_POUCH), trap_items, TRAP_ITEMS)) kinds |= NEEDS_TRAPS;
   }
   if (valid(hunter) && blade(hunter)) {
-    const s32 max = *(s16 *)(hunter + SHARPNESS_MAX);
+    const s32 max = *(s16 *)(hunter + HUNTER_SHARPNESS_MAX);
     const u32 best = colour(hunter, max);
     /* An all-red bar has nothing for a blade pact to take. */
     if (best) kinds |= NEEDS_BLADE;
@@ -2162,7 +2107,7 @@ static void deliver_more(u8 *q, u8 *header, u32 percent) {
   for (u32 k = 0; k < GOALS; k++) {
     u8 *set = q + Q_GOALS_SET + k * 8;
     if ((*(u32 *)set & GOAL_DELIVERY) != GOAL_DELIVERY || *(u16 *)(set + 4) != item) continue;
-    s16 *target = (s16 *)(set + 6), *left = (s16 *)(q + Q_GOALS_LEFT + k * 8 + 6);
+    s16 *target = (s16 *)(set + 6), *left = (s16 *)(q + HUD_QUEST + QUEST_GOALS + k * 8 + 6);
     if (*target <= 0) continue;
     const s16 extra = (s16)(more((u32)*target, percent) - (u32)*target);
     *target = (s16)(*target + extra);
@@ -2273,19 +2218,19 @@ static u32 break_damage(const u8 *m, const u8 *b) {
  * part, the health taken off and the penalty's name; 0 if there's none.
  */
 static int find_break(u8 *q) {
-  const u32 flags = *(u32 *)(q + Q_GOALS_LEFT);
-  if ((flags & (GOAL_USED | 3)) != (GOAL_USED | GOAL_HUNT) || *(s16 *)(q + Q_GOALS_LEFT + 6) != 1) return 0;
-  if (*(u32 *)(q + Q_GOALS_LEFT + 8) || q[Q_GOAL_COUNT] != 1) return 0;
-  const u32 em = *(u16 *)(q + Q_GOALS_LEFT + 4);
+  const u32 flags = *(u32 *)(q + HUD_QUEST + QUEST_GOALS);
+  if ((flags & (GOAL_USED | 3)) != (GOAL_USED | GOAL_HUNT) || *(s16 *)(q + HUD_QUEST + QUEST_GOALS + 6) != 1) return 0;
+  if (*(u32 *)(q + HUD_QUEST + QUEST_GOALS + 8) || q[Q_GOAL_COUNT] != 1) return 0;
+  const u32 em = *(u16 *)(q + HUD_QUEST + QUEST_GOALS + 4);
   u8 *manager = *rf_monsters;
   if (!valid(manager)) return 0;
   const u8 *m = 0;
   for (u32 s = 0; s < HUNT_SLOTS && !m; s++) {
-    const u8 *e = *(u8 **)(manager + MANAGER_SLOTS + s * 4);
-    if (valid(e) && (e[4] & 1) && e[EM_ID] == em && *(const s16 *)(e + HP) > 0) m = e;
+    const u8 *e = *(u8 **)(manager + MANAGER_MONSTERS + s * 4);
+    if (valid(e) && (e[4] & 1) && e[UNIT_TYPE] == em && *(const s16 *)(e + UNIT_HP) > 0) m = e;
   }
   if (!m || rf_monster_is_siege(m)) return 0;
-  const u32 hp = (u32) * (const s16 *)(m + HP_MAX);
+  const u32 hp = (u32) * (const s16 *)(m + UNIT_HP_MAX);
   const u8 *pick = 0;
   u32 found = 0, less = 0;
   for (const u8 *b = rf_pact_breaks; b[0]; b += 8) {
@@ -2402,7 +2347,7 @@ static void list_in_text(u8 *header) {
 
 /* One pouch slot into the item box: onto stacks of it first, then a free slot; what doesn't fit stays. */
 static void stash(u16 *slot) {
-  u16 *box = (u16 *)(save + SAVE_BOX);
+  u16 *box = (u16 *)(save + SAVE_ITEM_BOX);
   for (u32 pass = 0; pass < 2; pass++) {
     for (u32 s = 0; s < BOX_SLOTS && slot[1]; s++) {
       u16 *b = box + s * 2;
@@ -2473,7 +2418,6 @@ static int is_healing(u32 item) {
   return 0;
 }
 static u16 dry_empty[2]; /* the empty slot the refused item is answered with */
-#define HUNTER_HEALTH 0x2e4 /* s16 */
 /*
  * Entry hook on the hunter's health change (EU 0x088D6594, `add_health(hunter,
  * delta)`; `r` is the routine's saved registers, which it is run with again):
@@ -2483,7 +2427,7 @@ static u16 dry_empty[2]; /* the empty slot the refused item is answered with */
  */
 void rf_hook13(u32 *r) {
   if (!dry || !dry_hunter || r[0] != (u32)dry_hunter || (s16)r[1] <= 0) return;
-  if (*(s16 *)(dry_hunter + HUNTER_HEALTH) <= 0) return;
+  if (*(s16 *)(dry_hunter + UNIT_HP) <= 0) return;
   r[1] = 0;
   toast(TOAST_DRY, 7, 60);
 }
@@ -2563,8 +2507,8 @@ static void count_gathers(u32 took) {
 static void judge_quota(u8 *q) {
   quota_judged = 1;
   if (gathers >= quota) return;
-  *(s32 *)(q + Q_REWARD) = 0;
-  *(s32 *)(q + Q_PENALTY) = 0;
+  *(s32 *)(q + HUD_QUEST + QUEST_REWARD) = 0;
+  *(s32 *)(q + HUD_QUEST + QUEST_PENALTY) = 0;
   paying = 0;
   sealed = 0;
   jackpot_lost = 1;
@@ -2577,7 +2521,7 @@ static void judge_quota(u8 *q) {
  * one of the others gathered here that there's more of.
  */
 static void fumbles(u8 *q, u8 *hunter) {
-  const s16 hp = *(s16 *)(hunter + HP);
+  const s16 hp = *(s16 *)(hunter + UNIT_HP);
   if (fumble_wait) fumble_wait--;
   const int hit = hp_seen >= 0 && hp_seen - hp >= FUMBLE_HIT;
   hp_seen = hp;
@@ -2608,7 +2552,7 @@ static void watch_items(u8 *q, u8 *hunter);
 static void keep_gathering(u8 *q) {
   u8 *hunter = *(u8 **)(q + HUD_HUNTER);
   if (!valid(hunter)) hunter = 0;
-  const int under_way = !q[Q_STATE];
+  const int under_way = !q[HUD_QUEST + QUEST_STATE];
   const u32 took = under_way ? see_points() : 0;
   if (quota_on && under_way) count_gathers(took);
   if (quota_on && !under_way && !quota_judged) judge_quota(q);
@@ -2715,11 +2659,11 @@ static void jam_frame(u8 *hunter) {
 /* A blade pact's penalty, on a hunter that can be read. */
 static void blade_penalty(u8 *hunter, u32 p) {
   if (!blade(hunter)) return;
-  if (p == DULL) cap_edge(hunter, colour(hunter, *(s16 *)(hunter + SHARPNESS_MAX)));
+  if (p == DULL) cap_edge(hunter, colour(hunter, *(s16 *)(hunter + HUNTER_SHARPNESS_MAX)));
   if (p == BROKEN) cap_edge(hunter, 1); /* red */
   if (p == BRITTLE) {
     brittle = 1;
-    edge_seen = *(s16 *)(hunter + SHARPNESS);
+    edge_seen = *(s16 *)(hunter + HUNTER_SHARPNESS);
   }
 }
 
@@ -2756,7 +2700,7 @@ static void seal(u8 *q) {
       if (offer[k].penalty != JAMMED && !live_pouch(hunter)) continue;
     }
     /* Nor Break's, where the goal it would take is no longer free. */
-    if (offer[k].penalty == BREAK && *(u32 *)(q + Q_GOALS_LEFT + 8)) continue;
+    if (offer[k].penalty == BREAK && *(u32 *)(q + HUD_QUEST + QUEST_GOALS + 8)) continue;
     /* Nor a curse that names no skill. */
     if (is_curse(offer[k].penalty) && curse == NO_CURSE) continue;
     sealed |= (u8)(1u << k);
@@ -2765,7 +2709,7 @@ static void seal(u8 *q) {
     case ATK_UP: atk_up = 30; break;
     case ATK_UP2: atk_up = 60; break;
     case ATK_UP3: atk_up = 100; break;
-    case HALF_TIME: *(s32 *)(q + Q_TIME) /= 2; break;
+    case HALF_TIME: *(s32 *)(q + HUD_QUEST + QUEST_TIME) /= 2; break;
     case ONE_CART: one_cart = 1; break;
     case NO_SUPPLIES: strip_supplies(header); break;
     case DELIVER_MORE:
@@ -2780,7 +2724,7 @@ static void seal(u8 *q) {
     case FRENZY: frenzy_needs = 50; frenzy_longer = 150; break;
     case FRENZY2: frenzy_needs = 25; frenzy_longer = 200; break;
     case BREAK:
-      for (u32 g = Q_GOALS_LEFT; g <= Q_GOALS_SET; g += Q_GOALS_SET - Q_GOALS_LEFT) {
+      for (u32 g = HUD_QUEST + QUEST_GOALS; g <= Q_GOALS_SET; g += Q_GOALS_SET - (HUD_QUEST + QUEST_GOALS)) {
         *(u32 *)(q + g + 8) = GOAL_USED | GOAL_BREAK;
         *(u16 *)(q + g + 12) = break_em;
         *(s16 *)(q + g + 14) = break_bit;
@@ -2808,7 +2752,7 @@ static void seal(u8 *q) {
     case GLASS: one_cart = 1; break;
     case EXHAUSTED: {
       if (!hunter) break;
-      s16 a = *(s16 *)(hunter + STAMINA), b = *(s16 *)(hunter + STAMINA_MAX);
+      s16 a = *(s16 *)(hunter + HUNTER_STAMINA), b = *(s16 *)(hunter + HUNTER_STAMINA_MAX);
       weary = (s16)((a > b ? a : b) / 4);
       break;
     }
@@ -2825,7 +2769,7 @@ static void seal(u8 *q) {
       break;
     case WEARY: {
       if (!hunter) break;
-      s16 a = *(s16 *)(hunter + STAMINA), b = *(s16 *)(hunter + STAMINA_MAX);
+      s16 a = *(s16 *)(hunter + HUNTER_STAMINA), b = *(s16 *)(hunter + HUNTER_STAMINA_MAX);
       weary = (s16)((a > b ? a : b) / 2);
       break;
     }
@@ -2848,7 +2792,7 @@ static void seal(u8 *q) {
    * The game pays the reward zenny only for a completed quest. A
    * faint costs the same share of the new reward as of the old.
    */
-  const s32 reward = *(s32 *)(q + Q_REWARD);
+  const s32 reward = *(s32 *)(q + HUD_QUEST + QUEST_REWARD);
   /* Six digits at most, with the jackpot's and another zenny pact's together. */
   if (reward >= 0 && (u32)reward + zenny > ZENNY_MAX) {
     zenny = (u32)reward < ZENNY_MAX ? ZENNY_MAX - (u32)reward : 0;
@@ -2857,20 +2801,20 @@ static void seal(u8 *q) {
   if (jackpot_zenny > zenny) jackpot_zenny = zenny; /* the cap above took some of it */
   const s32 plain = reward + (s32)(zenny - jackpot_zenny);
   jackpot_base = plain;
-  jackpot_penalty = one_cart ? plain : reward > 0 ? (s32)scale((u32) * (s32 *)(q + Q_PENALTY), (u32)plain, (u32)reward) : 0;
+  jackpot_penalty = one_cart ? plain : reward > 0 ? (s32)scale((u32) * (s32 *)(q + HUD_QUEST + QUEST_PENALTY), (u32)plain, (u32)reward) : 0;
   if (zenny && reward > 0) {
-    *(s32 *)(q + Q_PENALTY) = (s32)((u32) * (s32 *)(q + Q_PENALTY) * (reward + zenny) / reward);
+    *(s32 *)(q + HUD_QUEST + QUEST_PENALTY) = (s32)((u32) * (s32 *)(q + HUD_QUEST + QUEST_PENALTY) * (reward + zenny) / reward);
   }
-  *(s32 *)(q + Q_REWARD) = reward + (s32)zenny;
-  reward_seen = *(s32 *)(q + Q_REWARD);
-  if (one_cart) *(s32 *)(q + Q_PENALTY) = *(s32 *)(q + Q_REWARD);
+  *(s32 *)(q + HUD_QUEST + QUEST_REWARD) = reward + (s32)zenny;
+  reward_seen = *(s32 *)(q + HUD_QUEST + QUEST_REWARD);
+  if (one_cart) *(s32 *)(q + HUD_QUEST + QUEST_PENALTY) = *(s32 *)(q + HUD_QUEST + QUEST_REWARD);
   /* More draws from the main reward table (offered only where they fit). */
   u8 *main = draws ? rewards_main : 0;
   if (main) {
     const u32 n = main[TABLE_DRAWS] + draws;
     main[TABLE_DRAWS] = (u8)(n > MAX_DRAWS ? MAX_DRAWS : n);
   }
-  jackpot_time = *(s32 *)(q + Q_TIME); /* after Half the time */
+  jackpot_time = *(s32 *)(q + HUD_QUEST + QUEST_TIME); /* after Half the time */
   /* What the gathering pacts measure from: the points' counts, the pouch (after Lost pouch). */
   see_points();
   if (save) {
@@ -2948,8 +2892,8 @@ static void lose_jackpot(u8 *q) {
   }
   s32 left = jackpot_base;
   for (u32 n = 0; n < carts && left > 0; n++) left = left > jackpot_penalty ? left - jackpot_penalty : 0;
-  *(s32 *)(q + Q_REWARD) = left;
-  *(s32 *)(q + Q_PENALTY) = jackpot_penalty;
+  *(s32 *)(q + HUD_QUEST + QUEST_REWARD) = left;
+  *(s32 *)(q + HUD_QUEST + QUEST_PENALTY) = jackpot_penalty;
 }
 
 static void clamp(u8 *e, u32 field, s16 cap) {
@@ -2962,15 +2906,15 @@ static void keep(u8 *q) {
   if (!valid(hunter)) return;
   dry_hunter = dry ? hunter : 0;
   if (frail) {
-    clamp(hunter, HP_MAX, 50);
-    clamp(hunter, HP, 50);
-    clamp(hunter, HP_RED, 50);
+    clamp(hunter, UNIT_HP_MAX, 50);
+    clamp(hunter, UNIT_HP, 50);
+    clamp(hunter, UNIT_HP_RED, 50);
   }
   if (jammed) jam_frame(hunter);
-  if (no_shots && save && !q[Q_STATE]) no_shots_frame(q, hunter);
+  if (no_shots && save && !q[HUD_QUEST + QUEST_STATE]) no_shots_frame(q, hunter);
   if (weary) {
-    clamp(hunter, STAMINA_MAX, weary);
-    clamp(hunter, STAMINA, weary);
+    clamp(hunter, HUNTER_STAMINA_MAX, weary);
+    clamp(hunter, HUNTER_STAMINA, weary);
   }
   for (u32 p = 0; blade_due; p++) {
     if (blade_due & BIT(p)) blade_penalty(hunter, DULL + p);
@@ -2981,58 +2925,58 @@ static void keep(u8 *q) {
    * whetstone's sharpening, and the cart's refill, aren't). Then the cap:
    * the bar ends at it, so a whetstone sharpens up to it and no further.
    */
-  s16 *edge = (s16 *)(hunter + SHARPNESS);
+  s16 *edge = (s16 *)(hunter + HUNTER_SHARPNESS);
   if (brittle && *edge < edge_seen) {
     const s32 v = 2 * *edge - edge_seen;
     *edge = (s16)(v > 0 ? v : 0);
   }
   if (edge_capped) {
-    clamp(hunter, SHARPNESS_MAX, edge_cap);
-    clamp(hunter, SHARPNESS, edge_cap);
+    clamp(hunter, HUNTER_SHARPNESS_MAX, edge_cap);
+    clamp(hunter, HUNTER_SHARPNESS, edge_cap);
   }
   edge_seen = *edge;
   if (cursed) curse_frame(q, hunter);
   if (!jackpot) return;
-  const int under_way = !q[Q_STATE];
+  const int under_way = !q[HUD_QUEST + QUEST_STATE];
   if (jackpot == GLASS) {
-    clamp(hunter, HP_MAX, 1);
-    clamp(hunter, HP, 1);
-    clamp(hunter, HP_RED, 1);
+    clamp(hunter, UNIT_HP_MAX, 1);
+    clamp(hunter, UNIT_HP, 1);
+    clamp(hunter, UNIT_HP_RED, 1);
   }
   if (jackpot == BLEEDING && under_way) {
     /* Down to 1, never to a faint: and wounds don't heal by themselves (no red health). */
-    s16 *hp = (s16 *)(hunter + HP);
+    s16 *hp = (s16 *)(hunter + UNIT_HP);
     if (++bleed >= BLEED_FRAMES) {
       bleed = 0;
       if (*hp > 1) --*hp;
     }
-    clamp(hunter, HP_RED, *hp);
+    clamp(hunter, UNIT_HP_RED, *hp);
   }
   /*
    * A faint (health at 0) while the quest is under way loses the jackpot,
    * whether or not one cart fails the quest. Once the quest is completed, a
    * faint costs nothing.
    */
-  const int out = *(s16 *)(hunter + HP) <= 0;
-  if (under_way && *(s32 *)(q + Q_REWARD) < reward_seen && carts < 255) ++carts;
+  const int out = *(s16 *)(hunter + UNIT_HP) <= 0;
+  if (under_way && *(s32 *)(q + HUD_QUEST + QUEST_REWARD) < reward_seen && carts < 255) ++carts;
   if (under_way && out && !down) {
     /* Second Wind: the first faint costs the speed bonus, not the jackpot. */
     if (HAS(RF_PACT_WIND) && !winded) winded = 1;
     else lose_jackpot(q);
   }
   down = (u8)out;
-  reward_seen = *(s32 *)(q + Q_REWARD);
+  reward_seen = *(s32 *)(q + HUD_QUEST + QUEST_REWARD);
   /*
    * The quest ended (completed, or timed out with no time left): the speed
    * bonus, its zenny again times the share of the time that's left.
    */
   if (!under_way && !jackpot_timed) {
     jackpot_timed = 1;
-    const s32 t = *(s32 *)(q + Q_TIME);
+    const s32 t = *(s32 *)(q + HUD_QUEST + QUEST_TIME);
     if (jackpot_lost || winded || t <= 0 || jackpot_time <= 0) return;
     const u32 share = (u32)(t < jackpot_time ? t : jackpot_time) * 100u / (u32)jackpot_time;
     u32 extra = jackpot_zenny / 100 * share;
-    s32 *reward = (s32 *)(q + Q_REWARD);
+    s32 *reward = (s32 *)(q + HUD_QUEST + QUEST_REWARD);
     if (*reward < 0) return;
     if ((u32)*reward + extra > ZENNY_MAX) extra = (u32)*reward < ZENNY_MAX ? ZENNY_MAX - (u32)*reward : 0;
     *reward += (s32)extra;
@@ -3044,7 +2988,7 @@ static int captured(u8 *m) {
   u8 *q = *rf_quest;
   if (!q) return 0;
   u8 *record = ((u8 * (*)(u8 *, u8 *)) rf_spawn_record)(q, m);
-  return record && (*(s16 *)(record + RECORD_STATE) & CAPTURED);
+  return record && (*(s16 *)(record + SPAWN_STATE) & CAPTURED);
 }
 
 /*
@@ -3069,13 +3013,13 @@ static int pursue(u8 *m, u32 slot) {
     apart[slot] = 0;
   }
   u8 *h = *(u8 **)(quest_seen + HUD_HUNTER);
-  if (!valid(h) || *(s16 *)(m + HP) <= 0 || rf_monster_is_siege(m) || captured(m)) return 0;
-  const u16 goal = *(u16 *)(h + AREA);
+  if (!valid(h) || *(s16 *)(m + UNIT_HP) <= 0 || rf_monster_is_siege(m) || captured(m)) return 0;
+  const u16 goal = *(u16 *)(h + UNIT_AREA);
   /* The hunter between areas: as it was, held or not, until they're in the next. */
   if (goal >= MAX_AREA) return 1;
   u16 camp;
   if (!map_areas(&camp) || goal == camp) return 0;
-  if (sought[slot] != goal || *(u16 *)(m + AREA) == goal) {
+  if (sought[slot] != goal || *(u16 *)(m + UNIT_AREA) == goal) {
     sought[slot] = goal;
     apart[slot] = 0;
   }
@@ -3083,35 +3027,35 @@ static int pursue(u8 *m, u32 slot) {
   m[MOVE_CALL] = 0;
   m[MOVE_REASON] = 0;
   m[MOVE_PRIORITY] = MOVE_HELD;
-  if (*(u16 *)(m + AREA) != goal) apart[slot]++;
+  if (*(u16 *)(m + UNIT_AREA) != goal) apart[slot]++;
   const u32 hi = *(u16 *)(h + HUNTER_INDEX) & (MAX_HUNTERS - 1);
-  const u8 *chunk = rf_em_chunks + m[EM_ID] * CHUNK_BYTES;
-  if (m[AWARE] != 1) {
+  const u8 *chunk = rf_em_chunks + m[UNIT_TYPE] * EM_CHUNK_BYTES;
+  if (m[MONSTER_AWARE] != 1) {
     *(s16 *)(m + AWARE_TIMER) = *(const s16 *)(chunk + CHUNK_AWARE);
-    m[AWARE] = 1;
-    m[AWARE_FLAGS] &= 0xc0;
+    m[MONSTER_AWARE] = 1;
+    m[MONSTER_RESUME_FLAGS] &= 0xc0;
   }
-  m[ENGAGED] |= (u8)(1u << hi);
-  *(s16 *)(m + ENGAGE_TIMER + hi * 2) = *(const s16 *)(chunk + CHUNK_ENGAGE);
-  s16 *stay = (s16 *)(m + AREA_TIMER);
-  if (*(u16 *)(m + AREA) == goal) {
+  m[MONSTER_ENGAGED] |= (u8)(1u << hi);
+  *(s16 *)(m + MONSTER_ENGAGE_TIMER + hi * 2) = *(const s16 *)(chunk + EM_CHUNK_ENGAGE);
+  s16 *stay = (s16 *)(m + MONSTER_AREA_TIMER);
+  if (*(u16 *)(m + UNIT_AREA) == goal) {
     if (*stay < HUNT_STAY) *stay = HUNT_STAY;
     rf_monster_to_floor(m, h);
     return 1;
   }
   if (*stay > 0) *stay = 0;
-  const u16 mode = *(u16 *)(m + ROUTE_MODE);
-  const u8 group = m[ACTION_GROUP];
+  const u16 mode = *(u16 *)(m + MONSTER_ROUTE_MODE);
+  const u8 group = m[UNIT_ACTION_GROUP];
   /* Only on the way: moves with a speed of their own (attacks, flinches) keep it. */
   if ((mode == MODE_STEP || mode == MODE_AREA) && (group == 1 || group == 2) &&
-      m[SPEED_BONUS] < HUNT_SPEED) {
-    m[SPEED_BONUS] = HUNT_SPEED;
+      m[MONSTER_SPEED_BONUS] < HUNT_SPEED) {
+    m[MONSTER_SPEED_BONUS] = HUNT_SPEED;
   }
-  if (mode == MODE_AREA && *(u16 *)(m + ROUTE_AREA) != goal) {
-    *(u16 *)(m + ROUTE_AREA) = goal;
-    *(u16 *)(m + ROUTE_AREA2) = goal;
-    *(u16 *)(m + DEST_AREA) = goal;
-    *(u16 *)(m + ROUTE_GOAL) = 0xffff;
+  if (mode == MODE_AREA && *(u16 *)(m + MONSTER_ROUTE_AREA) != goal) {
+    *(u16 *)(m + MONSTER_ROUTE_AREA) = goal;
+    *(u16 *)(m + MONSTER_ROUTE_AREA2) = goal;
+    *(u16 *)(m + MONSTER_DEST_AREA) = goal;
+    *(u16 *)(m + MONSTER_ROUTE_GOAL) = 0xffff;
   }
   return 1;
 }
@@ -3133,25 +3077,25 @@ static void hunt(u8 *m, u32 slot) {
  * of rage left are stretched when it starts.
  */
 static void frenzy(u8 *m, u32 slot) {
-  if (slot >= 32 || *(s16 *)(m + HP) <= 0) return;
+  if (slot >= 32 || *(s16 *)(m + UNIT_HP) <= 0) return;
   if (rf_monster_is_new(slot)) frenzy_seen &= ~BIT(slot);
-  const u8 *rage = *(const u8 *const *)(rf_em_chunks + m[EM_ID] * CHUNK_BYTES + CHUNK_RAGE);
+  const u8 *rage = *(const u8 *const *)(rf_em_chunks + m[UNIT_TYPE] * EM_CHUNK_BYTES + EM_CHUNK_RAGE);
   if (!rage) return;
   /*
    * Only ever lower it, from a value at most the species': an elite's cut
    * (elite.c) may have come first, and the lower of the two stands.
    */
   const s16 needed = *(const s16 *)rage;
-  const s16 now = *(s16 *)(m + RAGE_NEEDED);
+  const s16 now = *(s16 *)(m + MONSTER_RAGE_NEEDED);
   const s16 goal = (s16)(needed * frenzy_needs / 100);
-  if (needed > 0 && now <= needed && now > goal) *(s16 *)(m + RAGE_NEEDED) = goal;
-  const u32 on = (*(u32 *)(m + FLAGS) & ENRAGED) != 0;
+  if (needed > 0 && now <= needed && now > goal) *(s16 *)(m + MONSTER_RAGE_NEEDED) = goal;
+  const u32 on = (*(u32 *)(m + MONSTER_FLAGS) & MONSTER_ENRAGED) != 0;
   /* A rage already under way when first seen isn't stretched: its start is unknown. */
   if (on && (frenzy_seen & BIT(slot)) && !(frenzied & BIT(slot))) {
-    const s32 left = *(s16 *)(m + RAGE_LEFT);
+    const s32 left = *(s16 *)(m + MONSTER_RAGE_LEFT);
     if (left > 0) {
       const s32 more = left * frenzy_longer / 100;
-      *(s16 *)(m + RAGE_LEFT) = (s16)(more > 0x7fff ? 0x7fff : more);
+      *(s16 *)(m + MONSTER_RAGE_LEFT) = (s16)(more > 0x7fff ? 0x7fff : more);
     }
   }
   frenzy_seen |= BIT(slot);
@@ -3167,7 +3111,7 @@ static void say(const char *why) {
 
 /* Ends the quest: its clock is run down to its last tick, so it fails as time over does. */
 static void run_out(void) {
-  if (*(s32 *)(quest_seen + Q_TIME) > 1) *(s32 *)(quest_seen + Q_TIME) = 1;
+  if (*(s32 *)(quest_seen + HUD_QUEST + QUEST_TIME) > 1) *(s32 *)(quest_seen + HUD_QUEST + QUEST_TIME) = 1;
 }
 
 /*
@@ -3176,8 +3120,8 @@ static void run_out(void) {
  * fails.
  */
 static void watch_break(u8 *m) {
-  if (m[EM_ID] != break_em || (*(s16 *)(m + HP) > 0 && !captured(m))) return;
-  if ((quest_seen[Q_BROKEN + break_em] >> break_bit) & 1) {
+  if (m[UNIT_TYPE] != break_em || (*(s16 *)(m + UNIT_HP) > 0 && !captured(m))) return;
+  if ((quest_seen[HUD_QUEST + QUEST_BROKEN + break_em] >> break_bit) & 1) {
     breaking = 0;
     return;
   }
@@ -3196,8 +3140,8 @@ static void watch_break(u8 *m) {
  */
 static void watch(u8 *m) {
   u8 *h = *(u8 **)(quest_seen + HUD_HUNTER);
-  if (!valid(h) || *(s16 *)(m + HP) <= 0 || captured(m)) return;
-  if (!(m[ENGAGED] & (1u << (*(u16 *)(h + HUNTER_INDEX) & (MAX_HUNTERS - 1))))) return;
+  if (!valid(h) || *(s16 *)(m + UNIT_HP) <= 0 || captured(m)) return;
+  if (!(m[MONSTER_ENGAGED] & (1u << (*(u16 *)(h + HUNTER_INDEX) & (MAX_HUNTERS - 1))))) return;
   unseen = 0;
   say(NOTICE_RED "You were noticed: the pact fails the quest");
   run_out();
@@ -3241,15 +3185,15 @@ static void boost(u8 *m, u32 slot, rf_boost *b) {
   if (state == SEALED && quest_seen) {
     /* Break's health, taken off its monster for the whole quest. */
     for (u32 k = 0; k < OFFERS; k++) {
-      if (((sealed >> k) & 1) && offer[k].penalty == BREAK && m[EM_ID] == break_em) b->less = break_less;
+      if (((sealed >> k) & 1) && offer[k].penalty == BREAK && m[UNIT_TYPE] == break_em) b->less = break_less;
     }
-    if (breaking && !closing && !quest_seen[Q_STATE]) watch_break(m);
+    if (breaking && !closing && !quest_seen[HUD_QUEST + QUEST_STATE]) watch_break(m);
   }
-  if (hunted && state == SEALED && quest_seen && !quest_seen[Q_STATE]) hunt(m, slot);
+  if (hunted && state == SEALED && quest_seen && !quest_seen[HUD_QUEST + QUEST_STATE]) hunt(m, slot);
   else let_go(m); /* the quest over, or no Hunted: none held */
-  if (frenzy_needs && state == SEALED && quest_seen && !quest_seen[Q_STATE]) frenzy(m, slot);
+  if (frenzy_needs && state == SEALED && quest_seen && !quest_seen[HUD_QUEST + QUEST_STATE]) frenzy(m, slot);
   /* Not while the sealing shows: the clock is held then, and would be put back. */
-  if (unseen && state == SEALED && !closing && quest_seen && !quest_seen[Q_STATE]) watch(m);
+  if (unseen && state == SEALED && !closing && quest_seen && !quest_seen[HUD_QUEST + QUEST_STATE]) watch(m);
   /*
    * Capture or nothing: a large monster that was alive and is dead (a
    * captured one keeps its health) loses the jackpot, while the quest is
@@ -3257,8 +3201,8 @@ static void boost(u8 *m, u32 slot, rf_boost *b) {
    */
   if (jackpot != CAPTURE_ONLY || state != SEALED || !quest_seen || slot >= 32) return;
   if (rf_monster_is_new(slot)) seen_alive &= ~BIT(slot);
-  if (*(s16 *)(m + HP) > 0) seen_alive |= BIT(slot);
-  else if ((seen_alive & BIT(slot)) && !quest_seen[Q_STATE]) lose_jackpot(quest_seen);
+  if (*(s16 *)(m + UNIT_HP) > 0) seen_alive |= BIT(slot);
+  else if ((seen_alive & BIT(slot)) && !quest_seen[HUD_QUEST + QUEST_STATE]) lose_jackpot(quest_seen);
 }
 
 /*
@@ -3287,7 +3231,7 @@ static void draw(u8 *q);
 static void quest_frame(u8 *q) {
   if (!game_task_loaded()) return;
   quest_seen = q;
-  s32 t = *(s32 *)(q + Q_TIME);
+  s32 t = *(s32 *)(q + HUD_QUEST + QUEST_TIME);
   /*
    * A new quest: none yet since the last one ended (the pad hook saw game_task
    * go), or the clock went up (it counts down, and is full at the start).
@@ -3303,11 +3247,11 @@ static void quest_frame(u8 *q) {
     if (header && (valid(*(u8 **)(q + HUD_HUNTER)) || settle >= SETTLE_FRAMES)) new_quest(q, header);
     else if (settle >= SETTLE_FRAMES) settle = SETTLE_FRAMES - 1; /* no file yet: try again next frame */
   }
-  if (state == OPEN || closing) *(s32 *)(q + Q_TIME) = t = held_time;
+  if (state == OPEN || closing) *(s32 *)(q + HUD_QUEST + QUEST_TIME) = t = held_time;
   if (state == OPEN && sealing) {
     sealing = 0;
     seal(q);
-    t = held_time = *(s32 *)(q + Q_TIME);
+    t = held_time = *(s32 *)(q + HUD_QUEST + QUEST_TIME);
     /* The pacts taken show they're sealed before the window closes; the clock waits. */
     if (taken) {
       closing = 1;
@@ -3972,8 +3916,8 @@ static void hud_hook(u8 *q) {
   else if (toast_frames && state == SEALED && !closing) toast_strip(q, printer);
   if (state == PENDING) {
     state = OPEN;
-    held_time = *(s32 *)(q + Q_TIME);
-    pays = *(s32 *)(q + Q_REWARD);
+    held_time = *(s32 *)(q + HUD_QUEST + QUEST_TIME);
+    pays = *(s32 *)(q + HUD_QUEST + QUEST_REWARD);
     swallow = 1;
     lock(1); /* from the next pad read on */
   }

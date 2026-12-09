@@ -18,13 +18,8 @@ extern const u8 rf_edge_mode[];
 
 __attribute__((weak)) void rf_add_setting(const struct rf_setting *setting);
 
-#define HUD_HUNTER 0x530
-#define HUD_FLAGS 0x1194 /* u32: 2 hides the gauges, 0x10 the sharpness */
 #define HIDDEN 0x12
-#define WEAPON_KIND 0x4e9 /* u8: 5 for a Blademaster's */
 #define MELEE 5
-#define SHARPNESS 0x10f2    /* s16: what's left */
-#define SHARPNESS_MAX 0x60c /* s16: the bar's length */
 #define LEVELS 7
 
 #define SPENT 0x383838
@@ -92,9 +87,9 @@ static u32 chosen(void) {
 static void draw(u8 *hud) {
   if (*(const u32 *)(hud + HUD_FLAGS) & HIDDEN) return;
   u8 *hunter = *(u8 **)(hud + HUD_HUNTER);
-  if (!hunter || hunter[WEAPON_KIND] != MELEE) return;
-  const s32 max = *(const s16 *)(hunter + SHARPNESS_MAX);
-  s32 left = *(const s16 *)(hunter + SHARPNESS);
+  if (!hunter || hunter[HUNTER_WEAPON_KIND] != MELEE) return;
+  const s32 max = *(const s16 *)(hunter + HUNTER_SHARPNESS_MAX);
+  s32 left = *(const s16 *)(hunter + HUNTER_SHARPNESS);
   if (max <= 0) return;
   if (left > max) left = max;
   if (left < 0) left = 0;

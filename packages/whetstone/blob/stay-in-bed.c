@@ -21,7 +21,6 @@ extern u32 *const rf_bed_farm_object[]; /* the global holding its object */
 extern const u8 rf_bed_stay[];  /* 2 when the hunter stays lying (an extern's never 0) */
 extern const u8 rf_bed_cycle[]; /* 2 when resting rolls the village */
 
-#define H_STEP 0x1d5
 #define STEP_RESTING 2
 #define WAKE 0xf000 /* △, ○, × and □ */
 
@@ -46,13 +45,13 @@ static void hook(u8 *arg) {
     if (call->result == 1) rested();
     return;
   }
-  if (hunter[H_STEP] == STEP_RESTING) {
+  if (hunter[HUNTER_STEP] == STEP_RESTING) {
     call->result = (held & ~before & WAKE) != 0;
   } else {
     call->result = (s32)rf_call8(call->game, (u32)hunter, 0, 0, 0, 0, 0, 0, 0);
     if (call->result != 1) return;
     rested();
-    hunter[H_STEP] = STEP_RESTING;
+    hunter[HUNTER_STEP] = STEP_RESTING;
     call->result = 0;
   }
   /* A button already down, as the dialog's last answer may be, doesn't wake. */

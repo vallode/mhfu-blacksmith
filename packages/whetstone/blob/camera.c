@@ -94,8 +94,6 @@ static const float tilt_rates[CHOICES] = {0.0f, DEGREES_A_SECOND(30), DEGREES_A_
 
 /* The renderer. */
 #define BUILT_FOV 0x10 /* the field of view the projection was last built with */
-#define SUBJECT 0xa84  /* the entity the camera follows: the hunter */
-#define STAGE 0x29a    /* its stage ID (u16) */
 #define HOUSE 0x42     /* the Hunter's House (stage066.ovl) */
 #define LEVELS 5 /* the u32 at rf_camera_level - 1: the tilt step, 0 (the highest) to 4 */
 #define MIDDLE 2 /* preset 1, the usual camera */
@@ -133,7 +131,6 @@ static const float game_presets[WORDS] = {
 #define CTRL_BUTTONS 4
 #define UP 0x10
 #define DOWN 0x40
-#define PAD_LOCK 0x17 /* the pad object's: 1 while shops and dialogues have the buttons */
 
 static u32 choice_of(u8 chosen, const u8 *disc, u32 choices) {
   return chosen && chosen <= choices ? chosen - 1u : (u32)disc - 1u;
@@ -185,8 +182,8 @@ static void write_float(u32 *at, float f) {
 /* Whether the camera follows a hunter in the House. */
 static int in_house(void) {
   const u8 *r = renderer();
-  const u8 *h = r ? *(u8 *const *)(r + SUBJECT) : 0;
-  return in_ram(h) && *(const u16 *)(h + STAGE) == HOUSE;
+  const u8 *h = r ? *(u8 *const *)(r + CAMERA_SUBJECT) : 0;
+  return in_ram(h) && *(const u16 *)(h + UNIT_AREA) == HOUSE;
 }
 static int housed; /* the projection's field of view is the game's own, for the House */
 

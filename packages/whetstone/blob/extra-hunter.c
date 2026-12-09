@@ -18,10 +18,7 @@
 extern u8 *const rf_extra_players[]; /* the players table's global */
 extern u8 *const rf_extra_units[];   /* the quest's unit manager's global */
 
-#define PLAYERS 0x30 /* the first record, in the table; +0 (u8) is "present" */
-#define PLAYER_BYTES 0x8c
 #define EXTRA 4
-#define UNIT_SLOTS 0x0c /* in the unit manager: 6 unit pointers */
 #define POSITIONS 3
 static const u16 positions[POSITIONS] = {0x40, 0x200, 0x210}; /* x, y, z floats */
 #define BESIDE 150.0f
@@ -35,7 +32,7 @@ static u32 quiet; /* pad frames since the last quest frame */
 
 static u8 *record(u32 n) {
   u8 *table = *rf_extra_players;
-  return table ? table + PLAYERS + n * PLAYER_BYTES : 0;
+  return table ? table + PLAYERS_FIRST + n * PLAYER_BYTES : 0;
 }
 
 static void load(u8 *arg) {
@@ -55,7 +52,7 @@ static void frame(u8 *hud) {
   if (state != DEPARTED) return;
   u8 *units = *rf_extra_units;
   if (!units) return;
-  u8 *const *slots = (u8 *const *)(units + UNIT_SLOTS);
+  u8 *const *slots = (u8 *const *)(units + UNITS_SLOTS);
   u8 *hunter = slots[0], *extra = slots[EXTRA];
   if (!hunter || !extra) return;
   for (u32 k = 0; k < POSITIONS; k++) {

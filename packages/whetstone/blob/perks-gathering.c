@@ -49,12 +49,8 @@ extern const u8 rf_gathering_table[];      /* weight table(quest, index) */
 extern u8 *const rf_gathering_quest[];     /* the global holding the quest object */
 void kits_gathered(void);                 /* perks-kits.c: the gates' gather count */
 
-#define HUD_HUNTER 0x530
-#define HUNTER_AREA 0x29a
 #define NODE_STRIDE 24
 #define NODE_INDEX 0x10
-#define NODE_COUNT 0x12
-#define NODE_KIND 0x14
 #define NODE_END 0xbf800000u /* x == -1.0 */
 #define KIND_HAND 0
 
@@ -149,7 +145,7 @@ static void gather_frame(u8 *hud) {
   u8 *hunter = *(u8 **)(hud + HUD_HUNTER);
   u8 *quest = *rf_gathering_quest;
   if (!hunter || !quest) return;
-  u8 *node = ((u8 * (*)(u8 *, u32)) rf_gathering_nodes)(quest, *(u16 *)(hunter + HUNTER_AREA));
+  u8 *node = ((u8 * (*)(u8 *, u32)) rf_gathering_nodes)(quest, *(u16 *)(hunter + UNIT_AREA));
   if (!node) return;
   const int master = gathering_owned("Master Surveyor");
   for (; *(u32 *)node != NODE_END; node += NODE_STRIDE) {
@@ -262,13 +258,9 @@ static int kits_in_pouch(u8 *s, int net);
 static u32 kits_tool(int net);
 static int kits_has_bait(u8 *s, int frog);
 
-#define CUE_POS_X 0x200
-#define CUE_POS_Y 0x204
-#define CUE_POS_Z 0x208
 #define CUE_BELOW 0x43480000u /* 200.0 */
 #define CUE_ABOVE 0x42c80000u /* 100.0 */
 #define CUE_HEAD 0x43520000u  /* 210.0: above the feet, just over the head */
-#define CUE_HUD_FLAGS 0x1194
 #define CUE_GAUGES_HIDDEN 2
 #define CUE_BACK 30          /* the hexagon behind the icon */
 #define CUE_STRIPS 5
@@ -287,8 +279,6 @@ static int kits_has_bait(u8 *s, int frog);
 #define CUE_ITEM_BUG 149  /* Bugnet */
 #define CUE_ITEM_FISH 137 /* Worm */
 #define ZONE_FISHING 0x17
-#define CUE_ACTION_GROUP 0x298 /* 0: the weapon sheathed */
-#define CUE_ACTION 0x299
 #define CUE_FLAGS 0x48c
 #define CUE_NO_HAND 0x100 /* in them: the game starts no hand gather */
 
@@ -312,19 +302,19 @@ static u32 cue_hand_item(u16 *table) {
 }
 
 static int cue_ready(const u8 *hunter) {
-  if (hunter[CUE_ACTION_GROUP]) return 0;
+  if (hunter[UNIT_ACTION_GROUP]) return 0;
   for (u32 k = 0; k < sizeof cue_actions; k++) {
-    if (hunter[CUE_ACTION] == cue_actions[k]) return 1;
+    if (hunter[UNIT_ACTION] == cue_actions[k]) return 1;
   }
   return 0;
 }
 
 /* The point the game would take: the first the hunter stands in, if it has gathers left; else 0. */
 static u8 *cue_node(u8 *hunter, u8 *quest) {
-  u8 *node = ((u8 * (*)(u8 *, u32)) rf_gathering_nodes)(quest, *(u16 *)(hunter + HUNTER_AREA));
+  u8 *node = ((u8 * (*)(u8 *, u32)) rf_gathering_nodes)(quest, *(u16 *)(hunter + UNIT_AREA));
   if (!node) return 0;
-  const u32 hx = *(u32 *)(hunter + CUE_POS_X), hy = *(u32 *)(hunter + CUE_POS_Y),
-            hz = *(u32 *)(hunter + CUE_POS_Z);
+  const u32 hx = *(u32 *)(hunter + UNIT_X), hy = *(u32 *)(hunter + UNIT_Y),
+            hz = *(u32 *)(hunter + UNIT_Z);
   for (; *(u32 *)node != NODE_END; node += NODE_STRIDE) {
     const u32 ny = *(u32 *)(node + 4);
     if (surveys_lt(hy, surveys_sub(ny, CUE_BELOW)) || !surveys_lt(hy, surveys_add(ny, CUE_ABOVE))) {
@@ -348,9 +338,9 @@ static int cue_project(u8 *hunter, s32 *x, s32 *y) {
   if (!rf_camera || !rf_project) return 0;
   u8 *camera = *rf_camera;
   if (!camera) return 0;
-  cue_head[0] = *(u32 *)(hunter + CUE_POS_X);
-  cue_head[1] = surveys_add(*(u32 *)(hunter + CUE_POS_Y), CUE_HEAD);
-  cue_head[2] = *(u32 *)(hunter + CUE_POS_Z);
+  cue_head[0] = *(u32 *)(hunter + UNIT_X);
+  cue_head[1] = surveys_add(*(u32 *)(hunter + UNIT_Y), CUE_HEAD);
+  cue_head[2] = *(u32 *)(hunter + UNIT_Z);
   cue_head[3] = 0x3f800000u;
   if (rf_ratio_hold) rf_ratio_hold();
   ((void (*)(u8 *, u32 *, const u32 *))rf_project)(camera, cue_screen, cue_head);
@@ -438,7 +428,7 @@ static void gather_cue(u8 *hud) {
 
 static void gather_cue_draw(u8 *hud, int was_shown) {
   if (!(u32)rf_perks_gathering || !hud || !cue_game_task_loaded()) return;
-  if (*(u32 *)(hud + CUE_HUD_FLAGS) & CUE_GAUGES_HIDDEN) return;
+  if (*(u32 *)(hud + HUD_FLAGS) & CUE_GAUGES_HIDDEN) return;
   u8 *hunter = *(u8 **)(hud + HUD_HUNTER);
   u8 *quest = *rf_gathering_quest;
   if (!hunter || !quest || !cue_ready(hunter)) return;

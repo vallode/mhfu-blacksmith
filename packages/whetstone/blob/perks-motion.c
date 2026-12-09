@@ -66,10 +66,8 @@ void sceKernelIcacheInvalidateAll(void);
 #define MOTION_CALLS 3
 
 /* The hunter's action (a byte), its animator rates, item timer and motion bit. */
-#define MOTION_ACTION 0x299
 #define MOTION_RATE_A 0x94
 #define MOTION_RATE_B 0xd4
-#define MOTION_TIMER 0x414
 #define MOTION_RUNNING 0xbc /* bit 0: the animator is playing a motion */
 
 /* The actions: hand gather, carves (subtypes 3 and 7), running and sheathing. */
@@ -186,7 +184,7 @@ static u32 motion_carve_speedup(u8 *h) {
  * raised each quest frame from here. */
 static void motion_start(u8 *h) {
   if (!h) return;
-  const u8 action = h[MOTION_ACTION];
+  const u8 action = h[UNIT_ACTION];
   if (action != MOTION_CARVE_BODY && action != MOTION_CARVE_OTHER) {
     motion_clear();
     return;
@@ -199,7 +197,7 @@ static void motion_start(u8 *h) {
   motion_hunter = h;
   motion_action = action;
   motion_speedup = speedup;
-  *(u32 *)(h + MOTION_TIMER) =
+  *(u32 *)(h + HUNTER_TIMER) =
       (u32)(MOTION_TIMER_BASE * MOTION_HUNDRED + speedup / 2) / speedup;
 }
 
@@ -256,7 +254,7 @@ static void motion_quest_frame(u8 *hud) {
     motion_clear();
     return;
   }
-  const u8 action = h[MOTION_ACTION];
+  const u8 action = h[UNIT_ACTION];
   if (motion_hunter) {
     if (motion_hunter != h || action != motion_action) motion_clear();
     else if (motion_speedup > MOTION_HUNDRED) {
@@ -288,7 +286,7 @@ static int motion_call(struct rf_menu *m) {
   }
   /* A has_skill(hunter, 0x8B) call for a hand gather: 1 is the skill. */
   u8 *h = (u8 *)m->args[0];
-  if (h && h[MOTION_ACTION] == MOTION_GATHER && motion_owned("Forager")) {
+  if (h && h[UNIT_ACTION] == MOTION_GATHER && motion_owned("Forager")) {
     m->result = 1;
     m->handled = 1;
   }

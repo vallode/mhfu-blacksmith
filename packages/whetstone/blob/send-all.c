@@ -35,13 +35,9 @@ extern const u8 rf_help_rect[];      /* the help bar's window rect */
 extern const u8 rf_window[];         /* window(hud, rect, text, alpha) */
 
 /* The HUD object: the reward screen's state (0 its menu), menu row and whose items. */
-#define STATE 0x120a
 #define ROW 0x120b
-#define COMRADE 0x1218
 /* The help bar: shown with bit 2, its message group and message (the game's tables). */
-#define HELP_SHOWS 0x5e8
 #define HELP_GROUP 0x5fe
-#define HELP_MESSAGE 0x5fc
 #define REWARD_HELP 6 /* the group; row k's help is message k + 4 */
 #define END_HELP 6    /* End's, when it was row 2 */
 #define NO_HELP 0xffff
@@ -51,7 +47,6 @@ extern const u8 rf_window[];         /* window(hud, rect, text, alpha) */
 #define END_ROW 3
 
 /* The save's rewards: slots of item and amount, 8 a row, 4 rows (2 for the comrade's). */
-#define REWARDS 0x390
 #define SLOTS 32
 #define COMRADE_SLOTS 16
 
@@ -84,11 +79,11 @@ typedef void (*seen_fn)(u8 *, u32);
  * End, which would otherwise ask to sell them; the comrade's screen shows 16).
  */
 static void send_all(void) {
-  u16 *slot = (u16 *)(save + REWARDS);
-  u32 slots = hud[COMRADE] ? COMRADE_SLOTS : SLOTS;
+  u16 *slot = (u16 *)(save + SAVE_REWARDS);
+  u32 slots = hud[HUD_COMRADE] ? COMRADE_SLOTS : SLOTS;
   /* An endless hunt's pile, past the box's 32: all of it, and the box follows. */
   u16 *pile = 0;
-  const u32 piled = !hud[COMRADE] && rf_endless_pile ? rf_endless_pile(&pile) : 0;
+  const u32 piled = !hud[HUD_COMRADE] && rf_endless_pile ? rf_endless_pile(&pile) : 0;
   if (piled) slot = pile, slots = piled;
   u32 sent = 0, left = 0;
   for (u32 k = 0; k < slots; k++, slot += 2) {
@@ -119,7 +114,7 @@ static void send_all(void) {
   }
   if (piled) {
     sound(SOUND_SENT);
-    hud[STATE] = DONE;
+    hud[HUD_STATE] = DONE;
     return;
   }
   /* As End's check, which adds up the amounts of the slots with an item. */
@@ -130,10 +125,10 @@ static void send_all(void) {
     }
   }
   sound(sent ? SOUND_SENT : SOUND_END);
-  hud[STATE] = DONE;
+  hud[HUD_STATE] = DONE;
 }
 
-static int on_row(u32 row) { return live && hud && hud[STATE] == MENU && hud[ROW] == row; }
+static int on_row(u32 row) { return live && hud && hud[HUD_STATE] == MENU && hud[ROW] == row; }
 
 static void pad(u8 *ctrl) {
   u32 *buttons = (u32 *)(ctrl + 4);
@@ -165,16 +160,16 @@ static void menu(u8 *arg) {
   if (m->site != RF_MENU_QUEST * 4 + RF_MENU_DRAW || m->handled) return;
   u8 *q = (u8 *)m->args[0];
   hud = q;
-  if (!live || q[STATE] != MENU || q[HELP_GROUP] != REWARD_HELP) return;
+  if (!live || q[HUD_STATE] != MENU || q[HELP_GROUP] != REWARD_HELP) return;
   const u32 row = q[ROW];
-  u16 *message = (u16 *)(q + HELP_MESSAGE);
+  u16 *message = (u16 *)(q + HUD_HELP_MESSAGE);
   if (row == END_ROW) *message = END_HELP;
   if (row == SEND_ROW) *message = NO_HELP;
   m->result = (s32)rf_forward(m, m->args[0], m->args[1], m->args[2], m->args[3]);
   m->handled = 1;
   if (row == SEND_ROW) {
     *message = END_HELP;
-    if (q[HELP_SHOWS] & 4) {
+    if (q[HUD_HELP] & 4) {
       ((void (*)(u8 *, const u8 *, const char *, u32))rf_window)(q, rf_help_rect, help, 0xff);
     }
   }

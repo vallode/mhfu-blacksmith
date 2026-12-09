@@ -79,10 +79,6 @@ struct header {
 #define ART_EDGE 0x10
 #define IMMUNE 0xffff
 
-/* The save's hunt counts: a u16 per emID (docs/monsters.md, "Monster List"). */
-#define SAVE_CAPTURED 0x44cc
-#define SAVE_SLAIN 0x46e8
-
 /*
  * The save's item flags: a bit per item ID (u32s from here), set when the
  * game's shops hand over an Info book (831 to 859), as the Info items' own
@@ -295,9 +291,6 @@ static void sheet(s32 cx, s32 cy, s32 hw, s32 hh, s32 s, s32 c, u32 rgb) {
  * an empty run), changes colour mid-line only where it must, and ends a line
  * that does with ~C00.
  */
-#define PRINTER_GLYPH_W 0x12c
-#define PRINTER_GLYPH_H 0x12d
-#define PRINTER_COLOUR 0x12e
 static char line[160];
 static u32 used;
 static const char percent_s[] = "%s";
@@ -824,9 +817,7 @@ static void draw_status(const struct entry *e) {
 }
 
 /* The HUD's layers (menu.c's): the book goes over the menu's windows. */
-#define HUD_LAYER 0x534 /* the layer the HUD draws into: 9 to 14, drawn in order */
 #define TOP_LAYER 14
-#define PRINTER_LAYER 0x12f /* 0 to 5: the HUD's layers 9 to 14 */
 #define TOP_TEXT_LAYER 5
 
 static void draw(u8 *q) {

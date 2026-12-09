@@ -94,8 +94,6 @@ extern const u8 rf_cast_flag[] __attribute__((weak));  /* the machine's: used si
 #define SCREEN_ITEM_BYTES 6
 
 /* Where the hunter is: the save's player index (u8), the hunter's stage (u16). */
-#define SAVE_PLAYER 0x28
-#define HUNTER_STAGE 0x29a
 #define FARM_STAGE 0x2e /* Pokke Farm; the Gathering Hall's is 0x55 */
 
 /* The prompt, as the game draws an NPC's second choice under the first. */
@@ -253,9 +251,7 @@ typedef struct {
 #define NAME_COLUMNS 18
 #define PER_COLUMN 9
 #define SHOWN (2 * PER_COLUMN) /* kinds shown; the rest are counted */
-#define HUD_LAYER 0x534
 #define TOP_LAYER 14
-#define PRINTER_LAYER 0x12f
 #define TOP_TEXT_LAYER 5
 #define BUTTON_CROSS 0x4000
 
@@ -594,8 +590,8 @@ static void harvest(void) {
 }
 
 static u32 at_farm(void) {
-  u8 *hunter = ((u8 * (*)(u8 *, u32)) rf_harvest_hunter)(*rf_harvest_players, save[SAVE_PLAYER]);
-  return hunter && *(u16 *)(hunter + HUNTER_STAGE) == FARM_STAGE;
+  u8 *hunter = ((u8 * (*)(u8 *, u32)) rf_harvest_hunter)(*rf_harvest_players, save[SAVE_HUNTER]);
+  return hunter && *(u16 *)(hunter + UNIT_AREA) == FARM_STAGE;
 }
 
 static void menu(u8 *arg) {

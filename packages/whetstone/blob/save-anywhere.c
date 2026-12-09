@@ -36,7 +36,6 @@ extern u32 rf_save_pressed[];    /* the menus' newly pressed buttons, which the 
 
 __attribute__((weak)) void rf_add_entry(u32 menu, const struct rf_entry *entry);
 
-#define PAD_LOCK 0x17
 #define STEP_OFFSET 0x1114
 #define CTRL_BUTTONS 4 /* SceCtrlData's buttons */
 /* What the dialogs read: the choice's arrows, confirm and back. */

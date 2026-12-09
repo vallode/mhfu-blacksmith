@@ -48,11 +48,8 @@ extern const u8 rf_perks_tools_pouch_limits[] __attribute__((weak));
 int kits_roll(struct rf_menu *m);            /* perks-kits.c: a Mega kit never breaks */
 
 /* The monster's paint flag and timer (a Paintball hit sets them). */
-#define PAINT_FLAG 0x3d0
-#define PAINT_TIMER 0x3d2
 #define PAINT_ENDLESS 0xff
 /* The tool a mine or net action used (u16), and the break roll's tools. */
-#define HUNTER_TOOL 0x694
 static int pickaxe(u32 tool) { return tool == 0x90 || tool == 0x91 || tool == 0x92 || tool == 0x4c9; }
 static int bugnet(u32 tool) { return tool == 0x94 || tool == 0x95 || tool == 0x96 || tool == 0x4ca; }
 /* The item record's carry limit. */
@@ -187,8 +184,8 @@ static void tools_pouch_pad(u8 *ctrl) {
 /* The monster update's call: paint that lasts, before the game counts it down. */
 static void painted(struct rf_menu *m) {
   u8 *monster = (u8 *)m->args[0];
-  if (!monster || monster[PAINT_FLAG] != 1) return;
-  s16 *timer = (s16 *)(monster + PAINT_TIMER);
+  if (!monster || monster[MONSTER_PAINTED] != 1) return;
+  s16 *timer = (s16 *)(monster + MONSTER_PAINT_TIME);
   if (tool_perk[TP_LASTING] > 0 && owned((u32)tool_perk[TP_LASTING])) {
     *timer = PAINT_ENDLESS;
   } else if (tool_perk[TP_FRESH] > 0 && owned((u32)tool_perk[TP_FRESH]) && paint_skip) {

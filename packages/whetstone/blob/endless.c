@@ -59,21 +59,8 @@ u32 sceKernelGetSystemTimeLow(void);
 #define NO_FILE 0xffff
 
 /* The quest object (HUD + 0x1220, `q`). */
-#define HUD_QUEST 0x1220
-#define Q_STATE 0x0  /* 0 under way, 1 over, 2 to the rewards */
-#define Q_STEP 0x1
-#define Q_TIME 0x10  /* s32: time left, 30 a second */
 #define Q_WARNINGS 0x83 /* the time warnings left (at 10 and 5 minutes) */
-#define Q_ZENNY 0x14 /* the zenny reward, and what's paid */
-#define Q_FILE 0x50  /* the quest file */
-#define Q_REWARDS 0x5c /* its reward tables: offsets inside from the file */
-#define Q_CAPTURED 0x350 /* u16 per emID */
-#define Q_BROKEN 0x5c2   /* break bits per emID */
 #define Q_GIVEN 0x61c    /* break rewards given, per emID */
-#define Q_COUNTDOWN 0x710
-#define Q_LOAD_LIST 0x71c
-#define Q_GOALS 0x728 /* four: left, then as set; {u32 flags, u16 id, s16 count} */
-#define Q_TRACK 0x768
 #define OVER 1
 #define BANNER 1
 #define WAIT 2
@@ -93,23 +80,15 @@ u32 sceKernelGetSystemTimeLow(void);
 #define R_QUANTITY 0x4
 #define R_LEVEL 0x5
 #define R_STAGE 0x8
-#define R_PLACE 0x1c /* rotation, then x, y, z */
-#define R_STATE 0x2e /* s16: 2 to come, 1 or 4 slain, 8 captured */
-#define R_HP 0x32
-#define R_SLOT 0x34
 #define R_SMALL 0x35
 #define RECORD 60
 
 /* The monster manager's unit slot 0, and a unit's paint. */
-#define UNIT 0x1220
-#define U_PAINTED 0x3d0
-#define U_PAINT_TIME 0x3d2
 #define PAINT_TIME 18000
 
 /* Quest file fields. */
 #define F_REWARDS 12
 #define F_LARGE 20
-#define F_GOAL 0x6c /* as the game reads it: {u32 flags, u16 id, s16 count} */
 #define F_QUEST_TYPE 76
 #define F_FEE 80
 #define F_REWARD 84
@@ -122,9 +101,7 @@ u32 sceKernelGetSystemTimeLow(void);
 #define STORY ((1u << 25) | (1u << 26))
 
 /* The save: reward box (and the supply box in a quest), Item Box, zenny. */
-#define REWARD_BOX 0x390
 #define BOX_SLOTS 32
-#define ITEM_BOX 0x3428
 #define ITEM_BOX_SLOTS 1000
 #define POUCH_SLOTS 24
 
@@ -294,16 +271,16 @@ static void place(u8 *rec, u32 k) {
   rec[R_LEVEL] = s->level;
   const u8 *start = rf_endless_data + s->starts_off + rnd(s->starts) * START_BYTES;
   put16(rec + R_STAGE, get16(start));
-  for (u32 b = 0; b < 16; b += 4) put32(rec + R_PLACE + b, get32(start + 4 + b));
+  for (u32 b = 0; b < 16; b += 4) put32(rec + SPAWN_PLACE + b, get32(start + 4 + b));
 }
 
 /* And as the game sets it up once the quest is loaded: one to come. */
 static void stamp(u8 *rec, u32 k) {
   const struct species *s = species(k);
   place(rec, k);
-  put16(rec + R_STATE, 2);
-  put16(rec + R_HP, 0xffff);
-  rec[R_SLOT] = 0xff;
+  put16(rec + SPAWN_STATE, 2);
+  put16(rec + SPAWN_HP, 0xffff);
+  rec[SPAWN_SLOT] = 0xff;
   rec[R_SMALL] = s->small;
 }
 
@@ -340,7 +317,7 @@ static void patch(u8 *quest) {
   put32(quest + F_TIME, minutes[0] * TICKS_PER_MINUTE);
   const struct species *first = species(run.first);
   put16(quest + F_TARGET, first->em);
-  if (get32(quest + F_GOAL) & 1) put16(quest + F_GOAL + 4, first->em);
+  if (get32(quest + QFILE_GOAL) & 1) put16(quest + QFILE_GOAL + 4, first->em);
 
   /* The species list goes after the text: JP templates' text has no room for it too. */
   const u32 list = write_text(quest, (d->template_size + 3) & ~3u);
@@ -449,10 +426,10 @@ static void add_to_boards(void) {
 
 /* --- The run. --- */
 
-static u8 *track(void) { return run.q + Q_TRACK; }
+static u8 *track(void) { return run.q + QUEST_TRACK; }
 static u8 *unit(void) {
   u8 *m = *rf_monsters;
-  return m ? *(u8 **)(m + UNIT) : 0;
+  return m ? *(u8 **)(m + MANAGER_MONSTERS) : 0;
 }
 
 /*
@@ -461,7 +438,7 @@ static u8 *unit(void) {
  */
 static void set_goals(u8 *q, u32 flags, u32 count, u32 goals) {
   for (u32 g = 0; g < 4; g++) {
-    u8 *goal = q + Q_GOALS + g * 8;
+    u8 *goal = q + QUEST_GOALS + g * 8;
     const u32 on = (g & 1) < goals;
     *(u32 *)goal = on ? flags : 0;
     *(u16 *)(goal + 4) = on && flags == 0x11 ? 200 : 0;
@@ -470,7 +447,7 @@ static void set_goals(u8 *q, u32 flags, u32 count, u32 goals) {
 }
 
 static void set_clock(u8 *q, s32 ticks) {
-  *(s32 *)(q + Q_TIME) = ticks;
+  *(s32 *)(q + QUEST_TIME) = ticks;
   /* As the game sets it at the start: a warning at 10 and at 5 minutes left. */
   const s32 w = (ticks - 1) / WARNING_TICKS;
   q[Q_WARNINGS] = (u8)(w > 2 ? 2 : w < 0 ? 0 : w);
@@ -510,7 +487,7 @@ static void snapshot_pouch(void) {
 
 /* Takes up to `want` of `item` out of the Item Box: how many it had. */
 static s32 from_item_box(u32 item, s32 want) {
-  slot_t *box = (slot_t *)(save + ITEM_BOX);
+  slot_t *box = (slot_t *)(save + SAVE_ITEM_BOX);
   s32 got = 0;
   for (u32 k = 0; k < ITEM_BOX_SLOTS && got < want; k++) {
     if (box[k].item != item || box[k].amount <= 0) continue;
@@ -547,7 +524,7 @@ static u32 restock(int half) {
 static void supply(u32 list) {
   const u8 *s = rf_endless_data + data()->supplies_off[list];
   const u32 n = get16(s);
-  slot_t *box = (slot_t *)(save + REWARD_BOX);
+  slot_t *box = (slot_t *)(save + SAVE_REWARDS);
   u32 k = 0;
   for (u32 i = 0; i < n; i++) {
     while (k < BOX_SLOTS && box[k].item) k++;
@@ -588,8 +565,8 @@ static void note_breaks(u8 *q) {
   if (!logged) return;
   struct hunt *h = &hunts[logged - 1];
   const u32 em = species(h->species)->em;
-  h->broken = q[Q_BROKEN + em];
-  q[Q_BROKEN + em] = 0;
+  h->broken = q[QUEST_BROKEN + em];
+  q[QUEST_BROKEN + em] = 0;
   q[Q_GIVEN + em] = 0;
 }
 
@@ -602,7 +579,7 @@ static u32 pay(void) {
 
 static void set_bank(u8 *q, u32 zenny) {
   run.bank = zenny;
-  *(u32 *)(q + Q_ZENNY) = zenny;
+  *(u32 *)(q + QUEST_REWARD) = zenny;
 }
 
 static void finish(u8 *q, int lost) {
@@ -613,7 +590,7 @@ static void finish(u8 *q, int lost) {
   run.phase = FINISHED;
   run.frames = 0;
   const u32 zenny = pay();
-  *(u32 *)(q + Q_ZENNY) = lost ? zenny / 3 : zenny;
+  *(u32 *)(q + QUEST_REWARD) = lost ? zenny / 3 : zenny;
   set_goals(q, 0x12, 0, 2);
 }
 
@@ -649,8 +626,8 @@ static void arrived(u8 *q, u8 *u) {
   run.hunts++;
   queue(old, pick(run.current));
   set_clock(q, limit(run.hunts));
-  u[U_PAINTED] = 1;
-  *(s16 *)(u + U_PAINT_TIME) = PAINT_TIME;
+  u[MONSTER_PAINTED] = 1;
+  *(s16 *)(u + MONSTER_PAINT_TIME) = PAINT_TIME;
   run.phase = FIGHT;
 }
 
@@ -659,30 +636,30 @@ static void quest_frame(u8 *hud) {
   u8 *q = hud + HUD_QUEST;
   if (q != run.q) return;
   if (run.phase == FINISHED) {
-    if (q[Q_STATE] != OVER) return;
+    if (q[QUEST_STATE] != OVER) return;
     if (run.frames < FINISH_FRAMES) {
       run.frames++;
       return;
     }
-    if (q[Q_STEP] == BANNER || q[Q_STEP] == WAIT) {
-      q[Q_STEP] = WAIT;
-      *(s32 *)(q + Q_COUNTDOWN) = 1;
+    if (q[QUEST_STEP] == BANNER || q[QUEST_STEP] == WAIT) {
+      q[QUEST_STEP] = WAIT;
+      *(s32 *)(q + QUEST_COUNTDOWN) = 1;
     }
     return;
   }
-  if (q[Q_STATE] != 0) return;
+  if (q[QUEST_STATE] != 0) return;
   if (run.phase == SETUP) {
     setup(q);
     return;
   }
   /* Faints: each takes from the bank. */
-  const u32 zenny = *(u32 *)(q + Q_ZENNY);
+  const u32 zenny = *(u32 *)(q + QUEST_REWARD);
   if (zenny < run.bank) {
     if (!run.penalty) run.penalty = run.bank - zenny;
     if (++run.faints >= FAINTS) {
       if (!logged) {
         /* Nothing hunted: the game's own failure, which the bank left at one faint ran out. */
-        *(u32 *)(q + Q_ZENNY) = 0;
+        *(u32 *)(q + QUEST_REWARD) = 0;
         run.phase = OFF;
         return;
       }
@@ -697,15 +674,15 @@ static void quest_frame(u8 *hud) {
   u8 *u = unit();
   if (run.phase == FIGHT) {
     const u8 *rec = *(u8 **)(t + T_RECORD);
-    const s16 state = *(const s16 *)(rec + R_STATE);
+    const s16 state = *(const s16 *)(rec + SPAWN_STATE);
     if (state == 1 || state == 4 || state == 8 || t[T_CURRENT] == 1) {
       note(state == 8);
       if (run.bank != BANK) set_bank(q, BANK);
       run.phase = BREAK;
       run.frames = 0;
-      run.held = *(s32 *)(q + Q_TIME);
+      run.held = *(s32 *)(q + QUEST_TIME);
       resupply(run.hunts + 1u);
-    } else if (*(s32 *)(q + Q_TIME) <= LAST_TICKS) {
+    } else if (*(s32 *)(q + QUEST_TIME) <= LAST_TICKS) {
       /* Nothing hunted: the game's own Time Over. */
       if (logged) finish(q, 1);
       else run.phase = OFF;
@@ -778,9 +755,7 @@ typedef struct {
 /* Below the gauges and the name plate, clear of the minimap. */
 #define Y 78
 #define PAD 10
-#define HUD_FLAGS 0x1194
 #define GAUGES_HIDDEN 2
-#define MENU_OPEN 0x52d
 
 static void print(s32 x, s32 y, const char *format, u32 a, u32 b, u32 c) {
   rf_call8(rf_print, (u32)*rf_printer, (u32)x, (u32)y, (u32)format, a, b, c, 0);
@@ -804,7 +779,7 @@ static u32 length(const char *s) {
 static void draw(u8 *hud) {
   if (run.phase != BREAK || run.frames >= POPUP_FRAMES) return;
   if (hud + HUD_QUEST != run.q || (*(const u32 *)(hud + HUD_FLAGS) & GAUGES_HIDDEN)) return;
-  if (hud[MENU_OPEN] || rf_paused(save)) return;
+  if (hud[HUD_MENU_OPEN] || rf_paused(save)) return;
   const char *name = name_of(run.next);
   const u32 supplies = run.supplied != SUPPLY_NONE;
   const u32 columns = NEXT_COLUMNS + length(name) + (supplies ? sizeof SUPPLIES - 1 : 0);
@@ -896,9 +871,9 @@ static void sort_pile(void) {
 }
 
 static void roll_all(u8 *q) {
-  slot_t *box = (slot_t *)(save + REWARD_BOX);
-  const u32 file = *(u32 *)(q + Q_FILE);
-  const u32 tables_was = *(u32 *)(q + Q_REWARDS);
+  slot_t *box = (slot_t *)(save + SAVE_REWARDS);
+  const u32 file = *(u32 *)(q + QUEST_FILE);
+  const u32 tables_was = *(u32 *)(q + QUEST_REWARDS);
   /* A test disc also rolls every monster's rewards once, to fill the big grid. */
   if ((u32)rf_endless_test == 2) {
     for (u32 k = 0; k < data()->species && logged < MAX_HUNTS; k++) {
@@ -911,8 +886,8 @@ static void roll_all(u8 *q) {
   u8 broken[MAX_HUNTS], given[MAX_HUNTS];
   for (u32 k = 0; k < logged; k++) {
     const u32 em = species(hunts[k].species)->em;
-    captured[k] = *(u16 *)(q + Q_CAPTURED + em * 2);
-    broken[k] = q[Q_BROKEN + em];
+    captured[k] = *(u16 *)(q + QUEST_CAPTURED + em * 2);
+    broken[k] = q[QUEST_BROKEN + em];
     given[k] = q[Q_GIVEN + em];
   }
   for (u32 k = 0; k < logged; k++) {
@@ -926,13 +901,13 @@ static void roll_all(u8 *q) {
     for (u32 r = 0; r < rolls; r++) {
       for (u32 j = 0; j < logged; j++) {
         const u32 em = species(hunts[j].species)->em;
-        *(u16 *)(q + Q_CAPTURED + em * 2) = 0;
-        q[Q_BROKEN + em] = 0;
+        *(u16 *)(q + QUEST_CAPTURED + em * 2) = 0;
+        q[QUEST_BROKEN + em] = 0;
         q[Q_GIVEN + em] = 0;
       }
-      *(u16 *)(q + Q_CAPTURED + s->em * 2) = h->captured;
-      q[Q_BROKEN + s->em] = h->broken;
-      *(u32 *)(q + Q_REWARDS) = (u32)tables;
+      *(u16 *)(q + QUEST_CAPTURED + s->em * 2) = h->captured;
+      q[QUEST_BROKEN + s->em] = h->broken;
+      *(u32 *)(q + QUEST_REWARDS) = (u32)tables;
       for (u32 b = 0; b < BOX_SLOTS; b++) box[b].item = 0, box[b].amount = 0;
       ((void (*)(u8 *))rf_endless_roll)(q);
       for (u32 b = 0; b < BOX_SLOTS; b++) {
@@ -943,11 +918,11 @@ static void roll_all(u8 *q) {
   }
   for (u32 k = 0; k < logged; k++) {
     const u32 em = species(hunts[k].species)->em;
-    *(u16 *)(q + Q_CAPTURED + em * 2) = captured[k];
-    q[Q_BROKEN + em] = broken[k];
+    *(u16 *)(q + QUEST_CAPTURED + em * 2) = captured[k];
+    q[QUEST_BROKEN + em] = broken[k];
     q[Q_GIVEN + em] = given[k];
   }
-  *(u32 *)(q + Q_REWARDS) = tables_was;
+  *(u32 *)(q + QUEST_REWARDS) = tables_was;
 }
 
 /* A lost run keeps a third of each stack, rounded at random. */
@@ -968,7 +943,7 @@ static void cut_pile(void) {
 
 /* The box: the pile's first 32 kinds, tagged. */
 static void fill_box(void) {
-  slot_t *box = (slot_t *)(save + REWARD_BOX);
+  slot_t *box = (slot_t *)(save + SAVE_REWARDS);
   u32 b = 0;
   for (u32 k = 0; k < kinds && b < BOX_SLOTS; k++) {
     if (!pile[k].item || pile[k].amount <= 0) continue;
@@ -992,10 +967,7 @@ static void fill_box(void) {
 #define CARRY 1
 #define COLS 13
 #define ROWS 7
-#define HUD_STATE 0x120a
-#define HUD_CURSOR 0x120c
 #define HUD_TIME 0x1214 /* frames left to take rewards */
-#define HUD_COMRADE 0x1218
 #define TIME_FULL 3600
 enum { S_MENU, S_TAKE, S_SEND, S_SWAP, S_ASK, S_PAY, S_DONE };
 /* Holding a direction: the first step, then one every few frames. */
@@ -1085,7 +1057,7 @@ static void set_high(u32 *w, u32 v) { set_low(w, (v + 0x8000) >> 16); }
 
 static void finish_grid(void) {
   u32 *g = rf_endless_grid;
-  const u32 icons = (u32)pile - REWARD_BOX;
+  const u32 icons = (u32)pile - SAVE_REWARDS;
   set_high(&g[GRID_ICONS_LUI], icons);
   set_low(&g[GRID_ICONS_LUI + 1], icons);
   set_high(&g[GRID_CURSOR_LUI], (u32)pile);
@@ -1100,7 +1072,7 @@ static void finish_grid(void) {
 
 /* The box as the game's screen should find it: the item under the cursor, and one more. */
 static void load_box(void) {
-  slot_t *box = (slot_t *)(save + REWARD_BOX);
+  slot_t *box = (slot_t *)(save + SAVE_REWARDS);
   for (u32 b = 0; b < BOX_SLOTS; b++) box[b].item = 0, box[b].amount = 0;
   box[PIN] = pile[cur];
   for (u32 k = 0; k < kinds; k++) {
@@ -1155,7 +1127,7 @@ static void screen_pad(u8 *ctrl) {
   *(s32 *)(h + HUD_TIME) = TIME_FULL;
   if (!big) return;
   /* What the game did to the item under the cursor. */
-  slot_t *box = (slot_t *)(save + REWARD_BOX);
+  slot_t *box = (slot_t *)(save + SAVE_REWARDS);
   if (box[PIN].item != pile[cur].item) pile_cat[cur] = 0;
   pile[cur] = box[PIN];
   if (pile[cur].amount <= 0) pile[cur].item = 0, pile[cur].amount = 0;
@@ -1302,7 +1274,7 @@ static void rewards(u8 *q) {
 }
 
 void rf_endless_add_rewards(const u16 *items, u32 n, u8 category) {
-  slot_t *box = (slot_t *)(save + REWARD_BOX);
+  slot_t *box = (slot_t *)(save + SAVE_REWARDS);
   const u8 live = rewards_live;
   if (live && run.lost) return;
   if (!live) {

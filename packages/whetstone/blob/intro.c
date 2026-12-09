@@ -34,12 +34,9 @@ __attribute__((weak)) extern const u8 rf_menu_back[];
 /* menu.c's count of settings: none, and the window leaves the Settings lines out. */
 __attribute__((weak)) u32 rf_menu_settings(void);
 
-#define PAD_LOCK 0x17     /* the pad object's input lock */
 #define CTRL_BUTTONS 4    /* SceCtrlData's buttons */
 #define VILLAGE_OPEN 0x111d /* the HUD's village START menu: 1 while open */
-#define HUD_LAYER 0x534   /* the layer the HUD draws into: 9 to 14, drawn in order */
 #define TOP_LAYER 14
-#define PRINTER_LAYER 0x12f /* 0 to 5: the HUD's layers 9 to 14 */
 #define TOP_TEXT_LAYER 5
 
 /* Frames of calm before it opens: only enough to skip a dialogue or menu
