@@ -111,6 +111,7 @@ import {
   patchVillageChest,
   villageChestReport,
 } from "./patches/village-chest.js";
+import { villageNight } from "./patches/village-night.js";
 import { disableOnline, offlineReport } from "./patches/no-online.js";
 import { onlineReport } from "./patches/online.js";
 import { patchCoverArt } from "./patches/icon.js";
@@ -308,6 +309,7 @@ const MENU_FEATURES = {
     mitigation,
     trueValues,
     silhouette,
+    villageNight,
     areaExits,
     easyGathering,
     sharpnessEdge,
@@ -880,6 +882,8 @@ export function applyMods(
       addCalls(silhouette);
       // photo.c knows its town calls by their targets; they share the town's frame with others.
       addCalls(photoMode, standaloneParts);
+      // village-night.c knows its calls (draw, town HUD, initStagePac, bed poll) by their targets.
+      addCalls(villageNight);
       // area-exits.c knows it by its target too: the same call.
       addCalls(areaExits);
       addCalls(easyGathering);
