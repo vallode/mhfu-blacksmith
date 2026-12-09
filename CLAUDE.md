@@ -72,10 +72,12 @@ While iterating, run only the affected package's checks:
 `whetstone-web`, `discord-bot`, `mhfu-extract`, `randomfu`, `whetstone`,
 `game-data`), for example
 `pnpm --filter blacksmith test`. The root-wide `pnpm lint`,
-`pnpm typecheck`, `pnpm test` and `pnpm format:check` are all-or-nothing;
-`pnpm test` alone takes about 45 seconds, mostly randomfu's property tests.
+`pnpm typecheck`, `pnpm test` and `pnpm format:check` are all-or-nothing.
 Save the full set for before a PR; CI (`.github/workflows/ci.yml`) runs it
 on every PR, with a check that the blob objects match their C.
+`pnpm test` leaves out randomfu's tests (`randomfu`, `randomfu-web`), as
+randomfu isn't being worked on; `pnpm test:randomfu` runs them, only when
+asked.
 
 CI has no disc images, so changes to Whetstone or randomfu are also checked
 against the local ones. Pick by what the change should do to the discs:
