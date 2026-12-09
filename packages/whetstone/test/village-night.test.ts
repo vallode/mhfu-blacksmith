@@ -1,0 +1,643 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { BinaryReader } from "mhfu-extract/src/binary/reader.js";
+import { decodeObjects, linkBlob } from "../src/blob/link.js";
+import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
+import type { LoadedOverlay } from "../src/game/load.js";
+import { assembleHooks, HOOK } from "../src/patches/game-hooks.js";
+import { jalTo } from "../src/patches/mips.js";
+import {
+  findInitStagePac,
+  findSchoolPictures,
+  villageNightObjects,
+} from "../src/patches/village-night.js";
+import { Cpu } from "./mips-cpu.js";
+
+const BLOB = 0x09d65500;
+const HOOKS = 0x08901d38;
+const SAVE = 0x09999c60;
+const RF_SAVE_DATA = 0x67000;
+const SAVE_STAGE = 0x6af0e;
+const HUD = 0x09a04ba0;
+const HUNTER = 0x090b3440;
+const RENDERER = 0x09998d30;
+const SCENE = 0x09a10000;
+const SKY_BUCKETS = 0x09a10f00;
+const BUCKETS = 0x09a11000;
+const LIST = 0x09100000;
+const PAC_ADDR = 0x09200000;
+/** The night fog colour's red byte: how a test tells the pack was transformed. */
+const NIGHT_FOG_RED = 0x04;
+/** Where a minimal image's palette starts: 16 header + 32 pixels + 16 palette header. */
+const PALETTE_AT = 64;
+const IMAGE_BYTES = 128;
+
+const LIST_GLOBAL = 0x089cc000;
+const CAMERA_GLOBAL = 0x089cbbe4;
+const DRAW_TARGET = 0x0884bb58;
+const TOWN_TARGET = 0x088346c0;
+const INIT_PAC_TARGET = 0x088c6df8;
+const QUEST_FRAME_TARGET = 0x0883f270;
+const CALL_DRAW = 0x0888fdb0;
+const CALL_TOWN = 0x08834000;
+const CALL_INIT_PAC = 0x09a6d2d0;
+// arcade_task's two calls around loading the Training School's pictures.
+const SCHOOL_ALLOC_TARGET = 0x08898694;
+const SCHOOL_READY_TARGET = 0x08881970;
+const CALL_SCHOOL_ALLOC = 0x09a5f828;
+const CALL_SCHOOL_READY = 0x09a5f8a0;
+const SCHOOL_BUF = 0x092bebc0;
+
+const fbits = (v: number) => {
+  const b = Buffer.alloc(4);
+  b.writeFloatLE(v);
+  return b.readUInt32LE();
+};
+
+function makeFakeLobbyTask(loadBase: number, words: number[], atOffset = 0x100): LoadedOverlay {
+  const buf = Buffer.alloc(atOffset + words.length * 4 + 0x40);
+  words.forEach((w, i) => buf.writeUInt32LE(w >>> 0, atOffset + i * 4));
+  return {
+    ovl: { loadBase, reader: new BinaryReader(buf) },
+  } as unknown as LoadedOverlay;
+}
+
+/** Builds a minimal synthetic PMO with `meshCount` meshes (only populated meshes have vertices). */
+function makeMinimalPmo(
+  meshCount: number,
+  populated: Map<
+    number,
+    { blend: number; vertices: { color: number; pos: [number, number, number] }[] }
+  >,
+): Buffer {
+  const headerSize = 0x40;
+  const meshTable = headerSize;
+  const vgTable = meshTable + meshCount * 0x18;
+  const matMap = vgTable + meshCount * 0x10;
+  const matTable = (matMap + Math.max(meshCount, 4) + 3) & ~3;
+  const dlBase = matTable + 0x10;
+
+  const dlChunks: Buffer[] = [];
+  const dlOffsets = new Map<number, number>();
+  let cursor = 0;
+  for (const [m, spec] of populated) {
+    dlOffsets.set(m, cursor);
+    const dlLen = 24;
+    const vbLen = spec.vertices.length * 12;
+    const chunk = Buffer.alloc(dlLen + vbLen);
+    chunk.writeUInt32LE(0x14000000, 0);
+    chunk.writeUInt32LE(0x1200011a, 4); // s16 uv, 4444 col, s16 pos, non-indexed
+    chunk.writeUInt32LE(0x01000000 | dlLen, 8);
+    chunk.writeUInt32LE(0x04030000 | spec.vertices.length, 12);
+    chunk.writeUInt32LE(0x0b000000, 16);
+    for (let i = 0; i < spec.vertices.length; i++) {
+      const v = spec.vertices[i]!;
+      chunk.writeUInt16LE(v.color, dlLen + i * 12 + 4);
+      chunk.writeInt16LE(v.pos[0], dlLen + i * 12 + 6);
+      chunk.writeInt16LE(v.pos[1], dlLen + i * 12 + 8);
+      chunk.writeInt16LE(v.pos[2], dlLen + i * 12 + 10);
+    }
+    dlChunks.push(chunk);
+    cursor += chunk.length;
+  }
+
+  const total = dlBase + cursor;
+  const buf = Buffer.alloc(total);
+  buf.write("pmo\x001.0\x00", 0, "latin1");
+  buf.writeUInt32LE(total, 0x08);
+  buf.writeFloatLE(32768, 0x10);
+  buf.writeFloatLE(32768, 0x14);
+  buf.writeFloatLE(32768, 0x18);
+  buf.writeUInt16LE(meshCount, 0x1c);
+  buf.writeUInt16LE(1, 0x1e);
+  buf.writeUInt32LE(meshTable, 0x20);
+  buf.writeUInt32LE(vgTable, 0x24);
+  buf.writeUInt32LE(matMap, 0x28);
+  buf.writeUInt32LE(matTable, 0x30);
+  buf.writeUInt32LE(dlBase, 0x34);
+
+  let chunkIdx = 0;
+  for (const [m, spec] of populated) {
+    const mo = meshTable + m * 0x18;
+    buf.writeUInt32LE(spec.blend, mo + 12);
+    buf.writeUInt16LE(1, mo + 20);
+    buf.writeUInt16LE(m, mo + 22);
+    const go = vgTable + m * 0x10;
+    const dlOff = dlOffsets.get(m)!;
+    buf.writeUInt32LE(dlOff, go + 4);
+    dlChunks[chunkIdx++]!.copy(buf, dlBase + dlOff);
+  }
+  return buf;
+}
+
+function makeMinimalTmh(count: number): Buffer {
+  const imgs: Buffer[] = [];
+  for (let i = 0; i < count; i++) {
+    const pixSize = 32;
+    const palSize = 16 + 16 * 4;
+    const total = 16 + pixSize + palSize;
+    const img = Buffer.alloc(total);
+    img.writeUInt32LE(total, 0);
+    img.writeUInt32LE(1, 12);
+    img.writeUInt32LE(pixSize, 16);
+    img.writeUInt32LE(4, 24);
+    img.writeUInt16LE(4, 28);
+    img.writeUInt16LE(4, 30);
+    const po = 16 + pixSize;
+    img.writeUInt32LE(palSize, po);
+    img.writeUInt32LE(3, po + 8);
+    img.writeUInt32LE(16, po + 12);
+    for (let c = 0; c < 16; c++) {
+      const o = po + 16 + c * 4;
+      img[o] = i === 6 ? 255 : 120 + c * 8;
+      img[o + 1] = i === 6 ? 160 : 140 + c * 7;
+      img[o + 2] = i === 6 ? 40 : 200 + c * 3;
+      img[o + 3] = 255;
+    }
+    imgs.push(img);
+  }
+  const hdr = Buffer.alloc(16);
+  hdr.write(".TMH0.14", 0, "latin1");
+  hdr.writeUInt32LE(count, 8);
+  return Buffer.concat([hdr, ...imgs]);
+}
+
+function makeSyntheticSt139Pac(shape = { staticMeshes: 22, dynamicMeshes: 20, textures: 42 }): {
+  pac: Buffer;
+  shopVertOff: number;
+  roofVertOff: number;
+  lgtOff: number;
+  tmhOff: number;
+} {
+  const staticPmo = makeMinimalPmo(
+    shape.staticMeshes,
+    new Map([
+      [0, { blend: 0xdf000032, vertices: [{ color: 0xffff, pos: [0, 1000, 0] }] }],
+      [
+        4,
+        {
+          blend: 0xdf000032,
+          vertices: [
+            { color: 0xfccc, pos: [10960, -600, 9208] }, // Item Shop interior (below max_y -480)
+            { color: 0xfccc, pos: [10960, -250, 9208] }, // Shop roof (above max_y -480)
+          ],
+        },
+      ],
+    ]),
+  );
+  const dynamicPmo = makeMinimalPmo(
+    shape.dynamicMeshes,
+    new Map([[0, { blend: 0xdf000032, vertices: [{ color: 0xffff, pos: [0, 0, 0] }] }]]),
+  );
+  const tmh = makeMinimalTmh(shape.textures);
+  const lgt = Buffer.alloc(0xaa);
+  lgt.writeUInt16LE(2, 0);
+  lgt[2] = 0xdd;
+  lgt[3] = 0xee;
+  lgt[4] = 0xff;
+  lgt[5] = 0xff;
+  lgt.writeFloatLE(100000, 0x0a);
+  lgt.writeUInt32LE(0x20ffffff, 0x92);
+  lgt.writeUInt32LE(0x20ffffff, 0x96);
+
+  const entries = [staticPmo, tmh, dynamicPmo, lgt];
+  const hdrLen = 0x30;
+  let off = hdrLen;
+  const offs: number[] = [];
+  for (const e of entries) {
+    offs.push(off);
+    off = (off + e.length + 0xf) & ~0xf;
+  }
+  const pac = Buffer.alloc(off);
+  pac.writeUInt32LE(entries.length, 0);
+  entries.forEach((e, i) => {
+    pac.writeUInt32LE(offs[i]!, 4 + i * 8);
+    pac.writeUInt32LE(e.length, 8 + i * 8);
+    e.copy(pac, offs[i]!);
+  });
+  const dlBase = staticPmo.readUInt32LE(0x34);
+  const vgTbl = staticPmo.readUInt32LE(0x24);
+  const m4Dl = offs[0]! + dlBase + staticPmo.readUInt32LE(vgTbl + 4 * 16 + 4);
+  return {
+    pac,
+    shopVertOff: m4Dl + 24 + 4,
+    roofVertOff: m4Dl + 24 + 12 + 4,
+    lgtOff: offs[3]!,
+    tmhOff: offs[1]!,
+  };
+}
+
+function setupRuntime() {
+  const blob = linkBlob(
+    [...decodeObjects(RUNTIME_OBJECTS), ...villageNightObjects()],
+    BLOB,
+    {
+      rf_night_list: LIST_GLOBAL,
+      rf_night_camera: CAMERA_GLOBAL,
+      rf_night_draw: DRAW_TARGET,
+      rf_night_town: TOWN_TARGET,
+      rf_night_init_pac: INIT_PAC_TARGET,
+      rf_night_bed_poll: 1,
+      rf_night_school_alloc: SCHOOL_ALLOC_TARGET,
+      rf_night_school_ready: SCHOOL_READY_TARGET,
+    },
+    Infinity,
+  );
+  const cpu = new Cpu();
+  cpu.write(BLOB, blob.image);
+  const hooks = assembleHooks(
+    HOOKS,
+    BLOB,
+    [{ hook: HOOK.questFrame, target: QUEST_FRAME_TARGET }],
+    undefined,
+    undefined,
+    [],
+    [
+      { call: CALL_DRAW, target: DRAW_TARGET },
+      { call: CALL_TOWN, target: TOWN_TARGET },
+      { call: CALL_INIT_PAC, target: INIT_PAC_TARGET },
+      { call: CALL_SCHOOL_ALLOC, target: SCHOOL_ALLOC_TARGET },
+      { call: CALL_SCHOOL_READY, target: SCHOOL_READY_TARGET },
+    ],
+  );
+  cpu.load(HOOKS, hooks.code);
+  for (const t of [DRAW_TARGET, TOWN_TARGET, INIT_PAC_TARGET, QUEST_FRAME_TARGET]) {
+    cpu.native.set(t, () => 0);
+  }
+  cpu.native.set(SCHOOL_ALLOC_TARGET, () => SCHOOL_BUF);
+  cpu.native.set(SCHOOL_READY_TARGET, () => 0);
+  cpu.setU32(LIST_GLOBAL, LIST);
+  cpu.setU32(CAMERA_GLOBAL, RENDERER);
+  // Identity 4x4 view matrix at RENDERER + 0xB80.
+  for (let i = 0; i < 16; i++) cpu.setU32(RENDERER + 0xb80 + i * 4, fbits(i % 5 === 0 ? 1 : 0));
+  cpu.setU32(HUD + 0x530, HUNTER);
+  cpu.setU32(SCENE + 0x1bc + 2 * 4, SKY_BUCKETS);
+  cpu.setU32(SCENE + 0x1bc + 5 * 4, BUCKETS);
+
+  // Initialize blob runtime with a fresh save (reason 0 = load save).
+  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  const nightFlagOffset = blob.symbols.get("rf_village_night_roll") ? RF_SAVE_DATA : 0;
+  assert.ok(nightFlagOffset > 0);
+  return { cpu, blob, hooks };
+}
+
+test("findInitStagePac finds lobby_task's stage pack init call across load bases", () => {
+  const loadBase = 0x09a5f200;
+  const target = 0x088c6df8;
+  const words = [
+    0x94620000,
+    0x30420002,
+    0x50400004,
+    0x00002821,
+    0x10000002,
+    0x8c650004,
+    0x00002821,
+    0x3c0209a5,
+    jalTo(target),
+    0x8c44f060,
+  ];
+  const found = findInitStagePac(makeFakeLobbyTask(loadBase, words, 0x200));
+  assert.notEqual(typeof found, "string");
+  if (typeof found === "string") return;
+  assert.equal(found.call, loadBase + 0x200 + 8 * 4);
+  assert.equal(found.target, target);
+});
+
+test("findInitStagePac refuses an overlay whose stage pack init doesn't match", () => {
+  const found = findInitStagePac(makeFakeLobbyTask(0x09a5f200, [0, 0, 0, 0]));
+  assert.equal(typeof found, "string");
+});
+
+test("village-night.c transforms st139.pac in RAM at night with ceiling-clipped shop glow and clears House sunbeams", () => {
+  const { cpu, blob, hooks } = setupRuntime();
+  const initPacStub = hooks.calls[2]!;
+  const rollFn = blob.symbols.get("rf_village_night_roll")!;
+
+  // Roll until night is active (verifying 1-in-3 produces both night and day).
+  let sawNight = false;
+  let sawDay = false;
+  for (let i = 0; i < 40; i++) {
+    cpu.setU32(SAVE, i * 137);
+    cpu.call(rollFn, []);
+    // Check by running initStagePac on a fresh pac for Pokke Village (0x8b).
+    const { pac, lgtOff } = makeSyntheticSt139Pac();
+    cpu.write(PAC_ADDR, pac);
+    cpu.setU16(SAVE + SAVE_STAGE, 0x8b);
+    cpu.call(initPacStub, [0, PAC_ADDR, 1]);
+    if (cpu.u8(PAC_ADDR + lgtOff + 2) === NIGHT_FOG_RED) sawNight = true;
+    else sawDay = true;
+    if (sawNight && sawDay) break;
+  }
+  assert.ok(sawNight && sawDay, "expected both night and day outcomes from 1-in-3 roll");
+
+  // Force night active by rolling until it hits night, then inspect Pokke Village (0x8b) transform.
+  let sample = makeSyntheticSt139Pac();
+  for (let i = 0; i < 40; i++) {
+    cpu.setU32(SAVE, 9000 + i * 53);
+    cpu.call(rollFn, []);
+    sample = makeSyntheticSt139Pac();
+    // The foliage texture holds the campfire's orange embers and the yellow flowers.
+    const foliage = sample.tmhOff + 16 + 14 * IMAGE_BYTES + PALETTE_AT;
+    sample.pac.set([0xe5, 0x89, 0x3b, 0xff, 0xff, 0xfe, 0x4e, 0xff], foliage);
+    cpu.write(PAC_ADDR, sample.pac);
+    cpu.setU16(SAVE + SAVE_STAGE, 0x8b);
+    cpu.call(initPacStub, [0, PAC_ADDR, 1]);
+    if (cpu.u8(PAC_ADDR + sample.lgtOff + 2) === NIGHT_FOG_RED) break;
+  }
+  assert.equal(cpu.u8(PAC_ADDR + sample.lgtOff + 2), NIGHT_FOG_RED);
+  // Item Shop interior vertex (y = -610 < -480) warms (R > B).
+  const shopCol = cpu.u16(PAC_ADDR + sample.shopVertOff);
+  const roofCol = cpu.u16(PAC_ADDR + sample.roofVertOff);
+  assert.ok((shopCol & 0xf) > ((shopCol >> 8) & 0xf), "shop interior should glow warm");
+  // The roof above the light's ceiling gets none of it: no warmer, and dimmer than by day (0xc).
+  assert.ok((roofCol & 0xf) <= ((roofCol >> 8) & 0xf), "shop roof must not glow warm");
+  assert.ok((roofCol & 0xf) < 0xc && ((roofCol >> 8) & 0xf) < 0xc, "shop roof dims by night");
+
+  // The fog starts past the hunter, and the moon's key light comes down out of the sky.
+  const lgt = PAC_ADDR + sample.lgtOff;
+  const f32 = (at: number) => cpu.bytes(at, 4).readFloatLE(0);
+  assert.equal(f32(lgt + 0x06), 500);
+  assert.equal(f32(lgt + 0x0a), 9000);
+  assert.ok(f32(lgt + 0x12) < 0, "the moon's light travels downwards");
+  // The shadows' light stands high over the square, so they gather under the feet.
+  assert.ok(f32(lgt + 0x7e) > 100000);
+  assert.ok(f32(lgt + 0x3a) > 0.5, "the moon is the key light: pale, and blue most of all");
+  assert.ok(f32(lgt + 0x3e) < f32(lgt + 0x32) / 2, "the fill stays well under the key");
+  // Palettes go through a curve: a dark colour keeps less of itself than a light one, and
+  // both lose saturation. The day palette's entries are (120, 140, 200) and (240, 245, 245).
+  const pal = (image: number, entry: number) => [
+    ...cpu.bytes(PAC_ADDR + sample.tmhOff + 16 + image * IMAGE_BYTES + PALETTE_AT + entry * 4, 3),
+  ];
+  const dark = pal(0, 0);
+  const light = pal(0, 15);
+  assert.ok(dark[1]! / 140 < (light[1]! / 245) * 0.75, "dark colours are crushed harder");
+  assert.ok(dark[2]! - dark[0]! < (200 - 120) / 2, "the night palette is desaturated");
+  assert.ok(light[2]! > light[0]!, "what is bright by night is cool");
+  // Embers stay lit; the flowers beside them in the same texture don't.
+  assert.deepEqual(pal(14, 0), [0xe5, 0x89, 0x3b]);
+  const flower = pal(14, 1);
+  assert.ok(flower[0]! < 0x90 && flower[1]! < 0x90, "yellow flowers are graded with the rest");
+  // The buildings' baked sun shadows keep under a third of their strength (alpha 255 by day here).
+  const shadowAlpha = cpu.u8(PAC_ADDR + sample.tmhOff + 16 + 30 * IMAGE_BYTES + PALETTE_AT + 3);
+  assert.ok(shadowAlpha > 0 && shadowAlpha < 85, "building shadows fade by night");
+  // The campfire's own textures are untouched.
+  assert.deepEqual(pal(6, 0), [255, 160, 40]);
+
+  // Now enter Hunter's House (0x42) while night is still active: indoor lighting untouched, tex[37] sunbeams zeroed.
+  const houseSample = makeSyntheticSt139Pac();
+  cpu.write(PAC_ADDR, houseSample.pac);
+  cpu.setU16(SAVE + SAVE_STAGE, 0x42);
+  cpu.call(initPacStub, [0, PAC_ADDR, 1]);
+  assert.equal(
+    cpu.u8(PAC_ADDR + houseSample.lgtOff + 2),
+    0xdd,
+    "House indoor fog/lighting stays warm",
+  );
+  // tex[37] palette entry 0 (each minimal image is 128 bytes: 16 + 32 + 80, palette data at +64).
+  const tex37Pal0 = PAC_ADDR + houseSample.tmhOff + 16 + 37 * 128 + 64;
+  assert.equal(cpu.u8(tex37Pal0), 0);
+  assert.equal(cpu.u8(tex37Pal0 + 1), 0);
+  assert.equal(cpu.u8(tex37Pal0 + 2), 0);
+});
+
+test("village-night.c emits nearest GE Light 3 and 3D starfield+moon in Pokke Village, and stars-only in House", () => {
+  const { cpu, blob, hooks } = setupRuntime();
+  const drawStub = hooks.calls[0]!;
+  const townStub = hooks.calls[1]!;
+  const initPacStub = hooks.calls[2]!;
+  const rollFn = blob.symbols.get("rf_village_night_roll")!;
+
+  // Roll until night is active.
+  for (let i = 0; i < 40; i++) {
+    cpu.setU32(SAVE, 1234 + i * 71);
+    cpu.call(rollFn, []);
+    const s = makeSyntheticSt139Pac();
+    cpu.write(PAC_ADDR, s.pac);
+    cpu.setU16(SAVE + SAVE_STAGE, 0x8b);
+    cpu.call(initPacStub, [0, PAC_ADDR, 1]);
+    if (cpu.u8(PAC_ADDR + s.lgtOff + 2) === NIGHT_FOG_RED) break;
+  }
+
+  // Place hunter in Pokke Village right at the Item Shop (10806, -610, 9418).
+  cpu.setU16(HUNTER + 0x29a, 0x8b);
+  cpu.setU32(HUNTER + 0x200, fbits(10806));
+  cpu.setU32(HUNTER + 0x204, fbits(-610));
+  cpu.setU32(HUNTER + 0x208, fbits(9418));
+  cpu.setU32(SKY_BUCKETS, 0);
+  for (let b = 0; b < 32; b++) cpu.setU32(BUCKETS + b * 4, 0);
+  cpu.call(townStub, [HUD]);
+  cpu.call(drawStub, [SCENE]);
+
+  // Execute Layer 2 (stars+moon) and Layer 5 head (fire_on) + tail (fire_off_and_halos).
+  const skyNode = cpu.u32(SKY_BUCKETS);
+  const head = cpu.u32(BUCKETS);
+  const tail = cpu.u32(BUCKETS + 31 * 4);
+  assert.ok(skyNode !== 0 && head !== 0 && tail !== 0);
+  cpu.setU32(LIST_GLOBAL, LIST);
+  cpu.call(cpu.u32(cpu.u32(skyNode) + 12), [skyNode]);
+  cpu.call(cpu.u32(cpu.u32(head) + 12), [head]);
+  cpu.call(cpu.u32(cpu.u32(tail) + 12), [tail]);
+  const end = cpu.u32(LIST_GLOBAL);
+  const cmds: number[] = [];
+  for (let p = LIST; p < end; p += 4) cmds.push(cpu.u32(p));
+  assert.ok(cmds.includes(0x1b000001), "should enable GE Light 3");
+  assert.ok(cmds.includes(0x1b000000), "should disable GE Light 3 after Layer 5");
+  assert.ok(cmds.includes(0x0403018c), "should emit GU_TRIANGLES for 396 star+moon vertices");
+  assert.ok(
+    cmds.includes(0x0403014a),
+    "should emit GU_TRIANGLES for 330 vertices: 6 halos and 5 ground pools",
+  );
+
+  // The ground mist: one sheet of 12 x 12 cells (864 indices), drawn at two heights.
+  assert.equal(cmds.filter((c) => c === 0x04030360).length, 2, "two sheets of ground mist");
+  assert.ok(cmds.includes(0x1200091c), "the mist is drawn with u8 indices");
+
+  // Now check Hunter's House (0x42): stars drawn in Layer 2, indoor candle/hearth Light 3 in Layer 5.
+  cpu.setU16(HUNTER + 0x29a, 0x42);
+  cpu.setU32(HUNTER + 0x200, fbits(1926));
+  cpu.setU32(HUNTER + 0x204, fbits(50));
+  cpu.setU32(HUNTER + 0x208, fbits(781));
+  cpu.setU32(SKY_BUCKETS, 0);
+  for (let b = 0; b < 32; b++) cpu.setU32(BUCKETS + b * 4, 0);
+  cpu.call(townStub, [HUD]);
+  cpu.call(drawStub, [SCENE]);
+  const houseSky = cpu.u32(SKY_BUCKETS);
+  const houseHead = cpu.u32(BUCKETS);
+  const houseTail = cpu.u32(BUCKETS + 31 * 4);
+  assert.ok(houseSky !== 0 && houseHead !== 0 && houseTail !== 0);
+  cpu.setU32(LIST_GLOBAL, LIST);
+  cpu.call(cpu.u32(cpu.u32(houseSky) + 12), [houseSky]);
+  cpu.call(cpu.u32(cpu.u32(houseHead) + 12), [houseHead]);
+  cpu.call(cpu.u32(cpu.u32(houseTail) + 12), [houseTail]);
+  const houseEnd = cpu.u32(LIST_GLOBAL);
+  const houseCmds: number[] = [];
+  for (let p = LIST; p < houseEnd; p += 4) houseCmds.push(cpu.u32(p));
+  assert.ok(houseCmds.includes(0x1b000001), "House should enable indoor candle/hearth Light 3");
+  assert.ok(houseCmds.includes(0x1b000000), "House should disable Light 3 after Layer 5");
+  assert.ok(houseCmds.includes(0x0403018c), "House should draw 3D starfield+moon through window");
+  assert.ok(!houseCmds.includes(0x04030360), "House should not draw the village's mist");
+  assert.ok(!houseCmds.includes(0x0403014a), "House should not draw outdoor village halos");
+});
+
+test("village-night.c takes the Farm, the Felyne Kitchen and the Gathering Hall into the night, and leaves other packs alone", () => {
+  const { cpu, blob, hooks } = setupRuntime();
+  const initPacStub = hooks.calls[2]!;
+  const rollFn = blob.symbols.get("rf_village_night_roll")!;
+  const load = (stage: number, shape?: Parameters<typeof makeSyntheticSt139Pac>[0]) => {
+    const sample = makeSyntheticSt139Pac(shape);
+    cpu.write(PAC_ADDR, sample.pac);
+    cpu.setU16(SAVE + SAVE_STAGE, stage);
+    cpu.call(initPacStub, [0, PAC_ADDR, 1]);
+    return sample;
+  };
+  // Roll until it is night.
+  for (let i = 0; i < 40; i++) {
+    cpu.setU32(SAVE, 4321 + i * 97);
+    cpu.call(rollFn, []);
+    const s = load(0x8b);
+    if (cpu.u8(PAC_ADDR + s.lgtOff + 2) === NIGHT_FOG_RED) break;
+  }
+  const pal = (s: { tmhOff: number }, image: number, entry: number) => [
+    ...cpu.bytes(PAC_ADDR + s.tmhOff + 16 + image * IMAGE_BYTES + PALETTE_AT + entry * 4, 3),
+  ];
+  const f32 = (at: number) => cpu.bytes(at, 4).readFloatLE(0);
+  const day = [240, 245, 245];
+
+  // The Farm (0x2e): outdoors, so fog, moonlight, and every texture graded; the fog ends further off.
+  const farm = load(0x2e, { staticMeshes: 9, dynamicMeshes: 73, textures: 44 });
+  assert.equal(cpu.u8(PAC_ADDR + farm.lgtOff + 2), NIGHT_FOG_RED);
+  assert.equal(f32(PAC_ADDR + farm.lgtOff + 0x0a), 26000);
+  assert.ok(pal(farm, 3, 15)[0]! < 120, "the Farm's ground textures are graded");
+  assert.ok(pal(farm, 1, 15)[2]! < 40, "the Farm's sky is near black");
+  assert.ok(pal(farm, 19, 15)[1]! < 60, "the Farm's far peaks are dark");
+  assert.deepEqual(pal(farm, 36, 15), [0, 0, 0], "the rainbow is gone");
+  assert.equal(
+    cpu.u8(PAC_ADDR + farm.tmhOff + 16 + 36 * IMAGE_BYTES + PALETTE_AT + 15 * 4 + 3),
+    0,
+    "and its alpha, which would draw it black",
+  );
+
+  // The Kitchen (0x0d): indoors, so only the view through the windows is graded.
+  const kitchen = load(0x0d, { staticMeshes: 7, dynamicMeshes: 47, textures: 49 });
+  assert.equal(cpu.u8(PAC_ADDR + kitchen.lgtOff + 2), NIGHT_FOG_RED);
+  assert.equal(f32(PAC_ADDR + kitchen.lgtOff + 0x0a), 100000, "the Kitchen's fog range stays");
+  assert.ok(
+    f32(PAC_ADDR + kitchen.lgtOff + 0x32) > f32(PAC_ADDR + kitchen.lgtOff + 0x3a),
+    "the Kitchen is lit by its fire: more red than blue",
+  );
+  assert.deepEqual(pal(kitchen, 5, 15), day, "food and furniture keep their colours");
+  assert.ok(pal(kitchen, 13, 15)[1]! < 60, "the mountains outside are dark");
+  assert.ok(pal(kitchen, 24, 15)[0]! < 120, "the trees outside are graded");
+
+  // The Gathering Hall (0x55): its fog and torchlight stay; the mountains past the doorway and the
+  // daylight go dark.
+  const hallPack = load(0x55, { staticMeshes: 4, dynamicMeshes: 9, textures: 29 });
+  assert.equal(cpu.u8(PAC_ADDR + hallPack.lgtOff + 2), 0xdd, "the Hall's fog stays");
+  assert.ok(f32(PAC_ADDR + hallPack.lgtOff + 0x7e) > 100000);
+  assert.ok(pal(hallPack, 1, 15)[1]! < 60, "the mountains past the Hall's doorway are dark");
+  assert.ok(pal(hallPack, 20, 15)[0]! < 120, "the snow outside is graded");
+  assert.deepEqual(pal(hallPack, 27, 15), [0, 0, 0], "the daylight shafts are gone");
+  assert.deepEqual(pal(hallPack, 5, 15), day, "the Hall's own textures stay");
+
+  // A pack that isn't the stage's shape, and a stage that has no night, are left as they were.
+  const odd = load(0x2e);
+  assert.equal(cpu.u8(PAC_ADDR + odd.lgtOff + 2), 0xdd);
+  const hall = load(0x55);
+  assert.equal(cpu.u8(PAC_ADDR + hall.lgtOff + 2), 0xdd);
+  assert.deepEqual(pal(hall, 3, 15), day);
+});
+
+// arcade_task's block on the EU disc, from its heap's address to the call after the load.
+const SCHOOL_WORDS = [
+  0x3c0209a1, 0x8c44b540, 0x2405000f, 0x3c020005, 0x0e2261a5, 0x34461500, 0x3c03089d, 0x8c64c434,
+  0x24050023, 0x00403021, 0x8c990000, 0x2407ffff, 0x00004021, 0x8f390034, 0x00004821, 0x0320f809,
+  0x240a0001, 0x8203008c, 0x24630001, 0x10000176, 0xa203008c, 0x3c02089d, 0x8c44c434, 0x8c990000,
+  0x8f390038, 0x0320f809, 0x00000000, 0x1440016e, 0x00000000, 0x8203008c, 0x24630001, 0x1000016a,
+  0xa203008c, 0x3c0208a6, 0x0e22065c, 0x8c442d8c,
+];
+
+test("village-night.c rolls the night owed after a training quest before grading the School's pictures", () => {
+  const { cpu, hooks } = setupRuntime();
+  const [, , initPacStub, allocStub, readyStub] = hooks.calls;
+  const pictures = makeMinimalTmh(5);
+  const seen = { night: false, day: false };
+  for (let i = 0; i < 60 && !(seen.night && seen.day); i++) {
+    cpu.setU32(SAVE, 9876 + i * 131);
+    cpu.call(hooks.stubs[0]!, [0]); // a quest frame: a roll is owed
+    cpu.call(allocStub!, [0, 0xf, 0x51500]);
+    cpu.write(SCHOOL_BUF, pictures);
+    cpu.call(readyStub!, [0]);
+    const graded = cpu.u8(SCHOOL_BUF + 16 + PALETTE_AT + 15 * 4) !== 240;
+    // The village outside is in the state the pictures were graded for: no second roll.
+    const village = makeSyntheticSt139Pac();
+    cpu.write(PAC_ADDR, village.pac);
+    cpu.setU16(SAVE + SAVE_STAGE, 0x8b);
+    cpu.call(initPacStub!, [0, PAC_ADDR, 1]);
+    assert.equal(cpu.u8(PAC_ADDR + village.lgtOff + 2) === NIGHT_FOG_RED, graded);
+    seen[graded ? "night" : "day"] = true;
+  }
+  assert.ok(seen.night && seen.day);
+});
+
+test("findSchoolPictures finds arcade_task's buffer and its first call with the pictures loaded", () => {
+  const found = findSchoolPictures(makeFakeLobbyTask(0x09a5f200, SCHOOL_WORDS, 0x618));
+  assert.notEqual(typeof found, "string");
+  if (typeof found === "string") return;
+  assert.deepEqual(found.alloc, { call: CALL_SCHOOL_ALLOC, target: SCHOOL_ALLOC_TARGET });
+  assert.deepEqual(found.ready, { call: CALL_SCHOOL_READY, target: SCHOOL_READY_TARGET });
+});
+
+test("findSchoolPictures refuses a block that isn't the load, or one whose calls aren't calls", () => {
+  assert.equal(typeof findSchoolPictures(makeFakeLobbyTask(0x09a5f200, [0, 0, 0, 0])), "string");
+  const noAlloc = SCHOOL_WORDS.map((w, i) => (i === 4 ? 0 : w));
+  assert.equal(typeof findSchoolPictures(makeFakeLobbyTask(0x09a5f200, noAlloc)), "string");
+  const noReady = SCHOOL_WORDS.map((w, i) => (i === 34 ? 0 : w));
+  assert.equal(typeof findSchoolPictures(makeFakeLobbyTask(0x09a5f200, noReady)), "string");
+  const twice = [...SCHOOL_WORDS, ...SCHOOL_WORDS];
+  assert.equal(typeof findSchoolPictures(makeFakeLobbyTask(0x09a5f200, twice)), "string");
+});
+
+test("village-night.c grades the Training School's pictures at night, once, and only those", () => {
+  const { cpu, blob, hooks } = setupRuntime();
+  const [, , initPacStub, allocStub, readyStub] = hooks.calls;
+  const rollFn = blob.symbols.get("rf_village_night_roll")!;
+  const pictures = makeMinimalTmh(5);
+  const colour = (image: number) => [
+    ...cpu.bytes(SCHOOL_BUF + 16 + image * IMAGE_BYTES + PALETTE_AT + 15 * 4, 3),
+  ];
+  const day = [240, 245, 245];
+  const seen = { night: false, day: false };
+  for (let i = 0; i < 60 && !(seen.night && seen.day); i++) {
+    cpu.setU32(SAVE, 4321 + i * 97);
+    cpu.call(rollFn, []);
+    const village = makeSyntheticSt139Pac();
+    cpu.write(PAC_ADDR, village.pac);
+    cpu.setU16(SAVE + SAVE_STAGE, 0x8b);
+    cpu.call(initPacStub!, [0, PAC_ADDR, 1]);
+    const night = cpu.u8(PAC_ADDR + village.lgtOff + 2) === NIGHT_FOG_RED;
+
+    // The game's own allocation is what arcade_task gets back.
+    assert.equal(cpu.call(allocStub!, [0, 0xf, 0x51500]), SCHOOL_BUF);
+    cpu.write(SCHOOL_BUF, pictures);
+    cpu.call(readyStub!, [0]);
+    if (!night) {
+      seen.day = true;
+      for (let image = 0; image < 5; image++) assert.deepEqual(colour(image), day);
+      continue;
+    }
+    seen.night = true;
+    const room = colour(0);
+    const front = colour(2);
+    assert.ok(room[0]! < 200 && front[0]! < room[0]!, "the front is darker than the rooms");
+    assert.deepEqual(colour(4), front, "the path is outdoors too");
+    // The call runs every frame of its step: the pictures aren't graded again.
+    cpu.call(readyStub!, [0]);
+    assert.deepEqual(colour(2), front);
+    // A buffer that doesn't hold the five pictures is left alone.
+    cpu.call(allocStub!, [0, 0xf, 0x51500]);
+    cpu.write(SCHOOL_BUF, makeMinimalTmh(4));
+    cpu.call(readyStub!, [0]);
+    assert.deepEqual(colour(2), day);
+  }
+  assert.ok(seen.night && seen.day);
+});
