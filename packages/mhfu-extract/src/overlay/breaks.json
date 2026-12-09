@@ -4,7 +4,7 @@
     "read by hand from the EU disc's code (vallode/mhfu-blacksmith#121). Keyed by species emID (the",
     "EBOOT species table maps subspecies to it); each entry: the capbreakindex break type, the body",
     "parts (hitbox capsule part numbers), and the flinch count of those parts that triggers it.",
-    "Optional: all_parts (every listed part must reach the count, else any), below_hp (fraction of",
+    "Optional: also_flinched (parts, besides `parts`, that must have flinched once: Khezu's head/back break needs its head flinched too), all_parts (every listed part must reach the count, else any), below_hp (fraction of",
     "max HP the monster must be under), damage (the part must have taken that damage: fire is",
     "part flag 4, set from attack flag 0x10, and the Ukanlos label confirms it; dragon is part",
     "flag 0x20, from attack flag 0x100, and MHFU elder dragon horns are dragon-only breaks; cut is",
@@ -16,7 +16,15 @@
   ],
   "species": {
     "6": [{ "break": 1, "parts": [6], "flinches": 2, "source": "em20.ovl 0x09D1B148" }],
-    "15": [{ "break": 1, "parts": [6], "flinches": 2, "source": "em15.ovl 0x09D1ADD0" }],
+    "15": [
+      {
+        "break": 1,
+        "parts": [6],
+        "flinches": 2,
+        "also_flinched": [0],
+        "source": "em15.ovl 0x09D1ADD0"
+      }
+    ],
     "20": [{ "break": 1, "parts": [6], "flinches": 2, "source": "em20.ovl 0x09D1B148" }],
     "40": [
       { "break": 1, "parts": [6], "flinches": 2, "source": "em40.ovl 0x09D1AA8C" },
