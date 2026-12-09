@@ -1,24 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
-import type { LoadedOverlay } from "../src/game/load.js";
 import { combineObjects, combineReport, prepareBoxCombine } from "../src/patches/combine.js";
 import {
   FIRST_CALL_SITE,
   MENU,
   MENU_ENTRIES,
   NO_SITE,
-  assembleHooks,
   type MenuSites,
 } from "../src/patches/game-hooks.js";
 import { jalTo } from "../src/patches/mips.js";
-import { Cpu } from "./mips-cpu.js";
+import { BUTTON, GAME_TASK, HUD, SAVE, bootBlob, overlayOf } from "./game.js";
 
-const BLOB = 0x09d65500;
-const HOOKS = 0x08901d38;
-const HUD = 0x09a04ba0;
-const SAVE = 0x09999c60;
 const POUCH = SAVE + 0x6aea6;
 const PRINTER = 0x08b10000;
 const OBJECT = 0x09c00000;
@@ -66,7 +58,7 @@ const SITES: MenuSites[] = [
     draw: { call: 0x0883f854, target: 0x0883fad4 },
   },
 ];
-const B = { right: 0x20, left: 0x80, up: 0x10, cross: 0x4000 };
+const B = BUTTON;
 const HERB = 0x0d;
 const MUSHROOM = 0x2a;
 const POTION = 0x5f;
@@ -75,14 +67,16 @@ const GARBAGE = 0x9b;
 const utf8 = (s: string) => Buffer.from(s, "latin1").toString("utf8");
 
 function pouch(o: { room?: number; each?: number } = {}) {
-  const blob = linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...combineObjects()], BLOB, EXTERNS);
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
-  const hooks = assembleHooks(HOOKS, BLOB, [], undefined, undefined, SITES, [
-    { call: CALL, target: EXTERNS.rf_combine },
-  ]);
-  cpu.load(HOOKS, hooks.code);
-  const arg = (k: number) => cpu.reg[4 + k]! >>> 0;
+  const g = bootBlob({
+    objects: combineObjects(),
+    externs: EXTERNS,
+    hooks: {
+      menus: SITES,
+      calls: [{ call: CALL, target: EXTERNS.rf_combine }],
+    },
+  });
+  const { cpu, arg } = g;
+  const hooks = g.hooks!;
   const stubs = hooks.menus[MENU.quest]!;
   cpu.setU32(EXTERNS.rf_save_object, SAVE);
   cpu.setU32(EXTERNS.rf_log_object, LOG);
@@ -154,7 +148,7 @@ function pouch(o: { room?: number; each?: number } = {}) {
   });
   cpu.native.set(EXTERNS.rf_print, () => (drawn.push(utf8(cpu.string(cpu.reg[8]! >>> 0))), 0));
   cpu.native.set(EXTERNS.rf_arrows, () => 0);
-  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  g.init(0, SAVE);
 
   return {
     cpu,
@@ -271,15 +265,16 @@ test("a new pair of ingredients starts again at one", () => {
 
 /** The Item Box's Combine, at "Combine?" with `held` of each item in the box. */
 function itemBox(o: { room?: number; each?: number; fullAfterGarbage?: boolean } = {}) {
-  const blob = linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...combineObjects()], BLOB, EXTERNS);
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
-  const hooks = assembleHooks(HOOKS, BLOB, [], undefined, undefined, SITES, [
-    { call: CALL, target: EXTERNS.rf_combine },
-    ...BOX_CALLS,
-  ]);
-  cpu.load(HOOKS, hooks.code);
-  const arg = (k: number) => cpu.reg[4 + k]! >>> 0;
+  const g = bootBlob({
+    objects: combineObjects(),
+    externs: EXTERNS,
+    hooks: {
+      menus: SITES,
+      calls: [{ call: CALL, target: EXTERNS.rf_combine }, ...BOX_CALLS],
+    },
+  });
+  const { cpu, arg } = g;
+  const hooks = g.hooks!;
   cpu.setU32(EXTERNS.rf_save_object, SAVE);
   cpu.setU32(EXTERNS.rf_log_object, HUD);
   cpu.setU32(EXTERNS.rf_printer, PRINTER);
@@ -344,7 +339,7 @@ function itemBox(o: { room?: number; each?: number; fullAfterGarbage?: boolean }
   });
   cpu.native.set(EXTERNS.rf_print, () => (drawn.push(utf8(cpu.string(cpu.reg[8]! >>> 0))), 0));
   cpu.native.set(EXTERNS.rf_arrows, () => 0);
-  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  g.init(0, SAVE);
   const [, combine, run, draw] = hooks.calls;
   return {
     cpu,
@@ -500,7 +495,7 @@ test("without the game's printer, neither window is drawn", () => {
 });
 
 /** lobby_task's words that prepareBoxCombine reads (EU's, at made-up addresses). */
-const LOBBY = 0x09a5f200;
+const LOBBY = GAME_TASK;
 const AT = {
   runCall: LOBBY + 0x100,
   drawCall: LOBBY + 0x200,
@@ -534,8 +529,7 @@ function lobby(without?: keyof typeof AT) {
     if (name === without) continue;
     LOBBY_WORDS[name].forEach((w, k) => buf.writeUInt32LE(w >>> 0, AT[name] - LOBBY + k * 4));
   }
-  const overlay = { index: 0, ovl: { reader: { buf }, loadBase: LOBBY } };
-  return { buf, overlay: overlay as unknown as LoadedOverlay };
+  return { buf, overlay: overlayOf(buf, LOBBY) };
 }
 
 test("Item Box: the finder's calls, in the blob's order, and the box's functions", () => {
@@ -579,7 +573,7 @@ test("Item Box: where it doesn't match, the pouch's goes in without it", () => {
     assert.ok(buf.equals(before), name);
     // The blob still links, and the report says what's missing.
     const externs = { ...EXTERNS, ...box.externs };
-    linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...combineObjects()], BLOB, externs);
+    bootBlob({ objects: combineObjects(), externs });
     const report = combineReport({ externs, calls: [], box });
     assert.match(report.summary!, /not at the Item Box/);
   }

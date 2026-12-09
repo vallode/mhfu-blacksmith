@@ -1,20 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
 import { damageObjects, MODE } from "../src/patches/damage.js";
-import { HOOK, assembleHooks } from "../src/patches/game-hooks.js";
+import { HOOK } from "../src/patches/game-hooks.js";
 import { lightSensitivityObjects } from "../src/patches/light-sensitivity.js";
 import { HUD_SIZES, ratioObjects } from "../src/patches/ratio.js";
-import { Cpu } from "./mips-cpu.js";
+import { GAME_TASK, HUD, HUNTER, bootBlob } from "./game.js";
+import { saved } from "./save-data.js";
 
-const BLOB = 0x09d65500;
-const HOOKS = 0x08901d38;
 const HUD_UPDATE = 0x0883f270;
 const GAUGES = 0x088405e4;
 const STATUS_BUILDUP = 0x09c44f08;
-const HUD = 0x09a04ba0;
-const HUNTER = 0x090b3440;
 const OTHER_HUNTER = 0x090b8000;
 const MONSTER = 0x090bd2e0;
 const ATTACK = 0x090c0000;
@@ -23,7 +18,7 @@ const ZONE = 0x090c2000;
 const PRINTER = 0x08b10000;
 const CAMERA = 0x08b20000;
 const EXTERNS = {
-  rf_game_task: 0x09a5f200,
+  rf_game_task: GAME_TASK,
   rf_printer: 0x08a631a8,
   rf_print: 0x088920a8,
   rf_camera: 0x089cbbe4,
@@ -60,39 +55,40 @@ const PIN_SITE = 8;
  * With a HUD `size`, the hook runs inside the panel's call, and what's printed is as the call leaves it queued.
  */
 function quest(mode: number, light = 0, size?: number) {
-  const objects = [...decodeObjects(RUNTIME_OBJECTS), ...damageObjects()];
+  const objects = [...damageObjects()];
   if (light) objects.push(...lightSensitivityObjects());
   if (size !== undefined) objects.push(...ratioObjects());
-  const blob = linkBlob(objects, BLOB, {
-    ...EXTERNS,
-    ...(size !== undefined && {
-      rf_ratio_sound: 0x08884f74,
-      rf_ratio_pins: PIN_SITE,
-      rf_ratio_edges: 2,
-      rf_minimap_size: 1,
-      rf_hud_size: size + 1,
-    }),
-    rf_damage_mode: mode,
-    ...(light && { rf_light_sensitivity: light }),
+  const g = bootBlob({
+    objects,
+    externs: {
+      ...EXTERNS,
+      ...(size !== undefined && {
+        rf_ratio_sound: 0x08884f74,
+        rf_ratio_pins: PIN_SITE,
+        rf_ratio_edges: 2,
+        rf_minimap_size: 1,
+        rf_hud_size: size + 1,
+      }),
+      rf_damage_mode: mode,
+      ...(light && { rf_light_sensitivity: light }),
+    },
+    hooks: {
+      originals: [
+        { hook: HOOK.questFrame, target: HUD_UPDATE },
+        { hook: HOOK.hud, target: GAUGES },
+      ],
+      hit: STATUS_BUILDUP,
+    },
+    stubs: new Map([
+      [HUD_UPDATE, 0x1234],
+      [GAUGES, 0x5678],
+    ]),
   });
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
-  const hooks = assembleHooks(
-    HOOKS,
-    BLOB,
-    [
-      { hook: HOOK.questFrame, target: HUD_UPDATE },
-      { hook: HOOK.hud, target: GAUGES },
-    ],
-    undefined,
-    STATUS_BUILDUP,
-  );
-  cpu.load(HOOKS, hooks.code);
+  const { cpu } = g;
+  const hooks = g.hooks!;
 
   const arg = (k: number) => cpu.reg[4 + k]! >>> 0;
   const float = (at: number) => cpu.bytes(at, 4).readFloatLE();
-  cpu.native.set(HUD_UPDATE, () => 0x1234);
-  cpu.native.set(GAUGES, () => 0x5678);
   cpu.native.set(STATUS_BUILDUP, () => {
     assert.deepEqual([arg(0), arg(1)], [MONSTER, ATTACK], "the call keeps its arguments");
     return 0x77;
@@ -196,7 +192,7 @@ function quest(mode: number, light = 0, size?: number) {
       cpu.setU8(PRINTER + 0x134, 0);
       cpu.setU32(PRINTER + 0x140, TEXTS);
       cpu.load(PANEL, [HUD, 0, 0, 0, 0, 0, PIN_SITE, hooks.stubs[1]!, 0]);
-      cpu.call(blob.symbols.get("rf_hook8")!, [PANEL]);
+      g.hook(8, PANEL);
       assert.equal(cpu.u32(PANEL + 32), 1, "the blob made the call");
       prints.forEach((p, k) => {
         const at = TEXTS + k * 12;
@@ -218,7 +214,7 @@ function quest(mode: number, light = 0, size?: number) {
       ...prints.filter(spark),
     ].map((p) => ({ ...p }));
   };
-  cpu.call(blob.symbols.get("rf_init")!, [0, 0x09999c60, BLOB]);
+  g.init();
   frame();
   /** With ratio.c: camera.c's factor on the aspect, as it passes it. */
   const ratio = (factor: number) => {
@@ -371,11 +367,11 @@ test("a weak point's number shakes as it lands; others don't", () => {
 
 test("the mode chosen in game, kept in Whetstone's save data, wins over the disc's", () => {
   const q = quest(MODE.split);
-  const saved = 0x09999c60 + 0x666e0 + 13; // struct rf_save_data's damage_numbers
-  q.cpu.setU8(saved, 1); // off
+  const setting = saved("damage_numbers"); // struct rf_save_data's damage_numbers
+  q.cpu.setU8(setting, 1); // off
   q.hit(50, { element: 12.7, flags: 0x10 });
   assert.deepEqual(q.frame(), [], "off: nothing shows");
-  q.cpu.setU8(saved, 2); // total
+  q.cpu.setU8(setting, 2); // total
   q.hit(50, { element: 12.7, flags: 0x10 });
   assert.equal(q.frame().length, 1, "total: one number, element and all");
 });

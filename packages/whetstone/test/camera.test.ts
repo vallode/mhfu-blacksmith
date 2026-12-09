@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { linkBlob } from "../src/blob/link.js";
-import { HOOK, assembleHooks } from "../src/patches/game-hooks.js";
+import { HOOK } from "../src/patches/game-hooks.js";
 import {
   ASPECT_WORD,
   DISTANCE_SCALES,
@@ -17,9 +15,10 @@ import {
   projectionWords,
 } from "../src/patches/camera.js";
 import { READ_WORD, READ_WORDS } from "../src/patches/target-camera.js";
+import { HUNTER, SAVE, VADDR, bootBlob, elfWith as elf } from "./game.js";
 import { Cpu } from "./mips-cpu.js";
+import { saved } from "./save-data.js";
 
-const VADDR = 0x08804000;
 const CODE = 0x100;
 /** EU's projection update and the perspective builder it calls. */
 const UPDATE = 0x08815348;
@@ -44,19 +43,8 @@ const float = (word: number) => {
   return b.readFloatLE(0);
 };
 
-function elfWith(at: number, words: number[]): Buffer {
-  const size = 0x20000;
-  const elf = Buffer.alloc(CODE + size);
-  elf.writeUInt32LE(0x464c457f, 0);
-  elf.writeUInt32LE(0x34, 0x1c);
-  elf.writeUInt16LE(1, 0x2c);
-  elf.writeUInt32LE(1, 0x34);
-  elf.writeUInt32LE(CODE, 0x38);
-  elf.writeUInt32LE(VADDR, 0x3c);
-  elf.writeUInt32LE(size, 0x44);
-  words.forEach((w, k) => elf.writeUInt32LE(w >>> 0, CODE + at - VADDR + k * 4));
-  return elf;
-}
+const elfWith = (at: number, words: number[]) =>
+  elf([[at, words]], { offset: CODE, size: 0x20000 });
 
 const codeAt = (elf: Buffer, at: number, n: number) =>
   Array.from({ length: n }, (_, k) => elf.readUInt32LE(CODE + at - VADDR + k * 4));
@@ -150,19 +138,16 @@ test("the projection update is found by its code, not its address", () => {
 
 // --- The blob ---
 
-const BLOB = 0x09d65500;
-const HOOKS = 0x08901d38;
 const PAD_READ = 0x08868f50;
-const SAVE = 0x09999c60;
 /** `struct rf_save_data`'s camera_fov and camera_distance (`blob/rf.h`): the menu's choice + 1. */
-const SAVED_FOV = SAVE + 0x666e0 + 16;
-const SAVED_DISTANCE = SAVED_FOV + 1;
+const SAVED_FOV = saved("camera_fov");
+const SAVED_DISTANCE = saved("camera_distance");
 /** camera_aspect, past the presets and the photo and target settings. */
-const SAVED_ASPECT = SAVE + 0x666e0 + 191;
+const SAVED_ASPECT = saved("camera_aspect");
 /** camera_tilt, camera_pitched and camera_pitch (sine × 32000, s16). */
-const SAVED_TILT = SAVED_FOV + 3;
-const SAVED_PITCHED = SAVED_FOV + 4;
-const SAVED_PITCH = SAVED_FOV + 6;
+const SAVED_TILT = saved("camera_tilt");
+const SAVED_PITCHED = saved("camera_pitched");
+const SAVED_PITCH = saved("camera_pitch");
 /** The renderer's tilt step (0 the highest, preset 4, to 4); the pad hook's SceCtrlData. */
 const LEVEL = RENDERER + 0x14;
 const CTRL = 0x09fff000;
@@ -206,15 +191,13 @@ function game(
     rf_pad: PAD_GLOBAL,
     sceKernelGetSystemTimeLow: TIME,
   };
-  const runtime = RUNTIME_OBJECTS.map((o) => ({
-    name: o.name,
-    data: Buffer.from(o.base64, "base64"),
-  }));
-  const blob = linkBlob([...runtime, ...cameraObjects()], BLOB, externs);
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
-  const hooks = assembleHooks(HOOKS, BLOB, [{ hook: HOOK.pad, target: PAD_READ }]);
-  cpu.load(HOOKS, hooks.code);
+  const g = bootBlob({
+    objects: cameraObjects(),
+    externs,
+    hooks: { originals: [{ hook: HOOK.pad, target: PAD_READ }] },
+  });
+  const { cpu } = g;
+  const hooks = g.hooks!;
   cpu.native.set(PAD_READ, () => 0);
   const clock = { now: 0x10000000, step: FRAME_US };
   cpu.native.set(TIME, () => (clock.now = (clock.now + clock.step) >>> 0));
@@ -241,7 +224,7 @@ function game(
       const at = BLOCK + 0x20 + k * 0x20;
       return [1, 2, 4].map((i) => float(cpu.u32(at + i * 4)));
     });
-  const init = () => cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  const init = () => g.init(0, SAVE);
   const frame = (buttons = 0) => {
     cpu.setU32(CTRL + 4, buttons);
     cpu.call(hooks.stubs[0]!, [CTRL]);
@@ -364,7 +347,6 @@ test("the field of view follows the save's choice, and the projection is rebuilt
 });
 
 /** The hunter the renderer follows (`+0xA84`, EU's seen in savestates), and its stage (`+0x29A`). */
-const HUNTER = 0x090b3440;
 const STAGE = HUNTER + 0x29a;
 const HOUSE = 0x42;
 
@@ -630,7 +612,7 @@ test("the save's copy brings back every preset of a tilted block, and only that 
   // A copy of another block: preset 1 as kept, the EBOOT's others.
   const h = game(0, 2, FOV, smooth);
   h.frame();
-  h.cpu.setU32(SAVE + 0x666e0 + 24, BLOCK + 0x1000);
+  h.cpu.setU32(saved("camera_block"), BLOCK + 0x1000);
   h.init();
   h.frame();
   h.cpu.setU8(SAVED_TILT, 1);

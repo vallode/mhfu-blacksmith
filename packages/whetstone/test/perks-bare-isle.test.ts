@@ -1,16 +1,12 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
 import { PERKS_OFF } from "./perks-externs.js";
-import { FIRST_CALL_SITE, assembleHooks } from "../src/patches/game-hooks.js";
+import { FIRST_CALL_SITE } from "../src/patches/game-hooks.js";
 import { perksObjects } from "../src/patches/perks.js";
-import { Cpu } from "./mips-cpu.js";
+import { bootBlob } from "./game.js";
+import { saved } from "./save-data.js";
 
-const BLOB = 0x09d65500;
-const HOOKS = 0x08901d38;
-const SAVE = 0x09999c60;
 const HUNTER = 0x09b30000;
 /** The game's checks (src/patches/perks-bare-isle.ts on the EU disc). */
 const HAS_SKILL = 0x088d6a1c;
@@ -45,7 +41,7 @@ const EXTERNS = {
   rf_roll: ROLL,
 };
 /** `struct rf_save_data`'s perks (`blob/rf.h`): a bit per perk owned. */
-const PERKS = SAVE + 0x666e0 + 0x7c4;
+const PERKS = saved("perks");
 /** The tree's perks by name (`blob/perks-chart.h`). */
 const NAMES = [
   ...readFileSync(new URL("../blob/perks-chart.h", import.meta.url), "utf8").matchAll(
@@ -59,7 +55,6 @@ const at = (name: string) => {
 };
 
 function bareIsle() {
-  const blob = linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...perksObjects()], BLOB, EXTERNS);
   const calls = [
     ...Array.from({ length: SKILL_CALLS }, (_, k) => ({
       call: 0x09000000 + k * 4,
@@ -67,10 +62,9 @@ function bareIsle() {
     })),
     ...Array.from({ length: ROLL_CALLS }, (_, k) => ({ call: 0x09000100 + k * 4, target: ROLL })),
   ];
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
-  const hooks = assembleHooks(HOOKS, BLOB, [], undefined, undefined, [], calls);
-  cpu.load(HOOKS, hooks.code);
+  const g = bootBlob({ objects: perksObjects(), externs: EXTERNS, hooks: { calls } });
+  const { cpu } = g;
+  const hooks = g.hooks!;
   const arg = (k: number) => cpu.reg[k]! >>> 0;
 
   let gameSkill = 0;
@@ -89,7 +83,7 @@ function bareIsle() {
     return 0;
   });
 
-  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  g.init();
   const own = (...names: string[]) => {
     for (const n of names) {
       const k = at(n);

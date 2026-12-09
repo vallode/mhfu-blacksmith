@@ -1,31 +1,20 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
 import { damageObjects } from "../src/patches/damage.js";
-import {
-  HOOK,
-  MENU,
-  MENU_ENTRIES,
-  assembleHooks,
-  type MenuSites,
-} from "../src/patches/game-hooks.js";
+import { HOOK, MENU, MENU_ENTRIES, type MenuSites } from "../src/patches/game-hooks.js";
 import { menuObjects, menuVersion } from "../src/patches/menu.js";
 import { WHETSTONE_VERSION } from "../src/version.js";
 import { monsterHpObjects } from "../src/patches/monster-hp.js";
 import { R } from "../src/patches/mips.js";
-import { Cpu } from "./mips-cpu.js";
+import { BUTTON, HUD, bootBlob } from "./game.js";
+import { saved } from "./save-data.js";
 
-const BLOB = 0x09d65500;
-const HOOKS = 0x08901d38;
 const HUD_UPDATE = 0x0883f270;
 const GAUGES = 0x088405e4;
 const STATUS_BUILDUP = 0x09c44f08;
-const HUD = 0x09a04ba0;
 const PRINTER = 0x08b10000;
-const SAVE = 0x09999c60;
 /** `struct rf_save_data`'s damage_numbers (`blob/rf.h`). */
-const SAVED_MODE = SAVE + 0x666e0 + 13;
+const SAVED_MODE = saved("damage_numbers");
 const MESSAGE = 0x09b00000;
 const COLOURS = 0x09ff0020;
 const S2 = 18;
@@ -82,42 +71,33 @@ const FIELDS = [
   { open: 0x52d, state: 0x57c, cursor: 0x57d },
   { open: 0x111d, state: 0x1118, cursor: 0x111c },
 ];
-const B = {
-  right: 0x20,
-  left: 0x80,
-  up: 0x10,
-  down: 0x40,
-  l: 0x100,
-  r: 0x200,
-  cross: 0x4000,
-  circle: 0x2000,
-  start: 0x8,
-};
+const B = BUTTON;
 
 /** The blob (with damage numbers, unless `bare`, and monster health), the hooks and a HUD in a CPU, for `menu`. */
 function game(menu: number, o: { bare?: boolean; loaded?: boolean; hp?: boolean } = {}) {
   const sites = SITES[menu]!;
   const fields = FIELDS[menu]!;
-  const objects = [...decodeObjects(RUNTIME_OBJECTS), ...menuObjects()];
+  const objects = [...menuObjects()];
   if (!o.bare) objects.push(...damageObjects());
   if (o.hp) objects.push(...monsterHpObjects());
-  const blob = linkBlob(objects, BLOB, EXTERNS, Infinity, { rf_version: menuVersion() });
-  const cpu = new Cpu();
-  if (o.loaded !== false) cpu.write(BLOB, blob.image);
-  const hooks = assembleHooks(
-    HOOKS,
-    BLOB,
-    [
-      { hook: HOOK.questFrame, target: HUD_UPDATE },
-      { hook: HOOK.hud, target: GAUGES },
-    ],
-    undefined,
-    STATUS_BUILDUP,
-    SITES,
-  );
-  cpu.load(HOOKS, hooks.code);
+  const g = bootBlob({
+    objects,
+    externs: EXTERNS,
+    data: { rf_version: menuVersion() },
+    load: o.loaded,
+    hooks: {
+      originals: [
+        { hook: HOOK.questFrame, target: HUD_UPDATE },
+        { hook: HOOK.hud, target: GAUGES },
+      ],
+      questLoader: STATUS_BUILDUP,
+      menus: SITES,
+    },
+    stubs: [HUD_UPDATE, GAUGES],
+  });
+  const { cpu, arg } = g;
+  const hooks = g.hooks!;
   const stubs = hooks.menus[menu]!;
-  const arg = (k: number) => cpu.reg[4 + k]! >>> 0;
   const calls: { fn: string; args: number[] }[] = [];
   cpu.native.set(HUD_UPDATE, () => 0);
   cpu.native.set(GAUGES, () => 0);
@@ -179,7 +159,7 @@ function game(menu: number, o: { bare?: boolean; loaded?: boolean; hp?: boolean 
   cpu.setU8(PRINTER + 0x12f, 3);
   cpu.setU8(HUD + 0x534, 10);
   cpu.setU32(HUD + 0x1230, 90000);
-  if (o.loaded !== false) cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  if (o.loaded !== false) g.init();
 
   /** The list draw's label call for row `entry`, with its colour byte greyed. */
   const label = (entry: number) => {
@@ -224,7 +204,8 @@ function game(menu: number, o: { bare?: boolean; loaded?: boolean; hp?: boolean 
       windows,
       rows,
       arrows,
-      blob,
+      blob: g.blob,
+      init: () => g.init(),
       drawMore,
     },
     entry: sites.entry,
@@ -339,7 +320,7 @@ both("changing damage numbers keeps the choice in the save and is used at once",
   g.run(g.entry, B.left);
   assert.equal(g.cpu.u8(SAVED_MODE), 3, "left goes back round");
   // Loaded again (another save load): the choice holds over the disc's.
-  g.cpu.call(g.blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  g.init();
   g.select(g.entry);
   g.run(g.entry, 0);
   assert.ok(g.prints.includes("SPLIT"));
@@ -360,7 +341,7 @@ both("each feature's setting is a row; up and down move the arrows and the help"
   );
   assert.ok(g.prints.includes("OFF"), "the disc's monster health");
   g.run(g.entry, B.right);
-  assert.equal(g.cpu.u8(SAVE + 0x666e0 + 14), 2, "on the map, kept as its choice + 1");
+  assert.equal(g.cpu.u8(saved("monster_hp")), 2, "on the map, kept as its choice + 1");
   assert.equal(g.cpu.u8(SAVED_MODE), 0, "damage numbers untouched");
   assert.ok(g.prints.includes("ON MAP"));
   g.run(g.entry, B.down);

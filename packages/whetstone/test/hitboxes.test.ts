@@ -1,17 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { linkBlob } from "../src/blob/link.js";
-import { HOOK, assembleHooks } from "../src/patches/game-hooks.js";
+import { HOOK } from "../src/patches/game-hooks.js";
 import { hitboxObjects } from "../src/patches/hitboxes.js";
-import { Cpu } from "./mips-cpu.js";
+import { GAME_TASK, HUD, HUNTER, bootBlob } from "./game.js";
+import { saved } from "./save-data.js";
 
-const BLOB = 0x09d65500;
-const HOOKS = 0x08901d38;
 const HUD_UPDATE = 0x0883f270;
 const GAUGES = 0x088405e4;
-const HUD = 0x09a04ba0;
-const HUNTER = 0x090b3440;
 const MANAGER = 0x09c10f20;
 const POOL = 0x09c12730;
 const RENDERER = 0x09998d30;
@@ -20,7 +15,7 @@ const JOINTS = 0x090be620;
 const ATTACK = 0x09c128a0;
 const SHAPES = 0x09bff7a0;
 const EXTERNS = {
-  rf_game_task: 0x09a5f200,
+  rf_game_task: GAME_TASK,
   rf_monsters: 0x09c121b0,
   rf_attacks: 0x09c18fd0,
   rf_camera: 0x089cbbe4,
@@ -29,9 +24,6 @@ const EXTERNS = {
 };
 const AREA = 3;
 const SLOT = 2;
-
-const runtime = () =>
-  RUNTIME_OBJECTS.map((o) => ({ name: o.name, data: Buffer.from(o.base64, "base64") }));
 
 /** A strip of the translucent fill: x, y, w, h. */
 type Strip = [number, number, number, number];
@@ -43,16 +35,22 @@ type Strip = [number, number, number, number];
  * fill records what it draws.
  */
 function quest() {
-  const blob = linkBlob([...runtime(), ...hitboxObjects()], BLOB, EXTERNS);
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
-  const hooks = assembleHooks(HOOKS, BLOB, [
-    { hook: HOOK.questFrame, target: HUD_UPDATE },
-    { hook: HOOK.hud, target: GAUGES },
-  ]);
-  cpu.load(HOOKS, hooks.code);
-  cpu.native.set(HUD_UPDATE, () => 0);
-  cpu.native.set(GAUGES, () => 0x5678);
+  const g = bootBlob({
+    objects: hitboxObjects(),
+    externs: EXTERNS,
+    hooks: {
+      originals: [
+        { hook: HOOK.questFrame, target: HUD_UPDATE },
+        { hook: HOOK.hud, target: GAUGES },
+      ],
+    },
+    stubs: new Map([
+      [HUD_UPDATE, 0],
+      [GAUGES, 0x5678],
+    ]),
+  });
+  const { cpu } = g;
+  const hooks = g.hooks!;
   const strips: Strip[] = [];
   const reg = (k: number) => cpu.reg[k]! >>> 0;
   cpu.native.set(EXTERNS.rf_fill, () => {
@@ -109,7 +107,7 @@ function quest() {
     assert.equal(cpu.call(hooks.stubs[1]!, [HUD]), 0x5678, "the gauges' result is passed back");
     return strips.map((l) => [...l] as Strip);
   };
-  cpu.call(blob.symbols.get("rf_init")!, [0, 0x09999c60, BLOB]);
+  g.init();
   return { cpu, frame, shapes, floats };
 }
 
@@ -230,10 +228,10 @@ test("off in the START menu's setting draws nothing, and on again draws", () => 
   const q = quest();
   q.shapes([{ joint: 3, type: 0, radius: 100, start: [0, 0, 0] }]);
   // `struct rf_save_data`'s hitboxes (`blob/rf.h`): the menu's choice + 1.
-  const saved = 0x09999c60 + 0x666e0 + 15;
-  q.cpu.setU8(saved, 1);
+  const setting = saved("hitboxes");
+  q.cpu.setU8(setting, 1);
   assert.deepEqual(q.frame(), []);
-  q.cpu.setU8(saved, 2);
+  q.cpu.setU8(setting, 2);
   assert.ok(q.frame().length > 0);
 });
 

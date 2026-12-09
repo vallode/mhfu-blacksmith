@@ -1,21 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
-import { PERKS_OFF } from "./perks-externs.js";
-import { FIRST_CALL_SITE, HOOK, assembleHooks } from "../src/patches/game-hooks.js";
+import { FIRST_CALL_SITE, HOOK } from "../src/patches/game-hooks.js";
 import { perksObjects } from "../src/patches/perks.js";
-import { Cpu } from "./mips-cpu.js";
+import { SAVE, bootBlob } from "./game.js";
+import { PERKS_OFF } from "./perks-externs.js";
+import { saved } from "./save-data.js";
 
-const BLOB = 0x09d65500;
-const HOOKS = 0x08901d38;
-const SAVE = 0x09999c60;
-const PERKS = SAVE + 0x666e0 + 0x7c4;
+const PERKS = saved("perks");
 /** `struct rf_save_data` (`blob/rf.h`): the Felyne island's fields. */
-const FELYNE_MOVED = SAVE + 0x666e0 + 0x805;
-const FELYNE_CARRIED = SAVE + 0x666e0 + 0x806;
-const GATE_MEALS = SAVE + 0x666e0 + 0x808;
-const FELYNE_PERKS = SAVE + 0x666e0 + 0x80c;
+const FELYNE_MOVED = saved("felyne_moved");
+const FELYNE_CARRIED = saved("felyne_carried");
+const GATE_MEALS = saved("gate_meals");
+const FELYNE_PERKS = saved("felyne_perks");
 /** The save's own fields: the chefs, the comrades and the meal eaten. */
 const SAVE_CHEFS = SAVE + 0x696fc;
 const SAVE_COMRADES = SAVE + 0x69bec;
@@ -116,10 +112,9 @@ function felyne({ found = true } = {}) {
     rf_kitchen_gifts_disc: Buffer.alloc(12 * 64),
     rf_kitchen_meals_disc: Buffer.alloc(5 * 28 * 6),
   };
-  const blob = linkBlob(
-    [...decodeObjects(RUNTIME_OBJECTS), ...perksObjects()],
-    BLOB,
-    {
+  const g = bootBlob({
+    objects: perksObjects(),
+    externs: {
       ...PERKS_OFF,
       rf_perks_site: 0xffff,
       rf_perks_felyne_site: FIRST_CALL_SITE,
@@ -152,21 +147,14 @@ function felyne({ found = true } = {}) {
       rf_reward_confirm: 0x4000,
       rf_perks_board: 1,
     },
-    undefined,
     data,
-  );
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
-  const hooks = assembleHooks(
-    HOOKS,
-    BLOB,
-    [{ hook: HOOK.pad, target: PAD_READ }],
-    undefined,
-    undefined,
-    [],
-    CALLS,
-  );
-  cpu.load(HOOKS, hooks.code);
+    hooks: {
+      originals: [{ hook: HOOK.pad, target: PAD_READ }],
+      calls: CALLS,
+    },
+  });
+  const { cpu } = g;
+  const hooks = g.hooks!;
   const arg = (k: number) => cpu.reg[k]! >>> 0;
 
   let rand = 0x1234;
@@ -239,7 +227,7 @@ function felyne({ found = true } = {}) {
   });
   cpu.native.set(PAD_READ, () => 1);
 
-  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  g.init();
   /**
    * Owns the island's perks by their bit in felyne_perks. felyne_moved is set
    * first, so the old places' move doesn't run.
@@ -314,10 +302,10 @@ function felyne({ found = true } = {}) {
     levelUps: () => levelUps,
     unlocks: () => unlocks,
     disc: {
-      rob: blob.symbols.get("rf_felyne_rob_disc")!,
-      pantry: blob.symbols.get("rf_kitchen_pantry_disc")!,
-      gifts: blob.symbols.get("rf_kitchen_gifts_disc")!,
-      meals: blob.symbols.get("rf_kitchen_meals_disc")!,
+      rob: g.symbol("rf_felyne_rob_disc"),
+      pantry: g.symbol("rf_kitchen_pantry_disc"),
+      gifts: g.symbol("rf_kitchen_gifts_disc"),
+      meals: g.symbol("rf_kitchen_meals_disc"),
     },
     felynePerks: () => cpu.u32(FELYNE_PERKS),
     moved: () => cpu.u8(FELYNE_MOVED),

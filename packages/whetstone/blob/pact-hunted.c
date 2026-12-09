@@ -1,0 +1,225 @@
+/*
+ * The monsters (included by pact.c): Hunted and Unseen, Break, Capture or
+ * nothing, and the pact's share of the monster boosts.
+ */
+static int captured(u8 *m) {
+  if (!rf_quest || !rf_spawn_record) return 0;
+  u8 *q = *rf_quest;
+  if (!q) return 0;
+  u8 *record = ((u8 * (*)(u8 *, u8 *)) rf_spawn_record)(q, m);
+  return record && (*(s16 *)(record + SPAWN_STATE) & CAPTURED);
+}
+
+/*
+ * Hunted: the monster always knows where the hunter is. It's kept aware and
+ * engaged, as the game leaves one that has seen them; in another area, its
+ * area time is run out so it leaves, and where its script then names an area
+ * to walk to (route mode 3) the hunter's is named (elite.c's chase); once
+ * with them, its area time is held up so it stays. The game's calls to move
+ * on (MOVE_CALL) are held off all the while, or a monster in an area its
+ * species doesn't fight in (Bulldrome, out of its three), or limping, walks
+ * off as soon as it arrives, is sent back, and walks off again. Base Camp is
+ * safe: no monster is sent there. One that hasn't got to them in
+ * HUNT_GIVE_UP frames (an area its species can't enter) is left to itself
+ * until they move. Returns 0 where the calls to move on are to be given
+ * back.
+ */
+static int pursue(u8 *m, u32 slot) {
+  if (slot >= HUNT_SLOTS) return 0;
+  /* A new monster in the slot starts afresh, not with the last one's time apart. */
+  if (rf_monster_is_new(slot)) {
+    sought[slot] = 0xffff;
+    apart[slot] = 0;
+  }
+  u8 *h = *(u8 **)(quest_seen + HUD_HUNTER);
+  if (!rf_in_ram_words(h) || *(s16 *)(m + UNIT_HP) <= 0 || rf_monster_is_siege(m) || captured(m)) return 0;
+  const u16 goal = *(u16 *)(h + UNIT_AREA);
+  /* The hunter between areas: as it was, held or not, until they're in the next. */
+  if (goal >= MAX_AREA) return 1;
+  u16 camp;
+  if (!map_areas(&camp) || goal == camp) return 0;
+  if (sought[slot] != goal || *(u16 *)(m + UNIT_AREA) == goal) {
+    sought[slot] = goal;
+    apart[slot] = 0;
+  }
+  if (apart[slot] >= HUNT_GIVE_UP) return 0;
+  m[MOVE_CALL] = 0;
+  m[MOVE_REASON] = 0;
+  m[MOVE_PRIORITY] = MOVE_HELD;
+  if (*(u16 *)(m + UNIT_AREA) != goal) apart[slot]++;
+  const u32 hi = *(u16 *)(h + HUNTER_INDEX) & (MAX_HUNTERS - 1);
+  const u8 *chunk = rf_em_chunks + m[UNIT_TYPE] * EM_CHUNK_BYTES;
+  if (m[MONSTER_AWARE] != 1) {
+    *(s16 *)(m + AWARE_TIMER) = *(const s16 *)(chunk + CHUNK_AWARE);
+    m[MONSTER_AWARE] = 1;
+    m[MONSTER_RESUME_FLAGS] &= 0xc0;
+  }
+  m[MONSTER_ENGAGED] |= (u8)(1u << hi);
+  *(s16 *)(m + MONSTER_ENGAGE_TIMER + hi * 2) = *(const s16 *)(chunk + EM_CHUNK_ENGAGE);
+  s16 *stay = (s16 *)(m + MONSTER_AREA_TIMER);
+  if (*(u16 *)(m + UNIT_AREA) == goal) {
+    if (*stay < HUNT_STAY) *stay = HUNT_STAY;
+    rf_monster_to_floor(m, h);
+    return 1;
+  }
+  if (*stay > 0) *stay = 0;
+  const u16 mode = *(u16 *)(m + MONSTER_ROUTE_MODE);
+  const u8 group = m[UNIT_ACTION_GROUP];
+  /* Only on the way: moves with a speed of their own (attacks, flinches) keep it. */
+  if ((mode == MODE_STEP || mode == MODE_AREA) && (group == 1 || group == 2) &&
+      m[MONSTER_SPEED_BONUS] < HUNT_SPEED) {
+    m[MONSTER_SPEED_BONUS] = HUNT_SPEED;
+  }
+  if (mode == MODE_AREA && *(u16 *)(m + MONSTER_ROUTE_AREA) != goal) {
+    *(u16 *)(m + MONSTER_ROUTE_AREA) = goal;
+    *(u16 *)(m + MONSTER_ROUTE_AREA2) = goal;
+    *(u16 *)(m + MONSTER_DEST_AREA) = goal;
+    *(u16 *)(m + MONSTER_ROUTE_GOAL) = 0xffff;
+  }
+  return 1;
+}
+
+/* The calls to move on given back to the game (its own never reach MOVE_HELD). */
+static void let_go(u8 *m) {
+  if (m[MOVE_PRIORITY] == MOVE_HELD) m[MOVE_PRIORITY] = 0;
+}
+
+/* Hunted, each frame: after the hunter, or the calls to move on given back. */
+static void hunt(u8 *m, u32 slot) {
+  if (!pursue(m, slot)) let_go(m);
+}
+
+/*
+ * Frenzied: the rage meter fills sooner and the rage lasts longer, as an
+ * elite's does (elite.c): the species' threshold (from its game_task entry)
+ * is cut once, where the monster still holds the original, and the frames
+ * of rage left are stretched when it starts.
+ */
+static void frenzy(u8 *m, u32 slot) {
+  if (slot >= 32 || *(s16 *)(m + UNIT_HP) <= 0) return;
+  if (rf_monster_is_new(slot)) frenzy_seen &= ~BIT(slot);
+  const u8 *rage = *(const u8 *const *)(rf_em_chunks + m[UNIT_TYPE] * EM_CHUNK_BYTES + EM_CHUNK_RAGE);
+  if (!rage) return;
+  /*
+   * Only ever lower it, from a value at most the species': an elite's cut
+   * (elite.c) may have come first, and the lower of the two stands.
+   */
+  const s16 needed = *(const s16 *)rage;
+  const s16 now = *(s16 *)(m + MONSTER_RAGE_NEEDED);
+  const s16 goal = (s16)(needed * frenzy_needs / 100);
+  if (needed > 0 && now <= needed && now > goal) *(s16 *)(m + MONSTER_RAGE_NEEDED) = goal;
+  const u32 on = (*(u32 *)(m + MONSTER_FLAGS) & MONSTER_ENRAGED) != 0;
+  /* A rage already under way when first seen isn't stretched: its start is unknown. */
+  if (on && (frenzy_seen & BIT(slot)) && !(frenzied & BIT(slot))) {
+    const s32 left = *(s16 *)(m + MONSTER_RAGE_LEFT);
+    if (left > 0) {
+      const s32 more = left * frenzy_longer / 100;
+      *(s16 *)(m + MONSTER_RAGE_LEFT) = (s16)(more > 0x7fff ? 0x7fff : more);
+    }
+  }
+  frenzy_seen |= BIT(slot);
+  if (on) frenzied |= BIT(slot);
+  else frenzied &= ~BIT(slot);
+}
+
+/* Why the quest is failing, on the notice strip. */
+static void say(const char *why) {
+  notice = why;
+  noticed = NOTICE_FRAMES;
+}
+
+/* Ends the quest: its clock is run down to its last tick, so it fails as time over does. */
+static void run_out(void) {
+  if (*(s32 *)(quest_seen + HUD_QUEST + QUEST_TIME) > 1) *(s32 *)(quest_seen + HUD_QUEST + QUEST_TIME) = 1;
+}
+
+/*
+ * Break: its monster is down, slain or captured, and the part still whole.
+ * The game can't complete the quest without it (the second goal), so it
+ * fails.
+ */
+static void watch_break(u8 *m) {
+  if (m[UNIT_TYPE] != break_em || (*(s16 *)(m + UNIT_HP) > 0 && !captured(m))) return;
+  if ((quest_seen[HUD_QUEST + QUEST_BROKEN + break_em] >> break_bit) & 1) {
+    breaking = 0;
+    return;
+  }
+  /* A moment first, for a break the last hit brings; then the notice, while there's a HUD to show it. */
+  if (++whole_for == BREAK_GRACE) say(NOTICE_RED "It fell unbroken: the pact fails the quest");
+  if (whole_for >= BREAK_WAIT) {
+    breaking = 0;
+    run_out();
+  }
+}
+
+/*
+ * Unseen: a large monster engaged with the hunter (it has seen them, or
+ * been hit) ends the quest: its clock is run down to its last tick, so it
+ * fails as time over does.
+ */
+static void watch(u8 *m) {
+  u8 *h = *(u8 **)(quest_seen + HUD_HUNTER);
+  if (!rf_in_ram_words(h) || *(s16 *)(m + UNIT_HP) <= 0 || captured(m)) return;
+  if (!(m[MONSTER_ENGAGED] & (1u << (*(u16 *)(h + HUNTER_INDEX) & (MAX_HUNTERS - 1))))) return;
+  unseen = 0;
+  say(NOTICE_RED "You were noticed: the pact fails the quest");
+  run_out();
+}
+
+/*
+ * No Flash and No Traps: one fewer of them in the hunter's pouch than the
+ * frame before is one thrown or set, and ends the quest as Unseen does.
+ */
+static void watch_items(u8 *q, u8 *hunter) {
+  /* The game uses up the hunter's copy alone: it matches the save's only until the first item goes. */
+  const u16 *live = item_seen[0] < 0 ? live_pouch(hunter) : (const u16 *)(hunter + HUNTER_POUCH);
+  if (!live) return;
+  int flashed = 0, trapped = 0;
+  for (u32 k = 0; k < FLASH_ITEMS + TRAP_ITEMS; k++) {
+    const u32 id = k < FLASH_ITEMS ? flash_items[k] : trap_items[k - FLASH_ITEMS];
+    const s32 now = (s32)held_in(live, id);
+    /* Each item on its own: one gained the same frame doesn't hide one used. */
+    if (item_seen[k] >= 0 && now < item_seen[k]) {
+      if (k < FLASH_ITEMS) flashed = no_flash;
+      else trapped = no_traps;
+    }
+    item_seen[k] = (s16)now;
+  }
+  if (!flashed && !trapped) return;
+  no_flash = no_traps = 0;
+  say(flashed ? NOTICE_RED "A flash bomb was used: the pact fails the quest"
+              : NOTICE_RED "A trap was set: the pact fails the quest");
+  run_out();
+}
+
+/* Whether Hunted keeps monsters out of `area`, Base Camp: elite.c's chase asks. */
+int rf_pact_safe_area(u32 area) {
+  u16 camp;
+  return hunted && map_areas(&camp) && area == camp;
+}
+
+/* The pact's share of the monster boosts (monsters.c). */
+static void boost(u8 *m, u32 slot, rf_boost *b) {
+  rf_boost_by(&b->attack, atk_up);
+  if (state == SEALED && quest_seen) {
+    /* Break's health, taken off its monster for the whole quest. */
+    for (u32 k = 0; k < OFFERS; k++) {
+      if (((sealed >> k) & 1) && offer[k].penalty == BREAK && m[UNIT_TYPE] == break_em) b->less = break_less;
+    }
+    if (breaking && !closing && !quest_seen[HUD_QUEST + QUEST_STATE]) watch_break(m);
+  }
+  if (hunted && state == SEALED && quest_seen && !quest_seen[HUD_QUEST + QUEST_STATE]) hunt(m, slot);
+  else let_go(m); /* the quest over, or no Hunted: none held */
+  if (frenzy_needs && state == SEALED && quest_seen && !quest_seen[HUD_QUEST + QUEST_STATE]) frenzy(m, slot);
+  /* Not while the sealing shows: the clock is held then, and would be put back. */
+  if (unseen && state == SEALED && !closing && quest_seen && !quest_seen[HUD_QUEST + QUEST_STATE]) watch(m);
+  /*
+   * Capture or nothing: a large monster that was alive and is dead (a
+   * captured one keeps its health) loses the jackpot, while the quest is
+   * under way.
+   */
+  if (jackpot != CAPTURE_ONLY || state != SEALED || !quest_seen || slot >= 32) return;
+  if (rf_monster_is_new(slot)) seen_alive &= ~BIT(slot);
+  if (*(s16 *)(m + UNIT_HP) > 0) seen_alive |= BIT(slot);
+  else if ((seen_alive & BIT(slot)) && !quest_seen[HUD_QUEST + QUEST_STATE]) lose_jackpot(quest_seen);
+}

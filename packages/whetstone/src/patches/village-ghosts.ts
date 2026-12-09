@@ -58,6 +58,7 @@ import { findImports } from "./code-loader.js";
 import { findQuestLoadSites } from "./game-hooks.js";
 import { codeSegment, jalTo, luiLwAddress, maskImmediates } from "./mips.js";
 import { findExtraHunter } from "./extra-hunter.js";
+import { buildGhostGear } from "./ghost-gear.js";
 import { buildGhostMeshes } from "./ghost-mesh.js";
 
 /** A site's address on each build: EU's (the addresses in the comments), US's and JP's (FUC's too). */
@@ -100,6 +101,11 @@ const IMPORTS = {
   rf_ghost_scan: 0x08fff7a0, // sceNetAdhocctlScan
   rf_ghost_scan_info: 0x81aee1be, // sceNetAdhocctlGetScanInfo
   rf_ghost_add_handler: 0x20b317a0, // sceNetAdhocctlAddHandler
+  // The equipment's cache (blob/ghost-gear.c): DATA.BIN's reads and a block of the game's free memory.
+  rf_ghost_lseek: 0x27eb27b8, // sceIoLseek
+  rf_ghost_alloc: 0x237dbd4f, // sceKernelAllocPartitionMemory
+  rf_ghost_block: 0x9d9a5ba1, // sceKernelGetBlockHeadAddr
+  rf_ghost_free: 0xb6d61d02, // sceKernelFreePartitionMemory
 } as const;
 /**
  * The network state's global (EU 0x08A631A0) and its online word's offset
@@ -271,10 +277,12 @@ export const villageGhosts: LoaderFeature = {
     if (typeof questLoad === "string") return questLoad;
     const meshes = buildGhostMeshes(game);
     if (typeof meshes === "string") return meshes;
+    const gear = buildGhostGear(game);
+    if (typeof gear === "string") return gear;
     return {
       objects: decodeObjects(VILLAGE_GHOSTS_OBJECTS),
       externs,
-      data: { rf_ghost_meshes: meshes(0) },
+      data: { rf_ghost_meshes: meshes(0), rf_ghost_gear: gear },
       questLoad,
       // Appended to the loader's other calls, so none of their sites move: the blob knows these by their target.
       calls: TAG_CALLS[game.region].map((call) => ({ call, target: PRINT[game.region] })),

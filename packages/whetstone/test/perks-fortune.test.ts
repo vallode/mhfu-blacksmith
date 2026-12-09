@@ -1,16 +1,13 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
 import { PERKS_OFF } from "./perks-externs.js";
-import { FIRST_CALL_SITE, HOOK, assembleHooks } from "../src/patches/game-hooks.js";
+import { FIRST_CALL_SITE, HOOK } from "../src/patches/game-hooks.js";
 import { perksObjects } from "../src/patches/perks.js";
+import { SAVE, bootBlob } from "./game.js";
 import { Cpu } from "./mips-cpu.js";
+import { saved } from "./save-data.js";
 
-const BLOB = 0x09d65500;
-const HOOKS = 0x08901d38;
-const SAVE = 0x09999c60;
 const FIND_SPOT = 0x08910000;
 const PICKER = 0x08910100;
 const CARVE_GAME = 0x08910200;
@@ -73,7 +70,7 @@ const EXTERNS = {
 };
 
 /** `struct rf_save_data`'s perks (`blob/rf.h`): a bit per perk owned. */
-const PERKS = SAVE + 0x666e0 + 0x7c4;
+const PERKS = saved("perks");
 /** The reward box: 32 slots of item and amount, 4 bytes each. */
 const BOX = SAVE + 0x390;
 
@@ -111,10 +108,9 @@ function fortune({
   capIndex = CAP_INDEX,
   questGlobal = QUEST_GLOBAL,
 } = {}) {
-  const blob = linkBlob(
-    [...decodeObjects(RUNTIME_OBJECTS), ...perksObjects()],
-    BLOB,
-    {
+  const g = bootBlob({
+    objects: perksObjects(),
+    externs: {
       ...EXTERNS,
       rf_perks_fortune: found,
       rf_perks_fortune_carve_pointers: carvePointers,
@@ -122,25 +118,18 @@ function fortune({
       rf_perks_fortune_cap_index: capIndex,
       rf_perks_fortune_quest: questGlobal,
     },
-    Infinity,
-    { rf_perks_fortune_carve_species: speciesTable() },
-  );
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
-  const hooks = assembleHooks(
-    HOOKS,
-    BLOB,
-    [
-      { hook: HOOK.rewards, target: REWARD_ROLL },
-      { hook: HOOK.questFrame, target: HUD_UPDATE },
-    ],
-    undefined,
-    undefined,
-    [],
-    CALLS.map((call, k) => ({ call, target: k === CARVE ? CARVE_GAME : PICKER })),
-  );
-  cpu.load(HOOKS, hooks.code);
-  const arg = (k: number) => cpu.reg[k]! >>> 0;
+    data: { rf_perks_fortune_carve_species: speciesTable() },
+    hooks: {
+      originals: [
+        { hook: HOOK.rewards, target: REWARD_ROLL },
+        { hook: HOOK.questFrame, target: HUD_UPDATE },
+      ],
+      calls: CALLS.map((call, k) => ({ call, target: k === CARVE ? CARVE_GAME : PICKER })),
+    },
+    stubs: [REWARD_ROLL, HUD_UPDATE],
+  });
+  const { cpu, arg } = g;
+  const hooks = g.hooks!;
 
   let carveSeen: number[] = [];
   let pickerSeen: number[] = [];
@@ -159,9 +148,9 @@ function fortune({
   });
   cpu.native.set(PICKER, () => {
     pickerCalls++;
-    const list = arg(4);
+    const list = arg(0);
     pickerSeen = Array.from({ length: 12 }, (_, k) => cpu.u16(list + k * 2));
-    const quantity = arg(5);
+    const quantity = arg(1);
     if (quantity) cpu.setU16(quantity, 1);
     return hoardItem;
   });
@@ -207,7 +196,7 @@ function fortune({
     [40, 102, 1],
   ]);
 
-  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  g.init();
   const own = (...names: string[]) => {
     for (const name of names) {
       const k = at(name);

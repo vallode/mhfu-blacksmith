@@ -1,14 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseOvl } from "mhfu-extract/src/container/ovl.js";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
-import { assembleHooks } from "../src/patches/game-hooks.js";
 import { chefBubbleObjects, prepareChefBubbles } from "../src/patches/chef-bubble.js";
 import { jalTo } from "../src/patches/mips.js";
-import { Cpu } from "./mips-cpu.js";
+import { GAME_TASK, bootBlob } from "./game.js";
 
-const LOBBY = 0x09a5f200;
+const LOBBY = GAME_TASK;
 const CALL_AT = LOBBY + 0x100;
 const CHECK = LOBBY + 0x200;
 const MARK = 0x09a9ed58;
@@ -17,9 +14,6 @@ const RANDOM_AT = 0x08a631a0;
 const GENERATOR = 0x08a70000;
 const SAVE_AT = 0x089cc438;
 const GAME_SAVE = 0x09900000;
-const SAVE = 0x09999c60;
-const BLOB = 0x09d65500;
-const HOOKS = 0x08901d38;
 const TOWN = 0x09a4c000;
 const NPC = 0x09a4d000;
 const talkAt = (chef: number) => GAME_SAVE + 0x696fc + chef * 0x70 + 0xe;
@@ -71,21 +65,13 @@ test("chef bubbles: the finder takes the chef's check and what it uses", () => {
 function kitchen() {
   const found = prepare(lobbyTask());
   assert.ok(typeof found !== "string");
-  const blob = linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...chefBubbleObjects()], BLOB, {
-    ...found.externs,
+  const g = bootBlob({
+    objects: chefBubbleObjects(),
+    externs: { ...found.externs },
+    hooks: { calls: found.calls.map(({ call, target }) => ({ call, target })) },
   });
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
-  const hooks = assembleHooks(
-    HOOKS,
-    BLOB,
-    [],
-    undefined,
-    undefined,
-    [],
-    found.calls.map(({ call, target }) => ({ call, target })),
-  );
-  cpu.load(HOOKS, hooks.code);
+  const { cpu } = g;
+  const hooks = g.hooks!;
   const game = { checks: 0, marks: 0, rolls: 0, roll: 0 };
   cpu.native.set(CHECK, () => {
     game.checks++;
@@ -102,7 +88,7 @@ function kitchen() {
   });
   cpu.setU32(RANDOM_AT, GENERATOR);
   cpu.setU32(SAVE_AT, GAME_SAVE);
-  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  g.init();
   return {
     cpu,
     game,

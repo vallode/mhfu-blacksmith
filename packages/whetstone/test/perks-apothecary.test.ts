@@ -1,20 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
-import type { LoadedOverlay } from "../src/game/load.js";
 import { FIRST_CALL_SITE, NO_SITE } from "../src/patches/game-hooks.js";
 import { FLEX_WORDS, prepareApothecary, ROLL_CODE } from "../src/patches/perks-apothecary.js";
 import { perksObjects } from "../src/patches/perks.js";
 import { PERKS_OFF } from "./perks-externs.js";
 import { Cpu } from "./mips-cpu.js";
+import { GAME_TASK, HUD, SAVE, bootBlob, overlayOf } from "./game.js";
+import { saved } from "./save-data.js";
 
-const BLOB = 0x09d65500;
-const SAVE = 0x09999c60;
 const CTRL = 0x09fff000;
 const MENU = 0x09d10000;
 const HUNTER = 0x09d30000;
-const HUD = 0x09a04ba0;
 const SITE = FIRST_CALL_SITE + 10;
 /** The game's functions, as natives. */
 const DISPATCH = 0x09aab210;
@@ -52,10 +48,9 @@ const EXTERNS = {
   rf_perks_board: 1,
 };
 /** `struct rf_save_data`'s starter_perks, which hold the Apothecary's from bit 9, and its gates. */
-const DATA = SAVE + 0x666e0;
-const OWNED = DATA + 0x8d6;
-const DRINKS = DATA + 0xaaa;
-const HEALS = DATA + 0xaac;
+const OWNED = saved("starter_perks");
+const DRINKS = saved("gate_drinks");
+const HEALS = saved("gate_heals");
 const BIT = {
   hub: 9,
   swig: 10,
@@ -83,12 +78,11 @@ const ANTIDOTE = 0xb;
 const F = { base: 0x40000000, eating: 0x4059999a, quick: 0x40400000, quickEating: 0x40a33333 };
 
 function game(externs: Record<string, number> = {}) {
-  const blob = linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...perksObjects()], BLOB, {
-    ...EXTERNS,
-    ...externs,
+  const g = bootBlob({
+    objects: perksObjects(),
+    externs: { ...EXTERNS, ...externs },
   });
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
+  const { cpu } = g;
   cpu.setU32(CTRL + 4, 0);
   cpu.load(RATE, GAME_CODE);
   let eating = 0;
@@ -112,10 +106,10 @@ function game(externs: Record<string, number> = {}) {
   };
   cpu.native.set(END, record(END));
   cpu.native.set(STATE, record(STATE));
-  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  g.init(0, SAVE);
   // The fog of war has lifted from every region (blob/rf.h, regions_seen).
-  cpu.setU16(SAVE + 0x666e0 + 3010, 0xffff);
-  const hook = (n: number, arg: number) => cpu.call(blob.symbols.get(`rf_hook${n}`)!, [arg]);
+  cpu.setU16(saved("regions_seen"), 0xffff);
+  const hook = (n: number, arg: number) => g.hook(n, arg);
   const own = (...bits: number[]) =>
     cpu.setU16(
       OWNED,
@@ -279,14 +273,16 @@ test("each road's uses are counted for its gates, on the flex only", () => {
 });
 
 /** A game_task with the EU flex and × branch at their addresses, and nothing else. */
-function gameTask(edit?: (buf: Buffer, at: (vaddr: number) => number) => void): LoadedOverlay {
-  const base = 0x09a5f200;
+function gameTask(
+  edit?: (buf: Buffer, at: (vaddr: number) => number) => void,
+): ReturnType<typeof overlayOf> {
+  const base = GAME_TASK;
   const buf = Buffer.alloc(0x46000);
   const at = (vaddr: number) => vaddr - base;
   FLEX_WORDS.forEach((w, k) => buf.writeUInt32LE(w, at(0x09aa4a08) + k * 4));
   ROLL_CODE.forEach((w, k) => buf.writeUInt32LE(w, at(0x09a9a474) + k * 4));
   edit?.(buf, at);
-  return { index: 0, ovl: { reader: { buf }, loadBase: base } } as unknown as LoadedOverlay;
+  return overlayOf(buf, base);
 }
 
 test("prepareApothecary finds the flex's calls, its end, the rate check's code and set_state", () => {

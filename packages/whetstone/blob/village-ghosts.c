@@ -31,6 +31,7 @@
  * the beacon's MAC, which Whetstone's server announces in the group.
  */
 #include "beacon.h"
+#include "ghost-gear.h"
 
 /* Found per disc. */
 extern u8 *const rf_ghost_players[]; /* the players table's global */
@@ -174,7 +175,7 @@ struct rf_ghost_self {
 /*
  * A debugger finds these by the magic and writes peers directly: self at +4,
  * net +0x24, want +0x28, peers +0x2C (0x20 each), names +0x80C (0x14 each),
- * gear +0xD14 (0x48 each).
+ * gear +0xD14 (0x48 each), then the equipment's counters from +0x1ECC.
  */
 struct rf_ghost_box {
   u32 magic; /* 'GHST' */
@@ -188,7 +189,10 @@ struct rf_ghost_box {
   u32 frames;                   /* the crowd's draws */
   u32 seen, behind, room;       /* last frame: peers here, copies behind the camera, list words left */
   u32 fars;                     /* last frame: copies drawn with the far mesh */
-  u8 gear[PEERS][GEAR_BYTES];   /* each peer's equipment: its record's bytes +0x30 to +0x78, nothing drawn from it yet */
+  u8 gear[PEERS][GEAR_BYTES];   /* each peer's equipment: its record's bytes +0x30 to +0x78 */
+  u32 worn;                     /* last frame: copies drawn in their equipment (+0x1ECC) */
+  struct rf_gear_stats cache;   /* the equipment's cache (ghost-gear.h) */
+  u32 cache_cap;                /* a debugger's: the cache takes this many bytes at most; 1 for none */
 };
 _Static_assert(sizeof(struct rf_ghost_peer) == 0x20, "peer");
 _Static_assert(sizeof(struct rf_ghost_self) == 0x20, "self");
@@ -199,8 +203,22 @@ _Static_assert(__builtin_offsetof(struct rf_ghost_box, copies) == 0xcf8, "copies
 _Static_assert(__builtin_offsetof(struct rf_ghost_box, fars) == 0xd10, "fars");
 _Static_assert(__builtin_offsetof(struct rf_ghost_box, gear) == 0xd14, "gear");
 _Static_assert(GEAR_BYTES == 72, "gear");
+_Static_assert(__builtin_offsetof(struct rf_ghost_box, worn) == 0x1ecc, "worn");
 
 struct rf_ghost_box rf_ghost_box = {0x54534847};
+
+/* The cache's counters into the box. Word by word: a struct's copy would call memcpy, which the blob hasn't. */
+static void gear_stats(void) {
+  const volatile u32 *from = (const volatile u32 *)&rf_gear_stats;
+  u32 *to = (u32 *)&rf_ghost_box.cache;
+  for (u32 k = 0; k < sizeof rf_gear_stats / 4; k++) to[k] = from[k];
+}
+
+/* The cache's memory back to the game. */
+static void gear_drop(void) {
+  rf_gear_drop();
+  gear_stats();
+}
 
 /*
  * Photo mode has stopped the town, as of this frame's pad: the crowd stands
@@ -708,6 +726,7 @@ static void hand_over(void) {
   rf_ghost_box.net = NET_OFF;
   rf_ghost_box.want = 0;
   drop_peers();
+  gear_drop(); /* the hall's net wants the memory */
 }
 
 /* Whether the scan listed the beacon. */
@@ -1101,16 +1120,21 @@ static void keep(u32 t, u8 *g, u32 p0, u32 p1) {
   for (u32 k = 0; k < words; k++) seg[k] = 0; /* NOP */
 }
 
+/* A pose's joints: its template's, `delay` of its frames ago. */
+static float (*joints_of(const struct pose *pose))[12] {
+  const struct template *tp = &templates[pose->template];
+  u32 back = pose->delay < tp->frames ? pose->delay : tp->frames - 1;
+  u32 t = pose->template;
+  return ring[ring_at[t] + (tp->frames - 1 - back) % ring_size[t]];
+}
+
 /*
  * A pose's skinning matrices: each joint's inverse bind, then its pose (row
  * vectors). The templates are the local hunter's sex; the two sexes'
  * skeletons are the same to 2 units (the arms), so either mesh takes them.
  */
 static void skinning(const struct mesh *m, const struct pose *pose, float S[JOINTS][12]) {
-  const struct template *tp = &templates[pose->template];
-  u32 back = pose->delay < tp->frames ? pose->delay : tp->frames - 1;
-  u32 t = pose->template;
-  float(*W)[12] = ring[ring_at[t] + (tp->frames - 1 - back) % ring_size[t]];
+  float(*W)[12] = joints_of(pose);
   const float *inv = (const float *)(rf_ghost_meshes + m->inv);
   for (u32 j = 0; j < JOINTS; j++) {
     const float *a = inv + j * 16;
@@ -1231,27 +1255,41 @@ static void ease(void) {
 struct copy {
   float t[3], ahead;
   u8 peer, sex, pose, far;
+  u8 worn; /* drawn in its equipment: its place in `sets`, from 1 */
 };
 static struct copy copies[PEERS];
+/*
+ * The nearest copies wear their players' equipment (ghost-gear.c) when its
+ * pieces are in the cache; a set is about 4,300 indices, a little more than
+ * the whole bare mesh.
+ */
+#define WORN_NEAR 12
+static struct rf_gear_set sets[WORN_NEAR];
 static u8 order[PEERS]; /* the copies, nearest first */
 
-/* Copy `c`'s world matrix (its heading, its place, the view), buffer and strips. */
-static u32 *copy_out(u32 *o, const struct copy *c, const float *V) {
+/* Copy `c`'s world matrix: its heading, its place and the view, a model unit `scale` long. */
+static u32 *world_out(u32 *o, const struct copy *c, const float *V, float scale) {
   const struct shown *s = &shown[c->peer];
   float dx = s->hx, dz = s->hz, l = root(dx * dx + dz * dz);
   if (l < 0.01f) {
     dx = 0;
-    dz = FROM_S16;
+    dz = scale;
   } else {
-    dx *= FROM_S16 / l;
-    dz *= FROM_S16 / l;
+    dx *= scale / l;
+    dz *= scale / l;
   }
-  /* Model +z faces the way the peer moves: rows x = (dz, 0, -dx), y, z = (dx, 0, dz), scaled from s16. */
+  /* Model +z faces the way the peer moves: rows x = (dz, 0, -dx), y, z = (dx, 0, dz). */
   *o++ = cmd(0x3a, 0);
   for (u32 r = 0; r < 3; r++) *o++ = fcmd(0x3b, dz * V[r] - dx * V[8 + r]);
-  for (u32 r = 0; r < 3; r++) *o++ = fcmd(0x3b, FROM_S16 * V[4 + r]);
+  for (u32 r = 0; r < 3; r++) *o++ = fcmd(0x3b, scale * V[4 + r]);
   for (u32 r = 0; r < 3; r++) *o++ = fcmd(0x3b, dx * V[r] + dz * V[8 + r]);
   for (u32 r = 0; r < 3; r++) *o++ = fcmd(0x3b, c->t[r]);
+  return o;
+}
+
+/* Copy `c`'s world matrix (scaled from s16), buffer and strips. */
+static u32 *copy_out(u32 *o, const struct copy *c, const float *V) {
+  o = world_out(o, c, V, FROM_S16);
   const struct look *look = &looks[c->sex];
   *o++ = cmd(0x01, (u32)buffers[c->sex][c->pose]);          /* VADDR */
   *o++ = cmd(0x0a, (u32)(c->far ? look->far : look->full)); /* CALL */
@@ -1317,10 +1355,27 @@ static void draw_crowd(const u32 *seg, u32 words, u32 *out) {
    * Whole meshes for the nearest, far ones after, while the GE has time. A
    * pose no whole mesh is drawn in is skinned only as far as the far one reaches.
    */
-  u32 indices = 0, used = 0, whole = 0, fars = 0, drawn = 0;
+  u32 indices = 0, used = 0, whole = 0, fars = 0, drawn = 0, worn = 0, gear_words = 0;
+  /* The list's room for equipment, past what the bare copies and the state around them take. */
+  const u32 fixed = first + (tail_end - tail) + 128 + n * (COPY_WORDS + 8);
+  const u32 room = (u32)(end - out) > fixed ? (u32)(end - out) - fixed : 0;
+  rf_gear_begin(rf_ghost_box.frames);
   for (; drawn < n; drawn++) {
     struct copy *c = &copies[order[drawn]];
     const struct look *l = &looks[c->sex];
+    c->worn = 0;
+    /* A weapon says the peer's identity has come: every hunter has one. */
+    if (drawn < WORN_NEAR && rf_ghost_box.gear[c->peer][0] == 1) {
+      struct rf_gear_set *set = &sets[worn];
+      if (rf_gear_resolve(rf_ghost_box.gear[c->peer], c->sex, drawn, set) &&
+          indices + set->indices <= INDEX_BUDGET && gear_words + set->words + COPY_WORDS <= room) {
+        c->worn = (u8)++worn;
+        c->far = 0;
+        indices += set->indices;
+        gear_words += set->words + COPY_WORDS;
+        continue;
+      }
+    }
     c->far = drawn >= FULL_NEAR || indices + l->full_indices > INDEX_BUDGET;
     u32 cost = c->far ? l->far_indices : l->full_indices;
     if (indices + cost > INDEX_BUDGET) break;
@@ -1329,6 +1384,7 @@ static void draw_crowd(const u32 *seg, u32 words, u32 *out) {
     used |= 1u << (c->sex * POSES + c->pose);
     if (!c->far) whole |= 1u << (c->sex * POSES + c->pose);
   }
+  rf_ghost_box.worn = worn;
   rf_ghost_box.seen = seen;
   rf_ghost_box.behind = behind;
   rf_ghost_box.poses = used;
@@ -1338,7 +1394,7 @@ static void draw_crowd(const u32 *seg, u32 words, u32 *out) {
   for (u32 i = 0; i < ntags; i++) tag_peer[i] = copies[order[i]].peer;
   if (!drawn) return;
   u32 *o = out;
-  if (o + first + (tail_end - tail) + 64 + drawn * (COPY_WORDS + 8) >= end) return;
+  if (o + fixed + gear_words >= end) return;
   /*
    * The game kicks a frame's list (its cache written back first) just before
    * the units' draw of the next. PPSSPP runs a list whole when it's kicked,
@@ -1387,10 +1443,37 @@ static void draw_crowd(const u32 *seg, u32 words, u32 *out) {
     u32 any = 0;
     for (u32 k = drawn; k-- > 0;) {
       const struct copy *c = &copies[order[k]];
-      if (c->sex != sex) continue;
+      if (c->sex != sex || c->worn) continue;
       if (!any++) o = texture_out(o, looks[sex].mesh);
       o = copy_out(o, c, V);
     }
+  }
+  if (worn) {
+    /*
+     * The equipped copies, as the game draws a see-through hunter: back faces
+     * culled, and a texture's clear texels left out. The meshes set their own
+     * vertex type and front face.
+     */
+    u32 alpha_test = cmd(0xdb, 0xffc007); /* the game's, around the hunters: restored after */
+    for (u32 k = 0; k < words; k++) {
+      if (seg[k] >> 24 == 0xdb) alpha_test = seg[k];
+    }
+    *o++ = cmd(0x1d, 1);
+    *o++ = cmd(0x22, 1);
+    *o++ = cmd(0xdb, 0xff0006); /* alpha above 0 */
+    *o++ = cmd(0x55, RF_GEAR_AMBIENT);
+    *o++ = cmd(0x56, RF_GEAR_DIFFUSE);
+    for (u32 k = drawn; k-- > 0;) {
+      const struct copy *c = &copies[order[k]];
+      if (!c->worn) continue;
+      o = world_out(o, c, V, 1.0f);
+      o = rf_gear_draw(o, &sets[c->worn - 1], joints_of(&poses[c->pose]));
+    }
+    *o++ = alpha_test;
+    *o++ = cmd(0x22, 0);
+    *o++ = cmd(0x1d, 0);
+    *o++ = fcmd(0x48, 1.0f);
+    *o++ = fcmd(0x49, 1.0f);
   }
   /*
    * The game turns lights 0-2 on once, at boot (EU 0x0884B828), and no draw of
@@ -1538,10 +1621,22 @@ static void keep_drawn(u8 *own) {
   }
 }
 
+static void town(u8 *table);
+
+/* Equipped ghosts are wanted this frame: the crowd is up, with someone here. */
+static u32 gear_live;
+
 static void pad(u8 *ctrl) {
   (void)ctrl;
   u8 *table = *rf_ghost_players;
   if (!table) return;
+  gear_live = 0;
+  town(table);
+  rf_gear_frame(gear_live, rf_ghost_box.cache_cap);
+  gear_stats();
+}
+
+static void town(u8 *table) {
   frozen = rf_photo_on && rf_photo_on();
   keep_drawn(frozen && crowd ? unit(*(u32 *)(table + OWN)) : 0);
   u32 village = in_village(table);
@@ -1598,6 +1693,7 @@ static void pad(u8 *ctrl) {
   }
   own_slot = *(u32 *)(table + OWN);
   crowd_frame(table, own);
+  gear_live = crowd && rf_ghost_box.net == NET_ON;
 }
 
 /*
@@ -1671,6 +1767,7 @@ static void load(u8 *arg) {
     if (templates[k].spawned) record(table, k + 1)[0] = 0;
   }
   crowd = 0;
+  gear_drop(); /* the quest gets the memory back */
 }
 
 /* A slot taken by a new peer: it's drawn first where its own state says, not eased from the last one's. */
@@ -1693,6 +1790,7 @@ void rf_village_ghosts_init(u32 reason, u8 *save) {
   hall_online = 0;
   socket = -1;
   scan_handler = -1;
+  gear_drop();
   rf_ghost_draw_slot[0] = (u32)draw; /* the hunter class's draw goes through the crowd's */
   if (rf_add_setting) rf_add_setting(&setting);
   rf_link_init(); /* its row, under this one */

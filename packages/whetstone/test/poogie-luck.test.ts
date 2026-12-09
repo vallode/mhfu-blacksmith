@@ -2,9 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import type { Edits } from "../src/edits.js";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { HOOK, assembleHooks, writePickHook, type PickSite } from "../src/patches/game-hooks.js";
+import { HOOK, writePickHook, type PickSite } from "../src/patches/game-hooks.js";
 import { REASON } from "../src/patches/code-loader.js";
 import { SAVE_DATA } from "../src/patches/guild-card-space.js";
 import type { Segment } from "../src/patches/mips.js";
@@ -19,9 +17,9 @@ import {
   poogieObjects,
   preparePoogieLuck,
 } from "../src/patches/poogie-luck.js";
-import { Cpu } from "./mips-cpu.js";
+import { BLOB, GAME_TASK, VADDR, SAVE as SAVE_STRUCT, bootBlob, elfWith } from "./game.js";
+import { saveField, saved } from "./save-data.js";
 
-const VADDR = 0x08804000;
 const CODE = 0x100;
 const PICKER = VADDR + 0x400;
 const SAVE_CODE = VADDR + 0xa00;
@@ -35,16 +33,8 @@ const lo = (address: number) => address & 0xffff;
 
 /** A minimal EBOOT ELF whose one segment holds the code the patch looks for. */
 function fakeEboot(options: { pickers?: number } = {}): Buffer {
-  const elf = Buffer.alloc(CODE + 0x1000);
-  elf.writeUInt32LE(0x464c457f, 0);
-  elf.writeUInt32LE(0x34, 0x1c); // phoff
-  elf.writeUInt16LE(1, 0x2c); // phnum
-  elf.writeUInt32LE(1, 0x34); // PT_LOAD
-  elf.writeUInt32LE(CODE, 0x38);
-  elf.writeUInt32LE(VADDR, 0x3c);
-  elf.writeUInt32LE(0x1000, 0x44);
-  const put = (vaddr: number, words: readonly number[]) =>
-    words.forEach((w, k) => elf.writeUInt32LE(w >>> 0, CODE + vaddr - VADDR + k * 4));
+  const parts: [number, readonly number[]][] = [];
+  const put = (vaddr: number, words: readonly number[]) => parts.push([vaddr, words]);
 
   for (let p = 0; p < (options.pickers ?? 1); p++) {
     const at = PICKER + p * 0x200;
@@ -62,8 +52,9 @@ function fakeEboot(options: { pickers?: number } = {}): Buffer {
     0x8c420000 | lo(SAVE),
     ...SAVE_POINTER_SIGNATURE.slice(2),
   ]);
-  elf.writeUInt32LE(0x3c010006, CODE + SAVE_CODE - VADDR + 8);
   put(QUEST_REWARDS, QUEST_REWARD_SIGNATURE);
+  const elf = elfWith(parts, { size: 0x1000 });
+  elf.writeUInt32LE(0x3c010006, CODE + SAVE_CODE - VADDR + 8);
   return elf;
 }
 
@@ -161,8 +152,6 @@ test("hook 5 points the picker's first two words at its entry", () => {
  * GAME_PICK), its first words pointed at hook 5's stub, the RNG answered
  * from `rolls`, and the save struct with its flags and Whetstone's save data.
  */
-const BLOB = 0x09d65500;
-const SAVE_STRUCT = 0x09999c60;
 const SAVE_VAR = 0x089cc438;
 const RNG_STATE = 0x08a70000;
 const GAME_PICKER = 0x08804400;
@@ -182,11 +171,6 @@ const GAME_PICKER_CODE = [
   0x03e00008,
   0x27bd0020,
 ];
-/** Poogie's Pen in `struct rf_save_data` (blob/rf.h): Bonded, then carry, seeded and the perks' bits. */
-const BONDED_OFFSET = 2048;
-const POOGIE_OWNED_OFFSET = BONDED_OFFSET + 4;
-/** The welcome window's `intro`, after At Ease's byte. */
-const INTRO_OFFSET = 0x8d5;
 const PEN = 0;
 const RARE = 1;
 const TRUFFLE = 2;
@@ -217,12 +201,14 @@ function machine(
     petSite?: number;
   } = {},
 ) {
-  const cpu = new Cpu();
   const objects = options.objects ?? "poogie";
-  const blob = linkBlob(
-    [...decodeObjects(RUNTIME_OBJECTS), ...(objects === "poogie" ? poogieObjects() : [])],
-    BLOB,
-    {
+  const site: PickSite = {
+    picker: GAME_PICKER,
+    prologue: [GAME_PICKER_CODE[0]!, GAME_PICKER_CODE[1]!],
+  };
+  const g = bootBlob({
+    objects: objects === "poogie" ? poogieObjects() : [],
+    externs: {
       rf_pick_rand: RNG,
       rf_pick_rng: RNG_CONTEXT,
       rf_poogie_test_rolls: options.testRolls ?? 1,
@@ -233,14 +219,12 @@ function machine(
       rf_poogie_hunter: options.pet ? HUNTER_FN : 0,
       rf_poogie_hunters: options.pet ? HUNTERS_VAR : 0,
     },
-  );
-  const site: PickSite = {
-    picker: GAME_PICKER,
-    prologue: [GAME_PICKER_CODE[0]!, GAME_PICKER_CODE[1]!],
-  };
+    hooks: { at: HOOK_CODE, pick: site },
+    load: false,
+  });
+  const { cpu, blob } = g;
+  const hooks = g.hooks!;
   cpu.load(GAME_PICKER, GAME_PICKER_CODE);
-  const hooks = assembleHooks(HOOK_CODE, BLOB, [], undefined, undefined, [], [], site);
-  cpu.load(HOOK_CODE, hooks.code);
   const patched = Buffer.from(Uint32Array.from(GAME_PICKER_CODE).buffer);
   writePickHook(
     patched,
@@ -267,23 +251,23 @@ function machine(
   const init = (reason = 0) => {
     if (objects !== "none") {
       cpu.write(BLOB, blob.image);
-      cpu.call(blob.symbols.get("rf_init")!, [reason, SAVE_STRUCT, BLOB]);
+      g.init(reason);
     }
   };
   /** One frame of the pad hook. */
   const frame = () => cpu.call(blob.symbols.get(`rf_hook${HOOK.pad}`)!, [0x08a62c00]);
-  const happy = () => cpu.u16(DATA + 8);
-  const setHappy = (n: number) => cpu.setU16(DATA + 8, n);
+  const happy = () => cpu.u16(saved("poogie_happy"));
+  const setHappy = (n: number) => cpu.setU16(saved("poogie_happy"), n);
   /** A cleared quest's rewards hook. */
   const rewards = () => cpu.call(blob.symbols.get(`rf_hook${HOOK.rewards}`)!, [0x09f00000]);
   /** Owns Poogie's Pen perk `k` (its bit in poogie_perks). */
   const own = (k: number, on = true) => {
-    const at = DATA + POOGIE_OWNED_OFFSET;
+    const at = saved("poogie_perks");
     cpu.setU8(at, on ? cpu.u8(at) | (1 << k) : cpu.u8(at) & ~(1 << k));
   };
-  const bonded = () => cpu.u16(DATA + BONDED_OFFSET);
-  const setBonded = (n: number) => cpu.setU16(DATA + BONDED_OFFSET, n);
-  const carry = () => cpu.u8(DATA + BONDED_OFFSET + 2);
+  const bonded = () => cpu.u16(saved("poogie_bonded"));
+  const setBonded = (n: number) => cpu.setU16(saved("poogie_bonded"), n);
+  const carry = () => cpu.u8(saved("poogie_carry"));
 
   /** Calls the game's picker on `entries`: `(chance, item)` or `(chance, item, quantity)`. */
   const pick = (
@@ -507,7 +491,7 @@ test("zero-chance entries are never picked, lucky or not", () => {
 test("each happy pet and tumble counts once, until the hunt clears its flag", () => {
   const m = machine();
   m.init();
-  const tumbles = () => m.cpu.u16(DATA + 10);
+  const tumbles = () => m.cpu.u16(saved("poogie_tumbles"));
   m.frame();
   assert.deepEqual([m.happy(), tumbles()], [0, 0]);
   m.setFlag(HAPPY_FLAG, true);
@@ -543,13 +527,13 @@ test("Whetstone's save data is cleared on first use and kept after", () => {
   m.cpu.setU32(DATA + 4216, 0x12345678); // past the slot: not ours
   m.init();
   assert.equal(m.cpu.u16(DATA), 0, "an empty Guild Card slot to the game");
-  assert.equal(m.cpu.u32(DATA + 4), MAGIC);
+  assert.equal(m.cpu.u32(saved("magic")), MAGIC);
   assert.equal(m.cpu.u32(DATA), 0);
   // All zero, but Poogie's Pen's mark that Bonded has started from the happy hunts, and the
   // welcome window, due (`intro`).
   const set = new Map([
-    [BONDED_OFFSET + 3, 1],
-    [INTRO_OFFSET, 1],
+    [saveField("poogie_seeded"), 1],
+    [saveField("intro"), 1],
   ]);
   assert.ok(m.cpu.bytes(DATA + 8, 4208).every((b, k) => b === (set.get(k + 8) ?? 0)));
   assert.equal(m.cpu.u32(DATA + 4216), 0x12345678);
@@ -748,7 +732,7 @@ test("Bonded starts from the save's happy hunts once, and from a test build's co
   const m = machine();
   m.init();
   m.setHappy(42);
-  m.cpu.setU8(DATA + BONDED_OFFSET + 3, 0); // not yet seeded
+  m.cpu.setU8(saved("poogie_seeded"), 0); // not yet seeded
   m.init();
   assert.equal(m.bonded(), 42);
   m.setBonded(5);
@@ -857,7 +841,7 @@ test("without the pet action, Gentle Hands leaves the pet's count alone", () => 
 
 test("Gentle Hands finds the pet action and the hunter lookup", () => {
   // The pet action's dispatch: entry 0x1F of a table calling the handler that holds the signature.
-  const base = 0x09a5f200;
+  const base = GAME_TASK;
   const buf = Buffer.alloc(0x400);
   const words = (at: number, ws: readonly number[]) =>
     ws.forEach((w, k) => buf.writeUInt32LE(w >>> 0, at + k * 4));
@@ -881,24 +865,16 @@ test("Gentle Hands finds the pet action and the hunter lookup", () => {
   words(0x300 + 0x1f * 4, [kase]);
   words(0x80, [0x0c000000 | ((handler >>> 2) & 0x03ffffff)]);
 
-  const eboot = Buffer.alloc(0x2000);
-  eboot.writeUInt32LE(0x464c457f, 0);
-  eboot.writeUInt32LE(0x34, 0x1c);
-  eboot.writeUInt16LE(1, 0x2c);
-  eboot.writeUInt32LE(1, 0x34);
-  eboot.writeUInt32LE(0x100, 0x38); // offset
-  eboot.writeUInt32LE(0x08804000, 0x3c); // vaddr
-  eboot.writeUInt32LE(0x1f00, 0x44); // size
   const hunter = 0x08804800;
-  const lookup = (at: number) => {
-    eboot.writeUInt32LE(0x3c0209a5, 0x100 + at);
-    eboot.writeUInt32LE(0x8c44f0c4, 0x104 + at);
-    eboot.writeUInt32LE(0x90650028, 0x108 + at);
-    eboot.writeUInt32LE(0x0c000000 | ((hunter >>> 2) & 0x03ffffff), 0x10c + at);
-  };
+  const parts: [number, readonly number[]][] = [];
+  const lookup = (at: number) =>
+    parts.push([
+      VADDR + at,
+      [0x3c0209a5, 0x8c44f0c4, 0x90650028, 0x0c000000 | ((hunter >>> 2) & 0x03ffffff)],
+    ]);
   [0x40, 0x80, 0xc0].forEach(lookup);
-  eboot.writeUInt32LE(0x8c42000c, 0x100 + 0x800 + 0x24);
-  eboot.writeUInt32LE(0x03e00008, 0x100 + 0x800 + 0x28);
+  parts.push([VADDR + 0x800 + 0x24, [0x8c42000c, 0x03e00008]]);
+  const eboot = elfWith(parts, { size: 0x1f00 });
 
   assert.deepEqual(findPetSites(eboot, { buf, base }), {
     site: base + 0x180,

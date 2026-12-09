@@ -1,9 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
 import {
-  assembleHooks,
   FIRST_CALL_SITE,
   MENU,
   type HookSites,
@@ -11,18 +8,14 @@ import {
 } from "../src/patches/game-hooks.js";
 import { introObjects, prepareIntro } from "../src/patches/intro.js";
 import { jalTo } from "../src/patches/mips.js";
-import { Cpu } from "./mips-cpu.js";
+import { BUTTON, HUD, VADDR, bootBlob } from "./game.js";
+import { saved } from "./save-data.js";
 
-const BLOB = 0x09d65500;
-const HOOKS = 0x08901d38;
-const SAVE = 0x09999c60;
-const SAVE_DATA = 0x666e0;
 /** `struct rf_save_data`'s magic and intro (`blob/rf.h`). */
-const MAGIC = SAVE + SAVE_DATA + 4;
-const INTRO = SAVE + SAVE_DATA + 0x8d5;
+const MAGIC = saved("magic");
+const INTRO = saved("intro");
 const DUE = 1;
 const SEEN = 2;
-const HUD = 0x09a04ba0;
 const PRINTER = 0x09a20000;
 const PAD = 0x09a30000;
 const CTRL = 0x09a31000;
@@ -38,24 +31,18 @@ const EXTERNS = {
   rf_window: 0x0882e2a0,
   rf_version: VERSION,
 };
-const CROSS = 0x4000;
+const CROSS = BUTTON.cross;
 const CALM = 3;
 
 /** A town drawing its HUD, over a save with (`magic`) or without Whetstone's data. */
 function town({ magic = false, intro = 0 } = {}) {
-  const blob = linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...introObjects()], BLOB, EXTERNS);
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
-  const hooks = assembleHooks(
-    HOOKS,
-    BLOB,
-    [],
-    undefined,
-    undefined,
-    [],
-    [{ call: CALL, target: LAYER_11 }],
-  );
-  cpu.load(HOOKS, hooks.code);
+  const g = bootBlob({
+    objects: introObjects(),
+    externs: EXTERNS,
+    hooks: { calls: [{ call: CALL, target: LAYER_11 }] },
+  });
+  const { cpu, blob } = g;
+  const hooks = g.hooks!;
   const reg = (k: number) => cpu.reg[k]! >>> 0;
   cpu.write(VERSION, Buffer.from("2026.12.04\0", "latin1"));
   cpu.setU32(EXTERNS.rf_pad, PAD);
@@ -88,7 +75,7 @@ function town({ magic = false, intro = 0 } = {}) {
     prints.push(cpu.string(reg(7)).replace("%s", cpu.string(reg(8))));
     return 0;
   });
-  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  g.init();
   /** A frame: the pad read with `buttons` held, then the town's HUD. */
   const frame = (buttons = 0, drawn = true) => {
     cpu.setU32(CTRL + 4, buttons);
@@ -172,7 +159,6 @@ test("a save that had Whetstone's data before is taken as having seen it", () =>
   assert.equal(due.windows.length, 1, "one that hasn't closed it yet gets it");
 });
 
-const VADDR = 0x08804000;
 /** An ELF of one code segment with the town HUD's update and layers 10 and 11. */
 function eboot(edit: (words: Map<number, number>) => void = () => {}) {
   const UPDATE = 0x100;

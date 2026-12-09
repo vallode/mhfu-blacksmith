@@ -1,14 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseOvl } from "mhfu-extract/src/container/ovl.js";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
-import { HOOK, assembleHooks } from "../src/patches/game-hooks.js";
+import { HOOK } from "../src/patches/game-hooks.js";
 import { hallSmithyObjects, prepareHallSmithy } from "../src/patches/hall-smithy.js";
 import { hi16, jalTo } from "../src/patches/mips.js";
-import { Cpu } from "./mips-cpu.js";
+import { BLOB, GAME_TASK, HUNTER, SAVE, bootBlob } from "./game.js";
 
-const LOBBY = 0x09a5f200;
+const LOBBY = GAME_TASK;
 const TICK_AT = LOBBY + 0x1000;
 const CALL_AT = LOBBY + 0x1200;
 const SMITHY_AT = LOBBY + 0x1400;
@@ -23,11 +21,7 @@ const SOUND_OBJECT = 0x08a62c8c;
 const HUNTER_FN = 0x088dcebc;
 const TOWN = 0x09b0ffc0;
 const OBJECT = TOWN + 0x40;
-const HUNTER = 0x090b3440;
 const HUNTER_OBJECT = 0x09a4a000;
-const SAVE = 0x09999c60;
-const BLOB = 0x09d65500;
-const HOOKS = 0x08901d38;
 const PAD_READ = 0x08868f50;
 const SMITHY_STATE = 11;
 const HALL_STAGE = 0x55;
@@ -202,19 +196,16 @@ const f32 = (x: number) => Buffer.from(new Float32Array([x]).buffer).readUInt32L
 function hall() {
   const f = found();
   const externs = { ...f.externs };
-  const blob = linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...hallSmithyObjects()], BLOB, externs);
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
-  const hooks = assembleHooks(
-    HOOKS,
-    BLOB,
-    [{ hook: HOOK.pad, target: PAD_READ }],
-    undefined,
-    undefined,
-    [],
-    f.calls.map(({ call, target }) => ({ call, target })),
-  );
-  cpu.load(HOOKS, hooks.code);
+  const g = bootBlob({
+    objects: hallSmithyObjects(),
+    externs,
+    hooks: {
+      originals: [{ hook: HOOK.pad, target: PAD_READ }],
+      calls: f.calls.map(({ call, target }) => ({ call, target })),
+    },
+  });
+  const { cpu } = g;
+  const hooks = g.hooks!;
   cpu.native.set(PAD_READ, () => 0);
   cpu.setU32(externs.rf_smithy_save!, SAVE);
   cpu.setU32(externs.rf_smithy_hunter_object!, HUNTER_OBJECT);
@@ -244,7 +235,7 @@ function hall() {
     game.sounds.push([c.reg[4]! >>> 0, c.reg[5]!, c.reg[6]!]);
     return 0;
   });
-  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  g.init(0, SAVE);
   // The hunter: the local one, in the hall, at the crate.
   cpu.setU16(HUNTER + 0x1e6, 1);
   cpu.setU16(HUNTER + 0x29a, HALL_STAGE);

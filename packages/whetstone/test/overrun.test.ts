@@ -1,7 +1,5 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
 import type { LoadedQuest } from "../src/game/load.js";
 import {
   encodeOverrun,
@@ -12,7 +10,7 @@ import {
   textBytes,
   type OverrunTables,
 } from "../src/patches/overrun.js";
-import { Cpu } from "./mips-cpu.js";
+import { bootBlob } from "./game.js";
 
 const BLOB = 0x09d00000;
 const SAVE = 0x09000000;
@@ -77,15 +75,13 @@ function harness(testMode = false) {
     rf_monsters: MONSTERS,
     rf_overrun_test: testMode ? 2 : 1,
   };
-  const blob = linkBlob(
-    [...decodeObjects(RUNTIME_OBJECTS), ...overrunObjects()],
-    BLOB,
+  const g = bootBlob({
+    objects: overrunObjects(),
+    base: BLOB,
     externs,
-    Infinity,
-    { rf_overrun_data: data },
-  );
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
+    data: { rf_overrun_data: data },
+  });
+  const { cpu } = g;
   BOARD_IDS.forEach((id, n) => cpu.setU16(BOARD + n * 2, id));
   cpu.setU32(LISTS + LIST_INDEX * 4, BOARD);
   cpu.setU32(MONSTERS, MANAGER);
@@ -107,7 +103,7 @@ function harness(testMode = false) {
     c.setU8(record + 0x34, slot);
     return unit;
   });
-  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  g.init(0, SAVE);
 
   const load = (phase: number, id: number, result = 0) => {
     cpu.setU32(LOAD, QUEST_OBJ);
@@ -115,7 +111,7 @@ function harness(testMode = false) {
     cpu.setU32(LOAD + 8, BUF);
     cpu.setU32(LOAD + 12, result);
     cpu.setU32(LOAD + 16, phase);
-    cpu.call(blob.symbols.get("rf_hook3")!, [LOAD]);
+    g.hook(3, LOAD);
     return cpu.u32(LOAD + 4);
   };
   const boardList = () => {
@@ -124,7 +120,7 @@ function harness(testMode = false) {
       ids.push(cpu.u16(at));
     return ids;
   };
-  const frame = () => cpu.call(blob.symbols.get("rf_hook0")!, [HUD]);
+  const frame = () => g.hook(0, HUD);
   /** Accepts and departs on the quest, as the game loads it. */
   const depart = () => {
     for (const phase of [ACCEPT, DEPART]) {

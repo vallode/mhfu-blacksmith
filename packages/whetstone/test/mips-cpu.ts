@@ -1,3 +1,26 @@
+/** Options for a `Cpu`. */
+export type CpuOptions = {
+  /** Names for addresses (the blob's symbols, game functions), so errors say what they ran. */
+  symbols?: ReadonlyMap<string, number> | Readonly<Record<string, number>>;
+  /**
+   * Throws on what the game's code never does on purpose: a load or store below
+   * `0x08000000` outside VRAM (a null or stray pointer) and a division by zero.
+   */
+  strict?: boolean;
+};
+
+/** The game's memory starts here: anything lower is a null or stray pointer. */
+export const USER_MEMORY = 0x08000000;
+/** VRAM, which the game's code does read and write (button-icons.c swaps a texture there). */
+export const VRAM = 0x04000000;
+export const VRAM_END = 0x04200000;
+/** Zero words in a row that mean the code ran off into memory nothing wrote. */
+const ZERO_RUN = 32;
+const hex = (n: number) => `0x${(n >>> 0).toString(16).padStart(8, "0")}`;
+/** What unwritten pages read as: never written to. */
+const ZERO_PAGE = Buffer.alloc(0x10000);
+const ZERO_WORDS = new Int32Array(0x4000);
+
 /**
  * Just enough of a MIPS CPU to run patch and blob code in tests: the integer
  * ops they use (multiply, divide, variable shifts and nor too), with delay slots
@@ -5,8 +28,15 @@
  * sparse 64 KB pages. Game functions
  * the code calls are JavaScript (`native`): they get the CPU and return
  * `$v0`.
+ *
+ * Mistakes say where they are: execution that reaches memory nothing wrote
+ * (a `jal` to a game function the test didn't stub) throws `call to unstubbed
+ * …, from ra …`, and a runaway names its pc and `$ra`, by `symbols` when given.
+ * Reading memory nothing wrote gives zeros without making a page.
  */
 export class Cpu {
+  strict: boolean;
+  private names: [number, string][] = [];
   readonly reg = new Int32Array(32);
   hi = 0;
   lo = 0;
@@ -25,6 +55,48 @@ export class Cpu {
   /** The same pages as words, for aligned loads, stores and instruction fetch. */
   private readonly words = new Array<Int32Array | undefined>(0x10000).fill(undefined);
 
+  constructor({ symbols, strict = false }: CpuOptions = {}) {
+    this.strict = strict;
+    if (symbols) this.nameAll(symbols);
+  }
+
+  /** Adds names for addresses, which error messages use. */
+  nameAll(symbols: ReadonlyMap<string, number> | Readonly<Record<string, number>>): void {
+    const entries = symbols instanceof Map ? [...symbols] : Object.entries(symbols);
+    for (const [name, address] of entries) this.names.push([address >>> 0, name]);
+    this.names.sort((a, b) => a[0] - b[0]);
+  }
+
+  /** `0x…`, with the nearest name at or below it (`rf_init+0x10`) when there is one. */
+  describe(address: number): string {
+    address >>>= 0;
+    let lo = 0;
+    let hi = this.names.length - 1;
+    let best = -1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (this.names[mid]![0] <= address) ((best = mid), (lo = mid + 1));
+      else hi = mid - 1;
+    }
+    if (best < 0 || address - this.names[best]![0] >= 0x10000) return hex(address);
+    const [at, name] = this.names[best]!;
+    return `${hex(address)} (${name}${at === address ? "" : `+0x${(address - at).toString(16)}`})`;
+  }
+
+  /** Whether anything was written in `address`'s 64 KB page. */
+  written(address: number): boolean {
+    return this.pages[address >>> 16] !== undefined;
+  }
+
+  /** An error at `pc`, named, with `$ra`. */
+  private fault(what: string, pc: number): Error {
+    return new Error(`${what} at ${this.describe(pc)}, ra ${this.describe(this.reg[31]!)}`);
+  }
+
+  private read(address: number): Buffer {
+    return this.pages[address >>> 16] ?? ZERO_PAGE;
+  }
+
   private page(address: number): Buffer {
     const key = address >>> 16;
     let page = this.pages[key];
@@ -41,13 +113,13 @@ export class Cpu {
     return this.words[address >>> 16]!;
   }
   u8(address: number): number {
-    return this.page(address)[address & 0xffff]!;
+    return this.read(address)[address & 0xffff]!;
   }
   u16(address: number): number {
-    return this.page(address).readUInt16LE(address & 0xffff);
+    return this.read(address).readUInt16LE(address & 0xffff);
   }
   u32(address: number): number {
-    return this.page(address).readUInt32LE(address & 0xffff);
+    return this.read(address).readUInt32LE(address & 0xffff);
   }
   setU8(address: number, value: number): void {
     this.page(address)[address & 0xffff] = value & 0xff;
@@ -94,8 +166,12 @@ export class Cpu {
     const native = this.native;
     const words = this.words;
     let jumped = true;
+    const strict = this.strict;
+    // Zero words in a row at consecutive addresses, from `zeroFrom`.
+    let zeros = 0;
+    let zeroFrom = 0;
     while (pc !== RETURN) {
-      if (++steps > limit) throw new Error("runaway");
+      if (++steps > limit) throw this.fault(`runaway: ${limit} steps`, pc);
       if (jumped) {
         jumped = false;
         const handler = native.get(pc);
@@ -110,8 +186,20 @@ export class Cpu {
           continue;
         }
       }
-      const code = words[pc >>> 16] ?? this.word(pc);
+      const code = words[pc >>> 16];
+      if (code === undefined) {
+        throw new Error(`call to unstubbed ${this.describe(pc)}, from ra ${this.describe(r[31]!)}`);
+      }
       const w = code[(pc & 0xffff) >>> 2]! >>> 0;
+      if (w === 0) {
+        if (zeros > 0 && pc === zeroFrom + zeros * 4) zeros++;
+        else ((zeros = 1), (zeroFrom = pc));
+        if (zeros >= ZERO_RUN) {
+          throw new Error(
+            `ran into zeroed memory at ${this.describe(zeroFrom)} (an unstubbed call?), from ra ${this.describe(r[31]!)}`,
+          );
+        }
+      } else zeros = 0;
       const op = w >>> 26;
       const rs = (w >>> 21) & 31;
       const rt = (w >>> 16) & 31;
@@ -165,6 +253,7 @@ export class Cpu {
             this.lo = Number(p & 0xffffffffn) | 0;
             this.hi = Number(p >> 32n) | 0;
           } else if (funct === 0x1a) {
+            if (strict && r[rt] === 0) throw this.fault("division by zero", pc);
             if (r[rt] !== 0) {
               this.lo = Math.trunc(r[rs]! / r[rt]!) | 0;
               this.hi = (r[rs]! % r[rt]!) | 0;
@@ -172,6 +261,7 @@ export class Cpu {
           } else if (funct === 0x1b) {
             const a = r[rs]! >>> 0;
             const b = r[rt]! >>> 0;
+            if (strict && b === 0) throw this.fault("division by zero", pc);
             if (b !== 0) {
               this.lo = Math.floor(a / b) | 0;
               this.hi = (a % b) | 0;
@@ -186,7 +276,7 @@ export class Cpu {
             else if (funct === 0x27) v = ~(r[rs]! | r[rt]!);
             else if (funct === 0x2a) v = r[rs]! < r[rt]! ? 1 : 0;
             else if (funct === 0x2b) v = r[rs]! >>> 0 < r[rt]! >>> 0 ? 1 : 0;
-            else throw new Error(`funct ${funct.toString(16)} at ${pc.toString(16)}`);
+            else throw this.fault(`funct ${funct.toString(16)}`, pc);
           }
         }
       } else if (op === 0x09) {
@@ -194,18 +284,22 @@ export class Cpu {
         v = r[rs]! + simm;
       } else if (op === 0x23 || op === 0x24 || op === 0x25 || op === 0x20 || op === 0x21) {
         const at = (r[rs]! + simm) >>> 0;
+        if (strict && at < USER_MEMORY && (at < VRAM || at >= VRAM_END)) {
+          throw this.fault(`load from ${hex(at)}`, pc);
+        }
         to = rt;
         if (op === 0x23) {
           v =
-            (at & 3) === 0
-              ? (words[at >>> 16] ?? this.word(at))[(at & 0xffff) >>> 2]!
-              : this.u32(at);
-        } else if (op === 0x24) v = this.page(at)[at & 0xffff]!;
+            (at & 3) === 0 ? (words[at >>> 16] ?? ZERO_WORDS)[(at & 0xffff) >>> 2]! : this.u32(at);
+        } else if (op === 0x24) v = this.read(at)[at & 0xffff]!;
         else if (op === 0x25) v = this.u16(at);
-        else if (op === 0x20) v = (this.page(at)[at & 0xffff]! << 24) >> 24;
+        else if (op === 0x20) v = (this.read(at)[at & 0xffff]! << 24) >> 24;
         else v = (this.u16(at) << 16) >> 16;
       } else if (op === 0x2b || op === 0x28 || op === 0x29) {
         const at = (r[rs]! + simm) >>> 0;
+        if (strict && at < USER_MEMORY && (at < VRAM || at >= VRAM_END)) {
+          throw this.fault(`store from ${hex(at)}`, pc);
+        }
         if (op === 0x2b) {
           if ((at & 3) === 0) (words[at >>> 16] ?? this.word(at))[(at & 0xffff) >>> 2] = r[rt]!;
           else this.setU32(at, r[rt]!);
@@ -216,7 +310,7 @@ export class Cpu {
       } else if (op === 0x01) {
         if (rt === 0x00 && r[rs]! < 0) target = pc + 4 + simm * 4;
         else if (rt === 0x01 && r[rs]! >= 0) target = pc + 4 + simm * 4;
-        else if (rt !== 0x00 && rt !== 0x01) throw new Error(`regimm ${rt} at ${pc.toString(16)}`);
+        else if (rt !== 0x00 && rt !== 0x01) throw this.fault(`regimm ${rt}`, pc);
       } else if (op === 0x02 || op === 0x03) {
         if (op === 0x03) r[31] = pc + 8;
         target = ((pc + 4) & 0xf0000000) | ((w & 0x03ffffff) << 2);
@@ -258,6 +352,9 @@ export class Cpu {
       } else if (op === 0x22 || op === 0x26 || op === 0x2a || op === 0x2e) {
         // lwl, lwr, swl, swr (little-endian): clang merges byte loads and stores into them.
         const at = (r[rs]! + simm) >>> 0;
+        if (strict && at < USER_MEMORY && (at < VRAM || at >= VRAM_END)) {
+          throw this.fault(`${op < 0x28 ? "load" : "store"} from ${hex(at)}`, pc);
+        }
         const word = at & ~3;
         const k = at & 3;
         const m = this.u32(word);
@@ -274,9 +371,14 @@ export class Cpu {
             (k === 3 ? 0 : m & (0xffffffff << ((k + 1) * 8))) | (u >>> ((3 - k) * 8)),
           );
         } else this.setU32(word, (m & (0x00ffffff >>> ((3 - k) * 8))) | (u << (k * 8)));
-      } else if (op === 0x31) this.fbits[rt] = this.u32((r[rs]! + simm) >>> 0);
-      else if (op === 0x39) this.setU32((r[rs]! + simm) >>> 0, this.fbits[rt]!);
-      else if (op === 0x11) {
+      } else if (op === 0x31 || op === 0x39) {
+        const at = (r[rs]! + simm) >>> 0;
+        if (strict && at < USER_MEMORY && (at < VRAM || at >= VRAM_END)) {
+          throw this.fault(`${op === 0x31 ? "load" : "store"} from ${hex(at)}`, pc);
+        }
+        if (op === 0x31) this.fbits[rt] = this.u32(at);
+        else this.setU32(at, this.fbits[rt]!);
+      } else if (op === 0x11) {
         const f = this.f;
         const fs = rd;
         const fd = sa;
@@ -315,10 +417,10 @@ export class Cpu {
               (unordered && (funct & 1) !== 0) ||
               (!unordered && a === b && (funct & 2) !== 0) ||
               (!unordered && a < b && (funct & 4) !== 0);
-          } else throw new Error(`fpu funct ${funct.toString(16)} at ${pc.toString(16)}`);
+          } else throw this.fault(`fpu funct ${funct.toString(16)}`, pc);
         } else if (rs === 0x14 && funct === 0x20) f[fd] = this.fbits[fs]! | 0;
-        else throw new Error(`cop1 ${rs} at ${pc.toString(16)}`);
-      } else throw new Error(`op ${op.toString(16)} at ${pc.toString(16)}`);
+        else throw this.fault(`cop1 ${rs}`, pc);
+      } else throw this.fault(`op ${op.toString(16)}`, pc);
       if (to !== 0) r[to] = v | 0;
       // The delay slot runs next, then the jump's target: a pc out of sequence.
       jumped = next !== pc + 4;

@@ -2,25 +2,26 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { codeSegment } from "../src/patches/mips.js";
+import { findFreeSlot, findSharpnessLevel } from "../src/patches/pact.js";
 import {
-  findFreeSlot,
   GATHERED,
   OWN,
   demandCaps,
-  encodeDrops,
-  encodePactPool,
-  encodePieceMaterials,
-  findSharpnessLevel,
   pactLevels,
-  packNames,
   pactPool,
   RANK_PIECES,
   RELATED_PIECES,
   tiedItems,
-  encodeTokens,
   trainingTokens,
   type PactPool,
-} from "../src/patches/pact.js";
+} from "../src/patches/pact-pool.js";
+import {
+  encodeDrops,
+  encodePactPool,
+  encodePieceMaterials,
+  packNames,
+  encodeTokens,
+} from "../src/patches/pact-tables.js";
 import {
   EQUIPMENT_ICON_SIGNATURE,
   FILL_SIGNATURE,

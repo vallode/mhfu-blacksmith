@@ -359,7 +359,7 @@ first two words of the routine that links flat draws (EU 0x088596C8, about
 the sound's panning can be left alone. With them go the wider on-screen
 checks (`src/patches/ratio.ts`, `BOUNDS_CHECKS`).
 
-An entry hook with `regs` (hooks 12 and 13, `blob/pact.c`'s Dry) gets a pointer to the ten registers the stub saved, `u32[10]` in the order above, and the stub loads them back after it: a hook may rewrite the arguments the game's routine goes on with (13 sets a heal's amount to 0), and reads `$t0`-`$t3`, the fifth to eighth.
+An entry hook with `regs` (hooks 12 and 13, the Hunter's Pact's Dry: `blob/pact-window.c` and `blob/pact-keep.c`, which `pact.c` includes) gets a pointer to the ten registers the stub saved, `u32[10]` in the order above, and the stub loads them back after it: a hook may rewrite the arguments the game's routine goes on with (13 sets a heal's amount to 0), and reads `$t0`-`$t3`, the fifth to eighth.
 
 In the blob, `blob/runtime.c` defines `rf_init` and `rf_hook0`…, and
 features register callbacks with `rf_on(RF_HOOK_*, fn)` from their init
@@ -514,10 +514,10 @@ walk in the interpreter.
 
 ## Hunter's Pact
 
-Whetstone's `blob/pact.c` on hooks 0, 1, 2 and 4, with
-`monsters.c`, and a reward pool made per seed (`pactPool` in
-`src/patches/pact.ts`, handed to `applyMods` as a
-`LoaderFeature`), linked in as
+Whetstone's `blob/pact.c` (with the parts it includes, `blob/pact-*.c`) on
+hooks 0, 1, 2 and 4, with `monsters.c`, and a reward pool made per seed
+(`pactPool` in `src/patches/pact-pool.ts`; `pactFeature` in
+`src/patches/pact.ts` hands it to `applyMods` as a `LoaderFeature`), linked in as
 `rf_pact_pool` (`linkBlob`'s `data`).
 
 - **Quest start.** Hook 0 sees a new quest when hook 2 saw `game_task`
@@ -603,7 +603,7 @@ Whetstone's `blob/pact.c` on hooks 0, 1, 2 and 4, with
   quest left unfinished never reaches the hook, and the next quest forgets
   the pact.
 
-`packages/whetstone/test/pact.test.ts` runs it in the interpreter against a fake quest, HUD,
+`packages/whetstone/test/pact*.test.ts` run it in the interpreter against a fake quest, HUD,
 hunter, pad, printer and save.
 
 ## Elite monsters

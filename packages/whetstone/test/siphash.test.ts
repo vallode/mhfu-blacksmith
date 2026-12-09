@@ -6,18 +6,18 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { decodeObjects, linkBlob } from "../src/blob/link.js";
+import { BLOB } from "./game.js";
 import { Cpu } from "./mips-cpu.js";
 import { SIPHASH_TEST_OBJECTS } from "./siphash-test-object.js";
 
-const BASE = 0x09d65500;
 const KEY = 0x09e00000;
 const IN = 0x09e00100;
 const OUT = 0x09e00200;
 
 function tag(key: Uint8Array, message: Uint8Array): string {
-  const blob = linkBlob(decodeObjects(SIPHASH_TEST_OBJECTS), BASE);
+  const blob = linkBlob(decodeObjects(SIPHASH_TEST_OBJECTS), BLOB);
   const cpu = new Cpu();
-  cpu.write(BASE, blob.image);
+  cpu.write(BLOB, blob.image);
   cpu.write(KEY, Buffer.from(key));
   cpu.write(IN, Buffer.from(message));
   cpu.call(blob.symbols.get("rf_test_siphash")!, [KEY, IN, message.length, OUT]);
