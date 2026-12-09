@@ -84,6 +84,7 @@ import { stayInBed } from "./patches/stay-in-bed.js";
 import { chefBubbles } from "./patches/chef-bubble.js";
 import { merchantGear } from "./patches/merchant-gear.js";
 import { extraHunter } from "./patches/extra-hunter.js";
+import { wardrobeSpike } from "./patches/wardrobe.js";
 import { weaponHistory } from "./patches/weapon-history.js";
 import { applySixHunters } from "./patches/six-hunters.js";
 import { attackHitboxes } from "./patches/hitboxes.js";
@@ -471,6 +472,8 @@ export interface ModsOptions {
   overrunTest?: boolean;
   /** For testing in game: a copy of the hunter goes on every quest in the fifth player slot (`src/patches/extra-hunter.ts`). */
   extraHunter?: boolean;
+  /** For testing in game: the Wardrobe spike's fixed layered look (`src/patches/wardrobe.ts`). */
+  wardrobeSpike?: boolean;
   /** For testing more than four hunters online: the network isn't cut off (`src/patches/no-online.ts`). */
   online?: boolean;
   /** For testing: up to six hunters in a Gathering Hall room (`src/patches/six-hunters.ts`); implies `online`. */
@@ -879,6 +882,7 @@ function prepareOwnFeatures(plan: LoaderPlan) {
   for (const feature of [
     ...(options.features ?? []),
     ...(options.extraHunter ? [extraHunter] : []),
+    ...(options.wardrobeSpike ? [wardrobeSpike] : []),
     ...(pact ? [pact] : []),
   ].filter(plan.isOn)) {
     const part = addFeature(plan, feature, plan.objects);
@@ -1026,6 +1030,7 @@ function installLoader(game: GameData, edits: Edits, plan: LoaderPlan): Installe
       ...(withRatio ? ratio!.hooks : []),
       ...standalone.flatMap((part) => part.entryHooks ?? []),
       ...(pactPart?.entryHooks ?? []),
+      ...parts.filter((p) => p !== pactPart).flatMap((part) => part.entryHooks ?? []),
     ];
     const hit = standalone.find((part) => part.hit)?.hit;
     // The START menus' calls, then the HUD's that the screen ratio pins it by, then reward

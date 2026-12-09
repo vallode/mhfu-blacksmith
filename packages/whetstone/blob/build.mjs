@@ -85,6 +85,7 @@ const BLOBS = {
   silhouette: [["silhouette.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
   villageNight: [["village-night.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
   // For testing in game: a fifth hunter on a quest.
+  wardrobe: [["wardrobe.c"], "src/blob"],
   extraHunter: [["extra-hunter.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
   villageGhosts: [
     ["village-ghosts.c", "link.c", "ghost-gear.c"],
