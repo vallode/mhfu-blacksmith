@@ -77,7 +77,8 @@ export function handleApi(linker: Linker, path: string, body: string): ApiReply 
     case "/link": {
       if (!isText(input.discordName, 100)) return { status: 400, json: { error: "discordName" } };
       if (!isText(input.token, 1000)) return { status: 400, json: { error: "token" } };
-      return { status: 200, json: linker.start(input.discordId, input.discordName, input.token) };
+      const started = linker.start(input.discordId, input.discordName, input.token);
+      return started ? { status: 200, json: started } : { status: 503, json: { error: "busy" } };
     }
     case "/unlink": {
       if (typeof input.hunterId !== "string" || !/^[0-9a-f]{32}$/.test(input.hunterId))
