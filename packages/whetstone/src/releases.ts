@@ -35,6 +35,98 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2026.12.09",
+    savesCarryOver: true,
+    changes: [
+      {
+        kind: "feature",
+        text: "New guild perks: Uncharted perks have to be spotted first to unlock them.",
+      },
+      {
+        kind: "feature",
+        text: "New guild perk: Cat Overboard, makes your hits send your Felyne comrade flying.",
+      },
+      {
+        kind: "feature",
+        text: "New guild perk: Message in a Bottle carries more Demondrugs and Armorskins.",
+      },
+      {
+        kind: "feature",
+        text: "New guild perk: Smuggler's Cache carries more Max Potions and Lifepowders.",
+      },
+      {
+        kind: "feature",
+        text: "Link to Discord: a new row under Online links your hunter to your Discord account.",
+      },
+      {
+        kind: "feature",
+        text: "Online: hunters near you in Pokke Village now wear their own armor and weapon.",
+      },
+      {
+        kind: "feature",
+        text: "Harvest All: now also fishes at the pier.",
+      },
+      {
+        kind: "feature",
+        text: "New pact: Cursed gives you a negative armor skill for the quest; the worse the skill, the better the reward.",
+      },
+      { kind: "change", text: "Online: the nearest 63 hunters are now the ones you see." },
+      { kind: "change", text: "Online: your upload no longer grows with the hunters online." },
+      { kind: "change", text: "Welcome window: now mentions online play and the Discord." },
+      {
+        kind: "change",
+        text: "Endless hunts: the reward money is now paid in full from the 3rd monster, a third after one and two thirds after two.",
+      },
+      { kind: "change", text: "Gather cue: the ○ cue is no longer shown where ○ carves." },
+      {
+        kind: "change",
+        text: "Favorites: SELECT in Change Equipment and Sell Equipment opens on Sort, and the list is Sort, Weapons, Armor and Favorites, with Sort clearing any filter in place of All",
+      },
+      {
+        kind: "change",
+        text: "Pokke Village at night: the glow of the fires on the snow is now warmer at the heart and redder at the edge.",
+      },
+      {
+        kind: "fix",
+        text: "Damage numbers: hits on a part above or below the screen now show on screen.",
+      },
+      {
+        kind: "fix",
+        text: "Elite monsters: they no longer follow you into Base Camp, and give up on you if you stay there.",
+      },
+      {
+        kind: "fix",
+        text: "Endless hunts: ending one before the first monster is hunted is now a failure, with no rewards.",
+      },
+      {
+        kind: "fix",
+        text: "Endless hunts: Quest Info now shows the monsters hunted and the reward so far, in place of a junk goal and 900,000z.",
+      },
+      {
+        kind: "fix",
+        text: "Easier gathering: ○ carves a monster lying at a mining, bug or fishing spot again.",
+      },
+      {
+        kind: "fix",
+        text: "Guild perks: the gather cue shows a Bone at a bone pile instead of a Herb.",
+      },
+      {
+        kind: "fix",
+        text: "Item Box: opening it at the Farm or Gathering Hall no longer crashes on FUComplete.",
+      },
+      { kind: "fix", text: "Harvest All: the Casting Machine now takes a Net from the pouch too." },
+      {
+        kind: "fix",
+        text: "Harvest All: the Casting Machine is now used up until the next quest.",
+      },
+      { kind: "fix", text: "Harvest all: now also sends the farm's Dung to the Item Box." },
+      {
+        kind: "fix",
+        text: "HUD size: the list that opens with L, for a gunner's shots or a Bow's coatings, now shrinks with the item bar.",
+      },
+    ],
+  },
+  {
     version: "2026.12.08.3",
     savesCarryOver: true,
     changes: [
