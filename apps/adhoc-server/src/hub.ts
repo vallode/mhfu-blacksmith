@@ -12,8 +12,9 @@
  *   at full rate only from its nearest peers; the rest at most every so often.
  * - Batching: what a connection is sent within flushMs goes out in one write.
  * - Linking (optional): PDP datagrams a Whetstone disc sends to the beacon's
- *   MAC on LINK_PORT go to link.ts, never to a player, and its answers come
- *   back as datagrams from the beacon. A hunter it proves or links is kept on
+ *   MAC go to link.ts, never to a player, and its answers come back as
+ *   datagrams from the beacon, on the port they were sent to (the ghosts'
+ *   20100 plus the player's PPSSPP port offset, which the relay sees). A hunter it proves or links is kept on
  *   the player's control connection for the session.
  * - A PDP datagram sent to the broadcast MAC (ff:ff:ff:ff:ff:ff) goes to
  *   everyone else in the sender's group with that port open. PPSSPP sends a
@@ -59,7 +60,7 @@ import {
   WHETSTONE_PRODUCT,
 } from "./protocol.js";
 import { type Ghost, readGhost, ghostSignature } from "./ghost.js";
-import { LINK_PORT, type Linker } from "./link.js";
+import { type Linker } from "./link.js";
 
 /** One connection's transport, as the hub sees it. */
 export interface Link {
@@ -599,7 +600,7 @@ export class Hub {
       if (ghost) conn.ghost = ghost;
       if (dmac === BEACON_NUMBER) {
         // The server's own: no player has the beacon's MAC.
-        if (this.options.linker && dport === LINK_PORT) this.link(conn, payload);
+        if (this.options.linker) this.link(conn, dport, payload);
         continue;
       }
       if (dmac === BROADCAST_NUMBER) {
@@ -648,10 +649,10 @@ export class Hub {
   }
 
   /** A link packet from a player's PDP socket: link.ts answers from the beacon. */
-  private link(conn: Conn, payload: Uint8Array): void {
+  private link(conn: Conn, port: number, payload: Uint8Array): void {
     const answer = this.options.linker!.packet({ mac: conn.macRaw!, addr: conn.addr }, payload);
     for (const reply of answer.replies) {
-      if (!conn.closed) this.datagram(BEACON_BSSID, LINK_PORT, conn, reply);
+      if (!conn.closed) this.datagram(BEACON_BSSID, port, conn, reply);
     }
     if (!answer.hunter) return;
     const ctl = this.users.get(conn.mac!);

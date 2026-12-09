@@ -9,7 +9,8 @@
  * online (HELLO, CHALLENGE, PROOF), without sending it again.
  *
  * The game talks to the server through PDP datagrams sent to the beacon's
- * MAC on LINK_PORT; the hub hands those to `packet` instead of relaying them,
+ * MAC from the village ghosts' socket (LINK_PORT, plus the player's PPSSPP
+ * port offset on the relay); the hub hands those to `packet` instead of relaying them,
  * and sends what it returns back as datagrams from the beacon. Nothing here
  * knows about sockets.
  *

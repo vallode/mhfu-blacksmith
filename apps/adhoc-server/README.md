@@ -34,6 +34,24 @@ can stand in for them. On top:
   bot shows it ([`apps/discord-bot`](../discord-bot/README.md)).
 - **Batching.** What a player is sent within `FLUSH_MS` (10 ms) goes out in one
   write.
+- **Linking** (with `LINK_SECRET`). Players link their hunters to Discord
+  accounts: the bot asks for six buttons and the player presses them in game
+  (`src/link.ts`; the game's side is [Linking to
+  Discord](../../packages/whetstone/docs/multiplayer.md#linking-to-discord)).
+  The game's packets go to the beacon's MAC, which joining the village's
+  group announces as a peer, and are answered from it, never relayed. Links
+  are kept in SQLite (`src/store.ts`, `LINK_DB`, by default
+  `$STATE_DIRECTORY/links.db`): a random ID and key, the Discord account and
+  name, the save name, and the day last seen; no MACs or addresses. A
+  linked game proves it holds its key each time it goes online. When two
+  logins on one MAC prove different hunters, both hear that their PPSSPPs
+  share a MAC.
+- **Linking API**, for the bot, on the status port: `POST /link`
+  (`{discordId, discordName, token}` → `{buttons, expiresAt}`), `POST
+/unlink` and `POST /hunters`, each signed with `LINK_SECRET`
+  (`X-Link-Signature: t=<seconds>,v1=<HMAC-SHA256 of "t\nMETHOD\npath\nbody">`,
+  60 s of skew; `src/api.ts`). With `DISCORD_APPLICATION_ID`, a link edits
+  the bot's reply in Discord through the interaction's token.
 - **Welcome.** A Whetstone disc that logs in hears one chat line from Server,
   at most once a day per player: where to find others on Discord
   (`whetstone.vallode.com/link`). `WELCOME` changes it; empty turns it off.
@@ -169,6 +187,11 @@ a user that owns nothing.
    carries HTTP, not these ports.
 7. Check from another machine: `nc -vz adhoc.vallode.com 27312` (and with
    `-6`), then two PPSSPPs on different networks joining the village.
+
+Linking needs `LINK_SECRET` (any long random string, the bot's
+`ADHOC_API_SECRET`) and `DISCORD_APPLICATION_ID` in `/etc/adhoc-server.env`,
+and the unit's `StateDirectory=` (`/var/lib/adhoc-server`, for `links.db`):
+run setup.sh again for that. Back `links.db` up off the machine.
 
 Settings such as `INTEREST_NEAREST=16` go in `/etc/adhoc-server.env` on the
 server, then `systemctl restart adhoc-server`. `journalctl -u adhoc-server`

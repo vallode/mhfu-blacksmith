@@ -199,14 +199,18 @@ test("with no linker, a datagram to the beacon goes nowhere", () => {
   assert.equal(b.po.take().length, 0);
 });
 
-test("a datagram to the beacon on another port goes nowhere", () => {
-  const { linker } = makeLinker();
+test("a datagram to the beacon on PPSSPP's offset port is answered on that port", () => {
+  // PPSSPP adds its port offset (10000 by default) to the port on the relay.
+  const { store, linker } = makeLinker();
+  store.put(row("11".repeat(ID_LEN), new Uint8Array(16), "Disc"));
   const hub = new Hub({ flushMs: 0, linker });
-  const a = player(hub, 1);
-  const b = player(hub, 2);
-  const id = Uint8Array.from({ length: ID_LEN }, (_, k) => 0x11 + k);
-  hub.data(a.po, pdp(BEACON_BSSID, LINK_PORT + 1, hello(id)));
-  assert.equal(a.po.take().length, 0);
+  const a = player(hub, 1, "POKKE", LINK_PORT + 10000);
+  const b = player(hub, 2, "POKKE", LINK_PORT + 10000);
+  hub.data(a.po, pdp(BEACON_BSSID, LINK_PORT + 10000, hello(bytesOf("11".repeat(ID_LEN)))));
+  const got = datagrams(a.po.take());
+  assert.equal(got.length, 1);
+  assert.equal(got[0]!.payload[4], CHALLENGE);
+  assert.equal(got[0]!.port, LINK_PORT + 10000);
   assert.equal(b.po.take().length, 0);
 });
 

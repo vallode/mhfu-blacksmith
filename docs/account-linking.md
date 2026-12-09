@@ -244,6 +244,24 @@ products.
   instances sharing a MAC to see the warning. `pnpm check:discs --fit` at the
   end.
 
+### Built so far
+
+Steps 2 to 4 are on `agent/discord-linking`, seen working on EU headless
+against a local server. What changed from the plan while building:
+
+- PPSSPP sends a datagram only to a MAC it has been told of, so the server
+  announces the beacon as a peer when a Whetstone disc joins the village
+  ghosts' group. Broadcasts reach it too; it ignores them.
+- On the relay the port carries PPSSPP's port offset (20100 + 10000 by
+  default), so the server takes link packets on any port and answers on it.
+- The entry window is a panel over the Whetstone window (`rf_menu_panel` in
+  `blob/menu.c`), not a window over the town: the START menu stays open
+  under it.
+- `/hunters` is a signed `POST`, like the others, and `GET /online` isn't
+  built yet (it's for the features below).
+- ACK isn't sent: a link that isn't saved is replaced the next time the same
+  account links the same save name.
+
 ## What it enables
 
 Each of these is its own PR once linking ships.
