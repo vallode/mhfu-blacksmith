@@ -157,13 +157,40 @@ own, `sceNetAdhocctlAddHandler`, that hears the scan's end: PPSSPP leaves the
 scanning state only with that event, about a second in, and a connect before
 it is refused as busy; then `sceNetAdhocctlGetScanInfo`, up to 10 seconds), then joins an ad hoc group of its own, `POKKE` (the
 system's connect dialog), opens a PDP socket on port 20100
-and broadcasts the hunter's state (position, heading, speed, sex, what it's
-doing, name; 56 bytes): every other frame while it moves, twice a second
-while it stands, and at once when it starts, stops or changes place. Each
-frame it reads up to 128 packets, so 63 peers' (about 32 a frame at most)
-never back up. Peers are known by MAC, up to 63, and everyone in the same
-place is drawn, as a crowd (below). Off sends
-a goodbye, closes the socket and leaves the group.
+and sends the hunter's state to the server's hub, a peer of the server's own
+(MAC `02:57:48:53:54:00`), which passes it on to everyone else in the group.
+A broadcast was a send per peer from each client (PPSSPP's relay mode sends
+it to each peer in turn), so a client's upload grew with the crowd; to the
+hub it's one. Two packets, little endian:
+
+- A state, 24 bytes, `GHS2`: `+4` a sequence number (u16), `+6` flags (bit 0
+  in a place ghosts show in, bit 1 female), `+7` the place, `+8` what it's
+  doing (0 unknown, 1 idle, 2 walk, 3 run, 4 gone), `+9` and `+10` its
+  heading's x and z × 127 (s8), `+11` its speed, units a frame × 16 (u8, up
+  to 255), `+12` x, y and z (floats). Every other frame while it moves, twice
+  a second while it stands, and at once when it starts, stops or changes
+  place.
+- An identity, 96 bytes, `GHI2`: `+4` the hunter's name (10 u16s, ended by a
+  0), `+24` its equipment: its players-table record's bytes `+0x30` to
+  `+0x78`, the weapon and the five armour slots. Every 4 seconds, at once
+  when the net comes up, and a half second at most after the name or
+  equipment changes. Nothing is drawn from the equipment yet: it's kept for
+  each peer, after the box's other fields.
+
+Each frame it reads up to 128 packets, so 63 peers' (about 32 a frame at
+most) never back up; anything but a whole state or identity is passed over.
+Peers are known by MAC, up to 63, and a peer gets a slot from its state; an
+identity from a peer with no slot is dropped, and the next comes soon. With
+every slot held, a newcomer in the village takes the slot of the peer
+farthest from the local hunter (one in another place, or out of the
+village, is farther than anyone here) if it's nearer than that one, and
+starts afresh there: no name until its identity, drawn first where it is.
+So the 63 seen are the nearest. Everyone in the same place is drawn, as a
+crowd (below). Off sends a goodbye, closes the socket and leaves the group.
+
+The hub, the two packets and the nearest-first slots haven't been seen in
+game yet. The server translates between these and released discs' 56-byte
+`GHS1` broadcasts, so the blob speaks only these.
 
 While the row says ON, its help counts the others online (heard in the last 5
 seconds, wherever they are) and those where the local hunter is. A peer in the
@@ -199,14 +226,14 @@ What the game does (EU addresses):
   follow code goes by the unit's action byte (`+0x299`) and the distance: from
   idle, walk past 20 and run past 150; a walk stops under 1 and runs past 150;
   a run only stops, under 1, so a walk after a run takes a frame with the
-  target on the unit. Each packet carries what the sender's own unit is doing
+  target on the unit. Each state carries what the sender's own unit is doing
   (its `+0x299`); the local hunter in the village moves at 5.5 a frame, as a
   walk.
 - Every hunter's name tag in the village is the save's own hunter name (the
   players table's `+0x4A0`, 8 UTF-16 characters): the tag loop (EU 0x08835560,
   the unit slot in `$s2`) prints it with EU 0x088912BC from two calls (EU
   0x08835874 and 0x088359B8), which hook 8 takes so a ghost's prints its
-  peer's name, sent in each packet. The crowd's tags are the nearest copies'
+  peer's name, sent in its identity. The crowd's tags are the nearest copies'
   (below); the templates' are left out.
 - The place is the hunter unit's `+0x29A` (u16): 0x8B Pokke Village, 0x42 the
   House, 0x0D the Felyne Kitchen, 0x2E the Farm, 0x55 the offline Gathering
@@ -264,7 +291,10 @@ is a world matrix and a call.
   view use (idle; walk now and 15 frames ago; run now and 9 frames ago), for
   each sex, on the CPU into vertex buffers (u16 UV, s8 normal, s16 position:
   14 bytes a vertex). The two sexes' skeletons are the same to 2 units, so
-  either mesh takes the templates' joints.
+  either mesh takes the templates' joints. A pose no near copy (whole mesh)
+  is drawn in is skinned only as far as the far mesh reaches: its vertices
+  come first in the table (618 of the male's 1641, 570 of the female's
+  1727), so that's about a third of the CPU's work for that buffer.
 - Each peer in view gets its pose's buffer with its own world matrix: its
   heading, its place and the camera's view (the camera's global 0x089CBBE4,
   the matrix at `+0xBC0`). The nearest 16 get the whole mesh, the rest a far
@@ -287,7 +317,10 @@ is a world matrix and a call.
   vertices, 2289 and 2509 triangles), its weights, normals and inverse binds,
   its seven textures in one 256 × 128 8-bit atlas, and its far mesh: 599
   triangles by half-edge collapse (vertices merged into a neighbour, by
-  quadric error), so it indexes the same skinned vertices. The table is
+  quadric error), so it indexes the same skinned vertices. Those vertices
+  are moved to the front of the table, in their order, then the rest in
+  theirs, and both meshes' indices renumbered to match; each far entry gives
+  their count (`far_verts`). The table is
   198 KB, and with the vertex buffers (252 KB) the ghosts take about 460 KB of the blob, which is about 1,030 KB of its
   1.25 MB (`BLOB_ROOM`) with the defaults.
 - The game's GE engine object (`*0x08A62C40`) has the two 256 KB lists at
