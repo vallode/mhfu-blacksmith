@@ -208,7 +208,7 @@ export function textProblem(q: EndlessQuest): string | null {
 }
 
 /** Where `endlessTest` puts them instead: first on the Village Chief's 6★ board, as the test save's chief opens it. */
-const TEST_SLOT = { board: "village", star: 6, level: "mission_jpn/level6.mib" } as const;
+export const TEST_SLOT = { board: "village", star: 6, level: "mission_jpn/level6.mib" } as const;
 
 /** Elder dragons (Kushala Daora, Chameleos, Teostra, Lunastra, Lao-Shan Lung and Ashen, Yama Tsukami) and the Vespoid Queen. */
 export const LEFT_OUT = new Set([54, 59, 56, 57, 12, 13, 26, 80]);

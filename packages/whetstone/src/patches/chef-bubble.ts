@@ -24,7 +24,7 @@ import type { Report } from "../report.js";
 import { decodeObjects } from "../blob/link.js";
 import { CHEF_BUBBLE_OBJECTS } from "../blob/chef-bubble-object.js";
 import type { HookCall } from "./game-hooks.js";
-import { jalTo, jumpTarget, op } from "./mips.js";
+import { jalTo, jumpTarget, op, codeWordsOr0 } from "./mips.js";
 
 /**
  * The chef's check: `addiu $sp, -0x20; sw $ra; sw $s3; sw $s2; sw $s1;
@@ -53,8 +53,7 @@ export function prepareChefBubbles(
   const { reader, loadBase: base } = lobbyTask.ovl;
   const code = reader.buf;
   const end = base + code.length;
-  const at = (vaddr: number) =>
-    vaddr >= base && vaddr + 4 <= end ? code.readUInt32LE(vaddr - base) : 0;
+  const at = codeWordsOr0(code, base, end);
   const mismatch = "this game's Felyne chefs don't match";
   const checks: number[] = [];
   for (let pc = base; pc + CHECK_WORDS.length * 4 <= end; pc += 4) {

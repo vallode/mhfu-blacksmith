@@ -22,11 +22,9 @@
  * run in RF_HOOK_REWARDS after the sort and tag their slots via rf_reward_tag.
  */
 #include "rf.h"
+#include "rf-util.h"
 
 /* Found per disc (src/patches/reward-colors.ts). */
-extern const u8 rf_game_task[];             /* game_task.ovl's load address */
-extern const u8 rf_fill[];                  /* fill(hud, x, y, w, h, r, g, b, [sp] alpha) */
-extern const u8 rf_window[];                /* window(hud, rect, text, alpha) */
 extern u8 *const rf_reward_quest[];         /* global holding the quest object */
 extern const u8 rf_reward_cap_prob[];       /* cap_break's capture probability tables */
 extern const u8 rf_reward_roll_site[];      /* hook 8 site: rewardRoll's draw-chance rand() */
@@ -111,16 +109,6 @@ static u8 active;
 static u8 rolling;
 static u8 main_done;
 
-static int in_ram(const void *p) {
-  const u32 a = (u32)p;
-  return a >= 0x08800000 && a < 0x0a000000;
-}
-
-static int game_task_loaded(void) {
-  const u32 *name = (const u32 *)(rf_game_task + 0x20);
-  return name[0] == 0x656d6167 && name[1] == 0x7361745f; /* "game_tas" */
-}
-
 static void reset_roll(void) {
   for (u32 k = 0; k < SLOTS; k++) {
     cat[k] = 0;
@@ -128,11 +116,11 @@ static void reset_roll(void) {
   }
   rolling = 1;
   main_done = 1;
-  if (in_ram(rf_reward_quest)) {
+  if (rf_in_ram(rf_reward_quest)) {
     const u8 *q = *rf_reward_quest;
-    if (in_ram(q)) {
+    if (rf_in_ram(q)) {
       const u16 *tables = *(const u16 *const *)(q + QUEST_REWARDS);
-      if (in_ram(tables) && tables[0] == TABLE_MAIN) main_done = 0;
+      if (rf_in_ram(tables) && tables[0] == TABLE_MAIN) main_done = 0;
     }
   }
 }
@@ -190,7 +178,7 @@ void rf_reward_tint(u8 *hud, const struct rf_reward_grid *g, const u8 *cats, con
 
 static void draw_grid(u8 *hud) {
   if (!active || !save || !hud) return;
-  if (!game_task_loaded()) {
+  if (!rf_game_task_loaded()) {
     active = 0;
     return;
   }
@@ -266,7 +254,7 @@ static void menu(u8 *arg) {
 
 static void pad(u8 *ctrl) {
   (void)ctrl;
-  if ((active || rolling) && !game_task_loaded()) {
+  if ((active || rolling) && !rf_game_task_loaded()) {
     active = 0;
     rolling = 0;
   }

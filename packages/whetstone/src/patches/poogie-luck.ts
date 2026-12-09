@@ -55,6 +55,7 @@ import {
   luiLwAddress,
   maskWord,
   signed16,
+  segmentWords,
 } from "./mips.js";
 
 /**
@@ -202,7 +203,7 @@ export function findPetSites(
   if (!best || best[1] < 3) return "the EBOOT's hunter lookup doesn't match";
   const [hunters, hunter] = best[0].split(",").map(Number) as [number, number];
   // hunter(object, index): `object[3 + index]` for an index under 6.
-  const word = (vaddr: number) => eboot.readUInt32LE(segment.offset + (vaddr - segment.vaddr));
+  const word = segmentWords(eboot, segment);
   if (word(hunter + 0x24) !== 0x8c42000c || word(hunter + 0x28) !== 0x03e00008) {
     return "the EBOOT's hunter lookup doesn't match";
   }
@@ -297,8 +298,7 @@ export function preparePoogieLuck(
     return "this EBOOT's code doesn't match";
   }
 
-  const word = (vaddr: number) =>
-    vanillaEboot.readUInt32LE(segment.offset + (vaddr - segment.vaddr));
+  const word = segmentWords(vanillaEboot, segment);
   if (word(picker + (PICKER_WORDS - 2) * 4) !== 0x03e00008) {
     return "this EBOOT's code doesn't match";
   }

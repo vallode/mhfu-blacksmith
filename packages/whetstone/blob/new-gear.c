@@ -23,6 +23,7 @@
  * second draw, on a HUD layer above the smithy's.
  */
 #include "rf.h"
+#include "rf-util.h"
 
 /* Found per disc (src/patches/weapon-tree.ts, new-gear.ts). */
 extern const u8 rf_tree_smithy[];
@@ -38,9 +39,6 @@ extern const u8 rf_tree_title_bar[]; /* title_bar(hud, x, y, w, h): a menu row's
 extern const u8 rf_new_armor_create[]; /* the armor's create entries, 26 bytes each */
 extern const u8 rf_new_armor_flags[];  /* armor_flags(_, piece): who wears it, 1 and 2 the sexes, 4 and 8 Blademaster and Gunner */
 extern const u8 rf_new_part_kinds[];   /* the part menu's rows' box kinds */
-extern u8 *const rf_printer[];
-extern const u8 rf_print[];
-__attribute__((weak)) extern const u8 rf_menu_confirm[];
 
 static u32 call(const void *fn, u32 a, u32 b, u32 c) { return rf_call8(fn, a, b, c, 0, 0, 0, 0, 0); }
 static u8 *save;
@@ -320,7 +318,7 @@ static void row_badge(u32 row) {
 /* Where a row's name ends, from its text. */
 static s32 name_end(const u8 *row) {
   const u32 at = *(const u32 *)(row + L_NAME);
-  if (at < 0x08800000 || at >= 0x0a000000) return NAME_X;
+  if (!rf_in_ram((const void *)at)) return NAME_X;
   const char *name = (const char *)at;
   s32 n = 0;
   while (n < 64 && name[n]) n++;

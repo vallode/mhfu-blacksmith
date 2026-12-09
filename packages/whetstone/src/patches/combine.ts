@@ -57,7 +57,17 @@ import type { LoaderCall, LoaderFeature } from "../mods.js";
 import type { Report } from "../report.js";
 import { type MenuSites, NO_SITE } from "./game-hooks.js";
 import { findFarmLog } from "./harvest.js";
-import { codeSegment, hiLo, jumpTarget, luiLwAddress, op, rs, rt } from "./mips.js";
+import {
+  codeSegment,
+  hiLo,
+  jumpTarget,
+  luiLwAddress,
+  op,
+  rs,
+  rt,
+  segmentWordsOr0,
+  codeWordsOr0,
+} from "./mips.js";
 import { findBoxCalls } from "./send-all.js";
 
 /** The pouch's Combine, in both menus' run jump tables. */
@@ -120,10 +130,7 @@ export function prepareCombine(
 ): Combine | string {
   const segment = codeSegment(vanillaEboot);
   if (!segment) return "the EBOOT isn't an ELF";
-  const at = (vaddr: number) =>
-    vaddr >= segment.vaddr && vaddr + 4 <= segment.vaddr + segment.size
-      ? vanillaEboot.readUInt32LE(segment.offset + (vaddr - segment.vaddr))
-      : 0;
+  const at = segmentWordsOr0(vanillaEboot, segment);
   const mismatch = "this game's pouch combine doesn't match";
 
   // Each menu's run: its jump table's entry 1, and that case's call.
@@ -212,8 +219,7 @@ function overlayScanner(lobbyTask: LoadedOverlay) {
   const { reader, loadBase: base } = lobbyTask.ovl;
   const code = reader.buf;
   const end = base + (code.length & ~3);
-  const at = (vaddr: number) =>
-    vaddr >= base && vaddr + 4 <= end ? code.readUInt32LE(vaddr - base) : 0;
+  const at = codeWordsOr0(code, base, end);
   const calls = (match: (pc: number) => boolean) => {
     const found: number[] = [];
     for (let pc = base; pc < end; pc += 4) if (op(at(pc)) === 3 && match(pc)) found.push(pc);

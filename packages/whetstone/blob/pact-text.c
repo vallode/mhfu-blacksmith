@@ -105,11 +105,11 @@ static int find_break(u8 *q) {
   if (*(u32 *)(q + HUD_QUEST + QUEST_GOALS + 8) || q[Q_GOAL_COUNT] != 1) return 0;
   const u32 em = *(u16 *)(q + HUD_QUEST + QUEST_GOALS + 4);
   u8 *manager = *rf_monsters;
-  if (!valid(manager)) return 0;
+  if (!rf_in_ram_words(manager)) return 0;
   const u8 *m = 0;
   for (u32 s = 0; s < HUNT_SLOTS && !m; s++) {
     const u8 *e = *(u8 **)(manager + MANAGER_MONSTERS + s * 4);
-    if (valid(e) && (e[4] & 1) && e[UNIT_TYPE] == em && *(const s16 *)(e + UNIT_HP) > 0) m = e;
+    if (rf_in_ram_words(e) && (e[4] & 1) && e[UNIT_TYPE] == em && *(const s16 *)(e + UNIT_HP) > 0) m = e;
   }
   if (!m || rf_monster_is_siege(m)) return 0;
   const u32 hp = (u32) * (const s16 *)(m + UNIT_HP_MAX);

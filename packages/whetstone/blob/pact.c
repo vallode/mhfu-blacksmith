@@ -26,27 +26,15 @@
  * pact-hunted.c (the monster pacts) and pact-window.c (drawing the window).
  */
 #include "monsters.h"
+#include "rf-util.h"
 
 /* Found per disc (src/patches/pact.ts). */
-extern const u8 rf_game_task[]; /* game_task.ovl's load address */
-extern const u8 rf_window[];    /* window(hud, rect, text, alpha): the card's frame */
-extern const u8 rf_fill[];      /* fill(hud, x, y, w, h, r, g, b, alpha) */
-/* item_icon(hud, item, x, y, w, h, marks, alpha): the item's icon in its colour, as the pouch's */
-extern const u8 rf_item_icon[];
 /* Dry (src/patches/pact.ts, findDryHooks): 1 where its X and refusal went in, and the refused call's hook 8 site */
 extern const u8 rf_pact_dry[];
 extern const u8 rf_pact_dry_site[];
-/* equipment_icon(hud, type, id, x, y, w, h, alpha, dim): a piece's icon in its rarity's colour */
-extern const u8 rf_equipment_icon[];
-extern u8 *const rf_pad[];      /* the global holding the game's pad object */
-extern u8 *const rf_printer[];  /* the global holding the text printer */
-extern const u8 rf_print[];     /* print(printer, x, y, format, ...): reads ~C and ~B codes */
-extern const u8 rf_sound[];     /* sound(object, 0, id, 0, 0, 0, 0, 0, [sp] 0): the menus' sounds */
-extern u8 *const rf_sound_object[];
 extern const u8 rf_pact_combine_id[]; /* the quest START menu's Combine's label ID */
 __attribute__((weak)) u32 rf_menu_settings(void);
 #define GREYED 0xa /* a menu row's colour byte */
-extern const u8 rf_reward_confirm[]; /* the button that chooses on this disc (× EU, ○ JP) */
 /* Weak: left out on a disc whose HUD sprite code isn't found, and then cards fall back to window(). */
 __attribute__((weak)) extern const u8 rf_hud_sprite[];  /* sprite(hud, x, y, w, h, index): stretched 0x8001 sprite */
 __attribute__((weak)) extern const u8 rf_hud_sprites[]; /* the HUD's sprite table that `sprite` indexes */
@@ -81,7 +69,6 @@ extern const u8 rf_pact_materials[];
  * name's offset from the start }.
  */
 extern const u8 rf_pact_breaks[] __attribute__((aligned(2)));
-extern u8 *const rf_monsters[]; /* the global holding the monster manager */
 /* Areas on each map (src/patches/pact-tables.ts, encodeMapAreas): the length of a quest's list of gathering points. */
 extern const u8 rf_pact_areas[];
 #define GATHER_MAPS 32
@@ -827,7 +814,7 @@ static void go_on(void) {
 static void draw(u8 *q);
 
 static void quest_frame(u8 *q) {
-  if (!game_task_loaded()) return;
+  if (!rf_game_task_loaded()) return;
   quest_seen = q;
   s32 t = *(s32 *)(q + HUD_QUEST + QUEST_TIME);
   /*
@@ -842,7 +829,7 @@ static void quest_frame(u8 *q) {
   if (state == SETTLING && ++settle >= SETTLE_MIN) {
     u8 *header = header_of(q);
     /* The hunter's pouch and blade feed the offers: wait for them, up to SETTLE_FRAMES. */
-    if (header && (valid(*(u8 **)(q + HUD_HUNTER)) || settle >= SETTLE_FRAMES)) new_quest(q, header);
+    if (header && (rf_in_ram_words(*(u8 **)(q + HUD_HUNTER)) || settle >= SETTLE_FRAMES)) new_quest(q, header);
     else if (settle >= SETTLE_FRAMES) settle = SETTLE_FRAMES - 1; /* no file yet: try again next frame */
   }
   if (state == OPEN || closing) *(s32 *)(q + HUD_QUEST + QUEST_TIME) = t = held_time;
@@ -879,7 +866,7 @@ static u32 stick(const u8 *ctrl) {
 static void pad(u8 *ctrl) {
   now++;
   /* Out of the quest (the village loads lobby_task where game_task was): the next one is new. */
-  if (state != IDLE && !game_task_loaded()) {
+  if (state != IDLE && !rf_game_task_loaded()) {
     state = IDLE;
     uncurse();
     swallow = 0;

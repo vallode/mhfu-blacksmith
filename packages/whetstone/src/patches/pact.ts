@@ -131,6 +131,7 @@ import {
   maskWord,
   type Segment,
   word,
+  segmentWords,
 } from "./mips.js";
 import { findTextExterns } from "./hud-text.js";
 import { findComradeDespawn, findUnitManager } from "./two-comrades.js";
@@ -223,7 +224,7 @@ const SHARPNESS_LEVEL_FIELDS: readonly [number, number][] = [
 export function findSharpnessLevel(vanillaEboot: Buffer, segment: Segment): number | null {
   const [found] = findUnique(vanillaEboot, segment, [SHARPNESS_LEVEL_SIGNATURE], maskImmediates);
   if (found == null) return null;
-  const at = (vaddr: number) => word(vanillaEboot, segment.offset + (vaddr - segment.vaddr));
+  const at = segmentWords(vanillaEboot, segment);
   return SHARPNESS_LEVEL_FIELDS.every(([k, w]) => at(found + k) === w) ? found : null;
 }
 
@@ -285,7 +286,7 @@ export function findSkillList(vanillaEboot: Buffer, segment: Segment): number | 
     maskImmediates,
   );
   if (found == null) return null;
-  const at = (vaddr: number) => word(vanillaEboot, segment.offset + (vaddr - segment.vaddr));
+  const at = segmentWords(vanillaEboot, segment);
   if (!HAS_SKILL_FIELDS.every(([k, w]) => at(found + k) === w)) return null;
   return at(found + HAS_SKILL_LIST_AT) & 0xffff;
 }
@@ -334,7 +335,7 @@ export interface OnlineStateSite {
 export function findOnlineState(vanillaEboot: Buffer, segment: Segment): OnlineStateSite | null {
   const [found] = findUnique(vanillaEboot, segment, [ONLINE_STATE_SIGNATURE], maskImmediates);
   if (found == null) return null;
-  const at = (vaddr: number) => word(vanillaEboot, segment.offset + (vaddr - segment.vaddr));
+  const at = segmentWords(vanillaEboot, segment);
   if (at(found + 8) !== ONLINE_STATE_SIGNATURE[2]) return null;
   return {
     net: luiLwAddress(at(found), at(found + 4)),
@@ -535,7 +536,7 @@ export function findDryHooks(
   );
   if (icon == null) return "this EBOOT's item icon code doesn't match";
   if (heal == null) return "this EBOOT's health code doesn't match";
-  const at = (vaddr: number) => word(eboot, segment.offset + (vaddr - segment.vaddr));
+  const at = segmentWords(eboot, segment);
   const { reader, loadBase } = gameTask.ovl;
   const game = reader.buf;
   const [use] = findUnique(

@@ -33,12 +33,10 @@
  * this stays well below 2,500 on every page.
  */
 #include "rf.h"
+#include "rf-util.h"
 #include "bestiary-icons.h"
 
 /* Found per disc (src/patches/menu.ts, src/patches/bestiary.ts). */
-extern const u8 rf_fill[];     /* fill(hud, x, y, w, h, r, g, b, [sp] alpha) */
-extern u8 *const rf_printer[]; /* the global holding the text printer */
-extern const u8 rf_print[];    /* print(printer, x, y, format, ...): reads ~C and ~B codes */
 /* Weak: menu.ts provides rf_window; bestiary.ts provides rf_hud_sprite/sprites (fallback if absent). */
 __attribute__((weak)) extern const u8 rf_window[];      /* window(hud, rect, text, alpha) */
 __attribute__((weak)) extern const u8 rf_hud_sprite[];  /* sprite(hud, x, y, w, h, index): 0x8001 sprite */
@@ -354,11 +352,6 @@ static void print_shadow_in(s32 x, s32 y, u32 colour, u32 size) {
   print_in(x, y, colour, size);
 }
 static void print_shadow(s32 x, s32 y, u32 colour) { print_shadow_in(x, y, colour, SMALL); }
-static u32 length(const char *s) {
-  u32 n = 0;
-  while (s[n]) n++;
-  return n;
-}
 
 /* Colours. */
 #define DESK 0x201610
@@ -501,7 +494,7 @@ static void draw_tabs(void) {
   const int spr = has_sprites();
   s32 x = PAGE_X + 34;
   for (u32 p = 0; p < PAGES; p++) {
-    const s32 w = (s32)length(page_names[p]) * COL + 12;
+    const s32 w = (s32)rf_length(page_names[p]) * COL + 12;
     if (p == page) {
       if (spr) {
         fill(x - 6, PAGE_Y + 3, w, 15, 0x261a10, 0xa8);
@@ -574,7 +567,7 @@ static void draw_overview(const struct entry *e) {
   print_shadow_in(PAGE_IN, y, title_c, LARGE);
   const char *family = str(table()->family_name[e->family]);
   put(family);
-  print_shadow(PAGE_X + PAGE_W - 10 - (s32)length(family) * COL, y + 2, label_c);
+  print_shadow(PAGE_X + PAGE_W - 10 - (s32)rf_length(family) * COL, y + 2, label_c);
   y += 20;
   /* The game's description, a line at a time. */
   if (e->desc) {
@@ -630,7 +623,7 @@ static void draw_overview(const struct entry *e) {
     const s32 x = PAGE_IN + 56 + (s32)(k % 3) * 76, sy = y + (s32)(k / 3) * 14;
     put(short_names[k]);
     print_shadow(x, sy, n ? body_c : dim_c);
-    const s32 sx = x + (s32)length(short_names[k]) * COL + 4;
+    const s32 sx = x + (s32)rf_length(short_names[k]) * COL + 4;
     for (u32 j = 0; j < 3; j++) {
       if (spr) {
         if (j < n) hud_sprite(sx + (s32)j * 9, sy + 1, 8, 9, &spr_star);
@@ -654,7 +647,7 @@ static void draw_overview(const struct entry *e) {
     put(str(e->part[best].name));
     print_shadow(PAGE_IN, y, label_c);
     /* After the name, the cut icon and the value. */
-    const s32 x = PAGE_IN + (10 + (s32)length(str(e->part[best].name))) * COL + 6;
+    const s32 x = PAGE_IN + (10 + (s32)rf_length(str(e->part[best].name))) * COL + 6;
     icon(0, x, y - 2, 0xff);
     number(e->part[best].values[0]);
     print_shadow(x + ICON_SIZE + 4, y, spr ? YELLOW : INK);

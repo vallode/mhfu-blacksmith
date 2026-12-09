@@ -60,7 +60,7 @@ import { collectWeaponStats } from "../game/weapons.js";
 import type { LoaderCall, LoaderFeature } from "../mods.js";
 import { tableName } from "../names.js";
 import type { Report } from "../report.js";
-import { jalTo, jumpTarget, op } from "./mips.js";
+import { jalTo, jumpTarget, op, codeWordsOr0 } from "./mips.js";
 import { readItemValues } from "./pact-pool.js";
 
 const MELEE = [
@@ -222,8 +222,7 @@ export function prepareMerchantGear(
     const base = ovl.loadBase;
     const code = ovl.reader.buf;
     const end = base + code.length;
-    const at = (vaddr: number) =>
-      vaddr >= base && vaddr + 4 <= end ? code.readUInt32LE(vaddr - base) : 0;
+    const at = codeWordsOr0(code, base, end);
     const find = (words: readonly (number | null)[]) => {
       const out: number[] = [];
       for (let pc = base; pc + words.length * 4 <= end; pc += 4) {

@@ -32,7 +32,7 @@ static int pursue(u8 *m, u32 slot) {
     apart[slot] = 0;
   }
   u8 *h = *(u8 **)(quest_seen + HUD_HUNTER);
-  if (!valid(h) || *(s16 *)(m + UNIT_HP) <= 0 || rf_monster_is_siege(m) || captured(m)) return 0;
+  if (!rf_in_ram_words(h) || *(s16 *)(m + UNIT_HP) <= 0 || rf_monster_is_siege(m) || captured(m)) return 0;
   const u16 goal = *(u16 *)(h + UNIT_AREA);
   /* The hunter between areas: as it was, held or not, until they're in the next. */
   if (goal >= MAX_AREA) return 1;
@@ -159,7 +159,7 @@ static void watch_break(u8 *m) {
  */
 static void watch(u8 *m) {
   u8 *h = *(u8 **)(quest_seen + HUD_HUNTER);
-  if (!valid(h) || *(s16 *)(m + UNIT_HP) <= 0 || captured(m)) return;
+  if (!rf_in_ram_words(h) || *(s16 *)(m + UNIT_HP) <= 0 || captured(m)) return;
   if (!(m[MONSTER_ENGAGED] & (1u << (*(u16 *)(h + HUNTER_INDEX) & (MAX_HUNTERS - 1))))) return;
   unseen = 0;
   say(NOTICE_RED "You were noticed: the pact fails the quest");

@@ -11,13 +11,10 @@
  * the shapes are worked out into `strips` first, then drawn.
  */
 #include "rf.h"
+#include "rf-util.h"
 
 /* Found per disc (src/patches/hitboxes.ts). */
-extern const u8 rf_game_task[]; /* game_task.ovl's load address */
-extern u8 *const rf_monsters[]; /* the global holding the monster manager */
 extern u8 *const rf_attacks[];  /* the global holding the attack objects' pool */
-extern u8 *const rf_camera[];   /* the global holding the renderer: its view and projection */
-extern const u8 rf_fill[];      /* fill(hud, x, y, w, h, r, g, b, alpha): translucent */
 /* A constant, not an address: the disc's default, off 0 or on 1, + 1 (an extern's address is never 0). */
 extern const u8 rf_hitboxes_mode[];
 
@@ -90,11 +87,6 @@ static float sqrt_f(float x) {
   float r;
   __asm__("sqrt.s %0, %1" : "=f"(r) : "f"(x));
   return r;
-}
-
-static int game_task_loaded(void) {
-  const u32 *name = (const u32 *)(rf_game_task + 0x20);
-  return name[0] == 0x656d6167 && name[1] == 0x7361745f; /* "game_tas" */
 }
 
 /* p · m, row vector times a 4×4 matrix's first three columns, w = 1. */
@@ -259,7 +251,7 @@ static void shape(const u8 *renderer, const u8 *attack, const u8 *m, const u8 *s
 
 static void draw(u8 *hud) {
   if (on() != 1) return;
-  if (!game_task_loaded()) return;
+  if (!rf_game_task_loaded()) return;
   u8 *manager = *rf_monsters, *pool = *rf_attacks, *renderer = *rf_camera;
   u8 *hunter = *(u8 **)(hud + HUD_HUNTER);
   if (!manager || !pool || !renderer || !hunter) return;

@@ -19,7 +19,7 @@
  * record's reward) and RwdRemain with `lw $a3, 0x14($v0)` (the quest's).
  */
 import type { LoaderCall } from "../mods.js";
-import { jumpTarget, maskImmediates, type Segment } from "./mips.js";
+import { jumpTarget, maskImmediates, type Segment, segmentWords, JR_RA } from "./mips.js";
 
 /** EU 0x0884A1B8: from `goal_id` to the `count` call and its delay slot. */
 const GOAL_SIGNATURE = [
@@ -33,7 +33,6 @@ const NAME_CALL = 18;
 const COUNT_CALL = 34;
 /** How far past the goal line the function's end is (EU 0x484). */
 const END_SCAN = 0x800;
-const JR_RA = 0x03e00008;
 /** `lw $a3, 8($v0)`: the record's reward; `lw $a3, 0x14($v0)`: the quest's. */
 const LOAD_TOTAL = 0x8c470008;
 const LOAD_LEFT = 0x8c470014;
@@ -43,7 +42,7 @@ const LOAD_TO_CALL = 4;
 const isJal = (w: number) => w >>> 26 === 0x03;
 
 export function findQuestInfo(eboot: Buffer, segment: Segment): LoaderCall[] | string {
-  const at = (vaddr: number) => eboot.readUInt32LE(segment.offset + (vaddr - segment.vaddr));
+  const at = segmentWords(eboot, segment);
   const end = segment.vaddr + segment.size;
   const hits: number[] = [];
   for (let pc = segment.vaddr; pc + GOAL_SIGNATURE.length * 4 <= end; pc += 4) {

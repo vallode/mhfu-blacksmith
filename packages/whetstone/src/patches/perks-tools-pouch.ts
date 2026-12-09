@@ -34,6 +34,7 @@ import {
   maskImmediates,
   word,
 } from "./mips.js";
+import { COUNTDOWN as PAINT_COUNTDOWN } from "./paint.js";
 
 /**
  * A reader of the item table: `lui; addiu` its address, then `addu` an item's
@@ -42,17 +43,6 @@ import {
  */
 export const ITEM_TABLE_SIGNATURE = [
   0x00521021, 0x000218c0, 0x3c020000, 0x24420000, 0x00438021, 0x26620000, 0x30460000, 0x26820000,
-];
-
-/**
- * The paint countdown, exactly (EU 0x09AC7568, FUC 0x09AC2838):
- * `lbu a1,0x3d0(a0); li v1,0xff; beq a1,v1,out; nop; beqz a1,out; nop;
- * lh v1,0x3d2(a0); beqzl v1,out; sb zero,0x3d0(a0); addiu v1,v1,-1;
- * sh v1,0x3d2(a0); out: jr ra`.
- */
-export const PAINT_COUNTDOWN = [
-  0x908503d0, 0x240300ff, 0x10a30008, 0x00000000, 0x10a00006, 0x00000000, 0x848303d2, 0x50600003,
-  0xa08003d0, 0x2463ffff, 0xa48303d2, 0x03e00008,
 ];
 
 /**

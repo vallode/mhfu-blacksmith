@@ -24,6 +24,7 @@
  * type byte and three zeros, then the body.
  */
 #include "rf.h"
+#include "rf-util.h"
 #include "siphash.h"
 
 /* village-ghosts.c's. */
@@ -34,10 +35,6 @@ void rf_ghost_save_name(u16 *to);
 
 __attribute__((weak)) void rf_add_setting(const struct rf_setting *setting);
 __attribute__((weak)) void rf_menu_panel(const struct rf_panel *panel);
-extern const u8 rf_window[]; /* window(hud, rect, text, alpha): a framed box */
-extern const u8 rf_print[];  /* print(printer, x, y, format, ...): reads ~C and ~B codes */
-/* The disc's confirm button (menu.ts; weak: EU's ×). */
-__attribute__((weak)) extern const u8 rf_menu_confirm[];
 
 #define MAGIC 0x314b4e4c /* 'LNK1' */
 #define HEADER 8
@@ -129,9 +126,8 @@ static const u16 masks[8] = {RF_BUTTON_TRIANGLE, RF_BUTTON_CIRCLE, RF_BUTTON_CRO
 static const char *const glyphs[8] = {"~B02", "~B00", "~B01", "~B03",
                                       "\xe2\x86\x91", "\xe2\x86\x92", "\xe2\x86\x93", "\xe2\x86\x90"};
 
-static u32 confirm_button(void) { return rf_menu_confirm ? (u32)rf_menu_confirm : RF_BUTTON_CROSS; }
 static const char *confirm_glyph(void) {
-  return confirm_button() == RF_BUTTON_CROSS ? "~B01" : "~B00";
+  return rf_confirm_button() == RF_BUTTON_CROSS ? "~B01" : "~B00";
 }
 
 static void enter(void) {
@@ -163,7 +159,7 @@ static u32 buttons(u32 b) {
     return 0;
   }
   if (state == CHECKING) return (b & RF_BUTTON_START) != 0;
-  return (b & (confirm_button() | RF_BUTTON_CIRCLE | RF_BUTTON_CROSS | RF_BUTTON_START)) != 0;
+  return (b & (rf_confirm_button() | RF_BUTTON_CIRCLE | RF_BUTTON_CROSS | RF_BUTTON_START)) != 0;
 }
 
 /* The window's text, built each frame it's drawn. */

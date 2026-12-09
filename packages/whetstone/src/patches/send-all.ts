@@ -57,7 +57,17 @@ import { decodeObjects } from "../blob/link.js";
 import type { LoaderFeature } from "../mods.js";
 import type { HookCall, HookSites } from "./game-hooks.js";
 import { BOX_SIGNATURE } from "./menu.js";
-import { findUnique, hi16, hiLo, jalTo, jumpTarget, luiLwAddress, maskImmediates } from "./mips.js";
+import {
+  findUnique,
+  hi16,
+  hiLo,
+  jalTo,
+  jumpTarget,
+  luiLwAddress,
+  maskImmediates,
+  segmentWords,
+  segmentOffset,
+} from "./mips.js";
 
 /** The reward screen's update (EU 0x08823E18), masked. */
 export const REWARD_UPDATE_SIGNATURE = [
@@ -233,7 +243,7 @@ export function findBoxCalls(
 ): Record<string, number> | string {
   const [update] = findUnique(vanillaEboot, segment, [REWARD_UPDATE_SIGNATURE], maskImmediates);
   if (update == null) return "this EBOOT's reward screen doesn't match";
-  const at = (vaddr: number) => vanillaEboot.readUInt32LE(segment.offset + (vaddr - segment.vaddr));
+  const at = segmentWords(vanillaEboot, segment);
   if (!UPDATE_WORDS.every(([offset, w]) => maskImmediates(at(update + offset)) === w)) {
     return "this EBOOT's reward screen doesn't match";
   }
@@ -260,7 +270,7 @@ export function findSoundExterns(
 ): Record<string, number> | string {
   const [update] = findUnique(vanillaEboot, segment, [REWARD_UPDATE_SIGNATURE], maskImmediates);
   if (update == null) return "this EBOOT's reward screen doesn't match";
-  const at = (vaddr: number) => vanillaEboot.readUInt32LE(segment.offset + (vaddr - segment.vaddr));
+  const at = segmentWords(vanillaEboot, segment);
   if (!UPDATE_WORDS.every(([offset, w]) => maskImmediates(at(update + offset)) === w)) {
     return "this EBOOT's reward screen doesn't match";
   }
@@ -279,7 +289,7 @@ export function findSoundExterns(
 export function findHelpRect(vanillaEboot: Buffer, segment: HookSites["segment"]): number | null {
   const [help] = findUnique(vanillaEboot, segment, [HELP_DRAW_SIGNATURE], maskImmediates);
   if (help == null) return null;
-  const at = (vaddr: number) => vanillaEboot.readUInt32LE(segment.offset + (vaddr - segment.vaddr));
+  const at = segmentWords(vanillaEboot, segment);
   const end = segment.vaddr + segment.size;
   if (help + HELP_RECT + 8 > end) return null;
   const [lui, addiu] = [at(help + HELP_RECT), at(help + HELP_RECT + 4)];
@@ -312,7 +322,7 @@ export function prepareSendAll(
   const helpRect = findHelpRect(vanillaEboot, segment);
   if (update == null || draw == null) return "this EBOOT's reward screen doesn't match";
   if (list == null || helpRect == null) return "this EBOOT's list window code doesn't match";
-  const offsetOf = (vaddr: number) => segment.offset + (vaddr - segment.vaddr);
+  const offsetOf = segmentOffset(segment);
   const inSegment = (vaddr: number) =>
     vaddr >= segment.vaddr && vaddr + 4 <= segment.vaddr + segment.size;
   const at = (vaddr: number) => vanillaEboot.readUInt32LE(offsetOf(vaddr));

@@ -65,7 +65,7 @@ export interface CarvesRewards {
  * names its row's emID, and the elders' code-picked pointers name theirs.
  * A pointer two rows share is left 0, so no perk claims the wrong monster.
  */
-function speciesTable(ovl: OvlFile): Buffer | string {
+export function speciesTable(ovl: OvlFile): Buffer | string {
   const tables = locateRewardTables(ovl);
   if (!tables) return "this game's carve reward tables don't match";
   const table = Buffer.alloc(CARVE_POINTER_COUNT);

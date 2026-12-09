@@ -92,6 +92,7 @@ import {
   jumpTarget,
   type Segment,
   word,
+  segmentOffset,
 } from "./mips.js";
 
 /** The blob's file on the disc, and the path the loader opens. */
@@ -142,7 +143,7 @@ export function findImports(elf: Buffer, segment: Segment): Map<number, number> 
   const phoff = elf.readUInt32LE(0x1c);
   const info = elf.readUInt32LE(phoff + 12);
   if (info + 0x34 > elf.length) return stubs;
-  const offsetOf = (vaddr: number) => segment.offset + (vaddr - segment.vaddr);
+  const offsetOf = segmentOffset(segment);
   const inSegment = (vaddr: number) =>
     vaddr >= segment.vaddr && vaddr < segment.vaddr + segment.size;
   const top = word(elf, info + 0x2c);

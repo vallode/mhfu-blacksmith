@@ -53,9 +53,9 @@ export const HAND_GATHER_SIGNATURE = masked([
   0x3c02bf80, 0x44823000,
 ]);
 /** In it: the quest global's `lui` and `lw`, the `jal get_area_nodes`, and the roll's `jal`. */
-const QUEST_LUI = 0x1c;
-const QUEST_LW = 0x28;
-const NODES_CALL = 0x24;
+export const QUEST_LUI = 0x1c;
+export const QUEST_LW = 0x28;
+export const NODES_CALL = 0x24;
 const ROLL_CALL = 0xe8;
 /** The roll's `andi $5, $3, 0x7FFF`, in its delay slot. */
 const ROLL_INDEX = 0x30657fff;

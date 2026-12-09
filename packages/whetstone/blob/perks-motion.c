@@ -47,6 +47,7 @@
  *   the animator bit at +0xBC, as the run's is.
  */
 #include "rf.h"
+#include "rf-util.h"
 
 /* Found per disc (src/patches/perks-motion.ts). */
 extern const u8 rf_perks_motion_site[];       /* the first call: a carve's motion start */
@@ -201,17 +202,13 @@ static void motion_start(u8 *h) {
       (u32)(MOTION_TIMER_BASE * MOTION_HUNDRED + speedup / 2) / speedup;
 }
 
-static int motion_in_ram(const void *p) {
-  const u32 a = (u32)p;
-  return a >= 0x08800000 && a < 0x0a000000 && !(a & 3);
-}
 /* The hunter the renderer follows, or 0. */
 static u8 *motion_local_hunter(void) {
   if ((u32)rf_perks_motion != 1) return 0;
   u8 *r = *(u8 **)rf_perks_motion_camera;
-  if (!motion_in_ram(r)) return 0;
+  if (!rf_in_ram_words(r)) return 0;
   u8 *h = *(u8 **)(r + (u32)rf_perks_motion_hunter);
-  return motion_in_ram(h) ? h : 0;
+  return rf_in_ram_words(h) ? h : 0;
 }
 static int motion_owned(const char *name) {
   for (u32 p = 1; p < PERKS; p++) {
@@ -234,7 +231,7 @@ static void motion_sprinter_code(void) {
   if (!(u32)rf_perks_motion_run_a || !(u32)rf_perks_motion_run_b) return;
   u32 *a = (u32 *)rf_perks_motion_run_a;
   u32 *b = (u32 *)rf_perks_motion_run_b;
-  if (!motion_in_ram(a) || !motion_in_ram(b)) return;
+  if (!rf_in_ram_words(a) || !rf_in_ram_words(b)) return;
   const u32 want = motion_owned("Sprinter") ? MOTION_RUN_STEP : MOTION_RUN_STEP_OFF;
   if (*a == want && *b == want) return;
   *a = want;

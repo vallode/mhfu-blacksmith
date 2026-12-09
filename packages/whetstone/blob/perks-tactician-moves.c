@@ -22,6 +22,7 @@
  * only (as elite.c keeps its own).
  */
 #include "rf.h"
+#include "rf-util.h"
 
 /* Found per disc (src/patches/perks-tactician-moves.ts). */
 extern const u8 rf_perks_tactician_site[]; /* its first call: the damage check */
@@ -65,23 +66,18 @@ static void find_perks(void) {
   }
 }
 
-static int in_ram(const void *p) {
-  const u32 a = (u32)p;
-  return a >= 0x08800000 && a < 0x0a000000 && !(a & 3);
-}
-
 /* The hunter the renderer follows, or 0. */
 static u8 *hunter(void) {
   u8 *r = *rf_perks_camera;
-  if (!in_ram(r)) return 0;
+  if (!rf_in_ram_words(r)) return 0;
   u8 *h = *(u8 **)(r + CAMERA_SUBJECT);
-  return in_ram(h) ? h : 0;
+  return rf_in_ram_words(h) ? h : 0;
 }
 
 /* An active large monster in the hunter's area, or 0. */
 static u8 *large_at(u8 *manager, u32 slot, const u8 *h) {
   u8 *m = *(u8 **)(manager + MANAGER_MONSTERS + slot * 4);
-  if (!in_ram(m) || !(m[UNIT_FLAGS] & 1)) return 0;
+  if (!rf_in_ram_words(m) || !(m[UNIT_FLAGS] & 1)) return 0;
   const u32 em = m[UNIT_TYPE];
   if (em == 0 || em >= SPECIES || (signed char)rf_perks_em_chunks[em * EM_CHUNK_BYTES + EM_CHUNK_SET] <= 0)
     return 0;
@@ -92,7 +88,7 @@ static u8 *large_at(u8 *manager, u32 slot, const u8 *h) {
 /* Whether a large monster in the hunter's area is after them. */
 static int after(const u8 *h) {
   u8 *manager = *rf_perks_monsters;
-  if (!in_ram(manager)) return 0;
+  if (!rf_in_ram_words(manager)) return 0;
   const u32 hi = *(const u16 *)(h + HUNTER_INDEX) & (MAX_HUNTERS - 1);
   for (u32 slot = 0; slot < SLOTS; slot++) {
     const u8 *m = large_at(manager, slot, h);
@@ -116,7 +112,7 @@ static u16 went[SLOTS];
 
 static void provoke(u8 *h) {
   u8 *manager = *rf_perks_monsters;
-  if (!in_ram(manager)) return;
+  if (!rf_in_ram_words(manager)) return;
   const u32 hi = *(const u16 *)(h + HUNTER_INDEX) & (MAX_HUNTERS - 1);
   for (u32 slot = 0; slot < SLOTS; slot++) {
     u8 *m = large_at(manager, slot, h);

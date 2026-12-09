@@ -24,6 +24,7 @@
  * make room.
  */
 #include "rf.h"
+#include "rf-util.h"
 
 /* Found per disc (src/patches/hall-meals.ts). Offsets are the symbols' values. */
 extern const u8 rf_hall_seated[];       /* seated(hunter, sub) */
@@ -68,7 +69,6 @@ extern const u8 rf_kitchen_window[];     /* window(hud, rect, title, 0xff): a pi
 extern u8 rf_kitchen_first[];            /* the first pick's window's rect */
 extern u8 rf_kitchen_second[];           /* and the second's */
 extern const u8 rf_kitchen_pick_x[];     /* their text x, as the game has it */
-extern const u8 rf_item_icon[];          /* item_icon(hud, item, x, y, w, h, marks, alpha) */
 
 #define SIT_DOWN 15
 #define SEATED 16

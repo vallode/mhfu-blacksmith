@@ -62,7 +62,7 @@ import type { Report } from "../report.js";
 import { decodeObjects } from "../blob/link.js";
 import { HALL_SMITHY_OBJECTS } from "../blob/hall-smithy-object.js";
 import type { HookCall } from "./game-hooks.js";
-import { jumpTarget, luiLwAddress, maskImmediates, signed16 } from "./mips.js";
+import { jumpTarget, luiLwAddress, maskImmediates, signed16, move, li, R } from "./mips.js";
 
 /** The hunter's talk target. */
 const TARGET = 0x2f4;
@@ -107,7 +107,6 @@ const SEL_PLAYER = 0x1e6;
  * $zero` takes the camera back from the NPC's.
  */
 const EXIT_STATE = [null, 0x8e040000, null, 0x02002021, null, 0x02002021] as const;
-const MOVE_A1_ZERO = 0x00002821;
 /**
  * The menus' cursor function (EU 0x09A7BE60), `(town, cursor, rows)`: its
  * start, which reads the pad, and its two calls of the sound event, `jal sfx;
@@ -117,7 +116,6 @@ const CURSOR_FN = [
   0x27bdfff0, 0xafbf000c, 0xafb20008, 0xafb10004, 0xafb00000, 0x00809021, 0x3c020000, 0x8c440000,
   0x00a08821, 0x0c000000, 0x00c08021, 0x3043ffff, 0x30620010,
 ].map(maskImmediates);
-const LI_A1 = 0x24050000;
 const SFX_CURSOR = 1;
 const SFX_START = 12;
 /** The Item Box menu's update: its sound calls, `jal sound; move $t3, $zero`. */
@@ -206,7 +204,7 @@ export function prepareHallSmithy(lobbyTask: LoadedOverlay): HallSmithy | string
   }
   const cameraSites: number[] = [];
   for (let pc = exit; exit && pc < exit + 0x60; pc += 4) {
-    if (op(at(pc)) === 3 && at(pc + 4) === MOVE_A1_ZERO) cameraSites.push(pc);
+    if (op(at(pc)) === 3 && at(pc + 4) === move(R.a1, R.zero)) cameraSites.push(pc);
   }
   if (cameraSites.length !== 1) return "this game's smithy exit doesn't match";
   const camera = jumpTarget(at(cameraSites[0]!), cameraSites[0]!);
@@ -214,7 +212,7 @@ export function prepareHallSmithy(lobbyTask: LoadedOverlay): HallSmithy | string
   // The NPC sounds: the talk's begin calls sfx(town, 12), the menus' cursor sfx(town, 1) twice.
   let sfx = 0;
   for (let pc = talk; pc < talk + 0x80 && !sfx; pc += 4) {
-    if (op(at(pc)) === 3 && at(pc + 4) === (LI_A1 | SFX_START)) sfx = jumpTarget(at(pc), pc);
+    if (op(at(pc)) === 3 && at(pc + 4) === li(R.a1, SFX_START)) sfx = jumpTarget(at(pc), pc);
   }
   const cursorFns: number[] = [];
   const cursorFn = CURSOR_FN;
@@ -224,7 +222,7 @@ export function prepareHallSmithy(lobbyTask: LoadedOverlay): HallSmithy | string
   if (!sfx || cursorFns.length !== 1) return "this game's town sounds don't match";
   const cursorSites: number[] = [];
   for (let pc = cursorFns[0]!; pc < cursorFns[0]! + 0xc0; pc += 4) {
-    if (op(at(pc)) === 3 && jumpTarget(at(pc), pc) === sfx && at(pc + 4) === (LI_A1 | SFX_CURSOR)) {
+    if (op(at(pc)) === 3 && jumpTarget(at(pc), pc) === sfx && at(pc + 4) === li(R.a1, SFX_CURSOR)) {
       cursorSites.push(pc);
     }
   }

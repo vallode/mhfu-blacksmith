@@ -119,7 +119,7 @@ static int calm_ui(void) { return rf_light_sensitivity_on && rf_light_sensitivit
 
 static void sound(u32 id) {
   u8 *o = *rf_sound_object;
-  if (valid(o)) rf_call9(rf_sound, (u32)o, 0, id, 0, 0, 0, 0, 0, 0);
+  if (rf_in_ram_words(o)) rf_call9(rf_sound, (u32)o, 0, id, 0, 0, 0, 0, 0, 0);
 }
 
 static const char *confirm_icon(void) {
@@ -221,7 +221,7 @@ void rf_hook12(const u32 *r) {
   if (!dry || !is_healing(r[1] & 0xffff)) return;
   u8 *hud = (u8 *)r[0];
   const s32 x = (s32)r[2], y = (s32)r[3], w = (s32)r[6], h = (s32)r[7];
-  if (!valid(hud) || w < DRY_MIN || h < DRY_MIN || w > DRY_MAX || h > DRY_MAX) return;
+  if (!rf_in_ram_words(hud) || w < DRY_MIN || h < DRY_MIN || w > DRY_MAX || h > DRY_MAX) return;
   const u8 layer = hud[HUD_LAYER];
   const u32 used = fills;
   const s32 n = w < h ? w : h;
@@ -291,7 +291,7 @@ static void window(u8 *q, s32 x, s32 y, s32 w, s32 h, u32 alpha) {
 /* The game's input lock, as shops and dialogues use it; left alone if the game holds it. */
 static void lock(int on) {
   u8 *p = *rf_pad;
-  if (!valid(p)) return;
+  if (!rf_in_ram_words(p)) return;
   if (on && !locked && !p[PAD_LOCK]) {
     p[PAD_LOCK] = 1;
     locked = 1;
@@ -537,7 +537,7 @@ static void toast_strip(u8 *q, u8 *printer) {
 
 static void draw(u8 *q) {
   u8 *printer = *rf_printer;
-  if (!valid(printer) || (state != OPEN && !closing)) return;
+  if (!rf_in_ram_words(printer) || (state != OPEN && !closing)) return;
   drawn = now;
   fills = 0;
   /* In the middle, whichever edge the HUD's routine around this is drawn to. */
@@ -641,9 +641,9 @@ static void draw(u8 *q) {
 
 /* The HUD shows: the window opens, and is drawn from here unless the game is stopped. */
 static void hud_hook(u8 *q) {
-  if (!game_task_loaded()) return;
+  if (!rf_game_task_loaded()) return;
   u8 *printer = *rf_printer;
-  if (!valid(printer)) return;
+  if (!rf_in_ram_words(printer)) return;
   if (noticed) broken_notice(q, printer);
   else if (toast_frames && state == SEALED && !closing) toast_strip(q, printer);
   if (state == PENDING) {

@@ -46,6 +46,7 @@
  *   0x08A62C7C); its reward roll is EU 0x0886F894.
  */
 #include "rf.h"
+#include "rf-util.h"
 
 /* Found per disc (src/patches/perks-fortune.ts). */
 extern const u8 rf_perks_fortune[];                 /* 1 when found, else 0 */
@@ -216,10 +217,6 @@ static u16 fortune_quest_item[FORTUNE_QUEST_LISTS][FORTUNE_MAX_LIST];
 static u32 fortune_quest_lists;
 static u8 fortune_quest_on;
 
-static int fortune_in_ram(const void *p) {
-  const u32 a = (u32)p;
-  return a >= 0x08800000 && a < 0x0a000000;
-}
 /* Whether a monster an owned Fortune covers was slain or captured in the quest. */
 static int fortune_quest_hunted(u8 *quest) {
   for (u32 p = 1; p < PERKS; p++) {
@@ -249,12 +246,12 @@ static void fortune_quest_bias_all(u8 *quest) {
   u8 *file = *(u8 **)(quest + QUEST_FILE);
   u8 *tables = *(u8 **)(quest + FORTUNE_QUEST_TABLES);
   fortune_quest_on = 1;
-  if (!fortune_in_ram(file) || !fortune_in_ram(tables)) return;
+  if (!rf_in_ram(file) || !rf_in_ram(tables)) return;
   for (u32 e = 0; e < FORTUNE_TABLE_MAX && fortune_quest_lists < FORTUNE_QUEST_LISTS; e++) {
     const u8 *entry = tables + e * FORTUNE_TABLE_ENTRY;
     if (*(const u16 *)entry == FORTUNE_TABLE_END) break;
     u16 *list = (u16 *)(file + *(const u32 *)(entry + 4));
-    if (!fortune_in_ram(list)) continue;
+    if (!rf_in_ram(list)) continue;
     const u32 k = fortune_quest_lists;
     fortune_bias(list, FORTUNE_QUEST_STRIDE, &fortune_quest_bias[k]);
     if (!fortune_quest_bias[k].n) continue;
@@ -269,7 +266,7 @@ static void fortune_quest_frame(u8 *hud) {
   (void)hud;
   if ((u32)rf_perks_fortune != 1 || !(u32)rf_perks_fortune_quest) return;
   u8 *quest = *rf_perks_fortune_quest;
-  if (!fortune_in_ram(quest)) return;
+  if (!rf_in_ram(quest)) return;
   const int hunted = fortune_quest_hunted(quest);
   if (hunted && !fortune_quest_on) fortune_quest_bias_all(quest);
   else if (!hunted && fortune_quest_on) fortune_quest_restore();

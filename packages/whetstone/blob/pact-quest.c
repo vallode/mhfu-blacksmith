@@ -3,24 +3,13 @@
  * monsters and rewards, the hunter's pouch and blade, and the items a quest
  * ties its rewards to.
  */
-/* A pointer into the PSP's user memory, aligned for its words. */
-static int valid(const void *p) {
-  const u32 a = (u32)p;
-  return a >= 0x08800000 && a < 0x0a000000 && !(a & 3);
-}
-
-static int game_task_loaded(void) {
-  const u32 *name = (const u32 *)(rf_game_task + 0x20);
-  return name[0] == 0x656d6167 && name[1] == 0x7361745f; /* "game_tas" */
-}
-
 /* The loaded quest file, if it's there. */
 /* An offset into the loaded quest file. */
 static int in_file(u32 off) { return off >= 0x80 && off < QUEST_BYTES; }
 
 static u8 *header_of(u8 *q) {
   u8 *header = *(u8 **)(q + HUD_QUEST + QUEST_HEADER);
-  return valid(header) ? header : 0;
+  return rf_in_ram_words(header) ? header : 0;
 }
 
 /* The supply box's list: { u16 item, u16 amount } up to an item of 0. */
@@ -57,7 +46,7 @@ static int has_large(u8 *header) {
 /* The quest's main reward table, if it has one. */
 static u8 *main_table(u8 *q) {
   u8 *t = *(u8 **)(q + HUD_QUEST + QUEST_REWARDS);
-  if ((u32)t < 0x08800000 || (u32)t >= 0x0a000000 || ((u32)t & 1)) return 0;
+  if (!rf_in_ram(t) || ((u32)t & 1)) return 0;
   for (u32 k = 0; k < MAX_TABLES && *(u16 *)t != 0xffff; k++, t += TABLE_BYTES) {
     if (*(u16 *)t == TABLE_MAIN) return t;
   }
@@ -187,13 +176,13 @@ static int lists_large(u8 *header, u32 em) {
 static u32 map_areas(u16 *camp) {
   if ((u32)rf_pact_hunt < 2) return 0;
   u8 *manager = *rf_pact_stage_manager;
-  if (!valid(manager)) return 0;
+  if (!rf_in_ram_words(manager)) return 0;
   const u32 map = *(u32 *)(manager + STAGE_MAP);
   if (!map || map >= MAPS) return 0;
   const u8 *list = rf_pact_stage_lists + map * 8;
   const u16 *stages = *(u16 *const *)list;
   const u32 n = *(const u32 *)(list - 4);
-  if ((u32)stages < 0x08800000 || (u32)stages >= 0x0a000000 || n > 32) return 0;
+  if (!rf_in_ram(stages) || n > 32) return 0;
   *camp = stages[0];
   return n;
 }
@@ -368,7 +357,7 @@ static int is_curse(u32 p) { return p == CURSE || p == CURSE2; }
 
 /* The hunter's active skills, where the list is known and the hunter can be read. */
 static u8 *skill_list(u8 *hunter) {
-  return rf_pact_skill_list[0] && valid(hunter) ? hunter + rf_pact_skill_list[0] : 0;
+  return rf_pact_skill_list[0] && rf_in_ram_words(hunter) ? hunter + rf_pact_skill_list[0] : 0;
 }
 static int skill_slot(const u8 *list, u32 skill) {
   for (u32 k = 0; k < SKILL_SLOTS; k++) {

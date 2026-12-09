@@ -76,9 +76,11 @@ import {
   rs,
   rt,
   signed16,
+  JR_RA,
 } from "./mips.js";
 import { findBoxStock } from "./combine.js";
 import { findBoxCalls } from "./send-all.js";
+import { CURSOR_WORDS, TEXT_GROUPS } from "./game-sites.js";
 
 /** The farm's offset in the save, as `lui $at, 6; ori $at, $at, 0xa238`. */
 const FARM_LUI = 0x3c010006;
@@ -101,19 +103,14 @@ const isFrameArg = (w: number) =>
   w >>> 26 === 0x09 && ((w >>> 16) & 31) === 4 && (w & 0xffff) === 0x80;
 /** How far after the farm's address an action's code goes. */
 const ACTION_WORDS = 0x100;
-const JR_RA = 0x03e00008;
 /** `move $a1, $v0`: the log's text, from the message lookup, in its call's delay slot. */
 const LOG_TEXT_SLOT = 0x00402821;
 /** `li $t1, 1`: give()'s last argument, in its call's delay slot (the Mining Point's). */
 const GIVE_SLOT = 0x24090001;
-/** The text getter's groups 0 and 1: `move $a2, $a1; j text; move $a1, $zero` / `li $a1, 1`. */
-const TEXT_GROUPS = [0x00a03021, null, 0x00002821, 0x00a03021, null, 0x24050001] as const;
 /** In give(): the item's sound `sound(object, item)`, `lw $a0; jal; move $a1, $s0`. */
 const ITEM_SOUND_SLOT = 0x02002821;
 const GIVE_WORDS = 0x80;
 
-/** The box's cursor move, `addiu $a1, $s2, 0x36; jal; li $a3, 6`: six rows. */
-const CURSOR_WORDS = [0x26450036, null, 0x24070006] as const;
 /** The prompt's switch: `lw $s0, 0x554($s3); lhu $v1, 2($s0)`, the point and its type. */
 const PROMPT_WORDS = [0x8e700554, 0x96030002] as const;
 /** The farm's Item Box's type (the house's is 6), which the Gathering Hall's shares. */

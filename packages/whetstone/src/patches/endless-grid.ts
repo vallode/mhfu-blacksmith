@@ -28,11 +28,18 @@
 import type { LoaderCall } from "../mods.js";
 import { findRewardGrid } from "./reward-colors.js";
 import { REWARD_DRAW_SIGNATURE, REWARD_UPDATE_SIGNATURE } from "./send-all.js";
-import { findUnique, hiLo, jumpTarget, maskImmediates, type Segment } from "./mips.js";
+import {
+  findUnique,
+  hiLo,
+  jumpTarget,
+  maskImmediates,
+  type Segment,
+  segmentWords,
+  JR_RA,
+} from "./mips.js";
 
 /** The function's size: up to its `jr $ra` and delay slot. */
 export const GRID_BYTES = 0x680;
-const JR_RA = 0x03e00008;
 
 /** Words changed for the 13 x 7 layout: offset, the disc's word, the copy's. */
 const LAYOUT: readonly [number, number, number][] = [
@@ -122,7 +129,7 @@ export function prepareEndlessGrid(vanillaEboot: Buffer, segment: Segment): Endl
   if (!inSegment(grid + GRID_BYTES - 4) || !inSegment(update + UPDATE_SPAN)) {
     return "this EBOOT's reward grid doesn't match";
   }
-  const at = (vaddr: number) => vanillaEboot.readUInt32LE(segment.offset + (vaddr - segment.vaddr));
+  const at = segmentWords(vanillaEboot, segment);
   const words = Array.from({ length: GRID_BYTES / 4 }, (_, k) => at(grid + k * 4));
   const word = (offset: number) => words[offset / 4]!;
   const isJal = (w: number) => w >>> 26 === 0x03;

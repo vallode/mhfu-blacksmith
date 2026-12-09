@@ -33,6 +33,7 @@
  * the whole page when the zenny does (an improvement spends it).
  */
 #include "rf.h"
+#include "rf-util.h"
 
 /* Found per disc (src/patches/improve-pips.ts). */
 extern const u8 rf_pip_grid[];    /* grid(object, cursor, flags, layout) */
@@ -44,7 +45,6 @@ extern const u8 rf_pip_has[];     /* has(_, item, amount): the pouch and box hol
 extern const u8 rf_pip_cost[];    /* cost(_, type, id): zenny to improve into it */
 extern const u8 rf_pip_afford[];  /* afford(_, zenny) */
 extern const u8 rf_pip_listed[];  /* listed(_, type, id): a ranged weapon with an upgrade row */
-extern const u8 rf_fill[];        /* fill(hud, x, y, w, h, r, g, b, alpha) */
 
 #define EQUIPMENT 0x10
 #define WEAPONS 0x400

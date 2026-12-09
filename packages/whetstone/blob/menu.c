@@ -19,13 +19,10 @@
  * open. Every other call goes on to the game's.
  */
 #include "rf.h"
+#include "rf-util.h"
 
 /* Found per disc (src/patches/menu.ts). */
-extern const u8 rf_window[];   /* window(hud, rect, text, alpha): a framed box */
-extern const u8 rf_box[];      /* box(hud, list, title, cursor, alpha, names): a list window */
 extern const u8 rf_arrows[];   /* arrows(hud, x, y, w, alpha): the pulsing ◀ ▶ of a choice */
-extern u8 *const rf_printer[]; /* the global holding the text printer */
-extern const u8 rf_print[];    /* print(printer, x, y, format, ...): reads ~C and ~B codes */
 extern const u8 rf_quest_menu_id[];   /* the quest placeholder's label ID */
 extern const u8 rf_village_menu_id[]; /* where the village placeholder's ID is */
 extern const char rf_version[];       /* data: Whetstone's version, "2026.12.01" */
@@ -50,17 +47,6 @@ static const struct {
 #define HELP_BAR 4
 #define TOP_LAYER 14
 #define TOP_TEXT_LAYER 5
-
-/* Confirm and back buttons for this disc's region (weak: defaults to EU/US × and ○). */
-__attribute__((weak)) extern const u8 rf_menu_confirm[];
-__attribute__((weak)) extern const u8 rf_menu_back[];
-
-static u32 confirm_button(void) {
-  return rf_menu_confirm ? (u32)rf_menu_confirm : RF_BUTTON_CROSS;
-}
-static u32 back_button(void) {
-  return rf_menu_back ? (u32)rf_menu_back : RF_BUTTON_CIRCLE;
-}
 
 /* test/blob-link.test.ts checks the features' settings fit. */
 #define MAX_SETTINGS 36
@@ -229,8 +215,8 @@ static void menu(u8 *arg) {
       m->result = 0;
     } else {
       const u32 b = m->args[2];
-      const u32 back = back_button();
-      const u32 confirm = confirm_button();
+      const u32 back = rf_back_button();
+      const u32 confirm = rf_confirm_button();
       m->result = panel ? 0 : (s32)(b & (back | RF_BUTTON_START));
       if (panel) {
         if (panel->buttons(b)) panel = 0;
@@ -307,12 +293,6 @@ static const char title[] = " Whetstone~C00";
 static const char value_format[] = "~C05%s~C00";
 static const char version_format[] = "%s";
 static const char pages_format[] = "~B04%d/%d~B05";
-
-static u32 length(const char *s) {
-  u32 n = 0;
-  while (s[n]) n++;
-  return n;
-}
 
 /* The entry's help, in the bar under the START menu (its rect is EU 0x08938654). */
 #define ENTRY_HELP_X 224
@@ -398,7 +378,7 @@ static void draw(u8 *q) {
   l.title_x = (u16)(l.x + 8), l.title_y = (u16)(l.y + 7);
   rf_call8(rf_box, (u32)q, (u32)&l, (u32)title, (u32)-1, ALPHA, NAMES_STRINGS, 0, 0);
   /* The disc's version at the title bar's right end. */
-  const u32 version_x = l.x + l.w - 8 - length(rf_version) * GLYPH_ADVANCE;
+  const u32 version_x = l.x + l.w - 8 - rf_length(rf_version) * GLYPH_ADVANCE;
   rf_call8(rf_print, (u32)printer, version_x,
            l.title_y, (u32)version_format, (u32)rf_version, 0, 0, 0);
   if (pages() > 1) {
@@ -411,7 +391,7 @@ static void draw(u8 *q) {
     u32 choice = s->get();
     if (choice >= s->count) choice = 0;
     const char *value = s->choices[choice];
-    const u32 x = l.x + VALUE_X - length(value) * GLYPH_ADVANCE / 2;
+    const u32 x = l.x + VALUE_X - rf_length(value) * GLYPH_ADVANCE / 2;
     rf_call8(rf_print, (u32)printer, x, (u32)(l.text_y + k * line), (u32)value_format, (u32)value,
              0, 0, 0);
   }

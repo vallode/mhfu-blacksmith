@@ -209,7 +209,7 @@ static void watch_items(u8 *q, u8 *hunter);
 /* The gathering pacts and the item pacts, every quest frame once the others have had their say (Glass's and Frail's caps). */
 static void keep_gathering(u8 *q) {
   u8 *hunter = *(u8 **)(q + HUD_HUNTER);
-  if (!valid(hunter)) hunter = 0;
+  if (!rf_in_ram_words(hunter)) hunter = 0;
   const int under_way = !q[HUD_QUEST + QUEST_STATE];
   const u32 took = under_way ? see_points() : 0;
   if (quota_on && under_way) count_gathers(took);
@@ -339,7 +339,7 @@ static void seal(u8 *q) {
   if (!taken) return; /* no pact: nothing changes */
   u8 *header = header_of(q);
   u8 *hunter = *(u8 **)(q + HUD_HUNTER);
-  if (!valid(hunter)) hunter = 0;
+  if (!rf_in_ram_words(hunter)) hunter = 0;
   u32 zenny = 0, draws = 0, one_cart = 0, stock = 0;
   at = listed_at = 0;
   for (u32 k = 0; k < OFFERS; k++) {
@@ -561,7 +561,7 @@ static void clamp(u8 *e, u32 field, s16 cap) {
 /* The sealed pact, every quest frame. */
 static void keep(u8 *q) {
   u8 *hunter = *(u8 **)(q + HUD_HUNTER);
-  if (!valid(hunter)) return;
+  if (!rf_in_ram_words(hunter)) return;
   dry_hunter = dry ? hunter : 0;
   if (frail) {
     clamp(hunter, UNIT_HP_MAX, 50);

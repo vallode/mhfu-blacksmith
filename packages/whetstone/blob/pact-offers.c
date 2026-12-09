@@ -295,9 +295,9 @@ static int unlocked(void) {
 
 /* Whether the game is in an online Gathering Hall / multiplayer session. */
 static int is_online(void) {
-  if (!valid((const void *)rf_pact_online_state[0])) return 0;
+  if (!rf_in_ram_words((const void *)rf_pact_online_state[0])) return 0;
   u8 *net = *(u8 **)rf_pact_online_state[0];
-  return valid(net) && (*(u32 *)(net + rf_pact_online_state[1]) & 1) != 0;
+  return rf_in_ram_words(net) && (*(u32 *)(net + rf_pact_online_state[1]) & 1) != 0;
 }
 
 /*
@@ -319,9 +319,9 @@ static const u16 unit_positions[] = {0x40, 0x200, 0x210}; /* each an x, y, z of 
 static u8 **comrade_slot(u32 i) {
   if (!rf_pact_units[0] || !rf_pact_despawn[0]) return 0;
   u8 *units = *(u8 **)rf_pact_units[0];
-  if (!valid(units)) return 0;
+  if (!rf_in_ram_words(units)) return 0;
   u8 **slot = (u8 **)(units + UNITS_SLOTS) + i;
-  return valid(*slot) && (*slot)[UNIT_TYPE] == TYPE_COMRADE ? slot : 0;
+  return rf_in_ram_words(*slot) && (*slot)[UNIT_TYPE] == TYPE_COMRADE ? slot : 0;
 }
 static int comrade_along(void) {
   for (u32 i = FIRST_COMRADE_SLOT; i < FIRST_COMRADE_SLOT + COMRADE_SLOTS; i++) {
@@ -346,8 +346,8 @@ static void unbench(u8 *arg) {
   if (!rf_pact_despawn[0] || c->game != (const void *)rf_pact_despawn[0]) return;
   u8 *units = rf_pact_units[0] ? *(u8 **)rf_pact_units[0] : 0;
   for (u32 i = 0; i < COMRADE_SLOTS; i++) {
-    if (!valid(benched[i])) continue;
-    if (valid(units)) {
+    if (!rf_in_ram_words(benched[i])) continue;
+    if (rf_in_ram_words(units)) {
       u8 **slot = (u8 **)(units + UNITS_SLOTS) + FIRST_COMRADE_SLOT + i;
       if (!*slot) *slot = benched[i];
     }
@@ -357,7 +357,7 @@ static void unbench(u8 *arg) {
 /* Each frame, while the quest lasts. */
 static void keep_home(void) {
   for (u32 i = 0; i < COMRADE_SLOTS; i++) {
-    if (!valid(benched[i])) continue;
+    if (!rf_in_ram_words(benched[i])) continue;
     for (u32 k = 0; k < 3; k++) {
       float *at = (float *)(benched[i] + unit_positions[k]);
       at[0] = HOME;
@@ -399,13 +399,13 @@ static void new_quest(u8 *q, u8 *header) {
   kinds = kinds_of(header);
   u8 *hunter = *(u8 **)(q + HUD_HUNTER);
   /* Not where the hunter can't be read yet: sealed, it would pay with the pouch kept. */
-  if (valid(hunter) && save && pouch_items() && live_pouch(hunter)) kinds |= NEEDS_POUCH;
+  if (rf_in_ram_words(hunter) && save && pouch_items() && live_pouch(hunter)) kinds |= NEEDS_POUCH;
   /* No Flash and No Traps watch the hunter's copy, so only where it's found, and holds one to give up. */
-  if (valid(hunter) && (kinds & NEEDS_LARGE) && live_pouch(hunter)) {
+  if (rf_in_ram_words(hunter) && (kinds & NEEDS_LARGE) && live_pouch(hunter)) {
     if (held_of((const u16 *)(hunter + HUNTER_POUCH), flash_items, FLASH_ITEMS)) kinds |= NEEDS_FLASH;
     if (held_of((const u16 *)(hunter + HUNTER_POUCH), trap_items, TRAP_ITEMS)) kinds |= NEEDS_TRAPS;
   }
-  if (valid(hunter) && blade(hunter)) {
+  if (rf_in_ram_words(hunter) && blade(hunter)) {
     const s32 max = *(s16 *)(hunter + HUNTER_SHARPNESS_MAX);
     const u32 best = colour(hunter, max);
     /* An all-red bar has nothing for a blade pact to take. */
@@ -415,7 +415,7 @@ static void new_quest(u8 *q, u8 *header) {
   }
   /* A healing item in the pouch or the supplies, for Dry to bar, and the code that bars it. */
   if ((u32)rf_pact_dry && save && has_healing(header)) kinds |= NEEDS_BAG;
-  if (valid(hunter) && bowgun(hunter)) {
+  if (rf_in_ram_words(hunter) && bowgun(hunter)) {
     if (hunter[CLIP] > 1) kinds |= NEEDS_CLIP;
     u32 halvable = 0, spread = 0;
     if (save && live_pouch(hunter)) pouch_shots(&halvable, &spread);

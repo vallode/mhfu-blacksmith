@@ -5,10 +5,9 @@
  * game's addresses below on each disc. It only reads game state.
  */
 #include "rf.h"
+#include "rf-util.h"
 
 /* Found per disc (src/patches/monster-hp.ts). */
-extern const u8 rf_game_task[];      /* game_task.ovl's load address */
-extern u8 *const rf_monsters[];      /* the global holding the monster manager */
 extern const u8 rf_em_chunks[];      /* game_task's per-species table */
 extern const u8 rf_hud_frame[];      /* frame(hud, x, y, w, h, sprite) */
 extern const u8 rf_hud_cap[];        /* cap(hud, x, y, sprite) */
@@ -146,11 +145,6 @@ static u32 crown(u32 em, u32 size) {
 static u8 *seen[SLOTS];
 static u16 trail[SLOTS];
 
-static int game_task_loaded(void) {
-  const u32 *name = (const u32 *)(rf_game_task + 0x20);
-  return name[0] == 0x656d6167 && name[1] == 0x7361745f; /* "game_tas" */
-}
-
 static int is_large(u32 em) {
   return em > 0 && em < SPECIES && (signed char)rf_em_chunks[em * EM_CHUNK_BYTES + EM_CHUNK_SET] > 0;
 }
@@ -183,7 +177,7 @@ static void draw(u8 *hud) {
   const u32 now = mode();
   if (now == MODE_OFF || now >= MODES) return;
   if (*(u32 *)(hud + HUD_FLAGS) & HUD_GAUGES_HIDDEN) return;
-  if (!game_task_loaded()) return;
+  if (!rf_game_task_loaded()) return;
   u8 *manager = *rf_monsters;
   u8 *hunter = *(u8 **)(hud + HUD_HUNTER);
   if (!manager || !hunter) return;
