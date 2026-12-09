@@ -45,6 +45,19 @@ extern const u8 rf_game_task[];   /* game_task.ovl's load address */
 extern u8 *const rf_monsters[];   /* the global holding the monster manager */
 extern u8 *const rf_camera[];     /* the global holding the renderer: its view and projection */
 
+/* The game's carve test (src/patches/carve.ts), weak: 0 where it wasn't found. */
+__attribute__((weak)) extern const u8 rf_carve_kind[]; /* carve_kind(spots, hunter): 0xFFFF for none */
+__attribute__((weak)) extern u8 *const rf_carve_spots[]; /* the global holding the carve spots */
+
+/* Whether the game's ○ would carve: a carve spot in reach, with the hunter free to carve. 0 where
+ * the test wasn't found. */
+static inline int rf_carve_in_reach(const u8 *hunter) {
+  if (!(u32)rf_carve_kind || !(u32)rf_carve_spots) return 0;
+  if (*(const u32 *)(hunter + HUNTER_STATE) & HUNTER_NO_GATHER) return 0;
+  const u32 kind = rf_call8(rf_carve_kind, (u32)*rf_carve_spots, (u32)hunter, 0, 0, 0, 0, 0, 0);
+  return (kind & 0xffff) != 0xffff;
+}
+
 /* Whether game_task.ovl is loaded: in a quest, its name is at its load address + 0x20. */
 static inline int rf_game_task_loaded(void) {
   const u32 *name = (const u32 *)(rf_game_task + 0x20);

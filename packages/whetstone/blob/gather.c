@@ -9,6 +9,9 @@
  *   carried (Mega, Iron, Old, Fish), makes the mode 2 call, and puts the
  *   selection back. With none carried the call is still made, so that a Guild
  *   perks kit can answer its pouch_slot calls with its tool.
+ * - A carve in reach comes first, as in the game: its ○ call of use-at-spot
+ *   carves after any gathering point, but the mode 2 call never does. So with
+ *   a carve in reach, ○ is left to the game, and holding it gathers no more.
  * - ○ at a fishing spot: casting is the item in hand's use of a bait. The same
  *   calls select the best bait carried (never a Frog, which fishes up
  *   Plesioth) and make the game's item use call for it.
@@ -35,6 +38,7 @@
  *   as the item arrives.
  */
 #include "rf.h"
+#include "rf-util.h"
 
 /* Found per disc (src/patches/gather.ts). */
 extern const u8 rf_gather_site[];    /* hook 8's site of the first gather button call */
@@ -151,7 +155,7 @@ static void call(u8 *arg) {
   if (m->handled || m->site - (u32)rf_gather_site >= (u32)rf_gather_calls) return;
   u8 *hunter = (u8 *)m->args[0];
   if (!hunter || hunter[HUNTER_NO_ITEM] || (*(u32 *)(hunter + HUNTER_LOADED) & ITEM_BARRED)) return;
-  if (blocked(hunter)) return;
+  if (blocked(hunter) || rf_carve_in_reach(hunter)) return;
   u32 found[8] __attribute__((aligned(16)));
   s16 *kind = (s16 *)&found[4];
   *kind = 0;
@@ -266,6 +270,8 @@ static void pad(u8 *ctrl) {
     return;
   }
   if (!held_node || *(u16 *)(held_node + NODE_COUNT) == 0) return;
+  /* A carve that came into reach takes ○ from here, as a press would. */
+  if (rf_carve_in_reach(hunter)) return;
   /* A tool is used with □ or ○. */
   const u32 held = hand ? RF_BUTTON_CIRCLE : RF_BUTTON_CIRCLE | RF_BUTTON_SQUARE;
   if (!(*(u32 *)(ctrl + 4) & held)) return;

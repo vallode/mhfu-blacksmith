@@ -100,6 +100,8 @@
 #define HUNTER_TARGET 0x2f4         /* the monster attacking it */
 #define HUNTER_IFRAMES 0x35e        /* u16: roll/evade invincibility frames */
 #define HUNTER_TIMER 0x414          /* u32 */
+#define HUNTER_STATE 0x48c          /* u32: with HUNTER_NO_GATHER, ○ neither gathers by hand nor carves */
+#define HUNTER_NO_GATHER 0x100
 /* u8: the equipped weapon's box type: 5 a Blademaster's (melee) */
 #define HUNTER_WEAPON_KIND 0x4e9
 #define HUNTER_WEAPON_ID 0x4ea      /* u16: the equipped weapon's ID in its class */

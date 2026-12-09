@@ -31,6 +31,7 @@
  * Surveyor) and hand gathers (the Forager tree).
  */
 import type { LoadedOverlay } from "../game/load.js";
+import { findCarveTest } from "./carve.js";
 import type { HookCall } from "./game-hooks.js";
 import {
   findUnique,
@@ -159,6 +160,11 @@ export function prepareGathering(
     const z = zones - loadBase;
     externs.rf_fishing_stage = hiLo(word(game, z + ZONE_STAGE_LUI), word(game, z + ZONE_STAGE_LW));
   } else notes.push(`The gather cue doesn't show at fishing spots: ${mismatch}.`);
+  // The carve test is only for the cue too: without it, ○'s cue shows where ○ carves.
+  const carves = findCarveTest(gameTask);
+  if (typeof carves === "string")
+    notes.push(`Hiding the gather cue by a carve isn't in: ${carves}.`);
+  else Object.assign(externs, carves);
 
   return { calls: [{ call, target: roll, overlay: gameTask }], externs, notes };
 }
