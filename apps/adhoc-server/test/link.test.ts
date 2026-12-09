@@ -106,7 +106,7 @@ const asciiAt = (bytes: Uint8Array, at: number, len: number) =>
     .toString("latin1")
     .replace(/\0+$/, "");
 
-test("start: six buttons 0..7, and a sequence that lasts 10 minutes", () => {
+test("start: six d-pad directions, and a sequence that lasts 10 minutes", () => {
   let now = 1234;
   const store = new MemoryStore();
   const linker = new Linker({
@@ -116,8 +116,18 @@ test("start: six buttons 0..7, and a sequence that lasts 10 minutes", () => {
   });
   const { buttons, expiresAt } = linker.start("42", "Alice", "tok");
   assert.equal(buttons.length, SEQUENCE_LEN);
-  assert.ok(buttons.every((b) => Number.isInteger(b) && b >= 0 && b < 8));
+  assert.deepEqual(buttons, [7, 7, 7, 7, 7, 7]);
   assert.equal(expiresAt, now + SEQUENCE_MS);
+});
+
+test("start: any random byte becomes a d-pad direction, never a face button", () => {
+  const store = new MemoryStore();
+  const linker = new Linker({
+    store,
+    now: () => 0,
+    random: makeRandom([[0, 1, 2, 3, 0x84, 0xfe]]),
+  });
+  assert.deepEqual(linker.start("42", "Alice", "tok").buttons, [4, 5, 6, 7, 4, 6]);
 });
 
 test("start: the same account asking again replaces its waiting sequence", () => {
@@ -144,8 +154,8 @@ test("start: the same account asking again replaces its waiting sequence", () =>
 test("start: two accounts never get the same sequence, retrying on a collision", () => {
   let now = 0;
   const store = new MemoryStore();
-  const seq = [1, 1, 1, 1, 1, 1];
-  const other = [2, 2, 2, 2, 2, 2];
+  const seq = [5, 5, 5, 5, 5, 5];
+  const other = [6, 6, 6, 6, 6, 6];
   const linker = new Linker({
     store,
     now: () => now,
@@ -270,8 +280,8 @@ test("WRONG: two MACs on one address share the address count", () => {
 test("WRONG: five bad entries lock out even a correct sequence, until the count resets", () => {
   const store = new MemoryStore();
   let now = 0;
-  const first = [1, 1, 1, 1, 1, 1];
-  const second = [2, 2, 2, 2, 2, 2];
+  const first = [5, 5, 5, 5, 5, 5];
+  const second = [6, 6, 6, 6, 6, 6];
   const linker = new Linker({
     store,
     now: () => now,
