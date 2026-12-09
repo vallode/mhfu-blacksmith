@@ -16,25 +16,21 @@ extern const u8 rf_boon_raise[];       /* raise(hunter, flag, value): an element
 extern u8 *const rf_boon_game[];       /* its +0x28: the player's hunter's index */
 extern u32 *const rf_boon_vtables[];   /* data: the entries that hold rf_boon_attack, then 0 */
 
-#define EQUIPPED_WEAPON 0x44c0
 #define KIND_AFFINITY 8
-#define H_INDEX 0x1e6
 #define H_ATTACK_FACTOR 0x380 /* float: the attack / 100 */
 #define H_ATTACK 0x420
-#define H_WEAPON_TYPE 0x4e9
-#define H_WEAPON_ID 0x4ea
 
 static u8 *save;
 
 /* How many of the boons of a kind the hunter's weapon has. */
 static u32 boons(const u8 *hunter, u32 kind) {
   const u8 *game = *rf_boon_game;
-  if (!save || !hunter || !game || *(const u16 *)(hunter + H_INDEX) != game[0x28]) return 0;
-  const u32 slot = *(const u16 *)(save + EQUIPPED_WEAPON);
+  if (!save || !hunter || !game || *(const u16 *)(hunter + HUNTER_INDEX) != game[0x28]) return 0;
+  const u32 slot = *(const u16 *)(save + SAVE_EQUIPPED);
   if (slot >= SLOTS) return 0;
-  const u8 *piece = save + BOX + slot * SLOT_BYTES;
-  if (!piece[0] || piece[1] != hunter[H_WEAPON_TYPE] ||
-      *(const u16 *)(piece + 2) != *(const u16 *)(hunter + H_WEAPON_ID)) {
+  const u8 *piece = save + SAVE_EQUIPMENT + slot * SLOT_BYTES;
+  if (!piece[0] || piece[1] != hunter[HUNTER_WEAPON_KIND] ||
+      *(const u16 *)(piece + 2) != *(const u16 *)(hunter + HUNTER_WEAPON_ID)) {
     return 0;
   }
   const weapon_history *history = (const weapon_history *)(save + HISTORY);

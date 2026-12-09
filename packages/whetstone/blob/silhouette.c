@@ -50,7 +50,6 @@ static const u32 colours[CHOICES] = {0, 0xffffff, 0xff9030, 0x70e840, 0x30c0ff, 
 #define ALPHA 0x30
 
 /* The scene: a pointer a layer to its buckets, each its first object. */
-#define SCENE_BUCKETS 0x1bc
 #define SOLID 5 /* the layer of solid things that move: 32 buckets (silhouette.ts checks) */
 #define BUCKETS 32
 #define MAX_OBJECTS 256
@@ -64,13 +63,9 @@ struct node {
 };
 #define DRAW 3 /* its draw's place in the vtable */
 
-#define HUD_HUNTER 0x530
 
 /* Hunter fields for detecting roll/evade animations (perks-bare-isle.c, perks-motion.c). */
 #define HUNTER_RUNNING 0xbc  /* u16, bit 0: the animator is playing a motion */
-#define HUNTER_GROUP 0x298   /* u8: action group */
-#define HUNTER_ACTION 0x299  /* u8: action id */
-#define HUNTER_IFRAMES 0x35e /* u16: roll/evade invincibility frames */
 
 /* The projection, 4 × 4: the term its depth comes from, with the point's own. */
 #define PROJECTION_DEPTH 0xc38
@@ -232,12 +227,12 @@ static u32 rolling(const struct node *h) {
   const u8 *p = (const u8 *)h;
   if (*(const u16 *)(p + HUNTER_IFRAMES)) {
     roll_hunter = h;
-    roll_group = p[HUNTER_GROUP];
-    roll_action = p[HUNTER_ACTION];
+    roll_group = p[UNIT_ACTION_GROUP];
+    roll_action = p[UNIT_ACTION];
     return 1;
   }
   if (h == roll_hunter) {
-    if (p[HUNTER_GROUP] == roll_group && p[HUNTER_ACTION] == roll_action &&
+    if (p[UNIT_ACTION_GROUP] == roll_group && p[UNIT_ACTION] == roll_action &&
         (*(const u16 *)(p + HUNTER_RUNNING) & 1)) {
       return 1;
     }

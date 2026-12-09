@@ -100,19 +100,19 @@ static u32 break_damage(const u8 *m, const u8 *b) {
  * part, the health taken off and the penalty's name; 0 if there's none.
  */
 static int find_break(u8 *q) {
-  const u32 flags = *(u32 *)(q + Q_GOALS_LEFT);
-  if ((flags & (GOAL_USED | 3)) != (GOAL_USED | GOAL_HUNT) || *(s16 *)(q + Q_GOALS_LEFT + 6) != 1) return 0;
-  if (*(u32 *)(q + Q_GOALS_LEFT + 8) || q[Q_GOAL_COUNT] != 1) return 0;
-  const u32 em = *(u16 *)(q + Q_GOALS_LEFT + 4);
+  const u32 flags = *(u32 *)(q + HUD_QUEST + QUEST_GOALS);
+  if ((flags & (GOAL_USED | 3)) != (GOAL_USED | GOAL_HUNT) || *(s16 *)(q + HUD_QUEST + QUEST_GOALS + 6) != 1) return 0;
+  if (*(u32 *)(q + HUD_QUEST + QUEST_GOALS + 8) || q[Q_GOAL_COUNT] != 1) return 0;
+  const u32 em = *(u16 *)(q + HUD_QUEST + QUEST_GOALS + 4);
   u8 *manager = *rf_monsters;
   if (!valid(manager)) return 0;
   const u8 *m = 0;
   for (u32 s = 0; s < HUNT_SLOTS && !m; s++) {
-    const u8 *e = *(u8 **)(manager + MANAGER_SLOTS + s * 4);
-    if (valid(e) && (e[4] & 1) && e[EM_ID] == em && *(const s16 *)(e + HP) > 0) m = e;
+    const u8 *e = *(u8 **)(manager + MANAGER_MONSTERS + s * 4);
+    if (valid(e) && (e[4] & 1) && e[UNIT_TYPE] == em && *(const s16 *)(e + UNIT_HP) > 0) m = e;
   }
   if (!m || rf_monster_is_siege(m)) return 0;
-  const u32 hp = (u32) * (const s16 *)(m + HP_MAX);
+  const u32 hp = (u32) * (const s16 *)(m + UNIT_HP_MAX);
   const u8 *pick = 0;
   u32 found = 0, less = 0;
   for (const u8 *b = rf_pact_breaks; b[0]; b += 8) {

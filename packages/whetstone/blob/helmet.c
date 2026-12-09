@@ -43,7 +43,6 @@ extern const u8 rf_helmet_mode[];
 #define QUEUE_SLOT 0x84
 #define HAS_MODEL_CALLS 2
 /* The hairstyle: in players' record of hunter n (model()), and in the save's character (saved_model()). */
-#define PLAYER_BYTES 0x8c
 #define PLAYER_HAIR (0x30 + 20)
 #define SAVED_HAIR (0x4a0 + 23)
 

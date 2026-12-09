@@ -28,8 +28,6 @@
 extern const u8 rf_perks_climate[] __attribute__((weak)); /* 1 when this disc's stage manager was found */
 extern u8 *const rf_stage[] __attribute__((weak));        /* the global holding the stage manager */
 
-#define STAGE_MAP 0x284
-#define HUD_HUNTER 0x530
 #define CLIMATE_CLASS 0x55c
 #define CLIMATE_CURRENT 0x67c
 #define CLIMATE_TARGET 0x67d

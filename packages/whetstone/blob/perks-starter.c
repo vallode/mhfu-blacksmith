@@ -97,15 +97,9 @@ static int starter_built(u32 p) {
 }
 
 /* The HUD-relative quest fields (the quest object is HUD + 0x1220). */
-#define ST_STATE 0x1220   /* u8: 0 under way */
-#define ST_TIME 0x1230    /* s32 ticks left */
-#define ST_REWARD 0x1234  /* s32 */
-#define ST_PENALTY 0x1238 /* s32 */
 #define ST_LATE 0x134d    /* u8: quest + 0x12D, the supplies' SupplyCond while they wait */
-#define ST_HEADER 0x126c  /* the loaded quest file */
 #define ST_SUPPLY_COND 0x46
 #define ST_ZENNY_MAX 999999
-#define ST_SAVE_BOX 0x390 /* the supply box's copy: 32 slots { u16 item, u16 amount } */
 #define ST_BOX_SLOTS 32
 #define ST_RATION 865
 #define ST_FIRST_AID 864
@@ -124,7 +118,7 @@ static int st_in_ram(const void *p) {
 
 /* Adds `n` of `item` to the supply box's copy: its slot, else the first free one. */
 static void st_supply(u32 item, u32 n) {
-  u16 *box = (u16 *)(save + ST_SAVE_BOX);
+  u16 *box = (u16 *)(save + SAVE_REWARDS);
   u32 free = ST_BOX_SLOTS;
   for (u32 k = 0; k < ST_BOX_SLOTS; k++) {
     if (box[k * 2] == item) {
@@ -141,9 +135,9 @@ static void st_supply(u32 item, u32 n) {
 
 /* Once, STARTER_SETTLE frames into a quest. */
 static void st_start(u8 *hud) {
-  u8 *header = *(u8 **)(hud + ST_HEADER);
+  u8 *header = *(u8 **)(hud + HUD_QUEST + QUEST_HEADER);
   if (starter_has(ST_PROVISIONS) && save) {
-    const u16 *box = (const u16 *)(save + ST_SAVE_BOX);
+    const u16 *box = (const u16 *)(save + SAVE_REWARDS);
     u32 any = 0;
     for (u32 k = 0; k < ST_BOX_SLOTS; k++) any |= box[k * 2];
     if (any) {
@@ -155,7 +149,7 @@ static void st_start(u8 *hud) {
     hud[ST_LATE] = 0;
   }
   if (starter_has(ST_CONNECTIONS)) {
-    s32 *reward = (s32 *)(hud + ST_REWARD), *penalty = (s32 *)(hud + ST_PENALTY);
+    s32 *reward = (s32 *)(hud + HUD_QUEST + QUEST_REWARD), *penalty = (s32 *)(hud + HUD_QUEST + QUEST_PENALTY);
     const s32 r = *reward;
     if (r > 0 && r < ST_ZENNY_MAX) {
       u32 add = (u32)r / 10;
@@ -170,7 +164,7 @@ static void st_start(u8 *hud) {
 
 static void starter_frame(u8 *hud) {
   if (!hud || !data) return;
-  const s32 t = *(s32 *)(hud + ST_TIME);
+  const s32 t = *(s32 *)(hud + HUD_QUEST + QUEST_TIME);
   if (st_new || t > st_time) {
     st_new = 0;
     st_settle = 0;
@@ -181,18 +175,18 @@ static void starter_frame(u8 *hud) {
     st_spared = 0;
   }
   st_time = t;
-  const int under_way = !hud[ST_STATE];
+  const int under_way = !hud[HUD_QUEST + QUEST_STATE];
   if (!st_done) {
     if (!under_way || ++st_settle < ST_SETTLE) return;
     st_done = 1;
     st_start(hud);
-    st_reward = *(s32 *)(hud + ST_REWARD);
-    st_penalty = *(s32 *)(hud + ST_PENALTY);
+    st_reward = *(s32 *)(hud + HUD_QUEST + QUEST_REWARD);
+    st_penalty = *(s32 *)(hud + HUD_QUEST + QUEST_PENALTY);
     st_saved = 1;
     return;
   }
-  s32 *reward = (s32 *)(hud + ST_REWARD);
-  const s32 penalty = *(s32 *)(hud + ST_PENALTY);
+  s32 *reward = (s32 *)(hud + HUD_QUEST + QUEST_REWARD);
+  const s32 penalty = *(s32 *)(hud + HUD_QUEST + QUEST_PENALTY);
   if (under_way) {
     const s32 cut = (st_reward - *reward) - (st_penalty - penalty);
     if (st_saved && cut > 0 && !st_insured && starter_has(ST_INSURANCE)) st_insured = cut;
@@ -217,7 +211,7 @@ static void starter_loaded(u8 *arg) {
 /* Resilience, from Hold the Line's call: once a quest, a blow that would kill leaves 1. */
 static void starter_resilience(u8 *h, s16 *dmg) {
   if (st_spared || !starter_has(ST_RESILIENCE) || *dmg <= 0) return;
-  const s16 hp = *(const s16 *)(h + 0x2e4);
+  const s16 hp = *(const s16 *)(h + UNIT_HP);
   if (hp <= 1 || hp - *dmg > 0) return;
   *dmg = (s16)(hp - 1);
   st_spared = 1;

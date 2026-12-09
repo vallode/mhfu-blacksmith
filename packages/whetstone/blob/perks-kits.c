@@ -52,7 +52,6 @@ enum { KITS_PICK_TEST, KITS_PICK_SET, KITS_NET_TEST, KITS_NET_SET, KITS_BREAK, K
 /* The pouch and the tool the game used (u16). */
 #define KITS_POUCH_SLOTS 25
 #define KITS_POUCH_STRIDE 4
-#define KITS_TOOL 0x694
 
 /* The tools as item IDs (an Iron tool stands in for a plain kit). */
 #define KITS_ID_OLD_PICK 0x90
@@ -153,7 +152,7 @@ static int kits_mega(int net) {
 static void kits_count_break(struct rf_menu *m) {
   u8 *hunter = (u8 *)m->args[0];
   if (!kits_found() || !data || !hunter) return;
-  const u32 tool = *(const u16 *)(hunter + KITS_TOOL);
+  const u32 tool = *(const u16 *)(hunter + HUNTER_TOOL);
   if (kits_is_pick(tool)) {
     if (data->gate_picks < 0xffff) data->gate_picks++;
   } else if (kits_is_net(tool)) {
@@ -175,7 +174,7 @@ int kits_roll(struct rf_menu *m) {
   if (!kits_found() || !data) return 0;
   u8 *hunter = (u8 *)m->s2;
   if (!hunter) return 0;
-  const u32 tool = *(const u16 *)(hunter + KITS_TOOL);
+  const u32 tool = *(const u16 *)(hunter + HUNTER_TOOL);
   const int pick = tool == KITS_ID_MEGA_PICK, net = tool == KITS_ID_MEGA_NET;
   if ((!pick && !net) || !kits_mega(net)) return 0;
   /* Advance the RNG as the game would, then answer with a success. */

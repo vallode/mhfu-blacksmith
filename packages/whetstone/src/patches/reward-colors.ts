@@ -30,7 +30,7 @@ import type { OvlFile } from "mhfu-extract/src/container/ovl.js";
 import { decodeObjects } from "../blob/link.js";
 import { REWARD_COLORS_OBJECTS } from "../blob/reward-colors-object.js";
 import type { Report } from "../report.js";
-import type { HookCall, HookSites } from "./game-hooks.js";
+import type { HookSites, LoaderCall } from "./game-hooks.js";
 import { FILL_SIGNATURE, WINDOW_SIGNATURE } from "./hud-text.js";
 import {
   findUnique,
@@ -128,12 +128,12 @@ const GRID_EXACT: readonly [number, number][] = [
 
 export interface RewardColors {
   externs: Record<string, number>;
-  /** Always-unique hook 8 calls. */
+  /** Hook 8's calls, each with the site `blob/reward-colors.c` knows it by. */
   calls: {
-    roll: HookCall;
-    capBreak: HookCall;
-    capPick: HookCall;
-    grid: HookCall;
+    roll: LoaderCall;
+    capBreak: LoaderCall;
+    capPick: LoaderCall;
+    grid: LoaderCall;
   };
 }
 
@@ -214,10 +214,18 @@ export function prepareRewardColors(
       rf_reward_cap_prob: capProb,
     },
     calls: {
-      roll: { call: rollCall, target: jumpTarget(at(rollCall), rollCall) },
-      capBreak: { call: capBreakCall, target: capBreak },
-      capPick: { call: capPickCall, target: picker },
-      grid: { call: gridCall, target: jumpTarget(at(gridCall), gridCall) },
+      roll: {
+        call: rollCall,
+        target: jumpTarget(at(rollCall), rollCall),
+        site: "rf_reward_roll_site",
+      },
+      capBreak: { call: capBreakCall, target: capBreak, site: "rf_reward_cap_break_site" },
+      capPick: { call: capPickCall, target: picker, site: "rf_reward_cap_pick_site" },
+      grid: {
+        call: gridCall,
+        target: jumpTarget(at(gridCall), gridCall),
+        site: "rf_reward_grid_site",
+      },
     },
   };
 }

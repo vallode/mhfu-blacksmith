@@ -311,9 +311,7 @@ static int is_online(void) {
  * end still counts the roster's Comrade (its award and name). The units go
  * with the quest.
  */
-#define UNITS_SLOTS 0x0c
 #define FIRST_COMRADE_SLOT 1 /* slot 2 is the Second Comrade perk's; 3 is free offline */
-#define UNIT_TYPE 0x1e8
 #define TYPE_COMRADE 12
 #define HOME 30000.0f
 static const u16 unit_positions[] = {0x40, 0x200, 0x210}; /* each an x, y, z of floats */
@@ -408,7 +406,7 @@ static void new_quest(u8 *q, u8 *header) {
     if (held_of((const u16 *)(hunter + HUNTER_POUCH), trap_items, TRAP_ITEMS)) kinds |= NEEDS_TRAPS;
   }
   if (valid(hunter) && blade(hunter)) {
-    const s32 max = *(s16 *)(hunter + SHARPNESS_MAX);
+    const s32 max = *(s16 *)(hunter + HUNTER_SHARPNESS_MAX);
     const u32 best = colour(hunter, max);
     /* An all-red bar has nothing for a blade pact to take. */
     if (best) kinds |= NEEDS_BLADE;

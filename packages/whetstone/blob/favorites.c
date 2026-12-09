@@ -70,12 +70,10 @@ __attribute__((weak)) extern const u8 rf_menu_back[];
 /* The feature's own calls, in order; the smithy's two follow, and may be another feature's. */
 enum { SITE_CHANGE, SITE_ARRANGE, SITE_SELL, SITE_SWAP, SITE_SORT, SITE_SORT_PREVIEW, SITES };
 
-#define BOX 0x548
 #define SLOTS 1000
 #define SLOT_BYTES 12
 #define TAG 2 /* a bit of a favorite's used byte, while `sorted` runs */
 
-#define EQUIPPED 0x44c0 /* six slots, 0xFFFF for none */
 #define EQUIPPED_PIECES 6
 #define NONE 0xffff
 
@@ -152,7 +150,7 @@ static void set_favorite(u32 slot, int on) {
   *byte = on ? *byte | bit : *byte & (u8)~bit;
 }
 
-static u8 *box_slot(u32 slot) { return save + BOX + slot * SLOT_BYTES; }
+static u8 *box_slot(u32 slot) { return save + SAVE_EQUIPMENT + slot * SLOT_BYTES; }
 
 static void sound(u32 id) {
   if (!*rf_favorites_sound_object) return;
@@ -547,7 +545,7 @@ static s32 filtered_grid(const u32 *a, u32 n) {
       cells[k] = -1;
     }
   }
-  u16 *equipped = (u16 *)(save + EQUIPPED);
+  u16 *equipped = (u16 *)(save + SAVE_EQUIPPED);
   u16 kept_equipped[EQUIPPED_PIECES];
   for (u32 j = 0; j < EQUIPPED_PIECES; j++) {
     kept_equipped[j] = equipped[j];

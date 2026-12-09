@@ -30,12 +30,7 @@ __attribute__((weak)) extern const u8 rf_perks_monster_hud[];      /* 1 when the
 /* The map's per-monster test, called for each monster by each map view. */
 #define MAP_CALLS 3
 /* A monster: active in the hunter's area, its area and species. */
-#define FLAGS 0x4
-#define AREA 0x29a
-#define MONSTER_SPECIES 0x1e8
 /* The HUD's hunter and the quest's clock (ticks left). */
-#define HUD_HUNTER 0x530
-#define Q_TIME 0x1230
 /* 10 seconds, at the quest's 30 frames a second. */
 #define SIGHTING_FRAMES 300
 
@@ -68,8 +63,8 @@ static int monster_hud_shown(u32 species) {
 static int monster_hud_on_map(u8 *hud, u8 *monster) {
   u8 *hunter = *(u8 **)(hud + HUD_HUNTER);
   if (!hunter) return 0;
-  if (!(monster[FLAGS] & 1)) return 0;
-  return *(u16 *)(monster + AREA) == *(u16 *)(hunter + AREA);
+  if (!(monster[UNIT_FLAGS] & 1)) return 0;
+  return *(u16 *)(monster + UNIT_AREA) == *(u16 *)(hunter + UNIT_AREA);
 }
 
 /* The map's test and the capture icon's skill check, when their sites come. */
@@ -80,7 +75,7 @@ static int monster_hud_call(struct rf_menu *m) {
     u8 *hud = (u8 *)m->args[0];
     u8 *monster = (u8 *)m->args[1];
     if (hud && monster && monster_hud_on_map(hud, monster) &&
-        monster_hud_shown(monster[MONSTER_SPECIES])) {
+        monster_hud_shown(monster[UNIT_TYPE])) {
       m->result = 1;
       m->handled = 1;
     }
@@ -89,7 +84,7 @@ static int monster_hud_call(struct rf_menu *m) {
   if (m->site == site + MAP_CALLS) {
     /* The icon colour routine's $s0: the monster it is drawing. */
     u8 *monster = m->s0;
-    if (monster && monster_hud_covers(monster[MONSTER_SPECIES], " Captor")) {
+    if (monster && monster_hud_covers(monster[UNIT_TYPE], " Captor")) {
       m->result = 1;
       m->handled = 1;
     }
@@ -111,7 +106,7 @@ static int monster_hud_built(u32 p) {
  */
 static void monster_hud_frame(u8 *hud) {
   if (!hud) return;
-  const s32 time = *(s32 *)(hud + Q_TIME);
+  const s32 time = *(s32 *)(hud + HUD_QUEST + QUEST_TIME);
   if (time > last_time) quest_frame = 0;
   last_time = time;
   if (quest_frame < SIGHTING_FRAMES && !rf_paused(save)) quest_frame++;

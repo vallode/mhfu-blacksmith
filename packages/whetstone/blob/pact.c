@@ -175,35 +175,24 @@ __attribute__((weak)) extern u8 *const rf_quest[];
 __attribute__((weak)) extern const u8 rf_spawn_record[];
 
 /* The quest state: the HUD object (the hooks' argument). */
-#define Q_STATE 0x1220  /* u8: 0 under way, 1 completed or timed out (banner and wait), 2 rewards */
-#define Q_TIME 0x1230   /* s32 ticks left, counting down */
-#define Q_REWARD 0x1234 /* s32 reward zenny; a faint takes Q_PENALTY off it */
-#define Q_PENALTY 0x1238
 /* The reward tables the reward roll reads: u16 kind, u8, u8 draws, u32 items; until a kind of 0xFFFF */
-#define Q_TABLES 0x127c
-#define Q_HEADER 0x126c /* the quest file, loaded */
 /*
  * The quest loader skips reading a file it loaded last (the same quest
  * again), so a pact that changed the loaded file clears that index.
  */
 #define Q_LAST_FILE 0x1934
-#define HUD_HUNTER 0x530
-#define HUD_LAYER 0x534 /* the layer the HUD draws into: 9 to 14, drawn in order */
 #define TOP_LAYER 14
 /*
  * Break: the quest object's second goal, which the game itself knows as a
  * part to break (flags 0x4004: met once bit `count` of the species' byte at
  * quest +0x5C2 + emID is set, which a break sets), and how many of the two
- * goals must be met. The goals themselves are Q_GOALS_LEFT and _SET.
+ * goals must be met. The goals themselves are QUEST_GOALS and _SET.
  */
-#define Q_GOALS_LEFT 0x1948
 #define Q_GOALS_SET 0x1958
 #define Q_GOAL_COUNT 0x189c /* u8 */
-#define Q_BROKEN 0x17e2     /* u8 per emID */
 #define GOAL_USED 0x10
 #define GOAL_HUNT 1
 #define GOAL_BREAK 0x4004
-#define MANAGER_SLOTS 0x1220
 #define PARTS 9
 #define PART_COUNTER 0x580 /* s16 per part, 8 apart: damage until it flinches */
 #define BREAK_HP_SHARE 2   /* Break's part needs at most 1/this of the monster's health */
@@ -251,27 +240,20 @@ __attribute__((weak)) extern const u8 rf_spawn_record[];
 #define MAX_DRAWS 9
 
 /* The printer: its text layer, 0 to 5 for the HUD's layers 9 to 14. */
-#define PRINTER_GLYPH_W 0x12c
-#define PRINTER_GLYPH_H 0x12d
-#define PRINTER_LAYER 0x12f
 #define TOP_TEXT_LAYER 5
 
 /*
  * The save: reward box (32 slots of item and amount, u16 each; the quest's
  * own go in the first 16, captures' and breaks' in the rest) and equipment box.
  */
-#define SAVE_REWARDS 0x390
 #define REWARD_SLOTS 32
-#define SAVE_EQUIPMENT 0x548
 #define EQUIPMENT_SLOT 12
 #define NO_SLOT 0xffff
 /* The fewest slots a hunter's box has, and the most (the save has room for them all). */
 #define SAFE_SLOTS 800
 #define EQUIPMENT_SLOTS 1000
 /* The item box and the pouch: { u16 item, u16 amount } a slot (the save file's offsets + 0x4A0). */
-#define SAVE_BOX 0x3428
 #define BOX_SLOTS 1000
-#define SAVE_POUCH 0x43c8
 #define POUCH_SLOTS 24
 #define STACK 99
 /*
@@ -283,15 +265,8 @@ __attribute__((weak)) extern const u8 rf_spawn_record[];
 #define HUD_POUCH (-0x9a)
 
 /* Entities (monsters and the hunter). */
-#define HP 0x2e4
-#define HP_RED 0x41c
-#define HP_MAX 0x41e
-#define STAMINA 0x55a
-#define STAMINA_MAX 0x62e
-#define WEAPON_KIND 0x4e9 /* u8: the equipped weapon's box type, 5 melee */
 #define MELEE 5
 #define BOWGUN 6          /* the same byte for a bowgun; a bow is another */
-#define WEAPON_ID 0x4ea   /* u16: the equipped weapon's ID in its class (the rapid fire table's key) */
 #define SHOT 0x55c        /* u8: the loaded shot, a ShotCoat bit: item SHOT_ITEM + it */
 #define RESERVE 0x646     /* s16: what the game counts of that shot to reload from */
 #define LOADED 0x67c      /* u8: shots in the gun */
@@ -300,24 +275,9 @@ __attribute__((weak)) extern const u8 rf_spawn_record[];
 #define SHOT_ITEMS 32
 #define CRAG_FIRST 9      /* Crag S Lv1..3, Clust S Lv1..3 are bits 9 to 14 */
 #define CLUST_LAST 14
-#define SHARPNESS 0x10f2     /* s16: what's left; a hit's wear takes some off (game_task's sharpen) */
-#define SHARPNESS_MAX 0x60c  /* s16: the bar's length; set at the quest's start and after a cart */
 
 /* A monster, as Hunted writes it (elite.c's chase, and the game's own noticing). */
-#define EM_ID 0x1e8
-#define AREA 0x29a         /* u16: its area (the hunter's is at the same place) */
-#define ACTION_GROUP 0x298 /* u8: the running action's group: 1 movement, 2 posture */
-#define DEST_AREA 0x2e0    /* u16: the area it's walking or flying to */
-#define AWARE 0x4b9        /* u8: 1 once it has noticed hunters */
 #define AWARE_TIMER 0x4be  /* s16: frames it stays aware once it isn't engaged */
-#define AWARE_FLAGS 0x4c1  /* u8: a change of awareness keeps its two high bits */
-#define ENGAGED 0x503      /* u8: a bit per hunter it's engaged with */
-#define ROUTE_AREA 0x504   /* u16: the area the route op names */
-#define ROUTE_MODE 0x506   /* u16: 2 stepping, 3 an explicit area */
-#define ROUTE_AREA2 0x508  /* u16 */
-#define ENGAGE_TIMER 0x514 /* s16 per hunter: frames until it gives up if it can't see them */
-#define ROUTE_GOAL 0x540   /* u16: the step op's remembered goal, 0xFFFF none */
-#define AREA_TIMER 0x550   /* s16: frames it stays in this area while aware; at 0 it leaves */
 /*
  * The game's calls for a monster to move on to another area (limping off to
  * rest, another monster in its area, damage taken, by species), which its
@@ -330,18 +290,9 @@ __attribute__((weak)) extern const u8 rf_spawn_record[];
 #define MOVE_REASON 0x545   /* u8: the species' reason for it */
 #define MOVE_PRIORITY 0x53d /* u8: the standing call's priority */
 #define MOVE_HELD 0xff
-#define SPEED_BONUS 0x769  /* u8: % added to its animation speed; moves set and clear it */
 #define MODE_STEP 2
 #define MODE_AREA 3
-#define CHUNK_BYTES 0x1d0
-#define CHUNK_ENGAGE 0x146 /* s16 */
 #define CHUNK_AWARE 0x148  /* s16 */
-#define CHUNK_RAGE 0x1ac   /* the species' rage parameters, or 0: s16 threshold first */
-#define RAGE_LEFT 0x56c    /* s16: frames of rage left */
-#define RAGE_NEEDED 0x570  /* s16: the rage meter's threshold */
-#define FLAGS 0x638        /* u32 */
-#define ENRAGED 0x20
-#define HUNTER_INDEX 0x1e6
 #define MAX_HUNTERS 4
 #define MAX_AREA 268 /* an area at or past this isn't one (0xFFFF between areas) */
 #define HUNT_STAY 900  /* frames of area time it's kept at while it's with the hunter */
@@ -349,9 +300,7 @@ __attribute__((weak)) extern const u8 rf_spawn_record[];
 #define HUNT_GIVE_UP 2700 /* quest frames apart before it stops, until the hunter moves: an area it can't get into */
 #define HUNT_SLOTS 20     /* the monster manager's */
 #define CAPTURED 8     /* the quest record's state bit (monster-hp.c) */
-#define RECORD_STATE 0x2e
 /* The stage manager's quest map, and the stage lists' {count, u16 *stages} per map. */
-#define STAGE_MAP 0x284
 #define MAPS 64
 
 /*
@@ -362,7 +311,6 @@ __attribute__((weak)) extern const u8 rf_spawn_record[];
 #define CTRL_BUTTONS 4
 #define CTRL_STICK_X 8
 #define CTRL_STICK_Y 9
-#define PAD_LOCK 0x17
 #define B_UP 0x0010
 #define B_RIGHT 0x0020
 #define B_DOWN 0x0040
@@ -723,7 +671,6 @@ static u8 gathering; /* it's a gathering quest, and gathered has something */
  * each): the game counts a point's gathers down in the loaded file itself,
  * at +0x12 (perks-gathering.c), so Quota reads them there.
  */
-#define NODE_COUNT 0x12 /* u16 gathers left; 0xFF and up: endless */
 #define NODE_ENDLESS 0xff
 static u8 *point[MAX_POINTS];
 static u32 points;
@@ -882,7 +829,7 @@ static void draw(u8 *q);
 static void quest_frame(u8 *q) {
   if (!game_task_loaded()) return;
   quest_seen = q;
-  s32 t = *(s32 *)(q + Q_TIME);
+  s32 t = *(s32 *)(q + HUD_QUEST + QUEST_TIME);
   /*
    * A new quest: none yet since the last one ended (the pad hook saw game_task
    * go), or the clock went up (it counts down, and is full at the start).
@@ -898,11 +845,11 @@ static void quest_frame(u8 *q) {
     if (header && (valid(*(u8 **)(q + HUD_HUNTER)) || settle >= SETTLE_FRAMES)) new_quest(q, header);
     else if (settle >= SETTLE_FRAMES) settle = SETTLE_FRAMES - 1; /* no file yet: try again next frame */
   }
-  if (state == OPEN || closing) *(s32 *)(q + Q_TIME) = t = held_time;
+  if (state == OPEN || closing) *(s32 *)(q + HUD_QUEST + QUEST_TIME) = t = held_time;
   if (state == OPEN && sealing) {
     sealing = 0;
     seal(q);
-    t = held_time = *(s32 *)(q + Q_TIME);
+    t = held_time = *(s32 *)(q + HUD_QUEST + QUEST_TIME);
     /* The pacts taken show they're sealed before the window closes; the clock waits. */
     if (taken) {
       closing = 1;

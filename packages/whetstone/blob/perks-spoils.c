@@ -99,7 +99,7 @@ static void spoils_sync(void) {
 /* Each quest frame. A new quest's clock is above the last frame's. */
 static void spoils_frame(u8 *hud) {
   if (!spoils_found() || !hud) return;
-  const u32 clock = *(const u32 *)(hud + 0x1220 + 0x10);
+  const u32 clock = *(const u32 *)(hud + HUD_QUEST + QUEST_TIME);
   if (clock > spoils_clock) spoils_forget();
   spoils_clock = clock;
   spoils_sync();
@@ -138,7 +138,7 @@ static void spoils_roll(const spoils_t *s, u16 *out, u32 *kinds) {
 static void spoils_to_box(const u16 *out, u32 kinds) {
   for (u32 k = 0; k < kinds; k++) {
     for (u32 slot = 0; slot < 32; slot++) {
-      u16 *box = (u16 *)(save + FORTUNE_BOX + slot * 4);
+      u16 *box = (u16 *)(save + SAVE_REWARDS + slot * 4);
       if (box[0]) continue;
       box[0] = out[k * 2];
       box[1] = out[k * 2 + 1];

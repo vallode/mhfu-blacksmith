@@ -23,11 +23,9 @@
  * show it.
  */
 import type { LoadedOverlay } from "../game/load.js";
-import type { HookCall } from "./game-hooks.js";
+import { type HookCall, NO_SITE } from "./game-hooks.js";
 import { HAND_GATHER_SIGNATURE } from "./perks-gathering.js";
 import { findUnique, hiLo, jumpTarget, maskImmediates, type Segment, word } from "./mips.js";
-
-const NO_SITE = 0xffff;
 
 /**
  * The minimap's dispatch (EU 0x08842EE8), every immediate masked: the HUD

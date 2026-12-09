@@ -44,15 +44,11 @@ static const struct {
     {0x52d, 0x57c, 0x57d, 11, 6},   /* RF_MENU_QUEST: 12 entries */
     {0x111d, 0x1118, 0x111c, 13, 7}, /* RF_MENU_VILLAGE: 14 */
 };
-#define HELP_ID 0x5fc /* the HUD's help bar message: the game sets it to the cursor */
 #define SOUND_PAGE 0x11
 #define SOUND_MOVE 0x17
 #define MAX_ENTRIES 7
-#define MENU_HELP 0x5e8 /* bit 2: the help bar under the menu */
 #define HELP_BAR 4
-#define HUD_LAYER 0x534 /* the layer the HUD draws into: 9 to 14, drawn in order */
 #define TOP_LAYER 14
-#define PRINTER_LAYER 0x12f /* 0 to 5: the HUD's layers 9 to 14 */
 #define TOP_TEXT_LAYER 5
 
 /* Confirm and back buttons for this disc's region (weak: defaults to EU/US × and ○). */
@@ -203,7 +199,7 @@ static void menu(u8 *arg) {
     labelled = 0;
     /* On the third page the help bar says nothing of its own (the placeholder's message). */
     if (q && entry_count[menu] && third(q, menu, q[menus[menu].cursor]) >= 0) {
-      *(u16 *)(q + HELP_ID) = menus[menu].entry;
+      *(u16 *)(q + HUD_HELP_MESSAGE) = menus[menu].entry;
     }
     /* Unless a callback before this one made the game's call (send-all.c). */
     if (!m->handled) {
@@ -228,8 +224,8 @@ static void menu(u8 *arg) {
       which = menu;
       row = 0;
       panel = 0;
-      helped = hud[MENU_HELP] & HELP_BAR;
-      hud[MENU_HELP] &= (u8)~HELP_BAR; /* the entry's description, under the list */
+      helped = hud[HUD_HELP] & HELP_BAR;
+      hud[HUD_HELP] &= (u8)~HELP_BAR; /* the entry's description, under the list */
       m->result = 0;
     } else {
       const u32 b = m->args[2];
@@ -240,7 +236,7 @@ static void menu(u8 *arg) {
         if (panel->buttons(b)) panel = 0;
       } else if (m->result) {
         /* Back to the list, its help bar as it was; START closes the menu. */
-        if (!(b & RF_BUTTON_START)) hud[MENU_HELP] |= helped;
+        if (!(b & RF_BUTTON_START)) hud[HUD_HELP] |= helped;
         hud = 0;
       } else {
         if (b & RF_BUTTON_UP) row = row ? row - 1 : (u8)(count - 1);
@@ -328,7 +324,7 @@ static const char help_format[] = "%s";
 
 /* While the list's cursor is on the entry (the game's help for it is empty). */
 static void describe(const u8 *q, u32 menu) {
-  if (!q || !q[menus[menu].open] || q[menus[menu].state] || !(q[MENU_HELP] & HELP_BAR)) return;
+  if (!q || !q[menus[menu].open] || q[menus[menu].state] || !(q[HUD_HELP] & HELP_BAR)) return;
   const u32 cursor = q[menus[menu].cursor];
   const s32 k = third(q, menu, cursor);
   if (cursor != menus[menu].entry && !(k >= 0 && (u32)k < entry_count[menu])) return;

@@ -19,7 +19,7 @@ static int game_task_loaded(void) {
 static int in_file(u32 off) { return off >= 0x80 && off < QUEST_BYTES; }
 
 static u8 *header_of(u8 *q) {
-  u8 *header = *(u8 **)(q + Q_HEADER);
+  u8 *header = *(u8 **)(q + HUD_QUEST + QUEST_HEADER);
   return valid(header) ? header : 0;
 }
 
@@ -56,7 +56,7 @@ static int has_large(u8 *header) {
 
 /* The quest's main reward table, if it has one. */
 static u8 *main_table(u8 *q) {
-  u8 *t = *(u8 **)(q + Q_TABLES);
+  u8 *t = *(u8 **)(q + HUD_QUEST + QUEST_REWARDS);
   if ((u32)t < 0x08800000 || (u32)t >= 0x0a000000 || ((u32)t & 1)) return 0;
   for (u32 k = 0; k < MAX_TABLES && *(u16 *)t != 0xffff; k++, t += TABLE_BYTES) {
     if (*(u16 *)t == TABLE_MAIN) return t;
@@ -150,11 +150,11 @@ static u32 colour(u8 *hunter, s32 sharpness) {
 }
 
 /* Whether the hunter's weapon has sharpness, and the level function was found. */
-static int blade(u8 *hunter) { return hunter && rf_pact_level_fn[0] && hunter[WEAPON_KIND] == MELEE; }
+static int blade(u8 *hunter) { return hunter && rf_pact_level_fn[0] && hunter[HUNTER_WEAPON_KIND] == MELEE; }
 
 /* The most sharpness may be and still be below colour `below`: the top of the colour under it. */
 static s16 top_below(u8 *hunter, u32 below) {
-  s32 lo = 0, hi = *(s16 *)(hunter + SHARPNESS_MAX);
+  s32 lo = 0, hi = *(s16 *)(hunter + HUNTER_SHARPNESS_MAX);
   if (hi < 0) hi = 0;
   while (lo < hi) { /* colour rises with sharpness; colour(lo) < below */
     const s32 mid = (lo + hi + 1) / 2;
@@ -226,7 +226,7 @@ static int has_enrager(u8 *header) {
     const u8 *m = header + data;
     for (u32 k = 0; k < 8 && *(const u16 *)m != 0xffff; k++, m += 60) {
       const u32 em = *(const u16 *)m;
-      if (em && *(const u32 *)(rf_em_chunks + em * CHUNK_BYTES + CHUNK_RAGE)) return 1;
+      if (em && *(const u32 *)(rf_em_chunks + em * EM_CHUNK_BYTES + EM_CHUNK_RAGE)) return 1;
     }
   }
   return 0;
@@ -356,7 +356,7 @@ static u32 held_of(const u16 *pouch, const u16 *items, u32 n) {
 
 static int is_shot(u32 item) { return item >= SHOT_ITEM && item < SHOT_ITEM + SHOT_ITEMS; }
 static int is_crag_clust(u32 item) { return item >= SHOT_ITEM + CRAG_FIRST && item <= SHOT_ITEM + CLUST_LAST; }
-static int bowgun(u8 *hunter) { return hunter && hunter[WEAPON_KIND] == BOWGUN; }
+static int bowgun(u8 *hunter) { return hunter && hunter[HUNTER_WEAPON_KIND] == BOWGUN; }
 
 /* Cursed (its skills are `curses` in pact.c): the window's draw, and what the seal wrote. */
 static u8 curse = NO_CURSE; /* the window's curse (one at most: they share a group), an index into curses */
@@ -390,7 +390,7 @@ static int curse_fits(u32 c, u8 *hunter, u32 k) {
   }
   const u32 needs = curses[c].needs;
   if ((needs & CURSE_LARGE) && !(kinds & NEEDS_LARGE)) return 0;
-  if ((needs & CURSE_BLADE) && hunter[WEAPON_KIND] != MELEE) return 0;
+  if ((needs & CURSE_BLADE) && hunter[HUNTER_WEAPON_KIND] != MELEE) return 0;
   if ((needs & CURSE_BOWGUN) && !bowgun(hunter)) return 0;
   if ((needs & CURSE_COMRADE) && !comrade_along()) return 0;
   for (u32 j = 0; j < OFFERS; j++) {
@@ -445,7 +445,7 @@ static void curse_frame(u8 *q, u8 *hunter) {
   u8 *list = skill_list(hunter);
   if (!list) return;
   const int at = skill_slot(list, cursed);
-  if (q[Q_STATE]) {
+  if (q[HUD_QUEST + QUEST_STATE]) {
     if (at >= 0) list[at] = 0;
     cursed = 0;
     return;
@@ -475,7 +475,7 @@ static void uncurse(void) {
 static u32 *rapid_flags(u8 *hunter) {
   u32 *e = (u32 *)rf_pact_rapid_fire[0];
   if (!e) return 0;
-  const u32 id = *(u16 *)(hunter + WEAPON_ID);
+  const u32 id = *(u16 *)(hunter + HUNTER_WEAPON_ID);
   for (u32 k = 0; k < RAPID_ENTRIES && e[0] != RAPID_END; k++, e += 2) {
     if (e[0] == id) return e[1] ? e + 1 : 0;
   }

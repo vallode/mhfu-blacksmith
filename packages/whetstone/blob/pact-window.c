@@ -648,8 +648,8 @@ static void hud_hook(u8 *q) {
   else if (toast_frames && state == SEALED && !closing) toast_strip(q, printer);
   if (state == PENDING) {
     state = OPEN;
-    held_time = *(s32 *)(q + Q_TIME);
-    pays = *(s32 *)(q + Q_REWARD);
+    held_time = *(s32 *)(q + HUD_QUEST + QUEST_TIME);
+    pays = *(s32 *)(q + HUD_QUEST + QUEST_REWARD);
     swallow = 1;
     lock(1); /* from the next pad read on */
   }

@@ -73,16 +73,9 @@ extern const u8 rf_night_school_ready[]; /* the first call once they are loaded 
 extern const u8 rf_night_lights_a[];
 extern const u8 rf_night_lights_b[];
 
-#define SCENE_BUCKETS 0x1bc
-#define VIEW_MATRIX 0xb80
 #define SKY_LAYER 2
 #define SOLID 5
 #define BUCKETS 32
-#define HUD_HUNTER 0x530
-#define HUNTER_X 0x200
-#define HUNTER_Y 0x204
-#define HUNTER_Z 0x208
-#define HUNTER_STAGE 0x29a
 #define SAVE_STAGE 0x6af0e
 #define POKKE_STAGE 0x8b
 #define HOUSE_STAGE 0x42
@@ -521,7 +514,7 @@ static void place_sources(void) {
   const struct warm_light *lights;
   u32 count;
   stage_lights(lit_stage, &lights, &count);
-  const float *V = (const float *)(cam + VIEW_MATRIX);
+  const float *V = (const float *)(cam + CAMERA_VIEW);
   float lift = lit_stage == HOUSE_STAGE ? 40.0f : 70.0f;
   for (u32 c = 0; c < 3u; c++) src_lift[c] = lift * V[4u + c];
   for (u32 i = 0; i < count; i++) {
@@ -1305,7 +1298,7 @@ static void emit_stars(void) {
   if (!sky_built) build_sky_geometry();
   update_star_twinkle();
 
-  const float *V = (const float *)(cam + VIEW_MATRIX);
+  const float *V = (const float *)(cam + CAMERA_VIEW);
   u32 *out = *rf_night_list;
   *out++ = cmd(GE_OFFSET, 0u);
   *out++ = cmd(GE_VTYPE, 0x00011cu); /* ABGR8888 colour + s16 xyz */
@@ -1450,7 +1443,7 @@ static void emit_lantern_halos(void) {
   };
   const u8 *cam = *rf_night_camera;
   if (!cam) return;
-  const float *V = (const float *)(cam + VIEW_MATRIX);
+  const float *V = (const float *)(cam + CAMERA_VIEW);
   /* Camera right and up vectors in world space (columns 0 and 1 of view matrix). */
   float rx = V[0], ry = V[4], rz = V[8];
   float ux = V[1], uy = V[5], uz = V[9];
@@ -1645,10 +1638,10 @@ static void on_menu(u8 *arg) {
   if (m->game == rf_night_town) {
     u8 *hunter = *(u8 **)(m->args[0] + HUD_HUNTER);
     if (hunter) {
-      town_stage = *(const u16 *)(hunter + HUNTER_STAGE);
-      hunter_pos[0] = *(const float *)(hunter + HUNTER_X);
-      hunter_pos[1] = *(const float *)(hunter + HUNTER_Y);
-      hunter_pos[2] = *(const float *)(hunter + HUNTER_Z);
+      town_stage = *(const u16 *)(hunter + UNIT_AREA);
+      hunter_pos[0] = *(const float *)(hunter + UNIT_X);
+      hunter_pos[1] = *(const float *)(hunter + UNIT_Y);
+      hunter_pos[2] = *(const float *)(hunter + UNIT_Z);
     } else {
       town_stage = 0u;
     }

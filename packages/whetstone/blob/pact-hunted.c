@@ -7,7 +7,7 @@ static int captured(u8 *m) {
   u8 *q = *rf_quest;
   if (!q) return 0;
   u8 *record = ((u8 * (*)(u8 *, u8 *)) rf_spawn_record)(q, m);
-  return record && (*(s16 *)(record + RECORD_STATE) & CAPTURED);
+  return record && (*(s16 *)(record + SPAWN_STATE) & CAPTURED);
 }
 
 /*
@@ -32,13 +32,13 @@ static int pursue(u8 *m, u32 slot) {
     apart[slot] = 0;
   }
   u8 *h = *(u8 **)(quest_seen + HUD_HUNTER);
-  if (!valid(h) || *(s16 *)(m + HP) <= 0 || rf_monster_is_siege(m) || captured(m)) return 0;
-  const u16 goal = *(u16 *)(h + AREA);
+  if (!valid(h) || *(s16 *)(m + UNIT_HP) <= 0 || rf_monster_is_siege(m) || captured(m)) return 0;
+  const u16 goal = *(u16 *)(h + UNIT_AREA);
   /* The hunter between areas: as it was, held or not, until they're in the next. */
   if (goal >= MAX_AREA) return 1;
   u16 camp;
   if (!map_areas(&camp) || goal == camp) return 0;
-  if (sought[slot] != goal || *(u16 *)(m + AREA) == goal) {
+  if (sought[slot] != goal || *(u16 *)(m + UNIT_AREA) == goal) {
     sought[slot] = goal;
     apart[slot] = 0;
   }
@@ -46,35 +46,35 @@ static int pursue(u8 *m, u32 slot) {
   m[MOVE_CALL] = 0;
   m[MOVE_REASON] = 0;
   m[MOVE_PRIORITY] = MOVE_HELD;
-  if (*(u16 *)(m + AREA) != goal) apart[slot]++;
+  if (*(u16 *)(m + UNIT_AREA) != goal) apart[slot]++;
   const u32 hi = *(u16 *)(h + HUNTER_INDEX) & (MAX_HUNTERS - 1);
-  const u8 *chunk = rf_em_chunks + m[EM_ID] * CHUNK_BYTES;
-  if (m[AWARE] != 1) {
+  const u8 *chunk = rf_em_chunks + m[UNIT_TYPE] * EM_CHUNK_BYTES;
+  if (m[MONSTER_AWARE] != 1) {
     *(s16 *)(m + AWARE_TIMER) = *(const s16 *)(chunk + CHUNK_AWARE);
-    m[AWARE] = 1;
-    m[AWARE_FLAGS] &= 0xc0;
+    m[MONSTER_AWARE] = 1;
+    m[MONSTER_RESUME_FLAGS] &= 0xc0;
   }
-  m[ENGAGED] |= (u8)(1u << hi);
-  *(s16 *)(m + ENGAGE_TIMER + hi * 2) = *(const s16 *)(chunk + CHUNK_ENGAGE);
-  s16 *stay = (s16 *)(m + AREA_TIMER);
-  if (*(u16 *)(m + AREA) == goal) {
+  m[MONSTER_ENGAGED] |= (u8)(1u << hi);
+  *(s16 *)(m + MONSTER_ENGAGE_TIMER + hi * 2) = *(const s16 *)(chunk + EM_CHUNK_ENGAGE);
+  s16 *stay = (s16 *)(m + MONSTER_AREA_TIMER);
+  if (*(u16 *)(m + UNIT_AREA) == goal) {
     if (*stay < HUNT_STAY) *stay = HUNT_STAY;
     rf_monster_to_floor(m, h);
     return 1;
   }
   if (*stay > 0) *stay = 0;
-  const u16 mode = *(u16 *)(m + ROUTE_MODE);
-  const u8 group = m[ACTION_GROUP];
+  const u16 mode = *(u16 *)(m + MONSTER_ROUTE_MODE);
+  const u8 group = m[UNIT_ACTION_GROUP];
   /* Only on the way: moves with a speed of their own (attacks, flinches) keep it. */
   if ((mode == MODE_STEP || mode == MODE_AREA) && (group == 1 || group == 2) &&
-      m[SPEED_BONUS] < HUNT_SPEED) {
-    m[SPEED_BONUS] = HUNT_SPEED;
+      m[MONSTER_SPEED_BONUS] < HUNT_SPEED) {
+    m[MONSTER_SPEED_BONUS] = HUNT_SPEED;
   }
-  if (mode == MODE_AREA && *(u16 *)(m + ROUTE_AREA) != goal) {
-    *(u16 *)(m + ROUTE_AREA) = goal;
-    *(u16 *)(m + ROUTE_AREA2) = goal;
-    *(u16 *)(m + DEST_AREA) = goal;
-    *(u16 *)(m + ROUTE_GOAL) = 0xffff;
+  if (mode == MODE_AREA && *(u16 *)(m + MONSTER_ROUTE_AREA) != goal) {
+    *(u16 *)(m + MONSTER_ROUTE_AREA) = goal;
+    *(u16 *)(m + MONSTER_ROUTE_AREA2) = goal;
+    *(u16 *)(m + MONSTER_DEST_AREA) = goal;
+    *(u16 *)(m + MONSTER_ROUTE_GOAL) = 0xffff;
   }
   return 1;
 }
@@ -96,25 +96,25 @@ static void hunt(u8 *m, u32 slot) {
  * of rage left are stretched when it starts.
  */
 static void frenzy(u8 *m, u32 slot) {
-  if (slot >= 32 || *(s16 *)(m + HP) <= 0) return;
+  if (slot >= 32 || *(s16 *)(m + UNIT_HP) <= 0) return;
   if (rf_monster_is_new(slot)) frenzy_seen &= ~BIT(slot);
-  const u8 *rage = *(const u8 *const *)(rf_em_chunks + m[EM_ID] * CHUNK_BYTES + CHUNK_RAGE);
+  const u8 *rage = *(const u8 *const *)(rf_em_chunks + m[UNIT_TYPE] * EM_CHUNK_BYTES + EM_CHUNK_RAGE);
   if (!rage) return;
   /*
    * Only ever lower it, from a value at most the species': an elite's cut
    * (elite.c) may have come first, and the lower of the two stands.
    */
   const s16 needed = *(const s16 *)rage;
-  const s16 now = *(s16 *)(m + RAGE_NEEDED);
+  const s16 now = *(s16 *)(m + MONSTER_RAGE_NEEDED);
   const s16 goal = (s16)(needed * frenzy_needs / 100);
-  if (needed > 0 && now <= needed && now > goal) *(s16 *)(m + RAGE_NEEDED) = goal;
-  const u32 on = (*(u32 *)(m + FLAGS) & ENRAGED) != 0;
+  if (needed > 0 && now <= needed && now > goal) *(s16 *)(m + MONSTER_RAGE_NEEDED) = goal;
+  const u32 on = (*(u32 *)(m + MONSTER_FLAGS) & MONSTER_ENRAGED) != 0;
   /* A rage already under way when first seen isn't stretched: its start is unknown. */
   if (on && (frenzy_seen & BIT(slot)) && !(frenzied & BIT(slot))) {
-    const s32 left = *(s16 *)(m + RAGE_LEFT);
+    const s32 left = *(s16 *)(m + MONSTER_RAGE_LEFT);
     if (left > 0) {
       const s32 more = left * frenzy_longer / 100;
-      *(s16 *)(m + RAGE_LEFT) = (s16)(more > 0x7fff ? 0x7fff : more);
+      *(s16 *)(m + MONSTER_RAGE_LEFT) = (s16)(more > 0x7fff ? 0x7fff : more);
     }
   }
   frenzy_seen |= BIT(slot);
@@ -130,7 +130,7 @@ static void say(const char *why) {
 
 /* Ends the quest: its clock is run down to its last tick, so it fails as time over does. */
 static void run_out(void) {
-  if (*(s32 *)(quest_seen + Q_TIME) > 1) *(s32 *)(quest_seen + Q_TIME) = 1;
+  if (*(s32 *)(quest_seen + HUD_QUEST + QUEST_TIME) > 1) *(s32 *)(quest_seen + HUD_QUEST + QUEST_TIME) = 1;
 }
 
 /*
@@ -139,8 +139,8 @@ static void run_out(void) {
  * fails.
  */
 static void watch_break(u8 *m) {
-  if (m[EM_ID] != break_em || (*(s16 *)(m + HP) > 0 && !captured(m))) return;
-  if ((quest_seen[Q_BROKEN + break_em] >> break_bit) & 1) {
+  if (m[UNIT_TYPE] != break_em || (*(s16 *)(m + UNIT_HP) > 0 && !captured(m))) return;
+  if ((quest_seen[HUD_QUEST + QUEST_BROKEN + break_em] >> break_bit) & 1) {
     breaking = 0;
     return;
   }
@@ -159,8 +159,8 @@ static void watch_break(u8 *m) {
  */
 static void watch(u8 *m) {
   u8 *h = *(u8 **)(quest_seen + HUD_HUNTER);
-  if (!valid(h) || *(s16 *)(m + HP) <= 0 || captured(m)) return;
-  if (!(m[ENGAGED] & (1u << (*(u16 *)(h + HUNTER_INDEX) & (MAX_HUNTERS - 1))))) return;
+  if (!valid(h) || *(s16 *)(m + UNIT_HP) <= 0 || captured(m)) return;
+  if (!(m[MONSTER_ENGAGED] & (1u << (*(u16 *)(h + HUNTER_INDEX) & (MAX_HUNTERS - 1))))) return;
   unseen = 0;
   say(NOTICE_RED "You were noticed: the pact fails the quest");
   run_out();
@@ -204,15 +204,15 @@ static void boost(u8 *m, u32 slot, rf_boost *b) {
   if (state == SEALED && quest_seen) {
     /* Break's health, taken off its monster for the whole quest. */
     for (u32 k = 0; k < OFFERS; k++) {
-      if (((sealed >> k) & 1) && offer[k].penalty == BREAK && m[EM_ID] == break_em) b->less = break_less;
+      if (((sealed >> k) & 1) && offer[k].penalty == BREAK && m[UNIT_TYPE] == break_em) b->less = break_less;
     }
-    if (breaking && !closing && !quest_seen[Q_STATE]) watch_break(m);
+    if (breaking && !closing && !quest_seen[HUD_QUEST + QUEST_STATE]) watch_break(m);
   }
-  if (hunted && state == SEALED && quest_seen && !quest_seen[Q_STATE]) hunt(m, slot);
+  if (hunted && state == SEALED && quest_seen && !quest_seen[HUD_QUEST + QUEST_STATE]) hunt(m, slot);
   else let_go(m); /* the quest over, or no Hunted: none held */
-  if (frenzy_needs && state == SEALED && quest_seen && !quest_seen[Q_STATE]) frenzy(m, slot);
+  if (frenzy_needs && state == SEALED && quest_seen && !quest_seen[HUD_QUEST + QUEST_STATE]) frenzy(m, slot);
   /* Not while the sealing shows: the clock is held then, and would be put back. */
-  if (unseen && state == SEALED && !closing && quest_seen && !quest_seen[Q_STATE]) watch(m);
+  if (unseen && state == SEALED && !closing && quest_seen && !quest_seen[HUD_QUEST + QUEST_STATE]) watch(m);
   /*
    * Capture or nothing: a large monster that was alive and is dead (a
    * captured one keeps its health) loses the jackpot, while the quest is
@@ -220,6 +220,6 @@ static void boost(u8 *m, u32 slot, rf_boost *b) {
    */
   if (jackpot != CAPTURE_ONLY || state != SEALED || !quest_seen || slot >= 32) return;
   if (rf_monster_is_new(slot)) seen_alive &= ~BIT(slot);
-  if (*(s16 *)(m + HP) > 0) seen_alive |= BIT(slot);
-  else if ((seen_alive & BIT(slot)) && !quest_seen[Q_STATE]) lose_jackpot(quest_seen);
+  if (*(s16 *)(m + UNIT_HP) > 0) seen_alive |= BIT(slot);
+  else if ((seen_alive & BIT(slot)) && !quest_seen[HUD_QUEST + QUEST_STATE]) lose_jackpot(quest_seen);
 }

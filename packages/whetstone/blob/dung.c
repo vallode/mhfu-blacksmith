@@ -34,38 +34,15 @@ static const u8 arenas[] = {1, 7, 8, 9, 10, 22, 23};
 
 #define KHEZU 15
 #define RED_KHEZU 45
-#define SAVE_MAP 0x6af10 /* u8: the quest's map */
 
 /* The manager: its monsters, and the clouds smoke and Dung Bombs leave. */
-#define MANAGER_SLOTS 0x1220
 #define SLOTS 20
-#define MANAGER_CLOUDS 0x108
 #define CLOUDS 32
 /* A cloud: f32 x, y, z, then: */
-#define CLOUD_RADIUS 0x10 /* f32 */
-#define CLOUD_KIND 0x16   /* u8 */
 #define CLOUD_DUNG 2
-#define CLOUD_AREA 0x18 /* u16 */
 
 /* A monster; arrays are by hunter. */
-#define FLAGS 0x4 /* bit 0: active */
-#define EM_ID 0x1e8
-#define POSITION 0x200 /* f32 x, y, z */
-#define AREA 0x29a
-#define HP 0x2e4
-#define HITS 0x482 /* s16[4]: changes with each hit */
-#define RESUME_FLAGS 0x4c1
-#define REACTING 0x30 /* RESUME_FLAGS: a reaction's script is running */
-#define AI_ROOT 0x4c8
-#define RESUME 0x4cc /* where its AI goes on after this move */
-#define STATE 0x500  /* u16: its AI's state */
-#define ENGAGED 0x503 /* u8, a bit a hunter */
-#define SEEN 0x513    /* u8, a bit a hunter */
-#define ENGAGE_TIMER 0x514 /* s16[4] */
-#define AREA_TIME 0x550    /* s16: frames left in the area, while aware */
-#define AGGRO 0x554        /* s32[4] */
-#define SUSPICION 0x688    /* s32[4]: a hunter near it, while unaware */
-#define NEAR 0x6d8         /* u8, a bit a hunter */
+#define REACTING 0x30 /* MONSTER_RESUME_FLAGS: a reaction's script is running */
 
 #define HUNTERS 4
 #define EVERYONE ((1u << HUNTERS) - 1)
@@ -109,7 +86,7 @@ static void clear(struct stink *s) {
 
 /* Whether it's in a cloud, seen from above, as the game tests it. */
 static int inside(const u8 *m, const u8 *cloud) {
-  const float *at = (const float *)(m + POSITION), *c = (const float *)cloud;
+  const float *at = (const float *)(m + UNIT_POSITION), *c = (const float *)cloud;
   float x = at[0] - c[0], z = at[2] - c[2], r = *(const float *)(cloud + CLOUD_RADIUS);
   return x * x + z * z <= r * r;
 }
@@ -122,7 +99,7 @@ static int breathe(const u8 *manager, const u8 *m, struct stink *s) {
     if (cloud == s->smelled[k]) continue;
     s->smelled[k] = 0;
     if (!in_ram((u32)cloud) || !(cloud[CLOUD_KIND] & CLOUD_DUNG)) continue;
-    if (*(const u16 *)(cloud + CLOUD_AREA) != *(const u16 *)(m + AREA) || !inside(m, cloud))
+    if (*(const u16 *)(cloud + CLOUD_AREA) != *(const u16 *)(m + UNIT_AREA) || !inside(m, cloud))
       continue;
     s->smelled[k] = cloud;
     dung = 1;
@@ -132,37 +109,37 @@ static int breathe(const u8 *manager, const u8 *m, struct stink *s) {
 
 static void forget(u8 *m, u32 h) {
   const u8 others = (u8) ~(1u << h);
-  m[SEEN] &= others;
-  m[ENGAGED] &= others;
-  m[NEAR] &= others;
-  *(s16 *)(m + ENGAGE_TIMER + h * 2) = 0;
-  *(s32 *)(m + AGGRO + h * 4) = 0;
-  *(s32 *)(m + SUSPICION + h * 4) = 0;
+  m[MONSTER_SEEN] &= others;
+  m[MONSTER_ENGAGED] &= others;
+  m[MONSTER_NEAR] &= others;
+  *(s16 *)(m + MONSTER_ENGAGE_TIMER + h * 2) = 0;
+  *(s32 *)(m + MONSTER_AGGRO + h * 4) = 0;
+  *(s32 *)(m + MONSTER_SUSPICION + h * 4) = 0;
 }
 
 /* Sends its AI to decide after this move. Not over a reaction: that's waited out. */
 static int decide(u8 *m) {
-  const u32 root = *(const u32 *)(m + AI_ROOT);
-  if ((m[RESUME_FLAGS] & REACTING) || !in_ram(root) || !in_ram(*(const u32 *)root)) return 0;
+  const u32 root = *(const u32 *)(m + MONSTER_AI_ROOT);
+  if ((m[MONSTER_RESUME_FLAGS] & REACTING) || !in_ram(root) || !in_ram(*(const u32 *)root)) return 0;
   const u32 script = (*(const u32 *const *)root)[DECIDE];
   if (!in_ram(script)) return 0;
-  *(u16 *)(m + STATE) = DECIDE;
-  *(u32 *)(m + RESUME) = script;
-  m[RESUME_FLAGS] = 0;
+  *(u16 *)(m + MONSTER_AI_STATE) = DECIDE;
+  *(u32 *)(m + MONSTER_RESUME) = script;
+  m[MONSTER_RESUME_FLAGS] = 0;
   return 1;
 }
 
 static void repel(u8 *m) {
   const u8 *manager = *rf_monsters;
-  if (!in_ram((u32)manager) || *(const s16 *)(m + HP) <= 0) return;
+  if (!in_ram((u32)manager) || *(const s16 *)(m + UNIT_HP) <= 0) return;
   struct stink *s = 0;
   for (u32 slot = 0; slot < SLOTS; slot++)
-    if (*(u8 *const *)(manager + MANAGER_SLOTS + slot * 4) == m) s = &stinks[slot];
+    if (*(u8 *const *)(manager + MANAGER_MONSTERS + slot * 4) == m) s = &stinks[slot];
   if (!s) return;
   if (s->who != m) clear(s);
   s->who = m;
-  const s16 *hits = (const s16 *)(m + HITS);
-  const u16 area = *(const u16 *)(m + AREA);
+  const s16 *hits = (const s16 *)(m + MONSTER_HITS);
+  const u16 area = *(const u16 *)(m + UNIT_AREA);
   if (breathe(manager, m, s)) {
     s->left = REPEL_FRAMES;
     s->area = area;
@@ -180,7 +157,7 @@ static void repel(u8 *m) {
     if (hits[h] != s->hits[h]) s->found |= (u8)(1u << h);
     if (!(s->found & (1u << h))) forget(m, h);
   }
-  *(s16 *)(m + AREA_TIME) = 0;
+  *(s16 *)(m + MONSTER_AREA_TIMER) = 0;
   if (s->restart && decide(m)) s->restart = 0;
 }
 
@@ -188,7 +165,7 @@ static void call(u8 *arg) {
   const struct rf_menu *c = (const struct rf_menu *)arg;
   if (c->game != rf_scent_merge) return;
   u8 *m = (u8 *)c->args[0];
-  const u8 em = m[EM_ID];
+  const u8 em = m[UNIT_TYPE];
   /* Khezu hunting by scent (scent.c) has a Dung Bomb of its own. */
   if (rf_scent_init && (em == KHEZU || em == RED_KHEZU)) return;
   if (!listed(movers, sizeof movers, em)) return;
@@ -202,8 +179,8 @@ static void frame(u8 *hud) {
   const u8 *manager = *rf_monsters;
   if (!game_task_loaded() || !in_ram((u32)manager)) return;
   for (u32 slot = 0; slot < SLOTS; slot++) {
-    const u8 *m = *(const u8 *const *)(manager + MANAGER_SLOTS + slot * 4);
-    if (!m || !(m[FLAGS] & 1) || *(const s16 *)(m + HP) <= 0) clear(&stinks[slot]);
+    const u8 *m = *(const u8 *const *)(manager + MANAGER_MONSTERS + slot * 4);
+    if (!m || !(m[UNIT_FLAGS] & 1) || *(const s16 *)(m + UNIT_HP) <= 0) clear(&stinks[slot]);
   }
 }
 

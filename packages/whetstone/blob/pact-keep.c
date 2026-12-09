@@ -5,7 +5,7 @@
  */
 /* One pouch slot into the item box: onto stacks of it first, then a free slot; what doesn't fit stays. */
 static void stash(u16 *slot) {
-  u16 *box = (u16 *)(save + SAVE_BOX);
+  u16 *box = (u16 *)(save + SAVE_ITEM_BOX);
   for (u32 pass = 0; pass < 2; pass++) {
     for (u32 s = 0; s < BOX_SLOTS && slot[1]; s++) {
       u16 *b = box + s * 2;
@@ -76,7 +76,6 @@ static int is_healing(u32 item) {
   return 0;
 }
 static u16 dry_empty[2]; /* the empty slot the refused item is answered with */
-#define HUNTER_HEALTH 0x2e4 /* s16 */
 /*
  * Entry hook on the hunter's health change (EU 0x088D6594, `add_health(hunter,
  * delta)`; `r` is the routine's saved registers, which it is run with again):
@@ -86,7 +85,7 @@ static u16 dry_empty[2]; /* the empty slot the refused item is answered with */
  */
 void rf_hook13(u32 *r) {
   if (!dry || !dry_hunter || r[0] != (u32)dry_hunter || (s16)r[1] <= 0) return;
-  if (*(s16 *)(dry_hunter + HUNTER_HEALTH) <= 0) return;
+  if (*(s16 *)(dry_hunter + UNIT_HP) <= 0) return;
   r[1] = 0;
   toast(TOAST_DRY, 7, 60);
 }
@@ -166,8 +165,8 @@ static void count_gathers(u32 took) {
 static void judge_quota(u8 *q) {
   quota_judged = 1;
   if (gathers >= quota) return;
-  *(s32 *)(q + Q_REWARD) = 0;
-  *(s32 *)(q + Q_PENALTY) = 0;
+  *(s32 *)(q + HUD_QUEST + QUEST_REWARD) = 0;
+  *(s32 *)(q + HUD_QUEST + QUEST_PENALTY) = 0;
   paying = 0;
   sealed = 0;
   jackpot_lost = 1;
@@ -180,7 +179,7 @@ static void judge_quota(u8 *q) {
  * one of the others gathered here that there's more of.
  */
 static void fumbles(u8 *q, u8 *hunter) {
-  const s16 hp = *(s16 *)(hunter + HP);
+  const s16 hp = *(s16 *)(hunter + UNIT_HP);
   if (fumble_wait) fumble_wait--;
   const int hit = hp_seen >= 0 && hp_seen - hp >= FUMBLE_HIT;
   hp_seen = hp;
@@ -211,7 +210,7 @@ static void watch_items(u8 *q, u8 *hunter);
 static void keep_gathering(u8 *q) {
   u8 *hunter = *(u8 **)(q + HUD_HUNTER);
   if (!valid(hunter)) hunter = 0;
-  const int under_way = !q[Q_STATE];
+  const int under_way = !q[HUD_QUEST + QUEST_STATE];
   const u32 took = under_way ? see_points() : 0;
   if (quota_on && under_way) count_gathers(took);
   if (quota_on && !under_way && !quota_judged) judge_quota(q);
@@ -318,11 +317,11 @@ static void jam_frame(u8 *hunter) {
 /* A blade pact's penalty, on a hunter that can be read. */
 static void blade_penalty(u8 *hunter, u32 p) {
   if (!blade(hunter)) return;
-  if (p == DULL) cap_edge(hunter, colour(hunter, *(s16 *)(hunter + SHARPNESS_MAX)));
+  if (p == DULL) cap_edge(hunter, colour(hunter, *(s16 *)(hunter + HUNTER_SHARPNESS_MAX)));
   if (p == BROKEN) cap_edge(hunter, 1); /* red */
   if (p == BRITTLE) {
     brittle = 1;
-    edge_seen = *(s16 *)(hunter + SHARPNESS);
+    edge_seen = *(s16 *)(hunter + HUNTER_SHARPNESS);
   }
 }
 
@@ -359,7 +358,7 @@ static void seal(u8 *q) {
       if (offer[k].penalty != JAMMED && !live_pouch(hunter)) continue;
     }
     /* Nor Break's, where the goal it would take is no longer free. */
-    if (offer[k].penalty == BREAK && *(u32 *)(q + Q_GOALS_LEFT + 8)) continue;
+    if (offer[k].penalty == BREAK && *(u32 *)(q + HUD_QUEST + QUEST_GOALS + 8)) continue;
     /* Nor a curse that names no skill. */
     if (is_curse(offer[k].penalty) && curse == NO_CURSE) continue;
     sealed |= (u8)(1u << k);
@@ -368,7 +367,7 @@ static void seal(u8 *q) {
     case ATK_UP: atk_up = 30; break;
     case ATK_UP2: atk_up = 60; break;
     case ATK_UP3: atk_up = 100; break;
-    case HALF_TIME: *(s32 *)(q + Q_TIME) /= 2; break;
+    case HALF_TIME: *(s32 *)(q + HUD_QUEST + QUEST_TIME) /= 2; break;
     case ONE_CART: one_cart = 1; break;
     case NO_SUPPLIES: strip_supplies(header); break;
     case DELIVER_MORE:
@@ -383,7 +382,7 @@ static void seal(u8 *q) {
     case FRENZY: frenzy_needs = 50; frenzy_longer = 150; break;
     case FRENZY2: frenzy_needs = 25; frenzy_longer = 200; break;
     case BREAK:
-      for (u32 g = Q_GOALS_LEFT; g <= Q_GOALS_SET; g += Q_GOALS_SET - Q_GOALS_LEFT) {
+      for (u32 g = HUD_QUEST + QUEST_GOALS; g <= Q_GOALS_SET; g += Q_GOALS_SET - (HUD_QUEST + QUEST_GOALS)) {
         *(u32 *)(q + g + 8) = GOAL_USED | GOAL_BREAK;
         *(u16 *)(q + g + 12) = break_em;
         *(s16 *)(q + g + 14) = break_bit;
@@ -411,7 +410,7 @@ static void seal(u8 *q) {
     case GLASS: one_cart = 1; break;
     case EXHAUSTED: {
       if (!hunter) break;
-      s16 a = *(s16 *)(hunter + STAMINA), b = *(s16 *)(hunter + STAMINA_MAX);
+      s16 a = *(s16 *)(hunter + HUNTER_STAMINA), b = *(s16 *)(hunter + HUNTER_STAMINA_MAX);
       weary = (s16)((a > b ? a : b) / 4);
       break;
     }
@@ -428,7 +427,7 @@ static void seal(u8 *q) {
       break;
     case WEARY: {
       if (!hunter) break;
-      s16 a = *(s16 *)(hunter + STAMINA), b = *(s16 *)(hunter + STAMINA_MAX);
+      s16 a = *(s16 *)(hunter + HUNTER_STAMINA), b = *(s16 *)(hunter + HUNTER_STAMINA_MAX);
       weary = (s16)((a > b ? a : b) / 2);
       break;
     }
@@ -451,7 +450,7 @@ static void seal(u8 *q) {
    * The game pays the reward zenny only for a completed quest. A
    * faint costs the same share of the new reward as of the old.
    */
-  const s32 reward = *(s32 *)(q + Q_REWARD);
+  const s32 reward = *(s32 *)(q + HUD_QUEST + QUEST_REWARD);
   /* Six digits at most, with the jackpot's and another zenny pact's together. */
   if (reward >= 0 && (u32)reward + zenny > ZENNY_MAX) {
     zenny = (u32)reward < ZENNY_MAX ? ZENNY_MAX - (u32)reward : 0;
@@ -460,20 +459,20 @@ static void seal(u8 *q) {
   if (jackpot_zenny > zenny) jackpot_zenny = zenny; /* the cap above took some of it */
   const s32 plain = reward + (s32)(zenny - jackpot_zenny);
   jackpot_base = plain;
-  jackpot_penalty = one_cart ? plain : reward > 0 ? (s32)scale((u32) * (s32 *)(q + Q_PENALTY), (u32)plain, (u32)reward) : 0;
+  jackpot_penalty = one_cart ? plain : reward > 0 ? (s32)scale((u32) * (s32 *)(q + HUD_QUEST + QUEST_PENALTY), (u32)plain, (u32)reward) : 0;
   if (zenny && reward > 0) {
-    *(s32 *)(q + Q_PENALTY) = (s32)((u32) * (s32 *)(q + Q_PENALTY) * (reward + zenny) / reward);
+    *(s32 *)(q + HUD_QUEST + QUEST_PENALTY) = (s32)((u32) * (s32 *)(q + HUD_QUEST + QUEST_PENALTY) * (reward + zenny) / reward);
   }
-  *(s32 *)(q + Q_REWARD) = reward + (s32)zenny;
-  reward_seen = *(s32 *)(q + Q_REWARD);
-  if (one_cart) *(s32 *)(q + Q_PENALTY) = *(s32 *)(q + Q_REWARD);
+  *(s32 *)(q + HUD_QUEST + QUEST_REWARD) = reward + (s32)zenny;
+  reward_seen = *(s32 *)(q + HUD_QUEST + QUEST_REWARD);
+  if (one_cart) *(s32 *)(q + HUD_QUEST + QUEST_PENALTY) = *(s32 *)(q + HUD_QUEST + QUEST_REWARD);
   /* More draws from the main reward table (offered only where they fit). */
   u8 *main = draws ? rewards_main : 0;
   if (main) {
     const u32 n = main[TABLE_DRAWS] + draws;
     main[TABLE_DRAWS] = (u8)(n > MAX_DRAWS ? MAX_DRAWS : n);
   }
-  jackpot_time = *(s32 *)(q + Q_TIME); /* after Half the time */
+  jackpot_time = *(s32 *)(q + HUD_QUEST + QUEST_TIME); /* after Half the time */
   /* What the gathering pacts measure from: the points' counts, the pouch (after Lost pouch). */
   see_points();
   if (save) {
@@ -551,8 +550,8 @@ static void lose_jackpot(u8 *q) {
   }
   s32 left = jackpot_base;
   for (u32 n = 0; n < carts && left > 0; n++) left = left > jackpot_penalty ? left - jackpot_penalty : 0;
-  *(s32 *)(q + Q_REWARD) = left;
-  *(s32 *)(q + Q_PENALTY) = jackpot_penalty;
+  *(s32 *)(q + HUD_QUEST + QUEST_REWARD) = left;
+  *(s32 *)(q + HUD_QUEST + QUEST_PENALTY) = jackpot_penalty;
 }
 
 static void clamp(u8 *e, u32 field, s16 cap) {
@@ -565,15 +564,15 @@ static void keep(u8 *q) {
   if (!valid(hunter)) return;
   dry_hunter = dry ? hunter : 0;
   if (frail) {
-    clamp(hunter, HP_MAX, 50);
-    clamp(hunter, HP, 50);
-    clamp(hunter, HP_RED, 50);
+    clamp(hunter, UNIT_HP_MAX, 50);
+    clamp(hunter, UNIT_HP, 50);
+    clamp(hunter, UNIT_HP_RED, 50);
   }
   if (jammed) jam_frame(hunter);
-  if (no_shots && save && !q[Q_STATE]) no_shots_frame(q, hunter);
+  if (no_shots && save && !q[HUD_QUEST + QUEST_STATE]) no_shots_frame(q, hunter);
   if (weary) {
-    clamp(hunter, STAMINA_MAX, weary);
-    clamp(hunter, STAMINA, weary);
+    clamp(hunter, HUNTER_STAMINA_MAX, weary);
+    clamp(hunter, HUNTER_STAMINA, weary);
   }
   for (u32 p = 0; blade_due; p++) {
     if (blade_due & BIT(p)) blade_penalty(hunter, DULL + p);
@@ -584,58 +583,58 @@ static void keep(u8 *q) {
    * whetstone's sharpening, and the cart's refill, aren't). Then the cap:
    * the bar ends at it, so a whetstone sharpens up to it and no further.
    */
-  s16 *edge = (s16 *)(hunter + SHARPNESS);
+  s16 *edge = (s16 *)(hunter + HUNTER_SHARPNESS);
   if (brittle && *edge < edge_seen) {
     const s32 v = 2 * *edge - edge_seen;
     *edge = (s16)(v > 0 ? v : 0);
   }
   if (edge_capped) {
-    clamp(hunter, SHARPNESS_MAX, edge_cap);
-    clamp(hunter, SHARPNESS, edge_cap);
+    clamp(hunter, HUNTER_SHARPNESS_MAX, edge_cap);
+    clamp(hunter, HUNTER_SHARPNESS, edge_cap);
   }
   edge_seen = *edge;
   if (cursed) curse_frame(q, hunter);
   if (!jackpot) return;
-  const int under_way = !q[Q_STATE];
+  const int under_way = !q[HUD_QUEST + QUEST_STATE];
   if (jackpot == GLASS) {
-    clamp(hunter, HP_MAX, 1);
-    clamp(hunter, HP, 1);
-    clamp(hunter, HP_RED, 1);
+    clamp(hunter, UNIT_HP_MAX, 1);
+    clamp(hunter, UNIT_HP, 1);
+    clamp(hunter, UNIT_HP_RED, 1);
   }
   if (jackpot == BLEEDING && under_way) {
     /* Down to 1, never to a faint: and wounds don't heal by themselves (no red health). */
-    s16 *hp = (s16 *)(hunter + HP);
+    s16 *hp = (s16 *)(hunter + UNIT_HP);
     if (++bleed >= BLEED_FRAMES) {
       bleed = 0;
       if (*hp > 1) --*hp;
     }
-    clamp(hunter, HP_RED, *hp);
+    clamp(hunter, UNIT_HP_RED, *hp);
   }
   /*
    * A faint (health at 0) while the quest is under way loses the jackpot,
    * whether or not one cart fails the quest. Once the quest is completed, a
    * faint costs nothing.
    */
-  const int out = *(s16 *)(hunter + HP) <= 0;
-  if (under_way && *(s32 *)(q + Q_REWARD) < reward_seen && carts < 255) ++carts;
+  const int out = *(s16 *)(hunter + UNIT_HP) <= 0;
+  if (under_way && *(s32 *)(q + HUD_QUEST + QUEST_REWARD) < reward_seen && carts < 255) ++carts;
   if (under_way && out && !down) {
     /* Second Wind: the first faint costs the speed bonus, not the jackpot. */
     if (HAS(RF_PACT_WIND) && !winded) winded = 1;
     else lose_jackpot(q);
   }
   down = (u8)out;
-  reward_seen = *(s32 *)(q + Q_REWARD);
+  reward_seen = *(s32 *)(q + HUD_QUEST + QUEST_REWARD);
   /*
    * The quest ended (completed, or timed out with no time left): the speed
    * bonus, its zenny again times the share of the time that's left.
    */
   if (!under_way && !jackpot_timed) {
     jackpot_timed = 1;
-    const s32 t = *(s32 *)(q + Q_TIME);
+    const s32 t = *(s32 *)(q + HUD_QUEST + QUEST_TIME);
     if (jackpot_lost || winded || t <= 0 || jackpot_time <= 0) return;
     const u32 share = (u32)(t < jackpot_time ? t : jackpot_time) * 100u / (u32)jackpot_time;
     u32 extra = jackpot_zenny / 100 * share;
-    s32 *reward = (s32 *)(q + Q_REWARD);
+    s32 *reward = (s32 *)(q + HUD_QUEST + QUEST_REWARD);
     if (*reward < 0) return;
     if ((u32)*reward + extra > ZENNY_MAX) extra = (u32)*reward < ZENNY_MAX ? ZENNY_MAX - (u32)*reward : 0;
     *reward += (s32)extra;

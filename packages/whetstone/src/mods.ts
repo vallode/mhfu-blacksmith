@@ -57,16 +57,18 @@ import { damageNumbers } from "./patches/damage.js";
 import { patchElementMotion } from "./patches/element-motion.js";
 import { eliteObjects, findEliteExterns } from "./patches/elite.js";
 import {
+  type CallGroup,
+  callTrack,
   type EntryHook,
-  FIRST_CALL_SITE,
   findHookSites,
   findPadSites,
   type HitSite,
   type HookCall,
   type HookSites,
+  type LoaderCall,
   type MenuSites,
+  numberCalls,
   type QuestLoadSites,
-  NO_SITE,
 } from "./patches/game-hooks.js";
 import { harvestAll } from "./patches/harvest.js";
 import { type Perks, perksObjects, perksReport, preparePerks } from "./patches/perks.js";
@@ -161,30 +163,7 @@ import type { ExtraModSettings, WhetstoneSettings } from "./settings.js";
 /** Relocatable blob objects, as `decodeObjects` gives them. */
 export type BlobObject = { name: string; data: Buffer };
 
-/** A call of the game's that goes through hook 8 (`blob/rf.h`'s `rf_hook8`). */
-export interface LoaderCall extends HookCall {
-  /** The extern given the call's number (`rf_menu`'s `site`), for blob code that tells it by that. */
-  site?: string;
-}
-
-/**
- * Hook 8's calls with `more` after `calls`: one already there (the same
- * call, in the same overlay) is shared, not hooked twice. `sites` gives
- * each of `more`'s `site` externs its call's number.
- */
-export function addPartCalls(
-  calls: readonly HookCall[],
-  more: readonly LoaderCall[],
-): { calls: HookCall[]; sites: Record<string, number> } {
-  const all = [...calls];
-  const sites: Record<string, number> = {};
-  for (const call of more) {
-    let k = all.findIndex((c) => c.call === call.call && c.overlay?.index === call.overlay?.index);
-    if (k < 0) k = all.push(call) - 1;
-    if (call.site) sites[call.site] = FIRST_CALL_SITE + k;
-  }
-  return { calls: all, sites };
-}
+export type { CallGroup, LoaderCall } from "./patches/game-hooks.js";
 
 /** What a feature's blob code brings to the code loader, found on this disc. */
 export interface LoaderPart {
@@ -199,9 +178,10 @@ export interface LoaderPart {
   /** The quest loader's calls, for a feature that hooks them (hook 3). */
   questLoad?: QuestLoadSites;
   /**
-   * Its calls of hook 8, for a feature of `MENU_FEATURES`, photo mode's, or one
-   * listed in `features` or the pact, whose code knows them by their target
-   * (they go in a lean loader too).
+   * Its calls of hook 8, for a feature of `CALL_ORDER` (every one of
+   * `MENU_FEATURES`, and photo mode), or one listed in `features` or the
+   * pact, whose code knows them by their target (they go in a lean loader
+   * too).
    */
   calls?: readonly LoaderCall[];
   /** Its changes to the game's own files, made when it went in, for a feature of `MENU_FEATURES`. */
@@ -283,10 +263,10 @@ const STANDALONE_FEATURES = {
 /**
  * The features on the START menu's hook (hook 8), which go in, and out, with
  * Whetstone's entry there. In link order, which is also their reports':
- * another order is another disc. Their calls' order is `applyMods`', and so
- * are the mods wired up there between these groups.
+ * another order is another disc. Their calls' order is `CALL_ORDER`'s, and
+ * the mods wired up between these groups are in `applyMods`' order.
  */
-const MENU_FEATURES = {
+export const MENU_FEATURES = {
   /** Before Reward screen categories. */
   first: [sendAll],
   /** Before the Guild perks. */
@@ -332,6 +312,109 @@ const MENU_FEATURES = {
   ],
 } satisfies Record<string, readonly LoaderFeature[]>;
 type MenuGroup = keyof typeof MENU_FEATURES;
+
+/** Hook 8's calls that aren't a feature's, by whose they are. */
+type OtherCalls = { "target camera"?: readonly LoaderCall[]; "Guild perks"?: readonly CallGroup[] };
+
+/**
+ * Whose calls of hook 8 come first, in their order on every disc, which
+ * isn't the link order (Hall meals' come after the pips'). Each call's
+ * number is its place, `FIRST_CALL_SITE` on, and blob code that knows a
+ * call by its site depends on it: send-all.c knows Send All's as the first.
+ * Every feature of `MENU_FEATURES` has a place, as does photo mode (a
+ * feature with calls and none is refused), and they all go in (and out) with
+ * the START menu entry. After them come the calls `applyMods`' `install`
+ * adds: the screen ratio's, Reward screen categories', and the rest.
+ */
+export const CALL_ORDER = [
+  sendAll,
+  "target camera",
+  improvePips,
+  hallMeals,
+  // hall-smithy.c knows its calls by their target: the town's frame, the point search, the
+  // talk's begin, the cursor's two sounds and the exit's camera.
+  hallSmithy,
+  // hall-equipment.c knows its call by its site.
+  hallEquipment,
+  stayInBed,
+  // contract-fee.c knows its calls by their target and size.
+  contractFee,
+  // chef-bubble.c knows its call by its target.
+  chefBubbles,
+  // merchant-gear.c knows its calls by their targets.
+  merchantGear,
+  // peddler-pack.c knows its call by its target.
+  peddlerPack,
+  harvestAll,
+  bulkCombine,
+  // weapon-tree.c knows its calls by their target.
+  weaponTree,
+  // new-gear.c takes the weapon tree's calls, before weapon-tree.c (its init is first).
+  newGear,
+  itemSets,
+  felyneRename,
+  quickEquip,
+  bestiary,
+  faceGender,
+  hideHelmet,
+  mitigation,
+  // true-values.c knows its calls by their target.
+  trueValues,
+  // silhouette.c knows its call by its target.
+  silhouette,
+  // photo.c knows its town calls by their targets; they share the town's frame with others.
+  photoMode,
+  // village-night.c knows its calls (draw, town HUD, initStagePac, bed poll) by their targets.
+  villageNight,
+  // area-exits.c knows it by its target too: the same call.
+  areaExits,
+  easyGathering,
+  // sharpness-edge.c knows its call by its target.
+  sharpnessEdge,
+  favorites,
+  // Weapon names take favorites' swap and sort and the tree's smithy calls, known by their targets.
+  weaponHistory,
+  intro,
+  // menu.c knows the START menus' cursor moves by their sites.
+  menuPages,
+  // endless.c knows the reward grid's calls by their target, the clock's by its site.
+  endlessHunt,
+  // No calls yet.
+  questEnd,
+  overrun,
+  saveAnywhere,
+  buttonIconsFeature,
+  // A group per track (`Perks.calls`).
+  "Guild perks",
+] as const satisfies readonly (LoaderFeature | keyof OtherCalls)[];
+
+/**
+ * The groups of `CALL_ORDER`, from the features' parts and the other calls,
+ * all of them optional (a lean loader leaves them out). A feature's call that
+ * an earlier one took (the smithy's box grid) is shared. Throws for a part
+ * with calls whose feature has no place in `order`, which would lose them.
+ */
+export function menuCallGroups(
+  parts: ReadonlyMap<LoaderFeature, LoaderPart>,
+  others: OtherCalls,
+  order: readonly (LoaderFeature | keyof OtherCalls)[] = CALL_ORDER,
+): CallGroup[] {
+  for (const [feature, part] of parts) {
+    if (part.calls?.length && !order.includes(feature)) {
+      throw new Error(
+        `${feature.title} has calls of hook 8 but no place in CALL_ORDER (mods.ts), which numbers them`,
+      );
+    }
+  }
+  const groups = order.flatMap((owner): CallGroup[] =>
+    owner === "Guild perks"
+      ? [...(others[owner] ?? [])]
+      : owner === "target camera"
+        ? [{ calls: others[owner] ?? [] }]
+        : [{ calls: parts.get(owner)?.calls ?? [], share: "address" }],
+  );
+  return groups.map((group) => ({ ...group, optional: true }));
+}
 
 export interface ModsOptions {
   /** For testing in game: a happy Poogie always gives the rarest reward. */
@@ -787,7 +870,7 @@ export function applyMods(
       if (typeof found === "string") reports.push(notApplied("Guild perks", found));
       else {
         optional.push(...perksObjects());
-        if (found.comrades.length > 0) optional.push(...twoComradesObjects());
+        if (found.comrades) optional.push(...twoComradesObjects());
         Object.assign(externs, found.externs, { rf_perks_board: options.perksBoard ? 2 : 1 });
         Object.assign(data, found.data ?? {});
         perks = found;
@@ -841,130 +924,23 @@ export function applyMods(
         menuParts.size > 0 ||
         perks)
     ) {
-      // Hook 8's other calls; most features' code knows its own by their sites.
-      const calls: HookCall[] = [];
-      const addCalls = (feature: LoaderFeature, parts = menuParts) => {
-        for (const call of parts.get(feature)?.calls ?? []) {
-          // Two features can take the same call (the smithy's box grid): it goes in once.
-          if (calls.some((other) => other.call === call.call)) continue;
-          if (call.site) externs[call.site] = FIRST_CALL_SITE + calls.length;
-          calls.push(call);
+      if (perks?.gathering) {
+        if (addCueArt(game, edits)) externs.rf_gathering_cue_art = 1;
+        // The cue places itself with damage numbers' projection.
+        if (externs.rf_project === undefined) {
+          perks.notes.push(
+            "The gather cue isn't shown: this game's screen projection wasn't found.",
+          );
         }
-      };
-      // In this order on every disc, which isn't the link order: Hall meals' come after the pips'.
-      // Send All's is the first, which send-all.c knows it by.
-      addCalls(sendAll);
-      if (targetCamera) calls.push(...targetCamera.calls);
-      addCalls(improvePips);
-      addCalls(hallMeals);
-      // hall-smithy.c knows its calls by their target: the town's frame, the point search, the
-      // talk's begin, the cursor's two sounds and the exit's camera.
-      addCalls(hallSmithy);
-      // hall-equipment.c knows its call by its site.
-      addCalls(hallEquipment);
-      addCalls(stayInBed);
-      // contract-fee.c knows its calls by their target and size.
-      addCalls(contractFee);
-      // chef-bubble.c knows its call by its target.
-      addCalls(chefBubbles);
-      // merchant-gear.c knows its calls by their targets.
-      addCalls(merchantGear);
-      // peddler-pack.c knows its call by its target.
-      addCalls(peddlerPack);
-      addCalls(harvestAll);
-      addCalls(bulkCombine);
-      // weapon-tree.c knows its calls by their target.
-      addCalls(weaponTree);
-      // new-gear.c takes the weapon tree's calls, before weapon-tree.c (its init is first).
-      addCalls(newGear);
-      addCalls(itemSets);
-      addCalls(felyneRename);
-      addCalls(quickEquip);
-      addCalls(bestiary);
-      addCalls(faceGender);
-      addCalls(hideHelmet);
-      addCalls(mitigation);
-      // true-values.c knows its calls by their target.
-      addCalls(trueValues);
-      // silhouette.c knows its call by its target.
-      addCalls(silhouette);
-      // photo.c knows its town calls by their targets; they share the town's frame with others.
-      addCalls(photoMode, standaloneParts);
-      // village-night.c knows its calls (draw, town HUD, initStagePac, bed poll) by their targets.
-      addCalls(villageNight);
-      // area-exits.c knows it by its target too: the same call.
-      addCalls(areaExits);
-      addCalls(easyGathering);
-      // sharpness-edge.c knows its call by its target.
-      addCalls(sharpnessEdge);
-      addCalls(favorites);
-      // Weapon names take favorites' swap and sort and the tree's smithy calls, known by their targets.
-      addCalls(weaponHistory);
-      addCalls(intro);
-      // menu.c knows the START menus' cursor moves by their sites.
-      addCalls(menuPages);
-      // endless.c knows the reward grid's calls by their target, the clock's by its site.
-      addCalls(endlessHunt);
-      if (perks) {
-        externs.rf_perks_site = FIRST_CALL_SITE + calls.length;
-        externs.rf_perks_carves_rewards_site =
-          perks.carvesRewards !== undefined
-            ? FIRST_CALL_SITE + calls.length + perks.carvesRewards
-            : NO_SITE;
-        calls.push(...perks.calls);
-        // Each track's calls follow; a track with none has no site.
-        const next = (track: readonly unknown[]) =>
-          track.length > 0 ? FIRST_CALL_SITE + calls.length : NO_SITE;
-        externs.rf_perks_monster_hud_site = next(perks.monsterHudCalls);
-        calls.push(...perks.monsterHudCalls);
-        if (perks.gathering) {
-          if (addCueArt(game, edits)) externs.rf_gathering_cue_art = 1;
-          // The cue places itself with damage numbers' projection.
-          if (externs.rf_project === undefined) {
-            perks.notes.push(
-              "The gather cue isn't shown: this game's screen projection wasn't found.",
-            );
-          }
-          externs.rf_perks_gathering_site = FIRST_CALL_SITE + calls.length;
-          calls.push(...perks.gathering.calls);
-        } else {
-          externs.rf_perks_gathering_site = NO_SITE;
-        }
-        externs.rf_perks_tools_pouch_site = next(perks.toolsPouch);
-        calls.push(...perks.toolsPouch);
-        externs.rf_perks_felyne_site = next(perks.felyne);
-        calls.push(...perks.felyne);
-        externs.rf_perks_bare_isle_site = next(perks.bareIsle);
-        calls.push(...perks.bareIsle);
-        externs.rf_perks_tactician_site = next(perks.tacticianMoves);
-        calls.push(...perks.tacticianMoves);
-        externs.rf_perks_vitals_site = next(perks.vitals);
-        calls.push(...perks.vitals);
-        const items = FIRST_CALL_SITE + calls.length;
-        for (const { name, index } of perks.tacticianItems.sites) externs[name] = items + index;
-        calls.push(...perks.tacticianItems.calls);
-        externs.rf_perks_kits_site = next(perks.kits);
-        calls.push(...perks.kits);
-        // The Fortune perks' carve and capture/break calls, and the Hoards'.
-        externs.rf_perks_fortune_site = next(perks.fortune);
-        calls.push(...perks.fortune);
-        externs.rf_perks_surveys_site = next(perks.surveys);
-        calls.push(...perks.surveys);
-        externs.rf_perks_acclimation_site = next(perks.acclimation);
-        calls.push(...perks.acclimation);
-        externs.rf_perks_mithridatism_site = next(perks.mithridatism);
-        calls.push(...perks.mithridatism);
-        externs.rf_perks_tactician_gear_site = next(perks.tacticianGear);
-        calls.push(...perks.tacticianGear);
-        externs.rf_perks_motion_site = next(perks.motion);
-        calls.push(...perks.motion);
-        externs.rf_perks_starter_site = next(perks.starter);
-        calls.push(...perks.starter);
-        externs.rf_perks_apothecary_site = next(perks.apothecary);
-        calls.push(...perks.apothecary);
-        externs.rf_comrades_site = next(perks.comrades);
-        calls.push(...perks.comrades);
       }
+      // Hook 8's calls of the features that go in with the START menu entry; most features'
+      // code knows its own by their sites.
+      const menuCalls = menus
+        ? menuCallGroups(new Map([...standaloneParts, ...menuParts]), {
+            ...(targetCamera && { "target camera": targetCamera.calls }),
+            ...(perks && { "Guild perks": perks.calls }),
+          })
+        : [];
       const install = (lean: boolean) => {
         const all = lean ? objects : [...objects, ...optional];
         // The quest loader's calls: a randomizer's feature's, or the endless hunts' (with the menu).
@@ -983,41 +959,34 @@ export function applyMods(
           ...(pactPart?.entryHooks ?? []),
         ];
         const hit = standalone.find((part) => part.hit)?.hit;
-        // The START menus' calls, then the HUD's that the screen ratio pins it by,
-        // then reward screen categories' calls (sharing perks.fortune's cap/break picker when present).
-        const menuCalls = menus && !lean ? calls : [];
-        const rewardBase =
-          FIRST_CALL_SITE + menuCalls.length + (withRatio ? ratio!.calls.length : 0);
-        const shareCapPick =
-          !lean &&
-          menus !== null &&
-          perks !== null &&
-          perks.fortune.length > 1 &&
-          rewardColors !== null &&
-          perks.fortune[1]!.call === rewardColors.calls.capPick.call;
-        const rewardCalls = rewardColors
-          ? [
-              rewardColors.calls.roll,
-              rewardColors.calls.capBreak,
-              rewardColors.calls.grid,
-              ...(shareCapPick ? [] : [rewardColors.calls.capPick]),
-            ]
-          : [];
-        // scent.c and dung.c know their call, which they share, by its target.
-        const ownCalls: HookCall[] = [
-          ...menuCalls,
-          ...(withRatio ? ratio!.calls : []),
-          ...rewardCalls,
-          ...((scent ?? dung)?.calls ?? []),
-          // calm-smalls.c knows its call by its target.
-          ...(calmSites?.calls ?? []),
-          // Online play's calls, with the menu: its parts know them by their target.
-          ...(lean ? [] : [...onlineParts.values()].flatMap((p) => p.calls ?? [])),
-        ];
-        // The pact's and a randomizer's features' calls, in a lean loader too.
-        const { calls: allCalls, sites: partSites } = addPartCalls(
-          ownCalls,
-          parts.flatMap((p) => p.calls ?? []),
+        // The START menus' calls, then the HUD's that the screen ratio pins it by, then reward
+        // screen categories' calls: the capture/break pick is the Fortune perks' when they're in.
+        const { calls, sites: callSites } = numberCalls(
+          [
+            ...menuCalls,
+            ...(withRatio ? [callTrack("rf_ratio_pins", ratio!.calls)] : []),
+            ...(rewardColors
+              ? [
+                  {
+                    calls: [
+                      rewardColors.calls.roll,
+                      rewardColors.calls.capBreak,
+                      rewardColors.calls.grid,
+                    ],
+                  },
+                  { calls: [rewardColors.calls.capPick], share: "file" as const },
+                ]
+              : []),
+            // scent.c and dung.c know their call, which they share, by its target.
+            { calls: (scent ?? dung)?.calls ?? [] },
+            // calm-smalls.c knows its call by its target.
+            { calls: calmSites?.calls ?? [] },
+            // Online play's calls, with the menu: its parts know them by their target.
+            { calls: [...onlineParts.values()].flatMap((p) => p.calls ?? []), optional: true },
+            // The pact's and a randomizer's features' calls, in a lean loader too.
+            { calls: parts.flatMap((p) => p.calls ?? []), share: "file" },
+          ],
+          lean,
         );
         return addCodeLoader(game.eboot, game.gameSub, edits, {
           // Elites and the pact both bring the shared monster boosts: link them once.
@@ -1034,47 +1003,11 @@ export function applyMods(
             ...(entryHooks.length > 0 && { entryHooks }),
             ...(hit && { hit }),
             ...(menus && !lean && { menus }),
-            ...(allCalls.length > 0 && { calls: allCalls }),
+            ...(calls.length > 0 && { calls }),
           },
           externs: {
             ...externs,
-            ...partSites,
-            ...(withRatio && { rf_ratio_pins: FIRST_CALL_SITE + menuCalls.length }),
-            ...(rewardColors && {
-              rf_reward_roll_site: rewardBase,
-              rf_reward_cap_break_site: rewardBase + 1,
-              rf_reward_grid_site: rewardBase + 2,
-              rf_reward_cap_pick_site: shareCapPick
-                ? externs.rf_perks_fortune_site! + 1
-                : rewardBase + 3,
-            }),
-            // The HUD's calls take their sites in a lean loader.
-            ...(lean &&
-              perks && {
-                rf_perks_site: NO_SITE,
-                rf_perks_monster_hud_site: NO_SITE,
-                rf_perks_carves_rewards_site: NO_SITE,
-                rf_perks_gathering_site: NO_SITE,
-                rf_perks_tools_pouch_site: NO_SITE,
-                rf_perks_felyne_site: NO_SITE,
-                rf_perks_bare_isle_site: NO_SITE,
-                rf_perks_tactician_site: NO_SITE,
-                rf_perks_vitals_site: NO_SITE,
-                rf_perks_surveys_site: NO_SITE,
-                rf_perks_motion_site: NO_SITE,
-                rf_perks_starter_site: NO_SITE,
-                rf_perks_apothecary_site: NO_SITE,
-                rf_comrades_site: NO_SITE,
-                rf_perks_tactician_items_site: NO_SITE,
-                rf_perks_tactician_items_tactician_site: NO_SITE,
-                rf_perks_tactician_items_bombs_site: NO_SITE,
-                rf_perks_tactician_items_bombs_flag_site: NO_SITE,
-                rf_perks_kits_site: NO_SITE,
-                rf_perks_fortune_site: NO_SITE,
-                rf_perks_acclimation_site: NO_SITE,
-                rf_perks_mithridatism_site: NO_SITE,
-                rf_perks_tactician_gear_site: NO_SITE,
-              }),
+            ...callSites,
           },
           data: lean
             ? Object.fromEntries(Object.entries(data).filter(([name]) => !optionalData.has(name)))

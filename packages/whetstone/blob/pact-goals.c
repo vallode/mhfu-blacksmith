@@ -122,7 +122,7 @@ static void deliver_more(u8 *q, u8 *header, u32 percent) {
   for (u32 k = 0; k < GOALS; k++) {
     u8 *set = q + Q_GOALS_SET + k * 8;
     if ((*(u32 *)set & GOAL_DELIVERY) != GOAL_DELIVERY || *(u16 *)(set + 4) != item) continue;
-    s16 *target = (s16 *)(set + 6), *left = (s16 *)(q + Q_GOALS_LEFT + k * 8 + 6);
+    s16 *target = (s16 *)(set + 6), *left = (s16 *)(q + HUD_QUEST + QUEST_GOALS + k * 8 + 6);
     if (*target <= 0) continue;
     const s16 extra = (s16)(more((u32)*target, percent) - (u32)*target);
     *target = (s16)(*target + extra);

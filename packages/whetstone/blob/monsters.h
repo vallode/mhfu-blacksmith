@@ -72,7 +72,7 @@ static inline void rf_boost_speed(rf_boost *b, u32 percent) {
 int rf_monster_is_large(const u8 *monster);
 /* Fortress siege monsters (Lao-Shan Lung, Ashen Lao-Shan Lung, Shen Gaoren). */
 static inline int rf_monster_is_siege(const u8 *monster) {
-  u32 em = monster[0x1e8];
+  u32 em = monster[UNIT_TYPE];
   return em == 7 || em == 50 || em == 55;
 }
 /*

@@ -35,18 +35,13 @@ extern const u8 rf_reward_cap_pick_site[];  /* hook 8 site: cap_break's call to 
 extern const u8 rf_reward_grid_site[];      /* hook 8 site: reward_grid's call before icons */
 
 /* Save's reward box: 32 slots of { u16 item, s16 amount }. */
-#define REWARD_BOX 0x390
 #define SLOTS 32
 #define QUEST_SLOTS 16
 
 /* Quest object's reward table pointer and main-table kind. */
-#define QUEST_TABLES 0x5c
 #define TABLE_MAIN 0x8000
 
 /* HUD object fields for the reward screen (send-all.c). */
-#define HUD_STATE 0x120a
-#define HUD_CURSOR 0x120c
-#define HUD_COMRADE 0x1218
 #define STATE_TAKE 1
 #define STATE_SWAP 3
 
@@ -136,7 +131,7 @@ static void reset_roll(void) {
   if (in_ram(rf_reward_quest)) {
     const u8 *q = *rf_reward_quest;
     if (in_ram(q)) {
-      const u16 *tables = *(const u16 *const *)(q + QUEST_TABLES);
+      const u16 *tables = *(const u16 *const *)(q + QUEST_REWARDS);
       if (in_ram(tables) && tables[0] == TABLE_MAIN) main_done = 0;
     }
   }
@@ -162,7 +157,7 @@ static void mirror_sort(u16 *items, u32 from, u32 to) {
 void rf_reward_tag(u32 slot, u8 category) {
   if (slot >= SLOTS || category > RF_REWARD_PACT || !save) return;
   cat[slot] = category;
-  slot_item[slot] = *(const u16 *)(save + REWARD_BOX + slot * 4);
+  slot_item[slot] = *(const u16 *)(save + SAVE_REWARDS + slot * 4);
   active = 1;
 }
 
@@ -200,7 +195,7 @@ static void draw_grid(u8 *hud) {
     return;
   }
   if (hud[HUD_COMRADE]) return;
-  const u16 *box = (const u16 *)(save + REWARD_BOX);
+  const u16 *box = (const u16 *)(save + SAVE_REWARDS);
   /* A tag holds while its slot keeps the item it was given. */
   for (u32 k = 0; k < SLOTS; k++) {
     if (box[k * 2] && slot_item[k] && box[k * 2] != slot_item[k]) cat[k] = 0;
@@ -233,7 +228,7 @@ static void menu(u8 *arg) {
     /* Observe without handling so perks-fortune.c (or the stub) makes the call. */
     if (save) {
       const u32 addr = m->args[1];
-      const u32 base = (u32)save + REWARD_BOX + 2;
+      const u32 base = (u32)save + SAVE_REWARDS + 2;
       if (addr >= base && ((addr - base) & 3) == 0) {
         const u32 slot = (addr - base) >> 2;
         if (slot >= QUEST_SLOTS && slot < SLOTS) {
@@ -252,7 +247,7 @@ static void menu(u8 *arg) {
     m->result = (s32)((u32 (*)(u32))m->game)(m->args[0]);
     m->handled = 1;
     if (save) {
-      const u16 *box = (const u16 *)(save + REWARD_BOX);
+      const u16 *box = (const u16 *)(save + SAVE_REWARDS);
       for (u32 k = 0; k < SLOTS; k++) slot_item[k] = box[k * 2];
       mirror_sort(slot_item, 0, QUEST_SLOTS);
       mirror_sort(slot_item, QUEST_SLOTS, SLOTS);

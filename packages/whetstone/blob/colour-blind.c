@@ -73,18 +73,11 @@ static const struct rf_setting setting = {
 
 /* --- The sharpness's letter, between the blade and what some weapons have right of it. --- */
 
-#define HUD_HUNTER 0x530
-#define HUD_FLAGS 0x1194 /* u32: 2 hides the gauges, 0x10 the sharpness */
 #define HIDDEN 0x12
-#define WEAPON_KIND 0x4e9 /* u8: 5 for a Blademaster's */
 #define MELEE 5
-#define SHARPNESS 0x10f2 /* s16: what's left */
 #define LEVELS 7
 
 /* The printer's settings, as damage.c: a Latin letter is half a glyph wide. */
-#define GLYPH_W 0x12c
-#define GLYPH_H 0x12d
-#define COLOUR 0x12e /* the ~C code's number */
 #define GLYPH 14
 #define WHITE 0
 
@@ -98,19 +91,19 @@ static void draw(u8 *hud) {
   if (!rf_colour_blind() || !rf_colour_level_fn[0]) return;
   if (*(const u32 *)(hud + HUD_FLAGS) & HIDDEN) return;
   u8 *hunter = *(u8 **)(hud + HUD_HUNTER), *printer = *rf_printer;
-  if (!hunter || !printer || hunter[WEAPON_KIND] != MELEE) return;
+  if (!hunter || !printer || hunter[HUNTER_WEAPON_KIND] != MELEE) return;
   const u32 level = ((u32(*)(u8 *, s32))rf_colour_level_fn[0])(
-                        hunter, *(const s16 *)(hunter + SHARPNESS)) & 0xff;
+                        hunter, *(const s16 *)(hunter + HUNTER_SHARPNESS)) & 0xff;
   if (level >= LEVELS) return;
   char letter[2] = {"ROYGBWP"[level], 0};
   rf_call9(rf_fill, (u32)hud, BOX_X, BOX_Y, BOX_W, BOX_H, 0, 0, 0, 0xb0);
-  const u8 w = printer[GLYPH_W], h = printer[GLYPH_H], colour = printer[COLOUR];
-  printer[GLYPH_W] = printer[GLYPH_H] = GLYPH;
-  printer[COLOUR] = WHITE;
+  const u8 w = printer[PRINTER_GLYPH_W], h = printer[PRINTER_GLYPH_H], colour = printer[PRINTER_COLOUR];
+  printer[PRINTER_GLYPH_W] = printer[PRINTER_GLYPH_H] = GLYPH;
+  printer[PRINTER_COLOUR] = WHITE;
   rf_call8(rf_print, (u32)printer, BOX_X + 1, BOX_Y, (u32) "%s", (u32)letter, 0, 0, 0);
-  printer[GLYPH_W] = w;
-  printer[GLYPH_H] = h;
-  printer[COLOUR] = colour;
+  printer[PRINTER_GLYPH_W] = w;
+  printer[PRINTER_GLYPH_H] = h;
+  printer[PRINTER_COLOUR] = colour;
 }
 
 void rf_colour_blind_init(u32 reason, u8 *save) {

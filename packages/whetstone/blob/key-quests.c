@@ -22,11 +22,6 @@ extern const u8 rf_key_y[];
 
 #define KEY_QUEST (1u << 26)
 
-/* The printer's glyph size: what the game's setter writes (key-quests.ts checks it). */
-#define PRINTER_GLYPH_W 0x12c
-#define PRINTER_GLYPH_H 0x12d
-#define PRINTER_LINE_H 0x15f
-
 /* As the card draws "CLEAR!!". */
 #define GLYPH 14
 #define YELLOW 5
