@@ -21,6 +21,15 @@
     "ADHOC_STATUS_URL": "http://adhoc.vallode.com:27314/status",
     // Its linking API (src/link.ts), signed with the ADHOC_API_SECRET secret.
     "ADHOC_API_URL": "http://adhoc.vallode.com:27314",
+    // Live roles (src/live-roles.ts, README.md): the server and the roles' IDs,
+    // each optional. Uncomment once the roles exist in Discord.
+    // "LIVE_ROLES_GUILD_ID": "",
+    // "LINKED_ROLE_ID": "",
+    // "EARLY_ROLE_ID": "",
+    // "EARLY_BEFORE": "2027-01-01",
+    // "ONLINE_ROLE_ID": "",
+    // "VILLAGE_ROLE_ID": "",
+    // "HALL_ROLE_ID": "",
   },
   // Secrets, set with `wrangler secret put`: DISCORD_PUBLIC_KEY and the
   // model's key, OPENCODE_API_KEY (or ANTHROPIC_API_KEY for Claude). Without
@@ -40,7 +49,8 @@
   ],
   // /color changes per Discord user (src/color-limit.ts): the limiter above
   // counts over a minute at most, and these are over an hour.
-  // STATUS_MESSAGE remembers the status message the cron edits (src/adhoc-status.ts).
+  // STATUS_MESSAGE remembers the status message the cron edits (src/adhoc-status.ts),
+  // and the roles live roles gave (src/live-roles.ts).
   "durable_objects": {
     "bindings": [
       { "name": "COLOR_LIMITER", "class_name": "ColorLimiter" },
@@ -51,7 +61,8 @@
     { "tag": "v1", "new_sqlite_classes": ["ColorLimiter"] },
     { "tag": "v2", "new_sqlite_classes": ["StatusMessage"] },
   ],
-  // The status message, every minute: needs the STATUS_CHANNEL_ID secret.
+  // The status message and live roles, every minute: the status message needs
+  // the STATUS_CHANNEL_ID secret, live roles the vars above.
   "triggers": { "crons": ["* * * * *"] },
   "workers_dev": true,
 }

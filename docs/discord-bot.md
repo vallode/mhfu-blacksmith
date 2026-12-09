@@ -180,6 +180,31 @@ its own, using the same translation step.
 A later step could run a short, capped search in the Worker and reply with
 the best set's share link, which already unfurls into a set card.
 
+## Live roles
+
+Roles for players who link a hunter, given by the cron (`src/liveroles.ts`;
+setup and role IDs in the bot's README): Linked Hunter for every linked
+account, First Hunters for those who linked before a date, and, for those
+who turn them on with `/liveroles`, Online, In Pokke Village and In the
+Gathering Hall while they play.
+
+- **Reconciled, not sent as events.** The server holds no bot token, so it
+  can't give a role when a link is made. Instead the cron asks it every
+  minute who should have which role and compares that with what it gave
+  last time: a missed minute, a failed request or a permission fixed later
+  all catch up on their own, and nothing goes to Discord while nothing
+  changes.
+- **The opt-in lives on the server**, beside the links, not in the bot.
+  Where someone is never leaves the server unless they turned it on, as
+  `docs/account-linking.md`'s Privacy section asks; the bot couldn't keep
+  that promise if it had to be told everyone's place to filter it.
+- **No role per hall.** 24 "In Hall 03" roles would crowd the server's role
+  list and member sidebar, and every move between halls would be two more
+  role changes. The status message already counts each hall; one "In the
+  Gathering Hall" role says enough. `/online` returns the hall numbers, so
+  per-hall roles, or names per hall in the status message, can come later
+  with no server change.
+
 ## License
 
 The bot bundles randomfu's settings module for `/settings`, so it's

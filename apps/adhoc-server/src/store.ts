@@ -6,6 +6,7 @@
 
 import { DatabaseSync } from "node:sqlite";
 import type { HunterRow, LinkStore } from "./link.js";
+import type { Account, PresenceStore } from "./live.js";
 
 interface Stored {
   id: string;
@@ -27,7 +28,7 @@ const toRow = (r: Stored): HunterRow => ({
   lastSeen: r.last_seen,
 });
 
-export class SqliteStore implements LinkStore {
+export class SqliteStore implements LinkStore, PresenceStore {
   private readonly db: DatabaseSync;
 
   /** `path` ":memory:" for a store that lasts as long as the process. */
@@ -45,6 +46,12 @@ export class SqliteStore implements LinkStore {
         last_seen INTEGER NOT NULL
       );
       CREATE INDEX IF NOT EXISTS hunters_discord ON hunters (discord_id);
+      -- Accounts that turned their live roles on (live.ts). A table of its
+      -- own, so it needs no change to hunters and adds to any other.
+      CREATE TABLE IF NOT EXISTS presence (
+        discord_id TEXT PRIMARY KEY,
+        on_at INTEGER NOT NULL
+      );
     `);
   }
 
@@ -71,7 +78,11 @@ export class SqliteStore implements LinkStore {
   }
 
   delete(id: string): boolean {
-    return Number(this.db.prepare("DELETE FROM hunters WHERE id = ?").run(id).changes) > 0;
+    const gone = Number(this.db.prepare("DELETE FROM hunters WHERE id = ?").run(id).changes) > 0;
+    // An account's last hunter takes its live roles choice with it, however it went.
+    if (gone)
+      this.db.exec("DELETE FROM presence WHERE discord_id NOT IN (SELECT discord_id FROM hunters)");
+    return gone;
   }
 
   byDiscord(discordId: string): HunterRow[] {
@@ -83,6 +94,27 @@ export class SqliteStore implements LinkStore {
 
   seen(id: string, day: number): void {
     this.db.prepare("UPDATE hunters SET last_seen = ? WHERE id = ?").run(day, id);
+  }
+
+  accounts(): Account[] {
+    const rows = this.db
+      .prepare(
+        "SELECT discord_id, MIN(linked_at) AS since FROM hunters GROUP BY discord_id ORDER BY since",
+      )
+      .all() as unknown as { discord_id: string; since: number }[];
+    return rows.map((r) => ({ discordId: r.discord_id, since: r.since }));
+  }
+
+  presence(discordId: string): boolean {
+    return !!this.db.prepare("SELECT 1 FROM presence WHERE discord_id = ?").get(discordId);
+  }
+
+  setPresence(discordId: string, on: boolean): void {
+    if (on)
+      this.db
+        .prepare("INSERT OR IGNORE INTO presence (discord_id, on_at) VALUES (?, ?)")
+        .run(discordId, Date.now());
+    else this.db.prepare("DELETE FROM presence WHERE discord_id = ?").run(discordId);
   }
 
   close(): void {

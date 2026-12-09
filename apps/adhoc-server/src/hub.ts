@@ -1004,6 +1004,17 @@ export class Hub {
     };
   }
 
+  /** Linked hunters proven this session, and the name of the group each is in (live.ts). */
+  linkedOnline(): { hunter: string; group?: string }[] {
+    const out: { hunter: string; group?: string }[] = [];
+    for (const conn of this.users.values()) {
+      if (!conn.hunter) continue;
+      const key = conn.group?.key;
+      out.push({ hunter: conn.hunter, group: key?.slice(key.indexOf("/") + 1) });
+    }
+    return out;
+  }
+
   /** The running totals and connection count, without walking the connections: the dashboard's per-second read. */
   summary() {
     return { at: this.now(), connections: this.conns.size, totals: { ...this.totals } };

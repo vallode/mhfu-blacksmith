@@ -16,6 +16,7 @@ the response as the reply, so there's no gateway process to keep running.
 | `/playtest`           | Gives you the playtest queue role, or takes it back                                                                                    |
 | `/color color:`       | Gives your name a color, in place of the one it has, or takes it back                                                                  |
 | `/online`             | How many hunters are on Whetstone's online server, in the village and each hall                                                        |
+| `/liveroles show:`    | Turns your live roles (Online, In Pokke Village, In the Gathering Hall) on or off; with no choice, says which you have                 |
 | `/bug`                | Opens a bug report form (Whetstone, randomfu, website or bot; sets the forum tag) and posts it to the bug channel and/or GitHub Issues |
 | Look up in Blacksmith | On any message (right-click › Apps): the monsters, items, weapons and quests it names                                                  |
 
@@ -125,6 +126,49 @@ pnpx wrangler@4.152.0 secret put ADHOC_API_SECRET
 
 `LINK_LIMITER` allows each user 5 of these a minute.
 
+## Live roles
+
+The cron gives linked players roles (`src/liveroles.ts`), all optional:
+
+| Variable          | Role (suggested name) | Who has it                                                               |
+| ----------------- | --------------------- | ------------------------------------------------------------------------ |
+| `LINKED_ROLE_ID`  | Linked Hunter         | Every account with a linked hunter                                       |
+| `EARLY_ROLE_ID`   | First Hunters         | Accounts whose earliest hunter still linked was before `EARLY_BEFORE`    |
+| `ONLINE_ROLE_ID`  | Online                | While a linked hunter is online, if the account ran `/liveroles show:on` |
+| `VILLAGE_ROLE_ID` | In Pokke Village      | The same, while it's in the village                                      |
+| `HALL_ROLE_ID`    | In the Gathering Hall | The same, while it's in any hall                                         |
+
+Every minute the cron asks the ad hoc server, through its signed API, which
+accounts are linked (`POST /linked`) and which of those that turned live
+roles on are online and where (`POST /online`), and changes only what
+differs from what it gave last time, which it keeps in the `STATUS_MESSAGE`
+Durable Object. At most 20 changes go out a run, the rest the next minute.
+A change Discord refuses isn't remembered as made, so it's tried again the
+next minute: the roles catch up on their own once a permission or the role
+order is fixed. A missing permission, a role above the bot's, a bad token or
+a rate limit ends the run there and logs why. When the server doesn't answer
+for 10 minutes, the presence roles come off. Whether an account turned live
+roles on is kept on the server, so it never tells the bot where anyone else
+is; unlinking the last hunter forgets it.
+
+The cron doesn't watch the roles for changes made by hand: a moderator who
+takes one off isn't overruled until the player's state changes, and a player
+who left the server and comes back gets the role at their next change.
+
+To set them up:
+
+1. In Server Settings > Roles, make the roles you want (none needs any
+   permission; give them a colour, or tick "Display role members separately"
+   for Online, to taste). Copy each one's ID (Developer Mode on, right-click >
+   Copy Role ID).
+2. Move the bot's own role above all of them, and make sure it has Manage
+   Roles (the same as for `/playtest` and `/color`).
+3. Set the IDs in `wrangler.jsonc`'s `vars`, beside `LIVE_ROLES_GUILD_ID`
+   (the server's ID), and `EARLY_BEFORE` to the date the early role ends
+   (e.g. `2027-01-01`), or leave out the roles you don't want. The bot token
+   (`DISCORD_BOT_TOKEN`) and `ADHOC_API_SECRET` must be set.
+4. Deploy, and register the commands again for `/liveroles`.
+
 ## Setting it up
 
 1. In the [Discord Developer Portal](https://discord.com/developers/applications),
@@ -156,7 +200,8 @@ pnpx wrangler@4.152.0 secret put ADHOC_API_SECRET
    Generator). For `/playtest` and `/color`, invite it with the `bot` scope
    and the Manage Roles permission too, move its role above the ones it gives
    out (Server Settings > Roles), and give the Worker the bot token. Without
-   the token, everything but those two works:
+   the token, everything but those two, the status message and live roles
+   works:
 
    ```sh
    pnpx wrangler@4.152.0 secret put DISCORD_BOT_TOKEN

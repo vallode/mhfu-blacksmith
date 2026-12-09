@@ -48,6 +48,7 @@ import { DASHBOARD_HTML } from "./dashboard.js";
 import { type HistoryFile, openHistory } from "./history.js";
 import { DEFAULT_LIMITS, Hub, type HubOptions, type Link } from "./hub.js";
 import { type HunterRow, Linker, type Waiting } from "./link.js";
+import { Live } from "./live.js";
 import { Monitor } from "./monitor.js";
 import { SqliteStore } from "./store.js";
 
@@ -179,6 +180,7 @@ export async function startServer(options: ServerOptions): Promise<Server> {
     });
   }
   const hub = new Hub({ ...options, linker });
+  const live = store && new Live(store, () => hub.linkedOnline());
   const sockets = new Set<net.Socket>();
 
   const accept = (kind: "ctl" | "po") => (socket: net.Socket) => {
@@ -358,7 +360,7 @@ export async function startServer(options: ServerOptions): Promise<Server> {
               Math.floor(Date.now() / 1000),
             );
             if (!signed) return void res.writeHead(401).end();
-            const reply = handleApi(linker!, path, body);
+            const reply = handleApi(linker!, path, body, live);
             res.writeHead(reply.status, { "Content-Type": "application/json" });
             res.end(reply.json === undefined ? "" : JSON.stringify(reply.json));
           },

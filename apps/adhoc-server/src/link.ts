@@ -30,6 +30,7 @@
  */
 
 import { randomBytes } from "node:crypto";
+import type { Account, PresenceStore } from "./live.js";
 import { siphash24 } from "./siphash.js";
 
 /** The port the game's link packets go to, on the beacon's MAC: the village ghosts' own. */
@@ -110,8 +111,10 @@ export interface LinkStore {
   seen(id: string, day: number): void;
 }
 
-export class MemoryStore implements LinkStore {
+export class MemoryStore implements LinkStore, PresenceStore {
   readonly rows = new Map<string, HunterRow>();
+  /** Accounts that turned live roles on (live.ts). */
+  readonly shown = new Set<string>();
   get(id: string) {
     return this.rows.get(id);
   }
@@ -119,7 +122,10 @@ export class MemoryStore implements LinkStore {
     this.rows.set(row.id, row);
   }
   delete(id: string) {
-    return this.rows.delete(id);
+    const row = this.rows.get(id);
+    const gone = this.rows.delete(id);
+    if (row && !this.byDiscord(row.discordId).length) this.shown.delete(row.discordId);
+    return gone;
   }
   byDiscord(discordId: string) {
     return [...this.rows.values()].filter((r) => r.discordId === discordId);
@@ -127,6 +133,19 @@ export class MemoryStore implements LinkStore {
   seen(id: string, day: number) {
     const row = this.rows.get(id);
     if (row) row.lastSeen = day;
+  }
+  accounts(): Account[] {
+    const since = new Map<string, number>();
+    for (const r of this.rows.values())
+      since.set(r.discordId, Math.min(since.get(r.discordId) ?? Infinity, r.linkedAt));
+    return [...since].map(([discordId, at]) => ({ discordId, since: at }));
+  }
+  presence(discordId: string) {
+    return this.shown.has(discordId);
+  }
+  setPresence(discordId: string, on: boolean) {
+    if (on) this.shown.add(discordId);
+    else this.shown.delete(discordId);
   }
 }
 
