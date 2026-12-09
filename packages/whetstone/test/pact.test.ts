@@ -4647,28 +4647,31 @@ test("Second Look draws a curse again from its weight's pool, and the seal write
   assert.ok(again > 0, "a curse drawn again as another");
 });
 
-test("Second Look never draws a curse that names no skill", () => {
-  // Attack Up, Defense +20 and Hunger Halved: Recovery Speed is the only one-star curse left.
-  const own = [0x0046_524c];
-  const q = perked(PERK.fate | PERK.look);
-  let redrawn = 0;
-  for (let n = 1; n < 2000 && redrawn < 40; n++) {
-    q.cpu.load(SKILLS, own.concat(0));
+test("Second Look never draws Solo beside a Taunt, nor a curse that names no skill", () => {
+  // Attack Up, Defense +20, Hunger Halved and Recovery Speed +1: Taunt is the only one-star curse left.
+  const own = [0x1746_524c, 0];
+  const q = comrade(perked(PERK.look));
+  let beside = 0;
+  for (let n = 1; n < 4000 && beside < 30; n++) {
+    q.cpu.load(SKILLS, own);
     const before = next(q, n);
-    if (!before.some(penalty(/^(Glass|Bleeding)/))) continue;
-    for (let k = 0; k < 2; k++) {
-      if (k) q.press(B.right);
-      q.frame(B.square);
-      const after = offers(q.frame());
-      redrawn++;
-      for (const o of after) {
-        if (cursed(o) || /^Cursed/.test(o.penalty))
-          assert.ok(curseOf(o), `quest ${n}: ${o.penalty}`);
-      }
-      assert.ok(!after.some((o) => o.penalty === "Cursed: Recovery Speed -2"), `quest ${n}`);
+    // Beside a Taunt, or a Solo, which leaves no one-star curse: another card drawn again.
+    const at = before.findIndex((o) => o.penalty === "Cursed: Taunt" || /^Solo/.test(o.penalty));
+    if (at < 0) continue;
+    const k = at === 0 ? 1 : 0;
+    for (let j = 0; j < k; j++) q.press(B.right);
+    q.frame(B.square);
+    const after = offers(q.frame());
+    beside++;
+    for (const o of after) {
+      if (/^Cursed/.test(o.penalty)) assert.ok(curseOf(o), `quest ${n}: ${o.penalty}`);
     }
+    assert.ok(
+      !(after.some((o) => o.penalty === "Cursed: Taunt") && after.some(penalty(/^Solo/))),
+      `quest ${n}: ${after.map((o) => o.penalty).join(", ")}`,
+    );
   }
-  assert.ok(redrawn > 0);
+  assert.ok(beside >= 30);
 });
 
 test("Gambler's Eye doesn't draw Glass or Bleeding beside Recovery Speed", () => {
