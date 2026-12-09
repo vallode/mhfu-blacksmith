@@ -156,6 +156,10 @@ towards the part's own corner, (8, 8) and (472, 260).
 - What the panel's routine draws elsewhere keeps its size: the names over the
   world, a bowgun's scope and the shots in it. The loaded shots in the panel
   shrink with it.
+- The item bar's selection (the list of shots or items that opens while L is
+  held: its cursor, arrows and button icons) is drawn by a call of its own in
+  the HUD's update, right after the minimap's (EU 0x0883FD44), and goes with the
+  item bar. Left out, it stayed at full size beside a smaller list.
 - Features that draw on the HUD hook are inside the panel's call. The monster
   health, Vitals and comrade gauges sit under the name plate, so they shrink
   with it. Damage numbers and the quest end's prompt wrap themselves in
