@@ -1,5 +1,5 @@
 /** Helpers the pact's test files share (pact.test.ts and the files split from it). */
-import { type PactPool } from "../src/patches/pact.js";
+import { type PactPool } from "../src/patches/pact-pool.js";
 import { HEADER, LARGE, POOL, quest, type Quest, type Kind, next } from "./pact-harness.js";
 
 /** As `questOffering`, in a quest already set up (its own pool, say). */

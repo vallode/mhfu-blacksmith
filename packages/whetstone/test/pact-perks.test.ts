@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { encodeDrops, pactObjects, type PactPool } from "../src/patches/pact.js";
+import { pactObjects } from "../src/patches/pact.js";
+import { type PactPool } from "../src/patches/pact-pool.js";
+import { encodeDrops } from "../src/patches/pact-tables.js";
 import {
   QUEST,
   HEADER,

@@ -4,18 +4,20 @@ import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
 import { linkBlob } from "../src/blob/link.js";
 import { FIRST_CALL_SITE, HOOK, assembleHooks } from "../src/patches/game-hooks.js";
 import {
+  encodeOnlineState,
+  encodeOptionalFn,
+  encodePause,
+  pactObjects,
+} from "../src/patches/pact.js";
+import { type PactPool } from "../src/patches/pact-pool.js";
+import {
   encodeCapturable,
   encodeDrops,
   encodeTokens,
-  encodeOnlineState,
-  encodeOptionalFn,
   encodeMapAreas,
   encodePactPool,
   encodePieceMaterials,
-  encodePause,
-  pactObjects,
-  type PactPool,
-} from "../src/patches/pact.js";
+} from "../src/patches/pact-tables.js";
 import { PAUSE_AT, UNPAUSE_AT, type PauseSites } from "../src/patches/photo.js";
 import { encodePartBreaks, type PartBreak } from "../src/game/part-breaks.js";
 import { Cpu } from "./mips-cpu.js";

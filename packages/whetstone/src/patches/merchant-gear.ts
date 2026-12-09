@@ -61,7 +61,7 @@ import type { LoaderCall, LoaderFeature } from "../mods.js";
 import { tableName } from "../names.js";
 import type { Report } from "../report.js";
 import { jalTo, jumpTarget, op, codeWordsOr0 } from "./mips.js";
-import { readItemValues } from "./pact.js";
+import { readItemValues } from "./pact-pool.js";
 
 const MELEE = [
   "greatSwordLongSword",
