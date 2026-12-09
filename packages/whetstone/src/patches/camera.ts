@@ -52,7 +52,8 @@
 import { decodeObjects } from "../blob/link.js";
 import { CAMERA_OBJECTS } from "../blob/camera-object.js";
 import type { WhetstoneSettings } from "../settings.js";
-import type { Report } from "../report.js";
+import type { LoaderPlan } from "../loader-plan.js";
+import { notApplied, type Report } from "../report.js";
 import { findImports, SYSTEM_TIME_LOW_NID } from "./code-loader.js";
 import type { HookSites } from "./game-hooks.js";
 import { findRendererGlobal } from "./hitboxes.js";
@@ -275,4 +276,28 @@ export function cameraReport(
       : "The screen ratio and field of view can't be changed in game on this disc.",
   );
   return { title: "Camera", notes, lines: [], summary: `Camera: ${notes.join(" ")}` };
+}
+
+/**
+ * The camera: its EBOOT patch carries the disc's field of view, with the
+ * blob or without; the blob moves the camera back, and changes both in
+ * game. The EBOOT is patched once it's known the blob or the option needs it
+ * (`patchCamera`).
+ */
+export function prepareCameraCode(plan: LoaderPlan) {
+  const { game, settings } = plan.context;
+  const { sites, cameraWanted } = plan;
+  plan.cameraFound = !game.eboot
+    ? "the EBOOT wasn't loaded"
+    : cameraWanted || typeof sites !== "string"
+      ? prepareCamera(game.eboot, settings, sites)
+      : null;
+  const found = plan.cameraFound;
+  if (typeof found === "string") {
+    if (cameraWanted) plan.reports.push(notApplied("Camera", found));
+  } else if (found && typeof sites !== "string") {
+    (cameraWanted ? plan.objects : plan.optional).push(...cameraObjects());
+    Object.assign(plan.externs, found);
+    plan.camera = true;
+  }
 }

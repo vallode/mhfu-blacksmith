@@ -61,7 +61,10 @@ import { OVL_HEADER_SIZE, type OvlFile } from "mhfu-extract/src/container/ovl.js
 import { ELITE_OBJECTS } from "../blob/elite-object.js";
 import { decodeObjects } from "../blob/link.js";
 import { MONSTERS_OBJECTS } from "../blob/monsters-object.js";
-import { ELITE_IDLE_FRAMES, idleCapProblem } from "./aggression.js";
+import type { LoaderPlan } from "../loader-plan.js";
+import { notApplied } from "../report.js";
+import { ELITE_IDLE_FRAMES, idleCapProblem, tailSpeedProblem } from "./aggression.js";
+import { findMonsterExterns } from "./monster-hp.js";
 import { findRendererGlobal } from "./hitboxes.js";
 import { findStageGlobals } from "./perks-charts.js";
 import { hiLo, jumpTarget, type Segment, word, findAll } from "./mips.js";
@@ -194,3 +197,46 @@ export const eliteObjects = () => [
   ...decodeObjects(ELITE_OBJECTS),
   ...decodeObjects(MONSTERS_OBJECTS),
 ];
+
+/**
+ * game_task's monster manager and species table, which elites and
+ * Aggression's pauses need (not the HUD's gauges), or why not; null when
+ * neither is on.
+ */
+export function findMonsterBase(plan: LoaderPlan): Record<string, number> | string | null {
+  const { game, settings } = plan.context;
+  if (!settings["elites.enabled"] && settings["monsterAi.aggression"] === "off") return null;
+  const { ovl } = game.gameTask;
+  return typeof plan.sites === "string" ? plan.sites : findMonsterExterns(ovl.reader.buf, ovl);
+}
+
+/** Elite monsters. Returns whether their quicker recoveries need the motion tails' table. */
+export function prepareElites(
+  plan: LoaderPlan,
+  base: Record<string, number> | string | null,
+): boolean {
+  const { game, settings } = plan.context;
+  const { sites, reports } = plan;
+  if (!settings["elites.enabled"]) return false;
+  const { ovl } = game.gameTask;
+  let found: Record<string, number> | string = base!;
+  if (typeof sites !== "string" && typeof found !== "string") {
+    const elite = findEliteExterns(game.eboot!, sites.segment, ovl, settings["elites.chance"]);
+    found = typeof elite === "string" ? elite : { ...found, ...elite };
+  }
+  if (typeof found === "string") {
+    reports.push(notApplied("Elite monsters", found));
+    return false;
+  }
+  plan.objects.push(...eliteObjects());
+  Object.assign(plan.externs, found);
+  plan.elites = true;
+  if (found.rf_elite_chase !== 2) {
+    reports.push(notApplied("Elite monsters following you", CHASE_PROBLEM));
+  }
+  const idleWhy = idleCapProblem(ovl.reader.buf);
+  if (idleWhy) reports.push(notApplied("Elite monsters' shorter pauses", idleWhy));
+  const tailWhy = tailSpeedProblem(ovl.reader.buf);
+  if (tailWhy) reports.push(notApplied("Elite monsters' quicker recoveries", tailWhy));
+  return !tailWhy;
+}

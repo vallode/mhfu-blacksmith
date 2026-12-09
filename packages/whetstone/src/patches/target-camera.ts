@@ -29,7 +29,8 @@
 import { decodeObjects } from "../blob/link.js";
 import { TARGET_CAMERA_OBJECTS } from "../blob/target-camera-object.js";
 import type { WhetstoneSettings } from "../settings.js";
-import type { Report } from "../report.js";
+import type { LoaderPlan } from "../loader-plan.js";
+import { notApplied, type Report } from "../report.js";
 import type { OvlFile } from "mhfu-extract/src/container/ovl.js";
 import { ASPECT_WORD, findProjectionUpdate } from "./camera.js";
 import { findImports, SYSTEM_TIME_LOW_NID } from "./code-loader.js";
@@ -137,4 +138,37 @@ export function targetCameraReport(settings: WhetstoneSettings): Report {
       : `Target camera: L turns the camera to a large monster${mode === "follow" ? " and keeps it in view" : ""}; hold L and press D-pad left or right for the next one, L twice for behind you.`,
   ];
   return { title: "Target camera", notes, lines: [], summary: notes[0]! };
+}
+
+/**
+ * The target camera: a call of the menu's hook, so it goes in (and out) with
+ * them, and is dropped from a lean loader; and the read the game makes
+ * without the blob, in the camera's patch.
+ */
+export function prepareTargetCameraCode(plan: LoaderPlan) {
+  const { game, settings } = plan.context;
+  const { sites, reports, targetOn } = plan;
+  if (!plan.menus || !plan.camera || typeof sites === "string") {
+    if (!targetOn) return;
+    reports.push(
+      notApplied(
+        "Target camera",
+        typeof sites === "string"
+          ? sites
+          : !plan.camera
+            ? "the camera's code isn't on this disc"
+            : "it goes in with the START menu entry, which wasn't found",
+      ),
+    );
+    return;
+  }
+  const { ovl } = game.gameTask;
+  const found = prepareTargetCamera(game.eboot!, ovl.reader.buf, ovl, settings);
+  if (typeof found === "string") {
+    if (targetOn) reports.push(notApplied("Target camera", found));
+    return;
+  }
+  plan.optional.push(...targetCameraObjects());
+  Object.assign(plan.externs, found.externs);
+  plan.targetCamera = found;
 }
