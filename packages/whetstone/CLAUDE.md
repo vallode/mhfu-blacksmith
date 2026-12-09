@@ -15,6 +15,167 @@ Testing-only `ModsOptions` (`pactTest`, `extraHunter` and the like) aren't in
 `src/settings.ts` and get no row: a section on their page and a mention in
 the README's list of pages.
 
+## Adding a mod
+
+Three shapes; copy the smallest example of yours. Every step is a hand list:
+nothing finds a file by its name. Patches find the game's code by masked
+signatures (`findUnique`, `maskWord`/`maskImmediates`, `src/patches/mips.ts`)
+and return what they found or a `string` saying why not, which `applyMods`
+reports as "<title>: not applied (why)" (`notApplied`, `src/report.ts`).
+
+**Every shape**, first and last:
+
+1. The option: its key's type in `WhetstoneSettings` and its entry in
+   `WHETSTONE_OPTIONS` (`src/settings.ts`). A new `section` also needs a
+   step and an icon in `apps/whetstone/steps.ts` (its `steps.test.ts`
+   checks).
+2. … the shape's own steps, below …
+3. Its README row and docs section (above), its change note ("Releases"),
+   and a test (`test/<name>.test.ts`, "Writing a test").
+
+**(a) A blob feature on the START menu hook** (hook 8; `improvePips`:
+`src/patches/improve-pips.ts`, `blob/improve-pips.c`):
+
+1. `blob/<name>.c` with `void rf_<name>_init(u32 reason, u8 *save)`, which
+   registers with `rf_on(RF_HOOK_MENU, …)` and, if it can be switched in
+   game, `rf_add_setting` (declared weak, as `blob/helmet.c` does).
+2. `BLOBS` in `blob/build.mjs`; then `pnpm --filter whetstone blob`, which
+   writes `src/blob/<name>-object.ts` (`<NAME>_OBJECTS`). Commit it.
+3. `blob/runtime.c`: a weak declaration of the init and an
+   `if (rf_<name>_init) …` call in `rf_init`. The order is load-bearing (a
+   callback registered first sees the game's call first) and is explained
+   only by the comments there: put yours after whatever must hook a shared
+   call before it.
+4. The patch file exports a `LoaderFeature` (`title`, `on`, `inGame` if the
+   window switches it, `replacedBy`, `prepare` returning a `LoaderPart` with
+   `objects`, `externs`, `calls` and `report`).
+5. `src/mods.ts`: import it, add it to a group of `MENU_FEATURES` (link and
+   report order), and give it a place in `CALL_ORDER` (the order of hook 8's
+   calls, a different list: a call's number, which a `site` extern gets, is
+   its place there). A feature with calls and no place throws;
+   `test/call-sites.test.ts` checks every menu feature has one.
+6. A field it keeps across saves goes at the end of `struct rf_save_data`
+   (`blob/rf.h`).
+
+**(b) A standalone blob feature** (no START menu needed; `lightSensitivity`:
+`src/patches/light-sensitivity.ts`, `blob/light-sensitivity.c`, an entry
+hook): as (a), but on whichever hook it needs, in `STANDALONE_FEATURES`
+(it goes in without the START menu entry), and with no place in `CALL_ORDER` unless
+it takes hook 8 calls too (`photoMode`). A new entry hook takes the next free
+`HOOK` number (`src/patches/game-hooks.ts`) and `RF_HOOK_*` define
+(`blob/rf.h`), and the blob defines `rf_hook<N>` (`docs/code-loader.md`,
+"Game hooks").
+
+**(c) A static data patch, no blob** (`pouch.rareSound`:
+`src/patches/rare-sound.ts`): a function from `(game, edits)` to a `Report`,
+called under `if (settings["<key>"])` in `applyMods`, mostly among the data
+patches at its end. Order matters only where patches read what another
+wrote (the comments there say so).
+
+## Limits
+
+Each is fixed; past most of them something is dropped without a word. The
+tests count the calls in `blob/*.c` against the define.
+
+| Budget                             | Defined                                                            | Past it                                                                 | Shown by                                                      |
+| ---------------------------------- | ------------------------------------------------------------------ | ----------------------------------------------------------------------- | ------------------------------------------------------------- |
+| Callbacks per `rf_on` hook         | `PER_HOOK`, `blob/runtime.c`                                       | the callback is dropped                                                 | `test/blob-link.test.ts`                                      |
+| In-game settings                   | `MAX_SETTINGS`, `blob/menu.c`                                      | `rf_add_setting` drops it                                               | `test/blob-link.test.ts`                                      |
+| START menu entries (third page)    | `MAX_ENTRIES` a menu, `blob/menu.c`                                | `rf_add_entry` drops it                                                 | `test/blob-link.test.ts`                                      |
+| Monster boosters                   | `BOOSTERS`, `blob/monsters.c`                                      | `rf_add_booster` drops it                                               | `test/blob-link.test.ts` (randomfu's blob too)                |
+| Hook numbers in the blob header    | `MAX_HOOKS`, `src/blob/link.ts`, against `HOOK` in `game-hooks.ts` | `rf_hook<N>` past it isn't in the header; the stubs read past it        | nothing                                                       |
+| Blob size                          | `BLOB_ROOM`, `src/patches/code-loader.ts`                          | the loader goes in without the START menu entry, or not at all          | the log; `pnpm check:discs --fit` (`--all` for everything on) |
+| Loader code in the Guild Card cave | `freeCaveWords`, `src/patches/guild-card-space.ts`                 | the loader isn't applied                                                | the log; `docs/code-loader.md`, "If the cave runs out"        |
+| Save data                          | `RF_SAVE_DATA_BYTES`, `blob/rf.h`                                  | the blob doesn't compile (`_Static_assert`); add fields at the end only | `pnpm --filter whetstone blob`                                |
+
+## Finding the code for an option
+
+An option `area.someName` is usually `src/patches/some-name.ts`,
+`blob/some-name.c` (object `src/blob/some-name-object.ts`),
+`test/some-name.test.ts`, and the docs section its README row links to.
+Otherwise grep `src/mods.ts` for `settings["area.someName"]` and the
+patches for `"area.someName"`. The ones named otherwise:
+
+| Option                                                            | Patch (`src/patches/`)                                 | Blob (`blob/`)                                                      |
+| ----------------------------------------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------- |
+| `monsterAi.aggression`                                            | `monster-ai.ts`, `aggression.ts`, `calm-smalls.ts`     | `aggression.c`, `monsters.c`, `calm-smalls.c`                       |
+| `monsterAi.reach`                                                 | `monster-ai.ts`, `monster-reach.ts`, `calm-smalls.ts`  | `calm-smalls.c`                                                     |
+| `elites.enabled`, `elites.chance`                                 | `elite.ts`                                             | `elite.c`, `monsters.c`                                             |
+| `pact.enabled`                                                    | `pact.ts`                                              | `pact.c`                                                            |
+| `guild.perks`                                                     | `perks.ts`, `perks-*.ts`                               | `perks.c`, which `#include`s every `perks-*.c` (one `perks` object) |
+| `poogie.enabled`                                                  | `poogie-luck.ts`                                       | `poogie.c`                                                          |
+| `quests.keyLabel`                                                 | `key-quests.ts`                                        | `key-quests.c`                                                      |
+| `camera.fov`, `.distance`, `.tilt`                                | `camera.ts`                                            | `camera.c`                                                          |
+| `camera.aspect`, `camera.hudEdges`, `hud.size`, `hud.minimapSize` | `ratio.ts` (with `camera.ts`)                          | `ratio.c`                                                           |
+| `camera.target`                                                   | `target-camera.ts`                                     | `target-camera.c`                                                   |
+| `camera.photoMode`                                                | `photo.ts`                                             | `photo.c`                                                           |
+| `hud.damageNumbers`                                               | `damage.ts`                                            | `damage.c`                                                          |
+| `hud.attackHitboxes`                                              | `hitboxes.ts`                                          | `hitboxes.c`                                                        |
+| `hunter.leftHanded`, `hud.silhouette`                             | `silhouette.ts`                                        | `silhouette.c`                                                      |
+| `hunter.hideHelmet`                                               | `helmet.ts`                                            | `helmet.c`                                                          |
+| `house.look`                                                      | `face-gender.ts`                                       | `face-gender.c`                                                     |
+| `house.bedCycle`                                                  | `stay-in-bed.ts`                                       | `stay-in-bed.c`                                                     |
+| `house.onQuest`                                                   | `house-quest.ts`, `contract-fee.ts`                    | `contract-fee.c`                                                    |
+| `village.saveAnywhere`                                            | `save-anywhere.ts`, `contract-fee.ts`, `menu-pages.ts` | `save-anywhere.c`, `contract-fee.c`                                 |
+| `house.chefBubbles`                                               | `chef-bubble.ts`                                       | `chef-bubble.c`                                                     |
+| `house.renameComrades`                                            | `felyne-rename.ts`                                     | `felyne-rename.c`                                                   |
+| `village.peddlerStraps`                                           | `peddler-pack.ts`                                      | `peddler-pack.c`                                                    |
+| `smithy.weaponNames`                                              | `weapon-history.ts`, `weapon-boon.ts`                  | `weapon-history.c`, `weapon-rite.c`, `weapon-boon.c` (one object)   |
+| `pouch.bulkCombine`                                               | `combine.ts`                                           | `combine.c`                                                         |
+| `pouch.easyGathering`                                             | `gather.ts`                                            | `gather.c`                                                          |
+| `farm.harvestAll`                                                 | `harvest.ts`                                           | `harvest.c`                                                         |
+| `online.play`                                                     | `online.ts`, `village-ghosts.ts`, `hall-marks.ts`      | `village-ghosts.c`, `hall-marks.c`                                  |
+| `boot.skip`                                                       | `boot.ts`                                              | none                                                                |
+
+## Writing a test
+
+Helpers in `test/`:
+
+- `fixtures.ts`: a tiny synthetic disc (ISO, PARAM.SFO, EBOOT, encrypted
+  DATA.BIN with quests and overlays), for patches and `runWhetstone`.
+- `mips-cpu.ts`: `Cpu`, enough MIPS (and the single-precision FPU) to run
+  patch and blob code. Game functions are JavaScript in `cpu.native`;
+  `cpu.calls` records each native call with `$a0`–`$a2`. The usual blob
+  test links `RUNTIME_OBJECTS` plus the feature's objects with `linkBlob`,
+  writes the image at `0x09d65500` and hooks with `assembleHooks`
+  (`test/improve-pips.test.ts`).
+- `synthetic-game.ts`: a small EBOOT with what the Guild Card cave and
+  loader patch look for (`code-loader.test.ts`, `quest-end.test.ts`).
+- `pact-harness.ts`: the pact's blob on the CPU with a quest round it, also
+  the editor's odds simulator.
+- `pact-helpers.ts`: what the split `pact*.test.ts` files share.
+- `real-discs.ts`: `realDisc(region)`, a local disc image or a reason to
+  skip, for the few tests that read one (CI has none).
+- `perks-externs.ts`: `PERKS_OFF`, every perk track's externs switched off;
+  spread it first, then your track's.
+- `perks-route.ts`: the D-pad presses to a perk by name, from
+  `blob/perks-chart.h`, so a test survives a new layout.
+- `colour-vision.ts`: colours as a colour-blind player sees them.
+- `temp.ts`: `tempDir()`, removed when the process ends.
+
+One file: `pnpm --filter whetstone exec tsx --test test/<name>.test.ts`.
+
+Reading a failure from the CPU:
+
+- `runaway`: past the step limit. Usually a jump to an address with no code
+  and no `native` (unwritten memory is zeros, which run as `nop`s): a game
+  function the test didn't stub, or a wrong extern.
+- `op …`/`funct …`/`cop1 … at <pc>`: an instruction `Cpu` lacks, or code
+  ran into data. Look `<pc>` up in `linkBlob(...).symbols` to name the
+  function.
+- `<name> is undefined` from `linkBlob`: an extern the test didn't pass.
+
+## Which check to run
+
+- `pnpm --filter whetstone typecheck`, `lint` and `test` (one file while
+  iterating).
+- After changing `blob/*.c` or `*.h`: `pnpm --filter whetstone blob`, then
+  commit the objects; `blob:check` is what CI runs. A header change also
+  needs `pnpm --filter randomfu blob`.
+- Discs: a refactor runs `pnpm check:discs`, a feature or fix
+  `pnpm check:discs --fit` (root `CLAUDE.md`, README "Tests"). One run goes
+  at a time on the machine; another, from any worktree, waits for it.
+
 ## Releases
 
 A PR that players will notice, or that makes the same settings give a
