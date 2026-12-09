@@ -184,6 +184,8 @@ export interface EmittedBreak {
   flinches: number | null;
   /** Every listed part must reach the count (else any one). */
   all_parts?: true;
+  /** Other parts that must have flinched once as well. */
+  also_flinched?: number[];
   /** Fraction of max HP the monster must be under. */
   below_hp?: number;
   /** Damage the part must have taken. */
@@ -245,6 +247,8 @@ export function monsterBreaks(
         b.flinches === entry.flinches &&
         !b.all_parts &&
         !entry.all_parts &&
+        !b.also_flinched &&
+        !entry.also_flinched &&
         b.below_hp === entry.below_hp &&
         b.damage === entry.damage,
     );
@@ -262,6 +266,7 @@ export function monsterBreaks(
           parts: [...c.parts],
           flinches: c.flinches,
           ...(c.all_parts ? { all_parts: true as const } : {}),
+          ...(c.also_flinched ? { also_flinched: [...c.also_flinched] } : {}),
           ...(c.below_hp !== undefined ? { below_hp: c.below_hp } : {}),
           ...(c.damage ? { damage: c.damage } : {}),
         });

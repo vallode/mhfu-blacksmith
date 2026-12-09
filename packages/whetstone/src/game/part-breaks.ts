@@ -70,9 +70,11 @@ export function partBreaks(
         emId: monster.id,
         bit,
         name,
-        all: !!code.all_parts,
+        // Parts that must also have flinched are asked for with the rest: the
+        // part's own flinches overstate theirs, which only makes room safer.
+        all: !!code.all_parts || !!code.also_flinched?.length,
         flinches: code.flinches,
-        parts: code.parts,
+        parts: [...code.parts, ...(code.also_flinched ?? [])],
       });
     }
   }
