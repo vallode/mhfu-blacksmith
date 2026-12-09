@@ -17,7 +17,8 @@
  * calm small monsters), online play, reward screen categories, the START
  * menu entry and the Guild perks each have a step of their own in
  * `prepareLoader` (`prepareCameraCode`, `prepareElites` and the like), as
- * each needs something of another's: the steps share a `LoaderPlan`.
+ * each needs something of another's. A step is in its mod's patch file, and
+ * they share a `LoaderPlan` (`src/loader-plan.ts`).
  */
 import type { Edits } from "./edits.js";
 import { loadEmOverlays, type GameData } from "./game/load.js";
@@ -29,11 +30,8 @@ import {
   AGGRESSION_TAIL_SPEED,
   ELITE_IDLE_FRAMES,
   ELITE_TAIL_SPEED,
-  aggressionExterns,
-  aggressionObjects,
   encodeMotionTails,
-  idleCapProblem,
-  tailSpeedProblem,
+  prepareAggressionPauses,
 } from "./patches/aggression.js";
 import { bootReport, patchBoot } from "./patches/boot.js";
 import { dungBombs } from "./patches/dung.js";
@@ -42,20 +40,12 @@ import { addButtonIcons, buttonIconsFeature } from "./patches/button-icons.js";
 import { addCueArt } from "./patches/gather-cue-art.js";
 import {
   aspectFactor,
-  cameraObjects,
   cameraOn,
   cameraReport,
   patchProjection,
-  prepareCamera,
+  prepareCameraCode,
 } from "./patches/camera.js";
-import {
-  findRatioSites,
-  hudSizeChoice,
-  hudSizeReport,
-  hudSizesSet,
-  ratioObjects,
-  type RatioSites,
-} from "./patches/ratio.js";
+import { hudSizeReport, hudSizesSet, prepareScreenRatio } from "./patches/ratio.js";
 import { addCodeLoader } from "./patches/code-loader.js";
 import { bulkCombine } from "./patches/combine.js";
 import { itemSets } from "./patches/item-sets.js";
@@ -63,13 +53,11 @@ import { felyneRename } from "./patches/felyne-rename.js";
 import { quickEquip } from "./patches/quick-equip.js";
 import { faceGender } from "./patches/face-gender.js";
 import { favorites } from "./patches/favorites.js";
-import { twoComradesObjects } from "./patches/two-comrades.js";
-import { felyneFlingObjects } from "./patches/felyne-fling.js";
 import { hideHelmet } from "./patches/helmet.js";
 import { easyGathering } from "./patches/gather.js";
 import { damageNumbers } from "./patches/damage.js";
 import { patchElementMotion } from "./patches/element-motion.js";
-import { CHASE_PROBLEM, eliteObjects, findEliteExterns } from "./patches/elite.js";
+import { findMonsterBase, prepareElites } from "./patches/elite.js";
 import {
   type CallGroup,
   callTrack,
@@ -86,7 +74,7 @@ import {
   type QuestLoadSites,
 } from "./patches/game-hooks.js";
 import { harvestAll } from "./patches/harvest.js";
-import { type Perks, perksObjects, perksReport, preparePerks } from "./patches/perks.js";
+import { perksReport, prepareGuildPerks } from "./patches/perks.js";
 import { hallMeals } from "./patches/hall-meals.js";
 import { hallSmithy } from "./patches/hall-smithy.js";
 import { menuPages } from "./patches/menu-pages.js";
@@ -97,8 +85,6 @@ import { chefBubbles } from "./patches/chef-bubble.js";
 import { merchantGear } from "./patches/merchant-gear.js";
 import { extraHunter } from "./patches/extra-hunter.js";
 import { weaponHistory } from "./patches/weapon-history.js";
-import { villageGhosts } from "./patches/village-ghosts.js";
-import { hallMarks } from "./patches/hall-marks.js";
 import { applySixHunters } from "./patches/six-hunters.js";
 import { attackHitboxes } from "./patches/hitboxes.js";
 import { bestiary } from "./patches/bestiary.js";
@@ -114,16 +100,13 @@ import { keepMonstersInReach, makeMonstersAggressive, readScripts } from "./patc
 import {
   calmCephalosNote,
   calmChoiceTable,
-  calmSmallsObjects,
-  findCalmSites,
   keepReachInCalm,
-  linkCalmSmalls,
-  type CalmSites,
+  prepareCalmSmalls,
 } from "./patches/calm-smalls.js";
 import { hallEquipment } from "./patches/hall-equipment.js";
 import { fucompleteClashes, fucompleteReport, isFuComplete } from "./patches/fucomplete.js";
 import { houseQuestReport, patchHouseQuest } from "./patches/house-quest.js";
-import { findMonsterExterns, monsterHp } from "./patches/monster-hp.js";
+import { monsterHp } from "./patches/monster-hp.js";
 import {
   findVillageChest,
   patchVillageChest,
@@ -131,7 +114,7 @@ import {
 } from "./patches/village-chest.js";
 import { villageNight } from "./patches/village-night.js";
 import { disableOnline, offlineReport } from "./patches/no-online.js";
-import { onlineReport } from "./patches/online.js";
+import { onlineReport, prepareOnlinePlay } from "./patches/online.js";
 import { patchCoverArt } from "./patches/icon.js";
 import { discIdReport, patchDiscId } from "./patches/disc-id.js";
 import { patchSaveFolder, saveFolderReport } from "./patches/save-folder.js";
@@ -158,19 +141,19 @@ import { silhouette } from "./patches/silhouette.js";
 import { endlessHunt } from "./patches/endless.js";
 import { overrun } from "./patches/overrun.js";
 import { sendAll } from "./patches/send-all.js";
+import { rewardColorsReport, prepareRewardScreen } from "./patches/reward-colors.js";
 import {
-  prepareRewardColors,
-  type RewardColors,
-  rewardColorsObjects,
-  rewardColorsReport,
-} from "./patches/reward-colors.js";
-import {
-  prepareTargetCamera,
   type TargetCamera,
-  targetCameraObjects,
   targetCameraReport,
+  prepareTargetCameraCode,
 } from "./patches/target-camera.js";
 import { notApplied, type Report } from "./report.js";
+import {
+  addFeature,
+  type LoaderPlan,
+  type MonsterBoosts,
+  type StaticContext,
+} from "./loader-plan.js";
 import { pactFeature } from "./patches/pact.js";
 import type { Rng } from "./rng.js";
 import type { ExtraModSettings, WhetstoneSettings } from "./settings.js";
@@ -533,14 +516,6 @@ export function applyMods(
   return { reports, testing: testingNotes(options, blob) };
 }
 
-/** What a mod with no blob code is given. */
-interface StaticContext {
-  game: GameData;
-  edits: Edits;
-  settings: ModSettings;
-  options: ModsOptions;
-}
-
 /** What one that goes after the code loader is given: also what went in with it. */
 interface LateContext extends StaticContext {
   blob: LinkedBlob;
@@ -718,17 +693,6 @@ function patchMonsterAi(
   return { aggressionReport, calmChoices };
 }
 
-/**
- * The monster boosts' outcome: whether Aggression's shorter pauses and calm
- * small monsters went in with the blob (null), or why not; why Aggression's
- * quicker recoveries didn't where its pauses did.
- */
-interface MonsterBoosts {
-  pausesWhy: string | null;
-  tailsWhy: string | null;
-  calmWhy: string | null;
-}
-
 /** What went in with the code loader, for the patches after it. */
 interface LinkedBlob {
   /** Whether the code loader went in. */
@@ -784,61 +748,6 @@ function addBlobMods(context: StaticContext, ai: MonsterAi, reports: Report[]): 
 }
 
 /**
- * What `prepareLoader` found for the code loader: what's linked, the game's
- * sites, and each mod's part. `installLoader`, `reportLoader` and
- * `patchCamera` read it.
- */
-interface LoaderPlan {
-  context: StaticContext;
-  /** For what a mod has to say before the loader's report. */
-  reports: Report[];
-  /** What's linked in every loader, the runtime first. */
-  objects: BlobObject[];
-  /**
-   * The features that are off but go in so the START menu can turn them on,
-   * and the menu itself: left out if the loader doesn't fit with them.
-   */
-  optional: BlobObject[];
-  externs: Record<string, number>;
-  data: Record<string, Buffer>;
-  /** The tables that are left out with `optional`. */
-  optionalData: Set<string>;
-  /** The game hooks' sites, found once, or why not. */
-  sites: HookSites | string;
-  /** The pad hook's sites at least: Poogie and key quests don't wait on the HUD and reward code matching. */
-  hookSites: HookSites | PadSites | string;
-  pause: PauseSites | string;
-  isOn(feature: LoaderFeature): boolean;
-  prepared: Set<LoaderFeature>;
-  standaloneParts: Map<LoaderFeature, LoaderPart>;
-  fixedParts: Map<LoaderFeature, LoaderPart>;
-  onlineParts: Map<LoaderFeature, LoaderPart>;
-  menuParts: Map<LoaderFeature, LoaderPart>;
-  /** A randomizer's own features' parts, and the pact's. */
-  parts: LoaderPart[];
-  pactPart: LoaderPart | undefined;
-  /** Whether the camera's code is linked. */
-  camera: boolean;
-  cameraWanted: boolean;
-  cameraFound: Record<string, number> | string | null;
-  /** The HUD's shape on another screen ratio: hooks and blob code that go with the camera's. */
-  ratio: RatioSites | null;
-  ratioWhy: string | null;
-  ratioWanted: boolean;
-  hudSizes: ReturnType<typeof hudSizesSet>;
-  elites: boolean;
-  aggressionIdle: boolean;
-  calmSites: CalmSites | null;
-  boosts: MonsterBoosts;
-  /** Both START menus' calls, once Whetstone's entry there was found. */
-  menus: MenuSites[] | null;
-  rewardColors: RewardColors | null;
-  perks: Perks | null;
-  targetCamera: TargetCamera | null;
-  targetOn: boolean;
-}
-
-/**
  * Finds every blob feature that's on, or can be turned on in game, and puts
  * its part in what's linked: `objects`, or `optional` for what's left out of
  * a lean loader. Each is resolved on its own: one that doesn't match this
@@ -866,7 +775,7 @@ function prepareLoader(
   const eliteTails = prepareElites(plan, base);
   const aggressionTails = prepareAggressionPauses(plan, base);
   addFixed(plan, "monsters");
-  prepareCalmSmalls(plan, ai, cephalos);
+  prepareCalmSmalls(plan, ai.calmChoices, cephalos);
   if (eliteTails || aggressionTails) plan.data.rf_motion_tails = encodeMotionTails();
   addFixed(plan, "lobby");
   addStandalone(plan, "last");
@@ -932,63 +841,6 @@ function newLoaderPlan(context: StaticContext, reports: Report[]): LoaderPlan {
   };
 }
 
-/** A feature's part, or why it can't go in. */
-function prepareFeature(
-  plan: LoaderPlan,
-  feature: LoaderFeature,
-  menus: readonly MenuSites[] = [],
-): LoaderPart | string {
-  const { game, edits, settings, options } = plan.context;
-  return feature.prepare({
-    game,
-    edits,
-    settings,
-    sites: plan.sites,
-    hookSites: plan.hookSites,
-    pause: plan.pause,
-    menus,
-    box: plan.externs.rf_box ?? 0,
-    reports: plan.reports,
-    options,
-    endlessTest: options.endlessTest ?? false,
-    overrunTest: options.overrunTest ?? false,
-  });
-}
-
-/** Adds a prepared part to what's linked, its objects to `to`. */
-function linkPart(
-  plan: LoaderPlan,
-  feature: LoaderFeature,
-  part: LoaderPart,
-  to: BlobObject[],
-): LoaderPart {
-  plan.prepared.add(feature);
-  to.push(...part.objects);
-  Object.assign(plan.externs, part.externs);
-  Object.assign(plan.data, part.data);
-  if (to === plan.optional) for (const name in part.data) plan.optionalData.add(name);
-  return part;
-}
-
-/**
- * Finds a feature that's on or can be turned on in game, and adds its part
- * to what's linked, its objects to `to`, or reports why not if it's on.
- */
-function addFeature(
-  plan: LoaderPlan,
-  feature: LoaderFeature,
-  to: BlobObject[],
-  menus: readonly MenuSites[] = [],
-): LoaderPart | null {
-  if (!plan.isOn(feature) && !feature.inGame) return null;
-  const part = prepareFeature(plan, feature, menus);
-  if (typeof part === "string") {
-    if (plan.isOn(feature)) plan.reports.push(notApplied(feature.title, part));
-    return null;
-  }
-  return linkPart(plan, feature, part, to);
-}
-
 /** A group of `STANDALONE_FEATURES`: in every loader when on, else with the START menu entry. */
 function addStandalone(plan: LoaderPlan, group: keyof typeof STANDALONE_FEATURES) {
   for (const feature of STANDALONE_FEATURES[group]) {
@@ -1016,71 +868,6 @@ function addMenuFeatures(plan: LoaderPlan, group: MenuGroup) {
 }
 
 /**
- * The camera: its EBOOT patch carries the disc's field of view, with the
- * blob or without; the blob moves the camera back, and changes both in
- * game. The EBOOT is patched once it's known the blob or the option needs it
- * (`patchCamera`).
- */
-function prepareCameraCode(plan: LoaderPlan) {
-  const { game, settings } = plan.context;
-  const { sites, cameraWanted } = plan;
-  plan.cameraFound = !game.eboot
-    ? "the EBOOT wasn't loaded"
-    : cameraWanted || typeof sites !== "string"
-      ? prepareCamera(game.eboot, settings, sites)
-      : null;
-  const found = plan.cameraFound;
-  if (typeof found === "string") {
-    if (cameraWanted) plan.reports.push(notApplied("Camera", found));
-  } else if (found && typeof sites !== "string") {
-    (cameraWanted ? plan.objects : plan.optional).push(...cameraObjects());
-    Object.assign(plan.externs, found);
-    plan.camera = true;
-  }
-}
-
-/** The screen ratio's HUD, and the HUD's and the minimap's sizes: one object's. */
-function prepareScreenRatio(plan: LoaderPlan) {
-  const { game, settings } = plan.context;
-  const { sites, externs, reports } = plan;
-  if (typeof sites === "string") {
-    for (const { title } of plan.hudSizes) reports.push(notApplied(title, sites));
-    return;
-  }
-  const found = findRatioSites(game.eboot!, sites);
-  if (typeof found === "string") {
-    plan.ratioWhy = found;
-    for (const { title } of plan.hudSizes) reports.push(notApplied(title, found));
-    return;
-  }
-  plan.ratio = found;
-  Object.assign(externs, found.externs);
-  // The disc's choice + 1: an extern's address is never 0 (`blob/ratio.c`).
-  externs.rf_ratio_edges = settings["camera.hudEdges"] ? 2 : 1;
-  externs.rf_minimap_size = hudSizeChoice(settings["hud.minimapSize"]) + 1;
-  externs.rf_hud_size = hudSizeChoice(settings["hud.size"]) + 1;
-  (plan.ratioWanted ? plan.objects : plan.optional).push(...ratioObjects());
-}
-
-/**
- * Online play (`src/patches/online.ts`), on every disc: both parts or
- * neither, and only with the START menu entry (`optional`), whose row turns
- * the village's on.
- */
-function prepareOnlinePlay(plan: LoaderPlan) {
-  if (!plan.context.settings["online.play"]) return;
-  const both = [villageGhosts, hallMarks].map((f) => [f, prepareFeature(plan, f)] as const);
-  const failed = both.find(([, part]) => typeof part === "string");
-  if (failed) {
-    plan.reports.push(notApplied("Online play", `${failed[0].title}: ${failed[1]}`));
-    return;
-  }
-  for (const [f, part] of both) {
-    plan.onlineParts.set(f, linkPart(plan, f, part as LoaderPart, plan.optional));
-  }
-}
-
-/**
  * A randomizer's own blob features (`ModsOptions.features`), the testing
  * hunter, and the Hunter's Pact after them, as it always has been.
  */
@@ -1100,91 +887,6 @@ function prepareOwnFeatures(plan: LoaderPlan) {
       plan.parts.push(part);
     }
   }
-}
-
-/**
- * game_task's monster manager and species table, which elites and
- * Aggression's pauses need (not the HUD's gauges), or why not; null when
- * neither is on.
- */
-function findMonsterBase(plan: LoaderPlan): Record<string, number> | string | null {
-  const { game, settings } = plan.context;
-  if (!settings["elites.enabled"] && settings["monsterAi.aggression"] === "off") return null;
-  const { ovl } = game.gameTask;
-  return typeof plan.sites === "string" ? plan.sites : findMonsterExterns(ovl.reader.buf, ovl);
-}
-
-/** Elite monsters. Returns whether their quicker recoveries need the motion tails' table. */
-function prepareElites(plan: LoaderPlan, base: Record<string, number> | string | null): boolean {
-  const { game, settings } = plan.context;
-  const { sites, reports } = plan;
-  if (!settings["elites.enabled"]) return false;
-  const { ovl } = game.gameTask;
-  let found: Record<string, number> | string = base!;
-  if (typeof sites !== "string" && typeof found !== "string") {
-    const elite = findEliteExterns(game.eboot!, sites.segment, ovl, settings["elites.chance"]);
-    found = typeof elite === "string" ? elite : { ...found, ...elite };
-  }
-  if (typeof found === "string") {
-    reports.push(notApplied("Elite monsters", found));
-    return false;
-  }
-  plan.objects.push(...eliteObjects());
-  Object.assign(plan.externs, found);
-  plan.elites = true;
-  if (found.rf_elite_chase !== 2) {
-    reports.push(notApplied("Elite monsters following you", CHASE_PROBLEM));
-  }
-  const idleWhy = idleCapProblem(ovl.reader.buf);
-  if (idleWhy) reports.push(notApplied("Elite monsters' shorter pauses", idleWhy));
-  const tailWhy = tailSpeedProblem(ovl.reader.buf);
-  if (tailWhy) reports.push(notApplied("Elite monsters' quicker recoveries", tailWhy));
-  return !tailWhy;
-}
-
-/**
- * Aggression's shorter pauses: the shared monster boosts, on the same
- * monster list. Returns whether its quicker recoveries need the motion
- * tails' table.
- */
-function prepareAggressionPauses(
-  plan: LoaderPlan,
-  base: Record<string, number> | string | null,
-): boolean {
-  const { game, settings } = plan.context;
-  const aggression = settings["monsterAi.aggression"];
-  if (aggression === "off") return false;
-  const { ovl } = game.gameTask;
-  const found =
-    typeof plan.sites === "string" ? plan.sites : (idleCapProblem(ovl.reader.buf) ?? base!);
-  if (typeof found === "string") {
-    plan.boosts.pausesWhy = found;
-    return false;
-  }
-  plan.objects.push(...aggressionObjects());
-  Object.assign(plan.externs, {
-    ...found,
-    ...aggressionExterns(aggression),
-  });
-  plan.aggressionIdle = true;
-  plan.boosts.tailsWhy = tailSpeedProblem(ovl.reader.buf);
-  return plan.boosts.tailsWhy === null;
-}
-
-/** Small monsters near a large one, without what Aggression and Liver of Legend! added. */
-function prepareCalmSmalls(plan: LoaderPlan, ai: MonsterAi, cephalos: boolean) {
-  if (!ai.calmChoices && !cephalos) return;
-  const found =
-    typeof plan.sites === "string" ? plan.sites : findCalmSites(plan.context.game.gameTask);
-  if (typeof found === "string") {
-    plan.boosts.calmWhy = found;
-    return;
-  }
-  plan.objects.push(...calmSmallsObjects());
-  const linked = linkCalmSmalls(found, ai.calmChoices, cephalos);
-  Object.assign(plan.externs, linked.externs);
-  Object.assign(plan.data, linked.data);
-  plan.calmSites = { calls: linked.calls, externs: linked.externs };
 }
 
 /**
@@ -1225,78 +927,6 @@ function prepareStartMenu(plan: LoaderPlan) {
   Object.assign(plan.externs, found.externs);
   Object.assign(plan.data, found.data);
   plan.menus = found.sites;
-}
-
-/** Reward screen categories: baked into every disc whose EBOOT matches. */
-function prepareRewardScreen(plan: LoaderPlan) {
-  const { game } = plan.context;
-  if (typeof plan.sites === "string") return;
-  const found = prepareRewardColors(game.eboot!, plan.sites, game.gameTask.ovl);
-  if (typeof found === "string") {
-    plan.reports.push(notApplied("Reward screen categories", found));
-    return;
-  }
-  plan.objects.push(...rewardColorsObjects());
-  Object.assign(plan.externs, found.externs);
-  plan.rewardColors = found;
-}
-
-/** Guild perks: calls of the menu's hook, so they go in (and out) with them. */
-function prepareGuildPerks(plan: LoaderPlan) {
-  const { game, edits, settings, options } = plan.context;
-  if (!plan.menus || !settings["guild.perks"] || typeof plan.sites === "string") return;
-  // The EBOOT as the disc gets it: the stack perks put its carry limits back, randomfu's too.
-  const found = preparePerks(
-    game.eboot!,
-    game.lobbyTask,
-    game.gameTask,
-    game.gameSub,
-    plan.sites,
-    edits.eboot(),
-  );
-  if (typeof found === "string") {
-    plan.reports.push(notApplied("Guild perks", found));
-    return;
-  }
-  plan.optional.push(...perksObjects());
-  if (found.comrades) plan.optional.push(...twoComradesObjects());
-  if (found.felyneFling) plan.optional.push(...felyneFlingObjects());
-  Object.assign(plan.externs, found.externs, { rf_perks_board: options.perksBoard ? 2 : 1 });
-  Object.assign(plan.data, found.data ?? {});
-  plan.perks = found;
-}
-
-/**
- * The target camera: a call of the menu's hook, so it goes in (and out) with
- * them, and is dropped from a lean loader; and the read the game makes
- * without the blob, in the camera's patch.
- */
-function prepareTargetCameraCode(plan: LoaderPlan) {
-  const { game, settings } = plan.context;
-  const { sites, reports, targetOn } = plan;
-  if (!plan.menus || !plan.camera || typeof sites === "string") {
-    if (!targetOn) return;
-    reports.push(
-      notApplied(
-        "Target camera",
-        typeof sites === "string"
-          ? sites
-          : !plan.camera
-            ? "the camera's code isn't on this disc"
-            : "it goes in with the START menu entry, which wasn't found",
-      ),
-    );
-    return;
-  }
-  const { ovl } = game.gameTask;
-  const found = prepareTargetCamera(game.eboot!, ovl.reader.buf, ovl, settings);
-  if (typeof found === "string") {
-    if (targetOn) reports.push(notApplied("Target camera", found));
-    return;
-  }
-  plan.optional.push(...targetCameraObjects());
-  Object.assign(plan.externs, found.externs);
-  plan.targetCamera = found;
 }
 
 /**

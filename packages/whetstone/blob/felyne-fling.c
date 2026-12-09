@@ -8,9 +8,10 @@
  * It goes ahead of the quest's step for a frame that isn't paused, which
  * updates the units and then (after it, in the same frame) checks the
  * attacks. So a hit landed last frame is waiting (+0x285, and who it was
- * from) and the Comrade hasn't reacted yet. If the hit is a hunter's, the
- * Comrade gets +0x458 set, the knock-back a monster's blow gives it: its
- * reaction is then the launch (action 0x22) and not the stagger. Nothing
+ * from) and the Comrade hasn't reacted yet. The hit's reaction (+0x3CA, from
+ * the attack) picks the Comrade's: a hunter's is one the game answers with a
+ * stagger (action 0x20). If the hit is a hunter's, the blob makes it 2, the
+ * reaction of a monster's blow that sends it flying (action 0x1F). Nothing
  * changes where the game ignores the hit: while the Comrade can't be hit
  * (+0x35E, which also covers its rest in camp), or is already flying.
  */
@@ -31,10 +32,13 @@ u32 rf_felyne_fling_built(void) { return 1; }
 #define TYPE_COMRADE 12
 #define HIT 0x285 /* u8: a hit waiting for its reaction */
 #define ACTION 0x299 /* u8 */
-#define LAUNCHED 0x22
+#define FLYING 0x1f /* sent flying, as by a monster's blow */
 #define HIT_BY 0x2f4 /* the unit whose attack it was */
 #define GUARDED 0x35e /* u16: frames it can't be hit */
-#define KNOCK 0x458 /* s16: > 0 makes the reaction a launch */
+#define REACTION 0x3ca /* u16: the hit's reaction, from the attack */
+/* The reactions the game answers with a stagger (or, stunned, dizzy): 0, 1, 8-10, 12, 13, 17, 18. */
+#define STAGGERS 0x63703u
+#define SENT_FLYING 2 /* a reaction answered with FLYING (src/patches/felyne-fling.ts checks) */
 
 static u32 is_hunter(u8 *const *slots, const u8 *unit) {
   if (!unit) return 0;
@@ -52,9 +56,10 @@ static void call(u8 *arg) {
   for (u32 k = 0; k < SLOTS; k++) {
     u8 *unit = slots[k];
     if (!unit || unit[UNIT_KIND] != 0 || unit[UNIT_TYPE] != TYPE_COMRADE) continue;
-    if (!unit[HIT] || unit[ACTION] == LAUNCHED || *(u16 *)(unit + GUARDED)) continue;
+    if (!unit[HIT] || unit[ACTION] == FLYING || *(u16 *)(unit + GUARDED)) continue;
     if (!is_hunter(slots, *(u8 **)(unit + HIT_BY))) continue;
-    if (*(s16 *)(unit + KNOCK) <= 0) *(s16 *)(unit + KNOCK) = 1;
+    u16 *reaction = (u16 *)(unit + REACTION);
+    if (*reaction < 32 && (STAGGERS >> *reaction) & 1) *reaction = SENT_FLYING;
   }
 }
 

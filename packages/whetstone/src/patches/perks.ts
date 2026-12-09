@@ -43,7 +43,8 @@
 import { decodeObjects } from "../blob/link.js";
 import { PERKS_OBJECTS } from "../blob/perks-object.js";
 import type { LoadedOverlay } from "../game/load.js";
-import type { Report } from "../report.js";
+import type { LoaderPlan } from "../loader-plan.js";
+import { notApplied, type Report } from "../report.js";
 import { type CallGroup, callTrack, type HookCall, type HookSites } from "./game-hooks.js";
 import { findTextExterns } from "./hud-text.js";
 import { findSpriteExterns } from "./monster-hp.js";
@@ -86,8 +87,8 @@ import {
 import { prepareGates } from "./perks-gates.js";
 import { prepareKits } from "./perks-kits.js";
 import { findSoundExterns } from "./send-all.js";
-import { findFelyneFlingSites } from "./felyne-fling.js";
-import { prepareTwoComrades } from "./two-comrades.js";
+import { felyneFlingObjects, findFelyneFlingSites } from "./felyne-fling.js";
+import { prepareTwoComrades, twoComradesObjects } from "./two-comrades.js";
 
 /** The Guild Hall Felyne's talk ID (`blob/perks.c`'s `FELYNE`). */
 export const PERKS_NPC = 0x14;
@@ -685,3 +686,28 @@ export const perksReport = (notes: readonly string[] = []): Report => ({
   lines: [],
   summary: "Guild perks: the tree of perks Guild Points will buy",
 });
+
+/** Guild perks: calls of the menu's hook, so they go in (and out) with them. */
+export function prepareGuildPerks(plan: LoaderPlan) {
+  const { game, edits, settings, options } = plan.context;
+  if (!plan.menus || !settings["guild.perks"] || typeof plan.sites === "string") return;
+  // The EBOOT as the disc gets it: the stack perks put its carry limits back, randomfu's too.
+  const found = preparePerks(
+    game.eboot!,
+    game.lobbyTask,
+    game.gameTask,
+    game.gameSub,
+    plan.sites,
+    edits.eboot(),
+  );
+  if (typeof found === "string") {
+    plan.reports.push(notApplied("Guild perks", found));
+    return;
+  }
+  plan.optional.push(...perksObjects());
+  if (found.comrades) plan.optional.push(...twoComradesObjects());
+  if (found.felyneFling) plan.optional.push(...felyneFlingObjects());
+  Object.assign(plan.externs, found.externs, { rf_perks_board: options.perksBoard ? 2 : 1 });
+  Object.assign(plan.data, found.data ?? {});
+  plan.perks = found;
+}

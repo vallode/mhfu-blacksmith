@@ -1328,3 +1328,13 @@ test("Iron Skull and Wyvern Skull are bought and refunded as their own save bits
   assert.equal(bits(g), 1);
   assert.equal(g.points(), 97000);
 });
+
+test("every perk's effect fits the panel's one line", () => {
+  // From x 22 to the window's edge at 472, 7 pixels a column (`tree` in blob/perks.c).
+  const columns = 64;
+  const source = readFileSync(new URL("../blob/perks-chart.h", import.meta.url), "utf8");
+  const long = [...source.matchAll(/^ {4}\{"([^"]+)", "((?:[^"\\]|\\.)*)"/gm)]
+    .filter((m) => m[2]!.length > columns)
+    .map((m) => `${m[1]}: ${m[2]!.length}`);
+  assert.deepEqual(long, []);
+});

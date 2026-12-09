@@ -156,13 +156,15 @@ const gateText = (g) =>
           : "";
 
 /** Every issue on the chart: { key, level, msg }. */
+/** The detail panel's one line of effect, in 7-pixel columns (`tree` in blob/perks.c). */
+const EFFECT_COLUMNS = 64;
+
 function chartIssues() {
   const perks = cur.chart.perks;
   const blobs = cur.chart.blobs;
   const out = [];
   const add = (i, level, msg) => out.push({ key: `p:${i}`, level, msg });
   const maxName = Math.max(...orig.chart.perks.map((p) => p.name.length));
-  const maxEffect = Math.max(...orig.chart.perks.map((p) => p.effect.length));
   const names = new Map();
   perks.forEach((p, i) => {
     if (!p.name.trim()) add(i, "error", "No name.");
@@ -171,8 +173,12 @@ function chartIssues() {
     else names.set(p.name, i);
     if (p.name.length > maxName)
       add(i, "warn", `Name longer than any now (${maxName}): may not fit the panel.`);
-    if (p.effect.length > maxEffect)
-      add(i, "warn", `Effect longer than any now (${maxEffect}): the panel prints one line.`);
+    if (p.effect.length > EFFECT_COLUMNS)
+      add(
+        i,
+        "error",
+        `Effect is ${p.effect.length} characters: the panel prints one line of ${EFFECT_COLUMNS}.`,
+      );
     if (i !== ROOT) {
       if (!Number.isInteger(p.from) || p.from < 0 || p.from >= perks.length || p.from === i) {
         add(i, "error", `Links from #${p.from}, which isn't another perk.`);

@@ -46,7 +46,8 @@
  */
 import { decodeObjects } from "../blob/link.js";
 import { RATIO_OBJECTS } from "../blob/ratio-object.js";
-import type { Report } from "../report.js";
+import type { LoaderPlan } from "../loader-plan.js";
+import { notApplied, type Report } from "../report.js";
 import type { WhetstoneSettings } from "../settings.js";
 import { PROJECT_SIGNATURE } from "./damage.js";
 import { HOOK, type EntryHook, type HookCall, type HookSites } from "./game-hooks.js";
@@ -296,4 +297,27 @@ export function hudSizeReport({ title, size, note }: HudSizeSet, inGame: boolean
     ],
     lines: [],
   };
+}
+
+/** The screen ratio's HUD, and the HUD's and the minimap's sizes: one object's. */
+export function prepareScreenRatio(plan: LoaderPlan) {
+  const { game, settings } = plan.context;
+  const { sites, externs, reports } = plan;
+  if (typeof sites === "string") {
+    for (const { title } of plan.hudSizes) reports.push(notApplied(title, sites));
+    return;
+  }
+  const found = findRatioSites(game.eboot!, sites);
+  if (typeof found === "string") {
+    plan.ratioWhy = found;
+    for (const { title } of plan.hudSizes) reports.push(notApplied(title, found));
+    return;
+  }
+  plan.ratio = found;
+  Object.assign(externs, found.externs);
+  // The disc's choice + 1: an extern's address is never 0 (`blob/ratio.c`).
+  externs.rf_ratio_edges = settings["camera.hudEdges"] ? 2 : 1;
+  externs.rf_minimap_size = hudSizeChoice(settings["hud.minimapSize"]) + 1;
+  externs.rf_hud_size = hudSizeChoice(settings["hud.size"]) + 1;
+  (plan.ratioWanted ? plan.objects : plan.optional).push(...ratioObjects());
 }
