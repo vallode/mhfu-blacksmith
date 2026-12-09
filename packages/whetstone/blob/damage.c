@@ -64,7 +64,7 @@ static u32 mode(void) {
 #define SCREEN_W 480
 #define SCREEN_H 272
 
-/* Colours (randomfu's src/hints/style.ts). */
+/* Colours (packages/randomfu/src/hints/style.ts). */
 enum { WHITE, ORANGE, FIRE, WATER, ICE, THUNDER, DRAGON, BLACK, FLASH, RED, GREY };
 static const u8 codes[] = {0, 11, 19, 17, 4, 18, 16, 1, 18, 19, 9};
 

@@ -514,9 +514,9 @@ walk in the interpreter.
 
 ## Hunter's Pact
 
-randomfu's `packages/randomfu/blob/pact.c` on hooks 0, 1, 2 and 4, with
+Whetstone's `blob/pact.c` on hooks 0, 1, 2 and 4, with
 `monsters.c`, and a reward pool made per seed (`pactPool` in
-`packages/randomfu/src/patches/pact.ts`, handed to `applyMods` as a
+`src/patches/pact.ts`, handed to `applyMods` as a
 `LoaderFeature`), linked in as
 `rf_pact_pool` (`linkBlob`'s `data`).
 
@@ -603,7 +603,7 @@ randomfu's `packages/randomfu/blob/pact.c` on hooks 0, 1, 2 and 4, with
   quest left unfinished never reaches the hook, and the next quest forgets
   the pact.
 
-`packages/randomfu/test/pact.test.ts` runs it in the interpreter against a fake quest, HUD,
+`packages/whetstone/test/pact.test.ts` runs it in the interpreter against a fake quest, HUD,
 hunter, pad, printer and save.
 
 ## Elite monsters
@@ -753,8 +753,10 @@ base64 into `src/blob/*-object.ts`; randomfu's `blob/build.mjs` does
 the same for its own, into `packages/randomfu/src/blob/`). Whetstone and
 randomfu run in the browser (`apps/whetstone`, `apps/randomfu`), and
 players shouldn't need a compiler. The objects are
-relocatable, so one object serves both regions. They're a few hundred
-bytes each and diffable as source plus a regenerated file. The catch:
+relocatable, so one object serves all four discs (EU, US, JP, FUC). They're
+regenerated files of single-line base64, from a few KB up to hundreds of KB
+(`perks-object.ts` is about 296 KB), so review the C source, not the diff. The
+catch:
 whoever edits `blob/*.c` (or a header randomfu's C includes) must run the build script with clang installed.
 Clang versions change the bytes, so `blob/compile.mjs` pins one, and CI
 rebuilds the objects with it and compares (`node blob/build.mjs --check`).

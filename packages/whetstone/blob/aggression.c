@@ -1,6 +1,6 @@
 /*
  * Monster aggression (monsterAi.aggression): the AI scripts' odds are data
- * the disc carries (src/shuffles/monster-ai.ts); this is the part that runs.
+ * the disc carries (src/patches/monster-ai.ts); this is the part that runs.
  * Every large monster stands in its idle between moves at most as long as
  * the disc's choice says, through the shared monster boosts (monsters.h),
  * so an elite's shorter cap wins where it's shorter; and its recoveries
