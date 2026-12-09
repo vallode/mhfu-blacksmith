@@ -178,7 +178,7 @@ struct rf_save_data {
   u8 farm_fert[3];
   u8 farm_levels[3];
   u8 farm_held;
-  /* Thick Skull and Iron Skull (perks-stun.c): bit 0 and bit 1. Their places in the chart are
+  /* Iron Skull and Wyvern Skull (perks-stun.c): bit 0 and bit 1. Their places in the chart are
    * past `perks`' bits */
   u8 stun_perks;
   /* Pokke Village at night (village-night.c): 1 while the village is at night, 0 for day */
