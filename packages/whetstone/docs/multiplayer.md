@@ -149,7 +149,7 @@ town at boot, so a real fifth hunter needs textures a new home.
 
 Part of [online play](#online-play) (`src/patches/village-ghosts.ts`,
 `blob/village-ghosts.c`, with the code loader): players on Whetstone's ad hoc
-server run around Pokke Village as see-through, bare hunters. It adds the
+server run around Pokke Village as see-through hunters, the nearest in their own armor. It adds the
 **Online** row to the START menu's Whetstone window ([START
 menu](start-menu.md)). On brings the game's own net code up, scans
 for the beacon (`sceNetAdhocctlScan`, with an adhocctl handler of the blob's
@@ -174,8 +174,8 @@ hub it's one. Two packets, little endian:
   0), `+24` its equipment: its players-table record's bytes `+0x30` to
   `+0x78`, the weapon and the five armour slots. Every 4 seconds, at once
   when the net comes up, and a half second at most after the name or
-  equipment changes. Nothing is drawn from the equipment yet: it's kept for
-  each peer, after the box's other fields.
+  equipment changes. It's kept for each peer, after the box's other fields,
+  and the nearest ghosts are drawn from it ([Equipment](#equipment)).
 
 Each frame it reads up to 128 packets, so 63 peers' (about 32 a frame at
 most) never back up; anything but a whole state or identity is passed over.
@@ -374,6 +374,144 @@ everyone else's village until they leave it; its Group Training turns the
 game's online flag on, which hands the network back to the game. Seen with
 five instances: a player who went into the school was gone from another's
 village, and back when they left it.
+
+### Equipment
+
+The 12 ghosts nearest the hunter wear their players' own armor and carry
+their weapon, sheathed (`blob/ghost-gear.c`,
+`src/patches/ghost-gear.ts`); the rest stay bare, as the crowd draws them. A
+ghost is bare until its identity, with its equipment, has arrived and every
+piece it wears is loaded, and goes on being bare if the cache has no memory.
+The hair is the default hairstyle in one colour for everyone, since neither
+a hairstyle nor a hair colour is sent. A helmet hides the face's materials it
+covers, or the whole face.
+
+Where the equipment comes from:
+
+- The identity's equipment is kept in `rf_ghost_box.gear`, 72 bytes a peer: the
+  weapon, then the five armor slots, 12 bytes each: present (1), kind, id
+  (u16) and the decorations. The kinds are 0 plate, 1 gauntlets, 2 waist, 3
+  leggings, 4 helmet, 5 a Blademaster's weapon and 6 a Gunner's. A weapon that is
+  present says the identity has come: every hunter has one.
+- A slot that is empty, or whose piece has no model on the disc, is drawn as
+  the bare hunter's clothes: the hairstyle for a missing helmet, and the
+  inner wear for the rest.
+- `rf_ghost_gear`, built when the disc is patched, says which file of DATA.BIN each piece is.
+  Little endian, offsets from the table's start:
+  - word 0: flags, bit 0 set when DATA.BIN is stored through the game's
+    cipher; word 1: the offset of the cipher's 256-byte decode table, or 0;
+  - from byte 8, a sex (male, female), 8 u16 file numbers: the hairstyle a
+    hunter without a helmet has, the face, the skin's textures, and the
+    clothes in place of a missing plate, gauntlets, waist and leggings;
+  - from byte 40, a kind (0 to 6), two words: how many pieces it has, and
+    the offset of their files, four bytes a piece: for armor a u16 pair
+    (male, female), for weapons a u16 and the weapon's type as a byte (the
+    game's own number, 0 great sword to 10 bow);
+  - word at byte 96: the offset of a byte a helmet (by id), which of the face's
+    materials it hides, 4 bits for a man and 4 for a woman;
+  - a file number of `0xFFFF` is a piece with no model on this disc.
+
+How a piece is read and kept:
+
+- The blob reads the file itself: DATA.BIN's table of contents gives the
+  file's first sector and the next file's, the sectors are read with the
+  game's `sceIoLseek` and read calls, through the cipher on a disc that stores
+  DATA.BIN encrypted. It reads one file every 3 frames, since a read holds the
+  frame up, nearest hunter's piece first, at most 8 asked for a frame. A file is 15 sectors at most.
+- A file is a package of a mesh (PMO), a skeleton (AHI) and a 64 × 64
+  texture (TMH). What's kept: each bone's rest place and the joint it follows,
+  the PMO as the file stores it, and the first texture with its palette.
+  There are 96 entries at most and 32 bones a piece.
+
+How it's drawn:
+
+- A piece is drawn with its own display lists, which the PMO already holds
+  with their vertices: the frame's list calls them, as the game draws its own
+  meshes, each skinned by the GE with a bone matrix a palette entry. A bone's
+  matrix is the mesh's scale, the bone's rest place taken away, and the pose
+  of the hunter's joint it follows: the joints are the ones the templates'
+  copies use, so an equipped ghost moves as a bare one does, from the same pose.
+- The game's own joint maps say which of the hunter's 21 joints each bone
+  follows, by the piece's kind (a bone off the map follows the nearest above
+  it that is on it, or the root): plate 10 entries, gauntlets 10, waist 7,
+  leggings all 21, helmet 4 and face 2.
+- The face is a piece of its own under a helmet, but its materials the
+  helmet hides are left out (the mask above). A hairstyle's hair is grey in its
+  texture, so it's drawn with the material colours set to one hair colour.
+- The equipped copies are drawn after the bare ones, farthest first, with back
+  faces culled and an alpha test that leaves out a texture's clear texels
+  (the meshes set their own vertex type and front face). The see-through blend
+  and the alpha 0x80 are kept, so an equipped ghost is as see-through as a
+  bare one. The game's own alpha test is put back after.
+
+Memory:
+
+- The blob's own room isn't used: the cache asks the system for a block
+  (`sceKernelAllocPartitionMemory`, the user partition). It tries the biggest
+  size that leaves 192 KB (`HEADROOM`, 0x30000) free for the game, from 1.5 MB
+  (`MOST`) down in 64 KB steps to 64 KB (`LEAST`), and keeps the first that
+  fits. With none it tries again after 600 frames, and until then every ghost
+  is bare. No `MEMSIZE` change is used.
+- Measured on EU headless in the village with Online on: about 974 KB of the
+  user partition is free, in one block (about 1.12 MB with Online off: the
+  net's pool takes 128 KB). The blob's unused room is already part of
+  that, since the EBOOT's `p_memsz` grows only by the blob's image. The cache got
+  704 KB.
+- A piece is about 16 KB, its mesh and one 64 × 64 texture. A whole armor set that
+  no one else wears took about 100 KB. A piece two hunters share is held once.
+  With 14 hunters in 14 different sets, 8 were drawn equipped and the rest
+  bare; 7 with a different weapon each as well.
+- The memory goes back to the game after 90 frames with no ghosts here
+  (`IDLE`), when a quest loads, and when the net is handed to the Gathering
+  Hall. It's kept between the village's places (the House and back).
+
+When the cache is full, a piece is given up (`evict`) for one a nearer hunter
+wants: the pieces of the farthest hunter go first, then the one unused the
+longest, and the rest of the cache moves down over the gap. A nearer hunter's
+pieces are never given up for a farther one's. A file the crowd can't draw (it
+isn't a PMO of the shape drawn, or won't load) is kept as nothing, so it isn't read
+again, and a ghost with that piece is drawn without it.
+
+The frame's budgets: an equipped copy counts its vertex indices against
+`INDEX_BUDGET` (110,000 a frame, shared with the bare copies), and the list
+words it takes against the room left in the GE list after the bare copies
+and the state around them. A ghost that doesn't fit is drawn bare, as before.
+
+For a debugger, `rf_ghost_box` has `worn` at `+0x1ECC`, the copies drawn in
+their equipment last frame; then the cache's counts, each a u32: `bytes`
+(the block's size, 0 without one), `used`, `entries`, `loads`, `evictions` and
+`failed` (tries for memory that got none); then `cache_cap`, which a debugger
+writes: the most bytes the cache may take, and 1 for none, to act as if
+there were no memory.
+
+**Weapons.** A weapon is one more piece of the set, cached like the armor
+(`weapon/weNNN.pac`, 22 KB at most). It's drawn sheathed, as the town's own
+hunters carry theirs:
+
+- A weapon's skeleton has a root for each part the game carries apart: the
+  weapon, then a shield, the second blade or a bow's quiver. Each root rides
+  one of the hunter's joints at a fixed place, by the weapon's type
+  (`attach` in `blob/ghost-gear.c`): the chest (joint 10) for most, the waist
+  (9) for dual blades and a sword and shield's sword, the right forearm (17)
+  for a shield, the hips (2) for a quiver. Most are drawn at 0.8 of their
+  size, a lance at 0.9.
+- The places were read off the town's own hunters on the EU disc: a hidden
+  template hunter given each type in turn, its weapon's bone matrices taken
+  from the frame's GE list and set against its joints. Three models of a
+  type gave the same place, standing and running (to 0.003), except a sword
+  and shield's sword, which follows the waist's turn but swings by a few
+  units; the table has the middle of its swing.
+- The game folds some types away: it scales a bone, and what hangs from it,
+  about the bone's own place (`folds`): a great sword's and long sword's
+  bone 2 to 0.73 along z, a lance's bone 2 to 0.45, a gunlance's bone 2
+  turned over (y and z negated), a light bowgun's bone 3 by (1, 0.4, 2.2)
+  and a heavy bowgun's by (-0.5, 1, 3). These are `weapon-pose.ts`'s
+  sheathed poses in `mhfu-extract`.
+- In town the game leaves out the last two vertex groups of a long sword's
+  and a bowgun's first mesh (`hidden`).
+- A weapon whose skeleton has a turned or scaled bone at rest (57 of the
+  1,502 weapons, mostly heavy bowguns and hammers) isn't drawn: the hunter
+  is drawn in their armor without it.
 
 ## Online Gathering Hall
 
