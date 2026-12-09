@@ -71,7 +71,7 @@ gives back the Guild Points, not the deposit. A secret perk shows as a
 locked seal with a question mark, its name and effect hidden until its
 conditions are met.
 
-The tree holds 272 perks, 284 with the Hunter's Pact. Perks change how a hunt goes rather than add to
+The tree holds 287 perks past the Guild Hall, 299 with the Hunter's Pact, two of them [uncharted](guild-perks-uncharted.md). Perks change how a hunt goes rather than add to
 a stat:
 
 - The Bestiary (north): five field guides up a spine, in the order the

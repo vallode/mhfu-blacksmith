@@ -222,8 +222,21 @@ enum {
 };
 static int mithridatism_perk(u32 p);
 static s32 stun_perk(u32 p); /* blob/perks-stun.c */
+/* An uncharted perk's bit in uncharted_found and uncharted_perks, or -1 for the rest. */
+static s32 uncharted_perk(u32 p) {
+  return p >= UNCHARTED_FIRST && p < UNCHARTED_FIRST + UNCHARTED_PERKS ? (s32)(p - UNCHARTED_FIRST) : -1;
+}
+/* An uncharted perk the cursor hasn't found yet: not drawn, and nothing goes to it. The design
+ * board's disc shows them all, as it shows every region clear. */
+static int board_disc(void);
+static int uncharted(u32 p) {
+  const s32 u = uncharted_perk(p);
+  return u >= 0 && !((data->uncharted_found >> u) & 1) && !board_disc();
+}
 static int owned(u32 p) {
   if (at_ease(p)) return data->at_ease;
+  const s32 u = uncharted_perk(p);
+  if (u >= 0) return (data->uncharted_perks >> u) & 1;
   if (victory_spoils(p)) return data->victory_spoils;
   if (mithridatism_perk(p)) return data->mithridatism;
   const s32 s = stun_perk(p);
@@ -243,6 +256,12 @@ static void set_owned(u32 p, int on) {
   }
   if (victory_spoils(p)) {
     data->victory_spoils = (u8)on;
+    return;
+  }
+  const s32 u = uncharted_perk(p);
+  if (u >= 0) {
+    if (on) data->uncharted_perks |= (u8)(1u << u);
+    else data->uncharted_perks &= (u8)~(1u << u);
     return;
   }
   if (mithridatism_perk(p)) {
@@ -392,7 +411,7 @@ static u8 fog[REGIONS];
 static u8 reveal_wait; /* frames until the next region's fog lifts */
 static int fogged(u32 r) { return r != NO_REGION && fog[r] == FOG; }
 /* Whether the chart shows perk `p`. */
-static int shown(u32 p) { return pact_shown(p) && !fogged(perk_region[p]); }
+static int shown(u32 p) { return pact_shown(p) && !fogged(perk_region[p]) && !uncharted(p); }
 static u32 owned_count(void) {
   u32 n = 0;
   for (u32 p = 1; p < PERKS; p++) n += owned(p);
@@ -983,6 +1002,7 @@ static void fog_grow(u32 r, s32 x0, s32 y0, s32 x1, s32 y1) {
 static u32 nearest_perk(s32 x, s32 y, u32 *dist) {
   u32 best = 0, best_d = 0xffffffff;
   for (u32 q = 0; q < PERKS; q++) {
+    if (uncharted_perk(q) >= 0) continue; /* alone at sea: no land or marks are its */
     const s32 dx = perks[q].x - x, dy = perks[q].y - y;
     const u32 d = (u32)(dx * dx + dy * dy);
     if (d < best_d) best = q, best_d = d;
@@ -994,7 +1014,10 @@ static void fog_assign(void) {
   if (fog_ready) return;
   fog_ready = 1;
   for (u32 r = 0; r < REGIONS; r++) fog_box[r][0] = fog_box[r][1] = 32767, fog_box[r][2] = fog_box[r][3] = -32768;
-  for (u32 q = 0; q < PERKS; q++) fog_grow(perk_region[q], perks[q].x - 16, perks[q].y - 16, perks[q].x + 16, perks[q].y + 16);
+  for (u32 q = 0; q < PERKS; q++) {
+    if (uncharted_perk(q) >= 0) continue; /* alone at sea: no region's fog covers it */
+    fog_grow(perk_region[q], perks[q].x - 16, perks[q].y - 16, perks[q].x + 16, perks[q].y + 16);
+  }
   for (u32 k = 0; k < BLOBS; k++) {
     u32 d;
     const u32 r = perk_region[nearest_perk(blobs[k].x, blobs[k].y, &d)];
@@ -1158,7 +1181,7 @@ static void dots(u8 *hud, s32 x0, s32 y0, s32 s0, s32 x1, s32 y1, s32 s1, s32 st
 }
 static void route(u8 *hud, u32 p) {
   const u32 f = (u32)perks[p].from;
-  if (perk_region[p] != perk_region[f]) return;
+  if (perk_region[p] != perk_region[f] || uncharted_perk(p) >= 0) return; /* alone at sea */
   const int both = owned(p) && owned(f), open = open_to_buy(p);
   dots(hud, px(f), py(f), seal_drawn(f), px(p), py(p), seal_drawn(p), 0,
        both ? 0xb8 : open ? 0x3e : 0x64,
@@ -1385,6 +1408,37 @@ static u16 under_cursor(s32 reach) {
   }
   return best;
 }
+/*
+ * The uncharted perks: out at sea, drawn and chosen only once found, by the stick moving the
+ * cursor over one (within half its seal across, on the chart, of the line the cursor took this
+ * frame, so a fast cursor zoomed out doesn't skip it). The D-pad, the island list and the glide
+ * onto a perk never find one. Found, it's kept in the save, chosen, with a page turn's sound; then
+ * it's bought like any other perk (its `from`, the Guild Hall, is always owned). It's in no
+ * island: the D-pad and the island list keep it out of the Guild Hall's.
+ */
+static int over(s32 px, s32 py, s32 ax, s32 ay, s32 bx, s32 by, s32 r) {
+  /* Out of the line's box, grown by r: too far (and keeps the products below small). */
+  if (px < (ax < bx ? ax : bx) - r || px > (ax > bx ? ax : bx) + r) return 0;
+  if (py < (ay < by ? ay : by) - r || py > (ay > by ? ay : by) + r) return 0;
+  const s32 dx = bx - ax, dy = by - ay, ex = px - ax, ey = py - ay;
+  const s32 len = dx * dx + dy * dy, t = ex * dx + ey * dy, e = ex * ex + ey * ey;
+  if (t <= 0 || !len) return e <= r * r;
+  if (t >= len) return (px - bx) * (px - bx) + (py - by) * (py - by) <= r * r;
+  return e * len - t * t <= r * r * len; /* its distance from the line, squared, times len */
+}
+#define SOUND_FOUND 0x11 /* the START menu's page turn (menu.c), not a purchase's */
+static int discover(s32 x0, s32 y0) {
+  for (u32 k = 0; k < UNCHARTED_PERKS; k++) {
+    const u32 p = UNCHARTED_FIRST + k;
+    if (!uncharted(p)) continue;
+    if (!over(perks[p].x, perks[p].y, x0 >> SUB, y0 >> SUB, cur_x >> SUB, cur_y >> SUB, seal_size(p) / 2)) continue;
+    data->uncharted_found |= (u8)(1u << k);
+    cursor = (u16)p;
+    sound(SOUND_FOUND);
+    return 1;
+  }
+  return 0;
+}
 /* A frame of the stick, or of the cursor gliding to its perk once it's let go. */
 static void steer(void) {
   const s32 ax = stick_axis(stick_x), ay = stick_axis(stick_y);
@@ -1396,12 +1450,14 @@ static void steer(void) {
   if (ax || ay) {
     /* Finer near the middle: half linear, half squared, in 1/256 screen pixels, then chart. */
     const s32 ux = ax + ax * (ax < 0 ? -ax : ax) / STICK_RANGE, uy = ay + ay * (ay < 0 ? -ay : ay) / STICK_RANGE;
+    const s32 x0 = cur_x, y0 = cur_y;
     cur_x += ux * (STICK_SPEED << SUB) / (2 * STICK_RANGE) * 256 / chart_zoom;
     cur_y += uy * (STICK_SPEED << SUB) / (2 * STICK_RANGE) * 256 / chart_zoom;
     if (cur_x < lo_x << SUB) cur_x = lo_x << SUB;
     if (cur_x > hi_x << SUB) cur_x = hi_x << SUB;
     if (cur_y < lo_y << SUB) cur_y = lo_y << SUB;
     if (cur_y > hi_y << SUB) cur_y = hi_y << SUB;
+    if (discover(x0, y0)) return;
     /* The chosen perk holds a little past its edge, so the panel doesn't flicker on it. */
     if (cursor == NONE || under_cursor(PICK + 3) != cursor) cursor = under_cursor(PICK);
     return;
@@ -1611,7 +1667,7 @@ static void island_list(u8 *hud) {
     if (!region_shown(r)) continue;
     u32 have = 0, all = 0;
     for (u32 q = 0; q < PERKS; q++) {
-      if (perk_region[q] != r || !shown(q) || q == ROOT) continue;
+      if (perk_region[q] != r || !shown(q) || q == ROOT || uncharted_perk(q) >= 0) continue;
       all++;
       have += owned(q) ? 1 : 0;
     }
@@ -1881,14 +1937,16 @@ static void move(u32 p) {
   for (int pass = cursor == NONE; pass < 2 && best < 0; pass++) {
     for (u32 q = 0; q < PERKS; q++) {
       if (q == cursor || !shown(q)) continue;
-      if (cursor != NONE && (perk_region[q] == perk_region[cursor]) == pass) continue;
+      /* An uncharted perk is in no island: never the cursor's region, nor linked to it. */
+      const int lone = uncharted_perk(q) >= 0 || (cursor != NONE && uncharted_perk(cursor) >= 0);
+      if (cursor != NONE && (perk_region[q] == perk_region[cursor] && !lone) == pass) continue;
       const s32 ax = perks[q].x - ox, ay = perks[q].y - oy;
       const s32 along = ax * dx + ay * dy;
       if (along <= 0) continue;
       const s32 across = dx ? (ay < 0 ? -ay : ay) : (ax < 0 ? -ax : ax);
       if (across > along * 2) continue;
       s32 c = along + across * 2;
-      if (cursor != NONE && (perks[q].from == (s16)cursor || perks[cursor].from == (s16)q)) c /= 2; /* along a route first */
+      if (cursor != NONE && !lone && (perks[q].from == (s16)cursor || perks[cursor].from == (s16)q)) c /= 2; /* along a route first */
       if (best < 0 || c < best_cost) best = (s32)q, best_cost = c;
     }
   }

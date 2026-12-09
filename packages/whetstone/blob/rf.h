@@ -188,6 +188,10 @@ struct rf_save_data {
   /* Linked to Discord (link.c): the hunter's ID and key the ad hoc server gave, zero when not */
   u8 discord_id[16];
   u8 discord_key[16];
+  /* Uncharted perks (perks.c): a bit each, by its place past UNCHARTED_FIRST in the chart, once
+   * the cursor has found it out at sea, and once it's owned (not in `perks`) */
+  u8 uncharted_found;
+  u8 uncharted_perks;
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /*
