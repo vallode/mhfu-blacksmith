@@ -20,6 +20,7 @@ import { MONSTER_CHUNK_SIZE } from "mhfu-extract/src/monsters/hitzones.js";
 import { CALM_SMALLS_OBJECTS } from "../blob/calm-smalls-object.js";
 import { decodeObjects } from "../blob/link.js";
 import type { LoadedOverlay } from "../game/load.js";
+import type { LoaderPlan } from "../loader-plan.js";
 import type { WhetstoneSettings } from "../settings.js";
 import type { HookCall } from "./game-hooks.js";
 import { findUnique, jalsTo } from "./mips.js";
@@ -155,3 +156,19 @@ export function calmChoiceTable(
 }
 
 export const calmSmallsObjects = () => decodeObjects(CALM_SMALLS_OBJECTS);
+
+/** Small monsters near a large one, without what Aggression and Liver of Legend! added. */
+export function prepareCalmSmalls(plan: LoaderPlan, calmChoices: Buffer | null, cephalos: boolean) {
+  if (!calmChoices && !cephalos) return;
+  const found =
+    typeof plan.sites === "string" ? plan.sites : findCalmSites(plan.context.game.gameTask);
+  if (typeof found === "string") {
+    plan.boosts.calmWhy = found;
+    return;
+  }
+  plan.objects.push(...calmSmallsObjects());
+  const linked = linkCalmSmalls(found, calmChoices, cephalos);
+  Object.assign(plan.externs, linked.externs);
+  Object.assign(plan.data, linked.data);
+  plan.calmSites = { calls: linked.calls, externs: linked.externs };
+}

@@ -1,0 +1,148 @@
+/**
+ * What `applyMods` (`src/mods.ts`) gathers for the code loader, and the
+ * helpers its steps share. A mod that isn't a `LoaderFeature` has a
+ * `prepare…` step in its own patch file, which reads and fills the plan;
+ * `prepareLoader` in `src/mods.ts` runs them in link order.
+ */
+import type { Edits } from "./edits.js";
+import type { GameData } from "./game/load.js";
+import type { BlobObject, LoaderFeature, LoaderPart, ModSettings, ModsOptions } from "./mods.js";
+import type { CalmSites } from "./patches/calm-smalls.js";
+import type { HookSites, MenuSites, PadSites } from "./patches/game-hooks.js";
+import type { PauseSites } from "./patches/photo.js";
+import type { Perks } from "./patches/perks.js";
+import type { hudSizesSet, RatioSites } from "./patches/ratio.js";
+import type { RewardColors } from "./patches/reward-colors.js";
+import type { TargetCamera } from "./patches/target-camera.js";
+import { notApplied, type Report } from "./report.js";
+
+/** What a mod with no blob code is given. */
+export interface StaticContext {
+  game: GameData;
+  edits: Edits;
+  settings: ModSettings;
+  options: ModsOptions;
+}
+
+/**
+ * The monster boosts' outcome: whether Aggression's shorter pauses and calm
+ * small monsters went in with the blob (null), or why not; why Aggression's
+ * quicker recoveries didn't where its pauses did.
+ */
+export interface MonsterBoosts {
+  pausesWhy: string | null;
+  tailsWhy: string | null;
+  calmWhy: string | null;
+}
+
+/**
+ * What `prepareLoader` found for the code loader: what's linked, the game's
+ * sites, and each mod's part. `installLoader`, `reportLoader` and
+ * `patchCamera` read it.
+ */
+export interface LoaderPlan {
+  context: StaticContext;
+  /** For what a mod has to say before the loader's report. */
+  reports: Report[];
+  /** What's linked in every loader, the runtime first. */
+  objects: BlobObject[];
+  /**
+   * The features that are off but go in so the START menu can turn them on,
+   * and the menu itself: left out if the loader doesn't fit with them.
+   */
+  optional: BlobObject[];
+  externs: Record<string, number>;
+  data: Record<string, Buffer>;
+  /** The tables that are left out with `optional`. */
+  optionalData: Set<string>;
+  /** The game hooks' sites, found once, or why not. */
+  sites: HookSites | string;
+  /** The pad hook's sites at least: Poogie and key quests don't wait on the HUD and reward code matching. */
+  hookSites: HookSites | PadSites | string;
+  pause: PauseSites | string;
+  isOn(feature: LoaderFeature): boolean;
+  prepared: Set<LoaderFeature>;
+  standaloneParts: Map<LoaderFeature, LoaderPart>;
+  fixedParts: Map<LoaderFeature, LoaderPart>;
+  onlineParts: Map<LoaderFeature, LoaderPart>;
+  menuParts: Map<LoaderFeature, LoaderPart>;
+  /** A randomizer's own features' parts, and the pact's. */
+  parts: LoaderPart[];
+  pactPart: LoaderPart | undefined;
+  /** Whether the camera's code is linked. */
+  camera: boolean;
+  cameraWanted: boolean;
+  cameraFound: Record<string, number> | string | null;
+  /** The HUD's shape on another screen ratio: hooks and blob code that go with the camera's. */
+  ratio: RatioSites | null;
+  ratioWhy: string | null;
+  ratioWanted: boolean;
+  hudSizes: ReturnType<typeof hudSizesSet>;
+  elites: boolean;
+  aggressionIdle: boolean;
+  calmSites: CalmSites | null;
+  boosts: MonsterBoosts;
+  /** Both START menus' calls, once Whetstone's entry there was found. */
+  menus: MenuSites[] | null;
+  rewardColors: RewardColors | null;
+  perks: Perks | null;
+  targetCamera: TargetCamera | null;
+  targetOn: boolean;
+}
+
+/** A feature's part, or why it can't go in. */
+export function prepareFeature(
+  plan: LoaderPlan,
+  feature: LoaderFeature,
+  menus: readonly MenuSites[] = [],
+): LoaderPart | string {
+  const { game, edits, settings, options } = plan.context;
+  return feature.prepare({
+    game,
+    edits,
+    settings,
+    sites: plan.sites,
+    hookSites: plan.hookSites,
+    pause: plan.pause,
+    menus,
+    box: plan.externs.rf_box ?? 0,
+    reports: plan.reports,
+    options,
+    endlessTest: options.endlessTest ?? false,
+    overrunTest: options.overrunTest ?? false,
+  });
+}
+
+/** Adds a prepared part to what's linked, its objects to `to`. */
+export function linkPart(
+  plan: LoaderPlan,
+  feature: LoaderFeature,
+  part: LoaderPart,
+  to: BlobObject[],
+): LoaderPart {
+  plan.prepared.add(feature);
+  to.push(...part.objects);
+  Object.assign(plan.externs, part.externs);
+  Object.assign(plan.data, part.data);
+  if (to === plan.optional) for (const name in part.data) plan.optionalData.add(name);
+  return part;
+}
+
+/**
+ * Finds a feature that's on or can be turned on in game, and adds its part
+ * to what's linked, its objects to `to`, or reports why not if it's on.
+ */
+export function addFeature(
+  plan: LoaderPlan,
+  feature: LoaderFeature,
+  to: BlobObject[],
+  menus: readonly MenuSites[] = [],
+): LoaderPart | null {
+  if (!plan.isOn(feature) && !feature.inGame) return null;
+  const part = prepareFeature(plan, feature, menus);
+  if (typeof part === "string") {
+    if (plan.isOn(feature)) plan.reports.push(notApplied(feature.title, part));
+    return null;
+  }
+  return linkPart(plan, feature, part, to);
+}

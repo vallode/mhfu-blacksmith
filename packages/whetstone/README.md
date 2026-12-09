@@ -59,7 +59,8 @@ that need something of each other's (the camera, screen ratio and target
 camera; elites, Aggression's pauses and calm small monsters; online play;
 reward screen categories, the START menu entry and the Guild perks) are
 each have a step of their own in `prepareLoader` (`prepareCameraCode`,
-`prepareElites` and the like), which share a `LoaderPlan`. A Whetstone settings string is "WS" plus base64url JSON of the
+`prepareElites` and the like), each in its mod's patch file; they share a
+`LoaderPlan` (`src/loader-plan.ts`). A Whetstone settings string is "WS" plus base64url JSON of the
 version (`WHETSTONE_VERSION`, `src/version.ts`) and every option that
 isn't its default.
 

@@ -36,6 +36,7 @@
  */
 import { AGGRESSION_OBJECTS } from "../blob/aggression-object.js";
 import { decodeObjects } from "../blob/link.js";
+import type { LoaderPlan } from "../loader-plan.js";
 import { MONSTERS_OBJECTS } from "../blob/monsters-object.js";
 import type { WhetstoneSettings } from "../settings.js";
 import { MOTION_TAILS } from "./monster-motions.js";
@@ -159,3 +160,32 @@ export const aggressionObjects = () => [
   ...decodeObjects(AGGRESSION_OBJECTS),
   ...decodeObjects(MONSTERS_OBJECTS),
 ];
+
+/**
+ * Aggression's shorter pauses: the shared monster boosts, on the same
+ * monster list. Returns whether its quicker recoveries need the motion
+ * tails' table.
+ */
+export function prepareAggressionPauses(
+  plan: LoaderPlan,
+  base: Record<string, number> | string | null,
+): boolean {
+  const { game, settings } = plan.context;
+  const aggression = settings["monsterAi.aggression"];
+  if (aggression === "off") return false;
+  const { ovl } = game.gameTask;
+  const found =
+    typeof plan.sites === "string" ? plan.sites : (idleCapProblem(ovl.reader.buf) ?? base!);
+  if (typeof found === "string") {
+    plan.boosts.pausesWhy = found;
+    return false;
+  }
+  plan.objects.push(...aggressionObjects());
+  Object.assign(plan.externs, {
+    ...found,
+    ...aggressionExterns(aggression),
+  });
+  plan.aggressionIdle = true;
+  plan.boosts.tailsWhy = tailSpeedProblem(ovl.reader.buf);
+  return plan.boosts.tailsWhy === null;
+}

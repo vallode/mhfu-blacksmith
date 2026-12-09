@@ -29,7 +29,8 @@
 import type { OvlFile } from "mhfu-extract/src/container/ovl.js";
 import { decodeObjects } from "../blob/link.js";
 import { REWARD_COLORS_OBJECTS } from "../blob/reward-colors-object.js";
-import type { Report } from "../report.js";
+import type { LoaderPlan } from "../loader-plan.js";
+import { notApplied, type Report } from "../report.js";
 import type { HookSites, LoaderCall } from "./game-hooks.js";
 import { FILL_SIGNATURE, WINDOW_SIGNATURE } from "./hud-text.js";
 import {
@@ -278,3 +279,17 @@ export const rewardColorsReport = (): Report => ({
   lines: [],
   summary: "Reward screen categories: on",
 });
+
+/** Reward screen categories: baked into every disc whose EBOOT matches. */
+export function prepareRewardScreen(plan: LoaderPlan) {
+  const { game } = plan.context;
+  if (typeof plan.sites === "string") return;
+  const found = prepareRewardColors(game.eboot!, plan.sites, game.gameTask.ovl);
+  if (typeof found === "string") {
+    plan.reports.push(notApplied("Reward screen categories", found));
+    return;
+  }
+  plan.objects.push(...rewardColorsObjects());
+  Object.assign(plan.externs, found.externs);
+  plan.rewardColors = found;
+}

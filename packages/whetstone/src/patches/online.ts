@@ -17,7 +17,11 @@
  * Online is kept only when both go in with the START menu entry (the row
  * that turns ghosts on); otherwise the disc is offline, as every other is.
  */
-import type { Report } from "../report.js";
+import { linkPart, prepareFeature, type LoaderPlan } from "../loader-plan.js";
+import type { LoaderPart } from "../mods.js";
+import { notApplied, type Report } from "../report.js";
+import { hallMarks } from "./hall-marks.js";
+import { villageGhosts } from "./village-ghosts.js";
 
 /** "WHST" and a version: a disc of one version only meets discs of the same version. */
 export const WHETSTONE_PRODUCT = "WHST00001";
@@ -31,4 +35,22 @@ export function onlineReport(): Report {
     lines: [],
     summary: "Online play: Whetstone's server only",
   };
+}
+
+/**
+ * Online play (`src/patches/online.ts`), on every disc: both parts or
+ * neither, and only with the START menu entry (`optional`), whose row turns
+ * the village's on.
+ */
+export function prepareOnlinePlay(plan: LoaderPlan) {
+  if (!plan.context.settings["online.play"]) return;
+  const both = [villageGhosts, hallMarks].map((f) => [f, prepareFeature(plan, f)] as const);
+  const failed = both.find(([, part]) => typeof part === "string");
+  if (failed) {
+    plan.reports.push(notApplied("Online play", `${failed[0].title}: ${failed[1]}`));
+    return;
+  }
+  for (const [f, part] of both) {
+    plan.onlineParts.set(f, linkPart(plan, f, part as LoaderPart, plan.optional));
+  }
 }
