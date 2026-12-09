@@ -16,7 +16,7 @@ import {
 } from "../src/discord.js";
 import { call, context, interaction } from "./helpers.js";
 
-function modalSubmit(fields: Record<string, string>): Interaction {
+function modalSubmit(fields: Record<string, string>, area?: string): Interaction {
   return {
     id: "2",
     application_id: "app",
@@ -25,10 +25,20 @@ function modalSubmit(fields: Record<string, string>): Interaction {
     guild_id: "100",
     data: {
       custom_id: BUG_MODAL_ID,
-      components: Object.entries(fields).map(([custom_id, value]) => ({
-        type: ComponentType.ActionRow,
-        components: [{ type: ComponentType.TextInput, custom_id, value }],
-      })),
+      components: [
+        ...(area
+          ? [
+              {
+                type: ComponentType.Label,
+                component: { type: ComponentType.StringSelect, custom_id: "area", values: [area] },
+              },
+            ]
+          : []),
+        ...Object.entries(fields).map(([custom_id, value]) => ({
+          type: ComponentType.ActionRow,
+          components: [{ type: ComponentType.TextInput, custom_id, value }],
+        })),
+      ],
     },
     member: { user: { id: "42", username: "hunter" } },
   };
@@ -112,9 +122,11 @@ describe("/bug", () => {
     const res = await call(interaction(InteractionType.ApplicationCommand, BUG_COMMAND));
     assert.equal(res.type, ResponseType.Modal);
     assert.equal(res.data.custom_id, BUG_MODAL_ID);
-    assert.equal(res.data.components.length, 3);
-    const ids = res.data.components.map((row) => row.components[0]?.custom_id);
-    assert.deepEqual(ids, ["summary", "details", "build"]);
+    assert.equal(res.data.components.length, 4);
+    const ids = res.data.components.map((row) =>
+      "component" in row ? row.component.custom_id : row.components[0]?.custom_id,
+    );
+    assert.deepEqual(ids, ["area", "summary", "details", "build"]);
   });
 
   it("tells the user when bug reporting is not configured", async () => {
@@ -224,6 +236,50 @@ describe("/bug", () => {
     assert.ok(forumPost);
     const body = forumPost.body as { applied_tags?: string[] };
     assert.deepEqual(body.applied_tags, ["tag_open"]);
+  });
+
+  it("tags the post by the area the reporter chose", async () => {
+    const stub = stubFetch({
+      channelType: 15,
+      channelFlags: 1 << 4,
+      availableTags: [
+        { id: "tag_site", name: "Website" },
+        { id: "tag_whet", name: "Whetstone" },
+      ],
+    });
+    const ctx = context();
+    await call(
+      modalSubmit({ summary: "Broken filter", details: "Filter breaks." }, "website"),
+      { DISCORD_BOT_TOKEN: "bot_tok", BUG_REPORT_CHANNEL_ID: "999" },
+      { fetcher: stub.fetcher },
+      ctx,
+    );
+    await ctx.done();
+    const post = stub.calls.find((c) => c.url.endsWith("/channels/999/threads"));
+    assert.ok(post);
+    assert.deepEqual((post.body as { applied_tags?: string[] }).applied_tags, ["tag_site"]);
+  });
+
+  it("does not tag a Whetstone report Website when other tags fit better", async () => {
+    const stub = stubFetch({
+      channelType: 15,
+      channelFlags: 1 << 4,
+      availableTags: [
+        { id: "tag_site", name: "Website" },
+        { id: "tag_whet", name: "Whetstone" },
+      ],
+    });
+    const ctx = context();
+    await call(
+      modalSubmit({ summary: "Crash", details: "Crashes." }),
+      { DISCORD_BOT_TOKEN: "bot_tok", BUG_REPORT_CHANNEL_ID: "999" },
+      { fetcher: stub.fetcher },
+      ctx,
+    );
+    await ctx.done();
+    const post = stub.calls.find((c) => c.url.endsWith("/channels/999/threads"));
+    assert.ok(post);
+    assert.deepEqual((post.body as { applied_tags?: string[] }).applied_tags, ["tag_whet"]);
   });
 
   it("surfaces Discord error details when forum post fails", async () => {
