@@ -1,22 +1,23 @@
 #!/usr/bin/env node
 // Checks that this checkout makes the same discs as another commit, byte for
-// byte, for refactors of Whetstone and randomfu. Both make the discs of
-// packages/randomfu/scripts/disc-hashes.ts (each mod alone, everything on and
-// off, randomfu's presets on two seeds) from your own disc images, and the
-// hashes are compared. No disc is written; it takes a few minutes. It also
-// fails if one of this checkout's discs with the defaults leaves something
-// out, or any of its discs has something that didn't fit or, from a
-// FUComplete disc, changes a word FUComplete's loader rewrites.
+// byte, for refactors of Whetstone. Both make the disc players get, Whetstone's
+// defaults, from each of your own disc images, and the hashes are compared;
+// --all makes every disc of packages/randomfu/scripts/disc-hashes.ts instead
+// (each mod alone, everything on and off, randomfu's presets on two seeds). No
+// disc is written. It also fails if one of this checkout's discs with the
+// defaults leaves something out, or any of its discs has something that didn't
+// fit or, from a FUComplete disc, changes a word FUComplete's loader rewrites.
 //
 // A change meant to alter discs can't pass that comparison: --fit makes only
-// the discs with the defaults and with everything on, in this checkout alone,
-// and checks that each is made, with nothing left out.
+// the discs with the defaults (and with --all, with everything on), in this
+// checkout alone, and checks that each is made, with nothing left out.
 //
 //   pnpm check:discs                     against the commit this branch left origin/main at
 //   pnpm check:discs --against <ref>     against another commit
 //   pnpm check:discs --only <text>       only the discs with <text> in their name
 //   pnpm check:discs <disc.iso>...       these discs
 //   pnpm check:discs --fit               only that everything still fits
+//   pnpm check:discs --all               every setting's discs, and randomfu's, not only the defaults
 //
 // Uncommitted changes count. Without discs named, MHFU_DISCS is a folder of
 // them, or else the folder the unpacked disc came from is (pnpm link:cache).
@@ -49,6 +50,7 @@ const { values, positionals } = parseArgs({
   options: {
     against: { type: "string" },
     fit: { type: "boolean", default: false },
+    all: { type: "boolean", default: false },
     only: { type: "string", default: "" },
   },
 });
@@ -87,6 +89,7 @@ async function hashDiscs(checkout, disc) {
   const cwd = path.join(checkout, "packages/randomfu");
   const args = ["--import", "tsx", "scripts/disc-hashes.ts", disc, "--only", values.only];
   if (values.fit) args.push("--fit");
+  if (values.all) args.push("--all");
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, args, { cwd, stdio: ["ignore", "pipe", "inherit"] });
     running.add(child);
@@ -183,6 +186,7 @@ const cacheFile = (disc) => {
     commit,
     readFileSync(path.join(root, SCRIPT), "utf8"),
     values.only,
+    values.all,
     disc,
     size,
     mtimeMs,

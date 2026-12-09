@@ -81,8 +81,11 @@ CI has no disc images, so changes to Whetstone or randomfu are also checked
 against the local ones. Pick by what the change should do to the discs:
 
 - A refactor, which must change none: `pnpm check:discs` requires the same
-  discs as main (several minutes, so in the background; `--only <text>`
-  narrows it).
+  discs as main. It makes only what players get, Whetstone's defaults on each
+  disc: Whetstone ships everything on and its settings can't be changed yet,
+  and randomfu isn't being worked on. `--all` adds every setting's discs and
+  randomfu's (several minutes, so in the background; `--only <text>` narrows
+  it); run it only when asked.
 - A feature or fix, which changes them: `pnpm check:discs --fit`. Don't run
   the full comparison, which can only report the differences you meant.
 

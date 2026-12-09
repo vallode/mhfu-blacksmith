@@ -1,6 +1,8 @@
 /**
  * Hashes the discs (and logs) a fixed set of settings make from one disc
- * image, as JSON on stdout. `scripts/check-discs.mjs` runs it in two
+ * image, as JSON on stdout: Whetstone's defaults, the disc players get, or with
+ * `--all` every case below (each mod alone, everything on and off, randomfu's
+ * presets). `scripts/check-discs.mjs` runs it in two
  * checkouts and compares; it may run in an older one, so it imports only the
  * two packages' entry points. Nothing is written.
  *
@@ -9,9 +11,10 @@
  * whatever didn't fit in the blob's room or the cave, or changed a word
  * FUComplete's loader rewrites.
  *
- * `--fit` makes only the discs with the defaults and with everything on.
+ * `--fit` makes only the discs with the defaults and, with `--all`, with
+ * everything on.
  *
- *   tsx scripts/disc-hashes.ts <disc.iso> [--only <text>] [--fit]
+ *   tsx scripts/disc-hashes.ts <disc.iso> [--only <text>] [--fit] [--all]
  */
 import { createHash } from "node:crypto";
 import { parseArgs } from "node:util";
@@ -32,7 +35,7 @@ type Changes = Record<string, OptionValue>;
 type Case = [name: string, run: () => Promise<{ log: string; segments: ImageSegment[] | null }>];
 
 const SECTOR = 2048;
-/** The case whose disc must have everything in it. */
+/** The disc players get, and the one case without `--all`: it must have everything in it. */
 const DEFAULTS = "whetstone: defaults";
 /** How the logs word a feature, or a part of one, that was left out. */
 const LEFT_OUT =
@@ -41,18 +44,22 @@ const LEFT_OUT =
 const NO_ROOM = /the blob is \d+ bytes, and \d+ are free|the loader needs \d+ cave words/;
 /** A FUComplete disc's words that its loader rewrites as the code loads (whetstone's fucomplete.ts). */
 const FUC_CLASH = /FUComplete rewrites words this disc changed/;
-/** The cases `--fit` makes: the defaults, and the fullest discs. */
+/** The cases `--fit` makes: the defaults, and with `--all` the fullest discs. */
 const FIT = /^(whetstone: (defaults$|everything on,)|randomfu: everything on,)/;
 
 const {
-  values: { only, fit },
+  values: { only, fit, all },
   positionals: [iso],
 } = parseArgs({
   allowPositionals: true,
-  options: { only: { type: "string", default: "" }, fit: { type: "boolean", default: false } },
+  options: {
+    only: { type: "string", default: "" },
+    fit: { type: "boolean", default: false },
+    all: { type: "boolean", default: false },
+  },
 });
 if (!iso) {
-  console.error("usage: tsx scripts/disc-hashes.ts <disc.iso> [--only <text>] [--fit]");
+  console.error("usage: tsx scripts/disc-hashes.ts <disc.iso> [--only <text>] [--fit] [--all]");
   process.exit(2);
 }
 const source = new FileSource(iso);
@@ -196,7 +203,7 @@ try {
 
 const out: Record<string, { disc: string; log: string; dropped?: string[] }> = {};
 for (const [name, run] of cases) {
-  if (!name.includes(only) || (fit && !FIT.test(name))) continue;
+  if (!name.includes(only) || (!all && name !== DEFAULTS) || (fit && !FIT.test(name))) continue;
   try {
     const { log, segments } = await run();
     const wrong = name === DEFAULTS ? LEFT_OUT : NO_ROOM;
