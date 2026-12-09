@@ -466,10 +466,14 @@ test("prepareRewardColors finds all externs and calls, and rejects mismatched EB
     rf_reward_cap_prob: CAP_PROB,
   });
   assert.deepEqual(found.calls, {
-    roll: { call: s.rewardWalkAt - 0x2c, target: s.randAt },
-    capBreak: { call: s.rewardWalkAt + 0x11c, target: s.capBreakAt },
-    capPick: { call: s.capBreakAt + 0x1b0, target: s.pickerAt },
-    grid: { call: s.gridAt + 0x248, target: s.iconBatchAt },
+    roll: { call: s.rewardWalkAt - 0x2c, target: s.randAt, site: "rf_reward_roll_site" },
+    capBreak: {
+      call: s.rewardWalkAt + 0x11c,
+      target: s.capBreakAt,
+      site: "rf_reward_cap_break_site",
+    },
+    capPick: { call: s.capBreakAt + 0x1b0, target: s.pickerAt, site: "rf_reward_cap_pick_site" },
+    grid: { call: s.gridAt + 0x248, target: s.iconBatchAt, site: "rf_reward_grid_site" },
   });
 
   // Corrupting a checked grid layout constant rejects cleanly.
