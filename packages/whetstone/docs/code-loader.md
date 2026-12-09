@@ -912,6 +912,31 @@ two words left in the projection update, `jr $ra; lh $v0, 0x80($a0)`, and
 the blob knows its call by that address, since its site number depends on
 whether Send All is on.
 
+**How the calls get their numbers.** A call's site is `FIRST_CALL_SITE`
+plus its place in the list, so the list's order is on the disc. Each
+feature declares its own calls (`LoaderPart.calls`), and a call that blob
+code knows by its number names the extern that gets it (`LoaderCall.site`,
+such as `rf_bestiary_site`). The Guild perks give a group per track
+(`Perks.calls`, `callTrack` in `perks.ts`), each naming the extern of its
+first call (`rf_perks_fortune_site`), which is `NO_SITE` when the track
+isn't in. `numberCalls` (`game-hooks.ts`) numbers the groups in order and
+returns the calls and every site extern. The order is `CALL_ORDER` in
+`mods.ts`: the features of `MENU_FEATURES` and photo mode, the target
+camera's after Send All's, then the perks' tracks, which isn't the link
+order. After them come the screen ratio's (`rf_ratio_pins`), Reward screen
+categories' (whose capture/break pick is the Fortune perks' call when
+they're in), scent's, the small monsters' calm, online play's and last
+the pact's and a randomizer's features'. A feature with calls but no place
+in `CALL_ORDER` is refused (`menuCallGroups` throws), and
+`test/call-sites.test.ts` checks that every one of `MENU_FEATURES` has one.
+
+A group may share a call an earlier one took, rather than hooking it
+twice: the menu features' by address (a later taker's site is left unset,
+as it always was), the pact's and a randomizer's by address and file.
+The groups that go in with the START menu entry are `optional`: a lean
+loader (one that doesn't fit with them) leaves them out, and every site
+they name is `NO_SITE` there.
+
 `menu.c` gives the label "Whetstone" only when a feature has added a
 setting. While the list's cursor is on it and the help bar shows (`+0x5E8`
 bit 2), whose text for the placeholder is empty, the draw prints a
