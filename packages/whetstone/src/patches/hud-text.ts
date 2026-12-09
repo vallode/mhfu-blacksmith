@@ -58,6 +58,18 @@ export const ITEM_ICON_SIGNATURE = [
 export const ITEM_ICON_SIGNATURE_AT = 0x40;
 const ITEM_ICON_PROLOGUE = 0x27bdffb0;
 /**
+ * The sprite routine the item icon draws with, `sprite(hud, x, y, w, h, r,
+ * g, b, [sp] alpha, [sp] sprite)` (EU 0x0882C11C): the HUD sheet's sprite
+ * (the stretched routine's table, `findSpriteExterns`) tinted with r, g, b
+ * and faded by alpha, as vertex colour. Its first call in the item icon, by
+ * its `addiu sp, sp, -0x80` and `lw a1, 0x84(sp)` (the sprite) at `+0x20`;
+ * its table's `lui`/`addiu` at `+0x34`/`+0x40`.
+ */
+const RGBA_SPRITE_PROLOGUE = 0x27bdff80;
+const RGBA_SPRITE_SPRITE = [0x20, 0x8fa50084] as const;
+export const RGBA_SPRITE_TABLE = [0x34, 0x40] as const;
+const ITEM_ICON_CODE = 0x200;
+/**
  * The HUD's equipment icon routine, `equipmentIcon(hud, type, id, x, y, w,
  * h, alpha, dim)` (EU 0x08831338, JP 0x08831460), masked: a piece by its
  * equipment box type and ID, its shape for its slot or weapon class (16x16
@@ -111,7 +123,19 @@ export function findTextExterns(
   if (printCall >>> 26 !== 0x03) return "this EBOOT's window code doesn't match";
   const printer = findPrinter(vanillaEboot, sites);
   if (printer == null) return "this EBOOT's main loop doesn't match";
+  // Optional: who draws with it goes opaque without it.
+  let rgbaSprite: { rf_hud_sprite_rgba?: number } = {};
+  for (let pc = itemIcon; pc < itemIcon + ITEM_ICON_CODE; pc += 4) {
+    if (at(pc) >>> 26 !== 0x03) continue;
+    const target = jumpTarget(at(pc), pc);
+    const inside = target >= segment.vaddr && target + 0x44 <= segment.vaddr + segment.size;
+    if (!inside || at(target) !== RGBA_SPRITE_PROLOGUE) continue;
+    if (at(target + RGBA_SPRITE_SPRITE[0]) !== RGBA_SPRITE_SPRITE[1]) continue;
+    rgbaSprite = { rf_hud_sprite_rgba: target };
+    break;
+  }
   return {
+    ...rgbaSprite,
     rf_printer: printer,
     rf_print: jumpTarget(printCall, window + WINDOW_PRINT_CALL),
     rf_window: window,

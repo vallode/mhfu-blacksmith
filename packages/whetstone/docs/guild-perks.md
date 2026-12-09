@@ -200,6 +200,12 @@ addresses):
   (`src/patches/gather-cue-art.ts`). Without the Vitals track's sprite
   routine the cue is the bare icon; without damage numbers' projection it
   isn't shown, and the build says so.
+- It's see-through (alpha 0xA0), so it doesn't hide a monster behind the
+  hunter. The icon's routine takes an alpha; the hexagon and button are
+  drawn with the sprite routine the item icon uses (EU 0x0882C11C,
+  `sprite(hud, x, y, w, h, r, g, b, [sp] alpha, [sp] sprite)`, on the same
+  sheet as the stretched one), found from the icon
+  (`src/patches/hud-text.ts`). Without it they stay opaque.
 
 The Tactician: Tactician makes Flash Bombs and Sonic Bombs always combine.
 Demolitionist makes barrel bombs hit 1.5 times as hard, as Bombardier does,

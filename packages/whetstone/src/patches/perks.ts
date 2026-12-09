@@ -46,7 +46,7 @@ import type { LoadedOverlay } from "../game/load.js";
 import type { LoaderPlan } from "../loader-plan.js";
 import { notApplied, type Report } from "../report.js";
 import { type CallGroup, callTrack, type HookCall, type HookSites } from "./game-hooks.js";
-import { findTextExterns } from "./hud-text.js";
+import { findTextExterns, RGBA_SPRITE_TABLE } from "./hud-text.js";
 import { findSpriteExterns } from "./monster-hp.js";
 import { prepareAcclimation } from "./perks-acclimation.js";
 import { MITHRIDATISM_OFF, prepareMithridatism } from "./perks-mithridatism.js";
@@ -60,6 +60,7 @@ import {
   maskImmediates,
   word,
   segmentOffset,
+  segmentWords,
 } from "./mips.js";
 import { prepareCarvesRewards } from "./perks-carves-rewards.js";
 import { CHARTS_OFF, prepareCharts } from "./perks-charts.js";
@@ -337,6 +338,16 @@ export function preparePerks(
     rf_show_message: showMessage,
     rf_town_hud: hud,
   };
+  // The gather cue fades its sprites with the item icon's coloured routine, on the stretched one's
+  // sheet; drawn from any other table, the cue's sprite indexes would be wrong.
+  const rgba = text.rf_hud_sprite_rgba;
+  if (rgba !== undefined) {
+    const at = segmentWords(vanillaEboot, segment);
+    const [lui, addiu] = RGBA_SPRITE_TABLE;
+    if (hiLo(at(rgba + lui), at(rgba + addiu)) !== sprites.rf_hud_sprites) {
+      delete externs.rf_hud_sprite_rgba;
+    }
+  }
   const calls: HookCall[] = [
     { call: talkCalls[0]!, target: talk, overlay: lobbyTask },
     { call: mapCalls[0]!, target: hasMap },

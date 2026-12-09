@@ -43,6 +43,7 @@ const CAMERA_GLOBAL = 0x09b71000;
 const CAMERA = 0x09b72000;
 const PROJECT = 0x0890f300;
 const VITALS_SPRITE = 0x0890f400;
+const RGBA_SPRITE = 0x0890f480;
 const CARVE_KIND = 0x0890f500;
 const CARVE_SPOTS_GLOBAL = 0x09b73000;
 const CARVE_SPOTS = 0x09b74000;
@@ -444,6 +445,51 @@ test("the cue leaves out the hexagon when the Vitals sprite wasn't found", () =>
   g.cpu.native.set(EXTERNS.rf_item_icon, () => (icons++, 0));
   g.hud();
   assert.equal(icons, 1, "the bare icon is drawn");
+});
+
+test("the cue is see-through where the coloured sprite routine was found, else opaque", () => {
+  for (const rgba of [true, false]) {
+    const g = gathering({
+      externs: {
+        ...CUE_EXTERNS,
+        rf_perks_vitals_hud_sprite: VITALS_SPRITE,
+        ...(rgba && { rf_hud_sprite_rgba: RGBA_SPRITE }),
+      },
+    });
+    g.setNodes([{ count: 1, kind: KIND_HAND, index: 0 }]);
+    standingInAHandPoint(g);
+    const opaque: number[] = [];
+    const faded: { colour: number[]; alpha: number; sprite: number }[] = [];
+    g.cpu.native.set(VITALS_SPRITE, () => (opaque.push(g.cpu.reg[9]! >>> 0), 0));
+    g.cpu.native.set(RGBA_SPRITE, () => {
+      const sp = g.cpu.reg[29]! >>> 0;
+      const colour = [9, 10, 11].map((r) => g.cpu.reg[r]! >>> 0);
+      faded.push({ colour, alpha: g.cpu.u32(sp), sprite: g.cpu.u32(sp + 4) });
+      return 0;
+    });
+    const iconAlpha: number[] = [];
+    g.cpu.native.set(EXTERNS.rf_item_icon, () => {
+      iconAlpha.push(g.cpu.reg[11]! >>> 0);
+      return 0;
+    });
+    g.hud();
+    assert.equal(iconAlpha.length, 1);
+    assert.ok(iconAlpha[0]! < 0xff, "the icon is faded");
+    if (rgba) {
+      assert.deepEqual(opaque, [], "nothing opaque");
+      assert.ok(
+        faded.some((f) => f.sprite === 50),
+        "the ○ button, faded",
+      );
+      for (const f of faded) {
+        assert.deepEqual(f.colour, [255, 255, 255], "untinted");
+        assert.equal(f.alpha, iconAlpha[0], "the icon's alpha");
+      }
+    } else {
+      assert.deepEqual(faded, []);
+      assert.ok(opaque.includes(50), "the ○ button, opaque");
+    }
+  }
 });
 
 /** The cue at a hand or mining point, with the carve test linked and a carve of `carve` in reach. */
