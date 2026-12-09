@@ -16,8 +16,10 @@
  *   - `+4` the Mushroom Tree and `+5` the Bee Hive: 0 none, else 1-3;
  *   - `+0x08` 5 Mining Points and `+0x30` 5 Insect Thickets of 4 u16 items;
  *     `+0x58` 3 Mushroom Trees of 8 and `+0x88` 3 Bee Hives of 6, one per
- *     level; `+0xB0` 3 field plots of 40 bytes: the seed, then 12 u16 items
- *     at `+4` and their u8 amounts at `+0x1C`. An empty slot is item 0.
+ *     level; `+0xAC` the farm's Dung, one u16 item (Dung on `rand() & 1`,
+ *     else 0), gathered as a point's, with no level; `+0xB0` 3 field plots
+ *     of 40 bytes: the seed, then 12 u16 items at `+4` and their u8 amounts
+ *     at `+0x1C`. An empty slot is item 0.
  * - Gathering is one of the hunter's actions in `lobby_task`, one per kind
  *   of spot; the Mining Point's gives its item with the message log's
  *   "obtained" line and logs "nothing" when it's empty, which is where the
