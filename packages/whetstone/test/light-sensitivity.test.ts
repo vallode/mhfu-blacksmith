@@ -8,7 +8,7 @@ import {
 } from "../src/patches/light-sensitivity.js";
 import { codeSegment } from "../src/patches/mips.js";
 import { VADDR, bootBlob, elfWith } from "./game.js";
-import { SAVE_DATA, saved } from "./save-data.js";
+import { saved } from "./save-data.js";
 
 const CODE = 0x100;
 const FLASH_DRAW = 0x088cbd20;
@@ -88,7 +88,7 @@ test("light sensitivity mode clears stage +0x3A0 and skips the whiteout when ena
 
 test("light sensitivity mode follows the in-game save setting", () => {
   const cpu = setup(false);
-  assert.equal(cpu.u32(SAVE + SAVE_DATA + 4), 0x31534652);
+  assert.equal(cpu.u32(saved("magic", SAVE)), 0x31534652);
 
   // Switch ON in the save (choice 1 + 1 = 2): overrides disc default (off).
   cpu.setU8(SAVED, 2);

@@ -1,7 +1,5 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
 import type { LoadedQuest } from "../src/game/load.js";
 import { GRID_BYTES } from "../src/patches/endless-grid.js";
 import {
@@ -14,7 +12,7 @@ import {
   type EndlessTables,
   type Species,
 } from "../src/patches/endless.js";
-import { Cpu } from "./mips-cpu.js";
+import { bootBlob } from "./game.js";
 
 const BLOB = 0x09d00000;
 const SAVE = 0x09000000;
@@ -139,15 +137,13 @@ function harness(testMode = false, card = true, quests: readonly EndlessQuest[] 
   };
   FUNCTIONS.forEach((name, k) => (externs[name] = FN + k * 0x100));
   if (!card) for (const name of CARD_EXTERNS) delete externs[name];
-  const blob = linkBlob(
-    [...decodeObjects(RUNTIME_OBJECTS), ...endlessObjects()],
-    BLOB,
+  const { cpu, blob } = bootBlob({
+    objects: endlessObjects(),
+    base: BLOB,
     externs,
-    Infinity,
-    { rf_endless_data: data, rf_endless_grid: Buffer.alloc(GRID_BYTES) },
-  );
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
+    strict: false, // the quest screens read game memory the test leaves unset
+    data: { rf_endless_data: data, rf_endless_grid: Buffer.alloc(GRID_BYTES) },
+  });
   FUNCTIONS.forEach((name) =>
     cpu.native.set(externs[name]!, () => (name === "sceKernelGetSystemTimeLow" ? 12345 : 0)),
   );

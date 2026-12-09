@@ -337,8 +337,8 @@ test("G_DEPOSIT reads the real Item Box off the board", () => {
 
 test("the Apothecary's gates read drinks and heals taken", () => {
   const h = hall();
-  const drinks = SAVE + 0x666e0 + 0xaaa;
-  const heals = SAVE + 0x666e0 + 0xaac;
+  const drinks = saved("gate_drinks");
+  const heals = saved("gate_heals");
   h.cpu.setU16(drinks, 39);
   h.cpu.setU16(heals, 100);
   h.open();
