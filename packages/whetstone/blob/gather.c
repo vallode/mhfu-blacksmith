@@ -16,8 +16,8 @@
  *   calls select the best bait carried (never a Frog, which fishes up
  *   Plesioth) and make the game's item use call for it.
  * - Hold to gather: with ○ held at a hand point, or ○ or □ at a mining or bug
- *   point, that has gathers left, the gather starts over once its item has
- *   arrived, before the hunter gets up. A stack that breaks away is followed
+ *   point, that has gathers left or never runs out, the gather starts over
+ *   once its item has arrived, before the hunter gets up. A stack that breaks away is followed
  *   by the next best tool.
  *
  * What the game does (EU):
@@ -97,6 +97,7 @@ extern const u8 rf_gather_use[];     /* item_use(hunter, mode): uses the item in
 #define USE_MODE 0
 #define NODE_STRIDE 24
 #define NODE_END 0xbf800000 /* x == -1.0 */
+#define NODE_ENDLESS 0xff  /* a count this high never drops */
 #define MAX_NODES 96
 
 /* The tools, best first: Mega, Iron, Old, Fish. */
@@ -218,6 +219,34 @@ static void frame(u8 *hud) {
   }
 }
 
+/* The kind of point each gathering motion takes from. */
+static s16 kind_of(u32 motion) {
+  return motion == MOTION_MINE ? KIND_MINE : motion == MOTION_NET ? KIND_BUG : 0;
+}
+
+/*
+ * A point that never runs out (Stone, Worm, some Bone piles) has no count to
+ * drop, so the quest frame never finds it. The finder gives the position of
+ * the point the hunter stands in; it's the one in the area's list there.
+ */
+static u8 *endless_node(u8 *hunter, u32 motion) {
+  if (!node_list) return 0;
+  u32 found[8] __attribute__((aligned(16)));
+  s16 *kind = (s16 *)&found[4];
+  *kind = -1;
+  const u32 point =
+      rf_call8(rf_gather_finder, (u32)hunter, (u32)kind, (u32)found, 0, 0, 0, 0, 0);
+  if ((point & 0xffff) == NO_POINT || *kind != kind_of(motion)) return 0;
+  u8 *node = node_list;
+  for (u32 k = 0; k < MAX_NODES && *(u32 *)node != NODE_END; k++, node += NODE_STRIDE) {
+    if (*(u32 *)node == found[0] && *(u32 *)(node + 4) == found[1] &&
+        *(u32 *)(node + 8) == found[2]) {
+      return *(u16 *)(node + NODE_COUNT) >= NODE_ENDLESS ? node : 0;
+    }
+  }
+  return 0;
+}
+
 /* Back to the start of the gather; a hand gather from the crouch. */
 static void again(u8 *hunter, u32 motion, int fast) {
   const int hand = motion == MOTION_HAND;
@@ -236,7 +265,7 @@ static void again(u8 *hunter, u32 motion, int fast) {
 
 /*
  * Hold to gather: once a gather has given its item, with its button held and
- * gathers left at its point, it starts over. A gather that took nothing from a
+ * gathers left at its point (or a point that never runs out), it starts over. A gather that took nothing from a
  * point is left to end, as is a mine or net whose last tool just broke. (A
  * kit's tool was never in the pouch.)
  */
@@ -268,6 +297,7 @@ static void pad(u8 *ctrl) {
     wait++;
     return;
   }
+  if (!held_node) held_node = endless_node(hunter, motion);
   if (!held_node || *(u16 *)(held_node + NODE_COUNT) == 0) return;
   /* A carve that came into reach takes ○ from here, as a press would. */
   if (rf_carve_in_reach(hunter)) return;
