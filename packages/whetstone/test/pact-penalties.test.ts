@@ -56,16 +56,14 @@ test("one cart: the first faint takes the whole reward", () => {
   assert.equal(q.cpu.u32(QUEST + 0x18), q.cpu.u32(QUEST + 0x14));
 });
 
-test("monsters' health and attack go up once each, and attack again after rage resets it", () => {
+test("monsters' attack goes up once, and again after rage resets it; their health is left be", () => {
   const { q } = questOffering(penalty(/^Monsters' attack/));
   const m = q.monster(0, 3000, 1.5);
-  const list = take(q, penalty(/^Monsters' (attack|health)/));
-  const hp = list.find(penalty(/health/))?.penalty.match(/\+(\d+)%/)?.[1];
+  const list = take(q, penalty(/^Monsters' attack/));
   const atk = Number(list.find(penalty(/attack/))!.penalty.match(/\+(\d+)%/)![1]);
   for (let k = 0; k < 3; k++) q.frame();
-  const expectHp = hp ? Math.floor((3000 * (100 + Number(hp))) / 100) : 3000;
-  assert.equal(q.cpu.u16(m + 0x41e), expectHp);
-  assert.equal(q.cpu.u16(m + 0x2e4), expectHp);
+  assert.equal(q.cpu.u16(m + 0x41e), 3000);
+  assert.equal(q.cpu.u16(m + 0x2e4), 3000);
   assert.ok(Math.abs(q.attackOf(m) - (1.5 * (100 + atk)) / 100) < 1e-5);
   // Rage sets the multiplier again.
   const f = Buffer.alloc(4);
@@ -778,7 +776,6 @@ function breaking(hp: number) {
 test("Break adds the part as a goal and takes health off, and the part broken keeps the quest", () => {
   const { q, m, list } = breaking(3000);
   assert.equal(list.find(penalty(BREAK))!.penalty, "Break head or fail, -25% HP");
-  assert.ok(!list.some(penalty(/^Monsters' health/)));
   take(q, penalty(BREAK));
   q.frame();
   assert.equal(q.cpu.u32(QUEST + 0x730), 0x4014);

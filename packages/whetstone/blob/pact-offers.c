@@ -9,7 +9,8 @@ static u32 bonus(u8 *q, const rf_offer *o) {
   const u32 base = pays > 0 ? (u32)pays : 0;
   const int big = o->reward == R_JACKPOT;
   const u32 percent = big ? jackpots[o->penalty - FIRST_JACKPOT].percent : bonus_percent[g] * twice(o->penalty);
-  const u32 floor = big ? zenny_floor[band][3] * percent / 1000 : zenny_floor[band][g - 1] * twice(o->penalty);
+  /* A training quest's is a share of its own pay: it pays little, and is quick to play again. */
+  const u32 floor = training ? 0 : big ? zenny_floor[band][3] * percent / 1000 : zenny_floor[band][g - 1] * twice(o->penalty);
   const u32 n = base > 1000000 ? 0 : base * percent / 100;
   u32 b = n > floor ? n : floor;
   if (HAS(RF_PACT_HEAD)) b += b / 4; /* the island's head: a quarter more */
@@ -224,7 +225,7 @@ static void forget(void) {
   paying = 0;
   cursor = 0;
   card_left = 0;
-  hp_up = atk_up = frail = 0;
+  atk_up = frail = 0;
   hunted = 0;
   unseen = noticed = 0;
   frenzy_needs = 0;
@@ -263,6 +264,14 @@ static void forget(void) {
  */
 static rf_offer draw_jackpot(u32 k, u32 p) {
   rf_offer o = {(u8)p, R_JACKPOT, NO_ITEM};
+  if (training) {
+    /* A training quest's: one of the tickets or pickaxes it gives, else zenny alone. */
+    tokens = 1;
+    const u32 v = draw_entry(k, span(band, 2), FROM_ANY);
+    tokens = 0;
+    if (v != NONE) o.value = (u16)v;
+    return o;
+  }
   from = FROM_PARTS;
   piles = 0;
   u32 v = draw_entry(k, span(band, 2), FROM_ANY);
@@ -380,6 +389,8 @@ static void new_quest(u8 *q, u8 *header) {
   perked = rf_pact_perks ? rf_pact_perks() : 0;
   redraws = HAS(RF_PACT_LOOK);
   band = (u8)rank_band(header);
+  const u32 id = *(u16 *)(header + H_QUEST_ID);
+  training = id >= TRAINING_FIRST && id < TRAINING_END;
   const u32 stars = header[H_STARS] < LEVEL_STARS ? header[H_STARS] : LEVEL_STARS - 1;
   level = rf_pact_levels[band * LEVEL_STARS + stars];
   tie_quest(header);
@@ -413,6 +424,8 @@ static void new_quest(u8 *q, u8 *header) {
   if (find_break(q)) kinds |= NEEDS_BREAK;
   if (comrade_along()) kinds |= NEEDS_COMRADE;
   if (rf_menu_settings) kinds |= NEEDS_MENU;
+  /* Lost pouch, Dry and Light pack put the pouch's items in the box: on a training quest, the School's loadout. */
+  if (training) kinds &= ~(NEEDS_POUCH | NEEDS_BAG | NEEDS_AMMO);
   rewards_main = main_table(q);
   const u32 draws = rewards_main ? rewards_main[TABLE_DRAWS] : MAX_DRAWS;
   /* None on a gathering quest, which pays for what was gathered. */

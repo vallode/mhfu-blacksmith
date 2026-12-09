@@ -200,7 +200,6 @@ int rf_pact_safe_area(u32 area) {
 
 /* The pact's share of the monster boosts (monsters.c). */
 static void boost(u8 *m, u32 slot, rf_boost *b) {
-  rf_boost_by(&b->hp, hp_up);
   rf_boost_by(&b->attack, atk_up);
   if (state == SEALED && quest_seen) {
     /* Break's health, taken off its monster for the whole quest. */

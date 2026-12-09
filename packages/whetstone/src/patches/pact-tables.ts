@@ -217,3 +217,10 @@ export function encodeMapAreas(): Buffer {
   for (const [map, areas] of Object.entries(MAP_AREAS)) out[Number(map)] = areas;
   return out;
 }
+
+/** `rf_pact_tokens`: bit n for item n, a token (`trainingTokens`). */
+export function encodeTokens(tokens: Iterable<number>): Buffer {
+  const out = Buffer.alloc(TIED_ITEMS / 8);
+  for (const id of tokens) if (id > 0 && id < TIED_ITEMS) out[id >> 3]! |= 1 << (id & 7);
+  return out;
+}

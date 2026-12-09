@@ -420,6 +420,7 @@ static void tie(u32 item) {
   if (item && item < TIED_ITEMS) tied[item >> 5] |= 1u << (item & 31);
 }
 static int is_tied(u32 item) { return item < TIED_ITEMS && (tied[item >> 5] >> (item & 31)) & 1; }
+static int is_token(u32 item) { return item < TIED_ITEMS && (rf_pact_tokens[item >> 3] >> (item & 7)) & 1; }
 
 static int is_gathered(u32 item) { return item < TIED_ITEMS && (gathered[item >> 5] >> (item & 31)) & 1; }
 
@@ -464,6 +465,7 @@ static int only_gathered(void) { return gathering && from != FROM_ANY; }
 static int item_fits(u32 v) {
   const rf_entry e = entry(v);
   if (e.amount > MOST_RARE && !piles && v >= span(band, 2)->first) return 0;
+  if (is_token(e.id) != tokens) return 0;
   return only_gathered() ? is_gathered(e.id) : is_tied(e.id);
 }
 
@@ -479,7 +481,8 @@ static void tie_quest(u8 *header) {
   /* A slaying of something else isn't about the large monster that happens to be there. */
   const int hunt = header[H_TYPE] != DELIVERY && !sneakable(header, 0);
   const u32 at = *(u32 *)(header + H_LARGE);
-  if (in_file(at) && !(at & 3)) {
+  /* A training quest's are its rewards alone: what it's played for, not its monster's parts. */
+  if (!training && in_file(at) && !(at & 3)) {
     const u8 *table = header + at;
     for (u32 t = 0; t < 8 && *(const u16 *)table; t++, table += 16) {
       const u32 data = *(const u32 *)(table + 12);

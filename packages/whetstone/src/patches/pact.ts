@@ -103,6 +103,7 @@
 import type { OvlFile } from "mhfu-extract/src/container/ovl.js";
 import { BinaryReader } from "mhfu-extract/src/binary/reader.js";
 import { readGatheringItems } from "mhfu-extract/src/quests/gathering.js";
+import { questHub } from "mhfu-extract/src/emit/quests.js";
 import { parseQuest, readObjectives, type ParsedQuest } from "mhfu-extract/src/quests/parser.js";
 import { ARMOR_SLOTS } from "mhfu-extract/src/tables/armor.js";
 import {
@@ -124,7 +125,7 @@ import { findUnique, luiLwAddress, maskImmediates, maskWord, type Segment, word 
 import { findTextExterns } from "./hud-text.js";
 import { findComradeDespawn, findUnitManager } from "./two-comrades.js";
 import { findSoundExterns } from "./send-all.js";
-import { questTier } from "../game/tiers.js";
+import { isPlayable, questTier } from "../game/tiers.js";
 import type { GameData } from "../game/load.js";
 import { readArmorPieces, pieceName } from "../game/armor.js";
 import { capturableMonsters } from "../game/capturable.js";
@@ -152,6 +153,7 @@ import {
   pactPool,
   readItemValues,
   tiedItems,
+  trainingTokens,
 } from "./pact-pool.js";
 import {
   encodeCapturable,
@@ -159,6 +161,7 @@ import {
   encodeMapAreas,
   encodePactPool,
   encodePieceMaterials,
+  encodeTokens,
 } from "./pact-tables.js";
 
 /**
@@ -438,6 +441,19 @@ export interface PactOptions {
 const WHETSTONE_POOL_SEED = "whetstone\u0000pact-pool";
 
 /**
+ * What the Training School's quests give (coins, tickets, Small Goldenfish):
+ * the only items their pacts pay (`blob/pact.c`, `tie_quest`). The blob reads
+ * them as Low Rank, their rank (0, or 4 for Subjugation Training) being none
+ * of High or G Rank's.
+ */
+export function trainingRewards(game: Pick<GameData, "quests">, edits: Pick<Edits, "questNow">) {
+  return game.quests.flatMap((q) => {
+    if (questHub(q.parsed.header.questId) !== "training-school" || !isPlayable(q.parsed)) return [];
+    return parseQuest(edits.questNow(q)).rewards.flatMap((t) => t.items.map((i) => i.itemId));
+  });
+}
+
+/**
  * The Hunter's Pact as a code loader feature: its game addresses, and its
  * reward pool and tables read from the disc as `edits` leave it (after a
  * randomizer's shuffles, its items, equipment, recipes and rewards as they
@@ -513,12 +529,15 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
           },
         ];
       });
+      const training = trainingRewards(game, edits);
       const tied = tiedItems([
         ...drops,
         ...quests.flatMap(({ band, items, gathered = [] }) =>
           [...items, ...gathered].map((itemId) => ({ band, itemId })),
         ),
+        ...training.map((itemId) => ({ band: "low" as const, itemId })),
       ]);
+      const tokens = trainingTokens(training, values);
       const rng = options.rng ?? new Rng(WHETSTONE_POOL_SEED);
       const pool = pactPool(
         values,
@@ -528,8 +547,10 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
         tied,
         quests,
         new Set(drops.map((d) => d.itemId)),
+        tokens,
       );
       data.rf_pact_pool = encodePactPool(pool);
+      data.rf_pact_tokens = encodeTokens(tokens);
       data.rf_pact_materials = encodePieceMaterials(pool);
       data.rf_pact_areas = encodeMapAreas();
       data.rf_pact_breaks = encodePartBreaks(readPartBreaks(game));

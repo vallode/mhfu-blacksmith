@@ -167,6 +167,18 @@ test("no HRP, and no two pacts in a window give the same thing", () => {
   assert.ok(ores > 50, "it does come up");
 });
 
+test("monsters' health is never a pact: their attack is", () => {
+  const q = quest();
+  let attack = 0;
+  for (let n = 1; n < 300; n++) {
+    for (const o of next(q, n)) {
+      assert.doesNotMatch(o.penalty, /health \+/);
+      if (/^Monsters' attack/.test(o.penalty)) attack++;
+    }
+  }
+  assert.ok(attack > 30, `${attack}`);
+});
+
 test("a quest won by turning in the box's ticket offers no pacts", () => {
   const q = quest();
   for (let n = 1; n < 20; n++) {
@@ -256,23 +268,23 @@ test("the text externs are found in an EBOOT with the game's own words", () => {
 });
 
 test("a quest after the village starts afresh even with less time on its clock", () => {
-  const { q } = questOffering(penalty(/^Monsters' health/));
+  const { q } = questOffering(penalty(/^Monsters' attack/));
   const m = q.monster(0, 3000, 1.5);
-  const list = take(q, penalty(/^Monsters' health/));
-  const hp = Number(list.find(penalty(/^Monsters' health/))!.penalty.match(/\+(\d+)%/)![1]);
-  const boosted = Math.floor((3000 * (100 + hp)) / 100);
-  assert.equal(q.cpu.u16(m + 0x41e), boosted);
+  const list = take(q, penalty(/^Monsters' attack/));
+  const atk = Number(list.find(penalty(/^Monsters' attack/))!.penalty.match(/\+(\d+)%/)![1]);
+  q.frame();
+  const boosted = (1.5 * (100 + atk)) / 100;
+  assert.ok(Math.abs(q.attackOf(m) - boosted) < 1e-5);
 
   // Back to the village, where lobby_task loads in game_task's place.
   q.cpu.write(EXTERNS.rf_game_task + 0x20, Buffer.from("lobby_task"));
   q.frame(0, false);
   q.cpu.write(EXTERNS.rf_game_task + 0x20, Buffer.from("game_task\0"));
-  // A shorter quest; its monster in the same memory, as tough as the last one ended.
+  // A shorter quest; its monster in the same memory, as fierce as the last one ended.
   q.setUpQuest(30000);
-  q.cpu.setU16(m + 0x2e4, boosted);
   q.settle();
   assert.equal(offers(q.frame()).length, 3, "the window opens");
-  assert.equal(q.cpu.u16(m + 0x41e), boosted, "no pact yet: left as the game has it");
+  assert.ok(Math.abs(q.attackOf(m) - boosted) < 1e-5, "no pact yet: left as the game has it");
   assert.equal(q.cpu.u32(QUEST + 0x10), 30000);
 });
 
@@ -339,7 +351,7 @@ test("taking a zenny pact updates the header payout live", () => {
 });
 
 test("a card's text breaks where its phrase does: after a colon or comma, before a value", () => {
-  const { q } = questOffering(penalty(/^Monsters' (attack|health) \+\d+%$/));
+  const { q } = questOffering(penalty(/^Monsters' attack \+\d+%$/));
   const lines = q.frame();
   const o = offers(lines).find(penalty(/^Monsters'/))!;
   assert.ok(lines.includes(o.penalty.replace(/ \+\d+%$/, "")), "Monsters' attack, then");

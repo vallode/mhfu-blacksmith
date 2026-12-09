@@ -18,6 +18,7 @@ import { type PactPool } from "../src/patches/pact-pool.js";
 import {
   encodeCapturable,
   encodeDrops,
+  encodeTokens,
   encodeMapAreas,
   encodePactPool,
   encodePieceMaterials,
@@ -183,6 +184,33 @@ export const runtime = () =>
 /** Every rarity at every rank and star level: the pool's test pieces have none. */
 export const ANY_LEVEL = Buffer.alloc(3 * 16, 0xf0);
 
+/** Each grade has an Ore and a Tigrex part; the Tigrex parts are what the hunt's monster drops. */
+export const TIED_POOL: PactPool = [
+  [
+    [
+      { id: 202, type: 0xff, amount: 10, name: "Iron Ore" },
+      { id: 205, type: 0xff, amount: 5, name: "Tigrex Scale" },
+    ],
+    [
+      { id: 203, type: 0xff, amount: 5, name: "Machalite Ore" },
+      { id: 206, type: 0xff, amount: 3, name: "Tigrex Shell" },
+    ],
+    [
+      { id: 204, type: 0xff, amount: 2, name: "Dragonite Ore" },
+      { id: 207, type: 0xff, amount: 1, name: "Tigrex Claw" },
+    ],
+    [],
+  ],
+  [[], [], [], []],
+  [[], [], [], []],
+];
+
+export const TIGREX_DROPS = [205, 206, 207].map((itemId) => ({
+  band: "low" as const,
+  emId: LARGE,
+  itemId,
+}));
+
 export type Printed = { x: number; y: number; raw: string; text: string };
 
 /** What each frame printed, where, with its codes: by the lines `frame` returned. */
@@ -223,6 +251,8 @@ export function quest(
   pause: { online: boolean } | null = null,
   /** The pact's objects: the committed ones, or ones built from edited C (the editor's simulator). */
   objects: { name: string; data: Buffer }[] = pactObjects(),
+  /** The items only a training quest's jackpot pays (`rf_pact_tokens`). */
+  tokens: number[] = [],
 ) {
   const blob = linkBlob([...runtime(), ...objects], BLOB, externs, Infinity, {
     rf_pact_pool: encodePactPool(pool),
@@ -230,6 +260,7 @@ export function quest(
     rf_pact_areas: encodeMapAreas(),
     rf_pact_breaks: encodePartBreaks(partBreakList),
     rf_pact_capturable: encodeCapturable(capturable),
+    rf_pact_tokens: encodeTokens(tokens),
     rf_pact_levels: levels,
     rf_pact_drops: drops,
     rf_pact_level_fn: encodeOptionalFn(levelFn),

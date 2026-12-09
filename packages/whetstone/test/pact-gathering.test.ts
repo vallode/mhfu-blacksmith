@@ -82,7 +82,7 @@ test("gathering points bring the gathering pacts, and the jackpots that need no 
   for (const p of ["Quota", "Butterfingers", "Glass", "Exhausted", "Lost pouch"]) {
     assert.ok(hand.has(p), `${p} in ${[...hand].join(", ")}`);
   }
-  for (const p of ["Bleeding", "Capture or nothing", "Monsters' health +30%"]) {
+  for (const p of ["Bleeding", "Capture or nothing", "Monsters' attack +30%"]) {
     assert.ok(!hand.has(p), p);
   }
   // A third of 12 gathers is under 10: no quota.

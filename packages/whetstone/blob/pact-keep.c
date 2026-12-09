@@ -364,9 +364,6 @@ static void seal(u8 *q) {
     sealed |= (u8)(1u << k);
     list_offer(q, &offer[k]);
     switch (offer[k].penalty) {
-    case HP_UP: hp_up = 30; break;
-    case HP_UP2: hp_up = 60; break;
-    case HP_UP3: hp_up = 100; break;
     case ATK_UP: atk_up = 30; break;
     case ATK_UP2: atk_up = 60; break;
     case ATK_UP3: atk_up = 100; break;

@@ -52,6 +52,12 @@ extern const u8 rf_pact_pool[];
 /* Made per disc (src/patches/pact-tables.ts, encodeCapturable): bit n, emID n can be captured. */
 extern const u8 rf_pact_capturable[];
 /*
+ * Made per disc (src/patches/pact.ts, encodeTokens): bit n, item n is a
+ * Training School reward with no price (its tickets, the Expand Pickaxe), in
+ * Low Rank's hardest grade of the pool. Only a training quest's jackpot pays one.
+ */
+extern const u8 rf_pact_tokens[];
+/*
  * Made per seed (src/patches/pact-tables.ts, encodeDrops): what each large monster
  * drops at each rank, a span per rank and species, then u16 item IDs.
  */
@@ -222,6 +228,10 @@ __attribute__((weak)) extern const u8 rf_spawn_record[];
 #define OBJECTIVE_MONSTER 1
 #define H_SPAWN 0x45 /* where the hunter starts: 0 Base Camp (quest-fields.ts) */
 #define SPAWN_BASE_CAMP 0
+#define H_QUEST_ID 0x64
+/* The Training School's quests (src/game/tiers.ts, questHub): repeated for their coins and tickets. */
+#define TRAINING_FIRST 20000
+#define TRAINING_END 23000
 
 /* The main reward table, which the reward screen draws from `draws` times (at most 9). */
 #define TABLE_MAIN 0x8000
@@ -352,9 +362,6 @@ __attribute__((weak)) extern const u8 rf_spawn_record[];
 
 /* The penalties. Weight (1 to 3) is how hard each is, and picks its reward. */
 enum {
-  HP_UP,
-  HP_UP2,
-  HP_UP3,
   ATK_UP,
   ATK_UP2,
   ATK_UP3,
@@ -439,9 +446,6 @@ static const struct {
   u8 group; /* one penalty per group in an offer */
   u32 needs;
 } penalty[PENALTIES] = {
-    {"Monsters' health +30%", 1, 0, NEEDS_LARGE},
-    {"Monsters' health +60%", 2, 0, NEEDS_LARGE},
-    {"Monsters' health +100%", 3, 0, NEEDS_LARGE},
     {"Monsters' attack +30%", 1, 1, NEEDS_LARGE},
     {"Monsters' attack +60%", 2, 1, NEEDS_LARGE},
     {"Monsters' attack +100%", 3, 1, NEEDS_LARGE},
@@ -479,12 +483,10 @@ static const struct {
 #define BIT(p) (1u << (p))
 /*
  * The groups a penalty keeps out of its window: its own; Unseen the
- * monsters' health and attack, idle on one never fought; Break their health,
- * as it takes some off.
+ * monsters' attack, idle on one never fought. Group 0 is free: it was the
+ * monsters' health, which made hunts long rather than hard.
  */
-static u32 bars(u32 p) {
-  return BIT(penalty[p].group) | (p == UNSEEN ? BIT(0) | BIT(1) : p == BREAK ? BIT(0) : 0);
-}
+static u32 bars(u32 p) { return BIT(penalty[p].group) | (p == UNSEEN ? BIT(1) : 0); }
 /*
  * Each jackpot's zenny (a percent of what the quest pays, and of the rank's
  * jackpot floor, out of 1000), how many times a hard pact's amount of its
@@ -584,6 +586,9 @@ enum { IDLE, SETTLING, PENDING, OPEN, SEALED, SKIPPED };
 static u8 state;
 static u8 settle;
 static u8 band;  /* the quest's rank: 0 Low, 1 High, 2 G */
+/* A Training School quest: its pacts pay its own zenny and rewards, its jackpots its tickets; no pieces. */
+static u8 training;
+static u8 tokens; /* a training quest's jackpot is drawn: only tokens (rf_pact_tokens) fit */
 static u8 level; /* the rarities a piece may have for the quest's stars (rf_pact_levels) */
 static u32 kinds; /* what the quest has (NEEDS_*) */
 static u8 room;          /* draws the main reward table can still take */
@@ -609,7 +614,7 @@ static u32 seed;
 static u8 *save;
 
 /* What the sealed pact does every frame, and pays at the end. */
-static u8 hp_up, atk_up, frail;
+static u8 atk_up, frail;
 static u8 hunted;
 static u8 unseen;
 /* Frenzied: the percent of its rage meter's threshold a monster needs, and of its rage's length it keeps (0: off). */
@@ -765,7 +770,7 @@ static u32 draws_of(u32 p) { return grade(p) + HAS(RF_PACT_POCKETS); }
  * worth several hunts' materials.
  */
 static const u8 piece_percent[2][3] = {{1, 3, 20}, {2, 8, 25}};
-static int pays_piece(u32 p) { return piece_roll < piece_percent[HAS(RF_PACT_ARMORY)][penalty[p].weight - 1]; }
+static int pays_piece(u32 p) { return !training && piece_roll < piece_percent[HAS(RF_PACT_ARMORY)][penalty[p].weight - 1]; }
 static u32 jackpot_odds(void) {
   return HAS(RF_PACT_FATE) ? 1 : HAS(RF_PACT_CLOVER) ? CLOVER_ODDS : HAS(RF_PACT_LUCKY) ? LUCKY_ODDS : JACKPOT_ODDS;
 }

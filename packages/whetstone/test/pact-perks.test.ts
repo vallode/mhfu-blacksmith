@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type PactPool } from "../src/patches/pact-pool.js";
+import { pactObjects } from "../src/patches/pact.js";
+import { encodeDrops } from "../src/patches/pact-tables.js";
 import {
   QUEST,
   HEADER,
@@ -36,6 +38,8 @@ import {
   PERK,
   left,
   HUNTER_POUCH,
+  TIED_POOL,
+  TIGREX_DROPS,
 } from "./pact-harness.js";
 
 /** The save's Whetstone data (rf.h's RF_SAVE_DATA), its pact milestones and the Guild Points. */
@@ -84,15 +88,15 @@ test("Fate's Favour: a jackpot in every hunt's window; Lucky Star one in 8, Four
   for (let n = 1; n < 200; n++) assert.ok(jackpot(next(fate, n)[2]!), "the last pact");
   for (let n = 1; n < 100; n++)
     assert.ok(!next(fate, 1000 + n, 1, "delivery").some(jackpot), "a hunt's only");
-  // About 62 and 83 windows of 500 (50 without either).
+  // About 125 and 167 windows of 1000 (100 without either), within 3.5 standard deviations.
   for (const [mask, low, high] of [
-    [PERK.lucky, 42, 85],
-    [PERK.lucky | PERK.clover, 60, 110],
+    [PERK.lucky, 88, 162],
+    [PERK.lucky | PERK.clover, 125, 209],
   ] as const) {
     const q = perked(mask);
     let windows = 0;
-    for (let n = 1; n <= 500; n++) if (next(q, n).some(jackpot)) windows++;
-    assert.ok(windows > low && windows < high, `${windows} of 500`);
+    for (let n = 1; n <= 1000; n++) if (next(q, n).some(jackpot)) windows++;
+    assert.ok(windows > low && windows < high, `${windows} of 1000`);
   }
 });
 
@@ -303,6 +307,140 @@ test("Gambler's Eye: a card drawn again can be a jackpot", () => {
     plain.frame(B.square);
     assert.ok(!jackpot(offers(plain.frame())[2]!), "without it, a pact like any other");
   }
+});
+
+/** Low Rank's tied test pool: a Training School coin among its light items, its ticket in the hardest, and a piece. */
+const TRAINING_POOL: PactPool = [
+  [
+    [...TIED_POOL[0]![0]!, { id: 884, type: 0xff, amount: 3, name: "Kut-Ku Coin" }],
+    TIED_POOL[0]![1]!,
+    [...TIED_POOL[0]![2]!, { id: 925, type: 0xff, amount: 1, name: "Blackbelt Ticket" }],
+    [{ id: 40, type: 5, amount: 1, name: "Bone Kris" }],
+  ],
+  [[], [], [], []],
+  [[], [], [], []],
+];
+const BLACKBELT_TICKET = 925;
+
+/** A quest with the training pool, a Tigrex hunt, Blackbelt Ticket a token, and the pact perks in `mask`. */
+function trainingQuest(mask: number) {
+  const q = quest(
+    TRAINING_POOL,
+    [LARGE],
+    ANY_LEVEL,
+    encodeDrops(TIGREX_DROPS),
+    LEVEL_FN,
+    800,
+    FREE_SLOT_FN,
+    EXTERNS,
+    null,
+    null,
+    pactObjects(),
+    [BLACKBELT_TICKET],
+  );
+  q.perks(mask);
+  return q;
+}
+
+/**
+ * The test hunt, a Training School quest (`id`) or not (0), whose reward
+ * table gives Kut-Ku Coins and Blackbelt Tickets; with `ticket` false, coins alone.
+ */
+function training(q: Quest, n: number, id = 21001, ticket = true) {
+  q.setUpQuest(90000 + n);
+  q.cpu.setU16(HEADER + 0x64, id);
+  q.cpu.setU32(HEADER + 0x0c, 0x680);
+  q.cpu.load(HEADER + 0x680, [0x0003_8000, 0x6a0, 0x0000_ffff]);
+  // { chance, item, amount }: 55 Kut-Ku Coin ×1, 20 Blackbelt Ticket ×1, then the end.
+  q.cpu.load(
+    HEADER + 0x6a0,
+    ticket ? [0x0374_0037, 0x0014_0001, 0x0001_039d, 0x0000_ffff] : [0x0374_0037, 0xffff_0001],
+  );
+  q.settle();
+  return offers(q.frame());
+}
+
+/** Each jackpot's reward on the training quest (900z): its share of that alone, and Blackbelt Tickets. */
+const TRAINING_JACKPOTS: Record<string, string> = {
+  Glass: "Blackbelt Ticket x5 +9000z",
+  Exhausted: "Blackbelt Ticket x3 +4500z",
+  Bleeding: "Blackbelt Ticket x4 +6300z",
+  Capture: "Blackbelt Ticket x3 +5400z",
+};
+
+test("a training quest's pacts pay its own zenny and rewards, no pieces or monster parts", () => {
+  const q = trainingQuest(PERK.armory);
+  const seen = new Set<string>();
+  // Each quest's clock fuller than the last's, so each is a new quest.
+  let n = 0;
+  for (const id of [20001, 21001, 22999]) {
+    for (let k = 1; k < 300; k++) {
+      const list = training(q, ++n, id);
+      assert.equal(list.length, 3);
+      for (const o of list) {
+        assert.doesNotMatch(o.reward, /Tigrex|Ore|Bone Kris/, "only what the training gives");
+        if (jackpot(o)) continue;
+        assert.doesNotMatch(o.reward, /Ticket/, "a ticket is a jackpot's");
+        seen.add(o.reward.replace(/\d+/g, "N"));
+        // Half, all or twice its 900z, without the rank's floor (600, 1200, 2400).
+        if (/^Zenny/.test(o.reward)) assert.equal(amount(o), [450, 900, 1800][weightOf(o) - 1]);
+      }
+    }
+  }
+  assert.ok(seen.has("Kut-Ku Coin xN"), [...seen].join(", "));
+  assert.ok([...seen].some((r) => /^Zenny/.test(r)));
+  assert.ok(
+    [...seen].some((r) => /^Quest rewards/.test(r)),
+    [...seen].join(", "),
+  );
+
+  // The same hunt off the Training School: its monster's parts and pieces, never a ticket.
+  const rewards = new Set<string>();
+  for (const id of [0, 19999, 23000]) {
+    for (let k = 1; k < 300; k++) for (const o of training(q, ++n, id)) rewards.add(o.reward);
+  }
+  assert.ok(
+    [...rewards].some((r) => /^Tigrex/.test(r)),
+    [...rewards].join(", "),
+  );
+  assert.ok(rewards.has("Bone Kris"));
+  assert.ok(![...rewards].some((r) => /Ticket/.test(r)), [...rewards].join(", "));
+});
+
+test("a training quest's jackpots pay its tickets and its own zenny; Lost pouch isn't one", () => {
+  const q = trainingQuest(PERK.fate | PERK.look | PERK.gambler);
+  const seen = new Set<string>();
+  let n = 0;
+  let redrawn = 0;
+  for (let k = 1; k < 300; k++) {
+    const list = training(q, ++n);
+    const jack = list[2]!;
+    assert.ok(jackpot(jack), "Fate's Favour: every window");
+    const name = jack.penalty.split(/[: ]/)[0]!;
+    seen.add(name);
+    assert.equal(jack.reward, TRAINING_JACKPOTS[name]);
+    for (const o of list) assert.doesNotMatch(o.penalty, /^(Lost pouch|Dry|Light pack)/);
+    // Gambler's Eye: the jackpot drawn again is another (where one fits the other cards), paying a ticket too.
+    q.press(B.left);
+    q.frame(B.square);
+    const again = offers(q.frame())[2]!;
+    if (!jackpot(again)) continue;
+    redrawn++;
+    assert.match(again.reward, /^Blackbelt Ticket x\d \+\d+z$/);
+  }
+  assert.ok(redrawn > 200, `${redrawn} of 299`);
+  assert.deepEqual([...seen].sort(), ["Bleeding", "Capture", "Exhausted", "Glass"]);
+
+  // A training quest that gives no ticket: the jackpot pays zenny alone, never a coin.
+  for (let k = 1; k < 100; k++) {
+    const jack = training(q, ++n, 21001, false)[2]!;
+    assert.ok(jackpot(jack));
+    assert.match(jack.reward, /^Zenny \+\d+z$/);
+  }
+  // Off the Training School, the same pouch can lose itself.
+  let lost = 0;
+  for (let k = 1; k < 300; k++) if (training(q, ++n, 0).some(penalty(/^Lost pouch/))) lost++;
+  assert.ok(lost > 0);
 });
 
 test("Your Terms: R turns a card's reward to another it could pay; never a jackpot's", () => {

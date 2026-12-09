@@ -209,11 +209,14 @@ test("equipment is offered only while the box has room for it", () => {
 });
 
 test("an item reward goes past the quest's own 16 reward slots when they're full", () => {
-  const { q } = questOffering(reward(/x\d+$/));
+  // Not No supply box's: it empties the save's copy of the box, which is these slots.
+  const item = (o: { penalty: string; reward: string }) =>
+    /x\d+$/.test(o.reward) && !/^No supply box/.test(o.penalty);
+  const { q } = questOffering(item);
   for (let s = 0; s < 16; s++) q.cpu.setU32(REWARD_BOX + s * 4, 0x0001_00c8);
-  const list = take(q, reward(/x\d+$/));
+  const list = take(q, item);
   q.complete();
-  const amount = Number(list.find(reward(/x\d+$/))!.reward.match(/x(\d+)$/)![1]);
+  const amount = Number(list.find(item)!.reward.match(/x(\d+)$/)![1]);
   assert.equal(q.cpu.u16(REWARD_BOX + 16 * 4 + 2), amount);
   assert.notEqual(q.cpu.u16(REWARD_BOX + 16 * 4), 0);
 });

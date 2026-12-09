@@ -10,12 +10,14 @@ import {
   RANK_PIECES,
   RELATED_PIECES,
   tiedItems,
+  trainingTokens,
   type PactPool,
 } from "../src/patches/pact-pool.js";
 import {
   encodeDrops,
   encodePactPool,
   encodePieceMaterials,
+  encodeTokens,
   packNames,
 } from "../src/patches/pact-tables.js";
 import { Rng } from "../src/rng.js";
@@ -40,6 +42,8 @@ import {
   jackpot,
   PERK,
   left,
+  TIED_POOL,
+  TIGREX_DROPS,
 } from "./pact-harness.js";
 
 test("a piece the hunter already has comes up far less than a new one", () => {
@@ -567,33 +571,6 @@ test("equipment rarities follow the quest's place among its rank's star levels",
   assert.deepEqual(seen(5), ["Late Blade"], "5 stars: never the starter dagger");
 });
 
-/** Each grade has an Ore and a Tigrex part; the Tigrex parts are what the hunt's monster drops. */
-const TIED_POOL: PactPool = [
-  [
-    [
-      { id: 202, type: 0xff, amount: 10, name: "Iron Ore" },
-      { id: 205, type: 0xff, amount: 5, name: "Tigrex Scale" },
-    ],
-    [
-      { id: 203, type: 0xff, amount: 5, name: "Machalite Ore" },
-      { id: 206, type: 0xff, amount: 3, name: "Tigrex Shell" },
-    ],
-    [
-      { id: 204, type: 0xff, amount: 2, name: "Dragonite Ore" },
-      { id: 207, type: 0xff, amount: 1, name: "Tigrex Claw" },
-    ],
-    [],
-  ],
-  [[], [], [], []],
-  [[], [], [], []],
-];
-
-const TIGREX_DROPS = [205, 206, 207].map((itemId) => ({
-  band: "low" as const,
-  emId: LARGE,
-  itemId,
-}));
-
 test("a hunt's item rewards are its monster's drops at its rank, and nothing else", () => {
   const q = quest(TIED_POOL, [LARGE], ANY_LEVEL, encodeDrops(TIGREX_DROPS));
   const seen = new Set<string>();
@@ -677,6 +654,44 @@ test("the pool keeps every tied item that fits a grade, whatever rank it's from"
   // Only this species drops them, so they're its own parts.
   assert.deepEqual([drops.readUInt16LE(at), drops.readUInt16LE(at + 2)], [8 | OWN, 9 | OWN]);
   assert.equal(drops.length, 3 * 96 * 4 + 2 * 2);
+});
+
+test("the Training School's tokens: what it gives with no price that stacks, in Low Rank's hardest grade alone", () => {
+  const values = new Map([
+    [925, { price: 0, carry: 99 }], // Blackbelt Ticket
+    [147, { price: 0, carry: 99 }], // Expand Pickaxe
+    [884, { price: 1000, carry: 99 }], // Kut-Ku Coin: graded as any item
+    [860, { price: 10000, carry: 15 }], // Steel Egg: never drawn
+    [30, { price: 0, carry: 1 }], // doesn't stack
+    [927, { price: 0, carry: 99 }], // a quest item (the Paw Pass Ticket)
+  ]);
+  const tokens = trainingTokens([925, 147, 884, 860, 30, 927, 925, 5000], values);
+  assert.deepEqual(
+    [...tokens].sort((a, b) => a - b),
+    [147, 925],
+  );
+  const bits = encodeTokens(tokens);
+  assert.equal(bits.length, 2048 / 8);
+  assert.equal(bits[925 >> 3]! & (1 << (925 & 7)), 1 << (925 & 7));
+  assert.equal(
+    bits.reduce((n, b) => n + b.toString(2).replace(/0/g, "").length, 0),
+    2,
+  );
+
+  const both = new Set([147, 884, 925]);
+  const tied = new Map([
+    ["low", both],
+    ["high", both],
+  ] as const);
+  const pool = pactPool(values, [], new Rng("tokens"), new Map(), tied, [], new Set(), tokens);
+  const ids = (band: number, g: number) => pool[band]![g]!.map((e) => [e.id, e.amount]);
+  assert.deepEqual(ids(0, 0), [[884, 3]]);
+  assert.deepEqual(ids(0, 1), []);
+  assert.deepEqual(ids(0, 2), [
+    [147, 1],
+    [925, 1],
+  ]);
+  for (let g = 0; g < 3; g++) assert.ok(!ids(1, g).some(([id]) => id === 925 || id === 147));
 });
 
 test("with nothing of the quest's, no item comes, never another quest's own", () => {
