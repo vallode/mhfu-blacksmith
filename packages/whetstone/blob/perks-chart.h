@@ -611,7 +611,7 @@ static const perk_t perks[PERKS] = {
      {{0, 0, 0, 0}, {0, 0, 0, 0}}, 0},
     {"Smuggler's Cache", "Max Potions and Lifepowders: 1 higher.", 32, 781, 471, 0, NOTABLE, 1, 60000,
      {{0, 0, 0, 0}, {0, 0, 0, 0}}, 0},
-    {"Cat Overboard", "Your hits send your Felyne comrade flying. It still takes no damage.", 918, -928, 824, 0, NOTABLE, 1, 1000,
+    {"Cat Overboard", "Your hits send your comrade flying, unharmed.", 918, -928, 824, 0, NOTABLE, 1, 1000,
      {{0, 0, 0, 0}, {0, 0, 0, 0}}, 0},
 };
 /* Land styles: an island's coast, land and inland tone (its shore ring is the sea's). */

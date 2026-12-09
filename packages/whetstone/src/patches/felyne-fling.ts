@@ -18,13 +18,15 @@
  *   Nothing hits it while its `+0x35E` counts down, which its rest in camp
  *   holds at 30000.
  * - In the next frame's step the Comrade picks its reaction (EU 0x09A75CBC):
- *   a launch (action 0x22) if its knock-back, the s16 at `+0x458`, is above
- *   0; else the others, down to the stagger (action 0x20) a hunter's hit
- *   gets. A monster's blow adds to `+0x458`; the launch tumbles it away from
- *   what hit it and clears it.
+ *   paralysis (action 0x22) while `+0x458` is above 0, then its other
+ *   statuses, then by the hit's reaction, the u16 at `+0x3CA` the attack
+ *   gave it, through a jump table (EU 0x09A75EC0, table 0x09C0C3C8): 2, 3
+ *   and 4, a monster's blow, send it flying (action 0x1F, about 800 units
+ *   in PPSSPP); 0, 1, 8-10, 12, 13, 17 and 18 stagger it (action 0x20,
+ *   about 200 units). A hunter's hit is 1.
  *
  * So the blob goes ahead of the step: a hit is waiting there, and the
- * Comrade hasn't reacted yet. The HUD's hook would be too late, after the
+ * Comrade hasn't reacted yet. A hunter's hit gets reaction 2. The HUD's hook would be too late, after the
  * reaction and before the next hit.
  */
 import { decodeObjects } from "../blob/link.js";
@@ -32,12 +34,12 @@ import { FELYNE_FLING_OBJECTS } from "../blob/felyne-fling-object.js";
 import type { LoadedOverlay } from "../game/load.js";
 import type { LoaderCall } from "../mods.js";
 import type { HookSites } from "./game-hooks.js";
-import { findUnique, jumpTarget, maskImmediates } from "./mips.js";
+import { findUnique, jumpTarget, luiLwAddress, maskImmediates } from "./mips.js";
 import { findUnitManager } from "./two-comrades.js";
 
 /**
  * The Comrade's reaction picker, from its start (EU 0x09A75CBC): a hit waiting
- * (`+0x285`), not while it can't be hit (`+0x35E`), and the launch, action
+ * (`+0x285`), not while it can't be hit (`+0x35E`), and paralysis, action
  * 0x22, when `+0x458` is above 0. Masked with `maskBranches`.
  */
 export const REACTION_SIGNATURE = [
@@ -65,6 +67,21 @@ export const FRAME_SIGNATURE = [
 ] as const;
 /** The step's call, in words. */
 const STEP_CALL = 11;
+
+/**
+ * The picker's jump on the hit's reaction (EU 0x09A75EC0), within
+ * `DISPATCH_REACH` of its start, masked with `maskImmediates`: under 31,
+ * `lui`/`addiu` the table, and `jr` to its entry.
+ */
+export const DISPATCH_SIGNATURE = [
+  0x2c610000, 0x50200000, 0x86230000, 0x3c040000, 0x00031880, 0x24840000, 0x00641821, 0x8c630000,
+  0x00600008, 0x00000000,
+] as const;
+const DISPATCH_REACH = 0x400;
+/** The reaction blob/felyne-fling.c gives a hunter's hit (`SENT_FLYING` there). */
+export const SENT_FLYING = 2;
+/** `move $a0, $s1; jal action; addiu $a1, $zero, 0x1F`: its entry sends the Comrade flying. */
+export const FLYING_WORDS = [0x02202021, 0x0c000000, 0x2405001f] as const;
 /** How far into the step the HUD's update is called, at most. */
 const STEP_LENGTH = 0x400;
 
@@ -83,7 +100,8 @@ export function findFelyneFlingSites(
   const buf = reader.buf;
   const segment = { offset: 0, vaddr: loadBase, size: buf.length };
   const [reaction] = findUnique(buf, segment, [REACTION_SIGNATURE], maskBranches);
-  if (reaction == null) return "this game's Comrade reactions don't match";
+  if (reaction == null || !sendsFlying(buf, loadBase, reaction))
+    return "this game's Comrade reactions don't match";
   const units = findUnitManager(gameTask);
   if (units === null) return "this game's quest Comrade code doesn't match";
   const [frame] = findUnique(buf, segment, [FRAME_SIGNATURE], maskImmediates);
@@ -98,6 +116,18 @@ export function findFelyneFlingSites(
     externs: { rf_felyne_units: units, rf_felyne_step: step },
     calls: [{ call, target: step, overlay: gameTask }],
   };
+}
+
+/** Whether the picker at `reaction` answers reaction `SENT_FLYING` by sending the Comrade flying. */
+function sendsFlying(buf: Buffer, base: number, reaction: number): boolean {
+  const word = (at: number) =>
+    at >= base && at + 4 <= base + buf.length ? buf.readUInt32LE(at - base) : 0;
+  for (let at = reaction; at < reaction + DISPATCH_REACH; at += 4) {
+    if (!DISPATCH_SIGNATURE.every((w, k) => maskImmediates(word(at + k * 4)) === w)) continue;
+    const entry = word(luiLwAddress(word(at + 12), word(at + 20)) + SENT_FLYING * 4);
+    return FLYING_WORDS.every((w, k) => maskBranches(word(entry + k * 4)) === w);
+  }
+  return false;
 }
 
 export const felyneFlingObjects = () => decodeObjects(FELYNE_FLING_OBJECTS);

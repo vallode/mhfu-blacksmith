@@ -31,7 +31,7 @@ an "Uncharted" badge, and doesn't ask them to be on land.
 
 A hunter's attack that hits a Felyne Comrade sends it flying, the tumble a
 monster's heavy blow gives it, in place of the stagger the game gives it. It
-still takes no damage. Every Comrade on the quest is launched this way, the
+still takes no damage. Every Comrade on the quest is sent flying this way, the
 [Second Comrade](guild-perks.md#second-comrade) too, by any hunter's hit. Where the game lets
 no hit land on the Comrade, nothing changes: while it rests in camp, during its
 invincibility frames, and while it's already flying. It's `blob/felyne-fling.c`
@@ -49,11 +49,16 @@ What it found (EU `game_task` and `game_sub`, read and run in PPSSPP;
   unit table offline) like any other, with no damage. The hit sets its
   `+0x285` to 2 and the unit it came from at `+0x2F4`. Nothing hits a unit
   whose `+0x35E` is counting down, which a Comrade resting in camp holds at 30000.
-- The next step, the Comrade picks its reaction (EU 0x09A75CBC): a launch
-  (action `+0x299` = 0x22) if its knock-back, the s16 at `+0x458`, is above 0,
-  and otherwise, for a hunter's hit, a stagger and a short slide back (action
-  0x20). A monster's blow adds to `+0x458`. The launch tumbles it away from
-  whatever hit it, and clears `+0x458`.
+- The next step, the Comrade picks its reaction (EU 0x09A75CBC). Its statuses
+  come first: paralysis (action `+0x299` = 0x22) while the s16 at `+0x458` is
+  above 0, then others. Then the hit's reaction, the u16 at `+0x3CA` that the
+  attack gave it, picks one through a jump table (EU 0x09A75EC0, table
+  0x09C0C3C8). Reactions 2, 3 and 4, a monster's heavy blow, send it flying
+  (action 0x1F): in PPSSPP it tumbles about 800 units away. Reactions 0, 1,
+  8-10, 12, 13, 17 and 18 stagger it, a short slide back of about 200 units
+  (action 0x20). A hunter's hit is reaction 1.
 - So the blob goes ahead of the step's call, where last frame's hit is waiting
-  and the Comrade hasn't reacted, and sets `+0x458` to 1 when the hit came from
-  a hunter. The HUD's hook is too late: by then the Comrade has staggered.
+  and the Comrade hasn't reacted, and makes a hunter's stagger reaction 2. The
+  HUD's hook is too late: by then the Comrade has staggered.
+- The first build set `+0x458` instead, taking it for knock-back. That's
+  paralysis: the Comrade froze with the paralysis icon on its gauge.
