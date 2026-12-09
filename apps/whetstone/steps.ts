@@ -152,17 +152,7 @@ export const PRESETS: readonly Preset[] = [
       "Heavy hits carry more element",
       "Straight to the title screen",
     ],
-    changes: {
-      "quests.keyLabel": true,
-      "monsterAi.aggression": "more",
-      "monsterAi.reach": "less",
-      "monsterAi.scent": true,
-      "monsterAi.dung": true,
-      "elites.enabled": true,
-      "pact.enabled": true,
-      "weapons.elementMotion": true,
-      "boot.skip": "title",
-    },
+    changes: {},
   },
 ];
 
@@ -179,11 +169,8 @@ export function presetSettings(preset: Preset): WhetstoneSettings {
 }
 
 /**
- * Every mod on: the Recommended preset, and the shortcuts it leaves to the
- * player's own call. The in-game options (camera, HUD, left-handed,
- * accessibility) keep their defaults, as the player switches those in game.
+ * Every mod on: the defaults already have every non-in-game mod enabled, and
+ * the in-game options (camera, HUD, left-handed, accessibility) keep their
+ * defaults, as the player switches those in game.
  */
-export const EVERYTHING_ON: WhetstoneSettings = applyWhetstoneSettings(
-  presetSettings(PRESETS[0]!),
-  { "house.bedCycle": true, "village.night": true },
-);
+export const EVERYTHING_ON: WhetstoneSettings = defaultWhetstoneSettings();
