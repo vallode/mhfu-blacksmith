@@ -160,6 +160,13 @@ let despawnFound = true;
 export const setDespawnFound = (found: boolean) => {
   despawnFound = found;
 };
+/** The hunter's six active skills (`has_skill`'s list), at +0x676 on EU. */
+export const SKILL_LIST = 0x676;
+let skillsFound = true;
+/** Whether the quests built next have the hunter's skills found (without them, no curses). */
+export const setSkillsFound = (found: boolean) => {
+  skillsFound = found;
+};
 let rapidFound = true;
 /** Whether the quests built next have the rapid fire table found. */
 export const setRapidFound = (found: boolean) => {
@@ -204,6 +211,7 @@ export function quest(
     rf_pact_units: encodeOptionalFn(UNITS),
     rf_pact_despawn: encodeOptionalFn(despawnFound ? DESPAWN : null),
     rf_pact_rapid_fire: encodeOptionalFn(rapidFound ? RAPID_FIRE : null),
+    rf_pact_skill_list: encodeOptionalFn(skillsFound ? SKILL_LIST : null),
     rf_pact_cleared_fn: encodeOptionalFn(cleared ? CLEARED_FN : null),
     rf_pact_pause_fns: encodePause(pause ? PAUSE_SITES : null),
     rf_pact_online_state: encodeOnlineState({ net: 0x08a631a0, online: 0x100 }),
