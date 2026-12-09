@@ -103,6 +103,7 @@ import type { OvlFile } from "mhfu-extract/src/container/ovl.js";
 import { BinaryReader } from "mhfu-extract/src/binary/reader.js";
 import { displayRarity, rankFromRarity } from "mhfu-extract/src/emit/common.js";
 import { HUNTER_TYPE_BITS } from "mhfu-extract/src/emit/armor.js";
+import { questHub } from "mhfu-extract/src/emit/quests.js";
 import { MAP_AREAS, readGatheringItems } from "mhfu-extract/src/quests/gathering.js";
 import { parseQuest, readObjectives, type ParsedQuest } from "mhfu-extract/src/quests/parser.js";
 import { ARMOR_SLOTS, type ArmorSlot } from "mhfu-extract/src/tables/armor.js";
@@ -127,7 +128,7 @@ import { findTextExterns } from "./hud-text.js";
 import { findComradeDespawn, findUnitManager } from "./two-comrades.js";
 import { findSoundExterns } from "./send-all.js";
 import { isNeverDrawn } from "../game/quest-fields.js";
-import { questTier, type Band, type Tier } from "../game/tiers.js";
+import { isPlayable, questTier, type Band, type Tier } from "../game/tiers.js";
 import type { GameData } from "../game/load.js";
 import { readArmorPieces, pieceName } from "../game/armor.js";
 import { capturableMonsters } from "../game/capturable.js";
@@ -679,7 +680,8 @@ function relatedPieces<T extends { rarity: number; materials: readonly number[];
  * quest gives isn't a gathering quest's. An item can be in more than one grade, in different
  * amounts. The blob offers only the current quest's own tied items
  * (`blob/pact.c`, `tie_quest`), never another quest's nor one no quest is
- * tied to.
+ * tied to. `tokens` (`trainingTokens`) are in Low Rank's hardest grade, one
+ * at a time, for the training quests' jackpots.
  */
 export function pactPool(
   itemValues: ReadonlyMap<number, ItemValue>,
@@ -689,6 +691,7 @@ export function pactPool(
   tied: ReadonlyMap<Band, ReadonlySet<number>> = new Map(),
   quests: readonly PactQuest[] = [],
   dropped: ReadonlySet<number> = new Set(),
+  tokens: ReadonlySet<number> = new Set(),
 ): PactPool {
   const gathered = new Set(quests.flatMap((q) => [...(q.gathered ?? [])]));
   const levels = pactLevels(quests);
@@ -710,7 +713,8 @@ export function pactPool(
         .flatMap((id) => {
           const item = itemValues.get(id);
           const most = demand.get(id);
-          const amount = item && amountOf(id, { ...item, most }, value, g);
+          const token = band === "low" && g === 2 && tokens.has(id);
+          const amount = token ? 1 : item && amountOf(id, { ...item, most }, value, g);
           return amount ? [{ id, amount, most: most ?? 0 }] : [];
         })
         .sort((a, b) => a.id - b.id)
@@ -1108,6 +1112,41 @@ const WHETSTONE_POOL_SEED = "whetstone\u0000pact-pool";
  * randomizer's shuffles, its items, equipment, recipes and rewards as they
  * left them).
  */
+/**
+ * What the Training School's quests give (coins, tickets, Small Goldenfish):
+ * the only items their pacts pay (`blob/pact.c`, `tie_quest`). The blob reads
+ * them as Low Rank, their rank (0, or 4 for Subjugation Training) being none
+ * of High or G Rank's.
+ */
+export function trainingRewards(game: Pick<GameData, "quests">, edits: Pick<Edits, "questNow">) {
+  return game.quests.flatMap((q) => {
+    if (questHub(q.parsed.header.questId) !== "training-school" || !isPlayable(q.parsed)) return [];
+    return parseQuest(edits.questNow(q)).rewards.flatMap((t) => t.items.map((i) => i.itemId));
+  });
+}
+
+/**
+ * What the Training School gives with no price, so no grade of the pool can
+ * hold it: its tickets, which its gear takes, and the Expand Pickaxe. The
+ * training quests' jackpots pay these (`blob/pact.c`, `rf_pact_tokens`).
+ */
+export function trainingTokens(rewards: Iterable<number>, values: ReadonlyMap<number, ItemValue>) {
+  const tokens = new Set<number>();
+  for (const id of rewards) {
+    const item = values.get(id);
+    const drawable = id > 0 && id < TIED_ITEMS && !isNeverDrawn(id);
+    if (drawable && item && item.price <= 0 && item.carry >= 2) tokens.add(id);
+  }
+  return tokens;
+}
+
+/** `rf_pact_tokens`: bit n for item n, a token (`trainingTokens`). */
+export function encodeTokens(tokens: Iterable<number>): Buffer {
+  const out = Buffer.alloc(TIED_ITEMS / 8);
+  for (const id of tokens) if (id > 0 && id < TIED_ITEMS) out[id >> 3]! |= 1 << (id & 7);
+  return out;
+}
+
 export function pactFeature(game: GameData, edits: Edits, options: PactOptions): LoaderFeature {
   return {
     title: "Hunter's Pact",
@@ -1178,12 +1217,15 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
           },
         ];
       });
+      const training = trainingRewards(game, edits);
       const tied = tiedItems([
         ...drops,
         ...quests.flatMap(({ band, items, gathered = [] }) =>
           [...items, ...gathered].map((itemId) => ({ band, itemId })),
         ),
+        ...training.map((itemId) => ({ band: "low" as const, itemId })),
       ]);
+      const tokens = trainingTokens(training, values);
       const rng = options.rng ?? new Rng(WHETSTONE_POOL_SEED);
       const pool = pactPool(
         values,
@@ -1193,8 +1235,10 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
         tied,
         quests,
         new Set(drops.map((d) => d.itemId)),
+        tokens,
       );
       data.rf_pact_pool = encodePactPool(pool);
+      data.rf_pact_tokens = encodeTokens(tokens);
       data.rf_pact_materials = encodePieceMaterials(pool);
       data.rf_pact_areas = encodeMapAreas();
       data.rf_pact_breaks = encodePartBreaks(readPartBreaks(game));

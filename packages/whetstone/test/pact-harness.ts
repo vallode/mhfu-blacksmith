@@ -6,6 +6,7 @@ import { FIRST_CALL_SITE, HOOK, assembleHooks } from "../src/patches/game-hooks.
 import {
   encodeCapturable,
   encodeDrops,
+  encodeTokens,
   encodeOnlineState,
   encodeOptionalFn,
   encodeMapAreas,
@@ -184,6 +185,8 @@ export function quest(
   pause: { online: boolean } | null = null,
   /** The pact's objects: the committed ones, or ones built from edited C (the editor's simulator). */
   objects: { name: string; data: Buffer }[] = pactObjects(),
+  /** The items only a training quest's jackpot pays (`rf_pact_tokens`). */
+  tokens: number[] = [],
 ) {
   const blob = linkBlob([...runtime(), ...objects], BLOB, externs, Infinity, {
     rf_pact_pool: encodePactPool(pool),
@@ -191,6 +194,7 @@ export function quest(
     rf_pact_areas: encodeMapAreas(),
     rf_pact_breaks: encodePartBreaks(partBreakList),
     rf_pact_capturable: encodeCapturable(capturable),
+    rf_pact_tokens: encodeTokens(tokens),
     rf_pact_levels: levels,
     rf_pact_drops: drops,
     rf_pact_level_fn: encodeOptionalFn(levelFn),
