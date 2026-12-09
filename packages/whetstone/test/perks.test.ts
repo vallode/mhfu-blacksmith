@@ -1091,6 +1091,27 @@ test("L and R zoom out and in, the chart drawn plainer zoomed out and within the
   assert.ok(seals() > 0, "back at full size");
 });
 
+test("the chart's ruled lines stay 24 pixels apart at every zoom", () => {
+  const h = hall();
+  h.open();
+  h.press(CROSS);
+  const rules = () =>
+    h.fills
+      .filter(
+        ([, y, w, hh, r, g, b]) =>
+          w === 1 && hh === 233 && y === 32 && r === 0x82 && g === 0xc3 && b === 0xdc,
+      )
+      .map(([x]) => x!);
+  const gaps = (xs: number[]) => xs.slice(1).map((x, i) => x - xs[i]!);
+  for (let zoom = 0; zoom < 4; zoom++) {
+    for (let k = 0; k < 30; k++) h.frame();
+    const xs = rules();
+    assert.ok(xs.length > 5, `zoom step ${zoom}: ${xs.length} lines`);
+    for (const gap of gaps(xs)) assert.equal(gap, 24, `zoom step ${zoom}: lines ${gap} apart`);
+    h.press(L);
+  }
+});
+
 test("the design board's ruled lines stay put wherever the chart was left", () => {
   const h = hall({ board: true, points: 100000 });
   const rules = () =>

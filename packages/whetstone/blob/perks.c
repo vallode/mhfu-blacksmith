@@ -1476,10 +1476,29 @@ static void sheet(u8 *hud, int chart) {
   fill(hud, CX0, CY1 - 8, (u32)cw, 8, SEA_VIGNETTE, 0x40);
   fill(hud, CX0, CY0 + 8, 8, (u32)(ch - 16), SEA_VIGNETTE, 0x30);
   fill(hud, CX1 - 8, CY0 + 8, 8, (u32)(ch - 16), SEA_VIGNETTE, 0x30);
-  const s32 ox = chart ? ((screen_x(0) - CX0) % RULE + RULE) % RULE : 0;
-  const s32 oy = chart ? ((screen_y(0) - CY0) % RULE + RULE) % RULE : 0;
-  for (s32 x = CX0 + ox; x < CX1; x += RULE) fill(hud, x, CY0, 1, (u32)ch, RULED, 0x26);
-  for (s32 y = CY0 + oy; y < CY1; y += RULE) fill(hud, CX0, y, (u32)cw, 1, RULED, 0x26);
+  if (!chart) {
+    for (s32 x = CX0; x < CX1; x += RULE) fill(hud, x, CY0, 1, (u32)ch, RULED, 0x26);
+    for (s32 y = CY0; y < CY1; y += RULE) fill(hud, CX0, y, (u32)cw, 1, RULED, 0x26);
+    return;
+  }
+  /* Lines sit at chart points, so they scale with the zoom and never slide against the land;
+   * zoomed out, every 2nd, 4th... line, so they stay RULE pixels or more apart. Each is placed
+   * from the origin's screen position, so easing the zoom moves them evenly. */
+  s32 step = RULE;
+  while (scaled(step) < RULE) step *= 2;
+  const s32 ox = screen_x(0), oy = screen_y(0);
+  const s32 lo_cx = (CX0 - ox) * 256 / (chart_zoom * step) - 1;
+  const s32 lo_cy = (CY0 - oy) * 256 / (chart_zoom * step) - 1;
+  for (s32 k = lo_cx;; k++) {
+    const s32 x = ox + scaled(k * step);
+    if (x >= CX1) break;
+    if (x >= CX0) fill(hud, x, CY0, 1, (u32)ch, RULED, 0x26);
+  }
+  for (s32 k = lo_cy;; k++) {
+    const s32 y = oy + scaled(k * step);
+    if (y >= CY1) break;
+    if (y >= CY0) fill(hud, CX0, y, (u32)cw, 1, RULED, 0x26);
+  }
 }
 
 /* Draws MHFU's native crenellated card border ON TOP of the sea chart (border-only slices from
