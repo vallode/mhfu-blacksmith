@@ -679,7 +679,7 @@ static void network(void) {
  * set again.
  */
 static const char *values[] = {"OFF", "ON"};
-static const char help_off[] = "Other Whetstone hunters\nrun around the village.\nNeeds PPSSPP's ad hoc\nserver adhoc.vallode.com.\nThe Online Gathering Hall\nworks without this row.";
+static const char help_off[] = "Other Whetstone hunters\nrun around the village.\nNeeds PPSSPP's ad hoc\nserver adhoc.vallode.com.\nFind hunters on Discord:\nwhetstone.vallode.com/link";
 static const char help_bad[] = "PPSSPP's ad hoc server\nisn't Whetstone's. Set it\nto adhoc.vallode.com, with\nrelay mode on (Settings,\nNetworking).";
 static const char help_failed[] = "Couldn't connect. Turn on\nnetworking in PPSSPP and\nset its ad hoc server to\nadhoc.vallode.com, with\nrelay mode on.";
 /* While it's on: the others online, and those where the local hunter is. */

@@ -23,6 +23,8 @@
  *   MAX_CONNS         connections in all (default 4000)
  *   MAX_PER_IP        connections from one address (default 256)
  *   MAX_PER_MAC       relay sockets of one player (default 20)
+ *   WELCOME           chat line to a Whetstone disc as it logs in, once a day
+ *                     per player (default: the Discord link; empty turns it off)
  */
 
 import { realpathSync } from "node:fs";
@@ -53,6 +55,9 @@ export interface Server {
   statusPort: number;
   close(): Promise<void>;
 }
+
+/** The welcome chat line (`WELCOME`): where to find other players. */
+export const DEFAULT_WELCOME = "Welcome! Find hunters on Discord: whetstone.vallode.com/link";
 
 /** A control connection that says nothing for this long is dropped (PPSSPP pings every few seconds). */
 const CTL_IDLE_MS = 60_000;
@@ -178,6 +183,7 @@ function fromEnv(): ServerOptions {
       perMac: Number(env.MAX_PER_MAC ?? DEFAULT_LIMITS.perMac),
     },
     interest: nearest > 0 ? { nearest, farEveryMs: Number(env.INTEREST_FAR_MS ?? 500) } : undefined,
+    welcome: (env.WELCOME ?? DEFAULT_WELCOME) || undefined,
   };
 }
 

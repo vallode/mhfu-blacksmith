@@ -1,5 +1,6 @@
 // Whetstone's web app on Cloudflare: a Worker serving the static assets in
-// dist/, with a script only for the builder's invite gate (`invite/worker.ts`).
+// dist/, with a script only for the builder's invite gate and the online count
+// (`invite/worker.ts`).
 // Deployed by the "Deploy to Cloudflare" workflow
 // (.github/workflows/cloudflare-deploy.yml) after `pnpm build` has written
 // dist/. Response headers for static assets are in _headers, which build.mjs
@@ -7,8 +8,8 @@
 {
   "name": "mhfu-whetstone",
   "compatibility_date": "2026-10-22",
-  // Only runs for the builder page, its scripts and `/invite` (run_worker_first
-  // below). About, FAQ, images and fonts stay free static requests.
+  // Only runs for the builder page, its scripts, `/invite` and `/online.json`
+  // (run_worker_first below). About, FAQ, images and fonts stay free static requests.
   "main": "invite/worker.ts",
   "assets": {
     "directory": "./dist",
@@ -26,6 +27,7 @@
       "/invite",
       "/invite/*",
       "/invite.html",
+      "/online.json",
     ],
   },
   // Invite attempts per minute from one address, per Cloudflare location
@@ -35,6 +37,8 @@
   "ratelimits": [
     { "name": "LIMITER", "namespace_id": "417003", "simple": { "limit": 20, "period": 60 } },
   ],
+  // The ad hoc server's counts, for `/online.json` (invite/online.ts).
+  "vars": { "ADHOC_STATUS_URL": "http://adhoc.vallode.com:27314/status" },
   // Production at whetstone.vallode.com (a custom domain on the Worker) and
   // mhfu-whetstone.<account>.workers.dev, and a preview URL per branch (see
   // the workflow).
