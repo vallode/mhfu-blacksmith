@@ -1290,7 +1290,9 @@ static void curse_frame(u8 *q, u8 *hunter) {
 /*
  * The quest left before it was over (abandoned): the curse comes out of the
  * list it was written into, where it's still there. The armor gives nothing
- * of its tree (curse_fits), so the ID there is the curse's.
+ * of its tree (curse_fits), so the ID there is the curse's. The hunter is
+ * the EBOOT's own object (EU 0x090B3440, below game_task), the same in the
+ * village, so the list is still the hunter's once game_task is gone.
  */
 static void uncurse(void) {
   if (cursed && cursed_list) {
