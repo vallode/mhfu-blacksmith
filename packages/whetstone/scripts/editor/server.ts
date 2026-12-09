@@ -300,8 +300,13 @@ const server = createServer(async (req, res) => {
       const p = path.join(IMAGES, icon[1]!);
       return existsSync(p) ? send(res, 200, readFileSync(p), TYPES[".png"]) : send(res, 404, "{}");
     }
-    const file = url.pathname === "/" ? "page.html" : url.pathname.slice(1);
-    if (/^page\.(html|js|css)$/.test(file)) {
+    const file =
+      url.pathname === "/"
+        ? "page.html"
+        : url.pathname === "/fog-lab"
+          ? "fog-lab.html"
+          : url.pathname.slice(1);
+    if (/^(page|fog-lab)\.(html|js|css)$/.test(file)) {
       return send(res, 200, readFileSync(path.join(HERE, file)), TYPES[path.extname(file)]);
     }
     send(res, 404, JSON.stringify({ error: "not found" }));

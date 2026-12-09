@@ -587,13 +587,35 @@ gate (Hunter Rank, Village stars or a milestone counter) and/or a perk to own.
 Under fog a region has no land, marks, seals or routes, the cursor and the
 D-pad never stop on it, the Guild Hall's stub toward it isn't drawn, SELECT's
 list leaves it out and the camera can't leave the chart for it (its fog is
-inside the chart's edge, so it shows there). Its place is a bank of pale
-clouds, one in each cell of a grid over the region that holds a perk or land
-(the cell grows until there are 32 or fewer), each off its cell's middle and of
-its own size, drifting; ink drawings of a coast, hills, waves, a ship and a "?"
-show faintly in it. It is about 150 to 250 fills a region in view at full size
-and half that zoomed out, and a fogged region skips its land and marks, which
-are most of a frame.
+inside the chart's edge, so it shows there).
+
+The fog is one bank over the whole chart, rolling in from its edges to the
+islands. As the chart opens, a coarse grid (64 chart pixels a node, 7 KB)
+takes how far each node is from its nearest piece of land, and that land's
+region. The view is a grid of cells 32 chart pixels across, doubled zoomed
+out until a cell is 22 pixels on screen, each reading the coarse grid at its
+middle: within 48 chart pixels of revealed land (or 5/8 of a cell, if that's
+more, so no fog reaches a coast zoomed out) the sea is clear, then the fog
+thickens over 50 to a full bank; land under fog, and the open sea out of
+reach of land, is all bank. Each cell is blurred with the eight round it.
+
+Drawn, the fog is a flat bank and round clouds over it. The bank is where the
+fog passes 200 of 255: strips 4 pixels tall, each one fill from where the fog
+(between the cells' middles) crosses 200 to where it crosses back. The clouds
+sit on a lattice 0.7 of a cell apart, rows staggered, each point moved
+anywhere in nine tenths of its place so no lattice shows. A cloud's size runs
+from a quarter of the spacing in thin fog to 2.55 times it in the bank, give
+or take 17%, and its alpha is the fog's under it; it's lit on top past 40%
+fog, and drifts. A cloud is seven non-overlapping bands (one even alpha), five
+when it's wholly in the bank and its neighbours hide the steps, and fewer
+when it's small on screen (a step each way per 10 pixels of radius). The bank and the
+clouds stop 300 fills short of the frame's budget, for what's drawn after
+them; when what's left is short, every cloud in view is drawn plainer, then
+only every few, so they thin out evenly. The
+clouds in reach of the view are worked out with its cells, so a frame only
+moves them. The look and its numbers come from the editor's fog lab
+(`pnpm --filter whetstone editor`, then `/fog-lab`), which draws five ways of
+doing the fog at the PSP's resolution with only fills, and counts them.
 
 | Region                          | Reveal                                               |
 | ------------------------------- | ---------------------------------------------------- |
@@ -608,7 +630,7 @@ are most of a frame.
 The fog lifts for good: its bit is in `rf_save_data.regions_seen`, set when the
 reveal is met. When the chart is open and one is met (a purchase, or on opening
 after the quest that earned it), the next region's fog thins out over about a
-second with the purchase sound, and the view glides to its first perk and
+second, down to the clear sea round its coast, with the purchase sound, and the view glides to its first perk and
 chooses it. One region at a time, a couple of seconds apart. A save from before
 the fog that already owns a perk in a region (and the design board's disc, and a
 disc without the gates) has no fog there, with no ceremony. The editor's Fog
