@@ -60,6 +60,7 @@ import {
   maskImmediates,
   maskWord,
   word,
+  segmentWords,
 } from "./mips.js";
 
 /** `isPaused`, `pause` and `unpause`, one after another (EU 0x088567B4), masked. */
@@ -216,7 +217,7 @@ export function findPauseSites(vanillaEboot: Buffer): PauseSites | string {
   ]);
   if (paused == null) return "this EBOOT's pause code doesn't match";
   if (noPause == null) return "this EBOOT's pause check doesn't match";
-  const at = (vaddr: number) => word(vanillaEboot, segment.offset + (vaddr - segment.vaddr));
+  const at = segmentWords(vanillaEboot, segment);
   const dim = paused - DIM_BEFORE_PAUSED;
   const matches = DIM_SIGNATURE.every((w, k) => maskWord(at(dim - 8 + k * 4)) === w);
   if (!matches || jumpTarget(at(dim + 8), dim + 8) !== paused) {
@@ -242,7 +243,7 @@ export function findPhotoSites(
   if (ambientUpdate == null || ambientSet == null) {
     return "this EBOOT's ambient effects (rain) code doesn't match";
   }
-  const at = (vaddr: number) => word(vanillaEboot, segment.offset + (vaddr - segment.vaddr));
+  const at = segmentWords(vanillaEboot, segment);
   const ambient = hiLo(at(ambientSet), at(ambientSet + 4));
   // `lui v1, 1; …; lw s2, -0x5D20(v1)`, `lw t9, 0x1C(t9)`, `lw s1, 0x14(s2)`.
   const ambientList = hiLo(at(ambientUpdate + 4 * 4), at(ambientUpdate + 7 * 4));
@@ -262,7 +263,7 @@ export function findPhotoExterns(
   if (!segment) return "the EBOOT isn't an ELF";
   const renderer = findRendererGlobal(vanillaEboot, segment);
   if (typeof renderer === "string") return renderer;
-  const at = (vaddr: number) => word(vanillaEboot, segment.offset + (vaddr - segment.vaddr));
+  const at = segmentWords(vanillaEboot, segment);
   // `lui v0, hi; jal padRead; lw a0, lo(pad)(v0)`: the pad object's global.
   const [lui, lw] = [at(sites.pad - 4), at(sites.pad + 4)];
   const luiReg = (lui >>> 16) & 31;
@@ -311,7 +312,7 @@ export function dimsPause(disc: {
 /** Patches the dimming in `eboot` (a copy to edit) to draw only for the game's own pause. */
 export function patchDim(eboot: Buffer, photo: PauseSites): void {
   const segment = codeSegment(eboot)!;
-  const at = (vaddr: number) => word(eboot, segment.offset + (vaddr - segment.vaddr));
+  const at = segmentWords(eboot, segment);
   const offset = segment.offset + (photo.dim - segment.vaddr);
   const words = dimWords({
     frame: at(photo.dim),

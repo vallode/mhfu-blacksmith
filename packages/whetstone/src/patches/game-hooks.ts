@@ -146,6 +146,8 @@ import {
   maskImmediates,
   type Segment,
   word,
+  segmentWords,
+  segmentOffset,
 } from "./mips.js";
 
 export const HOOK = {
@@ -542,7 +544,7 @@ export interface MenuSites {
 
 /** Both START menus' calls for hook 8, or why they can't be found. */
 export function findMenuSites(vanillaEboot: Buffer, segment: Segment): MenuSites[] | string {
-  const at = (vaddr: number) => word(vanillaEboot, segment.offset + (vaddr - segment.vaddr));
+  const at = segmentWords(vanillaEboot, segment);
   const inSegment = (vaddr: number) =>
     vaddr >= segment.vaddr && vaddr + 4 <= segment.vaddr + segment.size;
   const found = findUnique(
@@ -633,7 +635,7 @@ export function findHookSites(
   if (hudUpdate == null || gauges == null) return "this EBOOT's HUD code doesn't match";
   const rewardRoll = rewardWalk == null ? null : functionStart(vanillaEboot, segment, rewardWalk);
   if (rewardRoll == null) return "this EBOOT's quest reward code doesn't match";
-  const offsetOf = (vaddr: number) => segment.offset + (vaddr - segment.vaddr);
+  const offsetOf = segmentOffset(segment);
   if (word(vanillaEboot, offsetOf(gauges) + 0x14) !== 0x8c831194) {
     return "this EBOOT's HUD code doesn't match";
   }
@@ -983,7 +985,7 @@ export function writeMenuCalls(
   sites: MenuSites,
   stubs: MenuStubs,
 ): void {
-  const offsetOf = (vaddr: number) => segment.offset + (vaddr - segment.vaddr);
+  const offsetOf = segmentOffset(segment);
   for (const key of ["label", "select", "run", "draw"] as const) {
     eboot.writeUInt32LE(jalTo(stubs[key]), offsetOf(sites[key].call));
   }
@@ -1032,7 +1034,7 @@ export function writeHookCalls(
   sites: PadSites | HookSites,
   stubs: readonly number[],
 ): void {
-  const offsetOf = (vaddr: number) => sites.segment.offset + (vaddr - sites.segment.vaddr);
+  const offsetOf = segmentOffset(sites.segment);
   if (!hasAllSites(sites)) {
     eboot.writeUInt32LE(jalTo(stubs[0]!), offsetOf(sites.ctrl));
     return;

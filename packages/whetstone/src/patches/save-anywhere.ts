@@ -25,7 +25,7 @@ import { decodeObjects } from "../blob/link.js";
 import { SAVE_ANYWHERE_OBJECTS } from "../blob/save-anywhere-object.js";
 import type { LoadedOverlay } from "../game/load.js";
 import type { LoaderFeature } from "../mods.js";
-import { hiLo, jumpTarget, op } from "./mips.js";
+import { hiLo, jumpTarget, op, codeWordsOr0 } from "./mips.js";
 import { prepareStayInBed } from "./stay-in-bed.js";
 
 export const saveAnywhereObjects = () => decodeObjects(SAVE_ANYWHERE_OBJECTS);
@@ -41,8 +41,7 @@ export function findExit(
 ): { exit: number; town: number } | string {
   const { reader, loadBase: base } = lobbyTask.ovl;
   const code = reader.buf;
-  const at = (vaddr: number) =>
-    vaddr >= base && vaddr + 4 <= base + code.length ? code.readUInt32LE(vaddr - base) : 0;
+  const at = codeWordsOr0(code, base);
   for (let pc = base; pc + 0x38 <= base + code.length; pc += 4) {
     if (op(at(pc)) !== 3 || jumpTarget(at(pc), pc) !== poll) continue;
     const exit = pc + 0x30;

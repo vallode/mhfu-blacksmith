@@ -35,7 +35,7 @@ import { ASPECT_WORD, findProjectionUpdate } from "./camera.js";
 import { findImports } from "./code-loader.js";
 import type { HookCall } from "./game-hooks.js";
 import { findRendererGlobal } from "./hitboxes.js";
-import { codeSegment, findUnique, maskWord } from "./mips.js";
+import { codeSegment, findUnique, maskWord, segmentOffset } from "./mips.js";
 import { findMonsterExterns } from "./monster-hp.js";
 import { FILL_SIGNATURE } from "./hud-text.js";
 import { SYSTEM_TIME_LOW_NID } from "./code-loader.js";
@@ -107,7 +107,7 @@ export function prepareTargetCamera(
   const [fill] = findUnique(vanillaEboot, segment, [FILL_SIGNATURE.map(maskWord)]);
   if (fill == null) return "this EBOOT's HUD fill code doesn't match";
   const read = projection.at + READ_WORD * 4;
-  const offsetOf = (vaddr: number) => segment.offset + (vaddr - segment.vaddr);
+  const offsetOf = segmentOffset(segment);
   return {
     externs: {
       rf_camera: renderer,

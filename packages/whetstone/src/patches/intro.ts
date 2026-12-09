@@ -20,7 +20,7 @@ import { decodeObjects } from "../blob/link.js";
 import { INTRO_OBJECTS } from "../blob/intro-object.js";
 import type { LoaderCall, LoaderFeature } from "../mods.js";
 import { MENU, type HookSites, type MenuSites } from "./game-hooks.js";
-import { functionStart, hiLo, jalsTo, jumpTarget, op } from "./mips.js";
+import { functionStart, hiLo, jalsTo, jumpTarget, op, segmentWordsOr0 } from "./mips.js";
 
 /** `move $a0, $s1`: each layer call's delay slot. */
 const HUD_ARG = 0x02202021;
@@ -43,10 +43,7 @@ export function prepareIntro(
   menus: readonly MenuSites[],
 ): Intro | string {
   const { segment } = sites;
-  const at = (vaddr: number) =>
-    vaddr >= segment.vaddr && vaddr + 4 <= segment.vaddr + segment.size
-      ? vanillaEboot.readUInt32LE(segment.offset + (vaddr - segment.vaddr))
-      : 0;
+  const at = segmentWordsOr0(vanillaEboot, segment);
   const why = "this EBOOT's town HUD doesn't match";
   const village = menus.find((m) => m.menu === MENU.village);
   if (!village) return why;

@@ -27,7 +27,13 @@ import { GATHER_OBJECTS } from "../blob/gather-object.js";
 import type { LoadedOverlay } from "../game/load.js";
 import type { LoaderCall, LoaderFeature } from "../mods.js";
 import { codeSegment, findUnique, hiLo, jumpTarget, maskImmediates } from "./mips.js";
-import { HAND_GATHER_SIGNATURE, ZONE_TEST_SIGNATURE } from "./perks-gathering.js";
+import {
+  HAND_GATHER_SIGNATURE,
+  ZONE_TEST_SIGNATURE,
+  NODES_CALL,
+  QUEST_LUI,
+  QUEST_LW,
+} from "./perks-gathering.js";
 import { USE_AT_SPOT_SIGNATURE } from "./perks-kits.js";
 
 /** In `use_at_spot`: the save's `lui`/`lw`, the two tests, the finder and a `pouch_slot` call. */
@@ -36,10 +42,6 @@ const SAVE_LW = 0x18;
 const BLOCKED_CALLS = [0x38, 0x4c] as const;
 const FINDER_CALL = 0x78;
 const POUCH_CALL = 0x148;
-/** In the hand gather's completion: the quest global's `lui`/`lw` and `jal get_area_nodes`. */
-const QUEST_LUI = 0x1c;
-const QUEST_LW = 0x28;
-const NODES_CALL = 0x24;
 /** ○'s delay slots: `move $a1, $zero` (modes 0) and `li $a1, 1`. */
 const MODE_0 = 0x00002821;
 const MODE_1 = 0x24050001;

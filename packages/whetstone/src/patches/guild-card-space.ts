@@ -52,6 +52,7 @@ import {
   jalTo,
   type Segment,
   word,
+  segmentOffset,
 } from "./mips.js";
 
 /** Received Guild Cards in the save, and the game's count of them. */
@@ -313,7 +314,7 @@ function find(vanillaEboot: Buffer, gameSub: Buffer): Found | string {
     SAVE_INIT_SIGNATURE,
   ]);
   if (compact == null || saveInit == null) return "this EBOOT's code doesn't match";
-  const offsetOf = (vaddr: number) => segment.offset + (vaddr - segment.vaddr);
+  const offsetOf = segmentOffset(segment);
   const at = (vaddr: number) => word(vanillaEboot, offsetOf(vaddr));
 
   // The compaction ends with `jr ra; addiu sp, sp, 64` at its last two words.
@@ -377,7 +378,7 @@ export function prepareGuildCardSpace(
     edits,
     () => {
       const out = edits.eboot();
-      const offsetOf = (vaddr: number) => segment.offset + (vaddr - segment.vaddr);
+      const offsetOf = segmentOffset(segment);
       for (let k = 0; k < COMPACT_WORDS; k++) {
         out.writeUInt32LE(compaction[k] ?? 0, offsetOf(compact) + k * 4);
       }

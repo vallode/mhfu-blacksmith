@@ -25,6 +25,7 @@
 import type { Edits } from "../edits.js";
 import type { LoadedOverlay } from "../game/load.js";
 import type { Report } from "../report.js";
+import { NOP } from "./mips.js";
 
 /**
  * The countdown, exactly (EU 0x09AC74E8, JP 0x09AC27B8): `lbu a1,0x3d0(a0);
@@ -38,7 +39,6 @@ export const COUNTDOWN = [
 ];
 /** The `addiu v1,v1,-1`, in words from the countdown's start. */
 export const DECREMENT = 9;
-const NOP = 0;
 
 /** Where the countdown is in `ovl` (a file offset), or why not. */
 function findCountdown(file: Buffer): number | string {

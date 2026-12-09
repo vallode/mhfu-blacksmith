@@ -42,7 +42,7 @@ import { HITBOXES_OBJECTS } from "../blob/hitboxes-object.js";
 import type { LoaderFeature } from "../mods.js";
 import { findMonsterExterns } from "./monster-hp.js";
 import { FILL_SIGNATURE } from "./hud-text.js";
-import { findUnique, hiLo, maskWord, type Segment, word } from "./mips.js";
+import { findUnique, hiLo, maskWord, type Segment, word, segmentWords } from "./mips.js";
 
 /** The attack list's offset in the pool. */
 const ATTACK_LIST = 0x502c;
@@ -112,7 +112,7 @@ export function globalsReadAt(buf: Buffer, field: number): Set<number> {
 /** The global holding the renderer (EU 0x089CBBE4), from the draw loop sending its projection; or why not. */
 export function findRendererGlobal(vanillaEboot: Buffer, segment: Segment): number | string {
   const [projection] = findUnique(vanillaEboot, segment, [PROJECTION_SIGNATURE]);
-  const at32 = (vaddr: number) => word(vanillaEboot, segment.offset + (vaddr - segment.vaddr));
+  const at32 = segmentWords(vanillaEboot, segment);
   if (projection == null || PROJECTION_WORDS.some(([k, w]) => at32(projection + k) !== w)) {
     return "this EBOOT's projection code doesn't match";
   }
@@ -133,7 +133,7 @@ export function findHitboxExterns(
     VIEW_SIGNATURE,
     FILL_SIGNATURE.map(maskWord),
   ]);
-  const at32 = (vaddr: number) => word(vanillaEboot, segment.offset + (vaddr - segment.vaddr));
+  const at32 = segmentWords(vanillaEboot, segment);
   if (projection == null || PROJECTION_WORDS.some(([k, w]) => at32(projection + k) !== w)) {
     return "this EBOOT's projection code doesn't match";
   }

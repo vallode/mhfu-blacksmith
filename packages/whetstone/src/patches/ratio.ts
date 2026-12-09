@@ -59,6 +59,9 @@ import {
   jumpTarget,
   maskWord,
   type Segment,
+  segmentWords,
+  segmentOffset,
+  JR_RA,
 } from "./mips.js";
 
 /** The linking routine, whole: exact words. */
@@ -69,7 +72,6 @@ export const LINK_SIGNATURE = [
 ];
 /** `jr $ra` in the projection, from its start, and the words there. */
 const PROJECT_RETURN = 0x14c;
-const JR_RA = 0x03e00008;
 const PROJECT_DELAY = 0x27bd0020; // addiu $sp, $sp, 0x20
 
 /**
@@ -144,7 +146,7 @@ export const MAP_SIGNATURE = [
  * minimap's two, the item bar, the names, the scope and the shots' two.
  */
 function findPins(eboot: Buffer, segment: Segment, gauges: number): HookCall[] | string {
-  const at = (vaddr: number) => eboot.readUInt32LE(segment.offset + (vaddr - segment.vaddr));
+  const at = segmentWords(eboot, segment);
   const isCall = (word: number) => word >>> 26 === 0x03;
   const callsTo = (target: number): HookCall[] =>
     jalsTo(eboot, segment, target).map((call) => ({ call, target }));
@@ -201,7 +203,7 @@ export function findRatioSites(
     PROJECT_SIGNATURE,
   ]);
   if (link == null) return "this EBOOT's drawing code doesn't match";
-  const offsetOf = (vaddr: number) => segment.offset + (vaddr - segment.vaddr);
+  const offsetOf = segmentOffset(segment);
   const at = (vaddr: number) => vanillaEboot.readUInt32LE(offsetOf(vaddr));
   const end = project == null ? null : project + PROJECT_RETURN;
   if (end == null || at(end) !== JR_RA || at(end + 4) !== PROJECT_DELAY) {
