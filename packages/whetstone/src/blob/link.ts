@@ -340,6 +340,12 @@ export function linkBlob(
   image.writeUInt32LE(BLOB_MAGIC, HEADER.magic);
   image.writeUInt32LE(image.length, HEADER.size);
   image.writeUInt32LE(init, HEADER.init);
+  for (const name of globals.keys()) {
+    const hook = /^rf_hook(\d+)$/.exec(name);
+    if (hook && Number(hook[1]) >= MAX_HOOKS) {
+      throw new Error(`${name}: the blob header has room for rf_hook0…rf_hook${MAX_HOOKS - 1}`);
+    }
+  }
   for (let k = 0; k < MAX_HOOKS; k++) {
     image.writeUInt32LE(globals.get(`rf_hook${k}`) ?? 0, HEADER.hooks + k * 4);
   }
