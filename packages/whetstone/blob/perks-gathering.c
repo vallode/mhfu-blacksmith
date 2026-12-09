@@ -243,6 +243,10 @@ extern const u8 rf_perks_vitals_hud_sprite[] __attribute__((weak)); /* sprite(hu
 /* The hexagon's art is on the HUD sheet (src/patches/gather-cue-art.ts), weak: 0 where it isn't. */
 extern const u8 rf_gathering_cue_art[] __attribute__((weak));
 extern const u8 rf_perks_vitals_hud_sprites[]; /* the table `sprite` indexes */
+/* The same sheet's sprite with a colour and alpha, as the item icon draws (src/patches/hud-text.ts):
+ * sprite(hud, x, y, w, h, r, g, b, [sp] alpha, [sp] sprite). Weak: 0 where it wasn't found, and
+ * the hexagon and button are drawn opaque. */
+extern const u8 rf_hud_sprite_rgba[] __attribute__((weak));
 /* The stage's action-zone test, weak: 0 where it wasn't found (no fishing cue), and the global
  * holding the stage manager it asks, which it follows without a null check. */
 extern const u8 rf_fishing_zone[] __attribute__((weak));
@@ -262,6 +266,8 @@ static int kits_has_bait(u8 *s, int frog);
 #define CUE_ABOVE 0x42c80000u /* 100.0 */
 #define CUE_HEAD 0x43520000u  /* 210.0: above the feet, just over the head */
 #define CUE_GAUGES_HIDDEN 2
+/* The cue's alpha: see-through, so it doesn't hide a monster behind the hunter's head. */
+#define CUE_ALPHA 0xa0
 #define CUE_BACK 30          /* the hexagon behind the icon */
 #define CUE_STRIPS 5
 #define CUE_STRIP (CUE_BACK / CUE_STRIPS)
@@ -385,19 +391,27 @@ static const struct {
     CUE_RECORD(1, 201),  CUE_RECORD(33, 201),
 };
 
+/* A sprite of the HUD sheet, faded to the cue's alpha where the routine for it was found. */
+static void cue_sprite(u8 *hud, s32 x, s32 y, u32 w, u32 h, u32 sprite) {
+  if ((u32)rf_hud_sprite_rgba) {
+    rf_call10(rf_hud_sprite_rgba, (u32)hud, (u32)x, (u32)y, w, h, 255, 255, 255, CUE_ALPHA, sprite);
+  } else {
+    rf_call8(rf_perks_vitals_hud_sprite, (u32)hud, (u32)x, (u32)y, w, h, sprite, 0, 0);
+  }
+}
+
 /* The hexagon, its foot at x, y. */
 static void cue_back(u8 *hud, s32 x, s32 y) {
   if (!rf_gathering_cue_art) {
-    rf_call8(rf_perks_vitals_hud_sprite, (u32)hud, (u32)(x - CUE_BACK / 2), (u32)(y - CUE_BACK),
-             CUE_BACK, CUE_BACK, CUE_BACK_SPRITE, 0, 0);
+    cue_sprite(hud, x - CUE_BACK / 2, y - CUE_BACK, CUE_BACK, CUE_BACK, CUE_BACK_SPRITE);
     return;
   }
   for (u32 k = 0; k < CUE_STRIPS; k++) {
     /* The index the routine turns into the record: index × 12 wraps to its offset. */
     const u32 sprite =
         (((u32)&cue_strips[k] - (u32)rf_perks_vitals_hud_sprites) >> 2) * 0xaaaaaaabu;
-    rf_call8(rf_perks_vitals_hud_sprite, (u32)hud, (u32)(x - CUE_BACK / 2),
-             (u32)(y - CUE_BACK + (s32)k * CUE_STRIP), CUE_BACK, CUE_STRIP, sprite, 0, 0);
+    cue_sprite(hud, x - CUE_BACK / 2, y - CUE_BACK + (s32)k * CUE_STRIP, CUE_BACK, CUE_STRIP,
+               sprite);
   }
 }
 
@@ -473,10 +487,10 @@ static void gather_cue_draw(u8 *hud, int was_shown) {
   if (rf_ratio_about) rf_ratio_about(x, y);
   if ((u32)rf_perks_vitals_hud_sprite) cue_back(hud, x, y);
   rf_call8(rf_item_icon, (u32)hud, item, (u32)left, (u32)(bottom - CUE_ICON), CUE_ICON, CUE_ICON, 0,
-           255);
+           CUE_ALPHA);
   if ((u32)rf_perks_vitals_hud_sprite && button) {
-    rf_call8(rf_perks_vitals_hud_sprite, (u32)hud, (u32)(left + CUE_ICON - CUE_OVERLAP),
-             (u32)(bottom - CUE_BUTTON + 1), CUE_BUTTON, CUE_BUTTON, button, 0, 0);
+    cue_sprite(hud, left + CUE_ICON - CUE_OVERLAP, bottom - CUE_BUTTON + 1, CUE_BUTTON, CUE_BUTTON,
+               button);
   }
   if (rf_ratio_done) rf_ratio_done();
 }
