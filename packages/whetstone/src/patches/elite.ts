@@ -159,6 +159,9 @@ export function findEliteExterns(
   };
 }
 
+/** Why elites don't follow the hunter, where `chaseExterns` turned it off. */
+export const CHASE_PROBLEM = "this game's renderer or map code doesn't match";
+
 /**
  * The chase's externs. Following the hunter needs the renderer, and the
  * stage lists to keep out of Base Camp; without either, `rf_elite_chase` is 1

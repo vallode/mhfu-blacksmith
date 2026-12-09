@@ -175,7 +175,8 @@ icon for the spot the hunter stands in (hand gathering shows its likeliest item'
 button that gathers there show over their head: ○ by hand, and at a mining
 or bug point or a fishing spot ○ with [Easier gathering](items.md#easier-gathering)
 and □ without it. There the button is left out while no pickaxe, net
-(a kit's counts) or bait is carried, a Frog only for □. What it goes by (EU
+(a kit's counts) or bait is carried, a Frog only for □. A ○ cue isn't shown
+while a carve is in reach, as ○ carves there. What it goes by (EU
 addresses):
 
 - The game takes the first of the area's nodes the hunter stands in, in list
@@ -186,6 +187,11 @@ addresses):
   dispatcher at 0x09A9A8E0 sends to 0x09AA5170 or 0x09AA9148; a hand gather
   also wants `hunter+0x48C` bit 0x100 clear. The cue shows only then. Only
   □ mines, nets or fishes there, unless Easier gathering makes ○ do it.
+- ○ carves before it gathers when the game's carve test finds a carve in
+  reach and that bit is clear ([Easier gathering](items.md#easier-gathering)
+  has the addresses); □ never carves. The cue asks the same test
+  (`src/patches/carve.ts`); without it, a note, and the ○ cue shows by a
+  carve.
 - Fishing spots are the stage's action zones of kind 0x17, asked of the
   game's own test (0x09AA6A18) once the stage manager it follows
   (0x09A4F060) is there.

@@ -9,6 +9,7 @@ import {
   ZONE_TEST_SIGNATURE,
   prepareGathering,
 } from "../src/patches/perks-gathering.js";
+import { USE_AT_SPOT_SIGNATURE } from "../src/patches/perks-kits.js";
 import { HUD, bootBlob, overlayOf } from "./game.js";
 import { saved } from "./save-data.js";
 
@@ -42,6 +43,9 @@ const CAMERA_GLOBAL = 0x09b71000;
 const CAMERA = 0x09b72000;
 const PROJECT = 0x0890f300;
 const VITALS_SPRITE = 0x0890f400;
+const CARVE_KIND = 0x0890f500;
+const CARVE_SPOTS_GLOBAL = 0x09b73000;
+const CARVE_SPOTS = 0x09b74000;
 /** The game task's name, where the cue looks for it, and a camera and projection for the head. */
 const CUE_EXTERNS = {
   rf_gathering_game_task: GAME_TASK,
@@ -341,7 +345,7 @@ test("without the disc's code the gathering perks do nothing", () => {
 });
 
 /** A made-up game_task and EBOOT holding just what `prepareGathering` looks for. */
-function findGathering(zoneWords: readonly number[]) {
+function findGathering(zoneWords: readonly number[], { carveTest = true } = {}) {
   const base = 0x09a00000;
   const eboot = 0x08800000;
   const jal = (to: number) => (0x0c000000 | ((to >>> 2) & 0x3ffffff)) >>> 0;
@@ -354,6 +358,10 @@ function findGathering(zoneWords: readonly number[]) {
   put(game, 0x40 + 0x28, [0x8c442c7c]);
   put(game, 0x40 + 0xe8, [jal(eboot + 0x100), 0x30657fff]);
   put(game, 0x200, zoneWords);
+  // use_at_spot and its carve test (src/patches/carve.ts).
+  put(game, 0x300, USE_AT_SPOT_SIGNATURE);
+  if (carveTest)
+    put(game, 0x380, [0x3c0208a6, 0x8c442c7c, jal(CARVE_KIND), 0x02402821, 0x3044ffff]);
   const boot = Buffer.alloc(0x200);
   put(boot, 0x100, [0x27bdffe0, 0, jal(TABLE_FN), 0x30a5ffff]);
   const found = prepareGathering(boot, overlayOf(game, base), {
@@ -372,6 +380,8 @@ test("the fishing zone test is found by its signature, whatever its immediates",
   const found = findGathering(words);
   assert.equal(found.externs.rf_fishing_zone, found.zone);
   assert.equal(found.externs.rf_fishing_stage, 0x09a4f060);
+  assert.equal(found.externs.rf_carve_kind, CARVE_KIND);
+  assert.equal(found.externs.rf_carve_spots, 0x08a62c7c);
   assert.deepEqual(found.notes, []);
 });
 
@@ -380,6 +390,14 @@ test("without the fishing zone test the track is in, and a note says what isn't"
   assert.equal(found.externs.rf_fishing_zone, undefined);
   assert.equal(found.notes.length, 1);
   assert.match(found.notes[0]!, /fishing spots/);
+});
+
+test("without the carve test the track is in, and a note says what isn't", () => {
+  const found = findGathering(ZONE_TEST_SIGNATURE, { carveTest: false });
+  assert.equal(found.externs.rf_carve_kind, undefined);
+  assert.equal(found.externs.rf_carve_spots, undefined);
+  assert.equal(found.notes.length, 1);
+  assert.match(found.notes[0]!, /carve isn't in: this game's carve test doesn't match/);
 });
 
 test("without the disc's code Master Surveyor doesn't refill a point", () => {
@@ -426,4 +444,66 @@ test("the cue leaves out the hexagon when the Vitals sprite wasn't found", () =>
   g.cpu.native.set(EXTERNS.rf_item_icon, () => (icons++, 0));
   g.hud();
   assert.equal(icons, 1, "the bare icon is drawn");
+});
+
+/** The cue at a hand or mining point, with the carve test linked and a carve of `carve` in reach. */
+function cueBy(
+  kind: number,
+  carve: number,
+  { carveTest = true, noGather = false, easy = false } = {},
+) {
+  const g = gathering({
+    externs: {
+      ...CUE_EXTERNS,
+      // Easier gathering's first ○ call: ○ mines there.
+      ...(easy && { rf_gather_site: 0x09a6d200 }),
+      rf_perks_vitals_hud_sprite: VITALS_SPRITE,
+      ...(carveTest && { rf_carve_kind: CARVE_KIND, rf_carve_spots: CARVE_SPOTS_GLOBAL }),
+    },
+  });
+  g.setNodes([{ count: 1, kind, index: 0 }]);
+  standingInAHandPoint(g);
+  if (noGather) g.cpu.setU32(HUNTER + 0x48c, 0x100);
+  g.cpu.setU32(CARVE_SPOTS_GLOBAL, CARVE_SPOTS);
+  const asked: number[][] = [];
+  g.cpu.native.set(CARVE_KIND, () => {
+    asked.push([g.cpu.reg[4]! >>> 0, g.cpu.reg[5]! >>> 0]);
+    return carve;
+  });
+  const sprites: number[] = [];
+  g.cpu.native.set(VITALS_SPRITE, () => (sprites.push(g.cpu.reg[9]! >>> 0), 0));
+  let icons = 0;
+  g.cpu.native.set(EXTERNS.rf_item_icon, () => (icons++, 0));
+  g.hud();
+  return { icons, sprites, asked };
+}
+
+test("the ○ cue isn't shown while a carve is in reach, as ○ carves there", () => {
+  const hidden = cueBy(KIND_HAND, 0);
+  assert.equal(hidden.icons, 0, "nothing is drawn");
+  assert.deepEqual(hidden.asked, [[CARVE_SPOTS, HUNTER]]);
+  const shown = cueBy(KIND_HAND, 0xffff);
+  assert.equal(shown.icons, 1, "no carve: the cue");
+  assert.ok(shown.sprites.includes(50), "with ○");
+  assert.equal(cueBy(KIND_HAND, 0, { carveTest: false }).icons, 1, "no carve test: the cue");
+});
+
+test("the □ cue stays by a carve, and the carve test is asked only for ○", () => {
+  // At a mining point without Easier gathering, □ mines with the pickaxe in hand: a carve doesn't
+  // take □. (Without the pouch's offset the cue counts a pickaxe as carried.)
+  const mine = cueBy(KIND_MINE, 0);
+  assert.equal(mine.icons, 1);
+  assert.ok(mine.sprites.includes(53) && !mine.sprites.includes(50), "with □");
+  assert.deepEqual(mine.asked, []);
+});
+
+test("with Easier gathering the ○ cue at a mining point goes by the carve, as ○ does", () => {
+  const hidden = cueBy(KIND_MINE, 0, { easy: true });
+  assert.equal(hidden.icons, 0);
+  assert.equal(cueBy(KIND_MINE, 0xffff, { easy: true }).icons, 1);
+  // Where the game wouldn't carve (bit 0x100), ○ mines: the cue shows, and no carve is asked for.
+  const free = cueBy(KIND_MINE, 0, { easy: true, noGather: true });
+  assert.equal(free.icons, 1);
+  assert.ok(free.sprites.includes(50), "with ○");
+  assert.deepEqual(free.asked, []);
 });

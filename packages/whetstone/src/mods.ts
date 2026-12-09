@@ -67,7 +67,7 @@ import { hideHelmet } from "./patches/helmet.js";
 import { easyGathering } from "./patches/gather.js";
 import { damageNumbers } from "./patches/damage.js";
 import { patchElementMotion } from "./patches/element-motion.js";
-import { eliteObjects, findEliteExterns } from "./patches/elite.js";
+import { CHASE_PROBLEM, eliteObjects, findEliteExterns } from "./patches/elite.js";
 import {
   type CallGroup,
   callTrack,
@@ -972,6 +972,9 @@ function prepareLoader(
       objects.push(...eliteObjects());
       Object.assign(externs, found);
       elites = true;
+      if (found.rf_elite_chase !== 2) {
+        reports.push(notApplied("Elite monsters following you", CHASE_PROBLEM));
+      }
       const idleWhy = idleCapProblem(ovl.reader.buf);
       if (idleWhy) reports.push(notApplied("Elite monsters' shorter pauses", idleWhy));
       const tailWhy = tailSpeedProblem(ovl.reader.buf);
