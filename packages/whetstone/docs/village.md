@@ -326,7 +326,9 @@ after saving in bed or finishing a quest and returning to town, with zero
     game adds together (`+0x56`, `+0x62`, `+0x6e`). By night the first is a
     pale silver key coming down from where the moon is drawn, the second a
     faint fill from the other side, and the ambient is low and close to
-    neutral, so the unlit side of armour is dark and not blue.
+    neutral, so the unlit side of armour is dark and not blue. In the
+    village the fires take the first two over (below), so the moon is also
+    written to the third, a little dimmer.
   - `entry[1]` (`.TMH0.14`, 42 indexed `RGBA8888` palettes): a near-black
     indigo sky dome (`tex[15]`, its own range of brightness mapped onto a
     few dark steps), clouds barely lighter than it (`tex[40]`), far slopes
@@ -347,17 +349,58 @@ after saving in bed or finishing a quest and returning to town, with zero
   - `entry[0]` (static PMO) and `entry[2]` (dynamic PMO): the vertex
     colours are the stage's baked daylight, and by night the baked shade
     deepens (`baked_shade`): a vertex that was dim by day goes to about a
-    third, one in the open stays close to full. On top, ceiling-clipped warm
-    golden light pools (so snowy roofs stay moonlit) at the village
-    campfire, Item Shop, Weapon/Armory Shop, Smithy forge, Gathering Hall
-    doorway, and House doorway, leaving `entry[0]` `mesh[0]` (sky dome) and
-    `entry[2]` additive glow meshes (`0xdf0000a2`) untouched.
+    third, one in the open stays close to full. In the village each
+    vertex's shade is also a few percent darker or lighter by a hash of its
+    position, like moonlight through broken cloud. On top, ceiling-clipped
+    warm light pools (so snowy roofs stay moonlit) at the village campfire,
+    Item Shop, Weapon/Armory Shop, Smithy forge, Gathering Hall doorway
+    and House doorway, leaving `entry[0]` `mesh[0]` (sky dome) and
+    `entry[2]` additive glow meshes (`0xdf0000a2`) untouched. A pool falls
+    off as `(1 - q)² / (1 + 3q)`, with `q` the squared distance over the
+    squared radius: a hot heart and a long faint edge, so the dark between
+    the fires stays. Its light is added to the shade (`fire_light`) and
+    reddens as it weakens, pale gold at the heart and ember red at the
+    edge, where the shade's blue is taken out so the two don't make purple.
+- Characters are lit by the fires. The GE has four lights. The game turns
+  lights 0-2 on once at boot (EU `0x0884B828`) and, before each
+  character's draw, writes all three as directional lights (type,
+  direction through the view at the renderer's `+0xBC0`, diffuse and
+  ambient) from one of two routines: EU `0x08860EC0`, which ends by
+  turning lighting on, and `0x08861184`, which writes direction before
+  type and ends with the ambient colour 0 and lighting off. The EBOOT calls
+  them from five places (the hunter's draw among them) and `lobby_task`
+  from one each (`game_task`, `game_sub` and `edit_task` call them too, and
+  are left alone); `findLightWriters` finds both by their first 24 words
+  and the calls by their `jal`s, the same on EU, US, JP and FUC. In Pokke
+  Village and the House at night, hook 8 follows each call with lights 0,
+  1 and 3 as point lights (`GE_LT` `0x100`) in view space, 70 units above
+  their sources (40 in the House). Light 2 keeps the game's, the moon, and
+  Layer 5's head turns light 3, which the game never uses, on until its
+  tail. Each character gets the three sources nearest it, not the hunter:
+  the first writer's caller writes the character's world matrix next
+  (`0x3a` and twelve `0x3b`, its translation the character's place in view
+  space), draws it and then calls the second writer, all before the
+  frame's list goes to the GE. So the hunter's three go in first, and when
+  the second writer is called (or the first again, or Layer 5's tail), the
+  blob looks for the matrix within 16 words of them and writes the
+  character's own three over them. A character drawn some other way keeps
+  the hunter's. A light
+  is `1 / (0.25 + 0.0006 d + 0.0000045 d²)` strong at distance `d`, and
+  its own ambient is a seventh of its colour, firelight thrown back by the
+  snow and only near it. Its strength fades to nothing as the next source
+  comes within 320 units as near, so the one that leaves when the nearest
+  three change is dark already. The House has only its hearth and its
+  candles, on lights 0 and 1.
+- Each source burns at its own level a frame (`flame_level`), from smooth
+  noise: the campfire and the hearth dance, and now and then a gust
+  flattens them for a moment; the forge glows up and down like bellows;
+  the candles shiver; a lantern barely moves, but once in a while falters.
+  A dimming flame also reddens: its green goes with the square of its
+  level and its blue with the cube. The halos and the ground pools burn at
+  the same levels as the characters' lights.
 - `blob/village-night.c` (hook 8 on `draw(scene)` and the town HUD draw):
   while in Pokke Village at night, inserts nodes around Layer 5 (solid
-  moving entities) that enable PSP GE hardware Light 3 (`GU_POINTLIGHT` in
-  view space via `+0xB80`) at whichever warm light source (campfire, shops,
-  doorways) is closest to the hunter, with gentle flicker near fires, then
-  disables it after Layer 5 and draws warm additive halos at the six
+  moving entities) for light 3, then draws warm additive halos at the six
   sources and five flat pools of firelight just above the ground (the
   campfire, and outside the Item Shop, Armory, Smithy and Gathering Hall):
   the night palettes leave the ground too dark for its vertex colours alone
