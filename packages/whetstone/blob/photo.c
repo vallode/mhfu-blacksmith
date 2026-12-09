@@ -1,7 +1,7 @@
 /*
  * Photo mode (the camera.photoMode option, and a setting in Whetstone's START
- * menu entry): in a quest, holding L and R and pressing START stops the game
- * and hands the camera to the player, with the HUD gone; START again puts
+ * menu entry): in a quest or in town, holding L and R and pressing START stops
+ * the game and hands the camera to the player, with the HUD gone; START again puts
  * the camera back where it was and the game goes on. See
  * src/patches/photo.ts, which finds the addresses below on each disc and
  * patches the pause's dimming.
@@ -33,6 +33,13 @@
  * scroll it by the photo camera's turn. The other ambient effects (animated
  * textures) stay frozen, like the hunters, monsters and their effects.
  *
+ * Town: lobby_task's play update doesn't look at the pause byte. Its calls
+ * that move anything or draw the HUD come through hook 8 (rf_photo_town has
+ * what they call), and photo mode skips them, leaving the ones that draw the
+ * stage, the hunters, the townsfolk and their effects. The pause is still
+ * called, for the sound and for the game's refusal online. Nothing in town
+ * turns unpause's 4 into 0, so leaving does.
+ *
  * Input: the pad hook gets the buttons before the game. While photo mode is
  * on it holds the game's input lock and clears the buttons and stick it
  * passes on, so the paused HUD sees nothing (it would unpause on × or ○, and
@@ -58,10 +65,17 @@ extern const u8 rf_ambient_next[];
 extern const u8 rf_ambient_slot[];
 /* A constant, not an address: the disc's choice + 1 (an extern's address is never 0). */
 extern const u8 rf_photo_mode[];
+/* What the town's play update calls that photo mode skips, its frame (tick(town)) first; 0s where
+ * not found (src/patches/photo.ts). */
+#define TOWN_CALLS 14
+extern const void *const rf_photo_town[TOWN_CALLS];
+/* The town's state, at its start: 0 with the hunter free (12 its START menu). */
+#define TOWN_FREE 0
 
 #define PAUSE RF_SAVE_PAUSE
 #define PAUSED RF_PAUSED
 #define PHOTO RF_STOPPED
+#define UNPAUSING 4
 
 /* The HUD object hook 0 passes: the quest's START menu is open. */
 #define MENU_OPEN 0x52d
@@ -108,6 +122,10 @@ static u8 *save;
 static u8 *hud;      /* the HUD, as hook 0 last passed it */
 static u32 frames;   /* pad hook calls */
 static u32 quest_at; /* the frame hook 0 last ran */
+static u8 *town;     /* the town, as its frame last got it */
+static u32 town_at;  /* the frame its frame last ran */
+static int in_town;  /* photo mode started there */
+static int listed;   /* the village START menu has Photo mode */
 
 static int on;           /* photo mode */
 static int locking;      /* the input lock is ours, until every button is up */
@@ -234,6 +252,7 @@ static void begin(u8 *r, u8 *p, u32 buttons) {
   ((void (*)(u8 *))rf_pause)(save);
   if (save[PAUSE] != PAUSED) return; /* the game didn't pause: online */
   save[PAUSE] = PHOTO;
+  in_town = frames - quest_at > 2;
   const u32 *words = (const u32 *)(r + EYE);
   for (u32 k = 0; k < 8; k++) kept[k] = words[k];
   words = (const u32 *)(r + VIEW_EYE);
@@ -284,6 +303,8 @@ static void end(u8 *r, u8 *p) {
     save[PAUSE] = PAUSED;
     ((void (*)(u8 *))rf_unpause)(save);
   }
+  /* Only game_task turns unpause's 4 into 0. */
+  if (in_town && save[PAUSE] == UNPAUSING) save[PAUSE] = 0;
 }
 
 static void fly(u8 *ctrl, u32 buttons) {
@@ -349,14 +370,55 @@ static void quest_frame(u8 *arg) {
   quest_at = frames;
 }
 
+/* The START menus' Photo mode (menu.c's third page). */
+__attribute__((weak)) void rf_add_entry(u32 menu, const struct rf_entry *entry);
+
+static void menu_run(void) { want = 120; }
+
+static const struct rf_entry photo_entry = {
+    "Photo mode",
+    "Time stops and the camera flies:\nSTART ends it.",
+    menu_run,
+};
+
+/* The town's calls: its frame noted, and all of them skipped while photo mode is on there. */
+static void town_call(u8 *arg) {
+  struct rf_menu *call = (struct rf_menu *)arg;
+  for (u32 k = 0; k < TOWN_CALLS; k++) {
+    if (!rf_photo_town[k] || call->game != rf_photo_town[k]) continue;
+    if (!k) {
+      town = (u8 *)call->args[0];
+      town_at = frames;
+    }
+    if (on && in_town) {
+      call->handled = 1;
+      call->result = 0;
+    }
+    return;
+  }
+}
+
+/* Whether photo mode can start: in a quest or in town, with nothing else having the game. */
+static int ready(const u8 *r, const u8 *p) {
+  if (!r || !p || save[PAUSE] || p[PAD_LOCK]) return 0;
+  if (frames - quest_at <= 2) return in_ram(hud) && !hud[MENU_OPEN];
+  return frames - town_at <= 2 && in_ram(town) && *(const s32 *)town == TOWN_FREE;
+}
+
 static void pad_hook(u8 *ctrl) {
   frames++;
+  /* Once every feature has started, so the village's Save game keeps the top row. */
+  if (!listed) {
+    listed = 1;
+    if (rf_add_entry && rf_photo_town[0]) rf_add_entry(RF_MENU_VILLAGE, &photo_entry);
+  }
   if (!ctrl) return;
   u32 *buttons = (u32 *)(ctrl + CTRL_BUTTONS);
   const u32 now = *buttons;
   u8 *r = renderer(), *p = pad();
   if (on) {
-    if (!r || !p || save[PAUSE] != PHOTO || ((now & ~ignored & ~last) & START)) {
+    if (!r || !p || save[PAUSE] != PHOTO || (in_town && frames - town_at > 2) ||
+        ((now & ~ignored & ~last) & START)) {
       end(r, p);
     } else {
       fly(ctrl, now);
@@ -365,10 +427,9 @@ static void pad_hook(u8 *ctrl) {
       at_camera(to_camera);
     }
   } else if (want) {
-    /* From the quest START menu's third page: when the menu has closed and nothing has the game. */
+    /* From a START menu's third page: when the menu has closed and nothing has the game. */
     want--;
-    if (frames - quest_at <= 2 && in_ram(hud) && r && p && !save[PAUSE] && !hud[MENU_OPEN] &&
-        !p[PAD_LOCK]) {
+    if (ready(r, p)) {
       want = 0;
       begin(r, p, now);
       if (on) write_camera(r);
@@ -376,11 +437,9 @@ static void pad_hook(u8 *ctrl) {
   } else if (setting() && (now & (L | R)) == (L | R) && (now & START)) {
     /*
      * L, R and START: START is kept from the game (no menu) whether or not photo mode can
-     * start, and it starts on START's press, in a quest frame, when nothing has the game.
+     * start, and it starts on START's press, when nothing has the game.
      */
-    const int quest = frames - quest_at <= 2 && in_ram(hud);
-    if (!(previous & START) && quest && r && p && !save[PAUSE] && !hud[MENU_OPEN] &&
-        !p[PAD_LOCK]) {
+    if (!(previous & START) && ready(r, p)) {
       begin(r, p, now);
       if (on) write_camera(r);
     }
@@ -415,7 +474,7 @@ static void set(u32 c) {
 
 static const struct rf_setting photo_setting = {
     "Photo mode",
-    "Hold L+R, press START in a\nquest: time stops and the\ncamera flies. Stick moves,\nD-pad "
+    "Hold L+R, press START:\ntime stops and the\ncamera flies. Stick moves,\nD-pad "
     "turns, ~B02~B01 height,\n~B03~B00 distance, L R zoom,\nSELECT resets, START ends.",
     names,
     CHOICES,
@@ -423,29 +482,22 @@ static const struct rf_setting photo_setting = {
     set,
 };
 
-/* The quest START menu's Photo mode (menu.c's third page). */
-__attribute__((weak)) void rf_add_entry(u32 menu, const struct rf_entry *entry);
-
-static void menu_run(void) { want = 120; }
-
-static const struct rf_entry photo_entry = {
-    "Photo mode",
-    "Time stops and the camera flies:\nSTART ends it.",
-    menu_run,
-};
-
 void rf_photo_init(u32 reason, u8 *s) {
   (void)reason;
   save = s;
   hud = 0;
   frames = 0;
-  quest_at = (u32)-100;
+  town = 0;
+  quest_at = town_at = (u32)-100;
+  in_town = 0;
   on = locking = 0;
   want = 0;
   last = ignored = previous = 0;
   kept_count = 0;
   rf_on(RF_HOOK_QUEST_FRAME, quest_frame);
   rf_on(RF_HOOK_PAD, pad_hook);
+  rf_on(RF_HOOK_MENU, town_call);
   if (rf_add_setting) rf_add_setting(&photo_setting);
   if (rf_add_entry) rf_add_entry(RF_MENU_QUEST, &photo_entry);
+  listed = 0;
 }

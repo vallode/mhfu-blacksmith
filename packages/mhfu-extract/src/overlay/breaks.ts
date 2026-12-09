@@ -14,6 +14,8 @@ export interface CodeBreak {
   parts: number[];
   /** Flinch count that triggers it, or null when an event counter does. */
   flinches: number | null;
+  /** Other parts that must have flinched once as well (Khezu's head). */
+  also_flinched?: number[];
   /** Every part must reach the count (else any one). */
   all_parts?: boolean;
   /** Fraction of max HP the monster must be under. */

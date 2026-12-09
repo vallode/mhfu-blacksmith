@@ -66,6 +66,7 @@ test("Recommended turns on every mod the page offers, and the harder monsters", 
     "hunter.trueValues",
     "mods.lightSensitivity",
     "house.bedCycle",
+    "village.night",
   ]);
   for (const o of PAGE_OPTIONS.filter((o) => o.type.kind === "boolean")) {
     assert.equal(recommended[o.key], !preferences.has(o.key), o.key);

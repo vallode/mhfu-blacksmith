@@ -1,8 +1,8 @@
 /**
  * Photo mode (`camera.photoMode`), and its setting in Whetstone's START menu
- * entry: blob code (`blob/photo.c`) on the pad and quest frame hooks, and
- * one EBOOT patch. This finds what the blob calls, per disc, and patches the
- * pause's dimming.
+ * entry: blob code (`blob/photo.c`) on the pad and quest frame hooks and, in
+ * town, calls of hook 8, and one EBOOT patch. This finds what the blob calls,
+ * per disc, and patches the pause's dimming.
  *
  * What the game does (EU addresses; found statically, from savestates):
  *
@@ -30,6 +30,14 @@
  *   0xD): its update moves it to the camera and scrolls its texture. Paused,
  *   it stays where the camera was; photo mode runs its update and puts the
  *   scroll back.
+ * - In town, lobby_task's play update (EU 0x09A6C180, which every state of
+ *   the village, House, Farm, kitchen and hall runs each frame) doesn't test
+ *   the pause byte. It calls the spawn queue, the hunters', townsfolk's,
+ *   camera's and effects' updates, the town's frame and the HUD, and between
+ *   them what draws the stage (EU 0x088C3324 and the two beside it), the
+ *   hunters (EU 0x088DB0A0), the townsfolk (EU 0x09ADB240) and their effects
+ *   (EU 0x09C2D418). Hook 8 takes all but the drawing ones (`TOWN_SKIPPED`),
+ *   and photo mode skips them.
  *
  * The patch: the dimming's first eight words test the byte for 1 instead of
  * calling `isPaused`, returning through the `jr $ra` just before it, so
@@ -37,13 +45,22 @@
  * fit: the test comes before the frame is made, and `$ra` is stored in the
  * branch's delay slot where the frame will put it.
  */
+import type { LoadedOverlay } from "../game/load.js";
 import { decodeObjects } from "../blob/link.js";
 import { PHOTO_OBJECTS } from "../blob/photo-object.js";
 import type { LoaderFeature } from "../mods.js";
-import type { Report } from "../report.js";
-import type { HookSites } from "./game-hooks.js";
+import { notApplied, type Report } from "../report.js";
+import type { HookCall, HookSites } from "./game-hooks.js";
 import { findRendererGlobal } from "./hitboxes.js";
-import { codeSegment, findUnique, hiLo, jumpTarget, maskWord, word } from "./mips.js";
+import {
+  codeSegment,
+  findUnique,
+  hiLo,
+  jumpTarget,
+  maskImmediates,
+  maskWord,
+  word,
+} from "./mips.js";
 
 /** `isPaused`, `pause` and `unpause`, one after another (EU 0x088567B4), masked. */
 export const PAUSE_SIGNATURE = [
@@ -93,6 +110,56 @@ export const AMBIENT_SET_SIGNATURE = [
   0x3c020000, 0x00821021, 0xac400000, 0x3c020000, 0x00821021, 0xac400000, 0x34020000, 0xa482028a,
   0x03e00008, 0x00801021,
 ];
+
+/** The town's play update (EU 0x09A6C180), whole, with `maskImmediates`. */
+export const TOWN_UPDATE_SIGNATURE = [
+  0x27bd0000, 0xafbf0000, 0xafb10000, 0xafb00000, 0x00808021, 0x3c020000, 0x0c000000, 0x8c440000,
+  0x3c020000, 0x0c000000, 0x8c440000, 0x3c020000, 0x0c000000, 0x8c440000, 0x3c020000, 0x0c000000,
+  0x8c440000, 0x3c020000, 0x0c000000, 0x8c440000, 0x3c020000, 0x0c000000, 0x8c440000, 0x3c020000,
+  0x0c000000, 0x8c440000, 0x3c020000, 0x0c000000, 0x8c440000, 0x3c020000, 0x0c000000, 0x8c440000,
+  0x3c020000, 0x0c000000, 0x8c440000, 0x3c020000, 0x0c000000, 0x8c440000, 0x3c020000, 0x0c000000,
+  0x8c440000, 0x3c020000, 0x0c000000, 0x8c440000, 0x3c020000, 0x0c000000, 0x8c440000, 0x3c020000,
+  0x0c000000, 0x8c440000, 0x3c020000, 0x0c000000, 0x8c440000, 0x3c020000, 0x0c000000, 0x8c440000,
+  0x3c020000, 0x8c430000, 0x8c630000, 0x24020000, 0x50620000, 0x3c020000, 0x24020000, 0x10620000,
+  0x00000000, 0x10000000, 0x3c020000, 0x0c000000, 0x8c440000, 0x00402821, 0x3c020000, 0x8c440000,
+  0x0c000000, 0x24060000, 0x3c020000, 0x8c510000, 0x24030000, 0x3c020000, 0xa2230000, 0x8c440000,
+  0x0c000000, 0x24050000, 0x0c000000, 0x02202021, 0x02002021, 0x0c000000, 0x24050000, 0x10000000,
+  0x00000000, 0x0c000000, 0x8c440000, 0x02002021, 0x0c000000, 0x24050000, 0x3c020000, 0x0c000000,
+  0x8c440000, 0x3c020000, 0x0c000000, 0x8c440000, 0x8fbf0000, 0x8fb10000, 0x8fb00000, 0x03e00008,
+  0x27bd0000,
+];
+/**
+ * Where in it the calls photo mode skips are, the town's frame (`tick(town)`)
+ * first, then in the order they're made: the spawn queue, three hunter and one
+ * townsfolk update, another's, the camera's, three more updates (the effects'
+ * among them), and the HUD's.
+ */
+export const TOWN_SKIPPED = [
+  0x78, 0x18, 0x24, 0x30, 0x3c, 0x48, 0x6c, 0x84, 0x90, 0x9c, 0xb4, 0x164, 0x17c, 0x188,
+];
+
+export interface TownSites {
+  calls: HookCall[];
+  /** `rf_photo_town`: what the calls call, in the calls' order. */
+  targets: Buffer;
+}
+
+/** The town's calls, from the disc's lobby_task, or why not. */
+export function findTownSites(lobbyTask: LoadedOverlay): TownSites | string {
+  const { reader, loadBase: base } = lobbyTask.ovl;
+  const code = reader.buf;
+  const segment = { offset: 0, vaddr: base, size: code.length };
+  const [update] = findUnique(code, segment, [TOWN_UPDATE_SIGNATURE], maskImmediates);
+  if (update == null) return "this game's town update doesn't match";
+  const targets = Buffer.alloc(TOWN_SKIPPED.length * 4);
+  const calls = TOWN_SKIPPED.map((at, k) => {
+    const call = update + at;
+    const target = jumpTarget(word(code, call - base), call);
+    targets.writeUInt32LE(target, k * 4);
+    return { call, target, overlay: lobbyTask };
+  });
+  return { calls, targets };
+}
 
 /**
  * The dimming's new first eight words, built from the matched `dim` and
@@ -260,10 +327,11 @@ export function patchDim(eboot: Buffer, photo: PauseSites): void {
 export const photoObjects = () => decodeObjects(PHOTO_OBJECTS);
 
 /** What the disc says about photo mode; `linked` when its code is on the disc. */
-export function photoReport(linked: boolean, inMenu = true): Report {
+export function photoReport(linked: boolean, inMenu = true, town = inMenu): Report {
+  const where = town ? "In a quest or in town (not online)" : "In a quest";
   const notes = linked
     ? [
-        "In a quest, hold L and R and press START: the game stops, the HUD goes and the camera is yours. The stick moves it along the ground, the D-pad turns it round what it looks at, △ and × raise and lower it, □ and ○ bring it nearer and further, L and R zoom, SELECT puts it back where it started; START again ends it.",
+        `${where}, hold L and R and press START: the game stops, the HUD goes and the camera is yours. The stick moves it along the ground, the D-pad turns it round what it looks at, △ and × raise and lower it, □ and ○ bring it nearer and further, L and R zoom, SELECT puts it back where it started; START again ends it.`,
         inMenu
           ? "It can be turned off and on in game, from the START menu's Whetstone entry."
           : "It starts as this disc's setting, unless the save holds a choice from another disc's START menu: this disc has no START menu entry to change it.",
@@ -273,7 +341,7 @@ export function photoReport(linked: boolean, inMenu = true): Report {
     title: "Photo mode",
     notes,
     lines: [],
-    summary: `Photo mode: ${linked ? "L+R+START in a quest" : "not applied"}`,
+    summary: `Photo mode: ${linked ? `L+R+START in a quest${town ? " or town" : ""}` : "not applied"}`,
   };
 }
 
@@ -282,12 +350,25 @@ export const photoMode: LoaderFeature = {
   title: "Photo mode",
   on: (settings) => settings["camera.photoMode"],
   inGame: true,
-  prepare: ({ game, settings, sites, pause }) => {
+  prepare: ({ game, settings, sites, pause, reports }) => {
     if (typeof sites === "string") return sites;
     const found = findPhotoSites(game.eboot!, pause);
     if (typeof found === "string") return found;
     const externs = findPhotoExterns(game.eboot!, sites, found, settings["camera.photoMode"]);
     if (typeof externs === "string") return externs;
-    return { objects: photoObjects(), externs, finish: photoReport };
+    // Without the town's, photo mode is the quests' alone.
+    const town = findTownSites(game.lobbyTask);
+    if (typeof town === "string" && settings["camera.photoMode"]) {
+      reports.push(notApplied("Photo mode in town", town));
+    }
+    const sitesInTown = typeof town === "string" ? null : town;
+    return {
+      objects: photoObjects(),
+      externs,
+      data: { rf_photo_town: sitesInTown?.targets ?? Buffer.alloc(TOWN_SKIPPED.length * 4) },
+      ...(sitesInTown && { calls: sitesInTown.calls }),
+      // Hook 8's calls go in with the START menu entry.
+      finish: (linked, inMenu) => photoReport(linked, inMenu, inMenu && sitesInTown !== null),
+    };
   },
 };

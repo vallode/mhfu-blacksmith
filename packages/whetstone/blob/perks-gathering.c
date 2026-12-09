@@ -43,7 +43,7 @@
 
 /* Found per disc (src/patches/perks-gathering.ts). */
 extern const u8 rf_perks_gathering_site[]; /* the hand roll's call's site */
-extern const u8 rf_perks_gathering[];      /* 1 when found, else 0 */
+extern const u8 rf_perks_gathering[] __attribute__((weak)); /* 1 when found, else 0 */
 extern const u8 rf_gathering_nodes[];      /* get_area_nodes(quest, stage) */
 extern const u8 rf_gathering_table[];      /* weight table(quest, index) */
 extern u8 *const rf_gathering_quest[];     /* the global holding the quest object */
@@ -243,7 +243,7 @@ extern u8 *const rf_camera[] __attribute__((weak));
 extern const u8 rf_project[] __attribute__((weak));
 /* The HUD's stretched sprite, the Vitals track's find (perks-vitals.c): 0 where Vitals is left out,
  * and the cue is then the bare icon, without the hexagon and button. */
-extern const u8 rf_perks_vitals_hud_sprite[]; /* sprite(hud, x, y, w, h, sprite) */
+extern const u8 rf_perks_vitals_hud_sprite[] __attribute__((weak)); /* sprite(hud, x, y, w, h, sprite) */
 /* The hexagon's art is on the HUD sheet (src/patches/gather-cue-art.ts), weak: 0 where it isn't. */
 extern const u8 rf_gathering_cue_art[] __attribute__((weak));
 extern const u8 rf_perks_vitals_hud_sprites[]; /* the table `sprite` indexes */

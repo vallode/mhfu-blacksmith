@@ -1,6 +1,7 @@
 /**
- * /bug for Whetstone playtesters: opens a modal for the bug summary, steps to
- * reproduce, and optional build/options info, then posts the report to the
+ * /bug: opens a modal for what the report is about (Whetstone, randomfu, the
+ * website, the bot), the bug summary, steps to reproduce, and optional
+ * build/options info, then posts the report to the
  * configured Discord channel (or forum) and/or opens a GitHub issue.
  *
  * Posting to Discord takes DISCORD_BOT_TOKEN and BUG_REPORT_CHANNEL_ID.
@@ -15,6 +16,7 @@ import {
   EPHEMERAL,
   InteractionType,
   LIMITS,
+  modalChoice,
   modalValue,
   ResponseType,
   TextInputStyle,
@@ -29,6 +31,34 @@ import { EMBED_COLOR } from "./lookup.js";
 export const BUG_COMMAND = "bug";
 export const BUG_MODAL_ID = "whetstone-bug-report";
 export const DEFAULT_GITHUB_REPO = "vallode/mhfu-blacksmith";
+
+/** What a report is about; picks the forum tag, issue title and label. */
+const AREAS = [
+  {
+    value: "whetstone",
+    label: "Whetstone (the overhaul)",
+    title: "Whetstone",
+    tag: /whetstone|overhaul/i,
+  },
+  {
+    value: "randomfu",
+    label: "randomfu (the randomizer)",
+    title: "randomfu",
+    tag: /randomfu|random/i,
+  },
+  {
+    value: "website",
+    label: "Website (MHFU Blacksmith)",
+    title: "Website",
+    tag: /website|site|blacksmith/i,
+  },
+  { value: "bot", label: "This Discord bot", title: "Bot", tag: /\bbot\b|discord/i },
+  { value: "other", label: "Something else", title: "Other", tag: /\b(other|general)\b/i },
+] as const;
+type Area = (typeof AREAS)[number];
+
+const areaOf = (value: string | undefined): Area =>
+  AREAS.find((a) => a.value === value) ?? AREAS[0];
 
 const GUILD_FORUM = 15;
 const GUILD_MEDIA = 16;
@@ -57,6 +87,7 @@ interface BugFields {
   summary: string;
   details: string;
   build: string;
+  area: Area;
 }
 
 const textField = (input: Omit<TextInput, "type">) => ({
@@ -70,8 +101,18 @@ export function bugModal(): InteractionResponse {
     type: ResponseType.Modal,
     data: {
       custom_id: BUG_MODAL_ID,
-      title: "Report a Whetstone bug",
+      title: "Report a bug",
       components: [
+        {
+          type: ComponentType.Label,
+          label: "What is it about?",
+          component: {
+            type: ComponentType.StringSelect,
+            custom_id: "area",
+            required: true,
+            options: AREAS.map((a, i) => ({ label: a.label, value: a.value, default: i === 0 })),
+          },
+        },
         textField({
           custom_id: "summary",
           style: TextInputStyle.Short,
@@ -91,7 +132,7 @@ export function bugModal(): InteractionResponse {
         textField({
           custom_id: "build",
           style: TextInputStyle.Short,
-          label: "Whetstone build / options (optional)",
+          label: "Build / options (optional)",
           placeholder: "Paste from your patcher log, or list enabled mods",
           required: false,
           max_length: 500,
@@ -106,6 +147,7 @@ function readFields(interaction: Interaction): BugFields {
     summary: (modalValue(interaction, "summary") ?? "").trim(),
     details: (modalValue(interaction, "details") ?? "").trim(),
     build: (modalValue(interaction, "build") ?? "").trim(),
+    area: areaOf(modalChoice(interaction, "area")),
   };
 }
 
@@ -130,9 +172,9 @@ async function createGitHubIssue(
       "user-agent": "mhfu-discord-bot",
     },
     body: JSON.stringify({
-      title: clip(`[Whetstone] ${fields.summary}`, 256),
+      title: clip(`[${fields.area.title}] ${fields.summary}`, 256),
       body: sections.join("\n\n"),
-      labels: ["bug", "whetstone"],
+      labels: ["bug", fields.area.value],
     }),
   });
   if (!res.ok) {
@@ -149,6 +191,7 @@ function bugEmbed(
 ): Embed {
   const embedFields: NonNullable<Embed["fields"]> = [
     { name: "Reporter", value: `<@${reporter.id}> (${reporter.username})`, inline: true },
+    { name: "Area", value: fields.area.title, inline: true },
   ];
   if (fields.build) {
     embedFields.push({
@@ -184,12 +227,21 @@ async function discordError(prefix: string, res: Response): Promise<Error> {
   return new Error(`${prefix} ${res.status}`);
 }
 
-function pickForumTag(channel: DiscordChannel): string | undefined {
+/**
+ * A forum that requires tags needs one on every post. Pick the one matching
+ * the reporter's area by name; failing that "Bug"/"Other"/"General", and only
+ * when nothing fits the first tag (Discord rejects an untagged post).
+ */
+export function pickForumTag(channel: DiscordChannel, area: Area = AREAS[0]): string | undefined {
   if (((channel.flags ?? 0) & REQUIRE_TAG) === 0 || !channel.available_tags?.length) {
     return undefined;
   }
-  const tag = channel.available_tags.find((t) => !t.moderated) ?? channel.available_tags[0];
-  return tag?.id;
+  const open = channel.available_tags.filter((t) => !t.moderated);
+  for (const pattern of [area.tag, /\bbugs?\b/i, /\b(other|general)\b/i]) {
+    const match = open.find((t) => pattern.test(t.name));
+    if (match) return match.id;
+  }
+  return (open[0] ?? channel.available_tags[0])?.id;
 }
 
 async function postToDiscordChannel(
@@ -217,7 +269,7 @@ async function postToDiscordChannel(
   const threadName = clip(fields.summary, 100);
 
   if (channel.type === GUILD_FORUM || channel.type === GUILD_MEDIA) {
-    const tagId = pickForumTag(channel);
+    const tagId = pickForumTag(channel, fields.area);
     const res = await fetcher(`${API}/channels/${channelId}/threads`, {
       method: "POST",
       headers,

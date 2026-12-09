@@ -72,7 +72,10 @@ let checkError: string | null = null;
 
 const urls: string[] = [];
 
-const discOk = () => disc?.supported === true;
+const discOk = () => disc?.supported === true && !disc.patched;
+
+const PATCHED_DISC =
+  "That disc is already patched. Choose your original, unpatched disc image instead.";
 
 /** The checked disc as players know it: "FUComplete (ULJM05500)", "ULES01213 (EU)". */
 function discName(d: Extract<Response, { type: "checked" }>): string {
@@ -553,6 +556,7 @@ function blocker(step: string): string | null {
     if (!iso) return "Choose your disc image first.";
     if (checking) return "Still checking your disc…";
     if (checkError) return checkError;
+    if (disc?.patched) return PATCHED_DISC;
     if (!discOk()) return "That disc isn't supported: use the EU, US, JP or FUC disc.";
   }
   return null;
@@ -673,12 +677,9 @@ async function checkFiles(): Promise<void> {
   }
   if (r.type !== "checked") return;
   disc = r;
-  checked(
-    r.supported
-      ? `${discName(r)} is supported. Ready when you are!`
-      : `${discName(r)} isn't supported (the EU, US, JP and FUC discs are).`,
-    r.supported ? "ok" : "err",
-  );
+  if (r.patched) checked(PATCHED_DISC, "err");
+  else if (r.supported) checked(`${discName(r)} is supported. Ready when you are!`, "ok");
+  else checked(`${discName(r)} isn't supported (the EU, US, JP and FUC discs are).`, "err");
   render();
 }
 

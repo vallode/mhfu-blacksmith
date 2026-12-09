@@ -237,6 +237,8 @@ export const monsters: Messages["monsters"] = {
     legend: "Roturas",
     legendPrefix: "Rotura: ",
     flinch: (n: number, each: boolean) => `${n}.º retroceso${each ? " de cada una" : ""}`,
+    alsoFlinched: (parts: string) =>
+      parts ? `${parts} también con retroceso` : "otras partes también con retroceso",
     belowHp: (percent: number) => `por debajo del ${percent}% de vida`,
     damage: { cut: "daño de corte", fire: "daño de fuego", dragon: "daño de dragón" },
     names: {

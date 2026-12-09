@@ -83,7 +83,9 @@ export function codeSegment(elf: Buffer): CodeSegment | null {
   return null;
 }
 
-/** For each signature, the vaddr of the only place it matches, or null; in one pass over the code. */
+/** For each signature, the vaddr of the only place it matches, or null; in one pass over the code.
+ * A mask must keep a word's opcode (its top 6 bits).
+ */
 export function findUnique(
   elf: Buffer,
   segment: Segment,
@@ -93,16 +95,24 @@ export function findUnique(
   const found: (number | null)[] = signatures.map(() => null);
   const ambiguous = signatures.map(() => false);
   const end = segment.offset + segment.size;
+  // A run makes about a hundred of these scans over the whole EBOOT, which the browser's Buffer
+  // is slow at: read through a DataView, and mask only words that could start a signature.
+  const words = new DataView(elf.buffer, elf.byteOffset, elf.length);
+  const starts = new Uint8Array(64);
+  for (const signature of signatures) starts[signature[0]! >>> 26] = 1;
   for (let at = segment.offset; at + 4 <= end; at += 4) {
-    const first = mask(elf.readUInt32LE(at));
-    signatures.forEach((signature, s) => {
-      if (first !== signature[0] || at + signature.length * 4 > end) return;
-      for (let k = 1; k < signature.length; k++) {
-        if (mask(elf.readUInt32LE(at + k * 4)) !== signature[k]) return;
-      }
+    const word = words.getUint32(at, true);
+    if (!starts[word >>> 26]) continue;
+    const first = mask(word);
+    for (let s = 0; s < signatures.length; s++) {
+      const signature = signatures[s]!;
+      if (first !== signature[0] || at + signature.length * 4 > end) continue;
+      let k = 1;
+      while (k < signature.length && mask(words.getUint32(at + k * 4, true)) === signature[k]) k++;
+      if (k < signature.length) continue;
       if (found[s] !== null) ambiguous[s] = true;
       found[s] = segment.vaddr + (at - segment.offset);
-    });
+    }
   }
   return found.map((vaddr, s) => (ambiguous[s] ? null : vaddr));
 }

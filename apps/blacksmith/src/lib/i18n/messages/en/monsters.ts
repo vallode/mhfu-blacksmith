@@ -315,6 +315,8 @@ export const monsters = {
         : (({ 1: "st", 2: "nd", 3: "rd" } as Record<number, string>)[n % 10] ?? "th");
       return `${n}${suffix} flinch${each ? " of each" : ""}`;
     },
+    /** Parts that must also have flinched once, named by their hitzone parts if known. */
+    alsoFlinched: (parts: string) => (parts ? `${parts} flinched too` : "other parts flinched too"),
     belowHp: (percent: number) => `under ${percent}% HP`,
     damage: { cut: "cutting damage", fire: "fire damage", dragon: "dragon damage" },
     /** Break reward names, by the data's name ("1st horn"). Others use the hitzone part names. */

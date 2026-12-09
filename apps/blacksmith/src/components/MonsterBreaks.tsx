@@ -12,9 +12,10 @@ import type { MonsterBreak } from "@/lib/types";
  * "under 50% HP", "dragon damage" (`breakConditions` in lib/monster-breaks
  * is the English original). Empty when an event breaks it.
  */
-function conditions(t: Messages["monsters"]["breaks"], b: MonsterBreak): string[] {
+function conditions(t: Messages["monsters"]["breaks"], b: MonsterBreak, also: string): string[] {
   const out: string[] = [];
   if (b.flinches !== null) out.push(t.flinch(b.flinches, !!b.all_parts && b.parts.length > 1));
+  if (b.also_flinched?.length) out.push(t.alsoFlinched(also));
   if (b.below_hp !== undefined) out.push(t.belowHp(Math.round(b.below_hp * 100)));
   if (b.damage) out.push(t.damage[b.damage]);
   return out;
@@ -27,6 +28,8 @@ interface Props {
   breaks: MonsterBreak[];
   /** Hitzone parts each break's body parts belong to, by break index; empty without hitboxes. */
   hitzones: string[][];
+  /** Hitzone parts of each break's `also_flinched` parts, by break index. */
+  alsoHitzones?: string[][];
   /** The highlighted part or break key, to mark its row. */
   highlight: string | null;
   /** A break row hovered (mouse only) or left; null when it leaves. */
@@ -39,7 +42,13 @@ interface Props {
  * it takes ("2nd flinch", "dragon damage"). With the model open, hovering a
  * row highlights the break's hitboxes.
  */
-export default function MonsterBreaks({ breaks, hitzones, highlight, onHover }: Props) {
+export default function MonsterBreaks({
+  breaks,
+  hitzones,
+  alsoHitzones,
+  highlight,
+  onHover,
+}: Props) {
   const t = useT();
   const text = t.monsters.breaks;
   return (
@@ -49,7 +58,10 @@ export default function MonsterBreaks({ breaks, hitzones, highlight, onHover }: 
         {breaks.map((b, i) => {
           const key = breakKey(i);
           const on = hitzones[i]?.filter((part) => singular(part) !== singular(b.name)) ?? [];
-          const needs = conditions(text, b);
+          const also = (alsoHitzones?.[i] ?? [])
+            .map((part) => partLabel(t, part).toLowerCase())
+            .join(", ");
+          const needs = conditions(text, b, also);
           return (
             <li
               key={key}

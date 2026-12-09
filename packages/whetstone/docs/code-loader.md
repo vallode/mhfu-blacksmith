@@ -367,7 +367,9 @@ features register callbacks with `rf_on(RF_HOOK_*, fn)` from their init
 resolves to 0 when the feature isn't linked, so the runtime calls only the
 ones chosen. A feature's settings are link-time constants: an extern
 symbol whose "address" is the value (never 0, which clang assumes no
-object has).
+object has). An extern that can be 0, such as a track's "found" flag or a
+routine a disc may lack, is declared weak: clang drops a test of a plain
+extern's address against 0, and the code behind it runs on that disc.
 
 ## Monster health
 

@@ -234,6 +234,30 @@ The patch rewrites those 12 words so doors entering or leaving the House
 Gathering Hall and Training School doors keep the existing check. Verified
 in PPSSPP on the EU disc.
 
+The bed is reachable with a quest taken, so a disc with this goes in with
+[contract fees in saves](#contract-fees-in-saves).
+
+## Contract fees in saves
+
+With [Save anywhere](#save-anywhere) or
+[Enter house on a quest](#enter-house-on-a-quest), a save can be made while a
+quest is taken. The save doesn't keep the quest, and the game has already
+taken its contract fee, so the file gets the fee back in its zenny
+(`blob/contract-fee.c`, `src/patches/contract-fee.ts`). The zenny in play
+doesn't change: canceling still gives the fee back, once. No setting of its
+own.
+
+What it found (EBOOT, EU addresses):
+
+- Taking a quest keeps the fee at the save's `+0x47C` (`lobby_task` EU
+  0x09A88AD0). Canceling or abandoning gives it back and zeroes it
+  (`refund(save)`, EU 0x088553DC). Setting off leaves it there, so it's only
+  added while the town object's `+0x12D91` says a quest is taken.
+- A save file holds the save's `+0x4A0` to `+0x6ADD8`: the zenny (`+0x696F0`),
+  not the fee or the quest. Two save dialogs copy that range into the file
+  with `memcpy(slot, save + 0x4A0, 0x6A938)` (EU 0x088BB390 and 0x088BC46C),
+  which hook 8 takes.
+
 ## Pokke Village Item Box
 
 `village.chest`: places a full Item Box (with Change Equipment, `farm = 0`)
@@ -272,6 +296,133 @@ and the Peddling Granny. No blob code and no `DATA.BIN` file size growth
   `(10120, -704, 9100)`, `radius = 100`, facing east `0x4000`) and a 16th
   static mesh render entry for `mesh[19]` (`0x13800001`). Verified in
   PPSSPP on the EU disc.
+
+## Pokke Village at night
+
+`village.night`: gives Pokke Village a 1-in-3 chance to appear at night
+after saving in bed or finishing a quest and returning to town, with zero
+`DATA.BIN` file size growth (`src/patches/village-night.ts`,
+`blob/village-night.c`, same layout across EU, US, JP and FUC):
+
+- `stage/st139.pac` stays untouched (daytime) on disc. Hook 8 on
+  `lobby_task`'s `initStagePac(stageManager, pacBuf, reloadFlag)`
+  (EU `0x09A6D2D0` → `0x088C6DF8`) runs right after `st139.pac` finishes
+  loading into RAM and before the stage parses it or uploads `.TMH`
+  textures to VRAM. When the destination stage is Pokke Village (`0x8b`)
+  and `rf_save_data()->village_night` is 1, the blob transforms `pacBuf`
+  in place:
+  - `entry[3]` (170-byte lighting, fog and glare block): fog the colour of
+    the sky's dark end from well past the hunter (`#040610`, range
+    `500..9000`; vanilla has none to speak of, `0..100000`), so far roofs
+    sink into the dark and not into a blue haze, and cleared daytime sun
+    lens glare alpha. `+0x7a` is where the sun is, for the lens flare and
+    for characters' shadows, which fall away from it at one short length
+    whatever its height; by night it stands far above the stage, so
+    the hard-edged shadows gather under the feet. Nothing in the block sets
+    how dark they are (the 4 bytes at `+0x86` and the eight colours after
+    them are the flare's). The block's character lights are three directions the
+    light travels in (`+0x0e`, `+0x1a`, `+0x26`; the sun is `(-1, -1, 1)`),
+    their colours (`+0x32`, `+0x3e`, `+0x4a`) and three ambient terms the
+    game adds together (`+0x56`, `+0x62`, `+0x6e`). By night the first is a
+    pale silver key coming down from where the moon is drawn, the second a
+    faint fill from the other side, and the ambient is low and close to
+    neutral, so the unlit side of armour is dark and not blue.
+  - `entry[1]` (`.TMH0.14`, 42 indexed `RGBA8888` palettes): a near-black
+    indigo sky dome (`tex[15]`, its own range of brightness mapped onto a
+    few dark steps), clouds barely lighter than it (`tex[40]`), far slopes
+    and peaks as dark shapes a little off the sky (`tex[16..17]`), dimmed
+    sun flare (`tex[38]`), and untouched warm campfire flames (`tex[6]`), sparks
+    (`tex[34]`) and warm glow halos (`tex[35]`). Every other palette goes
+    through one curve (`night_grade`), not a flat blue multiply, which only
+    tints the day scene: colours keep about a third of their saturation,
+    dark colours are crushed towards black much harder than light ones
+    (a tenth of their brightness against a half), and the cool tint grows
+    with brightness, so only snow and pale stone read as moonlit. In
+    `tex[14]`, which holds the campfire's logs beside the foliage, the
+    orange embers stay lit (red well over green); its yellow flowers are
+    graded with the rest. `tex[30]` is the shadows the sun casts off the
+    buildings, a dark texture whose alpha (up to `0x7f`) is their strength:
+    it keeps under a third of it, since moonlight throws a far fainter
+    shadow, and from the other side of the sky.
+  - `entry[0]` (static PMO) and `entry[2]` (dynamic PMO): the vertex
+    colours are the stage's baked daylight, and by night the baked shade
+    deepens (`baked_shade`): a vertex that was dim by day goes to about a
+    third, one in the open stays close to full. On top, ceiling-clipped warm
+    golden light pools (so snowy roofs stay moonlit) at the village
+    campfire, Item Shop, Weapon/Armory Shop, Smithy forge, Gathering Hall
+    doorway, and House doorway, leaving `entry[0]` `mesh[0]` (sky dome) and
+    `entry[2]` additive glow meshes (`0xdf0000a2`) untouched.
+- `blob/village-night.c` (hook 8 on `draw(scene)` and the town HUD draw):
+  while in Pokke Village at night, inserts nodes around Layer 5 (solid
+  moving entities) that enable PSP GE hardware Light 3 (`GU_POINTLIGHT` in
+  view space via `+0xB80`) at whichever warm light source (campfire, shops,
+  doorways) is closest to the hunter, with gentle flicker near fires, then
+  disables it after Layer 5 and draws warm additive halos at the six
+  sources and five flat pools of firelight just above the ground (the
+  campfire, and outside the Item Shop, Armory, Smithy and Gathering Hall):
+  the night palettes leave the ground too dark for its vertex colours alone
+  to show a doorway's light. Last comes the ground mist: a 13 by 13 grid
+  of additive triangles over the square (340 units a cell, a little above
+  the ground), drawn at two heights half a cell apart. Each grid point
+  drifts between two random brightnesses at its own pace, the rim is
+  always clear, and near a fire the pale grey takes the fire's colour. The
+  ground's rises cut through the sheets, so the mist lies in the low
+  parts. Layer 2's tail draws a 3D twinkling starfield (112 stars
+  across 3 magnitudes) and glowing silver moon at sky distance (`62000`)
+  with depth test ON and depth write OFF so mountains, pines, roofs, and
+  the House window frame naturally occlude them.
+- Pokke Farm (`0x2e`), the Felyne Kitchen (`0x0d`) and the Gathering Hall
+  (`0x55`) go into the night through the same hook, each by its own table
+  of what its textures and meshes are (`texture_role`, `mesh_mode`). A pack
+  is known by its mesh and texture counts (`pack_shapes`: 9, 73 and 44 for
+  each of the Farm's 17 packs `st046*.pac`; 7, 47 and 49 for `st013.pac`;
+  4, 9 and 29 for `st085.pac`); only the village and the House, which
+  share a pack, are told apart by the save's stage, which names the stage
+  being entered by the time its pack loads.
+  - The Farm is outdoors: the village's fog (ending at 26000, since its
+    far shore and peaks are much further off), moonlight and palette curve
+    on everything, with its sky dome `tex[1]`, far slopes `tex[19..20]`,
+    clouds `tex[21]` and `tex[33]`, sun flare `tex[38]` and rainbow
+    `tex[36]` (gone by night). The rainbow's alpha goes too, since it is
+    alpha blended. It has no fire, so no glows or mist, and no stars or
+    moon: its sky is overcast, and they don't show through it.
+  - The Kitchen keeps its fire and stays the warmest room. Only the view
+    through its windows is graded (static `mesh[0..1]`: the mountain
+    backdrop `tex[13]` and `tex[20..28]`), the sunbeams `tex[42]` go, the
+    room's vertex colours dim a little towards warm, and the light on the
+    hunter and the chefs dims and turns to firelight.
+  - The Gathering Hall is torchlit by day already, so its fog and lights
+    stay. What goes dark is the daylight: the mountains past its doorways
+    (`tex[1]`, static `mesh[0]`), the snow outside (`tex[20]`), the light
+    shafts (`tex[27..28]`) and the glare in the doorway, which is the
+    first dynamic mesh, an additive sheet whose vertex colors drop to a
+    trace of moonlight.
+- The Training School is not a stage. Behind its menus are five pictures,
+  256 by 256 with a 256-color palette each and stretched over the screen
+  (a room with a view, the armory, the school's front, a doorway, the path
+  up), in one texture file (`system/resides.tmh` in the file list, EU file
+  35). `arcade_task` allocates their buffer (`alloc(heap, 0xf, size)`, EU
+  call `0x09A5F828` → `0x08898694`), asks the file loader for the file, and
+  waits a step for the loader to go idle; the next step's first call (EU
+  `0x09A5F8A0` → `0x08881970`) runs with the file whole. The blob keeps
+  the buffer from the first call and, at night, puts the palettes through
+  the night curve at the second, the rooms less far (gain 1.9) than the
+  two views outdoors (1.25). Both calls are found by the block between
+  them (`findSchoolPictures`); a disc whose `arcade_task` doesn't match
+  keeps the pictures as by day.
+- Rolling night/day: `rf_village_night_roll()` runs on any quest return
+  (completed, failed, or abandoned via `RF_HOOK_QUEST_FRAME`) and when
+  saving in bed (`stay-in-bed.c`'s `rested()`, or `rf_night_bed_poll` when
+  `stay-in-bed` is off), rolling a 1-in-3 chance stored in
+  `rf_save_data()->village_night`.
+- `overlay/lobby_task.ovl`: clears `DOOR_KEEP_MAP_PACK` (`0x08`) on the
+  Village ↔ House doors (reusing `village-chest.ts`'s `findHouseDoors` /
+  `applyHouseDoors`) so stepping outside after sleeping in bed reloads
+  `stage/st139.pac` fresh from `DATA.BIN` and immediately reflects a
+  Day ↔ Night transition, while entering the Hunter's House (`stage == 0x42`)
+  at night keeps the interior warm, darkens only the outdoor window view
+  (`tex[14, 15, 17, 40]` and `mesh[15..17]`), clears daytime window
+  sunrays (`tex[37]`), and draws the 3D starfield through the window.
 
 ## Chef present bubbles
 
@@ -380,12 +531,14 @@ What it found (`lobby_task.ovl`, EU addresses):
 
 `village.saveAnywhere` (on by default): the village's START menu gets a third
 page ([START menu pages](start-menu.md#start-menu-pages)) with **Save game**,
-which closes the menu and opens the game's own save prompt wherever the
-hunter stands, so saving doesn't mean a walk to the House's bed. Yes saves as
-the bed's does, and the bed's Exit game question follows
+which closes the menu and saves with the game's own save window wherever the
+hunter stands, so saving doesn't mean a walk to the House's bed. Choosing it
+is the confirmation: the save starts without a "save?" question, which in the
+game is the bed's own, and the bed's Exit game question follows
 (`blob/save-anywhere.c`, `src/patches/save-anywhere.ts`). While the dialogs
-are up, only the arrows, × and ○ reach the game: the pad's input lock alone
-let □ enter a house behind them, and START open the menu over them.
+are up they alone get the arrows, × and ○; the game gets no buttons or stick,
+until the one that answered the last question is up. So ○ or × pressed over
+"Saving..." doesn't talk to the villager behind it.
 
 What it found (`lobby_task.ovl`, EU addresses; the same finder as
 [Stay in bed](#stay-in-bed)):
@@ -396,16 +549,25 @@ What it found (`lobby_task.ovl`, EU addresses; the same finder as
   holds the Exit game question back while set (the bed's action zeroes it
   before each call);
   nothing else of the hunter is read in its first four steps. Step 0 opens
-  the game's save prompt (a message dialog, EU global 0x09A44C60, `0x88BA760`
-  with 0x19), step 1 polls it (`0x88BA870`) and saves on Yes, then step 3 asks
-  Exit game.
+  the game's save window (a message dialog, EU global 0x09A44C60, `0x88BA760`
+  with 0x19, whose bit 0x10 saves without a question), step 1 polls it
+  (`0x88BA870`), then step 3 asks Exit game.
 - Yes to Exit game with nothing saved leads to step 4, which asks again and
   can reopen the save prompt (back to step 1 or 2) before leaving.
+- The dialogs read one input: the menus' newly pressed buttons (EU
+  0x08A62C6C), which `padRead` works out from the pad object. The hunter
+  copies the same word (`+0x484`) and talks on confirm with a villager in
+  reach (EU 0x4000, JP and FUC 0x2000).
+- The pad's input lock (`+0x17`) empties the pad object, and so that word, but
+  the save dialog sets and clears it around its memory stick steps, so a lock
+  taken once is gone by "Saving...".
 - The blob gives it a small block of its own, placed so those three fields
   land in it, polls it from the town HUD's layer-11 draw (the welcome
   window's call, every frame the town draws, so the dialog's own drawing has
-  a display list) through the Exit game question. The pad's input lock holds
-  the hunter meanwhile; Yes to Exit game calls the bed's own exit.
+  a display list) through the Exit game question. Its pad hook, which runs
+  before `padRead` checks the lock, sets the lock on every read, and the
+  presses it saw go into that word for the length of each poll. Yes to Exit
+  game calls the bed's own exit.
 
 ## Resting moves the village on
 

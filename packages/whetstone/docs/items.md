@@ -5,11 +5,16 @@
 `farm.harvestAll`: standing at Pokke Farm's Item Box, its prompt ("□ :Open
 Item Box") gets a second line, "△ :Harvest All to Item Box", while the farm
 holds anything. △ sends everything every spot holds (the field, the Mining
-Points, Insect Thickets, Mushroom Tree and Bee Hive) to the Item Box, replants
-each emptied field plot with its last planted seed from the Item Box (when one
-is there), and shows a card (a game window) of the items sent, in two columns
-with an icon, name and count for each kind (up to 18, then how many more); ×
-closes it, and it goes when the hunter leaves the box. What doesn't fit stays
+Points, Insect Thickets, Mushroom Tree and Bee Hive) to the Item Box, clears
+the seed and fertiliser of each field plot it empties, as the game's own
+harvest does, replants each emptied field plot with its last planted seed from
+the Item Box (when one is there), puts each replanted plot's last fertiliser on it from the box,
+and shows a card (a game window) of the items
+sent, in two columns with an icon, name and count for each kind (up to 18, then
+how many more); × closes it, and it goes when the hunter leaves the box. With a Net in
+the Item Box, △ also casts the Fishing Pier's Casting Machine once: the Net is spent and
+the catch (one or two draws from the machine's 19 rows, as in the game) goes to the box
+and the card, none of it when the box can't take it all. What doesn't fit stays
 on the farm, at the front of its spot. Gathering at a spot is the game's. It's
 blob code (`blob/harvest.c`) on one call of the START menu's hook in the EBOOT,
 so it goes in with the START menu entry.
@@ -24,6 +29,17 @@ What it found (EU and JP (FUC), the same code at other addresses;
   over whatever was left. A Mining Point or Insect Thicket holds 4 items, a
   tree 8 and a hive 6 (one list per level); a field plot 12 items with
   amounts.
+- A field plot starts with its seed (u16 `+0`) and fertiliser (u16 `+2`).
+  The restock grows any plot with a seed and no items, and keeps both; the
+  game's field harvest (`game_sub` 0x09C2A1B8, EU) is what clears them, with
+  the items.
+- A plot takes a fertiliser level of 2 at most: Dung (item 67) gives one plot
+  2, Wyvern Droppings (68) give every plot 2 and a Worm (137) one plot 1.
+  The screen takes a Dung or Worm for a plot below 2, planted or not.
+  Whetstone notes the item on each plot its use raised, and the level while the
+  plot is planted; a replanted plot gets the same from the box. What was
+  remembered is kept if the box runs short, and what another plot's Wyvern
+  Droppings add isn't remembered.
 - The prompt at an interaction point switches on the point's type (6 the
   house's Item Box, 7 one without Change Equipment: the farm's, and the
   Gathering Hall's too): each prints its button's " :" message and its text,
@@ -293,3 +309,43 @@ addresses; `src/patches/favorites.ts` has the details):
   there for the favorites while it runs, then moves those entries to the front
   of the buffer. What's equipped and in sets the game then finds again by type,
   ID, level and decorations.
+
+## Quick equipment change
+
+`box.quickEquip`: Change Equipment at the Item Box puts a piece on as soon as
+it's chosen, without asking "Change Equipment." first. Taking a piece off (the
+cursor on what's worn) still asks, and so does a weapon of another kind, which
+takes the armor off. The hunter's new look then loads in a few frames rather
+than two thirds of a second, so "Equipping..." is gone almost at once. The
+faster load is for every change of look that goes through the town's rebuild,
+Equipment Sets and Hair & Clothes too.
+
+It's blob code (`blob/quick-equip.c`) on two calls of the START menu's hook in
+`lobby_task`, so it goes in with the START menu entry.
+
+What it found (`lobby_task.ovl`, EU, US, JP and FUC, the same code at other
+addresses; `src/patches/quick-equip.ts` has the details):
+
+- A change of look asks the town's rebuild queue (EU `*0x09B23690`, eight
+  requests of 0x84 bytes) for request 3, whose `step(queue)` (EU 0x09A7D900)
+  runs one of 24 steps a frame, the step at the queue's `+0x420`. Steps 0 to 13
+  load the six armor parts and the weapon, two steps each: one asks for the
+  part's file when its model isn't the one loaded, the next waits for it. 14
+  to 16 and 20 to 22 only move on while the hunter fades out and in, 17 hides
+  the hunter, 18 builds its model again, 19 shows it and 23 ends the request.
+  So a rebuild is 20 frames even when nothing loads, about 0.68 s at the
+  town's 30 a second; the files themselves take about three.
+- The blob runs the steps one after another in a frame while they move on,
+  skipping the fade's, and stops at a file's wait, at the end, or after the
+  hide, so the hidden hunter is out of the frame's drawing before its model is
+  taken apart. Seen in PPSSPP on the EU disc: a piece's rebuild took 0.14 to
+  0.17 s in place of 0.68 s, and an Equipment Set's about 0.36 s.
+- Change Equipment's grid (EU 0x09ADFB30, the first of its run's six rows)
+  keeps its step at the menu's `+0x3A`: 0 the grid, 1 the confirmation, 2
+  equipping. The confirm button on a piece opens the confirmation and runs its
+  code on the same frame without the button. Its message is "Remove
+  Equipment." for an empty cursor (the box slot at `+0x50` is 0), the weapon
+  warning when `+0x35` is 2, and otherwise "Change Equipment." or "Equip.".
+  Where the grid has just gone from 0 to 1 on a piece that isn't either of
+  those, the blob runs the grid again with the confirm button (× on EU and
+  US, ○ on JP and FUC, read from the grid's own test).

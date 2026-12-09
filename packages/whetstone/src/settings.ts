@@ -64,12 +64,14 @@ export interface WhetstoneSettings {
   "pouch.easyGathering": boolean;
   "pouch.rareSound": boolean;
   "box.favorites": boolean;
+  "box.quickEquip": boolean;
   "house.look": boolean;
   "hunter.hideHelmet": boolean;
   "hunter.leftHanded": boolean;
   "hunter.trueValues": boolean;
   "house.onQuest": boolean;
   "village.chest": boolean;
+  "village.night": boolean;
   "village.peddlerStraps": boolean;
   "guild.perks": boolean;
   "hall.meals": boolean;
@@ -110,7 +112,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     key: "monsterAi.aggression",
     section: "Monster stats",
     label: "Aggression",
-    help: "Wherever a large monster's AI picks at random between attacking and something else (walking, turning, waiting, roaring), attacks get likelier, and it stands idle between moves for less time and recovers and turns faster, so it spends less time between attacks. Which attacks it has and when it chooses don't change, and every move stays possible. Small monsters, siege monsters (Lao-Shan Lung and Shen Gaoren), Elder Dragon auras and the light hit a large monster deals just by walking into you are left alone.",
+    help: "Wherever a large monster's AI picks at random between attacking and something else (walking, turning, waiting, roaring), attacks get likelier, and it stands idle between moves for less time and recovers and turns faster, so it spends less time between attacks. Which attacks it has and when it chooses don't change, and every move stays possible. Small monsters that share a large monster's AI (Cephalos, Vespoids, Hornetaurs, Blangos, Congas and Shakalakas) attack more too, except while a large monster is in their area; the other small monsters, siege monsters (Lao-Shan Lung and Shen Gaoren), Elder Dragon auras and the light hit a large monster deals just by walking into you are left alone.",
     type: {
       kind: "choice",
       choices: [
@@ -317,7 +319,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     key: "camera.photoMode",
     section: "Camera",
     label: "Photo mode",
-    help: "In a quest, hold L and R and press START: the game freezes, the HUD goes and the camera is yours. START again to play on.",
+    help: "In a quest or in town, hold L and R and press START: the game freezes, the HUD goes and the camera is yours. START again to play on.",
     points: [
       "Stick moves it, D-pad turns it, L and R zoom",
       "△ × up and down, □ ○ nearer and further",
@@ -548,7 +550,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     help: "The Village 2★ delivery of Piscine Livers stops being a chore.",
     points: [
       "It's no longer a key quest: the 2★ Urgent Quest needs the other three",
-      "Cephalos come at you from any distance instead of swimming off to other sand, on every quest",
+      "Cephalos come at you from any distance instead of swimming off to other sand, on every quest, unless a large monster is in the area",
       "Cephalos carve twice",
     ],
     type: { kind: "boolean" },
@@ -575,7 +577,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     key: "farm.harvestAll",
     section: "Pokke Farm",
     label: "Harvest all",
-    help: "At the farm's Item Box, △ sends everything the farm holds (field, Mining Points, Insect Thickets, Mushroom Tree, Bee Hive) to the Item Box and replants each emptied field plot with its last planted seed from the Item Box.",
+    help: "At the farm's Item Box, △ sends everything the farm holds (field, Mining Points, Insect Thickets, Mushroom Tree, Bee Hive) to the Item Box and replants each emptied field plot with its last planted seed from the Item Box, with the fertilizer last put on that plot if the box has it.",
     type: { kind: "boolean" },
     default: true,
   },
@@ -624,6 +626,14 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     section: "Item Box",
     label: "Favorite equipment",
     help: "△ on a weapon or armor piece in the Item Box (Change Equipment, Arrange or Sell) marks it as a favorite: it gets a star, Sort puts favorites first and Sell won't sell them. SELECT in Change Equipment and Sell shows only weapons, armor or favorites. Pieces in an Equipment Set show an S. Both marks show in the smithy too.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
+    key: "box.quickEquip",
+    section: "Item Box",
+    label: "Quick equipment change",
+    help: "Change Equipment puts a piece on without asking first (taking one off, or a weapon that takes your armor off, still asks), and your hunter's new look loads in a moment in town, after Equipment Sets and Hair & Clothes too.",
     type: { kind: "boolean" },
     default: true,
   },
@@ -682,7 +692,7 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     key: "village.saveAnywhere",
     section: "Pokke Village",
     label: "Save anywhere",
-    help: "Adds a third page to the village's START menu with Save game on it. It saves your game wherever you stand, with the game's own save prompt and its Exit game question after it, so you needn't walk to your house's bed.",
+    help: "Adds a third page to the village's START menu with Save game on it. It saves your game wherever you stand, with the game's own save window and its Exit game question after it, so you needn't walk to your house's bed.",
     type: { kind: "boolean" },
     default: true,
   },
@@ -709,6 +719,14 @@ export const WHETSTONE_OPTIONS: readonly OptionDef<WhetstoneKey>[] = [
     help: "Places a full Item Box in Pokke Village square opposite the Gathering Hall (between the Village Chief and Peddling Granny), so you can manage items and change equipment right after taking a quest without walking back to the house.",
     type: { kind: "boolean" },
     default: true,
+  },
+  {
+    key: "village.night",
+    section: "Pokke Village",
+    label: "Pokke Village at night",
+    help: "Gives Pokke Village a 1-in-3 chance to appear at night after saving in bed or finishing a quest, under a moonlit midnight sky with dark fog, cool moonlight, and warm glowing campfires. Pokke Farm, the Felyne Kitchen, the Gathering Hall and the Training School are in the same night.",
+    type: { kind: "boolean" },
+    default: false,
   },
   {
     key: "village.peddlerStraps",

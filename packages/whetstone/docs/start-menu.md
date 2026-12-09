@@ -41,12 +41,12 @@ help bar for the placeholder is empty, so the entry clears it
 
 Both START menus have a third page of entries features add (`rf_add_entry`,
 `blob/menu.c`), past the game's two: **Save game** on the village's
-([Save anywhere](village.md#save-anywhere)) and **Photo mode** on a quest's
+([Save anywhere](village.md#save-anywhere)), and **Photo mode** on both
 (it starts [photo mode](camera.md) without the L+R+START chord, once the menu
 has closed). Choosing one closes the menu and runs it. Left and right turn
 the three pages and up and down go round the third's rows. The pages are
 there when a feature has an entry for the menu: a disc without Save anywhere
-has the village's two, and the quest's third page is always on.
+has Photo mode alone on the village's, and the quest's third page is always on.
 
 What it found (`src/patches/menu-pages.ts`, EU addresses, the same code on
 every disc):

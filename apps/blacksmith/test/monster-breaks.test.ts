@@ -23,6 +23,10 @@ test("breakConditions phrases the flinch count, HP and damage", () => {
   assert.deepEqual(breakConditions({ name: "claw", parts: [5, 6], flinches: 2, all_parts: true }), [
     "2nd flinch of each",
   ]);
+  assert.deepEqual(
+    breakConditions({ name: "head/back", parts: [6], flinches: 2, also_flinched: [0] }, "head"),
+    ["2nd flinch", "head flinched too"],
+  );
   assert.deepEqual(breakConditions({ name: "tail", parts: [4], flinches: 1, damage: "cut" }), [
     "1st flinch",
     "cutting damage",

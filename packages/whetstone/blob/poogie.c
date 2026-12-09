@@ -44,7 +44,7 @@ extern const u8 rf_poogie_test_rolls[]; /* a constant: a lucky pick's rolls in a
 extern const u8 rf_poogie_perks[];      /* a constant: 1 with guild.perks (Poogie's Pen), else 0 */
 extern const u8 rf_poogie_test_bonded[]; /* a constant: Bonded at least this, in a test build */
 /* Gentle Hands (src/patches/poogie-luck.ts); rf_poogie_pet_site 0 when not found. */
-extern const u8 rf_poogie_pet_site[];  /* a word of lobby_task's pet action */
+extern const u8 rf_poogie_pet_site[] __attribute__((weak)); /* a word of lobby_task's pet action */
 extern const u8 rf_poogie_pet_word[];  /* a constant: that word, while lobby_task is loaded */
 extern const u8 rf_poogie_hunter[];    /* hunter(object, index) */
 extern u8 *const rf_poogie_hunters[];  /* the global holding the hunters' object */

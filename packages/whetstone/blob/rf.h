@@ -13,6 +13,14 @@ typedef signed int s32;
 typedef signed short s16;
 typedef signed char s8;
 
+/*
+ * Externs get their values when the blob is linked per disc (src/blob/link.ts).
+ * Clang takes a plain extern's address as never 0 and may drop a test of it
+ * (`(u32)x != 0`, `!(u32)x`), so an extern that can be 0, a find that failed or
+ * a track left out, and is tested for it is weak:
+ * `extern const u8 x[] __attribute__((weak));`.
+ */
+
 /* rf_init's reason. */
 #define RF_SAVE_LOADED 0
 #define RF_NEW_GAME 1
@@ -163,6 +171,18 @@ struct rf_save_data {
   u8 mithridatism;
   /* Harvest all (harvest.c): the last seed planted in each field plot, to replant from the box */
   u16 farm_seeds[3];
+  /*
+   * And each plot's fertiliser: the item last put on it, the level it gave,
+   * and a bit a plot whose level is kept as the box ran short when replanting.
+   */
+  u8 farm_fert[3];
+  u8 farm_levels[3];
+  u8 farm_held;
+  /* Thick Skull and Iron Skull (perks-stun.c): bit 0 and bit 1. Their places in the chart are
+   * past `perks`' bits */
+  u8 stun_perks;
+  /* Pokke Village at night (village-night.c): 1 while the village is at night, 0 for day */
+  u8 village_night;
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /*
@@ -193,6 +213,8 @@ enum {
 };
 /* light-sensitivity.c, when it's in the blob (weak: 0 otherwise): whether the mode is on. */
 __attribute__((weak)) u32 rf_light_sensitivity_on(void);
+/* village-night.c, when it's in the blob: roll whether Pokke Village is at night next. */
+__attribute__((weak)) void rf_village_night_roll(void);
 __attribute__((weak)) u32 rf_true_values_on(void);
 
 /*

@@ -9,7 +9,10 @@
  *   0x0899A238); the byte at `+3` is the carry limit (Potion 10, Whetstone
  *   20, a Pitfall Trap 1). About forty readers across the EBOOT and
  *   `game_task`, `game_sub` and `lobby_task` read it wherever an item is
- *   taken, stored or shown, so the blob writes the byte in RAM.
+ *   taken, stored or shown, so the blob writes the byte in RAM. It puts
+ *   back the disc's own limits (`rf_perks_tools_pouch_limits`, read here
+ *   from the EBOOT the disc gets, so randomfu's carry limits count): the
+ *   table in RAM keeps the raised ones when a save load reloads the blob.
  * - A Paintball hit sets a monster's paint flag (`+0x3D0`) and timer
  *   (`+0x3D2`, 18000 frames). Its update counts the timer down once a frame
  *   and clears the flag at 0. The overlay's countdown is
@@ -66,6 +69,38 @@ export const BREAK_SIGNATURE = [
 /** The `jal` in `BREAK_SIGNATURE`, in words from its start. */
 const BREAK_CALL = 2;
 
+/**
+ * The items the stack perks raise, in the order of `stacks` in
+ * `blob/perks-tools-pouch.c` (a test checks they agree).
+ */
+export const STACK_ITEMS: readonly number[] = [
+  7, 8, 11, 153, 58, 59, 60, 61, 62, 84, 85, 86, 87, 92, 78, 79, 868, 144, 145, 146, 148, 149, 150,
+  1225, 1226, 21, 22,
+];
+/** A record of the item table, and its carry limit's byte. */
+const ITEM_RECORD = 24;
+const ITEM_CARRY = 3;
+
+/**
+ * The carry limit of each of `STACK_ITEMS` in `discEboot`, whose item table
+ * is at `table` as in the game's EBOOT (laid out as `segment`), or why not.
+ */
+export function discLimits(
+  discEboot: Buffer,
+  segment: { offset: number; vaddr: number; size: number },
+  table: number,
+): Buffer | string {
+  const disc = codeSegment(discEboot);
+  if (!disc || disc.vaddr !== segment.vaddr || disc.offset !== segment.offset)
+    return "the disc's EBOOT isn't laid out as the game's";
+  const last = table + Math.max(...STACK_ITEMS) * ITEM_RECORD + ITEM_CARRY;
+  if (table < segment.vaddr || last >= segment.vaddr + Math.min(segment.size, disc.size))
+    return "this EBOOT's item table isn't where it's expected";
+  const at = (item: number) =>
+    segment.offset + (table - segment.vaddr) + item * ITEM_RECORD + ITEM_CARRY;
+  return Buffer.from(STACK_ITEMS.map((item) => discEboot.readUInt8(at(item))));
+}
+
 /** The track's externs on a disc without its code: the blob has the track either way. */
 export const TOOLS_POUCH_OFF: Record<string, number> = {
   rf_perks_tools_pouch: 0,
@@ -76,12 +111,21 @@ export interface ToolsPouch {
   externs: Record<string, number>;
   /** Its call of hook 8: the monster update's paint countdown. */
   calls: HookCall[];
+  /** `rf_perks_tools_pouch_limits`: the disc's carry limit of each of `STACK_ITEMS`. */
+  data: Record<string, Buffer>;
+  /** Why the stacks aren't in when the disc's limits can't be read; paint and the tools still are. */
+  note?: string;
 }
 
-/** The item table and the paint update call, or why they can't be found. */
+/**
+ * The item table and the paint update call, or why they can't be found.
+ * `discEboot` is the EBOOT as the disc gets it (randomfu may have changed
+ * carry limits), where the limits the perks raise are read.
+ */
 export function prepareToolsPouch(
   vanillaEboot: Buffer,
   gameTask: LoadedOverlay,
+  discEboot: Buffer = vanillaEboot,
 ): ToolsPouch | string {
   const segment = codeSegment(vanillaEboot);
   if (!segment) return "the EBOOT isn't an ELF";
@@ -89,6 +133,8 @@ export function prepareToolsPouch(
   if (reader == null) return "this EBOOT's item table isn't where it's expected";
   const at = segment.offset + (reader - segment.vaddr);
   const table = hiLo(word(vanillaEboot, at + 8), word(vanillaEboot, at + 12));
+  // Without the disc's limits only the stacks stay out: the blob checks for them.
+  const limits = discLimits(discEboot, segment, table);
 
   const { reader: ovl, loadBase: base } = gameTask.ovl;
   const code = ovl.buf;
@@ -117,6 +163,10 @@ export function prepareToolsPouch(
 
   return {
     externs: { rf_item_table: table, rf_perks_tools_pouch: 1 },
+    data: typeof limits === "string" ? {} : { rf_perks_tools_pouch_limits: limits },
+    ...(typeof limits === "string" && {
+      note: `The Field Pouch's bigger stacks aren't in: ${limits}.`,
+    }),
     // Paint's update call first, then the break roll's RNG: `perks-tools-pouch.c` knows them by
     // the site and the site + 1.
     calls: [

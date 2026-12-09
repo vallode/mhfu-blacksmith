@@ -150,6 +150,10 @@ test("monsterBreaks adds the species' code-set breaks from overlay/breaks.json",
   assert.deepEqual(monsterBreaks(tables([], species), 87, drops(87)), [
     { name: "claw", parts: [5, 6], flinches: 1 },
   ]);
+  // Khezu's head/back break needs the head flinched too.
+  assert.deepEqual(monsterBreaks(tables([]), 15, drops(15)), [
+    { name: "head/back", parts: [6], flinches: 2, also_flinched: [0] },
+  ]);
   // No break table, no breaks.
   assert.deepEqual(monsterBreaks({ ...tables([]), breaks: undefined }, 88, drops(88)), []);
 });

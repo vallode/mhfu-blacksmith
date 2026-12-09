@@ -23,6 +23,19 @@ extern const u8 rf_motion_tails[] __attribute__((weak));
 #define SLOTS 20
 #define FLAGS 0x4 /* bit 0: active */
 #define EM_ID 0x1e8
+/* Three copies of its position (f32 x, y, z), moved together. */
+#define PLACE 0x40
+#define POSITION 0x200
+#define LAST_POSITION 0x210
+#define AREA 0x29a      /* u16 (a hunter's too) */
+#define DEST_AREA 0x2e0 /* u16: the area it's walking or flying to */
+#define POSTURE 0x280   /* u8: 2 in the air */
+#define IN_AIR 2
+/* u16: the floor under it, 0 or with the top bit for none: the game then flies it off to find some. */
+#define FLOOR 0x292
+#define NO_FLOOR 0x8000
+/* How far it's slid a frame (a Yian Kut-Ku stranded in Forest and Hills was 1600 from the hunter). */
+#define SLIDE 40
 #define HP 0x2e4
 #define HP_MAX 0x41e
 #define ATTACK 0x380  /* f32, rewritten at spawn and at rage start and end */
@@ -279,6 +292,26 @@ static void frame(u8 *hud) {
     if (b.defense || written[slot][1]) rescale(m, DEFENSE, slot, 1, b.defense, 1);
     cut_idle(m, slot, b.idle, advancing);
     speed_up(m, slot, b.speed);
+  }
+}
+
+void rf_monster_to_floor(u8 *m, const u8 *hunter) {
+  const u16 floor = *(const u16 *)(m + FLOOR);
+  if (m[POSTURE] != IN_AIR || (floor && !(floor & NO_FLOOR))) return;
+  const u16 area = *(const u16 *)(m + AREA);
+  /* Not on its way out of the area. */
+  if (area != *(const u16 *)(hunter + AREA) || area != *(const u16 *)(m + DEST_AREA)) return;
+  const float *at = (const float *)(m + POSITION), *to = (const float *)(hunter + POSITION);
+  const float x = to[0] - at[0], z = to[2] - at[2];
+  const float ax = x < 0 ? -x : x, az = z < 0 ? -z : z;
+  const float far = ax > az ? ax : az;
+  if (far <= SLIDE) return;
+  const float dx = x * SLIDE / far, dz = z * SLIDE / far;
+  static const u16 copies[] = {PLACE, POSITION, LAST_POSITION};
+  for (u32 k = 0; k < 3; k++) {
+    float *p = (float *)(m + copies[k]);
+    p[0] += dx;
+    p[2] += dz;
   }
 }
 

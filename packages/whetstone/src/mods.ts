@@ -47,6 +47,7 @@ import { addCodeLoader } from "./patches/code-loader.js";
 import { bulkCombine } from "./patches/combine.js";
 import { itemSets } from "./patches/item-sets.js";
 import { felyneRename } from "./patches/felyne-rename.js";
+import { quickEquip } from "./patches/quick-equip.js";
 import { faceGender } from "./patches/face-gender.js";
 import { favorites } from "./patches/favorites.js";
 import { twoComradesObjects } from "./patches/two-comrades.js";
@@ -73,6 +74,7 @@ import { hallMeals } from "./patches/hall-meals.js";
 import { hallSmithy } from "./patches/hall-smithy.js";
 import { menuPages } from "./patches/menu-pages.js";
 import { saveAnywhere } from "./patches/save-anywhere.js";
+import { contractFee } from "./patches/contract-fee.js";
 import { stayInBed } from "./patches/stay-in-bed.js";
 import { chefBubbles } from "./patches/chef-bubble.js";
 import { merchantGear } from "./patches/merchant-gear.js";
@@ -92,6 +94,15 @@ import { weaponTree } from "./patches/weapon-tree.js";
 import { newGear } from "./patches/new-gear.js";
 import { menuObjects, prepareMenu } from "./patches/menu.js";
 import { keepMonstersInReach, makeMonstersAggressive, readScripts } from "./patches/monster-ai.js";
+import {
+  calmCephalosNote,
+  calmChoiceTable,
+  calmSmallsObjects,
+  findCalmSites,
+  keepReachInCalm,
+  linkCalmSmalls,
+  type CalmSites,
+} from "./patches/calm-smalls.js";
 import { hallEquipmentReport, patchHallEquipment } from "./patches/hall-equipment.js";
 import { houseQuestReport, patchHouseQuest } from "./patches/house-quest.js";
 import { findMonsterExterns, monsterHp } from "./patches/monster-hp.js";
@@ -100,6 +111,7 @@ import {
   patchVillageChest,
   villageChestReport,
 } from "./patches/village-chest.js";
+import { villageNight } from "./patches/village-night.js";
 import { disableOnline, offlineReport } from "./patches/no-online.js";
 import { onlineReport } from "./patches/online.js";
 import { patchCoverArt } from "./patches/icon.js";
@@ -108,7 +120,8 @@ import { patchSaveFolder, saveFolderReport } from "./patches/save-folder.js";
 import { addNodeMap } from "./patches/node-map.js";
 import { paintReport, patchPaintStays } from "./patches/paint.js";
 import { addRareSound } from "./patches/rare-sound.js";
-import { easierLiverOfLegend } from "./patches/liver-of-legend.js";
+import { locateMonsterChunks } from "mhfu-extract/src/monsters/hitzones.js";
+import { bringCephalosCloser, easierLiverOfLegend } from "./patches/liver-of-legend.js";
 import {
   dimsPause,
   findPauseSites,
@@ -153,6 +166,25 @@ export interface LoaderCall extends HookCall {
   site?: string;
 }
 
+/**
+ * Hook 8's calls with `more` after `calls`: one already there (the same
+ * call, in the same overlay) is shared, not hooked twice. `sites` gives
+ * each of `more`'s `site` externs its call's number.
+ */
+export function addPartCalls(
+  calls: readonly HookCall[],
+  more: readonly LoaderCall[],
+): { calls: HookCall[]; sites: Record<string, number> } {
+  const all = [...calls];
+  const sites: Record<string, number> = {};
+  for (const call of more) {
+    let k = all.findIndex((c) => c.call === call.call && c.overlay?.index === call.overlay?.index);
+    if (k < 0) k = all.push(call) - 1;
+    if (call.site) sites[call.site] = FIRST_CALL_SITE + k;
+  }
+  return { calls: all, sites };
+}
+
 /** What a feature's blob code brings to the code loader, found on this disc. */
 export interface LoaderPart {
   objects: readonly BlobObject[];
@@ -165,7 +197,11 @@ export interface LoaderPart {
   hit?: HitSite;
   /** The quest loader's calls, for a feature that hooks them (hook 3). */
   questLoad?: QuestLoadSites;
-  /** Its calls of hook 8, for a feature of `MENU_FEATURES`. */
+  /**
+   * Its calls of hook 8, for a feature of `MENU_FEATURES`, photo mode's, or one
+   * listed in `features` or the pact, whose code knows them by their target
+   * (they go in a lean loader too).
+   */
   calls?: readonly LoaderCall[];
   /** Its changes to the game's own files, made when it went in, for a feature of `MENU_FEATURES`. */
   patch?: (edits: Edits) => void;
@@ -267,11 +303,13 @@ const MENU_FEATURES = {
     bulkCombine,
     itemSets,
     felyneRename,
+    quickEquip,
     faceGender,
     hideHelmet,
     mitigation,
     trueValues,
     silhouette,
+    villageNight,
     areaExits,
     easyGathering,
     sharpnessEdge,
@@ -283,6 +321,7 @@ const MENU_FEATURES = {
     hallSmithy,
     stayInBed,
     saveAnywhere,
+    contractFee,
     chefBubbles,
     merchantGear,
     peddlerPack,
@@ -352,8 +391,12 @@ export function applyMods(
   // Its odds are data; its shorter pauses go in with the blob, below, which notes them here.
   let aggressionReport: Report | null = null;
   const reach = settings["monsterAi.reach"];
+  // Aggression's choices with small monsters in them, as they'd be without it.
+  let calmChoices: Buffer | null = null;
   if (aggression !== "off" || reach !== "off") {
     const scripts = options.scripts ?? readScripts(game.gameTask, loadEmOverlays(game));
+    // game_task before Aggression: what its small monsters go back to near a large one.
+    const calm = Buffer.from(edits.dataFileNow(game.gameTask.index));
     // After a randomizer's reroll, so it leans whatever odds the choices have by then.
     if (aggression !== "off") {
       aggressionReport = makeMonstersAggressive(aggression, edits, scripts, monsterName);
@@ -364,6 +407,13 @@ export function applyMods(
       const quests = options.quests ?? game.quests.map((q) => q.parsed);
       const large = quests.flatMap((q) => q.largeMonsters.map((m) => m.monsterId));
       reports.push(keepMonstersInReach(reach, edits, scripts, game.gameTask, large, monsterName));
+    }
+    const tableAt = locateMonsterChunks(game.gameTask.ovl)?.offset;
+    if (aggression !== "off" && tableAt !== undefined) {
+      // Reach stays in them: only Aggression's part is undone.
+      keepReachInCalm(scripts.files, game.gameTask, calm, reach);
+      const raised = edits.dataFileNow(game.gameTask.index);
+      calmChoices = calmChoiceTable(scripts.files, game.gameTask, tableAt, calm, raised);
     }
   }
 
@@ -392,6 +442,16 @@ export function applyMods(
   let buttonIconsInGame = false;
   // Whether aggression's shorter pauses went in with the blob, or why not.
   let pausesWhy: string | null = "the code loader didn't go in";
+  // Likewise whether small monsters go back to normal near a large one.
+  let calmSites: CalmSites | null = null;
+  let calmWhy: string | null = "the code loader didn't go in";
+  // Liver of Legend! goes in at the end; this asks whether its Cephalos will.
+  const liverTableAt = settings["quests.liverOfLegend"]
+    ? locateMonsterChunks(game.gameTask.ovl)?.offset
+    : undefined;
+  const cephalos =
+    liverTableAt !== undefined &&
+    bringCephalosCloser(Buffer.from(edits.dataFileNow(game.gameTask.index)), liverTableAt) === null;
   // Why its quicker recoveries didn't go in where the shorter pauses did.
   let tailsWhy: string | null = null;
   // The blob's features and the code loader they go in.
@@ -602,6 +662,18 @@ export function applyMods(
         dung = found;
       }
     }
+    // Small monsters near a large one, without what Aggression and Liver of Legend! added.
+    if (calmChoices || cephalos) {
+      const found = typeof sites === "string" ? sites : findCalmSites(game.gameTask);
+      if (typeof found === "string") calmWhy = found;
+      else {
+        objects.push(...calmSmallsObjects());
+        const linked = linkCalmSmalls(found, calmChoices, cephalos);
+        Object.assign(externs, linked.externs);
+        Object.assign(data, linked.data);
+        calmSites = { calls: linked.calls, externs: linked.externs };
+      }
+    }
     if (motionTails) data.rf_motion_tails = encodeMotionTails();
     // Poogie only needs the pad hook, so it doesn't wait on the HUD and reward code matching.
     const hookSites =
@@ -701,7 +773,15 @@ export function applyMods(
     // Guild perks: calls of the menu's hook, so they go in (and out) with them.
     let perks: Perks | null = null;
     if (menus && perksOn && typeof sites !== "string") {
-      const found = preparePerks(game.eboot!, game.lobbyTask, game.gameTask, game.gameSub, sites);
+      // The EBOOT as the disc gets it: the stack perks put its carry limits back, randomfu's too.
+      const found = preparePerks(
+        game.eboot!,
+        game.lobbyTask,
+        game.gameTask,
+        game.gameSub,
+        sites,
+        edits.eboot(),
+      );
       if (typeof found === "string") reports.push(notApplied("Guild perks", found));
       else {
         optional.push(...perksObjects());
@@ -750,6 +830,7 @@ export function applyMods(
         aggressionIdle ||
         scent ||
         dung ||
+        calmSites ||
         luck ||
         keys ||
         camera ||
@@ -760,8 +841,8 @@ export function applyMods(
     ) {
       // Hook 8's other calls; most features' code knows its own by their sites.
       const calls: HookCall[] = [];
-      const addCalls = (feature: LoaderFeature) => {
-        for (const call of menuParts.get(feature)?.calls ?? []) {
+      const addCalls = (feature: LoaderFeature, parts = menuParts) => {
+        for (const call of parts.get(feature)?.calls ?? []) {
           // Two features can take the same call (the smithy's box grid): it goes in once.
           if (calls.some((other) => other.call === call.call)) continue;
           if (call.site) externs[call.site] = FIRST_CALL_SITE + calls.length;
@@ -778,6 +859,8 @@ export function applyMods(
       // talk's begin, the cursor's two sounds and the exit's camera.
       addCalls(hallSmithy);
       addCalls(stayInBed);
+      // contract-fee.c knows its calls by their target and size.
+      addCalls(contractFee);
       // chef-bubble.c knows its call by its target.
       addCalls(chefBubbles);
       // merchant-gear.c knows its calls by their targets.
@@ -792,6 +875,7 @@ export function applyMods(
       addCalls(newGear);
       addCalls(itemSets);
       addCalls(felyneRename);
+      addCalls(quickEquip);
       addCalls(bestiary);
       addCalls(faceGender);
       addCalls(hideHelmet);
@@ -800,6 +884,10 @@ export function applyMods(
       addCalls(trueValues);
       // silhouette.c knows its call by its target.
       addCalls(silhouette);
+      // photo.c knows its town calls by their targets; they share the town's frame with others.
+      addCalls(photoMode, standaloneParts);
+      // village-night.c knows its calls (draw, town HUD, initStagePac, bed poll) by their targets.
+      addCalls(villageNight);
       // area-exits.c knows it by its target too: the same call.
       addCalls(areaExits);
       addCalls(easyGathering);
@@ -912,20 +1000,21 @@ export function applyMods(
             ]
           : [];
         // scent.c and dung.c know their call, which they share, by its target.
-        const allCalls = [
+        const ownCalls: HookCall[] = [
           ...menuCalls,
           ...(withRatio ? ratio!.calls : []),
           ...rewardCalls,
           ...((scent ?? dung)?.calls ?? []),
+          // calm-smalls.c knows its call by its target.
+          ...(calmSites?.calls ?? []),
           // Online play's calls, with the menu: its parts know them by their target.
           ...(lean ? [] : [...onlineParts.values()].flatMap((p) => p.calls ?? [])),
         ];
-        // The pact's calls (Dry's refusal), after the rest: each knows its site by its extern.
-        const pactExterns: Record<string, number> = {};
-        for (const call of pactPart?.calls ?? []) {
-          if (call.site) pactExterns[call.site] = FIRST_CALL_SITE + allCalls.length;
-          allCalls.push(call);
-        }
+        // The pact's and a randomizer's features' calls, in a lean loader too.
+        const { calls: allCalls, sites: partSites } = addPartCalls(
+          ownCalls,
+          parts.flatMap((p) => p.calls ?? []),
+        );
         return addCodeLoader(game.eboot, game.gameSub, edits, {
           // Elites and the pact both bring the shared monster boosts: link them once.
           objects: all.filter((o, k) => all.findIndex((x) => x.name === o.name) === k),
@@ -945,7 +1034,7 @@ export function applyMods(
           },
           externs: {
             ...externs,
-            ...pactExterns,
+            ...partSites,
             ...(withRatio && { rf_ratio_pins: FIRST_CALL_SITE + menuCalls.length }),
             ...(rewardColors && {
               rf_reward_roll_site: rewardBase,
@@ -1018,6 +1107,7 @@ export function applyMods(
         }
       }
       if (aggressionIdle && loader.applied) pausesWhy = null;
+      if (calmSites && loader.applied) calmWhy = null;
       if (dung)
         reports.push(
           loader.applied
@@ -1145,6 +1235,13 @@ export function applyMods(
   }
 
   if (aggressionReport && aggression !== "off") {
+    if (calmChoices) {
+      aggressionReport.notes.push(
+        calmWhy === null
+          ? "While a large monster is in their area, small monsters that share a large monster's AI choose as without this."
+          : `Small monsters that share a large monster's AI stay this way near one: ${calmWhy}.`,
+      );
+    }
     const frames = AGGRESSION_IDLE_FRAMES[aggression];
     const speed = AGGRESSION_TAIL_SPEED[aggression];
     // Where an elite's own is better, it says so.
@@ -1214,7 +1311,11 @@ export function applyMods(
   }
   if (settings["paint.stays"]) reports.push(paintReport(patchPaintStays(game.gameTask, edits)));
   if (settings["pouch.rareSound"]) reports.push(addRareSound(game, edits));
-  if (settings["quests.liverOfLegend"]) reports.push(easierLiverOfLegend(game, edits));
+  if (settings["quests.liverOfLegend"]) {
+    const report = easierLiverOfLegend(game, edits);
+    reports.push(report);
+    if (cephalos) report.notes.push(calmCephalosNote(calmWhy));
+  }
   if (settings["hall.equipment"]) {
     reports.push(hallEquipmentReport(patchHallEquipment(game.lobbyTask, edits)));
   }
