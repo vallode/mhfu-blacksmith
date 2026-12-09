@@ -17,7 +17,7 @@
  *   shown, it calls one of two views (EU 0x08842F70, 0x08843A7C). The
  *   normal view (the one all savestates use, HUD +0x576 0) places each
  *   monster's icon from its stage-local +0x260/+0x268: the map's zoom
- *   (`src/tables/map-layout.ts`'s per-map zoom, EU 0x08938A7C) and the
+ *   (`packages/mhfu-extract/src/tables/map-layout.ts`'s per-map zoom, EU 0x08938A7C) and the
  *   HUD's +0x564/+0x568 scale both axes, the icon landing at
  *   `x0 + local * 150 * zoom / size`, with
  *   `x0 = arg + 75 * (1 - zoom)`; the view draws it at 0x08844744. The

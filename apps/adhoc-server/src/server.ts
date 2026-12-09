@@ -2,8 +2,10 @@
  * The ad hoc server as a Node process: a PRO ad hoc server on TCP 27312 and
  * an aemu_postoffice relay on TCP 27313, which is what PPSSPP 1.20 and later
  * talk to with relay mode on. Both feed one Hub (hub.ts). Its counters are
- * served as JSON on 127.0.0.1:8888/stats, and how many hunters are where, for
- * anyone, on TCP 27314/status (the Discord bot reads it).
+ * served as JSON on 127.0.0.1:8888/stats, with a live dashboard of them at
+ * 127.0.0.1:8888/ (dashboard.ts, fed by monitor.ts over /events), and how
+ * many hunters are where, for anyone, on TCP 27314/status (the Discord bot
+ * reads it).
  *
  *   pnpm --filter adhoc-server start
  *
@@ -17,20 +19,35 @@
  *   STATS_HOST        stats address (default 127.0.0.1)
  *   STATS_PORT        stats port (default 8888; 0 turns it off)
  *   STATUS_PORT       public status port, on HOST (default 27314; 0 turns it off)
+ *   HISTORY_FILE      where the dashboard's minute history is kept (default
+ *                     $STATE_DIRECTORY/history.jsonl, which systemd sets; none without either)
  *   FLUSH_MS          batch what a connection is sent for this many ms (default 10; 0: each at once)
  *   INTEREST_NEAREST  village ghost interest: full rate from the nearest N peers (default 0: off)
  *   INTEREST_FAR_MS   ... and a packet every this many ms from the others (default 500)
  *   MAX_CONNS         connections in all (default 4000)
  *   MAX_PER_IP        connections from one address (default 256)
  *   MAX_PER_MAC       relay sockets of one player (default 20)
+ *   WELCOME           chat line to a Whetstone disc as it logs in, once a day
+ *                     per player (default: the Discord link; empty turns it off)
+ *   LINK_SECRET       the Discord bot's API secret (api.ts); linking is off without it
+ *   LINK_DB           the links' SQLite file (default $STATE_DIRECTORY/links.db,
+ *                     which systemd's StateDirectory sets, else links.db)
+ *   DISCORD_APPLICATION_ID  the bot's application, to edit its reply once a
+ *                     link is made (none without it)
  */
 
 import { realpathSync } from "node:fs";
 import http from "node:http";
 import net from "node:net";
-import { basename, dirname } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { API_PATHS, MAX_BODY, SIGNATURE_HEADER, handleApi, verify } from "./api.js";
+import { DASHBOARD_HTML } from "./dashboard.js";
+import { type HistoryFile, openHistory } from "./history.js";
 import { DEFAULT_LIMITS, Hub, type HubOptions, type Link } from "./hub.js";
+import { type HunterRow, Linker, type Waiting } from "./link.js";
+import { Monitor } from "./monitor.js";
+import { SqliteStore } from "./store.js";
 
 export interface ServerOptions extends HubOptions {
   host: string;
@@ -43,10 +60,26 @@ export interface ServerOptions extends HubOptions {
   statusPort?: number;
   /** What's running, for the stats: a release's commit. */
   release?: string;
+  /** The bot's API secret: linking is on only with one. */
+  linkSecret?: string;
+  /** The links' SQLite file; ":memory:" for none (the default). */
+  linkDb?: string;
+  /** The bot's application ID, to edit its reply once a link is made. */
+  discordAppId?: string;
+  /** For the tests: what edits the bot's reply. */
+  fetcher?: typeof fetch;
+  /** How often the dashboard samples the server (default 1000 ms). */
+  sampleMs?: number;
+  /** Where the dashboard's minute history is saved (history.ts); undefined: nowhere. */
+  historyFile?: string;
+  /** A dashboard that stops reading is dropped past this many bytes waiting (default 1 MB). */
+  eventsOutLimit?: number;
 }
 
 export interface Server {
   hub: Hub;
+  /** The dashboard's samples; undefined without stats. */
+  monitor?: Monitor;
   ctlPort: number;
   poPort: number;
   statsPort: number;
@@ -54,13 +87,96 @@ export interface Server {
   close(): Promise<void>;
 }
 
+/** The welcome chat line (`WELCOME`): where to find other players. */
+export const DEFAULT_WELCOME = "Welcome! Find hunters on Discord: whetstone.vallode.com/link";
+
+/** What the bot's reply becomes once its buttons are pressed in game. */
+export function linkedMessage(row: HunterRow) {
+  const name = (row.saveName || "your hunter").replace(/[\\*_~`|>]/g, "\\$&");
+  return {
+    content: `✔ Linked **${name}** to your account. Save your game in Whetstone to keep the link.`,
+    embeds: [],
+    components: [],
+  };
+}
+
+/** Edits the bot's reply through the interaction's own webhook: it needs no bot token. */
+export function discordEditor(appId: string, fetcher: typeof fetch = fetch) {
+  return (waiting: Waiting, row: HunterRow) => {
+    const url = `https://discord.com/api/v10/webhooks/${appId}/${waiting.token}/messages/@original`;
+    fetcher(url, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(linkedMessage(row)),
+      signal: AbortSignal.timeout(10_000),
+    }).then(
+      (res) => {
+        if (!res.ok) console.warn(`couldn't edit the link's Discord reply: HTTP ${res.status}`);
+      },
+      (error) =>
+        console.warn(`couldn't edit the link's Discord reply: ${(error as Error).message}`),
+    );
+  };
+}
+
+/** A request's body, up to `max` bytes; undefined past that. */
+function readBody(req: http.IncomingMessage, max: number): Promise<string | undefined> {
+  return new Promise((resolve, reject) => {
+    const parts: Buffer[] = [];
+    let size = 0;
+    req.on("data", (part: Buffer) => {
+      size += part.length;
+      if (size > max) {
+        resolve(undefined);
+        req.destroy();
+      } else parts.push(part);
+    });
+    req.on("end", () => resolve(Buffer.concat(parts).toString("utf8")));
+    req.on("error", reject);
+  });
+}
+
 /** A control connection that says nothing for this long is dropped (PPSSPP pings every few seconds). */
 const CTL_IDLE_MS = 60_000;
 /** A connection that won't read what it's sent is dropped past this much. */
 const OUT_LIMIT = 1 << 20;
 
+/** What a server-sent events stream writes to. */
+export interface EventSink {
+  readonly writableLength: number;
+  write(chunk: string): unknown;
+  destroy(): unknown;
+}
+
+/**
+ * Sends events down `res`, and drops a reader that has stopped reading once
+ * `limit` bytes wait for it (a frozen tunnel, a sleeping laptop), as the
+ * relay drops a socket. Returns false once it has.
+ */
+export function eventSender(res: EventSink, limit = OUT_LIMIT) {
+  return (event: string, data: unknown): boolean => {
+    if (res.writableLength > limit) {
+      res.destroy();
+      return false;
+    }
+    res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    return true;
+  };
+}
+
 export async function startServer(options: ServerOptions): Promise<Server> {
-  const hub = new Hub(options);
+  let store: SqliteStore | undefined;
+  let linker: Linker | undefined;
+  if (options.linkSecret) {
+    store = new SqliteStore(options.linkDb ?? ":memory:");
+    linker = new Linker({
+      store,
+      linked: options.discordAppId
+        ? discordEditor(options.discordAppId, options.fetcher)
+        : undefined,
+    });
+  }
+  const hub = new Hub({ ...options, linker });
   const sockets = new Set<net.Socket>();
 
   const accept = (kind: "ctl" | "po") => (socket: net.Socket) => {
@@ -104,21 +220,117 @@ export async function startServer(options: ServerOptions): Promise<Server> {
 
   let stats: http.Server | undefined;
   let statsPort = 0;
+  let monitor: Monitor | undefined;
+  let history: HistoryFile | undefined;
   if (options.statsPort !== undefined) {
+    const startedAt = Date.now() - process.uptime() * 1000;
+    const statsJson = () => ({
+      release: options.release,
+      ...hub.stats(),
+      cpu: process.cpuUsage(),
+      rss: process.memoryUsage.rss(),
+    });
+    const everyMs = options.sampleMs ?? 1000;
+    let lastError = "";
+    history = options.historyFile
+      ? openHistory({
+          path: options.historyFile,
+          onError(error) {
+            // Said once, not every minute; the server goes on without it.
+            const text = String(error);
+            if (text !== lastError) console.error(`history ${options.historyFile}: ${text}`);
+            lastError = text;
+          },
+        })
+      : undefined;
+    // The sample reads only totals and counts. The player table walks every
+    // connection, so it's built only for an open dashboard, once a sample.
+    let halls: ReturnType<typeof hub.counts>["halls"] = [];
+    let liveFor = -1;
+    let liveCache: ReturnType<typeof readLive> | undefined;
+    const readLive = () => {
+      const s = hub.stats();
+      return {
+        users: s.users,
+        connections: s.connections,
+        groups: s.groups,
+        halls,
+        totals: s.totals,
+        clients: s.clients,
+      };
+    };
+    const live = (at: number) => {
+      if (at !== liveFor || !liveCache) {
+        liveCache = readLive();
+        liveFor = at;
+      }
+      return liveCache;
+    };
+    monitor = new Monitor({
+      everyMs,
+      seed: history?.samples,
+      onMinute: (minute) => history?.record(minute),
+      read() {
+        const s = hub.summary();
+        const counts = hub.counts();
+        halls = counts.halls;
+        const cpu = process.cpuUsage();
+        return {
+          at: s.at,
+          hunters: counts.hunters,
+          village: counts.village,
+          halls: counts.halls.reduce((n, h) => n + h.hunters, 0),
+          connections: s.connections,
+          msgsIn: s.totals.msgsIn,
+          bytesIn: s.totals.bytesIn,
+          bytesOut: s.totals.bytesOut,
+          pdpIn: s.totals.pdpIn,
+          refused: s.totals.refused,
+          cpuMicros: cpu.user + cpu.system,
+          rss: process.memoryUsage.rss(),
+        };
+      },
+    });
+    monitor.start();
+
     stats = http.createServer((req, res) => {
-      if (req.url !== "/stats") {
-        res.writeHead(404).end();
+      if (req.method !== "GET") {
+        res.writeHead(405).end();
         return;
       }
-      res.setHeader("Content-Type", "application/json");
-      res.end(
-        JSON.stringify({
+      if (req.url === "/stats") {
+        res.setHeader("Content-Type", "application/json");
+        res.end(JSON.stringify(statsJson()));
+        return;
+      }
+      if (req.url === "/") {
+        res.setHeader("Content-Type", "text/html; charset=utf-8");
+        res.setHeader("Cache-Control", "no-store");
+        res.end(DASHBOARD_HTML);
+        return;
+      }
+      if (req.url === "/events") {
+        // Server-sent events: the history once, then each second's sample.
+        res.writeHead(200, {
+          "Content-Type": "text/event-stream",
+          "Cache-Control": "no-store",
+          Connection: "keep-alive",
+        });
+        const send = eventSender(res, options.eventsOutLimit);
+        send("hello", {
           release: options.release,
-          ...hub.stats(),
-          cpu: process.cpuUsage(),
-          rss: process.memoryUsage.rss(),
-        }),
-      );
+          startedAt,
+          everyMs,
+          ...monitor!.history(),
+          live: live(Date.now()),
+        });
+        const unsubscribe = monitor!.subscribe((sample) => {
+          if (!send("sample", { sample, live: live(sample.at) })) unsubscribe();
+        });
+        res.on("close", unsubscribe);
+        return;
+      }
+      res.writeHead(404).end();
     });
     statsPort = await listen(stats, options.statsPort, options.statsHost);
   }
@@ -129,6 +341,29 @@ export async function startServer(options: ServerOptions): Promise<Server> {
   if (options.statusPort !== undefined) {
     status = http.createServer((req, res) => {
       res.shouldKeepAlive = false;
+      if (req.method === "POST" && linker && API_PATHS.has(req.url ?? "")) {
+        const path = req.url!;
+        readBody(req, MAX_BODY).then(
+          (body) => {
+            if (body === undefined) return void res.writeHead(413).end();
+            const header = req.headers[SIGNATURE_HEADER];
+            const signed = verify(
+              options.linkSecret!,
+              typeof header === "string" ? header : undefined,
+              "POST",
+              path,
+              body,
+              Math.floor(Date.now() / 1000),
+            );
+            if (!signed) return void res.writeHead(401).end();
+            const reply = handleApi(linker!, path, body);
+            res.writeHead(reply.status, { "Content-Type": "application/json" });
+            res.end(reply.json === undefined ? "" : JSON.stringify(reply.json));
+          },
+          () => res.writeHead(400).end(),
+        );
+        return;
+      }
       if (req.method !== "GET" || req.url !== "/status") {
         res.writeHead(404).end();
         return;
@@ -143,18 +378,25 @@ export async function startServer(options: ServerOptions): Promise<Server> {
 
   return {
     hub,
+    monitor,
     ctlPort,
     poPort,
     statsPort,
     statusPort,
     async close() {
       for (const socket of sockets) socket.destroy();
+      // The minute under way is saved, so a restart loses none of it.
+      monitor?.flush();
+      monitor?.stop();
+      await history?.close();
+      stats?.closeAllConnections();
       status?.closeAllConnections();
       await Promise.all(
         [ctl, po, stats, status].map(
           (s) => new Promise<void>((resolve) => (s ? s.close(() => resolve()) : resolve())),
         ),
       );
+      store?.close();
     },
   };
 }
@@ -169,6 +411,9 @@ function fromEnv(): ServerOptions {
     statsHost: env.STATS_HOST ?? "127.0.0.1",
     statsPort: env.STATS_PORT === "0" ? undefined : Number(env.STATS_PORT ?? 8888),
     statusPort: env.STATUS_PORT === "0" ? undefined : Number(env.STATUS_PORT ?? 27314),
+    historyFile:
+      env.HISTORY_FILE ??
+      (env.STATE_DIRECTORY ? join(env.STATE_DIRECTORY.split(":")[0]!, "history.jsonl") : undefined),
     // deploy/receive.sh puts each release in a directory named after its commit.
     release: basename(dirname(realpathSync(process.argv[1]!))),
     flushMs: Number(env.FLUSH_MS ?? 10),
@@ -178,6 +423,12 @@ function fromEnv(): ServerOptions {
       perMac: Number(env.MAX_PER_MAC ?? DEFAULT_LIMITS.perMac),
     },
     interest: nearest > 0 ? { nearest, farEveryMs: Number(env.INTEREST_FAR_MS ?? 500) } : undefined,
+    welcome: (env.WELCOME ?? DEFAULT_WELCOME) || undefined,
+    linkSecret: env.LINK_SECRET || undefined,
+    linkDb:
+      env.LINK_DB ??
+      (env.STATE_DIRECTORY ? join(env.STATE_DIRECTORY.split(":")[0]!, "links.db") : "links.db"),
+    discordAppId: env.DISCORD_APPLICATION_ID || undefined,
   };
 }
 

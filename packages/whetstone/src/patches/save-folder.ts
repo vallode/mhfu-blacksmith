@@ -30,10 +30,10 @@
  */
 import type { Edits } from "../edits.js";
 import type { Report } from "../report.js";
+import { isFuComplete } from "./fucomplete.js";
 import { ADDIU, LUI, codeSegment, hi16, type Segment } from "./mips.js";
 
 const SAVE_FILE = Buffer.from("MHP2NDG.BIN\0", "latin1");
-const FUC_MARKER = Buffer.from("disc0:/FUC/PRELOAD.BIN\0", "latin1");
 /** The longest folder name the string's slot holds (its NUL goes in the 12th byte). */
 const MAX_NAME = 11;
 
@@ -146,7 +146,7 @@ export function patchSaveFolder(
   discId: string,
   edits: Edits,
 ): SaveFolderResult | string {
-  const fuc = vanillaEboot.includes(FUC_MARKER);
+  const fuc = isFuComplete(vanillaEboot);
   const folder = whetstoneSaveFolder(discId, fuc);
   if (folder === null) return `no folder is set for ${discId}`;
   if (folder.length > MAX_NAME) throw new Error(`${folder} is too long for the game's slot`);

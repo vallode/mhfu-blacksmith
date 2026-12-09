@@ -1,26 +1,29 @@
 #!/usr/bin/env node
 // Checks that this checkout makes the same discs as another commit, byte for
-// byte, for refactors of Whetstone and randomfu. Both make the discs of
-// packages/randomfu/scripts/disc-hashes.ts (each mod alone, everything on and
-// off, randomfu's presets on two seeds) from your own disc images, and the
-// hashes are compared. No disc is written; it takes a few minutes. It also
-// fails if one of this checkout's discs with the defaults leaves something
-// out, or any of its discs has something that didn't fit.
+// byte, for refactors of Whetstone. Both make the disc players get, Whetstone's
+// defaults, from each of your own disc images, and the hashes are compared;
+// --all makes every disc of packages/randomfu/scripts/disc-hashes.ts instead
+// (each mod alone, everything on and off, randomfu's presets on two seeds). No
+// disc is written. It also fails if one of this checkout's discs with the
+// defaults leaves something out, or any of its discs has something that didn't
+// fit or, from a FUComplete disc, changes a word FUComplete's loader rewrites.
 //
 // A change meant to alter discs can't pass that comparison: --fit makes only
-// the discs with the defaults and with everything on, in this checkout alone,
-// and checks that each is made, with nothing left out.
+// the discs with the defaults (and with --all, with everything on), in this
+// checkout alone, and checks that each is made, with nothing left out.
 //
 //   pnpm check:discs                     against the commit this branch left origin/main at
 //   pnpm check:discs --against <ref>     against another commit
 //   pnpm check:discs --only <text>       only the discs with <text> in their name
 //   pnpm check:discs <disc.iso>...       these discs
 //   pnpm check:discs --fit               only that everything still fits
+//   pnpm check:discs --all               every setting's discs, and randomfu's, not only the defaults
 //
 // Uncommitted changes count. Without discs named, MHFU_DISCS is a folder of
 // them, or else the folder the unpacked disc came from is (pnpm link:cache).
 // The other commit's hashes are kept in the repository's .git/disc-hashes, which
-// every worktree shares.
+// every worktree shares. Only one run goes at a time on a machine: a second,
+// in this worktree or another, waits for the first (.git/disc-check.lock).
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -48,6 +51,7 @@ const { values, positionals } = parseArgs({
   options: {
     against: { type: "string" },
     fit: { type: "boolean", default: false },
+    all: { type: "boolean", default: false },
     only: { type: "string", default: "" },
   },
 });
@@ -79,13 +83,21 @@ function findDiscs() {
 const running = new Set();
 const waiting = [];
 const places = Math.max(1, availableParallelism() - 1);
+/**
+ * How many processes share one checkout's discs from one disc image, set once
+ * it's known how many of those there are: enough that every core has work
+ * until the end, however unevenly the discs divide.
+ */
+let shards = 1;
 
-/** The hashes of every disc the script in `checkout` makes from `disc`. */
-async function hashDiscs(checkout, disc) {
+/** One process's share (`--shard`) of the discs the script in `checkout` makes from `disc`. */
+async function hashShard(checkout, disc, shard) {
   while (running.size >= places) await new Promise((resolve) => waiting.push(resolve));
   const cwd = path.join(checkout, "packages/randomfu");
   const args = ["--import", "tsx", "scripts/disc-hashes.ts", disc, "--only", values.only];
+  args.push("--shard", `${shard}/${shards}`);
   if (values.fit) args.push("--fit");
+  if (values.all) args.push("--all");
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, args, { cwd, stdio: ["ignore", "pipe", "inherit"] });
     running.add(child);
@@ -95,10 +107,23 @@ async function hashDiscs(checkout, disc) {
     child.on("close", (code) => {
       running.delete(child);
       waiting.shift()?.();
-      if (code === 0) resolve(JSON.parse(out));
+      if (code === 0) resolve(Object.entries(JSON.parse(out)));
       else reject(new Error(`${SCRIPT} failed on ${disc} in ${checkout}`));
     });
   });
+}
+
+/** The hashes of every disc the script in `checkout` makes from `disc`, in the script's order. */
+async function hashDiscs(checkout, disc) {
+  const parts = await Promise.all(
+    Array.from({ length: shards }, (_, shard) => hashShard(checkout, disc, shard)),
+  );
+  // Shard k has every nth disc from the kth, so taking one from each in turn is the order.
+  const all = {};
+  for (let k = 0; parts.some((part) => k < part.length); k++) {
+    for (const part of parts) if (k < part.length) all[part[k][0]] = part[k][1];
+  }
+  return all;
 }
 
 /** `commit`'s packages in `dir`, installed, with this checkout's hash script. */
@@ -120,8 +145,16 @@ function checkOut(commit, dir) {
   writeFileSync(path.join(dir, SCRIPT), readFileSync(path.join(root, SCRIPT)));
 }
 
+/** A disc's `dropped` lines: what it left out, and the words FUComplete's loader would rewrite. */
 function reportLeftOut(disc, name, { dropped }) {
-  console.log(`${path.basename(disc)}\n  ${name}: left out\n    ${dropped.join("\n    ")}`);
+  const clash = (line) => /FUComplete rewrites words/.test(line);
+  const groups = [
+    ["left out", dropped.filter((line) => !clash(line))],
+    ["rewritten by FUComplete as it loads", dropped.filter(clash)],
+  ].filter(([, lines]) => lines.length > 0);
+  console.log(
+    `${path.basename(disc)}\n${groups.map(([what, lines]) => `  ${name}: ${what}\n    ${lines.join("\n    ")}`).join("\n")}`,
+  );
 }
 
 /** This checkout's discs alone: each must be made, with nothing left out. */
@@ -151,14 +184,77 @@ async function checkFit() {
   return wrong ? 1 : 0;
 }
 
+/**
+ * One run at a time on this machine, in whichever worktree: a run takes every
+ * core, so two at once take longer than one after the other, and several
+ * starve each other. The lock is a folder in the repository's .git, which
+ * every worktree shares, holding the pid of the run that has it; a run that
+ * finds it taken waits its turn, and takes over a lock whose run is gone.
+ */
+function waitForTurn() {
+  const lock = path.resolve(root, git("rev-parse", "--git-common-dir"), "disc-check.lock");
+  const pidFile = path.join(lock, "pid");
+  const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  /** The pid of the run holding the lock, 0 if that run is gone, or null while it's being taken. */
+  const holder = () => {
+    let pid;
+    try {
+      pid = Number(readFileSync(pidFile, "utf8"));
+    } catch {
+      // Between its mkdir and its pid: taken, unless it has been that way too long.
+      try {
+        return Date.now() - statSync(lock).mtimeMs > 10_000 ? 0 : null;
+      } catch {
+        return null;
+      }
+    }
+    try {
+      process.kill(pid, 0);
+      return pid;
+    } catch (error) {
+      return error.code === "EPERM" ? pid : 0;
+    }
+  };
+  let told = 0;
+  for (;;) {
+    try {
+      mkdirSync(lock);
+      break;
+    } catch (error) {
+      if (error.code !== "EEXIST") throw error;
+    }
+    const pid = holder();
+    if (pid === 0) {
+      rmSync(lock, { recursive: true, force: true });
+      continue;
+    }
+    if (pid && pid !== told) {
+      console.error(`Waiting for another check:discs to finish (pid ${pid})...`);
+      told = pid;
+    }
+    sleep(2000);
+  }
+  writeFileSync(pidFile, String(process.pid));
+  process.on("exit", () => rmSync(lock, { recursive: true, force: true }));
+}
+
 const discs = findDiscs();
 if (!discs.length) fail("No disc images (.iso) found.");
+if (values.fit && values.against) {
+  fail("--fit compares with no other commit, so it takes no --against.");
+}
 for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => process.exit(1));
 process.on("exit", () => {
   for (const child of running) child.kill("SIGKILL");
 });
+waitForTurn();
+/**
+ * Sets `shards` for `jobs` checkouts' discs to make: about two processes' work
+ * a core with --all, and one process each without it, for the one disc it makes.
+ */
+const shardFor = (jobs) => (shards = values.all ? Math.max(1, Math.ceil((2 * places) / jobs)) : 1);
 if (values.fit) {
-  if (values.against) fail("--fit compares with no other commit, so it takes no --against.");
+  shardFor(discs.length);
   process.exit(await checkFit());
 }
 const commit = git(
@@ -174,6 +270,7 @@ const cacheFile = (disc) => {
     commit,
     readFileSync(path.join(root, SCRIPT), "utf8"),
     values.only,
+    values.all,
     disc,
     size,
     mtimeMs,
@@ -186,7 +283,9 @@ process.on("exit", () => rmSync(work, { recursive: true, force: true, maxRetries
 
 console.error(`Comparing with ${git("log", "-1", "--format=%h %s", commit)}`);
 for (const disc of discs) console.error(`  ${path.basename(disc)}`);
-if (discs.some((disc) => !existsSync(cacheFile(disc)))) checkOut(commit, work);
+const uncached = discs.filter((disc) => !existsSync(cacheFile(disc)));
+if (uncached.length) checkOut(commit, work);
+shardFor(discs.length + uncached.length);
 
 /** The other commit's hashes, kept as soon as they're made. */
 async function hashBefore(disc) {

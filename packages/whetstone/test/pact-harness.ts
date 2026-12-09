@@ -160,6 +160,13 @@ let despawnFound = true;
 export const setDespawnFound = (found: boolean) => {
   despawnFound = found;
 };
+/** The hunter's six active skills (`has_skill`'s list), at +0x676 on EU. */
+export const SKILL_LIST = 0x676;
+let skillsFound = true;
+/** Whether the quests built next have the hunter's skills found (without them, no curses). */
+export const setSkillsFound = (found: boolean) => {
+  skillsFound = found;
+};
 let rapidFound = true;
 /** Whether the quests built next have the rapid fire table found. */
 export const setRapidFound = (found: boolean) => {
@@ -204,11 +211,13 @@ export function quest(
     rf_pact_units: encodeOptionalFn(UNITS),
     rf_pact_despawn: encodeOptionalFn(despawnFound ? DESPAWN : null),
     rf_pact_rapid_fire: encodeOptionalFn(rapidFound ? RAPID_FIRE : null),
+    rf_pact_skill_list: encodeOptionalFn(skillsFound ? SKILL_LIST : null),
     rf_pact_cleared_fn: encodeOptionalFn(cleared ? CLEARED_FN : null),
     rf_pact_pause_fns: encodePause(pause ? PAUSE_SITES : null),
     rf_pact_online_state: encodeOnlineState({ net: 0x08a631a0, online: 0x100 }),
   });
   const cpu = new Cpu();
+  cpu.logCalls = false; // thousands of frames a test, and nothing reads them
   cpu.write(BLOB, blob.image);
   cpu.setU32(0x08a631a0, 0x09100000);
   cpu.setU32(0x09100100, 0);
@@ -248,6 +257,12 @@ export function quest(
   let stickY = 0x80;
   let stickX = 0x80;
   const layers = () => [cpu.u8(HUD + 0x534), cpu.u8(PRINTER + 0x12f)];
+  /** That the drawing is on top of the HUD; deepEqual only to explain a failure, as it runs every draw. */
+  const onTop = (message?: string) => {
+    if (cpu.u8(HUD + 0x534) !== 14 || cpu.u8(PRINTER + 0x12f) !== 5) {
+      assert.deepEqual(layers(), [14, 5], message);
+    }
+  };
   cpu.native.set(HUD_UPDATE, () => 0);
   cpu.native.set(GAUGES, () => 0);
   cpu.native.set(REWARD_ROLL, () => 0);
@@ -288,7 +303,7 @@ export function quest(
   cpu.native.set(EXTERNS.rf_window, () => {
     assert.equal(arg(0), HUD);
     assert.equal(arg(2), 0, "no text of its own");
-    assert.deepEqual(layers(), [14, 5], "on top of the HUD");
+    onTop("on top of the HUD");
     const r = arg(1);
     windows.push([
       cpu.u16(r),
@@ -303,7 +318,7 @@ export function quest(
   // sprite(hud, x, y, w, h, index): index × 12 into rf_hud_sprites (12-byte {u, v, w, h, tex, set}).
   cpu.native.set(EXTERNS.rf_hud_sprite, () => {
     assert.equal(arg(0), HUD);
-    assert.deepEqual(layers(), [14, 5]);
+    onTop();
     const rec = (EXTERNS.rf_hud_sprites + Math.imul(arg(5), 12)) >>> 0;
     const s16 = (a: number) => (cpu.u16(a) << 16) >> 16;
     sprites.push([
@@ -322,21 +337,21 @@ export function quest(
   // fill(hud, x, y, w, h, r, g, b, alpha): the ninth on the stack.
   cpu.native.set(EXTERNS.rf_fill, () => {
     assert.equal(arg(0), HUD);
-    assert.deepEqual(layers(), [14, 5]);
+    onTop();
     fills.push([...[1, 2, 3, 4, 5, 6, 7].map(arg), cpu.u32(cpu.reg[29]! >>> 0)]);
     return 0;
   });
   // itemIcon(hud, item, x, y, w, h, marks, alpha)
   cpu.native.set(EXTERNS.rf_item_icon, () => {
     assert.equal(arg(0), HUD);
-    assert.deepEqual(layers(), [14, 5]);
+    onTop();
     icons.push([1, 2, 3, 4, 5, 6, 7].map(arg));
     return 0;
   });
   // equipmentIcon(hud, type, id, x, y, w, h, alpha, dim): the ninth on the stack.
   cpu.native.set(EXTERNS.rf_equipment_icon, () => {
     assert.equal(arg(0), HUD);
-    assert.deepEqual(layers(), [14, 5]);
+    onTop();
     pieces.push([...[1, 2, 3, 4, 5, 6, 7].map(arg), cpu.u32(cpu.reg[29]! >>> 0)]);
     return 0;
   });
@@ -349,7 +364,7 @@ export function quest(
   cpu.native.set(EXTERNS.rf_print, () => {
     assert.equal(arg(0), PRINTER);
     assert.equal(cpu.string(arg(3)), "%s");
-    assert.deepEqual(layers(), [14, 5]);
+    onTop();
     const raw = Buffer.from(cpu.bytes(cpu.reg[8]! >>> 0, 96))
       .toString("utf8")
       .split("\0")[0]!;

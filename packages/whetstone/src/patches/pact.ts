@@ -238,6 +238,38 @@ export function findRapidFire(
 }
 
 /**
+ * The EBOOT's `has_skill(hunter, skill)` (EU 0x088D6A1C), whole, immediates
+ * masked: 1 if `skill` is one of the six activation IDs of the hunter's
+ * active armor skills, a byte each from `lbu v0, list(v0)`. Every effect of
+ * a skill asks it, so a curse is its ID written into a free one of them.
+ */
+export const HAS_SKILL_SIGNATURE = [
+  0x30a300ff, 0x00002821, 0x00851021, 0x90420676, 0x54430003, 0x24a50001, 0x10000005, 0x24020001,
+  0x28a20006, 0x5440fff9, 0x00851021, 0x00001021, 0x03e00008,
+];
+/** The words the signature masks that the curses rely on: the list's six slots and its search. */
+const HAS_SKILL_FIELDS: readonly [number, number][] = [
+  [0x00, 0x30a300ff], // andi v1, a1, 0xff
+  [0x20, 0x28a20006], // slti v0, a1, 6
+];
+/** `lbu v0, list(v0)`, the list's offset in the hunter in its immediate. */
+const HAS_SKILL_LIST_AT = 0x0c;
+
+/** Where `has_skill` reads the hunter's active skills, as `blob/pact.c` reads it (`rf_pact_skill_list`), or null. */
+export function findSkillList(vanillaEboot: Buffer, segment: Segment): number | null {
+  const [found] = findUnique(
+    vanillaEboot,
+    segment,
+    [HAS_SKILL_SIGNATURE.map(maskImmediates)],
+    maskImmediates,
+  );
+  if (found == null) return null;
+  const at = (vaddr: number) => word(vanillaEboot, segment.offset + (vaddr - segment.vaddr));
+  if (!HAS_SKILL_FIELDS.every(([k, w]) => at(found + k) === w)) return null;
+  return at(found + HAS_SKILL_LIST_AT) & 0xffff;
+}
+
+/**
  * `rf_pact_level_fn` and `rf_pact_free_slot_fn`: a game function's address, 0
  * for none (no blade pacts; the blob's own search for a free slot).
  */
@@ -920,31 +952,74 @@ const DICTIONARY_LENGTH = 10;
  * saves the most. It takes a third off the names.
  */
 export function packNames(names: readonly string[]): { packed: string[]; dictionary: string[] } {
-  let packed = [...names];
+  const packed = [...names];
   const dictionary: string[] = [];
+  // How often each part comes in the names, kept as they change: only the
+  // names holding the string just taken are counted again.
+  const uses = new Map<string, number>();
+  for (const name of packed) countParts(name, uses, 1);
   while (dictionary.length < DICTIONARY_STRINGS) {
-    const uses = new Map<string, number>();
-    for (const run of packed.flatMap((name) => name.match(/[\x20-\x7e]{2,}/g) ?? [])) {
-      for (let from = 0; from < run.length - 1; from++) {
-        const longest = Math.min(run.length, from + DICTIONARY_LENGTH);
-        for (let to = from + 2; to <= longest; to++) {
-          const part = run.slice(from, to);
-          uses.set(part, (uses.get(part) ?? 0) + 1);
-        }
-      }
-    }
-    let best = "";
     let most = 0;
+    let tied: string[] = [];
     for (const [part, n] of uses) {
       const saves = (part.length - 1) * n - (part.length + 1);
-      if (saves > most) [best, most] = [part, saves];
+      if (saves > most) [most, tied] = [saves, [part]];
+      else if (saves === most && most > 0) tied.push(part);
     }
-    if (!best) break;
+    if (!most) break;
+    // Of those saving as much, the one met first in the names.
+    const best = tied.length === 1 ? tied[0]! : firstPart(packed, new Set(tied));
     const byte = String.fromCharCode(0x80 + dictionary.length);
-    packed = packed.map((name) => name.replaceAll(best, byte));
+    for (let k = 0; k < packed.length; k++) {
+      const name = packed[k]!;
+      if (!name.includes(best)) continue;
+      countParts(name, uses, -1);
+      packed[k] = name.replaceAll(best, byte);
+      countParts(packed[k]!, uses, 1);
+    }
     dictionary.push(best);
   }
   return { packed, dictionary };
+}
+
+/** A character a dictionary string can hold: printable ASCII, not a dictionary byte. */
+const printable = (c: number) => c >= 0x20 && c <= 0x7e;
+
+/** Adds `delta` to `uses` for each part of `name`: 2 to `DICTIONARY_LENGTH` printable characters. */
+function countParts(name: string, uses: Map<string, number>, delta: number): void {
+  for (let start = 0; start < name.length;) {
+    let end = start;
+    while (end < name.length && printable(name.charCodeAt(end))) end++;
+    for (let from = start; from < end - 1; from++) {
+      const longest = Math.min(end, from + DICTIONARY_LENGTH);
+      for (let to = from + 2; to <= longest; to++) {
+        const part = name.slice(from, to);
+        const n = (uses.get(part) ?? 0) + delta;
+        if (n) uses.set(part, n);
+        else uses.delete(part);
+      }
+    }
+    start = end + 1;
+  }
+}
+
+/** The first of `wanted` in `names`, in the order `countParts` goes through them. */
+function firstPart(names: readonly string[], wanted: ReadonlySet<string>): string {
+  for (const name of names) {
+    for (let start = 0; start < name.length;) {
+      let end = start;
+      while (end < name.length && printable(name.charCodeAt(end))) end++;
+      for (let from = start; from < end - 1; from++) {
+        const longest = Math.min(end, from + DICTIONARY_LENGTH);
+        for (let to = from + 2; to <= longest; to++) {
+          const part = name.slice(from, to);
+          if (wanted.has(part)) return part;
+        }
+      }
+      start = end + 1;
+    }
+  }
+  throw new Error("a part counted in no name");
 }
 
 /** The pool as `blob/pact.c` reads it (`rf_pact_pool`). */
@@ -1353,6 +1428,12 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
       data.rf_pact_rapid_fire = encodeOptionalFn(
         typeof sites === "string" ? null : findRapidFire(game.eboot!, sites.segment, game.resolver),
       );
+      // The hunter's active skills, for the curses; without them no curse is offered.
+      const skills = typeof sites === "string" ? null : findSkillList(game.eboot!, sites.segment);
+      data.rf_pact_skill_list = encodeOptionalFn(skills);
+      if (skills === null) {
+        reports.push(notApplied("Hunter's Pact curses", "this EBOOT's skill check doesn't match"));
+      }
       const freeSlot = typeof sites === "string" ? null : findFreeSlot(game.eboot!, sites.segment);
       data.rf_pact_free_slot_fn = encodeOptionalFn(freeSlot);
       // The unit manager, whose slot 1 is the Comrade's (Solo), and the quest

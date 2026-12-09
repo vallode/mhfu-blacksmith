@@ -3,7 +3,9 @@
  * menu's last entry, a greyed placeholder, becomes "Whetstone", which opens a window
  * of the settings features add with rf_add_setting (damage numbers, so
  * far), with Whetstone's version on its title bar. Up and down pick a setting; left, right and × change it; ○ goes
- * back to the menu and START closes it, as the game's Options do. Settings
+ * back to the menu and START closes it, as the game's Options do. A setting
+ * can open a panel over the window (rf_menu_panel): it then gets every button
+ * and is drawn alone until it closes. Settings
  * past a window's rows go on further pages: L and R turn them, and the title
  * bar counts them. On the entry, the menu's help bar says what it is. A
  * setting keeps its choice in Whetstone's save data, through its own get and
@@ -73,6 +75,7 @@ static u8 *hud; /* while the window is open */
 static u32 which; /* its menu */
 static u8 row; /* its page is the one shown */
 static u8 helped; /* the help bar's bit when the window opened */
+static const struct rf_panel *panel; /* open over the window: it has the buttons */
 
 void rf_add_setting(const struct rf_setting *setting) {
   if (count < MAX_SETTINGS && setting && setting->count) settings[count++] = setting;
@@ -80,6 +83,10 @@ void rf_add_setting(const struct rf_setting *setting) {
 
 /* How many settings the window has: none, and the menu has no Whetstone entry (intro.c). */
 u32 rf_menu_settings(void) { return count; }
+
+void rf_menu_panel(const struct rf_panel *p) {
+  if (hud) panel = p;
+}
 
 static const char label[] = "Whetstone";
 
@@ -220,6 +227,7 @@ static void menu(u8 *arg) {
       hud = (u8 *)m->args[0];
       which = menu;
       row = 0;
+      panel = 0;
       helped = hud[MENU_HELP] & HELP_BAR;
       hud[MENU_HELP] &= (u8)~HELP_BAR; /* the entry's description, under the list */
       m->result = 0;
@@ -227,8 +235,10 @@ static void menu(u8 *arg) {
       const u32 b = m->args[2];
       const u32 back = back_button();
       const u32 confirm = confirm_button();
-      m->result = (s32)(b & (back | RF_BUTTON_START));
-      if (m->result) {
+      m->result = panel ? 0 : (s32)(b & (back | RF_BUTTON_START));
+      if (panel) {
+        if (panel->buttons(b)) panel = 0;
+      } else if (m->result) {
         /* Back to the list, its help bar as it was; START closes the menu. */
         if (!(b & RF_BUTTON_START)) hud[MENU_HELP] |= helped;
         hud = 0;
@@ -348,6 +358,7 @@ static void draw(u8 *q) {
   if (!hud) return;
   if (q != hud || !showing(q)) {
     hud = 0;
+    panel = 0;
     return;
   }
   u8 *printer = *rf_printer;
@@ -355,6 +366,14 @@ static void draw(u8 *q) {
   const u8 hud_layer = q[HUD_LAYER], text_layer = printer[PRINTER_LAYER];
   q[HUD_LAYER] = TOP_LAYER;
   printer[PRINTER_LAYER] = TOP_TEXT_LAYER;
+
+  /* A panel alone: the layer's text is printed over all its boxes, so the settings would show through. */
+  if (panel) {
+    panel->draw(q, printer);
+    q[HUD_LAYER] = hud_layer;
+    printer[PRINTER_LAYER] = text_layer;
+    return;
+  }
 
   /* The window keeps its height from page to page. */
   const u32 top = row - row % PAGE_ROWS;
@@ -416,6 +435,7 @@ void rf_menu_init(u32 reason, u8 *save) {
   (void)save;
   count = 0;
   hud = 0;
+  panel = 0;
   entry_count[0] = entry_count[1] = 0;
   listed = 0;
   rf_on(RF_HOOK_MENU, menu);

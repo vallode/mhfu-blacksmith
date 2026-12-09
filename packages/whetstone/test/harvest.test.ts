@@ -43,6 +43,11 @@ const EXTERNS = {
   rf_harvest_players: 0x09a4f0c4,
   rf_box_count: 0x0885c33c,
   rf_box_take: 0x0885bb00,
+  rf_held_count: 0x0885c75c,
+  rf_held_take: 0x09a93a50,
+  rf_flag_test: 0x0884fb38,
+  rf_flag_set: 0x0884fac4,
+  rf_cast_flag: 0x41,
 };
 const PLAYERS = 0x09a20000;
 const HUNTER = 0x09a30000;
@@ -153,7 +158,7 @@ function farm(boxRoom = Infinity, externs: Record<string, number> = {}) {
     assert.equal(reg(7), 0xffff);
     const fits = Math.min(reg(6), room);
     room -= fits;
-    box.set(reg(5), (box.get(reg(5)) ?? 0) + fits);
+    if (fits) box.set(reg(5), (box.get(reg(5)) ?? 0) + fits);
     return reg(6) - fits;
   });
   const seen: number[] = [];
@@ -173,6 +178,44 @@ function farm(boxRoom = Infinity, externs: Record<string, number> = {}) {
     else box.set(item, have - took);
     room += took;
     return amount - took;
+  });
+  // The Casting Machine's: the pouch's and box's Nets, its take and its save flag.
+  const pouch = new Map<number, number>();
+  const flags = new Set<number>();
+  cpu.native.set(EXTERNS.rf_held_count, () => {
+    assert.equal(reg(4), 0x08a70000);
+    let out = reg(7);
+    let found = 0;
+    for (let k = 0; k < reg(6); k++) {
+      const item = cpu.u16(reg(5) + k * 2);
+      const [inPouch, inBox] = [pouch.get(item) ?? 0, box.get(item) ?? 0];
+      if (!inPouch && !inBox) continue;
+      cpu.setU16(out, item);
+      cpu.setU16(out + 2, inPouch);
+      cpu.setU16(out + 4, inBox);
+      out += 6;
+      found++;
+    }
+    return found;
+  });
+  cpu.native.set(EXTERNS.rf_held_take, () => {
+    const item = cpu.u16(reg(4) + 0xc);
+    const from = cpu.u16(reg(4) + 0xe) > 0 ? pouch : box;
+    const have = from.get(item) ?? 0;
+    assert.ok(have > 0, "the machine takes a Net it counted");
+    if (have === 1) from.delete(item);
+    else from.set(item, have - 1);
+    if (from === box) room += 1;
+    return 0;
+  });
+  cpu.native.set(EXTERNS.rf_flag_test, () => {
+    assert.equal(reg(4), SAVE);
+    return flags.has(reg(5)) ? 1 : 0;
+  });
+  cpu.native.set(EXTERNS.rf_flag_set, () => {
+    assert.equal(reg(4), SAVE);
+    flags.add(reg(5));
+    return 0;
   });
   // The card: its window's title, each row's icon, and each print's text.
   const card: (string | number)[] = [];
@@ -273,6 +316,10 @@ function farm(boxRoom = Infinity, externs: Record<string, number> = {}) {
     seed,
     fertiliser,
     box,
+    pouch,
+    flags,
+    /** Builds the Fishing Pier's Casting Machine, or takes it down. */
+    machine: (built = true) => cpu.setU8(FARM + 6, built ? 1 : 0),
     seen,
     card,
     places,
@@ -394,6 +441,40 @@ test("△ sends every spot the farm has to the Item Box", () => {
   assert.deepEqual(f.drawn, []);
 });
 
+test("the farm's Dung, a single item at +0xAC with no level, is harvested too", () => {
+  const f = farm();
+  f.levels(0, 0, 0, 0, 0);
+  f.cpu.setU16(FARM + 0xac, DUNG);
+  f.cpu.setU16(FARM + 0xae, 0x3ff); // as in a real save
+  f.prompt();
+  assert.equal(f.drawn.length, 3, "Dung alone shows the second line");
+  f.prompt(TRIANGLE);
+  assert.deepEqual(Object.fromEntries(f.box), { [DUNG]: 1 });
+  assert.equal(f.cpu.u16(FARM + 0xac), 0);
+  assert.equal(f.cpu.u16(FARM + 0xae), 0x3ff, "the next word is left alone");
+
+  f.prompt(0x4000);
+  f.prompt();
+  assert.deepEqual(f.drawn, [], "nothing left: the game's prompt alone");
+});
+
+test("Dung that doesn't fit stays on the farm", () => {
+  const f = farm(0);
+  f.levels(0, 0, 0, 0, 0);
+  f.cpu.setU16(FARM + 0xac, DUNG);
+  f.prompt(TRIANGLE);
+  assert.equal(f.box.get(DUNG) ?? 0, 0);
+  assert.equal(f.cpu.u16(FARM + 0xac), DUNG);
+  assert.deepEqual(f.card, [
+    "window Harvested",
+    "Nothing fit in the Item Box.",
+    "~B01 :Close",
+    "~C02Item Box full, 1 left~C00",
+  ]);
+  f.prompt();
+  assert.equal(f.drawn.length, 3, "the Dung left keeps the second line");
+});
+
 test("what doesn't fit stays at the front of its spot", () => {
   const f = farm(3);
   f.levels(0, 0, 0, 0, 0);
@@ -401,7 +482,7 @@ test("what doesn't fit stays at the front of its spot", () => {
   f.plot(0, [[140, 4]]);
   f.prompt(TRIANGLE);
   // The plot first: 3 of its 4 fit, then nothing.
-  assert.deepEqual(Object.fromEntries(f.box), { 140: 3, 100: 0, 101: 0, 102: 0 });
+  assert.deepEqual(Object.fromEntries(f.box), { 140: 3 });
   assert.equal(f.cpu.u16(FARM + 0xb4), 140);
   assert.equal(f.cpu.u8(FARM + 0xcc), 1);
   assert.deepEqual(f.read(FARM + 0x08, 4), [100, 999, 101, 102], "999 the box never takes");
@@ -681,32 +762,204 @@ test("fertiliser put on an empty plot isn't spent again when it's replanted", ()
   assert.deepEqual(f.left(DUNG), [1]);
 });
 
-test("△ also casts the Casting Machine once with a Net from the box", () => {
-  const f = farm();
+const NET = 76;
+const FISH = new Set([229, 230, 231, 232, 233, 234, 235, 236, 239, 240, 243, 244, 245, 470, 476]);
+/** The farm's box after a cast: its fish. */
+const caught = (box: Map<number, number>) => [...box].filter(([item]) => item !== NET);
+
+/** An empty farm with the Casting Machine built and a Net in the box. */
+function pier(externs: Record<string, number> = {}, boxRoom = Infinity) {
+  const f = farm(boxRoom, externs);
   f.levels(0, 0, 0, 0, 0);
-  f.box.set(76, 3);
+  f.machine();
+  f.box.set(NET, 3);
+  return f;
+}
+
+test("△ casts the Casting Machine once a quest with a Net from the box", () => {
+  const f = pier();
   assert.equal(f.prompt(), f.text);
-  assert.equal(f.drawn.length, 3, "a Net in the box is enough for the second line");
-  const fish = new Set([229, 230, 231, 232, 233, 234, 235, 236, 239, 240, 243, 244, 245, 470, 476]);
-  for (let casts = 1; casts <= 3; casts++) {
-    f.prompt(TRIANGLE);
-    f.prompt(0x4000);
-    assert.equal(f.box.get(76) ?? 0, 3 - casts, "one Net a cast");
-    const caught = [...f.box].filter(([item]) => item !== 76);
-    assert.ok(caught.length >= 1 && caught.every(([item]) => fish.has(item)));
-    assert.ok(f.seen.length >= casts, "the catch is marked seen");
-  }
-  const total = [...f.box].filter(([item]) => item !== 76).reduce((n, [, c]) => n + c, 0);
-  assert.ok(total >= 3 && total <= 12, `${total} fish in 3 casts of 1-2 draws of 1-3`);
+  assert.equal(f.drawn.length, 3, "a cast to make is enough for the second line");
   f.prompt(TRIANGLE);
-  assert.equal(f.box.has(76), false);
-  assert.deepEqual(f.drawn, [], "no Net, nothing else on the farm: no second line");
+  assert.equal(f.box.get(NET), 2, "one Net");
+  const fish = caught(f.box);
+  assert.ok(fish.length >= 1 && fish.length <= 2 && fish.every(([item]) => FISH.has(item)));
+  const total = fish.reduce((n, [, c]) => n + c, 0);
+  assert.ok(total >= 1 && total <= 6, `${total} fish in 1-2 draws of 1-3`);
+  assert.ok(f.seen.length >= 1, "the catch is marked seen");
+  assert.deepEqual([...f.flags], [0x41], "the machine is under maintenance");
+
+  f.prompt(0x4000);
+  f.prompt(TRIANGLE);
+  assert.equal(f.box.get(NET), 2, "no second cast until the next quest");
+  assert.deepEqual(f.drawn, [], "nothing left to do: no second line");
+
+  f.flags.clear(); // the farm's restock after a quest
+  f.prompt(TRIANGLE);
+  assert.equal(f.box.get(NET), 1, "a cast again after the restock");
 });
 
-test("no cast when the box can't take the catch, and the Net stays", () => {
-  const f = farm(0);
-  f.levels(0, 0, 0, 0, 0);
-  f.box.set(76, 1);
+test("the cast spends a Net from the pouch before the box's, as the machine does", () => {
+  const f = pier();
+  f.pouch.set(NET, 2);
   f.prompt(TRIANGLE);
-  assert.equal(f.box.get(76), 1);
+  assert.equal(f.pouch.get(NET), 1);
+  assert.equal(f.box.get(NET), 3);
+  assert.ok(caught(f.box).length >= 1, "the catch goes to the box");
+});
+
+test("a Net in the pouch alone is enough for a cast", () => {
+  const f = pier();
+  f.box.delete(NET);
+  f.pouch.set(NET, 1);
+  f.prompt();
+  assert.equal(f.drawn.length, 3);
+  f.prompt(TRIANGLE);
+  assert.equal(f.pouch.has(NET), false);
+  assert.ok(caught(f.box).length >= 1);
+});
+
+test("no cast without a Net", () => {
+  const f = pier();
+  f.box.delete(NET);
+  f.prompt();
+  assert.deepEqual(f.drawn, [], "no Net, nothing else on the farm: no second line");
+  f.prompt(TRIANGLE);
+  assert.equal(f.box.size, 0);
+  assert.equal(f.flags.size, 0);
+});
+
+test("no cast without a Casting Machine", () => {
+  const f = pier();
+  f.machine(false);
+  f.prompt();
+  assert.deepEqual(f.drawn, []);
+  f.prompt(TRIANGLE);
+  assert.equal(f.box.get(NET), 3);
+  assert.equal(caught(f.box).length, 0);
+});
+
+test("no cast when the machine was used since the last quest", () => {
+  const f = pier();
+  f.flags.add(0x41);
+  f.prompt();
+  assert.deepEqual(f.drawn, []);
+  f.list(FARM + 0x08, [100]);
+  f.prompt(TRIANGLE);
+  assert.equal(f.box.get(NET), 3, "the farm is harvested, the Net stays");
+  assert.equal(f.box.get(100), 1);
+  assert.equal(caught(f.box).length, 1);
+});
+
+test("no cast when the box can't take the catch: the Net stays and the machine is free", () => {
+  const f = pier({}, 0);
+  f.prompt(TRIANGLE);
+  assert.ok(
+    f.card.some((line) => /^~C02Item Box full, [1-6] left~C00$/.test(String(line))),
+    "the card counts the catch as left",
+  );
+  assert.equal(f.box.get(NET), 3);
+  assert.equal(caught(f.box).length, 0);
+  assert.equal(f.flags.size, 0);
+});
+
+for (const missing of [
+  "rf_held_count",
+  "rf_held_take",
+  "rf_flag_test",
+  "rf_flag_set",
+  "rf_box_take",
+]) {
+  test(`no cast on a disc without ${missing}`, () => {
+    const f = pier({ [missing]: 0 });
+    f.prompt();
+    assert.deepEqual(f.drawn, [], "no second line for a cast it can't make");
+    f.prompt(TRIANGLE);
+    assert.equal(f.box.get(NET), 3);
+    assert.equal(caught(f.box).length, 0);
+    assert.equal(f.flags.size, 0);
+  });
+}
+
+/** The pier's fish by level (the farm stage's first three fish tables). */
+const PIER = [
+  [229, 230, 231, 232, 233, 240, 244],
+  [231, 232, 233, 234, 235, 236, 240, 244],
+  [234, 235, 236, 240, 244],
+];
+/** The pier's own bait left (the farm's `+7`). */
+const pierBait = (f: ReturnType<typeof farm>, n?: number) => {
+  if (n !== undefined) f.cpu.setU8(FARM + 7, n);
+  return f.cpu.u8(FARM + 7);
+};
+/** The box's fish: how many in all, and whether each is from the pier's `level`. */
+const pierCatch = (f: ReturnType<typeof farm>, level: number) => {
+  const fish = [...f.box].filter(([item]) => PIER.flat().includes(item));
+  assert.ok(
+    fish.every(([item]) => PIER[level]!.includes(item)),
+    `level ${level}'s fish`,
+  );
+  return fish.reduce((n, [, c]) => n + c, 0);
+};
+
+/** An empty farm (no Casting Machine) with the pier's `bait` left. */
+function pond(bait: number, boxRoom = Infinity) {
+  const f = farm(boxRoom);
+  f.levels(0, 0, 0, 0, 0);
+  pierBait(f, bait);
+  return f;
+}
+
+test("△ fishes the pier: a fish for each of its own baits, none of the hunter's", () => {
+  const f = pond(3);
+  f.box.set(WORM, 5);
+  f.pouch.set(WORM, 2);
+  f.prompt();
+  assert.equal(f.drawn.length, 3, "the pier's bait is enough for the second line");
+  f.prompt(TRIANGLE);
+  assert.equal(pierCatch(f, 0), 3);
+  assert.equal(pierBait(f), 0);
+  assert.equal(f.box.get(WORM), 5, "the hunter's bait stays");
+  assert.equal(f.pouch.get(WORM), 2);
+  assert.ok(f.card.some((line) => typeof line === "number" && PIER[0]!.includes(line)));
+  f.prompt(0x4000);
+  f.prompt();
+  assert.deepEqual(f.drawn, [], "no bait left at the pier: no second line");
+});
+
+test("no fishing with no bait left at the pier", () => {
+  const f = pond(0);
+  f.prompt();
+  assert.deepEqual(f.drawn, []);
+  f.list(FARM + 0x08, [100]);
+  f.prompt(TRIANGLE);
+  assert.equal(pierCatch(f, 0), 0);
+  assert.equal(pierBait(f), 0);
+});
+
+test("each pier level fishes its own table", () => {
+  for (const [level, table] of [
+    [1, 1],
+    [2, 2],
+    [7, 2],
+  ] as const) {
+    const f = pond(9);
+    f.cpu.setU8(FARM + 1, level);
+    f.prompt(TRIANGLE);
+    assert.equal(pierCatch(f, table), 9, `level ${level}`);
+  }
+});
+
+test("a full box: the pier keeps its bait", () => {
+  const f = pond(3, 0);
+  f.prompt(TRIANGLE);
+  assert.equal(pierBait(f), 3);
+  assert.ok(f.card.includes("~C02Item Box full, 3 left~C00"));
+});
+
+test("a box that fills on the way: what's caught stays caught, the rest of the bait waits", () => {
+  const f = pond(3, 2);
+  f.prompt(TRIANGLE);
+  assert.equal(pierCatch(f, 0), 2);
+  assert.equal(pierBait(f), 1);
 });

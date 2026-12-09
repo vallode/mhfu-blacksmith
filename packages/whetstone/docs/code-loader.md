@@ -514,9 +514,9 @@ walk in the interpreter.
 
 ## Hunter's Pact
 
-randomfu's `packages/randomfu/blob/pact.c` on hooks 0, 1, 2 and 4, with
+Whetstone's `blob/pact.c` on hooks 0, 1, 2 and 4, with
 `monsters.c`, and a reward pool made per seed (`pactPool` in
-`packages/randomfu/src/patches/pact.ts`, handed to `applyMods` as a
+`src/patches/pact.ts`, handed to `applyMods` as a
 `LoaderFeature`), linked in as
 `rf_pact_pool` (`linkBlob`'s `data`).
 
@@ -603,7 +603,7 @@ randomfu's `packages/randomfu/blob/pact.c` on hooks 0, 1, 2 and 4, with
   quest left unfinished never reaches the hook, and the next quest forgets
   the pact.
 
-`packages/randomfu/test/pact.test.ts` runs it in the interpreter against a fake quest, HUD,
+`packages/whetstone/test/pact.test.ts` runs it in the interpreter against a fake quest, HUD,
 hunter, pad, printer and save.
 
 ## Elite monsters
@@ -753,8 +753,10 @@ base64 into `src/blob/*-object.ts`; randomfu's `blob/build.mjs` does
 the same for its own, into `packages/randomfu/src/blob/`). Whetstone and
 randomfu run in the browser (`apps/whetstone`, `apps/randomfu`), and
 players shouldn't need a compiler. The objects are
-relocatable, so one object serves both regions. They're a few hundred
-bytes each and diffable as source plus a regenerated file. The catch:
+relocatable, so one object serves all four discs (EU, US, JP, FUC). They're
+regenerated files of single-line base64, from a few KB up to hundreds of KB
+(`perks-object.ts` is about 296 KB), so review the C source, not the diff. The
+catch:
 whoever edits `blob/*.c` (or a header randomfu's C includes) must run the build script with clang installed.
 Clang versions change the bytes, so `blob/compile.mjs` pins one, and CI
 rebuilds the objects with it and compares (`node blob/build.mjs --check`).
@@ -909,6 +911,31 @@ camera's read of the yaw it turns to (EU 0x08887614): its call's `game` is
 two words left in the projection update, `jr $ra; lh $v0, 0x80($a0)`, and
 the blob knows its call by that address, since its site number depends on
 whether Send All is on.
+
+**How the calls get their numbers.** A call's site is `FIRST_CALL_SITE`
+plus its place in the list, so the list's order is on the disc. Each
+feature declares its own calls (`LoaderPart.calls`), and a call that blob
+code knows by its number names the extern that gets it (`LoaderCall.site`,
+such as `rf_bestiary_site`). The Guild perks give a group per track
+(`Perks.calls`, `callTrack` in `perks.ts`), each naming the extern of its
+first call (`rf_perks_fortune_site`), which is `NO_SITE` when the track
+isn't in. `numberCalls` (`game-hooks.ts`) numbers the groups in order and
+returns the calls and every site extern. The order is `CALL_ORDER` in
+`mods.ts`: the features of `MENU_FEATURES` and photo mode, the target
+camera's after Send All's, then the perks' tracks, which isn't the link
+order. After them come the screen ratio's (`rf_ratio_pins`), Reward screen
+categories' (whose capture/break pick is the Fortune perks' call when
+they're in), scent's, the small monsters' calm, online play's and last
+the pact's and a randomizer's features'. A feature with calls but no place
+in `CALL_ORDER` is refused (`menuCallGroups` throws), and
+`test/call-sites.test.ts` checks that every one of `MENU_FEATURES` has one.
+
+A group may share a call an earlier one took, rather than hooking it
+twice: the menu features' by address (a later taker's site is left unset,
+as it always was), the pact's and a randomizer's by address and file.
+The groups that go in with the START menu entry are `optional`: a lean
+loader (one that doesn't fit with them) leaves them out, and every site
+they name is `NO_SITE` there.
 
 `menu.c` gives the label "Whetstone" only when a feature has added a
 setting. While the list's cursor is on it and the help bar shows (`+0x5E8`

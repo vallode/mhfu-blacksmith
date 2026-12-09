@@ -336,6 +336,14 @@ describe("a monster's tabs", () => {
   });
 });
 
+describe("/link", () => {
+  it("routes /link to the linking code", async () => {
+    const m = messageOf(await call(interaction(InteractionType.ApplicationCommand, "link")));
+    assert.equal(m.content, "Linking isn't set up yet.");
+    assert.equal(m.flags, 1 << 6);
+  });
+});
+
 describe("/settings", () => {
   it("fits Discord's embed size with every option changed", async () => {
     const settings = defaultSettings("hunt42") as unknown as Record<string, unknown>;

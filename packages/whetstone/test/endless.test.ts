@@ -125,6 +125,10 @@ function harness(testMode = false, card = true, quests: readonly EndlessQuest[] 
     rf_endless_time_site: 0x7f,
     rf_endless_label_site: 0x7e,
     rf_endless_border_site: 0x7d,
+    rf_endless_info_name_site: 0x7c,
+    rf_endless_info_count_site: 0x7b,
+    rf_endless_info_total_site: 0x7a,
+    rf_endless_info_left_site: 0x79,
     rf_endless_border_top: 0x09440000,
     rf_endless_border_bottom: 0x09440010,
     rf_endless_border_sprites: 0x09440020,
@@ -401,4 +405,166 @@ test("rewards added after the roll fill the box, and past 32 kinds go on the big
     [600, 1],
   ]);
   assert.equal(piled(), 33, "30 + 2 + the new kind, the repeat merged");
+});
+
+/** An endless run under way: the quest's frames, its track and its one large monster. */
+function run() {
+  const h = harness();
+  const { cpu, t, load, symbol } = h;
+  const HUD = QUEST - 0x1220;
+  const TRACK = QUEST + 0x768;
+  const RECS = [0x09370000, 0x09370100];
+  const MONSTERS = 0x09380000;
+  const UNIT = 0x09390000;
+  cpu.write(BUF, t.payload);
+  cpu.setU8(QUEST + 0x716, 0);
+  load(DEPART, HR.id);
+  load(AFTER, TEMPLATE_ID, 1);
+  RECS.forEach((r, k) => cpu.setU32(TRACK + k * 4, r));
+  const frame = () => cpu.call(symbol("rf_hook0"), [HUD]);
+  frame(); // the run is set up
+  const zenny = () => cpu.u32(QUEST + 0x14);
+  /** The START menu's row: 0 for the game's own Abandon Quest, else its label. */
+  const row = () => {
+    const r = cpu.call(symbol("rf_quest_row"), []);
+    if (!r) return null;
+    let label = "";
+    for (let at = cpu.u32(r); cpu.u8(at); at++) label += String.fromCharCode(cpu.u8(at));
+    return label;
+  };
+  const choose = () => cpu.call(cpu.u32(cpu.call(symbol("rf_quest_row"), []) + 16), [QUEST]);
+  const cleared = () => cpu.u32(QUEST + 0x728) === 0x12;
+  /** The monster under way dies, and (`next`) the next comes after the break. */
+  const kill = (next = true) => {
+    cpu.setU16(cpu.u32(TRACK) + 0x2e, 1);
+    frame();
+    if (!next) return;
+    cpu.setU8(TRACK + 0x1f, 1);
+    for (let f = 0; f < 120 * 30; f++) frame();
+    cpu.setU32(0x09400000, MONSTERS);
+    cpu.setU32(MONSTERS + 0x1220, UNIT);
+    frame();
+    cpu.setU32(MONSTERS + 0x1220, 0);
+  };
+  const faint = () => {
+    cpu.setU32(QUEST + 0x14, zenny() - 3000);
+    frame();
+  };
+  return { ...h, frame, zenny, row, choose, cleared, kill, faint };
+}
+
+test("with nothing hunted, Abandon Quest is the game's own", () => {
+  const r = run();
+  assert.equal(r.zenny(), 900000);
+  assert.equal(r.row(), null);
+  r.kill(false);
+  assert.equal(r.row(), "End Quest");
+});
+
+test("with nothing hunted, Time Over is the game's own failure", () => {
+  const r = run();
+  r.cpu.setU32(QUEST + 0x10, 30);
+  r.frame();
+  assert.equal(r.cleared(), false);
+  assert.equal(r.row(), null);
+});
+
+test("with nothing hunted, the third faint is the game's own failure", () => {
+  const r = run();
+  r.faint();
+  assert.equal(r.zenny(), 900000);
+  r.faint();
+  assert.equal(r.zenny(), 3000, "one faint's cost left: the game's next faint fails the quest");
+  r.faint();
+  assert.equal(r.zenny(), 0);
+  assert.equal(r.cleared(), false);
+  assert.equal(r.row(), null);
+  r.frame();
+  assert.equal(r.zenny(), 0);
+});
+
+test("a hunt after two faints puts the bank back, and the third faint ends the run", () => {
+  const r = run();
+  r.faint();
+  r.faint();
+  r.kill();
+  assert.equal(r.zenny(), 900000);
+  r.faint();
+  assert.equal(r.cleared(), true);
+  assert.equal(r.zenny(), 1000, "lost: a third of one hunt's third of 9000");
+});
+
+test("the money is a third for one hunt, two thirds for two, in full from three", () => {
+  const one = run();
+  one.kill(false);
+  one.choose();
+  assert.equal(one.cleared(), true);
+  assert.equal(one.zenny(), 3000);
+
+  const two = run();
+  two.kill();
+  two.kill(false);
+  two.choose();
+  assert.equal(two.zenny(), 12000);
+
+  const three = run();
+  three.kill();
+  three.kill();
+  three.kill(false);
+  three.choose();
+  assert.equal(three.zenny(), 9000 + 9000 + 18000);
+});
+
+test("abandoning mid-fight after a hunt keeps a third", () => {
+  const r = run();
+  r.kill();
+  assert.equal(r.row(), "Abandon Quest");
+  r.choose();
+  assert.equal(r.cleared(), true);
+  assert.equal(r.zenny(), 1000);
+});
+
+test("the quest info screen: Large Monsters, the monsters hunted and the run's money", () => {
+  const r = run();
+  const { cpu, hook8 } = r;
+  const INFO = 0x093a0000; // the info screen's HUD
+  const GAME = 0x093b0000; // the game's function at each call
+  let seen: number[] = [];
+  cpu.native.set(GAME, (c) => {
+    seen = [...c.reg.slice(4, 8)].map((v) => v >>> 0);
+    seen.push(c.u8(INFO + 0x5e6));
+    return 0;
+  });
+  const call = (site: number, args: number[]) => {
+    args.forEach((a, k) => cpu.setU32(MENU + k * 4, a));
+    cpu.setU32(MENU + 28, GAME);
+    seen = [];
+    return hook8(site);
+  };
+  const name = () => {
+    const { handled, result } = call(0x7c, [0x09400040, 0x3d, 0, 0]);
+    let s = "";
+    for (let at = result; handled && cpu.u8(at); at++) s += String.fromCharCode(cpu.u8(at));
+    return handled ? s : null;
+  };
+  cpu.setU8(INFO + 0x5e6, 0x40);
+  assert.equal(name(), "Large Monsters");
+  assert.equal(call(0x7b, [INFO, 0, 99, 0]).handled, true);
+  assert.deepEqual(seen, [INFO, 0, 0, 0, 0x41], "nothing hunted yet, as one number");
+  assert.equal(cpu.u8(INFO + 0x5e6), 0x40, "the screen's flags put back");
+  call(0x79, [INFO, 322, 112, 900000]);
+  assert.deepEqual(seen.slice(0, 4), [INFO, 322, 112, 0]);
+  r.kill();
+  r.kill(false);
+  call(0x7b, [INFO, 0, 99, 0]);
+  assert.equal(seen[1], 2);
+  call(0x7a, [INFO, 322, 96, 9000]);
+  assert.equal(seen[3], 12000, "two hunts: two thirds of 9000 + 9000");
+  call(0x79, [INFO, 322, 112, 900000]);
+  assert.equal(seen[3], 12000);
+  // The goal is one, as a quest with one goal has it.
+  assert.deepEqual([cpu.u32(QUEST + 0x730), cpu.u32(QUEST + 0x740)], [0, 0]);
+  r.choose();
+  assert.equal(name(), null, "the run's over: the game's own");
+  assert.equal(call(0x79, [INFO, 322, 112, 5]).handled, false);
 });

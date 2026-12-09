@@ -139,14 +139,27 @@ and the others go in.
   and keeps every reward; mid-fight it stays Abandon Quest and keeps a third.
 - The longer the run, the more it pays: each hunt rolls its rewards once for
   monsters 1 and 2, twice for 3 and 4, three times for 5 and 6, four times
-  from the 7th. The clock gets shorter: 50, 40, 32, 26, 20, 16, 13 and 10
+  from the 7th. The money is paid in full from the 3rd monster: a run ended
+  after one pays a third of it, after two two thirds. The clock gets shorter: 50, 40, 32, 26, 20, 16, 13 and 10
   minutes, then 8.
 - Supplies shrink: for monsters 1 and 2 the pouch is topped up from the Item
   Box (what it held at the start) and the supply box filled, half of each for
   3 and 4, a small supply box for 5 and 6, nothing from the 7th but a 1 in 10
   chance of a small box.
 - Three faints, Time Over or abandoning mid-fight end it as a failure,
-  which keeps a third of the rewards.
+  which keeps a third of the rewards. Before the first monster is hunted
+  they're the game's own failure, with no rewards: the row is the game's own
+  Abandon Quest, and the game's own faint count fails the quest (the game
+  counts no faints, but each takes a third of the quest's zenny, so the
+  zenny is left at one faint's cost before the third).
+- The quest's info screen (START → Quest Info) shows the goal as "Large
+  Monsters" with the monsters hunted so far, and both money lines as what
+  the run pays so far. The run's goal can't be met (99 of monster 200,
+  which has no name) and its zenny counts faints, so the blob answers four
+  of the screen's calls (`src/patches/endless-info.ts`; EU 0x08849D7C): the
+  goal's name, its count (in the screen's one-number style, HUD +0x5E6 bit
+  0, as for treasure points), and the TtlReward and RwdRemain numbers. The
+  run has the one goal, as a quest with one goal does; the second is empty.
 - The rewards are one pile on the game's reward screen, with no time limit.
   Up to 32 kinds of item show in the game's 8 × 4 grid; past that (up to 91,
   as for the Guild perks' [Victory Spoils](guild-perks-starter.md#victory-spoils))

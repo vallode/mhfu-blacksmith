@@ -25,6 +25,9 @@
  * else's; a peer is known by its MAC. Off leaves
  * the group and shuts the net down again. While it's on, the row's help
  * counts the others heard, and those of them in the local hunter's place.
+ *
+ * The socket also carries link.c's packets (Link to Discord), to and from
+ * the beacon's MAC, which Whetstone's server announces in the group.
  */
 #include "beacon.h"
 
@@ -55,6 +58,11 @@ extern const u8 rf_ghost_add_handler[]; /* sceNetAdhocctlAddHandler */
 extern const u8 rf_ghost_print[];      /* print(hud, x, y, string): queues a UTF-16 string; the name tags' calls */
 extern const u8 rf_ghost_project[];    /* project(camera, float out[4], const float in[4]): a world point to the screen */
 __attribute__((weak)) void rf_add_setting(const struct rf_setting *setting);
+/* link.c's. */
+void rf_link_init(void);
+void rf_link_frame(void);
+void rf_link_off(void);
+void rf_link_packet(const u8 *in, u32 size);
 
 #define PLAYERS 0x30 /* the first record, in the table */
 #define PLAYER_BYTES 0x8c
@@ -260,6 +268,9 @@ static const char product[] = RF_ONLINE_PRODUCT;
 #define TICK_DOWN 5
 #define WOULD_BLOCK 0x80410709
 #define PACKET_MAGIC 0x31534847 /* 'GHS1' */
+/* What a read takes: a ghost's packet or link.c's largest, LINKED (72). One
+ * that doesn't fit stays first in PPSSPP's queue, and every read after it fails. */
+#define READ_BYTES 128
 #define SEND_EVERY 2      /* frames between packets while the hunter moves */
 #define IDLE_EVERY 15     /* ... and while it stands still */
 #define READS 128         /* packets a frame, at most: every peer's, twice */
@@ -429,6 +440,24 @@ static u32 same_mac(const u8 *a, const u8 *b) {
 static void close_socket(void) {
   if (socket >= 0) ((delete_fn)rf_ghost_pdp_delete)(socket, 0);
   socket = -1;
+  rf_link_off();
+}
+
+/* For link.c: whether the net is on, and its packets to the beacon. */
+static const u8 beacon[6] = RF_BEACON_BSSID;
+u32 rf_ghost_online_now(void) { return rf_ghost_box.net == NET_ON && socket >= 0; }
+u32 rf_ghost_to_beacon(const void *data, u32 size) {
+  if (!rf_ghost_online_now()) return 0;
+  rf_call8(rf_ghost_pdp_send, (u32)socket, (u32)beacon, PORT, (u32)data, size, 0, 1, 0);
+  return 1;
+}
+const u8 *rf_ghost_own_mac(void) { return own_mac; }
+void rf_ghost_save_name(u16 *to) {
+  if (*rf_ghost_players) {
+    own_name(to);
+  } else {
+    for (u32 k = 0; k < NAME_WORDS; k++) to[k] = 0;
+  }
 }
 
 /* No one's online: the net's down. */
@@ -500,6 +529,7 @@ static void talk(void) {
   for (u32 k = 0; k < PEERS && !frozen; k++) { /* nothing times out under photo mode */
     if (live[k]) live[k]--;
   }
+  rf_link_frame();
   const struct rf_ghost_self *self = &rf_ghost_box.self;
   u32 moving = self->move != MOVE_IDLE || self->speed >= IDLE_BELOW;
   u32 state = self->move | self->stage << 8 | self->in_village << 16;
@@ -509,14 +539,18 @@ static void talk(void) {
     last_state = state;
   }
   for (u32 n = 0; n < READS; n++) {
-    struct packet in;
+    union {
+      struct packet ghost;
+      u8 bytes[READ_BYTES];
+    } in;
     u8 mac[6];
     u16 port;
     s32 length = sizeof in;
     s32 r = (s32)rf_call8(rf_ghost_pdp_recv, (u32)socket, (u32)mac, (u32)&port, (u32)&in,
                           (u32)&length, 0, 1, 0);
-    if (r < 0 || length != sizeof in) return; /* WOULD_BLOCK: nothing more */
-    heard(mac, &in);
+    if (r < 0) return; /* WOULD_BLOCK: nothing more */
+    if (same_mac(mac, beacon)) rf_link_packet(in.bytes, (u32)length);
+    else if (length == sizeof in.ghost) heard(mac, &in.ghost);
   }
 }
 
@@ -679,7 +713,7 @@ static void network(void) {
  * set again.
  */
 static const char *values[] = {"OFF", "ON"};
-static const char help_off[] = "Other Whetstone hunters\nrun around the village.\nNeeds PPSSPP's ad hoc\nserver adhoc.vallode.com.\nThe Online Gathering Hall\nworks without this row.";
+static const char help_off[] = "Other Whetstone hunters\nrun around the village.\nNeeds PPSSPP's ad hoc\nserver adhoc.vallode.com.\nFind hunters on Discord:\nwhetstone.vallode.com/link";
 static const char help_bad[] = "PPSSPP's ad hoc server\nisn't Whetstone's. Set it\nto adhoc.vallode.com, with\nrelay mode on (Settings,\nNetworking).";
 static const char help_failed[] = "Couldn't connect. Turn on\nnetworking in PPSSPP and\nset its ad hoc server to\nadhoc.vallode.com, with\nrelay mode on.";
 /* While it's on: the others online, and those where the local hunter is. */
@@ -1491,6 +1525,7 @@ void rf_village_ghosts_init(u32 reason, u8 *save) {
   scan_handler = -1;
   rf_ghost_draw_slot[0] = (u32)draw; /* the hunter class's draw goes through the crowd's */
   if (rf_add_setting) rf_add_setting(&setting);
+  rf_link_init(); /* its row, under this one */
   rf_on(RF_HOOK_PAD, pad);
   rf_on(RF_HOOK_QUEST_LOAD, load);
   rf_on(RF_HOOK_MENU, tag);

@@ -39,6 +39,12 @@
       "runtimeExecutable": "pnpm",
       "runtimeArgs": ["--filter", "whetstone", "editor"],
       "port": 4319
+    },
+    {
+      "name": "adhoc-server",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["--filter", "adhoc-server", "start"],
+      "port": 8888
     }
   ]
 }

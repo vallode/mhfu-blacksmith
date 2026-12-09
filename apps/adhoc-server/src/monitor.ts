@@ -1,0 +1,220 @@
+/**
+ * The dashboard's memory: a sample of the server every second, kept for ten
+ * minutes; every minute's worth folded into one, kept for a day; and every
+ * hour's minutes folded into one, kept for 30 days. A sample holds rates
+ * worked out from the hub's running totals, so the dashboard can draw history
+ * the moment it opens. The minutes are what outlives a restart: `onMinute`
+ * hands each to history.ts to save, and `seed` takes them back. No sockets or
+ * files here; server.ts wires it up.
+ */
+
+export const MINUTE_MS = 60_000;
+export const HOUR_MS = 3_600_000;
+
+/** What the monitor reads each tick: the hub's counts and totals, and the process's. */
+export interface Reading {
+  at: number;
+  hunters: number;
+  village: number;
+  halls: number;
+  connections: number;
+  msgsIn: number;
+  bytesIn: number;
+  bytesOut: number;
+  pdpIn: number;
+  refused: number;
+  /** process.cpuUsage(), user + system, in µs. */
+  cpuMicros: number;
+  rss: number;
+}
+
+export interface Sample {
+  at: number;
+  /** Hunters logged in, in Pokke's group, in the Gathering Halls' groups (the most seen, in a minute sample). */
+  hunters: number;
+  village: number;
+  halls: number;
+  connections: number;
+  /** Per second, over the sample's span. */
+  msgsIn: number;
+  bytesIn: number;
+  bytesOut: number;
+  pdpIn: number;
+  /** Connections refused in the span. */
+  refused: number;
+  /** Share of one core, 0–1 (or more, briefly). */
+  cpu: number;
+  rss: number;
+}
+
+export interface MonitorOptions {
+  read: () => Reading;
+  /** Default 1000. */
+  everyMs?: number;
+  /** One-second samples kept (default 600: ten minutes). */
+  recentLength?: number;
+  /** Minute samples kept (default 1440: a day). */
+  minutesLength?: number;
+  /** Hour samples kept (default 720: 30 days). */
+  hoursLength?: number;
+  /** Saved minute samples to start from, oldest first (history.ts). */
+  seed?: Sample[];
+  /** Called with each minute sample as it's folded. */
+  onMinute?: (sample: Sample) => void;
+  setInterval?: (fn: () => void, ms: number) => unknown;
+  clearInterval?: (handle: unknown) => void;
+}
+
+/** A fixed-length ring of samples, oldest first. */
+class Ring {
+  private items: Sample[] = [];
+  constructor(private readonly length: number) {}
+  push(sample: Sample) {
+    this.items.push(sample);
+    if (this.items.length > this.length) this.items.shift();
+  }
+  list(): Sample[] {
+    return [...this.items];
+  }
+}
+
+export class Monitor {
+  readonly recent: Ring;
+  readonly minutes: Ring;
+  readonly hours: Ring;
+  private last?: Reading;
+  /** One-second samples since the last minute sample. */
+  private minute: Sample[] = [];
+  private handle: unknown;
+  private listeners = new Set<(sample: Sample) => void>();
+  private readonly options: MonitorOptions;
+
+  constructor(options: MonitorOptions) {
+    this.options = options;
+    this.recent = new Ring(options.recentLength ?? 600);
+    this.minutes = new Ring(options.minutesLength ?? 1440);
+    this.hours = new Ring(options.hoursLength ?? 720);
+    // Every whole hour in the seed is folded now; the newest hour's minutes
+    // wait in the minute ring until the next hour starts, as a live hour's do.
+    const seed = options.seed ?? [];
+    const last = seed[seed.length - 1];
+    let hour: Sample[] = [];
+    for (const minute of seed) {
+      if (last && Math.floor(minute.at / HOUR_MS) === Math.floor(last.at / HOUR_MS)) break;
+      if (hour.length && Math.floor(minute.at / HOUR_MS) !== Math.floor(hour[0]!.at / HOUR_MS)) {
+        this.hours.push(fold(hour, HOUR_MS));
+        hour = [];
+      }
+      hour.push(minute);
+    }
+    if (hour.length) this.hours.push(fold(hour, HOUR_MS));
+    for (const minute of seed.slice(-(options.minutesLength ?? 1440))) this.minutes.push(minute);
+  }
+
+  start(): void {
+    this.last = this.options.read();
+    const every = this.options.everyMs ?? 1000;
+    const set = this.options.setInterval ?? ((fn, ms) => setInterval(fn, ms).unref());
+    this.handle = set(() => this.tick(), every);
+  }
+
+  stop(): void {
+    const clear =
+      this.options.clearInterval ?? ((h) => clearInterval(h as ReturnType<typeof setInterval>));
+    if (this.handle !== undefined) clear(this.handle);
+    this.handle = undefined;
+  }
+
+  /**
+   * Folds the minute under way, as far as it has got, and hands it on as if it
+   * had ended: called on shutdown, so a restart loses none of it. A process
+   * started within the same minute then has that minute already, and drops
+   * its own partial copy of it.
+   */
+  flush(): void {
+    if (this.minute.length) this.addMinute(fold(this.minute));
+    this.minute = [];
+  }
+
+  /** Calls `fn` with each new one-second sample; returns the unsubscribe. */
+  subscribe(fn: (sample: Sample) => void): () => void {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+
+  /** Takes a sample now (start's timer calls it). */
+  tick(): Sample | undefined {
+    const now = this.options.read();
+    const last = this.last;
+    this.last = now;
+    if (!last) return undefined;
+    const seconds = Math.max(now.at - last.at, 1) / 1000;
+    // A counter can only go down if the hub was replaced; count that span as 0.
+    const rate = (a: number, b: number) => Math.max(b - a, 0) / seconds;
+    const sample: Sample = {
+      at: now.at,
+      hunters: now.hunters,
+      village: now.village,
+      halls: now.halls,
+      connections: now.connections,
+      msgsIn: rate(last.msgsIn, now.msgsIn),
+      bytesIn: rate(last.bytesIn, now.bytesIn),
+      bytesOut: rate(last.bytesOut, now.bytesOut),
+      pdpIn: rate(last.pdpIn, now.pdpIn),
+      refused: Math.max(now.refused - last.refused, 0),
+      cpu: rate(last.cpuMicros, now.cpuMicros) / 1e6,
+      rss: now.rss,
+    };
+    this.recent.push(sample);
+    this.minute.push(sample);
+    if (Math.floor(sample.at / MINUTE_MS) !== Math.floor(this.minute[0]!.at / MINUTE_MS)) {
+      // The sample that crosses into a new minute starts the next one.
+      const done = this.minute.slice(0, -1);
+      this.minute = [sample];
+      if (done.length) this.addMinute(fold(done));
+    }
+    for (const fn of this.listeners) fn(sample);
+    return sample;
+  }
+
+  private addMinute(minute: Sample): void {
+    const minutes = this.minutes.list();
+    const previous = minutes[minutes.length - 1];
+    if (previous && minute.at <= previous.at) return;
+    if (previous && Math.floor(minute.at / HOUR_MS) !== Math.floor(previous.at / HOUR_MS)) {
+      const hour = Math.floor(previous.at / HOUR_MS);
+      const done = minutes.filter((m) => Math.floor(m.at / HOUR_MS) === hour);
+      this.hours.push(fold(done, HOUR_MS));
+    }
+    this.minutes.push(minute);
+    this.options.onMinute?.(minute);
+  }
+
+  history() {
+    return { recent: this.recent.list(), minutes: this.minutes.list(), hours: this.hours.list() };
+  }
+}
+
+/**
+ * A span's samples as one, stamped with the start of the `unit` (a minute or
+ * an hour) the first falls in: the most hunters and connections seen, the
+ * mean rates, the refusals summed.
+ */
+export function fold(samples: Sample[], unit = MINUTE_MS): Sample {
+  const max = (key: keyof Sample) => Math.max(...samples.map((s) => s[key]));
+  const mean = (key: keyof Sample) => samples.reduce((n, s) => n + s[key], 0) / samples.length;
+  return {
+    at: Math.floor(samples[0]!.at / unit) * unit,
+    hunters: max("hunters"),
+    village: max("village"),
+    halls: max("halls"),
+    connections: max("connections"),
+    msgsIn: mean("msgsIn"),
+    bytesIn: mean("bytesIn"),
+    bytesOut: mean("bytesOut"),
+    pdpIn: mean("pdpIn"),
+    refused: samples.reduce((n, s) => n + s.refused, 0),
+    cpu: mean("cpu"),
+    rss: max("rss"),
+  };
+}

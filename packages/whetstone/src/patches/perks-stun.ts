@@ -1,5 +1,5 @@
 /**
- * Guild perks Thick Skull and Iron Skull (`guild.perks`): more stun before
+ * Guild perks Iron Skull and Wyvern Skull (`guild.perks`): more stun before
  * the hunter is dizzy (`blob/perks-stun.c`).
  *
  * What the game does (EU `game_task`): the hunter's stun gauge is the s16 at

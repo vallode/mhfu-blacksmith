@@ -54,6 +54,7 @@ import type { LoaderCall } from "../mods.js";
 import { findMonsterExterns } from "./monster-hp.js";
 import { prepareCombine } from "./combine.js";
 import { prepareEndlessGrid } from "./endless-grid.js";
+import { findQuestInfo } from "./endless-info.js";
 import { findSoundExterns } from "./send-all.js";
 import { boardList, listIndex } from "./quest-lists.js";
 import { loadFileList } from "mhfu-extract/src/container/filelist.js";
@@ -865,6 +866,8 @@ export function prepareEndless(
   // The card's label, rows and art are the look of it: the quest goes in without them.
   const label = findLabelCall(game);
   const border = typeof label === "string" ? label : findBorderCall(game, segment);
+  // So is the quest info screen's goal and money while a run is under way.
+  const info = findQuestInfo(eboot, segment);
   const menuSound = findSoundExterns(eboot, segment);
   if (typeof menuSound === "string") return menuSound;
 
@@ -930,6 +933,9 @@ export function prepareEndless(
       typeof label === "string"
         ? `The quest card keeps the type's label: ${label}.`
         : `The quest card's label: "${LABEL}".`,
+      typeof info === "string"
+        ? `The quest info screen keeps the game's goal and money lines: ${info}.`
+        : `The quest info screen shows "Large Monsters", the monsters hunted and the run's money.`,
       typeof sheet === "string"
         ? `The quest card keeps the type's rows: ${sheet}.`
         : `The quest card's top and bottom rows: an hourglass, drawn on ${CARD_SHEET} (DATA.BIN file ${sheet}).`,
@@ -947,6 +953,7 @@ export function prepareEndless(
       ...grid.calls,
       ...(typeof label === "string" || !quests ? [] : [label.call]),
       ...(typeof border === "string" || !quests ? [] : [border.call]),
+      ...(typeof info === "string" || !quests ? [] : info),
     ],
     externs: {
       ...grid.externs,
