@@ -17,6 +17,9 @@ const BLOCKED = 0x0890f200;
 const BLOCKED2 = 0x0890f300;
 const ZONE = 0x0890f400;
 const USE = 0x0890f500;
+const CARVE = 0x0890f600;
+const CARVES_GLOBAL = 0x089cc500;
+const CARVES = 0x09a40000;
 const FRAME_FN = 0x0890e000;
 const PAD_FN = 0x0890e120;
 const REWARDS_FN = 0x0890e200;
@@ -30,7 +33,7 @@ const USUAL = 0x400ccccd;
 const FAST = 0x40333333;
 
 /** The blob with Easier gathering on a small MIPS CPU. */
-function gathering() {
+function gathering({ carveTest = true } = {}) {
   const g = bootBlob({
     objects: gatherObjects(),
     externs: {
@@ -45,6 +48,7 @@ function gathering() {
       rf_gather_quest: QUEST_GLOBAL,
       rf_gather_zone: ZONE,
       rf_gather_use: USE,
+      ...(carveTest && { rf_carve_kind: CARVE, rf_carve_spots: CARVES_GLOBAL }),
     },
     hooks: {
       originals: [
@@ -81,11 +85,20 @@ function gathering() {
     cast.push({ mode: arg(1), item: slotItem(cpu.u16(HUNTER + 0x648)) });
     return 0;
   });
+  let carve = 0xffff;
+  /** The carve test's calls. */
+  const carveTests: number[] = [];
+  cpu.native.set(CARVE, () => {
+    assert.deepEqual([arg(0), arg(1)], [CARVES, HUNTER]);
+    carveTests.push(carve);
+    return carve;
+  });
   cpu.native.set(BLOCKED, () => blocked);
   cpu.native.set(BLOCKED2, () => 0);
   cpu.native.set(NODES_FN, () => NODES);
 
   cpu.setU32(SAVE_GLOBAL, SAVE);
+  cpu.setU32(CARVES_GLOBAL, CARVES);
   cpu.setU32(QUEST_GLOBAL, QUEST);
   cpu.setU32(HUD + 0x530, HUNTER);
   g.init();
@@ -114,6 +127,9 @@ function gathering() {
     rewards: () => cpu.call(hooks.stubs[2]!, [0]),
     at: (kind: number) => (point = kind),
     block: () => (blocked = 1),
+    /** A carve of `kind` in reach, or none. */
+    carve: (kind = 0xffff) => (carve = kind),
+    carveTests,
     /** ○'s call `k`, with `mode`. */
     press: (mode = 0, k = 0) => cpu.call(hooks.calls[k]!, [HUNTER, mode]) >>> 0,
     node: (count: number) => {
@@ -178,6 +194,58 @@ test("○ at a fishing spot casts with the best bait carried, never a Frog", () 
   g.press(0);
   assert.equal(g.cast.length, 1);
   assert.equal(g.used.length, 2, "the game's own call");
+});
+
+test("○ carves, as in the game, with a carve in reach at a mining, bug or fishing spot", () => {
+  const g = gathering();
+  g.pouch([0x5, 3], [0x92, 1], [0x96, 1], [0x8e, 1]);
+  g.carve(0);
+  for (const kind of [KIND.mine, KIND.bug]) {
+    g.at(kind);
+    g.press(0);
+  }
+  g.at(-1);
+  g.zone(0x17);
+  g.press(1, 2);
+  assert.deepEqual(
+    g.used.map((u) => u.mode),
+    [0, 0, 1],
+    "the game's own calls",
+  );
+  assert.deepEqual(g.cast, []);
+  // With none in reach, ○ gathers.
+  g.carve();
+  g.press(0);
+  g.at(KIND.bug);
+  g.press(0);
+  assert.deepEqual(g.cast, [{ mode: 0, item: 0x8e }]);
+  assert.deepEqual(g.used.at(-1), { mode: 2, item: 0x96 });
+});
+
+test("○ gathers where the game wouldn't carve, without asking for a carve", () => {
+  const g = gathering();
+  g.pouch([0x5, 3], [0x92, 1], [0x96, 1], [0x8e, 1]);
+  g.carve(0);
+  g.cpu.setU32(HUNTER + 0x48c, 0x100);
+  g.at(KIND.bug);
+  g.press(0);
+  g.at(KIND.mine);
+  g.press(0);
+  assert.deepEqual(g.used, [
+    { mode: 2, item: 0x96 },
+    { mode: 2, item: 0x92 },
+  ]);
+  assert.deepEqual(g.carveTests, [], "the carve test isn't called");
+});
+
+test("without the disc's carve test, ○ still mines and nets", () => {
+  const g = gathering({ carveTest: false });
+  g.pouch([0x5, 3], [0x96, 1]);
+  g.carve(0);
+  g.at(KIND.bug);
+  g.press(0);
+  assert.deepEqual(g.used, [{ mode: 2, item: 0x96 }]);
+  assert.deepEqual(g.carveTests, []);
 });
 
 test("with no tool carried the call is still made, for a kit to answer", () => {
@@ -275,10 +343,11 @@ function swung(
   action: 81 | 82,
   before: [number, number][],
   after: [number, number][],
-  { rate = USUAL, button = SQUARE } = {},
+  { rate = USUAL, button = SQUARE, carve = false } = {},
 ) {
   const motion = action === 81 ? 0x19f : 0x1a2;
   const g = gathering();
+  if (carve) g.carve(0);
   g.node(3);
   g.frame();
   g.cpu.setU8(HUNTER + 0x299, action);
@@ -310,6 +379,18 @@ test("a mine or net repeats from standing, with □ or ○", () => {
     assert.equal(timer(swung(action, [[item, 2]], [[item, 2]], { button: CIRCLE })), 60);
     assert.equal(timer(swung(action, [[item, 2]], [[item, 2]], { button: 0 })), 0);
   }
+});
+
+test("a held gather stops once a carve comes into reach", () => {
+  for (const button of [CIRCLE, SQUARE]) {
+    const g = swung(82, [[0x95, 2]], [[0x95, 2]], { button, carve: true });
+    assert.equal(timer(g), 0, "the net ends");
+    assert.ok(g.carveTests.length > 0);
+  }
+  const hand = grabbed(2);
+  hand.carve(0);
+  run(hand, CIRCLE);
+  assert.equal(timer(hand), 0, "the hand gather ends");
 });
 
 test("a broken stack is followed by the next best tool, until none is left", () => {

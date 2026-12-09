@@ -279,8 +279,6 @@ static int kits_has_bait(u8 *s, int frog);
 #define CUE_ITEM_BUG 149  /* Bugnet */
 #define CUE_ITEM_FISH 137 /* Worm */
 #define ZONE_FISHING 0x17
-#define CUE_FLAGS 0x48c
-#define CUE_NO_HAND 0x100 /* in them: the game starts no hand gather */
 
 /* The sheathed (group 0) actions whose handlers in the game's dispatcher (game_task 0x09A9A8E0)
  * run the field input that starts a gather (0x09AA6D70, through 0x09AA5170 or 0x09AA9148): standing,
@@ -433,11 +431,15 @@ static void gather_cue_draw(u8 *hud, int was_shown) {
   u8 *quest = *rf_gathering_quest;
   if (!hunter || !quest || !cue_ready(hunter)) return;
   u8 *node = cue_node(hunter, quest);
-  if (node && *(u16 *)(node + NODE_KIND) == KIND_HAND && (*(u32 *)(hunter + CUE_FLAGS) & CUE_NO_HAND)) {
+  if (node && *(u16 *)(node + NODE_KIND) == KIND_HAND && (*(u32 *)(hunter + HUNTER_STATE) & HUNTER_NO_GATHER)) {
     return;
   }
   const int fishing = !node && cue_fishing(hunter);
   if (!node && !fishing) return;
+  const u16 kind = node ? *(u16 *)(node + NODE_KIND) : 0;
+  const u32 button = cue_button(kind, fishing);
+  /* With a carve in reach the game's ○ carves, before any gathering (src/patches/carve.ts). */
+  if (button == CUE_CIRCLE_SPRITE && rf_carve_in_reach(hunter)) return;
   s32 x, y;
   if (!cue_project(hunter, &x, &y)) return;
   /* The hunter's place steps from frame to frame, so the cue follows it a half step behind, in
@@ -459,7 +461,6 @@ static void gather_cue_draw(u8 *hud, int was_shown) {
     x = cue_dx;
     y = cue_dy;
   }
-  const u16 kind = node ? *(u16 *)(node + NODE_KIND) : 0;
   const u32 item = fishing ? CUE_ITEM_FISH
                    : kind == KIND_MINE ? CUE_ITEM_MINE
                    : kind == KIND_BUG  ? CUE_ITEM_BUG
@@ -473,7 +474,6 @@ static void gather_cue_draw(u8 *hud, int was_shown) {
   if ((u32)rf_perks_vitals_hud_sprite) cue_back(hud, x, y);
   rf_call8(rf_item_icon, (u32)hud, item, (u32)left, (u32)(bottom - CUE_ICON), CUE_ICON, CUE_ICON, 0,
            255);
-  const u32 button = cue_button(kind, fishing);
   if ((u32)rf_perks_vitals_hud_sprite && button) {
     rf_call8(rf_perks_vitals_hud_sprite, (u32)hud, (u32)(left + CUE_ICON - CUE_OVERLAP),
              (u32)(bottom - CUE_BUTTON + 1), CUE_BUTTON, CUE_BUTTON, button, 0, 0);

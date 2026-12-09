@@ -212,6 +212,8 @@ followed by the next best. Hand gathers repeat without the hunter getting
 up in between. Points with unlimited gathers don't repeat. It's blob code
 (`blob/gather.c`) with calls of the START menu's hook, so it goes in with the
 START menu entry; with a Guild perks kit and no tool carried, ○ uses the kit.
+A carve in reach comes first, as in the game: there ○ carves, and a held
+gather stops once a carve comes into reach.
 
 What it found (EU; `src/patches/gather.ts` and `blob/gather.c` have the
 details):
@@ -225,6 +227,14 @@ details):
   0x195, 0x19F and 0x1A2. A repeat writes the motion, its start frame and
   blend, the item timer and the given flag once the item has arrived: the
   game's own restart of the animation, from the crouch for a hand gather.
+- After the point, `use_at_spot` carves for every mode but 2 (EU
+  0x09AA72BC): `carve_kind(*carves, hunter)` (EBOOT 0x0886CF78, `carves` at
+  0x08A62C7C, 20 spots) gives the kind of the carve spot in reach, or 0xFFFF
+  for none, and the carve follows unless `hunter+0x48C` bit 0x100 (which
+  also bars a hand gather) is set. So in the game ○ carves before it
+  gathers, and the mode 2 call never carves: the blob leaves ○ to the game
+  when that test finds a carve (`src/patches/carve.ts`, `rf_carve_in_reach`
+  in `blob/rf-util.h`). Without the test the rest goes in, with a note.
 
 ## Rare item sound
 
