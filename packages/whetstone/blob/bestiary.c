@@ -809,10 +809,6 @@ static void draw_status(const struct entry *e) {
   print_shadow(PAGE_IN, y, label_c);
 }
 
-/* The HUD's layers (menu.c's): the book goes over the menu's windows. */
-#define TOP_LAYER 14
-#define TOP_TEXT_LAYER 5
-
 static void draw(u8 *q) {
   u8 *printer = *rf_printer;
   if (!printer) return;

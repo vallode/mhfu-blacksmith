@@ -56,7 +56,6 @@ extern u8 *const rf_smithy_sound_object[];  /* the global holding its object */
 #define HALL_STAGE 0x55
 #define POINT_BOX 7 /* a point's type: the Item Box's */
 #define SFX_CURSOR 1
-#define SOUND_MOVE 9 /* the Item Box menu's cursor sound */
 
 /*
  * The crate's place: by the table's near end, a little towards the camera

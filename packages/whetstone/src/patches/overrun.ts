@@ -32,7 +32,7 @@ import type { Report } from "../report.js";
 import { TEST_SLOT, textRoom, textStrings, type QuestText } from "./endless.js";
 import { findQuestLoadSites, type HookSites } from "./game-hooks.js";
 import { findMonsterExterns } from "./monster-hp.js";
-import { findAll, findUnique, maskImmediates } from "./mips.js";
+import { findAll, maskImmediates } from "./mips.js";
 import { boardList, listIndex } from "./quest-lists.js";
 import { Writer } from "mhfu-extract/src/quests/document.js";
 

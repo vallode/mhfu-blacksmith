@@ -29,6 +29,11 @@ const PACT_FIRST = define("PACT_FIRST");
 const PACT_PERKS = define("PACT_PERKS");
 /** A perk of the Hunter's Pact's island: shown only with the pact. */
 export const pactPerk = (q: number) => q >= PACT_FIRST && q < PACT_FIRST + PACT_PERKS;
+const UNCHARTED_FIRST = define("UNCHARTED_FIRST");
+const UNCHARTED_PERKS = define("UNCHARTED_PERKS");
+/** An uncharted perk: out at sea, not drawn until the stick's cursor finds it (taken as unfound). */
+export const unchartedPerk = (q: number) =>
+  q >= UNCHARTED_FIRST && q < UNCHARTED_FIRST + UNCHARTED_PERKS;
 
 /** A perk's place in the chart, by name. */
 export function perkIndex(name: string) {
@@ -46,7 +51,7 @@ export function step(from: number, dx: number, dy: number, pact = false) {
   let bestCost = 0;
   for (let pass = 0; pass < 2 && best < 0; pass++) {
     CHART.forEach((p, q) => {
-      if (q === from || (!pact && pactPerk(q))) return;
+      if (q === from || (!pact && pactPerk(q)) || unchartedPerk(q)) return;
       if ((REGION_OF[q] === REGION_OF[from]) === (pass === 1)) return;
       const ax = p.x - CHART[from]!.x;
       const ay = p.y - CHART[from]!.y;

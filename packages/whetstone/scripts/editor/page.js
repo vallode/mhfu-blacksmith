@@ -120,6 +120,9 @@ function doRedo() {
 
 const ROOT = 0;
 const isPact = (i) => i >= data.chart.pactFirst && i < data.chart.pactFirst + data.chart.pactPerks;
+/** An uncharted perk: alone at sea, no route drawn, unseen in the game until the cursor finds it. */
+const isUncharted = (i) =>
+  i >= data.chart.unchartedFirst && i < data.chart.unchartedFirst + data.chart.unchartedPerks;
 const sealSize = (p, i) =>
   i === ROOT ? 36 : data.chart.designs[p.kind === "KEYSTONE" ? 0 : p.kind === "SMALL" ? 1 : 2].size;
 const KINDS = { SMALL: "Small", NOTABLE: "Notable", KEYSTONE: "Keystone" };
@@ -194,8 +197,9 @@ function chartIssues() {
         add(i, "error", "A deposit gate needs an item.");
       if (g.kind !== "G_NONE" && g.n <= 0) add(i, "warn", "A gate of 0 is always met.");
     }
-    // Land: a seal at sea is hard to find, and land drawn only with the pact on hides its perks without it.
-    if (i !== ROOT) {
+    // Land: a seal at sea is hard to find (an uncharted perk's meant to be), and land drawn only
+    // with the pact on hides its perks without it.
+    if (i !== ROOT && !isUncharted(i)) {
       const on = blobs.findIndex(
         (b, k) =>
           Math.abs(p.x - b.x) <= b.w / 2 &&
@@ -384,6 +388,7 @@ function fogPlan() {
     let best = 0;
     let bd = Infinity;
     perks.forEach((p, q) => {
+      if (isUncharted(q)) return; // alone at sea: no land or marks are its
       const d = (p.x - x) ** 2 + (p.y - y) ** 2;
       if (d < bd) ((best = q), (bd = d));
     });
@@ -591,7 +596,7 @@ function routesHtml() {
   const perks = cur.chart.perks;
   return perks
     .map((p, i) => {
-      if (i === ROOT) return "";
+      if (i === ROOT || isUncharted(i)) return ""; // the game draws none to an uncharted perk
       const f = perks[p.from];
       if (!f) return "";
       const on = sel.has(`p:${i}`) || sel.has(`p:${p.from}`);
@@ -612,6 +617,8 @@ function sealsHtml() {
       const fogged = layers.fog && hasReveal(regionOf(i)) && regionOf(i) !== regionOf(ROOT);
       let g = `<g class="seal" data-k="p:${i}" data-perk="${i}" transform="translate(${p.x},${p.y})"${fogged ? ' opacity="0.3"' : ""}>`;
       if (isPact(i)) g += `<path d="${octagon(s + 6)}" fill="#c8983a"/>`;
+      if (isUncharted(i))
+        g += `<path d="${octagon(s + 6)}" fill="none" stroke="#34507a" stroke-dasharray="3 3"/>`;
       g += `<path d="${octagon(s)}" fill="${c.rim}"/><path d="${octagon(s - 4)}" fill="${c.face}"/>`;
       if (item && i !== ROOT) {
         const url = tintedIcon(item);
@@ -1092,7 +1099,7 @@ function renderInspector(issues) {
     return `<div class="gate">${html}</div>`;
   };
   el.innerHTML =
-    `<h2>${esc(p.name) || "<i>no name</i>"}</h2><div><span class="badge">#${i}</span>${isPact(i) ? '<span class="badge pact">Pact island</span>' : ""}${i === ROOT ? '<span class="badge">Root</span>' : ""}${JSON.stringify(p) !== JSON.stringify(o) ? '<span class="badge" style="color:var(--wax)">changed</span>' : ""}</div>` +
+    `<h2>${esc(p.name) || "<i>no name</i>"}</h2><div><span class="badge">#${i}</span>${isPact(i) ? '<span class="badge pact">Pact island</span>' : ""}${isUncharted(i) ? '<span class="badge">Uncharted</span>' : ""}${i === ROOT ? '<span class="badge">Root</span>' : ""}${JSON.stringify(p) !== JSON.stringify(o) ? '<span class="badge" style="color:var(--wax)">changed</span>' : ""}</div>` +
     (mine.length
       ? `<ul class="issues">${mine.map((x) => `<li class="${x.level}">${esc(x.msg)}</li>`).join("")}</ul>`
       : "") +

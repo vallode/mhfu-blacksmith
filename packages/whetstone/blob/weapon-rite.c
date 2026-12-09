@@ -49,7 +49,6 @@ extern const u8 rf_boon_melee[]; /* how many of them are Blademasters' */
 extern const u16 rf_boon_materials[];
 
 #define ITEM_BOX_SLOTS 1000
-#define POUCH_SLOTS 24
 #define RARE_DROP 0x8000
 #define CHOICES (1 + BOONS)
 
@@ -76,15 +75,11 @@ extern const u16 rf_boon_materials[];
 #define BAR_STEP 36
 #define SCREEN_DECORATIONS 3
 
-#define TOP_LAYER 13
-#define TOP_TEXT_LAYER 4
+/* One below TOP_LAYER and TOP_TEXT_LAYER. */
+#define RITE_LAYER 13
+#define RITE_TEXT_LAYER 4
 
 #define NAME_CHARS 12
-
-#define SOUND_MOVE 9
-#define SOUND_CHOOSE 0x13
-#define SOUND_BACK 0x14
-#define SOUND_REFUSED 0x15
 
 /* The layout (480 x 272): two windows on the left, the list on the right. */
 #define TITLE_X 220
@@ -443,8 +438,8 @@ static void draw(void) {
   const u8 colour = printer[PRINTER_COLOUR];
   const u8 hud_layer = hud[HUD_LAYER], text_layer = printer[PRINTER_LAYER];
   if (rf_ratio_middle) rf_ratio_middle();
-  hud[HUD_LAYER] = TOP_LAYER;
-  printer[PRINTER_LAYER] = TOP_TEXT_LAYER;
+  hud[HUD_LAYER] = RITE_LAYER;
+  printer[PRINTER_LAYER] = RITE_TEXT_LAYER;
   pooled = 0;
   sort();
   draw_windows(hud, printer);

@@ -255,6 +255,7 @@ was found in the game files for it. The pages, and the sections on them:
 - [Guild perks](docs/guild-perks.md): Second Comrade
 - [The starter perks](docs/guild-perks-starter.md)
 - [The Apothecary](docs/guild-perks-apothecary.md)
+- [Uncharted perks](docs/guild-perks-uncharted.md)
 - [Poogie's luck](docs/poogie.md): Poogie's Pen
 - [Smithy](docs/smithy.md): Improve pips; Weapon tree; New gear; Weapon names
 - [Items and the farm](docs/items.md): Harvest all; Bulk combine; Item sets; Easier gathering; Rare item sound; Favorite equipment; Quick equipment change
@@ -398,9 +399,11 @@ rebuild it too after changing a header (`pnpm --filter randomfu blob`).
 A refactor shouldn't change a byte of any disc. `pnpm check:discs` makes the
 disc players get, Whetstone's defaults, from each of your own disc images, in
 this checkout and in the commit the branch left `origin/main` at, and compares
-their hashes and logs. `--all` makes about 130 discs from each instead (each
-mod alone, everything on and off, randomfu's presets on two seeds), which
-takes several minutes. It writes no discs; `scripts/check-discs.mjs` has its
+their hashes and logs. That is the whole check: players get only the
+defaults, and randomfu isn't being worked on. `--all`, which makes about 130
+discs from each instead (each mod alone, everything on and off, randomfu's
+presets on two seeds) and takes several minutes, is run only when the user
+asks for it. It writes no discs; `scripts/check-discs.mjs` has its
 options. A change meant to alter the discs runs `pnpm check:discs --fit`
 instead, which only checks that the disc with the defaults (and with `--all`,
 with everything on) is made, with nothing left out.
