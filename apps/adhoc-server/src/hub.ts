@@ -142,6 +142,15 @@ const RADIUS_MS = 250;
 /** The stock server's default chat interval and its slow-down line. */
 const CHAT_MIN_INTERVAL_MS = 1000;
 const SERVER_NAME = new Uint8Array(128).map((_, i) => "Server".charCodeAt(i) || 0);
+/**
+ * The village ghosts' group (packages/whetstone/blob/village-ghosts.c, GROUP),
+ * where Whetstone players link their hunters: the beacon is announced in it as
+ * a peer, since PPSSPP sends a datagram only to a MAC it has been told of.
+ */
+const LINK_GROUP = "POKKE";
+/** The beacon's address as a peer: TEST-NET-1, which no player has and nothing answers. */
+const BEACON_IP = 0xc0000201;
+const BEACON_NAME = new Uint8Array(NICKNAME_LEN).map((_, i) => "Whetstone".charCodeAt(i) || 0);
 const CHAT_SLOW_DOWN = chatText("You are sending messages too often, please slow down :)");
 /** Told to each of two players whose PPSSPPs share a MAC, once they're both linked. */
 const SHARED_MAC = chatText("Another PPSSPP here has your MAC: change it in Networking");
@@ -425,6 +434,9 @@ export class Hub {
       this.queue(peer, connectPacket(conn.name!, conn.macRaw!, conn.ip));
       this.queue(conn, connectPacket(peer.name!, peer.macRaw!, peer.ip));
     }
+    // The beacon, for link packets (link.ts) to reach it.
+    if (this.options.linker && text === LINK_GROUP && WHETSTONE_PRODUCT.test(conn.product!))
+      this.queue(conn, connectPacket(BEACON_NAME, BEACON_BSSID, BEACON_IP));
     group.members.add(conn);
     conn.group = group;
     this.queue(conn, bssidPacket(group.bssid));
