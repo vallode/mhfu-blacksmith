@@ -1,20 +1,15 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
 import { PERKS_OFF } from "./perks-externs.js";
-import { FIRST_CALL_SITE, HOOK, assembleHooks } from "../src/patches/game-hooks.js";
+import { FIRST_CALL_SITE, HOOK } from "../src/patches/game-hooks.js";
 import { perksObjects } from "../src/patches/perks.js";
-import { Cpu } from "./mips-cpu.js";
+import { HUD, SAVE, bootBlob } from "./game.js";
+import { saved } from "./save-data.js";
 
-const BLOB = 0x09d65500;
-const HOOKS = 0x08901d38;
-const SAVE = 0x09999c60;
 const HUD_UPDATE = 0x0890e120;
 const PAD_READ = 0x0890e124;
 const HAS_SKILL = 0x088d6a1c;
-const HUD = 0x09a04ba0;
 const HUNTER = 0x09b30000;
 const MONSTER = 0x09b40000;
 const MONSTER2 = 0x09b50000;
@@ -26,7 +21,7 @@ const EM_CHUNKS = 0x09b80000;
 /** `struct rf_save_data`'s perks (`blob/rf.h`): a bit per perk owned. */
 /** The game's pause: 1 its own, 2 stopped (the pact's window, photo mode). */
 const PAUSE = SAVE + 0x6af1a;
-const PERKS = SAVE + 0x666e0 + 0x7c4;
+const PERKS = saved("perks");
 /** The calls before the tactician track: the talk, the map and the seven Nerve checks. */
 const BEFORE = 9;
 const TACTICIAN_SITE = FIRST_CALL_SITE + BEFORE;
@@ -70,29 +65,26 @@ const EXTERNS = {
 
 /** The blob and its hooks, the monster manager and the hunter set up. */
 function world() {
-  const blob = linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...perksObjects()], BLOB, EXTERNS);
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
-  const hooks = assembleHooks(
-    HOOKS,
-    BLOB,
-    [
-      { hook: HOOK.questFrame, target: HUD_UPDATE },
-      { hook: HOOK.pad, target: PAD_READ },
-    ],
-    undefined,
-    undefined,
-    [],
-    [
-      // The talk, the map and the seven Nerve calls: not used here.
-      ...Array.from({ length: BEFORE }, (_, k) => ({ call: 0x09b90000 + k * 4, target: 0 })),
-      { call: 0x09c43268, target: HAS_SKILL },
-      { call: 0x09a9dcbc, target: HAS_SKILL },
-      { call: 0x09a9f914, target: HAS_SKILL },
-      { call: 0x09aa43a4, target: HAS_SKILL },
-    ],
-  );
-  cpu.load(HOOKS, hooks.code);
+  const g = bootBlob({
+    objects: perksObjects(),
+    externs: EXTERNS,
+    hooks: {
+      originals: [
+        { hook: HOOK.questFrame, target: HUD_UPDATE },
+        { hook: HOOK.pad, target: PAD_READ },
+      ],
+      calls: [
+        // The talk, the map and the seven Nerve calls: not used here.
+        ...Array.from({ length: BEFORE }, (_, k) => ({ call: 0x09b90000 + k * 4, target: 0 })),
+        { call: 0x09c43268, target: HAS_SKILL },
+        { call: 0x09a9dcbc, target: HAS_SKILL },
+        { call: 0x09a9f914, target: HAS_SKILL },
+        { call: 0x09aa43a4, target: HAS_SKILL },
+      ],
+    },
+  });
+  const { cpu } = g;
+  const hooks = g.hooks!;
   cpu.native.set(HUD_UPDATE, () => 0);
   cpu.native.set(PAD_READ, () => 1);
   let skillChecks = 0;
@@ -110,7 +102,7 @@ function world() {
   // Species 1 is large.
   cpu.setU8(EM_CHUNKS + 0x1d0 + 0x14f, 1);
 
-  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  g.init(0, SAVE);
   const own = (...names: string[]) => {
     for (const name of names) {
       const k = at(name);

@@ -1,24 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
-import {
-  FIRST_CALL_SITE,
-  MENU,
-  MENU_ENTRIES,
-  assembleHooks,
-  type MenuSites,
-} from "../src/patches/game-hooks.js";
+import { FIRST_CALL_SITE, MENU, MENU_ENTRIES, type MenuSites } from "../src/patches/game-hooks.js";
 import { itemSetsObjects } from "../src/patches/item-sets.js";
-import { Cpu } from "./mips-cpu.js";
+import { BUTTON, HUD, SAVE, bootBlob } from "./game.js";
 
-const BLOB = 0x09d65500;
-const HOOKS = 0x08901d38;
-const SAVE = 0x09999c60;
 const BOX = SAVE + 0x3428;
 const POUCH = SAVE + 0x43c8;
 const MENU_OBJECT = 0x09b0ac78;
-const HUD = 0x09a04ba0;
 const PRINTER = 0x08b10000;
 const NAMES = 0x08b20000;
 const LIMITS = 0x0899d19b;
@@ -72,17 +60,7 @@ const CALLS = [
   { call: 0x09adcef8, target: 0x09ae2ff0 },
   { call: 0x09ae3998, target: 0x09ae6458 },
 ];
-const B = {
-  up: 0x10,
-  right: 0x20,
-  down: 0x40,
-  left: 0x80,
-  triangle: 0x1000,
-  back: 0x2000,
-  confirm: 0x4000,
-  square: 0x8000,
-  select: 0x0001,
-};
+const B = { ...BUTTON, back: BUTTON.circle, confirm: BUTTON.cross, select: 0x0001 };
 const POTION = 7;
 const MEGA_POTION = 8;
 const WHETSTONE = 153;
@@ -105,11 +83,13 @@ function itemBox(
   o: { boxSlots?: number; externs?: Partial<typeof EXTERNS>; refused?: number[] } = {},
 ) {
   const externs = { ...EXTERNS, ...o.externs };
-  const blob = linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...itemSetsObjects()], BLOB, externs);
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
-  const hooks = assembleHooks(HOOKS, BLOB, [], undefined, undefined, SITES, CALLS);
-  cpu.load(HOOKS, hooks.code);
+  const g = bootBlob({
+    objects: itemSetsObjects(),
+    externs,
+    hooks: { menus: SITES, calls: CALLS },
+  });
+  const { cpu } = g;
+  const hooks = g.hooks!;
   const arg = (k: number) => cpu.reg[4 + k]! >>> 0;
   cpu.setU32(EXTERNS.rf_town_hud, HUD);
   cpu.setU32(EXTERNS.rf_printer, PRINTER);
@@ -251,7 +231,7 @@ function itemBox(
   cpu.native.set(CALLS[1]!.target, () => (sells.push("run"), 0));
   cpu.native.set(CALLS[2]!.target, () => (sells.push("draw"), 0));
   cpu.native.set(CALLS[0]!.target, () => 0x08c00000);
-  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  g.init();
 
   const pouch = () =>
     Array.from({ length: 24 }, (_, k) => [

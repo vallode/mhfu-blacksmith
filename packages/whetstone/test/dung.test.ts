@@ -1,12 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
 import { dungObjects } from "../src/patches/dung.js";
 import { scentObjects } from "../src/patches/scent.js";
-import { Cpu } from "./mips-cpu.js";
+import { bootBlob } from "./game.js";
 
-const BLOB = 0x09d65500;
 const ARG = 0x09900000;
 const SAVE = 0x09a00000;
 const MANAGER = 0x09c10f20;
@@ -35,18 +32,15 @@ const f32 = (x: number) => new Uint32Array(new Float32Array([x]).buffer)[0]!;
 
 /** A quest with one monster fighting one hunter. */
 function quest({ em = RATHIAN, map = FOREST, scent = false } = {}) {
-  const objects = [
-    ...decodeObjects(RUNTIME_OBJECTS),
-    ...dungObjects(),
-    ...(scent ? scentObjects() : []),
-  ];
-  const blob = linkBlob(objects, BLOB, EXTERNS, Infinity, {});
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
+  const g = bootBlob({
+    objects: [...dungObjects(), ...(scent ? scentObjects() : [])],
+    externs: EXTERNS,
+    stubs: [EXTERNS.rf_scent_hunter],
+  });
+  const { cpu } = g;
   cpu.write(EXTERNS.rf_game_task + 0x20, Buffer.from("game_task\0"));
   cpu.setU32(EXTERNS.rf_monsters, MANAGER);
   cpu.setU32(EXTERNS.rf_scent_hunters, HUNTERS);
-  cpu.native.set(EXTERNS.rf_scent_hunter, () => 0);
   cpu.setU8(SAVE + 0x6af10, map);
 
   const m = 0x090bd2e0;
@@ -61,7 +55,7 @@ function quest({ em = RATHIAN, map = FOREST, scent = false } = {}) {
   cpu.setU16(m + 0x500, 3);
   cpu.setU32(m + 0x4cc, FIGHT);
   cpu.setU16(m + 0x550, 9000);
-  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  g.init(0, SAVE);
 
   /** One frame of its senses, with hunter 0 in sight; whom it still sees. */
   const frame = () => {
@@ -69,7 +63,7 @@ function quest({ em = RATHIAN, map = FOREST, scent = false } = {}) {
     cpu.setU32(ARG, m);
     cpu.setU32(ARG + 28, EXTERNS.rf_scent_merge);
     cpu.setU32(ARG + 32, 0);
-    cpu.call(blob.symbols.get("rf_hook8")!, [ARG]);
+    g.hook(8, ARG);
     assert.equal(cpu.u32(ARG + 32), 0, "the game's own call still runs");
     return cpu.u8(m + 0x513);
   };

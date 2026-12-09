@@ -1,9 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseOvl } from "mhfu-extract/src/container/ovl.js";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
-import { FIRST_CALL_SITE, assembleHooks } from "../src/patches/game-hooks.js";
+import { FIRST_CALL_SITE } from "../src/patches/game-hooks.js";
 import {
   findHallBoxInit,
   HALL_STAGE,
@@ -11,23 +9,20 @@ import {
   HUNTER_STAGE,
 } from "../src/patches/hall-equipment.js";
 import { hi16, jalTo, jTo } from "../src/patches/mips.js";
-import { Cpu } from "./mips-cpu.js";
+import { BLOB, GAME_TASK, HUNTER, SAVE, bootBlob } from "./game.js";
+import type { Cpu } from "./mips-cpu.js";
 
-const LOBBY = 0x09a5f200;
+const LOBBY = GAME_TASK;
 const SWITCH = LOBBY + 0x400;
 const TABLE = LOBBY + 0x800;
 const HOUSE = LOBBY + 0x900;
 const OTHER = LOBBY + 0x940;
 const OUT = LOBBY + 0xa00;
 const INIT = 0x09adc998;
-const HUNTER = 0x090b3440;
 const POINT = 0x09d634d8;
 const TOWN = 0x09b30000;
 const FARM_STAGE = 0x2e;
 const STACK = 0x09fff000;
-const BLOB = 0x09d65500;
-const HOOKS = 0x08901d38;
-const SAVE = 0x09999c60;
 /** EU's (src/patches/harvest.ts's prompt hunter on the EU disc). */
 const EXTERNS = {
   rf_hall_box_site: FIRST_CALL_SITE,
@@ -132,17 +127,15 @@ function fucChests(cpu: Cpu) {
  * `house`, the house case's under another site), as the loader puts it in.
  */
 function town({ house = false, hunter = HUNTER as number | 0 } = {}) {
-  const blob = linkBlob(
-    [...decodeObjects(RUNTIME_OBJECTS), ...hallEquipmentObjects()],
-    BLOB,
-    EXTERNS,
-  );
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
   const calls = [{ call: OTHER + 8, target: INIT }];
   if (house) calls.push({ call: HOUSE + 8, target: INIT });
-  const hooks = assembleHooks(HOOKS, BLOB, [], undefined, undefined, [], calls);
-  cpu.load(HOOKS, hooks.code);
+  const g = bootBlob({
+    objects: hallEquipmentObjects(),
+    externs: EXTERNS,
+    hooks: { calls },
+  });
+  const { cpu } = g;
+  const hooks = g.hooks!;
   const file = lobbyTask();
   cpu.write(LOBBY, file);
   hooks.calls.forEach((stub, k) => cpu.setU32(calls[k]!.call, jalTo(stub)));
@@ -153,7 +146,7 @@ function town({ house = false, hunter = HUNTER as number | 0 } = {}) {
     assert.deepEqual([reg(4), reg(5)], [PLAYERS, 1]);
     return hunter;
   });
-  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  g.init();
 
   /** Opens a point of `type` with the hunter on `stage`: init's `farm`, then the town's state and its byte. */
   const open = (type: number, stage: number) => {
@@ -175,7 +168,7 @@ function town({ house = false, hunter = HUNTER as number | 0 } = {}) {
     cpu.call(SWITCH);
     return { farm, state: cpu.u32(TOWN), started: cpu.u8(TOWN + 8) };
   };
-  return { cpu, file, open, blob };
+  return { cpu, file, open, blob: g.blob };
 }
 
 test("hall equipment: the Gathering Hall's box opens as the house's, the farm's as before", () => {

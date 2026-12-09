@@ -1,3 +1,4 @@
+import { saved } from "./save-data.js";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { encodeDrops, pactObjects, type PactPool } from "../src/patches/pact.js";
@@ -44,8 +45,8 @@ import {
 } from "./pact-helpers.js";
 
 /** The save's Whetstone data (rf.h's RF_SAVE_DATA), its pact milestones and the Guild Points. */
-const MARKS = SAVE + 0x666e0 + 0x7fc;
-const JACKPOTS_KEPT = MARKS + 2;
+const MARKS = saved("pact_marks");
+const JACKPOTS_KEPT = saved("pact_jackpots");
 const GUILD_POINTS = SAVE + 0x696ec;
 const SOUND_REFUSED = 21;
 

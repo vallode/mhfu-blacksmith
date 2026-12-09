@@ -1,15 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
-import { FIRST_CALL_SITE, HOOK, assembleHooks } from "../src/patches/game-hooks.js";
+import { FIRST_CALL_SITE, HOOK } from "../src/patches/game-hooks.js";
 import { perksObjects } from "../src/patches/perks.js";
+import { HUD, QUEST, SAVE, bootBlob } from "./game.js";
 import { PERKS_OFF } from "./perks-externs.js";
-import { Cpu } from "./mips-cpu.js";
+import { saved } from "./save-data.js";
 
-const BLOB = 0x09d65500;
-const HOOKS = 0x08901d38;
-const SAVE = 0x09999c60;
 const PICKER = 0x08910100;
 const REWARD_ROLL = 0x08910300;
 const HUD_UPDATE = 0x08910400;
@@ -17,10 +13,9 @@ const CARVE_POINTERS = 0x09b80000;
 const CARVE_LIST = 0x09bb0000;
 const SPOTS_GLOBAL = 0x09a4f060;
 const BLOCK = 0x09b00000;
-const HUD = 0x09a04ba0;
-const CLOCK = HUD + 0x1220 + 0x10;
+const CLOCK = QUEST + 0x10;
 /** `struct rf_save_data`'s victory_spoils (`blob/rf.h`). */
-const OWNED = SAVE + 0x666e0 + 0xaae;
+const OWNED = saved("victory_spoils");
 const BOX = SAVE + 0x390;
 
 const RATHALOS = 11;
@@ -31,10 +26,9 @@ function harness({ owned = true, spots = SPOTS_GLOBAL } = {}) {
   const species = Buffer.alloc(1088);
   species[100] = RATHALOS;
   species[101] = VELOCIPREY;
-  const blob = linkBlob(
-    [...decodeObjects(RUNTIME_OBJECTS), ...perksObjects()],
-    BLOB,
-    {
+  const g = bootBlob({
+    objects: perksObjects(),
+    externs: {
       ...PERKS_OFF,
       rf_perks_site: FIRST_CALL_SITE + 100,
       rf_chat_talk: 0x09a95b70,
@@ -55,16 +49,17 @@ function harness({ owned = true, spots = SPOTS_GLOBAL } = {}) {
       rf_perks_fortune_picker: PICKER,
       rf_perks_spoils_spots: spots,
     },
-    Infinity,
-    { rf_perks_fortune_carve_species: species, rf_perks_spoils_species: species },
-  );
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
-  const hooks = assembleHooks(HOOKS, BLOB, [
-    { hook: HOOK.rewards, target: REWARD_ROLL },
-    { hook: HOOK.questFrame, target: HUD_UPDATE },
-  ]);
-  cpu.load(HOOKS, hooks.code);
+    data: { rf_perks_fortune_carve_species: species, rf_perks_spoils_species: species },
+    hooks: {
+      originals: [
+        { hook: HOOK.rewards, target: REWARD_ROLL },
+        { hook: HOOK.questFrame, target: HUD_UPDATE },
+      ],
+    },
+    stubs: [REWARD_ROLL, HUD_UPDATE],
+  });
+  const { cpu } = g;
+  const hooks = g.hooks!;
   let rolls = 0;
   cpu.native.set(PICKER, () => (rolls++ % 2 ? 7 : 8));
   cpu.native.set(REWARD_ROLL, () => 0);
@@ -83,14 +78,14 @@ function harness({ owned = true, spots = SPOTS_GLOBAL } = {}) {
     cpu.setU16(at + 0x14, kind);
   };
   for (let k = 0; k < 20; k++) spot(k, FREE);
-  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  g.init();
   if (owned) cpu.setU8(OWNED, 1);
   let clock = 90000;
   const frame = () => {
     cpu.setU32(CLOCK, --clock);
     cpu.call(hooks.stubs[1]!, [HUD]);
   };
-  const rewards = () => cpu.call(hooks.stubs[0]!, [HUD + 0x1220]);
+  const rewards = () => cpu.call(hooks.stubs[0]!, [QUEST]);
   const box = () =>
     Array.from({ length: 32 }, (_, k) => [cpu.u16(BOX + k * 4), cpu.u16(BOX + k * 4 + 2)]).filter(
       ([item]) => item,

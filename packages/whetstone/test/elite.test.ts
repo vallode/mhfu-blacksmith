@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
 import { decodeObjects, linkBlob } from "../src/blob/link.js";
-import { HOOK, assembleHooks } from "../src/patches/game-hooks.js";
+import { HOOK } from "../src/patches/game-hooks.js";
 import { eliteObjects } from "../src/patches/elite.js";
 import {
   aggressionExterns,
@@ -13,13 +13,10 @@ import {
 } from "../src/patches/aggression.js";
 import { MOTION_TAILS } from "../src/patches/monster-motions.js";
 import { monsterHpObjects } from "../src/patches/monster-hp.js";
-import { Cpu } from "./mips-cpu.js";
+import { BLOB, GAME_TASK, HUD, HUNTER, bootBlob } from "./game.js";
 
-const BLOB = 0x09d65500;
-const HOOKS = 0x08901d38;
 const HUD_UPDATE = 0x0883f270;
 const PAD_READ = 0x08868f50;
-const HUD = 0x09a04ba0;
 const PAD = 0x08a62c00;
 const MANAGER = 0x09c10f20;
 const QUEST = 0x08a5bc00;
@@ -27,9 +24,8 @@ const FILE = 0x09100000;
 const RNG = 0x08800100;
 const RAGE = 0x09bd0000;
 const RENDERER = 0x08a00000;
-const HUNTER = 0x090b3440;
 const EXTERNS = {
-  rf_game_task: 0x09a5f200,
+  rf_game_task: GAME_TASK,
   rf_monsters: 0x09c121b0,
   rf_em_chunks: 0x09bb89b0,
   rf_quest: 0x08a62c7c,
@@ -74,29 +70,28 @@ function quest(
 ) {
   const objects = [...decodeObjects(RUNTIME_OBJECTS), ...eliteObjects()];
   if (aggression) objects.push(...aggressionObjects());
-  const blob = linkBlob(
-    objects.filter((o, k) => objects.findIndex((x) => x.name === o.name) === k),
-    BLOB,
-    {
+  const g = bootBlob({
+    runtime: false,
+    objects: objects.filter((o, k) => objects.findIndex((x) => x.name === o.name) === k),
+    externs: {
       ...EXTERNS,
       rf_elite_chance: chance,
       rf_elite_idle: eliteIdle + 1,
       ...(aggression && aggressionExterns(aggression)),
     },
-    Infinity,
-    tails ? { rf_motion_tails: encodeMotionTails(tails) } : {},
-  );
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
-  const hooks = assembleHooks(HOOKS, BLOB, [
-    { hook: HOOK.questFrame, target: HUD_UPDATE },
-    { hook: HOOK.pad, target: PAD_READ },
-  ]);
-  cpu.load(HOOKS, hooks.code);
+    data: tails ? { rf_motion_tails: encodeMotionTails(tails) } : {},
+    hooks: {
+      originals: [
+        { hook: HOOK.questFrame, target: HUD_UPDATE },
+        { hook: HOOK.pad, target: PAD_READ },
+      ],
+    },
+    stubs: [HUD_UPDATE, PAD_READ],
+  });
+  const { cpu } = g;
+  const hooks = g.hooks!;
 
   const arg = (k: number) => cpu.reg[4 + k]! >>> 0;
-  cpu.native.set(HUD_UPDATE, () => 0);
-  cpu.native.set(PAD_READ, () => 0);
   // The game's size function: the model's scale from the size (here just a record of the call).
   const resized: number[] = [];
   cpu.native.set(EXTERNS.rf_apply_size, () => (resized.push(arg(0)), 0));
@@ -158,7 +153,7 @@ function quest(
     cpu.call(hooks.stubs[0]!, [HUD]);
     clock(cpu.u32(QUEST + 0x10) - 1);
   };
-  cpu.call(blob.symbols.get("rf_init")!, [0, 0x09999c60, BLOB]);
+  g.init();
   const draws = () => cpu.u8(FILE + 0x203);
   const chances = () => CHANCES.map((_, k) => cpu.u16(FILE + 0x300 + k * 6));
   return { cpu, frame, monster, load, clock, task, resized, draws, chances };

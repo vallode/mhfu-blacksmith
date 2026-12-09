@@ -1,19 +1,14 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
 import { PERKS_OFF } from "./perks-externs.js";
-import { FIRST_CALL_SITE, assembleHooks } from "../src/patches/game-hooks.js";
+import { FIRST_CALL_SITE } from "../src/patches/game-hooks.js";
 import { perksObjects } from "../src/patches/perks.js";
-import { Cpu } from "./mips-cpu.js";
+import { HUNTER, bootBlob } from "./game.js";
+import { saved } from "./save-data.js";
 
-const BLOB = 0x09d65500;
-const HOOKS = 0x08901d38;
-const SAVE = 0x09999c60;
 const STAGE = 0x09a4f060;
 const MANAGER = 0x09c10f20;
-const HUNTER = 0x090b3440;
 const DURATION = 0x09aaccf8;
 const HOT_CALL = 0x09aab8dc;
 const COOL_CALL = 0x09aab960;
@@ -59,25 +54,18 @@ const EXTERNS = {
 
 /** The blob, its two drink calls, a quest on `map`, and its hunter. */
 function world({ map = 3, frames = FRAMES, flag = 1 } = {}) {
-  const blob = linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...perksObjects()], BLOB, {
-    ...EXTERNS,
-    rf_perks_acclimation: flag,
+  const g = bootBlob({
+    objects: perksObjects(),
+    externs: { ...EXTERNS, rf_perks_acclimation: flag },
+    hooks: {
+      calls: [
+        { call: HOT_CALL, target: DURATION },
+        { call: COOL_CALL, target: DURATION },
+      ],
+    },
   });
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
-  const hooks = assembleHooks(
-    HOOKS,
-    BLOB,
-    [],
-    undefined,
-    undefined,
-    [],
-    [
-      { call: HOT_CALL, target: DURATION },
-      { call: COOL_CALL, target: DURATION },
-    ],
-  );
-  cpu.load(HOOKS, hooks.code);
+  const { cpu } = g;
+  const hooks = g.hooks!;
   let durationCalls = 0;
   cpu.native.set(DURATION, () => {
     durationCalls++;
@@ -85,12 +73,12 @@ function world({ map = 3, frames = FRAMES, flag = 1 } = {}) {
   });
   cpu.setU32(STAGE, MANAGER);
   cpu.setU32(MANAGER + 0x284, map);
-  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  g.init();
 
   const own = (...names: string[]) => {
     for (const name of names) {
       const k = at(name);
-      const word = SAVE + 0x666e0 + 0x7c4 + (k >> 5) * 4;
+      const word = saved("perks") + (k >> 5) * 4;
       cpu.setU32(word, cpu.u32(word) | (1 << (k & 31)));
     }
   };

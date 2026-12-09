@@ -1,15 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
-import { FIRST_CALL_SITE, assembleHooks } from "../src/patches/game-hooks.js";
+import { FIRST_CALL_SITE } from "../src/patches/game-hooks.js";
 import { harvestObjects } from "../src/patches/harvest.js";
-import { Cpu } from "./mips-cpu.js";
+import { BUTTON, HUD, SAVE, bootBlob } from "./game.js";
 
-const BLOB = 0x09d65500;
-const HOOKS = 0x08901d38;
-const SAVE = 0x09999c60;
-const HUD = 0x09a04ba0;
 const PRINTER = 0x08b10000;
 const SOUNDS = 0x09a10000;
 const MESSAGES = 0x09c00000;
@@ -60,7 +54,7 @@ const CALL = 0x08836bf8;
 const LOOKUP = 0x09a7b790;
 const PREFIX_ID = 0x1e;
 const TEXT_ID = 0x2c;
-const TRIANGLE = 0x1000;
+const TRIANGLE = BUTTON.triangle;
 /** The field screen's use of a fertiliser, its calls, and the screen. */
 const APPLY = 0x09a92118;
 const APPLY_CALL = 0x09a91000;
@@ -72,26 +66,19 @@ const WORM = 137;
 const TIMES = Buffer.from("\u00d7", "utf8").toString("latin1");
 
 function farm(boxRoom = Infinity, externs: Record<string, number> = {}) {
-  const blob = linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...harvestObjects()], BLOB, {
-    ...EXTERNS,
-    ...externs,
+  const g = bootBlob({
+    objects: harvestObjects(),
+    externs: { ...EXTERNS, ...externs },
+    hooks: {
+      calls: [
+        { call: CALL, target: LOOKUP },
+        { call: APPLY_CALL, target: APPLY },
+        { call: APPLY_CALL + 0x154, target: APPLY },
+      ],
+    },
   });
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
-  const hooks = assembleHooks(
-    HOOKS,
-    BLOB,
-    [],
-    undefined,
-    undefined,
-    [],
-    [
-      { call: CALL, target: LOOKUP },
-      { call: APPLY_CALL, target: APPLY },
-      { call: APPLY_CALL + 0x154, target: APPLY },
-    ],
-  );
-  cpu.load(HOOKS, hooks.code);
+  const { cpu, blob } = g;
+  const hooks = g.hooks!;
   const reg = (k: number) => cpu.reg[k]! >>> 0;
   cpu.setU32(EXTERNS.rf_log_object, HUD);
   cpu.setU32(EXTERNS.rf_printer, PRINTER);
@@ -254,7 +241,7 @@ function farm(boxRoom = Infinity, externs: Record<string, number> = {}) {
     sounds.push(reg(5));
     return 0;
   });
-  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  g.init();
 
   const levels = (
     field: number,
@@ -426,7 +413,7 @@ test("△ sends every spot the farm has to the Item Box", () => {
   // It stays on the following frames, until × closes it.
   f.prompt();
   assert.equal(f.card[0], "window Harvested");
-  f.prompt(0x4000);
+  f.prompt(BUTTON.cross);
   assert.deepEqual(f.card, []);
   assert.deepEqual(f.sounds, [140]);
   assert.equal(f.seen.length, 14, "after each send, as the game");
@@ -453,7 +440,7 @@ test("the farm's Dung, a single item at +0xAC with no level, is harvested too", 
   assert.equal(f.cpu.u16(FARM + 0xac), 0);
   assert.equal(f.cpu.u16(FARM + 0xae), 0x3ff, "the next word is left alone");
 
-  f.prompt(0x4000);
+  f.prompt(BUTTON.cross);
   f.prompt();
   assert.deepEqual(f.drawn, [], "nothing left: the game's prompt alone");
 });

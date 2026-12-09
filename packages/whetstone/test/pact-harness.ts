@@ -1,8 +1,7 @@
 /** The pact's blob run on the test CPU with a quest round it: pact.test.ts's, and the editor's simulator's. */
 import assert from "node:assert/strict";
 import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { linkBlob } from "../src/blob/link.js";
-import { FIRST_CALL_SITE, HOOK, assembleHooks } from "../src/patches/game-hooks.js";
+import { FIRST_CALL_SITE, HOOK } from "../src/patches/game-hooks.js";
 import {
   encodeCapturable,
   encodeDrops,
@@ -18,19 +17,16 @@ import {
 } from "../src/patches/pact.js";
 import { PAUSE_AT, UNPAUSE_AT, type PauseSites } from "../src/patches/photo.js";
 import { encodePartBreaks, type PartBreak } from "../src/game/part-breaks.js";
-import { Cpu } from "./mips-cpu.js";
+import { BLOB, HOOKS, HUD, HUNTER, QUEST, SAVE, bootBlob } from "./game.js";
 
-export const BLOB = 0x09d65500;
-export const HOOKS = 0x08901d38;
+export { BLOB, HOOKS, HUD, HUNTER, QUEST, SAVE };
+
 export const HUD_UPDATE = 0x0883f270;
 export const GAUGES = 0x088405e4;
 export const CTRL_READ = 0x0890e120;
 export const REWARD_ROLL = 0x0886f894;
 export const CTRL = 0x09fffe00;
-export const HUD = 0x09a04ba0;
-export const QUEST = HUD + 0x1220;
 export const HEADER = 0x08a5c440;
-export const HUNTER = 0x090b3440;
 export const MANAGER = 0x09c10f20;
 /** The global holding the unit manager, its slot 1 (+0x10) the Comrade's unit, and a test unit. */
 export const UNITS = 0x08a70100;
@@ -46,7 +42,6 @@ export const CAMP = 21;
 export const PAD = 0x08b206dc;
 export const TABLES = HEADER + 0x780;
 export const PRINTER = 0x099712c0;
-export const SAVE = 0x09999c60;
 export const REWARD_BOX = SAVE + 0x390;
 export const EQUIPMENT_BOX = SAVE + 0x548;
 export const POUCH = SAVE + 0x43c8;
@@ -197,47 +192,48 @@ export function quest(
   /** The items only a training quest's jackpot pays (`rf_pact_tokens`). */
   tokens: number[] = [],
 ) {
-  const blob = linkBlob([...runtime(), ...objects], BLOB, externs, Infinity, {
-    rf_pact_pool: encodePactPool(pool),
-    rf_pact_materials: encodePieceMaterials(pool),
-    rf_pact_areas: encodeMapAreas(),
-    rf_pact_breaks: encodePartBreaks(partBreakList),
-    rf_pact_capturable: encodeCapturable(capturable),
-    rf_pact_tokens: encodeTokens(tokens),
-    rf_pact_levels: levels,
-    rf_pact_drops: drops,
-    rf_pact_level_fn: encodeOptionalFn(levelFn),
-    rf_pact_free_slot_fn: encodeOptionalFn(freeSlotFn),
-    rf_pact_units: encodeOptionalFn(UNITS),
-    rf_pact_despawn: encodeOptionalFn(despawnFound ? DESPAWN : null),
-    rf_pact_rapid_fire: encodeOptionalFn(rapidFound ? RAPID_FIRE : null),
-    rf_pact_skill_list: encodeOptionalFn(skillsFound ? SKILL_LIST : null),
-    rf_pact_cleared_fn: encodeOptionalFn(cleared ? CLEARED_FN : null),
-    rf_pact_pause_fns: encodePause(pause ? PAUSE_SITES : null),
-    rf_pact_online_state: encodeOnlineState({ net: 0x08a631a0, online: 0x100 }),
+  const {
+    cpu,
+    blob,
+    hooks: assembled,
+  } = bootBlob({
+    objects,
+    externs,
+    hooks: {
+      originals: [
+        { hook: HOOK.questFrame, target: HUD_UPDATE },
+        { hook: HOOK.hud, target: GAUGES },
+        { hook: HOOK.pad, target: CTRL_READ },
+        { hook: HOOK.rewards, target: REWARD_ROLL },
+      ],
+      menus: [MENU_SITES],
+    },
+    stubs: [MENU_SITES.label.target, MENU_SITES.select.target, MENU_SITES.run.target],
+    names: { HUD_UPDATE, GAUGES, CTRL_READ, REWARD_ROLL, LEVEL_FN, FREE_SLOT_FN, BOX_SLOTS_FN },
+    data: {
+      rf_pact_pool: encodePactPool(pool),
+      rf_pact_materials: encodePieceMaterials(pool),
+      rf_pact_areas: encodeMapAreas(),
+      rf_pact_breaks: encodePartBreaks(partBreakList),
+      rf_pact_capturable: encodeCapturable(capturable),
+      rf_pact_tokens: encodeTokens(tokens),
+      rf_pact_levels: levels,
+      rf_pact_drops: drops,
+      rf_pact_level_fn: encodeOptionalFn(levelFn),
+      rf_pact_free_slot_fn: encodeOptionalFn(freeSlotFn),
+      rf_pact_units: encodeOptionalFn(UNITS),
+      rf_pact_despawn: encodeOptionalFn(despawnFound ? DESPAWN : null),
+      rf_pact_rapid_fire: encodeOptionalFn(rapidFound ? RAPID_FIRE : null),
+      rf_pact_skill_list: encodeOptionalFn(skillsFound ? SKILL_LIST : null),
+      rf_pact_cleared_fn: encodeOptionalFn(cleared ? CLEARED_FN : null),
+      rf_pact_pause_fns: encodePause(pause ? PAUSE_SITES : null),
+      rf_pact_online_state: encodeOnlineState({ net: 0x08a631a0, online: 0x100 }),
+    },
   });
-  const cpu = new Cpu();
+  const hooks = assembled!;
   cpu.logCalls = false; // thousands of frames a test, and nothing reads them
-  cpu.write(BLOB, blob.image);
   cpu.setU32(0x08a631a0, 0x09100000);
   cpu.setU32(0x09100100, 0);
-  const hooks = assembleHooks(
-    HOOKS,
-    BLOB,
-    [
-      { hook: HOOK.questFrame, target: HUD_UPDATE },
-      { hook: HOOK.hud, target: GAUGES },
-      { hook: HOOK.pad, target: CTRL_READ },
-      { hook: HOOK.rewards, target: REWARD_ROLL },
-    ],
-    undefined,
-    undefined,
-    [MENU_SITES],
-  );
-  cpu.load(HOOKS, hooks.code);
-  cpu.native.set(MENU_SITES.label.target, () => 0);
-  cpu.native.set(MENU_SITES.select.target, () => 0);
-  cpu.native.set(MENU_SITES.run.target, () => 0);
   // The game's own free-slot routine, over a box of `boxSlots`.
   cpu.load(FREE_SLOT_FN, FREE_SLOT_EU);
   cpu.native.set(BOX_SLOTS_FN, () => boxSlots);

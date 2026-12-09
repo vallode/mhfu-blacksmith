@@ -1,15 +1,12 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
-import { PERKS_OFF } from "./perks-externs.js";
 import { FIRST_CALL_SITE } from "../src/patches/game-hooks.js";
 import { perksObjects } from "../src/patches/perks.js";
-import { Cpu } from "./mips-cpu.js";
+import { SAVE, bootBlob } from "./game.js";
+import { PERKS_OFF } from "./perks-externs.js";
+import { saved } from "./save-data.js";
 
-const BLOB = 0x09d65500;
-const SAVE = 0x09999c60;
 const HUNTER = 0x09d30000;
 const MENU = 0x09d10000;
 const TABLE = 0x09c00000;
@@ -22,10 +19,10 @@ const GATHER_SITE = FIRST_CALL_SITE + 0x3000;
 /** The pouch's offset in the save (EU and FUC), from pouch_slot's own constants. */
 const POUCH = 0x6aea6;
 /** `struct rf_save_data`'s kit counters (`blob/rf.h`), from its start. */
-const GATE_PICKS = SAVE + 0x666e0 + 0x7f6;
-const GATE_NETS = SAVE + 0x666e0 + 0x7f8;
-const GATE_GATHERED = SAVE + 0x666e0 + 0x7fa;
-const PERKS = SAVE + 0x666e0 + 0x7c4;
+const GATE_PICKS = saved("gate_picks");
+const GATE_NETS = saved("gate_nets");
+const GATE_GATHERED = saved("gate_gathered");
+const PERKS = saved("perks");
 
 const NAMES = [
   ...readFileSync(new URL("../blob/perks-chart.h", import.meta.url), "utf8").matchAll(
@@ -60,19 +57,18 @@ const EXTERNS = {
 };
 
 function game(extra: Record<string, number> = {}) {
-  const blob = linkBlob([...decodeObjects(RUNTIME_OBJECTS), ...perksObjects()], BLOB, {
-    ...EXTERNS,
-    ...extra,
+  const g = bootBlob({
+    objects: perksObjects(),
+    externs: { ...EXTERNS, ...extra },
   });
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
+  const { cpu } = g;
   for (let k = 0; k < 25; k++) cpu.setU16(SAVE + POUCH + k * 4, 0);
   let rngCalls = 0;
   cpu.native.set(RNG, () => {
     rngCalls++;
     return 0;
   });
-  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  g.init();
   const own = (name: string, on = true) => {
     const k = at(name);
     const word = cpu.u32(PERKS + (k >> 5) * 4);
@@ -89,7 +85,7 @@ function game(extra: Record<string, number> = {}) {
     cpu.setU32(MENU + 28, gameCall);
     cpu.setU32(MENU + 32, 0);
     cpu.setU32(MENU + 36, 0xdead);
-    cpu.call(blob.symbols.get("rf_hook8")!, [MENU]);
+    g.hook(8, MENU);
     return { handled: cpu.u32(MENU + 32), result: cpu.u32(MENU + 36) };
   };
   return { cpu, own, call, rngCalls: () => rngCalls };

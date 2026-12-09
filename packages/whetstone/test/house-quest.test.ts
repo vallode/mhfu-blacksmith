@@ -10,9 +10,9 @@ import {
   patchHouseQuest,
 } from "../src/patches/house-quest.js";
 import { hi16, jalTo } from "../src/patches/mips.js";
+import { GAME_TASK as LOBBY, HUNTER } from "./game.js";
 import { Cpu } from "./mips-cpu.js";
 
-const LOBBY = 0x09a5f200;
 const DOOR = LOBBY + 0x400; // lbu $v1, 2($s2); andi 1; beql -> NON_ONLINE+4; lw $a0, 0x484($s1)
 const NON_ONLINE = LOBBY + 0x440; // lw $a0, 0x484($s1); andi 0x8000; beql -> TRI; andi 0x1000
 const CHECK = NON_ONLINE + 0x10;
@@ -28,7 +28,6 @@ const SHOW_TOAST = 0x09a7b100;
 const START_WARP = 0x09a7b7f0;
 
 const TOWN = 0x09b30000;
-const HUNTER = 0x090b3440;
 const POINT = 0x09d634d8;
 const DEST = 0x09b03f78;
 const STACK = 0x09fff000;

@@ -1,17 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
-import { HOOK, assembleHooks } from "../src/patches/game-hooks.js";
+import { HOOK } from "../src/patches/game-hooks.js";
 import { improvePipsObjects } from "../src/patches/improve-pips.js";
-import { Cpu } from "./mips-cpu.js";
+import { HUD, SAVE, bootBlob } from "./game.js";
 
-const BLOB = 0x09d65500;
-const HOOKS = 0x08901d38;
-const SAVE = 0x09999c60;
 const PAD_READ = 0x0890e120;
 const CTRL = 0x09fff000;
-const HUD = 0x09a04ba0;
 /** EU's addresses. */
 const EXTERNS = {
   rf_pip_grid: 0x09aec6a0,
@@ -37,23 +31,16 @@ const GRID_RESULT = 0x77;
 
 /** The picker: the grid's call through hook 8, the game's checks and a box. */
 function picker() {
-  const blob = linkBlob(
-    [...decodeObjects(RUNTIME_OBJECTS), ...improvePipsObjects()],
-    BLOB,
-    EXTERNS,
-  );
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
-  const hooks = assembleHooks(
-    HOOKS,
-    BLOB,
-    [{ hook: HOOK.pad, target: PAD_READ }],
-    undefined,
-    undefined,
-    [],
-    [{ call: 0x09a8079c + 0x14, target: EXTERNS.rf_pip_grid }],
-  );
-  cpu.load(HOOKS, hooks.code);
+  const g = bootBlob({
+    objects: improvePipsObjects(),
+    externs: EXTERNS,
+    hooks: {
+      originals: [{ hook: HOOK.pad, target: PAD_READ }],
+      calls: [{ call: 0x09a8079c + 0x14, target: EXTERNS.rf_pip_grid }],
+    },
+  });
+  const { cpu } = g;
+  const hooks = g.hooks!;
   const reg = (k: number) => cpu.reg[k]! >>> 0;
   cpu.native.set(PAD_READ, () => 1);
 
@@ -115,7 +102,7 @@ function picker() {
     cpu.setU8(BOX + k * 12 + 1, type);
     cpu.setU16(BOX + k * 12 + 2, id);
   };
-  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  g.init(0, SAVE);
 
   /** The picker's draw of the grid: the cells its pips are on. */
   const draw = (cursor = 0, flags = IMPROVE) => {

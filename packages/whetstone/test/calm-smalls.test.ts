@@ -2,8 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseOvl } from "mhfu-extract/src/container/ovl.js";
 import { GAME_TASK_JP, MONSTER_CHUNK_SIZE } from "mhfu-extract/src/monsters/hitzones.js";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
 import {
   CHOOSE_START,
   ROLL_AT,
@@ -29,9 +27,8 @@ import { loadGame, type GameData } from "../src/game/load.js";
 import { applyMods } from "../src/mods.js";
 import { defaultWhetstoneSettings } from "../src/settings.js";
 import { TASK_LOAD, buildFixtureDisc, buildGameTask, patchInMemory } from "./fixtures.js";
-import { Cpu } from "./mips-cpu.js";
+import { bootBlob } from "./game.js";
 
-const BLOB = 0x09d65500;
 const ARG = 0x09900000;
 const HUD = 0x09910000;
 const HUNTER = 0x09920000;
@@ -63,11 +60,9 @@ function quest({ aggression = true, liver = true } = {}) {
   const externs: Record<string, number> = { ...EXTERNS };
   if (!aggression) delete externs.rf_calm_choose;
   if (liver) externs.rf_calm_cephalos = 1;
-  const objects = [...decodeObjects(RUNTIME_OBJECTS), ...calmSmallsObjects()];
   const data: Record<string, Buffer> = aggression ? { rf_calm_choices: table } : {};
-  const blob = linkBlob(objects, BLOB, externs, Infinity, data);
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
+  const g = bootBlob({ objects: calmSmallsObjects(), externs, data });
+  const { cpu } = g;
   cpu.write(EXTERNS.rf_game_task + 0x20, Buffer.from("game_task\0"));
   cpu.setU32(EXTERNS.rf_monsters, MANAGER);
   cpu.setU8(EXTERNS.rf_em_chunks + CEPHADROME * MONSTER_CHUNK_SIZE + 0x14f, 1);
@@ -88,7 +83,7 @@ function quest({ aggression = true, liver = true } = {}) {
     seen.push(WEIGHTS.map((at) => cpu.u8(EXTERNS.rf_game_task + at)));
     return 0x1234;
   });
-  cpu.call(blob.symbols.get("rf_init")!, [0, 0x09999c60, BLOB]);
+  g.init();
 
   /** The AI's call for `monster`'s choice: whether the blob made it, and with what. */
   const choose = ({
@@ -105,7 +100,7 @@ function quest({ aggression = true, liver = true } = {}) {
     cpu.setU32(ARG + 32, 0);
     cpu.setU32(ARG + 36, 0);
     seen.length = 0;
-    cpu.call(blob.symbols.get("rf_hook8")!, [ARG]);
+    g.hook(8, ARG);
     const handled = cpu.u32(ARG + 32) === 1;
     if (handled) assert.equal(cpu.u32(ARG + 36), 0x1234, "the game's answer is passed on");
     assert.deepEqual(
@@ -118,7 +113,7 @@ function quest({ aggression = true, liver = true } = {}) {
   const sets = EXTERNS.rf_em_chunks + CEPHALOS * MONSTER_CHUNK_SIZE + 0xa0;
   const f32 = (at: number) => cpu.bytes(at, 4).readFloatLE(0);
   const frame = () => {
-    cpu.call(blob.symbols.get("rf_hook0")!, [HUD]);
+    g.hook(0, HUD);
     return [0, 1].map((s) => [0, 1, 2, 3].map((k) => f32(sets + s * 0x20 + k * 4)));
   };
   return { cpu, choose, frame };

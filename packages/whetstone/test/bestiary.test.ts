@@ -2,8 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MONSTER_OVERLAY } from "mhfu-extract/src/overlay/monsters.js";
 import { BESTIARY_ART, BESTIARY_ART_SIZE, BESTIARY_FAMILIES } from "../src/bestiary-art.js";
-import { decodeObjects, linkBlob } from "../src/blob/link.js";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
 import {
   BESTIARY_BOOKS,
   DESCRIPTION_COLUMNS,
@@ -18,8 +16,8 @@ import {
   type Bestiary,
   wrap,
 } from "../src/patches/bestiary.js";
-import { FIRST_CALL_SITE, assembleHooks } from "../src/patches/game-hooks.js";
-import { Cpu } from "./mips-cpu.js";
+import { FIRST_CALL_SITE } from "../src/patches/game-hooks.js";
+import { BUTTON, HUD, SAVE, bootBlob } from "./game.js";
 import {
   BESTIARY_LIST,
   FIXTURE_TOLERANCES,
@@ -170,10 +168,7 @@ test("a disc whose Monster List code doesn't match gets no Bestiary, and says wh
   assert.equal(typeof broken(BESTIARY_LIST.referenceDraw + 0xa0, 0), "string");
 });
 
-const BLOB = 0x09d65500;
-const HOOKS = 0x08901d38;
-const SAVE = 0x09999c60;
-const MENU_OBJECT = 0x09a04ba0;
+const MENU_OBJECT = HUD;
 const PRINTER = 0x08b10000;
 const EXTERNS = {
   rf_bestiary_site: FIRST_CALL_SITE,
@@ -181,7 +176,7 @@ const EXTERNS = {
   rf_printer: 0x08a631a8,
   rf_print: 0x088920a8,
 };
-const B = { up: 0x10, right: 0x20, down: 0x40, left: 0x80, l: 0x100, r: 0x200, triangle: 0x1000 };
+const B = BUTTON;
 
 /** The Info items, Lynian Info to Fatalis Info: the save's item flags say which are bought. */
 const ALL_INFO = Array.from({ length: 29 }, (_, i) => 831 + i);
@@ -204,20 +199,14 @@ function book(
       bestiary.data[at + 118] = 1;
     }
   }
-  const blob = linkBlob(
-    [...decodeObjects(RUNTIME_OBJECTS), ...bestiaryObjects()],
-    BLOB,
-    { ...EXTERNS, ...externs },
-    Infinity,
-    {
-      rf_bestiary: bestiary.data,
-    },
-  );
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
-  const hooks = assembleHooks(HOOKS, BLOB, [], undefined, undefined, [], bestiary.calls);
-  cpu.load(HOOKS, hooks.code);
-  const arg = (k: number) => cpu.reg[4 + k]! >>> 0;
+  const g = bootBlob({
+    objects: bestiaryObjects(),
+    externs: { ...EXTERNS, ...externs },
+    data: { rf_bestiary: bestiary.data },
+    hooks: { calls: bestiary.calls },
+  });
+  const { cpu, arg } = g;
+  const hooks = g.hooks!;
   cpu.setU32(EXTERNS.rf_printer, PRINTER);
   cpu.setU8(MENU_OBJECT + 0x534, 10);
   cpu.setU8(PRINTER + 0x12f, 3);
@@ -268,7 +257,7 @@ function book(
     const at = SAVE + ITEM_FLAGS + (item >> 5) * 4;
     cpu.setU32(at, (cpu.u32(at) | (1 << (item & 31))) >>> 0);
   }
-  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  g.init(0, SAVE);
   return {
     /** A frame of the list open: its run with `buttons`, then its draw. */
     frame(buttons = 0) {

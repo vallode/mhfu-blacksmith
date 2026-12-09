@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { LoadedOverlay } from "../src/game/load.js";
 import { prepareHallMeals } from "../src/patches/hall-meals.js";
 import { hi16, jalTo } from "../src/patches/mips.js";
+import { GAME_TASK, VADDR, elfWith, overlayOf } from "./game.js";
 
-const EBOOT = 0x08804000;
-const LOBBY = 0x09a5f200;
+const EBOOT = VADDR;
+const LOBBY = GAME_TASK;
 const SUB = 0x09c19000;
 const KITCHEN = 0x09cfb898;
 const SAVE = 0x089cc438;
@@ -166,20 +166,10 @@ function fixture() {
 
 /** The EBOOT as an ELF with one code segment, and the overlays as the finder reads them. */
 function args(f: ReturnType<typeof fixture>) {
-  const header = Buffer.alloc(0x100);
-  header.writeUInt32LE(0x464c457f, 0);
-  header.writeUInt32LE(0x34, 0x1c);
-  header.writeUInt16LE(1, 0x2c);
-  header.writeUInt32LE(1, 0x34);
-  header.writeUInt32LE(0x100, 0x38);
-  header.writeUInt32LE(EBOOT, 0x3c);
-  header.writeUInt32LE(f.eboot.buf.length, 0x44);
-  const overlay = (buf: Buffer, loadBase: number, index: number) =>
-    ({ index, ovl: { reader: { buf }, loadBase } }) as unknown as LoadedOverlay;
   return [
-    Buffer.concat([header, f.eboot.buf]),
-    overlay(f.lobby.buf, LOBBY, 9),
-    overlay(f.sub.buf, SUB, 7),
+    elfWith([[EBOOT, f.eboot.buf]], { size: f.eboot.buf.length }),
+    overlayOf(f.lobby.buf, LOBBY, 9),
+    overlayOf(f.sub.buf, SUB, 7),
   ] as const;
 }
 

@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseOvl } from "mhfu-extract/src/container/ovl.js";
-import { linkBlob } from "../src/blob/link.js";
-import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
 import { Edits } from "../src/edits.js";
 import { loadGame, type GameData, type LoadedOverlay } from "../src/game/load.js";
 import { applyMods } from "../src/mods.js";
@@ -38,12 +36,11 @@ import { findQuestEndExterns, questEndObjects, STEPS } from "../src/patches/ques
 import { HELP_DRAW_SIGNATURE, REWARD_UPDATE_SIGNATURE } from "../src/patches/send-all.js";
 import { defaultWhetstoneSettings } from "../src/settings.js";
 import { buildFixtureDisc, patchInMemory } from "./fixtures.js";
-import { Cpu } from "./mips-cpu.js";
+import { BUTTON, HUD, QUEST, SAVE, VADDR, bootBlob } from "./game.js";
 import { syntheticGame } from "./synthetic-game.js";
 
 // --- Finding the game's code ---
 
-const VADDR = 0x08804000;
 const CODE = 0x100;
 const SIZE = 0x10000;
 /** Where the game's code goes, clear of `syntheticGame`'s own 0x1000 bytes. */
@@ -254,10 +251,7 @@ test("the quest end goes on every disc whose code matches, and the log says when
 
 // --- The blob ---
 
-const BLOB = 0x09d65500;
-const SAVE = 0x09999c60;
 const PAUSE = SAVE + 0x6af1a;
-const HUD = 0x09a04ba0;
 /** The START menu: open, its state (0 the list, 1 an entry running) and cursor; the help bar's flags and message. */
 const MENU_OPEN = HUD + 0x52d;
 const MENU_STATE = HUD + 0x57c;
@@ -267,7 +261,6 @@ const HELP_MESSAGE = HUD + 0x5fc;
 /** Bit 1 hides the gauges. */
 const HUD_FLAGS = HUD + 0x1194;
 /** The quest, in the HUD object: its state, step, flags and countdown. */
-const QUEST = HUD + 0x1220;
 const STEP = QUEST + 1;
 const FLAGS = QUEST + 0x28;
 const COUNTDOWN = QUEST + 0x710;
@@ -289,35 +282,29 @@ const SELECT_CALL = 1;
 const RUN_CALL = 2;
 const DRAW_CALL = 3;
 const ABANDON = 10;
-const CROSS = 0x4000;
-const CIRCLE = 0x2000;
-const START = 8;
-const LEFT = 0x80;
-const RIGHT = 0x20;
+const { cross: CROSS, circle: CIRCLE, start: START, left: LEFT, right: RIGHT } = BUTTON;
 
 /**
  * The blob, and a frame of the game: the HUD, then the quest's state 1 as the game runs it.
  * `hud.on` is whether the HUD is drawn: the game skips its hook when it isn't.
  */
-function game(flags = HUNT, confirm = CROSS) {
+function game(flags = HUNT, confirm: number = CROSS) {
   const back = CROSS + CIRCLE - confirm;
-  const runtime = RUNTIME_OBJECTS.map((o) => ({
-    name: o.name,
-    data: Buffer.from(o.base64, "base64"),
-  }));
-  const blob = linkBlob([...runtime, ...questEndObjects()], BLOB, {
-    rf_window: WINDOW,
-    rf_print: PRINT,
-    rf_printer: PRINTER_GLOBAL,
-    rf_help_rect: HELP_RECT,
-    rf_abandon_id: ABANDON_ID,
-    rf_menu_confirm: confirm,
-    rf_menu_back: back,
-    rf_sound: SOUND,
-    rf_sound_object: SOUND_OBJECT,
+  const g = bootBlob({
+    objects: questEndObjects(),
+    externs: {
+      rf_window: WINDOW,
+      rf_print: PRINT,
+      rf_printer: PRINTER_GLOBAL,
+      rf_help_rect: HELP_RECT,
+      rf_abandon_id: ABANDON_ID,
+      rf_menu_confirm: confirm,
+      rf_menu_back: back,
+      rf_sound: SOUND,
+      rf_sound_object: SOUND_OBJECT,
+    },
   });
-  const cpu = new Cpu();
-  cpu.write(BLOB, blob.image);
+  const { cpu } = g;
   cpu.setU32(PRINTER_GLOBAL, PRINTER);
   cpu.setU32(FLAGS, flags);
   const texts: string[] = [];
@@ -340,8 +327,8 @@ function game(flags = HUNT, confirm = CROSS) {
     drawn.push({ state: c.u8(MENU_STATE), message: c.u16(HELP_MESSAGE) });
     return 0;
   });
-  const hook = (n: number, arg: number) => cpu.call(blob.symbols.get(`rf_hook${n}`)!, [arg]);
-  cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
+  const hook = (n: number, arg: number) => g.hook(n, arg);
+  g.init();
   /** A call of the START menu's hook: its result, or null when it's left to the game. */
   const menuCall = (site: number, ...args: number[]) => {
     [0, 1, 2, 3].forEach((k) => cpu.setU32(CALL + k * 4, args[k] ?? 0));
