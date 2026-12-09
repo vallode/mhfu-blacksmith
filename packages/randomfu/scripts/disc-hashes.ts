@@ -6,7 +6,8 @@
  *
  * A disc that leaves out something it shouldn't also has its log's lines on it
  * in `dropped`: anything on a disc with Whetstone's defaults, and on any disc
- * whatever didn't fit in the blob's room or the cave.
+ * whatever didn't fit in the blob's room or the cave, or changed a word
+ * FUComplete's loader rewrites.
  *
  * `--fit` makes only the discs with the defaults and with everything on.
  *
@@ -38,6 +39,8 @@ const LEFT_OUT =
   /(isn't|aren't) (in(:| this image| on this image)|shown:|shortened:|quicker:|marked:|counted:)|cue doesn't show|^\s*Left out: |The quest card keeps /;
 /** The code loader's reasons when something is too big for it. */
 const NO_ROOM = /the blob is \d+ bytes, and \d+ are free|the loader needs \d+ cave words/;
+/** A FUComplete disc's words that its loader rewrites as the code loads (whetstone's fucomplete.ts). */
+const FUC_CLASH = /FUComplete rewrites words this disc changed/;
 /** The cases `--fit` makes: the defaults, and the fullest discs. */
 const FIT = /^(whetstone: (defaults$|everything on,)|randomfu: everything on,)/;
 
@@ -197,7 +200,7 @@ for (const [name, run] of cases) {
   try {
     const { log, segments } = await run();
     const wrong = name === DEFAULTS ? LEFT_OUT : NO_ROOM;
-    const dropped = log.split("\n").filter((line) => wrong.test(line));
+    const dropped = log.split("\n").filter((line) => wrong.test(line) || FUC_CLASH.test(line));
     out[name] = {
       disc: hashImage(segments!),
       log: createHash("sha256").update(log).digest("hex"),

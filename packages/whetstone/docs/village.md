@@ -99,9 +99,11 @@ meal already paid for still takes hold, and the name plates come back.
 `hall.equipment`: the Gathering Hall's Item Box opens as the house's does,
 with Change Equipment, so weapon and armor can be changed in the hall. The
 rest comes with it: the camera turns to the hunter, the window beside the
-list, and START hiding the menu. The farm's Item Box stays as it is. The
-hall is offline on every Whetstone disc ([No online play](boot.md#no-online-play)), so no other
-hunter sees the change. It's a change to `lobby_task`, with no blob code.
+list, and START hiding the menu. The farm's Item Box stays as it is. With
+Whetstone's [online play](multiplayer.md#online-play) the hall can be
+online, and it works there too: unlike FUComplete's own hall box, it doesn't
+check. It's blob code (`blob/hall-equipment.c`) on one
+call in `lobby_task`.
 
 What it found (`lobby_task.ovl`, EU, US, JP and FUC, the same code at other
 addresses; `src/patches/hall-equipment.ts` has the details):
@@ -119,12 +121,26 @@ addresses; `src/patches/hall-equipment.ts` has the details):
 - The hunter's stage is its u16 `+0x29A`: 0x55 the Gathering Hall, 0x2E
   Pokke Farm (see [Harvest all](items.md#harvest-all)).
 
-The patch rewrites the type 7 case: `farm` is whether the hunter's stage
-isn't the hall's (`lhu`, `addiu -0x55`, `sltu`), and the case branches into
-the house case's tail with the state 0x19. Seen in PPSSPP on the EU disc,
-from a savestate in the hall: the box opened as the house's, Change
-Equipment swapped the weapon (the save and the hunter object both took the
-new one) and the menu closed back to the hall.
+Hook 8 takes the type 7 case's `init` call: in the hall (the local hunter's
+stage, from the interaction prompt's `hunter(*players, save[0x28])`) the
+blob makes it with `farm` 0; elsewhere it's the game's call. The case keeps
+the game's words, and the state 0x19. Seen in PPSSPP on the EU disc, from a
+savestate in the hall, with the first version (the same `farm` and state):
+the box opened as the house's, Change Equipment swapped the weapon (the save
+and the hunter object both took the new one) and the menu closed back to the
+hall.
+
+That first version rewrote the case's words on the disc. FUComplete's
+loader writes its own jumps over those words each time `lobby_task` loads,
+when its "Full chest guildhall (offline)" is on (FUComplete/Patch,
+`modloader/fileops.asm` and `mods/guildhall.asm`): `j` to its check over the
+case's first word, which it moves into the delay slot, the fourth word
+cleared, and `j` to its state over the fifth, the sixth cleared. Its check
+sets `farm` and jumps back to the `init` call, and its state jumps on to the
+seventh word. Over the rewritten case those jumps skipped `init`, so the town
+ran the box's menu without it and the game jumped to 0 (the farm's and the
+hall's boxes, on a FUComplete disc with that option). With the hook, either
+way the box opens, and in the hall both pass `farm` 0.
 
 ## Hall smithy
 
