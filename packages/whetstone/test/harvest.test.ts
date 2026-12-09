@@ -680,3 +680,33 @@ test("fertiliser put on an empty plot isn't spent again when it's replanted", ()
   assert.deepEqual(f.levels(), [2, 0, 0]);
   assert.deepEqual(f.left(DUNG), [1]);
 });
+
+test("△ also casts the Casting Machine once with a Net from the box", () => {
+  const f = farm();
+  f.levels(0, 0, 0, 0, 0);
+  f.box.set(76, 3);
+  assert.equal(f.prompt(), f.text);
+  assert.equal(f.drawn.length, 3, "a Net in the box is enough for the second line");
+  const fish = new Set([229, 230, 231, 232, 233, 234, 235, 236, 239, 240, 243, 244, 245, 470, 476]);
+  for (let casts = 1; casts <= 3; casts++) {
+    f.prompt(TRIANGLE);
+    f.prompt(0x4000);
+    assert.equal(f.box.get(76) ?? 0, 3 - casts, "one Net a cast");
+    const caught = [...f.box].filter(([item]) => item !== 76);
+    assert.ok(caught.length >= 1 && caught.every(([item]) => fish.has(item)));
+    assert.ok(f.seen.length >= casts, "the catch is marked seen");
+  }
+  const total = [...f.box].filter(([item]) => item !== 76).reduce((n, [, c]) => n + c, 0);
+  assert.ok(total >= 3 && total <= 12, `${total} fish in 3 casts of 1-2 draws of 1-3`);
+  f.prompt(TRIANGLE);
+  assert.equal(f.box.has(76), false);
+  assert.deepEqual(f.drawn, [], "no Net, nothing else on the farm: no second line");
+});
+
+test("no cast when the box can't take the catch, and the Net stays", () => {
+  const f = farm(0);
+  f.levels(0, 0, 0, 0, 0);
+  f.box.set(76, 1);
+  f.prompt(TRIANGLE);
+  assert.equal(f.box.get(76), 1);
+});
