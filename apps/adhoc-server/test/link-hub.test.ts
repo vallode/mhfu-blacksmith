@@ -275,3 +275,27 @@ test("two control logins on one MAC proving the same hunter hear no warning", ()
   assert.equal(ctlA.take().length, 0);
   assert.equal(ctlB.take().length, 0);
 });
+
+/** Whether the control bytes a player got announce the beacon as a peer: a CONNECT with its MAC. */
+function beaconAnnounced(ctl: FakeLink): boolean {
+  const bytes = Buffer.from(ctl.take());
+  const at = bytes.indexOf(Buffer.from(BEACON_BSSID));
+  return at >= 129 && bytes[at - 129] === OPCODE_CONNECT;
+}
+
+test("a Whetstone player joining the village group is told of the beacon, for its link packets", () => {
+  const { linker } = makeLinker();
+  const announced = (options: { linker?: Linker }, group: string, product: string) => {
+    const hub = new Hub({ flushMs: 0, ...options });
+    const ctl = new FakeLink();
+    hub.open("ctl", ctl);
+    hub.data(ctl, login(mac(1), "P1", product));
+    hub.data(ctl, connect(group));
+    return beaconAnnounced(ctl);
+  };
+  assert.equal(announced({ linker }, "POKKE", "WHST00001"), true);
+  // Not to another group (a Gathering Hall's), another game, or without linking.
+  assert.equal(announced({ linker }, "HALL01", "WHST00001"), false);
+  assert.equal(announced({ linker }, "POKKE", "ULES01213"), false);
+  assert.equal(announced({}, "POKKE", "WHST00001"), false);
+});
