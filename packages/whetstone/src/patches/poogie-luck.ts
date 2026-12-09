@@ -36,6 +36,7 @@
 import { decodeObjects } from "../blob/link.js";
 import { POOGIE_OBJECTS } from "../blob/poogie-object.js";
 import type { Edits } from "../edits.js";
+import type { LoaderFeature } from "../mods.js";
 import type { Report } from "../report.js";
 import type { PickSite } from "./game-hooks.js";
 import {
@@ -371,3 +372,31 @@ export function preparePoogieLuck(
     },
   };
 }
+
+/**
+ * Poogie's luck (`poogie.enabled`, on unless a randomizer turns it off), on
+ * the picker (hook 5): it needs only the pad hook, so it doesn't wait on the
+ * HUD and reward code matching.
+ */
+export const poogieLuck: LoaderFeature = {
+  title: TITLE,
+  on: (settings) => settings["poogie.enabled"] ?? true,
+  prepare({ game, edits, settings, hookSites, options }) {
+    const luck =
+      typeof hookSites === "string"
+        ? hookSites
+        : preparePoogieLuck(game.eboot, edits, {
+            guaranteed: options.poogieTest,
+            perks: settings["guild.perks"],
+            bonded: options.poogieBonded,
+            lobby: { buf: game.lobbyTask.ovl.reader.buf, base: game.lobbyTask.ovl.loadBase },
+          });
+    if (typeof luck === "string") return luck;
+    return {
+      objects: poogieObjects(),
+      externs: luck.externs,
+      pick: luck.pick,
+      finish: (applied) => luck.finish(applied),
+    };
+  },
+};

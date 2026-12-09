@@ -1000,6 +1000,8 @@ export const endlessHunt: LoaderFeature = {
     const quests = settings["quests.endless"];
     const found = prepareEndless(game, edits, sites, menus, endlessTest, quests);
     if (typeof found === "string") return found;
-    return { objects: endlessObjects(), ...found };
+    // The disc's choice + 1: an extern's address is never 0.
+    const externs = { ...found.externs, rf_endless_test: endlessTest ? 2 : 1 };
+    return { objects: endlessObjects(), ...found, externs };
   },
 };

@@ -40,15 +40,25 @@ the original is never written to. A dry run returns the log only.
 
 `src/mods.ts` (`applyMods`) runs every mod over loaded game data and links
 the code loader. It's deterministic: the same disc and settings give the
-same disc. A mod with blob code describes itself in its patch file as a
-`LoaderFeature` (`improvePips` in `src/patches/improve-pips.ts`), and
-`applyMods` goes through its lists of them, grouped by what goes in between:
-`MENU_FEATURES` hook the START menus' calls and go in and out with
-Whetstone's entry there, and `STANDALONE_FEATURES` (`monsterHp` in
-`src/patches/monster-hp.ts`) go in without it. The mods that depend on each
-other, or work without the loader, are still wired up there one by one. One
-the START menu's window switches (`inGame`: `hideHelmet` in
-`src/patches/helmet.ts`) goes in even when it's off. A Whetstone settings string is "WS" plus base64url JSON of the
+same disc. It runs in phases: the monster AI's data patches, the early data
+patches, the blob's features and the code loader they go in (prepared,
+installed, then reported on), the patches every disc gets, a randomizer's
+late patches, then the last data patches. A mod with blob code describes
+itself in its patch file as a `LoaderFeature` (`improvePips` in
+`src/patches/improve-pips.ts`), and `applyMods` goes through its lists of
+them, grouped by what goes in between: `MENU_FEATURES` hook the START menus'
+calls and go in and out with Whetstone's entry there,
+`STANDALONE_FEATURES` (`monsterHp` in `src/patches/monster-hp.ts`) go in
+without it, and `FIXED_FEATURES` (`khezuScent` in `src/patches/scent.ts`)
+go in only when they're on. One the START menu's window switches
+(`inGame`: `hideHelmet` in `src/patches/helmet.ts`) goes in even when it's
+off. A mod without blob code is a `StaticMod` in `EARLY_MODS`, `DISC_MODS`
+or `DATA_MODS`. Adding a mod means adding it to its list; the lists' order
+is the link and report order, and another order is another disc. The mods
+that need something of each other's (the camera, screen ratio and target
+camera; elites, Aggression's pauses and calm small monsters; online play;
+reward screen categories, the START menu entry and the Guild perks) are
+still wired up by hand in `prepareLoader`. A Whetstone settings string is "WS" plus base64url JSON of the
 version (`WHETSTONE_VERSION`, `src/version.ts`) and every option that
 isn't its default.
 

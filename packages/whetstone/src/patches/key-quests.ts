@@ -41,6 +41,7 @@
  */
 import { decodeObjects } from "../blob/link.js";
 import { KEY_QUESTS_OBJECTS } from "../blob/key-quests-object.js";
+import type { LoaderFeature } from "../mods.js";
 import type { Report } from "../report.js";
 import { codeSegment, findUnique, hiLo, jalsTo, jumpTarget, maskImmediates, word } from "./mips.js";
 
@@ -225,3 +226,23 @@ export const keyQuestsReport = (applied: boolean): Report => ({
   lines: [],
   summary: `${TITLE}: ${applied ? "marked on the quest cards" : "not applied (no code loader)"}`,
 });
+
+/** Key quests (`quests.keyLabel`), on the quest card's call (hook 6): it needs no more than the pad hook. */
+export const keyQuests: LoaderFeature = {
+  title: TITLE,
+  on: (settings) => settings["quests.keyLabel"],
+  prepare({ game, hookSites }) {
+    const { ovl } = game.lobbyTask;
+    const found =
+      typeof hookSites === "string"
+        ? hookSites
+        : findKeyQuestSites(ovl.reader.buf, ovl.loadBase, game.eboot);
+    if (typeof found === "string") return found;
+    return {
+      objects: keyQuestsObjects(),
+      externs: found.externs,
+      questCard: { call: found.call, card: found.card },
+      finish: (applied) => keyQuestsReport(applied),
+    };
+  },
+};

@@ -37,7 +37,8 @@ import { OVL_HEADER_SIZE, type OvlFile } from "mhfu-extract/src/container/ovl.js
 import { decodeObjects } from "../blob/link.js";
 import { SCENT_OBJECTS } from "../blob/scent-object.js";
 import type { LoadedOverlay } from "../game/load.js";
-import type { Report } from "../report.js";
+import type { LoaderFeature } from "../mods.js";
+import { notApplied, type Report } from "../report.js";
 import type { HookCall } from "./game-hooks.js";
 import { findUnique, hiLo, jalsTo, jumpTarget, maskWord } from "./mips.js";
 import { findMonsterExterns } from "./monster-hp.js";
@@ -140,3 +141,23 @@ export function scentReport(): Report {
     lines: [],
   };
 }
+
+/**
+ * Khezu's scent (`monsterAi.scent`) on the call in the monsters' update,
+ * which it shares with Dung Bombs (`dungBombs`).
+ */
+export const khezuScent: LoaderFeature = {
+  title: "Khezu hunts by scent",
+  on: (settings) => settings["monsterAi.scent"],
+  prepare({ game, sites }) {
+    const found = typeof sites === "string" ? sites : findScentSites(game.gameTask);
+    if (typeof found === "string") return found;
+    return {
+      objects: scentObjects(),
+      externs: found.externs,
+      calls: found.calls,
+      finish: (applied) =>
+        applied ? scentReport() : notApplied(khezuScent.title, "the code loader didn't go in"),
+    };
+  },
+};

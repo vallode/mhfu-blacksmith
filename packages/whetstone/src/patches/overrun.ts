@@ -275,6 +275,8 @@ export const overrun: LoaderFeature = {
     if (typeof sites === "string") return sites;
     const found = prepareOverrun(game, edits, sites, overrunTest);
     if (typeof found === "string") return found;
-    return { objects: overrunObjects(), ...found };
+    // The disc's choice + 1: an extern's address is never 0.
+    const externs = { ...found.externs, rf_overrun_test: overrunTest ? 2 : 1 };
+    return { objects: overrunObjects(), ...found, externs };
   },
 };

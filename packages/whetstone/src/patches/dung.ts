@@ -21,7 +21,9 @@
  */
 import { decodeObjects } from "../blob/link.js";
 import { DUNG_OBJECTS } from "../blob/dung-object.js";
-import type { Report } from "../report.js";
+import type { LoaderFeature } from "../mods.js";
+import { notApplied, type Report } from "../report.js";
+import { findScentSites } from "./scent.js";
 
 export const dungObjects = () => decodeObjects(DUNG_OBJECTS);
 
@@ -36,3 +38,20 @@ export function dungReport(): Report {
     lines: [],
   };
 }
+
+/** Dung Bombs drive monsters off (`monsterAi.dung`), on the call Khezu's scent takes. */
+export const dungBombs: LoaderFeature = {
+  title: "Dung Bombs drive monsters off",
+  on: (settings) => settings["monsterAi.dung"],
+  prepare({ game, sites }) {
+    const found = typeof sites === "string" ? sites : findScentSites(game.gameTask);
+    if (typeof found === "string") return found;
+    return {
+      objects: dungObjects(),
+      externs: found.externs,
+      calls: found.calls,
+      finish: (applied) =>
+        applied ? dungReport() : notApplied(dungBombs.title, "the code loader didn't go in"),
+    };
+  },
+};
