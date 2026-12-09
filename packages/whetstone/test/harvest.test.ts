@@ -394,6 +394,40 @@ test("△ sends every spot the farm has to the Item Box", () => {
   assert.deepEqual(f.drawn, []);
 });
 
+test("the farm's Dung, a single item at +0xAC with no level, is harvested too", () => {
+  const f = farm();
+  f.levels(0, 0, 0, 0, 0);
+  f.cpu.setU16(FARM + 0xac, DUNG);
+  f.cpu.setU16(FARM + 0xae, 0x3ff); // as in a real save
+  f.prompt();
+  assert.equal(f.drawn.length, 3, "Dung alone shows the second line");
+  f.prompt(TRIANGLE);
+  assert.deepEqual(Object.fromEntries(f.box), { [DUNG]: 1 });
+  assert.equal(f.cpu.u16(FARM + 0xac), 0);
+  assert.equal(f.cpu.u16(FARM + 0xae), 0x3ff, "the next word is left alone");
+
+  f.prompt(0x4000);
+  f.prompt();
+  assert.deepEqual(f.drawn, [], "nothing left: the game's prompt alone");
+});
+
+test("Dung that doesn't fit stays on the farm", () => {
+  const f = farm(0);
+  f.levels(0, 0, 0, 0, 0);
+  f.cpu.setU16(FARM + 0xac, DUNG);
+  f.prompt(TRIANGLE);
+  assert.equal(f.box.get(DUNG) ?? 0, 0);
+  assert.equal(f.cpu.u16(FARM + 0xac), DUNG);
+  assert.deepEqual(f.card, [
+    "window Harvested",
+    "Nothing fit in the Item Box.",
+    "~B01 :Close",
+    "~C02Item Box full, 1 left~C00",
+  ]);
+  f.prompt();
+  assert.equal(f.drawn.length, 3, "the Dung left keeps the second line");
+});
+
 test("what doesn't fit stays at the front of its spot", () => {
   const f = farm(3);
   f.levels(0, 0, 0, 0, 0);
