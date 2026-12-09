@@ -199,6 +199,8 @@ export interface MonsterBreak {
   flinches: number | null;
   /** Every listed part must reach the count (else any one). */
   all_parts?: boolean;
+  /** Other parts that must have flinched once as well (Khezu's head). */
+  also_flinched?: number[];
   /** Fraction of max HP the monster must be under. */
   below_hp?: number;
   /** Damage the part must have taken. */

@@ -188,6 +188,7 @@
         "parts":     { "type": "array", "items": { "type": "integer", "minimum": 0 }, "minItems": 1 },
         "flinches":  { "type": ["integer", "null"], "minimum": 1 },
         "all_parts": { "type": "boolean" },
+        "also_flinched": { "type": "array", "items": { "type": "integer", "minimum": 0 }, "minItems": 1 },
         "below_hp":  { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
         "damage":    { "enum": ["cut", "fire", "dragon"] }
       }

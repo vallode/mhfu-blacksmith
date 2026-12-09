@@ -84,7 +84,8 @@ const HITBOX_OPACITY = { shown: 0.35, highlighted: 0.6, dimmed: 0.08 };
 function capsuleMatches(capsule: HitboxCapsule, key: string, breaks: MonsterBreak[]): boolean {
   const index = breakIndex(key);
   if (index === null) return capsule.parts.includes(key);
-  return breaks[index]?.parts.includes(capsule.part) ?? false;
+  const b = breaks[index];
+  return !!b && (b.parts.includes(capsule.part) || !!b.also_flinched?.includes(capsule.part));
 }
 
 const NO_BREAKS: MonsterBreak[] = [];
@@ -242,6 +243,17 @@ export default function MonsterDetailClient({ category, slug }: Props) {
     );
   }, [hitboxes, monster?.hitzones, breaks]);
 
+  // Likewise for the parts a break needs flinched besides its own.
+  const alsoHitzones = useMemo<string[][]>(() => {
+    if (!hitboxes || !monster?.hitzones) return [];
+    const order = Object.keys(monster.hitzones);
+    return breaks.map((b) =>
+      order.filter((name) =>
+        hitboxes.some((c) => b.also_flinched?.includes(c.part) && c.parts.includes(name)),
+      ),
+    );
+  }, [hitboxes, monster?.hitzones, breaks]);
+
   // The nav and the list of monsters on the left come from the monsters
   // layout (MonsterShell), which stays mounted; this is only the detail panel.
   if (loading || !monster) {
@@ -360,6 +372,7 @@ export default function MonsterDetailClient({ category, slug }: Props) {
                   <MonsterBreaks
                     breaks={breaks}
                     hitzones={breakHitzones}
+                    alsoHitzones={alsoHitzones}
                     highlight={modelOpen ? hoveredPart : null}
                     onHover={modelOpen ? setHoveredPart : undefined}
                   />
