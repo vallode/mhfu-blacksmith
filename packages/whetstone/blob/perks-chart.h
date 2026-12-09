@@ -2,14 +2,14 @@
  * (scripts/editor; `pnpm --filter whetstone editor`); included by perks.c. */
 
 enum { CT_PICKS, CT_NETS, CT_NAKED, CT_CAPTURED, CT_KEYQUEST, CT_SURVEYS, CT_GATHERED, CT_HUNT_BULLDROME, CT_HUNT_CEPHADROME, CT_HUNT_DAIMYO_HERMITAUR, CT_HUNT_CONGALALA, CT_HUNT_YIAN_KUT_KU, CT_HUNT_GYPCEROS, CT_HUNT_KHEZU, CT_HUNT_PLESIOTH, CT_HUNT_BLANGONGA, CT_HUNT_RATHIAN, CT_HUNT_RATHALOS, CT_HUNT_BASARIOS, CT_HUNT_TIGREX, CT_HUNT_DIABLOS, CT_HUNT_GRAVIOS, CT_HUNT_KIRIN, CT_HUNT_TEOSTRA, CT_HUNT_CHAMELEOS, CT_HUNT_HYPNOCATRICE, CT_HUNT_RAJANG, CT_HUNT_NARGACUGA, CT_HUNT_KUSHALA_DAORA, CT_HUNT_AKANTOR, CT_HUNT_LAVASIOTH, CT_HUNT_UKANLOS, CT_AREA_FOREST, CT_AREA_DESERT, CT_AREA_SWAMP, CT_AREA_VOLCANO, CT_AREA_JUNGLE, CT_AREA_SNOWY, CT_AREA_GREAT_FOREST, CT_PACT_MARKS, CT_PACT_JACKPOTS, CT_POOGIE_BONDED, CT_MEALS, CT_CHEFS_MAX, CT_COMRADE_LEVEL, CT_DRINKS, CT_HEALS, CT_HUNTS, COUNTERS };
-#define PERKS 300
+#define PERKS 301
 /* Hunter's Pact's island (perks-pact.c): its perks are PACT_FIRST on; its land and marks come last. */
 #define PACT_FIRST 236
 #define PACT_PERKS 12
 /* The uncharted perks: out at sea, off every island and route, not drawn until the cursor passes
  * over one (perks.c). */
 #define UNCHARTED_FIRST 298
-#define UNCHARTED_PERKS 2
+#define UNCHARTED_PERKS 3
 static const perk_t perks[PERKS] = {
     {"Guild Hall", "", 0, 0, 0, -1, KEYSTONE, 0, 0,
      {{0, 0, 0, 0}, {0, 0, 0, 0}}, 0},
@@ -569,7 +569,7 @@ static const perk_t perks[PERKS] = {
      {{G_HR, 5, 0, 0}, {0, 0, 0, 0}}, 0},
     {"Guild Provisions", "2 more Rations and First-Aid Meds in the supply box.", 864, 34, -94, 0, SMALL, 0, 300,
      {{0, 0, 0, 0}, {0, 0, 0, 0}}, 0},
-    {"Pack Mule", "Carrying an egg or a stone drains a fifth less stamina.", 876, -69, -72, 0, SMALL, 0, 400,
+    {"Pack Mule", "Carrying an egg or a stone drains a fifth less stamina.", 876, -64, -78, 0, SMALL, 0, 400,
      {{0, 0, 0, 0}, {0, 0, 0, 0}}, 0},
     {"Careful Hand", "Pickaxes and bug nets break a quarter less often.", 144, 88, 47, 0, SMALL, 0, 500,
      {{0, 0, 0, 0}, {0, 0, 0, 0}}, 0},
@@ -607,9 +607,11 @@ static const perk_t perks[PERKS] = {
      {{0, 0, 0, 0}, {0, 0, 0, 0}}, 0},
     {"Wyvern Skull", "Increase your stun threshold by 25.", 291, -129, 0, 296, NOTABLE, 0, 25000,
      {{G_HR, 4, 0, 0}, {0, 0, 0, 0}}, 0},
-    {"Message in a Bottle", "Demondrugs and Armorskins, Mega ones too: 2 higher.", 16, -130, -160, 0, NOTABLE, 1, 20000,
+    {"Message in a Bottle", "Demondrugs and Armorskins stack 2 higher.", 16, -135, -178, 0, NOTABLE, 1, 4000,
      {{0, 0, 0, 0}, {0, 0, 0, 0}}, 0},
-    {"Smuggler's Cache", "Max Potions and Lifepowders: 1 higher.", 32, 750, 650, 0, NOTABLE, 1, 60000,
+    {"Smuggler's Cache", "Max Potions and Lifepowders: 1 higher.", 32, 781, 471, 0, NOTABLE, 1, 60000,
+     {{0, 0, 0, 0}, {0, 0, 0, 0}}, 0},
+    {"Cat Overboard", "Your hits send your Felyne comrade flying. It still takes no damage.", 918, -928, 824, 0, NOTABLE, 1, 1000,
      {{0, 0, 0, 0}, {0, 0, 0, 0}}, 0},
 };
 /* Land styles: an island's coast, land and inland tone (its shore ring is the sea's). */
@@ -1313,7 +1315,7 @@ static const u8 perk_region[PERKS] = {
     2, 2, 2, 2, 2, 2, 2, 2, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 3, 3, 3, 3, 3, 3, 3, 3,
     3, 5, 5, 5, 5, 5, 3, 3, 3, 3, 3, 3, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 6, 6, 6, 6, 6, 6, 6, 6,
     5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 4, 0, 0, 0, 0, 0, 8, 0, 0, 3, 3,
-    3, 3, 3, 3, 3, 3, 8, 2, 0, 0, 0, 0,
+    3, 3, 3, 3, 3, 3, 8, 2, 0, 0, 0, 0, 0,
 };
 static const u8 mark_colours[][3] = {
     {0x7a, 0x5a, 0x38}, /* # */

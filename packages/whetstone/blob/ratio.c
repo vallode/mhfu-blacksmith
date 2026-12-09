@@ -83,7 +83,7 @@
 #define ICON_BYTES 8
 
 /* The pinned calls, in src/patches/ratio.ts's order, and where each one goes. */
-#define PINS 8
+#define PINS 9
 #define TOP (-1)
 #define MIDDLE 0
 #define BOTTOM 1
@@ -530,8 +530,8 @@ static const struct {
 };
 
 static void pin(u8 *arg) {
-  /* The panel, the minimap's two, the item bar, the names, the scope, the ammo's two. */
-  static const u8 calls[PINS] = {PANEL, MAP, MAP, ITEMS, REST, REST, AMMO, AMMO};
+  /* The panel, the minimap's two, the item bar, the names, the scope, the ammo's two, the item bar's cursor. */
+  static const u8 calls[PINS] = {PANEL, MAP, MAP, ITEMS, REST, REST, AMMO, AMMO, ITEMS};
   struct rf_menu *m = (struct rf_menu *)arg;
   const u32 k = m->site - (u32)rf_ratio_pins;
   if (k >= PINS || m->handled) return;

@@ -213,8 +213,23 @@ static int comrade_gauge_built(void);
 __attribute__((weak)) u32 rf_two_comrades_built(void);
 /* Second Comrade owned, which two-comrades.c asks before it takes a second one along. */
 u32 rf_two_comrades_owned(void) { return data && felyne_has(FP_SECOND_COMRADE); }
+/* felyne-fling.c, linked when its code was found (weak: 0 otherwise). */
+__attribute__((weak)) u32 rf_felyne_fling_built(void);
+/* Cat Overboard: an uncharted perk (perks.c), out at sea off the island, found by its name. */
+static int cat_overboard(u32 p) {
+  return uncharted_perk(p) >= 0 && felyne_same(perks[p].name, "Cat Overboard");
+}
+/* Cat Overboard owned, which felyne-fling.c asks before a hit on a comrade launches it. */
+u32 rf_felyne_fling_owned(void) {
+  if (!data) return 0;
+  for (u32 k = 0; k < UNCHARTED_PERKS; k++) {
+    if (cat_overboard(UNCHARTED_FIRST + k)) return (u32)owned(UNCHARTED_FIRST + k);
+  }
+  return 0;
+}
 /* The perks this file builds, by which part's code was found. */
 static int felyne_built(u32 p) {
+  if (cat_overboard(p)) return rf_felyne_fling_built != 0;
   const s32 k = felyne_perk(p);
   if (k < 0) return 0;
   switch (k) {

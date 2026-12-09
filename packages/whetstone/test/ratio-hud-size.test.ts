@@ -194,6 +194,8 @@ const PANEL_CALL_SITE = 0;
 
 const ITEMS_CALL_SITE = 3;
 
+const SELECTION_CALL_SITE = 8;
+
 test("the panel and the item bar shrink towards their corners, and only they do", () => {
   for (const [size, panel, items] of [
     [
@@ -224,6 +226,8 @@ test("the panel and the item bar shrink towards their corners, and only they do"
     printer(g.cpu);
     assert.deepEqual(drawFrame(g, PANEL_CALL_SITE), panel);
     assert.deepEqual(drawFrame(g, ITEMS_CALL_SITE), items);
+    // The list's cursor and arrows, drawn by a call of their own, go with the item bar.
+    assert.deepEqual(drawFrame(g, SELECTION_CALL_SITE), items);
     for (const k of [MAP_CALL, MAP_CALL + 1, 4, 5]) {
       assert.deepEqual(drawFrame(g, k), FRAME, `call ${k}`);
     }

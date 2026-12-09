@@ -802,17 +802,17 @@ test("the stick moves the cursor freely; let go, it snaps to a perk near it", ()
 });
 
 test("uncharted perks: unseen at sea until the stick's cursor passes over one, found for good", () => {
-  assert.deepEqual(UNCHARTED, ["Message in a Bottle", "Smuggler's Cache"]);
+  assert.deepEqual(UNCHARTED, ["Message in a Bottle", "Smuggler's Cache", "Cat Overboard"]);
   const h = hall({ points: 100000, tools: true });
   h.open();
   h.press(CROSS);
   const bottle = CHART[perkIndex("Message in a Bottle")]!;
   // Its seal's icon, a Mega Demondrug's (item 16), no other perk's.
   const drawn = (g: typeof h) => g.icons.some((i) => i[0] === 16);
-  // Up from the Guild Hall at full stick, 6 pixels a frame, to the bottle's row (-160), and let
+  // Up from the Guild Hall at full stick, 6 pixels a frame, to the bottle's row (-178), and let
   // go: nothing found, nothing drawn there.
   h.tilt(128, 0);
-  for (let k = 0; k < 27; k++) h.frame();
+  for (let k = 0; k < 30; k++) h.frame();
   h.tilt();
   for (let k = 0; k < 20; k++) h.frame();
   assert.equal(h.cpu.u8(UNCHARTED_FOUND), 0, "not found");
@@ -837,7 +837,7 @@ test("uncharted perks: unseen at sea until the stick's cursor passes over one, f
     "Buy on the panel",
   );
   h.press(CROSS);
-  assert.equal(h.points(), 100000 - 20000);
+  assert.equal(h.points(), 100000 - 4000);
   assert.ok(h.perks().includes(bottle.name), "owned");
   assert.equal(h.cpu.u8(UNCHARTED_OWNED), 1, "by its own bit");
   assert.equal(h.cpu.u8(UNCHARTED_FOUND), 1, "still found");
@@ -856,7 +856,7 @@ test("uncharted perks: unseen at sea until the stick's cursor passes over one, f
 test("uncharted perks: found, they're in no island, so the D-pad still goes off the coast", () => {
   const found = () => {
     const h = hall();
-    h.cpu.setU8(UNCHARTED_FOUND, 3);
+    h.cpu.setU8(UNCHARTED_FOUND, 7);
     h.open();
     h.press(CROSS);
     return h;
@@ -891,20 +891,22 @@ test("uncharted perks: a cursor that passes just outside one's seal doesn't find
   const h = hall();
   h.open();
   h.press(CROSS);
-  // Left 19 frames, 6 pixels each, to x -114, then up past the bottle (-130, -160): 16 pixels
+  // Up 27 frames, 6 pixels each, to y -162, then left past the bottle (-135, -178): 16 pixels
   // from it, past its seal's 15.
-  h.tilt(0, 128);
-  for (let k = 0; k < 19; k++) h.frame();
   h.tilt(128, 0);
+  for (let k = 0; k < 27; k++) h.frame();
+  h.tilt(0, 128);
   for (let k = 0; k < 40; k++) h.frame();
   assert.equal(h.cpu.u8(UNCHARTED_FOUND), 0, "missed");
-  // Back down to its row, still held, and a frame left: found.
-  h.tilt(128, 255);
-  for (let k = 0; k < 13; k++) h.frame();
+  // Up to its row, at x -240, still held: missed again; then right, back to it: found.
+  h.tilt(128, 0);
+  for (let k = 0; k < 3; k++) h.frame();
   assert.equal(h.cpu.u8(UNCHARTED_FOUND), 0, "missed again");
-  h.tilt(0, 128);
-  for (let k = 0; k < 2; k++) h.frame();
+  h.tilt(255, 128);
+  let frames = 0;
+  while (h.cpu.u8(UNCHARTED_FOUND) === 0 && frames < 30) (h.frame(), frames++);
   assert.equal(h.cpu.u8(UNCHARTED_FOUND), 1, "found");
+  assert.equal(frames, 16, "past its seal's edge, x -150, to x -144");
 });
 
 test("uncharted perks: a fast cursor zoomed out doesn't skip one it passes over", () => {
@@ -912,16 +914,16 @@ test("uncharted perks: a fast cursor zoomed out doesn't skip one it passes over"
   h.open();
   h.press(CROSS);
   const cache = CHART[perkIndex("Smuggler's Cache")]!;
-  // An eighth: 48 pixels a frame across, 41 down, from the Guild Hall straight at the cache. The
-  // cursor's place each frame is 41 and 22 pixels from it either side, out of its seal (30
-  // across); the line between them passes over it.
+  // An eighth: 48 pixels a frame across, 28 down, from the Guild Hall straight at the cache
+  // (781, 471). The cursor's place each frame is 22 and 36 pixels from it either side, out of its
+  // seal (30 across); the line between them passes over it.
   for (const step of [L, L, L]) h.press(step);
   for (let k = 0; k < 12; k++) h.frame();
-  h.tilt(255, 246);
+  h.tilt(255, 225);
   let frames = 0;
   while (h.cpu.u8(UNCHARTED_FOUND) === 0 && frames < 30) (h.frame(), frames++);
   assert.equal(h.cpu.u8(UNCHARTED_FOUND), 2, "found, its bit the second");
-  assert.equal(frames, 16, "between the 15th frame's place and the 16th's");
+  assert.equal(frames, 17, "between the 16th frame's place and the 17th's");
   h.tilt();
   for (let k = 0; k < 30; k++) h.frame();
   assert.equal(h.chosen(), cache.name, "and the cursor glides back onto it");
