@@ -45,6 +45,8 @@ const BLOBS = {
   hallMeals: [["hall-meals.c"], "src/blob"],
   // The smithy at the Gathering Hall's front crate.
   hallSmithy: [["hall-smithy.c"], "src/blob", ["-mhard-float", "-msingle-float"]],
+  // Change Equipment at the Gathering Hall's Item Box.
+  hallEquipment: [["hall-equipment.c"], "src/blob"],
   stayInBed: [["stay-in-bed.c"], "src/blob"],
   // A Save game row in the START menu, in the village.
   saveAnywhere: [["save-anywhere.c"], "src/blob"],

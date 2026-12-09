@@ -103,7 +103,8 @@ import {
   linkCalmSmalls,
   type CalmSites,
 } from "./patches/calm-smalls.js";
-import { hallEquipmentReport, patchHallEquipment } from "./patches/hall-equipment.js";
+import { hallEquipment } from "./patches/hall-equipment.js";
+import { fucompleteClashes, fucompleteReport, isFuComplete } from "./patches/fucomplete.js";
 import { houseQuestReport, patchHouseQuest } from "./patches/house-quest.js";
 import { findMonsterExterns, monsterHp } from "./patches/monster-hp.js";
 import {
@@ -319,6 +320,7 @@ const MENU_FEATURES = {
   last: [
     hallMeals,
     hallSmithy,
+    hallEquipment,
     stayInBed,
     saveAnywhere,
     contractFee,
@@ -858,6 +860,8 @@ export function applyMods(
       // hall-smithy.c knows its calls by their target: the town's frame, the point search, the
       // talk's begin, the cursor's two sounds and the exit's camera.
       addCalls(hallSmithy);
+      // hall-equipment.c knows its call by its site.
+      addCalls(hallEquipment);
       addCalls(stayInBed);
       // contract-fee.c knows its calls by their target and size.
       addCalls(contractFee);
@@ -1316,9 +1320,6 @@ export function applyMods(
     reports.push(report);
     if (cephalos) report.notes.push(calmCephalosNote(calmWhy));
   }
-  if (settings["hall.equipment"]) {
-    reports.push(hallEquipmentReport(patchHallEquipment(game.lobbyTask, edits)));
-  }
   if (settings["house.onQuest"]) {
     reports.push(houseQuestReport(patchHouseQuest(game.lobbyTask, edits)));
   }
@@ -1349,6 +1350,11 @@ export function applyMods(
     testing.push(
       "Pact test: the Hunter's Pact's marks (600), kept jackpots (10) and Guild Points (1,000,000) start high. This disc is not for play.",
     );
+  }
+  // Nothing FUComplete's loader writes over as the code loads (fucomplete.ts).
+  if (isFuComplete(game.eboot)) {
+    const clashes = fucompleteClashes(game, edits);
+    if (clashes.length > 0) reports.push(fucompleteReport(clashes));
   }
   return { reports, testing };
 }

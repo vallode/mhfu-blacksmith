@@ -24,17 +24,26 @@
  * - The hunter's stage is its u16 `+0x29A` (`harvest.ts`): 0x55 the Gathering
  *   Hall, 0x2E Pokke Farm.
  *
- * The patch rewrites the type 7 case so that `farm` is the hunter's stage
- * isn't the hall's: `lhu $a1, 0x29a($s1); addiu $a0, $s0, 0x2890; addiu $a1,
- * $a1, -0x55; sltu $a1, $zero, $a1; jal init; addiu $a0, $a0, 0x7ff8`, then
- * branches into the type 6 case's tail with the state 0x19 in the delay slot.
- * The farm's box stays as it was. The hall is offline on every Whetstone disc
- * (`no-online.ts`), so the hunter changes there alone.
+ * Hook 8 takes the type 7 case's `init` call: the blob (`blob/hall-equipment.c`)
+ * makes it with `farm` 0 when the local hunter (`hunter(*players, save[0x28])`,
+ * the interaction prompt's, `harvest.ts`) is in the hall. The case keeps the
+ * game's words: FUComplete's "Full chest guildhall (offline)" writes jumps
+ * over them (`j` to its own check over the first word, which it moves into
+ * the jump's delay slot, the fourth word cleared, then `j` over the fifth and
+ * sixth) every time `lobby_task` loads, and its check jumps back to the
+ * `init` call. An earlier version rewrote the case itself; FUComplete's jumps
+ * then skipped `init`, and the box's first frame jumped to 0.
+ * The farm's box stays as it was. It works in an online hall too (Whetstone's
+ * online play keeps the network, `no-online.ts`): unlike FUComplete's check,
+ * which is offline only, the hook doesn't look.
  */
-import type { Edits } from "../edits.js";
+import { decodeObjects } from "../blob/link.js";
+import { HALL_EQUIPMENT_OBJECTS } from "../blob/hall-equipment-object.js";
 import type { LoadedOverlay } from "../game/load.js";
+import type { LoaderCall, LoaderFeature } from "../mods.js";
 import type { Report } from "../report.js";
-import { hiLo, imm, op, rs, rt } from "./mips.js";
+import { findPromptHunter } from "./harvest.js";
+import { hiLo, imm, jumpTarget, op, rs, rt } from "./mips.js";
 
 /** The hunter's point: `lw $x, 0x554($hunter)`, then `lhu $y, 2($x)` and `sltiu $at, $y, n`. */
 const POINT = 0x554;
@@ -68,20 +77,20 @@ function caseWords(at: (vaddr: number) => number, pc: number, farm: number, stat
 }
 
 export interface HallEquipment {
-  /** The type 7 case, and the words it gets. */
-  at: number;
-  words: number[];
+  externs: Record<string, number>;
+  /** Hook 8's call: the type 7 case's `init`. */
+  calls: LoaderCall[];
 }
 
-/** The type 7 Item Box case in `lobby_task` and its new words, or why not. */
-export function findHallEquipment(lobbyTask: LoadedOverlay): HallEquipment | string {
+/** The type 7 Item Box case's `init` call in `lobby_task`, or why not. */
+export function findHallBoxInit(lobbyTask: LoadedOverlay): LoaderCall | string {
   const { reader, loadBase: base } = lobbyTask.ovl;
   const code = reader.buf;
   const inOverlay = (vaddr: number) => vaddr >= base && vaddr + 4 <= base + code.length;
   const at = (vaddr: number) => (inOverlay(vaddr) ? code.readUInt32LE(vaddr - base) : 0);
   const mismatch = "this game's Item Box opening doesn't match";
 
-  const switches: { hunter: number; table: number }[] = [];
+  const tables: number[] = [];
   for (let pc = base; pc + 0x24 <= base + code.length; pc += 4) {
     const point = at(pc);
     const type = at(pc + 4);
@@ -93,60 +102,57 @@ export function findHallEquipment(lobbyTask: LoadedOverlay): HallEquipment | str
     const lui = at(pc + 0x14);
     const lo = at(pc + 0x1c);
     if (op(lui) !== 0x0f || op(lo) !== 0x09 || rs(lo) !== rt(lui)) continue;
-    switches.push({ hunter: rs(point), table: hiLo(lui, lo) });
+    tables.push(hiLo(lui, lo));
   }
-  if (switches.length !== 1) return mismatch;
-  const { hunter, table } = switches[0]!;
+  if (tables.length !== 1) return mismatch;
+  const table = tables[0]!;
   const house = caseWords(at, at(table + HOUSE_BOX * 4), 0, HOUSE_STATE);
   const otherAt = at(table + OTHER_BOX * 4);
   const other = caseWords(at, otherAt, 1, OTHER_STATE);
   if (!house || !other || house.object !== other.object || house.init !== other.init) {
     return mismatch;
   }
-  const houseAt = at(table + HOUSE_BOX * 4);
-  const tail = houseAt + 5 * 4; // sw $v1, 0($s): the state, then the house case's way out
-  const branch = otherAt + 6 * 4;
-  const offset = (tail - (branch + 4)) >> 2;
+  const call = otherAt + 2 * 4;
   return {
-    at: otherAt,
-    words: [
-      (0x94050000 | (hunter << 21) | HUNTER_STAGE) >>> 0, // lhu $a1, 0x29a($hunter)
-      other.words[0]!, // addiu $a0, $s, 0x2890
-      (0x24a50000 | (-HALL_STAGE & 0xffff)) >>> 0, // addiu $a1, $a1, -0x55
-      0x0005282b, // sltu $a1, $zero, $a1: 0 in the hall
-      other.init, // jal init
-      other.words[1]!, // addiu $a0, $a0, 0x7ff8
-      (0x10000000 | (offset & 0xffff)) >>> 0, // b tail
-      other.words[4]!, // li $v1, 0x19
-    ],
+    call,
+    target: jumpTarget(other.init, call),
+    overlay: lobbyTask,
+    site: "rf_hall_box_site",
   };
 }
 
-/** Opens the Gathering Hall's Item Box as the house's; null if it did, else why not. */
-export function patchHallEquipment(lobbyTask: LoadedOverlay, edits: Edits): string | null {
-  const found = findHallEquipment(lobbyTask);
-  if (typeof found === "string") return found;
-  const file = edits.overlay(lobbyTask);
-  const base = lobbyTask.ovl.loadBase;
-  found.words.forEach((w, k) => file.writeUInt32LE(w, found.at - base + k * 4));
-  return null;
-}
-
-export function hallEquipmentReport(problem: string | null): Report {
-  if (problem) {
-    return {
-      title: "Hall equipment",
-      notes: [`The Gathering Hall's Item Box is as the game has it on this image: ${problem}.`],
-      lines: [],
-      summary: `Hall equipment: not applied (${problem})`,
-    };
-  }
+/** The hook's call and the blob's externs, or why not. */
+export function prepareHallEquipment(
+  vanillaEboot: Buffer,
+  lobbyTask: LoadedOverlay,
+): HallEquipment | string {
+  const hunter = findPromptHunter(vanillaEboot);
+  if (!hunter) return "this game's interaction prompt doesn't match";
+  const init = findHallBoxInit(lobbyTask);
+  if (typeof init === "string") return init;
   return {
-    title: "Hall equipment",
-    notes: [
-      "The Gathering Hall's Item Box opens as the house's, with Change Equipment: weapon and armor can be changed in the hall.",
-    ],
-    lines: [],
-    summary: "Hall equipment: Change Equipment at the Gathering Hall's Item Box",
+    externs: { rf_hall_box_hunter: hunter.hunter, rf_hall_box_players: hunter.players },
+    calls: [init],
   };
 }
+
+export const hallEquipmentObjects = () => decodeObjects(HALL_EQUIPMENT_OBJECTS);
+
+export const hallEquipmentReport = (): Report => ({
+  title: "Hall equipment",
+  notes: [
+    "The Gathering Hall's Item Box opens as the house's, with Change Equipment: weapon and armor can be changed in the hall.",
+  ],
+  lines: [],
+  summary: "Hall equipment: Change Equipment at the Gathering Hall's Item Box",
+});
+
+export const hallEquipment: LoaderFeature = {
+  title: "Hall equipment",
+  on: (settings) => settings["hall.equipment"],
+  prepare: ({ game }) => {
+    const found = prepareHallEquipment(game.eboot!, game.lobbyTask);
+    if (typeof found === "string") return found;
+    return { ...found, objects: hallEquipmentObjects(), report: hallEquipmentReport() };
+  },
+};

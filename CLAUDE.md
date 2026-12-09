@@ -86,8 +86,9 @@ against the local ones. Pick by what the change should do to the discs:
 - A feature or fix, which changes them: `pnpm check:discs --fit`. Don't run
   the full comparison, which can only report the differences you meant.
 
-Both fail if a disc with the defaults leaves something out, or anything didn't
-fit in the blob's room.
+Both fail if a disc with the defaults leaves something out, anything didn't
+fit in the blob's room, or a FUComplete disc changes a word FUComplete's
+loader rewrites as the code loads (`packages/whetstone/src/patches/fucomplete.ts`).
 
 Never commit a disc image or an unpacked dump of one (see `.gitignore`).
 
