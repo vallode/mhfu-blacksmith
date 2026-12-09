@@ -281,3 +281,48 @@ test("a minute no newer than the last one kept is dropped, not saved", () => {
 test("fold by the hour stamps the hour's start", () => {
   assert.equal(fold([minuteSample(H + 30 * M)], H).at, H);
 });
+
+test("flush folds the minute under way and hands it on", () => {
+  const saved: Sample[] = [];
+  const readings = [
+    reading(10_000),
+    reading(11_000, { hunters: 2 }),
+    reading(12_000, { hunters: 6 }),
+  ];
+  let i = 0;
+  const monitor = new Monitor({
+    read: () => readings[i++]!,
+    onMinute: (s) => saved.push(s),
+    setInterval: () => "t",
+    clearInterval: () => {},
+  });
+  monitor.start();
+  monitor.tick();
+  monitor.tick();
+  monitor.flush();
+  assert.deepEqual(
+    saved.map((s) => [s.at, s.hunters]),
+    [[0, 6]],
+  );
+  assert.equal(monitor.history().minutes.length, 1);
+});
+
+test("flush with no minute under way does nothing, and ticking goes on after it", () => {
+  const saved: number[] = [];
+  const readings = [reading(0), reading(61_000), reading(122_000)];
+  let i = 0;
+  const monitor = new Monitor({
+    read: () => readings[i++]!,
+    onMinute: (m) => saved.push(m.at),
+    setInterval: () => "t",
+    clearInterval: () => {},
+  });
+  monitor.flush();
+  monitor.start();
+  monitor.flush();
+  assert.deepEqual(saved, []);
+  monitor.tick();
+  monitor.flush(); // 1:01, partial
+  monitor.tick(); // 2:02 ends a minute that holds nothing since the flush
+  assert.deepEqual(saved, [60_000]);
+});

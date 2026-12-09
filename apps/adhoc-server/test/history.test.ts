@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -82,26 +82,85 @@ test("opening keeps what's young enough, newest copy of a minute, oldest first, 
   );
 });
 
-test("append adds a line, and trim drops what has aged out since", () => {
+test("record adds a line, and trim drops what has aged out since", async () => {
   const path = file();
   let now = 1000;
   const history = openHistory({ path, now: () => now, keepMs: 1000 });
-  history.append(sample(500));
-  history.append(sample(1500));
+  history.record(sample(500));
+  history.record(sample(1500));
   assert.equal(openHistory({ path, now: () => now, keepMs: 1000 }).samples.length, 2);
   now = 2000;
-  history.trim();
+  await history.trim();
   assert.equal(readFileSync(path, "utf8"), formatLine(sample(1500)));
+  assert.equal(existsSync(`${path}.tmp`), false);
 });
 
-test("a file it can't read or write is reported, and nothing throws", () => {
+test("record trims the file every trimEvery minutes, and not between", async () => {
+  const path = file();
+  let now = 0;
+  const history = openHistory({ path, now: () => now, keepMs: 1000, trimEvery: 3 });
+  history.record(sample(0));
+  history.record(sample(500));
+  now = 1200; // sample 0 has aged out, but no trim is due yet
+  await history.close();
+  assert.equal(readFileSync(path, "utf8").split("\n").length - 1, 2);
+  history.record(sample(1200)); // the third: trims
+  await history.close();
+  assert.equal(readFileSync(path, "utf8"), formatLine(sample(500)) + formatLine(sample(1200)));
+});
+
+test("minutes recorded during a trim are written after it, in order", async () => {
+  const path = file();
+  let now = 0;
+  const history = openHistory({ path, now: () => now, keepMs: 1000 });
+  history.record(sample(100));
+  now = 1500;
+  const trimming = history.trim();
+  assert.equal(history.trim(), trimming, "a second trim waits on the first");
+  history.record(sample(1400));
+  history.record(sample(1500));
+  await history.close();
+  assert.equal(readFileSync(path, "utf8"), formatLine(sample(1400)) + formatLine(sample(1500)));
+});
+
+test("the daily trim drops lines without a leading at", async () => {
+  const path = file();
+  const history = openHistory({ path, now: () => 0, keepMs: 1000 });
+  writeFileSync(path, "garbage\n" + formatLine(sample(10)) + '{"hunters":1,"at":20}\n');
+  await history.trim();
+  assert.equal(readFileSync(path, "utf8"), formatLine(sample(10)));
+});
+
+test("a trim of a file that has gone writes an empty one", async () => {
+  const path = file();
+  const history = openHistory({ path });
+  rmSync(path);
+  await history.trim();
+  assert.equal(readFileSync(path, "utf8"), "");
+});
+
+test("a file it can't read or write is reported, and nothing throws", async () => {
   const errors: unknown[] = [];
   const path = join(dir, "no-such-dir", "history.jsonl");
   const history = openHistory({ path, onError: (e) => errors.push(e) });
   assert.deepEqual(history.samples, []);
-  history.append(sample(1));
-  history.trim();
+  history.record(sample(1));
+  await history.trim();
   assert.equal(errors.length, 3);
+});
+
+test("a failed trim still writes the minutes that waited on it", async () => {
+  const errors: unknown[] = [];
+  const path = file();
+  const history = openHistory({ path, onError: (e) => errors.push(e) });
+  // A directory where the temporary file goes: the trim's write fails.
+  const { mkdirSync } = await import("node:fs");
+  mkdirSync(`${path}.tmp`);
+  const trimming = history.trim();
+  history.record(sample(5));
+  await trimming;
+  assert.equal(errors.length, 1);
+  assert.equal(readFileSync(path, "utf8"), formatLine(sample(5)));
 });
 
 test("a read that fails for a reason other than a missing file is reported", () => {

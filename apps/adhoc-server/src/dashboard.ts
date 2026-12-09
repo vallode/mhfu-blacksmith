@@ -125,7 +125,7 @@ tr:last-child td{border-bottom:0}
 (function () {
   "use strict";
   var RECENT = 600, MINUTES = 1440, HOURS = 720, MINUTE = 60000, HOUR = 3600000;
-  var state = { recent: [], minutes: [], hours: [], live: null, prev: null, prevAt: 0, range: "recent", startedAt: 0 };
+  var state = { step: 1000, recent: [], minutes: [], hours: [], live: null, prev: null, prevAt: 0, range: "recent", startedAt: 0 };
 
   // Formatting.
   function esc(s) {
@@ -224,7 +224,7 @@ tr:last-child td{border-bottom:0}
   });
 
   function data() {
-    if (state.range === "recent") return { list: state.recent, step: 1000, span: 600000 };
+    if (state.range === "recent") return { list: state.recent, step: state.step, span: RECENT * state.step };
     var part = currentMinute(), minutes = state.minutes.concat(part.length ? [fold(part)] : []);
     if (state.range === "minutes") return { list: minutes, step: MINUTE, span: 86400000 };
     var last = minutes[minutes.length - 1], hour = last ? minutes.filter(function (m) { return hourOf(m.at) === hourOf(last.at); }) : [];
@@ -303,7 +303,8 @@ tr:last-child td{border-bottom:0}
     });
     g.innerHTML = parts.join("");
     var most = ch.id === "hunters" ? "'s most" : "'s mean";
-    var when = geo.step === 1000 ? clock(s.at, true) : geo.step === MINUTE ? clock(s.at) + " (the minute" + most + ")" : day(s.at) + ", " + clock(s.at) + " (the hour" + most + ")";
+    // An hour is the server's (a UTC hour), so it's shown as the local span it covers.
+    var when = geo.step < MINUTE ? clock(s.at, true) : geo.step === MINUTE ? clock(s.at) + " (the minute" + most + ")" : day(s.at) + ", " + clock(s.at) + "\u2013" + clock(s.at + HOUR) + " (the hour" + most + ")";
     ch.tip.innerHTML = "<div class=\"t\">" + when + "</div>" + rows.join("");
     ch.tip.style.display = "block";
     var tw = ch.tip.offsetWidth, left = xx + 12;
@@ -382,7 +383,7 @@ tr:last-child td{border-bottom:0}
   var source = new EventSource("events");
   source.addEventListener("hello", function (e) {
     var h = JSON.parse(e.data);
-    state.recent = h.recent; state.minutes = h.minutes; state.hours = h.hours || []; state.startedAt = h.startedAt;
+    state.step = h.everyMs || 1000; state.recent = h.recent; state.minutes = h.minutes; state.hours = h.hours || []; state.startedAt = h.startedAt;
     state.prev = null; state.live = null;
     setLive(h.live, Date.now());
     set("release", h.release ? "release " + h.release.slice(0, 7) : "");
