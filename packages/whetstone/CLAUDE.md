@@ -18,7 +18,10 @@ the README's list of pages.
 ## Adding a mod
 
 Three shapes; copy the smallest example of yours. Every step is a hand list:
-nothing finds a file by its name. Patches find the game's code by masked
+nothing finds a file by its name. `test/blob-files.test.ts` checks the
+blob's lists against each other: every `blob/*.c` in `BLOBS` (or
+`#include`d by a file that is), every `rf_<name>_init` declared weak and
+called in `rf_init`, and every object committed and imported. Patches find the game's code by masked
 signatures (`findUnique`, `maskWord`/`maskImmediates`, `src/patches/mips.ts`)
 and return what they found or a `string` saying why not, which `applyMods`
 reports as "<title>: not applied (why)" (`notApplied`, `src/report.ts`).
