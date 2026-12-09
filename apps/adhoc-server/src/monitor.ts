@@ -125,6 +125,17 @@ export class Monitor {
     this.handle = undefined;
   }
 
+  /**
+   * Folds the minute under way, as far as it has got, and hands it on as if it
+   * had ended: called on shutdown, so a restart loses none of it. A process
+   * started within the same minute then has that minute already, and drops
+   * its own partial copy of it.
+   */
+  flush(): void {
+    if (this.minute.length) this.addMinute(fold(this.minute));
+    this.minute = [];
+  }
+
   /** Calls `fn` with each new one-second sample; returns the unsubscribe. */
   subscribe(fn: (sample: Sample) => void): () => void {
     this.listeners.add(fn);

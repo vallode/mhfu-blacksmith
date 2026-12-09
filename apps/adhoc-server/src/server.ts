@@ -36,7 +36,7 @@ import { basename, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { DASHBOARD_HTML } from "./dashboard.js";
 import { DEFAULT_LIMITS, Hub, type HubOptions, type Link } from "./hub.js";
-import { openHistory } from "./history.js";
+import { type HistoryFile, openHistory } from "./history.js";
 import { Monitor } from "./monitor.js";
 
 export interface ServerOptions extends HubOptions {
@@ -54,6 +54,8 @@ export interface ServerOptions extends HubOptions {
   sampleMs?: number;
   /** Where the dashboard's minute history is saved (history.ts); undefined: nowhere. */
   historyFile?: string;
+  /** A dashboard that stops reading is dropped past this many bytes waiting (default 1 MB). */
+  eventsOutLimit?: number;
 }
 
 export interface Server {
@@ -71,6 +73,29 @@ export interface Server {
 const CTL_IDLE_MS = 60_000;
 /** A connection that won't read what it's sent is dropped past this much. */
 const OUT_LIMIT = 1 << 20;
+
+/** What a server-sent events stream writes to. */
+export interface EventSink {
+  readonly writableLength: number;
+  write(chunk: string): unknown;
+  destroy(): unknown;
+}
+
+/**
+ * Sends events down `res`, and drops a reader that has stopped reading once
+ * `limit` bytes wait for it (a frozen tunnel, a sleeping laptop), as the
+ * relay drops a socket. Returns false once it has.
+ */
+export function eventSender(res: EventSink, limit = OUT_LIMIT) {
+  return (event: string, data: unknown): boolean => {
+    if (res.writableLength > limit) {
+      res.destroy();
+      return false;
+    }
+    res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    return true;
+  };
+}
 
 export async function startServer(options: ServerOptions): Promise<Server> {
   const hub = new Hub(options);
@@ -118,6 +143,7 @@ export async function startServer(options: ServerOptions): Promise<Server> {
   let stats: http.Server | undefined;
   let statsPort = 0;
   let monitor: Monitor | undefined;
+  let history: HistoryFile | undefined;
   if (options.statsPort !== undefined) {
     const startedAt = Date.now() - process.uptime() * 1000;
     const statsJson = () => ({
@@ -126,13 +152,9 @@ export async function startServer(options: ServerOptions): Promise<Server> {
       cpu: process.cpuUsage(),
       rss: process.memoryUsage.rss(),
     });
-    // The dashboard's second-by-second picture, read once a tick for both the
-    // sample and the live tables.
-    let latest: ReturnType<typeof hub.stats> | undefined;
-    let halls: ReturnType<typeof hub.counts>["halls"] = [];
     const everyMs = options.sampleMs ?? 1000;
     let lastError = "";
-    const history = options.historyFile
+    history = options.historyFile
       ? openHistory({
           path: options.historyFile,
           onError(error) {
@@ -143,17 +165,35 @@ export async function startServer(options: ServerOptions): Promise<Server> {
           },
         })
       : undefined;
-    let minutesSaved = 0;
+    // The sample reads only totals and counts. The player table walks every
+    // connection, so it's built only for an open dashboard, once a sample.
+    let halls: ReturnType<typeof hub.counts>["halls"] = [];
+    let liveFor = -1;
+    let liveCache: ReturnType<typeof readLive> | undefined;
+    const readLive = () => {
+      const s = hub.stats();
+      return {
+        users: s.users,
+        connections: s.connections,
+        groups: s.groups,
+        halls,
+        totals: s.totals,
+        clients: s.clients,
+      };
+    };
+    const live = (at: number) => {
+      if (at !== liveFor || !liveCache) {
+        liveCache = readLive();
+        liveFor = at;
+      }
+      return liveCache;
+    };
     monitor = new Monitor({
       everyMs,
       seed: history?.samples,
-      onMinute(minute) {
-        if (!history) return;
-        history.append(minute);
-        if (++minutesSaved % 1440 === 0) history.trim();
-      },
+      onMinute: (minute) => history?.record(minute),
       read() {
-        const s = (latest = hub.stats());
+        const s = hub.summary();
         const counts = hub.counts();
         halls = counts.halls;
         const cpu = process.cpuUsage();
@@ -174,14 +214,6 @@ export async function startServer(options: ServerOptions): Promise<Server> {
       },
     });
     monitor.start();
-    const live = () => ({
-      users: latest?.users ?? 0,
-      connections: latest?.connections ?? 0,
-      groups: latest?.groups ?? [],
-      halls,
-      totals: latest?.totals,
-      clients: latest?.clients ?? {},
-    });
 
     stats = http.createServer((req, res) => {
       if (req.method !== "GET") {
@@ -206,19 +238,18 @@ export async function startServer(options: ServerOptions): Promise<Server> {
           "Cache-Control": "no-store",
           Connection: "keep-alive",
         });
-        const send = (event: string, data: unknown) =>
-          res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+        const send = eventSender(res, options.eventsOutLimit);
         send("hello", {
           release: options.release,
           startedAt,
           everyMs,
           ...monitor!.history(),
-          live: live(),
+          live: live(Date.now()),
         });
-        const unsubscribe = monitor!.subscribe((sample) =>
-          send("sample", { sample, live: live() }),
-        );
-        req.on("close", unsubscribe);
+        const unsubscribe = monitor!.subscribe((sample) => {
+          if (!send("sample", { sample, live: live(sample.at) })) unsubscribe();
+        });
+        res.on("close", unsubscribe);
         return;
       }
       res.writeHead(404).end();
@@ -253,7 +284,10 @@ export async function startServer(options: ServerOptions): Promise<Server> {
     statusPort,
     async close() {
       for (const socket of sockets) socket.destroy();
+      // The minute under way is saved, so a restart loses none of it.
+      monitor?.flush();
       monitor?.stop();
+      await history?.close();
       stats?.closeAllConnections();
       status?.closeAllConnections();
       await Promise.all(

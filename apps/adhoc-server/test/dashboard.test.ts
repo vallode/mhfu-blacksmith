@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import http from "node:http";
 import { test } from "node:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DASHBOARD_HTML } from "../src/dashboard.js";
-import { formatLine } from "../src/history.js";
-import { startServer } from "../src/server.js";
+import { formatLine, parseLine } from "../src/history.js";
+import { eventSender, startServer } from "../src/server.js";
 
 test("the dashboard's script parses", () => {
   const script = /<script>([\s\S]*)<\/script>/.exec(DASHBOARD_HTML)?.[1];
@@ -148,4 +148,52 @@ test("the dashboard starts from the saved history", async () => {
     await server.close();
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("an event stream sends while its reader keeps up, and is dropped once too much waits", () => {
+  const written: string[] = [];
+  let destroyed = 0;
+  const res = {
+    writableLength: 0,
+    write(chunk: string) {
+      written.push(chunk);
+    },
+    destroy() {
+      destroyed++;
+    },
+  };
+  const send = eventSender(res, 100);
+  assert.equal(send("sample", { n: 1 }), true);
+  assert.deepEqual(written, ['event: sample\ndata: {"n":1}\n\n']);
+  res.writableLength = 100;
+  assert.equal(send("sample", { n: 2 }), true, "at the limit, not past it");
+  res.writableLength = 101;
+  assert.equal(send("sample", { n: 3 }), false);
+  assert.equal(written.length, 2);
+  assert.equal(destroyed, 1);
+});
+
+test("closing the server saves the minute under way", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "adhoc-dashboard-"));
+  const historyFile = join(dir, "history.jsonl");
+  const server = await startServer({
+    host: "127.0.0.1",
+    ctlPort: 0,
+    poPort: 0,
+    statsHost: "127.0.0.1",
+    statsPort: 0,
+    flushMs: 0,
+    sampleMs: 20,
+    historyFile,
+  });
+  try {
+    while (server.monitor!.history().recent.length < 3) await new Promise((r) => setTimeout(r, 10));
+  } finally {
+    await server.close();
+  }
+  const lines = readFileSync(historyFile, "utf8").trim().split("\n");
+  rmSync(dir, { recursive: true, force: true });
+  const last = parseLine(lines[lines.length - 1]!)!;
+  assert.equal(last.at, Math.floor(Date.now() / 60_000) * 60_000);
+  assert.equal(last.hunters, 0);
 });
