@@ -304,9 +304,11 @@ Every jackpot also asks for no faints, and pays for speed (neither the
 window nor the quest's details spell this out):
 
 - A faint while the quest is under way loses it whatever one cart does: the
-  item isn't paid and its zenny comes off the reward and the faint's
-  penalty. A faint after the quest is completed (the banner and the wait
-  after it) costs nothing.
+  item isn't paid and its zenny comes off the reward. The faint's penalty
+  is the third of the reward without the jackpot, so a cart costs what it
+  would have without one, never the whole of a small quest's reward. A
+  faint after the quest is completed (the banner and the wait after it)
+  costs nothing.
 - When the quest ends with time left, it pays its zenny again times the
   share of the time left since it was sealed: half the clock left, half
   again. A quest that times out gets none, nor a lost jackpot.

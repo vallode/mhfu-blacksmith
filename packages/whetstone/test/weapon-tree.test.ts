@@ -669,8 +669,11 @@ function smithy(
       cpu.setU32(OBJECT + 0x40, 0);
       cpu.setU16(OBJECT + 0x32, 0);
       armorList();
+    } else if (at === 7 && buttons & CIRCLE) {
+      cpu.setU8(OBJECT + 0x21, 6);
     } else if (at === 6 && buttons & CIRCLE) {
-      cpu.setU8(OBJECT + 0x21, 3);
+      // Improve's box goes back to the second menu, Create's list to the class list.
+      cpu.setU8(OBJECT + 0x21, cpu.u8(OBJECT + 0x25) === 1 ? 2 : 3);
     }
     // "Make this?": × makes the list's weapon, in its slot or a free one; ○ doesn't.
     if (cpu.u8(OBJECT + 0x21) === 8 && buttons & (CROSS | CIRCLE)) {
@@ -1275,6 +1278,36 @@ test("bowguns and bows: their own tables, created and improved", () => {
       [1, 2],
     ],
   );
+});
+
+test("× on a bowgun in the box runs the smithy's own Improve for it, and the tree's back after", () => {
+  const s = smithy();
+  s.cpu.setU8(SAVE + 0x548 + 12, 1);
+  s.cpu.setU8(SAVE + 0x548 + 12 + 1, KIND_RANGED);
+  s.cpu.setU16(SAVE + 0x548 + 12 + 2, 1);
+  s.frame(CROSS);
+  s.frame(B.l);
+  s.frame(B.l);
+  let f = s.frame(B.l);
+  assert.ok(f.prints.includes("In your box"));
+  const menu = s.menu();
+  f = s.frame(CROSS);
+  assert.deepEqual(f.sounds, [0]);
+  assert.equal(s.cpu.u8(OBJECT + 0x21), 7, "what Improve shows for it, not the box");
+  assert.equal(s.cpu.u8(OBJECT + 0x25), 1, "Improve");
+  assert.equal(s.cpu.u32(OBJECT + 0x1c), 1, "the bowgun's slot");
+  f = s.frame();
+  assert.ok(f.ran, "the smithy runs");
+  assert.equal(f.drew, 2, "and draws its own screen");
+  // Backing out of its list goes back to the tree, not the box.
+  f = s.frame(CIRCLE);
+  assert.equal(s.cpu.u8(OBJECT + 0x21), 2);
+  assert.ok(f.prints.includes("Cross Bowgun"));
+  assert.deepEqual(s.menu(), menu);
+  assert.deepEqual(s.made, []);
+  // The tree takes ○ again to close.
+  s.frame(CIRCLE);
+  assert.equal(s.cpu.u8(OBJECT + 0x21), 1);
 });
 
 test("□ shows the weapon's info beside the tree: its pages, and what it takes by name", () => {

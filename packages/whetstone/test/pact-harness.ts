@@ -696,6 +696,13 @@ export function next(q: Quest, n: number, rank = 1, kind: Kind = "hunt", hrp = 5
   return offers(q.frame());
 }
 
+/** A quest whose hunter owns the perks in `mask`, from its next quest. */
+export function perked(mask: number, pool: PactPool = POOL) {
+  const q = quest(pool);
+  q.perks(mask);
+  return q;
+}
+
 /** As `questOffering`, in a quest already set up (its own pool, say). */
 export function questOfferingIn(
   q: Quest,

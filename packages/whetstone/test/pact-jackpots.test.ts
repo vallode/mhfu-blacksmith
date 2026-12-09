@@ -25,6 +25,8 @@ import {
   COIN_ITEM,
   left,
   gather,
+  perked,
+  PERK,
 } from "./pact-harness.js";
 
 test("a jackpot: rarely, on a hunt, the last pact, each leaving out what it already holds", () => {
@@ -121,6 +123,53 @@ test("a faint loses the jackpot: no item, its zenny off the reward, and no speed
   assert.equal(q.cpu.u32(QUEST + 0x14), 900);
   q.complete();
   assert.equal(q.cpu.u16(REWARD_BOX), 0);
+});
+
+test("a cart that loses a jackpot costs the ordinary penalty, not the quest's reward", () => {
+  const exhausted = penalty(/^Exhausted: a quarter stamina$/);
+  // The game's own cart takes the penalty off the reward: not yet, in the frame health reaches 0, or a frame before.
+  for (const when of ["later", "same frame", "frame before"] as const) {
+    const { q } = questOffering(exhausted);
+    const plain = q.cpu.u32(QUEST + 0x14);
+    const third = q.cpu.u32(QUEST + 0x18);
+    take(q, exhausted);
+    const total = q.cpu.u32(QUEST + 0x14);
+    assert.ok(total > plain * 3, "a jackpot far above this small quest's pay");
+    q.frame();
+    const cart = () =>
+      q.cpu.setU32(QUEST + 0x14, q.cpu.u32(QUEST + 0x14) - q.cpu.u32(QUEST + 0x18));
+    if (when === "frame before") {
+      cart();
+      q.frame();
+    }
+    if (when === "same frame") cart();
+    q.cpu.setU16(HUNTER + 0x2e4, 0);
+    q.frame();
+    if (when === "later") cart();
+    assert.equal(q.cpu.u32(QUEST + 0x14), plain - third, when);
+    assert.equal(q.cpu.u32(QUEST + 0x18), third, "the next cart costs the same");
+  }
+});
+
+test("Second Wind: the cart that keeps the jackpot is refunded the jackpot's share when a second one loses it", () => {
+  const exhausted = penalty(/^Exhausted: a quarter stamina$/);
+  const { q } = questOffering(exhausted, 1, "hunt", perked(PERK.wind | PERK.fate));
+  const plain = q.cpu.u32(QUEST + 0x14);
+  const third = q.cpu.u32(QUEST + 0x18);
+  take(q, exhausted);
+  const cart = () => q.cpu.setU32(QUEST + 0x14, q.cpu.u32(QUEST + 0x14) - q.cpu.u32(QUEST + 0x18));
+  q.frame();
+  cart();
+  q.cpu.setU16(HUNTER + 0x2e4, 0);
+  q.frame();
+  assert.ok(q.cpu.u32(QUEST + 0x14) > plain, "the first faint keeps the jackpot");
+  q.cpu.setU16(HUNTER + 0x2e4, 1); // up again
+  q.frame();
+  cart();
+  q.cpu.setU16(HUNTER + 0x2e4, 0);
+  q.frame();
+  assert.equal(q.cpu.u32(QUEST + 0x14), plain - 2 * third, "two ordinary carts");
+  assert.equal(q.cpu.u32(QUEST + 0x18), third);
 });
 
 test("the speed bonus: the jackpot's zenny again, times the share of the time left", () => {

@@ -236,6 +236,7 @@ static void forget(void) {
   weary = 0;
   jackpot = jackpot_lost = jackpot_timed = 0;
   jackpot_zenny = 0;
+  jackpot_penalty = jackpot_base = reward_seen = carts = 0;
   bleed = 0;
   seen_alive = 0;
   edge_capped = brittle = 0;

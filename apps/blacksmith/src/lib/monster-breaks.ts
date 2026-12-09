@@ -15,15 +15,16 @@ const ordinal = (n: number) => {
 
 /**
  * What it takes to break a part, as short phrases: "2nd flinch", "under
- * 50% HP", "dragon damage". Empty when the game breaks it on an event
+ * 50% HP", "dragon damage". `also` names the parts that must have flinched too. Empty when the game breaks it on an event
  * rather than a flinch count.
  */
-export function breakConditions(b: MonsterBreak): string[] {
+export function breakConditions(b: MonsterBreak, also?: string): string[] {
   const out: string[] = [];
   if (b.flinches !== null) {
     const each = b.all_parts && b.parts.length > 1 ? " of each" : "";
     out.push(`${ordinal(b.flinches)} flinch${each}`);
   }
+  if (b.also_flinched?.length) out.push(also ? `${also} flinched too` : "other parts flinched too");
   if (b.below_hp !== undefined) out.push(`under ${Math.round(b.below_hp * 100)}% HP`);
   if (b.damage) out.push(`${DAMAGE[b.damage]} damage`);
   return out;

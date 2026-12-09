@@ -40,6 +40,7 @@ import {
   HUNTER_POUCH,
   TIED_POOL,
   TIGREX_DROPS,
+  perked,
 } from "./pact-harness.js";
 
 /** The save's Whetstone data (rf.h's RF_SAVE_DATA), its pact milestones and the Guild Points. */
@@ -50,13 +51,6 @@ const JACKPOTS_KEPT = MARKS + 2;
 const GUILD_POINTS = SAVE + 0x696ec;
 
 const SOUND_REFUSED = 21;
-
-/** A quest whose hunter owns the perks in `mask`, from its next quest. */
-function perked(mask: number, pool: PactPool = POOL) {
-  const q = quest(pool);
-  q.perks(mask);
-  return q;
-}
 
 /** As `questOfferingIn`, its clocks from 90000 + `from`, after an earlier quest's. */
 function offeringFrom(

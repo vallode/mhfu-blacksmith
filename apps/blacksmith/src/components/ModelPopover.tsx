@@ -10,10 +10,10 @@ import { useT } from "@/context/LanguageContext";
  * Desktop: absolutely positioned in the .split-page (position: relative); the
  * exact box over the side card is set from measurement in a layout effect.
  * Phone: the side card is under the detail sheet (SplitPage), so float over
- * the viewport instead.
+ * the viewport instead, as a modal filling it but for a small margin.
  */
 const POPOVER_CLASSES =
-  "absolute top-0 bottom-0 left-0 z-30 flex w-1/2 mobile:fixed mobile:top-1/2 mobile:right-4 mobile:bottom-auto mobile:left-4 mobile:z-50 mobile:h-[min(75vh,36rem)] mobile:w-auto mobile:-translate-y-1/2";
+  "absolute top-0 bottom-0 left-0 z-30 flex w-1/2 mobile:fixed mobile:inset-3 mobile:z-50 mobile:h-auto mobile:w-auto squat:top-2 squat:bottom-[8.8rem]";
 
 interface ButtonProps {
   open: boolean;

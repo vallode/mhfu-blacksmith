@@ -673,6 +673,10 @@ static u8 jackpot;        /* the jackpot taken (its penalty), or 0 */
 static u8 jackpot_lost;   /* a faint (or a kill) lost it */
 static u8 jackpot_timed;  /* the quest ended: the speed bonus was paid, or there was none */
 static u32 jackpot_zenny; /* the zenny it adds */
+static s32 jackpot_penalty; /* the faint's penalty without it */
+static s32 jackpot_base;    /* the reward without it */
+static s32 reward_seen;     /* the reward as of the last frame: a faint's penalty shows as a drop */
+static u8 carts;            /* the drops seen in it since the seal: the game's faint penalties taken */
 static s32 jackpot_time;  /* the clock when it was sealed */
 static u8 bleed;          /* quest frames since Bleeding last took health */
 static u32 seen_alive;    /* Capture or nothing: bit n, the monster in slot n was seen alive */
