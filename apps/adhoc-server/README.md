@@ -11,7 +11,7 @@ is the short version.
 | TCP 27312      | PRO ad hoc control: log in, join a group, hear who's in it                     |
 | TCP 27313      | aemu_postoffice relay: one connection per PDP socket, PTP listener or PTP link |
 | TCP 27314      | `GET /status`: how many hunters are online and where, for anyone               |
-| 127.0.0.1:8888 | `GET /stats`: the counters, CPU and memory, as JSON (local only)               |
+| 127.0.0.1:8888 | `GET /`: the live dashboard; `GET /stats`: its counters as JSON (local only)   |
 
 The protocols are the stock servers' byte for byte (`src/protocol.ts`), so it
 can stand in for them. On top:
@@ -34,6 +34,18 @@ can stand in for them. On top:
   bot shows it ([`apps/discord-bot`](../discord-bot/README.md)).
 - **Batching.** What a player is sent within `FLUSH_MS` (10 ms) goes out in one
   write.
+- **Dashboard.** `GET /` on the stats port is a live page: hunters online and
+  where, traffic, CPU and memory, charted over the last 10 minutes, 24 hours or
+  30 days, with every group and every player (name, MAC, place, traffic). It
+  warns when groups hold more places than there are players, the mark of two
+  PPSSPPs sharing a MAC. `src/monitor.ts` samples the server each second and
+  folds the samples into minutes and hours; `src/history.ts` appends each
+  minute to `history.jsonl` and reads the last 30 days back on start, so the
+  history outlives restarts and deploys (about 9 MB a month). On the server the
+  file is in `/var/lib/adhoc-server`, the unit's `StateDirectory`; elsewhere
+  `HISTORY_FILE` names it, and without it nothing is saved. `src/dashboard.ts`
+  is the page, fed by `GET /events` (server-sent events). It shows names and
+  MACs, so it stays on the local-only port.
 
 `src/hub.ts` is the protocol and routing, with no sockets in it
 (`test/hub.test.ts` drives it with bytes); `src/server.ts` is the TCP
@@ -99,8 +111,8 @@ pnpm --filter adhoc-server start
 ```
 
 listens on 27312 and 27313, IPv4 and IPv6 (`HOST`, `CTL_PORT`, `PO_PORT` change
-that). Point PPSSPP at `127.0.0.1` with relay mode on. To load it without
-PPSSPP:
+that), with the dashboard at `http://localhost:8888/`. Point PPSSPP at
+`127.0.0.1` with relay mode on. To load it without PPSSPP:
 
 ```bash
 pnpm --filter adhoc-server load --clients 64 --seconds 20
@@ -158,7 +170,8 @@ a user that owns nothing.
    Then delete the private key from your machine.
 4. Open TCP 27312, 27313 and 27314 in the Hetzner Cloud firewall, if it has one
    (setup.sh opens them in `ufw` if that's on). Keep 8888 closed:
-   `ssh -L 8888:127.0.0.1:8888 <you>@<server>` reads the stats.
+   `ssh -L 8888:127.0.0.1:8888 <you>@<server>` reads the stats, and opens the
+   dashboard at `http://localhost:8888/`.
 5. Run the workflow once (Actions › Deploy the ad hoc server › Run workflow).
 6. Give it a name: `adhoc.vallode.com` has an `A` record to the server's IPv4
    and an `AAAA` to its IPv6 (Hetzner's `/64` with `::1` on the end). On

@@ -1,0 +1,151 @@
+import assert from "node:assert/strict";
+import http from "node:http";
+import { test } from "node:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DASHBOARD_HTML } from "../src/dashboard.js";
+import { formatLine } from "../src/history.js";
+import { startServer } from "../src/server.js";
+
+test("the dashboard's script parses", () => {
+  const script = /<script>([\s\S]*)<\/script>/.exec(DASHBOARD_HTML)?.[1];
+  assert.ok(script);
+  assert.doesNotThrow(() => new Function(script));
+});
+
+function get(port: number, path: string): Promise<{ status: number; type?: string; body: string }> {
+  return new Promise((resolve, reject) => {
+    http
+      .get({ host: "127.0.0.1", port, path }, (res) => {
+        let body = "";
+        res.on("data", (c) => (body += c));
+        res.on("end", () =>
+          resolve({ status: res.statusCode!, type: res.headers["content-type"], body }),
+        );
+      })
+      .on("error", reject);
+  });
+}
+
+/** Reads server-sent events from /events until `count` have come. */
+function events(port: number, count: number): Promise<{ event: string; data: any }[]> {
+  return new Promise((resolve, reject) => {
+    const got: { event: string; data: any }[] = [];
+    const req = http.get({ host: "127.0.0.1", port, path: "/events" }, (res) => {
+      assert.equal(res.headers["content-type"], "text/event-stream");
+      let buf = "";
+      res.on("data", (chunk) => {
+        buf += chunk;
+        let end;
+        while ((end = buf.indexOf("\n\n")) >= 0) {
+          const block = buf.slice(0, end);
+          buf = buf.slice(end + 2);
+          const event = /^event: (.*)$/m.exec(block)![1]!;
+          const data = JSON.parse(/^data: (.*)$/m.exec(block)![1]!);
+          got.push({ event, data });
+          if (got.length === count) {
+            req.destroy();
+            resolve(got);
+          }
+        }
+      });
+    });
+    req.on("error", (e) => (got.length < count ? reject(e) : undefined));
+  });
+}
+
+test("the stats port serves the dashboard, its events and the stats", async () => {
+  const server = await startServer({
+    host: "127.0.0.1",
+    ctlPort: 0,
+    poPort: 0,
+    statsHost: "127.0.0.1",
+    statsPort: 0,
+    flushMs: 0,
+    release: "abc1234",
+    sampleMs: 20,
+  });
+  try {
+    const page = await get(server.statsPort, "/");
+    assert.equal(page.status, 200);
+    assert.equal(page.type, "text/html; charset=utf-8");
+    assert.equal(page.body, DASHBOARD_HTML);
+
+    const stats = await get(server.statsPort, "/stats");
+    assert.equal(JSON.parse(stats.body).release, "abc1234");
+    assert.equal((await get(server.statsPort, "/nothing")).status, 404);
+
+    const [hello, sample] = await events(server.statsPort, 2);
+    assert.equal(hello!.event, "hello");
+    assert.equal(hello!.data.release, "abc1234");
+    assert.ok(Array.isArray(hello!.data.recent));
+    assert.ok(Array.isArray(hello!.data.minutes));
+    assert.deepEqual(hello!.data.live.groups, []);
+    assert.equal(sample!.event, "sample");
+    assert.equal(sample!.data.sample.hunters, 0);
+    assert.equal(typeof sample!.data.sample.cpu, "number");
+    assert.deepEqual(sample!.data.live.clients, {});
+  } finally {
+    await server.close();
+  }
+});
+
+test("close ends a dashboard that is still listening", async () => {
+  const server = await startServer({
+    host: "127.0.0.1",
+    ctlPort: 0,
+    poPort: 0,
+    statsHost: "127.0.0.1",
+    statsPort: 0,
+    flushMs: 0,
+    sampleMs: 20,
+  });
+  const ended = new Promise<void>((resolve) => {
+    http.get({ host: "127.0.0.1", port: server.statsPort, path: "/events" }, (res) => {
+      res.resume();
+      res.on("close", () => resolve());
+    });
+  });
+  await new Promise((r) => setTimeout(r, 50));
+  await server.close();
+  await ended;
+});
+
+test("the dashboard starts from the saved history", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "adhoc-dashboard-"));
+  const historyFile = join(dir, "history.jsonl");
+  const at = Math.floor(Date.now() / 60_000) * 60_000 - 5 * 60_000;
+  const saved = {
+    at,
+    hunters: 12,
+    village: 8,
+    halls: 4,
+    connections: 30,
+    msgsIn: 100,
+    bytesIn: 2000,
+    bytesOut: 5000,
+    pdpIn: 90,
+    refused: 0,
+    cpu: 0.05,
+    rss: 1e8,
+  };
+  writeFileSync(historyFile, formatLine(saved));
+  const server = await startServer({
+    host: "127.0.0.1",
+    ctlPort: 0,
+    poPort: 0,
+    statsHost: "127.0.0.1",
+    statsPort: 0,
+    flushMs: 0,
+    sampleMs: 20,
+    historyFile,
+  });
+  try {
+    const [hello] = await events(server.statsPort, 1);
+    assert.deepEqual(hello!.data.minutes, [saved]);
+  } finally {
+    await server.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

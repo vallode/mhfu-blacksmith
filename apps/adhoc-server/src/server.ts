@@ -2,8 +2,10 @@
  * The ad hoc server as a Node process: a PRO ad hoc server on TCP 27312 and
  * an aemu_postoffice relay on TCP 27313, which is what PPSSPP 1.20 and later
  * talk to with relay mode on. Both feed one Hub (hub.ts). Its counters are
- * served as JSON on 127.0.0.1:8888/stats, and how many hunters are where, for
- * anyone, on TCP 27314/status (the Discord bot reads it).
+ * served as JSON on 127.0.0.1:8888/stats, with a live dashboard of them at
+ * 127.0.0.1:8888/ (dashboard.ts, fed by monitor.ts over /events), and how
+ * many hunters are where, for anyone, on TCP 27314/status (the Discord bot
+ * reads it).
  *
  *   pnpm --filter adhoc-server start
  *
@@ -17,6 +19,8 @@
  *   STATS_HOST        stats address (default 127.0.0.1)
  *   STATS_PORT        stats port (default 8888; 0 turns it off)
  *   STATUS_PORT       public status port, on HOST (default 27314; 0 turns it off)
+ *   HISTORY_FILE      where the dashboard's minute history is kept (default
+ *                     $STATE_DIRECTORY/history.jsonl, which systemd sets; none without either)
  *   FLUSH_MS          batch what a connection is sent for this many ms (default 10; 0: each at once)
  *   INTEREST_NEAREST  village ghost interest: full rate from the nearest N peers (default 0: off)
  *   INTEREST_FAR_MS   ... and a packet every this many ms from the others (default 500)
@@ -28,9 +32,12 @@
 import { realpathSync } from "node:fs";
 import http from "node:http";
 import net from "node:net";
-import { basename, dirname } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { DASHBOARD_HTML } from "./dashboard.js";
 import { DEFAULT_LIMITS, Hub, type HubOptions, type Link } from "./hub.js";
+import { openHistory } from "./history.js";
+import { Monitor } from "./monitor.js";
 
 export interface ServerOptions extends HubOptions {
   host: string;
@@ -43,10 +50,16 @@ export interface ServerOptions extends HubOptions {
   statusPort?: number;
   /** What's running, for the stats: a release's commit. */
   release?: string;
+  /** How often the dashboard samples the server (default 1000 ms). */
+  sampleMs?: number;
+  /** Where the dashboard's minute history is saved (history.ts); undefined: nowhere. */
+  historyFile?: string;
 }
 
 export interface Server {
   hub: Hub;
+  /** The dashboard's samples; undefined without stats. */
+  monitor?: Monitor;
   ctlPort: number;
   poPort: number;
   statsPort: number;
@@ -104,21 +117,111 @@ export async function startServer(options: ServerOptions): Promise<Server> {
 
   let stats: http.Server | undefined;
   let statsPort = 0;
+  let monitor: Monitor | undefined;
   if (options.statsPort !== undefined) {
+    const startedAt = Date.now() - process.uptime() * 1000;
+    const statsJson = () => ({
+      release: options.release,
+      ...hub.stats(),
+      cpu: process.cpuUsage(),
+      rss: process.memoryUsage.rss(),
+    });
+    // The dashboard's second-by-second picture, read once a tick for both the
+    // sample and the live tables.
+    let latest: ReturnType<typeof hub.stats> | undefined;
+    let halls: ReturnType<typeof hub.counts>["halls"] = [];
+    const everyMs = options.sampleMs ?? 1000;
+    let lastError = "";
+    const history = options.historyFile
+      ? openHistory({
+          path: options.historyFile,
+          onError(error) {
+            // Said once, not every minute; the server goes on without it.
+            const text = String(error);
+            if (text !== lastError) console.error(`history ${options.historyFile}: ${text}`);
+            lastError = text;
+          },
+        })
+      : undefined;
+    let minutesSaved = 0;
+    monitor = new Monitor({
+      everyMs,
+      seed: history?.samples,
+      onMinute(minute) {
+        if (!history) return;
+        history.append(minute);
+        if (++minutesSaved % 1440 === 0) history.trim();
+      },
+      read() {
+        const s = (latest = hub.stats());
+        const counts = hub.counts();
+        halls = counts.halls;
+        const cpu = process.cpuUsage();
+        return {
+          at: s.at,
+          hunters: counts.hunters,
+          village: counts.village,
+          halls: counts.halls.reduce((n, h) => n + h.hunters, 0),
+          connections: s.connections,
+          msgsIn: s.totals.msgsIn,
+          bytesIn: s.totals.bytesIn,
+          bytesOut: s.totals.bytesOut,
+          pdpIn: s.totals.pdpIn,
+          refused: s.totals.refused,
+          cpuMicros: cpu.user + cpu.system,
+          rss: process.memoryUsage.rss(),
+        };
+      },
+    });
+    monitor.start();
+    const live = () => ({
+      users: latest?.users ?? 0,
+      connections: latest?.connections ?? 0,
+      groups: latest?.groups ?? [],
+      halls,
+      totals: latest?.totals,
+      clients: latest?.clients ?? {},
+    });
+
     stats = http.createServer((req, res) => {
-      if (req.url !== "/stats") {
-        res.writeHead(404).end();
+      if (req.method !== "GET") {
+        res.writeHead(405).end();
         return;
       }
-      res.setHeader("Content-Type", "application/json");
-      res.end(
-        JSON.stringify({
+      if (req.url === "/stats") {
+        res.setHeader("Content-Type", "application/json");
+        res.end(JSON.stringify(statsJson()));
+        return;
+      }
+      if (req.url === "/") {
+        res.setHeader("Content-Type", "text/html; charset=utf-8");
+        res.setHeader("Cache-Control", "no-store");
+        res.end(DASHBOARD_HTML);
+        return;
+      }
+      if (req.url === "/events") {
+        // Server-sent events: the history once, then each second's sample.
+        res.writeHead(200, {
+          "Content-Type": "text/event-stream",
+          "Cache-Control": "no-store",
+          Connection: "keep-alive",
+        });
+        const send = (event: string, data: unknown) =>
+          res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+        send("hello", {
           release: options.release,
-          ...hub.stats(),
-          cpu: process.cpuUsage(),
-          rss: process.memoryUsage.rss(),
-        }),
-      );
+          startedAt,
+          everyMs,
+          ...monitor!.history(),
+          live: live(),
+        });
+        const unsubscribe = monitor!.subscribe((sample) =>
+          send("sample", { sample, live: live() }),
+        );
+        req.on("close", unsubscribe);
+        return;
+      }
+      res.writeHead(404).end();
     });
     statsPort = await listen(stats, options.statsPort, options.statsHost);
   }
@@ -143,12 +246,15 @@ export async function startServer(options: ServerOptions): Promise<Server> {
 
   return {
     hub,
+    monitor,
     ctlPort,
     poPort,
     statsPort,
     statusPort,
     async close() {
       for (const socket of sockets) socket.destroy();
+      monitor?.stop();
+      stats?.closeAllConnections();
       status?.closeAllConnections();
       await Promise.all(
         [ctl, po, stats, status].map(
@@ -169,6 +275,9 @@ function fromEnv(): ServerOptions {
     statsHost: env.STATS_HOST ?? "127.0.0.1",
     statsPort: env.STATS_PORT === "0" ? undefined : Number(env.STATS_PORT ?? 8888),
     statusPort: env.STATUS_PORT === "0" ? undefined : Number(env.STATUS_PORT ?? 27314),
+    historyFile:
+      env.HISTORY_FILE ??
+      (env.STATE_DIRECTORY ? join(env.STATE_DIRECTORY.split(":")[0]!, "history.jsonl") : undefined),
     // deploy/receive.sh puts each release in a directory named after its commit.
     release: basename(dirname(realpathSync(process.argv[1]!))),
     flushMs: Number(env.FLUSH_MS ?? 10),
