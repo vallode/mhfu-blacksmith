@@ -13,7 +13,7 @@ import { useT } from "@/context/LanguageContext";
  * the viewport instead.
  */
 const POPOVER_CLASSES =
-  "absolute top-0 bottom-0 left-0 z-30 flex w-1/2 mobile:fixed mobile:top-1/2 mobile:right-4 mobile:bottom-auto mobile:left-4 mobile:z-50 mobile:h-[min(75vh,36rem)] mobile:w-auto mobile:-translate-y-1/2";
+  "absolute top-0 bottom-0 left-0 z-30 flex w-1/2 mobile:fixed mobile:top-1/2 mobile:right-4 mobile:bottom-auto mobile:left-4 mobile:z-50 mobile:h-[min(75vh,36rem)] mobile:w-auto mobile:-translate-y-1/2 squat:top-2 squat:bottom-[8.8rem] squat:h-auto squat:translate-y-0";
 
 interface ButtonProps {
   open: boolean;
